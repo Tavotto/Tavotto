@@ -296,6 +296,8 @@ const TEMPLATE_BARE = /^曲线 “(hline_summary|fit_line|identity_line)(?:@\w+)
 const MARK_NAME_KEYS: Record<string, string> = { hline_summary: 'summaryLine', fit_line: 'fitLine', identity_line: 'identityLine' }
 const TYPE_NAMED_KEYS: Record<string, string> = { 曲线: 'lineNamed', 散点: 'scatterNamed', 柱形系列: 'barSeriesNamed' }
 
+const EMPTY_NAMED = / “\s*”$/
+
 function templateLabel(label: string): string | null {
   const bare = TEMPLATE_BARE.exec(label)
   if (bare) return t(`engineLabel.${MARK_NAME_KEYS[bare[1]]}`, { ns: 'inspector' })
@@ -308,6 +310,8 @@ function templateLabel(label: string): string | null {
 }
 
 function engineLabelRaw(label: string): string {
+  // 内容是空的（用户把图例项文字删掉了）：只说类型，不留一对空引号
+  if (EMPTY_NAMED.test(label)) return engineLabelRaw(label.replace(EMPTY_NAMED, ' “\u0000”')).replace(/\s*[“„«「]\s*\u0000.*$/s, '')
   const template = templateLabel(label)
   if (template) return template
   const copy = COPY_LABEL.exec(label)

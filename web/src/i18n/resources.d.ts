@@ -7006,6 +7006,7 @@ export default interface Resources {
       "customColormap": "自定义色图（{{value}}）",
       "customColormapName": "自定义",
       "customLineStyle": "自定义线型（{{value}}）",
+      "customLineStylePlain": "自定义线型",
       "hatch": {
         "back": "反斜线",
         "backDense": "密反斜线",
@@ -7144,7 +7145,7 @@ export default interface Resources {
       "groupRangeTransform": "范围与变换",
       "groupTicksGrid": "刻度与网格",
       "hatchFollowEdge": "跟随边框",
-      "hiddenElements_other": "已隐藏元素（{{count}}）",
+      "hiddenElements": "已隐藏元素",
       "hint": {
         "scatterSize": "数值为面积（pt²），翻倍时点径约增至 1.4 倍。"
       },
@@ -7208,6 +7209,7 @@ export default interface Resources {
       "sharedDepthStyle": "编辑两根 Z 轴共用的刻度样式",
       "sizeHead": "子图尺寸",
       "sourceAdvanced": "源文件",
+      "spineAllSides": "四边",
       "techDetails": "技术详情",
       "traceback": "错误详情",
       "useAssistant": "用改图助手完成",
@@ -7665,7 +7667,7 @@ export default interface Resources {
       "frameLegacyAdopt": "改用原图的图幅",
       "frameLegacyAdoptBlocked": "这张图裁剪后留下的部分完全在原图的图幅之外，改用后什么都不剩，所以不能切换。先调整或重置裁剪再试。",
       "frameLegacyBody": "这张图在排版上仍按 figsize 显示；脚本保存时裁成了 {{w}} × {{h}} mm。改用后位置不变，只是外框变化。",
-      "frameLegacyTitle": "与脚本保存的原图大小不同",
+      "frameLegacyTitle": "与原图大小不同",
       "geometry": "位置与尺寸",
       "geometrySizeOnly": "尺寸",
       "image": "图片",
@@ -8716,7 +8718,7 @@ export default interface Resources {
       "originStoredHistogramCounts": "「{{names}}」的直方图沿用工程保存的计数，改数据后按工作表重算。",
       "originSurfaceAppearances": "{{names}} 已读取工程中的高程矩阵、视角和配色。曲面明暗和投影刻度文字大小与 Origin 可能有差异。",
       "originTableAppearance": "「{{names}}」中的报表保留原结果，改数据不会重算。",
-      "originTextAppearance": "请核对「{{names}}」的文字外观。部分文字使用了近似样式或保留了 Origin 格式代码。",
+      "originTextAppearance": "「{{names}}」的部分文字为近似样式或含 Origin 代码，请核对。",
       "originUnresolvedCaptions": "「{{names}}」的部分轴标题或图例仍显示工作表引用表达式。可以直接编辑这些文字。",
       "originUnresolvedTables": "「{{names}}」中有工作表的单元格或报表引用尚未读出。",
       "outsideForeign": "「{{name}}」不在当前项目里。",

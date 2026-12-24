@@ -171,6 +171,8 @@ describe.each(['zh-CN', 'en-US'] as const)('%s', (locale) => {
       expect(engineLabel('FrameEdges 1')).toBe(locale === 'en-US' ? 'Frame 1' : '图框 1')
       expect(engineUnit('数据单位')).toBe(locale === 'en-US' ? 'data units' : '数据单位')
       expect(engineUnit('pt')).toBe('pt')
+      // 内容删空了：只说类型，不留一对空引号
+      expect(engineLabel('图例项 “”')).toBe(locale === 'en-US' ? 'Legend entry' : '图例项')
     })
   })
 

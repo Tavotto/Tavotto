@@ -206,6 +206,7 @@
     "customColormap": "Mappa di colori personalizzata ({{value}})",
     "customColormapName": "Personalizzata",
     "customLineStyle": "Stile linea personalizzato ({{value}})",
+    "customLineStylePlain": "Stile linea personalizzato",
     "hatch": {
       "back": "Diagonale inversa",
       "backDense": "Diagonale inversa fitta",
@@ -334,11 +335,10 @@
     "foldTickMinor": "Tacche secondarie",
     "foldTickPlacement": "Posizione delle tacche",
     "groupFrame": "Bordi",
+    "spineAllSides": "Tutti i lati",
     "groupTicksGrid": "Tacche e griglia",
     "hatchFollowEdge": "Segui il contorno",
-    "hiddenElements_one": "Elementi nascosti ({{count}})",
-    "hiddenElements_many": "Elementi nascosti ({{count}})",
-    "hiddenElements_other": "Elementi nascosti ({{count}})",
+    "hiddenElements": "Elementi nascosti",
     "hint": {
       "scatterSize": "Il valore è un’area (pt²): raddoppiandolo, i punti diventano circa 1,4 volte più larghi."
     },

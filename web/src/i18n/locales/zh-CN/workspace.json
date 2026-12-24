@@ -138,7 +138,7 @@
     "originUnresolvedCaptions": "「{{names}}」的部分轴标题或图例仍显示工作表引用表达式。可以直接编辑这些文字。",
     "originUnresolvedTables": "「{{names}}」中有工作表的单元格或报表引用尚未读出。",
     "originTableAppearance": "「{{names}}」中的报表保留原结果，改数据不会重算。",
-    "originTextAppearance": "请核对「{{names}}」的文字外观。部分文字使用了近似样式或保留了 Origin 格式代码。",
+    "originTextAppearance": "「{{names}}」的部分文字为近似样式或含 Origin 代码，请核对。",
     "originDrawingOverlays": "{{names}} 中的部分绘图对象保留在 Origin 工程内，当前画布尚未显示这些对象。",
     "originDensityEstimate": "{{names}} 的点色根据三元数据重新估算。修改数据后会重新计算，颜色可能与 Origin 有差异。",
     "originColorbarStyleDefaults": "{{names}} 的色条宽度、刻度样式和标题字体使用近似值。",

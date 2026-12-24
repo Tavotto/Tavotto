@@ -270,7 +270,7 @@ describe('吸底保存条（2026-10-07 设计审计 §9.1 P0）', () => {
     await pickProfile('投稿用')
     expect(bar()).toBeTruthy()
     expect(bar()!.className).toMatch(/\bsticky\b/)
-    expect(bar()!.className).toMatch(/\bbottom-0\b/)
+    expect(bar()!.className).toMatch(/-bottom-6\b.*-mb-6\b/)
     const discard = bar()!.querySelector<HTMLButtonElement>('[data-profile-discard]')!
     const save = bar()!.querySelector<HTMLButtonElement>('[data-profile-save]')!
     expect(discard.className).toMatch(/\bh-8\b/)

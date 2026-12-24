@@ -210,6 +210,7 @@
     "customColormap": "Своя цветовая карта ({{value}})",
     "customColormapName": "Своя",
     "customLineStyle": "Свой тип линии ({{value}})",
+    "customLineStylePlain": "Свой тип линии",
     "hatch": {
       "back": "Обратные косые линии",
       "backDense": "Частые обратные косые линии",
@@ -342,12 +343,10 @@
     "foldTickMinor": "Промежуточные деления",
     "foldTickPlacement": "Расположение делений",
     "groupFrame": "Рамка",
+    "spineAllSides": "Все стороны",
     "groupTicksGrid": "Деления и сетка",
     "hatchFollowEdge": "Как у обводки",
-    "hiddenElements_one": "Скрытые элементы ({{count}})",
-    "hiddenElements_few": "Скрытые элементы ({{count}})",
-    "hiddenElements_many": "Скрытые элементы ({{count}})",
-    "hiddenElements_other": "Скрытые элементы ({{count}})",
+    "hiddenElements": "Скрытые элементы",
     "hint": {
       "scatterSize": "Значение задаёт площадь (pt²): при удвоении точки становятся шире примерно в 1,4 раза."
     },

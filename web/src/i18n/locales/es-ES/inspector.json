@@ -206,6 +206,7 @@
     "customColormap": "Mapa de colores personalizado ({{value}})",
     "customColormapName": "Personalizado",
     "customLineStyle": "Estilo de línea personalizado ({{value}})",
+    "customLineStylePlain": "Estilo de línea personalizado",
     "hatch": {
       "back": "Barras invertidas",
       "backDense": "Barras invertidas densas",
@@ -334,11 +335,10 @@
     "foldTickMinor": "Marcas secundarias",
     "foldTickPlacement": "Posición de las marcas",
     "groupFrame": "Bordes",
+    "spineAllSides": "Todos los lados",
     "groupTicksGrid": "Marcas y cuadrícula",
     "hatchFollowEdge": "Seguir el borde",
-    "hiddenElements_one": "Elementos ocultos ({{count}})",
-    "hiddenElements_many": "Elementos ocultos ({{count}})",
-    "hiddenElements_other": "Elementos ocultos ({{count}})",
+    "hiddenElements": "Elementos ocultos",
     "hint": {
       "scatterSize": "El valor es un área (pt²); al duplicarlo, los puntos son unas 1,4 veces más anchos."
     },

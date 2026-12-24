@@ -9,20 +9,22 @@ import type { PanelObject } from '@/types/document'
 import { Dialog } from './ui/Dialog'
 import { Button } from './ui/Button'
 
-function PageImage({ src, label, kind }: { src?: string; label: string; kind: 'native' | 'file' | 'edited' }) {
+function PageImage({ src, label, kind, caption = true }: {
+  src?: string; label: string; kind: 'native' | 'file' | 'edited'; caption?: boolean
+}) {
   const { t } = useTranslation('workspace')
   const [failed, setFailed] = useState(false)
   return <figure className="flex w-full min-w-0 flex-col gap-2">
-    <figcaption className="type-meta">{label}</figcaption>
+    {caption && <figcaption className="type-meta">{label}</figcaption>}
     {failed || !src
-      ? <p role="status">{kind === 'file' ? t('topbar.originReferencePngFailed')
+      ? <p role="status" className="type-meta flex min-h-56 items-center justify-center">{kind === 'file' ? t('topbar.originReferencePngFailed')
         : t(kind === 'native' ? 'topbar.originThumbnailUnavailable' : 'topbar.originEditedPreviewFailed')}</p>
       : <img data-origin-reference-image={kind === 'edited' ? 'edited' : 'native'} src={src} alt={label}
           className="block max-h-[60vh] w-full object-contain object-top" onError={() => setFailed(true)} />}
   </figure>
 }
 
-function LocalReference({ png, label }: { png: Blob; label: string }) {
+function LocalReference({ png, label, caption }: { png: Blob; label: string; caption?: boolean }) {
   const [image, setImage] = useState<{ png: Blob; url?: string }>()
   useEffect(() => {
     let active = true
@@ -48,7 +50,7 @@ function LocalReference({ png, label }: { png: Blob; label: string }) {
     }
   }, [png])
   if (image?.png !== png) return null
-  return <PageImage src={image.url} kind={png instanceof File ? 'file' : 'native'} label={label} />
+  return <PageImage src={image.url} kind={png instanceof File ? 'file' : 'native'} label={label} caption={caption} />
 }
 
 function OriginalPage({ url }: { url: string }) {
@@ -112,7 +114,7 @@ export function OriginPageReference() {
   return <Dialog open anchor="origin-page-reference" onOpenChange={open => { if (!open) showOriginPageReference(null) }}
     size={url ? 'xl' : 'sm'} title={t(url ? 'topbar.compareOriginPage' : 'topbar.viewOriginThumbnail')}
     description={request.kind === 'thumbnail' ? request.name : panel?.fileId}>
-    {request.kind === 'thumbnail' ? <LocalReference png={request.png} label={t('topbar.originSavedThumbnail')} /> : panel && url && (
+    {request.kind === 'thumbnail' ? <LocalReference png={request.png} label={t('topbar.originSavedThumbnail')} caption={false} /> : panel && url && (
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <OriginalPage key={url} url={url} />
         <EditedPage panel={panel} project={request.owner.pj} />

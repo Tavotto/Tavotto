@@ -198,6 +198,7 @@
     "customColormap": "自定义色图（{{value}}）",
     "customColormapName": "自定义",
     "customLineStyle": "自定义线型（{{value}}）",
+    "customLineStylePlain": "自定义线型",
     "hatch": {
       "back": "反斜线",
       "backDense": "密反斜线",
@@ -368,9 +369,10 @@
     "foldTickMinor": "小刻度",
     "foldTickPlacement": "刻度放在哪",
     "groupFrame": "边框",
+    "spineAllSides": "四边",
     "groupTicksGrid": "刻度与网格",
     "hatchFollowEdge": "跟随边框",
-    "hiddenElements_other": "已隐藏元素（{{count}}）",
+    "hiddenElements": "已隐藏元素",
     "hint": {
       "scatterSize": "数值为面积（pt²），翻倍时点径约增至 1.4 倍。"
     },
@@ -860,7 +862,7 @@
     "replaceAction": "选择…",
     "cropRow": "取景",
     "fitRow": "适配",
-    "frameLegacyTitle": "与脚本保存的原图大小不同",
+    "frameLegacyTitle": "与原图大小不同",
     "frameLegacyBody": "这张图在排版上仍按 figsize 显示；脚本保存时裁成了 {{w}} × {{h}} mm。改用后位置不变，只是外框变化。",
     "frameLegacyAdopt": "改用原图的图幅",
     "frameLegacyAdoptBlocked": "这张图裁剪后留下的部分完全在原图的图幅之外，改用后什么都不剩，所以不能切换。先调整或重置裁剪再试。",

@@ -202,6 +202,7 @@
     "customColormap": "Custom colormap ({{value}})",
     "customColormapName": "Custom",
     "customLineStyle": "Custom line style ({{value}})",
+    "customLineStylePlain": "Custom line style",
     "hatch": {
       "back": "Backslash",
       "backDense": "Dense backslash",
@@ -384,13 +385,13 @@
     "foldTickMinor": "Minor ticks",
     "foldTickPlacement": "Tick placement",
     "groupFrame": "Frame",
+    "spineAllSides": "All sides",
     "groupTicksGrid": "Ticks and grid",
     "hatchFollowEdge": "Follow the edge",
-    "hiddenElements_one": "Hidden elements ({{count}})",
     "hint": {
       "scatterSize": "The value is an area (pt²); doubling it makes dots about 1.4× wider."
     },
-    "hiddenElements_other": "Hidden elements ({{count}})",
+    "hiddenElements": "Hidden elements",
     "invert": "Invert",
     "invertAria": "Invert axes",
     "keptPrevious": "Showing the previous image.",

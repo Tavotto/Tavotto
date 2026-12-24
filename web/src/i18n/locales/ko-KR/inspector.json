@@ -198,6 +198,7 @@
     "customColormap": "사용자 지정 컬러맵({{value}})",
     "customColormapName": "사용자 지정",
     "customLineStyle": "사용자 지정 선 스타일({{value}})",
+    "customLineStylePlain": "사용자 지정 선 스타일",
     "hatch": {
       "back": "역사선",
       "backDense": "촘촘한 역사선",
@@ -318,9 +319,10 @@
     "foldTickMinor": "보조 눈금",
     "foldTickPlacement": "눈금 위치",
     "groupFrame": "축 테두리",
+    "spineAllSides": "모든 변",
     "groupTicksGrid": "눈금 및 격자",
     "hatchFollowEdge": "윤곽선 따르기",
-    "hiddenElements_other": "숨긴 요소({{count}})",
+    "hiddenElements": "숨긴 요소",
     "hint": {
       "scatterSize": "값은 면적(pt²)이며, 2배로 늘리면 점의 지름은 약 1.4배가 됩니다."
     },

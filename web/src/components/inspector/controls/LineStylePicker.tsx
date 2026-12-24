@@ -10,7 +10,7 @@ import { PickerTrigger } from './PickerTrigger'
  *
  * 写入值仍是 Matplotlib 原始 enum（"-" / "--" / ":" / "-."）；
  * 认不出的值（脚本里自定义的 dash 元组，字符串形如 "(0, (1, 2))"）
- * 显示通用预览 + 原始名称，选它 = 保持原样。
+ * 显示通用预览 +「自定义线型」，选它 = 保持原样。
  */
 
 /** 已知线型 → SVG dasharray（viewBox 40 宽下的视觉近似，不承诺像素等价） */
@@ -26,7 +26,11 @@ const DASH: Record<string, string | undefined> = {
   dotted: '1.5 2.5',
 }
 
-function LinePreview({ style }: { style: string }) {
+/** Matplotlib 的 `None`（大小写都有）= 不画线；写回时仍用原值 */
+const dashKey = (o: string) => (o === 'None' ? 'none' : o)
+
+function LinePreview({ style: raw }: { style: string }) {
+  const style = dashKey(raw)
   const known = style in DASH
   return (
     <svg width="34" height="10" viewBox="0 0 34 10" aria-hidden className="shrink-0">
@@ -64,10 +68,13 @@ export function LineStylePicker({
 }) {
   const nameOf = (o: string): string => {
     if (labelOf) return labelOf(o)
-    const known = optionLabel('linestyle', o)
-    return o in DASH || known !== o
+    const known = optionLabel('linestyle', dashKey(o))
+    return dashKey(o) in DASH || known !== o
       ? known
-      : translate('control.customLineStyle', { ns: 'inspector', value: o })
+      : o.startsWith('(')
+        ? // 自定义虚线是一组内部数值（`(None, (…))`），样张已经画出来了，不写进名字
+          translate('control.customLineStylePlain', { ns: 'inspector' })
+        : translate('control.customLineStyle', { ns: 'inspector', value: o })
   }
   // 当前值不在选项里（自定义 dash）也要能看到、能保持
   const all = value && !options.includes(value) ? [value, ...options] : options

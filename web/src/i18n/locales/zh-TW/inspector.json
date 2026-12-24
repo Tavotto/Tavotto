@@ -198,6 +198,7 @@
     "customColormap": "自訂色彩映射（{{value}}）",
     "customColormapName": "自訂",
     "customLineStyle": "自訂線條樣式（{{value}}）",
+    "customLineStylePlain": "自訂線條樣式",
     "hatch": {
       "back": "反斜線",
       "backDense": "密集反斜線",
@@ -318,9 +319,10 @@
     "foldTickMinor": "次刻度",
     "foldTickPlacement": "刻度位置",
     "groupFrame": "邊框",
+    "spineAllSides": "四邊",
     "groupTicksGrid": "刻度與格線",
     "hatchFollowEdge": "跟隨邊緣",
-    "hiddenElements_other": "已隱藏的元素（{{count}}）",
+    "hiddenElements": "已隱藏的元素",
     "hint": {
       "scatterSize": "數值為面積（pt²），加倍時點徑約增為 1.4 倍。"
     },

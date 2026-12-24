@@ -3486,15 +3486,17 @@ function HiddenElements({ panel, manifest }: { panel: PanelObject; manifest?: Ma
   if (!hidden.length) return null
 
   return (
-    <Section>
-      <GroupToggle open={open} onToggle={() => setOpen((v) => !v)}>
-        {el('hiddenElements', { count: hidden.length })}
-      </GroupToggle>
-      {open && (
-        <ul className="mt-1 flex flex-col gap-0.5">
+    <SummaryRow
+      data-hidden-elements=""
+      label={el('hiddenElements')}
+      value={hidden.length}
+      open={open}
+      onToggle={() => setOpen((v) => !v)}
+    >
+        <ul className="flex flex-col gap-0.5 pb-1">
           {hidden.map((item) => (
             <li key={item.gid} className="flex items-center gap-1.5">
-              <span className="min-w-0 flex-1 truncate text-xs text-ink-3" title={item.gid}>
+              <span className="min-w-0 flex-1 truncate text-sm text-ink-2" title={item.gid}>
                 {engineLabel(item.label)}
               </span>
               <Button
@@ -3507,7 +3509,6 @@ function HiddenElements({ panel, manifest }: { panel: PanelObject; manifest?: Ma
             </li>
           ))}
         </ul>
-      )}
-    </Section>
+    </SummaryRow>
   )
 }

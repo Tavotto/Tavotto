@@ -86,7 +86,7 @@ describe('LineStylePicker', () => {
     for (const r of radios()) expect(r.querySelector('svg line')).toBeTruthy()
   })
 
-  it('自定义 dash 不丢失：原始名称进选项，选它不改值域', async () => {
+  it('自定义 dash 不丢失：在选项里、保持选中；内部数值只留在 data-code，不写进名字', async () => {
     const onChange = vi.fn()
     await mount(
       <LineStylePicker
@@ -98,7 +98,16 @@ describe('LineStylePicker', () => {
     )
     await openLineStyle()
     const custom = radios().find((r) => r.getAttribute('aria-checked') === 'true')!
-    expect(custom.getAttribute('aria-label')).toContain('(0, (1, 2))')
+    expect(custom.getAttribute('data-code')).toBe('(0, (1, 2))')
+    expect(custom.getAttribute('aria-label')).toBe('自定义线型')
+  })
+
+  it('「None」= 不画线：写「无」，不当成自定义线型', async () => {
+    await mount(<LineStylePicker value="None" options={['-', '--']} onChange={vi.fn()} ariaLabel="线型" />)
+    await openLineStyle()
+    const none = radios().find((r) => r.getAttribute('aria-checked') === 'true')!
+    expect(none.getAttribute('data-code')).toBe('None')
+    expect(none.getAttribute('aria-label')).toBe('无')
   })
 
   it('方向键在选项间漫游并选中', async () => {

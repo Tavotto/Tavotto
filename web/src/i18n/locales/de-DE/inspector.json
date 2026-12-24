@@ -202,6 +202,7 @@
     "customColormap": "Benutzerdefinierte Colormap ({{value}})",
     "customColormapName": "Eigene",
     "customLineStyle": "Benutzerdefinierter Linienstil ({{value}})",
+    "customLineStylePlain": "Benutzerdefinierter Linienstil",
     "hatch": {
       "back": "Schräg fallend",
       "backDense": "Schräg fallend, dicht",
@@ -326,10 +327,10 @@
     "foldTickMinor": "Nebenteilstriche",
     "foldTickPlacement": "Position der Teilstriche",
     "groupFrame": "Rahmen",
+    "spineAllSides": "Alle Seiten",
     "groupTicksGrid": "Teilstriche und Gitternetz",
     "hatchFollowEdge": "Wie Kontur",
-    "hiddenElements_one": "Ausgeblendete Elemente ({{count}})",
-    "hiddenElements_other": "Ausgeblendete Elemente ({{count}})",
+    "hiddenElements": "Ausgeblendete Elemente",
     "hint": {
       "scatterSize": "Der Wert ist eine Fläche (pt²); bei Verdopplung werden die Punkte etwa 1,4-mal so breit."
     },
