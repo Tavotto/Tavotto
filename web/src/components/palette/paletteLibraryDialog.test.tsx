@@ -65,6 +65,21 @@ describe('新建', () => {
     expect(usePaletteLibrary.getState().open).toBe(false)
   })
 
+  it('粘进来的配色写明了分段：粘贴与直接保存两条路都按分段存', async () => {
+    const create = vi.fn(async (_k: string, _n: string, _d: unknown) => record())
+    useProfileStore.setState({ create: create as never })
+    const json = JSON.stringify({ data: { colors: ['#000000', '#ffffff'], discrete: true } })
+    const want = { use: 'colormap', colors: ['#000000', '#ffffff'], discrete: true }
+    await show()
+    await paste(codeBox(), json)
+    await click(saveButton())
+    expect(create).toHaveBeenLastCalledWith('palette', '我的配色', want)
+    await show()
+    await type(codeBox(), json)
+    await click(saveButton())
+    expect(create).toHaveBeenLastCalledWith('palette', '我的配色', want)
+  })
+
   it('256 级的色图起步只取五个颜色；改一颗、去掉一颗、反转都进保存的内容', async () => {
     const create = vi.fn(async () => record())
     useProfileStore.setState({ create: create as never })

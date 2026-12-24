@@ -49,6 +49,21 @@ describe('带位置的色表', () => {
     })
     expect(parseColors('0 27/158/119 1 27/158/119\n1 217/95/2 2 217/95/2', 'a.cpt')).toEqual({ colors: three.slice(0, 2), discrete: true })
   })
+  it('.cpt 分段不等宽：按宽度铺成等宽的格，分界不挪位', () => {
+    const got = parseColors('0 255 0 0 1 255 0 0\n1 0 0 255 100 0 0 255', 'a.cpt')!
+    expect(got.discrete).toBe(true)
+    expect(got.colors).toEqual(['#ff0000', ...Array(99).fill('#0000ff')])
+    // 上限内对不齐：按上限取，分界仍在原来的比例上
+    const odd = colors('0 255 0 0 1 255 0 0\n1 0 0 255 1000 0 0 255', 'a.cpt')!
+    expect(odd).toHaveLength(MAX_COLORS)
+  })
+  it('四列：红通道递增的 RGBA 不当成位置', () => {
+    expect(colors('[[0,0,1,1],[1,0,0,1]]')).toEqual(['#0000ff', '#ff0000'])
+    expect(colors('0 0 255 255\n255 0 0 255')).toEqual(['#0000ff', '#ff0000'])
+    // 末列不是清一色不透明 = 位置 + 颜色；表头写明位置的也是
+    expect(colors('0 0 0 0\n1 255 0 0')).toEqual(['#000000', '#ff0000'])
+    expect(colors('position,r,g,b\n0,0,1,1\n1,0,0,1')).toEqual(['#00ffff', '#0000ff'])
+  })
   it('多于上限的重采样到上限，首尾不变', () => {
     const many = Array.from({ length: 1000 }, (_, i) => `${i % 256} ${i % 256} ${i % 256}`).join('\n')
     expect(colors(many)).toHaveLength(MAX_COLORS)

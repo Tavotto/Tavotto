@@ -293,17 +293,23 @@ function PaletteEditor({ open, request, record, onClose, onCancel, onSaved }: {
     return n === 1 ? base : `${base} ${n}`
   }, [records, t])
 
-  /** 一串颜色换掉整套；只有一个就添在末尾 */
-  const take = (text: string): boolean => {
-    const got = parseColors(text)?.colors
+  /** 一串颜色换掉整套（写明了过渡方式的连过渡一起换）；只有一个就添在末尾。返回收下后的样子 */
+  const take = (text: string): { colors: string[]; discrete: boolean } | null => {
+    const got = parseColors(text)
     if (!got) {
       setProblem(t('paletteLibrary.unreadable'))
-      return false
+      return null
+    }
+    const whole = got.colors.length >= MIN_COLORS
+    const next = {
+      colors: whole ? got.colors : [...colors, ...got.colors].slice(0, MAX_COLORS),
+      discrete: (whole ? got.discrete : undefined) ?? discrete,
     }
     setProblem(null)
     setCode('')
-    setColors((cur) => (got.length >= MIN_COLORS ? got : [...cur, ...got].slice(0, MAX_COLORS)))
-    return true
+    setColors(next.colors)
+    setDiscrete(next.discrete)
+    return next
   }
 
   const load = async (f: File) => {
@@ -318,13 +324,9 @@ function PaletteEditor({ open, request, record, onClose, onCancel, onSaved }: {
 
   const save = async () => {
     // 色号敲在框里还没按回车：先收进来，收不进来就停在这里说明，不悄悄丢掉
-    let list = colors
-    if (code.trim()) {
-      const got = parseColors(code)?.colors
-      if (!take(code) || !got) return
-      list = got.length >= MIN_COLORS ? got : [...colors, ...got].slice(0, MAX_COLORS)
-    }
-    const data: UserPaletteData = { use, colors: list, discrete: use === 'colormap' && discrete }
+    const typed = code.trim() ? take(code) : { colors, discrete }
+    if (!typed) return
+    const data: UserPaletteData = { use, colors: typed.colors, discrete: use === 'colormap' && typed.discrete }
     const label = name.trim() || record?.display_name || fallback
     const store = useProfileStore.getState()
     if (!record) {

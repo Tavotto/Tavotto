@@ -2,11 +2,12 @@
  * 用户粘贴 / 导入的配色 → 一串 `#rrggbb`（#1487）。认得的写法：
  *
  * - 任意文字里的 hex（`#1B9E77`、`#abc`、带引号的 `'1B9E77'`）与 `rgb(…)`：R / Python 向量、CSS、调色网站复制来的都是它；
- * - 一行一个颜色的数字表（.txt / .csv / GIMP .gpl），0–1 或 0–255；四列且第一列递增 = 位置 + 颜色；
+ * - 一行一个颜色的数字表（.txt / .csv / GIMP .gpl），0–1 或 0–255；四列时表头写明位置、或第一列递增且末列
+ *   不是清一色的不透明（1 / 255）= 位置 + 颜色，其余按 RGBA（matplotlib 打出来的就是这种）；
  * - GMT .cpt、ParaView .json（`RGBPoints`）、Plotly 的 `[[位置, 颜色], …]`、本产品导出的配色；
  * - 微软 RIFF .pal。
  *
- * 认不出就回 null，不猜一半：混着坏行的数字表整份不收。位置不等距的重采样成等距（写进图里的定义只有等距色标）。
+ * 认不出就回 null，不猜一半：混着坏行的数字表整份不收。位置不等距、分段不等宽的重采样成等距（写进图里的定义只有等距色标）。
  */
 import { MAX_COLORS, MAX_PALETTE_NAME } from './colormapValue'
 
@@ -14,7 +15,7 @@ export interface ParsedColors {
   colors: string[]
   /** 文件自己写的名字 */
   name?: string
-  /** 文件说明了每个颜色一格（.cpt 的分段色表） */
+  /** 来源写明了过渡方式：true = 每个颜色一格（.cpt 的分段色表、导出的配色），没写就不带 */
   discrete?: boolean
 }
 
@@ -52,14 +53,16 @@ function scaled(rows: readonly number[][]): Rgb[] | null {
   return rows.map((r) => r.map((n) => n * k) as Rgb)
 }
 
-function fromRows(rows: readonly number[][]): string[] | null {
+function fromRows(rows: readonly number[][], positioned = false): string[] | null {
   if (rows.length < 2) return null
   const width = rows[0].length
   if (rows.some((r) => r.length !== width)) return null
   if (width === 3) return scaled(rows)?.map(toHex) ?? null
   if (width !== 4) return null
-  // 四列：第一列严格递增 = 位置 + 颜色；否则是带透明度的 RGBA（不收透明度）
-  if (rows.every((r, i) => i === 0 || r[0] > rows[i - 1][0])) {
+  // 四列既可能是「位置 + 颜色」，也可能是 RGBA（不收透明度）：红通道递增的 RGBA 与位置列长得一样，
+  // 所以末列整列不透明的按 RGBA 认，除非表头写明了第一列是位置
+  const opaque = (rows[0][3] === 1 || rows[0][3] === 255) && rows.every((r) => r[3] === rows[0][3])
+  if ((positioned || !opaque) && rows.every((r, i) => i === 0 || r[0] > rows[i - 1][0])) {
     const rgb = scaled(rows.map((r) => r.slice(1)))
     return rgb && even(rows.map((r) => r[0]), rgb)
   }
@@ -84,20 +87,25 @@ function fromTokens(text: string): string[] {
 
 const NUM = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i
 const numbersOf = (line: string) => line.split(/[\s,;/|]+/).filter(Boolean)
+const POSITION_HEADER = /^["']?(x|z|t|pos|position|value|stop|offset|位置)["']?$/i
 
 function fromTable(text: string): string[] | null {
   const rows: number[][] = []
+  let positioned = false
   for (const [i, raw] of text.split(/\r?\n/).entries()) {
     const line = raw.replace(/#.*$/, '').trim()
     if (!line) continue
     const cells = numbersOf(line)
     if (!cells.every((c) => NUM.test(c))) {
-      if (i === 0) continue // 表头
+      if (i === 0) {
+        positioned = POSITION_HEADER.test(cells[0]) // 表头
+        continue
+      }
       return null
     }
     rows.push(cells.map(Number))
   }
-  return fromRows(rows)
+  return fromRows(rows, positioned)
 }
 
 /** `[(0.1, 0.2, 0.3), (…)]`、`c(…)` 之外的数字元组 */
@@ -113,13 +121,45 @@ function fromGpl(text: string): ParsedColors | null {
   return rows.length ? { colors: rows.map(toHex), name: /^Name:\s*(.+)$/m.exec(text)?.[1].trim() } : null
 }
 
+interface Band {
+  from: number
+  to: number
+  rgb: Rgb
+}
+
+/**
+ * 分段色表 → 等宽的格：本来就等宽的一段一格；不等宽的取最少的格数让每条分界都落在格边上，
+ * 上限内对不齐就按上限取。每格的颜色看格中点落在哪一段，不插值
+ */
+function evenBands(bands: readonly Band[]): string[] | null {
+  if (bands.some((b, i) => b.to < b.from || (i > 0 && b.from < bands[i - 1].from))) return null
+  const lo = bands[0].from
+  const span = bands[bands.length - 1].to - lo
+  if (!(span > 0)) return null
+  // 有宽度的段至少占一格：不然极窄的一段会被「对齐到 0 格」吞掉
+  const fits = (n: number) =>
+    bands.every((b) => {
+      const end = ((b.to - lo) / span) * n
+      return Math.abs(end - Math.round(end)) <= 1e-6 && (b.to === b.from || Math.round(end) > Math.round(((b.from - lo) / span) * n))
+    })
+  let count = bands.length
+  while (count < MAX_COLORS && !fits(count)) count++
+  count = Math.min(count, MAX_COLORS)
+  let k = 0
+  return Array.from({ length: count }, (_, i) => {
+    const x = lo + (span * (i + 0.5)) / count
+    while (k < bands.length - 1 && bands[k + 1].from <= x) k++
+    return toHex(bands[k].rgb)
+  })
+}
+
 /** GMT .cpt：每行 `z0 颜色 z1 颜色`，颜色写成 `r g b` 或 `r/g/b`（恒为 0–255） */
 function fromCpt(text: string): ParsedColors | null {
   if (/COLOR_MODEL\s*=\s*\+?(HSV|CMYK)/i.test(text)) return null
   const at: number[] = []
   const rgb: Rgb[] = []
   let flat = true
-  const bands: Rgb[] = []
+  const bands: Band[] = []
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.replace(/#.*$/, '').replace(/;.*$/, '').trim()
     if (!line || /^[BFN]\s/i.test(line)) continue
@@ -129,12 +169,15 @@ function fromCpt(text: string): ParsedColors | null {
     const [a, b] = [n.slice(1, 4) as Rgb, n.slice(5, 8) as Rgb]
     if ([...a, ...b].some((x) => x < 0 || x > 255)) return null
     if (a.join() !== b.join()) flat = false
-    bands.push(a)
+    bands.push({ from: n[0], to: n[4], rgb: a })
     at.push(n[0], n[4])
     rgb.push(a, b)
   }
   if (!bands.length) return null
-  if (flat) return { colors: bands.map(toHex), discrete: true }
+  if (flat) {
+    const colors = evenBands(bands)
+    return colors && { colors, discrete: true }
+  }
   // 前一段的终点就是后一段的起点时只留一个
   const keep = at.map((x, i) => i === 0 || i % 2 === 1 || x !== at[i - 1] || rgb[i].join() !== rgb[i - 1].join())
   const colors = even(at.filter((_, i) => keep[i]), rgb.filter((_, i) => keep[i]))
@@ -182,7 +225,7 @@ function finish(p: ParsedColors | null): ParsedColors | null {
   if (!p || !p.colors.length) return null
   const colors = p.colors.length > MAX_COLORS ? resample(p.colors.map((_, i) => i), p.colors.map(fromHex), MAX_COLORS) : p.colors
   const name = p.name?.slice(0, MAX_PALETTE_NAME)
-  return { colors, ...(name ? { name } : {}), ...(p.discrete ? { discrete: true } : {}) }
+  return { colors, ...(name ? { name } : {}), ...(p.discrete === undefined ? {} : { discrete: p.discrete }) }
 }
 
 export function parseColors(text: string, fileName = ''): ParsedColors | null {
