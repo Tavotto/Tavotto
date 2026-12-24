@@ -869,6 +869,10 @@ export default interface Resources {
           "title": "直方图",
           "why": "看这个量集中在哪、散得多开。"
         },
+        "km_curve": {
+          "title": "生存曲线",
+          "why": "按每个个体的记录计算 Kaplan–Meier 生存率：1 为事件，0 为删失（以竖线标出）。"
+        },
         "line_band": {
           "title": "均值线 + 误差带",
           "why": "每个横轴位置取均值，带是{{error}}，看总体趋势和波动。"
@@ -974,6 +978,10 @@ export default interface Resources {
         "stacked_bar": {
           "title": "堆叠柱",
           "why": "每根柱表示一个整体，分段显示各组成部分所占的比例。"
+        },
+        "step_line": {
+          "title": "阶梯线",
+          "why": "每个数值保持到下一次记录，按阶梯画出生存率随时间的下降。"
         },
         "tauc": {
           "title": "Tauc 图",

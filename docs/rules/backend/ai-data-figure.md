@@ -20,6 +20,7 @@ order: 249
   规则 `canonical_digest`（形状 + 小端 float64、掩码 = NaN）与基准探针 / 标准库镜像逐字同一份；每张图 `FINGERPRINT_BUDGET`
   个数值，超出的元素记 `over_budget`（不截断、不扣配额）。指纹不进 `editable`、不参与 gid / identity（ADR 0083）、不进文档。
   L3 新版式问题只复用 `interference.detect` + `preflight.run`，只算改后新出现的。看护 `tests/test_figure_verifier.py`。
+- **生存表**（ADR 0178 修订 2026-12-24）：算好的生存率表（`survival_columns`，必须有生存字样）画 post 阶梯线；逐个个体的 0 / 1 记录（`event_table`，生存字样或随访列名；一行一个个体）由运行时函数 `adf.km_curves` 算 Kaplan–Meier。只跳过与表头逐格相同的重复行并如实计数；不算 p 值、置信带、中位数。看护 `tests/test_ai_data_survival.py`。
 - **数据出图 v2 的画法配方（`engine/ai_data_recipe.py`，ADR 0178，在 `ai.data_figure.enabled` 后面——`engine/ai_data_gate.py`，缺省跟随旧实验开关 `ai.taf.enabled`；v1 路由 `POST /api/ai/data-figure`（前端旧表单已由助手面板的「从数据出图」对话替换，ADR 0236 §三） 与候选副本 `ai_bridge._taf_enabled` 仍只认 `ai.taf.enabled`）**：被执行的脚本出自 Tavotto 模板，模型只交一份
   **闭集配方**（`FigureRecipe.from_dict` 严格：未知键 / 未知取值 / 层数 / `why` 不合格一律拒收，码是 `RecipeError.code`）；纯标准库、不执行、不写文件、
   不渲染（模板是后续 PR）。**唯一权威是三张表**：`MARK_RULES`（图元、汇总要求、是否露原始点、一句含义）、`REJECTIONS`（每个拒绝条件一个稳定码 + 一句话，
@@ -126,6 +127,10 @@ order: 249
 - **专业图（ADR 0178 修订 2026-12-23）**：新增一种 = `ai_data_special` 里的几何函数（只用标准库，进 `SPECIAL_FUNCTIONS`）、`readings` 的认表条件、`render` 分支三处，配方只经 `_special_recipe` 生成（校验要求逐项相同）。它不引用配方 / 模板（那两个引用它，函数里 import 也算环）：要用的判据、脚本片段由调用方传进去。画的每个顶点都要能核：别用没有数据指纹的图元（`ax.pie`、`ax.bar` 的单个 patch）。看护 `tests/test_ai_data_special.py`。
 - **按证据换首选图（ADR 0178 修订 2026-12-23）**：名字是证据，形状只是必要条件：`named_groups`、`_plain_matrix`、`total_error_columns`、`conventions.subjects`、`conventions.two_factors` 缺一样证据就照旧、只作备选，别为多认一张表放宽。`condition`、`value` 是内部列名，不写到图上。看护 `tests/test_ai_data_more_charts.py`。
 - **首选图的三条证据（ADR 0178 修订 2026-12-23）**：`_unordered_x` 只重排、不删连线；`adf._stem_error` 的 `SE` 只认大写（`Se` 是硒）；`named_groups` 放行编号列靠 `_only_counts`，`Day`、`Cycle` 不在内。放宽任何一条前先跑 `tests/test_ai_data_first_choice.py` 的反例。
+- **每行一个名字的表（ADR 0178 修订 2026-12-24）**：`named_rows` 只在规则推荐了趋势 / 关系图、横轴没有顺序证据时改用 `picks` 重算，连线不留、散点留作备选；`groups_reading` 仍不许换掉推荐，换成按组比较要有 `crossed_names` 的名字证据。看护 `tests/test_ai_data_named_rows.py`。
+- **两个条件 × 分组、排序图误差线（ADR 0178 修订 2026-12-24）**：`condition_columns` 只凭名字证据（`conventions.two_conditions`）成立，量级相近本身不算；规则不替用户连配对线。横向排序图的误差线画不了就退回不带误差线的原图，不报错。看护 `tests/test_ai_data_conditions.py`。
+- **成图细节（ADR 0178 修订 2026-12-24）**：写进坐标轴标题与图例的单位一律过 `typeset_units`，不写 `⁻¹` 这类字体里没有的字；`legend_hits_data` 不得按「高度大于 0」筛掉线段示意。看护 `tests/test_ai_data_finish.py`。
+- **表头写明怎么排的宽表（ADR 0178 修订 2026-12-24）**：名字证据只在 `ai_data_conventions` 判（`all_conditions`、`one_quantity_groups`、`numbered_subjects`、`named_pairs`、`count_or_p`），形状仍由 `wide_groups` / `replicate_columns` / `xy_pairs` 判，两边都成立才换推荐；证据缺一样就照旧，用户点过列不生效。看护 `tests/test_ai_data_condition_names.py`。
 - **分峰拟合图（ADR 0178 修订 2026-12-23）**：`y` 的顺序固定为 原始、背景、包络线、各峰，模板按下标取；峰叠到背景上只走 `trend_data(..., base=)`，脚本与期望值同一份。画的值与表里不同时必须用 `peak_fit_raised` 的说明。看护 `tests/test_ai_data_peak_fit.py`。
 - **类别 × 系列 + 各自的误差列（ADR 0178 修订 2026-12-23）**：`stack_err` 与 `stack` 一一对应；长表里的 `error` 是内部列名，对外一律报 `error_columns` 的真实列名。误差种类不同或没写明的不并排画。看护 `tests/test_ai_data_grouped_error.py`。
 - **分组表头下的误差列（ADR 0178 修订 2026-12-23）**：「0-II · SE」这类列由 `ai_data_figure._layer_error` 认：`se` / `sem` / `std` / `ci` 要同组另有样本量或 P 值列才算（硒、扫描电镜）；同组的 n、P 值、整数编码列默认不当纵轴也不当分组，点名仍可用。组里没有测量值的误差列不配对，不借别组的。几列都配着误差列时，模型点的多列纵轴不许摊开当分组。看护 `tests/test_ai_data_err_column.py`。

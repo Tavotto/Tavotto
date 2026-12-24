@@ -1239,7 +1239,7 @@
     "replicates": true
    },
    "status": "wrong",
-   "cause": "wrong_layout",
+   "cause": "wrong_method",
    "structure": {
     "region": "A2:M7",
     "header_rows": [
@@ -3541,8 +3541,8 @@
      "bar_err"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:I49",
     "header_rows": [
@@ -3691,8 +3691,8 @@
      "rsq"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:C47",
     "header_rows": [
@@ -3805,8 +3805,8 @@
      "bar_points"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:D15",
     "header_rows": [
@@ -3902,8 +3902,8 @@
      "heatmap"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:E26",
     "header_rows": [
@@ -4013,8 +4013,8 @@
      "ecdf_groups"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A3:E407",
     "header_rows": [
@@ -4488,8 +4488,8 @@
      "Density"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:B57",
     "header_rows": [

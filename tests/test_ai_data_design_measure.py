@@ -203,8 +203,8 @@ def test_a_lone_measurement_like_candidate_left_by_dropping_the_row_number_is_no
         [i + 1, g, round(rng.uniform(40, 80), 1), round(rng.uniform(40, 80), 1)]
         for i, g in enumerate("abc" * 8)
     ]
-    res = _roles(tmp_path, _csv(tmp_path, ["rownames", "grp", "pre", "post"], rows))
-    assert res.roles["x"] is None and res.roles["group"] == "grp" and res.roles["y"] == ["post"]
+    res = _roles(tmp_path, _csv(tmp_path, ["rownames", "grp", "height", "mass"], rows))
+    assert res.roles["x"] is None and res.roles["group"] == "grp" and res.roles["y"] == ["mass"]
     assert {c.recipe.family for c in res.items} <= {"comparison", "distribution"}
 
 

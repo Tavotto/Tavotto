@@ -336,7 +336,7 @@ def test_recipe_round_trips_and_rejects_a_malformed_stack(tmp_path):
     assert R.FigureRecipe.from_dict(json.loads(json.dumps(r.to_dict()))) == r
     plain = dataclasses.replace(r, stack=())
     assert "stack" not in plain.to_dict()
-    for bad in ("ctrl", [1], [""], ["a"] * 9):
+    for bad in ("ctrl", [1], [""], ["a"] * (R.STACK_NAMED_MAX + 1)):
         with pytest.raises(R.RecipeError) as e:
             R.FigureRecipe.from_dict({**r.to_dict(), "stack": bad})
         assert e.value.code == "recipe_malformed"

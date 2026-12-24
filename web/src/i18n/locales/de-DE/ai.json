@@ -730,6 +730,14 @@
         "title": "Eine Linie pro Messobjekt",
         "why": "Wiederholte Messungen desselben Messobjekts werden verbunden, sodass Sie sehen, wie sich jedes einzelne verändert."
       },
+      "step_line": {
+        "title": "Stufenlinie",
+        "why": "Jeder Wert gilt bis zum nächsten Eintrag und zeigt, wie das Überleben mit der Zeit sinkt."
+      },
+      "km_curve": {
+        "title": "Überlebenskurven",
+        "why": "Kaplan-Meier-Schätzung aus dem Eintrag jedes Individuums: 1 = Ereignis, 0 = zensiert (als Strich markiert)."
+      },
       "paired_lines": {
         "title": "Gepaarte Verbindungslinien",
         "why": "Die Messwerte jedes Messobjekts unter beiden Bedingungen werden durch eine Linie verbunden; so wird die Veränderung jedes einzelnen sichtbar."
