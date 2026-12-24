@@ -1,4 +1,13 @@
 {
+  "announcement": {
+    "dismiss": "Not now",
+    "styleBrush": {
+      "title": "Reuse a figure style with one click",
+      "body": "The style brush saves a figure’s colors, lines and fonts, then applies them to any other figure you click.",
+      "action": "Open style brush",
+      "sample": "Paper style"
+    }
+  },
   "closeGuard": {
     "body": "Save before closing? If you don’t, the local draft is kept and can be restored next time.",
     "discard": "Don’t save",

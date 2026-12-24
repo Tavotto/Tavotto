@@ -792,6 +792,46 @@
         "title": "Forest plot",
         "why": "Ogni riga è un elemento; il quadrato indica la stima e la linea l’intervallo di confidenza riportato nella tabella."
       },
+      "bubble": {
+        "title": "Grafico a bolle",
+        "why": "Ogni punto è una riga e la sua area è proporzionale alla terza grandezza."
+      },
+      "event_raster": {
+        "title": "Raster di eventi",
+        "why": "Ogni riga è una prova e ogni trattino un evento; le prove della stessa condizione sono raggruppate."
+      },
+      "beeswarm": {
+        "title": "Sciame SHAP",
+        "why": "Ogni punto è un campione collocato in base al contributo alla previsione; il colore va dai valori bassi a quelli alti della variabile."
+      },
+      "signal_stack": {
+        "title": "Segnali impilati",
+        "why": "Ogni linea è un canale, spostato senza cambiare scala, con una barra di scala a destra."
+      },
+      "ridgeline": {
+        "title": "Grafico a creste",
+        "why": "Ogni curva è la distribuzione di una condizione, sfalsata per confrontare facilmente forme e posizioni."
+      },
+      "radar": {
+        "title": "Grafico radar",
+        "why": "Ogni direzione è una metrica e tutte condividono la stessa scala a partire da 0."
+      },
+      "sankey": {
+        "title": "Diagramma di Sankey",
+        "why": "La larghezza di ogni flusso è proporzionale alla quantità e attraversa le fasi da sinistra a destra."
+      },
+      "network": {
+        "title": "Rete circolare",
+        "why": "Le linee vanno dall’origine alla destinazione; la larghezza indica il peso e il colore il segno."
+      },
+      "pie": {
+        "title": "Grafico a torta",
+        "why": "Le parti formano un intero. Se sono numerose o simili, un grafico a punti facilita il confronto."
+      },
+      "curves_3d": {
+        "title": "Curve 3D",
+        "why": "Le curve sono disposte in profondità in base alla posizione, per osservarne meglio i cambiamenti."
+      },
       "peak_fit": {
         "title": "Fit dei picchi",
         "why": "I punti sono i dati grezzi; le linee mostrano il fondo, l’inviluppo e i singoli picchi riportati nella tabella."
