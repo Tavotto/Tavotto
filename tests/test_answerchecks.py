@@ -155,6 +155,6 @@ def test_specs_from_the_page_are_shape_checked(live):
 @pytest.mark.parametrize("text", ["0" * 20000, "0" + "\t" * 20000, "0 " * 10000, "0." * 10000])
 def test_long_digit_runs_do_not_stall_the_number_patterns(text):
     """模型的文字不限长：不封顶时一串两万个 0 要匹配几十秒。"""
-    start = time.perf_counter()
+    start = time.process_time()
     assert not any(p.search(text) for p in (ac._PT, ac._MM, ac._SIZE))
-    assert time.perf_counter() - start < 2
+    assert time.process_time() - start < 2
