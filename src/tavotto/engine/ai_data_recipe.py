@@ -3128,9 +3128,11 @@ def _special_recipe(entry, kind: str, cols: tuple) -> FigureRecipe:
         x, y, group = cols[0], (cols[2],), cols[1]
     elif kind == "network":
         x, y, group = cols[1], (cols[3],), cols[2]
-    elif kind == "curves_3d":
+    elif kind in ("curves_3d", "ridges_3d"):
         x, y, group = cols[0], (cols[2],), cols[3]
-    elif kind == "beeswarm":
+    elif kind == "tauc":
+        x, y = cols[2], (cols[3],)
+    elif kind in ("beeswarm", "shap_dashboard"):
         x, y = cols[0], (cols[1],)
     else:  # 雷达、饼：名字列 + 数值列
         x, y = cols[0], cols[1:]
@@ -5744,6 +5746,56 @@ def _special_picks_ok(picks: dict, rec: FigureRecipe) -> bool:
 def _special_readings(values: adf.DataSummary | None) -> list[tuple[str, tuple]]:
     """`ai_data_special.readings`，配上本模块的判据（那边不引用本模块）。"""
     return special_mod.readings(values, error_columns=error_columns)
+
+
+def named_figure(
+    entry: adf.TableEntry, values: adf.DataSummary | None, hint: str | None, picks: dict
+) -> bool:
+    """这张表此刻的首选是不是「列名写明角色」才认出来的图（专业图、森林图、Bland-Altman、分峰、并排误差、合计误差、每列一个对象）。
+    是 = 每一列派什么用场已经定了，「读懂数据」笼统的横轴 / 纵轴 / 分组不该把它换成普通图（ADR 0178 修订 2026-12-23）。
+    只看认得出不够，还得真排在第一：用户选了别的列、话里点名了列、过不了校验时都是 False。"""
+    if values is None or values.large is not None or getattr(entry, "merge", None) is not None:
+        return False
+    # 每种表认出来的（横轴，纵轴的几列）
+    want: list[tuple[str, tuple[str, ...]]] = []
+    if (f := interval_columns(values)) is not None:
+        want.append((f[0], (f[1][0],)))
+    if (f := agreement_columns(values)) is not None:
+        want.append((f[0], (f[1],)))
+    for found in (peak_fit_columns(values), grouped_error_columns(values)):
+        if found is not None:
+            want.append((found[0], tuple(found[1])))
+    if (f := total_error_columns(values)) is not None:
+        want.append((f[0], tuple(f[1])))
+    if values.layout == "wide" and conventions.subjects(tuple(values.columns[1:])):
+        want.append((values.columns[0], tuple(values.columns[1:])))
+    if not want and not _special_readings(values):
+        return False
+    if adf._mentioned(hint or "", values.columns):
+        return False
+    if any(picks.get(k) not in (None, "unsure") for k in ("x", "y", "group", "wide")):
+        return False
+    trial = dict(picks)
+    for _ in range(6):  # 规则问到的列角色都按「不确定」走，与什么都不点时看到的那张同一口径
+        out = default_candidates(
+            adf.FolderProfile((entry,), (), False, None),
+            table=entry.path,
+            sheet=entry.sheet,
+            confirmed=Confirmed(),
+            hint=hint,
+            values=values,
+            picks=trial,
+        )
+        if not isinstance(out, NeedsChoice) or out.unsure is None:
+            break
+        more = {k: v for k, v in out.unsure.answer.items() if k not in trial}
+        if not more:
+            break
+        trial.update(more)
+    if not isinstance(out, Candidates) or not out.items:
+        return False
+    top = out.items[0].recipe
+    return top.special is not None or any(top.x == x and set(ys) <= set(top.y) for x, ys in want)
 
 
 def _with_special(

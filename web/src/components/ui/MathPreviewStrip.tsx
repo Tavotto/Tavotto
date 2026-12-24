@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { t as translate } from '@/i18n'
 import type { RichCodec } from '@/lib/richEditor'
+import { unknownMathSymbol } from '@/lib/mathError'
 import { mathPathData, useMathBox } from '@/lib/mathtext'
 
 /** 光标所在行最多预览几个公式（多了只看前几个：预览条是核对用的，不是排版） */
@@ -28,9 +29,12 @@ export function previewFormulas(source: string, caret: number, codec: RichCodec)
 
 const tx = (key: string) => translate(`richText.${key}`, { ns: 'inspector' })
 
-/** 排不出来的原因：环境问题说人话，语法错误直接用 matplotlib 的原话（它最准） */
-const reasonOf = (error: string | undefined) =>
-  error === 'no_runtime' ? tx('previewNoRuntime') : (error ?? '')
+/** 排不出来的原因：环境问题与认不出的命令说人话，其余语法错误用 matplotlib 的原话；原文总在悬停提示里 */
+const reasonOf = (error: string | undefined) => {
+  if (error === 'no_runtime') return tx('previewNoRuntime')
+  const symbol = unknownMathSymbol(error)
+  return symbol ? translate('richText.previewUnknown', { ns: 'inspector', symbol }) : (error ?? '')
+}
 
 function Item({ src, family, sizePx }: { src: string; family: string; sizePx: number }) {
   const box = useMathBox(src, family)
@@ -38,14 +42,15 @@ function Item({ src, family, sizePx }: { src: string; family: string; sizePx: nu
   if (!box) return null
   if (!box.ok || box.width === undefined) {
     return (
-      <span data-math-preview-item="error" className="inline-flex min-w-0 items-baseline gap-1.5 text-xs">
+      <span data-math-preview-item="error" className="inline-flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-xs">
         <span
           className="font-mono text-ink"
           style={{ textDecoration: 'underline wavy', textDecorationColor: 'var(--color-danger)' }}
         >
           {`$${src}$`}
         </span>
-        <span className="min-w-0 break-words text-danger">{reasonOf(box.error)}</span>
+        {/* 哪里错了由公式下的红波浪线说，原因用正文灰 */}
+        <span title={box.error} className="min-w-0 break-words text-ink-2">{reasonOf(box.error)}</span>
       </span>
     )
   }

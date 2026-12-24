@@ -11,7 +11,7 @@ import { Sep } from './context-bar/shared'
 import { fullTextOf, untruncatedLabel } from '@/components/inspector/identityCrumbs'
 import { engineLabel, roleName } from '@/components/inspector/roles/registry'
 import { reasonText, statusLabel } from '@/lib/readinessText'
-import { useCanEditPanel } from '@/lib/panelEditability'
+import { useCanEditPanel, useChartOpening } from '@/lib/panelEditability'
 import { useAssetStore } from '@/store/assetStore'
 import { figuresOf } from '@/lib/figuresOf'
 import { useDocumentStore } from '@/store/documentStore'
@@ -76,6 +76,7 @@ export function WorkspaceContextBar() {
   // 组有名字就写名字（没有照旧「组内编辑」）
   const isoName = isolating ? groupNameOf(objects, validPath(isoPath, objects).at(-1)!) : ''
   const editable = useCanEditPanel(panel)
+  const opening = useChartOpening(panel)
   const shown = !dataDraftActive && (!!panel || isolating)
   // 单图编辑的取景铺满舞台：给这条浮条让出顶边，否则矮窗口里它正压在图标题上
   const topClear = shown && fastEdit ? CONTEXT_BAR_FIT_CLEARANCE : 0
@@ -120,7 +121,11 @@ export function WorkspaceContextBar() {
   return (
     <div
       // 顶边居中角位，12px 内距（四个角位同一档，2026-10-07 设计审计 §10.1）
-      className="pointer-events-none absolute inset-x-0 top-3 z-drawer flex justify-center px-1"
+      className={cn(
+        'pointer-events-none absolute inset-x-0 top-3 z-drawer px-1',
+        // 单图编辑没有画布标签行，右上角浮着缩放胶囊：给它留出位置。装得下时仍居中，装不下先往左让、再截断名字
+        fastEdit ? 'grid grid-cols-[minmax(0,1fr)_minmax(0,auto)_minmax(5.75rem,1fr)]' : 'flex justify-center',
+      )}
       style={overlayLeft || overlayRight ? { paddingLeft: overlayLeft + 4, paddingRight: overlayRight + 4 } : undefined}
     >
       {/* 宽度按内容量：`w-max` = 内容的 max-content，面包屑因此拿到自然宽度、
@@ -139,13 +144,14 @@ export function WorkspaceContextBar() {
         // 2026-12-17：「进不了图内编辑」不再另起第二行长句（用户：文字多、不对齐、AI 味），并进这一行的状态胶囊 + 动作，浮条始终是胶囊
         data-capsule
         className="pointer-events-auto flex w-max min-w-0 max-w-full flex-col glass-chrome rounded-full p-1 text-sm text-ink shadow-pop"
+        style={fastEdit ? { gridColumn: 2 } : undefined}
       >
         {/* 单行：出口按钮 + 面包屑。浮条按内容量宽，这一行默认正好装下，
             面包屑（唯一可伸缩项）完整显示；只有画布窄到装不下才 truncate。出口
             按钮 shrink-0 + nowrap，不参与压缩——挤压等于叠字 */}
-        <div className="flex min-w-0 flex-wrap items-center gap-1">
-          {/* `flex-auto`（基准 = 内容宽）而不是 `flex-1`：基准为 0 的一项永远「装得下」，行不会折。
-              面包屑是唯一可伸缩项，出口钮不参与压缩 */}
+        <div className="flex min-w-0 items-center gap-1">
+          {/* 只有一行、不折行（折行后「单独编辑」掉到第二行，胶囊变成一大块）：
+              面包屑是唯一可伸缩项，装不下时截断名字；出口钮与右端动作不参与压缩 */}
           {/* 左右对称：左端是 px-3 的出口钮（文字离浮条边 4+12），右端面包屑同样留 pe-3；
               没有出口钮时（单图编辑、没在图内编辑）左端也补 ps-3。`min-w-0` + 面包屑 truncate，
               名字被截断时右侧留白仍在 */}
@@ -206,7 +212,7 @@ export function WorkspaceContextBar() {
           </div>
           {/* 进不了图内编辑时诚实说明，并给出下一步——**不画成错误**：一枚状态胶囊（原因在悬停提示里，句子只有
               `statusLabel()` / `reasonText()` 一处）+ 一颗动作钮，与面包屑同一行、同一条中线 */}
-          {fastEdit && panel && !editable && !isolating && (
+          {fastEdit && panel && !editable && !opening && !isolating && (
             <>
               {/* 一行灰字（不套底色胶囊，免得读成按钮；agy 审 2026-12-17）；原因在悬停里 */}
               <span

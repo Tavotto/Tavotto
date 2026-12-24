@@ -409,6 +409,8 @@ class Understanding:
     #: 数据排布（ADR 0178 修订 2026-12-13，维护者裁决自动套用）：模型判的 `layout` **且**形状判据 `wide_options` 也认（两边都同意）才有；
     #: 有它时建议里只带 `answers.wide`（排布本身就定了横轴 / 纵轴 / 分组，不再另带列选择）
     wide: str | None = None
+    #: 首选是列名写明角色的图（`recipe.named_figure`）：排布也不套用
+    named: bool = False
 
     def to_payload(self, table: str) -> dict:
         """给前端的「建议」：`answers`（可原样并进下一次 propose 的 `answers`）、`header_rows`、列角色标注、丢弃数。"""
@@ -488,7 +490,8 @@ def derive(
         out.dropped + judgement.header_dropped,
         out.x_measure,
         (judgement.shape.get("script") or {}).get("reason"),
-        _wide_of(values, judgement.shape, out),
+        None if out.named else _wide_of(values, judgement.shape, out),
+        out.named,
     )
 
 
@@ -978,6 +981,10 @@ def interpret(
         entry, hint, roles, shape.get("picks", {}), fixed, continuous_columns(values), values
     )
     dropped += d2
+    # 列名已经写明每一列派什么用场的图（桑基、网络、森林图……）：模型逐列的笼统判断不把它换成普通图
+    named = recipe_mod.named_figure(entry, values, hint, fixed or {})
+    if named:
+        picks = {}
     if getattr(entry, "merge", None) is None and (
         recipe_mod.replicate_default(values, hint, fixed or {}) is not None
         or recipe_mod.row_groups_default(values, hint, fixed or {}) is not None
@@ -1001,7 +1008,13 @@ def interpret(
         cells[rule.column] = rule
     ordered = tuple((c, roles[c]) for c in s.columns if c in roles)
     return Understanding(
-        ordered, picks, cells, None, dropped, _x_measure(entry, hint, roles, picks, fixed)
+        ordered,
+        picks,
+        cells,
+        None,
+        dropped,
+        None if named else _x_measure(entry, hint, roles, picks, fixed),
+        named=named,
     )
 
 

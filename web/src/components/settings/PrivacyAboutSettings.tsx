@@ -143,6 +143,7 @@ function CreditsFold() {
   }
   return (
     <div ref={ref} onClick={reveal}>
+    <FieldGroup>
     <DiagnosticDisclosure variant="row" data-about-credits title={st('about.creditsTitle')}>
       <p className="type-caption" data-about-palette-credits>
         {st('about.paletteCredits')}
@@ -157,6 +158,7 @@ function CreditsFold() {
         )}
       </p>
     </DiagnosticDisclosure>
+    </FieldGroup>
     </div>
   )
 }
@@ -200,6 +202,7 @@ function PrivacyBlock() {
         {/* 一句话摘要是这一行的说明（常驻，不折叠）：它是隐私承诺，不是说明文字 */}
         <SettingRow
           label={st('about.telemetry.title')}
+          control="auto"
           description={st('about.telemetry.summary')}
           status={
             hard ? (

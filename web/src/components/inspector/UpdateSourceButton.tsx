@@ -581,7 +581,8 @@ result ? (
               data-write-back="confirm"
               variant="primary"
               size="lg"
-              disabled={editCount === 0 || readOnly}
+              // 当前版本写不回去：再点一次结果一样，不留一颗点了没用的主按钮
+              disabled={editCount === 0 || readOnly || error?.api?.body?.code === 'write_back_future_props'}
               title={readOnly ? wb('readOnlyTitle') : undefined}
               loading={busy}
               loadingLabel={wb('rewriting')}

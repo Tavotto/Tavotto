@@ -176,6 +176,7 @@ order: 240
   Enter = 只选这一个（主操作，此前是改名）· F2 改名 · ⌥↑↓ 改层级 · Esc 清选区（这一下就此为止：拦下、不再冒到窗口级去退图内编辑，Codex #832）；拖放落点是 `dropLineClass`。元素树的
   「只看这一支」是搜索行里的一枚 chip（`data-element-isolate`，× 退出），不再是一条横幅；`ElementTree` 有 `chrome`
   （`drawer` 缺省 / `bare`：别处借用时搜索行自己留边，playground 侧栏用它）。
+- 元素树顶层里没有上级、又已隐藏的元素（Origin 图页自带的 `$(v)` 占位）排在最后；别的层级保持引擎次序，隐藏不挪位置。
 - **元素树的父级只有 `roles/hierarchy.structuralParent` 一份（ADR 0102）**：先认 manifest 的显式
   `parent_gid`（指向的元素或组确实在），再按 gid 路径回退；组（`Manifest.groups`）挂在整张图下。
   组是**真实节点**（可选中、进面包屑，选中 = 成员一起平移 / 缩放），抽屉是**视图容器**（不可选中、
@@ -187,12 +188,12 @@ order: 240
   看护：`components/left/elementTreeGroups.test.tsx`、`inspector/groupInspector.test.tsx`、
   `roles/hierarchy.test.ts`、`inspector/colorScalePanels.test.tsx`、`e2e/shared-colorbar-group.spec.ts`。
 - **左栏「项目」抽屉（2026-09-24；轨名 2026-10-07 起与短名同为「项目」）**：切项目的列表**只有一份**，住在
-  `components/left/WorkspaceList.tsx`（当前 · 收藏 · 最近，最近不截断）。当前项目卡下面是「项目里的排版」（`left/ProjectLayouts.tsx`，2026-12-24）：清单与「打开排版」同一份 `/api/layouts`，
-  打开也同走 `store/openProjectLayout`，不许另写一条读排版的路；行序跟清单走，正开着的那份只标选中、不挪位置，没存进项目的列在最前。**抽屉的行**：`ProjectPickerRow.ProjectRow`（44px；Project Picker「全部项目」自 2026-10-28 起不再用它——那一屏是手帐索引页，行是 `ProjectIndexRow`，
+  `components/left/WorkspaceList.tsx`（当前 · 收藏 · 最近，最近不截断）。当前项目是一张白卡，项目行点一下展开 / 收起，它的排版画在同一张卡里（`left/ProjectLayouts.tsx`，2026-12-24）：清单与「打开排版」同一份 `/api/layouts`，
+  打开也同走 `store/openProjectLayout`，不许另写一条读排版的路；行序跟清单走，正开着的那份只标选中、不挪位置，没存进项目的列在最前。**抽屉的行**：`ProjectPickerRow.ProjectRow`（32px 单行：图标 · 名字 · 右端所在文件夹 `recentProjects.projectPlace`，同名的给最短可辨认的那一段；完整路径只在悬停提示里，行上不印整条路径；Project Picker「全部项目」自 2026-10-28 起不再用它——那一屏是手帐索引页，行是 `ProjectIndexRow`，
   「•」· 名字 · 虚点引线 · 短日期，单击 / 聚焦选中、双击 / Enter 打开，打开 / 在 Finder 中显示 / 从列表移除都在右栏详情卡里）。抽屉的行有菜单
   （`ui/RowMenu`：⋯ / 右键 / ⇧F10）、两处同一套键位（一列一个 Tab 停靠点 `left/rovingList`——每次渲染后归一，子组件自己展开挂出的新行（Picker 的失效组）由它对整列子树的 MutationObserver 再归一一次，Codex #832；↑↓ / Home / End 走行，Enter 打开，
-  收藏行 ⌥↑ / ⌥↓ 与菜单的上移 / 下移、拖动同一个按路径的 move，拖动时画 `dropLineClass` 落点线）。当前项目是顶上一张
-  `Card appearance="subtle"`，**不再在收藏区重复**（此前被收藏时一屏画两次选中）；卡不可聚焦，它的 ⋯ 常驻 Tab 顺序
+  收藏行 ⌥↑ / ⌥↓ 与菜单的上移 / 下移、拖动同一个按路径的 move，拖动时画 `dropLineClass` 落点线）。当前项目那张卡
+  **不再在收藏区重复**（此前被收藏时一屏画两次选中）；卡本身不可聚焦，项目行是漫游列表的一站，它的 ⋯ 常驻 Tab 顺序
   （`RowMenu tabbable`）。目录已不在的行「打开」是 `aria-disabled`（不是 `disabled`）：仍是漫游列表的一站，⋯（移除 / 收藏）
   够得着，点了不打开；切换中 / 正在打开照旧 `disabled`（Codex #832）。页脚是左栏统一的页脚语法
   （`border-t px-1.5 py-1`、抽屉底、28px ghost 钮）。Project Picker 不在工作台的 TooltipProvider 里，「全部项目」自己包一层。顶栏项目名

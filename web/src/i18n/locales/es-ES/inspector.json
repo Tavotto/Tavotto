@@ -208,6 +208,7 @@
     "customColormap": "Mapa de colores personalizado ({{value}})",
     "customColormapName": "Personalizado",
     "customLineStyle": "Estilo de línea personalizado ({{value}})",
+    "customLineStylePlain": "Estilo de línea personalizado",
     "hatch": {
       "back": "Barras invertidas",
       "backDense": "Barras invertidas densas",
@@ -336,11 +337,10 @@
     "foldTickMinor": "Marcas secundarias",
     "foldTickPlacement": "Posición de las marcas",
     "groupFrame": "Bordes",
+    "spineAllSides": "Todos los lados",
     "groupTicksGrid": "Marcas y cuadrícula",
     "hatchFollowEdge": "Seguir el borde",
-    "hiddenElements_one": "Elementos ocultos ({{count}})",
-    "hiddenElements_many": "Elementos ocultos ({{count}})",
-    "hiddenElements_other": "Elementos ocultos ({{count}})",
+    "hiddenElements": "Elementos ocultos",
     "hint": {
       "scatterSize": "El valor es un área (pt²); al duplicarlo, los puntos son unas 1,4 veces más anchos."
     },
@@ -439,6 +439,8 @@
     "colourbarTickLabels": "Etiquetas de la barra de colores “{{value}}”",
     "bar": "Barra {{value}}",
     "barSeries": "Serie de barras {{value}}",
+    "frameEdges": "Marco {{value}}",
+    "dataUnit": "unidades de datos",
     "barSeriesNamed": "Serie de barras “{{value}}”",
     "colorbar": "Barra de colores",
     "colorbarAxes": "Subgráfico de la barra de colores",
@@ -759,8 +761,6 @@
     "membersTitle": "Miembros"
   },
   "objectActions": "Acciones del objeto",
-  "overlay": "Superpuesto",
-  "overlayTip": "La ventana es estrecha, por lo que el panel derecho se superpone al lienzo",
   "panel": {
     "appearance": "Apariencia",
     "aspect": "Proporción original",
@@ -1492,6 +1492,7 @@
     "modeShort": "TeX",
     "formatBar": "Formato de texto",
     "preview": "Vista previa de la fórmula",
+    "previewUnknown": "{{symbol}} no se reconoce",
     "previewNoRuntime": "No hay ningún entorno de composición tipográfica disponible"
   },
   "gradientStops": {

@@ -1,4 +1,5 @@
 import { useDocumentPreviewOwner } from '@/hooks/useDocumentPreviewOwner'
+import { useChartOpening } from '@/lib/panelEditability'
 import type { PreviewOwner } from '@/lib/previewOwner'
 import { chartRequestIdentity, chartSourceFields } from '@/lib/chartSource'
 import { adoptionGuardOf, artifactRequestFields, artifactValidationIssue, ArtifactValidationError, isSourceBackedZeroEdit, isAdoptedPanel } from '@/lib/artifactValidation'
@@ -815,13 +816,19 @@ function BufferedImage({
             src={layerSrc}
             alt={isCur ? alt : ''}
             aria-hidden={isCur ? undefined : true}
-            onError={isCur || isPending ? () => {
-              if (latestSrc.current === layerSrc) onError?.()
-            } : undefined}
-            onLoad={(event) => loaded(k, layerSrc, event.currentTarget)}
+            onError={(event) => {
+              // 取不到图时不露出浏览器自带的裂图图标与替代文字（会和「渲染失败」角标叠在一起）
+              event.currentTarget.toggleAttribute('data-broken', true)
+              if ((isCur || isPending) && latestSrc.current === layerSrc) onError?.()
+            }}
+            onLoad={(event) => {
+              event.currentTarget.toggleAttribute('data-broken', false)
+              loaded(k, layerSrc, event.currentTarget)
+            }}
             draggable={false}
             className={cn(
               className,
+              'data-broken:invisible',
               !isCur && 'pointer-events-none',
             )}
             style={isCur ? style : { ...style, opacity: 0 }}
@@ -847,6 +854,7 @@ function PanelPlaceholder({ obj, layout, archive }: {
 }) {
   useLocale()
   const script = obj.source?.script ?? obj.script ?? ''
+  const opening = useChartOpening(obj)
   const rp = (key: string, values?: Record<string, unknown>) =>
     translate(`runtimePanel.${key}`, { ns: 'workspace', ...(values ?? {}) })
   return (
@@ -858,9 +866,9 @@ function PanelPlaceholder({ obj, layout, archive }: {
       className="absolute flex flex-col items-center justify-center gap-1 rounded-sm border border-dashed border-paper-ink/25 bg-paper-tint p-2 text-center"
       style={{ ...layout, maxWidth: 'none' }}
     >
-      {archive ? (
+      {archive || opening ? (
         <span className="text-xs text-paper-ink-2">
-          {archive === 'loading'
+          {archive !== 'failed'
             ? translate('renderProgress.preparing', { ns: 'workspace' })
             : translate('prep.convert.noPreview', { ns: 'workspace' })}
         </span>
@@ -1733,12 +1741,13 @@ function RenderStatusBadge({ obj, owner, runtimeState, tunePreview = false, appr
         {...(compact ? { 'data-badge-compact': '', title: [shown.text, shown.redraw ? badge('redraw') : '', shown.hint].filter(Boolean).join(' · ') } : {})}
         className={cn(
           // 角标是 chip：胶囊（圆角族 full）。三种语气三种颜色（2026-10-07 设计审计 §10.1：此前「过期」与
-          // 「构建中」同为 ink 底，看不出哪个要处理）：构建中 = 墨 + 转圈；过期 = warn 锚点；出错 = danger 锚点
+          // 「构建中」同为 ink 底，看不出哪个要处理）：构建中 = 墨 + 转圈；过期 = warn 字与描边；出错 = danger 字与描边。
+          // 后两档与顶栏胶囊同一做法：底是界面 surface，不铺彩色底
           'relative flex max-w-full items-center gap-1 overflow-hidden whitespace-nowrap rounded-full px-1.5 py-0.5 text-xs',
           shown.tone === 'error'
-            ? 'bg-danger-surface font-medium text-danger-content inset-ring inset-ring-danger-border'
+            ? 'bg-surface font-medium text-danger-content inset-ring inset-ring-danger-border'
             : shown.tone === 'stale'
-              ? 'bg-warn-surface font-medium text-warn-content inset-ring inset-ring-warn-border'
+              ? 'bg-surface font-medium text-warn-content inset-ring inset-ring-warn-border'
               : shown.tone === 'info'
                 ? 'bg-ink/70 text-surface'
                 // 进行中不是选中：ink 底状态角标（蓝色不做任何大块背景，accent 只剩焦点 / 链接 / AI）
