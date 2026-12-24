@@ -19,6 +19,7 @@ import { useAssetStore } from '@/store/assetStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
+import { CONTEXT_BAR_FIT_CLEARANCE, useViewportStore } from '@/store/viewportStore'
 import { useWorkspaceStore } from '@/store/workspace'
 import { seedExactRender } from '@/test/renderFixtures'
 import { emptyProject, type CanvasObject, type PanelObject } from '@/types/document'
@@ -125,6 +126,16 @@ describe('什么时候出现', () => {
     expect(bar()?.dataset.workspaceMode).toBe('layout')
     // 浮动外观三档（2026-10-07 设计审计 §10.1）：一行的浮动条是胶囊
     expect(bar()!.className).toContain('rounded-full')
+  })
+
+  it('单图编辑时取景给浮条让出顶边；不在单图编辑或卸载后归零', async () => {
+    const clear = () => useViewportStore.getState().fitTopClear
+    await mount()
+    expect(clear()).toBe(0)
+    await act(async () => useWorkspaceStore.getState().enterFastEdit('p1'))
+    expect(clear()).toBe(CONTEXT_BAR_FIT_CLEARANCE)
+    await act(async () => useWorkspaceStore.setState({ mode: 'layout' }))
+    expect(clear()).toBe(0)
   })
 
   it('快速编辑：出现，模式记为 fast_edit', async () => {

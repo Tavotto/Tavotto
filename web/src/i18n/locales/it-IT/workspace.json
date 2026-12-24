@@ -2271,7 +2271,7 @@
     "selectAll": "Seleziona tutto",
     "rulers": "Righelli",
     "grid": "Griglia",
-    "safeArea": "Area di sicurezza"
+    "safeArea": "Margine di sicurezza"
   },
   "restore": {
     "autoAdopted": "È stato aperto il layout “{{name}}” trovato su questo computer",
