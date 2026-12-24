@@ -384,6 +384,7 @@
     "untitled": "Untitled layout"
   },
   "history": {
+    "setPageView": "Change canvas view",
     "setFrameStyleTokens": "Edit frame style variables",
     "setStyleTokens": "Edit style variables",
     "addArrow": "Add arrow",

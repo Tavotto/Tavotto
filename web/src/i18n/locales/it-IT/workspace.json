@@ -374,6 +374,7 @@
     "untitled": "Layout senza titolo"
   },
   "history": {
+    "setPageView": "Cambia vista dell’area di lavoro",
     "setFrameStyleTokens": "Modifica variabili di stile del riquadro",
     "setStyleTokens": "Modifica variabili di stile",
     "addArrow": "Aggiungi freccia",

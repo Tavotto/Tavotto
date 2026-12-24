@@ -374,6 +374,7 @@
     "untitled": "Mise en page sans titre"
   },
   "history": {
+    "setPageView": "Modifier l’affichage du canevas",
     "setFrameStyleTokens": "Modifier les variables de style du cadre",
     "setStyleTokens": "Modifier les variables de style",
     "addArrow": "Ajouter une flèche",

@@ -371,6 +371,7 @@
     "untitled": "未命名排版"
   },
   "history": {
+    "setPageView": "切换画布显示方式",
     "setFrameStyleTokens": "修改示意图框的样式变量",
     "setStyleTokens": "修改样式变量",
     "addArrow": "添加箭头",

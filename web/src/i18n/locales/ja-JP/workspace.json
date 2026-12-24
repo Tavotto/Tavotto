@@ -348,6 +348,7 @@
     "untitled": "名称未設定のレイアウト"
   },
   "history": {
+    "setPageView": "キャンバスの表示を変更",
     "setFrameStyleTokens": "枠のスタイル変数を編集",
     "setStyleTokens": "スタイル変数を編集",
     "addArrow": "矢印を追加",

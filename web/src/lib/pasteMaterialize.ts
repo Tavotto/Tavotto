@@ -2,6 +2,7 @@ import { remapGroupPath, setGroupPath } from '@/lib/groupTree'
 import { announceAutoFit, applyMoves, planFigureAdd, type AutoFitPlan } from '@/lib/figureAutoFit'
 import { msg, type UiMessage } from '@/i18n'
 import { newId } from '@/lib/id'
+import { markPageView } from '@/lib/figuresOf'
 import { migrateFigureFrames } from '@/lib/figureFrameMigration'
 import { clearAdoption } from '@/lib/artifactValidation'
 import { remapAnchors } from '@/lib/anchorFollow'
@@ -79,6 +80,8 @@ export interface PlaceAsNewFigure {
   at?: { x: number; y: number }
   /** false = 不重排已有的图（批量添加：重排会打乱本批的格子） */
   allowRetile?: boolean
+  /** 见 `AddPanelOpts.page` */
+  page?: boolean
 }
 
 /**
@@ -89,7 +92,7 @@ export function copyFigureToActiveCanvas(
   panel: PanelObject,
   sourceCanvasId: string,
   at?: { x: number; y: number },
-  opts?: { allowRetile?: boolean },
+  opts?: { allowRetile?: boolean; page?: boolean },
 ): PanelObject | null {
   return materializePaste(
     {
@@ -100,7 +103,7 @@ export function copyFigureToActiveCanvas(
       layoutGroups: [],
     },
     [],
-    { at, allowRetile: opts?.allowRetile },
+    { at, allowRetile: opts?.allowRetile, page: opts?.page },
   )
 }
 
@@ -202,6 +205,7 @@ export function materializePaste(
   const added = placeAsNew ? (clones[0] as PanelObject) : null
   const statusBefore = useUiStore.getState().status
   commit(added ? hist('addPanel', { name: added.name ?? added.fileId }) : hist('pasteObjects', { count: clones.length }), (d) => {
+    if (placeAsNew) markPageView(d, placeAsNew.page)
     if (plan) applyMoves(d.objects, plan.moves)
     d.objects.push(...clones)
     if (carriedGroups.length) {

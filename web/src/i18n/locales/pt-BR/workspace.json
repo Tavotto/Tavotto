@@ -374,6 +374,7 @@
     "untitled": "Layout sem título"
   },
   "history": {
+    "setPageView": "Alterar exibição da tela",
     "setFrameStyleTokens": "Editar variáveis de estilo do quadro",
     "setStyleTokens": "Editar variáveis de estilo",
     "addArrow": "Adicionar seta",

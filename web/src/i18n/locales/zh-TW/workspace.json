@@ -348,6 +348,7 @@
     "untitled": "未命名版面"
   },
   "history": {
+    "setPageView": "切換畫布顯示方式",
     "setFrameStyleTokens": "編輯示意圖框樣式變數",
     "setStyleTokens": "編輯樣式變數",
     "addArrow": "加入箭頭",
