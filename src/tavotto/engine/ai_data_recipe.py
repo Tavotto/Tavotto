@@ -79,6 +79,8 @@ MAX_NUMCAT = 3
 #: 所以不沿用多列纵轴的 3：取颜色分组的上限 `MAX_GROUP_LEVELS`（8，再多颜色分不清）——这样每一种备选（含 ECDF 的颜色分组）都放得下，
 #: 没有「某个备选因类别太多被剔掉」的参差；类别横轴本来的上限（12）更宽，不是瓶颈
 STACK_MAX_COLUMNS = MAX_GROUP_LEVELS
+#: 列名已经证明每列是一组（`conventions.columns_are_groups`）时的上限：这时各组只占类别轴上的一格，不靠颜色区分，颜色的上限管不着它
+STACK_NAMED_MAX = 24
 #: 「把这几列当分组」每一列至少要有几个数值格（一组只有一个值谈不上互相比较）
 STACK_MIN_N = 2
 #: 转成长表之后的两列的名字（只在这条配方内部、对应的脚本里存在；表里真有同名的列也不冲突——长表只有这两列）。值列名带上共同的单位后缀（`value_mM`），
@@ -948,7 +950,7 @@ class FigureRecipe:
             orient=_choice(data.get("orient", "v"), ORIENTS, "orient"),
             cells=_cells_from(data.get("cells", [])),
             numcat=_names(data.get("numcat", []), "numcat"),
-            stack=_names(data.get("stack", []), "stack", STACK_MAX_COLUMNS),
+            stack=_names(data.get("stack", []), "stack", STACK_NAMED_MAX),
             err=_err_field(data.get("err")),
             err_kind=_err_kind_field(data.get("err_kind")),
             keep_column=_name(data.get("keep_column"), "keep_column", optional=True),
@@ -1214,7 +1216,11 @@ def stack_ok(s: adf.DataSummary, cols) -> bool:
     """用户 / 模型点名的这几列能不能「当分组」（**客观条件的唯一实现**：`_resolve_roles`、`ai_data_roles`、`validate_recipe` 共用）：2 到 `STACK_MAX_COLUMNS` 列、
     互不相同、都在表里、**都是纯数值列**（`kind == "numeric"`：夹着文字的列要先有处理规则，这里不支持——干净地回到规则结果）、不是 `id_like` 列、每列至少
     `STACK_MIN_N` 个数值格、列名后缀里认得出的单位至多一种（不同量纲不放在同一根值轴上）；小表（大表没有行数据、缩减只认趋势 / 散点）、非矩阵。"""
-    if not isinstance(cols, (list, tuple)) or not 2 <= len(cols) <= STACK_MAX_COLUMNS:
+    if not isinstance(cols, (list, tuple)) or not 2 <= len(cols) <= STACK_NAMED_MAX:
+        return False
+    if len(cols) > STACK_MAX_COLUMNS and not (
+        all(isinstance(c, str) for c in cols) and conventions.columns_are_groups(cols)
+    ):
         return False
     if len(set(cols)) != len(cols) or s.large is not None or s.layout == "matrix":
         return False
@@ -2070,8 +2076,8 @@ MAX_XY_PAIRS = 6
 
 def stack_x_name(xs) -> str:
     """每两列是一组 x / y 转成长表后横轴列的名字：几个横轴列去掉重复序号后同名（`strain_1`、`strain_2` → `strain`）就用它，否则 `x`。"""
-    if (layered := conventions.same_leaf(xs)) is not None:
-        return layered[0]
+    if (layered := conventions.common_leaf(xs)) is not None:
+        return layered
     stems = set()
     for c in xs:
         m = _REP_SUFFIX.match(c)
@@ -2100,7 +2106,11 @@ def named_groups(s: adf.DataSummary | None) -> tuple[str, ...] | None:
 
 def named_xy_pairs(s: adf.DataSummary | None) -> bool:
     """「每两列是一组 x / y」有名字证据（`conventions.named_pairs`）而且形状也成立（`xy_pairs`）：不必等用户点。"""
-    return s is not None and bool(conventions.named_pairs(s.columns)) and xy_pairs(s) is not None
+    if s is None or not (
+        conventions.named_pairs(s.columns) or conventions.named_segments(s.columns)
+    ):
+        return False
+    return xy_pairs(s) is not None
 
 
 def wide_groups(s: adf.DataSummary) -> tuple[str, ...] | None:
@@ -2284,6 +2294,10 @@ def xy_pairs(s: adf.DataSummary) -> tuple[tuple[str, str], ...] | None:
     """「每两列是一组 x / y」可选吗：带行数据的小表，列数是偶数（2–`MAX_XY_PAIRS` 对）、每一列都是纯数值列（不是编号样的列）、
     横轴那几列与纵轴那几列各自认得出的单位至多一种 → `((x1, y1), (x2, y2), …)`；否则 None。只看形状、不看列名，也不看单调——它只在用户点选后才用。"""
     cols = list(s.columns)
+    found = conventions.named_segments(cols) if s.rows and s.large is None else None
+    if found is not None and len(found) <= REPLICATE_MAX_COLUMNS:  # 几个条件各带一列横轴
+        plain = all(s.per_column[c].kind == "numeric" and c not in s.id_like for c in cols)
+        return tuple((x, y) for x, y, _name in found) if plain else None
     if (
         not s.rows
         or s.large is not None
@@ -2313,6 +2327,11 @@ def wide_options(s: adf.DataSummary) -> list[str]:
 
 def xy_pair_labels(xs, cols) -> tuple[str, ...]:
     """每一对在图例里的名字：表头写明了各组的名字就用它（`PVDF`），否则用纵轴列名。"""
+    if len(set(xs)) < len(xs):  # 几列共用一列横轴（`named_segments`）：条件名写在横轴列的上层
+        names = [x for x in dict.fromkeys(xs)]
+        found = conventions.same_leaf(names)
+        heads = dict(zip(names, found[1] if found else names))
+        return tuple(heads[x] for x in xs)
     names = [c for pair in zip(xs, cols) for c in pair]
     return conventions.named_pairs(names) or tuple(cols)
 

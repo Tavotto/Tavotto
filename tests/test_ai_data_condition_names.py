@@ -161,3 +161,59 @@ def test_n_is_set_aside_when_the_error_column_is_mostly_dashes(tmp_path):
 def test_n_alone_stays_an_ordinary_column(tmp_path):
     s = summary(tmp_path, table(["time", "n"], [(i, i * i + 3) for i in range(8)]))
     assert R.sample_size_columns(s) == []
+
+
+MANY = table(
+    [f"{d} nM GDI {sign}Ypt10" for d in (0, 5, 10, 25, 50, 100) for sign in "+-"],
+    [[round(1 + (i * 7 + k * 3) % 11 / 20, 3) for k in range(12)] for i in range(4)],
+)
+TWO_HALVES = table(
+    [
+        "WT · Time (h)",
+        *(f"Animal{k} · Depth (µm) ({c})" for k, c in enumerate("BCD", 1)),
+        "KO · Time (h)",
+        *(f"Animal{k} · Depth (µm) ({c})" for k, c in enumerate("FGHI", 1)),
+    ],
+    [
+        (i, *(i + k / 5 for k in range(3)), i + 0.5, *(i / 2 + k / 7 for k in range(4)))
+        for i in range(9)
+    ],
+)
+
+
+def test_named_conditions_are_not_cut_off_at_the_colour_limit(tmp_path):
+    rec = top(tmp_path, MANY)
+    assert rec.family == "comparison" and len(rec.stack) == 12
+    assert rec.group is None  # 各组只占轴上一格，不靠颜色
+
+
+def test_unnamed_columns_keep_the_old_limit(tmp_path):
+    s = summary(
+        tmp_path,
+        table([f"v{k}" for k in range(12)], [[k + i for k in range(12)] for i in range(5)]),
+    )
+    assert not R.stack_ok(s, s.columns)
+
+
+def test_each_half_keeps_its_own_time_column(tmp_path):
+    rec = top(tmp_path, TWO_HALVES)
+    assert rec.family == "trend" and rec.x == "Time (h)"
+    assert rec.stack_labels == ("WT",) * 3 + ("KO",) * 4
+    assert set(rec.stack_xs) == {"WT · Time (h)", "KO · Time (h)"}
+
+
+@pytest.mark.parametrize(
+    "cols",
+    [
+        ["A · Time (h)", "Animal1 · D (µm)", "Animal2 · D (µm)", "Animal3 · D (µm)"],
+        ["A · Time (h)", *(f"Alloy{k} · D (µm)" for k in (1, 2, 3)), "B · Time (h)"]
+        + [f"Alloy{k} · D (µm) (X)" for k in (1, 2, 3)],
+        ["A · Time (h)", *(f"Animal{k} · D (µm)" for k in (1, 2, 3)), "B · Time (h)"]
+        + [f"Animal{k} · Speed (m/s)" for k in (1, 2, 3)],
+        ["A · Time (h)", *(f"Animal{k} · D (µm)" for k in (1, 2, 3)), "A · Time (h) (F)"]
+        + [f"Animal{k} · D (µm) (G)" for k in (1, 2, 3)],
+    ],
+    ids=["one-condition", "samples", "two-quantities", "same-name"],
+)
+def test_halves_need_names_quantity_and_subjects(cols):
+    assert C.named_segments(cols) is None

@@ -4051,8 +4051,8 @@ def _value_label(recipe, summary) -> str:
     """单个数值列的轴标题；「把几列当分组」时值列是合成的（`value`），单位取这几列在单位行里共同的那一个。"""
     # 每两列是一组 x / y：值列是合成的。几个纵轴列去掉重复序号后同名（`stress_MPa_1..3` → `stress_MPa`）就按它写，否则按多条纵轴那一套；
     # 列名里没写单位、单位写在单位行里（几列共同的那一个）→ 补上，不丢（Codex #2843）
-    if recipe.stack and (layered := conventions.same_leaf(recipe.stack)) is not None:
-        return adf.axis_label(layered[0], None)  # 两层表头的下层就是量名
+    if recipe.stack and (layered := conventions.common_leaf(recipe.stack)) is not None:
+        return adf.axis_label(layered, None)  # 两层表头的下层就是量名
     if recipe.stack_xs:
         stem = recipe_mod.stack_x_name(recipe.stack)
         if stem == "x":

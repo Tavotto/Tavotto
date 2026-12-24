@@ -254,6 +254,37 @@ def count_or_p(col: str) -> bool:
     return _COUNT_OR_P.match(col.strip()) is not None
 
 
+def common_leaf(cols: Sequence[str]) -> str | None:
+    """各列两层表头的下层全都相同 → 那个下层（上层重名也行）；否则 None。"""
+    parts = [_COLUMN_MARK.sub("", c.strip()).rpartition(" · ") for c in cols]
+    leaves = {leaf.strip() for _h, _sep, leaf in parts}
+    return leaves.pop() if parts and all(h for h, _s, _l in parts) and len(leaves) == 1 else None
+
+
+def named_segments(cols: Sequence[str]) -> tuple[tuple[str, str, str], ...] | None:
+    """一块表里左右并排放着几个条件，每个条件自己带一列横轴、后面跟着编了号的个体（`A · 时间, Animal1 · 深度, …, B · 时间, Animal1 · 深度, …`）
+    → 逐列的 `(横轴列, 数值列, 条件名)`；否则 None。各条件的横轴同名、测量同名，条件不重名，每个条件至少三个个体。"""
+    leaf_of = [_COLUMN_MARK.sub("", c.strip()).rpartition(" · ")[2].strip() for c in cols]
+    starts = [i for i, leaf in enumerate(leaf_of) if _AXIS_LEAF.match(leaf)]
+    if len(starts) < 2 or starts[0] != 0:
+        return None
+    axes = same_leaf([cols[i] for i in starts])
+    if axes is None:
+        return None
+    out = []
+    for name, i, j in zip(axes[1], starts, [*starts[1:], len(cols)]):
+        members = cols[i + 1 : j]
+        if not numbered_subjects(members) or same_leaf(members) is None:
+            return None
+        out += [(cols[i], c, name) for c in members]
+    return tuple(out) if common_leaf([c for _x, c, _n in out]) else None
+
+
+def columns_are_groups(cols: Sequence[str]) -> bool:
+    """列名本身就证明了每列是一组观测：全是处理条件、同一个量的各组，或「条件 | 组别」的完整网格。"""
+    return all_conditions(cols) or one_quantity_groups(cols) or two_factors(cols) is not None
+
+
 def named_pairs(cols: Sequence[str]) -> tuple[str, ...] | None:
     """两层表头写明了每两列是一组 x / y（`A · 波数, A · 吸光度, B · 波数, B · 吸光度`）→ 各组的名字；否则 None。
     每一组的两列上层相同，各组的横轴下层相同且说的是横轴，纵轴下层相同，各组不重名。"""
