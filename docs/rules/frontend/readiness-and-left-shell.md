@@ -176,6 +176,7 @@ order: 240
   Enter = 只选这一个（主操作，此前是改名）· F2 改名 · ⌥↑↓ 改层级 · Esc 清选区（这一下就此为止：拦下、不再冒到窗口级去退图内编辑，Codex #832）；拖放落点是 `dropLineClass`。元素树的
   「只看这一支」是搜索行里的一枚 chip（`data-element-isolate`，× 退出），不再是一条横幅；`ElementTree` 有 `chrome`
   （`drawer` 缺省 / `bare`：别处借用时搜索行自己留边，playground 侧栏用它）。
+- 元素树顶层里没有上级、又已隐藏的元素（Origin 图页自带的 `$(v)` 占位）排在最后；别的层级保持引擎次序，隐藏不挪位置。
 - **元素树的父级只有 `roles/hierarchy.structuralParent` 一份（ADR 0102）**：先认 manifest 的显式
   `parent_gid`（指向的元素或组确实在），再按 gid 路径回退；组（`Manifest.groups`）挂在整张图下。
   组是**真实节点**（可选中、进面包屑，选中 = 成员一起平移 / 缩放），抽屉是**视图容器**（不可选中、

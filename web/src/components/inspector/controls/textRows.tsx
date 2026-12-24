@@ -226,15 +226,16 @@ export function StyleToggle({
 }
 
 /**
- * 「这个运行时画不出来」的字体：选项后的小标记与当前值下面的 warning。属性页与设置 › 样式页
+ * 「这个运行时画不出来」的字体：选项后的小标记与当前值下面的一行灰字。属性页与设置 › 样式页
  * 共用这一副（`options_unavailable`；名字保留、不换掉）。
  */
 export function FontMissingTag() {
-  return <span className="ml-1 font-sans text-ink-3">{tc('fontMissingTag')}</span>
+  // 收起的下拉框里不带：下面那行已经说了，框里又放不下，只会截成「（未安…」
+  return <span className="ml-1 font-sans text-ink-3 in-data-select-trigger:hidden">{tc('fontMissingTag')}</span>
 }
 
 export function FontMissingHint({ className }: { className?: string } = {}) {
-  return <p className={cn('pl-1 text-xs leading-relaxed text-warn-content', className)}>{tc('fontMissingHint')}</p>
+  return <p className={cn('pl-1 text-xs leading-relaxed text-ink-3', className)}>{tc('fontMissingHint')}</p>
 }
 
 export type FontFallbackCell = {

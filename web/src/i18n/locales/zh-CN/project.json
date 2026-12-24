@@ -10,7 +10,7 @@
       "empty": "请输入项目名。",
       "illegal_char": "项目名不能包含 < > : \" / \\ | ? *。",
       "reserved_name": "这是系统保留名，请换一个。",
-      "too_long": "项目名太长了，请缩短一些。",
+      "too_long": "项目名过长，请缩短。",
       "trailing_dot": "项目名不能以句点结尾。",
       "whitespace_edge": "项目名的开头或结尾不能是空格。"
     },

@@ -1,4 +1,5 @@
 import { useDocumentPreviewOwner } from '@/hooks/useDocumentPreviewOwner'
+import { useChartOpening } from '@/lib/panelEditability'
 import type { PreviewOwner } from '@/lib/previewOwner'
 import { chartRequestIdentity, chartSourceFields } from '@/lib/chartSource'
 import { adoptionGuardOf, artifactRequestFields, artifactValidationIssue, ArtifactValidationError, isSourceBackedZeroEdit, isAdoptedPanel } from '@/lib/artifactValidation'
@@ -839,6 +840,7 @@ function PanelPlaceholder({ obj, layout, archive }: {
 }) {
   useLocale()
   const script = obj.source?.script ?? obj.script ?? ''
+  const opening = useChartOpening(obj)
   const rp = (key: string, values?: Record<string, unknown>) =>
     translate(`runtimePanel.${key}`, { ns: 'workspace', ...(values ?? {}) })
   return (
@@ -850,9 +852,9 @@ function PanelPlaceholder({ obj, layout, archive }: {
       className="absolute flex flex-col items-center justify-center gap-1 rounded-sm border border-dashed border-paper-ink/25 bg-paper-tint p-2 text-center"
       style={{ ...layout, maxWidth: 'none' }}
     >
-      {archive ? (
+      {archive || opening ? (
         <span className="text-xs text-paper-ink-2">
-          {archive === 'loading'
+          {archive !== 'failed'
             ? translate('renderProgress.preparing', { ns: 'workspace' })
             : translate('prep.convert.noPreview', { ns: 'workspace' })}
         </span>

@@ -66,19 +66,19 @@
     "diagFailure": "诊断信息没发出去：{{reason}}",
     "error": {
       "bodyRequired": "请先写点内容。",
-      "bodyTooLong": "内容太长了。",
-      "subjectTooLong": "主题太长了。",
+      "bodyTooLong": "内容过长，请缩短。",
+      "subjectTooLong": "主题过长，请缩短。",
       "emailInvalid": "回信邮箱的格式不对，请检查，或者留空。",
       "body_required": "请先写点内容。",
-      "body_too_long": "内容太长了。",
-      "subject_too_long": "主题太长了。",
+      "body_too_long": "内容过长，请缩短。",
+      "subject_too_long": "主题过长，请缩短。",
       "email_invalid": "回信邮箱的格式不对，请检查，或者留空。",
       "urlInvalid": "链接要以 https:// 开头。",
       "journalNeedsClue": "请贴个网址，或附上文件。",
       "creditInvalid": "称呼要 1 到 32 个字，不含 @ 和网址。",
       "journal_invalid": "这条线索的内容不对，请关掉窗口重新点一次。",
       "report_invalid": "诊断包编号不对，请取消勾选「附上诊断信息」后再试。",
-      "attachments_limit": "附件太多了。",
+      "attachments_limit": "附件数量过多。",
       "attachments_too_large": "附件合计太大了。",
       "attachment_type": "有附件的类型不受支持。",
       "attachment_empty": "有附件是空文件。",
@@ -404,7 +404,7 @@
     "openSkipped": "打开途中切换了排版或项目，没有打开 {{name}}。",
     "openTitle": "打开排版",
     "overwrite": "仍然覆盖",
-    "projectSwitched": "保存途中切换了排版或项目：原来那份的同名排版已在别处改过，这次没有写入。回到那份排版再保存一次。",
+    "projectSwitched": "保存途中切换了排版或项目，而原排版已在别处修改，因此未写入。请回到原排版重新保存。",
     "recoverCapped": "已显示 {{n}} 份，还有更多。",
     "recoverChanged": "这份排版在你查看之后被别处改过，没有打开。列表已刷新。",
     "recoverCopy": "恢复副本",
@@ -1825,7 +1825,7 @@
           "prepare_log": "与 AI 的对话和整理脚本",
           "data_files": "数据文件"
         },
-        "optionsLost": "附加内容太大，这次没能附上。",
+        "optionsLost": "附加内容过大，未能附上。",
         "sentenceExtras": "附报错和日志（可能含脚本打印的内容）及你勾选的额外内容",
         "contact": {
           "hintNoId": "想直接沟通？",
@@ -2225,7 +2225,7 @@
         "keyShort": "API Key"
       },
       "step": {
-        "notInstalled": "没装 {{product}}",
+        "notInstalled": "未安装 {{product}}",
         "installToEnable": "安装 {{product}} CLI 以启用",
         "reinstallToEnable": "重新安装 {{product}} CLI 以启用",
         "broken": "找到了 {{product}}，但无法打开",
@@ -2323,7 +2323,7 @@
       "state": {
         "expired": "已于 {{date}} 到期",
         "revoked": "这份授权已失效",
-        "lapsed": "需要联网确认一下授权",
+        "lapsed": "需要联网确认授权",
         "perpetual": "本地功能永久可用 · 在线服务已到期"
       },
       "action": {
@@ -2339,7 +2339,7 @@
         "renewed": "我已续费"
       },
       "failure": {
-        "invalid_code": "激活码不对，核对一下再试",
+        "invalid_code": "激活码不正确，请核对后重试",
         "device_limit": "这份授权的电脑已经满了，先在另一台上解绑",
         "device_cooldown": "买断授权每 30 天只能更换一次电脑，等待期内无法在其他电脑上激活",
         "revoked": "这份授权已失效",
@@ -2370,7 +2370,7 @@
         "rename": "重新刻名",
         "publicLabel": "在官网支持页展示此名字",
         "publicTitle": "勾选后，铭牌上的名字会与编号、颁发日期一同公开展示在 tavotto.com 支持页；取消勾选后约 10 分钟内撤下。",
-        "turnTitle": "拖一下可以翻面",
+        "turnTitle": "拖动可翻面",
         "issued": "ISSUED ON"
       },
       "open": "{{pro}} 与激活"
@@ -2538,7 +2538,7 @@
     "restore": "恢复到这里",
     "restoreHistory": "恢复到版本「{{name}}」",
     "restoreProjectBody": "这个版本包含整份项目，恢复会替换所有画布，不只是当前画布。现在的整份项目会先存为「恢复前」版本；恢复本身不能撤销，需要时从那个版本恢复回来。",
-    "restoreProjectInvalid": "这个版本的项目排版无法读取，这次没有恢复。",
+    "restoreProjectInvalid": "无法读取此版本的项目排版，未恢复。",
     "restoreProjectTitle": "恢复整份项目？",
     "restoreMissingCanvasBody": "这个版本来自已删除的画布「{{from}}」。继续会写进当前画布「{{to}}」，覆盖现有内容。",
     "restoreMissingCanvasTitle": "原画布已不存在",
@@ -2590,8 +2590,8 @@
     "name": "命名…",
     "unname": "删除名字",
     "loadingList": "正在读取这份排版的时间线…",
-    "restoreFailed": "恢复前没能先存下当前排版，这次没有恢复：{{error}}",
-    "restoreAbortedEdited": "读取版本期间排版有了改动，这次没有恢复，刚才的改动保留着。",
+    "restoreFailed": "恢复前未能保存当前排版，因此未恢复：{{error}}",
+    "restoreAbortedEdited": "读取版本期间排版有改动，因此未恢复，改动已保留。",
     "scopeFigure": "这张图",
     "scopeAllFigures": "全部图",
     "scopeLayout": "这个排版",
@@ -2639,8 +2639,8 @@
     },
     "reset": {
       "title": "重置示例项目？",
-      "body": "示例项目恢复成刚安装的样子，你在里面的改动和写回的图都会清除，别的项目不受影响。",
-      "bodyWithLayouts": "示例项目恢复成刚安装的样子。你在里面另存的排版也会清除：{{names}}；要保留请先导出，别的项目不受影响。",
+      "body": "示例项目将恢复为初始状态，其中的改动和写回的图都会清除。其他项目不受影响。",
+      "bodyWithLayouts": "示例项目将恢复为初始状态，其中另存的排版也会清除：{{names}}。如需保留，请先导出。其他项目不受影响。",
       "confirm": "重置示例项目"
     },
     "shell": {
@@ -2861,8 +2861,8 @@
     "imageFailed": "有一张图未能加载，无法对照，请选择「保留原图」。"
   },
   "journal": {
-    "nanophotonicsUnknownWarning": "此期刊的分辨率来源未记录或无法识别；请核对当前指南和本项目实际生效设置。",
-    "nanophotonicsLegacyWarning": "保存的 Nanophotonics De Gruyter 分辨率来源可能已过时；该刊现由 Wiley 出版。请核对当前指南、图类条件及项目实际生效设置；此提示不归因具体问题。",
+    "nanophotonicsUnknownWarning": "此期刊的分辨率要求缺少可识别的出处，请以最新指南为准。",
+    "nanophotonicsLegacyWarning": "已保存的分辨率要求出自原出版社 De Gruyter，可能已过时；该刊现由 Wiley 出版，请以最新指南为准。此提示不针对具体问题。",
     "nanophotonicsGuide": "查看 Wiley 作者指南",
     "leukosScopeWarning": "此排版保存的历史来源针对终稿并区分图类；当前投稿前检查未区分投稿阶段和图类，现行要求未知，请核对期刊指南。",
     "leukosProblemScopeWarning": "所列画布保存的历史来源针对终稿并区分图类；投稿前检查未区分投稿阶段和图类，现行要求未知。此提示不能确认任何问题或阈值来自该来源。",
@@ -3255,7 +3255,7 @@
       "empty": "画布上没有图",
       "not_editable": "画布上有无法修改的图，这次先不带",
       "native": "这张图要用本机 Python 运行，这次先不带",
-      "duplicate": "同一张图摆在了别的画布上，这次先不带",
+      "duplicate": "同一张图已在其他画布上，未包含",
       "render_failed": "脚本运行出错，这次先不带"
     },
     "column": {
@@ -3299,7 +3299,7 @@
       "ok": "好了"
     },
     "failure": {
-      "failed": "这次没核对成，图一个字没动。",
+      "failed": "核对未完成，图未改动。",
       "stale": "核对途中画布被改过，这次的结果没写进去。",
       "not_licensed": "投稿核对是{{pro}}功能。",
       "unavailable": "{{pro}}组件缺失或版本过旧，本次无法核对。",
@@ -3370,7 +3370,7 @@
         "not_licensed": "投稿核对是{{pro}}功能。",
         "invalid_folder": "这个文件夹无法使用，请换一个。",
         "folder_unwritable": "这个文件夹写不进去，换一个。",
-        "failed": "这次没保存成，再试一次。"
+        "failed": "保存失败，请重试。"
       },
       "conflictTitle": "文件夹里已经有同名文件",
       "namesMore": "{{names}} 等另外 {{rest}} 个文件"

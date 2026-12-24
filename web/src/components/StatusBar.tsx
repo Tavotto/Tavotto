@@ -360,8 +360,11 @@ function useArrivalOrder() {
 export function NotificationRail({
   announceRole = 'alert',
   besideInspector = false,
+  onPicker = false,
 }: {
   announceRole?: 'alert' | null
+  /** 挂在项目列表上：画布的「已在新画布里打开 · 撤销」不在这里说 */
+  onPicker?: boolean
   /** 挂在工作面板的画布列里（属性栏就在右边）：属性栏以覆盖层开着时让开它盖住的那段 */
   besideInspector?: boolean
 } = {}) {
@@ -460,7 +463,7 @@ export function NotificationRail({
   // 刚用「数据」画出来的图：说明与「撤销」都并进画布上的那枚「换个画法」胶囊（`RedrawPill`），这里不再弹
   const fromData = useDataFigureStore((s) => s.fresh !== null)
   const justAdded = useWorkspaceStore(
-    (s) => s.addedForEdit !== null && s.addedForEdit === s.activePanelId && !fromData,
+    (s) => s.addedForEdit !== null && s.addedForEdit === s.activePanelId && !fromData && !onPicker,
   )
   // 「撤销」= 撤销加入那一步；只在撤销栈还停在加入那一刻时给（之后再改了别的，撤销撤的就是
   // 别的了）。用户 2026-10-31 拍板写「撤销」（行为与顶栏撤销同一条栈，按钮在提示条里、靠 data 钩子认）

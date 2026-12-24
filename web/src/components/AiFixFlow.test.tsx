@@ -303,7 +303,7 @@ describe('回答', () => {
       await act(async () => useAiFixStore.getState().answer('script:plot.py', 'yes'))
       const after = useAiFixStore.getState().entries['script:plot.py']
       const card = await render(after)
-      expect(card.querySelector('[data-ai-fix-other-page]')?.textContent).toBe('这次修复是在别的浏览器里发起的。请回到那里确认，或取消后重新发起。')
+      expect(card.querySelector('[data-ai-fix-other-page]')?.textContent).toBe('此修复由其他浏览器发起。请回到该处确认，或取消后重新发起。')
       const next = await render({ ...after, card: { ...after.card!, id: 'c2' } })
       expect(next.querySelector('[data-ai-fix-other-page]')).toBeNull()
     } finally {
@@ -461,7 +461,7 @@ describe('进度与卡住（D3）', () => {
 
   it('修复工具没接上 AI（CLI 一步没走就退出）单说一句，不落成笼统的「没能修好」', async () => {
     const t = (await render(entry({ phase: 'done', outcome: 'failed', reason: 'cli_no_tools' }))).querySelector('[data-title]')?.textContent
-    expect(t).toBe('修复工具没能连上 AI，这次什么也没改')
+    expect(t).toBe('修复工具未能连接 AI，未作改动')
   })
 })
 

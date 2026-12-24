@@ -109,9 +109,9 @@ describe('新手首屏', () => {
 })
 
 describe('命令行 AI 一句话一按钮', () => {
-  it('没装：「没装 Codex」+「安装并登录」；点了先 POST install，装好后自动发起登录', async () => {
+  it('没装：「未安装 Codex」+「安装并登录」；点了先 POST install，装好后自动发起登录', async () => {
     await render(<ConnectAiDialog open onClose={() => {}} />)
-    expect(q('[data-connect-step-text]')!.textContent).toBe('没装 Codex')
+    expect(q('[data-connect-step-text]')!.textContent).toBe('未安装 Codex')
     const btn = q('[data-connect-action="install"]')!
     expect(btn.textContent).toBe('安装并登录')
     serverCaps = withAgent('needs_auth')

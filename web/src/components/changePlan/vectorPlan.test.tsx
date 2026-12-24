@@ -943,18 +943,18 @@ it('只有统计标注需要确认（别的都做不了）：失败卡里也有�
 it('统计标注来源写成「数据」：一句话说明本期不收，没有按钮', async () => {
   const key = await runToReady(addResult({ unhandled: [{ reason: 'x', code: 'provenance_data', field: 'sig', op: STAR_OP }] }))
   await openDialog(key)
-  expect(q('[data-change-plan-unhandled]')!.textContent).toContain('没有数据可核')
+  expect(q('[data-change-plan-unhandled]')!.textContent).toContain('缺少可核对的数据')
   expect(q('[data-change-plan-confirm-item]')).toBeNull()
 })
 
 it('没量到：卡上一行灰字，子图用界面叫法；冻结的说「量不了」', async () => {
   const key = await runToReady(addResult({ unmeasured: { P1: 'export_failed' } }))
   render(<Live k={key} />)
-  expect(q('[data-change-plan-unmeasured]')!.textContent).toBe('第 1 张图这次没量成，标注先按图框放')
+  expect(q('[data-change-plan-unmeasured]')!.textContent).toBe('第 1 张图测量失败，标注暂按图框放置')
   const { vectorUnmeasuredLine } = await import('./changePlanModel')
   const line = (unmeasured: Record<string, string>) => vectorUnmeasuredLine({ vector: { result: { ...RESULT, unmeasured } } as never })
   expect(line({ P2: 'composed_from_snapshot', P3: 'no_script' })).toBe('第 2 张图和第 3 张图无法测量（冻结或没有脚本），标注先按图框放')
-  expect(line({ P2: 'composed_from_snapshot', P3: 'export_failed' })).toBe('第 2 张图和第 3 张图这次没量成，标注先按图框放')
+  expect(line({ P2: 'composed_from_snapshot', P3: 'export_failed' })).toBe('第 2 张图和第 3 张图测量失败，标注暂按图框放置')
   expect(line({})).toBeNull()
 })
 

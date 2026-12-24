@@ -11,7 +11,7 @@ import { Sep } from './context-bar/shared'
 import { fullTextOf, untruncatedLabel } from '@/components/inspector/identityCrumbs'
 import { engineLabel, roleName } from '@/components/inspector/roles/registry'
 import { reasonText, statusLabel } from '@/lib/readinessText'
-import { useCanEditPanel } from '@/lib/panelEditability'
+import { useCanEditPanel, useChartOpening } from '@/lib/panelEditability'
 import { useAssetStore } from '@/store/assetStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useProjectReadinessStore } from '@/store/projectReadinessStore'
@@ -75,6 +75,7 @@ export function WorkspaceContextBar() {
   // 组有名字就写名字（没有照旧「组内编辑」）
   const isoName = isolating ? groupNameOf(objects, validPath(isoPath, objects).at(-1)!) : ''
   const editable = useCanEditPanel(panel)
+  const opening = useChartOpening(panel)
   const shown = !dataDraftActive && (!!panel || isolating)
   // 单图编辑的取景铺满舞台：给这条浮条让出顶边，否则矮窗口里它正压在图标题上
   const topClear = shown && fastEdit ? CONTEXT_BAR_FIT_CLEARANCE : 0
@@ -205,7 +206,7 @@ export function WorkspaceContextBar() {
           </div>
           {/* 进不了图内编辑时诚实说明，并给出下一步——**不画成错误**：一枚状态胶囊（原因在悬停提示里，句子只有
               `statusLabel()` / `reasonText()` 一处）+ 一颗动作钮，与面包屑同一行、同一条中线 */}
-          {fastEdit && panel && !editable && !isolating && (
+          {fastEdit && panel && !editable && !opening && !isolating && (
             <>
               {/* 一行灰字（不套底色胶囊，免得读成按钮；agy 审 2026-12-17）；原因在悬停里 */}
               <span

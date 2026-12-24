@@ -83,13 +83,15 @@ function EditedPage({ panel, project }: { panel: PanelObject; project: string | 
     )
     return () => controller.abort()
   }, [panel, project])
-  if (!panel.chart) return <p role="status">{t('topbar.originEditedPreviewFailed')}</p>
-  if (result?.panel !== panel) return <p role="status">{t('topbar.originEditedPreviewLoading')}</p>
-  if (!result.url) return <p role="status">{t('topbar.originEditedPreviewFailed')}</p>
   const label = panel.originProject?.layer
     ? t('topbar.originEditedLayer', { number: panel.originProject.layer })
     : t('topbar.originEditedPage')
-  return <PageImage key={result.url} src={result.url} kind="edited" label={label} />
+  // 渲染中 / 失败也保留这一栏的标题，与左边那张对齐
+  if (panel.chart && result?.panel !== panel) return <figure className="flex w-full min-w-0 flex-col gap-2">
+    <figcaption className="type-meta">{label}</figcaption>
+    <p role="status" className="type-meta flex min-h-56 items-center justify-center">{t('topbar.originEditedPreviewLoading')}</p>
+  </figure>
+  return <PageImage key={result?.url} src={panel.chart ? result?.url : undefined} kind="edited" label={label} />
 }
 
 export function OriginPageReference() {

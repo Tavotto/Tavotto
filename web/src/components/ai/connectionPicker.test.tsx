@@ -218,7 +218,7 @@ describe('没有任何可用 AI 的空态', () => {
     }
   })
 
-  it('没装 Codex（新用户）：提示条照旧是「连接 AI」', async () => {
+  it('未安装 Codex（新用户）：提示条照旧是「连接 AI」', async () => {
     useAiStore.setState({ caps: connectCapsOf([], { agents: [agentCaps({ installed: false })], vendors: [siwcOpenai()] }) })
     useDocumentStore.setState((s) => ({ doc: { ...s.doc, objects: [panelOf()] } }) as never)
     await mount(<AssistantPanel />)

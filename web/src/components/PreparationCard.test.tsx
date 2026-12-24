@@ -1016,7 +1016,7 @@ describe('主按钮就是后端给的那件事', () => {
   // 落选原因（ADR 0079 修订）：详情里每个没被采用的候选一句话 + 一个「选择渲染环境」入口；默认可见区不多一个字
   const NOT_USED_COPY: Record<string, Record<string, [Record<string, unknown>, string]>> = {
     'zh-CN': {
-      root_needs_msvc: [{ label: 'Python 3.14 + ROOT 6.38', root_version: '6.38' }, 'ROOT 6.38 在 Windows 上要装 Visual Studio 的 C++ 工具才能运行'],
+      root_needs_msvc: [{ label: 'Python 3.14 + ROOT 6.38', root_version: '6.38' }, 'ROOT 6.38 在 Windows 上需要 Visual Studio C++ 工具'],
       root_python_mismatch: [{ label: 'ROOT 6.38', root_version: '6.38' }, '这份 ROOT 6.38 是为另一个 Python 版本编译的，和这个环境的 Python 版本不一致'],
       missing_imports: [{ label: 'Python 3.12', missing: ['ROOT', 'uproot'] }, 'Python 3.12 里没有这份脚本要用的 ROOT 和 uproot'],
     },
@@ -1874,7 +1874,7 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
 
     it.each([
       ['missing_dependency', '新版本要用的 Python 包未能装上（自动安装已关闭，或这些包无法自动安装），请手动安装后重试'],
-      ['dependency_install_failed', '新版本要用的 Python 包没装成功，请稍后重试'],
+      ['dependency_install_failed', '新版本所需的 Python 包安装失败，请稍后重试'],
     ])('失败原因 %s 有自己的一句话；可以重试', async (reason, sentence) => {
       vi.mocked(fetchAiSession).mockResolvedValue({
         status: 'done', final: true, task: { outcome: 'failed', unmet: [{ constraint_id: 'render.capture', reason_code: reason }] },
@@ -2020,7 +2020,7 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
       expect(resolveConvertDependencies).not.toHaveBeenCalled()
     })
 
-    it('内置 runtime 缺包：不再请用户换环境——一句话（含要下载的 Python 大小）+ 一个主按钮「自动准备并安装」；选别的环境是次要入口', async () => {
+    it('内置 runtime 缺包：不再请用户换环境——一句话（含要下载的 Python 大小）+ 一个主按钮「自动准备并安装」；选择其他环境是次要入口', async () => {
       const builtin = { ...base, kind: 'ask_once' as const, env: { kind: 'builtin' as const, name: 'python' }, action: 'install_managed' as const, packages: ['adjusttext'], downloads_python: true, download_bytes: 52 * 1048576 }
       await begin(builtin)
       expect(line()).toBe('内置环境不往里装包。Tavotto 会为这个项目自动准备一个独立环境，并装上 adjusttext（需先下载约 52 MB 的 Python）')
@@ -2028,17 +2028,17 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
       expect(btn.textContent).toBe('自动准备并安装')
       expect(visibleSentenceCount(foreignCard()!, 'zh-CN')).toBeLessThanOrEqual(1)
       expect(visiblePrimaryButtons(foreignCard()!)).toBe(1)
-      expect(foreignCard()?.querySelector('[data-convert-choose-env]')?.textContent).toBe('选别的环境')
+      expect(foreignCard()?.querySelector('[data-convert-choose-env]')?.textContent).toBe('选择其他环境')
       expect(host.textContent).not.toContain('请给项目换一个环境')
       await act(async () => btn.click())
       expect(resolveConvertDependencies).toHaveBeenCalledWith('sid-r', 'dg-1', expect.anything())
     })
 
-    it('系统自带 Python 缺包：同样默认自动准备受管环境，一个主按钮 + 次要“选别的环境”', async () => {
+    it('系统自带 Python 缺包：同样默认自动准备受管环境，一个主按钮 + 次要“选择其他环境”', async () => {
       await begin({ ...base, kind: 'ask_once' as const, env: { kind: 'system' as const, name: 'python3' }, action: 'install_managed' as const, packages: ['adjusttext'] })
       expect(line()).toBe('这个 Python 是系统自带的，不往里装包。Tavotto 会为这个项目自动准备一个独立环境，并装上 adjusttext')
       expect(visiblePrimaryButtons(foreignCard()!)).toBe(1)
-      expect(foreignCard()?.querySelector('[data-convert-choose-env]')?.textContent).toBe('选别的环境')
+      expect(foreignCard()?.querySelector('[data-convert-choose-env]')?.textContent).toBe('选择其他环境')
     })
 
     it('内置环境下名单外的包：标题提到受管环境', async () => {
@@ -2254,7 +2254,7 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
       await act(async () => (foreignCard()?.querySelector('[data-convert-deps-install]') as HTMLButtonElement).click())
       await settle()
       expect(foreignCard()?.dataset.convertPhase).toBe('failed')
-      expect(line()).toBe('新版本要用的 Python 包没装成功，请稍后重试')
+      expect(line()).toBe('新版本所需的 Python 包安装失败，请稍后重试')
     })
   })
 

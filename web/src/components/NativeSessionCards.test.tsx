@@ -354,7 +354,7 @@ describe('NativeSessionCards 缺 R 包', () => {
     render()
     await click('安装这些包')
     // 卡片一行放短句，完整原因在 title
-    expect(document.body.textContent).toContain('ggplot2、svglite 没装上')
+    expect(document.body.textContent).toContain('ggplot2、svglite 安装失败')
     const failedLine = document.body.querySelector('[data-native-setup="failed"]') as HTMLElement
     expect(failedLine.title).toContain('这些 R 包没装上：ggplot2, svglite')
     expect(has('重试')).toBe(true)

@@ -18,7 +18,7 @@ import {
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { useExactPanelManifest, usePanelRender } from '@/store/renderStore'
 import { frameSwitchAvailable, frameSwitchPatch } from '@/lib/figureFrame'
-import { useCanEditPanel } from '@/lib/panelEditability'
+import { useCanEditPanel, useChartOpening } from '@/lib/panelEditability'
 import { msg, t as translate, type UiMessage } from '@/i18n'
 import { formatQuantity } from '@/i18n/format'
 import { BASE_FONT_PT, effectiveDpi, effectivePt, formatCm, formatMm, round1 } from '@/lib/units'
@@ -119,7 +119,8 @@ export function PanelCapabilityNote({ panel }: { panel: PanelObject }) {
   const editable = useCanEditPanel(panel)
   useTranslation('inspector')
   const cap = useAssetStore((s) => s.byId[panel.fileId]?.capability)
-  const show = !editable && !!cap && cap.status !== 'editable'
+  const opening = useChartOpening(panel)
+  const show = !editable && !opening && !!cap && cap.status !== 'editable'
   return (
     // 能力是异步到的：事后才出现的说明条不硬插，包 NoticeReveal（下面的控件顺着滑下去，不瞬间跳一格）
     <NoticeReveal open={show}>
