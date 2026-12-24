@@ -2512,6 +2512,24 @@
       "allowed_diff": null
     },
     {
+      "id": "answer-blocks",
+      "doc_row": "`engine/answerblocks.clean` 给出的结构块（形状、种类与示意图",
+      "authoritative": [
+        "src/tavotto/engine/answerblocks.py"
+      ],
+      "consumers": [
+        "web/src/lib/api.ts",
+        "web/src/components/changePlan/AnswerBlocks.tsx"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/answer_blocks.json",
+        "tests/test_answer_blocks_golden.py",
+        "web/src/components/changePlan/answerBlocks.golden.test.tsx"
+      ],
+      "allowed_diff": null
+    },
+    {
       "id": "changeplan-2",
       "doc_row": "`engine/changeplan.MAX_INSTRUCTION_CHARS` ↔ `web",
       "authoritative": [
