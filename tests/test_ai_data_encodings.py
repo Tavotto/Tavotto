@@ -269,7 +269,9 @@ def test_the_common_module_did_not_change_so_its_hash_and_name_stay_put():
 #: 2026-12-24 `legend_hits_data` 把图例的线段示意（高 0）也算进去：只有图例线段压住曲线的图会换图例位置
 #: 2026-12-24 新增运行时函数 `km_curves`（逐个个体记录的生存曲线）；别的图一个像素不变
 #: 2026-12-24 写明是百分数的列混着没设格式的数时不再整列退回小数：多了 `UnscaledCell` / `percent_named`
-PINNED_RUNTIME_NAME = "tavotto_plot_8f7e85b5.py"
+#: 2026-12-24 新增运行时函数 `split_interval_cells`（一格里的「估计值 (下限, 上限)」拆成三列）；别的图一个像素不变
+#: 2026-12-25 `layered_table` 自己定百分数格，证据含各层表头里写的单位；别的图一个像素不变
+PINNED_RUNTIME_NAME = "tavotto_plot_a6ee0a30.py"
 
 
 # =========================================================================== 接口

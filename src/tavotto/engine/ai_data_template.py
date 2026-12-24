@@ -84,6 +84,7 @@ from .ai_data_figure import (
     region_cells,
     resolve_header,
     settle_percent_scale,
+    split_interval_cells,
     table_from_text,
     tag_columns,
     xvg_label,
@@ -152,14 +153,15 @@ def read_xlsx(path, sheet, header_row=None, units_row=False, layers=None, region
     ]
     if layers is not None:
         header, body = layered_table(table, *layers)  # noqa: F821 - 公共模块里同源的那一份
-        return header, settle_percent_scale(body, header)
+        return split_interval_cells(header, body)  # noqa: F821
     named = [" ".join(c) for c in zip(*table[: 2 if units_row else 1])]
     if units_row:
         del table[1]
     header, body = _trim_tail(
         fill_header([h.strip() for h in table[0]]), ((0, r) for r in table[1:])
     )
-    return header, settle_percent_scale([r for _, r in body], named)
+    body = settle_percent_scale([r for _, r in body], named)
+    return (header, body) if units_row else split_interval_cells(header, body)  # noqa: F821
 
 
 def group_key(label):
@@ -2040,6 +2042,7 @@ RUNTIME_FUNCTIONS = (
     fill_header,
     layered_table,
     region_cells,
+    split_interval_cells,
     NamelessTailData,
     nameless_tail,
     cut_tail,
