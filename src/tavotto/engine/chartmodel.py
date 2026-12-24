@@ -6625,7 +6625,7 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
             and not 0 <= _finite(item["frame_outset"], "legend frame outset") <= 10
         ):
             raise ChartModelError("chart_model_invalid", "invalid legend frame outset")
-        if "column_layout" in item and item["column_layout"] != "tabs":
+        if "column_layout" in item and item["column_layout"] not in ("tabs", "stacked"):
             raise ChartModelError("chart_model_invalid", "invalid legend column layout")
         if "label_metrics" in item and item["label_metrics"] != "typographic":
             raise ChartModelError("chart_model_invalid", "invalid legend label metrics")

@@ -6511,10 +6511,15 @@ def _read_layer(
         if image_key:
             _, box, size, _, _ = texts[legend_name]
             title = matrix_captions.get("object_title", "").rstrip("\r\n\0")
+            shown = (title or "") if image_key[1] == "%(1)" else image_key[1]
             if image_key[1] == "%(1)" and ("\r" in title or "\n" in title):
                 unreadable = "Unsupported Origin image legend caption"
-            # A taller box wraps the name under the strip.
-            elif size <= 0 or (box[3] - box[1]) * unit > size * 1.4:
+            # Two lines is the name wrapped under the strip; more is unread.
+            elif size <= 0 or (box[3] - box[1]) * unit > size * 2.5:
+                unreadable = "Unsupported Origin image legend layout"
+            # In a box this narrow Viewer wraps words beside the strip, not the
+            # whole name under it.
+            elif (box[3] - box[1]) * unit > size * 1.4 and any(map(str.isspace, shown)):
                 unreadable = "Unsupported Origin image legend layout"
         if hidden and (unreadable or not image_key):
             # A hidden key this reader cannot bind draws nothing: leave it be.
@@ -6943,6 +6948,10 @@ def _read_layer(
             # stands it on the baseline, a quarter of the font size higher.
             inset = [0.0, 0.25, 0.0, 0.0]
             placement["row_padding"] = dict(clear=inset, painted=inset)
+            if (box[3] - box[1]) * unit > size * 1.4:
+                # A new graph's box is this narrow: the name is written under
+                # the strip.
+                placement["column_layout"] = "stacked"
         if any(item.get("series") in visibility_plots for item in items):
             placement["follow_visibility"] = True
         if font_scaled:

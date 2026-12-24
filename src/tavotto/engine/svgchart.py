@@ -3543,6 +3543,8 @@ def _scaffold_legends(
             leg._tavotto_row_padding = padding
         leg._tavotto_measure = measure
         leg._tavotto_label_metrics = item.get("label_metrics")
+        # A key whose name is written under its sample instead of beside it.
+        leg._tavotto_stacked_keys = item.get("column_layout") == "stacked"
         if item.get("column_layout") == "tabs":
             # Re-evaluate after each rebuild with the same row order used on save.
             from .manifest_fields import legend_rows
