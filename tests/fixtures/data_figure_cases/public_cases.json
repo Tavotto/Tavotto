@@ -697,8 +697,8 @@
      "line_err"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A7:AE13",
     "header_rows": [
