@@ -1926,7 +1926,7 @@ class TestPlaywrightShards:
     """Playwright 分片。对拍项目、浏览器、完整片号、运行时自验、超时与证据。"""
 
     JOB = "windows-exe-smoke"
-    SHARDS = 7
+    SHARDS = 9
 
     def _entries(self) -> list[dict[str, str]]:
         entries = _matrix_include(_job(CI, self.JOB))
@@ -1934,7 +1934,7 @@ class TestPlaywrightShards:
             f"{self.JOB} 的 include 条目的 shard 必须恰好是 1..N：{entries}"
         )
         assert len(entries) == self.SHARDS, (
-            "现在定的是 7 片（2026-12-20）；改片数要同时改这里与文档里的实测"
+            "现在定的是 9 片（2026-12-24）；改片数要同时改这里与文档里的实测"
         )
         for e in entries:
             assert set(e) == {"shard", "browsers", "projects", "others"}, (
@@ -1972,12 +1972,12 @@ class TestPlaywrightShards:
                 "自验脚本会拿它去逐片跑 `--list`"
             )
 
-    def test_the_shard_layout_is_chromium_fifths_then_webkit_then_chromium_en(self):
-        """锁定五片 Chromium 和另外两个完整 project 的位置。"""
+    def test_the_shard_layout_is_chromium_sevenths_then_webkit_then_chromium_en(self):
+        """锁定七片 Chromium 和另外两个完整 project 的位置。"""
         assert {e["shard"]: e["projects"] for e in self._entries()} == {
-            **{str(i): f"--project=chromium --shard={i}/5" for i in range(1, 6)},
-            "6": "--project=webkit",
-            "7": "--project=chromium-en",
+            **{str(i): f"--project=chromium --shard={i}/7" for i in range(1, 8)},
+            "8": "--project=webkit",
+            "9": "--project=chromium-en",
         }
 
     def test_each_shard_installs_exactly_the_engines_its_projects_need(self):
