@@ -82,6 +82,7 @@ import { useAiDraft } from './useAiDraft'
 import { Turn } from './Transcript'
 import { ChangePlanDialog } from '../changePlan/ChangePlanDialog'
 import { ChangePlanTurn, useLatestReadyKey, usePanelPlanEntries } from '../changePlan/ChangePlanTranscript'
+import { liveChecklistKeys } from '@/components/changePlan/useLiveAnswer'
 import { useHasChangePlans } from '../changePlan/usePlanFigure'
 import { assistantUsesPlan, MAX_ASSISTANT_INSTRUCTION } from '@/lib/assistantPlanRoute'
 import { vectorSelectionOf } from '@/lib/vectorEdit'
@@ -622,6 +623,7 @@ function AssistantPanelBody() {
   ].sort((a, b) => a.at - b.at)
   const lastItem = items.at(-1)
   const lastPlanKey = lastItem && 'plan' in lastItem ? lastItem.plan.key : undefined
+  const liveChecklists = liveChecklistKeys(planEntries)
   // 「从数据出图」（ADR 0236 第 3b 期）：跟随 `ai.data_figure.enabled`，且此刻有能用的 AI（数据页选了「不用 AI」/ 没连 AI = 不出现）
   const dataChatAvailable = useDataChatStore((s) => s.availability?.available === true && s.availability.pj === currentProjectId())
   const dataEntry = !!caps?.data_figure_enabled && dataChatAvailable
@@ -1320,7 +1322,7 @@ function AssistantPanelBody() {
                     key={it.plan.key}
                     entry={it.plan}
                     latest={it.plan.key === latestPlanKey}
-                    live={it.plan.key === lastPlanKey}
+                    live={it.plan.key === lastPlanKey || liveChecklists.has(it.plan.key)}
                     panelId={panel?.id}
                     // 结构块（ADR 0245）只在对话的最后一项、且现在能发送时可点——与「最新一张可应用的方案卡」无关（回答没有可应用的状态）
                     onSay={canSend && it.plan.key === lastPlanKey ? (text, fromOption) => void send({ source: 'history', text, ...(fromOption ? { fromOption } : {}) }) : undefined}

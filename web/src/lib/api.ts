@@ -6037,7 +6037,8 @@ export interface AnswerPreview {
 export interface ChangePlanAnswer {
   lead: string
   main?:
-    | { kind: 'checks'; items: { label: string; value: string; status?: 'ok' | 'warn' | 'fail'; hint?: string; gid?: string }[] }
+    /** `live`：程序认领的行（后端 `answerchecks.bind`），图改过之后原样带回去重新量、重新判；界面不解读它 */
+    | { kind: 'checks'; items: { label: string; value: string; status?: 'ok' | 'warn' | 'fail'; hint?: string; gid?: string; live?: unknown }[] }
     /** `look`（第三期）：方案左侧的小示意（`answerSketches.tsx` 的 `AnswerLook`）；要么每个方案都有、要么都没有 */
     | { kind: 'options'; items: ({ title: string; detail: string; say: string; recommended?: boolean; gid?: string; look?: ChangePlanAnswerLook } & AnswerPreview)[] }
     | { kind: 'palettes'; series: number; items: ({ id: string; name: string; colors: string[]; why: string; recommended?: boolean } & AnswerPreview)[] }
@@ -6123,6 +6124,11 @@ export interface ChangePlanAnswerRelations {
   /** 全部比过且一致的 */
   ok: { type: 'legend' | 'errorbar' | 'colorbar'; count: number }[]
   more?: number
+}
+
+/** 检查清单重新量过的结果，逐行对应：`{}` = 与原来一样；`ok` 缺席 = 没有判据，只有新数值；null = 这一行没认领或已量不出来 */
+export interface ChangePlanAnswerCheckRows {
+  rows: ({ value?: string; ok?: boolean } | null)[]
 }
 
 export interface ChangePlanAnswerTune {
@@ -6263,17 +6269,18 @@ async function changePlanFetch(path: string, init?: RequestInit): Promise<Record
 
 /** 回答卡跟着图走（ADR 0245）：按画布上此刻那一版的元素表在本机重算色觉 / 印刷尺寸 / 对应关系，不问模型；算不出来 = null */
 export async function refreshAnswerFacts(body: {
-  kind: 'vision' | 'fit' | 'relations'
+  kind: 'vision' | 'fit' | 'relations' | 'checks'
   elements: readonly unknown[]
   relations?: FigureRelations
   standard?: ChangePlanStandard
-}): Promise<ChangePlanAnswerVision | ChangePlanAnswerFit | ChangePlanAnswerRelations | null> {
+  rows?: readonly { live?: unknown; value: string; status?: string }[]
+}): Promise<ChangePlanAnswerVision | ChangePlanAnswerFit | ChangePlanAnswerRelations | ChangePlanAnswerCheckRows | null> {
   const out = await changePlanFetch('/api/change-plans/answer-facts', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
-  return out.data && typeof out.data === 'object' ? (out.data as ChangePlanAnswerVision | ChangePlanAnswerFit | ChangePlanAnswerRelations) : null
+  return out.data && typeof out.data === 'object' ? (out.data as ChangePlanAnswerVision | ChangePlanAnswerFit | ChangePlanAnswerRelations | ChangePlanAnswerCheckRows) : null
 }
 
 /** 生成一份修改方案：立刻回任务（202）；同一 `client_request_id` 回同一个任务。失败（native / 没连 AI / 同图忙…）抛带稳定 code 的 `EngineError`。 */
