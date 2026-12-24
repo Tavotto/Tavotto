@@ -334,14 +334,14 @@ function ElementTreeBody({ chrome }: { chrome: 'drawer' | 'bare' }) {
   // 「需要渲染一次」是列表顶部的状态，不是整屏的空：一行灰字 + 一个文字动作（`EmptyLine`，UI 2.0 第二轮 09）。
   // 渲染中把动作换成一句现状
   if (!manifest) {
-    return <UnbuiltTree panel={panel} rendering={rendering} />
+    return <UnbuiltTree panel={panel} rendering={rendering} failed={render?.status === 'error'} />
   }
 
   return <TreeView key={panel.id} panel={panel} manifest={manifest} chrome={chrome} />
 }
 
 /** 计时只更新空态叶子；已经有元素的树不订阅进度或每秒重画。 */
-function UnbuiltTree({ panel, rendering }: { panel: PanelObject; rendering: boolean }) {
+function UnbuiltTree({ panel, rendering, failed }: { panel: PanelObject; rendering: boolean; failed: boolean }) {
   const progress = useRenderProgress(panel.fileId, rendering, et('building'))
   // 这张 PNG 本次会话已被后端明确拒绝采用：说同一句话、给同一条出路，不再跑一次脚本（ADR 0139 PR1）
   const byFile = usePngAdmissionMemory((s) => s.byFile)
@@ -365,13 +365,15 @@ function UnbuiltTree({ panel, rendering }: { panel: PanelObject; rendering: bool
   }
   // 首次构建的进度由抽屉顶部的「正在准备图」说（`BuildProgressList`），这里不再重复长句
   if (progress.active && progress.first) return null
+  // 刚失败过：原因与重试在失败卡 / 属性栏里，这里不再说「需要渲染一次」，也不给第二颗重跑的按钮
+  if (failed && !progress.active) return <EmptyLine data-element-tree-failed>{et('afterRender')}</EmptyLine>
   return (
     <EmptyLine
       data-render-progress={progress.active ? progress.phase : undefined}
       action={progress.active ? undefined : { label: et('load'), onClick: () => enterElementEdit(panel.id) }}
     >
       {progress.active
-        ? et('needRenderBusy', { name: panel.name ?? panel.fileId, progress: progress.text })
+        ? progress.text
         : et('needRender', { name: panel.name ?? panel.fileId })}
     </EmptyLine>
   )

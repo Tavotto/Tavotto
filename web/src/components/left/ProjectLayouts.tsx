@@ -14,21 +14,19 @@ import { ICON_SIZE } from '../ui/Icon'
 import { LayoutGrid } from '../ui/icons'
 import { listRowClass, rowMetaClass } from '../ui/listRow'
 import { MiddleEllipsis } from '../ui/MiddleEllipsis'
-import { TreeChevron, treeIndent } from '../ui/TreeRow'
+import { treeIndent } from '../ui/TreeRow'
 
 /**
- * 当前项目卡下面的「项目里的排版」：像文件夹一样展开，看得出排版归在项目里，点一下打开。
+ * 当前项目的排版清单：画在当前项目那张卡里、项目名下面，像文件夹一样展开，点一下打开。
  *
  * 清单与「打开排版」对话框同一份（`/api/layouts`），打开也同走 `openProjectLayout`。正开着的那一份标为选中；
  * 它还没存进项目时清单里没有，列在最前。清单取不回来时只列正开着的那一份，不弹错误（对话框里仍会说明）。
  */
-export function ProjectLayouts({ projectId }: { projectId: string | null }) {
-  const { t } = useTranslation('workspace')
+export function useProjectLayouts(projectId: string | null) {
   const documentId = useDocumentStore((s) => s.documentId)
   const docName = useDocumentStore((s) => s.projectMeta.name)
   const binding = useDocumentStore((s) => s.projectFile)
   const current = bindingForProject(binding, projectId)?.name ?? null
-  const [open, setOpen] = useState(true)
   const [busy, setBusy] = useState(false)
   const [list, setList] = useState<{ names: string[]; modified: Record<string, number> }>({ names: [], modified: {} })
   const [saves, setSaves] = useState(0)
@@ -62,63 +60,52 @@ export function ProjectLayouts({ projectId }: { projectId: string | null }) {
     }
   }
 
+  return { rows, current, docName, modified: list.modified, busy, load }
+}
+
+export function ProjectLayouts({ layouts }: { layouts: ReturnType<typeof useProjectLayouts> }) {
+  const { t } = useTranslation('workspace')
+  const { rows, current, docName, modified, busy, load } = layouts
   return (
-    <div data-project-layouts className="pb-2 pt-1">
-      <button
-        type="button"
-        data-roving
-        data-project-layouts-toggle
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        className={cn(listRowClass({ tree: true, group: true }), 'w-[calc(100%-0.5rem)] pr-2 text-left')}
-        style={treeIndent(0)}
-      >
-        <TreeChevron expanded={open} />
-        <span className="min-w-0 flex-1 truncate">{t('topbar.projectDocuments')}</span>
-        <span className={rowMetaClass()}>{rows.length}</span>
-      </button>
-      {open && (
-        <ul aria-label={t('topbar.projectDocuments')}>
-          {rows.map((n) =>
-            n === null || n === current ? (
-              <li key={n ?? ''}>
-                <div
-                  data-project-layout-current
-                  aria-current="true"
-                  className={cn(listRowClass({ tree: true, selected: true }), 'pr-2')}
-                  style={treeIndent(1)}
-                >
-                  <TreeChevron />
-                  <LayoutGrid size={ICON_SIZE.sm} className="shrink-0 text-ink-3" />
-                  <MiddleEllipsis text={n ?? docName} className="flex-1" />
-                  {n !== null && list.modified[n] !== undefined && (
-                    <span className={cn(rowMetaClass(), 'shrink-0')}>{formatRelativeTime(list.modified[n] * 1000)}</span>
-                  )}
-                </div>
-              </li>
+    <ul data-project-layouts aria-label={t('topbar.projectDocuments')} className="pb-1">
+      {rows.map((n) => {
+        const here = n === null || n === current
+        const body = (
+          <>
+            <LayoutGrid size={ICON_SIZE.sm} className="shrink-0 text-ink-3" />
+            <MiddleEllipsis text={n ?? docName} className="ml-0.5 flex-1" />
+            {n !== null && modified[n] !== undefined && (
+              <span className={cn(rowMetaClass(here), 'shrink-0')}>{formatRelativeTime(modified[n] * 1000)}</span>
+            )}
+          </>
+        )
+        return (
+          <li key={n ?? ''}>
+            {here ? (
+              <div
+                data-project-layout-current
+                aria-current="true"
+                className={cn(listRowClass({ tree: true, selected: true }), 'pr-2')}
+                style={treeIndent(2, 2)} // 图标、名字与上面项目行的图标、名字各成一列
+              >
+                {body}
+              </div>
             ) : (
-              <li key={n}>
-                <button
-                  type="button"
-                  data-roving
-                  data-project-layout={n}
-                  disabled={busy}
-                  onClick={() => void load(n)}
-                  className={cn(listRowClass({ tree: true }), 'w-[calc(100%-0.5rem)] pr-2 text-left disabled:opacity-40')}
-                  style={treeIndent(1)}
-                >
-                  <TreeChevron />
-                  <LayoutGrid size={ICON_SIZE.sm} className="shrink-0 text-ink-3" />
-                  <MiddleEllipsis text={n} className="flex-1" />
-                  {list.modified[n] !== undefined && (
-                    <span className={cn(rowMetaClass(), 'shrink-0')}>{formatRelativeTime(list.modified[n] * 1000)}</span>
-                  )}
-                </button>
-              </li>
-            ),
-          )}
-        </ul>
-      )}
-    </div>
+              <button
+                type="button"
+                data-roving
+                data-project-layout={n}
+                disabled={busy}
+                onClick={() => void load(n)}
+                className={cn(listRowClass({ tree: true }), 'w-[calc(100%-0.5rem)] pr-2 text-left disabled:opacity-40')}
+                style={treeIndent(2, 2)} // 图标、名字与上面项目行的图标、名字各成一列
+              >
+                {body}
+              </button>
+            )}
+          </li>
+        )
+      })}
+    </ul>
   )
 }

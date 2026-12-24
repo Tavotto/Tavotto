@@ -229,7 +229,7 @@ test(
     await expectReachable(page, button, '一键修复按钮')
     expect(await renderedBlocks(card)).toEqual([
       // 要下载私有 Python：大小用括号放进同一句（点之前说出多大，仍是一句）
-      'p:这个脚本还缺 openpyxl，点一下自动装好（需下载约 25 MB）。',
+      'p:这个脚本缺少 openpyxl，可一键安装（需下载约 25 MB）。',
       'button:一键修复',
       'summary:详情',
     ])
@@ -418,7 +418,7 @@ test(
     // ① 缺依赖响应直接弹框，无需进入素材库找修复入口；未授权前不绑定、不安装。
     const dialog = page.locator('[data-dialog="dependency-prepare"]')
     await expect(dialog).toBeVisible({ timeout: 30_000 })
-    await expect(dialog).toContainText('这个脚本还缺 pandas 和 openpyxl，点一下自动装好。')
+    await expect(dialog).toContainText('这个脚本缺少 pandas 和 openpyxl，可一键安装。')
     expect(planBodies).toHaveLength(0)
     expect(prepareBodies).toHaveLength(0)
     const button = dialog.locator('[data-dependency-prepare-start]')

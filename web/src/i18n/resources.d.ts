@@ -2009,7 +2009,20 @@ export default interface Resources {
   },
   "dialogs": {
     "announcement": {
+      "badge": {
+        "early": "{{pro}} 超前体验",
+        "pro": "{{pro}}"
+      },
+      "diagram": {
+        "action": "绘制机理图",
+        "body": "使用你的 AI 订阅绘制，画好后每个部分都可以继续修改。",
+        "sample": "热管如何传递热量",
+        "title": "写下主题，画出整张矢量机理图"
+      },
       "dismiss": "暂不",
+      "learnPro": "了解 {{pro}}",
+      "next": "下一项",
+      "page": "第 {{index}} 项，共 {{count}} 项",
       "styleBrush": {
         "action": "打开样式刷",
         "body": "样式刷可以保存一张图的颜色、线条与字体，再点一下，套用到其他图。",
@@ -2618,8 +2631,8 @@ export default interface Resources {
       "recoverKeepLooking": "这一批里还没有找到，可以继续往后找。",
       "recoverLoading": "正在查找…",
       "recoverMore": "加载更多",
-      "recoverOtherHint": "归属项目不确定；恢复会在本项目中新建副本。",
-      "recoverOtherTitle": "本机上其他排版（归属待确认）",
+      "recoverOtherHint": "无法确定属于哪个项目；恢复时会在本项目中新建副本。",
+      "recoverOtherTitle": "本机上的其他排版",
       "recoverProjectTitle": "这个项目的本机排版",
       "recoverReopened": "这份副本之前已经恢复过，已打开：{{name}}",
       "recoverRetry": "重试",
@@ -4462,7 +4475,6 @@ export default interface Resources {
             "upload_url_rejected": "诊断服务给出的上传地址不在允许范围内，没有上传任何内容。",
             "uploads_disabled": "诊断服务暂时关闭了接收。"
           },
-          "failureHint": "你也可以先保存诊断包，自行发给维护者。",
           "filesTitle": "包内文件（{{count}} 个）",
           "includedTitle": "将发送的内容",
           "kind": {
@@ -6222,12 +6234,12 @@ export default interface Resources {
       "noPythonLink": "Python 3.10 以上",
       "oneClickChecking": "正在检查这台电脑…",
       "oneClickRepair": "一键修复",
-      "oneClickSentence": "这个脚本还缺 {{packages}}，点一下自动装好。",
+      "oneClickSentence": "这个脚本缺少 {{packages}}，可一键安装。",
       "oneClickSentenceConfigured": "把 {{module}} 装到你为这个项目选的 Python 里",
-      "oneClickSentenceDownload": "这个脚本还缺 {{packages}}，点一下自动装好（需下载约 {{mb}} MB）。",
-      "oneClickSentenceEnv": "这个脚本需要先准备运行环境，点一下自动准备好。",
-      "oneClickSentenceEnvDownload": "这个脚本需要先准备运行环境，点一下自动准备好（需下载约 {{mb}} MB）。",
-      "oneClickSentenceSystem": "电脑上已有装好 {{module}} 的环境，点一下直接改用它。",
+      "oneClickSentenceDownload": "这个脚本缺少 {{packages}}，可一键安装（需下载约 {{mb}} MB）。",
+      "oneClickSentenceEnv": "运行这个脚本前需要准备环境，可一键完成。",
+      "oneClickSentenceEnvDownload": "运行这个脚本前需要准备环境，可一键完成（需下载约 {{mb}} MB）。",
+      "oneClickSentenceSystem": "电脑上已有包含 {{module}} 的环境，可直接改用。",
       "packagesMany": "{{first}} 等 {{count}} 个包",
       "pathAria": "渲染解释器路径",
       "pathPlaceholder": "/path/to/python",
@@ -8611,13 +8623,13 @@ export default interface Resources {
     },
     "workspace": {
       "createFailed": "未成功新建「{{name}}」。",
-      "current": "当前",
       "currentActions": "当前项目的更多操作",
       "emptyRecent": "打开过的项目会出现在这里",
       "filter": "按名称或路径筛选",
       "filterLabel": "筛选项目",
       "hint": "项目是你的脚本文件夹；一个项目可以有多份排版。",
       "hintLabel": "关于项目与排版",
+      "layoutCount_other": "{{count}} 份排版",
       "listLabel": "{{section}}项目",
       "moveDown": "下移",
       "moveUp": "上移",
@@ -8627,7 +8639,6 @@ export default interface Resources {
       "openFolder": "打开文件夹…",
       "openInNewTab": "在新标签页打开",
       "openMissing": "无法找到「{{name}}」文件夹。",
-      "openedElsewhere": "已打开",
       "pin": "收藏",
       "pinLabel": "收藏 {{name}}",
       "pinned": "收藏",
@@ -8642,7 +8653,6 @@ export default interface Resources {
       "revealInFileManager": "在文件管理器中打开",
       "revealInFinder": "在 Finder 中打开",
       "rowActions": "{{name}} 的更多操作",
-      "scriptCount_other": "{{count}} 个已关联脚本",
       "unpin": "取消收藏",
       "unpinLabel": "取消收藏 {{name}}"
     }
@@ -8801,7 +8811,7 @@ export default interface Resources {
       "zoomAlt": "{{name}} 大图预览"
     },
     "autosave": {
-      "diskFailed": "没能保存到磁盘。",
+      "diskFailed": "没能保存到磁盘，改动已暂存。",
       "docConflict": "这份排版已在另一个窗口打开，同时编辑会互相覆盖。",
       "staleOtherWindow": "另一个窗口保存了更新的版本。"
     },
@@ -9168,6 +9178,7 @@ export default interface Resources {
       "unpin": "取消钉住侧栏"
     },
     "elementTree": {
+      "afterRender": "渲染成功后，这里会显示图内元素。",
       "building": "正在构建图…",
       "collapse": "折叠",
       "count_other": "{{count}} 个元素",
@@ -9191,7 +9202,6 @@ export default interface Resources {
       "modifiedAfterSave": "与存盘文件不同",
       "modifiedAfterSaveHint": "脚本保存这张图之后又改动了它。这里编辑的是脚本运行结束时的样子，可能与磁盘上的文件不一致。",
       "needRender": "「{{name}}」的元素清单需要渲染一次。",
-      "needRenderBusy": "「{{name}}」的元素清单需要渲染一次。{{progress}}",
       "noEditableHint": "由脚本生成的图才能改图内对象",
       "noEditableTitle": "画布上还没有可编辑的图",
       "noMatch": "没有匹配的元素",
@@ -10758,7 +10768,7 @@ export default interface Resources {
       "emptyDataTitle": "从左侧选择一份数据，开始绘图",
       "emptyFromData": "用数据画一张",
       "emptyHint": "从素材库选一张图放到画布上。",
-      "emptyHintNoAssets": "把 PDF/PNG 或绘图脚本放进项目目录，就会出现在素材库。",
+      "emptyHintNoAssets": "把图片或绘图脚本放进项目文件夹即可。",
       "emptyTitle": "画布是空的",
       "exitElementEdit": "退出图内编辑",
       "exitTitle": "退出图内编辑，回到画布层（Esc）",

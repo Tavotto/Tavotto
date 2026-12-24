@@ -55,6 +55,7 @@ from .ai_data_figure import (
     NumberCell,
     NumCat,
     SemicolonCell,
+    UnscaledCell,
     _percent_tagged_columns,
     _tagged,
     _tagged_table,
@@ -78,6 +79,7 @@ from .ai_data_figure import (
     parse_date,
     parse_when,
     percent_mixed_columns,
+    percent_named,
     percent_scale_mismatch,
     region_cells,
     resolve_header,
@@ -151,13 +153,14 @@ def read_xlsx(path, sheet, header_row=None, units_row=False, layers=None, region
     ]
     if layers is not None:
         header, body = layered_table(table, *layers)  # noqa: F821 - 公共模块里同源的那一份
-        return split_interval_cells(header, settle_percent_scale(body))  # noqa: F821
+        return split_interval_cells(header, settle_percent_scale(body, header))  # noqa: F821
+    named = [" ".join(c) for c in zip(*table[: 2 if units_row else 1])]
     if units_row:
         del table[1]
     header, body = _trim_tail(
         fill_header([h.strip() for h in table[0]]), ((0, r) for r in table[1:])
     )
-    body = settle_percent_scale([r for _, r in body])
+    body = settle_percent_scale([r for _, r in body], named)
     return (header, body) if units_row else split_interval_cells(header, body)  # noqa: F821
 
 
@@ -1910,6 +1913,23 @@ def fit_fonts(fig, floor=None, step=0.5, max_width=None):
         if not moved:
             break
         fig.tight_layout()
+    # 图例在上方、比坐标区宽：坐标区先前被它挤窄过，`tight_layout` 每排一次只还回一截（一次还多少，matplotlib 各版本不同）。
+    # 排到不再变宽为止，结果不取决于前面碰巧排了几次
+    for _ in range(40):
+        fig.draw_without_rendering()
+        narrow = [
+            ax
+            for ax in outside
+            if ax.get_legend() is not None
+            and getattr(ax, "_tavotto_legend", None) in (None, "above")
+            and ax.get_legend().get_window_extent().width > ax.bbox.width + 1
+        ]
+        if not narrow:
+            break
+        before = [ax.bbox.width for ax in narrow]
+        fig.tight_layout()
+        if all(ax.bbox.width <= was + 1 for ax, was in zip(narrow, before)):
+            break
 
 
 def rank_more_cells(header, rows, x, ys, cats):
@@ -1999,6 +2019,7 @@ def fit_rank_rows(fig, max_height, wide_width=None):
 RUNTIME_FUNCTIONS = (
     SemicolonCell,
     NumberCell,
+    UnscaledCell,
     ColumnTagger,
     apply_tags,
     NumCat,
@@ -2007,6 +2028,7 @@ RUNTIME_FUNCTIONS = (
     parse_when,
     _percent_tagged_columns,
     percent_mixed_columns,
+    percent_named,
     percent_scale_mismatch,
     settle_percent_scale,
     date_number,
@@ -3788,11 +3810,10 @@ def _render_matrix(entry, recipe, data_rel, stem, style) -> str:
     if is_xlsx:
         L.append(f"SHEET = {recipe.sheet!r}")
     tag = _layer_tags(recipe)[0]
-    units = {u for u in (adf.column_unit(c, entry.summary) for c in recipe.y) if u}
     L += [
         f"X = {recipe.x!r}",
         f"COLS = {list(recipe.y)!r}",
-        f"CLABEL = {typeset_units((next(iter(units)) if len(units) == 1 else ''))!r}",
+        f"CLABEL = {typeset_units(adf.unit_shown(recipe.y, entry.summary))!r}",
         f"CMAP = {(FIELD_DIVERGING_CMAP if recipe.matrix_kind == 'corr' else FIELD_SEQUENTIAL_CMAP)!r}",
         f"RASTER_DPI = {FIELD_RASTER_DPI!r}",
     ]
