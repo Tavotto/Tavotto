@@ -3240,11 +3240,12 @@ _ERROR_WORDS = {
     "se": "sem",
     "err": "unknown",
     "error": "unknown",
+    "uncertainty": "unknown",
     "ci": "ci",
     "ci95": "ci",
 }
 #: 整个列名就是这一个词时，单凭名字就算（`sem` / `se` / `std` / `ci` 不在里面：扫描电镜、硒、标准品、别的缩写）
-_ERROR_ALONE = frozenset({"sd", "stdev", "stddev", "stderr", "err", "error"})
+_ERROR_ALONE = frozenset({"sd", "stdev", "stddev", "stderr", "err", "error", "uncertainty"})
 _ERROR_CJK = (("标准差", "sd"), ("标准误", "sem"), ("置信区间", "ci"), ("误差", "unknown"))
 _MEAN_WORDS = frozenset({"mean", "avg", "average"})
 #: 中文里「这一列是均值」的词（长的在前：先去掉「平均值」再看「平均」）。只用于给中文误差列找搭档（`error_match`），不凭它认任何角色

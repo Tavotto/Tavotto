@@ -160,6 +160,27 @@ def zero_level(cols: Sequence[str]) -> bool:
     return len(units) == 1 and float(found[0]["n"]) == 0 and any(float(m["n"]) for m in found)
 
 
+#: 以加了 / 没加什么开头（`-drug`、`+Ypt10`），或以浓度 / 剂量加处理名开头（`5 µM EFV`、`250nM GDI-Ypt7 …`）
+_SIGNED = re.compile(r"^[-+−–±]\s?[A-Za-z]")
+_DOSED = re.compile(
+    r"^\d+(?:\.\d+)?\s?(?:[pnuµμm]?M|(?:[pnuµμmk]?g)(?:/(?:[muµμ]?[lL]|kg))?|%)\s+[^\W\d]"
+)
+_UNTREATED = re.compile(
+    r"^(?:uninfected|infected|uninduced|induced|mock|no[\s_-](?:drug|treatment))\b", re.I
+)
+
+
+def all_conditions(cols: Sequence[str]) -> bool:
+    """至少三列，而且**每一个**列名都在说一种处理条件，其中至少两个写明加了什么（`-drug, uninfected, 5 µM EFV, 20 µM EFV`）：
+    一列横轴都没有，各列是各条件的一组观测。只要有一列说的不是条件（时间、波长、编号）就不算。"""
+    treated = [bool(_SIGNED.match(c.strip()) or _DOSED.match(c.strip())) for c in cols]
+    return (
+        len(cols) >= 3
+        and sum(treated) >= 2
+        and all(t or group_named(c) or _UNTREATED.match(c.strip()) for t, c in zip(treated, cols))
+    )
+
+
 def two_factors(cols: Sequence[str]) -> tuple[tuple[str, str], ...] | None:
     """每个列名都写成 `条件 | 组别`，或分层表头拼成的 `条件 · 组别`，而且两边恰好配成完整网格 → 逐列的 `(条件, 组别)`；否则 None。
     分层表头的下层是数字（`Sham · 1`，重复编号）或在说横轴 / 坐标（`时间`、`x`）的不算。"""
@@ -182,6 +203,66 @@ _NOT_A_GROUP = re.compile(
     r"|\d$|^(?:时间|剂量|浓度|均值|平均|标准|中位|最大|最小)",
     re.I,
 )
+
+
+#: 重名列补上的表格列号（`Depth (µm) (B)`）
+_COLUMN_MARK = re.compile(r"\s\([A-Z]{1,3}\)$")
+_NUMBERED_SUBJECT = re.compile(
+    r"^(?:animal|mouse|rat|fish|fly|larva|embryo|worm|plant|donor|patient|participant|subject|cell|neuron|动物|小鼠|大鼠|患者|被试|受试者|供体|植株|细胞)[\s_#\-]*\d+$",
+    re.I,
+)
+#: 分层表头的下层在说横轴，不是测量的量
+_AXIS_LEAF = re.compile(
+    r"^(?:time|t|x|dose|conc\w*|wavelength|wavenumbers?|frequency|distance|depth from|age|ph|时间|剂量|浓度|波长|波数|频率|距离)(?![a-z])",
+    re.I,
+)
+
+
+def same_leaf(cols: Sequence[str]) -> tuple[str, tuple[str, ...]] | None:
+    """两层表头里下层全都相同（`WT · 速度 (µm/s)`、`KO · 速度 (µm/s)`）→ `(下层, 各列的上层)`；有一列没分层、下层不同或上层重名 = None。"""
+    parts = [_COLUMN_MARK.sub("", c.strip()).rpartition(" · ") for c in cols]
+    heads = tuple(h.strip() for h, _sep, _leaf in parts)
+    if len(cols) < 2 or not all(heads) or len(set(heads)) != len(heads):
+        return None
+    leaves = {leaf.strip() for _h, _sep, leaf in parts}
+    return (leaves.pop(), heads) if len(leaves) == 1 else None
+
+
+def numbered_subjects(cols: Sequence[str]) -> bool:
+    """至少三列，每一列都是一个编了号的个体（`Animal1`、`小鼠 2`，或上层这样写、下层是同一个量）：同一个条件下的重复，不是几个条件。"""
+    found = same_leaf(cols)
+    names = found[1] if found else tuple(c.strip() for c in cols)
+    return len(names) >= 3 and all(_NUMBERED_SUBJECT.match(n) for n in names)
+
+
+def one_quantity_groups(cols: Sequence[str]) -> bool:
+    """至少三列，两层表头的下层是同一个写了单位的量、上层各是一个名字（不是编号、不是编了号的个体）：每列是一组观测。"""
+    found = same_leaf(cols)
+    if found is None or len(cols) < 3 or numbered_subjects(cols):
+        return False
+    leaf, heads = found
+    if not _NAME_UNIT.search(leaf) or _AXIS_LEAF.match(leaf):
+        return False
+    return not any(re.search(r"^\W*[\d.]+\W*$", h) for h in heads)
+
+
+_COUNT_OR_P = re.compile(r"^(?:n\s*\(.*\)|p[\s_.\-]*val(?:ue)?s?\W*|p[\s_.\-]*adj)$", re.I)
+
+
+def count_or_p(col: str) -> bool:
+    """样本量或 P 值列（`n(cells)`、`P value*`）：统计附带的数，不是测量值。"""
+    return _COUNT_OR_P.match(col.strip()) is not None
+
+
+def named_pairs(cols: Sequence[str]) -> tuple[str, ...] | None:
+    """两层表头写明了每两列是一组 x / y（`A · 波数, A · 吸光度, B · 波数, B · 吸光度`）→ 各组的名字；否则 None。
+    每一组的两列上层相同，各组的横轴下层相同且说的是横轴，纵轴下层相同，各组不重名。"""
+    if len(cols) < 4 or len(cols) % 2:
+        return None
+    xs, ys = same_leaf(cols[0::2]), same_leaf(cols[1::2])
+    if xs is None or ys is None or xs[1] != ys[1] or not _AXIS_LEAF.match(xs[0]):
+        return None
+    return None if _AXIS_LEAF.match(ys[0]) else xs[1]
 
 
 #: 同一个量在两个条件下各测一次时，列名里分开两列的那一对词（各自归到「先 / 后」）

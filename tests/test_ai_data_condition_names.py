@@ -1,0 +1,163 @@
+"""表头已经写明怎么排的宽表（ADR 0178 修订 2026-12-24，`docs/rules/backend/ai-data-figure.md`）。
+
+看护的判据：处理条件各占一列、同一个量各组一列、编了号的个体各占一列、每两列一组 x / y、样本量与 P 值不当数据；
+名字证据不全（有一列说的是时间 / 波长、下层不是同一个量）就照旧，不猜。
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from tavotto.engine import ai_data_conventions as C, ai_data_figure as adf, ai_data_recipe as R
+
+COUNTS = "-drug,uninfected,-VSV-G,5 µM EFV,20 µM AZT\n" + "".join(
+    f"{8 - i % 5},0,0,{i % 2},{i % 3}\n" for i in range(12)
+)
+DOSED = "Time,250nM GDI -Ypt10,250nM GDI +Ypt10,0nM GDI +Ypt10\n" + "".join(
+    f"30,{0.9 + i / 50},{1.4 + i / 9},{0.97 - i / 70}\n" for i in range(3)
+)
+
+
+def summary(tmp_path, text):
+    p = tmp_path / "t.csv"
+    p.write_text(text, encoding="utf-8")
+    return adf.inspect_data_source(p, v2=True)
+
+
+@pytest.mark.parametrize(
+    ("cols", "want"),
+    [
+        (["-drug", "uninfected", "5 µM EFV"], True),
+        (["control", "+Ypt10", "-Ypt10"], True),
+        (["10 mg/kg DrugA", "20 mg/kg DrugA", "vehicle"], True),
+        (["-drug", "+drug"], False),  # 两列也可能是同一批样品的两种测法
+        (["Time", "5 µM EFV", "20 µM EFV"], False),
+        (["wavelength", "+Ypt10", "-Ypt10"], False),
+        (["control", "uninfected", "5 µM EFV"], False),  # 只有一列写明加了什么
+        (["5 µM", "10 µM", "20 µM"], False),  # 只有数和单位：可能是一组曲线
+        (["0 min", "5 min", "10 min"], False),
+        (["-1", "-2", "-3"], False),
+    ],
+)
+def test_all_conditions_needs_every_name_to_be_a_treatment(cols, want):
+    assert C.all_conditions(cols) is want
+
+
+def test_count_columns_with_all_zero_groups_are_still_groups(tmp_path):
+    s = summary(tmp_path, COUNTS)
+    assert R.named_groups(s) == tuple(s.columns)
+
+
+def test_a_constant_time_column_is_not_a_group(tmp_path):
+    s = summary(tmp_path, DOSED)
+    assert R.named_groups(s) == tuple(s.columns[1:])
+
+
+def test_a_time_column_that_moves_keeps_its_curves(tmp_path):
+    text = DOSED.replace("30,", "10,", 1).replace("\n30,", "\n20,", 1)
+    s = summary(tmp_path, text)
+    assert R.named_groups(s) is None
+
+
+@pytest.mark.parametrize("name", ["BWT-uncertainty", "BWT uncertainty", "uncertainty BWT"])
+def test_uncertainty_is_the_error_of_its_measurement(name):
+    assert adf.error_match(name, ["Age", "BWT"]) == ("unknown", ["BWT"])
+
+
+def top(tmp_path, text):
+    p = tmp_path / "t.csv"
+    p.write_text(text, encoding="utf-8")
+    values = adf.inspect_data_source(p, v2=True)
+    out = R.default_candidates(adf.profile_folder(tmp_path), confirmed=R.Confirmed(), values=values)
+    assert isinstance(out, R.Candidates), out
+    return out.items[0].recipe
+
+
+def table(header, rows):
+    return ",".join(header) + "\n" + "".join(",".join(map(str, r)) + "\n" for r in rows)
+
+
+VELOCITY = table(
+    [f"{g} · Recoil velocity (µm/s)" for g in ("WtX", "RokX", "MbsX")],
+    [(1 + i * 37 % 61 / 70, 0.7 + i * 23 % 53 / 80, 1.5 - i * 29 % 47 / 90) for i in range(12)],
+)
+ANIMALS = table(
+    ["wt · Time (h)", *(f"Animal{k} · Curvature (1/µm)" for k in (1, 2, 4))],
+    [(i, (i - 5) / 90, (4 - i) / 80, i / 300) for i in range(10)],
+)
+SPECTRA = table(
+    ["A · Wavenumbers (cm-1)", "A · Absorbance", "B · Wavenumbers (cm-1)", "B · Absorbance"],
+    [(1000 + 4 * i, 0.1 + i % 7 / 50, 1002 + 4 * i, 0.2 + i % 5 / 40) for i in range(40)],
+)
+
+
+def test_one_quantity_per_group_is_compared_not_joined(tmp_path):
+    rec = top(tmp_path, VELOCITY)
+    assert rec.family == "comparison"
+    assert rec.stack_labels == ("WtX", "RokX", "MbsX")
+
+
+def test_numbered_animals_are_repeats_of_one_condition(tmp_path):
+    rec = top(tmp_path, ANIMALS)
+    assert rec.x == "wt · Time (h)" and len(rec.stack) == 3
+    assert len(set(rec.stack_labels)) == 1
+
+
+def test_samples_with_numbers_are_not_merged(tmp_path):
+    rec = top(tmp_path, ANIMALS.replace("Animal", "Alloy"))
+    assert not rec.stack
+
+
+def test_named_pairs_each_keep_their_own_x_and_the_infrared_direction(tmp_path):
+    rec = top(tmp_path, SPECTRA)
+    assert rec.stack_xs == ("A · Wavenumbers (cm-1)", "B · Wavenumbers (cm-1)")
+    assert rec.stack_labels == ("A", "B")
+    assert rec.convention == "reversed_x"
+
+
+@pytest.mark.parametrize(
+    "cols",
+    [
+        ["A · Time (s)", "A · Force (N)", "B · Force (N)", "B · Time (s)"],
+        ["A · Time (s)", "A · Force (N)", "A · Time (s)", "A · Force (N)"],
+        ["A · Time (s)", "A · Force (N)", "B · Time (s)", "B · Strain"],
+        ["A · Force (N)", "A · Strain", "B · Force (N)", "B · Strain"],
+        ["time_1", "force_1", "time_2", "force_2"],
+        ["A · Time (s)", "A · Force (N)"],
+    ],
+)
+def test_pairs_without_full_evidence_are_left_alone(cols):
+    assert C.named_pairs(cols) is None
+
+
+@pytest.mark.parametrize(
+    "cols",
+    [
+        ["A · Time (s)", "B · Time (s)", "C · Time (s)"],
+        ["1 · Force (N)", "2 · Force (N)", "3 · Force (N)"],
+        ["A · Force (N)", "B · Force (N)"],
+        ["A · Force (N)", "B · Force (N)", "C · Strain (%)"],
+        ["A · yes", "B · yes", "C · yes"],
+    ],
+)
+def test_groups_need_one_measured_quantity_with_a_unit(cols):
+    assert not C.one_quantity_groups(cols)
+
+
+def test_sample_size_and_p_value_are_not_the_measurement(tmp_path):
+    header = ["Stage", "Mean volume", "sd", "n(cells)", "P value*"]
+    rows = [(f"st{i}", 130 + 30 * i, 5 + i, 40 - i, 0.01 * i) for i in range(6)]
+    assert R.sample_size_columns(summary(tmp_path, table(header, rows))) == header[3:]
+    rec = top(tmp_path, table(header, rows))
+    assert rec.y == ("Mean volume",) and rec.err == "sd"
+
+
+def test_n_is_set_aside_when_the_error_column_is_mostly_dashes(tmp_path):
+    rows = [(f"st{i % 3}", 130 + 7 * i, "-" if i % 2 else 5 + i, 1 + i % 4) for i in range(12)]
+    rec = top(tmp_path, table(["Stage", "mean volume", "sd", "n"], rows))
+    assert rec.y == ("mean volume",)
+
+
+def test_n_alone_stays_an_ordinary_column(tmp_path):
+    s = summary(tmp_path, table(["time", "n"], [(i, i * i + 3) for i in range(8)]))
+    assert R.sample_size_columns(s) == []
