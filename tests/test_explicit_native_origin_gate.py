@@ -147,9 +147,10 @@ def test_nondesktop_explicit_safe_still_runs_safe(
 
 
 def test_nondesktop_auto_routed_native_still_degrades_to_safe(
-    client, tmp_path, fake_pool, native, sessions
+    client, tmp_path, fake_pool, native, sessions, monkeypatch
 ):
     """路由选的 native（省略 execution）在非桌面来源的现有降级行为不变：safe + `declined`，不是新错误码。"""
+    monkeypatch.setenv("TAVOTTO_SAFE_OVERLAY", "0")  # 覆盖层开着时 READBACK 不再路由到 native
     _setup(client, tmp_path)
     _mode(desktop=True, secret=SECRET)
     kw = {"headers": {AUTH_HEADER: SECRET}}
