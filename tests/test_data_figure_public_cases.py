@@ -29,7 +29,7 @@ def test_every_file_is_attributed_and_nothing_else_is_in_the_folder():
 
 
 def test_every_split_is_known():
-    """试点 15 张已被看过、且据它讨论过设计：全部是开发集（ADR 0247 决定 8）；真正的留出集在补齐 60 张时另收。"""
+    """开发集是 PX-01～PX-85，留出集是 PX-86～PX-114（只量不调，ADR 0247 修订 2026-12-24）。"""
     assert {c["split"] for c in CASES} <= set(PUB.SPLITS)
 
 

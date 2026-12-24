@@ -2,7 +2,8 @@
 
 用例在 `tests/fixtures/data_figure_cases/public_cases.json`，原始文件原样放在同目录 `public/`，出处与许可逐条记在 `public/SOURCES.md`。
 维护者 2026-12-17 在 Desk 上批的方案：只收 CC0 / CC BY；**答案先写定再跑**（作者原图的画法默认算对，违反 firm 级准则的除外）；
-开发集（`split = dev`，可以据它改规则：PX-01～PX-15，以及 2026-12-23 随机抽论文补的 PX-61～PX-85）与留出集（`holdout`，只量不调：2026-12-21 Desk 定补到 60 张时新收的 45 张全进留出集）。与另两套的分工：`recommend_cases` 是自建的整洁表、带标准角色；
+开发集（`split = dev`，可以据它改规则：PX-01～PX-85）与留出集（`holdout`，只量不调：PX-86～PX-114，2026-12-24 收；**查看它们的内容——表、答案、判卷明细——要维护者批准**）。
+PX-16～PX-60 原是留出集，2026-12-24 经维护者批准转为开发题：此后它们的分数不再代表没见过的表。与另两套的分工：`recommend_cases` 是自建的整洁表、带标准角色；
 `layout_cases` 是评审合成的版式；这里是**真实文件**——多级表头、标题行、空列分隔、一个 sheet 里几块、多 sheet……
 
 **用例字段**：`id`（`PX-`）/ `title` / `source`（`{doi, article, figure, file_url, license}`）/ `file`（`public/` 下的文件名）/
