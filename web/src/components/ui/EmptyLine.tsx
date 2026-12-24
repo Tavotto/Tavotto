@@ -21,12 +21,12 @@ export function EmptyLine({
       {children}
       {action && (
         <>
-          {' · '}
+          {' '}
           <button
             type="button"
             onClick={action.onClick}
             title={action.title}
-            className={action.className ?? '-mx-1 rounded-sm px-1 text-ink-2 underline underline-offset-2 outline-none hover:text-ink focus-visible:focus-ring'}
+            className={action.className ?? 'whitespace-nowrap rounded-sm text-ink-2 underline underline-offset-2 outline-none hover:text-ink focus-visible:focus-ring'}
           >
             {action.label}
           </button>

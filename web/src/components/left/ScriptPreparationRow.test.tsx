@@ -221,7 +221,7 @@ describe('脚本行：开跑前要先准备依赖', () => {
     mockProbe.mockResolvedValue(preparationResult(offerOf()))
     await mountAndRun()
     expect(dialog(), '缺依赖后没有直接弹框').toBeTruthy()
-    expect(dialog()!.textContent).toContain('这个脚本还缺 pandas 和 openpyxl，点一下自动装好。')
+    expect(dialog()!.textContent).toContain('这个脚本缺少 pandas 和 openpyxl，可一键安装。')
     expect(dialog()!.querySelector('[data-repair-advanced]')!.hasAttribute('open')).toBe(false)
     expect(dialog()!.querySelector('[data-dependency-will-install]')!.textContent).toBe('将安装：pandas 和 openpyxl')
     expect(dialogButton('一键修复')).toBeTruthy()
