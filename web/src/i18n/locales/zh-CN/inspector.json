@@ -187,7 +187,6 @@
     "transparentBg": "透明背景",
     "viewAids": "辅助显示",
     "singleEdit": "单图编辑",
-    "singleNote": "按原图尺寸，不缩放",
     "sizeMeta": "{{w}} × {{h}} mm",
     "preset": "预设",
     "presetCustom": "自定义",
@@ -227,7 +226,6 @@
     },
     "hatchPattern": "纹理 {{value}}",
     "scriptOriginal": "脚本原始值",
-    "legendCustomHint": "图例在自定义位置；选任一预设即可复位。",
     "switchOff": "{{label}}：关（点击开启）",
     "switchOn": "{{label}}：开（点击关闭）",
     "tickSpineDiagram": "刻度与边框状态图",
@@ -248,7 +246,6 @@
     "legendAnchorLabel": "锚点",
     "legendAnchorX": "锚点 x（容器分数）",
     "legendAnchorY": "锚点 y（容器分数）",
-    "legendOutsideOverflowHint": "放到外面可能超出图幅，检查会提示。",
     "legendOutside": {
       "rightTop": "右侧上",
       "rightCenter": "右侧中",

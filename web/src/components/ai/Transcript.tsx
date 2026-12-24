@@ -238,8 +238,11 @@ export function Turn({
   // 正停在确认卡上：清单收起、状态行说「等待你确认」且不扫光（没有东西在跑）
   const waiting = useAgentConfirmStore((s) => running && !!s.cards[session.id])
   // 「取工具」那一步是内部动作，不给看
+  // 已归类的失败由失败卡用一句话说明：Codex 自拼的那句原始报错（`unexpected status 404…`，后端按同一个前缀归类）不在正文里重复，收进「详情」
+  const agentError = agentErrorKey(session.error)
+  const rawFailure = agentError ? session.entries.findLast((e) => e.kind === 'message' && /^unexpected status \d{3}\b/.test(e.text)) : undefined
   const groups = groupEntries(
-    session.entries.filter((e) => !(e.kind === 'action' && parseAction(e.text).raw === 'more_tools')),
+    session.entries.filter((e) => e !== rawFailure && !(e.kind === 'action' && parseAction(e.text).raw === 'more_tools')),
     session.finishedAt,
   )
   const failed = failedStatus(session)
@@ -262,8 +265,7 @@ export function Turn({
       : session.status === 'done' && outcome === 'failed' && session.changed
         ? 'failed'
         : null
-  // AI 这一侧没跑成（模型 / 连接 / Agent 进程 / 超时）：说具体原因，不落到「没通过写回前检查」——候选根本没写出来；原始码只进「详情」
-  const agentError = agentErrorKey(session.error)
+  // AI 这一侧没跑成（模型 / 连接 / Agent 进程 / 超时）：说具体原因，不落到「没通过写回前检查」——候选根本没写出来；原始码只进「详情」（`agentError` 在上面）
   const connCheck = useConnectionCheck()
   // 连接类失败：还没检查前按错误码说原因，检查过一次就按检查的结论说
   const connName = currentConnection()?.label ?? session.agentLabel
@@ -418,15 +420,17 @@ export function Turn({
         <Notice
           tone="danger"
           data-ai-error="session"
+          // 这一类自带「换回某型号 / 更新」的长按钮，右侧放不下：落到下面一行
+          stacked={!!agentError && AGENT_ERROR_ACTION[agentError] === 'update_cli'}
           {...(rejected ? { 'data-ai-task-outcome': 'failed' } : {})}
           // 连接类失败的一句话自带「谁 + 什么事」，不再前缀「失败 ·」（下面的状态行已写失败），好让它单行放得下
           title={rejected || fixedByConnection(agentError) ? undefined : statusLabel(session.status)}
           // 一句话留在正文；长的 / 多行的整段进「详情」（带复制）
           detail={
             manualDetail
-              ? manualDetail
+              ? [manualDetail, rawFailure?.text].filter(Boolean).join('\n\n')
               : agentError
-              ? session.error
+              ? [session.error, rawFailure?.text].filter(Boolean).join('\n\n')
               : rejected
                 ? [unmetDetail, splitNoticeText(session.error).detail ?? splitNoticeText(session.error).inline]
                     .filter(Boolean)

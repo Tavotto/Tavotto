@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import argparse
 import importlib.util
+import json
 from pathlib import Path
 
 _spec = importlib.util.spec_from_file_location(
@@ -48,3 +50,31 @@ def test_a_week_lost_to_the_network_neither_counts_nor_breaks_the_streak():
     assert w2["incomplete"] is True and w2["pause"] is False and w2["over"] == w1["over"]
     w3 = harness.guard_verdict(_report(bad=["3 退回 ≤ 5%"]), w2)
     assert w3["pause"] is True
+
+
+def test_lost_words_are_seen_whatever_shape_the_body_has():
+    """主体写成一段话 / 一串条目时也要量得到缺字；改按普通段落显示的（`main:`）不算编造的配色 id。"""
+    assert harness._visible({"lead": "a", "main": "一段话"}) == ["a", "一段话"]
+    assert harness._visible({"main": ["一条", {"label": "字号"}]}) == ["一条", "字号"]
+    assert harness._raw_answer({"raw": {"answer": "一段话"}}) == {"main": "一段话"}
+    assert harness._raw_items({"raw": {"answer": {"main": "一段话"}}}) == []
+
+
+def test_report_counts_loose_bodies_apart_from_invented_ids(tmp_path, capsys):
+    task = harness._tasks(None, None)[0]["id"]
+    row = {
+        "id": task,
+        "rep": 0,
+        "ok": True,
+        "intent": "question",
+        "raw": {"answer": "一段话"},
+        "answer": {"lead": "", "main": {"kind": "text", "text": "别的字"}},
+        "reply": "别的字",
+        "dropped": ["main:str"],
+        "sec": 1.0,
+    }
+    f = tmp_path / "r.jsonl"
+    f.write_text(json.dumps(row, ensure_ascii=False) + "\n", encoding="utf-8")
+    harness.report(argparse.Namespace(file=str(f), plain=None, out=None, features=""))
+    s = json.loads(capsys.readouterr().out)["splits"]["all"]
+    assert s["missing_text"] == 1 and s["loose_body"] == 1 and s["dropped_ids"] == "0/0"

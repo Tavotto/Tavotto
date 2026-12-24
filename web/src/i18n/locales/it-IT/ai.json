@@ -54,15 +54,6 @@
     "minutes": "{{m}} min {{s}} s",
     "seconds": "{{value}} s"
   },
-  "effortDesc": {
-    "high": "Modifiche in più passaggi e layout che richiedono riflessione",
-    "low": "Ritocchi semplici, pronti in pochi secondi",
-    "max": "Il più accurato; richiede molto più tempo e quota",
-    "medium": "Equilibrio tra velocità e qualità",
-    "minimal": "Solo la modifica più diretta; il più rapido",
-    "xhigh": "Più approfondito di “Alto”; richiede più tempo e quota",
-    "ultra": "Oltre “Molto alto”; il massimo di tempo e quota"
-  },
   "effortLabel": {
     "high": "Alto",
     "low": "Basso",
@@ -788,6 +779,14 @@
       "forest": {
         "title": "Forest plot",
         "why": "Ogni riga è un elemento; il quadrato indica la stima e la linea l’intervallo di confidenza riportato nella tabella."
+      },
+      "peak_fit": {
+        "title": "Fit dei picchi",
+        "why": "I punti sono i dati grezzi; le linee mostrano il fondo, l’inviluppo e i singoli picchi riportati nella tabella."
+      },
+      "peak_fit_raised": {
+        "title": "Fit dei picchi",
+        "why": "I punti sono i dati grezzi; le linee mostrano il fondo, l’inviluppo e i singoli picchi riportati nella tabella. I picchi sono disegnati sopra il fondo."
       },
       "hist": {
         "title": "Istogramma",

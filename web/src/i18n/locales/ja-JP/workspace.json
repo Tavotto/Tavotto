@@ -764,7 +764,7 @@
   },
   "runtimePanel": {
     "placeholder": "スクリプトで生成された図",
-    "placeholderHint": "ダブルクリックすると編集できます。{{script}} を実行して図を再生成します"
+    "placeholderHint": "ダブルクリックすると編集できます"
   },
   "scan": {
     "line": {
@@ -856,7 +856,6 @@
     "scriptErrorAt": "{{error}}（{{line}} 行目）",
     "syntaxError": "スクリプトに構文エラーがあります",
     "syntaxErrorAt": "スクリプトに構文エラーがあります",
-    "runtimeNamesNote": "出力名は実行後に表示されます。",
     "starting": "描画環境を起動中…",
     "viewResults": "取り込まれた図を表示",
     "groupInfraName": "ツールと設定のスクリプト",

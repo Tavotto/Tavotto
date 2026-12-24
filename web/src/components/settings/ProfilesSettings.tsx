@@ -225,7 +225,7 @@ function KeyRules({
   const ownColumns = journal && Array.isArray(profile.page_columns) && profile.page_columns.length > 0 && cols.length > 0
   const keys = ownColumns ? (['minFont', 'columns', 'minDpi'] as const) : KEY_RULES
   return (
-    <dl data-spec-key-rules className="grid grid-cols-4 gap-x-4 gap-y-2">
+    <dl data-spec-key-rules className="grid grid-cols-4 gap-x-4 gap-y-2 @max-[424px]:grid-cols-2 @max-[424px]:gap-y-3">
       {keys.map((key) => {
         if (key === 'columns') {
           return (
