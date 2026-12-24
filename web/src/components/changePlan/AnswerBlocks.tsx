@@ -8,7 +8,7 @@
  * 版式守设计宪法第十八节：回答是阅读面不装卡；正文 `type-reading`；整段至多一颗实心主按钮；状态只用图标颜色，不用底色块与左侧竖线。
  */
 import { colormapGradient } from '@/components/inspector/controls/colormapStops'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Markdown } from '@/components/ai/Markdown'
 import { Button, IconButton } from '@/components/ui/Button'
 import { NumberField } from '@/components/ui/Input'
@@ -17,7 +17,7 @@ import { Segmented } from '@/components/ui/Segmented'
 import { Select } from '@/components/ui/Select'
 import { Check as CheckIcon, ChevronRight, Minus, Plus, TriangleAlert, X } from '@/components/ui/icons'
 import { listRowClass } from '@/components/ui/listRow'
-import type { ChangePlanAnswer, ChangePlanAnswerField, ChangePlanAnswerFit, ChangePlanAnswerJournals, ChangePlanAnswerLook, ChangePlanOptionRef, ChangePlanAnswerTune, ChangePlanAnswerVision } from '@/lib/api'
+import type { AnswerPreview, ChangePlanAnswer, ChangePlanAnswerField, ChangePlanAnswerFit, ChangePlanAnswerJournals, ChangePlanAnswerLook, ChangePlanOptionRef, ChangePlanAnswerTune, ChangePlanAnswerVision } from '@/lib/api'
 import { FigureThumb } from './FigureThumb'
 import { useInteractionStore } from '@/store/interactionStore'
 import { useUiStore } from '@/store/uiStore'
@@ -152,7 +152,7 @@ export function AskForm({ fields, say, onSay }: { fields: ChangePlanAnswerField[
   )
 }
 
-type PointProps = { onMouseEnter: () => void; onMouseLeave: () => void; onFocus: () => void; onBlur: () => void; 'data-answer-point': string }
+type PointProps = { onMouseEnter: () => void; onMouseLeave: () => void; onFocus: () => void; onBlur: () => void; 'data-answer-point'?: string }
 
 /**
  * 指向图中元素（第二期）：行上带 gid（后端只放当前元素表里的）时，鼠标停上 / 键盘聚焦 = 画布上那个元素的悬停框（同画布自己的 hover）。
@@ -408,6 +408,38 @@ function Steps({ items }: { items: { text: string; done?: boolean }[] }) {
   )
 }
 
+/**
+ * 配色 / 色带：鼠标停在（或键盘走到）哪一项，画布上那张图就先换成哪一项给人看，移开还原。只改显示，与可调数值的预览同一条路
+ * （`tunePreviewStore`，真渲染，图例与色条都准）。停一小会儿才画，鼠标扫过去不闪。
+ */
+function useTryOn(panelId: string | undefined, enabled: boolean) {
+  const owner = useId()
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const off = useCallback(() => {
+    clearTimeout(timer.current)
+    useTunePreviewStore.getState().stop(owner)
+  }, [owner])
+  // 不能再点了（发了下一句）、换图、收起助手：画布恢复原样
+  useEffect(() => off, [off, enabled, panelId])
+  return (changes: AnswerPreview['changes']) => {
+    if (!enabled || !panelId || !changes?.length) return undefined
+    const on = () => {
+      clearTimeout(timer.current)
+      timer.current = setTimeout(() => {
+        const panel = useDocumentStore.getState().doc.objects.find((o) => o.id === panelId)
+        if (panel?.type !== 'panel' || !canTunePreview(panel)) return
+        useTunePreviewStore.getState().show({ owner, panelId, docKey: renderKeyOf(panel), changes })
+      }, 120)
+    }
+    // 移到下一行时不先闪回原图：等一小会儿再还原，期间停到另一行就接着换
+    const leave = () => {
+      clearTimeout(timer.current)
+      timer.current = setTimeout(off, 160)
+    }
+    return { onMouseEnter: on, onMouseLeave: leave, onFocus: on, onBlur: leave }
+  }
+}
+
 export function AnswerBlocks({
   answer,
   onSay,
@@ -431,8 +463,14 @@ export function AnswerBlocks({
 }) {
   const point = usePoint(panelId)
   const say = (t: string) => onSay?.(t)
+  // 带改动的一项（方案 / 配色 / 色带）：点了照存档的改动出方案卡，不再问模型（Desk c-9ae105af32）；没带就把那句话交给模型
+  const pick = (text: string, i: number, changes?: unknown[]) =>
+    changes?.length && planId ? onSay?.(text, { plan_id: planId, index: i }) : say(text)
+  const thumbOf = (it: AnswerPreview) =>
+    it.preview && imageSrc ? { src: imageSrc(it.preview), box: it.box, aspect: it.aspect } : undefined
   const off = !interactive || !onSay
   const main = answer.main
+  const tryOn = useTryOn(panelId, !off && !!planId)
   const hasPrimary = main?.kind === 'ask' || main?.kind === 'tune'
   return (
     <div className="flex w-full flex-col gap-2" data-answer-blocks={main?.kind ?? 'lead'}>
@@ -489,28 +527,27 @@ export function AnswerBlocks({
               title={o.title}
               detail={o.detail}
               recommended={o.recommended}
-              // 带改动的方案（缩略图）：点了照存档的改动出方案卡，不再问模型（Desk c-9ae105af32）
-              onPick={off ? undefined : () => (o.changes?.length && planId ? onSay?.(o.say, { plan_id: planId, index: i }) : say(o.say))}
+              onPick={off ? undefined : () => pick(o.say, i, o.changes)}
               point={point(o.gid)}
               look={o.look}
-              thumb={o.preview && imageSrc ? { src: imageSrc(o.preview), box: o.box, aspect: o.aspect } : undefined}
+              thumb={thumbOf(o)}
             />
           ))}
         </div>
       )}
       {main?.kind === 'palettes' && (
         <div className="flex flex-col">
-          {main.items.map((p) => (
-            // 点一套 = 用户说「换成这套」，色值写进话里：助手按这几个颜色出方案卡
-            <OptionRow key={p.id} title={p.name} detail={p.why} recommended={p.recommended} colors={p.colors} onPick={off ? undefined : () => say(cp('answer.usePalette', { name: p.name, colors: p.colors.join('、') }))} />
+          {main.items.map((p, i) => (
+            // 点一套 = 用户说「换成这套」，色值写进话里：没带改动时助手按这几个颜色出方案卡
+            <OptionRow key={p.id} title={p.name} detail={p.why} recommended={p.recommended} colors={p.colors} onPick={off ? undefined : () => pick(cp('answer.usePalette', { name: p.name, colors: p.colors.join('、') }), i, p.changes)} thumb={thumbOf(p)} point={tryOn(p.changes)} />
           ))}
         </div>
       )}
       {main?.kind === 'colormaps' && (
         <div className="flex flex-col">
-          {main.items.map((c) => (
+          {main.items.map((c, i) => (
             // 点一条 = 用户说「把色条的色带换成 X」：助手按名字改色图（色图名就是 matplotlib 的名字，原样写进话里）
-            <OptionRow key={c.id} title={c.id} detail={c.why} recommended={c.recommended} gradient={colormapGradient(c.id)} onPick={off ? undefined : () => say(cp('answer.useColormap', { name: c.id }))} />
+            <OptionRow key={c.id} title={c.id} detail={c.why} recommended={c.recommended} gradient={colormapGradient(c.id)} onPick={off ? undefined : () => pick(cp('answer.useColormap', { name: c.id }), i, c.changes)} thumb={thumbOf(c)} point={tryOn(c.changes)} />
           ))}
         </div>
       )}

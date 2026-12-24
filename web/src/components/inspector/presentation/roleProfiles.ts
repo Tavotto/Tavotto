@@ -1,5 +1,6 @@
 import { LEGEND_ENTRY_STYLE_PROPS } from '@/lib/legendModel'
 import { TEXT_EFFECTS } from '@/lib/textEffects'
+import { hasStroke } from '../GlyphMark'
 import type { RoleProfile } from './types'
 
 /**
@@ -20,6 +21,12 @@ const TEXT_EFFECT_VISIBILITY: NonNullable<RoleProfile['visibleWhen']> = Object.f
 const HAS_MARKER = (read: (prop: string) => unknown): boolean => {
   const m = String(read('marker') ?? 'None')
   return m !== 'None' && m !== 'none' && m !== ''
+}
+
+/** 画了连线：没有连线时线宽没有东西可加粗 */
+const HAS_LINE = (read: (prop: string) => unknown, prop = 'linestyle'): boolean => {
+  const style = read(prop)
+  return style === undefined || hasStroke(style)
 }
 
 /** 填充开着（`fill`）才有意义的从属字段共用这一条 */
@@ -113,6 +120,12 @@ export const ROLE_PROFILES: Record<string, RoleProfile> = {
           (read: (p: string) => unknown) => read('binding') !== 'follow_source',
         ]),
       ),
+      // 没有连线时与曲线同一条规则
+      handle_linewidth: (read) =>
+        read('binding') !== 'follow_source' && HAS_LINE(read, 'handle_linestyle'),
+      handle_color: (read, field) =>
+        read('binding') !== 'follow_source' &&
+        (HAS_LINE(read, 'handle_linestyle') || !field('handle_color')?.line_only),
       // 标记大小还要有标记
       handle_markersize: (read) =>
         read('binding') !== 'follow_source' && read('handle_marker') !== 'None',
@@ -127,6 +140,9 @@ export const ROLE_PROFILES: Record<string, RoleProfile> = {
     ],
     more: ['alpha', 'visible'],
     visibleWhen: {
+      // 只画标记的曲线：线宽不起作用；颜色要有标记跟着它走才起作用（标记的填充 / 描边在下面一组）
+      linewidth: (read) => HAS_LINE(read),
+      color: (read, field) => HAS_LINE(read) || !field('color')?.line_only,
       markersize: HAS_MARKER,
       markerfacecolor: HAS_MARKER,
       markeredgecolor: HAS_MARKER,
