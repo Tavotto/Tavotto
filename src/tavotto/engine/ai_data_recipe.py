@@ -2304,6 +2304,11 @@ def _sorted_column(s: adf.DataSummary, c: str) -> bool:
     return all(a <= b for a, b in pairs) or all(a >= b for a, b in pairs)
 
 
+def _one_unit_each(s: adf.DataSummary, pairs) -> bool:
+    """各对的横轴列之间、纵轴列之间，认得出的单位都至多一种（含单位行）：几对画在同一根轴上不换算，`s` 与 `min` 不能合画。"""
+    return all(len({u for p in pairs if (u := _unit_of(p[k], s))}) <= 1 for k in (0, 1))
+
+
 def xy_pairs(s: adf.DataSummary) -> tuple[tuple[str, str], ...] | None:
     """「每两列是一组 x / y」可选吗：带行数据的小表，列数是偶数（2–`MAX_XY_PAIRS` 对）、每一列都是纯数值列（不是编号样的列）、
     横轴那几列与纵轴那几列各自认得出的单位至多一种 → `((x1, y1), (x2, y2), …)`；否则 None。只看形状、不看列名，也不看单调——它只在用户点选后才用。"""
@@ -2311,7 +2316,9 @@ def xy_pairs(s: adf.DataSummary) -> tuple[tuple[str, str], ...] | None:
     found = conventions.named_segments(cols) if s.rows and s.large is None else None
     if found is not None and len(found) <= REPLICATE_MAX_COLUMNS:  # 几个条件各带一列横轴
         plain = all(s.per_column[c].kind == "numeric" and c not in s.id_like for c in cols)
-        return tuple((x, y) for x, y, _name in found) if plain else None
+        return (
+            tuple((x, y) for x, y, _name in found) if plain and _one_unit_each(s, found) else None
+        )
     if (
         not s.rows
         or s.large is not None
@@ -2324,10 +2331,7 @@ def xy_pairs(s: adf.DataSummary) -> tuple[tuple[str, str], ...] | None:
         if col is None or col.kind != "numeric" or c in s.id_like or col.numeric < 2:
             return None
     xs, ys = cols[0::2], cols[1::2]
-    for group in (xs, ys):
-        if len({u for u in (_unit_of(c, s) for c in group) if u}) > 1:
-            return None
-    return tuple(zip(xs, ys))
+    return tuple(zip(xs, ys)) if _one_unit_each(s, list(zip(xs, ys))) else None
 
 
 def pairs_default(

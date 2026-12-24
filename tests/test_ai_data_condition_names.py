@@ -203,6 +203,21 @@ def test_each_half_keeps_its_own_time_column(tmp_path):
 
 
 @pytest.mark.parametrize(
+    ("x2", "y2", "drawn"), [("s", "µm", True), ("min", "µm", False), ("s", "mm", False)]
+)
+def test_halves_measured_in_different_units_are_never_put_on_one_axis(tmp_path, x2, y2, drawn):
+    """单位写在单位行里：两半的时间一个是 s、一个是 min，合画不会换算，时间位置就错了。"""
+    names = ["WT · Time", *(f"Animal{k} · Depth ({c})" for k, c in enumerate("BCD", 1))]
+    names += ["KO · Time", *(f"Animal{k} · Depth ({c})" for k, c in enumerate("FGHI", 1))]
+    units = ["s", *["µm"] * 3, x2, *[y2] * 4]
+    lines = [",".join(names), ",".join(units), *TWO_HALVES.strip().splitlines()[1:]]
+    (tmp_path / "t.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    s = adf.inspect_data_source(tmp_path / "t.csv", v2=True)
+    assert s.col_units[names[4]] == x2
+    assert (R.xy_pairs(s) is not None) is drawn
+
+
+@pytest.mark.parametrize(
     "cols",
     [
         ["A · Time (h)", "Animal1 · D (µm)", "Animal2 · D (µm)", "Animal3 · D (µm)"],
