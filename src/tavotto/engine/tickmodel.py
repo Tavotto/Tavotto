@@ -22,6 +22,7 @@ from typing import NamedTuple, Protocol
 import matplotlib as mpl
 import matplotlib.ticker as mticker
 from matplotlib.axes import Axes
+from matplotlib.projections.polar import ThetaTick
 from matplotlib.text import Text
 from matplotlib.ticker import FormatStrFormatter, ScalarFormatter
 
@@ -509,7 +510,8 @@ def _tick_lines(ts):
             (line._marker, line.get_markersize(), line.get_markeredgewidth())  # noqa: SLF001
             for line in (tick.tick1line, tick.tick2line)
         )
-        return tick._size, tick._width, tick.get_tickdir(), lines  # noqa: SLF001
+        transforms = tick.label1.get_transform(), tick.label2.get_transform()
+        return tick._size, tick._width, tick.get_tickdir(), lines, transforms  # noqa: SLF001
 
     levels = tuple(
         ({k: kw[k] for k in _LINE_KEYS if k in kw}, tuple(map(snapshot, ticks)))
@@ -529,9 +531,13 @@ def _restore_tick_lines(ts, original):
             kw.pop(key, None)
         kw.update(params)
         for i, tick in enumerate(ticks):
-            size, width, direction, lines = saved[i] if i < len(saved) else saved[0]
-            # 先由 matplotlib 按长度和方向重算文字间距，再还原脚本单独改过的线。
+            size, width, direction, lines, transforms = saved[i] if i < len(saved) else saved[0]
+            # _apply_params 会重算两侧文字的变换，连未改动的那一档也要还原脚本偏移。
             tick._apply_params(size=size, width=width, tickdir=direction)  # noqa: SLF001
+            # 新增刻度通常继承首条的变换，但极角刻度的偏移方向各不相同。
+            if i < len(saved) or not isinstance(tick, ThetaTick):
+                tick.label1.set_transform(transforms[0])
+                tick.label2.set_transform(transforms[1])
             for line, (marker, length, edge) in zip(
                 (tick.tick1line, tick.tick2line), lines, strict=True
             ):

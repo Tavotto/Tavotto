@@ -36,6 +36,7 @@ LIBRARY = """\
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.patches import FancyArrowPatch
+from matplotlib.transforms import ScaledTranslation
 
 
 def main():
@@ -77,6 +78,9 @@ def main():
     tick._apply_params(tickdir="inout")
     tick.tick1line.set_markersize(15)
     tick.tick1line.set_markeredgewidth(4)
+    # 只改次刻度线再撤销，主刻度文字也得保留脚本给的偏移。
+    label = tick.label1
+    label.set_transform(label.get_transform() + ScaledTranslation(8 / 72, 0, fig.dpi_scale_trans))
     other = ax.xaxis.get_minor_ticks()[1].tick2line
     other.set_markersize(10)
     other.set_markeredgewidth(3)
