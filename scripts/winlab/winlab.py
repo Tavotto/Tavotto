@@ -432,6 +432,7 @@ def admin_deploy_agent() -> int:
         for src in (
             HERE / "agent.py",
             HERE / "installer-check.ps1",
+            HERE / "coexist-check.ps1",
             HERE / "gui_host.py",
             HERE / "mcp_recorder.py",
             HERE / "convert_driver.py",
@@ -1087,8 +1088,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     t.add_argument("--shard")
     t.add_argument("--network")
-    t.add_argument("--package", help="installer：cache\\packages\\ 里的安装包名")
-    t.add_argument("--from", dest="frm", help="installer：先装这个旧包再升级")
+    t.add_argument(
+        "--package", help="installer：cache\\packages\\ 里的安装包名；coexist：测试版安装包"
+    )
+    t.add_argument(
+        "--from", dest="frm", help="installer：先装这个旧包再升级；coexist：正式版安装包"
+    )
     t.add_argument(
         "--mode",
         help="corpus：smoke | all；convert-live：baseline | cjk-path | long-path | all；render-bench：rotation | cold | cold-store | cold-drive-p | cold-store-drive-p | all；managed-cli：all | npmjs | mirror；hosted-smoke：keygen | run；pro-license-smoke：copy | seed-refresh；hosts-live：claude-code | codex-cli | …；fix-compat：baseline | A；desktop-live：vscode-claude | cursor-claude | trae-claude",

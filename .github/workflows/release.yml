@@ -70,6 +70,14 @@ on:
         default: none
         type: choice
         options: [none, testpypi, pypi]
+      channel:
+        description: >-
+          出哪一版。beta = 与正式版并存的测试版（ADR 0234）：只造三个平台的测试版安装包、
+          放在本 run 的 artifact 里；不能发布，也不进正式版的资格链。
+        required: true
+        default: stable
+        type: choice
+        options: [stable, beta]
       ack_open_blockers:
         description: >-
           对 open 的 release:blocker issue 的显式签字（逗号分隔编号，如
@@ -128,6 +136,7 @@ jobs:
       tag: ${{ steps.resolve.outputs.tag }}
       publish: ${{ steps.resolve.outputs.publish }}
       pypi_target: ${{ steps.resolve.outputs.pypi_target }}
+      channel: ${{ steps.resolve.outputs.channel }}
       reuse: ${{ steps.route.outputs.reuse }}
       reuse_source_run_id: ${{ steps.route.outputs.source_run_id }}
       reuse_lab_run_id: ${{ steps.route.outputs.lab_run_id }}
@@ -164,6 +173,8 @@ jobs:
           REF_IN: ${{ inputs.ref }}
           PUBLISH_IN: ${{ inputs.publish }}
           PYPI_IN: ${{ inputs.pypi }}
+          CHANNEL_IN: ${{ inputs.channel }}
+          REUSE_RUN: ${{ inputs.reuse_run }}
           PYPI_PUBLISH_ENABLED: ${{ vars.PYPI_PUBLISH_ENABLED }}
         run: |
           set -euo pipefail
@@ -180,6 +191,7 @@ jobs:
             fi
             REL_TAG="$TAG"
             PUBLISH=true
+            CHANNEL=stable  # tag 只属于正式版
             if [ "$PYPI_PUBLISH_ENABLED" = "true" ]; then PYPI_TARGET=pypi; else PYPI_TARGET=none; fi
           else
             # 手动触发：可以是精确 SHA、tag 名或分支名。
@@ -190,7 +202,18 @@ jobs:
             REL_TAG=""
             PUBLISH="${PUBLISH_IN:-false}"
             PYPI_TARGET="${PYPI_IN:-none}"
+            CHANNEL="${CHANNEL_IN:-stable}"
           fi
+          # 测试版（ADR 0234）只出安装包：任何一个会让它走上正式版发布路径的组合都当场拒绝，不悄悄改写输入
+          case "$CHANNEL" in
+            stable) ;;
+            beta)
+              if [ "$PUBLISH" != "false" ] || [ "$PYPI_TARGET" != "none" ] || [ -n "${REUSE_RUN:-}" ]; then
+                echo "::error::channel=beta 只造安装包：publish 不能勾、pypi 必须是 none、reuse_run 必须留空"
+                exit 1
+              fi ;;
+            *) echo "::error::channel 只认 stable / beta，收到的是：$CHANNEL"; exit 1 ;;
+          esac
           case "$PYPI_TARGET" in
             none|testpypi|pypi) ;;
             *) echo "::error::pypi_target 只认 none / testpypi / pypi，算出来的是：$PYPI_TARGET"; exit 1 ;;
@@ -230,7 +253,9 @@ jobs:
           # 且因为 immutable ruleset 改不动也删不掉的 tag。一次
           # 「补发 v0.9.1」的手工 dispatch 正好会踩中。
           # （Codex 在第二轮上指出。）
-          if EXISTING="$(git rev-parse --verify "refs/tags/${REL_TAG}^{commit}" 2>/dev/null)"; then
+          if [ "$CHANNEL" = "beta" ]; then
+            echo "· 测试版不建 tag，不核对 $REL_TAG 指向哪里"
+          elif EXISTING="$(git rev-parse --verify "refs/tags/${REL_TAG}^{commit}" 2>/dev/null)"; then
             if [ "$EXISTING" != "$SHA" ]; then
               echo "::error::tag $REL_TAG 已经存在，且指向 $EXISTING —— 而本次要发布的是 $SHA。"
               echo "::error::tag ruleset 是 immutable，它移不动。要发这个 SHA 请换一个版本号。"
@@ -245,9 +270,10 @@ jobs:
             echo "tag=$REL_TAG"
             echo "publish=$PUBLISH"
             echo "pypi_target=$PYPI_TARGET"
+            echo "channel=$CHANNEL"
           } >> "$GITHUB_OUTPUT"
 
-          echo "✅ $SHA（可达 origin/main）· 版本 $VER · tag $REL_TAG · publish=$PUBLISH · pypi_target=$PYPI_TARGET"
+          echo "✅ $SHA（可达 origin/main）· 版本 $VER · tag $REL_TAG · publish=$PUBLISH · pypi_target=$PYPI_TARGET · channel=$CHANNEL"
           {
             echo "### 发布编排"
             echo ""
@@ -259,6 +285,7 @@ jobs:
             echo "| tag | \`$REL_TAG\` |"
             echo "| **publish** | **$PUBLISH** |"
             echo "| pypi_target | \`$PYPI_TARGET\` |"
+            echo "| channel | \`$CHANNEL\` |"
             if [ "$PUBLISH" != "true" ]; then
               echo ""
               echo "> **演练（publish=false）**：产物照造、门禁照跑，"
@@ -340,7 +367,9 @@ jobs:
 
   build:
     needs: trust
-    if: needs.trust.outputs.reuse != 'true'
+    # 测试版不出 wheel / sdist / 插件（它们没有测试版形态）。跳过本 job 同时就是「测试版不进正式版的资格链」：
+    # dispatch_lab 的 needs 里有它，跟着跳过，lab/release 只会是正式版产物的结论。
+    if: needs.trust.outputs.reuse != 'true' && needs.trust.outputs.channel == 'stable'
     timeout-minutes: 60  # 上限是防挂死、不是性能预算：把损失从「无限」变成「有界」
     runs-on: ubuntu-24.04
     steps:
@@ -496,6 +525,7 @@ jobs:
       # Release（那归下面的 github_release job），所以它不需要知道 publish。
       # 演练的定义是**产物一个不少、门禁一条不落，只是不发布**。
       release_build: true
+      channel: ${{ needs.trust.outputs.channel }}
     secrets: inherit
     permissions:
       contents: read

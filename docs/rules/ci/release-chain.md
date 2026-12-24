@@ -50,6 +50,14 @@ order: 140
   `RELEASE_REUSE_ENABLED=true` 时跳过构建与 Lab，由 `promote` 派发第二段；其余一律走完整路径。开关没开时，
   只有 `publish=false` 的手动派发能走这条路，用来先真跑一遍。第二段的重验一条不少。看护
   `tests/test_release_reuse.py`。
+- **测试版通道（ADR 0234 第 2 期，2026-12-24）**：`release.yml` 手动派发可选 `channel=beta`（默认 `stable`；tag 触发恒 `stable`，
+  不看输入）。测试版**只出三个平台的 `Tavotto Beta` 安装包**，留在那次 run 的 artifact 里：`trust` 遇到 beta 与
+  `publish` / `pypi` / `reuse_run` 的任何组合当场拒绝（不悄悄改写输入），不核对同版本号的正式 tag（它不建 tag）；`build` 跳过，
+  `dispatch_lab` 靠 needs 跟着跳过，所以 `lab/release` 永远只是正式版产物的结论；`updater-manifest` 跳过，更新包的私钥也不交给测试版构建。
+  没有 `dist` / `updater-manifest` 两个 artifact，`release_reuse.py` 与第二段的点名都不会收它。
+  `desktop-tauri.yml` 里产物路径一律用 `APP_NAME`（`brand.display_name(channel)`）、安装包文件名用 `FILE_STEM`，每一处
+  tauri build / bundle 都带 `CHANNEL_CONFIG`；写死 `Tavotto.app` / `Tavotto.exe` 就红。看护 `tests/test_beta_channel.py`。
+  两版并存由 `nightly.yml::beta-coexist` 每晚真装真卸验一遍（判据 `scripts/winlab/coexist-check.ps1`，看护 `tests/test_winlab_coexist.py`）。
 - **发版期间 main 不冻结（维护者 2026-12-16）**：`trust` / `trust2` 只要求发布 SHA 可达 origin/main、
   待发片段闸只读该 SHA 的树，所以截止点 = 发版 PR 的合并提交，演练、资格验证、正式 tag 都用它；
   发版 PR 合入后 main 立即照常合并，之后的片段归下一版。只挑修复的发版分支要改 main 可达性判据，

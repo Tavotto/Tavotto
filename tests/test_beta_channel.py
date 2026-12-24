@@ -12,6 +12,7 @@ import multiprocessing
 import os
 import plistlib
 import re
+import subprocess
 import sys
 import types
 from pathlib import Path
@@ -403,3 +404,140 @@ def test_installer_never_hardcodes_the_stable_app_directory():
         if re.search(r"\\Tavotto(?![\w}])", x.replace("sidecar\\Tavotto", ""))
     ]
     assert not hits
+
+
+# ---------------------------------------------------------------------------
+# 发版流程的通道输入（第 2 期）：测试版只出安装包，走不到正式版的任何一条发布路径
+# ---------------------------------------------------------------------------
+WF = ROOT / ".github" / "workflows"
+
+
+def _jobs(name: str) -> dict:
+    yaml = pytest.importorskip("yaml")
+    return yaml.safe_load((WF / name).read_text(encoding="utf-8"))["jobs"]
+
+
+def _resolve(tmp_path, **env) -> tuple[int, dict[str, str], str]:
+    """真跑 release.yml::trust 的「解析」那一步：一个一次性仓库，源码版本 1.2.3，tag v1.2.3 指向更早的提交。"""
+    repo = tmp_path / "repo"
+    (repo / "src/tavotto").mkdir(parents=True)
+
+    def git(*a):
+        ident = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        subprocess.run(["git", *ident, *a], cwd=repo, check=True, capture_output=True)
+
+    git("init", "-q", "-b", "main")
+    (repo / "src/tavotto/__init__.py").write_text('__version__ = "1.2.3"\n', encoding="utf-8")
+    git("add", ".")
+    git("commit", "-qm", "a")
+    git("tag", "v1.2.3")
+    git("commit", "-qm", "b", "--allow-empty")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    (step,) = [s for s in _jobs("release.yml")["trust"]["steps"] if s.get("id") == "resolve"]
+    out = tmp_path / "out"
+    values = {k: "" for k in step["env"]} | {
+        "EVENT": "workflow_dispatch",
+        "TAG": "main",
+        "REF_IN": "main",
+        "PUBLISH_IN": "false",
+        "PYPI_IN": "none",
+        "CHANNEL_IN": "beta",
+    }
+    assert set(env) <= set(values), "用例给的变量不在这一步的 env 里"
+    done = subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        cwd=repo,
+        env=os.environ
+        | values
+        | env
+        # macOS 自带的 bash 3.2 在 UTF-8 区域下会把紧跟变量的全角标点并进变量名
+        | {"LC_ALL": "C", "GITHUB_OUTPUT": str(out), "GITHUB_STEP_SUMMARY": str(tmp_path / "sum")},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    text = out.read_text(encoding="utf-8") if out.exists() else ""
+    got = dict(ln.split("=", 1) for ln in text.splitlines())
+    return done.returncode, got, done.stdout
+
+
+needs_bash = pytest.mark.skipif(sys.platform == "win32", reason="需要真 bash（发布链跑在 ubuntu）")
+
+
+@needs_bash
+def test_a_beta_build_ignores_the_stable_tag_of_the_same_version(tmp_path):
+    code, got, _ = _resolve(tmp_path)
+    assert code == 0 and got["channel"] == "beta" and got["publish"] == "false"
+
+
+@needs_bash
+@pytest.mark.parametrize("channel", ["stable", ""])
+def test_stable_still_refuses_a_tag_that_points_elsewhere(tmp_path, channel):
+    code, got, out = _resolve(tmp_path, CHANNEL_IN=channel)
+    assert code != 0 and not got and "已经存在" in out
+
+
+@needs_bash
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"PUBLISH_IN": "true"},
+        {"PYPI_IN": "testpypi"},
+        {"PYPI_IN": "pypi"},
+        {"REUSE_RUN": "7"},
+        {"CHANNEL_IN": "nightly"},
+    ],
+)
+def test_beta_cannot_be_combined_with_anything_that_publishes(tmp_path, bad):
+    code, got, out = _resolve(tmp_path, **bad)
+    assert code != 0 and not got and "channel" in out
+
+
+@needs_bash
+def test_a_tag_push_is_always_stable(tmp_path):
+    """tag 触发没有输入；就算有，也不看。"""
+    code, got, _ = _resolve(tmp_path, EVENT="push", TAG="v1.2.3", CHANNEL_IN="beta")
+    assert code == 0 and got["channel"] == "stable" and got["publish"] == "true"
+
+
+def test_beta_never_enters_the_stable_qualification_chain():
+    jobs = _jobs("release.yml")
+    assert "needs.trust.outputs.channel == 'stable'" in jobs["build"]["if"]
+    assert "build" in jobs["dispatch_lab"]["needs"] and "if" not in jobs["dispatch_lab"]
+    assert jobs["desktop"]["with"]["channel"] == "${{ needs.trust.outputs.channel }}"
+    # 正式版用户的更新清单绝不由测试版构建产出，更新包的私钥也不给它
+    desk = _jobs("desktop-tauri.yml")
+    assert desk["updater-manifest"]["if"] == (
+        "${{ inputs.release_build && inputs.channel != 'beta' }}"
+    )
+    assert desk["build"]["env"]["TAURI_SIGNING_PRIVATE_KEY"].startswith(
+        "${{ inputs.channel != 'beta' && "
+    )
+
+
+def test_every_desktop_build_step_carries_the_channel():
+    steps = [s.get("run", "") for s in _jobs("desktop-tauri.yml")["build"]["steps"]]
+    lines = [
+        ln.strip()
+        for run in steps
+        for ln in run.splitlines()
+        if not ln.lstrip().startswith("#")
+        and re.search(r"tauri-apps/cli@\S+ (build|bundle)|build_desktop\.py", ln)
+    ]
+    assert len(lines) == 8, lines
+    for ln in lines:
+        want = '--channel "$CHANNEL"' if "build_desktop" in ln else "${{ env.CHANNEL_CONFIG }}"
+        assert want in ln, ln
+    # 写死正式版名字的产物路径，在测试版构建里不是找不到就是拿错
+    code = "\n".join(ln for r in steps for ln in r.splitlines() if not ln.lstrip().startswith("#"))
+    assert not re.findall(
+        r"Tavotto\.app|(?:dist|sidecar)/Tavotto/Tavotto|Tavotto\.exe|out[/\\]Tavotto-", code
+    )
+
+
+def test_the_builder_can_start_tauri_on_windows():
+    """`pnpm` 在 Windows 上是 pnpm.cmd：裸名字起不来，经 cmd.exe 的内联 JSON 引号会被拆坏（2026-12-24 首次在 Windows 上走完整链实测）。"""
+    src = (ROOT / "scripts" / "build_desktop.py").read_text(encoding="utf-8")
+    call = src[src.index("# CLI 版本钉死") : src.index("arch_config = tauri_arch_config()")]
+    assert 'shutil.which("pnpm")' in call
+    assert "json.dumps" not in call and '["--config", str(no_updater)]' in call

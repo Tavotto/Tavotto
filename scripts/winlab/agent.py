@@ -445,6 +445,24 @@ TASKS: dict[str, Task] = {
             ),
         ),
         Task(
+            id="coexist",
+            kind="coexist",
+            summary="正式版与测试版并存（ADR 0234）：--package 测试版安装包、--from 正式版安装包；两种先后顺序各装、同开、卸一遍",
+            timeout_s=2400,
+            accepts_package=True,
+            claim=(
+                "与 nightly beta-coexist 同一份脚本，在 Lab（非管理员、zh-CN、Defender 开）上对这两个具体安装包成立："
+                "两版能同时运行、各写各的数据目录；装 / 开 / 卸其中一版，另一版的文件、正在运行的窗口进程、安装清单与 "
+                "tavotto:// 归属都不变，共用授权目录里的文件保留"
+            ),
+            unverified=(
+                "授权只核共用目录里的文件标记，不做真激活",
+                "SSH 会话在 session 0：进程能共存不代表真窗口能显示",
+                "已有的 Tavotto 安装若不是本执行器装的，任务停下且不改动它",
+                "Server 2025 不是 Windows 10 / 11 客户端",
+            ),
+        ),
+        Task(
             id="e2e-exe",
             kind="e2e-exe",
             summary=(
@@ -783,6 +801,8 @@ def validate_test_args(
         return f"task {task.id} does not accept --package / --from"
     if task.accepts_package and not package:
         return f"task {task.id} requires --package"
+    if task.kind == "coexist" and not frm:
+        return f"task {task.id} requires --from (the stable installer)"
     if frm and task.kind in ("pro-smoke", "pro-license-smoke"):
         return f"task {task.id} does not accept --from"
     pattern = (
@@ -3282,6 +3302,59 @@ def installer_required_steps(upgrade: bool) -> list[str]:
     return req
 
 
+def _coexist_steps() -> tuple[str, ...]:
+    def install(rnd: str, which: str) -> list[str]:
+        return [f"{rnd}:install:{which}", f"{rnd}:identity:{which}"]
+
+    def run(rnd: str, which: str) -> list[str]:
+        return [f"{rnd}:start:{which}", f"{rnd}:stop:{which}"]
+
+    return (
+        "preflight:identity",
+        *install("r1", "stable"),
+        *install("r1", "beta"),
+        "r1:start:stable",
+        "r1:editor-connected",
+        "r1:stable-running:beta-installed",
+        "r1:stable-owns:beta-installed",
+        "r1:start:beta-alongside",
+        "r1:both-running",
+        "r1:stop:beta",
+        "r1:stable-running:beta-closed",
+        "r1:stop:stable",
+        *run("r1", "beta-alone"),
+        "r1:data:stable-untouched-by-beta",
+        *run("r1", "stable-alone"),
+        "r1:data:beta-untouched-by-stable",
+        "r1:uninstall:beta",
+        "r1:data:stable-untouched-by-beta-uninstall",
+        "r1:stable-owns:beta-uninstalled",
+        "r1:license-kept",
+        *run("r1", "stable-after"),
+        "r1:uninstall:stable",
+        "r1:stable-owns:stable-uninstalled",
+        *install("r2", "beta"),
+        "r2:stable-owns:beta-only",
+        *install("r2", "stable"),
+        "r2:stable-owns:stable-installed",
+        *run("r2", "beta"),
+        *run("r2", "stable"),
+        "r2:both-running",
+        "r2:uninstall:stable",
+        "r2:beta-running:stable-uninstalled",
+        "r2:stable-owns:stable-uninstalled",
+        "r2:license-kept",
+        *run("r2", "beta-after"),
+        "r2:uninstall:beta",
+        "config-kept",
+        "registry-clean",
+    )
+
+
+#: `coexist-check.ps1` 一次完整运行必须出现的步骤（与脚本逐项对拍，tests/test_winlab_coexist.py）。
+COEXIST_STEPS = _coexist_steps()
+
+
 def parse_installer_output(text: str) -> tuple[list[dict], int]:
     """逐行读 PowerShell 的 JSON 步骤行；返回（步骤，坏行数）。以 `{` 开头却解析不了的行 = 被截断，要计数。"""
     steps: list[dict] = []
@@ -3309,8 +3382,9 @@ def judge_installer_steps(
     malformed: int = 0,
     exit_code: int | None = 0,
     timed_out: bool = False,
+    required_steps: tuple[str, ...] | None = None,
 ) -> dict:
-    """步骤记录 → 结论。passed 只在：必需步骤齐全、`finished` 是最后一行且计数吻合、没有坏行、退出码 0、
+    """步骤记录 → 结论（`required_steps` 给别的场景换一份必需步骤，如 COEXIST_STEPS）。passed 只在：必需步骤齐全、`finished` 是最后一行且计数吻合、没有坏行、退出码 0、
     没有失败步、没有阻断性的未核实项。其余一律不是 passed。"""
     status: dict[str, str] = {}
     for s in steps:
@@ -3332,7 +3406,9 @@ def judge_installer_steps(
         if name not in status or order.index(st) > order.index(status[name]):
             status[name] = st
     names = [str(s.get("step")) for s in steps]
-    required = installer_required_steps(upgrade)
+    required = (
+        list(required_steps) if required_steps is not None else installer_required_steps(upgrade)
+    )
     for n in list(status):
         if n.startswith("user-data-dir:") and status[n] == "ok":
             label = n.split(":", 1)[1]
@@ -3522,6 +3598,65 @@ def _version_from_steps(steps: list[dict], step: str) -> str | None:
             if m:
                 return m.group(1)
     return None
+
+
+def run_coexist_task(lab: Lab, run_dir: Path, env: dict, beta: str, stable: str) -> dict:
+    setups = {}
+    for label, name in (("beta", beta), ("stable", stable)):
+        path, err = package_path(lab, name)
+        if err:
+            return {"result": "environment_unavailable", "summary": err}
+        setups[label] = path
+    packages = {
+        label: {"name": path.name, "sha256": _file_sha256(path)} for label, path in setups.items()
+    }
+    installs = _hkcu_tavotto_entries()
+    pre = installer_preflight(installs, read_installer_ledger(lab))
+    if not pre["ok"]:
+        return {
+            "result": "environment_unavailable",
+            "summary": "stopped before any change: Tavotto install(s) this executor did not install: "
+            + "; ".join(f"{u.get('DisplayName')} [{u.get('key')}]" for u in pre["unknown"]),
+            "packages": packages,
+        }
+    out = run_dir / "evidence" / "coexist-check"
+    argv = [
+        r"C:\Program Files\PowerShell\7\pwsh.exe",
+        "-NoProfile",
+        "-NonInteractive",
+        "-File",
+        str(Path(__file__).resolve().parent / "coexist-check.ps1"),
+        "-Stable",
+        str(setups["stable"]),
+        "-Beta",
+        str(setups["beta"]),
+        "-Evidence",
+        str(run_dir / "evidence" / "coexist"),
+        "-OwnedKeys",
+        ",".join(pre["owned_keys"]),
+    ]
+    try:
+        step = _run_logged(argv, lab.repo, env, out, 2300)
+    finally:
+        left = _hkcu_tavotto_entries()
+        write_installer_ledger(lab, run_dir.name, left)
+    steps, malformed = parse_installer_output(
+        Path(f"{out}.stdout.log").read_text(encoding="utf-8", errors="replace")
+    )
+    verdict = judge_installer_steps(
+        steps,
+        upgrade=False,
+        malformed=malformed,
+        exit_code=step.get("exit_code"),
+        timed_out=bool(step.get("timed_out")),
+        required_steps=COEXIST_STEPS,
+    )
+    return {
+        **verdict,
+        "packages": packages,
+        "steps": steps,
+        "installs_left": [{"key": i.get("key"), "name": i.get("DisplayName")} for i in left],
+    }
 
 
 def run_installer_task(lab: Lab, run_dir: Path, env: dict, package: str, frm: str | None) -> dict:
@@ -8344,6 +8479,9 @@ def _run_body(
         return run_startup_fault_task(
             lab, run_dir, env, p.get("package", ""), p.get("mode") or STARTUP_FAULT_MODES[0]
         )
+    if task.kind == "coexist":
+        p = pkg or {}
+        return run_coexist_task(lab, run_dir, env, p.get("package", ""), p.get("from") or "")
     if task.kind == "installer":
         return run_installer_task(
             lab, run_dir, env, (pkg or {}).get("package", ""), (pkg or {}).get("from")

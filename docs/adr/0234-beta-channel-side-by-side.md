@@ -105,6 +105,15 @@ codexinstall（Codex 插件钉命令）。
 5. **测试版的更新在三层都拦**：后端 `updater`、壳的 `app_update::endpoints()`（所有更新命令的唯一来源入口）、界面。
 6. `DESKTOP_BUNDLE_ID` 常量已删，改为 `brand.desktop_bundle_id(channel)`。
 
+## 修订 2026-12-24：第二期实现时补定的几点
+
+1. **并存检查放在每晚的托管机上**（`nightly.yml::beta-coexist`），Windows Lab 的 `coexist` 任务跑同一份脚本，用于拿某两个具体安装包
+   在中文系统、非管理员账户上复核。只放 Lab 的话要人手触发，回归会漏过好几天。
+2. **除正文要求的几步，多核两件日常会碰到的事**：正式版开着、AI 编辑器正连着它时，装和卸测试版都不能把它们关掉；
+   测试版开着时卸正式版，测试版继续运行。
+3. **`channel=beta` 不能和任何发布选项同用**，由 `trust` 当场拒绝；测试版不进正式版的资格链，也不产出更新清单和更新包。
+4. **版本号仍取源码里的正式版本号**，安装包文件名以 `Tavotto-Beta-` 开头区分。`1.x.y-beta.n` 只对自动更新有意义，随第三期一起做。
+
 ## 实施顺序
 
 1. **身份与数据**：通道常量、`tauri.beta.conf.json`、`brand.py` 派生值与同源看护、`config_dir()` / `data_dir()`、授权目录固定、`hosts connect` / `codex install` / 安装清单在测试版不写、关于页与显示名。测试版的自动更新暂时关闭。
