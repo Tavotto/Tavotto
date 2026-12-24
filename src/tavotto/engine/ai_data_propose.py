@@ -44,6 +44,7 @@ from pathlib import Path, PurePosixPath
 
 from . import (
     ai_data_figure as adf,
+    ai_data_layout as layout_mod,
     ai_data_merge as merge_mod,
     ai_data_progress as progress,
     ai_data_purpose as purpose_mod,
@@ -677,6 +678,16 @@ def error_stated_of(summary: adf.DataSummary, recipe: recipe_mod.FigureRecipe) -
 
 def error_columns_of(summary: adf.DataSummary, recipe: recipe_mod.FigureRecipe) -> list[dict]:
     """多个 y 各配各的现成误差列：逐列报告来源、种类与声明状态。"""
+    if recipe.stack_err:  # 每个系列自己的误差列：报表里真有的列名，不报转成长表后合成的那一列
+        return [
+            {
+                "y": y,
+                "column": c,
+                "kind": recipe.err_kind,
+                "stated": _stated(summary, c, recipe.err_kind),
+            }
+            for y, c in zip(recipe.stack, recipe.stack_err)
+        ]
     if recipe.err is None or isinstance(recipe.err, str):
         return []
     return [
@@ -769,6 +780,9 @@ def candidate_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) ->
     if recipe.stack_labels and values.large is None:  # 重复测量：按转换后的长表数（每个条件几个值）
         flat = replace(recipe, stack=(), stack_labels=(), stack_x=None, stack_xs=())
         out = candidate_facts(recipe_mod.with_cells_applied(values, recipe), flat)
+        if recipe.stack_err and out is not None:  # 类别 × 系列：每行一个类别，按原表的行报
+            n = len(values.rows)
+            return {**out, "rows": n, "drawn": n, "groups": None, "n_min": None, "n_max": None}
         if (
             recipe.stack_xs and out is not None
         ):  # 每两列是一组 x / y：没画的按原表逐对数（与 `unplotted_rows` 同一份），长表里已经没有横轴不是数的那些点
@@ -1551,11 +1565,15 @@ def with_explicit_table(
     )
     if rel is None:
         return profile
+    header_row = (header_rows or {}).get(rel)
+    if region is not None and header_row is None:
+        # 块的第一格是图号（`Figure 6B`）、第二格才是列名：与列出这一块时读到的是同一行表头
+        header_row = layout_mod.titled_header(folder / PurePosixPath(rel), sheet, region)
     values = adf.inspect_data_source(
         folder / PurePosixPath(rel),
         sheet,
         v2=True,
-        header_row=(header_rows or {}).get(rel),
+        header_row=header_row,
         allow_large=True,
         region=region,
     )
@@ -1681,6 +1699,14 @@ def _with_other_reading(res, profile, chosen, values, confirmed, hint, picks, ru
     first = recipe_mod.first_as_result(values, ())
     if asked.get("wide") == "groups" and recipe_mod.wide_groups(values):
         found.append(("columns", {}, {}))
+    elif (
+        recipe_mod.named_groups(values)
+        and not any(k in asked for k in ("x", "y", "group"))
+        and top.stack
+    ):  # 列名说自己是一个组，推荐就是「每列是一组」：反过来给一张按列选的，要明写横轴与纵轴（空回答会回到推荐）
+        cols = list(values.columns)
+        by_col = {"x": cols[0], "y": cols[1:4]}
+        found.append(("columns", by_col, by_col))
     elif first is not None and asked.get("y") == first:
         if not any(k in asked for k in ("x", "group", "wide")):
             found.append(("columns", {}, {}))
@@ -1807,7 +1833,7 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
             # 平面分布图：用颜色表示的数值列（`x` / `y[0]` 是两个坐标）；别的备选没有这一项
             **({"color": r.color} if r.color is not None else {}),
             **({"stack": list(r.stack)} if r.stack and not r.stack_labels else {}),
-            **({"replicates": True} if r.stack_labels else {}),
+            **({"replicates": True} if r.stack_labels and not r.stack_err else {}),
             # 坐标刻度：线性是缺省，不写（别的响应逐字不变）
             **({"scale": r.scale} if r.scale != "linear" else {}),
             # 只画分组列的几个水平（列名在响应的 `group_levels.column`）：这张图画的水平，按缺省顺序；没用到子集的备选没有这一项
@@ -1837,7 +1863,7 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
         **({"error": error_of(r)} if error_of(r) is not None else {}),
         # 误差线从哪来（`column` 现成的误差列 / `computed` 用重复值算的）；取自列的另带列名与「列名自己说明了是哪一种」
         **({"error_source": error_source(r)} if error_source(r) is not None else {}),
-        **({"error_column": r.err} if isinstance(r.err, str) else {}),
+        **({"error_column": r.err} if isinstance(r.err, str) and not r.stack_err else {}),
         **({"error_columns": item.error_columns} if item.error_columns else {}),
         **({"error_stated": True} if item.error_stated else {}),
         # 算出来的误差线 / 带里 n < 2 因而没有误差线的位置（标签与图上一致）
@@ -2501,7 +2527,10 @@ def _propose(
     wide_opts = recipe_mod.wide_options(values) if merged is None and values.large is None else []
     if wide_opts and roles_out is not None:
         roles_out = {**roles_out, "wide_options": wide_opts}
-        if ans.get("wide") == "groups" and roles_out.get("stack"):
+        if roles_out.get("stack") and (
+            ans.get("wide") == "groups"
+            or (recipe_mod.named_groups(values) and not any(k in ans for k in ("x", "y", "group")))
+        ):
             roles_out["wide"] = "groups"
             # 每列是一组时没有横轴可换；横轴那一行仍要能换回按列选，所以给原表的数值列
             opts = dict(roles_out.get("options") or {})

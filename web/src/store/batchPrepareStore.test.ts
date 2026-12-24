@@ -275,7 +275,7 @@ describe('落地：只放进发起时的画布，不进图内编辑、不新建�
     expect(useWorkspaceStore.getState().mode).toBe('layout')
   })
 
-  it('批量结束时只落了一张：此时才按图数进单图编辑（m2）', async () => {
+  it('批量结束时只落了一张：批量放图也是「添加到画布」，页面保留（ADR 0253）', async () => {
     onOpen['b.py'] = (sc) => setEntry(sc, entryOf(sc, 'attention'))
     start(['a.py', 'b.py'])
     await ready()
@@ -283,7 +283,8 @@ describe('落地：只放进发起时的画布，不进图内编辑、不新建�
     await ready()
     expect(panels()).toHaveLength(1)
     expect(useBatchPrepareStore.getState().active).toBe(false)
-    expect(useWorkspaceStore.getState().mode).toBe('fast_edit')
+    expect(useWorkspaceStore.getState().mode).toBe('layout')
+    expect(useDocumentStore.getState().doc.pageView).toBe(true)
   })
 
   it('批量期间切到别的画布：让位只管目标画布，别的画布照常按图数对模式（Codex P2）', async () => {
@@ -300,14 +301,14 @@ describe('落地：只放进发起时的画布，不进图内编辑、不新建�
     expect(panels()).toHaveLength(1)
   })
 
-  it('批量结束只落了一张：放手时补上取景，不停在批量页面框（Codex P2）', async () => {
+  it('批量结束只落了一张：页面保留，视口停在适应模式（Codex P2、ADR 0253）', async () => {
     onOpen['b.py'] = (sc) => setEntry(sc, entryOf(sc, 'attention'))
     start(['a.py', 'b.py'])
     await ready()
     useViewportStore.setState({ fitted: false })
     finish('a.py', 'done')
     await ready()
-    expect(useWorkspaceStore.getState().mode).toBe('fast_edit')
+    expect(useWorkspaceStore.getState().mode).toBe('layout')
     expect(useViewportStore.getState().fitted).toBe(true)
   })
 

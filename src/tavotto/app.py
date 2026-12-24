@@ -71,6 +71,7 @@ from .engine import (
     ai_data_chat as engine_ai_data_chat,
     ai_data_figure as engine_ai_data_figure,
     ai_data_gate as engine_ai_data_gate,
+    ai_data_layout as engine_ai_data_layout,
     ai_data_overview as engine_ai_data_overview,
     ai_data_prepare as engine_ai_data_prepare,
     ai_data_prepare_cli as engine_ai_data_prepare_cli,
@@ -87,6 +88,8 @@ from .engine import (
     ai_oauth as engine_ai_oauth,
     ai_providers as engine_ai_providers,
     ai_tasks as engine_ai_tasks,
+    answerblocks as engine_answerblocks,
+    answerchecks as engine_answerchecks,
     answerfacts as engine_answerfacts,
     artifactcontext as engine_artifactcontext,
     artifactinspect as engine_artifactinspect,
@@ -123,6 +126,7 @@ from .engine import (
     doclock as engine_doclock,
     documentformat as engine_documentformat,
     documents as engine_documents,
+    drawhost as engine_drawhost,
     drawingreview as engine_drawingreview,
     drawingsession as engine_drawingsession,
     enginesession as engine_enginesession,
@@ -18278,6 +18282,17 @@ def _review_figure_stem(rel_id: str) -> str | None:
         return None
 
 
+def _tune_values_ok(values: object) -> bool:
+    return (
+        isinstance(values, list)
+        and 0 < len(values) <= engine_answerblocks.MAX_TUNE
+        and all(
+            isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+            for v in values
+        )
+    )
+
+
 def _change_plan_comments(body: dict, rel_id: str) -> list[dict] | None:
     """请求里的意见 → 清洗过的未处理意见列表；形状不对 None。`comments`（客户端给）与 `share_id`（后端按本机分享记录取最新版本）二选一。
     `share_id` 的记录必须就是**这个项目里这张图**的分享（别的图 / 别的项目 / 排版的意见不发给模型）。"""
@@ -18376,15 +18391,21 @@ def api_change_plans_create():
             or "add_todo" in body
             or "intent" in body
             or not isinstance(ref, dict)
-            or set(ref) != {"plan_id", "index"}
+            or set(ref) not in ({"plan_id", "index"}, {"plan_id", "values"})
             or not isinstance(ref["plan_id"], str)
             or engine_changeplan.PLAN_ID.match(ref["plan_id"]) is None
+            # `{plan_id, values}`：可调数值点「确定」，只带调好的数，目标元素取存档
+            or ("values" in ref and not _tune_values_ok(ref["values"]))
         ):
             return _change_plan_error("invalid_change_plan")
         ref_plan = engine_changeplan.load(current_ctx().id, ref["plan_id"])
         # 只认同一张图上的回答：gid 在别的图上可能同名，不能拿去改这张
         if ref_plan is not None and (ref_plan.get("base") or {}).get("target") == rel_id:
-            preset = engine_changeplan.option_preset(ref_plan, ref["index"])
+            preset = (
+                engine_changeplan.tune_preset(ref_plan, ref["values"])
+                if "values" in ref
+                else engine_changeplan.option_preset(ref_plan, ref["index"])
+            )
     if source == "assistant" and not script_mode:
         # 出版规范 + 预检结论（只给助手来源的图内方案；形状不对 / 超限 = 400）
         try:
@@ -20174,7 +20195,7 @@ def _change_plan_compute(
     return plan, before_png, after_png
 
 
-def _option_thumbnails(
+def _draw_option_thumbnails(
     answer: dict, base: list, manifest: dict, call, standard: dict | None
 ) -> dict:
     """结构块方案的缩略图 → `{option-1: PNG 字节, …}`，并在回答的方案上标 `preview: true`；要么每个方案都有，要么一张都没有。
@@ -20184,7 +20205,8 @@ def _option_thumbnails(
     线程里已发出的那次渲染自己跑完，之后的不再发。"""
     ec = engine_changeplan
     main = answer.get("main")
-    items = main.get("items") if isinstance(main, dict) and main.get("kind") == "options" else None
+    kind = main.get("kind") if isinstance(main, dict) else None
+    items = main.get("items") if kind in ec.PICK_KINDS else None
     if not items or not all(it.get("changes") for it in items):
         return {}
     ctx = current_ctx()
@@ -20207,6 +20229,15 @@ def _option_thumbnails(
                         it["changes"],
                         manifest,
                         snapshot,
+                        check=(
+                            (
+                                lambda after, ch=it["changes"]: engine_answerfacts.shows_palette(
+                                    manifest, after, ch
+                                )
+                            )
+                            if kind in ec.SWAP_KINDS
+                            else None
+                        ),
                         # 与点这个方案时一样：用户的话就是它的 `say`
                         instruction=it.get("say"),
                         column_widths=ec.standard_column_widths(standard),
@@ -20215,6 +20246,8 @@ def _option_thumbnails(
                     if got is None:
                         return
                     out[ec.option_image(i)], marks[i] = got
+                    if kind in ec.SWAP_KINDS:
+                        marks[i].pop("box", None)  # 整套换颜色：改的是整张图，不圈
         except Exception:  # noqa: BLE001 - 缩略图可有可无：任何失败都退回纯文字
             LOG.info("方案缩略图没画成", exc_info=True)
 
@@ -20229,11 +20262,27 @@ def _option_thumbnails(
     return out
 
 
+def _option_thumbnails(
+    answer: dict, base: list, manifest: dict, call, standard: dict | None
+) -> dict:
+    """画回答里各方案的缩略图（`_draw_option_thumbnails`）。整套换颜色的卡没画成就把改动也拿掉：没画出来核过的不直接套用，点了照旧交给模型。"""
+    out = _draw_option_thumbnails(answer, base, manifest, call, standard)
+    main = answer.get("main")
+    if not out and isinstance(main, dict) and main.get("kind") in engine_changeplan.SWAP_KINDS:
+        for it in main.get("items") or []:
+            it.pop("changes", None)
+    return out
+
+
 def _option_preview_urls(plan: dict, plan_id: str) -> dict:
     """存档里标了 `preview: true` 的方案 → 换成它那张缩略图的地址（与改前 / 改后两张图同一个路由）；没有就不动 `answer`。"""
     answer = plan.get("answer")
     main = answer.get("main") if isinstance(answer, dict) else None
-    items = main.get("items") if isinstance(main, dict) and main.get("kind") == "options" else None
+    items = (
+        main.get("items")
+        if isinstance(main, dict) and main.get("kind") in engine_changeplan.PICK_KINDS
+        else None
+    )
     if not isinstance(items, list) or not any(
         isinstance(it, dict) and it.get("preview") is True for it in items
     ):
@@ -20333,13 +20382,17 @@ def api_change_plans_relay():
 @app.post("/api/change-plans/answer-facts")
 def api_change_plans_answer_facts():
     """回答卡跟着图走（ADR 0245）：`{kind: "vision" | "fit" | "relations", elements, relations?, standard?}` → `{data}`（形状同回答里那种主体；算不出来 = null）。
+    检查清单是 `{kind: "checks", rows, elements, standard?}` → `{data: {rows}}`，逐行对应（`answerchecks.refresh`）。
 
     纯计算：`elements` 是画布上此刻那一版自己的元素表，不碰 worker、不问模型、不落盘。"""
     body = request.get_json(force=True, silent=True)
     if (
         not isinstance(body, dict)
-        or set(body) - {"kind", "elements", "relations", "standard"}
-        or body.get("kind") not in engine_answerfacts.LIVE_KINDS
+        or set(body) - {"kind", "elements", "relations", "standard", "rows"}
+        or body.get("kind") not in (*engine_answerfacts.LIVE_KINDS, "checks")
+        or ("rows" in body) != (body.get("kind") == "checks")
+        or not isinstance(body.get("rows", []), list)
+        or len(body.get("rows", [])) > engine_answerblocks.MAX_CHECKS
         or not isinstance(body.get("elements"), list)
     ):
         return _change_plan_error("invalid_change_plan")
@@ -20349,7 +20402,11 @@ def api_change_plans_answer_facts():
         return _change_plan_error("invalid_change_plan")
     try:
         man = {"elements": body["elements"], "relations": body.get("relations")}
-        data = engine_answerfacts.refresh(body["kind"], man, standard)
+        data = (
+            {"rows": engine_answerchecks.refresh(body["rows"], man, standard)}
+            if body["kind"] == "checks"
+            else engine_answerfacts.refresh(body["kind"], man, standard)
+        )
     except (TypeError, ValueError, KeyError, AttributeError):
         LOG.warning("answer facts refresh failed", exc_info=True)
         data = None
@@ -20481,7 +20538,7 @@ def api_change_plans_layout_preview():
     objs = seg.get("objects") if isinstance(seg, dict) else None
     if (
         not isinstance(objs, list)
-        or len(objs) > 400
+        or len(objs) > engine_vectorplan.MAX_OBJECTS
         or not all(isinstance(o, dict) for o in objs)
         or not all(
             isinstance(seg.get(k), (int, float)) and not isinstance(seg.get(k), bool)
@@ -20886,7 +20943,7 @@ def api_vector_edit_plan():
       `{ok, errors, objects, deleted, order, echo, changes, checks, echo_digest, …}`；补丁不合格 `ok: false` + `errors: [{code, index?, field?}]`
       （码见 `vectoredit.ERROR_CODES`，整批没动）。内核不可用 = `kernel_unavailable`，其余操作照常。
     * `{canvas, instruction, selection?, connection?, model?, effort?, client_request_id?}`：先问模型出补丁再算 → 202 `{plan_id, state: "running"}`，
-      用 `GET /api/vector-edit/plan/<plan_id>` 轮询（模型连接与 `/api/change-plans` 助手出卡同一条路）。`selection` 是选中的对象 id 列表；`locale`（可缺省）是界面语言，模型写的 `unhandled.reason` 跟着它走。"""
+      用 `GET /api/vector-edit/plan/<plan_id>` 轮询（模型连接与 `/api/change-plans` 助手出卡同一条路）。`draw: true` = 用户点的是「绘制机理图」（从零画整张；用内置 AI 时回 `change_plan_unsupported_connection`，没有授权时照旧用免费画法）。`selection` 是选中的对象 id 列表；`locale`（可缺省）是界面语言，模型写的 `unhandled.reason` 跟着它走。"""
     body = request.get_json(force=True, silent=True)
     if not isinstance(body, dict):
         return _change_plan_error("invalid_change_plan")
@@ -20928,6 +20985,13 @@ def api_vector_edit_plan():
     selection = engine_changeplan.clean_selection(body)
     if selection is None:
         return _change_plan_error("invalid_change_plan")
+    # 绘制机理图不支持内置 AI：不退回免费画法凑一张，直接请用户换连接
+    if (
+        body.get("draw") is True
+        and engine_drawhost.licensed()
+        and engine_changeplan.uses_hosted(selection)
+    ):
+        return _change_plan_error("change_plan_unsupported_connection")
     failure = engine_changeplan.connection_failure(selection)
     if failure is not None:
         return _change_plan_error(failure)
@@ -20941,7 +21005,7 @@ def api_vector_edit_plan():
         threading.Thread(
             target=_vector_edit_thread,
             args=(ctx, task, canvas, comments[0]["text"], selected, selection, body.get("locale")),
-            kwargs={"reference_b64": reference_b64},
+            kwargs={"reference_b64": reference_b64, "draw": body.get("draw") is True},
             name=f"vector-edit-{task.id[:8]}",
             daemon=True,
         ).start()
@@ -20994,7 +21058,16 @@ def _vector_reference_intake(dkey, reference_b64):
 
 
 def _vector_edit_thread(
-    ctx, task, canvas, instruction, selected, selection, locale=None, *, reference_b64=None
+    ctx,
+    task,
+    canvas,
+    instruction,
+    selected,
+    selection,
+    locale=None,
+    *,
+    reference_b64=None,
+    draw=False,
 ) -> None:
     """后台线程：量子图 → 问模型 → 算方案 → 放进内存；任何结局都落成终态并放掉互斥。
 
@@ -21027,7 +21100,10 @@ def _vector_edit_thread(
                 images_sent=sent1,
                 images_unseen=unseen1,
                 reference=bool(ref),
+                draw=draw,
+                stopped=lambda: bool(task.cancelled),
             )
+            drawing = proposal.get("drawing")  # 从零画的整张图：模型写的 SVG
             ref_seen = bool(
                 ref and sent1
             )  # 参考图真的发给了模型（订阅登录 / 不收图的型号 / 被拒后无图重发都不算）
@@ -21055,6 +21131,20 @@ def _vector_edit_thread(
                     )
 
                 result = plan_fn(ops)
+
+                def revise_whole(_text, images, sent):
+                    # 整张图太长，不请模型整份重写：看着画面逐处改
+                    return engine_changeplan.revise_drawing(
+                        drawing,
+                        proposal,
+                        instruction,
+                        canvas,
+                        selection,
+                        locale,
+                        images=images,
+                        images_sent=sent,
+                    )
+
                 # 画-看-改：核对没过 / 没能确认 / 含新增时，把改后画布的截图发给用户连的模型再修正一轮（最多 1 轮，失败用第一版）
                 task.phase = "model"  # 前端只认 measure / model / plan：看图修正那轮仍是「问模型」
                 looked = engine_drawingreview.run(
@@ -21063,7 +21153,9 @@ def _vector_edit_thread(
                     ops=ops,
                     unhandled=unhandled,
                     first_plan=result,
-                    ask=lambda text, images, sent: engine_changeplan.ask_vector_edits(
+                    ask=revise_whole
+                    if drawing
+                    else lambda text, images, sent: engine_changeplan.ask_vector_edits(
                         instruction,
                         canvas,
                         selected,
@@ -21102,6 +21194,8 @@ def _vector_edit_thread(
                     "changes": [],
                 }
             result = {**result, "ops": ops, "unhandled": unhandled, "unmeasured": unmeasured}
+            if drawing and (links := engine_changeplan.drawing_links(ops, canvas.get("page"))):
+                result["links"] = links  # 图中的关系，卡片上「查看关系」逐条核对
             if review is not None:
                 result["review"] = review
             if screenshots_sent:
@@ -21120,8 +21214,9 @@ def _vector_edit_thread(
                 result["reference"] = engine_drawingreview.delivery(outline, coverage)
             if not task.cancelled:
                 engine_vectorplan.keep_result(ctx.id, task.id, result)
-                if result.get("ok") and engine_prousage.has_paid_mechanism(
-                    ops, engine_mechanism.RETIRED_KINDS
+                if result.get("ok") and (
+                    drawing
+                    or engine_prousage.has_paid_mechanism(ops, engine_mechanism.RETIRED_KINDS)
                 ):
                     engine_prousage.note(
                         "mechanism_diagram",
@@ -23299,6 +23394,7 @@ def api_ai_capabilities():
             "data_feedback_available": engine_ai_data_gate.feedback_enabled(),
             # 「改图助手先出修改方案卡」的开关（ADR 0206 §一；默认开，`ai.change_plan.enabled = false` 才关）
             "change_plan_enabled": engine_changeplan.enabled(),
+            "mechanism_draw": engine_drawhost.access(),
             # 提问回答用结构块（ADR 0245；`ai.answer_blocks.enabled`，默认开）：设置里那一行的开关状态
             "answer_blocks_enabled": engine_changeplan.answer_blocks_enabled(),
             # 「使用你的 AI 来修复」的 AI 环境修复任务能不能真的跑（ADR 0148 / 0149）：有内置执行器能直接用的 API 连接，
@@ -28643,6 +28739,12 @@ def api_ai_data_files():
                     counted_books += 1
                     counted_bytes += size
                 row["sheets"] = engine_ai_data_figure.xlsx_sheets(abs_of(rel), counts=counted)
+                for sheet in row["sheets"] or []:
+                    # 读不成是因为里面放着几块数据：说有几块（点开后挑一块，见 `ai_data_overview.overview` 的 `blocks`）
+                    if sheet["code"] == "data_header_invalid":
+                        n = len(engine_ai_data_layout.data_blocks(abs_of(rel), sheet["name"]))
+                        if n:
+                            sheet["blocks"] = n
             else:
                 row["sheets"] = None
         files.append(row)
@@ -28816,6 +28918,7 @@ def api_ai_data_overview():
                 request.args.get("path"),
                 sheet=request.args.get("sheet"),
                 header_row=raw_row,
+                region=request.args.get("region"),
             )
     except engine_ai_data_progress.Cancelled:
         return _cancelled_response()
@@ -28957,6 +29060,7 @@ def api_ai_data_figure_propose():
                 font_range=body.get("font_range"),
                 understand=body.get("understand"),
                 prepared=prepared,
+                region=body.get("region"),
             )
     except engine_ai_data_progress.Cancelled:
         return _cancelled_response()

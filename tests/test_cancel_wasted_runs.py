@@ -148,7 +148,7 @@ class TestStaleGroupVerdict:
         assert not self.verdict(group_run(head_branch=branch)).cancel
 
 
-# ───────────────────────────── 同 SHA 的排队 run ─────────────────────────────
+# ───────────────────────────── 同 SHA 只留最新一轮 ─────────────────────────────
 
 
 def pr_run(id_, **changes):
@@ -168,200 +168,111 @@ def pr_run(id_, **changes):
     return run
 
 
-def candidate(**changes):
-    fields = {"status": "pending", "created_at": iso(-3600 + 10 + 5), **changes}
-    return pr_run(200, **fields)
+def older(**changes):
+    return pr_run(150, **changes)
 
 
-def peer(full_ci=True, **changes):
-    return cwr.Peer(pr_run(150, **changes), full_ci)
+def newer(**changes):
+    return pr_run(200, **{"status": "pending", **changes})
 
 
-def facts(current=(), events=(), complete=True):
-    return cwr.LabelFacts(frozenset(current), tuple(events), complete)
+ALIVE = ["pending", "queued", "in_progress", "waiting", "requested"]
+FINISHED = [
+    {"status": "completed", "conclusion": c}
+    for c in ("success", "failure", "cancelled", "skipped", None)
+]
 
 
-LABELED_BOTH = facts(
-    current={"full-ci", "risk:normal"},
-    events=[("labeled", "full-ci"), ("labeled", "risk:normal")],
-)
-NO_FULL_CI = facts(current={"risk:normal", "documentation"}, events=[("labeled", "risk:normal")])
-
-
-class TestDuplicateVerdict:
-    def verdict(self, *, cand=None, total=0, peers=None, labels=LABELED_BOTH, now=NOW):
-        return cwr.duplicate_verdict(
-            cand or candidate(),
-            candidate_jobs_total=total,
-            peers=[peer()] if peers is None else peers,
-            labels=labels,
-            pr_number=PR,
-            head_sha=SHA,
-            now=now,
+class TestSupersededVerdict:
+    def verdict(self, cand=None, newest=None):
+        return cwr.superseded_verdict(
+            cand or older(), newest=newest or newer(), pr_number=PR, head_sha=SHA
         )
 
-    # 该取消的
-    def test_cancels_when_an_earlier_run_already_carries_full_ci(self):
-        v = self.verdict()
-        assert v.cancel and v.reason == "covered-by-earlier-run-with-full-ci"
+    @pytest.mark.parametrize("old_status", ALIVE)
+    @pytest.mark.parametrize("new_status", ALIVE)
+    def test_cancels_the_older_unfinished_run_while_a_newer_one_is_alive(
+        self, old_status, new_status
+    ):
+        v = self.verdict(older(status=old_status), newer(status=new_status))
+        assert v.cancel and v.reason == "superseded-by-200"
 
-    def test_cancels_when_the_earlier_run_already_succeeded(self):
-        assert self.verdict(peers=[peer(status="completed", conclusion="success")]).cancel
+    @pytest.mark.parametrize("changes", [{"status": s} for s in ALIVE] + FINISHED)
+    def test_the_newest_run_is_never_cancelled(self, changes):
+        run = newer(**changes)
+        v = self.verdict(run, run)
+        assert not v.cancel and v.reason == "newest"
 
-    def test_cancels_without_full_ci_when_the_pr_never_had_the_label(self):
-        v = self.verdict(labels=NO_FULL_CI, peers=[peer(full_ci=None)])
-        assert v.cancel and v.reason == "covered-by-earlier-run"
+    def test_a_run_newer_than_the_known_newest_is_never_cancelled(self):
+        assert self.verdict(pr_run(300), newer()).reason == "newest"
 
-    def test_one_covering_peer_among_bad_ones_is_enough(self):
-        bad = cwr.Peer(pr_run(120, status="completed", conclusion="failure"), True)
-        assert self.verdict(peers=[bad, peer()]).cancel
+    @pytest.mark.parametrize("changes", FINISHED + [{"status": "weird"}, {"status": None}])
+    def test_keeps_the_older_run_when_the_newest_is_not_alive(self, changes):
+        v = self.verdict(newest=newer(**changes))
+        assert not v.cancel and v.reason == "newest-not-alive"
 
-    # full-ci 不明、没有证据
-    def test_keeps_when_the_earlier_run_did_not_carry_full_ci(self):
-        v = self.verdict(peers=[peer(full_ci=False)])
-        assert not v.cancel and "peer-full-ci-unproven" in v.reason
+    @pytest.mark.parametrize("changes", FINISHED)
+    def test_a_finished_older_run_is_left_alone(self, changes):
+        assert self.verdict(older(**changes)).reason == "not-active"
 
-    def test_keeps_when_it_cannot_be_told_whether_the_earlier_run_carried_full_ci(self):
-        v = self.verdict(peers=[peer(full_ci=None)])
-        assert not v.cancel and "peer-full-ci-unproven" in v.reason
+    @pytest.mark.parametrize("attempt", [2, None])
+    def test_keeps_a_rerun(self, attempt):
+        assert self.verdict(older(run_attempt=attempt)).reason == "rerun"
 
-    def test_keeps_when_full_ci_appears_only_in_the_event_history(self):
-        labels = facts(current={"risk:normal"}, events=[("labeled", "full-ci")])
-        assert not self.verdict(labels=labels, peers=[peer(full_ci=None)]).cancel
+    @pytest.mark.parametrize("sign", [-1, 1])
+    def test_burst_window(self, sign):
+        def gap(seconds):
+            return self.verdict(newest=newer(created_at=iso(-3600 + sign * seconds)))
 
-    # unlabeled
-    def test_never_touches_a_pr_that_ever_had_full_ci_removed(self):
-        labels = facts(
-            current={"risk:normal"},
-            events=[("labeled", "full-ci"), ("unlabeled", "full-ci")],
-        )
-        v = self.verdict(labels=labels)
-        assert not v.cancel and v.reason == "full-ci-unlabeled"
+        assert gap(cwr.DUPLICATE_WINDOW_S).cancel
+        assert gap(cwr.DUPLICATE_WINDOW_S + 1).reason == "outside-burst-window"
 
-    def test_an_unrelated_unlabeled_event_does_not_block(self):
-        labels = facts(
-            current={"full-ci"},
-            events=[("labeled", "full-ci"), ("labeled", "docs"), ("unlabeled", "docs")],
-        )
-        assert self.verdict(labels=labels).cancel
+    @pytest.mark.parametrize("which", ["cand", "newest"])
+    @pytest.mark.parametrize("created", [None, "yesterday"])
+    def test_keeps_when_a_creation_time_is_unreadable(self, which, created):
+        make = older if which == "cand" else newer
+        assert self.verdict(**{which: make(created_at=created)}).reason == "time-unknown"
 
-    # 影响判定结果的别的标签
-    @pytest.mark.parametrize("label", sorted(cwr.OUTCOME_LABELS))
-    def test_keeps_when_an_outcome_changing_label_is_or_was_involved(self, label):
-        now_has = facts(
-            current={"full-ci", label}, events=[("labeled", "full-ci"), ("labeled", label)]
-        )
-        was_removed = facts(
-            current={"full-ci"},
-            events=[("labeled", "full-ci"), ("labeled", label), ("unlabeled", label)],
-        )
-        for labels in (now_has, was_removed):
-            v = self.verdict(labels=labels)
-            assert not v.cancel and v.reason == "outcome-label-involved"
-
-    # 标签事实读不全
-    @pytest.mark.parametrize("labels", [None, facts(complete=False)])
-    def test_keeps_when_label_facts_are_missing_or_incomplete(self, labels):
-        v = self.verdict(labels=labels)
-        assert not v.cancel and v.reason == "labels-unknown"
-
-    # 候选自己
-    def test_keeps_a_run_that_already_started_jobs(self):
-        v = self.verdict(total=1)
-        assert not v.cancel and v.reason == "has-jobs"
-
-    def test_keeps_when_the_job_count_is_unknown(self):
-        v = self.verdict(total=None)
-        assert not v.cancel and v.reason == "jobs-unknown"
-
-    @pytest.mark.parametrize("status", ["queued", "in_progress", "completed", "waiting"])
-    def test_only_pending_runs_are_candidates(self, status):
-        v = self.verdict(cand=candidate(status=status))
-        assert not v.cancel and v.reason == "not-pending"
-
-    def test_keeps_a_rerun(self):
-        assert self.verdict(cand=candidate(run_attempt=2)).reason == "rerun"
-
-    def test_keeps_a_run_that_is_too_new(self):
-        v = self.verdict(now=NOW - timedelta(seconds=3600 - cwr.MIN_PENDING_AGE_S + 1 + 5 - 5))
-        assert not v.cancel and v.reason == "run-too-new"
-
-    def test_keeps_a_run_on_a_different_sha(self):
-        v = self.verdict(cand=candidate(head_sha=OTHER_SHA))
-        assert not v.cancel and v.reason == "other-sha"
-
-    def test_keeps_non_ci_workflows_and_other_events(self):
-        assert (
-            self.verdict(cand=candidate(name="CodeQL", path=".github/workflows/codeql.yml")).reason
-            == "not-pr-ci"
-        )
-        assert self.verdict(cand=candidate(event="push")).reason == "not-pr-ci"
-        assert self.verdict(cand=candidate(event="merge_group")).reason == "not-pr-ci"
-
-    def test_keeps_a_run_not_attributed_to_this_pr(self):
-        assert self.verdict(cand=candidate(pull_requests=[])).reason == "pr-unknown"
-        assert self.verdict(cand=candidate(pull_requests=[{"number": 1}])).reason == "pr-unknown"
-
-    # 前一轮不合格
     @pytest.mark.parametrize(
         ("changes", "reason"),
         [
-            ({"head_sha": OTHER_SHA}, "peer-other-sha"),
-            ({"status": "completed", "conclusion": "failure"}, "peer-failed-or-cancelled"),
-            ({"status": "completed", "conclusion": "cancelled"}, "peer-failed-or-cancelled"),
-            ({"status": "completed", "conclusion": None}, "peer-failed-or-cancelled"),
-            ({"status": "pending"}, "peer-failed-or-cancelled"),
-            ({"id": 300}, "peer-not-earlier"),
-            ({"id": 200}, "peer-not-earlier"),
-            ({"name": "CodeQL", "path": ".github/workflows/codeql.yml"}, "peer-not-pr-ci"),
-            ({"event": "merge_group"}, "peer-not-pr-ci"),
-            ({"event": "push"}, "peer-not-pr-ci"),
-            ({"pull_requests": []}, "peer-pr-unknown"),
-            ({"pull_requests": [{"number": 9}]}, "peer-pr-unknown"),
-            ({"created_at": iso(-3600 - cwr.DUPLICATE_WINDOW_S - 60)}, "peer-outside-burst-window"),
-            ({"created_at": iso(-3600 + 60)}, "peer-outside-burst-window"),
-            ({"created_at": None}, "peer-time-unknown"),
+            ({"head_sha": OTHER_SHA}, "other-sha"),
+            ({"name": "CodeQL", "path": ".github/workflows/codeql.yml"}, "not-pr-ci"),
+            ({"path": ".github/workflows/nightly.yml"}, "not-pr-ci"),
+            ({"event": "push"}, "not-pr-ci"),
+            ({"event": "merge_group"}, "not-pr-ci"),
+            ({"pull_requests": []}, "pr-unknown"),
+            ({"pull_requests": [{"number": 9}]}, "pr-unknown"),
         ],
     )
-    def test_keeps_when_the_earlier_run_is_not_a_valid_cover(self, changes, reason):
-        v = self.verdict(peers=[peer(**changes)])
-        assert not v.cancel and reason in v.reason
+    def test_keeps_when_either_run_is_not_this_prs_ci_on_this_sha(self, changes, reason):
+        assert self.verdict(older(**changes)).reason == reason
+        assert self.verdict(newest=newer(**changes)).reason == f"newest-{reason}"
 
-    def test_keeps_when_there_is_no_earlier_run_at_all(self):
-        v = self.verdict(peers=[])
-        assert not v.cancel and v.reason.startswith("no-covering-peer")
+    def test_keeps_when_there_is_no_newest_run(self):
+        v = cwr.superseded_verdict(older(), newest=None, pr_number=PR, head_sha=SHA)
+        assert not v.cancel and v.reason == "newest-unknown"
 
 
-class TestFullCiFromJobs:
-    def test_expanded_cache_seed_jobs_prove_full_ci(self):
-        jobs = [{"name": "cache seed (ubuntu-24.04, workerd)", "conclusion": None}]
-        assert cwr.full_ci_from_jobs(jobs) is True
+class TestNewestPrRun:
+    def newest(self, runs):
+        return cwr.newest_pr_run(runs, head_sha=SHA)
 
-    def test_a_finished_expanded_seed_job_proves_it_too(self):
-        assert (
-            cwr.full_ci_from_jobs(
-                [{"name": "cache seed (macos-latest, x)", "conclusion": "success"}]
-            )
-            is True
-        )
+    def test_picks_the_largest_id_whatever_its_state_or_order(self):
+        done = pr_run(300, status="completed", conclusion="cancelled")
+        assert self.newest([done, older(), newer()]) is done
 
-    def test_unexpanded_skipped_seed_means_no_full_ci(self):
-        jobs = [
-            {"name": "cache seed (${{ matrix.os }}, ${{ matrix.rust }})", "conclusion": "skipped"}
+    def test_ignores_other_workflows_events_and_shas(self):
+        others = [
+            pr_run(900, name="CodeQL", path=".github/workflows/codeql.yml"),
+            pr_run(901, event="push"),
+            pr_run(902, head_sha=OTHER_SHA),
         ]
-        assert cwr.full_ci_from_jobs(jobs) is False
+        assert self.newest([older(), *others])["id"] == 150
+        assert self.newest(others) is None
 
-    @pytest.mark.parametrize(
-        "jobs",
-        [
-            None,
-            [],
-            [{"name": "frontend", "conclusion": "success"}],
-            [{"name": "cache seed (${{ matrix.os }}, ${{ matrix.rust }})", "conclusion": None}],
-        ],
-    )
-    def test_anything_unclear_is_unknown(self, jobs):
-        assert cwr.full_ci_from_jobs(jobs) is None
+    def test_a_run_without_an_id_makes_it_unknown(self):
+        assert self.newest([older(), pr_run(None)]) is None
 
 
 # ───────────────────────────── 流程（假 API） ─────────────────────────────
@@ -497,167 +408,138 @@ class TestStaleGroupsFlow:
         assert api.posts == [] and results[0][1].reason == "ref-confirmed-absent"
 
 
-def dup_api(*, runs, pull=None, events=None, jobs=None, total=0, fresh=None):
-    pull = pull or {
-        "state": "open",
-        "labels": [{"name": "full-ci"}, {"name": "risk:normal"}],
-        "head": {"sha": SHA, "repo": {"full_name": "T/T"}},
-        "base": {"repo": {"full_name": "T/T"}},
-    }
-    events = (
-        events
-        if events is not None
-        else [
-            {"event": "labeled", "label": {"name": "full-ci"}},
-            {"event": "labeled", "label": {"name": "risk:normal"}},
-        ]
+PULL = {
+    "state": "open",
+    "head": {"sha": SHA, "repo": {"full_name": "T/T"}},
+    "base": {"repo": {"full_name": "T/T"}},
+}
+
+
+def dup_api(*, runs, pull=PULL, relisted=None, fresh=None):
+    """`relisted` = 第二次起列出来的样子；`fresh` = 单独读某个 run 时的回答（None = 读不到）。"""
+    listings = []
+
+    def runs_route(path):
+        assert "event=pull_request" in path and f"head_sha={SHA}" in path
+        listings.append(path)
+        now = runs if len(listings) == 1 or relisted is None else relisted
+        return {"total_count": len(now), "workflow_runs": now}
+
+    by_id = {r["id"]: r for r in (runs if relisted is None else relisted)}
+    by_id.update(fresh or {})
+
+    def run_route(path):
+        run = by_id[int(path.rsplit("/", 1)[1])]
+        if run is None:
+            raise cwr.ApiError(500, "boom")
+        return run
+
+    return FakeApi(
+        {
+            "/actions/workflows/ci.yml/runs": runs_route,
+            f"/pulls/{PR}": pull,
+            "/actions/runs/": run_route,
+        }
     )
-    jobs = jobs or {}
-
-    def jobs_route(path):
-        rid = int(re.search(r"/runs/(\d+)/jobs", path).group(1))
-        if "per_page=1&" in path or path.endswith("per_page=1"):
-            return {"total_count": total if rid == 200 else 50, "jobs": []}
-        listing = jobs.get(rid, [])
-        return {"total_count": len(listing), "jobs": listing}
-
-    routes = {
-        "/actions/workflows/ci.yml/runs": {"total_count": len(runs), "workflow_runs": runs},
-        f"/pulls/{PR}": pull,
-        f"/issues/{PR}/events": events,
-        "/actions/runs/": jobs_route,
-    }
-    api = FakeApi(routes)
-    run200 = next((r for r in runs if r["id"] == 200), None)
-    fresh = fresh if fresh is not None else run200
-
-    base_call = api.call
-
-    def call(path, *, method="GET"):
-        if method == "GET" and re.fullmatch(r"/actions/runs/\d+", path):
-            api.calls.append((method, path))
-            return fresh
-        return base_call(path, method=method)
-
-    api.call = call
-    return api
-
-
-SEED_ON = [{"name": "cache seed (ubuntu-24.04, workerd)", "conclusion": None}]
-SEED_OFF = [{"name": "cache seed (${{ matrix.os }}, ${{ matrix.rust }})", "conclusion": "skipped"}]
 
 
 def run_dup(api, **kw):
-    return cwr.run_duplicates(
-        api, pr_number=PR, head_sha=SHA, now=NOW, dry_run=kw.get("dry_run", False)
-    )
+    return cwr.run_duplicates(api, pr_number=PR, head_sha=SHA, dry_run=kw.get("dry_run", False))
+
+
+CANCEL_150 = ["/actions/runs/150/cancel"]
 
 
 class TestDuplicatesFlow:
     def runs(self):
-        return [pr_run(150), candidate()]
+        return [older(), newer()]
 
-    def test_cancels_the_pending_run_covered_by_a_full_ci_run(self):
-        api = dup_api(runs=self.runs(), jobs={150: SEED_ON})
+    def test_cancels_only_the_oldest_of_a_three_run_burst(self):
+        # #3408 的形状：同一秒三轮，旧的在跑、中间那个已被并发组顶掉、最新的 pending。
+        middle = pr_run(170, status="completed", conclusion="cancelled")
+        api = dup_api(runs=[newer(), middle, older()])
         run_dup(api)
-        assert api.posts == ["/actions/runs/200/cancel"]
+        assert api.posts == CANCEL_150
+
+    def test_cancels_every_unfinished_older_run(self):
+        api = dup_api(runs=[older(), pr_run(170, status="pending"), newer()])
+        run_dup(api)
+        assert api.posts == ["/actions/runs/150/cancel", "/actions/runs/170/cancel"]
+
+    @pytest.mark.parametrize("changes", FINISHED)
+    def test_leaves_older_runs_alone_once_the_newest_has_ended(self, changes):
+        api = dup_api(runs=[older(), newer(**changes)])
+        run_dup(api)
+        assert api.posts == []
 
     def test_dry_run_posts_nothing(self):
-        api = dup_api(runs=self.runs(), jobs={150: SEED_ON})
+        api = dup_api(runs=self.runs())
         run_dup(api, dry_run=True)
         assert api.posts == []
 
-    def test_keeps_the_pending_run_when_the_earlier_one_lacks_full_ci(self):
-        # 真实情形：opened 的 payload 还没带上 full-ci，labeled 那一轮才是带重型的。
-        api = dup_api(runs=self.runs(), jobs={150: SEED_OFF})
+    def test_an_incomplete_listing_cancels_nothing(self):
+        api = dup_api(runs=self.runs())
+        api.routes["/actions/workflows/ci.yml/runs"] = {
+            "total_count": 3,
+            "workflow_runs": self.runs(),
+        }
         run_dup(api)
         assert api.posts == []
 
-    def test_keeps_when_the_earlier_runs_jobs_cannot_be_read(self):
-        api = dup_api(runs=self.runs(), jobs={150: SEED_ON})
-        api.fail = ("/actions/runs/150/jobs",)
+    @pytest.mark.parametrize(
+        "fail", ["/actions/workflows/ci.yml/runs", f"/pulls/{PR}", "/actions/runs/"]
+    )
+    def test_any_unreadable_answer_cancels_nothing(self, fail):
+        api = dup_api(runs=self.runs())
+        api.fail = (fail,)
         run_dup(api)
         assert api.posts == []
 
-    def test_keeps_a_candidate_that_started_jobs(self):
-        api = dup_api(runs=self.runs(), jobs={150: SEED_ON}, total=3)
+    @pytest.mark.parametrize("run_id", [150, 200])
+    def test_keeps_when_either_run_cannot_be_reread(self, run_id):
+        api = dup_api(runs=self.runs(), fresh={run_id: None})
         run_dup(api)
         assert api.posts == []
 
-    def test_keeps_a_candidate_that_started_between_the_check_and_the_cancel(self):
-        started = dict(candidate(), status="in_progress")
-        api = dup_api(runs=self.runs(), jobs={150: SEED_ON}, fresh=started)
+    @pytest.mark.parametrize(
+        "fresh",
+        [
+            {150: older(status="completed", conclusion="success")},
+            {150: older(run_attempt=2)},
+            {200: newer(status="completed", conclusion="cancelled")},
+            {200: newer(status="completed", conclusion="failure")},
+        ],
+    )
+    def test_keeps_when_a_state_changed_before_the_cancel(self, fresh):
+        api = dup_api(runs=self.runs(), fresh=fresh)
         run_dup(api)
         assert api.posts == []
 
-    def test_keeps_when_events_cannot_be_listed_completely(self):
-        api = dup_api(runs=self.runs(), jobs={150: SEED_ON})
-        api.fail = (f"/issues/{PR}/events",)
+    @pytest.mark.parametrize("relisted", [[older(), newer(), pr_run(300)], [older()], []])
+    def test_keeps_when_the_newest_is_no_longer_the_same_run(self, relisted):
+        api = dup_api(runs=self.runs(), relisted=relisted, fresh={150: older(), 200: newer()})
         run_dup(api)
         assert api.posts == []
 
-    def test_keeps_when_the_pr_moved_on_or_closed(self):
-        for patch in (
+    @pytest.mark.parametrize(
+        "patch",
+        [
             {"state": "closed"},
             {"head": {"sha": OTHER_SHA, "repo": {"full_name": "T/T"}}},
-        ):
-            pull = {
-                "state": "open",
-                "labels": [{"name": "full-ci"}],
-                "head": {"sha": SHA, "repo": {"full_name": "T/T"}},
-                "base": {"repo": {"full_name": "T/T"}},
-                **patch,
-            }
-            api = dup_api(runs=self.runs(), jobs={150: SEED_ON}, pull=pull)
-            run_dup(api)
-            assert api.posts == []
-
-    def test_keeps_a_fork_pull_request(self):
-        pull = {
-            "state": "open",
-            "labels": [{"name": "full-ci"}],
-            "head": {"sha": SHA, "repo": {"full_name": "someone/T"}},
-            "base": {"repo": {"full_name": "T/T"}},
-        }
-        api = dup_api(runs=self.runs(), jobs={150: SEED_ON}, pull=pull)
+            {"head": {"sha": SHA, "repo": {"full_name": "someone/T"}}},
+            {"head": {"sha": SHA, "repo": None}},
+        ],
+    )
+    def test_keeps_when_the_pr_moved_on_closed_or_is_a_fork(self, patch):
+        api = dup_api(runs=self.runs(), pull={**PULL, **patch})
         run_dup(api)
         assert api.posts == []
 
-    def test_keeps_a_deleted_head_repository(self):
-        pull = {
-            "state": "open",
-            "labels": [],
-            "head": {"sha": SHA, "repo": None},
-            "base": {"repo": {"full_name": "T/T"}},
-        }
-        api = dup_api(runs=self.runs(), jobs={150: SEED_ON}, pull=pull)
-        run_dup(api)
-        assert api.posts == []
-
-    def test_an_unlabeled_full_ci_history_is_never_touched(self):
-        events = [
-            {"event": "labeled", "label": {"name": "full-ci"}},
-            {"event": "unlabeled", "label": {"name": "full-ci"}},
-        ]
-        api = dup_api(runs=self.runs(), jobs={150: SEED_ON}, events=events)
-        run_dup(api)
-        assert api.posts == []
-
-    def test_no_pending_run_means_nothing_to_do(self):
-        api = dup_api(runs=[pr_run(150), pr_run(200)], jobs={150: SEED_ON})
+    def test_a_single_run_means_nothing_to_do(self):
+        api = dup_api(runs=[newer()])
         run_dup(api)
         assert api.posts == []
         assert not any(p.startswith(f"/pulls/{PR}") for _m, p in api.calls)
-
-    def test_labels_are_read_after_the_runs_are_listed(self):
-        api = dup_api(runs=self.runs(), jobs={150: SEED_ON})
-        run_dup(api)
-        order = [p for _m, p in api.calls]
-        first_runs = next(
-            i for i, p in enumerate(order) if p.startswith("/actions/workflows/ci.yml/runs")
-        )
-        first_labels = next(i for i, p in enumerate(order) if p.startswith(f"/issues/{PR}/events"))
-        assert first_runs < first_labels
 
 
 class TestMain:
@@ -697,53 +579,6 @@ def _code(text: str) -> str:
 class TestCiYmlAssumptions:
     """脚本的判断建立在 ci.yml 的几处写法上；它们一动，这里先红。"""
 
-    def test_outcome_labels_are_the_ones_the_scripts_read(self):
-        def const(path, name):
-            return re.search(
-                rf'(?m)^{name} = "([^"]+)"', (ROOT / "scripts" / "ci" / path).read_text("utf-8")
-            ).group(1)
-
-        assert cwr.OUTCOME_LABELS == {
-            const("release_note_gate.py", "EXEMPT_LABEL"),
-            const("feature_registry.py", "REMOVAL_LABEL"),
-        }
-
-    def test_every_read_of_pr_labels_in_ci_yml_is_accounted_for(self):
-        """ci.yml 里读 PR 标签的位置只有：`contains(…, 'full-ci')` 与两处整表传给脚本
-        （release-note-gate、功能登记表）。再多一处读取，说明又有标签能改变判定结果。"""
-        code = _code(CI_YML.read_text("utf-8"))
-        reads = [ln for ln in code.splitlines() if "github.event.pull_request.labels.*.name" in ln]
-        contains = [
-            ln
-            for ln in reads
-            if "contains(github.event.pull_request.labels.*.name, 'full-ci')" in ln
-        ]
-        whole = [ln for ln in reads if "toJSON(github.event.pull_request.labels.*.name)" in ln]
-        assert len(contains) + len(whole) == len(reads), reads
-        assert len(whole) == 2, whole
-        assert len(contains) >= 5
-
-    def test_label_event_fields_are_only_used_by_the_full_ci_gate_flag(self):
-        code = _code(CI_YML.read_text("utf-8"))
-        uses = [
-            ln for ln in code.splitlines() if "github.event.label" in ln or "event.action" in ln
-        ]
-        assert len(uses) == 1 and "GATE_FULL_CI" in uses[0], uses
-
-    def test_cache_seed_decides_on_the_payload_alone(self):
-        """full_ci_from_jobs 的证据：cache-seed 没有 needs，if 是 push 或 PR 带 full-ci，
-        名字是展开前含 `${{` 的矩阵名。"""
-        block = _job_block(CI_YML.read_text("utf-8"), "cache-seed")
-        assert "name: cache seed (${{ matrix.os }}, ${{ matrix.rust }})" in block
-        assert not re.search(r"(?m)^    needs:", block)
-        cond = re.search(r"(?ms)^    if: >-\n(.*?)^    [a-z-]+:", block).group(1)
-        flat = " ".join(cond.split())
-        assert flat == (
-            "github.event_name == 'push' || (github.event_name == 'pull_request' "
-            "&& contains(github.event.pull_request.labels.*.name, 'full-ci'))"
-        )
-        assert cwr.CACHE_SEED_PREFIX == "cache seed ("
-
     def test_ci_workflow_identity_matches_what_the_script_filters_on(self):
         text = CI_YML.read_text("utf-8")
         assert re.match(r"name: CI\n", text)
@@ -751,7 +586,7 @@ class TestCiYmlAssumptions:
         assert (ROOT / cwr.CI_WORKFLOW_PATH).is_file()
 
     def test_ci_concurrency_group_is_per_event_and_sha(self):
-        """脚本里「同 SHA 至多一个排队的 run」的前提。"""
+        """同 SHA 的几轮进同一个组、互不取消：取消了较旧的，最新那一轮才起跑。"""
         text = CI_YML.read_text("utf-8")
         assert "github.event.pull_request.head.sha || github.event.merge_group.head_sha" in text
         assert "cancel-in-progress: false" in text
@@ -779,13 +614,12 @@ class TestWorkflowContract:
         top = re.search(r"(?m)^permissions:\n((?:  .*\n)+)", self.code).group(1)
         assert top.split() == ["contents:", "read"]
         job = re.search(r"(?m)^    permissions:\n((?:      .*\n)+)", self.code).group(1)
-        # 能写的只有 actions；读 PR 与标签事件各要一个只读权限，不靠「公开仓库恰好可读」
+        # 能写的只有 actions；读 PR 要一个只读权限，不靠「公开仓库恰好可读」
         granted = dict(
             line.split("#")[0].strip().split(": ") for line in job.splitlines() if line.strip()
         )
         assert granted == {
             "contents": "read",
-            "issues": "read",
             "pull-requests": "read",
             "actions": "write",
         }

@@ -374,6 +374,7 @@
     "untitled": "Layout sem título"
   },
   "history": {
+    "setPageView": "Alterar exibição da tela",
     "setFrameStyleTokens": "Editar variáveis de estilo do quadro",
     "setStyleTokens": "Editar variáveis de estilo",
     "addArrow": "Adicionar seta",
@@ -668,6 +669,7 @@
     "widthPrefix": "L "
   },
   "panelBadge": {
+    "tunePreview": "Prévia, não aplicada",
     "approxPreview": "Pré-visualização aproximada",
     "approxPreviewHint": "Por enquanto, é exibida a figura original do disco — as alterações na figura ainda não aparecem.",
     "error": "Falha na renderização",
@@ -2403,9 +2405,6 @@
     "stepData": "Colar os dados",
     "stepSeries": "Escolher as linhas a recalcular",
     "stepAxes": "Corresponder aos eixos originais",
-    "columnsFound_one": "{{count}} linha · {{columns}}",
-    "columnsFound_many": "{{count}} linhas · {{columns}}",
-    "columnsFound_other": "{{count}} linhas · {{columns}}",
     "to": "a",
     "more": "Mais configurações",
     "tag": {
@@ -2417,14 +2416,10 @@
       "axis": "Eixo"
     },
     "pickColumn": "Escolha uma coluna",
-    "axesHint": "Digite os valores de escala nas duas extremidades de cada eixo do original",
-    "axesRead": "Lido do gráfico original — basta conferir",
     "axesReadOne": "Eixo {{read}} lido do original; preencha os valores de escala do eixo {{todo}}",
     "otherMarks": "Outras marcas",
     "pasteFirst": "Cole os dados primeiro",
-    "previewNeeds": "Cole os dados e escolha as colunas X e Y primeiro",
-    "previewHere": "Preencha o lado direito e clique em “Pré-visualizar” para comparar aqui",
-    "previewReady": "Clique em “Pré-visualizar” para comparar aqui"
+    "previewNeeds": "Cole os dados e escolha as colunas X e Y primeiro"
   },
   "dataDrawer": {
     "count_one": "{{count}} arquivo de dados",

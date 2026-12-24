@@ -3242,6 +3242,7 @@
         "name": "Revisão por comentários",
         "line": "Comente na figura e ela será revisada"
       },
+      "diagram": { "name": "Desenho de esquemas", "line": "Um esquema completo do zero, acesso antecipado" },
       "submission": {
         "name": "Verificação pré-submissão",
         "line": "Item por item, conforme o periódico"

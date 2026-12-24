@@ -1094,6 +1094,46 @@ def test_font_edits_replay_identically(project, patch):
     assert _script_output(body)["script_report"]["written"] == 1
 
 
+#: 标题与 x 轴名都带公式
+_FORMULA_LABELS = (
+    ('ax.set_xlabel("Time (s)")', 'ax.set_xlabel(r"OD$_{600}$ $\\mathrm{abc}$")'),
+    ('ax.set_title("Raw")', 'ax.set_title(r"T$_{1}$ $\\mathrm{xy}$")'),
+)
+
+
+@real_worker
+@pytest.mark.parametrize(
+    "rc, fonts",
+    [
+        ("", {"title": "DejaVu Serif", "xlabel": "DejaVu Sans Mono"}),
+        # 脚本自带 custom 公式字体，只改标题：另一处公式仍是脚本自己的
+        (
+            'plt.rcParams.update({"mathtext.fontset": "custom", "mathtext.rm": "DejaVu Sans"})\n',
+            {"title": "DejaVu Serif"},
+        ),
+    ],
+    ids=["two-fonts", "script-custom"],
+)
+def test_formula_fonts_stay_per_text_in_the_exported_script(tmp_path, monkeypatch, rc, fonts):
+    script = SCRIPT.replace(
+        "import matplotlib.pyplot as plt\n", "import matplotlib.pyplot as plt\n" + rc
+    )
+    for old, new in _FORMULA_LABELS:
+        assert old in script
+        script = script.replace(old, new)
+    m, figs = _open_project(tmp_path, monkeypatch, script)
+    try:
+        patches = [
+            {"gid": f"axes_0.{name}", "prop": "fontfamily", "value": family}
+            for name, family in fonts.items()
+        ]
+        body = _export(m.app.test_client(), patches, formats=[])
+        assert body["status"] == "done", body
+        assert _script_output(body)["script_report"]["written"] == len(patches)
+    finally:
+        _close_project(m, figs)
+
+
 _LEG = "axes_0.legend"
 
 
@@ -1319,12 +1359,19 @@ def test_colorbar_edits_combine_like_the_editor(cbar_project, patches, residual)
             {"gid": f"{_BARS}.bar_1", "prop": "facecolor", "value": "#d62728"},
             {"gid": _BARS, "prop": "facecolor", "value": "#2ca02c"},
         ],
-        # 第一根柱是图例色块的来源：改它，图例里的色块跟着变
+        # 只改第一根柱：图例说的是整组，不跟着变；改整组的那条照旧跟
         [
             {"gid": f"{_BARS}.bar_0", "prop": "facecolor", "value": "#9467bd"},
             {"gid": f"{_BARS}.bar_0", "prop": "hatch", "value": "//"},
             {"gid": _BARS, "prop": "edgecolor", "value": "#222222"},
             {"gid": _BARS, "prop": "bar_width", "value": 0.5},
+        ],
+        # 每一根都单独改过：没有「没动过的」可代表整组，图例取第一根
+        [
+            {"gid": f"{_BARS}.bar_{k}", "prop": "facecolor", "value": c}
+            for k, c in enumerate(
+                ["#9467bd", "#d62728", "#2ca02c", "#8c564b", "#e377c2", "#17becf"]
+            )
         ],
         # 误差棒改色 / 横杠，图例里那一格跟着变（引擎从源重新派生；脚本里靠整份重排，不用图例自己改任何东西）
         [
@@ -1372,7 +1419,8 @@ def test_colorbar_edits_combine_like_the_editor(cbar_project, patches, residual)
     ids=[
         "series-then-bar",
         "bar-then-series",
-        "first-bar-feeds-the-legend",
+        "first-bar-leaves-the-legend",
+        "every-bar-restyled-feeds-the-legend",
         "errorbar-alone-legend-follows",
         "errorbar-then-legend",
         "legend-then-errorbar",
@@ -1388,6 +1436,47 @@ def test_series_edits_combine_like_the_editor(series_project, patches):
     body = _export(client, patches, formats=[])
     assert body["status"] == "done", body
     assert _script_output(body)["script_report"]["written"] == len(patches)
+
+
+@real_worker
+@pytest.mark.parametrize(
+    "patches",
+    [
+        # 原本不同色的两根：整组先改成同色、再单独改第一根，图例仍跟第一根（引擎按改动之前认同组）
+        [
+            {"gid": _BARS, "prop": "facecolor", "value": "#2ca02c"},
+            {"gid": f"{_BARS}.bar_0", "prop": "facecolor", "value": "#ff00ff"},
+        ],
+        # 整份重排图例时，只改过第一根柱的组仍不跟着变
+        [
+            {"gid": f"{_BARS}.bar_0", "prop": "facecolor", "value": "#ff00ff"},
+            {"gid": "axes_0.legend", "prop": "ncol", "value": 2},
+        ],
+    ],
+    ids=["coloured-apart-then-series", "first-bar-then-legend-rebuild"],
+)
+@pytest.mark.parametrize("colours", ["['#aa0000', '#0000aa', '#0000aa']", "'#4477aa'"])
+def test_first_bar_legend_rule_matches_the_editor(tmp_path, monkeypatch, colours, patches):
+    script = f"""\
+import matplotlib.pyplot as plt
+
+def main():
+    fig, ax = plt.subplots()
+    ax.bar([0, 1, 2], [3, 6, 4], color={colours}, label="bars")
+    ax.plot([0, 1, 2], [1, 2, 3], label="line")
+    ax.legend()
+    fig.savefig("Fig1.pdf")
+
+if __name__ == "__main__":
+    main()
+"""
+    m, figs = _open_project(tmp_path, monkeypatch, script)
+    try:
+        body = _export(m.app.test_client(), patches, formats=[])
+        assert body["status"] == "done", body
+        assert _script_output(body)["script_report"]["written"] == len(patches)
+    finally:
+        _close_project(m, figs)
 
 
 @real_worker

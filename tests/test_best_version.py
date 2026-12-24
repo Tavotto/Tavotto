@@ -167,11 +167,11 @@ def test_rounds_exhausted_hands_back_the_best_checked_plan_and_the_existing_appl
     assert (
         bv["source"] == "candidate"
         and bv["round"] == 1
-        and bv["apply_tool"] == "tavotto_layout_edit_apply"
+        and (bv["apply_tool"], bv["mode"]) == ("tavotto_layout_edit", "apply")
     )
     assert (
         bv["ops"] == good
-        and "tavotto_layout_edit_apply" in sc["next_step"]
+        and "tavotto_layout_edit mode=apply" in sc["next_step"]
         and "把 X 改成 Y" in bv["note_draft"]
     )
     assert "属性栏" in bv["note_draft"]
@@ -326,7 +326,7 @@ def test_the_annotate_path_hands_back_items_for_annotate_apply(ann_tool):
     out = ann_tool("tavotto_layout_annotate_plan", items=[{"kind": "bad"}], base_revision=rev)
     bv = out["structuredContent"]["best_version"]
     assert (
-        bv["apply_tool"] == "tavotto_layout_annotate_apply"
+        (bv["apply_tool"], bv["mode"]) == ("tavotto_layout_annotate", "apply")
         and bv["items"] == items
         and "ops" not in bv
     )

@@ -348,6 +348,7 @@
     "untitled": "名称未設定のレイアウト"
   },
   "history": {
+    "setPageView": "キャンバスの表示を変更",
     "setFrameStyleTokens": "枠のスタイル変数を編集",
     "setStyleTokens": "スタイル変数を編集",
     "addArrow": "矢印を追加",
@@ -622,6 +623,7 @@
     "widthPrefix": "幅 "
   },
   "panelBadge": {
+    "tunePreview": "プレビュー（未適用）",
     "approxPreview": "簡易プレビュー",
     "approxPreviewHint": "現在はディスク上の元の図を表示しています。図内の変更はまだ反映されていません。",
     "error": "描画失敗",
@@ -2217,7 +2219,6 @@
     "stepData": "データをペースト",
     "stepSeries": "再計算する線を選択",
     "stepAxes": "元の座標軸に合わせる",
-    "columnsFound_other": "{{count}} 行 · {{columns}}",
     "to": "〜",
     "more": "その他の設定",
     "tag": {
@@ -2229,14 +2230,10 @@
       "axis": "座標軸"
     },
     "pickColumn": "列を選択",
-    "axesHint": "元の図の各軸について、両端の目盛り値を入力してください",
-    "axesRead": "元のグラフから読み取りました。念のため確認してください",
     "axesReadOne": "{{read}} 軸は元の図から読み取りました。{{todo}} 軸の目盛り値を入力してください",
     "otherMarks": "その他の要素",
     "pasteFirst": "先にデータをペーストしてください",
-    "previewNeeds": "先にデータをペーストし、X 列と Y 列を選択してください",
-    "previewHere": "右側を入力し、「プレビュー」を選択すると、ここで比較できます",
-    "previewReady": "「プレビュー」を選択すると、ここで比較できます"
+    "previewNeeds": "先にデータをペーストし、X 列と Y 列を選択してください"
   },
   "dataDrawer": {
     "count_other": "{{count}} 個のデータファイル"
