@@ -67,6 +67,17 @@ function byAttr<T>(root: ParentNode, attr: string, read: (el: Element) => T): Re
   return out
 }
 
+/** `patches` / `only` / `pending` 只有「改过之后」那一路（`edits.py`）才带 */
+interface AuditFigure {
+  stem: string
+  manifest: Manifest
+  patches?: PanelObject['overrides']
+  /** 只取这几个元素 */
+  only?: string[]
+  /** 刚改、画面还没回来：manifest 是改之前的，界面靠覆盖层显示新值 */
+  pending?: boolean
+}
+
 const sharded = (names: string[]) => names.filter((_, i) => i % SHARD[1] === SHARD[0])
 
 describe.skipIf(!DIR)('显示一致性排查：界面取样', () => {
@@ -75,17 +86,18 @@ describe.skipIf(!DIR)('显示一致性排查：界面取样', () => {
     const names = sharded(fs.readdirSync(DIR!).filter((n) => n.endsWith('.json') && !n.endsWith('.ui.json')).sort())
     let seen = 0
     for (const name of names) {
-      const data = JSON.parse(fs.readFileSync(`${DIR}/${name}`, 'utf8')) as { figures: { stem: string; manifest: Manifest }[] }
+      const data = JSON.parse(fs.readFileSync(`${DIR}/${name}`, 'utf8')) as { figures: AuditFigure[] }
       const out: Record<string, unknown> = {}
       for (const fig of data.figures) {
-        const panel = { id: 'p1', type: 'panel', x: 0, y: 0, w: 80, h: 57.6, fileId: `${fig.stem}.pdf`, overrides: [] } as unknown as PanelObject
+        const bare = { id: 'p1', type: 'panel', x: 0, y: 0, w: 80, h: 57.6, fileId: `${fig.stem}.pdf`, overrides: [] } as unknown as PanelObject
+        const panel: PanelObject = { ...bare, overrides: fig.patches ?? [] }
         useSelectionStore.getState().clear()
         useRenderStore.getState().clear()
         await useDocumentStore.getState().switchDocument(emptyProject(), `d_${fig.stem}`)
         useDocumentStore.getState().commit(literal('加面板'), (d) => { d.objects.push(panel) })
-        seedExactRender(panel, fig.manifest)
+        seedExactRender(fig.pending ? bare : panel, fig.manifest)
         const ui: Record<string, unknown> = {}
-        for (const el of fig.manifest.elements.filter((e) => ROLES.has(e.role))) {
+        for (const el of fig.manifest.elements.filter((e) => (fig.only ? fig.only.includes(e.gid) : ROLES.has(e.role)))) {
           useInspectorPrefs.setState({ moreOpen: { [el.role]: true }, advancedOpen: { [el.role]: true } })
           useUiStore.setState({ elementPanelId: 'p1', selectedGids: [el.gid] })
           const host = document.createElement('div')
