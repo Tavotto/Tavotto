@@ -11,7 +11,7 @@ import { PickerTrigger } from './PickerTrigger'
  *
  * 写入值仍是 Matplotlib 原始 enum（"-" / "--" / ":" / "-."）；
  * 认不出的值（脚本里自定义的 dash 元组，字符串形如 "(0, (1, 2))"）
- * 显示通用预览 + 原始名称，选它 = 保持原样。
+ * 显示通用预览 +「自定义线型」，选它 = 保持原样。
  */
 
 /** 已知线型 → SVG dasharray（viewBox 40 宽下的视觉近似，不承诺像素等价） */
@@ -69,7 +69,10 @@ export function LineStylePicker({
     const known = optionLabel('linestyle', o)
     return o in DASH || known !== o
       ? known
-      : translate('control.customLineStyle', { ns: 'inspector', value: o })
+      : o.startsWith('(')
+        ? // 自定义虚线是一组内部数值（`(None, (…))`），样张已经画出来了，不写进名字
+          translate('control.customLineStylePlain', { ns: 'inspector' })
+        : translate('control.customLineStyle', { ns: 'inspector', value: o })
   }
   // 当前值不在选项里（自定义 dash）也要能看到、能保持
   const all = value && !options.includes(value) ? [value, ...options] : options

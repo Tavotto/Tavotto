@@ -97,6 +97,12 @@ export function focusObject(ref: ObjectRef, propertyPath?: string | null): Focus
   return outcome
 }
 
+/** 同样的定位，但不是从问题清单来的：不发 `problem.focused` */
+export function revealObject(ref: ObjectRef): FocusOutcome {
+  cancelFieldLocate()
+  return focusObjectInner(ref)
+}
+
 /** 此刻的工作区模式（由图数推出，定位不去改它） */
 const workspaceModeNow = () => useWorkspaceStore.getState().mode
 

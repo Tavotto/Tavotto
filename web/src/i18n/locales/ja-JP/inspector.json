@@ -200,6 +200,7 @@
     "customColormap": "カスタムカラーマップ（{{value}}）",
     "customColormapName": "カスタム",
     "customLineStyle": "カスタム線種（{{value}}）",
+    "customLineStylePlain": "カスタム線種",
     "hatch": {
       "back": "右下がり斜線",
       "backDense": "右下がり斜線（密）",
@@ -320,9 +321,10 @@
     "foldTickMinor": "補助目盛り",
     "foldTickPlacement": "目盛りの位置",
     "groupFrame": "枠",
+    "spineAllSides": "四辺",
     "groupTicksGrid": "目盛りとグリッド",
     "hatchFollowEdge": "輪郭線に合わせる",
-    "hiddenElements_other": "非表示の要素（{{count}}）",
+    "hiddenElements": "非表示の要素",
     "hint": {
       "scatterSize": "値は面積（pt²）です。2 倍にすると点の直径は約 1.4 倍になります。"
     },
@@ -411,6 +413,8 @@
     "colourbarTickLabels": "カラーバーの目盛りラベル“{{value}}”",
     "bar": "棒 {{value}}",
     "barSeries": "棒グラフ系列 {{value}}",
+    "frameEdges": "枠線 {{value}}",
+    "dataUnit": "データ単位",
     "barSeriesNamed": "棒グラフ系列“{{value}}”",
     "colorbar": "カラーバー",
     "colorbarAxes": "カラーバーの軸",
@@ -729,8 +733,6 @@
     "membersTitle": "メンバー"
   },
   "objectActions": "オブジェクトの操作",
-  "overlay": "オーバーレイ",
-  "overlayTip": "ウィンドウの幅が狭いため、右パネルをキャンバスに重ねて表示しています",
   "panel": {
     "appearance": "外観",
     "aspect": "元の比率",
@@ -1426,6 +1428,7 @@
     "modeShort": "TeX",
     "formatBar": "テキストの書式",
     "preview": "数式のプレビュー",
+    "previewUnknown": "{{symbol}} を認識できません",
     "previewNoRuntime": "利用できる組版環境がありません"
   },
   "gradientStops": {

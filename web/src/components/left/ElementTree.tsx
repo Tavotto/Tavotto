@@ -399,15 +399,36 @@ function TreeView({
   const [open, setOpen] = useState<Record<string, boolean>>({})
   const listRef = useRef<HTMLUListElement>(null)
 
+  // 行上的「隐藏 / 锁定」按 gid 查这两张表。override 未渲染回来前也要即时反馈，
+  // 所以隐藏同时认 visible=false 的 override 与 manifest 自己报的不可见
+  const hiddenGids = useMemo(
+    () =>
+      new Set(
+        panel.overrides
+          // 认生效的那条（重复的旧条目被后面的 visible=true 遮住时不算隐藏）
+          .filter(
+            (o, i) =>
+              o.prop === 'visible' && o.value === false && isEffectiveOverrideAt(panel.overrides, i),
+          )
+          .map((o) => o.gid),
+      ),
+    [panel.overrides],
+  )
+
   const tree = useMemo(() => buildTree(manifest), [manifest])
+  /** 顶层里没有上级、又已隐藏的文字（Origin 图页自带的 $(v) 一类占位）排到最后，不占着树的开头 */
+  const rootsShown = useMemo(() => {
+    const gone = (n: TreeNode) => !!n.el && !n.children.length && (hiddenGids.has(n.el.gid) || isElementHidden(n.el))
+    return tree.some(gone) ? [...tree.filter((n) => !gone(n)), ...tree.filter(gone)] : tree
+  }, [tree, hiddenGids])
   const q = query.trim().toLowerCase()
 
   const shown = useMemo(() => {
-    let nodes = tree
+    let nodes = rootsShown
     if (isolated) nodes = isolateTree(nodes, isolated)
     if (q) nodes = filterTree(nodes, q, manifest)
     return nodes
-  }, [tree, isolated, q, manifest])
+  }, [rootsShown, isolated, q, manifest])
 
   const isOpen = (n: TreeNode, key: string) => {
     // 搜索 / 只看分支时全部展开，否则命不中匹配项
@@ -511,21 +532,6 @@ function TreeView({
     [panelId],
   )
 
-  // 行上的「隐藏 / 锁定」按 gid 查这两张表。override 未渲染回来前也要即时反馈，
-  // 所以隐藏同时认 visible=false 的 override 与 manifest 自己报的不可见
-  const hiddenGids = useMemo(
-    () =>
-      new Set(
-        panel.overrides
-          // 认生效的那条（重复的旧条目被后面的 visible=true 遮住时不算隐藏）
-          .filter(
-            (o, i) =>
-              o.prop === 'visible' && o.value === false && isEffectiveOverrideAt(panel.overrides, i),
-          )
-          .map((o) => o.gid),
-      ),
-    [panel.overrides],
-  )
   const lockedGids = useMemo(() => new Set(panel.lockedGids ?? []), [panel.lockedGids])
 
   // 文案在 memo 里成文：换语言要重算（依赖里带上当前语言，Codex #832）

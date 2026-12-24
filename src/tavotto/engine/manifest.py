@@ -78,6 +78,7 @@ from colorbarmodel import (
     scale_siblings,
 )
 from colorscale import (
+    CMAP_DEFINITION_ATTR,
     CMAPS,
     color_scale_fields,
     colorbar_layout_fields,
@@ -3220,12 +3221,17 @@ def _cmap_facts(cm) -> dict:
     # `name` 跟着事实走：override 刚写下、渲染还没回来的那一拍，前端手里的
     # `value` 已经是新名字而事实还是上一张的——事实自己说清「我描述的是谁」，
     # 前端才判得出这份事实还作不作数，不会把上一张的色标画到新名字头上。
-    return {
+    facts = {
         "name": name,
         "custom": not _registered_colormap(cm),
         "stops": stops,
         "discrete": discrete,
     }
+    # 写进来的定义（目录配色 / 用户自建）：有它就叫得出名字、也写得回去，与脚本自定义的那种分开
+    definition = getattr(cm, CMAP_DEFINITION_ATTR, None)
+    if definition is not None:
+        facts["definition"] = definition
+    return facts
 
 
 def _cmap_needs_facts(facts: dict) -> bool:
@@ -3316,6 +3322,9 @@ def _cmap_field(m, state: FigState, artist, gid: str) -> dict:
         "type": "enum",
         "value": cname,
         "options": _cmap_options(cname),
+        # 这条字段还收「自带色标的定义」（`colorscale.cmap_definition`）。原生适配器与老引擎不发，
+        # 前端据此决定摆不摆目录里的数值配色与自建配色
+        "accepts_definition": True,
         "group": "颜色映射",
     }
     facts = _cmap_facts(cm)
