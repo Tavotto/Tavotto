@@ -6220,13 +6220,19 @@ def _read_layer(
                         style[prop] = opju.color(r, 306)
                     remember(owner, prop, record, offset, "solid_symbol_color")
             plot_fields.append(("marker", 23))
+        head_links = {}
         for prop, offset in plot_fields:
             if (i, prop) in group_styles:
                 style[prop], slot = group_styles[i, prop]
                 if prop == "marker" and style[prop] == "asterisk":
                     style[prop] = "*"
                     line_options["marker_geometry"] = originrowgroups.stroke_markers(("*",))
-                remember(owner, prop, record, (offset, slot), "group_" + prop)
+                if slot is not None:
+                    remember(owner, prop, record, (offset, slot), "group_" + prop)
+                elif i == 1:
+                    remember(owner, prop, record, offset, prop)
+                else:
+                    head_links[prop] = "plot1"
             else:
                 # A group member inherits every pen field without its own palette slot.
                 linked = i in pen_heads or shared_detail
@@ -6269,6 +6275,7 @@ def _read_layer(
                             links[prop] = f"plot{head + 1}"
                 if typ == 201 and i in pen_heads and (i, "marker") not in group_styles:
                     links["marker"] = f"plot{head + 1}"
+            links.update(head_links)
             if spectrum_colors or (reader.native_group_pens and i in pen_heads):
                 if (i, "color") in group_styles:
                     _, slot = group_styles[i, "color"]
