@@ -1830,8 +1830,8 @@
     ],
     "x": "时间（min)"
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "unreadable",
+   "cause": "unreadable",
    "structure": {
     "region": "A7:D23",
     "header_rows": [
