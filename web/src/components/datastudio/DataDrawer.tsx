@@ -5,7 +5,7 @@ import { DataAiChoice } from './DataAiChoice'
 import { requestConnectAi } from '@/store/connectAiStore'
 import { useCapsWatch } from '@/components/settings/connectAi/useCapsWatch'
 import { ICON_SIZE } from '@/components/ui/Icon'
-import { Ellipsis, FolderOpen, Sparkles, Unplug } from '@/components/ui/icons'
+import { ChartScatter, Ellipsis, FolderOpen, Sparkles, Unplug } from '@/components/ui/icons'
 import { useTranslation } from 'react-i18next'
 import { Button, IconButton } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
@@ -13,7 +13,7 @@ import { Menu, MenuItem } from '@/components/ui/Menu'
 import { Notice } from '@/components/ui/Notice'
 import { ProgressBar } from '@/components/ui/ProgressBar'
 import { backendErrorMsg, type AiDataOverview, type DataLinkStatus } from '@/lib/api'
-import { fileRows, sameTable, tableKey, type TableRef } from '@/lib/dataFigure'
+import { fileRows, sameTable, sheetRefOf, tableKey, type TableRef } from '@/lib/dataFigure'
 import '@/lib/dataFigureHost' // 注册宿主（开抽屉 / 刷新 / 打开并运行 / 项目可写性），见该文件头
 import { overviewKeyOf, useDataFigureStore } from '@/store/dataFigureStore'
 import { useUiStore } from '@/store/uiStore'
@@ -23,6 +23,8 @@ import { usePrepareStore } from '@/store/dataPrepareStore'
 import { DrawerHeaderActions } from '../left/DrawerHeader'
 import { withOverview } from '@/lib/dataFigure'
 import { DataList } from './DataList'
+import { ChartGallery } from './ChartGallery'
+import { useChartGalleryStore } from '@/store/chartGalleryStore'
 
 /**
  * 选一个数据文件夹并**关联到当前项目**（留在当前项目，不切换项目）：选文件夹的流程与主页「只有数据，还没有图」同一份
@@ -57,7 +59,9 @@ function NoDataFiles({ link }: { link: DataLinkStatus | null }) {
         art="sheet"
         title={t(linked ? 'dataFigureV2.link.emptyLinked' : 'dataFigureV2.list.empty')}
         action={{ label: t(linked ? 'dataFigureV2.link.change' : 'dataFigureV2.list.connect'), onClick: entry.startOpen, data: { 'data-studio-connect-folder': true } }}
+        secondary={{ label: t('dataFigureV2.gallery.browse'), onClick: () => useChartGalleryStore.getState().setOpen(true) }}
       />
+      <ChartGallery onUse={entry.startOpen} />
       {entry.dialogs}
     </div>
   )
@@ -224,6 +228,12 @@ function DataDrawerBody({ floatInset }: { floatInset: 'icon' | 'pill' | false })
   return (
     <div data-studio-data className="relative flex min-h-0 flex-1 flex-col">
       {linkInvalid && <LinkInvalid />}
+      <DrawerHeaderActions>
+        <IconButton label={t('dataFigureV2.gallery.browse')} data-studio-gallery onClick={() => useChartGalleryStore.getState().setOpen(true)}>
+          <ChartScatter size={ICON_SIZE.md} className="text-ink-2" />
+        </IconButton>
+      </DrawerHeaderActions>
+      <ChartGallery onUse={() => undefined} />
       {tableCount >= 2 && (
         <DrawerHeaderActions>
           {/* 与右侧图钉同高（28px）的次按钮：进入多选态后文字换成「取消」（点它退出并清掉选择，Esc 同） */}
@@ -248,7 +258,7 @@ function DataDrawerBody({ floatInset }: { floatInset: 'icon' | 'pill' | false })
         floatInset={floatInset}
         rows={rows}
         // 多选态 / 手势选了几份时清单里只有「已选」这一种高亮；合画的临时标签开着时也不单独亮第一份（也让漫游 tabindex 回到第一行）
-        selected={pickMode || group || picked.length > 0 ? null : selected}
+        selected={pickMode || group || picked.length > 0 ? null : selected && sheetRefOf(selected)}
         overviews={listOverviews}
         multi={multi}
         onSelect={(ref, keep) => {
@@ -271,7 +281,7 @@ function DataDrawerBody({ floatInset }: { floatInset: 'icon' | 'pill' | false })
         onFocusRow={(ref) => {
           // 临时标签激活着：方向键走到哪个文件，标签就换成哪个（像访达的快速查看）；出图中不动
           const st = useDataFigureStore.getState()
-          if (st.draftActive && !st.drawingId && !sameTable(st.selected, ref)) st.select(ref)
+          if (st.draftActive && !st.drawingId && !sameTable(st.selected && sheetRefOf(st.selected), ref)) st.select(ref)
         }}
         onConfirm={() => {
           // Enter：焦点交给主图旁的「创建可编辑图」（再按 Enter 才创建；←→ 在切换排里换预览）；还没有候选就不处理

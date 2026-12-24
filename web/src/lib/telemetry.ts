@@ -115,6 +115,7 @@ const EDIT_KIND_BY_LABEL: Record<string, EditKind> = {
   reflowLayoutGroup: 'layout',
   autoReflow: 'layout',
   setPageSize: 'layout',
+  setPageView: 'layout',
   fitPanel: 'layout',
   fillPanel: 'layout',
   restoreNativeSize: 'layout',

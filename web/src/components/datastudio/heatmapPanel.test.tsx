@@ -44,6 +44,21 @@ const item = (id: string, code: string) => ({
 const roles = { x: 's1', y: 's6', yAll: ['s6'], group: null, stack: false, yExtra: 0, options: { x: ['s1', 's2'], y: ['s2', 's6'], group: [] } }
 
 describe('右栏横轴 / 纵轴（热图）', () => {
+  it('森林图把数值画在横轴上：数值列那一行写「数值」，切回别的备选仍是「纵轴」', async () => {
+    useDataFigureStore.setState({
+      selected: { path: 'or.csv', sheet: null }, draftOpen: true, draftActive: true, phase: 'ready', session: 'S1', roles: roles as never,
+      candidates: candidatesFromResponse([item('c0', 'forest'), item('c1', 'scatter_fit')], 'pa'),
+      thumbs: { c0: 'ready', c1: 'ready' }, previewKey: null, answers: {}, bindingCaptured: true,
+    })
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    root = createRoot(host)
+    await act(async () => root.render(<TooltipProvider><DataPanel /></TooltipProvider>))
+    expect(qa('[data-data-role="y"]')[0].textContent).toContain('数值')
+    await act(async () => useDataFigureStore.getState().selectPreview('c1'))
+    expect(qa('[data-data-role="y"]')[0].textContent).toContain('纵轴')
+  })
+
   it('预览热图时两行收起；切回散点图又出现', async () => {
     useDataFigureStore.setState({
       selected: { path: 'genes.csv', sheet: null }, draftOpen: true, draftActive: true, phase: 'ready', session: 'S1', roles: roles as never,

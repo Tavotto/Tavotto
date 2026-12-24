@@ -1,0 +1,510 @@
+{
+ "enums": {
+  "kinds": [
+   "ask",
+   "checks",
+   "colormaps",
+   "fit",
+   "journals",
+   "options",
+   "palettes",
+   "relations",
+   "steps",
+   "text",
+   "tune",
+   "vision"
+  ],
+  "looks": [
+   "err-band",
+   "err-bar",
+   "err-points",
+   "legend-inside",
+   "legend-inside-bl",
+   "legend-inside-br",
+   "legend-inside-tl",
+   "legend-inside-tr",
+   "legend-outside",
+   "legend-top",
+   "sig-bracket",
+   "sig-p",
+   "sig-stars"
+  ],
+  "sketches": [
+   "err-styles",
+   "linear-log",
+   "sd-sem",
+   "sig-styles"
+  ]
+ },
+ "cases": [
+  {
+   "name": "checks",
+   "answer": {
+    "main": {
+     "kind": "checks",
+     "items": [
+      {
+       "label": "图宽",
+       "value": "120 mm",
+       "status": "fail",
+       "hint": "单栏 89 mm"
+      },
+      {
+       "label": "字号",
+       "value": "6 pt",
+       "status": "warn",
+       "gid": "ax0.title"
+      },
+      {
+       "label": "分辨率",
+       "value": "矢量",
+       "status": "ok"
+      },
+      {
+       "label": "线太细",
+       "value": ""
+      }
+     ]
+    },
+    "lead": "2 处要改。",
+    "next": [
+     {
+      "label": "按单栏改",
+      "say": "把图宽改成 89 mm"
+     }
+    ],
+    "note": "依据作者指南"
+   },
+   "texts": [
+    "2 处要改。",
+    "图宽",
+    "120 mm",
+    "单栏 89 mm",
+    "字号",
+    "6 pt",
+    "分辨率",
+    "矢量",
+    "线太细",
+    "按单栏改",
+    "依据作者指南"
+   ]
+  },
+  {
+   "name": "options",
+   "answer": {
+    "main": {
+     "kind": "options",
+     "items": [
+      {
+       "title": "移到左上角",
+       "detail": "那里没有数据",
+       "say": "把图例移到左上角",
+       "recommended": true,
+       "gid": "ax0.legend",
+       "look": "legend-inside-tl"
+      },
+      {
+       "title": "移到图外",
+       "detail": "曲线全露出",
+       "say": "移到图外",
+       "look": "legend-outside"
+      }
+     ]
+    },
+    "lead": "两种放法。"
+   },
+   "texts": [
+    "两种放法。",
+    "移到左上角",
+    "那里没有数据",
+    "移到图外",
+    "曲线全露出"
+   ]
+  },
+  {
+   "name": "palettes",
+   "answer": {
+    "main": {
+     "kind": "palettes",
+     "series": 3,
+     "items": [
+      {
+       "id": "okabe-ito",
+       "name": "Okabe–Ito",
+       "colors": [
+        "#E69F00",
+        "#56B4E9",
+        "#009E73"
+       ],
+       "why": "色盲安全",
+       "recommended": true
+      }
+     ]
+    },
+    "lead": "换一套。"
+   },
+   "texts": [
+    "换一套。",
+    "色盲安全"
+   ]
+  },
+  {
+   "name": "colormaps",
+   "answer": {
+    "main": {
+     "kind": "colormaps",
+     "items": [
+      {
+       "id": "RdBu_r",
+       "family": "diverging",
+       "why": "正负对称"
+      },
+      {
+       "id": "viridis",
+       "family": "sequential",
+       "why": "均匀"
+      }
+     ]
+    },
+    "lead": "用发散色带。"
+   },
+   "texts": [
+    "用发散色带。",
+    "RdBu_r",
+    "正负对称",
+    "viridis",
+    "均匀"
+   ]
+  },
+  {
+   "name": "ask",
+   "answer": {
+    "main": {
+     "kind": "ask",
+     "fields": [
+      {
+       "label": "栏宽",
+       "options": [
+        "单栏",
+        "双栏"
+       ],
+       "initial": "双栏"
+      }
+     ],
+     "say": "按规格改"
+    },
+    "lead": "先定参数。"
+   },
+   "texts": [
+    "先定参数。",
+    "栏宽",
+    "双栏"
+   ]
+  },
+  {
+   "name": "tune",
+   "answer": {
+    "main": {
+     "kind": "tune",
+     "items": [
+      {
+       "label": "标题字号",
+       "to": 7.0,
+       "unit": "pt",
+       "from": 6.0,
+       "sample": "text",
+       "targets": [
+        {
+         "gid": "ax0.title",
+         "prop": "fontsize"
+        }
+       ]
+      },
+      {
+       "label": "线宽",
+       "to": 1.5,
+       "unit": "pt",
+       "sample": "line"
+      }
+     ],
+     "say": "按这些数值改"
+    },
+    "lead": "字号偏小。"
+   },
+   "texts": [
+    "字号偏小。",
+    "标题字号",
+    "线宽"
+   ]
+  },
+  {
+   "name": "text",
+   "answer": {
+    "main": {
+     "kind": "text",
+     "text": "SD 说明分散程度。"
+    },
+    "lead": "用 SD。",
+    "sketch": "sd-sem"
+   },
+   "texts": [
+    "用 SD。",
+    "SD 说明分散程度。"
+   ]
+  },
+  {
+   "name": "steps",
+   "answer": {
+    "main": {
+     "kind": "steps",
+     "items": [
+      {
+       "text": "拆成系列",
+       "done": true
+      },
+      {
+       "text": "加右轴"
+      }
+     ]
+    },
+    "lead": "分两步。"
+   },
+   "texts": [
+    "分两步。",
+    "拆成系列",
+    "加右轴"
+   ]
+  },
+  {
+   "name": "vision",
+   "answer": {
+    "main": {
+     "kind": "vision",
+     "series": [
+      {
+       "name": "对照",
+       "color": "#d62728"
+      },
+      {
+       "name": "低剂量",
+       "color": "#2ca02c"
+      }
+     ],
+     "rows": [
+      {
+       "mode": "normal",
+       "colors": [
+        "#d62728",
+        "#2ca02c"
+       ],
+       "pairs": []
+      },
+      {
+       "mode": "deutan",
+       "colors": [
+        "#8b7c1f",
+        "#968838"
+       ],
+       "pairs": [
+        [
+         0,
+         1
+        ]
+       ]
+      },
+      {
+       "mode": "protan",
+       "colors": [
+        "#615725",
+        "#a39119"
+       ],
+       "pairs": []
+      },
+      {
+       "mode": "gray",
+       "colors": [
+        "#6f6f6f",
+        "#8b8b8b"
+       ],
+       "pairs": []
+      }
+     ]
+    },
+    "lead": "分不开。"
+   },
+   "texts": [
+    "分不开。",
+    "对照",
+    "低剂量"
+   ]
+  },
+  {
+   "name": "fit",
+   "answer": {
+    "main": {
+     "kind": "fit",
+     "width_mm": 131.0,
+     "columns": [
+      {
+       "id": "single",
+       "mm": 89.0,
+       "scale": 0.68,
+       "font_pt": 5.4
+      },
+      {
+       "id": "double",
+       "mm": 183.0,
+       "scale": 1.4,
+       "font_pt": 11.2
+      }
+     ],
+     "font_pt": 8.0,
+     "limit_pt": 7.0,
+     "journal": "Nature",
+     "target": "single"
+    },
+    "lead": "字会变小。"
+   },
+   "texts": [
+    "字会变小。",
+    "131",
+    "89"
+   ]
+  },
+  {
+   "name": "journals",
+   "answer": {
+    "main": {
+     "kind": "journals",
+     "journals": [
+      {
+       "id": "nature",
+       "label": "Nature"
+      },
+      {
+       "id": "science",
+       "label": "Science"
+      }
+     ],
+     "rows": [
+      {
+       "id": "single_mm",
+       "values": [
+        89.0,
+        null
+       ],
+       "differs": true
+      },
+      {
+       "id": "double_mm",
+       "values": [
+        183.0,
+        null
+       ],
+       "differs": true
+      },
+      {
+       "id": "min_font_pt",
+       "values": [
+        null,
+        5.0
+       ],
+       "differs": true
+      },
+      {
+       "id": "min_dpi",
+       "values": [
+        300.0,
+        300.0
+       ],
+       "differs": false
+      }
+     ],
+     "rev": 1
+    },
+    "lead": "栏宽不同。"
+   },
+   "texts": [
+    "栏宽不同。",
+    "Nature",
+    "Science"
+   ]
+  },
+  {
+   "name": "relations",
+   "answer": {
+    "main": {
+     "kind": "relations",
+     "rows": [
+      {
+       "type": "legend",
+       "name": "Control",
+       "props": [
+        "color"
+       ],
+       "gid": "axes_0.legend.texts_0",
+       "a": {
+        "shape": "line",
+        "color": "#1f77b4",
+        "marker": "o"
+       },
+       "b": {
+        "shape": "line",
+        "color": "#d62728",
+        "marker": "o"
+       }
+      },
+      {
+       "type": "errorbar",
+       "name": "Low dose",
+       "with": "High dose",
+       "props": [
+        "color"
+       ],
+       "gid": "axes_0.errorbar_0",
+       "a": {
+        "shape": "err",
+        "color": "#2ca02c"
+       },
+       "b": {
+        "shape": "line",
+        "color": "#ff7f0e"
+       }
+      }
+     ],
+     "ok": []
+    },
+    "lead": "有 2 处。"
+   },
+   "texts": [
+    "有 2 处。",
+    "Control",
+    "Low dose"
+   ]
+  },
+  {
+   "name": "loose",
+   "answer": {
+    "main": {
+     "kind": "text",
+     "text": "- **字号**：5 pt"
+    },
+    "lead": "结论。"
+   },
+   "texts": [
+    "结论。",
+    "字号",
+    "5 pt"
+   ]
+  },
+  {
+   "name": "lead only",
+   "answer": {
+    "lead": "不用改。"
+   },
+   "texts": [
+    "不用改。"
+   ]
+  }
+ ]
+}

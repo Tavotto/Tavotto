@@ -1,0 +1,763 @@
+[
+  {
+    "id": "points_mean",
+    "purpose": "compare_groups",
+    "code": "points_mean",
+    "columns": [
+      "Group",
+      "Expression (a.u.)"
+    ],
+    "rows": [
+      [
+        "Control",
+        "2.68"
+      ],
+      [
+        "Control",
+        "2.75"
+      ],
+      [
+        "Control",
+        "2.13"
+      ],
+      [
+        "Control",
+        "1.76"
+      ]
+    ]
+  },
+  {
+    "id": "box_points",
+    "purpose": "compare_groups",
+    "code": "box_points",
+    "columns": [
+      "Diet",
+      "Body weight (g)"
+    ],
+    "rows": [
+      [
+        "Standard",
+        "29.61"
+      ],
+      [
+        "Standard",
+        "22.41"
+      ],
+      [
+        "Standard",
+        "24.95"
+      ],
+      [
+        "Standard",
+        "24.35"
+      ]
+    ]
+  },
+  {
+    "id": "points_err",
+    "purpose": "compare_groups",
+    "code": "points_err",
+    "columns": [
+      "Dose",
+      "Wild type",
+      "Wild type SD",
+      "Mutant",
+      "Mutant SD"
+    ],
+    "rows": [
+      [
+        "0 nM",
+        "12.1",
+        "1.1",
+        "11.8",
+        "1.3"
+      ],
+      [
+        "10 nM",
+        "18.4",
+        "1.6",
+        "13.0",
+        "1.2"
+      ],
+      [
+        "50 nM",
+        "27.9",
+        "2.1",
+        "15.7",
+        "1.5"
+      ],
+      [
+        "100 nM",
+        "33.2",
+        "2.4",
+        "17.1",
+        "1.6"
+      ]
+    ]
+  },
+  {
+    "id": "forest",
+    "purpose": "compare_groups",
+    "code": "forest",
+    "columns": [
+      "Subgroup",
+      "Hazard ratio",
+      "95% CI lower",
+      "95% CI upper"
+    ],
+    "rows": [
+      [
+        "Overall",
+        "0.78",
+        "0.67",
+        "0.91"
+      ],
+      [
+        "Age < 65",
+        "0.71",
+        "0.57",
+        "0.88"
+      ],
+      [
+        "Age ≥ 65",
+        "0.86",
+        "0.69",
+        "1.07"
+      ],
+      [
+        "Female",
+        "0.74",
+        "0.58",
+        "0.94"
+      ]
+    ]
+  },
+  {
+    "id": "radar",
+    "purpose": "compare_groups",
+    "code": "radar",
+    "columns": [
+      "Metric",
+      "Baseline",
+      "Proposed"
+    ],
+    "rows": [
+      [
+        "Accuracy",
+        "0.72",
+        "0.91"
+      ],
+      [
+        "Recall",
+        "0.68",
+        "0.86"
+      ],
+      [
+        "Precision",
+        "0.80",
+        "0.88"
+      ],
+      [
+        "Speed",
+        "0.90",
+        "0.74"
+      ]
+    ]
+  },
+  {
+    "id": "pie",
+    "purpose": "compare_groups",
+    "code": "pie",
+    "columns": [
+      "Component",
+      "Share (%)"
+    ],
+    "rows": [
+      [
+        "Sand",
+        "46"
+      ],
+      [
+        "Silt",
+        "31"
+      ],
+      [
+        "Clay",
+        "15"
+      ],
+      [
+        "Organic",
+        "8"
+      ]
+    ]
+  },
+  {
+    "id": "line_band",
+    "purpose": "trend",
+    "code": "line_band",
+    "columns": [
+      "Time (h)",
+      "Group",
+      "Replicate",
+      "Signal (a.u.)"
+    ],
+    "rows": [
+      [
+        "0",
+        "Control",
+        "1",
+        "0.170"
+      ],
+      [
+        "0",
+        "Control",
+        "2",
+        "0.174"
+      ],
+      [
+        "0",
+        "Control",
+        "3",
+        "0.374"
+      ],
+      [
+        "0",
+        "Control",
+        "4",
+        "0.048"
+      ]
+    ]
+  },
+  {
+    "id": "line_err",
+    "purpose": "trend",
+    "code": "line_err",
+    "columns": [
+      "Temperature (°C)",
+      "Yield (%)",
+      "Yield SD (%)"
+    ],
+    "rows": [
+      [
+        "20",
+        "31.2",
+        "2.0"
+      ],
+      [
+        "30",
+        "42.8",
+        "2.6"
+      ],
+      [
+        "40",
+        "58.1",
+        "2.2"
+      ],
+      [
+        "50",
+        "71.6",
+        "3.1"
+      ]
+    ]
+  },
+  {
+    "id": "peak_fit",
+    "purpose": "trend",
+    "code": "peak_fit_raised",
+    "columns": [
+      "Binding Energy (eV)",
+      "Raw",
+      "Background",
+      "Envelope",
+      "C–C",
+      "C–O",
+      "C=O"
+    ],
+    "rows": [
+      [
+        "287.000",
+        "1763.3",
+        "1032.0",
+        "1833.2",
+        "0.8",
+        "790.6",
+        "9.8"
+      ],
+      [
+        "286.917",
+        "1977.1",
+        "1034.2",
+        "1980.3",
+        "1.5",
+        "938.4",
+        "6.3"
+      ],
+      [
+        "286.833",
+        "2139.3",
+        "1036.4",
+        "2133.0",
+        "2.7",
+        "1090.0",
+        "3.9"
+      ],
+      [
+        "286.750",
+        "2317.8",
+        "1038.6",
+        "2284.7",
+        "4.9",
+        "1238.9",
+        "2.4"
+      ]
+    ]
+  },
+  {
+    "id": "signal_stack",
+    "purpose": "trend",
+    "code": "signal_stack",
+    "columns": [
+      "Time (s)",
+      "Channel",
+      "Amplitude (µV)"
+    ],
+    "rows": [
+      [
+        "0.00",
+        "Ch 1",
+        "-0.31"
+      ],
+      [
+        "0.02",
+        "Ch 1",
+        "0.61"
+      ],
+      [
+        "0.04",
+        "Ch 1",
+        "-0.27"
+      ],
+      [
+        "0.06",
+        "Ch 1",
+        "-0.38"
+      ]
+    ]
+  },
+  {
+    "id": "curves_3d",
+    "purpose": "trend",
+    "code": "curves_3d",
+    "columns": [
+      "Zreal (Ω)",
+      "Position (mm)",
+      "-Zimag (Ω)",
+      "Series"
+    ],
+    "rows": [
+      [
+        "1.000",
+        "20",
+        "0.000",
+        "20 mm"
+      ],
+      [
+        "1.005",
+        "20",
+        "0.105",
+        "20 mm"
+      ],
+      [
+        "1.022",
+        "20",
+        "0.208",
+        "20 mm"
+      ],
+      [
+        "1.049",
+        "20",
+        "0.309",
+        "20 mm"
+      ]
+    ]
+  },
+  {
+    "id": "scatter_fit",
+    "purpose": "relationship",
+    "code": "scatter_fit",
+    "columns": [
+      "Leaf area (cm²)",
+      "Biomass (g)"
+    ],
+    "rows": [
+      [
+        "20.0",
+        "24.4"
+      ],
+      [
+        "27.0",
+        "21.4"
+      ],
+      [
+        "27.3",
+        "38.7"
+      ],
+      [
+        "7.4",
+        "13.7"
+      ]
+    ]
+  },
+  {
+    "id": "bland_altman",
+    "purpose": "relationship",
+    "code": "scatter",
+    "columns": [
+      "Mean",
+      "Difference",
+      "Bias",
+      "Upper LoA",
+      "Lower LoA"
+    ],
+    "rows": [
+      [
+        "79.0",
+        "-2.50",
+        "2.49",
+        "10.91",
+        "-5.94"
+      ],
+      [
+        "108.3",
+        "0.15",
+        "2.49",
+        "10.91",
+        "-5.94"
+      ],
+      [
+        "110.1",
+        "1.80",
+        "2.49",
+        "10.91",
+        "-5.94"
+      ],
+      [
+        "127.0",
+        "1.46",
+        "2.49",
+        "10.91",
+        "-5.94"
+      ]
+    ]
+  },
+  {
+    "id": "heatmap",
+    "purpose": "relationship",
+    "code": "heatmap",
+    "columns": [
+      "Gene",
+      "S1",
+      "S2",
+      "S3",
+      "S4",
+      "S5",
+      "S6"
+    ],
+    "rows": [
+      [
+        "Gene 1",
+        "0.00",
+        "-1.19",
+        "-2.00",
+        "-2.18",
+        "-1.66",
+        "-0.62"
+      ],
+      [
+        "Gene 2",
+        "1.01",
+        "-0.21",
+        "-1.36",
+        "-2.08",
+        "-2.14",
+        "-1.52"
+      ],
+      [
+        "Gene 3",
+        "1.79",
+        "0.82",
+        "-0.42",
+        "-1.52",
+        "-2.14",
+        "-2.08"
+      ],
+      [
+        "Gene 4",
+        "2.18",
+        "1.66",
+        "0.62",
+        "-0.62",
+        "-1.66",
+        "-2.18"
+      ]
+    ]
+  },
+  {
+    "id": "bubble",
+    "purpose": "relationship",
+    "code": "bubble",
+    "columns": [
+      "Exposure",
+      "Response",
+      "Sample size"
+    ],
+    "rows": [
+      [
+        "0.8",
+        "1.1",
+        "8"
+      ],
+      [
+        "1.6",
+        "1.9",
+        "24"
+      ],
+      [
+        "2.4",
+        "1.7",
+        "12"
+      ],
+      [
+        "3.1",
+        "2.9",
+        "40"
+      ]
+    ]
+  },
+  {
+    "id": "beeswarm",
+    "purpose": "relationship",
+    "code": "beeswarm",
+    "columns": [
+      "Feature",
+      "SHAP value",
+      "Feature value"
+    ],
+    "rows": [
+      [
+        "Age",
+        "0.307",
+        "55.0"
+      ],
+      [
+        "Age",
+        "-0.692",
+        "42.2"
+      ],
+      [
+        "Age",
+        "1.327",
+        "64.7"
+      ],
+      [
+        "Age",
+        "-1.468",
+        "33.4"
+      ]
+    ]
+  },
+  {
+    "id": "sankey",
+    "purpose": "relationship",
+    "code": "sankey",
+    "columns": [
+      "Source",
+      "Target",
+      "Value"
+    ],
+    "rows": [
+      [
+        "Screened",
+        "Enrolled",
+        "80"
+      ],
+      [
+        "Screened",
+        "Excluded",
+        "40"
+      ],
+      [
+        "Enrolled",
+        "Drug",
+        "42"
+      ],
+      [
+        "Enrolled",
+        "Placebo",
+        "38"
+      ]
+    ]
+  },
+  {
+    "id": "network",
+    "purpose": "relationship",
+    "code": "network",
+    "columns": [
+      "Source",
+      "Target",
+      "Weight"
+    ],
+    "rows": [
+      [
+        "Soil",
+        "Root",
+        "0.8"
+      ],
+      [
+        "Root",
+        "Leaf",
+        "0.6"
+      ],
+      [
+        "Leaf",
+        "Yield",
+        "0.9"
+      ],
+      [
+        "Water",
+        "Root",
+        "0.7"
+      ]
+    ]
+  },
+  {
+    "id": "hist",
+    "purpose": "distribution",
+    "code": "hist",
+    "columns": [
+      "Particle size (nm)"
+    ],
+    "rows": [
+      [
+        "17.1"
+      ],
+      [
+        "18.8"
+      ],
+      [
+        "13.5"
+      ],
+      [
+        "24.2"
+      ]
+    ]
+  },
+  {
+    "id": "density",
+    "purpose": "distribution",
+    "code": "density",
+    "columns": [
+      "Particle size (nm)"
+    ],
+    "rows": [
+      [
+        "17.1"
+      ],
+      [
+        "18.8"
+      ],
+      [
+        "13.5"
+      ],
+      [
+        "24.2"
+      ]
+    ]
+  },
+  {
+    "id": "ecdf",
+    "purpose": "distribution",
+    "code": "ecdf",
+    "columns": [
+      "Particle size (nm)"
+    ],
+    "rows": [
+      [
+        "17.1"
+      ],
+      [
+        "18.8"
+      ],
+      [
+        "13.5"
+      ],
+      [
+        "24.2"
+      ]
+    ]
+  },
+  {
+    "id": "event_raster",
+    "purpose": "distribution",
+    "code": "event_raster",
+    "columns": [
+      "Time (s)",
+      "Trial",
+      "Condition"
+    ],
+    "rows": [
+      [
+        "0.007",
+        "C1",
+        "Control"
+      ],
+      [
+        "0.095",
+        "C1",
+        "Control"
+      ],
+      [
+        "0.113",
+        "C1",
+        "Control"
+      ],
+      [
+        "0.130",
+        "C1",
+        "Control"
+      ]
+    ]
+  },
+  {
+    "id": "ridgeline",
+    "purpose": "distribution",
+    "code": "ridgeline",
+    "columns": [
+      "Score",
+      "Visit",
+      "Density"
+    ],
+    "rows": [
+      [
+        "0.0",
+        "Day 0",
+        "0.0001"
+      ],
+      [
+        "0.1",
+        "Day 0",
+        "0.0003"
+      ],
+      [
+        "0.2",
+        "Day 0",
+        "0.0005"
+      ],
+      [
+        "0.3",
+        "Day 0",
+        "0.0008"
+      ]
+    ]
+  }
+]

@@ -21,6 +21,7 @@ import { useProjectStore } from '@/store/projectStore'
 import { useDiagSendStore } from '@/store/diagSendStore'
 import { useUiStore } from '@/store/uiStore'
 import { WorkspaceList } from './WorkspaceList'
+import { requireOne } from '@/test/requireOne'
 
 /** 桌面能力由 `lib/desktop` 决定；这里按用例切「桌面 / 浏览器」，并记下 reveal 了哪条路径 */
 const desktop = vi.hoisted(() => ({ can: false, is: false, ok: true, revealed: [] as string[] }))
@@ -570,8 +571,34 @@ describe('键位契约与拖放落点（2026-10-07 设计审计 §10.3）', () =
     })
   const opens = () => [...host.querySelectorAll<HTMLButtonElement>('[data-workspace-open]')]
 
+  it('当前项目下展开「项目里的排版」：正开着的标为当前，其余点一下按名字打开；可收起', async () => {
+    const names = { layouts: ['Fig 2', 'Fig 1'], modified: { 'Fig 2': 1 } }
+    const real = globalThis.fetch
+    const asked: string[] = []
+    globalThis.fetch = (async (url: string) => {
+      asked.push(String(url))
+      return String(url).endsWith('/api/layouts')
+        ? new Response(JSON.stringify(names), { status: 200 })
+        : new Response(JSON.stringify({ error: 'x', code: 'not_found', params: {} }), { status: 404 })
+    }) as typeof fetch
+    try {
+      await mount()
+      const rows = () => [...host.querySelectorAll<HTMLButtonElement>('[data-project-layout]')]
+      expect(rows().map((r) => r.dataset.projectLayout)).toEqual(['Fig 2', 'Fig 1'])
+      expect(host.querySelectorAll('[data-project-layout-current][aria-current="true"]')).toHaveLength(1)
+      await act(async () => rows()[1]!.click())
+      expect(asked.some((u) => u.includes('/api/layouts/Fig%201'))).toBe(true)
+      act(() => requireOne<HTMLButtonElement>(host, '[data-project-layouts-toggle]').click())
+      expect(rows()).toHaveLength(0)
+    } finally {
+      globalThis.fetch = real
+    }
+  })
+
   it('一列一个 Tab 停靠点：↑↓ 在行间走，焦点到哪一行哪一行就是停靠点', async () => {
     await mount()
+    // 当前项目下的排版列表也在这一列里：量整列
+    const opens = () => [...host.querySelectorAll<HTMLButtonElement>('[data-roving]')]
     const tabbable = () => opens().filter((b) => b.tabIndex === 0)
     expect(tabbable()).toHaveLength(1)
     act(() => opens()[0].focus())

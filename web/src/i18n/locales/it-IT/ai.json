@@ -341,6 +341,29 @@
     "timeout": "Tempo scaduto"
   },
   "tabLabel": "IA",
+  "draw": {
+    "entry": "Disegna uno schema",
+    "entryEarly": "Disegna uno schema · Accesso anticipato {{pro}}",
+    "title": "Che cosa vuole disegnare?",
+    "hint": "Descriva l’argomento e i punti chiave. Si consiglia un modello molto capace.",
+    "placeholder": "Per esempio: il percorso di ioni ed elettroni durante la carica e la scarica di una batteria agli ioni di litio",
+    "ownAi": "{{agent}} non supporta ancora il disegno di schemi. Usi il proprio abbonamento IA.",
+    "useOther": "Usa {{name}}",
+    "cardTitle": "Schema",
+    "cardSummary": "Ogni parte resta modificabile",
+    "cardApplied": "Inserito nell’area di lavoro",
+    "links": {
+      "open": "verifica le relazioni",
+      "title": "Verifica ogni relazione nella figura",
+      "outside": "Esterno",
+      "issue": {
+        "missing": "Nessuna freccia corrispondente nella figura",
+        "headless": "La direzione della freccia non è chiara",
+        "reversed": "La freccia potrebbe puntare nel verso sbagliato",
+        "far": "La freccia potrebbe non raggiungere la destinazione"
+      }
+    }
+  },
   "dataChat": {
     "cards": {
       "made": "Creata e aperta sulla tela.",
@@ -635,6 +658,12 @@
       "skip_other": "Non tracciare queste {{count}} righe",
       "extract": "Usa solo i numeri contenuti"
     },
+    "blocks": {
+      "lead_one": "{{count}} tabella di questo foglio può essere rappresentata. Selezionala per iniziare.",
+      "lead_many": "{{count}} tabelle di questo foglio possono essere rappresentate. Selezionane una per iniziare.",
+      "lead_other": "{{count}} tabelle di questo foglio possono essere rappresentate. Selezionane una per iniziare.",
+      "row": "Tabella"
+    },
     "reading": {
       "groups": "Ogni colonna è un gruppo",
       "first_result": "“{{column}}” come asse y",
@@ -643,6 +672,18 @@
     "variant": {
       "split": "Raggruppato per file + “{{column}}”",
       "by_file": "Raggruppato solo per file"
+    },
+    "gallery": {
+      "browse": "Sfoglia la galleria",
+      "title": "Galleria",
+      "useMine": "Usa i miei dati",
+      "back": "Indietro",
+      "sample": "Dati di esempio",
+      "blandAltman": {
+        "title": "Grafico di Bland-Altman",
+        "why": "Ogni punto è la differenza di una coppia; le linee sono il bias e i limiti di concordanza riportati nella tabella."
+      },
+      "notFit": "Questa tabella non è adatta a «{{name}}»; viene mostrata la figura consigliata."
     },
     "candidate": {
       "points_mean": {
@@ -747,6 +788,58 @@
         "title": "Mappa di calore",
         "why": "Righe e colonne sono gli stessi elementi; il colore di ogni cella indica il valore tra di essi."
       },
+      "forest": {
+        "title": "Forest plot",
+        "why": "Ogni riga è un elemento; il quadrato indica la stima e la linea l’intervallo di confidenza riportato nella tabella."
+      },
+      "bubble": {
+        "title": "Grafico a bolle",
+        "why": "Ogni punto è una riga e la sua area è proporzionale alla terza grandezza."
+      },
+      "event_raster": {
+        "title": "Raster di eventi",
+        "why": "Ogni riga è una prova e ogni trattino un evento; le prove della stessa condizione sono raggruppate."
+      },
+      "beeswarm": {
+        "title": "Sciame SHAP",
+        "why": "Ogni punto è un campione collocato in base al contributo alla previsione; il colore va dai valori bassi a quelli alti della variabile."
+      },
+      "signal_stack": {
+        "title": "Segnali impilati",
+        "why": "Ogni linea è un canale, spostato senza cambiare scala, con una barra di scala a destra."
+      },
+      "ridgeline": {
+        "title": "Grafico a creste",
+        "why": "Ogni curva è la distribuzione di una condizione, sfalsata per confrontare facilmente forme e posizioni."
+      },
+      "radar": {
+        "title": "Grafico radar",
+        "why": "Ogni direzione è una metrica e tutte condividono la stessa scala a partire da 0."
+      },
+      "sankey": {
+        "title": "Diagramma di Sankey",
+        "why": "La larghezza di ogni flusso è proporzionale alla quantità e attraversa le fasi da sinistra a destra."
+      },
+      "network": {
+        "title": "Rete circolare",
+        "why": "Le linee vanno dall’origine alla destinazione; la larghezza indica il peso e il colore il segno."
+      },
+      "pie": {
+        "title": "Grafico a torta",
+        "why": "Le parti formano un intero. Se sono numerose o simili, un grafico a punti facilita il confronto."
+      },
+      "curves_3d": {
+        "title": "Curve 3D",
+        "why": "Le curve sono disposte in profondità in base alla posizione, per osservarne meglio i cambiamenti."
+      },
+      "peak_fit": {
+        "title": "Fit dei picchi",
+        "why": "I punti sono i dati grezzi; le linee mostrano il fondo, l’inviluppo e i singoli picchi riportati nella tabella."
+      },
+      "peak_fit_raised": {
+        "title": "Fit dei picchi",
+        "why": "I punti sono i dati grezzi; le linee mostrano il fondo, l’inviluppo e i singoli picchi riportati nella tabella. I picchi sono disegnati sopra il fondo."
+      },
       "hist": {
         "title": "Istogramma",
         "why": "Mostra dove si concentrano i valori e quanto sono dispersi."
@@ -841,6 +934,9 @@
       "sheets_one": "{{count}} foglio",
       "sheets_many": "{{count}} fogli",
       "sheets_other": "{{count}} fogli",
+      "blocks_one": "{{count}} tabella",
+      "blocks_many": "{{count}} tabelle",
+      "blocks_other": "{{count}} tabelle",
       "unsure": "Da verificare",
       "unreadable": "Illeggibile",
       "unread": "Non letto",
@@ -1197,6 +1293,7 @@
       "changed": {
         "again": "Rispondi di nuovo",
         "figure": "La figura è stata modificata. Questa risposta descrive la versione precedente.",
+        "figureChecks": "La figura è stata modificata. L’elenco è stato ricontrollato, tranne le voci con icona grigia.",
         "figureData": "La figura è stata modificata. I dati qui sotto sono aggiornati; la conclusione descrive la versione precedente.",
         "standard": "Lo standard di pubblicazione è cambiato. Questa risposta segue lo standard precedente.",
         "standardData": "Lo standard di pubblicazione è cambiato. I dati qui sotto sono aggiornati; la conclusione segue lo standard precedente."
@@ -1250,6 +1347,7 @@
       "confirm": "Conferma",
       "usePalette": "Cambia i colori in {{name}} ({{colors}})",
       "useColormap": "Cambia la mappa di colori della barra dei colori in {{name}}",
+      "tuneStop": "Interrompi anteprima",
       "tuneSample": "Aa",
       "tuneDown": "Diminuisci",
       "tuneUp": "Aumenta",

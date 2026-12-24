@@ -182,7 +182,9 @@
     "transparent": "투명",
     "transparentBg": "투명 배경",
     "viewAids": "보조 표시",
-    "singleEdit": "단일 그림 편집",
+    "viewMode": "보기",
+    "viewFigure": "그림",
+    "viewPage": "페이지",
     "sizeMeta": "{{w}} × {{h}} mm",
     "preset": "사전 설정",
     "presetCustom": "사용자 지정",
@@ -1222,6 +1224,7 @@
     "fontFromGeneric": "스크립트의 “{{generic}}” 글꼴 설정에서 가져옴",
     "fontNoMatch": "일치하는 글꼴 없음",
     "fontSearch": "글꼴 검색",
+    "fontMissingDrawn": "이 글꼴이 설치되어 있지 않아 그림에 {{face}} 글꼴이 사용됩니다.",
     "fontMissingHint": "이 글꼴이 설치되어 있지 않아 그림에 다른 글꼴이 사용됩니다.",
     "fontMissingTag": " (설치되지 않음)",
     "size": "크기"

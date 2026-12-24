@@ -2933,10 +2933,13 @@
       "v2_color_mode": "색상 모드",
       "v2_min_line_width_pt": "선 두께",
       "v2_width_mm": "그림 너비",
+      "v2_width_cm": "그림 너비",
       "v2_width_in": "그림 너비",
       "v2_figure_piece_width_mm": "개별 그림 너비",
+      "v2_figure_piece_width_cm": "개별 그림 너비",
       "v2_figure_piece_width_in": "개별 그림 너비",
       "v2_figure_size_max_mm": "최대 그림 크기",
+      "v2_figure_size_max_cm": "최대 그림 크기",
       "v2_figure_size_max_in": "최대 그림 크기",
       "widths_mm_single": "1단",
       "widths_mm_double": "2단",
@@ -3165,6 +3168,7 @@
         "name": "메모로 다시 수정",
         "line": "그림에 메모를 남기면 이어서 수정"
       },
+      "diagram": { "name": "모식도 그리기", "line": "그림 전체를 처음부터 작성, 미리 체험" },
       "submission": {
         "name": "투고 전 검사",
         "line": "학술지 규정에 맞춰 검사"

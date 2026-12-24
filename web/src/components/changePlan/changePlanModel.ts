@@ -56,6 +56,9 @@ export function useSuperseded(entry: PlanEntry, status: string, current: readonl
   return status === 'stale' && supersededBy(entry, entries, order, current, source)
 }
 
+/** 卡片标题：从「绘制机理图」来的说「机理图」，其余一律「修改方案」 */
+export const planTitle = (e: { draw?: boolean }) => (e.draw ? translate('draw.cardTitle', { ns: 'ai' }) : cp('card.title'))
+
 /** 修改方案的文案助手：命名空间 + 前缀固定在这一处，调用点只写最后一段 */
 export const cp = (key: string, values?: Record<string, unknown>) => translate(`changePlan.${key}`, { ns: 'ai', ...(values ?? {}) })
 
@@ -580,6 +583,7 @@ export function summaryLine(e: PlanEntry): string {
     const fails = failedChecks(e.vector.result)
     const rest = e.vector.result.unhandled?.length ?? 0
     if (fails > 0) return cp('card.summaryVectorChecks', { count, fails })
+    if (e.draw && rest === 0) return translate('draw.cardSummary', { ns: 'ai' })
     return rest > 0 ? cp('card.summaryVectorRest', { count, rest }) : cp('card.summaryVector', { count })
   }
   if (e.from === 'assistant') {

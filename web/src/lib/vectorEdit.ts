@@ -145,8 +145,11 @@ export function baselineHolds(snap: VectorSnapshot, r: VectorEditResult, current
   const now = new Map(current.map((o) => [o.id, o]))
   for (const id of namedIds(r)) {
     const before = snap.byId.get(id)
-    if (!before) continue // 新生成的：出发时本来就没有
     const cur = now.get(id)
+    if (!before) {
+      if (cur) return false // 新生成的已经在画布上 = 这份方案写进去过了（只新增、不改旧对象的方案全靠这一条，否则能再应用一次、画出两份）
+      continue
+    }
     const curP = cur ? projectObject(cur) : null
     if (!curP || !same(curP, before)) return false
   }
@@ -161,18 +164,21 @@ export function baselineHolds(snap: VectorSnapshot, r: VectorEditResult, current
 }
 
 /**
- * 方案已经写进文档的样子（「已应用」的判据，**按对象状态、不按历史条目**）：被删的不在了、新生成的在、改过的对象上被补丁动过的那几个字段是方案给的值。
+ * 方案已经写进文档的样子（「已应用」的判据，**按对象状态、不按历史条目**）：被删的不在了、新生成的还有在的、改过的对象上被补丁动过的那几个字段是方案给的值。
  * 不看历史条目是因为应用之后别的写入（文字量好尺寸后的回写）会把那一条历史换成合并后的新条目，认引用就认丢了；
  * 只看补丁动过的字段，回写的 w / h 不影响。
  */
 export function landedHolds(snap: VectorSnapshot, r: VectorEditResult, current: readonly CanvasObject[]): boolean {
   const now = new Map(current.map((o) => [o.id, o as unknown as Record<string, unknown>]))
+  // 新生成的只要还有在的就算：一整张图画好之后，用户删掉其中几个是接着改，不是没应用
+  const fresh = (r.objects ?? []).filter((o) => !snap.byId.has(o.id))
+  if (fresh.length > 0 && !fresh.some((o) => now.has(o.id))) return false
   if ((r.deleted ?? []).some((id) => now.has(id))) return false
   for (const after of r.objects ?? []) {
+    const before = snap.byId.get(after.id) as unknown as Record<string, unknown> | undefined
+    if (!before) continue // 新生成的：上面看过了（它的尺寸可能被量过回写，不比字段）
     const cur = now.get(after.id)
     if (!cur) return false
-    const before = snap.byId.get(after.id) as unknown as Record<string, unknown> | undefined
-    if (!before) continue // 新生成的：在就算（它的尺寸可能被量过回写）
     const a = after as unknown as Record<string, unknown>
     for (const k of new Set([...Object.keys(before), ...Object.keys(a)])) {
       if (!same(before[k], a[k]) && !same(cur[k], a[k])) return false

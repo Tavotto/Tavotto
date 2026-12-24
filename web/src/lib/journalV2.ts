@@ -74,7 +74,10 @@ export interface V2Patch {
 
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
 
-/** 只收通过 v1 校验器的补丁：写成一本临时刊过 `validateCatalog`；不过 = 当没有 v2。 */
+/** 临时刊每次过 v1 校验器都要带上：v2 的来源可以是 http 网址、Word 文档 */
+const V2_CATALOG = { v2Sources: true }
+
+/** 只收通过 v1 校验器的补丁（来源按 v2 合同放宽）：写成一本临时刊过 `validateCatalog`；不过 = 当没有 v2。 */
 function miniCatalog(patch: Pick<V2Patch, 'rules' | 'sources'>) {
   return {
     schema: SCHEMA,
@@ -89,7 +92,7 @@ function checkPatch(raw: unknown): V2Patch | null {
   if (typeof raw.catalog_rev !== 'number') return null
   const patch = raw as unknown as V2Patch
   try {
-    if (Object.keys(patch.rules).length) validateCatalog(miniCatalog(patch))
+    if (Object.keys(patch.rules).length) validateCatalog(miniCatalog(patch), V2_CATALOG)
   } catch {
     return null
   }
@@ -105,7 +108,7 @@ function checkPatch(raw: unknown): V2Patch | null {
       typeof r.quote === 'string' &&
       isObj(r.source) &&
       typeof r.source.url === 'string' &&
-      /^https:\/\//.test(r.source.url) &&
+      /^https?:\/\//.test(r.source.url) &&
       typeof r.source.retrieved === 'string',
   )
   return { ...patch, confirm: rows, thanks: cleanThanks(raw.thanks) }
@@ -328,12 +331,12 @@ export function applyV2(binding: Binding, patch: V2Patch | null): Binding {
   stripV2(journal, sources, label)
   if (Object.keys(patch.rules).length) {
     const mini = miniCatalog(patch)
-    const fragment = journalOverride('v2', mini) as unknown as Obj
+    const fragment = journalOverride('v2', mini, V2_CATALOG) as unknown as Obj
     // 建议性字号：按角色换掉同一角色的旧条目（别的角色、字体建议保留），期刊名写所选期刊（不是合成目录的「v2」）
     const v2Advisories = Array.isArray(fragment.advisories) ? (fragment.advisories as Obj[]) : []
     delete fragment.advisories
     for (const a of v2Advisories) setAdvisory(journal, String(a.role ?? ''), { ...a, journal: label }, a.check)
-    const fresh = journalSources('v2', mini)
+    const fresh = journalSources('v2', mini, V2_CATALOG)
     // 绑定里已显式写的严重级别（含降级）优先：v2 只在用户没写过时才抬，与 `journals.overrideOf` 同一口径
     const sev = isObj(fragment.severity) ? (fragment.severity as Obj) : null
     const explicit = isObj(journal.severity) ? (journal.severity as Obj) : {}

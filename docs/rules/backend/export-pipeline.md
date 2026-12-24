@@ -247,6 +247,9 @@ order: 210
   改任一份预算不连带另一份。位图**源**（嵌进导出的照片）的解码预算另有一份，按本机内存算，见 `rendercore.md`。
 - 看护：`tests/test_worker_export_pixel_budget.py`、`tests/test_write_back.py`（超预算 409 零改动）、
   `tests/test_error_codes.py`（文案两种语言）。
+- **matplotlib 3.11.0 / 3.11.1 的 PDF 丢 hexbin 格子**（上游 #31999，3.11.2 已修）：那两版拿偏移量当标记中心
+  判断「在画布外」，hexbin 的偏移量只是差值。`figsession._pdf_keeps_visible_cells` 只在这两版、只在导出 PDF 时
+  把图形不含原点的集合改走通用画法；不改用户脚本自己的保存。看护 `tests/test_hexbin_pdf_export.py`。
 
 ## 速查表原要点（2026-09-25 迁入，#608）
 
