@@ -21,6 +21,7 @@
     "editabilityPending": "待关联",
     "emptyHint": "把 PDF/PNG 放进项目目录即可出现在这里。",
     "emptyTitle": "项目里还没有图",
+    "emptyNotRun": "图尚未生成",
     "emptyAllTitle": "项目里还没有图和脚本",
     "filterActiveAria_other": "筛选（{{count}} 项生效）",
     "filterAria": "筛选",
@@ -838,7 +839,7 @@
     "projectFailed": "没能存进项目里的 {{file}}：{{reason}}",
     "projectBindingUnavailable": "项目文件关联尚未确认，本次还没有写入命名文件。改动仍在本机，请重试或重新打开排版。",
     "projectBindingSuperseded": "已写入 {{file}}，但下次保存目标尚未确认。较晚选择的目标会保留，请重新打开这份排版后继续保存。",
-    "projectSkipped": "没有写入项目里的 {{file}}：按下保存之后切换了排版或项目。回到那份排版再保存一次。",
+    "projectSkipped": "{{file}} 未保存，请回到该排版重新保存。",
     "reloadFailed": "没能读到磁盘上的那一版",
     "skippedSwitched": "按下保存之后切换了排版或项目，这次没有写进项目。回到那份排版再保存一次。"
   },
@@ -1823,7 +1824,6 @@
     },
     "progress": "进行中",
     "convert": {
-      "taskTitle": "生成可编辑版本",
       "round": "第 {{n}} 轮",
       "steps": {
         "read": "读懂原脚本",

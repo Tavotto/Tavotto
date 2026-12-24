@@ -1044,7 +1044,8 @@
     "rewritePreviewTimeout": "La creación de la vista previa tardó demasiado y se detuvo. El script no se modificó; puede volver a intentarlo.",
     "rewriteApply": "Modificar el script",
     "scriptEditNotDurable": "Se reescribió {{script}}, pero el disco no confirmó la escritura (un corte de luz podría deshacerla). El script ya contiene los cambios; por seguridad, guarde una copia.",
-    "rewriteDone": "Se cambiaron las rutas de datos de “{{script}}” y se está volviendo a ejecutar. Puede restaurar el original en Configuración → “Ayuda y diagnóstico”.",
+    "rewriteDone": "Rutas de datos de “{{script}}” cambiadas; ejecutando de nuevo",
+    "rewriteDoneHint": "Restaure el original en Configuración › Ayuda y diagnóstico",
     "rewriteSkippedTitle": "No se cambió:",
     "rewriteSkip": {
       "fstring": "la ruta se construye con una f-string, que no se reescribe automáticamente",

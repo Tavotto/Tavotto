@@ -1041,7 +1041,8 @@
     "rewritePreviewTimeout": "Das Erstellen der Vorschau hat zu lange gedauert und wurde abgebrochen. Das Skript wurde nicht verändert; Sie können es erneut versuchen.",
     "rewriteApply": "Skript ändern",
     "scriptEditNotDurable": "{{script}} wurde geändert, der Datenträger hat das Schreiben aber nicht bestätigt (bei einem Stromausfall könnte die Änderung verloren gehen). Das Skript liegt jetzt in der geänderten Fassung vor; sichern Sie zur Sicherheit eine Kopie.",
-    "rewriteDone": "Die Datenpfade in „{{script}}“ wurden geändert; das Skript wird erneut ausgeführt. Sie können das Original unter Einstellungen → „Hilfe und Diagnose“ wiederherstellen.",
+    "rewriteDone": "Datenpfade in „{{script}}“ geändert; Skript wird erneut ausgeführt",
+    "rewriteDoneHint": "Original wiederherstellen: Einstellungen › Hilfe und Diagnose",
     "rewriteSkippedTitle": "Nicht geändert:",
     "rewriteSkip": {
       "fstring": "Der Pfad wird mit einem f-String gebildet und daher nicht automatisch geändert",

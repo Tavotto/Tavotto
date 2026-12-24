@@ -1428,7 +1428,7 @@ NORMAL_TOOLS = (
     "tavotto_suggest",
     "tavotto_run_settings",
     "tavotto_reference",
-    "tavotto_review",
+    "tavotto_review_link",
     "tavotto_journals",
 )
 
