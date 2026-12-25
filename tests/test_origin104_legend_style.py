@@ -4,8 +4,10 @@ from pathlib import Path
 
 import pytest
 
+from support.origin_http import read_origin_copy
 from tavotto.engine import opju, origintext
 from test_chart_native_api import _render, project as _native_project
+from test_origin_plot_visibility import _open, _view
 
 project = _native_project
 FIXTURES = Path(__file__).parent / "fixtures/origin"
@@ -97,3 +99,51 @@ def test_an_old_project_saved_again_by_10_4(project, monkeypatch, name, page, co
     else:
         for prop in ("fontsize", "labelspacing", "borderpad"):
             assert after["axes_0.legend", prop] == before["axes_0.legend", prop], prop
+
+
+@pytest.mark.parametrize(
+    ("sample", "page", "heights"),
+    [
+        ("origin104/default-groups", "GC", True),
+        ("origin104/default-groups", "GL", False),
+        ("refused/columns", "Plain", True),
+        ("markup/multiline-markup", "Italic", False),
+    ],
+)
+def test_a_chart_imported_before_the_10_4_metrics_can_still_be_saved(
+    project, monkeypatch, sample, page, heights
+):
+    # The stored panel keeps the former key height and caption font. Saving
+    # offers the native ones instead of refusing the panel as a different page.
+    client, _ = project
+    raw = (FIXTURES / f"{sample}.opju").read_bytes()
+    with monkeypatch.context() as former:
+        former.setattr(opju, "saved_with_104_styles", lambda *_: False)
+        panel = _open(client, raw, "former", page)
+    edit = dict(gid="axes_0.xlabel", prop="fontsize", value=17)
+    panel["patches"].append(edit)
+
+    def save():
+        view = _view(client, panel)
+        return view, client.post(
+            "/api/assets/origin-copy", json={**panel, "chart_revision": view["chart_revision"]}
+        )
+
+    _, offered = save()
+    assert offered.status_code == 409, offered.get_json()
+    assert offered.get_json()["code"] == "origin_copy_legend_layout", offered.get_json()
+    params = offered.get_json()["params"]
+    layouts = params.get("sample_layouts", {})
+    assert any("handle_height" in layout for layout in layouts.values()) is heights
+    for legend in panel["chart"]["binding"]["legend"]:
+        legend.update(layouts.get(legend["id"], {}))
+    panel["patches"].extend(params["patches"])
+    view, saved = save()
+    assert saved.status_code == 201, saved.get_json()
+    cold = _open(client, read_origin_copy(saved.get_json()), "copy", page)
+    assert _view(client, cold)["svg"] == view["svg"]
+    if any("anchor" in layout for layout in layouts.values()):
+        return  # A legend adopting a native corner stays where the panel showed it.
+    fresh = _open(client, raw, "fresh", page)
+    fresh["patches"].append(edit)
+    assert _view(client, fresh)["svg"] == view["svg"]

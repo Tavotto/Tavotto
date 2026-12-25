@@ -7902,6 +7902,17 @@ def legend_layout_upgrade(archived, displayed, defaults, *, metric_owners=(), sa
         for e in defaults
         if ".legend.texts_" in e["gid"] and e["prop"] == "text" and (e["gid"], "text") not in old
     )
+    # A caption that older readers left to the drawing library's own face now
+    # names the application font; the new widths also change the spacing.
+    named = {
+        e["gid"].partition(".texts_")[0]
+        for e in defaults
+        if ".legend.texts_" in e["gid"]
+        and e["prop"] == "fontfamily"
+        and e["value"] == origintext.INHERITED_FAMILY
+        and (e["gid"], "fontfamily") not in old
+    }
+    gids |= named
     dimensions = {"handlelength", "handletextpad", "labelspacing", "loc_frac"}
     sample_style = {
         "fontsize",
@@ -7925,7 +7936,7 @@ def legend_layout_upgrade(archived, displayed, defaults, *, metric_owners=(), sa
             (gid in gids and prop in dimensions)
             or (gid in metric_owners and prop == "loc_frac" and key in old)
             or (gid in sample_owners and prop in sample_style)
-            or (gid.partition(".texts_")[0] in sample_owners and prop == "fontfamily")
+            or (gid.partition(".texts_")[0] in named | set(sample_owners) and prop == "fontfamily")
         ):
             updates.append(edit)
     return updates
