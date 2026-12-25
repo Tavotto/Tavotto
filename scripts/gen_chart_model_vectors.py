@@ -3904,6 +3904,8 @@ def _annotations_cases(good, binding, upper_ticks):
         ("not-an-object", [], "chart_model_invalid"),
         ("unknown-key", dict(drawn, extra=1), "chart_model_invalid"),
         ("zero-pitch", dict(drawn, pitch=[0]), "chart_model_invalid"),
+        ("null-pitch", dict(drawn, pitch=None), "chart_model_invalid"),
+        ("number-pitch", dict(drawn, pitch=1.233), "chart_model_invalid"),
         ("no-follow", {k: v for k, v in drawn.items() if k != "follow"}, "chart_model_invalid"),
         ("named-ink", dict(drawn, color="red"), "chart_model_invalid"),
         ("flat-lines", dict(drawn, lines=[bold]), "chart_model_invalid"),

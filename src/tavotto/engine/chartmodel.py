@@ -3301,7 +3301,10 @@ def _validate_polar_axis(ax):
 def _validate_text_runs(runs):
     """Styles of the separately formatted runs of one editable page text."""
     _keys(runs, ("lines", "follow", "color", "pitch"), "page text runs")
-    for step in runs.get("pitch", []):
+    pitch = runs.get("pitch", [])
+    if not isinstance(pitch, list):
+        raise ChartModelError("chart_model_invalid", "page text line pitch must be a list")
+    for step in pitch:
         if _finite(step, "page text line pitch") <= 0:
             raise ChartModelError("chart_model_invalid", "invalid page text line pitch")
     if type(runs.get("follow")) is not bool or not _is_rgb(runs.get("color")):
