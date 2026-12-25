@@ -286,3 +286,9 @@ def _install() -> None:
             for table in (follow, fd, os.supports_dir_fd, os.supports_effective_ids):
                 if real in table:
                     table.add(wrapped)
+    # Python 3.10 的 `pathlib` 载入时就把 `os.stat` 存成了自己的一份，上面包的那层它看不见
+    accessor = getattr(sys.modules.get("pathlib"), "_NormalAccessor", None)
+    for name in _STAT_OS:
+        real = getattr(accessor, name, None)
+        if real is not None:
+            setattr(accessor, name, staticmethod(_watch(real)))
