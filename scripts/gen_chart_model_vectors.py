@@ -2889,6 +2889,19 @@ def _colour_scales_cases(binding):
     scaled = copy.deepcopy(radial)
     scaled["axes"][0]["polar"]["layer_scale"] = 0.77
     yield case("categorical-polar-bubbles-with-layer-scale", scaled, "ok", binding)
+    ringed = copy.deepcopy(scaled)
+    ringed["axes"][0]["polar"]["category_rim"] = dict(
+        visible=True, color="#808080", linewidth=0.5, length=4, major="out", minor=None
+    )
+    ringed["series"][0]["point_scale"]["size_key"]["stepped_leader"] = True
+    yield case("categorical-polar-rim-and-stepped-size-key", ringed, "ok", binding)
+    raised = copy.deepcopy(radial)
+    raised["axes"][0]["data_on_top"] = True
+    yield case("polar-data-on-top", raised, "ok", binding)
+    for name, value, verdict in (("data-on-top", True, "ok"), ("data-under", False, None)):
+        model = base_model()
+        model["axes"][0]["data_on_top"] = value
+        yield case("axes-" + name, model, verdict or "chart_model_invalid", binding)
     for name, change, error in (
         ("unbound-spokes", ("angular_category", "missing"), "chart_data_invalid"),
         ("numeric-rings", ("radial_category", "weight"), "chart_data_invalid"),
