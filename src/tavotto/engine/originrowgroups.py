@@ -101,13 +101,11 @@ def marker_profile(header):
 
 
 def grouped_marker_profile(header):
-    """成组实心符号带连线：组内第 9 号是实心五角星，另有四种仅分组可选的形状。"""
+    """成组实心符号带连线：组内第 9 号是实心五角星，不是单独曲线的星号线。"""
     pen = opju.symbol_thickness(header)
-    extra = ("<", ">", "h", "p", "*")
+    star = next(m for m in solid_markers() if m["shape"] == "*")
     return [m for m in marker_profile(header) if m["shape"] != "*"] + [
-        {**m, "width": m["width"] - pen, "height": m["height"] - pen}
-        for m in solid_markers()
-        if m["shape"] in extra
+        {**star, "width": star["width"] - pen, "height": star["height"] - pen}
     ]
 
 
