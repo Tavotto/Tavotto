@@ -2312,13 +2312,6 @@ def _scaffold_fragment(
         for group, marks in ax_cfg.get("tick_marks", {}).items():
             dimension, level = group.split("_")
             near, far = ("bottom", "top") if dimension in ("x", "z") else ("left", "right")
-            # A table of category rows rules its own rows; it carries no tick arms.
-            if (
-                dimension == "y"
-                and key in grouped_row_ticks
-                and chartlooks.applies("interval_rows")
-            ):
-                marks = dict(marks, near=False, far=False)
             style = {prop: marks[prop] for prop in ("width", "length", "color") if prop in marks}
             if style.get("color") == "spine":
                 host = axes[ax_cfg.get("right_y_of", key)]
