@@ -67,6 +67,7 @@ def test_the_released_files_are_present():
         "hidden_all_bars",
         "hidden_axes",
         "hidden_bar",
+        "hidden_first_bar_legend",
         "line_legend",
         "line_log",
     ]
