@@ -18,7 +18,7 @@ STYLES = ("star", "p")
 STARS = ((0.001, "***"), (0.01, "**"), (0.05, "*"))
 NOT_SIGNIFICANT = "ns"
 _MAX_NAME = 400
-_P = re.compile(r"(<?)\s*(\d*\.?\d+|\d+\.)(?:[eE]([+-]?\d{1,3}))?")
+_P = re.compile(r"(<?)\s*(\d+(?:\.\d*)?|\.\d+)(?:[eE]([+-]?\d{1,3}))?")
 
 
 def parse_p(text) -> str | None:
