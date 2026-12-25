@@ -226,6 +226,8 @@ def _results(raw, start, stop, version):
         bytes.fromhex("51111111") + v.to_bytes(2, "little") + b"\x01\x00" for v in saved
     ]:
         raise OriginFormatError("Unknown box settings")
+    if prefix[152] != version:
+        opju.note_resaved_layout("box settings")
     block, following = _packet(raw, at, stop)
     return prefix, originboxstorage.Results.read(block, at, following - 1)
 

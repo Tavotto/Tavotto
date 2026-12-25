@@ -86,6 +86,8 @@ def _theme(xml):
         if not stack:
             # Version 3 is what Origin 2027 writes; its nodes are the same.
             _check(tag == "OriginStorage" and attrs.get("OThemeVersion") in ("2", "3"))
+            if attrs["OThemeVersion"] == "3":
+                opju.note_resaved_layout("title theme")
             stack.append(None)
             return
         _check(tag == "e" and "NodeID" in attrs and len(stack) < 24)

@@ -1175,6 +1175,8 @@ def _compact_edge(version, mask, bits, values, start, end):
         level: (bit, 0, len(scalars.get(bit, b"")))
         for level, bit in (("major", 171), ("minor", 172))
     }
+    if version == b"\x0d\x04" and controls == {120}:
+        opju.note_resaved_layout("short axis record")
     return Edge(
         start,
         end,
@@ -1239,6 +1241,8 @@ def _properties(body, linestyles):
                 # A re-save keeps the compact stroke layout under version 13.
                 stroke = _edge_stroke(bits, mask, values, length_at, end)
                 if stroke is not None:
+                    if version == b"\x0d\x04":
+                        opju.note_resaved_layout("axis stroke")
                     strokes[dim, side] = stroke
                     continue
             if version == b"\x0a\x04":
@@ -1299,6 +1303,8 @@ def _properties(body, linestyles):
                         # A re-saved record keeps its older display block.
                         try:
                             display_end = _tick_display_end(bits, values, pos, b"\x0a\x04")
+                            if display_end is not None:
+                                opju.note_resaved_layout("tick display block")
                         except (opju.OriginFormatError, UnicodeDecodeError):
                             display_end = None
                     if display_end is not None:

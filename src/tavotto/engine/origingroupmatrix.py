@@ -90,6 +90,8 @@ def _ranges(raw, record):
         or struct.unpack_from("<I", group, 65)[0] != 3
     ):
         raise OriginFormatError("Unsupported virtual matrix worksheet selection")
+    if group[56] == 6:
+        opju.note_resaved_layout("matrix selection")
     ranges = []
     for i, role in enumerate(b"XYZ"):
         pos = 69 + i * stride

@@ -69,12 +69,7 @@ def point_lists(packet, version):
     frame, body = packet
     tag = opju.POINT_LISTS
     at = body.find(tag)
-    wanted = (version,) if isinstance(version, int) else tuple(version)
-    if (
-        at < 4
-        or body.find(tag, at + 1) >= 0
-        or opju.settings_child(body, at, (*wanted, 0x7C)) is None
-    ):
+    if at < 4 or body.find(tag, at + 1) >= 0 or opju.plot_settings_child(body, at, version) is None:
         raise opju.OriginFormatError("Unresolved native point colour lists")
     end = at + struct.unpack_from("<I", body, at - 4)[0]
     if not at + 16 <= end <= len(body):

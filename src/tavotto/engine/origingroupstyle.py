@@ -600,6 +600,7 @@ def _group_slots_with_mode(
     elif upgraded:
         if flags != 5:
             raise OriginFormatError("Unsupported native group editing mode")
+        opju.note_resaved_layout("group increment block")
         group_flags = 5
     elif count == 31 and line_styles is None:
         raise OriginFormatError("Unknown Origin increment list")

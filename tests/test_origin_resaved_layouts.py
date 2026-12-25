@@ -227,3 +227,27 @@ def test_a_resaved_box_settings_version(project, monkeypatch, version, readable)
 def test_a_resaved_group_trailer(name, trailer, known):
     blocks = b"".join(struct.pack("<I", len(b)) + b for b in (bytes(4), bytes(4), name))
     assert origingroupstyle._resaved_trailer(bytes(4) + blocks + trailer, 0) is known
+
+
+@pytest.mark.parametrize("saved", [0x5B, 0x7C])
+def test_only_the_resaved_settings_version_is_recorded(monkeypatch, saved):
+    monkeypatch.setattr(
+        opju,
+        "settings_child",
+        lambda body, stop, versions: (
+            (0, ()) if saved in ((versions,) if isinstance(versions, int) else versions) else None
+        ),
+    )
+    with opju.track_resaved_layouts() as seen:
+        assert opju.plot_settings_child(b"", 0, 0x5B) == (0, ())
+    assert bool(seen) == (saved == 0x7C)
+
+
+def test_a_page_read_from_a_resaved_layout_offers_no_write_back(project, monkeypatch):
+    client, _ = project
+    first = _import(client, "2Ys_StackedCol", "Graph3").get_json()["imported_chart"]
+    assert "origin_source" in first
+    _group_lists_replaced(monkeypatch)
+    response = _import(client, "2Ys_StackedCol", "Graph3")
+    assert response.status_code in (200, 201)
+    assert "origin_source" not in response.get_json()["imported_chart"]

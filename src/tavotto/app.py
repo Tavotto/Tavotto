@@ -3319,8 +3319,9 @@ def api_assets_import():
 
     requested_name = request.args.get("name", "")
     imported_chart = None
+    from_origin = False
     if data.startswith(b"CPYUA "):
-        from .engine import chartprofile, originchart, originlayers
+        from .engine import chartprofile, opju, originchart, originlayers
 
         selected = None
         try:
@@ -3332,10 +3333,11 @@ def api_assets_import():
                 if not page or not re.fullmatch(r"[1-9][0-9]{0,6}", number):
                     raise ValueError("Invalid graph layer selection")
                 view = originlayers.LayerView(page, int(number))
-            selected = originchart.select_page(original, page)
-            source, chart, edits, omissions, svg, _ = _origin_render(
-                original, None, view, selected=selected, suggest_layers=number is None
-            )
+            with opju.track_resaved_layouts() as resaved:
+                selected = originchart.select_page(original, page)
+                source, chart, edits, omissions, svg, _ = _origin_render(
+                    original, None, view, selected=selected, suggest_layers=number is None
+                )
             data = chartbundle.embed_chart(
                 svg,
                 source,
@@ -3358,12 +3360,16 @@ def api_assets_import():
                 "chart": chart,
                 "overrides": edits,
                 "omissions": omissions,
-                "origin_source": {
+            }
+            from_origin = True
+            # Without this reference the page offers no write-back: copies of
+            # re-saved layouts have not been checked in Origin yet.
+            if not resaved:
+                imported_chart["origin_source"] = {
                     "sha256": source_sha,
                     "page": page,
                     **({"layer": int(number)} if number is not None else {}),
-                },
-            }
+                }
             if requested_name.lower().endswith(".opju"):
                 stem = requested_name[:-5]
                 selected_page = f"{page} - L{number}" if number is not None else page
@@ -3475,7 +3481,7 @@ def api_assets_import():
                 dest = plan.reuse or root / plan.name
                 if plan.reuse is not None and not visible(dest):
                     continue  # Existing asset was hidden by another format with the same stem.
-                if imported_chart is not None and "origin_source" in imported_chart:
+                if from_origin:
                     # The panel must start with the immutable input it will use on
                     # autosave, even when a data-edit dialog is already open.
                     from .engine import documentassets
