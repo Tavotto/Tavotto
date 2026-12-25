@@ -473,7 +473,14 @@ def _texts(
             try:
                 color = opju.color(header, 51 if legacy_text else color_at)
             except OriginFormatError:
-                pass  # A whole-label colour escape can still own the displayed colour.
+                # A whole-label colour escape can still own the displayed colour.
+                # Automatic ink follows the label; any other unread colour may not.
+                if (
+                    header[color_at : color_at + 4] != opju.AUTO_COLOR
+                    and not hdr[40] & 16
+                    and "color" not in origintext.parse(text).style
+                ):
+                    raise
         font = opju.sparse(packet, 0, 8, minimum=6)
         if rotations is not None:
             rotations[name] = struct.unpack_from("<h", font, 2)[0] / 10 % 360
@@ -1113,7 +1120,8 @@ def _axis_format(
                 ink = opju.color(label, 362)
                 label_field("color", 362, "text_color")
             except OriginFormatError:
-                pass
+                if label[362:366] != opju.AUTO_COLOR and any(label_sides):
+                    raise
         result[axis] = (
             opju.uint16(label, 21),
             bool(near[38]),
@@ -4062,7 +4070,7 @@ def _read_layer(
             except (OriginFormatError, UnicodeDecodeError):
                 # An optional worksheet caption can have an unknown encoding
                 # while the numeric column and its physical ID remain readable.
-                pass
+                diagnostics.append("unresolved_caption")
             else:
                 info = {k: v for k, v in (("label", long_name), ("unit", units)) if v}
                 if comment and (spatial or waterfall and waterfall.source == "comment"):

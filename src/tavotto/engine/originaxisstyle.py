@@ -1292,18 +1292,22 @@ def _properties(body, linestyles):
                 if bit < display_stop:
                     continue
                 if bit == 91:
+                    unread = None
                     try:
                         display_end = _tick_display_end(bits, values, pos, version)
-                    except (opju.OriginFormatError, UnicodeDecodeError):
-                        display_end = None
+                    except (opju.OriginFormatError, UnicodeDecodeError) as error:
+                        display_end, unread = None, error
                     if display_end is None and version == b"\x0d\x04":
                         # A re-saved record keeps its older display block.
                         try:
                             display_end = _tick_display_end(bits, values, pos, b"\x0a\x04")
                             if display_end is not None:
                                 opju.note_resaved_layout("tick display block")
-                        except (opju.OriginFormatError, UnicodeDecodeError):
-                            display_end = None
+                        except (opju.OriginFormatError, UnicodeDecodeError) as error:
+                            display_end, unread = None, error
+                    if display_end is None and unread is not None:
+                        # Without it the axis would be drawn with other ticks.
+                        raise opju.OriginFormatError("Unresolved tick label display") from unread
                     if display_end is not None:
                         display_end, named, label_row = display_end
                         scalars[bit] = bytes(values[pos:display_end])
@@ -1400,7 +1404,7 @@ def _scale_breaks(packet):
             elif bit in (88, 135, 136, 143, 160, 161):
                 _, pos = opju.varint(packet, pos)
             else:
-                return ()
+                raise opju.OriginFormatError("Unresolved axis break")
         count, pos = opju.varint(packet, pos)
         for _ in range(count):
             size, pos = opju.varint(packet, pos)
@@ -1408,14 +1412,14 @@ def _scale_breaks(packet):
             pos += size
             fields = opju.property_bits(opju.property_mask(row) or b"")
             if len(row) != size or row[:2] != packet[:2] or fields[:2] != (19, 20):
-                return ()
+                raise opju.OriginFormatError("Unresolved axis break")
             start = 3 + row[2]
             if 23 in fields or 25 in fields:
                 _, start = opju.varint(row, start)
             low, start = opju.decode_number(row, start + 1, row[start])
             high, stop = opju.decode_number(row, start + 1, row[start])
             if not math.isfinite(low) or not math.isfinite(high) or low == high:
-                return ()
+                raise opju.OriginFormatError("Unresolved axis break")
             # Only the automatic layout has no location, independent tick
             # policy or extra style flags. Preserve other entries as omissions.
             automatic = fields == (19, 20, 121, 122, 126, 165, 167, 176, 192) and row[

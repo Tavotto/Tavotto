@@ -123,20 +123,18 @@ def read(raw, curves, locations, stop, texts, text_locations, *, pen_heads=None)
         return None
     legend = None
     spans = []
-    try:
-        if "Legend" in texts:
-            originlegend.read(texts["Legend"][0])
-            legend = text_locations["Legend"][0]
-        for start, end in locations:
-            frame = opju.record_frame(raw, start)
-            if not frame:
-                return None
-            first, after = frame
-            if after != end or (spans and spans[-1][1] != first):
-                return None
-            spans.append((first, _end(raw, after, stop)))
-    except opju.OriginFormatError:
-        return None
+    # A record that cannot be read leaves the drawing order unknown: refuse.
+    if "Legend" in texts:
+        originlegend.read(texts["Legend"][0])
+        legend = text_locations["Legend"][0]
+    for start, end in locations:
+        frame = opju.record_frame(raw, start)
+        if not frame:
+            return None
+        first, after = frame
+        if after != end or (spans and spans[-1][1] != first):
+            return None
+        spans.append((first, _end(raw, after, stop)))
     by_id = {key: index for index, key in enumerate(sorted(ids), 1)}
     numbers = tuple(by_id[key] for key in ids)
     groups = []

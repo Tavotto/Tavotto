@@ -223,7 +223,9 @@ def _rewrite_text(
                 try:
                     preview = origintext.parse(caption)
                 except OriginFormatError:
-                    pass
+                    if not preview:
+                        # Writing plain words here would drop unread styling.
+                        raise
             if preview and (preview.percentages or preview.style):
                 value = origintext.formatted(value.decode(), preview.style, preview.percentages)
         text[left:right] = value
