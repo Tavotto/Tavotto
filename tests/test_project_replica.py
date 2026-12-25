@@ -81,7 +81,9 @@ def test_a_source_that_changes_while_copying_means_no_replica(project, monkeypat
 
     def copy_then_edit(src, dst, **kw):
         real(src, dst, **kw)
-        (project / "sub" / "data.csv").write_text("edited meanwhile", encoding="utf-8")
+        # 只在它自己拷完之后改：别的线程还在拷它时，Windows 不让写
+        if os.path.basename(src) == "data.csv":
+            (project / "sub" / "data.csv").write_text("edited meanwhile", encoding="utf-8")
 
     monkeypatch.setattr(pr.shutil, "copy2", copy_then_edit)
     _refused(project, pr.REASON_CHANGED)
