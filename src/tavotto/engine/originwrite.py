@@ -1018,6 +1018,55 @@ def viewport_bounds(page_size, value):
     return bounds
 
 
+def _stored_points(field, value):
+    """``value`` as a fine point field reads it back, through the writer's own encoding.
+
+    Whole-point sizes are left alone: half a point is a visible change to confirm.
+    """
+    _, offset, encoding = field
+    encoding = encoding.removeprefix("shared_")
+    scale = 1
+    if encoding == "scaled_points":
+        _, scale, encoding = offset
+    if encoding not in ("points", "tenth_points"):
+        return value
+    stored = int.from_bytes(_encode(encoding, value / scale, None), "little")
+    return stored / _POINT_UNITS[encoding] * scale
+
+
+def snapped_to_native(fields, gid_roles, replayed, overrides):
+    """``overrides`` moved onto the project's integer grids, or None if nothing moves.
+
+    A plot area takes the reopened position only while every edge stays within one
+    page unit of the request; the reader derives some frames from the layer box.
+    """
+    out, moved = [], False
+    for patch in overrides:
+        gid = patch["gid"]
+        field = fields.get((gid, patch["prop"])) or fields.get((gid_roles.get(gid), patch["prop"]))
+        value = patch["value"]
+        # A layer with its own height ratio (ternary) keeps the confirmation.
+        if field and field[2] == "viewport" and len(field[1]) == 2 and gid in replayed:
+            page_width, page_height = field[1]
+
+            def edges(box):
+                left, bottom, width, tall = box
+                return (
+                    left * page_width,
+                    bottom * page_height,
+                    (left + width) * page_width,
+                    (bottom + tall) * page_height,
+                )
+
+            if all(abs(a - b) <= 1 for a, b in zip(edges(value), edges(replayed[gid]))):
+                value = replayed[gid]
+        elif field and type(value) in (int, float):
+            value = _stored_points(field, value)
+        moved = moved or value != patch["value"]
+        out.append({**patch, "value": value})
+    return out if moved else None
+
+
 def _write_viewport(packet, page_size, value, *, resize):
     """Store both words of each edge in native page units."""
     bounds = viewport_bounds(page_size, value)

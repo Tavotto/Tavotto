@@ -2568,3 +2568,118 @@ def test_origin_copy_switches_each_edges_line_and_marks_apart(project, side, lin
     _, reopened = import_origin_page(client, "saved.opju", read_origin_copy(response.get_json()))
     hidden = reopened["chart"]["model"]["axes"][0].get("hidden_axis_lines", [])
     assert hidden == ([] if line else [side])
+
+
+def test_origin_copy_writes_a_line_width_that_rounds_on_the_page_scale(project):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/waterfallcolorfill.opju").read_bytes()
+    file, page = import_origin_page(client, "fall.opju", raw)
+    edits = [
+        *page["overrides"],
+        *(dict(gid=f"axes_0.collections_{n}", prop="linewidth", value=2.0) for n in (1, 3, 5)),
+    ]
+    hot = _render(client, page["chart"], edits, file=file)
+    response = post_origin_copy(client, file, page, chart=page["chart"], patches=edits, render=hot)
+    assert response.status_code == 201, response.get_json()
+
+
+def _plot_areas(manifest):
+    return {
+        el["gid"]: field["value"]
+        for el in manifest["elements"]
+        for field in el["editable"]
+        if field["prop"] == "position" and el["gid"].startswith("axes_")
+    }
+
+
+def test_origin_copy_moves_the_plot_area_without_asking_about_page_grid_rounding(project):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/ColumnLine.opju").read_bytes()
+    file, page = import_origin_page(client, "move.opju", raw)
+    wanted = [0.2246, 0.2425, 0.6024, 0.5623]
+    edits = [*page["overrides"], dict(gid="axes_0", prop="position", value=wanted)]
+    hot = _render(client, page["chart"], edits, file=file)
+    response = post_origin_copy(client, file, page, chart=page["chart"], patches=edits, render=hot)
+    assert response.status_code == 201, response.get_json()
+    other, moved = import_origin_page(client, "moved.opju", read_origin_copy(response.get_json()))
+    cold = _render(client, moved["chart"], moved["overrides"], file=other)
+    # 页面单位约 1/600 英寸，重开后的位置最多差半格
+    assert _plot_areas(cold["manifest"])["axes_0"] == pytest.approx(wanted, abs=2e-4)
+
+
+def test_origin_copy_moves_one_plot_area_and_leaves_the_others(project):
+    client, _ = project
+    gid = "axes_1"
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/XXXYPlanels.opju").read_bytes()
+    file, page = import_origin_page(client, "areas.opju", raw)
+    before = _plot_areas(_render(client, page["chart"], page["overrides"], file=file)["manifest"])
+    left, bottom, width, height = before[gid]
+    wanted = [left + 0.0131, bottom + 0.0117, width * 0.9, height * 0.9]
+    edits = [*page["overrides"], dict(gid=gid, prop="position", value=wanted)]
+    hot = _render(client, page["chart"], edits, file=file)
+    response = post_origin_copy(client, file, page, chart=page["chart"], patches=edits, render=hot)
+    assert response.status_code == 201, response.get_json()
+    other, moved = import_origin_page(client, "back.opju", read_origin_copy(response.get_json()))
+    after = _plot_areas(_render(client, moved["chart"], moved["overrides"], file=other)["manifest"])
+    assert after[gid] == pytest.approx(wanted, abs=3e-4)
+    for name, area in before.items():
+        if name != gid:
+            assert after[name] == pytest.approx(area, abs=2e-4)
+
+
+def test_origin_rounding_stops_at_one_page_unit_and_one_point_step():
+    fields = {
+        ("axes_0", "position"): (None, (1000, 1000), "viewport"),
+        ("axes_0.lines_0", "linewidth"): (None, 21, "points"),
+        ("axes_0.lines_0", "color"): (None, 0, "color"),
+    }
+    replayed = {"axes_0": [0.2, 0.2, 0.5, 0.5]}
+    near = dict(gid="axes_0", prop="position", value=[0.2004, 0.2, 0.5, 0.5])
+    far = dict(near, value=[0.2016, 0.2, 0.5, 0.5])
+    width = dict(gid="axes_0.lines_0", prop="linewidth", value=1.2345)
+    ink = dict(gid="axes_0.lines_0", prop="color", value="#123456")
+    assert originwrite.snapped_to_native(fields, {}, replayed, [far, ink]) is None
+    out = originwrite.snapped_to_native(fields, {}, replayed, [near, width, ink])
+    assert [p["value"] for p in out] == [replayed["axes_0"], pytest.approx(1.234), "#123456"]
+
+
+def test_origin_copy_snapping_a_line_width_does_not_excuse_another_wrong_value(
+    project, monkeypatch
+):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/waterfallcolorfill.opju").read_bytes()
+    file, page = import_origin_page(client, "fall.opju", raw)
+    edits = [
+        *page["overrides"],
+        *(dict(gid=f"axes_0.collections_{n}", prop="linewidth", value=2.0) for n in (1, 3, 5)),
+        dict(gid="axes_0", prop="spine_color", value="#336699"),
+    ]
+    hot = _render(client, page["chart"], edits, file=file)
+    encode = originwrite._encode
+
+    def wrong_color(encoding, value, original):
+        if encoding == "color":
+            value = "#993366"
+        return encode(encoding, value, original)
+
+    monkeypatch.setattr(originwrite, "_encode", wrong_color)
+    response = post_origin_copy(client, file, page, chart=page["chart"], patches=edits, render=hot)
+    assert response.status_code == 409, response.get_json()
+
+
+@pytest.mark.parametrize(
+    ("gid", "prop", "value"),
+    [
+        ("axes_0.lines_0", "markersize", 13.713),
+        ("axes_0.xticks", "length", 10.973),
+        ("axes_0.errorbar_2", "capsize", 10.973),
+    ],
+)
+def test_origin_copy_writes_sizes_that_round_to_the_stored_unit(project, gid, prop, value):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/ColumnLine.opju").read_bytes()
+    file, page = import_origin_page(client, "sizes.opju", raw)
+    edits = [*page["overrides"], dict(gid=gid, prop=prop, value=value)]
+    hot = _render(client, page["chart"], edits, file=file)
+    response = post_origin_copy(client, file, page, chart=page["chart"], patches=edits, render=hot)
+    assert response.status_code == 201, response.get_json()
