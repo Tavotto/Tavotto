@@ -36,7 +36,7 @@ import { runExclusive } from '@/lib/dataCommitQueue'
 import { isCommitInProgress, pollCommit } from '@/lib/dataCommitPoll'
 import { currentProjectId } from '@/lib/session'
 import { candidateIdentity, candidatesFromResponse, sameDrawing, groupLevelsFromResponse, headerRowFromResponse, mixedFromResponse, rolesFromResponse, sourcesFromResponse, unitsRowFromResponse, type Candidate, type GroupSource, type ColumnRoles, type MixedColumn, type ThumbState } from '@/lib/dataFigureAdapter'
-import { MERGE_FAILURE_CODES, fileRows, hasNumericColumn, headerKey, headerRowsFor, isStaleProposeCode, sameTable, tableKey, type CellMode, type TableRef } from '@/lib/dataFigure'
+import { MERGE_FAILURE_CODES, fileRows, hasNumericColumn, headerKey, headerKeyPath, headerRowsFor, isStaleProposeCode, mergeTablesFor, sameTable, tableKey, type CellMode, type TableRef } from '@/lib/dataFigure'
 import { SUGGEST_KEYS, diffSuggestion, patchOf, suggestionFrom, type Suggestion, type SuggestionDiff } from '@/lib/dataUnderstanding'
 import { fontRangeOf, sameDraftBinding } from '@/lib/dataFigureSpec'
 import { makeOrigin } from '@/lib/dataFigureOrigin'
@@ -780,7 +780,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
    */
   function forgetLinkedFolder(queued = false): void {
     const touches = (refs: readonly TableRef[]) => refs.some((r) => isLinkedDataPath(r.path))
-    const own = <T,>(m: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(m).filter(([p]) => !isLinkedDataPath(p)))
+    const own = (m: Record<string, number>) => Object.fromEntries(Object.entries(m).filter(([k]) => !isLinkedDataPath(headerKeyPath(k))))
     /** `overviewKey` = `[path, sheet]` 的 JSON + 表头行：按 JSON 里的路径前缀认 */
     const linkedKey = (k: string) => k.startsWith(`["${DATA_LINK_MOUNT}/`)
     for (const e of [...kept]) if (touches(e.refs)) dropKept(e)
@@ -984,7 +984,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       if (!ok) set((st) => ({ answers: Object.fromEntries(Object.entries(st.answers).filter(([k]) => k !== 'group_keep')) }))
     }
     const answers = get().answers
-    const headers = headerRowsFor(group ?? [sel], get().headerRows)
+    const headers = headerRowsFor(group ? [] : [sel], get().headerRows)
     let res
     const rid = newRid()
     set({ readRid: rid })
@@ -995,7 +995,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
           ...(prepared
             ? { prepared }
             : group
-              ? { tables: group.map((r) => ({ path: r.path, ...(r.sheet == null ? {} : { sheet: r.sheet }) })) }
+              ? { tables: mergeTablesFor(group, get().headerRows) }
               : { table: sel.path, ...(sel.sheet == null ? {} : { sheet: sel.sheet }), ...(sel.region ? { region: sel.region } : {}) }),
           render: 'lazy',
           ...(get().userText ? { user_text: get().userText! } : {}),

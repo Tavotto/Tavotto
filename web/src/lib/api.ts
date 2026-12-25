@@ -8697,7 +8697,7 @@ export interface AiDataProposeBody {
   /** 只读这张工作表里的一块（`"D1:H80"`） */
   region?: string
   /** 合画一张：≥ 2 份表（每份文件是一组），与 `table` / `sheet` 二选一；其余字段同单份。几份列名不一致回 400 `tables_columns_differ`，份数超上限（最多 8 份）回 400 `tables_limit_exceeded` */
-  tables?: { path: string; sheet?: string }[]
+  tables?: { path: string; sheet?: string; header_row?: number }[]
   answers?: Record<string, unknown>
   header_rows?: Record<string, number>
   client_request_id?: string
@@ -11320,7 +11320,7 @@ export const isStalePrepare = (e: unknown) =>
 export interface DiagDataContext {
   table?: string
   sheet?: string
-  tables?: { path: string; sheet?: string }[]
+  tables?: { path: string; sheet?: string; header_row?: number }[]
   prepared?: string
 }
 
