@@ -20,7 +20,8 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 export function rowPath(r: SubmissionCheckRequirement): string {
   const o = r.origin
   if (o.catalog === 'v1') return str(o.path)
-  const subject = str(o.subject) || 'requirement'
+  // 来源里 `figure_format` 与 `file_format` 说的是同一件事，名字用同一个词
+  const subject = str(o.subject) === 'figure_format' ? 'file_format' : str(o.subject) || 'requirement'
   return r.unit ? `v2.${subject}_${r.unit}` : `v2.${subject}`
 }
 

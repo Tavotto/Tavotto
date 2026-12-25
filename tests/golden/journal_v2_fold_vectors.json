@@ -34,6 +34,11 @@
    },
    "expected": {
     "confirm": [],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {
      "min_raster_dpi": {
       "anchor": "#:~:text=Quote",
@@ -108,6 +113,11 @@
       "value": 300
      }
     ],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {},
     "sources": {}
    },
@@ -160,6 +170,11 @@
       "value": 600
      }
     ],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {},
     "sources": {}
    },
@@ -209,6 +224,11 @@
       "value": 300
      }
     ],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {},
     "sources": {}
    },
@@ -287,6 +307,11 @@
       "value": 600
      }
     ],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {},
     "sources": {}
    },
@@ -330,6 +355,11 @@
    },
    "expected": {
     "confirm": [],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {
      "min_raster_dpi": {
       "fact_id": "a",
@@ -380,6 +410,11 @@
    },
    "expected": {
     "confirm": [],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {
      "font_family.latin_accepted": {
       "fact_id": "a",
@@ -454,6 +489,11 @@
       ]
      }
     ],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {},
     "sources": {}
    },
@@ -485,6 +525,11 @@
    },
    "expected": {
     "confirm": [],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {
      "min_line_width_pt": {
       "fact_id": "a",
@@ -552,6 +597,11 @@
       "value": 2
      }
     ],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {},
     "sources": {}
    },
@@ -601,6 +651,11 @@
       "value": 2
      }
     ],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {},
     "sources": {}
    },
@@ -632,6 +687,11 @@
    },
    "expected": {
     "confirm": [],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {
      "min_line_width_pt": {
       "fact_id": "a",
@@ -692,6 +752,11 @@
    },
    "expected": {
     "confirm": [],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {},
     "sources": {}
    },
@@ -723,6 +788,11 @@
    },
    "expected": {
     "confirm": [],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {},
     "sources": {}
    },
@@ -754,6 +824,11 @@
    },
    "expected": {
     "confirm": [],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {
      "min_raster_dpi": {
       "fact_id": "a",
@@ -802,6 +877,11 @@
    },
    "expected": {
     "confirm": [],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {
      "min_raster_dpi": {
       "fact_id": "a",
@@ -850,6 +930,11 @@
    },
    "expected": {
     "confirm": [],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {
      "min_raster_dpi": {
       "fact_id": "a",
@@ -917,6 +1002,11 @@
       "value": 4
      }
     ],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {},
     "sources": {}
    },
@@ -948,6 +1038,11 @@
    },
    "expected": {
     "confirm": [],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {
      "min_raster_dpi": {
       "fact_id": "a",
@@ -1054,6 +1149,14 @@
       ]
      }
     ],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": [
+      "eps",
+      "tiff"
+     ]
+    },
     "rules": {},
     "sources": {}
    },
@@ -1135,6 +1238,11 @@
       "value": 8
      }
     ],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {},
     "sources": {}
    },
@@ -1199,6 +1307,11 @@
    },
    "expected": {
     "confirm": [],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {
      "min_raster_dpi_combination": {
       "fact_id": "c",
@@ -1274,6 +1387,11 @@
    },
    "expected": {
     "confirm": [],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {
      "min_raster_dpi_line_art": {
       "fact_id": "a",
@@ -1330,6 +1448,11 @@
    },
    "expected": {
     "confirm": [],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {},
     "sources": {}
    },
@@ -1366,6 +1489,11 @@
    },
    "expected": {
     "confirm": [],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {},
     "sources": {}
    },
@@ -1450,6 +1578,11 @@
       "value": 300
      }
     ],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {},
     "sources": {}
    },
@@ -1549,6 +1682,11 @@
       "value": 1200
      }
     ],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {
      "min_raster_dpi_photo": {
       "fact_id": "c",
@@ -1655,6 +1793,11 @@
       "value": 1000
      }
     ],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {},
     "sources": {}
    },
@@ -1709,6 +1852,11 @@
    },
    "expected": {
     "confirm": [],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {
      "min_raster_dpi_line_art": {
       "fact_id": "a",
@@ -1779,6 +1927,11 @@
       "value": 600
      }
     ],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {},
     "sources": {}
    },
@@ -1832,6 +1985,11 @@
       "value": 600
      }
     ],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {},
     "sources": {}
    },
@@ -1884,6 +2042,11 @@
       "value": 600
      }
     ],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {},
     "sources": {}
    },
@@ -1937,6 +2100,11 @@
       "value": 600
      }
     ],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {},
     "sources": {}
    },
@@ -1995,6 +2163,11 @@
       "value": 600
      }
     ],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {},
     "sources": {}
    },
@@ -2041,6 +2214,11 @@
    },
    "expected": {
     "confirm": [],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {
      "min_raster_dpi": {
       "fact_id": "a",
@@ -2131,6 +2309,11 @@
    },
    "expected": {
     "confirm": [],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {},
     "sources": {}
    },
@@ -2180,6 +2363,11 @@
    },
    "expected": {
     "confirm": [],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {
      "widths_mm.double": {
       "fact_id": "b",
@@ -2259,6 +2447,11 @@
       "value": 88.9
      }
     ],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {},
     "sources": {}
    },
@@ -2312,6 +2505,11 @@
       "value": 85
      }
     ],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {},
     "sources": {}
    },
@@ -2364,6 +2562,11 @@
       "value": 120
      }
     ],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {},
     "sources": {}
    },
@@ -2416,6 +2619,11 @@
       "value": 182
      }
     ],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {},
     "sources": {}
    },
@@ -2452,6 +2660,11 @@
    },
    "expected": {
     "confirm": [],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {
      "min_effective_font_size_pt": {
       "fact_id": "a",
@@ -2506,6 +2719,11 @@
    },
    "expected": {
     "confirm": [],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {},
     "sources": {}
    },
@@ -2542,6 +2760,11 @@
    },
    "expected": {
     "confirm": [],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {},
     "sources": {}
    },
@@ -2600,6 +2823,11 @@
       "value": 88.9
      }
     ],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {},
     "sources": {}
    },
@@ -2649,6 +2877,11 @@
    },
    "expected": {
     "confirm": [],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {
      "widths_mm.double": {
       "fact_id": "a",
@@ -2715,6 +2948,11 @@
    },
    "expected": {
     "confirm": [],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {
      "widths_mm.double": {
       "fact_id": "a",
@@ -2762,27 +3000,32 @@
     }
    },
    "expected": {
-    "rules": {},
-    "sources": {},
     "confirm": [
      {
-      "id": "a",
-      "subject": "width",
-      "relation": "eq",
-      "value": 8.5,
-      "unit": "cm",
       "condition": "",
+      "id": "a",
       "quote": "Quote a",
-      "strength": "unspecified",
-      "stage": "any",
+      "relation": "eq",
       "source": {
-       "url": "https://example.invalid/guide",
+       "coverage": "journal_specific",
        "kind": "html",
        "retrieved": "2026-11-15",
-       "coverage": "journal_specific"
-      }
+       "url": "https://example.invalid/guide"
+      },
+      "stage": "any",
+      "strength": "unspecified",
+      "subject": "width",
+      "unit": "cm",
+      "value": 8.5
      }
-    ]
+    ],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
+    "rules": {},
+    "sources": {}
    },
    "id": "width-cm-without-column-confirms"
   },
@@ -2815,6 +3058,11 @@
    },
    "expected": {
     "confirm": [],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
     "rules": {
      "min_raster_dpi_line_art": {
       "fact_id": "a",
@@ -2836,6 +3084,519 @@
     }
    },
    "id": "kind-unspecified-strength-folds"
+  },
+  {
+   "bundle": {
+    "facts": [
+     {
+      "anchor": "#:~:text=Quote",
+      "id": "a",
+      "mark": "Quote",
+      "origin": "journal",
+      "quote": "Quote a",
+      "relation": "in",
+      "snapshot": {
+       "file": "snapshots/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+       "height": 10,
+       "width": 10
+      },
+      "source": "s1",
+      "stage": "unknown",
+      "strength": "preferred",
+      "subject": "file_format",
+      "unit": null,
+      "value": [
+       "TIFF",
+       "JPEG"
+      ]
+     },
+     {
+      "anchor": "#:~:text=Quote",
+      "id": "b",
+      "mark": "Quote",
+      "origin": "journal",
+      "quote": "Quote b",
+      "relation": "in",
+      "snapshot": {
+       "file": "snapshots/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+       "height": 10,
+       "width": 10
+      },
+      "source": "s1",
+      "stage": "unknown",
+      "strength": "permitted",
+      "subject": "file_format",
+      "unit": null,
+      "value": [
+       "Encapsulated PostScript",
+       ".pdf"
+      ]
+     },
+     {
+      "anchor": "#:~:text=Quote",
+      "id": "c",
+      "mark": "Quote",
+      "origin": "journal",
+      "quote": "Quote c",
+      "relation": "in",
+      "snapshot": {
+       "file": "snapshots/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+       "height": 10,
+       "width": 10
+      },
+      "source": "s1",
+      "stage": "unknown",
+      "strength": "example",
+      "subject": "file_format",
+      "unit": null,
+      "value": [
+       "PNG"
+      ]
+     }
+    ],
+    "sources": {
+     "s1": {
+      "kind": "html",
+      "retrieved": "2026-12-25",
+      "url": "https://example.invalid/guide"
+     }
+    }
+   },
+   "expected": {
+    "confirm": [
+     {
+      "anchor": "#:~:text=Quote",
+      "condition": "",
+      "id": "a",
+      "mark": "Quote",
+      "quote": "Quote a",
+      "relation": "in",
+      "snapshot": {
+       "file": "snapshots/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+       "height": 10,
+       "width": 10
+      },
+      "source": {
+       "coverage": "journal_specific",
+       "kind": "html",
+       "retrieved": "2026-12-25",
+       "url": "https://example.invalid/guide"
+      },
+      "stage": "any",
+      "strength": "preferred",
+      "subject": "file_format",
+      "unit": null,
+      "value": [
+       "TIFF",
+       "JPEG"
+      ]
+     }
+    ],
+    "formats": {
+     "any": false,
+     "listed": [
+      "pdf",
+      "eps",
+      "tiff"
+     ],
+     "partial": []
+    },
+    "rules": {},
+    "sources": {}
+   },
+   "id": "formats-union-of-every-strength-that-lists"
+  },
+  {
+   "bundle": {
+    "facts": [
+     {
+      "anchor": "#:~:text=Quote",
+      "id": "a",
+      "mark": "Quote",
+      "origin": "journal",
+      "quote": "Quote a",
+      "relation": "in",
+      "snapshot": {
+       "file": "snapshots/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+       "height": 10,
+       "width": 10
+      },
+      "source": "s1",
+      "stage": "unknown",
+      "strength": "recommended",
+      "subject": "file_format",
+      "unit": null,
+      "value": [
+       "TIFF"
+      ]
+     },
+     {
+      "anchor": "#:~:text=Quote",
+      "conditions": {
+       "artifact_type": "line art"
+      },
+      "id": "b",
+      "mark": "Quote",
+      "origin": "journal",
+      "quote": "Quote b",
+      "relation": "in",
+      "snapshot": {
+       "file": "snapshots/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+       "height": 10,
+       "width": 10
+      },
+      "source": "s1",
+      "stage": "unknown",
+      "strength": "required",
+      "subject": "figure_format",
+      "unit": null,
+      "value": [
+       "EPS (.eps)",
+       "TIF/TIFF (.tif/.tiff)"
+      ]
+     }
+    ],
+    "sources": {
+     "s1": {
+      "kind": "html",
+      "retrieved": "2026-12-25",
+      "url": "https://example.invalid/guide"
+     }
+    }
+   },
+   "expected": {
+    "confirm": [
+     {
+      "anchor": "#:~:text=Quote",
+      "condition": "",
+      "id": "a",
+      "mark": "Quote",
+      "quote": "Quote a",
+      "relation": "in",
+      "snapshot": {
+       "file": "snapshots/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+       "height": 10,
+       "width": 10
+      },
+      "source": {
+       "coverage": "journal_specific",
+       "kind": "html",
+       "retrieved": "2026-12-25",
+       "url": "https://example.invalid/guide"
+      },
+      "stage": "any",
+      "strength": "recommended",
+      "subject": "file_format",
+      "unit": null,
+      "value": [
+       "TIFF"
+      ]
+     }
+    ],
+    "formats": {
+     "any": false,
+     "listed": [
+      "tiff"
+     ],
+     "partial": [
+      "eps"
+     ]
+    },
+    "rules": {},
+    "sources": {}
+   },
+   "id": "formats-conditional-lists-are-partial"
+  },
+  {
+   "bundle": {
+    "facts": [
+     {
+      "anchor": "#:~:text=Quote",
+      "conditions": {
+       "artifact_type": "graphical abstract"
+      },
+      "id": "a",
+      "mark": "Quote",
+      "origin": "journal",
+      "quote": "Quote a",
+      "relation": "in",
+      "snapshot": {
+       "file": "snapshots/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+       "height": 10,
+       "width": 10
+      },
+      "source": "s1",
+      "stage": "unknown",
+      "strength": "preferred",
+      "subject": "file_format",
+      "unit": null,
+      "value": [
+       "PNG"
+      ]
+     },
+     {
+      "anchor": "#:~:text=Quote",
+      "conditions": {
+       "artifact_type": "figures and tables"
+      },
+      "id": "b",
+      "mark": "Quote",
+      "origin": "journal",
+      "quote": "Quote b",
+      "relation": "in",
+      "snapshot": {
+       "file": "snapshots/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+       "height": 10,
+       "width": 10
+      },
+      "source": "s1",
+      "stage": "unknown",
+      "strength": "preferred",
+      "subject": "file_format",
+      "unit": null,
+      "value": [
+       "EPS"
+      ]
+     }
+    ],
+    "sources": {
+     "s1": {
+      "kind": "html",
+      "retrieved": "2026-12-25",
+      "url": "https://example.invalid/guide"
+     }
+    }
+   },
+   "expected": {
+    "confirm": [
+     {
+      "anchor": "#:~:text=Quote",
+      "condition": "",
+      "id": "a",
+      "mark": "Quote",
+      "quote": "Quote a",
+      "relation": "in",
+      "snapshot": {
+       "file": "snapshots/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+       "height": 10,
+       "width": 10
+      },
+      "source": {
+       "coverage": "journal_specific",
+       "kind": "html",
+       "retrieved": "2026-12-25",
+       "url": "https://example.invalid/guide"
+      },
+      "stage": "any",
+      "strength": "preferred",
+      "subject": "file_format",
+      "unit": null,
+      "value": [
+       "PNG"
+      ]
+     },
+     {
+      "anchor": "#:~:text=Quote",
+      "condition": "",
+      "id": "b",
+      "mark": "Quote",
+      "quote": "Quote b",
+      "relation": "in",
+      "snapshot": {
+       "file": "snapshots/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+       "height": 10,
+       "width": 10
+      },
+      "source": {
+       "coverage": "journal_specific",
+       "kind": "html",
+       "retrieved": "2026-12-25",
+       "url": "https://example.invalid/guide"
+      },
+      "stage": "any",
+      "strength": "preferred",
+      "subject": "file_format",
+      "unit": null,
+      "value": [
+       "EPS"
+      ]
+     }
+    ],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": [
+      "eps"
+     ]
+    },
+    "rules": {},
+    "sources": {}
+   },
+   "id": "formats-of-non-figures-are-ignored"
+  },
+  {
+   "bundle": {
+    "facts": [
+     {
+      "anchor": "#:~:text=Quote",
+      "conditions": {
+       "artifact_type": "line art"
+      },
+      "id": "a",
+      "mark": "Quote",
+      "origin": "journal",
+      "quote": "Any standard file type.",
+      "relation": "text",
+      "snapshot": {
+       "file": "snapshots/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+       "height": 10,
+       "width": 10
+      },
+      "source": "s1",
+      "stage": "unknown",
+      "strength": "unspecified",
+      "subject": "file_format",
+      "unit": null,
+      "value": "Any standard file type."
+     },
+     {
+      "anchor": "#:~:text=Quote",
+      "conditions": {
+       "artifact_type": "line art"
+      },
+      "id": "b",
+      "mark": "Quote",
+      "origin": "journal",
+      "quote": "Quote b",
+      "relation": "in",
+      "snapshot": {
+       "file": "snapshots/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+       "height": 10,
+       "width": 10
+      },
+      "source": "s1",
+      "stage": "unknown",
+      "strength": "unspecified",
+      "subject": "file_format",
+      "unit": null,
+      "value": [
+       "PDF"
+      ]
+     }
+    ],
+    "sources": {
+     "s1": {
+      "kind": "html",
+      "retrieved": "2026-12-25",
+      "url": "https://example.invalid/guide"
+     }
+    }
+   },
+   "expected": {
+    "confirm": [
+     {
+      "anchor": "#:~:text=Quote",
+      "condition": "",
+      "id": "b",
+      "mark": "Quote",
+      "quote": "Quote b",
+      "relation": "in",
+      "snapshot": {
+       "file": "snapshots/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+       "height": 10,
+       "width": 10
+      },
+      "source": {
+       "coverage": "journal_specific",
+       "kind": "html",
+       "retrieved": "2026-12-25",
+       "url": "https://example.invalid/guide"
+      },
+      "stage": "any",
+      "strength": "unspecified",
+      "subject": "file_format",
+      "unit": null,
+      "value": [
+       "PDF"
+      ]
+     }
+    ],
+    "formats": {
+     "any": true,
+     "listed": [],
+     "partial": [
+      "pdf"
+     ]
+    },
+    "rules": {},
+    "sources": {}
+   },
+   "id": "formats-any-standard-type"
+  },
+  {
+   "bundle": {
+    "facts": [
+     {
+      "anchor": "#:~:text=Quote",
+      "id": "a",
+      "mark": "Quote",
+      "origin": "journal",
+      "quote": "We do not accept any file formats other than TIFF.",
+      "relation": "text",
+      "snapshot": {
+       "file": "snapshots/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+       "height": 10,
+       "width": 10
+      },
+      "source": "s1",
+      "stage": "unknown",
+      "strength": "required",
+      "subject": "file_format",
+      "unit": null,
+      "value": "x"
+     },
+     {
+      "anchor": "#:~:text=Quote",
+      "id": "b",
+      "mark": "Quote",
+      "origin": "journal",
+      "quote": "Quote b",
+      "relation": "in",
+      "snapshot": {
+       "file": "snapshots/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+       "height": 10,
+       "width": 10
+      },
+      "source": "s1",
+      "stage": "unknown",
+      "strength": "permitted",
+      "subject": "file_format",
+      "unit": null,
+      "value": [
+       "PostScript",
+       "JPEG"
+      ]
+     }
+    ],
+    "sources": {
+     "s1": {
+      "kind": "html",
+      "retrieved": "2026-12-25",
+      "url": "https://example.invalid/guide"
+     }
+    }
+   },
+   "expected": {
+    "confirm": [],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
+    "rules": {},
+    "sources": {}
+   },
+   "id": "formats-negated-any-is-not-any"
   }
  ]
 }

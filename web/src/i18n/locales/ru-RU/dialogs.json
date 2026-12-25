@@ -431,6 +431,7 @@
     "viewFiles": "Показать файлы",
     "viewResult": "Показать",
     "journalUnlisted": "В требованиях журнала {{journal}} формат {{format}} не указан",
+    "journalPartial": "В требованиях журнала {{journal}} формат {{format}} указан только для некоторых типов рисунков",
     "journalDpi": "Требования журнала {{journal}} (dpi)\n{{detail}}",
     "runningScripts": "Выполнение скриптов…",
     "autoRunFailed": "Не удалось запустить скрипты для {{files}}. Проверьте скрипты и повторите попытку."

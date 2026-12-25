@@ -21,6 +21,15 @@ def test_golden_vectors(case):
     assert fold_mod.fold(case["bundle"]) == case["expected"]
 
 
+#: 什么都没折出来、也没有格式名单
+EMPTY = {
+    "rules": {},
+    "sources": {},
+    "confirm": [],
+    "formats": {"listed": [], "partial": [], "any": False},
+}
+
+
 def _case(name):
     return next(c for c in VECTORS["cases"] if c["id"] == name)["expected"]
 
@@ -75,7 +84,7 @@ def test_confirm_row_keeps_the_original_condition_verbatim():
     ],
 )
 def test_non_requirements_are_ignored_entirely(name):
-    assert _case(name) == {"rules": {}, "sources": {}, "confirm": []}
+    assert _case(name) == EMPTY
 
 
 def test_conflicting_values_are_not_guessed():
@@ -368,11 +377,7 @@ def test_kind_conditioned_interval_with_inclusive_lower_bound_counts_its_lower_b
 )
 def test_intervals_outside_the_narrow_rule_are_not_a_minimum(name):
     """不含下界的开区间、以及**无条件**的区间（300–600）都不折，也和今天一样不进确认清单。"""
-    assert _case(name) == {
-        "rules": {},
-        "sources": {},
-        "confirm": [],
-    }
+    assert _case(name) == EMPTY
 
 
 @pytest.mark.parametrize(
@@ -602,3 +607,33 @@ def test_new_folds_reach_the_override_as_warn_at_most_and_font_only_advises():
         "warn",
         "suggestion",
     }
+
+
+def test_format_names_cover_exactly_what_the_app_can_export():
+    from tavotto.engine import exportreq
+
+    assert {fmt for fmt, _ in fold_mod._FORMAT_NAMES} == set(exportreq.FORMATS)
+    assert fold_mod.format_names(["PostScript", "JPEG", "MS Office files", "AI"]) == []
+
+
+def test_formats_never_enter_rules_and_unlisted_is_not_a_verdict():
+    out = _case("formats-union-of-every-strength-that-lists")
+    # permitted（也接受）算列出，example 不算；名单不折成预检规则
+    assert out["formats"] == {"listed": ["pdf", "eps", "tiff"], "partial": [], "any": False}
+    assert out["rules"] == {}
+
+
+def test_formats_any_standard_type_counts_but_a_negated_sentence_does_not():
+    assert _case("formats-any-standard-type")["formats"]["any"] is True
+    assert _case("formats-negated-any-is-not-any")["formats"]["any"] is False
+
+
+def test_submission_rows_carry_the_unconditional_formats_only():
+    from tavotto.engine import submissioncheck
+
+    cases = {c["id"]: c for c in VECTORS["cases"]}
+    rows = submissioncheck._v2_rows(cases["formats-conditional-lists-are-partial"]["bundle"])
+    assert [(r["check"], r["source_state"], r["formats"]) for r in rows] == [
+        (None, "confirm", ["tiff"]),
+        (None, "confirm", []),
+    ]

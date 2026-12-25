@@ -28,6 +28,7 @@ import {
   type JournalSnapshot,
   type JournalSummary,
 } from '@/lib/journals'
+import { journalFormatsOf, type JournalFormats } from '@/lib/journalFormats'
 import { cleanCredit } from '@/lib/journalCredit'
 import { nearestColumnWidth } from '@/lib/journalPick'
 import { derivePageColumns } from '@/lib/profile'
@@ -68,6 +69,8 @@ export interface V2Patch {
   rules: Record<string, JournalRule>
   sources: Record<string, JournalSource>
   confirm: V2ConfirmRow[]
+  /** 期刊列出的格式（ADR 0218 第 4 期 `file_format`）：只给导出提示用，不是判据。旧引擎没有 = 不带 */
+  formats?: JournalFormats
   /** 署名（ADR 0213 三期）：`{事实 id: 称呼}`，引擎已验签并校验；这里渲染前再校验一遍。没有 / 取不到 = 空对象 */
   thanks?: Record<string, string>
 }
@@ -111,7 +114,10 @@ function checkPatch(raw: unknown): V2Patch | null {
       /^https?:\/\//.test(r.source.url) &&
       typeof r.source.retrieved === 'string',
   )
-  return { ...patch, confirm: rows, thanks: cleanThanks(raw.thanks) }
+  const { formats: _raw, ...rest } = patch
+  void _raw
+  const formats = journalFormatsOf(raw.formats)
+  return { ...rest, confirm: rows, ...(formats ? { formats } : {}), thanks: cleanThanks(raw.thanks) }
 }
 
 /** 署名只是装饰：形状不对 = 没有；单条称呼不合规（同引擎 `clean_credit`）只丢那一条。 */
@@ -365,8 +371,14 @@ export function applyV2(binding: Binding, patch: V2Patch | null): Binding {
   if (Object.keys(journal).length) next.journal = journal
   else delete next.journal
   next.journalSources = sources
+  if (patch.formats) next.journalFormats = structuredClone(patch.formats)
+  else delete next.journalFormats
   // 逐键相同（不看键序：项目文件经 Python 往返后键序可能变）就原样返回——每次打开都不变的项目不能每次都变脏
-  return sameValue(next.journal, binding.journal) && sameValue(next.journalSources, binding.journalSources) ? binding : next
+  return sameValue(next.journal, binding.journal) &&
+    sameValue(next.journalSources, binding.journalSources) &&
+    sameValue(next.journalFormats, binding.journalFormats)
+    ? binding
+    : next
 }
 
 /** 「需要你确认」的一行 → 出处卡条目。路径是合成的 `v2.<主语>_<单位>`（词表 `journal.field.v2_*`），不是 v1 规则路径。 */

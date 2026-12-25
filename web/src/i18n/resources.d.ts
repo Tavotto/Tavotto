@@ -2304,6 +2304,7 @@ export default interface Resources {
       },
       "jobLost": "这次导出在中途中断。部分文件可能已写出，请检查导出文件夹或重新导出。",
       "journalDpi": "{{journal}} 要求（dpi）\n{{detail}}",
+      "journalPartial": "{{journal}} 仅对部分图列出 {{format}}",
       "journalUnlisted": "{{journal}} 未列出 {{format}}",
       "locationChange": "更改…",
       "locationDefault": "项目的导出目录",

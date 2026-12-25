@@ -440,6 +440,7 @@
     "viewFiles": "View files",
     "viewResult": "View",
     "journalUnlisted": "{{journal}} does not list {{format}}",
+    "journalPartial": "{{journal}} lists {{format}} for some figure types only",
     "journalDpi": "{{journal}} requires (dpi)\n{{detail}}",
     "runningScripts": "Running scripts…",
     "autoRunFailed": "Couldn’t run the scripts for {{files}}. Check the scripts and try again."

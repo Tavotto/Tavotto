@@ -240,6 +240,14 @@ def _is_requirement(fact: dict) -> bool:
     )
 
 
+def _row_formats(fact: dict) -> list[str]:
+    if fact.get("subject") not in journalfacts_fold.FORMAT_SUBJECTS:
+        return []
+    if fact.get("relation") != "in" or fact.get("conditions") or fact.get("condition_text"):
+        return []
+    return journalfacts_fold.format_names(fact.get("value"))
+
+
 def _v2_rows(bundle: dict) -> list[dict]:
     folded = journalfacts_fold.fold(bundle)
     folded_ids = {r.get("fact_id") for r in folded["rules"].values()}
@@ -270,6 +278,8 @@ def _v2_rows(bundle: dict) -> list[dict]:
                 "source_state": "preflight" if fid in folded_ids else "confirm",
                 "conditions": copy.deepcopy(conditions),
                 "has_condition_text": isinstance(text, str) and bool(text.strip()),
+                # 不带条件的格式名单：前端拿「这次保存成什么格式」对它，在名单里才算通过（ADR 0218 第 4 期）
+                "formats": _row_formats(fact),
                 "origin": {
                     "catalog": "v2",
                     "fact_id": fid,
@@ -1148,6 +1158,7 @@ def run(
                 "source_state": row["source_state"],
                 "conditions": row["conditions"],
                 "origin": row["origin"],
+                "formats": row.get("formats", []),
                 "also": row.get("also", []),
                 "state": final["state"],
                 "per_canvas": [

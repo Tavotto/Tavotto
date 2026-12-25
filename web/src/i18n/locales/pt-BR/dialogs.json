@@ -417,6 +417,7 @@
     "viewFiles": "Ver arquivos",
     "viewResult": "Ver",
     "journalUnlisted": "{{journal}} não lista o formato {{format}}",
+    "journalPartial": "{{journal}} lista o formato {{format}} apenas para alguns tipos de figura",
     "journalDpi": "Exigências de {{journal}} (dpi)\n{{detail}}",
     "runningScripts": "Executando scripts…",
     "autoRunFailed": "Não foi possível executar os scripts de {{files}}. Verifique os scripts e tente novamente."

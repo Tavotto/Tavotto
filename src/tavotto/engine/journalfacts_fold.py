@@ -12,11 +12,13 @@
 比较是 `gte`，或 `interval` 且下界是数、含下界（维护者 2026-12-01「窄规矩」：只在这三条路径上，含下界的区间下界算下限；无条件的区间照旧不折）→ 折成标量路径 `min_raster_dpi_<图类>`；
 `image_origin` 等别的条件键一律不折；`eq` 不折；同一图类两个不同的下限不猜，全进 `confirm`。
 其余不折叠（示例、允许、通常不是约束，见 FACTS-V2.md）；语气没说清（`unspecified`）的数值要求只进 `confirm`。同一路径有两条不同的无条件值时不猜，全部进 `confirm`。
+另出一项 `formats`（ADR 0218 第 4 期 `file_format`）：期刊列出了哪些本应用导得出的格式，只给导出提示用，不是判据，见 `format_lists`。
 看护：`tests/test_journalfacts_fold.py` + `tests/golden/journal_v2_fold_vectors.json`；常量的出处与生成物守卫见 `tests/test_check_catalog.py`。
 """
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from .check_catalog import (
@@ -68,6 +70,85 @@ CONFIRM_RELATIONS = V2_CONFIRM_RELATIONS
 CONFIRM_LISTS = V2_CONFIRM_LISTS
 #: v1 只有三档阶段：v2 的 unknown 等同 any，revision / accepted 并入 production（ADR 0218 §三）。
 _STAGE = V2_STAGE
+
+
+#: 说「接受哪些文件格式」的主语。
+FORMAT_SUBJECTS = ("file_format", "figure_format")
+#: 只举例、只说通常的名单不算「列出」；`permitted`（也接受）要算——与折叠 / 确认清单的语气门不同。
+_FORMAT_UNLISTED_STRENGTHS = ("example", "typical")
+#: 原文里的格式名 → `exportreq.FORMATS`（顺序即输出顺序）。JPEG、Office 等导不出的不进表。
+_FORMAT_NAMES = (
+    ("pdf", re.compile(r"\bpdfs?\b|portable document format", re.I)),
+    ("png", re.compile(r"\bpng\b|portable network graphic", re.I)),
+    ("eps", re.compile(r"\bepsf?\b|encapsulated post ?script", re.I)),
+    ("tiff", re.compile(r"\btiff?s?\b|tagged image file", re.I)),
+    ("svg", re.compile(r"\bsvg\b|scalable vector graphic", re.I)),
+)
+#: 不是论文插图的对象：它们的格式名单与插图导出无关。只认写在 `artifact_type` 里的，拿不准的按「部分图」算。
+_NOT_A_FIGURE = re.compile(
+    r"graphic(al)? ?abstract|visual abstract|abstract (graphic|image)|\btoc\b|table of contents|\bcover\b"
+    r"|\bvideos?\b|\bmovies?\b|\baudio\b|\banimations?\b|supplement|\btables?\b|\bhighlight|thumbnail",
+    re.I,
+)
+#: 「figures and tables」这类连插图一起说的，仍然管插图。
+_ALSO_FIGURES = re.compile(
+    r"\b(figures?|graphs?|diagrams?|line ?art|illustrations?|charts?)\b", re.I
+)
+#: 「任何常见格式均可」：整刊不说「未列出」（按图类分开写的也算：拿不准就不提示）。
+_ANY_FORMAT = re.compile(
+    r"\b(any|all) (?:(?:standard|common|usual|major|image|graphics?|figure|file) )*(?:formats?|types?)\b",
+    re.I,
+)
+#: 「任何格式都不收 / 除……外」这类句子不是「均可」。
+_ANY_FORMAT_NEGATED = re.compile(r"\b(not|no|cannot|except|other than|unless)\b", re.I)
+
+
+def format_names(value: Any) -> list[str]:
+    """一份原文名单里本应用导得出的格式（去重，按导出格式的固定顺序）。"""
+    names = [x for x in value if isinstance(x, str)] if isinstance(value, list) else []
+    return [fmt for fmt, pattern in _FORMAT_NAMES if any(pattern.search(n) for n in names)]
+
+
+def _names_of_condition(value: Any) -> list[str]:
+    if isinstance(value, dict):
+        value = value.get("value")
+    items = value if isinstance(value, list) else [value]
+    return [x for x in items if isinstance(x, str) and x.strip()]
+
+
+def format_lists(facts: list[dict]) -> dict:
+    """期刊的格式名单 → `{listed, partial, any}`（ADR 0218 第 4 期）。
+
+    * `listed`：某条不带条件的名单里有它；`partial`：只在带条件（按图类等）的名单里有它；
+    * `any`：原文写了任何常见格式均可。两张表都没有 = 期刊没列出，**不等于不收**，调用方不许说「不符合」。
+    """
+    listed: set[str] = set()
+    partial: set[str] = set()
+    anything = False
+    for fact in facts:
+        if fact.get("subject") not in FORMAT_SUBJECTS:
+            continue
+        if fact.get("origin") not in ("journal", "publisher"):
+            continue
+        objects = _names_of_condition((fact.get("conditions") or {}).get("artifact_type"))
+        if objects and all(
+            _NOT_A_FIGURE.search(x) and not _ALSO_FIGURES.search(x) for x in objects
+        ):
+            continue
+        if fact.get("relation") == "text":
+            quote = str(fact.get("quote") or "")
+            if _ANY_FORMAT.search(quote) and not _ANY_FORMAT_NEGATED.search(quote):
+                anything = True
+            continue
+        if fact.get("relation") != "in" or fact.get("strength") in _FORMAT_UNLISTED_STRENGTHS:
+            continue
+        (listed if _unconditional(fact) else partial).update(format_names(fact.get("value")))
+    order = [fmt for fmt, _ in _FORMAT_NAMES]
+    return {
+        "listed": [f for f in order if f in listed],
+        "partial": [f for f in order if f in partial - listed],
+        "any": anything,
+    }
 
 
 def _unconditional(fact: dict) -> bool:
@@ -230,7 +311,7 @@ def _confirm_item(bundle: dict, fact: dict, *, lower_bound: Any = None) -> dict:
 
 
 def fold(bundle: dict) -> dict:
-    """把一份已校验的 v2 刊包折成 `{rules, sources, confirm}`（见模块说明）。"""
+    """把一份已校验的 v2 刊包折成 `{rules, sources, confirm, formats}`（见模块说明）。"""
     facts = [
         f
         for f in bundle.get("facts", [])
@@ -298,4 +379,9 @@ def fold(bundle: dict) -> dict:
         # 挂在来源上会被后一条覆盖（Codex #2331）。期刊线索（ADR 0213）用 `v2:<fact id>` 指认是哪条事实
         rules[path] = {**_rule(fact, qualifier, value), "fact_id": fact["id"]}
         sources[_source_id(fact)] = _source(bundle, fact)
-    return {"rules": rules, "sources": sources, "confirm": confirm}
+    return {
+        "rules": rules,
+        "sources": sources,
+        "confirm": confirm,
+        "formats": format_lists(bundle.get("facts", [])),
+    }

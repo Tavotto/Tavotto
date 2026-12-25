@@ -2,6 +2,7 @@
 import { t } from '@/i18n'
 import type { ArtifactValidation, SourceBackedFigure } from '@/lib/artifactValidation'
 import { newId } from '@/lib/id'
+import type { JournalFormats } from '@/lib/journalFormats'
 import type { JournalFieldSource } from '@/lib/journals'
 import { displayText, type TextFormat } from '@/lib/richText'
 import { migrateFigureFrames } from '@/lib/figureFrameMigration'
@@ -900,6 +901,8 @@ export interface DocumentProfile {
   journalRef?: { id: string; catalogRev: number; retrieved: string; label: string }
   /** 生效字段出处的精简版（`lib/journals.JournalFieldSource`），出处卡离线也读得到 */
   journalSources?: Record<string, JournalFieldSource>
+  /** 期刊列出的导出格式（v2 事实归一后的名单，`lib/journalFormats`）；只给导出提示用，离线也读得到 */
+  journalFormats?: JournalFormats
   /** 选期刊之前的规范绑定与页宽（`specBinding.JournalPrev`）：「不按期刊」据此退回 */
   journalPrev?: {
     profile: {

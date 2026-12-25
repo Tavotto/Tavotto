@@ -55,8 +55,9 @@ export function submitExportDefaults(
   const out = applyJournalExport({ formats: ['pdf'], dpi: String(SUBMIT_PPI_DEFAULT) }, advice)
   let format: SubmitFormat = (SUBMIT_FORMATS as readonly string[]).includes(out.formats[0]) ? (out.formats[0] as SubmitFormat) : 'pdf'
   // 期刊只列了位图（没有任何矢量格式）：同类替换换不过去，投稿文件按它列的位图出
-  if (advice?.listed && !advice.listed.has(format)) {
-    format = (['tiff', 'png'] as const).find((f) => advice.listed!.has(f)) ?? format
+  if (advice?.listed && !advice.listed.has(format) && !advice.partial.has(format)) {
+    const raster = ['tiff', 'png'] as const
+    format = raster.find((f) => advice.listed!.has(f)) ?? raster.find((f) => advice.partial.has(f)) ?? format
   }
   const ppi = Number(out.dpi)
   return { format, ppi: Number.isFinite(ppi) && ppi > 0 ? ppi : SUBMIT_PPI_DEFAULT }

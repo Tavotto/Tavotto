@@ -389,6 +389,7 @@
     "viewFiles": "파일 보기",
     "viewResult": "보기",
     "journalUnlisted": "{{journal}}의 허용 목록에 {{format}} 형식이 없음",
+    "journalPartial": "{{journal}}의 허용 목록에 {{format}} 형식은 일부 그림 유형에만 있음",
     "journalDpi": "{{journal}} 요구 사항(dpi)\n{{detail}}",
     "runningScripts": "스크립트 실행 중…",
     "autoRunFailed": "{{files}}의 스크립트를 실행할 수 없습니다. 스크립트를 확인한 후 다시 시도하세요."

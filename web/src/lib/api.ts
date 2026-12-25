@@ -5729,6 +5729,8 @@ export interface SubmissionCheckRequirement {
   conditions: Record<string, unknown>
   /** 出处：v1 带 `path`，v2 带 `fact_id`；原文、截图、链接只在本机 */
   origin: Record<string, unknown>
+  /** 文件格式的名单（不带条件的）里本应用导得出的几种；其余要求是空数组 */
+  formats?: string[]
   state: SubmissionCheckState
   per_canvas: { canvas: string; state: SubmissionCheckState; target?: SubmissionCheckTarget }[]
 }
