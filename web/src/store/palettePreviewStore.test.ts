@@ -146,4 +146,54 @@ describe('选用：挂着等图，新图到了退场', () => {
     settleUnbackedPalettePreview('p1', [])
     expect(palettePreviewGen('p1')).toBeGreaterThan(0)
   })
+
+  it('高密度散点多条 patch 重叠修改同一批叶子，还原逐字节回到原始 SVG 且 missed 计数准确', () => {
+    const buildDense = () => {
+      const parts = [
+        '<svg viewBox="0 0 288 216" xmlns="http://www.w3.org/2000/svg">',
+        '<g id="axes_0.scatter_0">',
+        '<defs><path id="m0" d="M 0 0 L 1 1" style="stroke: #000000; stroke-width: 1"/></defs>',
+      ]
+      for (let i = 0; i < 2000; i++) {
+        parts.push(`<use href="#m0" x="${i}" y="0" style="fill: #2ca02c; stroke: #000000"/>`)
+      }
+      parts.push('</g><g id="axes_0.hollow"><path style="fill: none; stroke: #333333"/></g></svg>')
+      return parts.join('')
+    }
+    document.body.innerHTML =
+      `<div data-element-svg="p1">${buildDense()}</div>` +
+      `<div data-element-svg="p2">${buildDense()}</div>`
+    const before1 = findPanelSvg('p1')!.outerHTML
+    const before2 = findPanelSvg('p2')!.outerHTML
+
+    showPalettePreview([
+      {
+        panelId: 'p1',
+        patches: [
+          { gid: 'axes_0.scatter_0', role: 'scatter', prop: 'facecolor', value: '#112233' },
+          { gid: 'axes_0.scatter_0', role: 'scatter', prop: 'edgecolor', value: '#445566' },
+          { gid: 'axes_0.scatter_0', role: 'scatter', prop: 'facecolor', value: '#778899' },
+          // 空心 patch 改 facecolor 改不到任何叶子，应准确计入 missed
+          { gid: 'axes_0.hollow', role: 'patch', prop: 'facecolor', value: '#ff0000' },
+        ],
+      },
+      {
+        panelId: 'p2',
+        patches: [
+          { gid: 'axes_0.scatter_0', role: 'scatter', prop: 'facecolor', value: '#abcdef' },
+          { gid: 'axes_0.scatter_0', role: 'scatter', prop: 'alpha', value: 0.5 },
+        ],
+      },
+    ])
+    reattachPalettePreview('p1', 'k1')
+    reattachPalettePreview('p2', 'k2')
+
+    expect(palettePreviewMissed()).toBe(1)
+    expect(findPanelSvg('p1')!.outerHTML).not.toBe(before1)
+    expect(findPanelSvg('p2')!.outerHTML).not.toBe(before2)
+
+    clearPalettePreview()
+    expect(findPanelSvg('p1')!.outerHTML).toBe(before1)
+    expect(findPanelSvg('p2')!.outerHTML).toBe(before2)
+  })
 })

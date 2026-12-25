@@ -1036,6 +1036,18 @@ def test_unsupported_density_dots_can_show_the_saved_graph_without_creating_a_ch
     assert not (root / "TerDensity.svg").exists()
 
 
+def test_point_density_colours_are_refused_with_the_saved_graph(project):
+    client, root = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/TerDensity.opju").read_bytes()
+    response = client.post("/api/assets/import?name=TerDensity.opju", data=raw)
+    assert response.status_code == 422
+    body = response.get_json()
+    assert body["code"] == "origin_import_unsupported"
+    assert body["params"]["detail"] == "Unsupported point density colouring"
+    assert body["params"]["preview"]
+    assert not (root / "TerDensity.svg").exists()
+
+
 def test_import_sibling_page_from_its_archived_origin_project(project):
     import hashlib
 

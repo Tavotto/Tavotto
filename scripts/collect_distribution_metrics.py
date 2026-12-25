@@ -522,6 +522,26 @@ def _upstream_note(raw: bytes, token: str) -> str:
     return " ".join(parts) or "（响应体里没有 code/error/detail）"
 
 
+#: 一次请求最多送几条。代理一批收 500 条 / 256 KiB（`MAX_METRICS_BATCH`、`MAX_METRICS_BODY`）；发版一多，一天的快照就会越过它
+#: （2026-12-20 起每天 413）。留出余量，按条数拆就不会撞到字节上限。
+BATCH_SIZE = 300
+
+
+def transmit_all(events: list[dict], url: str, token: str) -> TransmitResult:
+    """按批送。任何一批没被接受就停在那里，原样报那一批的结局——重跑安全（snapshot_key 去重）。"""
+    chunks = [events[i : i + BATCH_SIZE] for i in range(0, len(events), BATCH_SIZE)] or [events]
+    result = transmit(chunks[0], url, token)
+    for n, chunk in enumerate(chunks[1:], start=2):
+        if result.tier != ACCEPTED:
+            break
+        result = transmit(chunk, url, token)
+        if result.tier != ACCEPTED:
+            result.message = f"第 {n}/{len(chunks)} 批：{result.message}"
+    if result.tier == ACCEPTED and len(chunks) > 1:
+        result.message = f"已分 {len(chunks)} 批上报 {len(events)} 条到 {url}"
+    return result
+
+
 def transmit(events: list[dict], url: str, token: str) -> TransmitResult:
     """把这一批送出去，并**说清楚结局是哪一档**。
 
@@ -791,7 +811,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return EXIT_MISSING_CONFIG
 
-    result = transmit(events, url, metrics_token)
+    result = transmit_all(events, url, metrics_token)
     if result.tier == ACCEPTED:
         print(f"* {result.message}", file=sys.stderr)
         return result.exit_code

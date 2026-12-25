@@ -391,7 +391,9 @@ def test_batch_open_brings_the_draft_back_per_figure(tmp_path):
 
 
 # ------------------------------- native ---------------------------------------
-def test_a_native_session_draft_comes_back_through_the_normal_open(tmp_path):
+def test_a_native_session_draft_comes_back_through_the_normal_open(tmp_path, monkeypatch):
+    # 默认档里这份脚本在 safe 里就读得回自己存的图（ADR 0239 D1-1）；要拿到 native 会话得关掉覆盖层
+    monkeypatch.setenv("TAVOTTO_SAFE_OVERLAY", "0")
     figures = _project(tmp_path, READBACK)
     out = bridge.open_figure(str(figures), stem="fig")
     assert out["execution"] == "native"

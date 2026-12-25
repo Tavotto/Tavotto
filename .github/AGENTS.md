@@ -8,7 +8,7 @@
 ## 本层不可破坏
 
 - **CI 按发生时机分工**：PR = 快速反馈；merge_group = 完整合并资格的唯一常规执行点；
-  `full-ci` 标签 = 在 PR 自己的 SHA 上提前跑全套（macOS 后端 8 片除外）；push main = 落地审计 + 缓存种子
+  `full-ci` 标签 = 在 PR 自己的 SHA 上提前跑全套（macOS 后端各片除外）；push main = 落地审计 + 缓存种子
   （非门禁）。覆盖面一条不减，改的只是时机。required checks 只有三个稳定 Gate，判定
   收敛在 `scripts/ci/aggregate_gate.py`；merge_group 与 full-ci 永远不许 deferred。
   **PR 级 workflow 只对 base 是 main 的 PR 触发**（四个都是 `pull_request.branches: [main]`）：

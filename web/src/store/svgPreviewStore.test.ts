@@ -8,6 +8,7 @@
  *   * React 重新插一遍 SVG 之后预览凭空消失，刚拖完的元素弹回原位。
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { queryAllOf } from '@/test/requireOne'
 import { MATPLOTLIB_SVG } from '@/lib/__fixtures__/matplotlibSvg'
 import {
   beginPreview,
@@ -771,5 +772,61 @@ describe('retargetPreview：把在等的预览改挂到中间那一版上', () =
 
   it('没有在途会话：什么都不改，返回 false', () => {
     expect(retargetPreview(PANEL, FIRST, {}, FINAL)).toBe(false)
+  })
+})
+
+describe('高密度样式连续 scrub 与多面板隔离回归', () => {
+  it('5,000 叶子散点连续 scrub 10 帧后取消，所有叶子逐字节还原到原始 style（非中间值）', () => {
+    const leafCount = 5000
+    const parts = [
+      `<div data-element-svg="${PANEL}"><svg viewBox="0 0 288 216" xmlns="http://www.w3.org/2000/svg">`,
+      '<g id="axes_0.scatter_0">',
+      '<defs><path id="m0" d="M 0 0 L 1 1" style="stroke: #000000; stroke-width: 1"/></defs>',
+    ]
+    for (let i = 0; i < leafCount; i++) {
+      parts.push(`<use href="#m0" x="${i}" y="0" style="fill: #2ca02c; stroke: #000000"/>`)
+    }
+    parts.push('</g></svg></div>')
+    document.body.innerHTML = parts.join('')
+
+    const svg = findPanelSvg(PANEL)!
+    const before = svg.outerHTML
+    begin()
+    for (let tick = 0; tick < 10; tick++) {
+      const hex = `#${String(tick).repeat(6).slice(0, 6)}`
+      expect(previewStyle('axes_0.scatter_0', 'scatter', 'facecolor', hex)).toBe(true)
+      flushPreviewFrame()
+    }
+    // 再叠一次 alpha，同一批叶子经历不同属性的连续修改
+    expect(previewStyle('axes_0.scatter_0', 'scatter', 'alpha', 0.35)).toBe(true)
+    flushPreviewFrame()
+
+    const uses = queryAllOf<SVGElement>(svg, 'use')
+    expect(uses).toHaveLength(leafCount)
+    expect(uses[0].style.getPropertyValue('fill')).not.toBe('')
+    expect(uses[leafCount - 1].style.getPropertyValue('fill-opacity')).toBe('0.35')
+
+    cancelPreview()
+    expect(svg.outerHTML).toBe(before)
+  })
+
+  it('双面板含相同 gid 时，样式预览只修改当前会话面板，绝不波及另一面板', () => {
+    document.body.innerHTML =
+      `<div data-element-svg="p1">${MATPLOTLIB_SVG}</div>` +
+      `<div data-element-svg="p2">${MATPLOTLIB_SVG}</div>`
+    const svg1 = findPanelSvg('p1')!
+    const svg2 = findPanelSvg('p2')!
+    const before1 = svg1.outerHTML
+    const before2 = svg2.outerHTML
+
+    beginPreview({ panelId: 'p2', renderKey: KEY, sizeMm: SIZE })
+    expect(previewStyle('axes_0.lines_0', 'line', 'color', '#ff0000')).toBe(true)
+    flushPreviewFrame()
+
+    expect(svg1.outerHTML).toBe(before1)
+    expect(svg2.outerHTML).not.toBe(before2)
+    cancelPreview()
+    expect(svg1.outerHTML).toBe(before1)
+    expect(svg2.outerHTML).toBe(before2)
   })
 })

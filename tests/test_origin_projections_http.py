@@ -655,6 +655,7 @@ def test_radial_bubbles_match_viewer_and_reopen_with_linked_weights(project):
     assert [p.attrib for p in snapshot(cold, captions)] == [p.attrib for p in expected]
 
 
+@pytest.mark.usefixtures("point_density_reader")
 def test_ternary_density_dots_follow_the_worksheet_and_reopen_as_native_objects(project):
     from tavotto.engine import chartrecipe
 
