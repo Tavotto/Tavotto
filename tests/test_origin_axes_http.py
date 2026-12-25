@@ -1931,3 +1931,33 @@ def test_boxes_saved_by_origin_are_read(project, name, note):
     assert len(boxed) == 1
     for prop, value in note.items():
         assert boxed[0][prop] == value, prop
+
+
+def test_a_faded_box_with_a_border_asks_before_saving(project):
+    client, _ = project
+    panel = _open(client, (IRIS.parent / "originlab" / "ColumnLine.opju").read_bytes(), "fade")
+    wanted = {"bbox_visible": True, "bbox_linewidth": 1.0, "bbox_alpha": 0.5}
+    patches = [dict(gid="axes_0.xlabel", prop=p, value=v) for p, v in wanted.items()]
+    edited = {**panel, "patches": [*panel["patches"], *patches]}
+    view = _view(client, edited)
+    response = client.post(
+        "/api/assets/origin-copy",
+        json={**edited, "chart_revision": view["chart_revision"], "document_id": "d", "name": "a"},
+    )
+    assert response.status_code == 409, response.get_json()
+    assert response.get_json()["code"] == "origin_copy_text_opacity"
+    proposed = response.get_json()["params"]["patches"]
+    accepted = {
+        **edited,
+        "patches": [
+            *(
+                p
+                for p in edited["patches"]
+                if (p["gid"], p["prop"]) not in {(q["gid"], q["prop"]) for q in proposed}
+            ),
+            *proposed,
+        ],
+    }
+    shown = _view(client, accepted)
+    cold = _view(client, _open(client, _save(client, accepted, shown), "copy"))
+    assert cold["svg"] == shown["svg"]

@@ -1316,6 +1316,9 @@ it('requires a complete solid ink and opacity pair for each text preview', () =>
   const both = [...pair('fig.texts_0'), ...pair('axes_1.ylabel')]
   expect(preview(both)).toEqual(both)
   expect(preview(both, 500)).toBeNull()
+  const box = [{ gid: 'fig.texts_0', prop: 'bbox_facecolor', value: '#c0e8ff' }, { gid: 'fig.texts_0', prop: 'bbox_alpha', value: 1 }]
+  expect(preview([...pair('fig.texts_0'), ...box])).toEqual([...pair('fig.texts_0'), ...box])
+  expect(preview([box[0], { ...box[1], prop: 'alpha' }])).toBeNull()
   for (const bad of [
     [], [color], [null, reset], [reset, color], [...both, ...both],
     [color, { ...reset, gid: 'axes_0.ylabel' }], [color, { ...reset, value: .5 }],

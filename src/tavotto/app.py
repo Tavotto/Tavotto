@@ -1615,6 +1615,7 @@ def _plan_origin_page(body, project):
         originscaleaxis,
         originspatialtitles,
         originternary,
+        origintextbox,
         originworksheet,
         originwrite,
     )
@@ -2586,7 +2587,9 @@ def _plan_origin_page(body, project):
                 **({"sample_layouts": sample_layouts} if sample_layouts else {}),
             },
         )
-    if solid := originwrite.opaque_text_preview(fields, scaffold, requested, hot.manifest):
+    solid = originwrite.opaque_text_preview(fields, scaffold, requested, hot.manifest)
+    imported = {(p["gid"], p["prop"]): p["value"] for p in defaults}
+    if solid := solid + origintextbox.faded_border_preview(requested, imported):
         return preview_required("origin_copy_text_opacity", {"patches": solid})
     if resets := originwrite.removed_heading_sizes(fields, defaults, requested):
         return preview_required("origin_copy_legend_title", {"patches": resets})

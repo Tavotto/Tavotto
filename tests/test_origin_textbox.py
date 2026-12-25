@@ -51,10 +51,18 @@ def test_a_custom_named_note_gets_the_default_margin_back_when_its_box_goes():
     assert style[box.MARGINS] == struct.pack("<4H", *[124] * 4)
 
 
-def test_a_faded_box_with_a_border_is_written_and_listed():
-    source = _style(pen=0)
-    imported, _ = box.read(source, 0)
-    wanted = {**imported, "bbox_alpha": 0.4}
-    assert box.bytes_for(wanted, imported, source, False) == ({}, bytes([60]))
-    patches = [dict(gid="a", prop=k, value=v) for k, v in wanted.items()]
-    assert box.approximations(patches) == [("a", "bbox_alpha")]
+def test_a_faded_box_with_a_border_is_never_saved_without_asking():
+    imported = {("a", "bbox_visible"): False}
+    wanted = {
+        ("a", "bbox_visible"): True,
+        ("a", "bbox_facecolor"): "#0000ff",
+        ("a", "bbox_linewidth"): 1.0,
+        ("a", "bbox_alpha"): 0.5,
+    }
+    assert box.faded_border_preview(wanted, imported) == [
+        {"gid": "a", "prop": "bbox_facecolor", "value": "#8080ff"},
+        {"gid": "a", "prop": "bbox_alpha", "value": 1},
+    ]
+    # Nothing to ask without a border, or for a box the project already holds.
+    assert not box.faded_border_preview({**wanted, ("a", "bbox_edgecolor"): "none"}, imported)
+    assert not box.faded_border_preview(wanted, wanted)

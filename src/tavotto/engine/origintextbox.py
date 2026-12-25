@@ -10,6 +10,7 @@ import struct
 
 from . import opju
 from .opju import OriginFormatError
+from .patchspec import make_patch
 
 STYLE_LENGTH = 103
 FACE, PEN_STYLE, PEN_WIDTH, EDGE, MARGINS = 26, 39, 40, 42, 86
@@ -55,19 +56,33 @@ def read(style, transparency):
     return box, approximate
 
 
-def approximations(patches):
-    """Text boxes Origin cannot show exactly: it fades the fill but not the border."""
-    boxes = {}
-    for patch in patches:
-        boxes.setdefault(patch["gid"], {})[patch["prop"]] = patch["value"]
-    return [
-        (gid, "bbox_alpha")
-        for gid, box in boxes.items()
-        if box.get("bbox_visible")
-        and box.get("bbox_alpha", 1) < 1
-        and box.get("bbox_edgecolor", DEFAULTS["bbox_edgecolor"]) != "none"
-        and box.get("bbox_linewidth", DEFAULTS["bbox_linewidth"])
-    ]
+def faded_border_preview(requested, imported):
+    """Offer a solid fill where an edit would leave Origin unable to match.
+
+    Origin fades a box's fill but never its border. The proposal shows the fill as
+    it looks on white, with the border unfaded, and the user confirms it.
+    """
+    patches = []
+    for (gid, prop), alpha in requested.items():
+        if prop != "bbox_alpha" or type(alpha) not in (int, float) or not 0 <= alpha < 1:
+            continue
+        keys = [(gid, key) for key in DEFAULTS]
+        now = {key: requested.get((gid, key), DEFAULTS[key]) for _, key in keys}
+        if all(requested.get(key) == imported.get(key) for key in keys):
+            continue
+        if not (
+            now["bbox_visible"] and now["bbox_edgecolor"] != "none" and now["bbox_linewidth"] > 0
+        ):
+            continue
+        face = now["bbox_facecolor"]
+        if face != "none":
+            channels = bytes.fromhex(face[1:])
+            face = "#" + bytes(int(255.5 - (255 - c) * alpha) for c in channels).hex()
+        patches += [
+            make_patch(gid, "bbox_facecolor", face),
+            make_patch(gid, "bbox_alpha", 1),
+        ]
+    return patches
 
 
 def bytes_for(wanted, imported, source, marked):
