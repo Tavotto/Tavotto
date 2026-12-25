@@ -403,7 +403,7 @@
     "viewFiles": "Dateien anzeigen",
     "viewResult": "Anzeigen",
     "journalUnlisted": "{{journal}} führt {{format}} nicht auf",
-    "journalPartial": "{{journal}} führt {{format}} nur für bestimmte Abbildungen auf",
+    "journalPartial": "{{journal}} empfiehlt {{format}} nur für bestimmte Abbildungen",
     "journalDpi": "{{journal}} verlangt (dpi)\n{{detail}}",
     "runningScripts": "Skripte werden ausgeführt …",
     "autoRunFailed": "Die Skripte für {{files}} konnten nicht ausgeführt werden. Prüfen Sie die Skripte und versuchen Sie es erneut."

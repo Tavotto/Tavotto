@@ -426,7 +426,7 @@
     "viewFiles": "查看文件",
     "viewResult": "查看",
     "journalUnlisted": "{{journal}} 未列出 {{format}}",
-    "journalPartial": "{{journal}} 仅对部分图列出 {{format}}",
+    "journalPartial": "{{journal}} 仅建议部分图用 {{format}} 格式",
     "journalDpi": "{{journal}} 要求（dpi）\n{{detail}}",
     "runningScripts": "正在运行脚本…",
     "autoRunFailed": "未能运行 {{files}} 的脚本，请检查脚本后重试。"

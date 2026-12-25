@@ -389,7 +389,7 @@
     "viewFiles": "檢視檔案",
     "viewResult": "檢視",
     "journalUnlisted": "{{journal}} 未列出 {{format}}",
-    "journalPartial": "{{journal}} 僅對部分圖列出 {{format}}",
+    "journalPartial": "{{journal}} 僅建議部分圖用 {{format}} 格式",
     "journalDpi": "{{journal}} 要求（dpi）\n{{detail}}",
     "runningScripts": "正在執行指令碼…",
     "autoRunFailed": "無法執行 {{files}} 的指令碼。請檢查指令碼後再試一次。"

@@ -389,7 +389,7 @@
     "viewFiles": "ファイルを表示",
     "viewResult": "表示",
     "journalUnlisted": "{{journal}} の規定には {{format}} が記載されていません",
-    "journalPartial": "{{journal}} の規定では {{format}} は一部の種類の図にのみ記載されています",
+    "journalPartial": "{{journal}} は一部の図にのみ {{format}} 形式を推奨しています",
     "journalDpi": "{{journal}} の要件（dpi）\n{{detail}}",
     "runningScripts": "スクリプトを実行中…",
     "autoRunFailed": "{{files}} のスクリプトを実行できませんでした。スクリプトを確認して、もう一度お試しください。"
