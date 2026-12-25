@@ -139,7 +139,7 @@ describe('分级呈现', () => {
     await act(async () => runValidation())
     await mount(<ProblemPanel />)
     expect(issueTiers()).toEqual(['suggestion'])
-    expect(q('[data-problem-needs-none]')?.textContent).toBe('未发现需要处理的问题')
+    expect(q('[data-problem-needs-none] [data-problem-evidence]')?.textContent).toContain('未发现需要处理的问题')
     expect(q('[data-problem-tier="needs"]')).toBeNull()
     const row = suggestRow()
     const btn = row.querySelector<HTMLButtonElement>(':scope > button')!

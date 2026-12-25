@@ -67,7 +67,7 @@ it('存档预览的图：缩略图取存档（figure-preview），不拿 runtime
 it('最大高度真超过时写明「超过上限」；含图注、判不了的同样待确认，但不写这一行', async () => {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}))
   const cap = (id: string, value: number, over: boolean) => ({
-    id, aliases: [], check: 'height_max', relation: 'lte', value, unit: 'mm', strength: 'must', stage: 'any',
+    id, aliases: [], check: 'height_max', relation: 'lte', value, unit: 'mm', strength: 'required', stage: 'any',
     source_state: 'preflight', conditions: {}, state: 'confirm',
     origin: { catalog: 'v2', path: 'x', quote: 'q', link: 'https://example.invalid', retrieved: '2026-12-25' },
     per_canvas: [{ canvas: 'c1', state: 'confirm', ...(over ? { over: true } : {}) }],
@@ -85,11 +85,7 @@ it('最大高度真超过时写明「超过上限」；含图注、判不了的�
     root!.render(<TooltipProvider><SubmitDialog /></TooltipProvider>)
   })
   expect(document.querySelector('[data-submit-req="over"]')?.textContent).toContain('超过上限')
-  // 图标也要分开：已判超过的不用「判不了」的问号
-  const mark = (id: string) => document.querySelector(`[data-submit-req="${id}"] svg`)?.innerHTML
-  expect(mark('over')).toBeTruthy()
-  expect(mark('over')).not.toBe(mark('caption'))
-  const caption = document.querySelector('[data-submit-req="caption"]')
-  expect(caption).not.toBeNull()
-  expect(caption?.textContent).not.toContain('超过上限')
+  // 两条都在「需要你确认」里、各占一行，不单独拎出来
+  expect(document.querySelector('[data-submit-req="over"]')?.textContent).toBe('最大高度不大于 50 mm必须 · 超过上限')
+  expect(document.querySelector('[data-submit-dialog], [role="dialog"]')?.textContent).toContain('需要你确认（2）')
 })

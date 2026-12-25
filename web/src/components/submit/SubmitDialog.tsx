@@ -21,7 +21,6 @@ import {
   BookOpen,
   Check,
   ChevronRight,
-  CircleAlert,
   CircleCheck,
   CircleDashed,
   CircleQuestionMark,
@@ -72,6 +71,7 @@ import {
   layoutCanvasToWidth,
   layoutChoices,
   isJudged,
+  isOver,
   openConfirm,
   runSubmitCheck,
   setSubmitJournal,
@@ -315,8 +315,6 @@ function StateMark({ r, done }: { r: SubmissionCheckRequirement; done?: 'fixed' 
     return <CircleCheck size={ICON_SIZE.sm} className="text-ink-2" aria-label={rowResult(r, done)} />
   if (r.state === 'not_applicable') return <Minus size={ICON_SIZE.sm} className="text-ink-faint" aria-label={rowResult(r, done)} />
   if (r.state === 'choose' && isJudged(r)) return <CircleDashed size={ICON_SIZE.sm} className="text-ink-3" aria-label={rowResult(r, done)} />
-  // 已经量出超过上限：不是「判不了」，不用问号
-  if (r.per_canvas.some((pc) => pc.over)) return <CircleAlert size={ICON_SIZE.sm} className="text-ink-2" aria-label={rowResult(r, done)} />
   return <CircleQuestionMark size={ICON_SIZE.sm} className="text-ink-3" aria-label={rowResult(r, done)} />
 }
 
@@ -337,7 +335,9 @@ function ReqRow({
   const entry = rowEntry(r, sources)
   // 栏宽的按钮在左列那张图下面（只改那一张），这里不再给
   const target = !done && !isJudged(r) && r.check !== 'width_final' ? fixTarget(r) : null
-  const strength = rowStrength(r)
+  // 超过上限跟在这一行后面，不另起一行
+  const over = !done && isOver(r) ? rowResult(r, undefined, figNo) : null
+  const strength = [rowStrength(r), over].filter(Boolean).join(' · ')
   return (
     <li className="flex items-start gap-3 py-2.5" data-submit-req={r.id}>
       <IconSlot className="w-4 text-sm">
@@ -352,7 +352,7 @@ function ReqRow({
         {(() => {
           // 「对着原文看一眼」逐行重复没信息量：没判过、没处理、也没有逐图说法时不写这一行
           const line = rowResult(r, done, figNo)
-          return !done && r.state === 'confirm' && line === rowResult(r, undefined) && !target && !r.per_canvas.some((pc) => pc.over) ? null : (
+          return over || (!done && r.state === 'confirm' && line === rowResult(r, undefined) && !target) ? null : (
             <span className="text-xs text-ink-3">{line}</span>
           )
         })()}
@@ -667,7 +667,7 @@ export function SubmitDialog() {
     .map((c, i) => ({ c, n: i + 1 }))
     .filter(({ c }) => !c.skipped && columnChoices(reqs, c.id).some((ch) => ch.judged))
   const skippedFigs = canvases.map((c, i) => ({ c, n: i + 1 })).filter(({ c }) => c.skipped)
-  const nothingJudged = phase === 'result' && !reqs.some(isJudged)
+  const nothingJudged = phase === 'result' && !reqs.some((r) => isJudged(r) || isOver(r))
   const join = (xs: { n: number }[]) => xs.map((x) => x.n).join(st('figSep'))
   const savable = phase === 'result' && !busy && pendingFigs.length === 0 && canvases.some((c) => !c.skipped)
 
