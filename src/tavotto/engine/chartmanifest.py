@@ -1365,6 +1365,7 @@ def render_scaffold(
     label_tables=None,
     unlabelled_ticks=(),
     row_tables=None,
+    open_edges=(),
     panel_ticks=None,
     anchored_edges=None,
     signed_fills=None,
@@ -1801,6 +1802,12 @@ def render_scaffold(
 
         for ax, table in row_tables.items():
             chartbars.place_row_headers(ax, table)
+    for ax in open_edges:
+        # Grouped rows leave the edge where the axis starts unruled.
+        start = min(ax.get_ylim())
+        for tick, at in zip(ax.yaxis.get_minor_ticks(), ax.yaxis.get_minorticklocs(), strict=False):
+            if abs(at - start) < 1e-9:
+                tick.gridline.set_visible(False)
     if bar_value_labels:
         from . import chartbars
 

@@ -2312,6 +2312,13 @@ def _scaffold_fragment(
         for group, marks in ax_cfg.get("tick_marks", {}).items():
             dimension, level = group.split("_")
             near, far = ("bottom", "top") if dimension in ("x", "z") else ("left", "right")
+            # A table of category rows rules its own rows; it carries no tick arms.
+            if (
+                dimension == "y"
+                and key in grouped_row_ticks
+                and chartlooks.applies("interval_rows")
+            ):
+                marks = dict(marks, near=False, far=False)
             style = {prop: marks[prop] for prop in ("width", "length", "color") if prop in marks}
             if style.get("color") == "spine":
                 host = axes[ax_cfg.get("right_y_of", key)]
@@ -2469,11 +2476,21 @@ def _scaffold_fragment(
             else None
         )
         bar_value_labels = []
+        interval_series = {s["id"] for s in model["series"] if "grouped_intervals" in s}
         for note in model.get("texts", []):
             if value := note.get("bar_value"):
                 bar = ownership["series:" + value["series"]].patches[value["row"]]
                 label = ownership["text:" + note["id"]]
                 label._tavotto_data_axes = bar.axes
+                # Task names beside floating bars mask the grid behind them.
+                if (
+                    "end_label_column" in value
+                    and value["series"] in interval_series
+                    and chartlooks.applies("interval_rows")
+                ):
+                    label.set_bbox(
+                        dict(facecolor="white", edgecolor="none", boxstyle="square,pad=0.2")
+                    )
                 chartbars.position_value_label(label, note, bar, ())
                 bar_value_labels.append((note, bar))
         # 边缘直方图那层盖在主图上面，Origin 里主图的对角线仍压在柱子上。
@@ -2523,6 +2540,12 @@ def _scaffold_fragment(
             gradient_bars=[sr["id"] for sr in model["series"] if "bar_gradient" in sr],
             grouped_lines=grouped_lines,
             row_tables={axes[key]: table for key, table in grouped_row_ticks.items()},
+            open_edges=[
+                axes[s["axes"]]
+                for s in model["series"]
+                if "group_column" in s.get("grouped_intervals", {})
+                and chartlooks.applies("interval_rows")
+            ],
             panel_ticks={
                 axes[key]: (category_ticks[key], panel[0], panel_strips.get(key))
                 for key, panel in panel_groups.items()
