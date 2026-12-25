@@ -3,11 +3,12 @@
 Compared with Origin's own export of each page: a thin square box, or no box.
 """
 
+import struct
 from pathlib import Path
 
 import pytest
 
-from tavotto.engine import chartregions, originchart, originlegend, origintext
+from tavotto.engine import chartregions, opju, originchart, originlegend, origintext
 from test_chart_native_api import project as _native_project
 
 project = _native_project
@@ -119,3 +120,67 @@ def test_a_box_saved_at_an_unapplied_layer_scale_does_not_stretch_the_legend():
     edits = {p["prop"]: p["value"] for p in patches if p["gid"] == "axes_0.legend"}
     assert edits["handletextpad"] == originlegend.SPACE_EM
     assert layout.right - layout.left == 483
+
+
+def _opened_legend(client, raw, page="Graph2"):
+    response = client.post(f"/api/assets/import?name=a.opju&page={page}", data=raw)
+    assert response.status_code == 201, response.get_json()
+    overrides = response.get_json()["imported_chart"]["overrides"]
+    return {e["prop"]: e["value"] for e in overrides if e["gid"] == "axes_0.legend"}
+
+
+def test_a_box_outgrown_by_a_resaved_layer_scale_does_not_stretch_the_legend(project, monkeypatch):
+    # Origin 2027 saves this project with a layer scale of 1 and the old box; its
+    # own export of the saved file still draws the legend as before.
+    raw = (FIXTURES / "Delaunay.opju").read_bytes()
+    before = _opened_legend(project[0], raw)
+    sparse, reset = opju.sparse, []
+
+    def resaved(data, start, size, **options):
+        record = sparse(data, start, size, **options)
+        if size == 385 and struct.unpack_from("<d", record, 139)[0] == 1.4:
+            reset.append(size)
+            record = record[:139] + struct.pack("<d", 1.0) + record[147:]
+        return record
+
+    monkeypatch.setattr(opju, "sparse", resaved)
+    after = _opened_legend(project[0], raw + b"\0")
+    assert reset
+    for prop in ("borderpad", "labelspacing", "handletextpad", "loc_frac"):
+        assert after[prop] == pytest.approx(before[prop], abs=2e-3), prop
+
+
+@pytest.mark.parametrize("wider, spread", [(1.0, True), (1.6, False)])
+def test_only_a_box_outgrown_on_both_sides_loses_its_rows(wider, spread):
+    # Wide row spacing makes the box higher, never wider than its text.
+    font, rows, text = 10, 2, 50
+    box = originchart.LegendBox(
+        record=(0, 0),
+        left=0,
+        right=round(text * wider * 10),
+        top=0,
+        bottom=400,
+        unit_pt=0.1,
+        page_width=5000,
+        page_height=4000,
+        top_fraction=0,
+        anchor_corner=None,
+        font_scaled=False,
+    )
+    values = dict(
+        fontsize=font,
+        handlelength=originchart.ROW_BOX_SAMPLE,
+        borderpad=0.0,
+        labelspacing=0.0,
+        handletextpad=0.0,
+        loc_frac=[0, 0],
+    )
+    edits = originchart.fit_legend(
+        dict(rect=[0, 0, text * wider, 40], entries=[{}] * rows),
+        [originchart.make_patch("legend", prop, value) for prop, value in values.items()],
+        lambda: {"legend": dict(bbox=[0, 0, text / 500, 20 / 400])},
+        dict(w_pt=500, h_pt=400),
+        box,
+        "legend",
+    )
+    assert ({e["prop"]: e["value"] for e in edits}["labelspacing"] > 0) is spread

@@ -104,6 +104,11 @@ _XTITLE_ARMS = {"outward": 2.2 * originmarks.LENGTH_SCALE, "inward": 1.6 * origi
 
 #: The plot library's own sample length, stated where the saved box sizes the rows.
 ROW_BOX_SAMPLE = 2.0
+#: Origin saves a legend box one text line high per row and as wide as its text:
+#: up to 1.21 times the font size and the text width in every verified project.
+#: Saving an old project again can reset the layer scale to 1 yet leave the box
+#: at the former scale, which enlarges both sides. Wide row spacing enlarges one.
+OUTGROWN_BOX = 1.4
 
 
 def _band_fill(record, first, second, inverted):
@@ -7988,16 +7993,23 @@ def fit_legend(legend, edits, measure_legends, frame, legend_box, gid):
     measured = element["bbox"]
     w, h = frame["w_pt"], frame["h_pt"]
     left, top, width, height = legend["rect"]
-    if legend_box.stale_rect:
+    own = {e["prop"]: e["value"] for e in edits if e["gid"] == gid}
+    font = own["fontsize"]
+    row_box = own.get("handlelength") == ROW_BOX_SAMPLE and own.get("borderpad") == 0
+    outgrown = (
+        row_box
+        and height > OUTGROWN_BOX * font * len(legend["entries"])
+        and width > OUTGROWN_BOX * measured[2] * w
+    )
+    if legend_box.stale_rect or outgrown:
         # Only the saved top left corner still stands; the rows measure themselves.
-        bottom = top / h + measured[3]
+        kept = {"loc_frac": [left / w, top / h + measured[3]]}
+        if outgrown:
+            kept["handletextpad"] = originlegend.SPACE_EM
         return [
-            with_patch_value(e, [left / w, bottom])
-            if e["gid"] == gid and e["prop"] == "loc_frac"
-            else e
+            with_patch_value(e, kept[e["prop"]]) if e["gid"] == gid and e["prop"] in kept else e
             for e in edits
         ]
-    font = next(e["value"] for e in edits if e["gid"] == gid and e["prop"] == "fontsize")
     if legend_box.font_scaled or legend_box.font_relative_keys:
         # The free anchor is the lower edge. Add integral page units before
         # dividing, so resizing cannot move it by one floating-point unit on
@@ -8022,12 +8034,11 @@ def fit_legend(legend, edits, measure_legends, frame, legend_box, gid):
     gap_units = max(
         0, round(width / legend_box.unit_pt) - round(measured[2] * legend_box.page_width)
     )
-    own = {e["prop"]: e["value"] for e in edits if e["gid"] == gid}
     # Nothing about this box's inner layout was read: its saved rectangle is all
     # there is, so divide its height equally among the rows. The sample inset
     # never takes the space the label keeps from its sample.
     pad = 0.0
-    if own.get("handlelength") == ROW_BOX_SAMPLE and own.get("borderpad") == 0:
+    if row_box:
         spare = max(0, height_units - natural_units) * legend_box.unit_pt
         inset = gap_units * legend_box.unit_pt - originlegend.SPACE_EM * font
         pad = max(0.0, min(spare / (2 * len(legend["entries"])), inset / 2))
