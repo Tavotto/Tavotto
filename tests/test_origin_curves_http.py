@@ -12,6 +12,8 @@ from functools import partial
 from pathlib import Path
 
 import pytest
+from matplotlib.lines import Line2D
+from matplotlib.markers import MarkerStyle
 
 from support.origin_http import (
     import_origin_page,
@@ -22,11 +24,13 @@ from support.origin_http import (
 )
 from tavotto import app as m
 from tavotto.engine import (
+    chartconnections,
     chartmodel,
     opju,
     originchart,
     origingroupstyle,
     originpack,
+    originreplay,
     originrowgroups,
     originwrite,
 )
@@ -584,6 +588,79 @@ def test_origin_stroke_marker_shape_survives_a_symbol_change(project, grouped):
             assert "stroke-width: 5.25" in path.get("style")
 
 
+def _outline_points(spec):
+    """Count what is really drawn: eight rays are four bare strokes, a filled star is a polygon."""
+    line = Line2D([0], [0], marker="*")
+    chartconnections.set_group_shape(line, spec, native_stroke=True)
+    return len(MarkerStyle(line.get_marker()).get_path().vertices)
+
+
+def _star_source(name, code):
+    """A page whose first series stores symbol ``code``, on its plot or in the group list."""
+    grouped = name != "iris.opju"
+    raw = (Path(__file__).parent / "fixtures/origin" / name).read_bytes()
+    if not grouped:
+        records = {}
+        (_, _, [layer], stop), *_ = originchart.select_page(raw, None)
+        head, at, _ = next(opju.plot_headers(raw, layer, stop))
+        originpack.replace_header_fields(
+            raw, records, opju.record_frame(raw, at), [(23, head[23:24], bytes([code]))]
+        )
+        return originpack.assemble(raw, records)
+    slot = _symbol_slot(raw)
+    listed = struct.pack("<I", {18: 9, 8: 14}.get(code, code))
+    return originwrite.ProjectEdits(slots={slot: listed}).apply(raw)
+
+
+def _symbol_slot(raw):
+    fields = {}
+    originchart.import_page(raw, m._chart_engine_identity(), fields=fields)
+    return fields["series:plot1", "marker"][1][1]
+
+
+def _stored_symbol(name, raw):
+    if name != "iris.opju":
+        return {9: 18, 14: 8}.get(struct.unpack("<I", _symbol_slot(raw).original(raw))[0])
+    (_, _, [layer], stop), *_ = originchart.select_page(raw, None)
+    return next(opju.plot_headers(raw, layer, stop))[0][23]
+
+
+@pytest.mark.parametrize("name", ["iris.opju", "originlab/ScaSmoLines.opju"])
+@pytest.mark.parametrize("code", [8, 18])
+def test_origin_star_and_asterisk_stay_apart(project, name, code):
+    client, _ = project
+    source = _star_source(name, code)
+    file, page = import_origin_page(client, "star.opju", source)
+    series = page["chart"]["model"]["series"][0]
+    assert series["style"]["marker"] == "*"
+    # 只有 8 号带八线星号的描边几何；18 号要么是实心星的实测尺寸，要么直接用星形
+    drawn = [g for g in series.get("marker_geometry", ()) if g["shape"] == "*"]
+    rays = any("stroke_width" in g and "interior" not in g for g in drawn)
+    assert rays == (code == 8)
+    hot = _render(client, page["chart"], page["overrides"], file=file)
+    response = post_origin_copy(
+        client, file, page, chart=page["chart"], patches=page["overrides"], render=hot
+    )
+    assert response.status_code == 201, response.get_json()
+    assert _stored_symbol(name, read_origin_copy(response.get_json())) == code
+
+
+@pytest.mark.parametrize("name", ["iris.opju", "originlab/ScaSmoLines.opju"])
+def test_origin_newly_picked_star_is_the_filled_one(project, name):
+    client, _ = project
+    file, page = import_origin_page(client, "round.opju", _star_source(name, 2))
+    chart, gid = page["chart"], "axes_0.lines_0"
+    edits = [*page["overrides"], dict(gid=gid, prop="marker", value="*")]
+    hot = _render(client, chart, edits, file=file)
+    response = post_origin_copy(client, file, page, chart=chart, patches=edits, render=hot)
+    assert response.status_code == 201, response.get_json()
+    saved = read_origin_copy(response.get_json())
+    assert _stored_symbol(name, saved) == 18
+    other, panel = import_origin_page(client, "picked.opju", saved)
+    cold = _render(client, panel["chart"], panel["overrides"], file=other)
+    assert hot["svg"] == cold["svg"]
+
+
 @pytest.mark.parametrize(
     ("symbol", "code"), [("<", 15), (">", 16), ("h", 17), ("*", 18), ("p", 19)]
 )
@@ -603,6 +680,29 @@ def test_origin_copy_writes_a_plot_symbol_outside_the_basic_eight(project, symbo
     other, panel = import_origin_page(client, "copy.opju", saved)
     cold = _render(client, panel["chart"], panel["overrides"], file=other)
     assert hot["svg"] == cold["svg"]
+    if symbol == "*":
+        # 18 号是实心星，不能画成八线星号；后者只属于 8 号
+        series = panel["chart"]["model"]["series"][0]
+        (star,) = [g for g in series["marker_geometry"] if g["shape"] == "*"]
+        assert star["width"] != star["height"]
+        assert _outline_points(star) > 8
+        records = {}
+        (_, _, [layer], stop), *_ = originchart.select_page(saved, None)
+        head, at, _ = next(opju.plot_headers(saved, layer, stop))
+        originpack.replace_header_fields(
+            saved, records, opju.record_frame(saved, at), [(23, head[23:24], bytes([8]))]
+        )
+        _, panel = import_origin_page(client, "rays.opju", originpack.assemble(saved, records))
+        series = panel["chart"]["model"]["series"][0]
+        (rays,) = [g for g in series["marker_geometry"] if g["shape"] == "*"]
+        assert rays["width"] == rays["height"]
+        assert _outline_points(rays) == 8
+        # 按旧几何存档的图重放时仍是八线星号的画法
+        model = panel["chart"]["model"]
+        old = dict(model={**model, "series": [series]}, binding={})
+        assert originreplay._source_options(old)["archived_star_rays"]
+        fresh = dict(model=model, binding={})
+        assert not originreplay._source_options(fresh)["archived_star_rays"]
 
 
 def test_archived_group_shape_repreviews_before_recoloring(

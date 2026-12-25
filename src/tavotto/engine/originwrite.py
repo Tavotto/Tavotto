@@ -492,6 +492,10 @@ def _encode(encoding, value, original):
         ):
             return original[:1]
         return bytes([opju.LINESTYLES.index(value)])
+    # 按旧几何重放的可编辑图里 "*" 画的是八线星号，新选时写回同一个形状
+    star = b"\x12"
+    if encoding.startswith("ray_"):
+        encoding, star = encoding.removeprefix("ray_"), b"\x08"
     if encoding in ("marker", "box_marker", "scatter_marker"):
         from .originquartiles import OUTLIER_MARKERS
 
@@ -502,7 +506,7 @@ def _encode(encoding, value, original):
         }[encoding]
         if value == "*" and original:
             # An unchanged asterisk keeps its shape; a newly picked star is filled.
-            return original[:1] if markers.get(original[0]) == "*" else b"\x12"
+            return original[:1] if markers.get(original[0]) == "*" else star
         for code, symbol in markers.items():
             if value == symbol:
                 return bytes([code])
@@ -1547,6 +1551,7 @@ def _record_changes(
         if control and control[2] in (
             "group_color",
             "group_marker",
+            "ray_group_marker",
             "group_hatch",
         ):
             _, slot = control[1]
@@ -2684,6 +2689,9 @@ def _record_changes(
             encoding = "color"
         if encoding == "sector_visible":
             encoding = "object_visible"
+        rays = encoding == "ray_group_marker"
+        if rays:
+            encoding = "group_marker"
         if encoding in ("group_color", "group_marker", "group_hatch"):
             offset, slot = offset
             value = palette_values.get(slot, value)
@@ -2693,6 +2701,9 @@ def _record_changes(
                 # The increment list owns the symbol. Never overwrite the
                 # separately numbered marker cache of an individual plot.
                 group_slots[slot] = origingroupstyle.group_symbol(value, original)
+                if rays and value == "*" and group_slots[slot] != original:
+                    # 旧图把新选的星画成八线星号，分组列表写不出同一形状
+                    raise OriginFormatError("Unsupported Origin group marker")
                 continue
             group_slots[slot] = _encode(encoding, value, original).ljust(4, b"\0")
             if isinstance(offset, origingroupstyle.StyleSlot):
@@ -2994,6 +3005,8 @@ def _record_changes(
                     "linestyle",
                     "marker",
                     "scatter_marker",
+                    "ray_marker",
+                    "ray_scatter_marker",
                     "grid_visible",
                     "grid_visible_bit",
                     "axis_edge_visible",

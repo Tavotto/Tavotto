@@ -73,6 +73,10 @@ class ReadOptions(_Standalone):
     native_panel_layout: bool = True
     native_group_pens: bool = True
     archived_scatter_defaults: bool = False
+    # 旧导入把实心星按八线星号的几何画；新导入的实心星几何宽高不等
+    archived_star_rays: bool = False
+    # 旧导入的星号序列没有实测几何，重放时不补
+    archived_bare_star: bool = False
     native_column_bodies: bool = True
     native_far_axes: bool = True
     # None for a fresh import. A replay names the axes its archived chart split
@@ -255,11 +259,23 @@ def _source_options(embedded):
     # A hatch on one layer proves nothing about another layer's brushes.
     # Only restore the width record on a leader if a member used its pen.
     width_owners = {s.get("style_sources", {}).get("linewidth") for s in bars}
+    stars = [
+        m
+        for s in series
+        for m in s.get("marker_geometry", ())
+        if m["shape"] == "*" and "stem_bounds" not in m
+    ]
     return dict(
         **annotation_options(model),
         # Old panels could expose a sample box as a note. Match it when
         # locating source fields, never when verifying a freshly opened copy.
         saved_sample_notes=frozenset(t["text"] for t in texts if r"\l(" in t.get("text", "")),
+        archived_star_rays=bool(stars) and all(m["width"] == m["height"] for m in stars),
+        archived_bare_star=any(
+            s.get("style", {}).get("marker") == "*"
+            and not any(m["shape"] == "*" for m in s.get("marker_geometry", ()))
+            for s in series
+        ),
         saved_table_columns={tuple(t["columns"]) for t in model.get("tables", ())},
         archived_report_labels=any("number_format" not in t for t in model.get("tables", ())),
         saved_segments={
@@ -433,7 +449,7 @@ def archived_curve_styles(fields, layout, model, archived):
         style = dict(current.get("style", {}))
         prior = old.get("style", {})
         field = fields.get((owner, "marker"))
-        if field and field[2] == "group_marker" and not field[1][1].activate:
+        if field and field[2] in ("group_marker", "ray_group_marker") and not field[1][1].activate:
             for code in (6, 7, 8):
                 if (
                     style.get("marker") == origingroupstyle.GROUP_SYMBOLS[code]
