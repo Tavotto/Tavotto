@@ -1338,6 +1338,14 @@ def _radial_and_xy_cases(binding):
         policy = {"angular_step_deg": 30, "radial_intervals": 4, "label_angle_deg": 30}
         model["axes"][0].update(kind="polar", xlim=[0, math.tau], polar=policy | changes)
         yield case("polar-" + name, model, verdict, binding)
+    for name, count, verdict in (("ok", 1, "ok"), ("too-many", 256, "chart_model_invalid")):
+        model = base_model()
+        rim = dict(
+            color="#000000", linewidth=1, length=4, minor_count=count, major="out", minor=None
+        )
+        policy = dict(angular_step_deg=30, radial_intervals=4, label_angle_deg=30, angular_rim=rim)
+        model["axes"][0].update(kind="polar", xlim=[0, math.tau], polar=policy)
+        yield case("polar-angle-rim-" + name, model, verdict, binding)
     for name, labels, radii, step, result in (
         ("worksheet", ["a", "b", "c"], [4, 5, 6], 1, "ok"),
         ("duplicate-labels", ["a", "a", "c"], [-1, 4, 9], 1, "ok"),
@@ -1507,6 +1515,18 @@ def _radial_and_xy_cases(binding):
         x="x", y="rows", event_span=dict(axis="x", end_column="y1", head_pt=[7, 10])
     )
     yield case("row-arrows-between-data-columns", endpoint, "ok", binding)
+    symbols = copy.deepcopy(endpoint)
+    head = symbols["series"][0]
+    head["style"]["marker"] = "s"
+    head["marker_geometry"] = [dict(shape="s", width=1.02, height=1.02, offset_y=0)]
+    member = copy.deepcopy(head)
+    del member["style"]["marker"]
+    member.update(id="member", node="series:member", style_sources={"marker": head["id"]})
+    symbols["series"].append(member)
+    yield case("row-arrows-with-linked-symbols", symbols, "ok", binding)
+    symbols = copy.deepcopy(symbols)
+    symbols["series"][1]["missing_rows"] = "break"
+    yield case("row-arrows-refuse-missing-rows", symbols, "chart_model_invalid", binding)
     for name, change, verdict in (
         ("missing-column", {"end_column": "absent"}, "chart_data_invalid"),
         ("bad-head", {"head_pt": [4, -1]}, "chart_model_invalid"),
@@ -2921,6 +2941,19 @@ def _colour_scales_cases(binding):
         patterns={"--": [5.5, 5]}, capstyle="butt", unit_pt=0.12
     )
     yield case("categorical-polar-page-dashes", dashed, "ok", binding)
+    ringed = copy.deepcopy(scaled)
+    ringed["axes"][0]["polar"]["category_rim"] = dict(
+        visible=True, color="#808080", linewidth=0.5, length=4, major="out", minor=None
+    )
+    ringed["series"][0]["point_scale"]["size_key"]["stepped_leader"] = True
+    yield case("categorical-polar-rim-and-stepped-size-key", ringed, "ok", binding)
+    raised = copy.deepcopy(radial)
+    raised["axes"][0]["data_on_top"] = True
+    yield case("polar-data-on-top", raised, "ok", binding)
+    for name, value, verdict in (("data-on-top", True, "ok"), ("data-under", False, None)):
+        model = base_model()
+        model["axes"][0]["data_on_top"] = value
+        yield case("axes-" + name, model, verdict or "chart_model_invalid", binding)
     for name, change, error in (
         ("unbound-spokes", ("angular_category", "missing"), "chart_data_invalid"),
         ("numeric-rings", ("radial_category", "weight"), "chart_data_invalid"),

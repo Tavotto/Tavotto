@@ -523,7 +523,6 @@ POLAR_AXES_KEYS = (
     "gridlines",
     "grid_dash_stroke",
     "data_on_top",
-    "reference_dash_stroke",
     "tick_marks",
     "tick_label_spines",
 )
@@ -735,7 +734,6 @@ EVENT_SERIES_KEYS = (
     *BASE_SERIES_KEYS,
     "marker_geometry",
     "event_span",
-    "missing_rows",
     "style_sources",
 )
 EVENT_SPAN_KEYS = ("axis", "length", "baseline", "end_column", "head_pt", "filled_head")
