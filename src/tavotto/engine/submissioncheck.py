@@ -372,6 +372,13 @@ def _v2_rows(bundle: dict) -> list[dict]:
         check, relation, value, unit = (
             mapped if mapped else (None, fact.get("relation"), fact.get("value"), fact.get("unit"))
         )
+        # 区间的下界折成了最小宽度：就在区间这一行上判，不另出一行
+        if fold_paths.get(fid) == "min_width_mm" and check != WIDTH_MIN_CHECK:
+            factor = journalfacts_fold.V2_WIDTH_MIN_FOLD_UNITS[fact["unit"]]
+            mms = {k: round(fact["value"][k] * factor, 1) for k in ("lower", "upper")}
+            bounds = {k: int(mm) if mm == int(mm) else mm for k, mm in mms.items()}
+            check, relation, unit = WIDTH_MIN_CHECK, "interval", "mm"
+            value = {**fact["value"], **bounds}
         conditions = fact.get("conditions") if isinstance(fact.get("conditions"), dict) else {}
         src = sources.get(fact.get("source")) or {}
         text = fact.get("condition_text")
@@ -405,17 +412,6 @@ def _v2_rows(bundle: dict) -> list[dict]:
                 },
             }
         )
-        # 区间的下界折成了最小宽度：就在区间这一行上判，不另出一行
-        if fold_paths.get(fid) == "min_width_mm" and check != WIDTH_MIN_CHECK:
-            factor = journalfacts_fold.V2_WIDTH_MIN_FOLD_UNITS[fact["unit"]]
-            mms = {k: round(fact["value"][k] * factor, 1) for k in ("lower", "upper")}
-            bounds = {k: int(mm) if mm == int(mm) else mm for k, mm in mms.items()}
-            rows[-1].update(
-                check=WIDTH_MIN_CHECK,
-                relation="interval",
-                value={**fact["value"], **bounds},
-                unit="mm",
-            )
     return rows
 
 

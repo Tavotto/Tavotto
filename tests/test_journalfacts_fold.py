@@ -1,6 +1,7 @@
 """v2 事实折叠成预检规则 + 「需要你确认」（ADR 0155 §14）。向量在 `tests/golden/journal_v2_fold_vectors.json`。"""
 
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -959,3 +960,36 @@ def test_conditions_that_only_name_the_panels_still_count(extra):
 )
 def test_a_journal_that_wants_no_embedded_labels_is_not_judged_at_all(quote):
     assert _label_values(_label_fact("a", CAPITALS), _label_fact("b", quote)) == {}
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["A&" + " &" * 20_000, "a" + "." * 40_000, "a" + " , " * 15_000, "a" + " and" * 15_000],
+    ids=["ampersands", "dots", "commas", "ands"],
+)
+def test_a_hostile_label_list_is_read_in_linear_time(text):
+    """期刊原文是外部数据：列举的分隔符重复很多次也要很快读完（CodeQL py/redos，#3593）。"""
+    started = time.perf_counter()
+    assert fold_mod._LABEL_LIST.search(text) is None
+    assert time.perf_counter() - started < 2
+
+
+@pytest.mark.parametrize(
+    "text,labels",
+    [
+        ("(a), (b), (c)", ("a", "b")),
+        ("A, B, C", ("A", "B")),
+        ("a and b", ("a", "b")),
+        ("a, and b", ("a", "b")),
+        ("(a) (b)", ("a", "b")),
+        ("a…b", ("a", "b")),
+        ("a...b", ("a", "b")),
+        ("[A] & [B]", ("A", "B")),
+        ("a b", None),
+        ("ab", None),
+        ("a and or b", None),
+    ],
+)
+def test_label_list_separators(text, labels):
+    match = fold_mod._LABEL_LIST.search(text)
+    assert (match and match.groups()) == labels
