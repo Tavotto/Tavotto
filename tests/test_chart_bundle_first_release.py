@@ -7,8 +7,10 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
 import re
+from dataclasses import replace
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -58,6 +60,13 @@ def test_the_released_files_are_present():
         "bar_category",
         "errorbar",
         "heatmap_colorbar",
+        "heatmap_colorbar_linux",
+        "heatmap_cropped",
+        "heatmap_restacked",
+        "heatmap_restacked_linux",
+        "hidden_all_bars",
+        "hidden_axes",
+        "hidden_bar",
         "line_legend",
         "line_log",
     ]
@@ -194,7 +203,126 @@ _NOW = (
     ("old", "new"),
     [("> 10 <", "> 11 <"), ("fill:initial", "fill:red"), ("tvsrc_a_0_native", "tvsrc_b_0_native")],
 )
-def test_the_two_allowed_marks_do_not_excuse_any_other_difference(old, new):
+def test_the_allowed_marks_do_not_excuse_any_other_difference(old, new):
     chartbundle.verify_replay(_bundle(_THEN), _NOW.encode())
     with pytest.raises(chartbundle.ChartBundleError, match="chart_source_mismatch"):
         chartbundle.verify_replay(_bundle(_THEN), _NOW.replace(old, new).encode())
+
+
+_BAR_THEN = (
+    f'<svg {_NS}><g><rect id="axes_0.barseries_0.bar_1" width="1"/>'
+    '<g id="axes_0.barseries_0" display="none" class="c"/></g></svg>'
+)
+_BAR_NOW = (
+    f'<svg {_NS}><g><g id="axes_0.barseries_0" class="c">'
+    '<rect id="axes_0.barseries_0.bar_1" width="1"/></g></g></svg>'
+)
+
+
+def test_partly_hidden_bar_series_replays_against_the_released_record():
+    chartbundle.verify_replay(_bundle(_BAR_THEN), _BAR_NOW.encode())
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ('width="1"', 'width="2"'),
+        # 组上带会改画面的属性：拆掉它就把差别藏起来了
+        ('class="c"', 'class="c" transform="translate(1 0)"'),
+        ('class="c"', 'class="c" style="opacity:0.5"'),
+        # 首根柱还画着：整组隐藏不是 1.0.3 对这张图的记法
+        (
+            '<rect id="axes_0.barseries_0.bar_1"',
+            '<g id="axes_0.barseries_0.bar_0"><rect/></g><rect',
+        ),
+    ],
+)
+def test_the_hidden_bar_allowance_excuses_nothing_else(old, new):
+    with pytest.raises(chartbundle.ChartBundleError, match="chart_source_mismatch"):
+        chartbundle.verify_replay(_bundle(_BAR_THEN), _BAR_NOW.replace(old, new).encode())
+
+
+@pytest.mark.parametrize("name", ["hidden_all_bars.svg", "hidden_axes.svg", "hidden_bar.svg"])
+def test_tampered_hidden_element_file_is_still_refused(project, name):
+    client, root = project
+    _inspect(client, name)
+    data = (root / name).read_bytes()
+    changed = data.replace(b"</svg>", b'<rect width="9" height="9"/></svg>')
+    assert changed != data
+    (root / "changed.svg").write_bytes(changed)
+    response = client.get("/api/svg/chart/inspect", query_string={"id": "changed.svg"})
+    assert response.status_code == 422
+    assert response.get_json()["code"] == "chart_source_mismatch"
+
+
+def _png(size=(4, 2), mode="RGB", dot=None, level=9, gamma=None) -> str:
+    from PIL import Image, PngImagePlugin
+
+    image = Image.new(mode, size)
+    image.frombytes(bytes(i % 251 for i in range(len(image.tobytes()))))
+    if dot is not None:
+        image.putpixel((0, 0), dot)
+    chunks = PngImagePlugin.PngInfo()
+    if gamma:
+        chunks.add(b"gAMA", gamma.to_bytes(4, "big"))
+    buffer = io.BytesIO()
+    image.save(buffer, "PNG", compress_level=level, pnginfo=chunks)
+    return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()
+
+
+def _picture(uri: str, x: int = 0) -> str:
+    return f'<svg {_NS}><image x="{x}" width="4" height="2" href="{uri}"/></svg>'
+
+
+def _picture_bundle(uri: str) -> chartbundle.ChartBundle:
+    return replace(_bundle(_picture(uri)), images=((uri, ""),))
+
+
+def test_the_same_pixels_in_other_bytes_still_replay():
+    then, now = _png(level=9), _png(level=0)
+    assert then != now
+    chartbundle.verify_replay(_picture_bundle(then), _picture(now).encode())
+
+
+def _broken_png() -> str:
+    raw = bytearray(base64.b64decode(_png(level=0).split(",")[1]))
+    start = raw.index(b"IDAT") + 4
+    raw[start : start + 6] = b"\xff" * 6
+    return "data:image/png;base64," + base64.b64encode(bytes(raw)).decode()
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        pytest.param(lambda: _picture(_png(level=0, dot=(9, 9, 9))), id="one-pixel"),
+        # 同样的像素字节、宽高对调
+        pytest.param(lambda: _picture(_png(size=(2, 4), level=0)), id="size"),
+        pytest.param(lambda: _picture(_png(mode="RGBA", level=0)), id="mode"),
+        pytest.param(lambda: _picture(_png(level=0, gamma=45455)), id="colour-chunk"),
+        pytest.param(lambda: _picture(_broken_png()), id="broken"),
+        pytest.param(lambda: _picture(_png(level=0), x=1), id="moved"),
+    ],
+)
+def test_a_different_picture_is_still_refused(other):
+    with pytest.raises(chartbundle.ChartBundleError, match="chart_source_mismatch"):
+        chartbundle.verify_replay(_picture_bundle(_png()), other().encode())
+
+
+def test_pictures_over_the_budget_are_not_decoded(monkeypatch):
+    budget = replace(chartbundle._SVG_BUDGET, max_image_pixels=1)
+    monkeypatch.setattr(chartbundle, "_SVG_BUDGET", budget)
+    with pytest.raises(chartbundle.ChartBundleError, match="chart_source_mismatch"):
+        chartbundle.verify_replay(_picture_bundle(_png()), _picture(_png(level=0)).encode())
+
+
+@pytest.mark.parametrize("prefix", ["", "tavotto-source-2-"])
+def test_the_id_made_from_image_bytes_follows_the_bytes_back(prefix):
+    then, now = _png(level=9), _png(level=0)
+    old = _picture(then).replace("<image ", '<image id="image0123456789" ')
+    new = _picture(now).replace("<image ", '<image id="imageabcdef0123" ')
+    bundle = replace(_bundle(old), images=((then, f"{prefix}image0123456789"),))
+    chartbundle.verify_replay(bundle, new.encode())
+    with pytest.raises(chartbundle.ChartBundleError, match="chart_source_mismatch"):
+        chartbundle.verify_replay(
+            bundle, new.replace("imageabcdef0123", "axes_0.images_0").encode()
+        )

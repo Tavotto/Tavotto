@@ -1464,11 +1464,12 @@ def _origin_render(
     suggest_layers=False,
     fields=None,
     layout=None,
+    like=None,
     **page_options,
 ):
     """Keep compatibility defaults on the Origin importer, including for archived pages."""
     from . import chartbundle, svgscene
-    from .engine import chartprofile, originchart, originlayers
+    from .engine import chartprofile, originchart, originlayers, originreplay
 
     if layout is None:
         layout = {}
@@ -1491,6 +1492,8 @@ def _origin_render(
         **page_options,
     )
     frame = _chart_source_frame(source, svgscene.scene_inventory(source))
+    if like is not None:
+        chart = originreplay.drawn_like(chart, like)
 
     def render(patches, binding):
         return _compose_declared_chart(
@@ -1677,7 +1680,9 @@ def _plan_origin_page(body, project):
     # Only the immutable source can share a page selection. Verification
     # must parse the actual candidate bytes and use a fresh reader.
     selected = project.select(name)
-    render_original = functools.partial(_origin_render, original, engine, page, selected=selected)
+    render_original = functools.partial(
+        _origin_render, original, engine, page, selected=selected, like=embedded.model
+    )
     replay_options = originreplay.archive_options(embedded.chart, hot.chart["model"])
 
     def read_base(**options):
@@ -2740,6 +2745,7 @@ def _plan_origin_page(body, project):
             page,
             fields=candidate_fields,
             layout=cold_layout,
+            like=hot.chart["model"],
             **originreplay.annotation_options(embedded.model),
             **tick_reading,
         )
@@ -2792,6 +2798,7 @@ def _plan_origin_page(body, project):
                 candidate,
                 engine,
                 page,
+                like=hot.chart["model"],
                 omit_hidden_titles=omitted,
                 legacy_group_rows=replay_options["legacy_group_rows"],
                 native_frame="legacy_frame" not in layout,

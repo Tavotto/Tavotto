@@ -885,9 +885,11 @@ def _hidden_native_containers(fragment, by_id, roles, manifest, role_axes, model
     missing = []
     for role, info in roles.items():
         gid = info["primary_gid"]
-        if role in hidden_axes or (
-            role.startswith(("legend:", "text:"))
-            and (hidden(gid) or role_axes.get(role) in hidden_axes)
+        # 图例只在它自己被隐藏时补占位（1.0.3 的写法）；随坐标系一起消失的不补。
+        if (
+            role in hidden_axes
+            or (role.startswith(("legend:", "text:")) and hidden(gid))
+            or (role.startswith("text:") and role_axes.get(role) in hidden_axes)
         ):
             if gid not in by_id:
                 missing.append(role)
@@ -906,11 +908,17 @@ def _hidden_native_containers(fragment, by_id, roles, manifest, role_axes, model
         missing.sort(key=lambda r: (rank.get(r, len(rank)), r))
     for role in keyed if key_order else missing:
         ensure_hidden(fragment, roles[role]["primary_gid"])
+
+    def every_bar_hidden(gid):
+        # 逐根藏到一根不剩：系列本身记作「部分」，但画面上同样什么都没有
+        bars = [other for other in elements if other.startswith(f"{gid}.bar_")]
+        return bool(bars) and all(map(hidden, bars))
+
     for role, parent_role in role_axes.items():
         if role not in roles or not role.startswith(("series:", "table:")):
             continue
         gid = roles[role]["primary_gid"]
-        if parent_role in hidden_axes or hidden(gid):
+        if parent_role in hidden_axes or hidden(gid) or every_bar_hidden(gid):
             axes = by_id.get(roles[parent_role]["primary_gid"])
             if axes is not None:
                 ensure_hidden(axes, gid)
@@ -1350,7 +1358,12 @@ def compose_native_scene(
                 else:
                     new_children.append(child)
             parent[:] = new_children
-        if moved and not _restack(slots, moved, native_sequence):
+        # 层序改了但画出来的顺序没变（例如只有一层数据）：没有要挪的，不许因此拒绝渲染。
+        if (
+            moved
+            and source_sequence != native_sequence
+            and not _restack(slots, moved, native_sequence)
+        ):
             limitations.append("native_zorder_source_slots_conflict")
 
     # The final DOM is the sole authority for actual preview target membership

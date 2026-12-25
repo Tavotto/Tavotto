@@ -1233,7 +1233,7 @@ def _validate_band_end_labels(axis, sources):
         or not isinstance(offset, list)
         or len(offset) != 2
         or any(abs(_finite(v, where)) > 328 for v in offset)
-        or not _is_rgb(_str(group.get("color"), where))
+        or not (group.get("color") == "auto" or _is_rgb(_str(group.get("color"), where)))
         or any(type(group.get(k)) is not bool for k in ("bold", "white_out"))
     ):
         raise ChartModelError("chart_model_invalid", where)
@@ -1249,6 +1249,11 @@ def _validate_band_end_labels(axis, sources):
             or sid in attached
             or type(item.get("visible")) is not bool
             or not isinstance(item.get("text"), str)
+        ):
+            raise ChartModelError("chart_model_invalid", where)
+        ink = item.get("ink_series")
+        if (group["color"] == "auto") != (ink is not None) or (
+            ink is not None and sources.get(_str(ink, where), {}).get("kind") != "line"
         ):
             raise ChartModelError("chart_model_invalid", where)
         attached.add(sid)
@@ -1850,6 +1855,11 @@ def _validate_cell_groups(spec, grid, columns, width):
         decimals = groups["value_label_decimals"]
         if type(decimals) is not int or not 0 <= decimals <= 15 or "labels" in grid:
             raise ChartModelError("chart_model_invalid", "invalid numeric cell labels")
+    if "value_label_size" in groups and (
+        "value_label_decimals" not in groups
+        or not 0 < _finite(groups["value_label_size"], "cell label size") <= 512
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid numeric cell label size")
     if "label_columns" in groups:
         _keys(groups["label_columns"], chartfields.XY_KEYS, "cell label columns")
         if not groups["label_columns"]:
@@ -1993,6 +2003,16 @@ def _validated_dataset(model: Any) -> dict:
         raise ChartModelError("chart_model_invalid", "model.rev must be a positive int")
     if "metric_compatible_fonts" in model and model["metric_compatible_fonts"] is not True:
         raise ChartModelError("chart_model_invalid", "model.metric_compatible_fonts must be true")
+    if "default_fontfamily" in model:
+        _str(model["default_fontfamily"], "model.default_fontfamily")
+    if "long_minus" in model and not isinstance(model["long_minus"], bool):
+        raise ChartModelError("chart_model_invalid", "model.long_minus must be a boolean")
+    if "tick_label_arms" in model:
+        arms = model["tick_label_arms"]
+        _keys(arms, ("outward", "inward"), "tick label arms")
+        for side in ("outward", "inward"):
+            if _finite(arms.get(side), "tick label arms") < 0:
+                raise ChartModelError("chart_model_invalid", "negative tick label arms")
 
     axes_by_id = _validate_axes(model)
     available_titles = _validate_texts(model, axes_by_id)

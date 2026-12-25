@@ -35,6 +35,7 @@
     "undoRedraw": "撤销"
   },
   "originRefusal": {
+    "automaticBins": "直方图使用了自动分箱，暂时无法打开。在 Origin 中指定箱宽并保存后，可再次尝试。",
     "resettable": "这份 Origin 工程暂时无法打开。在 Origin 中将{{items}}恢复为默认后，可再次尝试。",
     "pair": "{{first}}、{{second}}",
     "remedy": "在 Origin 中将{{items}}恢复为默认后，可再次尝试。"
