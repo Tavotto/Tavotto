@@ -37,6 +37,21 @@ def test_only_unconditional_minimum_dpi_folds_into_a_v1_shaped_rule():
     assert rule["snapshot"]["file"].startswith("snapshots/")
 
 
+def test_preferred_dpi_is_advice_only_and_never_reaches_the_checker():
+    """「最低 300，更希望 600」：600 只进展示项（导出初值读它），判据仍是 300。"""
+    out = _case("preferred-dpi-above-minimum")
+    assert out["rules"]["min_raster_dpi"]["value"] == 300
+    advice = out["rules"][fold_mod.PREFERRED_DPI_PATH]
+    assert advice["value"] == 600 and advice["qualifier"] == "recommended"
+    assert out["confirm"] == []  # 已经列成建议，不再请用户确认同一条
+    assert fold_mod.PREFERRED_DPI_PATH.removeprefix(journals.INFO_PREFIX) in journals.INFO_IDS
+    # 600 必须、300 更希望：不能反过来建议更低的
+    assert (
+        fold_mod.PREFERRED_DPI_PATH
+        not in _case("preferred-dpi-below-required-is-not-advice")["rules"]
+    )
+
+
 def test_unconditional_minimum_line_width_folds_into_a_v1_shaped_rule():
     """用户 2026-11-17 拍板：无条件的线宽下限也折成判据（只判数据线，见 preflight 的 `DATA_LINE_ROLES`）。"""
     out = _case("line-width-minimum-folds")

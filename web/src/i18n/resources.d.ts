@@ -2492,6 +2492,7 @@ export default interface Resources {
         "info_one_half_mm": "1.5 栏",
         "info_panel_label": "子图标签",
         "info_panel_max_width_aip_mm": "图版最大宽（历史 AIP 建议）",
+        "info_preferred_raster_dpi": "建议分辨率",
         "info_text_height_mm": "文字高度",
         "info_width_double_mm": "双栏宽（仅展示）",
         "info_width_range_double_mm": "双栏宽范围",
