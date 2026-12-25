@@ -3398,7 +3398,7 @@
       "line": "Aumenta a {{value}} pt"
     },
     "result": {
-      "needsConversion": "Export in RGB, da convertire",
+      "needsConversion": "RGB, da convertire",
       "pass": "conforme",
       "fixed": "corretto",
       "acked": "Verificato",
