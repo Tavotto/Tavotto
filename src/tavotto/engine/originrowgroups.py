@@ -26,6 +26,15 @@ def filled_markers():
     ]
 
 
+def closed_markers():
+    # 界面能换到的左右三角、六边形、五边形同样要有墨迹尺寸，缺了换形状后存不回
+    return filled_markers() + [
+        {k: v for k, v in m.items() if k != "stem_bounds"}
+        for m in column_markers()
+        if m["shape"] in ("<", ">", "h", "p")
+    ]
+
+
 def column_markers():
     markers = filled_markers() + [
         dict(shape="<", width=1.17, height=1.36, offset_x=-0.195, offset_y=0),
@@ -77,12 +86,6 @@ def marker_profile(header):
     pen = opju.symbol_thickness(header)
     interior = {0: "open", 1: "open", 2: "dot", 5: "cross"}[code]
     # The stroke is centred on the boundary, inside the measured ink extent.
-    # 界面能换到的左右三角、六边形、五边形同样要有墨迹尺寸，缺了换形状后存不回
-    closed = filled_markers() + [
-        {k: v for k, v in m.items() if k != "stem_bounds"}
-        for m in column_markers()
-        if m["shape"] in ("<", ">", "h", "p")
-    ]
     return [
         {
             **m,
@@ -91,12 +94,12 @@ def marker_profile(header):
             "interior": interior,
             "stroke_width": pen,
         }
-        for m in closed
+        for m in closed_markers()
     ] + stroke_markers(("+", "x", "*"), pen)
 
 
 def paired_markers():
-    return filled_markers() + stroke_markers(("+", "x", "*"))
+    return closed_markers() + stroke_markers(("+", "x", "*"))
 
 
 def indexed_scatter(raw, start, stop, ids, record):

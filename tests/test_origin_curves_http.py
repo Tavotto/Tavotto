@@ -584,6 +584,27 @@ def test_origin_stroke_marker_shape_survives_a_symbol_change(project, grouped):
             assert "stroke-width: 5.25" in path.get("style")
 
 
+@pytest.mark.parametrize(
+    ("symbol", "code"), [("<", 15), (">", 16), ("h", 17), ("*", 18), ("p", 19)]
+)
+def test_origin_copy_writes_a_plot_symbol_outside_the_basic_eight(project, symbol, code):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/iris.opju").read_bytes()
+    file, page = import_origin_page(client, "iris.opju", raw)
+    chart, gid = page["chart"], "axes_0.lines_0"
+    edits = [*page["overrides"], dict(gid=gid, prop="marker", value=symbol)]
+    hot = _render(client, chart, edits, file=file)
+    response = post_origin_copy(client, file, page, chart=chart, patches=edits, render=hot)
+    assert response.status_code == 201, response.get_json()
+    saved = read_origin_copy(response.get_json())
+    (_, _, [layer], stop), *_ = originchart.select_page(saved, None)
+    head, *_ = next(opju.plot_headers(saved, layer, stop))
+    assert head[23] == code
+    other, panel = import_origin_page(client, "copy.opju", saved)
+    cold = _render(client, panel["chart"], panel["overrides"], file=other)
+    assert hot["svg"] == cold["svg"]
+
+
 def test_archived_group_shape_repreviews_before_recoloring(
     project, monkeypatch, grouped_worksheet_scatter
 ):

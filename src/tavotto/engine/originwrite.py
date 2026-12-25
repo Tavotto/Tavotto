@@ -500,6 +500,9 @@ def _encode(encoding, value, original):
             "marker": opju.MARKERS,
             "scatter_marker": opju.SCATTER_MARKERS,
         }[encoding]
+        if value == "*" and original:
+            # An unchanged asterisk keeps its shape; a newly picked star is filled.
+            return original[:1] if markers.get(original[0]) == "*" else b"\x12"
         for code, symbol in markers.items():
             if value == symbol:
                 return bytes([code])
@@ -2989,6 +2992,8 @@ def _record_changes(
                     "optional_color",
                     "hatchcolor",
                     "linestyle",
+                    "marker",
+                    "scatter_marker",
                     "grid_visible",
                     "grid_visible_bit",
                     "axis_edge_visible",
