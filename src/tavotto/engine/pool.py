@@ -978,6 +978,7 @@ _REBUILD_REASON_CODES = {
     "环境代已变": "env_generation_changed",
     "改指表已变": "remap_changed",
     "叠加环境已变": "overlay_changed",
+    "副本已用过": "replica_used",
 }
 COLD_START_RING = 8
 _health_lock = threading.Lock()
@@ -3154,6 +3155,7 @@ _REBUILD_REASONS = (
     "环境代已变",
     "改指表已变",
     "叠加环境已变",
+    "副本已用过",
 )
 
 
@@ -6766,6 +6768,9 @@ def _acquire(
                     # 会话是按旧改指表起的（ADR 0106 §五）：`shutdown_all` 摘掉之后仍在起的那条，
                     # 可能在改动之后才登记进池——复用它就是拿旧映射画图
                     why = "改指表已变"
+                elif getattr(w, "replica", None) is not None and w.build_failed:
+                    # ADR 0255：失败的那次已经改动过它的副本，用户这之后的修改也不在里面——重跑要一份新的
+                    why = "副本已用过"
             unconfirmed = {id(old) for olds in _pending_retirements.values() for old in olds}
             unconfirmed.update(id(old) for old in _workers.values() if is_fenced(old))
             if background and (w is None or why):

@@ -2525,6 +2525,11 @@ class Worker(wireproto.V1Handler):
         if self.built:
             return self._stems_summary()
         retry = self._begin_script_attempt()
+        if retry and self.guard_root != self.figures_dir:
+            # 副本已被上一次失败的运行改动过（ADR 0255）：排在它后面的请求也不许在这份上重跑
+            raise ProtocolError(
+                "session_dead", "The project copy was already used; start a new run"
+            )
         self._captured_inputs = None
         self._captured_build = None
         self._captured_input_archive = None

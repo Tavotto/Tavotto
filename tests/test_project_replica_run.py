@@ -153,3 +153,35 @@ def test_a_hard_coded_path_to_the_project_is_still_guarded(project, tmp_path):
     finally:
         w.shutdown()
     assert _tree(project) == before
+
+
+@needs_worker
+def test_a_retry_after_a_failure_starts_from_the_project_again(project):
+    """第一次改动了副本再失败；用户随后改了数据。重试看到的必须是此刻的项目，不是上一次用剩的副本。"""
+    (project / "fig.py").write_text(
+        "import os\nimport matplotlib.pyplot as plt\n"
+        "v = open('data.csv').read()\nos.remove('data.csv')\n"
+        "if 'ok' not in v: raise RuntimeError('try again')\n"
+        "fig, ax = plt.subplots()\nax.set_title(v)\nfig.savefig('fig.png')\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(pool.WorkerError, match="try again"):
+        pool.build("fig.py", str(project), "__main__")
+    (project / "data.csv").write_text("ok", encoding="utf-8")
+    _w, resp = pool.build("fig.py", str(project), "__main__")
+    assert "fig" in resp["stems"]
+    assert len(list(pr.base_dir().iterdir())) == 1, "失败那次的副本已经删掉"
+
+
+@needs_worker
+def test_the_run_process_refuses_to_reuse_a_spent_copy(project, tmp_path):
+    (project / "fig.py").write_text("raise RuntimeError('first')\n", encoding="utf-8")
+    w = _worker(project, tmp_path, "r")
+    try:
+        with pytest.raises(pool.WorkerError, match="first"):
+            w.ensure_built()
+        with pytest.raises(pool.WorkerError) as err:
+            w.ensure_built()
+        assert err.value.code == "session_dead"
+    finally:
+        w.shutdown()
