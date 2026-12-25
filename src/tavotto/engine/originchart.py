@@ -6,7 +6,7 @@ import math
 import re
 import struct
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property, partial
 from itertools import chain
 
@@ -142,6 +142,8 @@ class LegendBox:
     bottom_left_drag: bool = False
     previous_rect: tuple[float, ...] | None = None
     layer_rect: tuple[float, ...] | None = None
+    #: The saved box was measured at a layer scale Origin does not apply to it.
+    stale_rect: bool = False
 
     def height_units(self, element):
         # The rectangle stores all authored rows, even while some collapse
@@ -7211,6 +7213,18 @@ def _read_layer(
             and spacing.get("handletextpad") == spacing.get("borderpad") == 0
         ):
             spacing["handlelength"] = ROW_BOX_SAMPLE
+        # Such a layer's saved box keeps the scaled size even though Origin draws
+        # the legend unscaled, so a visible frame must not be stretched to it: the
+        # saved text's one space is all that separates sample and label.
+        if (
+            frame_on
+            and native_scale != 1
+            and axis_scale == column_text_scale == 1
+            and "handlelength" not in spacing
+            and spacing.get("handletextpad") == spacing.get("borderpad") == 0
+        ):
+            spacing["handletextpad"] = originlegend.SPACE_EM
+            layout["legend"] = replace(layout["legend"], stale_rect=True)
         patch("axes_0.legend", "fontsize", size)
         for prop, value in spacing.items():
             patch("axes_0.legend", prop, value)
@@ -7973,6 +7987,15 @@ def fit_legend(legend, edits, measure_legends, frame, legend_box, gid):
     measured = element["bbox"]
     w, h = frame["w_pt"], frame["h_pt"]
     left, top, width, height = legend["rect"]
+    if legend_box.stale_rect:
+        # Only the saved top left corner still stands; the rows measure themselves.
+        bottom = top / h + measured[3]
+        return [
+            with_patch_value(e, [left / w, bottom])
+            if e["gid"] == gid and e["prop"] == "loc_frac"
+            else e
+            for e in edits
+        ]
     font = next(e["value"] for e in edits if e["gid"] == gid and e["prop"] == "fontsize")
     if legend_box.font_scaled or legend_box.font_relative_keys:
         # The free anchor is the lower edge. Add integral page units before

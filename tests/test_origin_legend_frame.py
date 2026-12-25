@@ -101,3 +101,21 @@ def test_the_label_keeps_a_space_and_the_rows_stay_inside_the_saved_box(project,
         if e["gid"].startswith("axes_0.legend.texts_") and e["prop"] == "fontfamily"
     }
     assert families == {origintext.INHERITED_FAMILY}
+
+
+def test_a_box_saved_at_an_unapplied_layer_scale_does_not_stretch_the_legend():
+    # Delaunay keeps a layer scale of 1.4 that Origin does not apply to the legend;
+    # Origin draws the frame 39.8 pt wide, the saved box is 58 pt.
+    layout = {}
+    _, _, patches, _ = originchart.import_page(
+        (FIXTURES / "Delaunay.opju").read_bytes(),
+        {"tavotto": "t", "matplotlib": "t", "numpy": "t"},
+        page="Graph2",
+        fields={},
+        layout=layout,
+    )
+    layout = layout["legend"]
+    assert layout.stale_rect
+    edits = {p["prop"]: p["value"] for p in patches if p["gid"] == "axes_0.legend"}
+    assert edits["handletextpad"] == originlegend.SPACE_EM
+    assert layout.right - layout.left == 483
