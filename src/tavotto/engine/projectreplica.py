@@ -215,8 +215,14 @@ class Replica:
     aside: dict[str, Identity] = field(default_factory=dict, init=False, repr=False)
     #: 想放回而没放成的 `{相对路径: 放回时的基线}`。还有它们时副本不许删、不许拿去给别的运行用
     unsaved: dict[str, Identity | None] = field(default_factory=dict, init=False, repr=False)
-    #: 有看不清的地方，说不准还有没有没放回的：同样不许删
-    unsure: bool = field(default=False, init=False, repr=False)
+    #: 它们没放成那一刻在副本里的身份：之后又变了，就不再是跑完时的那份
+    unsaved_as: dict[str, Identity] = field(default_factory=dict, init=False, repr=False)
+    #: 看不清的那几处（空串 = 整个都没看成），说不准里面还有没有没放回的：同样不许删
+    unread: list[str] = field(default_factory=list, init=False, repr=False)
+
+    @property
+    def unsure(self) -> bool:
+        return bool(self.unread)
 
     def to_project(self, text: str) -> str:
         """把一段文字里的副本路径换回原项目路径（两种斜杠都认）。"""

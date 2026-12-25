@@ -3795,6 +3795,11 @@ def _begin_settling(worker) -> None:
     worker.replica_settled = False
     worker.last_build_kept_aside = None
     worker.last_build_failed_writes = None
+    if (replica := getattr(worker, "replica", None)) is not None and not _isolated(worker):
+        try:
+            replicaputback.run_again(replica)
+        except (OSError, ValueError) as exc:
+            LOG.warning("上一遍的放回结论没能撤掉: %s", type(exc).__name__)
 
 
 def _isolated(worker) -> bool:

@@ -6242,8 +6242,6 @@ export default interface Resources {
       "interpreterLabel": "Python 解释器",
       "keptAside": "已保留你对 {{file}} 的修改，脚本结果另存为 {{saved}}",
       "keptAsideMany": "已保留你对 {{file}} 等 {{n}} 个文件的修改，脚本结果另存于同一文件夹",
-      "notSaved": "{{file}} 未能保存到项目",
-      "notSavedMany": "{{file}} 等 {{n}} 个文件未能保存到项目",
       "lockedWriteSkipped": "{{file}} 被占用或只读，本次未写入",
       "lockedWriteSkippedMany": "{{file}} 等 {{n}} 个文件被占用或只读，本次未写入",
       "managedCliError": {
@@ -6297,6 +6295,8 @@ export default interface Resources {
       "noPythonAfter": "（或 Anaconda），再回到这里。",
       "noPythonBefore": "这台机器上没找到可用的 Python。请先安装",
       "noPythonLink": "Python 3.10 以上",
+      "notSaved": "{{file}} 未能保存到项目",
+      "notSavedMany": "{{file}} 等 {{n}} 个文件未能保存到项目",
       "oneClickChecking": "正在检查这台电脑…",
       "oneClickRepair": "一键修复",
       "oneClickSentence": "这个脚本缺少 {{packages}}，可一键安装。",

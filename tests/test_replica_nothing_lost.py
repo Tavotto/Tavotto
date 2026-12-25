@@ -348,7 +348,6 @@ def test_an_old_run_recovered_late_does_not_replace_a_newer_result(proj, dead):
     put(old.root, "old.csv", "OLD")
     rp._remember(  # 放到一半崩掉的
         old.root.parent,
-        True,
         {"a.csv": None, "old.csv": old.synced["old.csv"][0]},
         only=False,
         told=False,

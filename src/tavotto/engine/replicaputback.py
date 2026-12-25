@@ -30,7 +30,7 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import atomicio, config, longpath, winchangetime, writejournal
+from . import atomicio, config, figcapture, longpath, winchangetime, writejournal
 from .projectreplica import (
     SKIP_DIRS,
     SKIP_FILES,
@@ -50,6 +50,11 @@ BACKUP_DIRNAME = "script_backups"
 KEEP_BACKUPS = 10
 #: 动手前写下要放回哪些、各自的基线；放完写 `SETTLED_FILE`。只有前者 = 上次放到一半
 PENDING_FILE = "putback.json"
+#: 在 = 没有「跑完了却没写下清单」的结果。开始放一次跑完的运行时先删掉它：删除在盘满时也做得到，
+#: 所以清单没写成也认得出来，恢复时从宽处理
+NOTHING_DUE_FILE = "nothing-due"
+#: 清单丢了，不知道原件当时什么样：绝不盖，另存在旁边
+UNKNOWN_BASE: Identity = (-2, -2, -2, -2)
 
 
 @dataclass
@@ -64,8 +69,7 @@ class Report:
     locked: list[str] = field(default_factory=list)
     #: 别的原因没放成（盘满、换成了链接……）
     failed: list[str] = field(default_factory=list)
-    #: 出错没放成、下次还该再试的，和已经有着落的（放了、另存了、本来就一样）。都是副本里的写法
-    retry: list[str] = field(default_factory=list, compare=False, repr=False)
+    #: 已经有着落的：放了、另存了、本来就一样。副本里的写法。该放的不在这里就是没放成（`_outstanding`）
     done: list[str] = field(default_factory=list, compare=False, repr=False)
     #: `recover` 用：还有没保住的，那份副本不许删
     keep: bool = field(default=False, compare=False)
@@ -78,13 +82,16 @@ class _Unsaved:
     project: Path
     root: Path
     started: int
-    completed: bool
     #: `{相对路径: 放回时的基线}`，与 `Replica.unsaved` 是同一个
     files: dict[str, Identity | None]
-    #: 有看不清的地方：整份留着，不清理
-    whole: bool = False
+    #: 看不清的那几处（空串 = 整个都没看成）：有它们就整份留着，不清理
+    unread: list[str] = field(default_factory=list)
     #: 运行进程已经退出，没有别人在用它了
     released: bool = False
+
+    @property
+    def whole(self) -> bool:
+        return bool(self.unread)
 
 
 _locks_guard = threading.Lock()
@@ -125,6 +132,7 @@ def start(replica: Replica, *, relative_lands: bool, native: bool, allowed=None)
     _kept.pop(holder, None)
     for name in (writejournal.JOURNAL_FILE, writejournal.SETTLED_FILE, PENDING_FILE):
         (holder / name).unlink(missing_ok=True)
+    (holder / NOTHING_DUE_FILE).touch()
     _write_json(
         holder / writejournal.RUN_FILE,
         {
@@ -137,6 +145,18 @@ def start(replica: Replica, *, relative_lands: bool, native: bool, allowed=None)
             "allowed": None if allowed is None else [os.path.realpath(a) for a in allowed],
         },
     )
+
+
+def run_again(replica: Replica) -> None:
+    """同一份副本里又要跑一遍脚本：上一遍的完成标记不再算数，它放过的不算这一遍新写的。"""
+    holder = replica.root.parent
+    if not (holder / writejournal.SETTLED_FILE).exists():
+        return
+    info = _run_info(holder)
+    if info is not None:
+        _note_known(replica, info)
+        (holder / NOTHING_DUE_FILE).touch()
+        (holder / writejournal.SETTLED_FILE).unlink()
 
 
 def _write_json(path: Path, value) -> None:
@@ -402,26 +422,33 @@ def put_back(replica: Replica, *, completed: bool, allowed=None, final: bool = T
     单个文件失败不影响其余的，也绝不抛：图已经画好了，不能因为放回失败而没有。"""
     holder, project = replica.root.parent, replica.project
     report, info, seen = Report(), {}, None
-    replica.unsure = False
+    replica.unread = [""]
     try:
         info = _run_info(holder)
         if info is None:
+            replica.unread = []
             return report
+        run_again(replica)
+        if completed:
+            (holder / NOTHING_DUE_FILE).unlink(missing_ok=True)
+            (holder / PENDING_FILE).unlink(missing_ok=True)
         # 根被脚本换成链接时绝不放回：会把别处的文件写进项目，或把项目里的原件当成「脚本删了」
         check_owned(replica)
         seen = _walk(replica.root)
-        replica.unsure = any(seen[2].values())
+        replica.unread = [rel for rel, failed in seen[2].items() if failed]
         with _project_lock(project):
             if not project.is_dir():
                 raise NotADirectoryError(errno.ENOTDIR, "project is not there")
-            _put_back(replica, info, completed, _Target(project, allowed), seen, report)
+            # 没跑完的不改写已有文件，另一次运行刚放的也算
+            target = _Target(project, allowed, ours=completed)
+            _put_back(replica, info, completed, target, seen, report)
             _supersede(project, holder, info.get("started", 0), report.done)
-        _note_result(replica, info, completed, final)
+        _note_result(replica, info, final)
     except (OSError, ValueError, ReplicaUnavailable) as exc:
         LOG.warning("副本里的结果没有全部放回: %s", type(exc).__name__)
         _none_of_the_rest(replica, info or {}, completed, seen, report)
         with suppress(OSError):
-            _note_result(replica, info or {}, completed, final)
+            _note_result(replica, info or {}, final)
     with _locks_guard:
         _kept.pop(holder, None)
         if replica.unsaved or replica.unsure:
@@ -429,9 +456,8 @@ def put_back(replica: Replica, *, completed: bool, allowed=None, final: bool = T
                 project,
                 replica.root,
                 (info or {}).get("started", 0),
-                completed,
                 replica.unsaved,
-                replica.unsure,
+                replica.unread,
             )
     return report
 
@@ -441,19 +467,14 @@ def _none_of_the_rest(replica: Replica, info, completed, seen, report: Report) -
     names = []
     try:
         if seen is not None:
-            _, files, _ = seen
-            twins = _file_twins(replica, files)
-            replica.unsaved = {
-                rel: base
-                for rel, base in _todo(replica, info, completed, files, twins)
-                if rel not in report.done
-            }
+            files = seen[1]
+            todo = _todo(replica, info, completed, files, _file_twins(replica, files))
+            _owe(replica, _outstanding(todo, report), files)
             names = list(replica.unsaved)
         else:
-            replica.unsure = True
             names = [rel for rel, ok in _lands(replica.root.parent, ()).items() if ok]
     except OSError:
-        replica.unsure = True
+        replica.unread = [""]
     if replica.unsure and not names:
         names = [replica.project.name]  # 说不出是哪个文件，也不能一声不吭
     told = {*report.locked, *report.failed}
@@ -464,25 +485,48 @@ def _shown(rel: str) -> str:
     return rel.replace(os.sep, "/")
 
 
-def _remember(holder: Path, completed: bool, files: dict, *, only: bool, told: bool) -> None:
-    """记下还没放回的。`only` = 除了它们都有着落了，恢复时不再找别的；`told` = 已经提醒过用户。"""
-    listed = {"completed": completed, "files": list(files.items()), "only": only, "told": told}
-    _write_json(holder / PENDING_FILE, listed)
+def _outstanding(todo, report: Report) -> dict[str, Identity | None]:
+    """该放回的里面，拿不出着落的那些。放回与恢复都只用它判断：失败的原因不必一一列举，新增一种也漏不掉。
+
+    有意不放的（`_todo`、`_owed_after_crash`）从一开始就不在 `todo` 里。"""
+    done = set(report.done)
+    return {rel: base for rel, base in todo if rel not in done}
 
 
-def _note_result(replica: Replica, info: dict, completed: bool, final: bool) -> None:
+def _owe(replica: Replica, unsaved: dict, files) -> None:
+    replica.unsaved = unsaved
+    replica.unsaved_as = {rel: files[rel] for rel in unsaved}
+
+
+def _remember(holder: Path, files: dict, *, unread=(), only: bool, told: bool) -> None:
+    """记下还没放回的。`only` = 除了它们都有着落了，恢复时不再找别的；`unread` = 当时看不清、清单里列不出的地方；
+    `told` = 已经提醒过用户。"""
+    _write_json(
+        holder / PENDING_FILE,
+        {"files": list(files.items()), "unread": list(unread), "only": only, "told": told},
+    )
+
+
+def _note_known(replica: Replica, info: dict) -> None:
+    known = {*(info.get("known") or ()), *replica.synced, *replica.aside}
+    _write_json(replica.root.parent / writejournal.RUN_FILE, {**info, "known": sorted(known)})
+
+
+def _note_result(replica: Replica, info: dict, final: bool) -> None:
     """放完了就写完成标记；没放完的写下还差哪些，崩溃后只找回它们，不把用户随后删掉的又放回来。"""
     holder = replica.root.parent
     if final and not replica.unsaved and not replica.unsure:
         (holder / writejournal.SETTLED_FILE).touch()
         (holder / PENDING_FILE).unlink(missing_ok=True)
         return
-    known = {*(info.get("known") or ()), *replica.synced, *replica.aside}
-    _write_json(holder / writejournal.RUN_FILE, {**info, "known": sorted(known)})
-    if replica.unsaved:
-        _remember(holder, completed, replica.unsaved, only=False, told=False)
-    else:
-        (holder / PENDING_FILE).unlink(missing_ok=True)
+    if info:  # 说明读不出来的，不拿残缺的去盖它
+        _note_known(replica, info)
+    if replica.unsaved or replica.unsure:
+        _remember(holder, replica.unsaved, unread=replica.unread, only=False, told=False)
+    if not replica.unsure:
+        (holder / NOTHING_DUE_FILE).touch()
+        if not replica.unsaved:
+            (holder / PENDING_FILE).unlink(missing_ok=True)
 
 
 def _supersede(project: Path, holder: Path, started: int, done) -> None:
@@ -503,7 +547,7 @@ def _supersede(project: Path, holder: Path, started: int, done) -> None:
             continue  # 那次运行还开着：交还时（`keep_unsaved`）再写
         if rec.files or rec.whole:
             with suppress(OSError):
-                _remember(other, rec.completed, rec.files, only=not rec.whole, told=True)
+                _remember(other, rec.files, unread=rec.unread, only=not rec.whole, told=True)
         elif erase(other):
             _kept.pop(other, None)
 
@@ -539,7 +583,7 @@ def keep_unsaved(replica: Replica) -> None:
             if not rec.whole:
                 check_owned(replica)
                 _trim(replica.root, rec.files)
-            _remember(holder, rec.completed, rec.files, only=not rec.whole, told=True)
+            _remember(holder, rec.files, unread=rec.unread, only=not rec.whole, told=True)
         for old in limit_unsaved([h for h, r in list(_kept.items()) if r.released]):
             _kept.pop(old, None)
     except (OSError, ValueError, ReplicaUnavailable) as exc:
@@ -554,23 +598,33 @@ def _file_twins(replica: Replica, files) -> dict[str, str]:
     )
 
 
-def _todo(replica: Replica, info: dict, completed: bool, files, twins) -> list[tuple[str, object]]:
-    """该放回的 `(相对路径, 备副本时原项目那份的身份)`。"""
-    lands = {} if info.get("native") else _lands(replica.root.parent, replica.synced)
+def _landing(holder: Path, info: dict, known):
+    """`(相对路径) -> 今天会不会落盘`。没记到的（C 库、子进程写的）按会落盘算。"""
+    lands = {} if info.get("native") else _lands(holder, known)
     # 盘不分大小写时，脚本写的 `Fig.png` 就是原来那个 `fig.png`
     folded = {_fold(rel): ok for rel, ok in lands.items()}
+    return lambda rel: lands.get(rel, folded.get(_fold(rel), True))
+
+
+def _todo(replica: Replica, info: dict, completed: bool, files, twins) -> list[tuple[str, object]]:
+    """该放回的 `(相对路径, 备副本时原项目那份的身份)`。
+
+    **决定不放**的只有这几种，都在这里：今天本来就不落盘的；没变的、已经另存过的；没跑完的运行改写已有文件；
+    改写已有的脚本源码（正在编辑它的是用户）。其余的都要有着落，见 `_outstanding`。"""
+    lands = _landing(replica.root.parent, info, replica.synced)
     todo = []
     for rel in sorted(files):
         pair = replica.synced.get(twins.get(rel, rel))
-        if replica.aside.get(rel) == files[rel]:
-            continue
-        if not lands.get(rel, folded.get(_fold(rel), True)):
+        if replica.aside.get(rel) == files[rel] or not lands(rel):
             continue
         # 改名会动更改时间：只改了名的，内容没动
         if pair is not None and (pair[1] == files[rel] or _only_renamed(rel, twins, pair, files)):
             continue
-        # 没跑完的不改写已有文件；改写已有的脚本源码：正在编辑它的是用户，不放
-        if pair is not None and (not completed or rel.endswith(".py")):
+        if pair is not None and rel.endswith(".py"):
+            continue
+        # 上一次放回时脚本已经跑完、只是没放成的，之后没再变过：仍然欠着
+        owed = rel in replica.unsaved and replica.unsaved_as.get(rel) == files[rel]
+        if pair is not None and not completed and not owed:
             continue
         todo.append((rel, pair[0] if pair is not None else None))
     return todo
@@ -588,9 +642,9 @@ def _put_back(replica: Replica, info: dict, completed: bool, target, seen, repor
     twins = _file_twins(replica, files)
     todo = _todo(replica, info, completed, files, twins)
     try:
-        _remember(holder, completed, dict(todo), only=False, told=False)
+        _remember(holder, dict(todo), only=False, told=False)
     except OSError as exc:
-        # 少了它，只是中途崩溃时恢复得粗一些；不能因此一个都不放
+        # 少了它，中途崩溃后按 `_owed_after_crash` 从宽恢复；不能因此一个都不放
         LOG.warning("放回清单没写成: %s", type(exc).__name__)
     late = set()
     if follows:
@@ -614,7 +668,7 @@ def _put_back(replica: Replica, info: dict, completed: bool, target, seen, repor
 
     def place(rel: str, base) -> None:
         conflicts = len(report.kept_aside)
-        placed = _place(target, root, rel, base, completed, report)
+        placed = _place(target, root, rel, base, report)
         if placed is not None:
             replica.synced[rel] = (placed, files[rel])
         elif len(report.kept_aside) > conflicts:
@@ -632,7 +686,7 @@ def _put_back(replica: Replica, info: dict, completed: bool, target, seen, repor
     for rel in sorted(blind):
         if blind[rel] or follows or (rel not in replica.dirs and rel not in replica.synced):
             report.failed.append(_shown(rel))
-    replica.unsaved = {rel: base for rel, base in todo if rel in report.retry}
+    _owe(replica, _outstanding(todo, report), files)
     target.backups.prune()
 
 
@@ -703,10 +757,10 @@ class _Target:
         return self.allowed is None or any(parent.is_relative_to(a) for a in self.allowed)
 
 
-def _place(target: _Target, root: Path, rel: str, base, completed: bool, report: Report):
-    """放一个文件，回它在项目里的新身份；没放（冲突、不许、失败）回 None。只有它自己受累，绝不因 `OSError` 停下。"""
+def _place(target: _Target, root: Path, rel: str, base, report: Report):
+    """放一个文件，回它在项目里的新身份；没放（冲突、不许、失败）回 None。有着落的记进 `report.done`。只有它自己受累，绝不因 `OSError` 停下。"""
     try:
-        return _place_one(target, root, rel, base, completed, report)
+        return _place_one(target, root, rel, base, report)
     except OSError as exc:
         # `atomicio` 把原因包了一层
         if isinstance(exc, PermissionError) or isinstance(exc.__cause__, PermissionError):
@@ -714,16 +768,12 @@ def _place(target: _Target, root: Path, rel: str, base, completed: bool, report:
         else:
             report.failed.append(_shown(rel))
         LOG.warning("一个结果文件没有放回: %s %s", type(exc).__name__, exc.errno)
-        report.retry.append(rel)
         return None
 
 
-def _place_one(target: _Target, root: Path, rel: str, base, completed: bool, report: Report):
+def _place_one(target: _Target, root: Path, rel: str, base, report: Report):
     project = target.project
     src, dst, shown = root / rel, project / rel, _shown(rel)
-    # 改写已有的脚本源码：正在编辑它的是用户，不放
-    if base is not None and (not completed or rel.endswith(".py")):
-        return None
     if (blocker := _blocked_by(project, dst)) is not None:
         side = _aside_folder(blocker) / dst.relative_to(blocker)
         _place_beside(target, src, side, shown, rel, report)
@@ -741,8 +791,6 @@ def _place_one(target: _Target, root: Path, rel: str, base, completed: bool, rep
                 _create(src, dst)
             except FileExistsError:
                 conflict = True
-        elif not completed:
-            return None
         else:
             conflict = not _replace(target, rel, src, base)
     if conflict:
@@ -835,7 +883,7 @@ def _remove_gone(replica: Replica, files, dirs, blind, target: _Target, report, 
 
 
 def recover(holder: Path) -> Report | None:
-    """上次崩溃时留下的一份。放到一半的按清单重新比较一遍；还没跑完的没有基线，只放脚本新写出来的。
+    """上次崩溃时留下的一份：把该放回的重新比较一遍再放。
 
     没有全部保住的 `keep` 为真；读不了、看不清就抛：都不许删，下次再试。"""
     info = _run_info(holder)
@@ -851,57 +899,71 @@ def recover(holder: Path) -> Report | None:
     if root is None:
         return None
     _, present, blind = _walk(root)  # 不跟链接：只认真在副本里的
-    pending = _pending(holder)
-    completed, told, only = False, False, False
-    todo: list[tuple[str, Identity | None]] = []
-    if pending is not None:
-        completed, told = bool(pending["completed"]), bool(pending.get("told"))
-        only = bool(pending.get("only"))
-        todo = [(rel, tuple(base) if base else None) for rel, base in pending["files"]]
-    native = bool(info.get("native"))
+    pending = _pending(holder) or {"files": [], "unread": [""]}
+    told, only = bool(pending.get("told")), bool(pending.get("only"))
+    todo = [(rel, tuple(base) if base else None) for rel, base in pending["files"]]
     if not only:
-        # 放到一半时原生运行的脚本可能还在写，也可能有当时看不清的：清单之外新冒出来的也要
-        new = present if native else [r for r, ok in _lands(holder, ()).items() if ok]
-        todo += [(rel, None) for rel in _fresh(project, new, info, {rel for rel, _ in todo})]
+        # 跑完了、清单却没写成，或当时有看不清的地方：那些地方从宽
+        due = not (holder / NOTHING_DUE_FILE).exists()
+        wide = pending.get("unread", ()) if due else ()
+        listed = {rel for rel, _ in todo}
+        todo += [
+            t for t in _owed_after_crash(holder, project, present, info, wide) if t[0] not in listed
+        ]
     unread = [rel for rel, failed in blind.items() if failed]
     todo = [t for t in todo if t[0] in present or any(_under(t[0], b) for b in unread)]
-    report = Report()
-    lost, there = dict(todo), project.is_dir()
+    report, there = Report(), project.is_dir()
     if there:
         # 没写明范围的一个也不放
         target = _Target(project, info.get("allowed", ()), ours=False)
         with _project_lock(project):
             for rel, base in todo:
-                _place(target, root, rel, base, completed, report)
+                _place(target, root, rel, base, report)
             target.backups.prune()
             _supersede(project, holder, info.get("started", 0), report.done)
-        lost = {rel: base for rel, base in todo if rel in report.retry}
-    whole = bool(unread)
-    if not lost and not whole:
+    lost = _outstanding(todo, report)
+    if not lost and not unread:
         return report
     report.keep = True
-    _kept[holder] = _Unsaved(
-        project, root, info.get("started", 0), completed, lost, whole, released=True
-    )
+    _kept[holder] = _Unsaved(project, root, info.get("started", 0), lost, unread, released=True)
     if there and not told:
-        tell_later(project, [_shown(rel) for rel in lost])
-    if whole:
+        tell_later(project, [_shown(rel) for rel in (*lost, *unread)])
+    if unread:
         known = sorted({*(info.get("known") or ()), *report.done})
         _write_json(holder / writejournal.RUN_FILE, {**info, "known": known})
     else:
         _trim(root, lost)
-    _remember(holder, completed, lost, only=not whole, told=told or there)
+    _remember(holder, lost, unread=unread, only=not unread, told=told or there)
     return report
 
 
-def _fresh(project: Path, new, info: dict, listed) -> list[str]:
-    """备副本时项目里还没有的。盘不分大小写时，`Fig.png` 就是原来那个 `fig.png`，不算新的。"""
+def _owed_after_crash(holder: Path, project: Path, present, info: dict, wide):
+    """清单之外还该放的 `[(相对路径, 基线)]`。
+
+    没跑完的运行：只有备副本时项目里还没有的（不改写已有文件，维护者裁决）。
+    `wide` = 跑完了、清单却说不清的那几处（空串 = 全部）：改写过的已有文件也要，但不知道原件当时什么样，只另存在旁边。
+    改写已有的脚本源码始终不放。"""
     known = set(info.get("known") or ())
     folded = {_fold(rel) for rel in known}
-    return [
-        rel
-        for rel in sorted(new)
-        if rel not in listed
-        and rel not in known
-        and not (_fold(rel) in folded and os.path.lexists(longpath.long(project / rel)))
-    ]
+    lands = _landing(holder, info, known)
+    try:
+        then = json.loads((holder / figcapture.COPY_BASELINE_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        then = {}  # 说不出哪些没动过：都当改过，和项目里一样的不会另存
+    owed: list[tuple[str, Identity | None]] = []
+    for rel in sorted(present):
+        if not lands(rel):
+            continue
+        # 盘不分大小写时，`Fig.png` 就是原来那个 `fig.png`，不算新的
+        old = rel in known or (
+            _fold(rel) in folded and os.path.lexists(longpath.long(project / rel))
+        )
+        if not old:
+            owed.append((rel, None))
+        elif (
+            any(top == "" or _under(rel, top) for top in wide)
+            and not rel.endswith(".py")
+            and then.get(rel) != list(present[rel][:2])
+        ):
+            owed.append((rel, UNKNOWN_BASE))
+    return owed
