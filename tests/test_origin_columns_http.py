@@ -1958,3 +1958,12 @@ def test_a_bar_gradient_in_an_unverified_direction_is_refused(direction):
     pages = originchart.ProjectPages(edited)
     with pytest.raises(opju.OriginFormatError, match="Unsupported bar gradient direction"):
         originchart.import_view(edited, pages.select("Graph1"), engine)
+
+
+def test_the_flat_bar_direction_rule_leaves_3d_gradient_bars_open():
+    from tavotto.engine import originchart
+
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/3Dgradbars.opju").read_bytes()
+    pages = originchart.ProjectPages(raw)
+    engine = dict(tavotto="t", numpy="n", matplotlib="m")
+    originchart.import_view(raw, pages.select("Graph3"), engine)
