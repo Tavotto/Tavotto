@@ -1142,18 +1142,10 @@
       "evenodd": "Чётно-нечётное"
     }
   },
-  "summaryMarks_one": "{{count}} аннотация",
-  "summaryMarks_few": "{{count}} аннотации",
-  "summaryMarks_many": "{{count}} аннотаций",
-  "summaryMarks_other": "{{count}} аннотации",
   "summaryPanels_one": "{{count}} рисунок",
   "summaryPanels_few": "{{count}} рисунка",
   "summaryPanels_many": "{{count}} рисунков",
   "summaryPanels_other": "{{count}} рисунка",
-  "summaryTexts_one": "{{count}} текст",
-  "summaryTexts_few": "{{count}} текста",
-  "summaryTexts_many": "{{count}} текстов",
-  "summaryTexts_other": "{{count}} текста",
   "sync": {
     "back": "Назад",
     "clampedNote_one": " ({{count}} положение пересчитано под целевой рисунок — возможно, его нужно подправить)",

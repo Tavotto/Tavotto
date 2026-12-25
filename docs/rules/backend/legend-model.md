@@ -114,6 +114,8 @@ order: 100
   `LegendEntries._hidden_handle`（脚本原样的副本 + 已应用的 handle_*），不是 `pristine`。交出 `pristine` 的话
   handle_* 会把脚本原样改掉，全部撤销也回不去。隐藏与恢复一律经 `set_hidden`，副本随之作废。看护
   `tests/test_legend_binding.py` 末节与 `tests/test_override_sequences.py` 的 `seq24-edit-hidden-legend-handle`。
+- **不填充的色块示意，颜色在描边上（2026-12-25）**：`histtype="step"` 的图例格 `get_fill()` 为假，`handle_color` 读写都落在描边
+  （`legendmodel.patch_ink`），导出的脚本与前端 `pendingLegendGlyph` 同一条规则。看护 `tests/test_marker_and_step_color.py`。
 
 ## 速查表原要点（2026-09-25 迁入，#608）
 

@@ -1114,6 +1114,7 @@ export default interface Resources {
           "remove": "移出选择"
         },
         "rows": "{{rows}} 行",
+        "select": "待框选",
         "sheets_other": "{{count}} 张工作表",
         "unread": "未读取",
         "unreadable": "无法读取",
@@ -1276,6 +1277,11 @@ export default interface Resources {
       "reduced": {
         "hint": "整张表{{rows}}行，这张图画的是其中有代表性的{{kept}}个点，最大最小值都留着。",
         "text": "{{rows}}行里取{{kept}}个点"
+      },
+      "region": {
+        "draw": "绘图",
+        "failed": "选中的区域缺少列名，请连同列名一起框选。",
+        "lead": "请拖动框选要绘图的区域（含列名）。"
       },
       "result": {
         "mismatch": "生成的图与你的数据不一致，所以没有打开。",
@@ -5873,6 +5879,7 @@ export default interface Resources {
       "origin_copy_axis_font": "部分设置只能近似保存，请先预览。",
       "origin_copy_axis_layout": "部分设置只能近似保存，请先预览。",
       "origin_copy_axis_points": "部分设置只能近似保存，请先预览。",
+      "origin_copy_axis_reverse": "Origin 无法单独反转这条坐标轴，取消反转后即可保存副本。",
       "origin_copy_column_styles": "部分设置只能近似保存，请先预览。",
       "origin_copy_document_changed": "排版刚有改动，请再保存一次。",
       "origin_copy_drawing_layout": "部分设置只能近似保存，请先预览。",
@@ -6616,6 +6623,7 @@ export default interface Resources {
       "writeBackMultipagePdfNotice": "{{file}} 是脚本用 PdfPages 写的多页 PDF，写回只能写进一张图，不会覆盖它，原文件没有改动。编辑后的图请从导出里拿。"
     },
     "originRefusal": {
+      "automaticBins": "直方图使用了自动分箱，暂时无法打开。在 Origin 中指定箱宽并保存后，可再次尝试。",
       "pair": "{{first}}、{{second}}",
       "remedy": "在 Origin 中将{{items}}恢复为默认后，可再次尝试。",
       "resettable": "这份 Origin 工程暂时无法打开。在 Origin 中将{{items}}恢复为默认后，可再次尝试。"
@@ -8277,9 +8285,7 @@ export default interface Resources {
       "strokeColor": "描边",
       "strokeOpacity": "描边不透明度"
     },
-    "summaryMarks_other": "{{count}} 个标注",
     "summaryPanels_other": "{{count}} 张图",
-    "summaryTexts_other": "{{count}} 段文字",
     "sync": {
       "back": "返回",
       "clampedNote_other": "{{count}} 项位置已按目标版面折算，可能需微调",
@@ -8961,6 +8967,7 @@ export default interface Resources {
       "running": "正在运行「{{name}}」，出图后放进这张画布",
       "runningFirst_other": "正在运行「{{name}}」，其余 {{count}} 个脚本这次没有运行",
       "unsupportedImage": "「{{name}}」这种格式的图还放不进画布，能放的有 PNG、JPG、TIFF、PDF、SVG。",
+      "unsupportedOpj": "暂不支持旧版 .opj 工程。在 Origin 中另存为 .opju 后即可打开「{{name}}」。",
       "unsupportedType": "「{{name}}」放不进画布，能放进来的有图片、脚本和项目包。"
     },
     "canvasList": {

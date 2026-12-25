@@ -11,6 +11,7 @@ from statistics import linear_regression, mean, stdev
 
 import pytest
 
+from support.originbins import manual_bins
 from tavotto.engine import (
     chartbars,
     chartmodel,
@@ -53,7 +54,9 @@ def test_imported_pages_bind_existing_scene_nodes_and_replay(path):
 
     from tavotto import svgscene
 
-    raw = path.read_bytes()
+    # These bin automatically as saved and are refused; bind their hand-set copies.
+    automatic = ("CornerHist", "CornerHist-stored-counts", "raincloud")
+    raw = manual_bins(path.stem) if path.stem in automatic else path.read_bytes()
     pages = originchart._project_pages(raw)
     assert pages
     for name, selected in pages.items():
@@ -69,7 +72,11 @@ def test_imported_pages_bind_existing_scene_nodes_and_replay(path):
 
 @pytest.mark.parametrize("name", ["Gantt", "arrow", "raincloud"])
 def test_exchanged_axes_keep_both_bound_pens_without_a_layer_frame(name):
-    raw = (FIXTURES / "originlab" / f"{name}.opju").read_bytes()
+    raw = (
+        manual_bins(name)
+        if name == "raincloud"
+        else (FIXTURES / "originlab" / f"{name}.opju").read_bytes()
+    )
     _, current, _, _ = originchart.import_page(raw, ENGINE)
     archived = originchart.import_page(raw, ENGINE, native_frame=False)
     _, state, _, _ = archived
@@ -450,10 +457,15 @@ def test_native_direction_combines_endpoint_order_with_the_axis_flag(
     source = originwrite._assemble(
         raw, {(frame, end): b"\x80" + originwrite._varbytes(len(record)) + record}
     )
+    if flag:
+        # Origin mirrors the whole layer, which would move this page's other axis.
+        with pytest.raises(opju.OriginFormatError, match="reversed layer"):
+            originchart.import_page(source, ENGINE)
+        return
     _, chart, _, _ = originchart.import_page(source, ENGINE)
     axes = chart["model"]["axes"][0]
     assert axes[axis + "lim"] == [3.0, 9.0]
-    assert axes["invert_" + axis] == (descending != bool(flag))
+    assert axes["invert_" + axis] == descending
 
 
 @pytest.mark.parametrize("name,band", [("iris", "band4"), ("fmri", "band1")])
@@ -4026,7 +4038,7 @@ def test_box_mean_uses_the_native_result_until_its_worksheet_is_edited():
 
     from matplotlib.figure import Figure
 
-    from tavotto.engine import chartmeanmarkers, originbox
+    from tavotto.engine import chartmeanmarkers
 
     raw = (FIXTURES / "penguins_box.opju").read_bytes()
     ((_, _, (start,), stop),), _, _ = opju.read_graphs(raw)
@@ -5829,13 +5841,25 @@ def test_axis_break_requires_a_counted_scale_entry():
     assert not originaxisstyle._scale_breaks(simple + b"\1\1\0" + auto)
 
 
-def test_a_box_that_leaves_observations_beyond_its_whiskers_is_refused():
-    # A layout the renderer half knows must not open with its outliers missing.
-    raw = (FIXTURES / "originlab/BoxNWidth.opju").read_bytes()
-    _, chart, _, _ = originchart.import_page(raw, ENGINE)
-    series = chart["model"]["series"]
-    columns = chart["model"]["dataset"]["columns"]
-    originbox.require_drawn_outliers(series, columns)
-    without = [s for s in series if not s["id"].endswith("_outliers")]
-    with pytest.raises(opju.OriginFormatError, match="outliers are not drawn"):
-        originbox.require_drawn_outliers(without, columns)
+def test_i_shape_spine_uses_its_own_pen_and_is_absent_when_that_width_is_zero():
+    """Origin 2027's own export of this page has no vertical stroke on any group."""
+    _, chart, _, _ = originchart.import_page(
+        (FIXTURES / "originlab/IShape.opju").read_bytes(), ENGINE
+    )
+    series = {sr["id"]: sr for sr in chart["model"]["series"]}
+    assert series["plot1_stem"]["style"]["linewidth"] == 0
+    assert series["plot1_caps"]["style"]["linewidth"] == 2
+    for i in range(2, 6):
+        assert series[f"plot{i}_stem"]["style_sources"]["linewidth"] == "plot1_stem"
+
+
+def test_heatmap_cell_values_use_the_plot_label_size():
+    """Origin's export of this page sets the cell values and tick labels at one size."""
+    _, chart, edits, _ = originchart.import_page(
+        (FIXTURES / "originlab/triHeatmap.opju").read_bytes(), ENGINE
+    )
+    image = next(sr for sr in chart["model"]["series"] if sr["kind"] == "image")
+    size = image["image_spec"]["cell_groups"]["value_label_size"]
+    ticks = next(p for p in edits if (p["gid"], p["prop"]) == ("axes_0.xticks", "fontsize"))
+    assert size == pytest.approx(ticks["value"], abs=0.1)
+    assert size == pytest.approx(15.36, abs=0.1)

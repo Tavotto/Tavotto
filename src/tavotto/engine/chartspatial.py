@@ -411,8 +411,9 @@ def place(artist, ax, camera, level, *, ordinate=None):
 class _BandEndLabel(Annotation):
     """An upright annotation on the middle of the final vertical edge of a floor fill."""
 
-    def __init__(self, band, frame, group, item, scale):
+    def __init__(self, band, frame, group, item, scale, line=None):
         self.band, self.frame = band, frame
+        self.ink_line = line  # set when the project leaves the colour automatic
         self.nominal = group["fontsize"] / scale
         super().__init__(
             item["text"],
@@ -422,7 +423,7 @@ class _BandEndLabel(Annotation):
             textcoords=self._placement,
             va="center",
             ha="left",
-            color=group["color"],
+            color=group["color"] if line is None else line.get_color(),
             visible=item["visible"],
             fontsize=self.nominal,
             weight="bold" if group["bold"] else "normal",
@@ -501,7 +502,8 @@ def add_band_labels(ax, group, ownership, scale):
     artists = []
     for item in group["items"]:
         band = ownership["series:" + item["series_end"]][0]
-        label = _BandEndLabel(band, frames[band], group, item, scale)
+        line = ownership["series:" + item["ink_series"]][0] if "ink_series" in item else None
+        label = _BandEndLabel(band, frames[band], group, item, scale, line)
         label.set_transform(IdentityTransform())
         # Clip the anchor to the data volume, never the lettering to the
         # rectangular host axes. Far-plane names can run into the page margin.

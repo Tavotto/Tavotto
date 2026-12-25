@@ -1094,9 +1094,7 @@
       "evenodd": "奇偶"
     }
   },
-  "summaryMarks_other": "{{count}} 條標註",
   "summaryPanels_other": "{{count}} 張圖",
-  "summaryTexts_other": "{{count}} 個文字",
   "sync": {
     "back": "返回",
     "clampedNote_other": "（其中 {{count}} 項位置已依目標版面重新換算，可能需要微調）",

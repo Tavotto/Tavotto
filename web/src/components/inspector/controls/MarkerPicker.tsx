@@ -95,25 +95,34 @@ export function MarkerGlyph({
 }) {
   const draw = (p?: MarkerPaint) => markerShape(code, p) ?? shapeOfFact(fact, p) ?? fallback
   const half = halfOf(fact)
-  return half ? <HalfFilled half={half} draw={draw} paint={paint} /> : <>{draw(paint)}</>
+  return half ? <HalfFilled half={half} name={fact?.kind === 'named' ? fact.name : code} draw={draw} paint={paint} /> : <>{draw(paint)}</>
 }
 
 const halfOf = (fact: MarkerShape | undefined): MarkerHalf | undefined =>
   fact?.kind === 'named' || fact?.kind === 'path' ? fact.half : undefined
 
-const HALF_BOX: Record<MarkerHalf, [number, number, number, number]> = {
-  left: [0, 0, 6, 12], right: [6, 0, 6, 12], top: [0, 0, 12, 6], bottom: [0, 6, 12, 6],
-}
+/** 不在正中间切开的标记：matplotlib 从哪儿切（12×12 里的坐标）；没列的都是 6 */
+const CUT_ACROSS: Record<string, number> = { '^': 6.56, v: 5.44, '*': 6.98, p: 4.8 }
+const CUT_DOWN: Record<string, number> = { '<': 6.56, '>': 5.44 }
 
-/** 半填充：填一半，轮廓画全 */
-function HalfFilled({ half, draw, paint }: { half: MarkerHalf; draw: (p?: MarkerPaint) => React.ReactNode; paint?: MarkerPaint }) {
+/** 半填充：填一半，轮廓画全，分隔线与轮廓同色 */
+function HalfFilled({ half, name, draw, paint }: { half: MarkerHalf; name: string; draw: (p?: MarkerPaint) => React.ReactNode; paint?: MarkerPaint }) {
   const clip = useId()
-  const [x, y, width, height] = HALF_BOX[half]
+  const down = half === 'left' || half === 'right'
+  const cut = (down ? CUT_DOWN : CUT_ACROSS)[name] ?? 6
+  const [from, size] = half === 'left' || half === 'top' ? [0, cut] : [cut, 12 - cut]
+  const [x, y, width, height] = down ? [from, 0, size, 12] : [0, from, 12, size]
   const { face, edge } = paint ?? { face: 'currentColor', edge: 'currentColor' }
   return (
     <>
       <clipPath id={clip}><rect x={x} y={y} width={width} height={height} /></clipPath>
       <g clipPath={`url(#${clip})`}>{draw({ face, edge: 'none' })}</g>
+      {edge !== 'none' && edge !== face && (
+        <>
+          <clipPath id={`${clip}-shape`}>{draw({ face: 'currentColor', edge: 'none' })}</clipPath>
+          <path data-marker-divide="" d={down ? `M${cut} 0V12` : `M0 ${cut}H12`} fill="none" stroke={edge} strokeWidth={1} clipPath={`url(#${clip}-shape)`} />
+        </>
+      )}
       {draw({ face: 'none', edge: edge === 'none' ? face : edge })}
     </>
   )

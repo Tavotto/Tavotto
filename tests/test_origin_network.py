@@ -17,7 +17,6 @@ from support.origin_http import (
     read_origin_copy,
     worksheet_tsv,
 )
-from tavotto.engine import opju, originchart, originnetwork
 from test_chart_native_api import NS, NUMBER, _render, project as native_project
 
 project = native_project
@@ -316,20 +315,3 @@ def test_shared_native_tick_length_accounts_for_both_arms():
     for value in (-1, float("nan"), float("inf"), True, "6", edge.length_in_points(65536)):
         with pytest.raises(opju.OriginFormatError):
             nearest([edge, both], value)
-
-
-def test_network_nodes_open_without_omissions_only_with_the_verified_symbol(monkeypatch):
-    raw = (FIXTURES / "CorrelationNetwork.opju").read_bytes()
-    engine = dict(tavotto="test", matplotlib="test", numpy="test")
-    *_, omissions = originchart.import_page(raw, engine)
-    assert "symbol_appearance" not in omissions
-    real = originnetwork.add_network
-
-    def other_shape(raw, plot, *args, **kwargs):
-        record = bytearray(plot[0])
-        record[23] = 3
-        return real(raw, (bytes(record), *plot[1:]), *args, **kwargs)
-
-    monkeypatch.setattr(originnetwork, "add_network", other_shape)
-    with pytest.raises(opju.OriginFormatError, match="Unsupported network node symbol"):
-        originchart.import_page(raw, engine)

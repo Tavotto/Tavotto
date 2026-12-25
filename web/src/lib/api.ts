@@ -386,8 +386,15 @@ function originResettable(params: Record<string, unknown> | undefined): UiMessag
     .reduce((first, second) => msg('originRefusal.pair', { first, second }, 'errors'))
 }
 
+/** 只因自动分箱打不开：指定一次箱宽就能打开，和「恢复为默认」相反，所以单独一句。 */
+function originAutomaticBins(params: Record<string, unknown> | undefined): boolean {
+  const reasons = params?.reasons
+  return Array.isArray(reasons) && reasons.length > 0 && reasons.every((r) => r === 'origin_automatic_bins')
+}
+
 /** 打不开的 Origin 工程在提示条第二行放什么：能恢复默认的只放做法（第一行已经说了没放进去），否则放通用句。 */
 export function originRefusalHint(params: Record<string, unknown> | undefined): UiMessage {
+  if (originAutomaticBins(params)) return msg('originRefusal.automaticBins', undefined, 'errors')
   const items = originResettable(params)
   return items
     ? msg('originRefusal.remedy', { items }, 'errors')
@@ -414,6 +421,7 @@ export function backendCodeMsg(
   // Only settings that reopen once put back to their default carry a
   // `backend.<reason>` name; anything else keeps the general sentence.
   if (code === 'origin_import_unsupported') {
+    if (originAutomaticBins(params)) return msg('originRefusal.automaticBins', undefined, 'errors')
     const items = originResettable(params)
     if (items) return msg('originRefusal.resettable', { items }, 'errors')
   }
@@ -3325,8 +3333,9 @@ function legendPreviewEdits(params: LegendPreview | null, size: boolean): PanelO
   if (!Array.isArray(halves) || !halves.every(gid => typeof gid === 'string' && scales && Object.hasOwn(scales, gid))) return null
   return patches.every(p => {
     if (!p || typeof p.gid !== 'string') return false
+    // 旧版导入时没写明字体的图例项，更新时补上应用字体
+    if (!size && p.prop === 'fontfamily') return /^axes_\d+\.legend\.texts_\d+$/.test(p.gid) && typeof p.value === 'string'
     if (params?.sample_layouts && !size) {
-      if (p.prop === 'fontfamily') return /^axes_\d+\.legend\.texts_\d+$/.test(p.gid) && typeof p.value === 'string'
       if (!/^axes_\d+\.legend$/.test(p.gid)) return false
       if (p.prop === 'facecolor' || p.prop === 'edgecolor') return typeof p.value === 'string' && /^(none|#[0-9a-f]{6})$/i.test(p.value)
       if (p.prop === 'frame_rounded' || p.prop === 'frameon') return typeof p.value === 'boolean'
@@ -3606,7 +3615,9 @@ export function originLegendMetricEdit(err: unknown, chart: PanelChartState | un
     const replacesFrame = frameKeys.length === 2 && frameKeys.includes('row_padding') && frameKeys.includes('frame_outset')
       && current.row_padding !== undefined && (current.frame_outset ?? 0) > 0
       && 'frame_outset' in layout && layout.frame_outset === 0
-    if (!keys.length || !replacesFrame && !keys.every(k => k === 'rect'
+    // 旧版读法给的色块高度换成工程里的实际高度
+    const replacesHeight = keys.length === 1 && 'handle_height' in layout && current.handle_height !== undefined
+    if (!keys.length || !replacesFrame && !replacesHeight && !keys.every(k => k === 'rect'
       ? 'frame_outset' in layout && !('frame_outset' in current)
       : ['anchor', 'handle_height', 'row_padding', 'frame_over_keys', 'frame_outset', 'column_layout'].includes(k) && !(k in current))) return null
     samples.set(id, layout)
@@ -8298,6 +8309,8 @@ export interface AiDataSheet {
   code: string | null
   /** 读不成是因为里面放着几块数据：有几块可挑；其余没有这一项 */
   blocks?: number
+  /** 认不出表头、也没有可挑的块：可以由用户框选一块 */
+  selectable?: boolean
 }
 
 /** 工作表里可挑的一块（后端 `ai_data_layout.data_blocks`） */
@@ -8397,6 +8410,14 @@ export interface AiDataOverview {
   raw_lines: { line: number; text: string }[]
   /** 工作表里放着几块数据（整张读不成，或读得成、其实并排几张表）：可挑的几块；其余没有这一项 */
   blocks?: AiDataBlock[]
+  /** 工作表认不出表头、又没有可挑的块（或框选的一块读不成）：整张表原样的格子，给用户框选；整行为空的不在里面 */
+  grid?: AiDataGridRow[]
+}
+
+export interface AiDataGridRow {
+  /** 工作表行号（1 起） */
+  line: number
+  cells: string[]
 }
 
 /** 一个数据文件（或 XLSX 的一张表）的概览；读不了不是 HTTP 错误（200 + `status: "unreadable"`） */
@@ -8720,7 +8741,7 @@ export interface AiDataProposeBody {
   /** 只读这张工作表里的一块（`"D1:H80"`） */
   region?: string
   /** 合画一张：≥ 2 份表（每份文件是一组），与 `table` / `sheet` 二选一；其余字段同单份。几份列名不一致回 400 `tables_columns_differ`，份数超上限（最多 8 份）回 400 `tables_limit_exceeded` */
-  tables?: { path: string; sheet?: string }[]
+  tables?: { path: string; sheet?: string; header_row?: number }[]
   answers?: Record<string, unknown>
   header_rows?: Record<string, number>
   client_request_id?: string
@@ -11343,7 +11364,7 @@ export const isStalePrepare = (e: unknown) =>
 export interface DiagDataContext {
   table?: string
   sheet?: string
-  tables?: { path: string; sheet?: string }[]
+  tables?: { path: string; sheet?: string; header_row?: number }[]
   prepared?: string
 }
 
