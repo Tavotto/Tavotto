@@ -479,6 +479,13 @@ def isolate_entries(directory: str, files) -> tuple[str, ...]:
     return (ISOLATE_DIR_PREFIX + str(directory), *(ISOLATE_FILE_PREFIX + str(f) for f in files))
 
 
+def has_redirect(entries) -> bool:
+    """`write_roots` 里有没有转换校验的改道条目（ADR 0143）。"""
+    return any(
+        str(e).startswith((REDIRECT_PROJECT_PREFIX, REDIRECT_DIR_PREFIX)) for e in entries or ()
+    )
+
+
 def split_isolation(entries) -> tuple[list[str], tuple[str, list[str]] | None]:
     """`write_roots` → (其余条目, (暂存目录, 目标文件们) | None)。有文件没目录（或反之）是配置错误（ValueError）。"""
     rest: list[str] = []

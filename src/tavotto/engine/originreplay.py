@@ -33,7 +33,10 @@ def drawn_like(chart, like):
     model = chart["model"]
     model = {k: v for k, v in model.items() if k not in DRAWING_KEYS or k in like}
     stored_axes = {a["id"]: a for a in like["axes"]}
-    model["axes"] = [dict(a) for a in model["axes"]]
+    model["axes"] = [
+        {k: v for k, v in a.items() if k != "tick_label_shift" or k in stored_axes.get(a["id"], a)}
+        for a in model["axes"]
+    ]
     for axis in model["axes"]:
         projection = axis.get("depth_projection", {})
         stored = stored_axes.get(axis["id"], {}).get("depth_projection", {})
@@ -676,6 +679,10 @@ class ArchivedPage:
         for key in ("column_views", "column_metadata", *DRAWING_KEYS):
             if key not in self.original and key not in expected:
                 model.pop(key, None)
+        if not any("tick_label_shift" in a for a in (*self.original["axes"], *expected["axes"])):
+            model["axes"] = [
+                {k: v for k, v in a.items() if k != "tick_label_shift"} for a in model["axes"]
+            ]
         restored = {**chart, "binding": binding, "model": model}
         if restored == self.expected:
             return True

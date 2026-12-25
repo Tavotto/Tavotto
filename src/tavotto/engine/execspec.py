@@ -1023,6 +1023,7 @@ def worker_argv(
     worker_py: str | os.PathLike,
     out_dir: str | os.PathLike,
     runtime_args: list[str] | tuple[str, ...] = (),
+    guard_root: str | os.PathLike | None = None,
 ) -> list[str]:
     """safe worker 子进程的完整命令行——**两条控制面共用的唯一出处**。
 
@@ -1043,6 +1044,8 @@ def worker_argv(
         ),
         "--figures-dir",
         spec.project_root,
+        # ADR 0255：只在项目副本里跑时多两个 token，直接在项目上跑的 argv 逐字节不变（golden）
+        *(["--guard-root", str(guard_root)] if guard_root else []),
         "--out-dir",
         str(out_dir),
         "--sandbox",

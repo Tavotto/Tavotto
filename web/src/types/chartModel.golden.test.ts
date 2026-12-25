@@ -21,6 +21,14 @@ it('keeps worksheet doubles in the contour grid cell editor', () => {
   expect(() => floatGridRow(grid.values[0], encoding, 2)).toThrow(RangeError)
 })
 
+it('rejects non-finite tick label shifts that JSON vectors cannot carry', () => {
+  const model = structuredClone(caseList.find(v => v.name === 'tick-label-shift-ok')!.model) as ChartModel
+  for (const bad of [NaN, Infinity, -Infinity]) {
+    model.axes[0].tick_label_shift = { x: [bad, 0] }
+    expect(validateChartModel(model)).toEqual({ ok: false, code: 'chart_model_invalid' })
+  }
+})
+
 describe('chart model golden vectors', () => {
   for (const v of caseList) {
     it(v.name, () => {

@@ -301,6 +301,19 @@ build 与之后的 render / export 同一收口；超时 / 取消保持各自的
 变体条目回到发请求之前的样子（不是 error）、`wantPatches` 保留（同步器不自动重发）；`resumeBuild` = `markStale`。看护：`tests/test_engine_stop.py`、
 `web/src/store/renderStopBuild.test.ts`、`web/src/canvas/panelStopBadge.test.tsx`。
 
+## 在项目副本里运行（ADR 0255 第一期，默认关）
+
+`TAVOTTO_PROJECT_COPY=1` 才开。`pool._open_replica` 是两条控制面（Python 池、workerd）唯一的入口；建不起来（`ReplicaUnavailable`）就走原来的安全运行。
+
+- `worker.spec` 永远是原项目（身份、回执、监听、授权）；只有拼 argv 用 `Replica.execution_spec`，路径只在那里换。`ExecutionSpec` 新增字段必须登记进 `projectreplica.SPEC_FIELDS`（换 / 留 / 不带路径），漏登记用例变红。守卫经 `--guard-root` 护原项目。
+- 一份副本只给一个进程、只跑一次：build 失败后重试、workerd 重开都要新副本，且随请求重发的声明输入要跟到新的那份。
+- 进程**确认退出**后才删；删不掉只记日志，绝不让关停变成「未确认」。崩溃残留由 `projectreplica.sweep` 按属主 pid 清。
+- 回包、错误、日志尾里的副本路径一律换回原项目路径（`map_back` / `to_project`），出门的事实里不许出现副本路径。
+- 副本里存图真做，但自动布局的结果存完即还原（`pathgeom.keep_layout`），编辑基础与不用副本时一致。
+- 转换校验（影子脚本 / 改道区）、固定 chart 任务、native 都不用副本。
+
+看护：`tests/test_project_replica.py`、`tests/test_project_replica_run.py`（同一批用例跑两条控制面）、`tests/test_declared_input_worker.py`。
+
 ## 速查表原要点（2026-09-25 迁入，#608）
 
 `src/tavotto/AGENTS.md` 那一行的「必守要点」从这天起只留索引（Codex 自动拼接的 32 KiB 上限，#608）。

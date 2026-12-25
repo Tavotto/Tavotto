@@ -171,6 +171,9 @@ class Pending:
     suggestion: str | None = None
     recheck: str | None = None
     facts: InputFacts | None = field(default=None, repr=False)
+    #: 这次运行里答过的（见 `serving`）；作答后记进去
+    answered: dict | None = field(default=None, repr=False)
+    prompt_id: str | None = None
     done: threading.Event = field(default_factory=threading.Event, repr=False)
     #: 同一问的作答 / 丢弃串行：只有赢下的那一次能落盘答案（两个界面同时答时，记住的 == worker 拿到的）
     guard: threading.Lock = field(default_factory=threading.Lock, repr=False)
@@ -309,6 +312,11 @@ def answer(pending_id: str, text: str | None, *, eof: bool = False) -> Pending |
                 raise
         with _lock:
             del _pending[pending_id]
+    _keep(
+        p.answered,
+        (p.index, p.prompt, p.prompt_id, p.kind, p.context),
+        {"eof": True} if eof or text is None else {"answer": text},
+    )
     if eof or text is None:
         _reply(p.directory, p.index, {"eof": True})
         _count(p.facts, "eof")
@@ -338,6 +346,12 @@ def discard(pending_id: str, reason: str) -> Pending | None:
     return p
 
 
+def _keep(answered: dict | None, identity: tuple, payload: dict) -> None:
+    """记住这一问的回复，供同一次运行的重跑沿用；只在内存里，口令不留。`identity` = (序号, 提示, 提示标识, 读取方式, 上下文)。"""
+    if answered is not None and identity[3] != "getpass":
+        answered[identity] = payload
+
+
 def _run_config_of(worker) -> str | None:
     run = getattr(worker, "run", None)
     cid = getattr(run, "config_id", None)
@@ -357,6 +371,7 @@ def _decide(
     request: dict,
     policy: "ReplayAnswers | None" = None,
     facts: InputFacts | None = None,
+    answered: dict | None = None,
 ) -> None:
     index = request.get("index")
     if not isinstance(index, int) or isinstance(index, bool):
@@ -372,6 +387,13 @@ def _decide(
     _count(facts, "asked")
     if kind == "getpass":
         _count(facts, "secret")
+    prompt_id = request.get("prompt_id")
+    earlier = (answered or {}).get((index, prompt, prompt_id, kind, context))
+    if earlier is not None:
+        # 同一次运行的第二遍、同一问：沿用刚才的答案，不让用户再填一遍
+        _reply(directory, index, earlier, private=private)
+        _count(facts, "replayed")
+        return
     suggestion = recheck = None
     reason = REASON_NO_CLIENT
     if isinstance(policy, ReplayAnswers):
@@ -436,6 +458,8 @@ def _decide(
         suggestion=suggestion,
         recheck=recheck,
         facts=facts,
+        answered=answered,
+        prompt_id=prompt_id,
     )
     with _lock:
         _pending[p.id] = p
@@ -449,6 +473,7 @@ def _serve(
     stop: threading.Event,
     policy: "ReplayAnswers | None" = None,
     facts: InputFacts | None = None,
+    answered: dict | None = None,
 ) -> None:
     seen: set[int] = set()
     while not stop.is_set():
@@ -468,7 +493,7 @@ def _serve(
                 continue
             if isinstance(request, dict):
                 try:
-                    _decide(worker, directory, request, policy, facts)
+                    _decide(worker, directory, request, policy, facts, answered)
                 except Exception:  # noqa: BLE001 — 一问答坏了也不能让轮询线程死掉
                     LOG.exception("脚本输入第 %d 问处理失败", index)
         _retire_timed_out(directory)
@@ -549,8 +574,9 @@ def finished(worker, records) -> None:
 
 
 @contextlib.contextmanager
-def serving(worker):
-    """在 `worker` 这一次 build 期间当它的答题方。退出时关掉还在等的问、删掉会合目录；这一次的问答去向
+def serving(worker, answered: dict | None = None):
+    """在 `worker` 这一次 build 期间当它的答题方。`answered`：同一次运行要跑两遍时（ADR 0255）两遍共用的字典，
+    第一遍界面答过的第二遍沿用。退出时关掉还在等的问、删掉会合目录；这一次的问答去向
     （`InputFacts.payload()`）挂在 `worker.last_input_facts` 上，build 失败时也挂在异常的 `input_facts` 上。"""
     # 答案状态基线在 build 开始时取（读者校验，见 inputtranscript）：build 期间被改的答案，这次的转录不认
     # 取不到（读失败 / 存储损坏）= **这次 build 直接失败**（`script_input_transcript_failed`）：不存在「没有基线还在
@@ -576,7 +602,7 @@ def serving(worker):
     stop = threading.Event()
     thread = threading.Thread(
         target=_serve,
-        args=(worker, directory, stop, policy, facts),
+        args=(worker, directory, stop, policy, facts, answered),
         name="tavotto-script-input",
         daemon=True,
     )

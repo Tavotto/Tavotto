@@ -51,6 +51,27 @@ describe('journalExportAdvice', () => {
   })
 })
 
+describe('期刊更希望的分辨率（info.preferred_raster_dpi）', () => {
+  const both = binding({ min_raster_dpi: src(300), 'info.preferred_raster_dpi': src(600, { qualifier: 'recommended' }) })
+
+  it('最低 300、更希望 600：初值取 600，最低值照旧单列', () => {
+    const a = journalExportAdvice(both)!
+    expect(a).toMatchObject({ dpi: 600, preferred: 600, dpiParts: [['', 300]] })
+    expect(applyJournalExport({ formats: ['pdf'], dpi: '300' }, a).dpi).toBe('600')
+    // 只升不降
+    expect(applyJournalExport({ formats: ['pdf'], dpi: '900' }, a).dpi).toBe('900')
+  })
+
+  it('图类都已定时也取它；不比最低要求高就不取；只写了更希望的值也给建议', () => {
+    const kinds = binding({ min_raster_dpi_photo: src(300), 'info.preferred_raster_dpi': src(600) })
+    expect(journalExportAdvice(kinds, new Set(['photo'] as const))!.dpi).toBe(600)
+    const lower = binding({ min_raster_dpi_line_art: src(1000), 'info.preferred_raster_dpi': src(600) })
+    expect(journalExportAdvice(lower)).toMatchObject({ dpi: 1000, preferred: null })
+    const only = journalExportAdvice(binding({ 'info.preferred_raster_dpi': src(600) }))
+    expect(only).toMatchObject({ dpi: 600, preferred: 600, dpiParts: [] })
+  })
+})
+
 describe('applyJournalExport', () => {
   const a = journalExportAdvice(ELSEVIER)
 

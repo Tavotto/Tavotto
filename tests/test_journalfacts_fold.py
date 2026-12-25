@@ -37,6 +37,60 @@ def test_only_unconditional_minimum_dpi_folds_into_a_v1_shaped_rule():
     assert rule["snapshot"]["file"].startswith("snapshots/")
 
 
+def test_preferred_dpi_is_advice_only_and_never_reaches_the_checker():
+    """「最低 300，更希望 600」：600 只进展示项（导出初值读它），判据仍是 300。"""
+    out = _case("preferred-dpi-above-minimum")
+    assert out["rules"]["min_raster_dpi"]["value"] == 300
+    advice = out["rules"][fold_mod.PREFERRED_DPI_PATH]
+    assert advice["value"] == 600 and advice["qualifier"] == "recommended"
+    assert out["confirm"] == []  # 已经列成建议，不再请用户确认同一条
+    assert fold_mod.PREFERRED_DPI_PATH.removeprefix(journals.INFO_PREFIX) in journals.INFO_IDS
+    # 600 必须、300 更希望：不能反过来建议更低的
+    assert (
+        fold_mod.PREFERRED_DPI_PATH
+        not in _case("preferred-dpi-below-required-is-not-advice")["rules"]
+    )
+
+
+def _interval(lower, upper, *, lower_inclusive=True, upper_inclusive=True):
+    return {
+        "lower": lower,
+        "upper": upper,
+        "lower_inclusive": lower_inclusive,
+        "upper_inclusive": upper_inclusive,
+    }
+
+
+@pytest.mark.parametrize(
+    ("relation", "value", "advised"),
+    [
+        ("interval", _interval(300, 400), False),
+        ("interval", _interval(300, 600), True),
+        ("interval", _interval(300, 600, upper_inclusive=False), False),
+        ("interval", _interval(600, 800), True),
+        ("interval", _interval(600, 800, lower_inclusive=False), False),
+        ("interval", _interval(800, 1200), False),
+        ("lte", 400, False),
+        ("lte", 600, True),
+        ("lt", 600, False),
+        ("lt", 601, True),
+        ("gt", 600, False),
+        ("gt", 300, True),
+    ],
+)
+def test_preferred_dpi_must_stay_inside_required_bounds(relation, value, advised):
+    """无条件要求不容许 600 时不建议它（导出初值会照着抬）；那条「更希望」留在确认清单。"""
+    bundle = json.loads(
+        json.dumps(
+            next(c for c in VECTORS["cases"] if c["id"] == "preferred-dpi-above-minimum")["bundle"]
+        )
+    )
+    bundle["facts"][0].update(relation=relation, value=value)
+    out = fold_mod.fold(bundle)
+    assert (fold_mod.PREFERRED_DPI_PATH in out["rules"]) is advised
+    assert ("b" in [r["id"] for r in out["confirm"]]) is not advised
+
+
 def test_unconditional_minimum_line_width_folds_into_a_v1_shaped_rule():
     """用户 2026-11-17 拍板：无条件的线宽下限也折成判据（只判数据线，见 preflight 的 `DATA_LINE_ROLES`）。"""
     out = _case("line-width-minimum-folds")
