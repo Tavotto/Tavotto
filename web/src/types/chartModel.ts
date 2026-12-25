@@ -585,7 +585,7 @@ export interface ChartLegendEntry {
   label: string
   /** 缺席 = custom（保持脚本原样示意）；在场 = follow_source（模型 series id）。 */
   series?: string
-  sample?: 'none'
+  sample?: 'none' | 'colormap'
   member?: number
   worksheet_label?: { column: string; include_unit: boolean; prefer_comment: boolean; comment_separator?: string }
   group_label?: true
@@ -602,7 +602,7 @@ export interface ChartLegendBinding {
   rect: [number, number, number, number]
   /** 文字宽高变化时固定的矩形角。旧绑定保留初始左上定位。 */
   label_metrics?: 'typographic'
-  column_layout?: 'tabs'
+  column_layout?: 'tabs' | 'stacked'
   handle_height?: number
   /** Extra left, top, right and bottom row padding in font units. */
   row_padding?: Record<'clear' | 'painted', [number, number, number, number]>
@@ -3206,7 +3206,7 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
       const item = rawItem as Record<string, unknown>
       if (!keysAllowed(item, contract.LEGEND_KEYS)) return invalid()
       if ('frame_outset' in item && (!isFiniteNumber(item.frame_outset) || item.frame_outset < 0 || item.frame_outset > 10)) return invalid()
-      if ('column_layout' in item && item.column_layout !== 'tabs') return invalid()
+      if ('column_layout' in item && item.column_layout !== 'tabs' && item.column_layout !== 'stacked') return invalid()
       if ('label_metrics' in item && item.label_metrics !== 'typographic') return invalid()
       if ('follow_visibility' in item && typeof item.follow_visibility !== 'boolean') return invalid()
       if ('frame_over_keys' in item && typeof item.frame_over_keys !== 'boolean') return invalid()
@@ -3237,12 +3237,14 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
         const le = rawEntry as Record<string, unknown>
         if (!keysAllowed(le, contract.LEGEND_ITEM_KEYS)) return invalid()
         if (typeof le.index !== 'number' || !Number.isInteger(le.index) || le.index < 0) return invalid()
-        if ('sample' in le && (le.sample !== 'none' || 'series' in le)) return invalid()
+        // 图像系列没有线段或记号可画，图例里只能是它的色标条（`colormap`）。
+        const ramp = le.sample === 'colormap'
+        if (('sample' in le && !ramp && (le.sample !== 'none' || 'series' in le)) || (ramp && !('series' in le))) return invalid()
         if (indexes.has(le.index)) return reject('chart_duplicate_id')
         indexes.add(le.index)
         if (typeof le.label !== 'string' || (!le.label && le.series === undefined && le.sample === undefined)) return invalid()
         const sourceSeries = typeof le.series === 'string' ? seriesById.get(le.series) : undefined
-        if ('series' in le && (!sourceSeries || sourceSeries.kind === 'image')) return invalid()
+        if ('series' in le && (!sourceSeries || (sourceSeries.kind === 'image') !== ramp)) return invalid()
         const grouped = sourceSeries?.row_groups || sourceSeries?.radial_bars || sourceSeries?.point_scale?.category_color
         if ('worksheet_label' in le) {
           const link = le.worksheet_label as Partial<NonNullable<ChartLegendEntry['worksheet_label']>>
