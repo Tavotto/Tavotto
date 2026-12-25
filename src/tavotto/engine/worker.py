@@ -986,9 +986,6 @@ def _defer_save(fig, fname, args, kwargs) -> bool:
         return False  # 要跑外部 LaTeX，成不成说不准
     if _user_sources_mention_lxml():
         return False
-    own = getattr(fig, figcapture._DRAW_HOOK, None)  # noqa: SLF001
-    if any(cid != own for cid in fig.canvas.callbacks.callbacks.get("draw_event", ())):
-        return False  # 画图回调是用户代码，直接运行时在存图那一刻就跑
     target = os.path.abspath(os.fsdecode(fname))
     ext = str(kwargs.get("format") or os.path.splitext(target)[1].lstrip(".")).lower()
     if ext not in _DEFERRABLE or not _writable(target):
