@@ -1136,8 +1136,6 @@
   },
   "readiness": {
     "addToCanvas": "Add to canvas",
-    "allEditable_one": "{{count}} figure ready",
-    "allEditable_other": "{{count}} figures ready",
     "allScriptsHint": "Every .py in the project is listed. Run one to link it by what it actually draws.",
     "allScriptsTitle": "All scripts",
     "autoLink": "Connect automatically",
@@ -1194,11 +1192,6 @@
     },
     "sourcePrefix": "Stored in: ",
     "staleReport": "Showing the last state we could load. It may be out of date.",
-    "summary": {
-      "editable": "Editable",
-      "layoutOnly": "Layout only",
-      "pending": "Script not linked"
-    },
     "title": "Project readiness",
     "useScript": "Use {{script}}",
     "write": "Write",

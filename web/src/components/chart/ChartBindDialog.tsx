@@ -203,8 +203,8 @@ export function ChartBindDialog() {
     <Dialog open={s.open} onOpenChange={o => { if (!o) s.close() }}
       title={t('chartBind.title')} size="xl"
       footer={{
-        secondary: <Button onClick={s.close}>{t('chartBind.cancel')}</Button>,
-        primary: <Button variant="primary" data-chart-bind-action={ready ? 'confirm' : 'preview'}
+        secondary: <Button variant="secondary" size="lg" onClick={s.close}>{t('chartBind.cancel')}</Button>,
+        primary: <Button variant="primary" size="lg" data-chart-bind-action={ready ? 'confirm' : 'preview'}
           disabled={s.busy || !canPreview} title={!canPreview && needsColumns && !needsGrid ? t('chartBind.previewNeeds') : undefined}
           onClick={ready ? () => { void confirm() } : () => { void s.confirmBinding() }}>
           {s.busy ? t('chartBind.generating') : ready ? t('chartBind.confirm') : t('chartBind.preview')}
@@ -373,7 +373,7 @@ export function ChartBindDialog() {
                     </div>}
                 </div>
               ))}
-              <Button variant="ghost" size="sm" className="-ml-2" data-chart-series-add onClick={s.addSeries}><Plus size={ICON_SIZE.xs} aria-hidden />{t('chartBind.addSeries')}</Button>
+              <Button variant="ghost" size="sm" className="-ml-2.5" data-chart-series-add onClick={s.addSeries}><Plus size={ICON_SIZE.xs} aria-hidden />{t('chartBind.addSeries')}</Button>
             </section>
 
             <section className="space-y-2" data-chart-axes-read={axesRead ? 'all' : axesReadOne ? 'one' : undefined}>
@@ -393,9 +393,9 @@ export function ChartBindDialog() {
                 list="chart-bind-columns" value={s.form.categoriesCol} onChange={e => s.patchForm({ categoriesCol: e.target.value })} />}
             </section>
 
-            <Details className="space-y-4 border-t border-border pt-3">
+            <Details className="border-t border-border pt-3">
               <Summary className="cursor-default text-sm text-ink-2">{t('chartBind.more')}</Summary>
-              <div className="space-y-4 pt-2">
+              <div className="space-y-4 pt-3">
                 <Select ariaLabel={t('chartBind.xKind')} value={s.form.xKind}
                   options={[{ value: 'numeric', label: t('chartBind.numeric') }, { value: 'categorical', label: t('chartBind.categorical') }]}
                   onChange={xKind => s.patchForm({ xKind })} />
@@ -455,10 +455,10 @@ export function ChartBindDialog() {
                             onClick={() => s.removeLegendEntry(li, k)}><X size={ICON_SIZE.xs} aria-hidden /></Button>
                         </div>
                       ))}
-                      <Button variant="ghost" size="sm" data-chart-legend-entry-add onClick={() => s.addLegendEntry(li)}>{t('chartBind.legend.addEntry')}</Button>
+                      <Button variant="ghost" size="sm" className="-ml-2.5" data-chart-legend-entry-add onClick={() => s.addLegendEntry(li)}>{t('chartBind.legend.addEntry')}</Button>
                     </div>
                   ))}
-                  {s.form.legend.length === 0 && <Button variant="ghost" size="sm" data-chart-legend-add onClick={s.addLegend}>{t('chartBind.legend.add')}</Button>}
+                  {s.form.legend.length === 0 && <Button variant="ghost" size="sm" className="-ml-2.5" data-chart-legend-add onClick={s.addLegend}>{t('chartBind.legend.add')}</Button>}
                 </fieldset>
               </div>
             </Details>

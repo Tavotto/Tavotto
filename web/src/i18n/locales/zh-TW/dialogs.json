@@ -1080,7 +1080,6 @@
   },
   "readiness": {
     "addToCanvas": "加入畫布",
-    "allEditable_other": "{{count}} 張圖已就緒",
     "allScriptsHint": "此處列出專案中的所有 .py 檔案。執行其中一個，即可依其實際繪製的圖建立連結。",
     "allScriptsTitle": "所有指令碼",
     "autoLink": "自動連結",
@@ -1134,11 +1133,6 @@
     },
     "sourcePrefix": "儲存於 ",
     "staleReport": "目前顯示上次成功載入的狀態，可能已過時。",
-    "summary": {
-      "editable": "可編輯",
-      "layoutOnly": "僅限排版",
-      "pending": "未連結指令碼"
-    },
     "title": "專案就緒狀態",
     "useScript": "使用 {{script}}",
     "write": "寫入",

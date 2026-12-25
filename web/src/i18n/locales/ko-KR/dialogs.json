@@ -1080,7 +1080,6 @@
   },
   "readiness": {
     "addToCanvas": "캔버스에 추가",
-    "allEditable_other": "그림 {{count}}개 준비됨",
     "allScriptsHint": "프로젝트의 모든 .py 파일이 표시됩니다. 스크립트를 실행하면 실제로 그리는 그림을 기준으로 연결됩니다.",
     "allScriptsTitle": "모든 스크립트",
     "autoLink": "자동으로 연결",
@@ -1134,11 +1133,6 @@
     },
     "sourcePrefix": "저장 위치: ",
     "staleReport": "마지막으로 로드한 상태를 표시합니다. 최신 상태가 아닐 수 있습니다.",
-    "summary": {
-      "editable": "편집 가능",
-      "layoutOnly": "배치만 가능",
-      "pending": "스크립트 연결 안 됨"
-    },
     "title": "프로젝트 준비 상태",
     "useScript": "{{script}} 사용",
     "write": "쓰기",

@@ -1099,8 +1099,6 @@
   },
   "readiness": {
     "addToCanvas": "Zur Zeichenfläche hinzufügen",
-    "allEditable_one": "{{count}} Abbildung bereit",
-    "allEditable_other": "{{count}} Abbildungen bereit",
     "allScriptsHint": "Alle .py-Dateien des Projekts werden aufgeführt. Führen Sie eine aus, um sie anhand dessen zu verknüpfen, was sie tatsächlich zeichnet.",
     "allScriptsTitle": "Alle Skripte",
     "autoLink": "Automatisch verknüpfen",
@@ -1157,11 +1155,6 @@
     },
     "sourcePrefix": "Gespeichert in: ",
     "staleReport": "Angezeigt wird der zuletzt geladene Stand. Er ist möglicherweise veraltet.",
-    "summary": {
-      "editable": "Bearbeitbar",
-      "layoutOnly": "Nur platzierbar",
-      "pending": "Skript nicht verknüpft"
-    },
     "title": "Projektstatus",
     "useScript": "{{script}} verwenden",
     "write": "Schreiben",

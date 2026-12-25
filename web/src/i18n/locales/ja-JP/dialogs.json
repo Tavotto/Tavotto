@@ -1080,7 +1080,6 @@
   },
   "readiness": {
     "addToCanvas": "キャンバスに追加",
-    "allEditable_other": "{{count}} 枚の図が準備完了",
     "allScriptsHint": "プロジェクト内のすべての .py が表示されています。スクリプトを実行すると、実際に描画される図に基づいて関連付けられます。",
     "allScriptsTitle": "すべてのスクリプト",
     "autoLink": "自動で関連付け",
@@ -1134,11 +1133,6 @@
     },
     "sourcePrefix": "保存場所：",
     "staleReport": "最後に読み込めた状況を表示しています。最新でない可能性があります。",
-    "summary": {
-      "editable": "編集可能",
-      "layoutOnly": "レイアウトのみ",
-      "pending": "スクリプト未関連付け"
-    },
     "title": "プロジェクトの準備状況",
     "useScript": "{{script}} を使用",
     "write": "書き込む",

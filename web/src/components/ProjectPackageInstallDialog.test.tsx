@@ -127,6 +127,19 @@ afterEach(async () => {
 })
 
 describe('项目包安装对话框（真实store及HTTP包装，打开动作单独监测）', () => {
+  it('进行中只有一处转圈：状态行说在做什么，按钮变灰但字还在', async () => {
+    await inspect()
+    const held = deferred<void>(); installWait = held.promise
+    await type(destination(), '/new/中文项目')
+    await click(control('install'))
+    expect(node('[data-project-package-progress="installing"]').querySelectorAll('.icon-spinner').length).toBe(1)
+    expect(dialog().querySelectorAll('.icon-spinner').length).toBe(1)
+    expect(control('install').disabled).toBe(true)
+    expect(control('install').textContent).not.toBe('')
+    await act(async () => { held.resolve(); await held.promise }); await settle()
+    expect(window.document.querySelector('[data-project-package-progress]')).toBeNull()
+  })
+
   it('取消后丢响应仍可回看requested路径，未收到receipt不显示已安装/已保存或授打开', async () => {
     await inspect()
     const held = deferred<void>(); installWait = held.promise
