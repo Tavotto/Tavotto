@@ -964,6 +964,22 @@ def test_a_save_that_cannot_succeed_still_opens_the_figure(project, tmp_path, ca
 
 
 @needs_worker
+def test_a_script_that_handles_the_failed_save_gets_the_error(project, tmp_path):
+    (project / "fig.py").write_text(
+        "import matplotlib.pyplot as plt\nfig, ax = plt.subplots()\n"
+        "def save(name):\n    fig.savefig(name)\n"
+        "try:\n    save('fig.emf')\nexcept ValueError:\n    save('other.png')\n    open('other.png', 'rb').read()\n"
+        "else:\n    raise AssertionError\n",
+        encoding="utf-8",
+    )
+    w = _worker(project, tmp_path, "h")
+    try:
+        assert "other" in w.ensure_built()["stems"]
+    finally:
+        w.shutdown()
+
+
+@needs_worker
 def test_reading_back_a_save_that_failed_is_still_reported_as_blocked(project, tmp_path):
     (project / "fig.py").write_text(
         "import matplotlib.pyplot as plt\nfig, ax = plt.subplots()\n"
