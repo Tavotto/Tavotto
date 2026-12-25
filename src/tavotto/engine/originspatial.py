@@ -630,12 +630,18 @@ def add_intervals(curves, locations, ids, records, data, axis, use, add, remembe
     fraction = opju.uint16(head, opju.COLUMN_HALF_WIDTH) / opju.SPATIAL_BAR_SPAN_STEPS
     if not 0 < fraction <= 1:
         raise opju.OriginFormatError("Unsupported spatial interval width")
+    # Both faces of an interval take the pen in the first plot's header.
+    style = dict(
+        facecolor=opju.color(head, 194),
+        edgecolor=opju.optional_color(head, 210),
+        linewidth=opju.uint16(head, 208) / 500,
+    )
     add(
         "plot2",
         "bar",
         x,
         high,
-        dict(facecolor=opju.color(head, 194), edgecolor="none"),
+        style,
         baseline_column=low,
         bar_volume=_column_volume(y, head, width_fraction=fraction),
     )
