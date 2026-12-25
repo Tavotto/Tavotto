@@ -854,6 +854,8 @@
     "workdirChooseConfirm": "이 폴더 사용",
     "lockedWriteSkipped": "{{file}} 파일이 사용 중이거나 읽기 전용이어서 이번에는 기록하지 않았습니다",
     "lockedWriteSkippedMany": "{{file}} 등 파일 {{n}}개가 사용 중이거나 읽기 전용이어서 이번에는 기록하지 않았습니다",
+    "keptAside": "{{file}}의 변경 내용을 유지하고 스크립트 결과는 {{saved}}(으)로 저장했습니다",
+    "keptAsideMany": "{{file}} 등 파일 {{n}}개의 변경 내용을 유지하고 스크립트 결과는 같은 폴더에 저장했습니다",
     "workdirHintEmptyFigure": "이 그림에 데이터가 누락되었을 수 있습니다. {{script}} 스크립트가 찾는 데이터가 샌드박스에는 없지만 스크립트 폴더에는 있습니다.",
     "pdfPagesNotice_other": "이 스크립트가 그림 {{count}}개를 {{name}} 파일(다중 페이지)에 기록했습니다. {{product}}는 각 페이지를 하나의 그림으로 다루며, 내보낼 때 다시 하나의 다중 페이지 PDF로 합칠 수 있습니다.{{omittedNote}}",
     "pdfPagesNoticeAnon_other": "이 스크립트가 그림 {{count}}개를 다중 페이지 PDF에 기록했습니다. {{product}}는 각 페이지를 하나의 그림으로 다루며, 단일 페이지 파일로 내보냅니다.{{omittedNote}}",

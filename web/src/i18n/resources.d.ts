@@ -6238,6 +6238,8 @@ export default interface Resources {
       "installFailed": "安装失败",
       "installing": "正在安装…",
       "interpreterLabel": "Python 解释器",
+      "keptAside": "已保留你对 {{file}} 的修改，脚本结果另存为 {{saved}}",
+      "keptAsideMany": "已保留你对 {{file}} 等 {{n}} 个文件的修改，脚本结果另存于同一文件夹",
       "lockedWriteSkipped": "{{file}} 被占用或只读，本次未写入",
       "lockedWriteSkippedMany": "{{file}} 等 {{n}} 个文件被占用或只读，本次未写入",
       "managedCliError": {

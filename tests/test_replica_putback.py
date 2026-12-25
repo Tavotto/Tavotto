@@ -1,0 +1,436 @@
+"""把副本里的结果放回原项目（ADR 0255 第三期）：用户的改动从不覆盖，今天不落盘的也不落。"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+
+import pytest
+
+from tavotto.engine import (
+    atomicio,
+    pool,
+    projectreplica as pr,
+    replicaputback as rp,
+    workerd_client,
+    writejournal,
+)
+from test_worker_overlay import WORKER_PY, needs_worker
+
+
+def put(root, rel, text):
+    (root / rel).parent.mkdir(parents=True, exist_ok=True)
+    (root / rel).write_text(text, encoding="utf-8")
+
+
+def got(root, rel):
+    return (root / rel).read_text(encoding="utf-8") if (root / rel).exists() else None
+
+
+@pytest.fixture
+def proj(tmp_path, monkeypatch):
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(pr, "_idle", [])
+    monkeypatch.setattr(pr, "_swept", True)
+    monkeypatch.setattr(rp, "_ours", {})
+    root = tmp_path / "proj"
+    root.mkdir()
+    put(root, "old.csv", "O")
+    put(root, "data.csv", "D")
+    put(root, "run.py", "# script")
+    return root
+
+
+def run(root, script, user=lambda p: None, *, native=False, completed=True, allowed=None, rows=()):
+    """备副本 → 「脚本」改副本 → 「用户」改原项目 → 放回。"""
+    replica = pr.create(root)
+    rp.start(replica, relative_lands=True, native=native)
+    script(replica.root)
+    if rows:
+        (replica.root.parent / writejournal.JOURNAL_FILE).write_text(
+            "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8"
+        )
+    user(root)
+    return replica, rp.put_back(replica, completed=completed, allowed=allowed)
+
+
+def test_new_and_rewritten_files_go_back_with_a_backup(proj, tmp_path):
+    def script(c):
+        put(c, "out/new.csv", "S")
+        put(c, "old.csv", "S")
+        (c / "empty").mkdir()
+
+    _, report = run(proj, script)
+    assert sorted(report.written) == ["old.csv", "out/new.csv"]
+    assert got(proj, "out/new.csv") == got(proj, "old.csv") == "S"
+    assert (proj / "empty").is_dir()
+    kept = list((tmp_path / "data" / rp.BACKUP_DIRNAME).rglob("old.csv"))
+    assert [k.read_text(encoding="utf-8") for k in kept] == ["O"]
+    assert not list(proj.rglob("*.tmp"))
+
+
+@pytest.mark.parametrize(
+    "user, mine",
+    [
+        (lambda p: put(p, "old.csv", "USER"), "USER"),
+        (lambda p: (p / "old.csv").unlink(), None),
+    ],
+    ids=["edited", "deleted"],
+)
+def test_what_the_user_changed_meanwhile_is_never_overwritten(proj, user, mine):
+    _, report = run(proj, lambda c: put(c, "old.csv", "SCRIPT"), user)
+    assert got(proj, "old.csv") == mine
+    assert got(proj, "old_script.csv") == "SCRIPT"
+    assert report.kept_aside == [("old.csv", "old_script.csv")]
+
+
+def test_both_created_the_same_new_name(proj):
+    put(proj, "n_script.csv", "someone else's")
+    _, report = run(proj, lambda c: put(c, "n.csv", "S"), lambda p: put(p, "n.csv", "USER"))
+    assert got(proj, "n.csv") == "USER"
+    assert got(proj, "n_script.csv") == "someone else's"
+    assert got(proj, "n_script2.csv") == "S"
+    assert report.kept_aside == [("n.csv", "n_script2.csv")]
+
+
+def test_same_content_on_both_sides_is_not_a_conflict(proj):
+    _, report = run(proj, lambda c: put(c, "old.csv", "XX"), lambda p: put(p, "old.csv", "XX"))
+    assert report.kept_aside == []
+    assert not (proj / "old_script.csv").exists()
+
+
+def test_user_edits_to_untouched_files_and_scripts_stay(proj):
+    def user(p):
+        put(p, "data.csv", "USER")
+        put(p, "run.py", "# mine")
+
+    _, report = run(proj, lambda c: put(c, "run.py", "# rewritten by itself"), user)
+    assert (got(proj, "data.csv"), got(proj, "run.py")) == ("USER", "# mine")
+    assert report == rp.Report()
+
+
+def test_an_unfinished_run_only_adds_new_files(proj):
+    def script(c):
+        put(c, "old.csv", "half")
+        put(c, "part1.csv", "S")
+
+    _, report = run(proj, script, completed=False)
+    assert (got(proj, "old.csv"), got(proj, "part1.csv")) == ("O", "S")
+    assert report.written == ["part1.csv"]
+
+
+def test_what_would_not_land_today_stays_in_the_copy(proj):
+    def script(c):
+        put(c, "fig.png", "picture")
+        put(c, "caption.txt", "write_text")
+        put(c, "final.csv", "tmp then rename")
+        (c / "data.csv").rename(c / "moved.csv")
+
+    rows = [
+        ["w", "fig.png", False],
+        ["w", "caption.txt", False],
+        ["w", "final.tmp", True],
+        ["r", "final.tmp", "final.csv"],
+        ["r", "data.csv", "moved.csv"],
+    ]
+    _, report = run(proj, script, rows=rows)
+    assert report.written == ["final.csv"]
+    assert got(proj, "data.csv") == "D"  # 删除与改名也不落
+    assert not (proj / "moved.csv").exists()
+
+
+def test_native_runs_delete_and_rename_but_keep_a_backup(proj, tmp_path):
+    def script(c):
+        put(c, "fig.png", "picture")
+        (c / "old.csv").unlink()
+        (c / "data.csv").rename(c / "moved.csv")
+
+    _, report = run(proj, script, native=True)
+    assert not (proj / "old.csv").exists() and not (proj / "data.csv").exists()
+    assert (got(proj, "fig.png"), got(proj, "moved.csv")) == ("picture", "D")
+    assert sorted(report.removed) == ["data.csv", "old.csv"]
+    names = {p.name for p in (tmp_path / "data" / rp.BACKUP_DIRNAME).rglob("*.csv")}
+    assert names == {"old.csv", "data.csv"}
+
+
+def test_native_never_deletes_what_the_user_edited(proj):
+    run(
+        proj,
+        lambda c: (c / "old.csv").unlink(),
+        lambda p: put(p, "old.csv", "USER"),
+        native=True,
+    )
+    assert got(proj, "old.csv") == "USER"
+
+
+def test_only_authorised_folders_are_written(proj):
+    def script(c):
+        put(c, "ok/a.csv", "S")
+        put(c, "no/b.csv", "S")
+
+    _, report = run(proj, script, allowed=[str(proj / "ok")])
+    assert report.written == ["ok/a.csv"]
+    _, report = run(proj, lambda c: put(c, "c.csv", "S"), allowed=())
+    assert report.written == [] and not (proj / "c.csv").exists()
+
+
+def test_two_runs_in_a_row_are_not_the_users_edits(proj):
+    first, second = pr.create(proj), pr.create(proj)
+    for replica, text in ((first, "1"), (second, "22")):
+        rp.start(replica, relative_lands=True, native=False)
+        put(replica.root, "old.csv", text)
+        put(replica.root, "new.csv", text)
+    assert rp.put_back(first, completed=True).kept_aside == []
+    assert rp.put_back(second, completed=True).kept_aside == []
+    assert got(proj, "old.csv") == got(proj, "new.csv") == "22"
+
+
+def test_running_again_in_the_same_process_puts_back_again(proj):
+    replica, _ = run(proj, lambda c: put(c, "new.csv", "1"))
+    assert rp.put_back(replica, completed=True).written == []
+    put(replica.root, "new.csv", "22")
+    assert rp.put_back(replica, completed=True).written == ["new.csv"]
+    assert replica.is_current()
+
+
+def test_an_edit_during_the_last_check_wins(proj, monkeypatch):
+    real = rp._stage
+
+    def stage(src, dst):
+        tmp = real(src, dst)
+        if dst.name == "old.csv":
+            put(proj, "old.csv", "USER, just now")
+        return tmp
+
+    monkeypatch.setattr(rp, "_stage", stage)
+    _, report = run(proj, lambda c: put(c, "old.csv", "S"))
+    assert got(proj, "old.csv") == "USER, just now"
+    assert report.kept_aside == [("old.csv", "old_script.csv")]
+
+
+def test_a_file_in_use_is_reported_and_the_rest_still_goes_back(proj, monkeypatch):
+    real = os.replace
+
+    def busy(src, dst):
+        if os.path.basename(dst) == "old.csv":
+            raise PermissionError(13, "in use")
+        real(src, dst)
+
+    monkeypatch.setattr(rp.os, "replace", busy)
+
+    def script(c):
+        put(c, "old.csv", "S")
+        put(c, "z.csv", "S")
+
+    _, report = run(proj, script)
+    assert report.locked == ["old.csv"] and got(proj, "old.csv") == "O"
+    assert got(proj, "z.csv") == "S"
+    assert not list(proj.rglob("*.tmp"))
+
+
+@pytest.mark.parametrize("stop_after", [0, 1, 2])
+def test_a_crash_half_way_is_finished_next_time(proj, monkeypatch, stop_after):
+    """放到第几个断电都一样：下次启动接着放完，途中用户改过的仍不动。"""
+    real, calls = rp._place, []
+
+    class PowerCut(BaseException):
+        pass
+
+    def place(*a):
+        if len(calls) == stop_after:
+            raise PowerCut
+        calls.append(a[2])
+        return real(*a)
+
+    def script(c):
+        for name in ("a.csv", "b.csv", "old.csv"):
+            put(c, name, "SCRIPT")
+
+    monkeypatch.setattr(rp, "_place", place)
+    with pytest.raises(PowerCut):
+        run(proj, script)
+    monkeypatch.setattr(rp, "_place", real)
+    monkeypatch.setattr(rp, "_ours", {})  # 新进程
+    put(proj, "b.csv", "USER")
+    holder = next(pr.base_dir().iterdir())
+    dead = holder.with_name("999999999-dead")
+    holder.rename(dead)
+    monkeypatch.setattr(pr.procalive, "pid_alive", lambda pid: False)
+    assert pr.sweep(rp.recover) == 1
+    assert (got(proj, "a.csv"), got(proj, "old.csv")) == ("SCRIPT", "SCRIPT")
+    assert got(proj, "b.csv") == "USER"
+    assert not dead.exists()
+
+
+def test_a_finished_run_does_not_bring_back_what_the_user_deleted_later(proj):
+    replica, _ = run(proj, lambda c: put(c, "a.csv", "S"), rows=[["w", "a.csv", True]])
+    (proj / "a.csv").unlink()
+    assert rp.recover(replica.root.parent) is None
+    assert not (proj / "a.csv").exists()
+
+
+def test_killed_mid_run_recovers_only_new_files(proj):
+    replica = pr.create(proj)
+    rp.start(replica, relative_lands=True, native=False)
+    put(replica.root, "a.csv", "S")
+    put(replica.root, "old.csv", "half")
+    put(replica.root, "fig.png", "S")
+    rows = [["w", "a.csv", True], ["w", "old.csv", True], ["w", "fig.png", False]]
+    (replica.root.parent / writejournal.JOURNAL_FILE).write_text(
+        "".join(json.dumps(r) + "\n" for r in rows) + '["w", "tru', encoding="utf-8"
+    )
+    assert rp.recover(replica.root.parent).written == ["a.csv"]
+    assert got(proj, "old.csv") == "O" and not (proj / "fig.png").exists()
+
+
+def test_a_deleted_project_is_not_recreated(proj):
+    _, report = run(proj, lambda c: put(c, "a.csv", "S"), shutil.rmtree)
+    assert report == rp.Report() and not proj.exists()
+
+
+def test_old_backups_are_pruned(proj, tmp_path, monkeypatch):
+    monkeypatch.setattr(rp, "KEEP_BACKUPS", 2)
+    for text in ("1", "22", "333", "4444"):
+        run(proj, lambda c, t=text: put(c, "old.csv", t))
+    (root,) = (tmp_path / "data" / rp.BACKUP_DIRNAME).iterdir()
+    assert sorted(got(d, "old.csv") for d in root.iterdir()) == ["22", "333"]
+
+
+def test_leftover_names_are_the_ones_the_reaper_knows(proj):
+    assert atomicio.tmp_target(rp._stage(proj / "old.csv", proj / "x.csv").name) == "x.csv"
+
+
+# --------------------------------------------------------------------------- 真运行进程
+
+SCRIPT = """\
+import os
+from pathlib import Path
+import matplotlib.pyplot as plt
+import numpy as np
+HERE = Path(__file__).resolve().parent
+fig, ax = plt.subplots()
+ax.plot([1, 3, 2])
+fig.savefig(HERE / "fig.png")
+(HERE / "caption.txt").write_text("c")
+np.savetxt(HERE / "fit.csv", [1, 2])
+with open(HERE / "result.csv", "w") as f:
+    f.write("new")
+with open("relative.csv", "w") as f:
+    f.write("sandbox")
+os.remove(HERE / "stale.txt")
+"""
+
+
+@pytest.fixture(params=["python", "workerd"])
+def live(proj, monkeypatch, request):
+    if request.param == "workerd":
+        if not workerd_client.find_workerd():
+            pytest.skip("没有 workerd 可执行文件")
+        plane = pool.WorkerdWorker
+    else:
+        monkeypatch.setenv("TAVOTTO_WORKERD", "0")
+        plane = pool.EngineWorker
+    monkeypatch.setenv("TAVOTTO_WORKER_PYTHON", str(WORKER_PY))
+    monkeypatch.setenv(pr.ENV_SWITCH, "1")
+    put(proj, "result.csv", "old")
+    put(proj, "stale.txt", "still here")
+    put(proj, "fig.png", "old picture")
+    yield lambda name="w": plane("run.py", str(proj), "__main__", base_dir=proj.parent / name)
+    pool.shutdown_all(wait=True)
+
+
+@needs_worker
+def test_a_real_run_lands_what_lands_today(proj, live):
+    put(proj, "run.py", SCRIPT)
+    w = live()
+    try:
+        w.ensure_built()
+        assert got(proj, "fit.csv") and got(proj, "result.csv") == "new"
+        assert got(proj, "fig.png") == "old picture"
+        assert got(proj, "stale.txt") == "still here"
+        assert not (proj / "caption.txt").exists()
+        assert not (proj / "relative.csv").exists()
+        assert pool.kept_aside_of_build(w) is None
+    finally:
+        w.shutdown()
+
+
+@needs_worker
+def test_a_real_conflict_is_reported(proj, live):
+    put(
+        proj,
+        "run.py",
+        "import matplotlib.pyplot as plt, os\n"
+        "plt.plot([1, 2])\n"
+        f"open(r'{proj}/result.csv', 'w').write('user')\n"
+        "here = os.path.dirname(os.path.abspath(__file__))\n"
+        "open(os.path.join(here, 'result.csv'), 'w').write('script')\n"
+        "plt.savefig('a.png')\n",
+    )
+    w = live()
+    try:
+        w.ensure_built()
+        assert got(proj, "result.csv") == "user"
+        assert got(proj, "result_script.csv") == "script"
+        assert pool.kept_aside_of_build(w) == [
+            {"file": "result.csv", "saved_as": "result_script.csv"}
+        ]
+    finally:
+        w.shutdown()
+
+
+@needs_worker
+def test_a_real_failed_run_keeps_new_results_only(proj, live):
+    put(proj, "run.py", SCRIPT + "raise RuntimeError('late')\n")
+    w = live()
+    try:
+        with pytest.raises(pool.WorkerError):
+            w.ensure_built()
+        assert got(proj, "fit.csv")
+        assert got(proj, "result.csv") == "old"
+    finally:
+        w.shutdown()
+
+
+@needs_worker
+@pytest.mark.parametrize("move", ["os.replace", "shutil.move"])
+def test_moving_out_of_the_project_never_overwrites_a_real_file(proj, live, move):
+    """今天「从项目里移出去」是拦下的；副本里真做改名，也不能盖掉项目外的文件。"""
+    outside = proj.parent / "outside.csv"
+    outside.write_text("precious", encoding="utf-8")
+    put(
+        proj,
+        "run.py",
+        "import os, shutil\nimport matplotlib.pyplot as plt\nplt.plot([1, 2])\n"
+        "here = os.path.dirname(os.path.abspath(__file__))\n"
+        "p = os.path.join(here, 'tmp.csv')\nopen(p, 'w').write('script')\n"
+        f"{move}(p, {str(outside)!r})\nplt.savefig('a.png')\n",
+    )
+    w = live()
+    try:
+        w.ensure_built()
+        assert outside.read_text(encoding="utf-8") == "precious"
+        assert got(proj, "tmp.csv") == "script"  # 与今天一样留在原处
+    finally:
+        w.shutdown()
+
+
+@needs_worker
+def test_a_figure_with_draw_callbacks_is_saved_on_the_spot(proj, live):
+    """画图回调是用户代码：推迟存图会让它在脚本里根本不运行。"""
+    put(
+        proj,
+        "run.py",
+        "import os\nimport matplotlib.pyplot as plt\nfig, ax = plt.subplots()\nax.plot([1, 2])\nseen = []\n"
+        "fig.canvas.mpl_connect('draw_event', lambda e: seen.append(1))\n"
+        "fig.savefig('a.png')\n"
+        "here = os.path.dirname(os.path.abspath(__file__))\n"
+        "open(os.path.join(here, 'seen.txt'), 'w').write(str(bool(seen)))\n",
+    )
+    w = live()
+    try:
+        w.ensure_built()
+        assert got(proj, "seen.txt") == "True"
+    finally:
+        w.shutdown()

@@ -314,8 +314,11 @@ build 与之后的 render / export 同一收口；超时 / 取消保持各自的
 - 回包、错误、日志尾里的副本路径一律换回原项目路径（`map_back` / `to_project`），出门的事实里不许出现副本路径。
 - 副本里存图真做，但自动布局的结果存完即还原（`pathgeom.keep_layout`），编辑基础与不用副本时一致。
 - 转换校验（影子脚本 / 改道区）、固定 chart 任务、native 都不用副本。
+- 脚本跑完由 `pool._settle_replica` → `replicaputback.put_back` 放回项目，是唯一的放回入口。用户同时改过的绝不覆盖（脚本那份另存 `_script`）；改写已有文件先备份再原子替换；没跑完、被新会话取代的只放新文件；已有的 `.py` 永不改写；写回的隔离重放绝不放回。
+- 「今天不落盘」的写（存图、`Path.write_text`、会话沙盒里的相对写）要在写的那一刻经 `writejournal` 记下；新增一种这样的写，必须包进 `not_landing()`，否则会被放回去。记账在 `deferredsave.finish()` **之后**才停。
+- `Replica.synced` 随放回更新：放回的文件不许在下次运行时被当成用户的改动。
 
-看护：`tests/test_project_replica.py`、`tests/test_project_replica_run.py`（同一批用例跑两条控制面）、`tests/test_declared_input_worker.py`。
+看护：`tests/test_project_replica.py`、`tests/test_project_replica_run.py`（同一批用例跑两条控制面）、`tests/test_replica_putback.py`（放回、冲突、中断恢复）、`tests/test_declared_input_worker.py`。
 
 ## 速查表原要点（2026-09-25 迁入，#608）
 

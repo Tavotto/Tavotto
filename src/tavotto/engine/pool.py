@@ -50,6 +50,7 @@ from . import (
     projectenv,
     projectreplica,
     registry,
+    replicaputback,
     rootenv,
     runenv,
     runtime,
@@ -1712,6 +1713,11 @@ def locked_writes_of_build(worker) -> list[str] | None:
     只给本机界面那枚胶囊（`/api/engine/render` / 试运行的 `locked_writes`）：不进回执、遥测、诊断与日志。"""
     locked = getattr(worker, "last_build_locked_writes", None)
     return list(locked) if isinstance(locked, list) and locked else None
+
+
+def kept_aside_of_build(worker) -> list[dict] | None:
+    """上一次 build 里与用户同时改了的文件：`[{file, saved_as}]`，项目相对路径（ADR 0255）；没有 → None。只给本机界面。"""
+    return list(getattr(worker, "last_build_kept_aside", None) or []) or None
 
 
 def workdir_hint_of_build(worker, *, captured: bool = True) -> dict | None:
@@ -3733,15 +3739,64 @@ def _open_replica(worker) -> None:
         return
     try:
         with _seg("project_copy_ms"):
-            worker.replica = projectreplica.create(worker.figures_dir)
+            worker.replica = projectreplica.create(
+                worker.figures_dir, recover=replicaputback.recover
+            )
     except projectreplica.ReplicaUnavailable as exc:
         LOG.info("本次运行不用项目副本: %s", exc.reason)
+        return
+    if _isolated(worker):
+        return  # 写回校验的重放：绝不放回
+    try:
+        replicaputback.start(
+            worker.replica,
+            relative_lands=worker.spec.cwd_mode != execspec.CWD_SANDBOX,
+            native=False,
+        )
+    except OSError:
+        # 记不下来就没法放回，用户的结果会丢：这次直接读原项目
+        LOG.warning("项目副本的说明没写成，本次不用副本")
+        _discard_replica(worker)
+        worker.replica = None
+
+
+def _begin_settling(worker) -> None:
+    """又要跑一遍脚本：上一遍的放回结论作废。"""
+    worker.replica_settled = False
+    worker.last_build_kept_aside = None
+
+
+def _isolated(worker) -> bool:
+    return writetripwire.split_isolation(worker.write_roots or ())[1] is not None
+
+
+def _settle_replica(worker, *, completed: bool) -> None:
+    """这次运行到头了：结果放回项目（ADR 0255 第三期）。进程还在写时不许调。绝不抛。"""
+    replica = getattr(worker, "replica", None)
+    if replica is None or replica.done or _isolated(worker):
+        return
+    # 输入变了、正在被新会话取代的：旧结果不改写已有文件
+    stale = getattr(worker, "_retiring", False) and not getattr(worker, "_evicted", False)
+    report = replicaputback.put_back(
+        replica, completed=completed and not stale, allowed=worker.write_roots
+    )
+    worker.replica_settled = True
+    worker.last_build_kept_aside = [
+        {"file": file, "saved_as": side} for file, side in report.kept_aside
+    ]
+    if report.locked:
+        worker.last_build_locked_writes = [
+            *(getattr(worker, "last_build_locked_writes", None) or []),
+            *report.locked,
+        ]
 
 
 def _release_replica(worker) -> None:
     """进程**确认退出**后交还副本（幂等），留给下次运行增量同步。"""
     replica = getattr(worker, "replica", None)
     if replica is not None:
+        if not getattr(worker, "replica_settled", False):
+            _settle_replica(worker, completed=False)  # 跑到一半被停下的
         projectreplica.release(replica)
 
 
@@ -4481,6 +4536,7 @@ class EngineWorker:
     def ensure_built(self, *, input_declaration: dict | None = None) -> dict:
         # build 要跑用户整个脚本。传的是**兜底上限**——真正判死的是静默看门狗
         # （ADR 0050），所以这里不再需要先知道这个脚本有多慢。
+        _begin_settling(self)
         try:
             # 脚本里的 input()（ADR 0099）：build 期间父进程当它的答题方——两条控制面同一个 context manager
             with inputbroker.serving(self):
@@ -4499,6 +4555,8 @@ class EngineWorker:
         except BaseException:
             _clear_captured_inputs(self)
             self.build_failed = True
+            if self.alive():  # 脚本自己报错、进程还在：已经写完了
+                _settle_replica(self, completed=False)
             self.last_build_source_sha256 = None
             self.last_build_redirected_write_attempts = None
             self.last_build_locked_writes = None
@@ -4530,6 +4588,7 @@ class EngineWorker:
             raise
         self.last_patch_hash = _EMPTY_PATCH_HASH
         self.last_patch_hash_by_stem.clear()  # 每个 stem 都回到脚本原样
+        _settle_replica(self, completed=True)
         return resp
 
     def override(
@@ -5541,6 +5600,7 @@ class WorkerdWorker:
     def ensure_built(self, *, input_declaration: dict | None = None) -> dict:
         # 与 Python 池同一条判据（ADR 0050）：兜底上限 + 静默看门狗，
         # 看门狗由 workerd 那侧执行（它 stat 的是同一个 worker.log）。
+        _begin_settling(self)
         try:
             with inputbroker.serving(self):  # 与 EngineWorker 同一个答题方（ADR 0099）
                 with self._relay_log_growth():
@@ -5562,6 +5622,8 @@ class WorkerdWorker:
         except BaseException:
             _clear_captured_inputs(self)
             self.build_failed = True  # 与 EngineWorker 同一个判据
+            if self.alive():
+                _settle_replica(self, completed=False)
             self.last_build_source_sha256 = None
             self.last_build_redirected_write_attempts = None
             self.last_build_locked_writes = None
@@ -5593,6 +5655,7 @@ class WorkerdWorker:
             raise
         self.last_patch_hash = _EMPTY_PATCH_HASH
         self.last_patch_hash_by_stem.clear()  # 每个 stem 都回到脚本原样
+        _settle_replica(self, completed=True)
         return resp
 
     def override(

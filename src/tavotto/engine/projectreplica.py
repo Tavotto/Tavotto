@@ -1,4 +1,4 @@
-"""脚本运行用的项目副本（ADR 0255 第一、二期）：每次运行一份、独占到运行进程退出，**不放回**；退出后留作下次增量同步的底子。
+"""脚本运行用的项目副本（ADR 0255 第一、二期）：每次运行一份、独占到运行进程退出，结果由 `replicaputback` 放回；退出后留作下次增量同步的底子。
 
 运行进程整个以副本为项目根，上报的脚本 / 输入 / 产物本来就是相对路径，不用另做映射；少数绝对路径由
 `Replica.to_project` 换回原项目。
@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import ctypes
+import logging
 import os
 import shutil
 import stat
@@ -28,6 +29,7 @@ from pathlib import Path
 
 from . import config, execspec, longpath, procalive, projectcopy
 
+LOG = logging.getLogger("tavotto.engine")
 ENV_SWITCH = "TAVOTTO_PROJECT_COPY"
 DIRNAME = "project_replicas"
 #: 副本之外至少还要留这么多空间
@@ -135,6 +137,8 @@ class Replica:
     synced: dict[str, tuple[Identity, Identity]] = field(repr=False)
     #: 建它时的副本总目录。删除前拿它核对，不现算：数据目录中途换了也只删自己建的那份
     home: Path = field(repr=False)
+    #: 同步完那一刻的目录（相对路径）
+    dirs: frozenset[str] = field(repr=False)
     #: 已交还或已删。一份只能交还一次：再交一次时它可能已经借给别的运行了
     done: bool = field(default=False, init=False, repr=False)
 
@@ -210,8 +214,10 @@ def base_dir() -> Path:
 _swept = False
 
 
-def sweep() -> int:
-    """删掉属主进程已不在的副本（上次崩溃或被强杀留下的），回删了几份。量不清属主死活的一律留着。"""
+def sweep(recover=None) -> int:
+    """删掉属主进程已不在的副本（上次崩溃或被强杀留下的），回删了几份。量不清属主死活的一律留着。
+
+    `recover(holder)` 在删之前叫一次：把里面还没放回的结果救回来（`replicaputback.recover`）。"""
     removed = 0
     try:
         holders = list(os.scandir(longpath.long(base_dir())))
@@ -222,6 +228,11 @@ def sweep() -> int:
         if not pid.isdigit() or _is_link(entry) or procalive.pid_alive(int(pid)) is not False:
             continue
         try:
+            if recover is not None:
+                try:
+                    recover(Path(entry.path))
+                except Exception as exc:  # noqa: BLE001 — 恢复失败不挡清理与这次运行
+                    LOG.warning("上次没放完的结果没有恢复: %s", type(exc).__name__)
             shutil.rmtree(entry.path)
             removed += 1
         except OSError:
@@ -229,11 +240,11 @@ def sweep() -> int:
     return removed
 
 
-def _sweep_once() -> None:
+def _sweep_once(recover) -> None:
     global _swept
     if not _swept:
         _swept = True
-        sweep()
+        sweep(recover)
 
 
 def _copy_file(src: str, dst: str) -> None:
@@ -368,18 +379,19 @@ def release(replica: Replica) -> None:
     _drop(olds)
 
 
-def create(project: str | os.PathLike) -> Replica:
+def create(project: str | os.PathLike, *, recover=None) -> Replica:
     """给一次运行备一份完整、独占的副本；有同一项目的空闲副本就只补差异。备不成抛 `ReplicaUnavailable`，不留残缺目录。"""
     src = Path(os.path.realpath(project))
     base = base_dir()
     if base.is_relative_to(src):
         raise ReplicaUnavailable(REASON_FAILED)  # 数据目录在项目里：会把副本复制进副本
-    _sweep_once()
+    _sweep_once(recover)
     source = _look(src)
     old = _take_idle(src, base)
     if old is not None:
         try:
-            return replace(old, synced=_sync(src, old.root, source, old.synced))
+            synced = _sync(src, old.root, source, old.synced)
+            return replace(old, synced=synced, dirs=frozenset(source[0]))
         except (ReplicaUnavailable, OSError) as exc:
             # 旧底子用不了（脚本在里面留了链接、文件被占着……）：删掉，重建一份完整的
             _drop([old])
@@ -407,7 +419,7 @@ def _create_full(src: Path, base: Path, source) -> Replica:
     except OSError as exc:
         shutil.rmtree(longpath.long(holder), ignore_errors=True)
         raise ReplicaUnavailable(REASON_FAILED) from exc
-    return Replica(project=src, root=root, synced=synced, home=base)
+    return Replica(project=src, root=root, synced=synced, home=base, dirs=frozenset(source[0]))
 
 
 _local = threading.local()

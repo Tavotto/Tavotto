@@ -101,7 +101,7 @@ def test_discard_removes_only_its_own_replica(project, tmp_path):
     a.discard()
     assert not a.root.exists() and b.root.exists() and project.exists()
     with pytest.raises(ValueError):
-        pr.Replica(project, project, {}, pr.base_dir()).discard()
+        pr.Replica(project, project, {}, pr.base_dir(), frozenset()).discard()
     assert project.exists()
 
 

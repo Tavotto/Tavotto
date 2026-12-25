@@ -17527,6 +17527,10 @@ def _api_engine_render_body(body, *, include_figure_execution=False):
     locked = engine_pool.locked_writes_of_build(worker)
     if locked:
         out["locked_writes"] = locked
+    # 运行期间用户也改了同一个文件：用户那份没动，脚本那份另存在旁边（同样只给本机界面）
+    kept = engine_pool.kept_aside_of_build(worker)
+    if kept:
+        out["kept_aside"] = kept
     # 没要就不加这个字段（响应形状对老调用方一字不变）
     if inline_svg and "svg" in resp:
         out["svg"] = resp["svg"]

@@ -5038,6 +5038,8 @@ export interface EngineRenderResponse {
   workdir_hint?: WorkdirConfirmation
   /** 写已有文件被系统拒绝（别的程序占着 / 只读）、这次改写进暂存区的项目相对路径（图照常出；通知轨一枚胶囊）；没有就不出现 */
   locked_writes?: string[]
+  /** 运行期间用户也改了的文件：用户那份没动，脚本那份另存（ADR 0255）；没有就不出现 */
+  kept_aside?: { file: string; saved_as: string }[]
   figure_snapshot_invalidation?: FigureSnapshotInvalidation
   artifact_source?: unknown
   /** 来源驱动策略（`script-backed-figure-v1`）的准入结论：状态、重画摘要、差异度量（ADR 0139） */
@@ -11726,6 +11728,8 @@ export interface ProbeResult {
   workdir_hint?: WorkdirConfirmation
   /** 写已有文件被系统拒绝（别的程序占着 / 只读）、这次改写进暂存区的项目相对路径（图照常出；通知轨一枚胶囊）；没有就不出现 */
   locked_writes?: string[]
+  /** 运行期间用户也改了的文件：用户那份没动，脚本那份另存（ADR 0255）；没有就不出现 */
+  kept_aside?: { file: string; saved_as: string }[]
   script: string
   entry: string | null
   stems: string[]

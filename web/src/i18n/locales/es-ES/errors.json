@@ -854,6 +854,8 @@
     "workdirChooseConfirm": "Usar esta carpeta",
     "lockedWriteSkipped": "{{file}} está en uso o es de solo lectura; esta vez no se escribió",
     "lockedWriteSkippedMany": "{{n}} archivos, entre ellos {{file}}, están en uso o son de solo lectura; esta vez no se escribieron",
+    "keptAside": "Se conservaron sus cambios en {{file}}; el resultado del script se guardó como {{saved}}",
+    "keptAsideMany": "Se conservaron sus cambios en {{n}} archivos, entre ellos {{file}}; los resultados del script se guardaron en la misma carpeta",
     "workdirHintEmptyFigure": "Puede que a esta figura le falten datos: {{script}} busca datos que no están en el espacio aislado, pero sí en la carpeta del script.",
     "pdfPagesNotice_one": "Este script escribió {{count}} figura en {{name}} (PDF de varias páginas). {{product}} trata cada página como una figura; puede volver a exportarla como un único PDF de varias páginas.{{omittedNote}}",
     "pdfPagesNotice_many": "Este script escribió {{count}} figuras en {{name}} (PDF de varias páginas). {{product}} trata cada página como una figura; puede volver a exportarlas como un único PDF de varias páginas.{{omittedNote}}",

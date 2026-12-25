@@ -854,6 +854,8 @@
     "workdirChooseConfirm": "使用此資料夾",
     "lockedWriteSkipped": "{{file}} 正在使用中或為唯讀，此次未寫入",
     "lockedWriteSkippedMany": "{{file}} 等 {{n}} 個檔案正在使用中或為唯讀，此次未寫入",
+    "keptAside": "已保留您對 {{file}} 的修改，指令碼結果另存為 {{saved}}",
+    "keptAsideMany": "已保留您對 {{file}} 等 {{n}} 個檔案的修改，指令碼結果另存於同一資料夾",
     "workdirHintEmptyFigure": "這張圖可能缺少資料：{{script}} 要尋找的資料不在沙箱中，而是在指令碼所在的資料夾中。",
     "pdfPagesNotice_other": "此指令碼將 {{count}} 張圖寫入了 {{name}}（多頁）。{{product}} 會將每一頁視為一張圖；匯出時可重新合併為單一多頁 PDF。{{omittedNote}}",
     "pdfPagesNoticeAnon_other": "此指令碼將 {{count}} 張圖寫入了一個多頁 PDF。{{product}} 會將每一頁視為一張圖；匯出時為單頁檔案。{{omittedNote}}",

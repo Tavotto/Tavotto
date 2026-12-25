@@ -854,6 +854,8 @@
     "workdirChooseConfirm": "Usar esta pasta",
     "lockedWriteSkipped": "{{file}} está em uso ou é somente leitura e não foi gravado desta vez",
     "lockedWriteSkippedMany": "{{n}} arquivos, incluindo {{file}}, estão em uso ou são somente leitura e não foram gravados desta vez",
+    "keptAside": "Suas alterações em {{file}} foram mantidas; o resultado do script foi salvo como {{saved}}",
+    "keptAsideMany": "Suas alterações em {{n}} arquivos, incluindo {{file}}, foram mantidas; os resultados do script foram salvos na mesma pasta",
     "workdirHintEmptyFigure": "Talvez faltem dados nesta figura: {{script}} procura dados que não estão no sandbox, mas estão na pasta do próprio script.",
     "pdfPagesNotice_one": "Este script gravou {{count}} figura em {{name}} (várias páginas). O {{product}} trata cada página como uma figura; na exportação, você pode reuni-las de volta em um único PDF de várias páginas.{{omittedNote}}",
     "pdfPagesNotice_many": "Este script gravou {{count}} figuras em {{name}} (várias páginas). O {{product}} trata cada página como uma figura; na exportação, você pode reuni-las de volta em um único PDF de várias páginas.{{omittedNote}}",

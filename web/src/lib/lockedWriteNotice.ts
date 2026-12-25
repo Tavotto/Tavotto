@@ -1,3 +1,4 @@
+import { ellipsizeName } from '@/lib/middleEllipsis'
 import { msg } from '@/i18n'
 
 /**
@@ -44,6 +45,32 @@ export function noticeLockedWrites(
       ? msg('engine.lockedWriteSkipped', { file }, 'errors')
       : msg('engine.lockedWriteSkippedMany', { file, n: files.length }, 'errors')
   deps.ui.setStatus(status, 'info', { owner, sticky: true })
+}
+
+/** 脚本与用户同时改了同一个文件：用户那份没动，脚本那份另存在它旁边（ADR 0255） */
+export interface KeptAside {
+  file: string
+  saved_as: string
+}
+
+/** 两个名字要同时放进一枚胶囊：各自中间省略，尾部留够（`…_script.csv` 是两者的区别） */
+const shortName = (path: string) =>
+  ellipsizeName(baseName(path), (s) => [...s].reduce((w, c) => w + (c > '\u2e7f' ? 2 : 1), 0), 28, 13)
+
+export const keptAsideOwner = (pj: string | null | undefined, key: string) => `${LOCKED_WRITE_OWNER_PREFIX}aside:${pj ?? ''}:${key}`
+
+/** 同一枚胶囊、同一套「只提醒一次」，只是换一句话 */
+export function noticeKeptAside(owner: string, kept: readonly KeptAside[] | null | undefined, deps: LockedWriteNoticeDeps): void {
+  const rows = (kept ?? []).filter((r) => r && r.file && r.saved_as)
+  if (rows.length === 0) {
+    if (noticed.delete(owner)) deps.ui.clearStatusOwnedBy(owner)
+    return
+  }
+  const signature = rows.map((r) => r.saved_as).join('\n')
+  if (noticed.get(owner) === signature) return
+  noticed.set(owner, signature)
+  const values = { file: shortName(rows[0].file), saved: shortName(rows[0].saved_as), n: rows.length }
+  deps.ui.setStatus(msg(rows.length === 1 ? 'engine.keptAside' : 'engine.keptAsideMany', values, 'errors'), 'info', { owner, sticky: true })
 }
 
 /** 忘掉「提醒过」的记账（换项目时提示被撤掉了，切回来要能再说一次；测试也用它） */

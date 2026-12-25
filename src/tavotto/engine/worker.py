@@ -490,6 +490,7 @@ _ENGINE_MODULES = (
     "runtime",
     "writetripwire",
     "deferredsave",
+    "writejournal",
     "texdiag",
     "cmddiag",
 )
@@ -960,6 +961,7 @@ def _set_replica_root(root) -> None:
     global _REPLICA_ROOT
     _REPLICA_ROOT = os.path.realpath(root) if root else None
     _PKG.deferredsave.begin(_REPLICA_ROOT)
+    _PKG.writejournal.begin(_REPLICA_ROOT)
 
 
 def _saves_into_replica(fig, fname, kwargs) -> bool:
@@ -984,6 +986,9 @@ def _defer_save(fig, fname, args, kwargs) -> bool:
         return False  # 要跑外部 LaTeX，成不成说不准
     if _user_sources_mention_lxml():
         return False
+    own = getattr(fig, figcapture._DRAW_HOOK, None)  # noqa: SLF001
+    if any(cid != own for cid in fig.canvas.callbacks.callbacks.get("draw_event", ())):
+        return False  # 画图回调是用户代码，直接运行时在存图那一刻就跑
     target = os.path.abspath(os.fsdecode(fname))
     ext = str(kwargs.get("format") or os.path.splitext(target)[1].lstrip(".")).lower()
     if ext not in _DEFERRABLE or not os.path.isdir(os.path.dirname(target)):
@@ -996,7 +1001,8 @@ def _defer_save(fig, fname, args, kwargs) -> bool:
             raise RuntimeError(reason)
         with matplotlib.rc_context():
             dict.update(matplotlib.rcParams, params)
-            _REAL_SAVEFIG(restored, target, **kwargs)
+            with _PKG.writejournal.not_landing():
+                _REAL_SAVEFIG(restored, target, **kwargs)
 
     return _PKG.deferredsave.defer(render)
 
@@ -1054,7 +1060,10 @@ def _save_for_real(fig, fname, args, kwargs):
     _PKG.deferredsave.flush(force=True)  # 先补齐前面推迟的：可能是同一个文件
     dirty = getattr(fig, figcapture.DIRTY_SINCE_SAVE, None)
     try:
-        with _PKG.pathgeom.keep_layout(fig, _PKG.axestraversal.ordered_axes(fig)[0]):
+        with (
+            _PKG.pathgeom.keep_layout(fig, _PKG.axestraversal.ordered_axes(fig)[0]),
+            _PKG.writejournal.not_landing(),
+        ):
             return _REAL_SAVEFIG(fig, fname, *args, **kwargs)
     finally:
         if dirty is False:
@@ -2489,6 +2498,17 @@ class Worker(wireproto.V1Handler):
             except (OSError, TypeError, ValueError):
                 return False
 
+        copy = self.figures_dir if self.figures_dir != real_figs else None
+
+        def _leaves_the_copy(src, dst) -> bool:
+            """从项目副本里往外搬：不用副本时源在项目里、整个动作被拦，这里不能反而盖掉外面的文件。"""
+            try:
+                return _real_path(src).is_relative_to(copy) and not _real_path(dst).is_relative_to(
+                    copy
+                )
+            except (OSError, TypeError, ValueError):
+                return False
+
         def _guard_delete(name, real_fn, op, kind):
             # 改名 / 移动影响源与目的两条路径（目的地读到的是旧内容或没有），删除只影响自己
             moves = kind == ledger.KIND_RENAME
@@ -2497,7 +2517,9 @@ class Worker(wireproto.V1Handler):
             def guarded(*a, **kw):
                 # 按签名取参：源与目的各自可能是位置参数也可能是关键字（`dst=`、`src=` / `path=`）
                 path = a[0] if a else kw.get(src_key)
-                if path is not None and "dir_fd" not in kw and _inside_real(path):
+                target = (a[1] if len(a) > 1 else kw.get("dst")) if moves and copy else None
+                leaves = path is not None and target is not None and _leaves_the_copy(path, target)
+                if path is not None and "dir_fd" not in kw and (leaves or _inside_real(path)):
                     print(f"[guard] 跳过 {name} 真实图库文件: {path}", file=sys.stderr)
                     dst = a[1] if len(a) > 1 else kw.get("dst")
                     affected = ()
@@ -2543,7 +2565,8 @@ class Worker(wireproto.V1Handler):
                     return 0
             except OSError:
                 pass
-            return real_write_text(p, *a, **kw)
+            with _PKG.writejournal.not_landing():  # 副本里照写，但今天不进项目
+                return real_write_text(p, *a, **kw)
 
         Path.write_text = _guarded_write_text
 
@@ -3016,6 +3039,7 @@ class Worker(wireproto.V1Handler):
             finally:
                 t_capture = time.perf_counter()
                 _PKG.deferredsave.finish()  # 最先收：下面引擎自己也会碰项目路径，那不算有人要看图
+                _PKG.writejournal.stop()  # 在补画之后：补画的也要记成「只是图」
                 # 诊断包「脚本源码」要的：脚本自己加进 sys.path 的项目外目录里、实际加载过的本地模块（成功与失败都记）
                 self._external_modules = self._observe_external_modules(sys.exc_info()[1])
                 # 脚本跑完了：之后再有谁读 stdin 一律 EOF，绝不再发问（也绝不再碰协议管道）

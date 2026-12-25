@@ -594,6 +594,7 @@ def _probe(
                     if (locked := pool.locked_writes_of_build(_worker))
                     else {}
                 ),
+                **({"kept_aside": kept} if (kept := pool.kept_aside_of_build(_worker)) else {}),
             }
         # 跑通了但一张图都没产出：这个 entry 大概率不是出图入口，换下一个
         if first_error is None:

@@ -313,7 +313,7 @@ def test_copying_never_holds_the_pool_lock(project, monkeypatch):
     free = []
     real = pr.create
 
-    def create(root):
+    def create(root, **kw):
         def probe():
             got = pool._lock.acquire(timeout=5)
             free.append(got)
@@ -323,7 +323,7 @@ def test_copying_never_holds_the_pool_lock(project, monkeypatch):
         t = threading.Thread(target=probe)
         t.start()
         t.join()
-        return real(root)
+        return real(root, **kw)
 
     monkeypatch.setattr(pr, "create", create)
     w, resp = pool.build("fig.py", str(project), "__main__")
@@ -337,8 +337,8 @@ def test_an_edit_between_copying_and_starting_is_not_lost(project, monkeypatch, 
     """那一刻会话还没登记，文件变更的作废通知找不到它。一直在变就直接读原项目，不无限重来。"""
     real, made = pr.create, []
 
-    def create(root):
-        replica = real(root)
+    def create(root, **kw):
+        replica = real(root, **kw)
         made.append(replica)
         if len(made) <= edits:
             (project / "data.csv").write_text(f"{len(made)}0\n5\n", encoding="utf-8")
