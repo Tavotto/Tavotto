@@ -20,6 +20,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 import tarfile
@@ -40,6 +41,21 @@ for _stream in (sys.stdout, sys.stderr):
 
 #: 传输失败后依次等几秒再试，合计约 1 分钟：托管 runner 偶尔短时断网 / 解析不了域名（#2777），几秒的重试撑不过去。
 RETRY_WAITS_S = (2.0, 4.0, 8.0, 16.0, 30.0)
+
+_GITHUB_RAW = "https://raw.githubusercontent.com/"
+
+
+def candidate_urls(url: str) -> tuple[str, ...]:
+    """登记的地址，外加备用地址（同一仓库、同一提交、同一文件）。
+
+    几百个 CI 任务同时下载时，raw.githubusercontent.com 会回 503（Backend.max_conn reached）。
+    两边的字节都按同一条 sha256 校验，备用地址不放宽任何判据。只认完整提交号：分支和标签会移动。
+    """
+    if url.startswith(_GITHUB_RAW):
+        owner, repo, commit, path = (url[len(_GITHUB_RAW) :].split("/", 3) + [""] * 4)[:4]
+        if path and re.fullmatch(r"[0-9a-f]{40}", commit):
+            return url, f"https://cdn.jsdelivr.net/gh/{owner}/{repo}@{commit}/{path}"
+    return (url,)
 
 
 class HashMismatch(Exception):
@@ -74,7 +90,8 @@ def download_verified(
     timeout: float = 300,
     waits: tuple[float, ...] = RETRY_WAITS_S,
 ) -> Path:
-    """下载 → 校验 → 才 rename 成 `dest`。传输层失败有界重试；**hash 不符绝不重试**。"""
+    """下载 → 校验 → 才 rename 成 `dest`。传输层失败有界重试，有备用地址的轮流用；
+    **hash 不符绝不重试**。"""
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     if dest.is_file():
@@ -84,9 +101,11 @@ def download_verified(
             dest.unlink()
     part = dest.with_name(dest.name + ".part")
     last: Exception | None = None
-    for wait in (*waits, None):
+    urls = candidate_urls(url)
+    for attempt, wait in enumerate((*waits, None)):
+        source = urls[attempt % len(urls)]
         try:
-            with urllib.request.urlopen(url, timeout=timeout) as resp, part.open("wb") as fh:
+            with urllib.request.urlopen(source, timeout=timeout) as resp, part.open("wb") as fh:
                 shutil.copyfileobj(resp, fh)
         except (urllib.error.URLError, OSError) as exc:
             part.unlink(missing_ok=True)

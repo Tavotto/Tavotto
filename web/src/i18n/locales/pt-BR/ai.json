@@ -662,6 +662,9 @@
       "lead_one": "{{count}} tabela desta planilha pode ser representada. Selecione-a para começar.",
       "lead_many": "{{count}} tabelas desta planilha podem ser representadas. Selecione uma para começar.",
       "lead_other": "{{count}} tabelas desta planilha podem ser representadas. Selecione uma para começar.",
+      "leadFile_one": "{{count}} tabela deste arquivo pode ser representada. Selecione-a para começar.",
+      "leadFile_many": "{{count}} tabelas deste arquivo podem ser representadas. Selecione uma para começar.",
+      "leadFile_other": "{{count}} tabelas deste arquivo podem ser representadas. Selecione uma para começar.",
       "row": "Tabela"
     },
     "reading": {

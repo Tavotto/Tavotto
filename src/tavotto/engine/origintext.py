@@ -288,6 +288,8 @@ def inline_caption(text, plots, script=None):
             # Outside a run, literal parentheses can pair with \(40) or \(41).
             if depth and char == ")":
                 return "".join(out), pos + 1
+            if depth and char in "\r\n":
+                raise ValueError  # Origin ends a run with its line.
             if depth and char == "(":
                 emphasis.intersection_update(faces)
                 inner, pos = read(pos + 1, depth + 1, symbol, percentages, ink, faces=faces)
@@ -518,8 +520,29 @@ class Label:
         return size
 
 
+_LINE_BREAK = re.compile(r"(\r\n|\r|\n)")
+
+
 def parse(text):
-    """Unwrap whole-label runs. The byte span still addresses the original UTF-8 object."""
+    """Unwrap whole-label runs. The byte span still addresses the original UTF-8 object.
+
+    A run ends with its line on Origin 2027: one opened around several lines styles
+    the first and prints its closing parenthesis. A label styled as a whole
+    therefore repeats its runs on every line, and its span is the whole object.
+    """
+    parts = _LINE_BREAK.split(text)
+    if len(parts) == 1 or "\\" not in text:
+        return _parse_line(text)
+    lines = [_parse_line(line) if line else None for line in parts[::2]]
+    shared = {(tuple(sorted(run.style.items())), run.percentages) for run in lines if run}
+    if len(shared) != 1:
+        raise OriginFormatError("Mixed native text formatting")
+    style, percentages = shared.pop()
+    parts[::2] = [line.text if line else "" for line in lines]
+    return Label("".join(parts), (0, len(text.encode())), dict(style), percentages)
+
+
+def _parse_line(text):
     left, right = 0, len(text)
     style, percentages = {}, []
     while left < right and text[left] == "\\":
@@ -649,7 +672,25 @@ def edited(text, base, changes):
 
 
 def formatted(text, style, percentages):
-    result = sized_run(text, percentages)
+    """Wrap each line in its own runs; Origin does not carry one across a line break."""
+    parts = _LINE_BREAK.split(text)
+    if style or percentages:
+        parts[::2] = [_formatted_line(line, style, percentages) for line in parts[::2]]
+    return "".join(parts).encode()
+
+
+def _formatted_line(line, style, percentages):
+    if not line:
+        return line
+    depth = 0
+    for char in line:
+        depth += (char == "(") - (char == ")")
+        if depth < 0:
+            break
+    if depth:
+        # The run would close at the wrong parenthesis.
+        raise OriginFormatError("Unbalanced native text formatting")
+    result = sized_run(line, percentages)
     if "weight" in style:
         result = "\\b(" + result + ")"
     if "style" in style:
@@ -661,4 +702,4 @@ def formatted(text, style, percentages):
         if not isinstance(font, str) or not font or any(c in "()\\\0\r\n" for c in font):
             raise OriginFormatError("Invalid native font family")
         result = "\\f:" + font + "(" + result + ")"
-    return result.encode()
+    return result

@@ -648,6 +648,8 @@
     "blocks": {
       "lead_one": "{{count}} Tabelle auf diesem Blatt kann dargestellt werden. Wählen Sie sie aus.",
       "lead_other": "{{count}} Tabellen auf diesem Blatt können dargestellt werden. Wählen Sie eine aus.",
+      "leadFile_one": "{{count}} Tabelle in dieser Datei kann dargestellt werden. Wählen Sie sie aus.",
+      "leadFile_other": "{{count}} Tabellen in dieser Datei können dargestellt werden. Wählen Sie eine aus.",
       "row": "Tabelle"
     },
     "reading": {
