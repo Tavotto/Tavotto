@@ -469,7 +469,11 @@ def scale_tick_marks(geometries):
         for ticks in (axis.majorTicks, axis.minorTicks):
             for tick in ticks:
                 for line in (tick.tick1line, tick.tick2line):
-                    line.set_marker(MarkerStyle(line.get_marker()).scaled(scale))
+                    marker = MarkerStyle(line.get_marker()).scaled(scale)
+                    # get_marker 只给回符号名，旋转坐标轴的刻度线要重新转到边的法线上。
+                    if turn := getattr(axis.axes, "frame_rotation", 0):
+                        marker = marker.rotated(rad=turn)
+                    line.set_marker(marker)
 
 
 def font_box(text):

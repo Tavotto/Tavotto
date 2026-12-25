@@ -77,6 +77,22 @@ def test_tick_labels_clear_the_axis_by_the_tick_arm():
     assert float(where[1]) == pytest.approx(126.38, abs=0.5)
 
 
+def _assert_along_the_normal(fragment):
+    root = ET.fromstring(fragment)
+    axis = next(g for g in root.iter() if g.get("id") == "axes_0.xaxis")
+    seen = 0
+    for tick in axis:
+        mark = next((e for e in tick.iter() if e.tag.endswith("use")), None)
+        text = next((e for e in tick.iter() if e.tag.endswith("text")), None)
+        if mark is None or text is None:
+            continue
+        seen += 1
+        assert "text-anchor: end" in text.get("style"), text.text
+        assert float(text.get("x")) < float(mark.get("x")) - 5, text.text
+        assert float(text.get("y")) > float(mark.get("y")) + 5, text.text
+    assert seen >= 5
+
+
 def test_rotated_axes_keep_text_along_the_edge_normal():
     """转了 -45° 的坐标轴：刻度文字沿边的外法线（左下）离开轴线，右端对齐。
 
@@ -90,19 +106,7 @@ def test_rotated_axes_keep_text_along_the_edge_normal():
     # iris 横轴另存了一份刻度间距，与本条要看的臂长摆法无关。
     del chart["model"]["axes"][0]["tick_label_pad"]
     chartmodel.validate_model(chart["model"])
-    root = ET.fromstring(_draw(chart, source, edits)["fragment"])
-    axis = next(g for g in root.iter() if g.get("id") == "axes_0.xaxis")
-    seen = 0
-    for tick in axis:
-        mark = next((e for e in tick.iter() if e.tag.endswith("use")), None)
-        text = next((e for e in tick.iter() if e.tag.endswith("text")), None)
-        if mark is None or text is None:
-            continue
-        seen += 1
-        assert "text-anchor: end" in text.get("style"), text.text
-        assert float(text.get("x")) < float(mark.get("x")) - 5, text.text
-        assert float(text.get("y")) > float(mark.get("y")) + 5, text.text
-    assert seen >= 5
+    _assert_along_the_normal(_draw(chart, source, edits)["fragment"])
 
 
 @pytest.mark.parametrize(
@@ -194,3 +198,56 @@ def test_the_saved_offset_applies_to_rows_without_tick_marks():
     old = originreplay.drawn_like(chart, {**chart["model"], "axes": plain})
     # 字号 18 pt，右移 75%。
     assert row_label(chart) - row_label(old) == pytest.approx(0.75 * 18, abs=0.05)
+
+
+def test_a_rotated_axis_with_a_saved_pad_keeps_text_on_the_edge_normal():
+    """工程另存的横轴间距带屏幕竖直的摆法；转过的轴仍沿边的法线让出距离。"""
+    source, chart, edits, _ = originchart.import_page(
+        (FIXTURES.parent / "iris.opju").read_bytes(), ENGINE
+    )
+    axis = chart["model"]["axes"][0]
+    assert axis["tick_label_pad"]["x"]["anchor"]
+    axis["rotation"] = -45
+    chartmodel.validate_model(chart["model"])
+    _assert_along_the_normal(_draw(chart, source, edits)["fragment"])
+
+
+def test_rotated_axes_keep_tick_marks_on_the_edge_normal():
+    source, chart, edits, _ = originchart.import_page(
+        (FIXTURES.parent / "iris.opju").read_bytes(), ENGINE
+    )
+    axis = chart["model"]["axes"][0]
+    assert axis["tick_geometry"]["length_scale"] != 1
+    axis["rotation"] = -45
+    root = ET.fromstring(_draw(chart, source, edits)["fragment"])
+    uses = [
+        e.get("{http://www.w3.org/1999/xlink}href")[1:]
+        for g in root.iter()
+        if g.get("id") == "axes_0.xaxis"
+        for e in g.iter()
+        if e.tag.endswith("use")
+    ]
+    assert uses
+    for marker in set(uses):
+        path = next(e for e in root.iter() if e.get("id") == marker).get("d")
+        x, y = map(float, re.findall(r"L (\S+) (\S+)", path)[0])
+        # SVG 的 y 向下，朝外的刻度指向左下。
+        assert x < -1 and y > 1 and abs(x + y) < 0.01, path
+
+
+def test_the_identity_line_is_drawn_again_above_a_rotated_layer():
+    """边缘直方图那层后画；主图对角线要在它上面再画一遍，且 SVG 里 id 不重复。"""
+    source, chart, edits, _ = originchart.import_page(
+        (FIXTURES.parent / "iris.opju").read_bytes(), ENGINE
+    )
+    axes = chart["model"]["axes"]
+    axes[0]["identity_line"] = dict(color="#123456", linewidth=2.0, linestyle="-")
+    alone = _draw(chart, source, edits)["fragment"].decode()
+    axes.append(dict(axes[0], id="marginal", rotation=-45))
+    del axes[1]["identity_line"]
+    axes[1].pop("series_order", None)
+    layered = _draw(chart, source, edits)["fragment"].decode()
+    assert alone.count("stroke: #123456") == 1
+    assert layered.count("stroke: #123456") == 2
+    assert layered.count('id="tv-identity-') == alone.count('id="tv-identity-')
+    assert layered.rindex("stroke: #123456") > layered.index('id="axes_1"')

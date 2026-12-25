@@ -77,11 +77,34 @@ def _tick_clearances(model, configs, axes, label_tables, row_tables):
                 result += [(getattr(c, dim + "axis"), source) for c in axes[key].child_axes]
                 continue
             if isinstance(pad, dict):
+                # 旋转坐标轴的间距只沿边的法线走，不能换成屏幕竖直方向的摆法。
+                if "rotation" in cfg:
+                    pad = {k: v for k, v in pad.items() if k != "anchor"}
                 result.append((axis, pad))
             # 不按刻度臂长摆的轴（无刻度线的热图、类目行）偏移照样生效。
             if shift := cfg.get("tick_label_shift", {}).get(dim):
                 result.append((axis, {"anchor": "shift", "shift_em": shift}))
     return result
+
+
+def _redraw_above(ax, line):
+    """把另一层的线在 ``ax`` 的数据上方再画一遍；线本身的归属和编辑都不变。"""
+    from matplotlib.artist import Artist
+
+    class Above(Artist):
+        def draw(self, renderer):
+            if not line.get_visible():
+                return
+            gid = line.get_gid()
+            line.set_gid(None)  # SVG 里同一个 id 只能出现一次。
+            try:
+                line.draw(renderer)
+            finally:
+                line.set_gid(gid)
+
+    above = Above()
+    above.set_zorder(2.4)  # 压住柱子，仍在坐标轴线（2.5）之下。
+    ax.add_artist(above)
 
 
 @contextmanager
@@ -2431,6 +2454,11 @@ def _scaffold_fragment(
                 label._tavotto_data_axes = bar.axes
                 chartbars.position_value_label(label, note, bar, ())
                 bar_value_labels.append((note, bar))
+        # 边缘直方图那层盖在主图上面，Origin 里主图的对角线仍压在柱子上。
+        for line in identity_artists.values():
+            for key, cfg in configs.items():
+                if "rotation" in cfg:
+                    _redraw_above(axes[key], line)
         paired = render_scaffold(
             fig,
             ownership,
