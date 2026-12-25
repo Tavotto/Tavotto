@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { useUpdateStore } from '@/store/updateStore'
+import { requireOne } from '@/test/requireOne'
 import { TopBar } from './TopBar'
 
 declare global {
@@ -43,7 +44,7 @@ async function mount() {
     ),
   )
 }
-const brand = () => host.querySelector('[data-home-button]')!.textContent
+const brand = () => requireOne(host, '[data-home-button]').textContent
 const status = (patch: Record<string, unknown>) =>
   act(async () =>
     useUpdateStore.setState({
