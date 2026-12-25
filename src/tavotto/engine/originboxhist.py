@@ -103,6 +103,14 @@ def add_layer(raw, curves, locations, stop, data, use, add, remember, layout):
     if family is None:
         raise opju.OriginFormatError("Unresolved marginal box label font")
     ink = opju.color(header, 134)
+    # 8 is bold and 32 the white backing that interrupts the guide behind a label.
+    if header[131] & ~40:
+        raise opju.OriginFormatError("Unresolved marginal box label style")
+    appearance = {"ha": "left", "fontfamily": family or origintext.INHERITED_FAMILY}
+    if header[131] & 8:
+        appearance["weight"] = "bold"
+    if header[131] & 32:
+        appearance.update(bbox_visible=True, bbox_pad=0)
     dx, dy = struct.unpack_from("<hh", header, 126)
     # The percentage offsets use a Windows text line, relative to the text's
     # left edge and a baseline inset from the statistic marker.
@@ -121,9 +129,12 @@ def add_layer(raw, curves, locations, stop, data, use, add, remember, layout):
                     text="",
                     fontsize=fontsize,
                     color=ink,
-                    data_anchor=dict(axes="axis", sample=sample, percentile=number, y=y),
+                    # Origin 2027 prints these statistics to two places, zeros trimmed.
+                    data_anchor=dict(
+                        axes="axis", sample=sample, percentile=number, y=y, decimal_places=2
+                    ),
                 ),
-                {"ha": "left", "fontfamily": family or origintext.INHERITED_FAMILY},
+                appearance,
             )
         )
     return labels

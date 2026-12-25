@@ -762,7 +762,8 @@ def test_marginal_histogram_edits_rebuild_the_box_bins_and_statistical_guides(pr
     assert labels[100]["data_anchor"]["decimal_places"] == 2
     for state in (hot, replay):
         assert _values(_element(state, "fig.texts_1"))["text"] == "5510.13"
-        assert _values(_element(state, "fig.texts_11"))["text"] == "5510.125"
+        # Origin 2027 rounds the box's own labels to two places as well.
+        assert _values(_element(state, "fig.texts_11"))["text"] == "5510.13"
         assert _values(_element(state, "axes_0.barseries_0"))["facecolor"].lower() == "#c1dcc2"
     # A second save through the other owner removes the brush from both objects.
     clear = [*cold["overrides"], dict(gid="axes_0.barseries_0", prop="facecolor", value="none")]

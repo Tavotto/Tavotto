@@ -5381,6 +5381,29 @@ def test_marginal_box_guides_match_the_original_project_preview():
         originchart.import_page(altered, ENGINE)
 
 
+def test_marginal_box_labels_are_backed_and_the_guides_lie_behind_the_data():
+    from xml.etree import ElementTree as ET
+
+    raw = (FIXTURES / "originlab/BoxHist.opju").read_bytes()
+    scaffold, chart, patches, _ = originchart.import_page(raw, ENGINE)
+    paint = [node.get("id") for node in ET.fromstring(scaffold)]
+    guides = [s["id"] for s in chart["model"]["series"] if "percentile_guide" in s]
+    data = [paint.index(sid) for sid in ("plot1", "plot1_median", "histogram")]
+    assert max(paint.index(sid) for sid in guides) < min(data)
+    texts = chart["model"]["texts"]
+    boxed = {
+        f"fig.texts_{i}" for i, t in enumerate(texts) if t["id"].startswith("plot1_percentile_")
+    }
+    assert len(boxed) == 4
+    for prop, value in (("bbox_visible", True), ("bbox_pad", 0)):
+        assert {p["gid"] for p in patches if p["prop"] == prop} == boxed
+        assert {p["value"] for p in patches if p["prop"] == prop} == {value}
+    for item in texts:
+        anchor = item.get("data_anchor", {})
+        if item["id"].startswith("plot1_percentile_"):
+            assert anchor["decimal_places"] == 2
+
+
 def test_named_ticks_leave_regular_grid_subdivisions_and_coincident_coordinates_intact():
     from matplotlib import ticker
     from matplotlib.figure import Figure

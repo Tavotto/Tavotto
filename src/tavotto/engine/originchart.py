@@ -4400,7 +4400,8 @@ def _read_layer(
         for index, (rank, guide) in sample_guides.items():
             name = f"RLY{index}"
             sid = f"reference_{index}"
-            add(sid, "line", sample, sample, guide.style, percentile_guide=rank)
+            # Origin paints these guides behind the box and the bars.
+            add(sid, "line", sample, sample, guide.style, percentile_guide=rank, behind="plot1")
             percentile_notes[name] = dict(
                 axes=ax["id"], sample=sample, percentile=rank, y=0, axis_fraction=True
             )
