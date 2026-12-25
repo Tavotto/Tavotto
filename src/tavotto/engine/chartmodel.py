@@ -75,6 +75,7 @@ SERIES_STYLE_KEYS = (
     "marker",
     "markersize",
     "marker_stride",
+    "marker_shading",
     "markerfacecolor",
     "markeredgecolor",
     "markeredgewidth",
@@ -6312,6 +6313,9 @@ def _validate_series_style(sr, axis, columns, style, i):
                 or any(isinstance(v, str) for col in (xs, ys) for v in col)
             ):
                 raise ChartModelError("chart_data_invalid", "unaligned numeric bar coordinates")
+        elif k == "marker_shading":
+            if sr["kind"] not in ("line", "scatter") or v != "sphere":
+                raise ChartModelError("chart_model_invalid", f"series[{i}].style.marker_shading")
         elif k == "marker_stride":
             if (
                 sr["kind"] not in ("line", "scatter")

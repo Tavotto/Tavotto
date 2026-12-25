@@ -890,11 +890,6 @@ def add_plane_bars(raw, curves, locations, records, use, add, remember, *, index
             )
 
 
-def require_flat_symbols():
-    """Origin shades every 3D symbol shape; shape 2, the one read here, is a lit sphere."""
-    raise opju.OriginFormatError("Shaded 3D symbols are not drawn")
-
-
 def add_series(
     raw,
     curves,
@@ -906,7 +901,7 @@ def add_series(
     camera,
     *,
     ordinates=None,
-    strict,
+    shaded,
 ):
     if not origingroupstyle.sequential_group(curves):
         raise opju.OriginFormatError("Unsupported 3D group binding")
@@ -939,8 +934,6 @@ def add_series(
             or record[213] != 1
         ):
             raise opju.OriginFormatError("Unsupported Origin 3D line or symbol settings")
-        if strict:
-            require_flat_symbols()
         if yc in used:
             raise opju.OriginFormatError("Unresolved Origin 3D worksheet subgroup")
         used.add(yc)
@@ -957,6 +950,9 @@ def add_series(
             yerr=e,
         )
         style = dict(marker="o", markeredgewidth=0)
+        if shaded:
+            # Origin lights every 3D symbol; shape 2, the one read here, is a sphere.
+            style["marker_shading"] = "sphere"
         links = {}
         if i == 0:
             style.update(

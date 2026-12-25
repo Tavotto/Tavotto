@@ -10,7 +10,6 @@ from functools import partial
 from pathlib import Path
 
 import pytest
-from originspheres import allow_spheres
 
 from support.origin_http import (
     import_origin_page,
@@ -31,11 +30,6 @@ from test_chart_native_api import (
 )
 
 project = _native_project
-
-
-@pytest.fixture(autouse=True)
-def _spheres(monkeypatch):
-    allow_spheres(monkeypatch)
 
 
 def test_waterfall_planes_keep_their_floor_shared_pen_and_inset_on_native_copy(project):

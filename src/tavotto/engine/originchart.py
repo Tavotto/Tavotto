@@ -4976,7 +4976,7 @@ def _read_layer(
                 remember,
                 camera["camera"],
                 ordinates=owners if spatial_ordinate else None,
-                strict=reader.new_refusals,
+                shaded=reader.native_shaded_symbols,
             )
         if spatial_ordinate:
             if spatial_ordinate.get("depth_labels") is False:

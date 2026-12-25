@@ -10,7 +10,9 @@ _SVG = "{http://www.w3.org/2000/svg}"
 def bar_swatches(ownership, ids):
     if not ids:
         return
-    roles = {id(ownership["series:" + sid]): sid for sid in ids}
+    sources = {sid: ownership["series:" + sid] for sid in ids}
+    # Bars are a container; a line series is listed with its one artist.
+    roles = {id(v[0] if isinstance(v, list) else v): sid for sid, v in sources.items()}
     for role, legend in ownership.items():
         if not role.startswith("legend:"):
             continue
@@ -245,6 +247,46 @@ def _volume_brush(defs, nodes, sid, patches, colors):
                     )
 
 
+def sphere_ids(series):
+    return [s["id"] for s in series if s.get("style", {}).get("marker_shading") == "sphere"]
+
+
+def _sphere_brushes(defs, nodes, series, ownership):
+    """Light each round symbol from the upper left, keeping its editable colour."""
+    from matplotlib.colors import to_rgb
+
+    spheres = sphere_ids(series)
+    swatches = {}
+    for sid, handle, _ in bar_swatches(ownership, spheres):
+        swatches.setdefault(sid, []).append(handle)
+    for sid in spheres:
+        for artist in [ownership["series:" + sid][0], *swatches.get(sid, ())]:
+            group = nodes.get(artist.get_gid())
+            # A user's choice of another shape keeps its flat fill.
+            if group is None or artist.get_marker() != "o":
+                continue
+            colour = artist.get_markerfacecolor()
+            if str(colour) == "none":
+                continue
+            base = to_rgb(colour)
+            name = f"tv-sphere-{artist.get_gid()}"
+            brush = ET.SubElement(
+                defs, _SVG + "radialGradient", id=name, cx="0.37", cy="0.33", r="0.68"
+            )
+            for offset, toward, weight in (
+                (0, 1, 0.95),
+                (0.14, 1, 0.55),
+                (0.42, 1, 0),
+                (0.72, 0, 0.18),
+                (1, 0, 0.55),
+            ):
+                rgb = bytes(round(255 * (c + (toward - c) * weight)) for c in base)
+                ET.SubElement(
+                    brush, _SVG + "stop", {"offset": str(offset), "stop-color": "#" + rgb.hex()}
+                )
+            _paint(group.iter(_SVG + "use"), name)
+
+
 def paint_fills(fragment, series, ownership):
     bands = [s for s in series if "band_gradient" in s]
     bars = {s["id"]: s["bar_gradient"] for s in series if "bar_gradient" in s}
@@ -258,7 +300,7 @@ def paint_fills(fragment, series, ownership):
         for s in series
         if "height_colors" in s.get("bar_volume", {})
     }
-    if not bands and not bars and not hatches and not volumes:
+    if not (bands or bars or hatches or volumes or sphere_ids(series)):
         return fragment
     root = parse_svg(strip_matplotlib_doctype(fragment))
     nodes = {node.get("id"): node for node in root.iter() if "id" in node.attrib}
@@ -297,6 +339,7 @@ def paint_fills(fragment, series, ownership):
                 {"offset": str(i / (len(blend) - 1)), "stop-color": "#" + rgb.hex()},
             )
         _paint(painted, name)
+    _sphere_brushes(defs, nodes, series, ownership)
     handles = {}
     for sid, handle, _ in bar_swatches(ownership, bars):
         handles.setdefault(sid, []).append((handle, 0, 1))

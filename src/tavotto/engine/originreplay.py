@@ -80,6 +80,7 @@ class ReadOptions(_Standalone):
     native_density_fill: bool = True
     native_box_labels: bool = True
     native_report_outliers: bool = True
+    native_shaded_symbols: bool = True
     # Off only while replaying a chart that today's reader would not open.
     new_refusals: bool = True
     # None for a fresh import. A replay names the axes its archived chart split
@@ -150,6 +151,7 @@ def _archived_features(model):
             s.get("quartile_box", {}).get("part") in ("inner_outliers", "extreme_outliers")
             for s in series
         ),
+        native_shaded_symbols=any("marker_shading" in s.get("style", {}) for s in series),
     )
 
 

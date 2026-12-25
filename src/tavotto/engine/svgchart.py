@@ -2413,7 +2413,11 @@ def _scaffold_fragment(
             },
             inherited_tick_inks=inherited_tick_inks,
             axis_inks=axis_inks,
-            gradient_bars=[sr["id"] for sr in model["series"] if "bar_gradient" in sr],
+            gradient_bars=[
+                sr["id"]
+                for sr in model["series"]
+                if "bar_gradient" in sr or sr.get("style", {}).get("marker_shading")
+            ],
             grouped_lines=grouped_lines,
             row_tables={axes[key]: table for key, table in grouped_row_ticks.items()},
             panel_ticks={
