@@ -65,8 +65,8 @@ REASON_FAILED = "copy_failed"
 
 
 def enabled() -> bool:
-    """第四期之前默认关；`TAVOTTO_PROJECT_COPY=1` 打开。"""
-    return os.environ.get(ENV_SWITCH, "").strip().lower() in ("1", "true", "yes", "on")
+    """默认开；`TAVOTTO_PROJECT_COPY=0` 整个关掉，退回直接在项目上跑的安全运行。"""
+    return os.environ.get(ENV_SWITCH, "").strip().lower() not in ("0", "false", "no", "off")
 
 
 class ReplicaUnavailable(Exception):
