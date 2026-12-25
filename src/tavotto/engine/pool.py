@@ -3836,6 +3836,7 @@ class EngineWorker:
             worker_py=WORKER_PY,
             out_dir=self.out_dir,
             runtime_args=args,
+            guard_root=self.replica.project if self.replica else None,
         )
         self._log = open(self.log_path, "ab", buffering=0)
         try:

@@ -879,7 +879,8 @@ def _patched_savefig(self, fname, *args, **kwargs):
         self
     )  # 存盘这一刻的 font.<通用族>（#2396）；之后在 instrument 前钉进 Text
     to_path = figcapture.savefig_targets_path(fname)
-    if to_path and BLOCKED_OPS is not None:
+    in_replica = to_path and _saves_into_replica(self, fname, kwargs)
+    if to_path and not in_replica and BLOCKED_OPS is not None:
         # 拦截不落盘：脚本若随后读这个路径（`Image.open('stage.png')`），读到的不是它刚存的（P01a，EX02）
         try:
             from matplotlib.backend_bases import FigureCanvasBase  # noqa: PLC0415
@@ -917,8 +918,10 @@ def _patched_savefig(self, fname, *args, **kwargs):
             verify=figcapture.savefig_verifier(_REAL_SAVEFIG, self, fname, args, kwargs),
             observation=observation,
         )
+    # 放在最后：上面记的是脚本存盘那一刻的图，真渲染一遍会推进自动布局
+    if in_replica:
+        return _save_for_real(self, fname, args, kwargs)
     if to_path:
-        # 放在最后：上面记的是脚本存盘那一刻的图，真渲染一遍会推进自动布局
         _save_into_overlay(self, fname, args, kwargs)
     if not to_path:
         if SESSION is not None:
@@ -938,6 +941,38 @@ def _patched_savefig(self, fname, *args, **kwargs):
             _PDF_PAGES.note(fname, self)
         return result
     return None
+
+
+#: 在项目副本里跑时副本的根（ADR 0255）；None = 直接在项目上跑
+_REPLICA_ROOT: str | None = None
+
+
+def _set_replica_root(root) -> None:
+    global _REPLICA_ROOT
+    _REPLICA_ROOT = os.path.realpath(root) if root else None
+
+
+def _saves_into_replica(fig, fname, kwargs) -> bool:
+    """这次 savefig 的落点是不是都在项目副本里（那里照实写，不拦）。"""
+    if _REPLICA_ROOT is None:
+        return False
+    names = figcapture.savefig_effective_names(fname, kwargs, getattr(fig, "canvas", None))
+    return bool(names) and all(
+        Path(os.path.realpath(os.fsdecode(n))).is_relative_to(_REPLICA_ROOT) for n in names
+    )
+
+
+def _save_for_real(fig, fname, args, kwargs):
+    """照原样存盘；失败照原样抛给脚本。渲染自己的置脏不算「脚本存后又改」（`mark_saved`）。"""
+    dirty = getattr(fig, figcapture.DIRTY_SINCE_SAVE, None)
+    try:
+        result = _REAL_SAVEFIG(fig, fname, *args, **kwargs)
+    finally:
+        if dirty is False:
+            setattr(fig, figcapture.DIRTY_SINCE_SAVE, False)
+    if SESSION is not None:
+        SESSION.passthrough_figures.add(id(fig))  # 与 `_save_into_overlay` 同一档
+    return result
 
 
 def _save_into_overlay(fig, fname, args, kwargs) -> None:
@@ -1945,6 +1980,9 @@ class Worker(wireproto.V1Handler):
         source = getattr(args, "script_source", None)
         self.script_source = Path(source).resolve() if source else self.script
         self.figures_dir = Path(args.figures_dir).resolve()
+        guard_root = getattr(args, "guard_root", None)
+        #: 守卫不许碰的项目：在副本里跑（ADR 0255）时是原项目，否则就是 `figures_dir`
+        self.guard_root = Path(guard_root).resolve() if guard_root else self.figures_dir
         self.out_dir = Path(args.out_dir).resolve()
         self.sandbox = Path(args.sandbox).resolve()
         #: 脚本的工作目录（ADR 0047）：默认就是沙盒；`--cwd` 给了就是脚本
@@ -2307,7 +2345,7 @@ class Worker(wireproto.V1Handler):
         global BLOCKED_OPS
         # 删除守卫：fig6 用绝对路径删“过期输出”（ROOT/figures/...），沙盒 cwd
         # 挡不住，这里直接拒绝任何指向真实图库目录的删除（渲染用不到删除）
-        real_figs = self.figures_dir
+        real_figs = self.guard_root
         real_unlink = Path.unlink
 
         # 守卫拦下的关键操作记一本账（P01a）：守卫本身一字不动，账只多回答一件事——
@@ -2615,7 +2653,7 @@ class Worker(wireproto.V1Handler):
                 ledger.blocked(op, kind, *paths, dests=dests, overlay=True)
 
             writetripwire.install_overlay(
-                str(self.figures_dir),
+                str(self.guard_root),
                 str(overlay_dir),
                 on_handled=_overlay_handled,
                 # 脚本自己写打开存过的图、内容已落到项目里：与 `open('w')` 成功后一样清掉账本的嫌疑
@@ -2626,6 +2664,7 @@ class Worker(wireproto.V1Handler):
         self._file_hooks = _installed_file_hooks()
 
         # 拦截必须发生在 import 脚本之前（多数脚本 from paper_style import save）
+        _set_replica_root(self.figures_dir if self.guard_root != self.figures_dir else None)
         mfigure.Figure.savefig = _patched_savefig
         _reset_saved_readers(self.script_source)
         figcapture.install_colorbar_capture(mfigure)
@@ -3750,6 +3789,8 @@ def main() -> None:
     # 影子脚本：字节读自这里、`__file__` 仍是 --script（校验运行不往用户项目写文件；没给 = 旧行为）
     ap.add_argument("--script-source", default=None)
     ap.add_argument("--figures-dir", required=True)
+    # ADR 0255：在项目副本里跑时给出原项目——`--figures-dir` 是副本，守卫与覆盖层只护原项目，副本里的读写照实执行
+    ap.add_argument("--guard-root", default=None)
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--sandbox", required=True)
     # ADR 0047：给了就把 cwd 切到这里（脚本目录）而不是沙盒；沙盒仍是写入边界的参照

@@ -21,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import config, longpath, projectcopy
+from . import config, execspec, longpath, projectcopy
 
 ENV_SWITCH = "TAVOTTO_PROJECT_COPY"
 DIRNAME = "project_replicas"
@@ -144,13 +144,11 @@ class Replica:
 
     def execution_spec(self, spec):
         """`spec` 的执行版：根与工作目录换到副本。原 `spec` 是身份（回执、监听、授权），一字不动。"""
-        project = os.path.realpath(spec.project_root)
-        cwd = os.path.realpath(spec.cwd)
-        if Path(cwd).is_relative_to(project):
-            cwd = str(self.root / os.path.relpath(cwd, project))
-        else:
-            cwd = spec.cwd
-        return replace(spec, project_root=str(self.root), cwd=cwd)
+        # 会话沙盒档也在副本的脚本目录里跑：副本本身就是隔离，不必再让脚本看见一个空目录
+        mode = execspec.CWD_PROJECT if spec.cwd_mode == execspec.CWD_SANDBOX else spec.cwd_mode
+        root = str(self.root)
+        cwd = execspec.run_cwd(root, spec.target, mode) or root
+        return replace(spec, project_root=root, cwd=cwd, cwd_mode=mode)
 
     def discard(self) -> None:
         """删掉这一份。只在运行进程确认退出后调用；删不掉就抛，由调用方留待下次 `sweep`。"""

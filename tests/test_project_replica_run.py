@@ -98,3 +98,58 @@ def test_off_by_default_runs_in_the_project(project, tmp_path, monkeypatch):
         assert w.replica is None and not pr.base_dir().exists()
     finally:
         w.shutdown()
+
+
+#: 今天（不用副本）会被拦下、只能改用原生方式重跑的写法
+SHAPES = {
+    "tmp_then_rename": """fig.savefig("t.png"); os.replace("t.png", "fig.png")
+from PIL import Image; Image.open("fig.png").load()""",
+    "only_if_exists": """fig.savefig("fig.png")
+if not os.path.exists("fig.png"): raise SystemExit(3)""",
+    "outside_program": """import subprocess, sys
+fig.savefig("fig.png")
+subprocess.run([sys.executable, "-c", "from PIL import Image; Image.open('fig.png').load()"], check=True)""",
+    "delete_old": """os.remove("fig.png"); assert not os.path.exists("fig.png"); fig.savefig("fig.png")""",
+    "write_text": """from pathlib import Path
+Path("note.txt").write_text("x"); assert Path("note.txt").read_text() == "x"; fig.savefig("fig.png")""",
+    "absolute": """from pathlib import Path
+p = Path(__file__).parent / "fig.png"; p.unlink(); fig.savefig(p); assert p.stat().st_size > 100""",
+}
+
+
+def _tree(root):
+    return {p.name: p.read_bytes() for p in root.iterdir()}
+
+
+@needs_worker
+@pytest.mark.parametrize("shape", SHAPES)
+def test_shapes_that_used_to_be_blocked_just_run(project, tmp_path, shape):
+    (project / "fig.py").write_text(
+        "import os\nimport matplotlib.pyplot as plt\nfig, ax = plt.subplots()\nax.plot([1, 2])\n"
+        + SHAPES[shape],
+        encoding="utf-8",
+    )
+    before = _tree(project)
+    w = _worker(project, tmp_path, "s")
+    try:
+        resp = w.ensure_built()
+        assert "fig" in resp["stems"] or "t" in resp["stems"]
+    finally:
+        w.shutdown()
+    assert _tree(project) == before, "原项目一个字节不变"
+
+
+@needs_worker
+def test_a_hard_coded_path_to_the_project_is_still_guarded(project, tmp_path):
+    (project / "fig.py").write_text(
+        "import os\nimport matplotlib.pyplot as plt\nfig, ax = plt.subplots()\nax.plot([1, 2])\n"
+        f"os.remove({str(project / 'data.csv')!r})\nfig.savefig({str(project / 'fig.png')!r})\n",
+        encoding="utf-8",
+    )
+    before = _tree(project)
+    w = _worker(project, tmp_path, "h")
+    try:
+        assert "fig" in w.ensure_built()["stems"]
+    finally:
+        w.shutdown()
+    assert _tree(project) == before
