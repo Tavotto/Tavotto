@@ -1094,9 +1094,7 @@
       "evenodd": "奇偶"
     }
   },
-  "summaryMarks_other": "{{count}} 件の注釈",
   "summaryPanels_other": "{{count}} 枚の図",
-  "summaryTexts_other": "{{count}} 個のテキスト",
   "sync": {
     "back": "戻る",
     "clampedNote_other": "（{{count}} 件の位置は対象のレイアウトに合わせて換算されたため、微調整が必要な場合があります）",

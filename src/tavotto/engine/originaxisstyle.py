@@ -1148,7 +1148,12 @@ def _compact_edge(version, mask, bits, values, start, end):
     if version in (b"\x0a\x04", b"\x0b\x04"):
         if controls not in ({120}, {91, 120, 176}):
             return None
-    elif controls not in ({120, 165}, {91, 120, 165, 176}):
+    # Origin 2027 re-saves an older short edge as version 13 without the extra group.
+    elif controls not in ({120}, {120, 165}, {91, 120, 165, 176}):
+        return None
+    # Without the extra group, version 13 is a re-saved older edge only when
+    # nothing follows these controls; a longer record is read in full below.
+    if version == b"\x0d\x04" and controls == {120} and opaque < len(mask) * 8:
         return None
     scalars = {}
     pos = 0
@@ -1170,6 +1175,8 @@ def _compact_edge(version, mask, bits, values, start, end):
         level: (bit, 0, len(scalars.get(bit, b"")))
         for level, bit in (("major", 171), ("minor", 172))
     }
+    if version == b"\x0d\x04" and controls == {120}:
+        opju.note_resaved_layout("short axis record")
     return Edge(
         start,
         end,
@@ -1230,11 +1237,15 @@ def _properties(body, linestyles):
                 continue
             if len(mask) < 22 or version == b"\x0b\x04":
                 continue
-            if version == b"\x0a\x04":
+            if version in (b"\x0a\x04", b"\x0d\x04"):
+                # A re-save keeps the compact stroke layout under version 13.
                 stroke = _edge_stroke(bits, mask, values, length_at, end)
                 if stroke is not None:
+                    if version == b"\x0d\x04":
+                        opju.note_resaved_layout("axis stroke")
                     strokes[dim, side] = stroke
                     continue
+            if version == b"\x0a\x04":
                 if [bit for bit in bits if bit < 120] not in ([28, 91], [91]):
                     continue
             pos = 0
@@ -1288,6 +1299,14 @@ def _properties(body, linestyles):
                         display_end = _tick_display_end(bits, values, pos, version)
                     except (opju.OriginFormatError, UnicodeDecodeError):
                         display_end = None
+                    if display_end is None and version == b"\x0d\x04":
+                        # A re-saved record keeps its older display block.
+                        try:
+                            display_end = _tick_display_end(bits, values, pos, b"\x0a\x04")
+                            if display_end is not None:
+                                opju.note_resaved_layout("tick display block")
+                        except (opju.OriginFormatError, UnicodeDecodeError):
+                            display_end = None
                     if display_end is not None:
                         display_end, named, label_row = display_end
                         scalars[bit] = bytes(values[pos:display_end])

@@ -434,11 +434,13 @@ def test_grouped_schedule_binds_each_task_and_reopens_with_native_geometry(proje
         {"series": series["id"], "row": i, "end_label_column": name} for i in range(8)
     ]
     initial = _render(client, chart, panel["overrides"], file=file)
+    # The project follows the system date format; it is drawn as year/month/day,
+    # and the saved copy keeps that format, which the reopened pages below show.
     inspect(
         initial,
         original,
         ["group1", "group 2", "group 3", "group 4"],
-        ["1/2/2017", "1/23/2017", "2/13/2017", "3/6/2017", "3/27/2017", "4/17/2017"],
+        ["2017/1/2", "2017/1/23", "2017/2/13", "2017/3/6", "2017/3/27", "2017/4/17"],
         "item1",
         "#ef0000",
         377,
@@ -479,7 +481,7 @@ def test_grouped_schedule_binds_each_task_and_reopens_with_native_geometry(proje
     changed = (
         edited,
         ["First team", "group 2", "First team", "group 3", "group 4"],
-        ["1/9/2017", "1/30/2017", "2/20/2017", "3/13/2017", "4/3/2017"],
+        ["2017/1/9", "2017/1/30", "2017/2/20", "2017/3/13", "2017/4/3"],
         "Edited item",
         "#813569",
         254,
@@ -499,9 +501,9 @@ def test_grouped_schedule_binds_each_task_and_reopens_with_native_geometry(proje
     root = ET.fromstring(reversed_page["svg"])
     assert "stroke: #5b1279" in root.find(".//*[@id='axes_0.spine_bottom']/{*}path").get("style")
     first = root.find(".//*[@id='axes_0.xticklabels_0']/{*}text")
-    assert first.text == "1/9/2017"
+    assert first.text == "2017/1/9"
     assert float(first.get("y")) == pytest.approx(2759 * 0.12, abs=0.16)
-    assert root.find(".//*[@id='axes_0.xticklabels_1']/{*}text").text == "1/23/2017"
+    assert root.find(".//*[@id='axes_0.xticklabels_1']/{*}text").text == "2017/1/23"
     cold_id, cold = save(file, panel, chart, patches, reversed_page)
     assert cold["chart"]["model"]["axes"][0]["invert_y"] is False
     replay = _render(client, cold["chart"], cold["overrides"], file=cold_id)
@@ -521,7 +523,7 @@ def test_origin_schedule_hidden_task_names_reopen_and_can_be_restored(project):
         root = ET.fromstring(svg)
         labels = [el.text for el in root.findall(".//{*}text")]
         assert [f"item{i}" in labels for i in range(1, 9)] == [show] * 8
-        assert "1/2/2017" in labels and "group1" in labels
+        assert "2017/1/2" in labels and "group1" in labels
         assert root.find(".//*[@id='axes_0.barseries_0.bar_0']/{*}path") is not None
 
     file, panel = open_page(original, "schedule")
@@ -611,6 +613,7 @@ def _check_archived_row_chart_layout(project, monkeypatch, *, schedule):
     def previous_reader(*args, **kwargs):
         result = reader(*args, **kwargs)
         result[1]["model"]["axes"][0].pop(field)
+        result[1]["model"].pop("tick_label_arms")
         if schedule:
             result[1]["model"]["axes"][0].pop("date_tick_unit_pt")
             result[1]["model"]["series"][0]["grouped_intervals"].pop("labels_visible")

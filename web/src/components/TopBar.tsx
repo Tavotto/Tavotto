@@ -67,7 +67,7 @@ import { KeepVersionButton, keepVersionFromMenu, useKeepVersionButtonShown } fro
 import { startRelocate } from '@/store/projectRelocate'
 import { useOnboardingStore } from '@/store/onboardingStore'
 import { checkNewerBuild } from '@/store/failureExit'
-import { feedbackAction, importAndPlace, reportImageResult } from '@/lib/canvasFileIntake'
+import { feedbackAction, importAndPlace, planIntake, reportImageResult, reportProblems } from '@/lib/canvasFileIntake'
 import { useDiagSendStore } from '@/store/diagSendStore'
 import { exportPackage, openPackageWithRetry } from '@/store/packageActions'
 import { useUiStore } from '@/store/uiStore'
@@ -338,13 +338,14 @@ function SaveOriginCopyItem() {
 function openOriginGraph() {
   const input = document.createElement('input')
   input.type = 'file'
-  input.accept = '.opju'
+  input.accept = '.opju,.opj'
   const project = currentProjectId()
   const canvasId = useDocumentStore.getState().activeCanvasId
   input.onchange = async () => {
     const file = input.files?.[0]
     if (file && currentProjectId() === project && useDocumentStore.getState().activeCanvasId === canvasId) {
-      reportImageResult(await importAndPlace([file], { canvasId }))
+      // 旧版 .opj 选得到但读不了：说清怎么转，不上传
+      if (!reportProblems(planIntake([file]).unsupported)) reportImageResult(await importAndPlace([file], { canvasId }))
     }
   }
   input.click()
