@@ -19,6 +19,7 @@ import shutil
 import stat
 import sys
 import threading
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -32,6 +33,8 @@ DIRNAME = "project_replicas"
 #: 副本之外至少还要留这么多空间
 FREE_MARGIN = 1024**3
 COPY_THREADS = 8
+#: 看之前这么久以内动过的文件，时间戳认不出紧接着的又一次改动（文件时间最粗的有 2 秒）：下次一律重拷
+FRESH_NS = 2 * 10**9
 #: 空闲副本至多留几份（ADR 0255 §七）
 MAX_IDLE = 2
 #: 不进副本：版本库、环境与缓存。虚拟环境用原来那一份的解释器
@@ -269,6 +272,16 @@ def _remove_file(path: str) -> None:
         os.unlink(path)
 
 
+def _look(src: Path) -> tuple[list[str], dict[str, Identity]]:
+    """看一遍原项目。刚动过的文件记成「下次必不相等」的身份（内容两项照实）。"""
+    since = time.time_ns() - FRESH_NS
+    dirs, files = scan(longpath.long(src))
+    return dirs, {
+        rel: (ident[0], ident[1], -1, -1) if max(ident[1], ident[2]) >= since else ident
+        for rel, ident in files.items()
+    }
+
+
 def _sync(src: Path, root: Path, source, known: dict[str, tuple[Identity, Identity]]):
     """让 `root` 与 `src` 逐文件一致，回新的对账表。
 
@@ -277,7 +290,9 @@ def _sync(src: Path, root: Path, source, known: dict[str, tuple[Identity, Identi
     dirs, files = source
     have_dirs, have = scan(longpath.long(root), everything=True) if known else ([], {})
     keep = {
-        rel for rel, ident in files.items() if rel in have and known.get(rel) == (ident, have[rel])
+        rel
+        for rel, ident in files.items()
+        if rel in have and ident[2] != -1 and known.get(rel) == (ident, have[rel])
     }
     for rel in have:
         if rel not in keep:
@@ -360,7 +375,7 @@ def create(project: str | os.PathLike) -> Replica:
     if base.is_relative_to(src):
         raise ReplicaUnavailable(REASON_FAILED)  # 数据目录在项目里：会把副本复制进副本
     _sweep_once()
-    source = scan(longpath.long(src))
+    source = _look(src)
     old = _take_idle(src, base)
     if old is not None:
         try:

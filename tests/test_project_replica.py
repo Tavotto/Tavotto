@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import time
 
 import pytest
 
@@ -143,6 +144,7 @@ def _tree(root):
 
 def test_a_returned_copy_is_reused_and_only_differences_are_copied(project, monkeypatch):
     """上一个脚本在副本里改、删、加的东西都要复原，用户在项目里的改动要跟上，没动过的不重拷。"""
+    monkeypatch.setattr(pr, "FRESH_NS", 0)  # 这里的文件都是刚建的；「刚动过就重拷」另有用例
     for name in ("same.csv", "edited.csv", "deleted.csv", "user.csv"):
         (project / name).write_text("1234", encoding="utf-8")
     first = pr.create(project)
@@ -171,10 +173,30 @@ def test_an_edit_that_restores_the_timestamp_is_still_undone(project):
     first = pr.create(project)
     target = first.root / "sub" / "data.csv"
     st = target.stat()
+    time.sleep(0.05)  # Linux 的文件时间只精确到几毫秒；真实脚本启动远不止这么久
     target.write_text("9,9", encoding="utf-8")
     os.utime(target, ns=(st.st_atime_ns, st.st_mtime_ns))
     pr.release(first)
     assert (pr.create(project).root / "sub" / "data.csv").read_text(encoding="utf-8") == "1,2"
+
+
+def test_a_file_saved_twice_within_one_clock_tick_is_not_missed(project, monkeypatch):
+    """用户存完就运行、紧接着又存一份同样大小的：两次的时间戳可能完全相同，只看时间会漏掉第二次。"""
+    data, real = project / "sub" / "data.csv", pr._identity
+    pr.release(pr.create(project))
+    data.write_text("9,9", encoding="utf-8")
+    fresh = {data.stat().st_ino: None}
+
+    def coarse(st):  # 两次保存落在同一刻
+        if st.st_ino in fresh:
+            fresh[st.st_ino] = fresh[st.st_ino] or real(st)
+            return fresh[st.st_ino]
+        return real(st)
+
+    monkeypatch.setattr(pr, "_identity", coarse)
+    pr.release(pr.create(project))
+    data.write_text("7,7", encoding="utf-8")
+    assert (pr.create(project).root / "sub" / "data.csv").read_text(encoding="utf-8") == "7,7"
 
 
 def test_returning_a_copy_twice_never_lends_it_to_two_runs(project):
