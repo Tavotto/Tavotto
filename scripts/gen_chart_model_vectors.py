@@ -1508,6 +1508,22 @@ def _radial_and_xy_cases(binding):
         invalid["axes"][0]["tick_label_pad"] = {"y": relative}
         yield case("relative-tick-padding-" + name, invalid, "chart_model_invalid", binding)
 
+    for name, shift in (
+        ("ok", {"x": [-0.45, 0.5], "y": [0, 0]}),
+        ("one-value", {"x": [1]}),
+        ("three-values", {"y": [1, 2, 3]}),
+        ("not-a-pair", {"x": 1}),
+        ("unknown-key", {"z": [1, 2]}),
+        ("not-an-object", [1, 2]),
+        ("text", {"x": ["NaN", 0]}),
+        ("null", {"x": [None, 0]}),
+        ("boolean", {"y": [True, 0]}),
+    ):
+        model = base_model()
+        model["axes"][0]["tick_label_shift"] = shift
+        verdict = "ok" if name == "ok" else "chart_model_invalid"
+        yield case("tick-label-shift-" + name, model, verdict, binding)
+
     for name, kind, axis, length, verdict in (
         ("vertical", "line", "y", 0.4, "ok"),
         ("horizontal", "line", "x", 1, "ok"),

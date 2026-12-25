@@ -2552,6 +2552,14 @@ def _validate_axis_frame(ax):
                         )
             else:
                 _finite(pad, "tick label padding")
+    if "tick_label_shift" in ax:
+        shifts = ax["tick_label_shift"]
+        _keys(shifts, chartfields.XY_KEYS, "tick label shift")
+        for pair in shifts.values():
+            if not isinstance(pair, list) or len(pair) != 2:
+                raise ChartModelError("chart_model_invalid", "invalid tick label shift")
+            for value in pair:
+                _finite(value, "tick label shift")
     for key in ("x_axis_at_y_min", "y_axis_at_x_min"):
         if key not in ax:
             continue

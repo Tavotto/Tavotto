@@ -182,6 +182,8 @@ export interface ChartAxes {
   mirrored_tick_labels?: ('x' | 'y')[]
   bar_frame?: { clip_to_frame: boolean; above_axes: boolean }
   line_frame?: ChartAxes['bar_frame']
+  /** 刻度文字偏出默认位置的量 `[右, 上]`，单位为字号。 */
+  tick_label_shift?: { x?: [number, number]; y?: [number, number] }
   tick_label_pad?: { x?: number | (TickClearance & { anchor?: 'auto' }); y?: number | TickClearance }
   date_tick_unit_pt?: number
   x_axis_at_y_min?: Record<'lower' | 'upper', { visible: boolean; linewidth: number; color: string; labels?: boolean }>
@@ -1031,6 +1033,11 @@ export function validateChartModel(model: unknown): ChartVerdict {
       const frame = ax[key] as Partial<NonNullable<ChartAxes['bar_frame']>> | null
       if (!keysAllowed(frame, contract.PLOT_FRAME_KEYS)
         || typeof frame.clip_to_frame !== 'boolean' || typeof frame.above_axes !== 'boolean') return invalid()
+    }
+    if ('tick_label_shift' in ax) {
+      const shifts = ax.tick_label_shift
+      if (!keysAllowed(shifts, contract.XY_KEYS)
+        || !Object.values(shifts).every(pair => Array.isArray(pair) && pair.length === 2 && pair.every(isFiniteNumber))) return invalid()
     }
     if ('tick_label_pad' in ax) {
       const pad = ax.tick_label_pad
