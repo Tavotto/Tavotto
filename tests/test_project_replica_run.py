@@ -547,6 +547,26 @@ def test_a_save_that_cannot_be_drawn_fails_where_the_script_can_catch_it(
     )
 
 
+@needs_worker
+@pytest.mark.parametrize("name", ["'old.png'", "'a.png'"], ids=["must_save_now", "could_wait"])
+@pytest.mark.parametrize("hook", ["callback", "artist"])
+def test_user_code_in_a_draw_runs_once_per_save(project, tmp_path, name, hook):
+    """画图回调、自定义图元可能改图或记次数：存一次就只跑一次，和直接运行一样。"""
+    setup = {
+        "callback": "fig.canvas.mpl_connect('draw_event', lambda e: seen.append(1))\n",
+        "artist": "from matplotlib.lines import Line2D\n"
+        "class Mine(Line2D):\n    def draw(self, r):\n        seen.append(1); super().draw(r)\n"
+        "ax.add_line(Mine([0, 1], [0, 1]))\n",
+    }[hook]
+    _run_script(
+        project,
+        tmp_path,
+        "open('old.png', 'wb').write(b'x')\nseen = []\n"
+        f"{setup}fig.savefig({name})\nassert len(seen) == 1, seen\n"
+        "fig, ax = plt.subplots()\n",
+    )
+
+
 def test_pending_snapshots_stay_within_the_memory_budget(tmp_path, monkeypatch):
     """同一张图反复存：每份待补画的快照都算进上限，超出就先补齐。"""
     from tavotto.engine import deferredsave as ds

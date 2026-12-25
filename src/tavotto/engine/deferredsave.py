@@ -174,18 +174,21 @@ def _keys(path) -> list:
     return [*out, (st.st_dev, st.st_ino)] if st.st_ino else out
 
 
+def allows(target, blob: bytes) -> bool:
+    """存到 `target` 的这张图推迟得了吗。只看不动：调用方据此决定要不要试画。"""
+    if _root is None or len(blob) > MAX_HELD_BYTES or not _modules_trusted() or _lxml_in_use():
+        return False
+    with _lock, quiet():
+        return _opened.isdisjoint(_keys(target))
+
+
 def defer(render, target, blob: bytes) -> bool:
     """记下一次存到 `target` 的图，`blob` 是它的快照。回 False = 这次推迟不得，调用方当场画。"""
-    if _root is None or not _modules_trusted() or _lxml_in_use():
+    if not allows(target, blob):
         return False
     with _lock:
-        with quiet():
-            if not _opened.isdisjoint(_keys(target)):
-                return False
         if id(blob) not in _held and sum(_held.values()) + len(blob) > MAX_HELD_BYTES:
             flush(force=True)
-            if len(blob) > MAX_HELD_BYTES:
-                return False
         _held[id(blob)] = len(blob)
         _pending.append((render, blob))
     return True
