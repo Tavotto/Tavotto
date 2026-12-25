@@ -5859,3 +5859,13 @@ def test_heatmap_cell_values_use_the_plot_label_size():
     ticks = next(p for p in edits if (p["gid"], p["prop"]) == ("axes_0.xticks", "fontsize"))
     assert size == pytest.approx(ticks["value"], abs=0.1)
     assert size == pytest.approx(15.36, abs=0.1)
+
+
+def test_square_key_legend_padding_stops_an_eighth_em_past_the_label():
+    source = (FIXTURES / "originlab/arrow.opju").read_bytes()
+    _, chart, edits, _ = originchart.import_page(source, ENGINE)
+    (legend,) = chart["binding"]["legend"]
+    pad = next(p["value"] for p in edits if (p["gid"], p["prop"]) == ("axes_0.legend", "borderpad"))
+    # 左、上共 0.34 em，右、下只有 0.125 em，框才不会盖住框下最近的数据点
+    assert pad == 0.125
+    assert legend["row_padding"]["clear"] == [0.215, 0.215, 0, 0]
