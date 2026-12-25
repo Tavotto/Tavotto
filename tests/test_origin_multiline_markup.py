@@ -88,6 +88,21 @@ def test_replacing_a_per_line_styled_caption_keeps_the_style():
     assert rb"\b(three)" + b"\r\n" + rb"\b(four)" in record
 
 
+@pytest.mark.parametrize("newline", ["", "\r\n\\f:Times New Roman(beta)"], ids=["one-line", "two"])
+def test_new_wording_keeps_a_font_set_on_the_whole_caption(newline):
+    source = SUNBURST.read_bytes()
+    (_, _, (layer,), stop), *_ = originchart.select_page(source, "Graph1")
+    locations = {}
+    notes = originchart._texts(source, layer, stop, locations, {})
+    record = source[slice(*locations["PIE_1"][0])]
+    native = ("\\f:Times New Roman(alpha)" + newline).encode()
+    record = originwrite._rewrite_text(record, {(0, len(notes["PIE_1"][0].encode())): native})
+    words = b"new\r\nwords" if newline else b"new"
+    record = originwrite._rewrite_text(record, {(0, len(native)): words})
+    expected = b"\r\n".join(b"\\f:Times New Roman(" + w + b")" for w in words.split(b"\r\n"))
+    assert expected in record
+
+
 @pytest.mark.parametrize(
     ("page", "prop", "value"),
     [("Italic", "style", "italic"), ("Bold", "weight", "bold"), ("Color", "color", "#00ff00")],

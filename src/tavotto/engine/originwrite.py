@@ -211,8 +211,10 @@ def _rewrite_text(
             # its size escapes. Retain the common scale on the new wording.
             caption = text.decode()
             preview = origintext.inline_caption(caption, 0)
-            if not preview and ("\n" in caption or "\r" in caption):
-                # Runs repeated per line, which may wrap worksheet substitutions.
+            # The preview reports no font family, so prefer the whole-label
+            # reading. It also covers runs repeated per line, which may wrap
+            # worksheet substitutions that the preview refuses.
+            if preview or "\n" in caption or "\r" in caption:
                 try:
                     preview = origintext.parse(caption)
                 except OriginFormatError:
