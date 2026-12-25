@@ -474,7 +474,7 @@ export interface ChartSeries {
     { height: number } | { normalization: 'count'; group_column: string; group_index: number; group_count: number; cache?: { digest: string; counts: number[] } }
   )
   quartile_box?: { binning?: DotBinning; cache?: { digest: string; values: number[] }; whiskers?: 'min_max'; width_samples?: string[]; orientation?: 'horizontal'; markers?: ChartMarker[]; edge_width_ratio?: number; part: 'body' | 'binned_points' | 'sd_interval' | 'percentile_interval' | 'mean' | 'inner_outliers' | 'extreme_outliers' | 'outliers' | 'median' | 'lower' | 'upper' | 'low_cap' | 'high_cap'; width?: number }
-  notched_box?: { part: 'body' | 'outliers' | 'median' | 'lower' | 'upper' | 'low_cap' | 'high_cap'; width?: number; neck_fraction?: number }
+  notched_box?: { part: 'body' | 'outliers' | 'mean' | 'median' | 'lower' | 'upper' | 'low_cap' | 'high_cap'; width?: number; neck_fraction?: number }
   stored_box_summary?: Record<'whiskers' | 'quartiles' | 'mean' | 'extrema' | 'percentiles', string> & { positions: string[]; calculation?: { quantiles: 'averaged_inverted_cdf'; whiskers: 'min_max' } }
   box_summary?: { quantile_method: 'averaged_inverted_cdf'; whisker_iqr: number; q1: string; q3: string; lower: string; upper: string; median?: string }
   row_groups?: {
@@ -2305,7 +2305,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
         if (field !== 'quartile_box' || !needsWidth || !Array.isArray(peers) || !peers.includes(sr.y) ||
           peers.some(k => typeof k !== 'string' || !Object.prototype.hasOwnProperty.call(columns, k)) || new Set(peers).size !== peers.length) return invalid()
       }
-      const points = field === 'quartile_box' ? ['outliers', 'mean', 'inner_outliers', 'extreme_outliers', 'binned_points'] : ['outliers']
+      const points = field === 'quartile_box' ? ['outliers', 'mean', 'inner_outliers', 'extreme_outliers', 'binned_points'] : ['outliers', 'mean']
       const kind = part === 'body' ? 'region' : points.includes(part) ? 'scatter' : 'line'
       if (!['body', ...points, ...(field === 'quartile_box' ? ['percentile_interval', 'sd_interval'] : []), 'median', 'lower', 'upper', 'low_cap', 'high_cap'].includes(part) || sr.kind !== kind ||
         (axis.kind ?? 'numeric') !== 'numeric' || !keysAllowed(sr, [...contract.LINKED_SERIES_KEYS, field]) ||
