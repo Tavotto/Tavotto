@@ -540,8 +540,8 @@ def _classify_issues(before: list[dict], after: list[dict]) -> dict:
 #: 这不是缺陷，是用户的决定（与 SKILL 里「用户自己点的头别每次报 warning」同一
 #: 条纪律）。这些条目在事务里**不挡**，但如实进 `profile_conflicts` 与留档。
 TARGET_RULES = {
-    "width_mm": ("page-width", "page-aspect"),
-    "height_mm": ("page-width", "page-aspect"),
+    "width_mm": ("page-width", "page-aspect", "page-height"),
+    "height_mm": ("page-width", "page-aspect", "page-height"),
     "font_family": ("font-family-substituted",),
     "min_font_pt": ("font-too-small", "font-below-absolute-floor", "legend-font-size"),
     "font_size_pt": (

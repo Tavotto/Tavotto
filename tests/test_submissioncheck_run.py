@@ -780,3 +780,66 @@ def test_the_same_figure_on_two_canvases_is_checked_on_both_with_its_own_overrid
     assert by_key["L1"]["page"]["w"] == 89
     assert by_key["L2"]["page"]["w"] == 162.6
     assert not by_key["L2"]["figures"][0]["patches"]  # 另一处的覆盖没被串改
+
+
+# ---------- 最大高度（ADR 0218 第 4 期 height_max）：开源侧自己判，不发给组件 ----------
+
+
+def _height_rows(*facts):
+    from test_submissioncheck import _bundle, _fact
+
+    return _bundle(*(_fact(i, "figure_height", "lte", v, "mm", **k) for i, v, k in facts))
+
+
+def _run_height(bundle, page, rules):
+    from tavotto.engine import profiles
+
+    solver = _solver_with(
+        lambda p: {
+            "ops": [],
+            "requirements": [
+                {
+                    "ref": r["ref"],
+                    "state": "confirm",
+                    "per_canvas": [{"canvas": c["ref"], "state": "confirm"} for c in p["canvases"]],
+                }
+                for r in p["requirements"]
+            ],
+        }
+    )
+    out = sc.run(
+        [_canvas(page=page)],
+        journal_id="only-in-v2",
+        profile=profiles.load("journal-base-v1", journal=rules),
+        bundle=bundle,
+        solver=solver,
+    )
+    assert not any(r["check"] == "height_max" for r in solver.seen["payload"]["requirements"])
+    return {r["value"]: r["state"] for r in out["requirements"] if r["check"] == "height_max"}
+
+
+def test_height_passes_or_goes_to_confirm():
+    b = _height_rows(("h", 225, {}))
+    rules = {"max_height_mm": 225}
+    assert _run_height(b, {"w": 174, "h": 200}, rules) == {225: "pass"}
+    assert _run_height(b, {"w": 174, "h": 240}, rules) == {225: "confirm"}
+
+
+def test_height_cap_that_includes_the_caption_never_claims_a_pass():
+    b = _height_rows(("h", 225, {"quote": "maximum height of 225 mm for figure and legend"}))
+    assert _run_height(b, {"w": 174, "h": 200}, {"max_height_mm": 225}) == {225: "confirm"}
+
+
+def test_only_the_cap_of_the_matching_journal_size_applies():
+    b = _height_rows(
+        ("s", 195, {"conditions": {"journal_size": "small"}}),
+        ("l", 234, {"conditions": {"journal_size": "large"}}),
+    )
+    rules = {"max_height_small_mm": 195, "max_height_large_mm": 234}
+    assert _run_height(b, {"w": 119, "h": 190}, rules) == {195: "pass", 234: "not_applicable"}
+    assert _run_height(b, {"w": 174, "h": 230}, rules) == {195: "not_applicable", 234: "pass"}
+
+
+def test_a_height_with_an_unjudgeable_condition_stays_in_confirm():
+    b = _height_rows(("h", 180, {"conditions": {"column": "double"}}))
+    assert _run_height(b, {"w": 174, "h": 100}, {}) == {180: "confirm"}

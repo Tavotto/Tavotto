@@ -46,6 +46,7 @@ UNREGISTERED_SEVERITY = {
     "font-family-serif": "suggestion",
     "canvas-text-not-verifiable": "not_verifiable",
     "figure-font-inconsistent": "suggestion",
+    "page-height": "suggestion",
 }
 
 #: profile 里**没写**字号下限时的兜底（pt）。与默认规范里那个数同值，而且
@@ -78,6 +79,8 @@ RASTER_DPI_KIND_KEYS = (
     "min_raster_dpi_photo",
     "min_raster_dpi_combination",
 )
+#: 成图最大高度（标量规则路径，ADR 0218 第 4 期）：不分开本 / 小开本 / 大开本。严格同源对：`profile.ts` 的 `MAX_HEIGHT_KEYS`。
+MAX_HEIGHT_KEYS = ("max_height_mm", "max_height_small_mm", "max_height_large_mm")
 #: 建议性提示（`advisories`）的检查 id 与角色闭集。严格同源对：profile.ts 同名常量。
 ADVISORY_CHECKS = ("font-size-recommended", "font-family-serif")
 ADVISORY_ROLES = ("body_min", "script_min", "sans_required")
@@ -245,8 +248,8 @@ def _validate(profile: dict, pid: str) -> None:
     lw_floor = profile.get("min_line_width_pt")
     if lw_floor is not None and not _is_number(lw_floor):
         raise ProfileError(f"profile {pid} 的 min_line_width_pt 必须是数字或缺席")
-    # 可选键：按图类的分辨率下限（ADR 0227；缺席 / null / 0 = 没规定，journal-base-v1 才带 0）
-    for key in RASTER_DPI_KIND_KEYS:
+    # 可选键：按图类的分辨率下限（ADR 0227）与最大高度（ADR 0218；缺席 / null / 0 = 没规定，journal-base-v1 才带 0）
+    for key in (*RASTER_DPI_KIND_KEYS, *MAX_HEIGHT_KEYS):
         floor = profile.get(key)
         if floor is not None and not _is_number(floor):
             raise ProfileError(f"profile {pid} 的 {key} 必须是数字或缺席")

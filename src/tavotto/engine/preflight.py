@@ -25,6 +25,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from .. import glyphplan
 from . import interference as interference_mod, profiles as profiles_mod
+from .check_catalog import SMALL_FORMAT_WIDTH_MM
 
 SPEC_DOC = """
 figure spec（两侧同源的规范化输入）：
@@ -267,6 +268,45 @@ def judged_page_columns(profile: dict) -> list[dict]:
     ]
 
 
+def page_height_cap(profile: dict, width_mm: float) -> tuple[str, float] | None:
+    """这块画布的高度上限 → (规则路径, mm)；没规定 = None（ADR 0218 第 4 期）。
+
+    期刊分大小开本时，数据里不知道它是哪种，按画布宽度认：等于小开本栏宽用小开本的上限，否则用大开本的；
+    几条都管得着时取最宽松的一条（宁可少报）。与前端 `pageHeightCap` 同一口径。"""
+    widths = profile.get("widths_mm") or {}
+    tol = _num_or(widths.get("tolerance_mm"), 0.5)
+    small = abs(width_mm - SMALL_FORMAT_WIDTH_MM) <= tol
+    best: tuple[str, float] | None = None
+    for path in ("max_height_mm", "max_height_small_mm" if small else "max_height_large_mm"):
+        cap = _num(profile.get(path))
+        if cap and cap > 0 and (best is None or cap > best[1]):
+            best = (path, cap)
+    return best
+
+
+def over_height_cap(cap: float, height_mm: float, profile: dict) -> bool:
+    """超过高度上限没有；容差同页宽。预检与投稿核对共用。"""
+    return height_mm > cap + _num_or((profile.get("widths_mm") or {}).get("tolerance_mm"), 0.5)
+
+
+def _check_page_height(w: float, h: float, profile: dict, sink: _Sink) -> None:
+    found = page_height_cap(profile, w)
+    if found is None or not over_height_cap(found[1], h, profile):
+        return
+    path, cap = found
+    # 期刊只是建议时不说「规范允许」
+    advised = profiles_mod.severity_of(profile, "page-height") == "suggestion"
+    sink.add(
+        "page-height",
+        f"页面高 {h:g}mm 超过{'期刊建议' if advised else '规范允许'}的最大高度 {cap:g}mm",
+        message=(
+            "pageHeightAdvised" if advised else "pageHeightMax",
+            {"actual": f"{h:g}", "max": f"{cap:g}"},
+        ),
+        detail={"page_h_mm": _r2(h), "max_mm": cap, "rule_path": path},
+    )
+
+
 def _check_page(spec: dict, profile: dict, sink: _Sink) -> None:
     page = spec.get("page") or {}
     w = _num_or(page.get("w_mm"), 0.0)
@@ -318,6 +358,8 @@ def _check_page(spec: dict, profile: dict, sink: _Sink) -> None:
                 "columns": col_detail,
             },
         )
+
+    _check_page_height(w, h, profile, sink)
 
     ratios = profile.get("allowed_aspect_ratios") or []
     if ratios and w > 0 and h > 0:

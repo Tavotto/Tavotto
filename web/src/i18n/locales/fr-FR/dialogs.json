@@ -3030,6 +3030,9 @@
       "min_raster_dpi_line_art": "Résolution des dessins au trait",
       "min_raster_dpi_photo": "Résolution des photographies",
       "min_raster_dpi_combination": "Résolution des figures combinées",
+      "max_height_mm": "Hauteur maximale",
+      "max_height_small_mm": "Hauteur maximale (revues de petit format)",
+      "max_height_large_mm": "Hauteur maximale (revues de grand format)",
       "min_line_width_pt": "Épaisseur de ligne minimale",
       "line_widths_pt": "Épaisseurs de ligne",
       "font_family_latin_accepted": "Polices",
@@ -3370,6 +3373,7 @@
     },
     "name": {
       "width_final": "Largeur",
+      "height_max": "Hauteur maximale",
       "font_size_min": "Taille de police minimale",
       "font_size_max": "Taille de police maximale",
       "panelLabelSize": "Taille des étiquettes de panneau",

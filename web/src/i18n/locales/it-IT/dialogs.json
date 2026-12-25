@@ -3030,6 +3030,9 @@
       "min_raster_dpi_line_art": "Risoluzione disegni al tratto",
       "min_raster_dpi_photo": "Risoluzione fotografie",
       "min_raster_dpi_combination": "Risoluzione figure combinate",
+      "max_height_mm": "Altezza massima",
+      "max_height_small_mm": "Altezza massima (riviste di formato piccolo)",
+      "max_height_large_mm": "Altezza massima (riviste di formato grande)",
       "min_line_width_pt": "Spessore linea minimo",
       "line_widths_pt": "Spessori linea",
       "font_family_latin_accepted": "Font",
@@ -3370,6 +3373,7 @@
     },
     "name": {
       "width_final": "Larghezza",
+      "height_max": "Altezza massima",
       "font_size_min": "Dimensione font minima",
       "font_size_max": "Dimensione font massima",
       "panelLabelSize": "Dimensione lettere dei pannelli",

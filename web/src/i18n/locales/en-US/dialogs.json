@@ -3035,6 +3035,9 @@
       "min_raster_dpi_line_art": "Line art resolution",
       "min_raster_dpi_photo": "Photograph resolution",
       "min_raster_dpi_combination": "Combination figure resolution",
+      "max_height_mm": "Maximum height",
+      "max_height_small_mm": "Maximum height (small-sized journals)",
+      "max_height_large_mm": "Maximum height (large-sized journals)",
       "min_line_width_pt": "Minimum line width",
       "line_widths_pt": "Line widths",
       "font_family_latin_accepted": "Fonts",
@@ -3354,6 +3357,7 @@
     },
     "name": {
       "width_final": "Width",
+      "height_max": "Maximum height",
       "font_size_min": "Minimum font size",
       "font_size_max": "Maximum font size",
       "panelLabelSize": "Panel label size",

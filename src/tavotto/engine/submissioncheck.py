@@ -38,6 +38,8 @@ CHECKS = (
     "raster_dpi_min",
     "line_width_min",
 )
+#: 开源侧自己判、不发给组件的检查项（ADR 0218 第 4 期）
+HEIGHT_CHECK = "height_max"
 SOURCE_STATES = ("preflight", "advice", "confirm")
 #: 发给组件的字段；其余（出处）只留在开源侧。
 SIDECAR_FIELDS = (  # `id` / `aliases`（稳定 id）只在开源侧
@@ -64,6 +66,7 @@ V1_PATHS: dict[str, tuple[str, str]] = {
     "min_raster_dpi": ("raster_dpi_min", "gte"),
     "min_line_width_pt": ("line_width_min", "gte"),
     "info.min_line_width_pt": ("line_width_min", "gte"),
+    "info.max_height_mm": (HEIGHT_CHECK, "lte"),
 }
 V1_UNITS = {
     "font_size_min": "pt",
@@ -71,6 +74,7 @@ V1_UNITS = {
     "raster_dpi_min": "dpi",
     "line_width_min": "pt",
     "width_final": "mm",
+    "height_max": "mm",
 }
 #: v1 旧写法的栏宽（没有 `page_columns` 时才有意义；有它时这两项由它派生，见 `journals._override_of`）
 V1_WIDTH_PATHS = {"widths_mm.single": "single", "widths_mm.double": "double"}
@@ -224,6 +228,9 @@ def _v2_check(fact: dict) -> tuple[str, str, Any, str | None] | None:
                 "mm",
             )
         return None
+    height = journalfacts_fold.height_mm(fact)
+    if height is not None:
+        return HEIGHT_CHECK, "lte", height, "mm"
     if subject == "font_size" and unit == "pt" and _number(value):
         if relation in ("gte", "gt"):
             return "font_size_min", "gte", value, "pt"
@@ -289,6 +296,8 @@ def _v2_rows(bundle: dict) -> list[dict]:
                 "has_condition_text": isinstance(text, str) and bool(text.strip()),
                 # 不带条件的格式名单：前端拿「这次保存成什么格式」对它，在名单里才算通过（ADR 0218 第 4 期）
                 "formats": _row_formats(fact),
+                "includes_caption": check == HEIGHT_CHECK
+                and journalfacts_fold.height_includes_caption(fact),
                 "origin": {
                     "catalog": "v2",
                     "fact_id": fid,
@@ -1083,6 +1092,32 @@ def _final_state(
     return {"state": "pass", "per_canvas": per}
 
 
+def _height_state(row: dict, canvases: dict) -> dict:
+    """最大高度（ADR 0218 第 4 期）：开源侧直接拿画布高度判，与预检 `page_height_cap` 同一口径。
+
+    大小开本两档只有一档管这块画布，另一档 `not_applicable`；含图注的上限没超过也只能 `confirm`。"""
+    from . import preflight
+
+    path = row["origin"].get("fold_path")
+    if row["source_state"] != "preflight" or not path:
+        return {"state": "confirm", "per_canvas": []}
+    per = []
+    for ref, c in canvases.items():
+        found = preflight.page_height_cap(c.profile, float(c.page["w"]))
+        if found is None or found[0] != path:
+            state = "not_applicable"
+        elif preflight.over_height_cap(found[1], float(c.page["h"]), c.profile):
+            state = "confirm"
+        else:
+            state = "confirm" if row.get("includes_caption") else "pass"
+        per.append({"canvas": ref, "state": state})
+    states = {p["state"] for p in per}
+    for state in ("confirm", "pass"):
+        if state in states:
+            return {"state": state, "per_canvas": per}
+    return {"state": "not_applicable" if per else "confirm", "per_canvas": per}
+
+
 def run(
     canvases: list[Canvas],
     *,
@@ -1152,6 +1187,8 @@ def run(
         item = checked["requirements"].get(row["ref"])
         if row["check"] in CHECKS:
             final = _final_state(row, item, results, by_canvas, fits, checked["ops"])
+        elif row["check"] == HEIGHT_CHECK:
+            final = _height_state(row, by_canvas)
         else:
             final = {"state": "confirm", "per_canvas": []}
         reqs.append(

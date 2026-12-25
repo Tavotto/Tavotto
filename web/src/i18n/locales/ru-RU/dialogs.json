@@ -3066,6 +3066,9 @@
       "min_raster_dpi_line_art": "Разрешение штриховых изображений",
       "min_raster_dpi_photo": "Разрешение фотографий",
       "min_raster_dpi_combination": "Разрешение комбинированных рисунков",
+      "max_height_mm": "Макс. высота",
+      "max_height_small_mm": "Макс. высота (журналы малого формата)",
+      "max_height_large_mm": "Макс. высота (журналы большого формата)",
       "min_line_width_pt": "Мин. толщина линий",
       "line_widths_pt": "Толщина линий",
       "font_family_latin_accepted": "Шрифты",
@@ -3413,6 +3416,7 @@
     },
     "name": {
       "width_final": "Ширина",
+      "height_max": "Макс. высота",
       "font_size_min": "Мин. размер шрифта",
       "font_size_max": "Макс. размер шрифта",
       "panelLabelSize": "Размер буквенных меток",

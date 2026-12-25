@@ -11,6 +11,7 @@
 **唯一的有条件例外**（ADR 0227 §五）：分辨率下限事实带单值 `conditions.image_kind`（只许再带 `V2_KIND_FOLD_RAW_KEYS` 里的原文写法键，没有 `condition_text`），
 比较是 `gte`，或 `interval` 且下界是数、含下界（维护者 2026-12-01「窄规矩」：只在这三条路径上，含下界的区间下界算下限；无条件的区间照旧不折）→ 折成标量路径 `min_raster_dpi_<图类>`；
 `image_origin` 等别的条件键一律不折；`eq` 不折；同一图类两个不同的下限不猜，全进 `confirm`。
+成图最大高度另有一条窄规矩（ADR 0218 第 4 期，`_height_cap`）：大小开本各折一条、含图注的也折，几个上限取最大。
 其余不折叠（示例、允许、通常不是约束，见 FACTS-V2.md）；语气没说清（`unspecified`）的数值要求只进 `confirm`。同一路径有两条不同的无条件值时不猜，全部进 `confirm`。
 另出一项 `formats`（ADR 0218 第 4 期 `file_format`）：期刊列出了哪些本应用导得出的格式，只给导出提示用，不是判据，见 `format_lists`。
 看护：`tests/test_journalfacts_fold.py` + `tests/golden/journal_v2_fold_vectors.json`；常量的出处与生成物守卫见 `tests/test_check_catalog.py`。
@@ -36,6 +37,13 @@ from .check_catalog import (
     V2_FONT_FAMILY_FOLD_STRENGTHS,
     V2_FONT_INTERVAL_FOLD,
     V2_FONT_INTERVAL_TARGET,
+    V2_HEIGHT_FOLD_CONDITION_KEY,
+    V2_HEIGHT_FOLD_PATH,
+    V2_HEIGHT_FOLD_PATHS,
+    V2_HEIGHT_FOLD_QUALIFIER,
+    V2_HEIGHT_FOLD_RELATIONS,
+    V2_HEIGHT_FOLD_SUBJECTS,
+    V2_HEIGHT_FOLD_UNITS,
     V2_KIND_FOLD_CONDITION_KEY,
     V2_KIND_FOLD_PATHS,
     V2_KIND_FOLD_QUALIFIER,
@@ -216,6 +224,57 @@ def _column_width(fact: dict) -> tuple[str, float] | None:
     return path, (int(mm) if mm == int(mm) else mm)
 
 
+#: 上限把图注也算进去（「maximum height of 225 mm for figure and legend」）：图注占多高量不到。
+_WITH_CAPTION = re.compile(
+    r"\b(captions?|legends?|footnotes?)\b|headings and notes|图题|图注", re.I
+)
+
+
+def height_mm(fact: dict) -> float | int | None:
+    """「不高于」的成图高度换算成毫米（保留 1 位）；不是这种事实 = None。只看主语 / 比较 / 单位 / 数值，不看条件。"""
+    if (
+        fact.get("subject") not in V2_HEIGHT_FOLD_SUBJECTS
+        or fact.get("relation") not in V2_HEIGHT_FOLD_RELATIONS
+    ):
+        return None
+    factor = V2_HEIGHT_FOLD_UNITS.get(fact.get("unit"))
+    value = fact.get("value")
+    if factor is None or not _number(value) or value <= 0:
+        return None
+    mm = round(value * factor, 1)
+    return int(mm) if mm == int(mm) else mm
+
+
+def height_includes_caption(fact: dict) -> bool:
+    """这条高度上限连图注一起算：没超过也不能说「符合」。"""
+    return any(
+        _WITH_CAPTION.search(str(fact.get(k) or "")) is not None
+        for k in ("quote", "condition_text")
+    )
+
+
+def _height_cap(fact: dict) -> tuple[str, float | int] | None:
+    """成图最大高度（ADR 0218 第 4 期）→ (规则路径, 毫米数)；不符合就是 None。
+
+    条件只认两种：`journal_size` 是 small / large（文字条件只许重说同一件事），或没有名称条件、文字条件只是说明含图注。
+    图文摘要、按图类、按栏、「多数期刊」等一律不折。"""
+    mm = height_mm(fact)
+    if mm is None:
+        return None
+    conditions = fact.get("conditions") or {}
+    text = str(fact.get("condition_text") or "").strip().lower()
+    if not conditions:
+        ok = not text or _WITH_CAPTION.search(text) is not None
+        return (V2_HEIGHT_FOLD_PATH, mm) if ok else None
+    if not isinstance(conditions, dict) or set(conditions) != {V2_HEIGHT_FOLD_CONDITION_KEY}:
+        return None
+    size = conditions[V2_HEIGHT_FOLD_CONDITION_KEY]
+    path = V2_HEIGHT_FOLD_PATHS.get(size) if isinstance(size, str) else None
+    if path is None or (text and f"{size}-sized journals" not in text):
+        return None
+    return path, mm
+
+
 def _font_interval_floor(fact: dict) -> float | int | None:
     """字号区间的下界（维护者 2026-12-16「约 9–10 pt」按「建议 9 pt」）：font_size interval、pt、无条件、含下界。"""
     if (fact.get("subject"), fact.get("relation"), fact.get("unit")) != V2_FONT_INTERVAL_FOLD:
@@ -322,6 +381,7 @@ def fold(bundle: dict) -> dict:
         )
     ]
     candidates: dict[str, list[tuple[dict, str, Any]]] = {}
+    heights: dict[str, list[tuple[dict, str, Any]]] = {}
     confirm: list[dict] = []
     for fact in facts:
         floor = _kind_floor(fact)
@@ -331,6 +391,10 @@ def fold(bundle: dict) -> dict:
         column = _column_width(fact)
         if column is not None and fact["strength"] in PRESCRIPTIVE and fact["stage"] in _STAGE:
             candidates.setdefault(column[0], []).append((fact, V2_COLUMN_FOLD_QUALIFIER, column[1]))
+            continue
+        height = _height_cap(fact)
+        if height is not None and fact["strength"] in PRESCRIPTIVE and fact["stage"] in _STAGE:
+            heights.setdefault(height[0], []).append((fact, V2_HEIGHT_FOLD_QUALIFIER, height[1]))
             continue
         font_floor = _font_interval_floor(fact)
         if font_floor is not None and fact["strength"] in PRESCRIPTIVE and fact["stage"] in _STAGE:
@@ -360,6 +424,9 @@ def fold(bundle: dict) -> dict:
             continue
         if _confirmable(fact):
             confirm.append(_confirm_item(bundle, fact))
+    for path, items in heights.items():
+        # 同一本刊几个高度上限：取最大的一条，宁可少报（与「两个值就不猜」不同，ADR 0218 第 4 期）
+        candidates[path] = [max(items, key=lambda x: x[2])]
     rules: dict[str, dict] = {}
     sources: dict[str, dict] = {}
     for path in sorted(candidates):

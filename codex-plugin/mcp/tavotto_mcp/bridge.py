@@ -5735,6 +5735,7 @@ FIX_MANUAL_HINTS = {
     "glyph-substituted": "换一个带这些字形的字体，回脚本改。",
     "cjk-fallback-missing": "给中文指定回退字体，回脚本改。",
     "math-unrenderable": "改公式写法，回脚本改。",
+    "page-height": "把图的高度减到期刊的上限以内：tavotto_normalize_figure 传 height_mm，或回脚本改 figsize。",
     "raster-dpi": "导出时把 dpi 调到规范要求以上。",
     "line-width-below-min": "把数据线加粗到期刊要求的线宽以上，回脚本改。",
     "log-axis-nonpositive": "对数轴画不出 ≤ 0 的值；换轴的尺度还是处理这些数据，由作者回脚本决定。",
@@ -5811,6 +5812,8 @@ def issue_fix(issue: dict, columns: list[dict] | None = None, *, r_source: bool 
         if r_source:
             return {"kind": "manual", "hint": R_SIZE_HINT}
         return {"kind": "size", **({"columns": columns} if columns else {})}
+    if rid == "page-height" and r_source:
+        return {"kind": "manual", "hint": R_SIZE_HINT}
     engine = _fix_engine()
     if engine is not None and rid in engine.FIXABLE_RULES:
         return {"kind": "auto"}

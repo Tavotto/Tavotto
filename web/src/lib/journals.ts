@@ -22,7 +22,9 @@ import {
   validateSpecShape,
   type JournalOverride,
   type PublicationProfile,
+  MAX_HEIGHT_KEYS,
 } from './profile'
+import { HEIGHT_ADVISED_STRENGTHS } from './checkCatalog'
 
 /** 期刊覆盖叠在它上面（不是叠在课题组规范上）。同源对：`journals.py` 的 `BASE_PROFILE_ID`。 */
 export const JOURNAL_BASE_PROFILE_ID = 'journal-base-v1'
@@ -100,7 +102,12 @@ export const SEVERITY_BUMP: Record<string, string> = {
   'legend_policy.max_font_size_pt': 'legend-font-size',
   text_weight_policy: 'text-weight-policy',
   page_columns: 'page-width',
+  max_height_mm: 'page-height',
+  max_height_small_mm: 'page-height',
+  max_height_large_mm: 'page-height',
 }
+/** 这几条路径按语气抬级：原文只是建议就留在 suggestion，照样判、只作建议。同源对：`journals.py` 的 `ADVISED_KEEPS_SUGGESTION`。 */
+export const ADVISED_KEEPS_SUGGESTION: readonly string[] = MAX_HEIGHT_KEYS
 /** 被抬级的检查顺带抬哪些检查（期刊对正文字体写了要求时，「各图字体不一致」同样升级）。同源对：`SEVERITY_BUMP_COMPANIONS`。 */
 export const SEVERITY_BUMP_COMPANIONS: Record<string, string[]> = {
   'font-family-substituted': ['figure-font-inconsistent'],
@@ -145,6 +152,9 @@ export const QUALIFIER_DIRECTION: Record<string, string> = {
   'legend_policy.min_font_size_pt': 'min',
   max_font_size_pt: 'max',
   'legend_policy.max_font_size_pt': 'max',
+  max_height_mm: 'max',
+  max_height_small_mm: 'max',
+  max_height_large_mm: 'max',
 }
 function advisoryRole(path: string, rule: JournalRule): 'body_min' | 'script_min' | null {
   const role = ADVISORY_PATHS[path]
@@ -641,6 +651,7 @@ function overrideOf(cat: JournalCatalog, journalId: string): JournalOverride {
     }
     if (!folds(path, eff.rule)) continue
     fold(path, eff.rule.value, out)
+    if (ADVISED_KEEPS_SUGGESTION.includes(path) && HEIGHT_ADVISED_STRENGTHS.includes(eff.rule.strength ?? '')) continue
     folded.push(path)
   }
   const sans = sansAdvisory(cat, journalId)

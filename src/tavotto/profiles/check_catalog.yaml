@@ -81,6 +81,20 @@ annotations:
       path: min_effective_font_size_pt
       qualifier: recommended
       check_item: font_size_min
+    # 成图最大高度（ADR 0218 第 4 期 height_max，维护者 2026-12-25 Desk 同意）：只认 lte / lt、单位能换算成 mm 的事实。
+    # 条件只许是大小开本（journal_size）或「含图注」的说明；其余条件一律不判。开本分不出，按画布宽度认：
+    # 等于小开本栏宽 small_width_mm 用小开本上限，否则用大开本的。advised 里的语气只给建议（检查不抬级）。
+    foldable_height:
+      subjects: "figure_height figure_depth"
+      relations: "lte lt"
+      units: {mm: 1, cm: 10, in: 25.4, pt: 0.3527777777777778}
+      condition_key: journal_size
+      qualifier: max
+      check_item: height_max
+      path: max_height_mm
+      paths: {small: max_height_small_mm, large: max_height_large_mm}
+      small_width_mm: 119
+      advised: "recommended preferred"
     # 进「需要你确认」的数值要求的（v2 主语 × 单位）闭集；界面词表 journal.field.v2_<主语>_<单位> 必须逐个有。
     confirm_units:
       raster_dpi: dpi

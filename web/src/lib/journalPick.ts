@@ -25,7 +25,7 @@ import {
 } from './journals'
 import { pickLabel } from './pageColumns'
 import { PAGE_MM_MAX, PAGE_MM_MIN } from './pageRange'
-import { derivePageColumns, type PageColumnSpec } from './profile'
+import { MAX_HEIGHT_KEYS, derivePageColumns, type PageColumnSpec } from './profile'
 import { bindingFor, builtinEntryById, type JournalPrev, type JournalRef, type SpecBinding } from './specBinding'
 
 const jt = (key: string, values?: Record<string, unknown>) =>
@@ -373,6 +373,8 @@ const rank = (path: string) => {
 export function requirementRows(sources: Record<string, JournalFieldSource>): RequirementRow[] {
   const rows: RequirementRow[] = Object.keys(sources)
     .filter((path) => !path.startsWith('severity.'))
+    // 来源事实已给出会参与检查的最大高度：旧目录那条只供展示的同一项不再重复列
+    .filter((path) => path !== 'info.max_height_mm' || !MAX_HEIGHT_KEYS.some((k) => k in sources))
     .map((path) => ({ path, label: fieldLabel(path), source: sources[path] }))
   for (const group of KEY_PATH_GROUPS) {
     if (group.some((p) => p in sources)) continue

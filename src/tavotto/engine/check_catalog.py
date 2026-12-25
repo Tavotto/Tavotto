@@ -196,6 +196,9 @@ V2_FOLDABLE_CHECK_ITEM: dict[str, str] = {
     "widths_mm.single": "width_final",
     "widths_mm.double": "width_final",
     "min_effective_font_size_pt": "font_size_min",
+    "max_height_mm": "height_max",
+    "max_height_small_mm": "height_max",
+    "max_height_large_mm": "height_max",
 }
 
 #: 带图类条件的分辨率下限（ADR 0227 §五）：事实的（主语, 单位, 条件键, 比较）与折成的标量路径。
@@ -229,6 +232,25 @@ V2_COLUMN_FOLD_PATHS: dict[str, str] = {
 #: 字号区间的下界作建议（维护者 2026-12-16）：事实的（主语, 比较, 单位）→（规则路径, qualifier）。
 V2_FONT_INTERVAL_FOLD = ("font_size", "interval", "pt")
 V2_FONT_INTERVAL_TARGET = ("min_effective_font_size_pt", "recommended")
+
+#: 成图最大高度（ADR 0218 第 4 期）：认哪些事实、换算到 mm 的倍数、开本 → 规则路径；小开本栏宽；只给建议的语气。
+V2_HEIGHT_FOLD_SUBJECTS = ("figure_height", "figure_depth")
+V2_HEIGHT_FOLD_RELATIONS = ("lte", "lt")
+V2_HEIGHT_FOLD_UNITS: dict[str, float] = {
+    "mm": 1.0,
+    "cm": 10.0,
+    "in": 25.4,
+    "pt": 0.3527777777777778,
+}
+V2_HEIGHT_FOLD_CONDITION_KEY = "journal_size"
+V2_HEIGHT_FOLD_QUALIFIER = "max"
+V2_HEIGHT_FOLD_PATH = "max_height_mm"
+V2_HEIGHT_FOLD_PATHS: dict[str, str] = {
+    "small": "max_height_small_mm",
+    "large": "max_height_large_mm",
+}
+SMALL_FORMAT_WIDTH_MM = 119.0
+HEIGHT_ADVISED_STRENGTHS = ("recommended", "preferred")
 
 V2_CONFIRM_UNITS: dict[str, tuple[str, ...]] = {
     "raster_dpi": ("dpi",),

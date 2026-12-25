@@ -26,6 +26,7 @@ export const UNREGISTERED_SEVERITY: Readonly<Record<string, Severity>> = {
   'font-family-serif': 'suggestion',
   'canvas-text-not-verifiable': 'not_verifiable',
   'figure-font-inconsistent': 'suggestion',
+  'page-height': 'suggestion',
 }
 
 /**
@@ -128,6 +129,10 @@ export interface PublicationProfile {
   min_raster_dpi_line_art?: number
   min_raster_dpi_photo?: number
   min_raster_dpi_combination?: number
+  /** 成图最大高度（mm，ADR 0218）：缺席 / 0 = 没规定；只有期刊覆盖会写 */
+  max_height_mm?: number
+  max_height_small_mm?: number
+  max_height_large_mm?: number
   preferred_formats: {
     vector: string[]
     raster: string[]
@@ -175,6 +180,9 @@ export interface JournalOverride {
   min_raster_dpi_line_art?: number
   min_raster_dpi_photo?: number
   min_raster_dpi_combination?: number
+  max_height_mm?: number
+  max_height_small_mm?: number
+  max_height_large_mm?: number
   min_line_width_pt?: number
   allowed_aspect_ratios?: AspectRatio[]
   line_widths_pt?: number[]
@@ -403,6 +411,8 @@ const OBJECT_KEYS = [
   'severity',
   'preferred_formats',
 ] as const
+/** 成图最大高度（标量规则路径，ADR 0218 第 4 期）。同源对：`profiles.py` 的 `MAX_HEIGHT_KEYS`。 */
+export const MAX_HEIGHT_KEYS = ['max_height_mm', 'max_height_small_mm', 'max_height_large_mm'] as const
 /** 按图类的分辨率下限（标量规则路径，ADR 0227 §五）。同源对：`profiles.py` 的 `RASTER_DPI_KIND_KEYS`。 */
 export const RASTER_DPI_KIND_KEYS = [
   'min_raster_dpi_line_art',
@@ -460,7 +470,7 @@ export function validateSpecShape(profile: unknown): string | null {
   if (p.min_line_width_pt != null && !isNumber(p.min_line_width_pt)) {
     return 'min_line_width_pt 必须是数字或缺席'
   }
-  for (const k of RASTER_DPI_KIND_KEYS) {
+  for (const k of [...RASTER_DPI_KIND_KEYS, ...MAX_HEIGHT_KEYS]) {
     if (p[k] != null && !isNumber(p[k])) return `${k} 必须是数字或缺席`
   }
   const fmts = p.preferred_formats as Record<string, unknown>

@@ -12,7 +12,9 @@ import {
   type Advisory,
   type PublicationProfile,
   type Severity,
+  MAX_HEIGHT_KEYS,
 } from './profile'
+import { SMALL_FORMAT_WIDTH_MM } from './checkCatalog'
 import { effectiveCanvasFamily } from './typography'
 import { textDiagnostics } from './glyphPlan'
 import { mathBoxOf } from './mathtext'
@@ -403,6 +405,36 @@ export function judgedPageColumns(profile: PublicationProfile) {
   )
 }
 
+/**
+ * 这块画布的高度上限 → [规则路径, mm]；没规定 = null（ADR 0218 第 4 期）。
+ * 期刊分大小开本时按画布宽度认：等于小开本栏宽用小开本的，否则用大开本的；几条都管得着取最宽松的。
+ * 与后端 `page_height_cap` 同一口径。
+ */
+export function pageHeightCap(
+  profile: PublicationProfile,
+  widthMm: number,
+): [(typeof MAX_HEIGHT_KEYS)[number], number] | null {
+  const small = Math.abs(widthMm - SMALL_FORMAT_WIDTH_MM) <= (num(profile.widths_mm.tolerance_mm) ?? 0.5)
+  let best: [(typeof MAX_HEIGHT_KEYS)[number], number] | null = null
+  for (const path of ['max_height_mm', small ? 'max_height_small_mm' : 'max_height_large_mm'] as const) {
+    const cap = num(profile[path])
+    if (cap != null && cap > 0 && (best == null || cap > best[1])) best = [path, cap]
+  }
+  return best
+}
+
+function checkPageHeight(w: number, h: number, profile: PublicationProfile, sink: Sink): void {
+  const found = pageHeightCap(profile, w)
+  if (!found || h <= found[1] + (num(profile.widths_mm.tolerance_mm) ?? 0.5)) return
+  const [path, cap] = found
+  // 期刊只是建议时不说「规范允许」
+  const key = severityOf(profile, 'page-height') === 'suggestion' ? 'pageHeightAdvised' : 'pageHeightMax'
+  sink.add('page-height', pf(key, { actual: g(h), max: g(cap) }), {
+    detail: { page_h_mm: r2(h), max_mm: cap, rule_path: path },
+    prop: 'page.h',
+  })
+}
+
 function checkPage(spec: PreflightSpec, profile: PublicationProfile, sink: Sink): void {
   const w = num(spec.page.w_mm) ?? 0
   const h = num(spec.page.h_mm) ?? 0
@@ -444,6 +476,8 @@ function checkPage(spec: PreflightSpec, profile: PublicationProfile, sink: Sink)
       prop: 'page.w',
     })
   }
+
+  checkPageHeight(w, h, profile, sink)
 
   const ratios = profile.allowed_aspect_ratios ?? []
   if (ratios.length && w > 0 && h > 0) {

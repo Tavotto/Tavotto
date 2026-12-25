@@ -648,3 +648,69 @@ def test_v1_format_rows_drop_qualified_entries():
     }
     assert submissioncheck._v1_formats("info.formats_raw", value) == ["pdf", "tiff"]
     assert submissioncheck._v1_formats("info.color_mode", value) == []
+
+
+# ---------- 成图最大高度（ADR 0218 第 4 期 height_max） ----------
+
+
+def _rules(name):
+    return {k: v["value"] for k, v in _case(name)["rules"].items()}
+
+
+def test_height_caps_fold_in_millimetres():
+    assert _rules("height-single-cap") == {"max_height_mm": 235}
+    assert _rules("height-points-convert") == {"max_height_mm": 232.8}
+    assert _rules("height-with-caption-text-folds") == {"max_height_mm": 225}
+    assert _rules("height-small-and-large-format") == {
+        "max_height_small_mm": 195,
+        "max_height_large_mm": 234,
+    }
+
+
+def test_several_height_caps_take_the_largest_instead_of_asking():
+    assert _rules("height-several-caps-take-the-largest") == {"max_height_mm": 240}
+
+
+def test_heights_with_other_conditions_or_other_relations_never_fold():
+    assert _rules("height-other-conditions-never-fold") == {}
+    assert _rules("height-not-a-cap-never-folds") == {}
+
+
+@pytest.mark.parametrize(
+    ("name", "warned"), [("height-single-cap", True), ("height-advised-keeps-strength", False)]
+)
+def test_a_recommended_height_is_judged_but_stays_a_suggestion(name, warned):
+    """原文写「必须」的抬到 warn；只是建议的照样判，等级留在 suggestion。"""
+    folded = _case(name)
+    catalog = {
+        "schema": journals.SCHEMA,
+        "catalog_rev": 1,
+        "publishers": {"p": {"label": "P"}},
+        "journals": {
+            "j": {
+                "label": "J",
+                "publisher": "p",
+                "sources": folded["sources"],
+                "rules": {
+                    path: {k: v for k, v in rule.items() if k != "fact_id"}
+                    for path, rule in folded["rules"].items()
+                },
+            }
+        },
+    }
+    override = journals.journal_override("j", catalog)
+    assert "max_height_mm" in override
+    assert override.get("severity", {}).get("page-height") == ("warn" if warned else None)
+
+
+@pytest.mark.parametrize(
+    ("quote", "expected"),
+    [
+        ("maximum height of 225 mm for figure and legend", True),
+        ("The maximum depth for all graphics is 660 points including the caption", True),
+        ("插图最大(包括图题和图注)不超过21.5 cm", True),
+        ("The maximum height is 6 inches (15 cm).", False),
+    ],
+)
+def test_caption_inclusive_height_is_recognised(quote, expected):
+    assert fold_mod.height_includes_caption({"quote": quote}) is expected

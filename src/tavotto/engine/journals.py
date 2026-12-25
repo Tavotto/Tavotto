@@ -32,6 +32,7 @@ import unicodedata
 from pathlib import Path
 
 from . import profiles as profiles_mod
+from .check_catalog import HEIGHT_ADVISED_STRENGTHS
 
 JOURNALS_FILE = "journals.json"
 #: 覆盖整份期刊库文件的位置（测试 / 企业自带一套时用；与 `TAVOTTO_PROFILES_FILE` 同款）
@@ -117,7 +118,13 @@ SEVERITY_BUMP = {
     "legend_policy.max_font_size_pt": "legend-font-size",
     "text_weight_policy": "text-weight-policy",
     "page_columns": "page-width",
+    "max_height_mm": "page-height",
+    "max_height_small_mm": "page-height",
+    "max_height_large_mm": "page-height",
 }
+#: 这几条路径按语气抬级：原文只是建议（`HEIGHT_ADVISED_STRENGTHS`）就留在 suggestion，照样判、只作建议。
+#: 严格同源对：`journals.ts` 的 `ADVISED_KEEPS_SUGGESTION`。
+ADVISED_KEEPS_SUGGESTION = profiles_mod.MAX_HEIGHT_KEYS
 #: 被抬级的检查顺带抬哪些检查：期刊对正文字体写了要求（`font-family-substituted` 被抬）时，「各图字体不一致」
 #: （ADR 0224 修订）同样升级。严格同源对：`journals.ts` 的 `SEVERITY_BUMP_COMPANIONS`。
 SEVERITY_BUMP_COMPANIONS = {"font-family-substituted": ("figure-font-inconsistent",)}
@@ -162,6 +169,9 @@ QUALIFIER_DIRECTION = {
     "legend_policy.min_font_size_pt": "min",
     "max_font_size_pt": "max",
     "legend_policy.max_font_size_pt": "max",
+    "max_height_mm": "max",
+    "max_height_small_mm": "max",
+    "max_height_large_mm": "max",
 }
 
 #: 规则键里不许覆盖的身份字段（profile 自己的身份 / 展示字段，不是规则）
@@ -689,6 +699,8 @@ def _override_of(catalog: dict, journal_id: str) -> dict:
         if not _folds(path, rule):
             continue
         _fold(path, rule["value"], out)
+        if path in ADVISED_KEEPS_SUGGESTION and rule.get("strength") in HEIGHT_ADVISED_STRENGTHS:
+            continue
         folded.append(path)
     sans = _sans_advisory(catalog, journal_id)
     if sans:

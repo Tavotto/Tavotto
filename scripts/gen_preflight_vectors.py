@@ -361,6 +361,30 @@ def cases() -> list[dict]:
         }
     )
 
+    # 9g'. 期刊写了最大高度（ADR 0218 第 4 期）：不分开本 / 小开本 / 大开本；容差同页宽；只是建议时换一句说法
+    sized = {"max_height_small_mm": 195.0, "max_height_large_mm": 234.0}
+    warn = {"severity": {"page-height": "warn"}}
+    for name, page, journal in (
+        ("journal-max-height-over", (174.0, 230.0), {"max_height_mm": 225.0, **warn}),
+        ("journal-max-height-at-tolerance", (174.0, 225.5), {"max_height_mm": 225.0, **warn}),
+        ("journal-max-height-advised", (174.0, 230.0), {"max_height_mm": 225.0}),
+        ("journal-max-height-small-format-over", (119.0, 200.0), sized),
+        ("journal-max-height-large-format-ok", (174.0, 200.0), sized),
+        ("journal-max-height-large-format-over", (84.0, 240.0), sized),
+        ("journal-max-height-loosest-wins", (174.0, 230.0), {**sized, "max_height_mm": 220.0}),
+        ("journal-max-height-zero-is-not-set", (174.0, 400.0), {"max_height_mm": 0}),
+    ):
+        out.append(
+            {
+                "name": name,
+                "profile_id": "journal-base-v1",
+                "journal": journal,
+                "spec": _spec(
+                    [_panel("p1", manifest=_clean_manifest(), rect_mm=[0, 0, *page])], page=page
+                ),
+            }
+        )
+
     # 9h. 期刊自有栏位（Science 式 1 / 2 / 3 栏）：页宽命中任一 exact 栏位即通过，不套单栏 / 双栏
     def _col(cid: str, zh: str, en: str, w: float, qualifier: str = "exact") -> dict:
         return {"id": cid, "label": {"zh": zh, "en": en}, "width_mm": w, "qualifier": qualifier}
