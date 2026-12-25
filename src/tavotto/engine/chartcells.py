@@ -3,6 +3,8 @@
 from functools import cache
 from itertools import groupby
 
+from . import chartlooks
+
 
 def decimal_label(value, places):
     """Fixed decimal precision with trailing fractional zeros suppressed."""
@@ -136,7 +138,7 @@ def draw(
             self.painting = True
             # Collection.draw reads the stored widths, not the getter.
             widths = self._linewidths
-            self.touching = self.borderless()
+            self.touching = self.borderless() and chartlooks.applies("cell_seams")
             # Decided once, from the pen as stated, before the hairline replaces it.
             self.sealing = self.sealed()
             if self.sealing:
@@ -166,7 +168,7 @@ def draw(
             the hairline covers the seam. Translucent cells keep none, their
             overlap would print darker.
             """
-            if not self.painting or not self.borderless():
+            if not self.painting or not self.touching:
                 return False
             if self._original_edgecolor is not None or np.any(super().get_linewidth()):
                 return False

@@ -1,13 +1,19 @@
 """Touching heatmap cells must not show a pale seam in vector viewers."""
 
 import io
+from pathlib import Path
 
 import matplotlib
 import pytest
 from matplotlib.figure import Figure
 from matplotlib.patches import Rectangle
 
-from tavotto.engine import chartcells
+from tavotto import app
+from tavotto.engine import chartcells, chartlooks
+from test_chart_native_api import project as _native_project
+from test_origin_plot_visibility import _open, _view
+
+project = _native_project
 
 
 def _cells(style, cell_gaps=(0, 0)):
@@ -61,8 +67,6 @@ def test_other_cells_keep_their_own_pen(style, gaps):
 
 
 def test_the_preview_asks_for_hard_edges_on_an_origin_heatmap(tmp_path):
-    from pathlib import Path
-
     from tavotto import app
 
     (tmp_path / "p").mkdir()
@@ -105,8 +109,6 @@ def _cell_paths(pdf_path):
 
 
 def test_an_exported_origin_heatmap_strokes_each_cell_in_its_own_colour(tmp_path):
-    from pathlib import Path
-
     from tavotto import app
     from tavotto.engine import chartprofile
 
@@ -146,3 +148,45 @@ def test_an_exported_origin_heatmap_strokes_each_cell_in_its_own_colour(tmp_path
     sealed = [(fill, stroke) for fill, stroke, width in paths if width == 0.25]
     assert len(sealed) == 36
     assert all(fill == stroke for fill, stroke in sealed)
+
+
+def test_a_refinement_is_left_out_one_version_at_a_time(monkeypatch):
+    monkeypatch.setattr(chartlooks, "ORDER", ("first", "second", "third"))
+    with chartlooks.without() as applied:
+        assert chartlooks.applies("third") and chartlooks.applies("first")
+    assert chartlooks.former(applied) == [["third"], ["first", "third"]]
+    with chartlooks.without(["third"]) as applied:
+        assert not chartlooks.applies("third") and chartlooks.applies("second")
+    assert applied == {"second"}
+    with pytest.raises(ValueError):
+        chartlooks.applies("fourth")
+    with pytest.raises(ValueError), chartlooks.without(["fourth"]):
+        pass
+
+
+@pytest.mark.parametrize("sample", ["originlab/triHeatmap", "origin104/default-matrix"])
+def test_a_panel_saved_before_the_seams_were_closed_opens_edits_and_saves(
+    project, monkeypatch, sample
+):
+    client, _ = project
+    raw = (Path(__file__).parent / f"fixtures/origin/{sample}.opju").read_bytes()
+    producer = app._chart_scaffold_via_worker
+    with monkeypatch.context() as former:
+        former.setattr(
+            app,
+            "_chart_scaffold_via_worker",
+            lambda *args, **kwargs: producer(*args, **{**kwargs, "former_looks": ["cell_seams"]}),
+        )
+        page = "Heatmap" if sample.endswith("matrix") else "Graph1"
+        panel = _open(client, raw, "former", page)
+        before = _view(client, panel)
+    assert "crispEdges" not in before["svg"]
+    reopened = _view(client, panel)
+    assert reopened["svg"] == before["svg"]
+    copied = client.post(
+        "/api/assets/origin-copy", json={**panel, "chart_revision": reopened["chart_revision"]}
+    )
+    assert copied.status_code == 201, copied.get_json()
+    # An edited panel is a new drawing, so it takes the current look.
+    panel["patches"].append(dict(gid="axes_0", prop="facecolor", value="#FAFAFA"))
+    assert "crispEdges" in _view(client, panel)["svg"]
