@@ -2514,6 +2514,7 @@ export default interface Resources {
         "min_raster_dpi_line_art": "线条图分辨率",
         "min_raster_dpi_photo": "照片分辨率",
         "min_script_font_size_pt": "上下标最小字号",
+        "min_width_mm": "最小宽度",
         "page_columns": "栏宽",
         "preferred_formats_export_default": "默认导出格式",
         "text_weight_policy": "字重",
@@ -5198,7 +5199,8 @@ export default interface Resources {
         "other": "原文要求",
         "panelLabelSize": "子图标签字号",
         "raster_dpi_min": "照片分辨率",
-        "width_final": "图宽"
+        "width_final": "图宽",
+        "width_min": "最小宽度"
       },
       "report": {
         "acked": "作者看过了",
@@ -5233,7 +5235,8 @@ export default interface Resources {
         "not_applicable": "用不上",
         "over": "超过上限",
         "partSep": "，",
-        "pass": "符合"
+        "pass": "符合",
+        "under": "小于下限"
       },
       "running": "核对中",
       "save": {
@@ -6687,6 +6690,8 @@ export default interface Resources {
       "pageHeightMax": "图高 {{actual}} mm 超过规范允许的最大高度 {{max}} mm",
       "pageWidth": "页面宽 {{actual}} mm 不是规范里的栏宽（{{columns}} mm）",
       "pageWidthMax": "页面宽 {{actual}} mm 超过规范允许的最大宽度 {{max}} mm",
+      "pageWidthMin": "图宽 {{actual}} mm 小于期刊要求的最小宽度 {{min}} mm",
+      "pageWidthMinAdvised": "图宽 {{actual}} mm 小于期刊建议的最小宽度 {{min}} mm",
       "paletteLineMarkers": "{{count}} 条曲线均无标记，黑白打印或色觉障碍读者难以区分。可添加标记或使用不同线型。",
       "paletteSemantic": "色谱 {{cmap}} 不在推荐色系里（按 sequential / diverging / categorical 语义选：{{url}}）。",
       "panelTextNotVerifiable": "这张矢量图尚未关联脚本运行结果，图内字号与字体暂无法自动核验。",
@@ -6898,6 +6903,7 @@ export default interface Resources {
         "page-aspect": "页面比例不合规范",
         "page-height": "图高超过上限",
         "page-width": "页面宽度不合规范",
+        "page-width-min": "图宽小于下限",
         "palette-line-markers": "曲线全都没有 marker",
         "palette-semantic": "色谱不在推荐色系里",
         "panel-text-not-verifiable": "图内文字无法核验",

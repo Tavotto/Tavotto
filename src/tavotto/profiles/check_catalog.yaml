@@ -95,6 +95,20 @@ annotations:
       paths: {small: max_height_small_mm, large: max_height_large_mm}
       small_width_mm: 119
       advised: "recommended preferred"
+    # 图文件最小宽度（ADR 0218 第 4 期 width_min）：导出文件宽的下限，不是印刷栏宽。只认长度（px 整项不判）、
+    # gte / gt 或含下界区间的下界；条件只许 figure_size 大小两档（取较小的下限）；超过 max_mm 的按归错类丢掉。
+    # 原文是二选一 / 列举、说的是图文摘要或只管竖图 / 小图的另由 `journalfacts_fold._NOT_A_FLOOR` 滤掉。
+    # 语气抬级与 foldable_height.advised 同一份。
+    foldable_width_min:
+      subjects: "width figure_width"
+      relations: "gte gt interval"
+      units: {mm: 1, cm: 10, in: 25.4}
+      condition_key: figure_size
+      condition_values: "small large"
+      qualifier: min
+      check_item: width_min
+      path: min_width_mm
+      max_mm: 200
     # 进「需要你确认」的数值要求的（v2 主语 × 单位）闭集；界面词表 journal.field.v2_<主语>_<单位> 必须逐个有。
     confirm_units:
       raster_dpi: dpi
@@ -148,7 +162,7 @@ enums:
         annotations: {tier: B, unit: mm, input_units: "mm cm in pt", relations: "lte", dimensions: "column"}
       width_min:
         description: 图文件画布的最小宽度（文件下限，不是印刷栏宽）；px 是像素宽。
-        annotations: {tier: B, unit: mm, input_units: "mm cm in px", relations: "gte", dimensions: "column image_kind image_representation"}
+        annotations: {tier: B, unit: mm, input_units: "mm cm in px", relations: "gte interval", dimensions: "column image_kind image_representation"}
       file_format:
         description: 允许的文件格式。
         annotations: {tier: B, unit: none, relations: "in", dimensions: "image_kind image_representation"}

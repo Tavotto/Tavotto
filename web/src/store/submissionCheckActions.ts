@@ -27,7 +27,7 @@ import { engineTransport } from '@/lib/engineTransport'
 import { hasFigureSnapshotPreview } from '@/lib/figureSnapshotPreview'
 import { resolveCheckSpec, type SpecBinding } from '@/lib/specBinding'
 import { isSubLabel } from '@/lib/stylePresets'
-import { isOver } from '@/lib/submitRows'
+import { isOutOfLimit } from '@/lib/submitRows'
 import { docToCanvas, type CanvasData, type PanelObject, type TextObject } from '@/types/document'
 import { useDocumentStore } from './documentStore'
 import { useLicenseStore } from './licenseStore'
@@ -432,9 +432,9 @@ export function ackRequirements(ids: string[]): void {
 
 /** 判过的行在上面（打勾 / 等你选），其余在「需要你确认」 */
 export const isJudged = (r: SubmissionCheckRequirement): boolean =>
-  r.source_state === 'preflight' && !(r.check === 'height_max' && r.state === 'confirm')
+  r.source_state === 'preflight' && !((r.check === 'height_max' || r.check === 'width_min') && r.state === 'confirm')
 
-export { isOver }
+export { isOutOfLimit }
 
 /** 这一条此刻能一键改（「需要你确认」里那颗按钮）：有一块画布是 fixable / choose 并带了目标值 */
 export function fixTarget(r: SubmissionCheckRequirement) {

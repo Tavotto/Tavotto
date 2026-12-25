@@ -3033,6 +3033,7 @@
       "min_raster_dpi_line_art": "Resolução de traço",
       "min_raster_dpi_photo": "Resolução de fotografias",
       "min_raster_dpi_combination": "Resolução de figuras combinadas",
+      "min_width_mm": "Largura mínima",
       "max_height_mm": "Altura máxima",
       "max_height_small_mm": "Altura máxima (periódicos de formato pequeno)",
       "max_height_large_mm": "Altura máxima (periódicos de formato grande)",
@@ -3376,6 +3377,7 @@
     },
     "name": {
       "width_final": "Largura",
+      "width_min": "Largura mínima",
       "height_max": "Altura máxima",
       "file_size_max": "Tamanho por arquivo",
       "font_size_min": "Tamanho mínimo da fonte",
@@ -3408,6 +3410,7 @@
       "confirm": "Conferir com as diretrizes",
       "not_applicable": "Não se aplica",
       "over": "Acima do limite",
+      "under": "Abaixo do mínimo",
       "figs": "Figura {{figs}}: {{state}}",
       "partSep": "; "
     },

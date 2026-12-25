@@ -145,6 +145,7 @@ const RULES: Record<
   { category: ProblemCategory; domain: ProblemDomain; context: IssueContext; fix: FixKind; placement?: true }
 > = {
   'page-width': { category: 'layout', domain: 'spec', context: 'document', fix: 'user_choice' },
+  'page-width-min': { category: 'layout', domain: 'spec', context: 'document', fix: 'none' },
   'page-height': { category: 'layout', domain: 'spec', context: 'document', fix: 'none' },
   'page-aspect': { category: 'layout', domain: 'spec', context: 'document', fix: 'none' },
   'missing-asset': { category: 'file', domain: 'spec', context: 'document', fix: 'none' },

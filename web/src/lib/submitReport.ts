@@ -17,7 +17,7 @@ import type { JournalFieldSource } from './journals'
 import { isV2Source, journalFactSnapshotUrl } from './journalV2'
 import type { RasterKind } from './rasterKind'
 import type { SpecBinding } from './specBinding'
-import { isOver, rowEntry, rowName, rowResult, rowWant } from './submitRows'
+import { isOutOfLimit, rowEntry, rowName, rowResult, rowWant } from './submitRows'
 
 const st = (key: string, values?: Record<string, unknown>) =>
   translate(`submissionCheck.${key}`, { ns: 'dialogs', ...(values ?? {}) })
@@ -147,7 +147,7 @@ export interface SubmitReportInput {
 /** 这一条在报告里的结果一句：判过的照判的说；没判过又没处理的一律「需要你确认」（§二.3） */
 function itemResult(r: SubmissionCheckRequirement, input: SubmitReportInput, figNo: ReadonlyMap<string, number>): string {
   // 保存后按文件字节量出来的结论，盖过保存前点的「看过了」
-  if (r.file_size && (r.state === 'pass' || isOver(r))) return rowResult(r, undefined, figNo)
+  if (r.file_size && (r.state === 'pass' || isOutOfLimit(r))) return rowResult(r, undefined, figNo)
   const done = input.done[r.id]
   if (done === 'acked') return st('report.acked')
   if (done === 'fixed' || r.state === 'fixed' || r.state === 'pass') return rowResult(r, done, figNo)

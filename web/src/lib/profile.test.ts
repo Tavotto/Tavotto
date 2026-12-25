@@ -130,6 +130,7 @@ describe('等级', () => {
       'canvas-text-not-verifiable': 'not_verifiable',
       'figure-font-inconsistent': 'suggestion',
       'page-height': 'suggestion',
+      'page-width-min': 'suggestion',
     })
     // 「坐标轴缺标题」旧快照里没登记：也是建议，不按 warn 兜底（#2861）
     expect(severityOf({ ...p, severity: {} }, 'axis-label-missing')).toBe('suggestion')

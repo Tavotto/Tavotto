@@ -113,6 +113,30 @@ it('期刊要 CMYK：原有那一行行尾写明要另行转换，不另起一�
   expect(document.querySelector('[data-submit-req="cmyk"]')?.textContent).toBe('色彩模式印刷版 CMYK必须 · 导出为 RGB，需另行转换')
 })
 
+it('图宽小于下限时写明「小于下限」，不说超过上限；判过通过的不在待确认里', async () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}))
+  const floor = (id: string, under: boolean) => ({
+    id, aliases: [], check: 'width_min', relation: 'gte', value: 80, unit: 'mm', strength: 'required', stage: 'any',
+    source_state: 'preflight', conditions: {}, state: under ? 'confirm' : 'pass',
+    origin: { catalog: 'v2', path: 'x', quote: 'q', link: 'https://example.invalid', retrieved: '2026-12-25' },
+    per_canvas: [{ canvas: 'c1', state: under ? 'confirm' : 'pass', ...(under ? { under: true } : {}) }],
+  })
+  openSubmitDialog()
+  useSubmitStore.setState({
+    phase: 'result',
+    journal: { id: 'j', label: 'J' },
+    requirements: [floor('under', true), floor('ok', false)],
+  } as never)
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+  await act(async () => {
+    root!.render(<TooltipProvider><SubmitDialog /></TooltipProvider>)
+  })
+  expect(document.querySelector('[data-submit-req="under"]')?.textContent).toBe('最小宽度不小于 80 mm必须 · 小于下限')
+  expect(document.querySelector('[data-submit-dialog], [role="dialog"]')?.textContent).toContain('需要你确认（1）')
+})
+
 it('已保存页：单个文件超过大小上限只写一行，按图点名；没超过不写', async () => {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}))
   openSubmitDialog()

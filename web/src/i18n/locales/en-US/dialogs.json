@@ -3038,6 +3038,7 @@
       "min_raster_dpi_line_art": "Line art resolution",
       "min_raster_dpi_photo": "Photograph resolution",
       "min_raster_dpi_combination": "Combination figure resolution",
+      "min_width_mm": "Minimum width",
       "max_height_mm": "Maximum height",
       "max_height_small_mm": "Maximum height (small-sized journals)",
       "max_height_large_mm": "Maximum height (large-sized journals)",
@@ -3360,6 +3361,7 @@
     },
     "name": {
       "width_final": "Width",
+      "width_min": "Minimum width",
       "height_max": "Maximum height",
       "file_size_max": "File size per figure",
       "font_size_min": "Minimum font size",
@@ -3392,6 +3394,7 @@
       "confirm": "Check against the guide",
       "not_applicable": "Doesn't apply",
       "over": "Over the limit",
+      "under": "Under the minimum",
       "figs": "Figure {{figs}}: {{state}}",
       "partSep": "; "
     },

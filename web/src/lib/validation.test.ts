@@ -102,7 +102,7 @@ describe('规则目录与求值器不许分叉', () => {
     const missing = codes.filter((c) => ruleDomain(c) !== 'science' && ruleDomain(c) !== 'spec')
     expect(missing, `这些规则缺 domain：${missing.join(', ')}`).toEqual([])
     expect(codes.filter((c) => ruleDomain(c) === 'science')).toHaveLength(16)
-    expect(codes).toHaveLength(57)
+    expect(codes).toHaveLength(58)
     expect(ruleDomain('zzz-brand-new-rule')).toBeNull()
   })
 

@@ -142,6 +142,9 @@ def model(schema: dict) -> dict:
     advised = _strs(height["advised"], "foldable_height.advised")
     if not set(advised) <= set(prescriptive):
         raise CatalogError("foldable_height.advised 里有不折叠的语气")
+    floor = b["foldable_width_min"]
+    if floor["check_item"] not in items:
+        raise CatalogError("foldable_width_min: check_item 不在清单里")
     stage = b["stage"]
     bad_stage = sorted(set(stage.values()) - set(value_sets["stage"]["values"]))
     if bad_stage:
@@ -191,6 +194,14 @@ def model(schema: dict) -> dict:
                 "paths": {str(k): str(v) for k, v in height["paths"].items()},
                 "small_width_mm": float(height["small_width_mm"]),
                 "advised": advised,
+            },
+            "foldable_width_min": {
+                **{k: floor[k] for k in ("condition_key", "qualifier", "check_item", "path")},
+                "subjects": _strs(floor["subjects"], "foldable_width_min.subjects"),
+                "relations": _strs(floor["relations"], "foldable_width_min.relations"),
+                "condition_values": _strs(floor["condition_values"], "condition_values"),
+                "units": {str(k): float(v) for k, v in floor["units"].items()},
+                "max_mm": float(floor["max_mm"]),
             },
             "confirm_units": [
                 {"subject": k, "units": _strs(v, f"confirm_units.{k}")}
@@ -331,6 +342,7 @@ def render_py(m: dict) -> str:
                         *v2["foldable_height"]["paths"].values(),
                     )
                 },
+                v2["foldable_width_min"]["path"]: v2["foldable_width_min"]["check_item"],
             }
         ),
         "#: 带图类条件的分辨率下限（ADR 0227 §五）：事实的（主语, 单位, 条件键, 比较）与折成的标量路径。\n"
@@ -361,6 +373,15 @@ def render_py(m: dict) -> str:
         f"V2_HEIGHT_FOLD_PATHS: dict[str, str] = {_py(v2['foldable_height']['paths'])}\n"
         f"SMALL_FORMAT_WIDTH_MM = {_py(v2['foldable_height']['small_width_mm'])}\n"
         f"HEIGHT_ADVISED_STRENGTHS = {_py(_t(v2['foldable_height']['advised']))}",
+        "#: 图文件最小宽度（ADR 0218 第 4 期）：认哪些事实、换算到 mm 的倍数、许带的条件、下限的合理上限。\n"
+        f"V2_WIDTH_MIN_FOLD_SUBJECTS = {_py(_t(v2['foldable_width_min']['subjects']))}\n"
+        f"V2_WIDTH_MIN_FOLD_RELATIONS = {_py(_t(v2['foldable_width_min']['relations']))}\n"
+        f"V2_WIDTH_MIN_FOLD_UNITS: dict[str, float] = {_py(v2['foldable_width_min']['units'])}\n"
+        f"V2_WIDTH_MIN_FOLD_CONDITION_KEY = {_py(v2['foldable_width_min']['condition_key'])}\n"
+        f"V2_WIDTH_MIN_FOLD_CONDITION_VALUES = {_py(_t(v2['foldable_width_min']['condition_values']))}\n"
+        f"V2_WIDTH_MIN_FOLD_QUALIFIER = {_py(v2['foldable_width_min']['qualifier'])}\n"
+        f"V2_WIDTH_MIN_FOLD_PATH = {_py(v2['foldable_width_min']['path'])}\n"
+        f"V2_WIDTH_MIN_FOLD_MAX_MM = {_py(v2['foldable_width_min']['max_mm'])}",
         "V2_CONFIRM_UNITS: dict[str, tuple[str, ...]] = "
         + _py({r["subject"]: _t(r["units"]) for r in v2["confirm_units"]}),
         f"V2_CONFIRM_RELATIONS = {_py(_t(v2['confirm_relations']))}\n"

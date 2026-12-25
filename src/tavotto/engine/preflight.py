@@ -294,6 +294,66 @@ def over_height_cap(cap: float, height_mm: float, profile: dict) -> bool:
     return height_mm > cap + height_tolerance(profile)
 
 
+def width_tolerance(profile: dict) -> float:
+    return _num_or((profile.get("widths_mm") or {}).get("tolerance_mm"), 0.5)
+
+
+def page_width_matches(profile: dict, width_mm: float) -> bool:
+    """页宽是否落在规范的栏位里（没写栏位 = 是）。不在就由 `page-width` 报。"""
+    tol = width_tolerance(profile)
+    columns = judged_page_columns(profile)
+    return not columns or any(
+        abs(width_mm - float(c["width_mm"])) <= tol
+        if c["qualifier"] == "exact"
+        else width_mm <= float(c["width_mm"]) + tol
+        for c in columns
+    )
+
+
+def width_floor(profile: dict) -> float | None:
+    """导出图的最小宽度（mm）；没规定 = None（ADR 0218 第 4 期）。"""
+    floor = _num(profile.get("min_width_mm"))
+    return floor if floor and floor > 0 else None
+
+
+def below_width_floor(profile: dict, width_mm: float) -> bool:
+    tol = width_tolerance(profile)
+    floor = width_floor(profile)
+    return floor is not None and width_mm < floor - tol
+
+
+def reports_width_floor(profile: dict, page_w_mm: float, width_mm: float) -> bool:
+    """该不该报「图宽小于下限」，预检与投稿核对同一口径：窄于下限，且页宽那条没报、
+    这个宽度也不是期刊任何一个栏宽（单栏图本来合规，不拿文件下限否掉它）。前端 `reportsWidthFloor`。"""
+    if not below_width_floor(profile, width_mm) or not page_width_matches(profile, page_w_mm):
+        return False
+    tol = width_tolerance(profile)
+    return not any(
+        _num(c.get("width_mm")) is not None and abs(width_mm - float(c["width_mm"])) <= tol
+        for c in profiles_mod.derive_page_columns(profile)
+    )
+
+
+def _check_width_floor(page: dict, profile: dict, sink: _Sink) -> None:
+    # 与最大图高同一口径：单图画布 / 原图导出按图本身的导出宽度，问题挂在它身上
+    figure = page.get("figure") or {}
+    w = _num_or((figure or page).get("w_mm"), 0.0)
+    if w <= 0 or not reports_width_floor(profile, _num_or(page.get("w_mm"), 0.0), w):
+        return
+    floor = width_floor(profile)
+    advised = profiles_mod.severity_of(profile, "page-width-min") == "suggestion"
+    sink.add(
+        "page-width-min",
+        f"图宽 {w:g}mm 小于{'期刊建议' if advised else '期刊要求'}的最小宽度 {floor:g}mm",
+        message=(
+            "pageWidthMinAdvised" if advised else "pageWidthMin",
+            {"actual": f"{w:g}", "min": f"{floor:g}"},
+        ),
+        object_ids=[figure["id"]] if figure.get("id") else [],
+        detail={"page_w_mm": _r2(w), "min_mm": floor, "rule_path": "min_width_mm"},
+    )
+
+
 def _check_page_height(page: dict, profile: dict, sink: _Sink) -> None:
     # 单图画布 / 原图导出：导出的就是那张图，按它的导出尺寸判、挂在它身上（`page.figure`，前端给）
     figure = page.get("figure") or {}
@@ -322,7 +382,6 @@ def _check_page(spec: dict, profile: dict, sink: _Sink) -> None:
     w = _num_or(page.get("w_mm"), 0.0)
     h = _num_or(page.get("h_mm"), 0.0)
     widths = profile.get("widths_mm") or {}
-    tol = _num_or(widths.get("tolerance_mm"), 0.5)
     single, double = _num(widths.get("single")), _num(widths.get("double"))
 
     # 栏位只有一种读法：`page_columns`（期刊自有栏位），没写就由 widths_mm 派生单栏 / 双栏。
@@ -331,12 +390,8 @@ def _check_page(spec: dict, profile: dict, sink: _Sink) -> None:
 
     columns = judged_page_columns(profile)
     all_cols = columns
-    exact = [c for c in all_cols if _q(c) == "exact"]
     maxes = [c for c in all_cols if _q(c) == "max"]
-    matched = any(abs(w - float(c["width_mm"])) <= tol for c in exact) or any(
-        w <= float(c["width_mm"]) + tol for c in maxes
-    )
-    if columns and not matched:
+    if not page_width_matches(profile, w):
         # detail.columns 里 exact 栏位保持 {id, width_mm}（缺省即 exact），非 exact 的带 qualifier
         col_detail = [
             {"id": c["id"], "width_mm": float(c["width_mm"])}
@@ -369,6 +424,7 @@ def _check_page(spec: dict, profile: dict, sink: _Sink) -> None:
             },
         )
 
+    _check_width_floor(page, profile, sink)
     _check_page_height(page, profile, sink)
 
     ratios = profile.get("allowed_aspect_ratios") or []

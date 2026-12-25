@@ -12,6 +12,7 @@
 比较是 `gte`，或 `interval` 且下界是数、含下界（维护者 2026-12-01「窄规矩」：只在这三条路径上，含下界的区间下界算下限；无条件的区间照旧不折）→ 折成标量路径 `min_raster_dpi_<图类>`；
 `image_origin` 等别的条件键一律不折；`eq` 不折；同一图类两个不同的下限不猜，全进 `confirm`。
 成图最大高度另有一条窄规矩（ADR 0218 第 4 期，`_height_cap`）：大小开本各折一条、含图注的也折，几个上限取最大。
+图文件最小宽度同样（`width_floor_mm`）：只认长度、大小两档图都算、原文是二选一 / 列举的不折，几个下限取最小。
 其余不折叠（示例、允许、通常不是约束，见 FACTS-V2.md）；语气没说清（`unspecified`）的数值要求只进 `confirm`。同一路径有两条不同的无条件值时不猜，全部进 `confirm`。
 另出一项 `formats`（ADR 0218 第 4 期 `file_format`）：期刊列出了哪些本应用导得出的格式，只给导出提示用，不是判据，见 `format_lists`。
 看护：`tests/test_journalfacts_fold.py` + `tests/golden/journal_v2_fold_vectors.json`；常量的出处与生成物守卫见 `tests/test_check_catalog.py`。
@@ -24,6 +25,7 @@ import re
 from typing import Any
 
 from .check_catalog import (
+    HEIGHT_ADVISED_STRENGTHS,
     V2_COLUMN_FOLD_CONDITION_KEY,
     V2_COLUMN_FOLD_PATHS,
     V2_COLUMN_FOLD_QUALIFIER,
@@ -55,6 +57,14 @@ from .check_catalog import (
     V2_LISTABLE,
     V2_PRESCRIPTIVE,
     V2_STAGE,
+    V2_WIDTH_MIN_FOLD_CONDITION_KEY,
+    V2_WIDTH_MIN_FOLD_CONDITION_VALUES,
+    V2_WIDTH_MIN_FOLD_MAX_MM,
+    V2_WIDTH_MIN_FOLD_PATH,
+    V2_WIDTH_MIN_FOLD_QUALIFIER,
+    V2_WIDTH_MIN_FOLD_RELATIONS,
+    V2_WIDTH_MIN_FOLD_SUBJECTS,
+    V2_WIDTH_MIN_FOLD_UNITS,
 )
 
 #: v2 来源 id 在叠加后的目录里的前缀；前端靠它认出「这条出处来自 v2」（出处卡标版本）。
@@ -462,6 +472,51 @@ def _height_cap(fact: dict) -> tuple[str, float | int] | None:
     return path, mm
 
 
+#: 原文说明这个数不是「导出图至少这么宽」：二选一（「或 1800 px / 25 英寸 / 7 英寸高」）、列举几个宽度
+#: （下界之下的值本来合规）、非插图对象、只管竖图 / 小图。事实里没有结构化条件能认出它们，只能看原文。
+_NOT_A_FLOOR = re.compile(
+    r"\bor (?:be )?(?:at least |a minimum of |minimum )?\d[\d,.]*\s*(?:(?:pixels?|px)\b(?! ?(?:per\b|/))"
+    r"|(?:inches |in\b |[\"”] ?)?(?:tall|wide at)\b)"
+    r"|\d ?(?:mm|cm), ?\d|(?:mm|cm) ?或|\bor \d[\d.]* ?(?:mm|cm)\b"
+    r"|graphical abstract|visual abstract|abstract (?:graphic|image)|\btoc\b|table of contents"
+    r"|cover (?:image|art|figure)|thumbnail|photography files|图文摘要|封面|目次图"
+    r"|\b(?:vertical|portrait)\b|竖图|小图",
+    re.I,
+)
+
+
+def width_floor_mm(fact: dict) -> float | int | None:
+    """图文件最小宽度（ADR 0218 第 4 期 width_min）换算成毫米；不是这种事实 = None。
+
+    只认：主语是成图宽、`gte` / `gt` 或含下界区间的下界、单位 mm / cm / in（px、pt 是栏宽换算）、条件至多
+    是 `figure_size` 大小两档且没有 `condition_text`、不超过 `V2_WIDTH_MIN_FOLD_MAX_MM`、原文过 `_NOT_A_FLOOR`。"""
+    if (
+        fact.get("subject") not in V2_WIDTH_MIN_FOLD_SUBJECTS
+        or fact.get("relation") not in V2_WIDTH_MIN_FOLD_RELATIONS
+        or fact.get("condition_text")
+    ):
+        return None
+    conditions = fact.get("conditions") or {}
+    if conditions and (
+        not isinstance(conditions, dict)
+        or set(conditions) != {V2_WIDTH_MIN_FOLD_CONDITION_KEY}
+        or conditions[V2_WIDTH_MIN_FOLD_CONDITION_KEY] not in V2_WIDTH_MIN_FOLD_CONDITION_VALUES
+    ):
+        return None
+    value = fact.get("value")
+    if fact["relation"] == "interval":
+        if not (isinstance(value, dict) and value.get("lower_inclusive") is True):
+            return None
+        value = value.get("lower")
+    factor = V2_WIDTH_MIN_FOLD_UNITS.get(fact.get("unit"))
+    if factor is None or not _number(value) or value <= 0:
+        return None
+    mm = round(value * factor, 1)
+    if mm > V2_WIDTH_MIN_FOLD_MAX_MM or _NOT_A_FLOOR.search(str(fact.get("quote") or "")):
+        return None
+    return int(mm) if mm == int(mm) else mm
+
+
 def _font_interval_floor(fact: dict) -> float | int | None:
     """字号区间的下界（维护者 2026-12-16「约 9–10 pt」按「建议 9 pt」）：font_size interval、pt、无条件、含下界。"""
     if (fact.get("subject"), fact.get("relation"), fact.get("unit")) != V2_FONT_INTERVAL_FOLD:
@@ -569,6 +624,7 @@ def fold(bundle: dict) -> dict:
     ]
     candidates: dict[str, list[tuple[dict, str, Any]]] = {}
     heights: dict[str, list[tuple[dict, str, Any]]] = {}
+    floors: list[tuple[dict, str, Any]] = []
     confirm: list[dict] = []
     for fact in facts:
         floor = _kind_floor(fact)
@@ -582,6 +638,10 @@ def fold(bundle: dict) -> dict:
         height = _height_cap(fact)
         if height is not None and fact["strength"] in PRESCRIPTIVE and fact["stage"] in _STAGE:
             heights.setdefault(height[0], []).append((fact, V2_HEIGHT_FOLD_QUALIFIER, height[1]))
+            continue
+        width = width_floor_mm(fact)
+        if width is not None and fact["strength"] in PRESCRIPTIVE and fact["stage"] in _STAGE:
+            floors.append((fact, V2_WIDTH_MIN_FOLD_QUALIFIER, width))
             continue
         font_floor = _font_interval_floor(fact)
         if font_floor is not None and fact["strength"] in PRESCRIPTIVE and fact["stage"] in _STAGE:
@@ -614,6 +674,11 @@ def fold(bundle: dict) -> dict:
     for path, items in heights.items():
         # 同一本刊几个高度上限：取最大的一条，宁可少报（与「两个值就不猜」不同，ADR 0218 第 4 期）
         candidates[path] = [max(items, key=lambda x: x[2])]
+    if floors:
+        # 几个下限取最小（含大小两档图的取小的那档），同样宁可少报；数值相同时硬性语气优先
+        candidates[V2_WIDTH_MIN_FOLD_PATH] = [
+            min(floors, key=lambda x: (x[2], x[0]["strength"] in HEIGHT_ADVISED_STRENGTHS))
+        ]
     rules: dict[str, dict] = {}
     sources: dict[str, dict] = {}
     for path in sorted(candidates):

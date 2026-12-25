@@ -429,6 +429,36 @@ export function pageHeightCap(
   return best
 }
 
+/** 页宽是否落在规范的栏位里（没写栏位 = 是）。后端 `page_width_matches`。 */
+export function pageWidthMatches(profile: PublicationProfile, widthMm: number): boolean {
+  const tol = num(profile.widths_mm.tolerance_mm) ?? 0.5
+  const columns = judgedPageColumns(profile)
+  return (
+    !columns.length ||
+    columns.some((c) => (c.qualifier === 'exact' ? Math.abs(widthMm - c.width_mm) <= tol : widthMm <= c.width_mm + tol))
+  )
+}
+
+/** 该不该报「图宽小于下限」（ADR 0218 第 4 期）：返回下限（mm），不报 = null。与后端 `reports_width_floor` 同一口径。 */
+export function reportsWidthFloor(profile: PublicationProfile, pageWidthMm: number, widthMm: number): number | null {
+  const floor = num(profile.min_width_mm)
+  const tol = num(profile.widths_mm.tolerance_mm) ?? 0.5
+  if (floor == null || floor <= 0 || widthMm >= floor - tol || !pageWidthMatches(profile, pageWidthMm)) return null
+  return derivePageColumns(profile).some((c) => Math.abs(widthMm - c.width_mm) <= tol) ? null : floor
+}
+
+function checkWidthFloor(page: PreflightSpec['page'], profile: PublicationProfile, sink: Sink): void {
+  const w = num((page.figure ?? page).w_mm) ?? 0
+  const floor = w > 0 ? reportsWidthFloor(profile, num(page.w_mm) ?? 0, w) : null
+  if (floor == null) return
+  const key = severityOf(profile, 'page-width-min') === 'suggestion' ? 'pageWidthMinAdvised' : 'pageWidthMin'
+  sink.add('page-width-min', pf(key, { actual: g(w), min: g(floor) }), {
+    objectIds: page.figure ? [page.figure.id] : [],
+    detail: { page_w_mm: r2(w), min_mm: floor, rule_path: 'min_width_mm' },
+    prop: 'page.w',
+  })
+}
+
 function checkPageHeight(page: PreflightSpec['page'], profile: PublicationProfile, sink: Sink): void {
   const w = num((page.figure ?? page).w_mm) ?? 0
   const h = num((page.figure ?? page).h_mm) ?? 0
@@ -447,18 +477,14 @@ function checkPageHeight(page: PreflightSpec['page'], profile: PublicationProfil
 function checkPage(spec: PreflightSpec, profile: PublicationProfile, sink: Sink): void {
   const w = num(spec.page.w_mm) ?? 0
   const h = num(spec.page.h_mm) ?? 0
-  const { single, double, tolerance_mm: tol } = profile.widths_mm
+  const { single, double } = profile.widths_mm
   // 栏位只有一种读法：`page_columns`（期刊自有栏位），没写就由 widths_mm 派生单栏 / 双栏。
   // 参与判据的栏位：exact（页宽须与之相差 ≤ 容差）与 max（页宽不得超过它 + 容差）；
   // typical / range 的宽度不是「等于」也不是上限，不参与。
   const columns = judgedPageColumns(profile)
   const q = (c: { qualifier?: string }) => c.qualifier ?? 'exact'
-  const exact = columns.filter((c) => q(c) === 'exact')
   const maxes = columns.filter((c) => q(c) === 'max')
-  const matched =
-    exact.some((c) => Math.abs(w - c.width_mm) <= tol) ||
-    maxes.some((c) => w <= c.width_mm + tol)
-  if (columns.length && !matched) {
+  if (!pageWidthMatches(profile, w)) {
     // detail.columns：exact 栏位保持 {id, width_mm}（缺省即 exact），非 exact 的带 qualifier
     const colDetail = columns.map((c) =>
       q(c) === 'exact'
@@ -486,6 +512,7 @@ function checkPage(spec: PreflightSpec, profile: PublicationProfile, sink: Sink)
     })
   }
 
+  checkWidthFloor(spec.page, profile, sink)
   checkPageHeight(spec.page, profile, sink)
 
   const ratios = profile.allowed_aspect_ratios ?? []
