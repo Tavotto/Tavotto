@@ -2846,9 +2846,16 @@ def _plan_origin_page(body, project):
                     preview = render_preview(chart, overrides=overrides)
                     return mismatch(preview, Path(temp)) is None
 
-                # 工程文件按页面单位（约 1/600 英寸）存绘图区边界。先拿对齐到这一格的
-                # 预览做同样严格的比对，看不出的舍入不必让人确认
-                snapped = originwrite.snapped_viewports(fields, viewports, hot.overrides)
+                # 工程文件按整数单位存绘图区边界和线宽。先拿对齐到这一格的预览做
+                # 同样严格的比对，看不出的舍入不必让人确认，也不必拒绝
+                replayed = {
+                    gid: props["position"]
+                    for gid, _, props in replay_objects
+                    if "position" in props
+                }
+                snapped = originwrite.snapped_to_native(
+                    fields, scaffold.get("gid_roles", {}), replayed, hot.overrides
+                )
                 if snapped and matches_preview(hot.chart, overrides=snapped):
                     failure = None
             if failure:

@@ -2481,3 +2481,60 @@ def test_prediction_ellipse_is_invariant_to_worksheet_units(units):
         return [v for x, y in ring for v in (x / sx, y / sy)]
 
     assert contour(*units) == pytest.approx(contour(1, 1))
+
+
+def test_origin_copy_writes_a_line_width_that_rounds_on_the_page_scale(project):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/waterfallcolorfill.opju").read_bytes()
+    file, page = import_origin_page(client, "fall.opju", raw)
+    edits = [
+        *page["overrides"],
+        *(dict(gid=f"axes_0.collections_{n}", prop="linewidth", value=2.0) for n in (1, 3, 5)),
+    ]
+    hot = _render(client, page["chart"], edits, file=file)
+    response = post_origin_copy(client, file, page, chart=page["chart"], patches=edits, render=hot)
+    assert response.status_code == 201, response.get_json()
+
+
+def _plot_areas(manifest):
+    return {
+        el["gid"]: field["value"]
+        for el in manifest["elements"]
+        for field in el["editable"]
+        if field["prop"] == "position" and el["gid"].startswith("axes_")
+    }
+
+
+def test_origin_copy_moves_the_plot_area_without_asking_about_page_grid_rounding(project):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/ColumnLine.opju").read_bytes()
+    file, page = import_origin_page(client, "move.opju", raw)
+    wanted = [0.2246, 0.2425, 0.6024, 0.5623]
+    edits = [*page["overrides"], dict(gid="axes_0", prop="position", value=wanted)]
+    hot = _render(client, page["chart"], edits, file=file)
+    response = post_origin_copy(client, file, page, chart=page["chart"], patches=edits, render=hot)
+    assert response.status_code == 201, response.get_json()
+    other, moved = import_origin_page(client, "moved.opju", read_origin_copy(response.get_json()))
+    cold = _render(client, moved["chart"], moved["overrides"], file=other)
+    # 页面单位约 1/600 英寸，重开后的位置最多差半格
+    assert _plot_areas(cold["manifest"])["axes_0"] == pytest.approx(wanted, abs=2e-4)
+
+
+def test_origin_copy_moves_one_plot_area_and_leaves_the_others(project):
+    client, _ = project
+    gid = "axes_1"
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/XXXYPlanels.opju").read_bytes()
+    file, page = import_origin_page(client, "areas.opju", raw)
+    before = _plot_areas(_render(client, page["chart"], page["overrides"], file=file)["manifest"])
+    left, bottom, width, height = before[gid]
+    wanted = [left + 0.0131, bottom + 0.0117, width * 0.9, height * 0.9]
+    edits = [*page["overrides"], dict(gid=gid, prop="position", value=wanted)]
+    hot = _render(client, page["chart"], edits, file=file)
+    response = post_origin_copy(client, file, page, chart=page["chart"], patches=edits, render=hot)
+    assert response.status_code == 201, response.get_json()
+    other, moved = import_origin_page(client, "back.opju", read_origin_copy(response.get_json()))
+    after = _plot_areas(_render(client, moved["chart"], moved["overrides"], file=other)["manifest"])
+    assert after[gid] == pytest.approx(wanted, abs=3e-4)
+    for name, area in before.items():
+        if name != gid:
+            assert after[name] == pytest.approx(area, abs=2e-4)
