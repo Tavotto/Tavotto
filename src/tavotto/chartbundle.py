@@ -434,10 +434,32 @@ def _split_partly_hidden_bars(root: ET.Element) -> None:
                 continue
             if any(n.get("id") == f"{gid}.bar_0" and len(n) for n in group):
                 continue
+            _list_bars_one_by_one(root, gid, [n.get("id", "") for n in group])
             at = list(parent).index(group)
             parent[at : at + 1] = list(group)
             attributes = {"id": gid, "display": "none", "class": group.get("class", "")}
             ET.SubElement(parent, group.tag, attributes)
+
+
+def _list_bars_one_by_one(root: ET.Element, series: str, members: list[str]) -> None:
+    """根上的可调目标清单：1.0.3 在列了系列的地方，把各柱也逐根列在它前面。"""
+    raw = root.get("data-tavotto-svg-targets")
+    if raw is None:
+        return
+    try:
+        targets = json.loads(raw)
+        for fields in targets.values():
+            for listed in fields.values():
+                if series in listed:
+                    at = listed.index(series)
+                    listed[at:at] = [
+                        gid
+                        for gid in members
+                        if gid.startswith(f"{series}.bar_") and gid not in listed
+                    ]
+    except (ValueError, AttributeError, TypeError):
+        return
+    root.set("data-tavotto-svg-targets", json.dumps(targets, sort_keys=True, separators=(",", ":")))
 
 
 def _as_first_release(root: ET.Element) -> ET.Element:
