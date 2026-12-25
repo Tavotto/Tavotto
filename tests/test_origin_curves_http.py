@@ -1459,6 +1459,38 @@ def test_solid_symbols_take_shape_sized_ink_and_older_panels_still_save(
     assert series[plots[1]]["style"]["color"] == "#BC168A"
 
 
+def test_older_column_top_symbols_preview_their_ink_size_before_saving(project, monkeypatch):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/2Ys_StackColLine.opju").read_bytes()
+    with monkeypatch.context() as mp:
+        read = originchart.import_view
+
+        def older(*args, **kwargs):
+            source, chart, *rest = read(*args, **kwargs)
+            for sr in chart["model"]["series"]:
+                anchor = sr.get("bar_anchor", {})
+                if "markers" in anchor:
+                    anchor["stem_profiles"] = anchor.pop("markers")
+            return source, chart, *rest
+
+        mp.setattr(originchart, "import_view", older)
+        asset, panel = import_origin_page(client, "Older.opju", raw)
+    chart = panel["chart"]
+    gid = "axes_1.lines_0"
+    edits = [*panel["overrides"], dict(gid=gid, prop="color", value="#bc168a")]
+    hot = _render(client, chart, edits, file=asset)
+    blocked = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
+    assert blocked.status_code == 409, blocked.get_json()
+    assert blocked.get_json()["code"] == "origin_copy_symbol_layout"
+    updates = blocked.get_json()["params"]["symbols"]
+    assert len(updates) == 3
+    for sr in chart["model"]["series"]:
+        sr.update(updates.get(sr["id"], {}))
+    hot = _render(client, chart, edits, file=asset)
+    saved = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
+    assert saved.status_code == 201, saved.get_json()
+
+
 @pytest.mark.parametrize("connection", ["modified_bezier", "bspline"])
 def test_origin_smoothed_lines_keep_observations_and_shared_native_pens(project, connection):
     client, _ = project
