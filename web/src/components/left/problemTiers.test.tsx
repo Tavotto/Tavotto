@@ -358,9 +358,10 @@ describe('抽屉外观与记号', () => {
     } as never)
     await act(async () => {
       doc().commit(literal('按期刊写法'), (d) => {
-        d.objects = [{ id: 't1', type: 'text', text: '(a)', bold: true, x: 5, y: 5, w: 10, h: 5, fontSizePt: 10, color: '#000000', align: 'left' } as never]
+        d.objects = [{ ...panel }, { id: 't1', type: 'text', text: '(a)', bold: true, x: 5, y: 5, w: 10, h: 5, fontSizePt: 10, color: '#000000', align: 'left' } as never]
         d.profile = bound
       })
+      useUiStore.getState().setProblemScope('document')
       runValidation()
     })
     await mount(<ProblemPanel />)
