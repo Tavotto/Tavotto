@@ -52,7 +52,7 @@ def project(tmp_path, monkeypatch, request):
     root.mkdir()
     (root / "fig.py").write_text(SCRIPT, encoding="utf-8")
     (root / "helper.py").write_text('T = "hello"\n', encoding="utf-8")
-    (root / "data.csv").write_text("1\n3\n2\n", encoding="utf-8")
+    (root / "data.csv").write_bytes(b"1\n3\n2\n")  # 逐字节：用例要核摘要
     (root / "fig.png").write_bytes(b"old")
     yield root
     pool.shutdown_all(wait=True)
