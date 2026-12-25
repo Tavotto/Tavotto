@@ -337,7 +337,7 @@ def _sync(src: Path, root: Path, source, known: dict[str, tuple[Identity, Identi
     """让 `root` 与 `src` 逐文件一致，回新的对账表。
 
     `known` 是上次同步完的 `{相对路径: (源身份, 副本身份)}`：两边都没动过的才留着不拷。副本里被上一个脚本改过、删过、
-    多出来的，因此都会复原——身份含 ctime，改完再把修改时间拨回去也认得出（Windows 的 ctime 是创建时间，认不出这一种）。"""
+    多出来的，因此都会复原——身份含更改时间，改完再把修改时间拨回去也认得出。"""
     dirs, files = source
     have_dirs, have = scan(longpath.long(root), everything=True) if known else ([], {})
     keep = {
