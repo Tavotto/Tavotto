@@ -5,7 +5,6 @@ import struct
 
 from . import opju, originmatrix, originrowgroups, origintext
 
-
 _RESAVED_MANUAL = bytes.fromhex("0d0405030000389c")
 
 
