@@ -678,7 +678,7 @@ def edited_after_copying(project, tmp_path, monkeypatch):
 
     def create(*args, **kw):
         copy = real(*args, **kw)
-        (project / "data.csv").write_text("9\n", encoding="utf-8")
+        (project / "data.csv").write_bytes(b"9\n")
         return copy
 
     monkeypatch.setattr(pr, "create", create)
@@ -776,7 +776,7 @@ def test_an_ignored_folder_stays_ignored_in_the_copy(project, tmp_path, monkeypa
 def test_a_project_path_from_anywhere_reads_the_copy_and_is_tracked(
     project, tmp_path, edited_after_copying, how
 ):
-    """写死在脚本里、写在参数或环境变量里的项目路径：读的都是这次运行的那份，数据改了也认得出。"""
+    """参数或环境变量里的项目路径换到副本；写死在脚本里的、复制后又变过的读此刻的原文件。记下的都是读到的那份。"""
     data, run = str(project / "data.csv"), None
     if how == "argument":
         run = execspec.RunSelection(argv=(data,), config_id="rc_" + "a" * 16)
@@ -794,9 +794,8 @@ def test_a_project_path_from_anywhere_reads_the_copy_and_is_tracked(
     w = plane("fig.py", str(project), "__main__", base_dir=tmp_path / "p", run=run)
     try:
         resp = w.ensure_built()
-        assert seen() == OLD
-        rows = _find_inputs(resp)
-        assert rows.get("data.csv") == hashlib.sha256(OLD.encode()).hexdigest()
+        assert seen() == ("9\n" if how == "written_in" else OLD)
+        assert _find_inputs(resp).get("data.csv") == _sha(seen())
     finally:
         w.shutdown()
 
@@ -843,3 +842,97 @@ def test_a_figure_saved_here_is_found_under_its_hard_coded_path_too(project, tmp
         "fig.savefig(os.path.join(here, 'fig.png'))\n"
         f"head = open({old!r}, 'rb').read(4)\nassert head == b'\\x89PNG', head\n",
     )
+
+
+#: 不经过 Python 的写：polars、h5py 这类库都是这样写文件的
+C_WRITE = """
+import ctypes, sys
+libc = ctypes.cdll.msvcrt if sys.platform == "win32" else ctypes.CDLL(None)
+libc.fopen.restype = ctypes.c_void_p
+libc.fopen.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+libc.fputs.argtypes = [ctypes.c_char_p, ctypes.c_void_p]
+libc.fclose.argtypes = [ctypes.c_void_p]
+def c_write(path, text):
+    f = libc.fopen(path.encode(), b"w"); assert f
+    libc.fputs(text.encode(), f); libc.fclose(f)
+"""
+
+
+def _sha(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+@needs_worker
+def test_a_file_a_c_library_just_rewrote_is_read_as_rewritten(project, tmp_path):
+    data, seen = str(project / "data.csv"), tmp_path / "seen.txt"
+    (project / "fig.py").write_text(
+        C_WRITE + "import matplotlib.pyplot as plt\n"
+        f"c_write({data!r}, 'new data')\n"
+        f"open({str(seen)!r}, 'w').write(open({data!r}).read())\n"
+        "fig, ax = plt.subplots()\nfig.savefig('fig.png')\n",
+        encoding="utf-8",
+    )
+    w = _worker(project, tmp_path, "c")
+    try:
+        rows = _find_inputs(w.ensure_built())
+        assert seen.read_text(encoding="utf-8") == "new data"
+        assert rows.get("data.csv") == _sha("new data")
+    finally:
+        w.shutdown()
+
+
+@needs_worker
+@pytest.mark.parametrize("declared", [False, True])
+def test_a_file_changed_during_the_run_is_recorded_as_it_was_read(
+    project, tmp_path, edited_after_copying, declared
+):
+    """运行途中原文件变了：写死路径读到的是新内容，记下的摘要也得是它；再改一次就对不上，图会刷新。"""
+    data = project / "data.csv"
+    if declared:
+        _declare(project, workdir.MODE_SANDBOX, files=["data.csv"])
+    seen = edited_after_copying(repr(str(data)))
+    w = _worker(project, tmp_path, "x")
+    try:
+        resp = w.ensure_built()
+        assert seen() == "9\n"
+        assert _find_inputs(resp).get("data.csv") == _sha("9\n")
+        # 批准过的输入留证的是副本那份，脚本读的不是它：宁可没有证据，也不冒充
+        assert "captured_inputs" not in resp
+        data.write_bytes(b"10\n")
+        now = hashlib.sha256(data.read_bytes()).hexdigest()
+        assert _find_inputs(resp)["data.csv"] != now, "记下的与此刻对不上，图才会被认出该刷新"
+    finally:
+        w.shutdown()
+
+
+@needs_worker
+def test_a_file_the_script_changed_in_its_copy_is_seen_under_the_hard_coded_path(project, tmp_path):
+    (project / "fig.py").write_text(
+        "import os\nimport matplotlib.pyplot as plt\nHERE = os.path.dirname(os.path.abspath(__file__))\n"
+        "for n in ('data.csv', 'made.csv'):\n"
+        "    with open(os.path.join(HERE, n), 'w') as f: f.write('mine')\n"
+        f"    v = open(os.path.join({str(project)!r}, n)).read()\n    assert v == 'mine', v\n"
+        "fig, ax = plt.subplots()\nfig.savefig('fig.png')\n",
+        encoding="utf-8",
+    )
+    w = _worker(project, tmp_path, "v")
+    try:
+        assert "fig" in w.ensure_built()["stems"]
+    finally:
+        w.shutdown()
+
+
+@needs_worker
+def test_a_module_imported_from_a_hard_coded_folder_is_tracked(project, tmp_path):
+    (project / "libs").mkdir()
+    (project / "libs" / "myhelp.py").write_text("V = 1\n", encoding="utf-8")
+    (project / "fig.py").write_text(
+        f"import sys\nsys.path.insert(0, {str(project / 'libs')!r})\nimport myhelp\n"
+        "import matplotlib.pyplot as plt\nfig, ax = plt.subplots()\nfig.savefig('fig.png')\n",
+        encoding="utf-8",
+    )
+    w = _worker(project, tmp_path, "l")
+    try:
+        assert "libs/myhelp.py" in _find_inputs(w.ensure_built())
+    finally:
+        w.shutdown()

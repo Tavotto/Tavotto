@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import os
 import sys
@@ -12,6 +13,7 @@ import pytest
 
 from support import desktopkit, nativekit
 from tavotto.engine import (
+    declaredinputs,
     desktopproc,
     execspec,
     nativesession,
@@ -160,13 +162,24 @@ def test_a_script_named_relative_to_an_outside_folder_runs_from_the_copy(tmp_pat
 
 
 @pytest.mark.parametrize("how", ["written_in", "environment"])
-def test_a_hard_coded_project_path_reads_the_copy_and_is_tracked(tmp_path, monkeypatch, how):
-    """脚本里写死、环境变量里带的项目路径：读的是这次运行的那份，也记成输入。"""
-    data = tmp_path / "proj" / "data.csv"
-    seen = tmp_path / "seen.txt"
+def test_a_project_path_is_recorded_as_it_was_read(tmp_path, monkeypatch, how):
+    """复制之后用户又改了数据：环境变量里的路径换到副本；写死的读此刻的原文件。记下的都是读到的那份，证据不冒充。"""
+    data, seen = tmp_path / "proj" / "data.csv", tmp_path / "seen.txt"
     where = repr(str(data)) if how == "written_in" else "os.environ['MY_DATA']"
-    root, go = start(tmp_path, f"open({str(seen)!r}, 'w').write(open({where}).read())\n")
+    launch = desktopkit.launch_for(
+        tmp_path,
+        desktopkit.FIGURE_HEADER + BODY + f"open({str(seen)!r}, 'w').write(open({where}).read())\n",
+    )
+    root = Path(launch.spec.project_root)
+    launch = dataclasses.replace(launch, spec=dataclasses.replace(launch.spec, cwd=str(root)))
     data.write_text("old", encoding="utf-8")
+    declaredinputs.declare(
+        root,
+        script=launch.spec.target,
+        cwd_mode=execspec.CWD_PROJECT,
+        files=["data.csv"],
+        expected_revision=declaredinputs.state(root)["revision"],
+    )
     if how == "environment":
         runenv.write(root, {"set": {"MY_DATA": str(data)}, "path_prepend": [], "dll_dirs": []})
     real = pr.create
@@ -177,12 +190,15 @@ def test_a_hard_coded_project_path_reads_the_copy_and_is_tracked(tmp_path, monke
         return copy
 
     monkeypatch.setattr(pr, "create", create)
-    session = go()
+    session = desktopproc.start(launch)
     try:
         nativekit.wait_state(session, [nativesession.BARRIER])
-        assert seen.read_text(encoding="utf-8") == "old"
-        resp = session.ensure_built()
-        assert "data.csv" in json.dumps([resp, session.figure_facts], default=str)
+        read = "edited" if how == "written_in" else "old"
+        assert seen.read_text(encoding="utf-8") == read
+        rows = {f["path"]: f["sha256"] for f in session.observed_inputs["files"]}
+        assert rows["data.csv"] == hashlib.sha256(read.encode()).hexdigest()
+        kept = session.captured_inputs_for_receipt(script=launch.spec.target)
+        assert (kept is not None) is (how == "environment")
     finally:
         if not session.owned.finished:
             session.cancel_owned()

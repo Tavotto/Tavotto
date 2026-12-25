@@ -3228,6 +3228,7 @@ class Worker(wireproto.V1Handler):
                 captured = self._input_capture.finish(
                     self._source_sha256,
                     archive_root=self.out_dir / inputdeclaration.ARCHIVE_DIRNAME,
+                    not_read=self._input_observer.bypassed_copies,
                 )
             if captured is not None:
                 self._captured_input_archive = self._input_capture.archive_descriptor()

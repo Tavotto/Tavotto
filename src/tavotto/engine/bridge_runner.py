@@ -1033,6 +1033,8 @@ class BridgeRun:
         self._capture_source_sha256: str | None = None
         self._captured_inputs: dict | None = None
         self._captured_input_archive: dict | None = None
+        #: 观察器卸掉时留下的：脚本读了原文件、没读副本的那些（ADR 0255）
+        self._bypassed_copies: frozenset[str] = frozenset()
 
     def begin_input_capture(self) -> None:
         """Freeze the one approved lineage before the script's actual source read."""
@@ -1094,6 +1096,7 @@ class BridgeRun:
         fact = self._input_capture.finish(
             self._capture_source_sha256,
             archive_root=os.path.join(self.args.out_dir, _PKG.inputdeclaration.ARCHIVE_DIRNAME),
+            not_read=self._bypassed_copies if _INPUTS is None else _INPUTS.bypassed_copies,
         )
         fact = _PKG.inputdeclaration.validate_fact(fact, execution_id=self.execution_id)
         if fact is None or fact["declaration"]["scope"]["script"] != self.execution_script:
@@ -1539,6 +1542,7 @@ class BridgeRun:
         except Exception:  # noqa: BLE001 — 观察器绝不影响脚本：算不出就是「没观察」
             self.inputs_report = None
         finally:
+            self._bypassed_copies = observer.bypassed_copies
             observer.uninstall()
             _INPUTS = None
 
