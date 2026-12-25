@@ -166,3 +166,51 @@ def test_entry_count_is_bounded(probe):
     g = probe["entry_cap"]
     assert g["peak"] == g["cap"], g  # 活的尺子：确实涨到了上限
     assert g["final"] <= g["cap"] and g["newest_kept"], g
+
+
+@pytest.mark.parametrize(
+    "layout",
+    ("c_contig_f32", "c_contig_rgba_u8", "strided_3d_u8", "f_order_f32", "neg_stride_f32"),
+)
+def test_single_pixel_inplace_mutation_always_invalidates(probe, layout):
+    """原地改写 1 个像素（首 / 中 / 尾），任何内存布局下都必须使缓存失效并逐字节匹配原函数。"""
+    case = probe["fast_key_adversarial"]["single_pixel"][layout]
+    assert case["warm_hit"], f"{layout} 未改动前的二次调用没有命中缓存"
+    for pos in ("first", "middle", "last"):
+        r = case["positions"][pos]
+        assert r["invalidated"], f"{layout}[{pos}] 原地改写 1 像素未使缓存失效"
+        assert r["byte_identical"], f"{layout}[{pos}] 缓存输出与原函数不逐字节一致"
+        assert r["changed_output"], f"{layout}[{pos}] 改动未影响输出（判据未活）"
+
+
+def test_readonly_flags_and_aliases_never_serve_stale(probe):
+    """绝不信任 `flags.writeable=False`：两次绘制间切回可写改像素再切回只读、冻结前留下的
+    可写别名视图改写（即使 `b.base is None`）、可写 base 链与 `bytearray` 缓冲都必须失效。"""
+    ro = probe["fast_key_adversarial"]["readonly_safety"]
+    assert ro["toggle_between_draws_invalidated"], ro
+    assert ro["preexisting_alias_invalidated"], ro
+    assert ro["ro_view_invalidated"], ro
+    assert ro["ro_nested_invalidated"], ro
+    assert ro["bytearray_invalidated"], ro
+    assert ro["cross_layout_digest_match"], ro
+
+
+def test_same_raw_bytes_different_metadata_never_collide(probe):
+    """相同原始字节但 shape / dtype / 逻辑布局 / mask 不同永不碰撞，0 步长广播视图安全且精确。"""
+    c = probe["fast_key_adversarial"]["collisions"]
+    assert c["diff_shape_distinct"], c
+    assert c["diff_dtype_distinct"], c
+    assert c["transpose_and_flips_distinct"], c
+    assert c["f_order_same_content_hits"], c
+    assert c["mask_variants_distinct"], c
+    assert c["broadcast_safe_and_exact"], c
+
+
+def test_noncontiguous_scratch_buffer_is_strictly_bounded(probe):
+    """非连续输入（含单行超 64 KiB 的宽数组）算摘要时暂存缓冲严格受限于 64 KiB。"""
+    g = probe["fast_key_adversarial"]
+    assert g["scratch_bounded"], g
+    assert 0 < g["max_scratch_bytes"] <= g["scratch_limit"], g
+    # 尺子是活的：换回逐行整份拷贝，摘要一样，但同一把尺子必须量出超限
+    assert g["row_copy_same_digest"], g
+    assert g["row_copy_scratch_bytes"] > g["scratch_limit"], g

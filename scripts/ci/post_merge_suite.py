@@ -45,7 +45,7 @@ OUT_EXPECTED = ROOT / ".github" / "post-merge-suite.expected.json"
 MARKER = "# @@MIRRORED_JOBS@@"
 
 #: 镜像哪些 job（顺序即输出顺序）。合并组今天跑、第 3 步可能要挪走的东西都在里面：
-#: backend-fast 三个 Python 版本、backend-platforms 的 macOS 8 片与 Windows 16 片、
+#: backend-fast 三个 Python 版本、backend-platforms 的 macOS 10 片与 Windows 16 片、
 #: 前端 / e2e / 打包 / 桌面壳。不含 PR 专属的（CLA、发行说明、docs-scope、cancel-superseded）、
 #: 两个 Gate、push main 的两个 job、Intel 打包补跑两个（红了由判定器按「同一提交只重跑失败的」统一处理）。
 SELECTED = (

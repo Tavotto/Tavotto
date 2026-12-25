@@ -98,17 +98,22 @@ class Api:
         return self._request("GET", path)
 
 
-def pages(api, path: str, key: str | None = None, limit: int = 10, **query) -> tuple[list, bool]:
+#: 每页条数。全套检查一轮有一百多个 job，GitHub 对 `/attempts/<n>/jobs?per_page=100` 稳定回 502，50 正常
+#: （2026-12-24 实测；裁决因此停了十九小时）。
+PAGE = 50
+
+
+def pages(api, path: str, key: str | None = None, limit: int = 20, **query) -> tuple[list, bool]:
     """翻页取全；返回 (条目, 是否确认取全)。``key`` 给出时响应是 ``{total_count, <key>: []}``。"""
     out: list = []
     total = None
     for page in range(1, limit + 1):
-        data = api.get(path, per_page=100, page=page, **query)
+        data = api.get(path, per_page=PAGE, page=page, **query)
         chunk = data[key] if key else data
         if key:
             total = data.get("total_count")
         out += chunk
-        if len(chunk) < 100:
+        if len(chunk) < PAGE or (total is not None and len(out) >= total):
             return out, total is None or len(out) >= total
     return out, False
 
