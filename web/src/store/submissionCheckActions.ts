@@ -186,6 +186,8 @@ function prepare(c: CanvasData): Prepared | SubmitSkipReason {
         size_pt: t.sizePt,
         family: t.sourceFont?.family ?? null,
         panel_label: isSubLabel(t),
+        // 编号写法（ADR 0218）：只送编号自己的字与粗细，别的画布文字照旧不送内容
+        ...(isSubLabel(t) ? { label: t.text.trim(), bold: !!t.bold } : {}),
       })),
       canvas_labels_known: texts.every((t) => isSubLabel(t) || !LABEL_LIKE.test(t.text.trim())),
       only_figure: shown.length === 1,
@@ -433,8 +435,9 @@ export function ackRequirements(ids: string[]): void {
 export const isJudged = (r: SubmissionCheckRequirement): boolean =>
   r.source_state === 'preflight' && !((r.check === 'height_max' || r.check === 'width_min') && r.state === 'confirm')
 
-/** 量出来超过上限（最大高度）或小于下限（最小宽度）：留在「需要你确认」里，行尾写明 */
-export const isOutOfLimit = (r: SubmissionCheckRequirement): boolean => r.per_canvas.some((pc) => pc.over || pc.under)
+/** 量出来超过上限（最大高度）、小于下限（最小宽度）或写法与期刊不一致（子图编号）：留在「需要你确认」里，行尾写明 */
+export const isOutOfLimit = (r: SubmissionCheckRequirement): boolean =>
+  r.per_canvas.some((pc) => pc.over || pc.under || pc.mismatch)
 
 /** 这一条此刻能一键改（「需要你确认」里那颗按钮）：有一块画布是 fixable / choose 并带了目标值 */
 export function fixTarget(r: SubmissionCheckRequirement) {

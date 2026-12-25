@@ -120,6 +120,8 @@ SEVERITY_BUMP = {
     "text_weight_policy": "text-weight-policy",
     "page_columns": "page-width",
     "min_width_mm": "page-width-min",
+    "panel_label_case": "panel-label-style",
+    "panel_label_bold": "panel-label-style",
     "max_height_mm": "page-height",
     "max_height_small_mm": "page-height",
     "max_height_large_mm": "page-height",
@@ -155,6 +157,10 @@ KIND_OVERRIDES = {
     "axis_policy.label_format": "string",
     "axis_policy.label_format_regex": "string",
     "legend_policy.frame": "boolean",
+    "panel_label_case": "string",
+    "panel_label_case_advised": "string",
+    "panel_label_bold": "boolean",
+    "panel_label_bold_advised": "boolean",
 }
 #: 预检路径上，方向相符的 min / max 才算硬判据（下限类字段配 min、上限类配 max）。
 #: 折叠规则：qualifier 为 exact，或等于该路径的方向，才折进 override；其余（typical /

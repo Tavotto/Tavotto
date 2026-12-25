@@ -318,6 +318,8 @@ class Sink {
       worse?: number
       /** 命中的属性名（`fontsize` / `linewidth`…）——问题面板据此定位字段 */
       prop?: string
+      /** 这一条比规范登记的等级低（后端 `_Sink.add` 的 `severity`） */
+      severity?: Severity
     } = {},
   ): void {
     let item = this.items.get(id)
@@ -325,7 +327,7 @@ class Sink {
     if (!item) {
       item = {
         id,
-        severity: severityOf(this.profile, id),
+        severity: opts.severity ?? severityOf(this.profile, id),
         message,
         objectIds: [],
         gids: [],
@@ -427,6 +429,99 @@ export function pageHeightCap(
     if (cap != null && cap > 0 && (best == null || cap > best[1])) best = [path, cap]
   }
   return best
+}
+
+/** 画布上 Tavotto 自己的子图编号（`(a)` 形，大小写都认）。后端 `SUB_LABEL_TEXT`，与 `isSubLabel` 同一判据。 */
+const SUB_LABEL_TEXT = /^\([a-z]\)$/i
+
+type PanelLabelKey = 'case' | 'bold'
+
+/** 期刊对编号 `case` / `bold` 的要求 → 值与是否只是建议；没写 = null（ADR 0218 第 4 期）。后端 `panel_label_rule`。 */
+export function panelLabelRule(
+  profile: PublicationProfile,
+  key: PanelLabelKey,
+): { value: 'lower' | 'upper' | boolean; advised: boolean } | null {
+  for (const [suffix, advised] of [['', false], ['_advised', true]] as const) {
+    const value = profile[`panel_label_${key}${suffix}`]
+    if (key === 'case' ? value === 'lower' || value === 'upper' : typeof value === 'boolean') {
+      return { value: value as 'lower' | 'upper' | boolean, advised }
+    }
+  }
+  return null
+}
+
+/** 新编号怎么写（期刊没写 = 小写、加粗）。**写法的唯一出处**：生成、检查、一键改都读它。后端 `panel_label_writing`。 */
+export function panelLabelWriting(profile: PublicationProfile): { case: 'lower' | 'upper'; bold: boolean } {
+  return {
+    case: (panelLabelRule(profile, 'case')?.value ?? 'lower') as 'lower' | 'upper',
+    bold: (panelLabelRule(profile, 'bold')?.value ?? true) as boolean,
+  }
+}
+
+export const panelLabelText = (index: number, profile: PublicationProfile): string =>
+  `(${String.fromCharCode((panelLabelWriting(profile).case === 'upper' ? 65 : 97) + index)})`
+
+/** 这一个编号哪几样和期刊写的不一样；不是编号 / 期刊没写 = 空。后端 `panel_label_mismatch`。 */
+export function panelLabelMismatch(profile: PublicationProfile, text: string, bold: boolean): PanelLabelKey[] {
+  const stripped = String(text ?? '').trim()
+  if (!SUB_LABEL_TEXT.test(stripped)) return []
+  const bad: PanelLabelKey[] = []
+  const letterCase = panelLabelRule(profile, 'case')
+  if (letterCase && (stripped[1] === stripped[1].toUpperCase()) !== (letterCase.value === 'upper')) bad.push('case')
+  const weight = panelLabelRule(profile, 'bold')
+  if (weight && !!bold !== weight.value) bad.push('bold')
+  return bad
+}
+
+/** 不一致的那几样（大小写|粗细|语气）→ 文案 key。后端 `_PANEL_LABEL_MESSAGES`。 */
+const PANEL_LABEL_MESSAGES: Readonly<Record<string, string>> = {
+  'upper||': 'panelLabelUpper',
+  'lower||': 'panelLabelLower',
+  '|bold|': 'panelLabelBold',
+  '|regular|': 'panelLabelRegular',
+  'upper|bold|': 'panelLabelUpperBold',
+  'upper|regular|': 'panelLabelUpperRegular',
+  'lower|bold|': 'panelLabelLowerBold',
+  'lower|regular|': 'panelLabelLowerRegular',
+  'upper||advised': 'panelLabelUpperAdvised',
+  'lower||advised': 'panelLabelLowerAdvised',
+  '|bold|advised': 'panelLabelBoldAdvised',
+  '|regular|advised': 'panelLabelRegularAdvised',
+  'upper|bold|advised': 'panelLabelUpperBoldAdvised',
+  'upper|regular|advised': 'panelLabelUpperRegularAdvised',
+  'lower|bold|advised': 'panelLabelLowerBoldAdvised',
+  'lower|regular|advised': 'panelLabelLowerRegularAdvised',
+  'upper|bold|mixed': 'panelLabelUpperBoldMixed',
+  'upper|regular|mixed': 'panelLabelUpperRegularMixed',
+  'lower|bold|mixed': 'panelLabelLowerBoldMixed',
+  'lower|regular|mixed': 'panelLabelLowerRegularMixed',
+}
+
+/** 整张画布的编号写法只出一条（挂在第一个不一致的编号上）；从不说「符合」。后端 `_check_panel_labels`。 */
+function checkPanelLabels(spec: PreflightSpec, profile: PublicationProfile, sink: Sink): void {
+  const hits = spec.texts
+    .filter((t) => !t.hidden)
+    .map((t) => ({ t, bad: panelLabelMismatch(profile, t.text, t.bold) }))
+    .filter((h) => h.bad.length)
+  if (!hits.length) return
+  const keys = (['case', 'bold'] as const).filter((k) => hits.some((h) => h.bad.includes(k)))
+  const rules = keys.map((k) => ({ key: k, ...panelLabelRule(profile, k)! }))
+  const advised = new Set(rules.map((r) => r.advised))
+  const mode = advised.size > 1 ? 'mixed' : advised.has(true) ? 'advised' : ''
+  const letterCase = rules.find((r) => r.key === 'case')
+  const weight = rules.find((r) => r.key === 'bold')
+  const first = (hits.find((h) => h.bad.includes('case')) ?? hits[0]).t
+  const current = letterCase ? first.text.trim() : ''
+  const want = letterCase?.value === 'upper' ? current.toUpperCase() : current.toLowerCase()
+  const key = PANEL_LABEL_MESSAGES[`${letterCase?.value ?? ''}|${weight ? (weight.value ? 'bold' : 'regular') : ''}|${mode}`]
+  sink.add('panel-label-style', pf(key, { current, want }), {
+    objectIds: [first.id],
+    detail: {
+      label_ids: hits.map((h) => h.t.id),
+      rule_paths: rules.map((r) => `panel_label_${r.key}${r.advised ? '_advised' : ''}`),
+    },
+    ...(mode === 'advised' ? { severity: 'suggestion' as const } : {}),
+  })
 }
 
 /** 页宽是否落在规范的栏位里（没写栏位 = 是）。后端 `page_width_matches`。 */
@@ -2211,6 +2306,7 @@ export function runSpec(spec: PreflightSpec, profile: PublicationProfile): Prefl
     }
   }
   checkTexts(spec, profile, sink)
+  checkPanelLabels(spec, profile, sink)
   checkCanvasStrokes(spec, profile, sink)
   checkCanvasTextOverFigure(spec, sink)
   checkFigureFontConsistency(spec, sink)

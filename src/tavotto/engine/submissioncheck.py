@@ -271,8 +271,16 @@ def _row_formats(fact: dict) -> list[str]:
 
 def _v2_rows(bundle: dict) -> list[dict]:
     folded = journalfacts_fold.fold(bundle)
-    folded_ids = {r.get("fact_id") for r in folded["rules"].values()}
-    fold_paths = {r.get("fact_id"): path for path, r in folded["rules"].items()}
+    # 编号写法的规则单独记：投稿核对从不说它「符合」，出处行照旧进「需要你确认」，只在不一致时加一句
+    label_keys: dict[object, list[str]] = {}
+    fold_paths: dict[object, str] = {}
+    for path, rule in folded["rules"].items():
+        if path in journalfacts_fold.PANEL_LABEL_RULE_KEYS:
+            key = journalfacts_fold.PANEL_LABEL_RULE_KEYS[path]
+            label_keys.setdefault(rule.get("fact_id"), []).append(key)
+        else:
+            fold_paths[rule.get("fact_id")] = path
+    folded_ids = set(fold_paths)
     sources = bundle.get("sources") or {}
     rows: list[dict] = []
     for fact in bundle.get("facts") or []:
@@ -301,6 +309,7 @@ def _v2_rows(bundle: dict) -> list[dict]:
                 "has_condition_text": isinstance(text, str) and bool(text.strip()),
                 # 不带条件的格式名单：前端拿「这次保存成什么格式」对它，在名单里才算通过（ADR 0218 第 4 期）
                 "formats": _row_formats(fact),
+                "label_keys": label_keys.get(fid, []),
                 "includes_caption": check == HEIGHT_CHECK
                 and journalfacts_fold.height_includes_caption(fact),
                 "origin": {
@@ -1159,6 +1168,23 @@ def _width_min_state(row: dict, canvases: dict) -> dict:
     return {"state": state, "per_canvas": per}
 
 
+def _label_state(row: dict, canvases: dict) -> dict:
+    """子图编号写法（ADR 0218 第 4 期）：开源侧看画布上自己的编号，与预检 `panel_label_mismatch` 同一口径。
+    一律 `confirm`，只有不一致的画布记一笔 `mismatch`。"""
+    from . import preflight
+
+    per = []
+    for ref, c in canvases.items():
+        if any(
+            set(preflight.panel_label_mismatch(c.profile, t.get("label"), t.get("bold")))
+            & set(row["label_keys"])
+            for t in c.canvas_texts
+            if isinstance(t, dict) and t.get("panel_label") is True
+        ):
+            per.append({"canvas": ref, "state": "confirm", "mismatch": True})
+    return {"state": "confirm", "per_canvas": per}
+
+
 def run(
     canvases: list[Canvas],
     *,
@@ -1232,6 +1258,8 @@ def run(
             final = _height_state(row, by_canvas)
         elif row["check"] == WIDTH_MIN_CHECK:
             final = _width_min_state(row, by_canvas)
+        elif row.get("label_keys"):
+            final = _label_state(row, by_canvas)
         else:
             final = {"state": "confirm", "per_canvas": []}
         reqs.append(

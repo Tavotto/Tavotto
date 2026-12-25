@@ -5736,6 +5736,7 @@ FIX_MANUAL_HINTS = {
     "cjk-fallback-missing": "给中文指定回退字体，回脚本改。",
     "math-unrenderable": "改公式写法，回脚本改。",
     "page-height": "把图的高度减到期刊的上限以内：tavotto_normalize_figure 传 height_mm，或回脚本改 figsize。",
+    "panel-label-style": "按期刊写法改画布上子图编号的大小写或粗细。",
     "page-width-min": "把图的宽度加到期刊的下限以上：tavotto_normalize_figure 传 width_mm，或回脚本改 figsize。",
     "raster-dpi": "导出时把 dpi 调到规范要求以上。",
     "line-width-below-min": "把数据线加粗到期刊要求的线宽以上，回脚本改。",

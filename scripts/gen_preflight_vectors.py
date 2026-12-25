@@ -446,6 +446,53 @@ def cases() -> list[dict]:
             {"name": name, "profile_id": "journal-base-v1", "journal": journal, "spec": spec}
         )
 
+    # 9g'''. 子图编号写法（ADR 0218 第 4 期）：整张画布一条；只认 `(a)` 形；只是建议的降为 suggestion
+    hard = {"severity": {"panel-label-style": "warn"}}
+    upper = {**hard, "panel_label_case": "upper"}
+    for name, journal, labels in (
+        ("journal-panel-label-case-mismatch", upper, [("(a)", True), ("(b)", True), ("(C)", True)]),
+        ("journal-panel-label-matches", upper, [("(A)", False), ("(B)", True)]),
+        (
+            "journal-panel-label-only-ours",
+            upper,
+            [("a", True), ("A)", True), ("图 (a) 说明", True)],
+        ),
+        ("journal-panel-label-unset", hard, [("(a)", False)]),
+        ("journal-panel-label-bold-only", {**hard, "panel_label_bold": True}, [("(A)", False)]),
+        ("journal-panel-label-regular", {**hard, "panel_label_bold": False}, [("(a)", True)]),
+        (
+            "journal-panel-label-advised-stays-suggestion",
+            {**hard, "panel_label_case_advised": "upper", "panel_label_bold_advised": True},
+            [("(a)", False)],
+        ),
+        (
+            "journal-panel-label-advised-miss-beside-required-match",
+            {**hard, "panel_label_case": "upper", "panel_label_bold_advised": True},
+            [("(A)", False)],
+        ),
+        (
+            "journal-panel-label-mixed-strength",
+            {**hard, "panel_label_case": "lower", "panel_label_bold_advised": True},
+            [("(A)", False)],
+        ),
+    ):
+        texts = [
+            _text(f"t{i}", 9.0, text, bold=bold, font_family="sans-serif")
+            for i, (text, bold) in enumerate(labels, 1)
+        ]
+        out.append(
+            {
+                "name": name,
+                "profile_id": "journal-base-v1",
+                "journal": journal,
+                "spec": _spec(
+                    [_panel("p1", manifest=_clean_manifest(), rect_mm=[0, 0, 80, 60])],
+                    page=(80.0, 60.0),
+                    texts=texts,
+                ),
+            }
+        )
+
     # 9h. 期刊自有栏位（Science 式 1 / 2 / 3 栏）：页宽命中任一 exact 栏位即通过，不套单栏 / 双栏
     def _col(cid: str, zh: str, en: str, w: float, qualifier: str = "exact") -> dict:
         return {"id": cid, "label": {"zh": zh, "en": en}, "width_mm": w, "qualifier": qualifier}

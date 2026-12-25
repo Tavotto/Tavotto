@@ -5685,6 +5685,9 @@ export interface SubmissionCheckCanvasText {
   /** 字体名；只有泛称（serif / sans-serif）时不给，后端按「没量到」处理 */
   family: string | null
   panel_label: boolean
+  /** 只有 Tavotto 自己的子图编号带：它写成什么、是否加粗（ADR 0218，编号写法只在本机比） */
+  label?: string
+  bold?: boolean
 }
 
 export interface SubmissionCheckRequest {
@@ -5732,7 +5735,7 @@ export interface SubmissionCheckRequirement {
   /** 文件格式的名单（不带条件的）里本应用导得出的几种；其余要求是空数组 */
   formats?: string[]
   state: SubmissionCheckState
-  per_canvas: { canvas: string; state: SubmissionCheckState; target?: SubmissionCheckTarget; /** 量到的值超过了这条上限（最大高度） */ over?: boolean; /** 量到的值小于这条下限（最小宽度） */ under?: boolean }[]
+  per_canvas: { canvas: string; state: SubmissionCheckState; target?: SubmissionCheckTarget; /** 量到的值超过了这条上限（最大高度） */ over?: boolean; /** 量到的值小于这条下限（最小宽度） */ under?: boolean; /** 子图编号写法与这条不一致 */ mismatch?: boolean }[]
 }
 
 export type SubmissionCheckFailure =

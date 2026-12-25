@@ -28,6 +28,7 @@ export const UNREGISTERED_SEVERITY: Readonly<Record<string, Severity>> = {
   'figure-font-inconsistent': 'suggestion',
   'page-height': 'suggestion',
   'page-width-min': 'suggestion',
+  'panel-label-style': 'suggestion',
 }
 
 /**
@@ -130,6 +131,11 @@ export interface PublicationProfile {
   min_raster_dpi_line_art?: number
   min_raster_dpi_photo?: number
   min_raster_dpi_combination?: number
+  /** 子图编号写法（ADR 0218）：缺席 = 没规定；只有期刊覆盖会写。必须与建议走不同键 */
+  panel_label_case?: 'lower' | 'upper' | null
+  panel_label_case_advised?: 'lower' | 'upper' | null
+  panel_label_bold?: boolean | null
+  panel_label_bold_advised?: boolean | null
   /** 导出图最小宽度（mm，ADR 0218）：缺席 / 0 = 没规定；只有期刊覆盖会写 */
   min_width_mm?: number
   /** 成图最大高度（mm，ADR 0218）：缺席 / 0 = 没规定；只有期刊覆盖会写 */
@@ -184,6 +190,10 @@ export interface JournalOverride {
   min_raster_dpi_photo?: number
   min_raster_dpi_combination?: number
   min_width_mm?: number
+  panel_label_case?: 'lower' | 'upper'
+  panel_label_case_advised?: 'lower' | 'upper'
+  panel_label_bold?: boolean
+  panel_label_bold_advised?: boolean
   max_height_mm?: number
   max_height_small_mm?: number
   max_height_large_mm?: number
@@ -415,6 +425,9 @@ const OBJECT_KEYS = [
   'severity',
   'preferred_formats',
 ] as const
+/** 子图编号写法的键（ADR 0218 第 4 期）。后端 `profiles.PANEL_LABEL_CASE_KEYS` / `PANEL_LABEL_BOLD_KEYS`。 */
+export const PANEL_LABEL_CASE_KEYS = ['panel_label_case', 'panel_label_case_advised'] as const
+export const PANEL_LABEL_BOLD_KEYS = ['panel_label_bold', 'panel_label_bold_advised'] as const
 /** 成图最大高度（标量规则路径，ADR 0218 第 4 期）。同源对：`profiles.py` 的 `MAX_HEIGHT_KEYS`。 */
 export const MAX_HEIGHT_KEYS = ['max_height_mm', 'max_height_small_mm', 'max_height_large_mm'] as const
 /** 按图类的分辨率下限（标量规则路径，ADR 0227 §五）。同源对：`profiles.py` 的 `RASTER_DPI_KIND_KEYS`。 */
@@ -476,6 +489,12 @@ export function validateSpecShape(profile: unknown): string | null {
   }
   for (const k of [...RASTER_DPI_KIND_KEYS, ...MAX_HEIGHT_KEYS, 'min_width_mm'] as const) {
     if (p[k] != null && !isNumber(p[k])) return `${k} 必须是数字或缺席`
+  }
+  for (const k of PANEL_LABEL_CASE_KEYS) {
+    if (p[k] != null && p[k] !== 'lower' && p[k] !== 'upper') return `${k} 必须是 lower / upper 或缺席`
+  }
+  for (const k of PANEL_LABEL_BOLD_KEYS) {
+    if (p[k] != null && typeof p[k] !== 'boolean') return `${k} 必须是布尔值或缺席`
   }
   const fmts = p.preferred_formats as Record<string, unknown>
   for (const k of ['vector', 'raster', 'export_default']) {

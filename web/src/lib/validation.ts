@@ -146,6 +146,7 @@ const RULES: Record<
 > = {
   'page-width': { category: 'layout', domain: 'spec', context: 'document', fix: 'user_choice' },
   'page-width-min': { category: 'layout', domain: 'spec', context: 'document', fix: 'none' },
+  'panel-label-style': { category: 'text', domain: 'spec', context: 'document', fix: 'safe_auto' },
   'page-height': { category: 'layout', domain: 'spec', context: 'document', fix: 'none' },
   'page-aspect': { category: 'layout', domain: 'spec', context: 'document', fix: 'none' },
   'missing-asset': { category: 'file', domain: 'spec', context: 'document', fix: 'none' },

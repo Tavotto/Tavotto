@@ -800,3 +800,103 @@ def test_wording_that_is_not_a_file_floor_is_left_alone(quote):
 def test_ordinary_minimum_width_wording_still_folds(quote):
     fact = {"subject": "width", "relation": "gte", "unit": "mm", "value": 90, "quote": quote}
     assert fold_mod.width_floor_mm(fact) == 90
+
+
+# ---------- 子图编号写法（ADR 0218 第 4 期 panel_label_style） ----------
+
+#: 归一的结论由人读句子填写（不由实现生成）
+LABEL_READINGS = json.loads(
+    (Path(__file__).parent / "golden" / "panel_label_readings.json").read_text(encoding="utf-8")
+)["cases"]
+
+
+@pytest.mark.parametrize("case", LABEL_READINGS, ids=lambda c: c["id"])
+def test_panel_label_readings(case):
+    got = {}
+    for sentence in fold_mod._label_sentences(case["sentence"]):
+        got.update(fold_mod.panel_label_reading(sentence))
+    assert got == case["expected"]
+
+
+def _label_fact(fid, quote, strength="required", **extra):
+    return {
+        "id": fid,
+        "origin": "journal",
+        "subject": "figure_guidance_text",
+        "relation": "text",
+        "value": quote,
+        "quote": quote,
+        "strength": strength,
+        "stage": "unknown",
+        **extra,
+    }
+
+
+def _label_values(*facts):
+    return {path: value for path, _, value in fold_mod.panel_label_rules(list(facts))}
+
+
+CAPITALS = "Label each panel with capital letters."
+
+
+def test_label_strength_picks_the_path_and_a_requirement_wins_over_advice():
+    assert _label_values(_label_fact("a", CAPITALS)) == {"panel_label_case": "upper"}
+    assert _label_values(_label_fact("a", CAPITALS, "recommended")) == {
+        "panel_label_case_advised": "upper"
+    }
+    assert _label_values(
+        _label_fact("a", CAPITALS, "recommended"), _label_fact("b", CAPITALS, "unspecified")
+    ) == {"panel_label_case": "upper"}
+    assert _label_values(
+        _label_fact("a", "We recommend that panels be labelled with capital letters.")
+    ) == {"panel_label_case_advised": "upper"}
+
+
+@pytest.mark.parametrize("strength", ["permitted", "example", "typical"])
+def test_label_wording_that_is_not_a_requirement_is_ignored(strength):
+    assert _label_values(_label_fact("a", CAPITALS, strength)) == {}
+
+
+def test_two_different_label_cases_drop_only_that_item():
+    assert _label_values(
+        _label_fact("a", CAPITALS),
+        _label_fact("b", "Panels must be labelled with lowercase bold letters."),
+    ) == {"panel_label_bold": True}
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"condition_text": "figures of 3 or more panels"},
+        {"condition_text": "lettering in figures (axes, conditions)"},
+        {"condition_text": "except for panel labels"},
+        {"conditions": {"artifact_type": "graphical abstract"}},
+        {"conditions": {"column": "double"}},
+    ],
+)
+def test_conditional_label_wording_is_not_judged(extra):
+    assert _label_values(_label_fact("a", CAPITALS, **extra)) == {}
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"condition_text": "multi-part figures"},
+        {"conditions": {"text_role": "panel_label"}},
+        {"conditions": {"artifact_type": "Composite figures"}},
+    ],
+)
+def test_conditions_that_only_name_the_panels_still_count(extra):
+    assert _label_values(_label_fact("a", CAPITALS, **extra)) == {"panel_label_case": "upper"}
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "Composite figures must be submitted as separate panels without embedded labels.",
+        "Panels should not be labelled within the figure file.",
+        "Figure parts should not have figure numbers or letters embedded in the photographs.",
+    ],
+)
+def test_a_journal_that_wants_no_embedded_labels_is_not_judged_at_all(quote):
+    assert _label_values(_label_fact("a", CAPITALS), _label_fact("b", quote)) == {}

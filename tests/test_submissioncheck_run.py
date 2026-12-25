@@ -952,3 +952,36 @@ def test_interval_is_judged_on_its_own_single_row(width, state, under):
     assert (row["value"]["lower"], row["value"]["upper"]) == (80, 180)
     assert (row["source_state"], row["state"]) == ("preflight", state)
     assert any(pc.get("under") for pc in row["per_canvas"]) is under
+
+
+# ---------- 子图编号写法（ADR 0218 第 4 期）：开源侧自己看，从不说「符合」 ----------
+
+
+@pytest.mark.parametrize(
+    ("label", "mismatch"), [("(a)", True), ("(A)", False)], ids=["differs", "matches"]
+)
+def test_panel_label_row_only_speaks_up_on_a_mismatch(label, mismatch):
+    from tavotto.engine import profiles
+    from test_submissioncheck import _bundle, _fact
+
+    quote = "Label each panel with capital letters."
+    fact = _fact("l", "figure_guidance_text", "text", quote, None, quote=quote)
+    solver = _solver_with(lambda p: {"ops": [], "requirements": []})
+    canvas = _canvas()
+    canvas.canvas_texts = [
+        {"size_pt": 9, "family": None, "panel_label": True, "label": label, "bold": True}
+    ]
+    out = sc.run(
+        [canvas],
+        journal_id="only-in-v2",
+        profile=profiles.load("journal-base-v1", journal={"panel_label_case": "upper"}),
+        bundle=_bundle(fact),
+        solver=solver,
+    )
+    [row] = out["requirements"]
+    assert row["source_state"] == "confirm" and row["state"] == "confirm"
+    assert row["per_canvas"] == (
+        [{"canvas": "L1", "state": "confirm", "mismatch": True}] if mismatch else []
+    )
+    # 写法与编号内容只在开源侧用，不发给组件
+    assert "label" not in solver.seen["payload"]["canvases"][0]["texts"][-1]

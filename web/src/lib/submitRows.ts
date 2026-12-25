@@ -139,9 +139,9 @@ export function rowResult(
   if (done === 'acked') return st('result.acked')
   const per = r.per_canvas.filter((pc) => pc.state !== 'not_applicable')
   const kinds = new Set(per.map((pc) => pc.state))
-  const out = per.filter((pc) => pc.over || pc.under)
+  const out = per.filter((pc) => pc.over || pc.under || pc.mismatch)
   if (out.length) {
-    const word = st(out[0].under ? 'result.under' : 'result.over')
+    const word = st(out[0].mismatch ? 'result.labelMismatch' : out[0].under ? 'result.under' : 'result.over')
     const figs = out.map((pc) => figNo?.get(pc.canvas)).filter((n): n is number => n !== undefined)
     return figNo && figNo.size > 1 && figs.length
       ? st('result.figs', { figs: figs.sort((a, b) => a - b).join(st('figSep')), state: word })

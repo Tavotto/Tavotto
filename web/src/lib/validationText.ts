@@ -116,6 +116,7 @@ const VALUES: Record<
   'raster-dpi-kind-hint': { current: 'dpi', expected: 'min', unit: 'ppi', cmp: 'atLeast' },
   'page-width': { current: 'actual', expected: 'want', unit: 'mm' },
   'page-width-min': { current: 'actual', expected: 'min', unit: 'mm' },
+  'panel-label-style': { current: 'current', expected: 'want' },
   'page-height': { current: 'actual', expected: 'max', unit: 'mm' },
   'page-aspect': { current: 'ratio', expected: 'allowed' },
   'font-family-substituted': { current: 'family', expected: 'want' },

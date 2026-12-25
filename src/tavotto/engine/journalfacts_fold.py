@@ -54,6 +54,9 @@ from .check_catalog import (
     V2_KIND_FOLD_SUBJECT,
     V2_KIND_FOLD_UNIT,
     V2_LISTABLE,
+    V2_PANEL_LABEL_PATHS,
+    V2_PANEL_LABEL_QUALIFIER,
+    V2_PANEL_LABEL_SUBJECTS,
     V2_PRESCRIPTIVE,
     V2_STAGE,
     V2_WIDTH_MIN_FOLD_CONDITION_KEY,
@@ -445,6 +448,237 @@ def _confirm_item(bundle: dict, fact: dict, *, lower_bound: Any = None) -> dict:
     }
 
 
+# ------------------------------ 子图编号写法（ADR 0218 第 4 期 panel_label_style） ------------------------------
+# 数据里只有原句，这里按句归一出两样：大小写与是否加粗。宁可认不出：只认「分图 / panel + 标注」的句子里明说的写法，
+# 说得不止一种、自相矛盾、许可式、引用写法、要求不嵌编号的一律丢弃。新句式要加用例（`tests/test_journalfacts_fold.py`）。
+
+#: 句子里在说分图
+_LABEL_PANEL = re.compile(
+    r"\bpanel(?:s|led|ed)?\b|\bsub-?(?:figures?|panels?|plots?)\b|\bmulti-?(?:part|panel)(?:ed)?\b|\bcomposite\b"
+    r"|\bpart (?:figures?|labels?|letter(?:s|ing)?)\b|\b(?:figure|image|illustration)s? parts?\b"
+    r"|\b(?:figures?|illustrations?|images?) (?:with|containing|consisting of|divided into) [\w ]{0,20}?parts?\b"
+    r"|\bparts? (?:of|in|within) (?:a |the |each |any )?(?:(?:single|multi-?part|composite) )?(?:figures?|illustrations?|images?)\b"
+    r"|分图|子图|小图|组图|拼图|分部图",
+    re.I,
+)
+#: 句子里在说标注
+_LABEL_VERB = re.compile(
+    r"label|letter|identif|denot|designat|\bmark|indicat|\btag|distinguish|标|编号|序号|字母|注明|表示",
+    re.I,
+)
+#: 正文怎样引用分图，不是图上怎么标
+_LABEL_CITATION = re.compile(
+    r"\b(?:in (?:the )?(?:main |body |manuscript )?text|cit(?:e|ed|es|ing|ation)|refer(?:s|red|ring)? to|referenced|mention)"
+    r"|正文|引用|文中",
+    re.I,
+)
+#: 许可式：不是要求
+_LABEL_PERMISSIVE = re.compile(
+    r"\b(?:may|can|could|might)\b(?! ?not\b)|\boptional|\beither\b|\bacceptable\b|\balso accept|可以|亦可|也可|均可",
+    re.I,
+)
+#: 举例 / 解释（i.e.）：它后面的列举不算要求
+_LABEL_EXAMPLE = re.compile(
+    r"\be\.?\s?g\b|\bi\.\s?e\b|\bfor (?:example|instance)\b|\bsuch as\b|例如|比如|譬如|列如|(?<![假正例比])如(?![下上])",
+    re.I,
+)
+#: 括号里的举例：里面写的粗体只是例子
+_EXAMPLE_PARENTHESIS = re.compile(r"\([^()]*\be\.?\s?g\b[^()]*\)", re.I)
+_LABEL_ADVICE = re.compile(r"\b(?:recommend|prefer|ideally|encourag|suggest)|建议|宜|最好", re.I)
+_LOWER_WORD = re.compile(r"lower[- ]?case|\bsmall(?:er)? (?:[a-z]+ )?letters?\b|小写", re.I)
+_UPPER_WORD = re.compile(
+    r"upper[- ]?case|\bcapital(?:s\b| (?:[a-z]+ )?letters?\b|[- ]case)|大写", re.I
+)
+_CASE_MOD = r"(?:(?:bold|bold-?faced?|italic|roman|upright|english|latin|alphabetic(?:al)?|single)\b[ ,-]*){0,3}"
+_CASE_NOUN = r"(?:letter(?:s|ing|ed)?\b|alphabet\w*|characters?\b|labels?\b|\(?[a-c]\)?(?![a-z]))"
+_CASE_WORDS = {
+    case: re.compile(
+        rf"(?:{word})[ ,-]{{0,2}}(?:d )?{_CASE_MOD}{_CASE_NOUN}"
+        rf"|(?:letter(?:s|ed|ing)?|label(?:s|l?ed|l?ing)?)\b[^.,:]{{0,20}}?\bin (?:{_CASE_MOD})(?:{bare})\b"
+        rf"|(?:{zh})[^，,：:]{{0,10}}?字母|字母[^，,：:]{{0,6}}?(?:{zh})",
+        re.I,
+    )
+    for case, word, bare, zh in (
+        ("lower", r"lower[- ]?case|\bsmall", r"lower[- ]?case", "小写"),
+        ("upper", r"upper[- ]?case|\bcapital", r"upper[- ]?case|capitals", "大写"),
+    )
+}
+#: 这句还在说别的字（坐标轴、首字母大写）：大小写认不出归谁
+_CASE_ELSEWHERE = re.compile(
+    r"\bax[ie]s\b|\bfirst (?:letter|word)|\binitial\b|\bsentence case\b|首字母|坐标",
+    re.I,
+)
+_CASE_NEGATED = re.compile(
+    r"\b(?:not|never|avoid|rather than|instead of)\b[^.,;]{0,25}?(?:lower|upper|capital|small)|(?:不要|不用|不得|避免)[^，,]{0,6}?[大小]写",
+    re.I,
+)
+#: 列举：`(a), (b)` / `A, B, C` / `a and b`
+_LABEL_LIST = re.compile(
+    r"(?<![A-Za-z0-9])[(\[]?([aA])[)\]]?(?: ?[,、;/&-] ?| and | or |…|\.{2,}| (?=[(\[]))+[(\[]?([bB])(?![A-Za-z0-9])"
+)
+#: 列举直接接在「标成 / 用…标」后面，才按它认大小写
+_LIST_LEAD = re.compile(
+    r"(?:\b(?:label(?:s|l?ed|l?ing)?|letter(?:s|ed|ing)?|identif(?:y|ied)|designated?|marked|denoted?|indicated?)"
+    r"(?: (?:as|with|by|using|in))?(?: (?:the )?letters?)?(?: in order)?"
+    r"|(?:用|以|按|依次|标为|标注为?|标明|编号为?|字母))\s*[:：]?\s*$",
+    re.I,
+)
+_BOLD_WORD = r"(?:bold(?:-?faced?)?\b|boldface\b)"
+_BOLD_NEGATED = re.compile(
+    rf"\b(?:not|no|without|avoid|never)\b(?: (?:be|use|using|in|a|the))* {_BOLD_WORD}|non-?bold|unbolded|(?:不要|不用|不得|避免|不)加粗",
+    re.I,
+)
+_BOLD_NEAR = re.compile(
+    rf"{_BOLD_WORD}[ ,-]*(?:(?:lower[- ]?case|upper[- ]?case|capital|small|roman|upright|sans[- ]serif|arial|helvetica|\d+(?:\.\d+)? ?[- ]?(?:pt|point)s?)[ ,-]*){{0,4}}"
+    r"(?:letter(?:s|ing)?\b|labels?\b|capitals?\b|characters?\b|type\b|font\b|\(?[a-cA-C]\b)"
+    r"|(?:letter(?:s|ed|ing)?|label(?:s|l?ed|l?ing)?)\b[^.,:]{0,40}?\bin (?:a )?(?:\d+[- ]?(?:pt|point) )?(?:(?:lower[- ]?case|upper[- ]?case|capital|roman) )?"
+    rf"{_BOLD_WORD}"
+    r"|(?:粗体|黑体|加粗)[^，,：:]{0,6}?(?:字母|编号|序号|分图号)|(?:字母|编号|序号|分图号|分图)[^，,：:]{0,10}?(?:粗体|黑体|加粗)",
+    re.I,
+)
+_BOLD_OPEN = re.compile(rf"{_BOLD_WORD} or |\bor (?:in )?{_BOLD_WORD}|粗体或|或粗体", re.I)
+#: 整刊要求编号不嵌在图里：写法一概不判
+_NO_EMBEDDED_LABELS = re.compile(
+    r"without (?:embedded |any |the )?(?:panel |part )?(?:labels?|letters?|lettering)\b"
+    r"|(?:should|must) not (?:be )?(?:labell?ed|lettered) (?:with)?in"
+    r"|should not have [^.]{0,40}?(?:letters|labels) embedded"
+    r"|(?:do not|don't|not to) (?:include|add|embed|insert|put|place) [^.]{0,30}?(?:panel|part) (?:labels?|letters?|lettering)",
+    re.I,
+)
+_LABEL_CONDITION = re.compile(r"panel|part|sub-?figure|composite|分图|子图", re.I)
+_LABEL_CONDITION_OTHER = re.compile(r"except|other|unless|only|\d", re.I)
+_LABEL_ARTIFACT = re.compile(
+    r"^(?:multi-?panel(?:led|ed)?|multi-?part|composite|compound) figures?$|^分图$", re.I
+)
+
+
+def _label_sentences(quote: str) -> list[str]:
+    text = quote.replace("（", "(").replace("）", ")")
+    text = re.sub(
+        r"\b(e\.\s?g|i\.\s?e|etc|eg|ie|Figs?|pts?|approx)\.",
+        lambda m: m.group(1) + "·",
+        text,
+        flags=re.I,
+    )
+    return [c.replace("·", ".") for c in re.split(r"(?<=[.!?])\s+|[;。；！？]", text) if c.strip()]
+
+
+def panel_label_reading(sentence: str) -> dict[str, str | bool | None]:
+    """一句原文说的编号写法：`case` = lower / upper，`bold` = True / False；值为 None = 说了不止一种（整刊丢掉这一项）。
+
+    认不出 = 不带那个键。"""
+    s = sentence
+    if not (_LABEL_PANEL.search(s) and _LABEL_VERB.search(s)) or _LABEL_CITATION.search(s):
+        return {}
+    out: dict[str, str | bool | None] = {}
+    lower, upper = _LOWER_WORD.search(s), _UPPER_WORD.search(s)
+    lists = list(_LABEL_LIST.finditer(s))
+    if lower and upper:
+        if re.search(
+            r"\bor\b|\beither\b|或",
+            s[min(lower.start(), upper.start()) : max(lower.end(), upper.end())],
+            re.I,
+        ):
+            out["case"] = None
+    elif _LABEL_PERMISSIVE.search(s):
+        return {}
+    elif not _CASE_ELSEWHERE.search(s) and not _CASE_NEGATED.search(s):
+        if lower or upper:
+            case = "lower" if lower else "upper"
+            if any(m.group(1).islower() != (case == "lower") for m in lists):
+                out["case"] = None  # 文字说法与列举自相矛盾
+            elif _CASE_WORDS[case].search(s):
+                out["case"] = case
+        else:
+            example = _LABEL_EXAMPLE.search(s)
+            found = {
+                "lower" if m.group(1) == "a" else "upper"
+                for m in lists
+                if m.group(1).islower() == m.group(2).islower()
+                and _LIST_LEAD.search(s[: m.start()])
+                and not (example and example.start() < m.start())
+            }
+            if found:
+                out["case"] = found.pop() if len(found) == 1 else None
+    if _LABEL_PERMISSIVE.search(s):
+        return out
+    s = _EXAMPLE_PARENTHESIS.sub("", s)
+    if _BOLD_NEGATED.search(s):
+        out["bold"] = False
+    elif _BOLD_OPEN.search(s):
+        out["bold"] = None
+    elif _BOLD_NEAR.search(s):
+        out["bold"] = True
+    return out
+
+
+def _label_scope(fact: dict) -> bool:
+    """这条事实的条件是不是只在说「分图 / 分图编号」。别的条件一律不判。"""
+    text = fact.get("condition_text")
+    if text and (not _LABEL_CONDITION.search(text) or _LABEL_CONDITION_OTHER.search(text)):
+        return False
+    for key, value in (fact.get("conditions") or {}).items():
+        if not isinstance(value, str):
+            return False
+        if key == "text_role" and (value == "panel_label" or _LABEL_CONDITION.search(value)):
+            continue
+        if key == "artifact_type" and _LABEL_ARTIFACT.search(value):
+            continue
+        return False
+    return True
+
+
+#: 规则路径 → 它说的是哪一样（`case` / `bold`）
+PANEL_LABEL_RULE_KEYS = {
+    path: key for key, paths in V2_PANEL_LABEL_PATHS.items() for path in paths.values()
+}
+
+
+def panel_label_rules(facts: list[dict]) -> list[tuple[str, dict, str | bool]]:
+    """一本刊的子图编号写法 → `[(规则路径, 出处事实, 值)]`；必须 / 未说明与建议 / 偏好走不同路径。"""
+    own = [f for f in facts if f.get("origin") in ("journal", "publisher")]
+    for fact in own:
+        if (
+            fact.get("strength") in _FORMAT_UNLISTED_STRENGTHS
+            or fact.get("strength") == "permitted"
+        ):
+            continue
+        for sentence in _label_sentences(str(fact.get("quote") or "")):
+            if _LABEL_PANEL.search(sentence) and _NO_EMBEDDED_LABELS.search(sentence):
+                return []
+    seen: dict[str, list[tuple[bool, dict, str | bool | None]]] = {}
+    for fact in own:
+        if (
+            fact.get("subject") not in V2_PANEL_LABEL_SUBJECTS
+            or fact.get("strength") not in LISTABLE
+            or fact.get("stage") not in _STAGE
+            or not _label_scope(fact)
+        ):
+            continue
+        for sentence in _label_sentences(str(fact.get("quote") or "")):
+            advised = fact["strength"] in HEIGHT_ADVISED_STRENGTHS or bool(
+                _LABEL_ADVICE.search(sentence)
+            )
+            for key, value in panel_label_reading(sentence).items():
+                seen.setdefault(key, []).append((advised, fact, value))
+    out = []
+    for key, paths in V2_PANEL_LABEL_PATHS.items():
+        items = seen.get(key) or []
+        values = {value for _, _, value in items}
+        if len(values) != 1 or None in values:
+            continue
+        advised, fact, value = min(
+            items,
+            key=lambda x: (
+                x[0],
+                x[1].get("subject") != "figure_guidance_text",
+                str(x[1].get("id")),
+            ),
+        )
+        out.append((paths["advised" if advised else "required"], fact, value))
+    return out
+
+
 def fold(bundle: dict) -> dict:
     """把一份已校验的 v2 刊包折成 `{rules, sources, confirm, formats}`（见模块说明）。"""
     facts = [
@@ -531,6 +765,9 @@ def fold(bundle: dict) -> dict:
         # `fact_id` 挂在**规则**上：同一来源 + origin 下的多条事实（如分辨率与线宽）共用一个来源条目，
         # 挂在来源上会被后一条覆盖（Codex #2331）。期刊线索（ADR 0213）用 `v2:<fact id>` 指认是哪条事实
         rules[path] = {**_rule(fact, qualifier, value), "fact_id": fact["id"]}
+        sources[_source_id(fact)] = _source(bundle, fact)
+    for path, fact, value in panel_label_rules(bundle.get("facts", [])):
+        rules[path] = {**_rule(fact, V2_PANEL_LABEL_QUALIFIER, value), "fact_id": fact["id"]}
         sources[_source_id(fact)] = _source(bundle, fact)
     return {
         "rules": rules,
