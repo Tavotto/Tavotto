@@ -5380,8 +5380,14 @@ class WorkerdWorker:
                     raise self._to_worker_error(exc) from exc
                 if exc.code == "unknown_session" and attempt == 0:
                     LOG.warning("workerd 会话已失效，重开: %s", self.script_name)
+                    used = getattr(self, "replica", None)
                     _discard_replica(self)  # 旧进程用过的那份不能接着用
                     _open_replica(self)
+                    if used is not None and "input_declaration" in payload:
+                        declared = used.map_back(payload["input_declaration"])
+                        if self.replica is not None:
+                            declared = self.replica.input_declaration(declared)
+                        payload = {**payload, "input_declaration": declared}
                     self._open()
                     continue
                 raise self._to_worker_error(exc, is_build=op == "build") from exc
