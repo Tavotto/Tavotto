@@ -20,6 +20,7 @@ from . import (
     ai_data_aichoice as choice_mod,
     ai_data_figure as adf,
     ai_data_recipe as recipe_mod,
+    ai_data_signif as signif_mod,
     ai_structured,
     palettecolor,
     referenceimage,
@@ -299,6 +300,11 @@ def _keeps(rec: recipe_mod.FigureRecipe, splits: frozenset[str]) -> bool:
     return rec.family not in _PLAIN or splits <= {rec.x, rec.group, rec.facet}
 
 
+def _columns(rec: recipe_mod.FigureRecipe) -> frozenset[str]:
+    """这张图画着哪几列。"""
+    return frozenset((rec.x, rec.group, rec.facet, rec.color, *rec.y, *(rec.stack or ()))) - {None}
+
+
 def _redrawn(code: str, items, ok) -> recipe_mod.Candidate | None:
     plan = _REDRAWN.get(code)
     if plan is None:
@@ -393,11 +399,11 @@ def _in_order(rec: recipe_mod.FigureRecipe, values: adf.DataSummary | None) -> b
 
 
 def _as_looked(
-    rec: recipe_mod.FigureRecipe, look: Look, error_free: bool, ok, linear, ordered, marked
+    rec: recipe_mod.FigureRecipe, look: Look, error_free: bool, ok, linear, ordered, logged
 ):
     """首选图照参考图的细节改：每一处单独试，过不了校验就不改、记进没做到的。
     `linear` = 用户自己改成线性刻度的轴（`x` / `y`），参考图不再改回去；`ordered(rec)` = 类别横轴自己有先后，不按数值重排；
-    `marked` = 用户填了显著性标注：横向图与按数值排的图画不了标注，这两处不改。"""
+    `logged` = 没有参考图时的（横轴, 纵轴）是不是对数。"""
     unmet: list[str] = []
 
     def attempt(name: str, changed) -> None:
@@ -446,13 +452,14 @@ def _as_looked(
     # 规则或用户定的对数轴不因为参考图没有就取消；两根轴各试各的，一根不行不连累另一根
     for axis, name in enumerate(("log_x", "log_y")):
         logs = list(_LOGS[rec.scale])
-        if getattr(look, name) and not logs[axis] and "xy"[axis] not in linear:
+        want = getattr(look, name) or (logged[axis] and rec.family in ("relationship", "trend"))
+        if want and not logs[axis] and "xy"[axis] not in linear:
             logs[axis] = True
             attempt(name, replace(rec, scale=_SCALES[tuple(logs)]))
     if look.sorted and rec.family == "comparison" and rec.order == "as_given":
-        attempt("sorted", None if marked or ordered(rec) else replace(rec, order="value_desc"))
+        attempt("sorted", None if ordered(rec) else replace(rec, order="value_desc"))
     if look.horizontal and rec.orient != "h" and rec.special is None and look.chart != "forest":
-        attempt("horizontal", None if marked else replace(rec, orient="h"))
+        attempt("horizontal", replace(rec, orient="h"))
     return rec, unmet
 
 
@@ -465,18 +472,34 @@ def apply(
     base_palette: tuple[str, ...],
     error_asked: bool = False,
     linear: frozenset[str] = frozenset(),
-    marked: bool = False,
+    signif: dict | None = None,
+    named: frozenset[str] = frozenset(),
 ) -> tuple[recipe_mod.Candidates, dict]:
     """把同种画法提到第一张并照参考图的细节改，其余备选留着；全部备选换上参考图的配色。
     返回 `(备选, {matched, unmet, known, colors})`：`matched` = 首选就是参考图那种；`unmet` = 没做到的几处（`UNMET` 里的码）；
     `known` = 认得参考图是哪种图；`colors` = 用了它的配色。
     备选只会从这张表画得成的里面来：每一处改动都过 `validate_recipe`。`error_asked` = 用户自己点过误差线画哪一种；`linear` = 用户自己改成线性刻度的轴；
-    `marked` = 用户填了显著性标注，不能因为参考图而丢。"""
+    `signif` = 用户填的显著性标注（`answers.signif`）：没有参考图时标得上的，用了参考图也要一处不少，否则不用那种画法；
+    `named` = 用户亲手选的列，原来画着的一列都不能少。"""
     items = list(cands.items)
     splits = _splits(items)
 
+    def placed(rec) -> frozenset:
+        """用户填的标注里这张图标得上的几处：与真正画上去的走同一个函数，不另列哪些画法能标。"""
+        if signif is None or values is None:
+            return frozenset()
+        at = recipe_mod.signif_positions(values, rec)
+        return frozenset(signif_mod.marked(rec, signif, at).signif)
+
+    asked = max((placed(c.recipe) for c in items), key=len, default=frozenset())
+    logged = _LOGS[items[0].recipe.scale] if items else (False, False)
+    picked = named & _columns(items[0].recipe) if items else frozenset()
+
+    def keeps(rec) -> bool:
+        return _keeps(rec, splits) and asked <= placed(rec) and picked <= _columns(rec)
+
     def ok(rec) -> bool:
-        return _keeps(rec, splits) and not recipe_mod.validate_recipe(
+        return keeps(rec) and not recipe_mod.validate_recipe(
             profile, rec, confirmed=cands.confirmed, values=values
         )
 
@@ -484,18 +507,21 @@ def apply(
     colors = usable_palette(look.colors, base_palette) if look.codes else ()
     hit = None
     for code in look.codes:  # 前面的更像：现成的没有就试着换画法，再不行才看下一种
-        hit = next(
-            (c for c in items if c.code == code and _keeps(c.recipe, splits)), None
-        ) or _redrawn(code, items, ok)
+        hit = next((c for c in items if c.code == code and keeps(c.recipe)), None) or _redrawn(
+            code, items, ok
+        )
         if hit is not None:
             break
     unmet: list[str] = ["chart"] if hit is None else []
     if hit is not None:
         rec, more = _as_looked(
-            hit.recipe, look, not error_asked, ok, linear, lambda r: _in_order(r, values), marked
+            hit.recipe, look, not error_asked, ok, linear, lambda r: _in_order(r, values), logged
         )
         unmet += more
-
+        # 总核对：上面每一处改动都该过 `ok`；以后新加的改动漏了，也不许丢用户的标注、分组或亲手选的列
+        if not keeps(rec):
+            hit, unmet = None, ["chart"]
+    if hit is not None:
         # 去掉同一个指标的同一种画法；别的指标的那一张留着。按 id 记的候选标记随 `replace` 走
         def same(c) -> bool:
             return all(getattr(c.recipe, k) == getattr(hit.recipe, k) for k in ("y", "stack")) and (

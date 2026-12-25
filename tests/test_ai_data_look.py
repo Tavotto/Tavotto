@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -474,3 +475,67 @@ def test_the_users_significance_marks_survive_the_reference(tmp_path):
     ).is_file()
     _res, rec = _with_answers(tmp_path, _levels("ABC"), look=look)  # 没填标注：照参考图排
     assert rec.order == "value_desc"
+
+
+MARKS = {
+    "as": "p",
+    "pairs": [
+        {"a": ["A", ""], "b": ["C", ""], "p": "0.012"},
+        {"a": ["A", ""], "b": ["B", ""], "p": "0.2"},
+    ],
+}
+
+
+@pytest.mark.parametrize("chart", sorted(look_mod.CHARTS))
+def test_no_reference_chart_costs_a_significance_mark(tmp_path, chart):
+    """参考图是哪一种都一样：填过的标注一处不少；画不了标注的画法（如累积分布）就不用，并说明没采用。"""
+    text = _levels("ABC")
+    _res, plain = _with_answers(tmp_path, text, signif=MARKS)
+    assert len(plain.signif) == 2
+    look = {"chart": chart, "sorted": True, "horizontal": True, "colors": ["#c03050", "#2060a0"]}
+    res, rec = _with_answers(tmp_path, text, look=look, signif=MARKS)
+    assert rec.signif == plain.signif and rec.signif_as == "p"
+    assert res["look"]["matched"] == (chart in ("points", "bar", "grouped_bar", "box", "violin"))
+    if not res["look"]["matched"]:
+        assert rec.layers == plain.layers and rec.order == plain.order
+
+
+def test_marks_filled_in_after_the_reference_all_land(tmp_path):
+    """先放参考图、再在那张图上填标注：图不变，标注全在。"""
+    look = {"chart": "box"}
+    res, before = _with_answers(tmp_path, _levels("ABC"), look=look)
+    assert res["items"][0]["signif"]["at"] == [["A", ""], ["B", ""], ["C", ""]]
+    _res, after = _with_answers(tmp_path, _levels("ABC"), look=look, signif=MARKS)
+    assert after.layers == before.layers and len(after.signif) == 2
+
+
+def test_a_later_step_that_drops_a_mark_undoes_the_reference(tmp_path, monkeypatch):
+    """总核对：以后新加的改动绕过了逐步校验，也不许丢标注。"""
+    real = look_mod._as_looked
+
+    def careless(*a, **kw):
+        rec, unmet = real(*a, **kw)
+        return replace(rec, order="value_desc"), unmet
+
+    monkeypatch.setattr(look_mod, "_as_looked", careless)
+    res, rec = _with_answers(tmp_path, _levels("ABC"), look={"chart": "box"}, signif=MARKS)
+    assert len(rec.signif) == 2 and rec.order == "as_given"
+    assert res["look"]["matched"] is False and res["look"]["unmet"] == ["chart"]
+
+
+@pytest.mark.parametrize("chart", sorted(look_mod.CHARTS))
+def test_columns_the_user_picked_stay_on_the_figure(tmp_path, chart):
+    text = _table("x,y,g", [(t * 1.3, t * 2.1 + t % 3, "uv"[t % 2]) for t in range(1, 31)])
+    picks = {"axes": "user", "x": "x", "y": "y", "group": "g"}
+    _res, rec = _with_answers(tmp_path, text, look={"chart": chart}, **picks)
+    assert {"x", "y", "g"} <= {rec.x, rec.group, rec.facet, *rec.y}
+
+
+def test_a_log_axis_is_kept_or_said_when_the_chart_changes(tmp_path):
+    """折线换成散点：原来的对数轴要么留着，要么说明没做到，不会悄悄变回线性。"""
+    _res, plain = _with_answers(tmp_path, DOSE)
+    res, rec = _with_answers(tmp_path, DOSE, look={"chart": "scatter"})
+    assert plain.scale == "log_x" and rec.family == "relationship"
+    assert rec.scale == "log_x" or "log_x" in res["look"]["unmet"]
+    res, rec = _with_answers(tmp_path, DOSE, look={"chart": "scatter"}, x_scale="linear")
+    assert rec.scale == "linear" and "log_x" not in res["look"]["unmet"]

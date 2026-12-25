@@ -1758,6 +1758,14 @@ def _with_asked_error(res: recipe_mod.Candidates, ans: dict) -> recipe_mod.Candi
     return replace(res, items=tuple(swapped))
 
 
+def _picked_columns(ans: dict) -> frozenset[str]:
+    """用户在右栏亲手选的列（`answers.axes`）；模型建议的不算。"""
+    if ans.get("axes") != "user":
+        return frozenset()
+    named = (ans.get(k) for k in ("x", "y", "group", "color"))
+    return frozenset(c for v in named for c in (v if isinstance(v, list) else [v]) if c)
+
+
 def _as_asked(res: recipe_mod.Candidates, ans: dict, hint: str, profile, values):
     """按用户点选（与那句话里明说的）调整一批备选：误差线种类、看图目的的顺序、热图优先、参考图的画法。返回 `(备选, 看图目的, 参考图做到了什么)`。
     推荐那一批与另一种理解那一批走同一份：点小图换过去时回答原样带着，换出来的推荐就得是小图上那一张。"""
@@ -1782,7 +1790,8 @@ def _as_asked(res: recipe_mod.Candidates, ans: dict, hint: str, profile, values)
             base_palette=tpl.PALETTE,
             error_asked=ans.get("error") in ERROR_SUMMARY,
             linear=frozenset(a for a in "xy" if ans.get(f"{a}_scale") == "linear"),
-            marked=bool(ans.get("signif")),
+            signif=ans.get("signif"),
+            named=_picked_columns(ans),
         )
         res = _with_asked_error(res, ans)  # 参考图换画法时图层是新写的：用户点的那一种再套一遍
         if purpose.source == "user" and looked["matched"]:
