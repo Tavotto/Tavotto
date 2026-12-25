@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import os
 import time
 
 import pytest
 
-from tavotto.engine import projectcopy, projectreplica as pr
+from tavotto.engine import figcapture, projectcopy, projectreplica as pr
 
 
 @pytest.fixture
@@ -256,3 +257,18 @@ def test_change_times_are_read_from_a_directory_listing():
 
     raw = row("数据.csv", 77, 128) + row("b", 88, 0)
     assert winchangetime.parse(raw + b"\0" * 50) == {"数据.csv": 77, "b": 88}
+
+
+def test_a_reused_copy_never_keeps_the_last_runs_file_list(project):
+    """复用的副本要按这一次的原文件重写登记；沿用上次的，会把已经变过的文件当成没变。"""
+    first = pr.create(project)
+    listed = first.root.parent / figcapture.COPY_BASELINE_FILE
+    before = json.loads(listed.read_text(encoding="utf-8"))
+    pr.release(first)
+    (project / "added.csv").write_text("x", encoding="utf-8")
+    again = pr.create(project)
+    assert again.root == first.root
+    after = json.loads(listed.read_text(encoding="utf-8"))
+    assert "added.csv" not in before and "added.csv" in after
+    st = os.stat(project / "added.csv")
+    assert after["added.csv"] == [st.st_size, st.st_mtime_ns]
