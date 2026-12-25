@@ -35,3 +35,20 @@ def test_unfilled_3d_floor_adds_no_edges_and_bars_keep_their_pen(project):
     scene = _render(client, page["chart"], page["overrides"], file=asset)
     # Only the box frame may close the front faces; the floor has no fill.
     assert "stroke: #666666" not in scene["svg"]
+
+
+def test_category_polar_page_draws_only_the_marks_origin_draws():
+    _, chart, patches, _ = originchart.import_page(
+        (FIXTURES / "RadialBub.opju").read_bytes(),
+        {"tavotto": "t", "matplotlib": "t", "numpy": "t"},
+        page="Graph1",
+    )
+    edits = {(p["gid"], p["prop"]): p["value"] for p in patches}
+    assert edits["axes_0.legend", "frameon"] is False
+    # The layer scale applies to the angular names and their marks.
+    assert edits["axes_0.xticks", "fontsize"] == 13.86
+    axis = chart["model"]["axes"][0]
+    assert axis["polar"]["rim_color"] == "#000000"
+    marks = axis["tick_marks"]
+    assert (marks["x_major"]["length"], marks["x_minor"]["length"]) == (6.16, 3.08)
+    assert marks["x_major"]["direction"] == "in"

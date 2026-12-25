@@ -431,9 +431,13 @@ class WorksheetPolarAxes(PolarAxes):
                 tick.set_pad(0.75 * tick.tick2line.get_markersize() - 7)
                 continue
             if self._worksheet_categories:
-                tick._set_labelrotation(math.degrees(loc))
+                # Spoke names run outwards, turned over on the left half so
+                # none of them reads upside down.
+                angle = (math.degrees(loc) + 180) % 360 - 180
+                left = abs(angle) > 90 + 1e-8
+                tick._set_labelrotation(angle + 180 if left else angle)
                 tick.label1.set_rotation_mode("anchor")
-                tick.label1.set_ha("left")
+                tick.label1.set_ha("right" if left else "left")
                 tick.label1.set_va("center")
                 continue
             x, y = math.cos(loc), math.sin(loc)
@@ -606,7 +610,11 @@ def configure(ax, policy, columns, inner_axis=None):
         step = policy["radial_step"]
         ax.yaxis.set_major_locator(_IncludeOrigin(_CategoryRings(step)))
         ax.yaxis.set_minor_locator(_CategoryRings(step, minor=True))
-        ax.spines["inner"].set_visible(False)
+        # PolarAxes.draw turns an inner spine back on above a positive lower
+        # radius, and Origin draws no circle round the hole.
+        del ax.spines["inner"]
+        if "rim_color" in policy:
+            ax.spines["polar"].set_edgecolor(policy["rim_color"])
         ax.tick_params(axis="y", labelleft=False, labelright=False, length=0)
 
         def follow_range(owner):
