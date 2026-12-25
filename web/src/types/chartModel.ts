@@ -144,6 +144,7 @@ export interface ChartAxes {
       z_grid_faces?: ('xz' | 'yz')[]
       axis_edges?: ['back' | 'front', 'back' | 'front' | 0 | 1][]
       depth_labels?: boolean
+      front_ticks?: { length: number; clearance: number }
       marker_scale?: number
       clip_margin?: number
       clip_volume?: [[number, number], [number, number], [number, number]]
@@ -954,6 +955,9 @@ export function validateChartModel(model: unknown): ChartVerdict {
             !Array.isArray(pair) || pair.length !== 2 || !['front', 'back'].includes(pair[0])
             || (pair[1] !== 'front' && pair[1] !== 'back' && !(camera.spatial_ticks?.edges && (pair[1] === 0 || pair[1] === 1))))))
           || ('depth_labels' in camera && typeof camera.depth_labels !== 'boolean')
+          || ('front_ticks' in camera && (camera.depth_labels !== false
+            || !keysAllowed(camera.front_ticks, ['length', 'clearance'])
+            || ![camera.front_ticks?.length, camera.front_ticks?.clearance].every(v => isFiniteNumber(v) && v > 0)))
           || ('marker_scale' in camera && (!('clip_volume' in camera) || !isFiniteNumber(camera.marker_scale) || camera.marker_scale <= 0))
           || ('clip_volume' in camera && (!Array.isArray(camera.clip_volume) || camera.clip_volume.length !== 3
             || !camera.clip_volume.every(v => Array.isArray(v) && v.length === 2 && v.every(isFiniteNumber) && v[0] < v[1])))

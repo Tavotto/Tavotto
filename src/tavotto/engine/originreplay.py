@@ -32,6 +32,16 @@ def drawn_like(chart, like):
     """按 ``like`` 那份归档的画法重读来源，否则重画结果对不上，旧图就写不回去了。"""
     model = chart["model"]
     model = {k: v for k, v in model.items() if k not in DRAWING_KEYS or k in like}
+    stored_axes = {a["id"]: a for a in like["axes"]}
+    model["axes"] = [dict(a) for a in model["axes"]]
+    for axis in model["axes"]:
+        projection = axis.get("depth_projection", {})
+        stored = stored_axes.get(axis["id"], {}).get("depth_projection", {})
+        if "front_ticks" in projection.get("camera", {}) and "front_ticks" not in stored.get(
+            "camera", {}
+        ):
+            camera = {k: v for k, v in projection["camera"].items() if k != "front_ticks"}
+            axis["depth_projection"] = {**projection, "camera": camera}
     if "long_minus" not in like:
         # 那时曲面、环形色标的负号不跟页面开关走：按归档自己存的写法。
         model["series"] = copy.deepcopy(model["series"])
@@ -87,6 +97,7 @@ class ReadOptions(_Standalone):
     native_worksheet_titles: bool = True
     native_ternary_grid: bool = True
     native_base_ticks: bool = True
+    native_front_ticks: bool = True
     native_title_alignment: bool = True
     native_edge_lengths: bool = True
     native_mean_lines: bool = True
@@ -318,6 +329,7 @@ def _axis_options(axes, texts):
         if ax.get("depth_projection", {}).get("camera")
     ]
     return dict(
+        native_front_ticks=any("front_ticks" in camera for camera in cameras),
         # Earlier layouts omitted dormant grids; visible native lines still have to agree.
         hidden_grids="gridlines" in first,
         decimal_axes=first.get("decimal_exponents", {}),

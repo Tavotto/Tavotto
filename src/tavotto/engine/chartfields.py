@@ -406,6 +406,7 @@ ORTHOGRAPHIC_CAMERA_KEYS = (
     "clip_margin",
     "marker_scale",
     "depth_labels",
+    "front_ticks",
     "axis_edges",
     "z_grid_faces",
     "floor_axes",

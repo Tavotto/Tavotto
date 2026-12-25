@@ -4907,6 +4907,21 @@ def _projected_axes_cases(binding, bars, projected, camera):
         candidate["dataset"]["columns"]["y1"][1] = height
         candidate["data_digest"] = cm.digest_of(candidate["dataset"])
         yield _bind_on_success("spatial-independent-ordinate-" + name, candidate, verdict, binding)
+    front_cases = (
+        ("ok", False, {"length": 8, "clearance": 14}, "ok"),
+        ("zero", False, {"length": 0, "clearance": 14}, "chart_model_invalid"),
+        ("missing", False, {"length": 8}, "chart_model_invalid"),
+        ("unknown", False, {"length": 8, "clearance": 14, "x": 1}, "chart_model_invalid"),
+        ("labelled-depth", True, {"length": 8, "clearance": 14}, "chart_model_invalid"),
+    )
+    for name, depth_labels, front, verdict in front_cases:
+        candidate = copy.deepcopy(spatial)
+        candidate["axes"][0]["depth_projection"]["camera"] = {
+            **camera,
+            "depth_labels": depth_labels,
+            "front_ticks": front,
+        }
+        yield case("spatial-front-ticks-" + name, candidate, verdict, binding)
     spatial_title = dict(
         axis="y",
         sides=[0, 1],

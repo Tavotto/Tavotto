@@ -2381,6 +2381,13 @@ def _validate_camera(projection, has_volume):
         _validate_spatial_ticks(cam, projection)
     if "depth_labels" in cam and type(cam["depth_labels"]) is not bool:
         raise ChartModelError("chart_model_invalid", "invalid depth label visibility")
+    if "front_ticks" in cam:
+        front = cam["front_ticks"]
+        _keys(front, ("length", "clearance"), "front ticks")
+        if cam.get("depth_labels") is not False or any(
+            _finite(front.get(key), "front tick size") <= 0 for key in ("length", "clearance")
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid front ticks")
     if "clip_margin" in cam and (
         "clip_volume" not in cam or _finite(cam["clip_margin"], "clip margin") < 0
     ):

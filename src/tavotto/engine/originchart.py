@@ -5011,6 +5011,11 @@ def _read_layer(
         if spatial_ordinate:
             if spatial_ordinate.get("depth_labels") is False:
                 camera["camera"]["depth_labels"] = False
+                if reader.native_front_ticks and (arm := spatial_ordinate.get("tick_length")):
+                    camera["camera"]["front_ticks"] = {
+                        "length": arm,
+                        "clearance": arm * _TICK_LABEL_ARMS["outward"],
+                    }
             for tick_gid in ("axes_0.xticks", "axes_0.yticks", "axes_1.yticks"):
                 patch(tick_gid, "fontsize", spatial_ordinate["tick_size"])
             span = spatial_ordinate["span"]

@@ -122,6 +122,18 @@ def _depth_ticks(ax, scale):
     return [(value, (value - low) / (high - low)) for value in _depth_values(ax, scale)]
 
 
+def _front_label_offset(label, dim, side, front):
+    """正面坐标轴文字的偏移（磅）：纵轴数字基线在刻度下 0.30 字高，横轴数字按字格顶对齐。"""
+    from .chartmanifest import font_box
+
+    size = label.get_fontsize()
+    gap = front["clearance"]
+    if dim == "y":
+        return (gap if side else -gap), -0.30 * size
+    ascent, descent = font_box(label)
+    return 0, -(gap - (descent - (size - ascent)) + ascent)
+
+
 class SpatialAxes(Axes):
     """Use the standard view_init interface for worksheet-bound spatial planes."""
 
@@ -877,6 +889,8 @@ class SpatialGuides(Artist):
                                 gridline((side, y, front), (side, y, back), solid=True)
                     for _, x in ticks("x"):
                         gridline((x, floor, front), (x, floor, back), solid=True)
+                # 来源存了正面刻度长度时按它画：刻度与文字间距同普通直角坐标轴。
+                front_ticks = camera.get("front_ticks")
                 for dim, owner, side in (("x", ax, 0), ("y", ax, 0), ("y", right, 1)):
                     axis = getattr(owner, dim + "axis")
                     direction = x_direction if dim == "x" else np.array([1 if side else -1, 0])
@@ -885,20 +899,27 @@ class SpatialGuides(Artist):
                     for minor in (True, False):
                         tick = (axis.get_minor_ticks(1) if minor else axis.get_major_ticks(1))[0]
                         length = tick.tick1line.get_markersize() if minor else 6 / self.scale
+                        if front_ticks:
+                            length = front_ticks["length"] / (2 if minor else 1) / self.scale
                         for v, level in ticks(dim, owner, minor=minor):
                             pos = first.transform((level, floor) if dim == "x" else (side, level))
                             end = pos + direction * length * ax.figure.dpi / 72
                             edge([pos, end], 1.25)
                             if not minor:
                                 label = tick.label2 if side else tick.label1
+                                ha = ("right", "center", "left")[int(direction[0]) + 1]
+                                va = ("top", "center", "bottom")[int(direction[1]) + 1]
                                 dx, dy = direction * (length * self.scale + 3)
+                                if front_ticks:
+                                    dx, dy = _front_label_offset(label, dim, side, front_ticks)
+                                    va = "baseline"
                                 caption(
                                     pos,
                                     f"{v:g}",
                                     dx,
                                     dy,
-                                    ("right", "center", "left")[int(direction[0]) + 1],
-                                    ("top", "center", "bottom")[int(direction[1]) + 1],
+                                    ha,
+                                    va,
                                     font=label.get_fontproperties(),
                                 )
             else:

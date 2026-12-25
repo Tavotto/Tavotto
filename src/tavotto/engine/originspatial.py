@@ -299,6 +299,8 @@ def camera(
         )
         if scale and ordinate is not None:
             ordinate.update(scale, tick_size=tick_size)
+            if spatial_ticks:
+                ordinate["tick_length"] = spatial_ticks["length"]
         if grid_record and not (plot_index or xyz):
             # Each plane owns an enable bit and a separate suppress-grid bit.
             # Sections from the plane table keep their own depth and draw order.
