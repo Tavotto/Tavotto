@@ -62,6 +62,7 @@ import { RowMenu } from '../ui/RowMenu'
 import { useRowMenu } from '../ui/useRowMenu'
 import { AppMenuButton } from '../AppMenuButton'
 import { DirBrowser, PathText } from '../DirBrowser'
+import { buttonClass } from '../ui/buttonClass'
 import { ProjectPackageImportButton } from '../ProjectPackageImportButton'
 import { DotDropField } from './DotDropField'
 
@@ -211,7 +212,6 @@ export function HomeView({
               dragging={dragging}
               dataOpening={dataOpening}
               onOpenData={onOpenData}
-              showSample={!hasRecent}
             />
           ) : (
             <Returning importer={importer} dragging={dragging} openPath={openPath} />
@@ -226,6 +226,8 @@ export function HomeView({
             busyPath={busyPath}
             openPath={openPath}
             onShowAll={onShowAll}
+            // 没有最近项目时，示例项目与「导入 / 其他方式」并成同一行次级入口
+            withSample={!!(taf && onOpenData && variant === 'returning')}
           />
           {taf && onOpenData && variant === 'returning' && hasRecent && <SampleLink />}
         </div>
@@ -720,13 +722,11 @@ function ReturningWithData({
   dragging,
   dataOpening,
   onOpenData,
-  showSample,
 }: {
   importer: Importer
   dragging: boolean
   dataOpening: boolean
   onOpenData: () => void
-  showSample: boolean
 }) {
   return (
     <>
@@ -737,7 +737,6 @@ function ReturningWithData({
       </header>
       <EntryCards importer={importer} dragging={dragging} dataOpening={dataOpening} onOpenData={onOpenData} />
       {importer.noticeView}
-      {showSample && <SampleLink />}
     </>
   )
 }
@@ -773,7 +772,7 @@ function EntryCards({
       <Card interactive={!switching} padding="none">
         <button type="button" data-home-entry="data" disabled={switching} aria-busy={dataOpening || undefined} onClick={onOpenData} aria-describedby="home-entry-data-hint" className={cn(body(dataOpening), dropZoneClass(false))}>
           <span aria-hidden className={cn(art, 'text-ink-faint')}>
-            <Sketch name="sheet" className="block" />
+            <Sketch name="table" className="block" />
           </span>
           <span className="type-heading mt-4">{dataOpening ? t('picker.opening') : t('home.entry.dataTitle')}</span>
           <span id="home-entry-data-hint" className="mt-2 text-base text-ink-2">
@@ -811,7 +810,7 @@ function EntryCards({
 }
 
 /** 示例脚本：一行居中的灰字链接，行为同原来的示例脚本按钮——只打开示例项目、不带引导 */
-function SampleLink() {
+function SampleLink({ inline = false }: { inline?: boolean }) {
   const { t } = useTranslation('project')
   const sample = useSampleAvailability()
   if (sample.hidden) return null
@@ -824,8 +823,13 @@ function SampleLink() {
         aria-busy={sample.opening || undefined}
         title={sample.unavailable ? t('picker.tutorialUnavailable') : undefined}
         onClick={() => void openSampleProject()}
-        className="type-caption rounded-sm underline-offset-2 outline-none hover:text-ink hover:underline focus-visible:focus-ring disabled:cursor-not-allowed disabled:opacity-40"
+        className={
+          inline
+            ? buttonClass({ size: 'md', className: 'text-ink-2' })
+            : 'type-caption rounded-sm underline-offset-2 outline-none hover:text-ink hover:underline focus-visible:focus-ring disabled:cursor-not-allowed disabled:opacity-40'
+        }
       >
+        {inline && <FileCodeCorner size={ICON_SIZE.md} aria-hidden />}
         {sample.opening ? t('picker.tutorialOpening') : t('home.returning.sample')}
       </button>
       <SampleFailure failure={sample.failure} />
@@ -923,11 +927,14 @@ function RecentSection({
   busyPath,
   openPath,
   onShowAll,
+  withSample = false,
 }: {
   variant: HomeVariant
   busyPath: string | null
   openPath: (path: string, entry?: ProjectEntry) => Promise<boolean>
   onShowAll: () => void
+  /** 没有最近项目时把「打开示例项目」并进次级入口那一行 */
+  withSample?: boolean
 }) {
   const { t } = useTranslation('project')
   const recent = useProjectStore((s) => s.recent)
@@ -954,7 +961,8 @@ function RecentSection({
 
   if (recent.length === 0) {
     return (
-      <div className="flex flex-wrap justify-center gap-1">
+      <div className="flex flex-wrap items-start justify-center gap-1">
+        {withSample && <SampleLink inline />}
         <ProjectPackageImportButton />
         {allLink}
       </div>

@@ -47,7 +47,7 @@ function draftTarget(ref: JournalPickTarget['ref']): JournalPickTarget {
 
 /** 标签放不下就截断、悬停看全（英文标签比列宽长时不撑高行） */
 const rowLabel = (text: string) => (
-  <span className="block truncate" title={text}>
+  <span className="block truncate text-base" title={text}>
     {text}
   </span>
 )
@@ -158,8 +158,7 @@ export function DataPanel() {
   return (
     <div data-data-panel className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-3 pt-2">
       <header className={cn('flex flex-col', rows != null && cols != null ? 'mb-3.5' : 'mb-2.5')}>
-        <p className="flex h-6 items-center justify-between gap-2 type-caption">
-          <span>{t('dataFigureV2.list.heading')}</span>
+        {(understanding || (diff && !busy)) && <p className="flex h-6 items-center justify-end gap-2 type-caption">
           {diff && !busy ? (
             <button
               type="button"
@@ -175,7 +174,7 @@ export function DataPanel() {
               {t('dataFigureV2.suggest.reading')}
             </span>
           ) : null}
-        </p>
+        </p>}
         <h2 className="type-heading min-w-0 break-words py-1" title={group ? undefined : selected.path}>
           {group ? (
             t('dataFigureV2.batch.groupTitle', { count: group.length })
@@ -217,7 +216,7 @@ export function DataPanel() {
             <JournalPicker target={target} triggerClassName={fieldBoxTrigger} disabled={busy} />
           </Row>
           {figureStyle && (
-            <p data-data-spec className="pl-[calc(56px+1rem)] text-xs text-balance text-ink-3 tabular-nums">
+            <p data-data-spec className="pl-[calc(60px+1rem)] text-xs text-balance text-ink-3 tabular-nums">
               {t('dataFigureV2.spec.line', {
                 parts: specParts(figureStyle)
                   .map((p) => t(`dataFigureV2.spec.${p.key}`, p.values))
@@ -370,6 +369,6 @@ export function DataPanel() {
   )
 }
 
-/** 标签列宽：放得下「重复测量」四个字（12px 字约 48px）；所有行同一个宽度，控件左缘对齐 */
-const LABEL_W = 56
+/** 标签列宽：放得下「重复测量」四个字（正文字号约 56px）；所有行同一个宽度，控件左缘对齐 */
+const LABEL_W = 60
 

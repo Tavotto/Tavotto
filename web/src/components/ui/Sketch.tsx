@@ -24,6 +24,7 @@ export type SketchName =
   | 'warn' // 出错：纸 + 感叹号
   | 'pencil' // 改图 / 样式：纸 + 铅笔
   | 'sheet' // 通用：折角纸 + 几行字
+  | 'table' // 首页「只有数据」：一页数据表，和 `drop` 同一画布、同一视重
   | 'drop' // 拖入：.py 文件卡（折角排线、三行代码）落进托盘，三道错落的下落节拍
 
 export const SKETCH_SIZE = { w: 54, h: 42 } as const
@@ -33,6 +34,7 @@ export const SKETCH_SIZE = { w: 54, h: 42 } as const
  */
 export const SKETCH_SIZE_OVERRIDE: Partial<Record<SketchName, { w: number; h: number }>> = {
   drop: { w: 96, h: 72 },
+  table: { w: 96, h: 72 },
 }
 
 const SHEET = 'M12.5 3.5H33.5L42.5 12.5V38.5H12.5Z'
@@ -140,6 +142,16 @@ function Drawing({ name, hatch }: { name: SketchName; hatch: string }): ReactNod
         <>
           <Paper hatch={hatch} />
           <path d="M18.5 21.5H36.5M18.5 26.5H36.5M18.5 31.5H27.5" />
+        </>
+      )
+    case 'table':
+      // 数据表：表头一行排线、三列三行；外框与 `drop` 的托盘同宽同底线，两张入口卡视重一致
+      return (
+        <>
+          <rect x="10.5" y="9.5" width="75" height="55" fill={PAPER} />
+          <rect x="10.5" y="9.5" width="75" height="11" fill={hatch} stroke="none" />
+          <path d="M10.5 20.5H85.5M10.5 35.5H85.5M10.5 50.5H85.5M35.5 9.5V64.5M60.5 9.5V64.5" />
+          <path d="M17.5 28.5H28.5M17.5 43.5H24.5M17.5 57.5H28.5M42.5 28.5H53.5M42.5 43.5H50.5M42.5 57.5H53.5M67.5 28.5H75.5M67.5 43.5H78.5M67.5 57.5H74.5" strokeLinecap="round" />
         </>
       )
     case 'drop':

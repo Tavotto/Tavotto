@@ -818,8 +818,6 @@
     "unknown": "Unbekannt",
     "restore": "Zurücksetzen",
     "replaceAction": "Auswählen …",
-    "cropRow": "Ausschnitt",
-    "fitRow": "Einpassung",
     "frameLegacyTitle": "Weicht von der vom Skript gespeicherten Abbildung ab",
     "frameLegacyBody": "Diese Abbildung wird weiterhin in ihrer figsize angezeigt; das Skript hat sie auf {{w}} × {{h}} mm zugeschnitten gespeichert. Beim Wechsel bleibt die Position erhalten, nur der äußere Rahmen ändert sich.",
     "frameLegacyAdopt": "Gespeicherte Abbildungsgröße verwenden",

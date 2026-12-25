@@ -150,9 +150,10 @@ export function TopBar() {
             /
           </span>
           <DocumentMenu />
-          <SaveStateLabel />
           <KeepVersionButton />
           <JournalChip />
+          {/* 保存状态排在最后：它的宽度随字变，放中间时要留一段空位，「已保存」后面就空出一截（第十九批） */}
+          <SaveStateLabel />
         </div>
 
         {/* 撤销 / 重做挨着导出（2026-10-07 设计审计 §10.1 P2）：此前孤零零在顶栏正中，离它撤的东西（左边的文档）

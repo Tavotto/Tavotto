@@ -80,7 +80,7 @@ export const ICON_MOTION: Partial<Record<IconName, IconMotion>> = {
   Folder: { on: 'hover', ms: 720, parts: { s: ['r', 'r', 'u', 'p', 'q'] }, sel: { f: ['r', 'u', 'p'], k: ['r', 'u'] } },
   SquareMousePointer: { on: 'hover', ms: 480, parts: { s: ['q'], f: ['p'] }, sel: { f: ['q'], k: ['p'], o: ['p'] } },
   Paintbrush: { on: 'hover', ms: 600, sel: 'all' },
-  ListChecks: { on: 'hover', ms: 560, parts: { s: ['d', 'e', 't', 't'] }, sel: { f: ['q', 'q'], k: ['d', 'e'], s: ['t', 't'] } },
+  ListChecks: { on: 'hover', ms: 560, parts: { s: ['d', 'e', 't', 't'] }, sel: { f: ['q'], k: ['d', 'e', 't', 't'] } },
   ClipboardList: { on: 'hover', ms: 560, parts: { s: ['q', 'p', 'd'] }, sel: { f: ['q', 'p'], k: ['d'] } },
   // 顶栏 / 状态
   Mail: { on: 'hover', ms: 520, parts: { s: [null, 'p'] } },

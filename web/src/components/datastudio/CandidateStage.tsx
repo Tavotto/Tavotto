@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { ICON_SIZE } from '@/components/ui/Icon'
@@ -116,9 +116,12 @@ export function CandidateStage({
   wideAuto,
   ai,
   compact = false,
+  footerEnd,
 }: {
   /** 放在助手对话里（ADR 0236 §三）：主图与切换格缩小；其余与数据页逐字相同 */
   compact?: boolean
+  /** 对话里页脚那一行右端的次级入口（「在数据页调整」），与主按钮同一行 */
+  footerEnd?: ReactNode
   /**
    * AI 此刻在不在为这份数据出力（12-07 用户：先出规则图、几秒后才出 AI 参与的图，中间看不出 AI 在起作用）：
    * `thinking` = 「读懂数据」在跑；`scripting` = AI 正在写 / 跑整理脚本；`applied` / `confirmed` = 刚给出结论（停留几秒）。
@@ -241,7 +244,7 @@ export function CandidateStage({
   const basisMustShow = !!(yNote || (xNotes?.length ?? 0) > 0 || scale || yScl || yNonPositive || replicates || wideAuto || omits || groupSentence || yDefaultShown)
 
   const createButton = (
-    <Button variant="primary" size={compact ? 'sm' : 'md'} data-candidate-create disabled={busy || !ready} className={cn('shrink-0', compact && 'self-start')} onClick={() => onCreate(sel.id)}>
+    <Button variant="primary" size="lg" data-candidate-create disabled={busy || !ready} className="shrink-0" onClick={() => onCreate(sel.id)}>
       {t('dataFigureV2.draft.create')}
     </Button>
   )
@@ -379,14 +382,12 @@ export function CandidateStage({
           </p>
         )}
       </div>
-      {/* 对话里面板窄：按钮不挤在标题行，放在说明下面 */}
-      {compact && createButton}
       {items.length > 1 && (
         // 切换排 = 公共的 `OptionGrid`（选中浮成白底 + 阴影 + 600、方向键漫游即预览都是它自带的）。每格竖排：小缩略图 + 画法名 + （合画）variant 一行。
         // **永远一行**：候选多了（合画最多 8 张）就在这一排里横向滚动，不换行——换行会把这块区域撑高、把主图挤小（用户 2026-11-06：新控件不许撑大原有的区域）。
         // 单格宽 150px：外层限宽并横向滚动，内层按「候选数 × 150」定宽；候选少时这一排不撑满整行
-        <div data-candidate-switch className={cn('max-w-full self-start overflow-x-auto', busy && 'opacity-60')}>
-          <div style={{ width: items.length * (compact ? COMPACT_CELL_PX : SWITCH_CELL_PX) }}>
+        <div data-candidate-switch className={cn('max-w-full overflow-x-auto', compact ? 'w-full' : 'self-start', busy && 'opacity-60')}>
+          <div style={{ width: items.length * (compact ? COMPACT_CELL_PX : SWITCH_CELL_PX), minWidth: compact ? '100%' : undefined }}>
           <OptionGrid
             value={sel.id}
             ariaLabel={t('dataFigureV2.draft.switchLabel')}
@@ -424,6 +425,13 @@ export function CandidateStage({
             }))}
           />
           </div>
+        </div>
+      )}
+      {/* 对话里面板窄：先选画法，再到页脚动手——主按钮在左、次级入口在右 */}
+      {compact && (
+        <div data-candidate-footer className="flex flex-wrap items-center justify-between gap-2">
+          {createButton}
+          {footerEnd}
         </div>
       )}
     </div>

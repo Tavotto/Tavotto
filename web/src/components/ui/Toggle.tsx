@@ -80,7 +80,8 @@ export function Toggle({
             按住时钮朝行进方向拉长 2px（宽度与位移一起补，钮的远端不动），松手回到胶囊 */}
         <span
           className={cn(
-            'absolute left-0.5 top-0.5 flex h-3.5 w-4.75 items-center justify-center rounded-full bg-switch-knob shadow-switch-knob',
+            'absolute left-0.5 top-0.5 flex h-3.5 w-4.75 items-center justify-center rounded-full shadow-switch-knob',
+            mixed || checked ? 'bg-switch-knob-on' : 'bg-switch-knob',
             'transition-[translate,width] duration-base ease-[var(--ease-pop)] group-enabled:group-active:w-5.25',
             // mixed：停在正中（开 / 关两端的中点），里面一道短横
             mixed

@@ -25,9 +25,8 @@ const ICON: Record<StatusTone, IconComponent> = {
  *   ink-3 叠 5% 墨底实测 4.2:1（axe color-contrast），过不了 AA；
  * - 图标 14px 单色 ink-3；**只有 danger（需要你处理的那一档）图标染 danger 色**，warn / info / ok 同样安静，
  *   靠图标形状分严重度——它们不再是「同形换色」；
- * - 结构：图标 · 一句话 · 可选「详情 ›」· 至多一个动作。**单个动作不画成一颗独立按钮**：说明条右侧那一段（`stacked` 时是
- *   底部那一条）从上到下整段就是按钮，底色深一档（`.notice-action`，2026-12-22 用户裁决），调用方传什么 variant 都一样；
- *   一次给两颗以上时才各自按普通按钮排。技术信息（错误码、HTTP 状态、后端 detail、
+ * - 结构：图标 · 一句话 · 可选「详情 ›」· 至多一个动作。单个动作是右端一颗纸面小按钮（`.notice-action`，第十九批；
+ *   取代 2026-12-22 的整段深灰条），调用方传什么 variant 都一样；`stacked` 时同一行放得下就在右端，放不下自动换到下一行。技术信息（错误码、HTTP 状态、后端 detail、
  *   请求 id、长路径）放 `detail`：默认折叠，展开是等宽灰底块 +「复制」；
  * - 无障碍不变：danger 带 `role="alert"`，其余没有（调用方可显式传 `role`）。
  *
@@ -102,8 +101,8 @@ export function Notice({
       data-notice={tone}
       className={cn('flex flex-col rounded-md bg-surface-hover text-sm leading-5 text-ink', className)}
     >
-      <div className="flex min-h-[30px]">
-      <div className="flex min-w-0 flex-1 items-start gap-2 py-[5px] pl-2.5 pr-1.5">
+      <div className={cn('flex min-h-[30px]', stacked && 'flex-wrap justify-end')}>
+      <div className={cn('flex min-w-0 items-start gap-2 py-[5px] pl-2.5 pr-1.5', stacked ? 'flex-auto' : 'flex-1')}>
         {Icon && (
           <IconSlot>
             <Icon
@@ -136,7 +135,12 @@ export function Notice({
         {toggleEl}
       </div>
         {!stacked && action != null && action !== false && (
-          <div className="notice-action flex shrink-0 items-center gap-1 py-1 pr-1" data-notice-action="end" data-open={(hasDetail && open) || undefined}>
+          <div className="notice-action flex shrink-0 items-center gap-1 py-1 pr-1" data-notice-action="end">
+            {action}
+          </div>
+        )}
+        {stacked && action != null && action !== false && (
+          <div className="notice-action flex max-w-full flex-wrap items-center justify-end gap-1 py-1 pl-2.5 pr-1" data-notice-action="bottom">
             {action}
           </div>
         )}
@@ -151,11 +155,6 @@ export function Notice({
             <NoticeDetail key={identity}>{detail}</NoticeDetail>
           )}
         </Reveal>
-      )}
-      {stacked && action != null && action !== false && (
-        <div className="notice-action flex flex-wrap items-center gap-1 pb-1.5 pl-[34px] pr-1.5" data-notice-action="bottom">
-          {action}
-        </div>
       )}
     </div>
   )

@@ -508,13 +508,12 @@ export function ProblemPanel() {
                   <ul>{itemRows(needsItems, 'needs')}</ul>
                 </TierCard>
               </li>
-            ) : (
-              <NeedsNone />
-            )}
-            {(suggestions.length > 0 || unverifiable.length > 0 || passedRow) && (
-              <li className="mt-5">
+            ) : null}
+            {(needs.length === 0 || suggestions.length > 0 || unverifiable.length > 0 || passedRow) && (
+              <li className={needs.length > 0 ? 'mt-5' : 'mt-2'}>
                 <TierCard>
                   <ul>
+                    {needs.length === 0 && <NeedsNone />}
                     {suggestions.length > 0 && (
                       <SummaryTierRow drill={suggestDrill} tier="suggest" title={pr('tierSuggest')} issues={suggestions}>
                         {itemRows(suggestItems, 'suggest')}
