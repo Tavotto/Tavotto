@@ -853,6 +853,8 @@ class Checker:
         self._told_missing = False
         #: 建议的画法画不全（`review_plot`）：一次任务同样只退回一次
         self._told_plot = False
+        #: 最近一次检查里全量那一遍的实测秒数：退回改画法前按它留出再核一遍的时间
+        self._run_s = 0.0
         #: 与 `PrepareHooks.extras` 同一个（`make_hooks`）：告诉工具这一次检查不占次数
         self.extras: dict = {}
 
@@ -981,6 +983,7 @@ class Checker:
             return False, "check failed (no_time): No time is left for a full run."
         cand.checked = None  # 重新核：之前通过的那一份事实作废（out.csv 会被这次的输出替换）
         first = run_trial(cand, timeout=room, hash_seed=1, keep_output=True, cancel=self.cancel)
+        self._run_s = first.seconds
         code, detail, facts = judge_run(first, first.out_copy)
         if code:
             return False, self._fail(code, detail, first)
@@ -1084,8 +1087,8 @@ class Checker:
         facts = self.cand.checked
         if self._told_plot or facts is None:
             return None
-        if self.remaining() <= MISSING_RETRY_S:
-            return None
+        if self.remaining() <= MISSING_RETRY_S + 3 * self._run_s:
+            return None  # 再核一遍要重跑两三遍：不够就别让一次可选的改进丢掉已经通过的结果
         numeric = set(self.cand.extras.get("numeric_names") or ())
         raw = plot.get("y")
         asked = [raw] if isinstance(raw, str) else (raw if isinstance(raw, list) else [])

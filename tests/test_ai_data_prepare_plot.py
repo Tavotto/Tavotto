@@ -162,6 +162,24 @@ def test_no_time_left_means_no_send_back(proj):
     assert hooks.review_plot(LOSING) is None
 
 
+@pytest.mark.parametrize(("left", "sent_back"), [(130.0, False), (400.0, True)])
+def test_the_send_back_leaves_time_to_check_again_at_the_measured_speed(
+    proj, monkeypatch, left, sent_back
+):
+    real = dp.run_trial
+
+    def slow(*a, **kw):
+        run = real(*a, **kw)
+        run.seconds = 80.0  # 整理很慢：再核一遍要好几个 80 秒
+        return run
+
+    monkeypatch.setattr(dp, "run_trial", slow)
+    hooks = dp.make_hooks(proj.cand, remaining=lambda: left)
+    proj.cand.script.write_text(TWO, encoding="utf-8", newline="")
+    assert hooks.check()[0]
+    assert (hooks.review_plot(LOSING) is not None) is sent_back
+
+
 def test_a_y_that_is_not_in_the_table_or_not_numeric_is_said(proj):
     hooks = dp.make_hooks(proj.cand, remaining=lambda: 600.0)
     proj.cand.script.write_text(TWO, encoding="utf-8", newline="")
