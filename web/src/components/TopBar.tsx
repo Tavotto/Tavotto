@@ -104,6 +104,8 @@ export function TopBar() {
   const headerRef = useRef<HTMLElement>(null)
   const leftRef = useRef<HTMLDivElement>(null)
   const rightRef = useRef<HTMLDivElement>(null)
+  // 左上角是应用名出现的地方（ADR 0234）：测试版叫「Tavotto Beta」。通道归后端，没拿到状态按产品名
+  const appName = useUpdateStore((s) => s.status?.app_name) ?? PRODUCT_NAME
   const squeeze = useTopBarSqueezeLevel(headerRef, leftRef, rightRef, useTopBarSqueezeKey())
   return (
     // `data-topbar`：顶栏的稳定机器标识（e2e 量它里面的按钮，不认 <header> 标签）
@@ -139,7 +141,7 @@ export function TopBar() {
             窄于 900 只留标（名字给读屏，可达名本来就是「回到项目列表」） */}
           <HomeButton>
             <BrandMark size={18} />
-            <span className="font-medium tracking-tight max-[899px]:sr-only">{PRODUCT_NAME}</span>
+            <span className="font-medium tracking-tight max-[899px]:sr-only">{appName}</span>
           </HomeButton>
           {/* 项目（图库目录）→ 文档（画布）：从大到小，与对象层级一致 */}
           <ProjectSwitcher />
@@ -364,7 +366,9 @@ function useTopBarSqueezeKey(): string {
   const conflict = useDocumentStore(isProjectConflictActive)
   const journal = useDocumentStore((s) => (journalCatalogUi() ? (s.doc.profile?.journalRef?.label ?? '') : ''))
   const keepShown = useKeepVersionButtonShown()
-  return [i18n.language, projectName, docName, bound, issue ?? '', conflict, journal, keepShown].join('\u0000')
+  // 应用名随更新状态到达（测试版更长）：左组变宽，要重量
+  const appName = useUpdateStore((s) => s.status?.app_name ?? '')
+  return [i18n.language, projectName, docName, bound, issue ?? '', conflict, journal, keepShown, appName].join('\u0000')
 }
 
 /**
