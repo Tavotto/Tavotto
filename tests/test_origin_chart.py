@@ -5781,3 +5781,52 @@ def test_axis_break_requires_a_counted_scale_entry():
     assert originaxisstyle._scale_breaks(prefix + b"\2" + auto + entry)
     assert not originaxisstyle._scale_breaks(formula + b"\0\xfe\x7f" + auto)
     assert not originaxisstyle._scale_breaks(simple + b"\1\1\0" + auto)
+
+
+def test_grouped_cell_and_frame_pens_follow_the_layer_factor():
+    """层的缩放系数同时乘在色块描边与外框上；旧存档按原样重放。"""
+    raw = (FIXTURES / "originlab/HeatmapGroup_Preview.opju").read_bytes()
+    fields = {}
+    fresh = originchart.import_page(raw, ENGINE, page="Graph2", fields=fields, layout={})
+    old = originchart.import_page(raw, ENGINE, page="Graph2", native_cell_strokes=False)
+    for (_, state, _, _), factor in ((fresh, 1.2), (old, 1)):
+        model = state["model"]
+        series, axis = model["series"][0], model["axes"][0]
+        assert series["style"]["linewidth"] == pytest.approx(3 * factor)
+        assert axis["frame_stroke"]["linewidth"] == pytest.approx(3 * factor)
+        assert ("edge_segments" in series["image_spec"]["cell_groups"]) == (factor != 1)
+    # 写回时按同一系数换回原生线宽
+    assert fields["series:plot1", "linewidth"][1][1:] == (1.2, "points")
+    for archived in (fresh, old):
+        state = archived[1]
+        options = originreplay.archive_options(state, state["model"])
+        assert options["native_cell_strokes"] == (archived is fresh)
+
+
+def test_grouped_cell_sides_end_flat_and_leave_the_outer_corner_open():
+    import numpy as np
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
+    from tavotto.engine import chartcells
+
+    def corner_and_side(flag):
+        figure = Figure(figsize=(1, 1), dpi=100)
+        canvas = FigureCanvasAgg(figure)
+        ax = figure.add_axes([0.2, 0.2, 0.6, 0.6])
+        ax.set_axis_off()
+        groups = {
+            "x": ["A"],
+            "y": [1],
+            "gap_fraction": 0,
+            **({"edge_segments": True} if flag else {}),
+        }
+        pen = {"edgecolor": "black", "linewidth": 8, "clip_on": False}
+        chartcells.draw(ax, [[1]], [0, 1, 1, 0], groups, "Greys_r", None, pen)
+        canvas.draw()
+        pixels = np.asarray(canvas.buffer_rgba())
+        # 左上角外侧四分之一方块、左边中点外侧
+        return pixels[17, 17, 0], pixels[50, 17, 0]
+
+    assert corner_and_side(True) == (255, 0)
+    assert corner_and_side(False)[1] == 0

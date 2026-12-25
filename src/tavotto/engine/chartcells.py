@@ -85,7 +85,7 @@ def draw_sectors(ax, values, extent, cmap, norm, style):
 
 def draw(ax, values, extent, groups, cmap, norm, style, *, columns=None, cell_gaps=None):
     import numpy as np
-    from matplotlib.collections import PolyCollection
+    from matplotlib.collections import LineCollection, PolyCollection
     from matplotlib.ticker import FuncFormatter, Locator
 
     x0, x1, y0, y1 = extent
@@ -123,14 +123,61 @@ def draw(ax, values, extent, groups, cmap, norm, style, *, columns=None, cell_ga
         last_gap = None
         painting = False
 
+        #: Origin strokes each cell side on its own with flat ends, so a corner
+        #: no neighbouring cell covers keeps a square notch.
+        separate_sides = "edge_segments" in groups
+        filling = False
+
         def draw(self, renderer):
             self.painting = True
             try:
-                super().draw(renderer)
+                if not self.separate_sides:
+                    super().draw(renderer)
+                    return
+                self.filling = True
+                try:
+                    super().draw(renderer)
+                finally:
+                    self.filling = False
+                self._draw_sides(renderer)
             finally:
                 self.painting = False
 
+        def _draw_sides(self, renderer):
+            colors, widths = self.get_edgecolor(), self.get_linewidth()
+            if not self.get_visible() or not len(colors) or not np.any(widths):
+                return
+            segments, inks = [], []
+            for i, path in enumerate(self.get_paths()):
+                color = colors[i % len(colors)]
+                if color[3] == 0:
+                    continue
+                corners = path.vertices[:4]
+                for k in range(4):
+                    segments.append([corners[k], corners[(k + 1) % 4]])
+                    inks.append(color)
+            if not segments:
+                return
+            sides = LineCollection(
+                segments,
+                colors=inks,
+                linewidths=widths[0],
+                capstyle="butt",
+                transform=self.get_transform(),
+                zorder=self.get_zorder(),
+            )
+            sides.set_figure(self.figure)
+            sides.axes = self.axes
+            sides.set_clip_box(self.get_clip_box())
+            path = self.get_clip_path()
+            if path is not None:
+                sides.set_clip_path(path)
+            sides.set_clip_on(self.get_clip_on())
+            sides.draw(renderer)
+
         def get_edgecolor(self):
+            if self.filling:
+                return np.empty((0, 4))
             edges = super().get_edgecolor()
             if self.painting and len(edges):
                 # A transparent palette slot omits the tile, including its pen.

@@ -2651,6 +2651,14 @@ def _read_layer(
         cell_axes["tick_sources"] = matrix_coordinates["tick_sources"]
         cell_axes["plain_frame"] = matrix_coordinates.get("plain_frame", False)
         cell_axes["layer_scale"] = matrix_coordinates.get("layer_scale", 1)
+    # Origin scales a grouped matrix's pens by the layer factor; cell pens and
+    # the enclosing frame come from the same layer.
+    pen_scale = 1
+    if grouped and reader.native_cell_strokes and not matrix_coordinates.get("plain_frame"):
+        pen_scale = native_scale
+        if not math.isfinite(pen_scale) or not 0 < pen_scale <= 100:
+            raise OriginFormatError("Invalid matrix layer scale")
+        cell_axes["pen_scale"] = pen_scale
     axis_frames = []
     axis_breaks = {}
     bridge_axis = None
@@ -4209,10 +4217,18 @@ def _read_layer(
         if matrix_cells and cell_edges or grouped and not matrix_coordinates.get("plain_frame"):
             native, at, end = plot
             style.update(
-                edgecolor=opju.color(native, 210), linewidth=opju.uint16(native, 208) / 500
+                edgecolor=opju.color(native, 210),
+                linewidth=opju.uint16(native, 208) / 500 * pen_scale,
             )
             remember("series:plot1", "edgecolor", (at, end), 210, "color")
-            remember("series:plot1", "linewidth", (at, end), 208, "points")
+            remember(
+                "series:plot1",
+                "linewidth",
+                (at, end),
+                *originaxisstyle.point_field(208, pen_scale, "points"),
+            )
+            if grouped and reader.native_cell_strokes:
+                spec["cell_groups"]["edge_segments"] = True
         add("plot1", "image", "-", "-", style, grid="grid1", image_spec=spec)
     for index, ((r, xcol, ycol, first, last), span) in enumerate(
         zip(matrix_overlays, curve_locations if matrix_cells else (), strict=True), 2
