@@ -4263,6 +4263,30 @@ def _box_and_error_cases(binding):
         model["dataset"]["columns"].update(columns)
         model["data_digest"] = cm.digest_of(model["dataset"])
         yield _bind_on_success("notched-box-" + suffix, model, verdict, notch_binding)
+    average = copy.deepcopy(notch)
+    average["series"].append(
+        {
+            **average["series"][1],
+            "id": "s3",
+            "kind": "scatter",
+            "node": "mean",
+            "style": {"marker": "o"},
+            "notched_box": {"part": "mean"},
+            "style_sources": {"color": "s1"},
+        }
+    )
+    average_binding = copy.deepcopy(notch_binding)
+    average_binding["entries"].append({"object": "series:s3", "node": "mean"})
+    for suffix, changes, spec, verdict in (
+        ("mean", {}, {}, "ok"),
+        ("mean-as-line", {"kind": "line"}, {}, "chart_model_invalid"),
+        ("mean-with-width", {}, {"width": 0.5}, "chart_model_invalid"),
+    ):
+        model = copy.deepcopy(average)
+        model["series"][2].update(changes)
+        model["series"][2]["notched_box"].update(spec)
+        model["data_digest"] = cm.digest_of(model["dataset"])
+        yield _bind_on_success("notched-box-" + suffix, model, verdict, average_binding)
 
     for suffix, part, verdict in (
         ("rectangle", {"part": "body", "width": 0.55}, "ok"),

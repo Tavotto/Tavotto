@@ -1197,3 +1197,32 @@ def test_raincloud_preserves_observations_when_saved_bin_counts_are_stale():
     assert positions() == pytest.approx(np.array(oracle["stale_first"]["dots"]), abs=0.501)
     columns["Book2_A"][0] = 0.75
     assert positions() == pytest.approx(np.array(oracle["extended_first"]["dots"]), abs=0.501)
+
+
+def test_notched_box_mean_symbol_edits_survive_a_native_copy(project):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/Notch.opju").read_bytes()
+    upload = partial(import_origin_page, client, "Notch.opju")
+    asset, page = upload(raw)
+    chart = page["chart"]
+    scene = _render(client, chart, page["overrides"], file=asset)
+    gid = "axes_0.lines_18"  # the first mean, after the six marks of each box
+    assert _values(_element(scene, gid))["markerfacecolor"].upper() == "#FFFFFF"
+    mean = next(
+        x for x in chart["model"]["series"] if x.get("notched_box", {}).get("part") == "mean"
+    )
+    assert (mean["style"]["markeredgecolor"], mean["style"]["markeredgewidth"]) == ("#000000", 0.48)
+    edits = [
+        *page["overrides"],
+        dict(gid=gid, prop="markersize", value=9),
+        dict(gid=gid, prop="markerfacecolor", value="#C81E3A"),
+    ]
+    hot = _render(client, chart, edits, file=asset)
+    response = post_origin_copy(client, asset, page, chart=chart, patches=edits, render=hot)
+    assert response.status_code == 201, response.get_json()
+    new_asset, cold = upload(read_origin_copy(response.get_json()))
+    state = _render(client, cold["chart"], cold["overrides"], file=new_asset)
+    assert hot["svg"] == state["svg"]
+    values = _values(_element(state, gid))
+    assert values["markersize"] == 9
+    assert values["markerfacecolor"].upper() == "#C81E3A"

@@ -1,13 +1,16 @@
 """Native notched boxes whose visible marks are derived from the measured worksheet."""
 
 import math
+import statistics
 import struct
 
 from . import boxstats, opju, originbox, originboxstorage, origingroupstyle
 from .opju import OriginFormatError
 
 
-def add_layer(raw, curves, locations, stop, data, use, add, remember, layout):
+def add_layer(
+    raw, curves, locations, stop, data, use, add, remember, layout, *, cfg, cfg_span, diagnostics
+):
     fills = origingroupstyle._sequential_slots(raw, curves, {(1,)}, group_flags=3, binned_fill=True)
     head = curves[0][0]
     width = 0.8 * head[20] / 100
@@ -16,6 +19,13 @@ def add_layer(raw, curves, locations, stop, data, use, add, remember, layout):
     border = opju.color(head, 210)
     stroke = opju.uint16(head, 208) / 500
     alpha = 1 - head[286] / 255
+    # This template draws the mean as a circle. The layer owns its size and fill.
+    mean = originbox.mean_style(cfg, symbol="o")
+    if not mean or mean["markeredgecolor"] != "auto" or mean.get("markeredgewidth") != 0:
+        # An unread symbol style leaves the boxes usable; the notice says what is missing.
+        diagnostics.append("drawing_overlay")
+        mean = None
+    means = []
     for i, ((header, xcol, key, first, last), record) in enumerate(
         zip(curves, locations, strict=True), 1
     ):
@@ -116,6 +126,34 @@ def add_layer(raw, curves, locations, stop, data, use, add, remember, layout):
         )
         remember("series:" + name, "color", leader, 210, "shared_color")
         remember("series:" + name, "markersize", leader, 25, "shared_points")
+        if mean and mean["visible"]:
+            stored = originbox.mean_sample(source, i, result, sample).get("cache")
+            if stored and not math.isclose(
+                stored["value"], statistics.mean(sample), rel_tol=1e-12, abs_tol=1e-12
+            ):
+                diagnostics.append("box_layout")  # The mark follows the observations.
+            means.append((i, sid + "_mean", seat, source))
         if layout is not None:
             layout.setdefault("box_histograms", []).append((source, result))
             layout.setdefault("box_summaries", {})[result.frame] = (source, None)
+    # After every box, so the marks already on the page keep their numbers.
+    for i, name, seat, source in means:
+        # Origin strokes an automatic zero-width symbol edge as a black hairline.
+        style = {"marker": "o", "markeredgecolor": "#000000", "markeredgewidth": 0.48}
+        links = {"color": "plot1"}
+        if i == 1:
+            style.update({k: mean[k] for k in ("markersize", "markerfacecolor")})
+        else:
+            links.update(dict.fromkeys(("markersize", "markerfacecolor"), "plot1_mean"))
+        add(
+            name,
+            "scatter",
+            seat,
+            source,
+            style,
+            notched_box={"part": "mean"},
+            style_sources=links,
+        )
+        remember("series:" + name, "color", locations[0], 210, "shared_color")
+        remember("series:" + name, "markersize", cfg_span, 108, "box_symbol")
+        remember("series:" + name, "markerfacecolor", cfg_span, 276, "box_symbol")
