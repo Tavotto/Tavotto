@@ -28,3 +28,53 @@ def test_dashed_grids_and_reference_lines_carry_the_page_pen(name, page, prop):
         page=page,
     )
     assert chart["model"]["axes"][0][prop] == originaxisstyle.grid_dash_pen(0.12)
+
+
+@pytest.mark.parametrize(
+    "name, page, size",
+    [
+        ("LogLog", "Graph2", 21),
+        ("Tripartite", "Graph1", 21),
+        ("MeanRef", "Graph2", 21.12),
+        ("CornerHist", "Graph1", 21),
+        # The layer scale of 0.77 applies, so the saved nominal size is 20 pt.
+        ("RadialBub", "Graph1", 15.4),
+    ],
+)
+def test_a_saved_copy_reopens_with_the_dashes_that_were_drawn(project, name, page, size):
+    client, _ = project
+    response = client.post(
+        f"/api/assets/import?name={name}.opju&page={page}",
+        data=(FIXTURES / f"{name}.opju").read_bytes(),
+    )
+    assert response.status_code == 201, response.get_json()
+    asset, imported = response.get_json()["id"], response.get_json()["imported_chart"]
+    chart = imported["chart"]
+    gid = "axes_0.xticks"
+    edits = [p for p in imported["overrides"] if (p["gid"], p["prop"]) != (gid, "fontsize")]
+    edits.append(dict(gid=gid, prop="fontsize", value=size))
+    hot = _render(client, chart, edits, file=asset)
+    assert "stroke-dasharray" in hot["svg"]
+    saved = post_origin_copy(client, asset, imported, chart=chart, patches=edits, render=hot)
+    assert saved.status_code == 201, saved.get_json()
+    again = client.post(
+        f"/api/assets/import?name=again.opju&page={page}",
+        data=read_origin_copy(saved.get_json()),
+    ).get_json()
+    cold = _render(
+        client,
+        again["imported_chart"]["chart"],
+        again["imported_chart"]["overrides"],
+        file=again["id"],
+    )
+    assert hot["svg"] == cold["svg"]
+
+
+def test_projected_pages_keep_opening_without_a_planar_grid_pen():
+    # A waterfall draws its own depth grid and rejects a planar pen.
+    _, chart, _, _ = originchart.import_page(
+        (FIXTURES / "waterfallcolorfill.opju").read_bytes(),
+        {"tavotto": "t", "matplotlib": "t", "numpy": "t"},
+        page="Graph1",
+    )
+    assert "grid_dash_stroke" not in chart["model"]["axes"][0]
