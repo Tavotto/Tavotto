@@ -13,9 +13,11 @@ ENGINE = {"tavotto": "test", "matplotlib": "test", "numpy": "test"}
 
 
 def test_mirrored_axes_close_the_box():
-    _, _, edits, _ = originchart.import_page(SAMPLE.read_bytes(), ENGINE)
+    _, chart, edits, _ = originchart.import_page(SAMPLE.read_bytes(), ENGINE)
     spines = {e["prop"]: e["value"] for e in edits if e["gid"] == "axes_0" and e["prop"] in SIDES}
     assert spines == dict.fromkeys(SIDES, True)
+    # The tick labels keep following the axis they belong to.
+    assert chart["model"]["axes"][0]["tick_label_spines"] == {"x": "bottom", "y": "left"}
 
 
 SIDES = ("spine_bottom", "spine_top", "spine_left", "spine_right")

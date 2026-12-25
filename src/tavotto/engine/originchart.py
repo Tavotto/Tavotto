@@ -4036,7 +4036,11 @@ def _read_layer(
                     # separate frame controls the position of the tick text.
                     if (
                         exchange_axes
-                        or (not matrix_heatmap and axis in ax.get("mirrored_axis_pens", {}))
+                        or (
+                            mirror_pens
+                            and not matrix_heatmap
+                            and axis in ax.get("mirrored_axis_pens", {})
+                        )
                         or axis in anchored
                     ):
                         bind_tick_inks(ax, axis, gid)
