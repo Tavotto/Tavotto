@@ -219,14 +219,6 @@ def _measure_with(original):
 
 def _draw_with(original):
     def draw_text(self, gc, x, y, s, prop, angle, ismath=False, mtext=None):
-        fit = getattr(mtext, "_tavotto_runs", None)  # 配方图的公式：空格按来源的总宽伸缩
-        placed = fit(self, s) if fit is not None else None
-        if placed:
-            theta = math.radians(angle or 0.0)
-            dx, dy = math.cos(theta), math.sin(theta) * (-1 if self.flipy() else 1)
-            for text, is_math, at in placed:
-                self.draw_text(gc, x + at * dx, y + at * dy, text, prop, angle, is_math, None)
-            return None
         segs = plan(s, prop, ismath)
         if segs is None:
             return original(self, gc, x, y, s, prop, angle, ismath, mtext)
@@ -298,7 +290,7 @@ def install() -> None:
         _patch(cls, "draw_text", _draw_with)
 
 
-# —— 一段文字里逐行 / 逐段换样式（Origin 的行内格式，ADR 0252） ——————————————
+# —— 一段文字里逐行 / 逐段换样式（Origin 的行内格式） ——————————————
 
 _RUN_KEYS = frozenset({"text", "weight", "style", "family", "color", "scale", "underline"})
 #: 下划线的中线在基线下方、线宽，均按字号的倍数（对着 Origin 2027 的导出量得）。
