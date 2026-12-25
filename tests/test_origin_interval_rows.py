@@ -37,3 +37,24 @@ def test_an_edited_interval_page_saves_and_reopens(project, name, page, gid):
         file=again["id"],
     )
     assert state["svg"] == hot["svg"]
+
+
+@pytest.mark.parametrize("values", [(False,), (False, True), (True,)])
+def test_the_left_tick_switch_of_a_table_axis_saves_and_reopens(project, values):
+    client, _ = project
+    url = "/api/assets/import?name={}.opju&page=Graph1"
+    response = client.post(url.format("Gantt"), data=(FIXTURES / "Gantt.opju").read_bytes())
+    asset, imported = response.get_json()["id"], response.get_json()["imported_chart"]
+    chart = imported["chart"]
+    for value in values:
+        edits = [*imported["overrides"], dict(gid="axes_0", prop="ticks_left", value=value)]
+        hot = _render(client, chart, edits, file=asset)
+    saved = post_origin_copy(client, asset, imported, chart=chart, patches=edits, render=hot)
+    assert saved.status_code == 201, saved.get_json()
+    cold = client.post(url.format("Edited"), data=read_origin_copy(saved.get_json())).get_json()
+    again = cold["imported_chart"]
+    state = _render(client, again["chart"], again["overrides"], file=cold["id"])
+    assert state["svg"] == hot["svg"]
+    (axes,) = [e for e in state["manifest"]["elements"] if e["gid"] == "axes_0"]
+    switch = [p["value"] for p in axes["editable"] if p["prop"] == "ticks_left"]
+    assert switch == [values[-1]]
