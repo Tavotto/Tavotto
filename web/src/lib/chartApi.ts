@@ -1,7 +1,7 @@
 import type { ChartPresentation } from '@/lib/chartPresentation'
 // SVG 计算图表的服务调用（ADR-XXXX，SG10）。判据在后端（chartmodel/chartbind/
 // svgcompose）；这里只做形状化的请求/响应与稳定错误码透传，不做第二份判定。
-import type { ApiError, Manifest } from './api'
+import { ApiError, type Manifest } from './api'
 import { apiUrl, withProject } from '@/lib/session'
 import type { ChartBandGradient, ChartSeries, ChartBinding, ChartImageSpec, ChartModel } from '../types/chartModel'
 import type { ChartSourceRef, PanelChartState, PanelOverride } from '../types/document'
@@ -118,10 +118,10 @@ async function readError(res: Response): Promise<ApiError & { code?: string }> {
     /* 非 JSON 错误体，保留状态码 */
   }
   const message = typeof payload?.error === 'string' ? payload.error : `HTTP ${res.status}`
-  return Object.assign(new Error(message), {
-    status: res.status,
+  // 必须是 ApiError：界面按 `body.code` 取当前语言的文案，普通 Error 会把后端的英文原文原样显示
+  return Object.assign(new ApiError(message, res.status, payload ?? {}), {
     code: typeof payload?.code === 'string' ? payload.code : undefined,
-  }) as ApiError & { code?: string }
+  })
 }
 
 async function postJson<T>(url: string, body: unknown): Promise<T> {
