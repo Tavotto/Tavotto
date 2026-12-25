@@ -149,9 +149,16 @@ def explicit_minor_overrides(overrides, manifest):
         for p in overrides
         if (p["prop"], p["value"]) in (("minor_mode", "auto"), ("minor_visible", True))
     }
+    # An interval only spaces the ticks of a linear scale.
+    linear = {
+        f"{element['gid']}.{f['prop'][0]}ticks"
+        for element in manifest.get("elements", ())
+        for f in element["editable"]
+        if f["prop"] in ("xscale", "yscale") and f.get("value") == "linear"
+    }
     spelled = {}
     for element in manifest.get("elements", ()):
-        if element["gid"] not in touched:
+        if element["gid"] not in touched & linear:
             continue
         values = {f["prop"]: f.get("value") for f in element["editable"]}
         major = values.get("major_step")
