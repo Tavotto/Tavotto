@@ -54,7 +54,8 @@ def test_imported_pages_bind_existing_scene_nodes_and_replay(path):
 
     from tavotto import svgscene
 
-    raw = path.read_bytes()
+    # Schoeller 有一页画了均值点、按设计拒绝打开，藏起来才能核其余各页
+    raw = mean_hidden(path.stem) if path.name == "Schoeller.opju" else path.read_bytes()
     pages = originchart._project_pages(raw)
     assert pages
     for name, selected in pages.items():

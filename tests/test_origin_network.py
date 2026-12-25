@@ -325,10 +325,10 @@ def test_network_nodes_open_without_omissions_only_with_the_verified_symbol(monk
     assert "symbol_appearance" not in omissions
     real = originnetwork.add_network
 
-    def other_shape(raw, plot, *args):
+    def other_shape(raw, plot, *args, **kwargs):
         record = bytearray(plot[0])
         record[23] = 3
-        return real(raw, (bytes(record), *plot[1:]), *args)
+        return real(raw, (bytes(record), *plot[1:]), *args, **kwargs)
 
     monkeypatch.setattr(originnetwork, "add_network", other_shape)
     with pytest.raises(opju.OriginFormatError, match="Unsupported network node symbol"):
