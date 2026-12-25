@@ -14,17 +14,27 @@ def paired_axes(raw, locations, stop):
     return owners, leader
 
 
+# What 10.4 appends to either older connector pen when it re-saves a project.
+_RESAVED_PEN_TAIL = bytes.fromhex("00000000 00000000 01010101 00000000 f4010001 01000000")
+
+
 def _connector_width(body, version, *, fixed_color=False):
     # The third of the four pens in this style object connects successive measurements.
     paired = version == 0x74
     tag = bytes.fromhex("75111111 0c000100" if paired else "75111111 09000100")
+    size = 96 if paired else 84
     at = body.find(tag)
+    if at < 0 and (at := body.find(bytes.fromhex("75111111 0e000100"))) >= 0:
+        tag, size, version = bytes(body[at : at + 8]), 108, 0x7C
+        if body[at + 96 : at + 12 + size] != _RESAVED_PEN_TAIL:
+            raise opju.OriginFormatError("Unsupported measurement connector pen")
+        opju.note_resaved_layout("connector pen")
     if (
         at < 4
         or body.find(tag, at + 1) >= 0
         or opju.settings_child(body, at, version) is None
-        or not at + 96 <= at + struct.unpack_from("<I", body, at - 4)[0] <= len(body)
-        or struct.unpack_from("<I", body, at + 8)[0] != (96 if paired else 84)
+        or not at + 12 + size <= at + struct.unpack_from("<I", body, at - 4)[0] <= len(body)
+        or struct.unpack_from("<I", body, at + 8)[0] != size
         or not fixed_color
         and body[at + 28 : at + 32] != opju.AUTO_COLOR
         or body[at + 34 : at + 36] != bytes.fromhex("0001")
