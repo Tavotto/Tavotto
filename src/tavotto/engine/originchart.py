@@ -1634,6 +1634,7 @@ def _read_layer(
         originmatrix.bind_colorbar,
         page_size=page_size,
         layer_box=layer_box,
+        long_minus=bool(header[176] & 32) if len(header) > 176 else None,
     )
     exchange_axes = bool(layer[104] & 64)
     root = ET.Element(
@@ -4172,14 +4173,6 @@ def _read_layer(
             if not visible:
                 patch("axes_1.colorbar", "visible", False)
             scale = chartmodel.series_color_scale(scale_series)
-            # page.longminus is stored on the graph page, independently of
-            # the colour scale's axis format and the file's save version.
-            if len(header) > 176:
-                long_minus = bool(header[176] & 32)
-                if "colorbar_significant_digits" in scale and not long_minus:
-                    scale["colorbar_style"]["minus_sign"] = "-"
-                elif "colorbar_decimal_places" in scale and long_minus:
-                    scale["colorbar_style"]["minus_sign"] = "−"
             bind_colorbar(scale, coordinates, sid, fields, layout, patches)
             if not reader.native_colorbar_style and "legacy_scale_width" in coordinates:
                 style = scale.pop("colorbar_style")
