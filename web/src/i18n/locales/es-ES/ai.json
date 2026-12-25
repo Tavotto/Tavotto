@@ -667,6 +667,11 @@
       "leadFile_other": "{{count}} tablas de este archivo se pueden representar. Seleccione una para empezar.",
       "row": "Tabla"
     },
+    "region": {
+      "lead": "Arrastre para seleccionar el área que desea representar, incluidos los nombres de las columnas.",
+      "draw": "Representar",
+      "failed": "El área seleccionada no contiene nombres de columnas. Inclúyalos en la selección."
+    },
     "reading": {
       "groups": "Cada columna es un grupo",
       "first_result": "“{{column}}” como eje y",
@@ -969,6 +974,7 @@
       "blocks_many": "{{count}} tablas",
       "blocks_other": "{{count}} tablas",
       "unsure": "Sin confirmar",
+      "select": "Elegir área",
       "unreadable": "Ilegible",
       "unread": "Sin leer",
       "empty": "Aún no hay archivos de datos en este proyecto",

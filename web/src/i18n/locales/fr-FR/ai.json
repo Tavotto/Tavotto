@@ -667,6 +667,11 @@
       "leadFile_other": "{{count}} tableaux de ce fichier peuvent être tracés. Sélectionnez-en un pour commencer.",
       "row": "Tableau"
     },
+    "region": {
+      "lead": "Faites glisser pour sélectionner la zone à tracer, noms de colonnes compris.",
+      "draw": "Tracer",
+      "failed": "La zone sélectionnée ne contient pas de noms de colonnes. Veuillez les inclure dans la sélection."
+    },
     "reading": {
       "groups": "Chaque colonne est un groupe",
       "first_result": "« {{column}} » en ordonnée",
@@ -969,6 +974,7 @@
       "blocks_many": "{{count}} tableaux",
       "blocks_other": "{{count}} tableaux",
       "unsure": "Incertain",
+      "select": "Zone à choisir",
       "unreadable": "Illisible",
       "unread": "Non lu",
       "empty": "Aucun fichier de données dans ce projet pour le moment",

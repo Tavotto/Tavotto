@@ -410,66 +410,19 @@ def _create_full(src: Path, base: Path, source) -> Replica:
     return Replica(project=src, root=root, synced=synced, home=base)
 
 
-# ---------------------------------------------------------------- 在池锁外备好
-
-
-class Slot:
-    """一次取会话用的副本位：锁外 `prepare`，锁内由 worker 构造经 `obtain` 取走。"""
-
-    def __init__(self):
-        self._replica: Replica | None = None
-        self._refused: ReplicaUnavailable | None = None
-        #: 还没备过（或要重新备）：取会话的人先出锁 `prepare` 再起进程
-        self.empty = True
-
-    def reset(self) -> None:
-        self.close()
-        self.empty = True
-
-    def prepare(self, project) -> None:
-        self.reset()
-        self.empty = False
-        self._refused = None
-        try:
-            self._replica = create(project)
-        except ReplicaUnavailable as exc:
-            self._refused = exc
-
-    def refuse(self, reason: str) -> None:
-        """这次取会话不再用副本。"""
-        self.close()
-        self.empty = False
-        self._refused = ReplicaUnavailable(reason)
-
-    def take(self, project) -> Replica:
-        if self._refused is not None:
-            raise self._refused
-        if self._replica is None:
-            # 起进程失败后当场换另一条控制面：上一份已删，罕见，就地再备，不为它整个重来
-            return create(project)
-        replica, self._replica = self._replica, None
-        return replica
-
-    def close(self) -> None:
-        replica, self._replica = self._replica, None
-        if replica is not None:
-            release(replica)
-
-
 _local = threading.local()
 
 
 @contextmanager
-def using(slot: Slot):
-    outer = getattr(_local, "slot", None)
-    _local.slot = slot
+def paused(on: bool = True):
+    """本线程这一段里不用副本。"""
+    outer = getattr(_local, "paused", False)
+    _local.paused = outer or on
     try:
         yield
     finally:
-        _local.slot = outer
+        _local.paused = outer
 
 
-def obtain(project) -> Replica:
-    """worker 构造取副本的唯一入口：有副本位就只从那里取，没有（不经池直接构造）就当场备一份。"""
-    slot = getattr(_local, "slot", None)
-    return create(project) if slot is None else slot.take(project)
+def wanted() -> bool:
+    return enabled() and not getattr(_local, "paused", False)

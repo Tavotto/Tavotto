@@ -201,7 +201,7 @@ impl Keys {
     }
     /// 像发版链那样签：受签名保护的文件名里带版本
     fn sign_as(&self, version: &str, data: &[u8]) -> String {
-        self.sign_file(&format!("Tavotto_{version}_x64-setup.nsis.zip"), data)
+        self.sign_file(&crate::update_package::tests::windows_name(version), data)
     }
     fn sign_file(&self, file: &str, data: &[u8]) -> String {
         crate::update_package::tests::sign(&self.kp, file, data)
