@@ -20,9 +20,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 try:
-    from . import executionfact
+    from . import executionfact, longpath
 except ImportError:  # worker bootstrap first loads the shared leaf as a flat module
     import executionfact
+    import longpath
 
 VERSION = 1
 ARCHIVE_DIRNAME = "captured-inputs"
@@ -350,8 +351,17 @@ class Capture:
         else:
             self._execution_id = execution_id
 
-    def finish(self, source_sha256, *, archive_root=None):
+    def finish(self, source_sha256, *, archive_root=None, not_read=()):
+        """`not_read`：脚本实际读的不是这里留证的那一份（ADR 0255）。涉及批准过的输入就没有证据，不冒充。"""
         self._archive = None
+        read = [os.path.normcase(os.path.realpath(p)) for p in not_read]
+        files = {os.path.normcase(os.path.realpath(r["path"])) for r in self._candidate["files"]}
+        folders = [
+            os.path.normcase(os.path.realpath(r["path"])).rstrip(os.sep) + os.sep
+            for r in self._candidate["prefixes"]
+        ]
+        if any(p in files or any(p.startswith(f) for f in folders) for p in read):
+            self._invalid = True
         if (
             self._invalid
             or self._execution_id is None
@@ -364,7 +374,7 @@ class Capture:
             reuse = (
                 archive_root is not None
                 and saved is not None
-                and _same_path(archive_root, saved[0])
+                and _same_path(longpath.long(Path(archive_root).absolute()), saved[0])
             )
             if archive_root is None or reuse:
                 graph, stamps = _snapshot(self._candidate)
@@ -650,7 +660,9 @@ def validate_archive_descriptor(raw, *, fact):
 
 
 def _archive_root(path, *, create=False):
-    root = Path(path).absolute()
+    # Two hash-named levels add 112 characters. Without the extended form, Windows
+    # machines that keep the 260-character limit silently lose this evidence.
+    root = longpath.long(Path(path).absolute())
     if create and not root.exists() and not root.is_symlink():
         # The controller supplies an existing owned parent, not an arbitrary
         # nested request path. Validate before mkdir could follow an alias.

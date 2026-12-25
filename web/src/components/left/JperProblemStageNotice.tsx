@@ -30,7 +30,7 @@ export function JperProblemStageNotice({ issues, emptyScope }: {
   })
   if (!names.length) return null
   const notice = (
-    <li data-jper-problem-stage-notice className="px-2 pb-2 text-sm text-ink">
+    <li data-jper-problem-stage-notice className="px-3 pb-2 text-sm text-ink">
       <div role="status"><strong>{listJoin(names)}</strong>{' '}{t('journal.jperProblemGeneralWarning')}</div>
     </li>
   )

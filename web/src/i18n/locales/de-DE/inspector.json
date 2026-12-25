@@ -1110,12 +1110,8 @@
       "evenodd": "Gerade-ungerade"
     }
   },
-  "summaryMarks_one": "{{count}} Beschriftung",
-  "summaryMarks_other": "{{count}} Beschriftungen",
   "summaryPanels_one": "{{count}} Abbildung",
   "summaryPanels_other": "{{count}} Abbildungen",
-  "summaryTexts_one": "{{count}} Text",
-  "summaryTexts_other": "{{count}} Texte",
   "sync": {
     "back": "Zurück",
     "clampedNote_one": " ({{count}} Position wurde an die Zielabbildung angepasst und muss eventuell nachjustiert werden)",

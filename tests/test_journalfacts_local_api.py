@@ -777,6 +777,22 @@ def test_index_endpoint_lists_signed_index_labels_without_any_bundle_read(
     assert len(calls) == 1 and calls[0].endswith("index.signed.json")
 
 
+def test_index_endpoint_is_not_capped_like_one_page_of_facts(http_client, isolated, monkeypatch):
+    """整份刊列表随目录增长（rev33 起超过 300 KB）：套「一页事实」的上限就是 413，只在 v2 里的刊全搜不到。"""
+    client, headers = http_client
+    key, _ = isolated
+    index = index_for(json.dumps(fact_bundle()).encode(), 4)
+    entry = index["journals"]["fx-journal"]
+    index["journals"] = {
+        f"fx-journal-{i:04d}": {**entry, "label": f"Fixture Journal {i:04d}"} for i in range(3000)
+    }
+    monkeypatch.setattr(facts, "_request", lambda *_args: (200, signed(key, index)))
+    res = client.post("/api/journal-facts/index", json={"locale": "zh-CN"}, headers=headers)
+    assert res.status_code == 200, res.json
+    assert len(res.json["journals"]) == 3000
+    assert len(res.data) > facts.MAX_PAGE_BYTES
+
+
 def test_index_endpoint_keeps_listing_from_verified_cache_when_offline(
     http_client, isolated, monkeypatch
 ):

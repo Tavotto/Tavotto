@@ -255,8 +255,8 @@ jobs:
       # 更新器包的 minisign 私钥（与 tauri.conf.json 里的 pubkey 配对）。
       # 没配 secret 时 createUpdaterArtifacts 会失败，所以构建那步按有没有
       # 密钥分岔——**发行链不能因为「暂时没配更新器」整个断掉**。
-      # 测试版没有自己的更新清单（ADR 0234 第 3 期），也就不出更新包：不给它私钥，下面所有更新包步骤自然跳过
-      TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.channel != 'beta' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+      # 测试版用同一把（ADR 0234 §五）：两版的包靠签名文件名 / 应用标识区分，客户端只收自己那个应用的
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -298,7 +298,7 @@ jobs:
           set -euo pipefail
           [ "$IS_RELEASE_BUILD" = "1" ] || { echo "非发行构建：跳过签名门禁"; exit 0; }
           missing=()
-          [ "${CHANNEL:-stable}" = "beta" ] || [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ] || missing+=("TAURI_SIGNING_PRIVATE_KEY（更新包签名）")
+          [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ] || missing+=("TAURI_SIGNING_PRIVATE_KEY（更新包签名）")
           if [ "$RUNNER_OS" = "macOS" ]; then
             [ -n "${MACOS_CERTIFICATE:-}" ]   || missing+=("MACOS_CERTIFICATE")
             [ -n "${MACOS_SIGN_IDENTITY:-}" ] || missing+=("MACOS_SIGN_IDENTITY")
@@ -350,7 +350,18 @@ jobs:
           test -n "$APP_NAME" || { echo "::error::读不到产品名"; exit 1; }
           echo "APP_NAME=$APP_NAME" >> "$GITHUB_ENV"
           # 安装包文件名的开头：Tavotto / Tavotto-Beta（文件名里不留空格）
-          echo "FILE_STEM=${APP_NAME// /-}" >> "$GITHUB_ENV"
+          STEM="${APP_NAME// /-}"
+          echo "FILE_STEM=$STEM" >> "$GITHUB_ENV"
+          # macOS 更新包的文件名主干。正式版沿用历史名字（不带版本，每版挂在自己的 Release 上）；测试版几版挂在同一个
+          # 预发布里，名字必须带版本，否则新包一传上去，线上旧清单指着的包就被换掉了（ADR 0234 第三期）
+          if [ "$CHANNEL" = "beta" ]; then
+            VER="${RELEASE_TAG#v}"
+            # 版本后缀写进叠加配置：壳、安装器、Info.plist 与更新器比的都是它；引擎的 __version__ 不变
+            python scripts/ci/beta_release.py stamp --version "$VER"
+            echo "UPDATER_STEM=$STEM-$VER" >> "$GITHUB_ENV"
+          else
+            echo "UPDATER_STEM=$STEM" >> "$GITHUB_ENV"
+          fi
 
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
         with: { version: 11.27.1 }
@@ -919,9 +930,9 @@ jobs:
           # 没公证（本地/无证书构建）时 stapler 会失败，那不该拦住整条链。
           xcrun stapler staple "$APP" || echo "::warning::.app 未公证，更新包不带票据"
           mkdir -p out
-          # 包名 = 产品名（APP_NAME，取自 brand）+ 架构后缀（Intel 带 `-Intel`），包里
+          # 包名 = UPDATER_STEM（取自 brand，测试版带版本）+ 架构后缀（Intel 带 `-Intel`），包里
           # 仍是 .app 本体：更新器解开后按 .app 名替换，与文件名无关。
-          PKG="out/${APP_NAME}${MAC_SUFFIX}.app.tar.gz"
+          PKG="out/${UPDATER_STEM}${MAC_SUFFIX}.app.tar.gz"
           tar -czf "$PKG" -C "$(dirname "$APP")" "$(basename "$APP")"
           pnpm dlx @tauri-apps/cli@2.11.4 signer sign "$PKG"
           test -f "$PKG.sig" || { echo "::error::签名文件没生成"; exit 1; }
@@ -1035,7 +1046,7 @@ jobs:
           $ErrorActionPreference = "Stop"
           $exe = "out\$env:FILE_STEM-$env:APP_VERSION-Windows-Setup.exe"
           if (!(Test-Path $exe)) { throw "找不到最终安装包: $exe" }
-          $zip = "out\Tavotto_${env:APP_VERSION}_x64-setup.nsis.zip"
+          $zip = "out\${env:FILE_STEM}_${env:APP_VERSION}_x64-setup.nsis.zip"
           python scripts/make_updater_zip.py --exe $exe --out $zip
           pnpm dlx @tauri-apps/cli@2.11.4 signer sign $zip
           if (!(Test-Path "$zip.sig")) { throw "更新包签名没生成" }
@@ -1091,8 +1102,8 @@ jobs:
               *-macOS-Intel.dmg)          role=macos-intel-installer; plat=darwin-x86_64 ;;
               *-macOS.dmg)                role=macos-installer;       plat=darwin-aarch64 ;;
               *-setup.nsis.zip)           role=windows-updater;       plat=windows-x86_64 ;;
-              "${APP_NAME}-Intel.app.tar.gz") role=macos-intel-updater; plat=darwin-x86_64 ;;
-              "${APP_NAME}.app.tar.gz")       role=macos-updater;       plat=darwin-aarch64 ;;
+              "${UPDATER_STEM}-Intel.app.tar.gz") role=macos-intel-updater; plat=darwin-x86_64 ;;
+              "${UPDATER_STEM}.app.tar.gz")       role=macos-updater;       plat=darwin-aarch64 ;;
               *.dmg|*.app.tar.gz)
                 echo "::error::认不出架构的 macOS 产物：$base"
                 exit 1 ;;
@@ -1124,7 +1135,7 @@ jobs:
   # **没有这一份，壳永远查不到新版本**，前一版的用户就停在原地了。
   updater-manifest:
     needs: [trust, build]
-    # 测试版不出 latest.json：那是正式版用户的更新清单，写进去就把所有人换成测试版
+    # 测试版不走这里：这是正式版用户的更新清单，写进去就把所有人换成测试版。测试版的清单由 release.yml::beta_assemble 合成
     if: ${{ inputs.release_build && inputs.channel != 'beta' }}
     timeout-minutes: 60  # 上限是防挂死、不是性能预算：把损失从「无限」变成「有界」
     runs-on: ubuntu-24.04

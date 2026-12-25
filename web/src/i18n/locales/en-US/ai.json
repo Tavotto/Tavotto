@@ -670,6 +670,11 @@
       "leadFile_other": "{{count}} tables in this file can be plotted. Choose one to start.",
       "row": "Table"
     },
+    "region": {
+      "lead": "Drag to select the area to plot, including the column names.",
+      "draw": "Plot",
+      "failed": "The selected area has no column names. Please include them in the selection."
+    },
     "reading": {
       "groups": "Each column is a group",
       "first_result": "“{{column}}” as the y-axis",
@@ -970,6 +975,7 @@
       "blocks_one": "{{count}} table",
       "blocks_other": "{{count}} tables",
       "unsure": "Not sure",
+      "select": "Select area",
       "unreadable": "Can’t read",
       "unread": "Not read",
       "empty": "No data files in this project yet",

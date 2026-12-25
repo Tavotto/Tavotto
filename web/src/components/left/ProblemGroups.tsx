@@ -27,8 +27,8 @@ const pr = (key: string, values?: Record<string, unknown>) =>
  * 只改呈现：分级判据在 `lib/problemList.tierOf`，修复集合仍是 `batchable()`，这里不做任何判断。
  *
  * 纵向节奏（CSS px）：摘要行 36（h-9）、段与段之间 20（mt-5）、组外小标题 → 组 8、组 → 脚注 8。
- * 横向基准线：卡片左缘 8（mx-2）、卡片内容起点 20（px-3）、摘要行文字起点 44（图标 16 + 间距 8）、
- * 组外小标题与脚注的文字起点 20（px-5）。分隔线 1px 画在下一行顶边的伪元素上，不占高度。
+ * 横向基准线：卡片左缘 12（mx-3，与抽屉标题、素材栏搜索框同一条线）、卡片内容起点 24（px-3）、摘要行文字起点 48（图标 16 + 间距 8）、
+ * 组外小标题与脚注的文字起点 24（px-6）。分隔线 1px 画在下一行顶边的伪元素上，不占高度。
  */
 
 /** 分组卡片：停靠式抽屉（灰底）用 raised，覆盖式（白底）用 subtle（附录 C §6） */
@@ -38,7 +38,7 @@ export function TierCard({ children, className, ...rest }: { children: ReactNode
     <Card
       appearance={mode === 'overlay' ? 'subtle' : 'raised'}
       padding="none"
-      className={cn('mx-2 overflow-hidden', className)}
+      className={cn('mx-3 overflow-hidden', className)}
       {...rest}
     >
       {children}
@@ -50,7 +50,7 @@ export function TierCard({ children, className, ...rest }: { children: ReactNode
 export const ROW_DIVIDER =
   'before:absolute before:inset-x-0 before:top-0 before:h-px before:bg-border first:before:hidden'
 
-/** 摘要行的基底：36 高、单行、`items-center`；文字起点 44（20 + 图标 16 + 间距 8） */
+/** 摘要行的基底：36 高、单行、`items-center`；文字起点 48（24 + 图标 16 + 间距 8） */
 const SUMMARY_ROW =
   'relative flex h-9 w-full items-center gap-2 pl-3 pr-2 text-left text-base text-ink outline-none ' +
   'transition-colors duration-fast hover:bg-surface-hover active:bg-surface-active focus-visible:focus-ring-inset ' +
@@ -136,7 +136,7 @@ export function NeedsHeader({
   fixAll: ReactNode
 }) {
   return (
-    <div className="mt-5 flex min-h-4 items-center gap-1.5 px-5 pb-2 text-xs font-medium text-ink-2" data-problem-tier-head="needs">
+    <div className="mt-5 flex min-h-4 items-center gap-1.5 px-6 pb-2 text-xs font-medium text-ink-2" data-problem-tier-head="needs">
       <IconSlot className="w-1.5">
         <span aria-hidden className="size-1.5 rounded-full bg-danger" />
       </IconSlot>

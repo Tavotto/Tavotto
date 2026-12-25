@@ -188,6 +188,58 @@ def test_no_stack_without_a_total(project, last, rows):
     assert "stacked_bar" not in codes(out)
 
 
+STATS = [
+    ("S1", 0.29, 0.24, 0.42, 0.03),
+    ("S2", 0.35, 0.31, 0.53, 0.04),
+    ("S3", 0.44, 0.39, 0.71, 0.05),
+]
+
+
+@pytest.mark.parametrize(
+    ("cols", "stacks"),
+    [
+        (["Layer_A_nm", "Layer_B_nm", "Layer_C_nm"], True),
+        (["Mean_Ra_nm", "Median_Ra_nm", "P95_Ra_nm"], False),  # 同一批数据的三个统计量
+        (["Cu", "Ag", "Au"], False),  # 名字说不清是不是一个整体的几个部分
+        (["Layer 1 roughness", "Layer 2 roughness", "Layer 3 roughness"], False),
+    ],
+)
+def test_only_parts_of_one_whole_are_added_up(project, cols, stacks):
+    """同单位、有 `Total_SD` 都不证明几列可以相加（外部 QA 2026-12-24）：说不清就并排画，也不把误差锚在虚构的合计上。"""
+    _m, client, figs, _s = project
+    out = ask(client, figs, ["Sample", *cols, "Total_SD"], STATS)
+    assert codes(out) == (["stacked_bar", "grouped_bar"] if stacks else ["grouped_bar"])
+    assert out["roles"]["y"] == cols
+    assert ("TOTAL_ERR" in drawn(client, figs, out)) is stacks
+
+
+def test_statistics_that_happen_to_sum_to_100_are_not_stacked(project):
+    _m, client, figs, _s = project
+    rows = [("S1", 50, 30, 20), ("S2", 40, 35, 25), ("S3", 45, 30, 25)]
+    out = ask(client, figs, ["Sample", "Mean (%)", "Median (%)", "P95 (%)"], rows)
+    assert "stacked_bar" not in codes(out)
+    kept = ask(client, figs, ["Sample", "Q1 (%)", "Q2 (%)", "Q3 (%)"], rows)
+    assert "stacked_bar" in codes(kept), "四个季度可以相加"
+
+
+@pytest.mark.parametrize(
+    ("names", "want"),
+    [
+        (["Phase A", "Phase B"], True),
+        (["Sand fraction (%)", "Silt fraction (%)", "Clay fraction (%)"], True),
+        (["第一层厚度 (nm)", "第二层厚度 (nm)"], True),
+        (["Mean phase A", "Mean phase B"], True),
+        (["Phase A mean", "Phase A median"], False),
+        (["Rep 1", "Rep 2"], False),
+        (["p1 fraction", "p2 fraction", "p3 fraction"], True),
+        (["相对湿度", "相关系数"], False),
+        (["Phase A", "Lignin"], False),
+    ],
+)
+def test_names_that_say_parts(names, want):
+    assert C.additive_parts(names, ("nm", "pct")) is want
+
+
 # ---- 对象轨迹、0 线、相量图
 def test_every_subject_gets_a_line(project):
     _m, client, figs, _s = project
@@ -216,8 +268,37 @@ def test_phasor_needs_values_inside_the_circle(project, top, phasor):
         for g, c in (("A", 0.3), ("B", 0.6))
         for i in range(12)
     ]
-    out = ask(client, figs, ["Group", "G", "S"], rows)
+    out = ask(client, figs, ["FLIM ROI", "G", "S"], rows)
     assert ("label='_semicircle'" in drawn(client, figs, out)) is phasor
+
+
+def test_two_letters_alone_are_not_a_phasor_plot(project):
+    """`G`、`S` 也可能是增长与存活评分（外部 QA 2026-12-24）：没有写明相量 / 荧光寿命就不画半圆，与写全名时同一种推荐。"""
+    _m, client, figs, _s = project
+    rows = [
+        (g, round(c + 0.01 * ((i * 7) % 5), 3), round(0.4 - 0.01 * ((i * 3) % 7), 3))
+        for g, c in (("A", 0.3), ("B", 0.6))
+        for i in range(12)
+    ]
+    short = ask(client, figs, ["Group", "G", "S"], rows)
+    assert "_semicircle" not in drawn(client, figs, short)
+    assert codes(short) == codes(
+        ask(client, figs, ["Group", "Growth_score", "Survival_score"], rows)
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "want"),
+    [
+        ("cells_FLIM.csv", True),
+        ("phasor", True),
+        ("荧光寿命", True),
+        ("film_scores.csv", False),
+        (None, False),
+    ],
+)
+def test_who_says_phasor(name, want):
+    assert C.phasor("G", "S", ("Group", name)) is want
 
 
 def test_phasor_keeps_points_above_the_semicircle_in_view(project):
@@ -227,7 +308,7 @@ def test_phasor_keeps_points_above_the_semicircle_in_view(project):
         for g, c in (("A", 0.3), ("B", 0.6))
         for i in range(12)
     ]
-    script = drawn(client, figs, ask(client, figs, ["Group", "G", "S"], rows))
+    script = drawn(client, figs, ask(client, figs, ["FLIM ROI", "G", "S"], rows))
     assert "label='_semicircle'" in script and "ylim=(0, top)" in script
     ys = [r[2] for r in rows]
     pairs = lambda d, p, g: ([r[1] for r in rows], ys)  # noqa: E731

@@ -141,6 +141,9 @@ order: 90
   看护：`tests/test_manifest_vector_text_metrics.py`（以预览 SVG 里图例边框的路径坐标为独立一侧：
   manifest 框 == SVG 框、把报出的锚点写回图例不动；段内矢量 / 段外 Agg 的隔离）、
   `tests/test_hidden_legend_geometry.py`、`tests/test_preview_hybrid.py`（表示法不改 manifest）。
+- **空心标记填色先换成实心（2026-12-25）**：`fillstyle="none"` 的 Line2D 不理会 `markerfacecolor`，直接写是一个改了没反应的
+  控件。`overrides._set_marker_face` 写颜色时换成 `full`，写 `none` 与撤销时换回来（标记自带的变换照旧）；导出的脚本用
+  `scriptadjust._marker_face` 同一条规则。看护 `tests/test_marker_and_step_color.py`。
 
 ## 速查表原要点（2026-09-25 迁入，#608）
 

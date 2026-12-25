@@ -1,8 +1,14 @@
-import type { GlyphFact, Manifest, ManifestElement } from '@/lib/api'
+import type { GlyphFact, Manifest, ManifestElement, MarkerShape } from '@/lib/api'
 import { effectiveOverride } from '@/lib/effectiveOverride'
 import type { PanelObject } from '@/types/document'
 import { hasStroke } from './GlyphMark'
 import { currentOf } from './textStyleModel'
+
+/** 刚换成的标记：半填充是曲线自己的填充方式，换形状不会改掉它（`x` / `+` 没有面，谈不上填一半） */
+export function freshMarkerShape(name: string, was: MarkerShape | undefined): MarkerShape {
+  const half = was && 'half' in was ? was.half : undefined
+  return half && hasStroke(name) && name !== 'x' && name !== '+' ? { kind: 'named', name, half } : { kind: 'named', name }
+}
 
 /** 引擎没给颜色时的缺省 */
 const NO_COLOR_SAID = '#000000'
@@ -45,10 +51,13 @@ export function pendingLegendGlyph(panel: PanelObject, el: ManifestElement): Gly
   const color = fresh('handle_color')
   if (typeof color === 'string') {
     if (g.line) g.line.color = color
-    if (g.patch) g.patch.face = color
+    // 不填充的色块（阶梯直方图）颜色在描边上
+    if (g.patch) g.patch[g.patch.face === 'none' && g.patch.edge === was ? 'edge' : 'face'] = color
     // 与示意线同色的那几笔跟着换（引擎 `_line_set_color` 同一条规则）；空心、另设了颜色的不动
     if (g.marker) {
-      g.marker.paints = g.marker.paints.map(([face, edge]) => [face === was || !g.line ? color : face, edge === was ? color : edge])
+      // 散点的示意一律换填充；曲线的示意没有连线时也只换与它同色的
+      const always = !el.editable.some((f) => f.prop === 'handle_linestyle')
+      g.marker.paints = g.marker.paints.map(([face, edge]) => [always || face === was ? color : face, edge === was ? color : edge])
     }
   }
   const now = String(color ?? was ?? NO_COLOR_SAID)
@@ -59,7 +68,7 @@ export function pendingLegendGlyph(panel: PanelObject, el: ManifestElement): Gly
   const name = fresh('handle_marker')
   if (name !== undefined) {
     g.marker = hasStroke(name) && name !== ''
-      ? { paints: [[now, now]], ...g.marker, shape: { kind: 'named', name: String(name) } }
+      ? { paints: [[now, now]], ...g.marker, shape: freshMarkerShape(String(name), g.marker?.shape) }
       : undefined
   }
   return g
@@ -88,7 +97,7 @@ export function pendingElementGlyph(panel: PanelObject, el: ManifestElement | un
   }
   const name = fresh('marker')
   if (name !== undefined) {
-    const shape = name === 'original' ? field('marker')?.marker_original : ({ kind: 'named', name: String(name) } as const)
+    const shape = name === 'original' ? field('marker')?.marker_original : freshMarkerShape(String(name), g.marker?.shape)
     g.marker = hasStroke(name) && name !== '' && shape
       ? { paints: [[String(field(faceProp)?.value ?? 'none'), String(field(edgeProp)?.value ?? 'none')]], ...g.marker, shape }
       : undefined

@@ -159,6 +159,7 @@
     "importFailedMany_other": "有 {{count}} 个文件没能放进画布。",
     "unsupportedType": "「{{name}}」放不进画布，能放进来的有图片、脚本和项目包。",
     "unsupportedImage": "「{{name}}」这种格式的图还放不进画布，能放的有 PNG、JPG、TIFF、PDF、SVG。",
+    "unsupportedOpj": "暂不支持旧版 .opj 工程。在 Origin 中另存为 .opju 后即可打开「{{name}}」。",
     "packageFailed": "「{{name}}」没能作为项目包打开。{{reason}}",
     "packageTooNew": "「{{name}}」来自更新的 {{product}}，本版本无法打开。",
     "packageOnly_other": "已打开项目包「{{name}}」，另外 {{count}} 个文件这次没有处理"

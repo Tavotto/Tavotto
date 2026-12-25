@@ -21,6 +21,29 @@ export const blockName = (b: { title: string | null; columns: string[] }): strin
 /** 作 Map / Record 的键用：JSON 数组，不会因路径或工作表名里的字符撞车 */
 export const tableKey = (r: TableRef): string => JSON.stringify(r.region ? [r.path, r.sheet, r.region] : [r.path, r.sheet])
 
+/** `headerRows` 的键：文本表是路径；工作表 / 其中一块各记各的（行号只对那一张成立），以 `\0` 开头，不会与路径相同 */
+export const headerKey = (r: TableRef): string => (r.sheet == null && !r.region ? r.path : `\0${tableKey(r)}`)
+
+/** `headerKey` 反过来取路径：按路径清记录（换关联文件夹）的地方用 */
+export const headerKeyPath = (k: string): string => (k.startsWith('\0') ? (JSON.parse(k.slice(1)) as [string])[0] : k)
+
+/** 合画的 `tables`：同一工作簿的几张表路径相同，工作表的列名行随各自那一项带（文本表的走 `header_rows`） */
+export const mergeTablesFor = (refs: TableRef[], rows: Record<string, number>): { path: string; sheet?: string; header_row?: number }[] =>
+  refs.map((r) => {
+    const line = r.sheet == null ? undefined : rows[headerKey(r)]
+    return { path: r.path, ...(r.sheet == null ? {} : { sheet: r.sheet }), ...(line == null ? {} : { header_row: line }) }
+  })
+
+/** 发给后端的 `header_rows`（路径 → 行号）：文本表的全带上，工作表只带这次要画的 `refs`；一条都没有 = 不带 */
+export function headerRowsFor(refs: TableRef[], rows: Record<string, number>): Record<string, number> | undefined {
+  const out = Object.fromEntries(Object.entries(rows).filter(([k]) => !k.startsWith('\0')))
+  for (const ref of refs) {
+    const line = rows[headerKey(ref)]
+    if (line != null) out[ref.path] = line
+  }
+  return Object.keys(out).length ? out : undefined
+}
+
 export const sameTable = (a: TableRef | null, b: TableRef | null): boolean =>
   a != null && b != null && a.path === b.path && a.sheet === b.sheet && (a.region ?? null) === (b.region ?? null)
 
@@ -65,6 +88,8 @@ export type RowStatus =
   | { kind: 'unsure' }
   /** 一张工作表（或一份文本表，`file`）里放着几块数据：点开后挑一块 */
   | { kind: 'blocks'; count: number; file?: boolean }
+  /** 工作表认不出表头：点开后由用户框选一块 */
+  | { kind: 'select' }
   | { kind: 'unreadable'; code: string | null }
   /** 超出读取预算没读（`table: null` / 工作表四项全 null）：不是「读不了」 */
   | { kind: 'unread' }
@@ -101,6 +126,8 @@ export function fileRows(entries: AiDataFileEntry[]): DataFileRow[] {
                 ? { kind: 'table', rows: s.rows, columns: s.columns }
                 : s.status === 'unreadable' && s.blocks
                   ? { kind: 'blocks', count: s.blocks }
+                : s.status === 'unreadable' && s.selectable
+                  ? { kind: 'select' }
                 : s.status === 'unreadable'
                   ? { kind: 'unreadable', code: s.code }
                   : { kind: 'unread' },
@@ -132,6 +159,7 @@ export function withOverview(row: DataRow, ov: AiDataOverview | undefined): RowS
   if (!ov || ov.path !== row.ref.path || (ov.sheet ?? null) !== row.ref.sheet) return row.status
   if (ov.blocks?.length) return { kind: 'blocks', count: ov.blocks.length, ...(row.ref.sheet === null ? { file: true } : {}) }
   if (ov.status === 'ok' && ov.rows != null && ov.columns != null) return { kind: 'table', rows: ov.rows, columns: ov.columns }
+  if (ov.grid?.length) return { kind: 'select' }
   // 重读后仍读不了但还有原文行：还是「没认准」（可以接着点别的行）；没有原文行才是真读不了
   if (ov.status === 'unreadable') return (ov.raw_lines?.length ?? 0) > 0 ? { kind: 'unsure' } : { kind: 'unreadable', code: ov.code }
   return row.status

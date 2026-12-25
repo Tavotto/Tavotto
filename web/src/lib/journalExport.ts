@@ -5,6 +5,7 @@
  *   里最大的那个）：软件分不出这张图是线条图还是照片，取最高档哪类都满足；**只升不降**——用户自己的默认值更高就用他的。
  *   导出里实际包含的图类都已定（`exportImageKinds`：用户确认的位图、没有图像元素的脚本图）时，改按这些图类
  *   各自的门槛（按图类的路径，没有就 `min_raster_dpi`）取最高；任何一类拿不到数就整体回到最高一档（ADR 0227 §六）。
+ *   期刊另写了更希望的分辨率（`info.preferred_raster_dpi`）且更高时取它。
  * - 格式：期刊列了接受的格式（`info.formats_raw`）时，默认勾着、但期刊没列出的那一种换成期刊列出的同类格式
  *   （位图换位图、矢量换矢量；PDF + PNG → PDF + TIFF）。没列出的格式照样能勾，气泡里说期刊没列出它。
  *
@@ -22,6 +23,8 @@ export interface JournalExportAdvice {
   dpi: number | null
   /** 分辨率的出处，给气泡：按图类 `[[图类, dpi], …]`；只有一个下限时是 `[['', dpi]]` */
   dpiParts: [string, number][]
+  /** 期刊更希望的分辨率（比它的最低要求高才有）；气泡里单列一行，标「建议」 */
+  preferred: number | null
   /** 期刊列出的、本应用导得出的格式；期刊没列格式（或列的一种都导不出）= null，格式不跟 */
   listed: ReadonlySet<ExportFormat> | null
 }
@@ -100,6 +103,10 @@ export function journalExportAdvice(
       for (const k of kinds) dpiParts.push([k, kindFloor(k) ?? (floor as number)])
     }
   }
+  // 期刊另写了更希望的分辨率（「最低 300，更希望 600」）：比上面都高才取它；预检照旧只按最低值判
+  const wanted = live(src['info.preferred_raster_dpi'])?.value
+  const preferred = positive(wanted) && wanted > top ? wanted : null
+  if (preferred !== null) top = preferred
   const dpi = top > 0 ? Math.min(top, PPI_MAX) : null
 
   let listed: Set<ExportFormat> | null = null
@@ -111,7 +118,7 @@ export function journalExportAdvice(
   }
 
   if (dpi === null && listed === null) return null
-  return { journal: binding.journalRef.label, dpi, dpiParts, listed }
+  return { journal: binding.journalRef.label, dpi, dpiParts, preferred, listed }
 }
 
 /** 替换候选：同类里期刊列出的，按这个顺序挑；EPS 不当候选（它能不能导要看这张图有没有脚本） */

@@ -35,6 +35,7 @@
     "undoRedraw": "Undo"
   },
   "originRefusal": {
+    "automaticBins": "This histogram uses automatic bins, which can’t be opened yet. In Origin, set a bin size, save the project, and try again.",
     "resettable": "This Origin project can’t be opened yet. Reset the {{items}} to the default in Origin, then try again.",
     "pair": "{{first}} and {{second}}",
     "remedy": "Reset the {{items}} to the default in Origin, then try again."
@@ -483,6 +484,7 @@
     "origin_copy_text_opacity": "Origin can only store the closest values for some settings. Preview them before saving.",
     "origin_copy_legend_frame": "Origin can only store the closest values for some settings. Preview them before saving.",
     "origin_copy_legend_layout": "Origin can only store the closest values for some settings. Preview them before saving.",
+    "origin_copy_axis_reverse": "Origin can’t invert this axis on its own. Turn off Invert to save the copy.",
     "origin_copy_axis_points": "Origin can only store the closest values for some settings. Preview them before saving.",
     "origin_copy_scale_tick_width": "Origin can only store the closest values for some settings. Preview them before saving.",
     "origin_copy_minor_step": "Origin can only store the closest values for some settings. Preview them before saving.",

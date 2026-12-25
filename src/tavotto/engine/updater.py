@@ -55,6 +55,18 @@ def current_version() -> str:
     return __version__
 
 
+def display_version() -> str:
+    """给用户看的版本号。测试版桌面应用带 `-beta.N` 后缀（只有壳知道，经环境变量交来）；其余就是 `current_version()`。
+
+    只用于显示：兼容判断、诊断与协议里的版本一律仍用 `current_version()`。
+    """
+    if brand.is_beta():
+        shell = os.environ.get("TAVOTTO_BETA_VERSION", "")
+        if re.fullmatch(r"\d+\.\d+\.\d+-beta\.\d+", shell):
+            return shell
+    return current_version()
+
+
 def parse_version(v: str) -> tuple:
     """宽松解析 `v1.2.3`、`1.2.3rc1`、`1.2` → 可比较元组。
 

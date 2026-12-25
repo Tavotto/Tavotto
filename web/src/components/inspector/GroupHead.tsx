@@ -3,8 +3,8 @@ import { cn } from '@/lib/utils'
 
 /**
  * 卡内 / 组内的小节标题——三级标题的第二级（2026-10-07 设计审计 §9.2 P0-4）：
- * **24px、11/500 ink-3**，比节头（32 / 12/500 ink）低一档，比折叠行（32 / 12/400 ink）轻。
- * 此前三级同形（都是 12/500/ink），组头读起来像又开了一节。
+ * **24px、12/500 ink**（`type-section`，2026-12-25 维护者选定）：字形与节头一致，级别由更矮的盒高和没有分隔线区分。
+ * 此前是 11/500 ink-3，同一个属性栏里图内元素与画布对象的标题成了两套写法。
  *
  * 版面上距下距的算法照旧（相对组容器 6px 的行距）：盒高 24、字 16 居中，上下各多出 4，
  * 所以 `mt-1.5 -mb-1.5`（此前 16 高时是 `mt-2.5 -mb-0.5`）——字顶到上一行仍是 16、字底到内容仍是 4。
@@ -33,7 +33,7 @@ export function GroupHead({
     <p
       data-group-head
       className={cn(
-        '-mb-1.5 mt-1.5 flex h-6 items-center gap-1.5 text-xs font-medium text-ink-3 first:mt-0',
+        '-mb-1.5 mt-1.5 flex h-6 items-center gap-1.5 type-section first:mt-0',
         className,
       )}
     >

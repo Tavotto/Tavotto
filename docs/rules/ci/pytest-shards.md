@@ -70,6 +70,11 @@ order: 50
   **2026-12-25 起 macOS 8 → 10 片（维护者批准）**：最近 22 个合并组的 176 片中位 55、最慢 70 分钟，31 片超过 60 分钟；
   #3430 因一片撞上 75 分钟的会话上限被踢出队列。按比例估算 10 片每片中位约 44、最慢约 56 分钟，与 Windows 接近，合入后以实测为准。
   会话上限不变。每个合并组占 13 个 macOS job，5 组并行 65 个，略超并发上限 60；12 片时最慢的是 Windows，不再受益。
+  **2026-12-25 权重表按同一口径重算，片数不变**：旧表 1040 个文件，当时实有 1543 个，503 个走默认权重；backend-fast 的
+  `(3.10, 2)` 在合并组里撞上 50 分钟会话上限（run 51805969453，截断时已跑完 5353 条、没有失败），#3516 因此被踢出队列。
+  取 8 个成功合并组的 junit（Windows 8 次、Ubuntu 24 次），留一法模拟最慢片的 pytest 时间：backend-fast 15 片最坏
+  42 → 36 分钟，Windows 16 片最坏 49 → 42，macOS 10 片最坏 55 → 48。样本只含成功的组，更慢的 runner 不在其中。
+  若仍有片撞上限，再加片：同一张新表模拟 backend-fast 18 片最坏 31 分钟。
   改任一个 job 的片数
   要同步改：`tests/test_merge_queue_workflows.py::test_pytest_shards_agree_between_the_matrix_and_the_command`
   按 job_id 各自的期望片数、`tests/test_ci_baseline.py` 里对 `live_workflow[...]["matrix"]`

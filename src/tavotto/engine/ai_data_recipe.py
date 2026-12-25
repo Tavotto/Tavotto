@@ -1239,6 +1239,8 @@ _REP_SUFFIX = re.compile(
     rf"^(?P<name>.*?)(?:(?:^|[\s_\-.]){_REP_WORDS}[\s_\-.#]?|[\s_\-.]R|^R|[\s_\-.#]|[\s_]?\()(?P<n>\d{{1,2}})\)?$",
     re.I,
 )
+#: 末尾是小数（`Dose 0.1`、分层表头的下层 `· 1.5`）：是剂量 / 水平的取值，不是「第几次重复」。平铺的 `1.1`、`1.2` 可能是「样品.重复」，不算
+_DECIMAL_TAIL = re.compile(rf"(?:(?:^|[^\w.])0|{re.escape(adf.LAYER_SEP)}\d+)\.\d+$")
 #: 一个条件内各列中位数之比的上限；条件里至少几列
 REPLICATE_MAX_RATIO = 5.0
 REPLICATE_MAX_COLUMNS = 48
@@ -1286,6 +1288,8 @@ def replicate_columns(s: adf.DataSummary) -> tuple[str | None, tuple[tuple[str, 
         return None
     if (individual := _individual_columns(s, x, rest)) is not None:
         return x, individual
+    if any(_DECIMAL_TAIL.search(c) for c in rest):
+        return None
     found: dict[str, list[tuple[int, str]]] = {}
     if conventions.numbered_subjects(
         rest
@@ -1374,8 +1378,19 @@ def composition_columns(s: adf.DataSummary | None) -> tuple[str, tuple[str, ...]
 def total_error_columns(
     s: adf.DataSummary | None,
 ) -> tuple[str, tuple[str, ...], str] | None:
-    """`类别, 部分…, Total_SD` → `(类别列, 部分列, 合计误差列)`；认不准 = None。合计误差那一列的名字要写明（`conventions.total_error`），它证明其余几列是同一个
-    整体的几个部分，所以不要求每行合计 100；各部分都有数、不为负、至多一种单位，类别每行一个名字。"""
+    """`类别, 部分…, Total_SD` → `(类别列, 部分列, 合计误差列)`；认不准 = None。除了形状（`_beside_total_error`），各列的名字还要说明它们是同一个整体的
+    几个部分（`conventions.additive_parts`）：`Total_SD` 也可能是「总体标准差」，单凭它和同一个单位不能把均值、中位数、P95 加起来。"""
+    found = _beside_total_error(s)
+    if found is None or not conventions.additive_parts(found[1], tuple(adf.UNITS)):
+        return None
+    return found
+
+
+def _beside_total_error(
+    s: adf.DataSummary | None,
+) -> tuple[str, tuple[str, ...], str] | None:
+    """形状像 `类别, 几列数, Total_SD`：合计误差那一列的名字写明了（`conventions.total_error`），其余各列都有数、不为负、至多一种单位，类别每行一个名字。
+    这几列能不能相加另判。"""
     if s is None or s.large is not None or len(s.rows) < 2 or s.layout != "wide":
         return None
     text = [c for c in s.columns if s.per_column[c].kind == "text"]
@@ -2163,10 +2178,8 @@ def named_groups(s: adf.DataSummary | None) -> tuple[str, ...] | None:
         return None
     if conventions.all_conditions(cols):
         return cols
-    if conventions.level_grid(cols) and not any(
-        c in s.design or _sorted_column(s, c) for c in cols
-    ):
-        return cols
+    if conventions.level_grid(cols):
+        return cols  # 每列写明是「哪一组、哪个水平」的测量值，没有哪一列会是横轴；数值碰巧从小到大也不是
     if not groups_reading(s):
         return None
     named = conventions.group_named(cols[0]) or conventions.zero_level(cols)
@@ -3335,6 +3348,14 @@ def _value_problems(
     return P
 
 
+def _levels(s: adf.DataSummary, column: str | None) -> list[str]:
+    """这一列的各个取值（没有行数据 = 空）。"""
+    if column is None or column not in s.columns:
+        return []
+    i = s.columns.index(column)
+    return list(dict.fromkeys(r[i].strip() for r in s.rows))
+
+
 def _rank_problems(r: FigureRecipe, s: adf.DataSummary, v: _Values) -> list[Problem]:
     """按值排序的比较里，类别列只是「每行一个名字」的文字列（不在 `s.groups`）时才判：画的行里每个名字恰好一行（`_one_row_per_cell`，同一份判据；不是 =
     `column_type_mismatch`，x 的 detail 写 `one_row_per_label`），且 2–`MAX_RANKING_ITEMS` 个（太多 = `ranking_too_many_items`，太少同 `column_type_mismatch`）。
@@ -3897,6 +3918,11 @@ def validate_recipe(
         parts = len(recipe.y) if len(recipe.y) > 1 else (s.groups.get(recipe.group or "", 0))
         if parts > MAX_COMPOSITION_PARTS:
             P.append(Problem("composition_too_many_parts", "y", str(parts)))
+        if any(ly.mark == "stacked_bar" for ly in recipe.layers) and conventions.several_statistics(
+            recipe.y if len(recipe.y) > 1 else _levels(s, recipe.group)
+        ):
+            # 均值、中位数、P95 各说各的，摞起来的总高没有意义
+            P.append(Problem("roles_invalid", "y", "several_statistics"))
     if spec.key == "ranking" and recipe.x is not None and recipe.x in s.per_column:
         items = s.groups.get(recipe.x) or (s.row_count if s.row_count is not None else len(s.rows))
         if items > MAX_RANKING_ITEMS:
@@ -6199,7 +6225,8 @@ def convention_of(recipe: FigureRecipe, values: adf.DataSummary | None) -> str |
         )
     if recipe.family == "relationship" and recipe.color is None and recipe.x is not None:
         points_only = [layer.mark for layer in recipe.layers] == ["points"]
-        if not (points_only and conventions.phasor(recipe.x, recipe.y[0])):
+        said = (*values.columns, values.sheet, values.path_name) if values is not None else ()
+        if not (points_only and conventions.phasor(recipe.x, recipe.y[0], said)):
             return None
         # 取值要在 0–1 里（右栏点出来的同名列也一样）：出了这个范围，半圆和它的坐标范围都说不通
         if values is not None and values.large is None:
@@ -7044,8 +7071,9 @@ def _with_total_error(
     values: adf.DataSummary | None,
     picks: dict,
 ) -> Candidates:
-    """带合计误差的构成表（`total_error_columns`）：堆叠柱、顶上是合计的误差，并排的柱作备选。右栏选了别的列、或过不了校验 = 原样返回。"""
-    found = total_error_columns(values)
+    """带合计误差的构成表（`total_error_columns`）：堆叠柱、顶上是合计的误差，并排的柱作备选。各列不能确定可以相加时只给并排的柱，也不画那列误差。
+    右栏选了别的列、或过不了校验 = 原样返回。"""
+    found = _beside_total_error(values)
     if found is None or confirmed.design in ("paired", "repeated"):
         return cands
     x, parts, err = found
@@ -7057,10 +7085,10 @@ def _with_total_error(
     if entry is None or getattr(entry, "merge", None) is not None:
         return cands
     items = []
-    for code, mark, more in (
-        ("stacked_bar", "stacked_bar", {"total_err": err}),
-        ("grouped_bar", "bar", {}),
-    ):
+    tries: list[tuple[str, str, dict]] = [("grouped_bar", "bar", {})]
+    if total_error_columns(values) is not None:
+        tries.insert(0, ("stacked_bar", "stacked_bar", {"total_err": err}))
+    for code, mark, more in tries:
         rec = _recipe(
             entry, code, "composition", [(mark, "none", "main")], list(parts), x=x, **more
         )
@@ -7087,6 +7115,7 @@ def _with_phasor(
         or not s.rows
         or "G" not in s.columns
         or "S" not in s.columns
+        or not conventions.phasor("G", "S", (*s.columns, s.sheet, s.path_name))
     ):
         return cands
     if any(

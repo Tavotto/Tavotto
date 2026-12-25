@@ -671,6 +671,31 @@ def edited(text, base, changes):
     return formatted(label.text, style, percentages), base
 
 
+def rewrapped(caption, text):
+    """Replace a caption whose lines carry different runs, keeping each line's own.
+
+    Returns None when the caption is not a set of per-line runs, or all of its
+    lines share one format: the ordinary replacement handles those.
+    """
+    old = _LINE_BREAK.split(caption)[::2]
+    try:
+        lines = [_parse_line(line) for line in old]
+    except OriginFormatError:
+        return None
+    runs = {(tuple(sorted(run.style.items())), run.percentages) for run in lines if run.text}
+    if len(runs) < 2:
+        return None
+    parts = _LINE_BREAK.split(text)
+    if len(parts[::2]) != len(old):
+        # Which format belongs to which new line is unknown.
+        raise OriginFormatError("Mixed native text formatting")
+    parts[::2] = [
+        native if new == line.text else _formatted_line(new, line.style, line.percentages)
+        for new, native, line in zip(parts[::2], old, lines, strict=True)
+    ]
+    return "".join(parts).encode()
+
+
 def formatted(text, style, percentages):
     """Wrap each line in its own runs; Origin does not carry one across a line break."""
     parts = _LINE_BREAK.split(text)
@@ -680,7 +705,8 @@ def formatted(text, style, percentages):
 
 
 def _formatted_line(line, style, percentages):
-    if not line:
+    # A line without a run has no wrapper to close early: its parentheses stay literal.
+    if not line or not (style or percentages):
         return line
     depth = 0
     for char in line:

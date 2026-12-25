@@ -1207,12 +1207,8 @@
       "evenodd": "Even-odd"
     }
   },
-  "summaryMarks_one": "{{count}} annotation",
-  "summaryMarks_other": "{{count}} annotations",
   "summaryPanels_one": "{{count}} figure",
   "summaryPanels_other": "{{count}} figures",
-  "summaryTexts_one": "{{count}} text",
-  "summaryTexts_other": "{{count}} texts",
   "sync": {
     "back": "Back",
     "clampedNote_one": " ({{count}} position refitted to the target layout; may need a tweak)",

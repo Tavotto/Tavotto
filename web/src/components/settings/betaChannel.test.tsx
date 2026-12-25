@@ -1,6 +1,6 @@
 /**
  * 测试版（ADR 0234 第一期）在设置里的三处：更新、AI 编辑器、关于。
- * 主语：后端状态里的 `channel` / `app_name` 决定显示，壳的更新与接入命令一次都不许被调。
+ * 主语：后端状态里的 `channel` / `app_name` 决定显示；更新照常问壳（来源由壳按通道定），接入命令一次都不许被调。
  */
 import { act, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -17,7 +17,7 @@ vi.mock('@/lib/desktop', async (importOriginal) => ({
 
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { t } from '@/i18n'
-import { checkDesktopUpdate, downloadDesktopUpdate, runHostIntegration } from '@/lib/desktop'
+import { checkDesktopUpdate, runHostIntegration } from '@/lib/desktop'
 import { checkUpdateOnStartup, useUpdateStore } from '@/store/updateStore'
 import { HostsPanel } from './HostsPanel'
 import { PrivacyAboutSettings } from './PrivacyAboutSettings'
@@ -71,13 +71,25 @@ afterEach(async () => {
 })
 
 describe('测试版的设置页', () => {
-  it('更新：只有一行说明，没有按钮和开关', async () => {
+  it('更新：与正式版同一个界面', async () => {
+    seed(STABLE)
+    await render(<UpdateSettings />)
+    const shape = () => [...document.querySelectorAll('button, [id^="setting-"]')].map((e) => e.id || e.textContent)
+    const stable = shape()
+    expect(stable.length).toBeGreaterThan(0)
+    await act(async () => root.unmount())
+    document.body.innerHTML = ''
     seed(BETA)
+    await render(<UpdateSettings />)
+    expect(shape()).toEqual(stable)
+  })
+
+  it('更新：用浏览器打开时没有更新通道，只有一行说明', async () => {
+    seed({ ...BETA, desktop: false })
     await render(<UpdateSettings />)
     const row = document.querySelector('[data-update-beta]')!
     expect(row.textContent).toContain(t('settings.update.betaManual', { ns: 'dialogs' }))
     expect(document.querySelectorAll('button')).toHaveLength(0)
-    expect(document.querySelector('#setting-update-auto-download')).toBeNull()
   })
 
   it('AI 编辑器：接入不可点且说得出原因，断开与全部断开不出现；正式版照旧', async () => {
@@ -111,7 +123,8 @@ describe('测试版的设置页', () => {
     expect(names()).toContain('Tavotto')
   })
 
-  it('启动与手动检查都不碰更新通道，也不同步编辑器', async () => {
+  it('启动与手动检查都问壳，但不同步编辑器', async () => {
+    vi.mocked(checkDesktopUpdate).mockResolvedValue(null)
     const status = { ...useUpdateStore.getInitialState() }
     useUpdateStore.setState(status)
     vi.stubGlobal(
@@ -121,10 +134,10 @@ describe('测试版的设置页', () => {
     checkUpdateOnStartup()
     await settle()
     expect(useUpdateStore.getState().status?.channel).toBe('beta')
+    expect(checkDesktopUpdate).toHaveBeenCalledTimes(1)
     await useUpdateStore.getState().checkDesktop()
-    expect(checkDesktopUpdate).not.toHaveBeenCalled()
-    expect(downloadDesktopUpdate).not.toHaveBeenCalled()
+    expect(checkDesktopUpdate).toHaveBeenCalledTimes(2)
     expect(runHostIntegration).not.toHaveBeenCalled()
-    expect(useUpdateStore.getState().desktopError).toBe(t('settings.update.betaManual', { ns: 'dialogs' }))
+    expect(useUpdateStore.getState().desktopError).toBeNull()
   })
 })

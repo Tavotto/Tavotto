@@ -1617,6 +1617,10 @@
     padding-top: 1rem;
     background: linear-gradient(var(--color-border), var(--color-border)) no-repeat 12px 0 / calc(100% - 24px) 1px;
   }
+  /* 图内元素页以折叠行收尾、下面紧跟「源文件」：抵掉节的下距（pb-3 是工具类，这一层改不动它），几行同一个 32px 节拍 */
+  [data-inspector-panel] [data-section] > [data-summary-rows]:last-child {
+    margin-bottom: -0.75rem;
+  }
   /* 节后面接一串摘要行（ui/SummaryRow）：同一条内缩线只画在第一行上面，行与行之间不再画线
      （2026-10-07 设计审计 §9.2「一屏的发丝线只留节与节之间那一条」）。摘要行自带 mx-3，线就是它自己的宽 */
   [data-inspector-panel] [data-section] + [data-summary-row] {

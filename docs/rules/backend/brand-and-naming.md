@@ -37,9 +37,10 @@ LEGACY_ 常量**，别照着旧模式再加一档。两个例外都在 mm 前缀
 - 应用自己的名字用 `brand.display_name()`、目录名用 `brand.app_dir_name()`、标识用 `brand.desktop_bundle_id()`；
   `PRODUCT_NAME` 仍是 `Tavotto`，**导出格式、项目包、扩展名、包内目录（`sidecar/Tavotto`）都不带通道**，两版文件互通。
 - 设置与数据按通道分开；**唯一共用的是授权**：`engine/license.py` 固定解析到正式版的数据目录，首次生成设备密钥有跨进程锁。
-- 测试版不碰正式版的对外连接：不写也不删安装清单、不写各编辑器的 MCP 配置、不装 / 不卸 Codex 插件、不联网查更新，
+- 测试版不碰正式版的对外连接：不写也不删安装清单、不写各编辑器的 MCP 配置、不装 / 不卸 Codex 插件，
   也不注册 `tavotto://`（官网激活链接只会打开正式版，测试版粘贴激活码）。拒绝时的稳定码是 `beta_channel`（`brand.ERR_BETA_CHANNEL`）。
   新增一条会写到「应用自己目录以外」的路径时，先想清楚测试版该不该写。
+- 给用户看的版本号用 `updater.display_version()`（测试版带 `-beta.N`）；兼容判断、诊断、协议里一律用 `current_version()`。
 - 可执行文件名两版不同（`Tavotto` / `Tavotto Beta`，壳与 sidecar 都是）：Windows 安装器按**进程名**关程序，同名会互相关掉。
   `tavotto-cli` 两版同名，测试版安装器因此不按名结束它；反方向的残留见 ADR 0234 修订。
 

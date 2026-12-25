@@ -139,6 +139,26 @@ def stabilize_captured_layouts(
 
 
 @contextmanager
+def keep_layout(fig, axes):
+    """Undo what automatic layout moves inside the block: subplot parameters and the positions of `axes`.
+
+    The caller passes every axes of the figure (`axestraversal.ordered_axes`), insets included."""
+    pars = fig.subplotpars
+    params = dict(vars(pars))
+    positions = [
+        (ax, ax._originalPosition.frozen(), ax._position.frozen())  # noqa: SLF001
+        for ax in axes
+    ]
+    try:
+        yield
+    finally:
+        vars(pars).update(params)
+        for ax, original, active in positions:
+            ax._originalPosition.set(original)  # noqa: SLF001
+            ax._position.set(active)  # noqa: SLF001
+
+
+@contextmanager
 def _constrained_origin(ax, seed):
     """Give one native pass its input, rolling it back on refusal or failure."""
     original = ax.get_position(original=True)

@@ -714,7 +714,7 @@ class SvgWriter:
                 if self._raster_pixels + pixels > raster.DOCUMENT_MAX_PIXELS:
                     raise WriterError(
                         "source_unreadable",
-                        "Document exceeds pixel budget",
+                        "Canvas exceeds pixel budget",
                         {"why": "raster_budget_exceeded"},
                     )
                 self._raster_pixels += pixels

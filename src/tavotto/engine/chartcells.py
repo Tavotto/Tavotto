@@ -3,6 +3,8 @@
 from functools import cache
 from itertools import groupby
 
+from . import chartlooks
+
 
 def decimal_label(value, places):
     """Fixed decimal precision with trailing fractional zeros suppressed."""
@@ -83,7 +85,13 @@ def draw_sectors(ax, values, extent, cmap, norm, style):
     return cells
 
 
-def draw(ax, values, extent, groups, cmap, norm, style, *, columns=None, cell_gaps=None):
+#: Final width of the hairline that closes the seam between touching cells.
+_SEAL_PT = 0.25
+
+
+def draw(
+    ax, values, extent, groups, cmap, norm, style, *, columns=None, cell_gaps=None, render_scale=1
+):
     import numpy as np
     from matplotlib.collections import PathCollection, PolyCollection
     from matplotlib.path import Path
@@ -123,6 +131,9 @@ def draw(ax, values, extent, groups, cmap, norm, style, *, columns=None, cell_ga
         # different aspect ratio. Hit testing and drawing must use the same paths.
         last_gap = None
         painting = False
+        #: Cells meet with no gap and no border; the SVG then asks for hard edges.
+        touching = False
+        sealing = False
 
         #: Origin strokes each cell side on its own with flat ends, so a corner
         #: no neighbouring cell covers keeps a square notch.
@@ -131,6 +142,13 @@ def draw(ax, values, extent, groups, cmap, norm, style, *, columns=None, cell_ga
 
         def draw(self, renderer):
             self.painting = True
+            # Collection.draw reads the stored widths, not the getter.
+            widths = self._linewidths
+            self.touching = self.borderless() and chartlooks.applies("cell_seams")
+            # Decided once, from the pen as stated, before the hairline replaces it.
+            self.sealing = self.sealed()
+            if self.sealing:
+                self._linewidths = [_SEAL_PT / render_scale]
             try:
                 if not self.separate_sides:
                     super().draw(renderer)
@@ -148,7 +166,34 @@ def draw(ax, values, extent, groups, cmap, norm, style, *, columns=None, cell_ga
                 finally:
                     renderer.close_group("cells")
             finally:
+                self.sealing = False
+                self._linewidths = widths
                 self.painting = False
+
+        def borderless(self):
+            if gap_x or (cell_gaps and cell_gaps[1]) or y_gap():
+                return False
+            return not (
+                np.any(super().get_linewidth()) and np.any(super().get_edgecolor()[..., 3:])
+            )
+
+        def sealed(self):
+            """Opaque unbordered cells that touch: each needs a hairline of its own colour.
+
+            A map with a missing cell, or whose edge colour or width was chosen,
+            is drawn exactly as it says.
+
+            Viewers antialias neighbouring paths separately, which leaves a pale seam.
+            SVG viewers are told not to antialias them; PDF has no such switch, so
+            the hairline covers the seam. Translucent cells keep none, their
+            overlap would print darker.
+            """
+            if not self.painting or not self.touching:
+                return False
+            if self._original_edgecolor is not None or np.any(super().get_linewidth()):
+                return False
+            self.update_scalarmappable()
+            return bool(np.all(self.get_facecolor()[:, 3] == 1))
 
         def _draw_sides(self, renderer):
             colors, widths = self.get_edgecolor(), self.get_linewidth()
@@ -199,6 +244,8 @@ def draw(ax, values, extent, groups, cmap, norm, style, *, columns=None, cell_ga
             return None if self.painting and self.separate_sides else super().get_gid()
 
         def get_edgecolor(self):
+            if self.sealing:
+                return self.get_facecolor()
             if self.filling:
                 return np.empty((0, 4))
             edges = super().get_edgecolor()
@@ -253,7 +300,7 @@ def draw(ax, values, extent, groups, cmap, norm, style, *, columns=None, cell_ga
     return cells
 
 
-def label_grid(ax, image, grid, decimals=None):
+def label_grid(ax, image, grid, decimals=None, fontsize=None):
     """Paint the label grid against the same cell geometry and colour map as the values."""
     from matplotlib.artist import Artist
     from matplotlib.collections import PolyCollection
@@ -321,7 +368,8 @@ def label_grid(ax, image, grid, decimals=None):
                 text.set_color(
                     "black" if 0.299 * red + 0.587 * green + 0.114 * blue >= 0.5 else "white"
                 )
-                text.set_fontsize(size * 0.36)
+                # A stored label size wins; other label grids have none to read.
+                text.set_fontsize(size * 0.36 if fontsize is None else fontsize)
                 text.set_position(((x + x1) / 2, (y + y1) / 2))
                 text.set_text(label)
                 text.draw(renderer)

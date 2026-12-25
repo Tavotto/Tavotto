@@ -2585,7 +2585,14 @@ def _replay(
         }
         loaded = scratch / "loaded"
         request.write_text(
-            json.dumps({**common, "operation": "anchor", "loaded": loaded.as_posix()}),
+            json.dumps(
+                {
+                    **common,
+                    "operation": "anchor",
+                    "loaded": loaded.as_posix(),
+                    "markers": [scriptadjust.BEGIN, scriptadjust.END],
+                }
+            ),
             encoding="utf-8",
         )
         try:

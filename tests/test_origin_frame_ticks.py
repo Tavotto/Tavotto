@@ -4,6 +4,7 @@ frame-ticks.opju was drawn in Origin 2027: bottom and left marks point out,
 top and right marks point in, and the opposite edges carry no labels.
 """
 
+from difflib import SequenceMatcher
 from pathlib import Path
 
 import pytest
@@ -108,3 +109,69 @@ def test_the_saved_copy_is_read_again_as_strictly_as_the_project_allows(
         assert readings and set(readings) == {None}
     else:
         assert None in readings
+
+
+def test_the_older_reading_leaves_everything_unedited_as_it_was(project, monkeypatch):
+    """Only a panel whose project is refused today is saved through the older reading."""
+    client, _ = project
+    monkeypatch.setattr(originaxisstyle, "numeric_edge", lambda *a, **k: None)
+    with monkeypatch.context() as mp:
+        original = m._origin_render
+        mp.setattr(
+            m,
+            "_origin_render",
+            lambda *a, **kw: original(*a, **{**kw, "saved_split_ticks": frozenset()}),
+        )
+        asset, page = import_origin_page(client, "old.opju", RAW)
+
+    def copy(edits):
+        hot = _render(client, page["chart"], edits, file=asset)
+        result = post_origin_copy(
+            client, asset, page, chart=page["chart"], patches=edits, render=hot
+        )
+        assert result.status_code == 201, result.get_json()
+        return read_origin_copy(result.get_json())
+
+    assert copy(page["overrides"]) == RAW
+    edited = copy([*page["overrides"], dict(gid="axes_0.xlabel", prop="text", value="Older panel")])
+    changed = [
+        (RAW[a:b], edited[c:d])
+        for tag, a, b, c, d in SequenceMatcher(None, RAW, edited, autojunk=False).get_opcodes()
+        if tag != "equal"
+    ]
+    assert (b"%(?X)", b"Older panel") in changed
+    # Besides the title, only one byte of each length or position field above it.
+    assert all(len(a) == len(b) == 1 for a, b in changed if b != b"Older panel")
+    assert len(changed) == 5
+
+
+def test_an_older_standalone_panel_replays_past_the_newer_refusals(project, monkeypatch):
+    """A fresh import refuses tick styles it cannot keep apart; the older panel still saves."""
+    client, _ = project
+    with monkeypatch.context() as mp:
+        original = m._origin_render
+        mp.setattr(
+            m,
+            "_origin_render",
+            lambda *a, **kw: original(*a, **{**kw, "saved_split_ticks": frozenset()}),
+        )
+        asset, page = import_origin_page(client, "old.opju", RAW)
+    options = originreplay.archive_options(page["chart"], page["chart"]["model"])
+    assert options["native_far_axes"] is False
+
+    styles = originaxisstyle.Cartesian.group_styles
+    monkeypatch.setattr(originaxisstyle, "numeric_edge", lambda *a, **k: None)
+    monkeypatch.setattr(originchart, "_edges_disagree", lambda *a: True)
+    monkeypatch.setattr(
+        originaxisstyle.Cartesian,
+        "group_styles",
+        lambda *a, **kw: (*styles(*a, **kw)[:2], {"mark_width"}),
+    )
+    pages = originchart.ProjectPages(RAW)
+    with pytest.raises(opju.OriginFormatError, match="Unsupported Origin tick"):
+        originchart.import_view(RAW, pages.select("FrameMixed"), dict(tavotto="t"))
+
+    edits = [*page["overrides"], dict(gid="axes_0.xlabel", prop="text", value="Older panel")]
+    hot = _render(client, page["chart"], edits, file=asset)
+    result = post_origin_copy(client, asset, page, chart=page["chart"], patches=edits, render=hot)
+    assert result.status_code == 201, result.get_json()

@@ -15,6 +15,9 @@ MODEL_KEYS = (
     "schema",
     "rev",
     "metric_compatible_fonts",
+    "default_fontfamily",
+    "long_minus",
+    "tick_label_arms",
     "axes",
     "series",
     "texts",
@@ -83,6 +86,7 @@ AXES_KEYS = (
     "x_axis_at_y_min",
     "y_axis_at_x_min",
     "tick_label_pad",
+    "tick_label_shift",
     "y_axis_side",
     "linear_ticks",
     "component_layout",
@@ -233,7 +237,7 @@ DEPTH_TICK_GROUP_KEYS = (*PROJECTED_GRID_KEYS, "z_minor")
 DASH_STYLES_KEYS = ("--", ":", "-.")
 GRID_PEN_KEYS = ("visible", "color", "linestyle", "linewidth")
 BAND_END_LABELS_KEYS = ("items", "fontsize", "offset_em", "color", "bold", "white_out")
-BAND_END_LABEL_KEYS = ("series_end", "text", "visible")
+BAND_END_LABEL_KEYS = ("series_end", "text", "visible", "ink_series")
 GRID_PROJECTION_KEYS = ("faces", "depth", "depth_color", "dash_stroke")
 COLOR_SCALE_KEYS = (
     *PALETTE_KEYS,
@@ -357,6 +361,7 @@ CELL_GROUPS_KEYS = (
     "triangle",
     "value_label_decimals",
     "edge_segments",
+    "value_label_size",
 )
 
 # Data sources

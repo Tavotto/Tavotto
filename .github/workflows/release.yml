@@ -72,8 +72,8 @@ on:
         options: [none, testpypi, pypi]
       channel:
         description: >-
-          出哪一版。beta = 与正式版并存的测试版（ADR 0234）：只造三个平台的测试版安装包、
-          放在本 run 的 artifact 里；不能发布，也不进正式版的资格链。
+          出哪一版。beta = 与正式版并存的测试版（ADR 0234）：只造三个平台的测试版安装包与更新包、
+          放在本 run 的 artifact 里；要发给测试者再跑 beta-publish.yml。不进正式版的资格链。
         required: true
         default: stable
         type: choice
@@ -241,6 +241,8 @@ jobs:
             echo "::error::tag $REL_TAG 与源码版本 $VER 对不上"
             exit 1
           fi
+          # 测试版 = 源码版本 + 本工作流的运行序号：只增不减，不用人记到第几个（ADR 0234 第三期）
+          if [ "$CHANNEL" = "beta" ]; then VER="$VER-beta.${GITHUB_RUN_NUMBER:?}"; fi
           [ -n "$REL_TAG" ] || REL_TAG="v$VER"
 
           # **tag 已经存在时，它必须指向同一个 commit。**
@@ -532,6 +534,57 @@ jobs:
       actions: read
       id-token: write        # 桌面产物 provenance
       attestations: write
+
+  # ────────────────────────────────────────────────────────────────
+  # 测试版（ADR 0234 第三期）：三条腿齐了才合得出更新清单。这里只核对、只合成，**不发布**——
+  # 发布是另一条手动工作流 beta-publish.yml，按本 run 的 id 取走同一份字节。
+  # ────────────────────────────────────────────────────────────────
+  beta_assemble:
+    needs: [trust, desktop]
+    if: needs.trust.outputs.channel == 'beta'
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ needs.trust.outputs.sha }}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with: { python-version: "3.13" }
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          path: artifacts
+          pattern: desktop-tauri-*
+      - name: 点名下载到的桌面产物（download-artifact 少下一个也报 success）
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=0
+          for name in desktop-tauri-dmg desktop-tauri-dmg-intel desktop-tauri-nsis; do
+            if ! test -n "$(ls -A "artifacts/$name" 2>/dev/null)"; then
+              echo "::error::artifact $name 没下到（download-artifact 报了 success）"
+              missing=1
+            fi
+          done
+          exit "$missing"
+      - name: 核齐三个平台、合成测试版更新清单
+        env:
+          SHA: ${{ needs.trust.outputs.sha }}
+          VERSION: ${{ needs.trust.outputs.version }}
+        run: |
+          set -euo pipefail
+          python scripts/ci/beta_release.py assemble --artifacts artifacts \
+            --version "$VERSION" --sha "$SHA" --out beta-assets
+          jq -n --arg version "$VERSION" --arg sha "$SHA" '{version: $version, sha: $sha}' > beta.json
+          ls -la beta-assets
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: beta-release-assets
+          path: |
+            beta-assets/
+            beta.json
+          if-no-files-found: error
 
   # ────────────────────────────────────────────────────────────────
   # 发行资格验证：**派发**到私有仓库 ci-infra（托管机），不等结果。

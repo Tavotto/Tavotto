@@ -77,16 +77,21 @@ def marker_profile(header):
     pen = opju.symbol_thickness(header)
     interior = {0: "open", 1: "open", 2: "dot", 5: "cross"}[code]
     # The stroke is centred on the boundary, inside the measured ink extent.
+    # 界面能换到的左右三角、六边形、五边形同样要有墨迹尺寸，缺了换形状后存不回
+    closed = filled_markers() + [
+        {k: v for k, v in m.items() if k != "stem_bounds"}
+        for m in column_markers()
+        if m["shape"] in ("<", ">", "h", "p")
+    ]
     return [
-        dict(
-            shape=shape,
-            width=w - pen,
-            height=h - pen,
-            offset_y=dy,
-            interior=interior,
-            stroke_width=pen,
-        )
-        for shape, (w, h, dy) in _FILLED.items()
+        {
+            **m,
+            "width": m["width"] - pen,
+            "height": m["height"] - pen,
+            "interior": interior,
+            "stroke_width": pen,
+        }
+        for m in closed
     ] + stroke_markers(("+", "x", "*"), pen)
 
 

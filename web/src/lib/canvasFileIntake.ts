@@ -184,14 +184,20 @@ export function reportProblems(problems: readonly IntakeProblem[], notice?: UiMe
   if (!problems.length) return false
   const [p] = problems
   const many = problems.length > 1
+  const oldOrigin = !many && !p.reason && extOf(p.name) === '.opj'
   const error = many
     ? msg('canvasDrop.importFailedMany', { count: problems.length }, 'workspace')
     : p.reason
       ? msg('canvasDrop.importFailed', p.hint
         ? { name: shortName(p.name), reason: literal('') }
         : { name: p.name, reason: p.reason }, 'workspace')
-      : msg(p.image ? 'canvasDrop.unsupportedImage' : 'canvasDrop.unsupportedType', { name: p.name }, 'workspace')
-  const first = (!many && p.reason && p.action) || feedbackAction()
+      : msg(
+          oldOrigin ? 'canvasDrop.unsupportedOpj' : p.image ? 'canvasDrop.unsupportedImage' : 'canvasDrop.unsupportedType',
+          { name: p.name },
+          'workspace',
+        )
+  // 旧版 Origin 工程用户自己就能转，不必引去发反馈
+  const first = oldOrigin ? undefined : (!many && p.reason && p.action) || feedbackAction()
   const details = !many && p.detail ? detailsAction(p.name, p.detail, p.hint && p.reason) : undefined
   const action = first ?? details
   useUiStore.getState().setStatus(notice ? combined(error, notice) : error, 'error',

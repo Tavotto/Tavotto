@@ -62,6 +62,15 @@ REPO_NAME = "Tavotto"
 REPO_URL = f"https://github.com/{REPO_OWNER}/{REPO_NAME}"
 RELEASES_API = f"https://api.github.com/repos/{REPO_OWNER}/{REPO_NAME}/releases/latest"
 RELEASES_URL = f"{REPO_URL}/releases"
+#: 测试版的固定预发布（ADR 0234 第三期）：安装包、更新包与更新清单都挂在这一个 tag 上。
+#: 同源：`src-tauri/tauri.beta.conf.json` 的 endpoint、`scripts/ci/beta_release.py`
+BETA_RELEASE_TAG = "desktop-beta"
+
+
+def releases_url() -> str:
+    """「去下载新安装包」指向哪里：测试版指它自己的预发布页，不把人带去正式版。"""
+    return f"{RELEASES_URL}/tag/{BETA_RELEASE_TAG}" if is_beta() else RELEASES_URL
+
 
 #: 「联系作者」的收件地址（ADR 0145）。只用于**展示**与失败时「复制地址」——产品里任何地方都没有 邮件协议链接，
 #: 也不唤起系统邮件程序；真正的投递由 Tavotto 服务器代发。↔ `web/src/lib/brand.ts` 同名常量（严格同源对）。

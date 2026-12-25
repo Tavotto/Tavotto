@@ -14,6 +14,8 @@ from pathlib import Path
 
 import pytest
 
+from tavotto.engine import brand
+
 SPEC = importlib.util.spec_from_file_location(
     "make_updater_manifest",
     Path(__file__).resolve().parents[1] / "scripts" / "make_updater_manifest.py",
@@ -35,7 +37,12 @@ def _signed(root: Path, name: str, version: str, signed_as: str | None = None) -
     """形态与发版链一致的包 + 签名：命令行入口会核对包自己的版本。"""
     p = _artifact(root, name)
     if name.endswith(".app.tar.gz"):
-        body = plistlib.dumps({"CFBundleShortVersionString": version})
+        body = plistlib.dumps(
+            {
+                "CFBundleShortVersionString": version,
+                "CFBundleIdentifier": brand.desktop_bundle_id("stable"),
+            }
+        )
         with tarfile.open(p, "w:gz") as tar:
             info = tarfile.TarInfo("Tavotto.app/Contents/Info.plist")
             info.size = len(body)

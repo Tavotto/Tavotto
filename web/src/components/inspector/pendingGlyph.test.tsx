@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import type { EditableField, GlyphFact, Manifest, ManifestElement } from '@/lib/api'
 import type { PanelObject } from '@/types/document'
 import { ElementSample } from './ElementSample'
-import { pendingElementGlyph, sampleValues } from './pendingGlyph'
+import { freshMarkerShape, pendingElementGlyph, pendingLegendGlyph, sampleValues } from './pendingGlyph'
 import { currentOf, fieldMixed } from './textStyleModel'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -48,6 +48,28 @@ describe('画面还没回来时的小图示', () => {
     expect(fieldMixed(p, s, 'edgecolor')).toBe(false)
     expect(fieldMixed(panel(), s, 'edgecolor')).toBe(true)
     expect(pendingElementGlyph(p, s)!.marker!.paints).toEqual([['#00ff00', '#00ff00'], ['#00ff00', '#00ff00']])
+  })
+})
+
+describe('图例项改颜色，画面还没回来', () => {
+  const recolor = (editable: EditableField[], glyph: GlyphFact) => pendingLegendGlyph(panel(['t', 'handle_color', '#123456']), el('legend_text', 't', editable, glyph))
+  const paints: [string, string][] = [['#ffffff', '#d62728']]
+  const marker = { shape: { kind: 'named', name: 'o' } as const, paints }
+  it('没有连线的白芯标记只换描边；散点的示意换填充', () => {
+    expect(recolor([f('handle_color', '#d62728'), f('handle_linestyle', 'None')], { marker }).marker!.paints).toEqual([['#ffffff', '#123456']])
+    expect(recolor([f('handle_color', '#ffffff')], { marker }).marker!.paints).toEqual([['#123456', '#d62728']])
+  })
+  it('不填充的色块换描边，填充的换填充', () => {
+    expect(recolor([f('handle_color', '#8c564b')], { patch: { face: 'none', edge: '#8c564b' } }).patch).toEqual({ face: 'none', edge: '#123456' })
+    expect(recolor([f('handle_color', '#8c564b')], { patch: { face: '#8c564b', edge: '#000000' } }).patch).toEqual({ face: '#123456', edge: '#000000' })
+  })
+})
+
+describe('半填充的标记换形状', () => {
+  it('仍是半填充；没有面的 `x` 与去掉标记除外', () => {
+    const half = { kind: 'named', name: 'o', half: 'left' } as const
+    expect(freshMarkerShape('*', half)).toEqual({ kind: 'named', name: '*', half: 'left' })
+    for (const name of ['x', '+', 'None']) expect(freshMarkerShape(name, half)).toEqual({ kind: 'named', name })
   })
 })
 

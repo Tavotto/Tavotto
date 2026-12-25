@@ -47,6 +47,7 @@
     {"path": "scripts/check_lab_freshness.py", "why": "每晚 Lab 检查的 72 小时新鲜度判据（issue #287）：改阈值 / job 名等于改门禁尺子"},
     {"path": "tests/test_lab_freshness.py", "why": "Lab 新鲜度门禁与 nightly 六项检查形状的看护"},
     {"path": "tests/test_judge_guard.py", "why": "本分类器的看护"},
+    {"path": "tests/test_beta_release.py", "why": "测试版发布的看护：包先上清单后换、不动正式版的最新版本、来源核对"},
     {"path": "tests/test_release_source.py", "why": "发布前核 source_run_id 来历的看护"},
     {"path": "scripts/winlab/coexist-check.ps1", "why": "正式版与测试版并存检查的判据（每晚托管机与 Windows Lab 共用）"},
     {"path": "tests/test_winlab_coexist.py", "why": "并存检查步骤名单、夜跑接线与 Lab 身份核对的看护"},

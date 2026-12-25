@@ -558,8 +558,8 @@ def test_text_ink_is_present_where_the_truth_puts_each_line():
 
 
 def test_the_candidate_reader_stack_in_the_report_is_pinned():
-    """report.json 记的是**钉死的版本**（与 requirements.txt 同一组数字），不是「最新」。"""
-    req = (ROOT / "scripts" / "dev" / "u02_spikes" / "requirements.txt").read_text(encoding="utf-8")
+    """report.json 记的是**钉死的版本**（与同目录 versions.txt 同一组数字），不是「最新」。"""
+    req = (EVIDENCE / "versions.txt").read_text(encoding="utf-8")
     pins = dict(re.findall(r"(?m)^([A-Za-z0-9_.\-]+)==([^\s#]+)", req))
     v = REPORT["versions"]
     assert v["pypdfium2"] == pins["pypdfium2"]

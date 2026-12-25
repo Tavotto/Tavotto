@@ -4,11 +4,12 @@
   "identifier": "com.tavotto.tavotto.beta",
   "plugins": {
     "updater": {
-      "endpoints": []
+      "endpoints": [
+        "https://github.com/Tavotto/Tavotto/releases/download/desktop-beta/latest.json"
+      ]
     }
   },
   "bundle": {
-    "createUpdaterArtifacts": false,
     "icon": [
       "icons/beta/128x128.png",
       "icons/beta/icon.png",

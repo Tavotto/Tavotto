@@ -12,7 +12,7 @@ import {
 } from '@/lib/api'
 import { runExclusive } from '@/lib/dataCommitQueue'
 import { isCommitInProgress, pollCommit } from '@/lib/dataCommitPoll'
-import { KNOWN_NOTHING_REASONS, MAX_MERGE_TABLES, isStaleProposeCode, sameTable, tableKey, type TableRef } from '@/lib/dataFigure'
+import { KNOWN_NOTHING_REASONS, MAX_MERGE_TABLES, headerKey, isStaleProposeCode, sameTable, tableKey, type TableRef } from '@/lib/dataFigure'
 import { fontRangeOf } from '@/lib/dataFigureSpec'
 import { captureProjectEpoch } from '@/lib/projectEpoch'
 import type { DocumentProfile } from '@/types/document'
@@ -182,7 +182,7 @@ async function drawOne(ref: TableRef, still: () => boolean, pj: string | null, s
     let res: AiDataProposeResponse
     try {
       res = await aiDataFigurePropose(
-        { table: ref.path, ...(ref.sheet == null ? {} : { sheet: ref.sheet }), render: 'lazy', ...(headers[ref.path] != null ? { header_rows: { [ref.path]: headers[ref.path]! } } : {}), ...specBody },
+        { table: ref.path, ...(ref.sheet == null ? {} : { sheet: ref.sheet }), render: 'lazy', ...(headers[headerKey(ref)] != null ? { header_rows: { [ref.path]: headers[headerKey(ref)]! } } : {}), ...specBody },
         pj,
       )
     } catch (e) {

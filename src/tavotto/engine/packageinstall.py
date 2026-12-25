@@ -244,7 +244,7 @@ def _install_project_package(prepared, *, destination, verify, outcome):
         expected_document = atomicio.dumps_json(document)
         verify(document, stage)
         if atomicio.dumps_json(document) != expected_document:
-            _invalid("verification_changed_document", "Verification changed the document")
+            _invalid("verification_changed_document", "Verification changed the layout")
         _verify_stage(stage, plan, extra)
         # Every nested directory entry, including generated metadata, is
         # durable before the single directory publication point.

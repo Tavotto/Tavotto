@@ -667,6 +667,11 @@
       "leadFile_other": "{{count}} tabelle di questo file possono essere rappresentate. Selezionane una per iniziare.",
       "row": "Tabella"
     },
+    "region": {
+      "lead": "Trascina per selezionare l’area da rappresentare, compresi i nomi delle colonne.",
+      "draw": "Traccia",
+      "failed": "L’area selezionata non contiene i nomi delle colonne. Includili nella selezione."
+    },
     "reading": {
       "groups": "Ogni colonna è un gruppo",
       "first_result": "“{{column}}” come asse y",
@@ -969,6 +974,7 @@
       "blocks_many": "{{count}} tabelle",
       "blocks_other": "{{count}} tabelle",
       "unsure": "Da verificare",
+      "select": "Seleziona area",
       "unreadable": "Illeggibile",
       "unread": "Non letto",
       "empty": "Nessun file di dati nel progetto",

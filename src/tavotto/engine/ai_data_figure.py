@@ -38,7 +38,12 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import ai_data_candidates as candidates_mod, ai_data_progress as progress, xlsxread
+from . import (
+    ai_data_candidates as candidates_mod,
+    ai_data_levels as levels_mod,
+    ai_data_progress as progress,
+    xlsxread,
+)
 
 #: 「小表」的界线（ADR 0178 修订·大表）：不超过它就走原来的整份读进内存的路径（脚本、指纹、摘要逐字不变）；
 #: v1（CSV 同目录路径）、XLSX、合画永远只认小表。超过它的文本表格是「大表」，走流式读 + 缩减（`read_large_table` / 模板的 `*_reduced`）。
@@ -157,6 +162,16 @@ class DataSourceError(ValueError):
             raise ValueError(f"未登记的 DataSourceError 码：{code}")
         super().__init__(f"{code}: {detail}" if detail else code)
         self.code = code
+
+
+class LevelRowUnsure(DataSourceError):
+    """组名下面那一行数字分不清是水平还是第一轮观测（`_level_row`）：要用户指认哪一行是列名（`header_row`）。`line` 是那一行的行号，
+    `lines` 是给用户点的几行 `((行号, 原文), …)`。码仍是 `data_header_invalid`；各种备用读法见到它都要让路，不许替用户选一种。"""
+
+    def __init__(self, line: int, lines: tuple[tuple[int, str], ...]):
+        super().__init__("data_header_invalid", f"level row {line}")
+        self.line = line
+        self.lines = lines
 
 
 # --------------------------------------------------------------------------- 单元格解析（与模板里的 `_cell` 同一规则）
@@ -1452,29 +1467,29 @@ def _counter_row(cells, below) -> bool:
     return steps_ok and nums.count(1) >= 2 and gap
 
 
-def _level_row(above, cells, below) -> bool:
-    """组名下面那一行是不是各组共用的水平（`KPWT | | | PBS | |` 下面 `24 48 72 24 48 72`）：每个组名管着从它起到下一个组名前的几格，
-    至少两组、每组至少两格，各组写的是**同一串**从小到大的数；组名左边空着；下一行（第一条观测）不是同样的写法。
-    只有一组、或各组不完全相同 = 说不准，照旧当数据。"""
-
-    def runs(row):
-        at = [j for j, c in enumerate(above) if c.strip()]
-        if len(at) < 2 or any(c.strip() for c in row[: at[0]]):
-            return None
-        out = []
-        for a, b in zip(at, [*at[1:], len(row)]):
-            vals = [c.strip() for c in row[a:b]]
-            while vals and not vals[-1]:
-                vals.pop()
-            nums = [parse_cell(v)[1] for v in vals]
-            if len(nums) < 2 or not all(isinstance(x, (int, float)) for x in nums):
-                return None
-            if any(y <= x for x, y in zip(nums, nums[1:])):
-                return None
-            out.append(tuple(nums))
-        return out if len(set(out)) == 1 else None
-
-    return runs(cells) is not None and runs(below) is None
+def _level_row(above, cells, body) -> str:
+    """组名下面那一行是不是各组共用的水平（`KPWT | | | PBS | |` 下面 `24 48 72 24 48 72`）→ `header` / `data` / `unsure`。
+    形状：每个组名管着从它起到下一个组名前的几格，至少两组、每组至少两格，各组写的是**同一串**从小到大的数；组名左边空着。形状不对 = `data`。
+    形状对也可能是两组碰巧相同的首轮观测，再由 `ai_data_levels.judge` 看证据。`body` 是它下面的各行。"""
+    at = [j for j, c in enumerate(above) if c.strip()]
+    if len(at) < 2 or any(c.strip() for c in cells[: at[0]]):
+        return "data"
+    runs = set()
+    for a, b in zip(at, [*at[1:], len(cells)]):
+        vals = [c.strip() for c in cells[a:b]]
+        while vals and not vals[-1]:
+            vals.pop()
+        nums = [parse_cell(v)[1] for v in vals]
+        if len(nums) < 2 or not all(isinstance(x, (int, float)) for x in nums):
+            return "data"
+        if any(y <= x for x, y in zip(nums, nums[1:])):
+            return "data"
+        runs.add(tuple(nums))
+    if len(runs) != 1:
+        return "data"
+    below = [parse_cell(c.strip()) for row in body for c in row[at[0] :] if c.strip()]
+    nums = [v for k, v in below if k == "numeric" and v is not None]
+    return levels_mod.judge([above[j] for j in at], runs.pop(), nums)
 
 
 def _apart(spans) -> bool:
@@ -1843,6 +1858,13 @@ def _groups_once(body) -> bool:
     return True
 
 
+def _sheet_lines(recs) -> tuple[tuple[int, str], ...]:
+    """给用户点的那几行：`((行号, 原文), …)`，格子用制表符隔开；行数与长度的上界同文本表的 `_preview`。"""
+    return tuple(
+        (n, _clip_line("\t".join(c.strip() for c in r).rstrip())) for n, r in recs[:PREVIEW_LINES]
+    )
+
+
 def xlsx_layers(table, numbers, merges=(), *, start=None, col0=0):
     """XLSX 的表头读不成（`data_header_invalid`）时才问（ADR 0246）：是不是「两三层表头」或「夹着整列为空的分隔列」。
     → `(第一层的工作表行号, 层数, 列名, 删掉的列下标)`；不是 = None，调用方照旧报原来的错。最前面两列都没有列名、
@@ -1850,6 +1872,8 @@ def xlsx_layers(table, numbers, merges=(), *, start=None, col0=0):
 
     * 表头层：第一条数据行（数值列里有数，`_header_end`）之前的记录。`start` 没给时先去掉开头只有一格有字的标题行（`Figure 4B`）；
       给了 = 表头从这一行起（出图 / 提交拿记下的行号重读时）。最多 `LAYERS_MAX` 层。
+    * 组名下面那一行数字说不准是水平还是第一轮观测（`_level_row`）：没给 `start` 就抛 `LevelRowUnsure` 问用户；`start` 是组名行 = 它是观测，
+      `start` 正是那一行 = 它是最下一层列名，表头仍从组名行起。
     * 分隔列：表头层与数据行在这一列全空 → 删掉。表头空、下面有数据的不删（仍读不成，不替用户猜名字）。
     * 组名铺满它横向合并的那几格（`merges`）；这一层没有任何合并信息时，上面几层的空格子接左边的组名——只在最下一层这一格与组名那一格都有名字时
       （`ANT1 |（空）` 下面是 `PBMC | Leukemia`）。遇到分隔列就断开。最下一层只按合并铺（`mean | std | … |（空）`：空着的那格不属于左边那一列）。
@@ -1865,12 +1889,27 @@ def xlsx_layers(table, numbers, merges=(), *, start=None, col0=0):
         return None
     width = max(len(r) for _, r in recs)
     recs = [(n, r + [""] * (width - len(r))) for n, r in recs]
+    pointed = None
+    if start is not None:
+        # 用户指的是组名下面那一行数字：表头从上一条（组名行）起
+        full = [(n, list(r)) for n, r in zip(numbers, table) if any(c.strip() for c in r)]
+        p = next((i for i, (n, _r) in enumerate(full) if n == start), 0)
+        wide = max(len(r) for _, r in full)
+        rest = [r + [""] * (wide - len(r)) for _, r in full[max(p - 1, 0) :]]
+        if p and len(rest) > 2 and _level_row(rest[0], rest[1], rest[2:]) != "data":
+            pointed, start = start, full[p - 1][0]
+            recs, width = [(n, r + [""] * (wide - len(r))) for n, r in full[p - 1 :]], wide
     k = _header_end(recs, _numeric_columns(recs, width))
-    if 1 <= k < len(recs) - 1 and (
-        _counter_row(recs[k][1], recs[k + 1][1])
-        or _level_row(recs[k - 1][1], recs[k][1], recs[k + 1][1])
-    ):
-        k += 1  # 组名下面一行是各组的重复编号（`1 2 3 1 2 3`）或共用的水平（`24 48 72 24 48 72`）：它也是表头
+    if 1 <= k < len(recs) - 1:
+        # 组名下面一行是各组的重复编号（`1 2 3 1 2 3`）或共用的水平（`24 48 72 24 48 72`）：它也是表头
+        if _counter_row(recs[k][1], recs[k + 1][1]) or pointed == recs[k][0]:
+            k += 1
+        else:
+            verdict = _level_row(recs[k - 1][1], recs[k][1], [r for _, r in recs[k + 1 :]])
+            if verdict == "unsure" and start is None:
+                raise LevelRowUnsure(recs[k][0], _sheet_lines(recs))
+            if verdict == "header":
+                k += 1
     if k < 1 or k >= len(recs):
         return None
     head = recs[:k]
@@ -3376,7 +3415,7 @@ def _summarize_book(
             return tag_columns(header, body, delimiter)
         return settle_percent_scale(body, named)
 
-    def layered(tbl, nums_all, found, region):
+    def layered(tbl, nums_all, found, region, picked=None):
         # 两三层表头 / 分隔列（ADR 0246）：表从第一层起；列名与删掉的列由 `xlsx_layers` 定，读表用运行时的 `layered_table`（脚本照抄同一组参数）
         first, depth, names, drop = found
         rows, nums = skip(tbl, nums_all, first)
@@ -3384,6 +3423,8 @@ def _summarize_book(
         if delimiter:  # 工作簿的百分数格已在 `layered_table` 里定
             body = tag_columns(header, body, delimiter)
         header, body = split_interval_cells(header, body)
+        # 用户指的是最下一层（`xlsx_layers` 的 `start`）：记下他指的那一行，拿它重读才是同一张表
+        line = picked if picked in nums[1:depth] else first
         return replace(
             _summarize(
                 [header, *body],
@@ -3396,7 +3437,7 @@ def _summarize_book(
                 parse=parse,
                 max_columns=book.max_columns,
                 header_row=first,
-                header_line=first,
+                header_line=line,
             ),
             kind=kind,
             header_layers=(depth, tuple(names), tuple(drop)),
@@ -3487,7 +3528,7 @@ def _summarize_book(
         found = second_layer(tbl, nums_all, mg, region, col0, hrow)
         if found is not None:
             try:
-                return layered(tbl, nums_all, found, region)
+                return layered(tbl, nums_all, found, region, hrow)
             except DataSourceError:
                 pass
         if v2 and hrow is not None and len(nums_all) == len(tbl):
@@ -3511,7 +3552,7 @@ def _summarize_book(
                 )
                 if found is None:
                     raise
-                return layered(tbl, nums_all, found, region)
+                return layered(tbl, nums_all, found, region, hrow)
         try:
             return (
                 one(tbl, nums_all, None, region)
@@ -3588,6 +3629,8 @@ def _summarize_book(
             return None
         try:
             read(table, numbers, merges, hrow=None)
+        except LevelRowUnsure:
+            return None
         except DataSourceError as exc:
             return region if exc.code == "data_header_invalid" else None
         return None
@@ -3634,6 +3677,8 @@ def _summarize_book(
                 )
     try:
         return read(table, numbers, merges)
+    except LevelRowUnsure:
+        raise
     except DataSourceError as exc:
         # 整张表读不成：是不是「只有一块是数据、旁边是标题 / 统计结论」（ADR 0247 P1）。是就读那一块——读法是范围定的，重读时照样认出同一块
         if not v2 or exc.code != "data_header_invalid" or len(numbers) != len(table):
@@ -3650,6 +3695,8 @@ def _summarize_book(
         c0 = _col_index(re.match(r"[A-Z]+", region)[0])
         try:
             return read(cells_r, nums_r, clip_merges(merges, region), region, c0)
+        except LevelRowUnsure:
+            raise
         except DataSourceError:
             raise exc from None
 
@@ -4334,6 +4381,10 @@ def xlsx_sheets(
                     try:
                         summ = _summarize_book(book, info.index, keep_rows=False, parse=parse_cell)
                         item.update(rows=summ.row_count, columns=len(summ.columns), status="ok")
+                    except LevelRowUnsure:
+                        item.update(
+                            status="ok"
+                        )  # 读得成，只等用户指认列名行：点开再问，不写「无法读取」
                     except (DataSourceError, xlsxread.XlsxError) as exc:
                         item.update(status="unreadable", code=exc.code)
                     except Exception:  # noqa: BLE001 —— 单张表的任何意外只是这一张读不了

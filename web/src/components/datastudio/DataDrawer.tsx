@@ -167,16 +167,15 @@ function DataDrawerBody({ floatInset }: { floatInset: 'icon' | 'pill' | false })
   // 同屏摆着两个窗口的人不用切换（#2859）。其余时候不轮询
   useDataFilesWatch(entries !== null && entries.length === 0)
   const rows = useMemo(() => (entries ? fileRows(entries) : []), [entries])
-  // 用户改过表头行的那几个文件：清单里这一行说重读后的行数
+  // 用户改过表头行的那几个文本文件：清单里这一行说重读后的行数（工作表的行号按表记，不在这里）
   const listOverviews = useMemo(() => {
     const out: Record<string, AiDataOverview | undefined> = {}
     for (const [path] of Object.entries(headerRows)) {
-      const sheet = rows.find((r) => r.path === path)?.workbook ? selected?.sheet ?? null : null
-      const ov = overviews[overviewKeyOf({ path, sheet }, headerRows)]
+      const ov = overviews[overviewKeyOf({ path, sheet: null }, headerRows)]
       if (ov?.data) out[path] = ov.data
     }
     return out
-  }, [headerRows, overviews, rows, selected])
+  }, [headerRows, overviews])
 
   // 多选（一次选多份、各画一张）：选了哪几份 / 每份的进度，状态按 tableKey 存在 `dataBatchStore`
   const picked = useDataBatchStore((s) => s.selection)

@@ -1126,15 +1126,9 @@
       "evenodd": "Pari-dispari"
     }
   },
-  "summaryMarks_one": "{{count}} annotazione",
-  "summaryMarks_many": "{{count}} annotazioni",
-  "summaryMarks_other": "{{count}} annotazioni",
   "summaryPanels_one": "{{count}} figura",
   "summaryPanels_many": "{{count}} figure",
   "summaryPanels_other": "{{count}} figure",
-  "summaryTexts_one": "{{count}} testo",
-  "summaryTexts_many": "{{count}} testi",
-  "summaryTexts_other": "{{count}} testi",
   "sync": {
     "back": "Indietro",
     "clampedNote_one": " ({{count}} posizione adattata al layout di destinazione; potrebbe servire un ritocco)",

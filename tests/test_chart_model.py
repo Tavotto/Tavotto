@@ -443,3 +443,20 @@ def test_validate_legend_spec_is_single_authority_for_worker():
     with pytest.raises(cm.ChartModelError) as ei:
         cm.validate_legend_spec([legend_item(), legend_item(id="leg1", node="n2")], model)
     assert ei.value.code == "chart_duplicate_id"
+
+
+def test_linked_marker_resolves_only_to_a_shape_the_member_can_draw():
+    def build(head_marker="o", link="s1"):
+        shape = {"shape": "o", "width": 0.9, "height": 0.9, "offset_y": 0.0}
+        head = {**minimal_model()["series"][0], "kind": "scatter"}
+        head["style"] = {"marker": head_marker}
+        member = {**head, "id": "s2", "node": "line2d_14", "style": {}}
+        member["marker_geometry"] = [{**shape, "interior": "open", "stroke_width": 0.08}]
+        if link:
+            member["style_sources"] = {"marker": link}
+        return cm.validate_model(minimal_model(series=[head, member]))
+
+    build()
+    for case in ({"link": None}, {"link": "missing"}, {"head_marker": "s"}):
+        with pytest.raises(cm.ChartModelError, match="unresolved scatter marker geometry"):
+            build(**case)

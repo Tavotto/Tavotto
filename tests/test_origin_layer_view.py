@@ -10,6 +10,7 @@ from xml.etree import ElementTree as ET
 import pytest
 
 from support.origin_http import post_origin_binding, post_origin_copy
+from support.originbins import manual_bins
 from tavotto.engine import opju, originchart, originlayers, originwrite
 from test_chart_native_api import NS, _render, project as _native_project
 
@@ -162,10 +163,9 @@ def test_only_individually_budgeted_layers_can_be_offered(project, monkeypatch):
 
 def test_origin_independent_layer_preserves_sibling_and_guards_shared_data(project):
     client, _ = project
-    path = Path(__file__).parent / "fixtures/origin/originlab/CornerHist-stored-counts.opju"
     # The project has 15 B observations. A six-bin count table claiming 16
     # must still offer only the independently verifiable scatter layer.
-    source = path.read_bytes()
+    source = manual_bins("CornerHist-stored-counts")
     table = struct.pack("<7I", 24, 6, 3, 3, 3, 0, 0)
     assert source.count(table) == 1
     original = source.replace(table, struct.pack("<7I", 24, 7, 3, 3, 3, 0, 0))
@@ -224,9 +224,9 @@ def test_origin_independent_layer_preserves_sibling_and_guards_shared_data(proje
     hot = _render(client, chart, patches, file=file)
     # Compare the edited figure to the original marker locations from the native
     # Viewer. The last ellipse of each brush belongs to the legend, in page points.
-    native = json.loads((path.parent / "corner-scatter-viewer.json").read_text())[
-        "marker_centers_pt"
-    ]
+    native = json.loads(
+        (Path(__file__).parent / "fixtures/origin/originlab/corner-scatter-viewer.json").read_text()
+    )["marker_centers_pt"]
     scene = ET.fromstring(hot["svg"])
     legend = scene.find(".//*[@id='axes_0.legend']")
     for i, ink in enumerate(("#F14040", "#1A6FDF")):
@@ -282,4 +282,3 @@ def test_origin_independent_layer_preserves_sibling_and_guards_shared_data(proje
         refused.get_json()
     )
     assert set(exports.iterdir()) == previous
-    assert path.read_bytes() == source

@@ -210,11 +210,16 @@ def _rewrite_text(
             # Replacing a mixed caption consumes the whole packet, including
             # its size escapes. Retain the common scale on the new wording.
             caption = text.decode()
+            multiline = "\n" in caption or "\r" in caption
+            kept = origintext.rewrapped(caption, value.decode()) if multiline else None
+            if kept is not None:
+                text[left:right] = kept
+                continue
             preview = origintext.inline_caption(caption, 0)
             # The preview reports no font family, so prefer the whole-label
             # reading. It also covers runs repeated per line, which may wrap
             # worksheet substitutions that the preview refuses.
-            if preview or "\n" in caption or "\r" in caption:
+            if preview or multiline:
                 try:
                     preview = origintext.parse(caption)
                 except OriginFormatError:
@@ -1358,6 +1363,73 @@ def _stack_offsets(stack, columns, requested):
     if chartstacks.group_starts(levels) != spec["group_starts"]:
         return ()
     return zip(spans, levels, strict=True)
+
+
+class AxisReverseError(OriginFormatError):
+    """Origin cannot invert this axis without also moving the other one."""
+
+    def __init__(self, axis):
+        super().__init__("Inverting this axis in Origin would move the other axis")
+        self.axis = axis
+
+
+def _labels_stay_put(elements, dim):
+    """Labels tied to rows or cells do not follow an exchanged From and To."""
+    gids = [item["gid"] for item in elements]
+    if any(g.startswith("axes_0.fill_") for g in gids) and any(
+        g.endswith(".colorbar") for g in gids
+    ):
+        return True
+    for item in elements:
+        if item["gid"].startswith(f"axes_0.{dim}ticklabels_"):
+            for field in item.get("editable", ()):
+                if field["prop"] == "text":
+                    try:
+                        float(field["value"].replace("\u2212", "-"))
+                    except ValueError:
+                        return True
+    return False
+
+
+def _axis_draws_anything(elements, dim):
+    for item in elements:
+        gid = item["gid"]
+        values = {field["prop"]: field["value"] for field in item.get("editable", ())}
+        if gid.startswith(f"axes_0.{dim}ticklabels_"):
+            return True
+        if gid in (f"axes_0.{dim}label", f"axes_0.{dim}ticks") and values.get("visible"):
+            return True
+        if gid == "axes_0":
+            sides = ("bottom", "top") if dim == "x" else ("left", "right")
+            spines = item.get("spines", {})
+            if any(spines.get(s, {}).get(k) for s in sides for k in ("visible", "ticks")):
+                return True
+    return False
+
+
+def _preview_mirrors(before, after):
+    """Whether the preview, like Origin's Reverse, carried a tick row across the plot.
+
+    Exchanged-axis layouts store a shown axis in the other native one, so both
+    displayed axes are looked at.
+    """
+
+    def sides(elements):
+        found = []
+        for axis, start in (("x", 1), ("y", 0)):
+            prefix = f"axes_0.{axis}ticklabels_"
+            centers = [
+                item["bbox"][start] + item["bbox"][start + 2] / 2
+                for item in elements
+                if item["gid"].startswith(prefix) and "bbox" in item
+            ]
+            found.append(sum(centers) / len(centers) > 0.5 if centers else None)
+        return found
+
+    return any(
+        None not in pair and pair[0] != pair[1]
+        for pair in zip(sides(before), sides(after), strict=True)
+    )
 
 
 def _record_changes(
@@ -3032,10 +3104,21 @@ def _record_changes(
             raise OriginFormatError("Invalid native axis direction")
         record = edit_record(span)
         layer = sparse(record, 0, off + 31)
-        if (opju.axis_reversed(layer, off) ^ reversed_rows) != target:
-            _replace_sparse(
-                record, off + 30, bytes([layer[off + 30] ^ 8]), allow_resize=span in native_frames
-            )
+        if (opju.axis_reversed(layer, off) ^ reversed_rows) == target:
+            continue
+        dim = "x" if off == 15 else "y"
+        elements = (hot_manifest or scaffold["manifest"])["elements"]
+        if _preview_mirrors(scaffold["manifest"]["elements"], elements):
+            at, part = off + 30, bytes([layer[off + 30] ^ 8])
+        elif not _labels_stay_put(elements, dim):
+            # Exchange the stored From and To. Origin's Reverse flag (byte 30, bit 8)
+            # also mirrors which edge draws the other axis, which the preview does not.
+            at, part = off, bytes(layer[off + 8 : off + 16]) + bytes(layer[off : off + 8])
+        elif _axis_draws_anything(elements, "y" if dim == "x" else "x"):
+            raise AxisReverseError(dim)
+        else:
+            at, part = off + 30, bytes([layer[off + 30] ^ 8])
+        _replace_sparse(record, at, part, allow_resize=span in native_frames)
     flipped = False
     ylim = fields.get(("axes:axis", "ylim"))
     if ylim and ylim[0] in changes:

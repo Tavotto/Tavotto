@@ -1422,6 +1422,12 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           foreach ($channel in "stable", "beta") {
+            if ($channel -eq "beta") {
+              # 与发出去的测试版同一种版本号（X.Y.Z-beta.N）：安装器、壳、卸载登记都要吃得下它
+              $base = python -c "import re,pathlib; print(re.search(r'__version__ = .([0-9.]+).', pathlib.Path('src/tavotto/__init__.py').read_text(encoding='utf-8'))[1])"
+              python scripts/ci/beta_release.py stamp --version "$base-beta.1"
+              if ($LASTEXITCODE -ne 0) { throw "写测试版版本号失败（$LASTEXITCODE）" }
+            }
             python scripts/build_desktop.py --channel $channel
             if ($LASTEXITCODE -ne 0) { throw "打包失败：$channel（$LASTEXITCODE）" }
           }
@@ -1432,6 +1438,8 @@ jobs:
             if ($hit.Count -ne 1) { throw "$($pair[0]) 应恰好一个，实际 $($hit.Count) 个" }
             Copy-Item $hit[0].FullName (Join-Path $out $pair[1])
           }
+          $pv = (Get-Item (Join-Path $out "Tavotto-Beta-Windows-Setup.exe")).VersionInfo.ProductVersion
+          if ("$pv".Trim() -ne "$base-beta.1") { throw "测试版安装包自报的版本是 '$pv'，应为 $base-beta.1" }
           Get-ChildItem $out | Get-FileHash -Algorithm SHA256 | Format-List Path, Hash
 
       - name: 测试版的中间 NSIS 脚本与 sidecar（发行链对测试版跑的就是这两样）

@@ -290,3 +290,5 @@ ink-3 半速、仍在动）、发出后到第一个字之间状态行前那一�
 看护：`identityHeader.test.tsx`、`textStyleBatch.test.tsx`、`groupInspector.test.tsx`、`PreparationCard.test.tsx`。
 - **对话框页脚左侧的无底按钮**文字与正文左缘对齐（`ui/Dialog` 统一用 `-ml-3.5` 抵掉内边距，2026-12-24），各对话框不要自己再加。
 - **并排按钮在外语里放不下就换行**（`flex-wrap` + `grow basis-[calc(50%-3px)]`），不许用等分网格把字挤出按钮（2026-12-24，`PanelSection` 的「完整放入 / 填满框」）。
+- **同一栏里的同级元素只有一套写法、一条边线**（2026-12-25，第十七批）：属性栏里图内元素与画布对象的小节标题都用 `type-section`（`GroupHead` 24px、`Section` 32px，只差盒高）；相邻折叠行一律 32px 节拍，行与行之间不再加外距；身份头名字在上、类型小字在下，多选不写构成摘要；
+  并排的图标工具组共用同一副灰托盘、占满控件列。左栏卡片的左右边线 = 抽屉标题与搜索框的 12px；行尾为隐藏的悬停按钮留位会让常驻文字悬在半空，按钮改绝对定位、文字贴右边线。看护：`identityHeader.test.tsx`。

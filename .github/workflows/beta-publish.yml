@@ -1,0 +1,82 @@
+name: beta-publish
+
+# 把一次测试版构建（release.yml，channel=beta）原样发到固定的公开预发布 `desktop-beta`（ADR 0234 第三期）。
+# 装着测试版的人从这里收到更新。**只能手动触发**，每次由维护者决定；不碰正式版的 Release、更新清单与 tag。
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: "release.yml（channel=beta）那次成功运行的 id"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: beta-publish
+  cancel-in-progress: false
+
+env:
+  TAVOTTO_NO_TELEMETRY: "1"
+
+jobs:
+  publish:
+    # 只认 main 上的本文件：分支上改过的脚本拿不到写权限
+    if: github.ref == 'refs/heads/main'
+    timeout-minutes: 45
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write      # 更新 desktop-beta 这一个预发布
+      actions: read        # 取那次运行的产物
+      attestations: read   # 核对构建来源证明
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with: { python-version: "3.13" }
+
+      - name: 那次运行是 main 上成功的测试版构建
+        env:
+          RUN_ID: ${{ inputs.source_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::source_run_id 应是数字"; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > run.json
+          jq -e '.path == ".github/workflows/release.yml" and .event == "workflow_dispatch"
+                 and .head_branch == "main" and .status == "completed" and .conclusion == "success"' run.json \
+            || { echo "::error::$RUN_ID 不是 main 上成功的 release.yml 手动运行"; exit 1; }
+
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: beta-release-assets
+          path: beta
+          run-id: ${{ inputs.source_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: 每个文件都出自那个提交的受信构建
+        run: |
+          set -euo pipefail
+          SHA="$(jq -er .sha beta/beta.json)"
+          VERSION="$(jq -er .version beta/beta.json)"
+          if [[ ! "$SHA" =~ ^[0-9a-f]{40}$ ]] || ! git merge-base --is-ancestor "$SHA" origin/main; then
+            echo "::error::$SHA 不在 main 上"; exit 1
+          fi
+          # 来源证明里记的是**那次运行**的提交（派发时 main 的头），不是被打包的 SHA：打包较早的提交时两者不同
+          RUN_SHA="$(jq -er .head_sha run.json)"
+          for f in beta/beta-assets/*; do
+            [ "$(basename "$f")" = latest.json ] && continue
+            gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" --source-digest "$RUN_SHA" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/desktop-tauri.yml" > /dev/null \
+              || { echo "::error::$(basename "$f") 没有对应的构建来源证明"; exit 1; }
+          done
+          { echo "SHA=$SHA"; echo "VERSION=$VERSION"; } >> "$GITHUB_ENV"
+
+      - name: 更新测试版预发布（包先上，清单最后换）
+        run: |
+          set -euo pipefail
+          python scripts/ci/beta_release.py publish --assets beta/beta-assets \
+            --version "$VERSION" --sha "$SHA"
+          echo "测试版已更新到 \`$VERSION\`（\`$SHA\`）" >> "$GITHUB_STEP_SUMMARY"

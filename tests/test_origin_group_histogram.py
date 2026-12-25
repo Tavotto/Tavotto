@@ -12,6 +12,7 @@ from xml.etree import ElementTree as ET
 import pytest
 
 from support.origin_http import import_origin_page, post_origin_copy, read_origin_copy
+from support.originbins import manual_bins
 from tavotto.engine import chartmodel, opju, originaxisstyle, originchart, originwrite
 from test_chart_native_api import NS, _render, project as _native_project
 
@@ -73,8 +74,7 @@ def _check_identity_against_embedded_preview(raw, svg):
 def test_source_measurement_updates_native_scatter_difference_and_group_counts(project, variant):
     client, _ = project
     stored = variant == "stored"
-    path = FIXTURES / ("CornerHist-stored-counts.opju" if stored else "CornerHist.opju")
-    original = path.read_bytes()
+    original = manual_bins("CornerHist-stored-counts" if stored else "CornerHist")
     oracle = json.loads((FIXTURES / "corner-histogram-viewer.json").read_text())
 
     def upload(raw, name):
@@ -164,11 +164,10 @@ def test_source_measurement_updates_native_scatter_difference_and_group_counts(p
 
     assert _render(client, cold, reopened["overrides"], file=other)["svg"] == hot["svg"]
     assert png(other, cold, reopened["overrides"]) == png(file, updated, edits)
-    assert path.read_bytes() == original
 
 
 def test_stored_counts_require_the_same_group_membership_and_grid():
-    raw = (FIXTURES / "CornerHist-stored-counts.opju").read_bytes()
+    raw = manual_bins("CornerHist-stored-counts")
     _, chart, _, _ = originchart.import_page(raw, dict(tavotto="t", numpy="n", matplotlib="m"))
     model = chart["model"]
     bar = model["series"][1]
@@ -192,7 +191,7 @@ def test_stored_counts_require_the_same_group_membership_and_grid():
 
 
 def test_a_different_active_reference_expression_is_reported_by_the_importer():
-    raw = (FIXTURES / "CornerHist.opju").read_bytes()
+    raw = manual_bins("CornerHist")
     selected = originchart.select_page(raw, "Graph1")
     cartesian = originaxisstyle.read(raw, *selected[0][2], linestyles=originchart.LINESTYLES)
     expression = b"\x01\xff\x12\x00\x01\x01x\x03All\0"
@@ -232,7 +231,7 @@ def test_identity_line_follows_scale_and_viewport_edits_at_draw_time():
 
 
 def test_formula_must_belong_to_the_histogram_column_and_match_its_values():
-    source = (FIXTURES / "CornerHist.opju").read_bytes()
+    source = manual_bins("CornerHist")
     assert source.count(b"A-B") == 1
     for expression in (b"A+B", b"B-A"):
         changed = source.replace(b"A-B", expression)
