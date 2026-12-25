@@ -136,7 +136,7 @@ def sid_of(doc_id: str) -> str:
     """文档 id → 磁盘上的名字（旧文件 `<sid>.json`、新存储 `<sid>.vx/`）。清洗后为空 → `TimelineError`。"""
     sid = re.sub(r"[^\w\-]+", "_", doc_id) if isinstance(doc_id, str) else ""
     if not sid:
-        raise TimelineError("bad_doc_id", "文档 id 不合法。", status=400)
+        raise TimelineError("bad_doc_id", "排版 id 不合法。", status=400)
     return sid
 
 
