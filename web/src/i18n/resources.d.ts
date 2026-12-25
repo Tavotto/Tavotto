@@ -5167,7 +5167,8 @@ export default interface Resources {
         "layoutHint_other": "宽 {{w}} mm，{{count}} 张图一起排到哪一档？",
         "layoutTo": "排到 {{value}} mm",
         "width": "宽 {{w}} mm，不用改",
-        "widthChanged": "宽 {{from}} → {{to}} mm"
+        "widthChanged": "宽 {{from}} → {{to}} mm",
+        "widthOnly": "宽 {{w}} mm"
       },
       "figSep": "、",
       "figure": "图 {{n}}",

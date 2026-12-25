@@ -3317,6 +3317,7 @@
     "ackAllTip": "Als geprüft markieren",
     "fig": {
       "width": "{{w}} mm breit, keine Änderung",
+      "widthOnly": "{{w}} mm breit",
       "widthChanged": "Breite {{from}} → {{to}} mm",
       "chooseColumn": "{{w}} mm breit. Spaltenbreite wählen:",
       "layoutTo": "{{value}} mm",

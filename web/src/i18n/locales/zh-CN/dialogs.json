@@ -3302,6 +3302,7 @@
     "ackAllTip": "记为看过了",
     "fig": {
       "width": "宽 {{w}} mm，不用改",
+      "widthOnly": "宽 {{w}} mm",
       "widthChanged": "宽 {{from}} → {{to}} mm",
       "chooseColumn": "宽 {{w}} mm，选一档栏宽",
       "layoutTo": "排到 {{value}} mm",

@@ -3344,6 +3344,7 @@
     "ackAllTip": "Mark as reviewed",
     "fig": {
       "width": "{{w}} mm wide, no change",
+      "widthOnly": "{{w}} mm wide",
       "widthChanged": "{{from}} → {{to}} mm wide",
       "chooseColumn": "{{w}} mm wide. Pick a column:",
       "layoutTo": "{{value}} mm",

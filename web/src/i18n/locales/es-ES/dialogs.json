@@ -3359,6 +3359,7 @@
     "ackAllTip": "Marcar como revisado",
     "fig": {
       "width": "{{w}} mm de ancho, sin cambios",
+      "widthOnly": "{{w}} mm de ancho",
       "widthChanged": "{{from}} → {{to}} mm de ancho",
       "chooseColumn": "{{w}} mm de ancho. Elija una columna:",
       "layoutTo": "{{value}} mm",

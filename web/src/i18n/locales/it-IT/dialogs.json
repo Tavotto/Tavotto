@@ -3359,6 +3359,7 @@
     "ackAllTip": "Segna come verificato",
     "fig": {
       "width": "Larghezza {{w}} mm, nessuna modifica",
+      "widthOnly": "Larghezza {{w}} mm",
       "widthChanged": "Larghezza {{from}} → {{to}} mm",
       "chooseColumn": "Larghezza {{w}} mm. Scegli una colonna:",
       "layoutTo": "{{value}} mm",

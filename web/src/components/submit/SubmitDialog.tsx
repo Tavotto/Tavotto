@@ -243,6 +243,12 @@ function FigureRow({ c, n }: { c: SubmitCanvas; n: number }) {
   // 几张图拼在一块画布上、宽度不是任何一档：按钮交给一键排版排到那一档
   const layouts = c.skipped || choices.length ? [] : layoutChoices(reqs, w, panels)
   const changed = Math.abs(w - c.fromW) > 0.05
+  // 右边已写明这张图小于下限 / 超过上限：左边不说「不用改」，也不打勾
+  const out = reqs
+    .filter((r) => r.check === 'width_min' || r.check === 'height_max')
+    .flatMap((r) => r.per_canvas.filter((pc) => pc.canvas === c.id))
+  const narrow = out.some((pc) => pc.under)
+  const offPage = narrow || out.some((pc) => pc.over)
   const line = c.skipped
     ? st(`skipped.${c.skipped}`)
     : choices.length
@@ -251,7 +257,7 @@ function FigureRow({ c, n }: { c: SubmitCanvas; n: number }) {
         ? st('fig.layoutHint', { w: fmt(w), count: panels })
       : changed
         ? st('fig.widthChanged', { from: fmt(c.fromW), to: fmt(w) })
-        : st('fig.width', { w: fmt(w) })
+        : st(narrow ? 'fig.widthOnly' : 'fig.width', { w: fmt(w) })
   return (
     <li className="flex flex-col gap-2 rounded-lg px-2 py-2" data-submit-result-figure={c.id}>
       <div className="flex items-center gap-3">
@@ -263,7 +269,7 @@ function FigureRow({ c, n }: { c: SubmitCanvas; n: number }) {
           </div>
           <span className="truncate text-xs tabular-nums text-ink-3" title={line}>{line}</span>
         </div>
-        {!c.skipped && !choices.length && !layouts.length && (
+        {!c.skipped && !choices.length && !layouts.length && !offPage && (
           <CircleCheck size={ICON_SIZE.sm} className="shrink-0 text-ink-2" aria-label={st('state.ok')} />
         )}
       </div>
