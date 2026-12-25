@@ -754,7 +754,7 @@ def test_tier2_holds_the_script_locks_while_the_command_runs(box):
             with scriptlock.script_guards([s["a"]], timeout=0.2):
                 pass
     finally:
-        release.write_text("1")
+        release.touch()
         t.join(30)
     with scriptlock.script_guards([s["a"]], timeout=2):  # 命令结束就放
         pass
