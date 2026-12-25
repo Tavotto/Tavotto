@@ -7469,10 +7469,7 @@ def _read_layer(
             # A Button Up object has a caption and position but no printed
             # label, even with an empty script. The trigger is independent of
             # the ordinary hide bit. Preserve it when editing the figure.
-            # Exchanged far-axis titles have a separate suppression flag.
-            suppressed = origintext.is_button(note_header) or (
-                far_title and horizontal_bars and note_header[57] & 16
-            )
+            suppressed = origintext.is_button(note_header)
             if not suppressed:
                 remember("text:" + sid, "visible", header_span, 40, "object_visible")
             if suppressed or note_header[40] & 16:
