@@ -3989,11 +3989,11 @@ def _read_layer(
                         }
                         remember("axes_0", "spine_" + side, layer_record, off + 30, "mirror_axis")
                     line_edge = cartesian.edges.get(control) if cartesian else None
-                    if (
-                        enabled
-                        and reader.hidden_axis_lines
-                        and isinstance(line_edge, originaxisstyle.Edge)
-                    ):
+                    if not isinstance(line_edge, originaxisstyle.Edge):
+                        line_edge = None
+                    if line_edge and line_edge.line_editable and not stroke and layout is not None:
+                        layout.setdefault("axis_line_edges", {})["spine_" + side] = control
+                    if enabled and reader.hidden_axis_lines and line_edge:
                         if line_edge.line_hidden:
                             enabled = False
                             ax.setdefault("hidden_axis_lines", []).append(side)

@@ -2697,6 +2697,7 @@ def _plan_origin_page(body, project):
         tick_mark_frames=layout.get("tick_mark_frames"),
         cartesian=layout.get("cartesian"),
         unshared_tick_styles=layout.get("unshared_tick_styles", ()),
+        axis_line_edges=layout.get("axis_line_edges"),
         auto_minor_ticks=hot.chart["model"]["axes"][0].get("minor_tick_length_ratio", {}),
         hot_tick_marks=hot.facts.get("tick_marks"),
         major_intervals=major_intervals,
