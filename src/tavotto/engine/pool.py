@@ -3370,7 +3370,11 @@ def _input_declaration_payload(worker, command, payload: dict, *, expected=None)
         worker.last_input_declaration_issue = "unavailable"
         return payload
     worker.last_input_declaration_issue = None
-    return {**payload, **copy.deepcopy(extension)}
+    extension = copy.deepcopy(extension)
+    replica = getattr(worker, "replica", None)
+    if replica is not None and "input_declaration" in extension:
+        extension["input_declaration"] = replica.input_declaration(extension["input_declaration"])
+    return {**payload, **extension}
 
 
 def _store_build_metadata(
@@ -3680,7 +3684,7 @@ def _discard_replica(worker) -> None:
         return
     try:
         replica.discard()
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         LOG.warning("项目副本没删掉: %s", type(exc).__name__)
 
 

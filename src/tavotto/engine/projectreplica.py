@@ -120,6 +120,8 @@ class Replica:
     root: Path
     #: 复制完那一刻的 `{相对路径: (大小, 修改时间)}`；第三期放回时的基线
     baseline: dict[str, tuple[int, int]] = field(repr=False)
+    #: 建它时的副本总目录。删除前拿它核对，不现算：数据目录中途换了也只删自己建的那份
+    home: Path = field(repr=False)
 
     def to_project(self, text: str) -> str:
         """把一段文字里的副本路径换回原项目路径（两种斜杠都认）。"""
@@ -137,6 +139,26 @@ class Replica:
             return {k: self.map_back(v) for k, v in value.items()}
         return value
 
+    def input_declaration(self, candidate: dict) -> dict:
+        """声明过的输入换成副本里的那一份：脚本读的是它。项目外的改指目标、副本里没有的文件不动。"""
+        project = os.path.realpath(self.project)
+
+        def inside(path: str) -> str:
+            try:
+                rel = os.path.relpath(os.path.realpath(path), project)
+            except ValueError:  # Windows 上不同盘
+                return path
+            if rel == os.pardir or rel.startswith(os.pardir + os.sep):
+                return path
+            copied = os.path.join(self.root, rel)
+            return copied if os.path.isfile(copied) else path
+
+        return {
+            **candidate,
+            "script_path": inside(candidate["script_path"]),
+            "files": [{**row, "path": inside(row["path"])} for row in candidate["files"]],
+        }
+
     @property
     def token(self) -> str:
         """这份副本独有的目录名：先在原文里找它，没有就不必逐项换路径。"""
@@ -153,7 +175,7 @@ class Replica:
     def discard(self) -> None:
         """删掉这一份。只在运行进程确认退出后调用；删不掉就抛，由调用方留待下次 `sweep`。"""
         holder = self.root.parent
-        if holder.parent != base_dir():
+        if holder.parent != self.home:
             raise ValueError("Not a project replica")
         shutil.rmtree(longpath.long(holder))
 
@@ -225,4 +247,4 @@ def create(project: str | os.PathLike) -> Replica:
     except OSError as exc:
         shutil.rmtree(longpath.long(holder), ignore_errors=True)
         raise ReplicaUnavailable(REASON_FAILED) from exc
-    return Replica(project=src, root=root, baseline=files)
+    return Replica(project=src, root=root, baseline=files, home=holder.parent)

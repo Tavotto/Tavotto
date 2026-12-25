@@ -963,16 +963,16 @@ def _saves_into_replica(fig, fname, kwargs) -> bool:
 
 
 def _save_for_real(fig, fname, args, kwargs):
-    """照原样存盘；失败照原样抛给脚本。渲染自己的置脏不算「脚本存后又改」（`mark_saved`）。"""
+    """照原样存盘；失败照原样抛给脚本。渲染自己的置脏不算「脚本存后又改」（`mark_saved`）。
+
+    自动布局在存盘时算出的位置存完即还原：编辑基础与不用副本时一样是没画过的图，否则导出会多排一遍（实测偏 0.1 mm）。"""
     dirty = getattr(fig, figcapture.DIRTY_SINCE_SAVE, None)
     try:
-        result = _REAL_SAVEFIG(fig, fname, *args, **kwargs)
+        with _PKG.pathgeom.keep_layout(fig):
+            return _REAL_SAVEFIG(fig, fname, *args, **kwargs)
     finally:
         if dirty is False:
             setattr(fig, figcapture.DIRTY_SINCE_SAVE, False)
-    if SESSION is not None:
-        SESSION.passthrough_figures.add(id(fig))  # 与 `_save_into_overlay` 同一档
-    return result
 
 
 def _save_into_overlay(fig, fname, args, kwargs) -> None:

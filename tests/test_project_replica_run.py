@@ -270,3 +270,38 @@ def test_reopening_a_lost_session_takes_a_new_copy(project, tmp_path):
     finally:
         w.shutdown()
     assert list(pr.base_dir().iterdir()) == []
+
+
+TIGHT = """
+import matplotlib.pyplot as plt
+fig, (a, b) = plt.subplots(1, 2, figsize=(6, 3), layout="tight")
+a.plot([0, 1], [0, 1])
+a.set_ylabel("Intensity (a.u.) long label")
+b.semilogy([1, 10, 100], [1, 100, 1e4])
+fig.savefig("a.pdf")
+"""
+
+
+@needs_worker
+def test_really_saving_does_not_move_the_axes_of_the_editable_figure(
+    project, tmp_path, monkeypatch
+):
+    """真存盘会让自动布局算一遍；留下它的结果，画布与导出就比原图多排一遍。"""
+    (project / "fig.py").write_text(TIGHT, encoding="utf-8")
+
+    def boxes(name):
+        w = _worker(project, tmp_path, name)
+        try:
+            w.ensure_built()
+            m = w.export("a", [], str(tmp_path / f"{name}.pdf"), "pdf", 100, data_points=[])
+            return [
+                e["bbox"] for e in m["draw_manifest"]["elements"] if e["role"] == "axes"
+            ], w.replica
+        finally:
+            w.shutdown()
+
+    copied, replica = boxes("on")
+    monkeypatch.delenv("TAVOTTO_PROJECT_COPY")
+    direct, none = boxes("off")
+    assert replica is not None and none is None
+    assert len(direct) == 2 and copied == direct

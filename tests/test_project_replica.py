@@ -98,7 +98,7 @@ def test_discard_removes_only_its_own_replica(project, tmp_path):
     a.discard()
     assert not a.root.exists() and b.root.exists() and project.exists()
     with pytest.raises(ValueError):
-        pr.Replica(project, project, {}).discard()
+        pr.Replica(project, project, {}, pr.base_dir()).discard()
     assert project.exists()
 
 
@@ -119,3 +119,15 @@ def test_replicas_left_by_a_crash_are_swept_but_live_ones_stay(project, monkeypa
     assert pr.sweep() == 1
     assert not gone.exists()
     assert unknown.exists() and other.exists() and mine.root.exists()
+
+
+def test_a_copy_is_removed_even_if_the_data_folder_changed_meanwhile(tmp_path, monkeypatch):
+    """删除前核对的是建它时的总目录：现算会对不上，旧会话就永远「关不掉」。"""
+    project = tmp_path / "p"
+    project.mkdir()
+    (project / "a.txt").write_text("1", encoding="utf-8")
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "one"))
+    replica = pr.create(project)
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "two"))
+    replica.discard()
+    assert not replica.root.exists() and project.exists()
