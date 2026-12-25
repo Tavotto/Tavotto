@@ -626,7 +626,10 @@ def test_generated_script_has_the_same_pages():
             )
 
     # 精简没有把要装的东西弄丢：sidecar / workerd / 内置 runtime 都在
-    assert '!define MAINBINARYNAME "Tavotto"' in code
+    # 主程序名跟着应用标识走：测试版叫别的名字，装它时才不会按进程名关掉正式版（ADR 0234）
+    (ident,) = re.findall(r'^!define BUNDLEID "([^"]*)"', code, re.M)
+    names = {brand.desktop_bundle_id(c): brand.display_name(c) for c in ("stable", "beta")}
+    assert f'!define MAINBINARYNAME "{names[ident]}"' in code
     assert re.search(r'^\s*File /a "/oname=', code, re.M), "中间脚本里没有任何 binaries/resources"
 
 
@@ -637,7 +640,7 @@ def test_generated_script_has_the_same_pages():
 # 修法是安装包里另带一个 console 版 tavotto-cli，并在装完时由它写一份
 # 安装清单。下面几条盯的是「安装器有没有真的把这一步做掉」。
 
-from tavotto.engine import locate  # noqa: E402
+from tavotto.engine import brand, locate  # noqa: E402
 
 SECTION_INSTALL = TEXT.split("Section Install\n")[1].split("SectionEnd")[0]
 SECTION_UNINSTALL = TEXT.split("Section Uninstall\n")[1].split("SectionEnd")[0]

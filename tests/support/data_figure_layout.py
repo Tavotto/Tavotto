@@ -35,6 +35,8 @@ PUBLIC_DIR = ROOT / "tests" / "fixtures" / "data_figure_cases" / "public"
 PROJECT = "layout-bench-project"
 #: `classify` 现在给不出、但用例要求的画法（做出来时由 `classify` 认出、从这里删掉）；现在没有
 EXTRA_METHODS: frozenset[str] = frozenset()
+#: `expect.replicates` 没满足时的那一条
+NOT_MERGED = "没有按重复测量合并"
 VERDICTS = ("ok", "wrong", "unreadable", "asks", "needs")
 EXPECT_KEYS = frozenset({"acceptable_top", "forbidden", "x", "y", "forbidden_y", "replicates"})
 NEEDS_KINDS = ("confirm", "option")
@@ -91,6 +93,8 @@ def run(case: dict, root: Path, answers: dict | None = None) -> dict:
         "x": drawn.get("x"),
         "y": list(drawn.get("y") or []),
         "replicates": bool(drawn.get("replicates")),
+        "group": drawn.get("group"),
+        "stack": list(drawn.get("stack") or []),
         "err": RC.error_columns_of(top) if top else None,
         "reasons": resp.get("reasons"),
         "session": resp.get("session"),
@@ -115,7 +119,7 @@ def _misses(expect: dict, got: dict, *, harm_only: bool = False) -> list[str]:
     if "y" in expect and set(got["y"]) != set(expect["y"]):
         out.append(f"y={got['y']}，应为 {expect['y']}")
     if expect.get("replicates") and not got["replicates"]:
-        out.append("没有按重复测量合并")
+        out.append(NOT_MERGED)
     return out
 
 
@@ -249,6 +253,8 @@ def run_model(case: dict, root: Path, *, conn: dict, post=None, request_budget=N
         "x": drawn.get("x"),
         "y": list(drawn.get("y") or []),
         "replicates": bool(drawn.get("replicates")),
+        "group": drawn.get("group"),
+        "stack": list(drawn.get("stack") or []),
         "err": RC.error_columns_of(top) if top else None,
         "reasons": resp.get("reasons"),
         "understanding": und.get("state") or "off",
