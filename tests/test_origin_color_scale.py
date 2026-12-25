@@ -618,6 +618,7 @@ def test_end_labelled_title_tracks_its_own_font_and_keeps_the_worksheet_referenc
     assert path.read_bytes() == raw
 
 
+@pytest.mark.usefixtures("point_density_reader")
 @pytest.mark.parametrize(
     ("name", "size", "page", "position", "literal"),
     [
@@ -718,6 +719,7 @@ def test_bubble_guide_uses_both_native_pens_and_preserves_the_size_key(project):
     assert path.read_bytes() == raw
 
 
+@pytest.mark.usefixtures("point_density_reader")
 @pytest.mark.parametrize(
     ("name", "page"),
     [
@@ -1022,6 +1024,7 @@ def _assert_attachment(copy, body, expected):
     assert cache == expected
 
 
+@pytest.mark.usefixtures("point_density_reader")
 @pytest.mark.parametrize(
     ("name", "page_size", "bounds", "native"),
     [
@@ -1085,6 +1088,7 @@ def test_nonrepresentable_strip_width_previews_before_copy_and_invalid_bounds_ne
     assert [p.read_bytes() for p in app.project_export_dir().glob("*.opju")] == [copy]
 
 
+@pytest.mark.usefixtures("point_density_reader")
 def test_ternary_vertices_follow_resized_axes_and_a_separately_positioned_scale(project):
     client, _ = project
     raw = (FIXTURES / "TerDensity.opju").read_bytes()

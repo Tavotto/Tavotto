@@ -652,6 +652,11 @@
       "leadFile_other": "{{count}} Tabellen in dieser Datei können dargestellt werden. Wählen Sie eine aus.",
       "row": "Tabelle"
     },
+    "region": {
+      "lead": "Ziehen Sie, um den darzustellenden Bereich einschließlich der Spaltennamen auszuwählen.",
+      "draw": "Darstellen",
+      "failed": "Im ausgewählten Bereich fehlen die Spaltennamen. Bitte wählen Sie sie mit aus."
+    },
     "reading": {
       "groups": "Jede Spalte ist eine Gruppe",
       "first_result": "„{{column}}“ als y-Achse",
@@ -952,6 +957,7 @@
       "blocks_one": "{{count}} Tabelle",
       "blocks_other": "{{count}} Tabellen",
       "unsure": "Unsicher",
+      "select": "Bereich wählen",
       "unreadable": "Nicht lesbar",
       "unread": "Nicht gelesen",
       "empty": "Noch keine Datendateien in diesem Projekt",

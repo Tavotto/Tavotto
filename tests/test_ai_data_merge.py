@@ -259,6 +259,30 @@ def test_a_user_header_row_applies_to_that_file_only(project):
     assert [s["header_row"] for s in body["sources"]] == [3, 1]
 
 
+def test_sheets_of_one_workbook_keep_their_own_header_rows(project):
+    """同一工作簿的两张表路径相同，`header_rows`（按路径）分不开：行号随 `tables` 的各项带。"""
+    m, client, figs, _ = project
+    (figs / "data").mkdir()
+    head = ["dose_uM", "response_mV"]
+    body_rows = [[d, round(1 + d * 0.5, 3)] for d in (1, 2, 3, 4, 5, 6)]
+    make_xlsx(
+        figs / "data" / "book.xlsx",
+        {
+            "A": [["1", "2"], head, *body_rows],
+            "B": [["1", "2"], ["3", "4"], head, *body_rows],
+        },
+    )
+    tables = [
+        {"path": "book.xlsx", "sheet": "A", "header_row": 2},
+        {"path": "book.xlsx", "sheet": "B", "header_row": 3},
+    ]
+    body = propose(client, tables=tables, render="lazy", answers={"y": "response_mV"}).get_json()
+    assert body["kind"] == "candidates", body
+    assert [s["header_row"] for s in body["sources"]] == [2, 3]
+    bad = propose(client, tables=[dict(tables[0], header_row=True), tables[1]])
+    assert bad.status_code == 400 and bad.get_json()["code"] == "propose_input_invalid"
+
+
 # =========================================================================== 标签与列名（纯函数）
 def test_labels_are_the_stems_and_unique_even_for_same_names():
     f = M.unique_labels

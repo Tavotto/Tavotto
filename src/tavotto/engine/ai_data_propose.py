@@ -540,13 +540,22 @@ def parse_tables(raw) -> list[tuple[str, str | None]] | None:
         raise ProposeError("propose_input_invalid", "tables")
     out: list[tuple[str, str | None]] = []
     for item in raw:
-        if not isinstance(item, dict) or not set(item) <= {"path", "sheet"}:
+        if not isinstance(item, dict) or not set(item) <= {"path", "sheet", "header_row"}:
             raise ProposeError("propose_input_invalid", "tables")
         path = _text(item.get("path"), "tables", 1024)
         if not path:
             raise ProposeError("propose_input_invalid", "tables")
         out.append((path, _text(item.get("sheet"), "tables")))
     return out
+
+
+def parse_table_header_rows(raw) -> list[int | None] | None:
+    """`tables[i].header_row`：同一个工作簿的几张表路径相同，`header_rows`（按路径）分不开，各自的表头行随表带。
+    与 `tables` 逐项对齐（先过 `parse_tables`）；一项都没带 = None。"""
+    rows = [t.get("header_row") for t in raw or []]
+    if all(v is None for v in rows):
+        return None
+    return [None if v is None else parse_header_row(v) for v in rows]
 
 
 def _text(value, what: str, limit: int = _ANSWER_MAX) -> str | None:
@@ -1818,6 +1827,7 @@ def _read_merged(
     folder_rel: str,
     tables: list[tuple[str, str | None]],
     hrows: dict[str, int],
+    table_rows: list[int | None] | None = None,
 ) -> tuple[merge_mod.MergedEntry, adf.DataSummary, Path, str] | str:
     """合画：逐份按单份的读法读（用户指定的表头行按文件各管各的）→ 要求列名集合与顺序一致 → 拼成一张逻辑表。
     返回 `(拼好的条目, 带行数据的摘要, 落点目录, 落点的项目相对路径)`；某份不是所选文件夹里发现遍历认得的表 → 原因码 `table_not_found`
@@ -1830,7 +1840,8 @@ def _read_merged(
     summaries: list[adf.DataSummary] = []
     seen: set[tuple[str, str | None]] = set()
     total = 0
-    for path, sheet in tables:
+    for i, (path, sheet) in enumerate(tables):
+        picked = table_rows[i] if table_rows else None
         try:
             rel = normalize_rel(path)
         except ValueError:
@@ -1838,7 +1849,10 @@ def _read_merged(
         if rel not in known:
             return "table_not_found"
         values = adf.inspect_data_source(
-            folder_path / PurePosixPath(rel), sheet, v2=True, header_row=hrows.get(rel)
+            folder_path / PurePosixPath(rel),
+            sheet,
+            v2=True,
+            header_row=hrows.get(rel) if picked is None else picked,
         )
         if (rel, values.sheet) in seen:  # 同一份（同文件同工作表）给了两次
             raise ProposeError("propose_input_invalid", "tables")
@@ -2286,6 +2300,7 @@ def _propose(
         ans
     )  # 懒模式的循环会往 `ans` 里补默认答案，所以在它之前记下请求原本带没带
     tabs = parse_tables(tables)
+    table_rows = parse_table_header_rows(tables) if tabs is not None else None
     #: 请求签名（ADR 0231 二期）：与发送窗口带来的「表上下文」同一个键；用的是请求原样的参数，不是后面补默认答案之后的值
     req_sig = attach_mod.request_sig(
         folder, table, sheet, tabs, prepared.session if prepared is not None else None
@@ -2310,6 +2325,8 @@ def _propose(
         digest_parts.append("lazy")
     if tabs is not None:
         digest_parts.append(["tables", tabs])
+    if table_rows is not None:
+        digest_parts.append(["table_header_rows", table_rows])
     if understand is False:
         digest_parts.append("no_understanding")
     if prepared is not None:
@@ -2406,7 +2423,7 @@ def _propose(
         )
         ans.update(by_suggestion)
     elif tabs is not None:
-        got = _read_merged(root, folder_path, folder_rel, tabs, hrows)
+        got = _read_merged(root, folder_path, folder_rel, tabs, hrows, table_rows)
         if isinstance(got, str):
             return remember({"kind": "nothing", "reasons": [got], "dropped": []})
         orig_folder_rel = folder_rel
@@ -2423,6 +2440,8 @@ def _propose(
             # 用户指定了表头行、按它读不出来：直说原因（不是悄悄「没有可画的」）。只管这次要画的那一份——
             # 前端把所有文件的表头行号一并带来，别的文件按它的行号读不成，不该让这份读得好的也出不了备选
             if bad.path in hrows and (table is None or bad.path == table):
+                if bad.sheet is not None and table is not None:
+                    continue  # 工作簿的概览不带行号：由下面按点名的行重读，读不成照样抛稳定码
                 if region is not None and bad.path == table:
                     continue  # 点名了一块：整张工作表读不成不算数，由下面按这一块读来判（读不成照样抛稳定码）
                 raise adf.DataSourceError(bad.code)
@@ -2873,7 +2892,13 @@ def _propose(
         **({"figure_style": figure_style(style)} if style is not None else {}),
         **basics(),
     }
-    if auto and understand is not False and not hrows and not user_took_over and prepared is None:
+    if (
+        auto
+        and understand is not False
+        and not (hrows or table_rows)
+        and not user_took_over
+        and prepared is None
+    ):
         # 第 1 步「读懂数据」：有可用的连接才起后台任务、响应里才多这一个键（`auto` 只认用户在 Tavotto 里连接的 Key / 账号登录，或他在菜单里指定的那一个）；没有时响应与从前逐字相同
         und = roles_mod.start(
             project=project,

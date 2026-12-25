@@ -34,6 +34,7 @@ def _renderer(name):
     return render
 
 
+@pytest.mark.usefixtures("point_density_reader")
 @pytest.mark.parametrize(
     ("sample", "gid", "prop", "points"),
     [
