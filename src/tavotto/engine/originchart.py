@@ -3629,6 +3629,18 @@ def _read_layer(
                         policy["fontfamily"] = origintext.INHERITED_FAMILY
                     ax["xlabel_tick_clearance" if axis == "x" else "left_ylabel_layout"] = policy
                     remember(gid, "pos_frac", span, (steps, counts, (w, h)), "axis_title_offset")
+                    # Origin 把有些标题的位置另存成两个小数（相对图层），重画时
+                    # 只认它们、不认偏移计数。横向的那个能按计数换算；纵向的单位
+                    # 不明，这类标题只存回横向移动。
+                    if len(style) >= 78 and any(stored := struct.unpack_from("<2d", style, 62)):
+                        per_count = (box[2] - box[0]) / 20 / (layer_box[2] - layer_box[0])
+                        remember(
+                            gid,
+                            "title_fraction",
+                            payload,
+                            (stored[0], per_count, counts[0]),
+                            "axis_title_fraction",
+                        )
                     for attr in ("ha", "va"):
                         remember(gid, attr, payload, None, "text_format")
                 elif not hidden and (reader.native_title_alignment or marginal_histogram):

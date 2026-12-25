@@ -2960,6 +2960,12 @@ def _record_changes(
                         bytes(pair[index] for pair in packed),
                         allow_resize=(start, end) in native_frames,
                     )
+                if fraction := fields.get((gid, "title_fraction")):
+                    payload, (x, per_count, base), _ = fraction
+                    text_changes.setdefault((payload, "text"), {})
+                    legend_styles.setdefault(payload, {})[62] = struct.pack(
+                        "<d", x + (counts[0] - base) * per_count
+                    )
                 continue
             if encoding in ("data_note_anchor", "layer_note_anchor"):
                 point = (text_data_positions or {}).get(offset)
