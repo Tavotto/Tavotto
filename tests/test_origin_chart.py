@@ -5803,9 +5803,11 @@ def test_data_drawn_on_top_of_axes_follows_the_layer_switch():
     ax.set(xlim=(0, 1), ylim=(0, 1))
     (edge,) = ax.plot([0.5], [0.0], "o", linestyle="None")
     scatter = ax.scatter([0.0], [0.5])
+    # 画在框外的图例符号本来就不裁剪
+    key = ax.scatter([1.2], [0.5], clip_on=False)
     svgchart._draw_data_on_top(ax)
     ax.figure.canvas.draw()
-    assert not edge.get_clip_on() and not scatter.get_clip_on()
+    assert not edge.get_clip_on() and not scatter.get_clip_on() and not key.get_clip_on()
     assert all(spine.get_zorder() < edge.get_zorder() for spine in ax.spines.values())
     # 坐标范围改小后，框外的点仍要裁掉
     ax.set_ylim(0.2, 1)

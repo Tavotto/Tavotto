@@ -101,6 +101,8 @@ def _draw_data_on_top(ax):
 
     def unclip(artist, points):
         paint = artist.draw
+        # 本来就不裁剪的（画在框外的气泡大小图例）保持原样
+        clipped = artist.get_clip_on()
 
         def draw(renderer):
             # 画的时候才看范围：改过坐标范围后，框外的点仍要裁掉
@@ -108,7 +110,7 @@ def _draw_data_on_top(ax):
             xy = xy[np.isfinite(xy).all(axis=1)]
             (left, right), (bottom, top) = sorted(ax.get_xlim()), sorted(ax.get_ylim())
             inside = ((xy >= (left, bottom)) & (xy <= (right, top))).all()
-            artist.set_clip_on(not inside)
+            artist.set_clip_on(clipped and not inside)
             paint(renderer)
 
         artist.draw = draw
