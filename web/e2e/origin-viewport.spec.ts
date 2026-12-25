@@ -119,12 +119,11 @@ test('narrow a colour scale, preview the nearest native size and reopen it', asy
     await open(page, path.resolve(import.meta.dirname, '../../tests/fixtures/origin/flights.opju'))
     await openElementsTab(page)
     await page.locator('[data-el="axes_1.colorbar"]').click()
-    const input = page.locator('[data-gid="axes_1"][data-prop="position"] input').nth(2)
-    if (!await input.isVisible()) await page.locator('[data-fold="background"] > button').click()
+    const input = page.getByRole('textbox', { name: 'W (mm)', exact: true })
     const narrowed = page.waitForResponse(r => new URL(r.url()).pathname === '/api/engine/render' &&
       r.request().postDataJSON()?.patches?.some((p: { gid: string; prop: string; value: number[] }) =>
-        p.gid === 'axes_1' && p.prop === 'position' && p.value[2] === 0.028))
-    await input.fill('0.028')
+        p.gid === 'axes_1' && p.prop === 'position' && p.value[2] < 0.035))
+    await input.fill('8')
     await input.press('Enter')
     expect((await narrowed).status()).toBe(200)
     const review = await save(page)
