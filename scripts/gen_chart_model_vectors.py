@@ -1138,6 +1138,18 @@ def _radial_and_xy_cases(binding):
         policy = {"angular_step_deg": 30, "radial_intervals": 4, "label_angle_deg": 30}
         model["axes"][0].update(kind="polar", xlim=[0, math.tau], polar=policy | changes)
         yield case("polar-" + name, model, verdict, binding)
+    rim = dict(color="#000000", linewidth=1, length=4, minor_count=1, major="out", minor=None)
+    for name, changes, verdict in (
+        ("drawn", {}, "ok"),
+        ("unknown-side", {"major": "both"}, "chart_model_invalid"),
+        ("negative-width", {"linewidth": -1}, "chart_model_invalid"),
+    ):
+        model = base_model()
+        policy = dict(angular_step_deg=30, radial_intervals=4, label_angle_deg=30)
+        model["axes"][0].update(
+            kind="polar", xlim=[0, math.tau], polar=policy | {"angular_rim": rim | changes}
+        )
+        yield case("polar-rim-" + name, model, verdict, binding)
     for name, labels, radii, step, result in (
         ("worksheet", ["a", "b", "c"], [4, 5, 6], 1, "ok"),
         ("duplicate-labels", ["a", "a", "c"], [-1, 4, 9], 1, "ok"),
@@ -1305,6 +1317,23 @@ def _radial_and_xy_cases(binding):
         x="x", y="rows", event_span=dict(axis="x", end_column="y1", head_pt=[7, 10])
     )
     yield case("row-arrows-between-data-columns", endpoint, "ok", binding)
+    linked = copy.deepcopy(endpoint)
+    arrows = linked["series"][0]
+    head = dict(
+        id="head",
+        node="head",
+        kind="line",
+        axes=arrows["axes"],
+        x="x",
+        y="y1",
+        style={"marker": "o"},
+    )
+    linked["series"].insert(0, head)
+    arrows.update(
+        marker_geometry=[dict(shape="o", width=1.16, height=1.16, offset_y=0)],
+        style_sources={"marker": "head"},
+    )
+    yield case("row-arrows-group-marker", linked, "ok", binding)
     for name, change, verdict in (
         ("missing-column", {"end_column": "absent"}, "chart_data_invalid"),
         ("bad-head", {"head_pt": [4, -1]}, "chart_model_invalid"),
