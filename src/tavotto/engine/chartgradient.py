@@ -255,16 +255,25 @@ def sphere_ids(series):
 # in symbol radii, then how far the series colour moves toward black (0) or white (1).
 # The shared renderer paints no radial gradient, so the shading is flat layers.
 _SPHERE_LAYERS = (
-    (1.0, 0.0, 0, 0.55),
-    (0.93, 0.04, 0, 0.34),
-    (0.85, 0.08, 0, 0.16),
-    (0.75, 0.12, 0, 0.0),
-    (0.62, 0.18, 1, 0.14),
-    (0.49, 0.23, 1, 0.32),
-    (0.36, 0.28, 1, 0.52),
-    (0.24, 0.32, 1, 0.74),
+    (1.0, 0.0, 0, 0.42),
+    (0.88, 0.08, 0, 0.3),
+    (0.8, 0.12, 0, 0.14),
+    (0.7, 0.15, 0, 0.0),
+    (0.57, 0.2, 1, 0.14),
+    (0.45, 0.25, 1, 0.32),
+    (0.34, 0.29, 1, 0.52),
+    (0.23, 0.32, 1, 0.74),
     (0.13, 0.35, 1, 0.94),
 )
+# Its key is the flat colour with only the highlight, and a fifth larger.
+_SPHERE_KEY_LAYERS = (
+    (1.0, 0.0, 1, 0.0),
+    (0.5, 0.23, 1, 0.14),
+    (0.4, 0.23, 1, 0.45),
+    (0.28, 0.23, 1, 0.75),
+    (0.17, 0.23, 1, 0.98),
+)
+_SPHERE_KEY_SCALE = 1.2
 
 
 def _disc(x, y, r):
@@ -295,7 +304,8 @@ def _shade_spheres(defs, nodes, series, ownership):
     for sid, handle, _ in bar_swatches(ownership, spheres):
         swatches.setdefault(sid, []).append(handle)
     for sid in spheres:
-        for artist in [ownership["series:" + sid][0], *swatches.get(sid, ())]:
+        for n, artist in enumerate([ownership["series:" + sid][0], *swatches.get(sid, ())]):
+            key = n > 0
             group = nodes.get(artist.get_gid())
             colour = artist.get_markerfacecolor()
             # A user's other shape or a see-through symbol keeps its flat fill.
@@ -307,9 +317,10 @@ def _shade_spheres(defs, nodes, series, ownership):
             ):
                 continue
             base = to_rgb(colour)
-            radius = artist.get_markersize() / 2
+            radius = artist.get_markersize() / 2 * (_SPHERE_KEY_SCALE if key else 1)
             layers = []
-            for n, (size, shift, toward, weight) in enumerate(_SPHERE_LAYERS):
+            shading = _SPHERE_KEY_LAYERS if key else _SPHERE_LAYERS
+            for n, (size, shift, toward, weight) in enumerate(shading):
                 rgb = bytes(round(255 * (c + (toward - c) * weight)) for c in base)
                 name = f"tv-sphere-{artist.get_gid()}-{n}"
                 offset = -shift * radius

@@ -44,9 +44,9 @@ def test_new_3d_symbols_are_lit_spheres_in_the_figure_and_its_key(project):
     shaded = [s["id"] for s in series if s.get("style", {}).get("marker_shading") == "sphere"]
     assert shaded == [s["id"] for s in series if s["kind"] == "line"]
     svg = _render(client, body)["svg"]
-    # Nine flat layers for each series and for each of the two keys.
-    assert svg.count('id="tv-sphere-') == 9 * (len(shaded) + 2)
-    assert svg.count('id="tv-sphere-tv-gradient-swatch-') == 9 * 2
+    # Nine flat layers for each series; each of the two keys only adds a highlight.
+    assert svg.count('id="tv-sphere-') == 9 * len(shaded) + 5 * 2
+    assert svg.count('id="tv-sphere-tv-gradient-swatch-') == 5 * 2
     assert "radialGradient" not in svg
     # The shared renderer must also write the saved copy.
     saved = _save(client, body, _render(client, body))
