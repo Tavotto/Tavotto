@@ -4036,8 +4036,7 @@ def _read_layer(
                         )
                         enabled = stroke.visible
                     elif (
-                        # Without a layer frame the mirrored axis is the only
-                        # thing that draws the opposite edge.
+                        # A mirrored axis draws the opposite edge even without a layer frame.
                         (mirror_pens or reader.native_opposite_lines and layer[off + 30] & 64)
                         and not enabled
                         and (show_near if edge == "far" else show_far)
