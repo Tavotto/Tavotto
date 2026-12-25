@@ -760,12 +760,29 @@ describe('原图范围检查的是原图那份产物，不是图在画布上的�
     expect(rawIssuesForObject(result.raw, 'p1').map((i) => i.id)).not.toContain('page-width')
   })
 
+  it('最大图高例外：单图画布与原图导出按图本身的导出高度判、挂在图上，不看文档里留着的页面高', () => {
+    const p1 = panel({ nativeW: 174, nativeH: 240, w: 72, h: 100 })
+    const doc = docWith([p1])
+    doc.page = { w: 150, h: 100 }
+    const profile = loadProfile('journal-base-v1', { max_height_mm: 225 })
+    const render = renderFor(p1, sized(174, 240, 9))
+    const input = { canvasId: 'c1', canvasName: 'C', doc, profile }
+    const inCanvas = validateCanvas(input, 'd1', {}, render).raw.find((i) => i.id === 'page-height')
+    expect(inCanvas?.objectIds).toEqual(['p1'])
+    expect(inCanvas?.message.values).toEqual({ actual: '240', max: '225' })
+    const alone = validateOriginal(input, 'd1', {}, render, { objectId: 'p1', widthMm: 174, heightMm: 240, formats: ['pdf'] })!
+    expect(rawIssuesForObject(alone.raw, 'p1').map((i) => i.id)).toContain('page-height')
+    // 标记按页面显示：导出的是页面，100 mm 高没超
+    const paged = { ...input, doc: { ...doc, pageView: true as const } }
+    expect(validateCanvas(paged, 'd1', {}, render).raw.map((i) => i.id)).not.toContain('page-height')
+  })
+
   it('同一个求值器、只换输入：结果与 runSpec(buildOriginalSpec(...)) 逐字相等', () => {
     const p1 = panel({ nativeW: 160, nativeH: 120, w: 80, h: 60 })
     const doc = docWith([p1])
     const render = renderFor(p1, sized(160, 120, 6))
     const spec = buildOriginalSpec(p1, assets, render, { widthMm: 160, heightMm: 120 }, ['pdf'])
-    expect(spec.page).toEqual({ w_mm: 160, h_mm: 120, margin_mm: 0 })
+    expect(spec.page).toEqual({ w_mm: 160, h_mm: 120, margin_mm: 0, figure: { id: 'p1', w_mm: 160, h_mm: 120 } })
     expect(spec.panels).toHaveLength(1)
     expect(spec.panels[0].scale).toBe(1)
     expect(spec.panels[0].rect_mm).toEqual([0, 0, 160, 120])

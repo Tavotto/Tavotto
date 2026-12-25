@@ -289,7 +289,11 @@ def over_height_cap(cap: float, height_mm: float, profile: dict) -> bool:
     return height_mm > cap + _num_or((profile.get("widths_mm") or {}).get("tolerance_mm"), 0.5)
 
 
-def _check_page_height(w: float, h: float, profile: dict, sink: _Sink) -> None:
+def _check_page_height(page: dict, profile: dict, sink: _Sink) -> None:
+    # 单图画布 / 原图导出：导出的就是那张图，按它的导出尺寸判、挂在它身上（`page.figure`，前端给）
+    figure = page.get("figure") or {}
+    w = _num_or((figure or page).get("w_mm"), 0.0)
+    h = _num_or((figure or page).get("h_mm"), 0.0)
     found = page_height_cap(profile, w)
     if found is None or not over_height_cap(found[1], h, profile):
         return
@@ -298,11 +302,12 @@ def _check_page_height(w: float, h: float, profile: dict, sink: _Sink) -> None:
     advised = profiles_mod.severity_of(profile, "page-height") == "suggestion"
     sink.add(
         "page-height",
-        f"页面高 {h:g}mm 超过{'期刊建议' if advised else '规范允许'}的最大高度 {cap:g}mm",
+        f"图高 {h:g}mm 超过{'期刊建议' if advised else '规范允许'}的最大高度 {cap:g}mm",
         message=(
             "pageHeightAdvised" if advised else "pageHeightMax",
             {"actual": f"{h:g}", "max": f"{cap:g}"},
         ),
+        object_ids=[figure["id"]] if figure.get("id") else [],
         detail={"page_h_mm": _r2(h), "max_mm": cap, "rule_path": path},
     )
 
@@ -359,7 +364,7 @@ def _check_page(spec: dict, profile: dict, sink: _Sink) -> None:
             },
         )
 
-    _check_page_height(w, h, profile, sink)
+    _check_page_height(page, profile, sink)
 
     ratios = profile.get("allowed_aspect_ratios") or []
     if ratios and w > 0 and h > 0:

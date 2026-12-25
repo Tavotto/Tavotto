@@ -256,7 +256,13 @@ export interface PreflightTextSpec {
 }
 
 export interface PreflightSpec {
-  page: { w_mm: number; h_mm: number; margin_mm: number }
+  page: {
+    w_mm: number
+    h_mm: number
+    margin_mm: number
+    /** 导出的就是这一张图（单图画布 / 原图导出）时：它的 id 与导出尺寸。最大图高按它判、挂在它身上；缺席 = 按页面判 */
+    figure?: { id: string; w_mm: number; h_mm: number }
+  }
   panels: PreflightPanelSpec[]
   texts: PreflightTextSpec[]
   objects: {
@@ -423,13 +429,16 @@ export function pageHeightCap(
   return best
 }
 
-function checkPageHeight(w: number, h: number, profile: PublicationProfile, sink: Sink): void {
+function checkPageHeight(page: PreflightSpec['page'], profile: PublicationProfile, sink: Sink): void {
+  const w = num((page.figure ?? page).w_mm) ?? 0
+  const h = num((page.figure ?? page).h_mm) ?? 0
   const found = pageHeightCap(profile, w)
   if (!found || h <= found[1] + (num(profile.widths_mm.tolerance_mm) ?? 0.5)) return
   const [path, cap] = found
   // 期刊只是建议时不说「规范允许」
   const key = severityOf(profile, 'page-height') === 'suggestion' ? 'pageHeightAdvised' : 'pageHeightMax'
   sink.add('page-height', pf(key, { actual: g(h), max: g(cap) }), {
+    objectIds: page.figure ? [page.figure.id] : [],
     detail: { page_h_mm: r2(h), max_mm: cap, rule_path: path },
     prop: 'page.h',
   })
@@ -477,7 +486,7 @@ function checkPage(spec: PreflightSpec, profile: PublicationProfile, sink: Sink)
     })
   }
 
-  checkPageHeight(w, h, profile, sink)
+  checkPageHeight(spec.page, profile, sink)
 
   const ratios = profile.allowed_aspect_ratios ?? []
   if (ratios.length && w > 0 && h > 0) {
@@ -2478,7 +2487,12 @@ export function buildOriginalSpec(
   const rect_mm: [number, number, number, number] = [p.l, p.t, box.w, box.h]
   const placed: PanelObject = { ...panel, x: p.l, y: p.t, w: box.w, h: box.h }
   return {
-    page: { w_mm: box.w + p.l + p.r, h_mm: box.h + p.t + p.b, margin_mm: 0 },
+    page: {
+      w_mm: box.w + p.l + p.r,
+      h_mm: box.h + p.t + p.b,
+      margin_mm: 0,
+      figure: { id: panel.id, w_mm: box.w + p.l + p.r, h_mm: box.h + p.t + p.b },
+    },
     panels: [panelSpec(placed, assets, render, rect_mm, 1, 'original', formats, route, sources)],
     texts: [],
     objects: [{ id: panel.id, type: panel.type, rect_mm, hidden: !!panel.hidden }],

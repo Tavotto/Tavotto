@@ -385,6 +385,17 @@ def cases() -> list[dict]:
             }
         )
 
+    figure_spec = _spec([_panel("p1", manifest=_clean_manifest())])
+    figure_spec["page"]["figure"] = {"id": "p1", "w_mm": 174.0, "h_mm": 240.0}
+    out.append(
+        {
+            "name": "journal-max-height-single-figure-uses-its-own-size",
+            "profile_id": "journal-base-v1",
+            "journal": {"max_height_mm": 225.0},
+            "spec": figure_spec,
+        }
+    )
+
     # 9h. 期刊自有栏位（Science 式 1 / 2 / 3 栏）：页宽命中任一 exact 栏位即通过，不套单栏 / 双栏
     def _col(cid: str, zh: str, en: str, w: float, qualifier: str = "exact") -> dict:
         return {"id": cid, "label": {"zh": zh, "en": en}, "width_mm": w, "qualifier": qualifier}
