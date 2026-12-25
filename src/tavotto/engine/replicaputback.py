@@ -421,6 +421,7 @@ def recover(holder: Path) -> Report | None:
         )
     if root is None or not project.is_dir():
         return None
+    present = _walk(root)[1]  # 不跟链接：只认真在副本里的
     completed, todo = False, None
     try:
         pending = json.loads((holder / PENDING_FILE).read_text(encoding="utf-8"))
@@ -431,12 +432,11 @@ def recover(holder: Path) -> Report | None:
     fresh = []
     if info.get("native"):  # 放到一半时脚本可能还在写：清单之外新冒出来的也要
         listed = {rel for rel, _ in todo or ()}
-        fresh = sorted(set(_walk(root)[1]) - set(info.get("known") or ()) - listed)
+        fresh = sorted(set(present) - set(info.get("known") or ()) - listed)
     elif todo is None:
         fresh = [rel for rel, ok in sorted(_lands(holder, ()).items()) if ok]
     todo = [*(todo or ()), *((rel, None) for rel in fresh if not (project / rel).exists())]
     report = Report()
-    present = _walk(root)[1]  # 不跟链接：只认真在副本里的
     target = _Target(project, info.get("allowed", ()))  # 没写明范围的一个也不放
     with _project_lock(project):
         for rel, base in todo:
