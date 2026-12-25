@@ -993,6 +993,8 @@ def _defer_save(fig, fname, args, kwargs) -> bool:
     ext = str(kwargs.get("format") or os.path.splitext(target)[1].lstrip(".")).lower()
     if ext not in _DEFERRABLE or not _writable(target):
         return False
+    if not _PKG.deferredsave.allows(target, held["blob"]) or _runs_user_code(fig):
+        return False  # 要当场存的不试画：画两遍，用户的回调也会跑两遍
     if not _draws(fig, kwargs):
         return False  # 画不出来：当场存一遍，让脚本自己收到那个错
     params = dict(dict.items(matplotlib.rcParams))
@@ -1016,6 +1018,32 @@ def _writable(target: str) -> bool:
     if not os.path.lexists(target):
         return True
     return os.path.isfile(target) and os.access(target, os.W_OK)
+
+
+def _runs_user_code(fig) -> bool:
+    """画这张图时会不会跑到 matplotlib 之外的代码（画图回调、自定义图元 / 刻度函数）：它们可能改图、记次数，只能画一遍。"""
+    own = getattr(fig, figcapture._DRAW_HOOK, None)  # noqa: SLF001
+    if any(cid != own for cid in fig.canvas.callbacks.callbacks.get("draw_event", ())):
+        return True
+
+    def foreign(obj) -> bool:
+        return type(obj).__module__.partition(".")[0] not in ("matplotlib", "mpl_toolkits")
+
+    stack = [fig]
+    while stack:
+        art = stack.pop()
+        if foreign(art) or art.get_agg_filter() or any(map(foreign, art.get_path_effects() or ())):
+            return True
+        if isinstance(art, matplotlib.axis.Axis):  # 不展开刻度：取一次就会把它们造出来
+            parts = [
+                getattr(t, k) for t in (art.major, art.minor) for k in ("formatter", "locator")
+            ]
+            if any(foreign(p) or isinstance(p, matplotlib.ticker.FuncFormatter) for p in parts):
+                return True
+            stack.append(art.label)
+            continue
+        stack.extend(art.get_children())
+    return False
 
 
 #: 超过它就不敢说一定存得成（matplotlib 与各图片格式自己的上限都在它之上）
