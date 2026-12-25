@@ -5919,3 +5919,13 @@ def test_profile_page_draws_the_column_means_of_its_hidden_boxes_under_the_data(
     )
     assert omissions.count("drawing_overlay") == 1
     assert not originreplay.annotation_options(older["model"])["native_profile_means"]
+
+
+def test_square_key_legend_padding_stops_an_eighth_em_past_the_label():
+    source = (FIXTURES / "originlab/arrow.opju").read_bytes()
+    _, chart, edits, _ = originchart.import_page(source, ENGINE)
+    (legend,) = chart["binding"]["legend"]
+    pad = next(p["value"] for p in edits if (p["gid"], p["prop"]) == ("axes_0.legend", "borderpad"))
+    # 左、上共 0.34 em，右、下只有 0.125 em，框才不会盖住框下最近的数据点
+    assert pad == 0.125
+    assert legend["row_padding"]["clear"] == [0.215, 0.215, 0, 0]

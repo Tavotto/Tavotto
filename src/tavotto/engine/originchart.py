@@ -7258,6 +7258,12 @@ def _read_layer(
             placement["row_padding"] = dict(
                 clear=clear, painted=[v + 0.125 for v in clear] if inset else clear
             )
+        elif arrow_sample:
+            # The square-key padding belongs to the left and top only; the
+            # frame ends one eighth of an em past the label and the last row.
+            placement["row_padding"] = dict(
+                clear=[0.215, 0.215, 0, 0], painted=[0.215, 0.215, 0, 0]
+            )
         elif inline_columns:
             # Solid XYY keys occupy the centre half of a two-line-height sample.
             placement["handle_height"] = (0.75 - 0.35 * 0.7) / 0.65
@@ -7384,6 +7390,8 @@ def _read_layer(
             )
         elif component_keys or arrow_sample:
             spacing.update(originrowgroups.legend_style(border, marker_only=arrow_sample))
+            if arrow_sample:
+                spacing["borderpad"] = 0.125
             remember("axes_0.legend", "fontsize", legend_payload, 4, "legend_size")
         elif font_scaled or text_sample:
             # Ordinary samples span two native text line heights. Arial's Windows
