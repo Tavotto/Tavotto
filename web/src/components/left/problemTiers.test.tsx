@@ -10,6 +10,7 @@ import vectors from '../../../../tests/golden/journal_vectors.json'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { literal } from '@/i18n'
 import { loadCatalog } from '@/lib/journals'
+import { applyV2 } from '@/lib/journalV2'
 import { selectJournal } from '@/store/actions'
 import { useAssetStore } from '@/store/assetStore'
 import { useDocumentStore } from '@/store/documentStore'
@@ -345,5 +346,25 @@ describe('抽屉外观与记号', () => {
     expect(container.textContent).toContain('当前筛选下没有问题')
     await click([...container.querySelectorAll('button')].find((b) => b.textContent === '显示全部') ?? null)
     expect(useUiStore.getState().problemFilter).toBeNull()
+  })
+
+  it('子图编号那一行只写一次编号：「(a) → (A)」', async () => {
+    selectJournal('fx-zeta')
+    const bound = applyV2(doc().doc.profile!, {
+      catalog_rev: 2,
+      rules: { panel_label_case: { value: 'upper', src: 'v2:s1:journal', quote: 'q', qualifier: 'exact', strength: 'required', stage: 'any' } },
+      sources: { 'v2:s1:journal': { url: 'https://example.invalid/g', kind: 'html', retrieved: '2026-12-25', coverage: 'journal_specific' } },
+      confirm: [],
+    } as never)
+    await act(async () => {
+      doc().commit(literal('按期刊写法'), (d) => {
+        d.objects = [{ id: 't1', type: 'text', text: '(a)', bold: true, x: 5, y: 5, w: 10, h: 5, fontSizePt: 10, color: '#000000', align: 'left' } as never]
+        d.profile = bound
+      })
+      runValidation()
+    })
+    await mount(<ProblemPanel />)
+    await click(suggestRow().querySelector(':scope > button'))
+    expect(q('[data-issue-rule="panel-label-style"] [data-problem-item-meta]')?.textContent).toBe('(a) → (A)')
   })
 })

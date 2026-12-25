@@ -239,7 +239,8 @@ export function IssueItemRow({ item, level, showFigure = true }: { item: IssueIt
       .filter(Boolean)
       .join(' · ')
   }
-  const meta = [subject, detail].filter(Boolean).join(' · ')
+  // 子图编号的对象名就是它的文字：当前值已经写了，不再重复一遍
+  const meta = [single && subject === values.current ? null : subject, detail].filter(Boolean).join(' · ')
   const domain = level === 'suggest' ? ruleDomain(item.ruleCode) : null
   const domainText = domain ? pr(domain === 'science' ? 'domainScience' : 'domainSpec') : null
   // 读屏也要听到行尾的类型标注（aria-label 会盖住按钮里的可见文字）
