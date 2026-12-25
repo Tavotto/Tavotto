@@ -478,9 +478,12 @@ def _resaved_trailer(style, at):
     _, at = _block(style, at + 4)  # increments
     _, at = _block(style, at)  # subgroups
     name, tail = _block(style, at)
-    return name in (b"\0", b"<auto>\0") and style[tail:] in (
+    # The name is the group's own subgrouping text, such as "<auto>" or a size.
+    return bytes(name[-1:]) == b"\0" and style[tail:] in (
         struct.pack("<3I", 0, 4, 0),
         _selector_tail(0),
+        _selector_tail(5),
+        _selector_tail(8),
     )
 
 

@@ -84,7 +84,8 @@ def _theme(xml):
 
     def open_node(tag, attrs):
         if not stack:
-            _check(tag == "OriginStorage" and attrs.get("OThemeVersion") == "2")
+            # Version 3 is what Origin 2027 writes; its nodes are the same.
+            _check(tag == "OriginStorage" and attrs.get("OThemeVersion") in ("2", "3"))
             stack.append(None)
             return
         _check(tag == "e" and "NodeID" in attrs and len(stack) < 24)

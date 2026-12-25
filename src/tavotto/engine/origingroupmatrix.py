@@ -81,7 +81,12 @@ def _ranges(raw, record):
         or not sx
         or sx != sy
         or sy != sz
-        or group[52:60] != bytes.fromhex("3311111105000100")
+        # Version 6 is Origin 2027's re-save; its members are the version 5 layout.
+        or group[52:60]
+        not in (
+            (bytes.fromhex("3311111105000100"),)
+            + ((bytes.fromhex("3311111106000100"),) if member_version == 0x10005 else ())
+        )
         or struct.unpack_from("<I", group, 65)[0] != 3
     ):
         raise OriginFormatError("Unsupported virtual matrix worksheet selection")

@@ -5125,7 +5125,7 @@ def _read_layer(
                     )
                 except (OriginFormatError, UnicodeDecodeError):
                     if any(c[0][372] & 16 for c in curves):
-                        diagnostics.append("stack_labels")
+                        raise
         individual_plots = ()
         if "palette" in camera["camera"]:
             diagnostics.append("symbol_appearance")

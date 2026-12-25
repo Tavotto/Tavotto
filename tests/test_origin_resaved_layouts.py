@@ -12,8 +12,10 @@ from tavotto.engine import (
     originaxisstyle,
     originbarcolors,
     originchart,
+    origingroupmatrix,
     origingroupstyle,
     originplotlabel,
+    originspatialtitles,
 )
 from test_chart_native_api import project as _native_project
 
@@ -129,3 +131,99 @@ def test_resaved_dash_bytes_need_their_exact_element_type(
     _, _, members = originbarcolors.point_lists(packet, 0x5B)
     tag, _, count = members[37]
     assert tag == bytes.fromhex("98111111 00000100") and count == 3
+
+
+@pytest.mark.parametrize(("version", "readable"), [(b"3", True), (b"4", False)])
+def test_the_3d_title_theme_is_read_up_to_version_three(project, monkeypatch, version, readable):
+    client, _ = project
+    read = originspatialtitles._theme
+
+    def versioned(xml):
+        return read(xml.replace(b'OThemeVersion="2"', b'OThemeVersion="' + version + b'"'))
+
+    monkeypatch.setattr(originspatialtitles, "_theme", versioned)
+    response = _import(client, "3DHistogram", "Graph1")
+    assert (response.status_code == 201) is readable, response.get_json()
+
+
+def test_unreadable_3d_curve_labels_refuse_the_page(project, monkeypatch):
+    client, _ = project
+
+    def unread(*_args):
+        raise opju.OriginFormatError("Unknown DataPlot label container")
+
+    monkeypatch.setattr(originchart, "_band_end_labels", unread)
+    response = _import(client, "3DXRD", "Graph1")
+    assert response.get_json()["code"] == "origin_import_unsupported"
+
+
+@pytest.mark.parametrize(("version", "readable"), [(6, True), (7, False)])
+def test_a_resaved_virtual_matrix_selection(project, monkeypatch, version, readable):
+    client, _ = project
+    seen = []
+    ranges = origingroupmatrix._ranges
+
+    def spy(raw, record):
+        result = ranges(raw, record)
+        seen.append((raw, record, result))
+        return result
+
+    monkeypatch.setattr(origingroupmatrix, "_ranges", spy)
+    assert _import(client, "HeatmapLabel", "Graph2").status_code == 201
+    raw, record, expected = seen[0]
+    read_block, read_group = opju.lz4_block, opju.sparse
+
+    def resaved_binding(*args, **options):
+        obj = read_block(*args, **options)
+        if obj[:4] == struct.pack("<I", 0x11111150):
+            obj = obj[:4] + struct.pack("<I", 0x10004) + obj[8:]
+        return obj
+
+    def resaved_group(source, pos, size, **options):
+        if size != 69 + 3 * 63:
+            return read_group(source, pos, size, **options)
+        old = read_group(source, pos, 69 + 3 * 47, **options)
+        head = old[:56] + bytes([version]) + old[57:69]
+        members = [old[69 + i * 47 : 69 + (i + 1) * 47] for i in range(3)]
+        return head + b"".join(
+            m[:4] + struct.pack("<I", 0x10005) + m[8:] + bytes(16) for m in members
+        )
+
+    monkeypatch.setattr(opju, "lz4_block", resaved_binding)
+    monkeypatch.setattr(opju, "sparse", resaved_group)
+    if readable:
+        assert ranges(raw, record) == expected
+    else:
+        with pytest.raises(opju.OriginFormatError):
+            ranges(raw, record)
+
+
+@pytest.mark.parametrize(("version", "readable"), [(0x7C, True), (0x7D, False)])
+def test_a_resaved_box_settings_version(project, monkeypatch, version, readable):
+    client, _ = project
+    read = opju.sparse
+    header = bytes.fromhex("5111111174000100")
+
+    def versioned(*args, **options):
+        block = read(*args, **options)
+        if block[148:156] == header:
+            block = block[:152] + bytes([version]) + block[153:]
+        return block
+
+    monkeypatch.setattr(opju, "sparse", versioned)
+    response = _import(client, "DistBoxData", "Graph1")
+    assert (response.status_code == 201) is readable, response.get_json()
+
+
+@pytest.mark.parametrize(
+    ("name", "trailer", "known"),
+    [
+        (b"10\0", origingroupstyle._selector_tail(0), True),
+        (b"<auto>\0", origingroupstyle._selector_tail(8), True),
+        (b"<auto>\0", struct.pack("<3I", 0, 4, 1), False),
+        (b"<auto>", TRAILER, False),
+    ],
+)
+def test_a_resaved_group_trailer(name, trailer, known):
+    blocks = b"".join(struct.pack("<I", len(b)) + b for b in (bytes(4), bytes(4), name))
+    assert origingroupstyle._resaved_trailer(bytes(4) + blocks + trailer, 0) is known
