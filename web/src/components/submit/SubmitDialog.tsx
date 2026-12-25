@@ -335,9 +335,11 @@ function ReqRow({
   const entry = rowEntry(r, sources)
   // 栏宽的按钮在左列那张图下面（只改那一张），这里不再给
   const target = !done && !isJudged(r) && r.check !== 'width_final' ? fixTarget(r) : null
-  // 超过上限跟在这一行后面，不另起一行
+  // 超过上限、要另行转换色彩模式，都跟在这一行后面，不另起一行
   const over = !done && isOver(r) ? rowResult(r, undefined, figNo) : null
-  const strength = [rowStrength(r), over].filter(Boolean).join(' · ')
+  const convert = !done && r.needs_conversion ? st('result.needsConversion') : null
+  const note = over ?? convert
+  const strength = [rowStrength(r), note].filter(Boolean).join(' · ')
   return (
     <li className="flex items-start gap-3 py-2.5" data-submit-req={r.id}>
       <IconSlot className="w-4 text-sm">
@@ -667,7 +669,7 @@ export function SubmitDialog() {
     .map((c, i) => ({ c, n: i + 1 }))
     .filter(({ c }) => !c.skipped && columnChoices(reqs, c.id).some((ch) => ch.judged))
   const skippedFigs = canvases.map((c, i) => ({ c, n: i + 1 })).filter(({ c }) => c.skipped)
-  const nothingJudged = phase === 'result' && !reqs.some((r) => isJudged(r) || isOver(r))
+  const nothingJudged = phase === 'result' && !reqs.some((r) => isJudged(r) || isOver(r) || r.needs_conversion)
   const join = (xs: { n: number }[]) => xs.map((x) => x.n).join(st('figSep'))
   const savable = phase === 'result' && !busy && pendingFigs.length === 0 && canvases.some((c) => !c.skipped)
 

@@ -3297,6 +3297,7 @@
       "other": "ガイドライン"
     },
     "want": {
+      "printCmyk": "印刷版は CMYK",
       "atMost": "{{value}} 以下",
       "atLeast": "{{value}} 以上",
       "listSep": "、"
@@ -3308,6 +3309,7 @@
       "line": "{{value}} pt に太くする"
     },
     "result": {
+      "needsConversion": "RGB で書き出すため、別途変換が必要です",
       "pass": "適合",
       "fixed": "修正済み",
       "acked": "確認済み",

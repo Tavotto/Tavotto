@@ -3340,6 +3340,7 @@
       "other": "Vorgabe"
     },
     "want": {
+      "printCmyk": "CMYK für den Druck",
       "atMost": "höchstens {{value}}",
       "atLeast": "mindestens {{value}}",
       "listSep": ", "
@@ -3351,6 +3352,7 @@
       "line": "Auf {{value}} pt verstärken"
     },
     "result": {
+      "needsConversion": "Export in RGB; bitte separat umwandeln",
       "pass": "erfüllt",
       "fixed": "behoben",
       "acked": "Geprüft",

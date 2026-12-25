@@ -3367,6 +3367,7 @@
       "other": "Guideline"
     },
     "want": {
+      "printCmyk": "CMYK for print",
       "atMost": "at most {{value}}",
       "atLeast": "at least {{value}}",
       "listSep": ", "
@@ -3378,6 +3379,7 @@
       "line": "Thicken to {{value}} pt"
     },
     "result": {
+      "needsConversion": "Exports as RGB; convert separately",
       "pass": "meets it",
       "fixed": "fixed",
       "acked": "Reviewed",

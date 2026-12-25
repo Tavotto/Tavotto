@@ -3383,6 +3383,7 @@
       "other": "Recommandation"
     },
     "want": {
+      "printCmyk": "CMJN pour l’impression",
       "atMost": "au maximum {{value}}",
       "atLeast": "au minimum {{value}}",
       "listSep": ", "
@@ -3394,6 +3395,7 @@
       "line": "Épaissir à {{value}} pt"
     },
     "result": {
+      "needsConversion": "Export en RVB ; conversion à faire à part",
       "pass": "conforme",
       "fixed": "corrigé",
       "acked": "Vu",

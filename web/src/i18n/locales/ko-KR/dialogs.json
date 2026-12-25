@@ -3297,6 +3297,7 @@
       "other": "지침"
     },
     "want": {
+      "printCmyk": "인쇄판 CMYK",
       "atMost": "{{value}} 이하",
       "atLeast": "{{value}} 이상",
       "listSep": ", "
@@ -3308,6 +3309,7 @@
       "line": "{{value}} pt로 두껍게"
     },
     "result": {
+      "needsConversion": "RGB로 내보내므로 별도 변환이 필요합니다",
       "pass": "충족",
       "fixed": "수정됨",
       "acked": "확인함",

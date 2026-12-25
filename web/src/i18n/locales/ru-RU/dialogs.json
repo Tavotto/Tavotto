@@ -3426,6 +3426,7 @@
       "other": "Требование"
     },
     "want": {
+      "printCmyk": "CMYK для печати",
       "atMost": "не более {{value}}",
       "atLeast": "не менее {{value}}",
       "listSep": ", "
@@ -3437,6 +3438,7 @@
       "line": "Утолщить до {{value}} pt"
     },
     "result": {
+      "needsConversion": "Экспорт в RGB; преобразуйте отдельно",
       "pass": "соответствует",
       "fixed": "исправлено",
       "acked": "Проверено",

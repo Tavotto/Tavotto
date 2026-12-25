@@ -5731,6 +5731,10 @@ export interface SubmissionCheckRequirement {
   origin: Record<string, unknown>
   /** 文件格式的名单（不带条件的）里本应用导得出的几种；其余要求是空数组 */
   formats?: string[]
+  /** 色彩模式要求的归类（后端 `color_modes`）；判不了、不是色彩模式 = null */
+  color_mode?: 'rgb' | 'cmyk' | 'print_cmyk' | null
+  /** 前端按这次保存下的结论：期刊要 CMYK，导出的是 RGB */
+  needs_conversion?: boolean
   state: SubmissionCheckState
   per_canvas: { canvas: string; state: SubmissionCheckState; target?: SubmissionCheckTarget; /** 量到的值超过了这条上限（最大高度） */ over?: boolean }[]
 }

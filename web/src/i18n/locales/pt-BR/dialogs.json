@@ -3383,6 +3383,7 @@
       "other": "Diretriz"
     },
     "want": {
+      "printCmyk": "CMYK para impressão",
       "atMost": "no máximo {{value}}",
       "atLeast": "no mínimo {{value}}",
       "listSep": ", "
@@ -3394,6 +3395,7 @@
       "line": "Engrossar para {{value}} pt"
     },
     "result": {
+      "needsConversion": "Exportado em RGB; converta à parte",
       "pass": "atende",
       "fixed": "corrigido",
       "acked": "Revisado",

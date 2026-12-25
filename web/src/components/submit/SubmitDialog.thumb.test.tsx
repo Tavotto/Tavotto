@@ -89,3 +89,25 @@ it('最大高度真超过时写明「超过上限」；含图注、判不了的�
   expect(document.querySelector('[data-submit-req="over"]')?.textContent).toBe('最大高度不大于 50 mm必须 · 超过上限')
   expect(document.querySelector('[data-submit-dialog], [role="dialog"]')?.textContent).toContain('需要你确认（2）')
 })
+
+it('期刊要 CMYK：原有那一行行尾写明要另行转换，不另起一行', async () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}))
+  openSubmitDialog()
+  useSubmitStore.setState({
+    phase: 'result',
+    journal: { id: 'j', label: 'J' },
+    requirements: [{
+      id: 'cmyk', aliases: [], check: null, relation: 'in', value: ['CMYK'], unit: null, strength: 'required', stage: 'any',
+      source_state: 'confirm', conditions: {}, state: 'confirm', color_mode: 'print_cmyk', needs_conversion: true,
+      origin: { catalog: 'v2', subject: 'color_mode', quote: 'q', link: 'https://example.invalid', retrieved: '2026-12-25' },
+      per_canvas: [],
+    }],
+  } as never)
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+  await act(async () => {
+    root!.render(<TooltipProvider><SubmitDialog /></TooltipProvider>)
+  })
+  expect(document.querySelector('[data-submit-req="cmyk"]')?.textContent).toBe('色彩模式印刷版 CMYK必须 · 导出为 RGB，需另行转换')
+})

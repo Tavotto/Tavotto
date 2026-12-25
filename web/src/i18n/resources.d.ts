@@ -5225,6 +5225,7 @@ export default interface Resources {
         "figs": "图 {{figs}} {{state}}",
         "fixable": "可以照原文改",
         "fixed": "已改",
+        "needsConversion": "导出为 RGB，需另行转换",
         "not_applicable": "用不上",
         "over": "超过上限",
         "partSep": "，",
@@ -5292,7 +5293,8 @@ export default interface Resources {
       "want": {
         "atLeast": "不小于 {{value}}",
         "atMost": "不大于 {{value}}",
-        "listSep": "、"
+        "listSep": "、",
+        "printCmyk": "印刷版 CMYK"
       }
     },
     "taskDiagnostic": {

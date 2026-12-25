@@ -24,6 +24,7 @@ import {
 } from '@/lib/api'
 import { isDesktop, pickDirectory } from '@/lib/desktop'
 import { outputName } from '@/lib/exportName'
+import { embedsStaticPdf, judgeColorRows } from '@/lib/journalColors'
 import { judgeFormatRows } from '@/lib/journalFormats'
 import { exportImageKinds } from '@/lib/exportImageKinds'
 import { buildExportRequest } from '@/lib/exportRequest'
@@ -128,9 +129,14 @@ useSubmitStore.subscribe((s, prev) => {
   } else if (s.phase !== 'result' && prev.phase === 'result') {
     useSubmitSaveStore.setState((x) => ({ view: null, conflict: null, failure: null, seq: x.seq + 1 }))
   }
-  // 文件格式那几条由「这次保存成什么格式」判（上面已经把格式初值定好；格式只在起步页能改）
+  // 文件格式、色彩模式那几条由「这次保存出什么文件」判（上面已经把格式初值定好；格式只在起步页能改）
   if (s.requirements !== prev.requirements && s.requirements.length) {
-    const judged = judgeFormatRows(s.requirements, useSubmitSaveStore.getState().format)
+    const { format } = useSubmitSaveStore.getState()
+    const staticPdf = s.canvases.some((c) => {
+      const doc = c.skipped ? null : liveDoc(c.id)
+      return !!doc && embedsStaticPdf(doc)
+    })
+    const judged = judgeColorRows(judgeFormatRows(s.requirements, format), format, staticPdf)
     if (judged !== s.requirements) useSubmitStore.setState({ requirements: judged })
   }
 })

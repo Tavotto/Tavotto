@@ -3383,6 +3383,7 @@
       "other": "Requisito delle linee guida"
     },
     "want": {
+      "printCmyk": "CMYK per la stampa",
       "atMost": "al massimo {{value}}",
       "atLeast": "almeno {{value}}",
       "listSep": ", "
@@ -3394,6 +3395,7 @@
       "line": "Aumenta a {{value}} pt"
     },
     "result": {
+      "needsConversion": "Esportato in RGB; da convertire a parte",
       "pass": "conforme",
       "fixed": "corretto",
       "acked": "Verificato",

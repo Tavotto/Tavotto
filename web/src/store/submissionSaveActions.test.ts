@@ -443,3 +443,21 @@ describe('投稿保存的 ppi 初值：画布列表填好之后按实际图类�
     expect(useSubmitSaveStore.getState().ppi).toBe(1000)
   })
 })
+
+it('色彩模式行在结果到达时按画布下结论：有静态 PDF 素材不说「符合」，全是重画的图才说', async () => {
+  const rgb = req({ id: 'v2:c', check: null, source_state: 'confirm', state: 'confirm', color_mode: 'rgb' })
+  await seedResult()
+  useSubmitStore.setState({ requirements: [rgb] })
+  expect(useSubmitStore.getState().requirements[0].state).toBe('confirm')
+  // 两块画布的图都带上重画记号（跳过的画布不导出，不算）
+  const [a, b] = useSubmitStore.getState().canvases
+  for (const id of [a.id, b.id]) {
+    s().switchCanvas(id)
+    s().commit(literal('重画'), (d) => {
+      const p = d.objects[0] as PanelObject
+      p.overrides = [{ gid: 'figure', prop: 'frame', value: 'savefig' }]
+    })
+  }
+  useSubmitStore.setState({ requirements: [{ ...rgb }] })
+  expect(useSubmitStore.getState().requirements[0].state).toBe('pass')
+})

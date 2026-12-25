@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import re
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -101,6 +102,44 @@ def _v1_formats(path: str, value: object) -> list[str]:
         return []
     names = [x for k in ("preferred", "accepted") for x in value.get(k) or [] if isinstance(x, str)]
     return journalfacts_fold.format_names([x for x in names if "(" not in x and "（" not in x])
+
+
+#: v1 `info.color_mode` 里认得的整句写法（「RGB」「RGB recommended, CMYK accepted」）；带限定的自由文字不认
+_V1_COLOR = re.compile(
+    r"(rgb|cmyk)( (recommended|accepted))?(, (rgb|cmyk)( (recommended|accepted))?)*", re.I
+)
+#: v1 那一行在色彩模式归类里的事实 id
+_V1_COLOR_ID = "v1:info.color_mode"
+
+
+def _v1_color_fact(row: dict) -> dict | None:
+    value = row["value"] if isinstance(row["value"], list) else [row["value"]]
+    if not all(isinstance(x, str) and _V1_COLOR.fullmatch(x.strip()) for x in value):
+        return None
+    return {
+        "id": _V1_COLOR_ID,
+        "subject": "color_mode",
+        "relation": "in",
+        "value": value,
+        "strength": row["strength"],
+        "origin": "journal",
+        "quote": row["origin"].get("quote", ""),
+    }
+
+
+def _mark_color_modes(rows: list[dict], bundle: dict | None) -> None:
+    """色彩模式行带上归类结果（ADR 0218 第 4 期 `color_mode`）：新旧两处的要求合起来归类，互相矛盾就都不判。
+    只发给前端，不发给组件（`SIDECAR_FIELDS` 不含它）。"""
+    facts = list((bundle or {}).get("facts") or [])
+    v1 = [r for r in rows if r["origin"].get("path") == "info.color_mode"]
+    facts += [f for f in map(_v1_color_fact, v1) if f is not None]
+    marks = journalfacts_fold.color_modes(facts)
+    for row in rows:
+        origin = row["origin"]
+        key = origin.get("fact_id") if origin.get("catalog") == "v2" else None
+        if origin.get("path") == "info.color_mode":
+            key = _V1_COLOR_ID
+        row["color_mode"] = marks.get(key)
 
 
 def _v1_rows(journal_id: str, catalog: dict | None) -> list[dict]:
@@ -391,6 +430,7 @@ def requirements(
             raise
         v1 = []
     rows = _merge(v1, bundle)
+    _mark_color_modes(rows, bundle)
     for i, row in enumerate(rows, 1):
         row["ref"] = f"r{i}"
         row["id"] = stable_id(row["origin"], row["conditions"])

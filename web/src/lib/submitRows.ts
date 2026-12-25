@@ -105,6 +105,8 @@ export function rowWant(r: SubmissionCheckRequirement, entry: [string, JournalFi
     if (r.relation === 'gte') return st('want.atLeast', { value: `${fmt(v)} ${unit}` })
   }
   if (r.check === 'font_family' && Array.isArray(v)) return v.map(String).join(st('want.listSep'))
+  // 只对印刷版要求的 CMYK，写清是哪个版本要
+  if (r.color_mode === 'print_cmyk') return st('want.printCmyk')
   // 文件格式的名单直接写出来，不只说「有要求」
   if (entry[0] === 'info.formats_raw') return valueText(entry[0], { ...entry[1], qualifier: 'exact' })
   return valueText(entry[0], entry[1])

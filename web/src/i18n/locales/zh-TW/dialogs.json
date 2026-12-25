@@ -3297,6 +3297,7 @@
       "other": "指南要求"
     },
     "want": {
+      "printCmyk": "印刷版 CMYK",
       "atMost": "最多 {{value}}",
       "atLeast": "至少 {{value}}",
       "listSep": "、"
@@ -3308,6 +3309,7 @@
       "line": "加粗至 {{value}} pt"
     },
     "result": {
+      "needsConversion": "匯出為 RGB，需另行轉換",
       "pass": "符合",
       "fixed": "已修正",
       "acked": "已檢視",
