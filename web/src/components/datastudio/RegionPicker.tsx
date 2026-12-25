@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import type { AiDataGridRow } from '@/lib/api'
@@ -27,6 +27,7 @@ const roughWidth = (v: string) => [...v].reduce((n, ch) => n + (ch.charCodeAt(0)
  */
 export function RegionPicker({ sheet, grid }: { sheet: TableRef; grid: AiDataGridRow[] }) {
   const { t } = useTranslation('ai')
+  const leadId = useId()
   // 带着 region 回到这里 = 上一次框选的那一块读不成：框还留着，换一句提示
   const failed = sheet.region ?? null
   const start = useMemo(() => boxOfRegion(failed), [failed])
@@ -84,7 +85,8 @@ export function RegionPicker({ sheet, grid }: { sheet: TableRef; grid: AiDataGri
     const dy = push(d.y, b.top + HEAD_H + EDGE, b.bottom - EDGE)
     const dx = push(d.x, b.left + NUM_W + EDGE, b.right - EDGE)
     if (dx || dy) {
-      el.scrollBy(dx / 3, dy / 3)
+      el.scrollLeft += dx / 3
+      el.scrollTop += dy / 3
       setFocus(cellAt(d.x, d.y))
     }
     d.raf = requestAnimationFrame(tick)
@@ -139,13 +141,13 @@ export function RegionPicker({ sheet, grid }: { sheet: TableRef; grid: AiDataGri
   return (
     <div data-region-picker className="flex h-full min-h-0 flex-col gap-3.5">
       <div className="flex min-h-8 items-center gap-4">
-        <p data-region-lead={showFailed ? 'failed' : 'pick'} className="min-w-0 flex-1 text-base text-ink" role="status">
+        <p id={leadId} data-region-lead={showFailed ? 'failed' : 'pick'} className="min-w-0 flex-1 text-base text-ink" role="status">
           {t(showFailed ? 'dataFigureV2.region.failed' : 'dataFigureV2.region.lead')}
         </p>
         {box && box.r1 > box.r0 && (
           <span className="shrink-0 text-sm text-ink-3 tabular-nums">{t('dataFigureV2.list.fileMeta', { rows: box.r1 - box.r0, columns: box.c1 - box.c0 + 1 })}</span>
         )}
-        <Button variant="primary" size="lg" className="shrink-0" data-studio-primary data-region-draw disabled={!ready} onClick={draw}>
+        <Button variant="primary" size="lg" className="shrink-0" data-studio-primary data-region-draw aria-describedby={ready ? undefined : leadId} disabled={!ready} onClick={draw}>
           {t('dataFigureV2.region.draw')}
         </Button>
       </div>
@@ -168,20 +170,22 @@ export function RegionPicker({ sheet, grid }: { sheet: TableRef; grid: AiDataGri
       >
         <div className="relative" style={{ width: NUM_W + cols * colW, height: HEAD_H + rows * ROW_H }}>
           <div role="row" className="sticky top-0 z-sticky flex border-t border-border text-xs" style={{ height: HEAD_H }}>
-            <span className={cn(head, 'sticky left-0 z-[1] border-l')} style={{ width: NUM_W }} />
+            <span className={cn(head, 'sticky left-0 border-l')} style={{ width: NUM_W }} />
             {Array.from({ length: cols }, (_, c) => (
               <span key={c} role="columnheader" className={cn(head, box && c >= box.c0 && c <= box.c1 ? 'text-ink' : 'text-ink-3')} style={{ width: colW }}>
                 {columnLetter(c)}
               </span>
             ))}
           </div>
+          {/* 自成一层：行号压住格子与选框，但不压上面的列号 */}
+          <div className="isolate">
           {Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => first + i).map((r) => {
             const cells = byLine.get(r) ?? []
             const inRow = box != null && r >= box.r0 && r <= box.r1
             let spill = 0 // 左边那格的长文字还要占几格
             return (
               <div key={r} role="row" aria-rowindex={r} className="absolute left-0 flex" style={{ top: HEAD_H + (r - 1) * ROW_H, height: ROW_H }}>
-                <span role="rowheader" className={cn(head, 'sticky left-0 z-[2] border-l text-xs', inRow ? 'text-ink' : 'text-ink-3')} style={{ width: NUM_W }}>
+                <span role="rowheader" className={cn(head, 'sticky left-0 z-sticky border-l text-xs', inRow ? 'text-ink' : 'text-ink-3')} style={{ width: NUM_W }}>
                   {r}
                 </span>
                 {Array.from({ length: cols }, (_, c) => {
@@ -205,14 +209,14 @@ export function RegionPicker({ sheet, grid }: { sheet: TableRef; grid: AiDataGri
                         num ? 'justify-end' : 'justify-start',
                         spill > 0 && 'border-r-transparent',
                         on && 'bg-accent/6',
-                        on && r === box!.r0 && 'font-semibold',
+                        on && r === box!.r0 && 'font-medium',
                       )}
                       style={{ width: colW }}
                     >
                       <span
                         data-literal
                         title={roughWidth(v) > colW * (1 + spill) ? v : undefined}
-                        className="pointer-events-none z-[1] truncate whitespace-pre"
+                        className="pointer-events-none truncate whitespace-pre"
                         style={v && spill > 0 ? { position: 'absolute', left: 8, width: colW * (1 + spill) - 16 } : undefined}
                       >
                         {v}
@@ -226,10 +230,11 @@ export function RegionPicker({ sheet, grid }: { sheet: TableRef; grid: AiDataGri
           {box && (
             <div
               aria-hidden
-              className="pointer-events-none absolute z-[1] rounded-[2px] border-[1.5px] border-accent"
+              className="pointer-events-none absolute rounded-xs border-[1.5px] border-accent"
               style={{ left: NUM_W + box.c0 * colW - 1, top: HEAD_H + (box.r0 - 1) * ROW_H - 1, width: (box.c1 - box.c0 + 1) * colW + 1, height: (box.r1 - box.r0 + 1) * ROW_H + 1 }}
             />
           )}
+          </div>
         </div>
       </div>
     </div>
