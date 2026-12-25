@@ -1321,6 +1321,22 @@ def _radial_and_xy_cases(binding):
         invalid["axes"][0]["tick_label_pad"] = {"y": relative}
         yield case("relative-tick-padding-" + name, invalid, "chart_model_invalid", binding)
 
+    for name, shift in (
+        ("ok", {"x": [-0.45, 0.5], "y": [0, 0]}),
+        ("one-value", {"x": [1]}),
+        ("three-values", {"y": [1, 2, 3]}),
+        ("not-a-pair", {"x": 1}),
+        ("unknown-key", {"z": [1, 2]}),
+        ("not-an-object", [1, 2]),
+        ("text", {"x": ["NaN", 0]}),
+        ("null", {"x": [None, 0]}),
+        ("boolean", {"y": [True, 0]}),
+    ):
+        model = base_model()
+        model["axes"][0]["tick_label_shift"] = shift
+        verdict = "ok" if name == "ok" else "chart_model_invalid"
+        yield case("tick-label-shift-" + name, model, verdict, binding)
+
     for name, kind, axis, length, verdict in (
         ("vertical", "line", "y", 0.4, "ok"),
         ("horizontal", "line", "x", 1, "ok"),
@@ -2081,6 +2097,35 @@ def _grouped_series_cases(binding):
         glyph.update(interior=interior, stroke_width=0.08)
         expected = "chart_model_invalid" if interior == "unknown" else "ok"
         yield case("marker-interior-" + interior, detailed, expected, binding)
+    for name, shape in (("left", "<"), ("right", ">"), ("hexagon", "h"), ("pentagon", "p")):
+        outlined = copy.deepcopy(calibrated)
+        outlined["series"][0]["style"]["marker"] = shape
+        outlined["series"][0]["marker_geometry"][0].update(
+            shape=shape, interior="open", stroke_width=0.08
+        )
+        yield case("marker-interior-open-" + name, outlined, "ok", binding)
+    grouped = copy.deepcopy(calibrated)
+    member = copy.deepcopy(grouped["series"][0])
+    member.update(id="member", node="member", style={}, style_sources={"marker": marks["id"]})
+    grouped["series"].append(member)
+    grouped_binding = copy.deepcopy(binding)
+    grouped_binding["entries"].append(dict(object="series:member", node="member"))
+    yield case("measured-symbol-follows-group-head", grouped, "ok", grouped_binding)
+    unstyled = copy.deepcopy(grouped)
+    del unstyled["series"][1]["style"]
+    yield case("measured-symbol-follows-group-head-unstyled", unstyled, "ok", grouped_binding)
+    for name, index, changes in (
+        ("unknown-head", 1, {"style_sources": {"marker": "absent"}}),
+        ("own-id", 1, {"style_sources": {"marker": "member"}}),
+        ("own-shape-too", 1, {"style": {"marker": "o"}}),
+        ("other-shape", 1, {"marker_geometry": [dict(marks["marker_geometry"][0], shape="s")]}),
+        ("head-without-shape", 0, {"style": {}, "marker_geometry": None}),
+    ):
+        invalid = copy.deepcopy(grouped)
+        invalid["series"][index].update(changes)
+        if changes.get("marker_geometry", True) is None:
+            del invalid["series"][index]["marker_geometry"]
+        yield case("measured-symbol-group-" + name, invalid, "chart_model_invalid")
     missing = copy.deepcopy(calibrated)
     missing["series"][0]["marker_geometry"][0]["interior"] = "dot"
     yield case("marker-interior-needs-pen", missing, "chart_model_invalid")
@@ -3672,6 +3717,30 @@ def _legend_cases(good, binding):
         ),
         legend_case("valid-legend-follow-custom", base_model(), [legend_item(follow_custom)], "ok"),
         legend_case(
+            "valid-legend-colormap-ramp",
+            _heatmap_model(),
+            [legend_item([dict(index=0, label="a", series="s1", sample="colormap")])],
+            "ok",
+        ),
+        legend_case(
+            "legend-colormap-without-series",
+            good,
+            [legend_item([dict(index=0, label="a", sample="colormap")])],
+            "binding:chart_model_invalid",
+        ),
+        legend_case(
+            "legend-colormap-on-line-series",
+            good,
+            [legend_item([dict(index=0, label="a", series="s1", sample="colormap")])],
+            "binding:chart_model_invalid",
+        ),
+        legend_case(
+            "valid-legend-stacked-columns",
+            good,
+            [legend_item(follow_custom, column_layout="stacked")],
+            "ok",
+        ),
+        legend_case(
             "invalid-legend-frame-paint-order",
             good,
             [legend_item(follow_custom, frame_over_keys=1)],
@@ -4257,6 +4326,30 @@ def _box_and_error_cases(binding):
         model["dataset"]["columns"].update(columns)
         model["data_digest"] = cm.digest_of(model["dataset"])
         yield _bind_on_success("notched-box-" + suffix, model, verdict, notch_binding)
+    average = copy.deepcopy(notch)
+    average["series"].append(
+        {
+            **average["series"][1],
+            "id": "s3",
+            "kind": "scatter",
+            "node": "mean",
+            "style": {"marker": "o"},
+            "notched_box": {"part": "mean"},
+            "style_sources": {"color": "s1"},
+        }
+    )
+    average_binding = copy.deepcopy(notch_binding)
+    average_binding["entries"].append({"object": "series:s3", "node": "mean"})
+    for suffix, changes, spec, verdict in (
+        ("mean", {}, {}, "ok"),
+        ("mean-as-line", {"kind": "line"}, {}, "chart_model_invalid"),
+        ("mean-with-width", {}, {"width": 0.5}, "chart_model_invalid"),
+    ):
+        model = copy.deepcopy(average)
+        model["series"][2].update(changes)
+        model["series"][2]["notched_box"].update(spec)
+        model["data_digest"] = cm.digest_of(model["dataset"])
+        yield _bind_on_success("notched-box-" + suffix, model, verdict, average_binding)
 
     for suffix, part, verdict in (
         ("rectangle", {"part": "body", "width": 0.55}, "ok"),

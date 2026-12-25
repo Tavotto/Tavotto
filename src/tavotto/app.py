@@ -1464,11 +1464,12 @@ def _origin_render(
     suggest_layers=False,
     fields=None,
     layout=None,
+    like=None,
     **page_options,
 ):
     """Keep compatibility defaults on the Origin importer, including for archived pages."""
     from . import chartbundle, svgscene
-    from .engine import chartprofile, originchart, originlayers
+    from .engine import chartprofile, originchart, originlayers, originreplay
 
     if layout is None:
         layout = {}
@@ -1491,6 +1492,8 @@ def _origin_render(
         **page_options,
     )
     frame = _chart_source_frame(source, svgscene.scene_inventory(source))
+    if like is not None:
+        chart = originreplay.drawn_like(chart, like)
 
     def render(patches, binding):
         return _compose_declared_chart(
@@ -1677,7 +1680,9 @@ def _plan_origin_page(body, project):
     # Only the immutable source can share a page selection. Verification
     # must parse the actual candidate bytes and use a fresh reader.
     selected = project.select(name)
-    render_original = functools.partial(_origin_render, original, engine, page, selected=selected)
+    render_original = functools.partial(
+        _origin_render, original, engine, page, selected=selected, like=embedded.model
+    )
     replay_options = originreplay.archive_options(embedded.chart, hot.chart["model"])
 
     def read_base(**options):
@@ -2740,6 +2745,7 @@ def _plan_origin_page(body, project):
             page,
             fields=candidate_fields,
             layout=cold_layout,
+            like=hot.chart["model"],
             **originreplay.annotation_options(embedded.model),
             **tick_reading,
         )
@@ -2792,6 +2798,7 @@ def _plan_origin_page(body, project):
                 candidate,
                 engine,
                 page,
+                like=hot.chart["model"],
                 omit_hidden_titles=omitted,
                 legacy_group_rows=replay_options["legacy_group_rows"],
                 native_frame="legacy_frame" not in layout,
@@ -3326,8 +3333,9 @@ def api_assets_import():
 
     requested_name = request.args.get("name", "")
     imported_chart = None
+    from_origin = False
     if data.startswith(b"CPYUA "):
-        from .engine import chartprofile, originchart, originlayers
+        from .engine import chartprofile, opju, originchart, originlayers
 
         selected = None
         try:
@@ -3339,10 +3347,11 @@ def api_assets_import():
                 if not page or not re.fullmatch(r"[1-9][0-9]{0,6}", number):
                     raise ValueError("Invalid graph layer selection")
                 view = originlayers.LayerView(page, int(number))
-            selected = originchart.select_page(original, page)
-            source, chart, edits, omissions, svg, _ = _origin_render(
-                original, None, view, selected=selected, suggest_layers=number is None
-            )
+            with opju.track_resaved_layouts() as resaved:
+                selected = originchart.select_page(original, page)
+                source, chart, edits, omissions, svg, _ = _origin_render(
+                    original, None, view, selected=selected, suggest_layers=number is None
+                )
             data = chartbundle.embed_chart(
                 svg,
                 source,
@@ -3365,12 +3374,16 @@ def api_assets_import():
                 "chart": chart,
                 "overrides": edits,
                 "omissions": omissions,
-                "origin_source": {
+            }
+            from_origin = True
+            # Without this reference the page offers no write-back: copies of
+            # re-saved layouts have not been checked in Origin yet.
+            if not resaved:
+                imported_chart["origin_source"] = {
                     "sha256": source_sha,
                     "page": page,
                     **({"layer": int(number)} if number is not None else {}),
-                },
-            }
+                }
             if requested_name.lower().endswith(".opju"):
                 stem = requested_name[:-5]
                 selected_page = f"{page} - L{number}" if number is not None else page
@@ -3482,7 +3495,7 @@ def api_assets_import():
                 dest = plan.reuse or root / plan.name
                 if plan.reuse is not None and not visible(dest):
                     continue  # Existing asset was hidden by another format with the same stem.
-                if imported_chart is not None and "origin_source" in imported_chart:
+                if from_origin:
                     # The panel must start with the immutable input it will use on
                     # autosave, even when a data-edit dialog is already open.
                     from .engine import documentassets
@@ -27554,12 +27567,14 @@ def _journal_facts_page_fits(payload: dict) -> bool:
     return len(response.get_data()) <= engine_journalfacts_remote.MAX_PAGE_BYTES
 
 
-def _journal_facts_response(payload: dict, status: int = 200):
+def _journal_facts_response(payload: dict, status: int = 200, *, cap: int | None = None):
+    """`cap`：成功响应的字节上限，默认按「一页事实」算；整份刊列表不分页，由调用方给索引自己的上限。"""
     response = jsonify(payload)
     response.status_code = status
     response.headers["Cache-Control"] = "no-store"
+    limit = engine_journalfacts_remote.MAX_PAGE_BYTES if cap is None else cap
     # Flask's actual JSON encoding may differ from the engine's compact encoding.
-    if status == 200 and len(response.get_data()) > engine_journalfacts_remote.MAX_PAGE_BYTES:
+    if status == 200 and len(response.get_data()) > limit:
         return _journal_facts_response(
             {
                 "code": "result_too_large",
@@ -27683,7 +27698,11 @@ def api_journal_facts_index():
     if locale is not None and (not isinstance(locale, str) or len(locale) > 64):
         return _journal_facts_error(engine_journalfacts_remote.FactsError("bad_request"))
     try:
-        return _journal_facts_response(engine_journalfacts_remote.listing(ui_locale=locale))
+        # 整份刊列表随目录增长（rev36 约 2 MB），不能套「一页事实」的上限：套了就 413，只在 v2 里的刊全部搜不到
+        return _journal_facts_response(
+            engine_journalfacts_remote.listing(ui_locale=locale),
+            cap=engine_journalfacts_remote.MAX_INDEX_BYTES,
+        )
     except engine_journalfacts_remote.FactsError as exc:
         return _journal_facts_error(exc)
 
