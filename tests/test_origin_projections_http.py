@@ -48,7 +48,7 @@ def test_ternary_worksheet_captions_and_positioned_legend_survive_native_saves(p
             assert actual == pytest.approx([v * 0.12 for v in point], abs=0.8)
         frame = group.find(f".//{NS}path")
         if painted is None:
-            assert frame.get("style") == "fill: none"
+            assert _values(_element(rendered, "axes_0.legend"))["frameon"] is False
         else:
             fill, pen, width = painted
             assert all(
