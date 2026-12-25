@@ -3269,6 +3269,7 @@
     "ackAllTip": "標示為已檢視",
     "fig": {
       "width": "寬 {{w}} mm，無須變更",
+      "widthOnly": "寬 {{w}} mm",
       "widthChanged": "寬 {{from}} → {{to}} mm",
       "chooseColumn": "寬 {{w}} mm。請選擇欄寬：",
       "layoutTo": "{{value}} mm",
