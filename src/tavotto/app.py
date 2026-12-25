@@ -2846,6 +2846,12 @@ def _plan_origin_page(body, project):
                     preview = render_preview(chart, overrides=overrides)
                     return mismatch(preview, Path(temp)) is None
 
+                # 工程文件按页面单位（约 1/600 英寸）存绘图区边界。先拿对齐到这一格的
+                # 预览做同样严格的比对，看不出的舍入不必让人确认
+                snapped = originwrite.snapped_viewports(fields, viewports, hot.overrides)
+                if snapped and matches_preview(hot.chart, overrides=snapped):
+                    failure = None
+            if failure:
                 displayed_objects = editable_objects(hot.manifest)
                 if viewports:
                     displayed = {

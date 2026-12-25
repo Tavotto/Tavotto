@@ -1018,6 +1018,31 @@ def viewport_bounds(page_size, value):
     return bounds
 
 
+def snapped_viewports(fields, viewports, overrides):
+    """``overrides`` with each plot-area position moved onto the page grid, or None."""
+    positions = {}
+    for gid, value in viewports.items():
+        field = fields.get((gid, "position"))
+        if not field or field[2] != "viewport":
+            continue
+        page_width, page_height, *ratio = field[1]
+        left, top, right, bottom = viewport_bounds(field[1], value)
+        positions[gid] = [
+            left / page_width,
+            1 - bottom / page_height,
+            (right - left) / page_width,
+            (bottom - top) / page_height / (ratio[0] if ratio else 1),
+        ]
+    if not positions:
+        return None
+    return [
+        {**p, "value": positions[p["gid"]]}
+        if p["prop"] == "position" and p["gid"] in positions
+        else p
+        for p in overrides
+    ]
+
+
 def _write_viewport(packet, page_size, value, *, resize):
     """Store both words of each edge in native page units."""
     bounds = viewport_bounds(page_size, value)
