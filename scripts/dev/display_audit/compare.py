@@ -62,10 +62,12 @@ def _raster(paths: list[tuple[MPath, bool]]) -> np.ndarray:
 
 
 @lru_cache(maxsize=None)
-def _truth_raster(key: str):
+def _truth_raster(key: str, whole: bool = False):
+    """`whole` = 半填充的另一半也填上（界面画成全空心时，两边都按填满的整个轮廓比）。"""
     shape = json.loads(key)
-    paths = [(MPath(np.asarray(p, float)), False) for p in shape.get("open", [])]
-    for p in shape["polys"]:
+    rest = shape.get("open", [])
+    paths = [] if whole else [(MPath(np.asarray(p, float)), False) for p in rest]
+    for p in shape["polys"] + (rest if whole else []):
         a = np.asarray(p, float)
         # 三点以上且围出面积 = 会被填充；两点线段（x / +）只有描边
         area = 0.5 * abs(
@@ -122,7 +124,7 @@ def _svg_shapes(svg: str) -> list[dict]:
     clips = {
         c.get("id"): [float(c[0].get(k)) for k in ("x", "y", "width", "height")]
         for c in root.iter()
-        if c.tag.split("}")[-1] == "clipPath"
+        if c.tag.split("}")[-1] == "clipPath" and c[0].tag.split("}")[-1] == "rect"
     }
     seq = iter(range(1, 99))
 
@@ -133,7 +135,8 @@ def _svg_shapes(svg: str) -> list[dict]:
         if m:
             color = _css_hex(m.group(1))
         tag = el.tag.split("}")[-1]
-        if tag == "clipPath":
+        # 半填充的分隔线不参与形状比对（`glyphMark.test.tsx` 看着它）
+        if tag == "clipPath" or el.get("data-marker-divide") is not None:
             return
         opacity = el.get("opacity") or opacity
         if m := re.match(r"url\(#(.+)\)", el.get("clip-path") or ""):
@@ -196,9 +199,9 @@ def _css_hex(s: str) -> str:
 
 
 def shape_score(truth_shape: dict, glyphs: list[dict]) -> float:
-    a = _truth_raster(json.dumps(truth_shape))
     # 空心不空心另有一项检查；这里只比形状，全是轮廓时也填满了比（细轮廓差一个像素就掉三成，门槛是按填满定的）
     hollow = all(g["fill"] == "none" for g in glyphs)
+    a = _truth_raster(json.dumps(truth_shape), hollow)
     b = _raster([(g["path"], hollow or g["fill"] != "none") for g in glyphs])
     return float((a & b).sum() / max(1, (a | b).sum()))
 

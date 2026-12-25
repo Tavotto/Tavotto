@@ -622,6 +622,11 @@ impl Sidecar {
             Some(crate::app_update::Source::Mirror) => "cn",
             _ => "global",
         };
+        // 测试版自己的版本号（`1.0.4-beta.57`）只有壳知道，引擎的 `__version__` 不带后缀；设置页要显示它（ADR 0234 第三期）
+        cmd.env_remove("TAVOTTO_BETA_VERSION");
+        if env!("TAVOTTO_CHANNEL") == "beta" {
+            cmd.env("TAVOTTO_BETA_VERSION", env!("TAVOTTO_APP_VERSION"));
+        }
         // 提权复制（ADR 0173）要拉起壳自己带固定子命令：引擎不猜路径，只认壳放进来的这一个
         if let Ok(shell) = std::env::current_exe() {
             cmd.env("TAVOTTO_SHELL_EXE", shell);

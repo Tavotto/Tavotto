@@ -1819,7 +1819,7 @@ fn build_menu_in<R: tauri::Runtime>(
     let m = i18n::text(locale);
     let about = AboutMetadataBuilder::new()
         .name(Some(env!("TAVOTTO_DISPLAY_NAME")))
-        .version(Some(env!("CARGO_PKG_VERSION")))
+        .version(Some(env!("TAVOTTO_APP_VERSION")))
         .website(Some(REPO_URL))
         .comments(Some(m.about_comments))
         .build();
@@ -2443,15 +2443,18 @@ fn spawn_e2e_update_if_requested(handle: tauri::AppHandle) {
                 e2e_exit(&handle, 40);
             }
         };
+        let allowed = app_update::update_order(None);
         let order = match std::env::var("TAVOTTO_E2E_UPDATE_SOURCE")
             .ok()
             .and_then(|v| app_update::Source::parse(&v))
+            // 测试版没有镜像来源：钉一个本应用不许问的来源不生效
+            .filter(|s| allowed.contains(s))
         {
             Some(only) => {
                 eprintln!("[e2e-update] 来源钉死为 {only:?}（不回退）");
                 vec![only]
             }
-            None => app_update::detect_order(None),
+            None => allowed,
         };
         let limits = app_update::Limits::default();
         let make = || updater_builder(&handle);
@@ -2495,7 +2498,7 @@ async fn update_check(
     ui_lang: Option<&str>,
 ) -> Result<Option<app_update::CheckedUpdate>, app_update::Failure> {
     let endpoints = app_update::endpoints(app)?;
-    let order = app_update::detect_order(ui_lang);
+    let order = app_update::update_order(ui_lang);
     app_update::run_check(
         &|| updater_builder(app),
         &endpoints,
@@ -2557,7 +2560,7 @@ async fn update_reinstall(
     ui_lang: Option<&str>,
 ) -> Result<app_update::Source, app_update::Failure> {
     let endpoints = app_update::endpoints(app)?;
-    let order = app_update::detect_order(ui_lang);
+    let order = app_update::update_order(ui_lang);
     app_update::run_reinstall(
         &|| updater_builder(app),
         &endpoints,
@@ -2629,7 +2632,7 @@ async fn desktop_update_notes(
 ) -> Result<update_notes::NotesBundle, app_update::Failure> {
     only_main_window(&window).map_err(|_| app_update::Failure::code("main_window_only"))?;
     let endpoints = app_update::endpoints(&app)?;
-    let order = app_update::detect_order(ui_lang.as_deref());
+    let order = app_update::update_order(ui_lang.as_deref());
     // 当前版本取壳自己的（与 updater 比版本用的是同一个），不信前端传的
     let current = app.package_info().version.to_string();
     update_notes::fetch(&endpoints, &order, &current, &target).await

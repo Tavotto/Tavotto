@@ -215,11 +215,11 @@ def test_xlsx_overview_per_sheet_default_first_visible_hidden_and_unknown_sheet(
     assert hidden["sheet"] == "Hidden" and hidden["rows"] == 18
     r = get(client, "d/x.xlsx", sheet="Nope")
     assert r.status_code == 400 and r.get_json()["code"] == "data_sheet_not_found"
-    # header_row 对 XLSX 不起作用（与 propose 一致），也不报错
-    assert (
-        get(client, "d/x.xlsx", sheet="S2", header_row=3).get_json()
-        == get(client, "d/x.xlsx", sheet="S2").get_json()
-    )
+    # 用户点了某一行：概览与 propose 的 `header_rows` 按同一行读（ADR 0178 修订 2026-12-25 三）
+    picked = get(client, "d/x.xlsx", sheet="S2", header_row=3).get_json()
+    values = P.adf.inspect_data_source(figs / "d" / "x.xlsx", "S2", v2=True, header_row=3)
+    assert (picked["header_row"], picked["rows"]) == (3, len(values.rows))
+    assert [f["name"] for f in picked["fields"]] == list(values.columns)
 
 
 def test_xlsx_overview_is_the_table_propose_reads(project):
@@ -830,7 +830,7 @@ def test_xlsx_is_unaffected_by_the_recovery_preview(project):
     (figs / "d").mkdir()
     # 表头第二格空着、下面有数（ADR 0247 P1 起写出来的重名列会另起名字、读得成，所以这里换成仍读不成的表头）
     make_xlsx(figs / "d" / "x.xlsx", {"S": [["a", None], [1, 2], [3, 4]]})
-    body = get(client, "d/x.xlsx", header_row=2).get_json()
+    body = get(client, "d/x.xlsx").get_json()
     assert body["status"] == "unreadable" and body["code"] == "data_header_invalid"
     assert body["raw_lines"] == [] and body["lead_lines"] == [] and body["header_row"] is None
 

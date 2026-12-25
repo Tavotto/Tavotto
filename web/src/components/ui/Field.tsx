@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils'
 /**
  * Inspector 分组：标题 + 内容。属性栏里组与组之间一条内缩的 hairline（2026-09-30 重设计，index.css 的 `[data-section]` 规则）；别处靠留白。
  *
- * 三级标题（2026-10-07 设计审计 §9.2 P0-4）：**节**（这里）32px 12/500 ink · **组**（`inspector/GroupHead`）24px 11/500 ink-3 ·
+ * 三级标题（2026-10-07 设计审计 §9.2 P0-4）：**节**（这里）32px 12/500 ink · **组**（`inspector/GroupHead`）24px 12/500 ink ·
  * **折叠行**（`ui/SummaryRow`）32px 12/400 ink + ink-3 摘要。三级此前同形（都是 12/500/ink），读不出谁管谁。
  */
 export function Section({
