@@ -338,6 +338,30 @@ describe('身份块：选了元素时没有面包屑（2026-11-03 维护者撤�
     await mount()
     const path = document.querySelector('header[data-identity] [data-identity-path]')
     expect(path?.textContent).toContain('整张图')
+    // 名字在上、类型小字在下：有没有这一行，名字都在同一个高度（2026-12-25）
+    const h2 = document.querySelector('header[data-identity] h2')!
+    expect(h2.compareDocumentPosition(path!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('多选只写「已选 N 个对象」，不再另起一行写「1 张图、1 段文字」（2026-12-25 维护者）', async () => {
+    await seed([panel, textObj], ['p1', 't1'])
+    await mount()
+    const header = document.querySelector('header[data-identity]')!
+    expect(header.querySelector('h2')?.textContent).toContain('2 个对象')
+    expect(header.querySelector('[data-identity-path]')).toBeNull()
+    expect(header.textContent).not.toContain('张图')
+  })
+
+  it('多选的「对齐」与「统一尺寸」同一副灰色底托，「对齐到」同宽', async () => {
+    await seed([panel, textObj], ['p1', 't1'])
+    await mount()
+    const bar = (name: string) => document.querySelector<HTMLElement>(`[role="toolbar"][aria-label="${name}"]`)
+    const align = document.querySelector<HTMLElement>('[data-inspector-align-mode]')!.closest<HTMLElement>('[role="toolbar"]')!
+    const size = bar('统一尺寸')!
+    for (const c of ['w-full', 'rounded-md', 'bg-surface-hover', 'p-1']) {
+      expect(align.className.split(' ')).toContain(c)
+      expect(size.className.split(' ')).toContain(c)
+    }
   })
 })
 

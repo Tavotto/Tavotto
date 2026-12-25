@@ -8267,9 +8267,7 @@ export default interface Resources {
       "strokeColor": "描边",
       "strokeOpacity": "描边不透明度"
     },
-    "summaryMarks_other": "{{count}} 个标注",
     "summaryPanels_other": "{{count}} 张图",
-    "summaryTexts_other": "{{count}} 段文字",
     "sync": {
       "back": "返回",
       "clampedNote_other": "{{count}} 项位置已按目标版面折算，可能需微调",

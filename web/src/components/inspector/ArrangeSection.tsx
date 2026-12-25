@@ -294,7 +294,7 @@ function MultiAlignRows({ count }: { count: number }) {
           ariaLabel={ar('refLabel')}
           title={ar(`refTip.${ref}`)}
           options={ALIGN_REFS.map((r) => ({ value: r, label: alignRefLabel(r) }))}
-          className="w-auto min-w-0 max-w-full"
+          className="w-full"
         />
       </ArrangeRow>
 
@@ -359,7 +359,13 @@ function ArrangeToolbar({
   count: number
 }) {
   return (
-    <div role="toolbar" aria-label={label} className="flex items-center gap-0.5">
+    // 与六向对齐同一副浅灰托盘，按键数等分
+    <div
+      role="toolbar"
+      aria-label={label}
+      className="grid w-full items-center gap-1 rounded-md bg-surface-hover p-1"
+      style={{ gridTemplateColumns: `repeat(${buttons.length}, minmax(0, 1fr))` }}
+    >
       {buttons.map(({ mode, icon: Icon, tipKey, min }) => {
         const tip = tipKey ? ar(tipKey) : alignModeLabel(mode)
         return (
@@ -372,6 +378,7 @@ function ArrangeToolbar({
                 : true
             }
             side="left"
+            className="h-7 w-full rounded-sm hover:bg-surface"
             disabled={count < min}
             onClick={() => alignSelectedTo(mode, refName)}
           >

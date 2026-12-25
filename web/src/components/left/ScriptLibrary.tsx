@@ -506,7 +506,7 @@ function ScriptRow({
         >
           {busy ? <Square size={ICON_SIZE.sm} /> : plain ? sc('runShort') : <Play size={ICON_SIZE.sm} />}
         </IconButton>
-        <RowMenu state={menu} label={sc('rowActions', { script: entry.script })} width={200} data-script-menu={entry.script}>
+        <RowMenu state={menu} label={sc('rowActions', { script: entry.script })} width={200} className={plain ? 'absolute right-0.5' : undefined} data-script-menu={entry.script}>
           <MenuItem
             icon={busy ? Square : Play}
             disabled={!!run?.cancelRequested || !!batchLive}
@@ -821,7 +821,8 @@ function StatusLine({
       title={title}
       className={cn(
         'flex min-w-0 max-w-[55%] shrink items-center truncate type-meta',
-        plain && 'group-focus-within:invisible group-hover:invisible',
+        // ⋯ 不占位（下面 RowMenu 绝对定位）：句子贴到行的右边线，悬停 / 聚焦 / 菜单开着时让开
+        plain && 'pr-1.5 group-focus-within:invisible group-hover:invisible group-has-[[data-row-menu-trigger][data-state=open]]:invisible',
       )}
     >
       {body}

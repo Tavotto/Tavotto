@@ -6,7 +6,7 @@ import { Spinner } from '@/components/ui/Spinner'
 import { listRowClass, rowMetaClass } from '@/components/ui/listRow'
 import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { TreeBranch } from '@/components/ui/TreeBranch'
-import { TreeChevron, TreeCount, TreeIcon } from '@/components/ui/TreeRow'
+import { TreeChevron, TreeIcon } from '@/components/ui/TreeRow'
 import { isTreeNavKey, treeKeyAction } from '@/components/ui/treeKeys'
 import { cn } from '@/lib/utils'
 import { sameTable, tableKey, withOverview, type DataFileRow, type DataRow, type RowStatus, type TableRef } from '@/lib/dataFigure'
@@ -451,7 +451,7 @@ export function DataList({
               <TreeChevron expanded={open} />
               <TreeIcon icon={Folder} />
               <MiddleEllipsis text={label} title={false} className="flex-1 text-ink" />
-              <TreeCount>{n.count}</TreeCount>
+              <span data-tree-count className={cn(rowMetaClass(), 'ml-auto shrink-0 pr-1')}>{n.count}</span>
             </li>
           <TreeBranch open={open}>
             {n.children.map((c, ci) => renderNode(c, key, ci))}
