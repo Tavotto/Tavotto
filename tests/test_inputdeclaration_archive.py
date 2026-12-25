@@ -92,7 +92,9 @@ def test_finish_seals_exact_source_file_prefix_bytes_and_empty_directories(world
     }
     assert {resource.path.read_bytes() for resource in archive.resources} == expected
     assert len(archive.resources) == 3
-    assert all(resource.path.parent == root / descriptor["key"] for resource in archive.resources)
+    assert all(
+        resource.path.parent.samefile(root / descriptor["key"]) for resource in archive.resources
+    )
     with pytest.raises(dataclasses.FrozenInstanceError):
         archive.graph_bytes = b"changed"
     with pytest.raises(dataclasses.FrozenInstanceError):
@@ -386,3 +388,22 @@ def test_symlink_or_reparse_archive_members_are_rejected(world, monkeypatch):
         inputs.verify_archive(descriptor, fact, archive_root=root, limits=candidate["limits"])
         is None
     )
+
+
+def test_the_archive_survives_paths_beyond_the_windows_limit(world, tmp_path):
+    """默认设置的 Windows 不许超过 260 个字符；存档自己就要 112 个，数据目录稍深就写不进去、证据静默消失。"""
+    candidate, _ = world
+    parent = tmp_path
+    while len(str(parent)) < 200:
+        parent = parent / ("d" * 40)
+        parent.mkdir()
+    root = parent / inputs.ARCHIVE_DIRNAME
+    capture = begin(candidate)
+    fact = finish(capture, candidate, root)
+    descriptor = capture.archive_descriptor()
+    assert fact is not None and descriptor is not None
+    archive = inputs.verify_archive(descriptor, fact, archive_root=root, limits=candidate["limits"])
+    assert archive is not None and len(str(archive.resources[0].path)) > 260
+    # 同一份存档再定格一次要认得出来，不重写
+    assert finish(capture, candidate, root) == fact
+    assert capture.archive_descriptor() == descriptor

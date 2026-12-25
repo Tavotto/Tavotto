@@ -2979,6 +2979,7 @@
       "info_dpi_photo": "照片解析度",
       "info_dpi_halftone": "半色調解析度",
       "info_dpi_combination": "組合圖解析度",
+      "info_preferred_raster_dpi": "建議解析度",
       "info_color_mode": "色彩模式",
       "info_formats_raw": "檔案格式",
       "info_formats_images_raw": "影像格式",

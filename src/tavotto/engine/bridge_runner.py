@@ -102,7 +102,7 @@ _PATH_BASELINE = list(sys.path)
 #: manifest / overrides**——它们在模块层 import matplotlib 与 numpy，而
 #: `import matplotlib` 会当场读 cwd 下的 matplotlibrc、钉死 rcParams，
 #: 用户脚本自己那句 `matplotlib.use(...)` 的语义就不一样了。
-_PHASE1 = ("figcapture", "patchspec", "executionfact", "inputdeclaration", "cmddiag")
+_PHASE1 = ("figcapture", "patchspec", "executionfact", "longpath", "inputdeclaration", "cmddiag")
 #: 第二阶段（屏障那一刻才装）：要 matplotlib/numpy 的那几个，而那时用户早就
 #: import 过了；外加只被它们平铺 import 到的纯标准库模块。
 #:

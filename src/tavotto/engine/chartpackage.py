@@ -446,7 +446,7 @@ def write_chart_package(
             )
         row = _record(item.record)
         if row["kind"] in {"chart_source", "origin_source"}:
-            raise PackageError("invalid_resource", "Chart rows are derived only from the document")
+            raise PackageError("invalid_resource", "Chart rows are derived only from the layout")
         records.append(row)
         extras.append(ResourceFile(row, item.source))
     if metadata is not None and not isinstance(metadata, Mapping):
@@ -538,7 +538,7 @@ def install_chart_sources(
     verified_document = prepared.document
     verify(verified_document, prepared.storage_root)
     if atomicio.dumps_json(verified_document) != prepared.document_bytes:
-        raise PackageError("verification_changed_document", "Verification changed the document")
+        raise PackageError("verification_changed_document", "Verification changed the layout")
     prepared._verify()
     installed = []
     for group in _chart_refs(prepared.document).values():

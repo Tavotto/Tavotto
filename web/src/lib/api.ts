@@ -386,8 +386,15 @@ function originResettable(params: Record<string, unknown> | undefined): UiMessag
     .reduce((first, second) => msg('originRefusal.pair', { first, second }, 'errors'))
 }
 
+/** 只因自动分箱打不开：指定一次箱宽就能打开，和「恢复为默认」相反，所以单独一句。 */
+function originAutomaticBins(params: Record<string, unknown> | undefined): boolean {
+  const reasons = params?.reasons
+  return Array.isArray(reasons) && reasons.length > 0 && reasons.every((r) => r === 'origin_automatic_bins')
+}
+
 /** 打不开的 Origin 工程在提示条第二行放什么：能恢复默认的只放做法（第一行已经说了没放进去），否则放通用句。 */
 export function originRefusalHint(params: Record<string, unknown> | undefined): UiMessage {
+  if (originAutomaticBins(params)) return msg('originRefusal.automaticBins', undefined, 'errors')
   const items = originResettable(params)
   return items
     ? msg('originRefusal.remedy', { items }, 'errors')
@@ -414,6 +421,7 @@ export function backendCodeMsg(
   // Only settings that reopen once put back to their default carry a
   // `backend.<reason>` name; anything else keeps the general sentence.
   if (code === 'origin_import_unsupported') {
+    if (originAutomaticBins(params)) return msg('originRefusal.automaticBins', undefined, 'errors')
     const items = originResettable(params)
     if (items) return msg('originRefusal.resettable', { items }, 'errors')
   }
@@ -3327,7 +3335,7 @@ function legendPreviewEdits(params: LegendPreview | null, size: boolean): PanelO
     if (!p || typeof p.gid !== 'string') return false
     // 旧版导入时没写明字体的图例项，更新时补上应用字体
     if (!size && p.prop === 'fontfamily') return /^axes_\d+\.legend\.texts_\d+$/.test(p.gid) && typeof p.value === 'string'
-    if (params?.sample_layouts && !size) {
+    if (!size) {
       if (!/^axes_\d+\.legend$/.test(p.gid)) return false
       if (p.prop === 'facecolor' || p.prop === 'edgecolor') return typeof p.value === 'string' && /^(none|#[0-9a-f]{6})$/i.test(p.value)
       if (p.prop === 'frame_rounded' || p.prop === 'frameon') return typeof p.value === 'boolean'
@@ -8483,6 +8491,8 @@ export interface AiDataProposeItem {
   variant?: { kind: 'split'; column: string } | { kind: 'by_file' } | null
   /** 横轴 / 纵轴是规则猜的时，按另一种理解画的那一张：点它 = 换成 `answers` 重新出图（`columns` 是换回规则默认）；其余没有这一项 */
   reading?: AiDataReading | null
+  /** 几个指标分开画时这一张画的是哪个指标（同一个 `title_code`，靠它分开）；其余没有这个键。用户数据里的表头文字，只进候选身份 */
+  quantity?: string
   /** 这张图是按什么数出来的（「依据」那句话的素材）：表里的行数、画进去的行数、组数、每组观测数范围、不同横轴取值个数；大表 / 把列当分组时没有这一项 */
   facts?: AiDataFacts
   /** 多个 y 的趋势图每条线各自的数（有它时没有 `facts`；单个 y / 大表 / 把列当分组时没有这一项）；旧响应没有 */

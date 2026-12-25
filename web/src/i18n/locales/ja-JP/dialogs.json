@@ -2979,6 +2979,7 @@
       "info_dpi_photo": "写真の解像度",
       "info_dpi_halftone": "ハーフトーンの解像度",
       "info_dpi_combination": "組み合わせ図の解像度",
+      "info_preferred_raster_dpi": "推奨解像度",
       "info_color_mode": "カラーモード",
       "info_formats_raw": "ファイル形式",
       "info_formats_images_raw": "画像形式",
