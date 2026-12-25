@@ -71,6 +71,7 @@ def test_names_that_origin_would_wrap_are_refused(project, name):
     file, opened = _open(client, SAMPLE.read_bytes(), "key")
     response = _save(client, file, opened, [dict(gid=TEXT, prop="text", value=name)])
     assert response.status_code == 409, response.get_json()
+    assert response.get_json()["params"]["reasons"] == ["origin_key_wrapped_name"]
 
 
 @pytest.mark.parametrize("tenths", [900, -300, 0])

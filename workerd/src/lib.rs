@@ -30,14 +30,15 @@ pub fn serve() {
     let (out_tx, out_rx) = channel::<Response>();
 
     // 单写线程：Flask 多个线程共用一条管道，响应必须整行原子地出去，
-    // 交错半行会让对面的 reader 当场解析失败。
+    // 交错半行会让对面的 reader 当场解析失败。直接把 RawValue 写进缓冲流，
+    // 避免为 8–16 MiB 的 SVG 响应额外分配整行 String。
     let writer = std::thread::Builder::new()
         .name("workerd-stdout".into())
         .spawn(move || {
             let stdout = std::io::stdout();
-            let mut out = BufWriter::new(stdout.lock());
+            let mut out = BufWriter::with_capacity(64 * 1024, stdout.lock());
             for response in out_rx {
-                if out.write_all(response.to_line().as_bytes()).is_err()
+                if response.write_line(&mut out).is_err()
                     || out.write_all(b"\n").is_err()
                     || out.flush().is_err()
                 {

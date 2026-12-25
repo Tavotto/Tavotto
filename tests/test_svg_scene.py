@@ -13,7 +13,7 @@ from tavotto import app as m
 from tavotto.engine import pool, project_watch
 from tavotto.rendercore.svgcheck import SVGBudget, parse_svg
 from tavotto.svgasset import inspect_bytes
-from tavotto.svgscene import SceneError, build_node_index, read_scene, scene_inventory
+from tavotto.svgscene import SceneError, build_node_index, parse_scene, read_scene, scene_inventory
 
 CORPUS = Path(__file__).resolve().parent / "support" / "svg_corpus"
 
@@ -216,3 +216,25 @@ def test_outlined_text_is_paths_not_editable_text():
     assert not text_nodes, "转曲文字不得冒充可编辑字符"
     glyph_uses = [n for n in inv["nodes"] if n["tag"] == "use"]
     assert glyph_uses, "轮廓字形以 use/defs 路径存在"
+
+
+def test_parse_scene_matches_inventory_metadata_and_enforces_svgcheck():
+    """parse_scene 与 scene_inventory 元信息逐项一致，且走同一 svgcheck 安全边界。"""
+    data = (CORPUS / "line_two_series.svg").read_bytes()
+    root, meta = parse_scene(data)
+    inv = scene_inventory(data)
+    assert root.tag.endswith("svg")
+    for key in ("scene_digest", "w_pt", "h_pt", "view_box", "node_budget"):
+        assert meta[key] == inv[key]
+
+    with pytest.raises(SceneError) as ei:
+        parse_scene((CORPUS / "external_danger.svg").read_bytes())
+    assert ei.value.code == "svg_dtd_forbidden"
+
+    with pytest.raises(SceneError) as ei:
+        parse_scene(gzip.compress(data))
+    assert ei.value.code == "svgz_unsupported"
+
+    with pytest.raises(SceneError) as ei:
+        parse_scene(b"\xff\xfe<svg/>")
+    assert ei.value.code == "svg_encoding_unsupported"

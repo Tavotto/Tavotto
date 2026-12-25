@@ -55,7 +55,30 @@ def envelope(scene, source_nodes, raw_frame, *, source_size, source_mapping, sou
     if any(abs(a - b) > 1e-7 for a, b in zip(frame["source_viewport_pt"], source_size)):
         raise ValueError("computed frame source viewport mismatch")
     left, top, width, height = frame["rect_pt"]
-    ids = {n.get("id") for n in scene.iter() if n.get("id")}
+    marker_value = " ".join(map(str, frame["rect_pt"]))
+    # 单次遍历收集 id 索引、父指针表与原生视口标记，避免递归保护阶段反复整树扫描。
+    ids: set[str] = set()
+    id_map: dict[str, ET.Element] = {}
+    parent_map: dict[ET.Element, ET.Element] = {}
+    native_nodes: list[ET.Element] = []
+    for node in scene.iter():
+        eid = node.attrib.get("id")
+        if eid:
+            ids.add(eid)
+        if eid is not None and eid not in id_map:
+            id_map[eid] = node
+        if "data-tavotto-native-viewport-pt" in node.attrib:
+            node.set(chartframe.MARKER, marker_value)
+            native_nodes.append(node)
+        for child in node:
+            parent_map[child] = node
+    # 自底向上标记含原生节点的全部祖先，O(N) 替代每层递归里的整子树扫描。
+    has_native: set[ET.Element] = set()
+    for node in native_nodes:
+        cur: ET.Element | None = node
+        while cur is not None and cur not in has_native:
+            has_native.add(cur)
+            cur = parent_map.get(cur)
     serial = 0
 
     def new_id():
@@ -67,39 +90,37 @@ def envelope(scene, source_nodes, raw_frame, *, source_size, source_mapping, sou
                 ids.add(value)
                 return value
 
-    for node in scene.iter():
-        if "data-tavotto-native-viewport-pt" in node.attrib:
-            node.set(chartframe.MARKER, " ".join(map(str, frame["rect_pt"])))
     defs = ET.SubElement(scene, NS + "defs")
-
-    def native(node):
-        return any("data-tavotto-native-viewport-pt" in n.attrib for n in node.iter())
+    sw, sh = source_size
+    corners = ((0, 0), (sw, 0), (sw, sh), (0, sh))
+    skip_tags = {NS + "defs", NS + "style", NS + "metadata", NS + "title", NS + "desc"}
 
     def protect(parent):
-        for child in list(parent):
-            if child.tag in {NS + "defs", NS + "style", NS + "metadata", NS + "title", NS + "desc"}:
+        clip_d: str | None = None
+        for i in range(len(parent)):
+            child = parent[i]
+            if child.tag in skip_tags:
                 continue
             if child not in source_nodes:
                 continue
-            if native(child):
+            if child in has_native:
                 protect(child)
                 continue
-            # Parent-local clip derives from the original physical viewport,
-            # including nonzero source viewBox and rotated ancestor transforms.
-            local_to_pt = compose(node_matrix(scene, parent.get("id")), source_mapping)
-            inverse = invert(local_to_pt)
-            sw, sh = source_size
-            points = [apply(inverse, x, y) for x, y in [(0, 0), (sw, 0), (sw, sh), (0, sh)]]
+            if clip_d is None:
+                # 同一父节点下所有被保护子节点共用同一个局部→pt 逆变换与视口裁剪路径。
+                local_to_pt = compose(
+                    node_matrix(scene, parent.get("id"), parent_map=parent_map, id_map=id_map),
+                    source_mapping,
+                )
+                inverse = invert(local_to_pt)
+                points = [apply(inverse, x, y) for x, y in corners]
+                clip_d = "M " + " L ".join(f"{x} {y}" for x, y in points) + " Z"
             clip_id = new_id()
             cp = ET.SubElement(defs, NS + "clipPath", {"id": clip_id})
-            ET.SubElement(
-                cp, NS + "path", {"d": "M " + " L ".join(f"{x} {y}" for x, y in points) + " Z"}
-            )
+            ET.SubElement(cp, NS + "path", {"d": clip_d})
             wrapper = ET.Element(NS + "g", {"clip-path": f"url(#{clip_id})"})
-            i = list(parent).index(child)
-            parent.remove(child)
             wrapper.append(child)
-            parent.insert(i, wrapper)
+            parent[i] = wrapper
 
     protect(scene)
     # Retain the original root viewport/percent basis and inherited context.

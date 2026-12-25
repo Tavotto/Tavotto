@@ -83,8 +83,13 @@ def _physical_size(root: ET.Element) -> tuple[float, float, list[float] | None]:
     return w_pt, h_pt, view_box
 
 
-def scene_inventory(data: bytes) -> dict:
-    """解析并盘点一份 SVG 场景；任何失败都抛 `SceneError`（原件不动）。"""
+def parse_scene(data: bytes) -> tuple[ET.Element, dict]:
+    """有界校验并解析一份 SVG 场景，返回 ``(root, 场景元信息)``。
+
+    与 `scene_inventory` 共用 `rendercore.svgcheck` 单一安全边界与尺寸口径，
+    但不构造受 `MAX_INVENTORY_NODES` 截断的检视清单，供需要同时持 DOM 树与
+    元信息的组合路径避免二次解析同一份 `source_svg`。
+    """
     if data[:2] == b"\x1f\x8b":
         raise SceneError("svgz_unsupported", "gzip-compressed SVG is not admitted")
     try:
@@ -100,6 +105,19 @@ def scene_inventory(data: bytes) -> dict:
         raise SceneError("svg_scene_invalid", "root element is not <svg>")
 
     w_pt, h_pt, view_box = _physical_size(root)
+    meta = {
+        "scene_digest": hashlib.sha256(data).hexdigest(),
+        "w_pt": w_pt,
+        "h_pt": h_pt,
+        "view_box": view_box,
+        "node_budget": _SCENE_NODE_BUDGET,
+    }
+    return root, meta
+
+
+def scene_inventory(data: bytes) -> dict:
+    """解析并盘点一份 SVG 场景；任何失败都抛 `SceneError`（原件不动）。"""
+    root, meta = parse_scene(data)
 
     reserved_ids = _explicit_ids(root)
     nodes: list[dict] = []
@@ -167,13 +185,13 @@ def scene_inventory(data: bytes) -> dict:
 
     visit(root, "")
     return {
-        "scene_digest": hashlib.sha256(data).hexdigest(),
-        "w_pt": w_pt,
-        "h_pt": h_pt,
-        "view_box": view_box,
+        "scene_digest": meta["scene_digest"],
+        "w_pt": meta["w_pt"],
+        "h_pt": meta["h_pt"],
+        "view_box": meta["view_box"],
         "nodes": nodes,
         "truncated": truncated,
-        "node_budget": _SCENE_NODE_BUDGET,
+        "node_budget": meta["node_budget"],
     }
 
 

@@ -251,65 +251,54 @@ def camera(
         ]
     directional = {}
     if surface_ranges is not None:
-        try:
-            _, frames = originspatialtitles.records(
-                b, inherited_edges=("XB", "XT", "YL", "ZF", "ZB")
-            )
-            settings = {}
-            _, tick_size, corners, ticks, _ = originspatialtitles.axis_settings(
-                b, frames, surface=settings, worksheet_xyz=True, tick_styles=directional
-            )
-            if (
-                ticks
-                and settings.get("format") == "degrees_minutes"
-                and settings.get("hidden_z")
-                and not settings.get("independent_edges")
-                and corners == dict.fromkeys("xyz", 0x4000D8)
-            ):
-                ticks["labels"] = "degrees_minutes"
-                view.update(base_xy_axes=True, spatial_ticks=ticks)
-        except opju.OriginFormatError:
-            pass  # Keep the mesh and its camera when the axis formatter is unknown.
+        # A record that cannot be read must refuse the page: the axes would vanish.
+        _, frames = originspatialtitles.records(b, inherited_edges=("XB", "XT", "YL", "ZF", "ZB"))
+        settings = {}
+        _, tick_size, corners, ticks, _ = originspatialtitles.axis_settings(
+            b, frames, surface=settings, worksheet_xyz=True, tick_styles=directional
+        )
+        if (
+            ticks
+            and settings.get("format") == "degrees_minutes"
+            and settings.get("hidden_z")
+            and not settings.get("independent_edges")
+            and corners == dict.fromkeys("xyz", 0x4000D8)
+        ):
+            ticks["labels"] = "degrees_minutes"
+            view.update(base_xy_axes=True, spatial_ticks=ticks)
     if titles is not None or ordinate is not None or grid is not None:
-        try:
-            scale, grid_record, floor, plane_axes, minor_ticks = {}, {}, {}, {}, {}
-            waterfall = {}
-            fixed = plot_index and native_spatial_ticks and native_floor_axes and not b[123] & 1
-            themes, frames = originspatialtitles.records(
-                b,
-                inherited_edges=("XB", "XT", "YL", "ZF", "ZB")
-                if fixed
-                else ("XB", "YL", "ZF", "ZB")
-                if secondary_z is not None
-                else ("XB", "YL", "ZF")
-                if plot_index or xyz
-                else (),
-            )
-            flags, tick_size, corners, spatial_ticks, plane_titles = (
-                originspatialtitles.axis_settings(
-                    b,
-                    frames,
-                    ordinate=scale,
-                    grid=grid_record if grid is not None else None,
-                    secondary_z=secondary_z,
-                    worksheet_xyz=worksheet_xyz,
-                    plane_axes=plane_axes
-                    if (plot_index or matrix_columns) and b[123] & 1 and native_spatial_ticks
-                    else None,
-                    floor=floor if fixed else None,
-                    waterfall=waterfall
-                    if (native_spatial_ticks or grid is not None) and not (plot_index or xyz)
-                    else None,
-                    minor_ticks=minor_ticks if native_spatial_ticks else None,
-                    tick_styles=directional,
-                )
-            )
-            if scale and ordinate is not None:
-                ordinate.update(scale, tick_size=tick_size)
-        except opju.OriginFormatError:
-            if secondary_z is not None:
-                raise
-            themes = {}  # Other scene versions still import with the axis formatting omission.
+        scale, grid_record, floor, plane_axes, minor_ticks = {}, {}, {}, {}, {}
+        waterfall = {}
+        fixed = plot_index and native_spatial_ticks and native_floor_axes and not b[123] & 1
+        themes, frames = originspatialtitles.records(
+            b,
+            inherited_edges=("XB", "XT", "YL", "ZF", "ZB")
+            if fixed
+            else ("XB", "YL", "ZF", "ZB")
+            if secondary_z is not None
+            else ("XB", "YL", "ZF")
+            if plot_index or xyz
+            else (),
+        )
+        flags, tick_size, corners, spatial_ticks, plane_titles = originspatialtitles.axis_settings(
+            b,
+            frames,
+            ordinate=scale,
+            grid=grid_record if grid is not None else None,
+            secondary_z=secondary_z,
+            worksheet_xyz=worksheet_xyz,
+            plane_axes=plane_axes
+            if (plot_index or matrix_columns) and b[123] & 1 and native_spatial_ticks
+            else None,
+            floor=floor if fixed else None,
+            waterfall=waterfall
+            if (native_spatial_ticks or grid is not None) and not (plot_index or xyz)
+            else None,
+            minor_ticks=minor_ticks if native_spatial_ticks else None,
+            tick_styles=directional,
+        )
+        if scale and ordinate is not None:
+            ordinate.update(scale, tick_size=tick_size)
         if grid_record and not (plot_index or xyz):
             # Each plane owns an enable bit and a separate suppress-grid bit.
             # Sections from the plane table keep their own depth and draw order.

@@ -399,6 +399,8 @@ export interface ConfirmRequest {
   confirmLabel?: UiMessage
   cancelLabel?: UiMessage
   danger?: boolean
+  /** 正文下面另起一段的次要文字（如后端的英文原因） */
+  note?: UiMessage
   resolve: (ok: boolean) => void
 }
 

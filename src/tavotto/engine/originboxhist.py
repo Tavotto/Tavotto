@@ -6,7 +6,7 @@ import struct
 from . import boxstats, opju, originbox, originboxstorage, origintext
 
 
-def add_layer(raw, curves, locations, stop, data, use, add, remember, layout):
+def add_layer(raw, curves, locations, stop, data, use, add, remember, layout, *, check_bins):
     if len(curves) != 1:
         raise opju.OriginFormatError("Unresolved placement of multiple marginal histograms")
     ((header, xkey, key, first, last),) = curves
@@ -33,6 +33,7 @@ def add_layer(raw, curves, locations, stop, data, use, add, remember, layout):
         )
     ):
         raise opju.OriginFormatError("Marginal box differs from the source observations")
+    check_bins(result.histogram, values)
     low, high, step, bins = struct.unpack_from("<3dI", result.histogram)
     if not math.isclose(high - low, bins * step):
         raise opju.OriginFormatError("Unknown marginal histogram spacing")
@@ -96,6 +97,7 @@ def add_layer(raw, curves, locations, stop, data, use, add, remember, layout):
     remember("series:" + histogram, "edgecolor", record, 210, "shared_color")
     remember("series:" + histogram, "linewidth", record, 208, "shared_points")
     if layout is not None:
+        result.fixed_bins = True
         layout.setdefault("box_histograms", []).append((sample, result))
         layout.setdefault("box_summaries", {})[result.frame] = (sample, None)
     fontsize = opju.uint16(header, 122) or origintext.INHERITED_SIZE_PT

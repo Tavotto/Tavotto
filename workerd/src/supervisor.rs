@@ -118,12 +118,12 @@ impl Supervisor {
             "close_session" => self.close_session(&req),
             "cancel" => Some(self.cancel(&req)),
             "shutdown" => Some(self.shutdown(&req)),
-            "ping" => self.enqueue_worker(&req, "ping", false),
-            other => match worker_cmd(other) {
-                Some((cmd, mergeable)) => self.enqueue_worker(&req, cmd, mergeable),
+            "ping" => self.enqueue_worker(req, "ping", false),
+            _ => match worker_cmd(req.op.as_str()) {
+                Some((cmd, mergeable)) => self.enqueue_worker(req, cmd, mergeable),
                 None => Some(Response::err(
-                    Some(req.request_id.clone()),
-                    ProtoError::new(CODE_UNKNOWN_OP, false, format!("未知操作: {other}")),
+                    Some(req.request_id),
+                    ProtoError::new(CODE_UNKNOWN_OP, false, format!("未知操作: {}", req.op)),
                 )),
             },
         }
@@ -366,13 +366,13 @@ impl Supervisor {
 
     fn enqueue_worker(
         &mut self,
-        req: &Request,
+        req: Request,
         cmd: &'static str,
         mergeable: bool,
     ) -> Option<Response> {
-        let Some(sid) = req.session_id.clone() else {
+        let Some(sid) = req.session_id else {
             return Some(Response::err(
-                Some(req.request_id.clone()),
+                Some(req.request_id),
                 ProtoError::new(
                     CODE_BAD_REQUEST,
                     false,
@@ -382,7 +382,7 @@ impl Supervisor {
         };
         let Some(session) = self.sessions.get(&sid).cloned() else {
             return Some(Response::err(
-                Some(req.request_id.clone()),
+                Some(req.request_id),
                 ProtoError::new(
                     CODE_UNKNOWN_SESSION,
                     true,
@@ -395,11 +395,13 @@ impl Supervisor {
         } else {
             None
         };
+        let request_id = req.request_id.clone();
+        // 按值移入 payload 与 stem，避免每次入队深克隆请求载荷。
         let job = Job {
-            client_request_id: req.request_id.clone(),
+            client_request_id: req.request_id,
             kind: JobKind::Worker { cmd, merge_key },
-            stem: req.stem.clone(),
-            payload: req.payload.clone(),
+            stem: req.stem,
+            payload: req.payload,
             timeout: Duration::from_millis(if req.timeout_ms > 0 {
                 req.timeout_ms
             } else {
@@ -411,8 +413,7 @@ impl Supervisor {
         match session.enqueue(job) {
             Ok(()) => None,
             Err(error) => Some(
-                Response::err(Some(req.request_id.clone()), error)
-                    .with_session(&sid, session.generation()),
+                Response::err(Some(request_id), error).with_session(&sid, session.generation()),
             ),
         }
     }

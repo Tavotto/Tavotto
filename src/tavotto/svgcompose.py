@@ -15,7 +15,6 @@ worker 脚手架的片段。组合规则（SG01 实验三的契约）：
 from __future__ import annotations
 
 import copy
-import hashlib
 import json
 import math
 import re
@@ -27,6 +26,7 @@ SVG_NS = "http://www.w3.org/2000/svg"
 NS = {"s": SVG_NS}
 _NATIVE_VIEWPORT_PT_ATTR = "data-tavotto-native-viewport-pt"
 _NATIVE_TARGETS_ATTR = "data-tavotto-svg-targets"
+_URL_REF_RE = re.compile(r"url\(#([^)]+)\)")
 
 # 序列化的前缀注册（缺省时 ElementTree 会写成 ns0:/ns1:，浏览器能吃但难看且
 # 与原场景字节形态漂移）。matplotlib 场景还会带 dc/rdf/creativecommons/xlink。
@@ -54,7 +54,7 @@ def _suffix_ids(el: ET.Element, suffix: str) -> None:
             e.attrib["id"] = e.attrib["id"] + suffix
         for k, v in list(e.attrib.items()):
             if "url(#" in v:
-                e.attrib[k] = re.sub(r"url\(#([^)]+)\)", lambda m: f"url(#{m.group(1)}{suffix})", v)
+                e.attrib[k] = _URL_REF_RE.sub(lambda m: f"url(#{m.group(1)}{suffix})", v)
             elif k.endswith("href") and v.startswith("#"):
                 e.attrib[k] = "#" + v[1:] + suffix
 
@@ -68,15 +68,47 @@ def _owned_roots(node: ET.Element, ids: set[str]):
         yield from _owned_roots(child, ids)
 
 
-def _parent_of(root: ET.Element, node: ET.Element) -> ET.Element:
+def _index_subtree_parents(
+    parent_map: dict[ET.Element, ET.Element],
+    parent: ET.Element,
+    child: ET.Element,
+) -> None:
+    """新挂入子树时补录父指针，保持 parent_map 与 DOM 同步。"""
+    parent_map[child] = parent
+    for node in child.iter():
+        for sub in node:
+            parent_map[sub] = node
+
+
+def _drop_subtree_parents(
+    parent_map: dict[ET.Element, ET.Element],
+    node: ET.Element,
+) -> None:
+    """移除子树时清理其父指针，避免悬空项干扰后续查询。"""
+    for sub in node.iter():
+        parent_map.pop(sub, None)
+
+
+def _parent_of(
+    root: ET.Element,
+    node: ET.Element,
+    parent_map: dict[ET.Element, ET.Element] | None = None,
+) -> ET.Element:
+    if parent_map is not None:
+        return parent_map[node]
     return next(p for p in root.iter() if any(c is node for c in p))
 
 
-def _ancestors(root: ET.Element, node: ET.Element):
-    """node 的祖先链（ElementTree 无父指针，按身份查找）。"""
+def _ancestors(
+    root: ET.Element,
+    node: ET.Element,
+    parent_map: dict[ET.Element, ET.Element] | None = None,
+):
+    """node 的祖先链（ElementTree 无父指针，优先查父指针表）。"""
+    parents = parent_map if parent_map is not None else {c: p for p in root.iter() for c in p}
     child = node
     while True:
-        parent = next((p for p in root.iter() if any(c is child for c in p)), None)
+        parent = parents.get(child)
         if parent is None:
             return
         yield parent
@@ -113,23 +145,67 @@ def _refs_of(e: ET.Element) -> set[str]:
     for k, v in e.attrib.items():
         if k.endswith("href") and v.startswith("#"):
             refs.add(v[1:])
-        else:
-            m = re.search(r"url\(#([^)]+)\)", v)
+        elif "url(#" in v:
+            m = _URL_REF_RE.search(v)
             if m:
                 refs.add(m.group(1))
     return refs
 
 
-def _hoist_external_defs(root, target, root_defs):
+def _count_refs(root: ET.Element) -> Counter[str]:
+    """统计整棵树内每个引用目标被多少个节点引用（按节点去重计数）。"""
+    counts: Counter[str] = Counter()
+    for node in root.iter():
+        for ref in _refs_of(node):
+            counts[ref] += 1
+    return counts
+
+
+def _adjust_refs(ref_counts: Counter[str], subtree: ET.Element, delta: int) -> None:
+    """DOM 增删子树时增量维护引用计数，避免多次整树扫描。"""
+    for node in subtree.iter():
+        for ref in _refs_of(node):
+            ref_counts[ref] += delta
+
+
+def _has_id_defs(target: ET.Element) -> bool:
+    return any(child.get("id") for defs in target.iter(f"{{{SVG_NS}}}defs") for child in defs)
+
+
+def _hoist_external_defs(
+    root,
+    target,
+    root_defs,
+    *,
+    ref_counts: Counter[str] | None = None,
+    parent_map: dict[ET.Element, ET.Element] | None = None,
+):
     """Preserve definitions used outside the subtree being replaced."""
     definitions = [
         child for defs in target.iter(f"{{{SVG_NS}}}defs") for child in defs if child.get("id")
     ]
     if not definitions:
         return
-    inside = set(target.iter())
-    outside = {ref for node in root.iter() if node not in inside for ref in _refs_of(node)}
-    root_defs.extend(copy.deepcopy(child) for child in definitions if child.get("id") in outside)
+    if ref_counts is None:
+        inside = set(target.iter())
+        outside = {ref for node in root.iter() if node not in inside for ref in _refs_of(node)}
+        hoisted = [copy.deepcopy(child) for child in definitions if child.get("id") in outside]
+    else:
+        inside_counts = _count_refs(target)
+        hoisted = [
+            copy.deepcopy(child)
+            for child in definitions
+            if ref_counts[child.get("id")] > inside_counts[child.get("id")]
+        ]
+    if not hoisted:
+        return
+    root_defs.extend(hoisted)
+    if ref_counts is not None:
+        for child in hoisted:
+            _adjust_refs(ref_counts, child, 1)
+    if parent_map is not None:
+        for child in hoisted:
+            _index_subtree_parents(parent_map, root_defs, child)
 
 
 def compose_scene(
@@ -153,34 +229,42 @@ def compose_scene(
     - 被外部引用的 defs 先上提到根 defs；片段根级 defs 随迁并加后缀隔离。
     """
     from tavotto.rendercore.svgcheck import parse_svg, strip_matplotlib_doctype
-    from tavotto.svgcoord import parse_transform
+    from tavotto.svgcoord import (
+        build_parent_map,
+        compose as sc_compose,
+        invert as sc_invert,
+        matrix_attr,
+        parse_transform,
+    )
     from tavotto.svgscene import build_node_index
 
     if isinstance(scene_bytes, str):
         scene_bytes = scene_bytes.encode("utf-8")
     if isinstance(fragment_bytes, str):
         fragment_bytes = fragment_bytes.encode("utf-8")
-    scene = parse_svg(strip_matplotlib_doctype(scene_bytes))
+    edited = parse_svg(strip_matplotlib_doctype(scene_bytes))
     frag_root = parse_svg(strip_matplotlib_doctype(fragment_bytes))
-    edited = copy.deepcopy(scene)
 
     model_series = {f"series:{sr['id']}": sr for sr in (model or {}).get("series", [])}
-    axes_nodes_by_id = {}
-    for ax in model["axes"]:
-        node = _find_by_id(frag_root, "tv-axes-" + ax["id"])
-        if node is None:
-            raise ComposeError("compose_fragment_invalid", "fragment has no role-marked axes")
-        axes_nodes_by_id[ax["id"]] = node
-
+    frag_axes: dict[str, ET.Element] = {}
     frag_series: dict[str, list[ET.Element]] = {}
     frag_colorbar: dict[str, ET.Element] = {}
     for el in frag_root.iter():
         eid = el.get("id") or ""
-        if eid.startswith("tv-series-"):
+        if eid.startswith("tv-axes-"):
+            frag_axes.setdefault(eid[len("tv-axes-") :], el)
+        elif eid.startswith("tv-series-"):
             sid = eid[len("tv-series-") :].split("-")[0]
             frag_series.setdefault(sid, []).append(el)
         elif eid.startswith("tv-colorbar-"):
             frag_colorbar.setdefault(eid[len("tv-colorbar-") :], el)
+
+    axes_nodes_by_id = {}
+    for ax in model["axes"]:
+        node = frag_axes.get(ax["id"])
+        if node is None:
+            raise ComposeError("compose_fragment_invalid", "fragment has no role-marked axes")
+        axes_nodes_by_id[ax["id"]] = node
 
     def _is_role_subtree(el: ET.Element) -> bool:
         """子树内含任何 tv-series/tv-colorbar 成员（无 id 的裁剪组也算）。"""
@@ -189,19 +273,44 @@ def compose_scene(
         )
 
     node_index = build_node_index(edited)
+    parent_map = build_parent_map(edited)
     root_defs = edited.find("s:defs", NS)
     if root_defs is None:
         root_defs = ET.SubElement(edited, f"{{{SVG_NS}}}defs")
+        parent_map[root_defs] = edited
+
+    hoist_refs: Counter[str] | None = None
 
     def hoist_external_defs(target: ET.Element) -> None:
         """被「区域外」引用的 defs 上提到根 defs（图例引用系列组 marker 等）。"""
-        _hoist_external_defs(edited, target, root_defs)
+        nonlocal hoist_refs
+        if hoist_refs is None:
+            if not _has_id_defs(target):
+                return
+            hoist_refs = _count_refs(edited)
+        _hoist_external_defs(
+            edited, target, root_defs, ref_counts=hoist_refs, parent_map=parent_map
+        )
 
-    def resolve_target(node_id: str) -> tuple[ET.Element, list, int]:
+    def replace_child(par: ET.Element, idx: int, old: ET.Element, new: ET.Element) -> None:
+        par[idx] = new
+        _drop_subtree_parents(parent_map, old)
+        _index_subtree_parents(parent_map, par, new)
+        if hoist_refs is not None:
+            _adjust_refs(hoist_refs, old, -1)
+            _adjust_refs(hoist_refs, new, 1)
+
+    def remove_child(par: ET.Element, old: ET.Element) -> None:
+        par.remove(old)
+        _drop_subtree_parents(parent_map, old)
+        if hoist_refs is not None:
+            _adjust_refs(hoist_refs, old, -1)
+
+    def resolve_target(node_id: str) -> tuple[ET.Element, ET.Element, int]:
         target = node_index.get(node_id)
         if target is None:
             raise ComposeError("compose_node_missing", f"bound node {node_id!r} not in scene")
-        par = _parent_of(edited, target)
+        par = _parent_of(edited, target, parent_map)
         return target, par, list(par).index(target)
 
     def parent_space_transform(target: ET.Element) -> str | None:
@@ -211,13 +320,11 @@ def compose_scene(
         该处的祖先变换 A 会再作用一次；wrapper 需带 T = A⁻¹ ∘ Translate(origin)，
         使 A · T · C = origin + C（与未受父变换时一致）。
         """
-        from tavotto.svgcoord import compose as sc_compose, invert as sc_invert
-
         chain: list[ET.Element] = []
         node: ET.Element | None = target
         while node is not None and node is not edited:
             chain.append(node)
-            node = _parent_of(edited, node)
+            node = _parent_of(edited, node, parent_map)
         if chain and chain[-1] is not edited:
             chain.append(edited)
         m = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
@@ -237,8 +344,6 @@ def compose_scene(
             return None
         if t == (1.0, 0.0, 0.0, 1.0, 0.0, 0.0):
             return None
-        from tavotto.svgcoord import matrix_attr
-
         return matrix_attr(t)
 
     suffix = "__c1"
@@ -265,10 +370,10 @@ def compose_scene(
                     )
                 frag_sub = copy.deepcopy(cbar)
                 _suffix_ids(frag_sub, suffix)
-                par[idx] = frag_sub
+                replace_child(par, idx, target, frag_sub)
                 consumed_axes_nodes.add(entry["node"])
                 continue
-            ancestor_ids = {a.get("id", "") for a in _ancestors(edited, target)}
+            ancestor_ids = {a.get("id", "") for a in _ancestors(edited, target, parent_map)}
             if not any(a.startswith("legend_") for a in ancestor_ids):
                 raise ComposeError(
                     "compose_node_role_unknown",
@@ -295,7 +400,7 @@ def compose_scene(
             piece = copy.deepcopy(member)
             _suffix_ids(piece, suffix)
             wrapper.append(piece)
-        par[idx] = wrapper
+        replace_child(par, idx, target, wrapper)
         series_wrappers[wrapper] = series_def["axes"]
 
     # 轴区域节点：色条区域由片段新色条整体接管，其余退役；片段轴家具插到第一个系列位
@@ -322,18 +427,25 @@ def compose_scene(
                 wrapper = ET.Element(f"{{{SVG_NS}}}g", {"transform": cbar_t})
                 wrapper.append(frag_sub)
                 frag_sub = wrapper
-            par[idx] = frag_sub
+            replace_child(par, idx, target, frag_sub)
             continue
         hoist_external_defs(target)
-        par.remove(target)
+        remove_child(par, target)
         retired_axes[axes_nodes[node_id]] = None
+    first_anchor_by_axes: dict[str, ET.Element] = {}
+    if retired_axes:
+        # 一次遍历确定每个退役轴最早绘制的系列包装组作为锚点。
+        for el in edited.iter():
+            ax_id = series_wrappers.get(el)
+            if ax_id is not None and ax_id not in first_anchor_by_axes:
+                first_anchor_by_axes[ax_id] = el
     for axes_id in retired_axes:
         # 删除旧轴会改变所有后续序号；以最终树里最早绘制的系列对象为锚点，
         # 而不是复用删除前的下标或依赖绑定列表的排列。
-        anchor = next((el for el in edited.iter() if series_wrappers.get(el) == axes_id), None)
+        anchor = first_anchor_by_axes.get(axes_id)
         if anchor is None:
             raise ComposeError("compose_fragment_invalid", "axis regions contain the series")
-        insert_parent = _parent_of(edited, anchor)
+        insert_parent = _parent_of(edited, anchor, parent_map)
         insert_index = list(insert_parent).index(anchor)
         furniture_group = ET.Element(f"{{{SVG_NS}}}g", {"data-tavotto": f"axes:{axes_id}"})
         furniture_t = parent_space_transform(anchor)
@@ -346,6 +458,7 @@ def compose_scene(
             _suffix_ids(piece, suffix)
             furniture_group.append(piece)
         insert_parent.insert(insert_index, furniture_group)
+        _index_subtree_parents(parent_map, insert_parent, furniture_group)
 
     # 片段根级 defs 随迁（clipPath 等，含系列/轴家具的引用目标）
     for sc_defs in frag_root.findall("s:defs", NS):
@@ -369,12 +482,20 @@ def _intersection(a, b):
     ]
 
 
-def _native_context(root, parent, resolver, size):
+def _native_context(
+    root,
+    parent,
+    resolver,
+    size,
+    *,
+    parent_map: dict[ET.Element, ET.Element] | None = None,
+    id_map: dict[str, ET.Element] | None = None,
+):
     """只消费现有 SVGIR 样式/clip 与 svgcoord CTM，不重测原生文字或路径。"""
     from tavotto.rendercore import ir, svgir
     from tavotto.svgcoord import apply, compose, node_matrix
 
-    chain = [parent, *_ancestors(root, parent)]
+    chain = [parent, *_ancestors(root, parent, parent_map)]
     # Keep the actual ancestor mask independent of the page boundary. A mask
     # can crop one side while a label still runs off the page on another.
     opacity, clip, limits = 1.0, None, []
@@ -398,7 +519,10 @@ def _native_context(root, parent, resolver, size):
         if not isinstance(path, ir.Path):
             limits.append("native_clip_union")
             continue
-        matrix = compose(node_matrix(root, owner.get("id")), resolver.root_map)
+        matrix = compose(
+            node_matrix(root, owner.get("id"), parent_map=parent_map, id_map=id_map),
+            resolver.root_map,
+        )
         vertices = [
             tuple(round(v, 9) for v in apply(matrix, *seg[1:]))
             for seg in path.segments
@@ -803,12 +927,12 @@ def compose_native_scene(
     from tavotto.rendercore.svgcheck import parse_svg, strip_matplotlib_doctype
     from tavotto.svgcoord import compose, invert, matrix_attr, node_matrix, viewbox_to_pt
     from tavotto.svgisolation import isolate_svg
-    from tavotto.svgscene import build_node_index, scene_inventory
+    from tavotto.svgscene import build_node_index, parse_scene
 
     chartmodel.validate_model(model)
     chartmodel.validate_binding(binding, model)
-    inventory = scene_inventory(source_svg)
-    scene = parse_svg(strip_matplotlib_doctype(source_svg))
+    # 单次经 svgcheck 校验并解析 source_svg，复用同一 DOM 树与元信息。
+    scene, inventory = parse_scene(source_svg)
     source_index = build_node_index(scene)
     chartmodel.verify_scene(binding, inventory["scene_digest"], set(source_index))
     coords = scaffold.get("coordinates", {})
@@ -925,7 +1049,14 @@ def compose_native_scene(
         raise ComposeError("compose_fragment_invalid", "root is not a replaceable region")
     # Anonymous parents also need a stable temporary CTM handle. No original
     # binding key is recomputed after this point.
-    source_ids = {e.get("id") for e in scene.iter() if e.get("id")}
+    source_ids: set[str] = set()
+    scene_id_map: dict[str, ET.Element] = {}
+    for e in scene.iter():
+        eid = e.get("id")
+        if eid:
+            source_ids.add(eid)
+        if eid is not None and eid not in scene_id_map:
+            scene_id_map[eid] = e
     for index, node in enumerate(scene.iter()):
         if node.get("id") is None:
             value = f"tvctx_{index}"
@@ -933,6 +1064,7 @@ def compose_native_scene(
                 value += "_"
             node.set("id", value)
             source_ids.add(value)
+            scene_id_map[value] = node
     resolver = svgir._Translator(scene, *size, None, None)
     # 只读 manifest 内那一份（#1919）：产物顶层不再复制 render_frame。
     render_frame = (scaffold.get("manifest") or {}).get("render_frame")
@@ -949,10 +1081,17 @@ def compose_native_scene(
     for entry, target in targets:
         parent = parents[target]
         if parent not in contexts:
-            alpha, clip, limits = _native_context(scene, parent, resolver, size)
+            alpha, clip, limits = _native_context(
+                scene, parent, resolver, size, parent_map=parents, id_map=scene_id_map
+            )
             if render_frame is not None and clip is not None:
                 clip = chartframe.source_fraction_rect(render_frame, clip)
-            transform = compose(invert(mapping), invert(node_matrix(scene, parent.get("id"))))
+            transform = compose(
+                invert(mapping),
+                invert(
+                    node_matrix(scene, parent.get("id"), parent_map=parents, id_map=scene_id_map)
+                ),
+            )
             contexts[parent] = alpha, clip, limits, transform
         alpha, clip, limits, transform = contexts[parent]
         placements.append(
@@ -991,7 +1130,7 @@ def compose_native_scene(
             else:
                 auxiliary_roles.append(auxiliary_role)
 
-    digest = hashlib.sha256(source_svg).hexdigest()[:12]
+    digest = inventory["scene_digest"][:12]
     class_names = {
         c
         for root in (scene, fragment)
@@ -1002,7 +1141,7 @@ def compose_native_scene(
     while True:
         prefix = f"tvsrc_{digest}_{serial}_"
         source_class, native_class = prefix + "source", prefix + "native"
-        if not ({prefix + value for value in source_ids} & fragment_by_id.keys()) and not (
+        if not any((prefix + value) in fragment_by_id for value in source_ids) and not (
             {source_class, native_class} & class_names
         ):
             break
@@ -1022,8 +1161,12 @@ def compose_native_scene(
     for defs in fragment.findall("s:defs", NS):
         for child in defs:
             root_defs.append(copy.deepcopy(child))
+    hoist_refs: Counter[str] | None = None
     for _, target in targets:
-        _hoist_external_defs(scene, target, root_defs)
+        if hoist_refs is None and _has_id_defs(target):
+            hoist_refs = _count_refs(scene)
+        if hoist_refs is not None:
+            _hoist_external_defs(scene, target, root_defs, ref_counts=hoist_refs)
     if any(roles[role]["primary_gid"] not in fragment_by_id for role in axes_roles):
         raise ComposeError("compose_fragment_invalid", "native axes missing")
     reset = ";".join(
@@ -1120,11 +1263,15 @@ def compose_native_scene(
                 for value in [info["primary_gid"], *info["svg_ids"]]
             }
             for parent in list(root.iter()):
-                for child in list(parent):
-                    if child.get("id") in other:
-                        parent.remove(child)
+                kept = [child for child in parent if child.get("id") not in other]
+                if len(kept) != len(parent):
+                    parent[:] = kept
             return root
 
+        # 收集每个被替换目标的新节点后按父节点单次重写子列表，避免 O(k^2) 的 index/remove/insert。
+        replacements: dict[ET.Element, ET.Element | None] = {}
+        affected_parents: list[ET.Element] = []
+        seen_parents: set[ET.Element] = set()
         for (entry, target), placement in zip(targets, placements):
             role = entry["object"]
             nodes = []
@@ -1150,13 +1297,24 @@ def compose_native_scene(
                 if axes is not None:
                     nodes.append(axes)
                 inserted_roles.add(role)
+            wrapper = payload(nodes, placement["fragment_to_parent"]) if nodes else None
+            replacements[target] = wrapper
             parent = parents[target]
-            index = list(parent).index(target)
-            parent.remove(target)
-            if nodes:
-                wrapper = payload(nodes, placement["fragment_to_parent"])
-                parent.insert(index, wrapper)
+            if wrapper is not None:
                 slots[role] = parent, wrapper
+            if parent not in seen_parents:
+                seen_parents.add(parent)
+                affected_parents.append(parent)
+        for parent in affected_parents:
+            new_children = []
+            for child in parent:
+                if child in replacements:
+                    rep = replacements[child]
+                    if rep is not None:
+                        new_children.append(rep)
+                else:
+                    new_children.append(child)
+            parent[:] = new_children
         if moved and not _restack(slots, moved, native_sequence):
             limitations.append("native_zorder_source_slots_conflict")
 

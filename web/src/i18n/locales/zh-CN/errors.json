@@ -34,7 +34,17 @@
     "redrawnAuto": "已使用脚本重新生成此图，字体已符合出版要求。",
     "undoRedraw": "撤销"
   },
+  "originRefusal": {
+    "resettable": "这份 Origin 工程暂时无法打开。在 Origin 中将{{items}}恢复为默认后，可再次尝试。",
+    "pair": "{{first}}、{{second}}",
+    "remedy": "在 Origin 中将{{items}}恢复为默认后，可再次尝试。"
+  },
   "backend": {
+    "origin_heatmap_labels": "热图的数据标签",
+    "origin_heatmap_transparency": "热图的透明度",
+    "origin_image_transparency": "图像图的透明度",
+    "origin_key_frame": "图例的边框",
+    "origin_legend_entry": "图例",
     "render_stopped": "这张图的构建已停止。",
     "chart_engine_unavailable": "计算图表的渲染引擎正忙，请稍后重试。",
     "chart_engine_mismatch": "当前绘图环境与计算图表要求不一致。请使用匹配的绘图环境后重试。",
@@ -494,7 +504,7 @@
     "origin_copy_title_layout": "部分设置只能近似保存，请先预览。",
     "origin_import_source_invalid": "这份 Origin 工程的原件引用无效。",
     "origin_import_source_unavailable": "当前工作区中找不到对应的 Origin 工程原件。",
-    "origin_import_unsupported": "这份 Origin 工程暂时无法完整读入。{{detail}}",
+    "origin_import_unsupported": "这份 Origin 工程中有暂不支持的设置，未能打开。原文件没有改动。",
     "asset_import_empty": "文件是空的。",
     "asset_import_not_writable": "项目文件夹不允许写入。",
     "asset_import_disk_full": "磁盘空间不够了。",

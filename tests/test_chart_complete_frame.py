@@ -245,3 +245,59 @@ def test_real_source_css_percentage_opacity_and_source_clip(provider, tmp_path):
     assert difference is not None and difference[2] <= -left * 4, difference
     # viewport 内的原 source/原生像素逐位不变，包括直接子 CSS、百分比
     # 尺寸、opacity 与两个 use 的颜色。
+
+
+def test_envelope_protects_nested_siblings_with_exact_parent_clip():
+    """envelope 对多级变换父节点下的源兄弟节点保持顺序、精准逆变换与不包裹原生节点。"""
+    from tavotto import chartframecompose
+
+    raw = (
+        b'<svg xmlns="http://www.w3.org/2000/svg" id="root" width="100pt" height="100pt" viewBox="0 0 100 100">'
+        b'<g id="outer" transform="translate(10, 20) rotate(15, 50, 50)">'
+        b'<rect id="s_a" x="0" y="0" width="5" height="5"/>'
+        b'<g id="inner" transform="scale(2, 2)">'
+        b'<rect id="s_b1" x="1" y="1" width="3" height="3"/>'
+        b'<g id="native_slot" data-tavotto-native-viewport-pt="100 100"><path d="M0 0L10 10"/></g>'
+        b'<rect id="s_b2" x="2" y="2" width="3" height="3"/>'
+        b"</g>"
+        b'<rect id="s_c" x="4" y="4" width="5" height="5"/>'
+        b"</g></svg>"
+    )
+    scene = ET.fromstring(raw)
+    source_nodes = {n for n in scene.iter() if n.get("id") != "native_slot"}
+    frame = chartframe.from_ink([100.0, 100.0], [-0.1, -0.05, 1.05, 1.1])
+    outer_svg = chartframecompose.envelope(
+        scene,
+        source_nodes,
+        frame,
+        source_size=[100.0, 100.0],
+        source_mapping=(1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
+        source_view_box=[0.0, 0.0, 100.0, 100.0],
+    )
+    clip_paths = {
+        cp.get("id"): cp.find(NS + "path").get("d") for cp in outer_svg.iter(NS + "clipPath")
+    }
+    outer_g = next(n for n in outer_svg.iter() if n.get("id") == "outer")
+    # outer 含 3 个子项：[wrap(s_a), inner(未被包裹), wrap(s_c)]，顺序严格不变
+    assert len(outer_g) == 3
+    assert outer_g[0][0].get("id") == "s_a"
+    assert outer_g[1].get("id") == "inner"
+    assert outer_g[2][0].get("id") == "s_c"
+    clip_a = outer_g[0].get("clip-path")[len("url(#") : -1]
+    clip_c = outer_g[2].get("clip-path")[len("url(#") : -1]
+    assert clip_a != clip_c
+    assert clip_paths[clip_a] == clip_paths[clip_c]
+
+    inner_g = outer_g[1]
+    # inner 含 3 个子项：[wrap(s_b1), native_slot(未被包裹且更新了 marker), wrap(s_b2)]
+    assert len(inner_g) == 3
+    assert inner_g[0][0].get("id") == "s_b1"
+    assert inner_g[1].get("id") == "native_slot"
+    assert inner_g[1].get(chartframe.MARKER) == " ".join(map(str, frame["rect_pt"]))
+    assert inner_g[2][0].get("id") == "s_b2"
+    clip_b1 = inner_g[0].get("clip-path")[len("url(#") : -1]
+    clip_b2 = inner_g[2].get("clip-path")[len("url(#") : -1]
+    assert clip_b1 != clip_b2
+    assert clip_paths[clip_b1] == clip_paths[clip_b2]
+    # inner 多了 scale(2, 2)，其局部视口裁剪路径必然不同于 outer 的局部路径
+    assert clip_paths[clip_b1] != clip_paths[clip_a]

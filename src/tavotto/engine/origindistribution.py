@@ -8,7 +8,19 @@ from . import opju, originbox, originboxstorage, origingroupstyle
 
 
 def add_layer(
-    raw, curves, locations, stop, data, use, add, remember, layout, opacity_steps, linestyles
+    raw,
+    curves,
+    locations,
+    stop,
+    data,
+    use,
+    add,
+    remember,
+    layout,
+    opacity_steps,
+    linestyles,
+    *,
+    check_bins,
 ):
     if any(r[76] != 219 or x is not None for r, x, *_ in curves):
         raise opju.OriginFormatError("Unsupported mixed histogram group")
@@ -45,6 +57,7 @@ def add_layer(
         ):
             raise opju.OriginFormatError("Stored normal curve differs from worksheet observations")
         result.check_profile_bins(values, density=True)
+        check_bins(result.histogram, values)
         low, _, step, _ = struct.unpack_from("<3dI", result.histogram)
         # Density depends on the bin grid, even after the native cache grows at either end.
         spec = dict(start=low % step, step=step)
@@ -66,5 +79,6 @@ def add_layer(
         remember("series:" + pen, "color", locations[0], 362, "shared_color")
         remember("series:" + pen, "linewidth", locations[0], 21, "shared_points")
         if layout is not None:
+            result.fixed_bins = True
             layout.setdefault("box_histograms", []).append((sample, result))
             layout.setdefault("box_summaries", {})[result.frame] = (sample, None)

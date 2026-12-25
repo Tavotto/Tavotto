@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { perfCount } from '@/perf/core'
 import { useTranslation } from 'react-i18next'
@@ -194,6 +194,8 @@ function Toast({
     [timer],
   )
   const error = tone === 'error'
+  // 带第二行的错误提示（「怎么做」必须读得全）：两行都折行不截断，四个操作同一条中线，窄窗口整组落到下一行
+  const tall = error && !plain && typeof subline === 'string'
   return (
     <div
       {...rest}
@@ -218,14 +220,33 @@ function Toast({
         'pointer-events-auto relative flex min-h-9 min-w-0 max-w-[min(560px,100%)] items-center gap-2 rounded-full py-1 pl-3.5 text-sm text-ink shadow-pop',
         // 右侧留白按最后一件算，看上去与左边的 14 相等：文字 14；× 的图形在 20 的钮里已缩进 4；动作钮自带内边距
         onClose ? 'pr-2.5' : action ? 'pr-1' : 'pr-3.5',
+        tall && 'max-w-[min(640px,100%)] flex-wrap justify-end gap-y-0.5 rounded-panel py-2',
         'toast-stack',
         // 画布浮层玻璃（宪法第二十二节）；错误 toast 常驻到用户关掉、要完整读完，保持实底
         error ? 'bg-surface' : 'glass-chrome',
         'data-[state=open]:animate-rise-in data-[state=closed]:animate-rise-out',
       )}
     >
-      <span className="flex shrink-0">{icon}</span>
-      {error && !plain ? (
+      {tall ? (
+        <div className="flex min-w-0 flex-1 basis-72 items-center gap-2">
+          <span className="flex shrink-0">{icon}</span>
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5 [overflow-wrap:anywhere]">
+            {/* 全角引号自带半个字的左侧空白：往外挪半格，两行的笔画才对齐（WebKit 没有 text-spacing-trim） */}
+            <SwapText
+              className={cn('min-w-0 text-balance [text-spacing-trim:space-all]', text.startsWith('「') && '[text-indent:-0.5em]')}
+              text={text}
+            />
+            <span data-toast-subline="" className="min-w-0 text-balance text-xs leading-4 text-ink-2">
+              <Sentences text={subline} />
+            </span>
+          </div>
+        </div>
+      ) : (
+        <span className="flex shrink-0">{icon}</span>
+      )}
+      {tall ? (
+        <CopyDetailsButton text={`${text}\n${subline}`} copyDetail={copyDetail} />
+      ) : error && !plain ? (
         <ErrorBody text={text} copyDetail={copyDetail} />
       ) : (
         /* 同一条 toast 换文字时原位换（旧字退、新字进），不硬切 */
@@ -279,6 +300,28 @@ function Toast({
 
 /** 错误 toast 的正文（胶囊里的一行）：只有原因那一句，不加前缀（红色图标已经说了「没成」）；放不下才截断，全文在 title 与「复制详情」里 */
 function ErrorBody({ text, copyDetail }: { text: string; copyDetail?: string }) {
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-1.5">
+      {/* 截断落在里层且是块级：行内的 span 上 overflow / text-overflow 不生效，长路径会穿到按钮底下（Codex #995） */}
+      <SwapText className="min-w-0 flex-1" textClassName="block truncate text-ink-2" text={text} title={text} />
+      <CopyDetailsButton text={text} copyDetail={copyDetail} />
+    </div>
+  )
+}
+
+/** 按整句换行：一句放得下就不从句中折。单句仍交给外层均衡断行；不用后行断言（旧版 WebKit 不认）。 */
+function Sentences({ text }: { text: string }) {
+  const parts = text.match(/.+?(?:。|[.!?](?=\s|$)|$)\s*/gs)
+  if (!parts || parts.length < 2) return text
+  return parts.map((part, i) => (
+    <Fragment key={i}>
+      <span className="inline-block text-pretty">{part.trimEnd()}</span>
+      {part.slice(part.trimEnd().length)}
+    </Fragment>
+  ))
+}
+
+function CopyDetailsButton({ text, copyDetail }: { text: string; copyDetail?: string }) {
   const { t } = useTranslation('workspace')
   const [copied, setCopied] = useState(false)
   useEffect(() => {
@@ -287,25 +330,21 @@ function ErrorBody({ text, copyDetail }: { text: string; copyDetail?: string }) 
     return () => clearTimeout(id)
   }, [copied])
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-1.5">
-      {/* 截断落在里层且是块级：行内的 span 上 overflow / text-overflow 不生效，长路径会穿到按钮底下（Codex #995） */}
-      <SwapText className="min-w-0 flex-1" textClassName="block truncate text-ink-2" text={text} title={text} />
-      <Button
-        size="icon-xs"
-        aria-label={t(copied ? 'status.copiedDetails' : 'status.copyDetails')}
-        title={t(copied ? 'status.copiedDetails' : 'status.copyDetails')}
-        data-copy-details
-        className="shrink-0 text-ink-3 hover:text-ink"
-        onClick={() => {
-          void navigator.clipboard?.writeText(copyDetail ? `${text}\n${copyDetail}` : text).then(
-            () => setCopied(true),
-            () => {},
-          )
-        }}
-      >
-        {copied ? <Check playIn size={ICON_SIZE.sm} aria-hidden /> : <Copy size={ICON_SIZE.sm} aria-hidden />}
-      </Button>
-    </div>
+    <Button
+      size="icon-xs"
+      aria-label={t(copied ? 'status.copiedDetails' : 'status.copyDetails')}
+      title={t(copied ? 'status.copiedDetails' : 'status.copyDetails')}
+      data-copy-details
+      className="shrink-0 text-ink-3 hover:text-ink"
+      onClick={() => {
+        void navigator.clipboard?.writeText(copyDetail ? `${text}\n${copyDetail}` : text).then(
+          () => setCopied(true),
+          () => {},
+        )
+      }}
+    >
+      {copied ? <Check playIn size={ICON_SIZE.sm} aria-hidden /> : <Copy size={ICON_SIZE.sm} aria-hidden />}
+    </Button>
   )
 }
 
@@ -635,7 +674,7 @@ export function NotificationRail({
       text={fmt(entry.status)}
       copyDetail={entry.detail ?? undefined}
       subline={
-        entry.subline && entry.tone !== 'error'
+        entry.subline
           ? entry.sublinePath
             ? { sentence: (at) => fmt({ ...entry.subline!, values: { ...entry.subline!.values, dir: at } }), path: entry.sublinePath }
             : fmt(entry.subline)
