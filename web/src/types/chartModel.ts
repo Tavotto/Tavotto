@@ -123,7 +123,7 @@ export interface ChartAxes {
   category_column?: string
   y_category_column?: string
   band_end_labels?: {
-    items: { series_end: string; text: string; visible: boolean }[]
+    items: { series_end: string; text: string; visible: boolean; ink_series?: string }[]
     fontsize: number; offset_em: [number, number]; color: string; bold: boolean; white_out: boolean
   }
   spatial_titles?: { axis: 'x' | 'y' | 'z'; sides: [number | 'front' | 'back', number | 'front' | 'back']; text: string; fontsize: number; rotation: number; visible: boolean; offset_em: [number, number]; tick_gap: number; orientation?: 'axis_plane' | 'screen'; tick_fontsize?: number; worksheet_label?: WorksheetCaptionPart; column?: string; header?: 'label' | 'unit' | 'comment' | 'parameter' }[]
@@ -3056,12 +3056,14 @@ export function validateChartModel(model: unknown): ChartVerdict {
     if (!group || !ax.depth_projection?.camera || !keysAllowed(group, contract.BAND_END_LABELS_KEYS)
         || !isFiniteNumber(group.fontsize) || group.fontsize <= 0 || group.fontsize > 512
         || !Array.isArray(group.offset_em) || group.offset_em.length !== 2 || group.offset_em.some(v => !isFiniteNumber(v) || Math.abs(v) > 328)
-        || !isRgb(group.color)
+        || !(group.color === 'auto' || isRgb(group.color))
         || typeof group.bold !== 'boolean' || typeof group.white_out !== 'boolean'
         || !Array.isArray(group.items) || !group.items.length || group.items.length > seriesById.size
         || group.items.some(t => {
           if (!keysAllowed(t, contract.BAND_END_LABEL_KEYS) || typeof t.text !== 'string' || typeof t.visible !== 'boolean') return true
           const source = seriesById.get(t.series_end)
+          if ((group.color === 'auto') !== (t.ink_series !== undefined)) return true
+          if (t.ink_series !== undefined && seriesById.get(t.ink_series)?.kind !== 'line') return true
           return !source?.to_axis_floor || source.axes !== ax.id
         })
         || new Set(group.items.map(t => t.series_end)).size !== group.items.length) return invalid()

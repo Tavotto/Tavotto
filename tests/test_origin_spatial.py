@@ -474,9 +474,11 @@ def test_floor_band_names_follow_the_projected_edge_and_disappear_outside_the_vo
     source, chart, patches, _ = originchart.import_page(raw, ENGINE)
     model = chart["model"]
     group = model["axes"][0]["band_end_labels"]
-    assert group["color"] == "#FF0000" and group["white_out"] and not group["bold"]
+    # Automatic ink: the project stores no label colour, so each name takes its curve's.
+    assert group["color"] == "auto" and group["white_out"] and not group["bold"]
     assert group["items"] == [
-        dict(series_end=f"band{i}", text=chr(65 + i), visible=True) for i in range(1, 21)
+        dict(series_end=f"band{i}", text=chr(65 + i), visible=True, ink_series=f"plot{i}")
+        for i in range(1, 21)
     ]
     view = list(map(float, ET.fromstring(source).get("viewBox").split()))
 

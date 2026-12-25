@@ -233,7 +233,7 @@ DEPTH_TICK_GROUP_KEYS = (*PROJECTED_GRID_KEYS, "z_minor")
 DASH_STYLES_KEYS = ("--", ":", "-.")
 GRID_PEN_KEYS = ("visible", "color", "linestyle", "linewidth")
 BAND_END_LABELS_KEYS = ("items", "fontsize", "offset_em", "color", "bold", "white_out")
-BAND_END_LABEL_KEYS = ("series_end", "text", "visible")
+BAND_END_LABEL_KEYS = ("series_end", "text", "visible", "ink_series")
 GRID_PROJECTION_KEYS = ("faces", "depth", "depth_color", "dash_stroke")
 COLOR_SCALE_KEYS = (
     *PALETTE_KEYS,
