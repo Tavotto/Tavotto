@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { floatGridRow, worksheetCaptionParts, type GridEncoding } from '@/types/chartModel'
@@ -37,11 +37,23 @@ const HEADER_FIELD = {
 // Radix 的选项值不能是空串：色条是可选项，用哨兵值表示「不绑定」
 const NO_COLORBAR = '__none__'
 
+/** 报错落在滚动区底部时可能只露半行：出现新错误就滚到完整可见，直接跳到、不做动画。 */
+function useRevealed(error: object | null): RefObject<HTMLParagraphElement | null> {
+  const ref = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (error) ref.current?.scrollIntoView?.({ block: 'nearest', behavior: 'instant' })
+  }, [error])
+  return ref
+}
+
 export function ChartBindDialog() {
   const { t } = useTranslation(['workspace', 'common'])
   const s = useChartBindStore()
   const ready = chartBindConfirmReady(s)
-  const [confirmError, setConfirmError] = useState<string | null>(null)
+  // 装成对象：同一句话连着报两次也是两个值，第二次照样滚到
+  const [confirmError, setConfirmError] = useState<{ text: string } | null>(null)
+  const errorRef = useRevealed(s.error)
+  const confirmErrorRef = useRevealed(confirmError)
   // 坐标轴两端是兜底默认值、不是从原图读出来的：用户没动过就用浅色显示，免得被当成「已识别」
   const [axesTouched, setAxesTouched] = useState(false)
   useEffect(() => { setAxesTouched(false) }, [s.openSeq])
@@ -89,7 +101,7 @@ export function ChartBindDialog() {
         if (frame && index >= 0) applyComputedFrameDraft(d, index, panelId, frame, frame.inputIdentity)
       }, { overrides: 'restored' })
     } catch (err) {
-      setConfirmError(t('chartBind.confirmFailed', { error: chartErrorText(err) }))
+      setConfirmError({ text: t('chartBind.confirmFailed', { error: chartErrorText(err) }) })
       return
     }
     current.close()
@@ -471,8 +483,8 @@ export function ChartBindDialog() {
             <datalist id="chart-bind-columns">{columns.map(c => <option key={c} value={c} />)}</datalist>
           </fieldset>
           {tableError && !s.error && <p className="text-sm text-danger-content">{tableError}</p>}
-          {s.error && <p className="text-sm text-danger-content">{s.error.message}</p>}
-          {confirmError && <p className="text-sm text-danger-content" data-chart-confirm-error>{confirmError}</p>}
+          {s.error && <p ref={errorRef} className="text-sm text-danger-content">{s.error.message}</p>}
+          {confirmError && <p ref={confirmErrorRef} className="text-sm text-danger-content" data-chart-confirm-error>{confirmError.text}</p>}
         </div>
       </div>
     </Dialog>
