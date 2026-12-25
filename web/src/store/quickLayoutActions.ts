@@ -27,7 +27,7 @@ import { takeCheckpoint } from '@/lib/timelineCheckpoint'
 import { isSubLabel } from '@/lib/stylePresets'
 import { PRO_NAME } from '@/lib/brand'
 import { canvasTextDefaults } from '@/lib/typography'
-import type { FigureDocument, PanelObject, PanelOverride, TextObject } from '@/types/document'
+import type { CanvasObject, FigureDocument, PanelObject, PanelOverride, TextObject } from '@/types/document'
 import { panelRotation } from '@/types/document'
 import { makeSubLabel, movableTargets } from './actions'
 import { useDocumentStore } from './documentStore'
@@ -565,19 +565,25 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
 
   // 只排选中的几张时，没选中的图原地不动：也要避开，不许盖住
   const involvedIds = new Set(involved.map((p) => p.id))
-  const bystanders = docAtStart.objects.filter(
-    (o): o is PanelObject => o.type === 'panel' && !o.hidden && !involvedIds.has(o.id),
-  )
+  const bystandersIn = (objects: CanvasObject[]) =>
+    objects
+      .filter((o): o is PanelObject => o.type === 'panel' && !o.hidden && !involvedIds.has(o.id))
+      .map((p) => ({ key: p.id, box: boxOf(p) }))
+  const bystanders = bystandersIn(docAtStart.objects)
 
   // B0：整个对象（含覆盖与摆放）。回来按它比
   const b0 = new Map(involved.map((p) => [p.id, sameObject(p)]))
+  // 障碍物只比有哪几张、各在哪里：改它们的样式、调换层次不影响这次结果
+  const bystandersKey = (objects: CanvasObject[]) =>
+    same(bystandersIn(objects).sort((a, b) => (a.key < b.key ? -1 : 1)))
+  const bystandersAtStart = bystandersKey(docAtStart.objects)
   const pageAtStart = same(docAtStart.page)
   const specAtStart = same(currentSpec())
   const profile = currentSpec()
 
   const body: QuickLayoutRequest = {
     panels: solvable.map((p) => ({ key: p.id, id: p.fileId, patches: p.overrides, box: fullBoxOf(p) })),
-    fixed: [...fixed, ...bystanders].map((p) => ({ key: p.id, box: boxOf(p) })),
+    fixed: [...fixed.map((p) => ({ key: p.id, box: boxOf(p) })), ...bystanders],
     page: { w: run.pageW ?? docAtStart.page.w, h: docAtStart.page.h, margin: docAtStart.page.margin ?? 0 },
     target,
     gap_mm: gapMm,
@@ -645,6 +651,7 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
         cur.txn != null ||
         same(cur.doc.page) !== pageAtStart ||
         same(currentSpec()) !== specAtStart ||
+        bystandersKey(cur.doc.objects) !== bystandersAtStart ||
         [...b0].some(([id, before]) => {
           const o = cur.doc.objects.find((x) => x.id === id)
           return !o || sameObject(o) !== before

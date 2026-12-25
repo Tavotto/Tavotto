@@ -167,6 +167,43 @@ describe('收集', () => {
     expect(lastRequest().panels.map((p: { key: string }) => p.key)).toEqual(['p1', 'p2', 'p3'])
   })
 
+  describe('只排选中的图，等结果时没选中的图变了', () => {
+    const patch = (id: string, partial: Partial<PanelObject>) =>
+      s().commit(literal('改'), (d) => {
+        Object.assign(d.objects.find((o) => o.id === id)!, partial)
+      })
+    const run = async (during: () => void) => {
+      seed(panel('p1'), panel('p2'), panel('p3', { y: 200 }), panel('p4', { y: 200, x: 200, hidden: true }))
+      useSelectionStore.getState().set(['p1', 'p2'])
+      let after = ''
+      quickLayoutPlan.mockImplementation(async () => {
+        during()
+        after = JSON.stringify(s().doc.objects)
+        return okPlan()
+      })
+      const outcome = await runQuickLayout('double', 3)
+      return { outcome, untouched: JSON.stringify(s().doc.objects) === after }
+    }
+
+    it.each([
+      ['挪动', () => patch('p3', { y: 40 })],
+      ['缩放', () => patch('p3', { w: 160 })],
+      ['新增', () => seed(panel('p5', { x: 100 }))],
+      ['重新显示', () => patch('p4', { hidden: false })],
+    ])('%s：结果作废，图不动', async (_name, during) => {
+      expect(await run(during)).toEqual({ outcome: 'stale', untouched: true })
+      expect(requestRender).toHaveBeenCalled() // worker 停在候选上，重放回来
+    })
+
+    it.each([
+      ['什么都没变', () => undefined],
+      ['只改了样式', () => patch('p3', { overrides: [] })],
+      ['隐藏着的图挪了位置', () => patch('p4', { x: 0 })],
+    ])('%s：照常应用', async (_name, during) => {
+      expect((await run(during)).outcome).toBe('applied')
+    })
+  })
+
   it('一张可排的图都没有：不发请求，胶囊说「至少要两张图」', async () => {
     seed(panel('p1', { fileKind: 'raster' }), panel('p2', { fileKind: 'raster' }))
     expect(await runQuickLayout('double', 3)).toBe('too_few')
