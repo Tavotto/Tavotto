@@ -821,9 +821,14 @@ def test_folder_and_file_renamed_by_case_together(proj):
     assert "Res/A.csv" not in names and "Res/B.csv" not in names
 
 
-def test_two_files_swapping_names_and_case_both_survive(proj):
+@pytest.mark.parametrize("same_tick", [False, True])
+def test_two_files_swapping_names_and_case_both_survive(proj, same_tick):
+    """`same_tick`：同大小、同一个时钟刻度里写成的（Windows 的刻度粗，真会撞上）。"""
     put(proj, "a.csv", "AA")
     put(proj, "b.csv", "BB")
+    if same_tick:
+        for name in ("a.csv", "b.csv"):
+            os.utime(proj / name, ns=(10**18, 10**18))
 
     def script(root):
         os.rename(root / "a.csv", root / "t")

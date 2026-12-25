@@ -637,7 +637,12 @@ def _put_back(replica: Replica, info: dict, completed: bool, target, seen, repor
 
 
 def _only_renamed(rel: str, twins: dict, pair, files) -> bool:
-    return rel in twins and pair[1][:2] == files[rel][:2]
+    return rel in twins and _moved_as_is(pair[1], files[rel])
+
+
+def _moved_as_is(before: Identity, now: Identity) -> bool:
+    """同一个文件换了名字，内容没动。编号也要一样：两个文件互换名字时，大小和修改时间可能恰好相同。"""
+    return before[:2] == now[:2] and before[3] == now[3]
 
 
 def _follow_renames(replica: Replica, files, dir_twins, twins, target) -> dict[str, Identity]:
@@ -673,7 +678,10 @@ def _follow_renames(replica: Replica, files, dir_twins, twins, target) -> dict[s
         bases[new] = now if clean and now is not None else base
         del replica.synced[old]
         # 内容还没放的不能登记成放过了；放好以后由调用方改写
-        replica.synced[new] = (bases[new], files[new] if copied[:2] == files[new][:2] else copied)
+        replica.synced[new] = (
+            bases[new],
+            files[new] if _moved_as_is(copied, files[new]) else copied,
+        )
     return bases
 
 
