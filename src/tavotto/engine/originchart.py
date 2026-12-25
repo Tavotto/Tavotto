@@ -6291,12 +6291,14 @@ def _read_layer(
             elif line_symbols and r[24] == 0 and (r[306:310] != opju.AUTO_COLOR or not (r[6] & 48)):
                 # A solid symbol uses its own ink for both fill and outline.
                 # Its connecting stroke has a separate pen even when both are black.
-                if typ == 202 and not reader.archived_scatter_defaults and not r[6] & 48:
-                    measured_symbol = r
                 for prop, offset in (("markerfacecolor", 302), ("markeredgecolor", 306)):
                     if r[306:310] != opju.AUTO_COLOR:
                         style[prop] = opju.color(r, 306)
                     remember(owner, prop, record, offset, "solid_symbol_color")
+            # 实心符号的墨迹大小按形状放大（方 1.02、圆 1.16、三角 1.36 × 标称值），
+            # 与墨色取自分组还是单独设置无关
+            if typ == 202 and not r[24] and line_symbols and not reader.archived_scatter_defaults:
+                measured_symbol = r
             plot_fields.append(("marker", 23))
         head_links = {}
         for prop, offset in plot_fields:
