@@ -102,6 +102,10 @@ _TICK_LABEL_ARMS = {"outward": 1.75, "inward": 1.125}
 _XTITLE_ARMS = {"outward": 2.2 * originmarks.LENGTH_SCALE, "inward": 1.6 * originmarks.LENGTH_SCALE}
 
 
+#: The plot library's own sample length, stated where the saved box sizes the rows.
+ROW_BOX_SAMPLE = 2.0
+
+
 def _band_fill(record, first, second, inverted):
     """Origin chooses its brush by the second boundary's vertical position on the page."""
     if len(first) != len(second):
@@ -7187,6 +7191,26 @@ def _read_layer(
                 facecolor=opju.optional_color(brush, 26),
                 edgecolor=opju.optional_color(brush, 42),
             )
+            # The saved box width holds the space between a sample and its
+            # label, measured in the project font. The plot default is wider
+            # and leaves none of it.
+            if font_families.get(legend_name) == "":
+                for item in items:
+                    patch(
+                        f"axes_0.legend.texts_{item['index']}",
+                        "fontfamily",
+                        origintext.INHERITED_FAMILY,
+                    )
+        # A legend no branch above laid out has only its saved rectangle to go by,
+        # so fit_legend spreads its rows over it. Stating the default sample length
+        # says so. On a layer with a native scale Origin draws smaller than the
+        # cached rectangle, which therefore says nothing about the rows.
+        if (
+            native_scale == 1
+            and "handlelength" not in spacing
+            and spacing.get("handletextpad") == spacing.get("borderpad") == 0
+        ):
+            spacing["handlelength"] = ROW_BOX_SAMPLE
         patch("axes_0.legend", "fontsize", size)
         for prop, value in spacing.items():
             patch("axes_0.legend", prop, value)
@@ -7974,16 +7998,28 @@ def fit_legend(legend, edits, measure_legends, frame, legend_box, gid):
     gap_units = max(
         0, round(width / legend_box.unit_pt) - round(measured[2] * legend_box.page_width)
     )
+    own = {e["prop"]: e["value"] for e in edits if e["gid"] == gid}
+    # Nothing about this box's inner layout was read: its saved rectangle is all
+    # there is, so divide its height equally among the rows. The sample inset
+    # never takes the space the label keeps from its sample.
+    pad = 0.0
+    if own.get("handlelength") == ROW_BOX_SAMPLE and own.get("borderpad") == 0:
+        spare = max(0, height_units - natural_units) * legend_box.unit_pt
+        inset = gap_units * legend_box.unit_pt - originlegend.SPACE_EM * font
+        pad = max(0.0, min(spare / (2 * len(legend["entries"])), inset / 2))
+        dy = spare - 2 * pad if gaps else 0.0
     spacing = {
         "labelspacing": dy / (font * gaps) if gaps else 0.0,
-        "handletextpad": gap_units * legend_box.unit_pt / font,
+        "handletextpad": (gap_units * legend_box.unit_pt - 2 * pad) / font,
         "loc_frac": [
             left / w,
             top / h
-            + (max(height_units, natural_units) if gaps else natural_units)
+            + (max(height_units, natural_units) if gaps or pad else natural_units)
             / legend_box.page_height,
         ],
     }
+    if pad:
+        spacing["borderpad"] = pad / font
     return [
         with_patch_value(e, spacing[e["prop"]]) if e["gid"] == gid and e["prop"] in spacing else e
         for e in edits

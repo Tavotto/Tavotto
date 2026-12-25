@@ -7,7 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from tavotto.engine import chartregions, originchart
+from tavotto.engine import chartregions, originchart, originlegend, origintext
+from test_chart_native_api import project as _native_project
+
+project = _native_project
 
 FIXTURES = Path(__file__).parent / "fixtures/origin/originlab"
 NONE = ("none", "none", 0)
@@ -67,3 +70,32 @@ def test_an_error_region_key_has_a_hairline_outline(shape, data_pen, key_pen):
     legend = ax.legend([region], ["Y"], handler_map={region: handler})
     assert region.get_linewidth()[0] == data_pen
     assert legend.legend_handles[0].get_linewidth() == key_pen
+
+
+@pytest.mark.parametrize(
+    "name, page",
+    [
+        ("ErrorRectangle", "Graph2"),
+        ("LogLog", "Graph2"),
+        ("Tripartite", "Graph1"),
+        ("ellipse", "Graph1"),
+    ],
+)
+def test_the_label_keeps_a_space_and_the_rows_stay_inside_the_saved_box(project, name, page):
+    client = project[0]
+    response = client.post(
+        f"/api/assets/import?name={name}.opju&page={page}",
+        data=(FIXTURES / f"{name}.opju").read_bytes(),
+    )
+    assert response.status_code == 201, response.get_json()
+    opened = response.get_json()["imported_chart"]
+    patches = {e["prop"]: e["value"] for e in opened["overrides"] if e["gid"] == "axes_0.legend"}
+    # Half a row of inset at most, and never at the cost of the gap to the label.
+    assert patches["handletextpad"] >= originlegend.SPACE_EM - 0.02
+    assert patches["borderpad"] > 0
+    families = {
+        e["value"]
+        for e in opened["overrides"]
+        if e["gid"].startswith("axes_0.legend.texts_") and e["prop"] == "fontfamily"
+    }
+    assert families == {origintext.INHERITED_FAMILY}
