@@ -915,6 +915,14 @@ def test_numbers_touching_an_error_bar_are_lifted_and_clear_ones_stay():
 
 
 @needs_worker
+def test_numbers_are_lifted_when_several_figures_are_arranged():
+    r = _run("multi", NESTED, "bar_labels,roomy", "off")
+    assert r["ok"], r
+    by = {p["key"]: [x for x in p["patches"] if x["prop"] == "offset_pt"] for p in r["out"]["panels"]}  # fmt: skip
+    assert {x["gid"] for x in by["k0"]} == {"axes_0.texts_0", "axes_0.texts_1"} and not by["k1"]
+
+
+@needs_worker
 def test_a_number_the_user_dragged_is_left_alone():
     # 拖到的位置仍贴着误差棒（就是它原来的锚点）：那是用户自己选的，不许再抬
     at = _run("offset", "[[]]")[0]["anchor"]

@@ -1604,6 +1604,8 @@ def plan(
             _rank, bad, labels, grid, _state = got
         else:
             tidy_all()
+    # 图框都定了再抬柱顶数字：只在子图里面挪，不影响外层的占位
+    _each(panels, lambda p: _lift_bar_labels(p, had[p.key]), bind)
     worse = [
         p
         for p in panels
