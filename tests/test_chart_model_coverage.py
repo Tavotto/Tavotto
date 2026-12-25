@@ -13,6 +13,7 @@ from pathlib import Path
 from tavotto.engine import chartfields, chartmodel as cm
 
 VECTORS = Path(__file__).resolve().parent / "golden" / "chart_model_vectors.json"
+MUTATIONS = VECTORS.with_name("chart_model_mutations.json")
 MODEL_SETS = (
     "AXIS_KINDS",
     "DATE_INTERVALS",
@@ -62,6 +63,68 @@ NO_SAMPLE_YET: dict[tuple[str, str], str] = {
         _UNSEEN,
     ),
 }
+
+
+# 值不写在自己身上、从别处取的位置。两端各自解析来源，字段名相同也可能解析得不一样，
+# 所以每一处都要有「省略后通过」的样例和「来源不存在被拒」的坏值。
+LINKED_STYLES = {
+    "band": "alpha facecolor",
+    "bar": "alpha edgecolor facecolor hatch hatch_linewidth hatchcolor linewidth visible",
+    "errorbar": "alpha",
+    "line": "alpha color linestyle linewidth marker markeredgecolor markerfacecolor "
+    "markersize visible",
+    "region": "alpha edgecolor facecolor linestyle linewidth",
+    "scatter": "alpha color linewidth marker markeredgecolor markerfacecolor markersize",
+}
+SERIES_REFERENCES = (
+    ("error_anchor", "symbol"),
+    ("bar_anchor", "series"),
+    ("interval_scale_source",),
+    ("bar_volume", "width_source"),
+    ("bar_volume", "shape_source"),
+    ("bar_plane", "width_source"),
+    ("bar_plane", "shape_source"),
+)
+
+
+def test_every_inherited_value_has_an_omitted_sample_and_a_dangling_source():
+    vectors = json.loads(VECTORS.read_text(encoding="utf-8"))["vectors"]
+    accepted = {v["name"]: v["model"] for v in vectors if v["expect"] == "ok"}
+    omitted: set[tuple] = set()
+    for model in accepted.values():
+        for series in model["series"]:
+            for prop in series.get("style_sources", {}):
+                if prop not in series.get("style", {}):
+                    omitted.add((series["kind"], prop))
+            for path in SERIES_REFERENCES:
+                node = series
+                for key in path:
+                    node = node.get(key) if isinstance(node, dict) else None
+                if node is not None:
+                    omitted.add(path)
+        if any("right_y_of" in axis for axis in model["axes"]):
+            omitted.add(("right_y_of",))
+
+    dangling: set[tuple] = set()
+    for row in json.loads(MUTATIONS.read_text(encoding="utf-8"))["cases"]:
+        seed, path, op, argument, _, verdict, _ = row
+        if verdict or op != "set" or argument != "zz_unknown" or path[0] != "model":
+            continue
+        if path[1] == "axes" and path[-1] == "right_y_of":
+            dangling.add(("right_y_of",))
+        if path[1] != "series":
+            continue
+        if path[-2] == "style_sources":
+            dangling.add((accepted[seed]["series"][path[2]]["kind"], path[-1]))
+        dangling.add(tuple(path[3:]))
+
+    required = {(kind, p) for kind, props in LINKED_STYLES.items() for p in props.split()}
+    required |= set(SERIES_REFERENCES) | {("right_y_of",)}
+    assert {p for props in LINKED_STYLES.values() for p in props.split()} == set(
+        chartfields.STYLE_SOURCE_KEYS
+    )
+    assert sorted(required - omitted) == [], "add an accepted sample that omits the value"
+    assert sorted(required - dangling) == [], "add a sample so a missing source gets derived"
 
 
 def test_every_field_and_value_has_an_accepted_sample(monkeypatch):
