@@ -18,6 +18,7 @@ from support.origin_http import (
     read_origin_copy,
     worksheet_tsv,
 )
+from support.originbins import manual_bins
 from tavotto import app as m
 from tavotto.engine import chartmodel, opju, originchart, originworksheet, originwrite
 from test_chart_native_api import (
@@ -973,7 +974,7 @@ def test_raincloud_edits_and_reopens_every_worksheet_dot_and_distribution(projec
 
     client, _ = project
     fixtures = Path(__file__).parent / "fixtures/origin/originlab"
-    original = (fixtures / "raincloud.opju").read_bytes()
+    original = manual_bins("raincloud")
     oracle = json.loads(gzip.decompress((fixtures / "raincloud-viewer.json.gz").read_bytes()))
 
     upload = partial(import_origin_page, client, "Cloud.opju")
@@ -1078,7 +1079,7 @@ def test_raincloud_edit_retains_native_marker_arms_and_dormant_axis_pens(
     import numpy as np
 
     client, _ = project
-    source = (Path(__file__).parent / "fixtures/origin/originlab/raincloud.opju").read_bytes()
+    source = manual_bins("raincloud")
     reply = client.post("/api/assets/import?name=Rain.opju", data=source)
     assert reply.status_code == 201, reply.get_json()
     asset = reply.get_json()
@@ -1116,7 +1117,7 @@ def test_raincloud_edit_retains_native_marker_arms_and_dormant_axis_pens(
 
 def test_raincloud_grid_dash_lengths_follow_native_page_units_and_edits(project):
     client, _ = project
-    source = (Path(__file__).parent / "fixtures/origin/originlab/raincloud.opju").read_bytes()
+    source = manual_bins("raincloud")
 
     load = partial(import_origin_page, client, "Rain.opju")
 
@@ -1170,7 +1171,7 @@ def test_raincloud_preserves_observations_when_saved_bin_counts_are_stale():
     import numpy as np
 
     fixtures = Path(__file__).parent / "fixtures/origin/originlab"
-    original = (fixtures / "raincloud.opju").read_bytes()
+    original = manual_bins("raincloud")
     oracle = json.loads(gzip.decompress((fixtures / "raincloud-viewer.json.gz").read_bytes()))
     record = opju.read_graphs(original)[2]["Book2_A"]
     # Move one cell into a previously empty bin, without updating its saved

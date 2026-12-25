@@ -4872,7 +4872,7 @@ def _read_layer(
             layout if fields is not None else None,
             OPACITY_STEPS,
             LINESTYLES,
-            check_bins=originbox.bin_check(raw, headers, stop),
+            check_bins=originbox.bin_check(raw, headers, stop, bars=False),
         )
         individual_plots = ()
     elif grouped_bars:
