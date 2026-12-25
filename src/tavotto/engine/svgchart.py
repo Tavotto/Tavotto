@@ -28,6 +28,56 @@ from tavotto.svgcoord import apply, viewbox_to_pt
 _MAX_LABEL_PT = 72.0
 
 
+def _apply_source_text_defaults(model):
+    """来源工程没写字体的文字按它自己的程序默认排版，否则落到绘图库的字体，字宽和位置都跟着偏。
+
+    只能在 ``rc_context`` 里调。旧归档的模型没有这两项：它们的 SVG 要逐字节复核，照旧画。
+    """
+    import matplotlib
+
+    if family := model.get("default_fontfamily"):
+        from .bridgeboot import load_render_modules
+
+        matplotlib.rcParams["font.family"] = load_render_modules().overrides._family_chain(family)
+        # 指数刻度等公式里的正文跟随同一张字体。
+        matplotlib.rcParams["mathtext.default"] = "regular"
+    if model.get("long_minus") is False:
+        matplotlib.rcParams["axes.unicode_minus"] = False
+
+
+def _tick_clearances(model, configs, axes, label_tables, row_tables):
+    """按刻度臂长摆文字的坐标轴；模型带 ``tick_label_arms`` 时覆盖所有直角坐标轴。"""
+    from matplotlib.axes import Axes
+
+    arms = model.get("tick_label_arms")
+    result = []
+    for key, cfg in configs.items():
+        pads = cfg.get("tick_label_pad", {})
+        # 来源摆法按屏幕横竖平移文字，只适用于普通直角坐标轴；旋转、极坐标、三元、
+        # 空间等子类沿各自的边摆字，覆盖后文字会离开轴线。
+        plain = type(axes[key]) is Axes and cfg.get("kind", "numeric") in ("numeric", "categorical")
+        for dim in ("x", "y"):
+            pad = pads.get(dim)
+            axis = getattr(axes[key], dim + "axis")
+            if (
+                arms
+                and plain
+                and cfg.get("tick_marks")
+                # 表格标签和日期行有自己的排法；写死的间距照旧。
+                and not (dim == "x" and ("date_tick_unit_pt" in cfg or axes[key] in label_tables))
+                and (pad is None or isinstance(pad, dict))
+                # 按行排的类目标签有自己的位置。
+                and not (dim == "y" and axes[key] in row_tables)
+            ):
+                source = dict(arms, anchor="source")
+                result.append((axis, source))
+                # 对边单独设样式的刻度画在子坐标轴上。
+                result += [(getattr(c, dim + "axis"), source) for c in axes[key].child_axes]
+            elif isinstance(pad, dict):
+                result.append((axis, pad))
+    return result
+
+
 @contextmanager
 def _svg_renderer(archive_order, *, metric_compatible_fonts=False):
     """Keep groups and clip IDs stable across SVG draws on older workers."""
@@ -141,6 +191,7 @@ def scaffold_fragment(
         matplotlib.rc_context(drawing),
         chartlooks.without(former_looks) as looks,
     ):
+        _apply_source_text_defaults(model)
         result = _scaffold_fragment(
             model,
             frame,
@@ -2483,12 +2534,9 @@ def _scaffold_fragment(
                 for key, cfg in configs.items()
                 if (policy := cfg.get("left_ylabel_layout") or cfg.get("right_ylabel_layout"))
             },
-            tick_clearances=[
-                (getattr(axes[key], dim + "axis"), pad)
-                for key, cfg in configs.items()
-                for dim, pad in cfg.get("tick_label_pad", {}).items()
-                if isinstance(pad, dict)
-            ],
+            tick_clearances=_tick_clearances(
+                model, configs, axes, label_tables, {axes[key] for key in grouped_row_ticks}
+            ),
             date_tick_units=[
                 (axes[key].xaxis, cfg["date_tick_unit_pt"])
                 for key, cfg in configs.items()

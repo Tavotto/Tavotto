@@ -1462,8 +1462,9 @@ def import_selected_page(
             layout["worksheet_graph"] = sheet
             layout["record_source"] = raw
     reader = originreplay.ReadOptions(**options)
+    header = selected[0][1]
     if len(selected[0][2]) != 1:
-        return originlayers.read_page(
+        result = originlayers.read_page(
             raw,
             selected,
             engine,
@@ -1471,16 +1472,23 @@ def import_selected_page(
             layout=layout,
             read_layer=partial(_read_layer, reader=reader.for_composite()),
         )
-    return _read_layer(
-        raw,
-        selected,
-        engine,
-        reader=reader,
-        fields=fields,
-        layout=layout,
-        caption_layer=caption_layer,
-        caption_plots=caption_plots,
-    )
+    else:
+        result = _read_layer(
+            raw,
+            selected,
+            engine,
+            reader=reader,
+            fields=fields,
+            layout=layout,
+            caption_layer=caption_layer,
+            caption_plots=caption_plots,
+        )
+    # 刻度文字离轴线的距离随刻度臂长走，全部直角坐标轴一个规则。
+    result[1]["model"]["tick_label_arms"] = dict(_TICK_LABEL_ARMS)
+    # 页面自己存着刻度负号写长减号还是连字符。
+    if len(header) > 176:
+        result[1]["model"]["long_minus"] = bool(header[176] & 32)
+    return result
 
 
 def _ring_colorbar(
@@ -1652,6 +1660,7 @@ def _read_layer(
         originmatrix.bind_colorbar,
         page_size=page_size,
         layer_box=layer_box,
+        long_minus=bool(header[176] & 32) if len(header) > 176 else None,
     )
     exchange_axes = bool(layer[104] & 64)
     root = ET.Element(
@@ -4224,14 +4233,6 @@ def _read_layer(
             if not visible:
                 patch("axes_1.colorbar", "visible", False)
             scale = chartmodel.series_color_scale(scale_series)
-            # page.longminus is stored on the graph page, independently of
-            # the colour scale's axis format and the file's save version.
-            if len(header) > 176:
-                long_minus = bool(header[176] & 32)
-                if "colorbar_significant_digits" in scale and not long_minus:
-                    scale["colorbar_style"]["minus_sign"] = "-"
-                elif "colorbar_decimal_places" in scale and long_minus:
-                    scale["colorbar_style"]["minus_sign"] = "−"
             bind_colorbar(scale, coordinates, sid, fields, layout, patches)
             if not reader.native_colorbar_style and "legacy_scale_width" in coordinates:
                 style = scale.pop("colorbar_style")
