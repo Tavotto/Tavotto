@@ -96,12 +96,46 @@ def parse_transform(text: str) -> tuple:
     return m
 
 
-def _find_by_id(root: ET.Element, node_id: str) -> ET.Element | None:
+def build_parent_map(root: ET.Element) -> dict[ET.Element, ET.Element]:
+    """一次遍历建立 子元素 → 父元素 索引（供多次祖先查询复用）。"""
+    return {child: parent for parent in root.iter() for child in parent}
+
+
+def build_id_map(root: ET.Element) -> dict[str, ET.Element]:
+    """一次遍历建立 id → 首个匹配元素 索引（保持文档序首次命中语义）。"""
+    index: dict[str, ET.Element] = {}
+    for el in root.iter():
+        eid = el.attrib.get("id")
+        if eid is not None and eid not in index:
+            index[eid] = el
+    return index
+
+
+def _find_by_id(root: ET.Element, node_id: str | None) -> ET.Element | None:
     if root.attrib.get("id") == node_id:
         return root
     for el in root.iter():
         if el.attrib.get("id") == node_id:
             return el
+    return None
+
+
+def _find_chain_by_id(root: ET.Element, node_id: str | None) -> list[ET.Element] | None:
+    """单次前序遍历查找首个匹配 id 的节点并返回 根 → 目标 链（避免每跳一层重扫整树）。"""
+    if root.attrib.get("id") == node_id:
+        return [root]
+    # 显式栈保存 (节点, 子迭代器)，与 root.iter() 前序顺序完全一致且不受递归深度限制。
+    stack: list[tuple[ET.Element, object]] = [(root, iter(root))]
+    while stack:
+        _, children = stack[-1]
+        child = next(children, None)
+        if child is None:
+            stack.pop()
+            continue
+        if child.attrib.get("id") == node_id:
+            return [el for el, _ in stack] + [child]
+        if len(child):
+            stack.append((child, iter(child)))
     return None
 
 
@@ -112,27 +146,43 @@ def _use_anchor_offset(el: ET.Element) -> tuple:
         raise ValueError("use x/y must be numbers") from exc
 
 
-def node_matrix(root: ET.Element, node_id: str) -> tuple:
+def node_matrix(
+    root: ET.Element,
+    node_id: str,
+    *,
+    parent_map: dict[ET.Element, ET.Element] | None = None,
+    id_map: dict[str, ET.Element] | None = None,
+) -> tuple:
     """根 → 指定节点的累积矩阵（含 use 的 x/y 位移；定义段 defs 内不追踪）。
 
     行向量约定下内层矩阵先作用于点：``p_页 = p_局部 · M_目标 · … · M_根``，
     所以从根往下走时**每个元素矩阵 prepend**（compose(M_element, m)）；
     `use` 的 x/y 比 transform 更深（更先作用于内容），也 prepend 在前。
+
+    对同一棵树做多次查询时，可传入预建的 `parent_map` 与 `id_map`（见
+    `build_parent_map` / `build_id_map`），将单次查询复杂度从 O(N) 降为 O(depth)。
     """
-    target = _find_by_id(root, node_id)
-    if target is None:
-        raise KeyError(node_id)
-    chain: list[ET.Element] = []
-    node: ET.Element | None = target
-    while node is not None:
-        chain.append(node)
-        node = (
-            None
-            if node is root
-            else next((p for p in root.iter() if any(c is node for c in p)), None)
+    if parent_map is None and id_map is None:
+        chain_from_root = _find_chain_by_id(root, node_id)
+        if chain_from_root is None:
+            raise KeyError(node_id)
+    else:
+        target = (
+            id_map.get(node_id)
+            if id_map is not None and node_id is not None
+            else _find_by_id(root, node_id)
         )
+        if target is None:
+            raise KeyError(node_id)
+        parents = parent_map if parent_map is not None else build_parent_map(root)
+        chain: list[ET.Element] = []
+        node: ET.Element | None = target
+        while node is not None:
+            chain.append(node)
+            node = None if node is root else parents.get(node)
+        chain_from_root = list(reversed(chain))
     m = IDENTITY
-    for el in reversed(chain):  # 根 → 目标
+    for el in chain_from_root:  # 根 → 目标
         if el.attrib.get("transform"):
             m = compose(parse_transform(el.attrib["transform"]), m)
         if el.tag.split("}")[-1] == "use":

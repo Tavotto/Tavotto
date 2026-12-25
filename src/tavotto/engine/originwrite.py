@@ -210,11 +210,16 @@ def _rewrite_text(
             # Replacing a mixed caption consumes the whole packet, including
             # its size escapes. Retain the common scale on the new wording.
             caption = text.decode()
+            multiline = "\n" in caption or "\r" in caption
+            kept = origintext.rewrapped(caption, value.decode()) if multiline else None
+            if kept is not None:
+                text[left:right] = kept
+                continue
             preview = origintext.inline_caption(caption, 0)
             # The preview reports no font family, so prefer the whole-label
             # reading. It also covers runs repeated per line, which may wrap
             # worksheet substitutions that the preview refuses.
-            if preview or "\n" in caption or "\r" in caption:
+            if preview or multiline:
                 try:
                     preview = origintext.parse(caption)
                 except OriginFormatError:

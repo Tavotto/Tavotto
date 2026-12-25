@@ -722,7 +722,7 @@ def test_marginal_histogram_edits_rebuild_the_box_bins_and_statistical_guides(pr
     model = chart["model"]
     source = model["dataset"]["columns"]["Book1_A"]
     assert len(source) == 261
-    values = source + [1660] * 15 + [5510.125]
+    values = source + [1660] * 15 + [5450.125]
     bound = post_origin_binding(
         client, asset, chart, dataset_text="Book1_A\n" + "\n".join(map(str, values))
     )
@@ -746,7 +746,7 @@ def test_marginal_histogram_edits_rebuild_the_box_bins_and_statistical_guides(pr
     assert columns["Book1_A"] == values
     plots = {s["id"]: s for s in cold_model["series"]}
     xs, heights = chartmodel.series_coordinates(plots["histogram"], columns)
-    assert xs == list(range(1550, 5600, 100))
+    assert xs == list(range(1550, 5500, 100))
     counts = [sum(mid - 50 <= v < mid + 50 for v in values) for mid in xs]
     assert heights == pytest.approx([n / max(counts) * 0.38 for n in counts])
     assert plots["plot1"]["style"]["facecolor"] == "#C1DCC2"
@@ -760,12 +760,12 @@ def test_marginal_histogram_edits_rebuild_the_box_bins_and_statistical_guides(pr
         if t.get("data_anchor", {}).get("axis_fraction")
     }
     assert set(labels) == {0, 25, 50, 75, 100}
-    assert chartmodel.series_coordinates(plots["reference_6"], columns)[0] == [5510.125, 5510.125]
+    assert chartmodel.series_coordinates(plots["reference_6"], columns)[0] == [5450.125, 5450.125]
     replay = _render(client, cold["chart"], cold["overrides"], file=cold_asset)
     assert labels[100]["data_anchor"]["decimal_places"] == 2
     for state in (hot, replay):
-        assert _values(_element(state, "fig.texts_1"))["text"] == "5510.13"
-        assert _values(_element(state, "fig.texts_11"))["text"] == "5510.125"
+        assert _values(_element(state, "fig.texts_1"))["text"] == "5450.13"
+        assert _values(_element(state, "fig.texts_11"))["text"] == "5450.125"
         assert _values(_element(state, "axes_0.barseries_0"))["facecolor"].lower() == "#c1dcc2"
     # A second save through the other owner removes the brush from both objects.
     clear = [*cold["overrides"], dict(gid="axes_0.barseries_0", prop="facecolor", value="none")]

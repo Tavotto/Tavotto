@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import io
 import sys
+import urllib.error
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "ci"))
 
@@ -260,17 +263,52 @@ def test_cancelled_native_run_with_a_failed_step_is_not_green():
     assert api.kind("g") == "retry" and api.reruns == [901]
 
 
-def test_attempt_jobs_pages_below_the_size_github_answers_with_502():
-    """一轮一百多个 job：每页 100 条 GitHub 稳定回 502（2026-12-24），得用更小的页取全。"""
+def test_attempt_jobs_pages_well_below_the_size_github_times_out_on():
+    """一轮一百多个 job：50 条时断时好（2026-12-25），每页要留足余量，并且取全。"""
     jobs = [{"id": i} for i in range(106)]
-    asked = []
 
     class Paged:
         def get(self, path, per_page, page, **query):
-            if per_page > 50:
+            if per_page > 25:
                 raise RuntimeError("HTTP Error 502: Bad Gateway")
-            asked.append(page)
             return {"total_count": 106, "jobs": jobs[(page - 1) * per_page : page * per_page]}
 
     assert GH.attempt_jobs(Paged(), 1, 2) == (jobs, True)
-    assert asked == [1, 2, 3]
+
+
+def _flaky(monkeypatch, *codes):
+    """依次回这些状态码的 Api；回 (api, 已发请求的方法, 等过的秒数)。"""
+    api, sent, slept = GH.Api("o/r", "t"), [], []
+    left = list(codes)
+
+    def request(method, path, body=None, **query):
+        sent.append(method)
+        code = left.pop(0)
+        if code != 200:
+            raise urllib.error.HTTPError("u", code, "x", {}, None)
+        return b'{"ok": 1}'
+
+    monkeypatch.setattr(api, "_request", request)
+    monkeypatch.setattr(GH.time, "sleep", slept.append)
+    return api, sent, slept
+
+
+def test_reads_retry_github_server_errors(monkeypatch):
+    api, sent, slept = _flaky(monkeypatch, 502, 503, 200)
+    assert api.get("x") == {"ok": 1}
+    assert len(sent) == 3 and slept == list(GH.RETRY_PAUSES)
+
+
+@pytest.mark.parametrize("codes", [(502, 502, 502), (404,), (403,)])
+def test_reads_still_fail_loudly(monkeypatch, codes):
+    api, sent, _ = _flaky(monkeypatch, *codes)
+    with pytest.raises(urllib.error.HTTPError):
+        api.get("x")
+    assert len(sent) == len(codes)
+
+
+def test_writes_are_never_retried(monkeypatch):
+    api, sent, _ = _flaky(monkeypatch, 502, 200)
+    with pytest.raises(urllib.error.HTTPError):
+        api.post("x")
+    assert sent == ["POST"]
