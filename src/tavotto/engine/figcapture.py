@@ -5533,6 +5533,71 @@ def interpreter_dirs_within(root: str) -> tuple[str, ...]:
     return tuple(out)
 
 
+class _CopiedProject:
+    """在项目副本里跑时，把脚本**写死**的原项目路径的只读打开换到副本里的那一份（ADR 0255）。
+
+    不换就有两份真相：脚本读到的是此刻的原文件，记录与留证的却是副本里那份，数据改了图也不知道要刷新。
+    脚本自己在原项目里写过、改名过、删过的文件不换——它要读的正是刚写的那份；起过子进程之后，与副本不一样的也不换。
+    """
+
+    def __init__(self, original: str, copy: str) -> None:
+        self._original, self._copy = os.path.realpath(original), os.path.realpath(copy)
+        self._changed: set[str] = set()
+        self._spawned = False
+        self._busy = threading.local()
+        sys.addaudithook(self._watch)
+
+    def _inside(self, file) -> str | None:
+        """原项目之内的真实路径；不是就 None。"""
+        name = os.fspath(file) if isinstance(file, (str, os.PathLike)) else None
+        if not isinstance(name, str) or not name:
+            return None
+        real = os.path.realpath(name)
+        return real if _within(real, self._original) else None
+
+    def _watch(self, event, args) -> None:
+        if event in ("subprocess.Popen", "os.system", "os.posix_spawn", "os.fork", "os.exec"):
+            self._spawned = True
+            return
+        if event == "open":
+            flags = args[2] if len(args) > 2 and isinstance(args[2], int) else 0
+            if not flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC):
+                return
+            touched = args[:1]
+        elif event in ("os.rename", "os.link", "os.symlink"):
+            touched = args[:2]
+        elif event in ("os.remove", "os.truncate", "os.utime"):
+            touched = args[:1]
+        else:
+            return
+        if getattr(self._busy, "on", False):
+            return
+        self._busy.on = True
+        try:
+            self._changed.update(p for p in map(self._inside, touched) if p)
+        except (OSError, ValueError):
+            pass
+        finally:
+            self._busy.on = False
+
+    def twin(self, file):
+        """副本里对应的那一份；不该换的原样回。绝不抛。"""
+        try:
+            real = self._inside(file)
+            if real is None or real in self._changed:
+                return file
+            copied = os.path.join(self._copy, os.path.relpath(real, self._original))
+            if not _fs_isfile(copied):
+                return file
+            if self._spawned:
+                now, then = _FS_STAT(real), _FS_STAT(copied)
+                if (now.st_size, now.st_mtime_ns) != (then.st_size, then.st_mtime_ns):
+                    return file
+            return copied
+        except (OSError, ValueError):
+            return file
+
+
 class InputObserver:
     """记下脚本执行期间经 `builtins.open` / `io.open` / `Path.open` / numpy 的 `DataSource.open` **以只读模式成功打开**的、落在项目根之内的
     文件（ExecutionReceipt 的「已观察的数据身份」，ADR 0070）。
@@ -5547,8 +5612,15 @@ class InputObserver:
     回退换出来的路径经内层的观察器记下，正是脚本实际读到的那份。
     """
 
-    def __init__(self, project_root: str, *, observe_failed_reads: bool = False) -> None:
+    def __init__(
+        self,
+        project_root: str,
+        *,
+        observe_failed_reads: bool = False,
+        copied_from: str | None = None,
+    ) -> None:
         self.project_root = os.path.abspath(project_root)
+        self._copied = _CopiedProject(copied_from, self.project_root) if copied_from else None
         self._observe_failed_reads = observe_failed_reads
         self._failed_read_codes = ()
         self._seen: dict[str, str] = {}  # realpath → 项目相对 POSIX 路径
@@ -5665,6 +5737,8 @@ class InputObserver:
 
         def _wrap(original):
             def observed_open(file, mode="r", *args, **kwargs):
+                if observer._copied is not None and _readonly_mode(mode):
+                    file = observer._copied.twin(file)
                 try:
                     fh = original(file, mode, *args, **kwargs)
                 except FileNotFoundError:
@@ -5677,6 +5751,8 @@ class InputObserver:
             return observed_open
 
         def observed_path_open(self_path, mode="r", *args, **kwargs):
+            if observer._copied is not None and _readonly_mode(mode):
+                self_path = pathlib.Path(observer._copied.twin(self_path))
             try:
                 fh = real_path_open(self_path, mode, *args, **kwargs)
             except FileNotFoundError:
@@ -5723,6 +5799,8 @@ class InputObserver:
         observer = self
 
         def observed_datasource_open(self_ds, path, mode="r", *args, **kwargs):
+            if observer._copied is not None and _readonly_mode(mode):
+                path = observer._copied.twin(path)
             fh = real_ds_open(self_ds, path, mode, *args, **kwargs)
             if _readonly_mode(mode):
                 observer._note(getattr(fh, "name", None))

@@ -2570,7 +2570,10 @@ class Worker(wireproto.V1Handler):
                     remap_rules=self.input_remap,
                     actual_cwd=str(self.workdir or self.sandbox),
                     project_root=str(self.figures_dir),
-                    sandbox=str(self.sandbox),
+                    # 副本里没有沙盒目录这一档：批准过「沙盒」的，实际在脚本目录里跑（ADR 0255）
+                    sandbox=str(
+                        self.script.parent if self.guard_root != self.figures_dir else self.sandbox
+                    ),
                 )
         # 与 `python 脚本.py` 同一个顺序：脚本自己所在目录在 `sys.path[0]`（面板脚本放 panels/ 子目录时，
         # 只加图库根会让 import_module(stem) 直接 ModuleNotFoundError）；项目根（图库根）**追加到末尾**，排在
@@ -2604,7 +2607,10 @@ class Worker(wireproto.V1Handler):
             # 输入观察（U09，ADR 0070）：脚本经 Python `open` / numpy `DataSource.open` 只读打开的项目内文件记进回执（数据身份）。
             # **先于**只读回退装——回退换出来的那条路径经它记下，正是脚本实际读到的那份。装了就不卸：
             # 卸会把叠在外层的回退一起摘掉；观察器只记不改，留着也只是多几条项目外的忽略。
-            self._input_observer = figcapture.InputObserver(str(self.figures_dir))
+            self._input_observer = figcapture.InputObserver(
+                str(self.figures_dir),
+                copied_from=str(self.guard_root) if self.guard_root != self.figures_dir else None,
+            )
             self._input_observer.install()
             # 数据改指（ADR 0106）装在观察器**外**、只读回退**内**：回退先找脚本目录，找不到才轮到
             # 用户指认的改指表；改道来的读经观察器记下。没有规则也装——落空的读要记账。

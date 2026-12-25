@@ -2,11 +2,24 @@
 
 from __future__ import annotations
 
+import dataclasses
+import hashlib
 import json
+import os
 
 import pytest
 
-from tavotto.engine import pool, projectreplica as pr, workerd_client
+from tavotto.engine import (
+    declaredinputs,
+    execspec,
+    inputremap,
+    pathignore,
+    pool,
+    projectreplica as pr,
+    runenv,
+    workdir,
+    workerd_client,
+)
 from test_worker_overlay import WORKER_PY, needs_worker
 
 SCRIPT = """\
@@ -307,3 +320,233 @@ def test_really_saving_does_not_move_the_axes_of_the_editable_figure(
     direct, none = boxes("off")
     assert replica is not None and none is None
     assert len(direct) == 2 and copied == direct
+
+
+def test_every_field_of_the_run_spec_says_what_a_copy_does_with_it():
+    """新增字段没有在 `SPEC_FIELDS` 里分类就红：漏一个带路径的，运行与记录就各说各话。"""
+    fields = {f.name for f in dataclasses.fields(execspec.ExecutionSpec)}
+    assert fields == set(pr.SPEC_FIELDS)
+    assert set(pr.SPEC_FIELDS.values()) == {"move", "keep", "plain"}
+
+
+@pytest.mark.parametrize("profile", ["safe", "native"])
+def test_no_project_path_is_left_behind_in_the_run_spec(tmp_path, monkeypatch, profile):
+    """每个带路径的字段都塞一条项目内路径：「换」的全部换掉，「留」的一字不动。"""
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
+    root = tmp_path / "proj"
+    (root / "libs").mkdir(parents=True)
+    (root / "fig.py").write_text("x = 1\n", encoding="utf-8")
+    (root / "d.csv").write_text("1\n", encoding="utf-8")
+    p = str(root)
+    d, libs = os.path.join(p, "d.csv"), os.path.join(p, "libs")
+    if profile == "safe":
+        spec = execspec.safe_spec(
+            "fig.py",
+            p,
+            "__main__",
+            interpreter=os.path.join(p, ".venv", "python"),
+            sandbox=str(tmp_path / "box"),
+            cwd_mode=execspec.CWD_PROJECT_ROOT,
+            input_remap=[{"kind": "file", "from": os.path.join(p, "gone.csv"), "to": d}],
+            argv=(d, f"--out={os.path.join(p, 'new.csv')}"),
+            run_config="rc_1",
+            write_roots=(p,),
+            ignored_paths=(libs,),
+            env={"K": p},
+        )
+    else:
+        spec = execspec.desktop_native_spec(
+            os.path.join(p, "fig.py"),
+            project_root=p,
+            interpreter=os.path.join(p, ".venv", "python"),
+            cwd=p,
+            argv=(d,),
+            run_config="rc_1",
+            ignored_paths=(libs,),
+        )
+    copy = pr.create(root)
+    moved = copy.execution_spec(spec)
+    for name, rule in pr.SPEC_FIELDS.items():
+        before, after = getattr(spec, name), getattr(moved, name)
+        if rule != "move":
+            assert after == before, name
+        elif name == "ignored_paths":
+            assert after == (libs, str(copy.root / "libs"))
+        elif name == "input_remap":
+            assert all(r["to"] == str(copy.root / "d.csv") for r in after)
+        elif name != "cwd_mode":
+            assert p not in json.dumps(after), name
+
+
+#: 把读到的内容记到项目外，用例据此知道脚本**实际**读到了哪一份
+READS = """\
+import os, sys
+import matplotlib.pyplot as plt
+HERE = os.path.dirname(os.path.abspath(__file__))
+v = open({requested}).read()
+open({seen!r}, "w").write(v)
+fig, ax = plt.subplots()
+ax.plot([1, 2])
+fig.savefig("fig.png")
+"""
+
+
+@pytest.fixture
+def edited_after_copying(project, tmp_path, monkeypatch):
+    """副本备好之后、脚本读之前，用户又改了原文件。回「脚本读到的内容」。"""
+    real = pr.create
+
+    def create(*args, **kw):
+        copy = real(*args, **kw)
+        (project / "data.csv").write_text("9\n", encoding="utf-8")
+        return copy
+
+    monkeypatch.setattr(pr, "create", create)
+    seen = tmp_path / "seen.txt"
+
+    def write(requested):
+        (project / "fig.py").write_text(
+            READS.format(requested=requested, seen=str(seen)), encoding="utf-8"
+        )
+        return lambda: seen.read_text(encoding="utf-8")
+
+    return write
+
+
+def _declare(project, mode, **kw):
+    declaredinputs.declare(
+        project,
+        script="fig.py",
+        cwd_mode=mode,
+        expected_revision=declaredinputs.state(project)["revision"],
+        **{"files": [], **kw},
+    )
+
+
+OLD = "1\n3\n2\n"
+
+
+@needs_worker
+@pytest.mark.parametrize(
+    "requested,source",
+    [
+        ("'/old/machine/x.csv'", "/old/machine/x.csv"),
+        ("os.path.join(HERE, 'gone.csv')", "{root}/gone.csv"),
+    ],
+    ids=["elsewhere", "next_to_the_script"],
+)
+def test_a_remapped_input_is_recorded_as_it_was_read(
+    project, tmp_path, monkeypatch, edited_after_copying, requested, source
+):
+    monkeypatch.setattr(pool.workdir, "mode_for", lambda *_a, **_k: workdir.MODE_PROJECT_ROOT)
+    seen = edited_after_copying(requested)
+    rule = {"kind": "file", "from": source.format(root=project), "to": str(project / "data.csv")}
+    inputremap.add_rule(project, rule)
+    _declare(project, workdir.MODE_PROJECT_ROOT, remaps=[rule["from"]])
+    w = _worker(project, tmp_path, "m")
+    try:
+        resp = w.ensure_built()
+        assert seen() == OLD, "读的是这次运行的那一份"
+        files = resp["captured_inputs"]["declaration"]["files"]
+        assert [f["sha256"] for f in files] == [hashlib.sha256(OLD.encode()).hexdigest()]
+        assert w.replica.token not in json.dumps(resp, ensure_ascii=False)
+    finally:
+        w.shutdown()
+
+
+@needs_worker
+def test_an_approved_sandbox_declaration_still_leaves_evidence(project, tmp_path):
+    """批准的是「沙盒」那一档，实际在副本的脚本目录里跑：证据照留，身份仍是批准的那一档。"""
+    _declare(project, workdir.MODE_SANDBOX, files=["data.csv"])
+    w = _worker(project, tmp_path, "s")
+    try:
+        assert w.spec.cwd_mode == execspec.CWD_SANDBOX
+        resp = w.ensure_built()
+        declared = resp["captured_inputs"]["declaration"]
+        assert declared["scope"]["cwd_mode"] == execspec.CWD_SANDBOX
+        assert [f["id"] for f in declared["files"]] == ["data.csv"]
+    finally:
+        w.shutdown()
+
+
+@needs_worker
+@pytest.mark.parametrize("how", ["HERE", "ROOT"])
+def test_an_ignored_folder_stays_ignored_in_the_copy(project, tmp_path, monkeypatch, how):
+    libs = project / "libs"
+    libs.mkdir()
+    (libs / "badpkg.py").write_text("raise RuntimeError('incompatible')\n", encoding="utf-8")
+    (project / "fig.py").write_text(
+        "import os, sys\nimport matplotlib.pyplot as plt\n"
+        f"ROOT = {str(project)!r}\nHERE = os.path.dirname(os.path.abspath(__file__))\n"
+        f"sys.path.insert(0, os.path.join({how}, 'libs'))\n"
+        "try:\n    import badpkg\nexcept ModuleNotFoundError:\n    pass\n"
+        "fig, ax = plt.subplots()\nfig.savefig('fig.png')\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(pathignore, "paths_for", lambda _root: (str(libs),))
+    w = _worker(project, tmp_path, "i")
+    try:
+        assert "fig" in w.ensure_built()["stems"]
+    finally:
+        w.shutdown()
+
+
+@needs_worker
+@pytest.mark.parametrize("how", ["written_in", "argument", "environment", "numpy"])
+def test_a_project_path_from_anywhere_reads_the_copy_and_is_tracked(
+    project, tmp_path, edited_after_copying, how
+):
+    """写死在脚本里、写在参数或环境变量里的项目路径：读的都是这次运行的那份，数据改了也认得出。"""
+    data, run = str(project / "data.csv"), None
+    if how == "argument":
+        run = execspec.RunSelection(argv=(data,), config_id="rc_" + "a" * 16)
+    if how == "environment":
+        runenv.write(project, {"set": {"MY_DATA": data}, "path_prepend": [], "dll_dirs": []})
+    seen = edited_after_copying(
+        {
+            "written_in": repr(data),
+            "argument": "sys.argv[1]",
+            "environment": "os.environ['MY_DATA']",
+            "numpy": f"(__import__('numpy').loadtxt({data!r}), os.path.join(HERE, 'data.csv'))[1]",
+        }[how]
+    )
+    plane = pool.EngineWorker if how == "environment" else _plane()
+    w = plane("fig.py", str(project), "__main__", base_dir=tmp_path / "p", run=run)
+    try:
+        resp = w.ensure_built()
+        assert seen() == OLD
+        rows = _find_inputs(resp)
+        assert rows.get("data.csv") == hashlib.sha256(OLD.encode()).hexdigest()
+    finally:
+        w.shutdown()
+
+
+def _find_inputs(value):
+    """回包里「读过的文件」：`{相对路径: 摘要}`。"""
+    found = {}
+    if isinstance(value, dict):
+        if isinstance(value.get("path"), str) and isinstance(value.get("sha256"), str):
+            found[value["path"]] = value["sha256"]
+        for child in value.values():
+            found.update(_find_inputs(child))
+    elif isinstance(value, list):
+        for child in value:
+            found.update(_find_inputs(child))
+    return found
+
+
+@needs_worker
+def test_a_hard_coded_file_the_script_just_wrote_is_read_back_as_written(project, tmp_path):
+    out = str(project / "data.csv")
+    (project / "fig.py").write_text(
+        "import matplotlib.pyplot as plt\n"
+        f"with open({out!r}, 'w') as f: f.write('new')\n"
+        f"assert open({out!r}).read() == 'new'\n"
+        "fig, ax = plt.subplots()\nfig.savefig('fig.png')\n",
+        encoding="utf-8",
+    )
+    w = _worker(project, tmp_path, "rw")
+    try:
+        assert "fig" in w.ensure_built()["stems"]
+    finally:
+        w.shutdown()

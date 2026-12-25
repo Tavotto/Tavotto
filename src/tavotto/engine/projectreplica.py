@@ -21,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import config, execspec, longpath, procalive, projectcopy
+from . import config, execspec, figcapture, longpath, procalive, projectcopy
 
 ENV_SWITCH = "TAVOTTO_PROJECT_COPY"
 DIRNAME = "project_replicas"
@@ -114,6 +114,35 @@ def scan(root: str) -> tuple[list[str], dict[str, tuple[int, int]]]:
     return dirs, files
 
 
+#: `ExecutionSpec` 的每个字段在副本里跑时怎么办。新增字段必须在这里登记，否则看护用例变红：
+#: move = 换到副本（`Replica.execution_spec`）；keep = 带路径但必须留原样；plain = 不带路径
+SPEC_FIELDS = {
+    "project_root": "move",
+    "cwd": "move",
+    "cwd_mode": "move",
+    "raw_target": "move",
+    "script_source": "move",
+    "argv": "move",
+    "input_remap": "move",
+    "ignored_paths": "move",
+    "interpreter": "keep",  # 项目里的虚拟环境不进副本，用原来那一份
+    "sandbox": "keep",  # 会话目录，在项目之外
+    "write_roots": "keep",  # 授权给原项目的目录；副本由运行进程另外放行
+    "env": "keep",  # 只有内置解释器的增量；用户设的环境变量走 `run_env`
+    "profile": "plain",
+    "target_kind": "plain",
+    "target": "plain",  # 项目相对路径
+    "entry": "plain",
+    "passthrough_savefig": "plain",
+    "run_config": "plain",
+    "owner": "plain",
+    "env_source": "plain",
+    "stdin": "plain",
+    "stem_aliases": "plain",
+    "module_name": "plain",
+}
+
+
 @dataclass
 class Replica:
     project: Path
@@ -139,25 +168,63 @@ class Replica:
             return {k: self.map_back(v) for k, v in value.items()}
         return value
 
-    def input_declaration(self, candidate: dict) -> dict:
-        """声明过的输入换成副本里的那一份：脚本读的是它。项目外的改指目标、副本里没有的文件不动。"""
-        project = os.path.realpath(self.project)
+    def enter(self, path: str, *, must_exist: bool = True) -> str:
+        """项目里的绝对路径换成副本里的那一份；相对的、项目外的、副本里没有的原样。"""
+        if not os.path.isabs(path):
+            return path
+        try:
+            rel = os.path.relpath(os.path.realpath(path), os.path.realpath(self.project))
+        except ValueError:  # Windows 上不同盘
+            return path
+        if rel == os.pardir or rel.startswith(os.pardir + os.sep):
+            return path
+        copied = os.path.normpath(os.path.join(self.root, rel))
+        return copied if not must_exist or os.path.exists(copied) else path
 
-        def inside(path: str) -> str:
-            try:
-                rel = os.path.relpath(os.path.realpath(path), project)
-            except ValueError:  # Windows 上不同盘
-                return path
-            if rel == os.pardir or rel.startswith(os.pardir + os.sep):
-                return path
-            copied = os.path.join(self.root, rel)
-            return copied if os.path.isfile(copied) else path
+    def enter_token(self, text: str) -> str:
+        """命令行参数：整个是绝对路径，或 `--out=/项目/结果` 这种。要写的文件可以还不存在。"""
+        head, eq, tail = text.partition("=")
+        if eq and head.startswith("-"):
+            return head + eq + self.enter(tail, must_exist=False)
+        return self.enter(text, must_exist=False)
+
+    def enter_rules(self, rules) -> list[dict]:
+        """改指表：目标换到副本；写死项目绝对路径的 `from` 另加一条副本写法（脚本拿 `__file__` 拼出来的是它）。"""
+        moved = [{**rule, "to": self.enter(rule["to"])} for rule in rules]
+        for rule in list(moved):
+            source = self.enter(rule["from"], must_exist=False)
+            if source != rule["from"] and len(moved) < figcapture.MAX_REMAP_RULES:
+                moved.append({**rule, "from": source})
+        return moved
+
+    def input_declaration(self, candidate: dict) -> dict:
+        """声明过的输入换成副本里的那一份，规则与 `execution_spec` 给运行进程的同一份。`scope` 是批准时的身份，不动。"""
+
+        def rows(items):
+            return [{**row, "path": self.enter(row["path"])} for row in items]
 
         return {
             **candidate,
-            "script_path": inside(candidate["script_path"]),
-            "files": [{**row, "path": inside(row["path"])} for row in candidate["files"]],
+            "script_path": self.enter(candidate["script_path"]),
+            "files": rows(candidate["files"]),
+            "prefixes": rows(candidate["prefixes"]),
+            "rules": self.enter_rules(candidate["rules"]),
         }
+
+    def run_payload(self, payload: dict) -> dict:
+        """安全运行的参数走私有请求，不在规格的命令行里：这里换。"""
+        run = payload.get("run")
+        if not run:
+            return payload
+        return {**payload, "run": {**run, "argv": [self.enter_token(a) for a in run["argv"]]}}
+
+    def run_env(self, env: dict, names) -> dict:
+        """用户给项目设的环境变量（`names`）里的项目路径换到副本；解释器自己的那些不碰。"""
+
+        def value(text: str) -> str:
+            return os.pathsep.join(self.enter(t, must_exist=False) for t in text.split(os.pathsep))
+
+        return {**env, **{k: value(env[k]) for k in names if k in env}}
 
     @property
     def token(self) -> str:
@@ -165,12 +232,30 @@ class Replica:
         return self.root.parent.name
 
     def execution_spec(self, spec):
-        """`spec` 的执行版：根与工作目录换到副本。原 `spec` 是身份（回执、监听、授权），一字不动。"""
-        # 会话沙盒档也在副本的脚本目录里跑：副本本身就是隔离，不必再让脚本看见一个空目录
-        mode = execspec.CWD_PROJECT if spec.cwd_mode == execspec.CWD_SANDBOX else spec.cwd_mode
+        """`spec` 的执行版（安全运行与用户自己的 Python 共用）。原 `spec` 是身份（回执、监听、授权、缓存键），一字不动。
+
+        规格里指向项目的路径**只在这里换**；每个字段怎么处理登记在 `SPEC_FIELDS`。"""
         root = str(self.root)
-        cwd = execspec.run_cwd(root, spec.target, mode) or root
-        return replace(spec, project_root=root, cwd=cwd, cwd_mode=mode)
+        if spec.profile == execspec.PROFILE_NATIVE:
+            mode, cwd = spec.cwd_mode, self.enter(spec.cwd)
+        else:
+            # 会话沙盒档也在副本的脚本目录里跑：副本本身就是隔离，不必再让脚本看见一个空目录
+            sandboxed = spec.cwd_mode == execspec.CWD_SANDBOX
+            mode = execspec.CWD_PROJECT if sandboxed else spec.cwd_mode
+            cwd = execspec.run_cwd(root, spec.target, mode) or root
+        ignored = [self.enter(p, must_exist=False) for p in spec.ignored_paths]
+        return replace(
+            spec,
+            project_root=root,
+            cwd=cwd,
+            cwd_mode=mode,
+            raw_target=self.enter(spec.raw_target),
+            script_source=self.enter(spec.script_source) if spec.script_source else None,
+            argv=tuple(self.enter_token(a) for a in spec.argv),
+            input_remap=tuple(self.enter_rules(spec.input_remap)),
+            # 两种写法都忽略：脚本可能拿 `__file__` 拼，也可能写死
+            ignored_paths=tuple(dict.fromkeys([*spec.ignored_paths, *ignored])),
+        )
 
     def discard(self) -> None:
         """删掉这一份。只在运行进程确认退出后调用；删不掉就抛，由调用方留待下次 `sweep`。"""

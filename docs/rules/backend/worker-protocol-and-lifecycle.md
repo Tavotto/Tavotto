@@ -305,7 +305,7 @@ build 与之后的 render / export 同一收口；超时 / 取消保持各自的
 
 `TAVOTTO_PROJECT_COPY=1` 才开。`pool._open_replica` 是两条控制面（Python 池、workerd）唯一的入口；建不起来（`ReplicaUnavailable`）就走原来的安全运行。
 
-- `worker.spec` 永远是原项目（身份、回执、监听、授权）；只有拼 argv 用 `Replica.execution_spec`。守卫经 `--guard-root` 护原项目。
+- `worker.spec` 永远是原项目（身份、回执、监听、授权）；只有拼 argv 用 `Replica.execution_spec`，路径只在那里换。`ExecutionSpec` 新增字段必须登记进 `projectreplica.SPEC_FIELDS`（换 / 留 / 不带路径），漏登记用例变红。守卫经 `--guard-root` 护原项目。
 - 一份副本只给一个进程、只跑一次：build 失败后重试、workerd 重开都要新副本，且随请求重发的声明输入要跟到新的那份。
 - 进程**确认退出**后才删；删不掉只记日志，绝不让关停变成「未确认」。崩溃残留由 `projectreplica.sweep` 按属主 pid 清。
 - 回包、错误、日志尾里的副本路径一律换回原项目路径（`map_back` / `to_project`），出门的事实里不许出现副本路径。
