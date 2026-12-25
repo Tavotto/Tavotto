@@ -238,8 +238,11 @@ class _Backups:
             shutil.rmtree(longpath.long(old), ignore_errors=True)
 
 
-def put_back(replica: Replica, *, completed: bool, allowed=None) -> Report:
+def put_back(replica: Replica, *, completed: bool, allowed=None, final: bool = True) -> Report:
     """放回一次运行的结果。`allowed` 是授权可写的目录（MCP）；None = 整个项目。
+
+    `final` 为假 = 进程还活着、可能接着写（原生会话的 `script_end`，之后还有 `atexit`）：不写完成标记，
+    崩溃后仍找得回后来写的；已经处理过的记进 `known`，不会把用户随后删掉的又放回来。
 
     单个文件失败不影响其余的，也绝不抛：图已经画好了，不能因为放回失败而没有。"""
     holder, project, root = replica.root.parent, replica.project, replica.root
@@ -282,7 +285,15 @@ def put_back(replica: Replica, *, completed: bool, allowed=None) -> Report:
             if native and completed:
                 _remove_gone(replica, files, dirs, target, report)
             target.backups.prune()
-            (holder / writejournal.SETTLED_FILE).touch()
+            if final:
+                (holder / writejournal.SETTLED_FILE).touch()
+            else:
+                info["known"] = sorted(
+                    {*(info.get("known") or ()), *replica.synced, *replica.aside}
+                )
+                atomicio.write_bytes(
+                    holder / writejournal.RUN_FILE, json.dumps(info).encode("utf-8")
+                )
             (holder / PENDING_FILE).unlink(missing_ok=True)
     except OSError as exc:
         LOG.warning("副本里的结果没有全部放回: %s", type(exc).__name__)
@@ -394,18 +405,20 @@ def recover(holder: Path) -> Report | None:
     root = next((p for p in holder.iterdir() if p.is_dir()), None)
     if root is None or not project.is_dir():
         return None
-    completed, todo = False, []
+    completed, todo = False, None
     try:
         pending = json.loads((holder / PENDING_FILE).read_text(encoding="utf-8"))
         completed = bool(pending["completed"])
         todo = [(rel, tuple(base) if base else None) for rel, base in pending["files"]]
     except (OSError, ValueError, KeyError, TypeError):
-        if info.get("native"):
-            fresh = sorted(set(_walk(root)[1]) - set(info.get("known") or ()))
-        else:
-            fresh = [rel for rel, ok in sorted(_lands(holder, ()).items()) if ok]
-        todo = [(rel, None) for rel in fresh]
-        todo = [(rel, base) for rel, base in todo if not (project / rel).exists()]
+        todo = None
+    fresh = []
+    if info.get("native"):  # 放到一半时脚本可能还在写：清单之外新冒出来的也要
+        listed = {rel for rel, _ in todo or ()}
+        fresh = sorted(set(_walk(root)[1]) - set(info.get("known") or ()) - listed)
+    elif todo is None:
+        fresh = [rel for rel, ok in sorted(_lands(holder, ()).items()) if ok]
+    todo = [*(todo or ()), *((rel, None) for rel in fresh if not (project / rel).exists())]
     report = Report()
     target = _Target(project, info.get("allowed", ()))  # 没写明范围的一个也不放
     with _project_lock(project):

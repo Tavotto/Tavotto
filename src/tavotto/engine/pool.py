@@ -3771,15 +3771,18 @@ def _isolated(worker) -> bool:
     return writetripwire.split_isolation(worker.write_roots or ())[1] is not None
 
 
-def settle_replica(worker, *, completed: bool) -> None:
-    """这次运行到头了：结果放回项目（ADR 0255 第三期）。进程还在写时不许调。绝不抛。"""
+def settle_replica(worker, *, completed: bool, final: bool = True) -> None:
+    """这次运行到头了：结果放回项目（ADR 0255 第三期）。进程还在写时不许调；`final` 同 `put_back`。绝不抛。"""
     replica = getattr(worker, "replica", None)
     if replica is None or replica.done or _isolated(worker):
         return
     # 输入变了、正在被新会话取代的：旧结果不改写已有文件
     stale = getattr(worker, "_retiring", False) and not getattr(worker, "_evicted", False)
     report = replicaputback.put_back(
-        replica, completed=completed and not stale, allowed=worker.write_roots
+        replica,
+        completed=completed and not stale,
+        allowed=worker.write_roots,
+        final=final,
     )
     worker.replica_settled = True
     # 原生会话脚本结束与进程退出各放一次：接着记，不清掉前一次的
