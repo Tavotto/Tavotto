@@ -1252,7 +1252,7 @@
     "exportPackage": "匯出專案封裝檔",
     "exportCanvasPackage": "僅封裝目前畫布",
     "exportSelectedCanvases": "封裝所選畫布",
-    "packageCanvasDescription": "選擇要分享的畫布。封裝檔只會包含所選畫布及其引用的資源。",
+    "packageCanvasDescription": "封裝檔只會包含所選畫布及其引用的資源。",
     "exportTip": "匯出 PNG / PDF",
     "fitCanvas": "符合畫布大小",
     "foreignExport": {
@@ -1302,11 +1302,11 @@
     "saveProjectReadOnly": "資料夾為唯讀 · 變更保留在這部電腦上",
     "saveProjectSaved": "已儲存到專案",
     "saveSaving": "正在儲存…",
-    "saveTitleLocalAlways": "已儲存在這部電腦上。{{mod}}S 會為目前版面命名；⇧{{mod}}S 會另存為新版面",
-    "saveTitleLocalInProject": "此版面只存在這部電腦上，尚未存入專案。按 {{mod}}S 可存入專案",
-    "saveTitleProject": "已儲存到專案：{{file}}。{{mod}}S 會儲存到此檔案；⇧{{mod}}S 會另存為新版面",
-    "saveTitleProjectAlways": "已儲存到專案：{{file}}。{{mod}}S 會為目前版面命名；⇧{{mod}}S 會另存為新版面",
-    "saveTitleProjectPending": "專案中的 {{file}} 有尚未儲存的變更（已暫存在這部電腦上）。按 {{mod}}S 可儲存到此檔案",
+    "saveTitleLocalAlways": "已儲存在這部電腦上。{{save}} 會為目前版面命名；{{saveAs}} 會另存為新版面",
+    "saveTitleLocalInProject": "此版面只存在這部電腦上，尚未存入專案。按 {{save}} 可存入專案",
+    "saveTitleProject": "已儲存到專案：{{file}}。{{save}} 會儲存到此檔案；{{saveAs}} 會另存為新版面",
+    "saveTitleProjectAlways": "已儲存到專案：{{file}}。{{save}} 會為目前版面命名；{{saveAs}} 會另存為新版面",
+    "saveTitleProjectPending": "專案中的 {{file}} 有尚未儲存的變更（已暫存在這部電腦上）。按 {{save}} 可儲存到此檔案",
     "shortcutHelp": "鍵盤快速鍵",
     "subLabelsTip": "依閱讀順序加入 (a)(b)(c) 編號標籤",
     "tutorial": {
@@ -1707,7 +1707,7 @@
         "notPipAiSandbox": "此指令碼需要 {{name}}，但它僅存在於網頁版 ChatGPT 中，無法在這裡安裝。",
         "localMissing": "找不到本機模組 {{name}}（指令碼已將 {{dirs}} 加入搜尋路徑；請確認該資料夾是否存在）。",
         "userSpecifiedBadge": "由您指定，未經驗證",
-        "trustNote": "您輸入的名稱不屬於可信任的來源：{{product}} 無法驗證，因此安裝前會再請您確認一次。",
+        "trustNote": "{{product}} 無法驗證您輸入的套件名稱，安裝前會再請您確認一次。",
         "alternatives": "有多個套件可提供此模組；系統會先安裝 {{distribution}}。若要改用其他套件，請切換至您自己的 Python 環境。"
       },
       "dialog": {
@@ -1809,6 +1809,7 @@
         "resume_error": "繼續時發生錯誤。請再試一次"
       },
       "foreign": {
+        "rRun": "執行這份 R 指令碼，即可編輯 ggplot2 圖形。",
         "r": "這是 R 指令碼；{{product}} 可另外撰寫一份可直接編輯的 Matplotlib 版本，原始指令碼保持不變。",
         "matlab": "這是 MATLAB 指令碼；{{product}} 可另外撰寫一份可直接編輯的 Matplotlib 版本，原始指令碼保持不變。"
       },
@@ -1844,6 +1845,7 @@
       },
       "btn": {
         "start": "產生可編輯版本",
+        "rewrite": "改寫為 Matplotlib",
         "adopt": "使用新版本",
         "discard": "捨棄",
         "retry": "再試一次",

@@ -479,7 +479,7 @@ export function Dialog({
               {description && (
                 // div 而不是 Radix 默认的 p：说明槽也可以是一段结构（导出对话框把「要导的是什么」的对象头放在这里）
                 <RD.Description asChild>
-                  <div className="mt-1 text-base leading-[1.5] text-ink-2">{description}</div>
+                  <div className="mt-1 text-pretty text-base leading-[1.5] text-ink-2">{description}</div>
                 </RD.Description>
               )}
             </div>

@@ -25,7 +25,9 @@
   不写反而更坏：读取端会按默认值把它当 1 dpi 或 72 dpi 报出来。比编一个 72 或
   96 诚实（同 `engine/originalspec` 的「没测量的维度一律 None」）。
 
-不做的事：多页、调色板、CMYK、预测器（predictor 2 纯 Python 逐字节差分同样慢，
+CMYK（4 通道、`Photometric = 5`、嵌 ICC）只走流式写入器，由 `rendercore/cmyk.py` 用（ADR 0256）。
+
+不做的事：多页、调色板、预测器（predictor 2 纯 Python 逐字节差分同样慢，
 且对科研图的白底大面积收益有限）、BigTIFF（4 GiB 以上；PPI 上限 1200 下一张
 A3 也只有 ~600 MB 原始像素）。
 """
@@ -44,6 +46,7 @@ MAGIC_LE = b"II*\x00"
 
 COMPRESSION_DEFLATE = 8
 PHOTOMETRIC_RGB = 2
+PHOTOMETRIC_SEPARATED = 5  # CMYK（ADR 0256）
 RESUNIT_NONE = 1  # 没有绝对单位（TIFF 6.0 §8）
 RESUNIT_INCH = 2
 EXTRASAMPLE_UNASSOCIATED_ALPHA = 2
@@ -73,7 +76,10 @@ _Y_RESOLUTION = 283
 _PLANAR_CONFIG = 284
 _RESOLUTION_UNIT = 296
 _SOFTWARE = 305
+_INK_SET = 332
 _EXTRA_SAMPLES = 338
+_ICC_PROFILE = 34675
+_UNDEFINED = 7
 
 
 class TiffWriteError(ValueError):
@@ -107,6 +113,7 @@ def _entries(
     byte_counts: list[int],
     dpi,
     dpi_y=None,
+    cmyk_icc: bytes | None = None,
 ) -> list[tuple[int, int, int, bytes]]:
     """IFD 条目（tag, type, count, payload），标签升序；StripOffsets 的 payload 留空，排版时填。"""
     n_strips = len(byte_counts)
@@ -116,7 +123,12 @@ def _entries(
         (_IMAGE_LENGTH, _LONG, 1, struct.pack("<I", height)),
         (_BITS_PER_SAMPLE, _SHORT, channels, struct.pack(f"<{channels}H", *([8] * channels))),
         (_COMPRESSION, _SHORT, 1, struct.pack("<H", COMPRESSION_DEFLATE)),
-        (_PHOTOMETRIC, _SHORT, 1, struct.pack("<H", PHOTOMETRIC_RGB)),
+        (
+            _PHOTOMETRIC,
+            _SHORT,
+            1,
+            struct.pack("<H", PHOTOMETRIC_SEPARATED if cmyk_icc else PHOTOMETRIC_RGB),
+        ),
         (_STRIP_OFFSETS, _LONG, n_strips, b""),  # 排版时回填
         (_SAMPLES_PER_PIXEL, _SHORT, 1, struct.pack("<H", channels)),
         (_ROWS_PER_STRIP, _LONG, 1, struct.pack("<I", rows_per_strip)),
@@ -142,7 +154,12 @@ def _entries(
         ),
         (_SOFTWARE, _ASCII, len(software), software),
     ]
-    if channels == 4:
+    if cmyk_icc:
+        entries += [
+            (_INK_SET, _SHORT, 1, struct.pack("<H", 1)),
+            (_ICC_PROFILE, _UNDEFINED, len(cmyk_icc), cmyk_icc),
+        ]
+    elif channels == 4:
         entries.append(
             (_EXTRA_SAMPLES, _SHORT, 1, struct.pack("<H", EXTRASAMPLE_UNASSOCIATED_ALPHA))
         )
@@ -281,7 +298,15 @@ class TiffStreamWriter:
     _LIMIT = 0xFFFF_FFFF
 
     def __init__(
-        self, path, width: int, height: int, channels: int, *, dpi=None, dpi_y=None
+        self,
+        path,
+        width: int,
+        height: int,
+        channels: int,
+        *,
+        dpi=None,
+        dpi_y=None,
+        cmyk_icc: bytes | None = None,
     ) -> None:
         width, height, channels = int(width), int(height), int(channels)
         if width <= 0 or height <= 0:
@@ -290,6 +315,10 @@ class TiffStreamWriter:
             raise TiffWriteError(f"只写 RGB / RGBA（3 或 4 通道），收到 {channels}")
         self.width, self.height, self.channels, self.dpi = width, height, channels, dpi
         self.dpi_y = dpi_y
+        #: 给了 = 4 通道是 CMYK（不是 RGBA），并把这份配置文件嵌进去
+        self.cmyk_icc = cmyk_icc
+        if cmyk_icc and channels != 4:
+            raise TiffWriteError("CMYK 必须是 4 通道")
         self._rb = width * channels
         self._rows_per_strip = max(1, STRIP_TARGET_BYTES // self._rb)
         self._pending: list = []
@@ -348,6 +377,7 @@ class TiffStreamWriter:
                 self._counts,
                 self.dpi,
                 self.dpi_y,
+                self.cmyk_icc,
             )
             ifd_offset = self._fh.tell()  # strip 都按字对齐写，这里一定是偶数
             self._fh.write(_ifd_bytes(entries, ifd_offset, self._offsets))

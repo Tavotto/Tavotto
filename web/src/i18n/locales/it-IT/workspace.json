@@ -1433,11 +1433,11 @@
     "saveProjectReadOnly": "Cartella in sola lettura · modifiche conservate su questo computer",
     "saveProjectSaved": "Salvato nel progetto",
     "saveSaving": "Salvataggio…",
-    "saveTitleLocalAlways": "Salvato su questo computer. {{mod}}S dà un nome a questo layout; ⇧{{mod}}S salva come nuovo layout",
-    "saveTitleLocalInProject": "Questo layout si trova solo su questo computer e non è ancora nel progetto. {{mod}}S lo salva nel progetto",
-    "saveTitleProject": "Salvato nel progetto: {{file}}. {{mod}}S salva in questo file; ⇧{{mod}}S salva come nuovo layout",
-    "saveTitleProjectAlways": "Salvato nel progetto: {{file}}. {{mod}}S dà un nome a questo layout; ⇧{{mod}}S salva come nuovo layout",
-    "saveTitleProjectPending": "Il file {{file}} del progetto contiene modifiche non salvate (conservate su questo computer). {{mod}}S salva in questo file",
+    "saveTitleLocalAlways": "Salvato su questo computer. {{save}} dà un nome a questo layout; {{saveAs}} salva come nuovo layout",
+    "saveTitleLocalInProject": "Questo layout si trova solo su questo computer e non è ancora nel progetto. {{save}} lo salva nel progetto",
+    "saveTitleProject": "Salvato nel progetto: {{file}}. {{save}} salva in questo file; {{saveAs}} salva come nuovo layout",
+    "saveTitleProjectAlways": "Salvato nel progetto: {{file}}. {{save}} dà un nome a questo layout; {{saveAs}} salva come nuovo layout",
+    "saveTitleProjectPending": "Il file {{file}} del progetto contiene modifiche non salvate (conservate su questo computer). {{save}} salva in questo file",
     "shortcutHelp": "Scorciatoie da tastiera",
     "subLabelsTip": "Aggiungi le lettere (a)(b)(c) in ordine di lettura",
     "tutorial": {
@@ -1971,6 +1971,7 @@
         "resume_error": "Si è verificato un errore durante la ripresa. Riprova"
       },
       "foreign": {
+        "rRun": "Esegui questo script R per modificare la figura ggplot2.",
         "r": "Questo è uno script R: {{product}} può scrivere una versione Matplotlib separata e direttamente modificabile, lasciando invariato l’originale.",
         "matlab": "Questo è uno script MATLAB: {{product}} può scrivere una versione Matplotlib separata e direttamente modificabile, lasciando invariato l’originale."
       },
@@ -2008,6 +2009,7 @@
       },
       "btn": {
         "start": "Crea versione modificabile",
+        "rewrite": "Riscrivi in Matplotlib",
         "adopt": "Usa la nuova versione",
         "discard": "Scarta",
         "retry": "Riprova",

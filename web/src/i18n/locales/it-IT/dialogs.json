@@ -417,6 +417,7 @@
     "viewFiles": "Mostra file",
     "viewResult": "Visualizza",
     "journalUnlisted": "{{journal}} non prevede il formato {{format}}",
+    "journalPartial": "{{journal}} consiglia il formato {{format}} solo per alcune figure",
     "journalDpi": "Requisiti di {{journal}} (dpi)\n{{detail}}",
     "runningScripts": "Esecuzione degli script…",
     "autoRunFailed": "Impossibile eseguire gli script per {{files}}. Controlla gli script e riprova."
@@ -1118,9 +1119,6 @@
   },
   "readiness": {
     "addToCanvas": "Aggiungi alla tela",
-    "allEditable_one": "{{count}} figura pronta",
-    "allEditable_many": "{{count}} figure pronte",
-    "allEditable_other": "{{count}} figure pronte",
     "allScriptsHint": "Qui sono elencati tutti i file .py del progetto. Eseguine uno per collegarlo in base a ciò che disegna effettivamente.",
     "allScriptsTitle": "Tutti gli script",
     "autoLink": "Collega automaticamente",
@@ -1180,11 +1178,6 @@
     },
     "sourcePrefix": "Registrato in: ",
     "staleReport": "Viene mostrato l’ultimo stato caricato correttamente. Potrebbe non essere aggiornato.",
-    "summary": {
-      "editable": "Modificabili",
-      "layoutOnly": "Solo layout",
-      "pending": "Script non collegato"
-    },
     "title": "Stato del progetto",
     "useScript": "Usa {{script}}",
     "write": "Scrivi",
@@ -2955,6 +2948,8 @@
     "panelHistoricalNotice": "Questa fonte storica salvata riguarda le indicazioni successive all’accettazione di principio. I requisiti attuali non sono stati verificati: consulta le linee guida della rivista.",
     "unspecified": "Non registrato in questa istantanea",
     "hasRequirement": "Requisito presente",
+    "fontEmbed": "Tutti incorporati",
+    "fontEmbedOrOutline": "Incorporati o convertiti in tracciati",
     "strengthRequired": "Obbligatorio",
     "strengthRecommended": "Consigliato",
     "strengthExample": "Esempio",
@@ -2965,6 +2960,8 @@
     "quotaLater": "La quota per le riviste è esaurita per ora. Riprova più tardi",
     "needsNetwork": "Per scaricare questa rivista è necessaria una connessione",
     "yes": "Sì",
+    "labelUpper": "Maiuscole",
+    "labelLower": "Minuscole",
     "no": "No",
     "noLimit": "Nessun limite",
     "formatsPreferred": "Preferiti: {{list}}",
@@ -3004,7 +3001,11 @@
       "page_columns": "Larghezze colonna",
       "v2_raster_dpi_dpi": "Bitmap",
       "v2_font_family": "Font",
+      "v2_font_embedding": "font incorporati",
       "v2_font_size_pt": "Dimensione font",
+      "v2_figure_file_size_KB": "Dimensione per file",
+      "v2_figure_file_size_MB": "Dimensione per file",
+      "v2_figure_file_size_GB": "Dimensione per file",
       "v2_file_format": "Formato file",
       "v2_color_mode": "Modalità colore",
       "v2_min_line_width_pt": "Spessore linea",
@@ -3029,6 +3030,14 @@
       "min_raster_dpi_line_art": "Risoluzione disegni al tratto",
       "min_raster_dpi_photo": "Risoluzione fotografie",
       "min_raster_dpi_combination": "Risoluzione figure combinate",
+      "min_width_mm": "Larghezza minima",
+      "panel_label_case": "Maiuscole delle lettere dei pannelli",
+      "panel_label_case_advised": "Maiuscole delle lettere dei pannelli",
+      "panel_label_bold": "Lettere dei pannelli in grassetto",
+      "panel_label_bold_advised": "Lettere dei pannelli in grassetto",
+      "max_height_mm": "Altezza massima",
+      "max_height_small_mm": "Altezza massima (riviste di formato piccolo)",
+      "max_height_large_mm": "Altezza massima (riviste di formato grande)",
       "min_line_width_pt": "Spessore linea minimo",
       "line_widths_pt": "Spessori linea",
       "font_family_latin_accepted": "Font",
@@ -3349,6 +3358,7 @@
     "ackAllTip": "Segna come verificato",
     "fig": {
       "width": "Larghezza {{w}} mm, nessuna modifica",
+      "widthOnly": "Larghezza {{w}} mm",
       "widthChanged": "Larghezza {{from}} → {{to}} mm",
       "chooseColumn": "Larghezza {{w}} mm. Scegli una colonna:",
       "layoutTo": "{{value}} mm",
@@ -3370,6 +3380,9 @@
     },
     "name": {
       "width_final": "Larghezza",
+      "width_min": "Larghezza minima",
+      "height_max": "Altezza massima",
+      "file_size_max": "Dimensione per file",
       "font_size_min": "Dimensione font minima",
       "font_size_max": "Dimensione font massima",
       "panelLabelSize": "Dimensione lettere dei pannelli",
@@ -3379,6 +3392,7 @@
       "other": "Requisito delle linee guida"
     },
     "want": {
+      "printCmyk": "CMYK per la stampa",
       "atMost": "al massimo {{value}}",
       "atLeast": "almeno {{value}}",
       "listSep": ", "
@@ -3390,6 +3404,10 @@
       "line": "Aumenta a {{value}} pt"
     },
     "result": {
+      "willConvert": "Salvato in CMYK; colori un po’ diversi",
+      "colorShift": "Colori un po’ diversi",
+      "stillRgb": "non convertito in CMYK",
+      "needsConversion": "Da convertire in CMYK",
       "pass": "conforme",
       "fixed": "corretto",
       "acked": "Verificato",
@@ -3397,6 +3415,10 @@
       "fixable": "Correggibile secondo le linee guida",
       "confirm": "Da verificare sulle linee guida",
       "not_applicable": "Non applicabile",
+      "over": "Oltre il limite",
+      "under": "Sotto il minimo",
+      "labelMismatch": "Stile delle lettere diverso",
+      "notEmbedded": "font non incorporati",
       "figs": "Figura {{figs}}: {{state}}",
       "partSep": "; "
     },
@@ -3414,6 +3436,7 @@
     "back": "Indietro",
     "close": "Chiudi",
     "files": {
+      "color": "Colore",
       "vector": "Vettoriale",
       "ppi": "{{ppi}} ppi",
       "naming": "Nomi",

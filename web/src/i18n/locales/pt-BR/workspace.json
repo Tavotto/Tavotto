@@ -1433,11 +1433,11 @@
     "saveProjectReadOnly": "Pasta somente leitura · alterações mantidas neste computador",
     "saveProjectSaved": "Salvo no projeto",
     "saveSaving": "Salvando…",
-    "saveTitleLocalAlways": "Salvo neste computador. {{mod}}S nomeia este layout; ⇧{{mod}}S salva como novo layout",
-    "saveTitleLocalInProject": "Este layout está somente neste computador e ainda não foi salvo no projeto. {{mod}}S salva no projeto",
-    "saveTitleProject": "Salvo no projeto: {{file}}. {{mod}}S salva neste arquivo; ⇧{{mod}}S salva como novo layout",
-    "saveTitleProjectAlways": "Salvo no projeto: {{file}}. {{mod}}S nomeia este layout; ⇧{{mod}}S salva como novo layout",
-    "saveTitleProjectPending": "O arquivo {{file}} do projeto tem alterações não salvas (elas estão mantidas neste computador). {{mod}}S salva neste arquivo",
+    "saveTitleLocalAlways": "Salvo neste computador. {{save}} nomeia este layout; {{saveAs}} salva como novo layout",
+    "saveTitleLocalInProject": "Este layout está somente neste computador e ainda não foi salvo no projeto. {{save}} salva no projeto",
+    "saveTitleProject": "Salvo no projeto: {{file}}. {{save}} salva neste arquivo; {{saveAs}} salva como novo layout",
+    "saveTitleProjectAlways": "Salvo no projeto: {{file}}. {{save}} nomeia este layout; {{saveAs}} salva como novo layout",
+    "saveTitleProjectPending": "O arquivo {{file}} do projeto tem alterações não salvas (elas estão mantidas neste computador). {{save}} salva neste arquivo",
     "shortcutHelp": "Atalhos de teclado",
     "subLabelsTip": "Adicionar rótulos (a)(b)(c) na ordem de leitura",
     "tutorial": {
@@ -1971,6 +1971,7 @@
         "resume_error": "Ocorreu um erro ao continuar. Tente novamente"
       },
       "foreign": {
+        "rRun": "Execute este script R para editar a figura do ggplot2.",
         "r": "Este é um script R; o {{product}} pode escrever uma versão separada em Matplotlib, editável diretamente, sem alterar o original.",
         "matlab": "Este é um script MATLAB; o {{product}} pode escrever uma versão separada em Matplotlib, editável diretamente, sem alterar o original."
       },
@@ -2008,6 +2009,7 @@
       },
       "btn": {
         "start": "Criar versão editável",
+        "rewrite": "Reescrever em Matplotlib",
         "adopt": "Usar a nova versão",
         "discard": "Descartar",
         "retry": "Tentar novamente",

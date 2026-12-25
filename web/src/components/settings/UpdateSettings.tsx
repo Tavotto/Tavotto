@@ -36,6 +36,13 @@ const st = (key: string, values?: Record<string, unknown>) =>
   translate(`settings.${key}`, { ns: 'dialogs', ...(values ?? {}) })
 
 /**
+ * 从没查成过、而这次又失败了：那一行不画。下面已经说了「检查更新失败」，同一张卡上再写「尚未检查」
+ * 是自相矛盾。以前查成过的时刻照旧显示。
+ */
+const hasLastCheckLine = (checkedAtMs: number | null | undefined, failed: boolean) =>
+  Boolean(checkedAtMs) || !failed
+
+/**
  * 「最新」这句话的作用域（审计 T48），**时刻与结论是同一句**（全面打磨 D35）。
  *
  * 界面上绝不能出现无条件的「已是最新版本」：那是**上一次检查的回答**，不是
@@ -196,10 +203,12 @@ export function UpdateSettings() {
       <SettingRow
         label={st('update.check')}
         status={
-          <LastCheckStatus
-            checkedAtMs={status?.checked_at_ms}
-            settled={Boolean(status && !status.error && !status.update_available && !checkError)}
-          />
+          hasLastCheckLine(status?.checked_at_ms, Boolean(status?.error || checkError)) ? (
+            <LastCheckStatus
+              checkedAtMs={status?.checked_at_ms}
+              settled={Boolean(status && !status.error && !status.update_available && !checkError)}
+            />
+          ) : undefined
         }
       >
         <Button variant="secondary" size="sm" onClick={() => void check(true)} disabled={checking}>
@@ -383,10 +392,12 @@ function DesktopUpdateSettings({ status }: { status: UpdateStatus }) {
         }
         status={
           !desktopUpdate ? (
-            <LastCheckStatus
-              checkedAtMs={desktopCheckedAtMs}
-              settled={desktopChecked && !desktopError && desktopPhase === 'idle'}
-            />
+            hasLastCheckLine(desktopCheckedAtMs, Boolean(desktopError)) ? (
+              <LastCheckStatus
+                checkedAtMs={desktopCheckedAtMs}
+                settled={desktopChecked && !desktopError && desktopPhase === 'idle'}
+              />
+            ) : undefined
           ) : desktopPhase === 'installed' ? (
             st('update.installedHint')
           ) : desktopPhase === 'downloading' ? (

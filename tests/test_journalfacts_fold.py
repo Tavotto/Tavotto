@@ -1,6 +1,7 @@
 """v2 事实折叠成预检规则 + 「需要你确认」（ADR 0155 §14）。向量在 `tests/golden/journal_v2_fold_vectors.json`。"""
 
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,15 @@ VECTORS = json.loads(
 @pytest.mark.parametrize("case", VECTORS["cases"], ids=lambda c: c["id"])
 def test_golden_vectors(case):
     assert fold_mod.fold(case["bundle"]) == case["expected"]
+
+
+#: 什么都没折出来、也没有格式名单
+EMPTY = {
+    "rules": {},
+    "sources": {},
+    "confirm": [],
+    "formats": {"listed": [], "partial": [], "any": False},
+}
 
 
 def _case(name):
@@ -129,7 +139,7 @@ def test_confirm_row_keeps_the_original_condition_verbatim():
     ],
 )
 def test_non_requirements_are_ignored_entirely(name):
-    assert _case(name) == {"rules": {}, "sources": {}, "confirm": []}
+    assert _case(name) == EMPTY
 
 
 def test_conflicting_values_are_not_guessed():
@@ -422,11 +432,7 @@ def test_kind_conditioned_interval_with_inclusive_lower_bound_counts_its_lower_b
 )
 def test_intervals_outside_the_narrow_rule_are_not_a_minimum(name):
     """不含下界的开区间、以及**无条件**的区间（300–600）都不折，也和今天一样不进确认清单。"""
-    assert _case(name) == {
-        "rules": {},
-        "sources": {},
-        "confirm": [],
-    }
+    assert _case(name) == EMPTY
 
 
 @pytest.mark.parametrize(
@@ -656,3 +662,334 @@ def test_new_folds_reach_the_override_as_warn_at_most_and_font_only_advises():
         "warn",
         "suggestion",
     }
+
+
+def test_format_names_cover_exactly_what_the_app_can_export():
+    from tavotto.engine import exportreq
+
+    assert {fmt for fmt, _ in fold_mod._FORMAT_NAMES} == set(exportreq.FORMATS)
+    assert fold_mod.format_names(["PostScript", "JPEG", "MS Office files", "AI"]) == []
+
+
+def test_formats_never_enter_rules_and_unlisted_is_not_a_verdict():
+    out = _case("formats-union-of-every-strength-that-lists")
+    # permitted（也接受）算列出，example 不算；名单不折成预检规则
+    assert out["formats"] == {"listed": ["pdf", "eps", "tiff"], "partial": [], "any": False}
+    assert out["rules"] == {}
+
+
+def test_formats_any_standard_type_counts_but_a_negated_sentence_does_not():
+    assert _case("formats-any-standard-type")["formats"]["any"] is True
+    assert _case("formats-negated-any-is-not-any")["formats"]["any"] is False
+
+
+def test_submission_rows_carry_the_unconditional_formats_only():
+    from tavotto.engine import submissioncheck
+
+    cases = {c["id"]: c for c in VECTORS["cases"]}
+    rows = submissioncheck._v2_rows(cases["formats-conditional-lists-are-partial"]["bundle"])
+    assert [(r["check"], r["source_state"], r["formats"]) for r in rows] == [
+        (None, "confirm", ["tiff"]),
+        (None, "confirm", []),
+    ]
+
+
+def test_v1_format_rows_drop_qualified_entries():
+    from tavotto.engine import submissioncheck
+
+    value = {
+        "preferred": ["TIFF", "EPS (vector, line art)"],
+        "accepted": ["PDF", "TIFF（半色调图）"],
+    }
+    assert submissioncheck._v1_formats("info.formats_raw", value) == ["pdf", "tiff"]
+    assert submissioncheck._v1_formats("info.color_mode", value) == []
+
+
+# ---------- 成图最大高度（ADR 0218 第 4 期 height_max） ----------
+
+
+def _rules(name):
+    return {k: v["value"] for k, v in _case(name)["rules"].items()}
+
+
+def test_height_caps_fold_in_millimetres():
+    assert _rules("height-single-cap") == {"max_height_mm": 235}
+    assert _rules("height-points-convert") == {"max_height_mm": 232.8}
+    assert _rules("height-with-caption-text-folds") == {"max_height_mm": 225}
+    assert _rules("height-small-and-large-format") == {
+        "max_height_small_mm": 195,
+        "max_height_large_mm": 234,
+    }
+
+
+def test_several_height_caps_take_the_largest_instead_of_asking():
+    assert _rules("height-several-caps-take-the-largest") == {"max_height_mm": 240}
+
+
+def test_heights_with_other_conditions_or_other_relations_never_fold():
+    assert _rules("height-caption-or-format-with-other-limits-never-folds") == {}
+    assert _rules("height-other-conditions-never-fold") == {}
+    assert _rules("height-not-a-cap-never-folds") == {}
+
+
+@pytest.mark.parametrize(
+    ("name", "warned"), [("height-single-cap", True), ("height-advised-keeps-strength", False)]
+)
+def test_a_recommended_height_is_judged_but_stays_a_suggestion(name, warned):
+    """原文写「必须」的抬到 warn；只是建议的照样判，等级留在 suggestion。"""
+    folded = _case(name)
+    catalog = {
+        "schema": journals.SCHEMA,
+        "catalog_rev": 1,
+        "publishers": {"p": {"label": "P"}},
+        "journals": {
+            "j": {
+                "label": "J",
+                "publisher": "p",
+                "sources": folded["sources"],
+                "rules": {
+                    path: {k: v for k, v in rule.items() if k != "fact_id"}
+                    for path, rule in folded["rules"].items()
+                },
+            }
+        },
+    }
+    override = journals.journal_override("j", catalog)
+    assert "max_height_mm" in override
+    assert override.get("severity", {}).get("page-height") == ("warn" if warned else None)
+
+
+@pytest.mark.parametrize(
+    ("quote", "expected"),
+    [
+        ("maximum height of 225 mm for figure and legend", True),
+        ("The maximum depth for all graphics is 660 points including the caption", True),
+        ("插图最大(包括图题和图注)不超过21.5 cm", True),
+        ("The maximum height is 6 inches (15 cm).", False),
+    ],
+)
+def test_caption_inclusive_height_is_recognised(quote, expected):
+    assert fold_mod.height_includes_caption({"quote": quote}) is expected
+
+
+@pytest.mark.parametrize(
+    ("text", "only_caption"),
+    [
+        ("for figure and legend … final PDF version", True),
+        ("including the caption", True),
+        ("including Figure legends", True),
+        ("最大(包括图题和图注)", True),
+        ("For full-page figures, including captions", False),
+        ("full-page graphic … including space for the figure caption", False),
+        ("two columns … illustrations with their legends", False),
+        ("maximum page length … must also accommodate the legend", False),
+        ("not including captions", False),
+        ("整页图(包括图题和图注)", False),
+        ("For most journals", False),
+    ],
+)
+def test_caption_condition_folds_only_without_any_other_limit(text, only_caption):
+    fact = {
+        "subject": "figure_height",
+        "relation": "lte",
+        "unit": "mm",
+        "value": 225,
+        "condition_text": text,
+    }
+    assert fold_mod._height_cap(fact) == (("max_height_mm", 225) if only_caption else None)
+
+
+# ---------- 图文件最小宽度（ADR 0218 第 4 期 width_min） ----------
+
+
+def test_width_floors_fold_in_millimetres():
+    assert _rules("width-min-single-floor") == {"min_width_mm": 80}
+    assert _rules("width-min-units-convert") == {"min_width_mm": 84}
+    assert _rules("width-min-interval-lower") == {"min_width_mm": 80}
+    assert _rules("width-min-sizes-take-the-smallest") == {"min_width_mm": 86.4}
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "width-min-pixels-never-fold",
+        "width-min-conditions-never-fold",
+        "width-min-wording-never-folds",
+    ],
+)
+def test_pixel_conditional_and_alternative_widths_never_become_a_floor(name):
+    assert _rules(name) == {}
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "At least 80mm canvas size or 1800 pixels wide",
+        "The width of figures must be 82 mm, 120–150 mm or 170 mm.",
+        "图位宽以8 cm或12~16 cm为宜",
+        "Figures should be minimum 5” wide, or 8” tall at 300 ppi",
+        "5 inches wide or be at least 25 inches wide at 72 dpi",
+        "Graphical abstract: at least 5 inches wide",
+        "Vertical images should be at least 9 cm wide",
+        "小图 45mm-70mm",
+        "Digital photography files should be at least 107 mm wide",
+    ],
+)
+def test_wording_that_is_not_a_file_floor_is_left_alone(quote):
+    fact = {"subject": "width", "relation": "gte", "unit": "mm", "value": 90, "quote": quote}
+    assert fold_mod.width_floor_mm(fact) is None
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "Minimal size 30 mm",
+        "Figures are created at a size between 80mm and 180mm in width and between 300dpi and 600dpi.",
+        "Images in TIF or EPS, CMYK or grayscale, at least 5 inches wide, and at least 300 pixels per inch",
+        "maximum 16 × 20 cm and minimum 8 cm wide",
+        'no smaller than 3.33" / 8.5 cm / 20 picas and no larger than 7" / 17.5 cm',
+        "图片宽度不宜小于5 cm，不宜超过17 cm",
+        "4 cm≤图片宽度≤17 cm",
+    ],
+)
+def test_ordinary_minimum_width_wording_still_folds(quote):
+    fact = {"subject": "width", "relation": "gte", "unit": "mm", "value": 90, "quote": quote}
+    assert fold_mod.width_floor_mm(fact) == 90
+
+
+# ---------- 子图编号写法（ADR 0218 第 4 期 panel_label_style） ----------
+
+#: 归一的结论由人读句子填写（不由实现生成）
+LABEL_READINGS = json.loads(
+    (Path(__file__).parent / "golden" / "panel_label_readings.json").read_text(encoding="utf-8")
+)["cases"]
+
+
+@pytest.mark.parametrize("case", LABEL_READINGS, ids=lambda c: c["id"])
+def test_panel_label_readings(case):
+    got = {}
+    for sentence in fold_mod._label_sentences(case["sentence"]):
+        got.update(fold_mod.panel_label_reading(sentence))
+    assert got == case["expected"]
+
+
+def _label_fact(fid, quote, strength="required", **extra):
+    return {
+        "id": fid,
+        "origin": "journal",
+        "subject": "figure_guidance_text",
+        "relation": "text",
+        "value": quote,
+        "quote": quote,
+        "strength": strength,
+        "stage": "unknown",
+        **extra,
+    }
+
+
+def _label_values(*facts):
+    return {path: value for path, _, value in fold_mod.panel_label_rules(list(facts))}
+
+
+CAPITALS = "Label each panel with capital letters."
+
+
+def test_label_strength_picks_the_path_and_a_requirement_wins_over_advice():
+    assert _label_values(_label_fact("a", CAPITALS)) == {"panel_label_case": "upper"}
+    assert _label_values(_label_fact("a", CAPITALS, "recommended")) == {
+        "panel_label_case_advised": "upper"
+    }
+    assert _label_values(
+        _label_fact("a", CAPITALS, "recommended"), _label_fact("b", CAPITALS, "unspecified")
+    ) == {"panel_label_case": "upper"}
+    assert _label_values(
+        _label_fact("a", "We recommend that panels be labelled with capital letters.")
+    ) == {"panel_label_case_advised": "upper"}
+
+
+@pytest.mark.parametrize("strength", ["permitted", "example", "typical"])
+def test_label_wording_that_is_not_a_requirement_is_ignored(strength):
+    assert _label_values(_label_fact("a", CAPITALS, strength)) == {}
+
+
+def test_two_different_label_cases_drop_only_that_item():
+    assert _label_values(
+        _label_fact("a", CAPITALS),
+        _label_fact("b", "Panels must be labelled with lowercase bold letters."),
+    ) == {"panel_label_bold": True}
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"condition_text": "figures of 3 or more panels"},
+        {"condition_text": "lettering in figures (axes, conditions)"},
+        {"condition_text": "except for panel labels"},
+        {"condition_text": "panels in graphical abstracts"},
+        {"condition_text": "补充材料中的分图"},
+        {"conditions": {"text_role": "panel labels in supplementary videos"}},
+        {"conditions": {"artifact_type": "graphical abstract"}},
+        {"conditions": {"column": "double"}},
+    ],
+)
+def test_conditional_label_wording_is_not_judged(extra):
+    assert _label_values(_label_fact("a", CAPITALS, **extra)) == {}
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"condition_text": "multi-part figures"},
+        {"condition_text": "Figures divided into parts"},
+        {"condition_text": "图中包含分图时"},
+        {"conditions": {"text_role": "panel_label"}},
+        {"conditions": {"artifact_type": "Composite figures"}},
+    ],
+)
+def test_conditions_that_only_name_the_panels_still_count(extra):
+    assert _label_values(_label_fact("a", CAPITALS, **extra)) == {"panel_label_case": "upper"}
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "Composite figures must be submitted as separate panels without embedded labels.",
+        "Panels should not be labelled within the figure file.",
+        "Figure parts should not have figure numbers or letters embedded in the photographs.",
+    ],
+)
+def test_a_journal_that_wants_no_embedded_labels_is_not_judged_at_all(quote):
+    assert _label_values(_label_fact("a", CAPITALS), _label_fact("b", quote)) == {}
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["A&" + " &" * 20_000, "a" + "." * 40_000, "a" + " , " * 15_000, "a" + " and" * 15_000],
+    ids=["ampersands", "dots", "commas", "ands"],
+)
+def test_a_hostile_label_list_is_read_in_linear_time(text):
+    """期刊原文是外部数据：列举的分隔符重复很多次也要很快读完（CodeQL py/redos，#3593）。"""
+    started = time.process_time()  # CPU 时间：机器忙时不误红
+    assert fold_mod._LABEL_LIST.search(text) is None
+    assert time.process_time() - started < 2
+
+
+@pytest.mark.parametrize(
+    "text,labels",
+    [
+        ("(a), (b), (c)", ("a", "b")),
+        ("A, B, C", ("A", "B")),
+        ("a and b", ("a", "b")),
+        ("a, and b", ("a", "b")),
+        ("(a) (b)", ("a", "b")),
+        ("a…b", ("a", "b")),
+        ("a...b", ("a", "b")),
+        ("[A] & [B]", ("A", "B")),
+        ("a b", None),
+        ("ab", None),
+        ("a and or b", None),
+    ],
+)
+def test_label_list_separators(text, labels):
+    match = fold_mod._LABEL_LIST.search(text)
+    assert (match and match.groups()) == labels

@@ -1433,11 +1433,11 @@
     "saveProjectReadOnly": "Carpeta de solo lectura · cambios guardados en este equipo",
     "saveProjectSaved": "Guardado en el proyecto",
     "saveSaving": "Guardando…",
-    "saveTitleLocalAlways": "Guardado en este equipo. {{mod}}S nombra esta composición; ⇧{{mod}}S guarda como composición nueva",
-    "saveTitleLocalInProject": "Esta composición solo está en este equipo y aún no se ha guardado en el proyecto. {{mod}}S la guarda en el proyecto",
-    "saveTitleProject": "Guardado en el proyecto: {{file}}. {{mod}}S guarda en este archivo; ⇧{{mod}}S guarda como composición nueva",
-    "saveTitleProjectAlways": "Guardado en el proyecto: {{file}}. {{mod}}S nombra esta composición; ⇧{{mod}}S guarda como composición nueva",
-    "saveTitleProjectPending": "{{file}} del proyecto tiene cambios sin guardar (se conservan en este equipo). {{mod}}S guarda en este archivo",
+    "saveTitleLocalAlways": "Guardado en este equipo. {{save}} nombra esta composición; {{saveAs}} guarda como composición nueva",
+    "saveTitleLocalInProject": "Esta composición solo está en este equipo y aún no se ha guardado en el proyecto. {{save}} la guarda en el proyecto",
+    "saveTitleProject": "Guardado en el proyecto: {{file}}. {{save}} guarda en este archivo; {{saveAs}} guarda como composición nueva",
+    "saveTitleProjectAlways": "Guardado en el proyecto: {{file}}. {{save}} nombra esta composición; {{saveAs}} guarda como composición nueva",
+    "saveTitleProjectPending": "{{file}} del proyecto tiene cambios sin guardar (se conservan en este equipo). {{save}} guarda en este archivo",
     "shortcutHelp": "Atajos de teclado",
     "subLabelsTip": "Añadir etiquetas (a)(b)(c) en orden de lectura",
     "tutorial": {
@@ -1971,6 +1971,7 @@
         "resume_error": "Se produjo un error al continuar. Vuelva a intentarlo"
       },
       "foreign": {
+        "rRun": "Ejecute este script de R para editar su figura de ggplot2.",
         "r": "Este es un script de R; {{product}} puede escribir una versión independiente en Matplotlib, editable directamente, sin modificar el original.",
         "matlab": "Este es un script de MATLAB; {{product}} puede escribir una versión independiente en Matplotlib, editable directamente, sin modificar el original."
       },
@@ -2008,6 +2009,7 @@
       },
       "btn": {
         "start": "Crear versión editable",
+        "rewrite": "Reescribir en Matplotlib",
         "adopt": "Usar la versión nueva",
         "discard": "Descartar",
         "retry": "Volver a intentarlo",

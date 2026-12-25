@@ -33,6 +33,7 @@ import { formatMessage, msg, type UiMessage } from '@/i18n'
 import type { Manifest, PanelInfo } from './api'
 import { exactPanelRender, type PanelRender } from '@/store/renderStore'
 import { singleFigureOf } from './figuresOf'
+import { frameCanvasOf } from './framePad'
 import { fixOptions, fixRoute, LEGEND_FOLLOW_RULE, planFix } from './issueFix'
 import { legendFollowTarget } from './legendModel'
 import { severityOf, type PublicationProfile, type Severity } from './profile'
@@ -144,6 +145,9 @@ const RULES: Record<
   { category: ProblemCategory; domain: ProblemDomain; context: IssueContext; fix: FixKind; placement?: true }
 > = {
   'page-width': { category: 'layout', domain: 'spec', context: 'document', fix: 'user_choice' },
+  'page-width-min': { category: 'layout', domain: 'spec', context: 'document', fix: 'none' },
+  'panel-label-style': { category: 'text', domain: 'spec', context: 'document', fix: 'safe_auto' },
+  'page-height': { category: 'layout', domain: 'spec', context: 'document', fix: 'none' },
   'page-aspect': { category: 'layout', domain: 'spec', context: 'document', fix: 'none' },
   'missing-asset': { category: 'file', domain: 'spec', context: 'document', fix: 'none' },
   'render-error': { category: 'file', domain: 'spec', context: 'document', fix: 'none' },
@@ -334,11 +338,19 @@ export function validateCanvas(
   render: { byKey: Record<string, PanelRender>; latest: Record<string, string> },
   sources?: PanelSourceEvidence,
 ): CanvasResult {
-  const result = resultOf(input, documentId, buildSpec(input.doc, assets, render, sources), render)
+  const spec = buildSpec(input.doc, assets, render, sources)
+  const single = singleFigureOf(input.doc)
+  if (single) {
+    // 单图画布导出的是图本身：最大图高按它的导出尺寸判，不拿文档里留着的页面高
+    const manifest = spec.panels.find((p) => p.id === single.id)?.manifest ?? null
+    const { sizeMm, pad } = frameCanvasOf(input.doc, single, manifest)
+    spec.page.figure = { id: single.id, w_mm: sizeMm[0] + pad.l + pad.r, h_mm: sizeMm[1] + pad.t + pad.b }
+  }
+  const result = resultOf(input, documentId, spec, render)
   // 单图编辑（画布上恰好一张图，隐藏的也计，且没有标记按页面显示）没有页面：舞台不画页面纸、导出是图本身（ADR 0028 / 0031 §original），
   // 文档里留着的页面尺寸（默认 150 × 100…）与这张图比没有意义——画布摆放类规则（越界 / 页边距 / 重叠）不判，
   // 否则一张没动过的大图一打开就被「超出页面范围」阻断。第二张图进来就是排版，规则原样回来。
-  if (!singleFigureOf(input.doc)) return result
+  if (!single) return result
   const keep = (code: string) => appliesToOriginal(code)
   return {
     ...result,

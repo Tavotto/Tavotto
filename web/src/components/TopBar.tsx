@@ -88,9 +88,10 @@ import { ContactButton } from './contact/ContactButton'
 import { ReviewButton } from './review/ReviewButton'
 import { ConflictActions, ConflictDetail, hasDiskSummary } from './DocumentBanner'
 import { RestoreIssueBody, RestoreMetaBody } from './RestoreIssueBody'
+import { useAppName } from '@/hooks/useAppName'
 import { useWindowFullscreen } from '@/hooks/useWindowChrome'
 import { SQUEEZE, TopBarSqueezeContext, useTopBarSqueeze, useTopBarSqueezeLevel } from './topBarSqueeze'
-import { MOD, cn } from '@/lib/utils'
+import { cn } from '@/lib/utils'
 import { journalCatalogUi } from '@/lib/journalUi'
 import { formatMessage, t as translate } from '@/i18n'
 import { formatTime } from '@/i18n/format'
@@ -104,6 +105,8 @@ export function TopBar() {
   const headerRef = useRef<HTMLElement>(null)
   const leftRef = useRef<HTMLDivElement>(null)
   const rightRef = useRef<HTMLDivElement>(null)
+  // 左上角是应用名出现的地方（ADR 0234）：测试版叫「Tavotto Beta」。通道归后端，没拿到状态按产品名
+  const appName = useAppName()
   const squeeze = useTopBarSqueezeLevel(headerRef, leftRef, rightRef, useTopBarSqueezeKey())
   return (
     // `data-topbar`：顶栏的稳定机器标识（e2e 量它里面的按钮，不认 <header> 标签）
@@ -139,7 +142,7 @@ export function TopBar() {
             窄于 900 只留标（名字给读屏，可达名本来就是「回到项目列表」） */}
           <HomeButton>
             <BrandMark size={18} />
-            <span className="font-medium tracking-tight max-[899px]:sr-only">{PRODUCT_NAME}</span>
+            <span className="font-medium tracking-tight max-[899px]:sr-only">{appName}</span>
           </HomeButton>
           {/* 项目（图库目录）→ 文档（画布）：从大到小，与对象层级一致 */}
           <ProjectSwitcher />
@@ -364,7 +367,9 @@ function useTopBarSqueezeKey(): string {
   const conflict = useDocumentStore(isProjectConflictActive)
   const journal = useDocumentStore((s) => (journalCatalogUi() ? (s.doc.profile?.journalRef?.label ?? '') : ''))
   const keepShown = useKeepVersionButtonShown()
-  return [i18n.language, projectName, docName, bound, issue ?? '', conflict, journal, keepShown].join('\u0000')
+  // 应用名随更新状态到达（测试版更长）：左组变宽，要重量
+  const appName = useAppName()
+  return [i18n.language, projectName, docName, bound, issue ?? '', conflict, journal, keepShown, appName].join('\u0000')
 }
 
 /**
@@ -610,18 +615,19 @@ export function SaveStateLabel() {
           ? t(saveState === 'saving' ? 'topbar.saveSaving' : 'topbar.saveDirty')
           : settledText
   const bad = saveState === 'save_error' || saveState === 'conflict' || projectWriteFailed
+  const saveKeys = { save: keyOf('save'), saveAs: keyOf('saveAs') }
   const title = projectReadOnly
     ? t('topbar.saveProjectReadOnly')
     : !legacySaveUi
       ? bound
-        ? t('topbar.saveTitleProjectAlways', { file: bound.file, mod: MOD })
-        : t('topbar.saveTitleLocalAlways', { mod: MOD })
+        ? t('topbar.saveTitleProjectAlways', { file: bound.file, ...saveKeys })
+        : t('topbar.saveTitleLocalAlways', { ...saveKeys })
       : bound
         ? t(bound.dirty || !settled ? 'topbar.saveTitleProjectPending' : 'topbar.saveTitleProject', {
             file: bound.file,
-            mod: MOD,
+            ...saveKeys,
           })
-        : t('topbar.saveTitleLocalInProject', { mod: MOD })
+        : t('topbar.saveTitleLocalInProject', { ...saveKeys })
   const shownState = bad ? saveState : revealPending ? saveState : 'settled'
   // 读屏只在出事时说：标签本身不 aria-live（每秒一轮的保存不该每秒播一次）。
   // 不带 role（`role=status` 全产品只留通知轨那一个）。两个分支的根都是同一种 span、播报区带同一个 key：

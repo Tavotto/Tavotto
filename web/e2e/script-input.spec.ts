@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import type { Locator } from '@playwright/test'
 import { expect, test } from './fixtures'
 
 // 这一组钉的是**旧**的同步试运行路径（T09 起它只在本地开关关闭时走；默认的准备面板路径见
@@ -92,4 +93,33 @@ test('input()：弹框作答 → 记住 → 重跑自动回填 → 改答案 →
     timeout: 120_000,
   })
   await expect(dialog).toHaveCount(0)
+
+  // 5) 重开项目后这一行空闲：「运行」「记住的输入」「⋯」各占各的位置，点「记住的输入」打开的是答案管理、不是菜单
+  writeFileSync(path.join(dir, 'other.py'), 'import matplotlib.pyplot as plt\nplt.figure().savefig("other.png")\n', 'utf-8')
+  await page.reload()
+  const row = page.locator('[data-script-row="pick.py"]')
+  const answers = row.locator('[data-script-answers="pick.py"]')
+  await expect(answers).toBeVisible({ timeout: 30_000 })
+  await row.hover()
+  const run = row.locator('[data-script-run="pick.py"]')
+  await expect(run).toHaveText('运行')
+  const box = async (l: Locator) => {
+    const b = await l.boundingBox()
+    if (!b) throw new Error('按钮不在画面上')
+    return b
+  }
+  const more = row.locator('[data-row-menu-trigger]')
+  const [runBox, answersBox, moreBox] = [await box(run), await box(answers), await box(more)]
+  expect(runBox.x + runBox.width).toBeLessThanOrEqual(answersBox.x)
+  expect(answersBox.x + answersBox.width).toBeLessThanOrEqual(moreBox.x)
+  // ⋯ 的右缘与没有「记住的输入」的行对齐
+  const otherRow = page.locator('[data-script-row="other.py"]')
+  await otherRow.hover()
+  const otherMore = await box(otherRow.locator('[data-row-menu-trigger]'))
+  expect(Math.abs(otherMore.x + otherMore.width - (moreBox.x + moreBox.width))).toBeLessThan(0.5)
+  await row.hover()
+  if (process.env.SHOT_OUT) await page.screenshot({ path: path.join(process.env.SHOT_OUT, 'answers.png') })
+  await answers.click()
+  await expect(manager).toBeVisible()
+  await expect(page.locator('[role="menu"]')).toHaveCount(0)
 })

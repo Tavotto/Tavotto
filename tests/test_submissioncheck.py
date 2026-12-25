@@ -114,11 +114,7 @@ def test_v2_inches_are_mm_and_interval_is_read_from_the_bundle():
         _fact("a", "width", "eq", 4, "in", strength="required", conditions={"column": "single"}),
         _fact("b", "width", "interval", _iv(120, 136), "mm", strength="recommended"),
     )
-    rows = [
-        r
-        for r in _by(sc.requirements("nature", bundle=bundle), "width_final")
-        if r["origin"]["catalog"] == "v2"
-    ]
+    rows = [r for r in sc.requirements("nature", bundle=bundle) if r["origin"]["catalog"] == "v2"]
     assert {(r["relation"], json.dumps(r["value"])) for r in rows} == {
         ("eq", "101.6"),
         ("interval", json.dumps(_iv(120, 136))),
@@ -195,13 +191,14 @@ def test_v2_interval_from_a_validated_bundle_is_listed_next_to_judged_v1_widths(
 
     bundle = _bundle(_fact("b", "width", "interval", _iv(120, 136), "mm", strength="recommended"))
     contract.validate_bundle(bundle)
-    rows = _by(sc.requirements("nature", bundle=bundle), "width_final")
-    assert sorted((r["origin"]["catalog"], r["relation"], r["source_state"]) for r in rows) == [
-        ("v1", "eq", "preflight"),
-        ("v1", "eq", "preflight"),
-        ("v2", "interval", "confirm"),
+    rows = sc.requirements("nature", bundle=bundle)
+    assert sorted((r["origin"]["catalog"], r["relation"]) for r in _by(rows, "width_final")) == [
+        ("v1", "eq"),
+        ("v1", "eq"),
     ]
-    assert len([i for i in sc.sidecar_rows(rows) if i["check"] == "width_final"]) == 3
+    # 区间的下界是最小宽度（ADR 0218 第 4 期）：整段仍是一行，由开源侧判
+    (row,) = _by(rows, "width_min")
+    assert (row["relation"], row["value"]["lower"], row["value"]["upper"]) == ("interval", 120, 136)
 
 
 def test_non_exact_v1_columns_are_not_claimed_as_judged():

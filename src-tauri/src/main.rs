@@ -246,9 +246,15 @@ fn random_nonce() -> String {
 ///   /exports 等由前端走原生「在文件夹中显示」，不允许把主窗口导航成 PDF 视图）；
 ///   主窗口的引擎是本机 sidecar，远程实例窗口的是转发端口（ADR 0105）——
 ///   两者都只可能在 127.0.0.1 上，别的回环端口一律不许停；
+/// - `about:srcdoc` 放行：macOS 的 WebKit 连 iframe 的导航也来问这里（WebView2 只问主框架），
+///   「我的来信」的回信信纸就是 `<iframe srcDoc>`，拒了它就是一张白纸。内容由页面自己给出、不联网；
+///   只认这一个完整地址，`about:blank` 等照旧拒；
 /// - 其余 http(s)/mailto 一律交给系统默认程序打开，绝不在 WebView 里加载外部网页。
 fn navigation_allowed(url: &url::Url, port: Option<u16>) -> NavDecision {
     if url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost") {
+        return NavDecision::Allow;
+    }
+    if url.as_str() == "about:srcdoc" {
         return NavDecision::Allow;
     }
     if url.scheme() == "http" && url.host_str() == Some("127.0.0.1") {
@@ -3467,6 +3473,16 @@ mod tests {
         // 别人的端口（例如主窗口的 sidecar）不放
         assert!(!allow("http://127.0.0.1:5089/", Some(5189)));
         assert!(!allow("http://127.0.0.1:5089/exports/a.pdf", Some(5089)));
+        // 回信信纸的 iframe（macOS 会来问）：只放这一个地址
+        assert!(allow("about:srcdoc", Some(5089)));
+        for denied in [
+            "about:blank",
+            "about:srcdoc?x",
+            "data:text/html,hi",
+            "file:///etc/passwd",
+        ] {
+            assert!(!allow(denied, Some(5089)), "{denied}");
+        }
         assert!(matches!(
             navigation_allowed(&u("https://example.com/"), Some(5089)),
             NavDecision::OpenExternal
@@ -3490,6 +3506,7 @@ mod tests {
             "file:///etc/passwd",
             "javascript:alert(1)",
             "data:text/html,hi",
+            "about:srcdoc",
         ] {
             assert!(matches!(d(denied), NavDecision::Deny), "{denied}");
         }

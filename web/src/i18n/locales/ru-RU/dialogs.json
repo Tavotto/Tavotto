@@ -431,6 +431,7 @@
     "viewFiles": "Показать файлы",
     "viewResult": "Показать",
     "journalUnlisted": "В требованиях журнала {{journal}} формат {{format}} не указан",
+    "journalPartial": "{{journal}} рекомендует формат {{format}} только для некоторых рисунков",
     "journalDpi": "Требования журнала {{journal}} (dpi)\n{{detail}}",
     "runningScripts": "Выполнение скриптов…",
     "autoRunFailed": "Не удалось запустить скрипты для {{files}}. Проверьте скрипты и повторите попытку."
@@ -1137,10 +1138,6 @@
   },
   "readiness": {
     "addToCanvas": "Добавить на холст",
-    "allEditable_one": "Готов {{count}} рисунок",
-    "allEditable_few": "Готово {{count}} рисунка",
-    "allEditable_many": "Готово {{count}} рисунков",
-    "allEditable_other": "Готово {{count}} рисунка",
     "allScriptsHint": "Здесь перечислены все файлы .py проекта. Запустите скрипт, чтобы связать его с рисунками, которые он действительно создаёт.",
     "allScriptsTitle": "Все скрипты",
     "autoLink": "Связать автоматически",
@@ -1203,11 +1200,6 @@
     },
     "sourcePrefix": "Хранится в: ",
     "staleReport": "Показано последнее загруженное состояние. Оно может быть устаревшим.",
-    "summary": {
-      "editable": "Можно редактировать",
-      "layoutOnly": "Только размещение",
-      "pending": "Скрипт не связан"
-    },
     "title": "Готовность проекта",
     "useScript": "Использовать {{script}}",
     "write": "Записать",
@@ -2991,6 +2983,8 @@
     "panelHistoricalNotice": "Этот сохранённый архивный источник относится к рекомендациям после предварительного принятия. Актуальные требования не проверены; сверьтесь с требованиями журнала.",
     "unspecified": "Не указано в этом снимке",
     "hasRequirement": "Есть требование",
+    "fontEmbed": "Все встроены",
+    "fontEmbedOrOutline": "Встроить или перевести в кривые",
     "strengthRequired": "Обязательно",
     "strengthRecommended": "Рекомендуется",
     "strengthExample": "Пример",
@@ -3001,6 +2995,8 @@
     "quotaLater": "Лимит запросов журналов временно исчерпан. Повторите попытку позже",
     "needsNetwork": "Для загрузки этого журнала нужно подключение к интернету",
     "yes": "Да",
+    "labelUpper": "Прописные",
+    "labelLower": "Строчные",
     "no": "Нет",
     "noLimit": "Без ограничений",
     "formatsPreferred": "Предпочтительно: {{list}}",
@@ -3040,7 +3036,11 @@
       "page_columns": "Ширина колонок",
       "v2_raster_dpi_dpi": "Растровые изображения",
       "v2_font_family": "Шрифт",
+      "v2_font_embedding": "встраивание шрифтов",
       "v2_font_size_pt": "Размер шрифта",
+      "v2_figure_file_size_KB": "Размер одного файла",
+      "v2_figure_file_size_MB": "Размер одного файла",
+      "v2_figure_file_size_GB": "Размер одного файла",
       "v2_file_format": "Формат файла",
       "v2_color_mode": "Цветовой режим",
       "v2_min_line_width_pt": "Толщина линий",
@@ -3065,6 +3065,14 @@
       "min_raster_dpi_line_art": "Разрешение штриховых изображений",
       "min_raster_dpi_photo": "Разрешение фотографий",
       "min_raster_dpi_combination": "Разрешение комбинированных рисунков",
+      "min_width_mm": "Мин. ширина",
+      "panel_label_case": "Регистр буквенных меток",
+      "panel_label_case_advised": "Регистр буквенных меток",
+      "panel_label_bold": "Полужирные буквенные метки",
+      "panel_label_bold_advised": "Полужирные буквенные метки",
+      "max_height_mm": "Макс. высота",
+      "max_height_small_mm": "Макс. высота (журналы малого формата)",
+      "max_height_large_mm": "Макс. высота (журналы большого формата)",
       "min_line_width_pt": "Мин. толщина линий",
       "line_widths_pt": "Толщина линий",
       "font_family_latin_accepted": "Шрифты",
@@ -3391,6 +3399,7 @@
     "ackAllTip": "Отметить как проверенное",
     "fig": {
       "width": "Ширина {{w}} мм, без изменений",
+      "widthOnly": "Ширина {{w}} мм",
       "widthChanged": "Ширина {{from}} → {{to}} мм",
       "chooseColumn": "Ширина {{w}} мм. Выберите колонку:",
       "layoutTo": "{{value}} мм",
@@ -3413,6 +3422,9 @@
     },
     "name": {
       "width_final": "Ширина",
+      "width_min": "Мин. ширина",
+      "height_max": "Макс. высота",
+      "file_size_max": "Размер одного файла",
       "font_size_min": "Мин. размер шрифта",
       "font_size_max": "Макс. размер шрифта",
       "panelLabelSize": "Размер буквенных меток",
@@ -3422,6 +3434,7 @@
       "other": "Требование"
     },
     "want": {
+      "printCmyk": "CMYK для печати",
       "atMost": "не более {{value}}",
       "atLeast": "не менее {{value}}",
       "listSep": ", "
@@ -3433,6 +3446,10 @@
       "line": "Утолщить до {{value}} pt"
     },
     "result": {
+      "willConvert": "Будет CMYK; цвета чуть изменятся",
+      "colorShift": "Цвета чуть изменятся",
+      "stillRgb": "не преобразовано в CMYK",
+      "needsConversion": "Преобразуйте в CMYK",
       "pass": "соответствует",
       "fixed": "исправлено",
       "acked": "Проверено",
@@ -3440,6 +3457,10 @@
       "fixable": "Можно исправить по правилам",
       "confirm": "Сверьте с правилами",
       "not_applicable": "Не применяется",
+      "over": "Превышает предел",
+      "under": "Меньше минимума",
+      "labelMismatch": "Оформление меток отличается",
+      "notEmbedded": "шрифты не встроены",
       "figs": "Рисунок {{figs}}: {{state}}",
       "partSep": "; "
     },
@@ -3457,6 +3478,7 @@
     "back": "Назад",
     "close": "Закрыть",
     "files": {
+      "color": "Цвет",
       "vector": "Векторный",
       "ppi": "{{ppi}} ppi",
       "naming": "Имена",

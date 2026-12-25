@@ -409,7 +409,8 @@
         "src/tavotto/engine/journals.py",
         "web/src/lib/journals.ts",
         "src/tavotto/engine/preflight.py",
-        "web/src/lib/preflight.ts"
+        "web/src/lib/preflight.ts",
+        "web/src/store/actions.ts"
       ],
       "entries": [],
       "checks": [

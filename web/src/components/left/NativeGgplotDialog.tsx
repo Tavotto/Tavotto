@@ -41,7 +41,16 @@ const rDialogFixKey = (script: string) => `r-dialog:${script}`
  * 「用 R 运行」对话框（ADR 0224）。图形对象名可以留空：先让后端**只解析、不执行**地找脚本里的 ggplot 对象——
  * 只有一个就直接用；多个让用户选（名字 + 行号）；一个变量都没有但脚本 print / ggsave 过图就取 `last_plot()`；都没有给「一张都没找到」。
  */
-export function NativeGgplotDialog({ script, onClose }: { script: string; onClose: () => void }) {
+export function NativeGgplotDialog({
+  script,
+  onClose,
+  onStarted,
+}: {
+  script: string
+  onClose: () => void
+  /** 脚本真的跑起来了（不是取消）：之后由会话卡接着展示 */
+  onStarted?: () => void
+}) {
   useTranslation('workspace')
   const [object, setObject] = useState('')
   const [rscript, setRscript] = useState('')
@@ -108,7 +117,9 @@ export function NativeGgplotDialog({ script, onClose }: { script: string; onClos
       ...(rscript.trim() ? { rscript: rscript.trim() } : {}),
       ...(library.trim() ? { library: library.trim() } : {}),
     })
-    if (owner.still()) onClose()
+    if (!owner.still()) return
+    onStarted?.()
+    onClose()
   }
 
   const run = async () => {
@@ -288,21 +299,21 @@ export function NativeGgplotDialog({ script, onClose }: { script: string; onClos
       ? undefined
       : view === 'pick'
       ? {
-          secondary: <Button variant="secondary" disabled={busy} onClick={backToForm}>{label('back')}</Button>,
-          primary: <Button variant="primary" disabled={!picked || busy} onClick={() => void applyChoice()}>{label('useThis')}</Button>,
+          secondary: <Button variant="secondary" size="lg" disabled={busy} onClick={backToForm}>{label('back')}</Button>,
+          primary: <Button variant="primary" size="lg" disabled={!picked || busy} onClick={() => void applyChoice()}>{label('useThis')}</Button>,
         }
       : view === 'none'
         ? {
-            secondary: <Button variant="secondary" onClick={onClose}>{translate('actions.cancel')}</Button>,
-            primary: <Button variant="primary" onClick={backToForm}>{label('backToForm')}</Button>,
+            secondary: <Button variant="secondary" size="lg" onClick={onClose}>{translate('actions.cancel')}</Button>,
+            primary: <Button variant="primary" size="lg" onClick={backToForm}>{label('backToForm')}</Button>,
           }
         : {
-            secondary: invitation ? undefined : <Button variant="secondary" disabled={busy} onClick={onClose}>{translate('actions.cancel')}</Button>,
+            secondary: invitation ? undefined : <Button variant="secondary" size="lg" disabled={busy} onClick={onClose}>{translate('actions.cancel')}</Button>,
             primary: invitation
-              ? <Button variant="primary" onClick={onClose}>{label('done')}</Button>
+              ? <Button variant="primary" size="lg" onClick={onClose}>{label('done')}</Button>
               : missing.length
-                ? <Button variant="primary" data-native-ggplot-install disabled={busy} onClick={() => void install()}>{translate(installFailed ? 'nativeSession.setup.retry' : 'nativeSession.setup.install', { ns: 'workspace' })}</Button>
-                : <Button variant="primary" disabled={!ready || busy} onClick={() => void run()}>{label(mode === 'run' ? 'run' : 'generateCommand')}</Button>,
+                ? <Button variant="primary" size="lg" data-native-ggplot-install disabled={busy} onClick={() => void install()}>{translate(installFailed ? 'nativeSession.setup.retry' : 'nativeSession.setup.install', { ns: 'workspace' })}</Button>
+                : <Button variant="primary" size="lg" disabled={!ready || busy} onClick={() => void run()}>{label(mode === 'run' ? 'run' : 'generateCommand')}</Button>,
           }
 
   return (
