@@ -7,13 +7,14 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 from pathlib import Path
 
 from tavotto.engine import chartfields, chartmodel as cm
 
 VECTORS = Path(__file__).resolve().parent / "golden" / "chart_model_vectors.json"
-MUTATIONS = VECTORS.with_name("chart_model_mutations.json")
+GENERATOR = Path(__file__).resolve().parents[1] / "scripts" / "gen_chart_model_vectors.py"
 MODEL_SETS = (
     "AXIS_KINDS",
     "DATE_INTERVALS",
@@ -106,17 +107,20 @@ def test_every_inherited_value_has_an_omitted_sample_and_a_dangling_source():
             omitted.add(("right_y_of",))
 
     dangling: set[tuple] = set()
-    for row in json.loads(MUTATIONS.read_text(encoding="utf-8"))["cases"]:
-        seed, path, op, argument, _, verdict, _ = row
-        if verdict or op != "set" or argument != "zz_unknown" or path[0] != "model":
-            continue
-        if path[1] == "axes" and path[-1] == "right_y_of":
-            dangling.add(("right_y_of",))
-        if path[1] != "series":
-            continue
-        if path[-2] == "style_sources":
-            dangling.add((accepted[seed]["series"][path[2]]["kind"], path[-1]))
-        dangling.add(tuple(path[3:]))
+    spec = importlib.util.spec_from_file_location("gen_chart_model_vectors", GENERATOR)
+    generator = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(generator)
+    for seed, (_, rows) in generator.mutation_cases(vectors).items():
+        for _, path, mutation, verdict in rows:
+            if verdict or mutation != "string" or path[0] != "model":
+                continue
+            if path[1] == "axes" and path[-1] == "right_y_of":
+                dangling.add(("right_y_of",))
+            if path[1] != "series":
+                continue
+            if path[-2] == "style_sources":
+                dangling.add((accepted[seed]["series"][path[2]]["kind"], path[-1]))
+            dangling.add(tuple(path[3:]))
 
     required = {(kind, p) for kind, props in LINKED_STYLES.items() for p in props.split()}
     required |= set(SERIES_REFERENCES) | {("right_y_of",)}

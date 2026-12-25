@@ -43,7 +43,6 @@ KNOWN_DIVERGENCES = {
     "it from 1. JSON.stringify writes 1 and the engine's own writers are validated by Python, "
     "so only a hand-edited file carries it.",
 }
-_MISSING = object()
 
 CONTRACT = ROOT / "web" / "src" / "types" / "chartContract.generated.ts"
 
@@ -134,7 +133,11 @@ def _captured_cases() -> list[dict]:
 
 
 def _nodes(value, path=(), pattern=()):
-    """Every JSON node, naming list items and data-named map keys generically."""
+    """Preorder walk, naming list items and data-named map keys generically.
+
+    A node's position in this walk is how the mutations file names it, so the web test
+    repeats the same walk: object keys sorted, lists visited at both ends only.
+    """
     yield path, pattern, value
     if isinstance(value, dict):
         named = path and path[-1] in ("columns", "grids", "column_metadata", "column_views")
@@ -145,99 +148,155 @@ def _nodes(value, path=(), pattern=()):
             yield from _nodes(value[index], (*path, index), (*pattern, "[]"))
 
 
-def _bad_values(value, pattern):
-    """``(class, subpath, op, argument)``; op is set / del / dup (append the last item)."""
-    for name, other in (("null", None), ("string", "zz_unknown"), ("number", 1), ("object", {})):
+# The position of a class here is its code in the mutations file; append only.
+MUTATION_CLASSES = (
+    "null",
+    "string",
+    "number",
+    "object",
+    "int_as_float",
+    "negative",
+    "flipped",
+    "emptied",
+    "shortened",
+    "lengthened",
+    "extra_key",
+    "without",
+)
+_REPLACEMENTS = {"null": None, "string": "zz_unknown", "number": 1, "object": {}}
+
+
+def _classes(value, pattern):
+    """``(class, detail)`` for every bad value this node can be turned into.
+
+    ``without:<key>`` removes a child, so it is recorded at the child's position.
+    """
+    for name, other in _REPLACEMENTS.items():
         if type(other) is not type(value) or other != value:
-            yield name, (), "set", other
+            yield name, None
     if type(value) is int:
-        yield "int_as_float", (), "set", float(value)
+        yield "int_as_float", None
     if type(value) in (int, float):
-        yield "negative", (), "set", -1 if value != -1 else -2
+        yield "negative", None
     if isinstance(value, bool):
-        yield "flipped", (), "set", not value
+        yield "flipped", None
     if isinstance(value, list):
-        yield "emptied", (), "set", []
+        yield "emptied", None
         if value:
-            yield "shortened", (len(value) - 1,), "del", None
-            yield "lengthened", (), "dup", None
+            yield "shortened", None
+            yield "lengthened", None
     if isinstance(value, dict) and not (pattern and pattern[-1] in ("columns", "grids")):
-        yield "extra_key", ("zz_unknown",), "set", 1
+        yield "extra_key", None
         for key in sorted(value):
-            yield f"without:{key}", (key,), "del", None
+            yield "without", key
 
 
-def _apply(document, path, op, argument) -> None:
+def apply_mutation(document, path, mutation) -> None:
     node = document
     for part in path[:-1]:
         node = node[part]
-    if op == "set":
-        node[path[-1]] = copy.deepcopy(argument)
-    elif op == "del":
-        del node[path[-1]]
+    last = path[-1]
+    if mutation in _REPLACEMENTS:
+        node[last] = copy.deepcopy(_REPLACEMENTS[mutation])
+    elif mutation == "int_as_float":
+        node[last] = float(node[last])
+    elif mutation == "negative":
+        node[last] = -1 if node[last] != -1 else -2
+    elif mutation == "flipped":
+        node[last] = not node[last]
+    elif mutation == "emptied":
+        node[last] = []
+    elif mutation == "shortened":
+        del node[last][-1]
+    elif mutation == "lengthened":
+        node[last].append(copy.deepcopy(node[last][-1]))
+    elif mutation == "extra_key":
+        node[last]["zz_unknown"] = 1
     else:
-        node[path[-1]].append(copy.deepcopy(node[path[-1]][-1]))
+        del node[last]
 
 
 def _verdict(model, binding) -> int:
     """1 accepted, 0 rejected. A crash is a defect, not a verdict."""
     try:
         cm.validate_model(model)
-        if binding is not _MISSING:
-            cm.validate_binding(binding, model)
+        cm.validate_binding(binding, model)
     except cm.ChartModelError:
         return 0
     return 1
 
 
-def build_mutations(vectors: list[dict]) -> str:
-    """One mutation per (field, class), taken from the vector with the lowest hash.
+def mutation_cases(vectors: list[dict]) -> dict[str, tuple[int, list[tuple]]]:
+    """``{seed: (node count, [(position, path, class, accepted), ...])}``.
 
-    Hash order keeps the choice fixed across runs and leaves most rows alone when a
-    vector is added.
+    One mutation per (field, class), taken from the vector with the lowest hash, so the
+    choice is fixed across runs and most lines stay put when a vector is added.
     """
     chosen: dict[tuple, tuple] = {}
     accepted = {v["name"]: v for v in vectors if v["expect"] == "ok"}
+    counts = {}
     for name, vector in accepted.items():
-        document = {"model": vector["model"], "binding": vector["binding"]}
-        for path, pattern, value in _nodes(document):
+        walk = list(_nodes({"model": vector["model"], "binding": vector["binding"]}))
+        counts[name] = len(walk)
+        position = {path: index for index, (path, _, _) in enumerate(walk)}
+        for path, pattern, value in walk:
             if len(path) < 2:
                 continue
             kind = ""
             if path[:2] == ("model", "series") and len(path) > 2:
                 kind = vector["model"]["series"][path[2]]["kind"]
-            for mutation, subpath, op, argument in _bad_values(value, pattern):
-                key = (".".join(pattern), kind, mutation)
-                rank = hashlib.sha256(f"{name}|{path}".encode()).hexdigest()
+            rank = hashlib.sha256(f"{name}|{path}".encode()).hexdigest()
+            for mutation, child in _classes(value, pattern):
+                key = (".".join(pattern), kind, mutation, child or "")
                 if key not in chosen or rank < chosen[key][0]:
-                    chosen[key] = (rank, name, [*path, *subpath], mutation, op, argument)
+                    target = path if child is None else (*path, child)
+                    chosen[key] = (rank, name, position[target], target, mutation)
 
-    rows, used = [], set()
-    for key in sorted(chosen):
-        _, name, path, mutation, op, argument = chosen[key]
+    rows: dict[str, list[tuple]] = {}
+    for _, name, index, path, mutation in sorted(chosen.values(), key=lambda c: (c[1], c[2], c[4], c[3])):
         vector = accepted[name]
         document = copy.deepcopy({"model": vector["model"], "binding": vector["binding"]})
-        _apply(document, path, op, argument)
+        apply_mutation(document, path, mutation)
         model = document["model"]
-        digest = None
-        if path[:2] == ["model", "dataset"] and isinstance(model.get("dataset"), dict):
+        if path[:2] == ("model", "dataset") and isinstance(model.get("dataset"), dict):
             dataset = model["dataset"]
             payload = {"columns": dataset.get("columns")}
             if dataset.get("grids"):
                 payload["grids"] = dataset["grids"]
             try:
-                digest = model["data_digest"] = cm.digest_of(payload)
+                model["data_digest"] = cm.digest_of(payload)
             except cm.ChartModelError:
                 pass
         verdict = _verdict(model, document["binding"])
-        if mutation == "int_as_float" and not verdict:
-            used.add(mutation)
-        rows.append([name, path, op, argument, digest, verdict, mutation])
+        rows.setdefault(name, []).append((index, path, mutation, verdict))
+    return {name: (counts[name], rows[name]) for name in sorted(rows)}
+
+
+def build_mutations(vectors: list[dict]) -> str:
+    """One line per seed: ``<nodes> <position>.<class>[+] ...``, ``+`` meaning accepted."""
+    cases = mutation_cases(vectors)
+    used = {
+        mutation
+        for _, rows in cases.values()
+        for _, _, mutation, verdict in rows
+        if mutation in KNOWN_DIVERGENCES and not verdict
+    }
     if unused := set(KNOWN_DIVERGENCES) - used:
         raise ValueError(f"Known divergences no mutation exercises: {sorted(unused)}")
-    header = json.dumps({"schema": 1, "known_divergences": KNOWN_DIVERGENCES})
-    body = ",\n".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in rows)
-    return header[:-1] + ', "cases": [\n' + body + "\n]}\n"
+    header = json.dumps(
+        {"schema": 1, "classes": MUTATION_CLASSES, "known_divergences": KNOWN_DIVERGENCES}
+    )
+    body = ",\n".join(
+        json.dumps(name, ensure_ascii=False)
+        + ':"'
+        + " ".join(
+            [str(count)]
+            + [f"{i}.{MUTATION_CLASSES.index(m)}{'+' if v else ''}" for i, _, m, v in rows]
+        )
+        + '"'
+        for name, (count, rows) in cases.items()
+    )
+    return header[:-1] + ', "seeds": {\n' + body + "\n}}\n"
 
 
 def build_vectors() -> list[dict]:
