@@ -27554,12 +27554,14 @@ def _journal_facts_page_fits(payload: dict) -> bool:
     return len(response.get_data()) <= engine_journalfacts_remote.MAX_PAGE_BYTES
 
 
-def _journal_facts_response(payload: dict, status: int = 200):
+def _journal_facts_response(payload: dict, status: int = 200, *, cap: int | None = None):
+    """`cap`：成功响应的字节上限，默认按「一页事实」算；整份刊列表不分页，由调用方给索引自己的上限。"""
     response = jsonify(payload)
     response.status_code = status
     response.headers["Cache-Control"] = "no-store"
+    limit = engine_journalfacts_remote.MAX_PAGE_BYTES if cap is None else cap
     # Flask's actual JSON encoding may differ from the engine's compact encoding.
-    if status == 200 and len(response.get_data()) > engine_journalfacts_remote.MAX_PAGE_BYTES:
+    if status == 200 and len(response.get_data()) > limit:
         return _journal_facts_response(
             {
                 "code": "result_too_large",
@@ -27683,7 +27685,11 @@ def api_journal_facts_index():
     if locale is not None and (not isinstance(locale, str) or len(locale) > 64):
         return _journal_facts_error(engine_journalfacts_remote.FactsError("bad_request"))
     try:
-        return _journal_facts_response(engine_journalfacts_remote.listing(ui_locale=locale))
+        # 整份刊列表随目录增长（rev36 约 2 MB），不能套「一页事实」的上限：套了就 413，只在 v2 里的刊全部搜不到
+        return _journal_facts_response(
+            engine_journalfacts_remote.listing(ui_locale=locale),
+            cap=engine_journalfacts_remote.MAX_INDEX_BYTES,
+        )
     except engine_journalfacts_remote.FactsError as exc:
         return _journal_facts_error(exc)
 
