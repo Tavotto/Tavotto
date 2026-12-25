@@ -8,6 +8,8 @@ import struct
 from . import boxstats, opju, originbox, originboxstorage, origingroupstyle, originrowgroups
 from .opju import OriginFormatError
 
+# Outline of a report box's hollow outlier, in points, as Origin 2027 draws it.
+REPORT_OUTLIER_PEN = 0.5
 OUTLIER_MARKERS = {**{code: opju.MARKERS[code] for code in range(1, 6)}, 0x12: "*"}
 
 # A legend can refer to any of the plotted samples and can have a literal caption.
@@ -139,6 +141,8 @@ def add_layer(raw, curves, locations, stop, cfg, cfg_span, data, use, add, remem
     symbol = pen.index(signature) + 4
     settings = pen[symbol : symbol + 138]
     if report_pens:
+        # A report box draws both kinds of outlier as hollow circles. Only that
+        # stored choice has been checked against Origin.
         if (
             settings[56:84]
             != bytes.fromhex("0201b80b f7ffffff f7ffffff 00 02010300000000 f7ffffff f7ffffff")
@@ -218,8 +222,6 @@ def add_layer(raw, curves, locations, stop, cfg, cfg_span, data, use, add, remem
             remember(owner + "_" + part, "linewidth", *field)
             remember(owner + "_" + part, "color", record, (210, slot), "shared_group_color")
         for part, selector in (("mean", None), ("inner_outliers", 56), ("extreme_outliers", 69)):
-            if report_pens and selector is not None:
-                continue
             links = {"color": sid}
             style = {}
             spec = {"part": part}
@@ -239,7 +241,9 @@ def add_layer(raw, curves, locations, stop, cfg, cfg_span, data, use, add, remem
                     *originrowgroups.filled_markers(),
                     dict(shape="*", width=1.28, height=1.21, offset_y=0),
                 ]
-                style["markeredgewidth"] = 0
+                style["markeredgewidth"] = REPORT_OUTLIER_PEN if report_pens else 0
+                if report_pens:
+                    style["markerfacecolor"] = "#FFFFFF"
                 if i == 1:
                     style["marker"] = OUTLIER_MARKERS[settings[selector]]
                 else:
@@ -249,20 +253,23 @@ def add_layer(raw, curves, locations, stop, cfg, cfg_span, data, use, add, remem
                     style["markersize"] = opju.uint16(leader, 25) / 500
                 else:
                     links["markersize"] = "plot1_inner_outliers"
-                remember(
-                    owner + "_" + part,
-                    "markersize",
-                    locations[0],
-                    25,
-                    "shared_points",
-                )
-                remember(
-                    owner + "_" + part,
-                    "marker",
-                    pen_frame,
-                    symbol + selector,
-                    "shared_packet_box_marker",
-                )
+                # A report box does not take its outlier size or shape from these
+                # settings, so neither is written back there.
+                if not report_pens:
+                    remember(
+                        owner + "_" + part,
+                        "markersize",
+                        locations[0],
+                        25,
+                        "shared_points",
+                    )
+                    remember(
+                        owner + "_" + part,
+                        "marker",
+                        pen_frame,
+                        symbol + selector,
+                        "shared_packet_box_marker",
+                    )
             add(
                 sid + "_" + part,
                 "scatter",

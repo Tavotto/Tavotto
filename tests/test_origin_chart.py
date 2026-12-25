@@ -5233,7 +5233,7 @@ def test_worksheet_report_projects_only_its_graph_and_binds_widths_to_samples():
     assert table["labels"] == ["Ground beef", "Ham", "Bacon", "Sirloin", "Round Steak"]
     columns = model["dataset"]["columns"]
     bodies = [s for s in model["series"] if s.get("quartile_box", {}).get("part") == "body"]
-    assert len(bodies) == 5 and len(model["series"]) == 35
+    assert len(bodies) == 5 and len(model["series"]) == 45
     assert table["columns"] == [series["y"] for series in bodies]
     widths = []
     for series, count in zip(bodies, [264, 124, 415, 283, 408], strict=True):
