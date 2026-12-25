@@ -299,10 +299,28 @@ _NOT_PER_FILE = re.compile(
 )
 
 
+#: 条件只是在说「每一个图文件」，不是另加的限制。别的写法（某类图、「ideally」、邮件发送…）一律当限制。
+_PER_FILE_CONDITION = re.compile(
+    r"individual (?:figure )?files|each (?:figure |single )?(?:file|figure)(?:/image)?|per file(?: attachment)?"
+    r"|figures|images",
+    re.I,
+)
+
+
+def _per_file_only(fact: dict) -> bool:
+    conditions = fact.get("conditions") or {}
+    if set(conditions) - {"artifact_type"}:
+        return False
+    said = [*_names_of_condition(conditions.get("artifact_type"))]
+    if fact.get("condition_text"):
+        said.append(str(fact["condition_text"]))
+    return all(_PER_FILE_CONDITION.fullmatch(x.strip()) for x in said)
+
+
 def file_size_cap(facts: list[dict]) -> dict | None:
     """期刊的单个图文件大小上限（ADR 0218 第 4 期 `file_size_max`）；没有可判的 = None。
 
-    只认 `figure_file_size` 的 lt / lte、不带任何条件的事实。有必须 / 未说明的取其中最大值，否则取建议里最大的。
+    只认 `figure_file_size` 的 lt / lte、不带条件（或条件只是说「每个图文件」）的事实。有必须 / 未说明的取其中最大值，否则取建议里最大的。
     回 `{fact_id, same, pass_max, over_above}`：产物字节数 `<= pass_max` 才算符合，`> over_above` 才算超过，
     两者之间（期刊说的 MB 按 1000 还是 1024 不明）不下结论。`same` 是同一上限的其余事实，调用方并成一行。
     """
@@ -310,7 +328,7 @@ def file_size_cap(facts: list[dict]) -> dict | None:
     for fact in facts:
         if fact.get("subject") != "figure_file_size" or fact.get("relation") not in ("lt", "lte"):
             continue
-        if fact.get("origin") not in ("journal", "publisher") or not _unconditional(fact):
+        if fact.get("origin") not in ("journal", "publisher") or not _per_file_only(fact):
             continue
         strength = fact.get("strength")
         if strength not in _BINDING + _ADVISED_ONLY:
