@@ -1251,7 +1251,7 @@ def test_sectioned_3d_frame_keeps_the_wall_border_through_a_copy(project):
     assert hot["svg"] == state["svg"]
 
 
-def test_sectioned_3d_frame_refuses_a_hidden_plane_border(monkeypatch):
+def test_sectioned_3d_frame_leaves_out_an_unverified_plane_border_and_says_so(monkeypatch):
     raw = (Path(__file__).parent / "fixtures/origin/originlab/glStackedLineSymb.opju").read_bytes()
     read = opju.lz4_object
 
@@ -1265,5 +1265,8 @@ def test_sectioned_3d_frame_refuses_a_hidden_plane_border(monkeypatch):
 
     monkeypatch.setattr(opju, "lz4_object", hidden)
     pages = originchart.ProjectPages(raw)
-    with pytest.raises(opju.OriginFormatError, match="3D plane border"):
-        originchart.import_view(raw, pages.select("Graph1"), dict(tavotto="t"))
+    _, chart, _, omissions = originchart.import_view(
+        raw, pages.select("Graph1"), dict(tavotto="t", matplotlib="m", numpy="n")
+    )
+    camera = chart["model"]["axes"][0]["depth_projection"]["camera"]
+    assert "side_wall" not in camera and "drawing_overlay" in omissions

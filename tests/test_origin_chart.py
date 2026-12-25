@@ -10,7 +10,6 @@ from pathlib import Path
 from statistics import linear_regression, mean, stdev
 
 import pytest
-from originboxmean import mean_hidden
 
 from tavotto.engine import (
     chartbars,
@@ -54,8 +53,7 @@ def test_imported_pages_bind_existing_scene_nodes_and_replay(path):
 
     from tavotto import svgscene
 
-    # Schoeller 有一页画了均值点、按设计拒绝打开，藏起来才能核其余各页
-    raw = mean_hidden(path.stem) if path.name == "Schoeller.opju" else path.read_bytes()
+    raw = path.read_bytes()
     pages = originchart._project_pages(raw)
     assert pages
     for name, selected in pages.items():
@@ -4871,7 +4869,7 @@ def test_quartile_outlier_classes_at_the_exact_inner_and_outer_fences():
 
 def test_category_rename_keeps_the_active_table_and_dormant_worksheet_cells():
 
-    raw = mean_hidden("Schoeller")
+    raw = (FIXTURES / "originlab/Schoeller.opju").read_bytes()
 
     def locate(content):
         _, _, columns, _ = originchart.select_page(content, "Graph3")
@@ -4895,7 +4893,7 @@ def test_category_rename_keeps_the_active_table_and_dormant_worksheet_cells():
 
 def test_renaming_one_schoeller_well_preserves_an_explicit_category_order():
 
-    raw = mean_hidden("Schoeller")
+    raw = (FIXTURES / "originlab/Schoeller.opju").read_bytes()
     _, _, records, _ = originchart.select_page(raw, "Graph3")
     rec = records["Book1_A"]
     (cells, _, frame, end, prefix, buckets), active = origincategories._read(raw, rec, 30)
@@ -4942,7 +4940,7 @@ def test_chord_does_not_read_a_byte_counted_list_as_a_palette():
 
 
 def test_schoeller_profiles_bind_their_sample_names_by_worksheet_reference_and_id():
-    raw = mean_hidden("Schoeller")
+    raw = (FIXTURES / "originlab/Schoeller.opju").read_bytes()
     (_, _, [a], z), ids, columns, _ = originchart.select_page(raw, None)
     plots = list(opju.plot_headers(raw, a, z))
     version = 0x55
@@ -4974,7 +4972,7 @@ def test_schoeller_profiles_bind_their_sample_names_by_worksheet_reference_and_i
 
 def test_profile_import_detects_stale_bins_that_hide_native_connectors():
 
-    raw = mean_hidden("Schoeller")
+    raw = (FIXTURES / "originlab/Schoeller.opju").read_bytes()
     _, _, records, _ = originchart.select_page(raw, None)
     # Changing just the sodium cell hides this well's two adjacent segments in Origin Viewer.
     frame, payload = originworksheet._rewrite_column(raw, records["Book1_D"], {4: 3.21})
@@ -5409,12 +5407,10 @@ def test_marginal_box_labels_are_backed_and_the_guides_lie_behind_the_data():
             assert anchor["decimal_places"] == 2
 
 
-def test_a_box_layer_showing_means_that_are_not_drawn_is_refused():
+def test_a_box_layer_showing_means_that_are_not_drawn_opens_with_a_notice():
     raw = (FIXTURES / "originlab/Schoeller.opju").read_bytes()
-    with pytest.raises(opju.OriginFormatError, match="Box mean markers are not drawn"):
-        originchart.import_page(raw, ENGINE)
-    _, chart, _, _ = originchart.import_page(mean_hidden("Schoeller"), ENGINE)
-    assert chart["model"]["series"]
+    _, chart, _, omissions = originchart.import_page(raw, ENGINE, page="Graph3")
+    assert chart["model"]["series"] and omissions.count("drawing_overlay") == 1
 
 
 def test_named_ticks_leave_regular_grid_subdivisions_and_coincident_coordinates_intact():

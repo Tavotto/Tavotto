@@ -21,7 +21,6 @@ FIXTURES = Path(__file__).parent / "fixtures/origin/originlab"
         ("BoxHist", "Graph2", "native_box_labels"),
         ("BoxNWidth", "[Book2]GBoxGraph1", "native_report_outliers"),
         ("glStackedLineSymb", "Graph1", "native_shaded_symbols"),
-        ("Schoeller", "Graph3", "new_refusals"),
     ],
 )
 def test_older_drawing_replays_as_it_was_saved(project, monkeypatch, name, page, former):

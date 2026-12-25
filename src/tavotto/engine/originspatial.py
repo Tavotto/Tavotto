@@ -102,6 +102,7 @@ def camera(
     tick_styles=None,
     tick_marks=None,
     secondary_z=None,
+    undrawn=None,
 ):
     matches = [
         end
@@ -523,13 +524,16 @@ def camera(
         )
     if any("value" in plane for plane in planes):
         # The plane border pen is shared by the user's sections and the walls.
-        # Only the shown, default pen is verified.
-        if b[lengths_offset + 74 : lengths_offset + 84] != _PLANE_BORDER:
-            raise opju.OriginFormatError("Unsupported Origin 3D plane border")
+        # Only the shown, default pen and an unfilled side wall are verified;
+        # otherwise the borders are left out and the page says so.
         wall = lengths_offset - 48
-        if b[wall + 2] & 1:
-            if opju.optional_color(b, wall + 16) != "none":
-                raise opju.OriginFormatError("Unsupported Origin 3D side wall")
+        walled = b[wall + 2] & 1
+        if b[lengths_offset + 74 : lengths_offset + 84] != _PLANE_BORDER or (
+            walled and opju.optional_color(b, wall + 16) != "none"
+        ):
+            if undrawn is not None:
+                undrawn.append("wall_border")
+        elif walled:
             view["side_wall"] = True
     projection = dict(
         limits=[low, high],

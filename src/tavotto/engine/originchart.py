@@ -1929,6 +1929,7 @@ def _read_layer(
                 raise OriginFormatError("Unresolved XYZ plot scale ownership")
             volume_stack = "comment" if layer[254] & 64 else "all"
     secondary_z = {} if grouped_xyz and not volume_stack else None
+    undrawn = []
     if spatial:
         if plot is None or (plot_type not in (203, 204, 207) and not xyz_columns) or exchange_axes:
             raise OriginFormatError("Unsupported Origin 3D plot family")
@@ -1941,6 +1942,7 @@ def _read_layer(
             native_view=reader.native_spatial_view,
             native_spatial_ticks=reader.native_spatial_ticks,
             native_floor_axes=reader.native_floor_axes,
+            undrawn=undrawn,
             titles=spatial_titles if reader.native_spatial_titles else None,
             tick_styles=spatial_tick_styles,
             tick_marks=spatial_tick_marks,
@@ -1986,16 +1988,14 @@ def _read_layer(
     elif not exchange_axes and plot_type == 206:
         vertical_box, box_kind = originbox.check_layer(raw, headers, stop, spans=box_spans)
     # Bit 4 of this toggle byte shows the mean. Beside other bits it draws marks
-    # that are not read yet; an I-shape box ignores the bit.
+    # that are not read yet; an I-shape box ignores the bit and notched boxes draw theirs.
     settings = horizontal_settings if exchange_axes else vertical_box
-    if (
-        reader.new_refusals
-        and settings is not None
-        and box_kind != "i_shape"
+    means_missing = (
+        settings is not None
+        and box_kind not in ("i_shape", "notched")
         and settings[352] & 4
         and settings[352] != 4
-    ):
-        raise OriginFormatError("Box mean markers are not drawn")
+    )
     marginal_histogram = box_kind == "marginal_histogram"
     horizontal_quartiles = box_kind == "horizontal_quartiles"
     distribution_box = box_kind in ("box", "density")
@@ -2108,6 +2108,9 @@ def _read_layer(
     series = []
     patches = []
     diagnostics = ["axis_format"] if ternary or spatial else []
+    # Local decorations that are left out open the page with a notice.
+    if means_missing or undrawn:
+        diagnostics.append("drawing_overlay")
 
     # Exchanged axes can attach each primary edge to the perpendicular data minimum.
     anchored = {}
@@ -2230,7 +2233,8 @@ def _read_layer(
                 incomplete_drawings |= drawing[-1]
         drawings = available
         if incomplete_drawings:
-            diagnostics.append("drawing_overlay")
+            if "drawing_overlay" not in diagnostics:
+                diagnostics.append("drawing_overlay")
     default_titles = matrix_cells or empty_cartesian
     if matrix_image and matrix is not None:
         if matrix[1].pop("automatic_titles", False):
