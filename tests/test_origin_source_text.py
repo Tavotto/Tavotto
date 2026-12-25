@@ -50,3 +50,20 @@ def test_saved_charts_without_the_fields_keep_their_drawing():
     del model["default_fontfamily"], model["long_minus"]
     fragment = _draw({**chart, "model": model}, source, edits)["fragment"].decode()
     assert "−" in fragment
+
+
+def test_tick_labels_clear_the_axis_by_the_tick_arm():
+    """iris 的纵轴：轴线在 x=138.24，刻度臂长 8，朝外，数字右缘离轴线 1.75 臂长；字号 24。"""
+    raw = (FIXTURES.parent / "iris.opju").read_bytes()
+    source, chart, edits, _ = originchart.import_page(raw, ENGINE)
+    assert chart["model"]["tick_label_arms"] == {"outward": 1.75, "inward": 1.125}
+    fragment = _draw(chart, source, edits)["fragment"].decode()
+    where = re.search(
+        r'text-anchor: end; fill: [^"]*" x="([0-9.]+)" y="([0-9.]+)"[^>]*>1<', fragment
+    )
+    assert float(where[1]) == pytest.approx(138.24 - 14.0, abs=0.5)
+    # 旧归档没有这一项，仍按绘图库的默认间距。
+    del chart["model"]["tick_label_arms"]
+    old = _draw(chart, source, edits)["fragment"].decode()
+    where = re.search(r'text-anchor: end; fill: [^"]*" x="([0-9.]+)" y="([0-9.]+)"[^>]*>1<', old)
+    assert float(where[1]) == pytest.approx(126.38, abs=0.5)
