@@ -7307,8 +7307,11 @@ def _read_layer(
                     edgecolor=opju.optional_color(brush, 42),
                 )
                 # Hiding also resets the dormant paints, so they need a field.
+                # A scaled legend shows its pen in page points: keep that scale.
+                pen = (fields or {}).get(("axes_0.legend", "frame_linewidth"), (None, 40))[1]
                 for prop in ("frameon", *origintext.LEGEND_FRAME_DEFAULTS):
-                    remember("axes_0.legend", prop, legend_payload, None, "legend_frame")
+                    control = pen if isinstance(pen, tuple) else None
+                    remember("axes_0.legend", prop, legend_payload, control, "legend_frame")
         # A frame no branch above described still has its pen and brush in the
         # record. Left unset, the plotting library drew its own grey rounded box.
         if frame_on and not {"frame_rounded", "frame_linewidth"} & spacing.keys():

@@ -134,6 +134,28 @@ def hidden_legend_paints(fields, defaults, requested):
     return resets
 
 
+def legend_pen_preview(fields, defaults, requested):
+    """The nearest storable pen of each scaled legend whose visible frame is edited."""
+    displayed = {(p["gid"], p["prop"]): p["value"] for p in defaults}
+    displayed.update(requested)
+    patches = []
+    for (gid, prop), (_, control, encoding) in fields.items():
+        if prop != "frame_linewidth" or encoding not in ("legend_frame", "legend_pen_width"):
+            continue
+        value = displayed.get((gid, prop))
+        if (
+            legend_scale(control) == 1
+            or value is None
+            or displayed.get((gid, "frameon")) is False
+            or not {(gid, "frameon"), (gid, prop)} & requested.keys()
+        ):
+            continue
+        nearest, _ = legend_sizes(value, "legend_pen_width", control)
+        if value != nearest:
+            patches.append(make_patch(gid, prop, nearest))
+    return patches
+
+
 def legend_scale(control):
     return control[1] if isinstance(control, tuple) else 1
 
@@ -2361,7 +2383,13 @@ def _record_changes(
                 style[at] = _encode(
                     "optional_color", settings[name] if on else "none", source[at : at + 4]
                 )
-            style[40] = _encode("points", settings["frame_linewidth"] if on else 0, None)
+            width = settings["frame_linewidth"] if on else 0
+            if on and legend_scale(offset) != 1:
+                shown, nominal = legend_sizes(width, "legend_pen_width", offset)
+                if shown != width:
+                    raise OriginFormatError("Unrepresentable native legend width")
+                width = nominal
+            style[40] = _encode("points", width, None)
             text_changes.setdefault(((start, end), "text"), {})
             continue
         if encoding in ("legend_paint", "legend_pen_width"):

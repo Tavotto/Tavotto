@@ -247,3 +247,38 @@ def test_legend_frame_without_a_column_table_can_be_hidden(project, name):
         hidden = {**hidden, "patches": [*hidden["patches"], *response.json["params"]["patches"]]}
     _, cold, _ = _change(client, {**hidden, "patches": hidden["patches"]})
     assert not _values(_element(cold, LEGEND))["frameon"]
+
+
+@pytest.mark.parametrize("hide_first", [False, True])
+def test_scaled_legend_keeps_the_frame_width_chosen_on_the_page(project, hide_first):
+    # This legend is drawn at 0.83 of its nominal size, its pen included.
+    client, _ = project
+    panel = _open(client, (IRIS.parent / "originlab" / "gStackedCol.opju").read_bytes(), "stacked")
+
+    def change(panel, **edits):
+        patches = [dict(gid=LEGEND, prop=prop, value=value) for prop, value in edits.items()]
+        panel = {**panel, "patches": [*panel["patches"], *patches]}
+        for _ in range(3):
+            view = _view(client, panel)
+            response = client.post(
+                "/api/assets/origin-copy", json={**panel, "chart_revision": view["chart_revision"]}
+            )
+            if response.status_code != 409:
+                break
+            offered = response.json["params"]["patches"]
+            assert {p["prop"] for p in offered} <= {"frame_linewidth", "facecolor", "edgecolor"}
+            panel = {**panel, "patches": [*panel["patches"], *offered]}
+        assert response.status_code == 201, response.get_json()
+        restored = _open(client, read_origin_copy(response.get_json()), "copy")
+        cold = _view(client, restored)
+        assert cold["svg"] == view["svg"]
+        return restored, _values(_element(cold, LEGEND))
+
+    if hide_first:
+        panel, values = change(panel, frameon=False)
+        assert not values["frameon"]
+        # The default pen shown with a reopened frame goes through the scale too.
+        _, values = change(panel, frameon=True)
+        assert values["frame_linewidth"] == pytest.approx(1, abs=2e-3)
+    _, values = change(panel, frameon=True, edgecolor="#336699", frame_linewidth=2)
+    assert values["frameon"] and values["frame_linewidth"] == pytest.approx(2, abs=2e-3)
