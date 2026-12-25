@@ -611,6 +611,7 @@ def _check_archived_row_chart_layout(project, monkeypatch, *, schedule):
     def previous_reader(*args, **kwargs):
         result = reader(*args, **kwargs)
         result[1]["model"]["axes"][0].pop(field)
+        result[1]["model"].pop("tick_label_arms")
         if schedule:
             result[1]["model"]["axes"][0].pop("date_tick_unit_pt")
             result[1]["model"]["series"][0]["grouped_intervals"].pop("labels_visible")
