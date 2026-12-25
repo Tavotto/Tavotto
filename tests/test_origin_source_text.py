@@ -77,3 +77,12 @@ def test_saving_an_untouched_page_writes_nothing(sample):
     _, chart, edits, _ = originchart.import_page(raw, ENGINE, fields=fields, layout={})
     plan = originwrite.plan_records(raw, fields, chart, edits, edits)
     assert plan.apply(raw) == raw
+
+
+@pytest.mark.parametrize("name", ["VarHist", "XPSArea"])
+def test_the_vertical_title_follows_the_saved_attachment_despite_extra_flag_bits(name):
+    raw = (Path(__file__).parent / f"fixtures/origin/originlab/{name}.opju").read_bytes()
+    _, chart, _, _ = originchart.import_page(
+        raw, dict(tavotto="t", matplotlib="m", numpy="n"), page="Graph1"
+    )
+    assert "left_ylabel_layout" in chart["model"]["axes"][0]

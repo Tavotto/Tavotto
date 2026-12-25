@@ -324,7 +324,8 @@ def _title_offsets(
         or header[40] & ~16 not in (2, 34)
         or (
             not exchanged
-            and header[113] != (40 if right else 8)
+            # 0x01 与 0x40 两位不决定标题挂在哪条轴上；0x20 才区分左右。
+            and header[113] & ~0x41 != (40 if right else 8)
             and not (ordinal and header[113] == 41)
         )
         or (bottom and any(header[11:17]))
@@ -3497,9 +3498,15 @@ def _read_layer(
                     and not any(offset[1])
                 ):
                     ax.setdefault("xlabel_tick_clearance", dict(_XTITLE_ARMS))
+            # 左边那条纵轴的标题有时是名为 YR 的对象，按页面矩形认。
+            swapped = (
+                label == "YR"
+                and not right_y
+                and _opposite_title_on_primary_edge("YR", box, layer_box)
+            )
             if (
                 reader.native_ylabel_layout
-                and (label == "YL" or (right_y and label == "YR"))
+                and (label == "YL" or swapped or (right_y and label == "YR"))
                 and not (grouped or exchange_axes)
             ):
                 position = _title_offsets(
@@ -3508,7 +3515,7 @@ def _read_layer(
                     span,
                     box,
                     unit,
-                    right=bool(right_y),
+                    right=bool(right_y) or swapped,
                     ordinal=worksheet_titles and sample_titles and not right_y,
                 )
                 if position:
