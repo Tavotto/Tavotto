@@ -476,3 +476,22 @@ def test_a_library_that_reads_files_without_python_finds_the_figure(project, tmp
         assert "a" in w.ensure_built()["stems"]
     finally:
         w.shutdown()
+
+
+@needs_worker
+def test_saving_for_real_does_not_move_an_inset(project, tmp_path):
+    """真存一遍会推进自动布局；嵌入图不在 `fig.axes` 里，也要还原。"""
+    (project / "fig.py").write_text(
+        "import matplotlib.pyplot as plt\n"
+        "fig, ax = plt.subplots(layout='constrained')\nax.set_ylabel('long label')\n"
+        "inset = ax.inset_axes([0.5, 0.5, 0.4, 0.4])\n"
+        "where = lambda: [tuple(a._originalPosition.bounds) for a in (ax, inset)]\n"
+        "before = where()\nfig.savefig('a.png')\nopen('a.png', 'rb').close()\n"
+        "fig.savefig('b.png', metadata={'k': 'v'})\nassert where() == before\n",
+        encoding="utf-8",
+    )
+    w = _worker(project, tmp_path, "d")
+    try:
+        assert w.ensure_built()["stems"]
+    finally:
+        w.shutdown()

@@ -139,13 +139,15 @@ def stabilize_captured_layouts(
 
 
 @contextmanager
-def keep_layout(fig):
-    """Undo what automatic layout moves inside the block: subplot parameters and axes positions."""
+def keep_layout(fig, axes):
+    """Undo what automatic layout moves inside the block: subplot parameters and the positions of `axes`.
+
+    The caller passes every axes of the figure (`axestraversal.ordered_axes`), insets included."""
     pars = fig.subplotpars
     params = dict(vars(pars))
     positions = [
         (ax, ax._originalPosition.frozen(), ax._position.frozen())  # noqa: SLF001
-        for ax in fig.axes
+        for ax in axes
     ]
     try:
         yield

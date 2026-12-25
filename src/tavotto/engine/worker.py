@@ -1054,7 +1054,7 @@ def _save_for_real(fig, fname, args, kwargs):
     _PKG.deferredsave.flush(force=True)  # 先补齐前面推迟的：可能是同一个文件
     dirty = getattr(fig, figcapture.DIRTY_SINCE_SAVE, None)
     try:
-        with _PKG.pathgeom.keep_layout(fig):
+        with _PKG.pathgeom.keep_layout(fig, _PKG.axestraversal.ordered_axes(fig)[0]):
             return _REAL_SAVEFIG(fig, fname, *args, **kwargs)
     finally:
         if dirty is False:
