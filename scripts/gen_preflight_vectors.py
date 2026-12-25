@@ -1788,6 +1788,22 @@ def cases() -> list[dict]:
     XL = _el("axes_0.xlabel", "axis_label", text="time (h)")
     YL = _el("axes_0.ylabel", "axis_label", text="OD600 (a.u.)")
     base_axes = _axes_el("axes_0", peers={"x": [], "y": []})
+    # 藏起来的文字不参与「文字写得怎么样」的规则：同一批元素各配一个看得见的对照
+    for name, shown in (("visible-text-is-judged", True), ("hidden-text-not-judged", False)):
+        props = {} if shown else {"visible": False}
+        out.append(
+            _label_case(
+                name,
+                [
+                    base_axes,
+                    _el("axes_0.xlabel", "axis_label", text="Time", **props),
+                    *[
+                        _el(f"axes_0.xticklabels_{i}", "ticklabel", text=str(i), **props)
+                        for i in range(30)
+                    ],
+                ],
+            )
+        )
     out.append(
         _label_case(
             "axis-label-missing-y",
