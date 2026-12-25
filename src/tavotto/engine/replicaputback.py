@@ -90,6 +90,8 @@ def _under(rel: str, top: str) -> bool:
 def _lands(holder: Path, known) -> dict[str, bool]:
     """读记账：`{相对路径: 今天会不会落盘}`。改名带着来历走；改名前就在项目里的原件，挪到哪都不放回。"""
     lands: dict[str, bool] = {}
+    # 今天被接住（没落盘）的路径，后来的 `open('w')` 也接着进覆盖层
+    caught: set[str] = set()
     try:
         lines = (holder / writejournal.JOURNAL_FILE).read_text(encoding="utf-8").splitlines()
     except OSError:
@@ -100,10 +102,14 @@ def _lands(holder: Path, known) -> dict[str, bool]:
         except ValueError:
             continue  # 被强杀时最后一行可能只有半截
         if op == "w":
-            lands[args[0]] = args[1]
+            rel, value, *off = args
+            if any(off):
+                caught.add(rel)
+            lands[rel] = value and rel not in caught
         elif op == "d":
             for rel in [r for r in lands if _under(r, args[0])]:
                 del lands[rel]
+            caught = {r for r in caught if not _under(r, args[0])}
         elif op == "r":
             src, dst = args
             if src is None or dst is None:
@@ -112,6 +118,9 @@ def _lands(holder: Path, known) -> dict[str, bool]:
             for rel in known:
                 if _under(rel, src):
                     moved.setdefault(rel, False)
+            carried = {r for r in caught if _under(r, src)}
+            caught = {r for r in caught - carried if not _under(r, dst)}
+            caught |= {dst + r[len(src) :] for r in carried}
             for rel, value in moved.items():
                 lands[dst + rel[len(src) :]] = value
     return lands

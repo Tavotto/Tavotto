@@ -3152,9 +3152,10 @@ class Worker(wireproto.V1Handler):
         self._descriptor_cache = self._build_descriptors()
         # 回执的 `inputs` 在**这一刻**定格：脚本已经跑完，之后进程里再读什么（导出时的字体缓存）都不是它的输入
         self._inputs_report = self._input_observer.report(
+            rewritten=_PKG.writejournal.touched,
             local_modules=figcapture.observed_local_modules(
                 str(self.figures_dir), sys.modules, exclude_dir=str(Path(__file__).resolve().parent)
-            )
+            ),
         )
         if self._input_capture is not None:
             with self._input_observer.paused():

@@ -5765,8 +5765,10 @@ class InputObserver:
             self._pause.depth -= 1
 
     # ---- 报告 ----
-    def report(self, *, local_modules: list[dict] | None = None) -> dict:
-        """回执的 `inputs` 段：观察到的文件（相对路径 + 大小 + sha256）、本地模块、观察的完备性。"""
+    def report(self, *, local_modules: list[dict] | None = None, rewritten=None) -> dict:
+        """回执的 `inputs` 段：观察到的文件（相对路径 + 大小 + sha256）、本地模块、观察的完备性。
+
+        `rewritten(路径)` 为真 = 脚本自己写过它：现在的内容不是当初读到的，hash 留空（没核过），不报成「数据变了」。"""
         files = []
         for real, rel in sorted(self._seen.items(), key=lambda kv: kv[1]):
             # 源码文件不是数据：脚本本身是 `source_revision`，import 到的模块在 `local_modules`——
@@ -5777,7 +5779,7 @@ class InputObserver:
             try:
                 size = os.path.getsize(real)
                 entry["size"] = size
-                if size <= INPUT_OBSERVER_HASH_LIMIT:
+                if size <= INPUT_OBSERVER_HASH_LIMIT and not (rewritten and rewritten(real)):
                     entry["sha256"] = hash_file(real)[0]
             except OSError:
                 pass

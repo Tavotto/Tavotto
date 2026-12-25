@@ -146,6 +146,19 @@ def test_what_would_not_land_today_stays_in_the_copy(proj):
     assert not (proj / "moved.csv").exists()
 
 
+def test_a_file_first_caught_then_reopened_for_writing_still_does_not_land(proj):
+    """今天 `Path.write_text` 进覆盖层，同一路径后来的 `open('w')` 也接着进覆盖层；改名带着走。"""
+    rows = [["w", "old.csv", False, True], ["w", "old.csv", True, False]]
+    rows += [["w", "a", False, True], ["r", "a", "b"], ["w", "b", True, False]]
+
+    def script(c):
+        put(c, "old.csv", "S")
+        put(c, "b", "S")
+
+    _, report = run(proj, script, rows=rows)
+    assert report.written == [] and got(proj, "old.csv") == "O" and got(proj, "b") is None
+
+
 def test_native_runs_delete_and_rename_but_keep_a_backup(proj, tmp_path):
     def script(c):
         put(c, "fig.png", "picture")
@@ -440,3 +453,20 @@ def test_a_figure_with_draw_callbacks_is_saved_on_the_spot(proj, live):
         assert got(proj, "seen.txt") == "True"
     finally:
         w.shutdown()
+
+
+@needs_worker
+def test_a_file_the_script_rewrote_is_not_reported_as_changed_input(proj, live):
+    """先改写再读回：现在的内容是脚本自己写的，不能让准备流程当成「数据在运行期间变了」。"""
+    put(
+        proj,
+        "run.py",
+        "import matplotlib.pyplot as plt\nfrom pathlib import Path\nhere = Path(__file__).parent\n"
+        "open(here / 'data.csv').read()\n"
+        "open(here / 'old.csv', 'w').write('S')\nopen(here / 'old.csv').read()\n"
+        "fig, ax = plt.subplots()\nfig.savefig('a.png')\n",
+    )
+    w = live("run.py")
+    w.ensure_built()
+    files = {f["path"]: f["sha256"] for f in w.last_build_runtime["inputs"]["files"]}
+    assert files["data.csv"] and files["old.csv"] is None
