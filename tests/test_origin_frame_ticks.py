@@ -9,7 +9,8 @@ from pathlib import Path
 import pytest
 
 from support.origin_http import import_origin_page, post_origin_copy, read_origin_copy
-from tavotto.engine import opju, originaxisstyle, originchart
+from tavotto import app as m
+from tavotto.engine import opju, originaxisstyle, originchart, originreplay
 from test_chart_native_api import _render, project as _native_project
 
 project = _native_project
@@ -48,3 +49,62 @@ def test_edges_that_cannot_be_split_are_refused_instead_of_defaulted(monkeypatch
     pages = originchart.ProjectPages(RAW)
     with pytest.raises(opju.OriginFormatError, match="Unsupported Origin tick marks"):
         originchart.import_view(RAW, pages.select("FrameMixed"), ENGINE, fields={}, layout={})
+
+
+@pytest.mark.parametrize("unsplittable", [False, True])
+def test_a_panel_opened_before_the_split_still_saves(project, monkeypatch, unsplittable):
+    client, _ = project
+    if unsplittable:  # The far edges cannot form a group of their own either.
+        monkeypatch.setattr(originaxisstyle, "numeric_edge", lambda *a, **k: None)
+    with monkeypatch.context() as mp:
+        original = m._origin_render
+        mp.setattr(
+            m,
+            "_origin_render",
+            lambda *a, **kw: original(*a, **{**kw, "saved_split_ticks": frozenset()}),
+        )
+        asset, page = import_origin_page(client, "old.opju", RAW)
+    assert "secondary_ticks" not in page["chart"]["model"]["axes"][0]
+    # Such a standalone chart replays with the far axes switched off.
+    options = originreplay.archive_options(page["chart"], page["chart"]["model"])
+    assert options["native_far_axes"] is False and options["saved_split_ticks"] == frozenset()
+
+    edits = [*page["overrides"], dict(gid="axes_0.xlabel", prop="text", value="Older panel")]
+    hot = _render(client, page["chart"], edits, file=asset)
+    result = post_origin_copy(client, asset, page, chart=page["chart"], patches=edits, render=hot)
+    assert result.status_code == 201, result.get_json()
+
+
+@pytest.mark.parametrize("today", [True, False])
+def test_the_saved_copy_is_read_again_as_strictly_as_the_project_allows(
+    project, monkeypatch, today
+):
+    """A wrong write must not pass the reopening check through the older reading."""
+    client, _ = project
+    with monkeypatch.context() as mp:
+        if not today:
+            original = m._origin_render
+            mp.setattr(
+                m,
+                "_origin_render",
+                lambda *a, **kw: original(*a, **{**kw, "saved_split_ticks": frozenset()}),
+            )
+        asset, page = import_origin_page(client, "frame-ticks.opju", RAW)
+
+    readings = []
+    real = originchart.import_view
+
+    def import_view(raw, *args, **options):
+        if raw != RAW:
+            readings.append(options.get("saved_split_ticks"))
+        return real(raw, *args, **options)
+
+    monkeypatch.setattr(originchart, "import_view", import_view)
+    edits = [*page["overrides"], dict(gid="axes_0.xlabel", prop="text", value="Reread")]
+    hot = _render(client, page["chart"], edits, file=asset)
+    result = post_origin_copy(client, asset, page, chart=page["chart"], patches=edits, render=hot)
+    assert result.status_code == 201, result.get_json()
+    if today:
+        assert readings and set(readings) == {None}
+    else:
+        assert None in readings

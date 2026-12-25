@@ -1565,6 +1565,18 @@ def _origin_page_thumbnail(project, engine, page, width):
     return _chart_thumbnail(svg, (size["w_pt"], size["h_pt"]), width)
 
 
+def _split_ticks(model):
+    """Which tick groups a chart split, and how the labels then keep clear of them."""
+    return [
+        (
+            sorted(ax.get("secondary_ticks", ())),
+            "x" in ax.get("secondary_ticks", ())
+            and (ax.get("tick_label_pad", {}).get("x") or {}).get("anchor") == "auto",
+        )
+        for ax in model["axes"]
+    ]
+
+
 @dataclasses.dataclass
 class _OriginPagePlan:
     name: str | None
@@ -1583,6 +1595,7 @@ def _plan_origin_page(body, project):
     from .engine import (
         chartmodel,
         chartprofile,
+        opju,
         originaxisstyle,
         originchart,
         originibox,
@@ -1681,6 +1694,15 @@ def _plan_origin_page(body, project):
             layer["layout"].get(key) for layer in layout.get("layers", ())
         )
 
+    # A chart that a fresh import splits the same way is not an archived one: it
+    # keeps today's refusals, above all when the written copy is read again.
+    try:
+        _, today, _, _ = originchart.import_view(original, selected, engine, view=view)
+        opens_today = True
+    except opju.OriginFormatError:
+        today, opens_today = None, False
+    if today and _split_ticks(today["model"]) == _split_ticks(hot.chart["model"]):
+        replay_options.update(saved_split_ticks=None, saved_tick_pad=False)
     baseline = read_base()
     # Static palette strips live in the source SVG, not in editable series.
     # Match the old source exactly before offering to refresh those drawings.
@@ -2679,12 +2701,14 @@ def _plan_origin_page(body, project):
     if sheet_graph := layout.get("worksheet_graph"):
         edits = edits.from_sheet(original, record_source, sheet_graph)
 
+    tick_reading = {k: replay_options[k] for k in ("saved_split_ticks", "saved_tick_pad")}
+
     def refresh_preview(candidate):
         # Showing a previously hidden object can expose an unsupported native
         # layout. Preserve its stored thumbnail when the edited scene is partial.
         current = candidate.select(name)
         _, _, _, edited_omissions = originchart.import_view(
-            candidate.raw, current, engine, view=view
+            candidate.raw, current, engine, view=view, **tick_reading
         )
         if view:
             edited_omissions = [*edited_omissions, "other_layers"]
@@ -2710,12 +2734,19 @@ def _plan_origin_page(body, project):
             fields=candidate_fields,
             layout=cold_layout,
             **originreplay.annotation_options(embedded.model),
+            **tick_reading,
         )
         if (
             originibox.archived_positions(cold["model"], hot.chart["model"])["dataset"]
             != new_dataset
         ):
             raise ValueError("Source data differs after replay")
+        if opens_today and tick_reading["saved_split_ticks"] is not None:
+            # The older reading tolerates tick settings that today's refuses. A
+            # copy must not be harder to open than the project it was made from.
+            _origin_render(
+                candidate, engine, page, **originreplay.annotation_options(embedded.model)
+            )
         # A shifted break or a recoloured bin need not affect a single pixel
         # until a later worksheet edit brings a sample into that interval.
         if any(
@@ -2760,6 +2791,7 @@ def _plan_origin_page(body, project):
                 native_spatial_view=replay_options["native_spatial_view"],
                 native_worksheet_titles=not archived_titles,
                 native_plot_order=not archived_plot_order,
+                **tick_reading,
             )
 
         def editable_objects(manifest):
