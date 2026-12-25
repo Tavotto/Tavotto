@@ -12,12 +12,18 @@ from tavotto.engine import (
     opju,
     originaxisstyle,
     originbox,
+    originchart,
+    originplotorder,
     originreference,
+    originscaleaxis,
     originspatialtitles,
+    origintext,
+    originwrite,
 )
 from test_chart_native_api import project as _native_project
 
 FIXTURES = Path(__file__).parent / "fixtures/origin/originlab"
+ENGINE = {"tavotto": "test", "matplotlib": "test", "numpy": "test"}
 project = _native_project
 
 
@@ -150,3 +156,108 @@ def test_unreadable_axis_breaks_are_not_dropped(monkeypatch):
     monkeypatch.setattr(opju, "varint", _unread)
     with pytest.raises(opju.OriginFormatError):
         originaxisstyle._scale_breaks(b"\x0d\x04\x00")
+
+
+@pytest.mark.parametrize(
+    ("name", "page", "module", "reader"),
+    [
+        ("2Ys_StackedCol", "Graph3", originaxisstyle, "_tick_display_end"),
+        ("../iris", "Graph1", originplotorder, "_end"),
+    ],
+)
+def test_unread_ticks_or_drawing_order_refuse_the_page(
+    project, monkeypatch, name, page, module, reader
+):
+    client, _ = project
+    assert _import(client, name, page).status_code == 201
+    monkeypatch.setattr(module, reader, _unread)
+    _refused(_import(client, name, page))
+
+
+def test_an_axis_break_record_of_unknown_shape_is_not_dropped(monkeypatch):
+    monkeypatch.setattr(opju, "property_bits", lambda _mask: (100, 165))
+    with pytest.raises(opju.OriginFormatError):
+        originaxisstyle._scale_breaks(b"\x0d\x04\x00")
+
+
+@pytest.mark.parametrize(
+    ("name", "page", "reader"),
+    [
+        ("PosNegBar", "Graph1", "_texts"),
+        ("../flights", "Graph1", "_axis_format"),
+        ("3DXRDBW", "Graph1", "_tick_properties"),
+    ],
+)
+def test_an_unread_mapped_ink_refuses_the_page(project, monkeypatch, name, page, reader):
+    client, _ = project
+    assert _import(client, name, page).status_code == 201
+    real = opju.color
+
+    def color(record, offset):
+        # Automatic ink keeps its meaning; every other ink turns unreadable.
+        if sys._getframe(1).f_code.co_name == reader and record[offset : offset + 4] != (
+            opju.AUTO_COLOR
+        ):
+            _unread()
+        return real(record, offset)
+
+    monkeypatch.setattr(opju, "color", color)
+    response = _import(client, name, page)
+    assert response.get_json()["code"] in ("origin_import_unsupported", "origin_layer_required")
+
+
+@pytest.mark.parametrize("ink", [opju.AUTO_COLOR, b"\x00\x00\x00\x09"])
+def test_only_an_automatic_colour_scale_ink_may_stay_unread(ink):
+    body = bytearray(originscaleaxis.LABEL_FONT + 40)
+    body[60 : originscaleaxis.LABEL_FONT] = originscaleaxis._LABEL_HEADER
+    body[originscaleaxis.LABEL_INK : originscaleaxis.LABEL_INK + 4] = ink
+    if ink == opju.AUTO_COLOR:
+        assert "color" not in originscaleaxis.label_style(bytes(body))
+    else:
+        with pytest.raises(opju.OriginFormatError):
+            originscaleaxis.label_style(bytes(body))
+
+
+def test_an_unreadable_worksheet_graph_stays_listed(monkeypatch):
+    raw = (FIXTURES / "BoxNWidth.opju").read_bytes()
+    real = opju.lz4_block
+
+    def block(*args, **kwargs):
+        if sys._getframe(1).f_code.co_name == "sheet_graphs":
+            _unread()
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(opju, "lz4_block", block)
+    pages = list(originchart.ProjectPages(raw).pages)
+    assert pages == ["[Book2]GBoxGraph1"]
+    with pytest.raises(opju.OriginFormatError):
+        originchart.import_page(raw, ENGINE, page=pages[0])
+
+
+def test_an_unread_worksheet_caption_is_reported(project, monkeypatch):
+    client, _ = project
+    real = opju.worksheet_labels
+
+    def labels(*args, **kwargs):
+        if sys._getframe(2).f_code.co_name == "use":
+            _unread()
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(opju, "worksheet_labels", labels)
+    omissions = _import(client, "MeanRef", "Graph2").get_json()["imported_chart"]["omissions"]
+    assert "unresolved_caption" in omissions
+
+
+def test_saving_never_drops_styling_it_cannot_read(monkeypatch):
+    source = (FIXTURES / "csunburst.opju").read_bytes()
+    (_, _, (layer,), stop), *_ = originchart.select_page(source, "Graph1")
+    locations = {}
+    notes = originchart._texts(source, layer, stop, locations, {})
+    record = source[slice(*locations["PIE_1"][0])]
+    native = rb"\b(one)" + b"\r\n" + rb"\i(two)"
+    record = originwrite._rewrite_text(record, {(0, len(notes["PIE_1"][0].encode())): native})
+    monkeypatch.setattr(origintext, "rewrapped", lambda *_: None)
+    monkeypatch.setattr(origintext, "inline_caption", lambda *_: None)
+    monkeypatch.setattr(origintext, "parse", _unread)
+    with pytest.raises(opju.OriginFormatError, match="unreadable"):
+        originwrite._rewrite_text(record, {(0, len(native)): b"three\r\nfour"})
