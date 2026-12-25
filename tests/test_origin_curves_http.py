@@ -1427,6 +1427,30 @@ def test_a_polar_panel_imported_without_outer_ticks_still_saves(project, monkeyp
     assert saved.status_code == 201, saved.get_json()
 
 
+def test_an_arrow_panel_imported_with_unstroked_heads_still_saves(project, monkeypatch):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/arrow.opju").read_bytes()
+    with monkeypatch.context() as mp:
+        read = originchart.import_view
+        older_heads = []
+
+        def older(*args, **kwargs):
+            source, chart, *rest = read(*args, **kwargs)
+            for sr in chart["model"]["series"]:
+                if sr.get("event_span", {}).pop("filled_head", None):
+                    older_heads.append(sr["id"])
+            return source, chart, *rest
+
+        mp.setattr(originchart, "import_view", older)
+        asset, panel = import_origin_page(client, "Older.opju", raw)
+    assert older_heads
+    chart = panel["chart"]
+    edits = [*panel["overrides"], dict(gid="axes_0.xticks", prop="fontsize", value=20)]
+    hot = _render(client, chart, edits, file=asset)
+    saved = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
+    assert saved.status_code == 201, saved.get_json()
+
+
 @pytest.mark.parametrize("connection", ["modified_bezier", "bspline"])
 def test_origin_smoothed_lines_keep_observations_and_shared_native_pens(project, connection):
     client, _ = project
