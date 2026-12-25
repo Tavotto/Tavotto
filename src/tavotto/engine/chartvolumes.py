@@ -10,7 +10,7 @@ from matplotlib.patches import Rectangle
 from matplotlib.path import Path
 from matplotlib.transforms import IdentityTransform
 
-from . import chartbars, chartmodel, chartperspective
+from . import chartbars, chartlooks, chartmodel, chartperspective
 
 
 class VolumeBar(Rectangle):
@@ -349,8 +349,12 @@ class VolumeBar(Rectangle):
         foot = (self.get_y() - low) / (high - low) + direction * self.seam / (2 * self.lengths[2])
         return (z - foot) * direction * abs(high - low) / self.tallest
 
-    def _svg_height_face(self, renderer, gc, ring, shade, palette, alpha, depth=0):
-        """Fit SVG's affine colour coordinate to a perspective-projected face."""
+    def _svg_height_face(self, renderer, gc, ring, shade, palette, alpha, depth=0, cover=None):
+        """Fit SVG's affine colour coordinate to a perspective-projected face.
+
+        ``cover`` 是这一片实际铺到的上沿：拼接的两片各自抗锯齿会透出底下的颜色，
+        所以下面那片一直铺到整面顶部，再由上面那片盖住。
+        """
         bottom, top = ring[:2], ring[[3, 2]]
         middle = (bottom + top) / 2
         h = self._project(np.vstack((bottom, middle, top)))
@@ -374,12 +378,18 @@ class VolumeBar(Rectangle):
         if np.max(np.abs((points - start) @ gradient + low - expected)) > 1 / 1024:
             if depth >= 6:
                 return False
-            for a, b in ((bottom, middle), (middle, top)):
+            under = None
+            if alpha == 1 and chartlooks.applies("volume_seams"):
+                under = top if cover is None else cover
+            for a, b, above in ((bottom, middle, under), (middle, top, cover)):
                 part = np.vstack((a, b[::-1]))
-                if not self._svg_height_face(renderer, gc, part, shade, palette, alpha, depth + 1):
+                if not self._svg_height_face(
+                    renderer, gc, part, shade, palette, alpha, depth + 1, above
+                ):
                     self._height_face(renderer, gc, part, shade, palette, alpha, vector=False)
             return True
-        path = self._page_path(ring, closed=True)
+        painted = ring if cover is None else np.vstack((ring[:2], cover[::-1]))
+        path = self._page_path(painted, closed=True)
         if not len(path.vertices):
             return True
         box = path.get_extents()

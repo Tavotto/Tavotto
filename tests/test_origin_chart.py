@@ -5902,3 +5902,51 @@ def test_heatmap_cell_values_use_the_plot_label_size():
     ticks = next(p for p in edits if (p["gid"], p["prop"]) == ("axes_0.xticks", "fontsize"))
     assert size == pytest.approx(ticks["value"], abs=0.1)
     assert size == pytest.approx(15.36, abs=0.1)
+
+
+def test_split_height_faces_overlap_so_the_underlay_cannot_show_through(monkeypatch):
+    from tavotto.engine import chartprofile, chartvolumes, svgchart
+
+    _, chart, patches, _ = originchart.import_page(
+        (FIXTURES / "originlab/3Dgradbars.opju").read_bytes(), ENGINE, page="Graph3"
+    )
+    draw = chartvolumes.VolumeBar._svg_height_face
+    calls = []
+
+    def spy(bar, renderer, gc, ring, shade, palette, alpha, depth=0, cover=None):
+        calls.append((depth, ring.copy(), cover))
+        return draw(bar, renderer, gc, ring, shade, palette, alpha, depth, cover)
+
+    monkeypatch.setattr(chartvolumes.VolumeBar, "_svg_height_face", spy)
+    svgchart.scaffold_fragment(
+        chart["model"],
+        {"w_pt": 772, "h_pt": 591, "view_box": [0, 0, 772, 591]},
+        patches=patches,
+        render_profile=chartprofile.NATIVE_PROFILE,
+    )
+    # 透视下一面要分成几片画：下面那片铺到整面顶部，最上面那片按自己的边界
+    lower = [(ring, cover) for depth, ring, cover in calls if depth and cover is not None]
+    assert lower
+    assert all((cover[:, 2] >= ring[:, 2].max() - 1e-9).all() for ring, cover in lower)
+    assert any((cover[:, 2] > ring[:, 2].max() + 1e-9).all() for ring, cover in lower)
+
+
+def test_three_dimensional_box_edges_use_black_page_ink():
+    from tavotto.engine import chartprofile, svgchart
+
+    _, chart, patches, _ = originchart.import_page(
+        (FIXTURES / "originlab/3Dgradbars.opju").read_bytes(), ENGINE, page="Graph3"
+    )
+    fragment = svgchart.scaffold_fragment(
+        chart["model"],
+        {"w_pt": 772, "h_pt": 591, "view_box": [0, 0, 772, 591]},
+        patches=patches,
+        render_profile=chartprofile.NATIVE_PROFILE,
+    )["fragment"]
+    from xml.etree import ElementTree
+
+    groups = [
+        g for g in ElementTree.fromstring(fragment).iter() if (g.get("id") or "").endswith("-box")
+    ]
+    styles = [e.get("style", "") for g in groups for e in g.iter() if e.get("d")]
+    assert styles and all("stroke: #000000" in s for s in styles)

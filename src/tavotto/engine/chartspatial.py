@@ -15,7 +15,7 @@ from matplotlib.text import Annotation, Text
 from matplotlib.ticker import MultipleLocator, NullLocator
 from matplotlib.transforms import Affine2D, Affine2DBase, IdentityTransform, Transform, offset_copy
 
-from . import chartmodel, chartperspective, chartplanetext
+from . import chartlooks, chartmodel, chartperspective, chartplanetext
 
 
 def series_colors(configs, model):
@@ -1139,8 +1139,10 @@ class SpatialGuides(Artist):
                     ("top", "center", "bottom")[int(outward[1]) + 1],
                     font=tick.label1.get_fontproperties(),
                 )
+        box_ink = "black" if frame and chartlooks.applies("box_ink") else "#808080"
         for suffix, lines, pens in (
-            ("box", frame, [("#808080", 0.5 / self.scale)]),
+            # 页面上六条框棱是半磅黑线（按墨量量得五页一致），不是网格的灰
+            ("box", frame, [(box_ink, 0.5 / self.scale)]),
             ("axes", axes, axis_pens),
             ("ticks", marks, mark_pens),
         ):
