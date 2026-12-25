@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
+import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -10,10 +13,12 @@ import pytest
 from support import desktopkit, nativekit
 from tavotto.engine import (
     desktopproc,
+    execspec,
     nativesession,
     pool,
     projectreplica as pr,
     replicaputback as rp,
+    runenv,
 )
 
 pytestmark = nativekit.needs_user_python
@@ -129,7 +134,7 @@ def test_a_project_path_given_as_an_argument_follows_the_copy(tmp_path):
         tmp_path, "pass\n", argv=(str(a), f"--out={b}", str(outside), "x=1")
     )
     replica = pr.create(launch.spec.project_root)
-    run = replica.native_spec(launch.spec)
+    run = replica.execution_spec(launch.spec)
     assert run.argv == (
         str(replica.root / "a.csv"),
         f"--out={replica.root / 'b.csv'}",
@@ -138,6 +143,68 @@ def test_a_project_path_given_as_an_argument_follows_the_copy(tmp_path):
     )
     assert run.cwd == launch.spec.cwd  # 工作目录在项目外：原样
     assert launch.spec.argv[0] == str(a)
+
+
+def test_a_script_named_relative_to_an_outside_folder_runs_from_the_copy(tmp_path):
+    root = tmp_path / "p"
+    root.mkdir()
+    (root / "fig.py").write_text("pass\n", encoding="utf-8")
+    outside = tmp_path / "cwd"
+    outside.mkdir()
+    spec = execspec.desktop_native_spec(
+        str(root / "fig.py"), interpreter=sys.executable, cwd=str(outside), project_root=str(root)
+    )
+    spec = dataclasses.replace(spec, raw_target=os.path.join("..", "p", "fig.py"))
+    replica = pr.create(root)
+    assert replica.execution_spec(spec).raw_target == str(replica.root / "fig.py")
+
+
+@pytest.mark.parametrize("how", ["written_in", "environment"])
+def test_a_hard_coded_project_path_reads_the_copy_and_is_tracked(tmp_path, monkeypatch, how):
+    """脚本里写死、环境变量里带的项目路径：读的是这次运行的那份，也记成输入。"""
+    data = tmp_path / "proj" / "data.csv"
+    seen = tmp_path / "seen.txt"
+    where = repr(str(data)) if how == "written_in" else "os.environ['MY_DATA']"
+    root, go = start(tmp_path, f"open({str(seen)!r}, 'w').write(open({where}).read())\n")
+    data.write_text("old", encoding="utf-8")
+    if how == "environment":
+        runenv.write(root, {"set": {"MY_DATA": str(data)}, "path_prepend": [], "dll_dirs": []})
+    real = pr.create
+
+    def create(*args, **kw):
+        copy = real(*args, **kw)
+        data.write_text("edited", encoding="utf-8")
+        return copy
+
+    monkeypatch.setattr(pr, "create", create)
+    session = go()
+    try:
+        nativekit.wait_state(session, [nativesession.BARRIER])
+        assert seen.read_text(encoding="utf-8") == "old"
+        resp = session.ensure_built()
+        assert "data.csv" in json.dumps([resp, session.figure_facts], default=str)
+    finally:
+        if not session.owned.finished:
+            session.cancel_owned()
+
+
+@pytest.mark.parametrize("change", ["open(P, 'w').write('new')", "os.replace(Q, P)"])
+def test_a_hard_coded_file_the_script_just_changed_is_read_as_changed(tmp_path, change):
+    data = tmp_path / "proj" / "data.csv"
+    root, go = start(
+        tmp_path,
+        f"P = {str(data)!r}\nQ = {str(tmp_path / 'q')!r}\nopen(Q, 'w').write('new')\n"
+        f"{change}\nassert open(P).read() == 'new'\nprint('all good')\n",
+    )
+    data.write_text("old", encoding="utf-8")
+    session = go()
+    try:
+        nativekit.wait_state(session, [nativesession.BARRIER])
+        desktopkit.finish(session)
+        assert "all good" in desktopkit.tail(session)
+    finally:
+        if not session.owned.finished:
+            session.cancel_owned()
 
 
 def test_a_copy_whose_script_still_runs_is_not_swept(tmp_path, monkeypatch):

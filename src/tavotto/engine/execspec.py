@@ -942,6 +942,7 @@ def bridge_argv(
     control_host: str = "",
     control_port: int = 0,
     report: str = "",
+    copied_from: str | os.PathLike | None = None,
 ) -> list[str]:
     """native bridge 子进程的完整命令行——**唯一出处**（对照 `worker_argv`）。
 
@@ -990,6 +991,9 @@ def bridge_argv(
         # 桌面拥有的启动：runner 观察脚本读到的项目内文件与 import 的本地模块（与 safe 同口径），native 成功记录据此
         # 带上 helper / 数据依据、可被沿用（#1047）。terminal 拥有的命令行逐字节不变（golden）
         out.append("--observe-inputs")
+    if copied_from:
+        # ADR 0255：在项目副本里跑时原项目在哪——写死的项目路径只读打开要换到副本。直接跑的命令行逐字节不变
+        out += ["--copied-from", str(copied_from)]
     if spec.ignored_paths:
         # ADR 0154：用户选了「跳过这个文件夹」的目录。只在有决定时多两个 token——没有它的命令行逐字节不变（golden）
         out += [
