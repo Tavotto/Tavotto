@@ -167,6 +167,14 @@ def archived_marker_updates(current, archived):
         if not sr or sr == old:
             continue
         anchor = sr.get("bar_anchor", {})
+        if "markers" in anchor and "markers" not in old.get("bar_anchor", {}):
+            previous = {k: v for k, v in anchor.items() if k != "markers"}
+            stems = old.get("bar_anchor", {}).get("stem_profiles")
+            if stems:
+                previous["stem_profiles"] = stems
+            if {**sr, "bar_anchor": previous} == old:
+                updates[sr["id"]] = {"bar_anchor": anchor}
+                continue
         if "stem_profiles" in anchor and "stem_profiles" not in old.get("bar_anchor", {}):
             previous = {k: v for k, v in anchor.items() if k != "stem_profiles"}
             if {**sr, "bar_anchor": previous} == old:
