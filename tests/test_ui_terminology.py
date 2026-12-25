@@ -11,11 +11,14 @@
 ADR 0001 早在 2026-08-15 就规定界面不再出现「文档」，后来的文案又一条条用了回来——
 没有任何东西在看。这里是那个「在看的东西」。
 
-**判据的主语**：用户能看见的文案，三处来源——
+**判据的主语**：用户能看见的文案，四处来源——
 
 * 前端两种语言的全部语言包（八个命名空间、每一个叶子值，含命令面板的搜索关键词）；
 * 后端原样交给界面显示的标签：目录选择器的常用起点（`app._browse_shortcuts` 的 `name`，
   老前端直接显示它；新前端按 `id` 翻译，`id` 闭集与前端 `ShortcutId` 在这里对拍）；
+* 后端诊断与异常细节文字（`src/tavotto/` 里 `raise`、`_invalid` / `_fail` / `failure` 以及
+  `problems` / `warnings` / `errors.append` 拼出的消息文字，`backend:diag`）：覆盖问题面板、
+  错误提示条、诊断包与 MCP / 桥接返回值的文案来源，不面向用户的内部断言逐条登记豁免；
 * 桌面壳自己那份（`src-tauri/src/i18n.rs`，原生菜单文案不经语言包）——**始终在这里扫**，
   用同一个 `BANNED`。`tests/test_desktop_i18n.py` 的 `test_menu_uses_the_four_ui_nouns` 是
   菜单侧的用例，但这里不因为它存在就让位：让位的前提是它的禁用词集合与这里相同，而它
@@ -33,8 +36,11 @@ ADR 0001 早在 2026-08-15 就规定界面不再出现「文档」，后来的�
 
 from __future__ import annotations
 
+import ast
 import json
 import re
+from collections import defaultdict
+from functools import cache
 from pathlib import Path
 
 import pytest
@@ -76,6 +82,18 @@ EXEMPT: dict[tuple[str, str], str] = {
         "workspace:prep.folder.documents",
     ): "法文系统文件夹名同样叫 Documents（macOS 受保护文件夹卡片，ADR 0173）",
     ("shell:ZH", "help_docs"): "「使用文档」= 帮助手册（菜单「帮助」里那一项）",
+    (
+        "backend:diag",
+        "app.py:_all_document_locks",
+    ): "跨进程锁条带顺序的内部死锁断言（RuntimeError），不经错误漏斗向用户展示",
+    (
+        "backend:diag",
+        "engine/layoutsession.py:_project_file_address",
+    ): "会话状态内部调用方前置条件断言（app.py 入口先调 valid_doc_id 校验），不向用户展示",
+    (
+        "backend:diag",
+        "rendercore/ir.py:validate.visit#3",
+    ): "渲染编译器内部不变量（semantic Group 仅由 plan.py 以单位变换与 1.0 不透明度构造，/api/svg/copy 亦只回 exc.code）",
 }
 
 
@@ -194,8 +212,99 @@ def _shell_strings() -> dict[tuple[str, str], str]:
     return found
 
 
+_DIAG_CODE_RE = re.compile(r"^[a-z0-9_]+$")
+
+
+def _const_or_fstring_text(node: ast.AST) -> str:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.JoinedStr):
+        return "".join(
+            v.value for v in node.values if isinstance(v, ast.Constant) and isinstance(v.value, str)
+        )
+    return ""
+
+
+@cache
+def _backend_diagnostic_strings(
+    src_root: Path = ROOT / "src" / "tavotto",
+) -> dict[tuple[str, str], str]:
+    """AST 扫描 `src/tavotto/` 里异常与诊断列表（`raise`、`_invalid`/`_fail`/`failure`、
+    `problems`/`warnings`/`errors.append`）的消息文字。"""
+    grouped: dict[str, list[str]] = defaultdict(list)
+    for py_file in sorted(src_root.rglob("*.py")):
+        if "onboarding_stage" in py_file.parts:
+            continue
+        rel = py_file.relative_to(src_root).as_posix()
+        tree = ast.parse(py_file.read_text(encoding="utf-8"))
+
+        class _DiagVisitor(ast.NodeVisitor):
+            def __init__(self) -> None:
+                self.scope: list[str] = []
+
+            def _visit_scoped(
+                self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
+            ) -> None:
+                self.scope.append(node.name)
+                self.generic_visit(node)
+                self.scope.pop()
+
+            visit_FunctionDef = _visit_scoped
+            visit_AsyncFunctionDef = _visit_scoped
+            visit_ClassDef = _visit_scoped
+
+            def _record_call(self, call: ast.Call) -> None:
+                qual = ".".join(self.scope) or "<module>"
+                args = list(call.args) + [kw.value for kw in call.keywords]
+                for idx, arg in enumerate(args):
+                    text = _const_or_fstring_text(arg)
+                    if not text:
+                        continue
+                    if idx == 0 and len(call.args) >= 2 and _DIAG_CODE_RE.fullmatch(text):
+                        continue
+                    grouped[f"{rel}:{qual}"].append(text)
+
+            def visit_Raise(self, node: ast.Raise) -> None:
+                if isinstance(node.exc, ast.Call):
+                    self._record_call(node.exc)
+                self.generic_visit(node)
+
+            def visit_Call(self, node: ast.Call) -> None:
+                fn = (
+                    node.func.id
+                    if isinstance(node.func, ast.Name)
+                    else (node.func.attr if isinstance(node.func, ast.Attribute) else "")
+                )
+                if fn in ("_invalid", "_fail", "failure"):
+                    self._record_call(node)
+                elif (
+                    fn == "append"
+                    and isinstance(node.func, ast.Attribute)
+                    and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id in ("problems", "warnings", "errors")
+                ):
+                    self._record_call(node)
+                self.generic_visit(node)
+
+        _DiagVisitor().visit(tree)
+
+    found: dict[tuple[str, str], str] = {}
+    for base_key, msgs in grouped.items():
+        if len(msgs) == 1:
+            found[("backend:diag", base_key)] = msgs[0]
+        else:
+            for idx, msg in enumerate(msgs, 1):
+                found[("backend:diag", f"{base_key}#{idx}")] = msg
+    return found
+
+
 def _all_strings() -> dict[tuple[str, str], str]:
-    return {**_web_strings(), **_backend_strings(), **_shell_strings()}
+    return {
+        **_web_strings(),
+        **_backend_strings(),
+        **_backend_diagnostic_strings(),
+        **_shell_strings(),
+    }
 
 
 def test_the_scan_sees_what_it_claims_to():
@@ -210,6 +319,15 @@ def test_the_scan_sees_what_it_claims_to():
     # 后端常用起点：主目录 + 三个文件夹一个不少（少了就是有分支没跑到）
     backend = {loc for src, loc in strings if src == "backend:_browse_shortcuts"}
     assert backend == {"home", "desktop", "documents", "downloads"}, backend
+    # 后端诊断细节文字：覆盖教程自检、PDF/SVG 写入器、目录守卫与版本时间线
+    diag_locs = {loc for src, loc in strings if src == "backend:diag"}
+    for expected_prefix in (
+        "engine/tutorial.py:validate_tutorial_resources",
+        "rendercore/pdfwriter.py:PdfWriter.",
+        "engine/documentformat.py:_directory",
+        "engine/versiontimeline.py:sid_of",
+    ):
+        assert any(loc.startswith(expected_prefix) for loc in diag_locs), expected_prefix
     # 壳内菜单：两张表都读到了、字段没漏（有 src-tauri/ 的树上）
     if I18N_RS.is_file():
         assert {src for src, _ in strings} >= {"shell:ZH", "shell:EN"}
@@ -241,6 +359,31 @@ def test_shortcut_ids_match_the_frontend_closed_set():
     for locale in ("zh-CN", "en-US"):
         data = json.loads((LOCALES / locale / "project.json").read_text(encoding="utf-8"))
         assert set(data["browser"]["shortcut"]) == backend, locale
+
+
+def test_backend_diagnostic_guard_catches_document_wording(tmp_path: Path):
+    """反证：往后端诊断细节（`problems.append`、`DocumentError`、`TimelineError`、`WriterError`）
+    塞回「文档」或 `document` 时，扫描器与 `BANNED` 必须报红。"""
+    sample = tmp_path / "engine"
+    sample.mkdir(parents=True)
+    (sample / "sample_diag.py").write_text(
+        "def check(problems, doc_rel):\n"
+        "    problems.append(f'缺少教程画布文档 {doc_rel}')\n"
+        "    raise DocumentError('layout_outside_project', '无效的文档目录')\n"
+        "def check_id():\n"
+        "    raise TimelineError('bad_doc_id', '文档 id 不合法。')\n"
+        "def render():\n"
+        "    raise WriterError('source_unreadable', 'Document exceeds pixel budget')\n",
+        encoding="utf-8",
+    )
+    scanned = _backend_diagnostic_strings(tmp_path)
+    hits = {loc: text for (_src, loc), text in scanned.items() if BANNED.search(text)}
+    assert set(hits) == {
+        "engine/sample_diag.py:check#1",
+        "engine/sample_diag.py:check#2",
+        "engine/sample_diag.py:check_id",
+        "engine/sample_diag.py:render",
+    }, hits
 
 
 def test_no_document_wording_in_user_visible_text():

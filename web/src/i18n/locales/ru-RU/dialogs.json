@@ -3093,6 +3093,7 @@
       "info_dpi_photo": "Разрешение фотографий",
       "info_dpi_halftone": "Разрешение полутоновых изображений",
       "info_dpi_combination": "Разрешение комбинированных рисунков",
+      "info_preferred_raster_dpi": "Рекомендуемое разрешение",
       "info_color_mode": "Цветовой режим",
       "info_formats_raw": "Форматы файлов",
       "info_formats_images_raw": "Форматы изображений",

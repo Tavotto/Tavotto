@@ -281,14 +281,14 @@ def inspect_project_package(prepared: PreparedChartPackage) -> dict:
                     selections = svgstore.panel_snapshot_inputs(obj)
                 except (ValueError, TypeError, RecursionError) as exc:
                     raise documentpackage.PackageError(
-                        "figure_snapshot_invalid", "Invalid document Figure origin"
+                        "figure_snapshot_invalid", "Invalid layout Figure origin"
                     ) from exc
                 for _role, reference, patches in selections:
                     try:
                         reference = svgstore.validate_reference(reference)
                     except (ValueError, TypeError, RecursionError) as exc:
                         raise documentpackage.PackageError(
-                            "figure_snapshot_invalid", "Invalid document Figure reference"
+                            "figure_snapshot_invalid", "Invalid layout Figure reference"
                         ) from exc
                     record = snapshots.get(reference["snapshotId"])
                     if record is None:
@@ -300,7 +300,7 @@ def inspect_project_package(prepared: PreparedChartPackage) -> dict:
                     ):
                         _invalid(
                             "figure_snapshot_mismatch",
-                            "Figure reference and document input disagree",
+                            "Figure reference and layout input disagree",
                         )
                     identity = record["identity"]
                     static_hash = identity["static_sha256"]

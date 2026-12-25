@@ -68,7 +68,11 @@ def is_violin(config, *, rain=False):
             "07070209090303000303011202040200" if rain else "07070209090303000303011202020200"
         )
         and (not rain or config[65] == 0x30)
-        and config[64:68] in (bytes.fromhex("23204810"), bytes.fromhex("23304810"))
+        # A raincloud with hand-set bins carries one more bit (see manual_bins).
+        and (
+            config[64:68] in (bytes.fromhex("23204810"), bytes.fromhex("23304810"))
+            or (rain and config[64:68] == bytes.fromhex("23304910"))
+        )
         and config[352:356] == bytes.fromhex("04120300")
     )
 
@@ -93,12 +97,30 @@ def _layer_configs(raw, headers, stop, spans=None):
     return modes
 
 
-def bin_check(raw, headers, stop):
+def manual_bins(config):
+    """Whether Origin draws the saved bins. Otherwise it bins the data again.
+
+    Origin 2027 recomputes automatic bins when it opens a project, with a rule
+    that the file does not record. Setting the bin size, even to the saved value,
+    sets the low bit of byte 66 of the layer configuration and nothing else.
+    """
+    return len(config) > 66 and bool(config[66] & 1)
+
+
+def require_manual_bins(config):
+    if not manual_bins(config):
+        raise OriginFormatError(
+            "Automatic histogram bins are not supported", code="origin_automatic_bins"
+        )
+
+
+def bin_check(raw, headers, stop, *, bars=True):
     """A check of a histogram's cached intervals against its saved bin settings.
 
     Origin keeps the result cache when the bin size or range changes, so a graph
     can show other bins than its cache holds. The layer's configuration has the
     settings in use: bin size, then end and begin, at bytes 16, 32 and 40.
+    Bars also need saved bins: a fitted curve alone looks the same either way.
     """
 
     def check(histogram, values):
@@ -112,6 +134,8 @@ def bin_check(raw, headers, stop):
         close = partial(math.isclose, rel_tol=1e-12, abs_tol=step * 1e-9)
         if not (close(low, begin) and close(high, end) and close(cached, step)):
             raise OriginFormatError("Stored histogram bins differ from the graph settings")
+        if bars:
+            require_manual_bins(configs[0])
         count = round((end - begin) / step)
         # Origin 2027 draws no bar for an observation outside the saved range.
         if any(

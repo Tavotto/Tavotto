@@ -848,7 +848,7 @@ def _end_column(raw, source):
     return long or short, (frame, payload[len(long.encode()) :], "column_long_name")
 
 
-def _band_end_labels(raw, leader, curves, locations, bands, labels, axis, remember):
+def _band_end_labels(raw, leader, curves, locations, bands, lines, labels, axis, remember):
     """A dependent XYY group has a single label pen but separate column names and switches."""
     head = curves[0][0]
     expression = originplotlabel.parse_end_expression(leader)
@@ -867,13 +867,15 @@ def _band_end_labels(raw, leader, curves, locations, bands, labels, axis, rememb
     ):
         raise OriginFormatError("Unresolved floor band labels")
     dx, dy = struct.unpack_from("<hh", head, 126)
-    # The automatic ink follows the leader's symbol edge, even for line-only plots.
-    ink = 306 if head[134:138] == opju.AUTO_COLOR else 134
+    # Automatic ink: each name takes the colour of its own curve.
+    auto = head[134:138] == opju.AUTO_COLOR
+    if auto and len(lines) != len(curves):
+        raise OriginFormatError("Unresolved floor band labels")
     group = dict(
         items=[],
         fontsize=size,
         offset_em=[dx / 100, dy / 100],
-        color=opju.color(head, ink),
+        color="auto" if auto else opju.color(head, 134),
         bold=bool(head[131] & 8),
         white_out=bool(head[131] & 32),
     )
@@ -881,9 +883,10 @@ def _band_end_labels(raw, leader, curves, locations, bands, labels, axis, rememb
     for i, (band, curve, span, (text, target)) in enumerate(
         zip(bands, curves, locations, names, strict=True), len(axis.get("spatial_titles", ()))
     ):
-        group["items"].append(
-            dict(series_end=band["id"], text=text, visible=bool(curve[0][372] & 16))
-        )
+        item = dict(series_end=band["id"], text=text, visible=bool(curve[0][372] & 16))
+        if auto:
+            item["ink_series"] = lines[i - len(axis.get("spatial_titles", ()))]["id"]
+        group["items"].append(item)
         gid = f"axes_0.texts_{i}"
         remember(gid, "text", *target)
         remember(gid, "visible", span, 372, "label_visible")
@@ -1459,8 +1462,9 @@ def import_selected_page(
             layout["worksheet_graph"] = sheet
             layout["record_source"] = raw
     reader = originreplay.ReadOptions(**options)
+    header = selected[0][1]
     if len(selected[0][2]) != 1:
-        return originlayers.read_page(
+        result = originlayers.read_page(
             raw,
             selected,
             engine,
@@ -1468,16 +1472,23 @@ def import_selected_page(
             layout=layout,
             read_layer=partial(_read_layer, reader=reader.for_composite()),
         )
-    return _read_layer(
-        raw,
-        selected,
-        engine,
-        reader=reader,
-        fields=fields,
-        layout=layout,
-        caption_layer=caption_layer,
-        caption_plots=caption_plots,
-    )
+    else:
+        result = _read_layer(
+            raw,
+            selected,
+            engine,
+            reader=reader,
+            fields=fields,
+            layout=layout,
+            caption_layer=caption_layer,
+            caption_plots=caption_plots,
+        )
+    # 刻度文字离轴线的距离随刻度臂长走，全部直角坐标轴一个规则。
+    result[1]["model"]["tick_label_arms"] = dict(_TICK_LABEL_ARMS)
+    # 页面自己存着刻度负号写长减号还是连字符。
+    if len(header) > 176:
+        result[1]["model"]["long_minus"] = bool(header[176] & 32)
+    return result
 
 
 def _ring_colorbar(
@@ -1649,6 +1660,7 @@ def _read_layer(
         originmatrix.bind_colorbar,
         page_size=page_size,
         layer_box=layer_box,
+        long_minus=bool(header[176] & 32) if len(header) > 176 else None,
     )
     exchange_axes = bool(layer[104] & 64)
     root = ET.Element(
@@ -4230,14 +4242,6 @@ def _read_layer(
             if not visible:
                 patch("axes_1.colorbar", "visible", False)
             scale = chartmodel.series_color_scale(scale_series)
-            # page.longminus is stored on the graph page, independently of
-            # the colour scale's axis format and the file's save version.
-            if len(header) > 176:
-                long_minus = bool(header[176] & 32)
-                if "colorbar_significant_digits" in scale and not long_minus:
-                    scale["colorbar_style"]["minus_sign"] = "-"
-                elif "colorbar_decimal_places" in scale and long_minus:
-                    scale["colorbar_style"]["minus_sign"] = "−"
             bind_colorbar(scale, coordinates, sid, fields, layout, patches)
             if not reader.native_colorbar_style and "legacy_scale_width" in coordinates:
                 style = scale.pop("colorbar_style")
@@ -4693,6 +4697,9 @@ def _read_layer(
             add,
             remember,
             layout if fields is not None else None,
+            cfg=vertical_box,
+            cfg_span=box_spans[0],
+            diagnostics=diagnostics,
         )
     if i_shape:
         if ax["xscale"] != "linear" or ax["yscale"] != "linear":
@@ -4881,7 +4888,7 @@ def _read_layer(
             layout if fields is not None else None,
             OPACITY_STEPS,
             LINESTYLES,
-            check_bins=originbox.bin_check(raw, headers, stop),
+            check_bins=originbox.bin_check(raw, headers, stop, bars=False),
         )
         individual_plots = ()
     elif grouped_bars:
@@ -5185,8 +5192,17 @@ def _read_layer(
             bands = [s for s in series if s.get("to_axis_floor")]
             if len(bands) == len(curves):
                 try:
+                    lines = [s for s in series if s["kind"] == "line" and s["axes"] == ax["id"]]
                     _band_end_labels(
-                        raw, spatial_leader, curves, curve_locations, bands, labels, ax, remember
+                        raw,
+                        spatial_leader,
+                        curves,
+                        curve_locations,
+                        bands,
+                        lines,
+                        labels,
+                        ax,
+                        remember,
                     )
                 except (OriginFormatError, UnicodeDecodeError):
                     if any(c[0][372] & 16 for c in curves):
@@ -6442,6 +6458,16 @@ def _read_layer(
             }:
                 line_options["missing_rows"] = gap_policy
             # Stroke geometry has no bearing on which worksheet rows are gaps.
+            # An open symbol's edge is a share of its size, not a fixed pen.
+            if (
+                measured_symbol is None
+                and has_symbols
+                and typ in (201, 202)
+                and r[24] == 1
+                and not spatial
+                and not reader.archived_scatter_defaults
+            ):
+                measured_symbol = r
             if measured_symbol is not None and "marker_geometry" not in line_options:
                 line_options["marker_geometry"] = originrowgroups.marker_profile(measured_symbol)
             add(sid, "scatter" if typ == 201 else "line", x, y, style, **line_options)
