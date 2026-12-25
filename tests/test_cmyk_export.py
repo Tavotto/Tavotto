@@ -545,3 +545,120 @@ def test_a_neutral_uses_black_only_at_the_lightness_of_its_neighbours():
         assert colors.one([level / 255] * 3)[3] == pytest.approx(gray[3] / 255, abs=1e-3)
     shadows = [light(colors, (v, v, v))[0][3] for v in (0, 12, 24, 48)]
     assert shadows == sorted(shadows, reverse=True) and len(set(shadows)) == 4
+
+
+# ---------- 源色彩空间不许丢（丢了会按 sRGB 悄悄算错，却照样报「转换成功」） ----------
+
+
+def _linear_profile() -> bytes:
+    """与 sRGB 同原色、但亮度曲线是线性的 RGB 配置文件：数值 128 相当于 sRGB 的 188。"""
+    data = bytearray(_srgb_profile())
+    at = data.find(b"para")
+    assert at > 0
+    while at >= 0:
+        data[at + 8 : at + 16] = b"\x00\x00\x00\x00" + (1 << 16).to_bytes(4, "big")
+        at = data.find(b"para", at + 4)
+    return bytes(data)
+
+
+def _one_page(path: Path, content: bytes, build) -> Path:
+    pdf = pikepdf.new()
+    pdf.add_blank_page(page_size=(100, 100))
+    pdf.pages[0].obj.Resources = build(pdf)
+    pdf.pages[0].obj.Contents = _stream(pdf, content)
+    pdf.save(path)
+    return path
+
+
+CAL = {"WhitePoint": [0.9505, 1, 1.089], "Gamma": [1, 1, 1]}
+#: 列和 = 白点：三分量相等确实是中性色
+CAL_MATRIX = [0.4124, 0.2126, 0.0193, 0.3576, 0.7152, 0.1192, 0.1805, 0.0722, 0.9505]
+
+
+@pytest.mark.parametrize("space", ["icc", "cal"])
+def test_an_inline_image_with_its_own_colour_space_is_not_read_as_srgb(tmp_path, space):
+    def build(pdf):
+        icc = A([N.ICCBased, _stream(pdf, _linear_profile(), N=3)])
+        cal = A([N.CalRGB, D(**CAL, Matrix=CAL_MATRIX)])
+        return D(ColorSpace=D(CS0=icc if space == "icc" else cal))
+
+    src = _one_page(
+        tmp_path / "a.pdf",
+        b"q 9 0 0 9 0 0 cm BI /W 1 /H 1 /CS /CS0 /BPC 8 ID \x80\x30\x10 EI Q",
+        build,
+    )
+    with pytest.raises(cmyk.Unconvertible):
+        cmyk.convert_pdf(src, tmp_path / "b.pdf")
+
+
+def test_a_grey_in_another_rgb_profile_uses_that_profiles_tone_curve(tmp_path):
+    """r=g=b 走「只用黑版」的捷径时，也要先按源配置文件的曲线换算。矢量与图片两条路都验。"""
+
+    def build(pdf):
+        icc = A([N.ICCBased, _stream(pdf, _linear_profile(), N=3)])
+        image = _stream(
+            pdf,
+            bytes([128, 128, 128]),
+            Type=N.XObject,
+            Subtype=N.Image,
+            Width=1,
+            Height=1,
+            BitsPerComponent=8,
+            ColorSpace=icc,
+        )
+        return D(ColorSpace=D(CS0=icc), XObject=D(Im0=image))
+
+    src = _one_page(
+        tmp_path / "a.pdf", b"/CS0 cs 0.50196 0.50196 0.50196 sc 0 0 9 9 re f /Im0 Do", build
+    )
+    cmyk.convert_pdf(src, tmp_path / "b.pdf")
+    colors = cmyk._Colors()
+    want = colors.one([188 / 255] * 3)
+    assert abs(want[3] - colors.one([128 / 255] * 3)[3]) > 0.15  # 两种读法差得很远，测得出来
+    with pikepdf.open(tmp_path / "b.pdf") as out:
+        page = out.pages[0]
+        [fill] = [args for op, args in _ops(page) if op == "sc"]
+        pixel = page.resources.XObject.Im0.read_bytes()
+    assert [float(v) for v in fill] == pytest.approx(want, abs=0.012)
+    assert [v / 255 for v in pixel] == pytest.approx(want, abs=0.012)
+
+
+def test_equal_calrgb_components_are_only_neutral_when_its_white_says_so():
+    from pikepdf import Dictionary
+
+    neutral = cmyk._cal_to_srgb([0.5] * 3, Dictionary(**CAL, Matrix=CAL_MATRIX))
+    assert max(neutral) - min(neutral) < 1e-6
+    # 红色分量偏重的矩阵：三分量相等也是有颜色的
+    tinted = [v * (1.6 if i < 3 else 0.7) for i, v in enumerate(CAL_MATRIX)]
+    colour = cmyk._cal_to_srgb([0.5] * 3, Dictionary(**CAL, Matrix=tinted))
+    assert max(colour) - min(colour) > 0.05
+
+
+@pytest.mark.parametrize("same", [True, False], ids=["same-space", "different-space"])
+def test_a_form_without_resources_is_read_by_every_caller(tmp_path, same):
+    """没有自带资源表的表单按调用处解释 `/CS0`：两处含义不同就没有唯一答案，整份不转。"""
+
+    def build(pdf):
+        shared = pdf.make_indirect(
+            _stream(
+                pdf, b"/CS0 cs 0.5 0.2 0.1 sc 0 0 5 5 re f", Type=N.XObject, Subtype=N.Form,
+                BBox=[0, 0, 5, 5],
+            )
+        )  # fmt: skip
+        icc = A([N.ICCBased, _stream(pdf, _linear_profile(), N=3)])
+
+        def holder(space):
+            return _stream(
+                pdf, b"/Fm Do", Type=N.XObject, Subtype=N.Form, BBox=[0, 0, 5, 5],
+                Resources=D(ColorSpace=D(CS0=space), XObject=D(Fm=shared)),
+            )  # fmt: skip
+
+        return D(XObject=D(A=holder(icc), B=holder(icc if same else A([N.DeviceRGB]))))
+
+    src = _one_page(tmp_path / "a.pdf", b"/A Do /B Do", build)
+    if same:
+        cmyk.convert_pdf(src, tmp_path / "b.pdf")
+        assert cmyk.measure(tmp_path / "b.pdf", "pdf") == "cmyk"
+    else:
+        with pytest.raises(cmyk.Unconvertible):
+            cmyk.convert_pdf(src, tmp_path / "b.pdf")

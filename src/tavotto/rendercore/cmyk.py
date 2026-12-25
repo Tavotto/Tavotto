@@ -28,6 +28,8 @@ _RELATIVE_COLORIMETRIC = 1
 _BLACK_POINT_COMPENSATION = 0x2000
 
 _NEUTRAL_TOL = 1e-3
+#: 别的 RGB 配置文件里 r = g = b 换到 sRGB 后，三分量相差不超过这么多（0–255）才算中性色
+_NEUTRAL_SPREAD = 2
 #: 单黑版的灰：L* 低于它的部分压缩进 K100 能到的范围（见 `_Colors._black_curve`）
 _NEUTRAL_KNEE = 0.35
 _SHADING_SAMPLES = 1024
@@ -64,6 +66,35 @@ class _Colors:
         self._transforms: dict[bytes | None, object] = {}
         self._cache: dict[tuple, list[float]] = {}
         self._black: object | None = None
+        self._grays: dict[bytes, list[int | None]] = {}
+
+    def _gray_levels(self, source: bytes | None):
+        """源空间里 r = g = b = v 相当于 sRGB 的哪一级灰（下标 v）；None = 在那个配置文件里并不是中性色。
+
+        「中性色只用黑版」的明暗表按 sRGB 建：别的配置文件（线性、伽马 1.8……）要先按它自己的曲线换过来。"""
+        if source is None:
+            return range(256)
+        hit = self._grays.get(source)
+        if hit is None:
+            ramp = self.Image.new("RGB", (256, 1))
+            ramp.putdata([(v, v, v) for v in range(256)])
+            try:
+                to_srgb = self.Cms.buildTransform(
+                    self.Cms.getOpenProfile(io.BytesIO(source)),
+                    self.Cms.createProfile("sRGB"),
+                    "RGB",
+                    "RGB",
+                    renderingIntent=_RELATIVE_COLORIMETRIC,
+                )
+                raw = self.Cms.applyTransform(ramp, to_srgb).tobytes()
+            except (self.Cms.PyCMSError, OSError, ValueError) as exc:
+                raise Unconvertible(f"源色彩配置文件用不了：{exc}") from exc
+            hit = []
+            for v in range(256):
+                px = raw[3 * v : 3 * v + 3]
+                hit.append(round(sum(px) / 3) if max(px) - min(px) <= _NEUTRAL_SPREAD else None)
+            self._grays[source] = hit
+        return hit
 
     def _black_curve(self):
         """灰度 → 只用黑版时的 K（0–255 查找表）。
@@ -120,8 +151,9 @@ class _Colors:
     def one(self, rgb, source: bytes | None = None) -> list[float]:
         r, g, b = (min(1.0, max(0.0, float(v))) for v in rgb)
         if max(r, g, b) - min(r, g, b) < _NEUTRAL_TOL:
-            level = round((r + g + b) / 3 * 255)
-            return [0, 0, 0, round(self._black_curve()[level] / 255, 4)]
+            level = self._gray_levels(source)[round((r + g + b) / 3 * 255)]
+            if level is not None:
+                return [0, 0, 0, round(self._black_curve()[level] / 255, 4)]
         key = (source, round(r * 255), round(g * 255), round(b * 255))
         hit = self._cache.get(key)
         if hit is None:
@@ -136,9 +168,15 @@ class _Colors:
         r, g, b = im.split()
         spread = self.Chops.lighter(self.Chops.difference(r, g), self.Chops.difference(g, b))
         neutral = spread.point(lambda v: 255 if v == 0 else 0)
+        levels = self._gray_levels(source)
+        if None in levels:
+            known = r.point([0 if level is None else 255 for level in levels])
+            neutral = self.Chops.darker(neutral, known)
         if neutral.getbbox() is not None:
             zero = self.Image.new("L", im.size, 0)
-            k_only = self.Image.merge("CMYK", (zero, zero, zero, r.point(self._black_curve())))
+            black = self._black_curve()
+            key = r.point([black[level or 0] for level in levels])
+            k_only = self.Image.merge("CMYK", (zero, zero, zero, key))
             out.paste(k_only, mask=neutral)
         return out
 
@@ -163,8 +201,9 @@ def _cal_to_srgb(rgb, params) -> list[float]:
     for v in linear:
         v = min(1.0, max(0.0, v))
         out.append(12.92 * v if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055)
-    # 白点量化误差不该把中性色推进彩色通道
-    if max(rgb) - min(rgb) < _NEUTRAL_TOL and len(set(gamma)) == 1:
+    # 白点量化误差不该把中性色推进彩色通道；前提是三分量全满确实就是它自己的白点
+    white = all(abs(sum(m[i::3]) - w) < 0.01 for i, w in enumerate((wx, wy, wz)))
+    if white and max(rgb) - min(rgb) < _NEUTRAL_TOL and len(set(gamma)) == 1:
         out = [sum(out) / 3] * 3
     return out
 
@@ -436,6 +475,8 @@ class _Pdf:
     def __init__(self, pdf, colors: _Colors, check: Callable[[], None]) -> None:
         self.pdf, self.colors, self.check = pdf, colors, check
         self.seen: set = set()
+        #: 没有自带资源表的内容流 → 第一次遇到它时调用处的颜色空间表
+        self.borrowed: dict = {}
         #: (写回目标, 资源, 是不是页面内容流)
         self.streams: list[tuple[object, object, bool]] = []
         self.images: list = []
@@ -445,11 +486,24 @@ class _Pdf:
         self.inline = 0
 
     def _first(self, obj) -> bool:
-        key = obj.objgen if obj.is_indirect else ("direct", id(obj))
-        if key == (0, 0) or key in self.seen:
+        # 直接对象没有身份（每次取到的都是新的包装，`id` 会重用），不去重：里面的间接对象自会挡住重复与成环
+        if not obj.is_indirect:
+            return True
+        if obj.objgen in self.seen:
             return False
-        self.seen.add(key)
+        self.seen.add(obj.objgen)
         return True
+
+    def own_resources(self, obj, caller):
+        """内容流用的资源表。没有自带的按调用处解释；几处调用的颜色空间表不同，就没有唯一的读法。"""
+        if "/Resources" in obj:
+            return obj["/Resources"]
+        spaces = caller.get("/ColorSpace") if caller is not None else None
+        if obj.is_indirect:
+            first = self.borrowed.setdefault(obj.objgen, spaces)
+            if (first is None) != (spaces is None) or (first is not None and first != spaces):
+                raise Unconvertible("没有资源表的内容流被几处不同的颜色空间引用")
+        return caller
 
     # -- 第一遍：找出所有要动的对象（不改任何东西） --------------------------
     def collect(self) -> None:
@@ -498,9 +552,9 @@ class _Pdf:
                     self.form(state, resources)
 
     def form(self, form, parent) -> None:
+        resources = self.own_resources(form, parent)
         if not self._first(form):
             return
-        resources = form.get("/Resources", parent)
         if "/Ref" in form or "/OPI" in form:
             raise Unconvertible("引用型表单对象")
         self.streams.append((form, resources, False))
@@ -529,10 +583,11 @@ class _Pdf:
             else:
                 raise Unconvertible(f"外部对象类型 {subtype}")
         for pattern in dict(res.get("/Pattern", {})).values():
+            tiling = int(pattern["/PatternType"]) == 1
+            own = self.own_resources(pattern, res) if tiling else None
             if not self._first(pattern):
                 continue
-            if int(pattern["/PatternType"]) == 1:
-                own = pattern.get("/Resources", res)
+            if tiling:
                 self.streams.append((pattern, own, False))
                 self.resources(own)
             else:
@@ -543,8 +598,10 @@ class _Pdf:
         for state in dict(res.get("/ExtGState", {})).values():
             self.extgstate(state, res)
         for font in dict(res.get("/Font", {})).values():
-            if str(font.get("/Subtype", "")) == "/Type3" and self._first(font):
-                own = font.get("/Resources", res)
+            if str(font.get("/Subtype", "")) != "/Type3":
+                continue
+            own = self.own_resources(font, res)
+            if self._first(font):
                 for proc in font["/CharProcs"].values():
                     if isinstance(proc, pikepdf.Stream) and self._first(proc):
                         self.streams.append((proc, own, False))
@@ -662,7 +719,10 @@ class _Pdf:
         space = _classify(cs, resources)
         if space.kind == "keep":
             return None
-        if not space.is_rgb or "/Decode" in image.obj or "/DecodeParms" in image.obj:
+        # 下面按 DeviceRGB 抽成图像对象：带自己的配置文件 / 校准参数的不能这么读，整份不转
+        if space.kind != "rgb" or space.icc is not None:
+            raise Unconvertible("行内图用了 DeviceRGB 以外的颜色空间")
+        if "/Decode" in image.obj or "/DecodeParms" in image.obj:
             raise Unconvertible("认不出的行内图")
         if image.filters not in ([], ["/FlateDecode"]):
             raise Unconvertible("行内图的压缩方式认不出")
