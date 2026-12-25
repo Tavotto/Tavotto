@@ -2504,7 +2504,7 @@ def test_inner_and_installer_tree_are_judged_by_windows():
         "-not $env:EXPECTED_SIGNER",
     ):
         assert needle in vrun, f"验签少了 {needle!r}"
-    assert '$exe = "out\\Tavotto-$env:APP_VERSION-Windows-Setup.exe"' in vrun, (
+    assert '$exe = "out\\$env:FILE_STEM-$env:APP_VERSION-Windows-Setup.exe"' in vrun, (
         "主语是要上传的那个安装包"
     )
     unpack = vrun.index('7z x $exe "-o$tree" -y')

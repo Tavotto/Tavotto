@@ -561,9 +561,13 @@ _SPECTRUM = re.compile(
 )
 
 _LOG_FC = re.compile(
-    r"^(?:avg[\s_]*|mean[\s_]*)?log[\s_]*2?[\s_]*[(（]?[\s_]*(?:fold[\s_]*change|fc)\b", re.I
+    r"^(?:avg[\s_]*|mean[\s_]*)?log[\s_]*2?[\s_]*[(（]?[\s_]*(?:fold[\s_\-]*change|fc)\b", re.I
 )
-_LOG_P = re.compile(r"log[\s_]*(?:10)?[\s_(（]*(?:p|q|fdr|adj)(?![a-z]*(?:h|rotein|eptide))", re.I)
+_LOG_P = re.compile(
+    r"log[\s_]*(?:10)?[\s_(（]*(?:p|q|fdr|adj)(?![a-z]*(?:h|rotein|eptide))"
+    r"|log[\s_]*10[\s_]*[(（][^()（）]*\bp[\s_.\-]*val(?:ue)?\b",  # `-Log10 (Student's T-test p-value)`
+    re.I,
+)
 _P_ADJ = _named(
     r"p[\s_.\-]*(?:val(?:ue)?[\s_.\-]*)?adj(?:usted)?|adj(?:usted)?[\s_.\-]*p(?:[\s_.\-]*val(?:ue)?)?|fdr|q[\s_.\-]*val(?:ue)?|校正后?[\s_]*p[\s_]*值"
 )

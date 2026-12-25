@@ -53,6 +53,7 @@ from . import (
     originreplay,
     originreports,
     originrowgroups,
+    originscaleaxis,
     originspatial,
     originspatialtitles,
     originsquares,
@@ -2191,6 +2192,13 @@ def _read_layer(
         drawings = available
         if incomplete_drawings:
             diagnostics.append("drawing_overlay")
+    default_titles = matrix_cells or empty_cartesian
+    if matrix_image and matrix is not None:
+        if matrix[1].pop("automatic_titles", False):
+            default_titles = True
+            # No 10.4 sample shows how a heading on an image's scale is placed.
+            if originscaleaxis.title_shown(matrix_coordinates.get("scale_settings", b"")):
+                raise OriginFormatError("Unsupported Origin 10.4 colour scale title")
     tick_strings = {}
     tick_columns = {}
     divisors = {}
@@ -2411,7 +2419,7 @@ def _read_layer(
             and bool(curves)
             and curves[0][1] is None
         )
-        if (matrix_cells or empty_cartesian) and (gid, native) in (
+        if default_titles and (gid, native) in (
             ("axes_0.xlabel", "%(?X)"),
             ("axes_0.ylabel", "%(?Y)"),
         ):
@@ -4161,7 +4169,8 @@ def _read_layer(
         if grouped and reader.legacy_group_rows:
             spec["extent"][2:] = reversed(spec["extent"][2:])
         style = {}
-        if matrix_cells or grouped and not matrix_coordinates.get("plain_frame"):
+        cell_edges = spec.pop("cell_edges", True)
+        if matrix_cells and cell_edges or grouped and not matrix_coordinates.get("plain_frame"):
             native, at, end = plot
             style.update(
                 edgecolor=opju.color(native, 210), linewidth=opju.uint16(native, 208) / 500
@@ -6483,6 +6492,14 @@ def _read_layer(
         if layout is not None:
             layout["archived_annotations"] = True
         legend_name = None
+    if (
+        legend_name is not None
+        and all(sr["kind"] == "image" for sr in series)
+        and opju.sparse(raw, text_locations[legend_name][1][0], 41)[40] & 16
+    ):
+        # A new 10.4 heatmap keeps a hidden key for its image. It draws nothing,
+        # and no legend row can follow an image, so there is nothing to bind.
+        legend_name = None
     if legend_name is not None:
         text, box, size, border, _ = texts[legend_name]
         legend_payload, legend_header = text_locations[legend_name]
@@ -7029,6 +7046,11 @@ def _read_layer(
             or spatial_intervals
             or boxed_keys
         ) and border == 128
+        # 10.4 keeps the cached frame flag on a legend with no box at all.
+        if originlegend.states_paint(raw) and border in (128, 129):
+            native_frame_paints = True
+            if originlegend.shadowed(_title_style(raw, legend_payload)):
+                raise OriginFormatError("Unsupported Origin legend shadow")
         if text_sample or native_frame_paints or layer_samples:
             payload = legend_payload
             brush = _title_style(raw, payload)

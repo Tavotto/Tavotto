@@ -10,6 +10,8 @@
   Linux   $XDG_DATA_HOME/tavotto/（缺省 ~/.local/share/tavotto/）
   Windows %LOCALAPPDATA%/Tavotto/
 
+测试版（ADR 0234）目录名是 `Tavotto Beta`（Linux `tavotto-beta`），与正式版各用各的；唯一共用的是授权目录。
+
 装成 pip 包后 site-packages 不可写，运行时产物一律落在数据目录；
 测试可用 TAVOTTO_CONFIG_DIR / TAVOTTO_DATA_DIR 分别重定向。
 """
@@ -28,7 +30,7 @@ import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from . import atomicio, filelock, projectroot
+from . import atomicio, brand, filelock, projectroot
 
 RECENT_KEEP = 20
 #: 收藏的项目上限：收藏是用户手工挑的，远少于这个数；封顶只为挡住坏请求把配置撑大
@@ -207,12 +209,12 @@ def config_dir() -> Path:
     if override:
         return Path(override)
     if sys.platform == "darwin":
-        path = Path.home() / "Library" / "Application Support" / "Tavotto"
+        path = Path.home() / "Library" / "Application Support" / brand.app_dir_name()
     elif os.name == "nt":
-        path = Path(os.environ.get("APPDATA", str(Path.home()))) / "Tavotto"
+        path = Path(os.environ.get("APPDATA", str(Path.home()))) / brand.app_dir_name()
     else:
         base = os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))
-        path = Path(base) / "tavotto"
+        path = Path(base) / brand.app_dir_name(lower=True)
     return _refuse_real_user_dir_under_test(path, "TAVOTTO_CONFIG_DIR")
 
 
@@ -220,19 +222,21 @@ def config_path() -> Path:
     return config_dir() / "config.json"
 
 
-def data_dir() -> Path:
-    """可写数据根目录（运行时产物）。macOS 上与配置目录同址，符合平台惯例。"""
+def data_dir(*, channel: str | None = None) -> Path:
+    """可写数据根目录（运行时产物）。macOS 上与配置目录同址，符合平台惯例。
+
+    目录名按产品通道（ADR 0234）；`channel` 只给两版共用的授权目录用（`license._store_dir` 固定取正式版那份）。"""
     override = os.environ.get("TAVOTTO_DATA_DIR")
     if override:
         return Path(override)
     if sys.platform == "darwin":
-        path = Path.home() / "Library" / "Application Support" / "Tavotto"
+        path = Path.home() / "Library" / "Application Support" / brand.app_dir_name(channel)
     elif os.name == "nt":
         base = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA")
-        path = Path(base or Path.home()) / "Tavotto"
+        path = Path(base or Path.home()) / brand.app_dir_name(channel)
     else:
         base = os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local" / "share"))
-        path = Path(base) / "tavotto"
+        path = Path(base) / brand.app_dir_name(channel, lower=True)
     return _refuse_real_user_dir_under_test(path, "TAVOTTO_DATA_DIR")
 
 

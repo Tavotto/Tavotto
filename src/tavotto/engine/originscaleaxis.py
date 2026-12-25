@@ -219,6 +219,20 @@ class ScaleTitlePosition:
         return result
 
 
+def title_shown(body):
+    """Whether the title object of a colour scale is switched on (property flag 1 << 19)."""
+    if len(body) < 145 or body[116:124] != bytes.fromhex("69111111 06000100"):
+        return False
+    length, begin = opju.varint(body, 144)
+    root = body[begin : begin + length]
+    if len(root) < 4 or root[:2] not in (b"\x0d\x04", b"\x0b\x04", b"\x0a\x04"):
+        return False
+    pos = 3 + root[2]
+    if opju.property_mask(root) is None or pos >= len(root):
+        return False
+    return bool(opju.varint(root, pos)[0] & 1 << 19)
+
+
 def read_title(body, *, below=False, implicit=False):
     """Only consume the known title fields. Unknown roots retain their existing import path."""
     if len(body) < 145 or body[116:124] != bytes.fromhex("69111111 06000100"):

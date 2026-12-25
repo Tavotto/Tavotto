@@ -89,6 +89,7 @@ import { initExitNotices } from '@/lib/exitNotices'
 import { cancelStartupProbe, startupProbeEpoch } from '@/lib/startupProbe'
 import { SourceBackedReviewDialog } from '@/components/SourceBackedReviewDialog'
 import { SubmitDialog } from '@/components/submit/SubmitDialog'
+import { PaletteLibraryDialog } from '@/components/palette/PaletteLibraryDialog'
 import { fitStageNow } from '@/store/zoomToSelection'
 
 /** 只重复项目探测。会话已经建立，不能重载页面、重放登录凭证或重启引擎。 */
@@ -346,6 +347,7 @@ function Workspace() {
         <SourceBackedReviewDialog />
         {/* 投稿核对（ADR 0216，高级功能 submission-pack）：入口在导出对话框左下与命令面板 */}
         <SubmitDialog />
+        <PaletteLibraryDialog />
         {/* 脚本里的 input()（ADR 0099）：等作答的问 + 记住的答案 */}
         <ScriptInputDialog />
         <ScriptAnswersDialog />

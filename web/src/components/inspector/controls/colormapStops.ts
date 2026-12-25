@@ -36,6 +36,12 @@ export function gradientOfStops(
   return `linear-gradient(${dir}, ${bands.join(', ')})`
 }
 
+/** 注册名的色标。matplotlib 的惯例：`<名字>_r` 是同一张反过来 */
+export function registeredStops(name: string): string[] | undefined {
+  const flipped = COLORMAP_STOPS[name.endsWith('_r') ? name.slice(0, -2) : `${name}_r`]
+  return COLORMAP_STOPS[name] ?? (flipped && [...flipped].reverse())
+}
+
 /**
  * CSS 渐变。**引擎发来的事实优先**（`cmap_current` / `cmap_original`：白名单
  * 之外的色图只有它说得出长什么样），其次查离线表；两处都没有（老引擎 + 脚本
@@ -52,7 +58,7 @@ export function colormapGradient(
   if (facts?.name === name && facts.stops.length) {
     return gradientOfStops(facts.stops, facts.discrete, dir, facts.boundaries)
   }
-  const stops = COLORMAP_STOPS[name]
+  const stops = registeredStops(name)
   if (!stops) return null
   return gradientOfStops(stops, false, dir)
 }

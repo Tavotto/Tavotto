@@ -744,6 +744,14 @@
         "title": "Uma linha por indivíduo",
         "why": "As medidas repetidas de um mesmo indivíduo são ligadas, para que você veja como cada um varia."
       },
+      "step_line": {
+        "title": "Linha em degraus",
+        "why": "Cada valor se mantém até o registro seguinte e mostra como a sobrevivência cai ao longo do tempo."
+      },
+      "km_curve": {
+        "title": "Curvas de sobrevivência",
+        "why": "Sobrevivência de Kaplan-Meier calculada a partir do registro de cada indivíduo: 1 é um evento, 0 é uma censura (marcada com um traço)."
+      },
       "paired_lines": {
         "title": "Linhas pareadas",
         "why": "As medidas de cada indivíduo nas duas condições são ligadas por uma linha, mostrando como cada um mudou."
