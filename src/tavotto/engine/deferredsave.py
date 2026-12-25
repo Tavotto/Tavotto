@@ -174,23 +174,24 @@ def _keys(path) -> list:
     return [*out, (st.st_dev, st.st_ino)] if st.st_ino else out
 
 
-def allows(target, blob: bytes) -> bool:
-    """存到 `target` 的这张图推迟得了吗。只看不动：调用方据此决定要不要试画。"""
-    if _root is None or len(blob) > MAX_HELD_BYTES or not _modules_trusted() or _lxml_in_use():
+def allows(target, size: int) -> bool:
+    """存到 `target` 的这张图推迟得了吗，`size` 是它快照的字节数。只看不动：调用方据此决定要不要试画。"""
+    if _root is None or size > MAX_HELD_BYTES or not _modules_trusted() or _lxml_in_use():
         return False
     with _lock, quiet():
         return _opened.isdisjoint(_keys(target))
 
 
-def defer(render, target, blob: bytes) -> bool:
-    """记下一次存到 `target` 的图，`blob` 是它的快照。回 False = 这次推迟不得，调用方当场画。"""
-    if not allows(target, blob):
+def defer(render, target, mark: int, size: int) -> bool:
+    """记下一次存到 `target` 的图。快照由 `render` 握着，这里只知道它的标识与大小：同一份存成几种格式只算一次。
+    回 False = 这次推迟不得，调用方当场画。"""
+    if not allows(target, size):
         return False
     with _lock:
-        if id(blob) not in _held and sum(_held.values()) + len(blob) > MAX_HELD_BYTES:
+        if mark not in _held and sum(_held.values()) + size > MAX_HELD_BYTES:
             flush(force=True)
-        _held[id(blob)] = len(blob)
-        _pending.append((render, blob))
+        _held[mark] = size
+        _pending.append(render)
     return True
 
 
@@ -223,7 +224,7 @@ def flush(*, force: bool = False) -> None:
     with _lock, quiet():
         while _pending:
             try:
-                _pending.pop(0)[0]()
+                _pending.pop(0)()
             except Exception as exc:  # noqa: BLE001
                 print(f"[deferredsave] 补存没有写成: {type(exc).__name__}", file=sys.stderr)
         _held.clear()

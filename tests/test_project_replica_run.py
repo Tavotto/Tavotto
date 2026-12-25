@@ -593,13 +593,12 @@ def test_pending_snapshots_stay_within_the_memory_budget(tmp_path, monkeypatch):
     ds.begin(tmp_path)
     try:
         for i in range(5):
-            assert ds.defer(lambda i=i: drawn.append(i), tmp_path / "a.png", bytes([i]) * 100)
+            assert ds.defer(lambda i=i: drawn.append(i), tmp_path / "a.png", i, 100)
             assert sum(ds._held.values()) <= 250
         assert drawn == [0, 1, 2, 3]
-        same = b"s" * 100
-        assert all(ds.defer(lambda: None, tmp_path / "a.png", same) for _ in range(9))
+        assert all(ds.defer(lambda: None, tmp_path / "a.png", 9, 100) for _ in range(9))
         assert drawn == [0, 1, 2, 3], "同一份快照存几种格式只算一次"
-        assert not ds.defer(lambda: None, tmp_path / "a.png", b"x" * 300)
+        assert not ds.defer(lambda: None, tmp_path / "a.png", 10, 300)
     finally:
         ds.finish()
 
