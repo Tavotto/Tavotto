@@ -231,6 +231,8 @@ def test_a_restricted_run_may_write_in_its_copy_but_not_elsewhere(project, tmp_p
     (tmp_path / "t").mkdir()
     for name in ("TMPDIR", "TEMP", "TMP"):
         monkeypatch.setenv(name, str(tmp_path / "t"))
+    # Windows 还固定放行 %LOCALAPPDATA%\\Temp，CI 的 `tmp_path` 就在那下面：不挪走，「外面」其实是允许写的位置
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
     outside = tmp_path / "outside.txt"
     body = "import matplotlib.pyplot as plt\nfig, ax = plt.subplots()\nfig.savefig('fig.png')\nopen('n.txt','w').write('x')\n"
     (project / "fig.py").write_text(body, encoding="utf-8")
