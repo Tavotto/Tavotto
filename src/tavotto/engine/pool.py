@@ -835,6 +835,7 @@ ACQUIRE_SEGMENTS = (
     "probe_login_shell_ms",  # 问用户登录 shell 的 python（macOS / Linux）
     "probe_user_envs_ms",  # 用户环境发现整体（含 Conda / pyenv / Windows 注册表；登录 shell 命中预取缓存后只剩其余部分）
     "launcher_prewarm_ms",  # Conda 激活捕获（锁外）
+    "project_copy_ms",  # 备项目副本（锁外，ADR 0255；默认关时没有）
     "watch_sync_ms",  # 新会话前的项目监视同步（COLD_ACQUIRE_OBSERVER）
     "retire_wait_ms",  # 等旧会话确认关闭
     "pool_wait_ms",  # 等池锁（别的线程可能正持着它在起会话）
@@ -3672,16 +3673,26 @@ def _open_replica(worker) -> None:
         return
     try:
         with _seg("project_copy_ms"):
-            worker.replica = projectreplica.create(worker.figures_dir)
+            worker.replica = projectreplica.obtain(worker.figures_dir)
     except projectreplica.ReplicaUnavailable as exc:
         LOG.info("本次运行不用项目副本: %s", exc.reason)
 
 
-def _discard_replica(worker) -> None:
-    """进程确认退出后删掉副本（幂等）。删不掉只记日志：关停不许因它失败，下次启动 `sweep` 再清。"""
+def _release_replica(worker) -> None:
+    """进程**确认退出**后交还副本（幂等），留给下次运行增量同步。"""
     replica = getattr(worker, "replica", None)
-    if replica is None or not replica.root.exists():
+    if replica is not None:
+        projectreplica.release(replica)
+
+
+def _discard_replica(worker) -> None:
+    """删掉副本（幂等）：起进程失败、或旧进程是不是真退了说不清时用，绝不留给别的运行。
+
+    删不掉只记日志：关停不许因它失败，下次启动 `sweep` 再清。"""
+    replica = getattr(worker, "replica", None)
+    if replica is None or replica.done:
         return
+    replica.done = True
     try:
         replica.discard()
     except (OSError, ValueError) as exc:
@@ -4697,7 +4708,7 @@ class EngineWorker:
         self._fenced = not confirmed
         if confirmed:
             self._close_handles()
-            _discard_replica(self)
+            _release_replica(self)
         return confirmed
 
     def shutdown(self) -> bool:
@@ -5692,7 +5703,7 @@ class WorkerdWorker:
             # A released reference can leave the same spawn cached and alive.
             confirmed = _workerd_close_confirmed(response)
             if confirmed:
-                _discard_replica(self)
+                _release_replica(self)
             return confirmed
         except workerd_client.WorkerdError:
             return False
@@ -5727,7 +5738,7 @@ class WorkerdWorker:
             confirmed = _workerd_close_confirmed(response)
             self._fenced = not confirmed
             if confirmed:
-                _discard_replica(self)
+                _release_replica(self)
             return confirmed
         finally:
             self._dead = True
@@ -6570,6 +6581,7 @@ def acquire(
     segments: dict = {}
     outer = getattr(_TRACE, "cur", None)
     _TRACE.cur = segments
+    slot = projectreplica.Slot()
     try:
         return _acquire(
             script_name,
@@ -6580,9 +6592,11 @@ def acquire(
             run=run,
             pinned=pinned,
             write_roots=write_roots,
+            slot=slot,
             **({"task": task} if task else {}),
         )
     finally:
+        slot.close()
         _TRACE.cur = outer
         _TRACE.last = segments
         _TRACE.count = getattr(_TRACE, "count", 0) + 1
@@ -6652,6 +6666,7 @@ def _acquire(
     pinned: EnvironmentDecision | None = None,
     write_roots=None,
     task=None,
+    slot: projectreplica.Slot,
 ) -> tuple[EngineWorker, bool]:
     artifact_source = figcapture.selected_artifact_context(artifact_source)
     key = _worker_key(
@@ -6680,7 +6695,14 @@ def _acquire(
     # a shared project record another script may have changed meanwhile.
     pin = pinned if pinned is not None and pinned.pinned else None
     background = current_purpose() != PURPOSE_FOREGROUND
+    needs_replica = False
+    stale_copies = 0
     while True:
+        if needs_replica:
+            # 复制项目可能要几秒，绝不占着池锁（所有项目的取会话 / 关停都等它）
+            with _seg("project_copy_ms"):
+                slot.prepare(figures_dir)
+            needs_replica = False
         # 上限在池锁**外**取（macOS 读内存是子进程）；同一次取会话内每一圈重取，缓存让它几乎免费
         cap = max_alive(incoming=None if background else key)
         if retiring:
@@ -6903,8 +6925,11 @@ def _acquire(
                 # 不在池锁里跑捕获（最长 60s，期间所有项目的取会话 / 关停都被挡住）——`no_capture` 让它抛
                 # `CaptureDeferred`，出锁重新预热再来；检查与使用是同一次查找，中间没有窗口
                 try:
-                    with launcher_mod.no_capture():
+                    with launcher_mod.no_capture(), projectreplica.using(slot):
                         w = _new_worker(script_name, figures_dir, entry, pinned=pin, **context)
+                except projectreplica.Deferred:
+                    needs_replica = True
+                    continue
                 except Exception as exc:
                     # 构造途中的各道门（解释器解析、依赖门）会把激活失败转成各自的错误码；只要根因是“持锁时缓存
                     # 没命中”（`CaptureDeferred` 在异常链上），就不是结论——出锁重新预热再来
@@ -6966,6 +6991,19 @@ def _acquire(
                             target=_shutdown_retired, args=(vkey, victim), daemon=True
                         ).start()
                         evicted += 1
+        if created and getattr(w, "replica", None) is not None and not w.replica.is_current():
+            # 备好副本到登记进池之间项目又变了：那次变更的作废通知还看不见这条会话，得在这里自己换掉
+            with _lock:
+                victims = _detach_for_retirement([key]) if _workers.get(key) is w else []
+                _remember_retirements(victims)
+            for vkey, victim in victims:
+                threading.Thread(target=_shutdown_retired, args=(vkey, victim), daemon=True).start()
+            stale_copies += 1
+            slot.reset()
+            if stale_copies >= 2:
+                slot.refuse(projectreplica.REASON_CHANGED)  # 项目一直在变：这次直接读原项目
+            created = False
+            continue
         break
     if not evicted:
         segments.pop("evict_ms", None)  # 没淘汰就不是这一段：热路径上不出现

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 
 import pytest
 
@@ -25,6 +26,7 @@ fig.savefig(os.path.join(HERE, "fig.png"))
 @pytest.fixture(params=["python", "workerd"])
 def project(tmp_path, monkeypatch, request):
     """同一批用例在两条控制面上各跑一遍。"""
+    monkeypatch.setattr(pr, "_idle", [])
     if request.param == "workerd":
         if not workerd_client.find_workerd():
             pytest.skip("没有 workerd 可执行文件")
@@ -63,9 +65,8 @@ def test_the_run_uses_a_copy_but_reports_the_project(project, tmp_path):
         assert "data.csv" in text, "输入照旧认得出"
         assert (project / "fig.png").read_bytes() == b"old"
     finally:
-        holder = w.replica.root.parent
         w.shutdown()
-    assert not holder.exists(), "进程退出后副本删掉"
+    assert [r.root for r in pr._idle] == [w.replica.root], "进程退出后交还，等下次增量同步"
 
 
 @needs_worker
@@ -180,7 +181,6 @@ def test_a_retry_after_a_failure_starts_from_the_project_again(project):
     (project / "data.csv").write_text("ok", encoding="utf-8")
     _w, resp = pool.build("fig.py", str(project), "__main__")
     assert "fig" in resp["stems"]
-    assert len(list(pr.base_dir().iterdir())) == 1, "失败那次的副本已经删掉"
 
 
 @needs_worker
@@ -222,7 +222,7 @@ def test_a_write_back_replay_leaves_the_original_alone(project):
     finally:
         pool.discard(w)
     assert _tree(project) == before
-    assert list(pr.base_dir().iterdir()) == []
+    assert len(list(pr.base_dir().iterdir())) == len(pr._idle) == 1, "退出后交还，等下次增量同步"
 
 
 @needs_worker
@@ -269,7 +269,7 @@ def test_reopening_a_lost_session_takes_a_new_copy(project, tmp_path):
         assert w.replica.root != first and not first.exists()
     finally:
         w.shutdown()
-    assert list(pr.base_dir().iterdir()) == []
+    assert len(list(pr.base_dir().iterdir())) == len(pr._idle) == 1, "退出后交还，等下次增量同步"
 
 
 TIGHT = """
@@ -305,3 +305,50 @@ def test_really_saving_does_not_move_the_axes_of_the_editable_figure(
     direct, none = boxes("off")
     assert replica is not None and none is None
     assert len(direct) == 2 and copied == direct
+
+
+@needs_worker
+def test_copying_never_holds_the_pool_lock(project, monkeypatch):
+    """复制可能要几秒；占着池锁做，别的图的渲染和关停全都得等。"""
+    free = []
+    real = pr.create
+
+    def create(root):
+        def probe():
+            got = pool._lock.acquire(timeout=5)
+            free.append(got)
+            if got:
+                pool._lock.release()
+
+        t = threading.Thread(target=probe)
+        t.start()
+        t.join()
+        return real(root)
+
+    monkeypatch.setattr(pr, "create", create)
+    w, resp = pool.build("fig.py", str(project), "__main__")
+    assert resp["stems"] and w.replica is not None
+    assert free == [True]
+
+
+@needs_worker
+@pytest.mark.parametrize("edits", [1, 5])
+def test_an_edit_between_copying_and_starting_is_not_lost(project, monkeypatch, edits):
+    """那一刻会话还没登记，文件变更的作废通知找不到它。一直在变就直接读原项目，不无限重来。"""
+    real, made = pr.create, []
+
+    def create(root):
+        replica = real(root)
+        made.append(replica)
+        if len(made) <= edits:
+            (project / "data.csv").write_text(f"{len(made)}0\n5\n", encoding="utf-8")
+        return replica
+
+    monkeypatch.setattr(pr, "create", create)
+    w, resp = pool.build("fig.py", str(project), "__main__")
+    assert resp["stems"]
+    if edits == 1:
+        assert len(made) == 2
+        assert (w.replica.root / "data.csv").read_text(encoding="utf-8") == "10\n5\n"
+    else:
+        assert len(made) == 2 and w.replica is None

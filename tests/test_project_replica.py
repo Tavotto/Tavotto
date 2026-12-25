@@ -12,6 +12,7 @@ from tavotto.engine import projectcopy, projectreplica as pr
 @pytest.fixture
 def project(tmp_path, monkeypatch):
     monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(pr, "_idle", [])
     root = tmp_path / "我的项目"
     (root / "sub" / "empty").mkdir(parents=True)
     (root / "fig.py").write_text("print(1)", encoding="utf-8")
@@ -37,7 +38,7 @@ def test_a_replica_is_complete_and_two_runs_never_share_one(project):
     (a.root / "sub" / "data.csv").write_text("changed", encoding="utf-8")
     assert (b.root / "sub" / "data.csv").read_text(encoding="utf-8") == "1,2"
     assert (project / "sub" / "data.csv").read_text(encoding="utf-8") == "1,2"
-    assert set(a.baseline) == {"fig.py", os.path.join("sub", "data.csv")}
+    assert set(a.synced) == {"fig.py", os.path.join("sub", "data.csv")}
 
 
 def test_environments_and_caches_stay_out(project):
@@ -74,6 +75,7 @@ def test_a_full_disk_means_no_replica(project, monkeypatch):
 
 def test_a_source_that_changes_while_copying_means_no_replica(project, monkeypatch):
     real = pr.shutil.copy2
+    monkeypatch.setattr(pr, "_CLONE", None)
 
     def copy_then_edit(src, dst, **kw):
         real(src, dst, **kw)
@@ -131,3 +133,90 @@ def test_a_copy_is_removed_even_if_the_data_folder_changed_meanwhile(tmp_path, m
     monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "two"))
     replica.discard()
     assert not replica.root.exists() and project.exists()
+
+
+def _tree(root):
+    return {
+        str(p.relative_to(root)): p.read_bytes() if p.is_file() else None for p in root.rglob("*")
+    }
+
+
+def test_a_returned_copy_is_reused_and_only_differences_are_copied(project, monkeypatch):
+    """上一个脚本在副本里改、删、加的东西都要复原，用户在项目里的改动要跟上，没动过的不重拷。"""
+    for name in ("same.csv", "edited.csv", "deleted.csv", "user.csv"):
+        (project / name).write_text("1234", encoding="utf-8")
+    first = pr.create(project)
+    (first.root / "edited.csv").write_text("9999", encoding="utf-8")
+    (first.root / "deleted.csv").unlink()
+    (first.root / "extra").mkdir()
+    (first.root / "extra" / "out.png").write_text("x", encoding="utf-8")
+    (first.root / "__pycache__").mkdir()
+    (first.root / "__pycache__" / "m.pyc").write_text("x", encoding="utf-8")
+    pr.release(first)
+    (project / "user.csv").write_text("changed by the user", encoding="utf-8")
+
+    copied = []
+    real = pr._copy_file
+    monkeypatch.setattr(
+        pr, "_copy_file", lambda s, d: (copied.append(os.path.basename(s)), real(s, d))
+    )
+    second = pr.create(project)
+    assert second.root == first.root
+    assert sorted(copied) == ["deleted.csv", "edited.csv", "user.csv"]
+    assert _tree(second.root) == _tree(project)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows 的 ctime 是创建时间，认不出这一种")
+def test_an_edit_that_restores_the_timestamp_is_still_undone(project):
+    first = pr.create(project)
+    target = first.root / "sub" / "data.csv"
+    st = target.stat()
+    target.write_text("9,9", encoding="utf-8")
+    os.utime(target, ns=(st.st_atime_ns, st.st_mtime_ns))
+    pr.release(first)
+    assert (pr.create(project).root / "sub" / "data.csv").read_text(encoding="utf-8") == "1,2"
+
+
+def test_returning_a_copy_twice_never_lends_it_to_two_runs(project):
+    """关停会被调用不止一次；第二次交还时那份可能已经借给别的运行了。"""
+    first = pr.create(project)
+    pr.release(first)
+    second = pr.create(project)
+    assert second.root == first.root
+    pr.release(first)
+    assert pr.create(project).root != second.root
+
+
+def test_only_a_few_idle_copies_are_kept(project):
+    copies = [pr.create(project) for _ in range(pr.MAX_IDLE + 2)]
+    for c in copies:
+        pr.release(c)
+    assert len(_holders()) == pr.MAX_IDLE
+    assert [c.root.exists() for c in copies] == [False, False, True, True]
+
+
+def test_a_link_left_behind_by_a_script_means_a_fresh_copy(project, tmp_path):
+    first = pr.create(project)
+    try:
+        (first.root / "out").symlink_to(tmp_path)
+    except OSError:
+        pytest.skip("这台机器不许建链接")
+    pr.release(first)
+    second = pr.create(project)
+    assert second.root != first.root and not first.root.exists() and tmp_path.exists()
+    assert _tree(second.root) == _tree(project)
+
+
+def test_a_full_disk_gives_up_idle_copies_first(project, monkeypatch):
+    other = project.parent / "other"
+    other.mkdir()
+    (other / "a.py").write_text("1", encoding="utf-8")
+    idle = pr.create(other)
+    pr.release(idle)
+    usage = pr.shutil.disk_usage(project)
+    monkeypatch.setattr(
+        pr.shutil,
+        "disk_usage",
+        lambda _p: usage._replace(free=0 if idle.root.exists() else 1 << 50),
+    )
+    assert pr.create(project).root.exists() and not idle.root.exists()
