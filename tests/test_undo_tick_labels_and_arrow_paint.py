@@ -364,6 +364,10 @@ def test_tick_size_carries_the_offset_text():
     """「1e4」与刻度文字同号；撤销回到脚本给它单独设的字号。"""
     src = str(Path(pool.__file__).resolve().parents[2])
     done = subprocess.run(
-        [str(WORKER_PY), "-c", _OFFSET_CHECK, src], capture_output=True, text=True, timeout=120
+        [str(WORKER_PY), "-c", _OFFSET_CHECK, src],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=120,
     )
     assert done.returncode == 0, done.stderr[-1500:]
