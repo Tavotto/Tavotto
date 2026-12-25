@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tavotto.engine import originchart, originreplay
+from tavotto.engine import originreplay
 from test_chart_native_api import project as native_project
 from test_origin_tick_pens import _render, _save, _upload
 
