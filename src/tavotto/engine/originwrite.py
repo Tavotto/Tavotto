@@ -2142,7 +2142,7 @@ def _record_changes(
                         mirror_bits[fields[edge_key][:2]] = own and other
                         if own and not other:
                             show_axis = True
-                            own_axes.append(frame)
+                            own_axes.append((frame, frames[1 if side == "near" else 0]))
                             style_updates.setdefault((dim, side), {})["line"] = True
                 if not mirror and edge_key[1] in (axis_line_edges or {}) and edge_key in fields:
                     # Origin keeps the line style apart from the switch for the
@@ -3480,6 +3480,23 @@ def _record_changes(
             object_styles,
             scale_pens,
         )
+    for (begin, end), offset in marks_only:
+        # After the field loop, which switches a whole axis off with its line.
+        record = edit_record((begin, end))
+        if not sparse(record, 0, offset + 1)[offset]:
+            _replace_sparse(record, offset, bytes([64]), allow_resize=True)
+    for (begin, end), offset in mirror_bits:
+        record = edit_record((begin, end))
+        old = sparse(record, 0, offset + 1)[offset]
+        value = old | 64 if mirror_bits[(begin, end), offset] else old & ~64
+        _replace_sparse(record, offset, bytes([value]), allow_resize=True, prefix_size=7)
+    for (_, begin, end), (_, source_begin, source_end) in own_axes:
+        # The edge keeps the pen it was drawn with, which belongs to the axis it copied.
+        pen = sparse(edit_record((source_begin, source_end)), 0, 366)
+        record = edit_record((begin, end))
+        _replace_sparse(record, 38, bytes([64]), allow_resize=True)
+        _replace_sparse(record, 21, pen[21:23], allow_resize=True)
+        _replace_sparse(record, 362, pen[362:366], allow_resize=True)
     for span, frame in native_frames.items():
         if span in changes and len(changes[span]) != span[1] - span[0]:
             packet = changes.pop(span)
@@ -3592,18 +3609,6 @@ def _record_changes(
         packet = _framed_packet(raw, changes, span, "Incomplete network settings frame")
         _replace_sparse(packet, offset, struct.pack("<f", width), allow_resize=True, prefix_size=0)
         changes[span] = _varbytes(len(packet)) + packet
-    for (begin, end), offset in marks_only:
-        # After the field loop, which switches a whole axis off with its line.
-        record = edit_record((begin, end))
-        if not sparse(record, 0, offset + 1)[offset]:
-            _replace_sparse(record, offset, bytes([64]), allow_resize=True)
-    for (begin, end), offset in mirror_bits:
-        record = edit_record((begin, end))
-        old = sparse(record, 0, offset + 1)[offset]
-        value = old | 64 if mirror_bits[(begin, end), offset] else old & ~64
-        _replace_sparse(record, offset, bytes([value]), allow_resize=True, prefix_size=7)
-    for _, begin, end in own_axes:
-        _replace_sparse(edit_record((begin, end)), 38, bytes([64]), allow_resize=True)
     if style_updates or mean_edits or stroke_edits:
         span, packet = cartesian.write(
             raw, style_updates, _varbytes, mean_edits=mean_edits, stroke_edits=stroke_edits
