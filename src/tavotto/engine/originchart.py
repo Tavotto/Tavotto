@@ -1058,6 +1058,9 @@ def _axis_format(
         if both:
             mirrored.add(axis)
         label_sides = (bool(label[38] & 64), bool(far_label[38] & 64))
+        if far_label[38] & 128 and not any(label_sides):
+            # Origin 只给这一层开右侧（顶部）刻度文字时存成 0x80；还画不出来，先说明。
+            diagnostics.append("axis_format")
         if any(row[38] & 64 and row[37] & 15 == 3 for row in (label, far_label)):
             # Positions and worksheet data are native day numbers. A date
             # label also needs the project's calendar epoch and tick schedule.
