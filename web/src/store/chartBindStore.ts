@@ -3,7 +3,7 @@ import { create } from 'zustand'
 import { worksheetCaptionParts } from '@/types/chartModel'
 import type { ChartBandGradient, ChartLegendEntry, ChartModel, ChartSeries, ChartImageSpec, ChartSeriesKind } from '@/types/chartModel'
 import { chartSourceFields } from '@/lib/chartSource'
-import { backendCodedErrorText, backendErrorText } from '@/lib/api'
+import { chartErrorText, ReadableError } from '@/lib/chartErrorText'
 import { t } from '@/i18n'
 import { chartBind, chartCompute, chartInspect } from '@/lib/chartApi'
 import type { ChartAxisEvidence, ChartComputeOptions, SceneInventory } from '@/lib/chartApi'
@@ -310,7 +310,7 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
   }
   const fail = (s: ChartBindState, err: unknown) => {
     if (!ownsRequest(s)) return drop(s)
-    set({ ...invalidPreview, error: { code: (err as { code?: string }).code, message: backendCodedErrorText(err, t('chartBind.dataFallback', { ns: 'workspace' })) } })
+    set({ ...invalidPreview, error: { code: (err as { code?: string }).code, message: chartErrorText(err) } })
   }
   return {
     open: false, panelId: null, file: null, chartSource: undefined, figureOrigin: undefined, projectId: currentProjectId(),
@@ -470,7 +470,7 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
           const [row, col] = key.split(',').map(Number)
           const cell = text.trim()
           if (!cell || cell.toUpperCase() === 'NA') return [row, col, null]
-          if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(cell) || !Number.isFinite(Number(cell))) throw new Error(t('chartBind.invalidCell', { ns: 'workspace' }))
+          if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(cell) || !Number.isFinite(Number(cell))) throw new ReadableError(t('chartBind.invalidCell', { ns: 'workspace' }))
           return [row, col, Number(cell)]
         })
         if (!dataOnly && bound && edits.length) {
@@ -551,7 +551,7 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
           const reloadRequest = get()
           void reload.then(() => {
             if (ownsRequest(reloadRequest)) {
-              set({ error: { code: 'chart_source_changed', message: backendErrorText(err) } })
+              set({ error: { code: 'chart_source_changed', message: chartErrorText(err) } })
             }
           })
         }
