@@ -21,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import config, execspec, longpath, projectcopy
+from . import config, execspec, longpath, procalive, projectcopy
 
 ENV_SWITCH = "TAVOTTO_PROJECT_COPY"
 DIRNAME = "project_replicas"
@@ -162,12 +162,42 @@ def base_dir() -> Path:
     return Path(os.path.realpath(config.data_dir())) / DIRNAME
 
 
+_swept = False
+
+
+def sweep() -> int:
+    """删掉属主进程已不在的副本（上次崩溃或被强杀留下的），回删了几份。量不清属主死活的一律留着。"""
+    removed = 0
+    try:
+        holders = list(os.scandir(longpath.long(base_dir())))
+    except OSError:
+        return 0
+    for entry in holders:
+        pid = entry.name.partition("-")[0]
+        if not pid.isdigit() or _is_link(entry) or procalive.pid_alive(int(pid)) is not False:
+            continue
+        try:
+            shutil.rmtree(entry.path)
+            removed += 1
+        except OSError:
+            pass  # 还被占着：下次启动再来
+    return removed
+
+
+def _sweep_once() -> None:
+    global _swept
+    if not _swept:
+        _swept = True
+        sweep()
+
+
 def create(project: str | os.PathLike) -> Replica:
     """给一次运行建一份完整、独立的副本。建不成抛 `ReplicaUnavailable`，不留残缺目录。"""
     src = Path(os.path.realpath(project))
     base = base_dir()
     if base.is_relative_to(src):
         raise ReplicaUnavailable(REASON_FAILED)  # 数据目录在项目里：会把副本复制进副本
+    _sweep_once()
     dirs, files = scan(longpath.long(src))
     holder = base / f"{os.getpid()}-{uuid.uuid4().hex[:12]}"
     # 末级沿用项目文件夹的名字：脚本常拿它当标题或输出名

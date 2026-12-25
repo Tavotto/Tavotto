@@ -106,3 +106,16 @@ def test_discard_removes_only_its_own_replica(project, tmp_path):
 def test_the_switch_is_off_by_default(monkeypatch, value, on):
     monkeypatch.setenv(pr.ENV_SWITCH, value)
     assert pr.enabled() is on
+
+
+def test_replicas_left_by_a_crash_are_swept_but_live_ones_stay(project, monkeypatch):
+    mine = pr.create(project)
+    gone, unknown, other = (pr.base_dir() / n for n in ("111-a", "222-b", "notes"))
+    for d in (gone, unknown, other):
+        d.mkdir()
+        (d / "x").write_text("x", encoding="utf-8")
+    alive = {111: False, 222: None, os.getpid(): True}
+    monkeypatch.setattr(pr.procalive, "pid_alive", lambda pid: alive[pid])
+    assert pr.sweep() == 1
+    assert not gone.exists()
+    assert unknown.exists() and other.exists() and mine.root.exists()
