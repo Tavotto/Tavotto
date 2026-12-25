@@ -134,6 +134,43 @@ def hidden_legend_paints(fields, defaults, requested):
     return resets
 
 
+def compared_values(gid, values):
+    """Values by property, a legend frame that paints nothing stated as a fresh import does: off."""
+    if not (
+        gid.endswith(".legend")
+        and values.get("frameon") is True
+        and values.get("facecolor") == "none"
+        and (values.get("edgecolor") == "none" or values.get("frame_linewidth") == 0)
+    ):
+        return values
+    off = {"frameon": False}
+    for prop, value in origintext.LEGEND_FRAME_DEFAULTS.items():
+        off[prop] = value.lower() if isinstance(value, str) else value
+    return {prop: off.get(prop, value) for prop, value in values.items()}
+
+
+def legend_pen_preview(fields, defaults, requested):
+    """The nearest storable pen of each scaled legend whose visible frame is edited."""
+    displayed = {(p["gid"], p["prop"]): p["value"] for p in defaults}
+    displayed.update(requested)
+    patches = []
+    for (gid, prop), (_, control, encoding) in fields.items():
+        if prop != "frame_linewidth" or encoding not in ("legend_frame", "legend_pen_width"):
+            continue
+        value = displayed.get((gid, prop))
+        if (
+            legend_scale(control) == 1
+            or value is None
+            or displayed.get((gid, "frameon")) is False
+            or not {(gid, "frameon"), (gid, prop)} & requested.keys()
+        ):
+            continue
+        nearest, _ = legend_sizes(value, "legend_pen_width", control)
+        if value != nearest:
+            patches.append(make_patch(gid, prop, nearest))
+    return patches
+
+
 def legend_scale(control):
     return control[1] if isinstance(control, tuple) else 1
 
@@ -2519,10 +2556,18 @@ def _record_changes(
                 style[at] = _encode(
                     "optional_color", settings[name] if on else "none", source[at : at + 4]
                 )
-            style[40] = _encode("points", settings["frame_linewidth"] if on else 0, None)
+            width = settings["frame_linewidth"] if on else 0
+            if on and legend_scale(offset) != 1:
+                shown, nominal = legend_sizes(width, "legend_pen_width", offset)
+                if shown != width:
+                    raise OriginFormatError("Unrepresentable native legend width")
+                width = nominal
+            style[40] = _encode("points", width, None)
             text_changes.setdefault(((start, end), "text"), {})
             continue
         if encoding in ("legend_paint", "legend_pen_width"):
+            if requested.get(("axes_0.legend", "frameon")) is False:
+                continue  # A hidden frame keeps neither pen nor brush.
             if encoding == "legend_paint":
                 original_ink = originchart._title_style(raw, (start, end))[offset : offset + 4]
                 encoded = _encode("optional_color", value, original_ink)

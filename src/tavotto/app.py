@@ -2431,7 +2431,6 @@ def _plan_origin_page(body, project):
     )
     sizes, positions, tick_lengths, tick_widths, sector_sizes = [], [], [], [], []
     size_context = originwrite.legend_size_context(fields)
-    legend_scales = size_context.get("legend_scales", {})
     viewports = {}
     title_offsets = {}
     requested = {(e["gid"], e["prop"]): e["value"] for e in native_edits}
@@ -2516,13 +2515,11 @@ def _plan_origin_page(body, project):
             )
             if nearest is not None:
                 tick_lengths.append(dict(gid=gid, prop="length", value=nearest))
-        if field and (
-            field[2] in originwrite.LEGEND_SIZE_STEPS
-            or (field[2] == "legend_pen_width" and gid in legend_scales)
-        ):
+        if field and field[2] in originwrite.LEGEND_SIZE_STEPS:
             native_size, _ = originwrite.legend_sizes(value, field[2], field[1])
             if value != native_size:
                 sizes.append(dict(gid=gid, prop=prop, value=native_size))
+    sizes.extend(originwrite.legend_pen_preview(fields, defaults, requested))
     if axis_fonts:
         return preview_required("origin_copy_axis_font", {"patches": axis_fonts})
     if sector_sizes:
@@ -2814,7 +2811,9 @@ def _plan_origin_page(body, project):
                 (
                     el["gid"],
                     el.get("geometry"),
-                    {f["prop"]: f["value"] for f in el["editable"] if "value" in f},
+                    originwrite.compared_values(
+                        el["gid"], {f["prop"]: f["value"] for f in el["editable"] if "value" in f}
+                    ),
                 )
                 for el in manifest["elements"]
             ]

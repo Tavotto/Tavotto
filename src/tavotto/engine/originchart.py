@@ -7325,7 +7325,6 @@ def _read_layer(
                 spacing.update(origintext.LEGEND_FRAME_DEFAULTS)
             for prop in ("frameon", "facecolor", "edgecolor", "frame_linewidth"):
                 remember("axes_0.legend", prop, payload, None, "legend_frame")
-        patch("axes_0.legend", "frameon", frame_on)
         if image_key:
             brush = _title_style(raw, legend_payload)
             if len(brush) < 46 or (
@@ -7450,20 +7449,36 @@ def _read_layer(
                 (4, layer_scale) if layer_scale != 1 else 4,
                 "legend_half_size" if half_points else "legend_size",
             )
+        # Without a column table there is no frame switch: the record's pen and
+        # brush are all that paints. Read them once for both questions below.
+        paint = None
+        if not font_scaled and not image_key:
+            brush = _title_style(raw, legend_payload)
+            if len(brush) >= 46:
+                paint = dict(
+                    frame_linewidth=opju.uint16(brush, 40) / 500,
+                    facecolor=opju.optional_color(brush, 26),
+                    edgecolor=opju.optional_color(brush, 42),
+                )
+                # Hiding also resets the dormant paints, so they need a field.
+                # A scaled legend shows its pen in page points: keep that scale.
+                pen = (fields or {}).get(("axes_0.legend", "frame_linewidth"), (None, 40))[1]
+                for prop in ("frameon", *origintext.LEGEND_FRAME_DEFAULTS):
+                    control = pen if isinstance(pen, tuple) else None
+                    remember("axes_0.legend", prop, legend_payload, control, "legend_frame")
+            # Branches that only know the frame's shape take its paints from here.
+            if frame_on and paint and "frame_linewidth" in spacing and "facecolor" not in spacing:
+                spacing.update(paint)
         # A frame no branch above described still has its pen and brush in the
         # record. Left unset, the plotting library drew its own grey rounded box.
-        # Preview only: writing this paint back has not been verified in Origin.
         if frame_on and not {"frame_rounded", "frame_linewidth"} & spacing.keys():
-            brush = _title_style(raw, legend_payload)
-            if len(brush) < 46:
+            if paint is None:
                 raise OriginFormatError("Missing independent legend pen and brush")
-            spacing.update(
-                frame_rounded=False,
-                framealpha=1,
-                frame_linewidth=opju.uint16(brush, 40) / 500,
-                facecolor=opju.optional_color(brush, 26),
-                edgecolor=opju.optional_color(brush, 42),
-            )
+            spacing.update(paint, frame_rounded=False, framealpha=1)
+            # These are read from the record, so an edit can be written back to it.
+            for prop, at in (("facecolor", 26), ("edgecolor", 42)):
+                remember("axes_0.legend", prop, legend_payload, at, "legend_paint")
+            remember("axes_0.legend", "frame_linewidth", legend_payload, 40, "legend_pen_width")
             # The saved box width holds the space between a sample and its
             # label, measured in the project font. The plot default is wider
             # and leaves none of it.
@@ -7497,6 +7512,16 @@ def _read_layer(
             spacing["handletextpad"] = originlegend.SPACE_EM
             if layout is not None:
                 layout["legend"] = replace(layout["legend"], stale_scale=native_scale)
+        # A box with neither brush nor a visible pen is no box.
+        if not image_key:
+            if (
+                paint is not None
+                and paint["facecolor"] == "none"
+                and (paint["edgecolor"] == "none" or not paint["frame_linewidth"])
+            ):
+                frame_on = False
+                spacing.update(origintext.LEGEND_FRAME_DEFAULTS)
+            patch("axes_0.legend", "frameon", frame_on)
         patch("axes_0.legend", "fontsize", size)
         for prop, value in spacing.items():
             patch("axes_0.legend", prop, value)

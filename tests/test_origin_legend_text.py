@@ -3,6 +3,7 @@
 import pytest
 
 from support.origin_http import post_origin_copy, read_origin_copy
+from support.originbins import manual_bins
 from tavotto.engine import originchart, originlegend
 from test_chart_native_api import _element, _values, project as _native_project
 from test_origin_chart import ENGINE
@@ -226,3 +227,87 @@ def test_free_legend_can_be_framed_recoloured_and_cleared(project, name):
     assert off["svg"] == before["svg"]
     assert not _values(_element(off, LEGEND))["frameon"]
     assert source.read_bytes() == raw
+
+
+def _sample(name):
+    if name == "CornerHist":  # Its automatic bins are refused; these are set by hand.
+        return manual_bins(name)
+    return (IRIS.parent / "originlab" / f"{name}.opju").read_bytes()
+
+
+@pytest.mark.parametrize("name", ["gStackedCol", "gLineSymbol", "gradbars", "CornerHist"])
+def test_legend_frame_without_a_column_table_can_be_hidden(project, name):
+    client, _ = project
+    panel = _open(client, _sample(name), name)
+    assert _values(_element(_view(client, panel), LEGEND))["frameon"]
+    hidden = {
+        **panel,
+        "patches": [*panel["patches"], dict(gid=LEGEND, prop="frameon", value=False)],
+    }
+    view = _view(client, hidden)
+    response = client.post(
+        "/api/assets/origin-copy", json={**hidden, "chart_revision": view["chart_revision"]}
+    )
+    if response.status_code == 409:
+        # Paints of a hidden frame are reset through the ordinary proposal.
+        assert response.json["code"] == "origin_copy_legend_frame"
+        hidden = {**hidden, "patches": [*hidden["patches"], *response.json["params"]["patches"]]}
+    _, cold, _ = _change(client, {**hidden, "patches": hidden["patches"]})
+    assert not _values(_element(cold, LEGEND))["frameon"]
+
+
+@pytest.mark.parametrize("hide_first", [False, True])
+def test_scaled_legend_keeps_the_frame_width_chosen_on_the_page(project, hide_first):
+    # This legend is drawn at 0.83 of its nominal size, its pen included.
+    client, _ = project
+    panel = _open(client, (IRIS.parent / "originlab" / "gStackedCol.opju").read_bytes(), "stacked")
+
+    def change(panel, **edits):
+        patches = [dict(gid=LEGEND, prop=prop, value=value) for prop, value in edits.items()]
+        panel = {**panel, "patches": [*panel["patches"], *patches]}
+        for _ in range(3):
+            view = _view(client, panel)
+            response = client.post(
+                "/api/assets/origin-copy", json={**panel, "chart_revision": view["chart_revision"]}
+            )
+            if response.status_code != 409:
+                break
+            offered = response.json["params"]["patches"]
+            assert {p["prop"] for p in offered} <= {"frame_linewidth", "facecolor", "edgecolor"}
+            panel = {**panel, "patches": [*panel["patches"], *offered]}
+        assert response.status_code == 201, response.get_json()
+        restored = _open(client, read_origin_copy(response.get_json()), "copy")
+        cold = _view(client, restored)
+        assert cold["svg"] == view["svg"]
+        return restored, _values(_element(cold, LEGEND))
+
+    if hide_first:
+        panel, values = change(panel, frameon=False)
+        assert not values["frameon"]
+        # The default pen shown with a reopened frame goes through the scale too.
+        _, values = change(panel, frameon=True)
+        assert values["frame_linewidth"] == pytest.approx(1, abs=2e-3)
+    _, values = change(panel, frameon=True, edgecolor="#336699", frame_linewidth=2)
+    assert values["frameon"] and values["frame_linewidth"] == pytest.approx(2, abs=2e-3)
+
+
+@pytest.mark.parametrize("name", ["gStackedCol", "gLineSymbol", "gradbars", "CornerHist"])
+def test_one_paint_of_a_visible_frame_can_be_changed_alone(project, name):
+    client, _ = project
+    panel = _open(client, _sample(name), name)
+    before = _values(_element(_view(client, panel), LEGEND))
+    assert before["frameon"]
+    # gStackedCol stores its pen at 0.83 of the page size, so only near 1.66.
+    width = 1.66 if name == "gStackedCol" else 2
+    for prop, value in dict(
+        facecolor="#ffeecc", edgecolor="#336699", frame_linewidth=width
+    ).items():
+        _, cold, _ = _change(client, panel, (None, prop, value))
+        after = _values(_element(cold, LEGEND))
+        assert after["frameon"]
+        for other in ("facecolor", "edgecolor", "frame_linewidth"):
+            wanted = value if other == prop else before[other]
+            if isinstance(wanted, str):
+                assert after[other].lower() == wanted.lower(), (prop, other)
+            else:
+                assert after[other] == pytest.approx(wanted, abs=2e-3), (prop, other)
