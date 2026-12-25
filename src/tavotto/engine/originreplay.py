@@ -31,10 +31,20 @@ DRAWING_KEYS = ("default_fontfamily", "long_minus", "tick_label_arms")
 def drawn_like(chart, like):
     """按 ``like`` 那份归档的画法重读来源，否则重画结果对不上，旧图就写不回去了。"""
     model = chart["model"]
-    return {
-        **chart,
-        "model": {k: v for k, v in model.items() if k not in DRAWING_KEYS or k in like},
-    }
+    model = {k: v for k, v in model.items() if k not in DRAWING_KEYS or k in like}
+    if "long_minus" not in like:
+        # 那时曲面、环形色标的负号不跟页面开关走：按归档自己存的写法。
+        model["series"] = copy.deepcopy(model["series"])
+        stored = {s["id"]: chartmodel.series_color_scale(s) for s in like["series"]}
+        for series in model["series"]:
+            style = chartmodel.series_color_scale(series).get("colorbar_style")
+            old = stored.get(series["id"], {}).get("colorbar_style")
+            if style is None or old is None:
+                continue
+            style.pop("minus_sign", None)
+            if "minus_sign" in old:
+                style["minus_sign"] = old["minus_sign"]
+    return {**chart, "model": model}
 
 
 @dataclass(frozen=True, kw_only=True)
