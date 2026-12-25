@@ -5141,20 +5141,13 @@ def test_next_plot_arrows_respect_direction_target_and_active_head_record():
     assert chart["model"]["series"][0]["event_span"] == {"axis": "x", "end_column": "Book1_C"}
 
 
-def test_next_plot_arrow_heads_are_stroked_and_older_panels_replay_unstroked():
-    from tavotto.engine import originreplay
-
+def test_next_plot_arrow_heads_are_stroked():
     source = (FIXTURES / "originlab/arrow.opju").read_bytes()
     _, chart, _, _ = originchart.import_page(source, ENGINE)
     series = chart["model"]["series"]
     # 3500 × 5000（每英寸 70 单位的千分档），头部填充后再用 2 pt 线身笔描边
     assert series[0]["event_span"]["head_pt"] == pytest.approx([7.2, 10.2857], abs=1e-4)
     assert series[0]["event_span"]["filled_head"] is True
-
-    older = [{**series[0], "event_span": {**series[0]["event_span"]}}, *series[1:]]
-    del older[0]["event_span"]["filled_head"]
-    assert originreplay._series(series, older, older, {}, {}) == older
-    assert originreplay._series(series, series, series, {}, {}) == series
 
 
 def test_zero_wind_speed_and_an_offset_baseline_match_native_page_units():

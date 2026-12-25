@@ -106,6 +106,7 @@ class ReadOptions(_Standalone):
     native_angular_ticks: bool = True
     native_angular_rim: bool = True
     native_radial_grid: bool = True
+    native_stroked_heads: bool = True
     legacy_caption_mode: str | None = None
 
     def for_composite(self):
@@ -136,6 +137,7 @@ def annotation_options(model):
         native_angular_ticks=any("angular_ticks" in p for p in polar),
         native_angular_rim=any("rim" in p.get("angular_ticks", {}) or "rulers" in p for p in polar),
         native_radial_grid=any("radial_grid" in p for p in polar),
+        native_stroked_heads=any("filled_head" in s.get("event_span", {}) for s in model["series"]),
     )
 
 
@@ -745,8 +747,6 @@ def _series(native, archived, live_series, layout, changes):
         elif sr["kind"] == "line" and "visible" in sr.get("style_sources", {}):
             sr = _without_inherited(sr, old, live, "style_sources", "visible")
         sr = _without_inherited(sr, old, live, "pie", "labels", keep_empty=True)
-        # 旧面板的下一列箭头只填不描、没记这一项：照旧重放
-        sr = _without_inherited(sr, old, live, "event_span", "filled_head", keep_empty=True)
         for prior in layout.get("previous_scale_layouts", {}).get(sr["id"], ()):
             current = chartmodel.series_color_scale(sr)
             if all(

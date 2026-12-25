@@ -5130,7 +5130,16 @@ def _read_layer(
         ax["line_frame"] = _data_frame(layer)
         # Row labels clear the live tick arm, including on the opposite edge.
         ax.setdefault("tick_label_pad", {})["y"] = dict(_TICK_LABEL_ARMS)
-        originarrows.add_series(raw, curves, curve_locations, row_label_key, use, add, remember)
+        originarrows.add_series(
+            raw,
+            curves,
+            curve_locations,
+            row_label_key,
+            use,
+            add,
+            remember,
+            stroked_heads=reader.native_stroked_heads,
+        )
         individual_plots = ()
     elif labeled_pairs:
         individual_plots = enumerate(curves[2:], 3)
