@@ -75,6 +75,8 @@ BOX_STABLE_MM = 0.05
 #: （`journals.json` 只有展示项 `info.max_height_mm`，56 家里 5 家写了，最小 210、其余 232.8–240，且不进 profile），
 #: 所以取一个保守的版心高度；一列排下四张宽图曾把页高拉到约 470 mm。
 MAX_PAGE_H_MM = 240.0
+#: 为压低页高而加列时，本身含多个子图的图：里面任何一个子图的绘图区宽度不许缩到原来的这个比例以下（宁可高，也不把子图挤成一条）
+MIN_INNER_SHRINK = 0.5
 OPS = frozenset({"panel.place", "figure.size", "axes.position", "label.place"})
 MAX_PAGE_MM = 2000.0
 #: 图内重叠（ADR 0199 §六，2026-12-14 修订）：图例压住数据墨迹、压住刻度 / 轴标题 / 标题是硬条件，先自动挪图例、挪不开才整份作废
@@ -965,6 +967,16 @@ def plan(
 
     _each(panels, first_render, bind)
     base_box = {p.key: list(p.box) for p in panels}
+    base_inner = {p.key: _inner_widths(p.manifest) for p in panels}
+
+    def squeezed() -> bool:
+        """有没有哪张多子图的图，里面的子图被挤得太窄。"""
+        for p in panels:
+            now, was = _inner_widths(p.manifest), base_inner[p.key]
+            if len(was) >= 2 and any(now.get(g, w) < MIN_INNER_SHRINK * w for g, w in was.items()):
+                return True
+        return False
+
     base_size = {
         p.key: next(
             (x for x in p.base if (x.get("gid"), x.get("prop")) == ("figure", "size_mm")), None
@@ -1172,7 +1184,11 @@ def plan(
                 if exc.code != "invalid_plan":
                     raise
                 continue
-            if (not got[1] or _negligible(got[1])) and page_height() <= MAX_PAGE_H_MM:
+            if (
+                (not got[1] or _negligible(got[1]))
+                and page_height() <= MAX_PAGE_H_MM
+                and not squeezed()
+            ):
                 best = got
                 break
         else:
@@ -1241,6 +1257,14 @@ FIGURE_CMD = "quick_layout.plan_figure"
 #: 图内相邻两个坐标轴文字外沿之间的默认空隙（维护者 2026-11-26 定）
 INNER_GAP_MM = 1.5
 FIGURE_OPS = frozenset({"figure.size", "axes.position", "text.place", "label.place"})
+
+
+def _inner_widths(manifest: dict | None) -> dict[str, float]:
+    """这张图各主坐标轴绘图区的宽（mm）；认不出 = 空。"""
+    try:
+        return {m.gid: m.plot[2] - m.plot[0] for m in quicklayoutfig.analyze(manifest or {}).mains}
+    except ValueError:
+        return {}
 
 
 def figure_main_axes(manifest: dict) -> int:
@@ -1354,6 +1378,8 @@ def plan_figure(
     if a.locked:
         raise QuickLayoutError("figure_obstacle", "locked axes")
     main_set = {m.gid for m in a.mains}
+    # 列组按原图认一次、各轮不变；旧组件不认 `col_class`（没有回执）= 照旧列数相同就逐列对齐，验收也照旧
+    classes = quicklayoutfig.column_classes(a)
     label_mode = a.label_mode
     spec_changed: set[str] = set()
     bad: list[dict] = []
@@ -1391,7 +1417,7 @@ def plan_figure(
                     for lab in a.labels
                 ],
             },
-            "axes": quicklayoutfig.solver_input(a, refs, band),
+            "axes": quicklayoutfig.solver_input(a, refs, band, classes),
             # 认不出归属的图级元素（含认不出的疑似标签）：只给外框比例与短号，不给文字（ADR 0198 §三）；
             # 旧组件不认这个字段 = 不绕，结果照样由下面的验收判
             "obstacles": [
@@ -1482,6 +1508,7 @@ def plan_figure(
             padding=padding,
             canvas_labels=canvas_rects,
             uniform_labels=not varied,
+            classes=classes if result.get("col_class") is True else None,
         )
         # 图铺满页宽：图幅宽 = 目标宽度（保持画布时 = 画布宽），不信求解器自己的
         if abs(a.size[0] - tw) > WIDTH_TOL_MM:

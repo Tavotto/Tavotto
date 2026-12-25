@@ -633,3 +633,18 @@ def test_plan_asks_the_solver_to_fill_rows_only_when_columns_are_not_user_chosen
     seen.clear()
     _plan([a, b], columns=2, solver=spy)
     assert seen and all("fill_rows" not in x for x in seen)
+
+
+def test_adding_a_column_never_crushes_the_subplots_inside_a_composed_figure(licensed, monkeypatch):
+    """多子图的图被塞进窄列，里面的子图会缩成一条：这种加列方案不要，保留原来那份（宁可高）。"""
+    widths = {"n": 0}
+
+    def inner(manifest):
+        # 两个子图；图被排窄（多列）时各自缩到原来的三分之一
+        w = 20.0 if manifest.get("size_mm", [0])[0] < 100 and widths["n"] else 60.0
+        widths["n"] += 1
+        return {"axes_0": w, "axes_1": w}
+
+    monkeypatch.setattr(quicklayout, "_inner_widths", inner)
+    out = _plan(_four(), solver=_stack_solver(70))
+    assert out["grid"]["cols"] == 1 and out["page"]["h"] > quicklayout.MAX_PAGE_H_MM

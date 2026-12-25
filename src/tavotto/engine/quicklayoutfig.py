@@ -24,6 +24,8 @@ PT_MM = 25.4 / 72.0
 LABEL_RE = re.compile(r"^\(?([A-Za-z])\)?\.?$")
 #: 标签左上角到它那组轴文字外沿左上角之间的竖向空隙（mm）
 LABEL_PAD_MM = 0.4
+#: 两行的列分界相差不超过图宽的这个比例 = 本来就想对齐（手摆歪了一点），归同一列组
+COL_CLASS_TOL = 0.08
 #: 验收阈值（与 `quicklayout` 的多图版同一口径，ADR 0199 §六）
 ALIGN_TOL_MM = 0.1 * PT_MM
 GAP_TOL_MM = 0.1
@@ -519,7 +521,38 @@ def deco_ink(a: Analysis, m: MainAxes, label_band: float = 0.0) -> Rect:
     return [x0, y0, x1, y1]
 
 
-def solver_input(a: Analysis, refs: dict[str, str], label_band: float = 0.0) -> list[dict]:
+def column_classes(a: Analysis) -> dict[str, int]:
+    """每个主轴所在那一行的列组号（按**原图**几何认）：列数相同、各列分界也大致对得上的行归一组，排版时逐列对齐；
+    分界明显错开的（上一行左宽右窄、下一行左窄右宽，`subplot_mosaic` 常见）各成一组，保持原来的宽窄。"""
+    seen: list[tuple[list[float], int]] = []
+    out: dict[str, int] = {}
+    for row in layout_of(a.mains):
+        edges = [
+            (max(m.plot[2] for m in p) + min(m.plot[0] for m in q)) / 2
+            for p, q in zip(row, row[1:])
+        ]
+        tol = COL_CLASS_TOL * a.size[0]
+        cls = next(
+            (
+                c
+                for e, c in seen
+                if len(e) == len(edges) and all(abs(x - y) <= tol for x, y in zip(e, edges))
+            ),
+            None,
+        )
+        if cls is None:
+            cls = len(seen)
+            seen.append((edges, cls))
+        out.update({m.gid: cls for col in row for m in col})
+    return out
+
+
+def solver_input(
+    a: Analysis,
+    refs: dict[str, str],
+    label_band: float = 0.0,
+    classes: dict[str, int] | None = None,
+) -> list[dict]:
     """主轴组（ADR 0199 §十二）：短号、外框、文字外沿（比例，x0,y0,x1,y1）、组号、是否等比例。不给文字。"""
     w, h = a.size
     groups = {g: i for i, g in enumerate(dict.fromkeys(a.group_of[m.gid] for m in a.mains))}
@@ -544,6 +577,7 @@ def solver_input(a: Analysis, refs: dict[str, str], label_band: float = 0.0) -> 
                 "deco_ink": [round(v, 6) for v in (d[0] / w, d[1] / h, d[2] / w, d[3] / h)],
                 "group": groups[a.group_of[m.gid]],
                 "equal_aspect": m.equal,
+                **({"col_class": classes[m.gid]} if classes is not None else {}),
             }
         )
     return out
@@ -703,6 +737,7 @@ def check(
     padding: float,
     canvas_labels: list[Rect] | None = None,
     uniform_labels: bool = True,
+    classes: dict[str, int] | None = None,
 ) -> list[dict]:
     """ADR 0199 §十二 的验收（轴这一级），版式从**最终几何**认（`layout_of`），不信求解器的网格：
 
@@ -712,7 +747,9 @@ def check(
     * 一切文字外沿（含色条、共享轴标题、标签）到图框：≥ 留白 − 0.05 mm（图框 = 页边，图内排版时图铺满页宽）；
     * 主轴文字外沿、色条、共享文字、标签、障碍物两两不重叠；
     * 挪过的子图标签：底边到各自那组轴文字外沿顶的距离一致，管打头那一列各轴的标签左边对齐
-      （`uniform_labels=False`：求解器为绕开障碍物让个别标签偏移不同时，只放宽这一条）。"""
+      （`uniform_labels=False`：求解器为绕开障碍物让个别标签偏移不同时，只放宽这一条）。
+
+    `classes`（`column_classes`，求解器回执认了才传）：逐列左边只在同一列组的行之间比。"""
     bad: list[dict] = []
     w, h = a.size
     rows = layout_of(a.mains)
@@ -725,10 +762,10 @@ def check(
         spread([c[0].plot[1] for c in r if not c[0].equal], "align_top")
         spread([c[-1].plot[3] for c in r if not c[-1].equal], "align_bottom")
     spread([m.plot[0] for r in rows for m in r[0] if not m.equal], "align_left")
-    by_k: dict[int, list[list[list[MainAxes]]]] = {}
+    by_k: dict[tuple[int, int], list[list[list[MainAxes]]]] = {}
     for r in rows:
-        by_k.setdefault(len(r), []).append(r)
-    for k, rs in by_k.items():
+        by_k.setdefault((len(r), (classes or {}).get(r[0][0].gid, 0)), []).append(r)
+    for (k, _cls), rs in by_k.items():
         if k >= 2 and len(rs) >= 2:
             for i in range(1, k):
                 spread([m.plot[0] for r in rs for m in r[i] if not m.equal], "align_left")
