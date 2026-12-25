@@ -473,6 +473,20 @@ def _selector_tail(size):
     return struct.pack("<5I", 0, 12 + size, 1, 2, size) + bytes(size)
 
 
+def _resaved_trailer(style, at):
+    """Whether the block after the increment tables ends with a version 4 trailer."""
+    _, at = _block(style, at + 4)  # increments
+    _, at = _block(style, at)  # subgroups
+    name, tail = _block(style, at)
+    # The name is the group's own subgrouping text, such as "<auto>" or a size.
+    return bytes(name[-1:]) == b"\0" and style[tail:] in (
+        struct.pack("<3I", 0, 4, 0),
+        _selector_tail(0),
+        _selector_tail(5),
+        _selector_tail(8),
+    )
+
+
 def _line_indices(mode, colors, count):
     """Assign each curve to a physical palette slot, including shared slots."""
     if colors and count >= 2:
@@ -569,7 +583,24 @@ def _group_slots_with_mode(
         and _word(style, at + 4) in (8, 12)
         and style[-len(_selector_tail(8)) :] == _selector_tail(8)
     )
+    # Origin 2027 re-saving an older project, against the 23-list form:
+    #   +4   version 0x10004, +12 list count 31: lists 23..30 are appended
+    #   end  the increment table keeps the old layout; after the group name
+    #        comes a version 4 trailer. Flags become 5.
+    # Active selectors all point below 23, so the appended lists are never read.
+    upgraded = (
+        (version, count) == (0x10004, 31)
+        and not short
+        and line_styles is None
+        and _resaved_trailer(style, at)
+        and all(i < 23 for i in active)
+    )
     if short:
+        group_flags = 5
+    elif upgraded:
+        if flags != 5:
+            raise OriginFormatError("Unsupported native group editing mode")
+        opju.note_resaved_layout("group increment block")
         group_flags = 5
     elif count == 31 and line_styles is None:
         raise OriginFormatError("Unknown Origin increment list")

@@ -20,9 +20,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 try:
-    from . import executionfact
+    from . import executionfact, longpath
 except ImportError:  # worker bootstrap first loads the shared leaf as a flat module
     import executionfact
+    import longpath
 
 VERSION = 1
 ARCHIVE_DIRNAME = "captured-inputs"
@@ -364,7 +365,7 @@ class Capture:
             reuse = (
                 archive_root is not None
                 and saved is not None
-                and _same_path(archive_root, saved[0])
+                and _same_path(longpath.long(Path(archive_root).absolute()), saved[0])
             )
             if archive_root is None or reuse:
                 graph, stamps = _snapshot(self._candidate)
@@ -650,7 +651,9 @@ def validate_archive_descriptor(raw, *, fact):
 
 
 def _archive_root(path, *, create=False):
-    root = Path(path).absolute()
+    # Two hash-named levels add 112 characters. Without the extended form, Windows
+    # machines that keep the 260-character limit silently lose this evidence.
+    root = longpath.long(Path(path).absolute())
     if create and not root.exists() and not root.is_symlink():
         # The controller supplies an existing owned parent, not an arbitrary
         # nested request path. Validate before mkdir could follow an alias.

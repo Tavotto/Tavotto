@@ -2,6 +2,7 @@
 
 import struct
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -344,3 +345,18 @@ def test_possible_data_within_the_plotted_range_is_not_a_footer(words):
     with pytest.raises(OriginFormatError):
         _mixed_xy(cells, words=words)
     assert _mixed_xy(cells, words=words, stop=2)[2] == (0, 2)
+
+
+def test_a_header_byte_pair_that_looks_like_a_frame_does_not_reject_the_record():
+    path = Path(__file__).parent / "fixtures/origin/originlab/ScaSmoLines.opju"
+    raw = bytearray(path.read_bytes())
+    records = opju._worksheet_records(raw, len(raw))
+    start, trailer = next(iter(records.values())).storage_header
+    # 保存后的文件里，文件头的长度字段低字节可以恰好是帧记号 0x80。
+    fake = start - 15
+    raw[fake - 1 : fake + 2] = bytes((0, 0x80, trailer - fake - 2))
+    assert list(opju._worksheet_records(raw, len(raw))) == list(records)
+    # 真记录头本身坏了仍然拒绝。
+    raw[start + 2 : trailer] = bytes(trailer - start - 2)
+    with pytest.raises(OriginFormatError):
+        opju._worksheet_records(raw, len(raw))

@@ -6,7 +6,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from functools import cache
 
-from tavotto.engine import chartmodel, opju, originaxisstyle, originrangeview
+from tavotto.engine import chartmodel, opju, originaxisstyle, originrangeview, origintext
 from tavotto.svgscene import scene_inventory
 
 from .patchspec import make_patch
@@ -389,7 +389,11 @@ def read_page(
                 axis["band_end_labels"] = {
                     **group,
                     "items": [
-                        {**t, "series_end": prefix + t["series_end"]} for t in group["items"]
+                        {
+                            **t,
+                            **{k: prefix + t[k] for k in ("series_end", "ink_series") if k in t},
+                        }
+                        for t in group["items"]
                     ],
                 }
             if inks := cfg.get("curve_inks"):
@@ -697,6 +701,7 @@ def bound_page(
     digest = scene_inventory(source)["scene_digest"]
     model = chartmodel.create_model(
         metric_compatible_fonts=True,
+        default_fontfamily=origintext.INHERITED_FAMILY,
         axes=axes,
         series=series,
         dataset=dataset,

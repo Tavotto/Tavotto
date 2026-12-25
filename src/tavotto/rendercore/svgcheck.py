@@ -525,7 +525,7 @@ def _stylesheet(
     return refs
 
 
-def _image_data(value: str, budget: SVGBudget) -> tuple[int, int]:
+def check_image_data(value: str, budget: SVGBudget) -> tuple[int, int]:
     match = re.fullmatch(r"data:image/(png|jpeg);base64,([A-Za-z0-9+/=\s]+)", value)
     if not match:
         raise SVGError("svg_external_resource")
@@ -783,7 +783,7 @@ def parse_svg(
                 if value.startswith("#") and _ID.fullmatch(value[1:]):
                     refs.setdefault(index, []).append(value[1:])
                 elif tag == "image" and ns in ("", SVG_NS):
-                    size, pixels = _image_data(value, budget)
+                    size, pixels = check_image_data(value, budget)
                     image_bytes += size
                     image_pixels += pixels
                     if (

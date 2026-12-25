@@ -474,9 +474,11 @@ def test_floor_band_names_follow_the_projected_edge_and_disappear_outside_the_vo
     source, chart, patches, _ = originchart.import_page(raw, ENGINE)
     model = chart["model"]
     group = model["axes"][0]["band_end_labels"]
-    assert group["color"] == "#FF0000" and group["white_out"] and not group["bold"]
+    # Automatic ink: the project stores no label colour, so each name takes its curve's.
+    assert group["color"] == "auto" and group["white_out"] and not group["bold"]
     assert group["items"] == [
-        dict(series_end=f"band{i}", text=chr(65 + i), visible=True) for i in range(1, 21)
+        dict(series_end=f"band{i}", text=chr(65 + i), visible=True, ink_series=f"plot{i}")
+        for i in range(1, 21)
     ]
     view = list(map(float, ET.fromstring(source).get("viewBox").split()))
 
@@ -2389,3 +2391,59 @@ def test_waterfall_visibility_does_not_flatten_independent_edge_arms():
     assert read((titles._ARM_MASK, 0), None) is None
     assert read(None, (2 | titles._ARM_MASK, 1 << 26)) is None
     assert read((1 << 92, 0), None) is None
+
+
+def test_automatic_end_letters_take_their_curve_colour_and_follow_its_edits():
+    source, chart, patches, _ = originchart.import_page(
+        (FIXTURES / "3DXRD.opju").read_bytes(), ENGINE
+    )
+    model = chart["model"]
+    view = list(map(float, ET.fromstring(source).get("viewBox").split()))
+    frame = dict(view_box=view, w_pt=view[2], h_pt=view[3])
+
+    def render(extra):
+        result = svgchart.scaffold_fragment(
+            model, frame, patches=patches + extra, render_profile=chartprofile.NATIVE_PROFILE
+        )
+        elements = result["manifest"]["elements"]
+        values = {e["gid"]: {f["prop"]: f.get("value") for f in e["editable"]} for e in elements}
+        return elements, values
+
+    elements, values = render([])
+    lines = [e["gid"] for e in elements if e["role"] == "line"]
+    letters = [e["gid"] for e in elements if values[e["gid"]].get("text") in ("B", "C")]
+    assert [values[g]["color"] for g in letters] == ["#000082", "#0000c1"]
+    _, edited = render([dict(gid=lines[0], prop="color", value="#e6195a")])
+    assert [edited[g]["color"] for g in letters] == ["#e6195a", "#0000c1"]
+    # One label pen: an explicit letter colour applies to the whole group.
+    _, edited = render([dict(gid=letters[0], prop="color", value="#1f4ec8")])
+    assert [edited[g]["color"] for g in letters] == ["#1f4ec8", "#1f4ec8"]
+
+
+def test_saved_floor_band_names_with_one_literal_colour_replay_unchanged():
+    """Panels saved before automatic ink have one group colour and no curve link."""
+    source, chart, patches, _ = originchart.import_page(
+        (FIXTURES / "3DXRD.opju").read_bytes(), ENGINE
+    )
+    model = chart["model"]
+    group = model["axes"][0]["band_end_labels"]
+    group["color"] = "#FF0000"
+    for item in group["items"]:
+        del item["ink_series"]
+    from tavotto.engine import chartmodel
+
+    model["data_digest"] = chartmodel.digest_of(model["dataset"])
+    view = list(map(float, ET.fromstring(source).get("viewBox").split()))
+    result = svgchart.scaffold_fragment(
+        model,
+        dict(view_box=view, w_pt=view[2], h_pt=view[3]),
+        patches=patches,
+        render_profile=chartprofile.NATIVE_PROFILE,
+    )
+    colours = [
+        field["value"]
+        for element in result["manifest"]["elements"]
+        for field in element["editable"]
+        if field["prop"] == "color" and element["gid"].startswith("axes_0.texts_")
+    ]
+    assert colours.count("#ff0000") == len(group["items"])

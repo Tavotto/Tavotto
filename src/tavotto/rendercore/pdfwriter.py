@@ -516,7 +516,7 @@ class PdfWriter:
         if self._raster_usage[0] + pixels > raster.DOCUMENT_MAX_PIXELS:
             raise WriterError(
                 "source_unreadable",
-                f"{res.source_id}: 本文档位图像素累计 {self._raster_usage[0] + pixels} > 预算 "
+                f"{res.source_id}: 当前画布位图像素累计 {self._raster_usage[0] + pixels} > 预算 "
                 f"{raster.DOCUMENT_MAX_PIXELS}（已嵌 {len(self._image_objs)} 张）",
                 {
                     "figure": res.source_id,

@@ -644,8 +644,15 @@ class ScalePlacement:
         return bounds, ((left - x) / sx, (top - y) / sy), (fw, fh)
 
 
-def bind_colorbar(scale, coordinates, sid, fields, layout, patches, *, page_size, layer_box):
+def bind_colorbar(
+    scale, coordinates, sid, fields, layout, patches, *, page_size, layer_box, long_minus=None
+):
     """Share native scale bindings across data plots, surfaces and rings."""
+    # 页面的长减号开关独立于色标自己的数字格式。
+    if long_minus is False and "colorbar_significant_digits" in scale:
+        scale["colorbar_style"]["minus_sign"] = "-"
+    elif long_minus and "colorbar_decimal_places" in scale:
+        scale["colorbar_style"]["minus_sign"] = "−"
     if layout is not None:
         previous = list(previous_colorbar_layouts(scale, coordinates))
         if previous:

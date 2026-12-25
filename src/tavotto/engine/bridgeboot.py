@@ -136,6 +136,7 @@ _TOPLEVEL_TO_RESTORE = (
     *ENGINE_SIBLINGS,
     "figsession",
     "executionfact",
+    "longpath",
     "inputdeclaration",
     "cmddiag",
     "wireproto",

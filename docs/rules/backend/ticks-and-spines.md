@@ -75,3 +75,6 @@ order: 120
   第一条的值再 `tick_params` 写回去。色条的 `tick_color` / `tick_fontsize` 写的是同一批刻度，共用这一份；刻度组若已先被改过，
   色条借它采下的原样（`_tick_aligned`）。这几条 getter 给的是原样、不是当前值，manifest 显示当前值另有读法。
   看护 `tests/test_undo_tick_labels_and_arrow_paint.py` 的 `one-*` 序列。
+- **刻度线的原样逐条、逐侧记（2026-12-24）**：长度、线宽、方向改任一项都会重设两侧的刻度线。
+  主次两档共用第一次修改前的快照，含轴的 tick kw 与 3D 轴的线宽。撤销时按各条的长度与方向恢复文字间距，
+  再还原两侧的标记；仍在列表里的修改要重放。看护 `tests/test_undo_tick_labels_and_arrow_paint.py` 的 `tick-lines-*` 序列。

@@ -105,7 +105,9 @@ class CalendarLabels(ticker.Formatter):
         if fmt == "md":
             return f"{day.month}/{day.day}"
         if fmt in ("mdy", "mdy_minute"):
-            label = f"{day.month}/{day.day}/{day.year:04d}"
+            # Origin's "follow the system" date (formats 0 and 9). The order is
+            # fixed rather than taken from this machine's locale.
+            label = f"{day.year:04d}/{day.month}/{day.day}"
             if fmt == "mdy":
                 return label
         else:

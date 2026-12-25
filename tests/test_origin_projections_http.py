@@ -956,8 +956,9 @@ def test_wind_vectors_replay_worksheet_edits_against_origin_viewer(project):
             page.extend(struct.pack("<8h", *(round(v) for v in grid)) + bytes.fromhex(ink))
         assert hashlib.sha256(page).hexdigest() == digest
         texts = [text.text.replace("−", "-") for text in root.iter(NS + "text")]
+        # System date plus time: year/month/day whatever the machine's locale.
         assert texts == [
-            *(f"12/{day}/2019 00:00" for day in range(15, 20)),
+            *(f"2019/12/{day} 00:00" for day in range(15, 20)),
             "-30",
             "-20",
             "-10",
