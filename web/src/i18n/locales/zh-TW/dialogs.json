@@ -2884,7 +2884,7 @@
     "panelHistoricalNotice": "此已儲存的歷史來源涉及原則上接受後的指引。現行要求尚未核實，請核對期刊指南。",
     "unspecified": "此快照中未記錄",
     "hasRequirement": "有要求",
-    "fontEmbed": "需嵌入",
+    "fontEmbed": "全部內嵌",
     "fontEmbedOrOutline": "嵌入或轉外框皆可",
     "strengthRequired": "必要",
     "strengthRecommended": "建議",
