@@ -301,9 +301,9 @@ build 与之后的 render / export 同一收口；超时 / 取消保持各自的
 变体条目回到发请求之前的样子（不是 error）、`wantPatches` 保留（同步器不自动重发）；`resumeBuild` = `markStale`。看护：`tests/test_engine_stop.py`、
 `web/src/store/renderStopBuild.test.ts`、`web/src/canvas/panelStopBadge.test.tsx`。
 
-## 在项目副本里运行（ADR 0255 第一期，默认关）
+## 在项目副本里运行（ADR 0255，默认开）
 
-`TAVOTTO_PROJECT_COPY=1` 才开。`pool._open_replica` 是两条控制面（Python 池、workerd）唯一的入口；建不起来（`ReplicaUnavailable`）就走原来的安全运行。
+`TAVOTTO_PROJECT_COPY=0` 关掉。`pool._open_replica` 是两条控制面（Python 池、workerd）唯一的入口；建不起来（`ReplicaUnavailable`）就走原来的安全运行，守卫、覆盖层与回退原生因此仍是活路径：考它们的用例标 `@pytest.mark.no_project_copy`。
 
 - `worker.spec` 永远是原项目（身份、回执、监听、授权）；只有拼 argv 用 `Replica.execution_spec`。守卫经 `--guard-root` 护原项目。
 - 起好会话、登记进池之前再核对一次原项目有没有变（`is_current`）；连着变两次就这次不用副本（`paused`）。
@@ -317,7 +317,7 @@ build 与之后的 render / export 同一收口；超时 / 取消保持各自的
 - 转换校验（影子脚本 / 改道区）、固定 chart 任务、R 会话、终端里的 `tavotto run` 都不用副本。
 - 桌面发起的原生运行由 `desktopproc._enter_replica` 备副本。`session.spec` 仍是原项目；子进程发来的每一帧只在 `NativeTransport._dispatch` 换回项目路径，输出尾巴在 `OutputTail.text` 换。`script_end` 屏障、`exit` 帧、所有者确认退出三处各放回一次（可重做），只有最后一处交还副本。
 - 脚本跑完由 `pool.settle_replica` → `replicaputback.put_back` 放回项目，是唯一的放回入口。用户同时改过的绝不覆盖（脚本那份另存 `_script`）；改写已有文件先备份再原子替换；没跑完、被新会话取代的只放新文件；已有的 `.py` 永不改写；写回的隔离重放绝不放回。
-- 「今天不落盘」的写（存图、`Path.write_text`、会话沙盒里的相对写）要在写的那一刻经 `writejournal` 记下；新增一种这样的写，必须包进 `not_landing()`，否则会被放回去。记账在 `deferredsave.finish()` **之后**才停。
+- 「今天不落盘」的写（存图、`Path.write_text`、会话沙盒里的相对写）要在写的那一刻经 `writejournal` 记下；新增一种这样的写，必须包进 `not_landing()`，否则会被放回去；这样写过的路径后来再 `open('w')` 也不放回。脚本自己写过的文件在回执里不报 hash（`writejournal.touched`），否则准备流程会当成数据在运行期间变了。记账在 `deferredsave.finish()` **之后**才停。
 - `Replica.synced` 随放回更新：放回的文件不许在下次运行时被当成用户的改动。
 
 看护：`tests/test_project_replica.py`、`tests/test_project_replica_run.py`（同一批用例跑两条控制面）、`tests/test_replica_putback.py`（放回、冲突、中断恢复）、`tests/test_native_replica.py`（原生运行）、`tests/test_declared_input_worker.py`。
