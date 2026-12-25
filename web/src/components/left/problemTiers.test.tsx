@@ -267,6 +267,28 @@ describe('已通过（检查面板第 2 期）', () => {
     // 全部通过时没有建议 / 无法自动检查，脚注（说的是那两档）不出
     expect(q('[data-problem-footnote]')).toBeNull()
   })
+
+  it('只看着一张图时，建议行第二行不重复写图名；几张图都有建议时照写', async () => {
+    selectJournal('fx-zeta')
+    await act(async () => runValidation())
+    await mount(<ProblemPanel />)
+    await click(suggestRow().querySelector(':scope > button'))
+    const metas = () => [...suggestRow().querySelectorAll('[data-problem-item-meta]')].map((e) => e.textContent ?? '')
+    expect(metas().length).toBe(1)
+    expect(metas()[0]).not.toBe('')
+    expect(metas()[0]).not.toContain('Fig1')
+    await act(async () => {
+      const one = useDocumentStore.getState().doc.objects.find((o) => o.type === 'panel') as PanelObject
+      useDocumentStore.getState().commit(literal('再放一张'), (d) => {
+        d.objects.push({ ...one, id: 'p9', x: one.x + 1 })
+      })
+      useUiStore.getState().setProblemScope('document')
+      runValidation()
+    })
+    const onFigures = [...suggestRow().querySelectorAll('[data-problem-card-objects="p1"], [data-problem-card-objects="p9"]')]
+    expect(onFigures.length).toBeGreaterThan(1)
+    expect(onFigures.every((li) => li.querySelector('[data-problem-item-meta]')?.textContent?.includes('Fig1'))).toBe(true)
+  })
 })
 
 describe('检查依据', () => {
