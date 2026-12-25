@@ -140,6 +140,40 @@ def _svg_renderer(archive_order, *, metric_compatible_fonts=False):
         yield orders
 
 
+def _draw_data_on_top(ax):
+    """坐标轴垫到数据下面，中心在框内的符号整枚画出（Origin 的“数据画在坐标轴之上”）。"""
+    import numpy as np
+    from matplotlib.collections import PathCollection
+
+    ax.set_axisbelow(True)
+    for spine in ax.spines.values():
+        spine.set_zorder(0.6)
+
+    def unclip(artist, points):
+        paint = artist.draw
+        # 本来就不裁剪的（画在框外的气泡大小图例）保持原样
+        clipped = artist.get_clip_on()
+
+        def draw(renderer):
+            # 画的时候才看范围：改过坐标范围后，框外的点仍要裁掉
+            xy = np.asarray(points(), float)
+            xy = xy[np.isfinite(xy).all(axis=1)]
+            (left, right), (bottom, top) = sorted(ax.get_xlim()), sorted(ax.get_ylim())
+            inside = ((xy >= (left, bottom)) & (xy <= (right, top))).all()
+            artist.set_clip_on(clipped and not inside)
+            paint(renderer)
+
+        artist.draw = draw
+
+    for line in ax.lines:
+        # 带符号的线：点全在框内时线段也在框内，放开裁剪只影响贴边的符号
+        if line.get_marker() not in ("None", "", None):
+            unclip(line, line.get_xydata)
+    for collection in ax.collections:
+        if isinstance(collection, PathCollection):
+            unclip(collection, collection.get_offsets)
+
+
 def scaffold_fragment(
     model: dict,
     frame: dict,
@@ -2370,6 +2404,9 @@ def _scaffold_fragment(
     if not native:
         for key, panel in panel_groups.items():
             chartbars.panel_ticks(axes[key], category_ticks[key], panel[0])
+    for key, cfg in configs.items():
+        if cfg.get("data_on_top"):
+            _draw_data_on_top(axes[key])
     grid_strokes = [
         (axes[key], stroke, stroke.get("unit_pt", 0) / render_scale)
         for key, cfg in configs.items()

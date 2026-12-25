@@ -5859,3 +5859,34 @@ def test_heatmap_cell_values_use_the_plot_label_size():
     ticks = next(p for p in edits if (p["gid"], p["prop"]) == ("axes_0.xticks", "fontsize"))
     assert size == pytest.approx(ticks["value"], abs=0.1)
     assert size == pytest.approx(15.36, abs=0.1)
+
+
+def test_data_drawn_on_top_of_axes_follows_the_layer_switch():
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
+    from tavotto.engine import originreplay, svgchart
+
+    raw = (FIXTURES / "originlab/xrdpdf.opju").read_bytes()
+    _, chart, _, _ = originchart.import_page(raw, ENGINE)
+    assert all(ax["data_on_top"] is True for ax in chart["model"]["axes"])
+    assert originreplay.annotation_options(chart["model"])["native_data_on_top"]
+    # 开关关着的页面不带字段
+    raw = (FIXTURES / "originlab/arrow.opju").read_bytes()
+    _, other, _, _ = originchart.import_page(raw, ENGINE)
+    assert not any("data_on_top" in ax for ax in other["model"]["axes"])
+
+    ax = FigureCanvasAgg(Figure()).figure.add_axes((0, 0, 1, 1))
+    ax.set(xlim=(0, 1), ylim=(0, 1))
+    (edge,) = ax.plot([0.5], [0.0], "o", linestyle="None")
+    scatter = ax.scatter([0.0], [0.5])
+    # 画在框外的图例符号本来就不裁剪
+    key = ax.scatter([1.2], [0.5], clip_on=False)
+    svgchart._draw_data_on_top(ax)
+    ax.figure.canvas.draw()
+    assert not edge.get_clip_on() and not scatter.get_clip_on() and not key.get_clip_on()
+    assert all(spine.get_zorder() < edge.get_zorder() for spine in ax.spines.values())
+    # 坐标范围改小后，框外的点仍要裁掉
+    ax.set_ylim(0.2, 1)
+    ax.figure.canvas.draw()
+    assert edge.get_clip_on()

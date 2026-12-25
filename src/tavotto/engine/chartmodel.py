@@ -2999,6 +2999,8 @@ def _validate_axis_kind(ax, i):
             projected="depth_projection" in ax,
             base_ticks="z" in ax.get("linear_ticks", {}),
         )
+    if "data_on_top" in ax and ax["data_on_top"] is not True:
+        raise ChartModelError("chart_model_invalid", "data_on_top")
     if "grid_dash_stroke" in ax:
         if (
             not ax.get("gridlines")

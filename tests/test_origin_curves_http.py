@@ -2499,3 +2499,25 @@ def test_grouped_open_line_symbols_save_a_newly_picked_shape(project, shape):
         client, "copy.opju&page=Graph2", read_origin_copy(saved.get_json())
     )
     assert _render(client, cold["chart"], cold["overrides"], file=other)["svg"] == hot["svg"]
+
+
+def test_a_panel_imported_with_axes_over_its_data_still_saves(project, monkeypatch):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/xrdpdf.opju").read_bytes()
+    with monkeypatch.context() as mp:
+        read = originchart.import_view
+
+        # 先前版本导入的面板没有这个开关，仍按框线在上画
+        def older(*args, **kwargs):
+            source, chart, *rest = read(*args, **kwargs)
+            for ax in chart["model"]["axes"]:
+                ax.pop("data_on_top", None)
+            return source, chart, *rest
+
+        mp.setattr(originchart, "import_view", older)
+        asset, panel = import_origin_page(client, "Older.opju", raw)
+    chart = panel["chart"]
+    edits = [*panel["overrides"], dict(gid="axes_0.xticks", prop="fontsize", value=20)]
+    hot = _render(client, chart, edits, file=asset)
+    saved = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
+    assert saved.status_code == 201, saved.get_json()
