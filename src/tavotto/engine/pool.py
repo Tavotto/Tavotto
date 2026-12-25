@@ -3653,6 +3653,37 @@ def _check_existing_reply(worker, expected, response) -> None:
         )
 
 
+def _open_replica(worker) -> None:
+    """给这条会话建它独占的项目副本（ADR 0255，两条控制面共用）；不用副本时 `worker.replica` 是 None。
+
+    `worker.spec` 仍是原项目（身份），执行换到副本。写回的隔离重放、MCP 的授权根照旧护着原项目的绝对路径；转换校验
+    （影子脚本 / 改道区）有自己的写区，不叠副本。"""
+    worker.replica = None
+    if (
+        not projectreplica.enabled()
+        or worker.task_kind
+        or worker.spec.script_source
+        or writetripwire.has_redirect(worker.write_roots)
+    ):
+        return
+    try:
+        with _seg("project_copy_ms"):
+            worker.replica = projectreplica.create(worker.figures_dir)
+    except projectreplica.ReplicaUnavailable as exc:
+        LOG.info("本次运行不用项目副本: %s", exc.reason)
+
+
+def _discard_replica(worker) -> None:
+    """进程确认退出后删掉副本（幂等）。删不掉只记日志：关停不许因它失败，下次启动 `sweep` 再清。"""
+    replica = getattr(worker, "replica", None)
+    if replica is None or not replica.root.exists():
+        return
+    try:
+        replica.discard()
+    except OSError as exc:
+        LOG.warning("项目副本没删掉: %s", type(exc).__name__)
+
+
 class EngineWorker:
     def __init__(
         self,
@@ -3825,19 +3856,7 @@ class EngineWorker:
             raise  # 持锁起会话时缓存没命中：交回 `acquire` 出锁预热再来
         except launcher_mod.LauncherUnavailable as exc:  # 激活取环境失败：稳定码，什么都没起
             raise _launcher_error(exc) from exc
-        # ADR 0255：执行换到独立副本，`self.spec` 仍是原项目（身份）。写回的隔离重放、MCP 的授权根照旧护着原项目的绝对路径；
-        # 转换校验（影子脚本 / 改道区）有自己的写区，不叠副本
-        if (
-            projectreplica.enabled()
-            and not task
-            and not self.spec.script_source
-            and not writetripwire.has_redirect(self.write_roots)
-        ):
-            try:
-                with _seg("project_copy_ms"):
-                    self.replica = projectreplica.create(figures_dir)
-            except projectreplica.ReplicaUnavailable as exc:
-                LOG.info("本次运行不用项目副本: %s", exc.reason)
+        _open_replica(self)
         spawn_t0 = time.perf_counter()
         argv = execspec.worker_argv(
             self.replica.execution_spec(self.spec) if self.replica else self.spec,
@@ -3866,13 +3885,13 @@ class EngineWorker:
             )
         except OSError as exc:
             self._log.close()
-            self._discard_replica()
+            _discard_replica(self)
             error = WorkerError(f"Failed to start Python worker: {exc}", code="spawn_failed")
             error.extra = {"request_sent": False, "errno": exc.errno}
             raise error from exc
         except BaseException:
             self._log.close()
-            self._discard_replica()
+            _discard_replica(self)
             raise
         cur = getattr(_TRACE, "cur", None)
         if cur is not None:
@@ -3951,15 +3970,6 @@ class EngineWorker:
         # 偏移带默认值：协议用例用 `__new__` 绕过构造器造 worker
         text = _log_tail_from(self.log_path, getattr(self, "_log_offset", 0), n)
         return self.replica.to_project(text) if self.replica else text
-
-    def _discard_replica(self) -> None:
-        """进程确认退出后删掉副本。删不掉只记日志：关停不许因它失败。"""
-        if self.replica is None:
-            return
-        try:
-            self.replica.discard()
-        except OSError as exc:
-            LOG.warning("项目副本没删掉: %s", type(exc).__name__)
 
     @contextlib.contextmanager
     def _request_lock(self, timeout):
@@ -4683,7 +4693,7 @@ class EngineWorker:
         self._fenced = not confirmed
         if confirmed:
             self._close_handles()
-            self._discard_replica()
+            _discard_replica(self)
         return confirmed
 
     def shutdown(self) -> bool:
@@ -4824,6 +4834,7 @@ def _spawn_spec(
     ignored_paths=None,
     stem_aliases=None,
     task=None,
+    replica=None,
 ) -> dict:
     """交给 workerd 的**完整** spawn 规格。
 
@@ -4859,7 +4870,13 @@ def _spawn_spec(
         # 的 salt 就足以拿到一条**必然独立**的会话，绕开「同规格复用 + 引用计数」。
         env = {**env, **extra_env}
     return {
-        "argv": execspec.worker_argv(spec, worker_py=WORKER_PY, out_dir=out_dir, runtime_args=args),
+        "argv": execspec.worker_argv(
+            replica.execution_spec(spec) if replica else spec,
+            worker_py=WORKER_PY,
+            out_dir=out_dir,
+            runtime_args=args,
+            guard_root=replica.project if replica else None,
+        ),
         "env": env,
         "log_path": str(log_path),
         "handshake_timeout_ms": int(HANDSHAKE_TIMEOUT * 1000),
@@ -5036,9 +5053,6 @@ class WorkerdWorker:
             )
         if self._client is None:
             raise WorkerdUnavailable("workerd 不可用")
-        if projectreplica.enabled() and not task:
-            # ADR 0255 第一期：副本的寿命跟着 Python 池的会话走，workerd 暂不接
-            raise WorkerdUnavailable("在项目副本里运行，workerd 不接")
         # 与 EngineWorker 同源：项目级解释器决策的唯一出处是
         # `resolve_worker_python`，换控制面不换答案。
         with _seg("resolve_python_ms"):
@@ -5094,7 +5108,12 @@ class WorkerdWorker:
             if "bounded_chart_tasks" not in self._client.hello.get("capabilities", []):
                 raise WorkerdUnavailable("workerd does not support bounded chart tasks")
         self._session_id = ""
-        self._open()
+        _open_replica(self)
+        try:
+            self._open()
+        except BaseException:
+            _discard_replica(self)
+            raise
 
     # ---------------------------------------------------------------- 会话
     def _spec(self) -> dict:
@@ -5113,6 +5132,7 @@ class WorkerdWorker:
             write_roots=self.write_roots,
             ignored_paths=self.spec.ignored_paths,
             stem_aliases=self.spec.stem_aliases,
+            replica=getattr(self, "replica", None),
             **({"task": self.task_kind} if getattr(self, "task_kind", None) else {}),
         )
 
@@ -5176,10 +5196,16 @@ class WorkerdWorker:
 
     def _log_tail(self, n: int = 30) -> str:
         # 偏移带默认值：协议用例用 `__new__` 绕过构造器造 worker
-        return _log_tail_from(self.log_path, getattr(self, "_log_offset", 0), n)
+        text = _log_tail_from(self.log_path, getattr(self, "_log_offset", 0), n)
+        replica = getattr(self, "replica", None)
+        return replica.to_project(text) if replica else text
 
     def _to_worker_error(self, exc, *, is_build: bool = False) -> WorkerError:
         code = exc.code or ""
+        if replica := getattr(self, "replica", None):
+            exc.args = tuple(replica.map_back(list(exc.args)))
+            exc.traceback_text = replica.to_project(exc.traceback_text or "")
+            exc.extra = replica.map_back(exc.extra)
         if is_build and code == "worker_timeout":
             # 两条控制面同一个答案：workerd 只知道「超时」，是不是 build 只有
             # 这边知道（ADR 0048）。
@@ -5350,10 +5376,14 @@ class WorkerdWorker:
                     raise self._to_worker_error(exc) from exc
                 if exc.code == "unknown_session" and attempt == 0:
                     LOG.warning("workerd 会话已失效，重开: %s", self.script_name)
+                    _discard_replica(self)  # 旧进程用过的那份不能接着用
+                    _open_replica(self)
                     self._open()
                     continue
                 raise self._to_worker_error(exc, is_build=op == "build") from exc
             watch.acknowledge(resp)
+            if getattr(self, "replica", None):
+                resp = self.replica.map_back(resp)
             if existing:
                 if (
                     self._session_id != dispatch_session
@@ -5650,7 +5680,10 @@ class WorkerdWorker:
                 "close_session", session_id=self._session_id, timeout=SHUTDOWN_TIMEOUT, slack=5.0
             )
             # A released reference can leave the same spawn cached and alive.
-            return _workerd_close_confirmed(response)
+            confirmed = _workerd_close_confirmed(response)
+            if confirmed:
+                _discard_replica(self)
+            return confirmed
         except workerd_client.WorkerdError:
             return False
         finally:
@@ -5683,6 +5716,8 @@ class WorkerdWorker:
             # close_session 对已关的会话是幂等成功，重试一次即可确认；只认「确实关了 / 本来就不认识」
             confirmed = _workerd_close_confirmed(response)
             self._fenced = not confirmed
+            if confirmed:
+                _discard_replica(self)
             return confirmed
         finally:
             self._dead = True

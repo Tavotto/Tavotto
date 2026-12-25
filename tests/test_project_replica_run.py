@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from tavotto.engine import pool, projectreplica as pr
+from tavotto.engine import pool, projectreplica as pr, workerd_client
 from test_worker_overlay import WORKER_PY, needs_worker
 
 SCRIPT = """\
@@ -22,8 +22,14 @@ fig.savefig(os.path.join(HERE, "fig.png"))
 """
 
 
-@pytest.fixture
-def project(tmp_path, monkeypatch):
+@pytest.fixture(params=["python", "workerd"])
+def project(tmp_path, monkeypatch, request):
+    """同一批用例在两条控制面上各跑一遍。"""
+    if request.param == "workerd":
+        if not workerd_client.find_workerd():
+            pytest.skip("没有 workerd 可执行文件")
+    else:
+        monkeypatch.setenv("TAVOTTO_WORKERD", "0")
     monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("TAVOTTO_WORKER_PYTHON", str(WORKER_PY))
     monkeypatch.setenv(pr.ENV_SWITCH, "1")
@@ -37,8 +43,12 @@ def project(tmp_path, monkeypatch):
     pool.shutdown_all(wait=True)
 
 
+def _plane():
+    return pool.WorkerdWorker if workerd_client.find_workerd() else pool.EngineWorker
+
+
 def _worker(root, tmp_path, name):
-    return pool.EngineWorker("fig.py", str(root), "__main__", tmp_path / name)
+    return _plane()("fig.py", str(root), "__main__", base_dir=tmp_path / name)
 
 
 @needs_worker
@@ -225,14 +235,14 @@ def test_a_restricted_run_may_write_in_its_copy_but_not_elsewhere(project, tmp_p
     body = "import matplotlib.pyplot as plt\nfig, ax = plt.subplots()\nfig.savefig('fig.png')\nopen('n.txt','w').write('x')\n"
     (project / "fig.py").write_text(body, encoding="utf-8")
     kw = {"write_roots": [str(tmp_path / "allowed")]}
-    w = pool.EngineWorker("fig.py", str(project), "__main__", tmp_path / "m1", **kw)
+    w = _plane()("fig.py", str(project), "__main__", base_dir=tmp_path / "m1", **kw)
     try:
         assert "fig" in w.ensure_built()["stems"] and w.replica is not None
     finally:
         w.shutdown()
     assert not (project / "n.txt").exists()
     (project / "fig.py").write_text(body + f"open({str(outside)!r},'w')\n", encoding="utf-8")
-    w = pool.EngineWorker("fig.py", str(project), "__main__", tmp_path / "m2", **kw)
+    w = _plane()("fig.py", str(project), "__main__", base_dir=tmp_path / "m2", **kw)
     try:
         with pytest.raises(pool.WorkerError) as err:
             w.ensure_built()
@@ -240,3 +250,23 @@ def test_a_restricted_run_may_write_in_its_copy_but_not_elsewhere(project, tmp_p
     finally:
         w.shutdown()
     assert not outside.exists()
+
+
+@needs_worker
+def test_reopening_a_lost_session_takes_a_new_copy(project, tmp_path):
+    """workerd 丢了会话后透明重开 = 再跑一遍脚本：不能沿用上一个进程用过的副本。"""
+    if _plane() is pool.EngineWorker:
+        pytest.skip("只有 workerd 会透明重开")
+    w = _worker(project, tmp_path, "lost")
+    try:
+        w.ensure_built()
+        first = w.replica.root
+        w._client.call(
+            "close_session", session_id=w._session_id, payload={"force": True}, timeout=10
+        )
+        w.built = False
+        w.ensure_built()
+        assert w.replica.root != first and not first.exists()
+    finally:
+        w.shutdown()
+    assert list(pr.base_dir().iterdir()) == []
