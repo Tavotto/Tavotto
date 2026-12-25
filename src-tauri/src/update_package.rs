@@ -14,14 +14,31 @@ use std::path::Component;
 
 use base64::Engine as _;
 
+/// 本应用自己：Windows 包名的开头（`Tavotto` / `Tavotto-Beta`，由 [`file_stem`] 从应用名得出）与 macOS 的应用标识。
+/// 正式版与测试版用同一把钥匙签名（ADR 0234），只核版本的话，一个测试版的真包能把正式版换掉，反过来也一样。
+pub struct Identity<'a> {
+    pub display_name: &'a str,
+    pub bundle_id: &'a str,
+}
+
+pub const SELF: Identity<'static> = Identity {
+    display_name: env!("TAVOTTO_DISPLAY_NAME"),
+    bundle_id: env!("TAVOTTO_BUNDLE_ID"),
+};
+
+/// 发版链给 Windows 更新包起名时用的开头：应用名里的空格换成 `-`。
+fn file_stem(display_name: &str) -> String {
+    display_name.replace(' ', "-")
+}
+
 const MAC_SUFFIX: &str = ".app.tar.gz";
 const WINDOWS_SUFFIX: &str = "_x64-setup.nsis.zip";
 /// Info.plist 只有 1 KB 多；上限只防读进一个离谱的条目
 const PLIST_MAX: u64 = 1024 * 1024;
 
-/// 从签名覆盖的内容里读包的版本；读不出 = `None`，调用方必须按「版本对不上」处理，不能放行。
+/// 从签名覆盖的内容里读包的版本；读不出、或不是 `me` 这个应用的包 = `None`，调用方必须按「版本对不上」处理，不能放行。
 /// **只能在验签通过之后调用**：`signature` 与 `bytes` 的可信度全来自那次验签。
-pub fn packaged_version(signature: &str, bytes: &[u8]) -> Option<String> {
+pub fn packaged_version(signature: &str, bytes: &[u8], me: &Identity) -> Option<String> {
     let raw = base64::engine::general_purpose::STANDARD
         .decode(signature)
         .ok()?;
@@ -32,13 +49,13 @@ pub fn packaged_version(signature: &str, bytes: &[u8]) -> Option<String> {
         .split('\t')
         .find_map(|field| field.strip_prefix("file:"))?;
     if name.ends_with(MAC_SUFFIX) {
-        return bundle_version(bytes);
+        return bundle_version(bytes, me.bundle_id);
     }
-    let (_, version) = name.strip_suffix(WINDOWS_SUFFIX)?.rsplit_once('_')?;
-    Some(version.to_string())
+    let (stem, version) = name.strip_suffix(WINDOWS_SUFFIX)?.rsplit_once('_')?;
+    (stem == file_stem(me.display_name)).then(|| version.to_string())
 }
 
-fn bundle_version(bytes: &[u8]) -> Option<String> {
+fn bundle_version(bytes: &[u8], bundle_id: &str) -> Option<String> {
     let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(bytes));
     for entry in archive.entries().ok()? {
         let entry = entry.ok()?;
@@ -48,6 +65,9 @@ fn bundle_version(bytes: &[u8]) -> Option<String> {
         let mut raw = Vec::new();
         entry.take(PLIST_MAX).read_to_end(&mut raw).ok()?;
         let info: plist::Dictionary = plist::from_bytes(&raw).ok()?;
+        if info.get("CFBundleIdentifier")?.as_string()? != bundle_id {
+            return None;
+        }
         return Some(
             info.get("CFBundleShortVersionString")?
                 .as_string()?
@@ -71,6 +91,15 @@ fn is_bundle_plist(path: &std::path::Path) -> bool {
 pub mod tests {
     use super::*;
 
+    const STABLE: Identity = Identity {
+        display_name: "Tavotto",
+        bundle_id: "com.tavotto.tavotto",
+    };
+    const BETA: Identity = Identity {
+        display_name: "Tavotto Beta",
+        bundle_id: "com.tavotto.tavotto.beta",
+    };
+
     pub fn sign(kp: &minisign::KeyPair, file: &str, data: &[u8]) -> String {
         let comment = format!("timestamp:1797692599\tfile:{file}");
         let sig = minisign::sign(
@@ -84,13 +113,23 @@ pub mod tests {
         base64::engine::general_purpose::STANDARD.encode(sig.to_string())
     }
 
-    /// 一个最小的 .app.tar.gz：`files` 是（路径，版本）的 Info.plist 列表
+    /// 一个最小的、属于本应用的 .app.tar.gz：`files` 是（路径，版本）的 Info.plist 列表
     pub fn mac_package(files: &[(&str, &str)]) -> Vec<u8> {
+        mac_package_of(SELF.bundle_id, files)
+    }
+
+    /// 本应用这一版的 Windows 更新包名（测试版编译下就是测试版的名字，整组流程用例两种编译都跑得过）
+    pub fn windows_name(version: &str) -> String {
+        format!("{}_{version}{WINDOWS_SUFFIX}", file_stem(SELF.display_name))
+    }
+
+    fn mac_package_of(bundle_id: &str, files: &[(&str, &str)]) -> Vec<u8> {
         let gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
         let mut tar = tar::Builder::new(gz);
         for (path, version) in files {
             let mut d = plist::Dictionary::new();
             d.insert("CFBundleShortVersionString".into(), (*version).into());
+            d.insert("CFBundleIdentifier".into(), bundle_id.into());
             let mut body = Vec::new();
             plist::Value::Dictionary(d)
                 .to_writer_xml(&mut body)
@@ -113,7 +152,7 @@ pub mod tests {
         let kp = key();
         for v in ["1.0.3", "1.2.0-beta.1"] {
             let sig = sign(&kp, &format!("Tavotto_{v}_x64-setup.nsis.zip"), b"zip");
-            assert_eq!(packaged_version(&sig, b"zip").as_deref(), Some(v));
+            assert_eq!(packaged_version(&sig, b"zip", &STABLE).as_deref(), Some(v));
         }
     }
 
@@ -133,7 +172,40 @@ pub mod tests {
                 ("Tavotto.app/Contents/Info.plist", "1.0.3"),
             ]);
             let sig = sign(&kp, name, &pkg);
-            assert_eq!(packaged_version(&sig, &pkg).as_deref(), Some("1.0.3"));
+            assert_eq!(
+                packaged_version(&sig, &pkg, &SELF).as_deref(),
+                Some("1.0.3")
+            );
+        }
+    }
+
+    /// 两版用同一把钥匙签名：真包、真签名、版本也对得上，仍然只许装进它自己那个应用（ADR 0234 第三期）。
+    #[test]
+    fn a_package_of_the_other_app_is_never_accepted() {
+        let kp = key();
+        let v = "1.0.4-beta.57";
+        for (own, other, zip, tar) in [
+            (
+                &BETA,
+                &STABLE,
+                format!("Tavotto-Beta_{v}_x64-setup.nsis.zip"),
+                format!("Tavotto-Beta-{v}.app.tar.gz"),
+            ),
+            (
+                &STABLE,
+                &BETA,
+                format!("Tavotto_{v}_x64-setup.nsis.zip"),
+                "Tavotto.app.tar.gz".to_string(),
+            ),
+        ] {
+            let sig = sign(&kp, &zip, b"zip");
+            assert_eq!(packaged_version(&sig, b"zip", own).as_deref(), Some(v));
+            assert_eq!(packaged_version(&sig, b"zip", other), None);
+            let plist = format!("{}.app/Contents/Info.plist", own.display_name);
+            let pkg = mac_package_of(own.bundle_id, &[(&plist, v)]);
+            let sig = sign(&kp, &tar, &pkg);
+            assert_eq!(packaged_version(&sig, &pkg, own).as_deref(), Some(v));
+            assert_eq!(packaged_version(&sig, &pkg, other), None);
         }
     }
 
@@ -148,12 +220,12 @@ pub mod tests {
             ("something-else", b"zip"),
         ] {
             assert_eq!(
-                packaged_version(&sign(&kp, file, data), data),
+                packaged_version(&sign(&kp, file, data), data, &STABLE),
                 None,
                 "{file}"
             );
         }
-        assert_eq!(packaged_version("not base64!", b"zip"), None);
-        assert_eq!(packaged_version("", b"zip"), None);
+        assert_eq!(packaged_version("not base64!", b"zip", &STABLE), None);
+        assert_eq!(packaged_version("", b"zip", &STABLE), None);
     }
 }

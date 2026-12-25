@@ -8298,6 +8298,8 @@ export interface AiDataSheet {
   code: string | null
   /** 读不成是因为里面放着几块数据：有几块可挑；其余没有这一项 */
   blocks?: number
+  /** 认不出表头、也没有可挑的块：可以由用户框选一块 */
+  selectable?: boolean
 }
 
 /** 工作表里可挑的一块（后端 `ai_data_layout.data_blocks`） */
@@ -8397,6 +8399,14 @@ export interface AiDataOverview {
   raw_lines: { line: number; text: string }[]
   /** 工作表里放着几块数据（整张读不成，或读得成、其实并排几张表）：可挑的几块；其余没有这一项 */
   blocks?: AiDataBlock[]
+  /** 工作表认不出表头、又没有可挑的块（或框选的一块读不成）：整张表原样的格子，给用户框选；整行为空的不在里面 */
+  grid?: AiDataGridRow[]
+}
+
+export interface AiDataGridRow {
+  /** 工作表行号（1 起） */
+  line: number
+  cells: string[]
 }
 
 /** 一个数据文件（或 XLSX 的一张表）的概览；读不了不是 HTTP 错误（200 + `status: "unreadable"`） */
@@ -8720,7 +8730,7 @@ export interface AiDataProposeBody {
   /** 只读这张工作表里的一块（`"D1:H80"`） */
   region?: string
   /** 合画一张：≥ 2 份表（每份文件是一组），与 `table` / `sheet` 二选一；其余字段同单份。几份列名不一致回 400 `tables_columns_differ`，份数超上限（最多 8 份）回 400 `tables_limit_exceeded` */
-  tables?: { path: string; sheet?: string }[]
+  tables?: { path: string; sheet?: string; header_row?: number }[]
   answers?: Record<string, unknown>
   header_rows?: Record<string, number>
   client_request_id?: string
@@ -11343,7 +11353,7 @@ export const isStalePrepare = (e: unknown) =>
 export interface DiagDataContext {
   table?: string
   sheet?: string
-  tables?: { path: string; sheet?: string }[]
+  tables?: { path: string; sheet?: string; header_row?: number }[]
   prepared?: string
 }
 
