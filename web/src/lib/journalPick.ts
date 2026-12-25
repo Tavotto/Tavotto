@@ -213,6 +213,8 @@ function objectText(o: Record<string, unknown>, unit: string): string {
     if (Array.isArray(o.accepted) && o.accepted.length) parts.push(jt('formatsAccepted', { list: list(o.accepted) }))
     return parts.join('；')
   }
+  // 一段范围（v2 区间）：写成「300–600 dpi」
+  if (typeof o.lower === 'number' && typeof o.upper === 'number') return `${fmt(o.lower)}–${fmt(o.upper)}${unit ? ` ${unit}` : ''}`
   return Object.entries(o)
     .map(([k, x]) => `${k} ${list(x)}${unit && (typeof x === 'number' || (Array.isArray(x) && x.every((y) => typeof y === 'number'))) ? ` ${unit}` : ''}`)
     .join(' / ')
