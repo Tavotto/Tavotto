@@ -4,12 +4,20 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 import pytest
+from originspheres import allow_spheres
 
 from support.origin_http import post_origin_copy, read_origin_copy
 from tavotto.engine import opju, originaxisstyle, originchart, originwrite
 from test_chart_native_api import NS, project as native_project
 
 project = native_project
+
+
+@pytest.fixture(autouse=True)
+def _spheres(monkeypatch):
+    allow_spheres(monkeypatch)
+
+
 FIXTURES = Path(__file__).parent / "fixtures/origin/originlab"
 
 

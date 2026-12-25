@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from originspheres import allow_spheres
 
 from tavotto.engine import (
     chartmodel,
@@ -22,8 +23,21 @@ from tavotto.engine import (
     svgchart,
 )
 
+
+@pytest.fixture(autouse=True)
+def _spheres(monkeypatch):
+    allow_spheres(monkeypatch)
+
+
 FIXTURES = Path(__file__).parent / "fixtures" / "origin" / "originlab"
 ENGINE = dict(tavotto="test", matplotlib="test", numpy="test")
+
+
+def test_a_project_that_draws_lit_spheres_is_refused(monkeypatch):
+    monkeypatch.undo()
+    raw = (FIXTURES / "glStackedLineSymb.opju").read_bytes()
+    with pytest.raises(opju.OriginFormatError, match="Shaded 3D symbols are not drawn"):
+        originchart.import_page(raw, ENGINE)
 
 
 @pytest.mark.parametrize("mode", ["original", "edited", "rotated", "pole"])

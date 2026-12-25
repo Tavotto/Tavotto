@@ -901,6 +901,11 @@ def add_plane_bars(raw, curves, locations, records, use, add, remember, *, index
             )
 
 
+def require_flat_symbols():
+    """Origin shades every 3D symbol shape; shape 2, the one read here, is a lit sphere."""
+    raise opju.OriginFormatError("Shaded 3D symbols are not drawn")
+
+
 def add_series(
     raw, curves, locations, stop, use_bound_column, add, remember, camera, *, ordinates=None
 ):
@@ -935,6 +940,7 @@ def add_series(
             or record[213] != 1
         ):
             raise opju.OriginFormatError("Unsupported Origin 3D line or symbol settings")
+        require_flat_symbols()
         if yc in used:
             raise opju.OriginFormatError("Unresolved Origin 3D worksheet subgroup")
         used.add(yc)
