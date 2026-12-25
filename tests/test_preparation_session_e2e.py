@@ -308,6 +308,7 @@ def _worker_has_pyarrow() -> bool:
     )
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_prepare_session_with_an_empty_dynamic_glob_points_at_the_script_dir(tmp_path):
     proj = tmp_path / "proj"
@@ -355,6 +356,7 @@ def test_prepare_session_with_pyarrow_reading_a_cwd_relative_parquet_gets_the_hi
         assert req is not None and req["payload"]["probes"] == ["cg_data.parquet"]
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_an_undecided_project_gets_its_figures_without_a_click(tmp_path):
     """ADR 0047 修订（2026-11-11）：没决定过工作目录、沙盒里 glob 回空 / C++ 读取器读不到而数据在脚本目录里——

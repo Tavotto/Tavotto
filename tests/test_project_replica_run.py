@@ -101,8 +101,8 @@ def test_a_script_error_points_at_the_project_file(project, tmp_path):
 
 
 @needs_worker
-def test_off_by_default_runs_in_the_project(project, tmp_path, monkeypatch):
-    monkeypatch.delenv(pr.ENV_SWITCH)
+def test_switched_off_runs_in_the_project(project, tmp_path, monkeypatch):
+    monkeypatch.setenv(pr.ENV_SWITCH, "0")
     w = _worker(project, tmp_path, "off")
     try:
         w.ensure_built()
@@ -303,7 +303,7 @@ def test_really_saving_does_not_move_the_axes_of_the_editable_figure(
             w.shutdown()
 
     copied, replica = boxes("on")
-    monkeypatch.delenv("TAVOTTO_PROJECT_COPY")
+    monkeypatch.setenv(pr.ENV_SWITCH, "0")
     direct, none = boxes("off")
     assert replica is not None and none is None
     assert len(direct) == 2 and copied == direct

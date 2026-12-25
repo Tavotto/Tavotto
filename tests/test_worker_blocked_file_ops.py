@@ -321,6 +321,7 @@ def _blocked(figs, name, source, *, project_mode=True) -> engine_pool.WorkerErro
 
 
 # ====================================================== 反例：不许记成完整成功
+@pytest.mark.no_project_copy
 @needs_worker
 def test_ex03_replace_then_read_is_not_a_complete_success(figs):
     """审计 EX03：以前这里 `ok=true`、脚本读到 1（直接 Python 是 2）。"""
@@ -339,6 +340,7 @@ def test_ex03_replace_then_read_is_not_a_complete_success(figs):
     assert e.retryable is False if hasattr(e, "retryable") else True
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_ex03_with_absolute_paths_in_the_default_sandbox_mode(figs):
     e = _blocked(figs, "ex03_abs.py", EX03_ABSOLUTE, project_mode=False)
@@ -346,6 +348,7 @@ def test_ex03_with_absolute_paths_in_the_default_sandbox_mode(figs):
     assert (figs / "cache.csv").read_text(encoding="utf-8") == "1"
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_user_except_exception_cannot_wash_the_blocked_fact(figs):
     """脚本把阻断那步与回读都包进 `except Exception`，值落回 1 并画图——仍不是完整成功。"""
@@ -354,6 +357,7 @@ def test_user_except_exception_cannot_wash_the_blocked_fact(figs):
     assert (figs / "cache.csv").read_text(encoding="utf-8") == "1"
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_a_script_that_catches_the_readback_failure_is_still_reported(figs):
     """目标文件根本不存在：回读抛 FileNotFoundError 被脚本吞掉，回落到默认值。"""
@@ -362,6 +366,7 @@ def test_a_script_that_catches_the_readback_failure_is_still_reported(figs):
     assert e.code == CODE, (e.code, str(e))
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_a_failing_readback_is_attributed_to_the_blocked_operation(figs):
     """目标缓存原本不存在，replace 被拦下，回读 FileNotFoundError——原因是守卫，不是「数据找不到」。
@@ -373,6 +378,7 @@ def test_a_failing_readback_is_attributed_to_the_blocked_operation(figs):
     assert getattr(e, "missing_input", None) is None
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 @pytest.mark.parametrize(
     ("name", "source", "op"),
@@ -387,6 +393,7 @@ def test_other_blocked_operations_followed_by_an_observation(figs, name, source,
     assert [o["op"] for o in e.extra["operations"]] == [op]
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_ex02_savefig_then_reading_the_file_back_is_attributed(figs):
     """EX02：savefig 被拦截不落盘，`Image.open('stage.png')` 读不到（或读到图库里的旧图）。"""
@@ -397,6 +404,7 @@ def test_ex02_savefig_then_reading_the_file_back_is_attributed(figs):
     assert not (figs / "stage.png").exists(), "拦截仍然不落盘"
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_ex02_a_stale_file_of_the_same_name_is_not_mistaken_for_the_saved_one(figs):
     """project 模式下图库里碰巧有个旧的 stage.png：读到的不是脚本这次存的，不能算成功。"""
@@ -405,6 +413,7 @@ def test_ex02_a_stale_file_of_the_same_name_is_not_mistaken_for_the_saved_one(fi
     assert (figs / "stage.png").read_bytes() == b"stale-old-image"
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_ex02_swallowed_readback_is_still_reported(figs):
     e = _blocked(figs, "ex02_swallowed.py", EX02_SWALLOWED)
@@ -419,6 +428,7 @@ def test_a_real_replace_inside_the_sandbox_is_untouched(figs):
     assert "[guard]" not in worker._log_tail()
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_blocked_operations_that_are_never_read_back_still_succeed(figs):
     worker, resp = _build(figs, "never_read.py", BLOCKED_NEVER_READ, project_mode=True)
@@ -479,6 +489,7 @@ ax.plot([0, 1])
 """
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_the_guards_own_path_check_is_not_a_readback_on_312(figs):
     worker, resp = _build(figs, "resolve312.py", RESOLVE_STATS_LIKE_312, project_mode=True)
@@ -806,6 +817,7 @@ def render():
 """
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_a_blocked_operation_inside_one_entry_does_not_stop_probing_the_next(figs):
     """`main()` 里被拦 + 回读（该入口失败），`render()` 是干净的图入口：探测要接着试到 render 并成功，
@@ -818,6 +830,7 @@ def test_a_blocked_operation_inside_one_entry_does_not_stop_probing_the_next(fig
     assert result["entry"] == "render" and result["tried"] == ["main", "render"]
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_when_every_entry_fails_the_blocked_code_is_still_reported(figs):
     (figs / "cache.tmp").write_text("2", encoding="utf-8")
@@ -862,6 +875,7 @@ with open("seed.txt") as f:
 """
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_p1_overflow_operation_201_plus_then_readback_fails(figs):
     e = _blocked(figs, "ovf.py", OVERFLOW_READ_LAST)
@@ -894,6 +908,7 @@ except Exception:
 """
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_p1_default_sandbox_ledger_sees_the_requested_path_not_the_fallback_rewrite(figs):
     """沙盒默认档：项目里已有旧 stage.png，相对读回退会把 `open("stage.png")` 改指到项目里那份——
@@ -904,6 +919,7 @@ def test_p1_default_sandbox_ledger_sees_the_requested_path_not_the_fallback_rewr
     assert (figs / "stage.png").read_bytes() == b"stale-old-image"
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 @pytest.mark.parametrize("project_mode", [False, True], ids=["sandbox", "project"])
 @pytest.mark.parametrize(
@@ -925,6 +941,7 @@ def test_p1_savefig_target_forms_all_meet_the_readback(figs, project_mode, call,
     assert e.code == CODE, (e.code, str(e))
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_p1_default_format_comes_from_rcparams(figs):
     (figs / "stage.svg").write_text("<svg/>", encoding="utf-8")
@@ -935,6 +952,7 @@ def test_p1_default_format_comes_from_rcparams(figs):
     assert e.code == CODE, (e.code, str(e))
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_p1_explicit_format_does_not_get_a_suffix_but_the_literal_name_is_tracked(figs):
     """`format="png"` 配无后缀文件名：matplotlib 写的就是字面名 `stage`（不补后缀）。"""
@@ -1008,6 +1026,7 @@ def test_savefig_effective_names_ignore_file_objects_and_keep_bytes_literal():
 
 
 # ====================================================== #952 第四轮
+@pytest.mark.no_project_copy
 @needs_worker
 def test_p1_failed_exclusive_create_after_a_blocked_delete_is_a_divergence(figs):
     """`x` 撞上被我们留下的旧文件而失败（直接运行里删除生效、`x` 成功）：清嫌疑要等 open 成功，所以回读被报告。"""
@@ -1016,6 +1035,7 @@ def test_p1_failed_exclusive_create_after_a_blocked_delete_is_a_divergence(figs)
     assert [o["op"] for o in e.extra["operations"]] == ["os.remove"]
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_p1_failed_exclusive_create_is_itself_an_observation_even_without_readback(figs):
     e = _blocked(figs, "x_noread.py", DELETE_THEN_EXCLUSIVE_CREATE_NO_READ)
@@ -1028,6 +1048,7 @@ def test_p1_successful_rewrite_after_a_blocked_delete_still_clears_the_taint(fig
     assert resp["stems"], resp
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_p2_move_into_existing_directory_only_taints_the_moved_child(figs):
     worker, resp = _build(figs, "mv_dir_ok.py", MOVE_INTO_DIR_READ_UNRELATED, project_mode=True)
@@ -1035,6 +1056,7 @@ def test_p2_move_into_existing_directory_only_taints_the_moved_child(figs):
     assert worker._log_tail().count("[guard]") >= 1  # 守卫照旧在拦
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 @pytest.mark.parametrize(
     ("name", "source"),
@@ -1113,6 +1135,7 @@ with open("{read}") as f:
 """
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_p1_absolute_block_then_relative_read_is_caught_in_the_default_sandbox(figs):
     src = ABS_UNLINK_THEN_RELATIVE_READ.format(plot=_PLOT, read="cache.csv")
@@ -1121,6 +1144,7 @@ def test_p1_absolute_block_then_relative_read_is_caught_in_the_default_sandbox(f
     assert [o["op"] for o in e.extra["operations"]] == ["Path.unlink"]
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_p1_absolute_savefig_target_then_relative_read_is_caught_in_the_default_sandbox(figs):
     """savefig 目标的 stat 不算观察（只认读内容），所以回退内部对有效路径的 `isfile` 探测救不了这条：
@@ -1135,6 +1159,7 @@ def test_p1_absolute_savefig_target_then_relative_read_is_caught_in_the_default_
     assert [o["op"] for o in e.extra["operations"]] == ["savefig"]
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_p1_absolute_block_then_relative_read_of_something_else_still_succeeds(figs):
     src = ABS_UNLINK_THEN_RELATIVE_READ.format(plot=_PLOT, read="stale.csv")
@@ -1154,6 +1179,7 @@ with open("{read}") as f:
 """
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 @pytest.mark.parametrize(
     ("call", "read", "op"),
@@ -1180,6 +1206,7 @@ def test_p1_keyword_destination_with_an_unrelated_read_still_succeeds(figs):
     _build(figs, "kw_dst_ok.py", src, project_mode=True)
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_p2_extensionless_savefig_does_not_taint_an_unrelated_file_of_that_name(figs):
     (figs / "stage").write_text("unrelated", encoding="utf-8")
@@ -1214,6 +1241,7 @@ def test_retro_ambiguous_png_candidate_is_not_blamed_when_the_default_format_is_
     assert err.value.code != CODE, (err.value.code, str(err.value))
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_retro_default_canvas_follows_rc_so_reading_the_rc_format_is_blamed(figs):
     src = SVG_DEFAULT_PLOT + 'fig.savefig("out")\nimport os\nos.path.getsize("out.svg")\n'
@@ -1246,6 +1274,7 @@ def test_retro_custom_canvas_default_png_with_rc_svg_reading_svg_is_not_blamed(f
     assert err.value.code != CODE, (err.value.code, str(err.value))
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_retro_custom_canvas_default_png_with_rc_svg_reading_png_is_blamed(figs):
     e = _blocked(
@@ -1254,6 +1283,7 @@ def test_retro_custom_canvas_default_png_with_rc_svg_reading_png_is_blamed(figs)
     assert e.code == CODE, (e.code, str(e))
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_retro_explicit_suffix_target_is_still_blamed(figs):
     src = SVG_DEFAULT_PLOT + 'fig.savefig("out.svg")\nimport os\nos.path.getsize("out.svg")\n'
@@ -1261,6 +1291,7 @@ def test_retro_explicit_suffix_target_is_still_blamed(figs):
     assert e.code == CODE, (e.code, str(e))
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_retro_explicit_format_target_is_still_blamed(figs):
     src = _PLOT + 'fig.savefig("out", format="png")\nimport os\nos.path.getsize("out")\n'
@@ -1288,6 +1319,7 @@ def test_retro_speculative_png_is_not_blamed_for_a_failed_getsize(figs, overflow
     assert err.value.code != CODE, (err.value.code, str(err.value))
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_retro_definitive_candidate_is_still_blamed_after_overflow(figs):
     src = (
@@ -1312,6 +1344,7 @@ RENAME_SPECULATIVE_SRC = (
 )
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_retro_rename_of_an_independently_existing_source_keeps_the_ordinary_event(figs):
     """#1076 Codex P2：项目里本来就有 out.png，SVG 默认的 savefig('out') 之后改名它——直接运行真的移走了文件，
@@ -1322,6 +1355,7 @@ def test_retro_rename_of_an_independently_existing_source_keeps_the_ordinary_eve
     assert [o["op"] for o in e.extra["operations"]] == ["os.rename"]
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_retro_rename_of_a_definitive_savefig_target_is_still_blamed(figs):
     src = RENAME_SPECULATIVE_SRC.replace('fig.savefig("out")', 'fig.savefig("out.png")')
@@ -1377,6 +1411,7 @@ def test_p2_reading_a_file_the_script_rewrote_under_a_blocked_directory_succeeds
     _build(figs, "rmtree_ok.py", src, project_mode=True)
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_p2_an_unrewritten_file_under_the_blocked_directory_still_fails(figs):
     src = RMTREE_RECREATE.format(
@@ -1454,6 +1489,7 @@ with open("old_dir/result.csv") as f:
 """
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_r8_writing_a_child_of_a_blocked_directory_without_recreating_it_fails(figs):
     """直跑里父目录已被删、这次 open 会 FileNotFoundError；safe 因目录还在而成功——写入本身就是分叉。"""
@@ -1489,6 +1525,7 @@ ax.plot([0, 1 if ok else 2])
 """
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_r8_plain_mkdir_that_hits_the_retained_directory_is_a_divergence(figs):
     e = _blocked(figs, "r8_mkdir_bad.py", MKDIR_CAUGHT.format(plot=_PLOT))
@@ -1522,6 +1559,7 @@ def test_r8_exclusive_create_failing_after_a_blocked_write_is_not_a_divergence(f
     _build(figs, "r8_x_write.py", EXCLUSIVE_AFTER_WRITE.format(plot=_PLOT), project_mode=True)
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_r8_exclusive_create_failing_after_a_blocked_delete_still_fails(figs):
     e = _blocked(figs, "r8_x_delete.py", DELETE_THEN_EXCLUSIVE_CREATE_NO_READ)

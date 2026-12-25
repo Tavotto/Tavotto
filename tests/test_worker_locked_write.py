@@ -113,6 +113,7 @@ WRITES = {
 }
 
 
+@pytest.mark.no_project_copy
 @pytest.mark.parametrize("how", sorted(WRITES))
 def test_a_denied_write_to_an_existing_file_still_renders_and_names_the_file(world, how):
     body = (
@@ -127,6 +128,7 @@ def test_a_denied_write_to_an_existing_file_still_renders_and_names_the_file(wor
     assert observed == {"back": "new\n"}
 
 
+@pytest.mark.no_project_copy
 def test_append_keeps_the_original_content_in_the_run(world):
     body = (
         'with open(here / "plotted.csv", "a", encoding="utf-8") as f:\n    f.write("more\\n")\n'
@@ -137,6 +139,7 @@ def test_append_keeps_the_original_content_in_the_run(world):
     assert observed == {"back": "old\nmore\n"}
 
 
+@pytest.mark.no_project_copy
 def test_the_next_run_starts_clean_and_reports_nothing_once_the_file_is_free(world):
     root, _out = world
     body = WRITES["open_w"]
@@ -167,6 +170,7 @@ def _fails_with_permission(world, body: str) -> None:
     )
 
 
+@pytest.mark.no_project_copy
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows 上目录的只读属性不挡新建文件")
 def test_a_read_only_folder_keeps_the_original_failure(world):
     root, _out = world
@@ -188,6 +192,7 @@ def test_a_file_outside_the_project_keeps_the_original_failure(world, tmp_path):
         _writable(outside)
 
 
+@pytest.mark.no_project_copy
 def test_the_overlay_switch_off_keeps_the_original_failure(world, monkeypatch):
     monkeypatch.setenv("TAVOTTO_SAFE_OVERLAY", "0")
     _fails_with_permission(world, WRITES["open_w"])

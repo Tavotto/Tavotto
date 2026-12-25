@@ -107,8 +107,8 @@ def test_discard_removes_only_its_own_replica(project, tmp_path):
     assert project.exists()
 
 
-@pytest.mark.parametrize("value,on", [("", False), ("0", False), ("1", True), ("on", True)])
-def test_the_switch_is_off_by_default(monkeypatch, value, on):
+@pytest.mark.parametrize("value,on", [("", True), ("0", False), ("off", False), ("1", True)])
+def test_the_switch_is_on_by_default(monkeypatch, value, on):
     monkeypatch.setenv(pr.ENV_SWITCH, value)
     assert pr.enabled() is on
 

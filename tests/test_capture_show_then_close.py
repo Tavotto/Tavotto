@@ -233,6 +233,7 @@ if run == 1:
 """
 
 
+@pytest.mark.no_project_copy
 def test_failed_build_retry_in_same_worker_starts_a_fresh_ledger(tmp_path):
     """build 失败的会话会被复用、重跑脚本：第二次捕获只来自第二次（Codex #1138 P1）。"""
     figs = tmp_path / "figs"

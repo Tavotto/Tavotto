@@ -109,6 +109,7 @@ def test_targets_outside_the_project_are_read_back_but_never_written(world, tmp_
     assert (side / "Stage.png").read_bytes() == b"old"
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_state_queries_and_file_operations_agree_with_the_saved_copy(world, tmp_path):
     root, _ = world
@@ -178,6 +179,7 @@ note(v=[a, b])
     assert seen == {"v": [[300, 200], [400, 200]]}
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_a_failed_save_never_lets_the_previous_version_stand_in(world):
     """第二版没写成（直接运行里 savefig 会抛）：读回第一版就是静默用错数据，必须判 blocked。"""
@@ -207,6 +209,7 @@ note(seen=sorted(set(seen)))
     assert seen == {"seen": [True]}
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_rewriting_a_saved_figure_with_open_still_lands_in_the_project(world):
     """后处理后写回原名：脚本自己 `open('wb')` 的写入照旧真落盘（ADR 0239 裁决 1），之后读到的也是它写的。"""
@@ -232,6 +235,7 @@ APPEND = {
 }
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 @MODES
 @pytest.mark.parametrize("stale", [False, True], ids=["fresh", "stale"])
@@ -258,6 +262,7 @@ TRUNCATE = {
 }
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 @MODES
 @pytest.mark.parametrize("stale", [False, True], ids=["fresh", "stale"])
@@ -294,6 +299,7 @@ note(v=open(P, "rb").read().decode())
 SPAWN = "import subprocess\nsubprocess.run([sys.executable, '-c', 'pass'])\n"
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_a_subprocess_after_a_readback_is_not_trusted(world):
     """子进程读的是真实位置上的旧图：脚本用过副本又起了子进程，这次就不算 safe 成功，由回退在真实文件上跑。"""
@@ -308,12 +314,14 @@ def test_a_subprocess_without_a_readback_is_as_before(world):
     assert "s" in resp["stems"]
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 @pytest.mark.parametrize("end", ["raise RuntimeError('x')", "sys.exit(3)"])
 def test_a_script_that_fails_after_a_readback_is_retried_on_real_files(world, end):
     _blocked(world, f"fig.savefig(here / 's.png')\nopen(here / 's.png', 'rb').read()\n{end}\n")
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_probing_a_renamed_figure_is_still_blocked(world):
     """改名之后的目的地：探测答「在」以后可能交给认不出的 C 读取器，照旧判 blocked（ADR 0239 D1 第 3 条未放开）。"""
@@ -325,6 +333,7 @@ def test_probing_a_renamed_figure_is_still_blocked(world):
     )
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_a_script_without_a_readback_does_not_render_twice(world):
     """没有读回写法：savefig 照旧只捕获、不渲染（否则每个脚本首图都要多等一遍存盘）。"""
@@ -343,6 +352,7 @@ note(draws=draws)
     assert seen == {"draws": []} and "a" in resp["stems"]
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_an_unrecognised_readback_still_falls_back(world):
     """认不出的读回写法：不渲染副本，账本照旧判 blocked（由 0127 回退兜底），不许读到旧图还算成功。"""
@@ -351,6 +361,7 @@ def test_an_unrecognised_readback_still_falls_back(world):
     _blocked(world, body)
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_the_ops_switch_keeps_the_old_behaviour(world, monkeypatch):
     monkeypatch.setenv("TAVOTTO_SAFE_OVERLAY", "0")

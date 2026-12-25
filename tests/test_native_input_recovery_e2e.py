@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
+import pytest
+
 from support import nativekit
 from tavotto import app as app_module
 from tavotto.engine import pool, preparation
@@ -13,6 +15,7 @@ from test_execution_fallback_e2e import ENV, _create, _run, _settled, sidecar_ap
 pytestmark = nativekit.needs_user_python
 
 
+@pytest.mark.no_project_copy
 def test_a_reviewed_static_path_edit_can_recover_the_two_attempt_sequence(tmp_path):
     root = tmp_path / "project"
     root.mkdir()
