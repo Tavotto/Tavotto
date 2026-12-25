@@ -5460,12 +5460,6 @@ def test_marginal_box_labels_are_backed_and_the_guides_lie_behind_the_data():
             assert anchor["decimal_places"] == 2
 
 
-def test_a_box_layer_showing_means_that_are_not_drawn_opens_with_a_notice():
-    raw = (FIXTURES / "originlab/Schoeller.opju").read_bytes()
-    _, chart, _, omissions = originchart.import_page(raw, ENGINE, page="Graph3")
-    assert chart["model"]["series"] and omissions.count("drawing_overlay") == 1
-
-
 def test_named_ticks_leave_regular_grid_subdivisions_and_coincident_coordinates_intact():
     from matplotlib import ticker
     from matplotlib.figure import Figure
@@ -5904,3 +5898,24 @@ def test_heatmap_cell_values_use_the_plot_label_size():
     ticks = next(p for p in edits if (p["gid"], p["prop"]) == ("axes_0.xticks", "fontsize"))
     assert size == pytest.approx(ticks["value"], abs=0.1)
     assert size == pytest.approx(15.36, abs=0.1)
+
+
+def test_profile_page_draws_the_column_means_of_its_hidden_boxes_under_the_data():
+    raw = (FIXTURES / "originlab/Schoeller.opju").read_bytes()
+    _, chart, _, omissions = originchart.import_page(raw, ENGINE, page="Graph3")
+    # 画出来了就不再提示“未画出”
+    assert "drawing_overlay" not in omissions
+    model = chart["model"]
+    means = next(sr for sr in model["series"] if sr["id"] == "profile_means")
+    columns = means["sample_means"]["columns"]
+    assert len(columns) == 7
+    data = model["dataset"]["columns"]
+    assert [mean(data[k]) for k in columns][1] == pytest.approx(1.5178, abs=1e-4)
+    assert means["style"]["marker"] == "s" and means["style"]["linestyle"] == "none"
+    assert originreplay.annotation_options(model)["native_profile_means"]
+    # 旧面板按归档画法重读时仍不画，提示照旧
+    _, older, _, omissions = originchart.import_page(
+        raw, ENGINE, page="Graph3", native_profile_means=False
+    )
+    assert omissions.count("drawing_overlay") == 1
+    assert not originreplay.annotation_options(older["model"])["native_profile_means"]

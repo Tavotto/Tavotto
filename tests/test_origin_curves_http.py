@@ -2305,7 +2305,8 @@ def test_measurement_profiles_bind_rows_and_roundtrip_native_pens(project):
     asset, page = upload("Schoeller", raw)
     chart = page["chart"]
     model = chart["model"]
-    (series,) = model["series"]
+    series, means = model["series"]
+    assert means["id"] == "profile_means"
     group = series["row_groups"]
     names = group["profile_columns"]
     assert names == [f"Book1_{key}" for key in "BCDEFGH"]
@@ -2335,7 +2336,7 @@ def test_measurement_profiles_bind_rows_and_roundtrip_native_pens(project):
     receipt = response.get_json()
     fresh, cold = upload("Reopen", read_origin_copy(receipt))
     reopened = cold["chart"]["model"]
-    (series,) = reopened["series"]
+    series, _means = reopened["series"]
     group = series["row_groups"]
     for key, values in table.items():
         assert reopened["dataset"]["columns"][key] == values
