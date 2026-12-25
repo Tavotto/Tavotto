@@ -5273,7 +5273,8 @@ def test_overcrowded_outer_minor_ticks_are_left_out_without_stalling():
     started = time.perf_counter()
     # 1 度一根辐线、每格 255 个次刻度约 9.2 万根：只画主刻度
     assert strokes(1, 255) == strokes(1, 0)
-    assert time.perf_counter() - started < 30
+    # wallclock-ok: 本机实测整条用例 9 s，满载的 pc 33 s；上限 = 90 s；反证 = 画出约 9.2 万根次刻度时要几分钟以上
+    assert time.perf_counter() - started < 90
 
 
 def test_archived_marker_sizes_update_only_when_nothing_else_differs():

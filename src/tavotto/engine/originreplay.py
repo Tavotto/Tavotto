@@ -250,7 +250,9 @@ def annotation_options(model):
         native_profile_means=any(s["id"] == "profile_means" for s in model.get("series", ())),
         native_data_on_top=any("data_on_top" in ax for ax in model["axes"]),
         native_outer_ticks=any("angular_rim" in p for p in polar),
-        native_stroked_heads=any("filled_head" in s.get("event_span", {}) for s in model["series"]),
+        native_stroked_heads=any(
+            "filled_head" in s.get("event_span", {}) for s in model.get("series", ())
+        ),
     )
 
 
