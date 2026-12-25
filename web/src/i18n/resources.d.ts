@@ -10549,6 +10549,7 @@ export default interface Resources {
       "previewBody": "自动排列各图、对齐坐标轴并统一字号。",
       "previewTitle": "一键排版",
       "target": {
+        "auto": "自动",
         "double": "双栏",
         "page": "整页",
         "single": "单栏"
@@ -11007,6 +11008,7 @@ export default interface Resources {
       "quickLayoutStale": "图形已发生变化，请重新执行一键排版。",
       "quickLayoutTooFew": "至少要两张图",
       "quickLayoutUnavailable": "{{pro}} 组件暂时没有响应，请稍后重试。",
+      "quickLayoutUnchanged": "版面已经整齐，未作改动",
       "quickLayoutUndo": "撤销",
       "rebuildFailed": "无法重新构建。{{error}}",
       "recentMissing": "这份排版已不在本机，已从列表里去掉",
