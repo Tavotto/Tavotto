@@ -5354,6 +5354,7 @@ def _read_layer(
                 y,
                 style,
                 event_span=dict(axis="y", baseline=0),
+                marker_geometry=originrowgroups.paired_markers(),
                 **({"style_sources": links} if links else {}),
             )
             continue
