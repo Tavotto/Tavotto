@@ -3335,7 +3335,7 @@ function legendPreviewEdits(params: LegendPreview | null, size: boolean): PanelO
     if (!p || typeof p.gid !== 'string') return false
     // 旧版导入时没写明字体的图例项，更新时补上应用字体
     if (!size && p.prop === 'fontfamily') return /^axes_\d+\.legend\.texts_\d+$/.test(p.gid) && typeof p.value === 'string'
-    if (params?.sample_layouts && !size) {
+    if (!size) {
       if (!/^axes_\d+\.legend$/.test(p.gid)) return false
       if (p.prop === 'facecolor' || p.prop === 'edgecolor') return typeof p.value === 'string' && /^(none|#[0-9a-f]{6})$/i.test(p.value)
       if (p.prop === 'frame_rounded' || p.prop === 'frameon') return typeof p.value === 'boolean'

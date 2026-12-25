@@ -72,3 +72,14 @@ def test_chart_model_vector(vector):
         else:
             run_model()
     assert ei.value.code == expect, f"{vector['name']}: {ei.value.detail}"
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
+def test_tick_label_shift_must_be_finite(bad):
+    # JSON 向量装不下非有限数，两端各自单测。
+    model = json.loads(
+        json.dumps(next(c["model"] for c in CASES if c["name"] == "tick-label-shift-ok"))
+    )
+    model["axes"][0]["tick_label_shift"] = {"x": [bad, 0]}
+    with pytest.raises(cm.ChartModelError):
+        cm.validate_model(model)

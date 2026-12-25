@@ -38,6 +38,7 @@
     {"path": "tests/desktop_windows/test_render_edit.py", "why": "安装版真窗口渲染验收"},
     {"path": "tests/test_merge_queue_workflows.py", "why": "CI 拓扑与 runner 信任区的看护"},
     {"path": "tests/test_aggregate_gate.py", "why": "Gate 判定器的看护"},
+    {"path": "tests/test_require_no_skips.py", "why": "有跳过、空报告就判失败的看护"},
     {"path": "tests/test_docs_scope.py", "why": "docs-only 分类器的看护"},
     {"path": "tests/test_docs_only_fast_lane.py", "why": "docs-only 快车道的看护"},
     {"path": "tests/test_agents_rules_index.py", "why": "速查表 ↔ 细则与每份指令的棘轮上限"},

@@ -170,6 +170,12 @@ jobs:
         run: |
           python scripts/fetch_fonts.py
           python scripts/fetch_fonts.py --check
+      - name: 断言 1.0.3 导出的图表仍能打开（不许跳过）
+        timeout-minutes: 6
+        run: |
+          python -m pytest tests/test_chart_bundle_first_release.py -p no:cacheprovider -q -rs \
+            --basetemp="$RUNNER_TEMP/chart-103" --junitxml "$RUNNER_TEMP/chart-103.xml"
+          python scripts/ci/require_no_skips.py "$RUNNER_TEMP/chart-103.xml"
       - name: 结构性不变式
         run: |
           set -uo pipefail

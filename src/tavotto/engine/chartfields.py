@@ -86,6 +86,7 @@ AXES_KEYS = (
     "x_axis_at_y_min",
     "y_axis_at_x_min",
     "tick_label_pad",
+    "tick_label_shift",
     "y_axis_side",
     "linear_ticks",
     "component_layout",

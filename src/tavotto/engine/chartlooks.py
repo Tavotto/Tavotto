@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import contextlib
 
-ORDER = ("legend_fill", "cell_seams", "volume_seams", "box_ink")
+ORDER = ("legend_fill", "cell_seams", "bar_legend_group", "volume_seams", "box_ink")
 
 _applied: set[str] = set()
 _skipped: frozenset[str] = frozenset()

@@ -6,7 +6,7 @@ import { TooltipProvider } from '@/components/ui/Tooltip'
 import { ApiError } from '@/lib/api'
 import { chartBind, chartCompute, chartInspect, chartTable } from '@/lib/chartApi'
 import { takeProjectCheckpoint } from '@/lib/timelineCheckpoint'
-import { literal } from '@/i18n'
+import { literal, t } from '@/i18n'
 import { useChartBindStore } from '@/store/chartBindStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { emptyProject, type PanelChartState, type PanelObject, type PanelOverride } from '@/types/document'
@@ -544,4 +544,50 @@ it('工作表列信息是一张表：列名只写一次，属性只在表头写�
   expect(input('A', 'unit')!.getAttribute('aria-label')).toBe('A · 单位')
   expect(input('A', 'comment')).toBeNull()
   expect(input('B', 'comment')!.value).toBe('run 1')
+})
+
+// 走真的 chartApi（只换掉网络）：后端的 `error` 是英文原文，弹窗任何情况下都不许显示它
+it.each([
+  ['chart_source_mismatch', 'errors:backend.chart_source_mismatch'],
+  ['svg_unsafe_element', 'errors:backend.svg_asset_unsupported'],
+  ['svgir_gradient', 'errors:backend.svg_asset_unsupported'],
+  ['svg_timeout', 'errors:backend.svg_resource_limit'],
+  ['compose_node_missing', 'workspace:chartBind.dataFallback'],
+  ['some_future_code', 'workspace:chartBind.dataFallback'],
+  ['', 'workspace:chartBind.dataFallback'],
+])('a refused scene read (%s) never shows the backend sentence', async (code, key) => {
+  const actual = await vi.importActual<typeof import('@/lib/chartApi')>('@/lib/chartApi')
+  vi.mocked(chartInspect).mockImplementation(actual.chartInspect)
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code, error: 'raw backend sentence' }), { status: 422 })))
+  try {
+    await act(async () => { await useChartBindStore.getState().loadScene() })
+    expect(document.body.textContent).toContain(t(key))
+    expect(document.body.textContent).not.toContain('raw backend sentence')
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it('a plain Error shows the general sentence, not its own message', async () => {
+  vi.mocked(chartInspect).mockRejectedValue(new Error('raw internal sentence'))
+  await act(async () => { await useChartBindStore.getState().loadScene() })
+  expect(document.body.textContent).toContain(t('workspace:chartBind.dataFallback'))
+  expect(document.body.textContent).not.toContain('raw internal sentence')
+})
+
+it('scrolls a new dialog error fully into view, every time, but not a table error', async () => {
+  const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {})
+  const revealed = () => scroll.mock.contexts.filter(el => (el as Element).classList.contains('text-danger-content'))
+  vi.mocked(chartTable).mockRejectedValue(new Error('bad table'))
+  await act(async () => useChartBindStore.getState().patchForm({ datasetText: 'x,a\n0,1' }))
+  await act(async () => { await new Promise(r => setTimeout(r, 400)) })
+  expect(document.body.textContent).toContain(t('workspace:chartBind.dataFallback'))
+  expect(revealed()).toHaveLength(0)
+  vi.mocked(chartInspect).mockRejectedValue(new Error('refused'))
+  await act(async () => { await useChartBindStore.getState().loadScene() })
+  expect(revealed()).toHaveLength(1)
+  await act(async () => { await useChartBindStore.getState().loadScene() })
+  expect(revealed()).toHaveLength(2)
+  expect(scroll).toHaveBeenLastCalledWith({ block: 'nearest', behavior: 'instant' })
+  scroll.mockRestore()
 })

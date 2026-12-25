@@ -108,7 +108,7 @@ order: 100
   `tests/test_invariants_engine.py` 的 `A-legend-drop-broadcast`。
 
 - **柱系列的示意说的是整组（2026-12-23）**：matplotlib 的 handler 只看容器里的第一根柱。`LegendEntries._bar_source` 在第一根被单独
-  改过 / 隐藏时，换一根没被单独改过、脚本原样里长得一样的柱来派生；一样的几根全被单独改过才仍取第一根。改整组照旧跟随。
+  改过 / 隐藏时，换一根没被单独改过、脚本原样里长得一样的柱来派生；一样的几根全被单独改过才仍取第一根。改整组照旧跟随。1.0.3 的旧包按当时的画法重放（`chartlooks` 的 `bar_legend_group`，图表脚手架经 `follow_bar_group` 接入）。
   哪些柱「长得一样」在 `bind_source` 里按改动之前的样子记下，源一律经它登记。看护 `tests/test_legend_bar_group.py`。
 - **隐藏着的项改示意线，写它自己那份副本（2026-12-24）**：隐藏的项在图例盒里没有格子，`handle_of` 交出的是
   `LegendEntries._hidden_handle`（脚本原样的副本 + 已应用的 handle_*），不是 `pristine`。交出 `pristine` 的话
