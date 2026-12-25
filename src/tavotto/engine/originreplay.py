@@ -106,6 +106,8 @@ class ReadOptions(_Standalone):
     native_angular_ticks: bool = True
     native_angular_rim: bool = True
     native_radial_grid: bool = True
+    native_outer_ticks: bool = True
+    native_stroked_heads: bool = True
     legacy_caption_mode: str | None = None
 
     def for_composite(self):
@@ -136,6 +138,8 @@ def annotation_options(model):
         native_angular_ticks=any("angular_ticks" in p for p in polar),
         native_angular_rim=any("rim" in p.get("angular_ticks", {}) or "rulers" in p for p in polar),
         native_radial_grid=any("radial_grid" in p for p in polar),
+        native_outer_ticks=any("angular_rim" in p for p in polar),
+        native_stroked_heads=any("filled_head" in s.get("event_span", {}) for s in model["series"]),
     )
 
 

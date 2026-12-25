@@ -732,8 +732,10 @@ def test_archived_scatter_page_owns_caption_mode_and_group_head_owns_pens(
     ]
     hot = _render(client, chart, edits, file=file)
     reply = post_origin_copy(client, file, panel, chart=chart, patches=edits, render=hot)
-    code = "origin_copy_symbol_layout" if independent else "origin_copy_annotation_layout"
-    assert reply.status_code == 409 and reply.get_json()["code"] == code, reply.get_json()
+    # 成组实心符号现在按形状取墨迹尺寸，旧面板两种分组都要先预览标记样式；图题一并带上
+    assert reply.status_code == 409 and reply.get_json()["code"] == "origin_copy_symbol_layout", (
+        reply.get_json()
+    )
     upgrade = reply.get_json()["params"]
     assert caption(upgrade["chart"]) == "Sample A"
     if independent:
@@ -1404,6 +1406,136 @@ def test_line_replay_keeps_the_stroke_distinct_from_a_cached_symbol_ink(project,
         assert path.get("d").count("L") == 2
     else:
         assert path.get("d").count("M") == (1 if independent else 3)
+
+
+@pytest.mark.parametrize(
+    "name,gid,plots",
+    [
+        ("XXXYPlots", "axes_0.lines_1", ["plot1", "plot2", "plot3"]),
+        # 带垂线的符号（event_span）走另一条读取路径
+        ("xrdpdf", "axes_1.lines_1", ["layer2_plot1", "layer2_plot2", "layer2_plot3"]),
+    ],
+)
+def test_solid_symbols_take_shape_sized_ink_and_older_panels_still_save(
+    project, monkeypatch, name, gid, plots
+):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab" / f"{name}.opju").read_bytes()
+    _, today = import_origin_page(client, "Symbols.opju", raw)
+    for sr in today["chart"]["model"]["series"]:
+        if sr["id"] not in plots:
+            continue
+        widths = {
+            m["shape"]: round(m["width"] + m.get("stroke_width", 0), 2)
+            for m in sr["marker_geometry"]
+        }
+        assert [widths[shape] for shape in "so^"] == [1.02, 1.16, 1.36]
+    # 先前版本导入的面板没有按形状记录的墨迹尺寸
+    with monkeypatch.context() as mp:
+        read = originchart.import_view
+
+        def older(*args, **kwargs):
+            source, chart, *rest = read(*args, **kwargs)
+            for sr in chart["model"]["series"]:
+                sr.pop("marker_geometry", None)
+            return source, chart, *rest
+
+        mp.setattr(originchart, "import_view", older)
+        asset, panel = import_origin_page(client, "Older.opju", raw)
+    chart = panel["chart"]
+    assert all("marker_geometry" not in sr for sr in chart["model"]["series"])
+    edits = [*panel["overrides"], dict(gid=gid, prop="color", value="#bc168a")]
+    hot = _render(client, chart, edits, file=asset)
+    blocked = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
+    assert blocked.status_code == 409, blocked.get_json()
+    assert blocked.get_json()["code"] == "origin_copy_symbol_layout"
+    updates = blocked.get_json()["params"]["symbols"]
+    assert sorted(updates) == plots
+    for sr in chart["model"]["series"]:
+        sr.update(updates.get(sr["id"], {}))
+    hot = _render(client, chart, edits, file=asset)
+    saved = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
+    assert saved.status_code == 201, saved.get_json()
+    _, reopened = import_origin_page(client, "Copy.opju", read_origin_copy(saved.get_json()))
+    series = {sr["id"]: sr for sr in reopened["chart"]["model"]["series"]}
+    assert series[plots[1]]["style"]["color"] == "#BC168A"
+
+
+def test_older_column_top_symbols_preview_their_ink_size_before_saving(project, monkeypatch):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/2Ys_StackColLine.opju").read_bytes()
+    with monkeypatch.context() as mp:
+        read = originchart.import_view
+
+        def older(*args, **kwargs):
+            source, chart, *rest = read(*args, **kwargs)
+            for sr in chart["model"]["series"]:
+                anchor = sr.get("bar_anchor", {})
+                if "markers" in anchor:
+                    anchor["stem_profiles"] = anchor.pop("markers")
+            return source, chart, *rest
+
+        mp.setattr(originchart, "import_view", older)
+        asset, panel = import_origin_page(client, "Older.opju", raw)
+    chart = panel["chart"]
+    gid = "axes_1.lines_0"
+    edits = [*panel["overrides"], dict(gid=gid, prop="color", value="#bc168a")]
+    hot = _render(client, chart, edits, file=asset)
+    blocked = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
+    assert blocked.status_code == 409, blocked.get_json()
+    assert blocked.get_json()["code"] == "origin_copy_symbol_layout"
+    updates = blocked.get_json()["params"]["symbols"]
+    assert len(updates) == 3
+    for sr in chart["model"]["series"]:
+        sr.update(updates.get(sr["id"], {}))
+    hot = _render(client, chart, edits, file=asset)
+    saved = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
+    assert saved.status_code == 201, saved.get_json()
+
+
+def test_a_polar_panel_imported_without_outer_ticks_still_saves(project, monkeypatch):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/pColormapLine.opju").read_bytes()
+    with monkeypatch.context() as mp:
+        read = originchart.import_view
+
+        def older(*args, **kwargs):
+            source, chart, *rest = read(*args, **kwargs)
+            for ax in chart["model"]["axes"]:
+                ax.get("polar", {}).pop("angular_rim", None)
+            return source, chart, *rest
+
+        mp.setattr(originchart, "import_view", older)
+        asset, panel = import_origin_page(client, "Older.opju", raw)
+    chart = panel["chart"]
+    edits = [*panel["overrides"], dict(gid="axes_0.xticks", prop="fontsize", value=20)]
+    hot = _render(client, chart, edits, file=asset)
+    saved = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
+    assert saved.status_code == 201, saved.get_json()
+
+
+def test_an_arrow_panel_imported_with_unstroked_heads_still_saves(project, monkeypatch):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/arrow.opju").read_bytes()
+    with monkeypatch.context() as mp:
+        read = originchart.import_view
+        older_heads = []
+
+        def older(*args, **kwargs):
+            source, chart, *rest = read(*args, **kwargs)
+            for sr in chart["model"]["series"]:
+                if sr.get("event_span", {}).pop("filled_head", None):
+                    older_heads.append(sr["id"])
+            return source, chart, *rest
+
+        mp.setattr(originchart, "import_view", older)
+        asset, panel = import_origin_page(client, "Older.opju", raw)
+    assert older_heads
+    chart = panel["chart"]
+    edits = [*panel["overrides"], dict(gid="axes_0.xticks", prop="fontsize", value=20)]
+    hot = _render(client, chart, edits, file=asset)
+    saved = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
+    assert saved.status_code == 201, saved.get_json()
 
 
 @pytest.mark.parametrize("connection", ["modified_bezier", "bspline"])

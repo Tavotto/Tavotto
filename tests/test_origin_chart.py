@@ -5141,6 +5141,49 @@ def test_next_plot_arrows_respect_direction_target_and_active_head_record():
     assert chart["model"]["series"][0]["event_span"] == {"axis": "x", "end_column": "Book1_C"}
 
 
+def test_full_circle_outer_ticks_follow_the_far_angular_axis_and_older_panels_stay_bare():
+    from xml.etree import ElementTree
+
+    from tavotto.engine import chartprofile, svgchart
+
+    source = (FIXTURES / "originlab/pColormapLine.opju").read_bytes()
+    _, chart, patches, _ = originchart.import_page(source, ENGINE)
+    polar = chart["model"]["axes"][0]["polar"]
+    # 8 磅（700 单位/英寸）的主刻度、均分一次的次刻度，都朝圆心
+    assert polar["angular_rim"] == {
+        "color": "#000000",
+        "linewidth": 1.0,
+        "length": pytest.approx(8 * 72 / 70),
+        "minor_count": 1,
+        "major": "in",
+        "minor": "in",
+    }
+
+    def strokes(model):
+        fragment = svgchart.scaffold_fragment(
+            model,
+            {"w_pt": 772, "h_pt": 591, "view_box": [0, 0, 772, 591]},
+            patches=patches,
+            render_profile=chartprofile.NATIVE_PROFILE,
+        )["fragment"]
+        return ElementTree.tostring(ElementTree.fromstring(fragment)).count(b"<ns0:use ")
+
+    older = {k: v for k, v in polar.items() if k != "angular_rim"}
+    model = chart["model"]
+    bare = {**model, "axes": [{**model["axes"][0], "polar": older}, *model["axes"][1:]]}
+    # 十二个主刻度、十二个次刻度，每个一笔
+    assert strokes(model) - strokes(bare) == 24
+
+
+def test_next_plot_arrow_heads_are_stroked():
+    source = (FIXTURES / "originlab/arrow.opju").read_bytes()
+    _, chart, _, _ = originchart.import_page(source, ENGINE)
+    series = chart["model"]["series"]
+    # 3500 × 5000（每英寸 70 单位的千分档），头部填充后再用 2 pt 线身笔描边
+    assert series[0]["event_span"]["head_pt"] == pytest.approx([7.2, 10.2857], abs=1e-4)
+    assert series[0]["event_span"]["filled_head"] is True
+
+
 def test_zero_wind_speed_and_an_offset_baseline_match_native_page_units():
     import numpy as np
     from matplotlib import colormaps
@@ -5782,3 +5825,26 @@ def test_axis_break_requires_a_counted_scale_entry():
     assert originaxisstyle._scale_breaks(prefix + b"\2" + auto + entry)
     assert not originaxisstyle._scale_breaks(formula + b"\0\xfe\x7f" + auto)
     assert not originaxisstyle._scale_breaks(simple + b"\1\1\0" + auto)
+
+
+def test_grouped_solid_scatter_is_sized_by_shape_without_an_extra_outline():
+    source = (FIXTURES / "origin104/default-groups.opju").read_bytes()
+    _, chart, _, _ = originchart.import_page(source, ENGINE, page="GS")
+    series = chart["model"]["series"]
+    assert [sr["kind"] for sr in series] == ["scatter"] * 3
+    # 组员的形状跟随组长，墨迹尺寸与描边仍逐条记录
+    assert "marker" in series[1]["style_sources"]
+    for sr in series:
+        assert sr["style"]["markeredgewidth"] == 0
+        assert next(m for m in sr["marker_geometry"] if m["shape"] == "s")["width"] == 1.02
+
+
+def test_solid_column_top_symbols_are_sized_by_shape_whatever_supplies_their_ink():
+    source = (FIXTURES / "originlab/2Ys_StackColLine.opju").read_bytes()
+    _, chart, _, _ = originchart.import_page(source, ENGINE)
+    tops = [sr for sr in chart["model"]["series"] if "bar_anchor" in sr and sr["kind"] == "line"]
+    assert [sr["style"]["marker"] for sr in tops] == ["s", "o", "^"]
+    for sr in tops:
+        widths = {m["shape"]: m["width"] for m in sr["bar_anchor"]["markers"]}
+        assert [widths[shape] for shape in "so^"] == [1.02, 1.16, 1.36]
+        assert "stem_profiles" not in sr["bar_anchor"]

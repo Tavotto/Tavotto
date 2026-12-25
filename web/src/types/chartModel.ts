@@ -113,7 +113,7 @@ export interface ChartAxes {
   /** A polar worksheet supplies angles in degrees or ordered categories. Axis limits use radians. */
   polar?:
     | { angle_scale: { period: number; zero_deg: number; clockwise: boolean }; radial_grid?: { step: number; minor_count: number; count?: number }; angular_ticks?: { end: number; step: number; max_intervals: number; count?: number; automatic_step: number; inset_em: number; mark_offset: number; label_background?: string; rim?: { visible: boolean; color: string; linewidth: number; major: 'in' | 'out' | 'inout' | null; minor: 'in' | 'out' | 'inout' | null; minor_count: number; length_scale: number; outside_label_offset: number; minor_ratio: number } } }
-    | { angular_step_deg: number; radial_intervals: number; label_angle_deg: number }
+    | { angular_step_deg: number; radial_intervals: number; label_angle_deg: number; angular_rim?: { color: string; linewidth: number; length: number; minor_count: number; major: 'in' | 'out' | 'inout' | null; minor: 'in' | 'out' | 'inout' | null } }
     | { bar_inner_ratio: number }
     | { sector_column: string; rim_color: string }
     | { spoke_column: string; radial_step: number; label_angle_deg: number; rulers?: { length_scale: number; unit_pt: number; inward: number; outward: number; x_offset_em: [number, number]; y_offset_em: [number, number] } }
@@ -1435,6 +1435,13 @@ export function validateChartModel(model: unknown): ChartVerdict {
         || !isFiniteNumber(p.angular_step_deg) || p.angular_step_deg < 1 || p.angular_step_deg > 360
         || !isFiniteNumber(p.radial_intervals) || !Number.isInteger(p.radial_intervals) || p.radial_intervals < 1 || p.radial_intervals > 100
         || lo !== 0 || hi <= 0) return invalid()
+      else if ('angular_rim' in p) {
+        const rim = p.angular_rim as Record<string, unknown> | null
+        if (!keysAllowed(rim, contract.INTERVAL_RIM_KEYS) || !isRgb(rim.color)
+          || [rim.linewidth, rim.length].some(v => !isFiniteNumber(v) || v < 0 || v > 100)
+          || !isFiniteNumber(rim.minor_count) || !Number.isInteger(rim.minor_count) || rim.minor_count < 0 || rim.minor_count > 255
+          || [rim.major, rim.minor].some(v => v !== null && v !== 'in' && v !== 'out' && v !== 'inout')) return invalid()
+      }
     }
     if ('y_category_column' in ax && (ax.yscale !== 'linear'
       || typeof ax.y_category_column !== 'string')) return invalid()
@@ -1925,7 +1932,9 @@ export function validateChartModel(model: unknown): ChartVerdict {
       if ((sr.kind !== 'scatter' && sr.kind !== 'line') || !keysAllowed(sr, 'event_span' in sr ? contract.EVENT_SERIES_KEYS : contract.MARKER_GEOMETRY_SERIES_KEYS) || !validMarkers(geometry, true)) return invalid()
       const shapes = new Set(geometry.map(m => m.shape))
       const style = sr.style as ChartSeries['style'] | undefined
-      if (!style || typeof style.marker !== 'string' || !shapes.has(style.marker) || shapes.size !== geometry.length) return invalid()
+      // 组内成员的形状可以跟随组长，此时自己的样式里没有 marker
+      const linked = 'marker' in ((sr.style_sources as object | undefined) ?? {}) && style?.marker === undefined
+      if ((!linked && (!style || typeof style.marker !== 'string' || !shapes.has(style.marker))) || shapes.size !== geometry.length) return invalid()
     }
     if ('y_offset' in sr && (sr.kind !== 'line' || !isFiniteNumber(sr.y_offset))) return invalid()
     if ('band_gradient' in sr) {
