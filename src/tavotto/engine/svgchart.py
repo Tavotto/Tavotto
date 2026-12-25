@@ -45,7 +45,7 @@ def _apply_source_text_defaults(model):
         matplotlib.rcParams["axes.unicode_minus"] = False
 
 
-def _tick_clearances(model, configs, axes, label_tables):
+def _tick_clearances(model, configs, axes, label_tables, row_tables):
     """按刻度臂长摆文字的坐标轴；模型带 ``tick_label_arms`` 时覆盖所有直角坐标轴。"""
     arms = model.get("tick_label_arms")
     result = []
@@ -61,6 +61,8 @@ def _tick_clearances(model, configs, axes, label_tables):
                 # 表格标签和日期行有自己的排法；写死的间距照旧。
                 and not (dim == "x" and ("date_tick_unit_pt" in cfg or axes[key] in label_tables))
                 and (pad is None or isinstance(pad, dict))
+                # 按行排的类目标签有自己的位置。
+                and not (dim == "y" and axes[key] in row_tables)
             ):
                 source = dict(arms, anchor="source")
                 result.append((axis, source))
@@ -2516,7 +2518,9 @@ def _scaffold_fragment(
                 for key, cfg in configs.items()
                 if (policy := cfg.get("left_ylabel_layout") or cfg.get("right_ylabel_layout"))
             },
-            tick_clearances=_tick_clearances(model, configs, axes, label_tables),
+            tick_clearances=_tick_clearances(
+                model, configs, axes, label_tables, {axes[key] for key in grouped_row_ticks}
+            ),
             date_tick_units=[
                 (axes[key].xaxis, cfg["date_tick_unit_pt"])
                 for key, cfg in configs.items()

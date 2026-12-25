@@ -627,13 +627,15 @@ def _title_arm_clearance(tick, line, policy):
     return _arm_clearance(tick, line, policy)
 
 
-def _source_clearance(tick, clearance):
-    # 只看保存的刻度朝向：刻度隐藏时来源程序仍按它留位。
+def _source_clearance(tick, clearance, spine):
+    # 轴线在而没画刻度，按朝内留位；整条轴隐藏时仍按存着的朝向。
     from tavotto.engine.chartmodel import tick_mark_arms
 
     direction = tick.get_tickdir()
     arm = tick.tick1line.get_markersize() / tick_mark_arms(direction)
-    return arm * clearance["inward" if direction == "in" else "outward"]
+    drawn = tick.tick1line.get_visible() or tick.tick2line.get_visible()
+    inward = direction == "in" or (not drawn and spine is not None and spine.get_visible())
+    return arm * clearance["inward" if inward else "outward"]
 
 
 def _anchor_source_ticks(axis, clearance):
@@ -644,7 +646,8 @@ def _anchor_source_ticks(axis, clearance):
     axis.get_minorticklabels()
     ax = axis.axes
     major = axis.get_major_ticks(1)[0]
-    gap = _source_clearance(major, clearance)
+    near = "bottom" if axis.axis_name == "x" else "left"
+    gap = _source_clearance(major, clearance, ax.spines.get(near))  # 子轴没有这条边
     # 对数轴的次刻度也会标数字，按主刻度留同样的距离。
     ticks = [*axis.get_major_ticks(), *axis.get_minor_ticks()]
     if axis.axis_name == "x":
