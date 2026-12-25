@@ -335,3 +335,56 @@ def test_bold_then_not_bold_returns_the_original_bytes(native):
     bold, size = origintext.edited(native, 20, {"weight": "bold"})
     assert bold != native
     assert origintext.edited(bold, size, {"weight": "normal"}) == (native, size)
+
+
+def _reopen(client, saved, page="Paren"):
+    copy = read_origin_copy(saved.get_json())
+    response = client.post(f"/api/assets/import?name=again.opju&page={page}", data=copy)
+    assert response.status_code == 201, response.get_json()
+    return copy, response.get_json()["imported_chart"]
+
+
+@pytest.mark.parametrize(
+    "typed", [r"mass \b(before) x", r"\ad(x) kept", r"\f:Nope Face(z) y", r"\i(a) \b(b)"]
+)
+@pytest.mark.parametrize(
+    "gid", ["fig.texts_0", "axes_0.xlabel", "axes_0.ylabel", "axes_0.legend.texts_0"]
+)
+def test_a_copy_with_typed_commands_always_reopens(project, gid, typed):
+    client = project[0]
+    file, opened, *_ = _note(client, "Paren", "1 first)")
+    patches = [e for e in opened["overrides"] if (e["gid"], e["prop"]) != (gid, "text")]
+    patches.append({"gid": gid, "prop": "text", "value": typed})
+    hot = _render(client, opened["chart"], patches, file=file)
+    saved = post_origin_copy(
+        client, file, opened, chart=opened["chart"], patches=patches, render=hot
+    )
+    assert saved.status_code == 201, saved.get_json()
+    _reopen(client, saved)
+
+
+def test_an_unreadable_command_opens_as_its_words_and_stays_in_the_file(project):
+    client = project[0]
+    file, opened, gid, _ = _note(client, "Paren", "1 first)")
+    patches = [e for e in opened["overrides"] if (e["gid"], e["prop"]) != (gid, "text")]
+    patches.append({"gid": gid, "prop": "text", "value": r"\ad(x) \i(kept)"})
+    hot = _render(client, opened["chart"], patches, file=file)
+    saved = post_origin_copy(
+        client, file, opened, chart=opened["chart"], patches=patches, render=hot
+    )
+    assert saved.status_code == 201, saved.get_json()
+    copy, again = _reopen(client, saved)
+    shown = {e["gid"]: e["value"] for e in again["overrides"] if e["prop"] == "text"}
+    assert shown[gid] == "x kept"
+    assert "text_appearance" in again["chart"]["notices"]
+    assert rb"\ad(x) \i(kept)" in copy
+
+
+def test_line_spacing_that_cannot_be_worked_out_is_ordinary(monkeypatch):
+    def unknown(source):
+        raise OriginFormatError("Unresolved line positions around stacked scripts")
+
+    monkeypatch.setattr(origintext, "line_scripts", unknown)
+    _, chart, _, notices = originchart.import_page(MARKUP.read_bytes(), ENGINE, page="Italic")
+    assert "text_appearance" in notices
+    assert all(item["runs"]["pitch"] == pytest.approx([1.233]) for item in chart["model"]["texts"])

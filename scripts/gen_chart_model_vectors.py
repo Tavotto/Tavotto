@@ -3897,6 +3897,24 @@ def _annotations_cases(good, binding, upper_ticks):
     ):
         note = dict(annotated["texts"][0], text=fallback, caption_parts=parts)
         yield case(f"worksheet-page-caption-{name}", dict(annotated, texts=[note]), verdict, linked)
+    bold = {"text": "a", "weight": "bold", "scale": 1.5}
+    good = {"lines": [[bold], []], "follow": True, "color": "#000000", "pitch": [1.233]}
+    for name, runs, verdict in (
+        ("valid", good, "ok"),
+        ("not-an-object", [], "chart_model_invalid"),
+        ("unknown-key", dict(good, extra=1), "chart_model_invalid"),
+        ("zero-pitch", dict(good, pitch=[0]), "chart_model_invalid"),
+        ("no-follow", {k: v for k, v in good.items() if k != "follow"}, "chart_model_invalid"),
+        ("named-ink", dict(good, color="red"), "chart_model_invalid"),
+        ("flat-lines", dict(good, lines=[bold]), "chart_model_invalid"),
+        ("textless-run", dict(good, lines=[[{}]]), "chart_model_invalid"),
+        ("light-run", dict(good, lines=[[dict(bold, weight="light")]]), "chart_model_invalid"),
+        ("unknown-run-key", dict(good, lines=[[dict(bold, size=2)]]), "chart_model_invalid"),
+        ("empty-font", dict(good, lines=[[dict(bold, family="")]]), "chart_model_invalid"),
+        ("negative-scale", dict(good, lines=[[dict(bold, scale=-1)]]), "chart_model_invalid"),
+    ):
+        note = dict(annotated["texts"][0], runs=runs)
+        yield case(f"page-text-runs-{name}", dict(annotated, texts=[note]), verdict, linked)
     top_policy = dict(text="note", fontfamily="Arial", inward=1.6, outward=2.2)
     for name, axis_fields, text_fields, verdict in (
         ("valid", dict(secondary_ticks=upper_ticks, top_xlabel_layout=top_policy), {}, "ok"),

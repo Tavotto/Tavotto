@@ -2381,21 +2381,28 @@ def _read_layer(
         note = gid.startswith("fig.texts_")
         preview = note and origintext.scripted_caption(native)
         preview = preview or origintext.inline_caption(native, len(curves))
+        source = native
         if not preview:
-            if note and origintext.has_commands(native):
-                raise OriginFormatError("Unresolved inline text commands")
             diagnostics.append("text_appearance")
-            return None
-        runs = origintext.inline_runs(native, len(curves), scripted=note)
+            if not (note and origintext.has_commands(native)):
+                return None
+            # A note opens with the words of the commands it cannot read, never
+            # with the commands. The native string stays as saved.
+            source = origintext.readable(native, len(curves))
+            preview = origintext.inline_caption(source, len(curves))
+            preview = origintext.Label(
+                preview.text if preview else source.replace("\r\n", "\n"),
+                (0, len(native.encode())),
+                preview.style if preview else {},
+                preview.percentages if preview else (),
+            )
+        runs = origintext.inline_runs(source, len(curves), scripted=note)
         if runs and "\n".join("".join(r["text"] for r in line) for line in runs[0]) != preview.text:
             runs = None
-        mixed = origintext.has_styles(native) and (
+        mixed = origintext.has_styles(source) and (
             runs is None or origintext.needs_runs(runs[0], preview.style)
         )
-        if mixed and note:
-            # A style that differs between runs of a note is drawn run by run, or not at all.
-            if runs is None:
-                raise OriginFormatError("Unresolved mixed text formatting")
+        if mixed and note and runs:
             text_runs[gid] = dict(lines=runs[0], follow=all(len(line) <= 1 for line in runs[0]))
         elif mixed or runs is None:
             # Titles are not drawn run by run; the notice says the styles are incomplete.
@@ -2420,8 +2427,6 @@ def _read_layer(
                     except OriginFormatError:
                         pass  # The label already reports partial formatting.
                 return origintext.Label(native, preview.span, preview.style, ())
-            if gid.startswith("fig.texts_") and origintext.has_commands(native):
-                raise OriginFormatError("Unresolved inline text commands")
             return origintext.Label(native, (0, len(native.encode())), {}, ())
 
     layer_title_anchor = anchors_by_name.get("_TITLE")
@@ -7487,8 +7492,13 @@ def _read_layer(
                 )
                 runs.setdefault("follow", True)
                 face = style.get("fontfamily")
-                scripts = origintext.line_scripts(source)
-                runs["pitch"] = origintext.line_pitch(runs["lines"], 1, face, scripts)
+                try:
+                    scripts = origintext.line_scripts(source)
+                    runs["pitch"] = origintext.line_pitch(runs["lines"], 1, face, scripts)
+                except OriginFormatError:
+                    diagnostics.append("text_appearance")
+                    scripts = ()  # Ordinary line spacing.
+                    runs["pitch"] = origintext.line_pitch(runs["lines"], 1, face)
                 drop = origintext.last_baseline(
                     runs["lines"], height, face, scripts=scripts, size=size
                 )

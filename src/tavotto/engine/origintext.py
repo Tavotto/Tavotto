@@ -390,15 +390,17 @@ def inline_caption(text, plots, script=None):
 
 
 # Legend samples (\l) and code points (\(40)) are not text formatting.
-_COMMAND = re.compile(r"\\(?!l\()[^()\\\s]+\(")
+_SHELL = re.compile(r"\\(?:f:[^()\\]+|(?!l\()[^()\\\s]+)\(")
 
 
 # Line advance on an Origin 2027 page, in ems: the descent of the line above and
 # the ascent plus leading of the line below, measured on its 300 dpi exports.
 # The third figure is the height one line takes in the saved text box.
-_LINE_EMS = {"Courier New": (0.300, 0.986, 1.222)}
+# The default page font and the named faces differ; each was read off its own exports.
+_LINE_EMS = {"Courier New": (0.300, 0.986, 1.222), "Arial": (0.212, 1.021, 1.053)}
 _PAGE_LINE_EMS = (0.141, 0.966, 1.053)
 _FIRST_BASELINE_EM = 0.85
+_FACE_FIRST_BASELINE_EM = 0.93  # The named faces above.
 
 
 def _line_rows(lines, family):
@@ -425,8 +427,8 @@ def line_pitch(lines, size, family=None, scripts=()):
     """Baseline distances of the lines, in the unit of ``size``."""
     rows = [(size * scale, ems) for scale, ems in _line_rows(lines, family)]
     marks = list(scripts) or [(False, False)] * len(rows)
-    # The script offsets were measured with the default font only.
-    if len(marks) != len(rows) or (family in _LINE_EMS and any(map(any, marks))):
+    # The script offsets were not measured with the monospaced face.
+    if len(marks) != len(rows) or (family == "Courier New" and any(map(any, marks))):
         raise OriginFormatError("Unresolved line positions around a text script")
     return [
         upper * (upper_ems[0] + _SUBSCRIPT_EM * marks[i][1])
@@ -448,13 +450,41 @@ def last_baseline(lines, height, family=None, *, scripts=(), size=0):
     if any(map(any, scripts)):
         em = size
         raised = _SUPERSCRIPT_EM * scripts[0][0]
-    return em * rows[0][0] * (_FIRST_BASELINE_EM + raised) + sum(
-        line_pitch(lines, em, family, scripts)
-    )
+    first = _FACE_FIRST_BASELINE_EM if family in _LINE_EMS else _FIRST_BASELINE_EM
+    return em * rows[0][0] * (first + raised) + sum(line_pitch(lines, em, family, scripts))
 
 
 def has_commands(text):
-    return _COMMAND.search(text) is not None
+    return _SHELL.search(text) is not None
+
+
+def _unwrap(text, match):
+    """Drop one command and its closing parenthesis, keeping what it encloses."""
+    depth, pos = 0, match.end()
+    while pos < len(text):
+        if text.startswith(("\\(40)", "\\(41)"), pos):
+            pos += 5
+            continue
+        if text[pos] == ")" and not depth:
+            return text[: match.start()] + text[match.end() : pos] + text[pos + 1 :]
+        depth += (text[pos] == "(") - (text[pos] == ")")
+        pos += 1
+    return text[: match.start()] + text[match.end() :]
+
+
+def readable(text, plots):
+    """``text`` without the commands the preview cannot read; their words stay."""
+    pos = 0
+    while match := _SHELL.search(text, pos):
+        sample = match[0] + ("1,2)" if match[0] == "\\=(" else "x)")
+        if inline_caption(sample, plots) is None:
+            text = _unwrap(text, match)
+        else:
+            pos = match.end()
+    if inline_caption(text, plots) is None:
+        while match := _SHELL.search(text):
+            text = _unwrap(text, match)
+    return text
 
 
 def has_styles(text):
