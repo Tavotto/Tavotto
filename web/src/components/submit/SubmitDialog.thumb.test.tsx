@@ -8,7 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { useDocumentStore } from '@/store/documentStore'
-import { openSubmitDialog } from '@/store/submissionCheckActions'
+import { openSubmitDialog, useSubmitStore } from '@/store/submissionCheckActions'
 import { emptyProject, type PanelObject } from '@/types/document'
 import { SubmitDialog } from './SubmitDialog'
 
@@ -62,4 +62,30 @@ it('存档预览的图：缩略图取存档（figure-preview），不拿 runtime
   const href = document.querySelector('[data-submit-figure] [data-thumb-panel]')?.getAttribute('href') ?? ''
   expect(href).toBe('blob:saved-thumb')
   expect(href).not.toContain('/api/')
+})
+
+it('最大高度真超过时写明「超过上限」；含图注、判不了的同样待确认，但不写这一行', async () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}))
+  const cap = (id: string, value: number, over: boolean) => ({
+    id, aliases: [], check: 'height_max', relation: 'lte', value, unit: 'mm', strength: 'must', stage: 'any',
+    source_state: 'preflight', conditions: {}, state: 'confirm',
+    origin: { catalog: 'v2', path: 'x', quote: 'q', link: 'https://example.invalid', retrieved: '2026-12-25' },
+    per_canvas: [{ canvas: 'c1', state: 'confirm', ...(over ? { over: true } : {}) }],
+  })
+  openSubmitDialog()
+  useSubmitStore.setState({
+    phase: 'result',
+    journal: { id: 'j', label: 'J' },
+    requirements: [cap('over', 50, true), cap('caption', 225, false)],
+  } as never)
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+  await act(async () => {
+    root!.render(<TooltipProvider><SubmitDialog /></TooltipProvider>)
+  })
+  expect(document.querySelector('[data-submit-req="over"]')?.textContent).toContain('超过上限')
+  const caption = document.querySelector('[data-submit-req="caption"]')
+  expect(caption).not.toBeNull()
+  expect(caption?.textContent).not.toContain('超过上限')
 })

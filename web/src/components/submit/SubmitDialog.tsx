@@ -349,7 +349,7 @@ function ReqRow({
         {(() => {
           // 「对着原文看一眼」逐行重复没信息量：没判过、没处理、也没有逐图说法时不写这一行
           const line = rowResult(r, done, figNo)
-          return !done && r.state === 'confirm' && line === rowResult(r, undefined) && !target ? null : (
+          return !done && r.state === 'confirm' && line === rowResult(r, undefined) && !target && !r.per_canvas.some((pc) => pc.over) ? null : (
             <span className="text-xs text-ink-3">{line}</span>
           )
         })()}
