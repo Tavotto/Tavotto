@@ -4558,6 +4558,28 @@ def _plane_bar_cases(binding, bars):
         invalid = copy.deepcopy(categorical_solids)
         invalid["axes"][0]["depth_projection"]["camera"]["back_planes"] = faces
         yield case("invalid-backplanes-" + name, invalid, "chart_model_invalid")
+    walled = copy.deepcopy(categorical_solids)
+    del walled["axes"][0]["depth_projection"]["camera"]["back_planes"]
+    walled["axes"][0]["depth_projection"]["camera"]["side_wall"] = True
+    yield case("side-wall", walled, "ok", binding)
+    hidden = copy.deepcopy(walled)
+    hidden["axes"][0]["depth_projection"]["camera"]["side_wall"] = False
+    yield case("invalid-side-wall-value", hidden, "chart_model_invalid")
+    both = copy.deepcopy(categorical_solids)
+    both["axes"][0]["depth_projection"]["camera"]["side_wall"] = True
+    yield case("invalid-side-wall-with-backplanes", both, "chart_model_invalid")
+    for name, index, shading in (
+        ("sphere-markers", 0, "sphere"),
+        ("invalid-marker-shading-value", 0, "cube"),
+        ("invalid-marker-shading-kind", None, "sphere"),
+    ):
+        shaded = base_model()
+        if index is None:
+            shaded["series"][0].update(kind="bar", style={"marker_shading": shading})
+        else:
+            shaded["series"][0]["style"]["marker_shading"] = shading
+        verdict = "ok" if name == "sphere-markers" else "chart_model_invalid"
+        yield case(name, shaded, verdict, binding if verdict == "ok" else None)
     wrong = copy.deepcopy(connected)
     wrong["series"][2]["bar_anchor"]["series"] = "missing"
     yield case("column-tips-missing-anchor", wrong, "chart_model_invalid")

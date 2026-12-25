@@ -480,11 +480,11 @@ def add_horizontal(raw, curves, locations, stop, settings, data, use, add, remem
     return {"column": "group_positions", "include_min": False, "unlabelled_step": 1.0}
 
 
-def require_drawn_outliers(series, columns):
-    """Refuse a box that leaves observations beyond its whiskers undrawn.
+def outliers_missing(series, columns):
+    """Whether a box leaves observations beyond its whiskers undrawn.
 
-    A renderer that does not know a layout's outlier settings must not show the
-    box without them, so this looks at what was built rather than at settings.
+    A layout whose outlier settings are not read still has to say so, so this
+    looks at what was built rather than at settings.
     """
     boxes = {}
     for item in series:
@@ -504,4 +504,5 @@ def require_drawn_outliers(series, columns):
             isinstance(v, (int, float)) and (v < low - slack or v > high + slack)
             for v in columns[sample]
         ):
-            raise OriginFormatError("Box outliers are not drawn")
+            return True
+    return False

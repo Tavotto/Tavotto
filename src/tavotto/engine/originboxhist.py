@@ -19,7 +19,7 @@ def add_layer(
     *,
     check_bins,
     styled_labels,
-    strict,
+    notes,
 ):
     if len(curves) != 1:
         raise opju.OriginFormatError("Unresolved placement of multiple marginal histograms")
@@ -120,8 +120,8 @@ def add_layer(
         raise opju.OriginFormatError("Unresolved marginal box label font")
     ink = opju.color(header, 134)
     # 8 is bold and 32 the white backing that interrupts the guide behind a label.
-    if strict and header[131] & ~40:
-        raise opju.OriginFormatError("Unresolved marginal box label style")
+    if header[131] & ~40 and "text_appearance" not in notes:
+        notes.append("text_appearance")
     appearance = {"ha": "left", "fontfamily": family or origintext.INHERITED_FAMILY}
     if styled_labels and header[131] & 8:
         appearance["weight"] = "bold"

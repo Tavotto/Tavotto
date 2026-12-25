@@ -35,7 +35,7 @@ def _stored_components(result):
 
 
 def add_layer(
-    raw, curves, locations, stop, cfg, data, use, add, remember, layout, *, density, fill
+    raw, curves, locations, stop, cfg, data, use, add, remember, layout, *, density, fill, notes
 ):
     slots, _ = origingroupstyle._group_slots_with_mode(
         raw,
@@ -76,14 +76,13 @@ def add_layer(
             height = 0.38 * struct.unpack_from("<d", cfg, 288)[0]
             if not all(math.isfinite(v) and v > 0 for v in (factor, height)):
                 raise opju.OriginFormatError("Invalid density scale")
-            # The automatic fill follows the group's line colour. Other fill
-            # settings have no drawn example, so they are not guessed.
             # A filled density takes its group's fill increment. Other fill
-            # settings have no drawn example, so they are not guessed.
-            if fill and header[194:198] != b"\x17\0\0\0":
-                raise opju.OriginFormatError("Unsupported density fill")
+            # settings have no drawn example, so they are left unfilled.
+            filled = fill and header[194:198] == b"\x17\0\0\0"
+            if fill and not filled and "drawing_overlay" not in notes:
+                notes.append("drawing_overlay")
             ink, slot = slots[n, "linecolor"]
-            face, face_slot = slots[n, "facecolor"] if fill else ("none", None)
+            face, face_slot = slots[n, "facecolor"] if filled else ("none", None)
             style.update(edgecolor=ink, facecolor=face)
             add(
                 sid,
@@ -101,7 +100,7 @@ def add_layer(
                 **inherited,
             )
             remember("series:" + sid, "edgecolor", record, (362, slot), "group_color")
-            if fill:
+            if filled:
                 remember("series:" + sid, "facecolor", record, (222, face_slot), "group_color")
             remember("series:" + sid, "linewidth", leader, 21, "shared_points")
             continue

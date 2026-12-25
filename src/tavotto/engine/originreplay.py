@@ -103,8 +103,6 @@ class ReadOptions(_Standalone):
     native_box_labels: bool = True
     native_report_outliers: bool = True
     native_shaded_symbols: bool = True
-    # Off only while replaying a chart that today's reader would not open.
-    new_refusals: bool = True
     # None for a fresh import. A replay names the axes its archived chart split
     # into two tick groups, and adds no refusal: that chart opened already.
     saved_split_ticks: frozenset[str] | None = None
@@ -185,7 +183,7 @@ def drawing_options(displayed, today):
     """
     old = _archived_features(displayed)
     new = _archived_features(today) if today else dict.fromkeys(old, True)
-    return dict({k: old[k] or not new[k] for k in old}, new_refusals=today is not None)
+    return {k: old[k] or not new[k] for k in old}
 
 
 def annotation_options(model):

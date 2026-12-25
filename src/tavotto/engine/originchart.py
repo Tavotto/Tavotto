@@ -4308,7 +4308,7 @@ def _read_layer(
             read_colorbar,
             bind_color_scale,
             remember,
-            strict=reader.new_refusals,
+            notes=diagnostics,
         )
         row_labels.extend(
             originnetwork.captions(names, x, y, fontsize, len(data[names]), radius, plot[0])
@@ -4536,7 +4536,7 @@ def _read_layer(
             layout if fields is not None else None,
             check_bins=originbox.bin_check(raw, headers, stop),
             styled_labels=reader.native_box_labels,
-            strict=reader.new_refusals,
+            notes=diagnostics,
         )
         if cartesian is None:
             raise OriginFormatError("Unresolved marginal reference-line layer")
@@ -4567,6 +4567,7 @@ def _read_layer(
             remember,
             layout if fields is not None else None,
             density=box_kind == "density",
+            notes=diagnostics,
             fill=reader.native_density_fill,
         )
         ax.setdefault("tick_columns", {})["y"] = dict(
@@ -7672,8 +7673,12 @@ def _read_layer(
             if key in samples and first == 0 and last in (0, records[key].used):
                 layout.setdefault("sample_ranges", {}).setdefault(key, []).append((span, last))
 
-    if reader.new_refusals and reader.native_report_outliers:
-        originbox.require_drawn_outliers(series, data)
+    if (
+        reader.native_report_outliers
+        and originbox.outliers_missing(series, data)
+        and "drawing_overlay" not in diagnostics
+    ):
+        diagnostics.append("drawing_overlay")
 
     if mean_samples:
         ax["mean_markers"] = dict(samples=mean_samples, **mean_style)

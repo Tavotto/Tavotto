@@ -947,6 +947,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
             || !keysAllowed(camera.back_planes, contract.CAMERA_BACKPLANES_KEYS) || !Object.keys(camera.back_planes).length
             || Object.values(camera.back_planes).some(ink => typeof ink !== 'string' || (ink !== 'none' && !/^#[a-fA-F0-9]{8}$/.test(ink)))))
           || ('floor_plane' in camera && camera.floor_plane !== 'xy')
+          || ('side_wall' in camera && (camera.side_wall !== true || 'back_planes' in camera))
           || ('light' in camera && (!keysAllowed(camera.light, contract.DIRECTIONAL_LIGHT_KEYS) || !vector(camera.light.direction, 3) || camera.light.direction.some(v => Math.abs(v) > 1) || Math.abs(Math.hypot(...camera.light.direction) - 1) > 1e-6 || !vector(camera.light.rgb, 3) || camera.light.rgb.some(v => v < 0 || v > 1)))
           || ('clip_margin' in camera && (!('clip_volume' in camera) || !isFiniteNumber(camera.clip_margin) || camera.clip_margin < 0))
           || ('z_grid_faces' in camera && (!camera.axis_edges || !Array.isArray(camera.z_grid_faces) || camera.z_grid_faces.some(f => f !== 'xz' && f !== 'yz') || new Set(camera.z_grid_faces).size !== camera.z_grid_faces.length))
@@ -2973,6 +2974,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
         const xs = columns[sr.x as string], ys = columns[sr.y as string]
         if (!xs.length || xs.length !== ys.length || !xs.every(isFiniteNumber) || !ys.every(isFiniteNumber)) return reject('chart_data_invalid')
       }
+      if ('marker_shading' in style && ((sr.kind !== 'line' && sr.kind !== 'scatter') || style.marker_shading !== 'sphere')) return invalid()
       if ('marker_stride' in style && ((sr.kind !== 'line' && sr.kind !== 'scatter') ||
         !isFiniteNumber(style.marker_stride) || !Number.isInteger(style.marker_stride) ||
         style.marker_stride < 1 || style.marker_stride > 65535)) return invalid()
