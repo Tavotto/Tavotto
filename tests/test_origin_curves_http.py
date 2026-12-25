@@ -12,6 +12,7 @@ from functools import partial
 from pathlib import Path
 
 import pytest
+from originboxmean import mean_hidden
 
 from support.origin_http import (
     import_origin_page,
@@ -2292,7 +2293,7 @@ def test_paired_observations_keep_each_ordinate_through_native_copy(project):
 def test_measurement_profiles_bind_rows_and_roundtrip_native_pens(project):
 
     client, _ = project
-    raw = (Path(__file__).parent / "fixtures/origin/originlab/Schoeller.opju").read_bytes()
+    raw = mean_hidden("Schoeller")
 
     def upload(name, blob):
         return import_origin_page(client, f"{name}.opju", blob)
@@ -2350,7 +2351,7 @@ def test_measurement_profiles_bind_rows_and_roundtrip_native_pens(project):
 def test_repeated_well_name_has_two_disconnected_profiles_and_one_legend_key(project):
     from tavotto.engine import origincategories, originchart, originwrite
 
-    raw = (Path(__file__).parent / "fixtures/origin/originlab/Schoeller.opju").read_bytes()
+    raw = mean_hidden("Schoeller")
     _, _, records, _ = originchart.select_page(raw, None)
     changed = originwrite._assemble(
         raw, origincategories.rewrite(raw, records["Book1_A"], {4: "TBA-30"})

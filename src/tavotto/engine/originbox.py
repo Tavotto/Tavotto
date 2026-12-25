@@ -23,7 +23,9 @@ def is_profile_layer(config):
         and len(config) >= 356
         and config[:16] == bytes.fromhex("07070109090303030303011202060200")
         and config[64:68] == bytes.fromhex("02284000")
-        and config[352:356] in (bytes.fromhex("1f120300"), bytes.fromhex("00120300"))
+        # 1b is 1f without the mean; Origin 2027 draws it like 00.
+        and config[352:356]
+        in (bytes.fromhex("1f120300"), bytes.fromhex("1b120300"), bytes.fromhex("00120300"))
     )
 
 

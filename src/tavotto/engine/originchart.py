@@ -1959,6 +1959,11 @@ def _read_layer(
         )
     elif not exchange_axes and plot_type == 206:
         vertical_box, box_kind = originbox.check_layer(raw, headers, stop, spans=box_spans)
+    # Bit 4 of this toggle byte shows the mean. Beside other bits it draws marks
+    # that are not read yet; an I-shape box ignores the bit.
+    settings = horizontal_settings if exchange_axes else vertical_box
+    if settings is not None and box_kind != "i_shape" and settings[352] & 4 and settings[352] != 4:
+        raise OriginFormatError("Box mean markers are not drawn")
     marginal_histogram = box_kind == "marginal_histogram"
     horizontal_quartiles = box_kind == "horizontal_quartiles"
     distribution_box = box_kind in ("box", "density")
