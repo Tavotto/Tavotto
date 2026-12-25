@@ -3672,6 +3672,30 @@ def _legend_cases(good, binding):
         ),
         legend_case("valid-legend-follow-custom", base_model(), [legend_item(follow_custom)], "ok"),
         legend_case(
+            "valid-legend-colormap-ramp",
+            _heatmap_model(),
+            [legend_item([dict(index=0, label="a", series="s1", sample="colormap")])],
+            "ok",
+        ),
+        legend_case(
+            "legend-colormap-without-series",
+            good,
+            [legend_item([dict(index=0, label="a", sample="colormap")])],
+            "binding:chart_model_invalid",
+        ),
+        legend_case(
+            "legend-colormap-on-line-series",
+            good,
+            [legend_item([dict(index=0, label="a", series="s1", sample="colormap")])],
+            "binding:chart_model_invalid",
+        ),
+        legend_case(
+            "valid-legend-stacked-columns",
+            good,
+            [legend_item(follow_custom, column_layout="stacked")],
+            "ok",
+        ),
+        legend_case(
             "invalid-legend-frame-paint-order",
             good,
             [legend_item(follow_custom, frame_over_keys=1)],
