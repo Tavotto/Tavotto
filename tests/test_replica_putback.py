@@ -5,17 +5,23 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import threading
 import time
+import unicodedata
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from tavotto.engine import (
     atomicio,
+    execspec,
     pool,
     projectreplica as pr,
     replicaputback as rp,
     workerd_client,
     writejournal,
+    writetripwire,
 )
 from test_worker_overlay import WORKER_PY, needs_worker
 
@@ -583,3 +589,247 @@ def test_a_rerun_forgets_what_the_first_attempt_wrote(proj, live, tmp_path):
         w.shutdown()
     assert got(proj, "fit.csv") == "second"
     assert not (proj / "only_first.csv").exists() and "only_first" not in journal
+
+
+def _listing(root):
+    """真实的目录项名字与内容：不分大小写的盘上，拿旧名去问 `exists` 也会说有。"""
+    return {
+        p.relative_to(root).as_posix(): p.read_text(encoding="utf-8")
+        for p in root.rglob("*")
+        if p.is_file() and not p.is_symlink()
+    }
+
+
+NFD, NFC = unicodedata.normalize("NFD", "é.csv"), unicodedata.normalize("NFC", "é.csv")
+
+
+@pytest.mark.parametrize("rewrite", [False, True])
+@pytest.mark.parametrize(
+    "old, new", [("old.csv", "Old.csv"), ("Out/a.csv", "out/a.csv"), (NFD, NFC)]
+)
+def test_a_rename_that_only_changes_case_never_loses_the_file(proj, old, new, rewrite):
+    """不分大小写的盘（macOS、Windows 默认）上新旧名是同一个文件：把「旧名没了」当成删除，会删掉刚放好的那份。"""
+    put(proj, old, "O")
+
+    def script(root):
+        top_old, top_new = Path(old).parts[0], Path(new).parts[0]
+        os.rename(root / top_old, root / top_new)
+        if rewrite:
+            put(root, new, "UPDATED")
+
+    _, report = run(proj, script, native=True)
+    names = _listing(proj)
+    assert names[new] == ("UPDATED" if rewrite else "O"), names
+    assert old not in names and not report.kept_aside
+    assert not any("_script" in n for n in names)
+
+
+def test_an_edit_made_during_a_case_only_rename_is_kept(proj):
+    _, report = run(
+        proj,
+        lambda r: os.rename(r / "old.csv", r / "Old.csv"),
+        lambda p: put(p, "old.csv", "USER"),
+        native=True,
+    )
+    assert "USER" in _listing(proj).values(), report
+
+
+def test_safe_rewrites_after_a_case_only_rename_update_the_same_file(proj):
+    if not (proj / "OLD.CSV").exists():
+        pytest.skip("这块盘区分大小写")
+
+    def script(root):
+        os.rename(root / "old.csv", root / "Old.csv")
+        put(root, "Old.csv", "UPDATED")
+
+    rows = [["r", "old.csv", "Old.csv"], ["w", "Old.csv", True]]
+    _, report = run(proj, script, rows=rows)
+    assert got(proj, "old.csv") == "UPDATED" and not report.kept_aside
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_a_folder_where_the_user_has_a_file_does_not_hang(proj, native):
+    """用户建了个叫 results 的文件，脚本往 results/ 里写：两份都留着，也不能一直重试。"""
+    done = []
+    worker = threading.Thread(
+        target=lambda: done.append(
+            run(
+                proj,
+                lambda r: put(r, "results/x.csv", "S"),
+                lambda p: put(p, "results", "USER"),
+                native=native,
+            )[1]
+        ),
+        daemon=True,
+    )
+    worker.start()
+    worker.join(20)
+    assert done, "放回没有结束"
+    assert got(proj, "results") == "USER" and got(proj, "results_script/x.csv") == "S"
+    assert done[0].kept_aside == [("results/x.csv", "results_script/x.csv")]
+
+
+def test_native_swaps_between_a_file_and_a_folder(proj, tmp_path):
+    put(proj, "was_file", "O")
+    put(proj, "was_dir/a.csv", "O")
+
+    def script(root):
+        (root / "was_file").unlink()
+        put(root, "was_file/x.csv", "S")
+        shutil.rmtree(root / "was_dir")
+        put(root, "was_dir", "S")
+
+    _, report = run(proj, script, native=True)
+    assert got(proj, "was_file/x.csv") == "S" and got(proj, "was_dir") == "S"
+    assert not report.kept_aside and not report.failed
+
+
+def test_one_folder_that_cannot_be_made_does_not_stop_the_rest(proj, monkeypatch):
+    real = Path.mkdir
+
+    def refuse(self, *a, **kw):
+        if self.name == "no" and self.parent == proj:
+            raise OSError(28, "disk full")
+        return real(self, *a, **kw)
+
+    monkeypatch.setattr(Path, "mkdir", refuse)
+
+    def script(root):
+        put(root, "a_first.csv", "S")
+        os.makedirs(root / "no")
+        put(root, "z_last.csv", "S")
+
+    _, report = run(proj, script, native=True)
+    assert got(proj, "a_first.csv") == "S" and got(proj, "z_last.csv") == "S"
+    assert report.failed == ["no"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows 建符号链接要额外权限")
+def test_replacing_with_a_link_never_deletes_the_original(proj, tmp_path):
+    put(proj, "folder/a.csv", "O")
+    elsewhere = tmp_path / "elsewhere"
+    put(elsewhere, "x.csv", "far")
+
+    def script(root):
+        (root / "old.csv").unlink()
+        (root / "old.csv").symlink_to(elsewhere / "x.csv")
+        shutil.rmtree(root / "folder")
+        (root / "folder").symlink_to(elsewhere, target_is_directory=True)
+
+    _, report = run(proj, script, native=True)
+    assert got(proj, "old.csv") == "O" and got(proj, "folder/a.csv") == "O"
+    assert not report.removed and report.failed == ["folder", "old.csv"]
+
+
+@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="要靠权限造出读不了的文件夹")
+def test_a_folder_the_copy_cannot_list_is_not_a_deletion(proj):
+    put(proj, "locked/a.csv", "O")
+    copies = []
+
+    def script(root):
+        copies.append(root / "locked")
+        os.chmod(root / "locked", 0)
+        put(root, "new.csv", "S")
+
+    try:
+        _, report = run(proj, script, native=True)
+    finally:
+        os.chmod(copies[0], 0o700)
+    assert got(proj, "locked/a.csv") == "O" and got(proj, "new.csv") == "S"
+    assert not report.removed
+
+
+def _session(proj, roots=None):
+    return SimpleNamespace(
+        figures_dir=str(proj),
+        task_kind=None,
+        spec=SimpleNamespace(script_source=None, cwd_mode=execspec.CWD_PROJECT),
+        write_roots=roots,
+        replica=None,
+    )
+
+
+def test_a_verification_replay_never_reaches_the_project_after_a_restart(
+    proj, tmp_path, monkeypatch
+):
+    """写回校验的重放复用了正常运行留下的副本：旧的说明还在，下次启动会把重放的输出当成没放完的结果。"""
+    monkeypatch.setenv(pr.ENV_SWITCH, "1")
+    put(proj, "plot.py", "x = 1")
+    first = _session(proj)
+    pool._open_replica(first)
+    writejournal.begin(first.replica.root)
+    writejournal.stop()
+    pool.settle_replica(first, completed=True)
+    pool.release_replica(first)
+
+    entries = writetripwire.isolate_entries(str(tmp_path / "iso"), [str(proj / "plot.py")])
+    replay = _session(proj, entries)
+    pool._open_replica(replay)
+    assert replay.replica.root == first.replica.root
+    writejournal.begin(replay.replica.root)
+    try:
+        with open(replay.replica.root / "replay.csv", "w", encoding="utf-8") as fh:
+            fh.write("replay")
+    finally:
+        writejournal.stop()
+    pool.release_replica(replay)
+    assert rp.recover(replay.replica.root.parent) is None
+    assert not (proj / "replay.csv").exists()
+
+
+@needs_worker
+def test_a_safe_run_notes_its_process_so_cleanup_waits_for_it(proj, live):
+    """Tavotto 崩溃后脚本可能还在跑：没记下它，下次启动会删掉它正在用的副本。"""
+    put(proj, "run.py", SCRIPT)
+    w = live()
+    try:
+        w.ensure_built()
+        noted = (w.replica.root.parent / pr.CHILD_FILE).read_text(encoding="ascii")
+        assert int(noted) == w.child_pid
+    finally:
+        w.shutdown()
+
+
+def test_a_case_only_rename_that_fails_still_deletes_nothing(proj, monkeypatch):
+    real = os.rename
+
+    def refuse(src, dst, **kw):
+        if str(proj) in str(src):
+            raise PermissionError(13, "in use")
+        return real(src, dst, **kw)
+
+    def script(root):
+        real(root / "old.csv", root / "Old.csv")
+        put(root, "Old.csv", "UPDATED")
+
+    monkeypatch.setattr(rp.os, "rename", refuse)
+    replica, _ = run(proj, script, native=True)
+    rp.put_back(replica, completed=True)
+    assert "UPDATED" in _listing(proj).values()
+
+
+def test_a_read_only_original_is_never_replaced(proj):
+    os.chmod(proj / "old.csv", 0o444)
+    try:
+        _, report = run(proj, lambda r: put(r, "old.csv", "S"))
+        assert got(proj, "old.csv") == "O" and report.locked == ["old.csv"]
+    finally:
+        os.chmod(proj / "old.csv", 0o644)
+
+
+def test_a_folder_the_user_turned_into_a_link_is_not_written_through(proj, tmp_path):
+    put(proj, "res/a.csv", "O")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+
+    def user(p):
+        shutil.rmtree(p / "res")
+        if os.name == "nt":
+            import _winapi
+
+            _winapi.CreateJunction(str(outside), str(p / "res"))
+        else:
+            (p / "res").symlink_to(outside, target_is_directory=True)
+
+    _, report = run(proj, lambda r: put(r, "res/n.csv", "S"), user)
+    assert not list(outside.iterdir()) and report.failed == ["res/n.csv"]

@@ -263,8 +263,9 @@ def test_change_times_are_read_from_a_directory_listing():
         head = struct.pack("<IIqqqqqqIII", step, 0, 1, 2, 3, changed, 5, 6, 0x20, len(raw), 0)
         return (head.ljust(104, b"\0") + raw).ljust(step or 0, b"\0")
 
-    raw = row("数据.csv", 77, 128) + row("b", 88, 0)
-    assert winchangetime.parse(raw + b"\0" * 50) == {"数据.csv": 77, "b": 88}
+    epoch = 116444736000000000
+    raw = row("数据.csv", epoch + 77, 128) + row("b", epoch + 88, 0)
+    assert winchangetime.parse(raw + b"\0" * 50) == {"数据.csv": 7700, "b": 8800}
 
 
 def test_a_run_waits_for_the_copy_being_prepared_instead_of_starting_another(project, monkeypatch):
@@ -435,3 +436,24 @@ def test_an_unused_rerun_mark_does_not_reach_the_next_run(project):
     assert mark.exists()
     pr.release(again)
     assert pr.create(project).root == again.root and not mark.exists()
+
+
+def test_windows_change_time_uses_the_same_clock_as_the_other_times():
+    """它从 1601 年起、每格 100 纳秒；不换算就和别的时间比不了，「刚动过就重拷」不起作用。"""
+    from tavotto.engine import winchangetime
+
+    assert winchangetime.to_unix_ns(116444736000000000 + 10_000_000) == 1_000_000_000
+    assert winchangetime.to_unix_ns(0) == 0
+
+
+@pytest.mark.skipif(os.name != "nt", reason="只有 Windows 有这个时间")
+def test_a_file_just_written_has_a_change_time_near_now(tmp_path):
+    from tavotto.engine import winchangetime
+
+    (tmp_path / "a.csv").write_text("1", encoding="utf-8")
+    now = time.time_ns()
+    for changed in (
+        winchangetime.of_file(tmp_path / "a.csv"),
+        winchangetime.of_directory(tmp_path)["a.csv"],
+    ):
+        assert abs(now - changed) < 60 * 10**9
