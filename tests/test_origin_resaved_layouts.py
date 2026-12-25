@@ -251,3 +251,27 @@ def test_a_page_read_from_a_resaved_layout_offers_no_write_back(project, monkeyp
     response = _import(client, "2Ys_StackedCol", "Graph3")
     assert response.status_code in (200, 201)
     assert "origin_source" not in response.get_json()["imported_chart"]
+
+
+def test_a_resaved_axis_stroke_keeps_write_back(project, monkeypatch):
+    # Origin 2027 re-saves this edge record under version 13; a saved copy of
+    # that layout was checked by exporting it from Origin.
+    client, _ = project
+    strokes, read_properties = [], originaxisstyle._properties
+    read_stroke = originaxisstyle._edge_stroke
+
+    def resaved(body, linestyles):
+        body = bytearray(bytes(body).replace(b"\x0a\x04", b"\x0d\x04"))
+        return read_properties(body, linestyles)
+
+    def stroke(*args):
+        edge = read_stroke(*args)
+        strokes.append(edge)
+        return edge
+
+    monkeypatch.setattr(originaxisstyle, "_properties", resaved)
+    monkeypatch.setattr(originaxisstyle, "_edge_stroke", stroke)
+    response = _import(client, "PosNegBar", "Graph1")
+    assert response.status_code == 201, response.get_json()
+    assert any(strokes)
+    assert "origin_source" in response.get_json()["imported_chart"]

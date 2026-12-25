@@ -1292,8 +1292,6 @@ def _properties(body, linestyles):
                 # A re-save keeps the compact stroke layout under version 13.
                 stroke = _edge_stroke(bits, mask, values, length_at, end)
                 if stroke is not None:
-                    if version == b"\x0d\x04":
-                        opju.note_resaved_layout("axis stroke")
                     strokes[dim, side] = stroke
                     continue
             if version == b"\x0a\x04":
