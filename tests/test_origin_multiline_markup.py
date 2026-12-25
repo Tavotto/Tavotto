@@ -152,6 +152,13 @@ def test_changing_one_line_leaves_the_other_lines_bytes(native):
     assert wanted + b"\x00" in changed
 
 
+def test_unformatted_line_takes_a_literal_parenthesis():
+    native = b"\\b(alpha)\r\nbeta"
+    assert origintext.rewrapped(native.decode(), "alpha\r\n1) gamma") == b"\\b(alpha)\r\n1) gamma"
+    with pytest.raises(origintext.OriginFormatError):
+        origintext.rewrapped(native.decode(), "1) alpha\r\nbeta")
+
+
 @pytest.mark.parametrize(
     "native",
     [b"alpha\r\nbeta", b"\\i(alpha)\r\n\\i(beta)", b"\\c3(alpha)\r\n\\c3(beta)"],

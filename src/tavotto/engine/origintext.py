@@ -705,7 +705,8 @@ def formatted(text, style, percentages):
 
 
 def _formatted_line(line, style, percentages):
-    if not line:
+    # A line without a run has no wrapper to close early: its parentheses stay literal.
+    if not line or not (style or percentages):
         return line
     depth = 0
     for char in line:
