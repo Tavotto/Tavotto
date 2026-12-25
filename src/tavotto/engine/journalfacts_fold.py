@@ -240,6 +240,25 @@ _WITH_CAPTION = re.compile(
 )
 
 
+#: 「只是说明含图注」的条件里还允许出现的词；剩下任何别的词（full-page、two columns、page length…）都算附加限制，不折。
+_CAPTION_ONLY_PHRASES = re.compile(r"\bfinal pdf version\b|\bspace for\b|headings and notes", re.I)
+_CAPTION_ONLY_WORDS = frozenset(
+    "a all and any each figure figures for illustration illustrations includes including "
+    "inclusive of the their with 最大 包括 包含 含 和 及 与".split()
+)
+
+
+def _only_mentions_caption(text: str) -> bool:
+    """文字条件除了「连图注一起算」没有别的限制。认不出的词一律当限制：宁可留给用户确认。"""
+    if _WITH_CAPTION.search(text) is None:
+        return False
+    rest = _WITH_CAPTION.sub(" ", _CAPTION_ONLY_PHRASES.sub(" ", text.lower()))
+    return all(
+        word in _CAPTION_ONLY_WORDS
+        for word in re.findall(r"[a-z0-9]+|[含和及与]|[^\W\d_a-z]+", rest)
+    )
+
+
 def height_mm(fact: dict) -> float | int | None:
     """「不高于」的成图高度换算成毫米（保留 1 位）；不是这种事实 = None。只看主语 / 比较 / 单位 / 数值，不看条件。"""
     if (
@@ -274,13 +293,15 @@ def _height_cap(fact: dict) -> tuple[str, float | int] | None:
     conditions = fact.get("conditions") or {}
     text = str(fact.get("condition_text") or "").strip().lower()
     if not conditions:
-        ok = not text or _WITH_CAPTION.search(text) is not None
+        ok = not text or _only_mentions_caption(text)
         return (V2_HEIGHT_FOLD_PATH, mm) if ok else None
     if not isinstance(conditions, dict) or set(conditions) != {V2_HEIGHT_FOLD_CONDITION_KEY}:
         return None
     size = conditions[V2_HEIGHT_FOLD_CONDITION_KEY]
     path = V2_HEIGHT_FOLD_PATHS.get(size) if isinstance(size, str) else None
-    if path is None or (text and f"{size}-sized journals" not in text):
+    if path is None or (
+        text and text not in (f"{size}-sized journals", f"for {size}-sized journals")
+    ):
         return None
     return path, mm
 

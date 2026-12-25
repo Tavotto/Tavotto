@@ -672,6 +672,7 @@ def test_several_height_caps_take_the_largest_instead_of_asking():
 
 
 def test_heights_with_other_conditions_or_other_relations_never_fold():
+    assert _rules("height-caption-or-format-with-other-limits-never-folds") == {}
     assert _rules("height-other-conditions-never-fold") == {}
     assert _rules("height-not-a-cap-never-folds") == {}
 
@@ -714,6 +715,33 @@ def test_a_recommended_height_is_judged_but_stays_a_suggestion(name, warned):
 )
 def test_caption_inclusive_height_is_recognised(quote, expected):
     assert fold_mod.height_includes_caption({"quote": quote}) is expected
+
+
+@pytest.mark.parametrize(
+    ("text", "only_caption"),
+    [
+        ("for figure and legend … final PDF version", True),
+        ("including the caption", True),
+        ("including Figure legends", True),
+        ("最大(包括图题和图注)", True),
+        ("For full-page figures, including captions", False),
+        ("full-page graphic … including space for the figure caption", False),
+        ("two columns … illustrations with their legends", False),
+        ("maximum page length … must also accommodate the legend", False),
+        ("not including captions", False),
+        ("整页图(包括图题和图注)", False),
+        ("For most journals", False),
+    ],
+)
+def test_caption_condition_folds_only_without_any_other_limit(text, only_caption):
+    fact = {
+        "subject": "figure_height",
+        "relation": "lte",
+        "unit": "mm",
+        "value": 225,
+        "condition_text": text,
+    }
+    assert fold_mod._height_cap(fact) == (("max_height_mm", 225) if only_caption else None)
 
 
 # ---------- 图文件最小宽度（ADR 0218 第 4 期 width_min） ----------
