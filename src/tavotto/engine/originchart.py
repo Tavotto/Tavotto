@@ -2422,7 +2422,8 @@ def _read_layer(
 
     def text_fields(owner, name, style):
         payload, header_span = text_locations[name]
-        if "color" in style:
+        # An ink written inside the text wins over the header, so it is edited there.
+        if "color" in style or re.search(rb"\\c[1-9][0-9]*\(", raw[slice(*payload)]):
             remember(owner, "color", payload, None, "text_format")
         else:
             remember(owner, "color", header_span, color_fields[name], "text_color")
