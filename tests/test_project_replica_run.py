@@ -732,7 +732,7 @@ def test_a_run_that_fails_for_another_reason_is_not_repeated(project, tmp_path):
     try:
         with pytest.raises(pool.WorkerError):
             w.ensure_built()
-        assert count.read_text() == "x"
+        assert count.read_text(encoding="utf-8") == "x"
     finally:
         w.shutdown()
 
