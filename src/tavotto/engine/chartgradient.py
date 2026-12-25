@@ -32,8 +32,8 @@ def _paint(paths, name):
 
 
 def _bar_brush(defs, nodes, name, colors, targets):
-    # Every rectangle samples the same horizontal domain, but the entire
-    # colour ramp spans the height of each bar. The legend spans both axes.
+    # Every rectangle samples the same horizontal domain, so a short bar shows
+    # only the start of the ramp. The legend sample spans the whole ramp.
     from matplotlib.colors import to_hex
 
     swatches = {}
@@ -54,19 +54,17 @@ def _bar_brush(defs, nodes, name, colors, targets):
                     {"offset": str(j / (len(colors) - 1)), "stop-color": color if j else first},
                 )
         brush = f"{name}-{i}"
-        # In the bar's unit box the ramp is (fraction*x + y - offset)/2.
-        # Express that projection as SVG endpoints for non-square bars.
-        dy = 2 / (1 + fraction * fraction)
+        # In the bar's unit box the ramp is fraction*x - offset.
         ET.SubElement(
             defs,
             _SVG + "linearGradient",
             {
                 "id": brush,
                 "{http://www.w3.org/1999/xlink}href": "#" + base,
-                "x1": "0",
-                "x2": str(fraction * dy),
-                "y1": str(offset),
-                "y2": str(offset + dy),
+                "x1": str(offset / fraction),
+                "x2": str((offset + 1) / fraction),
+                "y1": "0",
+                "y2": "0",
             },
         )
         _paint(group.iter(_SVG + "path"), brush)

@@ -5523,6 +5523,12 @@ def _read_layer(
 
                 if r[FILL_TRANSPARENCY]:
                     raise OriginFormatError("Unsupported translucent gradient brush")
+                # r[200] is the direction of a flat bar's ramp; 3D bars use the same
+                # brush and are read elsewhere. Only 2 matches a checked page: the
+                # ramp runs along the value axis from its first colour. Origin 2027
+                # draws 0 and 3 reversed and gives 0 and 1 an upright legend sample.
+                if r[200] != 2:
+                    raise OriginFormatError("Unsupported bar gradient direction")
                 colors, palette, first_stop = originbarcolors.gradient(raw, record[1], stop, r)
                 options = {"bar_gradient": colors}
                 remember(owner, "facecolor", palette, first_stop, "gradient_start")
