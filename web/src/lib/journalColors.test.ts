@@ -46,11 +46,10 @@ describe('judgeColorRows', () => {
     const [r] = judgeColorRows([req('rgb')], 'pdf', false)
     expect([r.source_state, r.state, rowResult(r, undefined)]).toEqual(['preflight', 'pass', '符合'])
   })
-  it('收 RGB 但有静态 PDF：不说符合', () => {
-    for (const format of ['pdf', 'tiff', 'png'] as const) {
-      const reqs = [req('rgb')]
-      expect(judgeColorRows(reqs, format, true)).toBe(reqs)
-    }
+  it('收 RGB 但存成 PDF 且有静态 PDF：不说符合；存成位图一定是 RGB，照说', () => {
+    const reqs = [req('rgb')]
+    expect(judgeColorRows(reqs, 'pdf', true)).toBe(reqs)
+    for (const format of ['tiff', 'png'] as const) expect(judgeColorRows(reqs, format, true)[0].state).toBe('pass')
   })
   it('只要 CMYK：仍待确认，带上要另行转换', () => {
     const [r] = judgeColorRows([req('cmyk', ['CMYK'])], 'pdf', false)
