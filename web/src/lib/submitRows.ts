@@ -39,7 +39,7 @@ export function rowEntry(
   const source: JournalFieldSource = {
     value: r.value,
     value_alt: null,
-    qualifier: QUALIFIER[r.relation ?? ''] ?? 'exact',
+    qualifier: r.file_size ? 'max' : (QUALIFIER[r.relation ?? ''] ?? 'exact'),
     ...(r.strength ? { strength: r.strength as JournalFieldSource['strength'] } : {}),
     stage: (['submission', 'production', 'any'].includes(r.stage) ? r.stage : 'any') as JournalFieldSource['stage'],
     mark: str(o.mark),
@@ -100,6 +100,8 @@ export function rowWant(r: SubmissionCheckRequirement, entry: [string, JournalFi
     if (r.relation === 'lte') return st('want.atMost', { value: width })
     return column ? `${column} ${width}` : width
   }
+  // 单个文件大小：「小于」与「不大于」同一个说法
+  if (r.file_size) return st('want.atMost', { value: `${fmt(v as number)} ${unit}` })
   if (typeof v === 'number' && unit) {
     if (r.relation === 'lte') return st('want.atMost', { value: `${fmt(v)} ${unit}` })
     if (r.relation === 'gte') return st('want.atLeast', { value: `${fmt(v)} ${unit}` })
@@ -125,6 +127,9 @@ export function fixLabel(target: SubmissionCheckTarget): string {
   return st('fix.family', { family: target.family })
 }
 
+/** 量出来超过了上限（最大高度、单个文件大小）：留在「需要你确认」里，行尾写明 */
+export const isOver = (r: SubmissionCheckRequirement): boolean => r.per_canvas.some((pc) => pc.over)
+
 const RESULT_ORDER = ['fixed', 'pass', 'choose', 'fixable', 'confirm'] as const
 
 /**
@@ -139,7 +144,7 @@ export function rowResult(
   if (done === 'acked') return st('result.acked')
   const per = r.per_canvas.filter((pc) => pc.state !== 'not_applicable')
   const kinds = new Set(per.map((pc) => pc.state))
-  if (per.some((pc) => pc.over)) {
+  if (isOver(r)) {
     const figs = per.filter((pc) => pc.over).map((pc) => figNo?.get(pc.canvas)).filter((n): n is number => n !== undefined)
     return figNo && figNo.size > 1 && figs.length
       ? st('result.figs', { figs: figs.sort((a, b) => a - b).join(st('figSep')), state: st('result.over') })

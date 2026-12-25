@@ -9,6 +9,7 @@ import { literal } from '@/i18n'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { useDocumentStore } from '@/store/documentStore'
 import { openSubmitDialog, useSubmitStore } from '@/store/submissionCheckActions'
+import { useSubmitSaveStore } from '@/store/submissionSaveActions'
 import { emptyProject, type PanelObject } from '@/types/document'
 import { SubmitDialog } from './SubmitDialog'
 
@@ -110,4 +111,35 @@ it('期刊要 CMYK：原有那一行行尾写明要另行转换，不另起一�
     root!.render(<TooltipProvider><SubmitDialog /></TooltipProvider>)
   })
   expect(document.querySelector('[data-submit-req="cmyk"]')?.textContent).toBe('色彩模式印刷版 CMYK必须 · 导出为 RGB，需另行转换')
+})
+
+it('已保存页：单个文件超过大小上限只写一行，按图点名；没超过不写', async () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}))
+  openSubmitDialog()
+  const size = (per: object[]) => ({
+    id: 's', aliases: [], check: 'file_size_max', relation: 'lte', value: 10, unit: 'MB', strength: 'required', stage: 'any',
+    source_state: 'confirm', conditions: {}, state: 'confirm', file_size: { pass_max: 10_000_000, over_above: 10_485_760 },
+    origin: { catalog: 'v2', subject: 'figure_file_size', quote: 'q', link: 'https://example.invalid', retrieved: '2026-12-25' },
+    per_canvas: per,
+  })
+  const canvases = [{ id: 'c1', name: 'A', fromW: 89 }, { id: 'c2', name: 'B', fromW: 89 }]
+  useSubmitStore.setState({
+    phase: 'result',
+    journal: { id: 'j', label: 'J' },
+    canvases,
+    requirements: [size([{ canvas: 'c1', state: 'pass' }, { canvas: 'c2', state: 'confirm', over: true }])],
+  } as never)
+  useSubmitSaveStore.setState({ view: 'saved', files: [], reportName: 'r.pdf', folder: '/out' })
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+  await act(async () => {
+    root!.render(<TooltipProvider><SubmitDialog /></TooltipProvider>)
+  })
+  const lines = () => [...document.querySelectorAll('[data-submit-oversize]')].map((e) => e.textContent)
+  expect(lines()).toEqual(['单个文件大小 · 图 2 超过上限'])
+  await act(async () => {
+    useSubmitStore.setState({ requirements: [size([{ canvas: 'c1', state: 'pass' }])] } as never)
+  })
+  expect(lines()).toEqual([])
 })

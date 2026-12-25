@@ -3042,6 +3042,9 @@
       "v2_raster_dpi_dpi": "Растровые изображения",
       "v2_font_family": "Шрифт",
       "v2_font_size_pt": "Размер шрифта",
+      "v2_figure_file_size_KB": "Размер одного файла",
+      "v2_figure_file_size_MB": "Размер одного файла",
+      "v2_figure_file_size_GB": "Размер одного файла",
       "v2_file_format": "Формат файла",
       "v2_color_mode": "Цветовой режим",
       "v2_min_line_width_pt": "Толщина линий",
@@ -3417,6 +3420,7 @@
     "name": {
       "width_final": "Ширина",
       "height_max": "Макс. высота",
+      "file_size_max": "Размер одного файла",
       "font_size_min": "Мин. размер шрифта",
       "font_size_max": "Макс. размер шрифта",
       "panelLabelSize": "Размер буквенных меток",

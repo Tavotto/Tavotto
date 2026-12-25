@@ -2975,6 +2975,9 @@
       "v2_raster_dpi_dpi": "位图",
       "v2_font_family": "字体",
       "v2_font_size_pt": "字号",
+      "v2_figure_file_size_KB": "单个文件大小",
+      "v2_figure_file_size_MB": "单个文件大小",
+      "v2_figure_file_size_GB": "单个文件大小",
       "v2_file_format": "文件格式",
       "v2_color_mode": "色彩模式",
       "v2_min_line_width_pt": "线宽",
@@ -3315,6 +3318,7 @@
     "name": {
       "width_final": "图宽",
       "height_max": "最大高度",
+      "file_size_max": "单个文件大小",
       "font_size_min": "最小字号",
       "font_size_max": "最大字号",
       "panelLabelSize": "子图标签字号",

@@ -2934,6 +2934,9 @@
       "v2_raster_dpi_dpi": "點陣圖",
       "v2_font_family": "字型",
       "v2_font_size_pt": "字型大小",
+      "v2_figure_file_size_KB": "單一檔案大小",
+      "v2_figure_file_size_MB": "單一檔案大小",
+      "v2_figure_file_size_GB": "單一檔案大小",
       "v2_file_format": "檔案格式",
       "v2_color_mode": "色彩模式",
       "v2_min_line_width_pt": "線寬",
@@ -3288,6 +3291,7 @@
     "name": {
       "width_final": "寬度",
       "height_max": "最大高度",
+      "file_size_max": "單一檔案大小",
       "font_size_min": "最小字型大小",
       "font_size_max": "最大字型大小",
       "panelLabelSize": "編號標籤大小",

@@ -2970,6 +2970,9 @@
       "v2_raster_dpi_dpi": "Rastergrafik",
       "v2_font_family": "Schrift",
       "v2_font_size_pt": "Schriftgröße",
+      "v2_figure_file_size_KB": "Größe je Datei",
+      "v2_figure_file_size_MB": "Größe je Datei",
+      "v2_figure_file_size_GB": "Größe je Datei",
       "v2_file_format": "Dateiformat",
       "v2_color_mode": "Farbmodus",
       "v2_min_line_width_pt": "Linienstärke",
@@ -3331,6 +3334,7 @@
     "name": {
       "width_final": "Breite",
       "height_max": "Maximale Höhe",
+      "file_size_max": "Größe je Datei",
       "font_size_min": "Mindestschriftgröße",
       "font_size_max": "Maximale Schriftgröße",
       "panelLabelSize": "Größe der Kennbuchstaben",

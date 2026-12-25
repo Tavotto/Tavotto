@@ -578,6 +578,10 @@ function Saved() {
   const canvases = useDocumentStore((s) => s.canvases)
   const activeId = useDocumentStore((s) => s.activeCanvasId)
   const doc = useDocumentStore((s) => s.doc)
+  const reqs = useSubmitStore((s) => s.requirements)
+  const figures = useSubmitStore((s) => s.canvases)
+  const figNo = new Map(figures.map((c, i) => [c.id, i + 1]))
+  const oversize = reqs.filter((r) => r.file_size && isOver(r))
   const written = files.filter((f) => f.status === 'done')
   const failed = files.filter((f) => f.status !== 'done')
   return (
@@ -606,6 +610,11 @@ function Saved() {
           {folder ? <MiddleEllipsis text={folder} kind="path" title={false} className="min-w-0" /> : null}
         </p>
         {failed.length > 0 && <p className="text-xs text-ink-3">{st('save.someFailed', { count: failed.length })}</p>}
+        {oversize.map((r) => (
+          <p key={r.id} className="text-xs text-ink-3" data-submit-oversize>
+            {[rowName(r), rowResult(r, undefined, figNo)].join(' · ')}
+          </p>
+        ))}
       </div>
       <ul className="grid w-full max-w-md grid-cols-2 gap-x-6 gap-y-1 border-t border-border pt-4">
         {written.map((f) => (

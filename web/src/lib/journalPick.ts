@@ -157,6 +157,8 @@ function unitOf(path: string): string {
   if (/_pt$/.test(last)) return 'pt'
   if (/_in$/.test(last)) return 'in'
   if (/dpi/.test(last)) return 'dpi'
+  const size = /_(KB|MB|GB)$/.exec(last)
+  if (size) return size[1]
   return ''
 }
 

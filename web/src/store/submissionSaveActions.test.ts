@@ -461,3 +461,67 @@ it('色彩模式行在结果到达时按画布下结论：有静态 PDF 素材�
   useSubmitStore.setState({ requirements: [{ ...rgb }] })
   expect(useSubmitStore.getState().requirements[0].state).toBe('pass')
 })
+
+describe('单个文件大小（ADR 0218 第 4 期 file_size_max）', () => {
+  const sizeReq = () =>
+    req({
+      id: 'v2:s', check: 'file_size_max', relation: 'lte', value: 10, unit: 'MB', source_state: 'confirm', state: 'confirm',
+      conditions: {}, file_size: { pass_max: 10_000_000, over_above: 10_485_760 },
+    })
+  const row = () => useSubmitStore.getState().requirements[0]
+  const sized = (name: string, bytes: number) =>
+    job('done', name, { outputs: [{ format: 'pdf', name, status: 'done', manifest: MANIFEST, error: null, bytes }] as unknown as ExportJob['outputs'] })
+
+  async function seed(second: ExportJob) {
+    await seedResult()
+    useSubmitStore.setState({ requirements: [sizeReq()] })
+    submissionCheckFolder.mockResolvedValue({ ok: true, existing: [] })
+    submissionCheckReport.mockResolvedValue({ ok: true, name: '投稿核对报告.pdf' })
+    submissionCheckExportStart
+      .mockResolvedValueOnce(sized('Figure 1.pdf', 1_000))
+      .mockResolvedValueOnce(second)
+    exportState.mockImplementation(async (id: string) => (id.includes('Figure 1') ? sized('Figure 1.pdf', 1_000) : second))
+  }
+  const reportResult = () => submissionCheckReport.mock.calls.at(-1)![0].report.items[0].result
+
+  it('写报告之前按真实字节判：超过的点名，报告与已保存页读同一行', async () => {
+    await seed(sized('Figure 2.pdf', 20_000_000))
+    await saveSubmission('/out')
+    expect(row().per_canvas.map((p) => !!p.over)).toEqual([false, true])
+    expect(reportResult()).toBe('图 2 超过上限')
+  })
+  it('重新保存：旧结论先撤掉，按这次的文件重判', async () => {
+    await seed(sized('Figure 2.pdf', 20_000_000))
+    await saveSubmission('/out')
+    submissionCheckExportStart.mockReset()
+    submissionCheckExportStart.mockImplementation(async () => {
+      expect(row().per_canvas).toEqual([])
+      return sized('Figure 1.pdf', 1_000)
+    })
+    exportState.mockImplementation(async () => sized('Figure 1.pdf', 1_000))
+    await saveSubmission('/out')
+    expect([row().state, reportResult()]).toEqual(['pass', '符合'])
+  })
+  it('部分失败：不说符合', async () => {
+    await seed(job('failed', 'Figure 2.pdf'))
+    await saveSubmission('/out')
+    expect([row().state, row().source_state]).toEqual(['confirm', 'confirm'])
+    expect(reportResult()).toBe('需要你确认')
+  })
+  it('保存失败：上一次的结论清掉', async () => {
+    await seed(sized('Figure 2.pdf', 2_000))
+    await saveSubmission('/out')
+    expect(row().state).toBe('pass')
+    submissionCheckFolder.mockResolvedValue({ ok: false, code: 'folder_unwritable' })
+    await saveSubmission('/out')
+    expect(row()).toMatchObject({ state: 'confirm', source_state: 'confirm', per_canvas: [] })
+  })
+  it('报告撞名后换个文件夹：结论撤掉', async () => {
+    await seed(sized('Figure 2.pdf', 2_000))
+    submissionCheckReport.mockResolvedValue({ ok: false, code: 'conflict' })
+    await saveSubmission('/out')
+    expect(row().state).toBe('pass')
+    stopSaving()
+    expect(row().state).toBe('confirm')
+  })
+})

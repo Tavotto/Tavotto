@@ -3006,6 +3006,9 @@
       "v2_raster_dpi_dpi": "Image matricielle",
       "v2_font_family": "Police",
       "v2_font_size_pt": "Taille de police",
+      "v2_figure_file_size_KB": "Taille par fichier",
+      "v2_figure_file_size_MB": "Taille par fichier",
+      "v2_figure_file_size_GB": "Taille par fichier",
       "v2_file_format": "Format de fichier",
       "v2_color_mode": "Mode colorimétrique",
       "v2_min_line_width_pt": "Épaisseur de ligne",
@@ -3374,6 +3377,7 @@
     "name": {
       "width_final": "Largeur",
       "height_max": "Hauteur maximale",
+      "file_size_max": "Taille par fichier",
       "font_size_min": "Taille de police minimale",
       "font_size_max": "Taille de police maximale",
       "panelLabelSize": "Taille des étiquettes de panneau",

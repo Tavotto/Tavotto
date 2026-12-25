@@ -25,6 +25,7 @@ import {
 import { isDesktop, pickDirectory } from '@/lib/desktop'
 import { outputName } from '@/lib/exportName'
 import { embedsStaticPdf, judgeColorRows } from '@/lib/journalColors'
+import { judgeFileSizeRows } from '@/lib/journalFileSize'
 import { judgeFormatRows } from '@/lib/journalFormats'
 import { exportImageKinds } from '@/lib/exportImageKinds'
 import { buildExportRequest } from '@/lib/exportRequest'
@@ -168,6 +169,13 @@ function liveDoc(id: string): FigureDocument | null {
   return c ? canvasToDoc(c) : null
 }
 
+/** 按这次写出的文件给单个文件大小那一行下结论；null = 撤掉上一次的结论 */
+function judgeSavedSizes(files: readonly SubmitSavedFile[] | null): void {
+  const { requirements } = useSubmitStore.getState()
+  const judged = judgeFileSizeRows(requirements, files)
+  if (judged !== requirements) useSubmitStore.setState({ requirements: judged })
+}
+
 /** 报告的输入（预览与写文件同一份） */
 export function currentReport(saved?: ReadonlyMap<string, SubmitSavedFile>): SubmitReport | null {
   const s = useSubmitStore.getState()
@@ -282,6 +290,7 @@ export async function saveSubmission(folder: string, overwrite: 'ask' | 'replace
   const seq = useSubmitSaveStore.getState().seq + 1
   const v = useSubmitSaveStore.getState()
   const todo = s.canvases.filter((c) => !c.skipped)
+  judgeSavedSizes(null)
   useSubmitSaveStore.setState({
     seq,
     view: 'saving',
@@ -369,6 +378,8 @@ export async function saveSubmission(folder: string, overwrite: 'ask' | 'replace
   // 量：导出服务已在每个作业里核验过（manifest），这一步只是把结果对上
   useSubmitSaveStore.setState({ step: 'measure' })
   const saved = new Map(files.map((f) => [f.canvasId, f]))
+  // 已保存页与核对报告读同一份判过的行
+  judgeSavedSizes(files)
   useSubmitSaveStore.setState({ step: 'report' })
   const report = currentReport(saved)
   let reportName: string | null = null
@@ -397,6 +408,7 @@ export function replaceAndSave(): Promise<void> {
 
 /** 「停止」/ 撞名时「换个文件夹」：取消正在跑的作业，回到结果页 */
 export function stopSaving(): void {
+  judgeSavedSizes(null)
   useSubmitSaveStore.setState((x) => ({ seq: x.seq + 1, view: null, conflict: null }))
 }
 

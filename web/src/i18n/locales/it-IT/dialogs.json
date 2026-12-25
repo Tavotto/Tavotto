@@ -3006,6 +3006,9 @@
       "v2_raster_dpi_dpi": "Bitmap",
       "v2_font_family": "Font",
       "v2_font_size_pt": "Dimensione font",
+      "v2_figure_file_size_KB": "Dimensione per file",
+      "v2_figure_file_size_MB": "Dimensione per file",
+      "v2_figure_file_size_GB": "Dimensione per file",
       "v2_file_format": "Formato file",
       "v2_color_mode": "Modalità colore",
       "v2_min_line_width_pt": "Spessore linea",
@@ -3374,6 +3377,7 @@
     "name": {
       "width_final": "Larghezza",
       "height_max": "Altezza massima",
+      "file_size_max": "Dimensione per file",
       "font_size_min": "Dimensione font minima",
       "font_size_max": "Dimensione font massima",
       "panelLabelSize": "Dimensione lettere dei pannelli",

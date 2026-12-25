@@ -2518,6 +2518,9 @@ export default interface Resources {
         "preferred_formats_export_default": "默认导出格式",
         "text_weight_policy": "字重",
         "v2_color_mode": "色彩模式",
+        "v2_figure_file_size_GB": "单个文件大小",
+        "v2_figure_file_size_KB": "单个文件大小",
+        "v2_figure_file_size_MB": "单个文件大小",
         "v2_figure_piece_width_cm": "单图宽",
         "v2_figure_piece_width_in": "单图宽",
         "v2_figure_piece_width_mm": "单图宽",
@@ -5186,6 +5189,7 @@ export default interface Resources {
       "journalHint": "选一本期刊，按它的作者指南检查",
       "lockTip": "投稿核对是{{pro}}功能。\n了解{{pro}} ›",
       "name": {
+        "file_size_max": "单个文件大小",
         "font_family": "字体",
         "font_size_max": "最大字号",
         "font_size_min": "最小字号",

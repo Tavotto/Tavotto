@@ -41,6 +41,8 @@ CHECKS = (
 )
 #: 开源侧自己判、不发给组件的检查项（ADR 0218 第 4 期）
 HEIGHT_CHECK = "height_max"
+#: 同上；这一条要等保存后按文件的真实字节判，判定在前端（`lib/journalFileSize.ts`）
+FILE_SIZE_CHECK = "file_size_max"
 SOURCE_STATES = ("preflight", "advice", "confirm")
 #: 发给组件的字段；其余（出处）只留在开源侧。
 SIDECAR_FIELDS = (  # `id` / `aliases`（稳定 id）只在开源侧
@@ -140,6 +142,23 @@ def _mark_color_modes(rows: list[dict], bundle: dict | None) -> None:
         if origin.get("path") == "info.color_mode":
             key = _V1_COLOR_ID
         row["color_mode"] = marks.get(key)
+
+
+def _mark_file_size(rows: list[dict], bundle: dict | None) -> list[dict]:
+    """单个图文件大小上限（ADR 0218 第 4 期 `file_size_max`）：被取用的那一行带上两条字节线，同一上限的其余几行并进它。"""
+    cap = journalfacts_fold.file_size_cap(list((bundle or {}).get("facts") or []))
+    if cap is None:
+        return rows
+    by_fact = {r["origin"].get("fact_id"): r for r in rows if r["origin"].get("catalog") == "v2"}
+    row = by_fact.get(cap["fact_id"])
+    if row is None:
+        return rows
+    row["check"] = FILE_SIZE_CHECK
+    row["source_state"] = "confirm"
+    row["file_size"] = {"pass_max": cap["pass_max"], "over_above": cap["over_above"]}
+    twins = [by_fact[fid] for fid in cap["same"] if fid in by_fact]
+    row.setdefault("also", []).extend(t["origin"] for t in twins)
+    return [r for r in rows if all(r is not t for t in twins)]
 
 
 def _v1_rows(journal_id: str, catalog: dict | None) -> list[dict]:
@@ -429,7 +448,7 @@ def requirements(
         if bundle is None:
             raise
         v1 = []
-    rows = _merge(v1, bundle)
+    rows = _mark_file_size(_merge(v1, bundle), bundle)
     _mark_color_modes(rows, bundle)
     for i, row in enumerate(rows, 1):
         row["ref"] = f"r{i}"
@@ -1247,6 +1266,7 @@ def run(
                 "conditions": row["conditions"],
                 "origin": row["origin"],
                 "formats": row.get("formats", []),
+                "file_size": row.get("file_size"),
                 "also": row.get("also", []),
                 "state": final["state"],
                 "per_canvas": [

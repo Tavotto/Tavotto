@@ -2934,6 +2934,9 @@
       "v2_raster_dpi_dpi": "비트맵",
       "v2_font_family": "글꼴",
       "v2_font_size_pt": "글꼴 크기",
+      "v2_figure_file_size_KB": "파일당 크기",
+      "v2_figure_file_size_MB": "파일당 크기",
+      "v2_figure_file_size_GB": "파일당 크기",
       "v2_file_format": "파일 형식",
       "v2_color_mode": "색상 모드",
       "v2_min_line_width_pt": "선 두께",
@@ -3288,6 +3291,7 @@
     "name": {
       "width_final": "너비",
       "height_max": "최대 높이",
+      "file_size_max": "파일당 크기",
       "font_size_min": "최소 글꼴 크기",
       "font_size_max": "최대 글꼴 크기",
       "panelLabelSize": "패널 레이블 크기",

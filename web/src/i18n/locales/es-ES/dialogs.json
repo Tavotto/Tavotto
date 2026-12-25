@@ -3006,6 +3006,9 @@
       "v2_raster_dpi_dpi": "Mapa de bits",
       "v2_font_family": "Fuente",
       "v2_font_size_pt": "Tamaño de fuente",
+      "v2_figure_file_size_KB": "Tamaño por archivo",
+      "v2_figure_file_size_MB": "Tamaño por archivo",
+      "v2_figure_file_size_GB": "Tamaño por archivo",
       "v2_file_format": "Formato de archivo",
       "v2_color_mode": "Modo de color",
       "v2_min_line_width_pt": "Grosor de línea",
@@ -3374,6 +3377,7 @@
     "name": {
       "width_final": "Ancho",
       "height_max": "Alto máximo",
+      "file_size_max": "Tamaño por archivo",
       "font_size_min": "Tamaño de fuente mínimo",
       "font_size_max": "Tamaño de fuente máximo",
       "panelLabelSize": "Tamaño de las etiquetas de panel",

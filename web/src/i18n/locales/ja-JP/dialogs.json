@@ -2934,6 +2934,9 @@
       "v2_raster_dpi_dpi": "ラスター",
       "v2_font_family": "フォント",
       "v2_font_size_pt": "フォントサイズ",
+      "v2_figure_file_size_KB": "1 ファイルのサイズ",
+      "v2_figure_file_size_MB": "1 ファイルのサイズ",
+      "v2_figure_file_size_GB": "1 ファイルのサイズ",
       "v2_file_format": "ファイル形式",
       "v2_color_mode": "カラーモード",
       "v2_min_line_width_pt": "線幅",
@@ -3288,6 +3291,7 @@
     "name": {
       "width_final": "幅",
       "height_max": "最大の高さ",
+      "file_size_max": "1 ファイルのサイズ",
       "font_size_min": "最小フォントサイズ",
       "font_size_max": "最大フォントサイズ",
       "panelLabelSize": "パネルラベルのサイズ",

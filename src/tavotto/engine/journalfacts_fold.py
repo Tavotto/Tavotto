@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from typing import Any
 
@@ -269,6 +270,58 @@ def color_modes(facts: list[dict]) -> dict[str, str]:
     if online and all(map(printed, cmyk)):
         return marks(general, "print_cmyk")
     return {}
+
+
+#: 单个图文件大小上限认得的单位 →（十进制一档的字节数, 二进制一档的字节数）。`Mb` / `M` / `kb` 不认。
+_FILE_SIZE_UNITS = {
+    "KB": (1_000, 1024),
+    "MB": (1_000_000, 1024**2),
+    "GB": (1_000_000_000, 1024**3),
+}
+#: 只当建议的语气；举例、通常、允许不判。
+_FILE_SIZE_ADVISED = ("recommended", "preferred")
+_FILE_SIZE_BINDING = ("required", "unspecified")
+#: 原文说的是几个文件合计，或超过某个大小时另发一份小图：都不是单个图文件的上限。
+_NOT_PER_FILE = re.compile(
+    r"\b(total|combined|altogether|cumulative)\b|合计|总大小|总共|\bsmaller\b[^.]{0,30}\bfiles?\b",
+    re.I,
+)
+
+
+def file_size_cap(facts: list[dict]) -> dict | None:
+    """期刊的单个图文件大小上限（ADR 0218 第 4 期 `file_size_max`）；没有可判的 = None。
+
+    只认 `figure_file_size` 的 lt / lte、不带任何条件的事实。有必须 / 未说明的取其中最大值，否则取建议里最大的。
+    回 `{fact_id, same, pass_max, over_above}`：产物字节数 `<= pass_max` 才算符合，`> over_above` 才算超过，
+    两者之间（期刊说的 MB 按 1000 还是 1024 不明）不下结论。`same` 是同一上限的其余事实，调用方并成一行。
+    """
+    found: list[tuple[tuple, dict, int, int]] = []
+    for fact in facts:
+        if fact.get("subject") != "figure_file_size" or fact.get("relation") not in ("lt", "lte"):
+            continue
+        if fact.get("origin") not in ("journal", "publisher") or not _unconditional(fact):
+            continue
+        strength = fact.get("strength")
+        if strength not in _FILE_SIZE_BINDING + _FILE_SIZE_ADVISED:
+            continue
+        unit = _FILE_SIZE_UNITS.get(fact.get("unit"))
+        value = fact.get("value")
+        if unit is None or not _number(value) or value <= 0:
+            continue
+        quote = str(fact.get("quote") or "")
+        if _NOT_A_FIGURE.search(quote) or _NOT_PER_FILE.search(quote):
+            continue
+        decimal, binary = value * unit[0], value * unit[1]
+        inclusive = fact["relation"] == "lte"
+        pass_max = math.floor(decimal) if inclusive else math.ceil(decimal) - 1
+        rank = (strength in _FILE_SIZE_BINDING, binary, inclusive, strength == "required")
+        found.append((rank, fact, pass_max, math.floor(binary)))
+    if not found:
+        return None
+    _, fact, pass_max, over_above = max(found, key=lambda x: x[0])
+    # 数值相同的（「小于」与「不大于」之差只有 1 字节）是同一条要求，不另列一行
+    same = [f["id"] for _, f, _, high in found if f is not fact and high == over_above]
+    return {"fact_id": fact["id"], "same": same, "pass_max": pass_max, "over_above": over_above}
 
 
 def _unconditional(fact: dict) -> bool:
