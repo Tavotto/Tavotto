@@ -26,6 +26,23 @@ def filled_markers():
     ]
 
 
+def closed_markers(shapes=("<", ">", "h", "p")):
+    # 界面能换到的左右三角、六边形、五边形同样要有墨迹尺寸，缺了换形状后存不回
+    return filled_markers() + [
+        {k: v for k, v in m.items() if k != "stem_bounds"}
+        for m in column_markers()
+        if m["shape"] in shapes
+    ]
+
+
+def _plot_markers(code):
+    # "*" 在 Origin 里是两个形状：8 号八线星号画描边，18 号与界面新选的星形是实心五角星
+    as_rays = code in (8, None)
+    rays = ("+", "x", "*") if as_rays else ("+", "x")
+    star = () if as_rays else ("*",)
+    return closed_markers(("<", ">", "h", "p", *star)), rays
+
+
 def column_markers():
     markers = filled_markers() + [
         dict(shape="<", width=1.17, height=1.36, offset_x=-0.195, offset_y=0),
@@ -76,18 +93,13 @@ def stroke_markers(shapes, pen=0.08):
     return markers
 
 
-def marker_profile(header):
+def marker_profile(header, star_code):
     """Keep the stroke independent of a solid symbol's switch to a separate fill."""
     code = header[24]
     pen = opju.symbol_thickness(header)
     interior = {0: "open", 1: "open", 2: "dot", 5: "cross"}[code]
     # The stroke is centred on the boundary, inside the measured ink extent.
-    # 界面能换到的左右三角、六边形、五边形同样要有墨迹尺寸，缺了换形状后存不回
-    closed = filled_markers() + [
-        {k: v for k, v in m.items() if k != "stem_bounds"}
-        for m in column_markers()
-        if m["shape"] in ("<", ">", "h", "p")
-    ]
+    closed, rays = _plot_markers(star_code)
     return [
         {
             **m,
@@ -97,20 +109,21 @@ def marker_profile(header):
             "stroke_width": pen,
         }
         for m in closed
-    ] + stroke_markers(("+", "x", "*"), pen)
+    ] + stroke_markers(rays, pen)
 
 
 def grouped_marker_profile(header):
     """成组实心符号带连线：组内第 9 号是实心五角星，不是单独曲线的星号线。"""
     pen = opju.symbol_thickness(header)
     star = next(m for m in solid_markers() if m["shape"] == "*")
-    return [m for m in marker_profile(header) if m["shape"] != "*"] + [
+    return [m for m in marker_profile(header, None) if m["shape"] != "*"] + [
         {**star, "width": star["width"] - pen, "height": star["height"] - pen}
     ]
 
 
-def paired_markers():
-    return filled_markers() + stroke_markers(("+", "x", "*"))
+def paired_markers(code=None):
+    closed, rays = _plot_markers(code)
+    return closed + stroke_markers(rays)
 
 
 def indexed_scatter(raw, start, stop, ids, record):

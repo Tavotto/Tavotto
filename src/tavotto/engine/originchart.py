@@ -1618,6 +1618,14 @@ def _listing_refusals(read):
     return listed
 
 
+def _star_code(reader, native):
+    """Which shape "*" stands for in a series whose symbol is stored as ``native``."""
+    # 看本序列自己的原始码：只有 8 号是八线星号，其余（含界面新选的星）都是实心星
+    if reader.archived_star_rays:
+        return None
+    return 8 if native == 8 else 18
+
+
 @_listing_refusals
 def _read_layer(
     raw: bytes,
@@ -4523,6 +4531,7 @@ def _read_layer(
     bars = {}
     banded = any(origingroupstyle.error_band(curve[0]) for curve in curves)
     xy_parents = {}
+    star_codes = {}
     column_style_owners = {}
     if (
         not spatial
@@ -6425,6 +6434,7 @@ def _read_layer(
         plot_fields = [("color", color_offset)]
         line_options = {}
         measured_symbol = symbol_header if open_symbol else None
+        star_native = r[23]
         if sid in hidden_plots and not has_band:
             style["visible"] = False
         if has_line:
@@ -6476,7 +6486,9 @@ def _read_layer(
         if has_symbols:
             if labeled_pairs and typ == 201 and r[24] == 0:
                 # The independent name-bearing scatter uses solid glyphs without a separate border.
-                line_options["marker_geometry"] = originrowgroups.paired_markers()
+                line_options["marker_geometry"] = originrowgroups.paired_markers(
+                    _star_code(reader, r[23])
+                )
                 style["markeredgewidth"] = 0
             symbol = native_style if outlined_group or shared_pen else r
             style["markersize"] = origintext.page_points(
@@ -6541,11 +6553,17 @@ def _read_layer(
         for prop, offset in plot_fields:
             if (i, prop) in group_styles:
                 style[prop], slot = group_styles[i, prop]
+                if prop == "marker":
+                    # 分组列表里 9 号是实心星、14 号是星号
+                    star_native = 8 if style[prop] == "asterisk" else 18
                 if prop == "marker" and style[prop] == "asterisk":
                     style[prop] = "*"
                     line_options["marker_geometry"] = originrowgroups.stroke_markers(("*",))
                 if slot is not None:
-                    remember(owner, prop, record, (offset, slot), "group_" + prop)
+                    kind = "group_" + prop
+                    if prop == "marker" and measured_symbol and reader.archived_star_rays:
+                        kind = "ray_" + kind
+                    remember(owner, prop, record, (offset, slot), kind)
                 elif i == 1:
                     remember(owner, prop, record, offset, prop)
                 else:
@@ -6560,9 +6578,12 @@ def _read_layer(
                     if typ == 201 and not (linked or r[24] or labeled_pairs or spatial or ternary):
                         markers = opju.SCATTER_MARKERS
                         encoding = "scatter_marker"
+                    if reader.archived_star_rays and not linked:
+                        encoding = "ray_" + encoding
                     if source[offset] not in markers:
                         raise OriginFormatError("Unsupported Origin marker")
                     style[prop] = markers[source[offset]]
+                    star_native = source[offset]
                     if style[prop] in ("_", "|"):
                         # In a scatter the short bar is filled with the symbol ink.
                         line_options["marker_geometry"] = originrowgroups.stroke_markers(
@@ -6643,7 +6664,18 @@ def _read_layer(
                     profile = asterisk + [m for m in profile if m["shape"] != "*"]
                 line_options["marker_geometry"] = profile
             elif measured_symbol is not None and "marker_geometry" not in line_options:
-                line_options["marker_geometry"] = originrowgroups.marker_profile(measured_symbol)
+                line_options["marker_geometry"] = originrowgroups.marker_profile(
+                    measured_symbol, _star_code(reader, star_native)
+                )
+            if (
+                style.get("marker") == "*"
+                and "marker_geometry" not in line_options
+                and star_native == 8
+                and not reader.archived_bare_star
+            ):
+                # 没有实测尺寸时 "*" 会按实心星画；8 号要给出星号几何
+                line_options["marker_geometry"] = originrowgroups.stroke_markers(("*",))
+            star_codes[sid] = star_native
             add(sid, "scatter" if typ == 201 else "line", x, y, style, **line_options)
             if (
                 (typ == 201 or (banded and typ == 200 and r[17] == 1))
@@ -6667,7 +6699,9 @@ def _read_layer(
                     scatter["style"]["markeredgewidth"] = 0
                 continue
             if not reader.archived_scatter_defaults:
-                scatter["marker_geometry"] = originrowgroups.marker_profile(plot_header)
+                scatter["marker_geometry"] = originrowgroups.marker_profile(
+                    plot_header, _star_code(reader, star_codes[scatter["id"]])
+                )
             owner = "series:" + scatter["id"]
             for key, at in (("color", 306), ("markerfacecolor", 302), ("markeredgecolor", 306)):
                 remember(owner, key, record, at, "scatter_ink")

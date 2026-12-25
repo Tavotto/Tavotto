@@ -2302,13 +2302,22 @@ def _grouped_series_cases(binding):
         glyph.update(interior=interior, stroke_width=0.08)
         expected = "chart_model_invalid" if interior == "unknown" else "ok"
         yield case("marker-interior-" + interior, detailed, expected, binding)
-    for name, shape in (("left", "<"), ("right", ">"), ("hexagon", "h"), ("pentagon", "p")):
+    for name, shape in (
+        ("left", "<"),
+        ("right", ">"),
+        ("hexagon", "h"),
+        ("pentagon", "p"),
+        ("star", "*"),
+    ):
         outlined = copy.deepcopy(calibrated)
         outlined["series"][0]["style"]["marker"] = shape
         outlined["series"][0]["marker_geometry"][0].update(
             shape=shape, interior="open", stroke_width=0.08
         )
         yield case("marker-interior-open-" + name, outlined, "ok", binding)
+    crossed = copy.deepcopy(calibrated)
+    crossed["series"][0]["marker_geometry"][0].update(shape="+", interior="open", stroke_width=0.08)
+    yield case("marker-interior-on-stroke-only-shape", crossed, "chart_model_invalid", binding)
     grouped = copy.deepcopy(calibrated)
     member = copy.deepcopy(grouped["series"][0])
     member.update(id="member", node="member", style={}, style_sources={"marker": marks["id"]})
