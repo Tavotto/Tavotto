@@ -1906,3 +1906,28 @@ def test_a_boxed_note_is_still_read_after_saving(project, name):
         "bbox_visible": True,
         "bbox_alpha": 0.4,
     }
+
+
+@pytest.mark.parametrize(
+    ("name", "note"),
+    [
+        (
+            "box-solid",
+            dict(bbox_facecolor="#c0e8ff", bbox_edgecolor="#ff0000", bbox_linewidth=2.0),
+        ),
+        ("box-faded", dict(bbox_edgecolor="none", bbox_alpha=0.4, bbox_pad=0.25)),
+    ],
+)
+def test_boxes_saved_by_origin_are_read(project, name, note):
+    client, _ = project
+    path = IRIS.parent / "textbox" / f"{name}.opju"
+    panel = _open(client, path.read_bytes(), name)
+    elements = _view(client, panel)["manifest"]["elements"]
+    boxed = [
+        _values(e)
+        for e in elements
+        if e["gid"].startswith("fig.texts_") and _values(e)["bbox_visible"]
+    ]
+    assert len(boxed) == 1
+    for prop, value in note.items():
+        assert boxed[0][prop] == value, prop
