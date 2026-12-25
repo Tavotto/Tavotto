@@ -745,6 +745,8 @@ def _series(native, archived, live_series, layout, changes):
         elif sr["kind"] == "line" and "visible" in sr.get("style_sources", {}):
             sr = _without_inherited(sr, old, live, "style_sources", "visible")
         sr = _without_inherited(sr, old, live, "pie", "labels", keep_empty=True)
+        # 旧面板的下一列箭头只填不描、没记这一项：照旧重放
+        sr = _without_inherited(sr, old, live, "event_span", "filled_head", keep_empty=True)
         for prior in layout.get("previous_scale_layouts", {}).get(sr["id"], ()):
             current = chartmodel.series_color_scale(sr)
             if all(

@@ -160,7 +160,9 @@ def add_series(raw, curves, spans, row_column, use, add, remember):
         raise opju.OriginFormatError("Unsupported next-plot arrowhead")
     span = dict(axis="x", end_column=use(next_y, first, last))
     if shape:
-        span["head_pt"] = head_size(width, length)
+        # Origin 把箭头三角形填充后再用线身那支笔描一圈：只填不描的头小一圈，
+        # 线身的圆头端帽还会从箭尖冒出来
+        span.update(head_pt=head_size(width, length), filled_head=True)
     automatic = head[166:170] == opju.AUTO_COLOR
     ink = opju.color(head, 306)
     style = dict(
