@@ -1543,7 +1543,9 @@ def test_double_y_stacks_keep_native_ordinates_legends_and_worksheet_links(proje
         7,
     )
 
-    legend_edits = dict(facecolor="#11bb00", edgecolor="#ff0033", frame_linewidth=2, fontsize=24)
+    legend_edits = dict(
+        frameon=True, facecolor="#11bb00", edgecolor="#ff0033", frame_linewidth=2, fontsize=24
+    )
     patches = [
         *cold["overrides"],
         *(dict(gid="axes_0.legend", prop=k, value=v) for k, v in legend_edits.items()),
