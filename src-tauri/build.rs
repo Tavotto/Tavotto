@@ -32,13 +32,16 @@ fn packaged_python_dll(dir: &std::path::Path) -> Option<String> {
 /// 它就是装到用户机器上的那个标识，不另立开关。只有与 `engine/brand.py` 的测试版标识逐字相同才算测试版；
 /// 没叠配置（`cargo test`、正式构建）一律正式版。通道从此编进二进制，运行时没有任何办法切换。
 fn is_beta(beta_id: &str) -> bool {
+    overlay("identifier").as_deref() == Some(beta_id)
+}
+
+/// Tauri CLI 合并好的叠加配置里的一个顶层字符串；没叠配置 / 没有这一项 = `None`。
+fn overlay(key: &str) -> Option<String> {
     println!("cargo:rerun-if-env-changed=TAURI_CONFIG");
-    let Ok(raw) = std::env::var("TAURI_CONFIG") else {
-        return false;
-    };
+    let raw = std::env::var("TAURI_CONFIG").ok()?;
     let conf: serde_json::Value =
         serde_json::from_str(&raw).unwrap_or_else(|e| panic!("TAURI_CONFIG 不是 JSON：{e}"));
-    conf.get("identifier").and_then(|v| v.as_str()) == Some(beta_id)
+    conf.get(key)?.as_str().map(str::to_string)
 }
 
 fn inject_brand() {
@@ -61,6 +64,18 @@ fn inject_brand() {
     let beta = is_beta(&brand_const(BRAND_PY, "DESKTOP_BUNDLE_ID_BETA = \"", '"'));
     let channel = if beta { "beta" } else { "stable" };
     println!("cargo:rustc-env=TAVOTTO_CHANNEL={channel}");
+    // 应用自己的版本：测试版构建把 `X.Y.Z-beta.N` 写进叠加配置（scripts/ci/beta_release.py），引擎靠它显示
+    let version = overlay("version").unwrap_or_else(|| std::env::var("CARGO_PKG_VERSION").unwrap());
+    println!("cargo:rustc-env=TAVOTTO_APP_VERSION={version}");
+    let id_key = if beta {
+        "DESKTOP_BUNDLE_ID_BETA = \""
+    } else {
+        "DESKTOP_BUNDLE_ID_STABLE = \""
+    };
+    println!(
+        "cargo:rustc-env=TAVOTTO_BUNDLE_ID={}",
+        brand_const(BRAND_PY, id_key, '"')
+    );
     // 应用自己的名字（菜单、关于、窗口标题、可执行文件名）；文案里的产品名仍用 TAVOTTO_PRODUCT_NAME
     let display = if beta {
         brand_const(BRAND_PY, "DISPLAY_NAME_BETA = \"", '"')
