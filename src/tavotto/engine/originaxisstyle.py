@@ -619,8 +619,16 @@ class Edge:
 
     @property
     def line_unknown(self):
-        """An option word is saved, at a place this layout does not establish."""
-        return not self.line_editable and _LINE in opju.property_bits(self.membership)
+        """An option word is saved, at a place this layout does not establish.
+
+        An axis with its own scale is left out: no sample establishes where the
+        word sits there, and it is nearly always a plain shown line.
+        """
+        return (
+            self.independent_scale is None
+            and not self.line_editable
+            and _LINE in opju.property_bits(self.membership)
+        )
 
     @property
     def line_hidden(self):

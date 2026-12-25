@@ -4009,12 +4009,13 @@ def _read_layer(
                         line_edge = native_pen
                     if not isinstance(line_edge, originaxisstyle.Edge):
                         line_edge = None
-                    if enabled and reader.hidden_axis_lines and line_edge:
-                        if line_edge.line_hidden:
+                    if enabled and line_edge:
+                        if line_edge.line_unknown:
+                            # Whatever the archive's reader, the notice is the same.
+                            diagnostics.append("axis_format")
+                        elif reader.hidden_axis_lines and line_edge.line_hidden:
                             enabled = False
                             ax.setdefault("hidden_axis_lines", []).append(side)
-                        elif line_edge.line_unknown:
-                            diagnostics.append("axis_format")
                     patch("axes_0", "spine_" + side, enabled)
                 if not reader.native_frame and axis not in anchored:
                     patch("axes_0", "spine_" + near + "_linewidth", thick)
