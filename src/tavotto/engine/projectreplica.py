@@ -301,10 +301,16 @@ def _sync(src: Path, root: Path, source, known: dict[str, tuple[Identity, Identi
     now_dirs, now = scan(longpath.long(src))
     if set(now_dirs) != wanted or _content(now) != _content(files):
         raise ReplicaUnavailable(REASON_CHANGED)
-    _, copied = scan(longpath.long(root), everything=True)
-    if _content(copied).keys() != files.keys():
-        raise ReplicaUnavailable(REASON_FAILED)
-    return {rel: (ident, copied[rel]) for rel, ident in files.items()}
+    # 留着的刚核对过，只补看新拷的；少扫一遍整份副本
+    return {
+        rel: (
+            ident,
+            have[rel]
+            if rel in keep
+            else _identity(os.stat(longpath.long(root / rel), follow_symlinks=False)),
+        )
+        for rel, ident in files.items()
+    }
 
 
 _idle_lock = threading.Lock()
