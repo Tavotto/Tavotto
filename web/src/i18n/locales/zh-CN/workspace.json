@@ -140,6 +140,7 @@
     "originTableAppearance": "「{{names}}」中的报表保留原结果，改数据不会重算。",
     "originTextAppearance": "「{{names}}」的部分文字为近似样式或含 Origin 代码，请核对。",
     "originDrawingOverlays": "{{names}} 中的部分绘图对象保留在 Origin 工程内，当前画布尚未显示这些对象。",
+    "originSymbolAppearance": "「{{names}}」的部分符号以简化样式显示，请核对。",
     "originDensityEstimate": "{{names}} 的点色根据三元数据重新估算。修改数据后会重新计算，颜色可能与 Origin 有差异。",
     "originColorbarStyleDefaults": "{{names}} 的色条宽度、刻度样式和标题字体使用近似值。",
     "originSurfaceAppearances": "{{names}} 已读取工程中的高程矩阵、视角和配色。曲面明暗和投影刻度文字大小与 Origin 可能有差异。",

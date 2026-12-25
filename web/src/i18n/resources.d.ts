@@ -9017,6 +9017,7 @@ export default interface Resources {
       "originStoredBoxStatistics": "「{{names}}」的箱线沿用原统计值，改数据仅更新散点。",
       "originStoredHistogramCounts": "「{{names}}」的直方图沿用工程保存的计数，改数据后按工作表重算。",
       "originSurfaceAppearances": "{{names}} 已读取工程中的高程矩阵、视角和配色。曲面明暗和投影刻度文字大小与 Origin 可能有差异。",
+      "originSymbolAppearance": "「{{names}}」的部分符号以简化样式显示，请核对。",
       "originTableAppearance": "「{{names}}」中的报表保留原结果，改数据不会重算。",
       "originTextAppearance": "「{{names}}」的部分文字为近似样式或含 Origin 代码，请核对。",
       "originUnresolvedCaptions": "「{{names}}」的部分轴标题或图例仍显示工作表引用表达式。可以直接编辑这些文字。",

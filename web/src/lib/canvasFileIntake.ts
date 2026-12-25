@@ -231,6 +231,7 @@ const originNotices = [
   ['raster_display', 'rasterDisplays', 'originRasterDisplays'],
   ['surface_appearance', 'surfaceAppearances', 'originSurfaceAppearances'],
   ['drawing_overlay', 'drawingOverlays', 'originDrawingOverlays'],
+  ['symbol_appearance', 'simplifiedSymbols', 'originSymbolAppearance'],
   ['density_estimate', 'densityEstimates', 'originDensityEstimate'],
   ['colorbar_style', 'colorbarStyleDefaults', 'originColorbarStyleDefaults'],
 ] as const

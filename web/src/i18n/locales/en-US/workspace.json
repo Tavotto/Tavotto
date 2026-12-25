@@ -145,6 +145,7 @@
     "originTextAppearance": "Check the text in {{names}}. Some labels use approximate styling or retain Origin formatting codes.",
     "combinedNotices": "{{first}} {{next}}",
     "originDrawingOverlays": "Some drawing objects in {{names}} remain in the Origin project and are missing from this canvas.",
+    "originSymbolAppearance": "Check the symbols in {{names}}. Some are shown in a simplified style.",
     "originDensityEstimate": "Point colors in {{names}} are estimated from the ternary data and update after edits. Colors may differ from Origin.",
     "originColorbarStyleDefaults": "Color scale width, tick styling and title typography in {{names}} are approximate.",
     "originSurfaceAppearances": "{{names}} uses the stored elevation grid, camera and colors. Surface shading and the size of projected labels can differ from Origin.",
