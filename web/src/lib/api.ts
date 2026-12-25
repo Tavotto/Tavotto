@@ -8447,6 +8447,8 @@ export interface AiDataProposeItem {
   variant?: { kind: 'split'; column: string } | { kind: 'by_file' } | null
   /** 横轴 / 纵轴是规则猜的时，按另一种理解画的那一张：点它 = 换成 `answers` 重新出图（`columns` 是换回规则默认）；其余没有这一项 */
   reading?: AiDataReading | null
+  /** 几个指标分开画时这一张画的是哪个指标（同一个 `title_code`，靠它分开）；其余没有这个键。用户数据里的表头文字，只进候选身份 */
+  quantity?: string
   /** 这张图是按什么数出来的（「依据」那句话的素材）：表里的行数、画进去的行数、组数、每组观测数范围、不同横轴取值个数；大表 / 把列当分组时没有这一项 */
   facts?: AiDataFacts
   /** 多个 y 的趋势图每条线各自的数（有它时没有 `facts`；单个 y / 大表 / 把列当分组时没有这一项）；旧响应没有 */

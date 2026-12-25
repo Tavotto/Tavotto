@@ -8,6 +8,7 @@ from __future__ import annotations
 import pytest
 
 from tavotto.engine import ai_data_conventions as C, ai_data_figure as adf, ai_data_recipe as R
+from tests.test_ai_data_propose import project, propose, put  # noqa: F401
 
 SAME = (
     "Fig. 6h · SAM size (μm2) · WT,Fig. 6h · SAM size (μm2) · CLV3::NOA1,"
@@ -118,3 +119,13 @@ def test_axes_running_in_opposite_directions_are_not_axes(tmp_path):
         [",".join(rows[0]), *(",".join([*r[:2], b, r[3]]) for r, b in zip(rows[1:], back))]
     )
     assert not R._own_axes(first(tmp_path, text + "\n")[0])
+
+
+def test_each_quantity_keeps_its_own_identity_in_the_response(project):  # noqa: F811
+    """两个指标的标题码相同：响应里带指标名，界面按它分开两张（Codex #3534）。"""
+    _m, client, figs, _ = project
+    put(figs, "data/t.csv", [r.split(",") for r in OTHER_UNIT.strip().split("\n")])
+    got = propose(client, table="t.csv", render="lazy").get_json()
+    named = [(i["title_code"], i.get("quantity")) for i in got["items"] if not i.get("reading")]
+    assert {q for _t, q in named} == {"Length (mm)", "Mass (g)"}
+    assert len(set(named)) == len(named)
