@@ -210,4 +210,7 @@ def test_noncontiguous_scratch_buffer_is_strictly_bounded(probe):
     """非连续输入（含单行超 64 KiB 的宽数组）算摘要时暂存缓冲严格受限于 64 KiB。"""
     g = probe["fast_key_adversarial"]
     assert g["scratch_bounded"], g
-    assert g["max_scratch_bytes"] <= g["scratch_limit"], g
+    assert 0 < g["max_scratch_bytes"] <= g["scratch_limit"], g
+    # 尺子是活的：换回逐行整份拷贝，摘要一样，但同一把尺子必须量出超限
+    assert g["row_copy_same_digest"], g
+    assert g["row_copy_scratch_bytes"] > g["scratch_limit"], g

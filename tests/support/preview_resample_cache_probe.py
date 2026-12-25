@@ -760,24 +760,62 @@ def _fast_key_adversarial():
     bcast_truth = original(im, bcast_2d, out_shape, tf)
 
     # ---- 4. 非连续暂存区严格受限于 _RESAMPLE_NONCONTIG_SCRATCH_BYTES（含超宽行） ----
+    # 三处一起量：`np.empty` 的暂存区、`np.ascontiguousarray` 的整行拷贝、喂给哈希的每一块。
+    # 只量 `np.empty` 时，把实现换回「逐行 ascontiguousarray().tobytes()」一样是 0，查不出来。
     max_scratch = {"n": 0}
     real_empty = np.empty
+    real_ascontiguous = np.ascontiguousarray
+
+    def _note(nbytes):
+        max_scratch["n"] = max(max_scratch["n"], nbytes)
 
     def spy_empty(shape, dtype=float, *a, **k):
         out_arr = real_empty(shape, dtype=dtype, *a, **k)
-        max_scratch["n"] = max(max_scratch["n"], out_arr.nbytes)
+        _note(out_arr.nbytes)
         return out_arr
 
+    def spy_ascontiguous(a, *args, **k):
+        out_arr = real_ascontiguous(a, *args, **k)
+        if not np.shares_memory(out_arr, a):
+            _note(out_arr.nbytes)
+        return out_arr
+
+    class _SpyDigest:
+        def __init__(self):
+            self._h = hashlib.sha256()
+
+        def update(self, chunk):
+            _note(memoryview(chunk).nbytes)
+            self._h.update(chunk)
+
+        def digest(self):
+            return self._h.digest()
+
+    def _measured(hash_array, arr):
+        """(摘要, 这一次用到的最大一块字节数)。"""
+        max_scratch["n"] = 0
+        h = _SpyDigest()
+        np.empty, np.ascontiguousarray = spy_empty, spy_ascontiguous
+        try:
+            hash_array(h, arr)
+        finally:
+            np.empty, np.ascontiguousarray = real_empty, real_ascontiguous
+        return h.digest(), max_scratch["n"]
+
+    def _row_copy_hash(digest, arr):
+        """反证用：改动前的逐行整份拷贝。"""
+        for row in arr:
+            digest.update(np.ascontiguousarray(row).tobytes())
+
     wide_strided = rng.random((2, 400_000), dtype=np.float32)[:, ::2]  # 单行 800 KB > 64 KB
-    np.empty = spy_empty
-    try:
-        d_s3 = _sha256_of(strided_base[:, ::2])
-        d_wide = _sha256_of(wide_strided)
-    finally:
-        np.empty = real_empty
+    d_s3, scratch_s3 = _measured(ph._hash_array, strided_base[:, ::2])
+    d_wide, scratch_wide = _measured(ph._hash_array, wide_strided)
+    d_row_copy, scratch_row_copy = _measured(_row_copy_hash, wide_strided)
+    max_scratch_bytes = max(scratch_s3, scratch_wide)
 
     scratch_ok = (
-        max_scratch["n"] <= ph._RESAMPLE_NONCONTIG_SCRATCH_BYTES
+        0 < min(scratch_s3, scratch_wide)
+        and max_scratch_bytes <= ph._RESAMPLE_NONCONTIG_SCRATCH_BYTES
         and d_s3 == _sha256_of(np.ascontiguousarray(strided_base[:, ::2]))
         and d_wide == _sha256_of(np.ascontiguousarray(wide_strided))
     )
@@ -800,7 +838,9 @@ def _fast_key_adversarial():
             and _byte_eq(bcast_cached, bcast_truth),
         },
         "scratch_bounded": scratch_ok,
-        "max_scratch_bytes": max_scratch["n"],
+        "max_scratch_bytes": max_scratch_bytes,
+        "row_copy_scratch_bytes": scratch_row_copy,
+        "row_copy_same_digest": d_row_copy == d_wide,
         "scratch_limit": ph._RESAMPLE_NONCONTIG_SCRATCH_BYTES,
     }
 
