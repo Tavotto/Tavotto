@@ -470,7 +470,11 @@ def scale_tick_marks(geometries):
         for ticks in (axis.majorTicks, axis.minorTicks):
             for tick in ticks:
                 for line in (tick.tick1line, tick.tick2line):
-                    line.set_marker(MarkerStyle(line.get_marker()).scaled(scale))
+                    marker = MarkerStyle(line.get_marker()).scaled(scale)
+                    # get_marker 只给回符号名，旋转坐标轴的刻度线要重新转到边的法线上。
+                    if turn := getattr(axis.axes, "frame_rotation", 0):
+                        marker = marker.rotated(rad=turn)
+                    line.set_marker(marker)
 
 
 def font_box(text):
@@ -628,7 +632,87 @@ def _title_arm_clearance(tick, line, policy):
     return _arm_clearance(tick, line, policy)
 
 
-def _anchor_bottom_ticks(axis, clearance):
+def _source_clearance(tick, clearance, spine):
+    # 轴线在而没画刻度，按朝内留位；整条轴隐藏时仍按存着的朝向。
+    from tavotto.engine.chartmodel import tick_mark_arms
+
+    direction = tick.get_tickdir()
+    arm = tick.tick1line.get_markersize() / tick_mark_arms(direction)
+    drawn = tick.tick1line.get_visible() or tick.tick2line.get_visible()
+    inward = direction == "in" or (not drawn and spine is not None and spine.get_visible())
+    return arm * clearance["inward" if inward else "outward"]
+
+
+def _anchor_source_ticks(axis, clearance):
+    """按来源程序的规则摆刻度文字：离轴线的距离随主刻度臂长，纵轴数字的基线在刻度下 0.30 字高。"""
+    from matplotlib.transforms import ScaledTranslation
+
+    axis.get_majorticklabels()
+    axis.get_minorticklabels()
+    ax = axis.axes
+    major = axis.get_major_ticks(1)[0]
+    near = "bottom" if axis.axis_name == "x" else "left"
+    gap = _source_clearance(major, clearance, ax.spines.get(near))  # 子轴没有这条边
+    # 对数轴的次刻度也会标数字，按主刻度留同样的距离。
+    ticks = [*axis.get_major_ticks(), *axis.get_minor_ticks()]
+    if axis.axis_name == "x":
+        _anchor_bottom_ticks(axis, clearance, ticks=ticks, gap=gap)
+    for tick in ticks:
+        for label, which, sign, align in (
+            (tick.label1, "tick1", -1, "right"),
+            (tick.label2, "tick2", 1, "left"),
+        ):
+            text = label.get_text()
+            if not label.get_visible() or not text or "\n" in text or label.get_rotation():
+                continue
+            if axis.axis_name == "y":
+                x, y = sign * gap, -0.30 * label.get_fontsize()
+                spine = ax.get_yaxis_transform(which=which)
+            elif which == "tick2":
+                x, y, align = 0, gap + font_box(label)[1], "center"
+                spine = ax.get_xaxis_transform(which=which)
+            else:
+                continue
+            label.set(ha=align, va="baseline")
+            shift = ScaledTranslation(x / 72, y / 72, ax.figure.dpi_scale_trans)
+            label.set_transform(spine + shift)
+    if shift := clearance.get("shift_em"):
+        _shift_tick_labels(axis, shift)
+
+
+def _shift_tick_labels(axis, shift):
+    """来源页面单独挪过刻度文字；量按字号走，斜排的文字一样挪。
+
+    重复执行结果不变：记下挪之前的变换，别处没有重设过就仍从它算起。
+    """
+    from matplotlib.transforms import ScaledTranslation
+
+    axis.get_majorticklabels()
+    axis.get_minorticklabels()
+    ticks = [*axis.get_major_ticks(), *axis.get_minor_ticks()]
+    for tick in ticks:
+        for label in (tick.label1, tick.label2):
+            current = label.get_transform()
+            base, shifted = getattr(label, "_tavotto_unshifted", (None, None))
+            if current is not shifted:
+                base = current
+            right, up = (step * label.get_fontsize() / 72 for step in shift)
+            moved = base + ScaledTranslation(right, up, axis.axes.figure.dpi_scale_trans)
+            label.set_transform(moved)
+            label._tavotto_unshifted = (base, moved)
+    # 自动摆放的轴标题会跟着刻度文字走；来源页面的标题位置是另存的，抵掉这一段。
+    if ticks:
+        far = axis.get_label_position() in ("right", "top")
+        step = shift[0 if axis.axis_name == "y" else 1] * ticks[0].label1.get_fontsize()
+        padding = -step if far else step
+        total, added = getattr(axis, "_tavotto_shift_pad", (None, 0))
+        if axis.labelpad != total:
+            added = 0  # 标题间距被重设过，从新值算起。
+        axis.labelpad += padding - added
+        axis._tavotto_shift_pad = (axis.labelpad, padding)
+
+
+def _anchor_bottom_ticks(axis, clearance, *, ticks=None, gap=None):
     """Rotate about a point on the font cell at the end of the tick arm."""
     from matplotlib.transforms import ScaledTranslation
 
@@ -636,7 +720,7 @@ def _anchor_bottom_ticks(axis, clearance):
     # text objects so hit testing, outlines and SVG use the same anchor.
     axis.get_majorticklabels()
     spine = axis.axes.get_xaxis_transform(which="tick1")
-    for tick in axis.get_major_ticks():
+    for tick in axis.get_major_ticks() if ticks is None else ticks:
         label = tick.label1
         if not label.get_visible() or not label.get_text() or "\n" in label.get_text():
             continue
@@ -660,9 +744,11 @@ def _anchor_bottom_ticks(axis, clearance):
         else:
             rise = ascent if cosine >= 0 else -descent
             inset = 0
-        gap = _arm_clearance(tick, tick.tick1line, clearance) - inset
+        reach = _arm_clearance(tick, tick.tick1line, clearance) if gap is None else gap
         shift = ScaledTranslation(
-            rise * sine / 72, -(gap + rise * cosine) / 72, axis.axes.figure.dpi_scale_trans
+            rise * sine / 72,
+            -(reach - inset + rise * cosine) / 72,
+            axis.axes.figure.dpi_scale_trans,
         )
         label.set(ha=align, va="baseline", rotation_mode="anchor")
         label.set_transform(spine + shift)
@@ -1339,6 +1425,10 @@ def render_scaffold(
     if coordinate_space not in ("viewbox-user", "scene-viewport-pt"):
         raise ChartManifestError("chart_manifest_frame_invalid", "coordinate_space")
     runtime = load_render_modules()
+    # 早先的存档里，只藏 / 只改第一根柱时图例跟着它（chartlooks）
+    runtime.overrides.legendmodel.LegendEntries.follow_bar_group = staticmethod(
+        lambda: chartlooks.applies("bar_legend_group")
+    )
     canonical, dropped = runtime.patchspec.canonicalize_with_diagnostics(patches)
     if dropped:
         raise ChartManifestError("chart_manifest_patches_invalid", dropped[0]["reason"])
@@ -1738,6 +1828,10 @@ def render_scaffold(
             value = read(source)
             for label in labels:
                 apply(label, value)
+        if "color" not in latest:  # automatic ink keeps following its curve's colour edits
+            for label in labels:
+                if label.ink_line is not None:
+                    label.set_color(label.ink_line.get_color())
     if line_label_colors:
         explicit = {gid_roles.get(gid) for gid, prop in state.applied if prop == "color"}
         for role, line in line_label_colors.items():
@@ -1840,6 +1934,8 @@ def render_scaffold(
     for axis, unit in date_tick_units:
         _anchor_date_ticks(axis, unit, tick_geometries[axis]["length_scale"])
     for axis, clearance in tick_clearances:
+        if clearance.get("anchor") in ("source", "shift"):
+            continue  # 次刻度臂长定下来之后再摆。
         if clearance.get("anchor") == "auto":
             _anchor_bottom_ticks(axis, clearance)
             continue
@@ -1881,6 +1977,12 @@ def render_scaffold(
                 if (gid, "minor_length") not in state.applied:
                     axis = getattr(ax, dim + "axis")
                     apply_minor_tick_ratio(axis, ratio, (tick_geometries or {}).get(axis, {}))
+    # 改刻度参数会把文字的位置复位，所以排在最后。
+    for axis, clearance in tick_clearances:
+        if clearance.get("anchor") == "source":
+            _anchor_source_ticks(axis, clearance)
+        elif clearance.get("anchor") == "shift":
+            _shift_tick_labels(axis, clearance["shift_em"])
     for line, label in guide_labels:
         line.place_caption(label, state.applied)
     fixed_title_y = []

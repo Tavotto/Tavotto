@@ -123,7 +123,7 @@ export interface ChartAxes {
   category_column?: string
   y_category_column?: string
   band_end_labels?: {
-    items: { series_end: string; text: string; visible: boolean }[]
+    items: { series_end: string; text: string; visible: boolean; ink_series?: string }[]
     fontsize: number; offset_em: [number, number]; color: string; bold: boolean; white_out: boolean
   }
   spatial_titles?: { axis: 'x' | 'y' | 'z'; sides: [number | 'front' | 'back', number | 'front' | 'back']; text: string; fontsize: number; rotation: number; visible: boolean; offset_em: [number, number]; tick_gap: number; orientation?: 'axis_plane' | 'screen'; tick_fontsize?: number; worksheet_label?: WorksheetCaptionPart; column?: string; header?: 'label' | 'unit' | 'comment' | 'parameter' }[]
@@ -181,6 +181,8 @@ export interface ChartAxes {
   mirrored_tick_labels?: ('x' | 'y')[]
   bar_frame?: { clip_to_frame: boolean; above_axes: boolean }
   line_frame?: ChartAxes['bar_frame']
+  /** 刻度文字偏出默认位置的量 `[右, 上]`，单位为字号。 */
+  tick_label_shift?: { x?: [number, number]; y?: [number, number] }
   tick_label_pad?: { x?: number | (TickClearance & { anchor?: 'auto' }); y?: number | TickClearance }
   date_tick_unit_pt?: number
   x_axis_at_y_min?: Record<'lower' | 'upper', { visible: boolean; linewidth: number; color: string; labels?: boolean }>
@@ -271,7 +273,7 @@ export interface ChartImageSpec extends ChartColorScale {
   extent: [number, number, number, number]
   cell_gaps?: [number, number]
   contour_axes?: [number[], number[]]
-  cell_groups?: { x: (number | string)[] | string; y: (number | string)[] | string; gap_fraction: number; label_columns?: Partial<Record<'x' | 'y', string>>; triangle?: 'lower' | 'upper'; value_label_decimals?: number }
+  cell_groups?: { x: (number | string)[] | string; y: (number | string)[] | string; gap_fraction: number; label_columns?: Partial<Record<'x' | 'y', string>>; triangle?: 'lower' | 'upper'; value_label_decimals?: number; value_label_size?: number }
 }
 
 const rgb = new RegExp(`^${contract.RGB_PATTERN}$`)
@@ -474,7 +476,7 @@ export interface ChartSeries {
     { height: number } | { normalization: 'count'; group_column: string; group_index: number; group_count: number; cache?: { digest: string; counts: number[] } }
   )
   quartile_box?: { binning?: DotBinning; cache?: { digest: string; values: number[] }; whiskers?: 'min_max'; width_samples?: string[]; orientation?: 'horizontal'; markers?: ChartMarker[]; edge_width_ratio?: number; part: 'body' | 'binned_points' | 'sd_interval' | 'percentile_interval' | 'mean' | 'inner_outliers' | 'extreme_outliers' | 'outliers' | 'median' | 'lower' | 'upper' | 'low_cap' | 'high_cap'; width?: number }
-  notched_box?: { part: 'body' | 'outliers' | 'median' | 'lower' | 'upper' | 'low_cap' | 'high_cap'; width?: number; neck_fraction?: number }
+  notched_box?: { part: 'body' | 'outliers' | 'mean' | 'median' | 'lower' | 'upper' | 'low_cap' | 'high_cap'; width?: number; neck_fraction?: number }
   stored_box_summary?: Record<'whiskers' | 'quartiles' | 'mean' | 'extrema' | 'percentiles', string> & { positions: string[]; calculation?: { quantiles: 'averaged_inverted_cdf'; whiskers: 'min_max' } }
   box_summary?: { quantile_method: 'averaged_inverted_cdf'; whisker_iqr: number; q1: string; q3: string; lower: string; upper: string; median?: string }
   row_groups?: {
@@ -559,6 +561,9 @@ export interface ChartModel {
   schema: string
   rev: number
   metric_compatible_fonts?: true
+  default_fontfamily?: string
+  long_minus?: boolean
+  tick_label_arms?: { outward: number; inward: number }
   axes: ChartAxes[]
   range_views?: { overview: string, span: number, detail: string, date_caption?: string, resize_label?: { id: string, text: string } }[]
   translated_range?: { parent: string; child: string; dimension: 'x' | 'y'; offset: number }
@@ -582,7 +587,7 @@ export interface ChartLegendEntry {
   label: string
   /** 缺席 = custom（保持脚本原样示意）；在场 = follow_source（模型 series id）。 */
   series?: string
-  sample?: 'none'
+  sample?: 'none' | 'colormap'
   member?: number
   worksheet_label?: { column: string; include_unit: boolean; prefer_comment: boolean; comment_separator?: string }
   group_label?: true
@@ -599,7 +604,7 @@ export interface ChartLegendBinding {
   rect: [number, number, number, number]
   /** 文字宽高变化时固定的矩形角。旧绑定保留初始左上定位。 */
   label_metrics?: 'typographic'
-  column_layout?: 'tabs'
+  column_layout?: 'tabs' | 'stacked'
   handle_height?: number
   /** Extra left, top, right and bottom row padding in font units. */
   row_padding?: Record<'clear' | 'painted', [number, number, number, number]>
@@ -821,7 +826,7 @@ function validMarkers(value: unknown, line = false): value is ChartMarker[] {
   return Array.isArray(value) && value.length > 0 && value.length <= 1024 && value.every(m =>
     keysAllowed(m, contract.GROUP_MARKER_KEYS)
     && ('interior' in m
-      ? line && ['open', 'cross', 'dot'].includes(m.interior) && ['s', 'o', '^', 'v', 'D'].includes(m.shape) && 'stroke_width' in m
+      ? line && ['open', 'cross', 'dot'].includes(m.interior) && ['s', 'o', '^', 'v', 'D', '<', '>', 'h', 'p'].includes(m.shape) && 'stroke_width' in m
       : 'stroke_width' in m ? ['+', 'x', '*', 'asterisk', '_', '|'].includes(m.shape)
         : ['s', 'o', '^', 'v', 'D', '*', '<', '>', 'h', 'p'].includes(m.shape))
     && (!('stroke_width' in m) || (isFiniteNumber(m.stroke_width) && m.stroke_width > 0 && m.stroke_width <= 1))
@@ -869,6 +874,13 @@ export function validateChartModel(model: unknown): ChartVerdict {
   if (major > contract.SUPPORTED_MAJOR) return reject('chart_model_unsupported')
   if (typeof m.rev !== 'number' || !Number.isInteger(m.rev) || m.rev < 1) return invalid()
   if ('metric_compatible_fonts' in m && m.metric_compatible_fonts !== true) return invalid()
+  if ('default_fontfamily' in m && (typeof m.default_fontfamily !== 'string' || !m.default_fontfamily)) return invalid()
+  if ('long_minus' in m && typeof m.long_minus !== 'boolean') return invalid()
+  if ('tick_label_arms' in m) {
+    const arms = m.tick_label_arms
+    if (!arms || typeof arms !== 'object' || Object.keys(arms).length !== 2
+      || !['outward', 'inward'].every((k) => Number.isFinite((arms as Record<string, unknown>)[k]) && ((arms as Record<string, number>)[k]) >= 0)) return invalid()
+  }
 
   const axes = m.axes
   if (!Array.isArray(axes) || axes.length === 0) return invalid()
@@ -1015,6 +1027,11 @@ export function validateChartModel(model: unknown): ChartVerdict {
       const frame = ax[key] as Partial<NonNullable<ChartAxes['bar_frame']>> | null
       if (!keysAllowed(frame, contract.PLOT_FRAME_KEYS)
         || typeof frame.clip_to_frame !== 'boolean' || typeof frame.above_axes !== 'boolean') return invalid()
+    }
+    if ('tick_label_shift' in ax) {
+      const shifts = ax.tick_label_shift
+      if (!keysAllowed(shifts, contract.XY_KEYS)
+        || !Object.values(shifts).every(pair => Array.isArray(pair) && pair.length === 2 && pair.every(isFiniteNumber))) return invalid()
     }
     if ('tick_label_pad' in ax) {
       const pad = ax.tick_label_pad
@@ -1924,8 +1941,11 @@ export function validateChartModel(model: unknown): ChartVerdict {
       const geometry = sr.marker_geometry
       if ((sr.kind !== 'scatter' && sr.kind !== 'line') || !keysAllowed(sr, 'event_span' in sr ? contract.EVENT_SERIES_KEYS : contract.MARKER_GEOMETRY_SERIES_KEYS) || !validMarkers(geometry, true)) return invalid()
       const shapes = new Set(geometry.map(m => m.shape))
-      const style = sr.style as ChartSeries['style'] | undefined
-      if (!style || typeof style.marker !== 'string' || !shapes.has(style.marker) || shapes.size !== geometry.length) return invalid()
+      // A group member may draw its group head's symbol shape.
+      const source = (sr.style_sources as ChartSeries['style_sources'] | null)?.marker
+      const owner = Object.hasOwn(sr.style ?? {}, 'marker') || typeof source !== 'string' ? sr.style : lineStyles.get(source)
+      const marker = (owner as ChartSeries['style'] | undefined)?.marker
+      if (typeof marker !== 'string' || !shapes.has(marker) || shapes.size !== geometry.length) return invalid()
     }
     if ('y_offset' in sr && (sr.kind !== 'line' || !isFiniteNumber(sr.y_offset))) return invalid()
     if ('band_gradient' in sr) {
@@ -2017,6 +2037,8 @@ export function validateChartModel(model: unknown): ChartVerdict {
         if ('triangle' in groups && ((groups.triangle !== 'lower' && groups.triangle !== 'upper') || height !== width)) return invalid()
         if ('value_label_decimals' in groups && (typeof groups.value_label_decimals !== 'number' || !Number.isInteger(groups.value_label_decimals) ||
           groups.value_label_decimals < 0 || groups.value_label_decimals > 15 || 'labels' in grid)) return invalid()
+        if ('value_label_size' in groups && (!('value_label_decimals' in groups) || !isFiniteNumber(groups.value_label_size) ||
+          groups.value_label_size <= 0 || groups.value_label_size > 512)) return invalid()
         for (const [axis, count] of [['x', width], ['y', height]] as const) {
           const group = groups[axis]
           const labels = hasColumn(group) ? columns[group] : group
@@ -2305,7 +2327,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
         if (field !== 'quartile_box' || !needsWidth || !Array.isArray(peers) || !peers.includes(sr.y) ||
           peers.some(k => typeof k !== 'string' || !Object.prototype.hasOwnProperty.call(columns, k)) || new Set(peers).size !== peers.length) return invalid()
       }
-      const points = field === 'quartile_box' ? ['outliers', 'mean', 'inner_outliers', 'extreme_outliers', 'binned_points'] : ['outliers']
+      const points = field === 'quartile_box' ? ['outliers', 'mean', 'inner_outliers', 'extreme_outliers', 'binned_points'] : ['outliers', 'mean']
       const kind = part === 'body' ? 'region' : points.includes(part) ? 'scatter' : 'line'
       if (!['body', ...points, ...(field === 'quartile_box' ? ['percentile_interval', 'sd_interval'] : []), 'median', 'lower', 'upper', 'low_cap', 'high_cap'].includes(part) || sr.kind !== kind ||
         (axis.kind ?? 'numeric') !== 'numeric' || !keysAllowed(sr, [...contract.LINKED_SERIES_KEYS, field]) ||
@@ -3056,12 +3078,14 @@ export function validateChartModel(model: unknown): ChartVerdict {
     if (!group || !ax.depth_projection?.camera || !keysAllowed(group, contract.BAND_END_LABELS_KEYS)
         || !isFiniteNumber(group.fontsize) || group.fontsize <= 0 || group.fontsize > 512
         || !Array.isArray(group.offset_em) || group.offset_em.length !== 2 || group.offset_em.some(v => !isFiniteNumber(v) || Math.abs(v) > 328)
-        || !isRgb(group.color)
+        || !(group.color === 'auto' || isRgb(group.color))
         || typeof group.bold !== 'boolean' || typeof group.white_out !== 'boolean'
         || !Array.isArray(group.items) || !group.items.length || group.items.length > seriesById.size
         || group.items.some(t => {
           if (!keysAllowed(t, contract.BAND_END_LABEL_KEYS) || typeof t.text !== 'string' || typeof t.visible !== 'boolean') return true
           const source = seriesById.get(t.series_end)
+          if ((group.color === 'auto') !== (t.ink_series !== undefined)) return true
+          if (t.ink_series !== undefined && seriesById.get(t.ink_series)?.kind !== 'line') return true
           return !source?.to_axis_floor || source.axes !== ax.id
         })
         || new Set(group.items.map(t => t.series_end)).size !== group.items.length) return invalid()
@@ -3189,7 +3213,7 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
       const item = rawItem as Record<string, unknown>
       if (!keysAllowed(item, contract.LEGEND_KEYS)) return invalid()
       if ('frame_outset' in item && (!isFiniteNumber(item.frame_outset) || item.frame_outset < 0 || item.frame_outset > 10)) return invalid()
-      if ('column_layout' in item && item.column_layout !== 'tabs') return invalid()
+      if ('column_layout' in item && item.column_layout !== 'tabs' && item.column_layout !== 'stacked') return invalid()
       if ('label_metrics' in item && item.label_metrics !== 'typographic') return invalid()
       if ('follow_visibility' in item && typeof item.follow_visibility !== 'boolean') return invalid()
       if ('frame_over_keys' in item && typeof item.frame_over_keys !== 'boolean') return invalid()
@@ -3220,12 +3244,14 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
         const le = rawEntry as Record<string, unknown>
         if (!keysAllowed(le, contract.LEGEND_ITEM_KEYS)) return invalid()
         if (typeof le.index !== 'number' || !Number.isInteger(le.index) || le.index < 0) return invalid()
-        if ('sample' in le && (le.sample !== 'none' || 'series' in le)) return invalid()
+        // 图像系列没有线段或记号可画，图例里只能是它的色标条（`colormap`）。
+        const ramp = le.sample === 'colormap'
+        if (('sample' in le && !ramp && (le.sample !== 'none' || 'series' in le)) || (ramp && !('series' in le))) return invalid()
         if (indexes.has(le.index)) return reject('chart_duplicate_id')
         indexes.add(le.index)
         if (typeof le.label !== 'string' || (!le.label && le.series === undefined && le.sample === undefined)) return invalid()
         const sourceSeries = typeof le.series === 'string' ? seriesById.get(le.series) : undefined
-        if ('series' in le && (!sourceSeries || sourceSeries.kind === 'image')) return invalid()
+        if ('series' in le && (!sourceSeries || (sourceSeries.kind === 'image') !== ramp)) return invalid()
         const grouped = sourceSeries?.row_groups || sourceSeries?.radial_bars || sourceSeries?.point_scale?.category_color
         if ('worksheet_label' in le) {
           const link = le.worksheet_label as Partial<NonNullable<ChartLegendEntry['worksheet_label']>>

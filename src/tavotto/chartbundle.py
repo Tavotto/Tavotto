@@ -14,6 +14,7 @@ import base64
 import binascii
 import copy
 import hashlib
+import io
 import json
 import re
 from dataclasses import dataclass, field
@@ -24,6 +25,7 @@ from tavotto.rendercore.svgcheck import (
     SVG_NS,
     SVGBudget,
     SVGError,
+    check_image_data,
     parse_svg,
     strip_matplotlib_doctype,
 )
@@ -48,6 +50,12 @@ MAX_JSON_NODES = chartprofile.MAX_JSON_NODES
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 _SCHEMA = re.compile(r"tavotto\.chart-bundle/([1-9][0-9]*)\Z")
 
+_HREFS = ("{http://www.w3.org/1999/xlink}href", "href")
+_PNG_PREFIX = "data:image/png;base64,"
+# matplotlib 没给 gid 的位图（如色条色带）按编码字节生成 id；套了呈现的合成图给它加来源前缀
+_IMAGE_HASH_ID = re.compile(r"(?:tavotto-source-[0-9]+-)?(image[0-9a-f]{10})")
+_BAR_SERIES = re.compile(r"axes_\d+\.barseries_\d+")
+
 
 class ChartBundleError(ValueError):
     """有界、稳定的拒绝原因；既有模型与 SVG 错误码原样保留。"""
@@ -68,6 +76,8 @@ class ChartBundle:
     # v3：冷重放比对的未合成图摘要（v1/v2 = 可见图摘要）与重新打开时还给面板的呈现
     artwork_digest: str | None = None
     presentation: dict | None = None
+    # 包内可见图里嵌的位图（已随 rendered_svg_digest 核过），重放核对用
+    images: tuple[tuple[str, str], ...] = ()  # (data URI, id)
 
     @property
     def replay_digest(self) -> str:
@@ -404,16 +414,61 @@ def extract_chart(svg: bytes) -> ChartBundle | None:
     model, binding = _validate_chart(
         source_svg, {"model": payload["model"], "binding": payload["binding"]}
     )
+    images = tuple((uri, node.get("id", "")) for node, _, uri in _image_links(root))
     return ChartBundle(
-        source_svg, model, binding, digest, profile, edits, artwork_digest, presentation
+        source_svg, model, binding, digest, profile, edits, artwork_digest, presentation, images
     )
 
 
+def _split_partly_hidden_bars(root: ET.Element) -> None:
+    """首根柱被单独隐藏时，1.0.3 把整组当成隐藏：组上只留一个空占位，各柱不归组。"""
+    for parent in list(root.iter()):
+        for group in list(parent):
+            gid = group.get("id", "")
+            # 组上只许有 id / class：带 transform、style、clip-path 的组拆掉会改画面，不认。
+            if (
+                not _BAR_SERIES.fullmatch(gid)
+                or not set(group.attrib) <= {"id", "class"}
+                or not len(group)
+            ):
+                continue
+            if any(n.get("id") == f"{gid}.bar_0" and len(n) for n in group):
+                continue
+            _list_bars_one_by_one(root, gid, [n.get("id", "") for n in group])
+            at = list(parent).index(group)
+            parent[at : at + 1] = list(group)
+            attributes = {"id": gid, "display": "none", "class": group.get("class", "")}
+            ET.SubElement(parent, group.tag, attributes)
+
+
+def _list_bars_one_by_one(root: ET.Element, series: str, members: list[str]) -> None:
+    """根上的可调目标清单：1.0.3 在列了系列的地方，把各柱也逐根列在它前面。"""
+    raw = root.get("data-tavotto-svg-targets")
+    if raw is None:
+        return
+    try:
+        targets = json.loads(raw)
+        for owner, fields in targets.items():
+            for listed in fields.values():
+                # 系列自己那一项只列系列本身
+                if owner != series and series in listed:
+                    at = listed.index(series)
+                    listed[at:at] = [
+                        gid
+                        for gid in members
+                        if gid.startswith(f"{series}.bar_") and gid not in listed
+                    ]
+    except (ValueError, AttributeError, TypeError):
+        return
+    root.set("data-tavotto-svg-targets", json.dumps(targets, sort_keys=True, separators=(",", ":")))
+
+
 def _as_first_release(root: ET.Element) -> ET.Element:
-    """去掉 1.0.3 之后组合器才可能写出的两样标记，只供旧包的重放核对。
+    """把重算结果改回 1.0.3 的写法，只供旧包的重放核对。
 
     #3219 起带首尾/连续空格的片段文字多写 `xml:space`；原场景声明过
-    `color-interpolation` 时包装层多复位这一项（#3218）。两者之外的任何差别照旧拒绝。
+    `color-interpolation` 时包装层多复位这一项（#3218）；只隐藏首根柱时新版仍把各柱归在系列组里
+    （#3219）。这三样之外的任何差别照旧拒绝。
     """
     root = copy.deepcopy(root)
     for node in root.iter():
@@ -425,7 +480,65 @@ def _as_first_release(root: ET.Element) -> ET.Element:
             )
         elif node.tag == f"{{{SVG_NS}}}text" and node.get("class", "").endswith("_native"):
             node.attrib.pop("{http://www.w3.org/XML/1998/namespace}space", None)
+    _split_partly_hidden_bars(root)
     return root
+
+
+def _image_links(root: ET.Element):
+    for node in root.iter(f"{{{SVG_NS}}}image"):
+        for name in _HREFS:
+            if uri := node.get(name):
+                yield node, name, uri
+
+
+def _pixel_identity(uri: str) -> tuple | None:
+    """PNG 的「画出来是什么」：解码后的尺寸、模式、像素，加上像素数据以外的全部数据块。
+
+    同样的像素换一套压缩库（或换一版 Pillow）编出来的字节不同。超预算、解不开、不是 PNG
+    一律 None，即按字节比。
+    """
+    if not uri.startswith(_PNG_PREFIX):
+        return None
+    from PIL import Image
+
+    try:
+        check_image_data(uri, _SVG_BUDGET)
+        raw = base64.b64decode(re.sub(r"\s", "", uri[len(_PNG_PREFIX) :]), validate=True)
+        with Image.open(io.BytesIO(raw), formats=["PNG"]) as image:
+            image.load()
+            pixels = hashlib.sha256(image.tobytes()).hexdigest()
+            size, mode = image.size, image.mode
+    except (SVGError, OSError, SyntaxError, ValueError, Image.DecompressionBombError):
+        return None
+    extra, at = [], 8
+    while at + 8 <= len(raw):
+        end = at + 12 + int.from_bytes(raw[at : at + 4], "big")
+        if raw[at + 4 : at + 8] != b"IDAT":
+            extra.append(raw[at:end])
+        at = end
+    return size, mode, pixels, tuple(extra)
+
+
+def _reuse_bundled_images(root: ET.Element, bundled: tuple[tuple[str, str], ...]) -> bool:
+    """重算出的位图若与包内某张只差编码字节，换回包内那份；返回是否换过。
+
+    由字节生成的 id 随之换回；别的属性一概不动，仍按原样参加核对。
+    """
+    originals = {uri for uri, _ in bundled}
+    foreign = [link for link in _image_links(root) if link[2] not in originals]
+    if not foreign or not bundled:
+        return False
+    known = {identity: (uri, gid) for uri, gid in bundled if (identity := _pixel_identity(uri))}
+    changed = False
+    for node, name, uri in foreign:
+        if (identity := _pixel_identity(uri)) and identity in known:
+            original, gid = known[identity]
+            node.set(name, original)
+            hashed = _IMAGE_HASH_ID.fullmatch(gid)
+            if hashed and _IMAGE_HASH_ID.fullmatch(node.get("id", "")):
+                node.set("id", hashed[1])
+            changed = True
+    return changed
 
 
 def verify_replay(bundle: ChartBundle, rendered_svg: bytes) -> None:
@@ -436,8 +549,13 @@ def verify_replay(bundle: ChartBundle, rendered_svg: bytes) -> None:
     """
     root = _svg(rendered_svg)
     _check_markers(root)
-    if bundle.replay_digest not in (
-        _visible_digest(root),
-        _visible_digest(_as_first_release(root)),
-    ):
-        raise ChartBundleError("chart_source_mismatch", "computed SVG differs from bundled artwork")
+
+    def matches() -> bool:
+        return bundle.replay_digest in (
+            _visible_digest(root),
+            _visible_digest(_as_first_release(root)),
+        )
+
+    if matches() or (_reuse_bundled_images(root, bundle.images) and matches()):
+        return
+    raise ChartBundleError("chart_source_mismatch", "computed SVG differs from bundled artwork")

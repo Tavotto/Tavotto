@@ -94,9 +94,10 @@ test('spine hover text paints above a later panel stacking context', { tag: '@fe
   const feedback = page.locator('[data-spine-feedback-layer]')
   // Counterexample validates the pixel oracle: placing the feedback underneath
   // its siblings must change the sampled pixels. A DOM visibility check cannot do this.
-  await feedback.evaluate(el => { (el as HTMLElement).style.zIndex = '-1' })
+  // Use a stylesheet: a late preview may replace the layer and drop an inline style.
+  const underneath = await page.addStyleTag({ content: '[data-spine-feedback-layer] { z-index: -1 !important }' })
   expect((await page.screenshot({ clip })).equals(before)).toBe(false)
-  await feedback.evaluate(el => { (el as HTMLElement).style.removeProperty('z-index') })
+  await underneath.evaluate(el => (el as HTMLStyleElement).remove())
   expect((await page.screenshot({ clip })).equals(before)).toBe(true)
   await page.mouse.move(svg.x + svg.width / 2, svg.y + svg.height / 2)
   await expect(label).toHaveCount(0)
