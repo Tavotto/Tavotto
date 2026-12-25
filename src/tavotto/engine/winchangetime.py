@@ -7,6 +7,7 @@ Python 的 `st_ctime` 在 Windows 上是创建时间，认不出这种改动。�
 from __future__ import annotations
 
 import ctypes
+import os
 import struct
 import sys
 
@@ -62,11 +63,11 @@ def parse(raw: bytes) -> dict[str, int]:
         at += step
 
 
-def of_directory(path: str) -> dict[str, int]:
+def of_directory(path: str | os.PathLike) -> dict[str, int]:
     if _K is None:
         return {}
     # FILE_LIST_DIRECTORY；读 / 写 / 删都共享；OPEN_EXISTING；FILE_FLAG_BACKUP_SEMANTICS（目录要它）
-    handle = _K.CreateFileW(path, 1, 7, None, 3, 0x02000000, None)
+    handle = _K.CreateFileW(os.fspath(path), 1, 7, None, 3, 0x02000000, None)
     if handle in (None, ctypes.c_void_p(-1).value):
         return {}
     out: dict[str, int] = {}
