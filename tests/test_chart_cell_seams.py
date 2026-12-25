@@ -192,6 +192,11 @@ def test_a_panel_saved_before_the_seams_were_closed_opens_edits_and_saves(
     assert "crispEdges" in _view(client, panel)["svg"]
 
 
+@pytest.mark.parametrize(
+    "former_looks",
+    [["box_ink"], ["volume_seams", "box_ink"]],
+    ids=["box-ink", "volume-seams"],
+)
 def test_a_volume_panel_saved_before_the_newer_ink_opens_edits_and_saves(
     project, monkeypatch, former_looks
 ):
