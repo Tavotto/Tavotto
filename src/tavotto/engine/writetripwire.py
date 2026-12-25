@@ -60,8 +60,11 @@ pickle / `shutil.copyfile` / 根内符号链接指向根外 / 线程与 fork 子
 from __future__ import annotations
 
 import builtins
+import contextlib
 import errno
 import functools
+import importlib.abc
+import importlib.util
 import io
 import os
 import pathlib
@@ -121,6 +124,7 @@ _state: dict = {
     "overlay_armed": False,  # 覆盖层的窗口开关（与绊线的 `armed` 分开：覆盖层模式不装审计钩子，不能借 `armed` 去开它）
     "touched": False,  # 覆盖层里此刻有没有任何东西（写过 / 白名单）：没有就读路径零开销
     "suspended": None,  # 覆盖层的「暂停」谓词（账本自己在记账 / 解析回退路径时为真：那时的探测要看真实的文件系统）
+    "on_landed": None,  # 存过的图被脚本自己写打开、内容落回项目后的回调 `(path)`
     "on_handled": None,  # 覆盖层成功接住一次操作后的回调 `(op, kind, paths, dests)`（worker 用它给守卫账本记一笔）
     "whiteouts": set(),  # 本窗口里被删除 / 改名走的项目路径（键 = normcase 的项目相对路径）
     "locked": [],  # 覆盖层模式：本窗口里「写已有文件被系统拒绝、改写进覆盖层」的项目相对路径（`locked_writes()`）
@@ -535,6 +539,9 @@ _rtls = threading.local()
 #: 导入时的 `shutil.rmtree`：清暂存区用它，不经任何守卫 / 改道包装（那不是脚本的操作）
 _RMTREE = shutil.rmtree
 _MAX_REDIRECTED = 64
+#: 项目外的 savefig 目标在 `_state["outside"]` 里的键前缀（不会与项目相对路径撞）与暂存区里的目录名
+_OUTSIDE = "\0outside:"
+_OUTSIDE_DIR = ".outside"
 
 
 def _redirect_on() -> bool:
@@ -577,8 +584,10 @@ def _resolve(raw):
         project, project_n, rdir, rdir_n = _state["redirect"]
         rp = os.path.realpath(text)
         rn = os.path.normcase(rp)
-        if _under(rn, [rdir_n]) or not _under(rn, [project_n]):
+        if _under(rn, [rdir_n]):
             return None
+        if not _under(rn, [project_n]):
+            return _outside_saved(rp, rn)
         if _state.get("only") is not None:
             # 隔离重放：只认写回目标（精确文件）；键与路径都取登记时的那一份，大小写不同的写法落到同一个暂存副本
             key = _match_target(rn)
@@ -600,6 +609,216 @@ def _resolve(raw):
         return None
     finally:
         _rtls.busy = prev
+
+
+def _outside_saved(rp: str, rn: str):
+    """项目之外、但被拦截的 savefig 存过（或由它改名而来）的那一个文件：精确路径才算，别的项目外路径一律不管。"""
+    outside = _state.get("outside")
+    if not outside:
+        return None
+    key = _OUTSIDE + (rn.lower() if folds_case(os.path.dirname(rn)) else rn)
+    target = outside.get(key)
+    return None if target is None else (rp, key, target)
+
+
+def _register_outside(raw):
+    """给一条项目外的精确路径在暂存区里分一个落点（`_resolve` 此后认得它）；父目录不存在 / 解析不了 → None。"""
+    prev = getattr(_rtls, "busy", False)
+    _rtls.busy = True
+    try:
+        rp = os.path.realpath(os.fsdecode(os.fspath(raw)))
+        rn = os.path.normcase(rp)
+        if not _ORIG["isdir"](os.path.dirname(rp)) or _ORIG["isdir"](rp):
+            return None
+        key = _OUTSIDE + (rn.lower() if folds_case(os.path.dirname(rn)) else rn)
+        outside = _state["outside"]
+        if key not in outside:
+            slot = os.path.join(_state["redirect"][2], _OUTSIDE_DIR, str(len(outside)))
+            _ORIG["makedirs"](slot, exist_ok=True)
+            outside[key] = os.path.join(slot, os.path.basename(rp))
+        return rp, key, outside[key]
+    except (OSError, ValueError, TypeError):
+        return None
+    finally:
+        _rtls.busy = prev
+
+
+@contextlib.contextmanager
+def _internal():
+    """这一段里的文件操作是本模块自己的：包装直通、账本静音。只罩自己的几步，**不许罩住会跑用户代码的地方**。"""
+    prev = getattr(_rtls, "busy", False)
+    _rtls.busy = True
+    try:
+        yield
+    finally:
+        _rtls.busy = prev
+
+
+@contextlib.contextmanager
+def saving_figure(raw):
+    """被拦截的 `savefig(raw)` 在覆盖层里真写一份（ADR 0239 D1 第 1 条）：给出暂存文件路径，正常退出才成为 `raw` 在覆盖层里的状态。
+    覆盖层没开 / 目标目录不存在 / 目标是目录或解析不了 → 给出 None，调用方不写。
+
+    写失败时连上一次存的那份也撤掉：脚本以为存了第二版，读回第一版就是静默用错数据；撤掉之后读回由守卫账本判 blocked。
+    渲染期间**不静音**：draw 回调、自定义 Artist 是用户代码，它们读别的文件照常经过覆盖层与账本。目标在项目外时只登记这一条
+    精确路径，真实位置不写。"""
+    if not (_state["overlay"] and _redirect_on()):
+        yield None
+        return
+    r = _resolve(raw) or _register_outside(raw)
+    if r is None:
+        yield None
+        return
+    rp, key, target = r
+    parent = os.path.dirname(target)
+    with _internal():
+        inside = not key.startswith(_OUTSIDE)
+        usable = not (inside and _ORIG["isdir"](rp)) and (
+            _ORIG["isdir"](parent) or _ORIG["isdir"](os.path.dirname(rp))
+        )
+        stage = tempfile.mkdtemp(prefix=".saving-", dir=_state["redirect"][2]) if usable else None
+    if stage is None:
+        yield None
+        return
+    # 文件名照抄脚本写的那个：格式按后缀推，pgf 一类还会按它取名
+    part = os.path.join(stage, os.path.basename(rp))
+    done = False
+    try:
+        yield part
+        with _internal():
+            if _ORIG["isfile"](part):
+                _ORIG["makedirs"](parent, exist_ok=True)
+                _ORIG["replace"](part, target)
+                done = True
+        if done:
+            _state["whiteouts"].discard(key)
+            _mark_saved(key, rp)
+    finally:
+        if not done and key in _state["saved"]:
+            _forget_saved(r)
+        with _internal():
+            _RMTREE(stage, ignore_errors=True)
+
+
+def _forget_saved(r) -> None:
+    """这条路径不再由覆盖层里 savefig 存的那份作答：回到真实文件（账本对它的记录还在）。"""
+    _rp, key, target = r
+    _state["saved"].discard(key)
+    _state["whiteouts"].discard(key)
+    with _internal():
+        if _ORIG["lexists"](target):
+            os.unlink(target)
+
+
+def _hand_back_saved(file, r, *, creates: bool) -> None:
+    """脚本自己写打开它存过的图（后处理后写回原名，`w` / `a` / `r+` 都算）：把脚本此刻该看到的内容落到真实位置，之后这条路径
+    回到「脚本自己的写照旧落盘」（ADR 0239 裁决 1）。改的若是覆盖层里那份，运行结束就丢了，脚本却以为写成了。
+
+    不按打开方式区分，一律先把存的那份复制过去，截断 / 追加交给随后的真实打开：少复制一种，那种方式就两边都没有文件（不带
+    `O_CREAT` 的截断打开要求文件已经在）。脚本删掉 / 改名走了它又新建时，真实位置上的旧图要先清掉。真实文件拒绝写入
+    时与 `_locked_target` 同一个处理：留在覆盖层里写，记进 `locked_writes()`。"""
+    rp, key, target = r
+    white = _white(key)
+    if white and not creates:
+        return  # 不新建就打不开：照旧 `FileNotFoundError`，不为一次失败的打开动真实文件
+    with _internal():
+        try:
+            if white:
+                if _ORIG["isfile"](rp):
+                    os.unlink(rp)
+            elif _ORIG["isfile"](target):
+                _ORIG["copyfile"](target, rp)
+        except PermissionError:
+            parent = os.path.dirname(rp)
+            if (
+                key.startswith(_OUTSIDE)
+                or not _ORIG["isfile"](rp)
+                or not os.access(parent, os.W_OK | os.X_OK)
+            ):
+                raise
+            items = _state.setdefault("locked", [])
+            rel = os.path.relpath(rp, _state["redirect"][0]).replace(os.sep, "/")
+            if rel not in items and len(items) < _MAX_LOCKED:
+                items.append(rel)
+            return
+        except FileNotFoundError:
+            pass  # 父目录不在：接下来的打开用它原来的异常说话
+    _forget_saved(r)
+    landed = _state.get("on_landed")
+    if landed is not None:
+        landed(rp)  # 账本：这条路径上读到的从此是脚本该看到的那份
+
+
+def _mark_saved(key: str, path: str) -> None:
+    _state["touched"] = True
+    _state["saved"].add(key)
+    _state["saved_names"].add(os.path.basename(path).lower())
+
+
+def saved_copy(raw) -> str | None:
+    """`raw` 是被拦截的 savefig 存过的文件（或由它改名而来）→ 覆盖层里那份的路径；否则 None。
+
+    只有这类路径的状态查询（stat / 大小 / 存在性）与已知的 C 层读取器会换到覆盖层：内容是这次运行真写出来的，直接运行里它也在那儿。
+    其它覆盖层状态仍按「探测照旧让账本看见」的老规矩（见 `_w_exists`）。先比文件名再解析：脚本里大量无关的 stat 不付 realpath。"""
+    names = _state.get("saved_names")
+    if not names or not _ov_view() or isinstance(raw, int):
+        return None
+    try:
+        if os.path.basename(os.fsdecode(os.fspath(raw))).lower() not in names:
+            return None
+    except (TypeError, ValueError):
+        return None
+    r = _resolve(raw)
+    if r is None or r[1] not in _state["saved"] or _white(r[1]) or not _real_exists(r[2]):
+        return None
+    _state["saved_used"] = True
+    return r[2]
+
+
+def saved_copies_unreliable(*, failed: bool) -> bool:
+    """脚本用过覆盖层里那份存好的图，而这次运行又证明不了**所有**读它的人看到的都是那份 → 真（调用方按 blocked 处理，回退 native）。
+
+    子进程读的是真实位置：那里没有文件，或者是上一次的旧图。`failed`：脚本以异常 / 非零退出收场，可能正是某个认不出的读取器在真实
+    位置上没找到图。没用过副本的脚本不在此列，与没有这份副本时一字不差。"""
+    return bool(_state.get("saved_used")) and (failed or bool(_state.get("saved_spawned")))
+
+
+_SPAWN_EVENTS = frozenset(
+    {"subprocess.Popen", "os.system", "os.posix_spawn", "os.exec", "os.spawn", "os.startfile"}
+)
+
+
+def _note_spawn(event: str, _args) -> None:
+    """审计钩子：已有存好的图之后脚本起了子进程。matplotlib 自己起的（latex、字体查询）不算。永不抛。"""
+    if event not in _SPAWN_EVENTS or not _state.get("saved") or not _ov_view():
+        return
+    try:
+        frame = sys._getframe(1)
+        while frame is not None and frame.f_globals.get("__name__") in (
+            "subprocess",
+            "os",
+            __name__,
+        ):
+            frame = frame.f_back
+        caller = frame.f_globals.get("__name__") if frame is not None else ""
+        if not str(caller).startswith("matplotlib."):
+            _state["saved_spawned"] = True
+    except Exception:  # noqa: BLE001 —— 认不出是谁起的：按脚本起的算
+        _state["saved_spawned"] = True
+
+
+def _saved_gone(raw) -> bool:
+    """`raw` 是 savefig 存过、之后又被脚本改名走 / 删掉的文件：直接运行里它同样不在，查它就答「不在」。"""
+    names = _state.get("saved_names")
+    if not names or not _ov_view() or isinstance(raw, int):
+        return False
+    try:
+        if os.path.basename(os.fsdecode(os.fspath(raw))).lower() not in names:
+            return False
+    except (TypeError, ValueError):
+        return False
+    r = _resolve(raw)
+    return r is not None and r[1] in _state["saved"] and _white(r[1])
 
 
 def _match_target(rn: str) -> str | None:
@@ -662,6 +881,8 @@ def _prepare_write(r) -> None:
     prev = getattr(_rtls, "busy", False)
     _rtls.busy = True
     try:
+        if key.startswith(_OUTSIDE):
+            return  # 落点在登记时已经建好；项目外的路径不进「项目相对路径」清单
         parent = os.path.dirname(target)
         if not _ORIG["isdir"](parent) and _ORIG["isdir"](os.path.dirname(rp)):
             _ORIG["makedirs"](parent, exist_ok=True)
@@ -693,9 +914,13 @@ def _map(raw, *, write: bool) -> str | None:
     prev = getattr(_rtls, "busy", False)
     _rtls.busy = True
     try:
-        return r[2] if _ORIG["lexists"](r[2]) else None
+        if not _ORIG["lexists"](r[2]):
+            return None
     finally:
         _rtls.busy = prev
+    if r[1] in _state.get("saved", ()):
+        _state["saved_used"] = True
+    return r[2]
 
 
 def redirected() -> list[str]:
@@ -821,6 +1046,10 @@ def _open_target(file, mode):
     m = mode if isinstance(mode, str) else "r"
     if any(c in m for c in "wax+"):
         r = _resolve(file)
+        if r is not None and _state["overlay"] and r[1] in _state["saved"]:
+            if "x" in m and not _white(r[1]):
+                raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), file)
+            _hand_back_saved(file, r, creates=any(c in m for c in "wax"))
         if r is not None:
             if _state["overlay"] and not _ov_has(r):
                 # 覆盖层没接管过这条路径：`open('w')` 改写已有文件不拦的契约不变（改道只管覆盖层里已有状态的路径，
@@ -900,6 +1129,11 @@ def _w_os_open(orig):
         if dir_fd is None and _redirect_on():
             if flags & _WRITE_FLAGS:
                 r = _resolve(path)
+                if r is not None and _state["overlay"] and r[1] in _state["saved"]:
+                    creates = bool(flags & os.O_CREAT)
+                    if creates and flags & os.O_EXCL and not _white(r[1]):
+                        raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), path)
+                    _hand_back_saved(path, r, creates=creates)
                 if r is not None and _state["overlay"] and not _ov_has(r):
                     r = None  # 覆盖层没接管过这条路径：写照旧落在项目里（与 `open('w')` 同一个契约；被拒时见下面的 `_locked_target`）
                 if r is not None:
@@ -1027,6 +1261,12 @@ def _rename_core(orig, op, src, dst):
     )  # 目标是链接时 rename 替换的是链接本身，不是它指向的文件
     rs = _resolve(src)
     rd = _resolve(dst)
+    saved = _state["overlay"] and saved_copy(src) is not None
+    if saved and rd is None:
+        # 存好的图改名到项目外：savefig 不落盘的契约跟着它走，目的地也只在覆盖层里有（真实位置可能是用户上一次的成品）
+        rd = _register_outside(dst)
+        if rd is None:
+            raise _Unsupported(op)
     if _state["overlay"]:
         if rs is None and not (rd is not None and _ov_has(rd)):
             # 源不在项目里、目的地也没被覆盖层接管过：与没有覆盖层时一样直接做（不去改项目里别的东西）
@@ -1093,6 +1333,9 @@ def _rename_core(orig, op, src, dst):
         orig(src, d)
     if rd is not None:
         _state["whiteouts"].discard(rd[1])
+        if _state["overlay"]:
+            # 目的地按普通改名处理：读内容看覆盖层，探测照旧让账本看见（ADR 0239 D1 第 3 条未放开）
+            _state["saved"].discard(rd[1])
     if rs is not None or rd is not None:
         moved = tuple(r[0] for r in (rs, rd) if r is not None)
         _note(op, "rename", *moved, dests=(rd[0],) if rd is not None else ())
@@ -1116,6 +1359,12 @@ def _w_exists(orig):
             # 覆盖层模式：对**覆盖层里有状态的路径**，存在性探测仍照旧让账本看见（问一次项目里那条路径，命中就按老规矩记
             # material → 回退 native）。覆盖层只保证「读内容」的入口一致；探测说「在」之后脚本常去走 C 层读（h5py / sqlite…），
             # 那条路径覆盖层够不着，读到旧值或缺失就是静默错图——所以不能用覆盖层视图作答后当没事。答案本身仍取覆盖层视图。
+            # 例外是被拦截的 savefig 存过的文件：它从来只认读内容、不认探测，直接按覆盖层里那份作答
+            saved = saved_copy(path)
+            if saved is not None:
+                return orig(saved, *args, **kwargs)
+            if _saved_gone(path):
+                return False
             result = orig(path, *args, **kwargs)
             if _ov_view():
                 r = _resolve(path)
@@ -1146,6 +1395,11 @@ def _w_path_check(orig):
     @functools.wraps(orig)
     def fn(path, *args, **kwargs):
         if _state["overlay"]:
+            saved = saved_copy(path)
+            if saved is not None:
+                return orig(pathlib.Path(saved), *args, **kwargs)
+            if _saved_gone(path):
+                return False
             result = orig(path, *args, **kwargs)  # 同 `_w_exists`：账本照旧看见对项目路径的探测
             if _ov_view() and not (
                 kwargs.get("follow_symlinks") is False and _ORIG["islink"](path)
@@ -1512,6 +1766,112 @@ def _w_datasource_open(orig):
     return open_
 
 
+def _w_saved_stat(orig):
+    @functools.wraps(orig)
+    def stat(path, *args, **kwargs):
+        saved = saved_copy(path) if kwargs.get("dir_fd") is None else None
+        return orig(path if saved is None else saved, *args, **kwargs)
+
+    return stat
+
+
+def _w_saved_path_stat(orig):
+    """3.10 的 `Path.stat` 走 `_NormalAccessor` 绑定的原 `os.stat`，要单独包。"""
+
+    @functools.wraps(orig)
+    def stat(self, *args, **kwargs):
+        saved = saved_copy(self)
+        return orig(self if saved is None else pathlib.Path(saved), *args, **kwargs)
+
+    return stat
+
+
+def _w_saved_copy(orig, *, into_dir: bool):
+    """`shutil.copy*` 的**源**是存好的图：换成覆盖层里那份（Windows 的 `copy2`、Linux 的 `copystat` 在 C 里按路径读源）。目的地照旧真落盘。"""
+
+    @functools.wraps(orig)
+    def copy(src, dst, *args, **kwargs):
+        saved = saved_copy(src)
+        if saved is None:
+            return orig(src, dst, *args, **kwargs)
+        if into_dir and _ORIG["isdir"](dst):
+            # 复制进目录用的是脚本写的文件名，不是暂存副本的（不区分大小写的卷上后者折成了小写）
+            dst = os.path.join(
+                os.fsdecode(os.fspath(dst)), os.path.basename(os.fsdecode(os.fspath(src)))
+            )
+        return orig(saved, dst, *args, **kwargs)
+
+    return copy
+
+
+#: 在 C 里按路径打开文件的读取器（`open` 包装够不着）：模块 → 入口。类包 `__init__`，函数包它自己；第一个参数是路径。
+#: 不在表里的 C 层读取器读到的仍是真实位置上的文件，与以前一样是 `unobserved` 盲区。
+_C_READERS = {
+    "pymupdf": ("Document", "filename"),
+    "fitz": ("Document", "filename"),
+    "pypdfium2": ("PdfDocument", "input"),
+    "cv2": ("imread", "filename"),
+}
+
+
+def _patch_c_reader(module, name: str, param: str) -> None:
+    entry = getattr(module, name, None)
+    owner, attr = (entry, "__init__") if isinstance(entry, type) else (module, name)
+    real = getattr(owner, attr, None)
+    if not callable(real) or getattr(real, "_tavotto_saved_reader", False):
+        return
+    at = 1 if attr == "__init__" else 0
+
+    @functools.wraps(real)
+    def reader(*args, **kwargs):
+        raw = args[at] if len(args) > at else kwargs.get(param)
+        saved = saved_copy(raw) if isinstance(raw, (str, os.PathLike)) else None
+        if saved is not None:
+            if len(args) > at:
+                args = (*args[:at], saved, *args[at + 1 :])
+            else:
+                kwargs[param] = saved
+        return real(*args, **kwargs)
+
+    reader._tavotto_saved_reader = True
+    setattr(owner, attr, reader)
+
+
+class _CReaderFinder(importlib.abc.MetaPathFinder):
+    """脚本自己 import 这些库的那一刻包上（不替它 import）；每个模块名只接手一次，之后完全让路。"""
+
+    def __init__(self, names) -> None:
+        self.waiting = set(names)
+
+    def find_spec(self, name, path, target=None):
+        if name not in self.waiting:
+            return None
+        self.waiting.discard(name)
+        spec = importlib.util.find_spec(name)
+        loader = getattr(spec, "loader", None)
+        if loader is None or not hasattr(loader, "exec_module"):
+            return spec
+        real_exec = loader.exec_module
+
+        def exec_module(module):
+            real_exec(module)
+            try:
+                # cv2 的引导会换掉 sys.modules 里的自己：以表里那份为准
+                _patch_c_reader(sys.modules.get(name, module), *_C_READERS[name])
+            except Exception:  # noqa: BLE001 —— 包不上 = 与以前一样的盲区，不影响脚本
+                pass
+
+        loader.exec_module = exec_module
+        return spec
+
+
+def _install_c_readers() -> None:
+    for name, entry in _C_READERS.items():
+        if name in sys.modules:
+            _patch_c_reader(sys.modules[name], *entry)
+    sys.meta_path.insert(0, _CReaderFinder(n for n in _C_READERS if n not in sys.modules))
+
+
 def _ov(orig, fn):
     """覆盖层包装的统一出口：`fn` 抛 `_Unsupported` 就交回 `orig`（守卫：跳过并记账——与没有覆盖层时一字不差）。"""
 
@@ -1525,7 +1885,9 @@ def _ov(orig, fn):
     return wrapped
 
 
-def install_overlay(project: str, directory: str, *, on_handled=None, suspended=None) -> None:
+def install_overlay(
+    project: str, directory: str, *, on_handled=None, on_landed=None, suspended=None
+) -> None:
     """装暂存覆盖层（ADR 0063 之外的 safe worker 常规运行；#1813）。
 
     safe worker 的守卫把项目（真实图库）内的 `Path.write_text` / 改名 / 删除静默跳过，脚本随后读回受影响路径就是「看到的世界与
@@ -1552,7 +1914,12 @@ def install_overlay(project: str, directory: str, *, on_handled=None, suspended=
     _state["whiteouts"] = set()
     _state["redirected"] = []
     _state["locked"] = []
+    _state["outside"] = {}
+    _state["saved"] = set()
+    _state["saved_names"] = set()
+    _state["saved_used"] = _state["saved_spawned"] = False
     _state["overlay"] = True
+    _state["on_landed"] = on_landed
     _state["touched"] = False
     _state["on_handled"] = on_handled
     _state["suspended"] = suspended
@@ -1581,12 +1948,26 @@ def disable_overlay() -> None:
     _state["on_handled"] = None
     _state["suspended"] = None
     _state["whiteouts"] = set()
+    _state["outside"] = {}
+    _state["saved"] = set()
+    _state["saved_names"] = set()
+    _state["saved_used"] = _state["saved_spawned"] = False
     _state["redirect"] = None
 
 
 def arm_overlay(on: bool) -> None:
     """开 / 关覆盖层窗口（脚本 build 期间开；之后引擎自己的读写不经过覆盖层）。"""
     _state["overlay_armed"] = bool(on)
+
+
+def overlay_enabled() -> bool:
+    """运维开关 `TAVOTTO_SAFE_OVERLAY`（缺省开）。worker 据此装不装覆盖层，运行前路由据此判断 safe 读不读得回存出的图。"""
+    return os.environ.get("TAVOTTO_SAFE_OVERLAY", "").strip().lower() not in (
+        "0",
+        "false",
+        "off",
+        "no",
+    )
 
 
 def overlay_active() -> bool:
@@ -1616,6 +1997,14 @@ def _install_overlay_wrappers() -> None:
     for name in ("exists", "is_file", "is_dir"):
         setattr(pathlib.Path, name, _w_path_check(getattr(pathlib.Path, name)))
     path.getsize = _w_getsize(path.getsize)
+    os.stat = _w_saved_stat(os.stat)
+    pathlib.Path.stat = _w_saved_path_stat(pathlib.Path.stat)
+    for name in ("copyfile", "copymode", "copystat", "copy", "copy2"):
+        setattr(
+            shutil, name, _w_saved_copy(getattr(shutil, name), into_dir=name in ("copy", "copy2"))
+        )
+    _install_c_readers()
+    sys.addaudithook(_note_spawn)
     datasource = getattr(sys.modules.get("numpy.lib._datasource"), "DataSource", None)
     if datasource is not None and hasattr(datasource, "open"):
         datasource.open = _w_datasource_open(datasource.open)
