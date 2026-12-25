@@ -164,6 +164,7 @@ def column_controls(saved, sid, layer):
 
 def annotation_options(model):
     """The fresh verification render keeps only the archived annotation bindings."""
+    series = model.get("series", ())
     polar = [ax["polar"] for ax in model["axes"] if "polar" in ax]
     # A caption filled from the worksheet never records its line advance.
     notes = [
@@ -180,17 +181,16 @@ def annotation_options(model):
         native_angular_rim=any("rim" in p.get("angular_ticks", {}) or "rulers" in p for p in polar),
         native_radial_grid=any("radial_grid" in p for p in polar),
         native_outer_ticks=any("angular_rim" in p for p in polar),
-        native_stroked_heads=any("filled_head" in s.get("event_span", {}) for s in model["series"]),
+        native_stroked_heads=any("filled_head" in s.get("event_span", {}) for s in series),
         native_interval_pens=not any(
             {"baseline_column", "bar_volume"} <= s.keys()
             and s.get("style", {}).get("edgecolor") == "none"
-            for s in model["series"]
+            for s in series
         ),
         # An earlier reader kept the ramp of every direction.
-        native_flat_ramps=not any("bar_gradient" in s for s in model["series"]),
+        native_flat_ramps=not any("bar_gradient" in s for s in series),
         native_cell_strokes=any(
-            "edge_segments" in s.get("image_spec", {}).get("cell_groups", {})
-            for s in model["series"]
+            "edge_segments" in s.get("image_spec", {}).get("cell_groups", {}) for s in series
         ),
     )
 
