@@ -367,5 +367,9 @@ describe('抽屉外观与记号', () => {
     await mount(<ProblemPanel />)
     await click(suggestRow().querySelector(':scope > button'))
     expect(q('[data-issue-rule="panel-label-style"] [data-problem-item-meta]')?.textContent).toBe('(a) → (A)')
+    // 编号不算又一张图：别的建议行不因此多写图名
+    const others = [...suggestRow().querySelectorAll('[data-problem-card-objects="p1"] [data-problem-item-meta]')]
+    expect(others.length).toBeGreaterThan(0)
+    expect(others.some((e) => e.textContent?.includes('Fig1'))).toBe(false)
   })
 })
