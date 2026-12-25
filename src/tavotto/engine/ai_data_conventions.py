@@ -209,7 +209,45 @@ def two_factors(cols: Sequence[str]) -> tuple[tuple[str, str], ...] | None:
         if sep != "|" and any(_NOT_A_GROUP.search(b) for b in seconds) and not _levels(seconds):
             continue
         return tuple((a, b) for a, b in parts)
-    return None
+    return tuple((q, g) for _c, q, g in quantity_groups(cols) or ()) or None
+
+
+#: 图号（`Supplementary Fig. 6h`、`图 3b`）：说的是数据给哪张图用，不是量
+_PANEL_HEAD = re.compile(
+    r"^(?:(?:supp\w*\.?|extended data|ed)\s*)?(?:fig(?:ure)?s?\b\.?|panel\b|图)\s*[A-Za-z]?\d*\s*[A-Za-z]?\d*$",
+    re.I,
+)
+
+
+def quantity_groups(cols: Sequence[str]) -> tuple[tuple[str, str, str], ...] | None:
+    """几个指标各占相邻的几列，每个指标下面都是同样的几个组（`SAM size (μm2) · WT, SAM size (μm2) · KO, CLV3 domain (μm2) · WT, …`）
+    → 逐列的 `(列名, 指标, 组名)`；否则 None。每个指标都写了单位、都不是横轴的叫法，组名里至少有一个对照：没有一列会是横轴。"""
+    parts = [c.rpartition(" · ") for c in unmarked(cols)]
+    if len(parts) < 4 or not all(h and g.strip() for h, _sep, g in parts):
+        return None
+    heads, names = [h.strip() for h, _s, _g in parts], [g.strip() for _h, _s, g in parts]
+    order = list(dict.fromkeys(heads))
+    groups = names[: heads.count(order[0])]
+    if len(order) < 2 or len(groups) < 2 or len(set(groups)) < len(groups):
+        return None
+    if any(_NAME_UNIT.search(g) or _STAT_LEAF.search(g) for g in groups):
+        return None
+    if heads != [h for h in order for _ in groups] or names != groups * len(order):
+        return None
+    if not any(_COMPARED_TO.match(g) or group_named(g) for g in groups):
+        return None
+    short = {
+        h: " · ".join(t for t in h.split(" · ") if not _PANEL_HEAD.match(t.strip())) or h
+        for h in order
+    }
+    if len(set(short.values())) < len(order):
+        short = {h: h for h in order}
+    if any(
+        not _NAME_UNIT.search(q) or pair_axis(q.rpartition(" · ")[2].strip())
+        for q in short.values()
+    ):
+        return None
+    return tuple((c, short[h], g) for c, h, g in zip(cols, heads, names))
 
 
 #: 分层表头的下层是重复编号、坐标 / 时间，或统计量：不是组别
@@ -516,6 +554,31 @@ _THEN_WORDS = frozenset(
 )
 _DAY_WORD = re.compile(r"(day|week|month|visit|session|d|w)\s*\d+", re.I)
 _NAME_UNIT = re.compile(r"[)\]）】]\s*$")  # 以括号收尾：写着单位或说明
+
+
+def paired_leaves(cols: Sequence[str]) -> bool:
+    """每两列上层同名、下层各是同样的两个名字（`smooth · s, smooth · fMT, rough · s, rough · fMT`），而且下层不是组名、统计量、编号，
+    也不是同一个量先后测的两次：可能是各组自带一列横轴，名字本身证明不了，要不要这样画由调用方看数值。"""
+    if len(cols) < 4 or len(cols) % 2:
+        return False
+    a, b = same_leaf(cols[0::2]), same_leaf(cols[1::2])
+    if a is None or b is None or a[1] != b[1] or a[0] == b[0]:
+        return False
+    leaves = (a[0], b[0])
+    return not _condition_pair(*leaves) and not any(
+        _STAT_LEAF.match(n)
+        and not pair_axis(n)
+        or _COMPARED_TO.match(n)
+        or group_named(n)
+        or re.search(r"\d$", n)
+        for n in leaves
+    )
+
+
+def told_units(names: Sequence[str]) -> set[str]:
+    """各列名末尾括号里写的是什么（`Length (mm)`、`Mass (g)` → `{mm, g}`）；写法不同就算不同的单位。"""
+    found = (re.search(r"[(\[（【]([^()\[\]（）【】]*)[)\]）】]\s*$", n) for n in names)
+    return {m[1].strip() for m in found if m}
 
 
 def _condition_pair(a: str, b: str) -> bool:

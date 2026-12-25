@@ -233,7 +233,7 @@ def test_a_block_of_a_text_file_is_listed_picked_and_committed(project):
 
 @pytest.mark.parametrize("same", [True, False])
 def test_an_axis_written_again_for_each_group_is_not_drawn_as_data(tmp_path, same):
-    """`smooth · s | smooth · fMT | rough · s | rough · fMT`：两组的 `s` 逐行相同，是横轴；不相同就没有这条证据。"""
+    """`smooth · s | smooth · fMT | rough · s | rough · fMT`：两组的 `s` 逐行相同，是横轴；不相同、方向又相反就没有证据。"""
     xs = [0.18, 0.08, -0.01, -0.06, -0.09]
     text = "smooth,,,rough,\ns,fMT,,s,fMT\n" + "".join(
         f"{x},{0.4 - i * 0.05},,{x if same else x + 0.3 * i},{0.04 - i * 0.01}\n"

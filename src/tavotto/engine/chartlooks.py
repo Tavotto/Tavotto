@@ -20,6 +20,7 @@ ORDER = (
     "rotated_layers",
     "waterfall_planes",
     "grid_below",
+    "interval_rows",
 )
 
 _applied: set[str] = set()

@@ -67,6 +67,12 @@ describe('图库', () => {
     expect(document.activeElement?.getAttribute('data-gallery-item')).toBe('forest')
   })
 
+  it('每条都有自己的样张：没有空白缩略图', async () => {
+    await act(async () => useChartGalleryStore.getState().setOpen(true))
+    const blank = gallery.filter(({ id }) => !one(`[data-gallery-item="${id}"] img`).getAttribute('src')?.includes(id))
+    expect(blank.map(({ id }) => id)).toEqual([])
+  })
+
   it('下一张表里有这种画法：选中它，不提示，只用一次', async () => {
     await wish('box_points')
     expect(onUse).toHaveBeenCalledOnce()

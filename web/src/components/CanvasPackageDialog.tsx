@@ -31,17 +31,17 @@ export function CanvasPackageDialog({ onClose }: { onClose: () => void }) {
       title={t('workspace:topbar.exportSelectedCanvases')}
       description={t('workspace:topbar.packageCanvasDescription')}
       footer={{
-        secondary: <Button variant="secondary" onClick={onClose}>{t('common:actions.cancel')}</Button>,
+        secondary: <Button variant="secondary" size="lg" onClick={onClose}>{t('common:actions.cancel')}</Button>,
         primary: (
-          <Button variant="primary" disabled={selected.size === 0} onClick={submit}>
+          <Button variant="primary" size="lg" disabled={selected.size === 0} onClick={submit}>
             {t('workspace:topbar.exportSelectedCanvases')}
           </Button>
         ),
       }}
     >
-      <div className="flex flex-col gap-1">
+      <div className="flex flex-col">
         {source.canvases.map(canvas => (
-          <label key={canvas.id} className="flex min-h-9 items-center gap-2">
+          <label key={canvas.id} className="flex min-h-7 items-center gap-2">
             <Checkbox
               data-package-canvas={canvas.id}
               checked={selected.has(canvas.id)}

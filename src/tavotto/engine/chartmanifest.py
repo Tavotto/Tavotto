@@ -1367,6 +1367,7 @@ def render_scaffold(
     label_tables=None,
     unlabelled_ticks=(),
     row_tables=None,
+    open_edges=(),
     panel_ticks=None,
     anchored_edges=None,
     signed_fills=None,
@@ -1803,6 +1804,19 @@ def render_scaffold(
 
         for ax, table in row_tables.items():
             chartbars.place_row_headers(ax, table)
+            # A table of category rows rules its own rows, so no tick arm is
+            # inked. The saved tick settings stay as they are for writeback.
+            if chartlooks.applies("interval_rows") and all(
+                prop != "ticks_left" for _, prop in state.applied
+            ):
+                for tick in (*ax.yaxis.get_major_ticks(), *ax.yaxis.get_minor_ticks()):
+                    tick.tick1line.set_alpha(0)
+    for ax in open_edges:
+        # Grouped rows leave the edge where the axis starts unruled.
+        start = min(ax.get_ylim())
+        for tick, at in zip(ax.yaxis.get_minor_ticks(), ax.yaxis.get_minorticklocs(), strict=False):
+            if abs(at - start) < 1e-9:
+                tick.gridline.set_visible(False)
     if bar_value_labels:
         from . import chartbars
 

@@ -215,7 +215,7 @@ export function ImportOriginDialog() {
                 <p data-origin-trust-note>{ot('detail.trustNote', { product: PRODUCT_NAME })}</p>
                 {step === 'confirm' &&
                   disclosed.map((d) => (
-                    <p key={d.import_name} className="flex flex-wrap items-center gap-1.5" data-origin-disclosed={d.import_name}>
+                    <p key={d.import_name} className="flex flex-wrap items-baseline gap-x-2" data-origin-disclosed={d.import_name}>
                       <span className="font-mono">{d.requirement}</span>
                       {d.trust === 'user_specified_unverified' && <UserSpecifiedBadge />}
                     </p>
