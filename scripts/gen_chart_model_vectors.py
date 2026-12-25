@@ -3970,6 +3970,17 @@ def _annotations_cases(good, binding, upper_ticks):
     drawn = {"lines": [[bold], []], "follow": True, "color": "#000000", "pitch": [1.233]}
     for name, runs, verdict in (
         ("valid", drawn, "ok"),
+        (
+            "every-style",
+            dict(
+                drawn,
+                lines=[
+                    [dict(bold, style="italic", family="Arial", color="#aa0000", underline=True)]
+                ],
+                pitch=[],
+            ),
+            "ok",
+        ),
         ("not-an-object", [], "chart_model_invalid"),
         ("unknown-key", dict(drawn, extra=1), "chart_model_invalid"),
         ("zero-pitch", dict(drawn, pitch=[0]), "chart_model_invalid"),
