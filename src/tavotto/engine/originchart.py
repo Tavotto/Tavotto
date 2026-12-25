@@ -7312,6 +7312,9 @@ def _read_layer(
                 for prop in ("frameon", *origintext.LEGEND_FRAME_DEFAULTS):
                     control = pen if isinstance(pen, tuple) else None
                     remember("axes_0.legend", prop, legend_payload, control, "legend_frame")
+            # Branches that only know the frame's shape take its paints from here.
+            if frame_on and paint and "frame_linewidth" in spacing and "facecolor" not in spacing:
+                spacing.update(paint)
         # A frame no branch above described still has its pen and brush in the
         # record. Left unset, the plotting library drew its own grey rounded box.
         if frame_on and not {"frame_rounded", "frame_linewidth"} & spacing.keys():

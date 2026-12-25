@@ -282,3 +282,25 @@ def test_scaled_legend_keeps_the_frame_width_chosen_on_the_page(project, hide_fi
         assert values["frame_linewidth"] == pytest.approx(1, abs=2e-3)
     _, values = change(panel, frameon=True, edgecolor="#336699", frame_linewidth=2)
     assert values["frameon"] and values["frame_linewidth"] == pytest.approx(2, abs=2e-3)
+
+
+@pytest.mark.parametrize("name", ["gStackedCol", "gLineSymbol", "gradbars", "CornerHist"])
+def test_one_paint_of_a_visible_frame_can_be_changed_alone(project, name):
+    client, _ = project
+    panel = _open(client, (IRIS.parent / "originlab" / f"{name}.opju").read_bytes(), name)
+    before = _values(_element(_view(client, panel), LEGEND))
+    assert before["frameon"]
+    # gStackedCol stores its pen at 0.83 of the page size, so only near 1.66.
+    width = 1.66 if name == "gStackedCol" else 2
+    for prop, value in dict(
+        facecolor="#ffeecc", edgecolor="#336699", frame_linewidth=width
+    ).items():
+        _, cold, _ = _change(client, panel, (None, prop, value))
+        after = _values(_element(cold, LEGEND))
+        assert after["frameon"]
+        for other in ("facecolor", "edgecolor", "frame_linewidth"):
+            wanted = value if other == prop else before[other]
+            if isinstance(wanted, str):
+                assert after[other].lower() == wanted.lower(), (prop, other)
+            else:
+                assert after[other] == pytest.approx(wanted, abs=2e-3), (prop, other)
