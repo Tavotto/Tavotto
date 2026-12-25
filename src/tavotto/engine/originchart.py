@@ -2419,14 +2419,7 @@ def _read_layer(
                 return None
             # A note opens with the words of the commands it cannot read, never
             # with the commands. The native string stays as saved.
-            source = origintext.readable(native, len(curves))
-            preview = origintext.inline_caption(source, len(curves))
-            preview = origintext.Label(
-                preview.text if preview else source.replace("\r\n", "\n"),
-                (0, len(native.encode())),
-                preview.style if preview else {},
-                preview.percentages if preview else (),
-            )
+            source, preview = origintext.readable_preview(native, len(curves))
         runs = None
         if reader.native_note_lines:
             runs = origintext.inline_runs(source, len(curves), scripted=note)

@@ -502,6 +502,18 @@ def readable(text, plots):
     return text
 
 
+def readable_preview(text, plots):
+    """The readable words of a note with unknown commands, and their preview."""
+    source = readable(text, plots)
+    preview = inline_caption(source, plots)
+    return source, Label(
+        preview.text if preview else source.replace("\r\n", "\n"),
+        (0, len(text.encode())),
+        preview.style if preview else {},
+        preview.percentages if preview else (),
+    )
+
+
 def has_styles(text):
     return _WRAPPER.search(text) is not None or "\\u(" in text
 
@@ -936,11 +948,12 @@ def rewrapped(caption, text):
         # Which format belongs to which new line is unknown; the preview draws
         # the new lines in the style of the whole label.
         return None
-    # A line that was empty has no run of its own. Words typed there take what all
-    # the other lines share, which is the style the preview gives the whole label.
-    style = dict(set.intersection(*(set(run) for run, _ in runs)))
-    sizes = {percentages for _, percentages in runs}
-    blank = style, sizes.pop() if len(sizes) == 1 else ()
+    # A line that was empty has no run of its own. Words typed there take the style
+    # of the whole note, read the way the canvas reads it: a face that every line
+    # names for itself is not part of it.
+    note = scripted_caption(caption) or inline_caption(caption, 0)
+    note = note or readable_preview(caption, 0)[1]
+    blank = note.style, note.percentages
     parts[::2] = [
         native
         if new == line.text

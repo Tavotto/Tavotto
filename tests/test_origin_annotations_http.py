@@ -917,8 +917,33 @@ def test_emphasis_shared_by_every_run_follows_an_edit_of_the_note(project):
             "alpha\ngamma\nbeta",
             r"\p150(\i(alpha))|\p150(gamma)|\p150(beta)",
         ),
+        (
+            r"\f:Times New Roman(\i(alpha))||\f:Times New Roman(beta)",
+            "alpha\ngamma\nbeta",
+            r"\f:Times New Roman(\i(alpha))|gamma|\f:Times New Roman(beta)",
+        ),
+        (
+            r"\f:Times New Roman(\p150(\i(alpha)))||\f:Times New Roman(\p150(beta))",
+            "alpha\ngamma\nbeta",
+            r"\f:Times New Roman(\p150(\i(alpha)))|\p150(gamma)|\f:Times New Roman(\p150(beta))",
+        ),
+        (
+            r"\c2(\i(alpha))||\c2(\b(beta))",
+            "alpha\ngamma\nbeta",
+            r"\c2(\i(alpha))|\c2(gamma)|\c2(\b(beta))",
+        ),
     ],
-    ids=["middle", "first", "last", "emptied", "shared-bold", "shared-size"],
+    ids=[
+        "middle",
+        "first",
+        "last",
+        "emptied",
+        "shared-bold",
+        "shared-size",
+        "shared-font",
+        "shared-font-and-size",
+        "shared-colour",
+    ],
 )
 def test_a_note_line_filled_or_emptied_is_saved_and_reopens_the_same(
     project, native, words, saved_note
