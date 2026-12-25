@@ -1646,7 +1646,7 @@ def test_log_interval_copy_keeps_every_grid_and_independent_minor_visibility(pro
         grids = [
             grid
             for group in ET.fromstring(snapshot["svg"]).iter()
-            if group.get("id", "").startswith("xtick_")
+            if group.get("id", "").startswith(("xtick_", "tv-grid-x_"))
             for grid in group.findall(".//{*}path[@clip-path]")
         ]
         minor = sum("stroke-dasharray" in grid.get("style", "") for grid in grids)
