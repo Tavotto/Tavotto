@@ -6,7 +6,7 @@ from xml.etree import ElementTree as ET
 
 import pytest
 
-from tavotto.engine import chartmodel, chartprofile, originchart, svgchart
+from tavotto.engine import chartmodel, chartprofile, originchart, originwrite, svgchart
 
 FIXTURES = Path(__file__).parent / "fixtures" / "origin" / "originlab"
 ENGINE = dict(tavotto="test", matplotlib="test", numpy="test")
@@ -67,3 +67,13 @@ def test_tick_labels_clear_the_axis_by_the_tick_arm():
     old = _draw(chart, source, edits)["fragment"].decode()
     where = re.search(r'text-anchor: end; fill: [^"]*" x="([0-9.]+)" y="([0-9.]+)"[^>]*>1<', old)
     assert float(where[1]) == pytest.approx(126.38, abs=0.5)
+
+
+@pytest.mark.parametrize("sample", ["Climate.opju", "EnergyDiagram.opju"])
+def test_saving_an_untouched_page_writes_nothing(sample):
+    """刻度臂长、默认字体、长减号只用于画图：没改过就写回，原工程一个字节也不动。"""
+    raw = (FIXTURES / sample).read_bytes()
+    fields: dict = {}
+    _, chart, edits, _ = originchart.import_page(raw, ENGINE, fields=fields, layout={})
+    plan = originwrite.plan_records(raw, fields, chart, edits, edits)
+    assert plan.apply(raw) == raw
