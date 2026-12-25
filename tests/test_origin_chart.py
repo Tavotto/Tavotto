@@ -11,6 +11,7 @@ from statistics import linear_regression, mean, stdev
 
 import pytest
 
+from support.originbins import manual_bins
 from tavotto.engine import (
     chartbars,
     chartmodel,
@@ -52,7 +53,9 @@ def test_imported_pages_bind_existing_scene_nodes_and_replay(path):
 
     from tavotto import svgscene
 
-    raw = path.read_bytes()
+    # These bin automatically as saved and are refused; bind their hand-set copies.
+    automatic = ("CornerHist", "CornerHist-stored-counts", "raincloud")
+    raw = manual_bins(path.stem) if path.stem in automatic else path.read_bytes()
     pages = originchart._project_pages(raw)
     assert pages
     for name, selected in pages.items():
@@ -68,7 +71,11 @@ def test_imported_pages_bind_existing_scene_nodes_and_replay(path):
 
 @pytest.mark.parametrize("name", ["Gantt", "arrow", "raincloud"])
 def test_exchanged_axes_keep_both_bound_pens_without_a_layer_frame(name):
-    raw = (FIXTURES / "originlab" / f"{name}.opju").read_bytes()
+    raw = (
+        manual_bins(name)
+        if name == "raincloud"
+        else (FIXTURES / "originlab" / f"{name}.opju").read_bytes()
+    )
     _, current, _, _ = originchart.import_page(raw, ENGINE)
     archived = originchart.import_page(raw, ENGINE, native_frame=False)
     _, state, _, _ = archived

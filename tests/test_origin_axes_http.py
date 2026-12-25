@@ -17,6 +17,7 @@ from support.origin_http import (
     post_origin_copy,
     read_origin_copy,
 )
+from support.originbins import manual_bins
 from tavotto import app as m
 from tavotto.engine import opju, originaxisstyle, originchart, originpack, originwrite
 from test_chart_native_api import (
@@ -1672,7 +1673,7 @@ def test_log_interval_copy_keeps_every_grid_and_independent_minor_visibility(pro
 def test_archived_raincloud_keeps_far_labels_and_mirrored_pens(project, monkeypatch):
 
     client, root = project
-    raw = (Path(__file__).parent / "fixtures/origin/originlab/raincloud.opju").read_bytes()
+    raw = manual_bins("raincloud")
     with monkeypatch.context() as old:
         old.setattr(
             originchart,
