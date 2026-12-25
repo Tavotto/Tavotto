@@ -1971,6 +1971,7 @@
         "resume_error": "Si è verificato un errore durante la ripresa. Riprova"
       },
       "foreign": {
+        "rRun": "Esegui questo script R per modificare la figura ggplot2.",
         "r": "Questo è uno script R: {{product}} può scrivere una versione Matplotlib separata e direttamente modificabile, lasciando invariato l’originale.",
         "matlab": "Questo è uno script MATLAB: {{product}} può scrivere una versione Matplotlib separata e direttamente modificabile, lasciando invariato l’originale."
       },
@@ -2008,6 +2009,7 @@
       },
       "btn": {
         "start": "Crea versione modificabile",
+        "rewrite": "Riscrivi in Matplotlib",
         "adopt": "Usa la nuova versione",
         "discard": "Scarta",
         "retry": "Riprova",
