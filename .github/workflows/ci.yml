@@ -3215,7 +3215,7 @@ jobs:
           gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" || true
 
   posix-e2e:
-    name: posix-e2e (${{ matrix.shard }}/7)
+    name: posix-e2e (${{ matrix.shard }}/9)
     # **POSIX 那条 e2e 腿**（issue #30 / STATUS 的 R-16）。
     #
     # 在这之前，全仓唯一执行 `pnpm e2e` 的地方是 windows-exe-smoke，于是
@@ -3256,7 +3256,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     # 快速失败步骤取消本 run 要 actions: write；其余保持顶层的只读（最小授权；ci-lanes.md「合并组快速失败」）。
     permissions:
       contents: read
@@ -3372,9 +3372,9 @@ jobs:
           TAVOTTO_E2E_JSON= pnpm exec playwright test --list --reporter=json \
             --project=chromium --project=chromium-en > "$RUNNER_TEMP/e2e-planned-all.json"
           TAVOTTO_E2E_JSON= pnpm exec playwright test --list --reporter=json \
-            --project=chromium --project=chromium-en --shard=${{ matrix.shard }}/7 \
+            --project=chromium --project=chromium-en --shard=${{ matrix.shard }}/9 \
             > "$RUNNER_TEMP/e2e-planned.json"
-          pnpm e2e --project=chromium --project=chromium-en --shard=${{ matrix.shard }}/7
+          pnpm e2e --project=chromium --project=chromium-en --shard=${{ matrix.shard }}/9
 
       # 功能登记表的「真跑」那一半（ADR 0097）：合并态这次运行的报告里，每个 active 功能登记的
       # 用例都出现了、结论都是 expected / flaky。skipped 判红（skip 不是绿），报告里没有它也判红
