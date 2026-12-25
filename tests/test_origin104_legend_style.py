@@ -10,11 +10,12 @@ project = _native_project
 SAMPLE = Path(__file__).parent / "fixtures/origin/origin104/columns.opju"
 
 
-@pytest.mark.parametrize("page", ["Plain", "Pattern", "Point"])
-def test_default_font_legend_matches_axis_text(project, page):
+@pytest.mark.parametrize(("sample", "page"), [("columns", "Plain"), ("default-groups", "GL")])
+def test_default_font_legend_matches_axis_text(project, sample, page):
     client, _ = project
     response = client.post(
-        f"/api/assets/import?name={page}.opju&page={page}", data=SAMPLE.read_bytes()
+        f"/api/assets/import?name={page}.opju&page={page}",
+        data=SAMPLE.with_name(f"{sample}.opju").read_bytes(),
     )
     assert response.status_code == 201, response.get_json()
     asset = response.get_json()
