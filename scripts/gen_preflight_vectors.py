@@ -396,6 +396,56 @@ def cases() -> list[dict]:
         }
     )
 
+    # 9g''. 期刊写了最小宽度（ADR 0218 第 4 期）：容差同页宽；页宽那条已报、或正好是某一栏宽就不再报
+    floor = {"min_width_mm": 80.0, "severity": {"page-width-min": "warn"}}
+    exact = [
+        {"id": c, "label": {"zh": c, "en": c}, "width_mm": w, "qualifier": "exact"}
+        for c, w in (("narrow", 60.0), ("wide", 120.0))
+    ]
+    typical = [
+        {"id": "t", "label": {"zh": "t", "en": "t"}, "width_mm": 70.0, "qualifier": "typical"}
+    ]
+    upto = [{"id": "m", "label": {"zh": "m", "en": "m"}, "width_mm": 180.0, "qualifier": "max"}]
+    for name, page, figure_w, journal in (
+        ("journal-min-width-under", (79.4, 60.0), None, floor),
+        ("journal-min-width-at-tolerance", (79.5, 60.0), None, floor),
+        ("journal-min-width-exact", (80.0, 60.0), None, floor),
+        ("journal-min-width-advised", (60.0, 50.0), None, {"min_width_mm": 80.0}),
+        ("journal-min-width-zero-is-not-set", (20.0, 20.0), None, {"min_width_mm": 0}),
+        ("journal-min-width-single-figure-uses-its-own-size", (150.0, 100.0), 70.0, floor),
+        (
+            "journal-min-width-page-width-already-reported",
+            (70.0, 60.0),
+            None,
+            {**floor, "page_columns": exact},
+        ),
+        ("journal-min-width-equals-a-column", (60.0, 50.0), None, {**floor, "page_columns": exact}),
+        (
+            "journal-min-width-figure-equals-a-column",
+            (120.0, 90.0),
+            60.0,
+            {**floor, "page_columns": exact},
+        ),
+        (
+            "journal-min-width-equals-a-typical-column",
+            (70.0, 50.0),
+            None,
+            {**floor, "page_columns": typical},
+        ),
+        (
+            "journal-min-width-under-a-max-column",
+            (70.0, 50.0),
+            None,
+            {**floor, "page_columns": upto},
+        ),
+    ):
+        spec = _spec([_panel("p1", manifest=_clean_manifest(), rect_mm=[0, 0, *page])], page=page)
+        if figure_w is not None:
+            spec["page"]["figure"] = {"id": "p1", "w_mm": figure_w, "h_mm": 50.0}
+        out.append(
+            {"name": name, "profile_id": "journal-base-v1", "journal": journal, "spec": spec}
+        )
+
     # 9h. 期刊自有栏位（Science 式 1 / 2 / 3 栏）：页宽命中任一 exact 栏位即通过，不套单栏 / 双栏
     def _col(cid: str, zh: str, en: str, w: float, qualifier: str = "exact") -> dict:
         return {"id": cid, "label": {"zh": zh, "en": en}, "width_mm": w, "qualifier": qualifier}

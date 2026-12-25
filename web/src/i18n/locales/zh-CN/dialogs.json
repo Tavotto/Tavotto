@@ -2999,6 +2999,7 @@
       "min_raster_dpi_line_art": "线条图分辨率",
       "min_raster_dpi_photo": "照片分辨率",
       "min_raster_dpi_combination": "组合图分辨率",
+      "min_width_mm": "最小宽度",
       "max_height_mm": "最大高度",
       "max_height_small_mm": "最大高度（小开本期刊）",
       "max_height_large_mm": "最大高度（大开本期刊）",
@@ -3314,6 +3315,7 @@
     },
     "name": {
       "width_final": "图宽",
+      "width_min": "最小宽度",
       "height_max": "最大高度",
       "font_size_min": "最小字号",
       "font_size_max": "最大字号",
@@ -3343,6 +3345,7 @@
       "confirm": "对着原文看一眼",
       "not_applicable": "用不上",
       "over": "超过上限",
+      "under": "小于下限",
       "figs": "图 {{figs}} {{state}}",
       "partSep": "，"
     },

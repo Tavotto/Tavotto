@@ -27,6 +27,7 @@ export const UNREGISTERED_SEVERITY: Readonly<Record<string, Severity>> = {
   'canvas-text-not-verifiable': 'not_verifiable',
   'figure-font-inconsistent': 'suggestion',
   'page-height': 'suggestion',
+  'page-width-min': 'suggestion',
 }
 
 /**
@@ -129,6 +130,8 @@ export interface PublicationProfile {
   min_raster_dpi_line_art?: number
   min_raster_dpi_photo?: number
   min_raster_dpi_combination?: number
+  /** 导出图最小宽度（mm，ADR 0218）：缺席 / 0 = 没规定；只有期刊覆盖会写 */
+  min_width_mm?: number
   /** 成图最大高度（mm，ADR 0218）：缺席 / 0 = 没规定；只有期刊覆盖会写 */
   max_height_mm?: number
   max_height_small_mm?: number
@@ -180,6 +183,7 @@ export interface JournalOverride {
   min_raster_dpi_line_art?: number
   min_raster_dpi_photo?: number
   min_raster_dpi_combination?: number
+  min_width_mm?: number
   max_height_mm?: number
   max_height_small_mm?: number
   max_height_large_mm?: number
@@ -470,7 +474,7 @@ export function validateSpecShape(profile: unknown): string | null {
   if (p.min_line_width_pt != null && !isNumber(p.min_line_width_pt)) {
     return 'min_line_width_pt 必须是数字或缺席'
   }
-  for (const k of [...RASTER_DPI_KIND_KEYS, ...MAX_HEIGHT_KEYS]) {
+  for (const k of [...RASTER_DPI_KIND_KEYS, ...MAX_HEIGHT_KEYS, 'min_width_mm'] as const) {
     if (p[k] != null && !isNumber(p[k])) return `${k} 必须是数字或缺席`
   }
   const fmts = p.preferred_formats as Record<string, unknown>

@@ -43,6 +43,9 @@ describe('投稿核对的一行', () => {
     const over = req({ state: 'confirm', per_canvas: [{ canvas: 'c1', state: 'pass' }, { canvas: 'c2', state: 'confirm', over: true }] })
     expect(rowResult(over, undefined, figs)).toBe('图 2 超过上限')
     expect(rowResult(over, undefined, new Map([['c2', 1]]))).toBe('超过上限')
+    const under = req({ state: 'confirm', per_canvas: [{ canvas: 'c1', state: 'pass' }, { canvas: 'c2', state: 'confirm', under: true }] })
+    expect(rowResult(under, undefined, figs)).toBe('图 2 小于下限')
+    expect(rowResult(under, undefined, new Map([['c2', 1]]))).toBe('小于下限')
   })
 
   it('栏宽带栏名；上限 / 下限 / 名单各有说法', () => {

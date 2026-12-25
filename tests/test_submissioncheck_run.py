@@ -849,3 +849,101 @@ def test_only_the_cap_of_the_matching_journal_size_applies():
 def test_a_height_with_an_unjudgeable_condition_stays_in_confirm():
     b = _height_rows(("h", 180, {"conditions": {"column": "double"}}))
     assert _run_height(b, {"w": 174, "h": 100}, {}) == {180: "confirm"}
+
+
+# ---------- 最小宽度（ADR 0218 第 4 期 width_min）：开源侧自己判，不发给组件 ----------
+
+
+def _width_run(facts, page, rules):
+    from tavotto.engine import profiles
+    from test_submissioncheck import _bundle
+
+    solver = _solver_with(
+        lambda p: {
+            "ops": [],
+            "requirements": [
+                {
+                    "ref": r["ref"],
+                    "state": "confirm",
+                    "per_canvas": [{"canvas": c["ref"], "state": "confirm"} for c in p["canvases"]],
+                }
+                for r in p["requirements"]
+            ],
+        }
+    )
+    out = sc.run(
+        [_canvas(page=page)],
+        journal_id="only-in-v2",
+        profile=profiles.load("journal-base-v1", journal=rules),
+        bundle=_bundle(*facts),
+        solver=solver,
+    )
+    assert not any(r["check"] == "width_min" for r in solver.seen["payload"]["requirements"])
+    return out["requirements"]
+
+
+@pytest.mark.parametrize(
+    ("width", "extra", "state", "under"),
+    [
+        (80, {}, "pass", False),
+        (79.5, {}, "pass", False),
+        (70, {}, "confirm", True),
+        # 页宽另报、或正好是某一栏宽：不说小于下限，也不说符合
+        (
+            70,
+            {
+                "page_columns": [
+                    {
+                        "id": "w",
+                        "label": {"zh": "w", "en": "w"},
+                        "width_mm": 120.0,
+                        "qualifier": "exact",
+                    }
+                ]
+            },
+            "confirm",
+            False,
+        ),
+        (
+            60,
+            {
+                "page_columns": [
+                    {
+                        "id": "n",
+                        "label": {"zh": "n", "en": "n"},
+                        "width_mm": 60.0,
+                        "qualifier": "exact",
+                    }
+                ]
+            },
+            "confirm",
+            False,
+        ),
+    ],
+)
+def test_width_floor_row(width, extra, state, under):
+    from test_submissioncheck import _fact
+
+    rows = _width_run(
+        [_fact("w", "width", "gte", 80, "mm")],
+        {"w": width, "h": 60},
+        {"min_width_mm": 80, **extra},
+    )
+    (row,) = [r for r in rows if r["check"] == "width_min"]
+    assert (row["source_state"], row["state"]) == ("preflight", state)
+    assert any(pc.get("under") for pc in row["per_canvas"]) is under
+
+
+def test_interval_floor_adds_its_own_row_and_keeps_the_range_unjudged():
+    from test_submissioncheck import _fact
+
+    interval = {"lower": 80, "upper": 180, "lower_inclusive": True, "upper_inclusive": True}
+    rows = _width_run(
+        [_fact("w", "width", "interval", interval, "mm")],
+        {"w": 70, "h": 60},
+        {"min_width_mm": 80},
+    )
+    got = {r["check"]: r for r in rows}
+    assert got["width_final"]["source_state"] == "confirm"
+    assert got["width_min"]["source_state"] == "preflight"
+    assert got["width_min"]["id"] != got["width_final"]["id"]

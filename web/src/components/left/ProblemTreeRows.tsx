@@ -293,7 +293,7 @@ export function IssueJournalSource({ issue }: { issue: ValidationIssue }) {
   const matching = sourcesForCheck(issue.ruleCode, sources)
   const entries = issue.ruleCode === 'raster-dpi'
     ? matching.filter(([path, source]) => path === dpiRulePath(issue.technicalDetails) && dpiSourceMatches(source, issue.message.values?.min))
-    : issue.ruleCode === 'page-height'
+    : issue.ruleCode === 'page-height' || issue.ruleCode === 'page-width-min'
       ? matching.filter(([path]) => path === issue.technicalDetails.rule_path)
       : matching
   if (!journalCatalogUi() || !ref || !entries.length) return null

@@ -2958,6 +2958,7 @@
       "min_raster_dpi_line_art": "선화 해상도",
       "min_raster_dpi_photo": "사진 해상도",
       "min_raster_dpi_combination": "복합 그림 해상도",
+      "min_width_mm": "최소 너비",
       "max_height_mm": "최대 높이",
       "max_height_small_mm": "최대 높이(소형 판형 학술지)",
       "max_height_large_mm": "최대 높이(대형 판형 학술지)",
@@ -3287,6 +3288,7 @@
     },
     "name": {
       "width_final": "너비",
+      "width_min": "최소 너비",
       "height_max": "최대 높이",
       "font_size_min": "최소 글꼴 크기",
       "font_size_max": "최대 글꼴 크기",
@@ -3316,6 +3318,7 @@
       "confirm": "지침과 대조하여 확인",
       "not_applicable": "해당 없음",
       "over": "상한 초과",
+      "under": "하한 미만",
       "figs": "그림 {{figs}}: {{state}}",
       "partSep": "; "
     },

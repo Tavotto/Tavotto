@@ -89,3 +89,27 @@ it('最大高度真超过时写明「超过上限」；含图注、判不了的�
   expect(document.querySelector('[data-submit-req="over"]')?.textContent).toBe('最大高度不大于 50 mm必须 · 超过上限')
   expect(document.querySelector('[data-submit-dialog], [role="dialog"]')?.textContent).toContain('需要你确认（2）')
 })
+
+it('图宽小于下限时写明「小于下限」，不说超过上限；判过通过的不在待确认里', async () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}))
+  const floor = (id: string, under: boolean) => ({
+    id, aliases: [], check: 'width_min', relation: 'gte', value: 80, unit: 'mm', strength: 'required', stage: 'any',
+    source_state: 'preflight', conditions: {}, state: under ? 'confirm' : 'pass',
+    origin: { catalog: 'v2', path: 'x', quote: 'q', link: 'https://example.invalid', retrieved: '2026-12-25' },
+    per_canvas: [{ canvas: 'c1', state: under ? 'confirm' : 'pass', ...(under ? { under: true } : {}) }],
+  })
+  openSubmitDialog()
+  useSubmitStore.setState({
+    phase: 'result',
+    journal: { id: 'j', label: 'J' },
+    requirements: [floor('under', true), floor('ok', false)],
+  } as never)
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+  await act(async () => {
+    root!.render(<TooltipProvider><SubmitDialog /></TooltipProvider>)
+  })
+  expect(document.querySelector('[data-submit-req="under"]')?.textContent).toBe('最小宽度不小于 80 mm必须 · 小于下限')
+  expect(document.querySelector('[data-submit-dialog], [role="dialog"]')?.textContent).toContain('需要你确认（1）')
+})

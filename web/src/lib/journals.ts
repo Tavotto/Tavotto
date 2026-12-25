@@ -56,6 +56,7 @@ export const EXACT_ONLY_PATHS = [
 /** 展示项闭集（`info.<id>`）。同源对：`journals.py` 的 `INFO_IDS`。 */
 export const INFO_IDS = [
   'one_half_mm',
+  'min_width_mm',
   'max_height_mm',
   'width_range_mm',
   'width_range_single_mm',
@@ -102,12 +103,13 @@ export const SEVERITY_BUMP: Record<string, string> = {
   'legend_policy.max_font_size_pt': 'legend-font-size',
   text_weight_policy: 'text-weight-policy',
   page_columns: 'page-width',
+  min_width_mm: 'page-width-min',
   max_height_mm: 'page-height',
   max_height_small_mm: 'page-height',
   max_height_large_mm: 'page-height',
 }
 /** 这几条路径按语气抬级：原文只是建议就留在 suggestion，照样判、只作建议。同源对：`journals.py` 的 `ADVISED_KEEPS_SUGGESTION`。 */
-export const ADVISED_KEEPS_SUGGESTION: readonly string[] = MAX_HEIGHT_KEYS
+export const ADVISED_KEEPS_SUGGESTION: readonly string[] = [...MAX_HEIGHT_KEYS, 'min_width_mm']
 /** 被抬级的检查顺带抬哪些检查（期刊对正文字体写了要求时，「各图字体不一致」同样升级）。同源对：`SEVERITY_BUMP_COMPANIONS`。 */
 export const SEVERITY_BUMP_COMPANIONS: Record<string, string[]> = {
   'font-family-substituted': ['figure-font-inconsistent'],
@@ -152,6 +154,7 @@ export const QUALIFIER_DIRECTION: Record<string, string> = {
   'legend_policy.min_font_size_pt': 'min',
   max_font_size_pt: 'max',
   'legend_policy.max_font_size_pt': 'max',
+  min_width_mm: 'min',
   max_height_mm: 'max',
   max_height_small_mm: 'max',
   max_height_large_mm: 'max',
