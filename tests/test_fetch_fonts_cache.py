@@ -246,3 +246,64 @@ def test_concurrent_jobs_keep_destinations_and_partial_writes_separate(tmp_path,
     assert results == [b"approved OFL license text"] * 4
     assert len(requests) == (0 if warm else 4)
     assert not list(tmp_path.rglob("*.part"))
+
+
+COMMIT = "523d033d6cb47f4a80c58a35753646f5c3608a78"
+RAW = f"https://raw.githubusercontent.com/owner/repo/{COMMIT}/dir/Face.otf"
+MIRROR = f"https://cdn.jsdelivr.net/gh/owner/repo@{COMMIT}/dir/Face.otf"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://approved.example/fonts.tar.gz",
+        "https://raw.githubusercontent.com/owner/repo/main/dir/Face.otf",
+        f"https://raw.githubusercontent.com/owner/repo/{COMMIT}",
+    ],
+)
+def test_only_files_pinned_to_a_full_commit_get_a_mirror(url):
+    assert ff.candidate_urls(url) == (url,)
+
+
+def _serve(monkeypatch, replies: dict[str, bytes | None]) -> list[str]:
+    asked: list[str] = []
+
+    def open_source(url, *, timeout):
+        asked.append(url)
+        if replies[url] is None:
+            raise urllib.error.HTTPError(url, 503, "Backend.max_conn reached", None, None)
+        return io.BytesIO(replies[url])
+
+    monkeypatch.setattr(ff.urllib.request, "urlopen", open_source)
+    monkeypatch.setattr(ff.time, "sleep", lambda _delay: None)
+    return asked
+
+
+def test_a_busy_source_falls_back_to_the_mirror(tmp_path, monkeypatch):
+    font = b"approved font bytes"
+    asked = _serve(monkeypatch, {RAW: None, MIRROR: font})
+    out = ff.download_verified(RAW, tmp_path / "Face.otf", digest(font))
+    assert out.read_bytes() == font
+    assert asked == [RAW, MIRROR]
+
+
+def test_the_mirror_is_not_asked_when_the_source_answers(tmp_path, monkeypatch):
+    font = b"approved font bytes"
+    asked = _serve(monkeypatch, {RAW: font, MIRROR: b"unused"})
+    ff.download_verified(RAW, tmp_path / "Face.otf", digest(font))
+    assert asked == [RAW]
+
+
+def test_wrong_bytes_from_the_mirror_are_refused_without_retrying(tmp_path, monkeypatch):
+    asked = _serve(monkeypatch, {RAW: None, MIRROR: b"other bytes"})
+    with pytest.raises(ff.HashMismatch):
+        ff.download_verified(RAW, tmp_path / "Face.otf", digest(b"approved font bytes"))
+    assert asked == [RAW, MIRROR]
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_both_sources_down_still_fails_after_the_same_number_of_attempts(tmp_path, monkeypatch):
+    asked = _serve(monkeypatch, {RAW: None, MIRROR: None})
+    with pytest.raises(urllib.error.HTTPError):
+        ff.download_verified(RAW, tmp_path / "Face.otf", digest(b"x"))
+    assert len(asked) == len(ff.RETRY_WAITS_S) + 1
