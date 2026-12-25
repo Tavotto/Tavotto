@@ -1114,6 +1114,7 @@ export default interface Resources {
           "remove": "移出选择"
         },
         "rows": "{{rows}} 行",
+        "select": "待框选",
         "sheets_other": "{{count}} 张工作表",
         "unread": "未读取",
         "unreadable": "无法读取",
@@ -1276,6 +1277,11 @@ export default interface Resources {
       "reduced": {
         "hint": "整张表{{rows}}行，这张图画的是其中有代表性的{{kept}}个点，最大最小值都留着。",
         "text": "{{rows}}行里取{{kept}}个点"
+      },
+      "region": {
+        "draw": "绘图",
+        "failed": "选中的区域缺少列名，请连同列名一起框选。",
+        "lead": "请拖动框选要绘图的区域（含列名）。"
       },
       "result": {
         "mismatch": "生成的图与你的数据不一致，所以没有打开。",
@@ -5891,10 +5897,15 @@ export default interface Resources {
       "origin_copy_title_position": "部分设置只能近似保存，请先预览。",
       "origin_copy_unavailable": "未能保存 Origin 副本，编辑仍在，可先保存排版。",
       "origin_copy_viewport": "部分设置只能近似保存，请先预览。",
+      "origin_heatmap_labels": "热图的数据标签",
+      "origin_heatmap_transparency": "热图的透明度",
+      "origin_image_transparency": "图像图的透明度",
       "origin_import_source_invalid": "这份 Origin 工程的原件引用无效。",
       "origin_import_source_unavailable": "当前工作区中找不到对应的 Origin 工程原件。",
-      "origin_import_unsupported": "这份 Origin 工程暂时无法完整读入。{{detail}}",
+      "origin_import_unsupported": "这份 Origin 工程中有暂不支持的设置，未能打开。原文件没有改动。",
+      "origin_key_frame": "图例的边框",
       "origin_layer_required": "请选择 {{page}} 中可编辑的图层。",
+      "origin_legend_entry": "图例",
       "origin_page_required": "请选择工程中的一张图页。",
       "output_folder_read_only": "因为 {{product}} 没有该文件夹的写入权限，因此某些输出文件未生成。",
       "package_destination_invalid": "项目包导出位置与配置不符。请检查项目的导出目录。",
@@ -6603,6 +6614,11 @@ export default interface Resources {
       "writeBackFutureNotice": "此图包含新版本所做的修改，当前版本无法写回。原文件未改动。",
       "writeBackMultipagePdfExport": "导出",
       "writeBackMultipagePdfNotice": "{{file}} 是脚本用 PdfPages 写的多页 PDF，写回只能写进一张图，不会覆盖它，原文件没有改动。编辑后的图请从导出里拿。"
+    },
+    "originRefusal": {
+      "pair": "{{first}}、{{second}}",
+      "remedy": "在 Origin 中将{{items}}恢复为默认后，可再次尝试。",
+      "resettable": "这份 Origin 工程暂时无法打开。在 Origin 中将{{items}}恢复为默认后，可再次尝试。"
     },
     "preflight": {
       "annotationTargetHidden": "标注指向的位置超出了坐标范围，该标注（文字与箭头）因此未被绘制。",
@@ -8943,6 +8959,7 @@ export default interface Resources {
       "running": "正在运行「{{name}}」，出图后放进这张画布",
       "runningFirst_other": "正在运行「{{name}}」，其余 {{count}} 个脚本这次没有运行",
       "unsupportedImage": "「{{name}}」这种格式的图还放不进画布，能放的有 PNG、JPG、TIFF、PDF、SVG。",
+      "unsupportedOpj": "暂不支持旧版 .opj 工程。在 Origin 中另存为 .opju 后即可打开「{{name}}」。",
       "unsupportedType": "「{{name}}」放不进画布，能放进来的有图片、脚本和项目包。"
     },
     "canvasList": {

@@ -19,7 +19,9 @@ path = "src/main.rs"
 # arbitrary_precision：数字保留原始字面量。没有它，超出 u64 的整数字面量会被
 # 解析成 f64，而 Python 侧 `json` 解析成 int 后按 int_out_of_range 剔除——
 # 两边算出的 patch 身份会静默分叉，正是 ADR 0003 反复警告的那一类。
-serde_json = { version = "1", features = ["arbitrary_precision"] }
+# raw_value：worker 响应的大载荷（内联 svg / manifest）按原始 JSON 切片透传，
+# 避免完整 Value DOM 解析、反义/重转义与多次深克隆。
+serde_json = { version = "1", features = ["arbitrary_precision", "raw_value"] }
 sha2 = "0.10"
 
 [profile.release]

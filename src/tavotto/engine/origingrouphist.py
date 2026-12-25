@@ -128,6 +128,8 @@ def add(
     add_series,
     remember,
     layout,
+    *,
+    check_bins,
 ):
     header, x, y, first, last = curve
     if (
@@ -158,6 +160,7 @@ def add(
         opju.plot_settings(raw, location[1], stop), 0x74
     )
     first_ink, size = originbarcolors.color_list(slots, 43, "Missing grouped histogram pens")
+    check_bins(original.histogram, data[sample])
     low, _, step, bins = struct.unpack_from("<3dI", original.histogram)
     if max(bins, len(data[sample])) * len(levels) > opju.MAX_JSON_NODES:
         raise opju.OriginFormatError("Grouped histogram exceeds its bin budget")

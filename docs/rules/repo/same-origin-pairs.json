@@ -115,11 +115,13 @@
         "src-tauri/tauri.beta.conf.json",
         "src-tauri/build.rs",
         "packaging/tavotto.spec",
-        "src-tauri/src/app_update.rs"
+        "src-tauri/src/app_update.rs",
+        "scripts/collect_distribution_metrics.py"
       ],
       "entries": [],
       "checks": [
-        "tests/test_beta_channel.py"
+        "tests/test_beta_channel.py",
+        "tests/test_beta_release.py"
       ],
       "allowed_diff": null
     },

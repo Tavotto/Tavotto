@@ -1417,6 +1417,13 @@ def _import_error(code: str, status: int, params: dict | None = None):
     return resp
 
 
+def _origin_refusal(exc: BaseException) -> dict:
+    """The English detail, plus the code the interface words in its own language."""
+    codes = getattr(exc, "codes", ())
+    reasons = [c for c in codes if isinstance(c, str) and c.startswith("origin_")]
+    return {"detail": str(exc), **({"reasons": reasons} if reasons else {})}
+
+
 def _import_write_error(exc: BaseException):
     """落盘失败 → 稳定 code：磁盘满 / 只读或没权限 / 其它（原因只进日志，不进响应）"""
     if isinstance(exc, engine_projectroot.ProjectFolderMissing):
@@ -3232,7 +3239,7 @@ def api_origin_copy():
     except originwrite.LayerScopeError:
         return page_error(_import_error("origin_copy_layer_scope", 409))
     except (ValueError, OverflowError, OSError, RuntimeError, RenderChildError) as exc:
-        return page_error(_import_error("origin_copy_unavailable", 409, {"detail": str(exc)}))
+        return page_error(_import_error("origin_copy_unavailable", 409, _origin_refusal(exc)))
     preview_status = previews[plans[0].name]
     sibling_previews.update({k: v for k, v in previews.items() if k != plans[0].name})
     widened = list(dict.fromkeys(column for plan in plans for column in plan.widened))
@@ -3382,7 +3389,7 @@ def api_assets_import():
         except engine_exportreq.ExportRequestError as exc:
             return _import_error(exc.code, 422, {"detail": exc.message})
         except (ValueError, OverflowError) as exc:
-            params = {"detail": str(exc)}
+            params = _origin_refusal(exc)
             if selected is not None:
                 preview = originchart.selected_page_preview(original, selected)
                 if preview is not None:
@@ -27407,9 +27414,9 @@ def _updater_disabled_in_desktop():
                 # 唯一桌面还认的更新偏好：查到新版是否后台下载（壳侧下载，见 update-channel.md）
                 "auto_download": engine_updater.settings()["auto_download"],
                 "update_available": False,
-                "current": engine_updater.current_version(),
+                "current": engine_updater.display_version(),
                 "repo_url": engine_brand.REPO_URL,
-                "releases_url": engine_brand.RELEASES_URL,
+                "releases_url": engine_brand.releases_url(),
             }
         )
     return None
@@ -28816,6 +28823,10 @@ def api_ai_data_files():
                         n = len(engine_ai_data_layout.data_blocks(abs_of(rel), sheet["name"]))
                         if n:
                             sheet["blocks"] = n
+                        elif engine_ai_data_overview.sheet_grid(abs_of(rel), sheet["name"]):
+                            sheet["selectable"] = (
+                                True  # 点开后由用户框选一块（`overview` 的 `grid`）
+                            )
             else:
                 row["sheets"] = None
         files.append(row)

@@ -21,9 +21,11 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use serde_json::value::RawValue;
 use serde_json::Value;
 
 use crate::patchspec;
+use crate::protocol::RawObject;
 
 /// spawn 一个 worker 需要知道的**全部**东西（Flask 算好，workerd 照做）。
 #[derive(Debug, Clone, Default)]
@@ -127,11 +129,32 @@ impl SpawnSpec {
     }
 }
 
+/// worker stdout 读回来的一行合法 JSON。
+///
+/// 正常响应是 JSON 对象：只拆顶层键，字段值保留为原始 JSON 切片（`Box<RawValue>`），
+/// 避免把 8–16 MiB 内联 `svg` 和大型 `manifest` 解析成完整 `Value` DOM；
+/// 非对象的合法 JSON 归为 `NonObject`，交给会话层按 `protocol_mismatch` 处置。
+#[derive(Debug)]
+pub enum WorkerJson {
+    Object(RawObject),
+    NonObject,
+}
+
+/// 解析 worker stdout 的单行 JSON：对象走顶层键 + `RawValue` 透传，非对象仅校验语法。
+pub fn parse_worker_line(line: &str) -> Result<WorkerJson, serde_json::Error> {
+    let trimmed = line.trim_start();
+    if trimmed.starts_with('{') {
+        serde_json::from_str::<RawObject>(trimmed).map(WorkerJson::Object)
+    } else {
+        serde_json::from_str::<Box<RawValue>>(trimmed).map(|_| WorkerJson::NonObject)
+    }
+}
+
 /// 读线程发出来的事件，**一律带这一代的序号**。
 #[derive(Debug)]
 pub enum WorkerEvent {
-    /// 一行合法 JSON 响应。
-    Line(u64, Value),
+    /// 一行合法 JSON 响应（已拆顶层键，大载荷保持原始 JSON 切片）。
+    Line(u64, WorkerJson),
     /// 一行读回来了但不是 JSON——worker 往 stdout 打了脏东西。
     Garbage(u64, String),
     /// stdout 到了 EOF：这一代的 worker 已经没了。
@@ -286,7 +309,7 @@ impl WorkerProc {
         std::thread::Builder::new()
             .name(format!("workerd-read-{pid}"))
             .spawn(move || {
-                let mut reader = BufReader::new(stdout);
+                let mut reader = BufReader::with_capacity(64 * 1024, stdout);
                 let mut buf: Vec<u8> = Vec::new();
                 loop {
                     buf.clear();
@@ -324,8 +347,8 @@ impl WorkerProc {
                             if line.trim().is_empty() {
                                 continue;
                             }
-                            match serde_json::from_str::<Value>(line) {
-                                Ok(value) => WorkerEvent::Line(generation, value),
+                            match parse_worker_line(line) {
+                                Ok(parsed) => WorkerEvent::Line(generation, parsed),
                                 Err(_) => WorkerEvent::Garbage(generation, line.to_string()),
                             }
                         }

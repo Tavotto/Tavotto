@@ -315,6 +315,42 @@ class GuardianContract(GuardianBase):
         observed = self.v2_observation(figures_captured=2, figures_valid=2)
         self.assertEqual(cg.v2_stages(observed, native, [])["capture"]["status"], "failed")
 
+    def saved_twice(self, *paths):
+        """One native Figure saved under `paths`; its final title is `correct`."""
+        return {
+            "figure_count": 1,
+            "semantics": {"figure0": {"titles": ["correct", "", ""]}},
+            "savefig_last_writer": {p: {"figure": 0, "titles": [""]} for p in paths},
+        }
+
+    def v2_verdict(self, native, count, titles):
+        observed = self.v2_observation(figures_captured=count, figures_valid=count, titles=titles)
+        stages = cg.v2_stages(observed, native, [])
+        return stages["capture"]["status"], stages["semantic"]["status"]
+
+    def test_v2_one_figure_saved_under_two_names_is_two_entries(self):
+        native = self.saved_twice("shot.png", "shot_titled.png")
+        self.assertEqual(self.v2_verdict(native, 2, ["correct"] * 2), ("passed", "passed"))
+        # losing one, inventing one, or showing another title still fails
+        self.assertEqual(self.v2_verdict(native, 1, ["correct"]), ("failed", "failed"))
+        self.assertEqual(self.v2_verdict(native, 3, ["correct"] * 3), ("failed", "failed"))
+        self.assertEqual(self.v2_verdict(native, 2, ["correct", "wrong"]), ("passed", "failed"))
+
+    def test_v2_one_figure_in_two_formats_is_one_entry(self):
+        native = self.saved_twice("shot.png", "shot.pdf")
+        self.assertEqual(self.v2_verdict(native, 1, ["correct"]), ("passed", "passed"))
+        self.assertEqual(self.v2_verdict(native, 2, ["correct"] * 2), ("failed", "failed"))
+
+    def test_the_execution_counter_is_not_taken_for_user_code(self):
+        """It reads files; were it seen as the user's module, the product would behave differently."""
+        from tavotto.engine import figcapture
+
+        env = cg.isolated_env(self.root / "observed", self.root / "count.jsonl")
+        counter = Path(env["PYTHONPATH"].split(os.pathsep)[0]) / "guardian_exec_observer.py"
+        self.assertTrue(counter.is_file())
+        self.assertTrue(figcapture.saved_file_readers(counter.read_bytes()))
+        self.assertFalse(figcapture.is_user_source(str(counter)))
+
     def test_v2_open_needs_every_captured_figure_to_render(self):
         native = {"figure_count": 2, "semantics": {}}
         observed = self.v2_observation(figures_captured=2, figures_valid=1)
