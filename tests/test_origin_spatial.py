@@ -2418,3 +2418,32 @@ def test_automatic_end_letters_take_their_curve_colour_and_follow_its_edits():
     # One label pen: an explicit letter colour applies to the whole group.
     _, edited = render([dict(gid=letters[0], prop="color", value="#1f4ec8")])
     assert [edited[g]["color"] for g in letters] == ["#1f4ec8", "#1f4ec8"]
+
+
+def test_saved_floor_band_names_with_one_literal_colour_replay_unchanged():
+    """Panels saved before automatic ink have one group colour and no curve link."""
+    source, chart, patches, _ = originchart.import_page(
+        (FIXTURES / "3DXRD.opju").read_bytes(), ENGINE
+    )
+    model = chart["model"]
+    group = model["axes"][0]["band_end_labels"]
+    group["color"] = "#FF0000"
+    for item in group["items"]:
+        del item["ink_series"]
+    from tavotto.engine import chartmodel
+
+    model["data_digest"] = chartmodel.digest_of(model["dataset"])
+    view = list(map(float, ET.fromstring(source).get("viewBox").split()))
+    result = svgchart.scaffold_fragment(
+        model,
+        dict(view_box=view, w_pt=view[2], h_pt=view[3]),
+        patches=patches,
+        render_profile=chartprofile.NATIVE_PROFILE,
+    )
+    colours = [
+        field["value"]
+        for element in result["manifest"]["elements"]
+        for field in element["editable"]
+        if field["prop"] == "color" and element["gid"].startswith("axes_0.texts_")
+    ]
+    assert colours.count("#ff0000") == len(group["items"])
