@@ -449,10 +449,15 @@ def test_native_direction_combines_endpoint_order_with_the_axis_flag(
     source = originwrite._assemble(
         raw, {(frame, end): b"\x80" + originwrite._varbytes(len(record)) + record}
     )
+    if flag:
+        # Origin mirrors the whole layer, which would move this page's other axis.
+        with pytest.raises(opju.OriginFormatError, match="reversed layer"):
+            originchart.import_page(source, ENGINE)
+        return
     _, chart, _, _ = originchart.import_page(source, ENGINE)
     axes = chart["model"]["axes"][0]
     assert axes[axis + "lim"] == [3.0, 9.0]
-    assert axes["invert_" + axis] == (descending != bool(flag))
+    assert axes["invert_" + axis] == descending
 
 
 @pytest.mark.parametrize("name,band", [("iris", "band4"), ("fmri", "band1")])

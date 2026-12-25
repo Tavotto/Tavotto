@@ -409,6 +409,25 @@ def extract_chart(svg: bytes) -> ChartBundle | None:
     )
 
 
+def _as_first_release(root: ET.Element) -> ET.Element:
+    """去掉 1.0.3 之后组合器才可能写出的两样标记，只供旧包的重放核对。
+
+    #3219 起带首尾/连续空格的片段文字多写 `xml:space`；原场景声明过
+    `color-interpolation` 时包装层多复位这一项（#3218）。两者之外的任何差别照旧拒绝。
+    """
+    root = copy.deepcopy(root)
+    for node in root.iter():
+        style = node.get("style")
+        if node.tag == f"{{{SVG_NS}}}g" and style:
+            node.set(
+                "style",
+                ";".join(d for d in style.split(";") if d != "color-interpolation:initial"),
+            )
+        elif node.tag == f"{{{SVG_NS}}}text" and node.get("class", "").endswith("_native"):
+            node.attrib.pop("{http://www.w3.org/XML/1998/namespace}space", None)
+    return root
+
+
 def verify_replay(bundle: ChartBundle, rendered_svg: bytes) -> None:
     """核对调用方**实际重算**的完整 SVG 与包内可见图，失败不得继续恢复。
 
@@ -417,5 +436,8 @@ def verify_replay(bundle: ChartBundle, rendered_svg: bytes) -> None:
     """
     root = _svg(rendered_svg)
     _check_markers(root)
-    if _visible_digest(root) != bundle.replay_digest:
+    if bundle.replay_digest not in (
+        _visible_digest(root),
+        _visible_digest(_as_first_release(root)),
+    ):
         raise ChartBundleError("chart_source_mismatch", "computed SVG differs from bundled artwork")

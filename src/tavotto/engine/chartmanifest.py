@@ -19,6 +19,7 @@ import math
 import struct
 from functools import lru_cache
 
+from . import chartlooks
 from .manifest_fields import bar_paint_fields, bar_width_field, layer_order_field, visibility_field
 from .patchspec import make_patch, with_patch_value
 
@@ -1971,7 +1972,9 @@ def render_scaffold(
     key_layers = {}
     for key in frames_over_keys:
         legend = ownership["legend:" + key]
-        if layers := runtime.overrides.legendmodel.frame_key_ids(legend):
+        if layers := runtime.overrides.legendmodel.frame_key_ids(
+            legend, lambda: chartlooks.applies("legend_fill")
+        ):
             key_layers[legend.get_gid()] = layers
     members = _svg_members(state, gid_roles, runtime)
     stream = io.BytesIO()
@@ -2036,12 +2039,21 @@ def render_scaffold(
     gid_roles = _owners(state, claims, runtime)
     fragment = strip_matplotlib_doctype(stream.getvalue())
     svg = parse_svg(fragment)
-    if key_layers or scripted_notes:
+    # Cells that meet (chartcells) must not be antialiased apart by SVG viewers.
+    hard = {
+        artist.get_gid()
+        for ax in fig.axes
+        for artist in ax.collections
+        if getattr(artist, "touching", False) and artist.get_gid()
+    }
+    if key_layers or scripted_notes or hard:
         from xml.etree import ElementTree as ET
 
         # Keep matplotlib's measured boxes and the live series bindings. Only
         # the vector paint order differs: keys, then frame, then captions.
         for group in svg.iter():
+            if group.get("id") in hard:
+                group.set("shape-rendering", "crispEdges")
             if group.get("id") in scripted_notes:
                 for text in group.findall(".//{*}text"):
                     text[:] = list(_script_spans(text))

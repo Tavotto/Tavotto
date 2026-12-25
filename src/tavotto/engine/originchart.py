@@ -1125,6 +1125,27 @@ def _axis_format(
     return result
 
 
+def _edges_disagree(cartesian, dimension, marks, near, far):
+    """Whether both edges draw a tick level with different pens or minor lengths."""
+    if cartesian is None or not cartesian.edges:
+        return False
+    for level, group in marks.items():
+        if not (group["near"] and group["far"]):
+            continue
+        one, other = (
+            cartesian.group_styles(
+                dimension,
+                {level: dict(group, near=side == "near", far=side == "far")},
+                near,
+                far,
+            )
+            for side in ("near", "far")
+        )
+        if one != other:
+            return True
+    return False
+
+
 def _split_tick_edges(
     dim,
     edge_gid,
@@ -3097,6 +3118,22 @@ def _read_layer(
         mirror_pens = (
             triangular_contour or horizontal_distributions or matrix_image or matrix_heatmap
         )
+        # Origin's Reverse switch mirrors the whole layer, so the other axis
+        # crosses to the opposite edge. These pages draw it where it was saved:
+        # open them only when both edges would look alike.
+        if not (mirror_pens or exchange_axes or anchored or matrix_coordinates or cell_axes):
+            for offset, frames in ((58, (2, 3, 4, 5)), (15, (8, 9, 10, 11))):
+                if not layer[offset + 30] & 8:
+                    continue
+                near_label, near, far_label, far = (
+                    originmarks.read_frame(raw, axis_frames[i]) for i in frames
+                )
+                # A matrix bubble chart labelled only on the far side is already
+                # drawn where the mirrored layer puts those labels.
+                if header[69:77] == b"MatrixBu" and not near_label[38] & 64:
+                    continue
+                if (near[38] != far[38]) or (near_label[38] ^ far_label[38]) & 64:
+                    raise OriginFormatError("Unresolved axis placement on a reversed layer")
         for side, index in (("bottom", 3), ("top", 5), ("left", 9), ("right", 11)):
             _, begin, end = axis_frames[index]
             record = memoryview(raw)[begin:end]
@@ -3147,6 +3184,8 @@ def _read_layer(
                     bound_spines.add(side)
                     remember("axes_0", prop + "_color", (begin, end), 362, "color")
                 except OriginFormatError:
+                    if pen[38] and reader.saved_split_ticks is None:
+                        raise OriginFormatError("Unsupported Origin axis color") from None
                     diagnostics.append("axis_format")
             for name, value in styles.items():
                 if reader.native_frame or side in bound_sides:
@@ -3195,8 +3234,11 @@ def _read_layer(
                 # spine (neither marks nor text) does not own a second tick group.
                 keep_hidden = auto_top and dimension == "x" and bool(far[38] and far[37] >> 4)
                 independent_y = bool(scale_owners) and dimension == "y"
+                # One tick group also shares its stroke widths and minor length.
                 if reader.saved_split_ticks is None:
-                    apart = placement is None
+                    apart = placement is None or _edges_disagree(
+                        cartesian, dimension, placement[0], near, far
+                    )
                 else:
                     apart = dimension in reader.saved_split_ticks
                 pair = [
@@ -3273,6 +3315,13 @@ def _read_layer(
                             ax.setdefault("named_ticks", {})[dimension] = [
                                 {"value": tick.value, "label": tick.label} for tick in ticks
                             ]
+                        elif (
+                            reader.saved_split_ticks is None
+                            and side == "far"
+                            and far[38]
+                            and (far[38] & 64 or far[37] >> 4)
+                        ):
+                            raise OriginFormatError("Unsupported far-side named ticks")
                         else:
                             diagnostics.append("axis_format")
             widths, fixed_minor, conflicts = (
@@ -3281,6 +3330,12 @@ def _read_layer(
                 else cartesian.group_styles(dimension, marks, near, far)
             )
             if conflicts:
+                if (
+                    reader.saved_split_ticks is None
+                    and dimension not in secondary
+                    and _edges_disagree(cartesian, dimension, marks, near, far)
+                ):
+                    raise OriginFormatError("Unsupported Origin tick styles")
                 diagnostics.append("axis_format")
                 if layout is not None:
                     layout.setdefault("unshared_tick_styles", set()).update(

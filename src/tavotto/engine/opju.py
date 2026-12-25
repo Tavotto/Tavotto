@@ -1495,6 +1495,8 @@ def _windows(b):
 def _worksheet_records(b, first):
     records = {}
     previous = None
+    # 文件头里的长度、偏移字节偶尔恰好像一个记录帧，指向某条真记录的尾部。
+    headless, parsed = set(), set()
     start_at = preview_directory_header(b)[0] + 142 if early_layout(b) else 0
     for candidate in _FRAMED.finditer(b, start_at, first):
         try:
@@ -1525,7 +1527,13 @@ def _worksheet_records(b, first):
         else:
             if trailer + 26 >= first or not b.startswith(_DATASET_TRAILER, trailer):
                 continue
-            header = sparse(b[at:trailer], 0, 147)
+            try:
+                header = sparse(b[at:trailer], 0, 147)
+            except OriginFormatError as exc:
+                headless.add(trailer)
+                error = exc
+                continue
+            parsed.add(trailer)
             length, a, c = struct.unpack_from("<QII", b, trailer + 9)
             start = trailer + 26
             no_length = length == 0x2222222222222222
@@ -1557,6 +1565,8 @@ def _worksheet_records(b, first):
             else None,
         )
         previous = name if checksum is None else None
+    if headless - parsed:
+        raise error
     return records
 
 
