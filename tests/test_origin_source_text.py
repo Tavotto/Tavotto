@@ -235,19 +235,78 @@ def test_rotated_axes_keep_tick_marks_on_the_edge_normal():
         assert x < -1 and y > 1 and abs(x + y) < 0.01, path
 
 
-def test_the_identity_line_is_drawn_again_above_a_rotated_layer():
-    """边缘直方图那层后画；主图对角线要在它上面再画一遍，且 SVG 里 id 不重复。"""
+@pytest.mark.parametrize("layers", [1, 2])
+def test_the_identity_line_is_drawn_once_above_rotated_layers(layers):
+    """边缘直方图那层后画：主图对角线挪到它上面画，只画一次，半透明时颜色不叠深。"""
     source, chart, edits, _ = originchart.import_page(
         (FIXTURES.parent / "iris.opju").read_bytes(), ENGINE
     )
     axes = chart["model"]["axes"]
     axes[0]["identity_line"] = dict(color="#123456", linewidth=2.0, linestyle="-")
-    alone = _draw(chart, source, edits)["fragment"].decode()
-    axes.append(dict(axes[0], id="marginal", rotation=-45))
-    del axes[1]["identity_line"]
-    axes[1].pop("series_order", None)
-    layered = _draw(chart, source, edits)["fragment"].decode()
-    assert alone.count("stroke: #123456") == 1
-    assert layered.count("stroke: #123456") == 2
-    assert layered.count('id="tv-identity-') == alone.count('id="tv-identity-')
-    assert layered.rindex("stroke: #123456") > layered.index('id="axes_1"')
+    for n in range(layers):
+        axes.append(dict(axes[0], id=f"marginal{n}", rotation=-45))
+        del axes[-1]["identity_line"]
+        axes[-1].pop("series_order", None)
+    alpha = dict(gid="tv-identity-axes_0", prop="alpha", value=0.5)
+    fragment = _draw(chart, source, [*edits, alpha])["fragment"].decode()
+    assert fragment.count("stroke: #123456") == 1
+    assert fragment.count('id="tv-identity-axes_0"') == 1
+    assert re.search(r"stroke: #123456; stroke-opacity: 0.5[;\"]", fragment)
+    assert fragment.index("stroke: #123456") > fragment.index(f'id="axes_{layers}"')
+
+    hidden = dict(gid="tv-identity-axes_0", prop="visible", value=False)
+    fragment = _draw(chart, source, [*edits, hidden])["fragment"].decode()
+    assert "stroke: #123456" not in fragment
+
+
+def _label_boxes(fig, axis):
+    fig.canvas.draw()
+    return [
+        tuple(label.get_window_extent().bounds)
+        for tick in axis.get_major_ticks()
+        for label in (tick.label1, tick.label2)
+        if label.get_visible() and label.get_text()
+    ]
+
+
+@pytest.mark.parametrize("anchor", ["shift", "source"])
+@pytest.mark.parametrize("case", ["plain", "rotated", "multiline", "secondary"])
+def test_applying_the_saved_offset_again_changes_nothing(anchor, case):
+    """同一根轴处理两三次，位置不变；改字号后按新字号算。"""
+    from matplotlib.figure import Figure
+
+    def build(size):
+        fig = Figure(figsize=(4, 3), dpi=72)
+        ax = fig.add_subplot()
+        ax.set_xticks([0, 0.5, 1])
+        if case == "multiline":
+            ax.set_xticklabels(["a\nb", "c\nd", "e\nf"])
+        if case == "secondary":
+            ax = ax.secondary_xaxis("top")
+            ax.set_xticks([0, 0.5, 1])
+        ax.tick_params(axis="x", labelsize=size, rotation=45 if case == "rotated" else 0)
+        ax.xaxis.set_label_text("title")
+        return fig, ax.xaxis
+
+    def apply(axis):
+        if anchor == "shift":
+            chartmanifest._shift_tick_labels(axis, [0.5, -0.5])
+        else:
+            policy = dict(outward=1.75, inward=1.125, shift_em=[0.5, -0.5])
+            chartmanifest._anchor_source_ticks(axis, policy)
+
+    fig, axis = build(10)
+    apply(axis)
+    once, padding = _label_boxes(fig, axis), axis.labelpad
+    for _ in range(2):
+        apply(axis)
+        assert _label_boxes(fig, axis) == pytest.approx(once)
+        assert axis.labelpad == pytest.approx(padding)
+
+    axis.axes.tick_params(axis="x", labelsize=20)
+    apply(axis)
+    fresh_fig, fresh = build(20)
+    apply(fresh)
+    for got, want in zip(_label_boxes(fig, axis), _label_boxes(fresh_fig, fresh), strict=True):
+        assert got == pytest.approx(want)
+    assert axis.labelpad == pytest.approx(fresh.labelpad)

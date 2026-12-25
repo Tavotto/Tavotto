@@ -1028,6 +1028,11 @@ export function validateChartModel(model: unknown): ChartVerdict {
       if (!keysAllowed(frame, contract.PLOT_FRAME_KEYS)
         || typeof frame.clip_to_frame !== 'boolean' || typeof frame.above_axes !== 'boolean') return invalid()
     }
+    if ('tick_label_shift' in ax) {
+      const shifts = ax.tick_label_shift
+      if (!keysAllowed(shifts, contract.XY_KEYS)
+        || !Object.values(shifts).every(pair => Array.isArray(pair) && pair.length === 2 && pair.every(isFiniteNumber))) return invalid()
+    }
     if ('tick_label_pad' in ax) {
       const pad = ax.tick_label_pad
       if (!keysAllowed(pad, contract.XY_KEYS)) return invalid()

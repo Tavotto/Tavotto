@@ -87,24 +87,29 @@ def _tick_clearances(model, configs, axes, label_tables, row_tables):
     return result
 
 
-def _redraw_above(ax, line):
-    """把另一层的线在 ``ax`` 的数据上方再画一遍；线本身的归属和编辑都不变。"""
+def _draw_above(ax, line):
+    """把另一层的线挪到 ``ax`` 的数据上方画，只画这一次；线本身的归属和编辑都不变。
+
+    画两遍会让半透明的线叠深。``ax`` 或承接它的图元被隐藏时，仍由线原来的位置画。
+    """
     from matplotlib.artist import Artist
+
+    draw = line.draw
 
     class Above(Artist):
         def draw(self, renderer):
-            if not line.get_visible():
-                return
-            gid = line.get_gid()
-            line.set_gid(None)  # SVG 里同一个 id 只能出现一次。
-            try:
-                line.draw(renderer)
-            finally:
-                line.set_gid(gid)
+            if ax.get_visible():
+                draw(renderer)
 
     above = Above()
     above.set_zorder(2.4)  # 压住柱子，仍在坐标轴线（2.5）之下。
     ax.add_artist(above)
+
+    def at_home(renderer):
+        if not (ax.get_visible() and above.get_visible()):
+            draw(renderer)
+
+    line.draw = at_home
 
 
 @contextmanager
@@ -2455,10 +2460,10 @@ def _scaffold_fragment(
                 chartbars.position_value_label(label, note, bar, ())
                 bar_value_labels.append((note, bar))
         # 边缘直方图那层盖在主图上面，Origin 里主图的对角线仍压在柱子上。
-        for line in identity_artists.values():
-            for key, cfg in configs.items():
-                if "rotation" in cfg:
-                    _redraw_above(axes[key], line)
+        # 多个旋转图层时挪到最后画的那一层。
+        if rotated := [key for key, cfg in configs.items() if "rotation" in cfg]:
+            for line in identity_artists.values():
+                _draw_above(axes[rotated[-1]], line)
         paired = render_scaffold(
             fig,
             ownership,

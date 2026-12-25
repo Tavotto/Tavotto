@@ -680,7 +680,10 @@ def _anchor_source_ticks(axis, clearance):
 
 
 def _shift_tick_labels(axis, shift):
-    """来源页面单独挪过刻度文字；量按字号走，斜排的文字一样挪。"""
+    """来源页面单独挪过刻度文字；量按字号走，斜排的文字一样挪。
+
+    重复执行结果不变：记下挪之前的变换，别处没有重设过就仍从它算起。
+    """
     from matplotlib.transforms import ScaledTranslation
 
     axis.get_majorticklabels()
@@ -688,15 +691,24 @@ def _shift_tick_labels(axis, shift):
     ticks = [*axis.get_major_ticks(), *axis.get_minor_ticks()]
     for tick in ticks:
         for label in (tick.label1, tick.label2):
+            current = label.get_transform()
+            base, shifted = getattr(label, "_tavotto_unshifted", (None, None))
+            if current is not shifted:
+                base = current
             right, up = (step * label.get_fontsize() / 72 for step in shift)
-            moved = ScaledTranslation(right, up, axis.axes.figure.dpi_scale_trans)
-            label.set_transform(label.get_transform() + moved)
+            moved = base + ScaledTranslation(right, up, axis.axes.figure.dpi_scale_trans)
+            label.set_transform(moved)
+            label._tavotto_unshifted = (base, moved)
     # 自动摆放的轴标题会跟着刻度文字走；来源页面的标题位置是另存的，抵掉这一段。
-    if ticks and not getattr(axis, "_tavotto_shift_padded", False):
+    if ticks:
         far = axis.get_label_position() in ("right", "top")
         step = shift[0 if axis.axis_name == "y" else 1] * ticks[0].label1.get_fontsize()
-        axis.labelpad += -step if far else step
-        axis._tavotto_shift_padded = True
+        padding = -step if far else step
+        total, added = getattr(axis, "_tavotto_shift_pad", (None, 0))
+        if axis.labelpad != total:
+            added = 0  # 标题间距被重设过，从新值算起。
+        axis.labelpad += padding - added
+        axis._tavotto_shift_pad = (axis.labelpad, padding)
 
 
 def _anchor_bottom_ticks(axis, clearance, *, ticks=None, gap=None):
