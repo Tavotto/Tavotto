@@ -135,6 +135,31 @@ def pinned_legend_overrides(overrides, manifest):
     return [*kept, make_patch(gid, "loc_frac", [x, y + height])]
 
 
+def dormant_minor_overrides(overrides, defaults):
+    """The edits without the imported interval of minor ticks that are hidden.
+
+    A project stores only the number of subdivisions, and hiding them stores
+    none, so the reopened copy has no interval to report. An interval the user
+    set is kept, and the ordinary check refuses to lose it. None when there is
+    nothing to leave out.
+    """
+    original = {(p["gid"], p["prop"]): p["value"] for p in defaults}
+    requested = {(p["gid"], p["prop"]): p["value"] for p in overrides}
+    hidden = {
+        gid
+        for (gid, prop), value in {**original, **requested}.items()
+        if prop == "minor_visible" and value is False
+    }
+    kept = [
+        p
+        for p in overrides
+        if p["gid"] not in hidden
+        or p["prop"] not in ("minor_mode", "minor_step")
+        or original.get((p["gid"], p["prop"])) != p["value"]
+    ]
+    return None if len(kept) == len(overrides) else kept
+
+
 def hidden_legend_paints(fields, defaults, requested):
     """Preview losing dormant colours before removing a free legend's two native paints."""
     displayed = {(p["gid"], p["prop"]): p["value"] for p in defaults}

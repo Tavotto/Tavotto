@@ -2845,6 +2845,14 @@ def _plan_origin_page(body, project):
             if hot.former_looks:
                 shown = render_preview(hot.chart, overrides=hot.overrides, current_look=True)
             failure = mismatch(shown, Path(temp))
+            if failure and (awake := originwrite.dormant_minor_overrides(hot.overrides, defaults)):
+                reduced = render_preview(
+                    hot.chart,
+                    overrides=awake,
+                    **({"current_look": True} if hot.former_looks else {}),
+                )
+                if mismatch(reduced, Path(temp)) is None:
+                    failure = None
             if failure:
 
                 def matches_preview(chart, *, overrides):

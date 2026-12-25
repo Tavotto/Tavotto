@@ -27,6 +27,7 @@ from test_chart_native_api import (
     _values,
     project as _native_project,
 )
+from test_origin_plot_visibility import IRIS, _open, _save, _view
 
 project = _native_project
 
@@ -1789,3 +1790,42 @@ def test_origin_plot_frame_uses_the_bottom_pen_on_only_missing_edges(project, mo
         assert frame_edges(cold) == edges
         assert _values(_element(cold, "axes_0"))["spine_left_linewidth"] == 6
         assert _values(_element(cold, "axes_0.artists_0"))["visible"] == expected
+
+
+def test_hiding_minor_ticks_saves_without_their_interval(project):
+    client, _ = project
+    source = IRIS.parent / "originlab" / "XOffsetSym.opju"
+    panel = _open(client, source.read_bytes(), "XOffsetSym")
+    hidden = {
+        **panel,
+        "patches": [
+            *panel["patches"],
+            dict(gid="axes_0.yticks", prop="minor_visible", value=False),
+        ],
+    }
+    view = _view(client, hidden)
+    restored = _open(client, _save(client, hidden, view), "copy")
+    cold = _view(client, restored)
+    assert cold["svg"] == view["svg"]
+    assert not _values(_element(cold, "axes_0.yticks"))["minor_visible"]
+
+
+def test_hidden_minor_interval_set_by_the_user_is_not_dropped_silently(project):
+    client, _ = project
+    source = IRIS.parent / "originlab" / "XOffsetSym.opju"
+    panel = _open(client, source.read_bytes(), "XOffsetSym")
+    gid = "axes_0.yticks"
+    step = _values(_element(_view(client, panel), gid))["minor_step"]
+    hidden = {
+        **panel,
+        "patches": [
+            *panel["patches"],
+            dict(gid=gid, prop="minor_step", value=step / 2),
+            dict(gid=gid, prop="minor_visible", value=False),
+        ],
+    }
+    view = _view(client, hidden)
+    response = client.post(
+        "/api/assets/origin-copy", json={**hidden, "chart_revision": view["chart_revision"]}
+    )
+    assert response.status_code == 409, response.json
