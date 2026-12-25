@@ -3343,7 +3343,7 @@
       "line": "加粗到 {{value}} pt"
     },
     "result": {
-      "needsConversion": "导出为 RGB，需另行转换",
+      "needsConversion": "需另行转为 CMYK",
       "pass": "符合",
       "fixed": "已改",
       "acked": "看过了",

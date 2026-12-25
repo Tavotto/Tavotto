@@ -3402,7 +3402,7 @@
       "line": "Épaissir à {{value}} pt"
     },
     "result": {
-      "needsConversion": "Export RVB, à convertir",
+      "needsConversion": "À convertir en CMJN",
       "pass": "conforme",
       "fixed": "corrigé",
       "acked": "Vu",
