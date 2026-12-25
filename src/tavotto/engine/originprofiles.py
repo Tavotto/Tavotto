@@ -174,8 +174,9 @@ def archived_marker_updates(current, archived):
             continue
         if "marker_geometry" in sr and "marker_geometry" not in old:
             previous = {k: v for k, v in sr.items() if k != "marker_geometry"}
-            previous["style"] = {k: v for k, v in sr["style"].items() if k != "markeredgewidth"}
-            if previous == old:
+            stripped = {k: v for k, v in sr["style"].items() if k != "markeredgewidth"}
+            # 有的读取路径早已写入 markeredgewidth，只缺墨迹尺寸
+            if old in (previous, {**previous, "style": stripped}):
                 updates[sr["id"]] = {"marker_geometry": sr["marker_geometry"], "style": sr["style"]}
             continue
         symbols = sr.get("row_groups", {}).get("symbols", {})

@@ -1406,15 +1406,26 @@ def test_line_replay_keeps_the_stroke_distinct_from_a_cached_symbol_ink(project,
         assert path.get("d").count("M") == (1 if independent else 3)
 
 
-def test_grouped_solid_symbols_take_shape_sized_ink_and_older_panels_still_save(
-    project, monkeypatch
+@pytest.mark.parametrize(
+    "name,gid,plots",
+    [
+        ("XXXYPlots", "axes_0.lines_1", ["plot1", "plot2", "plot3"]),
+        # 带垂线的符号（event_span）走另一条读取路径
+        ("xrdpdf", "axes_1.lines_1", ["layer2_plot1", "layer2_plot2", "layer2_plot3"]),
+    ],
+)
+def test_solid_symbols_take_shape_sized_ink_and_older_panels_still_save(
+    project, monkeypatch, name, gid, plots
 ):
     client, _ = project
-    raw = (Path(__file__).parent / "fixtures/origin/originlab/XXXYPlots.opju").read_bytes()
+    raw = (Path(__file__).parent / "fixtures/origin/originlab" / f"{name}.opju").read_bytes()
     _, today = import_origin_page(client, "Symbols.opju", raw)
     for sr in today["chart"]["model"]["series"]:
+        if sr["id"] not in plots:
+            continue
         widths = {
-            m["shape"]: round(m["width"] + m["stroke_width"], 2) for m in sr["marker_geometry"]
+            m["shape"]: round(m["width"] + m.get("stroke_width", 0), 2)
+            for m in sr["marker_geometry"]
         }
         assert [widths[shape] for shape in "so^"] == [1.02, 1.16, 1.36]
     # 先前版本导入的面板没有按形状记录的墨迹尺寸
@@ -1431,20 +1442,21 @@ def test_grouped_solid_symbols_take_shape_sized_ink_and_older_panels_still_save(
         asset, panel = import_origin_page(client, "Older.opju", raw)
     chart = panel["chart"]
     assert all("marker_geometry" not in sr for sr in chart["model"]["series"])
-    edits = [*panel["overrides"], dict(gid="axes_0.lines_1", prop="color", value="#bc168a")]
+    edits = [*panel["overrides"], dict(gid=gid, prop="color", value="#bc168a")]
     hot = _render(client, chart, edits, file=asset)
     blocked = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
     assert blocked.status_code == 409, blocked.get_json()
     assert blocked.get_json()["code"] == "origin_copy_symbol_layout"
     updates = blocked.get_json()["params"]["symbols"]
-    assert sorted(updates) == ["plot1", "plot2", "plot3"]
+    assert sorted(updates) == plots
     for sr in chart["model"]["series"]:
-        sr.update(updates[sr["id"]])
+        sr.update(updates.get(sr["id"], {}))
     hot = _render(client, chart, edits, file=asset)
     saved = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
     assert saved.status_code == 201, saved.get_json()
     _, reopened = import_origin_page(client, "Copy.opju", read_origin_copy(saved.get_json()))
-    assert reopened["chart"]["model"]["series"][1]["style"]["color"] == "#BC168A"
+    series = {sr["id"]: sr for sr in reopened["chart"]["model"]["series"]}
+    assert series[plots[1]]["style"]["color"] == "#BC168A"
 
 
 @pytest.mark.parametrize("connection", ["modified_bezier", "bspline"])
