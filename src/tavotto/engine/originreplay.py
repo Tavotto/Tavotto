@@ -139,6 +139,7 @@ class ReadOptions(_Standalone):
     archived_report_labels: bool = False
     native_angular_ticks: bool = True
     native_angular_rim: bool = True
+    native_data_on_top: bool = True
     native_radial_grid: bool = True
     native_profile_means: bool = True
     legacy_caption_mode: str | None = None
@@ -202,6 +203,7 @@ def annotation_options(model):
         native_angular_rim=any("rim" in p.get("angular_ticks", {}) or "rulers" in p for p in polar),
         native_radial_grid=any("radial_grid" in p for p in polar),
         native_profile_means=any(s["id"] == "profile_means" for s in model["series"]),
+        native_data_on_top=any("data_on_top" in ax for ax in model["axes"]),
     )
 
 
