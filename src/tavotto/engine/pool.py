@@ -7134,6 +7134,8 @@ def _acquire(
                         "旧渲染会话在启动期间已被作废或关闭，请重试", code="session_dead"
                     )
                     with _lock:
+                        if is_mutating(want_python):
+                            pending.waiter_retry = False
                         retry_initiator = pending.waiter_retry
                         _finish_inflight_locked(key, pending, error=err, close_confirmed=True)
                     if retry_initiator:
@@ -7156,20 +7158,50 @@ def _acquire(
                     w = _new_worker(script_name, figures_dir, entry, pinned=pin, **context)
             except BaseException as exc:
                 # 构造途中的各道门（解释器解析、依赖门）会把激活失败转成各自的错误码；只要根因是“缓存
-                # 没命中”（`CaptureDeferred` 在异常链上），就不是结论——退出占位重新预热再来
+                # 没命中”（`CaptureDeferred` 在异常链上），就不是结论——退出占位重新预热再来；
+                # 但若期间已收到终态取消 / 关停 / 装包租约，绝不能无视 `waiter_retry=False` 复活新会话。
                 if isinstance(exc, Exception) and launcher_mod.is_capture_deferred(exc):
-                    rewarms += 1
-                    if rewarms > 3:
-                        err = _launcher_error(
-                            launcher_mod.LauncherUnavailable(
-                                "这个 Conda 环境在起会话前反复被修改；请等它稳定后再试"
-                            )
-                        )
-                        with _lock:
-                            _finish_inflight_locked(key, pending, error=err)
-                        raise err from None
                     with _lock:
-                        _finish_inflight_locked(key, pending)
+                        if is_mutating(want_python):
+                            pending.waiter_retry = False
+                            err = WorkerError(
+                                "这个 Python 环境正在安装依赖，请稍候再试。",
+                                code=ENVIRONMENT_MUTATING,
+                            )
+                            _finish_inflight_locked(key, pending, error=err, close_confirmed=True)
+                            deferred_action = ("raise", err)
+                        elif pending.invalidated:
+                            err = WorkerError(
+                                "旧渲染会话在启动期间已被作废或关闭，请重试", code="session_dead"
+                            )
+                            retry_initiator = pending.waiter_retry
+                            _finish_inflight_locked(key, pending, error=err, close_confirmed=True)
+                            deferred_action = (
+                                ("retry_invalidated", err) if retry_initiator else ("raise", err)
+                            )
+                        else:
+                            rewarms += 1
+                            if rewarms > 3:
+                                err = _launcher_error(
+                                    launcher_mod.LauncherUnavailable(
+                                        "这个 Conda 环境在起会话前反复被修改；请等它稳定后再试"
+                                    )
+                                )
+                                _finish_inflight_locked(key, pending, error=err)
+                                deferred_action = ("raise_from_none", err)
+                            else:
+                                _finish_inflight_locked(key, pending)
+                                deferred_action = ("retry_rewarm", None)
+                    kind, deferred_err = deferred_action
+                    if kind == "raise":
+                        raise deferred_err
+                    if kind == "raise_from_none":
+                        raise deferred_err from None
+                    if kind == "retry_invalidated":
+                        invalidation_retries += 1
+                        if invalidation_retries <= 3:
+                            continue
+                        raise deferred_err
                     continue
                 with _lock:
                     _finish_inflight_locked(key, pending, error=exc)
