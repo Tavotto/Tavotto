@@ -68,6 +68,7 @@ from .ai_data_figure import (
     cut_tail,
     date_number,
     delimited_records,
+    fill_groups,
     fill_header,
     iter_records,
     iter_table,
@@ -2060,6 +2061,7 @@ RUNTIME_FUNCTIONS = (
     jsonl_text,
     fill_header,
     layered_table,
+    fill_groups,
     text_grid,
     region_cells,
     split_interval_cells,
@@ -4207,8 +4209,19 @@ def _value_label(recipe, summary) -> str:
     return adf.axis_label(recipe.y[0], summary)
 
 
-def _xlsx_reader_expr(entry, data: str, sheet: str) -> str:
-    """XLSX 读表那一句：摘要记了「跳过标题行、表头在第几行」才多写这一项，其余（常态）与此前逐字相同。"""
+def _filled(expr: str, summary, prefix: str = "") -> str:
+    """组名只写在每组第一行的表（`fill_down`）才多包一层；其余逐字不变。"""
+    fill = summary.fill_down
+    return f"{prefix}fill_groups({expr}, {list(fill)!r})" if fill else expr
+
+
+def _xlsx_reader_expr(entry, data: str, sheet: str, prefix: str = "") -> str:
+    """XLSX 读表那一句（`prefix`：调用方经模块名调用时的前缀，见 `_reader_expr`）。"""
+    return _filled(prefix + _xlsx_table_expr(entry, data, sheet), entry.summary, prefix)
+
+
+def _xlsx_table_expr(entry, data: str, sheet: str) -> str:
+    """摘要记了「跳过标题行、表头在第几行」才多写这一项，其余（常态）与此前逐字相同。"""
     row = entry.summary.header_row
     region = entry.summary.region
     if (
@@ -4243,6 +4256,10 @@ def _reader_expr(
         return _merged_reader_expr(merge)
     if is_xlsx:
         return _xlsx_reader_expr(entry, data, sheet)
+    return _filled(_text_table_expr(entry, data, prefix, raw), entry.summary, prefix)
+
+
+def _text_table_expr(entry, data: str, prefix: str, raw: str | None) -> str:
     s = entry.summary
     delim = s.delimiter or ("\t" if entry.path.lower().endswith((".tsv", ".tab")) else ",")
     args = [repr(delim)] + ([repr(s.header_row)] if s.header_row is not None else [])
