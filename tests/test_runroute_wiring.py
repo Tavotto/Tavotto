@@ -46,6 +46,13 @@ from test_preparation_session import (  # noqa: F401
 
 
 @pytest.fixture(autouse=True)
+def _without_the_overlay(monkeypatch):
+    """这份文件看护的是「路由选了 native 之后怎么接线」。覆盖层默认开着时 R1 不再直达 native（ADR 0239 D1），所以用运维开关回到
+    直达仍发生的那一档；默认档见文末 `test_with_the_overlay_*`。"""
+    monkeypatch.setenv("TAVOTTO_SAFE_OVERLAY", "0")
+
+
+@pytest.fixture(autouse=True)
 def _desktop_window(request, client, _restore_auth_config):
     """默认：桌面窗口发起（cookie 兑换自启动 nonce）。非桌面来源的反例用例用 `no_desktop` 标记自己建来源。"""
     if "nondesktop" in request.node.name:
@@ -625,3 +632,45 @@ def test_a_script_rewritten_after_the_route_was_read_is_not_routed_native(
     monkeypatch.setattr(runroute, "decide", rewrite_after_analysis)
     route = _route(_report(client))
     assert route["execution"] == "safe" and route["declined"] == "script_changed", route
+
+
+def test_with_the_overlay_a_savefig_readback_is_routed_safe(
+    client, tmp_path, fake_pool, native, sessions, monkeypatch
+):
+    """默认档：safe 读得回自己存的图，R1 只作证据，不再送去 native（那里一结束图就不能再编辑）。"""
+    monkeypatch.delenv("TAVOTTO_SAFE_OVERLAY")
+    _setup(client, tmp_path, READBACK)
+    report = _report(client)
+    route = _route(report)
+    assert (route["execution"], route["confidence"], route["rules"]) == ("safe", "medium", ["R1"])
+    final = _run(client, report)
+    assert [h["profile"] for h in final["attempt_history"]] == ["safe"] and native["calls"] == []
+
+
+def test_a_readback_the_worker_would_not_recognise_still_goes_native(
+    client, tmp_path, fake_pool, native, sessions, monkeypatch
+):
+    """路由与 worker 用同一份判据：worker 不会为它写副本的脚本，不许因为「覆盖层开着」就留在 safe。"""
+    monkeypatch.delenv("TAVOTTO_SAFE_OVERLAY")
+    _setup(client, tmp_path, READBACK)
+    assert _route(_report(client))["execution"] == "safe"
+    monkeypatch.setattr(preparation.figcapture, "saved_file_readers", lambda source: set())
+    assert _route(_report(client))["execution"] == "native"
+
+
+@pytest.mark.parametrize("revision, reused", [(None, False), (launchctx.SAFE_REVISION, True)])
+def test_a_native_record_from_an_older_safe_is_retried_in_safe(
+    client, tmp_path, fake_pool, native, sessions, monkeypatch, revision, reused
+):
+    """升级前退到 native 的脚本不会被旧记录一直留在 native：safe 学会新东西后先再试一次。"""
+    root = _setup(client, tmp_path, READBACK)
+    fake_pool["error"] = BLOCKED
+    _run(client, _report(client))
+    record = runconfig.launch_record(root, "fig.py")
+    record = {**record, "source": {**record["source"], "basis_observed": True}}
+    record.pop("safe_revision")
+    if revision is not None:
+        record["safe_revision"] = revision
+    runconfig.set_launch_record(root, "fig.py", record)
+    monkeypatch.delenv("TAVOTTO_SAFE_OVERLAY")
+    assert (_route(_report(client))["execution"] == "native") is reused
