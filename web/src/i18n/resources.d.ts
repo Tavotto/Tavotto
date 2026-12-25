@@ -6295,6 +6295,8 @@ export default interface Resources {
       "noPythonAfter": "（或 Anaconda），再回到这里。",
       "noPythonBefore": "这台机器上没找到可用的 Python。请先安装",
       "noPythonLink": "Python 3.10 以上",
+      "notSaved": "{{file}} 未能保存到项目",
+      "notSavedMany": "{{file}} 等 {{n}} 个文件未能保存到项目",
       "oneClickChecking": "正在检查这台电脑…",
       "oneClickRepair": "一键修复",
       "oneClickSentence": "这个脚本缺少 {{packages}}，可一键安装。",

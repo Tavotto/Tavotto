@@ -73,6 +73,22 @@ export function noticeKeptAside(owner: string, kept: readonly KeptAside[] | null
   deps.ui.setStatus(msg(rows.length === 1 ? 'engine.keptAside' : 'engine.keptAsideMany', values, 'errors'), 'info', { owner, sticky: true })
 }
 
+export const failedWriteOwner = (pj: string | null | undefined, key: string) => `${LOCKED_WRITE_OWNER_PREFIX}failed:${pj ?? ''}:${key}`
+
+/** 别的原因没能存进项目的结果（磁盘满、建不出文件夹……） */
+export function noticeFailedWrites(owner: string, failed: readonly string[] | null | undefined, deps: LockedWriteNoticeDeps): void {
+  const files = (failed ?? []).filter((x) => typeof x === 'string' && x)
+  if (files.length === 0) {
+    if (noticed.delete(owner)) deps.ui.clearStatusOwnedBy(owner)
+    return
+  }
+  const signature = files.join('\n')
+  if (noticed.get(owner) === signature) return
+  noticed.set(owner, signature)
+  const values = { file: shortName(files[0]), n: files.length }
+  deps.ui.setStatus(msg(files.length === 1 ? 'engine.notSaved' : 'engine.notSavedMany', values, 'errors'), 'info', { owner, sticky: true })
+}
+
 /** 忘掉「提醒过」的记账（换项目时提示被撤掉了，切回来要能再说一次；测试也用它） */
 export function resetLockedWriteNotices(): void {
   noticed.clear()

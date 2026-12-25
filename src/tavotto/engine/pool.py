@@ -1720,6 +1720,11 @@ def kept_aside_of_build(worker) -> list[dict] | None:
     return list(getattr(worker, "last_build_kept_aside", None) or []) or None
 
 
+def failed_writes_of_build(worker) -> list[str] | None:
+    """上一次 build 里没能存进项目的结果（盘满、建不出文件夹、换成了链接……），项目相对路径；没有 → None。只给本机界面。"""
+    return list(getattr(worker, "last_build_failed_writes", None) or []) or None
+
+
 def workdir_hint_of_build(worker, *, captured: bool = True) -> dict | None:
     """build 成功之后的引导：脚本在沙盒里 glob 回空却没报错（`ax.plot([])` 画出一条空线），脚本目录里同一个模式
     有文件 → 同形的 `workdir_hint`（`source = "runtime"`）。出图结果、状态码都不改（#1254）。
@@ -3809,16 +3814,14 @@ def settle_replica(worker, *, completed: bool, final: bool = True) -> None:
         *(getattr(worker, "last_build_kept_aside", None) or []),
         *({"file": file, "saved_as": side} for file, side in report.kept_aside),
     ]
-    if report.locked:
-        worker.last_build_locked_writes = [
-            *(getattr(worker, "last_build_locked_writes", None) or []),
-            *report.locked,
-        ]
-    if report.failed:
-        worker.last_build_failed_writes = [
-            *(getattr(worker, "last_build_failed_writes", None) or []),
-            *report.failed,
-        ]
+    # 第二次又没放成的不重复计数；第二次放成了的不再说没存进去
+    for name, rows in (
+        ("last_build_locked_writes", report.locked),
+        ("last_build_failed_writes", report.failed),
+    ):
+        before = getattr(worker, name, None) or []
+        merged = dict.fromkeys([*before, *rows])
+        setattr(worker, name, [f for f in merged if f not in report.written] or None)
 
 
 def release_replica(worker) -> None:

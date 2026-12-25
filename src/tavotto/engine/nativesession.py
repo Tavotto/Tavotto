@@ -439,6 +439,7 @@ class NativeSession:
         self.write_roots = None
         self.last_build_kept_aside: list[dict] | None = None
         self.last_build_locked_writes: list[str] | None = None
+        self.last_build_failed_writes: list[str] | None = None
         #: 桌面拥有的会话的**不可变启动身份**（`execspec.ExecutionSpec`，owner=desktop）。含 argv / env 原文，
         #: 所以是私有的：不进 `public_state()` / `diagnostics()`，回执只取它的公开投影。终端拥有的为 None。
         self.spec = None

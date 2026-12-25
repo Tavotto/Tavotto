@@ -833,3 +833,61 @@ def test_a_folder_the_user_turned_into_a_link_is_not_written_through(proj, tmp_p
 
     _, report = run(proj, lambda r: put(r, "res/n.csv", "S"), user)
     assert not list(outside.iterdir()) and report.failed == ["res/n.csv"]
+
+
+def test_results_that_did_not_reach_the_project_are_reported_once(proj, monkeypatch):
+    """直接运行的会话放回两次：第二次又没放成的不重复计数，第二次放成了的不再提醒。"""
+    monkeypatch.setenv(pr.ENV_SWITCH, "1")
+    put(proj, "plot.py", "x = 1")
+    w = _session(proj)
+    pool._open_replica(w)
+    reports = iter(
+        [rp.Report(failed=["a.csv", "b.csv"]), rp.Report(failed=["a.csv"], written=["b.csv"])]
+    )
+    monkeypatch.setattr(pool.replicaputback, "put_back", lambda *a, **kw: next(reports))
+    pool.settle_replica(w, completed=True, final=False)
+    assert pool.failed_writes_of_build(w) == ["a.csv", "b.csv"]
+    pool.settle_replica(w, completed=True)
+    assert pool.failed_writes_of_build(w) == ["a.csv"] and pool.locked_writes_of_build(w) is None
+    pool._begin_settling(w)
+    assert pool.failed_writes_of_build(w) is None
+
+
+def test_folder_and_file_renamed_by_case_together(proj):
+    put(proj, "Res/A.csv", "1")
+    put(proj, "Res/B.csv", "2")
+
+    def script(root):
+        os.rename(root / "Res", root / "res")
+        os.rename(root / "res" / "A.csv", root / "res" / "a.csv")
+
+    run(proj, script, native=True)
+    names = _listing(proj)
+    assert names["res/a.csv"] == "1" and names["res/B.csv"] == "2"
+    assert "Res/A.csv" not in names and "Res/B.csv" not in names
+
+
+def test_two_files_swapping_names_and_case_both_survive(proj):
+    put(proj, "a.csv", "AA")
+    put(proj, "b.csv", "BB")
+
+    def script(root):
+        os.rename(root / "a.csv", root / "t")
+        os.rename(root / "b.csv", root / "A.csv")
+        os.rename(root / "t", root / "B.csv")
+
+    run(proj, script, native=True)
+    names = {n.casefold(): text for n, text in _listing(proj).items()}
+    assert names["a.csv"] == "BB" and names["b.csv"] == "AA"
+
+
+def test_a_folder_replaced_by_a_file_keeps_what_the_user_added(proj):
+    put(proj, "out/a.csv", "1")
+
+    def script(root):
+        shutil.rmtree(root / "out")
+        put(root, "out", "S")
+
+    _, report = run(proj, script, lambda p: put(p, "out/user.csv", "U"), native=True)
+    assert got(proj, "out/user.csv") == "U"
+    assert "S" in _listing(proj).values() or report.failed == ["out"]

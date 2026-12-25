@@ -1,0 +1,116 @@
+"""安全运行途中 Tavotto 被强杀、脚本还在写，再启动：正在用的副本不能被清掉，算出来的结果不能丢（ADR 0255）。"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+import tavotto
+from tavotto.engine import procalive, projectreplica as pr, workerd_client
+from test_worker_overlay import WORKER_PY, needs_worker
+
+HOST = """
+import sys
+from pathlib import Path
+from tavotto.engine import pool
+plane, proj, script = sys.argv[1:]
+w = getattr(pool, plane)(script, proj, "__main__", base_dir=Path(proj).parent / Path(script).stem)
+w.ensure_built()
+w.shutdown()
+pool.shutdown_all(wait=True)
+"""
+LONG = """
+import time
+from pathlib import Path
+import matplotlib.pyplot as plt
+HERE = Path(__file__).resolve().parent
+def write(name, text):
+    with open(HERE / name, "w") as f:
+        f.write(text)
+write("before.csv", "before")
+write("old.csv", "script")
+write("started.csv", "1")
+while not (HERE / "go").exists():
+    time.sleep(0.05)
+write("after.csv", "after")
+plt.plot([1, 2])
+"""
+
+
+def _wait(check, what, seconds=90):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if value := check():
+            return value
+        time.sleep(0.05)
+    pytest.fail(f"等不到：{what}")
+
+
+@needs_worker
+@pytest.mark.parametrize("plane", ["EngineWorker", "WorkerdWorker"])
+def test_a_crash_while_the_script_is_still_writing_loses_nothing(tmp_path, plane):
+    if plane == "WorkerdWorker" and not workerd_client.find_workerd():
+        pytest.skip("没有 workerd 可执行文件")
+    proj, data = tmp_path / "proj", tmp_path / "data"
+    proj.mkdir()
+    (proj / "old.csv").write_text("original", encoding="utf-8")
+    (proj / "long.py").write_text(LONG, encoding="utf-8")
+    (proj / "other.py").write_text(
+        "import matplotlib.pyplot as plt\nplt.plot([1])\n", encoding="utf-8"
+    )
+    env = {
+        **os.environ,
+        "TAVOTTO_DATA_DIR": str(data),
+        pr.ENV_SWITCH: "1",
+        "TAVOTTO_WORKER_PYTHON": str(WORKER_PY),
+        "PYTHONPATH": str(Path(tavotto.__file__).parents[1]),
+    }
+    if plane == "EngineWorker":
+        env["TAVOTTO_WORKERD"] = "0"
+
+    def launch(script):
+        with open(tmp_path / f"{Path(script).stem}.log", "ab") as log:
+            return subprocess.Popen(
+                [sys.executable, "-c", HOST, plane, str(proj), script],
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=log,
+            )
+
+    def launch_again():
+        assert launch("other.py").wait(120) == 0, (tmp_path / "other.log").read_text("utf-8")
+
+    host = launch("long.py")
+    child = None
+    try:
+        started = _wait(lambda: list(data.glob(f"*/{host.pid}-*/*/started.csv")), "脚本开始写")[0]
+        copy, holder = started.parent, started.parents[1]
+        child = int(_wait(lambda: (holder / pr.CHILD_FILE).read_text("ascii"), "进程号"))
+        host.kill()
+        host.wait(30)
+        time.sleep(1)  # 控制面若会跟着收掉脚本，给它时间
+        survived = procalive.pid_alive(child) is not False
+        print(f"{plane}: 强杀之后脚本{'还在跑' if survived else '已随之结束'}")
+
+        launch_again()
+        if survived:
+            assert copy.is_dir(), "脚本还在写，副本被清掉了"
+            (copy / "go").write_text("1", encoding="utf-8")
+            _wait(lambda: (copy / "after.csv").exists(), "脚本接着写完")
+            _wait(lambda: procalive.pid_alive(child) is False, "脚本进程结束")
+            launch_again()
+            assert (proj / "after.csv").read_text("utf-8") == "after"
+        assert (proj / "before.csv").read_text("utf-8") == "before"
+        assert (proj / "old.csv").read_text("utf-8") == "original"  # 没跑完的不改写已有文件
+        assert not holder.exists()
+    finally:
+        if host.poll() is None:
+            host.kill()
+        for go in data.glob("*/*/*/started.csv"):
+            (go.parent / "go").write_text("1", encoding="utf-8")
