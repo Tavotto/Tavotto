@@ -890,7 +890,7 @@
     "workdirOptionFoundNone": "Keine der vom Skript gelesenen Dateien ist hier vorhanden",
     "workdirOptionHint_project": "Relative Pfade werden vom Ordner des Skripts aus aufgelöst.",
     "workdirOptionHint_project_root": "Relative Pfade (wie data/x.csv) werden vom Projektstammordner aus aufgelöst.",
-    "workdirOptionHint_sandbox": "Ausführung in der Sandbox: Mit open gelesene Daten werden ersatzweise im Skriptordner gesucht (Prüfungen wie exists oder glob jedoch nicht), und geschriebene Dateien wirken sich nie auf das Projekt aus.",
+    "workdirOptionHint_sandbox": "Relative Pfade werden vom Ordner des Skripts aus aufgelöst. Geschriebene Dateien werden nicht im Projekt gespeichert.",
     "workdirRecommended": "Empfohlen",
     "workdirRootConfirmBody": "Das Skript wird im Projektstammordner ausgeführt und findet Daten über relative Pfade von dort aus. Dateien, die es über relative Pfade schreibt, landen im Projektordner und überschreiben gleichnamige Dateien. Aufrufe von savefig im Skript erzeugen keine Bilddateien; das Löschen, Umbenennen und Verschieben von Dateien im Projekt wird blockiert. Gilt nur für dieses Projekt.",
     "workdirRootConfirmOk": "Im Projektstammordner ausführen",

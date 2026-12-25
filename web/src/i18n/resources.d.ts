@@ -6606,7 +6606,7 @@ export default interface Resources {
       "workdirOptionFoundNone": "这个目录下找不到脚本读的文件",
       "workdirOptionHint_project": "相对路径从脚本所在的目录找。",
       "workdirOptionHint_project_root": "相对路径（如 data/x.csv）从项目根目录找。",
-      "workdirOptionHint_sandbox": "在沙盒里运行：用 open 读相对路径的数据时回退到脚本目录（exists、glob 之类的检查不回退），写出的文件不会碰项目。",
+      "workdirOptionHint_sandbox": "相对路径从脚本所在的目录找，写出的文件不会保存到项目。",
       "workdirOption_project": "脚本所在目录",
       "workdirOption_project_root": "项目根目录",
       "workdirOption_sandbox": "继续在沙盒里运行",

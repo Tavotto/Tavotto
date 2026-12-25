@@ -893,7 +893,7 @@
     "workdirOptionFoundNone": "Nenhum dos arquivos que o script lê foi encontrado aqui",
     "workdirOptionHint_project": "Os caminhos relativos partem da pasta do próprio script.",
     "workdirOptionHint_project_root": "Os caminhos relativos (como data/x.csv) partem da pasta raiz do projeto.",
-    "workdirOptionHint_sandbox": "Executa no sandbox: dados lidos com open recorrem à pasta do script (verificações como exists ou glob, não), e os arquivos gravados nunca afetam o projeto.",
+    "workdirOptionHint_sandbox": "Os caminhos relativos partem da pasta do próprio script. Os arquivos gravados não são salvos no projeto.",
     "workdirRecommended": "Recomendado",
     "workdirRootConfirmBody": "O script é executado na pasta raiz do projeto e encontra os dados por caminho relativo a partir dela; os arquivos que ele grava por caminho relativo vão para a pasta do projeto e substituem arquivos com o mesmo nome. As chamadas a savefig no script não gravam arquivos de imagem; a exclusão, renomeação e movimentação de arquivos dentro do projeto são bloqueadas. Vale somente para este projeto.",
     "workdirRootConfirmOk": "Executar na pasta raiz do projeto",

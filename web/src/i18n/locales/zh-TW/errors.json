@@ -887,7 +887,7 @@
     "workdirOptionFoundNone": "此處找不到指令碼讀取的任何檔案",
     "workdirOptionHint_project": "相對路徑會從指令碼所在的資料夾解析。",
     "workdirOptionHint_project_root": "相對路徑（例如 data/x.csv）會從專案根目錄解析。",
-    "workdirOptionHint_sandbox": "在沙箱中執行：以 open 讀取資料時，會改從指令碼所在資料夾讀取（exists、glob 等檢查則不會），且寫出的檔案絕不會影響專案。",
+    "workdirOptionHint_sandbox": "相對路徑會從指令碼所在的資料夾解析，寫出的檔案不會儲存到專案。",
     "workdirRecommended": "建議",
     "workdirRootConfirmBody": "指令碼會在專案根目錄中執行，並從該處以相對路徑尋找資料；它以相對路徑寫出的檔案會存入專案資料夾，並覆蓋同名檔案。指令碼中的 savefig 不會寫出影像檔；專案內的檔案無法刪除、重新命名或搬移。此設定僅適用於此專案。",
     "workdirRootConfirmOk": "在專案根目錄中執行",

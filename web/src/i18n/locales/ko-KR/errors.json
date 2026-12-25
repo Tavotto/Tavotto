@@ -887,7 +887,7 @@
     "workdirOptionFoundNone": "이 위치에서 스크립트가 읽는 파일을 하나도 찾을 수 없음",
     "workdirOptionHint_project": "상대 경로를 스크립트 폴더 기준으로 찾습니다.",
     "workdirOptionHint_project_root": "상대 경로(예: data/x.csv)를 프로젝트 루트 기준으로 찾습니다.",
-    "workdirOptionHint_sandbox": "샌드박스에서 실행합니다. open으로 읽는 데이터는 스크립트 폴더를 대신 사용하며(exists나 glob 같은 확인은 해당되지 않음), 기록하는 파일은 프로젝트에 영향을 주지 않습니다.",
+    "workdirOptionHint_sandbox": "상대 경로를 스크립트 폴더 기준으로 찾습니다. 기록하는 파일은 프로젝트에 저장되지 않습니다.",
     "workdirRecommended": "권장",
     "workdirRootConfirmBody": "스크립트가 프로젝트 루트에서 실행되어 그 위치를 기준으로 상대 경로의 데이터를 찾습니다. 상대 경로로 기록하는 파일은 프로젝트 폴더에 저장되며 같은 이름의 파일을 덮어씁니다. 스크립트의 savefig 호출은 이미지 파일을 기록하지 않으며, 프로젝트 안의 파일을 삭제, 이름 변경, 이동하는 작업은 차단됩니다. 이 프로젝트에만 적용됩니다.",
     "workdirRootConfirmOk": "프로젝트 루트에서 실행",

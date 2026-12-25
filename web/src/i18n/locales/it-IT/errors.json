@@ -893,7 +893,7 @@
     "workdirOptionFoundNone": "Nessuno dei file letti dallo script si trova qui",
     "workdirOptionHint_project": "I percorsi relativi partono dalla cartella dello script.",
     "workdirOptionHint_project_root": "I percorsi relativi (come data/x.csv) partono dalla cartella principale del progetto.",
-    "workdirOptionHint_sandbox": "Esecuzione nella sandbox: i dati letti con open vengono cercati anche nella cartella dello script (i controlli come exists o glob no) e i file scritti non toccano mai il progetto.",
+    "workdirOptionHint_sandbox": "I percorsi relativi partono dalla cartella dello script. I file scritti non vengono salvati nel progetto.",
     "workdirRecommended": "Consigliata",
     "workdirRootConfirmBody": "Lo script viene eseguito nella cartella principale del progetto e da lì trova i dati tramite percorsi relativi; i file che scrive con percorsi relativi finiscono nella cartella del progetto e sovrascrivono i file con lo stesso nome. Le chiamate a savefig nello script non scrivono file di immagine; l’eliminazione, la ridenominazione e lo spostamento dei file del progetto vengono bloccati. Vale solo per questo progetto.",
     "workdirRootConfirmOk": "Esegui nella cartella principale",

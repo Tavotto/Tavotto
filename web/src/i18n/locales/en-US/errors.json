@@ -938,7 +938,7 @@
     "workdirOptionFoundNone": "None of the files the script reads are found here",
     "workdirOptionHint_project": "Relative paths resolve from the script’s own directory.",
     "workdirOptionHint_project_root": "Relative paths (like data/x.csv) resolve from the project root.",
-    "workdirOptionHint_sandbox": "Runs in the sandbox: data read with open falls back to the script’s directory (checks like exists or glob do not), and files it writes never touch the project.",
+    "workdirOptionHint_sandbox": "Relative paths resolve from the script’s own directory. Files it writes aren’t saved to the project.",
     "workdirRecommended": "Recommended",
     "workdirRootConfirmBody": "The script runs in the project root and finds data by relative path from there; files it writes by relative path land in the project directory and overwrite same-name files. Calls to savefig in the script do not write image files; deleting, renaming and moving files inside the project are blocked. Applies to this project only.",
     "workdirRootConfirmOk": "Run in the project root",
