@@ -14,6 +14,9 @@ from test_execution_fallback_e2e import ENV, SESSIONS, _run, _settled
 pytestmark = nativekit.needs_user_python
 sidecar_app = fa.sidecar_app
 
+#: 覆盖层默认开着时 savefig 之后的 `os.stat` 已经答得对（ADR 0239 D1）：看护回退入口要用关掉的那一档
+NO_OVERLAY = {**ENV, "TAVOTTO_SAFE_OVERLAY": "0"}
+
 LIBRARY = """\
 import os
 
@@ -51,7 +54,7 @@ def test_blocked_function_entry_falls_back_to_native_that_calls_the_same_functio
     proj = tmp_path / "proj"
     proj.mkdir()
     (proj / "climate.py").write_text(LIBRARY, encoding="utf-8")
-    with sidecar_app(proj, tmp_path / "work", env_overrides=ENV) as app:
+    with sidecar_app(proj, tmp_path / "work", env_overrides=NO_OVERLAY) as app:
         first = _session(app, "climate.py")
         final = _settled(app, _run(app, first))
         profiles = [h["profile"] for h in final["attempt_history"]]
@@ -70,7 +73,7 @@ def test_a_two_line_launcher_runs_the_library_function(tmp_path):
     (proj / "run_geo.py").write_text(
         "from climate import geography\ngeography()\n", encoding="utf-8"
     )
-    with sidecar_app(proj, tmp_path / "work", env_overrides=ENV) as app:
+    with sidecar_app(proj, tmp_path / "work", env_overrides=NO_OVERLAY) as app:
         final = _settled(app, _run(app, _session(app, "run_geo.py")))
         assert final["phase"] == "completed", final
         assert final["facts"]["figure_captured"] is True

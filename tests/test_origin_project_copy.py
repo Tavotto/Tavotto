@@ -1052,6 +1052,7 @@ def test_depth_intervals_preview_before_save_and_preserve_the_sibling_page(proje
     assert archive.read_bytes() == raw
 
 
+@pytest.mark.usefixtures("point_density_reader")
 def test_cyclic_tick_pens_follow_each_edge_until_explicitly_coloured(project):
     client, _ = project
     raw = (FIXTURES / "TerDensity.opju").read_bytes()
@@ -1106,6 +1107,7 @@ def test_cyclic_tick_pens_follow_each_edge_until_explicitly_coloured(project):
     assert explicit == [ticks[1]]
 
 
+@pytest.mark.usefixtures("point_density_reader")
 def test_archived_cyclic_directions_keep_their_geometry_and_labels(project, monkeypatch):
 
     client, _ = project

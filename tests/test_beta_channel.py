@@ -195,6 +195,25 @@ def test_license_store_is_the_stable_one_on_both_channels(home, monkeypatch):
     assert lic.sign_body({"op": "activate", "ts": 1})["device_pub"] == first
 
 
+def test_directory_created_by_the_other_app_mid_check_is_still_used(home, monkeypatch):
+    """另一个应用在判断的中途建好了 `license/`：仍要用它，不能当成被同名文件占着而另开 `pro-license/`。"""
+    legacy = config.data_dir(channel="stable") / lic.DIR_NAME
+    assert not legacy.exists()
+    real, seen = os.stat, []
+
+    def stat(path, *args, **kwargs):
+        try:
+            return real(path, *args, **kwargs)
+        finally:
+            if not seen and str(path) == str(legacy):
+                seen.append(path)
+                os.makedirs(legacy)
+
+    monkeypatch.setattr(os, "stat", stat)
+    assert lic._store_dir() == legacy
+    assert seen, "没有走到判断"
+
+
 def _first_use(env: dict, barrier, out) -> None:
     os.environ.update(env)
     from tavotto.engine import license as child_lic

@@ -368,7 +368,8 @@ def linked_symbols(raw, curves, *, scatter_groups=False, layout=None, detailed=T
     ):
         raise OriginFormatError(
             "Unsupported Origin line and symbol colour binding: symbol colours set apart "
-            "from the line colours cannot be restored yet"
+            "from the line colours cannot be restored yet",
+            code="origin_symbol_colour_binding",
         )
     return _sequential_slots(raw, curves, ((0,), (0, 3)), solid_symbols=True)
 

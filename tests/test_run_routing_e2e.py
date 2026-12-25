@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import time
 
+import pytest
+
 from support import foundation_app as fa, nativekit
 from tavotto.engine import execpolicy
 from test_execution_fallback_e2e import (
@@ -56,6 +58,9 @@ FIG = """
 fig, ax = plt.subplots(figsize=(3, 2))
 ax.plot([0, 1], [0, 1])
 """
+
+#: 看护「回退 / 直达 native」的用例跑在覆盖层关掉的那一档：默认档里这些脚本在 safe 里就一次成功（ADR 0239 D1），走不到 native
+NO_OVERLAY = {**ENV, "TAVOTTO_SAFE_OVERLAY": "0"}
 
 PLAIN = COUNT + HEAD + FIG + 'fig.savefig(here / "plain.png")\n'
 READBACK = COUNT + HEAD + FIG + 'fig.savefig("stage.png")\nImage.open("stage.png").load()\n'
@@ -137,7 +142,7 @@ def test_an_ordinary_plot_runs_once_in_safe(tmp_path):
 
 def test_savefig_then_image_open_goes_straight_to_native_and_executes_once(tmp_path):
     proj, log = _project(tmp_path, READBACK)
-    with sidecar_app(proj, tmp_path / "work", env_overrides=ENV) as app:
+    with sidecar_app(proj, tmp_path / "work", env_overrides=NO_OVERLAY) as app:
         first = _create(app)
         route = first["plan"]["route"]
         assert (route["execution"], route["reason"], route["confidence"]) == (
@@ -155,6 +160,23 @@ def test_savefig_then_image_open_goes_straight_to_native_and_executes_once(tmp_p
         assert (proj / "stage.png").is_file(), "native 里 savefig 真落了盘（读回读得到）"
         live = [s for s in _native_sessions(app, proj) if s["state"] not in ("ended", "failed")]
         assert len(live) == 1 and live[0]["owner"] == "desktop"
+
+
+@pytest.mark.parametrize("body", [READBACK, DYNAMIC], ids=["literal", "dynamic"])
+def test_reading_back_a_saved_figure_succeeds_once_in_safe_and_stays_editable(tmp_path, body):
+    """用户反馈的原形，默认档：safe 一次成功、没有 native 会话，项目里不多出中间图；上一次的成品也不被覆盖。"""
+    proj, log = _project(tmp_path, body)
+    (proj / "stage.png").write_bytes(b"previous")
+    with sidecar_app(proj, tmp_path / "work", env_overrides=ENV) as app:
+        first = _create(app)
+        assert first["plan"]["route"]["execution"] == "safe"
+        final = _settled(app, _run(app, first))
+        assert final["phase"] == "completed" and final["facts"]["figure_captured"] is True
+        time.sleep(2)
+        assert _runs(log) == 1
+        assert _history(final) == [("safe", "succeeded")]
+        assert _native_sessions(app, proj) == []
+        assert (proj / "stage.png").read_bytes() == b"previous"
 
 
 def test_tmp_write_replace_then_read_is_gated_to_safe_and_falls_back_to_native(tmp_path):
@@ -177,7 +199,7 @@ def test_tmp_write_replace_then_read_is_gated_to_safe_and_falls_back_to_native(t
 
 def test_a_dynamic_path_runs_safe_first_then_falls_back_to_native(tmp_path):
     proj, log = _project(tmp_path, DYNAMIC)
-    with sidecar_app(proj, tmp_path / "work", env_overrides=ENV) as app:
+    with sidecar_app(proj, tmp_path / "work", env_overrides=NO_OVERLAY) as app:
         first = _create(app)
         route = first["plan"]["route"]
         assert (route["execution"], route["confidence"]) == ("safe", "low")
@@ -195,7 +217,7 @@ def test_a_safe_only_project_never_goes_native(tmp_path, monkeypatch):
     monkeypatch.setenv("TAVOTTO_CONFIG_DIR", str(work / "config"))
     (work / "config").mkdir(parents=True)
     execpolicy.set_mode(proj, execpolicy.MODE_SAFE_ONLY)  # 与被测服务共用同一份项目设置
-    with sidecar_app(proj, work, env_overrides=ENV) as app:
+    with sidecar_app(proj, work, env_overrides=NO_OVERLAY) as app:
         first = _create(app)
         route = first["plan"]["route"]
         assert (route["execution"], route["reason"]) == ("safe", "user_explicit_profile")
@@ -221,7 +243,7 @@ def test_a_native_success_with_observed_inputs_is_reused_until_a_helper_or_data_
     proj, log = _project(tmp_path, DYNAMIC_INPUTS)
     (proj / "helper.py").write_text("SCALE = 1.0\n", encoding="utf-8")
     (proj / "data.csv").write_text("2\n", encoding="utf-8")
-    with sidecar_app(proj, tmp_path / "work", env_overrides=ENV) as app:
+    with sidecar_app(proj, tmp_path / "work", env_overrides=NO_OVERLAY) as app:
         first = _create(app)
         assert first["plan"]["route"]["execution"] == "safe"
         final = _settled(app, _run(app, first))
@@ -261,7 +283,7 @@ def test_a_native_success_settled_at_a_show_barrier_is_reusable_only_after_the_s
     """#1047：成功收口在 `plt.show()` 屏障上——脚本还没跑完，之后还可能再读，那时的观察不是全部输入，记录先不沿用；
     界面放行、脚本跑完停在结束屏障上，按计划号补齐依据（不需要再 build），之后重开才直达 native。"""
     proj, log = _project(tmp_path, DYNAMIC_SHOW)
-    with sidecar_app(proj, tmp_path / "work", env_overrides=ENV) as app:
+    with sidecar_app(proj, tmp_path / "work", env_overrides=NO_OVERLAY) as app:
         final = _settled(app, _run(app, _create(app)))
         assert _history(final) == [("safe", "blocked"), ("native", "succeeded")]
         (live,) = [s for s in _native_sessions(app, proj) if s["state"] not in ("ended", "failed")]
@@ -292,7 +314,7 @@ def test_a_native_success_settled_at_a_show_barrier_is_reusable_only_after_the_s
 def test_a_browser_mode_session_is_never_routed_to_native(tmp_path):
     """非桌面来源（这里：浏览器模式的服务，无桌面窗口 cookie）不能被路由到 native：授权边界与回退一致。"""
     proj, log = _project(tmp_path, READBACK)
-    with fa.running_app(proj, tmp_path / "work", env_overrides=ENV) as app:
+    with fa.running_app(proj, tmp_path / "work", env_overrides=NO_OVERLAY) as app:
         final = _settled(app, _run(app, _create(app)))
         time.sleep(2)
         assert _runs(log) == 1
