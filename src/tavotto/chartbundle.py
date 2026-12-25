@@ -448,9 +448,10 @@ def _list_bars_one_by_one(root: ET.Element, series: str, members: list[str]) -> 
         return
     try:
         targets = json.loads(raw)
-        for fields in targets.values():
+        for owner, fields in targets.items():
             for listed in fields.values():
-                if series in listed:
+                # 系列自己那一项只列系列本身
+                if owner != series and series in listed:
                     at = listed.index(series)
                     listed[at:at] = [
                         gid
