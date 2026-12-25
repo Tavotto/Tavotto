@@ -6,7 +6,11 @@ from pathlib import Path
 
 import pytest
 
+from support.origin_http import post_origin_copy, read_origin_copy
 from tavotto.engine import originaxisstyle, originchart
+from test_chart_native_api import _render, project as _native_project
+
+project = _native_project
 
 FIXTURES = Path(__file__).parent / "fixtures/origin/originlab"
 
