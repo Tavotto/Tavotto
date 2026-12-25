@@ -118,21 +118,23 @@ def removed_heading_sizes(fields, defaults, requested):
 
 
 def pinned_legend_overrides(overrides, manifest):
-    """The edits with a named legend corner replaced by the point it is drawn at.
+    """The edits with each named legend corner replaced by the point it is drawn at.
 
     None when there is no named corner to replace. An outside anchor keeps its
     own meaning and is left to the ordinary refusal.
     """
-    gid = "axes_0.legend"
-    props = {p["prop"] for p in overrides if p["gid"] == gid}
-    if "loc" not in props or "loc_anchor" in props:
+    named = {p["gid"] for p in overrides if p["prop"] == "loc" and p["gid"].endswith(".legend")}
+    named -= {p["gid"] for p in overrides if p["prop"] == "loc_anchor"}
+    points = []
+    for element in manifest.get("elements", ()):
+        if element["gid"] in named:
+            x, y, _, height = element["bbox"]
+            points.append(make_patch(element["gid"], "loc_frac", [x, y + height]))
+    if not points:
         return None
-    element = next((e for e in manifest.get("elements", ()) if e["gid"] == gid), None)
-    if element is None:
-        return None
-    x, y, _, height = element["bbox"]
-    kept = [p for p in overrides if p["gid"] != gid or p["prop"] not in ("loc", "loc_frac")]
-    return [*kept, make_patch(gid, "loc_frac", [x, y + height])]
+    pinned = {p["gid"] for p in points}
+    kept = [p for p in overrides if p["gid"] not in pinned or p["prop"] not in ("loc", "loc_frac")]
+    return [*kept, *points]
 
 
 def dormant_minor_overrides(overrides, defaults):
