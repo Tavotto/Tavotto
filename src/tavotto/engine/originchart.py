@@ -335,10 +335,12 @@ def _title_offsets(
         or header[40] & ~16 not in (2, 34)
         or (
             not exchanged
-            and header[113] != (40 if right else 8)
+            # 0x01 与 0x40 两位不决定标题挂在哪条轴上；0x20 才区分左右。
+            and header[113] & ~0x41 != (40 if right else 8)
             and not (ordinal and header[113] == 41)
         )
-        or (bottom and any(header[11:17]))
+        # 15、16 两个字节不是偏移量（左侧标题带着它们照样按计数摆），下方标题不因它们放弃。
+        or (bottom and any(header[11:15]))
         or style[102:103] != b"\x80"
     ):
         return None
@@ -1012,6 +1014,7 @@ def _axis_format(
     stored_frames=None,
     layer_scale=1,
     text_scale=1,
+    label_shifts=None,
 ):
     blocks = opju.axis_format_frames(b, start, end, stored_frames)
     if not blocks:
@@ -1085,6 +1088,11 @@ def _axis_format(
             else:
                 remember(gid, prop, label_record, offset, encoding)
 
+        # 第 55、56 字节是刻度文字的水平、垂直偏移（有符号，右、上为正），
+        # 每格为字号的 5%（Origin 里的百分数除以 5）。
+        shift = struct.unpack_from("<2b", label, 55)
+        if label_shifts is not None and any(shift):
+            label_shifts[axis] = [step / 20 for step in shift]
         label_field("rotation", 19, "angle")
         scale = cell_axes.get("layer_scale", 1) if cell_axes else layer_scale
         label_field("fontsize", *originaxisstyle.point_field(21, text_scale, "integer_points"))
@@ -2767,6 +2775,7 @@ def _read_layer(
         "layer_scale", column_text_scale if column_text_scale != 1 else axis_scale
     )
     radar_rulers = radar and reader.native_angular_rim
+    label_shifts: dict = {}
     formats = (
         {}
         if ternary or spatial
@@ -2780,6 +2789,7 @@ def _read_layer(
             cell_axes,
             axis_frames,
             diagnostics,
+            label_shifts=label_shifts,
             exchange=exchange_axes,
             far_label_axes=("x",)
             if grouped_bars or horizontal_distributions or radar_rulers
@@ -2793,6 +2803,8 @@ def _read_layer(
             stored_frames=depth_frames[0] + depth_frames[1] if depth_frames else None,
         )
     )
+    if label_shifts and not polar:
+        ax["tick_label_shift"] = label_shifts
     if right_y and "y" in formats:
         _, near, far, _, _, _, sides, *_ = formats["y"]
         # The visible tick row owns the side. If the user hid both label
@@ -3566,9 +3578,15 @@ def _read_layer(
                     and not any(offset[1])
                 ):
                     ax.setdefault("xlabel_tick_clearance", dict(_XTITLE_ARMS))
+            # 左边那条纵轴的标题有时是名为 YR 的对象，按页面矩形认。
+            swapped = (
+                label == "YR"
+                and not right_y
+                and _opposite_title_on_primary_edge("YR", box, layer_box)
+            )
             if (
                 reader.native_ylabel_layout
-                and (label == "YL" or (right_y and label == "YR"))
+                and (label == "YL" or swapped or (right_y and label == "YR"))
                 and not (grouped or exchange_axes)
             ):
                 position = _title_offsets(
@@ -3577,7 +3595,7 @@ def _read_layer(
                     span,
                     box,
                     unit,
-                    right=bool(right_y),
+                    right=bool(right_y) or swapped,
                     ordinal=worksheet_titles and sample_titles and not right_y,
                 )
                 if position:

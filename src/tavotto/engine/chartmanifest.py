@@ -470,7 +470,11 @@ def scale_tick_marks(geometries):
         for ticks in (axis.majorTicks, axis.minorTicks):
             for tick in ticks:
                 for line in (tick.tick1line, tick.tick2line):
-                    line.set_marker(MarkerStyle(line.get_marker()).scaled(scale))
+                    marker = MarkerStyle(line.get_marker()).scaled(scale)
+                    # get_marker 只给回符号名，旋转坐标轴的刻度线要重新转到边的法线上。
+                    if turn := getattr(axis.axes, "frame_rotation", 0):
+                        marker = marker.rotated(rad=turn)
+                    line.set_marker(marker)
 
 
 def font_box(text):
@@ -672,6 +676,40 @@ def _anchor_source_ticks(axis, clearance):
             label.set(ha=align, va="baseline")
             shift = ScaledTranslation(x / 72, y / 72, ax.figure.dpi_scale_trans)
             label.set_transform(spine + shift)
+    if shift := clearance.get("shift_em"):
+        _shift_tick_labels(axis, shift)
+
+
+def _shift_tick_labels(axis, shift):
+    """来源页面单独挪过刻度文字；量按字号走，斜排的文字一样挪。
+
+    重复执行结果不变：记下挪之前的变换，别处没有重设过就仍从它算起。
+    """
+    from matplotlib.transforms import ScaledTranslation
+
+    axis.get_majorticklabels()
+    axis.get_minorticklabels()
+    ticks = [*axis.get_major_ticks(), *axis.get_minor_ticks()]
+    for tick in ticks:
+        for label in (tick.label1, tick.label2):
+            current = label.get_transform()
+            base, shifted = getattr(label, "_tavotto_unshifted", (None, None))
+            if current is not shifted:
+                base = current
+            right, up = (step * label.get_fontsize() / 72 for step in shift)
+            moved = base + ScaledTranslation(right, up, axis.axes.figure.dpi_scale_trans)
+            label.set_transform(moved)
+            label._tavotto_unshifted = (base, moved)
+    # 自动摆放的轴标题会跟着刻度文字走；来源页面的标题位置是另存的，抵掉这一段。
+    if ticks:
+        far = axis.get_label_position() in ("right", "top")
+        step = shift[0 if axis.axis_name == "y" else 1] * ticks[0].label1.get_fontsize()
+        padding = -step if far else step
+        total, added = getattr(axis, "_tavotto_shift_pad", (None, 0))
+        if axis.labelpad != total:
+            added = 0  # 标题间距被重设过，从新值算起。
+        axis.labelpad += padding - added
+        axis._tavotto_shift_pad = (axis.labelpad, padding)
 
 
 def _anchor_bottom_ticks(axis, clearance, *, ticks=None, gap=None):
@@ -1896,7 +1934,7 @@ def render_scaffold(
     for axis, unit in date_tick_units:
         _anchor_date_ticks(axis, unit, tick_geometries[axis]["length_scale"])
     for axis, clearance in tick_clearances:
-        if clearance.get("anchor") == "source":
+        if clearance.get("anchor") in ("source", "shift"):
             continue  # 次刻度臂长定下来之后再摆。
         if clearance.get("anchor") == "auto":
             _anchor_bottom_ticks(axis, clearance)
@@ -1943,6 +1981,8 @@ def render_scaffold(
     for axis, clearance in tick_clearances:
         if clearance.get("anchor") == "source":
             _anchor_source_ticks(axis, clearance)
+        elif clearance.get("anchor") == "shift":
+            _shift_tick_labels(axis, clearance["shift_em"])
     for line, label in guide_labels:
         line.place_caption(label, state.applied)
     fixed_title_y = []
