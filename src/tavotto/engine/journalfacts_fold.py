@@ -768,8 +768,18 @@ _NO_EMBEDDED_LABELS = re.compile(
     r"|(?:do not|don't|not to) (?:include|add|embed|insert|put|place) [^.]{0,30}?(?:panel|part) (?:labels?|letters?|lettering)",
     re.I,
 )
-_LABEL_CONDITION = re.compile(r"panel|part|sub-?figure|composite|分图|子图", re.I)
-_LABEL_CONDITION_OTHER = re.compile(r"except|other|unless|only|\d", re.I)
+#: 条件里只许出现这些词，才算「只是在说分图 / 分图编号」。多出任何别的词（图文摘要、补充材料、某类图……）
+#: 就可能是在收窄范围，这条不判——不能把它当成对所有图的要求
+_LABEL_CONDITION_WORDS = frozenset(
+    "a an the of in into for with within when if is are have has having contain contains containing"
+    " figure figures fig figs panel panels part parts subfigure subfigures subpanel subpanels sub"
+    " multi multipanel multipart multiple several composite compound divided"
+    " label labels letter letters lettering tag tags identifier identifiers bold".split()
+)
+_LABEL_CONDITION_PART = re.compile(r"panel|part|sub-?figure", re.I)
+_LABEL_CONDITION_ZH = re.compile(
+    r"(?:图中|插图|图)?(?:包含|含有|含|有)?(?:多个)?(?:分图|子图)(?:编号|标签|序号)?(?:时)?"
+)
 _LABEL_ARTIFACT = re.compile(
     r"^(?:multi-?panel(?:led|ed)?|multi-?part|composite|compound) figures?$|^分图$", re.I
 )
@@ -835,15 +845,23 @@ def panel_label_reading(sentence: str) -> dict[str, str | bool | None]:
     return out
 
 
+def _label_condition(text: str) -> bool:
+    text = text.strip()
+    if _LABEL_CONDITION_ZH.fullmatch(text):
+        return True
+    words = re.findall(r"[^\W_]+", text.lower())
+    return bool(_LABEL_CONDITION_PART.search(text)) and _LABEL_CONDITION_WORDS.issuperset(words)
+
+
 def _label_scope(fact: dict) -> bool:
-    """这条事实的条件是不是只在说「分图 / 分图编号」。别的条件一律不判。"""
+    """这条事实的条件是不是只在说「分图 / 分图编号」。别的条件、认不全的条件一律不判。"""
     text = fact.get("condition_text")
-    if text and (not _LABEL_CONDITION.search(text) or _LABEL_CONDITION_OTHER.search(text)):
+    if text and not _label_condition(text):
         return False
     for key, value in (fact.get("conditions") or {}).items():
         if not isinstance(value, str):
             return False
-        if key == "text_role" and (value == "panel_label" or _LABEL_CONDITION.search(value)):
+        if key == "text_role" and (value == "panel_label" or _label_condition(value)):
             continue
         if key == "artifact_type" and _LABEL_ARTIFACT.search(value):
             continue

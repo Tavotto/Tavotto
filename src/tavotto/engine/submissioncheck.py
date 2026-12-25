@@ -1265,6 +1265,23 @@ def _label_state(row: dict, canvases: dict) -> dict:
     return {"state": "confirm", "per_canvas": per}
 
 
+def _with_label_mismatch(final: dict, row: dict, canvases: dict) -> dict:
+    """同一句原文既管字号 / 字体又管编号写法：判过的结论照留，编号写法不一致的画布补记 `mismatch`，不再说「符合」。
+    还有东西可改的画布留着原来的状态，一键改的按钮不丢。"""
+    bad = {pc["canvas"] for pc in _label_state(row, canvases)["per_canvas"]}
+    if not bad:
+        return final
+    per = {pc["canvas"]: pc for pc in final["per_canvas"]}
+    for ref in canvases:
+        if ref in bad:
+            pc = per.get(ref) or {"canvas": ref, "state": "confirm"}
+            keep = pc["state"] in ("fixable", "choose")
+            per[ref] = {**pc, "state": pc["state"] if keep else "confirm", "mismatch": True}
+    states = {pc["state"] for pc in per.values()}
+    state = next(s for s in ("confirm", "choose", "fixable") if s in states)
+    return {"state": state, "per_canvas": list(per.values())}
+
+
 def run(
     canvases: list[Canvas],
     *,
@@ -1334,6 +1351,8 @@ def run(
         item = checked["requirements"].get(row["ref"])
         if row["check"] in CHECKS:
             final = _final_state(row, item, results, by_canvas, fits, checked["ops"])
+            if row.get("label_keys"):
+                final = _with_label_mismatch(final, row, by_canvas)
         elif row["check"] == HEIGHT_CHECK:
             final = _height_state(row, by_canvas)
         elif row["check"] == WIDTH_MIN_CHECK:

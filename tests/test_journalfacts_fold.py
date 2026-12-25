@@ -870,6 +870,9 @@ def test_two_different_label_cases_drop_only_that_item():
         {"condition_text": "figures of 3 or more panels"},
         {"condition_text": "lettering in figures (axes, conditions)"},
         {"condition_text": "except for panel labels"},
+        {"condition_text": "panels in graphical abstracts"},
+        {"condition_text": "补充材料中的分图"},
+        {"conditions": {"text_role": "panel labels in supplementary videos"}},
         {"conditions": {"artifact_type": "graphical abstract"}},
         {"conditions": {"column": "double"}},
     ],
@@ -882,6 +885,8 @@ def test_conditional_label_wording_is_not_judged(extra):
     "extra",
     [
         {"condition_text": "multi-part figures"},
+        {"condition_text": "Figures divided into parts"},
+        {"condition_text": "图中包含分图时"},
         {"conditions": {"text_role": "panel_label"}},
         {"conditions": {"artifact_type": "Composite figures"}},
     ],
