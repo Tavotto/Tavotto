@@ -3358,6 +3358,7 @@
       "fixable": "Gemäß Richtlinien behebbar",
       "confirm": "Mit den Richtlinien abgleichen",
       "not_applicable": "Nicht zutreffend",
+      "over": "Über dem Höchstwert",
       "figs": "Abbildung {{figs}}: {{state}}",
       "partSep": "; "
     },

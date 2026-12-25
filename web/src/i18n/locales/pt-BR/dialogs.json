@@ -3401,6 +3401,7 @@
       "fixable": "Pode ser corrigido conforme as diretrizes",
       "confirm": "Conferir com as diretrizes",
       "not_applicable": "Não se aplica",
+      "over": "Acima do limite",
       "figs": "Figura {{figs}}: {{state}}",
       "partSep": "; "
     },

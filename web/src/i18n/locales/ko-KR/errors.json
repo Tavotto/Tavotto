@@ -1319,7 +1319,7 @@
       "overlap": "그림이 겹침",
       "page-aspect": "페이지 비율이 규정과 다름",
       "page-width": "페이지 너비가 규정과 다름",
-      "page-height": "그림 높이가 규정과 다름",
+      "page-height": "그림 높이가 상한을 초과",
       "palette-line-markers": "마커가 없는 선",
       "palette-semantic": "권장 팔레트가 아닌 컬러맵",
       "panel-text-not-verifiable": "그림 텍스트 확인 불가",

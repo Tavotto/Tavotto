@@ -1329,7 +1329,7 @@
       "overlap": "Abbildungen überlappen sich",
       "page-aspect": "Seitenverhältnis nicht vorgabengerecht",
       "page-width": "Seitenbreite nicht vorgabengerecht",
-      "page-height": "Abbildungshöhe nicht vorgabengerecht",
+      "page-height": "Abbildungshöhe über dem Höchstwert",
       "palette-line-markers": "Linien ohne Marker",
       "palette-semantic": "Colormap nicht empfohlen",
       "panel-text-not-verifiable": "Text in Abbildung nicht prüfbar",

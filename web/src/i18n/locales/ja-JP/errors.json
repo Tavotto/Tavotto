@@ -1319,7 +1319,7 @@
       "overlap": "図の重なり",
       "page-aspect": "ページの縦横比が規定外",
       "page-width": "ページ幅が規定外",
-      "page-height": "図の高さが規定外",
+      "page-height": "図の高さが上限を超過",
       "palette-line-markers": "マーカーのない線",
       "palette-semantic": "推奨配色外のカラーマップ",
       "panel-text-not-verifiable": "図のテキストを確認不可",

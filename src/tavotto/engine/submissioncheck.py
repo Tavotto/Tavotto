@@ -1103,14 +1103,16 @@ def _height_state(row: dict, canvases: dict) -> dict:
         return {"state": "confirm", "per_canvas": []}
     per = []
     for ref, c in canvases.items():
+        over = False
         found = preflight.page_height_cap(c.profile, float(c.page["w"]))
         if found is None or found[0] != path:
             state = "not_applicable"
-        elif preflight.over_height_cap(found[1], float(c.page["h"]), c.profile):
+        elif over := preflight.over_height_cap(found[1], float(c.page["h"]), c.profile):
             state = "confirm"
         else:
             state = "confirm" if row.get("includes_caption") else "pass"
-        per.append({"canvas": ref, "state": state})
+        # 超出和「含图注、判不了」都是 confirm，超出的要说得出来
+        per.append({"canvas": ref, "state": state, **({"over": True} if over else {})})
     states = {p["state"] for p in per}
     for state in ("confirm", "pass"):
         if state in states:

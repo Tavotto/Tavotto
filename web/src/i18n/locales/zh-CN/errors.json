@@ -1363,7 +1363,7 @@
       "overlap": "图互相重叠",
       "page-aspect": "页面比例不合规范",
       "page-width": "页面宽度不合规范",
-      "page-height": "图高不合规范",
+      "page-height": "图高超过上限",
       "palette-line-markers": "曲线全都没有 marker",
       "palette-semantic": "色谱不在推荐色系里",
       "panel-text-not-verifiable": "图内文字无法核验",

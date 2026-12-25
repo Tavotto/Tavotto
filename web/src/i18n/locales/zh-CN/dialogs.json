@@ -3342,6 +3342,7 @@
       "fixable": "可以照原文改",
       "confirm": "对着原文看一眼",
       "not_applicable": "用不上",
+      "over": "超过上限",
       "figs": "图 {{figs}} {{state}}",
       "partSep": "，"
     },

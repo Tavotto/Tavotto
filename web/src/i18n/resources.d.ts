@@ -5226,6 +5226,7 @@ export default interface Resources {
         "fixable": "可以照原文改",
         "fixed": "已改",
         "not_applicable": "用不上",
+        "over": "超过上限",
         "partSep": "，",
         "pass": "符合"
       },
@@ -6889,7 +6890,7 @@ export default interface Resources {
         "outside-margin": "越过安全边距",
         "overlap": "图互相重叠",
         "page-aspect": "页面比例不合规范",
-        "page-height": "图高不合规范",
+        "page-height": "图高超过上限",
         "page-width": "页面宽度不合规范",
         "palette-line-markers": "曲线全都没有 marker",
         "palette-semantic": "色谱不在推荐色系里",

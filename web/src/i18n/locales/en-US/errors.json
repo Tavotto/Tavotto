@@ -1373,7 +1373,7 @@
       "overlap": "Figures overlap",
       "page-aspect": "Page aspect off spec",
       "page-width": "Page width off spec",
-      "page-height": "Figure height off spec",
+      "page-height": "Figure height over the limit",
       "palette-line-markers": "Lines without markers",
       "palette-semantic": "Colormap off the palette",
       "panel-text-not-verifiable": "Figure text not verifiable",

@@ -3401,6 +3401,7 @@
       "fixable": "Correction possible selon les recommandations",
       "confirm": "À vérifier selon les recommandations",
       "not_applicable": "Sans objet",
+      "over": "Au-delà de la limite",
       "figs": "Figure {{figs}} : {{state}}",
       "partSep": " ; "
     },

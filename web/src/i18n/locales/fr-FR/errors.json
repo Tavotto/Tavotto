@@ -1339,7 +1339,7 @@
       "overlap": "Figures qui se chevauchent",
       "page-aspect": "Proportions de page non conformes",
       "page-width": "Largeur de page non conforme",
-      "page-height": "Hauteur de figure non conforme",
+      "page-height": "Hauteur de figure au-delà de la limite",
       "palette-line-markers": "Courbes sans marqueurs",
       "palette-semantic": "Carte de couleurs hors palettes recommandées",
       "panel-text-not-verifiable": "Texte de la figure non vérifiable",

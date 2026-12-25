@@ -40,6 +40,9 @@ describe('投稿核对的一行', () => {
     const same = req({ state: 'pass', per_canvas: [{ canvas: 'c1', state: 'pass' }, { canvas: 'c2', state: 'pass' }] })
     expect(rowResult(same, undefined, figs)).toBe('符合')
     expect(rowResult(r, 'acked', figs)).toBe('看过了')
+    const over = req({ state: 'confirm', per_canvas: [{ canvas: 'c1', state: 'pass' }, { canvas: 'c2', state: 'confirm', over: true }] })
+    expect(rowResult(over, undefined, figs)).toBe('图 2 超过上限')
+    expect(rowResult(over, undefined, new Map([['c2', 1]]))).toBe('超过上限')
   })
 
   it('栏宽带栏名；上限 / 下限 / 名单各有说法', () => {

@@ -815,7 +815,13 @@ def _run_height(bundle, page, rules):
         solver=solver,
     )
     assert not any(r["check"] == "height_max" for r in solver.seen["payload"]["requirements"])
-    return {r["value"]: r["state"] for r in out["requirements"] if r["check"] == "height_max"}
+    heights = [r for r in out["requirements"] if r["check"] == "height_max"]
+    # 只有真超出才带 over；含图注、条件判不了的同样是 confirm，但不许说「超过」
+    for r in heights:
+        for pc in r["per_canvas"]:
+            judged = r["source_state"] == "preflight" and pc["state"] != "not_applicable"
+            assert pc.get("over", False) == (judged and r["value"] < page["h"])
+    return {r["value"]: r["state"] for r in heights}
 
 
 def test_height_passes_or_goes_to_confirm():

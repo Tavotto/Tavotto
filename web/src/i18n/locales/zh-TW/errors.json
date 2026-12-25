@@ -1319,7 +1319,7 @@
       "overlap": "圖彼此重疊",
       "page-aspect": "頁面比例不符規範",
       "page-width": "頁面寬度不符規範",
-      "page-height": "圖高不符規範",
+      "page-height": "圖高超過上限",
       "palette-line-markers": "線條沒有標記",
       "palette-semantic": "色彩映射不在建議配色中",
       "panel-text-not-verifiable": "無法驗證圖內文字",

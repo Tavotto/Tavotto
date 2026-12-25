@@ -3385,6 +3385,7 @@
       "fixable": "Can be fixed per guidelines",
       "confirm": "Check against the guide",
       "not_applicable": "Doesn't apply",
+      "over": "Over the limit",
       "figs": "Figure {{figs}}: {{state}}",
       "partSep": "; "
     },

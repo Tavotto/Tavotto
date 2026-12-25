@@ -137,6 +137,12 @@ export function rowResult(
   if (done === 'acked') return st('result.acked')
   const per = r.per_canvas.filter((pc) => pc.state !== 'not_applicable')
   const kinds = new Set(per.map((pc) => pc.state))
+  if (per.some((pc) => pc.over)) {
+    const figs = per.filter((pc) => pc.over).map((pc) => figNo?.get(pc.canvas)).filter((n): n is number => n !== undefined)
+    return figNo && figNo.size > 1 && figs.length
+      ? st('result.figs', { figs: figs.sort((a, b) => a - b).join(st('figSep')), state: st('result.over') })
+      : st('result.over')
+  }
   if (done === 'fixed' && !kinds.has('choose') && !kinds.has('fixable')) return st('result.fixed')
   if (!figNo || kinds.size <= 1 || figNo.size <= 1) {
     if (done === 'fixed' || r.state === 'fixed') return st('result.fixed')

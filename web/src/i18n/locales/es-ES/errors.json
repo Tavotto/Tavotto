@@ -1339,7 +1339,7 @@
       "overlap": "Figuras superpuestas",
       "page-aspect": "Proporción de página fuera de norma",
       "page-width": "Ancho de página fuera de norma",
-      "page-height": "Alto de la figura fuera de norma",
+      "page-height": "Alto de la figura por encima del límite",
       "palette-line-markers": "Líneas sin marcadores",
       "palette-semantic": "Mapa de colores fuera de las paletas recomendadas",
       "panel-text-not-verifiable": "Texto de la figura no verificable",

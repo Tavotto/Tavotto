@@ -5732,7 +5732,7 @@ export interface SubmissionCheckRequirement {
   /** 文件格式的名单（不带条件的）里本应用导得出的几种；其余要求是空数组 */
   formats?: string[]
   state: SubmissionCheckState
-  per_canvas: { canvas: string; state: SubmissionCheckState; target?: SubmissionCheckTarget }[]
+  per_canvas: { canvas: string; state: SubmissionCheckState; target?: SubmissionCheckTarget; /** 量到的值超过了这条上限（最大高度） */ over?: boolean }[]
 }
 
 export type SubmissionCheckFailure =

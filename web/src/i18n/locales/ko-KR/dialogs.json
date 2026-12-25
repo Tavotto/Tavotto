@@ -3315,6 +3315,7 @@
       "fixable": "지침에 따라 수정 가능",
       "confirm": "지침과 대조하여 확인",
       "not_applicable": "해당 없음",
+      "over": "상한 초과",
       "figs": "그림 {{figs}}: {{state}}",
       "partSep": "; "
     },
