@@ -15,7 +15,30 @@ if (identical(request$operation, "anchor")) {
       (identical(expression[[1L]], as.name("<-")) || identical(expression[[1L]], as.name("="))) &&
       identical(expression[[2L]], binding)
   }, logical(1L)))
-  if (!length(definitions) || any(diff(definitions) != 1L)) {
+  # Tavotto's own adjustment blocks may sit between two assignments once the
+  # user appends another step after them. Only a top-level `base::assign` to
+  # this object between the block markers is skipped; anything else there was
+  # written by hand and still counts.
+  markers <- unlist(request$markers, use.names = FALSE)
+  lines <- trimws(readLines(request$script, encoding = "UTF-8", warn = FALSE))
+  marked <- which(lines %in% markers)
+  own <- vapply(seq_along(expressions), function(index) {
+    expression <- expressions[[index]]
+    if (!(is.call(expression) && length(expression) == 3L &&
+          identical(expression[[1L]], quote(base::assign)) &&
+          identical(expression[[2L]], request$object))) {
+      return(FALSE)
+    }
+    position <- as.integer(attr(expressions, "srcref")[[index]])
+    before <- marked[marked < position[[1L]]]
+    after <- marked[marked > position[[3L]]]
+    length(before) && length(after) &&
+      lines[[max(before)]] == markers[[1L]] && lines[[min(after)]] == markers[[2L]]
+  }, logical(1L))
+  between <- setdiff(
+    if (length(definitions)) seq(min(definitions), max(definitions)), definitions
+  )
+  if (!length(definitions) || !all(own[between])) {
     stop("The selected plot needs a consecutive sequence of top-level assignments.")
   }
   # Place the edit after the last assignment without crossing unrelated
