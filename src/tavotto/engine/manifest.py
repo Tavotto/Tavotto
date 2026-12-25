@@ -104,6 +104,7 @@ from legendmodel import (
     legend_style_mismatch,
     legend_verified_gid,
     markers_in_line_color,
+    patch_ink,
     proxy_series_match,
     series_label_key,
     series_parts_index,
@@ -4116,7 +4117,7 @@ def _handle_color_of(h):
     if isinstance(h, Line2D):
         return h.get_color()
     if isinstance(h, Patch):
-        return h.get_facecolor()
+        return patch_ink(h)
     if isinstance(h, LineCollection):
         c = h.get_color()
         return c[0] if len(c) else "#000000"
