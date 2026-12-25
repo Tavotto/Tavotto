@@ -856,6 +856,7 @@
     "lockedWriteSkippedMany": "{{n}} fichiers, dont {{file}}, sont en cours d’utilisation ou en lecture seule ; ils n’ont pas été écrits cette fois-ci",
     "keptAside": "Vos modifications de {{file}} ont été conservées ; le résultat du script a été enregistré sous {{saved}}",
     "keptAsideMany": "Vos modifications de {{n}} fichiers, dont {{file}}, ont été conservées ; les résultats du script ont été enregistrés dans le même dossier",
+    "keptAsideFolder": "Un fichier nommé {{file}} existe déjà ; les résultats du script ont été enregistrés dans le dossier {{saved}}",
     "notSaved": "{{file}} n’a pas pu être enregistré dans le projet",
     "notSavedMany": "{{n}} fichiers, dont {{file}}, n’ont pas pu être enregistrés dans le projet",
     "workdirHintEmptyFigure": "Il manque peut-être des données à cette figure : {{script}} cherche des données absentes du bac à sable, mais présentes dans le dossier du script.",

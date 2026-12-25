@@ -856,6 +856,7 @@
     "lockedWriteSkippedMany": "{{file}} 等 {{n}} 個檔案正在使用中或為唯讀，此次未寫入",
     "keptAside": "已保留您對 {{file}} 的修改，指令碼結果另存為 {{saved}}",
     "keptAsideMany": "已保留您對 {{file}} 等 {{n}} 個檔案的修改，指令碼結果另存於同一資料夾",
+    "keptAsideFolder": "已有同名檔案 {{file}}，指令碼結果另存至 {{saved}} 資料夾",
     "notSaved": "{{file}} 未能儲存至專案",
     "notSavedMany": "{{file}} 等 {{n}} 個檔案未能儲存至專案",
     "workdirHintEmptyFigure": "這張圖可能缺少資料：{{script}} 要尋找的資料不在沙箱中，而是在指令碼所在的資料夾中。",

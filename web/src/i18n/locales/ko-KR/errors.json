@@ -856,6 +856,7 @@
     "lockedWriteSkippedMany": "{{file}} 등 파일 {{n}}개가 사용 중이거나 읽기 전용이어서 이번에는 기록하지 않았습니다",
     "keptAside": "{{file}}의 변경 내용을 유지하고 스크립트 결과는 {{saved}}(으)로 저장했습니다",
     "keptAsideMany": "{{file}} 등 파일 {{n}}개의 변경 내용을 유지하고 스크립트 결과는 같은 폴더에 저장했습니다",
+    "keptAsideFolder": "이름이 같은 파일 {{file}}이(가) 이미 있어 스크립트 결과를 {{saved}} 폴더에 저장했습니다",
     "notSaved": "{{file}} 파일을 프로젝트에 저장하지 못했습니다",
     "notSavedMany": "{{file}} 등 파일 {{n}}개를 프로젝트에 저장하지 못했습니다",
     "workdirHintEmptyFigure": "이 그림에 데이터가 누락되었을 수 있습니다. {{script}} 스크립트가 찾는 데이터가 샌드박스에는 없지만 스크립트 폴더에는 있습니다.",

@@ -906,6 +906,7 @@
     "lockedWriteSkippedMany": "{{n}} files, including {{file}}, are in use or read-only, not written this time",
     "keptAside": "Your changes to {{file}} were kept; the script’s result was saved as {{saved}}",
     "keptAsideMany": "Your changes to {{n}} files, including {{file}}, were kept; the script’s results were saved in the same folder",
+    "keptAsideFolder": "A file named {{file}} already exists; the script’s results were saved in the {{saved}} folder",
     "notSaved": "{{file}} could not be saved to the project",
     "notSavedMany": "{{n}} files, including {{file}}, could not be saved to the project",
     "workdirHintEmptyFigure": "This figure may be missing data: {{script}} looks for data that isn't in the sandbox but is in the script's own directory.",

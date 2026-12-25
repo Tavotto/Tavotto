@@ -26,25 +26,35 @@ export interface LockedWriteNoticeDeps {
 /** 项目相对路径 → 只留文件名（胶囊里一句话，路径前缀没有信息量） */
 const baseName = (rel: string) => rel.split('/').filter(Boolean).pop() ?? rel
 
+/** 同一组内容只说一次；没有了就撤掉 */
+function say(owner: string, about: readonly string[], status: () => ReturnType<typeof msg>, deps: LockedWriteNoticeDeps): void {
+  if (about.length === 0) {
+    if (noticed.delete(owner)) deps.ui.clearStatusOwnedBy(owner)
+    return
+  }
+  const signature = about.join('\n')
+  if (noticed.get(owner) === signature) return
+  noticed.set(owner, signature)
+  deps.ui.setStatus(status(), 'info', { owner, sticky: true })
+}
+
 export function noticeLockedWrites(
   owner: string,
   locked: readonly string[] | null | undefined,
   deps: LockedWriteNoticeDeps,
 ): void {
   const files = (locked ?? []).filter((x) => typeof x === 'string' && x)
-  if (files.length === 0) {
-    if (noticed.delete(owner)) deps.ui.clearStatusOwnedBy(owner)
-    return
-  }
-  const signature = files.join('\n')
-  if (noticed.get(owner) === signature) return
-  noticed.set(owner, signature)
-  const file = baseName(files[0])
-  const status =
-    files.length === 1
-      ? msg('engine.lockedWriteSkipped', { file }, 'errors')
-      : msg('engine.lockedWriteSkippedMany', { file, n: files.length }, 'errors')
-  deps.ui.setStatus(status, 'info', { owner, sticky: true })
+  say(
+    owner,
+    files,
+    () => {
+      const file = baseName(files[0])
+      return files.length === 1
+        ? msg('engine.lockedWriteSkipped', { file }, 'errors')
+        : msg('engine.lockedWriteSkippedMany', { file, n: files.length }, 'errors')
+    },
+    deps,
+  )
 }
 
 /** 脚本与用户同时改了同一个文件：用户那份没动，脚本那份另存在它旁边（ADR 0255） */
@@ -59,18 +69,36 @@ const shortName = (path: string) =>
 
 export const keptAsideOwner = (pj: string | null | undefined, key: string) => `${LOCKED_WRITE_OWNER_PREFIX}aside:${pj ?? ''}:${key}`
 
-/** 同一枚胶囊、同一套「只提醒一次」，只是换一句话 */
+/** 该放文件夹的地方有用户的同名文件：脚本的整个文件夹另存。回 [那个文件, 另存的文件夹]；不是这种情况回 null */
+function movedFolder(row: KeptAside): [string, string] | null {
+  const from = row.file.split('/')
+  const to = row.saved_as.split('/')
+  const i = from.findIndex((part, k) => part !== to[k])
+  return i >= 0 && i < from.length - 1 && i < to.length - 1 ? [from[i], to[i]] : null
+}
+
+/** 同一枚胶囊、同一套「只提醒一次」，只是换一句话。改了同一个文件、文件夹被挡住各说各的 */
 export function noticeKeptAside(owner: string, kept: readonly KeptAside[] | null | undefined, deps: LockedWriteNoticeDeps): void {
   const rows = (kept ?? []).filter((r) => r && r.file && r.saved_as)
-  if (rows.length === 0) {
-    if (noticed.delete(owner)) deps.ui.clearStatusOwnedBy(owner)
-    return
-  }
-  const signature = rows.map((r) => r.saved_as).join('\n')
-  if (noticed.get(owner) === signature) return
-  noticed.set(owner, signature)
-  const values = { file: shortName(rows[0].file), saved: shortName(rows[0].saved_as), n: rows.length }
-  deps.ui.setStatus(msg(rows.length === 1 ? 'engine.keptAside' : 'engine.keptAsideMany', values, 'errors'), 'info', { owner, sticky: true })
+  const edited = rows.filter((r) => !movedFolder(r))
+  const moved = rows.map(movedFolder).filter((m) => m !== null)
+  say(
+    owner,
+    edited.map((r) => r.saved_as),
+    () =>
+      msg(
+        edited.length === 1 ? 'engine.keptAside' : 'engine.keptAsideMany',
+        { file: shortName(edited[0].file), saved: shortName(edited[0].saved_as), n: edited.length },
+        'errors',
+      ),
+    deps,
+  )
+  say(
+    `${owner}:folder`,
+    moved.map(([, to]) => to),
+    () => msg('engine.keptAsideFolder', { file: shortName(moved[0][0]), saved: shortName(moved[0][1]) }, 'errors'),
+    deps,
+  )
 }
 
 export const failedWriteOwner = (pj: string | null | undefined, key: string) => `${LOCKED_WRITE_OWNER_PREFIX}failed:${pj ?? ''}:${key}`
@@ -78,15 +106,12 @@ export const failedWriteOwner = (pj: string | null | undefined, key: string) => 
 /** 别的原因没能存进项目的结果（磁盘满、建不出文件夹……） */
 export function noticeFailedWrites(owner: string, failed: readonly string[] | null | undefined, deps: LockedWriteNoticeDeps): void {
   const files = (failed ?? []).filter((x) => typeof x === 'string' && x)
-  if (files.length === 0) {
-    if (noticed.delete(owner)) deps.ui.clearStatusOwnedBy(owner)
-    return
-  }
-  const signature = files.join('\n')
-  if (noticed.get(owner) === signature) return
-  noticed.set(owner, signature)
-  const values = { file: shortName(files[0]), n: files.length }
-  deps.ui.setStatus(msg(files.length === 1 ? 'engine.notSaved' : 'engine.notSavedMany', values, 'errors'), 'info', { owner, sticky: true })
+  say(
+    owner,
+    files,
+    () => msg(files.length === 1 ? 'engine.notSaved' : 'engine.notSavedMany', { file: shortName(files[0]), n: files.length }, 'errors'),
+    deps,
+  )
 }
 
 /** 忘掉「提醒过」的记账（换项目时提示被撤掉了，切回来要能再说一次；测试也用它） */

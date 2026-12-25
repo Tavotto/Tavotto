@@ -856,6 +856,7 @@
     "lockedWriteSkippedMany": "{{n}} Dateien, darunter {{file}}, werden verwendet oder sind schreibgeschützt und wurden diesmal nicht geschrieben",
     "keptAside": "Ihre Änderungen an {{file}} wurden beibehalten; das Skriptergebnis wurde als {{saved}} gespeichert",
     "keptAsideMany": "Ihre Änderungen an {{n}} Dateien, darunter {{file}}, wurden beibehalten; die Skriptergebnisse wurden im selben Ordner gespeichert",
+    "keptAsideFolder": "Eine Datei namens {{file}} ist bereits vorhanden; die Skriptergebnisse wurden im Ordner {{saved}} gespeichert",
     "notSaved": "{{file}} konnte nicht im Projekt gespeichert werden",
     "notSavedMany": "{{n}} Dateien, darunter {{file}}, konnten nicht im Projekt gespeichert werden",
     "workdirHintEmptyFigure": "Dieser Abbildung fehlen möglicherweise Daten: {{script}} sucht Daten, die nicht in der Sandbox, aber im Ordner des Skripts liegen.",

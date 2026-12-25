@@ -856,6 +856,7 @@
     "lockedWriteSkippedMany": "{{n}} arquivos, incluindo {{file}}, estão em uso ou são somente leitura e não foram gravados desta vez",
     "keptAside": "Suas alterações em {{file}} foram mantidas; o resultado do script foi salvo como {{saved}}",
     "keptAsideMany": "Suas alterações em {{n}} arquivos, incluindo {{file}}, foram mantidas; os resultados do script foram salvos na mesma pasta",
+    "keptAsideFolder": "Já existe um arquivo chamado {{file}}; os resultados do script foram salvos na pasta {{saved}}",
     "notSaved": "Não foi possível salvar {{file}} no projeto",
     "notSavedMany": "Não foi possível salvar no projeto {{n}} arquivos, incluindo {{file}}",
     "workdirHintEmptyFigure": "Talvez faltem dados nesta figura: {{script}} procura dados que não estão no sandbox, mas estão na pasta do próprio script.",

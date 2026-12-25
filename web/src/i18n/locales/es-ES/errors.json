@@ -856,6 +856,7 @@
     "lockedWriteSkippedMany": "{{n}} archivos, entre ellos {{file}}, están en uso o son de solo lectura; esta vez no se escribieron",
     "keptAside": "Se conservaron sus cambios en {{file}}; el resultado del script se guardó como {{saved}}",
     "keptAsideMany": "Se conservaron sus cambios en {{n}} archivos, entre ellos {{file}}; los resultados del script se guardaron en la misma carpeta",
+    "keptAsideFolder": "Ya existe un archivo llamado {{file}}; los resultados del script se guardaron en la carpeta {{saved}}",
     "notSaved": "No se pudo guardar {{file}} en el proyecto",
     "notSavedMany": "No se pudieron guardar en el proyecto {{n}} archivos, entre ellos {{file}}",
     "workdirHintEmptyFigure": "Puede que a esta figura le falten datos: {{script}} busca datos que no están en el espacio aislado, pero sí en la carpeta del script.",

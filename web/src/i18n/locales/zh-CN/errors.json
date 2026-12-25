@@ -906,6 +906,7 @@
     "lockedWriteSkippedMany": "{{file}} 等 {{n}} 个文件被占用或只读，本次未写入",
     "keptAside": "已保留你对 {{file}} 的修改，脚本结果另存为 {{saved}}",
     "keptAsideMany": "已保留你对 {{file}} 等 {{n}} 个文件的修改，脚本结果另存于同一文件夹",
+    "keptAsideFolder": "已有同名文件 {{file}}，脚本结果另存到 {{saved}} 文件夹",
     "notSaved": "{{file}} 未能保存到项目",
     "notSavedMany": "{{file}} 等 {{n}} 个文件未能保存到项目",
     "workdirHintEmptyFigure": "这张图可能缺数据：{{script}} 要找的数据在沙盒里找不到，但在脚本所在的目录里找得到。",
