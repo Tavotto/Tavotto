@@ -24,6 +24,7 @@ import re
 import statistics
 from collections import Counter
 from dataclasses import dataclass, field, replace
+from itertools import zip_longest
 from pathlib import Path
 
 from . import (
@@ -51,6 +52,8 @@ MIN_N_BAND = 2
 MIN_BAND_REPLICATED_SHARE = 0.5
 #: 整张表至少要有几行数据才直接出备选（G-068：少于 3 个点先建议文字 / 表格）；用户确认「仍要画」（`picks.few_points == "draw"`）就不拦
 MIN_POINTS = 3
+#: 各组第一列名字认不出、只凭严格有序认作横轴时至少要这么多行
+OWN_AXIS_ROWS = 5
 #: 分面最多几格
 MAX_FACETS = 6
 #: 颜色分组最多几组（再多颜色分不清）
@@ -2178,6 +2181,9 @@ def named_groups(s: adf.DataSummary | None) -> tuple[str, ...] | None:
         return None
     if conventions.all_conditions(cols):
         return cols
+    if conventions.quantity_groups(cols):  # 几个指标各有同样的几组；差得太多时分开画
+        found = _quantity_columns(s)
+        return cols if found and not quantity_blocks(s) else None
     if conventions.level_grid(cols):
         return cols  # 每列写明是「哪一组、哪个水平」的测量值，没有哪一列会是横轴；数值碰巧从小到大也不是
     if not groups_reading(s):
@@ -2185,6 +2191,35 @@ def named_groups(s: adf.DataSummary | None) -> tuple[str, ...] | None:
     named = conventions.group_named(cols[0]) or conventions.zero_level(cols)
     named = named or conventions.one_quantity_groups(cols)
     return cols if named or conventions.two_factors(cols) else None
+
+
+def _quantity_columns(s: adf.DataSummary | None) -> tuple[tuple[str, ...], ...] | None:
+    """几个指标各有同样的几组（`conventions.quantity_groups`）→ 逐个指标的那几列；否则 None。第一个指标的各列都排好了序时不算：它可能是各组的横轴。"""
+    if s is None or s.large is not None or not s.rows:
+        return None
+    found = conventions.quantity_groups(s.columns)
+    if found is None or any(s.per_column[c].kind != "numeric" for c in s.columns):
+        return None
+    by: dict[str, list[str]] = {}
+    for c, quantity, _group in found:
+        by.setdefault(quantity, []).append(c)
+    blocks = tuple(tuple(cols) for cols in by.values())
+    if all(_sorted_column(s, c) for c in blocks[0]) or not all(stack_ok(s, b) for b in blocks):
+        return None
+    return blocks
+
+
+def quantity_blocks(s: adf.DataSummary | None) -> tuple[tuple[str, ...], ...] | None:
+    """`_quantity_columns` 的几个指标不能放在同一根轴上（单位不同，或量级差到 `GROUPS_READING_RATIO` 倍）→ 逐个指标的那几列；否则 None。"""
+    blocks = _quantity_columns(s)
+    if blocks is None:
+        return None
+    mags = [statistics.median(abs(n) for c in b for n in _numbers(s, c)) for b in blocks]
+    alike = min(mags) > 0 and max(mags) <= GROUPS_READING_RATIO * min(mags)
+    units = conventions.told_units(
+        [c.rpartition(" · ")[0] for c in conventions.unmarked(s.columns)]
+    )
+    return None if alike and len(units) == 1 and stack_ok(s, s.columns) else blocks
 
 
 def _mean_with_error(s: adf.DataSummary | None) -> tuple[str, str] | None:
@@ -2249,12 +2284,31 @@ def _same_axis_twice(s: adf.DataSummary) -> bool:
     return len(set(first)) >= 3 and all([adf.parse_cell(v) for v in x] == first for x in xs[1:])
 
 
+def _own_axes(s: adf.DataSummary) -> bool:
+    """各组自带一列认不出名字的横轴：每两列上层同名、下层同样是两个名字，而且各组的第一列朝同一个方向严格递增或递减、至少 `OWN_AXIS_ROWS` 行（行数太少时碰巧有序不算）。
+    照旧画的话也是拿第一组的第一列当横轴，只是错配了别的组。"""
+    cols = list(s.columns)
+    if not s.rows or s.large is not None or not conventions.paired_leaves(cols):
+        return False
+    if any(s.per_column[c].kind != "numeric" for c in cols) or error_columns(s):
+        return False
+
+    steps = []
+    for c in cols[0::2]:
+        v = _numbers(s, c)
+        if len(v) < OWN_AXIS_ROWS:
+            return False
+        steps += [b - a for a, b in zip(v, v[1:])]
+    return all(d > 0 for d in steps) or all(d < 0 for d in steps)
+
+
 def named_xy_pairs(s: adf.DataSummary | None) -> bool:
     """「每两列是一组 x / y」有名字证据（`conventions.named_pairs`）而且形状也成立（`xy_pairs`）：不必等用户点。"""
     if s is None or not (
         conventions.named_pairs(s.columns)
         or conventions.named_segments(s.columns)
         or _same_axis_twice(s)
+        or _own_axes(s)
     ):
         return False
     return xy_pairs(s) is not None
@@ -4558,12 +4612,14 @@ class Reading:
 class Candidate:
     """一个备选：配方（已过 `validate_recipe`）+ 标题 / 理由文案码（`CANDIDATE_CODES`）。排在第一的就是推荐。
     `variant` 只在合画成对出现时有（见 `CandidateVariant`），其余一律 None。
-    `reading`：这一张是按**另一种理解**画的（`Reading`），其余 None。"""
+    `reading`：这一张是按**另一种理解**画的（`Reading`），其余 None。
+    `quantity`：几个指标分开画时（`_each_quantity`）这一张画的是哪个指标，其余 None。"""
 
     code: str
     recipe: FigureRecipe
     variant: CandidateVariant | None = None
     reading: Reading | None = None
+    quantity: str | None = None
 
 
 @dataclass(frozen=True)
@@ -6278,6 +6334,20 @@ def _with_conventions(cands: Candidates, values: adf.DataSummary | None) -> Cand
     return replace(cands, items=tuple(items))
 
 
+def _each_quantity(blocks, picks: dict | None, core) -> Candidates | None:
+    """几个指标不能共用一根轴时，每个指标各出自己的分组比较，轮流排（第一张是第一个指标）；有一个画不出就 None，照原样画。"""
+    each = [core({**(picks or {}), "x": "none", "y": list(b)}) for b in blocks or ()]
+    if not each or not all(isinstance(c, Candidates) and c.items for c in each):
+        return None
+    # 各指标的标题码、画法都相同：候选上带指标名（表头里组名之前那一段），界面才分得开它们
+    named = [
+        [replace(c, quantity=b[0].rpartition(" · ")[0]) for c in one.items]
+        for b, one in zip(blocks, each)
+    ]
+    turns = [c for row in zip_longest(*named) for c in row if c is not None]
+    return replace(each[0], items=tuple(turns[:MAX_CANDIDATES]))
+
+
 def default_candidates(
     profile: adf.FolderProfile,
     *,
@@ -6328,7 +6398,8 @@ def default_candidates(
             cells=rules,
         )
 
-    out = core(picks)
+    blocks = quantity_blocks(values) if unasked and not (picks or {}).get("wide") else None
+    out = _each_quantity(blocks, picks, core) or core(picks)
     if unasked and isinstance(out, NeedsChoice) and (curves := survival_columns(values)):
         # 生存率表的时间列与曲线列已经由名字和取值定下，不再问画哪一列
         x, ys = curves
