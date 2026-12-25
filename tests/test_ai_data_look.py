@@ -459,3 +459,18 @@ def test_band_or_error_bars_follow_the_reference(tmp_path):
         assert propose_mod.ensure_thumbnail(
             str(tmp_path), res["session"], res["items"][0]["id"]
         ).is_file()
+
+
+def test_the_users_significance_marks_survive_the_reference(tmp_path):
+    """横向图与按数值排的图画不了标注：参考图是那样也不改，保住标注并说明。"""
+    signif = {"as": "p", "pairs": [{"a": ["A", ""], "b": ["C", ""], "p": "0.012"}]}
+    look = {"chart": "bar", "sorted": True, "horizontal": True, "colors": ["#c03050", "#2060a0"]}
+    res, rec = _with_answers(tmp_path, _levels("ABC"), look=look, signif=signif)
+    assert rec.order == "as_given" and rec.orient == "v" and rec.color_by_x
+    assert rec.signif == (("A", "", "C", "", "0.012"),)
+    assert res["look"]["unmet"] == ["sorted", "horizontal"]
+    assert propose_mod.ensure_thumbnail(
+        str(tmp_path), res["session"], res["items"][0]["id"]
+    ).is_file()
+    _res, rec = _with_answers(tmp_path, _levels("ABC"), look=look)  # 没填标注：照参考图排
+    assert rec.order == "value_desc"

@@ -392,9 +392,12 @@ def _in_order(rec: recipe_mod.FigureRecipe, values: adf.DataSummary | None) -> b
     return max(starts, sum(bool(_COUNTED.match(v)) for v in levels)) >= need
 
 
-def _as_looked(rec: recipe_mod.FigureRecipe, look: Look, error_free: bool, ok, linear, ordered):
+def _as_looked(
+    rec: recipe_mod.FigureRecipe, look: Look, error_free: bool, ok, linear, ordered, marked
+):
     """首选图照参考图的细节改：每一处单独试，过不了校验就不改、记进没做到的。
-    `linear` = 用户自己改成线性刻度的轴（`x` / `y`），参考图不再改回去；`ordered(rec)` = 类别横轴自己有先后，不按数值重排。"""
+    `linear` = 用户自己改成线性刻度的轴（`x` / `y`），参考图不再改回去；`ordered(rec)` = 类别横轴自己有先后，不按数值重排；
+    `marked` = 用户填了显著性标注：横向图与按数值排的图画不了标注，这两处不改。"""
     unmet: list[str] = []
 
     def attempt(name: str, changed) -> None:
@@ -447,9 +450,9 @@ def _as_looked(rec: recipe_mod.FigureRecipe, look: Look, error_free: bool, ok, l
             logs[axis] = True
             attempt(name, replace(rec, scale=_SCALES[tuple(logs)]))
     if look.sorted and rec.family == "comparison" and rec.order == "as_given":
-        attempt("sorted", None if ordered(rec) else replace(rec, order="value_desc"))
+        attempt("sorted", None if marked or ordered(rec) else replace(rec, order="value_desc"))
     if look.horizontal and rec.orient != "h" and rec.special is None and look.chart != "forest":
-        attempt("horizontal", replace(rec, orient="h"))
+        attempt("horizontal", None if marked else replace(rec, orient="h"))
     return rec, unmet
 
 
@@ -462,11 +465,13 @@ def apply(
     base_palette: tuple[str, ...],
     error_asked: bool = False,
     linear: frozenset[str] = frozenset(),
+    marked: bool = False,
 ) -> tuple[recipe_mod.Candidates, dict]:
     """把同种画法提到第一张并照参考图的细节改，其余备选留着；全部备选换上参考图的配色。
     返回 `(备选, {matched, unmet, known, colors})`：`matched` = 首选就是参考图那种；`unmet` = 没做到的几处（`UNMET` 里的码）；
     `known` = 认得参考图是哪种图；`colors` = 用了它的配色。
-    备选只会从这张表画得成的里面来：每一处改动都过 `validate_recipe`。`error_asked` = 用户自己点过误差线画哪一种；`linear` = 用户自己改成线性刻度的轴。"""
+    备选只会从这张表画得成的里面来：每一处改动都过 `validate_recipe`。`error_asked` = 用户自己点过误差线画哪一种；`linear` = 用户自己改成线性刻度的轴；
+    `marked` = 用户填了显著性标注，不能因为参考图而丢。"""
     items = list(cands.items)
     splits = _splits(items)
 
@@ -487,7 +492,7 @@ def apply(
     unmet: list[str] = ["chart"] if hit is None else []
     if hit is not None:
         rec, more = _as_looked(
-            hit.recipe, look, not error_asked, ok, linear, lambda r: _in_order(r, values)
+            hit.recipe, look, not error_asked, ok, linear, lambda r: _in_order(r, values), marked
         )
         unmet += more
 

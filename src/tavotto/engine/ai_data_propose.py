@@ -1782,6 +1782,7 @@ def _as_asked(res: recipe_mod.Candidates, ans: dict, hint: str, profile, values)
             base_palette=tpl.PALETTE,
             error_asked=ans.get("error") in ERROR_SUMMARY,
             linear=frozenset(a for a in "xy" if ans.get(f"{a}_scale") == "linear"),
+            marked=bool(ans.get("signif")),
         )
         res = _with_asked_error(res, ans)  # 参考图换画法时图层是新写的：用户点的那一种再套一遍
         if purpose.source == "user" and looked["matched"]:
