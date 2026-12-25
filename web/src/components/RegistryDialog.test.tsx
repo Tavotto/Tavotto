@@ -283,12 +283,12 @@ describe('只有运行时捕获的图（QA-WIN-11）', () => {
 })
 
 describe('六个状态', () => {
-  it('每一张图都有自己的一行；异常项行内标状态名，可编辑的不重复（分组名与顶部芯片已经说了）', async () => {
+  it('每一张图都有自己的一行；异常项行内标状态名，可编辑的不重复（分组名已经说了）；需试运行的那行说点下去会发生什么', async () => {
     await open(reportOf(SIX))
     const expected: [string, string][] = [
       ['Ok.pdf', '可编辑'],
       ['Auto.pdf', '待关联脚本'],
-      ['Mystery.pdf', '需试运行'],
+      ['Mystery.pdf', '会运行这个脚本'],
       ['Dup.pdf', '有冲突'],
       ['Gone.pdf', '源脚本丢失'],
       ['Photo.png', '仅可排版'],
@@ -315,24 +315,14 @@ describe('六个状态', () => {
     }
   })
 
-  it('顶部一行计数芯片：可编辑 / 待关联脚本 / 仅排版；0 的档不画；只有待关联脚本带色点', async () => {
+  it('顶部不另摆总计：每组标题自己带数；「重新扫描」在标题行、不在任何一组里', async () => {
     await open(reportOf(SIX))
-    const strip = dialog().querySelector('[data-registry-summary]')!
-    const chip = (k: string) => strip.querySelector<HTMLElement>(`[data-registry-summary-chip="${k}"]`)
-    expect(chip('editable')!.textContent).toBe('1 可编辑')
-    // 待关联脚本 = auto_linkable + needs_probe + conflict + source_missing = 4
-    expect(chip('pending')!.textContent).toBe('4 待关联脚本')
-    expect(chip('layoutOnly')!.textContent).toBe('1 仅可排版')
-    expect(strip.textContent).not.toContain('总计')
-    expect(chip('pending')!.getAttribute('data-count-chip')).toBe('warn')
-    expect(chip('editable')!.getAttribute('data-count-chip')).toBe('quiet')
-  })
-
-  it('摘要芯片里 0 的档不画', async () => {
-    await open(reportOf([P({ id: 'Photo.png', stem: 'Photo' }), P({ id: 'Auto.pdf', stem: 'Auto', status: 'auto_linkable', reason_code: 'static_unique_candidate', candidates: ['auto.py'], can_probe: true, details: { candidate_scope: 'panel' } })]))
-    const strip = dialog().querySelector('[data-registry-summary]')!
-    expect(strip.querySelector('[data-registry-summary-chip="pending"]')).not.toBeNull()
-    expect(strip.querySelector('[data-registry-summary-chip="editable"]'), '没有可编辑的图就没有这颗芯片').toBeNull()
+    expect(dialog().querySelector('[data-registry-summary]')).toBeNull()
+    // 需要处理 = auto_linkable + needs_probe + conflict + source_missing = 4
+    expect([...dialog().querySelectorAll('section h3')].map((h) => h.textContent)).toEqual(['需要处理4', '可编辑1', '仅可排版1'])
+    const rescan = dialog().querySelector('[data-registry-rescan]')!
+    expect(rescan).not.toBeNull()
+    expect(rescan.closest('[data-dialog-body]')).toBeNull()
   })
 
   it('layout_only 不画成错误：没有 alert，也不说"失败"', async () => {
@@ -413,6 +403,29 @@ describe('绝不替用户决定', () => {
     expect(useScriptRunStore.getState().byScript['dyn.py']?.phase).toBe('captured_one')
     expect(rowOf('Mystery.pdf')!.textContent).toContain('已连接 Mystery')
     useScriptArgvStore.getState().clear()
+  })
+
+  it('试运行结果不为「可编辑」组里已有「添加到画布」的图再给一颗按钮；没有图文件的照常给', async () => {
+    legacyPath()
+    mockProbe.mockResolvedValue({
+      script: 'dyn.py', entry: 'main', stems: ['Ok', 'ShowOnly'], error: null, tried: [],
+      descriptors: [
+        { asset_id: 'rt-ok', stem: 'Ok', script: 'dyn.py' },
+        { asset_id: 'rt-so', stem: 'ShowOnly', script: 'dyn.py' },
+      ],
+    } as never)
+    await open(reportOf(SIX))
+    await clickIn(rowOf('Mystery.pdf')!, '试运行并连接')
+    await settle()
+    // 统一刷新会按（空的）模拟清单重写素材：刷新之后再放进这张图
+    await act(async () => {
+      useAssetStore.setState({
+        byId: { 'Ok.pdf': { id: 'Ok.pdf', name: 'Ok', folder: '.', kind: 'pdf', native_w_mm: 80, native_h_mm: 60, mtime: 42 } },
+      } as never)
+    })
+    const adds = [...rowOf('Mystery.pdf')!.querySelectorAll('button')].map((b) => b.textContent ?? '').filter((x) => x.includes('添加到画布'))
+    expect(adds).toHaveLength(1)
+    expect(adds[0]).toContain('ShowOnly')
   })
 
   it('开关关闭：无参数运行替换掉的旧图名在那一行说清怎么恢复（T09b）', async () => {
@@ -795,20 +808,12 @@ describe('正常状态', () => {
       reason_code: 'registered_source', script: 'fig2_correlation.py', details: { entry: 'main' } }),
   ]
 
-  it('全都能编辑：一句话说完，不摆四个格子', async () => {
+  it('全都能编辑：只有「可编辑」一组，不提别的状态', async () => {
     await open(reportOf(ALL_OK))
     const text = dialog().textContent ?? ''
-    expect(text).toContain('2 张图已就绪')
+    expect(text).toContain('可编辑2')
     expect(text).not.toContain('待关联脚本')
     expect(text).not.toContain('仅可排版')
-  })
-
-  it('有待关联脚本项时照旧摆四个格子（那时零和非零都要看得见）', async () => {
-    await open(reportOf(SIX))
-    const text = dialog().textContent ?? ''
-    expect(text).toContain('待关联脚本')
-    expect(text).toContain('仅可排版')
-    expect(text).not.toContain('已就绪')
   })
 
   it('可编辑那些不再逐张重复同一句解释；分组标题已经说了几张', async () => {
@@ -824,7 +829,7 @@ describe('正常状态', () => {
     await open(reportOf(SIX))
     for (const p of SIX.filter((p) => p.status !== 'editable')) {
       expect(rowOf(p.id)?.textContent ?? '', p.id).not.toContain(reasonText(p))
-      expect(rowOf(p.id)?.textContent ?? '', p.id).toContain(statusLabel(p.status))
+      expect(rowOf(p.id)?.textContent ?? '', p.id).toContain(p.status === 'needs_probe' ? '会运行这个脚本' : statusLabel(p.status))
     }
   })
 })

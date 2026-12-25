@@ -1118,9 +1118,6 @@
   },
   "readiness": {
     "addToCanvas": "Ajouter au canevas",
-    "allEditable_one": "{{count}} figure prête",
-    "allEditable_many": "{{count}} figures prêtes",
-    "allEditable_other": "{{count}} figures prêtes",
     "allScriptsHint": "Tous les fichiers .py du projet sont répertoriés. Exécutez-en un pour le relier aux figures qu’il dessine réellement.",
     "allScriptsTitle": "Tous les scripts",
     "autoLink": "Connecter automatiquement",
@@ -1180,11 +1177,6 @@
     },
     "sourcePrefix": "Enregistré dans : ",
     "staleReport": "Affichage du dernier état chargé. Il n’est peut-être plus à jour.",
-    "summary": {
-      "editable": "Modifiable",
-      "layoutOnly": "Mise en page seule",
-      "pending": "Script non lié"
-    },
     "title": "État du projet",
     "useScript": "Utiliser {{script}}",
     "write": "Écrire",

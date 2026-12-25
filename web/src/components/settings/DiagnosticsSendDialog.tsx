@@ -541,16 +541,16 @@ export function DiagnosticsSendDialog({
       footer={{
         start: statusNode,
         secondary: sending ? (
-          <Button variant="ghost" size="lg" onClick={cancelSending} disabled={phase === 'cancelling'} data-diag-send-cancel>
+          <Button variant="secondary" size="lg" onClick={cancelSending} disabled={phase === 'cancelling'} data-diag-send-cancel>
             {ds('cancelSending')}
           </Button>
         ) : phase === 'failed' && !packageGone ? (
           // 发不出去时的退路就在手边（右上角的 × 照样关闭），不用展开「附带诊断包」去找
-          <Button variant="ghost" size="lg" onClick={save} loading={refreshing} data-diag-send-fallback-save>
+          <Button variant="secondary" size="lg" onClick={save} loading={refreshing} data-diag-send-fallback-save>
             {saveState === 'saved' ? ds('saved') : ds('save')}
           </Button>
         ) : phase === 'done' || (!packageGone && closeOnly) ? undefined : (
-          <Button variant="ghost" size="lg" onClick={() => onOpenChange(false)} data-diag-send-dismiss>
+          <Button variant="secondary" size="lg" onClick={() => onOpenChange(false)} data-diag-send-dismiss>
             {ds('close')}
           </Button>
         ),
@@ -603,8 +603,9 @@ export function DiagnosticsSendDialog({
         </div>
 
         <FieldGroup>
-          <section aria-label={ds('extrasTitle')} className="flex flex-col gap-1.5 px-3 py-2" data-diag-send-extras>
-            <div className="flex items-center justify-between gap-2">
+          <section aria-label={ds('extrasTitle')} className="flex flex-col gap-1.5 px-3 pb-3 pt-2" data-diag-send-extras>
+            {/* 整行伸进右内边距 10px：无底按钮的字与下面「查看内容」同一条右边线（负边距放在按钮上会让这一行横向溢出） */}
+            <div className="-mr-2.5 flex items-center justify-between gap-2">
               <h3 className="type-section">{ds('extrasTitle')}</h3>
               <Button variant="ghost" size="sm" disabled={!editable} onClick={toggleAllOptions} data-diag-send-extras-all>
                 {allOptionsOn ? ds('extrasSelectNone') : ds('extrasSelectAll')}
