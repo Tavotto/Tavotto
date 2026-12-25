@@ -1943,8 +1943,8 @@ def test_pyramid_labels_keep_worksheet_precision_and_orientation_at_zero(project
 
 
 @pytest.mark.parametrize("direction", [1, 3])
-def test_a_bar_gradient_in_an_unverified_direction_is_refused(direction):
-    from tavotto.engine import opju, originchart, originwrite
+def test_a_bar_gradient_in_an_unverified_direction_opens_flat_with_a_notice(direction):
+    from tavotto.engine import originchart, originwrite
 
     raw = (Path(__file__).parent / "fixtures/origin/originlab/gradbars.opju").read_bytes()
     fields = {}
@@ -1956,8 +1956,10 @@ def test_a_bar_gradient_in_an_unverified_direction_is_refused(direction):
     originwrite._replace_sparse(record, 200, bytes([direction]), allow_resize=True)
     edited = originwrite._assemble(raw, {(start, end): record})
     pages = originchart.ProjectPages(edited)
-    with pytest.raises(opju.OriginFormatError, match="Unsupported bar gradient direction"):
-        originchart.import_view(edited, pages.select("Graph1"), engine)
+    _, chart, _, omissions = originchart.import_view(edited, pages.select("Graph1"), engine)
+    bars = [series for series in chart["model"]["series"] if series["kind"] == "bar"]
+    assert bars and not any(series.get("bar_gradient") for series in bars)
+    assert "drawing_overlay" in omissions
 
 
 def test_the_flat_bar_direction_rule_leaves_3d_gradient_bars_open():

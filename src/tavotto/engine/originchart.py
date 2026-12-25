@@ -5527,11 +5527,17 @@ def _read_layer(
                 # brush and are read elsewhere. Only 2 matches a checked page: the
                 # ramp runs along the value axis from its first colour. Origin 2027
                 # draws 0 and 3 reversed and gives 0 and 1 an upright legend sample.
-                if r[200] != 2:
-                    raise OriginFormatError("Unsupported bar gradient direction")
                 colors, palette, first_stop = originbarcolors.gradient(raw, record[1], stop, r)
-                options = {"bar_gradient": colors}
-                remember(owner, "facecolor", palette, first_stop, "gradient_start")
+                if r[200] == 2:
+                    options = {"bar_gradient": colors}
+                    remember(owner, "facecolor", palette, first_stop, "gradient_start")
+                else:
+                    # Keep the page: a flat first colour and a notice, never a
+                    # ramp that may run the other way.
+                    options = {}
+                    style["facecolor"] = colors[0]
+                    if "drawing_overlay" not in diagnostics:
+                        diagnostics.append("drawing_overlay")
             if not r[372] & 16:
                 bind_plot_display(sid, r, record, style)
             add(sid, "bar", y, x, style, orientation="horizontal", **options)
