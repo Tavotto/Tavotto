@@ -5,7 +5,7 @@
  * 三种情况：已列出 / 只对部分图列出 / 未列出。**没有「不符合」**——期刊没列出不等于不收。
  */
 import type { SubmissionCheckRequirement } from './api'
-import { FORMATS, type ExportFormat } from './exportRequest'
+import type { ExportFormat } from './exportRequest'
 
 export interface JournalFormats {
   /** 不带条件的名单里有它 */
@@ -16,8 +16,11 @@ export interface JournalFormats {
   any: boolean
 }
 
+// 只引类型：本文件被 `journalV2` 引用，引 `exportRequest` 的值会绕成 import 环。少写一种格式编译不过
+const KNOWN: Record<ExportFormat, true> = { pdf: true, png: true, eps: true, tiff: true, svg: true }
+
 const known = (v: unknown): ExportFormat[] =>
-  Array.isArray(v) ? FORMATS.filter((f) => v.includes(f)) : []
+  Array.isArray(v) ? (Object.keys(KNOWN) as ExportFormat[]).filter((f) => v.includes(f)) : []
 
 /** 校验并清洗后端回的那一项；一种格式都没列、也没写「均可」= 没有这一项 */
 export function journalFormatsOf(raw: unknown): JournalFormats | null {
