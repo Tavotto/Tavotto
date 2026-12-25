@@ -8076,6 +8076,7 @@ export default interface Resources {
       "minor_width": "次刻度线宽",
       "mutation_scale": "箭头帽大小",
       "ncol": "列数",
+      "offset_pt": "位置微调",
       "orientation": "方向",
       "origin": "原点位置",
       "outline_color": "外框颜色",

@@ -947,6 +947,7 @@
     "minor_width": "Espessura das marcas secundárias",
     "mutation_scale": "Escala da ponta da seta",
     "ncol": "Colunas",
+    "offset_pt": "Deslocamento da posição",
     "orientation": "Orientação",
     "origin": "Origem",
     "outline_visible": "Contorno",
