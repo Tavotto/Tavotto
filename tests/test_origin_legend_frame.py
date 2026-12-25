@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from tavotto.engine import originchart
+from tavotto.engine import chartregions, originchart
 
 FIXTURES = Path(__file__).parent / "fixtures/origin/originlab"
 NONE = ("none", "none", 0)
@@ -45,3 +45,25 @@ def test_the_saved_frame_replaces_the_plot_default(name, page, frame):
     assert not {("axes_0.legend", p) for p in ("facecolor", "edgecolor", "frame_linewidth")} & set(
         fields
     )
+
+
+@pytest.mark.parametrize("data_pen, key_pen", [(1.0, 0.24), (0.0, 0.0)])
+@pytest.mark.parametrize("shape", ["ellipse", "rectangle"])
+def test_an_error_region_key_has_a_hairline_outline(shape, data_pen, key_pen):
+    from matplotlib.figure import Figure
+
+    figure = Figure()
+    ax = figure.subplots()
+    series = dict(
+        id="plot1",
+        x="x",
+        y="y",
+        region=dict(shape=shape, radius_x="w", radius_y="h"),
+        style=dict(facecolor="#5E9AEC", edgecolor="#515151", linewidth=data_pen),
+    )
+    columns = dict(x=[1.0], y=[1.0], w=[0.5], h=[0.5])
+    region = chartregions.add(ax, series, columns, 1)
+    handler = chartregions.legend_handler(None)
+    legend = ax.legend([region], ["Y"], handler_map={region: handler})
+    assert region.get_linewidth()[0] == data_pen
+    assert legend.legend_handles[0].get_linewidth() == key_pen
