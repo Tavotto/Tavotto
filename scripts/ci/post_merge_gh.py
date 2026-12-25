@@ -17,10 +17,12 @@
 from __future__ import annotations
 
 import argparse
+import http.client
 import io
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -48,6 +50,8 @@ COMPANION_WINDOW = 10
 #: 二分任务按系统分，workflow 里各有一个字面量 runs-on 的 job。
 BISECT_OS = {"ubuntu-24.04": "linux", "macos-latest": "macos", "windows-latest": "windows"}
 MAX_CASES = 50
+#: 只读请求遇到 5xx、断线、响应没收全时，隔这么多秒再试（2026-12-25：一次断线就让整轮裁决作废）。
+GET_RETRY_WAITS = (2, 8, 20)
 
 
 class _NoAuthRedirect(urllib.request.HTTPRedirectHandler):
@@ -82,8 +86,17 @@ class Api:
                 "User-Agent": "post-merge-suite",
             },
         )
-        with self._opener.open(req, timeout=60) as resp:
-            return resp.read()
+        # 只有 GET 重试：写操作断线时可能已经生效，重发会多一条评论 / 多一次重跑
+        for wait in (*GET_RETRY_WAITS, None) if method == "GET" else (None,):
+            try:
+                with self._opener.open(req, timeout=60) as resp:
+                    return resp.read()
+            except (OSError, http.client.HTTPException) as err:
+                answered = isinstance(err, urllib.error.HTTPError) and err.code < 500
+                if answered or wait is None:
+                    raise
+            time.sleep(wait)
+        raise AssertionError("unreachable")
 
     def get(self, path: str, **query):
         return json.loads(self._request("GET", path, **query) or b"null")

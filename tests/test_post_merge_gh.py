@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import http.client
 import io
 import sys
+import urllib.error
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "ci"))
 
@@ -274,3 +278,57 @@ def test_attempt_jobs_pages_below_the_size_github_answers_with_502():
 
     assert GH.attempt_jobs(Paged(), 1, 2) == (jobs, True)
     assert asked == [1, 2, 3]
+
+
+class _CutShort(io.BytesIO):
+    def read(self, *_):
+        raise http.client.IncompleteRead(b"", 180045)
+
+
+def _http_error(code: int) -> urllib.error.HTTPError:
+    return urllib.error.HTTPError("u", code, "x", {}, None)
+
+
+def _api_answering(monkeypatch, *answers):
+    """真的 Api，换掉 opener：依次给出 answers（异常就抛）；返回 (api, 请求记录, 等待记录)。"""
+    api, calls, waits = GH.Api("o/r", "t"), [], []
+    rest = list(answers)
+
+    def open_(req, timeout):
+        calls.append(req.get_method())
+        answer = rest.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(api._opener, "open", open_)
+    monkeypatch.setattr(GH.time, "sleep", waits.append)
+    return api, calls, waits
+
+
+@pytest.mark.parametrize(
+    "broken", [_CutShort(), _http_error(502), urllib.error.URLError("reset"), TimeoutError()]
+)
+def test_get_retries_a_dropped_or_unanswered_response(monkeypatch, broken):
+    api, calls, waits = _api_answering(monkeypatch, broken, io.BytesIO(b'{"ok": 1}'))
+    assert api.get("x") == {"ok": 1}
+    assert len(calls) == 2 and waits == [GH.GET_RETRY_WAITS[0]]
+
+
+def test_get_gives_up_and_stays_red_when_github_keeps_failing(monkeypatch):
+    tries = len(GH.GET_RETRY_WAITS) + 1
+    api, calls, _ = _api_answering(monkeypatch, *[_http_error(502) for _ in range(tries)])
+    with pytest.raises(urllib.error.HTTPError):
+        api.get("x")
+    assert len(calls) == tries
+
+
+def test_refusals_and_writes_are_sent_once(monkeypatch):
+    api, calls, waits = _api_answering(monkeypatch, _http_error(404), _CutShort(), _http_error(502))
+    with pytest.raises(urllib.error.HTTPError):
+        api.get("x")
+    with pytest.raises(http.client.IncompleteRead):
+        api.post("x", {})
+    with pytest.raises(urllib.error.HTTPError):
+        api.patch("x", {})
+    assert calls == ["GET", "POST", "PATCH"] and waits == []
