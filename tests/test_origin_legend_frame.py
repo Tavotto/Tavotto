@@ -112,8 +112,8 @@ def test_a_legend_spread_out_by_its_author_keeps_its_rows_apart(project):
     # text lines apart in Origin's own export. Its scale cannot explain that height.
     raw = (FIXTURES / "RadialBub.opju").read_bytes()
     assert _opened_legend(project[0], raw, "Graph1")["labelspacing"] == pytest.approx(
-        # Taken from the text height the installed matplotlib measures: 1.064 on 3.10
-        # and 1.036 on 3.11 draw the rows equally far apart.
+        # Derived from the text height that the local matplotlib and fonts measure, so it
+        # varies with the environment; the rows are drawn equally far apart.
         1.05,
         abs=0.03,
     )
