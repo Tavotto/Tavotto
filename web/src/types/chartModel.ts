@@ -1941,13 +1941,11 @@ export function validateChartModel(model: unknown): ChartVerdict {
       const geometry = sr.marker_geometry
       if ((sr.kind !== 'scatter' && sr.kind !== 'line') || !keysAllowed(sr, 'event_span' in sr ? contract.EVENT_SERIES_KEYS : contract.MARKER_GEOMETRY_SERIES_KEYS) || !validMarkers(geometry, true)) return invalid()
       const shapes = new Set(geometry.map(m => m.shape))
-      // A group member may draw its group head's symbol shape. A line checks the
-      // head's shape too; a scatter member only needs the link.
+      // A group member may draw its group head's symbol shape.
       const source = (sr.style_sources as ChartSeries['style_sources'] | null)?.marker
-      const linked = typeof source === 'string' && !Object.hasOwn(sr.style ?? {}, 'marker')
-      const owner = linked ? (sr.kind === 'line' ? lineStyles.get(source) : undefined) : sr.style
+      const owner = Object.hasOwn(sr.style ?? {}, 'marker') || typeof source !== 'string' ? sr.style : lineStyles.get(source)
       const marker = (owner as ChartSeries['style'] | undefined)?.marker
-      if ((marker === undefined && !linked) || (marker !== undefined && (typeof marker !== 'string' || !shapes.has(marker))) || shapes.size !== geometry.length) return invalid()
+      if (typeof marker !== 'string' || !shapes.has(marker) || shapes.size !== geometry.length) return invalid()
     }
     if ('y_offset' in sr && (sr.kind !== 'line' || !isFiniteNumber(sr.y_offset))) return invalid()
     if ('band_gradient' in sr) {
