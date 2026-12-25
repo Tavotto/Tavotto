@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
+import shutil
+import stat
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -83,7 +87,9 @@ def test_a_source_that_changes_while_copying_means_no_replica(project, monkeypat
 
     def copy_then_edit(src, dst, **kw):
         real(src, dst, **kw)
-        (project / "sub" / "data.csv").write_text("edited meanwhile", encoding="utf-8")
+        # 只在它自己拷完之后改：别的线程还在拷它时，Windows 不让写
+        if os.path.basename(src) == "data.csv":
+            (project / "sub" / "data.csv").write_text("edited meanwhile", encoding="utf-8")
 
     monkeypatch.setattr(pr.shutil, "copy2", copy_then_edit)
     _refused(project, pr.REASON_CHANGED)
@@ -337,3 +343,95 @@ def test_a_reused_copy_never_keeps_the_last_runs_file_list(project):
     assert "added.csv" not in before and "added.csv" in after
     st = os.stat(project / "added.csv")
     assert after["added.csv"] == [st.st_size, st.st_mtime_ns]
+
+
+def test_restoring_a_used_copy_brings_back_the_project_and_never_follows_links(project, tmp_path):
+    used = pr.create(project)
+    (used.root / "extra").mkdir()
+    (used.root / "extra" / "left.txt").write_text("x", encoding="utf-8")
+    (used.root / "fig.py").write_text("changed", encoding="utf-8")
+    fresh = pr.restore(used)
+    assert fresh.root == used.root and not (used.root / "extra").exists()
+    assert (used.root / "fig.py").read_bytes() == (project / "fig.py").read_bytes()
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep.txt").write_text("mine", encoding="utf-8")
+    try:
+        (used.root / "link").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("this machine cannot create links")
+    with pytest.raises(pr.ReplicaUnavailable):
+        pr.restore(fresh)
+    assert (outside / "keep.txt").read_text(encoding="utf-8") == "mine"
+
+
+def _link_folder(link, target):
+    """文件夹链接；Windows 上建目录联接（不要管理员权限，也正是 `is_symlink` 认不出的那种）。"""
+    if os.name == "nt":
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
+@pytest.mark.parametrize("where", ["inside", "root", "holder"])
+def test_restoring_never_deletes_through_a_folder_link(project, tmp_path, where):
+    used = pr.create(project)
+    outside = tmp_path / "outside"
+    (outside / used.root.name).mkdir(parents=True)
+    (outside / "keep.txt").write_text("mine", encoding="utf-8")
+    (outside / used.root.name / "keep.txt").write_text("mine", encoding="utf-8")
+    place = {"inside": used.root / "link", "root": used.root, "holder": used.root.parent}[where]
+    if where != "inside":
+        shutil.move(place, tmp_path / "moved")
+    _link_folder(place, outside)
+    with pytest.raises(pr.ReplicaUnavailable):
+        pr.restore(used)
+    assert (outside / "keep.txt").exists()
+    assert (outside / used.root.name / "keep.txt").exists()
+
+
+def test_restoring_refuses_a_folder_that_is_not_ours(project, tmp_path):
+    used = pr.create(project)
+    with pytest.raises(ValueError):
+        pr.restore(dataclasses.replace(used, home=tmp_path))
+    assert (used.root / "fig.py").exists()
+
+
+def test_a_folder_junction_counts_as_a_link_on_every_python():
+    """`DirEntry.is_junction` 3.12 才有，3.10 / 3.11 也得认出来；OneDrive 的普通文件也带重解析点，不能算。"""
+
+    class Entry:
+        def __init__(self, tag):
+            self.tag = tag
+
+        def stat(self, *, follow_symlinks):
+            assert follow_symlinks is False
+            return SimpleNamespace(st_mode=stat.S_IFDIR, st_reparse_tag=self.tag)
+
+    assert pr._is_link(Entry(0xA0000003))
+    assert not pr._is_link(Entry(0x9000001A)) and not pr._is_link(Entry(0))
+
+
+def test_reusing_a_copy_never_follows_a_replaced_root(project, tmp_path):
+    """脚本把副本根换成了链接：交还后再备，不能跟过去删，也不能把那里当副本用。"""
+    first = pr.create(project)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep.txt").write_text("mine", encoding="utf-8")
+    shutil.move(first.root, tmp_path / "moved")
+    _link_folder(first.root, outside)
+    pr.release(first)
+    second = pr.create(project)
+    assert (outside / "keep.txt").read_text(encoding="utf-8") == "mine"
+    assert second.root != first.root and _tree(second.root) == _tree(project)
+
+
+def test_an_unused_rerun_mark_does_not_reach_the_next_run(project):
+    again = pr.restore(pr.create(project))
+    mark = again.root.parent / figcapture.COPY_RESTORED_FILE
+    assert mark.exists()
+    pr.release(again)
+    assert pr.create(project).root == again.root and not mark.exists()
