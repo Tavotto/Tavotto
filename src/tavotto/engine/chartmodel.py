@@ -3227,6 +3227,8 @@ def _validate_polar_axis(ax):
             raise ChartModelError("chart_model_invalid", "invalid matrix rim stroke")
     elif categories:
         _keys(spec, chartfields.CATEGORICAL_POLAR_KEYS, "axes.polar")
+        if "layer_scale" in spec and _finite(spec["layer_scale"], "polar layer scale") <= 0:
+            raise ChartModelError("chart_model_invalid", "invalid polar layer scale")
         period = spec.get("angular_period")
         if (
             type(period) is not int

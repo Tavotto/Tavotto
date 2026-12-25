@@ -369,6 +369,16 @@ def _label_cell(label):
     return outline
 
 
+def _spoke_label(tick, loc, va):
+    """沿半径写的刻度文字：左半圆转过 180° 保持正读，对齐端跟着换边。"""
+    angle = (math.degrees(loc) + 180) % 360 - 180
+    left = abs(angle) > 90 + 1e-6
+    tick._set_labelrotation(angle + 180 if left else angle)
+    tick.label1.set_rotation_mode("anchor")
+    tick.label1.set_ha("right" if left else "left")
+    tick.label1.set_va(va)
+
+
 class WorksheetPolarAxes(PolarAxes):
     def set_angular_axis_position(self, value):
         self.angular_axis_position = float(value)
@@ -420,21 +430,13 @@ class WorksheetPolarAxes(PolarAxes):
                 label.set_transform(self.get_xaxis_text1_transform(0)[0] + shift)
                 continue
             if self._matrix_sectors:
-                angle = (math.degrees(loc) + 180) % 360 - 180
-                left = abs(angle) > 90
-                tick._set_labelrotation(angle + 180 if left else angle)
-                tick.label1.set_rotation_mode("anchor")
-                tick.label1.set_ha("right" if left else "left")
-                tick.label1.set_va("center_baseline")
+                _spoke_label(tick, loc, "center_baseline")
                 # Radial labels clear the rim by 1.75 major tick lengths. ThetaTick
                 # already adds the outward tick and a fixed 7 pt for centred text.
                 tick.set_pad(0.75 * tick.tick2line.get_markersize() - 7)
                 continue
             if self._worksheet_categories:
-                tick._set_labelrotation(math.degrees(loc))
-                tick.label1.set_rotation_mode("anchor")
-                tick.label1.set_ha("left")
-                tick.label1.set_va("center")
+                _spoke_label(tick, loc, "center")
                 continue
             x, y = math.cos(loc), math.sin(loc)
             tick.label1.set_ha("center" if abs(x) < 1e-8 else "left" if x > 0 else "right")
@@ -606,7 +608,9 @@ def configure(ax, policy, columns, inner_axis=None):
         step = policy["radial_step"]
         ax.yaxis.set_major_locator(_IncludeOrigin(_CategoryRings(step)))
         ax.yaxis.set_minor_locator(_CategoryRings(step, minor=True))
+        # PolarAxes.draw 会按半径下限重新显示内圈，只能让它不上色。
         ax.spines["inner"].set_visible(False)
+        ax.spines["inner"].set_edgecolor("none")
         ax.tick_params(axis="y", labelleft=False, labelright=False, length=0)
 
         def follow_range(owner):

@@ -531,6 +531,7 @@ CATEGORICAL_POLAR_KEYS = (
     "angular_period",
     "inner_ratio",
     "radial_step",
+    "layer_scale",
 )
 RADAR_KEYS = ("spoke_column", "radial_step", "label_angle_deg", "rulers")
 POLAR_RULERS_KEYS = ("length_scale", "unit_pt", "inward", "outward", "x_offset_em", "y_offset_em")

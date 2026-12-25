@@ -1784,6 +1784,12 @@ def _read_layer(
 
     polar_matrix = coordinate_system == 33 and plot_type == 226
     radial_bubbles = coordinate_system == 33 and not polar_matrix
+    # 分类极坐标层的刻度文字与线宽按层缩放系数画（Origin 的 layer.factor）。
+    polar_scale = 1
+    if radial_bubbles and reader.native_polar_scale and native_scale != 1:
+        if not math.isfinite(native_scale) or not 0 < native_scale <= 100:
+            raise OriginFormatError("Invalid categorical polar layer scale")
+        polar_scale = native_scale
     if plot_type in (122, 225):
         if display & 0x1F != 0x1F:
             raise OriginFormatError("Unsupported sector layer display settings")
@@ -2099,6 +2105,8 @@ def _read_layer(
         if plot_type != 201:
             raise OriginFormatError("Unresolved categorical polar plot")
         ax.update(originpolar.category_projection(raw, start, stop, layer))
+        if polar_scale != 1:
+            ax["polar"]["layer_scale"] = polar_scale
     elif polar:
         ax.update(originpolar.projection(raw, start, stop, layer))
     if ternary:
@@ -2743,6 +2751,7 @@ def _read_layer(
     axis_text_scale = matrix_coordinates.get(
         "layer_scale", column_text_scale if column_text_scale != 1 else axis_scale
     )
+    tick_text_scale = polar_scale if polar_scale != 1 else axis_text_scale
     radar_rulers = radar and reader.native_angular_rim
     formats = (
         {}
@@ -2765,8 +2774,8 @@ def _read_layer(
             right_y=right_y,
             mirrored=mirrored if reader.native_far_axes and not polar else None,
             polar=polar,
-            layer_scale=axis_scale,
-            text_scale=axis_text_scale,
+            layer_scale=polar_scale if polar_scale != 1 else axis_scale,
+            text_scale=tick_text_scale,
             stored_frames=depth_frames[0] + depth_frames[1] if depth_frames else None,
         )
     )
@@ -3078,7 +3087,7 @@ def _read_layer(
                 expected = (*expected[:2], sides)
             if (label_type, rotation, sides) != expected:
                 raise OriginFormatError("Unsupported polar label format")
-            patch(gid, "fontsize", point_size(font))
+            patch(gid, "fontsize", origintext.page_points(point_size(font), polar_scale))
             for prop, value in face.items():
                 patch(gid, prop, value)
             if family := display_family(family, bottom_axis=radar_rulers):
@@ -3866,7 +3875,7 @@ def _read_layer(
                     "table_row_fontsize",
                 )
             font_scale = table.font_scale if table and axis == "x" else 1
-            patch(gid, "fontsize", origintext.page_points(font, axis_text_scale) * font_scale)
+            patch(gid, "fontsize", origintext.page_points(font, tick_text_scale) * font_scale)
             major_marks = ax.get("tick_marks", {}).get(axis + "_major", {})
             patch(
                 gid,
