@@ -47,8 +47,13 @@ def _load():
 _K = _load()
 
 
+def to_unix_ns(ticks: int) -> int:
+    """Windows 从 1601 年起按 100 纳秒计；换成与 `st_mtime_ns` 同一个钟。0 = 没有这一项（FAT 之类）。"""
+    return max((ticks - 116444736000000000) * 100, 0) if ticks else 0
+
+
 def parse(raw: bytes) -> dict[str, int]:
-    """一批目录项 → `{文件名: 更改时间}`。"""
+    """一批目录项 → `{文件名: 更改时间（Unix 纳秒）}`。"""
     out: dict[str, int] = {}
     at = 0
     while True:
@@ -56,7 +61,7 @@ def parse(raw: bytes) -> dict[str, int]:
         (changed,) = struct.unpack_from("<q", raw, at + _CHANGE)
         (size,) = struct.unpack_from("<I", raw, at + _NAME_LEN)
         name = raw[at + _NAME : at + _NAME + size].decode("utf-16-le", "surrogatepass")
-        if changed:  # FAT 之类没有这一项
+        if changed := to_unix_ns(changed):
             out[name] = changed
         if not step:
             return out
@@ -76,7 +81,7 @@ def of_file(path: str | os.PathLike) -> int | None:
     try:
         if not _K.GetFileInformationByHandleEx(handle, 0, buf, 40):
             return None
-        return struct.unpack_from("<q", buf.raw, 24)[0] or None
+        return to_unix_ns(struct.unpack_from("<q", buf.raw, 24)[0]) or None
     finally:
         _K.CloseHandle(handle)
 

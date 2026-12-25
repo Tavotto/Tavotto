@@ -3757,7 +3757,9 @@ def _open_replica(worker) -> None:
 def _note_run(worker) -> None:
     """跑脚本之前写下放回的说明，上一遍的写入记账随之作废。"""
     if _isolated(worker):
-        return  # 写回校验的重放：绝不放回
+        # 写回校验的重放：绝不放回。副本可能是正常运行交还的，它的说明还在，下次启动会当成没放完
+        replicaputback.forget(worker.replica)
+        return
     replicaputback.start(
         worker.replica,
         relative_lands=worker.spec.cwd_mode != execspec.CWD_SANDBOX,
@@ -3766,10 +3768,22 @@ def _note_run(worker) -> None:
     )
 
 
+def _note_replica_child(worker) -> None:
+    """记下在副本里跑的进程：Tavotto 崩了它可能还在跑，下次启动的清理要等它结束。记不下来不挡运行。"""
+    pid = getattr(worker, "child_pid", None)
+    if worker.replica is None or not pid:
+        return
+    try:
+        worker.replica.note_child(pid)
+    except OSError as exc:
+        LOG.warning("副本里的进程号没记下来: %s", type(exc).__name__)
+
+
 def _begin_settling(worker) -> None:
     """又要跑一遍脚本：上一遍的放回结论作废。"""
     worker.replica_settled = False
     worker.last_build_kept_aside = None
+    worker.last_build_failed_writes = None
 
 
 def _isolated(worker) -> bool:
@@ -3799,6 +3813,11 @@ def settle_replica(worker, *, completed: bool, final: bool = True) -> None:
         worker.last_build_locked_writes = [
             *(getattr(worker, "last_build_locked_writes", None) or []),
             *report.locked,
+        ]
+    if report.failed:
+        worker.last_build_failed_writes = [
+            *(getattr(worker, "last_build_failed_writes", None) or []),
+            *report.failed,
         ]
 
 
@@ -4056,6 +4075,7 @@ class EngineWorker:
             self._log.close()
             discard_replica(self)
             raise
+        _note_replica_child(self)
         cur = getattr(_TRACE, "cur", None)
         if cur is not None:
             cur["spawn_ms"] = cur.get("spawn_ms", 0.0) + (time.perf_counter() - spawn_t0) * 1000
@@ -5366,6 +5386,7 @@ class WorkerdWorker:
         # 老 workerd 不报就是 None——那一维核不了，如实不核
         pid = resp.get("pid")
         self.child_pid = int(pid) if isinstance(pid, int) and pid > 0 else None
+        _note_replica_child(self)
         self.built = False
         self.last_build_descriptors = []
         self.last_build_pdf_pages = []
