@@ -95,6 +95,7 @@ order: 249
 - **文本表的分块与几层表头（ADR 0247 修订 2026-12-24 第二版）**：`adf.TextBook` 当成一张工作表读，只在原来的文本读法读不成时才走（`_as_sheet`），读得成的一字不变；少一格的行不补（`data_ragged`）；脚本写 `read_grid`，与 `read_xlsx` 共用 `grid_table`。只读一块时不问模型表头行。看护 `tests/test_ai_data_text_blocks.py`。
 - **组名只写在每组第一行（ADR 0247 修订 2026-12-24 第三版）**：`_groups_once` 证据齐全才补，在 `_summarize`（v2）里判一次（合画只在读各份时判，拼好的表传 `fill_once=False`，否则脚本读出的表和摘要对不上）；摘要记 `fill_down`，脚本包一层 `fill_groups`。新加读表路径时经 `_summarize` + `_reader_expr` / `_xlsx_reader_expr`，别自己拼读表那一句。看护 `tests/test_ai_data_groups_once.py`。
 - **候选表头读法（ADR 0247 修订 2026-12-25）**：`ai_data_candidates` 只在 `xlsx_layers` 等原有读法全部失败之后问；「数值列的表头里、表头以上不许有数」是硬约束，不许改成扣分；别往里加针对某种写法的分支，先看通用特征。
+- **框选（ADR 0247 修订 2026-12-25）**：工作表认不出表头、又没有可挑的块时，概览带 `grid`（`sheet_grid`：原样格子 + 工作表行号），清单 `sheets[].selectable`；前端 `RegionPicker` 框出的一块就是 `TableRef.region`，走挑块那条路，没有另一套读法。框选的一块读不成也带 `grid`，可以重选。空表、列数超限、文本表不给。看护 `tests/test_ai_data_box_select.py`、`regionPicker.test.tsx`。
 - **固定用例集**：`tests/fixtures/data_figure_cases/cases.json`（格式与判定器见 `tests/support/data_figure_cases.py` 文档串）；每条自带 `reference`（好回答）与 `trap`（踩坑），用例自证。手动入口 `scripts/dev/data_figure_bench.py`：默认假回答；`--real` 才连真模型，必须 `--max-calls` ≥ 用例数 × 2，**真实跑分花额度，开跑前先报预算**。
 
 ### 读懂数据（`engine/ai_data_roles.py`，ADR 0178 修订 2026-11-19，第 1 步）

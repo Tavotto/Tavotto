@@ -8,8 +8,9 @@
  * 任何失败出口只落三种结局（产品负责人 2026-11-10）：静默做完并说一句；一句话 + 一个主按钮直接完成用户原来想做的事；
  * 真做不了就「发送问题反馈」。本模块不出现纯文字报错，也没有「请去某处做某事」。
  */
-import { literal, msg, type UiMessage } from '@/i18n'
-import { ApiError, backendCodeMsg, backendErrorMsg, importAsset, type ImportedAsset } from '@/lib/api'
+import { formatMessage, literal, msg, type UiMessage } from '@/i18n'
+import { ApiError, backendCodeMsg, backendErrorMsg, importAsset, originRefusalHint, type ImportedAsset } from '@/lib/api'
+import { ellipsizeName } from '@/lib/middleEllipsis'
 import type { CanvasDropPlace } from '@/lib/canvasScriptDrop'
 import { checkpointChartUpgrade } from '@/lib/chartUpgrade'
 import { SCHEMA_PROJECT } from '@/types/document'
@@ -23,7 +24,7 @@ import { showOriginPageReference } from '@/store/originPageReference'
 import { captureProjectEpoch } from '@/lib/projectEpoch'
 import { deferUserEntry, takeDeferredEntryOutcome } from '@/store/documentRestore'
 import { captureDocumentRevision, useDocumentStore } from '@/store/documentStore'
-import { useUiStore, type StatusAction } from '@/store/uiStore'
+import { askConfirm, useUiStore, type StatusAction } from '@/store/uiStore'
 import { addPanelToCanvas, openFastEdit } from '@/store/workspace'
 
 /** 一个文件在画布上该怎么接 */
@@ -152,23 +153,57 @@ export interface IntakeProblem {
   reason?: UiMessage
   image?: boolean
   action?: StatusAction
+  /** 后端的英文原因：主句里不露出，收在「详情」里 */
+  detail?: string
+  /** 单个文件没放进去时放在提示第二行的那句（要读得全，不截断） */
+  hint?: UiMessage
 }
 
 const combined = (first: UiMessage, next: UiMessage) =>
   msg('canvasDrop.combinedNotices', { first, next }, 'workspace')
+
+const detailsAction = (name: string, detail: string, sentence?: UiMessage): StatusAction => ({
+  label: msg('notice.details', undefined, 'common'),
+  run: () => void askConfirm({
+    title: literal(name),
+    body: sentence ?? literal(detail),
+    note: sentence ? literal(detail) : undefined,
+    confirmLabel: msg('actions.copy', undefined, 'common'),
+    cancelLabel: msg('actions.close', undefined, 'common'),
+  }).then((copy) => {
+    if (copy) void navigator.clipboard.writeText(sentence ? `${formatMessage(sentence)}\n${detail}` : detail)
+  }),
+})
+
+/** 长文件名中间省略（中日韩按两格算）：第一行最多两行高 */
+const shortName = (name: string) =>
+  ellipsizeName(name, (s) => [...s].reduce((w, c) => w + (c > '\u2e7f' ? 2 : 1), 0), 40)
 
 /** 保留失败操作的主按钮，也别漏掉同批已放上画布的图页警告。 */
 export function reportProblems(problems: readonly IntakeProblem[], notice?: UiMessage): boolean {
   if (!problems.length) return false
   const [p] = problems
   const many = problems.length > 1
+  const oldOrigin = !many && !p.reason && extOf(p.name) === '.opj'
   const error = many
     ? msg('canvasDrop.importFailedMany', { count: problems.length }, 'workspace')
     : p.reason
-      ? msg('canvasDrop.importFailed', { name: p.name, reason: p.reason }, 'workspace')
-      : msg(p.image ? 'canvasDrop.unsupportedImage' : 'canvasDrop.unsupportedType', { name: p.name }, 'workspace')
-  const action = (!many && p.reason && p.action) || feedbackAction()
-  useUiStore.getState().setStatus(notice ? combined(error, notice) : error, 'error', action ? { action } : undefined)
+      ? msg('canvasDrop.importFailed', p.hint
+        ? { name: shortName(p.name), reason: literal('') }
+        : { name: p.name, reason: p.reason }, 'workspace')
+      : msg(
+          oldOrigin ? 'canvasDrop.unsupportedOpj' : p.image ? 'canvasDrop.unsupportedImage' : 'canvasDrop.unsupportedType',
+          { name: p.name },
+          'workspace',
+        )
+  // 旧版 Origin 工程用户自己就能转，不必引去发反馈
+  const first = oldOrigin ? undefined : (!many && p.reason && p.action) || feedbackAction()
+  const details = !many && p.detail ? detailsAction(p.name, p.detail, p.hint && p.reason) : undefined
+  const action = first ?? details
+  useUiStore.getState().setStatus(notice ? combined(error, notice) : error, 'error',
+    action
+      ? { action, ...(first && details && { secondaryAction: details }), ...(!many && p.hint && { subline: p.hint }) }
+      : undefined)
   return true
 }
 
@@ -220,7 +255,7 @@ async function importWithOriginSelection(file: File, name: string, project: stri
   const epoch = captureProjectEpoch()
   function recordFailure(error: unknown, displayName: string, selectedPage?: string) {
     const params = error instanceof ApiError && error.body.code === 'origin_import_unsupported' ? error.body.params : undefined
-    const { page, preview } = (params ?? {}) as Record<string, unknown>
+    const { page, preview, detail: stored } = (params ?? {}) as Record<string, unknown>
     const png = typeof page === 'string' && (!selectedPage || page === selectedPage) ? originPreviewSlice(file, preview) : null
     const action = png ? {
       label: msg('topbar.viewOriginThumbnail', undefined, 'workspace'),
@@ -228,7 +263,9 @@ async function importWithOriginSelection(file: File, name: string, project: stri
         if (epoch.still() && !moved()) showOriginPageReference({ kind: 'thumbnail', name: `${name} · ${page}`, png })
       },
     } : undefined
-    problems.push({ name: displayName, reason: reasonOf(error), ...(action && { action }) })
+    const detail = typeof stored === 'string' ? stored : undefined
+    const hint = params ? originRefusalHint(params as Record<string, unknown>) : undefined
+    problems.push({ name: displayName, reason: reasonOf(error), ...(action && { action }), ...(detail && { detail }), ...(hint && { hint }) })
   }
   async function open(page?: string, layer?: number) {
     if (digest) {

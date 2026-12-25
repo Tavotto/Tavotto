@@ -12,7 +12,7 @@ import textwrap
 
 import pytest
 
-from tavotto.engine import pool as engine_pool, runroute, workdir
+from tavotto.engine import pool as engine_pool, runroute, workdir, writetripwire
 from test_worker_blocked_file_ops import CODE, figs, needs_worker  # noqa: F401
 
 TAIL = """
@@ -41,8 +41,8 @@ CASES = [
         Image.open("tmp_stage.png").load()
         """,
         False,
-        "native",
-        True,
+        "safe",  # ADR 0239 D1：savefig 在暂存覆盖层里真写一份，safe 读得回
+        False,
     ),
     (
         "savefig_open_rb_project_mode",
@@ -51,8 +51,8 @@ CASES = [
         data = open("tmp_stage.png", "rb").read()
         """,
         True,
-        "native",
-        True,
+        "safe",  # ADR 0239 D1：savefig 在暂存覆盖层里真写一份，safe 读得回
+        False,
     ),
     (
         "savefig_pathobj_read_bytes",
@@ -63,8 +63,8 @@ CASES = [
         out.read_bytes()
         """,
         False,
-        "native",
-        True,
+        "safe",  # ADR 0239 D1：savefig 在暂存覆盖层里真写一份，safe 读得回
+        False,
     ),
     (
         "replace_script_relative_in_sandbox_mode",
@@ -181,7 +181,11 @@ def test_static_route_agrees_with_what_the_real_safe_worker_does(
     workdir.set_mode(figs, mode)
 
     route = runroute.decide(
-        runroute.facts_of(source), cwd_mode=mode, project_root=figs, script=script
+        runroute.facts_of(source),
+        cwd_mode=mode,
+        project_root=figs,
+        script=script,
+        safe_reads_saves=writetripwire.overlay_enabled(),  # 与 `preparation._route_of` 同一个来源
     )
     assert route.execution == expected, route.public()
 

@@ -66,7 +66,10 @@ order: 50
   4 组并行 44 个，Enterprise macOS 并发上限 50。合同按系统核：片号恰好 1..of、of 等于定好的数（`_EXPECTED_SHARD_COUNTS`）。
   上面「macOS 与 Windows 共用一个片数」那条从此失效。
   **2026-12-18 起 matrix 改成 os × shard 的轴 + `exclude`**（`include` 的格不受 exclude 影响），命令的 N 按系统取；
-  `full-ci` PR 上去掉 macOS 8 片，合并组不变（理由见 `ci-lanes.md`）。
+  `full-ci` PR 上去掉 macOS 全部片，合并组不变（理由见 `ci-lanes.md`）。
+  **2026-12-25 起 macOS 8 → 10 片（维护者批准）**：最近 22 个合并组的 176 片中位 55、最慢 70 分钟，31 片超过 60 分钟；
+  #3430 因一片撞上 75 分钟的会话上限被踢出队列。按比例估算 10 片每片中位约 44、最慢约 56 分钟，与 Windows 接近，合入后以实测为准。
+  会话上限不变。每个合并组占 13 个 macOS job，5 组并行 65 个，略超并发上限 60；12 片时最慢的是 Windows，不再受益。
   改任一个 job 的片数
   要同步改：`tests/test_merge_queue_workflows.py::test_pytest_shards_agree_between_the_matrix_and_the_command`
   按 job_id 各自的期望片数、`tests/test_ci_baseline.py` 里对 `live_workflow[...]["matrix"]`

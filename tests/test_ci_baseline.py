@@ -152,9 +152,9 @@ def test_the_real_ci_yml_yields_the_two_gates_and_their_closed_sets(live_workflo
         "shard": [str(k) for k in range(1, 16)],
     }
     # 每档独立定片数，实测见 docs/rules/ci/pytest-shards.md。
-    # backend-platforms 2026-11-24 起片数按系统分：Windows 16、macOS 8（2026-12-18 起轴 + exclude，解析器回展开后的格）。
+    # backend-platforms 2026-11-24 起片数按系统分：Windows 16、macOS 10（2026-12-18 起轴 + exclude，解析器回展开后的格）。
     assert live_workflow["backend-platforms"]["matrix"] == [
-        {"os": "macos-latest", "shard": str(k)} for k in range(1, 9)
+        {"os": "macos-latest", "shard": str(k)} for k in range(1, 11)
     ] + [{"os": "windows-latest", "shard": str(k)} for k in range(1, 17)]
 
 

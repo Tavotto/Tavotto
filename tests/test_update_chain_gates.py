@@ -752,10 +752,10 @@ def _role_case_block() -> str:
     return textwrap.dedent(m.group(0))
 
 
-def _classify(base: str) -> tuple[int, str]:
-    # APP_NAME 在 workflow 里由「产品名」那一步从 brand 常量写进 GITHUB_ENV；这里同源取
+def _classify(base: str, stem: str = brand.PRODUCT_NAME) -> tuple[int, str]:
+    # UPDATER_STEM 在 workflow 里由「产品名」那一步从 brand 常量写进 GITHUB_ENV；这里同源取
     script = (
-        f"APP_NAME={shlex.quote(brand.PRODUCT_NAME)}\n"
+        f"UPDATER_STEM={shlex.quote(stem)}\n"
         f"base={shlex.quote(base)}\nfor _ in 1; do\n{_role_case_block()}"
         'echo "$role $plat"\ndone\n'
     )
@@ -790,19 +790,30 @@ def test_a_mac_artifact_of_unknown_arch_fails_instead_of_being_skipped(base):
     assert code != 0, base
 
 
+@_NEEDS_REAL_BASH
+def test_beta_updater_packages_get_a_role_and_the_stable_name_does_not():
+    """测试版（ADR 0234 第三期）的包名带版本；测试版构建里冒出正式版名字的包就是拿错了。"""
+    stem = "Tavotto-Beta-1.0.4-beta.57"
+    assert _classify(f"{stem}.app.tar.gz", stem) == (0, "macos-updater darwin-aarch64")
+    assert _classify(f"{stem}-Intel.app.tar.gz", stem) == (0, "macos-intel-updater darwin-x86_64")
+    assert _classify("Tavotto.app.tar.gz", stem)[0] != 0
+
+
 def test_mac_updater_names_in_the_workflow_come_from_the_brand_constant():
-    """更新包名在 workflow 里只经 `${APP_NAME}` 出现（取自 brand.PRODUCT_NAME）。
+    """更新包名在 workflow 里只经 `${UPDATER_STEM}` 出现（由 APP_NAME 得出，取自 brand）。
 
     上面那组行为用例在「字面量恰好等于当前品牌名」时照样绿——写死与引用在今天
     不可区分，要到改名那天才分叉。所以这里直接看源：产出更新包的那一行与 case
-    里两条更新包模式都得引用 APP_NAME，且 APP_NAME 由读 brand 的那一步写入（按通道取，正式版就是 PRODUCT_NAME）。
+    里两条更新包模式都得引用 UPDATER_STEM（正式版等于 APP_NAME），且 APP_NAME 由读 brand 的那一步写入（按通道取，正式版就是 PRODUCT_NAME）。
     """
     src = (WORKFLOWS / "desktop-tauri.yml").read_text(encoding="utf-8")
     assert "from tavotto.engine import brand; print(brand.display_name(sys.argv[1]))" in src
     assert brand.display_name(brand.CHANNEL_STABLE) == brand.PRODUCT_NAME
     assert 'echo "APP_NAME=$APP_NAME" >> "$GITHUB_ENV"' in src
-    assert re.search(r'(?m)^\s*PKG="out/\$\{APP_NAME\}\$\{MAC_SUFFIX\}\.app\.tar\.gz"$', src), (
-        "产出更新包的那一行没有经 APP_NAME 取名"
+    assert 'STEM="${APP_NAME// /-}"' in src
+    assert 'echo "UPDATER_STEM=$STEM" >> "$GITHUB_ENV"' in src
+    assert re.search(r'(?m)^\s*PKG="out/\$\{UPDATER_STEM\}\$\{MAC_SUFFIX\}\.app\.tar\.gz"$', src), (
+        "产出更新包的那一行没有经 UPDATER_STEM 取名"
     )
     updater_arms = [
         ln.strip()
@@ -811,4 +822,4 @@ def test_mac_updater_names_in_the_workflow_come_from_the_brand_constant():
     ]
     assert len(updater_arms) == 2, updater_arms
     for arm in updater_arms:
-        assert arm.startswith('"${APP_NAME}'), f"更新包模式写死了名字：{arm}"
+        assert arm.startswith('"${UPDATER_STEM}'), f"更新包模式写死了名字：{arm}"

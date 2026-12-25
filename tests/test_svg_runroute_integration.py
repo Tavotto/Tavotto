@@ -19,6 +19,8 @@ from test_svg_execution_lifecycle import exported, save
 def test_routed_native_launch_failure_does_not_invent_execution_or_retire_saved_svg(
     project, monkeypatch
 ):
+    # 覆盖层开着时「存图再读回」留在 safe（ADR 0239 D1）；这里看的是路由到 native 之后的 SVG 归属
+    monkeypatch.setenv("TAVOTTO_SAFE_OVERLAY", "0")
     client, root = project
     source = svg_cases.run_script(client)
     reference = save(client, source)["figure_snapshots"]["panel"]
@@ -60,7 +62,7 @@ def test_routed_native_launch_failure_does_not_invent_execution_or_retire_saved_
 @fallback.nativekit.needs_user_python
 def test_routed_native_saves_svg_once_and_a_later_failed_execution_retires_it(tmp_path):
     proj, log = routing._project(tmp_path, routing.READBACK)
-    with fallback.sidecar_app(proj, tmp_path / "work", env_overrides=fallback.ENV) as app:
+    with fallback.sidecar_app(proj, tmp_path / "work", env_overrides=routing.NO_OVERLAY) as app:
         first = fallback._create(app)
         assert first["plan"]["route"]["execution"] == "native"
         final = fallback._settled(app, fallback._run(app, first))

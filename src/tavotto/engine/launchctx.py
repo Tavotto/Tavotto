@@ -59,6 +59,9 @@ from . import (
 #: 它们只可能来自 safe 回执。
 RECORD_VERSION = 2
 READABLE_VERSIONS = (1, 2)
+#: safe 能忠实运行的脚本范围的版本，随 native 记录一起写。safe 学会新的一类（原来必须退到 native 的）时加一：旧记录就不再把
+#: 这些脚本一直留在 native。1 = `savefig` 之后读得回自己存的文件（ADR 0239 D1）；没有这个字段的记录都早于它。
+SAFE_REVISION = 1
 
 PROFILE_SAFE = "safe"
 PROFILE_NATIVE = "native"
@@ -259,6 +262,7 @@ def build_native_record(
     record = {
         "version": RECORD_VERSION,
         "profile": PROFILE_NATIVE,
+        "safe_revision": SAFE_REVISION,
         "recorded_at": time.time(),
         "launch_id": str(getattr(plan, "plan_id", "") or ""),
         "interpreter": {

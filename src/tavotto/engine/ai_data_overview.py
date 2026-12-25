@@ -27,6 +27,7 @@ from . import (
     discover,
     projectenv,
 )
+from .xlsxread import XlsxBook, XlsxError
 
 #: 每个响应的上界：前多少行、每格 / 每个列名最多多少字符（超出截断加 `…`）。说明行的条数与长度上界在 `adf.LEAD_MAX_LINES` / `adf.PREVIEW_CHARS`
 PREVIEW_ROWS = 20
@@ -164,6 +165,26 @@ def resolve_file(root: str | Path, path) -> tuple[str, Path]:
     return hit, Path(base) / PurePosixPath(hit)
 
 
+def sheet_grid(file: Path, sheet: str | None) -> list[dict] | None:
+    """一张工作表的原样格子 `[{line, cells}]`，给用户自己框选要画的一块（ADR 0247 修订 2026-12-25）：`line` 是工作表行号，整行为空的不给，每行尾部的空格子不给。
+    读不出格子、不到两行、或一个数都没有 = None（没有可框选的）。大小由 `XlsxBook` 自己的格子预算管，这里不另设上限。"""
+    try:
+        with XlsxBook(file) as book:
+            rows = book.read(book.resolve(sheet).index)
+            lines = list(book.row_numbers)
+    except (XlsxError, OSError):
+        return None
+    if len(rows) < 2 or not any(adf.parse_cell(c)[0] == "numeric" for r in rows for c in r):
+        return None
+    out = []
+    for line, row in zip(lines, rows):
+        cells = [_clip(display_number(c), CELL_CHARS) for c in row]
+        while cells and not cells[-1].strip():
+            cells.pop()
+        out.append({"line": line, "cells": cells})
+    return out
+
+
 def overview(root: str | Path, path, *, sheet=None, header_row=None, region=None) -> dict:
     """一个数据文件（文本表或 XLSX 的一张表）的概览（形状见 ADR 0178「数据概览」）。
 
@@ -171,6 +192,7 @@ def overview(root: str | Path, path, *, sheet=None, header_row=None, region=None
     组名下面那一行数字说不准是水平还是观测时（`adf.LevelRowUnsure`）回 `unreadable` + `raw_lines`，让用户点一行再带着它重读。`sheet`：XLSX 的工作表名，缺省 = 第一张可见表。
     `region`：只读这张工作表里的一块（`"D1:H80"`，与 propose 的 `region` 同一口径）。整张表因为放着几块数据而读不成、或读得成但其实并排几张表时，
     `blocks` 是读得成的那几块（`ai_data_layout.data_blocks`），给用户挑；其余情况没有这一项。
+    工作表认不出表头、又没有可挑的块时，`grid` 是整张表原样的格子（`sheet_grid`），给用户框选；框选的一块读不成时也带着它，可以重选。
     读不了不抛：`status == "unreadable"` + 稳定码；请求本身不对（路径出界 / 文件不在 / 工作表不存在 / 参数形状）抛 `DataSourceError` /
     `ProposeError`。只读，用户文件一个字节不动。"""
     if sheet is not None and (
@@ -204,6 +226,11 @@ def overview(root: str | Path, path, *, sheet=None, header_row=None, region=None
                 blocks = layout_mod.data_blocks(file, sheet)
                 if blocks:
                     out["blocks"] = blocks
+            # 没有可挑的块（或框选的那一块读不成）：把整张表原样给出去，由用户自己框选
+            if "blocks" not in out and (region is not None or exc.code == "data_header_invalid"):
+                grid = sheet_grid(file, sheet)
+                if grid:
+                    out["grid"] = grid
             return out
         except Exception:  # noqa: BLE001 —— 单个文件的任何意外只是这一个读不了
             out.update(status="unreadable", code="data_unreadable")

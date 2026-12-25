@@ -21,6 +21,7 @@ import io
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -60,6 +61,10 @@ class _NoAuthRedirect(urllib.request.HTTPRedirectHandler):
         return new
 
 
+#: 读到 5xx 后隔几秒再试
+RETRY_PAUSES = (3, 10)
+
+
 class Api:
     def __init__(self, repo: str, token: str, base: str = "https://api.github.com"):
         self.repo = repo
@@ -86,7 +91,14 @@ class Api:
             return resp.read()
 
     def get(self, path: str, **query):
-        return json.loads(self._request("GET", path, **query) or b"null")
+        """只有读会重试：GitHub 自己的 5xx 多半过几秒就好；写不重试，免得重复发评论、重复重跑。"""
+        for pause in (*RETRY_PAUSES, None):
+            try:
+                return json.loads(self._request("GET", path, **query) or b"null")
+            except urllib.error.HTTPError as exc:
+                if pause is None or exc.code not in (500, 502, 503, 504):
+                    raise
+                time.sleep(pause)
 
     def post(self, path: str, body=None):
         return json.loads(self._request("POST", path, body) or b"null")
@@ -98,17 +110,21 @@ class Api:
         return self._request("GET", path)
 
 
-def pages(api, path: str, key: str | None = None, limit: int = 10, **query) -> tuple[list, bool]:
+#: 每页条数。GitHub 给带尝试号的 job 列表约 0.2 秒一条，超过 10 秒左右就回 502（2026-12-25 实测：100 条必断、50 条时断时好、20 条约 4 秒）。
+PAGE = 20
+
+
+def pages(api, path: str, key: str | None = None, limit: int = 50, **query) -> tuple[list, bool]:
     """翻页取全；返回 (条目, 是否确认取全)。``key`` 给出时响应是 ``{total_count, <key>: []}``。"""
     out: list = []
     total = None
     for page in range(1, limit + 1):
-        data = api.get(path, per_page=100, page=page, **query)
+        data = api.get(path, per_page=PAGE, page=page, **query)
         chunk = data[key] if key else data
         if key:
             total = data.get("total_count")
         out += chunk
-        if len(chunk) < 100:
+        if len(chunk) < PAGE or (total is not None and len(out) >= total):
             return out, total is None or len(out) >= total
     return out, False
 
