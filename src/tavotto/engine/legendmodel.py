@@ -1091,15 +1091,22 @@ def empty_caption_boxes(leg, renderer):
     }
 
 
-def frame_key_ids(leg):
-    """Identify the frame and every visible key artist after rebuilding the rows."""
+def frame_key_ids(leg, fill_below_keys=lambda: True):
+    """Identify the frame and every visible key artist after rebuilding the rows.
+
+    ``fill_below_keys`` is asked only for a painted frame: archives saved before
+    that rule keep their own order (chartlooks).
+    """
     gid = leg.get_gid()
     frame = leg.get_frame()
     if not leg.get_visible() or not frame.get_visible():
         return None
+    if not frame.get_facecolor()[3]:
+        if not (frame.get_edgecolor()[3] and frame.get_linewidth()):
+            return None
     # Origin 2027 draws the keys above a painted fill; only a bare outline
     # keeps its place over them.
-    if frame.get_facecolor()[3] or not (frame.get_edgecolor()[3] and frame.get_linewidth()):
+    elif fill_below_keys():
         return None
     frame.set_gid(f"{gid}-frame")
     keys = set()

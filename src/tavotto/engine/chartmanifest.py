@@ -19,6 +19,7 @@ import math
 import struct
 from functools import lru_cache
 
+from . import chartlooks
 from .manifest_fields import bar_paint_fields, bar_width_field, layer_order_field, visibility_field
 from .patchspec import make_patch, with_patch_value
 
@@ -1971,7 +1972,9 @@ def render_scaffold(
     key_layers = {}
     for key in frames_over_keys:
         legend = ownership["legend:" + key]
-        if layers := runtime.overrides.legendmodel.frame_key_ids(legend):
+        if layers := runtime.overrides.legendmodel.frame_key_ids(
+            legend, lambda: chartlooks.applies("legend_fill")
+        ):
             key_layers[legend.get_gid()] = layers
     members = _svg_members(state, gid_roles, runtime)
     stream = io.BytesIO()
