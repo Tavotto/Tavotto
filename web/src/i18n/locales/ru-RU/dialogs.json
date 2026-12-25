@@ -3445,7 +3445,7 @@
       "line": "Утолщить до {{value}} pt"
     },
     "result": {
-      "needsConversion": "Экспорт в RGB, нужна конвертация",
+      "needsConversion": "RGB, нужна конвертация",
       "pass": "соответствует",
       "fixed": "исправлено",
       "acked": "Проверено",
