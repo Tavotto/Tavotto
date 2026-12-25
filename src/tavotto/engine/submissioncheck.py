@@ -91,6 +91,14 @@ def _number(value: object) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+def _v1_formats(path: str, value: object) -> list[str]:
+    """v1 的 `info.formats_raw`（`{preferred, accepted}`）里不带限定的格式；「EPS (vector, line art)」这类只对部分图说的不算。"""
+    if path != "info.formats_raw" or not isinstance(value, dict):
+        return []
+    names = [x for k in ("preferred", "accepted") for x in value.get(k) or [] if isinstance(x, str)]
+    return journalfacts_fold.format_names([x for x in names if "(" not in x and "（" not in x])
+
+
 def _v1_rows(journal_id: str, catalog: dict | None) -> list[dict]:
     rows: list[dict] = []
     sources = journals.journal_sources(journal_id, catalog)
@@ -162,6 +170,7 @@ def _v1_rows(journal_id: str, catalog: dict | None) -> list[dict]:
                     "value": copy.deepcopy(src.get("value")),
                     "unit": None,
                     "conditions": {},
+                    "formats": _v1_formats(path, src.get("value")),
                     **base,
                 }
             )

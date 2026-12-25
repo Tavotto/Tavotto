@@ -637,3 +637,14 @@ def test_submission_rows_carry_the_unconditional_formats_only():
         (None, "confirm", ["tiff"]),
         (None, "confirm", []),
     ]
+
+
+def test_v1_format_rows_drop_qualified_entries():
+    from tavotto.engine import submissioncheck
+
+    value = {
+        "preferred": ["TIFF", "EPS (vector, line art)"],
+        "accepted": ["PDF", "TIFF（半色调图）"],
+    }
+    assert submissioncheck._v1_formats("info.formats_raw", value) == ["pdf", "tiff"]
+    assert submissioncheck._v1_formats("info.color_mode", value) == []

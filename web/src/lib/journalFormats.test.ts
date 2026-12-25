@@ -6,6 +6,7 @@ import { journalFormatsOf, judgeFormatRows, type JournalFormats } from './journa
 import type { JournalFieldSource } from './journals'
 import { bindingFor, journalCarry } from './specBinding'
 import { submitExportDefaults } from './submitReport'
+import { rowEntry, rowWant } from './submitRows'
 
 const v1 = (accepted: string[]) => ({ 'info.formats_raw': { value: { preferred: [], accepted }, unset: false } as unknown as JournalFieldSource })
 const advice = (f: Partial<JournalFormats>, accepted?: string[]) =>
@@ -69,6 +70,19 @@ describe('投稿核对的格式行', () => {
     expect(out.map((r) => [r.source_state, r.state])).toEqual([['preflight', 'pass'], ['confirm', 'confirm'], ['confirm', 'confirm']])
     expect(judgeFormatRows(rows, 'png')).toBe(rows)
     expect(judgeFormatRows(out, 'pdf')).toBe(out)
+  })
+})
+
+describe('旧目录的格式行', () => {
+  it('写出名单，不只说「有要求」', () => {
+    const r = {
+      id: 'v1:info.formats_raw', check: null, relation: null, unit: null, conditions: {}, stage: 'any', source_state: 'confirm',
+      value: { preferred: ['TIFF'], accepted: ['PDF'] }, origin: { catalog: 'v1', path: 'info.formats_raw' },
+    } as unknown as SubmissionCheckRequirement
+    const [path, src] = rowEntry(r, null)
+    const text = rowWant(r, [path, { ...src, qualifier: 'recommended' }])
+    expect(text).toContain('TIFF')
+    expect(text).toContain('PDF')
   })
 })
 
