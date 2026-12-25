@@ -920,6 +920,7 @@ def _place_bottom_xlabel(ax, clearance, renderer, extra_row=0, *, automatic_spac
     probe.set_position((0, 0))
     if explicit_alignment:
         gap += font_box(title)[1 if top_side else 0]
+        gap -= clearance.get("lift_em", 0) * title.get_fontsize()
         bounds = probe.get_window_extent(renderer)
         # Map the native line cell to the live Text anchor. Keep measuring the
         # automatic position while it is dragged so native offset steps round-trip.

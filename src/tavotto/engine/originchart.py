@@ -100,6 +100,8 @@ _COLUMN_REF = re.compile(
 # Origin measures default horizontal-title clearance in 70/in tick arms.
 _TICK_LABEL_ARMS = {"outward": 1.75, "inward": 1.125}
 _XTITLE_ARMS = {"outward": 2.2 * originmarks.LENGTH_SCALE, "inward": 1.6 * originmarks.LENGTH_SCALE}
+# 瀑布图的 X 标题比平面图更贴近刻度数字，按标题字号收回；两页样例校准。
+_WATERFALL_TITLE_LIFT_EM = 0.49
 
 
 def _band_fill(record, first, second, inverted):
@@ -3598,6 +3600,8 @@ def _read_layer(
                     )
                     if font_families.get(label) == "":
                         policy["fontfamily"] = origintext.INHERITED_FAMILY
+                    if waterfall and axis == "x":
+                        policy["lift_em"] = _WATERFALL_TITLE_LIFT_EM
                     ax["xlabel_tick_clearance" if axis == "x" else "left_ylabel_layout"] = policy
                     remember(gid, "pos_frac", span, (steps, counts, (w, h)), "axis_title_offset")
                     for attr in ("ha", "va"):

@@ -77,3 +77,19 @@ def test_a_fresh_read_is_drawn_like_the_archived_chart():
     drawn = originreplay.drawn_like(chart, like)["model"]["axes"][0]["depth_projection"]["camera"]
     assert drawn == older
     assert "front_ticks" in projection["camera"]
+
+
+@pytest.mark.parametrize(
+    ("sample", "page"), [("waterfallcolorfill", "Graph1"), ("waterfallinset", "Graph2")]
+)
+def test_waterfall_x_title_sits_close_to_its_tick_numbers(sample, page):
+    data = (FIXTURES / (sample + ".opju")).read_bytes()
+    _, chart, _, _ = originchart.import_page(data, ENGINE, page=page)
+    policy = chart["model"]["axes"][0]["xlabel_tick_clearance"]
+    assert policy["lift_em"] == 0.49
+    chartmodel.validate_model(chart["model"])
+    older = {k: v for k, v in policy.items() if k != "lift_em"}
+    like = {**chart["model"], "axes": [dict(a) for a in chart["model"]["axes"]]}
+    like["axes"][0]["xlabel_tick_clearance"] = older
+    drawn = originreplay.drawn_like(chart, like)["model"]["axes"][0]
+    assert drawn["xlabel_tick_clearance"] == older

@@ -444,6 +444,7 @@ ALIGNED_TITLE_CLEARANCE_KEYS = (
     "fontfamily",
     "tick_fontfamily",
     "arm_gap_pt",
+    "lift_em",
     "alignment",
 )
 TICK_LABEL_CLEARANCE_KEYS = ("outward", "inward", "anchor")

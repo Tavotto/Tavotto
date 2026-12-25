@@ -1269,6 +1269,8 @@ def _radial_and_xy_cases(binding):
         ("horizontal", "xlabel_tick_clearance", title, "ok"),
         ("vertical", "left_ylabel_layout", dict(title, fontfamily="Arial"), "ok"),
         ("hidden-arm", "left_ylabel_layout", dict(title, arm_gap_pt=15), "ok"),
+        ("lifted", "xlabel_tick_clearance", dict(title, lift_em=0.49), "ok"),
+        ("negative-lift", "xlabel_tick_clearance", dict(title, lift_em=-1), "chart_model_invalid"),
         ("null-layout", "left_ylabel_layout", None, "chart_model_invalid"),
         ("negative-arm", "left_ylabel_layout", dict(title, arm_gap_pt=-1), "chart_model_invalid"),
         (

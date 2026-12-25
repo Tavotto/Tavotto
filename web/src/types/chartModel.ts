@@ -64,6 +64,7 @@ type DotBinning = { placement?: 'sample'; start: number; step: number; height: n
 interface TickClearance { outward: number; inward: number }
 interface AxisTitleLayout extends TickClearance {
   arm_gap_pt?: number
+  lift_em?: number
   offset_pt: [number, number]
   fontfamily?: string
   tick_fontfamily?: string
@@ -1216,6 +1217,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
       if (!gap || typeof gap !== 'object' || Array.isArray(gap)) return invalid()
       const withAlignment = key !== 'xlabel_tick_clearance' || 'alignment' in gap
       if ('arm_gap_pt' in gap && (!isFiniteNumber(gap.arm_gap_pt) || gap.arm_gap_pt < 0)) return invalid()
+      if ('lift_em' in gap && (!isFiniteNumber(gap.lift_em) || gap.lift_em < 0)) return invalid()
       if ('alignment' in gap) {
         const anchor = gap.alignment
         if (!keysAllowed(anchor, contract.AXIS_TITLE_ALIGNMENT_KEYS)

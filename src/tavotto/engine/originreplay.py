@@ -42,6 +42,11 @@ def drawn_like(chart, like):
         ):
             camera = {k: v for k, v in projection["camera"].items() if k != "front_ticks"}
             axis["depth_projection"] = {**projection, "camera": camera}
+        title = "xlabel_tick_clearance"
+        if "lift_em" in axis.get(title, {}) and "lift_em" not in stored_axes.get(
+            axis["id"], {}
+        ).get(title, {}):
+            axis[title] = {k: v for k, v in axis[title].items() if k != "lift_em"}
     if "long_minus" not in like:
         # 那时曲面、环形色标的负号不跟页面开关走：按归档自己存的写法。
         model["series"] = copy.deepcopy(model["series"])
