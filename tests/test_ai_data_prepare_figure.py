@@ -86,7 +86,8 @@ def ready(client, monkeypatch, code=GOOD, plot=None, data="data/run1.log") -> st
     args = {"summary": "done"} if plot is None else {"summary": "done", "plot": plot}
     use_model(
         monkeypatch,
-        Counting([turn(call("create_file", content=code)), turn(call("finish", **args))]),
+        # 画不全的建议先退回一次，原样再交就收（ADR 0215 修订 2026-12-25）
+        Counting([turn(call("create_file", content=code)), *([turn(call("finish", **args))] * 2)]),
     )
     out = post(client, "/api/ai/data-prepare/start", {"data": data}).get_json()
     assert out["state"] == "ready", out

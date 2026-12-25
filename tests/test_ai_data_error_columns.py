@@ -140,6 +140,7 @@ def test_error_columns_lists_kinds_for_numeric_columns_only():
 
     class S:
         columns = ["dose", "mean_y", "sd", "note_sd"]
+        stated_errors = ()
         per_column = {
             "dose": Col("numeric"),
             "mean_y": Col("numeric"),
