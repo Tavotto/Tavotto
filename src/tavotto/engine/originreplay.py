@@ -128,6 +128,7 @@ class ReadOptions(_Standalone):
     saved_segments: dict[str, int] | None = None
     native_palette: bool = True
     native_cell_notes: bool = True
+    native_note_lines: bool = True
     saved_sample_notes: Collection[str] = ()
     saved_table_columns: set[tuple[str, ...]] | None = None
     archived_report_labels: bool = False
@@ -159,7 +160,16 @@ def column_controls(saved, sid, layer):
 def annotation_options(model):
     """The fresh verification render keeps only the archived annotation bindings."""
     polar = [ax["polar"] for ax in model["axes"] if "polar" in ax]
+    # A caption filled from the worksheet never records its line advance.
+    notes = [
+        t
+        for t in model.get("texts", ())
+        if re.fullmatch(r"(?:layer[1-9]\d*_)?(?:note\d+|axis_title_x_top)", t["id"])
+        and not {"caption_parts", "cell_value"} & t.keys()
+    ]
     return dict(
+        # Older readers drew every note in one style, 80% down its box.
+        native_note_lines=not notes or any("line_step" in t or "runs" in t for t in notes),
         native_cell_notes=any("cell_value" in t for t in model.get("texts", ())),
         native_angular_ticks=any("angular_ticks" in p for p in polar),
         native_angular_rim=any("rim" in p.get("angular_ticks", {}) or "rulers" in p for p in polar),
@@ -287,7 +297,9 @@ def _source_options(embedded):
         **annotation_options(model),
         # Old panels could expose a sample box as a note. Match it when
         # locating source fields, never when verifying a freshly opened copy.
-        saved_sample_notes=frozenset(t["text"] for t in texts if r"\l(" in t.get("text", "")),
+        saved_sample_notes=frozenset(
+            t["text"].replace("\r\n", "\n") for t in texts if r"\l(" in t.get("text", "")
+        ),
         saved_table_columns={tuple(t["columns"]) for t in model.get("tables", ())},
         archived_report_labels=any("number_format" not in t for t in model.get("tables", ())),
         saved_segments={

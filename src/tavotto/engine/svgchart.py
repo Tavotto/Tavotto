@@ -20,7 +20,14 @@ from contextlib import ExitStack, contextmanager
 from decimal import Decimal
 from functools import partial
 
-from tavotto.engine import chartbars, chartlooks, chartmodel, chartprofile, chartstacks
+from tavotto.engine import (
+    chartbars,
+    chartlooks,
+    chartmodel,
+    chartprofile,
+    chartstacks,
+    mixedtext,
+)
 from tavotto.engine.chartprofile import LEGACY_PROFILE
 from tavotto.svgcoord import apply, viewbox_to_pt
 
@@ -1196,6 +1203,18 @@ def _scaffold_fragment(
                 )
             if anchor and anchor.get("space") != "axes":
                 artist._tavotto_data_axes = ax
+            runs, step = item.get("runs"), item.get("line_step")
+            if runs or step:
+                runs = runs or dict(lines=[], color=item["color"], follow=False)
+                mixedtext.set_runs(
+                    artist,
+                    runs["lines"],
+                    plain="\n".join("".join(r["text"] for r in line) for line in runs["lines"]),
+                    color=runs["color"],
+                    follow=runs["follow"],
+                    pitch=runs.get("pitch"),
+                    step=step,
+                )
             artist.set_gid("tv-text-" + item["id"])
             ownership["text:" + item["id"]] = artist
         for item in model.get("tables", []):
