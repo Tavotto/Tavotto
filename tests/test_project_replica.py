@@ -304,3 +304,20 @@ def test_closing_a_project_drops_only_its_idle_copy(project, tmp_path):
     pr.release(theirs)
     pr.drop_idle(project)
     assert not mine.root.exists() and theirs.root.exists()
+
+
+@pytest.mark.parametrize("reopened", [False, True])
+def test_closing_while_the_copy_is_still_being_made_leaves_nothing(project, monkeypatch, reopened):
+    """副本还没备好、或运行还在收尾时就关了项目：之后交还的也要删，不白占一份项目大小的磁盘；又打开了就照常留。"""
+    monkeypatch.setenv(pr.ENV_SWITCH, "1")
+    running, go, real = pr.create(project), threading.Event(), pr._create_full
+    monkeypatch.setattr(pr, "_create_full", lambda *a: (go.wait(10), real(*a))[1])
+    worker = pr.prepare(project)
+    pr.drop_idle(project)
+    if reopened:
+        pr.prepare(project)
+    go.set()
+    worker.join(10)
+    pr.release(running)
+    assert bool(pr._idle) is reopened and running.root.exists() is reopened
+    assert bool(list(pr.base_dir().iterdir())) is reopened
