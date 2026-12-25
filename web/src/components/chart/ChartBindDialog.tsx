@@ -483,8 +483,8 @@ export function ChartBindDialog() {
             <datalist id="chart-bind-columns">{columns.map(c => <option key={c} value={c} />)}</datalist>
           </fieldset>
           {tableError && !s.error && <p className="text-sm text-danger-content">{tableError}</p>}
-          {s.error && <p ref={errorRef} className="text-sm text-danger-content">{s.error.message}</p>}
-          {confirmError && <p ref={confirmErrorRef} className="text-sm text-danger-content" data-chart-confirm-error>{confirmError.text}</p>}
+          {s.error && <p ref={errorRef} className="scroll-mb-3 text-sm text-danger-content">{s.error.message}</p>}
+          {confirmError && <p ref={confirmErrorRef} className="scroll-mb-3 text-sm text-danger-content" data-chart-confirm-error>{confirmError.text}</p>}
         </div>
       </div>
     </Dialog>
