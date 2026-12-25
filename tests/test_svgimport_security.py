@@ -1138,6 +1138,26 @@ _SHORT_CASES = {
 }
 
 
+#: 超了预算就整份重量，最多这么多次。机器在被测的那一瞬停顿（前后两把尺都量不到：3.10 分片 tspan-merge 2.45 s > 2.36 s，
+#: 慢速倍数 1.0）不会次次都撞上；漏查墙钟的循环是输入决定的，每次都超。预算本身不再加宽。
+SHORT_TRIES = 3
+#: 超过预算这么多倍就不必再量：那不是停顿
+SHORT_HOPELESS = 4.0
+
+
+def _within_budget(measure) -> tuple[bool, list[str]]:
+    """`measure()` 回 `(cpu, allowed, 说明)`；有一次在预算内就算过。回 `(过没过, 每次的说明)`"""
+    notes = []
+    for _ in range(SHORT_TRIES):
+        cpu, allowed, note = measure()
+        notes.append(note)
+        if cpu <= allowed:
+            return True, notes
+        if cpu > allowed * SHORT_HOPELESS:
+            break
+    return False, notes
+
+
 @pytest.mark.parametrize("name", sorted(_SHORT_CASES))
 def test_short_wall_clock_bounds_every_construction(name, monkeypatch):
     """墙钟压到 0.3 秒：不管哪一类放大到接近预算上限，`import_svg` 都必须在「墙钟 + 余量」内返回或抛出"""
@@ -1145,21 +1165,41 @@ def test_short_wall_clock_bounds_every_construction(name, monkeypatch):
     text = _SHORT_CASES[name]()
     assert len(text.encode()) <= svgimport.MAX_BYTES, "构造超过了 MAX_BYTES：先调小再比"
     unit = _parse_unit(text)
-    speed_before = _machine_speed()
-    w0, c0 = time.monotonic(), time.process_time()
-    try:
-        r = svgimport.import_svg(text)
-        got = "ok" if not r["unsupported"] else "unsupported"
-    except svgimport.SvgImportError as e:
-        got = e.code
-        assert got in _OK_CODES, got
-    cpu, wall = time.process_time() - c0, time.monotonic() - w0
-    slow = _slowdown(max(speed_before, _machine_speed()))
-    allowed = SHORT_DEADLINE_S + SHORT_MARGIN_S * slow + SHORT_CALIBRATION_FACTOR * unit
-    assert cpu <= allowed, (
-        f"{name}: CPU {cpu:.2f}s / 墙钟 {wall:.2f}s ({got}), 允许 {allowed:.2f}s"
-        f"（解析单位 {unit:.3f}s，机器慢速倍数 {slow:.1f}）"
-    )
+
+    def measure():
+        speed_before = _machine_speed()
+        w0, c0 = time.monotonic(), time.process_time()
+        try:
+            r = svgimport.import_svg(text)
+            got = "ok" if not r["unsupported"] else "unsupported"
+        except svgimport.SvgImportError as e:
+            got = e.code
+            assert got in _OK_CODES, got
+        cpu, wall = time.process_time() - c0, time.monotonic() - w0
+        slow = _slowdown(max(speed_before, _machine_speed()))
+        allowed = SHORT_DEADLINE_S + SHORT_MARGIN_S * slow + SHORT_CALIBRATION_FACTOR * unit
+        return (
+            cpu,
+            allowed,
+            f"{name}: CPU {cpu:.2f}s / 墙钟 {wall:.2f}s ({got}), 允许 {allowed:.2f}s"
+            f"（解析单位 {unit:.3f}s，机器慢速倍数 {slow:.1f}）",
+        )
+
+    ok, notes = _within_budget(measure)
+    assert ok, "；".join(notes)
+
+
+def test_budget_retry_forgives_a_stall_but_not_a_loop_that_ignores_the_clock():
+    """停顿一两次不算；次次都超的照样红；超得离谱的不再重量（真漏查时一次就可能几百秒）"""
+
+    def runs(*cpus):
+        left = list(cpus)
+        return _within_budget(lambda: (left.pop(0), 2.0, "x"))
+
+    assert runs(2.1, 1.0) == (True, ["x"] * 2)
+    assert runs(2.1, 2.1, 1.0) == (True, ["x"] * 3)
+    assert runs(2.1, 2.1, 2.1) == (False, ["x"] * SHORT_TRIES)
+    assert runs(500.0) == (False, ["x"])
 
 
 def test_slowdown_scale_is_inert_on_healthy_machines_and_bounded_on_slow_ones():
