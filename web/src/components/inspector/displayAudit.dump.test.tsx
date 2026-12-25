@@ -78,59 +78,65 @@ interface AuditFigure {
   pending?: boolean
 }
 
-const sharded = (names: string[]) => names.filter((_, i) => i % SHARD[1] === SHARD[0])
+const fs = await import('node:fs')
+const NAMES = DIR
+  ? fs.readdirSync(DIR).filter((n) => n.endsWith('.json') && !n.endsWith('.ui.json')).sort().filter((_, i) => i % SHARD[1] === SHARD[0])
+  : []
 
 describe.skipIf(!DIR)('显示一致性排查：界面取样', () => {
-  it('每张图逐个元素取样', { timeout: 600_000 }, async () => {
-    const fs = await import('node:fs')
-    const names = sharded(fs.readdirSync(DIR!).filter((n) => n.endsWith('.json') && !n.endsWith('.ui.json')).sort())
-    let seen = 0
-    for (const name of names) {
-      const data = JSON.parse(fs.readFileSync(`${DIR}/${name}`, 'utf8')) as { figures: AuditFigure[] }
-      const out: Record<string, unknown> = {}
-      for (const fig of data.figures) {
-        const bare = { id: 'p1', type: 'panel', x: 0, y: 0, w: 80, h: 57.6, fileId: `${fig.stem}.pdf`, overrides: [] } as unknown as PanelObject
-        const panel: PanelObject = { ...bare, overrides: fig.patches ?? [] }
-        useSelectionStore.getState().clear()
-        useRenderStore.getState().clear()
-        await useDocumentStore.getState().switchDocument(emptyProject(), `d_${fig.stem}`)
-        useDocumentStore.getState().commit(literal('加面板'), (d) => { d.objects.push(panel) })
-        seedExactRender(fig.pending ? bare : panel, fig.manifest)
-        const ui: Record<string, unknown> = {}
-        for (const el of fig.manifest.elements.filter((e) => (fig.only ? fig.only.includes(e.gid) : ROLES.has(e.role)))) {
-          useInspectorPrefs.setState({ moreOpen: { [el.role]: true }, advancedOpen: { [el.role]: true } })
-          useUiStore.setState({ elementPanelId: 'p1', selectedGids: [el.gid] })
-          const host = document.createElement('div')
-          document.body.appendChild(host)
-          const root = createRoot(host)
-          let error: string | undefined
-          try {
-            await act(async () => {
-              root.render(
-                <TooltipProvider>
-                  <ElementInspector panel={panel} />
-                  <div data-sample><ElementSample role={el.role} v={sampleValues(el.gid, fig.manifest, panel)} glyph={pendingElementGlyph(panel, el)} /></div>
-                </TooltipProvider>,
-              )
-            })
-          } catch (e) { error = String(e) }
-          ui[el.gid] = {
-            role: el.role,
-            error,
-            rows: byAttr(host, 'data-prop', rowOf),
-            // 行下面的提示句（「本机未安装此字体……」）不在行里，单独记
-            notes: [...host.querySelectorAll('p')].map(clean).join(' '),
-            swatches: byAttr(host, 'data-legend-swatch', (s) => s.outerHTML),
-            sample: queryAtMostOne(host, '[data-sample] svg')?.outerHTML ?? null,
-          }
-          seen += 1
-          await act(async () => root.unmount())
-          host.remove()
+  let seen = 0
+
+  // 时限按份计：一片里有多少份随样图增长，整片共用一个时限迟早不够（夜跑实测一份约 16 秒）
+  it.for(NAMES)('逐个元素取样 %s', { timeout: 180_000 }, async (name, { signal }) => {
+    const data = JSON.parse(fs.readFileSync(`${DIR}/${name}`, 'utf8')) as { figures: AuditFigure[] }
+    const out: Record<string, unknown> = {}
+    for (const fig of data.figures) {
+      // 超时只判红、不会停下这一份：自己停，免得与下一份同时改同一批 store
+      signal.throwIfAborted()
+      const bare = { id: 'p1', type: 'panel', x: 0, y: 0, w: 80, h: 57.6, fileId: `${fig.stem}.pdf`, overrides: [] } as unknown as PanelObject
+      const panel: PanelObject = { ...bare, overrides: fig.patches ?? [] }
+      useSelectionStore.getState().clear()
+      useRenderStore.getState().clear()
+      await useDocumentStore.getState().switchDocument(emptyProject(), `d_${fig.stem}`)
+      useDocumentStore.getState().commit(literal('加面板'), (d) => { d.objects.push(panel) })
+      seedExactRender(fig.pending ? bare : panel, fig.manifest)
+      const ui: Record<string, unknown> = {}
+      for (const el of fig.manifest.elements.filter((e) => (fig.only ? fig.only.includes(e.gid) : ROLES.has(e.role)))) {
+        useInspectorPrefs.setState({ moreOpen: { [el.role]: true }, advancedOpen: { [el.role]: true } })
+        useUiStore.setState({ elementPanelId: 'p1', selectedGids: [el.gid] })
+        const host = document.createElement('div')
+        document.body.appendChild(host)
+        const root = createRoot(host)
+        let error: string | undefined
+        try {
+          await act(async () => {
+            root.render(
+              <TooltipProvider>
+                <ElementInspector panel={panel} />
+                <div data-sample><ElementSample role={el.role} v={sampleValues(el.gid, fig.manifest, panel)} glyph={pendingElementGlyph(panel, el)} /></div>
+              </TooltipProvider>,
+            )
+          })
+        } catch (e) { error = String(e) }
+        ui[el.gid] = {
+          role: el.role,
+          error,
+          rows: byAttr(host, 'data-prop', rowOf),
+          // 行下面的提示句（「本机未安装此字体……」）不在行里，单独记
+          notes: [...host.querySelectorAll('p')].map(clean).join(' '),
+          swatches: byAttr(host, 'data-legend-swatch', (s) => s.outerHTML),
+          sample: queryAtMostOne(host, '[data-sample] svg')?.outerHTML ?? null,
         }
-        out[fig.stem] = ui
+        seen += 1
+        await act(async () => root.unmount())
+        host.remove()
       }
-      fs.writeFileSync(`${DIR}/${name.replace(/\.json$/, '.ui.json')}`, JSON.stringify(out))
+      out[fig.stem] = ui
     }
+    fs.writeFileSync(`${DIR}/${name.replace(/\.json$/, '.ui.json')}`, JSON.stringify(out))
+  })
+
+  it('至少取到一个元素', () => {
     expect(seen, '一个元素都没取到 = 空跑').toBeGreaterThan(0)
   })
 })

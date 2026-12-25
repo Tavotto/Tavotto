@@ -13,6 +13,8 @@ import struct
 from array import array
 from bisect import bisect_left
 from collections import defaultdict
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from itertools import chain, pairwise
 from typing import NamedTuple
@@ -622,6 +624,25 @@ def plot_style_version(body, at):
     return version if tag == 0x11111151 and fmt == 1 else None
 
 
+# Origin 2027 (10.4) writes this DataPlot style version; releases up to 10.3
+# write at most 0x77. Unlike the build number in the file header, it does not
+# change with every update of the program.
+DATAPLOT_STYLE_104 = 0x7C
+
+
+def saved_with_104_styles(raw, locations, stop):
+    """Whether every DataPlot of a layer carries the verified 10.4 style version."""
+    ends = [start for start, _ in locations[1:]] + [stop]
+    try:
+        for (_, end), limit in zip(locations, ends, strict=False):
+            _, body = plot_settings(raw, end, limit)
+            if settings_child(body, len(body), DATAPLOT_STYLE_104) is None:
+                return False
+    except OriginFormatError:
+        return False
+    return bool(locations)
+
+
 def settings_child(body, before, versions):
     """Locate the style child and all its enclosing length fields, after any dataset bindings."""
     if isinstance(versions, int):
@@ -661,6 +682,38 @@ class BoundPlot:
     def style(self):
         """Only readers using child-relative offsets need the sliced payload."""
         return self.packet[1][self.child :]
+
+
+_resaved: ContextVar[list[str] | None] = ContextVar("origin_resaved_layouts", default=None)
+
+
+@contextmanager
+def track_resaved_layouts():
+    """Collect the 10.4 re-save layouts met while reading a page.
+
+    Their write-back has not been accepted in Origin yet, so a page that used
+    one is offered without a way back into the project.
+    """
+    seen: list[str] = []
+    token = _resaved.set(seen)
+    try:
+        yield seen
+    finally:
+        _resaved.reset(token)
+
+
+def note_resaved_layout(name):
+    if (seen := _resaved.get()) is not None:
+        seen.append(name)
+
+
+def plot_settings_child(body, stop, version):
+    """``settings_child`` that also accepts 0x7C, the version 10.4 re-saves."""
+    wanted = (version,) if isinstance(version, int) else tuple(version)
+    child = settings_child(body, stop, wanted)
+    if child is None and (child := settings_child(body, stop, 0x7C)) is not None:
+        note_resaved_layout("plot settings")
+    return child
 
 
 def plot_column_bindings(raw, at, stop, ids, version, *, roles=None, probe_role=None):
@@ -717,7 +770,7 @@ def plot_column_bindings(raw, at, stop, ids, version, *, roles=None, probe_role=
         raise OriginFormatError("Invalid column appearance property extent")
     packet = plot_settings(raw, at, stop)
     _, body = packet
-    child = settings_child(body, len(body), version)
+    child = plot_settings_child(body, len(body), version)
     if child is None:
         raise OriginFormatError(
             "Unknown worksheet-bound DataPlot settings", code="origin_plot_settings"

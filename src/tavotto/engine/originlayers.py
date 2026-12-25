@@ -389,7 +389,11 @@ def read_page(
                 axis["band_end_labels"] = {
                     **group,
                     "items": [
-                        {**t, "series_end": prefix + t["series_end"]} for t in group["items"]
+                        {
+                            **t,
+                            **{k: prefix + t[k] for k in ("series_end", "ink_series") if k in t},
+                        }
+                        for t in group["items"]
                     ],
                 }
             if inks := cfg.get("curve_inks"):

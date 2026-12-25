@@ -158,8 +158,9 @@ def add_layer(raw, curves, locations, stop, cfg, data, use, add, remember, layou
             "line",
             xs[2],
             summary["whiskers"],
-            {},
-            style_sources={**linked_ink, "linewidth": "plot1"},
+            # The spine has its own pen beside the caps'. Zero width means Origin draws none.
+            {"linewidth": opju.uint16(cap_settings, 213) / 500} if i == 1 else {},
+            style_sources=linked_ink if i == 1 else {**linked_ink, "linewidth": "plot1_stem"},
         )
         caps = base + "_caps"
         cap_links = linked_ink if i == 1 else {**linked_ink, "linewidth": "plot1_caps"}
@@ -174,8 +175,8 @@ def add_layer(raw, curves, locations, stop, cfg, data, use, add, remember, layou
             event_span=dict(axis="x", length=cap * width),
         )
         remember("series:" + caps, "linewidth", cap_frame, 221, "shared_packet_points")
-        for sid in (base, base + "_stem"):
-            remember("series:" + sid, "linewidth", locations[0], 208, "shared_points")
+        remember("series:" + base, "linewidth", locations[0], 208, "shared_points")
+        remember("series:" + base + "_stem", "linewidth", cap_frame, 213, "shared_packet_points")
         marks = (
             ("ends", "extrema", "_", 1),
             ("tails", "percentiles", "x", 1.15),

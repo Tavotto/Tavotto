@@ -69,6 +69,8 @@ for _stream in (sys.stdout, sys.stderr):
 REPO_OWNER = "Tavotto"
 REPO_NAME = "Tavotto"
 PYPI_PACKAGE = "tavotto"
+#: 同源 `engine/brand.py` 的 BETA_RELEASE_TAG（本脚本不装产品包就能跑，所以各写一份，用例比对）
+BETA_RELEASE_TAG = "desktop-beta"
 
 GITHUB_API = "https://api.github.com"
 PYPISTATS_API = "https://pypistats.org/api"
@@ -264,6 +266,9 @@ def github_release_snapshots(releases: list[dict], observed_date: str) -> list[d
             continue
         release_id = _clamp(release.get("id"), 10**12)
         tag = str(release.get("tag_name") or "")[:32] or "untagged"
+        # 测试版的固定预发布（ADR 0234）不进发行量：附件会轮换删除，下的人也不是新用户
+        if tag == BETA_RELEASE_TAG:
+            continue
         for asset in release.get("assets") or []:
             if not isinstance(asset, dict):
                 continue

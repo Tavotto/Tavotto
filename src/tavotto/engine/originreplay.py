@@ -525,7 +525,23 @@ def unbound_titles(layout, axis_id):
     return layout.get("unbound_titles", {})
 
 
+#: Key height of every rectangular sample before readers knew the 10.4 metrics.
+_TEXT_LINE_KEY = (1.09 - 0.35 * 0.7) / 0.65
+
+
 def _legend_layout(leg, previous, displayed, boxes):
+    updates = _legend_features(leg, previous, displayed, boxes)
+    height = leg.get("handle_height")
+    if (
+        height is not None
+        and height != _TEXT_LINE_KEY
+        and previous.get("handle_height") == displayed.get("handle_height") == _TEXT_LINE_KEY
+    ):
+        updates["handle_height"] = height
+    return updates
+
+
+def _legend_features(leg, previous, displayed, boxes):
     # Restore only inherited geometry. Free placement on either copy must survive.
     feature = "frame_outset" if "frame_outset" in leg else "frame_over_keys"
     if feature not in leg:
