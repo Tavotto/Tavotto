@@ -1,6 +1,6 @@
 """Windows 上每个文件的「更改时间」（ChangeTime）：内容或属性一动就变，把修改时间拨回去也盖不住。
 
-Python 的 `st_ctime` 在 Windows 上是创建时间，认不出这种改动。这里按目录一次取一整批，不逐个打开文件。
+Python 的 `st_ctime` 在 Windows 上是创建时间，认不出这种改动。扫整个项目时按目录一次取一整批；只看一个文件时单独问它。
 别的平台、网盘等取不到的一律回空表，调用方退回 `st_ctime`。纯标准库。
 """
 
@@ -63,12 +63,26 @@ def parse(raw: bytes) -> dict[str, int]:
         at += step
 
 
+def _open(path: str | os.PathLike, access: int):
+    # 读 / 写 / 删都共享；OPEN_EXISTING；FILE_FLAG_BACKUP_SEMANTICS（目录要它）
+    handle = _K.CreateFileW(os.fspath(path), access, 7, None, 3, 0x02000000, None)
+    return None if handle in (None, ctypes.c_void_p(-1).value) else handle
+
+
+def of_file(path: str | os.PathLike) -> int | None:
+    if _K is None or (handle := _open(path, 0x80)) is None:  # FILE_READ_ATTRIBUTES
+        return None
+    buf = ctypes.create_string_buffer(40)  # FILE_BASIC_INFO：ChangeTime 在 24
+    try:
+        if not _K.GetFileInformationByHandleEx(handle, 0, buf, 40):
+            return None
+        return struct.unpack_from("<q", buf.raw, 24)[0] or None
+    finally:
+        _K.CloseHandle(handle)
+
+
 def of_directory(path: str | os.PathLike) -> dict[str, int]:
-    if _K is None:
-        return {}
-    # FILE_LIST_DIRECTORY；读 / 写 / 删都共享；OPEN_EXISTING；FILE_FLAG_BACKUP_SEMANTICS（目录要它）
-    handle = _K.CreateFileW(os.fspath(path), 1, 7, None, 3, 0x02000000, None)
-    if handle in (None, ctypes.c_void_p(-1).value):
+    if _K is None or (handle := _open(path, 1)) is None:  # FILE_LIST_DIRECTORY
         return {}
     out: dict[str, int] = {}
     buf = ctypes.create_string_buffer(_BUFFER)

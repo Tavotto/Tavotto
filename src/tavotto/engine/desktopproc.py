@@ -838,14 +838,14 @@ def start(
             gated=True,
             rewrite=replica.to_project if replica is not None else None,
         )
-        if replica is not None:
-            replica.note_child(proc.pid)
         session.owned = owner
         session.spec = spec
         session.launch_order = launch.launch_order
         session.start_seq = ticket.seq
         owner.start()
         registry.attach_owner(ticket, owner)  # 关停已开始则拒绝：下面的失败收尾会收掉这个子进程
+        if replica is not None:
+            replica.note_child(proc.pid)  # 可能写不成（盘满）：所有者已在等它，收尾才放得掉租约
         try:
             sock, hello = relay.adopt_child(
                 pol.connect_timeout,

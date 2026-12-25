@@ -56,8 +56,8 @@ def _project_lock(project: Path) -> threading.Lock:
         return _locks.setdefault(os.path.normcase(str(project)), threading.Lock())
 
 
-def start(replica: Replica, *, relative_lands: bool, native: bool) -> None:
-    """一次运行开始前写下说明；没有它，运行进程不记账、事后也不放回。"""
+def start(replica: Replica, *, relative_lands: bool, native: bool, allowed=None) -> None:
+    """一次运行开始前写下说明；没有它，运行进程不记账、事后也不放回。`allowed` 同 `put_back`：崩溃后恢复要守同一个范围。"""
     holder = replica.root.parent
     for name in (writejournal.JOURNAL_FILE, writejournal.SETTLED_FILE, PENDING_FILE):
         (holder / name).unlink(missing_ok=True)
@@ -69,6 +69,7 @@ def start(replica: Replica, *, relative_lands: bool, native: bool) -> None:
                 "native": native,
                 # 原生运行没有记账：崩溃后靠它分出哪些是脚本新写的
                 "known": sorted(replica.synced) if native else [],
+                "allowed": None if allowed is None else [os.path.realpath(a) for a in allowed],
             }
         ),
         encoding="utf-8",
@@ -155,7 +156,9 @@ def _now(path: Path) -> Identity | None:
         st = os.stat(longpath.long(path), follow_symlinks=False)
     except (FileNotFoundError, NotADirectoryError):
         return None
-    return _identity(st) if stat.S_ISREG(st.st_mode) else (-1, -1, -1, -1)
+    if not stat.S_ISREG(st.st_mode):
+        return (-1, -1, -1, -1)
+    return _identity(st, winchangetime.of_file(longpath.long(path)))
 
 
 def _untouched(path: Path, base: Identity | None) -> bool:
@@ -165,9 +168,8 @@ def _untouched(path: Path, base: Identity | None) -> bool:
         return True
     if base is None or now is None:
         return base is now
-    # 只看大小与修改时间：网盘同步、杀毒、改权限都会动更改时间，拿它判会把没改过的文件报成冲突。
-    # 「同大小又把修改时间拨回去」的用户改动会漏，改写前的备份里有那一份
-    return now[:2] == base[:2]
+    # 四项都要一样。改权限、网盘打标记也会动更改时间，分不清是不是改了内容：宁可多存一份，不可盖掉用户的
+    return now == (base[0], base[1], abs(base[2]), base[3])
 
 
 def _same(a: Path, b: Path) -> bool:
@@ -245,8 +247,11 @@ class _Backups:
             shutil.rmtree(longpath.long(old), ignore_errors=True)
 
 
-def put_back(replica: Replica, *, completed: bool, allowed=None) -> Report:
+def put_back(replica: Replica, *, completed: bool, allowed=None, final: bool = True) -> Report:
     """放回一次运行的结果。`allowed` 是授权可写的目录（MCP）；None = 整个项目。
+
+    `final` 为假 = 进程还活着、可能接着写（原生会话的 `script_end`，之后还有 `atexit`）：不写完成标记，
+    崩溃后仍找得回后来写的；已经处理过的记进 `known`，不会把用户随后删掉的又放回来。
 
     单个文件失败不影响其余的，也绝不抛：图已经画好了，不能因为放回失败而没有。"""
     holder, project, root = replica.root.parent, replica.project, replica.root
@@ -289,7 +294,15 @@ def put_back(replica: Replica, *, completed: bool, allowed=None) -> Report:
             if native and completed:
                 _remove_gone(replica, files, dirs, target, report)
             target.backups.prune()
-            (holder / writejournal.SETTLED_FILE).touch()
+            if final:
+                (holder / writejournal.SETTLED_FILE).touch()
+            else:
+                info["known"] = sorted(
+                    {*(info.get("known") or ()), *replica.synced, *replica.aside}
+                )
+                atomicio.write_bytes(
+                    holder / writejournal.RUN_FILE, json.dumps(info).encode("utf-8")
+                )
             (holder / PENDING_FILE).unlink(missing_ok=True)
     except OSError as exc:
         LOG.warning("副本里的结果没有全部放回: %s", type(exc).__name__)
@@ -401,20 +414,22 @@ def recover(holder: Path) -> Report | None:
     root = next((p for p in holder.iterdir() if p.is_dir()), None)
     if root is None or not project.is_dir():
         return None
-    completed, todo = False, []
+    completed, todo = False, None
     try:
         pending = json.loads((holder / PENDING_FILE).read_text(encoding="utf-8"))
         completed = bool(pending["completed"])
         todo = [(rel, tuple(base) if base else None) for rel, base in pending["files"]]
     except (OSError, ValueError, KeyError, TypeError):
-        if info.get("native"):
-            fresh = sorted(set(_walk(root)[1]) - set(info.get("known") or ()))
-        else:
-            fresh = [rel for rel, ok in sorted(_lands(holder, ()).items()) if ok]
-        todo = [(rel, None) for rel in fresh]
-        todo = [(rel, base) for rel, base in todo if not (project / rel).exists()]
+        todo = None
+    fresh = []
+    if info.get("native"):  # 放到一半时脚本可能还在写：清单之外新冒出来的也要
+        listed = {rel for rel, _ in todo or ()}
+        fresh = sorted(set(_walk(root)[1]) - set(info.get("known") or ()) - listed)
+    elif todo is None:
+        fresh = [rel for rel, ok in sorted(_lands(holder, ()).items()) if ok]
+    todo = [*(todo or ()), *((rel, None) for rel in fresh if not (project / rel).exists())]
     report = Report()
-    target = _Target(project)
+    target = _Target(project, info.get("allowed", ()))  # 没写明范围的一个也不放
     with _project_lock(project):
         for rel, base in todo:
             if (root / rel).is_file() and not (root / rel).is_symlink():

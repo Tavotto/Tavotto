@@ -716,10 +716,10 @@ class NativeSession:
             self._release_lease()
             self._set_state(ENDED)
 
-    def _put_back(self, *, completed: bool) -> None:
-        """脚本到头了：结果放回项目。在 reader 线程里，绝不许让它死。"""
+    def _put_back(self, *, completed: bool, final: bool = False) -> None:
+        """脚本到头了：结果放回项目。在 reader 线程里，绝不许让它死。`final` 只在进程确认退出后给：之前还可能写。"""
         try:
-            pool.settle_replica(self, completed=completed)
+            pool.settle_replica(self, completed=completed, final=final)
         except Exception as exc:  # noqa: BLE001
             pool.LOG.warning("原生运行的结果没有放回: %s", type(exc).__name__)
 
@@ -1001,9 +1001,8 @@ class NativeSession:
             # 所有者的等待线程与传输 reader 是两条线程：脚本正常退出时 exit 帧可能还在缓冲里。
             # 先等 reader 把最后一帧处理完（它会落 ENDED），再判「没通知就走了」
             transport.join_reader(2.0)
-        self._put_back(
-            completed=code == 0 and not cancelled
-        )  # atexit 里写的、没来得及说一声就退出的
+        # atexit 里写的、没来得及说一声就退出的
+        self._put_back(completed=code == 0 and not cancelled, final=True)
         pool.release_replica(self)
         with self._changed:
             self.cancelled = self.cancelled or cancelled
