@@ -413,25 +413,22 @@ def _create_full(src: Path, base: Path, source) -> Replica:
 # ---------------------------------------------------------------- 在池锁外备好
 
 
-class Deferred(Exception):
-    """持着池锁、副本还没备好：出锁 `Slot.prepare()` 之后再来（与 `launcher.CaptureDeferred` 同一套路）。"""
-
-
 class Slot:
     """一次取会话用的副本位：锁外 `prepare`，锁内由 worker 构造经 `obtain` 取走。"""
 
     def __init__(self):
         self._replica: Replica | None = None
         self._refused: ReplicaUnavailable | None = None
-        self._taken = False
+        #: 还没备过（或要重新备）：取会话的人先出锁 `prepare` 再起进程
+        self.empty = True
 
     def reset(self) -> None:
-        """重来一次：下一个构造要重新在锁外备。"""
         self.close()
-        self._taken = False
+        self.empty = True
 
     def prepare(self, project) -> None:
         self.reset()
+        self.empty = False
         self._refused = None
         try:
             self._replica = create(project)
@@ -441,17 +438,16 @@ class Slot:
     def refuse(self, reason: str) -> None:
         """这次取会话不再用副本。"""
         self.close()
+        self.empty = False
         self._refused = ReplicaUnavailable(reason)
 
     def take(self, project) -> Replica:
         if self._refused is not None:
             raise self._refused
         if self._replica is None:
-            if self._taken:
-                # 起进程失败后当场换另一条控制面：上一份已删，罕见，就地再备，不为它整个重来
-                return create(project)
-            raise Deferred()
-        replica, self._replica, self._taken = self._replica, None, True
+            # 起进程失败后当场换另一条控制面：上一份已删，罕见，就地再备，不为它整个重来
+            return create(project)
+        replica, self._replica = self._replica, None
         return replica
 
     def close(self) -> None:

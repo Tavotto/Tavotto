@@ -364,6 +364,7 @@ with _macos_font_probe():
     import matplotlib.backends.backend_agg as backend_agg
 import matplotlib.figure as mfigure  # noqa: E402
 import matplotlib.legend as mlegend  # noqa: E402
+from matplotlib.colors import is_color_like  # noqa: E402
 
 
 def _repair_incomplete_font_registry() -> bool:
@@ -488,6 +489,7 @@ _ENGINE_MODULES = (
     "scriptinput",
     "runtime",
     "writetripwire",
+    "deferredsave",
     "texdiag",
     "cmddiag",
 )
@@ -920,6 +922,8 @@ def _patched_savefig(self, fname, *args, **kwargs):
         )
     # 放在最后：上面记的是脚本存盘那一刻的图，真渲染一遍会推进自动布局
     if in_replica:
+        if _defer_save(self, fname, args, kwargs):
+            return None
         return _save_for_real(self, fname, args, kwargs)
     if to_path:
         _save_into_overlay(self, fname, args, kwargs)
@@ -950,6 +954,7 @@ _REPLICA_ROOT: str | None = None
 def _set_replica_root(root) -> None:
     global _REPLICA_ROOT
     _REPLICA_ROOT = os.path.realpath(root) if root else None
+    _PKG.deferredsave.begin(_REPLICA_ROOT)
 
 
 def _saves_into_replica(fig, fname, kwargs) -> bool:
@@ -960,6 +965,81 @@ def _saves_into_replica(fig, fname, kwargs) -> bool:
     return bool(names) and all(
         Path(os.path.realpath(os.fsdecode(n))).is_relative_to(_REPLICA_ROOT) for n in names
     )
+
+
+def _defer_save(fig, fname, args, kwargs) -> bool:
+    """这次存图能不能推迟到有人要看那个文件时再画（`deferredsave`）。只推迟确定会成功、且留住了此刻快照的。"""
+    ledger = getattr(SESSION, "_save_moments", None)
+    held = ledger.held(fig) if ledger is not None else None
+    if held is None or args or not isinstance(fname, (str, os.PathLike)):
+        return False
+    if not all(k in _SAFE_KWARGS and _SAFE_KWARGS[k](v) for k, v in kwargs.items()):
+        return False  # 参数写错的，脚本要当场收到那个错
+    if matplotlib.rcParams["text.usetex"]:
+        return False  # 要跑外部 LaTeX，成不成说不准
+    if _user_sources_mention_lxml():
+        return False
+    target = os.path.abspath(os.fsdecode(fname))
+    ext = str(kwargs.get("format") or os.path.splitext(target)[1].lstrip(".")).lower()
+    if ext not in _DEFERRABLE or not os.path.isdir(os.path.dirname(target)):
+        return False
+    params = dict(dict.items(matplotlib.rcParams))
+
+    def render() -> None:
+        restored, reason = ledger.restore_row(held)
+        if restored is None:
+            raise RuntimeError(reason)
+        with matplotlib.rc_context():
+            dict.update(matplotlib.rcParams, params)
+            _REAL_SAVEFIG(restored, target, **kwargs)
+
+    return _PKG.deferredsave.defer(render)
+
+
+_LXML_MENTIONS: dict[str, bool] = {}
+
+
+def _user_sources_mention_lxml() -> bool:
+    """脚本、或已载入的用户本地模块的源码里提到 `lxml`：它可能在函数里才 import，模块表看不出来。"""
+    files = {getattr(m, "__dict__", {}).get("__file__") for m in list(sys.modules.values())}
+    files.add(SCRIPT_SOURCE)
+    for file in files:
+        if not isinstance(file, str):
+            continue
+        if file not in _LXML_MENTIONS:
+            hit = False
+            if file == SCRIPT_SOURCE or figcapture.is_user_source(file):
+                try:
+                    hit = b"lxml" in Path(file).read_bytes()
+                except OSError:
+                    hit = True
+            _LXML_MENTIONS[file] = hit
+        if _LXML_MENTIONS[file]:
+            return True
+    return False
+
+
+def _positive(v) -> bool:
+    return type(v) in (int, float) and 0 < v < 1e5
+
+
+def _colour(v) -> bool:
+    return v is None or (isinstance(v, str) and (v == "auto" or is_color_like(v)))
+
+
+#: 推迟得起的参数，以及它的值怎样才算一定合法
+_SAFE_KWARGS = {
+    "dpi": lambda v: v is None or v == "figure" or _positive(v),
+    "format": lambda v: v is None or isinstance(v, str),
+    "bbox_inches": lambda v: v is None or v == "tight",
+    "pad_inches": lambda v: v is None or v == 0 or _positive(v),
+    "transparent": lambda v: v is None or type(v) is bool,
+    "facecolor": _colour,
+    "edgecolor": _colour,
+}
+
+#: 推迟得起的格式：matplotlib 自己就能写成；别的（pgf 要 LaTeX）可能当场失败，脚本要看得见
+_DEFERRABLE = frozenset({"png", "pdf", "svg", "svgz", "eps", "ps", "jpg", "jpeg", "tif", "tiff"})
 
 
 def _save_for_real(fig, fname, args, kwargs):
@@ -1019,6 +1099,7 @@ def _reset_saved_readers(script_source) -> None:
     global SCRIPT_SOURCE
     SCRIPT_SOURCE = str(script_source)
     _SAVED_READERS.clear()
+    _LXML_MENTIONS.clear()
 
 
 def _reads_saved_files(target: str) -> bool:
@@ -2928,6 +3009,7 @@ class Worker(wireproto.V1Handler):
                 _distrust_saved_copies(ledger, failed=False)
             finally:
                 t_capture = time.perf_counter()
+                _PKG.deferredsave.finish()  # 最先收：下面引擎自己也会碰项目路径，那不算有人要看图
                 # 诊断包「脚本源码」要的：脚本自己加进 sys.path 的项目外目录里、实际加载过的本地模块（成功与失败都记）
                 self._external_modules = self._observe_external_modules(sys.exc_info()[1])
                 # 脚本跑完了：之后再有谁读 stdin 一律 EOF，绝不再发问（也绝不再碰协议管道）

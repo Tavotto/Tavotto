@@ -6921,15 +6921,20 @@ def _acquire(
                     context["run"] = run
                 if write_roots is not None:
                     context["write_roots"] = write_roots
+                if (
+                    slot.empty
+                    and task is None
+                    and projectreplica.enabled()
+                    and not writetripwire.has_redirect(write_roots)
+                ):
+                    needs_replica = True  # 出锁备好副本再来
+                    continue
                 # 锁外预热之后 Conda 环境被改了（conda install / 改 activate.d）：构造函数里的激活缓存没命中。
                 # 不在池锁里跑捕获（最长 60s，期间所有项目的取会话 / 关停都被挡住）——`no_capture` 让它抛
                 # `CaptureDeferred`，出锁重新预热再来；检查与使用是同一次查找，中间没有窗口
                 try:
                     with launcher_mod.no_capture(), projectreplica.using(slot):
                         w = _new_worker(script_name, figures_dir, entry, pinned=pin, **context)
-                except projectreplica.Deferred:
-                    needs_replica = True
-                    continue
                 except Exception as exc:
                     # 构造途中的各道门（解释器解析、依赖门）会把激活失败转成各自的错误码；只要根因是“持锁时缓存
                     # 没命中”（`CaptureDeferred` 在异常链上），就不是结论——出锁重新预热再来

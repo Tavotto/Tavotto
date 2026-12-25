@@ -4169,10 +4169,22 @@ class SaveMomentLedger:
                 return None, "matplotlib_patched"
         except Exception:  # noqa: BLE001 —— 比对本身出意外 = 不可信
             return None, "matplotlib_patched"
+        return self.restore_row(row)
+
+    def held(self, fig) -> dict | None:
+        """`fig` 最近一次保存的快照（这次脚本再存同一张图也不会动到它）；没拍成回 None。"""
+        row = self._rows.get(id(fig))
+        if row is None or row["ref"]() is not fig or row["blob"] is None:
+            return None
+        return dict(row)
+
+    @classmethod
+    def restore_row(cls, row):
+        """把一份快照还原成 Figure；返回形状同 `restore`。绝不抛。"""
         try:
             reader = _RestrictedUnpickler(io.BytesIO(row["blob"]))
             restored = reader.load()
-            self._relink_snapshot_transforms(reader.memo.copy().values())
+            cls._relink_snapshot_transforms(reader.memo.copy().values())
             if _structure_signature(restored) != row["signature"]:
                 return None, "structure_mismatch"
         except Exception:  # noqa: BLE001

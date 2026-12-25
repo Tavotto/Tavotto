@@ -352,3 +352,120 @@ def test_an_edit_between_copying_and_starting_is_not_lost(project, monkeypatch, 
         assert (w.replica.root / "data.csv").read_text(encoding="utf-8") == "10\n5\n"
     else:
         assert len(made) == 2 and w.replica is None
+
+
+DEFERRED = """\
+import os, shutil, subprocess, sys
+import matplotlib.pyplot as plt
+fig, ax = plt.subplots(figsize=(2, 2))
+ax.plot([0, 1], [0, 1])
+fig.savefig("a.png", dpi=50)
+fig.savefig("a.pdf")
+READ
+fig2, ax2 = plt.subplots()
+assert repr(v) == EXPECTED, v
+fig2.savefig("out.png")
+"""
+
+LOOKS = {
+    "open": "v = open('a.png', 'rb').read(4)",
+    "pil": "from PIL import Image\nv = Image.open('a.png').size",
+    "exists": "v = os.path.exists('a.png') and os.path.exists('a.pdf')",
+    "size": "v = os.stat('a.pdf').st_size > 100",
+    "list": "v = sorted(n for n in os.listdir('.') if n.startswith('a.'))",
+    "glob": "import glob\nv = sorted(glob.glob('a.*'))",
+    "pathlib": "from pathlib import Path\nv = sorted(p.name for p in Path().glob('a.*'))",
+    "copy": "shutil.copy('a.png', 'b.png'); v = os.path.getsize('b.png') > 100",
+    "rename": "os.replace('a.png', 'c.png'); v = os.path.isfile('c.png')",
+    "child": "v = subprocess.run([sys.executable, '-c', 'import os; print(os.path.getsize(\"a.png\") > 100)'],"
+    " capture_output=True, text=True).stdout.strip()",
+}
+
+
+@needs_worker
+@pytest.mark.parametrize("look", LOOKS)
+def test_whoever_looks_at_a_saved_figure_finds_it(project, tmp_path, look):
+    """存图推迟了，但脚本用任何方式去看，看到的都和直接运行一样。"""
+    expected = {
+        "open": repr(b"\x89PNG"),
+        "pil": "(100, 100)",
+        "list": "['a.pdf', 'a.png']",
+        "glob": "['a.pdf', 'a.png']",
+        "pathlib": "['a.pdf', 'a.png']",
+        "child": "'True'",
+    }.get(look, "True")
+    code = DEFERRED.replace("READ", LOOKS[look])
+    (project / "fig.py").write_text(f"EXPECTED = {expected!r}\n" + code, encoding="utf-8")
+    w = _worker(project, tmp_path, "d")
+    try:
+        assert "out" in w.ensure_built()["stems"]
+    finally:
+        w.shutdown()
+
+
+@needs_worker
+def test_a_late_look_sees_the_figure_as_it_was_saved(project, tmp_path):
+    """存完又改图、再回头读：读到的必须是存的那一刻，不是改过之后的。"""
+    (project / "fig.py").write_text(
+        "import matplotlib.pyplot as plt\nfrom PIL import Image\n"
+        "fig, ax = plt.subplots(figsize=(2, 2), facecolor='red')\n"
+        "fig.savefig('a.png', dpi=50)\n"
+        "fig.set_facecolor('blue')\n"
+        "v = Image.open('a.png').convert('RGB').getpixel((1, 1))\n"
+        "assert v == (255, 0, 0), v\n"
+        "fig.savefig('a.png', dpi=50)\n"
+        "assert Image.open('a.png').convert('RGB').getpixel((1, 1)) == (0, 0, 255)\n",
+        encoding="utf-8",
+    )
+    w = _worker(project, tmp_path, "d")
+    try:
+        assert "a" in w.ensure_built()["stems"]
+    finally:
+        w.shutdown()
+
+
+@needs_worker
+@pytest.mark.parametrize("save", ["'a.png', dpi='x'", "'no/such/a.png'", "'a.nope'"])
+def test_a_save_that_fails_still_fails_in_the_script(project, tmp_path, save):
+    (project / "fig.py").write_text(
+        "import matplotlib.pyplot as plt\nfig, ax = plt.subplots()\n"
+        f"try: fig.savefig({save}); ok = True\nexcept Exception: ok = False\n"
+        "assert not ok\nfig.savefig('b.png')\n",
+        encoding="utf-8",
+    )
+    w = _worker(project, tmp_path, "d")
+    try:
+        assert "b" in w.ensure_built()["stems"]
+    finally:
+        w.shutdown()
+
+
+@needs_worker
+def test_a_figure_nobody_looks_at_is_never_rendered(project, tmp_path):
+    w = _worker(project, tmp_path, "d")
+    try:
+        w.ensure_built()
+        assert (w.replica.root / "fig.png").read_bytes() == b"old"
+    finally:
+        w.shutdown()
+
+
+@needs_worker
+@pytest.mark.parametrize("where", ["top", "in_function"])
+def test_a_library_that_reads_files_without_python_finds_the_figure(project, tmp_path, where):
+    """`lxml` 按路径解析 SVG 时由 C 库自己打开文件，Python 层什么都看不见。"""
+    pytest.importorskip("lxml")
+    top, inner = (
+        ("from lxml import etree\n", "") if where == "top" else ("", "    from lxml import etree\n")
+    )
+    (project / "fig.py").write_text(
+        f"import matplotlib.pyplot as plt\n{top}"
+        f"def root():\n{inner}    return etree.parse('a.svg').getroot().tag\n"
+        "fig, ax = plt.subplots()\nfig.savefig('a.svg')\nassert root().endswith('svg')\n",
+        encoding="utf-8",
+    )
+    w = _worker(project, tmp_path, "d")
+    try:
+        assert "a" in w.ensure_built()["stems"]
+    finally:
+        w.shutdown()
