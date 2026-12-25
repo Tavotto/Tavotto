@@ -49,6 +49,7 @@ export function ConfirmDialog() {
       }}
     >
       <p className="text-ink-2">{fmt(req?.body)}</p>
+      {req?.note && <p className="mt-4 text-xs text-ink-3" data-confirm-note>{fmt(req.note)}</p>}
     </Dialog>
   )
 }

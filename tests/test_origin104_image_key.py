@@ -71,6 +71,7 @@ def test_names_that_origin_would_wrap_are_refused(project, name):
     file, opened = _open(client, SAMPLE.read_bytes(), "key")
     response = _save(client, file, opened, [dict(gid=TEXT, prop="text", value=name)])
     assert response.status_code == 409, response.get_json()
+    assert response.get_json()["params"]["reasons"] == ["origin_key_wrapped_name"]
 
 
 @pytest.mark.parametrize("tenths", [900, -300, 0])
@@ -96,3 +97,31 @@ def test_a_rotated_key_is_refused(tenths):
             originchart.import_page(turned, ENGINE)
     else:
         originchart.import_page(turned, ENGINE)
+
+
+@pytest.mark.parametrize("tenths", [900, 0])
+def test_a_hidden_rotated_key_draws_nothing_and_is_not_offered_again(project, tenths):
+    client, _ = project
+    file, opened = _open(client, SAMPLE.read_bytes(), "key")
+    saved = _save(
+        client, file, opened, [{"gid": "axes_0.legend", "prop": "visible", "value": False}]
+    )
+    assert saved.status_code == 201, saved.get_json()
+    raw = read_origin_copy(saved.get_json())
+    fields = {}
+    originchart.import_page(raw, ENGINE, fields=fields)
+    start, end = fields[TEXT, "text"][0]
+    count, body = opju.varint(raw, start + 1)
+    packed = raw[body : body + count]
+    *_, (_, _, _, size) = opju.sparse_tokens(packed)
+    style = opju.sparse(packed, 0, size)
+    style[2:4] = struct.pack("<h", tenths)
+    style = originpack.literal_runs(style)
+    turned = originwrite._assemble(
+        raw,
+        {(start, end): b"\x80" + opju.encode_varint(len(style)) + style + raw[body + count : end]},
+    )
+    found = {}
+    originchart.import_page(turned, ENGINE, fields=found)
+    offered = [key for key in found if key[0].startswith("axes_0.legend")]
+    assert bool(offered) is (tenths == 0)

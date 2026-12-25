@@ -13,7 +13,8 @@
 //!   但**只杀闲着的**（`evictable`）：在飞 / 排着活的、刚交出去还没收到第一条请求的
 //!   （租约内）不杀，宁可暂时超出上限（ADR 0004 §淘汰，2026-10-27 修订）。
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
+use std::io::Write;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex};
@@ -24,7 +25,7 @@ use serde_json::{json, Value};
 use crate::patchspec;
 use crate::preload::Prepared;
 use crate::protocol::*;
-use crate::worker::{ExitReport, SpawnSpec, WorkerEvent, WorkerProc, EXIT_GRACE};
+use crate::worker::{ExitReport, SpawnSpec, WorkerEvent, WorkerJson, WorkerProc, EXIT_GRACE};
 
 /// 一条排队中的活。
 pub struct Job {
@@ -402,11 +403,9 @@ fn run(inner: Arc<Inner>, events_tx: Sender<WorkerEvent>, events_rx: Receiver<Wo
         let response = match outcome {
             Ok(mut result) => {
                 // 只有这里量得到真正的排队：调用方只看得见「发出去到回来」（ADR 0004 §6）
-                if let Some(fields) = result.as_object_mut() {
-                    let ms = (waited.as_secs_f64() * 1e6).round() / 1e3;
-                    fields.insert("queue_wait_ms".into(), json!(ms));
-                }
-                Response::ok(&request_id, result)
+                let ms = (waited.as_secs_f64() * 1e6).round() / 1e3;
+                result.insert_field("queue_wait_ms", json!(ms));
+                Response::ok_body(&request_id, result)
             }
             Err(error) => Response::err(Some(request_id), error),
         }
@@ -493,7 +492,7 @@ fn execute(
     events_tx: &Sender<WorkerEvent>,
     events_rx: &Receiver<WorkerEvent>,
     job: Job,
-) -> Result<Value, ProtoError> {
+) -> Result<ResponseBody, ProtoError> {
     let preloaded = if matches!(
         &job.kind,
         JobKind::Worker {
@@ -515,13 +514,13 @@ fn execute(
     };
     match job.kind {
         // 握手已经在 ensure_worker 里做过了，这里只是把结果报回去
-        JobKind::Open => Ok(json!({
+        JobKind::Open => Ok(ResponseBody::Value(json!({
             "session_id": inner.id,
             "spec_hash": inner.spec.hash(),
             "preloaded": preloaded,
             "pid": inner.proc.lock().unwrap().as_ref().map(|p| p.pid).unwrap_or(0),
             "worker_protocol_version": WORKER_PROTOCOL_VERSION,
-        })),
+        }))),
         JobKind::Worker { cmd, .. } => {
             let result = request(
                 inner,
@@ -535,7 +534,7 @@ fn execute(
             if matches!(cmd, "render" | "render_existing") {
                 inner.revision.fetch_add(1, Ordering::SeqCst);
             }
-            Ok(result)
+            Ok(ResponseBody::Raw(result))
         }
     }
 }
@@ -657,7 +656,7 @@ fn request(
     payload: &Value,
     timeout: Duration,
     idle: Option<Duration>,
-) -> Result<Value, ProtoError> {
+) -> Result<RawObject, ProtoError> {
     let generation = inner.generation.load(Ordering::SeqCst);
     let revision = inner.revision.load(Ordering::SeqCst);
     let request_id = new_request_id();
@@ -683,33 +682,45 @@ fn request(
         proc.pid
     };
     let response = await_response(inner, events_rx, generation, &request_id, timeout, idle)?;
-
-    let mut result = serde_json::Map::new();
-    if let Some(fields) = response.as_object() {
-        for (key, value) in fields {
-            // 信封字段是 supervisor 的账本，不往上层漏
-            if matches!(
-                key.as_str(),
-                "ok" | "protocol_version" | "request_id" | "worker_generation" | "render_revision"
-            ) {
-                continue;
-            }
-            result.insert(key.clone(), value.clone());
-        }
-    }
-    if let Some(hash) = patch_hash {
-        result.insert("canonical_patch_hash".into(), json!(hash));
-    }
-    attach_capture_pid(&mut result, child_pid);
-    Ok(Value::Object(result))
+    Ok(finalize_worker_response(response, patch_hash, child_pid))
 }
 
-fn attach_capture_pid(result: &mut serde_json::Map<String, Value>, child_pid: u32) {
+/// 把已校验通过的 worker 成功响应整备为待透传给 Flask 的顶层字段表（零深克隆）。
+///
+/// 剥掉 worker 信封记账字段，附回 supervisor 算出的 `canonical_patch_hash`，
+/// 并把 `supervisor_child_pid` 的签发权牢牢锁在 supervisor 一侧。
+pub fn finalize_worker_response(
+    mut response: RawObject,
+    patch_hash: Option<String>,
+    child_pid: u32,
+) -> RawObject {
+    // 信封字段是 supervisor 的账本，不往上层漏
+    for envelope_key in [
+        "ok",
+        "protocol_version",
+        "request_id",
+        "worker_generation",
+        "render_revision",
+    ] {
+        response.remove(envelope_key);
+    }
+    if let Some(hash) = patch_hash {
+        if let Ok(raw) = serde_json::value::to_raw_value(&hash) {
+            response.insert("canonical_patch_hash".into(), raw);
+        }
+    }
+    attach_capture_pid(&mut response, child_pid);
+    response
+}
+
+fn attach_capture_pid(result: &mut RawObject, child_pid: u32) {
     // This name is reserved for the supervisor. A worker body cannot authorize
     // its own PID, including by sending this field without a capture.
     result.remove("supervisor_child_pid");
     if result.contains_key("captured_inputs") {
-        result.insert("supervisor_child_pid".into(), json!(child_pid));
+        if let Ok(raw) = serde_json::value::to_raw_value(&child_pid) {
+            result.insert("supervisor_child_pid".into(), raw);
+        }
     }
 }
 
@@ -730,6 +741,24 @@ fn log_size(inner: &Arc<Inner>) -> u64 {
         .unwrap_or(0)
 }
 
+fn raw_str(fields: &RawObject, key: &str) -> Option<String> {
+    fields
+        .get(key)
+        .and_then(|v| serde_json::from_str::<String>(v.get()).ok())
+}
+
+fn raw_u64(fields: &RawObject, key: &str) -> Option<u64> {
+    fields
+        .get(key)
+        .and_then(|v| serde_json::from_str::<u64>(v.get()).ok())
+}
+
+fn raw_bool(fields: &RawObject, key: &str) -> Option<bool> {
+    fields
+        .get(key)
+        .and_then(|v| serde_json::from_str::<bool>(v.get()).ok())
+}
+
 fn await_response(
     inner: &Arc<Inner>,
     events_rx: &Receiver<WorkerEvent>,
@@ -737,7 +766,7 @@ fn await_response(
     request_id: &str,
     timeout: Duration,
     idle: Option<Duration>,
-) -> Result<Value, ProtoError> {
+) -> Result<RawObject, ProtoError> {
     let started = Instant::now();
     let deadline = started + timeout;
     // 静默看门狗（ADR 0050）：只要日志还在长就把静默计时清零，`timeout` 退化
@@ -778,14 +807,19 @@ fn await_response(
             {
                 continue
             }
-            Ok(WorkerEvent::Line(_, value)) => {
-                let echoed = value.get("request_id").and_then(Value::as_str);
-                let version = value.get("protocol_version").and_then(Value::as_u64);
-                if echoed != Some(request_id) || version != Some(WORKER_PROTOCOL_VERSION) {
+            Ok(WorkerEvent::Line(_, json)) => {
+                let fields = match json {
+                    WorkerJson::Object(fields) => fields,
+                    WorkerJson::NonObject => BTreeMap::new(),
+                };
+                let echoed = raw_str(&fields, "request_id");
+                let version = raw_u64(&fields, "protocol_version");
+                if echoed.as_deref() != Some(request_id) || version != Some(WORKER_PROTOCOL_VERSION)
+                {
                     // 管道是串行的，回显对不上意味着之后每一条响应都错位——
                     // A 图的 manifest 会落到 B 图上，而且不报错。杀掉重建是唯一安全处置。
                     kill_and_forget(inner);
-                    let detail = if echoed == Some(request_id) {
+                    let detail = if echoed.as_deref() == Some(request_id) {
                         format!("protocol_version={version:?}")
                     } else {
                         format!("request_id={echoed:?}，期待 {request_id:?}")
@@ -796,10 +830,10 @@ fn await_response(
                         format!("渲染会话协议错乱（{detail}）。会话已重启，可以重试。"),
                     ));
                 }
-                if value.get("ok").and_then(Value::as_bool) == Some(true) {
-                    return Ok(value);
+                if raw_bool(&fields, "ok") == Some(true) {
+                    return Ok(fields);
                 }
-                return Err(worker_error(&value));
+                return Err(worker_error(&fields));
             }
             Ok(WorkerEvent::Limit(_)) => {
                 kill_and_forget(inner);
@@ -973,9 +1007,11 @@ fn kill_and_forget(inner: &Arc<Inner>) {
 
 /// worker 的错误信封 → supervisor 错误。**code / retryable / traceback 原样透传**，
 /// Flask 侧对 `missing_dependency` 的识别（按 traceback 正则）因此一字不用改。
-fn worker_error(value: &Value) -> ProtoError {
-    let err = value.get("error");
-    let (code, retryable, message, traceback) = match err.and_then(Value::as_object) {
+fn worker_error(fields: &RawObject) -> ProtoError {
+    let err_val = fields
+        .get("error")
+        .and_then(|raw| serde_json::from_str::<Value>(raw.get()).ok());
+    let (code, retryable, message, traceback) = match err_val.as_ref().and_then(Value::as_object) {
         Some(obj) => (
             obj.get("code")
                 .and_then(Value::as_str)
@@ -997,18 +1033,16 @@ fn worker_error(value: &Value) -> ProtoError {
         None => (
             "internal".to_string(),
             false,
-            err.and_then(Value::as_str)
+            err_val
+                .as_ref()
+                .and_then(Value::as_str)
                 .unwrap_or("worker 错误")
                 .to_string(),
-            value
-                .get("traceback")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string(),
+            raw_str(fields, "traceback").unwrap_or_default(),
         ),
     };
     let mut out = ProtoError::new(&code, retryable, message).with_traceback(traceback);
-    if let Some(obj) = err.and_then(Value::as_object) {
+    if let Some(obj) = err_val.as_ref().and_then(Value::as_object) {
         let extra: serde_json::Map<String, Value> = obj
             .iter()
             .filter(|(k, _)| !matches!(k.as_str(), "code" | "retryable" | "message" | "traceback"))
@@ -1033,23 +1067,37 @@ fn envelope(
     stem: Option<&str>,
     payload: &Value,
 ) -> (String, Option<String>) {
-    let mut env = serde_json::Map::new();
-    env.insert("protocol_version".into(), json!(WORKER_PROTOCOL_VERSION));
-    env.insert("request_id".into(), json!(request_id));
-    env.insert("worker_generation".into(), json!(generation));
-    env.insert("render_revision".into(), json!(revision));
-    env.insert("cmd".into(), json!(cmd));
-    if let Some(stem) = stem {
-        env.insert("stem".into(), json!(stem));
-    }
-    let mut hash = None;
-    if let Some(patches) = payload.get("patches") {
-        let digest = patchspec::patch_hash(patches);
-        env.insert("canonical_patch_hash".into(), json!(digest));
-        hash = Some(digest);
-    }
-    env.insert("payload".into(), payload.clone());
-    let line = serde_json::to_string(&Value::Object(env)).unwrap_or_default();
+    let hash = payload.get("patches").map(patchspec::patch_hash);
+    let mut buf = Vec::with_capacity(256);
+    let write_all = (|| -> std::io::Result<()> {
+        buf.write_all(b"{\"protocol_version\":")?;
+        serde_json::to_writer(&mut buf, &WORKER_PROTOCOL_VERSION)?;
+        buf.write_all(b",\"request_id\":")?;
+        serde_json::to_writer(&mut buf, request_id)?;
+        buf.write_all(b",\"worker_generation\":")?;
+        serde_json::to_writer(&mut buf, &generation)?;
+        buf.write_all(b",\"render_revision\":")?;
+        serde_json::to_writer(&mut buf, &revision)?;
+        buf.write_all(b",\"cmd\":")?;
+        serde_json::to_writer(&mut buf, cmd)?;
+        if let Some(stem) = stem {
+            buf.write_all(b",\"stem\":")?;
+            serde_json::to_writer(&mut buf, stem)?;
+        }
+        if let Some(digest) = &hash {
+            buf.write_all(b",\"canonical_patch_hash\":")?;
+            serde_json::to_writer(&mut buf, digest)?;
+        }
+        buf.write_all(b",\"payload\":")?;
+        // 直接按引用序列化，避免为发请求深克隆整棵 payload。
+        serde_json::to_writer(&mut buf, payload)?;
+        buf.write_all(b"}")
+    })();
+    let line = if write_all.is_ok() {
+        String::from_utf8(buf).unwrap_or_default()
+    } else {
+        String::new()
+    };
     (line, hash)
 }
 
@@ -1110,9 +1158,32 @@ mod tests {
         (inner, rx)
     }
 
-    fn ok_line(request_id: &str) -> Value {
-        json!({"ok": true, "protocol_version": 1, "request_id": request_id,
-               "manifest": {"elements": []}})
+    fn raw_json(value: &Value) -> WorkerJson {
+        crate::worker::parse_worker_line(&value.to_string()).unwrap()
+    }
+
+    fn raw_object(value: &Value) -> RawObject {
+        match raw_json(value) {
+            WorkerJson::Object(fields) => fields,
+            WorkerJson::NonObject => panic!("期望 JSON 对象"),
+        }
+    }
+
+    fn raw_to_value(fields: &RawObject) -> Value {
+        let line = Response::ok_raw("t", fields.clone()).to_line();
+        let mut obj: Value = serde_json::from_str(&line).unwrap();
+        let map = obj.as_object_mut().unwrap();
+        for key in ["supervisor_protocol_version", "request_id", "ok"] {
+            map.remove(key);
+        }
+        obj
+    }
+
+    fn ok_line(request_id: &str) -> WorkerJson {
+        raw_json(
+            &json!({"ok": true, "protocol_version": 1, "request_id": request_id,
+               "manifest": {"elements": []}}),
+        )
     }
 
     /// 静默看门狗（ADR 0050）：**日志还在长就一直等**，别把慢当成卡死。
@@ -1255,7 +1326,8 @@ mod tests {
 
         let got = await_response(&inner, &rx, 2, "r-当代", Duration::from_secs(2), None)
             .expect("当代的响应必须被采用");
-        assert_eq!(got["manifest"]["elements"], json!([]));
+        let manifest: Value = serde_json::from_str(got["manifest"].get()).unwrap();
+        assert_eq!(manifest["elements"], json!([]));
     }
 
     /// 同一代里回显对不上 = 会话真的错位了，必须报出来（并杀掉重建）。
@@ -1276,7 +1348,7 @@ mod tests {
         let (tx, rx) = channel();
         tx.send(WorkerEvent::Line(
             1,
-            json!({"ok": true, "protocol_version": 2, "request_id": "r-1"}),
+            raw_json(&json!({"ok": true, "protocol_version": 2, "request_id": "r-1"})),
         ))
         .unwrap();
         let err = await_response(&inner, &rx, 1, "r-1", Duration::from_secs(2), None).unwrap_err();
@@ -1334,10 +1406,12 @@ mod tests {
 
     #[test]
     fn worker_errors_pass_through_code_retryable_and_traceback() {
-        let value = json!({"ok": false, "protocol_version": 1, "request_id": "r-1",
+        let value = raw_object(
+            &json!({"ok": false, "protocol_version": 1, "request_id": "r-1",
                            "error": {"code": "unknown_stem", "retryable": false,
                                      "message": "stem 不存在: nope", "traceback": "tb",
-                                     "known": ["Fig1"]}});
+                                     "known": ["Fig1"]}}),
+        );
         let err = worker_error(&value);
         assert_eq!(err.code, "unknown_stem");
         assert!(!err.retryable);
@@ -1350,28 +1424,29 @@ mod tests {
 
     #[test]
     fn capture_pid_is_the_dispatched_child_not_the_worker_claim() {
-        let mut result = json!({
+        let mut result = raw_object(&json!({
             "captured_inputs": {"version": 1},
             "runtime": {"pid": 999},
             "supervisor_child_pid": 777,
-        })
-        .as_object()
-        .unwrap()
-        .clone();
+        }));
         attach_capture_pid(&mut result, 42);
-        assert_eq!(result["supervisor_child_pid"], json!(42));
-        assert_eq!(result["runtime"]["pid"], json!(999));
+        let parsed = raw_to_value(&result);
+        assert_eq!(parsed["supervisor_child_pid"], json!(42));
+        assert_eq!(parsed["runtime"]["pid"], json!(999));
     }
 
     #[test]
     fn ordinary_replies_keep_the_old_shape_and_cannot_forge_control_metadata() {
         let original = json!({"manifest": {}, "execution_id": "original"});
-        let mut result = original.as_object().unwrap().clone();
+        let mut result = raw_object(&original);
         attach_capture_pid(&mut result, 42);
-        assert_eq!(Value::Object(result.clone()), original);
-        result.insert("supervisor_child_pid".into(), json!(777));
+        assert_eq!(raw_to_value(&result), original);
+        result.insert(
+            "supervisor_child_pid".into(),
+            serde_json::value::to_raw_value(&777).unwrap(),
+        );
         attach_capture_pid(&mut result, 42);
-        assert_eq!(Value::Object(result), original);
+        assert_eq!(raw_to_value(&result), original);
     }
 
     #[test]

@@ -33,6 +33,7 @@ import json
 import logging
 import os
 import re
+import stat
 import threading
 import time
 import urllib.parse
@@ -309,9 +310,12 @@ def _store_dir():
     if alt.is_dir():
         return alt
     legacy = config.data_dir(channel=brand.CHANNEL_STABLE) / DIR_NAME
-    if legacy.is_dir() or not legacy.exists():
-        return legacy
-    return alt
+    # 只看一次：分「是目录吗」「存在吗」两次问，另一个应用恰好在中间建好目录，就会被当成「被文件占着」，多出一把密钥
+    try:
+        taken = not stat.S_ISDIR(os.stat(legacy).st_mode)
+    except OSError:
+        taken = False
+    return alt if taken else legacy
 
 
 def _key_path():

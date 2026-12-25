@@ -28,13 +28,13 @@ import { useSyncExternalStore } from 'react'
 import { perfSpan } from '@/perf/core'
 import {
   adapterFor,
-  applyStyleEdit,
+  applyStyleEditInto,
   canStyleEditApply,
   restoreStyleEdits,
   type StyleEdit,
 } from '@/lib/svgStyle'
 import { svgPreviewCoordinates } from '@/lib/svgPreviewCoordinates'
-import { svgPreviewTargets } from '@/lib/svgPreviewTargets'
+import { findSvgElementById, svgPreviewTargets } from '@/lib/svgPreviewTargets'
 import {
   newTiming,
   traceAuthority,
@@ -94,6 +94,8 @@ interface PanelPreview {
   scales: Map<string, PreviewScale>
   /** 样式改动的可逆账本（每个元素只记最早那次的整条 style 原文） */
   edits: StyleEdit[]
+  /** 与 edits 同步维护的元素集合，跨帧 O(1) 去重，避免高密度节点上的 O(N^2) 合并 */
+  editedEls: Set<Element>
   /** `gid|prop` → 当前预览值，供重新挂载时重放 */
   styles: Map<string, PreviewPatch & { role: string }>
   /**
@@ -148,8 +150,7 @@ export function findPanelSvg(panelId: string): SVGSVGElement | null {
  * 调用方据此回退到覆盖层预览 + 后端渲染，绝不抛错。
  */
 export function findGidNode(svg: SVGSVGElement | null, gid: string): Element | null {
-  if (!svg) return null
-  return svg.querySelector(`[id="${cssEscape(gid)}"]`)
+  return findSvgElementById(svg, gid)
 }
 
 function cssEscape(v: string): string {
@@ -223,6 +224,7 @@ function panelStateFor(
     transforms: new Map(),
     scales: new Map(),
     edits: [],
+    editedEls: new Set(),
     styles: new Map(),
     lines: new Map(),
     sizeMm,
@@ -720,19 +722,21 @@ function writeStyle(op: Extract<PendingOp, { kind: 'style' }>): void {
   const svg = findPanelSvg(op.panelId)
   const targets = svgPreviewTargets(svg, op.gid, 'style')
   if (!targets) return
-  const kind = adapterFor(op.role, op.prop, { mapped: targets.mapped, semanticGidPresent: !!findGidNode(svg, op.gid) })
+  const kind = adapterFor(op.role, op.prop, {
+    mapped: targets.mapped,
+    semanticGidPresent: targets.mapped ? !!findGidNode(svg, op.gid) : true,
+  })
   if (!kind) return
   const styleKey = `${op.gid}|${op.prop}`
   p.styles.delete(styleKey)
   p.styles.set(styleKey, { gid: op.gid, prop: op.prop, value: op.value, role: op.role })
   const bases = targets.nodes.map(node => svgPreviewCoordinates(svg, node, p.sizeMm))
   if (bases.some(basis => !basis)) return
-  p.styleTargets.set(`${op.gid}|${op.prop}`, targets.nodes)
-  const edits = targets.nodes.flatMap((node, i) => applyStyleEdit(node, kind, op.value, bases[i]!))
+  p.styleTargets.set(styleKey, targets.nodes)
   // 每个元素的 base（整条 style 原文）只记最早那一次：同一条属性被拖着改
-  // 十次，账本里仍然只有 matplotlib 给的那份原文
-  for (const e of edits) {
-    if (!p.edits.some((x) => x.el === e.el)) p.edits.push(e)
+  // 十次，账本里仍然只有 matplotlib 给的那份原文（editedEls 保证 O(1) 去重）
+  for (let i = 0; i < targets.nodes.length; i++) {
+    applyStyleEditInto(targets.nodes[i], kind, op.value, bases[i]!, p.edits, p.editedEls)
   }
 }
 
@@ -774,6 +778,7 @@ export function retargetPreview(
   p.transforms = new Map(Object.entries(translate))
   p.scales.clear()
   p.edits = []
+  p.editedEls.clear()
   p.styles.clear()
   session.awaitKey = awaitKey
   return true
@@ -840,7 +845,10 @@ export function previewStyle(gid: string, role: string, prop: string, value: unk
   const svg = findPanelSvg(session.panelId)
   const targets = svgPreviewTargets(svg, gid, 'style')
   if (!targets?.nodes.length) return false
-  const targetKind = adapterFor(role, prop, { mapped: targets.mapped, semanticGidPresent: !!findGidNode(svg, gid) })
+  const targetKind = adapterFor(role, prop, {
+    mapped: targets.mapped,
+    semanticGidPresent: targets.mapped ? !!findGidNode(svg, gid) : true,
+  })
   if (!targetKind) return false
   const sizeMm = panels.get(session.panelId)?.sizeMm
   const bases = targets.nodes.map(node => svgPreviewCoordinates(svg, node, sizeMm))
@@ -906,6 +914,7 @@ export function reattachPreview(panelId: string, renderKey: string): void {
   p.transformTargets.clear()
   p.styleTargets.clear()
   p.edits = []
+  p.editedEls.clear()
   for (const [gid, [dfx, dfy]] of [...p.transforms]) {
     writeTransform({ kind: 'transform', panelId, gid, dfx, dfy, scale: p.scales.get(gid) })
   }

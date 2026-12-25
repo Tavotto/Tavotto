@@ -19,7 +19,7 @@ order: 15
 
 * 该提交已有 green / flaky / red 结论就跳过；`uncertain` 会再跑。合并组同时 ≥5 个且 6 小时内有过结论时让路。
 * 同时最多一轮，不取消跑到一半的。只认 main。
-* **macOS 同时不超过 5 台**：`desktop-shell`、`package`、`macos-app-smoke`（共 4 台）先跑，macOS 后端 8 片排在其后、
+* **macOS 同时不超过 5 台**：`desktop-shell`、`package`、`macos-app-smoke`（共 4 台）先跑，macOS 后端 10 片排在其后、
   `max-parallel: 5`。预计一轮约 2 小时，约 350 macOS 分钟（与一个合并组相同）。
 
 ## 生成，不手写

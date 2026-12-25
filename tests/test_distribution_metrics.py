@@ -678,6 +678,42 @@ def test_the_right_shape_is_accepted(monkeypatch):
     assert result.exit_code == 0
 
 
+def _batches(monkeypatch, count: int, reject_from: int = 99):
+    """送 `count` 条，代理从第 `reject_from` 批起拒收；回 (结局, 每批的事件)。"""
+    seen = []
+
+    def urlopen(req, **_kw):
+        events = json.loads(req.data)["events"]
+        seen.append(events)
+        if len(seen) >= reject_from:
+            _http_error(400, REAL_400_BODY)()
+        return _http_ok(json.dumps({"ok": True, "accepted": len(events)}).encode())()
+
+    monkeypatch.setattr(collector.urllib.request, "urlopen", urlopen)
+    events = [{"event": "github_repo_snapshot", "properties": {"n": i}} for i in range(count)]
+    result = collector.transmit_all(events, "https://telemetry.tavotto.com/v1/metrics", TOKEN)
+    return result, seen, events
+
+
+def test_a_day_larger_than_the_proxy_batch_is_split(monkeypatch):
+    """一天的快照多过代理一批的上限：拆开送，一条不少、不重复、次序不变。"""
+    import sys
+
+    sys.path.insert(0, str(ROOT / "services" / "telemetry_proxy"))
+    from tavotto_telemetry_proxy import core
+
+    result, seen, events = _batches(monkeypatch, 1100)
+    assert result.tier == collector.ACCEPTED and "1100" in result.message
+    assert [e for batch in seen for e in batch] == events
+    assert max(map(len, seen)) <= core.MAX_METRICS_BATCH
+
+
+def test_a_rejected_batch_stops_and_is_reported(monkeypatch):
+    result, seen, _ = _batches(monkeypatch, 1100, reject_from=2)
+    assert result.tier == collector.REJECTED and result.exit_code != 0
+    assert len(seen) == 2 and "2/4" in result.message
+
+
 def test_every_tier_has_its_own_exit_code():
     """分档不能只在措辞上——退出码也要分得开，否则 workflow 层面仍是一团。"""
     codes = collector.EXIT_CODES

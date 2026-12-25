@@ -1,7 +1,9 @@
 """Draw an editable matrix height field in the shared spatial camera."""
 
+import hashlib
+
 import numpy as np
-from matplotlib.colors import to_rgba
+from matplotlib.colors import BoundaryNorm, Colormap, LogNorm, Normalize, to_rgba
 from matplotlib.image import AxesImage
 from matplotlib.transforms import Bbox, IdentityTransform
 
@@ -146,8 +148,47 @@ def _clip_triangles(attributes, groups, clip):
     return (attributes if len(pieces) == 1 else np.concatenate(pieces)), clipped
 
 
+def _array_bytes(values):
+    arr = np.ascontiguousarray(values, dtype=float)
+    return arr.shape, arr.tobytes()
+
+
+def _cmap_key(cmap):
+    # 自定义覆写 __call__ 的 Colormap 可能带外部状态，直接跳过缓存。
+    if not (isinstance(cmap, Colormap) and type(cmap).__call__ is Colormap.__call__):
+        return None
+    if not cmap._isinit:
+        cmap._init()
+    lut = np.ascontiguousarray(cmap._lut, dtype=float)
+    return (type(cmap), cmap.N, lut.shape, hashlib.sha256(lut).digest())
+
+
+def _norm_key(norm):
+    if type(norm) in (Normalize, LogNorm):
+        # 未定标的 Normalize 首次调用会按像素自动定标，不能跳过。
+        if norm.vmin is None or norm.vmax is None:
+            return None
+        return (type(norm), float(norm.vmin), float(norm.vmax), bool(norm.clip))
+    if type(norm) is BoundaryNorm or (
+        isinstance(norm, BoundaryNorm)
+        and type(norm).__module__ == "tavotto.engine.svgchart"
+        and type(norm).__name__ == "PaletteNorm"
+    ):
+        boundaries = np.ascontiguousarray(norm.boundaries, dtype=float)
+        return (
+            type(norm),
+            int(norm.Ncmap),
+            norm.extend,
+            bool(norm.clip),
+            boundaries.shape,
+            hashlib.sha256(boundaries).digest(),
+        )
+    return None
+
+
 class HeightSurface(AxesImage):
     def __init__(self, ax, rows, extent, palette, norm, style, surface):
+        self._raster_cache = None
         super().__init__(
             ax,
             cmap=palette,
@@ -162,6 +203,99 @@ class HeightSurface(AxesImage):
         self._ink_extent = None
         self.set_clip_on(False)
 
+    def _clear_raster_cache(self):
+        self._raster_cache = None
+
+    def changed(self):
+        self._clear_raster_cache()
+        super().changed()
+
+    def set_data(self, A):
+        self._clear_raster_cache()
+        super().set_data(A)
+
+    def set_array(self, A):
+        self._clear_raster_cache()
+        super().set_array(A)
+
+    def set_extent(self, extent, **kwargs):
+        self._clear_raster_cache()
+        super().set_extent(extent, **kwargs)
+
+    def set_alpha(self, alpha):
+        self._clear_raster_cache()
+        super().set_alpha(alpha)
+
+    def _raster_key(self, values, magnification):
+        """按内容与渲染状态构造完整缓存键；遇到无法安全指纹化的自定义对象时返回 None。"""
+        ax = self.axes
+        trans = ax.transData - ax.transAxes
+        if not trans.is_affine:
+            return None
+        cmap_key = _cmap_key(self.get_cmap())
+        norm_key = _norm_key(self.norm)
+        if cmap_key is None or norm_key is None:
+            return None
+        projection = ax.depth_projection
+        camera = projection["camera"]
+        perspective = camera.get("perspective")
+        perspective_key = (
+            None
+            if perspective is None
+            else (
+                float(perspective["distance"]),
+                tuple(float(v) for v in perspective.get("clip", (-np.inf, np.inf))),
+            )
+        )
+        light = camera.get("light")
+        light_key = (
+            None
+            if light is None
+            else (
+                tuple(float(v) for v in light["rgb"]),
+                tuple(float(v) for v in light["direction"]),
+            )
+        )
+        clip_volume = camera.get("clip_volume")
+        clip_volume_key = None if clip_volume is None else _array_bytes(clip_volume)
+        clip_margin = camera.get("clip_margin")
+        walls_key = (
+            None
+            if not self.walls
+            else tuple("none" if color == "none" else tuple(to_rgba(color)) for color in self.walls)
+        )
+        alpha = self.get_alpha()
+        contiguous = np.ascontiguousarray(values)
+        return (
+            float(magnification),
+            float(ax.figure.dpi),
+            tuple(float(v) for v in ax.figure.bbox.bounds),
+            tuple(float(v) for v in ax.bbox.bounds),
+            tuple(float(v) for v in np.asarray(trans.get_matrix(), dtype=float).ravel()),
+            ax.get_xlim(),
+            ax.get_ylim(),
+            ax.get_xscale(),
+            ax.get_yscale(),
+            _array_bytes(ax.spatial_basis),
+            tuple(float(v) for v in projection["limits"]),
+            _array_bytes(camera["basis"]),
+            tuple(float(v) for v in camera["anchor"]),
+            tuple(float(v) for v in camera["extent"]),
+            perspective_key,
+            light_key,
+            clip_volume_key,
+            None if clip_margin is None else float(clip_margin),
+            tuple(float(v) for v in self.get_extent()),
+            self.origin,
+            walls_key,
+            None if alpha is None else float(alpha),
+            cmap_key,
+            norm_key,
+            contiguous.shape,
+            contiguous.dtype.str,
+            hashlib.sha256(contiguous).digest(),
+        )
+
     def get_window_extent(self, renderer=None):
         # The inspector asks after drawing. A flat image's XY extent would
         # select a different rectangle after an orbit, especially for a tall peak.
@@ -170,11 +304,23 @@ class HeightSurface(AxesImage):
         return self._ink_extent
 
     def make_image(self, renderer, magnification=1.0, unsampled=False):
+        values = np.ma.filled(self.get_array(), np.nan)
+        key = self._raster_key(values, magnification)
+        if key is not None and self._raster_cache is not None and self._raster_cache[0] == key:
+            _, cached_target, ox, oy, cached_extents = self._raster_cache
+            self._ink_extent = (
+                Bbox.null() if cached_extents is None else Bbox.from_extents(*cached_extents)
+            )
+            return (
+                None if cached_target is None else cached_target.copy(),
+                ox,
+                oy,
+                IdentityTransform(),
+            )
         self._ink_extent = Bbox.null()
         ax = self.axes
         projection = ax.depth_projection
         camera = projection["camera"]
-        values = self.get_array().filled(np.nan)
         ny, nx = values.shape
         x0, x1, y0, y1 = self.get_extent()
         x = x0 + (np.arange(nx) + 0.5) * (x1 - x0) / nx
@@ -210,6 +356,8 @@ class HeightSurface(AxesImage):
             camera.get("perspective", {}).get("clip", [-np.inf, np.inf]),
         )
         if not any(len(ids) for ids, _ in groups):
+            if key is not None:
+                self._raster_cache = (key, None, 0, 0, None)
             return None, 0, 0, IdentityTransform()
         projected, xyz = attributes[:, :3], attributes[:, 3:6]
         used = np.unique(np.concatenate([ids.ravel() for ids, _ in groups]))
@@ -219,6 +367,8 @@ class HeightSurface(AxesImage):
         left, bottom = np.clip(np.floor(display[used].min(axis=0)), 0, limit).astype(int)
         right, top = np.clip(np.ceil(display[used].max(axis=0)), 0, limit).astype(int)
         if right <= left or top <= bottom:
+            if key is not None:
+                self._raster_cache = (key, None, 0, 0, None)
             return None, 0, 0, IdentityTransform()
         target = np.zeros((top - bottom, right - left, 4), dtype=np.uint8)
         depth = np.full(target.shape[:2], -np.inf)
@@ -253,11 +403,16 @@ class HeightSurface(AxesImage):
         ink = target[:, :, 3]
         ys = np.flatnonzero(ink.any(axis=1))
         xs = np.flatnonzero(ink.any(axis=0))
+        cached_extents = None
         if len(xs):
-            self._ink_extent = Bbox.from_extents(
+            cached_extents = (
                 (left + xs[0]) / magnification,
                 (bottom + ys[0]) / magnification,
                 (left + xs[-1] + 1) / magnification,
                 (bottom + ys[-1] + 1) / magnification,
             )
-        return target, left / magnification, bottom / magnification, IdentityTransform()
+            self._ink_extent = Bbox.from_extents(*cached_extents)
+        ox, oy = left / magnification, bottom / magnification
+        if key is not None:
+            self._raster_cache = (key, target.copy(), ox, oy, cached_extents)
+        return target, ox, oy, IdentityTransform()

@@ -104,3 +104,10 @@
 * 0003 `safe_file_operation_blocked` 行：桌面用户发起的运行里，高置信形状在运行前就被路由到 native，根本不会走到这个错误（该行的回退处置沿用 0127）。
 * 0127 D2：「路由器是后续 PR」→ 本 ADR。
 * 0126 残余「何时发 native」：发 native 的调用方现在有两个——0127 的回退与本 ADR 的路由（都在准备会话里，前端仍不发 `execution`）。
+
+## 修订 2026-12-24：safe 读得回自己存的图时，R1 不再直达 native
+
+ADR 0239 D1-1 落地后，worker 会为认得出的读回写法在暂存覆盖层里真写一份图。`decide(..., safe_reads_saves=True)` 时 R1 只作证据、不送 native；
+调用方（`preparation._route_of`）只在覆盖层开着**且** `figcapture.saved_file_readers` 认得出这份脚本时传真，缺省为假。`TAVOTTO_SAFE_OVERLAY=0` 恢复原来的直达。
+原因：native 会话一结束，图就不能再编辑；能在 safe 里读对的脚本不该付这个代价。
+native 启动记录带 `safe_revision`（`launchctx.SAFE_REVISION`）：safe 学会新的文件语义时加一，旧记录不再沿用，脚本先回 safe 试一次。
