@@ -968,7 +968,7 @@ def _save_for_real(fig, fname, args, kwargs):
     自动布局在存盘时算出的位置存完即还原：编辑基础与不用副本时一样是没画过的图，否则导出会多排一遍（实测偏 0.1 mm）。"""
     dirty = getattr(fig, figcapture.DIRTY_SINCE_SAVE, None)
     try:
-        with _PKG.pathgeom.keep_layout(fig):
+        with _PKG.pathgeom.keep_layout(fig, _PKG.axestraversal.ordered_axes(fig)[0]):
             return _REAL_SAVEFIG(fig, fname, *args, **kwargs)
     finally:
         if dirty is False:
