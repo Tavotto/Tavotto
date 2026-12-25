@@ -27,6 +27,7 @@ from . import (
     originspatial,
     originspatialtitles,
     origintext,
+    origintextbox,
 )
 from .manifest_fields import AXIS_FRAME_SIDES
 from .opju import (
@@ -2493,6 +2494,28 @@ def _record_changes(
                 spacing=requested.get((gid, "columnspacing"), gap),
             )
             text_changes.setdefault(((start, end), "text"), {})
+            continue
+        if encoding == "text_box":
+            if (start, end) in frame_paints:
+                continue
+            frame_paints.add((start, end))
+            box, transparency = origintextbox.bytes_for(
+                {
+                    key: requested.get((gid, key), canonical.get((gid, key), initial))
+                    for key, initial in origintextbox.DEFAULTS.items()
+                },
+                originchart._title_style(raw, (start, end)),
+            )
+            legend_styles.setdefault((start, end), {}).update(box)
+            text_changes.setdefault(((start, end), "text"), {})
+            head = sparse(raw, offset[0], origintextbox.TRANSPARENCY + 1, stop=offset[1])
+            if head[origintextbox.TRANSPARENCY : origintextbox.TRANSPARENCY + 1] != transparency:
+                _replace_sparse(
+                    edit_record(offset),
+                    origintextbox.TRANSPARENCY,
+                    transparency,
+                    allow_resize=True,
+                )
             continue
         if encoding == "legend_frame":
             # A solid free legend's active paints determine its visibility.

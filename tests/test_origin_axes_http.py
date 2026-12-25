@@ -1862,3 +1862,47 @@ def test_common_tick_fonts_are_written_back(project, family):
     cold = _view(client, _open(client, _save(client, edited, view), "copy"))
     assert cold["svg"] == view["svg"]
     assert _values(_element(cold, gid))["fontfamily"] == family
+
+
+@pytest.mark.parametrize("gid", ["axes_0.ylabel", "axes_0.xlabel"])
+def test_a_text_background_box_is_written_back(project, gid):
+    client, _ = project
+    panel = _open(client, (IRIS.parent / "originlab" / "ColumnLine.opju").read_bytes(), "box")
+    wanted = {
+        "bbox_visible": True,
+        "bbox_facecolor": "#ffe080",
+        "bbox_edgecolor": "#c00000",
+        "bbox_linewidth": 2.0,
+        "bbox_pad": 0.2,
+    }
+    patches = [dict(gid=gid, prop=prop, value=value) for prop, value in wanted.items()]
+    edited = {**panel, "patches": [*panel["patches"], *patches]}
+    view = _view(client, edited)
+    cold = _view(client, _open(client, _save(client, edited, view), "copy"))
+    assert cold["svg"] == view["svg"]
+    values = _values(_element(cold, gid))
+    assert {key: values[key] for key in wanted} == wanted
+
+
+@pytest.mark.parametrize("name", ["BoxHist", "MeanRef"])
+def test_a_boxed_note_is_still_read_after_saving(project, name):
+    client, _ = project
+    path = next((IRIS.parent).parent.rglob(f"{name}.opju"))
+    panel = _open(client, path.read_bytes(), name)
+    notes = [
+        e["gid"]
+        for e in _view(client, panel)["manifest"]["elements"]
+        if e["gid"].startswith("fig.texts_") or ".texts_" in e["gid"] and "legend" not in e["gid"]
+    ]
+    wanted = {"bbox_visible": True, "bbox_facecolor": "#80c0ff", "bbox_edgecolor": "none"}
+    wanted["bbox_alpha"] = 0.4
+    patches = [dict(gid=notes[0], prop=prop, value=value) for prop, value in wanted.items()]
+    edited = {**panel, "patches": [*panel["patches"], *patches]}
+    view = _view(client, edited)
+    cold = _view(client, _open(client, _save(client, edited, view), "copy"))
+    assert cold["svg"] == view["svg"]
+    values = _values(_element(cold, notes[0]))
+    assert {key: values[key] for key in ("bbox_visible", "bbox_alpha")} == {
+        "bbox_visible": True,
+        "bbox_alpha": 0.4,
+    }
