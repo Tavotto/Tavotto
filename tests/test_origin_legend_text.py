@@ -3,6 +3,7 @@
 import pytest
 
 from support.origin_http import post_origin_copy, read_origin_copy
+from support.originbins import manual_bins
 from tavotto.engine import originchart, originlegend
 from test_chart_native_api import _element, _values, project as _native_project
 from test_origin_chart import ENGINE
@@ -228,10 +229,16 @@ def test_free_legend_can_be_framed_recoloured_and_cleared(project, name):
     assert source.read_bytes() == raw
 
 
+def _sample(name):
+    if name == "CornerHist":  # Its automatic bins are refused; these are set by hand.
+        return manual_bins(name)
+    return (IRIS.parent / "originlab" / f"{name}.opju").read_bytes()
+
+
 @pytest.mark.parametrize("name", ["gStackedCol", "gLineSymbol", "gradbars", "CornerHist"])
 def test_legend_frame_without_a_column_table_can_be_hidden(project, name):
     client, _ = project
-    panel = _open(client, (IRIS.parent / "originlab" / f"{name}.opju").read_bytes(), name)
+    panel = _open(client, _sample(name), name)
     assert _values(_element(_view(client, panel), LEGEND))["frameon"]
     hidden = {
         **panel,
@@ -287,7 +294,7 @@ def test_scaled_legend_keeps_the_frame_width_chosen_on_the_page(project, hide_fi
 @pytest.mark.parametrize("name", ["gStackedCol", "gLineSymbol", "gradbars", "CornerHist"])
 def test_one_paint_of_a_visible_frame_can_be_changed_alone(project, name):
     client, _ = project
-    panel = _open(client, (IRIS.parent / "originlab" / f"{name}.opju").read_bytes(), name)
+    panel = _open(client, _sample(name), name)
     before = _values(_element(_view(client, panel), LEGEND))
     assert before["frameon"]
     # gStackedCol stores its pen at 0.83 of the page size, so only near 1.66.
