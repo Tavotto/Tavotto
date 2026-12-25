@@ -598,6 +598,11 @@ def test_archived_group_shape_repreviews_before_recoloring(
     )
     with monkeypatch.context() as old:
         old.setitem(origingroupstyle.GROUP_SYMBOLS, 6, "+")
+        # That reader did not measure the inks of solid grouped symbols either.
+        read = m._origin_render
+        old.setattr(
+            m, "_origin_render", lambda *a, **kw: read(*a, **kw, archived_scatter_defaults=True)
+        )
         file, page = import_origin_page(client, "old.opju", raw)
     chart = page["chart"]
     assert chart["model"]["series"][1]["style"]["marker"] == "+"

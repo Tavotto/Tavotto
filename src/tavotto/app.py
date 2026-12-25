@@ -1841,8 +1841,15 @@ def _plan_origin_page(body, project):
             )
         )
     ):
-        prior_svg, prior, *_ = render_original(archived_scatter_defaults=True)
-        if prior_svg == source and prior == embedded.chart:
+        prior_fields, prior_layout = {}, {}
+        prior_svg, prior, *_ = render_original(
+            fields=prior_fields, layout=prior_layout, archived_scatter_defaults=True
+        )
+        # That reader may also have named a group's shapes differently.
+        model = originreplay.archived_curve_styles(
+            prior_fields, prior_layout, prior["model"], embedded.model["series"]
+        )
+        if prior_svg == source and {**prior, "model": model} == embedded.chart:
             archived_scatter = matched = True
 
     def retry(**options):
