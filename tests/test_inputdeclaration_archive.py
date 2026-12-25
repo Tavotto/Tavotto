@@ -92,7 +92,9 @@ def test_finish_seals_exact_source_file_prefix_bytes_and_empty_directories(world
     }
     assert {resource.path.read_bytes() for resource in archive.resources} == expected
     assert len(archive.resources) == 3
-    assert all(resource.path.parent == root / descriptor["key"] for resource in archive.resources)
+    assert all(
+        resource.path.parent.samefile(root / descriptor["key"]) for resource in archive.resources
+    )
     with pytest.raises(dataclasses.FrozenInstanceError):
         archive.graph_bytes = b"changed"
     with pytest.raises(dataclasses.FrozenInstanceError):
