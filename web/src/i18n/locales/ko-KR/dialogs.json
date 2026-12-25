@@ -3272,6 +3272,7 @@
     "ackAllTip": "확인함으로 표시",
     "fig": {
       "width": "너비 {{w}} mm, 변경 필요 없음",
+      "widthOnly": "너비 {{w}} mm",
       "widthChanged": "너비 {{from}} → {{to}} mm",
       "chooseColumn": "너비 {{w}} mm. 단을 선택하세요:",
       "layoutTo": "{{value}} mm",

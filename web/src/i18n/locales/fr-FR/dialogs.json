@@ -3356,6 +3356,7 @@
     "ackAllTip": "Marquer comme vu",
     "fig": {
       "width": "Largeur : {{w}} mm, aucune modification",
+      "widthOnly": "Largeur : {{w}} mm",
       "widthChanged": "Largeur : {{from}} → {{to}} mm",
       "chooseColumn": "Largeur : {{w}} mm. Choisissez une colonne :",
       "layoutTo": "{{value}} mm",

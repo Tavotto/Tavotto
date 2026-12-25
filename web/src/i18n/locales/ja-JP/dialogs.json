@@ -3272,6 +3272,7 @@
     "ackAllTip": "確認済みにする",
     "fig": {
       "width": "幅 {{w}} mm、変更なし",
+      "widthOnly": "幅 {{w}} mm",
       "widthChanged": "幅 {{from}} → {{to}} mm",
       "chooseColumn": "幅 {{w}} mm。段幅を選択：",
       "layoutTo": "{{value}} mm",
