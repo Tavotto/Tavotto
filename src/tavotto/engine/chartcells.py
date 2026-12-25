@@ -130,17 +130,21 @@ def draw(
         painting = False
         #: Cells meet with no gap and no border; the SVG then asks for hard edges.
         touching = False
+        sealing = False
 
         def draw(self, renderer):
             self.painting = True
             # Collection.draw reads the stored widths, not the getter.
             widths = self._linewidths
             self.touching = self.borderless()
-            if self.sealed():
+            # Decided once, from the pen as stated, before the hairline replaces it.
+            self.sealing = self.sealed()
+            if self.sealing:
                 self._linewidths = [_SEAL_PT / render_scale]
             try:
                 super().draw(renderer)
             finally:
+                self.sealing = False
                 self._linewidths = widths
                 self.painting = False
 
@@ -152,7 +156,10 @@ def draw(
             )
 
         def sealed(self):
-            """Opaque borderless cells that touch: each needs a hairline of its own colour.
+            """Opaque unbordered cells that touch: each needs a hairline of its own colour.
+
+            A map with a missing cell, or whose edge colour or width was chosen,
+            is drawn exactly as it says.
 
             Viewers antialias neighbouring paths separately, which leaves a pale seam.
             SVG viewers are told not to antialias them; PDF has no such switch, so
@@ -161,12 +168,13 @@ def draw(
             """
             if not self.painting or not self.borderless():
                 return False
+            if self._original_edgecolor is not None or np.any(super().get_linewidth()):
+                return False
             self.update_scalarmappable()
-            alpha = self.get_facecolor()[:, 3]
-            return bool(np.all((alpha == 0) | (alpha == 1)))
+            return bool(np.all(self.get_facecolor()[:, 3] == 1))
 
         def get_edgecolor(self):
-            if self.sealed():
+            if self.sealing:
                 return self.get_facecolor()
             edges = super().get_edgecolor()
             if self.painting and len(edges):
