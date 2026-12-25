@@ -1686,7 +1686,7 @@ mod tests {
             let v: serde_json::Value = serde_json::from_str(raw).unwrap();
             v["plugins"]["updater"]["endpoints"].clone()
         };
-        let base = "https://github.com/Tavotto/Tavotto/releases";
+        let base = concat!(env!("TAVOTTO_REPO_URL"), "/releases");
         assert_eq!(
             at(include_str!("../tauri.beta.conf.json")),
             serde_json::json!([format!("{base}/download/desktop-beta/latest.json")])
