@@ -5809,3 +5809,24 @@ def test_split_height_faces_overlap_so_the_underlay_cannot_show_through(monkeypa
     assert lower
     assert all((cover[:, 2] >= ring[:, 2].max() - 1e-9).all() for ring, cover in lower)
     assert any((cover[:, 2] > ring[:, 2].max() + 1e-9).all() for ring, cover in lower)
+
+
+def test_three_dimensional_box_edges_use_black_page_ink():
+    from tavotto.engine import chartprofile, svgchart
+
+    _, chart, patches, _ = originchart.import_page(
+        (FIXTURES / "originlab/3Dgradbars.opju").read_bytes(), ENGINE, page="Graph3"
+    )
+    fragment = svgchart.scaffold_fragment(
+        chart["model"],
+        {"w_pt": 772, "h_pt": 591, "view_box": [0, 0, 772, 591]},
+        patches=patches,
+        render_profile=chartprofile.NATIVE_PROFILE,
+    )["fragment"]
+    from xml.etree import ElementTree
+
+    groups = [
+        g for g in ElementTree.fromstring(fragment).iter() if (g.get("id") or "").endswith("-box")
+    ]
+    styles = [e.get("style", "") for g in groups for e in g.iter() if e.get("d")]
+    assert styles and all("stroke: #000000" in s for s in styles)

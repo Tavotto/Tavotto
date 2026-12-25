@@ -1135,7 +1135,8 @@ class SpatialGuides(Artist):
                     font=tick.label1.get_fontproperties(),
                 )
         for suffix, lines, pens in (
-            ("box", frame, [("#808080", 0.5 / self.scale)]),
+            # 页面上六条框棱是半磅黑线（按墨量量得五页一致），不是网格的灰
+            ("box", frame, [("black", 0.5 / self.scale)]),
             ("axes", axes, axis_pens),
             ("ticks", marks, mark_pens),
         ):
