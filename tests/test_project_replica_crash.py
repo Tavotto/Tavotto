@@ -98,7 +98,8 @@ def test_a_crash_while_the_script_is_still_writing_loses_nothing(tmp_path, plane
         host.wait(30)
         time.sleep(1)  # 控制面若会跟着收掉脚本，给它时间
         survived = procalive.pid_alive(child) is not False
-        print(f"{plane}: 强杀之后脚本{'还在跑' if survived else '已随之结束'}")
+        if plane == "EngineWorker":
+            assert survived, "没有演练到「脚本还在写」"  # workerd 会把脚本一起收掉
 
         launch_again()
         if survived:
