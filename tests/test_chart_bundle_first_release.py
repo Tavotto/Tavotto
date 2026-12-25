@@ -243,7 +243,10 @@ def test_the_hidden_bar_allowance_excuses_nothing_else(old, new):
         chartbundle.verify_replay(_bundle(_BAR_THEN), _BAR_NOW.replace(old, new).encode())
 
 
-@pytest.mark.parametrize("name", ["hidden_all_bars.svg", "hidden_axes.svg", "hidden_bar.svg"])
+@pytest.mark.parametrize(
+    "name",
+    ["hidden_all_bars.svg", "hidden_axes.svg", "hidden_bar.svg", "hidden_first_bar_legend.svg"],
+)
 def test_tampered_hidden_element_file_is_still_refused(project, name):
     client, root = project
     _inspect(client, name)
