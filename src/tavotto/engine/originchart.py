@@ -3194,14 +3194,11 @@ def _read_layer(
             triangular_contour or horizontal_distributions or matrix_image or matrix_heatmap
         )
 
-        def copies_opposite(edge, off):
+        def copies_opposite(off):
             """Whether an edge without an axis of its own is drawn as the other edge's mirror."""
-            # A mirrored axis draws the opposite edge even without a layer frame. Older
-            # readings only did so for the far edge of a layer without one.
-            return mirror_pens or bool(
-                layer[off + 30] & 64
-                and (reader.native_opposite_lines or edge == "far" and not layer[138] & 8)
-            )
+            # A mirrored axis draws the opposite edge even without a layer frame. A replayed
+            # chart that never showed one keeps the pages that already drew theirs.
+            return mirror_pens or bool(reader.native_opposite_lines and layer[off + 30] & 64)
 
         x_scale, y_scale = (58, 15) if exchange_axes else (15, 58)
         # Origin's Reverse switch mirrors the whole layer, so the other axis
@@ -3220,18 +3217,18 @@ def _read_layer(
                     continue
                 if (near[38] != far[38]) or (near_label[38] ^ far_label[38]) & 64:
                     raise OriginFormatError("Unresolved axis placement on a reversed layer")
-        for side, index, edge, off in (
-            ("bottom", 3, "near", x_scale),
-            ("top", 5, "far", x_scale),
-            ("left", 9, "near", y_scale),
-            ("right", 11, "far", y_scale),
+        for side, index, off in (
+            ("bottom", 3, x_scale),
+            ("top", 5, x_scale),
+            ("left", 9, y_scale),
+            ("right", 11, y_scale),
         ):
             _, begin, end = axis_frames[index]
             record = memoryview(raw)[begin:end]
             pen = opju.sparse(record, 0, 76)
             prop = "spine_" + side
             remember("axes_0", prop, (begin, end), 38, "axis_edge_visible")
-            if not pen[38] and copies_opposite(edge, off):
+            if not pen[38] and copies_opposite(off):
                 opposite = {3: 5, 5: 3, 9: 11, 11: 9}[index]
                 mirror = originmarks.read_frame(raw, axis_frames[opposite])
                 if mirror[38]:
@@ -4073,7 +4070,7 @@ def _read_layer(
                         )
                         enabled = stroke.visible
                     elif (
-                        copies_opposite(edge, off)
+                        copies_opposite(off)
                         and not enabled
                         and (show_near if edge == "far" else show_far)
                     ):
