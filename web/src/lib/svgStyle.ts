@@ -157,39 +157,68 @@ function paints(el: Styled, prop: string): boolean {
   return v != null && v !== 'none'
 }
 
-function setStyle(el: Styled, prop: string, value: string, edits: StyleEdit[]): void {
+function setStyle(
+  el: Styled,
+  prop: string,
+  value: string,
+  edits: StyleEdit[],
+  seen: Set<Element>,
+): void {
   // 只在**第一次碰这个元素**时记账：同一 session 里反复改（拖滑块）不能把
-  // 「上一帧的预览值」当成 base，否则还原会还到一个中间值上
-  if (!edits.some((e) => e.el === el)) {
+  // 「上一帧的预览值」当成 base，否则还原会还到一个中间值上。
+  // 用 companion Set 做 O(1) 去重，避免高密度散点/折线组上的 O(N^2) 线性扫描。
+  if (!seen.has(el)) {
+    seen.add(el)
     edits.push({ el, prev: el.getAttribute('style') })
   }
   el.style.setProperty(prop, value)
 }
 
-/** gid 子树里的全部候选叶子（含 gid 节点自身：`<image>` 的样式就在它自己身上） */
-function leaves(root: Element): Styled[] {
-  const out: Styled[] = [root as Styled]
-  for (const el of Array.from(root.querySelectorAll('*'))) out.push(el as Styled)
-  return out
-}
-
 /**
- * 文字的字形组：`<g id=gid>` 底下那些带 transform 的 `<g>`。
- * 颜色/透明度写在这一层（`<use>` 引用的字形 path 从这里继承 fill）。
- * matplotlib 在默认黑色时**不输出** fill，所以这里允许新增属性。
+ * 前序遍历 gid 子树里的全部候选叶子（含 gid 节点自身：`<image>` 的样式就在它自己身上）。
+ * 顺序与 `[root, ...root.querySelectorAll('*')]` 严格一致，不分配中间 NodeList/数组，
+ * 且回调返回 `false` 时立即提前终止（供 `canStyleEditApply` O(1) 短路）。
  */
-function glyphGroups(root: Element): Styled[] {
-  const out: Styled[] = []
-  for (const el of Array.from(root.querySelectorAll('g'))) {
-    if (el.hasAttribute('transform')) out.push(el as unknown as Styled)
+function visitSubtree(root: Element, visit: (el: Styled) => boolean | void): void {
+  let cur: Element | null = root
+  while (cur) {
+    if (visit(cur as Styled) === false) return
+    if (cur.firstElementChild) {
+      cur = cur.firstElementChild
+      continue
+    }
+    while (cur && cur !== root && !cur.nextElementSibling) {
+      cur = cur.parentElement
+    }
+    if (!cur || cur === root) break
+    cur = cur.nextElementSibling
   }
-  // 一个字都没有（空文字）时退回 gid 节点自身，至少不会静默什么都不做
-  return out.length ? out : [root as Styled]
 }
 
 export interface StyleContext {
   /** SVG user unit 与 matplotlib pt 的比值（linewidth 换算，见 unitsPerPt） */
   unitsPerPt: number
+}
+
+/**
+ * 把一条 override 值抢先画到 SVG 上，并直接记入外部可逆账本（由调用方维护 `seen`
+ * 做跨帧 / 跨 patch 的 O(1) 去重，不分配中间数组）。
+ * 返回这次调用是否至少改到了一个目标（与 `canStyleEditApply` 判据完全同源）。
+ */
+export function applyStyleEditInto(
+  node: Element,
+  kind: AdapterKind,
+  value: unknown,
+  ctx: StyleContext,
+  edits: StyleEdit[],
+  seen: Set<Element>,
+): boolean {
+  let applied = false
+  visitStyleTargets(node, kind, value, ctx, (el, prop, v) => {
+    applied = true
+    setStyle(el, prop, v, edits, seen)
+  })
+  return applied
 }
 
 /**
@@ -204,7 +233,7 @@ export function applyStyleEdit(
   ctx: StyleContext,
 ): StyleEdit[] {
   const edits: StyleEdit[] = []
-  for (const t of styleTargets(node, kind, value, ctx)) setStyle(t.el, t.prop, t.value, edits)
+  applyStyleEditInto(node, kind, value, ctx, edits, new Set())
   return edits
 }
 
@@ -217,8 +246,8 @@ export function applyStyleEdit(
  * （`svgPreviewStore.previewStyle`）据此回退后端；不判的话它会把渲染策略降成
  * `'none'`，用户拖着改颜色**整轮什么都不会发生**——比每次都发后端更糟。
  *
- * 与 `applyStyleEdit` **共用 `styleTargets` 这一份实现**：分成两份迟早分叉，
- * 而分叉的表现正是「界面说预览生效了，画面纹丝不动」。
+ * 与 `applyStyleEdit` **共用 `visitStyleTargets` 这一份实现**：分成两份迟早分叉，
+ * 而分叉的表现正是「界面说预览生效了，画面纹丝不动」；命中首个可改叶子即短路返回。
  */
 export function canStyleEditApply(
   node: Element,
@@ -226,71 +255,93 @@ export function canStyleEditApply(
   value: unknown,
   ctx: StyleContext,
 ): boolean {
-  return styleTargets(node, kind, value, ctx).length > 0
+  let hit = false
+  visitStyleTargets(node, kind, value, ctx, () => {
+    hit = true
+    return false
+  })
+  return hit
 }
 
-interface StyleTarget {
-  el: Styled
-  prop: string
-  value: string
-}
-
-/** 这次预览要落到哪些叶子上、各写什么值。空数组 = 这次预览改不到任何东西。 */
-function styleTargets(
+/**
+ * 遍历这次预览要落到的叶子与对应属性/值；回调返回 `false` 时提前终止。
+ * 一次也不触发回调 = 这次预览改不到任何东西。
+ */
+function visitStyleTargets(
   node: Element,
   kind: AdapterKind,
   value: unknown,
   ctx: StyleContext,
-): StyleTarget[] {
+  visit: (el: Styled, prop: string, value: string) => boolean | void,
+): void {
   if (kind === 'display') {
-    return [{ el: node as Styled, prop: 'display', value: value ? '' : 'none' }]
+    visit(node as Styled, 'display', value ? '' : 'none')
+    return
   }
 
   if (kind === 'textFill' || kind === 'textOpacity') {
     const prop = kind === 'textFill' ? 'fill' : 'opacity'
     const v = kind === 'textFill' ? colorOf(value) : numberOf(value)
-    if (v == null) return []
-    return glyphGroups(node).map((el) => ({ el, prop, value: String(v) }))
+    if (v == null) return
+    const str = String(v)
+    // 文字的字形组：`<g id=gid>` 底下那些带 transform 的 `<g>`。
+    // 颜色/透明度写在这一层（`<use>` 引用的字形 path 从这里继承 fill）。
+    // matplotlib 在默认黑色时不输出 fill，所以这里允许新增属性。
+    let matched = false
+    visitSubtree(node, (el) => {
+      if (el !== node && el.localName === 'g' && el.hasAttribute('transform')) {
+        matched = true
+        return visit(el, prop, str)
+      }
+    })
+    // 一个字都没有（空文字）时退回 gid 节点自身，至少不会静默什么都不做
+    if (!matched) visit(node as Styled, prop, str)
+    return
   }
 
   if (kind === 'strokeWidth') {
     const n = numberOf(value)
-    if (n == null || !Number.isFinite(ctx.unitsPerPt) || ctx.unitsPerPt <= 0) return []
+    if (n == null || !Number.isFinite(ctx.unitsPerPt) || ctx.unitsPerPt <= 0) return
     const w = String(n * ctx.unitsPerPt)
     // 线宽只对「真的描着边」的叶子有意义。matplotlib 在线宽等于默认值时
     // 不输出 stroke-width，所以判据是 stroke 而不是 stroke-width——
     // 只认后者的话，柱形的默认 1.0pt 边框会拖不动
-    return leaves(node)
-      .filter((el) => paints(el, 'stroke'))
-      .map((el) => ({ el, prop: 'stroke-width', value: w }))
+    visitSubtree(node, (el) => {
+      if (paints(el, 'stroke')) return visit(el, 'stroke-width', w)
+    })
+    return
   }
 
   if (kind === 'opacity') {
     const n = numberOf(value)
-    if (n == null) return []
+    if (n == null) return
     const a = String(n)
-    const out: StyleTarget[] = []
-    for (const el of leaves(node)) {
+    visitSubtree(node, (el) => {
       // matplotlib 自己就是分开写 fill-opacity / stroke-opacity 的
       // （见 fill_between 的输出）；粗暴地盖一个 `opacity` 会连带把
       // 已有的 fill-opacity 语义改掉，也无法准确还原
-      if (paints(el, 'fill')) out.push({ el, prop: 'fill-opacity', value: a })
-      if (paints(el, 'stroke')) out.push({ el, prop: 'stroke-opacity', value: a })
-    }
-    return out
+      if (paints(el, 'fill') && visit(el, 'fill-opacity', a) === false) return false
+      if (paints(el, 'stroke') && visit(el, 'stroke-opacity', a) === false) return false
+    })
+    return
   }
 
   const c = colorOf(value)
-  if (c == null) return []
-  const props: ('fill' | 'stroke')[] =
-    kind === 'stroke' ? ['stroke'] : kind === 'fill' ? ['fill'] : ['stroke', 'fill']
-  const out: StyleTarget[] = []
-  for (const el of leaves(node)) {
-    for (const prop of props) {
-      if (paints(el, prop)) out.push({ el, prop, value: c })
-    }
+  if (c == null) return
+  if (kind === 'stroke') {
+    visitSubtree(node, (el) => {
+      if (paints(el, 'stroke')) return visit(el, 'stroke', c)
+    })
+  } else if (kind === 'fill') {
+    visitSubtree(node, (el) => {
+      if (paints(el, 'fill')) return visit(el, 'fill', c)
+    })
+  } else {
+    visitSubtree(node, (el) => {
+      if (paints(el, 'stroke') && visit(el, 'stroke', c) === false) return false
+      if (paints(el, 'fill') && visit(el, 'fill', c) === false) return false
+    })
   }
-  return out
 }
 
 /** 逐条还原（倒序：同一元素被记过多次时最早那条才是 base） */

@@ -78,6 +78,8 @@ def _env(tmp_path, monkeypatch):
     # native 子进程里的 bridge runner 要 import 到这份源码
     monkeypatch.setenv("PYTHONPATH", str(ROOT / "src"))
     monkeypatch.delenv(execpolicy.FALLBACK_ENV, raising=False)
+    # 看护的是回退本身：默认档里这份脚本在 safe 里就读得回（ADR 0239 D1），走不到 native
+    monkeypatch.setenv("TAVOTTO_SAFE_OVERLAY", "0")
     bridge.reset_root_authority()
     bridge.sessions().clear()
     yield

@@ -43,14 +43,14 @@ def _digest(proj):
     }
 
 
-def _go(tmp_path, launcher_code):
+def _go(tmp_path, launcher_code, env=ENV):
     proj = tmp_path / "proj"
     (proj / "code").mkdir(parents=True)
     (proj / "code" / "climate.py").write_text(NEEDS_DATA, encoding="utf-8")
     if launcher_code is not None:
         launchscript.write(proj, "code/climate.py", launcher_code)
     before = _digest(proj)
-    with sidecar_app(proj, tmp_path / "work", env_overrides=ENV) as app:
+    with sidecar_app(proj, tmp_path / "work", env_overrides=env) as app:
         status, report = app.call(SESSIONS, {"script": "code/climate.py"}, timeout=120)
         assert status == 201, report
         final = _settled(app, _run(app, report))
@@ -73,9 +73,21 @@ def test_a_launcher_makes_the_scripts_own_figure_appear(tmp_path):
     }  # 用户文件夹里只多出脚本自己存的图（native 才落盘）
 
 
+READBACK_LAUNCHER = "from climate import load, plot\nplot(load(), readback=True)\n"
+
+
 def test_blocked_safe_run_falls_back_to_native_that_also_runs_the_launcher(tmp_path):
-    proj, _, final = _go(tmp_path, "from climate import load, plot\nplot(load(), readback=True)\n")
+    # 看护的是回退：覆盖层默认开着时这次 `os.stat` 在 safe 里就答得对（见下一条），要用关掉的那一档
+    proj, _, final = _go(tmp_path, READBACK_LAUNCHER, {**ENV, "TAVOTTO_SAFE_OVERLAY": "0"})
     profiles = [h["profile"] for h in final["attempt_history"]]
     assert profiles[0] == "safe" and profiles[-1] == "native", final["attempt_history"]
     assert final["phase"] == "completed", final
     assert (proj / "code" / "trend.png").exists()  # native 透传 savefig：执行的确实是启动脚本
+
+
+def test_a_readback_through_the_launcher_succeeds_in_safe(tmp_path):
+    """默认档：读回写在启动脚本调用的模块里也认得出，safe 一次成功，项目里不多出任何文件。"""
+    proj, before, final = _go(tmp_path, READBACK_LAUNCHER)
+    assert [h["profile"] for h in final["attempt_history"]] == ["safe"], final["attempt_history"]
+    assert final["phase"] == "completed" and final["facts"]["figure_captured"] is True
+    assert _digest(proj) == before

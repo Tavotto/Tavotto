@@ -8,10 +8,12 @@
  * 手写 fixture 只能验证想象，所以这里用真产物。
  */
 import { beforeEach, describe, expect, it } from 'vitest'
+import { queryAllOf } from '@/test/requireOne'
 import { MATPLOTLIB_SVG } from './__fixtures__/matplotlibSvg'
 import {
   adapterFor,
   applyStyleEdit,
+  applyStyleEditInto,
   canPreviewStyle,
   canStyleEditApply,
   restoreStyleEdits,
@@ -421,14 +423,53 @@ describe('连续改十次（拖滑块）', () => {
   it('base 只记第一次：还原回到最初，而不是某个中间值', () => {
     const el = node('axes_0.lines_0')
     const edits: StyleEdit[] = []
+    const seen = new Set<Element>()
     for (let i = 0; i < 10; i++) {
-      for (const e of applyStyleEdit(el, 'stroke', `#00000${i}`, ctx)) {
-        if (!edits.some((x) => x.el === e.el)) edits.push(e)
-      }
+      expect(applyStyleEditInto(el, 'stroke', `#00000${i}`, ctx, edits, seen)).toBe(true)
     }
     expect(colors('axes_0.lines_0', 'stroke')).toEqual(hex('#000009'))
+    expect(edits.length).toBe(seen.size)
     restoreStyleEdits(edits)
     expect(colors('axes_0.lines_0', 'stroke')).toEqual(hex('#1f77b4'))
+  })
+
+  it('高密度 5,000 叶子散点组：多轮 scrub 与多属性叠加保持首触基线且账本无重复元素', () => {
+    const leafCount = 5000
+    const parts = [
+      '<svg viewBox="0 0 288 216" xmlns="http://www.w3.org/2000/svg">',
+      '<g id="dense_scatter">',
+      '<defs><path id="m0" d="M 0 0 L 1 1" style="stroke: #000000; stroke-width: 1"/></defs>',
+    ]
+    for (let i = 0; i < leafCount; i++) {
+      parts.push(`<use href="#m0" x="${i}" y="0" style="fill: #2ca02c; stroke: #000000"/>`)
+    }
+    parts.push('</g></svg>')
+    document.body.innerHTML = parts.join('')
+    const group = document.getElementById('dense_scatter')!
+    const before = group.outerHTML
+
+    expect(canStyleEditApply(group, 'fill', '#ff0000', ctx)).toBe(true)
+
+    const edits: StyleEdit[] = []
+    const seen = new Set<Element>()
+    // 连续多次 scrub 不同颜色并叠加 opacity（同一叶子触发 fill + fill-opacity + stroke-opacity）
+    expect(applyStyleEditInto(group, 'fill', '#112233', ctx, edits, seen)).toBe(true)
+    expect(applyStyleEditInto(group, 'fill', '#445566', ctx, edits, seen)).toBe(true)
+    expect(applyStyleEditInto(group, 'opacity', 0.4, ctx, edits, seen)).toBe(true)
+    expect(applyStyleEditInto(group, 'fill', '#778899', ctx, edits, seen)).toBe(true)
+
+    // defs path (1) + 5000 个 use = 5001 个唯一元素，每个只记一次原始 style
+    expect(edits).toHaveLength(leafCount + 1)
+    expect(seen.size).toBe(leafCount + 1)
+    const uses = queryAllOf<SVGElement>(group, 'use')
+    expect(uses).toHaveLength(leafCount)
+    expect(css(uses[0].style.getPropertyValue('fill'))).toBe(css('#778899'))
+    expect(css(uses[leafCount - 1].style.getPropertyValue('fill'))).toBe(css('#778899'))
+    expect(uses[0].style.getPropertyValue('fill-opacity')).toBe('0.4')
+    expect(uses[leafCount - 1].style.getPropertyValue('stroke-opacity')).toBe('0.4')
+
+    restoreStyleEdits(edits)
+    expect(group.outerHTML).toBe(before)
   })
 })
 
