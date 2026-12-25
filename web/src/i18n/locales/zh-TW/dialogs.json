@@ -1337,6 +1337,7 @@
         "doctor": "重新執行診斷",
         "doneNewSession": "已安裝。請開啟新的 Codex 工作階段——已開啟的工作階段看不到新工具。",
         "error": {
+          "beta_channel": "測試版不支援接入 AI 編輯器，請使用正式版。",
           "bad_action": "不允許此動作。",
           "bad_output": "指令已結束，但沒有可讀取的結果，可能已中斷。請再試一次；若問題持續發生，請傳送診斷資訊。",
           "canvas_incomplete": "已安裝的外掛程式不完整：內嵌畫布遺失或損毀，或與隨附的資訊清單不符。Codex 中的工具仍可使用，只是沒有畫布。請重新安裝外掛程式（先執行 codex plugin remove tavotto@tavotto，再執行 codex plugin add tavotto@tavotto），然後再次執行安裝。本次未做任何變更。",
@@ -1368,6 +1369,7 @@
         "healthy": "一切正常，無須任何動作。",
         "running": "正在安裝…",
         "step": {
+          "channel": "應用程式版本",
           "canvas": "內嵌畫布完整性",
           "codex_cli": "Codex 命令列工具",
           "engine": "相符版本的引擎",
@@ -2032,6 +2034,7 @@
     "techDetails": "技術細節",
     "title": "設定",
     "update": {
+      "betaManual": "測試版暫不提供自動更新，如需新版本，請重新下載安裝程式。",
       "applyFailedRetry": "升級未完成，因此目前版本維持不變。您可以再按一次「下載並升級」，或查看下方的記錄檔。",
       "autoCheck": "每天檢查",
       "autoCheckRetry": "重新儲存",
@@ -2286,6 +2289,7 @@
         "failed": "無法完成此動作。"
       },
       "error": {
+        "beta_channel": "測試版不支援接入 AI 編輯器，請使用正式版。",
         "app_not_in_applications": "請將 {{product}} 移到「應用程式」資料夾並從該處開啟，再連接 AI 編輯器。",
         "host_not_installed": "找不到 {{host}}。請安裝並開啟一次，然後再試一次。",
         "mcp_server_not_bundled": "此 {{product}} 版本不完整。請更新或重新安裝 {{product}}。",

@@ -216,6 +216,16 @@ Enter / 点选写入文档（一次 commit、一步撤销），Esc 关上画布�
 - **目录**：`palettes.json` 加顶层数组 `colormaps`（`kind`: `sequential` / `diverging` / `cyclic`，色标在 `stops`）。与 `palettes`（只有 `categorical`）分开放：连续色图不许混进分类配色里。
   来源只用已登记的 Crameri、Paul Tol、ColorBrewer。色标数由生成脚本按误差挑：按 matplotlib 的线性插值还原，任一通道与原色图相差不超过 1.1/255。
 - **自建配色**：`profilestore` 加 kind `palette`，内容 `{use: "categorical" | "colormap", colors, discrete}`；颜色与色图定义同一条判据，存得下的就用得上。跨项目，在用户数据目录，不进项目。
+- **界面（第二个 PR）**：
+  - 属性栏「色图」：引擎说 `accepts_definition` 才分组列（我的配色 → 连续 → 发散 → 循环 → Matplotlib 内置），底部一排小图标「反转方向」「新建配色」「配色库」；否则与从前逐项相同。
+    反转：定义把色标倒过来、名字加 `_r`（再反一次去掉）；注册名写 matplotlib 自带的 `<名字>_r`；脚本自定义的不给。
+  - 画布「配色」的方案列表多一组「我的配色」。`colorKeys.scheme` 写 `user.<id>.<修订号>`，同时把名字与颜色快照写进 `colorKeys.custom`：换机器、删掉那套之后文档仍知道自己用的颜色；
+    换回目录方案时快照去掉。改过颜色的配色是新 id，用着旧颜色的画布不会被说成「已经是这一套」。
+  - 新建对话框两处共用（`components/palette/PaletteLibraryDialog.tsx`），识别在 `lib/palette/parseColors.ts`：hex、`rgb()`、R / Python 列表、数字表、ParaView / Plotly `.json`、`.cpt`、`.gpl`、RIFF `.pal`。
+    认不出就说认不出，不猜一半；不等距的重采样成等距。没有后端的地方（演练场、内嵌画布）不摆「新建」。
+    新建从图上现在的颜色起步（连续色图取五个）；「再加一种」由 `lib/palette/nextColor.ts` 推出，加号里就是那种颜色，悬停时色带先预览。
+  - 「配色库」与新建在同一个对话框里：自建的可编辑、删除（可撤销），点一下就用上；分组由打开它的地方给（`store/paletteLibraryStore.ts`）。
+  - 图片取色仍未做。
 - 已知边界：等高线的色图改动写不进导出脚本（对注册名同样如此，既有限制），照旧列进未写出的清单。
 
 ## 不做（留给后续期）

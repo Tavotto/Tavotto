@@ -145,6 +145,7 @@ import type { PresentedField, PresentedFold } from './presentation/types'
 import { cjkFontShortName } from './controls/fontShortName'
 import { ArrowStylePicker } from './controls/ArrowPickers'
 import { ColormapPicker } from './controls/ColormapPicker'
+import { cmapFactsOf, cmapName, isCmapDefinition } from '@/lib/palette/colormapValue'
 import { colormapAliasGids } from '@/lib/colormapAlias'
 import { propertyPathOf, withMachineFamilies } from '@/lib/typography'
 import { ColorbarExtendPicker, ColorbarOrientationPicker } from './controls/ColorbarPickers'
@@ -2114,7 +2115,8 @@ function BatchFieldRow({
               // 「脚本原样」清的是每个成员（连同它的色条 / mappable）上的 override
               return (
                 <ColormapPicker
-                  value={v}
+                  value={mixed ? null : isCmapDefinition(first) ? first : String(first ?? '')}
+                  acceptsDefinition={elements.every((item) => fieldOf(item).accepts_definition)}
                   options={opts}
                   onChange={writeOnce}
                   ariaLabel={label}
@@ -2320,7 +2322,8 @@ function FieldRow({
     return other ? currentValue(panel, element.gid, other) : undefined
   }
   /** 同一个元素上 `cmap` 字段的只读事实：白名单之外的色图，小色条预览靠它上色 */
-  const siblingCmapFacts = () => field.cmap_current ?? element.editable.find((x) => x.prop === 'cmap')?.cmap_current
+  const siblingCmapFacts = () =>
+    cmapFactsOf(siblingValue('cmap'), field.cmap_current ?? element.editable.find((x) => x.prop === 'cmap')?.cmap_current)
   // 只有图例项的绑定控件要看别的元素（源对象的名字）；显示用，上一版也行
   const rowManifest = usePanelInspectorManifest(panel) ?? undefined
   const backgroundOriginal = artifactBackgroundOriginal(panel, useExactPanelManifest(panel))
@@ -2531,7 +2534,8 @@ function FieldRow({
       // 状态落在哪儿的 override——色条 ↔ mappable 两个 gid 一起清
       return wrap(
         <ColormapPicker
-          value={enumValue}
+          value={isCmapDefinition(value) ? value : enumValue}
+          acceptsDefinition={field.accepts_definition}
           options={enumOptions}
           onChange={writeOnce}
           ariaLabel={label}
@@ -2569,7 +2573,7 @@ function FieldRow({
           options={enumOptions}
           onChange={writeOnce}
           ariaLabel={label}
-          cmap={String(siblingValue('cmap') ?? field.cmap_current?.name ?? '')}
+          cmap={cmapName(siblingValue('cmap') ?? field.cmap_current?.name)}
           cmapFacts={siblingCmapFacts()}
           reversed={element.colorbar_reversed}
         />,
@@ -2581,7 +2585,7 @@ function FieldRow({
           options={enumOptions}
           onChange={writeOnce}
           ariaLabel={label}
-          cmap={String(siblingValue('cmap') ?? field.cmap_current?.name ?? '')}
+          cmap={cmapName(siblingValue('cmap') ?? field.cmap_current?.name)}
           cmapFacts={siblingCmapFacts()}
           orientation={colorbarOrientationOf(panel, element)}
           reversed={element.colorbar_reversed}

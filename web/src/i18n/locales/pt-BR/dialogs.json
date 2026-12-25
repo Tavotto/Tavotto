@@ -1385,6 +1385,7 @@
         "doctor": "Executar o diagnóstico novamente",
         "doneNewSession": "Instalação concluída. Inicie uma nova sessão do Codex — uma sessão já aberta não vê as novas ferramentas.",
         "error": {
+          "beta_channel": "A versão beta não pode ser conectada a editores de IA. Use a versão estável.",
           "bad_action": "Esta ação não é permitida.",
           "bad_output": "O comando terminou sem um resultado legível; talvez tenha sido interrompido. Tente novamente. Se o problema continuar, envie o diagnóstico.",
           "canvas_incomplete": "O plugin instalado está incompleto: a prancheta incorporada está ausente, danificada ou não corresponde ao manifesto incluído. As ferramentas continuam funcionando no Codex, apenas sem a prancheta. Reinstale o plugin (codex plugin remove tavotto@tavotto e depois codex plugin add tavotto@tavotto) e execute a instalação novamente. Nada foi alterado desta vez.",
@@ -1416,6 +1417,7 @@
         "healthy": "Tudo em ordem. Nada a fazer.",
         "running": "Instalando…",
         "step": {
+          "channel": "Versão do app",
           "canvas": "Integridade da prancheta incorporada",
           "codex_cli": "Linha de comando do Codex",
           "engine": "Motor correspondente",
@@ -2096,6 +2098,7 @@
     "techDetails": "Detalhes técnicos",
     "title": "Configurações",
     "update": {
+      "betaManual": "A versão beta ainda não oferece atualizações automáticas. Para obter uma versão mais recente, baixe o instalador novamente.",
       "applyFailedRetry": "A atualização não foi concluída, por isso a versão atual não mudou. Você pode clicar em “Baixar e atualizar” novamente ou consultar o log abaixo.",
       "autoCheck": "Verificar diariamente",
       "autoCheckRetry": "Tentar salvar novamente",
@@ -2350,6 +2353,7 @@
         "failed": "Não foi possível concluir a ação."
       },
       "error": {
+        "beta_channel": "A versão beta não pode ser conectada a editores de IA. Use a versão estável.",
         "app_not_in_applications": "Mova o {{product}} para a pasta Aplicativos e abra-o a partir dela. Depois, conecte o editor de IA.",
         "host_not_installed": "O {{host}} não foi encontrado. Instale-o, abra-o uma vez e tente novamente.",
         "mcp_server_not_bundled": "Esta cópia do {{product}} está incompleta. Atualize ou reinstale o {{product}}.",

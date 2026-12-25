@@ -16,16 +16,18 @@
 # 重试前清掉残留挂载 / 半成品。重试只对付偶发，最终失败仍以非零退出并给出
 # ::error:: 行——绝不吞错。
 #
-# 用法： scripts/make_dmg.sh <dist 目录> <输出 dmg 路径>
+# 用法： scripts/make_dmg.sh <dist 目录> <输出 dmg 路径> [应用名，默认 Tavotto；测试版传 "Tavotto Beta"]
 set -eu
 
 DIST="${1:?用法: make_dmg.sh <dist 目录> <输出 dmg>}"
 OUT="${2:?用法: make_dmg.sh <dist 目录> <输出 dmg>}"
-APP="$DIST/Tavotto.app"
+NAME="${3:-Tavotto}"
+APP="$DIST/$NAME.app"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BG="$ROOT/assets/brand/dmg-background.png"
 ICNS="$ROOT/assets/icon/icon.icns"
-VOL="Tavotto"
+[ "$NAME" = "Tavotto" ] || ICNS="$ROOT/assets/icon/beta/icon.icns"   # 卷图标跟着应用走
+VOL="$NAME"
 
 [ -d "$APP" ] || { echo "找不到 $APP" >&2; exit 1; }
 
@@ -113,7 +115,7 @@ tell application "Finder"
     set text size of opts to 13
     set arrangement of opts to not arranged
     set background picture of opts to file ".background:background.png"
-    set position of item "Tavotto.app" of container window to {165, 190}
+    set position of item "$NAME.app" of container window to {165, 190}
     set position of item "Applications" of container window to {495, 190}
     close
     open

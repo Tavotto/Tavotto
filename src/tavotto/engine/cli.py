@@ -19,7 +19,7 @@ import argparse
 import json
 import sys
 
-from .brand import PRODUCT_NAME
+from .brand import ERR_BETA_CHANNEL, PRODUCT_NAME
 
 #: 面向用户的子命令及一行说明（`tavotto --help` 的 epilog 从这里生成，新增子命令在此登记才会被列出）
 USER_COMMANDS: dict[str, str] = {
@@ -308,7 +308,11 @@ def doctor(argv: list[str]) -> int:
         "problems": problems,
     }
 
-    if args.remove_manifest:
+    if (args.remove_manifest or args.write_manifest) and not locate.owns_manifest():
+        # 测试版（ADR 0234）：清单是正式版的，安装 / 卸载测试版都不碰它。这不是故障，体检照样通过
+        report["manifest"]["action"] = "skipped"
+        report["manifest"]["code"] = ERR_BETA_CHANNEL
+    elif args.remove_manifest:
         report["manifest"]["action"] = "remove"
         report["manifest"]["removed"] = locate.remove_manifest()
     elif args.write_manifest:

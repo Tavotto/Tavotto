@@ -99,7 +99,12 @@ Var KeepHosts
 ; 编辑器可能马上重新拉起，所以断开后复查，最多五次；仍在就再问一次。用自己的变量，不碰调用处的 $R0/$R1。
 Var CliFound
 Var CliTries
+; 测试版（ADR 0234）不接入外部编辑器，也就没有自己的连接要关；正在跑的 tavotto-cli.exe 是正式版的，按名字结束会断掉用户的日常工作。
+!if "${BUNDLEID}" == "com.tavotto.tavotto"
+  !define TAVOTTO_STABLE
+!endif
 !macro CloseEditorConnections ASK
+!ifdef TAVOTTO_STABLE
   !define CEC_ID ${__LINE__}
   !if "${ASK}" == "1"
     cec_check_${CEC_ID}:
@@ -129,6 +134,7 @@ Var CliTries
     !endif
   cec_done_${CEC_ID}:
   !undef CEC_ID
+!endif
 !macroend
 ; TAVOTTO PATCH END
 Var NoShortcutMode
@@ -615,27 +621,27 @@ FunctionEnd
 ; 警告然后把空字符串顶上去——安装器照样打得出来，只是完成页没字。
 ; tests/test_nsis_template.py 拿 tauri.conf.json 的语言表逐个对。
 !ifdef LANG_ENGLISH
-  LangString preparingTavotto  ${LANG_ENGLISH} "Preparing Tavotto"
-  LangString installingTavotto ${LANG_ENGLISH} "Installing Tavotto"
-  LangString finishTitle       ${LANG_ENGLISH} "Tavotto is ready"
-  LangString finishText        ${LANG_ENGLISH} "Tavotto has been installed on this computer."
-  LangString openTavotto       ${LANG_ENGLISH} "Open Tavotto"
-  LangString registeringTavotto ${LANG_ENGLISH} "Registering the Tavotto command line"
+  LangString preparingTavotto  ${LANG_ENGLISH} "Preparing ${PRODUCTNAME}"
+  LangString installingTavotto ${LANG_ENGLISH} "Installing ${PRODUCTNAME}"
+  LangString finishTitle       ${LANG_ENGLISH} "${PRODUCTNAME} is ready"
+  LangString finishText        ${LANG_ENGLISH} "${PRODUCTNAME} has been installed on this computer."
+  LangString openTavotto       ${LANG_ENGLISH} "Open ${PRODUCTNAME}"
+  LangString registeringTavotto ${LANG_ENGLISH} "Registering the ${PRODUCTNAME} command line"
   LangString disconnectingEditors ${LANG_ENGLISH} "Disconnecting AI editors"
-  LangString editorUsingTavotto ${LANG_ENGLISH} "An AI editor is using Tavotto. Close the AI editor first, then click OK to continue the installation."
-  LangString installDirText    ${LANG_ENGLISH} "Tavotto will be installed in the folder below. To use a different folder, click Browse."
+  LangString editorUsingTavotto ${LANG_ENGLISH} "An AI editor is using ${PRODUCTNAME}. Close the AI editor first, then click OK to continue the installation."
+  LangString installDirText    ${LANG_ENGLISH} "${PRODUCTNAME} will be installed in the folder below. To use a different folder, click Browse."
   LangString installDirNotWritable ${LANG_ENGLISH} "This folder can't be written to without administrator rights. Choose a folder in your user profile or on another drive."
 !endif
 !ifdef LANG_SIMPCHINESE
-  LangString preparingTavotto  ${LANG_SIMPCHINESE} "正在准备 Tavotto"
-  LangString installingTavotto ${LANG_SIMPCHINESE} "正在安装 Tavotto"
-  LangString finishTitle       ${LANG_SIMPCHINESE} "Tavotto 已安装完成"
-  LangString finishText        ${LANG_SIMPCHINESE} "Tavotto 已经装到这台电脑上。"
-  LangString openTavotto       ${LANG_SIMPCHINESE} "打开 Tavotto"
-  LangString registeringTavotto ${LANG_SIMPCHINESE} "正在登记 Tavotto 命令行入口"
+  LangString preparingTavotto  ${LANG_SIMPCHINESE} "正在准备 ${PRODUCTNAME}"
+  LangString installingTavotto ${LANG_SIMPCHINESE} "正在安装 ${PRODUCTNAME}"
+  LangString finishTitle       ${LANG_SIMPCHINESE} "${PRODUCTNAME} 已安装完成"
+  LangString finishText        ${LANG_SIMPCHINESE} "${PRODUCTNAME} 已经装到这台电脑上。"
+  LangString openTavotto       ${LANG_SIMPCHINESE} "打开 ${PRODUCTNAME}"
+  LangString registeringTavotto ${LANG_SIMPCHINESE} "正在登记 ${PRODUCTNAME} 命令行入口"
   LangString disconnectingEditors ${LANG_SIMPCHINESE} "正在断开与 AI 编辑器的连接"
-  LangString editorUsingTavotto ${LANG_SIMPCHINESE} "AI 编辑器正在使用 Tavotto，请先关闭 AI 编辑器，再点击「确定」继续安装。"
-  LangString installDirText    ${LANG_SIMPCHINESE} "Tavotto 将安装到下面这个文件夹。要换位置，请点「浏览」。"
+  LangString editorUsingTavotto ${LANG_SIMPCHINESE} "AI 编辑器正在使用 ${PRODUCTNAME}，请先关闭 AI 编辑器，再点击「确定」继续安装。"
+  LangString installDirText    ${LANG_SIMPCHINESE} "${PRODUCTNAME} 将安装到下面这个文件夹。要换位置，请点「浏览」。"
   LangString installDirNotWritable ${LANG_SIMPCHINESE} "没有管理员权限写不进这个文件夹。请换一个用户目录下或其他磁盘上的位置。"
 !endif
 
@@ -877,10 +883,13 @@ Section Install
   ; TAVOTTO PATCH: 注册 tavotto:// 链接协议（ADR 0242，官网「在 Tavotto 中激活」）。不用 tauri-plugin-deep-link：
   ; 取链接靠单实例 argv 转发（macOS 靠 RunEvent::Opened），这里只需要把协议指到本次安装的可执行文件。
   ; 每次安装 / 覆盖安装 / 应用内更新都重写，安装目录变了也跟着变；卸载段只在它仍指向本安装目录时才删。
+  ; 只有正式版注册（ADR 0234）：两版授权共用，链接始终交给正式版；测试版写了就把正式版的注册抢走了。
+  !ifdef TAVOTTO_STABLE
   WriteRegStr SHCTX "Software\Classes\tavotto" "URL Protocol" ""
   WriteRegStr SHCTX "Software\Classes\tavotto" "" "URL:${BUNDLEID} protocol"
   WriteRegStr SHCTX "Software\Classes\tavotto\DefaultIcon" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\",0"
   WriteRegStr SHCTX "Software\Classes\tavotto\shell\open\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
+  !endif
 
   ; Register deep links
   {{#each deep_link_protocols as |protocol| ~}}
@@ -1069,14 +1078,14 @@ Section Uninstall
   ; TAVOTTO PATCH: 卸载记号（卸载后重装 → 当新手，ADR 0136 修订 2026-10-21）--
   ; 卸载默认不删 EBWebView（前端 localStorage 里记着「教程已完成」）和配置目录，
   ; 重装后用户会被当成老手。这里在配置目录（与 engine/config.py 的 Windows
-  ; config_dir() 同址：%APPDATA%\Tavotto）留一个记号，下次启动后端告诉前端、前端
+  ; config_dir() 同址：%APPDATA%\<应用名>，测试版是 Tavotto Beta）留一个记号，下次启动后端告诉前端、前端
   ; 把 onboarding 迁回新手态后 ack 删除。应用内更新以 /UPDATE 跑本卸载器
   ; （$UpdateMode = 1）——更新不是重装，不写。写不出来不影响卸载（静默忽略）。
   ${If} $UpdateMode <> 1
     SetShellVarContext current
-    CreateDirectory "$APPDATA\Tavotto"
+    CreateDirectory "$APPDATA\${PRODUCTNAME}"
     ClearErrors
-    FileOpen $R9 "$APPDATA\Tavotto\reinstall-marker" w
+    FileOpen $R9 "$APPDATA\${PRODUCTNAME}\reinstall-marker" w
     ${IfNot} ${Errors}
       FileWrite $R9 "uninstalled"
       FileClose $R9

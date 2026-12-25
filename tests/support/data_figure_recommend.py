@@ -149,6 +149,9 @@ METHODS: dict[str, tuple[str, str, str]] = {
     "line_points": ("coded", "trend", "原始点 + 连线（有序横轴）"),
     "line_band": ("coded", "trend", "汇总线 + 误差带 + 原始点"),
     "line_units": ("coded", "trend", "逐个体连线（需确认个体编号）"),
+    # 已经算好的生存率表（ADR 0178 修订 2026-12-24）
+    "step_line": ("coded", "trend", "阶梯线"),
+    "km_curve": ("coded", "trend", "生存曲线（逐个体记录算 Kaplan–Meier）"),
     "scatter_fit": ("coded", "relationship", "散点 + 描述性拟合线"),
     "scatter": ("coded", "relationship", "散点"),
     # 平面分布图（ADR 0178 修订 2026-12-11）：两个位置坐标 + 颜色量；规则只在坐标名字成对、位置几乎不重复时给，现成用例里只有显微坐标那一条（HO-15）是它的形状
@@ -172,7 +175,6 @@ METHODS: dict[str, tuple[str, str, str]] = {
     "bar_points": ("legal_uncoded", "comparison", "均值柱 + 原始点"),
     "median_points": ("legal_uncoded", "comparison", "抖动点 + 中位数 / IQR"),
     "points_mean_logy": ("legal_uncoded", "comparison", "抖动点 + 均值线，纵轴取对数"),
-    "step_line": ("legal_uncoded", "trend", "阶梯线"),
     # 下面两个没有自己的码：横轴按倍数取值时规则给的就是它们（`ai_data_recipe._geometric_x`），候选码仍是 `line_points` / `line_band`
     "line_points_logx": ("legal_uncoded", "trend", "原始点 + 连线，横轴取对数"),
     "line_band_logx": ("legal_uncoded", "trend", "汇总线 + 误差带，横轴取对数"),

@@ -133,14 +133,12 @@ test('减少动效：菜单入场动画时长被压到 ~0', async ({ app, page }
   expect(dur).toBeLessThan(0.001) // 秒；0.01ms = 0.00001s
 })
 
-test('正常动效：向上展开的菜单入场从下方（触发器一侧）出来', async ({ app, page }) => {
+test('正常动效：向上展开的菜单打开直接到位，没有入场动画', async ({ app, page }) => {
   await openAssistant(page, await app())
   await page.locator('[data-ai-pill="effort"]').click()
   const menu = page.getByRole('menu')
   await expect(menu).toBeVisible()
   expect(await menu.getAttribute('data-side')).toBe('top')
-  const name = await menu.evaluate((el) => getComputedStyle(el).animationName)
-  expect(name).toBe('pop-in')
-  // 位移方向由 data-side 决定：向上展开 = 从下往上
-  expect(await menu.evaluate((el) => getComputedStyle(el).getPropertyValue('--pop-y').trim())).toBe('2px')
+  // 菜单一天点几十上百次，不挡手（用户 2026-12-25）；其余浮层的 pop-in 方向仍由 data-side 定
+  expect(await menu.evaluate((el) => getComputedStyle(el).animationName)).toBe('none')
 })

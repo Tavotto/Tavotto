@@ -47,9 +47,9 @@ test('弹窗 / 菜单 / toast 的进出场都在播，且弹窗播放期间保�
   })
   console.log(`[动效] 弹窗进场 ${dlg.length} 帧，动画=${dlg[0]?.anim}，最大偏心 ${Math.max(...dlg.map((s) => Math.max(s.dx, s.dy))).toFixed(1)}px`)
   expect(dlg.length, '应当采到帧').toBeGreaterThan(2)
-  expect(dlg[0].anim, '进场应当在播 pop-in').toBe('pop-in')
+  expect(dlg[0].anim, '进场应当在播 dialog-in').toBe('dialog-in')
   // 阈值 8 落在两档之间（issue #321 A 表）：正常播放实测最大偏心 **1.9px**
-  // （pop-in 起点的 `translateY(-2px)` + 亚像素取整），缺陷现场（关键帧里的
+  // （当时进场是 pop-in，起点有 `translateY(-2px)`；现在的 dialog-in 只缩放，更小），缺陷现场（关键帧里的
   // translate 与 `-translate-x-1/2` 叠加）是 **250~280px**（历史留档 250，
   // 2026-09-14 把那句 translate 加回关键帧复现 280）。原先的 3 贴在正常档上沿、
   // 余量只有 1.1px，方向是假红；挪到 8 之后对几百像素那一档的杀伤力一点没少。
@@ -102,7 +102,8 @@ test('弹窗 / 菜单 / toast 的进出场都在播，且弹窗播放期间保�
   })
   console.log(`[动效] 菜单：${JSON.stringify(menu)}`)
   expect(menu.found).toBe(true)
-  expect(menu.anim).toBe('pop-in')
+  // 打开直接到位、没有入场动画（用户 2026-12-25：高频的菜单不挡手），关闭才有 menu-out 淡出
+  expect(menu.anim).toBe('none')
   // 展开原点应当被 Radix 换算成触发器那个角，而不是默认的 50% 50%
   expect(menu.origin).not.toMatch(/^50% 50%/)
 
@@ -417,13 +418,13 @@ test('画布标签重排：每个标签从原位滑到新位', async ({ app, pag
 
 /**
  * 右键快捷编辑弹层（图内元素）的退场。它是自己写的条件渲染（没有 Radix 的 Presence），
- * 退场靠 `usePresence` 保活 `--duration-exit` 那一档播 `pop-out`：
- *   - 开着动效：关闭那一刻弹层还在、已切到 `data-state=closed` 并挂着 pop-out（有效时长 90），播完才卸载；
+ * 退场靠 `usePresence` 保活 `--duration-fast` 那一档播淡出（`menu-out`，关键帧 fade-out）：
+ *   - 开着动效：关闭那一刻弹层还在、已切到 `data-state=closed` 并挂着 fade-out（有效时长 120），播完才卸载；
  *     退场期间不吃点击（pointer-events:none）；
  *   - reduced-motion：退场动画的有效时长被压到 0（主判据排在最前，不被前置断言截断），
  *     且不留保活期（≤5 帧；阈值落在缝里的理由见上一条用例）。
  */
-test('右键快捷编辑弹层：开着动效退场播 pop-out 再卸载；reduced-motion 下退场被压到 0、不留保活期', async ({ app, page }) => {
+test('右键快捷编辑弹层：开着动效退场播淡出再卸载；reduced-motion 下退场被压到 0、不留保活期', async ({ app, page }) => {
   test.setTimeout(240_000)
   await page.setViewportSize({ width: 1440, height: 900 })
   const a = await app()
@@ -447,7 +448,7 @@ test('右键快捷编辑弹层：开着动效退场播 pop-out 再卸载；reduc
     await page.mouse.click(target!.x, target!.y, { button: 'right' })
     await expect(popover).toHaveCount(1)
     await expect(popover).toHaveAttribute('data-state', 'open')
-    // 进场动画播完再往下：只关心退场
+    // 打开没有入场动画：这里应当立刻就是 0
     await expect.poll(() => popover.evaluate((el) => el.getAnimations().length)).toBe(0)
   }
   /** 关闭那一刻取样：只让出微任务、不跨帧（同 prefers-reduced-motion 那条用例的取样法） */
@@ -480,12 +481,12 @@ test('右键快捷编辑弹层：开着动效退场播 pop-out 再卸载；reduc
     })
   }
 
-  // ---- 开着动效：先 closed + pop-out（90ms），播完才卸载
+  // ---- 开着动效：先 closed + fade-out（120ms），播完才卸载
   await openPopover()
   const live = await closeAndSample()
   console.log(`[动效] 快捷编辑弹层退场（开着动效）：${JSON.stringify(live)}`)
   expect(live.state, '关闭那一刻弹层应当还在并切到 closed').toBe('closed')
-  expect(live.anims.map((x) => x.name)).toContain('pop-out')
+  expect(live.anims.map((x) => x.name)).toContain('fade-out')
   expect(Math.max(...live.anims.map((x) => x.activeDuration))).toBeGreaterThan(50)
   expect(live.pointerEvents, '退场期间不吃点击').toBe('none')
   expect(live.frames, '保活期结束后弹层必须卸载（不能永远挂着）').toBeLessThan(30)

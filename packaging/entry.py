@@ -159,6 +159,13 @@ def main() -> None:
 
         print("release" if buildchannel.is_release_build() else "not-release")
         sys.exit(0)
+    if sys.argv[1:2] == ["--product-channel-selftest"]:
+        # 构建后闸门（ADR 0234）：真产物自己报正式版 / 测试版。标记没带上时测试版会报 stable，`build_desktop.py` 当场拒绝
+        _reopen_child_pipes()
+        from tavotto.engine import brand
+
+        print(f"{brand.CHANNEL} {brand.desktop_bundle_id()}")
+        sys.exit(0)
     if sys.argv[1:2] == ["--journal-selftest"]:
         _reopen_child_pipes()
         if len(sys.argv) > 3:

@@ -127,7 +127,7 @@ export function Select<T extends string>({
             'z-popover min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-lg',
             'bg-surface p-1 shadow-pop',
             'origin-[var(--radix-select-content-transform-origin)]',
-            'data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out',
+            'data-[state=closed]:animate-menu-out',
           )}
         >
           <RS.Viewport className="max-h-72">
