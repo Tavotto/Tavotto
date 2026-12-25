@@ -25,43 +25,10 @@ MODEL_SETS = (
     "VOLUME_SHAPES",
 )
 
-# 目前没有样例的（键集合名, 字段或取值）。只减不增：新字段补样例，不加到这里。
-_CONTOUR = "等值线色标只在少数图里出现，采集到的模型没有带色标外观字段的"
-_UNSEEN = "引擎测试采到的模型里没有，对现有样例改一处也不被接受；要手工造整套关联字段"
+# 模型本身不可能出现的（键集合名, 字段或取值），写明挡它的规则。能造出样例的一律补样例。
 NO_SAMPLE_YET: dict[tuple[str, str], str] = {
-    **{
-        ("CONTOUR_SCALE_KEYS", key): _CONTOUR
-        for key in (
-            "colorbar_decimal_places",
-            "colorbar_extend",
-            "colorbar_rect",
-            "colorbar_significant_digits",
-            "colorbar_style",
-            "colorbar_ticks",
-            "colorbar_title",
-            "colorbar_trim_zeros",
-            "horizontal_endcap_pt",
-        )
-    },
-    **dict.fromkeys(
-        (
-            ("BOX_CACHED_PART_VALUES", "median"),
-            ("CALIBRATED_POLAR_SERIES_KEYS", "stroke_scale"),
-            ("CAMERA_BACKPLANES_KEYS", "yz"),
-            ("CURVE_INK_KEYS", "right"),
-            ("EVENT_SERIES_KEYS", "missing_rows"),
-            ("MEAN_MARKERS_KEYS", "markeredgewidth"),
-            ("POINT_SCALE_KEYS", "horizontal_endcap_pt"),
-            ("PROJECTED_CURVE_KEYS", "y2"),
-            ("ROW_POSITION_SERIES_KEYS", "signed_fill"),
-            ("ROW_POSITION_SERIES_KEYS", "style_sources"),
-            ("SPATIAL_CURVE_KEYS", "y2"),
-            ("STACK_BY_VALUES", "all"),
-            ("TICK_DIVISOR_KEYS", "right"),
-            ("Z_GRID_FACE_VALUES", "xz"),
-            ("Z_GRID_FACE_VALUES", "yz"),
-        ),
-        _UNSEEN,
+    ("EVENT_SERIES_KEYS", "missing_rows"): (
+        "带 missing_rows 的系列只许 MISSING_ROWS_SERIES_KEYS 里的字段，其中没有 event_span"
     ),
 }
 

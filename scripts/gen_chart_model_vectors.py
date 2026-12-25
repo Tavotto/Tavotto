@@ -253,7 +253,9 @@ def mutation_cases(vectors: list[dict]) -> dict[str, tuple[int, list[tuple]]]:
                     chosen[key] = (rank, name, position[target], target, mutation)
 
     rows: dict[str, list[tuple]] = {}
-    for _, name, index, path, mutation in sorted(chosen.values(), key=lambda c: (c[1], c[2], c[4], c[3])):
+    for _, name, index, path, mutation in sorted(
+        chosen.values(), key=lambda c: (c[1], c[2], c[4], c[3])
+    ):
         vector = accepted[name]
         document = copy.deepcopy({"model": vector["model"], "binding": vector["binding"]})
         apply_mutation(document, path, mutation)
