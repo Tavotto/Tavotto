@@ -3441,7 +3441,7 @@
       "line": "Утолщить до {{value}} pt"
     },
     "result": {
-      "needsConversion": "RGB, нужна конвертация",
+      "needsConversion": "Преобразуйте в CMYK",
       "pass": "соответствует",
       "fixed": "исправлено",
       "acked": "Проверено",

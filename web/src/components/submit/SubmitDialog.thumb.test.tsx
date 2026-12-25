@@ -109,7 +109,7 @@ it('期刊要 CMYK：原有那一行行尾写明要另行转换，不另起一�
   await act(async () => {
     root!.render(<TooltipProvider><SubmitDialog /></TooltipProvider>)
   })
-  expect(document.querySelector('[data-submit-req="cmyk"]')?.textContent).toBe('色彩模式印刷版 CMYK必须 · 导出为 RGB，需另行转换')
+  expect(document.querySelector('[data-submit-req="cmyk"]')?.textContent).toBe('色彩模式印刷版 CMYK必须 · 需另行转为 CMYK')
 })
 
 it('图宽小于下限时写明「小于下限」，不说超过上限；判过通过的不在待确认里', async () => {
