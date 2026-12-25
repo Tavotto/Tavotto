@@ -556,7 +556,13 @@ CATEGORICAL_POLAR_KEYS = (
 )
 RADAR_KEYS = ("spoke_column", "radial_step", "label_angle_deg", "rulers")
 POLAR_RULERS_KEYS = ("length_scale", "unit_pt", "inward", "outward", "x_offset_em", "y_offset_em")
-POLAR_INTERVALS_KEYS = ("angular_step_deg", "radial_intervals", "label_angle_deg")
+POLAR_INTERVALS_KEYS = (
+    "angular_step_deg",
+    "radial_intervals",
+    "label_angle_deg",
+    "angular_rim",
+)
+INTERVAL_RIM_KEYS = ("color", "linewidth", "length", "minor_count", "major", "minor")
 
 # Page objects and worksheet references
 TEXT_RUN_KEYS = ("text", "weight", "style", "family", "color", "scale", "underline")
@@ -715,7 +721,13 @@ HEIGHT_SURFACE_KEYS = ("walls",)
 COLUMN_TOP_SERIES_KEYS = (*LINKED_SERIES_KEYS, "bar_anchor", "connection")
 COLUMN_TOP_ANCHOR_KEYS = ("series", "color")
 LINE_ALPHA_STYLE_KEYS = ("alpha", "linewidth")
-EVENT_SERIES_KEYS = (*BASE_SERIES_KEYS, "marker_geometry", "event_span")
+EVENT_SERIES_KEYS = (
+    *BASE_SERIES_KEYS,
+    "marker_geometry",
+    "event_span",
+    "missing_rows",
+    "style_sources",
+)
 EVENT_SPAN_KEYS = ("axis", "length", "baseline", "end_column", "head_pt", "filled_head")
 BAND_GRADIENT_KEYS = ("vector", "end_color", "blend")
 PIE_SECTORS_KEYS = (

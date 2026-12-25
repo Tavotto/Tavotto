@@ -2151,7 +2151,9 @@ def _read_layer(
         if polar_scale != 1:
             ax["polar"]["layer_scale"] = polar_scale
     elif polar:
-        ax.update(originpolar.projection(raw, start, stop, layer))
+        ax.update(
+            originpolar.projection(raw, start, stop, layer, outer_ticks=reader.native_outer_ticks)
+        )
     if ternary:
         if cyclic:
             ax["component_layout"] = "cyclic"
@@ -5367,7 +5369,16 @@ def _read_layer(
         ax["line_frame"] = _data_frame(layer)
         # Row labels clear the live tick arm, including on the opposite edge.
         ax.setdefault("tick_label_pad", {})["y"] = dict(_TICK_LABEL_ARMS)
-        originarrows.add_series(raw, curves, curve_locations, row_label_key, use, add, remember)
+        originarrows.add_series(
+            raw,
+            curves,
+            curve_locations,
+            row_label_key,
+            use,
+            add,
+            remember,
+            stroked_heads=reader.native_stroked_heads,
+        )
         individual_plots = ()
     elif labeled_pairs:
         individual_plots = enumerate(curves[2:], 3)
@@ -5560,6 +5571,7 @@ def _read_layer(
                 y,
                 style,
                 event_span=dict(axis="y", baseline=0),
+                marker_geometry=originrowgroups.paired_markers(),
                 **({"style_sources": links} if links else {}),
             )
             continue
@@ -6500,12 +6512,14 @@ def _read_layer(
             elif line_symbols and r[24] == 0 and (r[306:310] != opju.AUTO_COLOR or not (r[6] & 48)):
                 # A solid symbol uses its own ink for both fill and outline.
                 # Its connecting stroke has a separate pen even when both are black.
-                if typ == 202 and not reader.archived_scatter_defaults and not r[6] & 48:
-                    measured_symbol = r
                 for prop, offset in (("markerfacecolor", 302), ("markeredgecolor", 306)):
                     if r[306:310] != opju.AUTO_COLOR:
                         style[prop] = opju.color(r, 306)
                     remember(owner, prop, record, offset, "solid_symbol_color")
+            # 实心符号的墨迹大小按形状放大（方 1.02、圆 1.16、三角 1.36 × 标称值），
+            # 与墨色取自分组还是单独设置无关
+            if typ == 202 and not r[24] and line_symbols and not reader.archived_scatter_defaults:
+                measured_symbol = r
             plot_fields.append(("marker", 23))
         head_links = {}
         for prop, offset in plot_fields:
@@ -6596,7 +6610,23 @@ def _read_layer(
                 and not reader.archived_scatter_defaults
             ):
                 measured_symbol = r
-            if measured_symbol is not None and "marker_geometry" not in line_options:
+            grouped_solid = (
+                r[6] & 48
+                and not r[24]
+                and (typ == 201 or typ == 202 and line_symbols)
+                and not reader.archived_scatter_defaults
+            )
+            if grouped_solid and typ == 201 and "marker_geometry" in line_options:
+                # 星号散点换成别的形状后，冷读取按该形状给墨迹尺寸，这里要给全同一组
+                profile = originrowgroups.solid_markers()
+                line_options["marker_geometry"] += [m for m in profile if m["shape"] != "*"]
+                style["markeredgewidth"] = 0
+            elif grouped_solid and typ == 202:
+                profile = originrowgroups.grouped_marker_profile(r)
+                if asterisk := line_options.get("marker_geometry"):
+                    profile = asterisk + [m for m in profile if m["shape"] != "*"]
+                line_options["marker_geometry"] = profile
+            elif measured_symbol is not None and "marker_geometry" not in line_options:
                 line_options["marker_geometry"] = originrowgroups.marker_profile(measured_symbol)
             add(sid, "scatter" if typ == 201 else "line", x, y, style, **line_options)
             if (
@@ -6612,12 +6642,13 @@ def _read_layer(
     # bar parent and a row-linked glyph have a fixed, single-ink geometry.
     for parents in xy_parents.values():
         for scatter, record, plot_header in parents:
-            if (
-                scatter["kind"] != "scatter"
-                or plot_header[24]
-                or plot_header[6] & 48
-                or "marker_geometry" in scatter
-            ):
+            if scatter["kind"] != "scatter" or plot_header[24] or "marker_geometry" in scatter:
+                continue
+            if plot_header[6] & 48:
+                # 成组的实心散点只有一种墨色：按形状取墨迹尺寸，不另加描边
+                if not reader.archived_scatter_defaults:
+                    scatter["marker_geometry"] = originrowgroups.solid_markers()
+                    scatter["style"]["markeredgewidth"] = 0
                 continue
             if not reader.archived_scatter_defaults:
                 scatter["marker_geometry"] = originrowgroups.marker_profile(plot_header)

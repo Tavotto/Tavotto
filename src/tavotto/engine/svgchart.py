@@ -219,6 +219,42 @@ def _draw_data_on_top(ax):
             unclip(collection, collection.get_offsets)
 
 
+def _outer_angle_ticks(ax, rim, step, render_scale) -> None:
+    """圆周上的角度刻度：主刻度在每条辐线处，次刻度均分相邻两条。"""
+    import math
+
+    from matplotlib.ticker import FixedLocator
+
+    parts = rim["minor_count"] + 1
+    box = ax.get_position()
+    width, height = ax.figure.get_size_inches()
+    # 次刻度挤得比线宽（至少 1 磅）还密就连成一圈黑边，数量又能上万拖死绘制
+    spacing = math.pi * min(box.width * width, box.height * height) * 72 * step / 360 / parts
+    visible = spacing * render_scale >= max(rim["linewidth"], 1)
+    ax.xaxis.set_minor_locator(
+        FixedLocator(
+            [
+                math.radians(i * step / parts)
+                for i in range(math.ceil(360 * parts / step) if visible else 0)
+                if i % parts
+            ]
+        )
+    )
+    for level, factor in (("major", 1), ("minor", 0.5)):
+        direction = rim[level]
+        # 满圆的圆周是 theta 轴的 "top" 一侧
+        ax.tick_params(
+            axis="x",
+            which=level,
+            bottom=False,
+            top=direction is not None,
+            direction=direction or "in",
+            length=rim["length"] * factor * (2 if direction == "inout" else 1) / render_scale,
+            width=rim["linewidth"] / render_scale,
+            color=rim["color"],
+        )
+
+
 def scaffold_fragment(
     model: dict,
     frame: dict,
@@ -2441,6 +2477,8 @@ def _scaffold_fragment(
                     width=width,
                     color=rim["color"],
                 )
+        if rim := ax_cfg.get("polar", {}).get("angular_rim"):
+            _outer_angle_ticks(ax, rim, ax_cfg["polar"]["angular_step_deg"], render_scale)
         if "rulers" in ax_cfg.get("polar", {}):
             for dim, side in (("x", "top"), ("y", "left")):
                 marks = ax_cfg["tick_marks"][dim + "_major"]

@@ -388,7 +388,7 @@ def _label_angle(body):
     return struct.unpack_from("<d", edge, 4)[0]
 
 
-def projection(raw, start, stop, layer):
+def projection(raw, start, stop, layer, *, outer_ticks=True):
     obj = opju.layer_axis_object(raw, start, stop, b"\x19_polar_object\x05\x01")
     if obj is None:
         raise opju.OriginFormatError("Missing polar axis properties")
@@ -420,7 +420,37 @@ def projection(raw, start, stop, layer):
         yscale="linear",
         invert_x=False,
         invert_y=False,
-        polar=dict(angular_step_deg=step, radial_intervals=count - 1, label_angle_deg=angle),
+        polar=dict(
+            angular_step_deg=step,
+            radial_intervals=count - 1,
+            label_angle_deg=angle,
+            # 旧面板没有外圈刻度，重读时保持原样
+            **(_outer_ticks(raw, start, stop, layer) if outer_ticks else {}),
+        ),
+    )
+
+
+def _outer_ticks(raw, start, stop, layer):
+    """The tick strokes the far angular axis saves for the outer circle."""
+    from . import originmarks
+
+    frames = opju.axis_format_frames(raw, start, stop)
+    if len(frames) != 12:
+        return {}
+    marks = opju.sparse(raw[slice(*frames[5][1:])], 0, 366, minimum=80)
+    if len(marks) < 366 or not marks[38]:
+        return {}
+    directions = originmarks.directions(marks)
+    if not any(directions.values()):
+        return {}
+    return dict(
+        angular_rim=dict(
+            color=opju.color(marks, 362),
+            linewidth=opju.uint16(marks, 21) / 500,
+            length=opju.uint16(marks, 74) / 10 * originmarks.LENGTH_SCALE,
+            minor_count=layer[55],
+            **directions,
+        )
     )
 
 

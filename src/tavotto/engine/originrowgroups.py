@@ -55,6 +55,11 @@ def column_markers():
     return [{**symbol, "stem_bounds": list(stems[symbol["shape"]])} for symbol in markers]
 
 
+def solid_markers():
+    """分组实心散点的全部可选符号；界面换形状后仍能查到墨迹尺寸。"""
+    return [{k: v for k, v in m.items() if k != "stem_bounds"} for m in column_markers()]
+
+
 def stroke_markers(shapes, pen=0.08):
     # Diagonal rays extend to the corners of the glyph; pen width scales with size.
     dimensions = {
@@ -93,6 +98,15 @@ def marker_profile(header):
         }
         for m in closed
     ] + stroke_markers(("+", "x", "*"), pen)
+
+
+def grouped_marker_profile(header):
+    """成组实心符号带连线：组内第 9 号是实心五角星，不是单独曲线的星号线。"""
+    pen = opju.symbol_thickness(header)
+    star = next(m for m in solid_markers() if m["shape"] == "*")
+    return [m for m in marker_profile(header) if m["shape"] != "*"] + [
+        {**star, "width": star["width"] - pen, "height": star["height"] - pen}
+    ]
 
 
 def paired_markers():
