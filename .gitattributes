@@ -154,3 +154,6 @@ src-tauri/**/*.rs text eol=lf
 
 # 公开数据考卷里的 .txt 原始数据要求原样（`tests/fixtures/data_figure_cases/public/SOURCES.md`：一个字节不改），不做换行转换。
 tests/fixtures/data_figure_cases/public/*.txt -text
+
+# v1.0.3 真实导出的图表 SVG：打开时逐字节核对，不做换行转换。看护：tests/test_chart_bundle_first_release.py 的 Windows 腿
+tests/fixtures/chart_bundle_1_0_3/*.svg -text

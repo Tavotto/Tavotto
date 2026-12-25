@@ -1699,7 +1699,7 @@ def test_counted_scale_tick_selection_preserves_both_pens_across_varint_sizes():
         ),
         ("PolarHeatmap", "x", 3, ["5.200", "10.880"]),
         ("csunburst", "y", 0, ["10", "12", "14", "16", "18", "20", "22", "24", "26", "28", "30"]),
-        ("RaisedReliefMap", "y", 3, [f"{v}.000" for v in range(-575, 866, 144)]),
+        ("RaisedReliefMap", "y", 3, [f"{v}.000".replace("-", "−") for v in range(-575, 866, 144)]),
     ],
 )
 def test_scale_number_format_is_a_live_tick_edit(project, name, axis, places, labels):
@@ -1772,7 +1772,9 @@ def test_fixed_scale_numbers_match_viewer_copy_page(source, page, dim, expected)
     assert scale["colorbar_decimal_places"] == 3
     formatter = svgchart._scale_number_formatter(scale)
     ticks = chartmanifest.scale_ticks(scale, scale["levels"])
-    assert [formatter(v) for v in ticks] == expected
+    # Viewer 复制出来的文字一律是连字符；画面上的负号按页面的开关。
+    minus = scale.get("colorbar_style", {}).get("minus_sign", "-")
+    assert [formatter(v) for v in ticks] == [text.replace("-", minus) for text in expected]
 
 
 def test_scale_inheritance_overrides_an_explicit_dormant_token():

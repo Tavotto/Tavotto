@@ -208,7 +208,7 @@ WRITES: dict[tuple[str, str], str | None] = {
     ("line", "linestyle"): "_with_legend({o}, lambda _a: _a.set_linestyle({v}))",
     ("line", "marker"): "_with_legend({o}, lambda _a: _a.set_marker({v}))",
     ("line", "markersize"): "_with_legend({o}, lambda _a: _a.set_markersize({v}))",
-    ("line", "markerfacecolor"): "_with_legend({o}, lambda _a: _a.set_markerfacecolor({v}))",
+    ("line", "markerfacecolor"): "_with_legend({o}, lambda _a: _marker_face(_a, {v}))",
     ("line", "markeredgecolor"): "_with_legend({o}, lambda _a: _a.set_markeredgecolor({v}))",
     ("line", "alpha"): "_with_legend({o}, lambda _a: _a.set_alpha({v}))",
     ("line", "visible"): "{o}.set_visible({v})",
@@ -1653,6 +1653,8 @@ def _legend_handle_set(ax, j, prop, value):
         raise _Skip("this legend key has no %s" % prop)
     elif isinstance(h, LineCollection):
         h.set_color(value)
+    elif isinstance(h, Patch) and not h.get_fill():
+        h.set_edgecolor(value)
     elif isinstance(h, (Patch, Collection)):
         h.set_facecolor(value)
 
@@ -1663,6 +1665,13 @@ def _outline_color(outline, color):
 
         color = to_rgba(color, alpha=outline.get_edgecolor()[3] or 1)
     outline.set_edgecolor(color)
+
+
+def _marker_face(line, color):
+    # A marker drawn with fillstyle="none" ignores its face color.
+    if color != "none" and line.get_fillstyle() == "none":
+        line.set_fillstyle("full")
+    line.set_markerfacecolor(color)
 
 
 def _frame_rounded(leg, rounded):

@@ -3021,6 +3021,7 @@
       "info_dpi_photo": "Auflösung für Fotos",
       "info_dpi_halftone": "Auflösung für Halbtonbilder",
       "info_dpi_combination": "Auflösung für Kombinationsabbildungen",
+      "info_preferred_raster_dpi": "Empfohlene Auflösung",
       "info_color_mode": "Farbmodus",
       "info_formats_raw": "Dateiformate",
       "info_formats_images_raw": "Bildformate",

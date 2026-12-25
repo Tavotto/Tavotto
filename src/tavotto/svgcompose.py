@@ -47,6 +47,45 @@ class ComposeError(ValueError):
         self.detail = detail
 
 
+#: 原生合成给每个包装层写 `initial` 的继承属性。固定为 1.0.3 的写法：它逐字进了导出图表
+#: SVG 的可见图摘要，多一项少一项，用户已经导出的文件就打不开。`svgir._INHERITED` 再加属性时
+#: 不会自动进这里（`tests/test_chart_bundle_first_release.py` 会要求表态）。
+_WRAPPER_RESET = (
+    "alignment-baseline",
+    "clip-rule",
+    "color",
+    "dominant-baseline",
+    "fill",
+    "fill-opacity",
+    "fill-rule",
+    "font-family",
+    "font-size",
+    "font-style",
+    "font-weight",
+    "stroke",
+    "stroke-dasharray",
+    "stroke-dashoffset",
+    "stroke-linecap",
+    "stroke-linejoin",
+    "stroke-miterlimit",
+    "stroke-opacity",
+    "stroke-width",
+    "text-anchor",
+)
+_COLOR_INTERPOLATION = re.compile(r"color-interpolation(?!-)")
+
+
+def _wrapper_reset(scene: ET.Element) -> str:
+    """原场景自己声明了 `color-interpolation` 时才复位它，免得内层渐变继承到外层的色彩空间。"""
+    declared = any(
+        _COLOR_INTERPOLATION.search(" ".join((*node.attrib, node.get("style", ""))))
+        or (node.tag == f"{{{SVG_NS}}}style" and _COLOR_INTERPOLATION.search(node.text or ""))
+        for node in scene.iter()
+    )
+    extra = ("color-interpolation",) if declared else ()
+    return ";".join(f"{key}:initial" for key in sorted(_WRAPPER_RESET + extra))
+
+
 def _suffix_ids(el: ET.Element, suffix: str) -> None:
     """id 与内部引用统一加后缀（嫁接片段不能与原场景撞 id）。"""
     for e in el.iter():
@@ -846,9 +885,11 @@ def _hidden_native_containers(fragment, by_id, roles, manifest, role_axes, model
     missing = []
     for role, info in roles.items():
         gid = info["primary_gid"]
-        if role in hidden_axes or (
-            role.startswith(("legend:", "text:"))
-            and (hidden(gid) or role_axes.get(role) in hidden_axes)
+        # 图例只在它自己被隐藏时补占位（1.0.3 的写法）；随坐标系一起消失的不补。
+        if (
+            role in hidden_axes
+            or (role.startswith(("legend:", "text:")) and hidden(gid))
+            or (role.startswith("text:") and role_axes.get(role) in hidden_axes)
         ):
             if gid not in by_id:
                 missing.append(role)
@@ -867,11 +908,17 @@ def _hidden_native_containers(fragment, by_id, roles, manifest, role_axes, model
         missing.sort(key=lambda r: (rank.get(r, len(rank)), r))
     for role in keyed if key_order else missing:
         ensure_hidden(fragment, roles[role]["primary_gid"])
+
+    def every_bar_hidden(gid):
+        # 逐根藏到一根不剩：系列本身记作「部分」，但画面上同样什么都没有
+        bars = [other for other in elements if other.startswith(f"{gid}.bar_")]
+        return bool(bars) and all(map(hidden, bars))
+
     for role, parent_role in role_axes.items():
         if role not in roles or not role.startswith(("series:", "table:")):
             continue
         gid = roles[role]["primary_gid"]
-        if parent_role in hidden_axes or hidden(gid):
+        if parent_role in hidden_axes or hidden(gid) or every_bar_hidden(gid):
             axes = by_id.get(roles[parent_role]["primary_gid"])
             if axes is not None:
                 ensure_hidden(axes, gid)
@@ -1169,11 +1216,7 @@ def compose_native_scene(
             _hoist_external_defs(scene, target, root_defs, ref_counts=hoist_refs)
     if any(roles[role]["primary_gid"] not in fragment_by_id for role in axes_roles):
         raise ComposeError("compose_fragment_invalid", "native axes missing")
-    reset = ";".join(
-        f"{key}:initial"
-        for key in sorted(svgir._INHERITED)
-        if key not in (svgir.XML_SPACE, "visibility")
-    )
+    reset = _wrapper_reset(scene)
 
     def payload(nodes, transform):
         wrapper = ET.Element(
@@ -1315,7 +1358,12 @@ def compose_native_scene(
                 else:
                     new_children.append(child)
             parent[:] = new_children
-        if moved and not _restack(slots, moved, native_sequence):
+        # 层序改了但画出来的顺序没变（例如只有一层数据）：没有要挪的，不许因此拒绝渲染。
+        if (
+            moved
+            and source_sequence != native_sequence
+            and not _restack(slots, moved, native_sequence)
+        ):
             limitations.append("native_zorder_source_slots_conflict")
 
     # The final DOM is the sole authority for actual preview target membership

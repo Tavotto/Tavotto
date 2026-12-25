@@ -4,7 +4,7 @@ import math
 import re
 import struct
 
-from . import opju, origincategories, originmatrix, originstrings
+from . import opju, origincategories, originmatrix, originstrings, origintext
 from .opju import OriginFormatError
 
 _VIRTUAL = b"\x01\x1d_virtual_series\x05\x01"
@@ -81,10 +81,17 @@ def _ranges(raw, record):
         or not sx
         or sx != sy
         or sy != sz
-        or group[52:60] != bytes.fromhex("3311111105000100")
+        # Version 6 is Origin 2027's re-save; its members are the version 5 layout.
+        or group[52:60]
+        not in (
+            (bytes.fromhex("3311111105000100"),)
+            + ((bytes.fromhex("3311111106000100"),) if member_version == 0x10005 else ())
+        )
         or struct.unpack_from("<I", group, 65)[0] != 3
     ):
         raise OriginFormatError("Unsupported virtual matrix worksheet selection")
+    if group[56] == 6:
+        opju.note_resaved_layout("matrix selection")
     ranges = []
     for i, role in enumerate(b"XYZ"):
         pos = 69 + i * stride
@@ -420,7 +427,15 @@ def read_virtual(
         if plain:
             coordinates.update(plain_frame=True, layer_scale=layer_scale)
             if numeric_labels is not None:
-                groups.update(triangle="lower", value_label_decimals=numeric_labels)
+                # The cell values use the plot's own label pen, scaled with the layer.
+                label_size = opju.uint16(plot, 122)
+                if not 0 < label_size <= 512:
+                    raise OriginFormatError("Unresolved heatmap numeric label size")
+                groups.update(
+                    triangle="lower",
+                    value_label_decimals=numeric_labels,
+                    value_label_size=origintext.page_points(label_size, layer_scale or 1),
+                )
             else:
                 cell_text, sources = _worksheet_text(
                     raw, records, headers[0], formula, (nrows, ncols), remaining
