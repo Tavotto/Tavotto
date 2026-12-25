@@ -388,7 +388,7 @@ def _label_angle(body):
     return struct.unpack_from("<d", edge, 4)[0]
 
 
-def projection(raw, start, stop, layer):
+def projection(raw, start, stop, layer, *, outer_ticks=True):
     obj = opju.layer_axis_object(raw, start, stop, b"\x19_polar_object\x05\x01")
     if obj is None:
         raise opju.OriginFormatError("Missing polar axis properties")
@@ -424,7 +424,8 @@ def projection(raw, start, stop, layer):
             angular_step_deg=step,
             radial_intervals=count - 1,
             label_angle_deg=angle,
-            **_outer_ticks(raw, start, stop, layer),
+            # 旧面板没有外圈刻度，重读时保持原样
+            **(_outer_ticks(raw, start, stop, layer) if outer_ticks else {}),
         ),
     )
 

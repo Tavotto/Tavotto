@@ -2079,7 +2079,9 @@ def _read_layer(
             raise OriginFormatError("Unresolved categorical polar plot")
         ax.update(originpolar.category_projection(raw, start, stop, layer))
     elif polar:
-        ax.update(originpolar.projection(raw, start, stop, layer))
+        ax.update(
+            originpolar.projection(raw, start, stop, layer, outer_ticks=reader.native_outer_ticks)
+        )
     if ternary:
         if cyclic:
             ax["component_layout"] = "cyclic"
