@@ -2961,6 +2961,8 @@
     "panelHistoricalNotice": "This saved historical source concerns guidance after acceptance in principle. Current requirements are unverified; check the journal guidelines.",
     "unspecified": "Not recorded in this snapshot",
     "hasRequirement": "Has a requirement",
+    "fontEmbed": "Must be embedded",
+    "fontEmbedOrOutline": "Embedded or outlined",
     "strengthRequired": "Required",
     "strengthRecommended": "Recommended",
     "strengthExample": "Example",
@@ -3012,7 +3014,11 @@
       "page_columns": "Column widths",
       "v2_raster_dpi_dpi": "Bitmap",
       "v2_font_family": "Font",
+      "v2_font_embedding": "embedded fonts",
       "v2_font_size_pt": "Font size",
+      "v2_figure_file_size_KB": "File size per figure",
+      "v2_figure_file_size_MB": "File size per figure",
+      "v2_figure_file_size_GB": "File size per figure",
       "v2_file_format": "File format",
       "v2_color_mode": "Color mode",
       "v2_min_line_width_pt": "Line width",
@@ -3344,6 +3350,7 @@
     "ackAllTip": "Mark as reviewed",
     "fig": {
       "width": "{{w}} mm wide, no change",
+      "widthOnly": "{{w}} mm wide",
       "widthChanged": "{{from}} → {{to}} mm wide",
       "chooseColumn": "{{w}} mm wide. Pick a column:",
       "layoutTo": "{{value}} mm",
@@ -3366,6 +3373,7 @@
       "width_final": "Width",
       "width_min": "Minimum width",
       "height_max": "Maximum height",
+      "file_size_max": "File size per figure",
       "font_size_min": "Minimum font size",
       "font_size_max": "Maximum font size",
       "panelLabelSize": "Panel label size",
@@ -3375,6 +3383,7 @@
       "other": "Guideline"
     },
     "want": {
+      "printCmyk": "CMYK for print",
       "atMost": "at most {{value}}",
       "atLeast": "at least {{value}}",
       "listSep": ", "
@@ -3386,6 +3395,7 @@
       "line": "Thicken to {{value}} pt"
     },
     "result": {
+      "needsConversion": "Convert to CMYK separately",
       "pass": "meets it",
       "fixed": "fixed",
       "acked": "Reviewed",
@@ -3396,6 +3406,7 @@
       "over": "Over the limit",
       "under": "Under the minimum",
       "labelMismatch": "Panel label style differs",
+      "notEmbedded": "fonts not embedded",
       "figs": "Figure {{figs}}: {{state}}",
       "partSep": "; "
     },

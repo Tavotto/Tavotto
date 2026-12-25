@@ -2956,6 +2956,8 @@
     "panelHistoricalNotice": "Questa fonte storica salvata riguarda le indicazioni successive all’accettazione di principio. I requisiti attuali non sono stati verificati: consulta le linee guida della rivista.",
     "unspecified": "Non registrato in questa istantanea",
     "hasRequirement": "Requisito presente",
+    "fontEmbed": "Da incorporare",
+    "fontEmbedOrOutline": "Incorporati o convertiti in tracciati",
     "strengthRequired": "Obbligatorio",
     "strengthRecommended": "Consigliato",
     "strengthExample": "Esempio",
@@ -3007,7 +3009,11 @@
       "page_columns": "Larghezze colonna",
       "v2_raster_dpi_dpi": "Bitmap",
       "v2_font_family": "Font",
+      "v2_font_embedding": "font incorporati",
       "v2_font_size_pt": "Dimensione font",
+      "v2_figure_file_size_KB": "Dimensione per file",
+      "v2_figure_file_size_MB": "Dimensione per file",
+      "v2_figure_file_size_GB": "Dimensione per file",
       "v2_file_format": "Formato file",
       "v2_color_mode": "Modalità colore",
       "v2_min_line_width_pt": "Spessore linea",
@@ -3359,6 +3365,7 @@
     "ackAllTip": "Segna come verificato",
     "fig": {
       "width": "Larghezza {{w}} mm, nessuna modifica",
+      "widthOnly": "Larghezza {{w}} mm",
       "widthChanged": "Larghezza {{from}} → {{to}} mm",
       "chooseColumn": "Larghezza {{w}} mm. Scegli una colonna:",
       "layoutTo": "{{value}} mm",
@@ -3382,6 +3389,7 @@
       "width_final": "Larghezza",
       "width_min": "Larghezza minima",
       "height_max": "Altezza massima",
+      "file_size_max": "Dimensione per file",
       "font_size_min": "Dimensione font minima",
       "font_size_max": "Dimensione font massima",
       "panelLabelSize": "Dimensione lettere dei pannelli",
@@ -3391,6 +3399,7 @@
       "other": "Requisito delle linee guida"
     },
     "want": {
+      "printCmyk": "CMYK per la stampa",
       "atMost": "al massimo {{value}}",
       "atLeast": "almeno {{value}}",
       "listSep": ", "
@@ -3402,6 +3411,7 @@
       "line": "Aumenta a {{value}} pt"
     },
     "result": {
+      "needsConversion": "Da convertire in CMYK",
       "pass": "conforme",
       "fixed": "corretto",
       "acked": "Verificato",
@@ -3412,6 +3422,7 @@
       "over": "Oltre il limite",
       "under": "Sotto il minimo",
       "labelMismatch": "Stile delle lettere diverso",
+      "notEmbedded": "font non incorporati",
       "figs": "Figura {{figs}}: {{state}}",
       "partSep": "; "
     },

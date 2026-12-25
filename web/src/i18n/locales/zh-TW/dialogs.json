@@ -2884,6 +2884,8 @@
     "panelHistoricalNotice": "此已儲存的歷史來源涉及原則上接受後的指引。現行要求尚未核實，請核對期刊指南。",
     "unspecified": "此快照中未記錄",
     "hasRequirement": "有要求",
+    "fontEmbed": "需嵌入",
+    "fontEmbedOrOutline": "嵌入或轉外框皆可",
     "strengthRequired": "必要",
     "strengthRecommended": "建議",
     "strengthExample": "範例",
@@ -2935,7 +2937,11 @@
       "page_columns": "欄寬",
       "v2_raster_dpi_dpi": "點陣圖",
       "v2_font_family": "字型",
+      "v2_font_embedding": "字型內嵌",
       "v2_font_size_pt": "字型大小",
+      "v2_figure_file_size_KB": "單一檔案大小",
+      "v2_figure_file_size_MB": "單一檔案大小",
+      "v2_figure_file_size_GB": "單一檔案大小",
       "v2_file_format": "檔案格式",
       "v2_color_mode": "色彩模式",
       "v2_min_line_width_pt": "線寬",
@@ -3275,6 +3281,7 @@
     "ackAllTip": "標示為已檢視",
     "fig": {
       "width": "寬 {{w}} mm，無須變更",
+      "widthOnly": "寬 {{w}} mm",
       "widthChanged": "寬 {{from}} → {{to}} mm",
       "chooseColumn": "寬 {{w}} mm。請選擇欄寬：",
       "layoutTo": "{{value}} mm",
@@ -3296,6 +3303,7 @@
       "width_final": "寬度",
       "width_min": "最小寬度",
       "height_max": "最大高度",
+      "file_size_max": "單一檔案大小",
       "font_size_min": "最小字型大小",
       "font_size_max": "最大字型大小",
       "panelLabelSize": "編號標籤大小",
@@ -3305,6 +3313,7 @@
       "other": "指南要求"
     },
     "want": {
+      "printCmyk": "印刷版 CMYK",
       "atMost": "最多 {{value}}",
       "atLeast": "至少 {{value}}",
       "listSep": "、"
@@ -3316,6 +3325,7 @@
       "line": "加粗至 {{value}} pt"
     },
     "result": {
+      "needsConversion": "需另行轉為 CMYK",
       "pass": "符合",
       "fixed": "已修正",
       "acked": "已檢視",
@@ -3326,6 +3336,7 @@
       "over": "超過上限",
       "under": "小於下限",
       "labelMismatch": "子圖編號寫法不一致",
+      "notEmbedded": "字型未嵌入",
       "figs": "圖 {{figs}}：{{state}}",
       "partSep": "；"
     },

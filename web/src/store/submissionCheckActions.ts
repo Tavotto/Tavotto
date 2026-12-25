@@ -27,6 +27,7 @@ import { engineTransport } from '@/lib/engineTransport'
 import { hasFigureSnapshotPreview } from '@/lib/figureSnapshotPreview'
 import { resolveCheckSpec, type SpecBinding } from '@/lib/specBinding'
 import { isSubLabel } from '@/lib/stylePresets'
+import { isOutOfLimit } from '@/lib/submitRows'
 import { docToCanvas, type CanvasData, type PanelObject, type TextObject } from '@/types/document'
 import { useDocumentStore } from './documentStore'
 import { useLicenseStore } from './licenseStore'
@@ -435,9 +436,7 @@ export function ackRequirements(ids: string[]): void {
 export const isJudged = (r: SubmissionCheckRequirement): boolean =>
   r.source_state === 'preflight' && !((r.check === 'height_max' || r.check === 'width_min') && r.state === 'confirm')
 
-/** 量出来超过上限（最大高度）、小于下限（最小宽度）或写法与期刊不一致（子图编号）：留在「需要你确认」里，行尾写明 */
-export const isOutOfLimit = (r: SubmissionCheckRequirement): boolean =>
-  r.per_canvas.some((pc) => pc.over || pc.under || pc.mismatch)
+export { isOutOfLimit }
 
 /** 这一条此刻能一键改（「需要你确认」里那颗按钮）：有一块画布是 fixable / choose 并带了目标值 */
 export function fixTarget(r: SubmissionCheckRequirement) {

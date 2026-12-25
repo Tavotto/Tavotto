@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import re
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -41,6 +42,10 @@ CHECKS = (
 #: 开源侧自己判、不发给组件的检查项（ADR 0218 第 4 期）
 HEIGHT_CHECK = "height_max"
 WIDTH_MIN_CHECK = "width_min"
+#: 同上；这一条要等保存后按文件的真实字节判，判定在前端（`lib/journalFileSize.ts`）
+FILE_SIZE_CHECK = "file_size_max"
+#: 同上；按保存出的 PDF 的产物核验结果判，判定在前端（`lib/journalFontEmbedding.ts`）
+FONT_EMBEDDING_CHECK = "font_embedding"
 SOURCE_STATES = ("preflight", "advice", "confirm")
 #: 发给组件的字段；其余（出处）只留在开源侧。
 SIDECAR_FIELDS = (  # `id` / `aliases`（稳定 id）只在开源侧
@@ -103,6 +108,80 @@ def _v1_formats(path: str, value: object) -> list[str]:
         return []
     names = [x for k in ("preferred", "accepted") for x in value.get(k) or [] if isinstance(x, str)]
     return journalfacts_fold.format_names([x for x in names if "(" not in x and "（" not in x])
+
+
+#: v1 `info.color_mode` 里认得的整句写法（「RGB」「RGB recommended, CMYK accepted」）；带限定的自由文字不认
+_V1_COLOR = re.compile(
+    r"(rgb|cmyk)( (recommended|accepted))?(, (rgb|cmyk)( (recommended|accepted))?)*", re.I
+)
+#: v1 那一行在色彩模式归类里的事实 id
+_V1_COLOR_ID = "v1:info.color_mode"
+
+
+def _v1_color_fact(row: dict) -> dict | None:
+    value = row["value"] if isinstance(row["value"], list) else [row["value"]]
+    if not all(isinstance(x, str) and _V1_COLOR.fullmatch(x.strip()) for x in value):
+        return None
+    return {
+        "id": _V1_COLOR_ID,
+        "subject": "color_mode",
+        "relation": "in",
+        "value": value,
+        "strength": row["strength"],
+        "origin": "journal",
+        "quote": row["origin"].get("quote", ""),
+    }
+
+
+def _mark_color_modes(rows: list[dict], bundle: dict | None) -> None:
+    """色彩模式行带上归类结果（ADR 0218 第 4 期 `color_mode`）：新旧两处的要求合起来归类，互相矛盾就都不判。
+    只发给前端，不发给组件（`SIDECAR_FIELDS` 不含它）。"""
+    facts = list((bundle or {}).get("facts") or [])
+    v1 = [r for r in rows if r["origin"].get("path") == "info.color_mode"]
+    facts += [f for f in map(_v1_color_fact, v1) if f is not None]
+    marks = journalfacts_fold.color_modes(facts)
+    for row in rows:
+        origin = row["origin"]
+        key = origin.get("fact_id") if origin.get("catalog") == "v2" else None
+        if origin.get("path") == "info.color_mode":
+            key = _V1_COLOR_ID
+        row["color_mode"] = marks.get(key)
+
+
+def _mark_file_size(rows: list[dict], bundle: dict | None) -> list[dict]:
+    """单个图文件大小上限（ADR 0218 第 4 期 `file_size_max`）：被取用的那一行带上两条字节线，同一上限的其余几行并进它。"""
+    cap = journalfacts_fold.file_size_cap(list((bundle or {}).get("facts") or []))
+    if cap is None:
+        return rows
+    rows, row = _take_row(rows, cap)
+    if row is not None:
+        row["check"] = FILE_SIZE_CHECK
+        row["source_state"] = "confirm"
+        row["file_size"] = {"pass_max": cap["pass_max"], "over_above": cap["over_above"]}
+    return rows
+
+
+def _take_row(rows: list[dict], picked: dict) -> tuple[list[dict], dict | None]:
+    """取用的那条 v2 事实的行（`picked["fact_id"]`）；`same` 里的几行并进它（`also`）。没有这一行 = None。"""
+    by_fact = {r["origin"].get("fact_id"): r for r in rows if r["origin"].get("catalog") == "v2"}
+    row = by_fact.get(picked["fact_id"])
+    if row is None:
+        return rows, None
+    twins = [by_fact[fid] for fid in picked["same"] if fid in by_fact]
+    row.setdefault("also", []).extend(t["origin"] for t in twins)
+    return [r for r in rows if all(r is not t for t in twins)], row
+
+
+def _mark_font_embedding(rows: list[dict], bundle: dict | None) -> list[dict]:
+    """字体嵌入（ADR 0218 第 4 期 `font_embedding`）：可判的几条并成一行；语气由行上的「必须 / 建议」标签说。"""
+    found = journalfacts_fold.font_embedding_requirement(list((bundle or {}).get("facts") or []))
+    if found is None:
+        return rows
+    rows, row = _take_row(rows, found)
+    if row is not None:
+        row["check"] = FONT_EMBEDDING_CHECK
+        row["source_state"] = "confirm"
+    return rows
 
 
 def _v1_rows(journal_id: str, catalog: dict | None) -> list[dict]:
@@ -415,7 +494,8 @@ def requirements(
         if bundle is None:
             raise
         v1 = []
-    rows = _merge(v1, bundle)
+    rows = _mark_font_embedding(_mark_file_size(_merge(v1, bundle), bundle), bundle)
+    _mark_color_modes(rows, bundle)
     for i, row in enumerate(rows, 1):
         row["ref"] = f"r{i}"
         row["id"] = stable_id(row["origin"], row["conditions"])
@@ -1276,6 +1356,8 @@ def run(
                 "conditions": row["conditions"],
                 "origin": row["origin"],
                 "formats": row.get("formats", []),
+                "file_size": row.get("file_size"),
+                "color_mode": row.get("color_mode"),
                 "also": row.get("also", []),
                 "state": final["state"],
                 "per_canvas": [

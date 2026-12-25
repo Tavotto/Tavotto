@@ -2992,6 +2992,8 @@
     "panelHistoricalNotice": "Этот сохранённый архивный источник относится к рекомендациям после предварительного принятия. Актуальные требования не проверены; сверьтесь с требованиями журнала.",
     "unspecified": "Не указано в этом снимке",
     "hasRequirement": "Есть требование",
+    "fontEmbed": "Нужно встроить",
+    "fontEmbedOrOutline": "Встроить или перевести в кривые",
     "strengthRequired": "Обязательно",
     "strengthRecommended": "Рекомендуется",
     "strengthExample": "Пример",
@@ -3043,7 +3045,11 @@
       "page_columns": "Ширина колонок",
       "v2_raster_dpi_dpi": "Растровые изображения",
       "v2_font_family": "Шрифт",
+      "v2_font_embedding": "встраивание шрифтов",
       "v2_font_size_pt": "Размер шрифта",
+      "v2_figure_file_size_KB": "Размер одного файла",
+      "v2_figure_file_size_MB": "Размер одного файла",
+      "v2_figure_file_size_GB": "Размер одного файла",
       "v2_file_format": "Формат файла",
       "v2_color_mode": "Цветовой режим",
       "v2_min_line_width_pt": "Толщина линий",
@@ -3401,6 +3407,7 @@
     "ackAllTip": "Отметить как проверенное",
     "fig": {
       "width": "Ширина {{w}} мм, без изменений",
+      "widthOnly": "Ширина {{w}} мм",
       "widthChanged": "Ширина {{from}} → {{to}} мм",
       "chooseColumn": "Ширина {{w}} мм. Выберите колонку:",
       "layoutTo": "{{value}} мм",
@@ -3425,6 +3432,7 @@
       "width_final": "Ширина",
       "width_min": "Мин. ширина",
       "height_max": "Макс. высота",
+      "file_size_max": "Размер одного файла",
       "font_size_min": "Мин. размер шрифта",
       "font_size_max": "Макс. размер шрифта",
       "panelLabelSize": "Размер буквенных меток",
@@ -3434,6 +3442,7 @@
       "other": "Требование"
     },
     "want": {
+      "printCmyk": "CMYK для печати",
       "atMost": "не более {{value}}",
       "atLeast": "не менее {{value}}",
       "listSep": ", "
@@ -3445,6 +3454,7 @@
       "line": "Утолщить до {{value}} pt"
     },
     "result": {
+      "needsConversion": "Преобразуйте в CMYK",
       "pass": "соответствует",
       "fixed": "исправлено",
       "acked": "Проверено",
@@ -3455,6 +3465,7 @@
       "over": "Превышает предел",
       "under": "Меньше минимума",
       "labelMismatch": "Оформление меток отличается",
+      "notEmbedded": "шрифты не встроены",
       "figs": "Рисунок {{figs}}: {{state}}",
       "partSep": "; "
     },

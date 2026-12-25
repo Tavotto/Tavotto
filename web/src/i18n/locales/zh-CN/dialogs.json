@@ -2925,6 +2925,8 @@
     "panelHistoricalNotice": "这是已保存的历史来源，涉及原则接收后的建议；现行要求未知，请核对期刊指南。",
     "unspecified": "当前快照未记录",
     "hasRequirement": "有要求",
+    "fontEmbed": "需嵌入",
+    "fontEmbedOrOutline": "嵌入或转曲均可",
     "strengthRequired": "必须",
     "strengthRecommended": "建议",
     "strengthExample": "举例",
@@ -2976,7 +2978,11 @@
       "page_columns": "栏宽",
       "v2_raster_dpi_dpi": "位图",
       "v2_font_family": "字体",
+      "v2_font_embedding": "字体嵌入",
       "v2_font_size_pt": "字号",
+      "v2_figure_file_size_KB": "单个文件大小",
+      "v2_figure_file_size_MB": "单个文件大小",
+      "v2_figure_file_size_GB": "单个文件大小",
       "v2_file_format": "文件格式",
       "v2_color_mode": "色彩模式",
       "v2_min_line_width_pt": "线宽",
@@ -3302,6 +3308,7 @@
     "ackAllTip": "记为看过了",
     "fig": {
       "width": "宽 {{w}} mm，不用改",
+      "widthOnly": "宽 {{w}} mm",
       "widthChanged": "宽 {{from}} → {{to}} mm",
       "chooseColumn": "宽 {{w}} mm，选一档栏宽",
       "layoutTo": "排到 {{value}} mm",
@@ -3323,6 +3330,7 @@
       "width_final": "图宽",
       "width_min": "最小宽度",
       "height_max": "最大高度",
+      "file_size_max": "单个文件大小",
       "font_size_min": "最小字号",
       "font_size_max": "最大字号",
       "panelLabelSize": "子图标签字号",
@@ -3332,6 +3340,7 @@
       "other": "原文要求"
     },
     "want": {
+      "printCmyk": "印刷版 CMYK",
       "atMost": "不大于 {{value}}",
       "atLeast": "不小于 {{value}}",
       "listSep": "、"
@@ -3343,6 +3352,7 @@
       "line": "加粗到 {{value}} pt"
     },
     "result": {
+      "needsConversion": "需另行转为 CMYK",
       "pass": "符合",
       "fixed": "已改",
       "acked": "看过了",
@@ -3353,6 +3363,7 @@
       "over": "超过上限",
       "under": "小于下限",
       "labelMismatch": "子图编号写法不一致",
+      "notEmbedded": "字体未嵌入",
       "figs": "图 {{figs}} {{state}}",
       "partSep": "，"
     },

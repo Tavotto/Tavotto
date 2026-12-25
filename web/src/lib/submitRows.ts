@@ -20,6 +20,8 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 export function rowPath(r: SubmissionCheckRequirement): string {
   const o = r.origin
   if (o.catalog === 'v1') return str(o.path)
+  // 本应无单位；带了单位的未知写法也走同一个名字，不露键名
+  if (o.subject === 'font_embedding') return 'v2.font_embedding'
   // 来源里 `figure_format` 与 `file_format` 说的是同一件事，名字用同一个词
   const subject = str(o.subject) === 'figure_format' ? 'file_format' : str(o.subject) || 'requirement'
   return r.unit ? `v2.${subject}_${r.unit}` : `v2.${subject}`
@@ -39,7 +41,7 @@ export function rowEntry(
   const source: JournalFieldSource = {
     value: r.value,
     value_alt: null,
-    qualifier: QUALIFIER[r.relation ?? ''] ?? 'exact',
+    qualifier: r.file_size ? 'max' : (QUALIFIER[r.relation ?? ''] ?? 'exact'),
     ...(r.strength ? { strength: r.strength as JournalFieldSource['strength'] } : {}),
     stage: (['submission', 'production', 'any'].includes(r.stage) ? r.stage : 'any') as JournalFieldSource['stage'],
     mark: str(o.mark),
@@ -77,6 +79,8 @@ export function rowName(r: SubmissionCheckRequirement): string {
   if (r.check === 'font_size_min' || r.check === 'font_size_max') {
     if (r.conditions.text_role === 'panel_label') return st('name.panelLabelSize')
   }
+  // 字体嵌入的名字与出处卡同一个词
+  if (r.check === 'font_embedding') return fieldLabel(rowPath(r))
   // 原文是一段宽度（80–180 mm）：叫「图宽」，不叫「最小宽度」
   if (r.check === 'width_min' && r.relation === 'interval') return st('name.width_final')
   if (r.check) return st(`name.${r.check}`)
@@ -102,11 +106,15 @@ export function rowWant(r: SubmissionCheckRequirement, entry: [string, JournalFi
     if (r.relation === 'lte') return st('want.atMost', { value: width })
     return column ? `${column} ${width}` : width
   }
+  // 单个文件大小：「小于」与「不大于」同一个说法
+  if (r.file_size) return st('want.atMost', { value: `${fmt(v as number)} ${unit}` })
   if (typeof v === 'number' && unit) {
     if (r.relation === 'lte') return st('want.atMost', { value: `${fmt(v)} ${unit}` })
     if (r.relation === 'gte') return st('want.atLeast', { value: `${fmt(v)} ${unit}` })
   }
   if (r.check === 'font_family' && Array.isArray(v)) return v.map(String).join(st('want.listSep'))
+  // 只对印刷版要求的 CMYK，写清是哪个版本要
+  if (r.color_mode === 'print_cmyk') return st('want.printCmyk')
   // 文件格式的名单直接写出来，不只说「有要求」
   if (entry[0] === 'info.formats_raw') return valueText(entry[0], { ...entry[1], qualifier: 'exact' })
   return valueText(entry[0], entry[1])
@@ -125,6 +133,10 @@ export function fixLabel(target: SubmissionCheckTarget): string {
   return st('fix.family', { family: target.family })
 }
 
+/** 量出来超过上限（最大高度、单个文件大小）、小于下限（最小宽度）、字体没嵌入或子图编号写法不一致：留在「需要你确认」里，行尾写明 */
+export const isOutOfLimit = (r: SubmissionCheckRequirement): boolean =>
+  r.per_canvas.some((pc) => pc.over || pc.under || pc.unembedded || pc.mismatch)
+
 const RESULT_ORDER = ['fixed', 'pass', 'choose', 'fixable', 'confirm'] as const
 
 /**
@@ -139,9 +151,11 @@ export function rowResult(
   if (done === 'acked') return st('result.acked')
   const per = r.per_canvas.filter((pc) => pc.state !== 'not_applicable')
   const kinds = new Set(per.map((pc) => pc.state))
-  const out = per.filter((pc) => pc.over || pc.under || pc.mismatch)
+  const out = per.filter((pc) => pc.over || pc.under || pc.unembedded || pc.mismatch)
   if (out.length) {
-    const word = st(out[0].mismatch ? 'result.labelMismatch' : out[0].under ? 'result.under' : 'result.over')
+    const word = st(
+      out[0].mismatch ? 'result.labelMismatch' : out[0].unembedded ? 'result.notEmbedded' : out[0].under ? 'result.under' : 'result.over',
+    )
     const figs = out.map((pc) => figNo?.get(pc.canvas)).filter((n): n is number => n !== undefined)
     return figNo && figNo.size > 1 && figs.length
       ? st('result.figs', { figs: figs.sort((a, b) => a - b).join(st('figSep')), state: word })

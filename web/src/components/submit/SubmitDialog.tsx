@@ -243,6 +243,12 @@ function FigureRow({ c, n }: { c: SubmitCanvas; n: number }) {
   // 几张图拼在一块画布上、宽度不是任何一档：按钮交给一键排版排到那一档
   const layouts = c.skipped || choices.length ? [] : layoutChoices(reqs, w, panels)
   const changed = Math.abs(w - c.fromW) > 0.05
+  // 右边已写明这张图小于下限 / 超过上限：左边不说「不用改」，也不打勾
+  const out = reqs
+    .filter((r) => r.check === 'width_min' || r.check === 'height_max')
+    .flatMap((r) => r.per_canvas.filter((pc) => pc.canvas === c.id))
+  const narrow = out.some((pc) => pc.under)
+  const offPage = narrow || out.some((pc) => pc.over)
   const line = c.skipped
     ? st(`skipped.${c.skipped}`)
     : choices.length
@@ -251,7 +257,7 @@ function FigureRow({ c, n }: { c: SubmitCanvas; n: number }) {
         ? st('fig.layoutHint', { w: fmt(w), count: panels })
       : changed
         ? st('fig.widthChanged', { from: fmt(c.fromW), to: fmt(w) })
-        : st('fig.width', { w: fmt(w) })
+        : st(narrow ? 'fig.widthOnly' : 'fig.width', { w: fmt(w) })
   return (
     <li className="flex flex-col gap-2 rounded-lg px-2 py-2" data-submit-result-figure={c.id}>
       <div className="flex items-center gap-3">
@@ -263,7 +269,7 @@ function FigureRow({ c, n }: { c: SubmitCanvas; n: number }) {
           </div>
           <span className="truncate text-xs tabular-nums text-ink-3" title={line}>{line}</span>
         </div>
-        {!c.skipped && !choices.length && !layouts.length && (
+        {!c.skipped && !choices.length && !layouts.length && !offPage && (
           <CircleCheck size={ICON_SIZE.sm} className="shrink-0 text-ink-2" aria-label={st('state.ok')} />
         )}
       </div>
@@ -335,9 +341,11 @@ function ReqRow({
   const entry = rowEntry(r, sources)
   // 栏宽的按钮在左列那张图下面（只改那一张），这里不再给
   const target = !done && !isJudged(r) && r.check !== 'width_final' ? fixTarget(r) : null
-  // 超过上限 / 小于下限跟在这一行后面，不另起一行
+  // 超过上限 / 小于下限、要另行转换色彩模式，都跟在这一行后面，不另起一行
   const over = !done && isOutOfLimit(r) ? rowResult(r, undefined, figNo) : null
-  const strength = [rowStrength(r), over].filter(Boolean).join(' · ')
+  const convert = !done && r.needs_conversion ? st('result.needsConversion') : null
+  const note = over ?? convert
+  const strength = [rowStrength(r), note].filter(Boolean).join(' · ')
   return (
     <li className="flex items-start gap-3 py-2.5" data-submit-req={r.id}>
       <IconSlot className="w-4 text-sm">
@@ -346,8 +354,11 @@ function ReqRow({
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex items-baseline gap-2">
           <span className="shrink-0 whitespace-nowrap text-sm font-medium text-ink">{rowName(r)}</span>
-          <span className="min-w-0 truncate text-sm text-ink-2">{rowWant(r, entry)}</span>
-          {strength && <span className="shrink-0 text-xs text-ink-3">{strength}</span>}
+          {/* 有提示时要求值不让位（它本来就短），窄了省略的是提示 */}
+          <span className={cn('text-sm text-ink-2', note ? 'shrink-0 whitespace-nowrap' : 'min-w-0 truncate')}>{rowWant(r, entry)}</span>
+          {strength && (
+            <span className={cn('text-xs text-ink-3', note ? 'min-w-0 truncate' : 'shrink-0')} title={note ? strength : undefined}>{strength}</span>
+          )}
         </div>
         {(() => {
           // 「对着原文看一眼」逐行重复没信息量：没判过、没处理、也没有逐图说法时不写这一行
@@ -576,6 +587,11 @@ function Saved() {
   const canvases = useDocumentStore((s) => s.canvases)
   const activeId = useDocumentStore((s) => s.activeCanvasId)
   const doc = useDocumentStore((s) => s.doc)
+  const reqs = useSubmitStore((s) => s.requirements)
+  const figures = useSubmitStore((s) => s.canvases)
+  const figNo = new Map(figures.map((c, i) => [c.id, i + 1]))
+  // 保存后才量得出、又没过的几项（文件大小、字体嵌入）：各占一行
+  const notMet = reqs.filter((r) => (r.file_size || r.check === 'font_embedding') && isOutOfLimit(r))
   const written = files.filter((f) => f.status === 'done')
   const failed = files.filter((f) => f.status !== 'done')
   return (
@@ -604,6 +620,12 @@ function Saved() {
           {folder ? <MiddleEllipsis text={folder} kind="path" title={false} className="min-w-0" /> : null}
         </p>
         {failed.length > 0 && <p className="text-xs text-ink-3">{st('save.someFailed', { count: failed.length })}</p>}
+        {notMet.map((r) => (
+          <p key={r.id} className="text-xs text-ink-3" data-submit-not-met={r.check}>
+            {/* 「字体未嵌入」自己说得清是哪一项，不再前缀「字体嵌入」 */}
+            {[r.file_size ? rowName(r) : null, rowResult(r, undefined, figNo)].filter(Boolean).join(' · ')}
+          </p>
+        ))}
       </div>
       <ul className="grid w-full max-w-md grid-cols-2 gap-x-6 gap-y-1 border-t border-border pt-4">
         {written.map((f) => (
@@ -667,7 +689,7 @@ export function SubmitDialog() {
     .map((c, i) => ({ c, n: i + 1 }))
     .filter(({ c }) => !c.skipped && columnChoices(reqs, c.id).some((ch) => ch.judged))
   const skippedFigs = canvases.map((c, i) => ({ c, n: i + 1 })).filter(({ c }) => c.skipped)
-  const nothingJudged = phase === 'result' && !reqs.some((r) => isJudged(r) || isOutOfLimit(r))
+  const nothingJudged = phase === 'result' && !reqs.some((r) => isJudged(r) || isOutOfLimit(r) || r.needs_conversion)
   const join = (xs: { n: number }[]) => xs.map((x) => x.n).join(st('figSep'))
   const savable = phase === 'result' && !busy && pendingFigs.length === 0 && canvases.some((c) => !c.skipped)
 

@@ -443,3 +443,138 @@ describe('投稿保存的 ppi 初值：画布列表填好之后按实际图类�
     expect(useSubmitSaveStore.getState().ppi).toBe(1000)
   })
 })
+
+it('色彩模式行在结果到达时按画布下结论：有静态 PDF 素材不说「符合」，全是重画的图才说', async () => {
+  const rgb = req({ id: 'v2:c', check: null, source_state: 'confirm', state: 'confirm', color_mode: 'rgb' })
+  await seedResult()
+  useSubmitStore.setState({ requirements: [rgb] })
+  expect(useSubmitStore.getState().requirements[0].state).toBe('confirm')
+  // 两块画布的图都带上重画记号（跳过的画布不导出，不算）
+  const [a, b] = useSubmitStore.getState().canvases
+  for (const id of [a.id, b.id]) {
+    s().switchCanvas(id)
+    s().commit(literal('重画'), (d) => {
+      const p = d.objects[0] as PanelObject
+      p.overrides = [{ gid: 'figure', prop: 'frame', value: 'savefig' }]
+    })
+  }
+  useSubmitStore.setState({ requirements: [{ ...rgb }] })
+  expect(useSubmitStore.getState().requirements[0].state).toBe('pass')
+})
+
+describe('单个文件大小（ADR 0218 第 4 期 file_size_max）', () => {
+  const sizeReq = () =>
+    req({
+      id: 'v2:s', check: 'file_size_max', relation: 'lte', value: 10, unit: 'MB', source_state: 'confirm', state: 'confirm',
+      conditions: {}, file_size: { pass_max: 10_000_000, over_above: 10_485_760 },
+    })
+  const row = () => useSubmitStore.getState().requirements[0]
+  const sized = (name: string, bytes: number) =>
+    job('done', name, { outputs: [{ format: 'pdf', name, status: 'done', manifest: MANIFEST, error: null, bytes }] as unknown as ExportJob['outputs'] })
+
+  async function seed(second: ExportJob) {
+    await seedResult()
+    useSubmitStore.setState({ requirements: [sizeReq()] })
+    submissionCheckFolder.mockResolvedValue({ ok: true, existing: [] })
+    submissionCheckReport.mockResolvedValue({ ok: true, name: '投稿核对报告.pdf' })
+    submissionCheckExportStart
+      .mockResolvedValueOnce(sized('Figure 1.pdf', 1_000))
+      .mockResolvedValueOnce(second)
+    exportState.mockImplementation(async (id: string) => (id.includes('Figure 1') ? sized('Figure 1.pdf', 1_000) : second))
+  }
+  const reportResult = () => submissionCheckReport.mock.calls.at(-1)![0].report.items[0].result
+
+  it('写报告之前按真实字节判：超过的点名，报告与已保存页读同一行', async () => {
+    await seed(sized('Figure 2.pdf', 20_000_000))
+    await saveSubmission('/out')
+    expect(row().per_canvas.map((p) => !!p.over)).toEqual([false, true])
+    expect(reportResult()).toBe('图 2 超过上限')
+  })
+  it('重新保存：旧结论先撤掉，按这次的文件重判', async () => {
+    await seed(sized('Figure 2.pdf', 20_000_000))
+    await saveSubmission('/out')
+    submissionCheckExportStart.mockReset()
+    submissionCheckExportStart.mockImplementation(async () => {
+      expect(row().per_canvas).toEqual([])
+      return sized('Figure 1.pdf', 1_000)
+    })
+    exportState.mockImplementation(async () => sized('Figure 1.pdf', 1_000))
+    await saveSubmission('/out')
+    expect([row().state, reportResult()]).toEqual(['pass', '符合'])
+  })
+  it('部分失败：不说符合', async () => {
+    await seed(job('failed', 'Figure 2.pdf'))
+    await saveSubmission('/out')
+    expect([row().state, row().source_state]).toEqual(['confirm', 'confirm'])
+    expect(reportResult()).toBe('需要你确认')
+  })
+  it('保存失败：上一次的结论清掉', async () => {
+    await seed(sized('Figure 2.pdf', 2_000))
+    await saveSubmission('/out')
+    expect(row().state).toBe('pass')
+    submissionCheckFolder.mockResolvedValue({ ok: false, code: 'folder_unwritable' })
+    await saveSubmission('/out')
+    expect(row()).toMatchObject({ state: 'confirm', source_state: 'confirm', per_canvas: [] })
+  })
+  it('报告撞名后换个文件夹：结论撤掉', async () => {
+    await seed(sized('Figure 2.pdf', 2_000))
+    submissionCheckReport.mockResolvedValue({ ok: false, code: 'conflict' })
+    await saveSubmission('/out')
+    expect(row().state).toBe('pass')
+    stopSaving()
+    expect(row().state).toBe('confirm')
+  })
+})
+
+describe('字体嵌入（ADR 0218 第 4 期 font_embedding）', () => {
+  const fontReq = () =>
+    req({
+      id: 'v2:e', check: 'font_embedding', relation: 'in', value: ['embedded'], unit: null, source_state: 'confirm', state: 'confirm',
+      conditions: {}, origin: { catalog: 'v2', fact_id: 'e', subject: 'font_embedding', quote: 'q', link: '', retrieved: '' },
+    })
+  const row = () => useSubmitStore.getState().requirements[0]
+  const made = (name: string, embedded: string) =>
+    job('done', name, {
+      outputs: [{ format: 'pdf', name, status: 'done', error: null, manifest: { ...MANIFEST, checks: { size: 'verified', fonts_embedded: embedded } } }] as unknown as ExportJob['outputs'],
+    })
+
+  async function seed(first: string, second: string) {
+    await seedResult()
+    useSubmitStore.setState({ requirements: [fontReq()] })
+    submissionCheckExportStart.mockResolvedValueOnce(made('Figure 1.pdf', first)).mockResolvedValueOnce(made('Figure 2.pdf', second))
+    exportState.mockImplementation(async (id: string) => (id.includes('Figure 1') ? made('Figure 1.pdf', first) : made('Figure 2.pdf', second)))
+  }
+
+  it('写报告之前按成品判：没嵌入的点名', async () => {
+    await seed('verified', 'failed')
+    await saveSubmission('/out')
+    expect(row().per_canvas.map((p) => !!p.unembedded)).toEqual([false, true])
+    expect(submissionCheckReport.mock.calls.at(-1)![0].report.items[0].result).toBe('图 2 字体未嵌入')
+  })
+
+  it('全部嵌入才符合；重新保存、停止都先撤掉旧结论', async () => {
+    await seed('verified', 'not_applicable')
+    await saveSubmission('/out')
+    expect(row().state).toBe('pass')
+    submissionCheckExportStart.mockReset()
+    submissionCheckExportStart.mockImplementation(async () => {
+      expect([row().state, row().per_canvas]).toEqual(['confirm', []])
+      throw new Error('boom')
+    })
+    await saveSubmission('/out')
+    expect(submissionCheckExportStart).toHaveBeenCalled()
+    expect(row().state).toBe('confirm')
+    useSubmitStore.setState({ requirements: [{ ...fontReq(), source_state: 'preflight', state: 'pass', per_canvas: [{ canvas: 'x', state: 'pass' }] }] })
+    stopSaving()
+    expect([row().state, row().per_canvas]).toEqual(['confirm', []])
+  })
+
+  it('选位图：结果一到就不适用，选 PDF 时原样', async () => {
+    await seedResult()
+    useSubmitStore.setState({ requirements: [fontReq()] })
+    expect(row().state).toBe('confirm')
+    setSubmitFormat('tiff')
+    useSubmitStore.setState({ requirements: [fontReq()] })
+    expect(row().state).toBe('not_applicable')
+  })
+})

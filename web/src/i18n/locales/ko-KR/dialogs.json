@@ -2884,6 +2884,8 @@
     "panelHistoricalNotice": "저장된 이 과거 출처는 원칙적 게재 승인 이후의 지침을 다룹니다. 현행 요구 사항은 확인되지 않았으므로 학술지 지침을 확인하세요.",
     "unspecified": "이 스냅샷에 기록되지 않음",
     "hasRequirement": "요구 사항 있음",
+    "fontEmbed": "포함 필요",
+    "fontEmbedOrOutline": "포함 또는 윤곽선 처리",
     "strengthRequired": "필수",
     "strengthRecommended": "권장",
     "strengthExample": "예시",
@@ -2935,7 +2937,11 @@
       "page_columns": "단 너비",
       "v2_raster_dpi_dpi": "비트맵",
       "v2_font_family": "글꼴",
+      "v2_font_embedding": "글꼴 포함",
       "v2_font_size_pt": "글꼴 크기",
+      "v2_figure_file_size_KB": "파일당 크기",
+      "v2_figure_file_size_MB": "파일당 크기",
+      "v2_figure_file_size_GB": "파일당 크기",
       "v2_file_format": "파일 형식",
       "v2_color_mode": "색상 모드",
       "v2_min_line_width_pt": "선 두께",
@@ -3275,6 +3281,7 @@
     "ackAllTip": "확인함으로 표시",
     "fig": {
       "width": "너비 {{w}} mm, 변경 필요 없음",
+      "widthOnly": "너비 {{w}} mm",
       "widthChanged": "너비 {{from}} → {{to}} mm",
       "chooseColumn": "너비 {{w}} mm. 단을 선택하세요:",
       "layoutTo": "{{value}} mm",
@@ -3296,6 +3303,7 @@
       "width_final": "너비",
       "width_min": "최소 너비",
       "height_max": "최대 높이",
+      "file_size_max": "파일당 크기",
       "font_size_min": "최소 글꼴 크기",
       "font_size_max": "최대 글꼴 크기",
       "panelLabelSize": "패널 레이블 크기",
@@ -3305,6 +3313,7 @@
       "other": "지침"
     },
     "want": {
+      "printCmyk": "인쇄판 CMYK",
       "atMost": "{{value}} 이하",
       "atLeast": "{{value}} 이상",
       "listSep": ", "
@@ -3316,6 +3325,7 @@
       "line": "{{value}} pt로 두껍게"
     },
     "result": {
+      "needsConversion": "CMYK로 별도 변환 필요",
       "pass": "충족",
       "fixed": "수정됨",
       "acked": "확인함",
@@ -3326,6 +3336,7 @@
       "over": "상한 초과",
       "under": "하한 미만",
       "labelMismatch": "패널 레이블 표기가 다릅니다",
+      "notEmbedded": "글꼴 미포함",
       "figs": "그림 {{figs}}: {{state}}",
       "partSep": "; "
     },

@@ -2523,6 +2523,9 @@ export default interface Resources {
         "preferred_formats_export_default": "默认导出格式",
         "text_weight_policy": "字重",
         "v2_color_mode": "色彩模式",
+        "v2_figure_file_size_GB": "单个文件大小",
+        "v2_figure_file_size_KB": "单个文件大小",
+        "v2_figure_file_size_MB": "单个文件大小",
         "v2_figure_piece_width_cm": "单图宽",
         "v2_figure_piece_width_in": "单图宽",
         "v2_figure_piece_width_mm": "单图宽",
@@ -2530,6 +2533,7 @@ export default interface Resources {
         "v2_figure_size_max_in": "图幅上限",
         "v2_figure_size_max_mm": "图幅上限",
         "v2_file_format": "文件格式",
+        "v2_font_embedding": "字体嵌入",
         "v2_font_family": "字体",
         "v2_font_size_pt": "字号",
         "v2_min_line_width_pt": "线宽",
@@ -2541,6 +2545,8 @@ export default interface Resources {
         "widths_mm_single": "单栏",
         "widths_mm_tolerance_mm": "栏宽容差"
       },
+      "fontEmbed": "需嵌入",
+      "fontEmbedOrOutline": "嵌入或转曲均可",
       "formatsAccepted": "可接受 {{list}}",
       "formatsPreferred": "推荐 {{list}}",
       "hasRequirement": "有要求",
@@ -5167,7 +5173,8 @@ export default interface Resources {
         "layoutHint_other": "宽 {{w}} mm，{{count}} 张图一起排到哪一档？",
         "layoutTo": "排到 {{value}} mm",
         "width": "宽 {{w}} mm，不用改",
-        "widthChanged": "宽 {{from}} → {{to}} mm"
+        "widthChanged": "宽 {{from}} → {{to}} mm",
+        "widthOnly": "宽 {{w}} mm"
       },
       "figSep": "、",
       "figure": "图 {{n}}",
@@ -5193,6 +5200,7 @@ export default interface Resources {
       "journalHint": "选一本期刊，按它的作者指南检查",
       "lockTip": "投稿核对是{{pro}}功能。\n了解{{pro}} ›",
       "name": {
+        "file_size_max": "单个文件大小",
         "font_family": "字体",
         "font_size_max": "最大字号",
         "font_size_min": "最小字号",
@@ -5234,6 +5242,8 @@ export default interface Resources {
         "fixable": "可以照原文改",
         "fixed": "已改",
         "labelMismatch": "子图编号写法不一致",
+        "needsConversion": "需另行转为 CMYK",
+        "notEmbedded": "字体未嵌入",
         "not_applicable": "用不上",
         "over": "超过上限",
         "partSep": "，",
@@ -5302,7 +5312,8 @@ export default interface Resources {
       "want": {
         "atLeast": "不小于 {{value}}",
         "atMost": "不大于 {{value}}",
-        "listSep": "、"
+        "listSep": "、",
+        "printCmyk": "印刷版 CMYK"
       }
     },
     "taskDiagnostic": {

@@ -182,8 +182,8 @@ enums:
         description: 单个图文件的大小上限。
         annotations: {tier: B, unit: MB, input_units: "KB MB GB", relations: "lt lte"}
       font_embedding:
-        description: 矢量文件里的字体必须嵌入。
-        annotations: {tier: B, unit: none, relations: "eq", dimensions: "image_representation"}
+        description: 矢量文件里的字体必须嵌入（值 embedded，或 embedded 与 outlined 二选一）。
+        annotations: {tier: B, unit: none, relations: "in", dimensions: "image_representation"}
       panel_label_style:
         description: 分图标签的写法（大小写、字体、括号）。
         annotations: {tier: B, unit: none, relations: "eq in text"}

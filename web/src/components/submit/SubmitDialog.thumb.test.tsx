@@ -9,6 +9,7 @@ import { literal } from '@/i18n'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { useDocumentStore } from '@/store/documentStore'
 import { openSubmitDialog, useSubmitStore } from '@/store/submissionCheckActions'
+import { useSubmitSaveStore } from '@/store/submissionSaveActions'
 import { emptyProject, type PanelObject } from '@/types/document'
 import { SubmitDialog } from './SubmitDialog'
 
@@ -90,18 +91,43 @@ it('最大高度真超过时写明「超过上限」；含图注、判不了的�
   expect(document.querySelector('[data-submit-dialog], [role="dialog"]')?.textContent).toContain('需要你确认（2）')
 })
 
+it('期刊要 CMYK：原有那一行行尾写明要另行转换，不另起一行', async () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}))
+  openSubmitDialog()
+  useSubmitStore.setState({
+    phase: 'result',
+    journal: { id: 'j', label: 'J' },
+    requirements: [{
+      id: 'cmyk', aliases: [], check: null, relation: 'in', value: ['CMYK'], unit: null, strength: 'required', stage: 'any',
+      source_state: 'confirm', conditions: {}, state: 'confirm', color_mode: 'print_cmyk', needs_conversion: true,
+      origin: { catalog: 'v2', subject: 'color_mode', quote: 'q', link: 'https://example.invalid', retrieved: '2026-12-25' },
+      per_canvas: [],
+    }],
+  } as never)
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+  await act(async () => {
+    root!.render(<TooltipProvider><SubmitDialog /></TooltipProvider>)
+  })
+  expect(document.querySelector('[data-submit-req="cmyk"]')?.textContent).toBe('色彩模式印刷版 CMYK必须 · 需另行转为 CMYK')
+})
+
 it('图宽小于下限时写明「小于下限」，不说超过上限；判过通过的不在待确认里', async () => {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}))
   const floor = (id: string, under: boolean) => ({
     id, aliases: [], check: 'width_min', relation: 'gte', value: 80, unit: 'mm', strength: 'required', stage: 'any',
     source_state: 'preflight', conditions: {}, state: under ? 'confirm' : 'pass',
     origin: { catalog: 'v2', path: 'x', quote: 'q', link: 'https://example.invalid', retrieved: '2026-12-25' },
-    per_canvas: [{ canvas: 'c1', state: under ? 'confirm' : 'pass', ...(under ? { under: true } : {}) }],
+    per_canvas: [{ canvas: useDocumentStore.getState().activeCanvasId, state: under ? 'confirm' : 'pass', ...(under ? { under: true } : {}) }],
   })
+  const doc = useDocumentStore.getState()
+  const fig = { id: doc.activeCanvasId, name: 'F', fromW: doc.doc!.page.w }
   openSubmitDialog()
   useSubmitStore.setState({
     phase: 'result',
     journal: { id: 'j', label: 'J' },
+    canvases: [fig],
     requirements: [floor('under', true), floor('ok', false)],
   } as never)
   container = document.createElement('div')
@@ -112,4 +138,53 @@ it('图宽小于下限时写明「小于下限」，不说超过上限；判过�
   })
   expect(document.querySelector('[data-submit-req="under"]')?.textContent).toBe('最小宽度不小于 80 mm必须 · 小于下限')
   expect(document.querySelector('[data-submit-dialog], [role="dialog"]')?.textContent).toContain('需要你确认（1）')
+  // 左边那张图不再说「不用改」，也不打勾
+  const left = () => document.querySelector('[data-submit-result-figure]')!
+  expect(left().textContent).toContain('宽 81.3 mm')
+  expect(left().textContent).not.toContain('不用改')
+  expect(left().querySelector('[aria-label]')).toBeNull()
+  await act(async () => useSubmitStore.setState({ requirements: [floor('ok', false)] } as never))
+  expect(left().textContent).toContain('宽 81.3 mm，不用改')
+})
+
+it('已保存页：单个文件超过大小上限只写一行，按图点名；没超过不写', async () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}))
+  openSubmitDialog()
+  const size = (per: object[]) => ({
+    id: 's', aliases: [], check: 'file_size_max', relation: 'lte', value: 10, unit: 'MB', strength: 'required', stage: 'any',
+    source_state: 'confirm', conditions: {}, state: 'confirm', file_size: { pass_max: 10_000_000, over_above: 10_485_760 },
+    origin: { catalog: 'v2', subject: 'figure_file_size', quote: 'q', link: 'https://example.invalid', retrieved: '2026-12-25' },
+    per_canvas: per,
+  })
+  const canvases = [{ id: 'c1', name: 'A', fromW: 89 }, { id: 'c2', name: 'B', fromW: 89 }]
+  useSubmitStore.setState({
+    phase: 'result',
+    journal: { id: 'j', label: 'J' },
+    canvases,
+    requirements: [size([{ canvas: 'c1', state: 'pass' }, { canvas: 'c2', state: 'confirm', over: true }])],
+  } as never)
+  useSubmitSaveStore.setState({ view: 'saved', files: [], reportName: 'r.pdf', folder: '/out' })
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+  await act(async () => {
+    root!.render(<TooltipProvider><SubmitDialog /></TooltipProvider>)
+  })
+  const lines = () => [...document.querySelectorAll('[data-submit-not-met]')].map((e) => e.textContent)
+  expect(lines()).toEqual(['单个文件大小 · 图 2 超过上限'])
+  await act(async () => {
+    useSubmitStore.setState({ requirements: [size([{ canvas: 'c1', state: 'pass' }])] } as never)
+  })
+  expect(lines()).toEqual([])
+  // 字体嵌入走同一处：一行短句，不重复名字
+  await act(async () => {
+    useSubmitStore.setState({
+      requirements: [{
+        ...size([{ canvas: 'c2', state: 'confirm', unembedded: true }]),
+        check: 'font_embedding', relation: 'in', value: ['embedded'], unit: null, file_size: null,
+        origin: { catalog: 'v2', subject: 'font_embedding', quote: 'q', link: 'https://example.invalid', retrieved: '2026-12-25' },
+      }],
+    } as never)
+  })
+  expect(lines()).toEqual(['图 2 字体未嵌入'])
 })

@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from typing import Any
 
@@ -170,6 +171,228 @@ def format_lists(facts: list[dict]) -> dict:
         "partial": [f for f in order if f in partial - listed],
         "any": anything,
     }
+
+
+#: 色彩模式名单里的写法（含来源里的错拼 `RBG` / `CYMK`）；灰度词不参与判定。
+_RGB = re.compile(r"rgb|rbg|red, ?green", re.I)
+_CMYK = re.compile(r"cmyk|cymk", re.I)
+_GRAY = re.compile(r"gr[ae]y ?scales?|gr[ae]y|monochrome|黑白|灰度", re.I)
+#: `artifact_type` 只是泛指插图 / 彩色图。照片、半色调、线稿、扫描件等是限定图类，不在内。
+_ALL_COLOR_FIGURES = re.compile(
+    r"(?:(?:print|digital) )?colou?r(?: (?:online|art|artworks?|files|graphics|(?:digital )?artwork|image files"
+    r"|(?:illustration|figure|image)s?|illustrations \(electronic version\)|figures (?:and|or) photographs))?"
+    r"|digital colou?r art|figures|illustrations|images|image files|illustration files"
+    r"|彩图|彩色图|farbabbildungen|カラー図・写真",
+    re.I,
+)
+#: `condition_text` 里把适用范围收窄到某类图的写法。
+_NARROW_CONDITION = re.compile(
+    r"halftone|half-tone|\btiff?\b|photograph|line ?art|line drawing|\bscan|bitmap|chemical|supplement|cover",
+    re.I,
+)
+#: CMYK 要求本身只针对印刷版的写法。只说「为了印刷效果」之类的理由不算（认不出时按整刊要求说，不说「印刷版」）。
+_PRINT_ONLY = re.compile(
+    r"to (?:appear|be printed) (?:in )?(?:print|colou?r)?\b|should be printed in colou?r|print colou?r\b"
+    r"|colou?r print(?:ing)?\b|for printing purposes|印刷(?:版|模式)",
+    re.I,
+)
+#: RGB 那一条只针对在线版的写法。
+_ONLINE_ONLY = re.compile(
+    r"on-?line[- ]only|online only|for online\b|(?:electronic|web)[- ]only|仅(?:在线|网络)|网络版|电子版",
+    re.I,
+)
+#: 「提供不了 RGB 时用 CMYK」：CMYK 是退路，不是要求。
+_CMYK_FALLBACK = re.compile(r"\bif\b[^.]{0,30}\brgb\b[^.]{0,30}\b(?:can|un)", re.I)
+
+
+def _color_text(fact: dict) -> str:
+    return " ".join(str(fact.get(k) or "") for k in ("quote", "condition_text"))
+
+
+def _all_color_figures(fact: dict) -> bool:
+    """这条说的是全部（彩色）插图，不是某一类图。"""
+    conditions = fact.get("conditions") or {}
+    if any(k != "artifact_type" for k in conditions):
+        return False
+    if _NARROW_CONDITION.search(str(fact.get("condition_text") or "")):
+        return False
+    return all(
+        _ALL_COLOR_FIGURES.fullmatch(x.strip())
+        for x in _names_of_condition(conditions.get("artifact_type"))
+    )
+
+
+def color_modes(facts: list[dict]) -> dict[str, str]:
+    """期刊的色彩模式要求 → `{事实 id: 结论}`（ADR 0218 第 4 期 `color_mode`）；没列出的事实不判。
+
+    本应用的画布导出是 RGB。整刊合起来只有三种结论，挂在支持它的那几条事实上：
+
+    * `rgb`：收 RGB，且没有任何一条「只要 CMYK」；
+    * `cmyk`：只要 CMYK，没有任何一条收 RGB；
+    * `print_cmyk`：CMYK 只对印刷版要求（两种写法：只有 CMYK 且都限印刷版；或在线版 RGB、印刷版 CMYK）。
+
+    互相矛盾、只限某类图、只说灰度、纯文字的一律不判（宁可少报）。
+    """
+    rgb: list[dict] = []
+    cmyk: list[dict] = []
+    for fact in facts:
+        if fact.get("subject") != "color_mode" or fact.get("relation") != "in":
+            continue
+        if fact.get("origin") not in ("journal", "publisher"):
+            continue
+        if fact.get("strength") in _FORMAT_UNLISTED_STRENGTHS:
+            continue
+        objects = _names_of_condition((fact.get("conditions") or {}).get("artifact_type"))
+        if objects and all(
+            _NOT_A_FIGURE.search(x) and not _ALSO_FIGURES.search(x) for x in objects
+        ):
+            continue
+        names = " ".join(_names_of_condition(fact.get("value")))
+        if _RGB.search(names):
+            rgb.append(fact)
+        elif _CMYK.search(names):
+            if _CMYK_FALLBACK.search(_color_text(fact)):
+                return {}
+            if fact.get("strength") != "permitted":  # 「CMYK 也可以」不是只要 CMYK
+                cmyk.append(fact)
+
+    def marks(items: list[dict], verdict: str) -> dict[str, str]:
+        return {f["id"]: verdict for f in items if _all_color_figures(f)}
+
+    def printed(fact: dict) -> bool:
+        return _PRINT_ONLY.search(_color_text(fact)) is not None
+
+    if not cmyk:
+        # 整刊要求只用灰度，与「收 RGB」矛盾
+        gray_only = any(
+            f.get("subject") == "color_mode"
+            and f.get("relation") == "in"
+            and f.get("strength") == "required"
+            and _unconditional(f)
+            and (values := _names_of_condition(f.get("value")))
+            and all(_GRAY.fullmatch(v.strip()) for v in values)
+            for f in facts
+        )
+        return {} if gray_only else marks(rgb, "rgb")
+    general = [f for f in cmyk if _all_color_figures(f)]
+    if not general:
+        return {}
+    if not rgb:
+        return marks(general, "print_cmyk" if all(map(printed, general)) else "cmyk")
+    online = all(_ONLINE_ONLY.search(_color_text(f)) and not printed(f) for f in rgb)
+    if online and all(map(printed, cmyk)):
+        return marks(general, "print_cmyk")
+    return {}
+
+
+#: 单个图文件大小上限认得的单位 →（十进制一档的字节数, 二进制一档的字节数）。`Mb` / `M` / `kb` 不认。
+_FILE_SIZE_UNITS = {
+    "KB": (1_000, 1024),
+    "MB": (1_000_000, 1024**2),
+    "GB": (1_000_000_000, 1024**3),
+}
+#: 只当建议的语气；举例、通常、允许不判。
+_ADVISED_ONLY = ("recommended", "preferred")
+_BINDING = ("required", "unspecified")
+#: 原文说的是几个文件合计、超过某个大小时另发一份小图，或上限只管某一种格式：都不是每个图文件的上限。
+_NOT_PER_FILE = re.compile(
+    r"\b(total|combined|altogether|cumulative)\b|合计|总大小|总共|\bsmaller\b[^.]{0,30}\bfiles?\b"
+    r"|\d ?[KMG]B in (?:pdf|eps|tiff?|jpe?g|png)\b",
+    re.I,
+)
+
+
+#: 条件只是在说「每一个图文件」，不是另加的限制。别的写法（某类图、「ideally」、邮件发送…）一律当限制。
+_PER_FILE_CONDITION = re.compile(
+    r"individual (?:figure )?files|each (?:figure |single )?(?:file|figure)(?:/image)?|per file(?: attachment)?"
+    r"|figures|images",
+    re.I,
+)
+
+
+def _per_file_only(fact: dict) -> bool:
+    conditions = fact.get("conditions") or {}
+    if set(conditions) - {"artifact_type"}:
+        return False
+    said = [*_names_of_condition(conditions.get("artifact_type"))]
+    if fact.get("condition_text"):
+        said.append(str(fact["condition_text"]))
+    return all(_PER_FILE_CONDITION.fullmatch(x.strip()) for x in said)
+
+
+def file_size_cap(facts: list[dict]) -> dict | None:
+    """期刊的单个图文件大小上限（ADR 0218 第 4 期 `file_size_max`）；没有可判的 = None。
+
+    只认 `figure_file_size` 的 lt / lte、不带条件（或条件只是说「每个图文件」）的事实。有必须 / 未说明的取其中最大值，否则取建议里最大的。
+    回 `{fact_id, same, pass_max, over_above}`：产物字节数 `<= pass_max` 才算符合，`> over_above` 才算超过，
+    两者之间（期刊说的 MB 按 1000 还是 1024 不明）不下结论。`same` 是同一上限的其余事实，调用方并成一行。
+    """
+    found: list[tuple[tuple, dict, int, int]] = []
+    for fact in facts:
+        if fact.get("subject") != "figure_file_size" or fact.get("relation") not in ("lt", "lte"):
+            continue
+        if fact.get("origin") not in ("journal", "publisher") or not _per_file_only(fact):
+            continue
+        strength = fact.get("strength")
+        if strength not in _BINDING + _ADVISED_ONLY:
+            continue
+        unit = _FILE_SIZE_UNITS.get(fact.get("unit"))
+        value = fact.get("value")
+        if unit is None or not _number(value) or value <= 0:
+            continue
+        quote = str(fact.get("quote") or "")
+        if _NOT_A_FIGURE.search(quote) or _NOT_PER_FILE.search(quote):
+            continue
+        decimal, binary = value * unit[0], value * unit[1]
+        inclusive = fact["relation"] == "lte"
+        pass_max = math.floor(decimal) if inclusive else math.ceil(decimal) - 1
+        rank = (strength in _BINDING, binary, inclusive, strength == "required")
+        found.append((rank, fact, pass_max, math.floor(binary)))
+    if not found:
+        return None
+    _, fact, pass_max, over_above = max(found, key=lambda x: x[0])
+    # 数值相同的（「小于」与「不大于」之差只有 1 字节）是同一条要求，不另列一行
+    same = [f["id"] for _, f, _, high in found if f is not fact and high == over_above]
+    return {"fact_id": fact["id"], "same": same, "pass_max": pass_max, "over_above": over_above}
+
+
+#: 字体嵌入认得的两种取值：只说嵌入；嵌入与转曲二选一。别的写法（含只要求转曲、禁止转曲）不判。
+_FONT_EMBEDDING_VALUES = (["embedded"], ["embedded", "outlined"])
+
+
+def font_embedding_requirement(facts: list[dict]) -> dict | None:
+    """期刊对矢量文件字体嵌入的要求（ADR 0218 第 4 期 `font_embedding`）；没有可判的 = None。
+
+    只认 `font_embedding` 的 `in`、取值是 `_FONT_EMBEDDING_VALUES` 之一、无单位、无条件文字，条件至多
+    `image_representation=vector`。举例、通常、允许不判。只读结构化事实，不从引文里猜。
+    回 `{fact_id, same}`：有必须 / 未说明的就取它（其中只说嵌入的优先），`same` 是其余几条，调用方并成一行。
+    """
+    found: list[tuple[tuple, dict]] = []
+    for fact in facts:
+        if fact.get("subject") != "font_embedding" or fact.get("relation") != "in":
+            continue
+        if fact.get("origin") not in ("journal", "publisher") or fact.get("unit") is not None:
+            continue
+        if fact.get("condition_text") or fact.get("conditions") not in (
+            None,
+            {},
+            {"image_representation": "vector"},
+        ):
+            continue
+        strength, value = fact.get("strength"), fact.get("value")
+        if strength not in _BINDING + _ADVISED_ONLY:
+            continue
+        if value not in _FONT_EMBEDDING_VALUES:
+            continue
+        quote = str(fact.get("quote") or "")
+        if _NOT_A_FIGURE.search(quote) and not _ALSO_FIGURES.search(quote):
+            continue
+        rank = (strength in _BINDING, len(value) == 1, strength == "required")
+        found.append((rank, fact))
+    if not found:
+        return None
+    _, fact = max(found, key=lambda x: x[0])
+    return {"fact_id": fact["id"], "same": [f["id"] for _, f in found if f is not fact]}
 
 
 def _unconditional(fact: dict) -> bool:

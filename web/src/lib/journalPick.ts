@@ -157,6 +157,8 @@ function unitOf(path: string): string {
   if (/_pt$/.test(last)) return 'pt'
   if (/_in$/.test(last)) return 'in'
   if (/dpi/.test(last)) return 'dpi'
+  const size = /_(KB|MB|GB)$/.exec(last)
+  if (size) return size[1]
   return ''
 }
 
@@ -179,6 +181,12 @@ const QUOTED_QUALIFIERS = ['typical', 'recommended', 'range']
  */
 export function valueText(path: string, s: JournalFieldSource): string {
   if (s.unset) return jt('unset')
+  // 字体嵌入的取值是一组固定的词（ADR 0218 第 4 期），认不出的写法只说「有要求」
+  if (path === 'v2.font_embedding') {
+    const words = Array.isArray(s.value) ? s.value.join(' ') : ''
+    if (words === 'embedded') return jt('fontEmbed')
+    return jt(words === 'embedded outlined' ? 'fontEmbedOrOutline' : 'hasRequirement')
+  }
   // 只有原句、没有可标的数（色彩模式、字体名、1.5 栏这类）：值这一栏只说「有要求」，原话留给「出处」卡
   // 「建议」的单个数（如 v2 字号区间折出的「建议 9 pt」）：直接写数，语气由旁边的「建议」标签说（维护者 2026-12-16：
   // 有规定就别只写「有要求」）。「通常 / 约」（typical）与区间照旧只写「有要求」，原话在出处卡
@@ -216,6 +224,8 @@ function objectText(o: Record<string, unknown>, unit: string): string {
     if (Array.isArray(o.accepted) && o.accepted.length) parts.push(jt('formatsAccepted', { list: list(o.accepted) }))
     return parts.join('；')
   }
+  // 一段范围（v2 区间）：写成「300–600 dpi」
+  if (typeof o.lower === 'number' && typeof o.upper === 'number') return `${fmt(o.lower)}–${fmt(o.upper)}${unit ? ` ${unit}` : ''}`
   return Object.entries(o)
     .map(([k, x]) => `${k} ${list(x)}${unit && (typeof x === 'number' || (Array.isArray(x) && x.every((y) => typeof y === 'number'))) ? ` ${unit}` : ''}`)
     .join(' / ')
