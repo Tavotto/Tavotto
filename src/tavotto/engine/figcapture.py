@@ -5533,32 +5533,37 @@ def interpreter_dirs_within(root: str) -> tuple[str, ...]:
     return tuple(out)
 
 
+#: 副本备好那一刻原项目里每个文件的 `{相对路径: [大小, 修改时间]}`，放在副本目录旁边（ADR 0255）
+COPY_BASELINE_FILE = "baseline.json"
+
+
 class _CopiedProject:
     """在项目副本里跑时，把脚本**写死**的原项目路径的只读打开换到副本里的那一份（ADR 0255）。
 
     不换就有两份真相：脚本读到的是此刻的原文件，记录与留证的却是副本里那份，数据改了图也不知道要刷新。
-    脚本自己在原项目里写过、改名过、删过的文件不换——它要读的正是刚写的那份；起过子进程之后，与副本不一样的也不换。
+    只换**和备副本那一刻一样**的文件。之后变过的——脚本自己写的（C / Rust 库写的也算，它们不经过 Python）、
+    子进程写的、用户改的——照读原文件，并把它记成输入。判不准一律读原文件：读到的与记下的仍是同一份。
     """
 
     def __init__(self, original: str, copy: str) -> None:
-        self._original, self._copy = os.path.realpath(original), os.path.realpath(copy)
+        self.original, self._copy = os.path.realpath(original), os.path.realpath(copy)
+        self._baseline: dict | None = None
         self._changed: set[str] = set()
-        self._spawned = False
+        #: 读了原文件、而副本里另有一份的：`{副本里的路径}`。拿副本留的证据对它们不成立
+        self.bypassed: set[str] = set()
         self._busy = threading.local()
         sys.addaudithook(self._watch)
 
-    def _inside(self, file) -> str | None:
+    def inside(self, file) -> str | None:
         """原项目之内的真实路径；不是就 None。"""
         name = os.fspath(file) if isinstance(file, (str, os.PathLike)) else None
         if not isinstance(name, str) or not name:
             return None
         real = os.path.realpath(name)
-        return real if _within(real, self._original) else None
+        return real if _within(real, self.original) else None
 
     def _watch(self, event, args) -> None:
-        if event in ("subprocess.Popen", "os.system", "os.posix_spawn", "os.fork", "os.exec"):
-            self._spawned = True
-            return
+        """脚本经 Python 改过、删过的。比文件信息已经够用，这里补两种看不出的：删掉的、改完又把时间改回去的。"""
         if event == "open":
             flags = args[2] if len(args) > 2 and isinstance(args[2], int) else 0
             if not flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC):
@@ -5574,26 +5579,42 @@ class _CopiedProject:
             return
         self._busy.on = True
         try:
-            self._changed.update(p for p in map(self._inside, touched) if p)
+            self._changed.update(p for p in map(self.inside, touched) if p)
         except (OSError, ValueError):
             pass
         finally:
             self._busy.on = False
 
+    def _then(self, rel: str):
+        if self._baseline is None:
+            try:
+                with _IO_OPEN(
+                    os.path.join(os.path.dirname(self._copy), COPY_BASELINE_FILE), encoding="utf-8"
+                ) as fh:
+                    self._baseline = json.load(fh)
+            except (OSError, ValueError):
+                self._baseline = {}
+        return self._baseline.get(rel)
+
     def twin(self, file):
         """副本里对应的那一份；不该换的原样回。绝不抛。"""
         try:
-            real = self._inside(file)
-            if real is None or real in self._changed:
+            real = self.inside(file)
+            if real is None:
                 return file
-            copied = os.path.join(self._copy, os.path.relpath(real, self._original))
-            if not _fs_isfile(copied):
-                return file
-            if self._spawned:
-                now, then = _FS_STAT(real), _FS_STAT(copied)
-                if (now.st_size, now.st_mtime_ns) != (then.st_size, then.st_mtime_ns):
-                    return file
-            return copied
+            rel = os.path.relpath(real, self.original)
+            copied = os.path.join(self._copy, rel)
+            then = self._then(rel)
+            if real not in self._changed:
+                try:
+                    now = _FS_STAT(real)
+                except FileNotFoundError:
+                    return copied if _fs_isfile(copied) else file
+                if then == [now.st_size, now.st_mtime_ns]:
+                    return copied
+            if then is not None:
+                self.bypassed.add(copied)
+            return file
         except (OSError, ValueError):
             return file
 
@@ -5660,7 +5681,9 @@ class InputObserver:
                 return
             root = os.path.realpath(self.project_root)
             if not _within(real, root):
-                return
+                if self._copied is None or not _within(real, self._copied.original):
+                    return
+                root = self._copied.original  # 读的是原文件：按原项目的相对路径记
             if any(_within(real, d) for d in self._interpreter_dirs):
                 return
             if not os.path.isfile(real):
@@ -5819,6 +5842,11 @@ class InputObserver:
             self._uninstall()
             self._uninstall = None
 
+    @property
+    def bypassed_copies(self) -> frozenset[str]:
+        """脚本读了原文件、没读副本的那些（副本里的路径）。"""
+        return frozenset(self._copied.bypassed) if self._copied is not None else frozenset()
+
     @contextlib.contextmanager
     def paused(self):
         """这一段里的打开不记账：引擎自己读文件（不是脚本的输入）。可嵌套；只影响记账，open 照常。
@@ -5833,12 +5861,34 @@ class InputObserver:
     # ---- 报告 ----
     def report(self, *, local_modules: list[dict] | None = None) -> dict:
         """回执的 `inputs` 段：观察到的文件（相对路径 + 大小 + sha256）、本地模块、观察的完备性。"""
-        files = []
-        for real, rel in sorted(self._seen.items(), key=lambda kv: kv[1]):
+        files, listed = [], set()
+        if self._copied is not None:
+            # 写死项目路径 import 的模块从原项目加载，副本那一侧的清单里没有
+            known = {m["path"] for m in local_modules or ()}
+            local_modules = [
+                *(local_modules or ()),
+                *(
+                    m
+                    for m in observed_local_modules(
+                        self._copied.original,
+                        dict(sys.modules),
+                        exclude_dir=os.path.dirname(os.path.abspath(__file__)),
+                    )
+                    if m["path"] not in known
+                ),
+            ]
+        copy = os.path.realpath(self.project_root)
+        # 同一个文件两边都读过：记副本那份，它与此刻的原文件不同，图会被认出该刷新
+        for real, rel in sorted(
+            self._seen.items(), key=lambda kv: (kv[1], not _within(kv[0], copy))
+        ):
+            if rel in listed:
+                continue
             # 源码文件不是数据：脚本本身是 `source_revision`，import 到的模块在 `local_modules`——
             # 同一份事实不记两遍
             if rel.rsplit(".", 1)[-1].lower() in CODE_SUFFIXES:
                 continue
+            listed.add(rel)
             entry: dict = {"path": rel, "size": None, "sha256": None}
             try:
                 size = os.path.getsize(real)
@@ -7302,6 +7352,7 @@ def observed_external_modules(
 #: 文件系统。改指层（`install_input_remap`，装在回退之内）会让 stat / isfile 按用户规则作答——回退若经它问，
 #: 规则目标就冒充了「沙盒里已经有」，脚本旁边的原件被跳过（Codex #1821 P1）。顺序永远是 原路径 → 脚本目录 → 规则。
 _FS_STAT = os.stat
+_IO_OPEN = io.open
 
 
 def _fs_isfile(path) -> bool:

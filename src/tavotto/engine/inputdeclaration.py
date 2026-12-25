@@ -350,8 +350,17 @@ class Capture:
         else:
             self._execution_id = execution_id
 
-    def finish(self, source_sha256, *, archive_root=None):
+    def finish(self, source_sha256, *, archive_root=None, not_read=()):
+        """`not_read`：脚本实际读的不是这里留证的那一份（ADR 0255）。涉及批准过的输入就没有证据，不冒充。"""
         self._archive = None
+        read = [os.path.normcase(os.path.realpath(p)) for p in not_read]
+        files = {os.path.normcase(os.path.realpath(r["path"])) for r in self._candidate["files"]}
+        folders = [
+            os.path.normcase(os.path.realpath(r["path"])).rstrip(os.sep) + os.sep
+            for r in self._candidate["prefixes"]
+        ]
+        if any(p in files or any(p.startswith(f) for f in folders) for p in read):
+            self._invalid = True
         if (
             self._invalid
             or self._execution_id is None

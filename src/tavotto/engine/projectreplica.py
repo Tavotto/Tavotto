@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import stat
@@ -298,6 +299,18 @@ def _sweep_once() -> None:
         sweep()
 
 
+def _with_baseline(replica: Replica) -> Replica:
+    """写下备好这一刻原项目每个文件的样子：运行进程据此认出后来变过的（`figcapture._CopiedProject`）。写不成就全当变过，读原文件。"""
+    try:
+        (replica.root.parent / figcapture.COPY_BASELINE_FILE).write_text(
+            json.dumps({rel: list(seen) for rel, seen in replica.baseline.items()}),
+            encoding="utf-8",
+        )
+    except OSError:
+        pass
+    return replica
+
+
 def create(project: str | os.PathLike) -> Replica:
     """给一次运行建一份完整、独立的副本。建不成抛 `ReplicaUnavailable`，不留残缺目录。"""
     src = Path(os.path.realpath(project))
@@ -332,4 +345,4 @@ def create(project: str | os.PathLike) -> Replica:
     except OSError as exc:
         shutil.rmtree(longpath.long(holder), ignore_errors=True)
         raise ReplicaUnavailable(REASON_FAILED) from exc
-    return Replica(project=src, root=root, baseline=files, home=holder.parent)
+    return _with_baseline(Replica(project=src, root=root, baseline=files, home=holder.parent))
