@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import time
 
 import pytest
@@ -256,3 +257,49 @@ def test_change_times_are_read_from_a_directory_listing():
 
     raw = row("数据.csv", 77, 128) + row("b", 88, 0)
     assert winchangetime.parse(raw + b"\0" * 50) == {"数据.csv": 77, "b": 88}
+
+
+def test_a_run_waits_for_the_copy_being_prepared_instead_of_starting_another(project, monkeypatch):
+    monkeypatch.setenv(pr.ENV_SWITCH, "1")
+    go, made, real = threading.Event(), [], pr._create_full
+
+    def slow(*a):
+        go.wait(10)
+        made.append(1)
+        return real(*a)
+
+    monkeypatch.setattr(pr, "_create_full", slow)
+    worker = pr.prepare(project)
+    assert pr.prepare(project) is None  # 已在备
+    threading.Timer(0.2, go.set).start()
+    replica = pr.create(project)
+    worker.join(10)
+    assert made == [1] and (replica.root / "fig.py").exists()
+
+
+def test_a_failed_preparation_never_blocks_the_run(project, monkeypatch):
+    monkeypatch.setenv(pr.ENV_SWITCH, "1")
+    real = pr._create_full
+
+    def broken(*a):
+        raise RuntimeError("disk")
+
+    monkeypatch.setattr(pr, "_create_full", broken)
+    pr.prepare(project).join(10)
+    monkeypatch.setattr(pr, "_create_full", real)
+    assert pr.create(project).root.exists()
+
+
+def test_nothing_is_prepared_while_the_switch_is_off(project, monkeypatch):
+    monkeypatch.setenv(pr.ENV_SWITCH, "0")
+    assert pr.prepare(project) is None
+
+
+def test_closing_a_project_drops_only_its_idle_copy(project, tmp_path):
+    other = tmp_path / "other"
+    other.mkdir()
+    mine, theirs = pr.create(project), pr.create(other)
+    pr.release(mine)
+    pr.release(theirs)
+    pr.drop_idle(project)
+    assert not mine.root.exists() and theirs.root.exists()

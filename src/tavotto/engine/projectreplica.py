@@ -407,11 +407,44 @@ def _drop(replicas) -> None:
             pass  # 删不掉的留给下次启动的 `sweep`
 
 
-def drop_idle() -> None:
+def drop_idle(project: str | os.PathLike | None = None) -> None:
+    """删掉空闲副本；给了项目就只删它的（项目关掉了）。"""
+    src = None if project is None else Path(os.path.realpath(project))
     with _idle_lock:
-        olds = _idle[:]
-        _idle.clear()
+        olds = [r for r in _idle if src is None or r.project == src]
+        _idle[:] = [r for r in _idle if r not in olds]
     _drop(olds)
+
+
+#: 正在后台备的 `{项目: 备完的信号}`
+_preparing: dict[Path, threading.Event] = {}
+
+
+def prepare(project: str | os.PathLike, *, recover=None) -> threading.Thread | None:
+    """打开项目时在后台先备一份，第一次运行就不用等复制。已有空闲的、正在备的不重复备。绝不抛。"""
+    if not wanted():
+        return None
+    src = Path(os.path.realpath(project))
+    with _idle_lock:
+        if src in _preparing or any(r.project == src for r in _idle):
+            return None
+        ready = _preparing[src] = threading.Event()
+
+    def work() -> None:
+        try:
+            release(_create(src, recover))
+        except ReplicaUnavailable as exc:
+            LOG.info("没有提前备好项目副本: %s", exc.reason)
+        except Exception as exc:  # noqa: BLE001 — 后台准备失败只是没提前，运行时照常再备
+            LOG.warning("没有提前备好项目副本: %s", type(exc).__name__)
+        finally:
+            with _idle_lock:
+                _preparing.pop(src, None)
+            ready.set()
+
+    thread = threading.Thread(target=work, daemon=True, name="tavotto-project-copy")
+    thread.start()
+    return thread
 
 
 def release(replica: Replica) -> None:
@@ -429,6 +462,14 @@ def release(replica: Replica) -> None:
 def create(project: str | os.PathLike, *, recover=None) -> Replica:
     """给一次运行备一份完整、独占的副本；有同一项目的空闲副本就只补差异。备不成抛 `ReplicaUnavailable`，不留残缺目录。"""
     src = Path(os.path.realpath(project))
+    with _idle_lock:
+        ready = _preparing.get(src)
+    if ready is not None:
+        ready.wait()  # 它先开始的，等它总比另起一份抢磁盘快
+    return _create(src, recover)
+
+
+def _create(src: Path, recover) -> Replica:
     base = base_dir()
     if base.is_relative_to(src):
         raise ReplicaUnavailable(REASON_FAILED)  # 数据目录在项目里：会把副本复制进副本
