@@ -123,7 +123,7 @@ export interface ChartAxes {
   category_column?: string
   y_category_column?: string
   band_end_labels?: {
-    items: { series_end: string; text: string; visible: boolean }[]
+    items: { series_end: string; text: string; visible: boolean; ink_series?: string }[]
     fontsize: number; offset_em: [number, number]; color: string; bold: boolean; white_out: boolean
   }
   spatial_titles?: { axis: 'x' | 'y' | 'z'; sides: [number | 'front' | 'back', number | 'front' | 'back']; text: string; fontsize: number; rotation: number; visible: boolean; offset_em: [number, number]; tick_gap: number; orientation?: 'axis_plane' | 'screen'; tick_fontsize?: number; worksheet_label?: WorksheetCaptionPart; column?: string; header?: 'label' | 'unit' | 'comment' | 'parameter' }[]
@@ -271,7 +271,7 @@ export interface ChartImageSpec extends ChartColorScale {
   extent: [number, number, number, number]
   cell_gaps?: [number, number]
   contour_axes?: [number[], number[]]
-  cell_groups?: { x: (number | string)[] | string; y: (number | string)[] | string; gap_fraction: number; label_columns?: Partial<Record<'x' | 'y', string>>; triangle?: 'lower' | 'upper'; value_label_decimals?: number }
+  cell_groups?: { x: (number | string)[] | string; y: (number | string)[] | string; gap_fraction: number; label_columns?: Partial<Record<'x' | 'y', string>>; triangle?: 'lower' | 'upper'; value_label_decimals?: number; value_label_size?: number }
 }
 
 const rgb = new RegExp(`^${contract.RGB_PATTERN}$`)
@@ -559,6 +559,9 @@ export interface ChartModel {
   schema: string
   rev: number
   metric_compatible_fonts?: true
+  default_fontfamily?: string
+  long_minus?: boolean
+  tick_label_arms?: { outward: number; inward: number }
   axes: ChartAxes[]
   range_views?: { overview: string, span: number, detail: string, date_caption?: string, resize_label?: { id: string, text: string } }[]
   translated_range?: { parent: string; child: string; dimension: 'x' | 'y'; offset: number }
@@ -869,6 +872,13 @@ export function validateChartModel(model: unknown): ChartVerdict {
   if (major > contract.SUPPORTED_MAJOR) return reject('chart_model_unsupported')
   if (typeof m.rev !== 'number' || !Number.isInteger(m.rev) || m.rev < 1) return invalid()
   if ('metric_compatible_fonts' in m && m.metric_compatible_fonts !== true) return invalid()
+  if ('default_fontfamily' in m && (typeof m.default_fontfamily !== 'string' || !m.default_fontfamily)) return invalid()
+  if ('long_minus' in m && typeof m.long_minus !== 'boolean') return invalid()
+  if ('tick_label_arms' in m) {
+    const arms = m.tick_label_arms
+    if (!arms || typeof arms !== 'object' || Object.keys(arms).length !== 2
+      || !['outward', 'inward'].every((k) => Number.isFinite((arms as Record<string, unknown>)[k]) && ((arms as Record<string, number>)[k]) >= 0)) return invalid()
+  }
 
   const axes = m.axes
   if (!Array.isArray(axes) || axes.length === 0) return invalid()
@@ -2017,6 +2027,8 @@ export function validateChartModel(model: unknown): ChartVerdict {
         if ('triangle' in groups && ((groups.triangle !== 'lower' && groups.triangle !== 'upper') || height !== width)) return invalid()
         if ('value_label_decimals' in groups && (typeof groups.value_label_decimals !== 'number' || !Number.isInteger(groups.value_label_decimals) ||
           groups.value_label_decimals < 0 || groups.value_label_decimals > 15 || 'labels' in grid)) return invalid()
+        if ('value_label_size' in groups && (!('value_label_decimals' in groups) || !isFiniteNumber(groups.value_label_size) ||
+          groups.value_label_size <= 0 || groups.value_label_size > 512)) return invalid()
         for (const [axis, count] of [['x', width], ['y', height]] as const) {
           const group = groups[axis]
           const labels = hasColumn(group) ? columns[group] : group
@@ -3056,12 +3068,14 @@ export function validateChartModel(model: unknown): ChartVerdict {
     if (!group || !ax.depth_projection?.camera || !keysAllowed(group, contract.BAND_END_LABELS_KEYS)
         || !isFiniteNumber(group.fontsize) || group.fontsize <= 0 || group.fontsize > 512
         || !Array.isArray(group.offset_em) || group.offset_em.length !== 2 || group.offset_em.some(v => !isFiniteNumber(v) || Math.abs(v) > 328)
-        || !isRgb(group.color)
+        || !(group.color === 'auto' || isRgb(group.color))
         || typeof group.bold !== 'boolean' || typeof group.white_out !== 'boolean'
         || !Array.isArray(group.items) || !group.items.length || group.items.length > seriesById.size
         || group.items.some(t => {
           if (!keysAllowed(t, contract.BAND_END_LABEL_KEYS) || typeof t.text !== 'string' || typeof t.visible !== 'boolean') return true
           const source = seriesById.get(t.series_end)
+          if ((group.color === 'auto') !== (t.ink_series !== undefined)) return true
+          if (t.ink_series !== undefined && seriesById.get(t.ink_series)?.kind !== 'line') return true
           return !source?.to_axis_floor || source.axes !== ax.id
         })
         || new Set(group.items.map(t => t.series_end)).size !== group.items.length) return invalid()
