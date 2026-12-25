@@ -1399,7 +1399,7 @@ function checkPanelAxes(panel: PreflightPanelSpec, profile: PublicationProfile, 
       }
     }
 
-    if (role === 'ticklabel') {
+    if (role === 'ticklabel' && isDrawn(el, hidden)) {
       const prefix = gid.slice(0, gid.lastIndexOf('_'))
       tickLabels.set(prefix, (tickLabels.get(prefix) ?? 0) + 1)
     }
@@ -1432,7 +1432,7 @@ function checkPanelAxes(panel: PreflightPanelSpec, profile: PublicationProfile, 
       }
     }
 
-    if (role === 'axis_label' && labelRe) {
+    if (role === 'axis_label' && labelRe && isDrawn(el, hidden)) {
       const text = field(el, 'text')
       if (typeof text === 'string' && text.trim() && !labelRe.test(text.trim())) {
         sink.add(
