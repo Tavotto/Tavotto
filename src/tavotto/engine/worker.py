@@ -888,19 +888,8 @@ def _intercepted_savefig(self, fname, args, kwargs):
     )  # 存盘这一刻的 font.<通用族>（#2396）；之后在 instrument 前钉进 Text
     to_path = figcapture.savefig_targets_path(fname)
     in_replica = to_path and _saves_into_replica(self, fname, kwargs)
-    if to_path and not in_replica and BLOCKED_OPS is not None:
-        # 拦截不落盘：脚本若随后读这个路径（`Image.open('stage.png')`），读到的不是它刚存的（P01a，EX02）
-        try:
-            from matplotlib.backend_bases import FigureCanvasBase  # noqa: PLC0415
-
-            supported = {str(k).lower() for k in FigureCanvasBase.filetypes}
-        except Exception:  # noqa: BLE001
-            supported = None
-        BLOCKED_OPS.blocked_savefig(
-            figcapture.savefig_effective_names(fname, kwargs, getattr(self, "canvas", None)),
-            kwargs.get("format"),
-            supported,
-        )
+    if to_path and not in_replica:
+        _note_unsaved(self, fname, kwargs)
     stem = _SAVE_AS or figcapture.savefig_stem(fname)  # 不是路径时 savefig_stem 是空串
     if SESSION is not None:
         call = figcapture.savefig_call(fname, kwargs) if stem else None
@@ -930,7 +919,16 @@ def _intercepted_savefig(self, fname, args, kwargs):
     if in_replica:
         if _defer_save(self, fname, args, kwargs):
             return None
-        return _save_for_real(self, fname, args, kwargs)
+        try:
+            return _save_for_real(self, fname, args, kwargs)
+        except Exception as exc:  # noqa: BLE001
+            # 真存才会遇到的错（文件夹不存在、新版 matplotlib 删掉的参数、不支持的格式）。脚本自己接着的，照样给它，它好换个存法；
+            # 没接的不让它因此失败：不用副本时存图只登记、照样出图。它若回头读这个文件，照旧由账本判定
+            if _script_catches():
+                raise
+            print(f"[replica] savefig 没有存成: {type(exc).__name__}: {exc}", file=sys.stderr)
+            _note_unsaved(self, fname, kwargs)
+            return None
     if to_path:
         _save_into_overlay(self, fname, args, kwargs)
     if not to_path:
@@ -951,6 +949,44 @@ def _intercepted_savefig(self, fname, args, kwargs):
             _PDF_PAGES.note(fname, self)
         return result
     return None
+
+
+def _script_catches() -> bool:
+    """此刻的调用是不是在用户代码的 `try … except` 里（脚本或它载入的本地模块，逐层往外看）。"""
+    frame = sys._getframe(1)
+    while frame is not None:
+        file, line = frame.f_code.co_filename, frame.f_lineno
+        if file == SCRIPT_SOURCE or figcapture.is_user_source(file):
+            try:
+                tree = ast.parse(Path(file).read_bytes())
+            except (OSError, SyntaxError, ValueError):
+                return True  # 看不出来：照原样抛
+            for node in ast.walk(tree):
+                if (
+                    isinstance(node, (ast.Try, getattr(ast, "TryStar", ast.Try)))
+                    and node.handlers
+                    and node.body[0].lineno <= line <= node.body[-1].end_lineno
+                ):
+                    return True
+        frame = frame.f_back
+    return False
+
+
+def _note_unsaved(fig, fname, kwargs) -> None:
+    """这次存图没有落盘：脚本若随后读这个路径（`Image.open('stage.png')`），读到的不是它刚存的（P01a，EX02）。"""
+    if BLOCKED_OPS is None:
+        return
+    try:
+        from matplotlib.backend_bases import FigureCanvasBase  # noqa: PLC0415
+
+        supported = {str(k).lower() for k in FigureCanvasBase.filetypes}
+    except Exception:  # noqa: BLE001
+        supported = None
+    BLOCKED_OPS.blocked_savefig(
+        figcapture.savefig_effective_names(fname, kwargs, getattr(fig, "canvas", None)),
+        kwargs.get("format"),
+        supported,
+    )
 
 
 #: 在项目副本里跑时副本的根（ADR 0255）；None = 直接在项目上跑
@@ -981,7 +1017,7 @@ def _defer_save(fig, fname, args, kwargs) -> bool:
     if held is None or args or not isinstance(fname, (str, os.PathLike)):
         return False
     if not all(k in _SAFE_KWARGS and _SAFE_KWARGS[k](v) for k, v in kwargs.items()):
-        return False  # 参数写错的，脚本要当场收到那个错
+        return False  # 参数写错的存不成：当场就要登记
     if matplotlib.rcParams["text.usetex"]:
         return False  # 要跑外部 LaTeX，成不成说不准
     if _user_sources_mention_lxml():
@@ -993,7 +1029,7 @@ def _defer_save(fig, fname, args, kwargs) -> bool:
     if not _PKG.deferredsave.allows(target, held["blob"]) or _runs_user_code(fig):
         return False  # 要当场存的不试画：画两遍，用户的回调也会跑两遍
     if not _draws(fig, kwargs):
-        return False  # 画不出来：当场存一遍，让脚本自己收到那个错
+        return False  # 画不出来：当场存一遍，存不成就登记
     params = dict(dict.items(matplotlib.rcParams))
 
     def render() -> None:
@@ -1114,7 +1150,7 @@ _DEFERRABLE = frozenset({"png", "pdf", "svg", "svgz", "eps", "ps", "jpg", "jpeg"
 
 
 def _save_for_real(fig, fname, args, kwargs):
-    """照原样存盘；失败照原样抛给脚本。渲染自己的置脏不算「脚本存后又改」（`mark_saved`）。
+    """照原样存盘；失败照原样抛给调用方。渲染自己的置脏不算「脚本存后又改」（`mark_saved`）。
 
     自动布局在存盘时算出的位置存完即还原：编辑基础与不用副本时一样是没画过的图，否则导出会多排一遍（实测偏 0.1 mm）。"""
     _PKG.deferredsave.flush(force=True)  # 先补齐前面推迟的：可能是同一个文件

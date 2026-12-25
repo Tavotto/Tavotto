@@ -936,3 +936,60 @@ def test_a_module_imported_from_a_hard_coded_folder_is_tracked(project, tmp_path
         assert "libs/myhelp.py" in _find_inputs(w.ensure_built())
     finally:
         w.shutdown()
+
+
+@needs_worker
+@pytest.mark.parametrize(
+    "call",
+    [
+        "'out/fig.png'",
+        "os.path.join(HERE, 'out', 'fig.png')",
+        "'fig.png', quality=95",
+        "'fig.emf'",
+    ],
+)
+def test_a_save_that_cannot_succeed_still_opens_the_figure(project, tmp_path, call):
+    """文件夹不存在、新版 matplotlib 删掉的参数、不支持的格式：不用副本时图照样能打开，用了副本也得一样。"""
+    (project / "fig.py").write_text(
+        "import os\nimport matplotlib.pyplot as plt\nHERE = os.path.dirname(os.path.abspath(__file__))\n"
+        f"fig, ax = plt.subplots()\nfig.savefig({call})\nplt.close('all')\n",
+        encoding="utf-8",
+    )
+    w = _worker(project, tmp_path, "m")
+    try:
+        assert "fig" in w.ensure_built()["stems"]
+        assert not (project / "out").exists()
+    finally:
+        w.shutdown()
+
+
+@needs_worker
+def test_a_script_that_handles_the_failed_save_gets_the_error(project, tmp_path):
+    (project / "fig.py").write_text(
+        "import matplotlib.pyplot as plt\nfig, ax = plt.subplots()\n"
+        "def save(name):\n    fig.savefig(name)\n"
+        "try:\n    save('fig.emf')\nexcept ValueError:\n    save('other.png')\n    open('other.png', 'rb').read()\n"
+        "else:\n    raise AssertionError\n",
+        encoding="utf-8",
+    )
+    w = _worker(project, tmp_path, "h")
+    try:
+        assert "other" in w.ensure_built()["stems"]
+    finally:
+        w.shutdown()
+
+
+@needs_worker
+def test_reading_back_a_save_that_failed_is_still_reported_as_blocked(project, tmp_path):
+    (project / "fig.py").write_text(
+        "import matplotlib.pyplot as plt\nfig, ax = plt.subplots()\n"
+        "fig.savefig('fig.png', quality=95)\nopen('fig.png', 'rb').read()\n",
+        encoding="utf-8",
+    )
+    w = _worker(project, tmp_path, "b")
+    try:
+        with pytest.raises(pool.WorkerError) as err:
+            w.ensure_built()
+        assert err.value.code == "safe_file_operation_blocked"
+    finally:
+        w.shutdown()
