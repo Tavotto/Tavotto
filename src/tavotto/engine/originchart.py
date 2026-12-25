@@ -7224,7 +7224,8 @@ def _read_layer(
             and spacing.get("handletextpad") == spacing.get("borderpad") == 0
         ):
             spacing["handletextpad"] = originlegend.SPACE_EM
-            layout["legend"] = replace(layout["legend"], stale_rect=True)
+            if layout is not None:
+                layout["legend"] = replace(layout["legend"], stale_rect=True)
         patch("axes_0.legend", "fontsize", size)
         for prop, value in spacing.items():
             patch("axes_0.legend", prop, value)
@@ -7942,7 +7943,7 @@ def legend_layout_upgrade(archived, displayed, defaults, *, metric_owners=(), sa
         for e in defaults
         if ".legend.texts_" in e["gid"] and e["prop"] == "text" and (e["gid"], "text") not in old
     )
-    dimensions = {"handlelength", "handletextpad", "labelspacing", "loc_frac"}
+    dimensions = {"handlelength", "handletextpad", "labelspacing", "borderpad", "loc_frac"}
     sample_style = {
         "fontsize",
         "frameon",
