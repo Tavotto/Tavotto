@@ -10,8 +10,7 @@ pytest.importorskip("matplotlib")
 
 from support.origin_http import post_origin_copy
 from tavotto.engine import chartprofile, originchart, svgchart
-from test_chart_native_api import _render
-from test_chart_native_api import project as _native_project
+from test_chart_native_api import _render, project as _native_project
 
 SOURCE = Path(__file__).parent / "fixtures/origin/originlab/RadialBub.opju"
 ENGINE = dict(tavotto="test", matplotlib="test", numpy="test")
