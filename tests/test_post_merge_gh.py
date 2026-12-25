@@ -258,3 +258,19 @@ def test_cancelled_native_run_with_a_failed_step_is_not_green():
     api.add(1, "g", "success")
     GH.judge(api, MANIFEST, NOW)
     assert api.kind("g") == "retry" and api.reruns == [901]
+
+
+def test_attempt_jobs_pages_below_the_size_github_answers_with_502():
+    """一轮一百多个 job：每页 100 条 GitHub 稳定回 502（2026-12-24），得用更小的页取全。"""
+    jobs = [{"id": i} for i in range(106)]
+    asked = []
+
+    class Paged:
+        def get(self, path, per_page, page, **query):
+            if per_page > 50:
+                raise RuntimeError("HTTP Error 502: Bad Gateway")
+            asked.append(page)
+            return {"total_count": 106, "jobs": jobs[(page - 1) * per_page : page * per_page]}
+
+    assert GH.attempt_jobs(Paged(), 1, 2) == (jobs, True)
+    assert asked == [1, 2, 3]
