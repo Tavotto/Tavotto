@@ -2352,7 +2352,7 @@ def _scaffold_fragment(
                 ax.tick_params(axis=dim, which="minor", direction=marks["direction"])
         if angular := ax_cfg.get("inner_angular_axis"):
             ax.spines["bottom"].set_linewidth(angular["linewidth"] / render_scale)
-        if "rim_color" in ax_cfg.get("polar", {}):
+        if "sector_column" in ax_cfg.get("polar", {}):
             ax.spines["polar"].set_linewidth(
                 ax_cfg["tick_marks"]["x_major"]["width"] / render_scale
             )

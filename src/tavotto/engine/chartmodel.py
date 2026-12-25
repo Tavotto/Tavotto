@@ -3259,11 +3259,6 @@ def _validate_polar_axis(ax):
             raise ChartModelError("chart_model_invalid", "invalid categorical polar scale")
         for key in ("angular_category", "radial_category"):
             _str(spec.get(key), key)
-        if "rim_color" in spec and (
-            not _is_rgb(_str(spec["rim_color"], "polar rim colour"))
-            or "width" not in ax.get("tick_marks", {}).get("x_major", {})
-        ):
-            raise ChartModelError("chart_model_invalid", "invalid categorical rim stroke")
     elif radar:
         _keys(spec, chartfields.RADAR_KEYS, "axes.polar")
         if "rulers" in spec:

@@ -2757,11 +2757,6 @@ def _read_layer(
     axis_text_scale = matrix_coordinates.get(
         "layer_scale", column_text_scale if column_text_scale != 1 else axis_scale
     )
-    if radial_bubbles:
-        # Origin draws the whole angular axis at the layer's own scale.
-        if not math.isfinite(native_scale) or not 0 < native_scale <= 100:
-            raise OriginFormatError("Invalid categorical polar layer scale")
-        axis_text_scale = native_scale
     radar_rulers = radar and reader.native_angular_rim
     formats = (
         {}
@@ -2784,7 +2779,7 @@ def _read_layer(
             right_y=right_y,
             mirrored=mirrored if reader.native_far_axes and not polar else None,
             polar=polar,
-            layer_scale=native_scale if radial_bubbles else axis_scale,
+            layer_scale=axis_scale,
             text_scale=axis_text_scale,
             stored_frames=depth_frames[0] + depth_frames[1] if depth_frames else None,
         )
@@ -3084,25 +3079,6 @@ def _read_layer(
                     }
                     remember(gid, "length", (pen_start, pen_end), 74, "tenth_points")
             elif radial_bubbles:
-                if dim == "x":
-                    near, far = (originmarks.read_frame(raw, axis_frames[i]) for i in (3, 5))
-                    placement = originmarks.read(near, far)
-                    if not placement or near[38] or not far[38]:
-                        raise OriginFormatError("Unresolved categorical polar rim")
-                    marks, length = placement
-                    _, pen_start, pen_end = axis_frames[5]
-                    ax["polar"]["rim_color"] = opju.color(
-                        opju.sparse(raw[pen_start:pen_end], 0, 366), 362
-                    )
-                    width = origintext.page_points(opju.uint16(far, 21) / 500, native_scale)
-                    ax["tick_marks"] = {
-                        "x_" + level: dict(
-                            **marks[level],
-                            length=origintext.page_points(length / divisor, native_scale),
-                            width=width,
-                        )
-                        for level, divisor in (("major", 1), ("minor", 2))
-                    }
                 expected = (
                     (10, -1234.7, (False, True)) if dim == "x" else (10, -1234.5, (False, False))
                 )
@@ -3116,10 +3092,7 @@ def _read_layer(
                 expected = (*expected[:2], sides)
             if (label_type, rotation, sides) != expected:
                 raise OriginFormatError("Unsupported polar label format")
-            size = point_size(font)
-            if radial_bubbles:
-                size = origintext.page_points(size, axis_text_scale)
-            patch(gid, "fontsize", size)
+            patch(gid, "fontsize", point_size(font))
             for prop, value in face.items():
                 patch(gid, prop, value)
             if family := display_family(family, bottom_axis=radar_rulers):
@@ -7320,17 +7293,6 @@ def _read_layer(
                 spacing.update(origintext.LEGEND_FRAME_DEFAULTS)
             for prop in ("frameon", "facecolor", "edgecolor", "frame_linewidth"):
                 remember("axes_0.legend", prop, payload, None, "legend_frame")
-        brush = _title_style(raw, legend_payload)
-        # A pen and brush that both paint nothing leave no box, whatever the
-        # cached frame flag says.
-        no_ink = b"\xfc\xff\xff\xff"
-        if (
-            not font_scaled
-            and len(brush) >= 46
-            and brush[26:30] == no_ink
-            and (brush[42:46] == no_ink or not opju.uint16(brush, 40))
-        ):
-            frame_on = False
         patch("axes_0.legend", "frameon", frame_on)
         if image_key:
             brush = _title_style(raw, legend_payload)
