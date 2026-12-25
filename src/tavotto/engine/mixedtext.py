@@ -219,6 +219,14 @@ def _measure_with(original):
 
 def _draw_with(original):
     def draw_text(self, gc, x, y, s, prop, angle, ismath=False, mtext=None):
+        fit = getattr(mtext, "_tavotto_runs", None)  # 配方图的公式：空格按来源的总宽伸缩
+        placed = fit(self, s) if fit is not None else None
+        if placed:
+            theta = math.radians(angle or 0.0)
+            dx, dy = math.cos(theta), math.sin(theta) * (-1 if self.flipy() else 1)
+            for text, is_math, at in placed:
+                self.draw_text(gc, x + at * dx, y + at * dy, text, prop, angle, is_math, None)
+            return None
         segs = plan(s, prop, ismath)
         if segs is None:
             return original(self, gc, x, y, s, prop, angle, ismath, mtext)
@@ -288,3 +296,196 @@ def install() -> None:
         backend_svg.RendererSVG,
     ):
         _patch(cls, "draw_text", _draw_with)
+
+
+# —— 一段文字里逐行 / 逐段换样式（Origin 的行内格式，ADR 0252） ——————————————
+
+_RUN_KEYS = frozenset({"text", "weight", "style", "family", "color", "scale", "underline"})
+#: 下划线的中线在基线下方、线宽，均按字号的倍数（对着 Origin 2027 的导出量得）。
+_UNDERLINE_DROP, _UNDERLINE_WIDTH = 0.14, 0.06
+
+
+def set_runs(artist, lines, *, plain: str, color: str, follow: bool, pitch=None) -> None:
+    """让这一个 Text 按段换样式来画；`get_text()` 仍是整段可编辑的原文。
+
+    `lines` 逐行给出 `[{text, weight?, style?, family?, color?, scale?, underline?}, …]`。
+    文字还是 `plain` 时逐段照画；改过字而行数不变时，`follow` 为真就让第 i 行沿用原第 i 行
+    的样式（写回也这样），其余情况退回整段一种样式。`color` 是建图时的整段颜色：用户改过
+    整体颜色后，各段不再保留自己的颜色。`pitch` 给出相邻两行基线的距离（按整段字号的倍数），
+    缺省按 matplotlib 的行距。只挂在这一个实例上，不改 matplotlib。
+    """
+    from matplotlib.colors import to_rgba
+
+    if any(set(run) - _RUN_KEYS for line in lines for run in line):
+        raise ValueError("unknown text run style")
+    base = to_rgba(color)
+    original_layout, original_draw = artist._get_layout, artist.draw  # noqa: SLF001
+
+    def current():
+        text = artist.get_text()
+        if text == plain:
+            return lines
+        rows = text.split("\n")
+        if not follow or len(rows) != len(lines) or any(len(line) > 1 for line in lines):
+            return None
+        return [[{**line[0], "text": row}] if line else [] for line, row in zip(lines, rows)]
+
+    def layout(renderer):
+        runs = current()
+        if runs is None:
+            return original_layout(renderer)
+        bbox, info, corner, _ = _run_layout(artist, renderer, runs, pitch)
+        return bbox, info, corner
+
+    def draw(renderer):
+        runs = current()
+        if runs is None or not artist.get_visible() or not artist.get_text():
+            return original_draw(renderer)
+        _draw_runs(artist, renderer, runs, base, pitch)
+
+    artist._get_layout = layout  # noqa: SLF001
+    artist.draw = draw
+
+
+def _run_prop(artist, run):
+    prop = artist.get_fontproperties().copy()
+    for key, setter in (("weight", "set_weight"), ("style", "set_style"), ("family", "set_family")):
+        if key in run:
+            getattr(prop, setter)(run[key])
+    if "scale" in run:
+        prop.set_size(prop.get_size_in_points() * run["scale"])
+    return prop
+
+
+def _line_metrics(artist, renderer, prop):
+    """(基线以上, 基线以下)：问 matplotlib 本身，同一版本下与普通多行文字一致。"""
+    from matplotlib.text import Text
+
+    probe = Text(0, 0, "x\nx", fontproperties=prop, va="baseline", ha="left")
+    probe.set_figure(artist.get_figure(root=False))
+    probe.set_linespacing(artist._linespacing)  # noqa: SLF001
+    bbox, info, _ = probe._get_layout(renderer)  # noqa: SLF001
+    return bbox.ymax - info[0][2][1], -bbox.ymin
+
+
+def _run_layout(artist, renderer, lines, pitch=None):
+    """与 `Text._get_layout` 同一套对齐规则，只是每一行由若干段接成。"""
+    from matplotlib.transforms import Bbox
+
+    dpi = artist.get_figure(root=True).dpi
+    rows, y = [], 0.0
+    for line in lines:
+        pieces, width, above, below = [], 0.0, 0.0, 0.0
+        for run in line or [{"text": ""}]:
+            prop = _run_prop(artist, run)
+            clean, ismath = artist._preprocess_math(run["text"])  # noqa: SLF001
+            advance = renderer.get_text_width_height_descent(clean, prop, ismath)[0] if clean else 0
+            a, d = _line_metrics(artist, renderer, prop)
+            pieces.append((clean, ismath, prop, run, width, advance))
+            width, above, below = width + advance, max(above, a), max(below, d)
+        if pitch and rows and len(pitch) == len(lines) - 1:
+            step = pitch[len(rows) - 1] * artist.get_fontsize() * dpi / 72
+            y = rows[-1][2] - step + above
+        baseline = above - y
+        y -= above
+        rows.append(("".join(p[3]["text"] for p in pieces), (width, above, below), y, pieces))
+        y -= below
+    width = max(row[1][0] for row in rows)
+    descent = rows[-1][1][2]
+    ymin, ymax = rows[-1][2] - descent, 0.0
+    align = artist._get_multialignment()  # noqa: SLF001
+    share = {"left": 0.0, "center": 0.5, "right": 1.0}[align]
+    offsets = [((width - row[1][0]) * share, row[2]) for row in rows]
+    angle = artist.get_rotation()
+    cos, sin = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+
+    def rotate(x, y):
+        return cos * x - sin * y, sin * x + cos * y
+
+    flat = [(0, ymin), (0, ymax), (width, ymax), (width, ymin)]
+    turned = [rotate(*p) for p in flat]
+    left, right = min(p[0] for p in turned), max(p[0] for p in turned)
+    low, high = min(p[1] for p in turned), max(p[1] for p in turned)
+    ha, va = artist.get_horizontalalignment(), artist.get_verticalalignment()
+    mode = artist.get_rotation_mode()
+    if mode != "anchor":
+        if mode == "xtick":
+            ha = artist._ha_for_angle(angle)  # noqa: SLF001
+        elif mode == "ytick":
+            va = artist._va_for_angle(angle)  # noqa: SLF001
+        ox = {"left": left, "right": right, "center": (left + right) / 2}[ha]
+        oy = {
+            "bottom": low,
+            "top": high,
+            "center": (low + high) / 2,
+            "baseline": low + descent,
+            "center_baseline": low + (high - low) - baseline / 2,
+        }[va]
+    else:
+        ox = {"left": 0, "right": width, "center": width / 2}[ha]
+        oy = {
+            "bottom": ymin,
+            "top": ymax,
+            "center": (ymin + ymax) / 2,
+            "baseline": ymax - baseline,
+            "center_baseline": ymax - baseline / 2,
+        }[va]
+        ox, oy = rotate(ox, oy)
+
+    def place(x, y):
+        rx, ry = rotate(x, y)
+        return rx - ox, ry - oy
+
+    bbox = Bbox.from_bounds(left - ox, low - oy, right - left, high - low)
+    info = [(row[0], row[1], place(*at)) for row, at in zip(rows, offsets, strict=True)]
+    segments = []
+    for row, (x, y) in zip(rows, offsets, strict=True):
+        for clean, ismath, prop, run, start, advance in row[3]:
+            line = None
+            if run.get("underline") and advance:
+                size = prop.get_size_in_points() * dpi / 72
+                under = y - _UNDERLINE_DROP * size
+                line = (place(x + start, under), place(x + start + advance, under))
+            segments.append((clean, ismath, prop, run, place(x + start, y), line))
+    return bbox, info, (place(*flat[0]), (width, ymax - ymin)), segments
+
+
+def _draw_runs(artist, renderer, lines, base, pitch) -> None:
+    from matplotlib.colors import to_rgba
+    from matplotlib.path import Path
+    from matplotlib.transforms import IdentityTransform
+
+    artist._renderer = renderer  # noqa: SLF001
+    renderer.open_group("text", artist.get_gid())
+    segments = _run_layout(artist, renderer, lines, pitch)[3]
+    anchor = artist.get_transform().transform(artist.get_unitless_position())
+    if artist.get_bbox_patch():
+        artist.update_bbox_position_size(renderer)
+        artist.get_bbox_patch().draw(renderer)
+    height = renderer.get_canvas_width_height()[1]
+
+    def device(point):
+        x, y = anchor[0] + point[0], anchor[1] + point[1]
+        return x, height - y if renderer.flipy() else y
+
+    own = to_rgba(artist.get_color()) == base
+    for clean, ismath, prop, run, at, under in segments:
+        gc = renderer.new_gc()
+        artist._set_gc_clip(gc)  # noqa: SLF001
+        gc.set_alpha(artist.get_alpha())
+        gc.set_url(artist.get_url())
+        ink = to_rgba(run["color"] if own and "color" in run else artist.get_color())
+        gc.set_foreground(ink, isRGBA=True)
+        if clean.strip():
+            renderer.draw_text(
+                gc, *device(at), clean, prop, artist.get_rotation(), ismath=ismath, mtext=None
+            )
+        if under:
+            # 路径走画布坐标（y 向上），翻转由后端自己做
+            size = prop.get_size_in_points()
+            gc.set_linewidth(renderer.points_to_pixels(size * _UNDERLINE_WIDTH))
+            points = [(anchor[0] + p[0], anchor[1] + p[1]) for p in under]
+            renderer.draw_path(gc, Path(points), IdentityTransform())
+        gc.restore()
+    renderer.close_group("text")
+    artist.stale = False

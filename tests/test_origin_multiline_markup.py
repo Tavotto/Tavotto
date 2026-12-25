@@ -1,5 +1,6 @@
 """Origin 2027 ends an inline run with its line: styled multiline labels repeat it per line."""
 
+import re
 from pathlib import Path
 
 import pytest
@@ -8,7 +9,6 @@ from support.origin_http import post_origin_copy, read_origin_copy
 from tavotto.engine import originchart, origintext, originwrite
 from tavotto.engine.opju import OriginFormatError
 from test_chart_native_api import _render, project as _native_project
-from test_origin_sunburst import _open
 
 project = _native_project
 PIE = Path(__file__).parent / "fixtures/origin/originlab/PieCat.opju"
@@ -103,42 +103,108 @@ def test_new_wording_keeps_a_font_set_on_the_whole_caption(newline):
     assert expected in record
 
 
-@pytest.mark.parametrize(
-    ("page", "prop", "value"),
-    [("Italic", "style", "italic"), ("Bold", "weight", "bold"), ("Color", "color", "#00ff00")],
-)
-def test_runs_that_origin_applied_to_both_lines_are_read_from_its_own_file(
-    project, page, prop, value
-):
-    client = project[0]
-    data = (PIE.parents[1] / "markup/multiline-markup.opju").read_bytes()
-    opened = _open(client, data, "multiline.opju", page)
-    notes = {}
-    for element in _render(client, opened[1]["chart"], opened[1]["overrides"], file=opened[0])[
-        "manifest"
-    ]["elements"]:
-        values = {f["prop"]: f["value"] for f in element.get("editable", [])}
-        if "alpha" in str(values.get("text")):
-            notes[values["text"].replace("\r", "")] = values[prop]
-    # Origin drew the second line of the other label plain, with a stray parenthesis.
-    assert notes.pop("alpha\nbeta") == value
-    assert [(text.endswith("beta)"), styled != value) for text, styled in notes.items()] == [
-        (True, True)
-    ]
+MARKUP = Path(__file__).parent / "fixtures/origin/markup/multiline-markup.opju"
+
+
+def _note(client, page, text="alpha\nbeta)"):
+    response = client.post(
+        f"/api/assets/import?name=markup.opju&page={page}", data=MARKUP.read_bytes()
+    )
+    assert response.status_code == 201, response.get_json()
+    imported = response.get_json()["imported_chart"]
+    items = imported["chart"]["model"]["texts"]
+    gid = next(
+        e["gid"] for e in imported["overrides"] if e["prop"] == "text" and e["value"] == text
+    )
+    return response.get_json()["id"], imported, gid, items[int(gid.rpartition("_")[2])]
 
 
 @pytest.mark.parametrize(
-    ("native", "shown"),
+    ("page", "run"),
     [
-        ("\\i(alpha)\r\nbeta)", "alpha\nbeta)"),
-        ("\\b(\\i(alpha))\r\nbeta))", "alpha\nbeta))"),
-        ("\\f:Courier New(alpha)\r\nbeta)", "alpha\nbeta)"),
-        ("\\u(alpha)\r\nbeta)", "alpha\nbeta)"),
-        ("\\i(1) first)", "1 first)"),
+        ("Italic", {"style": "italic"}),
+        ("Bold", {"weight": "bold"}),
+        ("Color", {"color": "#00FF00"}),
+        ("Size", {"scale": 1.5}),
+        ("Font", {"family": "Courier New"}),
+        ("Nest", {"weight": "bold", "style": "italic"}),
     ],
 )
-def test_a_line_printed_as_it_stands_leaves_no_commands_on_screen(native, shown):
-    preview = origintext.inline_caption(native, 0)
-    assert preview.text == shown
-    # One label carries one style; a difference inside it is not drawn.
-    assert preview.style == {} and preview.percentages == ()
+def test_the_styled_first_line_is_drawn_in_its_own_style(project, page, run):
+    text = "alpha\nbeta))" if page == "Nest" else "alpha\nbeta)"
+    *_, item = _note(project[0], page, text)
+    assert item["runs"]["lines"] == [[{"text": "alpha", **run}], [{"text": text[6:]}]]
+
+
+@pytest.mark.parametrize("page", "Italic Bold Color Size Font Nest Under Paren".split())
+def test_no_page_reports_formatting_that_was_left_out(page):
+    _, _, _, diagnostics = originchart.import_page(
+        MARKUP.read_bytes(), {"tavotto": "t", "matplotlib": "t", "numpy": "t"}, page=page
+    )
+    assert "text_appearance" not in diagnostics
+
+
+def test_a_new_size_on_a_mixed_note_reopens_as_it_was_drawn(project):
+    client = project[0]
+    file, opened, gid, _ = _note(client, "Size")
+    patches = [e for e in opened["overrides"] if (e["gid"], e["prop"]) != (gid, "fontsize")]
+    patches.append({"gid": gid, "prop": "fontsize", "value": 40})
+    hot = _render(client, opened["chart"], patches, file=file)
+    saved = post_origin_copy(
+        client, file, opened, chart=opened["chart"], patches=patches, render=hot
+    )
+    assert saved.status_code == 201, saved.get_json()
+    again = client.post(
+        "/api/assets/import?name=again.opju&page=Size", data=read_origin_copy(saved.get_json())
+    ).get_json()
+    cold = _render(
+        client,
+        again["imported_chart"]["chart"],
+        again["imported_chart"]["overrides"],
+        file=again["id"],
+    )
+    # The source identifiers name the file, which the copy changed.
+    assert re.sub(r"tvsrc_\w+", "", hot["svg"]) == re.sub(r"tvsrc_\w+", "", cold["svg"])
+
+
+@pytest.mark.parametrize(("text", "italic"), [("gamma\ndelta)", True), ("gamma", False)])
+def test_new_words_keep_the_line_styles_only_while_the_lines_match(project, text, italic):
+    client = project[0]
+    file, opened, gid, _ = _note(client, "Italic")
+    patches = [e for e in opened["overrides"] if (e["gid"], e["prop"]) != (gid, "text")]
+    patches.append({"gid": gid, "prop": "text", "value": text})
+    svg = _render(client, opened["chart"], patches, file=file)["svg"]
+    element = re.search(r"<text [^>]*>gamma</text>", svg)[0]
+    assert ("italic" in element) is italic
+
+
+def test_a_new_weight_on_a_mixed_note_is_refused_at_save(project):
+    client = project[0]
+    file, opened, gid, _ = _note(client, "Italic")
+    patches = [*opened["overrides"], {"gid": gid, "prop": "weight", "value": "bold"}]
+    hot = _render(client, opened["chart"], patches, file=file)
+    saved = post_origin_copy(
+        client, file, opened, chart=opened["chart"], patches=patches, render=hot
+    )
+    assert saved.status_code >= 400
+
+
+@pytest.mark.parametrize(
+    ("native", "runs"),
+    [
+        (
+            "\\g(a)-\\b(Fe)\\-(2)O\\-(3)",
+            [{"text": "α-"}, {"text": "Fe", "weight": "bold"}, {"text": "₂O₃"}],
+        ),
+        ("10\\+(3) \\i(k)", [{"text": "10³ "}, {"text": "k", "style": "italic"}]),
+        ("\\i(\\g(m)m)", [{"text": "μm", "style": "italic"}]),
+    ],
+)
+def test_scripts_and_greek_keep_their_run_styles(native, runs):
+    assert origintext.inline_runs(native, 0) == ([runs], 100)
+
+
+def test_an_unverified_command_is_not_shown_as_text():
+    assert not origintext.has_commands("\\l(1) %(1) \\(40)")
+    assert origintext.has_commands("\\ad(x)")
+    assert origintext.inline_caption("\\ad(x)", 0) is None

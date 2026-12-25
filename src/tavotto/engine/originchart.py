@@ -2321,17 +2321,35 @@ def _read_layer(
         for prop in ("fontsize", "weight", "style", "fontfamily", "rotation"):
             remember(owner, prop, payload, None, "text_format")
 
+    text_runs = {}
+
     def preview_caption(native, gid):
         # Preserve the original UTF-8 span and use an ordinary editable text override.
-        diagnostics.append("text_appearance")
-        preview = gid.startswith("fig.texts_") and origintext.scripted_caption(native)
+        note = gid.startswith("fig.texts_")
+        preview = note and origintext.scripted_caption(native)
         preview = preview or origintext.inline_caption(native, len(curves))
-        if preview:
-            patch(gid, "text", preview.text)
-            return preview
-        return None
+        if not preview:
+            if origintext.has_commands(native):
+                raise OriginFormatError("Unresolved inline text commands")
+            diagnostics.append("text_appearance")
+            return None
+        runs = origintext.inline_runs(native, len(curves), scripted=note)
+        if runs and "\n".join("".join(r["text"] for r in line) for line in runs[0]) != preview.text:
+            runs = None
+        if origintext.has_styles(native):
+            # A style that differs between runs is drawn run by run, or not at all.
+            if runs is None:
+                raise OriginFormatError("Unresolved mixed text formatting")
+            if origintext.needs_runs(runs[0], preview.style):
+                if not note:
+                    raise OriginFormatError("Unresolved mixed text formatting")
+                text_runs[gid] = dict(lines=runs[0], follow=all(len(line) <= 1 for line in runs[0]))
+        elif runs is None:
+            diagnostics.append("text_appearance")
+        patch(gid, "text", preview.text)
+        return preview
 
-    def read_label(native, gid, nominal=None, fixed_box=None):
+    def read_label(native, gid, nominal=None):
         try:
             return origintext.parse(native)
         except OriginFormatError:
@@ -2342,18 +2360,14 @@ def _read_layer(
                     return origintext.Label(
                         native, preview.span, preview.style, preview.percentages
                     )
-                if fixed_box and "\n" in preview.text:
-                    left, top, height = fixed_box
-                    # The stored box covers all rows. The baseline belongs
-                    # to the last row, so reserve descent only once.
-                    count = preview.text.count("\n") + 1
-                    patch(gid, "pos_frac", [left / w, (top + height * (1 - 0.2 / count)) / h])
                 if preview.percentages:
                     try:
                         patch(gid, "fontsize", preview.fontsize(nominal))
                     except OriginFormatError:
                         pass  # The label already reports partial formatting.
                 return origintext.Label(native, preview.span, preview.style, ())
+            if origintext.has_commands(native):
+                raise OriginFormatError("Unresolved inline text commands")
             return origintext.Label(native, (0, len(native.encode())), {}, ())
 
     layer_title_anchor = anchors_by_name.get("_TITLE")
@@ -7216,8 +7230,7 @@ def _read_layer(
             span = (0, len(text.encode()))
             style = {}
             if not reader.legacy_text:
-                fixed = key not in anchors_by_name and not rotations[key] and not far_title
-                label = read_label(text, gid, size, (left, top, height) if fixed else None)
+                label = read_label(text, gid, size)
                 text, span, size = label.text, label.span, label.fontsize(size)
                 style = label.style.copy()
                 # The empty native slot inherits the Viewer font. A label escape takes precedence.
@@ -7307,7 +7320,19 @@ def _read_layer(
                 remember("text:" + sid, "visible", header_span, 40, "object_visible")
             if suppressed or note_header[40] & 16:
                 patch(gid, "visible", False)
-            y = top + height * 0.8
+            # A single line sits 80% down its box. Lines below one another follow
+            # Origin's advance, and the last one carries the text's baseline.
+            drop = height * 0.8
+            runs = text_runs.pop(gid, None)
+            if "\n" in text and not reader.legacy_text and caption_parts is None:
+                runs = runs or dict(
+                    lines=[[{"text": row}] if row else [] for row in text.split("\n")]
+                )
+                runs.setdefault("follow", True)
+                face = style.get("fontfamily")
+                runs["pitch"] = origintext.line_pitch(runs["lines"], 1, face)
+                drop = origintext.last_baseline(runs["lines"], height, face)
+            y = top + drop
             placement = {}
             if vertex_title:
                 record = opju.sparse(memoryview(raw)[slice(*header_span)], 0, 114)
@@ -7366,19 +7391,17 @@ def _read_layer(
                 # the top of the layer. Its cached bounding box may contain a formula.
                 fx, fy = anchor[1]
                 left = frame_rect[0] + fx * frame_rect[2]
-                y = frame_rect[1] + fy * frame_rect[3] - height * 0.2
+                y = frame_rect[1] + fy * frame_rect[3] - (height - drop)
                 placement = dict(
                     x=0.0,
-                    y=height * 0.2,
+                    y=(height - drop),
                     data_anchor=dict(axes=ax["id"], x=fx, y=1 - fy, space="axes"),
                 )
                 patch(gid, "ha", "center")
                 remember("text:" + sid, "pos_frac", header_span, sid, "layer_note_anchor")
             elif anchor and anchor[2] == 2:
                 fx, fy = anchor[1]
-                placement = dict(
-                    x=0.0, y=-height * 0.8, data_anchor=dict(axes=ax["id"], x=fx, y=fy)
-                )
+                placement = dict(x=0.0, y=-drop, data_anchor=dict(axes=ax["id"], x=fx, y=fy))
                 if (reader.saved_note_positions or {}).get(sid) == (left, y):
                     if layout is not None:
                         layout.setdefault("cached_data_notes", {})[sid] = (gid, placement)
@@ -7398,12 +7421,12 @@ def _read_layer(
                         if layout is not None:
                             layout.setdefault("cached_note_positions", {})[gid] = [left / w, y / h]
                     else:
-                        left, y = px, py + height * 0.8
+                        left, y = px, py + drop
                 remember(
                     "text:" + sid,
                     "pos_frac",
                     header_span,
-                    (w, h, reference, height * 0.8),
+                    (w, h, reference, drop),
                     "note_anchor",
                 )
             ET.SubElement(
@@ -7416,6 +7439,8 @@ def _read_layer(
                 item.update(
                     text=chartmodel.page_caption(caption_parts, {}), caption_parts=caption_parts
                 )
+            if runs:
+                item["runs"] = {**runs, "color": color}
             annotations.append({**item, **placement})
             if layout is not None:
                 layout.setdefault("named_texts", {})[key] = sid
