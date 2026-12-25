@@ -1382,7 +1382,7 @@ def test_mirrored_y_labels_share_one_divisor_and_reject_conflicts(project):
     patches = page["overrides"]
     hot = _render(client, chart, patches, file=asset)
     labels = _tick_text(hot, "y")
-    assert sorted(labels) == sorted(["−1.0", "−0.5", "0.0", "0.5", "1.0"] * 2)
+    assert sorted(labels) == sorted(["-1.0", "-0.5", "0.0", "0.5", "1.0"] * 2)
     response = post_origin_copy(client, asset, page, chart=chart, patches=patches, render=hot)
     assert response.status_code == 201, response.get_json()
     key, cold = import_origin_page(client, "Reopened.opju", read_origin_copy(response.json))
