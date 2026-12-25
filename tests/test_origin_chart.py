@@ -27,6 +27,7 @@ from tavotto.engine import (
     originmatrix,
     originpack,
     originpolygon,
+    originprofiles,
     originreplay,
     originstrings,
     origintext,
@@ -5173,6 +5174,62 @@ def test_full_circle_outer_ticks_follow_the_far_angular_axis_and_older_panels_st
     bare = {**model, "axes": [{**model["axes"][0], "polar": older}, *model["axes"][1:]]}
     # 十二个主刻度、十二个次刻度，每个一笔
     assert strokes(model) - strokes(bare) == 24
+
+
+def test_overcrowded_outer_minor_ticks_are_left_out_without_stalling():
+    import time
+    from xml.etree import ElementTree
+
+    from tavotto.engine import chartprofile, svgchart
+
+    source = (FIXTURES / "originlab/pColormapLine.opju").read_bytes()
+    _, chart, patches, _ = originchart.import_page(source, ENGINE)
+    model = chart["model"]
+    polar = model["axes"][0]["polar"]
+
+    def strokes(step, minor_count):
+        rim = {**polar["angular_rim"], "minor_count": minor_count}
+        axis = {
+            **model["axes"][0],
+            "polar": {**polar, "angular_step_deg": step, "angular_rim": rim},
+        }
+        fragment = svgchart.scaffold_fragment(
+            {**model, "axes": [axis, *model["axes"][1:]]},
+            {"w_pt": 772, "h_pt": 591, "view_box": [0, 0, 772, 591]},
+            patches=patches,
+            render_profile=chartprofile.NATIVE_PROFILE,
+        )["fragment"]
+        return ElementTree.tostring(ElementTree.fromstring(fragment)).count(b"<ns0:use ")
+
+    started = time.perf_counter()
+    # 1 度一根辐线、每格 255 个次刻度约 9.2 万根：只画主刻度
+    assert strokes(1, 255) == strokes(1, 0)
+    assert time.perf_counter() - started < 30
+
+
+def test_archived_marker_sizes_update_only_when_nothing_else_differs():
+    geometry = [{"shape": "o", "width": 1.16, "height": 1.16, "offset_y": 0}]
+
+    def update(new, old):
+        return originprofiles.archived_marker_updates([{"id": "s", **new}], [{"id": "s", **old}])
+
+    anchor = {"series": "p", "order": "x"}
+    column = {"kind": "line", "style": {"marker": "o"}}
+    sized = {**column, "bar_anchor": {**anchor, "markers": geometry}}
+    for before in (anchor, {**anchor, "stem_profiles": geometry}):
+        old = {**column, "bar_anchor": before}
+        assert update(sized, old) == {"s": {"bar_anchor": sized["bar_anchor"]}}
+        assert update(sized, {**old, "style": {"marker": "s"}}) == {}
+        assert update(sized, {**column, "bar_anchor": {**before, "order": "y"}}) == {}
+
+    style = {"marker": "o", "markeredgewidth": 0}
+    drawn = {"kind": "scatter", "style": style, "marker_geometry": geometry}
+    expected = {"s": {"marker_geometry": geometry, "style": style}}
+    for before in (style, {"marker": "o"}):
+        old = {"kind": "scatter", "style": before}
+        assert update(drawn, old) == expected
+        assert update(drawn, {**old, "x": "other"}) == {}
+        assert update(drawn, {**old, "style": {**before, "color": "#ff0000"}}) == {}
 
 
 def test_next_plot_arrow_heads_are_stroked():

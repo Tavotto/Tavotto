@@ -97,11 +97,16 @@ def _outer_angle_ticks(ax, rim, step, render_scale) -> None:
     from matplotlib.ticker import FixedLocator
 
     parts = rim["minor_count"] + 1
+    box = ax.get_position()
+    width, height = ax.figure.get_size_inches()
+    # 次刻度挤得比线宽（至少 1 磅）还密就连成一圈黑边，数量又能上万拖死绘制
+    spacing = math.pi * min(box.width * width, box.height * height) * 72 * step / 360 / parts
+    visible = spacing * render_scale >= max(rim["linewidth"], 1)
     ax.xaxis.set_minor_locator(
         FixedLocator(
             [
                 math.radians(i * step / parts)
-                for i in range(math.ceil(360 * parts / step))
+                for i in range(math.ceil(360 * parts / step) if visible else 0)
                 if i % parts
             ]
         )

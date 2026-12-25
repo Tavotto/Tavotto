@@ -168,6 +168,7 @@ def archived_marker_updates(current, archived):
             continue
         anchor = sr.get("bar_anchor", {})
         if "markers" in anchor and "markers" not in old.get("bar_anchor", {}):
+            # 改判为实心符号的旧面板记的是 stem_profiles，两者在同一面板里只有其一
             previous = {k: v for k, v in anchor.items() if k != "markers"}
             stems = old.get("bar_anchor", {}).get("stem_profiles")
             if stems:
