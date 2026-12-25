@@ -162,7 +162,11 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
       }
       return chart
     }
-    const source = path.resolve(import.meta.dirname, '../../tests/fixtures/origin', sample.file + '.opju')
+    // Origin rebins these on opening, so they are refused as saved; use the copies with hand-set bins.
+    const manualBins = cornerHistogram || sample.file === 'originlab/raincloud'
+    const source = manualBins
+      ? path.resolve(import.meta.dirname, '../../tests/fixtures/origin_manual_bins', path.basename(sample.file) + '.opju')
+      : path.resolve(import.meta.dirname, '../../tests/fixtures/origin', sample.file + '.opju')
     // Graph1 reuses the active canvas and keeps that canvas's existing name.
     const saveFromSibling = sample.file === 'originlab/3DBar2Plane'
     const activeTab = page.locator('[data-canvas-tab][data-active="true"]')

@@ -74,8 +74,9 @@ def test_an_edit_outside_the_saved_bin_range_is_not_written(name, outside):
 def test_automatic_bins_are_refused_where_the_graph_shows_them(name, page):
     # Origin 2027 bins these again on opening: finer than the bins they store.
     raw = (FIXTURES / f"{name}.opju").read_bytes()
-    with pytest.raises(opju.OriginFormatError, match="Automatic histogram bins"):
+    with pytest.raises(opju.OriginFormatError, match="Automatic histogram bins") as refusal:
         _open(raw, page)
+    assert refusal.value.codes == ("origin_automatic_bins",)
     _open(manual_bins(name), page)
 
 
@@ -83,3 +84,10 @@ def test_automatic_bins_do_not_refuse_a_fitted_curve():
     # The same setting with no bar or binned point draws what Origin draws.
     model, layout = _open((FIXTURES / "DistributionArea.opju").read_bytes(), "Graph2")
     assert layout["box_histograms"] and model["series"]
+
+
+@pytest.mark.parametrize("name", ["CornerHist", "CornerHist-stored-counts", "raincloud"])
+def test_the_browser_tests_open_the_same_hand_set_copies(name):
+    # web/e2e cannot build these; a copy that drifts would test another file.
+    saved = Path(__file__).parent / "fixtures/origin_manual_bins" / f"{name}.opju"
+    assert saved.read_bytes() == manual_bins(name)

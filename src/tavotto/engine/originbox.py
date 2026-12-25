@@ -109,7 +109,9 @@ def manual_bins(config):
 
 def require_manual_bins(config):
     if not manual_bins(config):
-        raise OriginFormatError("Automatic histogram bins are not supported")
+        raise OriginFormatError(
+            "Automatic histogram bins are not supported", code="origin_automatic_bins"
+        )
 
 
 def bin_check(raw, headers, stop, *, bars=True):
