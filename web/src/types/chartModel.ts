@@ -177,6 +177,7 @@ export interface ChartAxes {
   x_spans?: { left: number; right: number; facecolor: string; edgecolor: string; fill_alpha: number; linewidth: number; visible: boolean }[]
   frame_stroke?: { color: string; linewidth: number } | { follow_spine: 'left' | 'right' | 'top' | 'bottom'; visible: boolean }
   zero_lines?: ('x' | 'y')[]
+  hidden_axis_lines?: ('left' | 'right' | 'top' | 'bottom')[]
   mirrored_axis_pens?: Partial<Record<'x' | 'y', { source: 'near' | 'far'; tick_widths: ('major' | 'minor')[] }>>
   mirrored_tick_labels?: ('x' | 'y')[]
   bar_frame?: { clip_to_frame: boolean; above_axes: boolean }
@@ -1255,6 +1256,11 @@ export function validateChartModel(model: unknown): ChartVerdict {
       const dims = ax[option]
       if (!Array.isArray(dims) || (option === 'mirrored_tick_labels' && !dims.length) || dims.some(d => d !== 'x' && d !== 'y')
         || new Set(dims).size !== dims.length) return invalid()
+    }
+    if ('hidden_axis_lines' in ax) {
+      const sides = ax.hidden_axis_lines
+      if (!Array.isArray(sides) || !sides.length || sides.some(s => !['left', 'right', 'top', 'bottom'].includes(s))
+        || new Set(sides).size !== sides.length) return invalid()
     }
     if ('secondary_ticks' in ax) {
       const edges = ax.secondary_ticks

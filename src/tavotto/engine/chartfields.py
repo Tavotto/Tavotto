@@ -93,6 +93,7 @@ AXES_KEYS = (
     "named_ticks",
     "hidden_bound_labels",
     "zero_lines",
+    "hidden_axis_lines",
     "identity_line",
     "power_guides",
     "bound_guides",

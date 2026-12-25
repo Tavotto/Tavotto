@@ -2481,3 +2481,25 @@ def test_prediction_ellipse_is_invariant_to_worksheet_units(units):
         return [v for x, y in ring for v in (x / sx, y / sy)]
 
     assert contour(*units) == pytest.approx(contour(1, 1))
+
+
+@pytest.mark.parametrize(
+    "name", ["originlab/BoxStyle.opju", "originlab/BoxHist.opju", "originlab/2Ys_StackColLine.opju"]
+)
+def test_origin_files_without_hidden_lines_keep_every_shown_axis(project, name):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin" / name).read_bytes()
+    _, page = import_origin_page(client, "frame.opju", raw)
+    assert all("hidden_axis_lines" not in ax for ax in page["chart"]["model"]["axes"])
+
+
+def test_origin_hidden_axis_line_is_not_drawn_while_its_marks_stay(project):
+    """Both files were saved by Origin with Line > Show switched off on one edge."""
+    client, _ = project
+    folder = Path(__file__).parent / "fixtures/origin/originlab"
+    for name, side in (("left_line_hidden", "left"), ("right_marks_only", "right")):
+        raw = (folder / f"2Ys_StackColLine_{name}.opju").read_bytes()
+        _, page = import_origin_page(client, f"{name}.opju", raw)
+        assert page["chart"]["model"]["axes"][0]["hidden_axis_lines"] == [side]
+        shown = {(p["gid"], p["prop"]): p["value"] for p in page["overrides"]}
+        assert shown.get(("axes_0", f"spine_{side}"), True) is False

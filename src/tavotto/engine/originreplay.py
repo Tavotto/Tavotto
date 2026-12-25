@@ -102,6 +102,7 @@ class ReadOptions(_Standalone):
     saved_split_ticks: frozenset[str] | None = None
     saved_tick_pad: bool = False
     native_axis_lines: bool = True
+    hidden_axis_lines: bool = True
     native_box_summaries: bool = True
     native_mean_markers: bool = True
     native_calendar: bool = True
@@ -350,6 +351,7 @@ def _axis_options(axes, texts):
         native_calendar="calendar_ticks" in keys,
         native_mean_markers="mean_markers" in keys,
         native_axis_lines="zero_lines" in keys,
+        hidden_axis_lines="hidden_axis_lines" in keys,
         native_far_axes=bool(
             keys & {"mirrored_tick_labels", "secondary_ticks", "right_y_of", "y_axis_side"}
         )
