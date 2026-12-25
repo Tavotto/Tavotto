@@ -77,7 +77,7 @@ describe('名字与要求', () => {
   const text = (r: SubmissionCheckRequirement) => [rowName(r), rowWant(r, rowEntry(r, null))]
 
   it('两种取值各一句', () => {
-    expect(text(req())).toEqual(['字体嵌入', '需嵌入'])
+    expect(text(req())).toEqual(['字体嵌入', '全部嵌入'])
     expect(text(req({ value: ['embedded', 'outlined'] }))).toEqual(['字体嵌入', '嵌入或转曲均可'])
   })
 

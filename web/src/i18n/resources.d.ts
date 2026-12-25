@@ -2545,7 +2545,7 @@ export default interface Resources {
         "widths_mm_single": "单栏",
         "widths_mm_tolerance_mm": "栏宽容差"
       },
-      "fontEmbed": "需嵌入",
+      "fontEmbed": "全部嵌入",
       "fontEmbedOrOutline": "嵌入或转曲均可",
       "formatsAccepted": "可接受 {{list}}",
       "formatsPreferred": "推荐 {{list}}",

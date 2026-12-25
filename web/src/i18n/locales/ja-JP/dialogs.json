@@ -2884,7 +2884,7 @@
     "panelHistoricalNotice": "保存されているこの過去の出典は、条件付き採択後のガイダンスに関するものです。現行の要件は確認されていないため、ジャーナルの投稿規定を確認してください。",
     "unspecified": "このスナップショットには記録されていません",
     "hasRequirement": "要件あり",
-    "fontEmbed": "埋め込みが必要",
+    "fontEmbed": "すべて埋め込み",
     "fontEmbedOrOutline": "埋め込みまたはアウトライン化",
     "strengthRequired": "必須",
     "strengthRecommended": "推奨",

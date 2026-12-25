@@ -2925,7 +2925,7 @@
     "panelHistoricalNotice": "这是已保存的历史来源，涉及原则接收后的建议；现行要求未知，请核对期刊指南。",
     "unspecified": "当前快照未记录",
     "hasRequirement": "有要求",
-    "fontEmbed": "需嵌入",
+    "fontEmbed": "全部嵌入",
     "fontEmbedOrOutline": "嵌入或转曲均可",
     "strengthRequired": "必须",
     "strengthRecommended": "建议",

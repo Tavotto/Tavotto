@@ -2920,7 +2920,7 @@
     "panelHistoricalNotice": "Diese gespeicherte historische Quelle betrifft Hinweise nach grundsätzlicher Annahme. Die aktuellen Anforderungen sind nicht verifiziert; prüfen Sie die Richtlinien des Journals.",
     "unspecified": "In dieser Momentaufnahme nicht erfasst",
     "hasRequirement": "Anforderung vorhanden",
-    "fontEmbed": "Müssen eingebettet sein",
+    "fontEmbed": "Alle eingebettet",
     "fontEmbedOrOutline": "Eingebettet oder in Pfade umgewandelt",
     "strengthRequired": "Erforderlich",
     "strengthRecommended": "Empfohlen",
