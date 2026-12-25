@@ -1844,3 +1844,21 @@ def test_automatic_minor_ticks_are_saved_as_the_interval_they_show(project, name
     cold = _view(client, _open(client, _save(client, automatic, view), "copy"))
     assert cold["svg"] == view["svg"]
     assert _values(_element(cold, gid))["minor_mode"] == "step"
+
+
+@pytest.mark.parametrize("family", ["Courier New", "Georgia", "Verdana"])
+def test_common_tick_fonts_are_written_back(project, family):
+    client, _ = project
+    panel = _open(client, (IRIS.parent / "originlab" / "ColumnLine.opju").read_bytes(), "font")
+    gid = "axes_0.yticks"
+    edited = {
+        **panel,
+        "patches": [*panel["patches"], dict(gid=gid, prop="fontfamily", value=family)],
+    }
+    response = client.post("/api/engine/render", json={**edited, "inline_svg": True})
+    if response.status_code != 200 or response.get_json().get("warnings"):
+        pytest.skip(f"{family} is not installed here")
+    view = _view(client, edited)
+    cold = _view(client, _open(client, _save(client, edited, view), "copy"))
+    assert cold["svg"] == view["svg"]
+    assert _values(_element(cold, gid))["fontfamily"] == family
