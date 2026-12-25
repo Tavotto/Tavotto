@@ -8961,6 +8961,7 @@ export default interface Resources {
       "running": "正在运行「{{name}}」，出图后放进这张画布",
       "runningFirst_other": "正在运行「{{name}}」，其余 {{count}} 个脚本这次没有运行",
       "unsupportedImage": "「{{name}}」这种格式的图还放不进画布，能放的有 PNG、JPG、TIFF、PDF、SVG。",
+      "unsupportedOpj": "暂不支持旧版 .opj 工程。在 Origin 中另存为 .opju 后即可打开「{{name}}」。",
       "unsupportedType": "「{{name}}」放不进画布，能放进来的有图片、脚本和项目包。"
     },
     "canvasList": {
