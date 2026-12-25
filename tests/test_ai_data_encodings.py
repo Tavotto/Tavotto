@@ -264,6 +264,7 @@ def test_the_common_module_did_not_change_so_its_hash_and_name_stay_put():
 #: 2026-12-23 `trend_data` 多了 `base`（分峰图里把峰叠到背景上）
 #: 2026-12-23 `apply_stack` 多了 `factors`（列名「条件 | 组别」拆成两个因素）
 #: 2026-12-24 文本表里的一块 / 几层表头：公共模块多了 `text_grid` / `grid_table` / `read_grid`（`read_xlsx` 的后半段挪进 `grid_table`，读法不变；只有这种表的脚本才写 `read_grid`）
+#: 2026-12-24 组名只写在每组第一行：公共模块多了 `fill_groups`（只有这种表的脚本才写）
 #: 2026-12-23 多了专业图的几何函数（`ai_data_special.SPECIAL_FUNCTIONS`）；类别名防相碰跳过极坐标，别的图一个像素不变
 #: 2026-12-24 `plot_share` 认出「在上方且比坐标区还宽」的图例（只有这种图换到图例在右侧）
 #: 2026-12-24 `apply_stack` 的 `factors` 可以配表里的分组列（同一批对象在两个条件下各测一次）；别的图一个像素不变
@@ -272,7 +273,7 @@ def test_the_common_module_did_not_change_so_its_hash_and_name_stay_put():
 #: 2026-12-24 写明是百分数的列混着没设格式的数时不再整列退回小数：多了 `UnscaledCell` / `percent_named`
 #: 2026-12-24 新增运行时函数 `split_interval_cells`（一格里的「估计值 (下限, 上限)」拆成三列）；别的图一个像素不变
 #: 2026-12-25 `layered_table` 自己定百分数格，证据含各层表头里写的单位；别的图一个像素不变
-PINNED_RUNTIME_NAME = "tavotto_plot_c5f77a5f.py"
+PINNED_RUNTIME_NAME = "tavotto_plot_488b1c6a.py"
 
 
 # =========================================================================== 接口
