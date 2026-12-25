@@ -16,6 +16,7 @@ import {
   type HostResult,
 } from '@/lib/hostConnect'
 import { isDesktop, runCodexIntegration, runHostIntegration } from '@/lib/desktop'
+import { isBetaBuild, useUpdateStore } from '@/store/updateStore'
 import { parseCodexResult } from '@/lib/codexInstall'
 import { BrandLogo } from './BrandLogo'
 import { Button, IconButton } from '../ui/Button'
@@ -43,6 +44,7 @@ export function HostsPanel() {
     [t],
   )
   const desktop = isDesktop()
+  const beta = useUpdateStore((s) => isBetaBuild(s.status))
   const [list, setList] = useState<HostList | null>(null)
   const [listError, setListError] = useState<string | null>(null)
   /** 「全部断开」本身出的错：和读列表的错分开存，随后那次刷新不许把它清掉 */
@@ -71,6 +73,9 @@ export function HostsPanel() {
   }, [desktop, refresh])
 
   if (!desktop) return null
+
+  // 测试版（ADR 0234）不改外部编辑器的配置：名单照常看，按钮不可点、悬停说明一句；引擎那边同样拒绝
+  const betaReason = beta ? hostErrorText('beta_channel') : undefined
 
   const label = (id: string) => list?.hosts.find((h) => h.id === id)?.label ?? id
 
@@ -173,7 +178,7 @@ export function HostsPanel() {
     <FormSection
       title={tx('title')}
       action={
-        canDisconnect && (
+        canDisconnect && !beta && (
           <Button
             variant="ghost"
             size="sm"
@@ -221,7 +226,7 @@ export function HostsPanel() {
                       <span className="text-sm text-ink-2" data-host-connected data-host-state={hostState(h)}>
                         {connectedText(h)}
                       </span>
-                      {h.update && (
+                      {h.update && !beta && (
                         <Button
                           variant="secondary"
                           size="sm"
@@ -232,7 +237,7 @@ export function HostsPanel() {
                           {busy === h.id ? tx('updating') : tx('update')}
                         </Button>
                       )}
-                      {!h.viaPlugin && (
+                      {!h.viaPlugin && !beta && (
                         <Menu
                           align="end"
                           width={220}
@@ -268,7 +273,8 @@ export function HostsPanel() {
                         variant="secondary"
                         size="sm"
                         loading={busy === h.id}
-                        disabled={busy !== null}
+                        disabled={busy !== null || beta}
+                        disabledReason={betaReason}
                         data-host-connect={h.id}
                         onClick={() => void run('connect', h.id)}>
                         {busy === h.id

@@ -160,6 +160,17 @@ cherry-pick 的 beta 分支）上时用 main 的冒烟脚本，报告的 `commit
 - 报告留下：run id、被验提交（`commit`）、两个包的名字 / 版本 / SHA-256（`packages`）、目标版本（取自被验提交的 `tauri.conf.json`，读不到记 unverified）、
   逐步结果（`step_status`）、清理结果（`cleanup`）、未核实项（`unverified_steps`）。
 
+### 正式版与测试版并存（coexist）
+
+```sh
+# 两个包来自同一次手动派发的 nightly（artifact `beta-coexist-setups-*`）或 release.yml；送包方式同上
+python3 scripts/winlab/winlab.py test coexist --package <测试版>.exe --from <正式版>.exe --ref <两个包的源码提交>
+```
+
+两种先后顺序各走一遍：装、同时开、各自单独开、卸其中一版。逐步核：另一版的文件一个没变、正在运行的窗口进程与
+`tavotto-cli mcp` 没被关掉、安装清单和 `tavotto://` 仍归正式版、共用授权目录里的文件还在。授权只核文件标记，不做真激活。
+新增任务要先 `admin deploy-agent`。
+
 ### 桌面宿主 L2
 
 ```sh

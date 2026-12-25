@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { formatMessage, t as translate } from '@/i18n'
 import { formatDateTime } from '@/i18n/format'
 import type { UpdateStatus } from '@/lib/api'
-import { autoDownloadOn, useUpdateStore } from '@/store/updateStore'
+import { autoDownloadOn, isBetaBuild, useUpdateStore } from '@/store/updateStore'
 import { releaseNotesUrl } from '@/lib/releaseNotes'
 import { ReleaseNotes } from '../ReleaseNotes'
 import { UpdateRestartError } from '../UpdateRestartError'
@@ -141,6 +141,15 @@ export function UpdateSettings() {
   useEffect(() => {
     if (!status) void check(false)
   }, [status, check])
+
+  // 测试版（ADR 0234 第一期）没有更新通道：一行说明，不放按不动的按钮
+  if (isBetaBuild(status)) {
+    return (
+      <UpdatesGroup>
+        <SettingRow data-update-beta label={st('update.check')} status={st('update.betaManual')} />
+      </UpdatesGroup>
+    )
+  }
 
   // 桌面模式：Python updater 整个停用（升级归 Tauri 层）
   if (status?.desktop) return <DesktopUpdateSettings status={status} />

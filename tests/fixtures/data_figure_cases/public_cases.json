@@ -858,7 +858,7 @@
    },
    "discipline": "biomedical",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "title_row",
     "replicate_columns",
@@ -919,7 +919,7 @@
    },
    "discipline": "biomedical",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "multi_block_side_by_side",
     "title_rows",
@@ -984,7 +984,7 @@
    },
    "discipline": "biomedical",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "title_rows",
     "three_row_header",
@@ -1001,8 +1001,8 @@
     "x": "msec",
     "replicates": true
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A3:W710",
     "header_rows": [
@@ -1042,7 +1042,7 @@
    },
    "discipline": "biomedical",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "title_rows",
     "three_row_header",
@@ -1059,8 +1059,8 @@
     ],
     "replicates": true
    },
-   "status": "wrong",
-   "cause": "wrong_layout",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A3:W16",
     "header_rows": [
@@ -1100,7 +1100,7 @@
    },
    "discipline": "biomedical",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "multi_block_side_by_side",
     "three_row_header",
@@ -1167,7 +1167,7 @@
    },
    "discipline": "biomedical",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "title_rows",
     "leading_blank_column",
@@ -1186,8 +1186,8 @@
     ],
     "replicates": true
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "B4:D18",
     "header_rows": [
@@ -1219,7 +1219,7 @@
    },
    "discipline": "biomedical",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "title_row",
     "groups_in_rows",
@@ -1238,8 +1238,8 @@
     ],
     "replicates": true
    },
-   "status": "wrong",
-   "cause": "wrong_layout",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A2:M7",
     "header_rows": [
@@ -1281,7 +1281,7 @@
    },
    "discipline": "biomedical",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "title_rows",
     "groups_in_rows",
@@ -1348,7 +1348,7 @@
    },
    "discipline": "biomedical",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "title_row",
     "long_table",
@@ -1406,7 +1406,7 @@
    },
    "discipline": "biomedical",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "multi_block_side_by_side",
     "title_row",
@@ -1461,7 +1461,7 @@
    },
    "discipline": "biomedical",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "replicate_columns",
     "ragged_columns",
@@ -1511,7 +1511,7 @@
    },
    "discipline": "biomedical",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "names_in_first_column",
     "values_split_by_category"
@@ -1556,7 +1556,7 @@
    },
    "discipline": "biomedical",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "long_table",
     "units_in_header",
@@ -1599,7 +1599,7 @@
    },
    "discipline": "chemistry",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "multi_block_side_by_side",
     "long_table",
@@ -1612,8 +1612,8 @@
      "line_points"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_layout",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:B3273",
     "header_rows": [
@@ -1646,7 +1646,7 @@
    },
    "discipline": "chemistry",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "long_table",
     "units_in_header"
@@ -1686,7 +1686,7 @@
    },
    "discipline": "chemistry",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "two_row_header",
     "multi_block_side_by_side",
@@ -1701,8 +1701,8 @@
      "line_points"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_layout",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:B1001",
     "header_rows": [
@@ -1743,7 +1743,7 @@
    },
    "discipline": "chemistry",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "multi_block_side_by_side",
     "title_row",
@@ -1815,7 +1815,7 @@
    },
    "discipline": "chemistry",
    "lang": "zh",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "title_rows",
     "side_note_block",
@@ -1830,8 +1830,8 @@
     ],
     "x": "时间（min)"
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "unreadable",
+   "cause": "unreadable",
    "structure": {
     "region": "A7:D23",
     "header_rows": [
@@ -1865,7 +1865,7 @@
    },
    "discipline": "chemistry",
    "lang": "zh",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "title_rows",
     "side_note_block",
@@ -1917,7 +1917,7 @@
    },
    "discipline": "chemistry",
    "lang": "zh",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "title_rows",
     "side_note_block",
@@ -1967,7 +1967,7 @@
    },
    "discipline": "chemistry",
    "lang": "zh",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "long_table",
     "names_in_first_column",
@@ -2017,7 +2017,7 @@
    },
    "discipline": "ecology",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "long_table",
     "values_split_by_category",
@@ -2068,7 +2068,7 @@
    },
    "discipline": "ecology",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "title_rows",
     "long_table",
@@ -2118,7 +2118,7 @@
    },
    "discipline": "ecology",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "long_table",
     "units_in_header",
@@ -2170,7 +2170,7 @@
    },
    "discipline": "ecology",
    "lang": "zh",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "mean_sd_pairs",
     "units_in_header",
@@ -2186,8 +2186,8 @@
     ],
     "x": "土层深度/m"
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:E56",
     "header_rows": [
@@ -2219,7 +2219,7 @@
    },
    "discipline": "ecology",
    "lang": "zh",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "long_table",
     "units_in_header"
@@ -2262,7 +2262,7 @@
    },
    "discipline": "ecology",
    "lang": "zh",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "long_table",
     "multi_sheet",
@@ -2277,8 +2277,8 @@
      "scatter"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:J5905",
     "header_rows": [
@@ -2306,7 +2306,7 @@
    },
    "discipline": "physics",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "sparse_header",
     "multi_block_side_by_side",
@@ -2355,7 +2355,7 @@
    },
    "discipline": "physics",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "long_table",
     "multi_sheet"
@@ -2395,7 +2395,7 @@
    },
    "discipline": "physics",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "three_row_header",
     "mean_sd_pairs",
@@ -2451,7 +2451,7 @@
    },
    "discipline": "physics",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "multi_block_side_by_side",
     "title_row",
@@ -2508,7 +2508,7 @@
    },
    "discipline": "physics",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "long_table",
     "values_split_by_category",
@@ -2526,8 +2526,8 @@
      "bar_error"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_layout",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:S81",
     "header_rows": [
@@ -2557,7 +2557,7 @@
    },
    "discipline": "physics",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "title_rows",
     "sparse_header",
@@ -2618,7 +2618,7 @@
    },
    "discipline": "physics",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "two_row_header",
     "multi_block_side_by_side",
@@ -2633,8 +2633,8 @@
      "scatter"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:B4629",
     "header_rows": [
@@ -2672,7 +2672,7 @@
    },
    "discipline": "physics",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "title_rows",
     "groups_in_rows",
@@ -2719,7 +2719,7 @@
    },
    "discipline": "psychology",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "title_rows",
     "summary_table",
@@ -2766,7 +2766,7 @@
    },
    "discipline": "psychology",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "long_table",
     "sparse_header",
@@ -2810,7 +2810,7 @@
    },
    "discipline": "psychology",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "title_rows",
     "multi_block_side_by_side",
@@ -2857,7 +2857,7 @@
    },
    "discipline": "psychology",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "long_table",
     "values_split_by_category"
@@ -2874,8 +2874,8 @@
      "bar_error"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:F234",
     "header_rows": [
@@ -2903,7 +2903,7 @@
    },
    "discipline": "psychology",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "values_split_by_category",
     "ordered_categories",
@@ -2952,7 +2952,7 @@
    },
    "discipline": "psychology",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "values_split_by_category",
     "multi_sheet"
@@ -3002,7 +3002,7 @@
    },
    "discipline": "psychology",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "long_table",
     "sparse_header",
@@ -3045,7 +3045,7 @@
    },
    "discipline": "psychology",
    "lang": "zh",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "long_table",
     "multi_sheet",
@@ -3092,7 +3092,7 @@
    },
    "discipline": "chemistry",
    "lang": "zh",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "title_rows",
     "side_note_block",
@@ -3144,7 +3144,7 @@
    },
    "discipline": "ecology",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "two_row_header",
     "units_in_header",
@@ -3160,8 +3160,8 @@
      "scatter_fit"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:F32",
     "header_rows": [
@@ -3541,8 +3541,8 @@
      "bar_err"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:I49",
     "header_rows": [
@@ -3637,8 +3637,8 @@
      "line_points"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:E7",
     "header_rows": [
@@ -3691,8 +3691,8 @@
      "rsq"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:C47",
     "header_rows": [
@@ -3805,8 +3805,8 @@
      "bar_points"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:D15",
     "header_rows": [
@@ -3902,8 +3902,8 @@
      "heatmap"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:E26",
     "header_rows": [
@@ -4013,8 +4013,8 @@
      "ecdf_groups"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A3:E407",
     "header_rows": [
@@ -4488,8 +4488,8 @@
      "Density"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:B57",
     "header_rows": [
@@ -4498,6 +4498,1464 @@
     "interpretation": "plain",
     "x": null,
     "label": "A:ID"
+   }
+  },
+  {
+   "id": "PX-86",
+   "title": "Targeted inhibition of Wnt signaling with a Clostridioides difficile t：Figure 6G",
+   "source": {
+    "doi": "10.1371/journal.pbio.3002353",
+    "article": "Targeted inhibition of Wnt signaling with a Clostridioides difficile toxin B fragment suppresses breast cancer tumor growth.",
+    "figure": "Figure 6G",
+    "file_url": "https://journals.plos.org/plosbiology/article/file?type=supplementary&id=info:doi/10.1371/journal.pbio.3002353.s017",
+    "license": "CC-BY-4.0"
+   },
+   "file": "pbio.3002353.s017.xlsx",
+   "pick": {
+    "table": "pbio.3002353.s017.xlsx",
+    "sheet": "Fig 6G"
+   },
+   "discipline": "biomedical",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "replicates_in_columns",
+    "side_note_block",
+    "multi_sheet"
+   ],
+   "author_chart": "bars mean ± SEM with individual points, organoid number per well, four treatments (n=4)",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "points_mean",
+     "box_points",
+     "bar_points"
+    ]
+   },
+   "status": "wrong",
+   "cause": "wrong_method",
+   "structure": {
+    "region": "A1:D5",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "groups": [
+     "pymt-CON",
+     "pymt-CIS",
+     "pymt-TD",
+     "pymt-COMB"
+    ],
+    "replicates_per_group": 4,
+    "blocks": [
+     "A6:C9"
+    ]
+   }
+  },
+  {
+   "id": "PX-87",
+   "title": "Persistently increased post-stress activity of paraventricular thalami：Figure 2F",
+   "source": {
+    "doi": "10.1371/journal.pbio.3002962",
+    "article": "Persistently increased post-stress activity of paraventricular thalamic neurons is essential for the emergence of stress-induced alterations in behaviour.",
+    "figure": "Figure 2F",
+    "file_url": "https://journals.plos.org/plosbiology/article/file?type=supplementary&id=info:doi/10.1371/journal.pbio.3002962.s021",
+    "license": "CC-BY-4.0"
+   },
+   "file": "pbio.3002962.s021.xls",
+   "pick": {
+    "table": "pbio.3002962.s021.xls",
+    "sheet": "2f"
+   },
+   "discipline": "biomedical",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "replicates_in_columns",
+    "multi_sheet"
+   ],
+   "author_chart": "paired dot-and-line plot, firing rate of the same 20 units before and after stress",
+   "task": "paired_change",
+   "expect": {
+    "acceptable_top": [
+     "paired_lines",
+     "points_mean",
+     "box_points",
+     "bar_points"
+    ]
+   },
+   "status": "unreadable",
+   "cause": "unreadable",
+   "structure": {
+    "region": "A1:B21",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "groups": [
+     "Wake PRE5",
+     "Wake POST0"
+    ],
+    "replicates_per_group": 20
+   }
+  },
+  {
+   "id": "PX-88",
+   "title": "Human-derived fecal virome transplantation (FVT) reshapes the murine g：Figure 4A",
+   "source": {
+    "doi": "10.1371/journal.pone.0337760",
+    "article": "Human-derived fecal virome transplantation (FVT) reshapes the murine gut microbiota and virome, enhancing glucose regulation.",
+    "figure": "Figure 4A",
+    "file_url": "https://journals.plos.org/plosone/article/file?type=supplementary&id=info:doi/10.1371/journal.pone.0337760.s001",
+    "license": "CC-BY-4.0"
+   },
+   "file": "pone.0337760.s001.xlsx",
+   "pick": {
+    "table": "pone.0337760.s001.xlsx",
+    "sheet": "asvs-feature-table-0.1"
+   },
+   "discipline": "biomedical",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "three_row_header",
+    "names_in_first_column",
+    "many_groups"
+   ],
+   "author_chart": "relative abundance of selected taxa over time, median with IQR per treatment group (derived from the ASV table)",
+   "task": "part_whole",
+   "expect": {
+    "acceptable_top": [
+     "stacked_bar",
+     "heatmap"
+    ]
+   },
+   "status": "wrong",
+   "cause": "wrong_method",
+   "structure": {
+    "region": "A1:AO129",
+    "header_rows": [
+     1,
+     2,
+     3
+    ],
+    "interpretation": "matrix",
+    "x": null,
+    "label": "A:#ASV_ID"
+   }
+  },
+  {
+   "id": "PX-89",
+   "title": "Synovial macrophage diversity and activation of M-CSF signaling in pos：Figure 3H",
+   "source": {
+    "doi": "10.7554/elife.93283",
+    "article": "Synovial macrophage diversity and activation of M-CSF signaling in post-traumatic osteoarthritis.",
+    "figure": "Figure 3H",
+    "file_url": "https://cdn.elifesciences.org/articles/93283/elife-93283-supp5-v1.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-93283-supp5-v1.xlsx",
+   "pick": {
+    "table": "elife-93283-supp5-v1.xlsx",
+    "sheet": "Conserved GO MF in RA-PTOA macs"
+   },
+   "discipline": "biomedical",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "title_rows",
+    "names_in_first_column",
+    "summary_table",
+    "multi_sheet",
+    "stats_columns"
+   ],
+   "author_chart": "dot plot of enriched GO terms, dot size = fold enrichment, colour = FDR",
+   "task": "ranking",
+   "expect": {
+    "acceptable_top": [
+     "ranking_points",
+     "ranking_dots",
+     "ranking_bar"
+    ]
+   },
+   "status": "wrong",
+   "cause": "wrong_method",
+   "structure": {
+    "region": "A7:H12",
+    "header_rows": [
+     7
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "label": "A:GO molecular function complete",
+    "value": "F:Fold Enrichment"
+   }
+  },
+  {
+   "id": "PX-90",
+   "title": "Tonic ubiquitination of the central body weight regulator melanocortin：Figure 3B",
+   "source": {
+    "doi": "10.1371/journal.pbio.3003025",
+    "article": "Tonic ubiquitination of the central body weight regulator melanocortin receptor 4 (MC4R) promotes its constitutive exit from cilia.",
+    "figure": "Figure 3B",
+    "file_url": "https://journals.plos.org/plosbiology/article/file?type=supplementary&id=info:doi/10.1371/journal.pbio.3003025.s008",
+    "license": "CC-BY-4.0"
+   },
+   "file": "pbio.3003025.s008.xlsx",
+   "pick": {
+    "table": "pbio.3003025.s008.xlsx",
+    "sheet": "Fig. 3B and Fig. S2A"
+   },
+   "discipline": "biomedical",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "multi_block_side_by_side",
+    "blank_separator_columns",
+    "unequal_n",
+    "ragged_columns",
+    "ordered_categories",
+    "multi_sheet"
+   ],
+   "author_chart": "superplot: per-cilium intensity points for eight conditions, three replicates coloured, median and replicate means",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "points_mean",
+     "box_points",
+     "violin_points",
+     "bar_points"
+    ]
+   },
+   "status": "unreadable",
+   "cause": "unreadable",
+   "structure": {
+    "region": "A1:AC57",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "groups": [
+     "Untreated",
+     "0 nM a-MSH",
+     "10 nM a-MSH",
+     "50 nM a-MSH",
+     "100 nM a-MSH",
+     "200 nM a-MSH",
+     "500 nM a-MSH",
+     "1 uM a-MSH"
+    ],
+    "not_y": [
+     "Replicate"
+    ],
+    "separators": [
+     "J",
+     "T"
+    ],
+    "ragged": true
+   }
+  },
+  {
+   "id": "PX-91",
+   "title": "Association between the neutrophil percentage-to-albumin ratio and pel：Figure 2",
+   "source": {
+    "doi": "10.1371/journal.pone.0337077",
+    "article": "Association between the neutrophil percentage-to-albumin ratio and pelvic adhesion severity in endometriosis: A retrospective cross-sectional study.",
+    "figure": "Figure 2",
+    "file_url": "https://journals.plos.org/plosone/article/file?type=supplementary&id=info:doi/10.1371/journal.pone.0337077.s002",
+    "license": "CC-BY-4.0"
+   },
+   "file": "pone.0337077.s002.xlsx",
+   "pick": {
+    "table": "pone.0337077.s002.xlsx",
+    "sheet": "Sheet1"
+   },
+   "discipline": "biomedical",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "long_table",
+    "units_in_header",
+    "multi_sheet"
+   ],
+   "author_chart": "ROC curves of two markers for predicting moderate-to-severe adhesion grading (computed from per-patient rows)",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "box_points",
+     "violin_points",
+     "points_mean"
+    ]
+   },
+   "status": "wrong",
+   "cause": "wrong_method",
+   "structure": {
+    "region": "A1:Y247",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": "V:Pelvic adhesion grading",
+    "not_y": [
+     "Numbering"
+    ]
+   }
+  },
+  {
+   "id": "PX-92",
+   "title": "In vivo imaging of the barrier properties of the glia limitans during ：Figure 2d",
+   "source": {
+    "doi": "10.1038/s41467-025-63945-7",
+    "article": "In vivo imaging of the barrier properties of the glia limitans during health and neuroinflammation.",
+    "figure": "Figure 2d",
+    "file_url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC12504616.1/41467_2025_63945_MOESM20_ESM.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "41467_2025_63945_MOESM20_ESM.xlsx",
+   "pick": {
+    "table": "41467_2025_63945_MOESM20_ESM.xlsx",
+    "sheet": "Figure 2d"
+   },
+   "discipline": "biomedical",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "title_row",
+    "two_row_header",
+    "side_note_block",
+    "unequal_n",
+    "replicates_in_columns",
+    "multi_sheet"
+   ],
+   "author_chart": "grouped bars with points, water content by disease stage and genotype (WT vs Het)",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "grouped_bar",
+     "points_mean",
+     "box_points",
+     "bar_points"
+    ]
+   },
+   "status": "unreadable",
+   "cause": "unreadable",
+   "structure": {
+    "region": "A2:I11",
+    "header_rows": [
+     2,
+     3
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "groups": [
+     "Naïve",
+     "Onset",
+     "Peak",
+     "Chronic"
+    ],
+    "subgroups": [
+     "wt",
+     "Het"
+    ],
+    "replicate_index": "A:Mouse number",
+    "not_y": [
+     "Mouse number"
+    ],
+    "blocks": [
+     "L2:S8"
+    ]
+   }
+  },
+  {
+   "id": "PX-93",
+   "title": "Selective oxidation of methane to C<sub>2+</sub> products over Au-CeO<：Supplementary Figure 7",
+   "source": {
+    "doi": "10.1038/s41467-024-51690-2",
+    "article": "Selective oxidation of methane to C<sub>2+</sub> products over Au-CeO<sub>2</sub> by photon-phonon co-driven catalysis.",
+    "figure": "Supplementary Figure 7",
+    "file_url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC11364766.1/41467_2024_51690_MOESM3_ESM.zip",
+    "license": "CC-BY-4.0"
+   },
+   "file": "41467_2024_51690_SI-Fig.7.xlsx",
+   "pick": {
+    "table": "41467_2024_51690_SI-Fig.7.xlsx",
+    "sheet": "Sheet1"
+   },
+   "discipline": "chemistry",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "mean_sd_pairs",
+    "blank_separator_columns",
+    "summary_table",
+    "ordered_categories"
+   ],
+   "author_chart": "grouped bars with SD of product yields by pretreatment temperature, broken y axis, selectivity line on a second axis",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "grouped_bar",
+     "bar_err",
+     "points_err",
+     "line_err",
+     "trend_facets"
+    ]
+   },
+   "status": "wrong",
+   "cause": "wrong_method",
+   "structure": {
+    "region": "A1:J6",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": "A:Treatment T",
+    "err": {
+     "B:C2 yield": "C:C2-Error",
+     "D:C3 yield": "E:C3-Error",
+     "G:CO2 yield": "H:CO2-Error"
+    },
+    "not_y": [
+     "C2-Error",
+     "C3-Error",
+     "CO2-Error"
+    ],
+    "empty_cols": [
+     "I"
+    ]
+   }
+  },
+  {
+   "id": "PX-94",
+   "title": "Valorization of biomass into amine- functionalized bio graphene for ef：Figure 7",
+   "source": {
+    "doi": "10.1371/journal.pone.0231045",
+    "article": "Valorization of biomass into amine- functionalized bio graphene for efficient ciprofloxacin adsorption in water-modeling and optimization study.",
+    "figure": "Figure 7",
+    "file_url": "https://journals.plos.org/plosone/article/file?type=supplementary&id=info:doi/10.1371/journal.pone.0231045.s002",
+    "license": "CC-BY-4.0"
+   },
+   "file": "pone.0231045.s002.xlsx",
+   "pick": {
+    "table": "pone.0231045.s002.xlsx",
+    "sheet": "Sheet3"
+   },
+   "discipline": "chemistry",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "title_rows",
+    "leading_blank_column",
+    "side_note_block",
+    "units_in_header",
+    "ragged_columns"
+   ],
+   "author_chart": "linearised kinetic plots (three panels), points per initial concentration with dashed linear fits",
+   "task": "relationship",
+   "expect": {
+    "acceptable_top": [
+     "scatter_fit",
+     "scatter",
+     "line_points"
+    ]
+   },
+   "status": "unreadable",
+   "cause": "unreadable",
+   "structure": {
+    "region": "B4:I30",
+    "header_rows": [
+     4
+    ],
+    "interpretation": "plain",
+    "x": "B:t(min)",
+    "not_y": [
+     "C0"
+    ],
+    "blocks": [
+     "K70:O110",
+     "E61:F66"
+    ]
+   }
+  },
+  {
+   "id": "PX-95",
+   "title": "Efficient removal of arsenic (V) and methyl orange from aqueous soluti：Figure 2B",
+   "source": {
+    "doi": "10.1371/journal.pone.0337694",
+    "article": "Efficient removal of arsenic (V) and methyl orange from aqueous solution using hollow magnetic chitosan composite microspheres: Low arsenic concentration, high adsorption capacity, and minimal adsorbent requirement.",
+    "figure": "Figure 2B",
+    "file_url": "https://journals.plos.org/plosone/article/file?type=supplementary&id=info:doi/10.1371/journal.pone.0337694.s013",
+    "license": "CC-BY-4.0"
+   },
+   "file": "pone.0337694.s013.xlsx",
+   "pick": {
+    "table": "pone.0337694.s013.xlsx",
+    "sheet": "XRD"
+   },
+   "discipline": "chemistry",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "units_in_header"
+   ],
+   "author_chart": "stacked XRD patterns, intensity vs 2θ, five samples",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "signal_stack",
+     "offset_lines",
+     "line_points"
+    ]
+   },
+   "status": "ok",
+   "cause": null,
+   "structure": {
+    "region": "A1:F1393",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": "A:2Theta(deg.)"
+   }
+  },
+  {
+   "id": "PX-96",
+   "title": "Effect of gravity on colloidal particle transport in a saturated porou：Figure 6e",
+   "source": {
+    "doi": "10.1371/journal.pone.0275644",
+    "article": "Effect of gravity on colloidal particle transport in a saturated porous medium: Analytical solutions and experiments.",
+    "figure": "Figure 6e",
+    "file_url": "https://journals.plos.org/plosone/article/file?type=supplementary&id=info:doi/10.1371/journal.pone.0275644.s002",
+    "license": "CC-BY-4.0"
+   },
+   "file": "pone.0275644.s002.xlsx",
+   "pick": {
+    "table": "pone.0275644.s002.xlsx",
+    "sheet": "v=0.0255cms"
+   },
+   "discipline": "chemistry",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "two_row_header",
+    "multi_block_side_by_side",
+    "blank_separator_columns",
+    "ragged_columns",
+    "units_in_header",
+    "multi_sheet"
+   ],
+   "author_chart": "breakthrough curves of relative concentration vs pore volume: theoretical lines and experimental points for three seepage directions",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "line_points",
+     "trend_facets",
+     "scatter"
+    ]
+   },
+   "status": "unreadable",
+   "cause": "unreadable",
+   "structure": {
+    "region": "A1:Q752",
+    "header_rows": [
+     1,
+     2
+    ],
+    "interpretation": "plain",
+    "x": "A:Pore volume",
+    "empty_cols": [
+     "H",
+     "I",
+     "J"
+    ],
+    "separators": [
+     "H",
+     "I",
+     "J"
+    ]
+   }
+  },
+  {
+   "id": "PX-97",
+   "title": "Spatially resolved photocatalytic active sites and quantum efficiency ：Figure 4a",
+   "source": {
+    "doi": "10.1038/s41467-025-62284-x",
+    "article": "Spatially resolved photocatalytic active sites and quantum efficiency in a 2D semiconductor.",
+    "figure": "Figure 4a",
+    "file_url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC12297338.1/41467_2025_62284_MOESM3_ESM.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "41467_2025_62284_MOESM3_ESM.xlsx",
+   "pick": {
+    "table": "41467_2025_62284_MOESM3_ESM.xlsx",
+    "sheet": "Figure 4a"
+   },
+   "discipline": "chemistry",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "title_rows",
+    "multi_sheet",
+    "units_in_header"
+   ],
+   "author_chart": "spatial colour map of external quantum efficiency over x-y position",
+   "task": "pattern_in_matrix",
+   "expect": {
+    "acceptable_top": [
+     "heatmap",
+     "field_map"
+    ]
+   },
+   "status": "unreadable",
+   "cause": "unreadable",
+   "structure": {
+    "region": "A3:ALO84",
+    "header_rows": [
+     3
+    ],
+    "interpretation": "matrix",
+    "x": null,
+    "label": "B:"
+   }
+  },
+  {
+   "id": "PX-98",
+   "title": "Structural layer applicability of semi-flexible material for rutting r：Figure 6c",
+   "source": {
+    "doi": "10.1371/journal.pone.0294659",
+    "article": "Structural layer applicability of semi-flexible material for rutting resistance: A coupled temperature-mechanical approach.",
+    "figure": "Figure 6c",
+    "file_url": "https://journals.plos.org/plosone/article/file?type=supplementary&id=info:doi/10.1371/journal.pone.0294659.s002",
+    "license": "CC-BY-4.0"
+   },
+   "file": "pone.0294659.s002.xlsx",
+   "pick": {
+    "table": "pone.0294659.s002.xlsx",
+    "sheet": "（c）SFM validation"
+   },
+   "discipline": "physics",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "two_row_header",
+    "multi_sheet",
+    "units_in_header"
+   ],
+   "author_chart": "rutting depth vs loading passes (log x): measured points with error bars and simulated dashed line",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "line_err",
+     "line_points",
+     "points_err"
+    ]
+   },
+   "status": "wrong",
+   "cause": "wrong_layout",
+   "structure": {
+    "region": "A1:D10",
+    "header_rows": [
+     1,
+     2
+    ],
+    "interpretation": "plain",
+    "x": "A:Loading passes",
+    "err": {
+     "B:test": "D:error bar"
+    },
+    "not_y": [
+     "error bar"
+    ]
+   }
+  },
+  {
+   "id": "PX-99",
+   "title": "Floquet parity-time symmetry in integrated photonics.：Figure 2c",
+   "source": {
+    "doi": "10.1038/s41467-024-45226-x",
+    "article": "Floquet parity-time symmetry in integrated photonics.",
+    "figure": "Figure 2c",
+    "file_url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC10830577.1/41467_2024_45226_MOESM3_ESM.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "41467_2024_45226_MOESM3_ESM.xlsx",
+   "pick": {
+    "table": "41467_2024_45226_MOESM3_ESM.xlsx",
+    "sheet": "Data for Fig. 2(c)"
+   },
+   "discipline": "physics",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "blank_separator_columns",
+    "multi_sheet"
+   ],
+   "author_chart": "light intensity in two waveguides vs time, two curves, total intensity as inset (no time column in sheet)",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "line_points",
+     "trend_facets"
+    ]
+   },
+   "status": "ok",
+   "cause": null,
+   "structure": {
+    "region": "A1:D967",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "empty_cols": [
+     "C"
+    ],
+    "separators": [
+     "C"
+    ]
+   }
+  },
+  {
+   "id": "PX-100",
+   "title": "Multilevel design and construction in nanomembrane rolling for three-d：Supplementary Figure 63",
+   "source": {
+    "doi": "10.1038/s41467-024-47405-2",
+    "article": "Multilevel design and construction in nanomembrane rolling for three-dimensional angle-sensitive photodetection.",
+    "figure": "Supplementary Figure 63",
+    "file_url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC11004118.1/41467_2024_47405_MOESM11_ESM.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "41467_2024_47405_MOESM11_ESM.xlsx",
+   "pick": {
+    "table": "41467_2024_47405_MOESM11_ESM.xlsx",
+    "sheet": "Supplementary fig 63"
+   },
+   "discipline": "physics",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "three_row_header",
+    "multi_block_side_by_side",
+    "unequal_n",
+    "multi_sheet",
+    "units_in_header"
+   ],
+   "author_chart": "six panels of photocurrent transient vs time, one per detector structure",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "trend_facets",
+     "line_points",
+     "offset_lines"
+    ]
+   },
+   "status": "wrong",
+   "cause": "wrong_layout",
+   "structure": {
+    "region": "A1:R20003",
+    "header_rows": [
+     1,
+     2,
+     3
+    ],
+    "interpretation": "plain",
+    "x": "A:Time",
+    "not_y": [
+     "Time"
+    ]
+   }
+  },
+  {
+   "id": "PX-101",
+   "title": "Radiative plasma simulations of black hole accretion flow coronae in t：Figure 2a",
+   "source": {
+    "doi": "10.1038/s41467-024-51257-1",
+    "article": "Radiative plasma simulations of black hole accretion flow coronae in the hard and soft states.",
+    "figure": "Figure 2a",
+    "file_url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC11327351.1/41467_2024_51257_MOESM3_ESM.zip",
+    "license": "CC-BY-4.0"
+   },
+   "file": "41467_2024_51257_fig2a.txt",
+   "pick": {
+    "table": "41467_2024_51257_fig2a.txt"
+   },
+   "discipline": "physics",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "units_in_header"
+   ],
+   "author_chart": "log-log emission spectra, seven curves coloured by compactness",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "line_points",
+     "trend_facets",
+     "signal_stack"
+    ]
+   },
+   "status": "wrong",
+   "cause": "wrong_method",
+   "structure": {
+    "region": "A1:H129",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": "A:# E (keV)"
+   }
+  },
+  {
+   "id": "PX-102",
+   "title": "Strain-graded quantum dots with spectrally pure, stable and polarized ：Figure 3a",
+   "source": {
+    "doi": "10.1038/s41467-024-49791-z",
+    "article": "Strain-graded quantum dots with spectrally pure, stable and polarized emission.",
+    "figure": "Figure 3a",
+    "file_url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC11220006.1/41467_2024_49791_MOESM3_ESM.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "41467_2024_49791_MOESM3_ESM.xlsx",
+   "pick": {
+    "table": "41467_2024_49791_MOESM3_ESM.xlsx",
+    "sheet": "Fig3"
+   },
+   "discipline": "physics",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "title_row",
+    "two_row_header",
+    "multi_block_side_by_side",
+    "blank_separator_columns",
+    "ragged_columns",
+    "multi_sheet",
+    "units_in_header"
+   ],
+   "author_chart": "scatter of on-time fraction vs strain parameter for four quantum-dot samples (column pairs)",
+   "task": "relationship",
+   "expect": {
+    "acceptable_top": [
+     "scatter",
+     "scatter_fit",
+     "points_mean"
+    ]
+   },
+   "status": "unreadable",
+   "cause": "unreadable",
+   "structure": {
+    "region": "A2:H42",
+    "header_rows": [
+     2
+    ],
+    "interpretation": "plain",
+    "x": "A:β* (%)",
+    "blocks": [
+     "J2:L2001",
+     "N2:W63",
+     "Y2:AB345",
+     "AD2:AJ635",
+     "AL2:AV181"
+    ],
+    "ragged": true
+   }
+  },
+  {
+   "id": "PX-103",
+   "title": "Genomic variation of European beech reveals signals of local adaptatio：Figure 5b",
+   "source": {
+    "doi": "10.1038/s41467-024-52933-y",
+    "article": "Genomic variation of European beech reveals signals of local adaptation despite high levels of phenotypic plasticity.",
+    "figure": "Figure 5b",
+    "file_url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC11450180.1/41467_2024_52933_MOESM17_ESM.txt",
+    "license": "CC-BY-4.0"
+   },
+   "file": "41467_2024_52933_MOESM17_ESM.txt",
+   "pick": {
+    "table": "41467_2024_52933_MOESM17_ESM.txt"
+   },
+   "discipline": "ecology",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "long_table"
+   ],
+   "author_chart": "map of populations (longitude/latitude) coloured by gradient-forest genomic offset, point size = number of individuals",
+   "task": "relationship",
+   "expect": {
+    "acceptable_top": [
+     "field_map",
+     "scatter"
+    ]
+   },
+   "status": "wrong",
+   "cause": "wrong_method",
+   "structure": {
+    "region": "A1:E91",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": "D:longitude",
+    "label": "B:population"
+   }
+  },
+  {
+   "id": "PX-104",
+   "title": "Secondary metabolites of Hülle cells mediate protection of fungal repr：Figure 6—figure supplement 1a",
+   "source": {
+    "doi": "10.7554/elife.68058",
+    "article": "Secondary metabolites of Hülle cells mediate protection of fungal reproductive and overwintering structures against fungivorous animals.",
+    "figure": "Figure 6—figure supplement 1a",
+    "file_url": "https://cdn.elifesciences.org/articles/68058/elife-68058-fig6-figsupp1-data1-v1.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-68058-fig6-figsupp1-data1-v1.xlsx",
+   "pick": {
+    "table": "elife-68058-fig6-figsupp1-data1-v1.xlsx",
+    "sheet": "source data 1"
+   },
+   "discipline": "biology",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "title_rows",
+    "leading_blank_column",
+    "groups_in_rows",
+    "two_row_header",
+    "blank_separator_columns",
+    "side_note_block"
+   ],
+   "author_chart": "bars with SD of halo diameter for wild type and three deletion strains (2 technical x 2 biological replicates)",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "points_mean",
+     "box_points",
+     "bar_points"
+    ]
+   },
+   "status": "unreadable",
+   "cause": "unreadable",
+   "structure": {
+    "region": "B4:K9",
+    "header_rows": [
+     4,
+     5
+    ],
+    "interpretation": "row_groups",
+    "x": null,
+    "label": "B:",
+    "row_groups": [
+     "wt",
+     "∆mdpC",
+     "∆mdpL",
+     "∆mdpD"
+    ],
+    "empty_cols": [
+     "G"
+    ],
+    "separators": [
+     "G"
+    ],
+    "blocks": [
+     "B11:B11"
+    ]
+   }
+  },
+  {
+   "id": "PX-105",
+   "title": "Herbicide dose-response thresholds in sands to assess the risk of non-：Figure 3",
+   "source": {
+    "doi": "10.1371/journal.pone.0330225",
+    "article": "Herbicide dose-response thresholds in sands to assess the risk of non-target damage to winter grain crops.",
+    "figure": "Figure 3",
+    "file_url": "https://journals.plos.org/plosone/article/file?type=supplementary&id=info:doi/10.1371/journal.pone.0330225.s011",
+    "license": "CC-BY-4.0"
+   },
+   "file": "pone.0330225.s011.xlsx",
+   "pick": {
+    "table": "pone.0330225.s011.xlsx",
+    "sheet": "DRC_data"
+   },
+   "discipline": "ecology",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "long_table",
+    "units_in_header"
+   ],
+   "author_chart": "log-logistic dose-response curves with points and confidence band, one panel per crop-herbicide pair",
+   "task": "dose_response",
+   "expect": {
+    "acceptable_top": [
+     "points_mean",
+     "line_band",
+     "line_points",
+     "line_err",
+     "trend_facets"
+    ]
+   },
+   "status": "ok",
+   "cause": null,
+   "structure": {
+    "region": "A1:H577",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": "D:Conc",
+    "not_y": [
+     "Rep",
+     "Conc"
+    ]
+   }
+  },
+  {
+   "id": "PX-106",
+   "title": "Nutrient-induced acidification modulates soil biodiversity-function re：Figure 1a",
+   "source": {
+    "doi": "10.1038/s41467-024-47323-3",
+    "article": "Nutrient-induced acidification modulates soil biodiversity-function relationships.",
+    "figure": "Figure 1a",
+    "file_url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC10991381.1/41467_2024_47323_MOESM3_ESM.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "41467_2024_47323_MOESM3_ESM.xlsx",
+   "pick": {
+    "table": "41467_2024_47323_MOESM3_ESM.xlsx",
+    "sheet": "Fig.1"
+   },
+   "discipline": "ecology",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "title_rows",
+    "summary_table",
+    "mean_sd_pairs",
+    "stats_columns",
+    "multi_sheet"
+   ],
+   "author_chart": "mean ± SE dots with jittered samples per nutrient treatment, four panels with significance letters",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "points_err",
+     "bar_err"
+    ]
+   },
+   "status": "unreadable",
+   "cause": "unreadable",
+   "structure": {
+    "region": "A9:H13",
+    "header_rows": [
+     9
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "label": "A:",
+    "value": "B:LabileC",
+    "err": {
+     "B:LabileC": "C:std"
+    },
+    "not_y": [
+     "std",
+     "r"
+    ],
+    "blocks": [
+     "A22:C26",
+     "A37:H41",
+     "A65:H69",
+     "A93:H97"
+    ]
+   }
+  },
+  {
+   "id": "PX-107",
+   "title": "Perception of rural adolescents and parents regarding child marriage: ：Figure 2",
+   "source": {
+    "doi": "10.1371/journal.pone.0329648",
+    "article": "Perception of rural adolescents and parents regarding child marriage: Findings of a community-based cross-sectional study in Bangladesh.",
+    "figure": "Figure 2",
+    "file_url": "https://journals.plos.org/plosone/article/file?type=supplementary&id=info:doi/10.1371/journal.pone.0329648.s004",
+    "license": "CC-BY-4.0"
+   },
+   "file": "pone.0329648.s004.xlsx",
+   "pick": {
+    "table": "pone.0329648.s004.xlsx",
+    "sheet": "Sheet1"
+   },
+   "discipline": "psychology",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "long_table",
+    "multi_sheet"
+   ],
+   "author_chart": "clustered bars: percentage supporting vs not supporting, by participant type and total (computed from per-respondent rows)",
+   "task": "part_whole",
+   "expect": {
+    "acceptable_top": [
+     "grouped_bar",
+     "stacked_bar",
+     "hist"
+    ]
+   },
+   "status": "unreadable",
+   "cause": "unreadable",
+   "structure": {
+    "region": "A1:BS1031",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": "B:Participant_type",
+    "label": "A:ID_No",
+    "not_y": [
+     "ID_No"
+    ]
+   }
+  },
+  {
+   "id": "PX-108",
+   "title": "Effects of the abacus-based mental calculation training application \"S：Figure 3",
+   "source": {
+    "doi": "10.1371/journal.pone.0299201",
+    "article": "Effects of the abacus-based mental calculation training application \"SoroTouch\" on cognitive functions: A randomized controlled trial.",
+    "figure": "Figure 3",
+    "file_url": "https://journals.plos.org/plosone/article/file?type=supplementary&id=info:doi/10.1371/journal.pone.0299201.s007",
+    "license": "CC-BY-4.0"
+   },
+   "file": "pone.0299201.s007.xlsx",
+   "pick": {
+    "table": "pone.0299201.s007.xlsx",
+    "sheet": "S1 table"
+   },
+   "discipline": "psychology",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "two_row_header",
+    "sparse_header",
+    "summary_table",
+    "stats_columns",
+    "groups_in_rows",
+    "many_groups"
+   ],
+   "author_chart": "line panels per test: mean change from baseline with SE for two groups over months",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "line_err",
+     "line_band",
+     "line_points",
+     "trend_facets"
+    ]
+   },
+   "status": "unreadable",
+   "cause": "unreadable",
+   "structure": {
+    "region": "A1:U20",
+    "header_rows": [
+     1,
+     2
+    ],
+    "interpretation": "row_groups",
+    "x": null,
+    "row_groups": [
+     "1 month",
+     "2 months",
+     "3 months",
+     "4 months",
+     "5 months",
+     "6 months"
+    ]
+   }
+  },
+  {
+   "id": "PX-109",
+   "title": "Dopamine release in human associative striatum during reversal learnin：Supplementary Figure 3d",
+   "source": {
+    "doi": "10.1038/s41467-023-44358-w",
+    "article": "Dopamine release in human associative striatum during reversal learning.",
+    "figure": "Supplementary Figure 3d",
+    "file_url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC10762220.1/41467_2023_44358_MOESM4_ESM.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "41467_2023_44358_MOESM4_ESM.xlsx",
+   "pick": {
+    "table": "41467_2023_44358_MOESM4_ESM.xlsx",
+    "sheet": "Fig. S3d"
+   },
+   "discipline": "psychology",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "long_table",
+    "multi_sheet"
+   ],
+   "author_chart": "paired violins with connected points, parameter value for positive vs negative valence, three panels",
+   "task": "paired_change",
+   "expect": {
+    "acceptable_top": [
+     "paired_lines",
+     "violin_points",
+     "box_points",
+     "points_mean"
+    ]
+   },
+   "status": "ok",
+   "cause": null,
+   "structure": {
+    "region": "A1:E201",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": "E:valence",
+    "label": "A:id",
+    "not_y": [
+     "id"
+    ]
+   }
+  },
+  {
+   "id": "PX-110",
+   "title": "Neural activity tracking identity and confidence in social information：Figure 4e",
+   "source": {
+    "doi": "10.7554/elife.71315",
+    "article": "Neural activity tracking identity and confidence in social information.",
+    "figure": "Figure 4e",
+    "file_url": "https://cdn.elifesciences.org/articles/71315/elife-71315-fig4-data1-v1.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-71315-fig4-data1-v1.xlsx",
+   "pick": {
+    "table": "elife-71315-fig4-data1-v1.xlsx",
+    "sheet": "Fig4e_dmpfc"
+   },
+   "discipline": "psychology",
+   "lang": "en",
+   "split": "holdout",
+   "shape": [
+    "title_row",
+    "replicates_in_columns",
+    "multi_sheet"
+   ],
+   "author_chart": "bars mean ± SEM with individual participants, current vs past interval setting",
+   "task": "paired_change",
+   "expect": {
+    "acceptable_top": [
+     "paired_lines",
+     "points_mean",
+     "box_points",
+     "bar_points",
+     "violin_points"
+    ]
+   },
+   "status": "wrong",
+   "cause": "wrong_method",
+   "structure": {
+    "region": "A2:C26",
+    "header_rows": [
+     2
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "groups": [
+     "current confidence",
+     "past confidence"
+    ],
+    "label": "A:subjects",
+    "not_y": [
+     "subjects"
+    ]
+   }
+  },
+  {
+   "id": "PX-111",
+   "title": "A study of gene expression programming algorithm for dynamically adjus：Figure 3",
+   "source": {
+    "doi": "10.1371/journal.pone.0321711",
+    "article": "A study of gene expression programming algorithm for dynamically adjusting the parameters of genetic operators",
+    "figure": "Figure 3",
+    "file_url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC12129357.1/pone.0321711.s002.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "pone.0321711.s002.xlsx",
+   "pick": {
+    "table": "pone.0321711.s002.xlsx",
+    "sheet": "Overview"
+   },
+   "discipline": "physics",
+   "lang": "zh",
+   "split": "holdout",
+   "shape": [
+    "title_rows",
+    "two_row_header",
+    "summary_table",
+    "side_note_block",
+    "many_groups"
+   ],
+   "author_chart": "grouped bars of R-squared per test function, one colour per algorithm (three panels by function range); uses the lower R-squared block",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "grouped_bar",
+     "heatmap"
+    ]
+   },
+   "status": "wrong",
+   "cause": "wrong_method",
+   "structure": {
+    "region": "A2:M37",
+    "header_rows": [
+     2,
+     3
+    ],
+    "interpretation": "matrix",
+    "x": null,
+    "label": "A:测试函数",
+    "blocks": [
+     "A2:M13",
+     "B20:L27",
+     "B30:L37"
+    ]
+   }
+  },
+  {
+   "id": "PX-112",
+   "title": "Quantitative assessment method for firefighting danger based on numeri：Figure 2",
+   "source": {
+    "doi": "10.1371/journal.pone.0328733",
+    "article": "Quantitative assessment method for firefighting danger based on numerical simulation of forest fire spread in canyon wind fields",
+    "figure": "Figure 2",
+    "file_url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC12289084.1/pone.0328733.s003.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "pone.0328733.s003.xlsx",
+   "pick": {
+    "table": "pone.0328733.s003.xlsx",
+    "sheet": "XIHE_Meteorological_Data_169863"
+   },
+   "discipline": "ecology",
+   "lang": "zh",
+   "split": "holdout",
+   "shape": [
+    "title_rows",
+    "units_in_header",
+    "side_note_block"
+   ],
+   "author_chart": "two stacked time-series scatter panels sharing the date axis: wind speed and wind direction, hourly over ten days",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "trend_facets",
+     "scatter",
+     "line_points"
+    ]
+   },
+   "status": "wrong",
+   "cause": "wrong_method",
+   "structure": {
+    "region": "A8:I248",
+    "header_rows": [
+     8
+    ],
+    "interpretation": "plain",
+    "x": "A:日期"
+   }
+  },
+  {
+   "id": "PX-113",
+   "title": "The effect of mindfulness-based Tai Chi Chuan on mobile phone addictio：Figure 3",
+   "source": {
+    "doi": "10.1371/journal.pone.0314211",
+    "article": "The effect of mindfulness-based Tai Chi Chuan on mobile phone addiction among male college students is associated with executive functions",
+    "figure": "Figure 3",
+    "file_url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC12061109.1/pone.0314211.s004.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "pone.0314211.s004.xlsx",
+   "pick": {
+    "table": "pone.0314211.s004.xlsx",
+    "sheet": "最终版数据"
+   },
+   "discipline": "psychology",
+   "lang": "zh",
+   "split": "holdout",
+   "shape": [
+    "long_table"
+   ],
+   "author_chart": "clustered bars mean + SD, pre-test vs post-test for control and experimental groups, one panel per measure",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "grouped_bar",
+     "box_points",
+     "bar_points",
+     "violin_points",
+     "paired_lines"
+    ]
+   },
+   "status": "wrong",
+   "cause": "wrong_method",
+   "structure": {
+    "region": "A1:AA67",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": "B:组别",
+    "label": "A:序号",
+    "not_y": [
+     "序号",
+     "年"
+    ]
+   }
+  },
+  {
+   "id": "PX-114",
+   "title": "The effect of leverage manipulation on real estate firms’ financial ri：Figure 1",
+   "source": {
+    "doi": "10.1371/journal.pone.0330709",
+    "article": "The effect of leverage manipulation on real estate firms’ financial risk: Based on the interest conflicts perspective",
+    "figure": "Figure 1",
+    "file_url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC12407431.1/pone.0330709.s003.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "pone.0330709.s003.xlsx",
+   "pick": {
+    "table": "pone.0330709.s003.xlsx",
+    "sheet": "Sheet1"
+   },
+   "discipline": "psychology",
+   "lang": "zh",
+   "split": "holdout",
+   "shape": [
+    "units_in_header"
+   ],
+   "author_chart": "dual-axis lines with markers: average housing price and leverage ratio by year",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "line_units",
+     "line_points",
+     "trend_facets"
+    ]
+   },
+   "status": "wrong",
+   "cause": "wrong_layout",
+   "structure": {
+    "region": "A1:C16",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": "A:"
    }
   }
  ]

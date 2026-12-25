@@ -60,6 +60,11 @@ on:
     # 哪些凭据」的唯一出处，少配一个时症状不再是「构建出来但没签名」。
     # 全部 `required: false`：没配签名密钥时构建照跑，只是产物不签名
     # （build_desktop.py 会就地关掉 createUpdaterArtifacts 并打 warning）。
+      channel:
+        description: "stable（正式版）或 beta（与正式版并存的测试版，ADR 0234）"
+        required: false
+        default: stable
+        type: string
     secrets:
       MACOS_CERTIFICATE:
         required: false
@@ -237,6 +242,10 @@ jobs:
       # 签名/公证凭据必须**失败**而不是 warning（1.0 审计 P1-07）；
       # 非发行的手动 dispatch 构建（release_build=false）保留未签名试构建路径。
       IS_RELEASE_BUILD: ${{ inputs.release_build && '1' || '0' }}
+      # 产品通道（ADR 0234）。单独 dispatch 没有这个输入，按正式版。CHANNEL_CONFIG 是 tauri 的叠加配置参数，
+      # 每一处 tauri build / bundle 都要带（用表达式直接展开：零个或两个参数，路径里没有空格）。
+      CHANNEL: ${{ inputs.channel || 'stable' }}
+      CHANNEL_CONFIG: ${{ inputs.channel == 'beta' && '--config src-tauri/tauri.beta.conf.json' || '' }}
       MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
       MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
       MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
@@ -246,7 +255,8 @@ jobs:
       # 更新器包的 minisign 私钥（与 tauri.conf.json 里的 pubkey 配对）。
       # 没配 secret 时 createUpdaterArtifacts 会失败，所以构建那步按有没有
       # 密钥分岔——**发行链不能因为「暂时没配更新器」整个断掉**。
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      # 测试版没有自己的更新清单（ADR 0234 第 3 期），也就不出更新包：不给它私钥，下面所有更新包步骤自然跳过
+      TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.channel != 'beta' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -288,7 +298,7 @@ jobs:
           set -euo pipefail
           [ "$IS_RELEASE_BUILD" = "1" ] || { echo "非发行构建：跳过签名门禁"; exit 0; }
           missing=()
-          [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ] || missing+=("TAURI_SIGNING_PRIVATE_KEY（更新包签名）")
+          [ "${CHANNEL:-stable}" = "beta" ] || [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ] || missing+=("TAURI_SIGNING_PRIVATE_KEY（更新包签名）")
           if [ "$RUNNER_OS" = "macOS" ]; then
             [ -n "${MACOS_CERTIFICATE:-}" ]   || missing+=("MACOS_CERTIFICATE")
             [ -n "${MACOS_SIGN_IDENTITY:-}" ] || missing+=("MACOS_SIGN_IDENTITY")
@@ -335,9 +345,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APP_NAME="$(PYTHONPATH=src python -c 'from tavotto.engine import brand; print(brand.PRODUCT_NAME)')"
-          test -n "$APP_NAME" || { echo "::error::读不到 brand.PRODUCT_NAME"; exit 1; }
+          # 闭集在这里判：display_name 对不认识的通道会抛，不会默默当成正式版
+          APP_NAME="$(PYTHONPATH=src python -c 'import sys; from tavotto.engine import brand; print(brand.display_name(sys.argv[1]))' "$CHANNEL")"
+          test -n "$APP_NAME" || { echo "::error::读不到产品名"; exit 1; }
           echo "APP_NAME=$APP_NAME" >> "$GITHUB_ENV"
+          # 安装包文件名的开头：Tavotto / Tavotto-Beta（文件名里不留空格）
+          echo "FILE_STEM=${APP_NAME// /-}" >> "$GITHUB_ENV"
 
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
         with: { version: 11.27.1 }
@@ -424,12 +437,12 @@ jobs:
             LIMIT=0
           fi
           if [ "$LIMIT" = "0" ]; then
-            python scripts/build_desktop.py --skip-tauri
+            python scripts/build_desktop.py --skip-tauri --channel "$CHANNEL"
           else
             python scripts/ci/step_watchdog.py --timeout-min "$LIMIT" \
               --label "sidecar 构建" --diag-dir "$RUNNER_TEMP/build-hang-diag" \
               --clean dist/Tavotto --clean build \
-              -- python scripts/build_desktop.py --skip-tauri
+              -- python scripts/build_desktop.py --skip-tauri --channel "$CHANNEL"
           fi
 
       - name: 上传 sidecar 构建挂死诊断（仅看门狗触发过时才有文件）
@@ -526,8 +539,8 @@ jobs:
       - name: sidecar 冒烟（真产物：认证/项目/渲染/导出/退出）
         shell: bash
         run: |
-          if [ "$RUNNER_OS" = "Windows" ]; then EXE=dist/Tavotto/Tavotto.exe
-          else EXE=dist/Tavotto/Tavotto; fi
+          if [ "$RUNNER_OS" = "Windows" ]; then EXE="dist/Tavotto/$APP_NAME.exe"
+          else EXE="dist/Tavotto/$APP_NAME"; fi
           python scripts/smoke_desktop.py --sidecar "$EXE"
 
       - name: 发布前冒烟：内置 runtime 真能渲染
@@ -542,8 +555,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [ "$RUNNER_OS" = "Windows" ]; then EXE=dist/Tavotto/Tavotto.exe
-          else EXE=dist/Tavotto/Tavotto; fi
+          if [ "$RUNNER_OS" = "Windows" ]; then EXE="dist/Tavotto/$APP_NAME.exe"
+          else EXE="dist/Tavotto/$APP_NAME"; fi
           python scripts/smoke_app.py --exe "$EXE" \
             --figures examples/runtime_check \
             --expect-source bundled --expect-runtime \
@@ -576,10 +589,10 @@ jobs:
             ARCH_CONFIG=(--config src-tauri/tauri.intel.conf.json)
           fi
           if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
-            pnpm dlx @tauri-apps/cli@2.11.4 build --bundles ${{ matrix.bundles }} ${ARCH_CONFIG[@]+"${ARCH_CONFIG[@]}"}
+            pnpm dlx @tauri-apps/cli@2.11.4 build --bundles ${{ matrix.bundles }} ${{ env.CHANNEL_CONFIG }} ${ARCH_CONFIG[@]+"${ARCH_CONFIG[@]}"}
           else
             echo "::warning::没有 TAURI_SIGNING_PRIVATE_KEY——本次不产出更新包，桌面版只能手动下载新版"
-            pnpm dlx @tauri-apps/cli@2.11.4 build --bundles ${{ matrix.bundles }} \
+            pnpm dlx @tauri-apps/cli@2.11.4 build --bundles ${{ matrix.bundles }} ${{ env.CHANNEL_CONFIG }} \
               --config '{"bundle":{"createUpdaterArtifacts":false}}' ${ARCH_CONFIG[@]+"${ARCH_CONFIG[@]}"}
           fi
 
@@ -593,9 +606,9 @@ jobs:
         run: |
           set -euo pipefail
           if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
-            pnpm dlx @tauri-apps/cli@2.11.4 build --no-bundle
+            pnpm dlx @tauri-apps/cli@2.11.4 build --no-bundle ${{ env.CHANNEL_CONFIG }}
           else
-            pnpm dlx @tauri-apps/cli@2.11.4 build --no-bundle \
+            pnpm dlx @tauri-apps/cli@2.11.4 build --no-bundle ${{ env.CHANNEL_CONFIG }} \
               --config '{"bundle":{"createUpdaterArtifacts":false}}'
           fi
 
@@ -639,10 +652,10 @@ jobs:
           CONF="$RUNNER_TEMP/tauri-signcommand.conf.json"
           python scripts/ci/windows_pe_signing.py signcommand-config "$CONF"
           if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
-            pnpm dlx @tauri-apps/cli@2.11.4 bundle --bundles ${{ matrix.bundles }} --config "$CONF"
+            pnpm dlx @tauri-apps/cli@2.11.4 bundle --bundles ${{ matrix.bundles }} ${{ env.CHANNEL_CONFIG }} --config "$CONF"
           else
             echo "::warning::没有 TAURI_SIGNING_PRIVATE_KEY——本次不产出更新包，桌面版只能手动下载新版"
-            pnpm dlx @tauri-apps/cli@2.11.4 bundle --bundles ${{ matrix.bundles }} \
+            pnpm dlx @tauri-apps/cli@2.11.4 bundle --bundles ${{ matrix.bundles }} ${{ env.CHANNEL_CONFIG }} \
               --config '{"bundle":{"createUpdaterArtifacts":false}}' --config "$CONF"
           fi
 
@@ -668,7 +681,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APP=src-tauri/target/release/bundle/macos/Tavotto.app
+          APP="src-tauri/target/release/bundle/macos/$APP_NAME.app"
           python scripts/relink_macos_symlinks.py relink --src dist/Tavotto --app "$APP"
           python scripts/relink_macos_symlinks.py check --app "$APP"
 
@@ -782,7 +795,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           set -euo pipefail
-          APP=src-tauri/target/release/bundle/macos/Tavotto.app
+          APP="src-tauri/target/release/bundle/macos/$APP_NAME.app"
           CONF=src-tauri/tauri.conf.json
           if [ "${{ matrix.arch }}" = "x86_64" ]; then CONF=src-tauri/tauri.intel.conf.json; fi
           MIN_OS=$(python -c "import json,sys; print(json.load(open(sys.argv[1]))['bundle']['macOS']['minimumSystemVersion'])" "$CONF")
@@ -793,7 +806,7 @@ jobs:
         if: runner.os == 'macOS' && env.MACOS_SIGN_IDENTITY != ''
         run: |
           set -euo pipefail
-          APP=src-tauri/target/release/bundle/macos/Tavotto.app
+          APP="src-tauri/target/release/bundle/macos/$APP_NAME.app"
           # 自内向外签**所有** Mach-O——漏一个公证就 Invalid，这是 0.1.3 时代
           # 用真公证换来的教训。内置 runtime 进来之后这件事从「几十个」变成
           # 「五百多个」（解释器 + numpy/scipy/pandas 的全部扩展模块），
@@ -807,7 +820,7 @@ jobs:
         if: runner.os == 'macOS' && env.MACOS_SIGN_IDENTITY != ''
         run: |
           set -euo pipefail
-          APP=src-tauri/target/release/bundle/macos/Tavotto.app
+          APP="src-tauri/target/release/bundle/macos/$APP_NAME.app"
           ARCH="${{ matrix.arch }}"
           # `--verify --deep` 验不出「Resources 里躺着一个没签名的 .so」——
           # 那种文件是被当作*资源*封进签名的，封条本身合法。所以必须逐个验。
@@ -828,21 +841,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          SRC=src-tauri/target/release/bundle/macos/Tavotto.app
+          SRC="src-tauri/target/release/bundle/macos/$APP_NAME.app"
           DEST="$RUNNER_TEMP/我的 应用 目录"
           mkdir -p "$DEST"
-          ditto "$SRC" "$DEST/Tavotto.app"
-          SIDECAR="$DEST/Tavotto.app/Contents/Resources/sidecar/Tavotto/Tavotto"
+          ditto "$SRC" "$DEST/$APP_NAME.app"
+          SIDECAR="$DEST/$APP_NAME.app/Contents/Resources/sidecar/Tavotto/$APP_NAME"
           test -x "$SIDECAR" || { echo "::error::.app 里没有可执行的 sidecar: $SIDECAR"; exit 1; }
           # 项目许可证随 .app 走（issue #182）：tauri.conf.json 的 bundle.resources
           # 把仓库根 LICENSE 映射到 $RESOURCES/LICENSE.txt（不叫 LICENSE：Windows 安装根同时是数据目录，
           # 不分大小写会占住授权目录 license/，TVM-VCKA）；只查「文件在」不够，
           # 空文件或映射错了源也算在，所以还要认 AGPL 全文的抬头。
-          LIC="$DEST/Tavotto.app/Contents/Resources/LICENSE.txt"
+          LIC="$DEST/$APP_NAME.app/Contents/Resources/LICENSE.txt"
           grep -q "GNU AFFERO" "$LIC" || { echo "::error::.app 里没有项目 LICENSE（AGPL 全文）: $LIC"; exit 1; }
           # 拷完再验一次签名：ditto 保不住签名的话，用户从 dmg 拖进
           # /Applications 的那一份也一样坏
-          codesign --verify --deep --strict "$DEST/Tavotto.app"
+          codesign --verify --deep --strict "$DEST/$APP_NAME.app"
           python scripts/smoke_app.py --exe "$SIDECAR" \
             --figures examples/runtime_check \
             --workdir "$RUNNER_TEMP/冒烟 数据" \
@@ -862,14 +875,14 @@ jobs:
           set -euo pipefail
           mkdir -p out
           VER="$RELEASE_TAG"; VER="${VER#v}"
-          scripts/make_dmg.sh src-tauri/target/release/bundle/macos "out/Tavotto-$VER-macOS${MAC_SUFFIX}.dmg"
+          scripts/make_dmg.sh src-tauri/target/release/bundle/macos "out/$FILE_STEM-$VER-macOS${MAC_SUFFIX}.dmg" "$APP_NAME"
 
       - name: 公证 .dmg
         if: runner.os == 'macOS' && env.APPLE_ID != ''
         run: |
           set -euo pipefail
           VER="$RELEASE_TAG"; VER="${VER#v}"
-          DMG="out/Tavotto-$VER-macOS${MAC_SUFFIX}.dmg"
+          DMG="out/$FILE_STEM-$VER-macOS${MAC_SUFFIX}.dmg"
           codesign --force --timestamp --sign "$MACOS_SIGN_IDENTITY" "$DMG"
           # 提交对瞬时上传 / 网络错误（abortedUpload 等）退避重试 3 次；说明见 scripts/ci/notarize_submit.py
           ID=$(python3 scripts/ci/notarize_submit.py submit "$DMG" -- \
@@ -900,7 +913,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APP=src-tauri/target/release/bundle/macos/Tavotto.app
+          APP="src-tauri/target/release/bundle/macos/$APP_NAME.app"
           test -d "$APP" || { echo "::error::找不到 $APP"; exit 1; }
           # 公证过就把票据钉进 .app：更新器换上去的那份也要能离线过 Gatekeeper。
           # 没公证（本地/无证书构建）时 stapler 会失败，那不该拦住整条链。
@@ -925,7 +938,7 @@ jobs:
         run: |
           $env:TAVOTTO_DATA_DIR   = "$env:RUNNER_TEMP\mp-data"
           $env:TAVOTTO_CONFIG_DIR = "$env:RUNNER_TEMP\mp-config"
-          $exe = "src-tauri\target\release\Tavotto.exe"
+          $exe = "src-tauri\target\release\$env:APP_NAME.exe"
           if (!(Test-Path $exe)) { throw "壳二进制缺失: $exe" }
           $p = Start-Process -FilePath $exe -PassThru
           $side = $null
@@ -958,7 +971,7 @@ jobs:
           $ver = "$env:RELEASE_TAG" -replace '^v', ''
           $nsis = @(Get-ChildItem src-tauri\target\release\bundle\nsis\*.exe)
           if ($nsis.Count -ne 1) { throw "NSIS 产物数量异常（$($nsis.Count) 个）" }
-          Copy-Item $nsis[0].FullName "out\Tavotto-$ver-Windows-Setup.exe"
+          Copy-Item $nsis[0].FullName "out\$env:FILE_STEM-$ver-Windows-Setup.exe"
           # 更新包不在这里收：它要装**签过名的**那个 exe（见后面「Windows 更新包」那步）。
           [System.IO.File]::AppendAllText($env:GITHUB_ENV, "APP_VERSION=$ver`n")
           Get-ChildItem out | Format-Table Name, Length
@@ -978,7 +991,7 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           if (-not $env:EXPECTED_SIGNER) { throw "vars.CERTUM_SIGNER_SUBJECT 没配：没有期望值就验不了签名者" }
-          $exe = "out\Tavotto-$env:APP_VERSION-Windows-Setup.exe"
+          $exe = "out\$env:FILE_STEM-$env:APP_VERSION-Windows-Setup.exe"
           $sig = Get-AuthenticodeSignature -LiteralPath $exe
           if ($sig.Status -ne 'Valid') { throw "安装包签名无效：$($sig.Status) $($sig.StatusMessage)" }
           if ($sig.SignerCertificate.Subject -ne $env:EXPECTED_SIGNER) {
@@ -1020,7 +1033,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $exe = "out\Tavotto-$env:APP_VERSION-Windows-Setup.exe"
+          $exe = "out\$env:FILE_STEM-$env:APP_VERSION-Windows-Setup.exe"
           if (!(Test-Path $exe)) { throw "找不到最终安装包: $exe" }
           $zip = "out\Tavotto_${env:APP_VERSION}_x64-setup.nsis.zip"
           python scripts/make_updater_zip.py --exe $exe --out $zip
@@ -1111,7 +1124,8 @@ jobs:
   # **没有这一份，壳永远查不到新版本**，前一版的用户就停在原地了。
   updater-manifest:
     needs: [trust, build]
-    if: ${{ inputs.release_build }}
+    # 测试版不出 latest.json：那是正式版用户的更新清单，写进去就把所有人换成测试版
+    if: ${{ inputs.release_build && inputs.channel != 'beta' }}
     timeout-minutes: 60  # 上限是防挂死、不是性能预算：把损失从「无限」变成「有界」
     runs-on: ubuntu-24.04
     permissions:

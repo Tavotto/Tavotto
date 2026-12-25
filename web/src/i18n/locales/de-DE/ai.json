@@ -648,6 +648,8 @@
     "blocks": {
       "lead_one": "{{count}} Tabelle auf diesem Blatt kann dargestellt werden. Wählen Sie sie aus.",
       "lead_other": "{{count}} Tabellen auf diesem Blatt können dargestellt werden. Wählen Sie eine aus.",
+      "leadFile_one": "{{count}} Tabelle in dieser Datei kann dargestellt werden. Wählen Sie sie aus.",
+      "leadFile_other": "{{count}} Tabellen in dieser Datei können dargestellt werden. Wählen Sie eine aus.",
       "row": "Tabelle"
     },
     "reading": {
@@ -729,6 +731,14 @@
       "line_units": {
         "title": "Eine Linie pro Messobjekt",
         "why": "Wiederholte Messungen desselben Messobjekts werden verbunden, sodass Sie sehen, wie sich jedes einzelne verändert."
+      },
+      "step_line": {
+        "title": "Stufenlinie",
+        "why": "Jeder Wert gilt bis zum nächsten Eintrag und zeigt, wie das Überleben mit der Zeit sinkt."
+      },
+      "km_curve": {
+        "title": "Überlebenskurven",
+        "why": "Kaplan-Meier-Schätzung aus dem Eintrag jedes Individuums: 1 = Ereignis, 0 = zensiert (als Strich markiert)."
       },
       "paired_lines": {
         "title": "Gepaarte Verbindungslinien",

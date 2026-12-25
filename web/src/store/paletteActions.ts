@@ -27,6 +27,7 @@ import {
   type Reconciled,
 } from '@/lib/palette/colorKeys'
 import { mergeOwned, planPalette } from '@/lib/palette/plan'
+import { schemeOfTable, userPalettesOf, userScheme } from '@/lib/palette/userPalettes'
 import { initialScheme } from '@/lib/palette/rank'
 import { ownedLive, releaseOwned } from '@/lib/styleOwned'
 import type { FigureDocument, PanelObject } from '@/types/document'
@@ -40,6 +41,7 @@ import {
 } from './gestureCoordinator'
 import { paletteUi } from '@/lib/paletteUi'
 import type { PalettePreviewEntry } from './palettePreviewStore'
+import { useProfileStore } from './profileStore'
 import { requestRender } from './renderScheduler'
 import { structuralPanelManifest, useRenderStore } from './renderStore'
 
@@ -90,7 +92,7 @@ function planTable(doc: FigureDocument, edit: (t: ColorKeyTable) => ColorKeyTabl
   const edited = edit(state.table)
   // 插件在没建表时写的那几格（`paletteOwned`）也是配色写的：只在写入计划里认，不让界面把画布当成选过方案
   const table = { ...edited, owned: mergeOwned(edited.owned, doc.paletteOwned) }
-  const palette: CatalogPalette | null = paletteById(table.scheme)
+  const palette: CatalogPalette | null = schemeOfTable(table)
   if (!palette) return null
   // 编辑后的表重新对一遍组（合并 / 中性改了槽，组的颜色跟着变）
   const series = state.groups.flatMap((g) => g.series).concat(state.unlabeled)
@@ -149,6 +151,20 @@ function commitTable(label: UiMessage, edit: (t: ColorKeyTable) => ColorKeyTable
   }
 }
 
+/** 一个方案 id 此刻指的是哪套：目录里的、本机自建的，或这份文档自己带着快照的那一套 */
+function schemeById(id: string): CatalogPalette | null {
+  const known = paletteById(id)
+  if (known) return known
+  const mine = userPalettesOf(useProfileStore.getState().palettes, 'categorical').map(userScheme).find((p) => p.id === id)
+  if (mine) return mine
+  const stored = readColorKeys(useDocumentStore.getState().doc.colorKeys)
+  return stored?.scheme === id ? schemeOfTable(stored) : null
+}
+
+/** 目录方案只存 id；自建的把名字与颜色一起存进文档 */
+const withScheme = (t: ColorKeyTable, p: CatalogPalette): ColorKeyTable =>
+  setScheme(t, p.id, paletteById(p.id) ? undefined : { name: p.name, colors: [...p.colors] })
+
 /**
  * 选用一套方案（换方案只换「槽 → 颜色」，组与槽不动）。`merges` = 同一次里顺手并掉的组
  * （第一次建表时确认对话框里点了「并成一组」），与上色在同一条历史里。
@@ -157,10 +173,10 @@ export function applyPaletteScheme(
   schemeId: string,
   merges: readonly { into: string; from: string }[] = [],
 ): PaletteApplyResult | null {
-  const p = paletteById(schemeId)
+  const p = schemeById(schemeId)
   if (!p) return null
   return commitTable(hist('applyPalette', { name: p.name }), (t) =>
-    setScheme(merges.reduce((acc, m) => mergeKeys(acc, m.into, m.from), t), schemeId),
+    withScheme(merges.reduce((acc, m) => mergeKeys(acc, m.into, m.from), t), p),
   )
 }
 
@@ -170,9 +186,10 @@ export function applyPaletteScheme(
  * 只读，不碰文档。
  */
 export function planPaletteSchemePreview(schemeId: string): PalettePreviewEntry[] {
-  if (!paletteById(schemeId)) return []
+  const scheme = schemeById(schemeId)
+  if (!scheme) return []
   const doc = useDocumentStore.getState().doc
-  const planned = planTable(doc, (t) => setScheme(t, schemeId))
+  const planned = planTable(doc, (t) => withScheme(t, scheme))
   if (!planned) return []
   const renders = useRenderStore.getState()
   return planned.plan.panels.flatMap(({ panel, patches }) => {

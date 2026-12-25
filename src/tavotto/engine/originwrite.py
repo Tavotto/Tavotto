@@ -216,8 +216,10 @@ def _rewrite_text(
                 text[left:right] = kept
                 continue
             preview = origintext.inline_caption(caption, 0)
-            if not preview and multiline:
-                # Runs repeated per line, which may wrap worksheet substitutions.
+            # The preview reports no font family, so prefer the whole-label
+            # reading. It also covers runs repeated per line, which may wrap
+            # worksheet substitutions that the preview refuses.
+            if preview or multiline:
                 try:
                     preview = origintext.parse(caption)
                 except OriginFormatError:

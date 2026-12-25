@@ -1629,7 +1629,7 @@ fn menu_spec(m: &'static i18n::ShellText, macos: bool) -> Vec<Entry> {
     let mut menus = Vec::new();
     if macos {
         menus.push(Sub(
-            "Tavotto",
+            env!("TAVOTTO_DISPLAY_NAME"),
             vec![
                 N(About, m.app_about),
                 Sep,
@@ -1818,7 +1818,7 @@ fn build_menu_in<R: tauri::Runtime>(
 ) -> tauri::Result<Menu<R>> {
     let m = i18n::text(locale);
     let about = AboutMetadataBuilder::new()
-        .name(Some("Tavotto"))
+        .name(Some(env!("TAVOTTO_DISPLAY_NAME")))
         .version(Some(env!("CARGO_PKG_VERSION")))
         .website(Some(REPO_URL))
         .comments(Some(m.about_comments))
@@ -2862,7 +2862,7 @@ fn main() {
                 // 启动画面同样带上语言：它比前端先出现，读不到 i18next
                 tauri::WebviewUrl::App(format!("splash.html?lang={}", boot_locale.tag()).into()),
             )
-            .title("Tavotto")
+            .title(env!("TAVOTTO_DISPLAY_NAME"))
             .inner_size(main_size.0, main_size.1)
             // 三栏工作台的断点下限：再窄左右栏会互相挤压（见 CLAUDE.md 视觉纪律）；
             // 屏幕装不下时由 window_fit 收到工作区以内

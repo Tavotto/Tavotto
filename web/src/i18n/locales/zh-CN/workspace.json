@@ -2489,7 +2489,8 @@
     "copyPalette": "复制配色",
     "copyColor": "复制 {{color}}",
     "copyColorHint": "{{color}} · 点击复制",
-    "copyAll": "复制全部"
+    "copyAll": "复制全部",
+    "groupMine": "我的配色"
   },
   "buildList": {
     "title": "正在准备图",

@@ -344,8 +344,11 @@ def test_a_failed_check_never_blocks_the_full_path():
 
 def test_exactly_one_of_the_two_paths_runs():
     jobs = _release_jobs()
+    full = "needs.trust.outputs.reuse != 'true'"
+    # build 另外跳过测试版（ADR 0234）：dispatch_lab 跟着跳过，测试版进不了正式版的资格链
+    assert jobs["build"]["if"] == f"{full} && needs.trust.outputs.channel == 'stable'"
+    assert jobs["desktop"]["if"] == full
     for name in ("build", "desktop"):
-        assert jobs[name]["if"] == "needs.trust.outputs.reuse != 'true'"
         assert jobs[name]["needs"] == "trust"
     assert jobs["promote"]["if"] == "needs.trust.outputs.reuse == 'true'"
     # 没有条件：靠 needs 里的 build / desktop 被跳过而跳过

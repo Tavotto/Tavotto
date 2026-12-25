@@ -662,6 +662,9 @@
       "lead_one": "{{count}} tableau de cette feuille peut être tracé. Sélectionnez-le pour commencer.",
       "lead_many": "{{count}} tableaux de cette feuille peuvent être tracés. Sélectionnez-en un pour commencer.",
       "lead_other": "{{count}} tableaux de cette feuille peuvent être tracés. Sélectionnez-en un pour commencer.",
+      "leadFile_one": "{{count}} tableau de ce fichier peut être tracé. Sélectionnez-le pour commencer.",
+      "leadFile_many": "{{count}} tableaux de ce fichier peuvent être tracés. Sélectionnez-en un pour commencer.",
+      "leadFile_other": "{{count}} tableaux de ce fichier peuvent être tracés. Sélectionnez-en un pour commencer.",
       "row": "Tableau"
     },
     "reading": {
@@ -743,6 +746,14 @@
       "line_units": {
         "title": "Une courbe par sujet",
         "why": "Les mesures répétées d’un même sujet sont reliées : vous voyez l’évolution de chacun."
+      },
+      "step_line": {
+        "title": "Courbe en escalier",
+        "why": "Chaque valeur est conservée jusqu’au relevé suivant et montre la baisse de la survie au fil du temps."
+      },
+      "km_curve": {
+        "title": "Courbes de survie",
+        "why": "Survie de Kaplan-Meier calculée à partir de l’observation de chaque individu : 1 = événement, 0 = censure (marquée d’un trait)."
       },
       "paired_lines": {
         "title": "Lignes appariées",

@@ -88,6 +88,21 @@ def test_replacing_a_per_line_styled_caption_keeps_the_style():
     assert rb"\b(three)" + b"\r\n" + rb"\b(four)" in record
 
 
+@pytest.mark.parametrize("newline", ["", "\r\n\\f:Times New Roman(beta)"], ids=["one-line", "two"])
+def test_new_wording_keeps_a_font_set_on_the_whole_caption(newline):
+    source = SUNBURST.read_bytes()
+    (_, _, (layer,), stop), *_ = originchart.select_page(source, "Graph1")
+    locations = {}
+    notes = originchart._texts(source, layer, stop, locations, {})
+    record = source[slice(*locations["PIE_1"][0])]
+    native = ("\\f:Times New Roman(alpha)" + newline).encode()
+    record = originwrite._rewrite_text(record, {(0, len(notes["PIE_1"][0].encode())): native})
+    words = b"new\r\nwords" if newline else b"new"
+    record = originwrite._rewrite_text(record, {(0, len(native)): words})
+    expected = b"\r\n".join(b"\\f:Times New Roman(" + w + b")" for w in words.split(b"\r\n"))
+    assert expected in record
+
+
 @pytest.mark.parametrize(
     ("page", "prop", "value"),
     [("Italic", "style", "italic"), ("Bold", "weight", "bold"), ("Color", "color", "#00ff00")],
@@ -114,8 +129,13 @@ def test_runs_that_origin_applied_to_both_lines_are_read_from_its_own_file(
 
 @pytest.mark.parametrize(
     "native",
-    [b"\\b(alpha)\r\nbeta", b"\\i(alpha)\r\n\\c3(beta)", b"\\b(alpha)\r\n\\b(beta)"],
-    ids=["one-bold-line", "two-formats", "shared"],
+    [
+        b"\\b(alpha)\r\nbeta",
+        b"\\i(alpha)\r\n\\c3(beta)",
+        b"\\b(alpha)\r\n\\b(beta)",
+        b"\\f:Times New Roman(alpha)\r\nbeta",
+    ],
+    ids=["one-bold-line", "two-formats", "shared", "one-font-line"],
 )
 def test_changing_one_line_leaves_the_other_lines_bytes(native):
     source = SUNBURST.read_bytes()
@@ -127,6 +147,7 @@ def test_changing_one_line_leaves_the_other_lines_bytes(native):
     first, second = native.split(b"\r\n")
     wanted = first + b"\r\n" + second.replace(b"beta", b"gamma")
     text = wanted.replace(b"\\b(", b"").replace(b"\\i(", b"").replace(b"\\c3(", b"")
+    text = text.replace(b"\\f:Times New Roman(", b"")
     changed = originwrite._rewrite_text(record, {(0, len(native)): text.replace(b")", b"")})
     assert wanted + b"\x00" in changed
 
