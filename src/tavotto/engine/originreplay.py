@@ -601,7 +601,7 @@ class ArchivedPage:
         expected = self.expected["model"]
         # A column slice or caption that both stored copies predate can be
         # projected out. Losing it in the live chart alone breaks ownership.
-        for key in ("column_views", "column_metadata"):
+        for key in ("column_views", "column_metadata", "default_fontfamily", "long_minus"):
             if key not in self.original and key not in expected:
                 model.pop(key, None)
         restored = {**chart, "binding": binding, "model": model}

@@ -15,6 +15,8 @@ MODEL_KEYS = (
     "schema",
     "rev",
     "metric_compatible_fonts",
+    "default_fontfamily",
+    "long_minus",
     "axes",
     "series",
     "texts",

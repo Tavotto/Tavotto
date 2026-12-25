@@ -28,6 +28,23 @@ from tavotto.svgcoord import apply, viewbox_to_pt
 _MAX_LABEL_PT = 72.0
 
 
+def _apply_source_text_defaults(model):
+    """来源工程没写字体的文字按它自己的程序默认排版，否则落到绘图库的字体，字宽和位置都跟着偏。
+
+    只能在 ``rc_context`` 里调。旧归档的模型没有这两项：它们的 SVG 要逐字节复核，照旧画。
+    """
+    import matplotlib
+
+    if family := model.get("default_fontfamily"):
+        from .bridgeboot import load_render_modules
+
+        matplotlib.rcParams["font.family"] = load_render_modules().overrides._family_chain(family)
+        # 指数刻度等公式里的正文跟随同一张字体。
+        matplotlib.rcParams["mathtext.default"] = "regular"
+    if model.get("long_minus") is False:
+        matplotlib.rcParams["axes.unicode_minus"] = False
+
+
 @contextmanager
 def _svg_renderer(archive_order, *, metric_compatible_fonts=False):
     """Keep groups and clip IDs stable across SVG draws on older workers."""
@@ -139,6 +156,7 @@ def scaffold_fragment(
         ) as orders,
         matplotlib.rc_context(drawing),
     ):
+        _apply_source_text_defaults(model)
         result = _scaffold_fragment(
             model,
             frame,
