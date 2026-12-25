@@ -65,14 +65,6 @@ describe('judgeFontRows', () => {
     expect(judgeFontRows(again, format, null)).toBe(again)
   })
 
-  it('只作建议：从不说符合，没嵌入照样点名', () => {
-    const advice = req({ source_state: 'advice' })
-    const [ok] = judgeFontRows([advice], 'pdf', [file('c1', 'verified')])
-    expect([ok.source_state, ok.state]).toEqual(['advice', 'confirm'])
-    const [bad] = judgeFontRows([advice], 'pdf', [file('c1', 'failed')])
-    expect([bad.source_state, rowResult(bad)]).toEqual(['advice', '字体未嵌入'])
-  })
-
   it('撤掉结论回到原样；别的行与没变化时回同一个数组', () => {
     const [back] = judgeFontRows([judge(file('c1', 'verified'))], 'pdf', null)
     expect([back.source_state, back.state, back.per_canvas]).toEqual(['confirm', 'confirm', []])

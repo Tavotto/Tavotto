@@ -173,14 +173,14 @@ def _take_row(rows: list[dict], picked: dict) -> tuple[list[dict], dict | None]:
 
 
 def _mark_font_embedding(rows: list[dict], bundle: dict | None) -> list[dict]:
-    """字体嵌入（ADR 0218 第 4 期 `font_embedding`）：可判的几条并成一行；只作建议的记 `advice`。"""
+    """字体嵌入（ADR 0218 第 4 期 `font_embedding`）：可判的几条并成一行；语气由行上的「必须 / 建议」标签说。"""
     found = journalfacts_fold.font_embedding_requirement(list((bundle or {}).get("facts") or []))
     if found is None:
         return rows
     rows, row = _take_row(rows, found)
     if row is not None:
         row["check"] = FONT_EMBEDDING_CHECK
-        row["source_state"] = "advice" if found["advised"] else "confirm"
+        row["source_state"] = "confirm"
     return rows
 
 

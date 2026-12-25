@@ -42,12 +42,12 @@ def pick(*facts):
     ],
 )
 def test_judged(extra):
-    assert pick(fact(**extra)) == {"fact_id": "a", "same": [], "advised": False}
+    assert pick(fact(**extra)) == {"fact_id": "a", "same": []}
 
 
 @pytest.mark.parametrize("strength", ["recommended", "preferred"])
-def test_advice(strength):
-    assert pick(fact(strength=strength))["advised"] is True
+def test_advice_is_judged_like_the_other_checks(strength):
+    assert pick(fact(strength=strength)) == {"fact_id": "a", "same": []}
 
 
 @pytest.mark.parametrize(
@@ -104,20 +104,16 @@ def test_one_requirement_binding_first_then_the_stricter_wording():
         fact("either", BOTH),
         fact("embed", strength="unspecified"),
     )
-    assert (got["fact_id"], sorted(got["same"]), got["advised"]) == (
-        "embed",
-        ["advice", "either"],
-        False,
-    )
+    assert (got["fact_id"], sorted(got["same"])) == ("embed", ["advice", "either"])
 
 
-@pytest.mark.parametrize(("strength", "state"), [("required", "confirm"), ("preferred", "advice")])
-def test_rows_merge_and_stay_out_of_the_sidecar(strength, state):
+@pytest.mark.parametrize("strength", ["required", "preferred"])
+def test_rows_merge_and_stay_out_of_the_sidecar(strength):
     facts = [fact("a", strength=strength), fact("b", BOTH, strength=strength)]
     bundle = {"facts": [{**f, "source": "s"} for f in facts], "sources": {"s": {"url": "u"}}}
     rows = submissioncheck._mark_font_embedding(submissioncheck._v2_rows(bundle), bundle)
     assert [(r["origin"]["fact_id"], r["check"], r["source_state"]) for r in rows] == [
-        ("a", "font_embedding", state)
+        ("a", "font_embedding", "confirm")
     ]
     assert [o["fact_id"] for o in rows[0]["also"]] == ["b"]
     assert submissioncheck.sidecar_rows(rows) == []

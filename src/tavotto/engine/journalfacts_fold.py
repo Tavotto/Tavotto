@@ -343,8 +343,8 @@ def font_embedding_requirement(facts: list[dict]) -> dict | None:
     """期刊对矢量文件字体嵌入的要求（ADR 0218 第 4 期 `font_embedding`）；没有可判的 = None。
 
     只认 `font_embedding` 的 `in`、取值是 `_FONT_EMBEDDING_VALUES` 之一、无单位、无条件文字，条件至多
-    `image_representation=vector`。必须 / 未说明当判据，建议 / 偏好只作建议。只读结构化事实，不从引文里猜。
-    回 `{fact_id, same, advised}`：有判据就取判据（其中只说嵌入的优先），`same` 是其余几条，调用方并成一行。
+    `image_representation=vector`。举例、通常、允许不判。只读结构化事实，不从引文里猜。
+    回 `{fact_id, same}`：有必须 / 未说明的就取它（其中只说嵌入的优先），`same` 是其余几条，调用方并成一行。
     """
     found: list[tuple[tuple, dict]] = []
     for fact in facts:
@@ -370,9 +370,8 @@ def font_embedding_requirement(facts: list[dict]) -> dict | None:
         found.append((rank, fact))
     if not found:
         return None
-    rank, fact = max(found, key=lambda x: x[0])
-    same = [f["id"] for _, f in found if f is not fact]
-    return {"fact_id": fact["id"], "same": same, "advised": not rank[0]}
+    _, fact = max(found, key=lambda x: x[0])
+    return {"fact_id": fact["id"], "same": [f["id"] for _, f in found if f is not fact]}
 
 
 def _unconditional(fact: dict) -> bool:
