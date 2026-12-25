@@ -60,6 +60,7 @@ from . import (
     originstrings,
     originternary,
     origintext,
+    origintextbox,
     originviolin,
     originwaterfall,
 )
@@ -439,8 +440,12 @@ def _texts(
             known = True
         # The marker belongs to the expanded style. An equivalent literal
         # run after a text or rotation edit can place it far from the packet end.
-        if not known and opju.sparse(packet, 0, 93, minimum=0)[86:93] != b"|\0|\0|\0|":
-            continue
+        if not known:
+            # The default margins mark a text object; a boxed one may have others.
+            head = opju.sparse(packet, 0, 103, minimum=0)
+            boxed = origintextbox.read(head, 0)[0].get("bbox_visible")
+            if head[86:93] != b"|\0|\0|\0|" and not boxed:
+                continue
         size, pos = opju.varint(b, style_end)
         if not size or size >= end - pos or b[pos + size - 1 : pos + size + 1] != b"\0\n":
             if known:
@@ -2422,8 +2427,19 @@ def _read_layer(
             name = slot + "_" + prop if series_id is None else prop
             remember(owner, name, (cartesian.length_at, cartesian.end), slot, "sample_guide_pen")
 
-    def text_fields(owner, name, style):
+    def text_fields(owner, name, style, gid=None):
         payload, header_span = text_locations[name]
+        head = opju.sparse(memoryview(raw)[slice(*header_span)], 0, 114, minimum=105)
+        box, approximate = origintextbox.read(
+            _title_style(raw, payload),
+            head[origintextbox.TRANSPARENCY] if len(head) > origintextbox.TRANSPARENCY else 0,
+        )
+        for prop, value in box.items():
+            patch(gid or owner, prop, value)
+        if approximate:
+            diagnostics.append("text_appearance")
+        for prop in origintextbox.DEFAULTS:
+            remember(owner, prop, payload, header_span, "text_box")
         # An ink written inside the text wins over the header, so it is edited there.
         if "color" in style or re.search(rb"\\c[1-9][0-9]*\(", raw[slice(*payload)]):
             remember(owner, "color", payload, None, "text_format")
@@ -7658,7 +7674,7 @@ def _read_layer(
                         guide_captions[key]["caption_x"] = fx
             elif rotations[key]:
                 patch(gid, "rotation", rotations[key])
-            text_fields("text:" + sid, key, style)
+            text_fields("text:" + sid, key, style, gid)
             owner = "text:" + sid
             caption_parts = None
             vertex_title = ternary and key in ("XB", "XT", "YL", "YR", "ZF", "ZB")

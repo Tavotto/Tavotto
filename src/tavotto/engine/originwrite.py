@@ -27,6 +27,7 @@ from . import (
     originspatial,
     originspatialtitles,
     origintext,
+    origintextbox,
 )
 from .manifest_fields import AXIS_FRAME_SIDES
 from .opju import (
@@ -115,6 +116,91 @@ def removed_heading_sizes(fields, defaults, requested):
         and not displayed.get((gid, "title"))
         and displayed.get((gid, prop), initial) != initial
     ]
+
+
+def pinned_legend_overrides(overrides, manifest):
+    """The edits with each named legend corner replaced by the point it is drawn at.
+
+    None when there is no named corner to replace. An outside anchor keeps its
+    own meaning and is left to the ordinary refusal.
+    """
+    named = {p["gid"] for p in overrides if p["prop"] == "loc" and p["gid"].endswith(".legend")}
+    named -= {p["gid"] for p in overrides if p["prop"] == "loc_anchor"}
+    points = []
+    for element in manifest.get("elements", ()):
+        if element["gid"] in named:
+            x, y, _, height = element["bbox"]
+            points.append(make_patch(element["gid"], "loc_frac", [x, y + height]))
+    if not points:
+        return None
+    pinned = {p["gid"] for p in points}
+    kept = [p for p in overrides if p["gid"] not in pinned or p["prop"] not in ("loc", "loc_frac")]
+    return [*kept, *points]
+
+
+def explicit_minor_overrides(overrides, manifest):
+    """The edits with automatic minor ticks spelled as the interval they are drawn at.
+
+    A project stores a number of subdivisions. None when no edit shows automatic
+    minor ticks over a stated major interval.
+    """
+    touched = {
+        p["gid"]
+        for p in overrides
+        if (p["prop"], p["value"]) in (("minor_mode", "auto"), ("minor_visible", True))
+    }
+    spelled = {}
+    for element in manifest.get("elements", ()):
+        if element["gid"] not in touched:
+            continue
+        values = {f["prop"]: f.get("value") for f in element["editable"]}
+        major = values.get("major_step")
+        if (
+            values.get("minor_visible") is not True
+            or values.get("minor_mode") != "auto"
+            or type(major) not in (int, float)
+            or not major > 0
+        ):
+            continue
+        # matplotlib's AutoMinorLocator divides these leading digits in five.
+        leading = 10 ** (math.log10(major) % 1)
+        parts = 5 if any(math.isclose(leading, x, rel_tol=1e-5) for x in (1, 2.5, 5, 10)) else 4
+        spelled[element["gid"]] = major / parts
+    if not spelled:
+        return None
+    kept = [
+        p
+        for p in overrides
+        if p["gid"] not in spelled or p["prop"] not in ("minor_mode", "minor_step")
+    ]
+    for gid, step in spelled.items():
+        kept += [make_patch(gid, "minor_mode", "step"), make_patch(gid, "minor_step", step)]
+    return kept
+
+
+def dormant_minor_overrides(overrides, defaults):
+    """The edits without the imported interval of minor ticks that are hidden.
+
+    A project stores only the number of subdivisions, and hiding them stores
+    none, so the reopened copy has no interval to report. An interval the user
+    set is kept, and the ordinary check refuses to lose it. None when there is
+    nothing to leave out.
+    """
+    original = {(p["gid"], p["prop"]): p["value"] for p in defaults}
+    requested = {(p["gid"], p["prop"]): p["value"] for p in overrides}
+    hidden = {
+        gid
+        for (gid, prop), value in {**original, **requested}.items()
+        if prop == "minor_visible" and value is False
+    }
+    kept = [
+        p
+        for p in overrides
+        if p["gid"] not in hidden
+        or p["prop"] not in ("minor_mode", "minor_step")
+        or original.get((p["gid"], p["prop"])) != p["value"]
+    ]
+    return None if len(kept) == len(overrides) else kept
 
 
 def hidden_legend_paints(fields, defaults, requested):
@@ -2497,6 +2583,25 @@ def _record_changes(
                 spacing=requested.get((gid, "columnspacing"), gap),
             )
             text_changes.setdefault(((start, end), "text"), {})
+            continue
+        if encoding == "text_box":
+            if (start, end) in frame_paints:
+                continue
+            frame_paints.add((start, end))
+            header = sparse(raw, offset[0], origintextbox.TRANSPARENCY + 1, stop=offset[1])
+            name = bytes(header[70:]).split(b"\0", 1)[0].decode("utf-8", errors="replace")
+            box, transparency = origintextbox.bytes_for(
+                {k: requested[gid, k] for k in origintextbox.DEFAULTS if (gid, k) in requested},
+                {k: canonical[gid, k] for k in origintextbox.DEFAULTS if (gid, k) in canonical},
+                originchart._title_style(raw, (start, end)),
+                name not in ("XB", "YL", "XT", "YR") and not originlegend.NOTE.fullmatch(name),
+            )
+            if box:
+                legend_styles.setdefault((start, end), {}).update(box)
+                text_changes.setdefault(((start, end), "text"), {})
+            at = origintextbox.TRANSPARENCY
+            if transparency is not None and header[at : at + 1] != transparency:
+                _replace_sparse(edit_record(offset), at, transparency, allow_resize=True)
             continue
         if encoding == "legend_frame":
             # A solid free legend's active paints determine its visibility.

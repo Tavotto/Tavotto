@@ -43,7 +43,30 @@ def page_points(nominal, scale):
 # The low and high words of an Origin font DWORD straddle rotation and size.
 # These two identities were checked against the generating project and a
 # Windows Viewer control switching only the two words on the same title.
-FONT_FAMILIES = {bytes.fromhex("e96c2022"): "Arial", bytes.fromhex("696eb345"): "Times New Roman"}
+# The four ID bytes Origin 2027 stores for a tick or legend font, measured by
+# saving one graph per face.
+FONT_FAMILIES = {
+    bytes.fromhex(code): name
+    for code, name in (
+        ("e96c2022", "Arial"),
+        ("696eb345", "Times New Roman"),
+        ("b669022c", "Calibri"),
+        ("af610230", "Cambria"),
+        ("2377c235", "Courier New"),
+        ("b1499250", "Segoe UI"),
+        ("c1619544", "Verdana"),
+        ("be618638", "Georgia"),
+        ("5a61131c", "Tahoma"),
+        ("4273c235", "Consolas"),
+        ("528b4415", "SimSun"),
+        ("7e8745a6", "NSimSun"),
+        ("698be82e", "SimHei"),
+        ("e38144a3", "Microsoft YaHei"),
+        ("768b25c4", "KaiTi"),
+        ("7c83e3e6", "FangSong"),
+        ("7db7260d", "DengXian"),
+    )
+}
 
 
 # The nine native values attach a horizontal/vertical point on the unrotated
@@ -309,7 +332,8 @@ def inline_caption(text, plots, script=None):
                 if face:
                     face = face.removeprefix("Default: ").removeprefix("默认: ")
                     if face not in (
-                        *FONT_FAMILIES.values(),
+                        "Arial",
+                        "Times New Roman",
                         "Courier New",
                         "宋体",
                         "SimSun",

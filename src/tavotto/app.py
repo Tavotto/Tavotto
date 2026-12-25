@@ -1618,6 +1618,7 @@ def _plan_origin_page(body, project):
         originscaleaxis,
         originspatialtitles,
         originternary,
+        origintextbox,
         originworksheet,
         originwrite,
     )
@@ -1655,6 +1656,27 @@ def _plan_origin_page(body, project):
     embedded = chartbundle.extract_chart(hot.input_svg)
     if embedded is None:
         raise ValueError("Missing original worksheet binding")
+    # A project stores a legend as a page position and minor ticks as a count.
+    # Say a named corner or an automatic interval that way before saving,
+    # provided the page stays pixel for pixel what is on screen.
+    for spell_out in (originwrite.pinned_legend_overrides, originwrite.explicit_minor_overrides):
+        if not (spelled := spell_out(hot.overrides, hot.manifest)):
+            continue
+        placed = _render_chart_snapshot(
+            file_id,
+            hot.chart,
+            render_profile=hot.render_profile,
+            overrides=spelled,
+            **source_ref,
+        )
+        if _compare_manifests(hot.manifest, placed.manifest)[0]:
+            continue
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="origin-spelled-", dir=CACHE_DIR) as temp:
+            if pdfbackend.compare_svg_preview_pixels(
+                hot.svg, placed.svg, REPLAY_PIXEL_WIDTH, Path(temp)
+            ):
+                hot = placed
     # Same-source previews must use the displayed profile and source reference.
     # A replacement source has its own explicit render in preview_source below.
     render_preview = functools.partial(
@@ -2572,7 +2594,9 @@ def _plan_origin_page(body, project):
                 **({"sample_layouts": sample_layouts} if sample_layouts else {}),
             },
         )
-    if solid := originwrite.opaque_text_preview(fields, scaffold, requested, hot.manifest):
+    solid = originwrite.opaque_text_preview(fields, scaffold, requested, hot.manifest)
+    imported = {(p["gid"], p["prop"]): p["value"] for p in defaults}
+    if solid := solid + origintextbox.faded_border_preview(requested, imported):
         return preview_required("origin_copy_text_opacity", {"patches": solid})
     if resets := originwrite.removed_heading_sizes(fields, defaults, requested):
         return preview_required("origin_copy_legend_title", {"patches": resets})
@@ -2855,6 +2879,14 @@ def _plan_origin_page(body, project):
             if hot.former_looks:
                 shown = render_preview(hot.chart, overrides=hot.overrides, current_look=True)
             failure = mismatch(shown, Path(temp))
+            if failure and (awake := originwrite.dormant_minor_overrides(hot.overrides, defaults)):
+                reduced = render_preview(
+                    hot.chart,
+                    overrides=awake,
+                    **({"current_look": True} if hot.former_looks else {}),
+                )
+                if mismatch(reduced, Path(temp)) is None:
+                    failure = None
             if failure:
 
                 def matches_preview(chart, *, overrides):

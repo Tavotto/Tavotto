@@ -29,6 +29,7 @@ from test_chart_native_api import (
     _values,
     project as _native_project,
 )
+from test_origin_plot_visibility import IRIS, _open, _save, _view
 
 project = _native_project
 
@@ -1832,3 +1833,174 @@ def test_a_mirrored_axis_line_is_drawn_and_written_on_both_edges(project):
     inked = saved(spine_top_color="#FF0000")
     assert inked["spine_top_color"] == inked["spine_bottom_color"] == "#FF0000"
     assert inked["spine_left_color"] == "#000000"
+
+
+def test_hiding_minor_ticks_saves_without_their_interval(project):
+    client, _ = project
+    source = IRIS.parent / "originlab" / "XOffsetSym.opju"
+    panel = _open(client, source.read_bytes(), "XOffsetSym")
+    hidden = {
+        **panel,
+        "patches": [
+            *panel["patches"],
+            dict(gid="axes_0.yticks", prop="minor_visible", value=False),
+        ],
+    }
+    view = _view(client, hidden)
+    restored = _open(client, _save(client, hidden, view), "copy")
+    cold = _view(client, restored)
+    assert cold["svg"] == view["svg"]
+    assert not _values(_element(cold, "axes_0.yticks"))["minor_visible"]
+
+
+def test_hidden_minor_interval_set_by_the_user_is_not_dropped_silently(project):
+    client, _ = project
+    source = IRIS.parent / "originlab" / "XOffsetSym.opju"
+    panel = _open(client, source.read_bytes(), "XOffsetSym")
+    gid = "axes_0.yticks"
+    step = _values(_element(_view(client, panel), gid))["minor_step"]
+    hidden = {
+        **panel,
+        "patches": [
+            *panel["patches"],
+            dict(gid=gid, prop="minor_step", value=step / 2),
+            dict(gid=gid, prop="minor_visible", value=False),
+        ],
+    }
+    view = _view(client, hidden)
+    response = client.post(
+        "/api/assets/origin-copy", json={**hidden, "chart_revision": view["chart_revision"]}
+    )
+    assert response.status_code == 409, response.json
+
+
+@pytest.mark.parametrize("name", ["clusterellipse", "ColumnLine"])
+def test_automatic_minor_ticks_are_saved_as_the_interval_they_show(project, name):
+    client, _ = project
+    panel = _open(client, (IRIS.parent / "originlab" / f"{name}.opju").read_bytes(), name)
+    gid = "axes_0.yticks"
+    automatic = {
+        **panel,
+        "patches": [*panel["patches"], dict(gid=gid, prop="minor_mode", value="auto")],
+    }
+    view = _view(client, automatic)
+    cold = _view(client, _open(client, _save(client, automatic, view), "copy"))
+    assert cold["svg"] == view["svg"]
+    assert _values(_element(cold, gid))["minor_mode"] == "step"
+
+
+@pytest.mark.parametrize("family", ["Courier New", "Georgia", "Verdana", "SimSun", "SimHei"])
+def test_common_tick_fonts_are_written_back(project, family):
+    client, _ = project
+    panel = _open(client, (IRIS.parent / "originlab" / "ColumnLine.opju").read_bytes(), "font")
+    gid = "axes_0.yticks"
+    edited = {
+        **panel,
+        "patches": [*panel["patches"], dict(gid=gid, prop="fontfamily", value=family)],
+    }
+    response = client.post("/api/engine/render", json={**edited, "inline_svg": True})
+    if response.status_code != 200 or response.get_json().get("warnings"):
+        pytest.skip(f"{family} is not installed here")
+    view = _view(client, edited)
+    cold = _view(client, _open(client, _save(client, edited, view), "copy"))
+    assert cold["svg"] == view["svg"]
+    assert _values(_element(cold, gid))["fontfamily"] == family
+
+
+@pytest.mark.parametrize("gid", ["axes_0.ylabel", "axes_0.xlabel"])
+def test_a_text_background_box_is_written_back(project, gid):
+    client, _ = project
+    panel = _open(client, (IRIS.parent / "originlab" / "ColumnLine.opju").read_bytes(), "box")
+    wanted = {
+        "bbox_visible": True,
+        "bbox_facecolor": "#ffe080",
+        "bbox_edgecolor": "#c00000",
+        "bbox_linewidth": 2.0,
+        "bbox_pad": 0.2,
+    }
+    patches = [dict(gid=gid, prop=prop, value=value) for prop, value in wanted.items()]
+    edited = {**panel, "patches": [*panel["patches"], *patches]}
+    view = _view(client, edited)
+    cold = _view(client, _open(client, _save(client, edited, view), "copy"))
+    assert cold["svg"] == view["svg"]
+    values = _values(_element(cold, gid))
+    assert {key: values[key] for key in wanted} == wanted
+
+
+@pytest.mark.parametrize("name", ["BoxHist", "MeanRef"])
+def test_a_boxed_note_is_still_read_after_saving(project, name):
+    client, _ = project
+    path = next((IRIS.parent).parent.rglob(f"{name}.opju"))
+    panel = _open(client, path.read_bytes(), name)
+    notes = [
+        e["gid"]
+        for e in _view(client, panel)["manifest"]["elements"]
+        if e["gid"].startswith("fig.texts_") or ".texts_" in e["gid"] and "legend" not in e["gid"]
+    ]
+    wanted = {"bbox_visible": True, "bbox_facecolor": "#80c0ff", "bbox_edgecolor": "none"}
+    wanted["bbox_alpha"] = 0.4
+    patches = [dict(gid=notes[0], prop=prop, value=value) for prop, value in wanted.items()]
+    edited = {**panel, "patches": [*panel["patches"], *patches]}
+    view = _view(client, edited)
+    cold = _view(client, _open(client, _save(client, edited, view), "copy"))
+    assert cold["svg"] == view["svg"]
+    values = _values(_element(cold, notes[0]))
+    assert {key: values[key] for key in ("bbox_visible", "bbox_alpha")} == {
+        "bbox_visible": True,
+        "bbox_alpha": 0.4,
+    }
+
+
+@pytest.mark.parametrize(
+    ("name", "note"),
+    [
+        (
+            "box-solid",
+            dict(bbox_facecolor="#c0e8ff", bbox_edgecolor="#ff0000", bbox_linewidth=2.0),
+        ),
+        ("box-faded", dict(bbox_edgecolor="none", bbox_alpha=0.4, bbox_pad=0.25)),
+    ],
+)
+def test_boxes_saved_by_origin_are_read(project, name, note):
+    client, _ = project
+    path = IRIS.parent / "textbox" / f"{name}.opju"
+    panel = _open(client, path.read_bytes(), name)
+    elements = _view(client, panel)["manifest"]["elements"]
+    boxed = [
+        _values(e)
+        for e in elements
+        if e["gid"].startswith("fig.texts_") and _values(e)["bbox_visible"]
+    ]
+    assert len(boxed) == 1
+    for prop, value in note.items():
+        assert boxed[0][prop] == value, prop
+
+
+def test_a_faded_box_with_a_border_asks_before_saving(project):
+    client, _ = project
+    panel = _open(client, (IRIS.parent / "originlab" / "ColumnLine.opju").read_bytes(), "fade")
+    wanted = {"bbox_visible": True, "bbox_linewidth": 1.0, "bbox_alpha": 0.5}
+    patches = [dict(gid="axes_0.xlabel", prop=p, value=v) for p, v in wanted.items()]
+    edited = {**panel, "patches": [*panel["patches"], *patches]}
+    view = _view(client, edited)
+    response = client.post(
+        "/api/assets/origin-copy",
+        json={**edited, "chart_revision": view["chart_revision"], "document_id": "d", "name": "a"},
+    )
+    assert response.status_code == 409, response.get_json()
+    assert response.get_json()["code"] == "origin_copy_text_opacity"
+    proposed = response.get_json()["params"]["patches"]
+    accepted = {
+        **edited,
+        "patches": [
+            *(
+                p
+                for p in edited["patches"]
+                if (p["gid"], p["prop"]) not in {(q["gid"], q["prop"]) for q in proposed}
+            ),
+            *proposed,
+        ],
+    }
+    shown = _view(client, accepted)
+    cold = _view(client, _open(client, _save(client, accepted, shown), "copy"))
+    assert cold["svg"] == shown["svg"]
