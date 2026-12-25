@@ -5543,6 +5543,7 @@ def test_direct_matrix_cell_edits_update_the_owning_worksheet_and_reject_stale_i
             lambda r: (0, 0, 10, 20),
             plots=opju.plot_headers(data, start, stop),
             grid_sources=sources,
+            refusals=[],
         )
         return grid, records, {"grid_sources": {"g": sources}}
 
