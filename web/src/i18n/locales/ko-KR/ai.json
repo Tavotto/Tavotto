@@ -653,6 +653,7 @@
       "unmet": {
         "raw_points": "개별 데이터 점",
         "error": "오차 막대",
+        "fit_line": "추세선",
         "horizontal": "가로 배치",
         "log_x": "가로축 로그 눈금",
         "log_y": "세로축 로그 눈금",

@@ -306,3 +306,156 @@ def test_ai_turned_off_means_nothing_is_sent(monkeypatch):
     with pytest.raises(look_mod.LookError) as e:
         look_mod.read(_png("red"))
     assert e.value.code == "no_connection" and not seen
+
+
+# ---- 照参考图画时不改变表的意思（合并前审查的反例）
+def _table(head, rows) -> str:
+    return head + "\n" + "".join(",".join(map(str, r)) + "\n" for r in rows)
+
+
+CELLS = _table(
+    "treatment,sex,response",
+    [
+        (t, s, m + k + e)
+        for t, m in (("Veh", 10), ("Drug", 20))
+        for s, k in (("F", 0), ("M", 6))
+        for e in (0, 1, 2.5, 3)
+    ],
+)
+DOSE = _table("dose,signal", [(0.001, 2), (0.01, 5), (0.1, 30), (1, 200), (10, 900), (100, 1500)])
+
+
+def _levels(names, head="arm") -> str:
+    means = (20, 60, 40, 30)
+    return _table(f"{head},response", [(n, m + e) for n, m in zip(names, means) for e in range(6)])
+
+
+@pytest.mark.parametrize("chart", ["box", "violin", "ecdf"])
+def test_a_second_grouping_is_never_dropped(tmp_path, chart):
+    """每格只有 4 个值，分组箱线图画不了：不能退成把 F 和 M 混在一个箱里还说画好了。"""
+    res, recs = _propose(tmp_path, CELLS, chart=chart)
+    _p, plain = _propose(tmp_path, CELLS)
+    assert res["look"]["matched"] is False and res["look"]["unmet"] == ["chart"]
+    assert recs[0] == plain[0] and recs[0].group == "sex"
+
+
+def test_a_second_grouping_is_kept_when_it_can_be(tmp_path):
+    rows = CELLS + CELLS.split("\n", 1)[1]
+    res, recs = _propose(tmp_path, rows, chart="box")
+    assert res["look"]["matched"] is True
+    assert (recs[0].why, recs[0].x, recs[0].group) == ("box_points", "treatment", "sex")
+
+
+def _with_answers(root, text, **answers):
+    (root / "t.csv").write_text(text, encoding="utf-8")
+    res = propose_mod.propose(
+        root,
+        project=str(root),
+        folder="",
+        table="t.csv",
+        answers=answers,
+        render="lazy",
+        understand=False,
+    )
+    return res, propose_mod.get_item(str(root), res["session"], res["items"][0]["id"])[1].recipe
+
+
+def test_the_rules_log_axis_survives_the_reference(tmp_path):
+    for look, scale in (({}, "log_x"), ({"log_y": True}, "log_xy"), ({"log_x": False}, "log_x")):
+        _res, rec = _with_answers(tmp_path, DOSE, look={"chart": "line", **look})
+        assert rec.scale == scale
+
+
+def test_a_linear_axis_the_user_picked_survives_the_reference(tmp_path):
+    look = {"chart": "line", "log_x": True, "log_y": True}
+    _res, rec = _with_answers(tmp_path, DOSE, look=look, x_scale="linear")
+    assert rec.scale == "log_y"
+    _res, rec = _with_answers(tmp_path, DOSE, look=look, y_scale="linear")
+    assert rec.scale == "log_x"
+
+
+def test_one_axis_that_cannot_be_logged_does_not_cost_the_other(tmp_path):
+    text = DOSE.replace("0.001,2", "0.001,-2")
+    res, rec = _with_answers(tmp_path, text, look={"chart": "line", "log_x": True, "log_y": True})
+    assert rec.scale == "log_x" and res["look"]["unmet"] == ["log_y"]
+
+
+@pytest.mark.parametrize(
+    "names,head",
+    [
+        (("Day 0", "Day 3", "Day 7", "Day 14"), "arm"),
+        (("Vehicle", "1 nM", "10 nM", "100 nM"), "arm"),
+        (("Control", "Low", "Medium", "High"), "arm"),
+        (("P7", "P14", "P21", "P28"), "arm"),
+        (("Stage I", "Stage II", "Stage III", "Stage IV"), "arm"),
+        (("对照", "低剂量", "中剂量", "高剂量"), "组别"),
+        (("a", "b", "c", "d"), "time"),
+    ],
+)
+def test_an_ordered_axis_is_never_resorted(tmp_path, names, head):
+    res, recs = _propose(tmp_path, _levels(names, head), chart="bar", sorted=True)
+    assert recs[0].why == "bar_error" and recs[0].order == "as_given"
+    assert res["look"]["unmet"] == ["sorted"]
+
+
+@pytest.mark.parametrize(
+    "names",
+    [("WT", "KO1", "KO2", "KO3"), ("Drug 1", "Drug 2", "Drug 3", "Drug 4"), tuple("ABCD")],
+)
+def test_plain_names_are_sorted_like_the_reference(tmp_path, names):
+    res, recs = _propose(tmp_path, _levels(names), chart="bar", sorted=True)
+    assert recs[0].order == "value_desc" and res["look"]["unmet"] == []
+
+
+def _read(root, text):
+    from tavotto.engine import ai_data_figure as adf
+
+    (root / "t.csv").write_text(text, encoding="utf-8")
+    return adf.profile_folder(root), adf.inspect_data_source(root / "t.csv")
+
+
+def test_the_other_quantity_keeps_its_chart(tmp_path):
+    """两个指标各有一张同样的画法：把一张提到前面，不能把另一个指标的那张当重复删掉。"""
+    from dataclasses import replace
+
+    text = _table(
+        "arm,Length,Mass",
+        [(a, m + e, m * 30 + e * 9) for a, m in (("A", 10), ("B", 14)) for e in range(6)],
+    )
+    one = _read(tmp_path, "\n".join(r.rsplit(",", 1)[0] for r in text.split("\n")))
+    got = recipe_mod.default_candidates(
+        one[0], table="t.csv", confirmed=recipe_mod.Confirmed(), values=one[1]
+    )
+    prof, values = _read(tmp_path, text)
+    base = next(c for c in got.items if c.code == "points_mean")
+    pair = [
+        replace(base, quantity=q, recipe=replace(base.recipe, y=(q,))) for q in ("Length", "Mass")
+    ]
+    spare = [replace(p, code="bar_error", recipe=replace(p.recipe, why="bar_error")) for p in pair]
+    for chart, n in (("points", 4), ("violin", 4)):
+        out, said = look_mod.apply(
+            prof,
+            replace(got, items=(*pair, *spare)),
+            look_mod.Look(chart=chart),
+            values=values,
+            base_palette=tpl.PALETTE,
+        )
+        assert said["matched"] and len(out.items) == n
+        assert ("points_mean", "Mass") in [(c.code, c.quantity) for c in out.items]
+
+
+def test_a_fit_line_that_cannot_be_drawn_is_said(tmp_path):
+    few = _table("x,y", [(1.2, 3.1), (4.4, 1.0), (2.7, 4.2), (6.1, 2.2), (0.4, 0.9)])
+    res, recs = _propose(tmp_path, few, chart="scatter", fit_line=True)
+    assert recs[0].why == "scatter" and res["look"]["unmet"] == ["fit_line"]
+
+
+def test_band_or_error_bars_follow_the_reference(tmp_path):
+    text = _table("time,signal", [(t, t * 2 + e) for t in range(1, 7) for e in (0, 0.5, 1.1)])
+    for band, mark in ((True, "band"), (False, "errorbar")):
+        res, recs = _propose(tmp_path, text, chart="line", error="sem", band=band)
+        assert mark in {ly.mark for ly in recs[0].layers} and res["look"]["unmet"] == []
+        assert propose_mod.error_of(recs[0]) == "sem"
+        assert propose_mod.ensure_thumbnail(
+            str(tmp_path), res["session"], res["items"][0]["id"]
+        ).is_file()

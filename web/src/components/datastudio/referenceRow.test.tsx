@@ -155,6 +155,96 @@ describe('右栏「参考图」', () => {
     expect(readLook).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    ['画不出任何图', () => propose.mockResolvedValue({ kind: 'nothing', session: null, dropped: [], reasons: ['no_numeric'] } as never)],
+    ['重出请求失败', () => propose.mockRejectedValue(new ApiError('x', 500, { code: 'failed' } as never))],
+  ])('加图后%s：不一直写「正在分析」', async (_name, prepare) => {
+    prepare()
+    await add()
+    expect(['nothing', 'failed']).toContain(useDataFigureStore.getState().phase)
+    expect(line()).toBe('参考图会发给你连接的 AI，Tavotto 不保存。')
+  })
+
+  it('读图途中换文件再切回来：退回原来的状态，迟到的结果不套用', async () => {
+    let land!: (v: never) => void
+    propose.mockResolvedValue(answered())
+    useDataFigureStore.setState({ files: { status: 'ready', entries: [{ path: 'a.csv', size: 1, sheets: [] }, { path: 'b.csv', size: 1, sheets: [] }] } as never })
+    await act(async () => useDataFigureStore.getState().clearReference())
+    await act(async () => useDataFigureStore.getState().setConfirm('error', 'sd')) // 走一次真的出备选，草稿才留得住
+    await flush()
+    await act(async () => useDataFigureStore.setState({ thumbs: { c1: 'ready' } }))
+    readLook.mockReturnValue(new Promise((r) => (land = r as never)) as never)
+    await add()
+    expect(line()).toBe('正在分析参考图…')
+    const a = useDataFigureStore.getState().selected!
+    await act(async () => useDataFigureStore.getState().select({ path: 'b.csv', sheet: null }))
+    await act(async () => useDataFigureStore.getState().select(a))
+    expect(useDataFigureStore.getState()).toMatchObject({ phase: 'ready', session: 'S2', reference: null, referenceState: null })
+    expect(line()).toContain('Tavotto 不保存')
+    propose.mockClear()
+    await act(async () => land({ look: { chart: 'box' } } as never))
+    await flush()
+    expect(propose).not.toHaveBeenCalled()
+    expect(useDataFigureStore.getState().answers.look).toBeUndefined()
+  })
+
+  it('读图期间点了出图：正在用的会话不动，说没有完成', async () => {
+    let land!: (v: never) => void
+    readLook.mockReturnValue(new Promise((r) => (land = r as never)) as never)
+    await add()
+    await act(async () => useDataFigureStore.setState({ drawingId: 'c0' }))
+    await act(async () => land({ look: { chart: 'box' } } as never))
+    await flush()
+    expect(propose).not.toHaveBeenCalled()
+    expect(useDataFigureStore.getState()).toMatchObject({ session: 'S1', drawingId: 'c0', reference: null, referenceState: 'failed' })
+    expect(line()).toBe('参考图分析未完成，请重试。')
+  })
+
+  it('读图期间已经画完、草稿收起了：不再重出', async () => {
+    let land!: (v: never) => void
+    readLook.mockReturnValue(new Promise((r) => (land = r as never)) as never)
+    await add()
+    await act(async () => useDataFigureStore.setState({ draftOpen: false, draftActive: false }))
+    await act(async () => land({ look: { chart: 'box' } } as never))
+    await flush()
+    expect(propose).not.toHaveBeenCalled()
+    expect(useDataFigureStore.getState().referenceState).toBeNull()
+  })
+
+  it('重试出备选时，画法和界面上的参考图一起留着', async () => {
+    propose.mockResolvedValue(answered(done()))
+    await add()
+    await act(async () => useDataFigureStore.setState({ phase: 'failed', candidates: [], session: null }))
+    await act(async () => useDataFigureStore.getState().retry())
+    await flush()
+    const st = useDataFigureStore.getState()
+    expect('look' in st.answers).toBe(true)
+    expect(st.reference?.name).toBe('fig.png')
+  })
+
+  it.each([
+    ['开着的弹窗', '<div role="dialog" data-state="open"><p id="t" tabindex="0"></p></div>'],
+    ['页面外别的地方', '<aside><p id="t" tabindex="0"></p></aside>'],
+  ])('在%s里粘贴图片：不接，也不外发', async (_name, html) => {
+    const other = document.createElement('div')
+    other.innerHTML = html
+    document.body.appendChild(other)
+    const paste = (target: EventTarget) => {
+      const e = new Event('paste', { bubbles: true, cancelable: true })
+      Object.defineProperty(e, 'clipboardData', { value: { files: [file('shot.png')] } })
+      target.dispatchEvent(e)
+      return e.defaultPrevented
+    }
+    let taken = false
+    await act(async () => { taken = paste(other.querySelector('#t')!) })
+    // 焦点不在弹窗里也一样：弹窗还盖着
+    if (html.includes('dialog')) await act(async () => { taken = paste(document.body) || taken })
+    await flush()
+    other.remove()
+    expect(taken).toBe(false)
+    expect(readLook).not.toHaveBeenCalled()
+  })
+
   it('首选图还没画出来时，不先说「已按参考图」', async () => {
     propose.mockResolvedValue(answered(done()))
     await add()

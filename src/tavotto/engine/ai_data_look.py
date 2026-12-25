@@ -274,14 +274,32 @@ _REDRAWN: dict[str, tuple[tuple[str, ...], str, tuple[tuple[str, str, str], ...]
 }
 #: 只在这些画法上才成立的列角色：带着它们的备选不改画法
 _FIXED = ("special", "peak_fit", "matrix_kind", "whole", "total_err", "convention")
-UNMET = ("chart", "raw_points", "error", "horizontal", "log_x", "log_y", "sorted")
+UNMET = ("chart", "raw_points", "error", "fit_line", "horizontal", "log_x", "log_y", "sorted")
 
 
 #: 参考图里没有分组却有几种颜色时，颜色是给每个类别的
 _COLOR_PER_CATEGORY = ("points", "bar", "box", "violin")
 
 
-def _redrawn(code: str, items, ok, grouped: bool = False) -> recipe_mod.Candidate | None:
+def _splits(items) -> frozenset[str]:
+    """原来那几张备选用来分组的列（类别横轴、颜色分组、分面）：换画法以后一列都不能少，否则几组会悄悄混在一起。"""
+    out: set[str] = set()
+    for cand in items:
+        rec = cand.recipe
+        if rec.family in _PLAIN:
+            out |= {rec.group, rec.facet, rec.x if rec.family == "comparison" else None} - {None}
+    return frozenset(out)
+
+
+#: 列角色只有横轴 / 分组 / 分面的几族；别的族自己有一套列角色，不按上面那条判
+_PLAIN = ("comparison", "distribution", "relationship", "trend")
+
+
+def _keeps(rec: recipe_mod.FigureRecipe, splits: frozenset[str]) -> bool:
+    return rec.family not in _PLAIN or splits <= {rec.x, rec.group, rec.facet}
+
+
+def _redrawn(code: str, items, ok) -> recipe_mod.Candidate | None:
     plan = _REDRAWN.get(code)
     if plan is None:
         return None
@@ -290,7 +308,6 @@ def _redrawn(code: str, items, ok, grouped: bool = False) -> recipe_mod.Candidat
         rec = cand.recipe
         if (
             rec.family not in sources
-            or (grouped and rec.group is None)
             or rec.err is not None
             or rec.one_whole
             or rec.panels
@@ -311,14 +328,73 @@ def _redrawn(code: str, items, ok, grouped: bool = False) -> recipe_mod.Candidat
     return None
 
 
-def _scale_of(look: Look) -> str:
-    return {(True, True): "log_xy", (True, False): "log_x", (False, True): "log_y"}.get(
-        (bool(look.log_x), bool(look.log_y)), "linear"
-    )
+#: 刻度 ↔（横轴对数, 纵轴对数）
+_LOGS = {
+    "linear": (False, False),
+    "log_x": (True, False),
+    "log_y": (False, True),
+    "log_xy": (True, True),
+}
+_SCALES = {v: k for k, v in _LOGS.items()}
+
+#: 取值自己有先后的几套说法：一列的取值（对照除外）全在同一套里就是有序的
+_RANKED_WORDS = (
+    r"(?:very |extra )?(?:low|lower|lowest|mid|middle|medium|moderate|intermediate|high|higher|highest)(?: dose)?",
+    r"(?:none|normal|mild|moderate|severe|very severe|critical)",
+    r"(?:pre|post|before|during|after|baseline|follow[ -]?up|early|mid|middle|late|start|end)(?:[ -]?(?:treatment|test|op|surgery|training))?",
+    r"(?:newborn|infant|child|adolescent|young|adult|middle[ -]?aged|old|aged|elderly)",
+    r"(?:small|medium|large|extra large)",
+    r"(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*",
+    r"(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*",
+    r"(?:(?:stage|grade|phase|class|level|分期|[ⅰ-ⅻ第]) ?)?(?:i{1,3}|iv|vi{0,3}|ix|x)[a-c]?[期级]?",
+    r"(?:超|极)?[低中高](?:剂量|浓度|剂量组|浓度组|组)?",
+    r"(?:正常|[轻中重](?:度|症)?)",
+    r"(?:(?:治疗|干预|给药|训练|术|手术)?[前中后]|基线|随访|早期|中期|晚期)",
+    r"(?:一|二|三|四|五|六|七|八|九|十)+(?:月|期|级|周|天)|第?[一二三四五六七八九十]+(?:次|天|周|月|期|级)",
+)
+_RANKED = tuple(re.compile(w, re.I) for w in _RANKED_WORDS)
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)*(?:e[-+]?\d+)?", re.I)
+_COUNTED = re.compile(
+    r"(?:days?|weeks?|months?|years?|hours?|minutes?|time|visit|session|round|cycle|passage|stage|grade|dpi|hpi|dpf|hpf"
+    r"|pn?d?|[dwmyhte]|第|术后|给药后|治疗后)[ ._-]?\d",
+    re.I,
+)
+_ORDERED_NAME = re.compile(
+    r"(?<![a-z])(?:days?|weeks?|months?|years?|hours?|minutes?|ages?|dosage|passage|cycles?|stage|grade)(?![a-z])"
+    r"|时间|天数|小时|分钟|剂量|浓度|温度|年份|月份|年龄|分期|分级|周龄|月龄",
+    re.I,
+)
 
 
-def _as_looked(rec: recipe_mod.FigureRecipe, look: Look, error_free: bool, ok):
-    """首选图照参考图的细节改：每一处单独试，过不了校验就不改、记进没做到的。"""
+def _in_order(rec: recipe_mod.FigureRecipe, values: adf.DataSummary | None) -> bool:
+    """类别横轴自己有先后（时间、剂量、分级）吗：有就不能按数值大小重排。看列名，也看取值；没有行数据就看不出取值，当作有。"""
+    x = rec.x
+    if x is None:
+        return False
+    if x in rec.numcat or recipe_mod.grid_named(x) or _ORDERED_NAME.search(x):
+        return True
+    if rec.stack:  # 每列是一组：类别就是列名（或列名里的条件）
+        raw = rec.stack_factors or rec.stack_labels or rec.stack
+    elif values is None or not values.rows or x not in values.columns:
+        return True
+    else:
+        i = values.columns.index(x)
+        raw = [r[i] for r in values.rows]
+    levels = [v for v in dict.fromkeys(str(c).strip().lower() for c in raw) if v]
+    if len(levels) < 2:
+        return False
+    # 对照组（`Vehicle`、`Control`）常和几档剂量排在一起：允许有一个取值不合规律，但至少要有两个合的
+    need = max(2, len(levels) - 1)
+    if any(sum(bool(w.fullmatch(v)) for v in levels) >= need for w in _RANKED):
+        return True
+    starts = sum(bool(_NUMBER.match(v.lstrip("<>≤≥~±+-− "))) for v in levels)  # `10 nM`、`3 h`
+    # `Day 3`、`P14`、`第 2 周`；`Drug 1`、`KO2` 只是编号，不算
+    return max(starts, sum(bool(_COUNTED.match(v)) for v in levels)) >= need
+
+
+def _as_looked(rec: recipe_mod.FigureRecipe, look: Look, error_free: bool, ok, linear, ordered):
+    """首选图照参考图的细节改：每一处单独试，过不了校验就不改、记进没做到的。
+    `linear` = 用户自己改成线性刻度的轴（`x` / `y`），参考图不再改回去；`ordered(rec)` = 类别横轴自己有先后，不按数值重排。"""
     unmet: list[str] = []
 
     def attempt(name: str, changed) -> None:
@@ -351,13 +427,27 @@ def _as_looked(rec: recipe_mod.FigureRecipe, look: Look, error_free: bool, ok):
         )
     elif look.error not in (None, "none") and not drawn and look.chart not in ("box", "violin"):
         unmet.append("error")
-    if (look.log_x or look.log_y) and rec.scale != _scale_of(look):
-        before = len(unmet)
-        attempt("scale", replace(rec, scale=_scale_of(look)))
-        if len(unmet) > before:
-            unmet[before:] = [k for k in ("log_x", "log_y") if getattr(look, k)]
+    if look.band is not None and rec.err is None:
+        # 误差画成带子还是误差线：同一批数算出来的同一种误差，只换画法
+        have, want = ("errorbar", "band") if look.band else ("band", "errorbar")
+        swapped = tuple(
+            replace(ly, mark=want) if ly.mark == have and ly.summary != "none" else ly
+            for ly in rec.layers
+        )
+        if rec.family == "trend" and want not in marks and swapped != rec.layers:
+            attempt("error", replace(rec, layers=swapped))
+    if look.fit_line and "fit_line" not in marks:
+        fit = recipe_mod.Layer("fit_line", "none", "overlay")
+        fits = rec.family == "relationship" and rec.special is None
+        attempt("fit_line", replace(rec, layers=(*rec.layers, fit)) if fits else None)
+    # 规则或用户定的对数轴不因为参考图没有就取消；两根轴各试各的，一根不行不连累另一根
+    for axis, name in enumerate(("log_x", "log_y")):
+        logs = list(_LOGS[rec.scale])
+        if getattr(look, name) and not logs[axis] and "xy"[axis] not in linear:
+            logs[axis] = True
+            attempt(name, replace(rec, scale=_SCALES[tuple(logs)]))
     if look.sorted and rec.family == "comparison" and rec.order == "as_given":
-        attempt("sorted", replace(rec, order="value_desc"))
+        attempt("sorted", None if ordered(rec) else replace(rec, order="value_desc"))
     if look.horizontal and rec.orient != "h" and rec.special is None and look.chart != "forest":
         attempt("horizontal", replace(rec, orient="h"))
     return rec, unmet
@@ -371,37 +461,46 @@ def apply(
     values: adf.DataSummary | None,
     base_palette: tuple[str, ...],
     error_asked: bool = False,
+    linear: frozenset[str] = frozenset(),
 ) -> tuple[recipe_mod.Candidates, dict]:
     """把同种画法提到第一张并照参考图的细节改，其余备选留着；全部备选换上参考图的配色。
     返回 `(备选, {matched, unmet, known, colors})`：`matched` = 首选就是参考图那种；`unmet` = 没做到的几处（`UNMET` 里的码）；
     `known` = 认得参考图是哪种图；`colors` = 用了它的配色。
-    备选只会从这张表画得成的里面来：每一处改动都过 `validate_recipe`。`error_asked` = 用户自己点过误差线画哪一种。"""
+    备选只会从这张表画得成的里面来：每一处改动都过 `validate_recipe`。`error_asked` = 用户自己点过误差线画哪一种；`linear` = 用户自己改成线性刻度的轴。"""
+    items = list(cands.items)
+    splits = _splits(items)
 
     def ok(rec) -> bool:
-        return not recipe_mod.validate_recipe(
+        return _keeps(rec, splits) and not recipe_mod.validate_recipe(
             profile, rec, confirmed=cands.confirmed, values=values
         )
 
     # 认不出是什么图（照片、示意图）时，它的颜色也不是分组配色：不用
     colors = usable_palette(look.colors, base_palette) if look.codes else ()
-    items = list(cands.items)
     hit = None
     for code in look.codes:  # 前面的更像：现成的没有就试着换画法，再不行才看下一种
-        hit = next((c for c in items if c.code == code), None) or _redrawn(code, items, ok)
+        hit = next(
+            (c for c in items if c.code == code and _keeps(c.recipe, splits)), None
+        ) or _redrawn(code, items, ok)
         if hit is not None:
             break
-    if hit is not None and hit.recipe.family == "comparison" and hit.recipe.group is None:
-        # 规则给的「均值柱」把第二个分类列合并掉了；照参考图画时两个分类列都保留
-        split = _redrawn(hit.code, items, ok, grouped=True)
-        if split is not None:
-            items[items.index(hit)] = hit = split
     unmet: list[str] = ["chart"] if hit is None else []
     if hit is not None:
-        rec, more = _as_looked(hit.recipe, look, not error_asked, ok)
+        rec, more = _as_looked(
+            hit.recipe, look, not error_asked, ok, linear, lambda r: _in_order(r, values)
+        )
         unmet += more
-        # 只按换过画法之前的那一张去掉重复；按 id 记的候选标记随 `replace` 走
-        rest = [c for c in items if c is not hit and c.code != hit.code]
-        items = [replace(hit, recipe=rec), *rest][: recipe_mod.MAX_CANDIDATES]
+
+        # 去掉同一个指标的同一种画法；别的指标的那一张留着。按 id 记的候选标记随 `replace` 走
+        def same(c) -> bool:
+            return all(getattr(c.recipe, k) == getattr(hit.recipe, k) for k in ("y", "stack")) and (
+                c.quantity == hit.quantity
+            )
+
+        rest = [c for c in items if c is not hit and not (c.code == hit.code and same(c))]
+        while len(rest) >= recipe_mod.MAX_CANDIDATES:  # 放不下时先去掉同一个指标的
+            rest.remove(next((c for c in reversed(rest) if same(c)), rest[-1]))
+        items = [replace(hit, recipe=rec), *rest]
     if colors:
         by_x = len(look.colors) > 1 and look.chart in _COLOR_PER_CATEGORY
         items = [

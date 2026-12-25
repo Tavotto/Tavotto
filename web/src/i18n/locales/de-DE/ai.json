@@ -665,6 +665,7 @@
       "unmet": {
         "raw_points": "einzelne Datenpunkte",
         "error": "Fehlerbalken",
+        "fit_line": "Ausgleichsgerade",
         "horizontal": "horizontale Anordnung",
         "log_x": "logarithmische x-Achse",
         "log_y": "logarithmische y-Achse",

@@ -683,6 +683,7 @@
       "unmet": {
         "raw_points": "individual data points",
         "error": "error bars",
+        "fit_line": "fit line",
         "horizontal": "horizontal layout",
         "log_x": "log x-axis",
         "log_y": "log y-axis",

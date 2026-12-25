@@ -653,6 +653,7 @@
       "unmet": {
         "raw_points": "個々のデータ点",
         "error": "エラーバー",
+        "fit_line": "回帰直線",
         "horizontal": "横向きの配置",
         "log_x": "横軸の対数目盛",
         "log_y": "縦軸の対数目盛",

@@ -653,6 +653,7 @@
       "unmet": {
         "raw_points": "原始資料點",
         "error": "誤差線",
+        "fit_line": "擬合線",
         "horizontal": "橫向排列",
         "log_x": "橫軸對數刻度",
         "log_y": "縱軸對數刻度",

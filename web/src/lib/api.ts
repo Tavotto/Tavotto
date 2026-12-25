@@ -8755,7 +8755,7 @@ export interface AiDataProposeBody {
 }
 
 /** 没做到的几处（后端 `ai_data_look.UNMET`） */
-export type AiDataLookUnmet = 'chart' | 'raw_points' | 'error' | 'horizontal' | 'log_x' | 'log_y' | 'sorted'
+export type AiDataLookUnmet = 'chart' | 'raw_points' | 'error' | 'fit_line' | 'horizontal' | 'log_x' | 'log_y' | 'sorted'
 export interface AiDataLookResult {
   matched: boolean
   unmet: AiDataLookUnmet[]

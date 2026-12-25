@@ -1296,7 +1296,7 @@ export default interface Resources {
         "matchedChart": "已采用参考图的图表类型。",
         "noMatch": "当前数据不适用参考图的图表类型，已保留推荐图形。",
         "panels": "参考图包含多个子图，已采用其中最大的一个。",
-        "partly": "已采用参考图的画法，以下内容除外：{{items}}。",
+        "partly": "已采用参考图的样式，以下内容除外：{{items}}。",
         "privacy": "参考图会发给你连接的 AI，Tavotto 不保存。",
         "reading": "正在分析参考图…",
         "remove": "移除参考图",
@@ -1305,6 +1305,7 @@ export default interface Resources {
         "unknown": "未能识别参考图的图表类型，已保留推荐图形。",
         "unmet": {
           "error": "误差棒",
+          "fit_line": "拟合线",
           "horizontal": "横向排列",
           "log_x": "横轴对数刻度",
           "log_y": "纵轴对数刻度",

@@ -616,6 +616,8 @@ let kept: Kept[] = []
 let choiceGen = 0
 /** 加参考图的先后：途中又加一张 / 去掉 / 换了文件，先发的那次回来就丢 */
 let referenceSeq = 0
+/** 正在读一张新的参考图时，此刻的 `answers.look` 出自哪一张（没有 = null）：没读成、草稿被留存时退回它，界面与画法不会对不上 */
+let settledReference: ReferenceImage | null = null
 let writeSeq = 0
 let readSeq = 0
 let choiceStamp = 0
@@ -767,7 +769,8 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       key,
       refs: [...refs],
       group: s.group ? [...s.group] : null,
-      snap: Object.fromEntries(KEEP_FIELDS.map((k) => [k, s[k]])) as KeepSnap,
+      // 参考图还没读完就切走：那次结果不会再套用，留原来那一张
+      snap: { ...(Object.fromEntries(KEEP_FIELDS.map((k) => [k, s[k]])) as KeepSnap), ...(s.referenceState === 'reading' ? { reference: settledReference } : {}) },
       binding: s.specBinding ? structuredClone(s.specBinding) : null,
       sizes: { ...sessionSizes },
       liveAt: sessionLiveAt,
@@ -790,6 +793,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
   }
   /** 放回去：不读表、不出候选；旧的在飞响应靠序号作废 */
   const restoreKept = (e: Kept) => {
+    referenceSeq += 1
     runSeq += 1
     proposeSeq += 1
     stopUnderstanding()
@@ -1187,7 +1191,8 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     proposeSeq += 1
     stopUnderstanding()
     const { pj, still } = capture(seq)
-    const kept = opts.keepChoices ? { answers: get().answers, autoPicks: get().autoPicks, mixed: get().mixed, roles: get().roles } : { answers: {} as Record<string, unknown> }
+    const kept = opts.keepChoices ? { answers: get().answers, autoPicks: get().autoPicks, mixed: get().mixed, roles: get().roles, reference: get().reference, referenceState: get().referenceState } : { answers: {} as Record<string, unknown> }
+    if (!opts.keepChoices) referenceSeq += 1 // 换了表：还在读的参考图不套到这一份上
     const ctl = new AbortController()
     readCtl = ctl
     set({ ...idleDraft, ...kept, phase: 'reading' })
@@ -1324,7 +1329,8 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     const stashed = stashCurrent()
     if (!stashed) discardSession()
     commitRid = null
-    set({ selected: ref, group: null, sources: null, fresh: null, answers: seeded, autoPicks: {}, mixed: null, roles: null, ...extra })
+    set({ selected: ref, group: null, sources: null, fresh: null, answers: seeded, autoPicks: {}, mixed: null, roles: null, reference: null, referenceState: null, ...extra })
+    referenceSeq += 1 // 换了表：还在读的参考图不套到这一份上
     void run({ keepChoices: true })
   }
 
@@ -1931,21 +1937,29 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       const { selected, group } = get()
       // 读图途中换了文件：迟到的画法不套到另一份数据上
       const still = () => current() && get().selected === selected && get().group === group
+      if (get().referenceState !== 'reading') settledReference = 'look' in get().answers ? get().reference : null
       set({ reference: null, referenceState: 'reading' })
+      /** 读图期间点了出图（或已经画完、草稿收起了）：那一份会话不动，这张参考图不套用 */
+      const drawn = () => {
+        const { drawingId, draftOpen } = get()
+        if (!drawingId && draftOpen) return false
+        set({ reference: settledReference, referenceState: drawingId ? 'failed' : null })
+        return true
+      }
       try {
         const got = await prepareAttachment(file)
         if (!got.ok || got.item.kind !== 'image') throw new Error('reference_unreadable')
         const { name, blob } = got.item
         const b64 = await blobToBase64(blob)
         const image = `data:${blob.type};base64,${b64}` // 框里要看得清，不用附件那种小缩略图
-        if (!still()) return
+        if (!still() || drawn()) return
         set({ reference: { name, image, panels: 1 } })
         const { look } = await aiDataFigureLook(b64, pj)
-        if (!still()) return
+        if (!still() || drawn()) return
         // 参考图比之前点的「目的」晚：以它为准；预览放回新的第一名
         reask(({ purpose: _was, ...a }) => ({ ...a, look }), { previewKey: null, referenceState: null, reference: { name, image, panels: look.panels ?? 1 } }, true)
       } catch (e) {
-        if (!still()) return
+        if (!still() || drawn()) return
         const code = e instanceof ApiError ? codeOf(e) : 'reference_unreadable'
         const state = code === 'no_connection' || code === 'no_vision' ? code : code?.startsWith('reference_') ? 'unreadable' : 'failed'
         set({ reference: null, referenceState: state })

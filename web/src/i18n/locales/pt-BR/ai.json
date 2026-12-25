@@ -677,6 +677,7 @@
       "unmet": {
         "raw_points": "pontos individuais",
         "error": "barras de erro",
+        "fit_line": "linha de ajuste",
         "horizontal": "disposição horizontal",
         "log_x": "eixo x logarítmico",
         "log_y": "eixo y logarítmico",
