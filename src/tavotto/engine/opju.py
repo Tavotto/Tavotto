@@ -707,6 +707,26 @@ def note_resaved_layout(name):
         seen.append(name)
 
 
+_unread: ContextVar[list[str] | None] = ContextVar("origin_unread_appearance", default=None)
+
+
+@contextmanager
+def track_unread():
+    """Collect the omission codes for appearance that could not be read on a page."""
+    seen: list[str] = []
+    token = _unread.set(seen)
+    try:
+        yield seen
+    finally:
+        _unread.reset(token)
+
+
+def note_unread(code):
+    """The page still opens; its notice names the part that looks different."""
+    if (seen := _unread.get()) is not None:
+        seen.append(code)
+
+
 def plot_settings_child(body, stop, version):
     """``settings_child`` that also accepts 0x7C, the version 10.4 re-saves."""
     wanted = (version,) if isinstance(version, int) else tuple(version)

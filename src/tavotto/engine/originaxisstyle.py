@@ -1206,7 +1206,11 @@ def _properties(body, linestyles):
             return {}, {}, {}, {}
         scales[dim] = (group_at, start, p)
         if linestyles:
-            line = originreference.read(body, (group_at, start, p), dim, linestyles)
+            try:
+                line = originreference.read(body, (group_at, start, p), dim, linestyles)
+            except opju.OriginFormatError:
+                line = None
+                opju.note_unread("reference_lines")
             if line:
                 means[dim] = line
         p += 2
@@ -1474,8 +1478,10 @@ def read(raw, layer, stop, *, linestyles=(), breaks=None):
         at, start, end, value, body = obj
         try:
             positioned = _positioned_axis(body)
-        except IndexError as error:
-            raise opju.OriginFormatError("Unresolved Origin axis position") from error
+        except (opju.OriginFormatError, IndexError):
+            # The ticks still follow the layer scale; only the axis line may sit elsewhere.
+            positioned = False
+            opju.note_unread("axis_format")
         if positioned:
             # Dropping the record would draw the axis along the frame.
             raise opju.OriginFormatError("Unsupported Origin axis position")

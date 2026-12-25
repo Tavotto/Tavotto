@@ -68,7 +68,7 @@ def label_style(body):
     except opju.OriginFormatError:
         # A mapped colour may not be replaced by the renderer's fallback ink.
         if body[LABEL_INK : LABEL_INK + 4] != opju.AUTO_COLOR:
-            raise
+            opju.note_unread("text_appearance")
     return face
 
 

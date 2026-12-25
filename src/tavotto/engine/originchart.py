@@ -480,7 +480,7 @@ def _texts(
                     and not hdr[40] & 16
                     and "color" not in origintext.parse(text).style
                 ):
-                    raise
+                    opju.note_unread("text_appearance")
         font = opju.sparse(packet, 0, 8, minimum=6)
         if rotations is not None:
             rotations[name] = struct.unpack_from("<h", font, 2)[0] / 10 % 360
@@ -1121,7 +1121,7 @@ def _axis_format(
                 label_field("color", 362, "text_color")
             except OriginFormatError:
                 if label[362:366] != opju.AUTO_COLOR and any(label_sides):
-                    raise
+                    opju.note_unread("text_appearance")
         result[axis] = (
             opju.uint16(label, 21),
             bool(near[38]),
@@ -1444,7 +1444,16 @@ def import_view(
         raise LayerSelectionRequired(name, readable, len(anchors), str(exc)) from exc
 
 
-def import_selected_page(
+def import_selected_page(raw: bytes, selected, engine: dict, **options):
+    """Open one page and report the appearance it could not read."""
+    with opju.track_unread() as unread:
+        source, chart, edits, omissions = _selected_page(raw, selected, engine, **options)
+    if added := [code for code in dict.fromkeys(unread) if code not in omissions]:
+        omissions = [*omissions, *added]
+    return source, chart, edits, omissions
+
+
+def _selected_page(
     raw: bytes,
     selected,
     engine: dict,

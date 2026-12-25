@@ -1,4 +1,8 @@
-"""A part of a graph that cannot be read refuses the page instead of being left out."""
+"""A part of a graph that cannot be read is never left out silently.
+
+Looks open with a notice naming the part; what would change the values read off
+the graph (ticks, breaks, the axis record) still refuses the page.
+"""
 
 from __future__ import annotations
 
@@ -36,19 +40,24 @@ def _unread(*_args, **_kwargs):
     raise opju.OriginFormatError("unreadable")
 
 
+def _opened(response, notice):
+    assert response.status_code in (200, 201), response.get_json()
+    assert notice in response.get_json()["imported_chart"]["omissions"]
+
+
 def _refused(response):
     assert response.get_json()["code"] == "origin_import_unsupported"
 
 
 @pytest.mark.parametrize(
-    ("name", "page", "reader"),
+    ("name", "page", "reader", "notice"),
     [
-        ("Speedometer", "Graph1", "radial_ticks"),
-        ("gcirbar", "Graph1", "_circular_axis"),
-        ("3DXRDBW", "Graph1", "_section_grid_axis"),
+        ("Speedometer", "Graph1", "radial_ticks", "axis_format"),
+        ("gcirbar", "Graph1", "_circular_axis", "axis_format"),
+        ("3DXRDBW", "Graph1", "_section_grid_axis", "axis_format"),
     ],
 )
-def test_an_unreadable_colour_refuses_the_page(project, monkeypatch, name, page, reader):
+def test_an_unreadable_colour_is_reported(project, monkeypatch, name, page, reader, notice):
     client, _ = project
     assert _import(client, name, page).status_code == 201
     real = opju.color
@@ -59,9 +68,7 @@ def test_an_unreadable_colour_refuses_the_page(project, monkeypatch, name, page,
         return real(record, offset)
 
     monkeypatch.setattr(opju, "color", color)
-    response = _import(client, name, page)
-    # A page with several layers offers the layers that can still be read.
-    assert response.get_json()["code"] in ("origin_import_unsupported", "origin_layer_required")
+    _opened(_import(client, name, page), notice)
 
 
 def _mean_settings(shown):
@@ -72,13 +79,17 @@ def _mean_settings(shown):
     return bytes(cfg)
 
 
-def test_an_unreadable_mean_marker_colour_is_not_dropped():
-    with pytest.raises(opju.OriginFormatError):
-        originbox.mean_style(_mean_settings(shown=True))
+def test_an_unreadable_mean_marker_colour_is_reported():
+    with opju.track_unread() as unread:
+        style = originbox.mean_style(_mean_settings(shown=True))
+    assert style["visible"] and style["markeredgecolor"] == "auto"
+    assert set(unread) == {"box_layout"}
 
 
 def test_a_hidden_mean_marker_needs_no_colour():
-    assert originbox.mean_style(_mean_settings(shown=False)) is None
+    with opju.track_unread() as unread:
+        assert originbox.mean_style(_mean_settings(shown=False)) is None
+    assert not unread
 
 
 @pytest.mark.parametrize(
@@ -127,28 +138,27 @@ def test_an_unreadable_depth_grid_colour_is_kept_as_a_refusal_mark(monkeypatch):
     assert section == {"depth_unreadable": True}
 
 
-@pytest.mark.parametrize(
-    ("module", "reader"),
-    [
-        (originaxisstyle, "_properties"),
-        (originreference, "read"),
-    ],
-)
-def test_an_unreadable_axis_part_refuses_the_page(project, monkeypatch, module, reader):
+def test_an_unreadable_axis_record_refuses_the_page(project, monkeypatch):
     client, _ = project
     assert _import(client, "MeanRef", "Graph2").status_code == 201
-    monkeypatch.setattr(module, reader, _unread)
+    monkeypatch.setattr(originaxisstyle, "_properties", _unread)
     _refused(_import(client, "MeanRef", "Graph2"))
 
 
-def test_an_unreadable_axis_position_refuses_the_page(project, monkeypatch):
+def test_an_unreadable_reference_line_is_reported(project, monkeypatch):
+    client, _ = project
+    monkeypatch.setattr(originreference, "read", _unread)
+    _opened(_import(client, "MeanRef", "Graph2"), "reference_lines")
+
+
+def test_an_unreadable_axis_position_is_reported(project, monkeypatch):
     client, _ = project
 
     def short(*_args):
         raise IndexError
 
     monkeypatch.setattr(originaxisstyle, "_positioned_axis", short)
-    _refused(_import(client, "MeanRef", "Graph2"))
+    _opened(_import(client, "MeanRef", "Graph2"), "axis_format")
 
 
 def test_unreadable_axis_breaks_are_not_dropped(monkeypatch):
@@ -158,20 +168,17 @@ def test_unreadable_axis_breaks_are_not_dropped(monkeypatch):
         originaxisstyle._scale_breaks(b"\x0d\x04\x00")
 
 
-@pytest.mark.parametrize(
-    ("name", "page", "module", "reader"),
-    [
-        ("2Ys_StackedCol", "Graph3", originaxisstyle, "_tick_display_end"),
-        ("../iris", "Graph1", originplotorder, "_end"),
-    ],
-)
-def test_unread_ticks_or_drawing_order_refuse_the_page(
-    project, monkeypatch, name, page, module, reader
-):
+def test_unread_tick_labels_refuse_the_page(project, monkeypatch):
     client, _ = project
-    assert _import(client, name, page).status_code == 201
-    monkeypatch.setattr(module, reader, _unread)
-    _refused(_import(client, name, page))
+    assert _import(client, "2Ys_StackedCol", "Graph3").status_code == 201
+    monkeypatch.setattr(originaxisstyle, "_tick_display_end", _unread)
+    _refused(_import(client, "2Ys_StackedCol", "Graph3"))
+
+
+def test_an_unread_drawing_order_is_reported(project, monkeypatch):
+    client, _ = project
+    monkeypatch.setattr(originplotorder, "_end", _unread)
+    _opened(_import(client, "../iris", "Graph1"), "drawing_overlay")
 
 
 def test_an_axis_break_record_of_unknown_shape_is_not_dropped(monkeypatch):
@@ -181,14 +188,14 @@ def test_an_axis_break_record_of_unknown_shape_is_not_dropped(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("name", "page", "reader"),
+    ("name", "page", "reader", "notice"),
     [
-        ("PosNegBar", "Graph1", "_texts"),
-        ("../flights", "Graph1", "_axis_format"),
-        ("3DXRDBW", "Graph1", "_tick_properties"),
+        ("PosNegBar", "Graph1", "_texts", "text_appearance"),
+        ("../flights", "Graph1", "_axis_format", "text_appearance"),
+        ("3DXRDBW", "Graph1", "_tick_properties", "axis_format"),
     ],
 )
-def test_an_unread_mapped_ink_refuses_the_page(project, monkeypatch, name, page, reader):
+def test_an_unread_mapped_ink_is_reported(project, monkeypatch, name, page, reader, notice):
     client, _ = project
     assert _import(client, name, page).status_code == 201
     real = opju.color
@@ -202,20 +209,17 @@ def test_an_unread_mapped_ink_refuses_the_page(project, monkeypatch, name, page,
         return real(record, offset)
 
     monkeypatch.setattr(opju, "color", color)
-    response = _import(client, name, page)
-    assert response.get_json()["code"] in ("origin_import_unsupported", "origin_layer_required")
+    _opened(_import(client, name, page), notice)
 
 
 @pytest.mark.parametrize("ink", [opju.AUTO_COLOR, b"\x00\x00\x00\x09"])
-def test_only_an_automatic_colour_scale_ink_may_stay_unread(ink):
+def test_only_an_automatic_colour_scale_ink_stays_unread_quietly(ink):
     body = bytearray(originscaleaxis.LABEL_FONT + 40)
     body[60 : originscaleaxis.LABEL_FONT] = originscaleaxis._LABEL_HEADER
     body[originscaleaxis.LABEL_INK : originscaleaxis.LABEL_INK + 4] = ink
-    if ink == opju.AUTO_COLOR:
+    with opju.track_unread() as unread:
         assert "color" not in originscaleaxis.label_style(bytes(body))
-    else:
-        with pytest.raises(opju.OriginFormatError):
-            originscaleaxis.label_style(bytes(body))
+    assert unread == ([] if ink == opju.AUTO_COLOR else ["text_appearance"])
 
 
 def test_an_unreadable_worksheet_graph_stays_listed(monkeypatch):
