@@ -969,9 +969,9 @@ def test_a_journal_that_wants_no_embedded_labels_is_not_judged_at_all(quote):
 )
 def test_a_hostile_label_list_is_read_in_linear_time(text):
     """期刊原文是外部数据：列举的分隔符重复很多次也要很快读完（CodeQL py/redos，#3593）。"""
-    started = time.perf_counter()
+    started = time.process_time()  # CPU 时间：机器忙时不误红
     assert fold_mod._LABEL_LIST.search(text) is None
-    assert time.perf_counter() - started < 2
+    assert time.process_time() - started < 2
 
 
 @pytest.mark.parametrize(
