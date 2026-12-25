@@ -1846,7 +1846,7 @@ def test_automatic_minor_ticks_are_saved_as_the_interval_they_show(project, name
     assert _values(_element(cold, gid))["minor_mode"] == "step"
 
 
-@pytest.mark.parametrize("family", ["Courier New", "Georgia", "Verdana"])
+@pytest.mark.parametrize("family", ["Courier New", "Georgia", "Verdana", "SimSun", "SimHei"])
 def test_common_tick_fonts_are_written_back(project, family):
     client, _ = project
     panel = _open(client, (IRIS.parent / "originlab" / "ColumnLine.opju").read_bytes(), "font")

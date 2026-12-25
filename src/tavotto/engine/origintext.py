@@ -58,6 +58,13 @@ FONT_FAMILIES = {
         ("be618638", "Georgia"),
         ("5a61131c", "Tahoma"),
         ("4273c235", "Consolas"),
+        ("528b4415", "SimSun"),
+        ("7e8745a6", "NSimSun"),
+        ("698be82e", "SimHei"),
+        ("e38144a3", "Microsoft YaHei"),
+        ("768b25c4", "KaiTi"),
+        ("7c83e3e6", "FangSong"),
+        ("7db7260d", "DengXian"),
     )
 }
 
