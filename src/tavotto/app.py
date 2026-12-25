@@ -27375,9 +27375,9 @@ def _updater_disabled_in_desktop():
                 # 唯一桌面还认的更新偏好：查到新版是否后台下载（壳侧下载，见 update-channel.md）
                 "auto_download": engine_updater.settings()["auto_download"],
                 "update_available": False,
-                "current": engine_updater.current_version(),
+                "current": engine_updater.display_version(),
                 "repo_url": engine_brand.REPO_URL,
-                "releases_url": engine_brand.RELEASES_URL,
+                "releases_url": engine_brand.releases_url(),
             }
         )
     return None

@@ -884,7 +884,11 @@ fn accept(
         eprintln!("[updater] {source:?} 下载失败: {e}");
         classify(&e)
     })?;
-    let packaged = crate::update_package::packaged_version(&update.signature, &bytes);
+    let packaged = crate::update_package::packaged_version(
+        &update.signature,
+        &bytes,
+        &crate::update_package::SELF,
+    );
     if packaged.as_deref() != Some(update.version.as_str()) {
         eprintln!(
             "[updater] {source:?} 的包是 {packaged:?}，清单说是 {}：不装",
@@ -1317,22 +1321,26 @@ pub fn install_ready_on_exit(state: &UpdateState) {
     }
 }
 
-/// 只有正式版有更新通道；稳定 code 与 `engine/brand.py` 的 `ERR_BETA_CHANNEL` 相同。
-fn channel_gate(channel: &str) -> Result<(), Failure> {
-    if channel == "stable" {
-        Ok(())
+/// 查更新用的来源顺序。**测试版只问 GitHub**（ADR 0234 第三期）：镜像与边缘节点上只有正式版的清单，
+/// 问了就会把测试版带去正式版的包。通道参数只为单测；调用方用 [`update_order`]。
+fn order_for(channel: &str, ui_locale: Option<&str>) -> Vec<Source> {
+    if channel == "beta" {
+        vec![Source::Github]
     } else {
-        Err(Failure::code("beta_channel"))
+        detect_order(ui_locale)
     }
+}
+
+/// 本应用查更新 / 重新安装 / 取更新说明的来源顺序（「本机在不在大陆」仍问 [`detect_order`]）。
+pub fn update_order(ui_locale: Option<&str>) -> Vec<Source> {
+    order_for(env!("TAVOTTO_CHANNEL"), ui_locale)
 }
 
 /// GitHub 的清单地址取自 `tauri.conf.json` 的 `plugins.updater.endpoints[0]`——它仍是那里
 /// 唯一的 endpoint（发布链的 `updater_consumer_check.py` 也读它）；镜像地址只在本文件的常量里。
 ///
-/// **测试版到这里就停**（ADR 0234 第一期）：这些清单全是正式版的，测试版认了就会被换成正式版。检查、下载、安装、重新安装、
-/// 取更新说明都先经过本函数，所以只拦这一处；一次网络都不发。
+/// 测试版的叠加配置把它换成固定预发布 `desktop-beta` 里的清单（ADR 0234 第三期）；镜像 / 节点地址照样填，但 [`update_order`] 不给它们机会。
 pub fn endpoints<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<Endpoints, Failure> {
-    channel_gate(env!("TAVOTTO_CHANNEL"))?;
     let github = app
         .config()
         .plugins
@@ -1661,15 +1669,32 @@ where
 mod tests {
     use super::*;
 
-    /// 测试版没有更新通道（ADR 0234）：只有 `stable` 放行，认不得的通道也拒绝。code 与引擎同名。
+    /// 测试版只问 GitHub，界面语言在大陆也一样；正式版的顺序一个字不变（ADR 0234 第三期）。
     #[test]
-    fn only_the_stable_channel_has_update_sources() {
-        assert!(channel_gate("stable").is_ok());
-        for other in ["beta", "", "Stable"] {
-            assert_eq!(channel_gate(other).unwrap_err().code, "beta_channel");
+    fn the_beta_only_ever_asks_github() {
+        for ui in [None, Some("zh-CN"), Some("en-US")] {
+            assert_eq!(order_for("beta", ui), [Source::Github]);
+            assert_eq!(order_for("stable", ui), detect_order(ui));
         }
-        let py = include_str!("../../src/tavotto/engine/brand.py").replace("\r\n", "\n");
-        assert!(py.contains("ERR_BETA_CHANNEL = \"beta_channel\""));
+        assert!(order_for("stable", Some("zh-CN")).contains(&Source::Mirror));
+    }
+
+    /// 两份配置各指各的清单：测试版的叠加层指固定预发布，正式版指 releases/latest（它不含预发布）。
+    #[test]
+    fn each_channel_reads_its_own_manifest() {
+        let at = |raw: &str| {
+            let v: serde_json::Value = serde_json::from_str(raw).unwrap();
+            v["plugins"]["updater"]["endpoints"].clone()
+        };
+        let base = "https://github.com/Tavotto/Tavotto/releases";
+        assert_eq!(
+            at(include_str!("../tauri.beta.conf.json")),
+            serde_json::json!([format!("{base}/download/desktop-beta/latest.json")])
+        );
+        assert_eq!(
+            at(include_str!("../tauri.conf.json")),
+            serde_json::json!([format!("{base}/latest/download/latest.json")])
+        );
     }
 
     /// 编进二进制的通道、应用名、标识三者配套。普通 `cargo test` 是正式版；带 `TAURI_CONFIG`（测试版叠加层）编译时同一条量的是测试版。
@@ -1687,6 +1712,11 @@ mod tests {
         assert_eq!(
             (env!("TAVOTTO_CHANNEL"), env!("TAVOTTO_DISPLAY_NAME")),
             want
+        );
+        let suffix = if beta { ".beta" } else { "" };
+        assert_eq!(
+            env!("TAVOTTO_BUNDLE_ID"),
+            format!("com.tavotto.tavotto{suffix}")
         );
     }
 
