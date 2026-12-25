@@ -125,3 +125,20 @@ def test_runs_that_origin_applied_to_both_lines_are_read_from_its_own_file(
     assert [(text.endswith("beta)"), styled != value) for text, styled in notes.items()] == [
         (True, True)
     ]
+
+
+@pytest.mark.parametrize(
+    ("native", "shown"),
+    [
+        ("\\i(alpha)\r\nbeta)", "alpha\nbeta)"),
+        ("\\b(\\i(alpha))\r\nbeta))", "alpha\nbeta))"),
+        ("\\f:Courier New(alpha)\r\nbeta)", "alpha\nbeta)"),
+        ("\\u(alpha)\r\nbeta)", "alpha\nbeta)"),
+        ("\\i(1) first)", "1 first)"),
+    ],
+)
+def test_a_line_printed_as_it_stands_leaves_no_commands_on_screen(native, shown):
+    preview = origintext.inline_caption(native, 0)
+    assert preview.text == shown
+    # One label carries one style; a difference inside it is not drawn.
+    assert preview.style == {} and preview.percentages == ()

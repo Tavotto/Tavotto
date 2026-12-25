@@ -235,7 +235,7 @@ _MIXED_SUBSCRIPT = {v: k for k, v in richtext.SUBSCRIPT_BASE.items()} | dict(
     zip("ijruv", "ᵢⱼᵣᵤᵥ", strict=True)
 )
 _LOWERED = {c: g for c, g in _MIXED_SUBSCRIPT.items() if c in "0123456789+-x"}
-_INLINE = re.compile(r"\\(?:([g+=-])\(|\((40|41|a176)\)|l\(([1-9]\d{0,4})\))")
+_INLINE = re.compile(r"\\(?:([gu+=-])\(|\((40|41|a176)\)|l\(([1-9]\d{0,4})\))")
 
 
 def _script(op, value, *, stacked=False):
@@ -273,10 +273,9 @@ def inline_caption(text, plots, script=None):
         if char == "(":
             parentheses.append(escaped)
         elif char == ")":
+            # Origin prints a closing parenthesis that ends no run.
             if parentheses:
                 parentheses.pop()
-            elif not escaped:
-                raise ValueError
         return char
 
     def read(pos, depth, symbol, percentages, ink=None, stacked=False, faces=""):
@@ -309,7 +308,14 @@ def inline_caption(text, plots, script=None):
                 face = match[1]
                 if face:
                     face = face.removeprefix("Default: ").removeprefix("默认: ")
-                    if face not in (*FONT_FAMILIES.values(), "宋体", "SimSun", "Symbol", "g"):
+                    if face not in (
+                        *FONT_FAMILIES.values(),
+                        "Courier New",
+                        "宋体",
+                        "SimSun",
+                        "Symbol",
+                        "g",
+                    ):
                         raise ValueError
                 size = percentages + (int(match[3]),) if match[3] else percentages
                 inner, pos = read(
@@ -348,7 +354,7 @@ def inline_caption(text, plots, script=None):
                     if op == "=":
                         lower, upper = inner.split(",")
                         inner = _script("-", lower, stacked=True) + _script("+", upper)
-                    elif op != "g":
+                    elif op not in "gu":  # An underline is not drawn.
                         inner = script(op, inner, glyphs[start:]) if script else _script(op, inner)
                     out.append(inner)
             else:
