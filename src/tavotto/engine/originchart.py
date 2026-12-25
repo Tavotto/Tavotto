@@ -7845,6 +7845,10 @@ def _read_layer(
         )
         if layout is not None and masked:
             layout["masked_objects"] = (layer_record, masked)
+    # 图层开关“数据画在坐标轴之上”：置位 0x08 表示框线在数据之上
+    if not coordinate_system and not layer[104] & 8 and reader.native_data_on_top:
+        for axis in axes:
+            axis["data_on_top"] = True
     return originlayers.bound_page(
         root,
         engine,

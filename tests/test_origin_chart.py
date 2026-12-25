@@ -5782,3 +5782,32 @@ def test_axis_break_requires_a_counted_scale_entry():
     assert originaxisstyle._scale_breaks(prefix + b"\2" + auto + entry)
     assert not originaxisstyle._scale_breaks(formula + b"\0\xfe\x7f" + auto)
     assert not originaxisstyle._scale_breaks(simple + b"\1\1\0" + auto)
+
+
+def test_data_drawn_on_top_of_axes_follows_the_layer_switch():
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
+    from tavotto.engine import originreplay, svgchart
+
+    raw = (FIXTURES / "originlab/xrdpdf.opju").read_bytes()
+    _, chart, _, _ = originchart.import_page(raw, ENGINE)
+    assert all(ax["data_on_top"] is True for ax in chart["model"]["axes"])
+    assert originreplay.annotation_options(chart["model"])["native_data_on_top"]
+    # 开关关着的页面不带字段
+    raw = (FIXTURES / "originlab/arrow.opju").read_bytes()
+    _, other, _, _ = originchart.import_page(raw, ENGINE)
+    assert not any("data_on_top" in ax for ax in other["model"]["axes"])
+
+    ax = FigureCanvasAgg(Figure()).figure.add_axes((0, 0, 1, 1))
+    ax.set(xlim=(0, 1), ylim=(0, 1))
+    (edge,) = ax.plot([0.5], [0.0], "o", linestyle="None")
+    scatter = ax.scatter([0.0], [0.5])
+    svgchart._draw_data_on_top(ax)
+    ax.figure.canvas.draw()
+    assert not edge.get_clip_on() and not scatter.get_clip_on()
+    assert all(spine.get_zorder() < edge.get_zorder() for spine in ax.spines.values())
+    # 坐标范围改小后，框外的点仍要裁掉
+    ax.set_ylim(0.2, 1)
+    ax.figure.canvas.draw()
+    assert edge.get_clip_on()
