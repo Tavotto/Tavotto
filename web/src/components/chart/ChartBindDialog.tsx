@@ -13,7 +13,8 @@ import { Details, Summary } from '@/components/ui/Details'
 import { Segmented } from '@/components/ui/Segmented'
 import { msg } from '@/i18n/message'
 import { applyRestoredPresentation } from '@/lib/chartPresentation'
-import { backendCodedErrorText, backendIssueText, fileUrl } from '@/lib/api'
+import { backendIssueText, fileUrl } from '@/lib/api'
+import { chartErrorText } from '@/lib/chartErrorText'
 import { chartTable, type ChartTableSummary } from '@/lib/chartApi'
 import { cn } from '@/lib/utils'
 import { applyComputedFrameDraft } from '@/lib/chartFrame'
@@ -88,7 +89,7 @@ export function ChartBindDialog() {
         if (frame && index >= 0) applyComputedFrameDraft(d, index, panelId, frame, frame.inputIdentity)
       }, { overrides: 'restored' })
     } catch (err) {
-      setConfirmError(t('chartBind.confirmFailed', { error: backendCodedErrorText(err, t('chartBind.dataFallback')) }))
+      setConfirmError(t('chartBind.confirmFailed', { error: chartErrorText(err) }))
       return
     }
     current.close()
@@ -123,7 +124,7 @@ export function ChartBindDialog() {
   const columns = currentTable?.summary?.columns ?? []
   const rows = currentTable?.summary?.rows ?? 0
   const tableIssue = currentTable?.summary?.issue
-  const tableError = currentTable?.error !== undefined ? backendCodedErrorText(currentTable.error, t('chartBind.dataFallback')) : (tableIssue
+  const tableError = currentTable?.error !== undefined ? chartErrorText(currentTable.error) : (tableIssue
     ? backendIssueText(tableIssue.code, { row: tableIssue.row, col: tableIssue.col, column: tableIssue.column }, t('chartBind.dataFallback'))
     : null)
   // 能当「曲线」的图元：容器 <g> 放最后，真正画出来的线 / 点 / 柱排前面
