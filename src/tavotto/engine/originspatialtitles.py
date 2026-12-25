@@ -255,7 +255,11 @@ def _section_grid_axis(dimension, axis, native, slot, values):
     color, stop = opju.varint(native, offset)
     if color > 0xFFFFFFFF:
         return None
-    ink = opju.color(color.to_bytes(4, "little"), 0)
+    try:
+        ink = opju.color(color.to_bytes(4, "little"), 0)
+    except opju.OriginFormatError:
+        # Refused only where the depth ruling is drawn.
+        return dict(depth_unreadable=True)
     return dict(
         depth_color=ink,
         local_color=dict(

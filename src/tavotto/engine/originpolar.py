@@ -247,7 +247,12 @@ def radial_ticks(raw, start, stop, layer, axis, fields, layout, *, native_rim, g
         # The outer edge and both tick levels share one native pen. The
         # stored arm length uses 700 units/in, the inspector uses tenths of a point.
         directions = originmarks.directions(marks)
-        rim_color = opju.color(marks, 362)
+        try:
+            rim_color = opju.color(marks, 362)
+        except opju.OriginFormatError:
+            if marks[38]:
+                raise
+            rim_color = None
         if rim_color is not None:
             schedule["rim"] = dict(
                 visible=bool(marks[38]),
@@ -780,7 +785,12 @@ def _circular_axis(raw, frames, axis, fields, layout, scale, obj, offset, positi
         or scale <= 0
     ):
         return False
-    ink = opju.color(near, 362)
+    try:
+        ink = opju.color(near, 362)
+    except opju.OriginFormatError:
+        if near[38]:
+            raise
+        return False
     axis["inner_angular_axis"] = dict(
         units="radius" if data[0] == 2 else "percent",
         position=value if data[0] else 0,
