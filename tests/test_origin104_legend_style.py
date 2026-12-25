@@ -7,15 +7,19 @@ import pytest
 from test_chart_native_api import _render, project as _native_project
 
 project = _native_project
-SAMPLE = Path(__file__).parent / "fixtures/origin/origin104/columns.opju"
+FIXTURES = Path(__file__).parent / "fixtures/origin"
+# Some pages of this project must be refused, so it sits with the refused samples.
+SAMPLE = FIXTURES / "refused/columns.opju"
 
 
-@pytest.mark.parametrize(("sample", "page"), [("columns", "Plain"), ("default-groups", "GL")])
+@pytest.mark.parametrize(
+    ("sample", "page"), [("refused/columns", "Plain"), ("origin104/default-groups", "GL")]
+)
 def test_default_font_legend_matches_axis_text(project, sample, page):
     client, _ = project
     response = client.post(
         f"/api/assets/import?name={page}.opju&page={page}",
-        data=SAMPLE.with_name(f"{sample}.opju").read_bytes(),
+        data=(FIXTURES / f"{sample}.opju").read_bytes(),
     )
     assert response.status_code == 201, response.get_json()
     asset = response.get_json()
@@ -59,7 +63,7 @@ def test_single_column_key_has_the_column_sample(project):
 def test_older_project_keeps_its_default_font_legend(project):
     # Only 10.4 legends name the application font; older pages replay as before.
     client, _ = project
-    raw = (SAMPLE.parents[1] / "originlab/arrow.opju").read_bytes()
+    raw = (FIXTURES / "originlab/arrow.opju").read_bytes()
     response = client.post("/api/assets/import?name=a.opju&page=Graph1", data=raw)
     patched = {(p["gid"], p["prop"]) for p in response.get_json()["imported_chart"]["overrides"]}
     assert ("axes_0.legend.texts_0", "fontfamily") not in patched
