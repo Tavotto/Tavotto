@@ -3137,13 +3137,23 @@ def _without_dead_zorder(artist, fields: list[dict]) -> list[dict]:
 
 
 def _paths_have_area(coll) -> bool:
-    """散点的标记有没有面。不用 `MarkerStyle.is_filled()`：它把实心的小三角（`CARETLEFT`）也归进「不填充」。"""
+    """散点的标记有没有面。不用 `MarkerStyle.is_filled()`：它把实心的小三角（`CARETLEFT`）也归进「不填充」。
+
+    也不看带符号的总面积：蝴蝶结这类自交的标记，两半正负相抵却照样能填。去掉原路折返的边，剩下的边不全平行就是有面。
+    """
     if not isinstance(coll, PathCollection):
         return True
     for path in coll.get_paths():
-        for p in path.to_polygons(closed_only=False):
-            x, y = (p - p[0]).T
-            if abs((x[:-1] * y[1:] - x[1:] * y[:-1]).sum()) > 1e-6:
+        for polygon in path.to_polygons(closed_only=False):
+            points = [(round(x, 6), round(y, 6)) for x, y in polygon.tolist()]
+            edges = set()
+            for edge in zip(points, points[1:] + points[:1]):
+                if edge[::-1] in edges:
+                    edges.remove(edge[::-1])
+                elif edge[0] != edge[1]:
+                    edges.add(edge)
+            steps = [(b[0] - a[0], b[1] - a[1]) for a, b in edges]
+            if any(abs(steps[0][0] * dy - steps[0][1] * dx) > 1e-6 for dx, dy in steps):
                 return True
     return False
 

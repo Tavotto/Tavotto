@@ -10,11 +10,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src" / "tavotto" /
 
 import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.markers import CARETLEFT  # noqa: E402
+from matplotlib.path import Path as MarkerPath  # noqa: E402
 
 import manifest as M  # noqa: E402
 import overrides as O  # noqa: E402
 
 GID = "axes_0.scatter_0"
+# 自交的标记：两半带符号的面积正好相抵，花纹照样看得见
+BOW_TIE = MarkerPath([(-1, -1), (1, 1), (-1, 1), (1, -1), (-1, -1)])
+# 一笔画出去再原路折返、或始终在一条直线上：没有面
+RETRACED = MarkerPath([(-1, 0), (0, 1), (1, 0), (0, 1), (-1, 0)])
+STRAIGHT = MarkerPath([(-1, -1), (0, 0), (1, 1)])
 
 
 @pytest.fixture(autouse=True)
@@ -37,13 +43,13 @@ def _offered(state):
     return "hatch" in {f["prop"] for f in el["editable"]}
 
 
-@pytest.mark.parametrize("marker", ["|", "_", "x", "+", "1", (5, 2, 0)])
+@pytest.mark.parametrize("marker", ["|", "_", "x", "+", "1", (5, 2, 0), RETRACED, STRAIGHT])
 def test_line_only_markers_do_not_offer_hatch(marker):
     assert not _offered(_state(marker))
 
 
 # 实心小三角在 matplotlib 里归「不填充」，花纹却看得见
-@pytest.mark.parametrize("marker", ["o", "s", "*", "X", ".", "$a$", CARETLEFT])
+@pytest.mark.parametrize("marker", ["o", "s", "*", "X", ".", "$a$", CARETLEFT, BOW_TIE])
 def test_markers_with_area_offer_hatch(marker):
     assert _offered(_state(marker))
 
