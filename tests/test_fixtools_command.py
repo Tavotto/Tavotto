@@ -732,7 +732,15 @@ def test_tier2_holds_the_script_locks_while_the_command_runs(box):
     """命令跑的这段，界面保存会阻塞（拿不到锁），命令结束才放——这样用户的合法保存不会被当成命令的改动写回旧版。"""
     s = _project_with_scripts(box)
     gate = box.tmp / "gate.txt"
-    code = f"import time; open({str(gate)!r}, 'w').write('1'); time.sleep(1.5)"
+    release = box.tmp / "release.txt"
+    # 命令等这边试完锁才结束：固定睡 1.5 秒时，机器一卡就错过窗口（2026-12-25 #3555 的 Windows 分片红过）
+    code = (
+        "import os, time\n"
+        f"open({str(gate)!r}, 'w').close()\n"
+        "end = time.monotonic() + 60\n"
+        f"while not os.path.exists({str(release)!r}) and time.monotonic() < end:\n"
+        "    time.sleep(0.02)\n"
+    )
     ctx = change_ctx(box)
     out: dict = {}
     t = threading.Thread(target=lambda: out.setdefault("r", _run_outside(ctx, code)))
@@ -740,11 +748,14 @@ def test_tier2_holds_the_script_locks_while_the_command_runs(box):
     deadline = time.monotonic() + 20
     while not gate.exists() and time.monotonic() < deadline:
         time.sleep(0.02)
-    assert gate.exists()
-    with pytest.raises(TimeoutError):
-        with scriptlock.script_guards([s["a"]], timeout=0.2):
-            pass
-    t.join(30)
+    try:
+        assert gate.exists()
+        with pytest.raises(TimeoutError):
+            with scriptlock.script_guards([s["a"]], timeout=0.2):
+                pass
+    finally:
+        release.write_text("1")
+        t.join(30)
     with scriptlock.script_guards([s["a"]], timeout=2):  # 命令结束就放
         pass
     assert not out["r"].is_error
