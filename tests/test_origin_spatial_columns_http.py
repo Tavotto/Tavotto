@@ -479,8 +479,7 @@ def test_paired_column_legend_keeps_native_ink_and_free_corner(project, monkeypa
         hot = _render(client, chart, patches, file=asset["id"])
         elf = ET.fromstring(hot["svg"]).find(f".//*[@id='{gid}']")
         keys = [p for p in elf.findall(f".//{NS}path") if "stroke-width: 0.5" in p.get("style", "")]
-        frame = elf.find(f".//{NS}path")
-        assert frame.get("style") == "fill: none"
+        assert dict(gid=gid, prop="frameon", value=False) in patches
         # Bounds of the solid fill from the Viewer Copy Page at 1726 × 1322.
         for key, top in zip(keys, (74, 135), strict=True):
             coords = [float(v) for v in NUMBER.findall(key.get("d"))]
@@ -499,6 +498,7 @@ def test_paired_column_legend_keeps_native_ink_and_free_corner(project, monkeypa
             [
                 dict(gid=gid, prop="fontsize", value=fontsize),
                 dict(gid=gid, prop="loc_frac", value=point),
+                dict(gid=gid, prop="frameon", value=True),
                 dict(gid=gid, prop="edgecolor", value="#794528"),
                 dict(gid=gid, prop="facecolor", value="none" if i else "#feeed1"),
                 dict(gid=gid, prop="frame_linewidth", value=1.5),

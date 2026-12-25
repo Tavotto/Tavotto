@@ -2815,12 +2815,14 @@ def _plan_origin_page(body, project):
                 for el in manifest["elements"]
             ]
 
-        replay_objects = editable_objects(replay["manifest"])
+        replay_manifest = originwrite.without_empty_frames(replay["manifest"])
+        replay_objects = editable_objects(replay_manifest)
 
         def mismatch(snapshot, temp):
+            shown = originwrite.without_empty_frames(snapshot.manifest)
             if (
-                _compare_manifests(snapshot.manifest, replay["manifest"])[0]
-                or editable_objects(snapshot.manifest) != replay_objects
+                _compare_manifests(shown, replay_manifest)[0]
+                or editable_objects(shown) != replay_objects
             ):
                 return "Object geometry or editable properties differ after replay"
             if not pdfbackend.compare_svg_preview_pixels(

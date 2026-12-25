@@ -1453,8 +1453,7 @@ def test_double_y_stacks_keep_native_ordinates_legends_and_worksheet_links(proje
         assert float(title.get("x")) == pytest.approx(625.56, abs=0.75)
         marks = [g for g in right.iter() if g.get("id", "").startswith("ytick_")]
         assert len(marks) == len(right_ticks) + minor_count
-        legend_frame = root.find(".//*[@id='axes_0.legend']//{*}path")
-        assert legend_frame.get("style") == "fill: none"
+        assert _values(_element(rendered, "axes_0.legend"))["frameon"] is False
         assert [t.text for t in root.find(".//*[@id='axes_0.legend']").iter(NS + "text")] == [
             "y1",
             "y2",

@@ -134,6 +134,31 @@ def hidden_legend_paints(fields, defaults, requested):
     return resets
 
 
+def without_empty_frames(manifest):
+    """State a legend frame that paints nothing the way a fresh import does: switched off."""
+    elements = []
+    for element in manifest["elements"]:
+        now = {f["prop"]: f.get("value") for f in element["editable"]}
+        if (
+            element["gid"].endswith(".legend")
+            and now.get("frameon") is True
+            and now.get("facecolor") == "none"
+            and (now.get("edgecolor") == "none" or now.get("frame_linewidth") == 0)
+        ):
+            off = {"frameon": False}
+            for prop, value in origintext.LEGEND_FRAME_DEFAULTS.items():
+                off[prop] = value.lower() if isinstance(value, str) else value
+            element = {
+                **element,
+                "editable": [
+                    {**f, "value": off[f["prop"]]} if f["prop"] in off else f
+                    for f in element["editable"]
+                ],
+            }
+        elements.append(element)
+    return {**manifest, "elements": elements}
+
+
 def legend_pen_preview(fields, defaults, requested):
     """The nearest storable pen of each scaled legend whose visible frame is edited."""
     displayed = {(p["gid"], p["prop"]): p["value"] for p in defaults}
