@@ -290,6 +290,30 @@ fn colliding_envelope_keys_never_produce_duplicate_json_keys() {
     assert_eq!(parsed["ok"], true);
 }
 
+/// 上一条走 `Value` 体；worker 响应走的是 `Raw` 体，碰撞检测是另一条分支，要单独看护。
+#[test]
+fn colliding_envelope_keys_in_a_raw_body_are_written_once() {
+    let line = r#"{"ok":true,"supervisor_protocol_version":7,"session_id":"w-1","generation":9,"svg":"<svg/>"}"#;
+    let Ok(WorkerJson::Object(fields)) = parse_worker_line(line) else {
+        panic!("合法对象必须解析成 Object");
+    };
+    let out = Response::ok_raw("c-raw", finalize_worker_response(fields, None, 1))
+        .with_session("s-1", 1)
+        .to_line();
+    for key in ["supervisor_protocol_version", "session_id", "generation"] {
+        assert_eq!(
+            out.matches(&format!("\"{key}\":")).count(),
+            1,
+            "{key} 不允许重复输出: {out}"
+        );
+    }
+    // 同名键以响应体那一份为准，与旧实现 `map.insert` 的覆盖语义一致
+    let parsed: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(parsed["supervisor_protocol_version"], 7);
+    assert_eq!(parsed["session_id"], "w-1");
+    assert_eq!(parsed["generation"], 9);
+}
+
 #[test]
 fn error_responses_keep_exact_wire_shape() {
     let mut err = ProtoError::new("unknown_stem", false, "stem 不存在: X").with_traceback("tb\n2");
