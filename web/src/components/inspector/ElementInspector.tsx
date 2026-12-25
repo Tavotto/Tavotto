@@ -1232,7 +1232,8 @@ function FieldList({
       {/* 引擎压根没发的外观属性（柱形的纹理）：同一种说法，另一个来源 */}
       <AbsentAppearanceNote element={element} />
       {(buckets.folds?.length > 0 || buckets.more.length > 0) && (
-        <div className="mt-3" data-summary-rows>
+        // 图例的首屏以「间距」折叠行收尾：直接接上，一串折叠行同一个 32px 节拍
+        <div className={role === 'legend' ? undefined : 'mt-3'} data-summary-rows>
           {buckets.folds?.map((fold) => (
             <SummaryRow
               key={fold.spec.id}
@@ -1804,12 +1805,12 @@ function BatchSection({
       ) : (
         <>
           {rows(flat)}
-          {ordered.map(([name, list]) => {
+          {ordered.map(([name, list], i) => {
             const open = openGroups[name] ?? false
             return (
               <SummaryRow
                 key={name}
-                className="mx-0 mt-1.5"
+                className={cn('mx-0', i === 0 && 'mt-1.5')}
                 data-fold={name}
                 label={groupLabel(name)}
                 value={el('foldCount', { count: list.length })}
