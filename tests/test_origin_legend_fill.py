@@ -41,11 +41,14 @@ def test_an_exported_panel_with_the_former_fill_order_opens_again(project, monke
     ]
     producer = app._chart_scaffold_via_worker
     with monkeypatch.context() as former, app.app.test_request_context():
-        former.setattr(
-            app,
-            "_chart_scaffold_via_worker",
-            lambda *args, **kwargs: producer(*args, **{**kwargs, "former_looks": list(chartlooks.ORDER)}),
-        )
+        # Only the edited drawing is made the former way; the source file in the
+        # project was saved by this version and must replay as it is.
+        def former_drawing(*args, **kwargs):
+            if any(patch.get("value") == "#e6195a" for patch in kwargs.get("patches") or ()):
+                kwargs["former_looks"] = list(chartlooks.ORDER)
+            return producer(*args, **kwargs)
+
+        former.setattr(app, "_chart_scaffold_via_worker", former_drawing)
         saved = app._render_chart_snapshot(
             file, chart, render_profile=chartprofile.NATIVE_PROFILE, overrides=patches
         )
