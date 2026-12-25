@@ -1267,6 +1267,113 @@ def test_capture_deferred_after_terminal_cancel_does_not_resurrect(
     assert pool._obsolete_inflight == {}
 
 
+def test_obsolete_inflight_still_occupies_a_spawn_slot(isolated_pool, monkeypatch):
+    """已作废、尚未收尾的在飞创建仍占名额：满额时别的脚本要等它收完，不能趁机多起一个进程。"""
+    monkeypatch.setattr(pool, "MAX_ALIVE", 1)
+    a_entered, release_a, b_waiting = threading.Event(), threading.Event(), threading.Event()
+    spawned: list[str] = []
+
+    def fake_new(script, figures_dir, entry, **kw):
+        spawned.append(script)
+        if script == "a.py":
+            a_entered.set()
+            assert release_a.wait(5.0)
+        return StubWorker(script, entry, retirable=True)
+
+    real_wait = pool._wait_for_spawn_slot
+
+    def tracked_wait(seen_seq):
+        b_waiting.set()
+        real_wait(seen_seq)
+
+    monkeypatch.setattr(pool, "_new_worker", fake_new)
+    monkeypatch.setattr(pool, "_wait_for_spawn_slot", tracked_wait)
+
+    err_a: list[BaseException] = []
+    res_b: list[tuple] = []
+    ta = threading.Thread(
+        target=lambda: _capture_error(lambda: pool.acquire("a.py", "/proj", "main"), err_a)
+    )
+    tb = threading.Thread(target=lambda: res_b.append(pool.acquire("b.py", "/other", "main")))
+    ta.start()
+    assert a_entered.wait(3.0)
+    pool.shutdown_all("/proj", wait=False)
+    tb.start()
+    try:
+        assert b_waiting.wait(3.0), "作废中的创建没有计入名额"
+        assert spawned == ["a.py"]
+    finally:
+        release_a.set()
+        ta.join(5.0)
+        tb.join(5.0)
+
+    assert len(err_a) == 1 and err_a[0].code == "session_dead"
+    assert spawned == ["a.py", "b.py"]
+    assert len(res_b) == 1 and res_b[0][1] is True
+    assert pool._inflight == {} and pool._obsolete_inflight == {}
+
+
+def test_shutdown_all_during_old_worker_close_skips_the_rebuild(isolated_pool, monkeypatch):
+    """重建时旧会话还在关、期间收到 `shutdown_all()`：不再白起一个新进程。"""
+    shut_entered, release_shut = threading.Event(), threading.Event()
+    spawned: list[str] = []
+
+    class SlowShutdownWorker(StubWorker):
+        def shutdown(self):
+            shut_entered.set()
+            assert release_shut.wait(5.0)
+            return super().shutdown()
+
+    def fake_new(script, figures_dir, entry, **kw):
+        spawned.append(script)
+        return StubWorker(script, entry, retirable=True)
+
+    monkeypatch.setattr(pool, "_new_worker", fake_new)
+    old = SlowShutdownWorker("a.py", "main")
+    old.running = False  # 触发「已死」重建
+    pool._workers[pool._worker_key("/proj", "a.py")] = old
+
+    errors: list[BaseException] = []
+    t = threading.Thread(
+        target=lambda: _capture_error(lambda: pool.acquire("a.py", "/proj", "main"), errors)
+    )
+    t.start()
+    assert shut_entered.wait(3.0)
+    pool.shutdown_all("/proj", wait=False)
+    release_shut.set()
+    t.join(5.0)
+
+    assert len(errors) == 1 and errors[0].code == "session_dead"
+    assert spawned == []
+    assert pool._workers == {} and pool._inflight == {} and pool._obsolete_inflight == {}
+
+
+def test_unconfirmed_close_after_invalidate_is_not_retried(isolated_pool, monkeypatch):
+    """普通作废后旧会话关停未确认：如实报 `session_dead`，不在旧进程可能还活着时另起一个。"""
+    spawned: list[StubWorker] = []
+
+    class LateConfirmWorker(StubWorker):
+        def shutdown(self):
+            super().shutdown()
+            return self.shutdown_calls > 1  # 第一次没确认，之后才确认
+
+    def fake_new(script, figures_dir, entry, **kw):
+        w = LateConfirmWorker(script, entry, retirable=True)
+        spawned.append(w)
+        if len(spawned) == 1:
+            pool.invalidate(script, figures_dir)
+        return w
+
+    monkeypatch.setattr(pool, "_new_worker", fake_new)
+
+    with pytest.raises(pool.WorkerError) as exc_info:
+        pool.acquire("a.py", "/proj", "main")
+
+    assert exc_info.value.code == "session_dead"
+    assert len(spawned) == 1
+    assert pool._workers == {} and pool._inflight == {} and pool._obsolete_inflight == {}
+
+
 def _capture_error(fn, out: list[BaseException]) -> None:
     try:
         fn()
