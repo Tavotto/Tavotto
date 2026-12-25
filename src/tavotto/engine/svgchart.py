@@ -70,12 +70,50 @@ def _tick_clearances(model, configs, axes, label_tables, row_tables):
                 and not (dim == "y" and axes[key] in row_tables)
             ):
                 source = dict(arms, anchor="source")
+                if shift := cfg.get("tick_label_shift", {}).get(dim):
+                    source["shift_em"] = shift
                 result.append((axis, source))
                 # 对边单独设样式的刻度画在子坐标轴上。
                 result += [(getattr(c, dim + "axis"), source) for c in axes[key].child_axes]
-            elif isinstance(pad, dict):
+                continue
+            if isinstance(pad, dict):
+                # 旋转坐标轴的间距只沿边的法线走，不能换成屏幕竖直方向的摆法。
+                if "rotation" in cfg:
+                    pad = {k: v for k, v in pad.items() if k != "anchor"}
                 result.append((axis, pad))
+            # 不按刻度臂长摆的轴（无刻度线的热图、类目行）偏移照样生效。
+            if shift := cfg.get("tick_label_shift", {}).get(dim):
+                result.append((axis, {"anchor": "shift", "shift_em": shift}))
     return result
+
+
+def _draw_above(ax, line):
+    """把另一层的线挪到 ``ax`` 的数据上方画，只画这一次；线本身的归属和编辑都不变。
+
+    画两遍会让半透明的线叠深。``ax`` 或承接它的图元被隐藏、或用户把线的层次调低时，
+    仍由线原来的位置画。要在应用编辑之前调用。
+    """
+    from matplotlib.artist import Artist
+
+    draw, order = line.draw, line.get_zorder()
+
+    def lifted():
+        return ax.get_visible() and above.get_visible() and line.get_zorder() >= order
+
+    class Above(Artist):
+        def draw(self, renderer):
+            if lifted():
+                draw(renderer)
+
+    above = Above()
+    above.set_zorder(2.4)  # 压住柱子，仍在坐标轴线（2.5）之下。
+    ax.add_artist(above)
+
+    def at_home(renderer):
+        if not lifted():
+            draw(renderer)
+
+    line.draw = at_home
 
 
 @contextmanager
@@ -2457,6 +2495,11 @@ def _scaffold_fragment(
                 label._tavotto_data_axes = bar.axes
                 chartbars.position_value_label(label, note, bar, ())
                 bar_value_labels.append((note, bar))
+        # 边缘直方图那层盖在主图上面，Origin 里主图的对角线仍压在柱子上。
+        # 多个旋转图层时挪到最后画的那一层。
+        if rotated := [key for key, cfg in configs.items() if "rotation" in cfg]:
+            for line in identity_artists.values():
+                _draw_above(axes[rotated[-1]], line)
         paired = render_scaffold(
             fig,
             ownership,

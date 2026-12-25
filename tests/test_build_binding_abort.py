@@ -12,7 +12,7 @@ from tavotto.engine import inputbroker, inputtranscript, pool
 
 
 @contextlib.contextmanager
-def _no_serving(_worker):
+def _no_serving(_worker, *_a):
     yield
 
 

@@ -6,7 +6,7 @@ import math
 import re
 import struct
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property, partial, wraps
 from itertools import chain
 
@@ -102,6 +102,15 @@ _TICK_LABEL_ARMS = {"outward": 1.75, "inward": 1.125}
 _XTITLE_ARMS = {"outward": 2.2 * originmarks.LENGTH_SCALE, "inward": 1.6 * originmarks.LENGTH_SCALE}
 
 
+#: The plot library's own sample length, stated where the saved box sizes the rows.
+ROW_BOX_SAMPLE = 2.0
+#: Origin saves a legend box one text line high per row and as wide as its text:
+#: up to 1.21 times the font size and the text width in every verified project.
+#: Saving an old project again can reset the layer scale to 1 yet leave the box
+#: at the former scale, which enlarges both sides. Wide row spacing enlarges one.
+OUTGROWN_BOX = 1.4
+
+
 def _band_fill(record, first, second, inverted):
     """Origin chooses its brush by the second boundary's vertical position on the page."""
     if len(first) != len(second):
@@ -138,6 +147,8 @@ class LegendBox:
     bottom_left_drag: bool = False
     previous_rect: tuple[float, ...] | None = None
     layer_rect: tuple[float, ...] | None = None
+    #: The layer scale the saved box was measured at though Origin does not apply it.
+    stale_scale: float | None = None
 
     def height_units(self, element):
         # The rectangle stores all authored rows, even while some collapse
@@ -324,10 +335,12 @@ def _title_offsets(
         or header[40] & ~16 not in (2, 34)
         or (
             not exchanged
-            and header[113] != (40 if right else 8)
+            # 0x01 与 0x40 两位不决定标题挂在哪条轴上；0x20 才区分左右。
+            and header[113] & ~0x41 != (40 if right else 8)
             and not (ordinal and header[113] == 41)
         )
-        or (bottom and any(header[11:17]))
+        # 15、16 两个字节不是偏移量（左侧标题带着它们照样按计数摆），下方标题不因它们放弃。
+        or (bottom and any(header[11:15]))
         or style[102:103] != b"\x80"
     ):
         return None
@@ -1001,6 +1014,7 @@ def _axis_format(
     stored_frames=None,
     layer_scale=1,
     text_scale=1,
+    label_shifts=None,
 ):
     blocks = opju.axis_format_frames(b, start, end, stored_frames)
     if not blocks:
@@ -1074,6 +1088,11 @@ def _axis_format(
             else:
                 remember(gid, prop, label_record, offset, encoding)
 
+        # 第 55、56 字节是刻度文字的水平、垂直偏移（有符号，右、上为正），
+        # 每格为字号的 5%（Origin 里的百分数除以 5）。
+        shift = struct.unpack_from("<2b", label, 55)
+        if label_shifts is not None and any(shift):
+            label_shifts[axis] = [step / 20 for step in shift]
         label_field("rotation", 19, "angle")
         scale = cell_axes.get("layer_scale", 1) if cell_axes else layer_scale
         label_field("fontsize", *originaxisstyle.point_field(21, text_scale, "integer_points"))
@@ -2765,6 +2784,7 @@ def _read_layer(
     )
     tick_text_scale = polar_scale if polar_scale != 1 else axis_text_scale
     radar_rulers = radar and reader.native_angular_rim
+    label_shifts: dict = {}
     formats = (
         {}
         if ternary or spatial
@@ -2778,6 +2798,7 @@ def _read_layer(
             cell_axes,
             axis_frames,
             diagnostics,
+            label_shifts=label_shifts,
             exchange=exchange_axes,
             far_label_axes=("x",)
             if grouped_bars or horizontal_distributions or radar_rulers
@@ -2791,6 +2812,8 @@ def _read_layer(
             stored_frames=depth_frames[0] + depth_frames[1] if depth_frames else None,
         )
     )
+    if label_shifts and not polar:
+        ax["tick_label_shift"] = label_shifts
     if right_y and "y" in formats:
         _, near, far, _, _, _, sides, *_ = formats["y"]
         # The visible tick row owns the side. If the user hid both label
@@ -3569,9 +3592,15 @@ def _read_layer(
                     and not any(offset[1])
                 ):
                     ax.setdefault("xlabel_tick_clearance", dict(_XTITLE_ARMS))
+            # 左边那条纵轴的标题有时是名为 YR 的对象，按页面矩形认。
+            swapped = (
+                label == "YR"
+                and not right_y
+                and _opposite_title_on_primary_edge("YR", box, layer_box)
+            )
             if (
                 reader.native_ylabel_layout
-                and (label == "YL" or (right_y and label == "YR"))
+                and (label == "YL" or swapped or (right_y and label == "YR"))
                 and not (grouped or exchange_axes)
             ):
                 position = _title_offsets(
@@ -3580,7 +3609,7 @@ def _read_layer(
                     span,
                     box,
                     unit,
-                    right=bool(right_y),
+                    right=bool(right_y) or swapped,
                     ordinal=worksheet_titles and sample_titles and not right_y,
                 )
                 if position:
@@ -7381,6 +7410,53 @@ def _read_layer(
                 (4, layer_scale) if layer_scale != 1 else 4,
                 "legend_half_size" if half_points else "legend_size",
             )
+        # A frame no branch above described still has its pen and brush in the
+        # record. Left unset, the plotting library drew its own grey rounded box.
+        # Preview only: writing this paint back has not been verified in Origin.
+        if frame_on and not {"frame_rounded", "frame_linewidth"} & spacing.keys():
+            brush = _title_style(raw, legend_payload)
+            if len(brush) < 46:
+                raise OriginFormatError("Missing independent legend pen and brush")
+            spacing.update(
+                frame_rounded=False,
+                framealpha=1,
+                frame_linewidth=opju.uint16(brush, 40) / 500,
+                facecolor=opju.optional_color(brush, 26),
+                edgecolor=opju.optional_color(brush, 42),
+            )
+            # The saved box width holds the space between a sample and its
+            # label, measured in the project font. The plot default is wider
+            # and leaves none of it.
+            if font_families.get(legend_name) == "":
+                for item in items:
+                    patch(
+                        f"axes_0.legend.texts_{item['index']}",
+                        "fontfamily",
+                        origintext.INHERITED_FAMILY,
+                    )
+        # A legend no branch above laid out has only its saved rectangle to go by,
+        # so fit_legend spreads its rows over it. Stating the default sample length
+        # says so. On a layer with a native scale Origin draws smaller than the
+        # cached rectangle, which therefore says nothing about the rows.
+        if (
+            native_scale == 1
+            and "handlelength" not in spacing
+            and spacing.get("handletextpad") == spacing.get("borderpad") == 0
+        ):
+            spacing["handlelength"] = ROW_BOX_SAMPLE
+        # Such a layer's saved box keeps the scaled size even though Origin draws
+        # the legend unscaled, so a visible frame must not be stretched to it: the
+        # saved text's one space is all that separates sample and label.
+        if (
+            frame_on
+            and native_scale != 1
+            and axis_scale == column_text_scale == 1
+            and "handlelength" not in spacing
+            and spacing.get("handletextpad") == spacing.get("borderpad") == 0
+        ):
+            spacing["handletextpad"] = originlegend.SPACE_EM
+            if layout is not None:
+                layout["legend"] = replace(layout["legend"], stale_scale=native_scale)
         patch("axes_0.legend", "fontsize", size)
         for prop, value in spacing.items():
             patch("axes_0.legend", prop, value)
@@ -8108,8 +8184,17 @@ def legend_layout_upgrade(archived, displayed, defaults, *, metric_owners=(), sa
         and e["value"] == origintext.INHERITED_FAMILY
         and (e["gid"], "fontfamily") not in old
     }
-    gids |= named
-    dimensions = {"handlelength", "handletextpad", "labelspacing", "loc_frac"}
+    # Likewise a visible frame that older readers left to the library's own box.
+    framed = {
+        e["gid"]
+        for e in defaults
+        if e["gid"].endswith(".legend")
+        and e["prop"] == "frame_rounded"
+        and (e["gid"], "frame_rounded") not in old
+    }
+    gids |= named | framed
+    dimensions = {"handlelength", "handletextpad", "labelspacing", "borderpad", "loc_frac"}
+    paint = {"frame_rounded", "frame_linewidth", "framealpha", "facecolor", "edgecolor"}
     sample_style = {
         "fontsize",
         "frameon",
@@ -8130,6 +8215,7 @@ def legend_layout_upgrade(archived, displayed, defaults, *, metric_owners=(), sa
             continue
         if (
             (gid in gids and prop in dimensions)
+            or (gid in framed and prop in paint)
             or (gid in metric_owners and prop == "loc_frac" and key in old)
             or (gid in sample_owners and prop in sample_style)
             or (gid.partition(".texts_")[0] in named | set(sample_owners) and prop == "fontfamily")
@@ -8154,7 +8240,27 @@ def fit_legend(legend, edits, measure_legends, frame, legend_box, gid):
     measured = element["bbox"]
     w, h = frame["w_pt"], frame["h_pt"]
     left, top, width, height = legend["rect"]
-    font = next(e["value"] for e in edits if e["gid"] == gid and e["prop"] == "fontsize")
+    own = {e["prop"]: e["value"] for e in edits if e["gid"] == gid}
+    font = own["fontsize"]
+    row_box = own.get("handlelength") == ROW_BOX_SAMPLE and own.get("borderpad") == 0
+    outgrown = (
+        row_box
+        and height > OUTGROWN_BOX * font * len(legend["entries"])
+        and width > OUTGROWN_BOX * measured[2] * w
+    )
+    # A box taller than its unapplied scale accounts for was spread out by its author.
+    stale = legend_box.stale_scale is not None and height <= (
+        OUTGROWN_BOX * legend_box.stale_scale * font * len(legend["entries"])
+    )
+    if stale or outgrown:
+        # Only the saved top left corner still stands; the rows measure themselves.
+        kept = {"loc_frac": [left / w, top / h + measured[3]]}
+        if outgrown:
+            kept["handletextpad"] = originlegend.SPACE_EM
+        return [
+            with_patch_value(e, kept[e["prop"]]) if e["gid"] == gid and e["prop"] in kept else e
+            for e in edits
+        ]
     if legend_box.font_scaled or legend_box.font_relative_keys:
         # The free anchor is the lower edge. Add integral page units before
         # dividing, so resizing cannot move it by one floating-point unit on
@@ -8179,16 +8285,27 @@ def fit_legend(legend, edits, measure_legends, frame, legend_box, gid):
     gap_units = max(
         0, round(width / legend_box.unit_pt) - round(measured[2] * legend_box.page_width)
     )
+    # Nothing about this box's inner layout was read: its saved rectangle is all
+    # there is, so divide its height equally among the rows. The sample inset
+    # never takes the space the label keeps from its sample.
+    pad = 0.0
+    if row_box:
+        spare = max(0, height_units - natural_units) * legend_box.unit_pt
+        inset = gap_units * legend_box.unit_pt - originlegend.SPACE_EM * font
+        pad = max(0.0, min(spare / (2 * len(legend["entries"])), inset / 2))
+        dy = spare - 2 * pad if gaps else 0.0
     spacing = {
         "labelspacing": dy / (font * gaps) if gaps else 0.0,
-        "handletextpad": gap_units * legend_box.unit_pt / font,
+        "handletextpad": (gap_units * legend_box.unit_pt - 2 * pad) / font,
         "loc_frac": [
             left / w,
             top / h
-            + (max(height_units, natural_units) if gaps else natural_units)
+            + (max(height_units, natural_units) if gaps or pad else natural_units)
             / legend_box.page_height,
         ],
     }
+    if pad:
+        spacing["borderpad"] = pad / font
     return [
         with_patch_value(e, spacing[e["prop"]]) if e["gid"] == gid and e["prop"] in spacing else e
         for e in edits
