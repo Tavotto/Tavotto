@@ -1266,7 +1266,9 @@ def test_horizontal_bars_keep_the_worksheet_and_one_gradient_for_bars_and_legend
             g = root.find(f".//*[@id='{gradient_id}']")
             dx = float(g.get("x2")) - float(g.get("x1"))
             dy = float(g.get("y2")) - float(g.get("y1"))
-            assert dx / dy == pytest.approx(abs(value) / span)
+            # Origin's own preview of this page runs the ramp along the value axis only.
+            assert dy == 0
+            assert dx == pytest.approx(span / abs(value))
             tables.append(g.get("{http://www.w3.org/1999/xlink}href")[1:])
         assert len(set(tables)) == 1
         stops = root.find(f".//*[@id='{tables[0]}']")
@@ -1938,3 +1940,21 @@ def test_pyramid_labels_keep_worksheet_precision_and_orientation_at_zero(project
             if row in (1, 2, 3, 4, 8):
                 assert ("text-anchor: end" if i == 0 else "text-anchor: start") in text.get("style")
                 assert float(text.get("x")) == pytest.approx(194.55 if i == 0 else 335.4, abs=0.25)
+
+
+@pytest.mark.parametrize("direction", [1, 3])
+def test_a_bar_gradient_in_an_unverified_direction_is_refused(direction):
+    from tavotto.engine import opju, originchart, originwrite
+
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/gradbars.opju").read_bytes()
+    fields = {}
+    engine = dict(tavotto="t", numpy="n", matplotlib="m")
+    pages = originchart.ProjectPages(raw)
+    originchart.import_view(raw, pages.select("Graph1"), engine, fields=fields, layout={})
+    ((start, end),) = {f[0] for (_, prop), f in fields.items() if prop == "bar_thickness"}
+    record = bytearray(raw[start:end])
+    originwrite._replace_sparse(record, 200, bytes([direction]), allow_resize=True)
+    edited = originwrite._assemble(raw, {(start, end): record})
+    pages = originchart.ProjectPages(edited)
+    with pytest.raises(opju.OriginFormatError, match="Unsupported bar gradient direction"):
+        originchart.import_view(edited, pages.select("Graph1"), engine)

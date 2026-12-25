@@ -124,6 +124,11 @@ def gradient(raw, start, stop, record):
     # In this style version a per-series gradient follows the point-style directory.
     # Its independent ramp has the same record tag as several earlier pen lists.
     at = brush + 62
+    # record[200] is the gradient direction. Only 2 matches a checked page: the
+    # ramp runs along the value axis from its first colour. Origin 2027 draws
+    # 0 and 3 with the colours reversed and gives 0 and 1 an upright legend sample.
+    if record[200] != 2:
+        raise opju.OriginFormatError("Unsupported bar gradient direction")
     if (
         record[217] != 3
         or at + 12 > len(body)
