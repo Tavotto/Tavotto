@@ -411,7 +411,10 @@ def box_legend_handler(part):
     return BoxHandler()
 
 
-# One pixel of Origin's 3216 px export of a 772 pt page.
+# Origin outlines an error-region sample with 3/40 of the data pen, measured with
+# pens of 1 to 24 pt. A thinner result still prints as a hairline, one pixel of
+# its 3216 px export of a 772 pt page.
+KEY_PEN_SHARE = 0.075
 KEY_HAIRLINE_PT = 0.24
 
 
@@ -433,8 +436,8 @@ def legend_handler(center):
                 transform=trans,
             )
             if source.region_hairline_key:
-                # Origin outlines this sample with a hairline whatever the data pen is.
-                properties["linewidth"] = min(properties["linewidth"], KEY_HAIRLINE_PT)
+                pen = properties["linewidth"]
+                properties["linewidth"] = max(pen * KEY_PEN_SHARE, min(pen, KEY_HAIRLINE_PT))
             if source.region_shape == "radar_polygon":
                 # Rectangle scales dash lengths by its own pen width. The public
                 # collection getter has already applied that scale once.

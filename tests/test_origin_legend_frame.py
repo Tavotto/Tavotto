@@ -50,9 +50,11 @@ def test_the_saved_frame_replaces_the_plot_default(name, page, frame):
     )
 
 
-@pytest.mark.parametrize("data_pen, key_pen", [(1.0, 0.24), (0.0, 0.0)])
+@pytest.mark.parametrize(
+    "data_pen, key_pen", [(0.0, 0.0), (0.1, 0.1), (1.0, 0.24), (4.0, 0.3), (16.0, 1.2)]
+)
 @pytest.mark.parametrize("shape", ["ellipse", "rectangle"])
-def test_an_error_region_key_has_a_hairline_outline(shape, data_pen, key_pen):
+def test_an_error_region_key_is_outlined_with_a_share_of_the_data_pen(shape, data_pen, key_pen):
     from matplotlib.figure import Figure
 
     figure = Figure()
@@ -69,7 +71,7 @@ def test_an_error_region_key_has_a_hairline_outline(shape, data_pen, key_pen):
     handler = chartregions.legend_handler(None)
     legend = ax.legend([region], ["Y"], handler_map={region: handler})
     assert region.get_linewidth()[0] == data_pen
-    assert legend.legend_handles[0].get_linewidth() == key_pen
+    assert legend.legend_handles[0].get_linewidth() == pytest.approx(key_pen)
 
 
 @pytest.mark.parametrize(
