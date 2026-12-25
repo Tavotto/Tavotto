@@ -2660,6 +2660,8 @@ def _read_layer(
         panel_column = originbridge.panel_column(raw, bridge_axis, "x", records)
     mirrored = set()
     secondary = {}
+    # Split axes whose far edge carries marks only; the near labels stay the primary row.
+    split_marks = set()
     right_y = (
         reader.native_far_axes
         and layer[103] == 6
@@ -3146,13 +3148,21 @@ def _read_layer(
                 # spine (neither marks nor text) does not own a second tick group.
                 keep_hidden = auto_top and dimension == "x" and bool(far[38] and far[37] >> 4)
                 independent_y = bool(scale_owners) and dimension == "y"
+                if reader.saved_split_ticks is None:
+                    apart = placement is None
+                else:
+                    apart = dimension in reader.saved_split_ticks
                 pair = [
                     originaxisstyle.numeric_edge(
-                        raw, axis_frames[index + n], include_hidden=keep_hidden or independent_y
+                        raw,
+                        axis_frames[index + n],
+                        include_hidden=keep_hidden or independent_y or apart,
                     )
                     for n in (2, 4)
                 ]
-                if all(pair) and (independent_y or placement is None or dimension not in mirrored):
+                if all(pair) and (
+                    independent_y or apart or placement is None or dimension not in mirrored
+                ):
                     edge_gid = f"axes_{len(secondary) + 1}.{dimension}ticks"
                     groups, minor_ratio = _split_tick_edges(
                         dimension,
@@ -3176,9 +3186,24 @@ def _read_layer(
                     ax.setdefault("secondary_ticks", {})[dimension] = groups
                     placement = originmarks.read(near, bytes(76))
                     mirrored.discard(dimension)
-            if placement is None:
+                    if not far[38] & 64:
+                        split_marks.add(dimension)
+            if (
+                placement is None
+                and dimension == "x"
+                and panel_column
+                and not reader.native_panel_layout
+            ):
+                # A panel opened before bridge guides were read replays as it was saved.
                 diagnostics.append("axis_format")
                 continue
+            if placement is None and reader.saved_split_ticks is not None:
+                diagnostics.append("axis_format")
+                continue
+            if placement is None:
+                # Both edges of one tick group share a direction and an arm length.
+                # Keeping library defaults would silently drop the saved marks.
+                raise OriginFormatError("Unsupported Origin tick marks")
             if layout is not None and dimension not in secondary:
                 layout.setdefault("tick_mark_frames", {})[dimension] = frames
             marks, arm_length = placement
@@ -3867,6 +3892,13 @@ def _read_layer(
                     patch("axes_0", "spine_" + side, enabled)
                 if not reader.native_frame and axis not in anchored:
                     patch("axes_0", "spine_" + near + "_linewidth", thick)
+                if (
+                    axis in split_marks
+                    and axis == "x"
+                    and not ax.get("rotation")
+                    and (reader.saved_split_ticks is None or reader.saved_tick_pad)
+                ):
+                    ax.setdefault("tick_label_pad", {})["x"] = dict(_TICK_LABEL_ARMS, anchor="auto")
                 if (
                     not waterfall
                     and ax.get("kind", "numeric") in ("numeric", "categorical")
