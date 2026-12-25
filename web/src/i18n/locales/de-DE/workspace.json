@@ -1879,6 +1879,7 @@
         "resume_error": "Beim Fortsetzen ist ein Fehler aufgetreten. Bitte versuchen Sie es erneut."
       },
       "foreign": {
+        "rRun": "Führen Sie dieses R-Skript aus, um die ggplot2-Abbildung zu bearbeiten.",
         "r": "Dies ist ein R-Skript. {{product}} kann eine separate, direkt bearbeitbare Matplotlib-Version schreiben; das Original bleibt unverändert.",
         "matlab": "Dies ist ein MATLAB-Skript. {{product}} kann eine separate, direkt bearbeitbare Matplotlib-Version schreiben; das Original bleibt unverändert."
       },
@@ -1915,6 +1916,7 @@
       },
       "btn": {
         "start": "Bearbeitbare Version erstellen",
+        "rewrite": "In Matplotlib umschreiben",
         "adopt": "Neue Version übernehmen",
         "discard": "Verwerfen",
         "retry": "Erneut versuchen",

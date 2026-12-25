@@ -1809,6 +1809,7 @@
         "resume_error": "繼續時發生錯誤。請再試一次"
       },
       "foreign": {
+        "rRun": "執行這份 R 指令碼，即可編輯 ggplot2 圖形。",
         "r": "這是 R 指令碼；{{product}} 可另外撰寫一份可直接編輯的 Matplotlib 版本，原始指令碼保持不變。",
         "matlab": "這是 MATLAB 指令碼；{{product}} 可另外撰寫一份可直接編輯的 Matplotlib 版本，原始指令碼保持不變。"
       },
@@ -1844,6 +1845,7 @@
       },
       "btn": {
         "start": "產生可編輯版本",
+        "rewrite": "改寫為 Matplotlib",
         "adopt": "使用新版本",
         "discard": "捨棄",
         "retry": "再試一次",

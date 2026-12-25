@@ -10035,6 +10035,7 @@ export default interface Resources {
           "allowUnsandboxedRetry": "允许不受沙盒限制并重试",
           "discard": "放弃",
           "retry": "重试",
+          "rewrite": "改写为 Matplotlib",
           "start": "生成可编辑版本"
         },
         "deps": {
@@ -10129,7 +10130,8 @@ export default interface Resources {
         },
         "foreign": {
           "matlab": "这是 MATLAB 脚本，{{product}} 可以另写一份能直接编辑的 Matplotlib 版本，原脚本不动。",
-          "r": "这是 R 脚本，{{product}} 可以另写一份能直接编辑的 Matplotlib 版本，原脚本不动。"
+          "r": "这是 R 脚本，{{product}} 可以另写一份能直接编辑的 Matplotlib 版本，原脚本不动。",
+          "rRun": "运行这份 R 脚本，即可编辑 ggplot2 图形。"
         },
         "info": {
           "adds": "采用后新增",
