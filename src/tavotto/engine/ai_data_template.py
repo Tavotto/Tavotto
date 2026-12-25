@@ -2971,12 +2971,28 @@ MARKS_RENDERED = {
 }
 
 
+#: 叠在彩色柱上的误差线、点的边
+_INK = "#222222"
+
+
 def _comparison_layer_lines(
-    layer, tag: str, lw: list[float], horizontal: bool = False
+    layer,
+    tag: str,
+    lw: list[float],
+    horizontal: bool = False,
+    by_x: bool = False,
+    on_bar: bool = False,
 ) -> list[str]:
+    """`by_x`：没有分组、每个类别一种颜色；`on_bar`：点与误差线叠在照参考图配色的柱上，改用白心黑边 / 深灰，不与柱同色。artist 的个数与次序不变。"""
     m, s = layer.mark, layer.summary
     thin, mid, thick = lw[0], lw[min(1, len(lw) - 1)], lw[-1]
     lab = f"make_label({tag!r}, g, p)"
+    per_cat = "[PALETTE[ci % len(PALETTE)] for ci, _ in cells]"
+    dots = "color=color, linewidths=0"
+    if on_bar:
+        dots = f"facecolors='white', edgecolors={_INK!r}, linewidths={thin!r}"
+    elif by_x:
+        dots = "color=[PALETTE[ci % len(PALETTE)] for ci, vs in cells for _ in vs], linewidths=0"
     if (
         m == "points" and horizontal
     ):  # 横向排序点图：值在横轴、位置在纵轴（第 0 个类别在最上，见 `_render_comparison`）
@@ -2989,30 +3005,30 @@ def _comparison_layer_lines(
         return [
             f"xs, ys = comparison_points(cells, gi, ng, {m == 'jitter'})",
             "if ys:",
-            f"    ax.scatter(xs, ys, s=9, color=color, linewidths=0, label={lab})",
+            f"    ax.scatter(xs, ys, s=9, {dots}, label={lab})",
         ]
     if m == "hline_summary":
         return [
             f"xs, ys = comparison_hlines(cells, gi, ng, {s!r})",
             "if ys:",
-            f"    ax.plot(xs, ys, color=color, linewidth={thick!r}, label={lab})",
+            f"    ax.plot(xs, ys, color={repr(_INK) if by_x else 'color'}, linewidth={thick!r}, label={lab})",
         ]
     if m == "bar":
         return [
             f"pos, heights = comparison_bars(cells, gi, ng, {s!r})",
             "if heights:",
-            f"    ax.bar(pos, heights, width=(0.8 / ng) * 0.85, color=color, alpha=0.85, label={lab})",
+            f"    ax.bar(pos, heights, width=(0.8 / ng) * 0.85, color={per_cat if by_x else 'color'}, alpha=0.85, label={lab})",
         ]
     if m == "errorbar":
         return [
             f"pos, centers, lower, upper = comparison_errors(cells, gi, ng, {s!r})",
             "if pos:",
             "    ax.errorbar(",
-            f"        pos, centers, yerr=[lower, upper], fmt='none', ecolor=color, elinewidth={mid!r}, capsize=2, capthick={mid!r}, label={lab}",
+            f"        pos, centers, yerr=[lower, upper], fmt='none', ecolor={repr(_INK) if on_bar else 'color'}, elinewidth={mid!r}, capsize=2, capthick={mid!r}, label={lab}",
             "    )",
         ]
     if m == "box":
-        return [
+        lines = [
             "pos, stats = comparison_boxes(cells, gi, ng)",
             "if stats:",
             "    ax.bxp(",
@@ -3022,9 +3038,24 @@ def _comparison_layer_lines(
             f"        flierprops={{'marker': 'o', 'markersize': 2.5, 'markerfacecolor': 'none', 'markeredgecolor': color, 'markeredgewidth': {thin!r}}},",
             "    )",
         ]
+        if not by_x:
+            return lines
+        lines[2] = "    drawn = ax.bxp("
+        return [
+            *lines,
+            "    for i, at in enumerate(pos):",
+            "        c = PALETTE[round(at) % len(PALETTE)]",
+            "        for part in ('boxes', 'medians', 'fliers'):",
+            "            for art in drawn[part][i:i + 1]:",
+            "                (art.set_markeredgecolor if part == 'fliers' else art.set_color)(c)",
+            "        for part in ('whiskers', 'caps'):",
+            "            for art in drawn[part][2 * i:2 * i + 2]:",
+            "                art.set_color(c)",
+        ]
     if m == "violin":
         return [
             "for ci, pos, grid, dens in comparison_violins(cells, gi, ng):",
+            *(["    color = PALETTE[ci % len(PALETTE)]"] if by_x else []),
             "    half = (0.8 / ng) * 0.45",
             "    ax.fill_betweenx(",
             "        grid, [pos - half * v for v in dens], [pos + half * v for v in dens],",
@@ -3077,7 +3108,7 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         *([f"ERR = {recipe.err!r}"] if recipe.err is not None else []),
         f"XLABEL = {typeset_units(xlabel)!r}",
         f"YLABEL = {typeset_units(ylabel)!r}",
-        f"PALETTE = {list(PALETTE)!r}",
+        f"PALETTE = {palette_of(recipe)!r}",
     ]
     if is_xlsx:
         reader = _xlsx_reader_expr(entry, "DATA", "SHEET")
@@ -3103,8 +3134,10 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         "            cells = comparison_cells(d, p, g)",
     ]
     horizontal = recipe.orient == "h"
+    by_x = recipe.color_by_x and recipe.group is None and not horizontal and not multi
+    on_bar = bool(recipe.palette) and any(layer.mark == "bar" for layer in recipe.layers)
     for layer, tag in zip(recipe.layers, _layer_tags(recipe)):
-        for line in _comparison_layer_lines(layer, tag, lw, horizontal):
+        for line in _comparison_layer_lines(layer, tag, lw, horizontal, by_x, on_bar):
             L.append("            " + line)
     if multi:  # 第 2、3 个数值列：同一个位置上另一种颜色的点（位置按第一列排好的 `cats`）
         L += [
@@ -3119,11 +3152,12 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         recipe.err is not None
     ):  # 误差线取自现成的误差列（`FigureRecipe.err`）：与「均值 ± 误差」的误差线同一套线宽 / 帽 / 颜色
         mid = lw[min(1, len(lw) - 1)]
+        ecolor = repr(_INK) if on_bar or by_x else "color"
         L += [
             "            pos, centers, errs = comparison_error_points(d, p, g, gi, ng)",
             "            if pos:",
             "                ax.errorbar(",
-            f"                    {'centers, pos, xerr' if horizontal else 'pos, centers, yerr'}=errs, fmt='none', ecolor=color, elinewidth={mid!r}, capsize=2, capthick={mid!r}, label=make_label('errorbar', g, p)",
+            f"                    {'centers, pos, xerr' if horizontal else 'pos, centers, yerr'}=errs, fmt='none', ecolor={ecolor}, elinewidth={mid!r}, capsize=2, capthick={mid!r}, label=make_label('errorbar', g, p)",
             "                )",
         ]
     if recipe.convention == "zero_line":  # 有正有负：画出 0，正负一眼分得开
@@ -3381,9 +3415,14 @@ def _reference_curves(recipe) -> dict[int, str]:
     return conventions.reference_curves(recipe.x, recipe.y)
 
 
+def palette_of(recipe) -> list[str]:
+    """脚本里的 `PALETTE`：照参考图来画时是那张图的配色，否则是缺省的分类色。"""
+    return list(recipe.palette or PALETTE)
+
+
 def _series_palette(recipe) -> list[str]:
     """趋势图的 `PALETTE`：成对的实测与拟合同色；同一个条件的几个水平（温度、浓度）按大小由深到浅；其余 = 缺省的分类色。"""
-    base = list(PALETTE)
+    base = palette_of(recipe)
     if recipe.group is not None or recipe.panels or len(recipe.y) < 2:
         return base
     if recipe.peak_fit:  # 原始数据与背景用灰、包络线用黑，颜色留给各个峰
@@ -3712,7 +3751,7 @@ def _render_events(entry, recipe, data_rel, stem, style) -> str:
         f"X = {recipe.x!r}",
         f"YS = {list(recipe.y)!r}  # 各组；每个非空格是一个个体：1 = 事件，0 = 删失",
         f"XLABEL = {typeset_units(adf.axis_label(recipe.x, entry.summary))!r}",
-        f"PALETTE = {list(PALETTE)!r}",
+        f"PALETTE = {palette_of(recipe)!r}",
         "",
         "",
         "def main():",
@@ -3942,7 +3981,7 @@ def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
         f"FACET = {recipe.facet!r}",
         f"XLABEL = {typeset_units(adf.axis_label(recipe.x, entry.summary))!r}",
         f"YLABEL = {typeset_units(_value_label(recipe, entry.summary))!r}",
-        f"PALETTE = {list(PALETTE)!r}",
+        f"PALETTE = {palette_of(recipe)!r}",
     ]
     reader = _large_reader_expr(entry) if large else _reader_expr(entry, is_xlsx)
     L += ["", "", "def main():"]
@@ -4053,7 +4092,7 @@ def _render_distribution(entry, recipe, data_rel, stem, style) -> str:
         f"FACET = {recipe.facet!r}",
         f"XLABEL = {typeset_units((_value_label(recipe, entry.summary) if recipe.stack else recipe_mod.field_value_label(recipe.y[0], entry.summary)))!r}",
         f"YLABEL = {typeset_units(ylabel)!r}",
-        f"PALETTE = {list(PALETTE)!r}",
+        f"PALETTE = {palette_of(recipe)!r}",
     ]
     reader = _reader_expr(entry, is_xlsx)
     L += ["", "", "def main():"]
@@ -4342,7 +4381,7 @@ def _render_share(entry, recipe, data_rel, stem, style) -> str:
         f"XLABEL = {typeset_units(('' if recipe.one_whole else adf.axis_label(recipe.x, entry.summary)))!r}",
         # 纵轴是「占整体的百分比」：一根柱时整体就是计数列的合计，用计数列名；部分 + 整体时用整体列名
         f"YLABEL = {typeset_units((recipe.whole or recipe.y[0]) + ' (%)')!r}",
-        f"PALETTE = {list(PALETTE)!r}",
+        f"PALETTE = {palette_of(recipe)!r}",
     ]
     L += ["", "", "def main():"]
     main_at = len(L)
@@ -4399,7 +4438,7 @@ def _render_composition(entry, recipe, data_rel, stem, style) -> str:
         *([f"TOTAL_ERR = {recipe.total_err!r}"] if recipe.total_err is not None else []),
         f"XLABEL = {typeset_units(adf.axis_label(recipe.x, entry.summary))!r}",
         f"YLABEL = {typeset_units(ylabel)!r}",
-        f"PALETTE = {list(PALETTE)!r}",
+        f"PALETTE = {palette_of(recipe)!r}",
     ]
     legend_src = "PART_NAMES" if part_names != list(recipe.y) else "PARTS"
     L += ["", "", "def main():"]
@@ -4460,7 +4499,7 @@ def _render_paired(entry, recipe, data_rel, stem, style) -> str:
         f"UNIT = {recipe.unit!r}",
         f"XLABEL = {typeset_units(adf.axis_label(recipe.x, entry.summary))!r}",
         f"YLABEL = {typeset_units(_value_label(recipe, entry.summary))!r}",
-        f"PALETTE = {list(PALETTE)!r}",
+        f"PALETTE = {palette_of(recipe)!r}",
     ]
     L += ["", "", "def main():"]
     main_at = len(L)
@@ -4514,7 +4553,7 @@ def _render_interval(entry, recipe, data_rel, stem, style) -> str:
         f"X = {recipe.x!r}",
         f"Y = {list(recipe.y)!r}  # 估计值、下限、上限",
         f"XLABEL = {typeset_units(adf.axis_label(recipe.y[0], entry.summary))!r}",
-        f"PALETTE = {list(PALETTE)!r}",
+        f"PALETTE = {palette_of(recipe)!r}",
         "",
         "",
         "def main():",

@@ -874,6 +874,10 @@ class FigureRecipe:
     peak_fit: str | None = None
     #: 趋势类按领域惯例的画法（`ai_data_conventions.CONVENTIONS`：横轴反向、阻抗谱、0–1 对角线、决策曲线）。只有规则写（`_with_conventions`），不改数据角色；空 = 与从前逐字相同
     convention: str | None = None
+    #: 照参考图来画时的分类配色（`ai_data_look.usable_palette`：`#rrggbb`，已核过彼此分得开）。只有规则写（模型写不出这个键）；空 = 缺省配色、与从前逐字相同
+    palette: tuple[str, ...] = ()
+    #: 参考图里每个类别一种颜色：比较类、没有分组时按类别取 `palette`（有分组时颜色仍表示分组）。只与 `palette` 一起由规则写；False = 与从前逐字相同
+    color_by_x: bool = False
 
     @property
     def err_cols(self) -> tuple[str, ...]:
@@ -1008,6 +1012,8 @@ class FigureRecipe:
             ),
             **({"peak_fit": self.peak_fit} if self.peak_fit is not None else {}),
             **({"convention": self.convention} if self.convention is not None else {}),
+            **({"palette": list(self.palette)} if self.palette else {}),
+            **({"color_by_x": True} if self.color_by_x else {}),
         }
 
 

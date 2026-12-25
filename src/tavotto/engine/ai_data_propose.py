@@ -45,6 +45,7 @@ from pathlib import Path, PurePosixPath
 from . import (
     ai_data_figure as adf,
     ai_data_layout as layout_mod,
+    ai_data_look as look_mod,
     ai_data_merge as merge_mod,
     ai_data_progress as progress,
     ai_data_purpose as purpose_mod,
@@ -139,7 +140,10 @@ _ANSWER_KEYS = (
     "y_scale",
     "replicates",
     "wide",
+    "look",
 )
+#: `answers.look`（照着论文图来画，ADR 0178 修订 2026-12-25 六）：`/api/ai/data-figure/look` 读出来的画法原样带回（`ai_data_look.parse` 再校验一遍，不合格当没给）。
+#: 只换画法与配色、不定列角色：**不算**接管列角色（不进 `_user_took_over`），进幂等键
 #: `answers.axes`（只认 `user`，别的值当没给）：用户在右栏**亲手**选了横轴 / 纵轴。模型的建议（`merge_suggested`、前端自动套用的 `autoPicks`）永远不带这个键。
 #: 有它时，`ai_data_recipe.field_pick` 不把「空间坐标对一个量」自动改写成平面分布图——按用户选的画（散点）；没有它才改写。
 #: 不算接管列角色（不进 `_user_took_over`），进幂等键。请求里用户的选择与前端带上的建议同在一个 `answers` 里，所以必须由前端显式标这个键，后端分不出
@@ -1045,6 +1049,12 @@ def parse_answers(answers) -> dict:
                     raise ProposeError("propose_input_invalid", key)
                 out[key] = names[0] if len(names) == 1 else names
                 continue
+            if key == "look":
+                try:
+                    out[key] = look_mod.parse(answers[key]).to_dict()
+                except ValueError:
+                    pass
+                continue
             val = _text(answers[key], key)
             if key == "purpose" and val not in purpose_mod.PURPOSES:
                 continue
@@ -1728,8 +1738,8 @@ def _with_file_only_variants(
 _ROLE_KEYS = ("x", "y", "group", "wide", "x_measure", "axes", "group_keep")
 
 
-def _as_asked(res: recipe_mod.Candidates, ans: dict, hint: str):
-    """按用户点选（与那句话里明说的）调整一批备选：误差线种类、看图目的的顺序、热图优先。返回 `(备选, 看图目的)`。
+def _as_asked(res: recipe_mod.Candidates, ans: dict, hint: str, profile, values):
+    """按用户点选（与那句话里明说的）调整一批备选：误差线种类、看图目的的顺序、热图优先、参考图的画法。返回 `(备选, 看图目的, 参考图做到了什么)`。
     推荐那一批与另一种理解那一批走同一份：点小图换过去时回答原样带着，换出来的推荐就得是小图上那一张。"""
     if ans.get("error") in ERROR_SUMMARY:
         # 用户点选了误差线 / 误差带画哪一种：换掉每个备选里「均值 ± 某种误差」的层（其余不动）
@@ -1746,7 +1756,17 @@ def _as_asked(res: recipe_mod.Candidates, ans: dict, hint: str):
         heat = [c for c in res.items if c.code == "heatmap"]
         if heat:
             res = replace(res, items=(*heat, *(c for c in res.items if c.code != "heatmap")))
-    return res, purpose
+    looked = None
+    if ans.get("look") is not None and res.items:  # 用户给了参考图：同种画法排第一，压过上面几条
+        res, looked = look_mod.apply(
+            profile,
+            res,
+            look_mod.parse(ans["look"]),
+            values=values,
+            base_palette=tpl.PALETTE,
+            error_asked=ans.get("error") in ERROR_SUMMARY,
+        )
+    return res, purpose, looked
 
 
 def _with_other_reading(res, profile, chosen, values, confirmed, hint, picks, rules, asked, ans):
@@ -1805,7 +1825,7 @@ def _with_other_reading(res, profile, chosen, values, confirmed, hint, picks, ru
             other = {**other, **confirmed_from(dict(alt.unsure.answer))[1]}
         if not isinstance(alt, recipe_mod.Candidates) or not alt.items:
             continue
-        first_item = _as_asked(alt, ans, hint)[0].items[0]
+        first_item = _as_asked(alt, ans, hint, profile, values)[0].items[0]
         key = _recipe_key(first_item.recipe)
         if key in seen:
             continue
@@ -2580,9 +2600,9 @@ def _propose(
     ):
         res = _with_file_only_variants(res, merged, values, confirmed, hint, picks, rules)
 
-    purpose = None
+    purpose = looked = None
     if res.items:
-        res, purpose = _as_asked(res, ans, hint)
+        res, purpose, looked = _as_asked(res, ans, hint, profile, values)
 
     if auto and merged is None and res.items:
         # 放在按目的重排之后：另一种理解固定在第二张，不参与「为什么不是这张」
@@ -2670,6 +2690,8 @@ def _propose(
             "mixed_cells": mixed_auto,
             # 用户亲手点过「误差线画的是什么」才有这一项（没有 = 模板默认的均值 ± 标准差，界面把它列进「需要你确认」）
             **({"error_confirmed": True} if ans.get("error") in ERROR_SUMMARY else {}),
+            # 照参考图来画：首选是不是同一种图、哪几处没做到（`ai_data_look.UNMET`）；没给参考图没有这一项
+            **({"look": looked} if looked is not None else {}),
         }
 
     if not res.items:
@@ -2773,7 +2795,7 @@ def _propose(
             quantity=cand.quantity,
             why_not=(
                 None
-                if purpose is None or not order or cand.reading is not None
+                if purpose is None or not order or cand.reading is not None or looked is not None
                 else purpose_mod.why_not(cand.code, purpose.code, purpose.source)
             ),
             fits=tpl.fit_report(values, cand.recipe),
