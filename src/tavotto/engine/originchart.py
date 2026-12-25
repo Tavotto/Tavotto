@@ -335,10 +335,12 @@ def _title_offsets(
         or header[40] & ~16 not in (2, 34)
         or (
             not exchanged
-            and header[113] != (40 if right else 8)
+            # 0x01 与 0x40 两位不决定标题挂在哪条轴上；0x20 才区分左右。
+            and header[113] & ~0x41 != (40 if right else 8)
             and not (ordinal and header[113] == 41)
         )
-        or (bottom and any(header[11:17]))
+        # 15、16 两个字节不是偏移量（左侧标题带着它们照样按计数摆），下方标题不因它们放弃。
+        or (bottom and any(header[11:15]))
         or style[102:103] != b"\x80"
     ):
         return None
@@ -859,7 +861,7 @@ def _end_column(raw, source):
     return long or short, (frame, payload[len(long.encode()) :], "column_long_name")
 
 
-def _band_end_labels(raw, leader, curves, locations, bands, labels, axis, remember):
+def _band_end_labels(raw, leader, curves, locations, bands, lines, labels, axis, remember):
     """A dependent XYY group has a single label pen but separate column names and switches."""
     head = curves[0][0]
     expression = originplotlabel.parse_end_expression(leader)
@@ -878,13 +880,15 @@ def _band_end_labels(raw, leader, curves, locations, bands, labels, axis, rememb
     ):
         raise OriginFormatError("Unresolved floor band labels")
     dx, dy = struct.unpack_from("<hh", head, 126)
-    # The automatic ink follows the leader's symbol edge, even for line-only plots.
-    ink = 306 if head[134:138] == opju.AUTO_COLOR else 134
+    # Automatic ink: each name takes the colour of its own curve.
+    auto = head[134:138] == opju.AUTO_COLOR
+    if auto and len(lines) != len(curves):
+        raise OriginFormatError("Unresolved floor band labels")
     group = dict(
         items=[],
         fontsize=size,
         offset_em=[dx / 100, dy / 100],
-        color=opju.color(head, ink),
+        color="auto" if auto else opju.color(head, 134),
         bold=bool(head[131] & 8),
         white_out=bool(head[131] & 32),
     )
@@ -892,9 +896,10 @@ def _band_end_labels(raw, leader, curves, locations, bands, labels, axis, rememb
     for i, (band, curve, span, (text, target)) in enumerate(
         zip(bands, curves, locations, names, strict=True), len(axis.get("spatial_titles", ()))
     ):
-        group["items"].append(
-            dict(series_end=band["id"], text=text, visible=bool(curve[0][372] & 16))
-        )
+        item = dict(series_end=band["id"], text=text, visible=bool(curve[0][372] & 16))
+        if auto:
+            item["ink_series"] = lines[i - len(axis.get("spatial_titles", ()))]["id"]
+        group["items"].append(item)
         gid = f"axes_0.texts_{i}"
         remember(gid, "text", *target)
         remember(gid, "visible", span, 372, "label_visible")
@@ -1009,6 +1014,7 @@ def _axis_format(
     stored_frames=None,
     layer_scale=1,
     text_scale=1,
+    label_shifts=None,
 ):
     blocks = opju.axis_format_frames(b, start, end, stored_frames)
     if not blocks:
@@ -1082,6 +1088,11 @@ def _axis_format(
             else:
                 remember(gid, prop, label_record, offset, encoding)
 
+        # 第 55、56 字节是刻度文字的水平、垂直偏移（有符号，右、上为正），
+        # 每格为字号的 5%（Origin 里的百分数除以 5）。
+        shift = struct.unpack_from("<2b", label, 55)
+        if label_shifts is not None and any(shift):
+            label_shifts[axis] = [step / 20 for step in shift]
         label_field("rotation", 19, "angle")
         scale = cell_axes.get("layer_scale", 1) if cell_axes else layer_scale
         label_field("fontsize", *originaxisstyle.point_field(21, text_scale, "integer_points"))
@@ -1134,6 +1145,27 @@ def _axis_format(
             label[37] & 15,
         )
     return result
+
+
+def _edges_disagree(cartesian, dimension, marks, near, far):
+    """Whether both edges draw a tick level with different pens or minor lengths."""
+    if cartesian is None or not cartesian.edges:
+        return False
+    for level, group in marks.items():
+        if not (group["near"] and group["far"]):
+            continue
+        one, other = (
+            cartesian.group_styles(
+                dimension,
+                {level: dict(group, near=side == "near", far=side == "far")},
+                near,
+                far,
+            )
+            for side in ("near", "far")
+        )
+        if one != other:
+            return True
+    return False
 
 
 def _split_tick_edges(
@@ -1449,8 +1481,9 @@ def import_selected_page(
             layout["worksheet_graph"] = sheet
             layout["record_source"] = raw
     reader = originreplay.ReadOptions(**options)
+    header = selected[0][1]
     if len(selected[0][2]) != 1:
-        return originlayers.read_page(
+        result = originlayers.read_page(
             raw,
             selected,
             engine,
@@ -1458,16 +1491,23 @@ def import_selected_page(
             layout=layout,
             read_layer=partial(_read_layer, reader=reader.for_composite()),
         )
-    return _read_layer(
-        raw,
-        selected,
-        engine,
-        reader=reader,
-        fields=fields,
-        layout=layout,
-        caption_layer=caption_layer,
-        caption_plots=caption_plots,
-    )
+    else:
+        result = _read_layer(
+            raw,
+            selected,
+            engine,
+            reader=reader,
+            fields=fields,
+            layout=layout,
+            caption_layer=caption_layer,
+            caption_plots=caption_plots,
+        )
+    # 刻度文字离轴线的距离随刻度臂长走，全部直角坐标轴一个规则。
+    result[1]["model"]["tick_label_arms"] = dict(_TICK_LABEL_ARMS)
+    # 页面自己存着刻度负号写长减号还是连字符。
+    if len(header) > 176:
+        result[1]["model"]["long_minus"] = bool(header[176] & 32)
+    return result
 
 
 def _ring_colorbar(
@@ -1639,6 +1679,7 @@ def _read_layer(
         originmatrix.bind_colorbar,
         page_size=page_size,
         layer_box=layer_box,
+        long_minus=bool(header[176] & 32) if len(header) > 176 else None,
     )
     exchange_axes = bool(layer[104] & 64)
     root = ET.Element(
@@ -2734,6 +2775,7 @@ def _read_layer(
         "layer_scale", column_text_scale if column_text_scale != 1 else axis_scale
     )
     radar_rulers = radar and reader.native_angular_rim
+    label_shifts: dict = {}
     formats = (
         {}
         if ternary or spatial
@@ -2747,6 +2789,7 @@ def _read_layer(
             cell_axes,
             axis_frames,
             diagnostics,
+            label_shifts=label_shifts,
             exchange=exchange_axes,
             far_label_axes=("x",)
             if grouped_bars or horizontal_distributions or radar_rulers
@@ -2760,6 +2803,8 @@ def _read_layer(
             stored_frames=depth_frames[0] + depth_frames[1] if depth_frames else None,
         )
     )
+    if label_shifts and not polar:
+        ax["tick_label_shift"] = label_shifts
     if right_y and "y" in formats:
         _, near, far, _, _, _, sides, *_ = formats["y"]
         # The visible tick row owns the side. If the user hid both label
@@ -3093,6 +3138,22 @@ def _read_layer(
         mirror_pens = (
             triangular_contour or horizontal_distributions or matrix_image or matrix_heatmap
         )
+        # Origin's Reverse switch mirrors the whole layer, so the other axis
+        # crosses to the opposite edge. These pages draw it where it was saved:
+        # open them only when both edges would look alike.
+        if not (mirror_pens or exchange_axes or anchored or matrix_coordinates or cell_axes):
+            for offset, frames in ((58, (2, 3, 4, 5)), (15, (8, 9, 10, 11))):
+                if not layer[offset + 30] & 8:
+                    continue
+                near_label, near, far_label, far = (
+                    originmarks.read_frame(raw, axis_frames[i]) for i in frames
+                )
+                # A matrix bubble chart labelled only on the far side is already
+                # drawn where the mirrored layer puts those labels.
+                if header[69:77] == b"MatrixBu" and not near_label[38] & 64:
+                    continue
+                if (near[38] != far[38]) or (near_label[38] ^ far_label[38]) & 64:
+                    raise OriginFormatError("Unresolved axis placement on a reversed layer")
         for side, index in (("bottom", 3), ("top", 5), ("left", 9), ("right", 11)):
             _, begin, end = axis_frames[index]
             record = memoryview(raw)[begin:end]
@@ -3143,6 +3204,8 @@ def _read_layer(
                     bound_spines.add(side)
                     remember("axes_0", prop + "_color", (begin, end), 362, "color")
                 except OriginFormatError:
+                    if pen[38] and reader.saved_split_ticks is None:
+                        raise OriginFormatError("Unsupported Origin axis color") from None
                     diagnostics.append("axis_format")
             for name, value in styles.items():
                 if reader.native_frame or side in bound_sides:
@@ -3191,8 +3254,11 @@ def _read_layer(
                 # spine (neither marks nor text) does not own a second tick group.
                 keep_hidden = auto_top and dimension == "x" and bool(far[38] and far[37] >> 4)
                 independent_y = bool(scale_owners) and dimension == "y"
+                # One tick group also shares its stroke widths and minor length.
                 if reader.saved_split_ticks is None:
-                    apart = placement is None
+                    apart = placement is None or _edges_disagree(
+                        cartesian, dimension, placement[0], near, far
+                    )
                 else:
                     apart = dimension in reader.saved_split_ticks
                 pair = [
@@ -3269,6 +3335,13 @@ def _read_layer(
                             ax.setdefault("named_ticks", {})[dimension] = [
                                 {"value": tick.value, "label": tick.label} for tick in ticks
                             ]
+                        elif (
+                            reader.saved_split_ticks is None
+                            and side == "far"
+                            and far[38]
+                            and (far[38] & 64 or far[37] >> 4)
+                        ):
+                            raise OriginFormatError("Unsupported far-side named ticks")
                         else:
                             diagnostics.append("axis_format")
             widths, fixed_minor, conflicts = (
@@ -3277,6 +3350,12 @@ def _read_layer(
                 else cartesian.group_styles(dimension, marks, near, far)
             )
             if conflicts:
+                if (
+                    reader.saved_split_ticks is None
+                    and dimension not in secondary
+                    and _edges_disagree(cartesian, dimension, marks, near, far)
+                ):
+                    raise OriginFormatError("Unsupported Origin tick styles")
                 diagnostics.append("axis_format")
                 if layout is not None:
                     layout.setdefault("unshared_tick_styles", set()).update(
@@ -3499,9 +3578,15 @@ def _read_layer(
                     and not any(offset[1])
                 ):
                     ax.setdefault("xlabel_tick_clearance", dict(_XTITLE_ARMS))
+            # 左边那条纵轴的标题有时是名为 YR 的对象，按页面矩形认。
+            swapped = (
+                label == "YR"
+                and not right_y
+                and _opposite_title_on_primary_edge("YR", box, layer_box)
+            )
             if (
                 reader.native_ylabel_layout
-                and (label == "YL" or (right_y and label == "YR"))
+                and (label == "YL" or swapped or (right_y and label == "YR"))
                 and not (grouped or exchange_axes)
             ):
                 position = _title_offsets(
@@ -3510,7 +3595,7 @@ def _read_layer(
                     span,
                     box,
                     unit,
-                    right=bool(right_y),
+                    right=bool(right_y) or swapped,
                     ordinal=worksheet_titles and sample_titles and not right_y,
                 )
                 if position:
@@ -4177,14 +4262,6 @@ def _read_layer(
             if not visible:
                 patch("axes_1.colorbar", "visible", False)
             scale = chartmodel.series_color_scale(scale_series)
-            # page.longminus is stored on the graph page, independently of
-            # the colour scale's axis format and the file's save version.
-            if len(header) > 176:
-                long_minus = bool(header[176] & 32)
-                if "colorbar_significant_digits" in scale and not long_minus:
-                    scale["colorbar_style"]["minus_sign"] = "-"
-                elif "colorbar_decimal_places" in scale and long_minus:
-                    scale["colorbar_style"]["minus_sign"] = "−"
             bind_colorbar(scale, coordinates, sid, fields, layout, patches)
             if not reader.native_colorbar_style and "legacy_scale_width" in coordinates:
                 style = scale.pop("colorbar_style")
@@ -4640,6 +4717,9 @@ def _read_layer(
             add,
             remember,
             layout if fields is not None else None,
+            cfg=vertical_box,
+            cfg_span=box_spans[0],
+            diagnostics=diagnostics,
         )
     if i_shape:
         if ax["xscale"] != "linear" or ax["yscale"] != "linear":
@@ -4828,7 +4908,7 @@ def _read_layer(
             layout if fields is not None else None,
             OPACITY_STEPS,
             LINESTYLES,
-            check_bins=originbox.bin_check(raw, headers, stop),
+            check_bins=originbox.bin_check(raw, headers, stop, bars=False),
         )
         individual_plots = ()
     elif grouped_bars:
@@ -5132,12 +5212,21 @@ def _read_layer(
             bands = [s for s in series if s.get("to_axis_floor")]
             if len(bands) == len(curves):
                 try:
+                    lines = [s for s in series if s["kind"] == "line" and s["axes"] == ax["id"]]
                     _band_end_labels(
-                        raw, spatial_leader, curves, curve_locations, bands, labels, ax, remember
+                        raw,
+                        spatial_leader,
+                        curves,
+                        curve_locations,
+                        bands,
+                        lines,
+                        labels,
+                        ax,
+                        remember,
                     )
                 except (OriginFormatError, UnicodeDecodeError):
                     if any(c[0][372] & 16 for c in curves):
-                        diagnostics.append("stack_labels")
+                        raise
         individual_plots = ()
         if "palette" in camera["camera"]:
             diagnostics.append("symbol_appearance")
@@ -6389,6 +6478,16 @@ def _read_layer(
             }:
                 line_options["missing_rows"] = gap_policy
             # Stroke geometry has no bearing on which worksheet rows are gaps.
+            # An open symbol's edge is a share of its size, not a fixed pen.
+            if (
+                measured_symbol is None
+                and has_symbols
+                and typ in (201, 202)
+                and r[24] == 1
+                and not spatial
+                and not reader.archived_scatter_defaults
+            ):
+                measured_symbol = r
             if measured_symbol is not None and "marker_geometry" not in line_options:
                 line_options["marker_geometry"] = originrowgroups.marker_profile(measured_symbol)
             add(sid, "scatter" if typ == 201 else "line", x, y, style, **line_options)
@@ -6552,8 +6651,9 @@ def _read_layer(
                 single_page=len(page_properties) == 1,
             )
         except (OriginFormatError, UnicodeDecodeError):
+            # Enabled curve labels are page content: never open without them.
             if any(curve[0][372] & 16 for curve in curves):
-                diagnostics.append("stack_labels")
+                raise
 
     # Ranked plots paint axes tables before the legend and figure notes.
     # Their empty source slots must follow the same order as the renderer.

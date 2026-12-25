@@ -190,7 +190,10 @@ def read_labels(raw, record, notes, locations, fields, series, columns, template
 
 
 def _single_ring_geometry(body, directory, record):
-    child, _ = opju.settings_child(body, directory, SINGLE_PIE_VERSIONS)
+    found = opju.settings_child(body, directory, SINGLE_PIE_VERSIONS)
+    if found is None:
+        raise opju.OriginFormatError("Unknown pie settings version")
+    child, _ = found
     size = struct.unpack_from("<I", body, child + 8)[0]
     # The counted label template precedes fixed geometry controls. Use its
     # extent even when its contents resemble a native option tag.

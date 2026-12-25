@@ -18,6 +18,7 @@ from support.origin_http import (
     read_origin_copy,
     worksheet_tsv,
 )
+from support.originbins import manual_bins
 from tavotto import app as m
 from tavotto.engine import chartmodel, opju, originchart, originworksheet, originwrite
 from test_chart_native_api import (
@@ -386,6 +387,8 @@ def test_i_shape_native_copy_keeps_box_pens_independent_of_observation_inks(
         dict(gid="axes_0.lines_6", prop="markeredgecolor", value="#BC0291"),
         dict(gid="axes_0.lines_0", prop="linewidth", value=4),
         dict(gid="axes_0.lines_9", prop="linewidth", value=3),
+        # The spine has its own pen: it starts hidden (zero width) and can be turned on.
+        dict(gid="axes_0.lines_1", prop="linewidth", value=1.5),
     ]
     hot = _render(client, chart, edits, file=source)
     res = post_origin_copy(client, source, page, chart=chart, patches=edits, render=hot)
@@ -404,11 +407,12 @@ def test_i_shape_native_copy_keeps_box_pens_independent_of_observation_inks(
     styles = {s["id"]: s["style"] for s in cold["chart"]["model"]["series"]}
     assert styles["plot1"] == dict(color="#06BBBB", linewidth=4)
     assert styles["plot1_caps"]["linewidth"] == 3
+    assert styles["plot1_stem"]["linewidth"] == 1.5
     assert styles["plot2"]["color"] == "#F14040"
     assert styles["plot1_observations"]["markerfacecolor"] == "#0834FC"
     assert styles["plot1_observations"]["markeredgecolor"] == "#BC0291"
     for i in range(5):
-        for j, width in ((0, 4), (1, 4), (2, 3)):
+        for j, width in ((0, 4), (1, 1.5), (2, 3)):
             gid = f"axes_0.lines_{7 * i + j}"
             assert (
                 _values(_element(replay, gid))["linewidth"]
@@ -973,7 +977,7 @@ def test_raincloud_edits_and_reopens_every_worksheet_dot_and_distribution(projec
 
     client, _ = project
     fixtures = Path(__file__).parent / "fixtures/origin/originlab"
-    original = (fixtures / "raincloud.opju").read_bytes()
+    original = manual_bins("raincloud")
     oracle = json.loads(gzip.decompress((fixtures / "raincloud-viewer.json.gz").read_bytes()))
 
     upload = partial(import_origin_page, client, "Cloud.opju")
@@ -1078,7 +1082,7 @@ def test_raincloud_edit_retains_native_marker_arms_and_dormant_axis_pens(
     import numpy as np
 
     client, _ = project
-    source = (Path(__file__).parent / "fixtures/origin/originlab/raincloud.opju").read_bytes()
+    source = manual_bins("raincloud")
     reply = client.post("/api/assets/import?name=Rain.opju", data=source)
     assert reply.status_code == 201, reply.get_json()
     asset = reply.get_json()
@@ -1116,7 +1120,7 @@ def test_raincloud_edit_retains_native_marker_arms_and_dormant_axis_pens(
 
 def test_raincloud_grid_dash_lengths_follow_native_page_units_and_edits(project):
     client, _ = project
-    source = (Path(__file__).parent / "fixtures/origin/originlab/raincloud.opju").read_bytes()
+    source = manual_bins("raincloud")
 
     load = partial(import_origin_page, client, "Rain.opju")
 
@@ -1170,7 +1174,7 @@ def test_raincloud_preserves_observations_when_saved_bin_counts_are_stale():
     import numpy as np
 
     fixtures = Path(__file__).parent / "fixtures/origin/originlab"
-    original = (fixtures / "raincloud.opju").read_bytes()
+    original = manual_bins("raincloud")
     oracle = json.loads(gzip.decompress((fixtures / "raincloud-viewer.json.gz").read_bytes()))
     record = opju.read_graphs(original)[2]["Book2_A"]
     # Move one cell into a previously empty bin, without updating its saved
@@ -1193,3 +1197,32 @@ def test_raincloud_preserves_observations_when_saved_bin_counts_are_stale():
     assert positions() == pytest.approx(np.array(oracle["stale_first"]["dots"]), abs=0.501)
     columns["Book2_A"][0] = 0.75
     assert positions() == pytest.approx(np.array(oracle["extended_first"]["dots"]), abs=0.501)
+
+
+def test_notched_box_mean_symbol_edits_survive_a_native_copy(project):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/Notch.opju").read_bytes()
+    upload = partial(import_origin_page, client, "Notch.opju")
+    asset, page = upload(raw)
+    chart = page["chart"]
+    scene = _render(client, chart, page["overrides"], file=asset)
+    gid = "axes_0.lines_18"  # the first mean, after the six marks of each box
+    assert _values(_element(scene, gid))["markerfacecolor"].upper() == "#FFFFFF"
+    mean = next(
+        x for x in chart["model"]["series"] if x.get("notched_box", {}).get("part") == "mean"
+    )
+    assert (mean["style"]["markeredgecolor"], mean["style"]["markeredgewidth"]) == ("#000000", 0.48)
+    edits = [
+        *page["overrides"],
+        dict(gid=gid, prop="markersize", value=9),
+        dict(gid=gid, prop="markerfacecolor", value="#C81E3A"),
+    ]
+    hot = _render(client, chart, edits, file=asset)
+    response = post_origin_copy(client, asset, page, chart=chart, patches=edits, render=hot)
+    assert response.status_code == 201, response.get_json()
+    new_asset, cold = upload(read_origin_copy(response.get_json()))
+    state = _render(client, cold["chart"], cold["overrides"], file=new_asset)
+    assert hot["svg"] == state["svg"]
+    values = _values(_element(state, gid))
+    assert values["markersize"] == 9
+    assert values["markerfacecolor"].upper() == "#C81E3A"

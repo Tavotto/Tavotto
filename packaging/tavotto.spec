@@ -123,7 +123,7 @@ datas = [
 #   公式排版         —— mathtext_child.py（内置 runtime 按绝对路径起它，ADR 0152 PR 4）。
 # 两份清单由 tests/test_runtime_build.py 从**源码的 import 闭包**反推校验，
 # 不靠人记得回来改这一行。
-for name in ("worker.py", "executionfact.py", "inputdeclaration.py", "manifest.py", "manifest_fields.py", "overrides.py", "patchspec.py",
+for name in ("worker.py", "executionfact.py", "longpath.py", "inputdeclaration.py", "manifest.py", "manifest_fields.py", "overrides.py", "patchspec.py",
              "pathgeom.py", "axestraversal.py", "spinemodel.py", "tickmodel.py", "colorbarmodel.py", "colorscale.py", "legendmodel.py", "glyphbox.py", "figrelations.py", "seriesrole.py", "mixedtext.py",
              "figcapture.py", "teedraw.py", "figsession.py", "wireproto.py", "scriptinput.py", "runtime.py", "writetripwire.py", "texdiag.py", "cmddiag.py",
              "facemetadata.py", "previewbudget.py", "preview_complexity.py", "preview_hybrid.py",
@@ -135,7 +135,8 @@ for name in ("worker.py", "executionfact.py", "inputdeclaration.py", "manifest.p
              "boxstats.py", "chartbars.py", "chartbubbles.py", "chartcalendar.py",
              "chartcells.py", "chartchords.py", "chartconnections.py", "chartcontours.py",
              "chartdensity.py", "chartdepth.py", "chartgradient.py", "chartlinks.py",
-             "chartlogticks.py", "chartmeanmarkers.py", "chartnamedticks.py", "chartperspective.py",
+             "chartlogticks.py", "chartlooks.py", "chartmeanmarkers.py",
+             "chartnamedticks.py", "chartperspective.py",
              "chartplanetext.py", "chartpolar.py", "chartregions.py", "chartrotated.py",
              "chartsectors.py", "chartspatial.py", "chartspatialmarkers.py", "chartstacks.py",
              "chartsurface.py", "chartternary.py", "chartvectors.py", "chartvolumes.py",

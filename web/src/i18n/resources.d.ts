@@ -2498,6 +2498,7 @@ export default interface Resources {
         "info_one_half_mm": "1.5 栏",
         "info_panel_label": "子图标签",
         "info_panel_max_width_aip_mm": "图版最大宽（历史 AIP 建议）",
+        "info_preferred_raster_dpi": "建议分辨率",
         "info_text_height_mm": "文字高度",
         "info_width_double_mm": "双栏宽（仅展示）",
         "info_width_range_double_mm": "双栏宽范围",
@@ -5879,6 +5880,7 @@ export default interface Resources {
       "origin_copy_axis_font": "部分设置只能近似保存，请先预览。",
       "origin_copy_axis_layout": "部分设置只能近似保存，请先预览。",
       "origin_copy_axis_points": "部分设置只能近似保存，请先预览。",
+      "origin_copy_axis_reverse": "Origin 无法单独反转这条坐标轴，取消反转后即可保存副本。",
       "origin_copy_column_styles": "部分设置只能近似保存，请先预览。",
       "origin_copy_document_changed": "排版刚有改动，请再保存一次。",
       "origin_copy_drawing_layout": "部分设置只能近似保存，请先预览。",
@@ -6622,6 +6624,7 @@ export default interface Resources {
       "writeBackMultipagePdfNotice": "{{file}} 是脚本用 PdfPages 写的多页 PDF，写回只能写进一张图，不会覆盖它，原文件没有改动。编辑后的图请从导出里拿。"
     },
     "originRefusal": {
+      "automaticBins": "直方图使用了自动分箱，暂时无法打开。在 Origin 中指定箱宽并保存后，可再次尝试。",
       "pair": "{{first}}、{{second}}",
       "remedy": "在 Origin 中将{{items}}恢复为默认后，可再次尝试。",
       "resettable": "这份 Origin 工程暂时无法打开。在 Origin 中将{{items}}恢复为默认后，可再次尝试。"

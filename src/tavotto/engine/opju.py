@@ -13,6 +13,8 @@ import struct
 from array import array
 from bisect import bisect_left
 from collections import defaultdict
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from itertools import chain, pairwise
 from typing import NamedTuple
@@ -682,6 +684,38 @@ class BoundPlot:
         return self.packet[1][self.child :]
 
 
+_resaved: ContextVar[list[str] | None] = ContextVar("origin_resaved_layouts", default=None)
+
+
+@contextmanager
+def track_resaved_layouts():
+    """Collect the 10.4 re-save layouts met while reading a page.
+
+    Their write-back has not been accepted in Origin yet, so a page that used
+    one is offered without a way back into the project.
+    """
+    seen: list[str] = []
+    token = _resaved.set(seen)
+    try:
+        yield seen
+    finally:
+        _resaved.reset(token)
+
+
+def note_resaved_layout(name):
+    if (seen := _resaved.get()) is not None:
+        seen.append(name)
+
+
+def plot_settings_child(body, stop, version):
+    """``settings_child`` that also accepts 0x7C, the version 10.4 re-saves."""
+    wanted = (version,) if isinstance(version, int) else tuple(version)
+    child = settings_child(body, stop, wanted)
+    if child is None and (child := settings_child(body, stop, 0x7C)) is not None:
+        note_resaved_layout("plot settings")
+    return child
+
+
 def plot_column_bindings(raw, at, stop, ids, version, *, roles=None, probe_role=None):
     """Verify the named worksheet references against this DataPlot's numbered roles.
 
@@ -736,7 +770,7 @@ def plot_column_bindings(raw, at, stop, ids, version, *, roles=None, probe_role=
         raise OriginFormatError("Invalid column appearance property extent")
     packet = plot_settings(raw, at, stop)
     _, body = packet
-    child = settings_child(body, len(body), version)
+    child = plot_settings_child(body, len(body), version)
     if child is None:
         raise OriginFormatError(
             "Unknown worksheet-bound DataPlot settings", code="origin_plot_settings"
@@ -1495,6 +1529,8 @@ def _windows(b):
 def _worksheet_records(b, first):
     records = {}
     previous = None
+    # 文件头里的长度、偏移字节偶尔恰好像一个记录帧，指向某条真记录的尾部。
+    headless, parsed = set(), set()
     start_at = preview_directory_header(b)[0] + 142 if early_layout(b) else 0
     for candidate in _FRAMED.finditer(b, start_at, first):
         try:
@@ -1525,7 +1561,13 @@ def _worksheet_records(b, first):
         else:
             if trailer + 26 >= first or not b.startswith(_DATASET_TRAILER, trailer):
                 continue
-            header = sparse(b[at:trailer], 0, 147)
+            try:
+                header = sparse(b[at:trailer], 0, 147)
+            except OriginFormatError as exc:
+                headless.add(trailer)
+                error = exc
+                continue
+            parsed.add(trailer)
             length, a, c = struct.unpack_from("<QII", b, trailer + 9)
             start = trailer + 26
             no_length = length == 0x2222222222222222
@@ -1557,6 +1599,8 @@ def _worksheet_records(b, first):
             else None,
         )
         previous = name if checksum is None else None
+    if headless - parsed:
+        raise error
     return records
 
 

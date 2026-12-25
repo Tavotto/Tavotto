@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from support.originbins import manual_bins
 from tavotto.engine import opju, originchart, originworksheet
 
 FIXTURES = Path(__file__).parent / "fixtures/origin/originlab"
@@ -42,7 +43,8 @@ def _open(raw, page):
 )
 def test_a_histogram_whose_cache_has_other_bins_is_refused(name, page, saved, changed):
     raw = (FIXTURES / f"{name}.opju").read_bytes()
-    _open(raw, page)
+    # The corner histogram bins automatically and is refused as saved.
+    _open(manual_bins(name) if name == "CornerHist" else raw, page)
     saved, changed = bytes.fromhex(saved), bytes.fromhex(changed)
     assert saved in raw
     with pytest.raises(opju.OriginFormatError, match="bins differ from the graph settings"):
@@ -63,3 +65,29 @@ def test_an_edit_outside_the_saved_bin_range_is_not_written(name, outside):
         after = {"columns": {**before["columns"], source: [value, *values[1:]]}}
         with pytest.raises(opju.OriginFormatError, match="outside its stored intervals"):
             originworksheet.changes(raw, before, after, layout)
+
+
+@pytest.mark.parametrize(
+    "name,page",
+    [("CornerHist", "Graph1"), ("CornerHist-stored-counts", "Graph1"), ("raincloud", "Graph2")],
+)
+def test_automatic_bins_are_refused_where_the_graph_shows_them(name, page):
+    # Origin 2027 bins these again on opening: finer than the bins they store.
+    raw = (FIXTURES / f"{name}.opju").read_bytes()
+    with pytest.raises(opju.OriginFormatError, match="Automatic histogram bins") as refusal:
+        _open(raw, page)
+    assert refusal.value.codes == ("origin_automatic_bins",)
+    _open(manual_bins(name), page)
+
+
+def test_automatic_bins_do_not_refuse_a_fitted_curve():
+    # The same setting with no bar or binned point draws what Origin draws.
+    model, layout = _open((FIXTURES / "DistributionArea.opju").read_bytes(), "Graph2")
+    assert layout["box_histograms"] and model["series"]
+
+
+@pytest.mark.parametrize("name", ["CornerHist", "CornerHist-stored-counts", "raincloud"])
+def test_the_browser_tests_open_the_same_hand_set_copies(name):
+    # web/e2e cannot build these; a copy that drifts would test another file.
+    saved = Path(__file__).parent / "fixtures/origin_manual_bins" / f"{name}.opju"
+    assert saved.read_bytes() == manual_bins(name)

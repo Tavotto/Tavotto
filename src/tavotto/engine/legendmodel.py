@@ -522,6 +522,9 @@ class LegendEntries:
             looks = [(legend_handle_fingerprint(p), p.get_visible()) for p in source.patches]
             self.bar_peers[j] = [k for k, look in enumerate(looks) if look == looks[0]]
 
+    #: 这一条在哪些图上生效：图表脚手架换成 chartlooks 的开关，重放旧存档时回到「跟第一根柱」
+    follow_bar_group = staticmethod(lambda: True)
+
     def _bar_source(self, j: int):
         """源对象；柱系列的示意说的是**整组**，不是第一根柱。
 
@@ -534,6 +537,8 @@ class LegendEntries:
             return source
         if source in self.leg.get_legend_handler_map():
             return source  # 脚本给这一个对象指定了画法，换成别的对象就用不上它了
+        if not self.follow_bar_group():
+            return source
         k = free[0]
         bars = list(source.patches)
         return type(source)(
@@ -1091,15 +1096,22 @@ def empty_caption_boxes(leg, renderer):
     }
 
 
-def frame_key_ids(leg):
-    """Identify the frame and every visible key artist after rebuilding the rows."""
+def frame_key_ids(leg, fill_below_keys=lambda: True):
+    """Identify the frame and every visible key artist after rebuilding the rows.
+
+    ``fill_below_keys`` is asked only for a painted frame: archives saved before
+    that rule keep their own order (chartlooks).
+    """
     gid = leg.get_gid()
     frame = leg.get_frame()
     if not leg.get_visible() or not frame.get_visible():
         return None
+    if not frame.get_facecolor()[3]:
+        if not (frame.get_edgecolor()[3] and frame.get_linewidth()):
+            return None
     # Origin 2027 draws the keys above a painted fill; only a bare outline
     # keeps its place over them.
-    if frame.get_facecolor()[3] or not (frame.get_edgecolor()[3] and frame.get_linewidth()):
+    elif fill_below_keys():
         return None
     frame.set_gid(f"{gid}-frame")
     keys = set()
