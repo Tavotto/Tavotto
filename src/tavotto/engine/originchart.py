@@ -6446,6 +6446,16 @@ def _read_layer(
             }:
                 line_options["missing_rows"] = gap_policy
             # Stroke geometry has no bearing on which worksheet rows are gaps.
+            # An open symbol's edge is a share of its size, not a fixed pen.
+            if (
+                measured_symbol is None
+                and has_symbols
+                and typ in (201, 202)
+                and r[24] == 1
+                and not spatial
+                and not reader.archived_scatter_defaults
+            ):
+                measured_symbol = r
             if measured_symbol is not None and "marker_geometry" not in line_options:
                 line_options["marker_geometry"] = originrowgroups.marker_profile(measured_symbol)
             add(sid, "scatter" if typ == 201 else "line", x, y, style, **line_options)

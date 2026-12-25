@@ -2081,6 +2081,35 @@ def _grouped_series_cases(binding):
         glyph.update(interior=interior, stroke_width=0.08)
         expected = "chart_model_invalid" if interior == "unknown" else "ok"
         yield case("marker-interior-" + interior, detailed, expected, binding)
+    for name, shape in (("left", "<"), ("right", ">"), ("hexagon", "h"), ("pentagon", "p")):
+        outlined = copy.deepcopy(calibrated)
+        outlined["series"][0]["style"]["marker"] = shape
+        outlined["series"][0]["marker_geometry"][0].update(
+            shape=shape, interior="open", stroke_width=0.08
+        )
+        yield case("marker-interior-open-" + name, outlined, "ok", binding)
+    grouped = copy.deepcopy(calibrated)
+    member = copy.deepcopy(grouped["series"][0])
+    member.update(id="member", node="member", style={}, style_sources={"marker": marks["id"]})
+    grouped["series"].append(member)
+    grouped_binding = copy.deepcopy(binding)
+    grouped_binding["entries"].append(dict(object="series:member", node="member"))
+    yield case("measured-symbol-follows-group-head", grouped, "ok", grouped_binding)
+    unstyled = copy.deepcopy(grouped)
+    del unstyled["series"][1]["style"]
+    yield case("measured-symbol-follows-group-head-unstyled", unstyled, "ok", grouped_binding)
+    for name, index, changes in (
+        ("unknown-head", 1, {"style_sources": {"marker": "absent"}}),
+        ("own-id", 1, {"style_sources": {"marker": "member"}}),
+        ("own-shape-too", 1, {"style": {"marker": "o"}}),
+        ("other-shape", 1, {"marker_geometry": [dict(marks["marker_geometry"][0], shape="s")]}),
+        ("head-without-shape", 0, {"style": {}, "marker_geometry": None}),
+    ):
+        invalid = copy.deepcopy(grouped)
+        invalid["series"][index].update(changes)
+        if changes.get("marker_geometry", True) is None:
+            del invalid["series"][index]["marker_geometry"]
+        yield case("measured-symbol-group-" + name, invalid, "chart_model_invalid")
     missing = copy.deepcopy(calibrated)
     missing["series"][0]["marker_geometry"][0]["interior"] = "dot"
     yield case("marker-interior-needs-pen", missing, "chart_model_invalid")
