@@ -4,7 +4,7 @@ import math
 import re
 import struct
 
-from . import opju, origincategories, originmatrix, originstrings
+from . import opju, origincategories, originmatrix, originstrings, origintext
 from .opju import OriginFormatError
 
 _VIRTUAL = b"\x01\x1d_virtual_series\x05\x01"
@@ -420,7 +420,15 @@ def read_virtual(
         if plain:
             coordinates.update(plain_frame=True, layer_scale=layer_scale)
             if numeric_labels is not None:
-                groups.update(triangle="lower", value_label_decimals=numeric_labels)
+                # The cell values use the plot's own label pen, scaled with the layer.
+                label_size = opju.uint16(plot, 122)
+                if not 0 < label_size <= 512:
+                    raise OriginFormatError("Unresolved heatmap numeric label size")
+                groups.update(
+                    triangle="lower",
+                    value_label_decimals=numeric_labels,
+                    value_label_size=origintext.page_points(label_size, layer_scale or 1),
+                )
             else:
                 cell_text, sources = _worksheet_text(
                     raw, records, headers[0], formula, (nrows, ncols), remaining

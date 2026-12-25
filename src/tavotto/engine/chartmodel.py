@@ -1855,6 +1855,11 @@ def _validate_cell_groups(spec, grid, columns, width):
         decimals = groups["value_label_decimals"]
         if type(decimals) is not int or not 0 <= decimals <= 15 or "labels" in grid:
             raise ChartModelError("chart_model_invalid", "invalid numeric cell labels")
+    if "value_label_size" in groups and (
+        "value_label_decimals" not in groups
+        or not 0 < _finite(groups["value_label_size"], "cell label size") <= 512
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid numeric cell label size")
     if "label_columns" in groups:
         _keys(groups["label_columns"], chartfields.XY_KEYS, "cell label columns")
         if not groups["label_columns"]:

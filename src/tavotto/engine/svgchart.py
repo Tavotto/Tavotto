@@ -1393,7 +1393,14 @@ def _scaffold_fragment(
                 if "labels" in grid or decimals is not None:
                     from . import chartcells
 
-                    chartcells.label_grid(ax, mappable, {**grid, "values": rows}, decimals)
+                    size = spec.get("cell_groups", {}).get("value_label_size")
+                    chartcells.label_grid(
+                        ax,
+                        mappable,
+                        {**grid, "values": rows},
+                        decimals,
+                        None if size is None else size / render_scale,
+                    )
             if scale and not scale.get("category_color"):
                 binned_scales.append((mappable, cbar, scale))
             if kind != "pie":

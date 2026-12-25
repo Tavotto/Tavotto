@@ -271,7 +271,7 @@ export interface ChartImageSpec extends ChartColorScale {
   extent: [number, number, number, number]
   cell_gaps?: [number, number]
   contour_axes?: [number[], number[]]
-  cell_groups?: { x: (number | string)[] | string; y: (number | string)[] | string; gap_fraction: number; label_columns?: Partial<Record<'x' | 'y', string>>; triangle?: 'lower' | 'upper'; value_label_decimals?: number }
+  cell_groups?: { x: (number | string)[] | string; y: (number | string)[] | string; gap_fraction: number; label_columns?: Partial<Record<'x' | 'y', string>>; triangle?: 'lower' | 'upper'; value_label_decimals?: number; value_label_size?: number }
 }
 
 const rgb = new RegExp(`^${contract.RGB_PATTERN}$`)
@@ -2017,6 +2017,8 @@ export function validateChartModel(model: unknown): ChartVerdict {
         if ('triangle' in groups && ((groups.triangle !== 'lower' && groups.triangle !== 'upper') || height !== width)) return invalid()
         if ('value_label_decimals' in groups && (typeof groups.value_label_decimals !== 'number' || !Number.isInteger(groups.value_label_decimals) ||
           groups.value_label_decimals < 0 || groups.value_label_decimals > 15 || 'labels' in grid)) return invalid()
+        if ('value_label_size' in groups && (!('value_label_decimals' in groups) || !isFiniteNumber(groups.value_label_size) ||
+          groups.value_label_size <= 0 || groups.value_label_size > 512)) return invalid()
         for (const [axis, count] of [['x', width], ['y', height]] as const) {
           const group = groups[axis]
           const labels = hasColumn(group) ? columns[group] : group

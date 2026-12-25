@@ -183,7 +183,7 @@ def draw(ax, values, extent, groups, cmap, norm, style, *, columns=None, cell_ga
     return cells
 
 
-def label_grid(ax, image, grid, decimals=None):
+def label_grid(ax, image, grid, decimals=None, fontsize=None):
     """Paint the label grid against the same cell geometry and colour map as the values."""
     from matplotlib.artist import Artist
     from matplotlib.collections import PolyCollection
@@ -251,7 +251,8 @@ def label_grid(ax, image, grid, decimals=None):
                 text.set_color(
                     "black" if 0.299 * red + 0.587 * green + 0.114 * blue >= 0.5 else "white"
                 )
-                text.set_fontsize(size * 0.36)
+                # A stored label size wins; other label grids have none to read.
+                text.set_fontsize(size * 0.36 if fontsize is None else fontsize)
                 text.set_position(((x + x1) / 2, (y + y1) / 2))
                 text.set_text(label)
                 text.draw(renderer)
