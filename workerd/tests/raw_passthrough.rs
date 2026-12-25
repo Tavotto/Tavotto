@@ -4,9 +4,10 @@
 //! 畸形输入处置）必须与旧的 `serde_json::Value` DOM 解析 + 二次深克隆路径完全等价，
 //! 同时把 1 / 8 / 16 MiB 内联 SVG 与大型 manifest 的转发耗时压到最低。
 
-use std::io::{BufRead, BufReader, Write};
-use std::process::{Command, Stdio};
-use std::time::Instant;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 use tavotto_workerd::protocol::{
@@ -333,6 +334,69 @@ fn malformed_and_non_object_worker_lines_preserve_classification() {
     }
 }
 
+/// 测试侧读一行响应的外部期限：workerd 自己的握手 / 请求超时管不到它的响应写端，
+/// 停在那里时要靠这里判失败，而不是让 `cargo test` 一直挂着。要大于请求里的 `timeout_ms`。
+const RESPONSE_DEADLINE: Duration = Duration::from_secs(30);
+
+/// 断言失败（含到期）时收掉 workerd，不留孤儿进程；管道随之 EOF，读线程也退出。
+struct KillOnDrop(Child);
+
+impl Drop for KillOnDrop {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn spawn_line_reader(stdout: impl Read + Send + 'static) -> mpsc::Receiver<String> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines() {
+            let Ok(line) = line else { break };
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    rx
+}
+
+fn recv_line(lines: &mpsc::Receiver<String>, deadline: Duration) -> String {
+    lines
+        .recv_timeout(deadline)
+        .unwrap_or_else(|err| panic!("{deadline:?} 内没有收到完整的一行响应: {err}"))
+}
+
+/// 反证：对端写了半行就停住（管道开着、没有换行）时，到期判失败而不是一直等。
+#[test]
+fn partial_response_line_fails_at_the_deadline() {
+    struct StallAfterPartialLine {
+        sent: bool,
+        release: mpsc::Receiver<()>,
+    }
+    impl Read for StallAfterPartialLine {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if self.sent {
+                let _ = self.release.recv(); // 测试结束（发送端丢弃）才 EOF
+                return Ok(0);
+            }
+            self.sent = true;
+            let part = b"{\"ok\":true";
+            buf[..part.len()].copy_from_slice(part);
+            Ok(part.len())
+        }
+    }
+    let (_hold, release) = mpsc::channel();
+    let lines = spawn_line_reader(StallAfterPartialLine {
+        sent: false,
+        release,
+    });
+    let stalled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        recv_line(&lines, Duration::from_millis(100))
+    }));
+    assert!(stalled.is_err(), "半行响应不该被当成一条完整响应");
+}
+
 #[test]
 fn end_to_end_workerd_binary_passes_large_svg_intact() {
     // 通过真实 tavotto-workerd 二进制端到端转发 2 MiB 内联 SVG（含引号/反斜杠/换行/Unicode）
@@ -365,20 +429,21 @@ for line in sys.stdin:
     sys.stdout.flush()
 "#;
 
-    let mut child = Command::new(env!("CARGO_BIN_EXE_tavotto-workerd"))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
-        .spawn()
-        .expect("起 tavotto-workerd");
-    let mut stdin = child.stdin.take().unwrap();
-    let mut reader = BufReader::new(child.stdout.take().unwrap());
+    let mut child = KillOnDrop(
+        Command::new(env!("CARGO_BIN_EXE_tavotto-workerd"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .expect("起 tavotto-workerd"),
+    );
+    let mut stdin = child.0.stdin.take().unwrap();
+    let lines = spawn_line_reader(child.0.stdout.take().unwrap());
 
     let mut call = |req: Value| -> Value {
         writeln!(stdin, "{req}").unwrap();
         stdin.flush().unwrap();
-        let mut out = String::new();
-        reader.read_line(&mut out).unwrap();
+        let out = recv_line(&lines, RESPONSE_DEADLINE);
         serde_json::from_str(&out).expect("workerd 响应必须是合法 JSON")
     };
 
@@ -424,7 +489,11 @@ for line in sys.stdin:
         "op": "shutdown",
         "payload": {}
     }));
-    let _ = child.wait();
+    let end = Instant::now() + RESPONSE_DEADLINE;
+    while child.0.try_wait().expect("查 workerd 退出状态").is_none() {
+        assert!(Instant::now() < end, "workerd 收到 shutdown 后没有按时退出");
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 /// 性能对比基准：比较旧 `serde_json::Value` DOM 路径与新 `RawValue` 透传路径在
