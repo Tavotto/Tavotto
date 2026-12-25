@@ -712,6 +712,12 @@ class ArchivedPage:
         for key, (previous, displayed) in unbound_titles(layout, old_ax["id"]).items():
             if old_ax.get(key) == live_ax.get(key) in previous and axis.get(key) == displayed:
                 axis = {**axis, key: old_ax[key]}
+        if "angular_rim" in axis.get("polar", {}) and not any(
+            "angular_rim" in ax.get("polar", {}) for ax in (old_ax, live_ax)
+        ):
+            # 旧面板没画圆周刻度：照旧重放
+            polar = {k: v for k, v in axis["polar"].items() if k != "angular_rim"}
+            axis = {**axis, "polar": polar}
         for key in (
             "bar_frame",
             "axis_label_sources",

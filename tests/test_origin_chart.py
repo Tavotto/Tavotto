@@ -5141,6 +5141,40 @@ def test_next_plot_arrows_respect_direction_target_and_active_head_record():
     assert chart["model"]["series"][0]["event_span"] == {"axis": "x", "end_column": "Book1_C"}
 
 
+def test_full_circle_outer_ticks_follow_the_far_angular_axis_and_older_panels_stay_bare():
+    from xml.etree import ElementTree
+
+    from tavotto.engine import chartprofile, svgchart
+
+    source = (FIXTURES / "originlab/pColormapLine.opju").read_bytes()
+    _, chart, patches, _ = originchart.import_page(source, ENGINE)
+    polar = chart["model"]["axes"][0]["polar"]
+    # 8 磅（700 单位/英寸）的主刻度、均分一次的次刻度，都朝圆心
+    assert polar["angular_rim"] == {
+        "color": "#000000",
+        "linewidth": 1.0,
+        "length": pytest.approx(8 * 72 / 70),
+        "minor_count": 1,
+        "major": "in",
+        "minor": "in",
+    }
+
+    def strokes(model):
+        fragment = svgchart.scaffold_fragment(
+            model,
+            {"w_pt": 772, "h_pt": 591, "view_box": [0, 0, 772, 591]},
+            patches=patches,
+            render_profile=chartprofile.NATIVE_PROFILE,
+        )["fragment"]
+        return ElementTree.tostring(ElementTree.fromstring(fragment)).count(b"<ns0:use ")
+
+    older = {k: v for k, v in polar.items() if k != "angular_rim"}
+    model = chart["model"]
+    bare = {**model, "axes": [{**model["axes"][0], "polar": older}, *model["axes"][1:]]}
+    # 十二个主刻度、十二个次刻度，每个一笔
+    assert strokes(model) - strokes(bare) == 24
+
+
 def test_zero_wind_speed_and_an_offset_baseline_match_native_page_units():
     import numpy as np
     from matplotlib import colormaps
