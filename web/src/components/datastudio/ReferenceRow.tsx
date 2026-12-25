@@ -100,12 +100,14 @@ export function ReferenceRow({ label, labelWidth, disabled }: { label: React.Rea
             onClick={() => input.current?.click()}
             className={cn(
               'flex h-24 w-full items-center justify-center overflow-hidden rounded-md border outline-none transition-colors focus-visible:focus-ring disabled:cursor-default',
-              reference ? 'border-border bg-paper p-1.5' : 'flex-col gap-1.5 border-dashed border-border-strong text-ink-3 hover:bg-surface-hover hover:text-ink',
+              reference ? 'border-border' : 'flex-col gap-1.5 border-dashed border-border-strong text-ink-3 hover:bg-surface-hover hover:text-ink',
               dropping && 'border-solid border-ink-3 bg-surface-hover',
             )}
           >
             {reference ? (
-              <img src={reference.image} alt={reference.name} draggable={false} className={cn('max-h-full max-w-full object-contain transition-opacity', state === 'reading' && 'opacity-25')} />
+              <span className="flex h-full w-full items-center justify-center bg-paper p-1.5">
+                <img src={reference.image} alt={reference.name} draggable={false} className={cn('max-h-full max-w-full object-contain transition-opacity', state === 'reading' && 'opacity-25')} />
+              </span>
             ) : state === 'reading' ? null : (
               <>
                 <ImageIcon size={ICON_SIZE.md} aria-hidden />
@@ -114,7 +116,7 @@ export function ReferenceRow({ label, labelWidth, disabled }: { label: React.Rea
             )}
           </button>
           {state === 'reading' && (
-            <span aria-hidden className="pointer-events-none absolute inset-0 flex items-center justify-center text-ink-2">
+            <span aria-hidden className="pointer-events-none absolute inset-0 flex items-center justify-center text-paper-ink-2">
               <span className="flex size-8 items-center justify-center rounded-full bg-paper">
                 <Spinner size={ICON_SIZE.md} />
               </span>
@@ -128,7 +130,7 @@ export function ReferenceRow({ label, labelWidth, disabled }: { label: React.Rea
               aria-label={t('dataFigureV2.reference.remove')}
               title={t('dataFigureV2.reference.remove')}
               onClick={() => useDataFigureStore.getState().clearReference()}
-              className="absolute top-1 right-1 flex size-6 items-center justify-center rounded-sm bg-paper/90 text-ink-3 outline-none hover:text-ink focus-visible:focus-ring-inset"
+              className="absolute top-1 right-1 flex size-6 items-center justify-center rounded-sm bg-paper/90 text-paper-ink-3 outline-none hover:text-paper-ink focus-visible:focus-ring-inset"
             >
               <X size={ICON_SIZE.xs} aria-hidden />
             </button>
