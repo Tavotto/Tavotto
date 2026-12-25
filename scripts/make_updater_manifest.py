@@ -39,17 +39,28 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 # 构建会产出名字正确的包、collect() 却静默认不出它们，清单缺平台。
 from tavotto.engine import brand  # noqa: E402
 
-_APP = re.escape(brand.PRODUCT_NAME)
 
 # 文件名 → Tauri 的平台标识。macOS 按架构各一个包（ADR 0076）：Intel 那份在
 # Intel runner 上原生构建、名字带 `-Intel`；Apple Silicon 沿用历史名字。
 # **两条都写成精确名**，不靠先后顺序：`\.app\.tar\.gz$` 这种宽模式会同时认下
 # Intel 的包，谁排前面谁赢——把一个装不上的包推给另一个架构的用户，且清单全绿。
-PLATFORM_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("darwin-aarch64", re.compile(rf"^{_APP}\.app\.tar\.gz$")),
-    ("darwin-x86_64", re.compile(rf"^{_APP}-Intel\.app\.tar\.gz$")),
-    ("windows-x86_64", re.compile(r"(?:x64|x86_64)[-_].*setup\.nsis\.zip$|setup\.nsis\.zip$")),
-]
+def platform_patterns(channel: str) -> list[tuple[str, re.Pattern[str]]]:
+    """测试版（ADR 0234）的包名都带版本：几版挂在同一个预发布里，旧清单指着的包不能被新包顶掉。"""
+    app = re.escape(brand.display_name(channel).replace(" ", "-"))
+    ver = r"-\d+\.\d+\.\d+-beta\.\d+" if channel == brand.CHANNEL_BETA else ""
+    windows = (
+        rf"^{app}_[^_]+_x64-setup\.nsis\.zip$"
+        if channel == brand.CHANNEL_BETA
+        else r"(?:x64|x86_64)[-_].*setup\.nsis\.zip$|setup\.nsis\.zip$"
+    )
+    return [
+        ("darwin-aarch64", re.compile(rf"^{app}{ver}\.app\.tar\.gz$")),
+        ("darwin-x86_64", re.compile(rf"^{app}{ver}-Intel\.app\.tar\.gz$")),
+        ("windows-x86_64", re.compile(windows)),
+    ]
+
+
+PLATFORM_PATTERNS = platform_patterns(brand.CHANNEL_STABLE)
 
 RELEASE_URL = "https://github.com/{owner}/{repo}/releases/download/{tag}/{name}"
 #: 这一版的结构化更新日志（ADR 0232 §三）：Release 附件 notes.json。Tauri updater 不认识
@@ -57,20 +68,20 @@ RELEASE_URL = "https://github.com/{owner}/{repo}/releases/download/{tag}/{name}"
 NOTES_ASSET = "notes.json"
 
 
-def platform_of(name: str) -> str | None:
-    for key, pat in PLATFORM_PATTERNS:
+def platform_of(name: str, channel: str = brand.CHANNEL_STABLE) -> str | None:
+    for key, pat in platform_patterns(channel):
         if pat.search(name):
             return key
     return None
 
 
-def collect(root: Path) -> dict[str, tuple[Path, Path]]:
+def collect(root: Path, channel: str = brand.CHANNEL_STABLE) -> dict[str, tuple[Path, Path]]:
     """扫出 {平台: (包, 签名)}。包在、签名不在 = 硬错误。"""
     found: dict[str, tuple[Path, Path]] = {}
     for path in sorted(root.rglob("*")):
         if not path.is_file() or path.name.endswith(".sig"):
             continue
-        key = platform_of(path.name)
+        key = platform_of(path.name, channel)
         if key is None:
             continue
         sig = path.with_name(path.name + ".sig")
@@ -85,8 +96,8 @@ def collect(root: Path) -> dict[str, tuple[Path, Path]]:
     return found
 
 
-def packaged_version(pkg: Path, sig: Path) -> str | None:
-    """包自己是哪一版，只看签名覆盖到的内容；读不出 = None。
+def packaged_version(pkg: Path, sig: Path, channel: str = brand.CHANNEL_STABLE) -> str | None:
+    """包自己是哪一版，只看签名覆盖到的内容；读不出、或不是这个通道的应用 = None。
 
     与客户端 `src-tauri/src/update_package.rs` 同一判据（ADR 0121 §十一）：Windows 读
     minisign trusted comment 里签名时的文件名，macOS 读包内顶层 .app 的 Info.plist。
@@ -101,7 +112,8 @@ def packaged_version(pkg: Path, sig: Path) -> str | None:
     fields = lines[2][len(prefix) :].split("\t")
     name = next((f[len("file:") :] for f in fields if f.startswith("file:")), "")
     if not name.endswith(".app.tar.gz"):
-        m = re.fullmatch(r".+_([^_]+)_x64-setup\.nsis\.zip", name)
+        stem = re.escape(brand.display_name(channel).replace(" ", "-"))
+        m = re.fullmatch(rf"{stem}_([^_]+)_x64-setup\.nsis\.zip", name)
         return m.group(1) if m else None
     try:
         with tarfile.open(pkg, "r|gz") as tar:
@@ -109,19 +121,21 @@ def packaged_version(pkg: Path, sig: Path) -> str | None:
                 if re.fullmatch(r"(?:\./)?[^/]+\.app/Contents/Info\.plist", member.name):
                     body = tar.extractfile(member)
                     info = plistlib.loads(body.read()) if body else {}
+                    if info.get("CFBundleIdentifier") != brand.desktop_bundle_id(channel):
+                        return None
                     return info.get("CFBundleShortVersionString")
     except (tarfile.TarError, OSError, EOFError, ValueError, plistlib.InvalidFileException):
         return None
     return None
 
 
-def check_packaged_versions(root: Path, version: str) -> None:
+def check_packaged_versions(root: Path, version: str, channel: str = brand.CHANNEL_STABLE) -> None:
     """清单声明的版本必须就是每个包自己的版本。
 
     客户端对不上就拒装（防拿旧包冒充新版），所以这里漏过去 = 那个平台的用户全都更新不了。
     """
-    for key, (pkg, sig) in sorted(collect(root).items()):
-        got = packaged_version(pkg, sig)
+    for key, (pkg, sig) in sorted(collect(root, channel).items()):
+        got = packaged_version(pkg, sig, channel)
         if got != version:
             raise SystemExit(
                 f"{key} 的包 {pkg.name} 自己的版本是 {got}，清单要写 {version}"
@@ -138,8 +152,9 @@ def build_manifest(
     notes: str,
     require: list[str] | None = None,
     notes_url: bool = False,
+    channel: str = brand.CHANNEL_STABLE,
 ) -> dict:
-    found = collect(root)
+    found = collect(root, channel)
     if not found:
         raise SystemExit("一个更新包都没找到——检查 createUpdaterArtifacts 与私钥配置")
     # 「一个都没有」会被上面拦下，「只有一半」以前不会——那才是真正发生过的那次：

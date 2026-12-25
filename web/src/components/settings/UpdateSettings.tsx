@@ -142,7 +142,10 @@ export function UpdateSettings() {
     if (!status) void check(false)
   }, [status, check])
 
-  // 测试版（ADR 0234 第一期）没有更新通道：一行说明，不放按不动的按钮
+  // 桌面模式：Python updater 整个停用（升级归 Tauri 层）
+  if (status?.desktop) return <DesktopUpdateSettings status={status} />
+
+  // 用浏览器打开的测试版没有更新通道（ADR 0234）：一行说明，不放按不动的按钮
   if (isBetaBuild(status)) {
     return (
       <UpdatesGroup>
@@ -150,9 +153,6 @@ export function UpdateSettings() {
       </UpdatesGroup>
     )
   }
-
-  // 桌面模式：Python updater 整个停用（升级归 Tauri 层）
-  if (status?.desktop) return <DesktopUpdateSettings status={status} />
 
   return (
     <UpdatesGroup>

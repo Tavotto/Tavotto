@@ -57,3 +57,7 @@ order: 60
   新增下载路径必须过 `accept`；不许拿清单的 `version` / `url` 当依据；更新包改名要与 `make_updater_manifest.py::packaged_version` 一起改。
   看护：`app_update.rs` 的顺序单测 + `update_source_memory.rs` 单测、`app_update_flow_tests.rs`（本地假 HTTP 服务 + 测试密钥签名的包，从不调用 `apply`；后台下载用 `install_pending` 注入「装」的替身）、
   `main.rs` 的 `run_event_exit_writes_clean_after_the_sidecar_is_gone`（退出时装包排在 clean 之后、只有一处）。
+- **测试版（ADR 0234 第 3 期）**：同一套编排，只换两样。清单地址来自 `tauri.beta.conf.json` 的 endpoint（固定预发布 `desktop-beta`）；
+  来源顺序一律用 `app_update::update_order()`，测试版只有 GitHub。**查更新 / 装 / 取说明的命令不许直接用 `detect_order()`**，
+  它现在只回答「本机在不在大陆」。收包时除版本外还核应用身份（`update_package::Identity`，与
+  `make_updater_manifest.py::packaged_version` 同一判据）：两版共用一把签名钥匙，互相的真包也要拒收。

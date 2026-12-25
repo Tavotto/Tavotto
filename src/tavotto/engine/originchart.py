@@ -4402,6 +4402,7 @@ def _read_layer(
     # A group can keep its common legend while the plots own their pens.
     independent_scatter = not spatial and origingroupstyle.independent_scatter_group(curves)
     local_pens = origingroupstyle.independent_pens(curves, curve_locations)
+    style_104 = opju.saved_with_104_styles(raw, curve_locations, stop)
     group_styles = (
         {}
         if spatial or (independent_scatter and not reader.archived_scatter_defaults)
@@ -6926,7 +6927,8 @@ def _read_layer(
         # projected layers. Flat layers attach at the painted frame itself.
         column_keys = bool(
             not reader.legacy_captions
-            and stacks
+            # A 10.4 graph with one ungrouped column draws the same key.
+            and (stacks or style_104 and len(curves) == 1)
             and not scale_owners
             and plot_types == {203}
             and native_anchor
@@ -6942,7 +6944,12 @@ def _read_layer(
         )
         if legend_name in font_families:
             family = display_family(font_families[legend_name])
-            if (grouped_xyz or inline_columns or text_sample or boxed_keys) and family == "":
+            # A 10.4 legend names the application font like the axis text does,
+            # or it would fall back to the drawing library's own face. Older
+            # projects keep their replayed result.
+            if (
+                style_104 or grouped_xyz or inline_columns or text_sample or boxed_keys
+            ) and family == "":
                 family = origintext.INHERITED_FAMILY
             for item in items:
                 gid = f"axes_0.legend.texts_{item['index']}"
@@ -7105,7 +7112,9 @@ def _read_layer(
         elif bar_sample or inline:
             # Matplotlib removes a font-relative descent from handleheight. Native
             # rectangular samples are one Windows text line high, less the outline.
-            placement["handle_height"] = (1.09 - 0.35 * 0.7) / 0.65
+            # Arial samples saved by 10.4 show a key 1.01 em high.
+            line = 0.95 if style_104 and column_keys else 1.09
+            placement["handle_height"] = (line - 0.35 * 0.7) / 0.65
             if boxed_keys:
                 placement["frame_outset"] = 0.125 if plane_rows else 0.0
         elif paired_sample:
@@ -7197,6 +7206,9 @@ def _read_layer(
                 spacing["labelspacing"] = 0.145
             if volume_stack:
                 spacing["borderpad"] = 0
+            if style_104 and column_keys:
+                # Keeps the 1.23 em row pitch with the shorter key.
+                spacing["labelspacing"] = 0.205
             if boxed_keys and plane_rows:
                 spacing.update(borderpad=0, handletextpad=0.278)
             remember("axes_0.legend", "fontsize", legend_payload, 4, "legend_size")
@@ -8018,6 +8030,17 @@ def legend_layout_upgrade(archived, displayed, defaults, *, metric_owners=(), sa
         for e in defaults
         if ".legend.texts_" in e["gid"] and e["prop"] == "text" and (e["gid"], "text") not in old
     )
+    # A caption that older readers left to the drawing library's own face now
+    # names the application font; the new widths also change the spacing.
+    named = {
+        e["gid"].partition(".texts_")[0]
+        for e in defaults
+        if ".legend.texts_" in e["gid"]
+        and e["prop"] == "fontfamily"
+        and e["value"] == origintext.INHERITED_FAMILY
+        and (e["gid"], "fontfamily") not in old
+    }
+    gids |= named
     dimensions = {"handlelength", "handletextpad", "labelspacing", "loc_frac"}
     sample_style = {
         "fontsize",
@@ -8041,7 +8064,7 @@ def legend_layout_upgrade(archived, displayed, defaults, *, metric_owners=(), sa
             (gid in gids and prop in dimensions)
             or (gid in metric_owners and prop == "loc_frac" and key in old)
             or (gid in sample_owners and prop in sample_style)
-            or (gid.partition(".texts_")[0] in sample_owners and prop == "fontfamily")
+            or (gid.partition(".texts_")[0] in named | set(sample_owners) and prop == "fontfamily")
         ):
             updates.append(edit)
     return updates
