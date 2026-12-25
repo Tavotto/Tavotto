@@ -10,7 +10,7 @@ from matplotlib.patches import Rectangle
 from matplotlib.path import Path
 from matplotlib.transforms import IdentityTransform
 
-from . import chartbars, chartmodel, chartperspective
+from . import chartbars, chartlooks, chartmodel, chartperspective
 
 
 class VolumeBar(Rectangle):
@@ -378,7 +378,9 @@ class VolumeBar(Rectangle):
         if np.max(np.abs((points - start) @ gradient + low - expected)) > 1 / 1024:
             if depth >= 6:
                 return False
-            under = (top if cover is None else cover) if alpha == 1 else None
+            under = None
+            if alpha == 1 and chartlooks.applies("volume_seams"):
+                under = top if cover is None else cover
             for a, b, above in ((bottom, middle, under), (middle, top, cover)):
                 part = np.vstack((a, b[::-1]))
                 if not self._svg_height_face(

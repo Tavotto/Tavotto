@@ -190,3 +190,33 @@ def test_a_panel_saved_before_the_seams_were_closed_opens_edits_and_saves(
     # An edited panel is a new drawing, so it takes the current look.
     panel["patches"].append(dict(gid="axes_0", prop="facecolor", value="#FAFAFA"))
     assert "crispEdges" in _view(client, panel)["svg"]
+
+
+@pytest.mark.parametrize(
+    "former_looks",
+    [["box_ink"], ["volume_seams", "box_ink"]],
+    ids=["box-ink", "volume-seams"],
+)
+def test_a_volume_panel_saved_before_the_newer_ink_opens_edits_and_saves(
+    project, monkeypatch, former_looks
+):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/3Dgradbars.opju").read_bytes()
+    producer = app._chart_scaffold_via_worker
+    with monkeypatch.context() as former:
+        former.setattr(
+            app,
+            "_chart_scaffold_via_worker",
+            lambda *args, **kwargs: producer(*args, **{**kwargs, "former_looks": former_looks}),
+        )
+        panel = _open(client, raw, "former", "Graph3")
+        before = _view(client, panel)
+    reopened = _view(client, panel)
+    assert reopened["svg"] == before["svg"]
+    copied = client.post(
+        "/api/assets/origin-copy", json={**panel, "chart_revision": reopened["chart_revision"]}
+    )
+    assert copied.status_code == 201, copied.get_json()
+    # 改过图就按新画法重画
+    panel["patches"].append(dict(gid="axes_0", prop="facecolor", value="#FAFAFA"))
+    assert _view(client, panel)["svg"] != before["svg"]
