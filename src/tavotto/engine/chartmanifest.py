@@ -1738,6 +1738,10 @@ def render_scaffold(
             value = read(source)
             for label in labels:
                 apply(label, value)
+        if "color" not in latest:  # automatic ink keeps following its curve's colour edits
+            for label in labels:
+                if label.ink_line is not None:
+                    label.set_color(label.ink_line.get_color())
     if line_label_colors:
         explicit = {gid_roles.get(gid) for gid, prop in state.applied if prop == "color"}
         for role, line in line_label_colors.items():

@@ -5794,3 +5794,27 @@ def test_axis_break_requires_a_counted_scale_entry():
     assert originaxisstyle._scale_breaks(prefix + b"\2" + auto + entry)
     assert not originaxisstyle._scale_breaks(formula + b"\0\xfe\x7f" + auto)
     assert not originaxisstyle._scale_breaks(simple + b"\1\1\0" + auto)
+
+
+def test_i_shape_spine_uses_its_own_pen_and_is_absent_when_that_width_is_zero():
+    """Origin 2027's own export of this page has no vertical stroke on any group."""
+    _, chart, _, _ = originchart.import_page(
+        (FIXTURES / "originlab/IShape.opju").read_bytes(), ENGINE
+    )
+    series = {sr["id"]: sr for sr in chart["model"]["series"]}
+    assert series["plot1_stem"]["style"]["linewidth"] == 0
+    assert series["plot1_caps"]["style"]["linewidth"] == 2
+    for i in range(2, 6):
+        assert series[f"plot{i}_stem"]["style_sources"]["linewidth"] == "plot1_stem"
+
+
+def test_heatmap_cell_values_use_the_plot_label_size():
+    """Origin's export of this page sets the cell values and tick labels at one size."""
+    _, chart, edits, _ = originchart.import_page(
+        (FIXTURES / "originlab/triHeatmap.opju").read_bytes(), ENGINE
+    )
+    image = next(sr for sr in chart["model"]["series"] if sr["kind"] == "image")
+    size = image["image_spec"]["cell_groups"]["value_label_size"]
+    ticks = next(p for p in edits if (p["gid"], p["prop"]) == ("axes_0.xticks", "fontsize"))
+    assert size == pytest.approx(ticks["value"], abs=0.1)
+    assert size == pytest.approx(15.36, abs=0.1)

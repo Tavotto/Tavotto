@@ -233,7 +233,7 @@ DEPTH_TICK_GROUP_KEYS = (*PROJECTED_GRID_KEYS, "z_minor")
 DASH_STYLES_KEYS = ("--", ":", "-.")
 GRID_PEN_KEYS = ("visible", "color", "linestyle", "linewidth")
 BAND_END_LABELS_KEYS = ("items", "fontsize", "offset_em", "color", "bold", "white_out")
-BAND_END_LABEL_KEYS = ("series_end", "text", "visible")
+BAND_END_LABEL_KEYS = ("series_end", "text", "visible", "ink_series")
 GRID_PROJECTION_KEYS = ("faces", "depth", "depth_color", "dash_stroke")
 COLOR_SCALE_KEYS = (
     *PALETTE_KEYS,
@@ -349,7 +349,15 @@ COLOUR_SCALE_ATTACHMENT_KEYS = ("x", "y", "width", "height", "unit_pt")
 COLOUR_SCALE_TITLE_KEYS = ("fontfamily", "fontsize", "color", "gap", "side", "cell")
 COLOUR_SCALE_TITLE_CELL_KEYS = ("unit_pt", "em_scale", "offset")
 COLOUR_SCALE_EDGE_KEYS = ("visible", "labels", "direction", "color", "width", "length")
-CELL_GROUPS_KEYS = ("x", "y", "gap_fraction", "label_columns", "triangle", "value_label_decimals")
+CELL_GROUPS_KEYS = (
+    "x",
+    "y",
+    "gap_fraction",
+    "label_columns",
+    "triangle",
+    "value_label_decimals",
+    "value_label_size",
+)
 
 # Data sources
 MATRIX_COLUMN_GRID_KEYS = ("shape", "extent", "scale", "manual_bins", "depth_fraction")

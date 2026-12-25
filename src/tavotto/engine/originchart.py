@@ -848,7 +848,7 @@ def _end_column(raw, source):
     return long or short, (frame, payload[len(long.encode()) :], "column_long_name")
 
 
-def _band_end_labels(raw, leader, curves, locations, bands, labels, axis, remember):
+def _band_end_labels(raw, leader, curves, locations, bands, lines, labels, axis, remember):
     """A dependent XYY group has a single label pen but separate column names and switches."""
     head = curves[0][0]
     expression = originplotlabel.parse_end_expression(leader)
@@ -867,13 +867,15 @@ def _band_end_labels(raw, leader, curves, locations, bands, labels, axis, rememb
     ):
         raise OriginFormatError("Unresolved floor band labels")
     dx, dy = struct.unpack_from("<hh", head, 126)
-    # The automatic ink follows the leader's symbol edge, even for line-only plots.
-    ink = 306 if head[134:138] == opju.AUTO_COLOR else 134
+    # Automatic ink: each name takes the colour of its own curve.
+    auto = head[134:138] == opju.AUTO_COLOR
+    if auto and len(lines) != len(curves):
+        raise OriginFormatError("Unresolved floor band labels")
     group = dict(
         items=[],
         fontsize=size,
         offset_em=[dx / 100, dy / 100],
-        color=opju.color(head, ink),
+        color="auto" if auto else opju.color(head, 134),
         bold=bool(head[131] & 8),
         white_out=bool(head[131] & 32),
     )
@@ -881,9 +883,10 @@ def _band_end_labels(raw, leader, curves, locations, bands, labels, axis, rememb
     for i, (band, curve, span, (text, target)) in enumerate(
         zip(bands, curves, locations, names, strict=True), len(axis.get("spatial_titles", ()))
     ):
-        group["items"].append(
-            dict(series_end=band["id"], text=text, visible=bool(curve[0][372] & 16))
-        )
+        item = dict(series_end=band["id"], text=text, visible=bool(curve[0][372] & 16))
+        if auto:
+            item["ink_series"] = lines[i - len(axis.get("spatial_titles", ()))]["id"]
+        group["items"].append(item)
         gid = f"axes_0.texts_{i}"
         remember(gid, "text", *target)
         remember(gid, "visible", span, 372, "label_visible")
@@ -5176,8 +5179,17 @@ def _read_layer(
             bands = [s for s in series if s.get("to_axis_floor")]
             if len(bands) == len(curves):
                 try:
+                    lines = [s for s in series if s["kind"] == "line" and s["axes"] == ax["id"]]
                     _band_end_labels(
-                        raw, spatial_leader, curves, curve_locations, bands, labels, ax, remember
+                        raw,
+                        spatial_leader,
+                        curves,
+                        curve_locations,
+                        bands,
+                        lines,
+                        labels,
+                        ax,
+                        remember,
                     )
                 except (OriginFormatError, UnicodeDecodeError):
                     if any(c[0][372] & 16 for c in curves):

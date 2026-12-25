@@ -387,6 +387,8 @@ def test_i_shape_native_copy_keeps_box_pens_independent_of_observation_inks(
         dict(gid="axes_0.lines_6", prop="markeredgecolor", value="#BC0291"),
         dict(gid="axes_0.lines_0", prop="linewidth", value=4),
         dict(gid="axes_0.lines_9", prop="linewidth", value=3),
+        # The spine has its own pen: it starts hidden (zero width) and can be turned on.
+        dict(gid="axes_0.lines_1", prop="linewidth", value=1.5),
     ]
     hot = _render(client, chart, edits, file=source)
     res = post_origin_copy(client, source, page, chart=chart, patches=edits, render=hot)
@@ -405,11 +407,12 @@ def test_i_shape_native_copy_keeps_box_pens_independent_of_observation_inks(
     styles = {s["id"]: s["style"] for s in cold["chart"]["model"]["series"]}
     assert styles["plot1"] == dict(color="#06BBBB", linewidth=4)
     assert styles["plot1_caps"]["linewidth"] == 3
+    assert styles["plot1_stem"]["linewidth"] == 1.5
     assert styles["plot2"]["color"] == "#F14040"
     assert styles["plot1_observations"]["markerfacecolor"] == "#0834FC"
     assert styles["plot1_observations"]["markeredgecolor"] == "#BC0291"
     for i in range(5):
-        for j, width in ((0, 4), (1, 4), (2, 3)):
+        for j, width in ((0, 4), (1, 1.5), (2, 3)):
             gid = f"axes_0.lines_{7 * i + j}"
             assert (
                 _values(_element(replay, gid))["linewidth"]
