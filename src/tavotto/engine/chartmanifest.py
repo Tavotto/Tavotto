@@ -1387,6 +1387,10 @@ def render_scaffold(
     if coordinate_space not in ("viewbox-user", "scene-viewport-pt"):
         raise ChartManifestError("chart_manifest_frame_invalid", "coordinate_space")
     runtime = load_render_modules()
+    # 早先的存档里，只藏 / 只改第一根柱时图例跟着它（chartlooks）
+    runtime.overrides.legendmodel.LegendEntries.follow_bar_group = staticmethod(
+        lambda: chartlooks.applies("bar_legend_group")
+    )
     canonical, dropped = runtime.patchspec.canonicalize_with_diagnostics(patches)
     if dropped:
         raise ChartManifestError("chart_manifest_patches_invalid", dropped[0]["reason"])
