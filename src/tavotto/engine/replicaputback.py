@@ -24,7 +24,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import atomicio, config, longpath, winchangetime, writejournal
-from .projectreplica import SKIP_DIRS, SKIP_FILES, Identity, Replica, _identity, _is_link
+from .projectreplica import (
+    SKIP_DIRS,
+    SKIP_FILES,
+    Identity,
+    Replica,
+    ReplicaUnavailable,
+    _identity,
+    _is_link,
+    check_owned,
+)
 
 LOG = logging.getLogger("tavotto.engine")
 BACKUP_DIRNAME = "script_backups"
@@ -252,6 +261,8 @@ def put_back(replica: Replica, *, completed: bool, allowed=None, final: bool = T
         return report
     native = bool(info.get("native"))
     try:
+        # 根被脚本换成链接时绝不放回：会把别处的文件写进项目，或把项目里的原件当成「脚本删了」
+        check_owned(replica)
         lands = {} if native else _lands(holder, replica.synced)
         dirs, files = _walk(root)
         todo = []
@@ -295,7 +306,7 @@ def put_back(replica: Replica, *, completed: bool, allowed=None, final: bool = T
                     holder / writejournal.RUN_FILE, json.dumps(info).encode("utf-8")
                 )
             (holder / PENDING_FILE).unlink(missing_ok=True)
-    except OSError as exc:
+    except (OSError, ReplicaUnavailable) as exc:
         LOG.warning("副本里的结果没有全部放回: %s", type(exc).__name__)
     return report
 
@@ -402,7 +413,12 @@ def recover(holder: Path) -> Report | None:
     if info is None or (holder / writejournal.SETTLED_FILE).exists():
         return None
     project = Path(info["project"])
-    root = next((p for p in holder.iterdir() if p.is_dir()), None)
+    with os.scandir(longpath.long(holder)) as it:
+        # 链接不认：跟过去会把别处的文件写进项目
+        root = next(
+            (holder / e.name for e in it if not _is_link(e) and e.is_dir(follow_symlinks=False)),
+            None,
+        )
     if root is None or not project.is_dir():
         return None
     completed, todo = False, None
@@ -420,10 +436,11 @@ def recover(holder: Path) -> Report | None:
         fresh = [rel for rel, ok in sorted(_lands(holder, ()).items()) if ok]
     todo = [*(todo or ()), *((rel, None) for rel in fresh if not (project / rel).exists())]
     report = Report()
+    present = _walk(root)[1]  # 不跟链接：只认真在副本里的
     target = _Target(project, info.get("allowed", ()))  # 没写明范围的一个也不放
     with _project_lock(project):
         for rel, base in todo:
-            if (root / rel).is_file() and not (root / rel).is_symlink():
+            if rel in present:
                 _place(target, root, rel, base, completed, report)
         target.backups.prune()
     return report

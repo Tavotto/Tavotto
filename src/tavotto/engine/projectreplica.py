@@ -91,9 +91,30 @@ def _is_env_dir(path: str) -> bool:
     return os.path.isfile(os.path.join(path, "pyvenv.cfg"))
 
 
+def _leads_elsewhere(st: os.stat_result) -> bool:
+    """链接，或 Windows 的目录联接（不算 symlink，但同样会把读写带到项目外）。
+
+    联接按重解析标记认：`is_junction` 3.12 才有。不能一见重解析点就算——OneDrive 里的普通文件也是。"""
+    return stat.S_ISLNK(st.st_mode) or getattr(st, "st_reparse_tag", 0) == _JUNCTION
+
+
+#: `stat.IO_REPARSE_TAG_MOUNT_POINT`，别的系统上没有这个常量
+_JUNCTION = 0xA0000003
+
+
 def _is_link(entry: os.DirEntry) -> bool:
-    # Windows 的目录联接不算 symlink，但同样会把读写带到项目外
-    return entry.is_symlink() or (hasattr(entry, "is_junction") and entry.is_junction())
+    return _leads_elsewhere(entry.stat(follow_symlinks=False))
+
+
+def check_owned(replica: Replica) -> None:
+    """动手删改之前：真是我们建的那一份，而且根和它的上一级没被脚本换成链接。"""
+    holder = replica.root.parent
+    if holder.parent != replica.home:
+        raise ValueError("Not a project replica")
+    for path in (holder, replica.root):
+        st = os.lstat(longpath.long(path))
+        if _leads_elsewhere(st) or not stat.S_ISDIR(st.st_mode):
+            raise ReplicaUnavailable(REASON_LINK)
 
 
 def scan(root: str, *, everything: bool = False) -> tuple[list[str], dict[str, Identity]]:
@@ -504,6 +525,8 @@ def _with_baseline(replica: Replica) -> Replica:
     写不成就全当变过，读原文件；但上一次运行留下的那份必须先删掉，删不掉就抛——拿旧登记去比会读错数据。"""
     path = replica.root.parent / figcapture.COPY_BASELINE_FILE
     path.unlink(missing_ok=True)
+    # 上次重跑没用掉的标记也不能留：下一次运行会一上来就不报存图的错
+    (path.parent / figcapture.COPY_RESTORED_FILE).unlink(missing_ok=True)
     try:
         path.write_text(
             json.dumps({rel: pair[0][:2] for rel, pair in replica.synced.items()}), encoding="utf-8"
@@ -511,6 +534,17 @@ def _with_baseline(replica: Replica) -> Replica:
     except OSError:
         pass
     return replica
+
+
+def restore(replica: Replica) -> Replica:
+    """把用过的副本就地恢复成此刻原项目的样子，供同一个运行进程重跑一次。恢复不成就抛，那份副本不能再用。"""
+    check_owned(replica)
+    src, root = replica.project, replica.root
+    source = _look(src)
+    synced = _sync(src, root, source, replica.synced)
+    fresh = _with_baseline(replace(replica, synced=synced, dirs=frozenset(source[0])))
+    (root.parent / figcapture.COPY_RESTORED_FILE).touch()
+    return fresh
 
 
 def create(project: str | os.PathLike, *, recover=None) -> Replica:
@@ -524,6 +558,7 @@ def create(project: str | os.PathLike, *, recover=None) -> Replica:
     old = _take_idle(src, base)
     if old is not None:
         try:
+            check_owned(old)
             synced = _sync(src, old.root, source, old.synced)
             return _with_baseline(replace(old, synced=synced, dirs=frozenset(source[0])))
         except (ReplicaUnavailable, OSError) as exc:
