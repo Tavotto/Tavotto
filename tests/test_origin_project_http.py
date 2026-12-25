@@ -68,12 +68,8 @@ def test_origin_layer_drag_and_resize_keep_free_objects_in_page_coordinates(proj
                 client, file, panel, chart=panel["chart"], patches=overrides, render=hot
             )
 
-        preview = save([patch])
-        assert preview.status_code == 409 and preview.get_json()["code"] == "origin_copy_viewport"
-        (target,) = preview.get_json()["params"]["patches"]
-        assert target["gid"] == "axes_0" and target["prop"] == "position"
-        assert target["value"][0] == pytest.approx(left / page_width)
-        response = save([target])
+        # A move off the page grid by less than one unit is written rounded, without asking.
+        response = save([patch])
         assert response.status_code == 201, response.get_json()
         receipt = response.get_json()
         copy = read_origin_copy(receipt)

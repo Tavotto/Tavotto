@@ -17,7 +17,8 @@ def test_a_new_legend_fill_is_painted_below_the_keys(project):
     assert response.status_code == 201, response.get_json()
     file, opened = response.get_json()["id"], response.get_json()["imported_chart"]
     patches = opened["overrides"] + [
-        {"gid": "axes_0.legend", "prop": "facecolor", "value": "#e6195a"}
+        {"gid": "axes_0.legend", "prop": "frameon", "value": True},
+        {"gid": "axes_0.legend", "prop": "facecolor", "value": "#e6195a"},
     ]
     svg = ET.fromstring(_render(client, opened["chart"], patches, file=file)["svg"])
     legend = next(el for el in svg.iter() if el.get("id") == "axes_0.legend")
@@ -35,6 +36,7 @@ def test_an_exported_panel_with_the_former_fill_order_opens_again(project, monke
     file, opened = response.get_json()["id"], response.get_json()["imported_chart"]
     chart = opened["chart"]
     patches = opened["overrides"] + [
+        {"gid": "axes_0.legend", "prop": "frameon", "value": True},
         {"gid": "axes_0.legend", "prop": "facecolor", "value": "#e6195a"},
         {"gid": "axes_0.legend", "prop": "edgecolor", "value": "#000000"},
         {"gid": "axes_0.legend", "prop": "frame_linewidth", "value": 1},

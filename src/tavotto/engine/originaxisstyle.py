@@ -3,7 +3,7 @@
 import math
 import re
 import struct
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 
 from . import opju, originreference, origintext
@@ -13,6 +13,18 @@ from .patchspec import make_patch
 # have separate decoders. Preserve the entire suffix at the first unknown type.
 _FIELDS = {"minor_length": 28, "major": 173, "minor": 174}
 _SCALARS = frozenset((28, 120, 152, 158, 165, 171, 172, 173, 174))
+# The option word of one edge. Its _LINE_SHOWN bit is the dialog's Line > Show:
+# clear while the line is hidden and the tick marks stay. An absent word shows
+# the line. The word is stored ahead of field 120 although its bit is higher,
+# and a record with a tick display block keeps it inside that block.
+_LINE = 175
+_LINE_SHOWN = 0x400000
+
+
+def _stored_order(bit):
+    return 119.5 if bit == _LINE else bit
+
+
 AUTO = 65535
 INHERITED_INK = b"\xf7\xff\xff\xff"
 
@@ -577,6 +589,52 @@ class Edge:
             return INHERITED_INK
         return opju.varint(self.scalars[bit][start:end], 0)[0].to_bytes(4, "little")
 
+    def _line_word(self):
+        """Return (field, start, end, word) for the stored option word."""
+        if 91 not in self.scalars:
+            packet = self.scalars.get(_LINE)
+            if packet is None:
+                return None
+            return _LINE, 0, len(packet), opju.varint(packet, 0)[0]
+        packet = self.scalars[91]
+        count, pos = opju.varint(packet, 0)
+        for _ in range(count):
+            length, text = opju.varint(packet, pos + 9)
+            pos = text + length
+        word, end = opju.varint(packet, pos)
+        return 91, pos, end, word
+
+    @property
+    def line_editable(self):
+        """Whether the option word's place in this record is established."""
+        if self.independent_scale is not None:
+            return False
+        if 91 in self.scalars:
+            return (
+                not self.compact
+                and self.first_opaque > _LINE
+                and _LINE in opju.property_bits(self.membership)
+            )
+        return _LINE in self.scalars or self.first_opaque > _LINE
+
+    @property
+    def line_unknown(self):
+        """An option word is saved, at a place this layout does not establish.
+
+        An axis with its own scale is left out: no sample establishes where the
+        word sits there, and it is nearly always a plain shown line.
+        """
+        return (
+            self.independent_scale is None
+            and not self.line_editable
+            and _LINE in opju.property_bits(self.membership)
+        )
+
+    @property
+    def line_hidden(self):
+        word = self._line_word() if self.line_editable else None
+        return word is not None and not word[3] & _LINE_SHOWN
+
     def formatted_pen(self, level):
         return (91 in self.scalars or 114 in self.scalars) and _FIELDS[level] in self.scalars
 
@@ -686,6 +744,7 @@ class Edge:
                 "named_labels",
                 "tick_inks",
                 "panel_fill",
+                "line",
             ):
                 continue
             if prop == "minor_count" and self.independent_scale is not None:
@@ -702,9 +761,22 @@ class Edge:
                 )
             mask[bit // 8] |= 1 << (bit % 8)
             scalars[bit] = varbytes(value)
+        if "line" in updates and updates["line"] == self.line_hidden:
+            if not self.line_editable:
+                raise opju.OriginFormatError("Unresolved native axis line visibility")
+            # After the other block edits, which use offsets saved ahead of it.
+            if stored := replace(self, scalars=scalars)._line_word():
+                key, start, end, word = stored
+                word = word | _LINE_SHOWN if updates["line"] else word & ~_LINE_SHOWN
+                scalars[key] = scalars[key][:start] + varbytes(word) + scalars[key][end:]
+            else:
+                mask = mask.ljust(_LINE // 8 + 1, b"\0")
+                mask[_LINE // 8] |= 1 << (_LINE % 8)
+                scalars[_LINE] = varbytes(0)
         membership = bytes([len(mask)]) + mask
         packet = self.version + bytes([len(membership)]) + membership
-        packet += b"".join(raw for _, raw in sorted(scalars.items())) + suffix
+        ordered = sorted(scalars.items(), key=lambda item: _stored_order(item[0]))
+        packet += b"".join(raw for _, raw in ordered) + suffix
         return varbytes(len(packet)) + packet
 
 
@@ -819,7 +891,6 @@ class Cartesian:
 
     def exchange_axes(self):
         """Address native X/Y records by their displayed dimension on an exchanged layer."""
-        from dataclasses import replace
 
         def other(dim):
             return "y" if dim == "x" else "x"
@@ -1143,8 +1214,8 @@ def _compact_edge(version, mask, bits, values, start, end):
     display group. Retain any later properties as an opaque suffix.
     """
     opaque = next((bit for bit in bits if bit > 176), max(176, len(mask) * 8))
-    bits = [bit for bit in bits if bit < opaque]
-    controls = set(bits) - {*_FIELDS.values(), 171, 172}
+    bits = sorted((bit for bit in bits if bit < opaque), key=_stored_order)
+    controls = set(bits) - {*_FIELDS.values(), 171, 172, _LINE}
     if version in (b"\x0a\x04", b"\x0b\x04"):
         if controls not in ({120}, {91, 120, 176}):
             return None
@@ -1166,7 +1237,7 @@ def _compact_edge(version, mask, bits, values, start, end):
         if bit in controls:
             if value:
                 return None
-        elif value > (0xFFFFFFFF if bit in (171, 172) else AUTO):
+        elif value > (0xFFFFFFFF if bit in (171, 172, _LINE) else AUTO):
             return None
         scalars[bit] = bytes(values[first:pos])
     if (pos < len(values)) != (opaque < len(mask) * 8):
@@ -1289,6 +1360,8 @@ def _properties(body, linestyles):
             display_stop = 0
             label_row = None
             named = ()
+            if scale is None and 91 not in bits:
+                bits = sorted(bits, key=_stored_order)
             for bit in bits:
                 if bit < display_stop:
                     continue
@@ -1317,7 +1390,10 @@ def _properties(body, linestyles):
                         scalars[bit] = bytes(values[pos:end_text])
                         pos = end_text
                         continue
-                if bit not in _SCALARS:
+                if bit == _LINE and scale is None:
+                    if 91 in scalars:
+                        continue
+                elif bit not in _SCALARS:
                     opaque = bit
                     break
                 first = pos

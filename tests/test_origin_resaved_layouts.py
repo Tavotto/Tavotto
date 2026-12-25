@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from support.origin_http import import_origin_page, post_origin_copy, read_origin_copy
 from tavotto.engine import (
     opju,
     originaxisstyle,
@@ -18,6 +19,7 @@ from tavotto.engine import (
     originspatialtitles,
 )
 from test_chart_native_api import project as _native_project
+from test_origin_curves_http import _render
 
 FIXTURES = Path(__file__).parent / "fixtures/origin/originlab"
 project = _native_project
@@ -275,3 +277,44 @@ def test_a_resaved_axis_stroke_keeps_write_back(project, monkeypatch):
     assert response.status_code == 201, response.get_json()
     assert any(strokes)
     assert "origin_source" in response.get_json()["imported_chart"]
+
+
+@pytest.mark.parametrize("resaved", [False, True])
+def test_a_hidden_axis_stroke_survives_save_and_reimport(project, monkeypatch, resaved):
+    # A stroke record holds an empty line style for a hidden line, in the
+    # original layout and in the one Origin 2027 writes.
+    client, _ = project
+    if resaved:
+        read_properties = originaxisstyle._properties
+        monkeypatch.setattr(
+            originaxisstyle,
+            "_properties",
+            lambda body, linestyles: read_properties(
+                bytes(body).replace(b"\x0a\x04", b"\x0d\x04"), linestyles
+            ),
+        )
+    raw = (FIXTURES / "PosNegBar.opju").read_bytes()
+    file, page = import_origin_page(client, "a.opju&page=Graph1", raw)
+
+    def shown(page):
+        values = {p["prop"]: p["value"] for p in page["overrides"] if p["gid"] == "axes_0"}
+        return [values.get(f"spine_{side}", True) for side in ("left", "bottom")]
+
+    assert shown(page) == [True, False]
+    for wanted in ([False, False], [True, True]):
+        patches = [
+            *page["overrides"],
+            *(
+                dict(gid="axes_0", prop=f"spine_{side}", value=value)
+                for side, value in zip(("left", "bottom"), wanted, strict=True)
+            ),
+        ]
+        hot = _render(client, page["chart"], patches, file=file)
+        response = post_origin_copy(
+            client, file, page, chart=page["chart"], patches=patches, render=hot
+        )
+        assert response.status_code == 201, response.get_json()
+        file, page = import_origin_page(
+            client, "saved.opju&page=Graph1", read_origin_copy(response.get_json())
+        )
+        assert shown(page) == wanted

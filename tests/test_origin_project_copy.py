@@ -408,11 +408,12 @@ def test_scaled_native_pens_preview_together_and_survive_a_second_save(
     assert (style["linewidth"], style["markersize"]) == (2.25104, 10.01264)
     legend = "axes_0.legend"
     assert dict(gid=legend, prop="fontsize", value=19.36) in panel["patches"]
-    assert dict(gid=legend, prop="edgecolor", value="none") in panel["patches"]
+    assert dict(gid=legend, prop="frameon", value=False) in panel["patches"]
     panel["patches"].extend(
         [
             dict(gid=gid, prop="mark_color", value="#A92345"),
             dict(gid=legend, prop="fontsize", value=17.15),
+            dict(gid=legend, prop="frameon", value=True),
             dict(gid=legend, prop="edgecolor", value="#316EAA"),
             dict(gid=legend, prop="frame_linewidth", value=1.2),
             dict(gid=legend, prop="loc_frac", value=[0.25, 0.43]),
@@ -1491,6 +1492,8 @@ def test_connected_column_legend_recovers_native_keys_and_keeps_a_caption_edit(
     panel["patches"].extend(
         [
             dict(gid=gid, prop="fontsize", value=20.5),
+            dict(gid=gid, prop="frameon", value=True),
+            dict(gid=gid, prop="facecolor", value="none"),
             dict(gid=gid, prop="edgecolor", value="#176073"),
             dict(gid=gid, prop="frame_linewidth", value=1),
         ]

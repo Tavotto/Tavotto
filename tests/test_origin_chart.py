@@ -1545,7 +1545,7 @@ def test_scatter_legend_reads_attached_text_and_frame_from_their_owners(
     assert legend["label_metrics"] == "typographic"
     props = {p["prop"]: p["value"] for p in edits if p["gid"] == owner}
     assert (props["frameon"], props["facecolor"], props["fontsize"]) == (True, "#116655", 22.5)
-    assert fields[owner, "facecolor"][2] == fields[owner, "edgecolor"][2] == "legend_paint"
+    assert fields[owner, "facecolor"][2] == fields[owner, "edgecolor"][2] == "legend_frame"
     assert fields[owner, "fontsize"][2] == "legend_half_size"
 
 
