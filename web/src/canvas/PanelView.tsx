@@ -1512,29 +1512,62 @@ function useElapsed(on: boolean, ms: number): boolean {
  * 而不是换行挤成竖排或伸出面板。判据 = 整枚角标自然宽度（最近一次完整渲染时量的）> 面板屏幕宽度（世界层宽度 × zoom）。
  * 高度不变（两种形态都是同一行）。
  */
-function useCompactBadge(shown: BadgeInfo | null, zoom: number) {
+function useCompactBadge(
+  shown: BadgeInfo | null,
+  zoom: number,
+  panelW: number,
+  mounted: boolean,
+  locale: string,
+) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const chipRef = useRef<HTMLSpanElement>(null)
   const [compact, setCompact] = useState(false)
+  // 宿主在 obj.w 不变时也可能独立改宽（如从 display:none 隐藏标签页切回可见），由轻量 ResizeObserver 唤醒重测
+  const [hostResizeTick, setHostResizeTick] = useState(0)
   const natural = useRef<{ key: string; w: number } | null>(null)
-  const key = shown ? `${shown.tone}|${shown.text}|${shown.redraw ? 1 : 0}|${shown.rerun ? 1 : 0}|${shown.hint ? 1 : 0}` : ''
+  const lastHostW = useRef<number | null>(null)
+  const active = mounted && !!shown
+  const key = shown
+    ? `${shown.tone}|${shown.text}|${shown.redraw ? 1 : 0}|${shown.rerun ? 1 : 0}|${shown.stop ? 1 : 0}|${shown.resume ? 1 : 0}|${shown.hint ? 1 : 0}|${locale}`
+    : ''
+  // 未挂载角标时（绝大多数面板）屏蔽 zoom / panelW 依赖变化，避免无意义的 layoutEffect 调度
+  const activeZoom = active ? zoom : 0
+  const activePanelW = active ? panelW : 0
+
   useLayoutEffect(() => {
     const chip = chipRef.current
     const wrap = wrapRef.current
-    if (!chip || !wrap || !shown) return
-    if (natural.current?.key !== key) {
-      // 内容变了：先展开量一次自然宽度（下一轮再判）
+    if (!active || !chip || !wrap) return
+    if (natural.current?.key !== key || natural.current.w <= 0) {
+      // 内容变了（或上次在隐藏容器里量到 0）：先展开量一次自然宽度（下一轮再判）
       if (compact) return setCompact(false)
       natural.current = { key, w: chip.scrollWidth }
     }
     const host = wrap.offsetParent as HTMLElement | null
+    const hostW = host ? host.clientWidth : 0
+    lastHostW.current = hostW
     // 量不到（尚未布局 / 无布局的环境）：不收，照常显示整枚
-    if (!host || host.clientWidth <= 0 || natural.current.w <= 0) return compact ? setCompact(false) : undefined
+    if (!host || hostW <= 0 || natural.current.w <= 0) return compact ? setCompact(false) : undefined
     // 外层 `p-1` 左右各 4 px
-    const avail = host.clientWidth * zoom - 8
+    const avail = hostW * activeZoom - 8
     const next = natural.current.w > avail + 0.5
     if (next !== compact) setCompact(next)
-  })
+  }, [active, key, compact, activeZoom, activePanelW, hostResizeTick])
+
+  useEffect(() => {
+    if (!active || typeof ResizeObserver === 'undefined') return
+    // 取 parentElement（就是角标的定位宿主）而不是 offsetParent：隐藏标签页（display:none）里后者为 null，
+    // 角标在那时挂上就装不上观察者，切回可见后没人叫它重测
+    const host = wrapRef.current?.parentElement
+    if (!host) return
+    const ro = new ResizeObserver(() => {
+      const w = host.clientWidth
+      if (w !== lastHostW.current) setHostResizeTick((n) => n + 1)
+    })
+    ro.observe(host)
+    return () => ro.disconnect()
+  }, [active])
+
   return { wrapRef, chipRef, compact }
 }
 
@@ -1708,7 +1741,7 @@ function RenderStatusBadge({ obj, owner, runtimeState, tunePreview = false, appr
   }, [info])
   const { mounted, state } = usePresence(!!info, DURATION.exit)
   const shown = info ?? last.current
-  const { wrapRef, chipRef, compact } = useCompactBadge(shown, zoom)
+  const { wrapRef, chipRef, compact } = useCompactBadge(shown, zoom, obj.w, mounted, locale)
 
   const live = (
     <span data-panel-render-live aria-live="polite" className="sr-only">
