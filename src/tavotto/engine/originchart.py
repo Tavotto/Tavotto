@@ -328,7 +328,8 @@ def _title_offsets(
             and header[113] & ~0x41 != (40 if right else 8)
             and not (ordinal and header[113] == 41)
         )
-        or (bottom and any(header[11:17]))
+        # 15、16 两个字节不是偏移量（左侧标题带着它们照样按计数摆），下方标题不因它们放弃。
+        or (bottom and any(header[11:15]))
         or style[102:103] != b"\x80"
     ):
         return None

@@ -86,3 +86,11 @@ def test_the_vertical_title_follows_the_saved_attachment_despite_extra_flag_bits
         raw, dict(tavotto="t", matplotlib="m", numpy="n"), page="Graph1"
     )
     assert "left_ylabel_layout" in chart["model"]["axes"][0]
+
+
+def test_the_horizontal_title_takes_its_saved_offset():
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/VarHist.opju").read_bytes()
+    _, chart, _, _ = originchart.import_page(
+        raw, dict(tavotto="t", matplotlib="m", numpy="n"), page="Graph1"
+    )
+    assert all(chart["model"]["axes"][0]["xlabel_tick_clearance"]["offset_pt"])
