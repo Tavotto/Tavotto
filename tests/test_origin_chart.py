@@ -19,6 +19,7 @@ from tavotto.engine import (
     chartstacks,
     opju,
     originaxisstyle,
+    originbox,
     originboxstorage,
     origincategories,
     originchart,
@@ -2258,6 +2259,21 @@ def test_implicit_x_title_in_a_mixed_layer_keeps_its_first_plots_row_source():
     assert not {"unresolved_caption", "caption_defaults"}.intersection(notes)
 
 
+def test_both_top_titles_of_the_mirrored_bar_layers_are_shown():
+    # Origin 2027 draws both. The mirrored layer's title differs only by a
+    # header bit that does not hide it.
+    raw = (FIXTURES / "originlab/BeAfBar.opju").read_bytes()
+    _, chart, overrides, _ = originchart.import_page(raw, ENGINE)
+    titles = {
+        f"fig.texts_{i}": text["text"]
+        for i, text in enumerate(chart["model"]["texts"])
+        if text["id"].endswith("axis_title_x_top")
+    }
+    assert sorted(titles.values()) == ["Post-module Score", "Pre-module Score"]
+    hidden = {p["gid"] for p in overrides if p["prop"] == "visible" and p["value"] is False}
+    assert not hidden & set(titles)
+
+
 @pytest.mark.parametrize(
     ("name", "page", "columns"),
     [
@@ -4023,7 +4039,7 @@ def test_box_mean_uses_the_native_result_until_its_worksheet_is_edited():
 
     from matplotlib.figure import Figure
 
-    from tavotto.engine import chartmeanmarkers, originbox
+    from tavotto.engine import chartmeanmarkers
 
     raw = (FIXTURES / "penguins_box.opju").read_bytes()
     ((_, _, (start,), stop),), _, _ = opju.read_graphs(raw)
@@ -5274,7 +5290,7 @@ def test_worksheet_report_projects_only_its_graph_and_binds_widths_to_samples():
     assert table["labels"] == ["Ground beef", "Ham", "Bacon", "Sirloin", "Round Steak"]
     columns = model["dataset"]["columns"]
     bodies = [s for s in model["series"] if s.get("quartile_box", {}).get("part") == "body"]
-    assert len(bodies) == 5 and len(model["series"]) == 35
+    assert len(bodies) == 5 and len(model["series"]) == 45
     assert table["columns"] == [series["y"] for series in bodies]
     widths = []
     for series, count in zip(bodies, [264, 124, 415, 283, 408], strict=True):
@@ -5419,6 +5435,35 @@ def test_marginal_box_guides_match_the_original_project_preview():
     assert altered != raw
     with pytest.raises(opju.OriginFormatError, match="expression"):
         originchart.import_page(altered, ENGINE)
+
+
+def test_marginal_box_labels_are_backed_and_the_guides_lie_behind_the_data():
+    from xml.etree import ElementTree as ET
+
+    raw = (FIXTURES / "originlab/BoxHist.opju").read_bytes()
+    scaffold, chart, patches, _ = originchart.import_page(raw, ENGINE)
+    paint = [node.get("id") for node in ET.fromstring(scaffold)]
+    guides = [s["id"] for s in chart["model"]["series"] if "percentile_guide" in s]
+    data = [paint.index(sid) for sid in ("plot1", "plot1_median", "histogram")]
+    assert max(paint.index(sid) for sid in guides) < min(data)
+    texts = chart["model"]["texts"]
+    boxed = {
+        f"fig.texts_{i}" for i, t in enumerate(texts) if t["id"].startswith("plot1_percentile_")
+    }
+    assert len(boxed) == 4
+    for prop, value in (("bbox_visible", True), ("bbox_pad", 0)):
+        assert {p["gid"] for p in patches if p["prop"] == prop} == boxed
+        assert {p["value"] for p in patches if p["prop"] == prop} == {value}
+    for item in texts:
+        anchor = item.get("data_anchor", {})
+        if item["id"].startswith("plot1_percentile_"):
+            assert anchor["decimal_places"] == 2
+
+
+def test_a_box_layer_showing_means_that_are_not_drawn_opens_with_a_notice():
+    raw = (FIXTURES / "originlab/Schoeller.opju").read_bytes()
+    _, chart, _, omissions = originchart.import_page(raw, ENGINE, page="Graph3")
+    assert chart["model"]["series"] and omissions.count("drawing_overlay") == 1
 
 
 def test_named_ticks_leave_regular_grid_subdivisions_and_coincident_coordinates_intact():

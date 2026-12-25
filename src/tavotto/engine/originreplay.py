@@ -102,6 +102,12 @@ class ReadOptions(_Standalone):
     archived_scatter_defaults: bool = False
     native_column_bodies: bool = True
     native_far_axes: bool = True
+    # Each of these changed what an archived page looks like; see drawing_options.
+    native_opposite_lines: bool = True
+    native_density_fill: bool = True
+    native_box_labels: bool = True
+    native_report_outliers: bool = True
+    native_shaded_symbols: bool = True
     # None for a fresh import. A replay names the axes its archived chart split
     # into two tick groups, and adds no refusal: that chart opened already.
     saved_split_ticks: frozenset[str] | None = None
@@ -154,6 +160,36 @@ def column_controls(saved, sid, layer):
     if saved is None:
         return True, True
     return layer_control(saved, sid, layer) or (False, False)
+
+
+def _archived_features(model):
+    series = model["series"]
+    return dict(
+        native_opposite_lines=any("mirrored_axis_pens" in ax for ax in model["axes"]),
+        native_density_fill=any(
+            "region" in s and s.get("style", {}).get("facecolor") != "none" for s in series
+        ),
+        native_box_labels=any(
+            "plot1_percentile_" in t["id"] and "decimal_places" in t.get("data_anchor", {})
+            for t in model.get("texts", ())
+        ),
+        native_report_outliers=any(
+            s.get("quartile_box", {}).get("part") in ("inner_outliers", "extreme_outliers")
+            for s in series
+        ),
+        native_shaded_symbols=any("marker_shading" in s.get("style", {}) for s in series),
+    )
+
+
+def drawing_options(displayed, today):
+    """Read an archived chart the way it was drawn.
+
+    A drawing change is left out only when the archive lacks it and today's
+    reading of the same page (``None`` if it no longer opens) would add it.
+    """
+    old = _archived_features(displayed)
+    new = _archived_features(today) if today else dict.fromkeys(old, True)
+    return {k: old[k] or not new[k] for k in old}
 
 
 def annotation_options(model):

@@ -2076,7 +2076,9 @@ def test_before_after_bars_keep_scores_names_and_native_group_style(project):
             xs, ys = numbers[::2], numbers[1::2]
             assert [min(xs), min(ys), max(xs), max(ys)] == pytest.approx(expected, abs=0.12)
         captions = [t.text for t in root.iter(NS + "text")]
-        assert len(captions) == 81
+        assert len(captions) == 82
+        # Origin 画了左右两个轴标题
+        assert captions.count("Pre-module Score") == 1
         assert captions.count("Amy-L" if changed else "Amy") == 2
         assert element("fig.texts_1", "text").text == ("13.5" if changed else "12")
         assert element("fig.texts_22", "text").text == ("19" if changed else "15")

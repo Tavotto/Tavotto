@@ -1981,6 +1981,7 @@ def _read_layer(
                 raise OriginFormatError("Unresolved XYZ plot scale ownership")
             volume_stack = "comment" if layer[254] & 64 else "all"
     secondary_z = {} if grouped_xyz and not volume_stack else None
+    undrawn = []
     if spatial:
         if plot is None or (plot_type not in (203, 204, 207) and not xyz_columns) or exchange_axes:
             raise OriginFormatError("Unsupported Origin 3D plot family")
@@ -1993,6 +1994,7 @@ def _read_layer(
             native_view=reader.native_spatial_view,
             native_spatial_ticks=reader.native_spatial_ticks,
             native_floor_axes=reader.native_floor_axes,
+            undrawn=undrawn,
             titles=spatial_titles if reader.native_spatial_titles else None,
             tick_styles=spatial_tick_styles,
             tick_marks=spatial_tick_marks,
@@ -2037,6 +2039,15 @@ def _read_layer(
         )
     elif not exchange_axes and plot_type == 206:
         vertical_box, box_kind = originbox.check_layer(raw, headers, stop, spans=box_spans)
+    # Bit 4 of this toggle byte shows the mean. Beside other bits it draws marks
+    # that are not read yet; an I-shape box ignores the bit and notched boxes draw theirs.
+    settings = horizontal_settings if exchange_axes else vertical_box
+    means_missing = (
+        settings is not None
+        and box_kind not in ("i_shape", "notched")
+        and settings[352] & 4
+        and settings[352] != 4
+    )
     marginal_histogram = box_kind == "marginal_histogram"
     horizontal_quartiles = box_kind == "horizontal_quartiles"
     distribution_box = box_kind in ("box", "density")
@@ -2149,6 +2160,9 @@ def _read_layer(
     series = []
     patches = []
     diagnostics = ["axis_format"] if ternary or spatial else []
+    # Local decorations that are left out open the page with a notice.
+    if means_missing or undrawn:
+        diagnostics.append("drawing_overlay")
 
     # Exchanged axes can attach each primary edge to the perpendicular data minimum.
     anchored = {}
@@ -2271,7 +2285,8 @@ def _read_layer(
                 incomplete_drawings |= drawing[-1]
         drawings = available
         if incomplete_drawings:
-            diagnostics.append("drawing_overlay")
+            if "drawing_overlay" not in diagnostics:
+                diagnostics.append("drawing_overlay")
     default_titles = matrix_cells or empty_cartesian
     if matrix_image and matrix is not None:
         if matrix[1].pop("automatic_titles", False):
@@ -3160,7 +3175,11 @@ def _read_layer(
             pen = opju.sparse(record, 0, 76)
             prop = "spine_" + side
             remember("axes_0", prop, (begin, end), 38, "axis_edge_visible")
-            if mirror_pens and not pen[38]:
+            mirrored_line = (
+                reader.native_opposite_lines
+                and layer[(15 if side in ("bottom", "top") else 58) + 30] & 64
+            )
+            if (mirror_pens or mirrored_line) and not pen[38]:
                 opposite = {3: 5, 5: 3, 9: 11, 11: 9}[index]
                 mirror = originmarks.read_frame(raw, axis_frames[opposite])
                 if mirror[38]:
@@ -4004,10 +4023,7 @@ def _read_layer(
                     elif (
                         # Without a layer frame the mirrored axis is the only
                         # thing that draws the opposite edge.
-                        (
-                            mirror_pens
-                            or (edge == "far" and layer[off + 30] & 64 and not layer[138] & 8)
-                        )
+                        (mirror_pens or reader.native_opposite_lines and layer[off + 30] & 64)
                         and not enabled
                         and (show_near if edge == "far" else show_far)
                     ):
@@ -4342,11 +4358,11 @@ def _read_layer(
             read_colorbar,
             bind_color_scale,
             remember,
+            notes=diagnostics,
         )
         row_labels.extend(
             originnetwork.captions(names, x, y, fontsize, len(data[names]), radius, plot[0])
         )
-        diagnostics.append("symbol_appearance")
 
     if matrix is not None:
         values, spec, table, colorbar = matrix
@@ -4569,6 +4585,8 @@ def _read_layer(
             remember,
             layout if fields is not None else None,
             check_bins=originbox.bin_check(raw, headers, stop),
+            styled_labels=reader.native_box_labels,
+            notes=diagnostics,
         )
         if cartesian is None:
             raise OriginFormatError("Unresolved marginal reference-line layer")
@@ -4577,7 +4595,9 @@ def _read_layer(
         for index, (rank, guide) in sample_guides.items():
             name = f"RLY{index}"
             sid = f"reference_{index}"
-            add(sid, "line", sample, sample, guide.style, percentile_guide=rank)
+            # Origin paints these guides behind the box and the bars.
+            behind = dict(behind="plot1") if reader.native_box_labels else {}
+            add(sid, "line", sample, sample, guide.style, percentile_guide=rank, **behind)
             percentile_notes[name] = dict(
                 axes=ax["id"], sample=sample, percentile=rank, y=0, axis_fraction=True
             )
@@ -4597,6 +4617,8 @@ def _read_layer(
             remember,
             layout if fields is not None else None,
             density=box_kind == "density",
+            notes=diagnostics,
+            fill=reader.native_density_fill,
         )
         ax.setdefault("tick_columns", {})["y"] = dict(
             ordinal_count=len(curves), include_min=False, unlabelled_step=1.0
@@ -4707,6 +4729,7 @@ def _read_layer(
             add,
             remember,
             layout if fields is not None else None,
+            report_outliers=reader.native_report_outliers,
         )
         if table:
             ax["tick_label_table"] = dict(
@@ -5071,6 +5094,7 @@ def _read_layer(
                 remember,
                 camera["camera"],
                 ordinates=owners if spatial_ordinate else None,
+                shaded=reader.native_shaded_symbols,
             )
         if spatial_ordinate:
             if spatial_ordinate.get("depth_labels") is False:
@@ -7590,10 +7614,7 @@ def _read_layer(
             # A Button Up object has a caption and position but no printed
             # label, even with an empty script. The trigger is independent of
             # the ordinary hide bit. Preserve it when editing the figure.
-            # Exchanged far-axis titles have a separate suppression flag.
-            suppressed = origintext.is_button(note_header) or (
-                far_title and horizontal_bars and note_header[57] & 16
-            )
+            suppressed = origintext.is_button(note_header)
             if not suppressed:
                 remember("text:" + sid, "visible", header_span, 40, "object_visible")
             if suppressed or note_header[40] & 16:
@@ -7761,6 +7782,13 @@ def _read_layer(
         for (_, _, key, first, last), span in zip(curves, curve_locations, strict=True):
             if key in samples and first == 0 and last in (0, records[key].used):
                 layout.setdefault("sample_ranges", {}).setdefault(key, []).append((span, last))
+
+    if (
+        reader.native_report_outliers
+        and originbox.outliers_missing(series, data)
+        and "drawing_overlay" not in diagnostics
+    ):
+        diagnostics.append("drawing_overlay")
 
     if mean_samples:
         ax["mean_markers"] = dict(samples=mean_samples, **mean_style)
