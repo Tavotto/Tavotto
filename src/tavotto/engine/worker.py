@@ -986,8 +986,10 @@ def _defer_save(fig, fname, args, kwargs) -> bool:
         return False
     target = os.path.abspath(os.fsdecode(fname))
     ext = str(kwargs.get("format") or os.path.splitext(target)[1].lstrip(".")).lower()
-    if ext not in _DEFERRABLE or not os.path.isdir(os.path.dirname(target)):
+    if ext not in _DEFERRABLE or not _writable(target):
         return False
+    if not _draws(fig, kwargs):
+        return False  # 画不出来：当场存一遍，让脚本自己收到那个错
     params = dict(dict.items(matplotlib.rcParams))
 
     def render() -> None:
@@ -998,7 +1000,40 @@ def _defer_save(fig, fname, args, kwargs) -> bool:
             dict.update(matplotlib.rcParams, params)
             _REAL_SAVEFIG(restored, target, **kwargs)
 
-    return _PKG.deferredsave.defer(render)
+    return _PKG.deferredsave.defer(render, target, held["blob"])
+
+
+def _writable(target: str) -> bool:
+    folder = os.path.dirname(target)
+    if not os.path.isdir(folder) or not os.access(folder, os.W_OK):
+        return False
+    if not os.path.lexists(target):
+        return True
+    return os.path.isfile(target) and os.access(target, os.W_OK)
+
+
+#: 超过它就不敢说一定存得成（matplotlib 与各图片格式自己的上限都在它之上）
+_MAX_DEFERRED_PIXELS = 1 << 15
+
+
+def _draws(fig, kwargs) -> bool:
+    """不出像素地画一遍，看这张图画不画得出来（数学式写错、自定义刻度或图元抛错，只有画了才知道）。实测约为真存一次的一成。"""
+    dirty = getattr(fig, figcapture.DIRTY_SINCE_SAVE, None)
+    try:
+        with _PKG.pathgeom.keep_layout(fig, _PKG.axestraversal.ordered_axes(fig)[0]):
+            fig.draw_without_rendering()
+            size = fig.get_size_inches()
+            if kwargs.get("bbox_inches") == "tight" or matplotlib.rcParams["savefig.bbox"]:
+                box = fig.get_tightbbox()
+                size = (box.width + 2, box.height + 2)
+        dpi = kwargs.get("dpi") or matplotlib.rcParams["savefig.dpi"]
+        dpi = fig.dpi if dpi == "figure" else float(dpi)
+        return all(0 < side * dpi < _MAX_DEFERRED_PIXELS for side in size)
+    except Exception:  # noqa: BLE001 —— 交给当场存，那里照原样抛给脚本
+        return False
+    finally:
+        if dirty is False:
+            setattr(fig, figcapture.DIRTY_SINCE_SAVE, False)
 
 
 _LXML_MENTIONS: dict[str, bool] = {}
@@ -1055,7 +1090,8 @@ def _save_for_real(fig, fname, args, kwargs):
     dirty = getattr(fig, figcapture.DIRTY_SINCE_SAVE, None)
     try:
         with _PKG.pathgeom.keep_layout(fig, _PKG.axestraversal.ordered_axes(fig)[0]):
-            return _REAL_SAVEFIG(fig, fname, *args, **kwargs)
+            with _PKG.deferredsave.saving():
+                return _REAL_SAVEFIG(fig, fname, *args, **kwargs)
     finally:
         if dirty is False:
             setattr(fig, figcapture.DIRTY_SINCE_SAVE, False)

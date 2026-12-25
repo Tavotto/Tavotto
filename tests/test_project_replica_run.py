@@ -497,3 +497,73 @@ def test_saving_for_real_does_not_move_an_inset(project, tmp_path):
         assert w.ensure_built()["stems"]
     finally:
         w.shutdown()
+
+
+def _run_script(project, tmp_path, code):
+    head = "import os\nimport matplotlib.pyplot as plt\nfig, ax = plt.subplots(figsize=(2, 2))\n"
+    (project / "fig.py").write_text(head + code + "fig.savefig('end.png')\n", encoding="utf-8")
+    w = _worker(project, tmp_path, "d")
+    try:
+        assert "end" in w.ensure_built()["stems"]
+    finally:
+        w.shutdown()
+
+
+@needs_worker
+@pytest.mark.parametrize("name", ["a.png", "link.png"])
+def test_a_handle_opened_before_the_save_reads_the_new_figure(project, tmp_path, name):
+    """先打开旧图拿着句柄，再存图覆盖：从旧句柄里读不经过任何路径操作，读到的也得是新图。"""
+    _run_script(
+        project,
+        tmp_path,
+        "open('a.png', 'wb').write(b'stale picture')\nos.link('a.png', 'link.png')\n"
+        f"fh = open({name!r}, 'rb', buffering=0)\n"
+        "fig.savefig('a.png', dpi=50)\n"
+        "head = fh.read(4)\nassert head == b'\\x89PNG', head\n",
+    )
+
+
+@needs_worker
+@pytest.mark.parametrize(
+    "setup, target",
+    [
+        ("os.mkdir('a.png')", "a.png"),
+        ("ax.set_title(r'$\\frac{1$')", "b.png"),
+        ("ax.xaxis.set_major_formatter(lambda v, p: 1 / 0)", "c.png"),
+        ("ax.text(1e6, 0, 'far away')", "d.png"),
+    ],
+    ids=["target_is_a_folder", "bad_mathtext", "formatter_raises", "too_large"],
+)
+def test_a_save_that_cannot_be_drawn_fails_where_the_script_can_catch_it(
+    project, tmp_path, setup, target
+):
+    _run_script(
+        project,
+        tmp_path,
+        f"{setup}\n"
+        f"try: fig.savefig({target!r}, bbox_inches='tight', dpi=300); ok = True\n"
+        "except Exception: ok = False\n"
+        "assert not ok\nfig, ax = plt.subplots()\n",
+    )
+
+
+def test_pending_snapshots_stay_within_the_memory_budget(tmp_path, monkeypatch):
+    """同一张图反复存：每份待补画的快照都算进上限，超出就先补齐。"""
+    from tavotto.engine import deferredsave as ds
+
+    drawn = []
+    monkeypatch.setattr(ds, "MAX_HELD_BYTES", 250)
+    monkeypatch.setattr(ds, "_modules_trusted", lambda: True)
+    monkeypatch.setattr(ds, "_install", lambda: None)
+    ds.begin(tmp_path)
+    try:
+        for i in range(5):
+            assert ds.defer(lambda i=i: drawn.append(i), tmp_path / "a.png", bytes([i]) * 100)
+            assert sum(ds._held.values()) <= 250
+        assert drawn == [0, 1, 2, 3]
+        same = b"s" * 100
+        assert all(ds.defer(lambda: None, tmp_path / "a.png", same) for _ in range(9))
+        assert drawn == [0, 1, 2, 3], "同一份快照存几种格式只算一次"
+        assert not ds.defer(lambda: None, tmp_path / "a.png", b"x" * 300)
+    finally:
+        ds.finish()
