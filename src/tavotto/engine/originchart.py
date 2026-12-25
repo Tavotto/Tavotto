@@ -3174,6 +3174,15 @@ def _read_layer(
                     mirrored.discard(dimension)
                     if not far[38] & 64:
                         split_marks.add(dimension)
+            if (
+                placement is None
+                and dimension == "x"
+                and panel_column
+                and not reader.native_panel_layout
+            ):
+                # A panel opened before bridge guides were read replays as it was saved.
+                diagnostics.append("axis_format")
+                continue
             if placement is None:
                 # Both edges of one tick group share a direction and an arm length.
                 # Keeping library defaults would silently drop the saved marks.
