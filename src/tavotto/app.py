@@ -2495,7 +2495,8 @@ def _plan_origin_page(body, project):
                 field,
                 hot.facts.get("title_anchors", {}).get(gid),
                 value,
-                fixed_y=gid in hot.facts.get("fixed_title_y", ()),
+                fixed_y=gid in hot.facts.get("fixed_title_y", ())
+                or (gid, "title_fraction") in fields,
             )
             if field[2] == "scale_title_position":
                 # Do not offer a rounded preview outside the native title's range.
