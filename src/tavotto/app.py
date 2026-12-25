@@ -3243,6 +3243,8 @@ def api_origin_copy():
         return page_error(_import_error("origin_copy_shared_conflict", 409))
     except originwrite.LayerScopeError:
         return page_error(_import_error("origin_copy_layer_scope", 409))
+    except originwrite.AxisReverseError as exc:
+        return page_error(_import_error("origin_copy_axis_reverse", 409, {"axis": exc.axis}))
     except (ValueError, OverflowError, OSError, RuntimeError, RenderChildError) as exc:
         return page_error(_import_error("origin_copy_unavailable", 409, _origin_refusal(exc)))
     preview_status = previews[plans[0].name]
