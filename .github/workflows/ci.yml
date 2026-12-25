@@ -1174,6 +1174,14 @@ jobs:
         run: |
           python scripts/fetch_fonts.py
           python scripts/fetch_fonts.py --check
+      # v1.0.3 用户导出的可编辑图表靠逐字节重放打开，只有装着发行版依赖的环境能验。backend-* 各腿装的是最新
+      # matplotlib，那里这些用例全部 skip。本 job 按锁文件钉版本，所以放在这里；跳过或一条没跑都算失败。
+      - name: 断言 1.0.3 导出的图表仍能打开（不许跳过）
+        timeout-minutes: 6
+        run: |
+          python -m pytest tests/test_chart_bundle_first_release.py -p no:cacheprovider -q -rs \
+            --basetemp="$RUNNER_TEMP/chart-103" --junitxml "$RUNNER_TEMP/chart-103.xml"
+          python scripts/ci/require_no_skips.py "$RUNNER_TEMP/chart-103.xml"
       # 2026-11-25 起按图分三组、同机三个进程并行（#2205 在这一步串行 25.5 分钟后撞 30 分钟上限；
       # 96% 在 test_invariants_engine.py、按图参数化，按文件分片拆不开）。组 = 图，见
       # tests/support/invariant_figures.py INVARIANT_GROUPS；不按图参数化的用例带 invariant_rest，只在 c 组跑，

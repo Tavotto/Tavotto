@@ -557,6 +557,7 @@ POLAR_RULERS_KEYS = ("length_scale", "unit_pt", "inward", "outward", "x_offset_e
 POLAR_INTERVALS_KEYS = ("angular_step_deg", "radial_intervals", "label_angle_deg")
 
 # Page objects and worksheet references
+TEXT_RUN_KEYS = ("text", "weight", "style", "family", "color", "scale", "underline")
 PAGE_TEXT_KEYS = (
     "id",
     "node",
@@ -565,6 +566,8 @@ PAGE_TEXT_KEYS = (
     "text",
     "fontsize",
     "color",
+    "runs",
+    "line_step",
     "series_end",
     "end_at_right",
     "font_cell_edge",

@@ -1024,10 +1024,10 @@ def test_fixed_floor_axes_and_worksheet_headers_match_viewer():
     root = ET.fromstring(result["fragment"])
     guides = root.find(".//*[@id='axes_0.artists_0']")
     # Connected tip lines share their owners' three samples. In Viewer
-    # (1726 x 1322) there is no grey edge, and the 17.5 pt rows sit 48 px apart.
+    # (1726 x 1322) there is no frame, and the 17.5 pt rows sit 48 px apart.
     legend = root.find(".//*[@id='axes_0.legend']")
-    frame, *keys = legend.findall("./{*}g/{*}path")
-    assert frame.get("style") == "fill: none"
+    assert dict(gid="axes_0.legend", prop="frameon", value=False) in patches
+    keys = legend.findall("./{*}g/{*}path")
     assert dict(gid="axes_0.legend", prop="fontsize", value=17.5) in patches
     for key, color, y in zip(keys, ("#a5c400", "#f33e0c", "#00407f"), (299, 347, 395), strict=True):
         assert color in key.get("style")

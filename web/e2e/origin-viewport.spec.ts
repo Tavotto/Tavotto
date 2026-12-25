@@ -77,7 +77,7 @@ test('compare the current iris fit with the author PNG and inspect an unsupporte
   }
 })
 
-test('move an iris plot across the page edge and reopen the suggested native position', async ({ page, app }) => {
+test('move an iris plot across the page edge and save without a confirmation', async ({ page, app }) => {
   const project = mkdtempSync(path.join(os.tmpdir(), 'tavotto-origin-viewport-'))
   const instance = await app({ figures: project })
   try {
@@ -92,21 +92,56 @@ test('move an iris plot across the page edge and reopen the suggested native pos
       r.request().postDataJSON()?.patches?.some((p: { prop: string; value: number[] }) => p.prop === 'position' && p.value[0] < 0))
     await input.fill('-0.017')
     await input.press('Enter')
-    expect((await moved).status()).toBe(200)
+    const render = await moved
+    expect(render.status()).toBe(200)
+    const target = render.request().postDataJSON().patches.find((p: { prop: string }) => p.prop === 'position').value
+    // The page grid cannot hold the exact number. Nothing visible changes, so nothing is asked.
+    const response = await save(page)
+    expect(response.status()).toBe(201)
+    const receipt = await response.json()
+    const cold = await open(page, path.join(project, 'tavottofile', 'export', receipt.file))
+    const axes = cold.manifest.elements.find((el: { gid: string }) => el.gid === 'axes_0')
+    const reopened = axes.editable.find((f: { prop: string }) => f.prop === 'position').value
+    expect(reopened).toHaveLength(4)
+    reopened.forEach((edge: number, i: number) => expect(Math.abs(edge - target[i])).toBeLessThan(5e-4))
+  } finally {
+    await instance.stop()
+    rmSync(project, { recursive: true, force: true })
+  }
+})
+
+test('narrow a colour scale, preview the nearest native size and reopen it', async ({ page, app }) => {
+  const project = mkdtempSync(path.join(os.tmpdir(), 'tavotto-origin-scale-size-'))
+  const instance = await app({ figures: project })
+  try {
+    await page.goto(instance.baseURL)
+    await waitForDocumentReady(page)
+    await open(page, path.resolve(import.meta.dirname, '../../tests/fixtures/origin/flights.opju'))
+    await openElementsTab(page)
+    await page.locator('[data-el="axes_1.colorbar"]').click()
+    const input = page.getByRole('textbox', { name: 'W (mm)', exact: true })
+    const narrowed = page.waitForResponse(r => new URL(r.url()).pathname === '/api/engine/render' &&
+      r.request().postDataJSON()?.patches?.some((p: { gid: string; prop: string; value: number[] }) =>
+        p.gid === 'axes_1' && p.prop === 'position' && p.value[2] < 0.035))
+    await input.fill('8')
+    await input.press('Enter')
+    expect((await narrowed).status()).toBe(200)
     const review = await save(page)
     expect(review.status()).toBe(409)
     const data = await review.json()
     expect(data.code).toBe('origin_copy_viewport')
+    expect(data.params.patches).toHaveLength(1)
     const target = data.params.patches[0].value
     const preview = page.waitForResponse(r => new URL(r.url()).pathname === '/api/engine/render' &&
-      r.request().postDataJSON()?.patches?.some((p: { prop: string; value: number[] }) => p.prop === 'position' && p.value[0] === target[0]))
+      r.request().postDataJSON()?.patches?.some((p: { gid: string; prop: string; value: number[] }) =>
+        p.gid === 'axes_1' && p.prop === 'position' && p.value[2] === target[2]))
     await page.getByRole('button', { name: /预览 Origin 效果|Preview in Origin/ }).click()
     expect((await preview).status()).toBe(200)
     const response = await save(page)
     expect(response.status()).toBe(201)
     const receipt = await response.json()
     const cold = await open(page, path.join(project, 'tavottofile', 'export', receipt.file))
-    const axes = cold.manifest.elements.find((el: { gid: string }) => el.gid === 'axes_0')
+    const axes = cold.manifest.elements.find((el: { gid: string }) => el.gid === 'axes_1')
     expect(axes.editable.find((f: { prop: string }) => f.prop === 'position').value).toEqual(target)
   } finally {
     await instance.stop()

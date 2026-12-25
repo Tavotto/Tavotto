@@ -3368,6 +3368,37 @@ def _validate_polar_axis(ax):
         raise ChartModelError("chart_model_invalid", "invalid full-circle polar axes")
 
 
+def _validate_text_runs(runs):
+    """Styles of the separately formatted runs of one editable page text."""
+    _keys(runs, ("lines", "follow", "color", "pitch"), "page text runs")
+    pitch = runs.get("pitch", [])
+    if not isinstance(pitch, list):
+        raise ChartModelError("chart_model_invalid", "page text line pitch must be a list")
+    for step in pitch:
+        if _finite(step, "page text line pitch") <= 0:
+            raise ChartModelError("chart_model_invalid", "invalid page text line pitch")
+    if type(runs.get("follow")) is not bool or not _is_rgb(runs.get("color")):
+        raise ChartModelError("chart_model_invalid", "invalid page text runs")
+    lines = runs.get("lines")
+    if not isinstance(lines, list) or not all(isinstance(line, list) for line in lines):
+        raise ChartModelError("chart_model_invalid", "page text runs must be lines")
+    for run in (run for line in lines for run in line):
+        _keys(run, chartfields.TEXT_RUN_KEYS, "page text run")
+        if not isinstance(run.get("text"), str):
+            raise ChartModelError("chart_model_invalid", "invalid page text run")
+        if (
+            run.get("weight", "bold") != "bold"
+            or run.get("style", "italic") != "italic"
+            or run.get("underline", True) is not True
+            or not _is_rgb(run.get("color", "#000000"))
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid page text run style")
+        if "family" in run:
+            _str(run["family"], "page text run font")
+        if "scale" in run and _finite(run["scale"], "page text run scale") <= 0:
+            raise ChartModelError("chart_model_invalid", "invalid page text run scale")
+
+
 def _validate_texts(model, axes_by_id):
     texts = model.get("texts", [])
     if not isinstance(texts, list):
@@ -3525,6 +3556,10 @@ def _validate_texts(model, axes_by_id):
         follows_line = ("series_end" in item or "bar_value" in item) and color == "auto"
         if item["fontsize"] <= 0 or not (follows_line or _is_rgb(color)):
             raise ChartModelError("chart_model_invalid", "invalid page text appearance")
+        if "line_step" in item and _finite(item["line_step"], "page text line step") <= 0:
+            raise ChartModelError("chart_model_invalid", "invalid page text line step")
+        if "runs" in item:
+            _validate_text_runs(item["runs"])
 
     available_titles = {
         t["id"]

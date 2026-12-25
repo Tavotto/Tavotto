@@ -4179,6 +4179,40 @@ def _annotations_cases(good, binding, upper_ticks):
     ):
         note = dict(annotated["texts"][0], text=fallback, caption_parts=parts)
         yield case(f"worksheet-page-caption-{name}", dict(annotated, texts=[note]), verdict, linked)
+    bold = {"text": "a", "weight": "bold", "scale": 1.5}
+    drawn = {"lines": [[bold], []], "follow": True, "color": "#000000", "pitch": [1.233]}
+    for name, runs, verdict in (
+        ("valid", drawn, "ok"),
+        (
+            "every-style",
+            dict(
+                drawn,
+                lines=[
+                    [dict(bold, style="italic", family="Arial", color="#aa0000", underline=True)]
+                ],
+                pitch=[],
+            ),
+            "ok",
+        ),
+        ("not-an-object", [], "chart_model_invalid"),
+        ("unknown-key", dict(drawn, extra=1), "chart_model_invalid"),
+        ("zero-pitch", dict(drawn, pitch=[0]), "chart_model_invalid"),
+        ("null-pitch", dict(drawn, pitch=None), "chart_model_invalid"),
+        ("number-pitch", dict(drawn, pitch=1.233), "chart_model_invalid"),
+        ("no-follow", {k: v for k, v in drawn.items() if k != "follow"}, "chart_model_invalid"),
+        ("named-ink", dict(drawn, color="red"), "chart_model_invalid"),
+        ("flat-lines", dict(drawn, lines=[bold]), "chart_model_invalid"),
+        ("textless-run", dict(drawn, lines=[[{}]]), "chart_model_invalid"),
+        ("light-run", dict(drawn, lines=[[dict(bold, weight="light")]]), "chart_model_invalid"),
+        ("unknown-run-key", dict(drawn, lines=[[dict(bold, size=2)]]), "chart_model_invalid"),
+        ("empty-font", dict(drawn, lines=[[dict(bold, family="")]]), "chart_model_invalid"),
+        ("negative-scale", dict(drawn, lines=[[dict(bold, scale=-1)]]), "chart_model_invalid"),
+    ):
+        note = dict(annotated["texts"][0], runs=runs)
+        yield case(f"page-text-runs-{name}", dict(annotated, texts=[note]), verdict, linked)
+    for name, step, verdict in (("valid", 1.233, "ok"), ("zero", 0, "chart_model_invalid")):
+        note = dict(annotated["texts"][0], line_step=step)
+        yield case(f"page-text-line-step-{name}", dict(annotated, texts=[note]), verdict, linked)
     top_policy = dict(text="note", fontfamily="Arial", inward=1.6, outward=2.2)
     for name, axis_fields, text_fields, verdict in (
         ("valid", dict(secondary_ticks=upper_ticks, top_xlabel_layout=top_policy), {}, "ok"),

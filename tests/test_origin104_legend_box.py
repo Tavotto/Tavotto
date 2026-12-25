@@ -25,7 +25,7 @@ def _legend(client, response):
 def test_a_new_graph_legend_has_no_box(project):
     client = project[0]
     values = _legend(client, _import(client, FIXTURES / "default-groups.opju", "GL", "plain"))[2]
-    assert (values["edgecolor"], values["facecolor"]) == ("none", "none")
+    assert values["frameon"] is False
 
 
 def test_a_box_background_is_drawn_and_can_be_removed(project):
@@ -49,7 +49,7 @@ def test_a_box_background_is_drawn_and_can_be_removed(project):
     data = read_origin_copy(response.get_json())
     again = client.post("/api/assets/import?name=box2.opju&page=LineBox", data=data)
     saved = _legend(client, again)[2]
-    assert (saved["edgecolor"], saved["facecolor"]) == ("none", "none")
+    assert saved["frameon"] is False
 
 
 def test_a_shadow_background_is_refused(project):

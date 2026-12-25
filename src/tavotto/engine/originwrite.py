@@ -134,6 +134,43 @@ def hidden_legend_paints(fields, defaults, requested):
     return resets
 
 
+def compared_values(gid, values):
+    """Values by property, a legend frame that paints nothing stated as a fresh import does: off."""
+    if not (
+        gid.endswith(".legend")
+        and values.get("frameon") is True
+        and values.get("facecolor") == "none"
+        and (values.get("edgecolor") == "none" or values.get("frame_linewidth") == 0)
+    ):
+        return values
+    off = {"frameon": False}
+    for prop, value in origintext.LEGEND_FRAME_DEFAULTS.items():
+        off[prop] = value.lower() if isinstance(value, str) else value
+    return {prop: off.get(prop, value) for prop, value in values.items()}
+
+
+def legend_pen_preview(fields, defaults, requested):
+    """The nearest storable pen of each scaled legend whose visible frame is edited."""
+    displayed = {(p["gid"], p["prop"]): p["value"] for p in defaults}
+    displayed.update(requested)
+    patches = []
+    for (gid, prop), (_, control, encoding) in fields.items():
+        if prop != "frame_linewidth" or encoding not in ("legend_frame", "legend_pen_width"):
+            continue
+        value = displayed.get((gid, prop))
+        if (
+            legend_scale(control) == 1
+            or value is None
+            or displayed.get((gid, "frameon")) is False
+            or not {(gid, "frameon"), (gid, prop)} & requested.keys()
+        ):
+            continue
+        nearest, _ = legend_sizes(value, "legend_pen_width", control)
+        if value != nearest:
+            patches.append(make_patch(gid, prop, nearest))
+    return patches
+
+
 def legend_scale(control):
     return control[1] if isinstance(control, tuple) else 1
 
@@ -1062,8 +1099,10 @@ def snapped_to_native(fields, gid_roles, replayed, overrides):
                 value = replayed[gid]
         elif field and type(value) in (int, float):
             value = _stored_points(field, value)
-        moved = moved or value != patch["value"]
-        out.append({**patch, "value": value})
+        if value != patch["value"]:
+            moved = True
+            patch = {"gid": gid, "prop": patch["prop"], "value": value}
+        out.append(patch)
     return out if moved else None
 
 
@@ -2258,6 +2297,8 @@ def _record_changes(
     network_widths = {}
     indexed_headers = {}
     text_changes = {}
+    note_boxes = {}
+    moved_notes = {}
     text_formats = {}
     caption_styles = {}
     viewport = None
@@ -2515,10 +2556,18 @@ def _record_changes(
                 style[at] = _encode(
                     "optional_color", settings[name] if on else "none", source[at : at + 4]
                 )
-            style[40] = _encode("points", settings["frame_linewidth"] if on else 0, None)
+            width = settings["frame_linewidth"] if on else 0
+            if on and legend_scale(offset) != 1:
+                shown, nominal = legend_sizes(width, "legend_pen_width", offset)
+                if shown != width:
+                    raise OriginFormatError("Unrepresentable native legend width")
+                width = nominal
+            style[40] = _encode("points", width, None)
             text_changes.setdefault(((start, end), "text"), {})
             continue
         if encoding in ("legend_paint", "legend_pen_width"):
+            if requested.get(("axes_0.legend", "frameon")) is False:
+                continue  # A hidden frame keeps neither pen nor brush.
             if encoding == "legend_paint":
                 original_ink = originchart._title_style(raw, (start, end))[offset : offset + 4]
                 encoded = _encode("optional_color", value, original_ink)
@@ -3014,8 +3063,15 @@ def _record_changes(
                     value = origintext.native_script_edit(value)
                     if not value:
                         raise OriginFormatError("Unsupported edited note scripts")
-            if "\n" in value:
-                position = fields.get((gid, "pos_frac"))
+            position = _field(gid, "pos_frac", fields, scaffold)
+            note_box = position[1][4] if position and position[2] == "note_anchor" else None
+            if note_box:
+                begin = _text_layout(memoryview(raw)[start:end])[3]
+                rows = value.count("\n") + 1
+                if rows != origintext.line_count(raw[start + begin : end - 1].decode()):
+                    note_boxes[position[0]] = position[1], rows
+                value = value.replace("\n", "\r\n")
+            elif "\n" in value:
                 if (
                     encoding != "text"
                     or not gid.endswith(".xlabel")
@@ -3120,8 +3176,9 @@ def _record_changes(
             if encoding in ("table_anchor", "note_anchor"):
                 # The shared anchor is the table bottom or the text baseline in page
                 # fractions. Origin stores the top left relative to its layer or page.
-                page_w, page_h, (left, top, width, height), baseline_offset = offset
+                page_w, page_h, (left, top, width, height), baseline_offset = offset[:4]
                 x, y = value
+                moved_notes[start, end] = x, y
                 anchor = (
                     (x * page_w - left) / width,
                     (y * page_h - baseline_offset - top) / height,
@@ -3374,6 +3431,21 @@ def _record_changes(
                 continue  # This note already stores page-relative fractions.
             record = edit_record(span)
             _retain_page_anchor(record, *viewport, resize=span in native_frames)
+    for span, (placement, rows) in note_boxes.items():
+        # A note with another number of lines takes another box. Its last
+        # baseline stays where the preview drew it, so its top left moves.
+        page_w, page_h, (left, top, width, height), _, line_box = placement
+        x_fraction, y_fraction, one_line, unit, face = line_box
+        x, y = moved_notes.get(span, (x_fraction, y_fraction))
+        units = max(1, round(origintext.plain_box(rows, one_line, face)[1] / unit))
+        drop = origintext.plain_box(rows, units * unit / rows, face)[0]
+        box_top = round((y * page_h - drop) / unit)
+        record = edit_record(span)
+        resize = span in native_frames
+        _replace_sparse(record, 5, struct.pack("<h", box_top), allow_resize=resize)
+        _replace_sparse(record, 9, struct.pack("<h", box_top + units), allow_resize=resize)
+        anchor = (x * page_w - left) / width, (y * page_h - drop - top) / height
+        _replace_sparse(record, 19, struct.pack("<2d", *anchor), allow_resize=resize)
     for ((start, end), encoding), replacements in text_changes.items():
         if encoding == "text":
             changes[start, end] = _rewrite_text(

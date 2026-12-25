@@ -846,6 +846,25 @@ function validMarkers(value: unknown, line = false): value is ChartMarker[] {
     && isFiniteNumber(m.offset_y) && Math.abs(m.offset_y) <= 10)
 }
 
+/** 页面文字逐段样式；与 chartmodel.py `_validate_text_runs` 同一套判据。 */
+function validTextRuns(value: unknown): boolean {
+  const runs = value as Record<string, unknown>
+  if (!keysAllowed(runs, ['lines', 'follow', 'color', 'pitch'])) return false
+  if ('pitch' in runs
+    && !(Array.isArray(runs.pitch) && runs.pitch.every(step => isFiniteNumber(step) && step > 0))) return false
+  if (typeof runs.follow !== 'boolean' || !isRgb(runs.color)) return false
+  const { lines } = runs
+  return Array.isArray(lines) && lines.every(line => Array.isArray(line) && line.every(run =>
+    keysAllowed<Record<string, unknown>>(run, contract.TEXT_RUN_KEYS)
+    && typeof run.text === 'string'
+    && (!('weight' in run) || run.weight === 'bold')
+    && (!('style' in run) || run.style === 'italic')
+    && (!('underline' in run) || run.underline === true)
+    && (!('color' in run) || isRgb(run.color))
+    && (!('family' in run) || (typeof run.family === 'string' && run.family !== ''))
+    && (!('scale' in run) || (isFiniteNumber(run.scale) && run.scale > 0))))
+}
+
 function keysAllowed<T>(obj: T, allowed: readonly string[]): obj is T & object {
   // Empty arrays and primitive numbers have no enumerable keys, but neither
   // represents a JSON object. Guard before membership checks on nested data.
@@ -1514,6 +1533,8 @@ export function validateChartModel(model: unknown): ChartVerdict {
           || typeof item.node !== 'string' || !item.node || !isFiniteNumber(item.x) || !isFiniteNumber(item.y)
           || !isFiniteNumber(item.fontsize) || item.fontsize <= 0
           || !((('series_end' in item || 'bar_value' in item) && item.color === 'auto') || isRgb(item.color))) return invalid()
+      if ('runs' in item && !validTextRuns(item.runs)) return invalid()
+      if ('line_step' in item && !(isFiniteNumber(item.line_step) && item.line_step > 0)) return invalid()
       if ('base_tick_clearance' in item) {
         const clear = item.base_tick_clearance
         if (!keysAllowed(clear, contract.BASE_TICK_CLEARANCE_KEYS) || item.font_cell_edge !== 'top'
