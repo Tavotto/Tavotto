@@ -587,16 +587,20 @@ def test_compose_native_scene_parses_source_once_and_preserves_slot_order(monkey
         },
     }
 
+    from tavotto.rendercore import svgcheck
+
+    expected_source = strip_matplotlib_doctype(source)
     source_parses = 0
-    real_parse_svg = svgscene.parse_svg
+    real_parse_svg = svgcheck.parse_svg
 
     def counting_parse(data_bytes, *args, **kwargs):
         nonlocal source_parses
-        if data_bytes == source:
+        if data_bytes == expected_source:
             source_parses += 1
         return real_parse_svg(data_bytes, *args, **kwargs)
 
     monkeypatch.setattr(svgscene, "parse_svg", counting_parse)
+    monkeypatch.setattr(svgcheck, "parse_svg", counting_parse)
     res = compose_native_scene(source, binding, scaffold, model)
     assert source_parses == 1, f"source_svg parsed {source_parses} times (expected 1)"
 
