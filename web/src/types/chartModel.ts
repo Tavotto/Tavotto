@@ -1925,7 +1925,9 @@ export function validateChartModel(model: unknown): ChartVerdict {
       if ((sr.kind !== 'scatter' && sr.kind !== 'line') || !keysAllowed(sr, 'event_span' in sr ? contract.EVENT_SERIES_KEYS : contract.MARKER_GEOMETRY_SERIES_KEYS) || !validMarkers(geometry, true)) return invalid()
       const shapes = new Set(geometry.map(m => m.shape))
       const style = sr.style as ChartSeries['style'] | undefined
-      if (!style || typeof style.marker !== 'string' || !shapes.has(style.marker) || shapes.size !== geometry.length) return invalid()
+      // 组内成员的形状可以跟随组长，此时自己的样式里没有 marker
+      const linked = 'marker' in ((sr.style_sources as object | undefined) ?? {}) && style?.marker === undefined
+      if ((!linked && (!style || typeof style.marker !== 'string' || !shapes.has(style.marker))) || shapes.size !== geometry.length) return invalid()
     }
     if ('y_offset' in sr && (sr.kind !== 'line' || !isFiniteNumber(sr.y_offset))) return invalid()
     if ('band_gradient' in sr) {

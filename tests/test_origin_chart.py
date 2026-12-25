@@ -5782,3 +5782,15 @@ def test_axis_break_requires_a_counted_scale_entry():
     assert originaxisstyle._scale_breaks(prefix + b"\2" + auto + entry)
     assert not originaxisstyle._scale_breaks(formula + b"\0\xfe\x7f" + auto)
     assert not originaxisstyle._scale_breaks(simple + b"\1\1\0" + auto)
+
+
+def test_grouped_solid_scatter_is_sized_by_shape_without_an_extra_outline():
+    source = (FIXTURES / "origin104/default-groups.opju").read_bytes()
+    _, chart, _, _ = originchart.import_page(source, ENGINE, page="GS")
+    series = chart["model"]["series"]
+    assert [sr["kind"] for sr in series] == ["scatter"] * 3
+    # 组员的形状跟随组长，墨迹尺寸与描边仍逐条记录
+    assert "marker" in series[1]["style_sources"]
+    for sr in series:
+        assert sr["style"]["markeredgewidth"] == 0
+        assert next(m for m in sr["marker_geometry"] if m["shape"] == "s")["width"] == 1.02

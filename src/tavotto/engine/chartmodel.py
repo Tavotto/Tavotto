@@ -4723,10 +4723,12 @@ def _validate_line_geometry(sr, axis, columns, style):
         geometry = sr["marker_geometry"]
         _validate_markers(geometry, line=True)
         shapes = {marker["shape"] for marker in geometry}
+        # 组内成员的形状可以跟随组长，此时自己的样式里没有 marker
+        linked = "marker" in sr.get("style_sources", {}) and "marker" not in style
         if (
             sr["kind"] not in ("scatter", "line")
-            or not isinstance(style.get("marker"), str)
-            or style["marker"] not in shapes
+            or not linked
+            and (not isinstance(style.get("marker"), str) or style["marker"] not in shapes)
             or len(geometry) != len(shapes)
         ):
             raise ChartModelError("chart_model_invalid", "unresolved scatter marker geometry")
