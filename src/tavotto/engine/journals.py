@@ -80,6 +80,7 @@ INFO_IDS = (
     "dpi_photo",
     "dpi_halftone",
     "dpi_combination",
+    "preferred_raster_dpi",
     "color_mode",
     "formats_raw",
     "formats_images_raw",
