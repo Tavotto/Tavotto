@@ -131,3 +131,24 @@ def test_a_copy_is_removed_even_if_the_data_folder_changed_meanwhile(tmp_path, m
     monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "two"))
     replica.discard()
     assert not replica.root.exists() and project.exists()
+
+
+def test_restoring_a_used_copy_brings_back_the_project_and_never_follows_links(project, tmp_path):
+    used = pr.create(project)
+    (used.root / "extra").mkdir()
+    (used.root / "extra" / "left.txt").write_text("x", encoding="utf-8")
+    (used.root / "fig.py").write_text("changed", encoding="utf-8")
+    fresh = pr.restore(used)
+    assert fresh.root == used.root and not (used.root / "extra").exists()
+    assert (used.root / "fig.py").read_bytes() == (project / "fig.py").read_bytes()
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep.txt").write_text("mine", encoding="utf-8")
+    try:
+        (used.root / "link").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("this machine cannot create links")
+    with pytest.raises(pr.ReplicaUnavailable):
+        pr.restore(fresh)
+    assert (outside / "keep.txt").read_text(encoding="utf-8") == "mine"

@@ -686,6 +686,54 @@ def test_a_script_that_handles_the_failed_save_gets_the_error(project, tmp_path)
         w.shutdown()
 
 
+HANDLED_BUT_STILL_FAILING = {
+    "another_error": "try:\n    fig.savefig('fig.png', quality=95)\nexcept KeyError:\n    pass\n",
+    "only_ctrl_c": "def main():\n    fig.savefig('out/fig.png')\ntry:\n    main()\nexcept KeyboardInterrupt:\n    pass\n",
+    "reraised": "try:\n    fig.savefig('out/fig.png')\nexcept Exception as e:\n    print(e)\n    raise\n",
+    "exits": "import sys\ntry:\n    fig.savefig('out/fig.png')\nexcept Exception as e:\n    print(e)\n    sys.exit(1)\n",
+}
+
+
+@needs_worker
+@pytest.mark.parametrize("mode", [workdir.MODE_PROJECT, workdir.MODE_SANDBOX])
+@pytest.mark.parametrize("how", sorted(HANDLED_BUT_STILL_FAILING))
+def test_a_failed_save_the_script_cannot_survive_still_opens(project, tmp_path, how, mode):
+    """接了但接不住（别的类型、只接 Ctrl+C、打印完再抛、退出）：重跑一次照样出图，而且用的是干净的副本。"""
+    workdir.set_mode(project, mode)
+    (project / "fig.py").write_text(
+        "import os\nimport matplotlib.pyplot as plt\nHERE = os.path.dirname(os.path.abspath(__file__))\n"
+        "left = os.path.join(HERE, 'sub', 'left.txt')\n"
+        "assert not os.path.exists(left), 'left over from the first run'\n"
+        "os.makedirs(os.path.dirname(left), exist_ok=True)\nopen(left, 'w').close()\n"
+        "data = os.path.join(HERE, 'data.csv')\nold = open(data).read()\nassert 'mine' not in old\n"
+        "with open(data, 'w') as f:\n    f.write('mine')\n"
+        "fig, ax = plt.subplots()\n" + HANDLED_BUT_STILL_FAILING[how],
+        encoding="utf-8",
+    )
+    w = _worker(project, tmp_path, "r")
+    try:
+        assert list(w.ensure_built()["stems"]) == ["fig"]
+    finally:
+        w.shutdown()
+
+
+@needs_worker
+def test_a_run_that_fails_for_another_reason_is_not_repeated(project, tmp_path):
+    count = tmp_path / "runs.txt"
+    (project / "fig.py").write_text(
+        f"open({str(count)!r}, 'a').write('x')\nimport matplotlib.pyplot as plt\nfig, ax = plt.subplots()\n"
+        "fig.savefig('fig.png')\nraise ValueError('mine')\n",
+        encoding="utf-8",
+    )
+    w = _worker(project, tmp_path, "o")
+    try:
+        with pytest.raises(pool.WorkerError):
+            w.ensure_built()
+        assert count.read_text() == "x"
+    finally:
+        w.shutdown()
+
+
 @needs_worker
 def test_reading_back_a_save_that_failed_is_still_reported_as_blocked(project, tmp_path):
     (project / "fig.py").write_text(

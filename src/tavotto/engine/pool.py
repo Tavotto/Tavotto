@@ -3748,6 +3748,25 @@ def _discard_replica(worker) -> None:
         LOG.warning("项目副本没删掉: %s", type(exc).__name__)
 
 
+def _build_in_copy(worker, send):
+    """发一次 build。副本里存图是真写，会遇到不用副本时遇不到的错（文件夹不存在、新版 matplotlib 删掉的参数），先照样抛给脚本；
+
+    整次运行失败、期间又抛过这种错的，把副本恢复原样重跑一次，那一遍存不成只登记（ADR 0255）。不去猜脚本接不接得住。"""
+    try:
+        return send()
+    except WorkerError as exc:
+        raised = exc.extra.pop(figcapture.SAVE_RAISED_IN_COPY, False)
+        if not raised or getattr(worker, "replica", None) is None or not worker.alive():
+            raise
+        try:
+            worker.replica = projectreplica.restore(worker.replica)
+        except (projectreplica.ReplicaUnavailable, OSError) as why:
+            LOG.info("副本恢复不了，不重跑: %s", type(why).__name__)
+            raise exc from None
+        LOG.info("存图失败让脚本没跑完，按只登记重跑一次: %s", worker.script_name)
+    return send()
+
+
 class EngineWorker:
     def __init__(
         self,
@@ -4477,8 +4496,11 @@ class EngineWorker:
         try:
             # 脚本里的 input()（ADR 0099）：build 期间父进程当它的答题方——两条控制面同一个 context manager
             with inputbroker.serving(self):
-                resp = self.request(
-                    {"cmd": "build"}, BUILD_HARD_TIMEOUT, input_declaration=input_declaration
+                resp = _build_in_copy(
+                    self,
+                    lambda: self.request(
+                        {"cmd": "build"}, BUILD_HARD_TIMEOUT, input_declaration=input_declaration
+                    ),
                 )
         except inputbroker.TranscriptUnavailable as exc:
             self.build_failed = True
@@ -5540,11 +5562,14 @@ class WorkerdWorker:
         try:
             with inputbroker.serving(self):  # 与 EngineWorker 同一个答题方（ADR 0099）
                 with self._relay_log_growth():
-                    resp = self._call(
-                        "build",
-                        BUILD_HARD_TIMEOUT,
-                        idle_timeout=BUILD_IDLE_TIMEOUT,
-                        input_declaration=input_declaration,
+                    resp = _build_in_copy(
+                        self,
+                        lambda: self._call(
+                            "build",
+                            BUILD_HARD_TIMEOUT,
+                            idle_timeout=BUILD_IDLE_TIMEOUT,
+                            input_declaration=input_declaration,
+                        ),
                     )
         except inputbroker.TranscriptUnavailable as exc:
             self.build_failed = True

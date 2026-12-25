@@ -311,6 +311,50 @@ def _with_baseline(replica: Replica) -> Replica:
     return replica
 
 
+def _fill(src: Path, root: Path, dirs, files) -> None:
+    for rel in dirs:
+        os.makedirs(longpath.long(root / rel), exist_ok=True)
+
+    def copy(rel: str) -> None:
+        target = longpath.long(root / rel)
+        shutil.copy2(longpath.long(src / rel), target, follow_symlinks=False)
+        # 只读的原件拷过来也只读；脚本要能改写自己的副本
+        os.chmod(target, os.stat(target).st_mode | stat.S_IWUSR)
+
+    with ThreadPoolExecutor(COPY_THREADS) as threads:
+        list(threads.map(copy, files))
+    if scan(longpath.long(src)) != (dirs, files):
+        raise ReplicaUnavailable(REASON_CHANGED)
+
+
+def _empty(folder: str, rel: str, keep: set[str]) -> None:
+    """清空副本里的文件。原有的文件夹留着：运行进程的工作目录可能就在里面。脚本留了链接就抛，绝不跟进去删。"""
+    with os.scandir(folder) as it:
+        entries = list(it)
+    for entry in entries:
+        if _is_link(entry):
+            raise ReplicaUnavailable(REASON_LINK)
+    for entry in entries:
+        if entry.is_dir(follow_symlinks=False):
+            inner = os.path.join(rel, entry.name)
+            _empty(entry.path, inner, keep)
+            if inner not in keep:
+                os.rmdir(entry.path)
+        else:
+            os.unlink(entry.path)
+
+
+def restore(replica: Replica) -> Replica:
+    """把用过的副本就地恢复成此刻原项目的样子，供同一个运行进程重跑一次。恢复不成就抛，那份副本不能再用。"""
+    src, root = replica.project, replica.root
+    dirs, files = scan(longpath.long(src))
+    _empty(longpath.long(root), "", set(dirs))
+    _fill(src, root, dirs, files)
+    fresh = _with_baseline(replace(replica, baseline=files))
+    (root.parent / figcapture.COPY_RESTORED_FILE).touch()
+    return fresh
+
+
 def create(project: str | os.PathLike) -> Replica:
     """给一次运行建一份完整、独立的副本。建不成抛 `ReplicaUnavailable`，不留残缺目录。"""
     src = Path(os.path.realpath(project))
@@ -326,19 +370,7 @@ def create(project: str | os.PathLike) -> Replica:
         root.mkdir(parents=True, mode=0o700)
         if shutil.disk_usage(root).free < sum(s for s, _ in files.values()) + FREE_MARGIN:
             raise ReplicaUnavailable(REASON_NO_SPACE)
-        for rel in dirs:
-            os.makedirs(longpath.long(root / rel), exist_ok=True)
-
-        def copy(rel: str) -> None:
-            target = longpath.long(root / rel)
-            shutil.copy2(longpath.long(src / rel), target, follow_symlinks=False)
-            # 只读的原件拷过来也只读；脚本要能改写自己的副本
-            os.chmod(target, os.stat(target).st_mode | stat.S_IWUSR)
-
-        with ThreadPoolExecutor(COPY_THREADS) as threads:
-            list(threads.map(copy, files))
-        if scan(longpath.long(src)) != (dirs, files):
-            raise ReplicaUnavailable(REASON_CHANGED)
+        _fill(src, root, dirs, files)
     except ReplicaUnavailable:
         shutil.rmtree(longpath.long(holder), ignore_errors=True)
         raise
