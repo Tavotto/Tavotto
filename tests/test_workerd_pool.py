@@ -117,6 +117,7 @@ def _capture_engine_worker_argv(monkeypatch, tmp_path, source):
     return w, box
 
 
+@pytest.mark.no_project_copy
 def test_the_spawn_spec_matches_what_the_python_pool_would_have_run(monkeypatch, tmp_path):
     """**同源性看护**：交给 workerd 的 argv 必须与 Python 池自己 Popen 的一致。
 
@@ -140,6 +141,7 @@ def test_the_spawn_spec_matches_what_the_python_pool_would_have_run(monkeypatch,
     assert spec["handshake_timeout_ms"] == int(pool.HANDSHAKE_TIMEOUT * 1000)
 
 
+@pytest.mark.no_project_copy
 def test_the_bundled_runtime_still_gets_its_args_and_env(monkeypatch, tmp_path):
     """内置 runtime 的 `-B` 与改道的 MPLCONFIGDIR 是「不往安装目录写东西」
     那条纪律的实体，换控制面不许把它们丢掉。

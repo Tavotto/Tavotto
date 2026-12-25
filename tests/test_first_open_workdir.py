@@ -417,6 +417,7 @@ def test_a_glob_built_from_a_module_constant_and_an_f_string_also_asks_first(tmp
     assert spawned == [] and not engine_pool._workers
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_answering_the_recommended_mode_makes_the_relative_glob_script_draw(tmp_path):
     """端到端：没决定过 → 问；按推荐回答（`set_mode` 是 `PATCH /api/engine/workdir` 的落点）→

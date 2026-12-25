@@ -72,7 +72,10 @@ def touched(path) -> bool:
     with _lock:
         if not _touched or _begun is None:
             return False
-        rel = os.path.normcase(os.path.realpath(path))[len(_begun) + 1 :]
+        real = os.path.normcase(os.path.realpath(path))
+        if not real.startswith(_begun + os.sep):
+            return False  # 原项目里的那份：记账只记副本里的
+        rel = real[len(_begun) + 1 :]
         return any(rel == t or rel.startswith(t + os.sep) for t in _touched)
 
 

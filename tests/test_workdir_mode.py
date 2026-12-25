@@ -147,6 +147,7 @@ def test_the_switch_is_project_scoped_and_defaults_to_the_sandbox(tmp_path):
     assert workdir.mode_for(a) == workdir.MODE_SANDBOX
 
 
+@pytest.mark.no_project_copy
 def test_all_three_spawn_paths_take_the_mode_from_one_place(monkeypatch, tmp_path):
     box = {}
 
@@ -192,6 +193,7 @@ def test_all_three_spawn_paths_take_the_mode_from_one_place(monkeypatch, tmp_pat
 
 
 # --------------------------------------------------------------- 真 worker
+@pytest.mark.no_project_copy
 @needs_worker
 def test_sandbox_mode_still_hides_relative_data_from_exists_and_glob(figs):
     # 没决定过的话首开会先问（ADR 0084：exists / glob 是「沙盒不够用」的证据）；这里钉的是
@@ -203,6 +205,7 @@ def test_sandbox_mode_still_hides_relative_data_from_exists_and_glob(figs):
     assert "[ERROR] 文件未找到" in worker._log_tail()
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_project_mode_runs_the_script_where_it_lives(figs):
     workdir.set_mode(figs, workdir.MODE_PROJECT)
@@ -456,6 +459,7 @@ def test_a_users_choice_beats_the_implied_default_and_reverting_the_interpreter_
         workdir.forget(root)
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_the_users_own_python_runs_the_script_where_it_lives_until_they_pick_the_sandbox(
     figs, tmp_path, monkeypatch
