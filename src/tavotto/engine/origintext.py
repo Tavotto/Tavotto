@@ -454,6 +454,21 @@ def last_baseline(lines, height, family=None, *, scripts=(), size=0):
     return em * rows[0][0] * (first + raised) + sum(line_pitch(lines, em, family, scripts))
 
 
+def line_count(source):
+    return len(_LINE_BREAK.split(source)[::2])
+
+
+def plain_box(count, height, family=None):
+    """Baseline drop, box height and advance per em for a box of ``count`` plain lines.
+
+    ``height`` is the saved box of one line.
+    """
+    lines = [[]] * count
+    step = line_pitch([[], []], 1, family)[0]
+    drop = height * 0.8 if count == 1 else last_baseline(lines, height * count, family)
+    return drop, height * count, step
+
+
 def has_commands(text):
     return _SHELL.search(text) is not None
 
@@ -918,8 +933,9 @@ def rewrapped(caption, text):
         return None
     parts = _LINE_BREAK.split(text)
     if len(parts[::2]) != len(old):
-        # Which format belongs to which new line is unknown.
-        raise OriginFormatError("Mixed native text formatting")
+        # Which format belongs to which new line is unknown; the preview draws
+        # the new lines in the style of the whole label.
+        return None
     parts[::2] = [
         native if new == line.text else _formatted_line(new, line.style, line.percentages)
         for new, native, line in zip(parts[::2], old, lines, strict=True)

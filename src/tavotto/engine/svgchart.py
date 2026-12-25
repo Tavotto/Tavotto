@@ -1114,7 +1114,9 @@ def _scaffold_fragment(
                 )
             if anchor and anchor.get("space") != "axes":
                 artist._tavotto_data_axes = ax
-            if runs := item.get("runs"):
+            runs, step = item.get("runs"), item.get("line_step")
+            if runs or step:
+                runs = runs or dict(lines=[], color=item["color"], follow=False)
                 mixedtext.set_runs(
                     artist,
                     runs["lines"],
@@ -1122,6 +1124,7 @@ def _scaffold_fragment(
                     color=runs["color"],
                     follow=runs["follow"],
                     pitch=runs.get("pitch"),
+                    step=step,
                 )
             artist.set_gid("tv-text-" + item["id"])
             ownership["text:" + item["id"]] = artist

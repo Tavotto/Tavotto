@@ -2171,6 +2171,8 @@ def _record_changes(
     network_widths = {}
     indexed_headers = {}
     text_changes = {}
+    note_boxes = {}
+    moved_notes = {}
     text_formats = {}
     caption_styles = {}
     viewport = None
@@ -2927,8 +2929,15 @@ def _record_changes(
                     value = origintext.native_script_edit(value)
                     if not value:
                         raise OriginFormatError("Unsupported edited note scripts")
-            if "\n" in value:
-                position = fields.get((gid, "pos_frac"))
+            position = _field(gid, "pos_frac", fields, scaffold)
+            note_box = position[1][4] if position and position[2] == "note_anchor" else None
+            if note_box:
+                begin = _text_layout(memoryview(raw)[start:end])[3]
+                rows = value.count("\n") + 1
+                if rows != origintext.line_count(raw[start + begin : end - 1].decode()):
+                    note_boxes[position[0]] = position[1], rows
+                value = value.replace("\n", "\r\n")
+            elif "\n" in value:
                 if (
                     encoding != "text"
                     or not gid.endswith(".xlabel")
@@ -3033,8 +3042,9 @@ def _record_changes(
             if encoding in ("table_anchor", "note_anchor"):
                 # The shared anchor is the table bottom or the text baseline in page
                 # fractions. Origin stores the top left relative to its layer or page.
-                page_w, page_h, (left, top, width, height), baseline_offset = offset
+                page_w, page_h, (left, top, width, height), baseline_offset = offset[:4]
                 x, y = value
+                moved_notes[start, end] = x, y
                 anchor = (
                     (x * page_w - left) / width,
                     (y * page_h - baseline_offset - top) / height,
@@ -3287,6 +3297,21 @@ def _record_changes(
                 continue  # This note already stores page-relative fractions.
             record = edit_record(span)
             _retain_page_anchor(record, *viewport, resize=span in native_frames)
+    for span, (placement, rows) in note_boxes.items():
+        # A note with another number of lines takes another box. Its last
+        # baseline stays where the preview drew it, so its top left moves.
+        page_w, page_h, (left, top, width, height), _, line_box = placement
+        x_fraction, y_fraction, one_line, unit, face = line_box
+        x, y = moved_notes.get(span, (x_fraction, y_fraction))
+        units = max(1, round(origintext.plain_box(rows, one_line, face)[1] / unit))
+        drop = origintext.plain_box(rows, units * unit / rows, face)[0]
+        box_top = round((y * page_h - drop) / unit)
+        record = edit_record(span)
+        resize = span in native_frames
+        _replace_sparse(record, 5, struct.pack("<h", box_top), allow_resize=resize)
+        _replace_sparse(record, 9, struct.pack("<h", box_top + units), allow_resize=resize)
+        anchor = (x * page_w - left) / width, (y * page_h - drop - top) / height
+        _replace_sparse(record, 19, struct.pack("<2d", *anchor), allow_resize=resize)
     for ((start, end), encoding), replacements in text_changes.items():
         if encoding == "text":
             changes[start, end] = _rewrite_text(

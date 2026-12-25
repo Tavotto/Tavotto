@@ -3476,6 +3476,8 @@ def _validate_texts(model, axes_by_id):
         follows_line = ("series_end" in item or "bar_value" in item) and color == "auto"
         if item["fontsize"] <= 0 or not (follows_line or _is_rgb(color)):
             raise ChartModelError("chart_model_invalid", "invalid page text appearance")
+        if "line_step" in item and _finite(item["line_step"], "page text line step") <= 0:
+            raise ChartModelError("chart_model_invalid", "invalid page text line step")
         if "runs" in item:
             _validate_text_runs(item["runs"])
 

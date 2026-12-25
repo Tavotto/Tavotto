@@ -1493,6 +1493,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
           || !isFiniteNumber(item.fontsize) || item.fontsize <= 0
           || !((('series_end' in item || 'bar_value' in item) && item.color === 'auto') || isRgb(item.color))) return invalid()
       if ('runs' in item && !validTextRuns(item.runs)) return invalid()
+      if ('line_step' in item && !(isFiniteNumber(item.line_step) && item.line_step > 0)) return invalid()
       if ('base_tick_clearance' in item) {
         const clear = item.base_tick_clearance
         if (!keysAllowed(clear, contract.BASE_TICK_CLEARANCE_KEYS) || item.font_cell_edge !== 'top'

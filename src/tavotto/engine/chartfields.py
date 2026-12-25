@@ -547,6 +547,7 @@ PAGE_TEXT_KEYS = (
     "fontsize",
     "color",
     "runs",
+    "line_step",
     "series_end",
     "end_at_right",
     "font_cell_edge",

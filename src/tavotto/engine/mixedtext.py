@@ -305,14 +305,15 @@ _RUN_KEYS = frozenset({"text", "weight", "style", "family", "color", "scale", "u
 _UNDERLINE_DROP, _UNDERLINE_WIDTH = 0.14, 0.06
 
 
-def set_runs(artist, lines, *, plain: str, color: str, follow: bool, pitch=None) -> None:
+def set_runs(artist, lines, *, plain: str, color: str, follow: bool, pitch=None, step=None) -> None:
     """让这一个 Text 按段换样式来画；`get_text()` 仍是整段可编辑的原文。
 
     `lines` 逐行给出 `[{text, weight?, style?, family?, color?, scale?, underline?}, …]`。
     文字还是 `plain` 时逐段照画；改过字而行数不变时，`follow` 为真就让第 i 行沿用原第 i 行
     的样式（写回也这样），其余情况退回整段一种样式。`color` 是建图时的整段颜色：用户改过
     整体颜色后，各段不再保留自己的颜色。`pitch` 给出相邻两行基线的距离（按整段字号的倍数），
-    缺省按 matplotlib 的行距。只挂在这一个实例上，不改 matplotlib。
+    缺省按 matplotlib 的行距；`step` 是改出来的新行（行数变了、没有逐段样式可沿用）用的行距。
+    只挂在这一个实例上，不改 matplotlib。
     """
     from matplotlib.colors import to_rgba
 
@@ -322,26 +323,31 @@ def set_runs(artist, lines, *, plain: str, color: str, follow: bool, pitch=None)
     original_layout, original_draw = artist._get_layout, artist.draw  # noqa: SLF001
 
     def current():
+        """这一刻逐段画法用的 `(行, 行距)`；None 表示交回 matplotlib。"""
         text = artist.get_text()
-        if text == plain:
-            return lines
+        if lines and text == plain:
+            return lines, pitch
         rows = text.split("\n")
-        if not follow or len(rows) != len(lines) or any(len(line) > 1 for line in lines):
+        if follow and len(rows) == len(lines) and all(len(line) <= 1 for line in lines):
+            return [
+                [{**line[0], "text": row}] if line else [] for line, row in zip(lines, rows)
+            ], pitch
+        if step is None or len(rows) == 1:
             return None
-        return [[{**line[0], "text": row}] if line else [] for line, row in zip(lines, rows)]
+        return [[{"text": row}] if row else [] for row in rows], [step] * (len(rows) - 1)
 
     def layout(renderer):
-        runs = current()
-        if runs is None:
+        state = current()
+        if state is None:
             return original_layout(renderer)
-        bbox, info, corner, _ = _run_layout(artist, renderer, runs, pitch)
+        bbox, info, corner, _ = _run_layout(artist, renderer, *state)
         return bbox, info, corner
 
     def draw(renderer):
-        runs = current()
-        if runs is None or not artist.get_visible() or not artist.get_text():
+        state = current()
+        if state is None or not artist.get_visible() or not artist.get_text():
             return original_draw(renderer)
-        _draw_runs(artist, renderer, runs, base, pitch)
+        _draw_runs(artist, renderer, state[0], base, state[1])
 
     artist._get_layout = layout  # noqa: SLF001
     artist.draw = draw

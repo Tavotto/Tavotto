@@ -7394,6 +7394,7 @@ def _read_layer(
             if not reader.legacy_text:
                 label = read_label(text, gid, size)
                 text, span, size = label.text, label.span, label.fontsize(size)
+                text = text.replace("\r\n", "\n").replace("\r", "\n")
                 style = label.style.copy()
                 # The empty native slot inherits the Viewer font. A label escape takes precedence.
                 family = font_families.get(key)
@@ -7486,12 +7487,15 @@ def _read_layer(
             # Origin's advance, and the last one carries the text's baseline.
             drop = height * 0.8
             runs = text_runs.pop(gid, None)
+            face, step = style.get("fontfamily"), None
+            if not reader.legacy_text and caption_parts is None:
+                # Origin's advance for lines typed into the note later.
+                step = origintext.plain_box(1, height, face)[2]
             if "\n" in text and not reader.legacy_text and caption_parts is None:
                 runs = runs or dict(
                     lines=[[{"text": row}] if row else [] for row in text.split("\n")]
                 )
                 runs.setdefault("follow", True)
-                face = style.get("fontfamily")
                 try:
                     scripts = origintext.line_scripts(source)
                     runs["pitch"] = origintext.line_pitch(runs["lines"], 1, face, scripts)
@@ -7592,11 +7596,17 @@ def _read_layer(
                             layout.setdefault("cached_note_positions", {})[gid] = [left / w, y / h]
                     else:
                         left, y = px, py + drop
+                line_box = None
+                if step is not None:
+                    # One line of the saved box, so that the writer can give an
+                    # edited note the box its new number of lines takes.
+                    rows = text.count("\n") + 1
+                    line_box = (left / w, y / h, height / rows, unit, face)
                 remember(
                     "text:" + sid,
                     "pos_frac",
                     header_span,
-                    (w, h, reference, drop),
+                    (w, h, reference, drop, line_box),
                     "note_anchor",
                 )
             ET.SubElement(
@@ -7611,6 +7621,8 @@ def _read_layer(
                 )
             if runs:
                 item["runs"] = {**runs, "color": color}
+            if step is not None:
+                item["line_step"] = step
             annotations.append({**item, **placement})
             if layout is not None:
                 layout.setdefault("named_texts", {})[key] = sid
