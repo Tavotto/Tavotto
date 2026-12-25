@@ -304,10 +304,14 @@ class DepthEdges(Artist):
                         ha="left" if sign > 0 else "right",
                         va="center",
                     )
+                    right, up = arm + sign * 3 / scale, 0
+                    if shift := edge.get("label_shift_em"):
+                        # 有来源偏移时按平面纵轴数字的规则摆，再叠加偏移。
+                        right = sign * 1.75 * edge["length"] / scale + shift[0] * size / scale
+                        up = (shift[1] - 0.30) * size / scale
+                        label.set_va("baseline")
                     label.set_transform(
-                        offset_copy(
-                            ax.transAxes, fig=ax.figure, x=arm + sign * 3 / scale, units="points"
-                        )
+                        offset_copy(ax.transAxes, fig=ax.figure, x=right, y=up, units="points")
                     )
                     self.parts.append(label)
         for part in self.parts:

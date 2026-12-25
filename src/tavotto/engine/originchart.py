@@ -101,6 +101,8 @@ _COLUMN_REF = re.compile(
 # Origin measures default horizontal-title clearance in 70/in tick arms.
 _TICK_LABEL_ARMS = {"outward": 1.75, "inward": 1.125}
 _XTITLE_ARMS = {"outward": 2.2 * originmarks.LENGTH_SCALE, "inward": 1.6 * originmarks.LENGTH_SCALE}
+# 瀑布图的 X 标题比平面图更贴近刻度数字，按标题字号收回；两页样例校准。
+_WATERFALL_TITLE_LIFT_EM = 0.49
 
 
 #: The plot library's own sample length, stated where the saved box sizes the rows.
@@ -3719,6 +3721,8 @@ def _read_layer(
                     )
                     if font_families.get(label) == "":
                         policy["fontfamily"] = origintext.INHERITED_FAMILY
+                    if waterfall and axis == "x":
+                        policy["lift_em"] = _WATERFALL_TITLE_LIFT_EM
                     ax["xlabel_tick_clearance" if axis == "x" else "left_ylabel_layout"] = policy
                     remember(gid, "pos_frac", span, (steps, counts, (w, h)), "axis_title_offset")
                     for attr in ("ha", "va"):
@@ -5173,6 +5177,11 @@ def _read_layer(
         if spatial_ordinate:
             if spatial_ordinate.get("depth_labels") is False:
                 camera["camera"]["depth_labels"] = False
+                if reader.native_front_ticks and (arm := spatial_ordinate.get("tick_length")):
+                    camera["camera"]["front_ticks"] = {
+                        "length": arm,
+                        "clearance": arm * _TICK_LABEL_ARMS["outward"],
+                    }
             for tick_gid in ("axes_0.xticks", "axes_0.yticks", "axes_1.yticks"):
                 patch(tick_gid, "fontsize", spatial_ordinate["tick_size"])
             span = spatial_ordinate["span"]
@@ -5387,6 +5396,9 @@ def _read_layer(
             unit,
             projection_scale,
         )
+        if not reader.native_depth_label_shift:
+            for edge in ax["depth_projection"].get("edges", {}).values():
+                edge.pop("label_shift_em", None)
         diagnostics.append("axis_format")
         individual_plots = ()
     elif arrow_rows:

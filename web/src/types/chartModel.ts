@@ -64,6 +64,7 @@ type DotBinning = { placement?: 'sample'; start: number; step: number; height: n
 interface TickClearance { outward: number; inward: number }
 interface AxisTitleLayout extends TickClearance {
   arm_gap_pt?: number
+  lift_em?: number
   offset_pt: [number, number]
   fontfamily?: string
   tick_fontfamily?: string
@@ -146,6 +147,7 @@ export interface ChartAxes {
       z_grid_faces?: ('xz' | 'yz')[]
       axis_edges?: ['back' | 'front', 'back' | 'front' | 0 | 1][]
       depth_labels?: boolean
+      front_ticks?: { length: number; clearance: number }
       marker_scale?: number
       clip_margin?: number
       clip_volume?: [[number, number], [number, number], [number, number]]
@@ -160,7 +162,7 @@ export interface ChartAxes {
     }
     grid_planes?: ('xy' | 'yz' | 'xz')[]
     floor_fill?: string
-    edges?: Record<'near' | 'far', { visible: boolean; color: string; linewidth: number; length: number; label_size: number; label_color: string }>
+    edges?: Record<'near' | 'far', { visible: boolean; color: string; linewidth: number; length: number; label_size: number; label_color: string; label_shift_em?: [number, number] }>
   }
   y_stack?: { group_starts: number[]; gap_fraction: number }
   calendar_ticks?: Partial<Record<'x' | 'y', { unix_day: number; interval: (typeof contract.DATE_INTERVALS)[number]; label: (typeof contract.DATE_LABELS)[number]; midpoint: boolean; include_end?: true; step_days?: number; week_start?: number }>>
@@ -985,6 +987,9 @@ export function validateChartModel(model: unknown): ChartVerdict {
             !Array.isArray(pair) || pair.length !== 2 || !oneOf(contract.CAMERA_SIDE_VALUES, pair[0])
             || (!oneOf(contract.CAMERA_SIDE_VALUES, pair[1]) && !(camera.spatial_ticks?.edges && (pair[1] === 0 || pair[1] === 1))))))
           || ('depth_labels' in camera && typeof camera.depth_labels !== 'boolean')
+          || ('front_ticks' in camera && (camera.depth_labels !== false
+            || !keysAllowed(camera.front_ticks, ['length', 'clearance'])
+            || ![camera.front_ticks?.length, camera.front_ticks?.clearance].every(v => isFiniteNumber(v) && v > 0)))
           || ('marker_scale' in camera && (!('clip_volume' in camera) || !isFiniteNumber(camera.marker_scale) || camera.marker_scale <= 0))
           || ('clip_volume' in camera && (!Array.isArray(camera.clip_volume) || camera.clip_volume.length !== 3
             || !camera.clip_volume.every(v => Array.isArray(v) && v.length === 2 && v.every(isFiniteNumber) && v[0] < v[1])))
@@ -1047,6 +1052,8 @@ export function validateChartModel(model: unknown): ChartVerdict {
           if (!keysAllowed(edge, contract.DEPTH_EDGE_KEYS)
             || typeof edge.visible !== 'boolean' || ![edge.color, edge.label_color].every(isRgb)
             || ![edge.linewidth, edge.length, edge.label_size].every(v => isFiniteNumber(v) && v >= 0)) return invalid()
+          if ('label_shift_em' in edge && (!Array.isArray(edge.label_shift_em) || edge.label_shift_em.length !== 2
+            || !edge.label_shift_em.every(isFiniteNumber))) return invalid()
         }
       }
     }
@@ -1249,6 +1256,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
       if (!gap || typeof gap !== 'object' || Array.isArray(gap)) return invalid()
       const withAlignment = key !== 'xlabel_tick_clearance' || 'alignment' in gap
       if ('arm_gap_pt' in gap && (!isFiniteNumber(gap.arm_gap_pt) || gap.arm_gap_pt < 0)) return invalid()
+      if ('lift_em' in gap && (!isFiniteNumber(gap.lift_em) || gap.lift_em < 0)) return invalid()
       if ('alignment' in gap) {
         const anchor = gap.alignment
         if (!keysAllowed(anchor, contract.AXIS_TITLE_ALIGNMENT_KEYS)

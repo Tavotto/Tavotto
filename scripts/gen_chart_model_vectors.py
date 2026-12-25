@@ -1469,6 +1469,8 @@ def _radial_and_xy_cases(binding):
         ("horizontal", "xlabel_tick_clearance", title, "ok"),
         ("vertical", "left_ylabel_layout", dict(title, fontfamily="Arial"), "ok"),
         ("hidden-arm", "left_ylabel_layout", dict(title, arm_gap_pt=15), "ok"),
+        ("lifted", "xlabel_tick_clearance", dict(title, lift_em=0.49), "ok"),
+        ("negative-lift", "xlabel_tick_clearance", dict(title, lift_em=-1), "chart_model_invalid"),
         ("null-layout", "left_ylabel_layout", None, "chart_model_invalid"),
         ("negative-arm", "left_ylabel_layout", dict(title, arm_gap_pt=-1), "chart_model_invalid"),
         (
@@ -4786,6 +4788,25 @@ def _spatial_cases(binding):
     projected["column_metadata"] = {"y1": {"label": "2.2e-2"}}
     projection = {"limits": [0.005, 0.05], "offset": [-0.3, -0.9], "source": "label", "step": 0.02}
     projected["axes"][0]["depth_projection"] = projection
+    edge = dict(
+        visible=True,
+        color="#000000",
+        linewidth=1,
+        length=5,
+        label_size=18,
+        label_color="#000000",
+    )
+    for name, shift, verdict in (
+        ("ok", [0.3, -0.15], "ok"),
+        ("short", [0.3], "chart_model_invalid"),
+        ("text", [0.3, "low"], "chart_model_invalid"),
+    ):
+        candidate = copy.deepcopy(projected)
+        candidate["axes"][0]["depth_projection"]["edges"] = {
+            "near": edge,
+            "far": {**edge, "label_shift_em": shift},
+        }
+        yield case("depth-label-shift-" + name, candidate, verdict, binding)
     camera = dict(
         basis=[[1, 0, 0], [0, 1, 0], [0, 0, -1]],
         anchor=[0.5, 0.5],
@@ -5288,6 +5309,21 @@ def _projected_axes_cases(binding, bars, projected, camera):
         candidate["dataset"]["columns"]["y1"][1] = height
         candidate["data_digest"] = cm.digest_of(candidate["dataset"])
         yield _bind_on_success("spatial-independent-ordinate-" + name, candidate, verdict, binding)
+    front_cases = (
+        ("ok", False, {"length": 8, "clearance": 14}, "ok"),
+        ("zero", False, {"length": 0, "clearance": 14}, "chart_model_invalid"),
+        ("missing", False, {"length": 8}, "chart_model_invalid"),
+        ("unknown", False, {"length": 8, "clearance": 14, "x": 1}, "chart_model_invalid"),
+        ("labelled-depth", True, {"length": 8, "clearance": 14}, "chart_model_invalid"),
+    )
+    for name, depth_labels, front, verdict in front_cases:
+        candidate = copy.deepcopy(spatial)
+        candidate["axes"][0]["depth_projection"]["camera"] = {
+            **camera,
+            "depth_labels": depth_labels,
+            "front_ticks": front,
+        }
+        yield case("spatial-front-ticks-" + name, candidate, verdict, binding)
     spatial_title = dict(
         axis="y",
         sides=[0, 1],

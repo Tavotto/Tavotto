@@ -37,6 +37,30 @@ def drawn_like(chart, like):
         {k: v for k, v in a.items() if k != "tick_label_shift" or k in stored_axes.get(a["id"], a)}
         for a in model["axes"]
     ]
+    for axis in model["axes"]:
+        projection = axis.get("depth_projection", {})
+        stored = stored_axes.get(axis["id"], {}).get("depth_projection", {})
+        if "front_ticks" in projection.get("camera", {}) and "front_ticks" not in stored.get(
+            "camera", {}
+        ):
+            camera = {k: v for k, v in projection["camera"].items() if k != "front_ticks"}
+            axis["depth_projection"] = {**projection, "camera": camera}
+        if "edges" in projection and any(
+            "label_shift_em" in edge for edge in projection["edges"].values()
+        ):
+            old = stored.get("edges", {})
+            edges = {
+                side: {
+                    k: v for k, v in edge.items() if k != "label_shift_em" or k in old.get(side, {})
+                }
+                for side, edge in projection["edges"].items()
+            }
+            axis["depth_projection"] = {**axis["depth_projection"], "edges": edges}
+        title = "xlabel_tick_clearance"
+        if "lift_em" in axis.get(title, {}) and "lift_em" not in stored_axes.get(
+            axis["id"], {}
+        ).get(title, {}):
+            axis[title] = {k: v for k, v in axis[title].items() if k != "lift_em"}
     if "long_minus" not in like:
         # 那时曲面、环形色标的负号不跟页面开关走：按归档自己存的写法。
         model["series"] = copy.deepcopy(model["series"])
@@ -93,6 +117,8 @@ class ReadOptions(_Standalone):
     native_worksheet_titles: bool = True
     native_ternary_grid: bool = True
     native_base_ticks: bool = True
+    native_front_ticks: bool = True
+    native_depth_label_shift: bool = True
     native_title_alignment: bool = True
     native_edge_lengths: bool = True
     native_mean_lines: bool = True
@@ -399,6 +425,12 @@ def _axis_options(axes, texts):
         if ax.get("depth_projection", {}).get("camera")
     ]
     return dict(
+        native_depth_label_shift=any(
+            "label_shift_em" in edge
+            for ax in axes
+            for edge in ax.get("depth_projection", {}).get("edges", {}).values()
+        ),
+        native_front_ticks=any("front_ticks" in camera for camera in cameras),
         # Earlier layouts omitted dormant grids; visible native lines still have to agree.
         hidden_grids="gridlines" in first,
         decimal_axes=first.get("decimal_exponents", {}),
