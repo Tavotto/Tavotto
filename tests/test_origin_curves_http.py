@@ -1615,6 +1615,8 @@ def test_outlined_scatter_group_after_a_line_has_its_own_native_pen(project):
     assert [s["style"]["color"] for s in (second, third)] == ["#515151", "#F14040"]
     assert third["style_sources"]["marker"] == third["style_sources"]["markersize"] == "plot2"
     assert second["style"]["markerfacecolor"] == "#FFFFFF"
+    # A follower draws the linked shape, so it needs the same size-relative edge.
+    assert third["marker_geometry"] == second["marker_geometry"]
     edits = [
         *panel["overrides"],
         dict(gid="axes_0.lines_2", prop="color", value="#bc168a"),

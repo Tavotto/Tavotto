@@ -4090,7 +4090,7 @@ def _validate_series(
         if "square_cells" in sr:
             _validate_square_cells(sr, columns, axis)
         if "marker_geometry" in sr or "connection" in sr:
-            _validate_line_geometry(sr, axis, columns, style)
+            _validate_line_geometry(sr, axis, columns, styles.with_linked_marker(sr, style))
         if "event_span" in sr:
             _validate_event_span(sr, axis, columns)
         if "band_gradient" in sr:
@@ -5937,6 +5937,13 @@ class _StyleSources:
         self.band_styles = {}
         self.fixed_group_shapes = {}
         self.region_ids = set()
+
+    def with_linked_marker(self, sr, style):
+        """A group member may draw its group head's symbol shape."""
+        links = sr.get("style_sources")
+        source = links.get("marker") if isinstance(links, dict) else None
+        head = self.line_styles.get(source, {}) if isinstance(source, str) else {}
+        return {"marker": head["marker"], **style} if "marker" in head else style
 
     def validate(self, sr, style, radar):
         s_id = sr["id"]
