@@ -2026,6 +2026,7 @@ def _read_layer(
     means_missing = (
         settings is not None
         and box_kind not in ("i_shape", "notched")
+        and not (box_kind == "profiles" and reader.native_profile_means)
         and settings[352] & 4
         and settings[352] != 4
     )
