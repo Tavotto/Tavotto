@@ -199,8 +199,10 @@ class _RequestOutcomeUnknown(RunError):
 class NativeTransport:
     """一条已认证的控制连接：**一个**常驻 reader + 按 request_id 配对。"""
 
-    def __init__(self, sock: socket.socket, *, on_event=None, on_close=None):
+    def __init__(self, sock: socket.socket, *, on_event=None, on_close=None, rewrite=None):
         self.sock = sock
+        #: 在项目副本里跑时把每一帧里的副本路径换回原项目（ADR 0255）；唯一的入口，后面谁都看不到副本路径
+        self._rewrite = rewrite
         self._rfile = sock.makefile("rb")
         self._on_event = on_event
         self._on_close = on_close
@@ -250,6 +252,8 @@ class NativeTransport:
         self._die(None)  # 干净的 EOF：对端正常收摊
 
     def _dispatch(self, frame: dict) -> None:
+        if self._rewrite is not None:
+            frame = self._rewrite(frame)
         # 握手帧与带外事件都不是"某条请求的响应"——它们没有 `request_id`，
         # 按响应去配对只会把它们当成孤儿丢掉（第一版就是这样：会话永远停在
         # `starting_python`，因为那条转发过来的 hello 谁都没接住）。
@@ -430,6 +434,11 @@ class NativeSession:
         #: 桌面拥有的进程所有者（`desktopproc.DesktopProcess`，鸭子类型：`finished` / `cancel()` /
         #: `pid`）。None = 进程是终端的——本模块绝不去结束它。
         self.owned = None
+        #: 独占的项目副本与放回结论（ADR 0255），字段名与 `pool` 的 worker 一致；None = 直接在项目上跑
+        self.replica = None
+        self.write_roots = None
+        self.last_build_kept_aside: list[dict] | None = None
+        self.last_build_locked_writes: list[str] | None = None
         #: 桌面拥有的会话的**不可变启动身份**（`execspec.ExecutionSpec`，owner=desktop）。含 argv / env 原文，
         #: 所以是私有的：不进 `public_state()` / `diagnostics()`，回执只取它的公开投影。终端拥有的为 None。
         self.spec = None
@@ -651,6 +660,8 @@ class NativeSession:
                 with self._lock:
                     self.figure_facts = list(facts)
             script_error = frame.get("script_error")
+            if frame.get("reason") == "script_end":
+                self._put_back(completed=not script_error)  # 先放回再宣布可以编辑
             category = executionfact.valid_exception_category(
                 script_error.get("exception_category") if isinstance(script_error, dict) else None
             )
@@ -676,6 +687,7 @@ class NativeSession:
         elif name == INPUT_REQUEST_EVENT:
             self._on_input_request(frame)
         elif name == "exit":
+            self._put_back(completed=_as_int(frame.get("code")) == 0)
             self._capture_missing_read(frame)
             mismatch = frame.get("image_format_mismatch")
             if isinstance(mismatch, dict):
@@ -703,6 +715,13 @@ class NativeSession:
                 self._barrier_snapshot_epoch = None
             self._release_lease()
             self._set_state(ENDED)
+
+    def _put_back(self, *, completed: bool) -> None:
+        """脚本到头了：结果放回项目。在 reader 线程里，绝不许让它死。"""
+        try:
+            pool.settle_replica(self, completed=completed)
+        except Exception as exc:  # noqa: BLE001
+            pool.LOG.warning("原生运行的结果没有放回: %s", type(exc).__name__)
 
     def _capture_missing_read(self, frame: dict) -> None:
         """Keep bounded paths privately, never in the event history or public state."""
@@ -982,6 +1001,10 @@ class NativeSession:
             # 所有者的等待线程与传输 reader 是两条线程：脚本正常退出时 exit 帧可能还在缓冲里。
             # 先等 reader 把最后一帧处理完（它会落 ENDED），再判「没通知就走了」
             transport.join_reader(2.0)
+        self._put_back(
+            completed=code == 0 and not cancelled
+        )  # atexit 里写的、没来得及说一声就退出的
+        pool.release_replica(self)
         with self._changed:
             self.cancelled = self.cancelled or cancelled
             if code is not None:

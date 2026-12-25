@@ -3756,7 +3756,7 @@ def _open_replica(worker) -> None:
     except OSError:
         # 记不下来就没法放回，用户的结果会丢：这次直接读原项目
         LOG.warning("项目副本的说明没写成，本次不用副本")
-        _discard_replica(worker)
+        discard_replica(worker)
         worker.replica = None
 
 
@@ -3770,7 +3770,7 @@ def _isolated(worker) -> bool:
     return writetripwire.split_isolation(worker.write_roots or ())[1] is not None
 
 
-def _settle_replica(worker, *, completed: bool) -> None:
+def settle_replica(worker, *, completed: bool) -> None:
     """这次运行到头了：结果放回项目（ADR 0255 第三期）。进程还在写时不许调。绝不抛。"""
     replica = getattr(worker, "replica", None)
     if replica is None or replica.done or _isolated(worker):
@@ -3781,8 +3781,10 @@ def _settle_replica(worker, *, completed: bool) -> None:
         replica, completed=completed and not stale, allowed=worker.write_roots
     )
     worker.replica_settled = True
+    # 原生会话脚本结束与进程退出各放一次：接着记，不清掉前一次的
     worker.last_build_kept_aside = [
-        {"file": file, "saved_as": side} for file, side in report.kept_aside
+        *(getattr(worker, "last_build_kept_aside", None) or []),
+        *({"file": file, "saved_as": side} for file, side in report.kept_aside),
     ]
     if report.locked:
         worker.last_build_locked_writes = [
@@ -3791,16 +3793,16 @@ def _settle_replica(worker, *, completed: bool) -> None:
         ]
 
 
-def _release_replica(worker) -> None:
+def release_replica(worker) -> None:
     """进程**确认退出**后交还副本（幂等），留给下次运行增量同步。"""
     replica = getattr(worker, "replica", None)
     if replica is not None:
         if not getattr(worker, "replica_settled", False):
-            _settle_replica(worker, completed=False)  # 跑到一半被停下的
+            settle_replica(worker, completed=False)  # 跑到一半被停下的
         projectreplica.release(replica)
 
 
-def _discard_replica(worker) -> None:
+def discard_replica(worker) -> None:
     """删掉副本（幂等）：起进程失败、或旧进程是不是真退了说不清时用，绝不留给别的运行。
 
     删不掉只记日志：关停不许因它失败，下次启动 `sweep` 再清。"""
@@ -4015,13 +4017,13 @@ class EngineWorker:
             )
         except OSError as exc:
             self._log.close()
-            _discard_replica(self)
+            discard_replica(self)
             error = WorkerError(f"Failed to start Python worker: {exc}", code="spawn_failed")
             error.extra = {"request_sent": False, "errno": exc.errno}
             raise error from exc
         except BaseException:
             self._log.close()
-            _discard_replica(self)
+            discard_replica(self)
             raise
         cur = getattr(_TRACE, "cur", None)
         if cur is not None:
@@ -4556,7 +4558,7 @@ class EngineWorker:
             _clear_captured_inputs(self)
             self.build_failed = True
             if self.alive():  # 脚本自己报错、进程还在：已经写完了
-                _settle_replica(self, completed=False)
+                settle_replica(self, completed=False)
             self.last_build_source_sha256 = None
             self.last_build_redirected_write_attempts = None
             self.last_build_locked_writes = None
@@ -4588,7 +4590,7 @@ class EngineWorker:
             raise
         self.last_patch_hash = _EMPTY_PATCH_HASH
         self.last_patch_hash_by_stem.clear()  # 每个 stem 都回到脚本原样
-        _settle_replica(self, completed=True)
+        settle_replica(self, completed=True)
         return resp
 
     def override(
@@ -4827,7 +4829,7 @@ class EngineWorker:
         self._fenced = not confirmed
         if confirmed:
             self._close_handles()
-            _release_replica(self)
+            release_replica(self)
         return confirmed
 
     def shutdown(self) -> bool:
@@ -5246,7 +5248,7 @@ class WorkerdWorker:
         try:
             self._open()
         except BaseException:
-            _discard_replica(self)
+            discard_replica(self)
             raise
 
     # ---------------------------------------------------------------- 会话
@@ -5511,7 +5513,7 @@ class WorkerdWorker:
                 if exc.code == "unknown_session" and attempt == 0:
                     LOG.warning("workerd 会话已失效，重开: %s", self.script_name)
                     used = getattr(self, "replica", None)
-                    _discard_replica(self)  # 旧进程用过的那份不能接着用
+                    discard_replica(self)  # 旧进程用过的那份不能接着用
                     _open_replica(self)
                     if used is not None and "input_declaration" in payload:
                         declared = used.map_back(payload["input_declaration"])
@@ -5623,7 +5625,7 @@ class WorkerdWorker:
             _clear_captured_inputs(self)
             self.build_failed = True  # 与 EngineWorker 同一个判据
             if self.alive():
-                _settle_replica(self, completed=False)
+                settle_replica(self, completed=False)
             self.last_build_source_sha256 = None
             self.last_build_redirected_write_attempts = None
             self.last_build_locked_writes = None
@@ -5655,7 +5657,7 @@ class WorkerdWorker:
             raise
         self.last_patch_hash = _EMPTY_PATCH_HASH
         self.last_patch_hash_by_stem.clear()  # 每个 stem 都回到脚本原样
-        _settle_replica(self, completed=True)
+        settle_replica(self, completed=True)
         return resp
 
     def override(
@@ -5826,7 +5828,7 @@ class WorkerdWorker:
             # A released reference can leave the same spawn cached and alive.
             confirmed = _workerd_close_confirmed(response)
             if confirmed:
-                _release_replica(self)
+                release_replica(self)
             return confirmed
         except workerd_client.WorkerdError:
             return False
@@ -5861,7 +5863,7 @@ class WorkerdWorker:
             confirmed = _workerd_close_confirmed(response)
             self._fenced = not confirmed
             if confirmed:
-                _release_replica(self)
+                release_replica(self)
             return confirmed
         finally:
             self._dead = True

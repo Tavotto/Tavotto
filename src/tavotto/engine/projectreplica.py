@@ -54,6 +54,7 @@ SKIP_DIRS = frozenset(
     }
 )
 SKIP_FILES = frozenset({".DS_Store", "Thumbs.db"})
+CHILD_FILE = "child.pid"
 
 REASON_TOO_LARGE = "too_large"
 REASON_NO_SPACE = "no_space"
@@ -141,6 +142,8 @@ class Replica:
     dirs: frozenset[str] = field(repr=False)
     #: 已交还或已删。一份只能交还一次：再交一次时它可能已经借给别的运行了
     done: bool = field(default=False, init=False, repr=False)
+    #: 与用户的改动冲突、已另存过的 `{相对路径: 副本身份}`：没再变就不重复处理
+    aside: dict[str, Identity] = field(default_factory=dict, init=False, repr=False)
 
     def to_project(self, text: str) -> str:
         """把一段文字里的副本路径换回原项目路径（两种斜杠都认）。"""
@@ -158,24 +161,23 @@ class Replica:
             return {k: self.map_back(v) for k, v in value.items()}
         return value
 
+    def enter(self, path: str, *, must_exist: bool = True) -> str:
+        """项目里的绝对路径换成副本里的那一份；项目外的、副本里没有的原样。"""
+        try:
+            rel = os.path.relpath(os.path.realpath(path), os.path.realpath(self.project))
+        except ValueError:  # Windows 上不同盘
+            return path
+        if rel == os.pardir or rel.startswith(os.pardir + os.sep):
+            return path
+        copied = os.path.normpath(os.path.join(self.root, rel))
+        return copied if not must_exist or os.path.exists(copied) else path
+
     def input_declaration(self, candidate: dict) -> dict:
         """声明过的输入换成副本里的那一份：脚本读的是它。项目外的改指目标、副本里没有的文件不动。"""
-        project = os.path.realpath(self.project)
-
-        def inside(path: str) -> str:
-            try:
-                rel = os.path.relpath(os.path.realpath(path), project)
-            except ValueError:  # Windows 上不同盘
-                return path
-            if rel == os.pardir or rel.startswith(os.pardir + os.sep):
-                return path
-            copied = os.path.join(self.root, rel)
-            return copied if os.path.isfile(copied) else path
-
         return {
             **candidate,
-            "script_path": inside(candidate["script_path"]),
-            "files": [{**row, "path": inside(row["path"])} for row in candidate["files"]],
+            "script_path": self.enter(candidate["script_path"]),
+            "files": [{**row, "path": self.enter(row["path"])} for row in candidate["files"]],
         }
 
     @property
@@ -190,6 +192,31 @@ class Replica:
         root = str(self.root)
         cwd = execspec.run_cwd(root, spec.target, mode) or root
         return replace(spec, project_root=root, cwd=cwd, cwd_mode=mode)
+
+    def native_spec(self, spec):
+        """用户自己的 Python 直接运行时的执行版。命令行参数里写死的项目绝对路径一并换过来，`--out=/项目/结果` 也认。"""
+
+        def arg(text: str) -> str:
+            head, eq, tail = text.partition("=")
+            if eq and head.startswith("-") and os.path.isabs(tail):
+                return head + eq + self.enter(tail, must_exist=False)
+            return self.enter(text, must_exist=False) if os.path.isabs(text) else text
+
+        source = spec.script_source
+        return replace(
+            spec,
+            project_root=str(self.root),
+            cwd=self.enter(spec.cwd),
+            raw_target=self.enter(spec.raw_target)
+            if os.path.isabs(spec.raw_target)
+            else spec.raw_target,
+            script_source=self.enter(source) if source else source,
+            argv=tuple(arg(a) for a in spec.argv),
+        )
+
+    def note_child(self, pid: int) -> None:
+        """记下在里面跑的进程：Tavotto 崩了它可能还在跑，`sweep` 要等它结束。"""
+        (self.root.parent / CHILD_FILE).write_text(str(pid), encoding="ascii")
 
     def is_current(self) -> bool:
         """原项目是否还和备好它时一样。"""
@@ -214,6 +241,14 @@ def base_dir() -> Path:
 _swept = False
 
 
+def _child_running(holder: Path) -> bool:
+    try:
+        child = int((holder / CHILD_FILE).read_text(encoding="ascii"))
+    except (OSError, ValueError):
+        return False
+    return procalive.pid_alive(child) is not False
+
+
 def sweep(recover=None) -> int:
     """删掉属主进程已不在的副本（上次崩溃或被强杀留下的），回删了几份。量不清属主死活的一律留着。
 
@@ -226,6 +261,8 @@ def sweep(recover=None) -> int:
     for entry in holders:
         pid = entry.name.partition("-")[0]
         if not pid.isdigit() or _is_link(entry) or procalive.pid_alive(int(pid)) is not False:
+            continue
+        if _child_running(Path(entry.path)):
             continue
         try:
             if recover is not None:

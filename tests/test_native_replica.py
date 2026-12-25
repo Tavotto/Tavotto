@@ -1,0 +1,161 @@
+"""用户自己的 Python 直接运行时也在项目副本里跑（ADR 0255 第三期之二）：结果照旧作用到项目，用户的改动不丢。"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from support import desktopkit, nativekit
+from tavotto.engine import (
+    desktopproc,
+    nativesession,
+    pool,
+    projectreplica as pr,
+    replicaputback as rp,
+)
+
+pytestmark = nativekit.needs_user_python
+
+BODY = """\
+import os, sys
+HERE = os.path.dirname(os.path.abspath(__file__))
+fig, ax = plt.subplots()
+ax.plot([1, 2])
+fig.savefig(os.path.join(HERE, "fig.png"))
+"""
+
+
+@pytest.fixture(autouse=True)
+def _on(monkeypatch, tmp_path):
+    monkeypatch.setenv(pr.ENV_SWITCH, "1")
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(pr, "_idle", [])
+    monkeypatch.setattr(pr, "_swept", True)
+    monkeypatch.setattr(rp, "_ours", {})
+
+
+def start(tmp_path, extra, **kw):
+    launch = desktopkit.launch_for(tmp_path, desktopkit.FIGURE_HEADER + BODY + extra, **kw)
+    return Path(launch.spec.project_root), lambda: desktopproc.start(launch)
+
+
+def test_results_reach_the_project_before_editing_starts(tmp_path):
+    root, go = start(
+        tmp_path,
+        "open(os.path.join(HERE, 'r.csv'), 'w').write('new')\n"
+        "os.remove(os.path.join(HERE, 'stale.txt'))\n"
+        "print('ran in', HERE)\n",
+    )
+    (root / "r.csv").write_text("old", encoding="utf-8")
+    (root / "stale.txt").write_text("x", encoding="utf-8")
+    session = go()
+    try:
+        nativekit.wait_state(session, [nativesession.BARRIER])
+        copy = session.replica.root
+        assert copy != root and copy.exists()
+        assert (root / "fig.png").read_bytes()[:4] == b"\x89PNG"
+        assert (root / "r.csv").read_text(encoding="utf-8") == "new"
+        assert not (root / "stale.txt").exists()
+        assert pool.kept_aside_of_build(session) is None
+        resp = session.ensure_built()
+        assert "fig" in resp["stems"]
+        # 副本路径一处都不外露
+        shown = json.dumps([resp, session.public_state(), session.figure_facts], default=str)
+        assert session.replica.token not in shown
+        assert session.spec.project_root == str(root)
+        desktopkit.finish(session)
+        assert session.replica.token not in desktopkit.tail(session)
+        assert str(root) in desktopkit.tail(session)
+        assert session.replica.done
+    finally:
+        if not session.owned.finished:
+            session.cancel_owned()
+
+
+def test_the_users_own_edit_is_kept(tmp_path):
+    root, go = start(
+        tmp_path,
+        "import time\n"
+        "open(os.path.join(HERE, 'r.csv'), 'w').write('script')\n"
+        "open(sys.argv[1], 'w').write('ready')\n"
+        "while os.path.exists(sys.argv[1]): time.sleep(0.05)\n",
+        argv=(str(tmp_path / "outside-flag"),),
+    )
+    (root / "r.csv").write_text("old", encoding="utf-8")
+    session = go()
+    try:
+        flag = tmp_path / "outside-flag"
+        desktopkit.wait_until(flag.exists)
+        (root / "r.csv").write_text("the user", encoding="utf-8")
+        flag.unlink()
+        nativekit.wait_state(session, [nativesession.BARRIER])
+        want = [{"file": "r.csv", "saved_as": "r_script.csv"}]
+        assert pool.kept_aside_of_build(session) == want
+        assert (root / "r.csv").read_text(encoding="utf-8") == "the user"
+        assert (root / "r_script.csv").read_text(encoding="utf-8") == "script"
+        desktopkit.finish(session)
+        assert pool.kept_aside_of_build(session) == want  # 进程退出时不重复提醒
+    finally:
+        if not session.owned.finished:
+            session.cancel_owned()
+
+
+def test_cancelling_keeps_new_results_and_old_files(tmp_path):
+    flag = tmp_path / "flag"
+    root, go = start(
+        tmp_path,
+        "import time\n"
+        "open(os.path.join(HERE, 'part.csv'), 'w').write('new')\n"
+        "open(os.path.join(HERE, 'r.csv'), 'w').write('half')\n"
+        "open(sys.argv[1], 'w').write('ready')\n"
+        "time.sleep(600)\n",
+        argv=(str(flag),),
+    )
+    (root / "r.csv").write_text("old", encoding="utf-8")
+    session = go()
+    desktopkit.wait_until(flag.exists)
+    session.cancel_owned()
+    assert (root / "part.csv").read_text(encoding="utf-8") == "new"
+    assert (root / "r.csv").read_text(encoding="utf-8") == "old"
+
+
+def test_a_project_path_given_as_an_argument_follows_the_copy(tmp_path):
+    """写死的项目绝对路径要是还指向原项目，就绕过副本直接覆盖了用户的文件。"""
+    a, b = tmp_path / "proj" / "a.csv", tmp_path / "proj" / "b.csv"
+    outside = tmp_path / "elsewhere.csv"
+    launch = desktopkit.launch_for(
+        tmp_path, "pass\n", argv=(str(a), f"--out={b}", str(outside), "x=1")
+    )
+    replica = pr.create(launch.spec.project_root)
+    run = replica.native_spec(launch.spec)
+    assert run.argv == (
+        str(replica.root / "a.csv"),
+        f"--out={replica.root / 'b.csv'}",
+        str(outside),
+        "x=1",
+    )
+    assert run.cwd == launch.spec.cwd  # 工作目录在项目外：原样
+    assert launch.spec.argv[0] == str(a)
+
+
+def test_a_copy_whose_script_still_runs_is_not_swept(tmp_path, monkeypatch):
+    """Tavotto 崩了，用户的脚本还在里面跑：等它结束再救结果、再删。"""
+    root = tmp_path / "p"
+    root.mkdir()
+    (root / "a.txt").write_text("a", encoding="utf-8")
+    replica = pr.create(root)
+    rp.start(replica, relative_lands=True, native=True)
+    replica.note_child(4242)
+    (replica.root / "late.csv").write_text("hours of work", encoding="utf-8")
+    (root / "a.txt").unlink()  # 之后用户自己删的，不许又冒出来
+    dead = replica.root.parent.with_name("999999999-dead")
+    replica.root.parent.rename(dead)
+    alive = {4242}
+    monkeypatch.setattr(pr.procalive, "pid_alive", lambda pid: pid in alive)
+    assert pr.sweep(rp.recover) == 0 and dead.exists()
+    alive.clear()
+    assert pr.sweep(rp.recover) == 1
+    assert (root / "late.csv").read_text(encoding="utf-8") == "hours of work"
+    assert not (root / "a.txt").exists()

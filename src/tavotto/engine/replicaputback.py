@@ -63,7 +63,13 @@ def start(replica: Replica, *, relative_lands: bool, native: bool) -> None:
         (holder / name).unlink(missing_ok=True)
     (holder / writejournal.RUN_FILE).write_text(
         json.dumps(
-            {"project": str(replica.project), "relative_lands": relative_lands, "native": native}
+            {
+                "project": str(replica.project),
+                "relative_lands": relative_lands,
+                "native": native,
+                # 原生运行没有记账：崩溃后靠它分出哪些是脚本新写的
+                "known": sorted(replica.synced) if native else [],
+            }
         ),
         encoding="utf-8",
     )
@@ -246,6 +252,8 @@ def put_back(replica: Replica, *, completed: bool, allowed=None) -> Report:
         folded = {rel.casefold(): ok for rel, ok in lands.items()}
         for rel in sorted(files):
             pair = replica.synced.get(rel)
+            if replica.aside.get(rel) == files[rel]:
+                continue
             if (pair is not None and pair[1] == files[rel]) or not lands.get(
                 rel, folded.get(rel.casefold(), True)
             ):
@@ -261,9 +269,12 @@ def put_back(replica: Replica, *, completed: bool, allowed=None) -> Report:
                 if rel not in replica.dirs and not dst.exists() and target.permits(dst):
                     dst.mkdir(parents=True, exist_ok=True)
             for rel, base in todo:
+                conflicts = len(report.kept_aside)
                 placed = _place(target, root, rel, base, completed, report)
                 if placed is not None:
                     replica.synced[rel] = (placed, files[rel])
+                elif len(report.kept_aside) > conflicts:
+                    replica.aside[rel] = files[rel]
             if native and completed:
                 _remove_gone(replica, files, dirs, target, report)
             target.backups.prune()
@@ -385,7 +396,11 @@ def recover(holder: Path) -> Report | None:
         completed = bool(pending["completed"])
         todo = [(rel, tuple(base) if base else None) for rel, base in pending["files"]]
     except (OSError, ValueError, KeyError, TypeError):
-        todo = [(rel, None) for rel, ok in sorted(_lands(holder, ()).items()) if ok]
+        if info.get("native"):
+            fresh = sorted(set(_walk(root)[1]) - set(info.get("known") or ()))
+        else:
+            fresh = [rel for rel, ok in sorted(_lands(holder, ()).items()) if ok]
+        todo = [(rel, None) for rel in fresh]
         todo = [(rel, base) for rel, base in todo if not (project / rel).exists()]
     report = Report()
     target = _Target(project)
