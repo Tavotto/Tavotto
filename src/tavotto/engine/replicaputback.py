@@ -23,7 +23,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import atomicio, config, longpath, writejournal
+from . import atomicio, config, longpath, winchangetime, writejournal
 from .projectreplica import SKIP_DIRS, SKIP_FILES, Identity, Replica, _identity, _is_link
 
 LOG = logging.getLogger("tavotto.engine")
@@ -124,6 +124,7 @@ def _walk(root: Path) -> tuple[list[str], dict[str, Identity]]:
     stack = [""]
     while stack:
         rel_dir = stack.pop()
+        changed = winchangetime.of_directory(longpath.extended(root / rel_dir))
         with os.scandir(longpath.long(root / rel_dir)) as it:
             for entry in it:
                 rel = os.path.join(rel_dir, entry.name)
@@ -136,7 +137,7 @@ def _walk(root: Path) -> tuple[list[str], dict[str, Identity]]:
                     continue
                 st = os.stat(entry.path, follow_symlinks=False)
                 if entry.name not in SKIP_FILES and stat.S_ISREG(st.st_mode):
-                    files[rel] = _identity(st)
+                    files[rel] = _identity(st, changed.get(entry.name))
     return dirs, files
 
 
@@ -155,8 +156,9 @@ def _untouched(path: Path, base: Identity | None) -> bool:
         return True
     if base is None or now is None:
         return base is now
-    # 备副本时刚动过的只记了前两项（`projectreplica._look`）
-    return now[:2] == base[:2] if base[2] == -1 else now == base
+    # 只看大小与修改时间：网盘同步、杀毒、改权限都会动更改时间，拿它判会把没改过的文件报成冲突。
+    # 「同大小又把修改时间拨回去」的用户改动会漏，改写前的备份里有那一份
+    return now[:2] == base[:2]
 
 
 def _same(a: Path, b: Path) -> bool:

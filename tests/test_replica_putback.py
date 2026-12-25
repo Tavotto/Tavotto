@@ -100,6 +100,12 @@ def test_same_content_on_both_sides_is_not_a_conflict(proj):
     assert not (proj / "old_script.csv").exists()
 
 
+def test_touching_only_the_attributes_is_not_an_edit(proj):
+    """网盘同步、备份软件会改权限或属性：内容没动就不算用户改过。"""
+    _, report = run(proj, lambda c: put(c, "old.csv", "S"), lambda p: (p / "old.csv").chmod(0o640))
+    assert report.kept_aside == [] and got(proj, "old.csv") == "S"
+
+
 def test_user_edits_to_untouched_files_and_scripts_stay(proj):
     def user(p):
         put(p, "data.csv", "USER")
