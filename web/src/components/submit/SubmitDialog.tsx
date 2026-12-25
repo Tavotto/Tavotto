@@ -354,8 +354,11 @@ function ReqRow({
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex items-baseline gap-2">
           <span className="shrink-0 whitespace-nowrap text-sm font-medium text-ink">{rowName(r)}</span>
-          <span className="min-w-0 truncate text-sm text-ink-2">{rowWant(r, entry)}</span>
-          {strength && <span className="shrink-0 text-xs text-ink-3">{strength}</span>}
+          {/* 有提示时要求值不让位（它本来就短），窄了省略的是提示 */}
+          <span className={cn('text-sm text-ink-2', note ? 'shrink-0 whitespace-nowrap' : 'min-w-0 truncate')}>{rowWant(r, entry)}</span>
+          {strength && (
+            <span className={cn('text-xs text-ink-3', note ? 'min-w-0 truncate' : 'shrink-0')} title={note ? strength : undefined}>{strength}</span>
+          )}
         </div>
         {(() => {
           // 「对着原文看一眼」逐行重复没信息量：没判过、没处理、也没有逐图说法时不写这一行

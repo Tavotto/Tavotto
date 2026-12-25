@@ -3319,7 +3319,7 @@
       "line": "{{value}} pt に太くする"
     },
     "result": {
-      "needsConversion": "RGB で書き出すため、別途変換が必要です",
+      "needsConversion": "RGB 書き出し、要変換",
       "pass": "適合",
       "fixed": "修正済み",
       "acked": "確認済み",

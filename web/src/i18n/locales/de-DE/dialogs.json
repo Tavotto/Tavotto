@@ -3362,7 +3362,7 @@
       "line": "Auf {{value}} pt verstärken"
     },
     "result": {
-      "needsConversion": "Export in RGB; bitte separat umwandeln",
+      "needsConversion": "RGB-Export, umwandeln",
       "pass": "erfüllt",
       "fixed": "behoben",
       "acked": "Geprüft",
