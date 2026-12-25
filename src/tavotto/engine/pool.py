@@ -4565,7 +4565,9 @@ class EngineWorker:
         except BaseException:
             _clear_captured_inputs(self)
             self.build_failed = True
-            if self.alive():  # 脚本自己报错、进程还在：已经写完了
+            if (
+                getattr(self, "replica", None) and self.alive()
+            ):  # 脚本自己报错、进程还在：已经写完了
                 settle_replica(self, completed=False)
             self.last_build_source_sha256 = None
             self.last_build_redirected_write_attempts = None
@@ -5635,7 +5637,7 @@ class WorkerdWorker:
         except BaseException:
             _clear_captured_inputs(self)
             self.build_failed = True  # 与 EngineWorker 同一个判据
-            if self.alive():
+            if getattr(self, "replica", None) and self.alive():
                 settle_replica(self, completed=False)
             self.last_build_source_sha256 = None
             self.last_build_redirected_write_attempts = None
