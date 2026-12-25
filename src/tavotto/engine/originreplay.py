@@ -24,6 +24,18 @@ from . import (
     origintext,
 )
 
+# 只决定怎么画、后来才记进模型的字段；旧归档没有它们。
+DRAWING_KEYS = ("default_fontfamily", "long_minus")
+
+
+def drawn_like(chart, like):
+    """按 ``like`` 那份归档的画法重读来源，否则重画结果对不上，旧图就写不回去了。"""
+    model = chart["model"]
+    return {
+        **chart,
+        "model": {k: v for k, v in model.items() if k not in DRAWING_KEYS or k in like},
+    }
+
 
 @dataclass(frozen=True, kw_only=True)
 class _Standalone:
@@ -601,7 +613,7 @@ class ArchivedPage:
         expected = self.expected["model"]
         # A column slice or caption that both stored copies predate can be
         # projected out. Losing it in the live chart alone breaks ownership.
-        for key in ("column_views", "column_metadata", "default_fontfamily", "long_minus"):
+        for key in ("column_views", "column_metadata", *DRAWING_KEYS):
             if key not in self.original and key not in expected:
                 model.pop(key, None)
         restored = {**chart, "binding": binding, "model": model}
