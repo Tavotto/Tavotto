@@ -69,11 +69,16 @@ def test_a_bad_region_has_a_stable_code(tmp_path, kw, code):
     assert ei.value.code == code
 
 
-def test_a_region_on_a_text_table_is_refused(tmp_path):
+def test_a_region_on_a_text_table_reads_that_block(tmp_path):
+    """逗号 / 制表符 / 分号的文本表也有行列，可以只读一块（ADR 0247 修订 2026-12-24 第二版）；按空白切的没有列位置，照旧拒绝。"""
     path = tmp_path / "t.csv"
     path.write_text("a,b\n1,2\n", encoding="utf-8")
+    one = adf.inspect_data_source(path, None, v2=True, region="A1:A2")
+    assert (one.columns, one.rows) == (["a"], [["1"]])
+    spaced = tmp_path / "t.txt"
+    spaced.write_text("a  b\n1  2\n2  3\n3  4\n", encoding="utf-8")
     with pytest.raises(adf.DataSourceError):
-        adf.inspect_data_source(path, None, v2=True, region="A1:B2")
+        adf.inspect_data_source(spaced, None, v2=True, region="A1:A2")
     assert adf.inspect_data_source(path, None, v2=True).columns == ["a", "b"], "不给 = 不变"
 
 

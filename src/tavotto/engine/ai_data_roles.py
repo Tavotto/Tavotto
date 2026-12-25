@@ -1598,7 +1598,11 @@ def _judge(
 
     header_row: int | None = None
     dropped = 0
-    if data_path is not None and adf.table_kind(data_path) in ("text", "csv", "tsv"):
+    if (
+        data_path is not None
+        and values.region is None  # 只读其中一块：整份文件的表头行对它没有意义
+        and adf.table_kind(data_path) in ("text", "csv", "tsv")
+    ):
         tt = adf.read_text_table(data_path)
         preview = make_preview(tt)
         if preview is not None and total - (time.monotonic() - t0) > 3:

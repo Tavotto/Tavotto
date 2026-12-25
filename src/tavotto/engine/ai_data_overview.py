@@ -210,6 +210,16 @@ def overview(root: str | Path, path, *, sheet=None, header_row=None, region=None
             if blocks:
                 out["blocks"] = blocks
         return out
+    if region is not None:  # 文本表里的一块：与工作表的一块同一套读法
+        out = _base(rel, "ok")
+        try:
+            titled = layout_mod.titled_header(file, None, region)
+            summ = adf.inspect_data_source(file, None, v2=True, region=region, header_row=titled)
+        except adf.DataSourceError as exc:
+            out.update(status="unreadable", code=exc.code)
+            return out
+        _fill(out, summ)
+        return out
     try:
         info = adf.read_text_table(file, header_row=hrow, use_cache=True)
     except Exception:  # noqa: BLE001
@@ -228,7 +238,21 @@ def overview(root: str | Path, path, *, sheet=None, header_row=None, region=None
     )
     if info.summary is not None:
         _fill(out, info.summary)
+    if hrow is None:
+        blocks = text_blocks(file, info)
+        if blocks:
+            out["blocks"] = blocks
     return out
+
+
+def text_blocks(file: Path, info: adf.TextTable) -> list[dict]:
+    """文本表里的几块（给用户挑）：整份读不成、可能是因为放着几块；或读得成、但有整列为空的分隔列（并排几张表）。其余 = 空，不多读一遍。"""
+    s = info.summary
+    if s is None:
+        maybe = info.status == "unsure" or info.code in ("data_header_invalid", "data_ragged")
+    else:
+        maybe = bool(s.header_layers and s.header_layers[2])
+    return layout_mod.data_blocks(file) if maybe else []
 
 
 # --------------------------------------------------------------------------- 脚本的来源

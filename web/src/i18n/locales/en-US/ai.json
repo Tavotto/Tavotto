@@ -666,6 +666,8 @@
     "blocks": {
       "lead_one": "{{count}} table in this sheet can be plotted. Choose it to start.",
       "lead_other": "{{count}} tables in this sheet can be plotted. Choose one to start.",
+      "leadFile_one": "{{count}} table in this file can be plotted. Choose it to start.",
+      "leadFile_other": "{{count}} tables in this file can be plotted. Choose one to start.",
       "row": "Table"
     },
     "reading": {

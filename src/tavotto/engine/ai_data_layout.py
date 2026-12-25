@@ -101,6 +101,16 @@ class _OneRead:
         return [list(r) for r in self._rows[key]]
 
 
+def _open(path: Path):
+    """工作簿，或当成一张工作表读的文本表（`adf.TextBook`）；两者都不是 = `DataSourceError`。"""
+    if adf.table_kind(path) == "xlsx":
+        return xlsxread.XlsxBook(path)
+    book = adf.text_book(path)
+    if book is None:
+        raise adf.DataSourceError("data_header_invalid")
+    return book
+
+
 def _call(s, path: Path, module: str) -> str | None:
     """脚本里读出这张表的那一句（与规则读表生成的画图脚本同一个 `_xlsx_reader_expr` / `_reader_expr`）：几层表头、分隔列、单位行都已写好。"""
     from . import ai_data_template  # 延后 import：只有整理任务用得到
@@ -392,7 +402,7 @@ def _side_tables(path: Path, sheet: str) -> list[dict]:
     """整张读得成、其实并排放着几张表（ADR 0247 修订 2026-12-24）：空列隔开的每一段都以**同名、排好序的数值列**开头（各有各的 `Time (h)`），后面还有别的列。
 
     `mean | sd |（空）| mean | sd` 这类一张表里的几组不算：开头那列没有顺序，或名字本身是统计量。每一段都要单独读得成，否则 = 空（照旧读整张）。"""
-    with xlsxread.XlsxBook(path) as book:
+    with _open(path) as book:
         one = _OneRead(book)
         try:
             s = adf._summarize_book(one, sheet, parse=adf.parse_cell)
@@ -460,14 +470,29 @@ def _side_tables(path: Path, sheet: str) -> list[dict]:
         return out
 
 
+def _text_layout(path: Path) -> dict:
+    """文本表的分块与每块的读法，形状同 `table_layout(pick=True)`。列数对不齐的文件整份不读，只列自己对得齐的块。"""
+    with _open(path) as book:
+        one = _OneRead(book)
+        out = {"ok": True, "kind": "text", "sheet": None}
+        out.update(_grid(one.read(), book.row_numbers, (), None, None, path, None))
+        whole = {"ok": False, "code": "data_header_invalid"}
+        out["reading"] = whole if book.ragged() else _reading(path, None, None, one)
+        if not out["reading"]["ok"]:
+            out["blocks"] = [b for b in out["blocks"] if not book.ragged(b["range"])]
+            _block_readings(one, None, path, out["blocks"], None, True)
+    return out
+
+
 def data_blocks(path: str | Path, sheet: str | None = None) -> list[dict]:
     """整张工作表读不成、因为里面放着几块数据时：读得成的那几块 `[{region, title, rows, columns, width}]`，给用户挑（ADR 0247 修订 2026-12-23）。
 
-    `title` 是列名上面单独成行的字（`Figure 6E · 5 min`），没有 = None；`columns` 是列名（最多 `READING_COLUMNS` 个）、`width` 是实际列数。不是工作簿、整张读得成、只有一块数据、读不了 = 空。"""
-    if adf.table_kind(Path(path)) != "xlsx":
-        return []
+    `title` 是列名上面单独成行的字（`Figure 6E · 5 min`），没有 = None；`columns` 是列名（最多 `READING_COLUMNS` 个）、`width` 是实际列数。文本表同样（`adf.TextBook`）。整张读得成、只有一块数据、读不了 = 空。"""
     try:
-        lay = table_layout(path, sheet, pick=True)
+        if adf.table_kind(Path(path)) == "xlsx":
+            lay = table_layout(path, sheet, pick=True)
+        else:
+            lay = _text_layout(Path(path))
     except (LayoutError, adf.DataSourceError, xlsxread.XlsxError):
         return []
     if not lay.get("ok"):
@@ -499,8 +524,8 @@ def data_blocks(path: str | Path, sheet: str | None = None) -> list[dict]:
 def titled_header(path: str | Path, sheet: str | None, region: str) -> int | None:
     """点名的一块只有一列、第一格是图号时，列名所在的行号（`_titled_column`）；其余 None = 按常规找表头。"""
     try:
-        with xlsxread.XlsxBook(Path(path)) as book:
+        with _open(Path(path)) as book:
             got = _titled_column(_OneRead(book), book.resolve(sheet).name, region)
-    except xlsxread.XlsxError:
+    except (xlsxread.XlsxError, adf.DataSourceError):
         return None
     return got[0] if got else None
