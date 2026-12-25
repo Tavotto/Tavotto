@@ -361,9 +361,9 @@ export function ProblemPanel() {
     },
   }
 
-  // 只看着一张图时，建议行不重复写图名（子图编号挂在编号文字上，不算又一张图）
+  // 只看着一张图时，建议行不重复写图名；画布上的文字（子图编号、标注）不算又一张图
   const manyFigures =
-    new Set(shown.filter((i) => i.ruleCode !== 'panel-label-style').map((i) => i.objectRef.objectId).filter(Boolean)).size > 1
+    new Set(shown.filter((i) => i.subject.objectType === 'panel').map((i) => i.objectRef.objectId).filter(Boolean)).size > 1
   const itemRows = (items: readonly IssueItem[], level: 'needs' | 'suggest') =>
     items.map((it) => <IssueItemRow key={it.key} item={it} level={level} showFigure={level === 'needs' || manyFigures} />)
 

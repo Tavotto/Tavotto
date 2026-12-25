@@ -1,5 +1,5 @@
 import { useContext, useState, type ComponentType, type CSSProperties, type FocusEvent } from 'react'
-import { ChevronDown, Image, LayoutGrid, Tag } from '@/components/ui/icons'
+import { ChevronDown, Image, LayoutGrid, Tags } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { listRowClass, rowMetaClass } from '@/components/ui/listRow'
@@ -263,7 +263,7 @@ export function IssueItemRow({ item, level, showFigure = true }: { item: IssueIt
       : undefined
   const body = (
     <>
-      <ProblemThumb objectId={item.objectId} part={item.part} size="lg" fallback={item.ruleCode === 'panel-label-style' ? Tag : item.objectId ? Image : LayoutGrid} />
+      <ProblemThumb objectId={item.objectId} part={item.part} size="lg" fallback={item.ruleCode === 'panel-label-style' ? Tags : item.objectId ? Image : LayoutGrid} />
       {/* 建议档的类型（科学表达 / 图片规范）只进可达名，行上不摆标签（2026-12-25 维护者：点开后两行太乱） */}
       <span className="flex min-w-0 flex-1 flex-col justify-center" style={fade}>
         <span className="truncate text-base leading-[18px]">{title}</span>
