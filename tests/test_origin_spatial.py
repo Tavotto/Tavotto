@@ -2391,3 +2391,30 @@ def test_waterfall_visibility_does_not_flatten_independent_edge_arms():
     assert read((titles._ARM_MASK, 0), None) is None
     assert read(None, (2 | titles._ARM_MASK, 1 << 26)) is None
     assert read((1 << 92, 0), None) is None
+
+
+def test_automatic_end_letters_take_their_curve_colour_and_follow_its_edits():
+    source, chart, patches, _ = originchart.import_page(
+        (FIXTURES / "3DXRD.opju").read_bytes(), ENGINE
+    )
+    model = chart["model"]
+    view = list(map(float, ET.fromstring(source).get("viewBox").split()))
+    frame = dict(view_box=view, w_pt=view[2], h_pt=view[3])
+
+    def render(extra):
+        result = svgchart.scaffold_fragment(
+            model, frame, patches=patches + extra, render_profile=chartprofile.NATIVE_PROFILE
+        )
+        elements = result["manifest"]["elements"]
+        values = {e["gid"]: {f["prop"]: f.get("value") for f in e["editable"]} for e in elements}
+        return elements, values
+
+    elements, values = render([])
+    lines = [e["gid"] for e in elements if e["role"] == "line"]
+    letters = [e["gid"] for e in elements if values[e["gid"]].get("text") in ("B", "C")]
+    assert [values[g]["color"] for g in letters] == ["#000082", "#0000c1"]
+    _, edited = render([dict(gid=lines[0], prop="color", value="#e6195a")])
+    assert [edited[g]["color"] for g in letters] == ["#e6195a", "#0000c1"]
+    # One label pen: an explicit letter colour applies to the whole group.
+    _, edited = render([dict(gid=letters[0], prop="color", value="#1f4ec8")])
+    assert [edited[g]["color"] for g in letters] == ["#1f4ec8", "#1f4ec8"]
