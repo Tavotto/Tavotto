@@ -606,7 +606,7 @@ def _width_binding(x, y, axis, count):
     return (x, y, tuple(axis["xlim"]), tuple(axis["ylim"]), lengths, count)
 
 
-def add_intervals(curves, locations, ids, records, data, axis, use, add, remember):
+def add_intervals(curves, locations, ids, records, data, axis, use, add, remember, *, pens=True):
     """Two grouped XYZ plots share the footprint and brush of each vertical interval."""
     if len(curves) != 2 or [r[6] & 48 for r, *_ in curves] != [32, 16]:
         raise opju.OriginFormatError("Unresolved spatial interval pair")
@@ -636,6 +636,8 @@ def add_intervals(curves, locations, ids, records, data, axis, use, add, remembe
         edgecolor=opju.optional_color(head, 210),
         linewidth=opju.uint16(head, 208) / 500,
     )
+    if not pens:
+        style = dict(facecolor=style["facecolor"], edgecolor="none")
     add(
         "plot2",
         "bar",

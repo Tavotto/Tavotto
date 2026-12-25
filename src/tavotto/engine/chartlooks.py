@@ -20,6 +20,8 @@ ORDER = (
     "rotated_layers",
     "volume_seams",
     "box_ink",
+    "bar_ramp",
+    "bare_floor",
 )
 
 _applied: set[str] = set()

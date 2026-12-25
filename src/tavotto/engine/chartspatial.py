@@ -821,13 +821,13 @@ class SpatialGuides(Artist):
                 return
             if camera.get("floor_plane") == "xy":
                 face([(0, 0, back), (1, 0, back), (1, 1, back), (0, 1, back)], camera["floor"])
-            elif camera["floor"] != "none":
+            elif camera["floor"] != "none" or not chartlooks.applies("bare_floor"):
                 # The floor under two ordinates is a bare fill: its grid stops
                 # short of the ends of the scale and no outline closes them.
                 face(
                     [(0, floor, front), (1, floor, front), (1, floor, back), (0, floor, back)],
                     camera["floor"],
-                    **({"edge": "none"} if right else {}),
+                    **({"edge": "none"} if right and chartlooks.applies("bare_floor") else {}),
                 )
             if pen is not None and pen.get_visible():
                 dimensions = getattr(ax, "spatial_grid_dimensions", "xyz") if shared else "z"

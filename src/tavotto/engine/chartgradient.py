@@ -4,6 +4,8 @@ from xml.etree import ElementTree as ET
 
 from tavotto.rendercore.svgcheck import parse_svg, strip_matplotlib_doctype
 
+from . import chartlooks
+
 _SVG = "{http://www.w3.org/2000/svg}"
 
 
@@ -54,17 +56,21 @@ def _bar_brush(defs, nodes, name, colors, targets):
                     {"offset": str(j / (len(colors) - 1)), "stop-color": color if j else first},
                 )
         brush = f"{name}-{i}"
-        # In the bar's unit box the ramp is fraction*x - offset.
+        if chartlooks.applies("bar_ramp"):
+            # In the bar's unit box the ramp is fraction*x - offset.
+            ends = dict(x1=offset / fraction, x2=(offset + 1) / fraction, y1=0, y2=0)
+        else:
+            # Panels saved earlier ran the ramp up each bar as well: it is
+            # (fraction*x + y - offset)/2, projected onto SVG endpoints.
+            dy = 2 / (1 + fraction * fraction)
+            ends = dict(x1=0, x2=fraction * dy, y1=offset, y2=offset + dy)
         ET.SubElement(
             defs,
             _SVG + "linearGradient",
             {
                 "id": brush,
                 "{http://www.w3.org/1999/xlink}href": "#" + base,
-                "x1": str(offset / fraction),
-                "x2": str((offset + 1) / fraction),
-                "y1": "0",
-                "y2": "0",
+                **{key: str(value) for key, value in ends.items()},
             },
         )
         _paint(group.iter(_SVG + "path"), brush)

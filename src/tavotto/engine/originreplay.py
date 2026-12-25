@@ -138,6 +138,8 @@ class ReadOptions(_Standalone):
     native_outer_ticks: bool = True
     native_stroked_heads: bool = True
     native_cell_strokes: bool = True
+    native_interval_pens: bool = True
+    native_flat_ramps: bool = True
     legacy_caption_mode: str | None = None
 
     def for_composite(self):
@@ -179,6 +181,13 @@ def annotation_options(model):
         native_radial_grid=any("radial_grid" in p for p in polar),
         native_outer_ticks=any("angular_rim" in p for p in polar),
         native_stroked_heads=any("filled_head" in s.get("event_span", {}) for s in model["series"]),
+        native_interval_pens=not any(
+            {"baseline_column", "bar_volume"} <= s.keys()
+            and s.get("style", {}).get("edgecolor") == "none"
+            for s in model["series"]
+        ),
+        # An earlier reader kept the ramp of every direction.
+        native_flat_ramps=not any("bar_gradient" in s for s in model["series"]),
         native_cell_strokes=any(
             "edge_segments" in s.get("image_spec", {}).get("cell_groups", {})
             for s in model["series"]

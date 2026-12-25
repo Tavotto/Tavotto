@@ -5079,7 +5079,16 @@ def _read_layer(
             if spatial_ordinate or ax["xscale"] != "linear" or ax["yscale"] != "linear":
                 raise OriginFormatError("Unsupported spatial interval axes")
             originspatial.add_intervals(
-                curves, curve_locations, ids, records, data, ax, use_bound_column, add, remember
+                curves,
+                curve_locations,
+                ids,
+                records,
+                data,
+                ax,
+                use_bound_column,
+                add,
+                remember,
+                pens=reader.native_interval_pens,
             )
         elif spatial_bars:
             if (
@@ -5651,7 +5660,7 @@ def _read_layer(
                 # ramp runs along the value axis from its first colour. Origin 2027
                 # draws 0 and 3 reversed and gives 0 and 1 an upright legend sample.
                 colors, palette, first_stop = originbarcolors.gradient(raw, record[1], stop, r)
-                if r[200] == 2:
+                if r[200] == 2 or not reader.native_flat_ramps:
                     options = {"bar_gradient": colors}
                     remember(owner, "facecolor", palette, first_stop, "gradient_start")
                 else:
