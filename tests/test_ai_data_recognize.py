@@ -215,17 +215,14 @@ def test_real_world_table_shapes_are_recognised_and_read_exactly_like_their_csv_
     assert outcome(a) == outcome(b)
 
 
-def test_a_two_row_header_asks_for_the_header_row_the_same_way_under_any_name(tmp_path):
-    # 与 `.csv` 一样「没认准、要用户点表头行」（`inspect_data_source` 同码），不是内容识别造成的差异
+def test_a_two_row_header_is_read_the_same_way_under_any_name(tmp_path):
+    # 与 `.csv` 一样按两层表头读（ADR 0247 修订 2026-12-24 第二版），不是内容识别造成的差异
     a = put_text(tmp_path / "a", "t.csv", _shapes()["two_row_header"])
     b = put_text(tmp_path / "b", "t.rawdata", _shapes()["two_row_header"])
-    codes = []
-    for p in (a, b):
-        with pytest.raises(adf.DataSourceError) as e:
-            adf.inspect_data_source(p, None, v2=True)
-        codes.append(e.value.code)
-    assert codes == ["data_header_invalid"] * 2
-    assert adf.read_text_table(b).status == "unsure"
+    one, two = (adf.inspect_data_source(p, None, v2=True) for p in (a, b))
+    names = ["Time", "Control · rep1", "Control · rep2", "Treated · rep1", "Treated · rep2"]
+    assert one.columns == two.columns == names
+    assert one.rows == two.rows and len(one.rows) == 12
 
 
 # =========================================================================== 2. 反例：不列、不报错

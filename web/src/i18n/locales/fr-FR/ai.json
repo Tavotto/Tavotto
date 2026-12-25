@@ -662,6 +662,9 @@
       "lead_one": "{{count}} tableau de cette feuille peut être tracé. Sélectionnez-le pour commencer.",
       "lead_many": "{{count}} tableaux de cette feuille peuvent être tracés. Sélectionnez-en un pour commencer.",
       "lead_other": "{{count}} tableaux de cette feuille peuvent être tracés. Sélectionnez-en un pour commencer.",
+      "leadFile_one": "{{count}} tableau de ce fichier peut être tracé. Sélectionnez-le pour commencer.",
+      "leadFile_many": "{{count}} tableaux de ce fichier peuvent être tracés. Sélectionnez-en un pour commencer.",
+      "leadFile_other": "{{count}} tableaux de ce fichier peuvent être tracés. Sélectionnez-en un pour commencer.",
       "row": "Tableau"
     },
     "reading": {

@@ -28751,9 +28751,13 @@ def api_ai_data_files():
                 tables_read += 1
                 table_bytes += size
                 try:
-                    row["table"] = engine_ai_data_figure.read_text_table(
-                        abs_of(rel), keep_rows=False
-                    ).to_dict()
+                    info = engine_ai_data_figure.read_text_table(abs_of(rel), keep_rows=False)
+                    row["table"] = info.to_dict()
+                    # 整份读不成是因为放着几块数据：说有几块（与工作表同一口径，点开后挑一块）
+                    if info.summary is None and (
+                        n := len(engine_ai_data_overview.text_blocks(abs_of(rel), info))
+                    ):
+                        row["table"]["blocks"] = n
                 except Exception:  # noqa: BLE001 —— 单个文件的任何意外只是这一个读不了，不拖垮列表
                     row["table"] = {"status": "unreadable", "code": "data_unreadable"}
                 if (

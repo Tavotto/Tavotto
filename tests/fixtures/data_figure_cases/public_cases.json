@@ -3637,8 +3637,8 @@
      "line_points"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:E7",
     "header_rows": [
