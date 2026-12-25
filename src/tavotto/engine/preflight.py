@@ -294,9 +294,13 @@ def over_height_cap(cap: float, height_mm: float, profile: dict) -> bool:
     return height_mm > cap + height_tolerance(profile)
 
 
+def width_tolerance(profile: dict) -> float:
+    return _num_or((profile.get("widths_mm") or {}).get("tolerance_mm"), 0.5)
+
+
 def page_width_matches(profile: dict, width_mm: float) -> bool:
     """页宽是否落在规范的栏位里（没写栏位 = 是）。不在就由 `page-width` 报。"""
-    tol = _num_or((profile.get("widths_mm") or {}).get("tolerance_mm"), 0.5)
+    tol = width_tolerance(profile)
     columns = judged_page_columns(profile)
     return not columns or any(
         abs(width_mm - float(c["width_mm"])) <= tol
@@ -313,7 +317,7 @@ def width_floor(profile: dict) -> float | None:
 
 
 def below_width_floor(profile: dict, width_mm: float) -> bool:
-    tol = _num_or((profile.get("widths_mm") or {}).get("tolerance_mm"), 0.5)
+    tol = width_tolerance(profile)
     floor = width_floor(profile)
     return floor is not None and width_mm < floor - tol
 
@@ -323,7 +327,7 @@ def reports_width_floor(profile: dict, page_w_mm: float, width_mm: float) -> boo
     这个宽度也不是期刊任何一个栏宽（单栏图本来合规，不拿文件下限否掉它）。前端 `reportsWidthFloor`。"""
     if not below_width_floor(profile, width_mm) or not page_width_matches(profile, page_w_mm):
         return False
-    tol = _num_or((profile.get("widths_mm") or {}).get("tolerance_mm"), 0.5)
+    tol = width_tolerance(profile)
     return not any(
         _num(c.get("width_mm")) is not None and abs(width_mm - float(c["width_mm"])) <= tol
         for c in profiles_mod.derive_page_columns(profile)

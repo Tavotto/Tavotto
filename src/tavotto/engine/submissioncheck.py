@@ -317,21 +317,17 @@ def _v2_rows(bundle: dict) -> list[dict]:
                 },
             }
         )
-        # 区间的下界折成了最小宽度：区间本身照旧只给人看，另出一行「最小宽度」跟着预检判
+        # 区间的下界折成了最小宽度：就在区间这一行上判，不另出一行
         if fold_paths.get(fid) == "min_width_mm" and check != WIDTH_MIN_CHECK:
-            row = rows[-1]
-            rows.append(
-                {
-                    **copy.deepcopy(row),
-                    "check": WIDTH_MIN_CHECK,
-                    "relation": "gte",
-                    "value": journalfacts_fold.width_floor_mm(fact),
-                    "unit": "mm",
-                    "origin": {**copy.deepcopy(row["origin"]), "part": "min"},
-                }
+            factor = journalfacts_fold.V2_WIDTH_MIN_FOLD_UNITS[fact["unit"]]
+            mms = {k: round(fact["value"][k] * factor, 1) for k in ("lower", "upper")}
+            bounds = {k: int(mm) if mm == int(mm) else mm for k, mm in mms.items()}
+            rows[-1].update(
+                check=WIDTH_MIN_CHECK,
+                relation="interval",
+                value={**fact["value"], **bounds},
+                unit="mm",
             )
-            row["source_state"] = "confirm"
-            row["origin"]["fold_path"] = None
     return rows
 
 
@@ -422,8 +418,7 @@ def stable_id(origin: dict, conditions: dict) -> str:
     """跨次调用不变的行 id（ADR 0216 §九；`accept` 用它，`ref` 每次现编）：v2 `v2:<fact_id>`，
     v1 `v1:<规则路径>`，栏宽再加 `#<column>`。"""
     if origin.get("catalog") == "v2":
-        part = f"#{origin['part']}" if origin.get("part") else ""
-        return f"v2:{origin.get('fact_id')}{part}"
+        return f"v2:{origin.get('fact_id')}"
     sid = f"v1:{origin.get('path')}"
     column = (conditions or {}).get("column") or origin.get("column_id")
     if origin.get("path") == "page_columns" and column:
@@ -1144,17 +1139,21 @@ def _height_state(row: dict, canvases: dict) -> dict:
 def _width_min_state(row: dict, canvases: dict) -> dict:
     """最小宽度（ADR 0218 第 4 期）：开源侧按整页宽判，与预检 `reports_width_floor` 同一口径。
 
-    窄于下限但页宽另报、或正好是某一栏宽的：`confirm`，不说「小于下限」也不说「符合」。"""
+    窄于下限但页宽另报、或正好是某一栏宽的：`confirm`，不说「小于下限」也不说「符合」。
+    原文是一段区间的，超出上界同样只留 `confirm`：上界没有对应的预检判据，不下结论。"""
     from . import preflight
 
     if row["source_state"] != "preflight" or row["origin"].get("fold_path") != "min_width_mm":
         return {"state": "confirm", "per_canvas": []}
+    upper = row["value"]["upper"] if row["relation"] == "interval" else None
     per = []
     for ref, c in canvases.items():
         w = float(c.page["w"])
         under = preflight.reports_width_floor(c.profile, w, w)
         short = preflight.below_width_floor(c.profile, w)
-        state = "confirm" if short or preflight.width_floor(c.profile) is None else "pass"
+        above = upper is not None and w > upper + preflight.width_tolerance(c.profile)
+        unknown = short or above or preflight.width_floor(c.profile) is None
+        state = "confirm" if unknown else "pass"
         per.append({"canvas": ref, "state": state, **({"under": True} if under else {})})
     state = "confirm" if not per or any(p["state"] == "confirm" for p in per) else "pass"
     return {"state": state, "per_canvas": per}

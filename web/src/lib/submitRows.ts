@@ -77,6 +77,8 @@ export function rowName(r: SubmissionCheckRequirement): string {
   if (r.check === 'font_size_min' || r.check === 'font_size_max') {
     if (r.conditions.text_role === 'panel_label') return st('name.panelLabelSize')
   }
+  // 原文是一段宽度（80–180 mm）：叫「图宽」，不叫「最小宽度」
+  if (r.check === 'width_min' && r.relation === 'interval') return st('name.width_final')
   if (r.check) return st(`name.${r.check}`)
   // 只是展示项、但条件写明了管分图标签的（v2「panel labels 8 pt」）
   if (r.conditions.text_role === 'panel_label' && r.origin.subject === 'font_size') return st('name.panelLabelSize')
@@ -89,7 +91,7 @@ export function rowName(r: SubmissionCheckRequirement): string {
 export function rowWant(r: SubmissionCheckRequirement, entry: [string, JournalFieldSource]): string {
   const v = r.value
   const unit = r.unit ?? ''
-  if (r.check === 'width_final') {
+  if (r.check === 'width_final' || (r.check === 'width_min' && r.relation === 'interval')) {
     const column = columnName(r.conditions.column)
     const width =
       typeof v === 'number'

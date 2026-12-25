@@ -27,6 +27,14 @@ const figs = new Map([
 ])
 
 describe('投稿核对的一行', () => {
+  it('原文是一段宽度的：叫「图宽」、写成一段，不叫「最小宽度」', () => {
+    const r = req({
+      check: 'width_min', relation: 'interval', value: { lower: 80, upper: 180 }, conditions: {},
+      origin: { catalog: 'v2', subject: 'width', quote: 'q', link: 'https://example.invalid', retrieved: '2026-12-25' },
+    })
+    expect([rowName(r), rowWant(r, rowEntry(r, null))]).toEqual(['图宽', '80–180 mm'])
+  })
+
   it('几张图结果不一样时逐类点名，一样时只说状态', () => {
     const r = req({
       per_canvas: [

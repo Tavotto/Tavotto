@@ -934,16 +934,21 @@ def test_width_floor_row(width, extra, state, under):
     assert any(pc.get("under") for pc in row["per_canvas"]) is under
 
 
-def test_interval_floor_adds_its_own_row_and_keeps_the_range_unjudged():
+@pytest.mark.parametrize(
+    ("width", "state", "under"),
+    [(70, "confirm", True), (80, "pass", False), (180, "pass", False), (200, "confirm", False)],
+)
+def test_interval_is_judged_on_its_own_single_row(width, state, under):
+    """原文「80–180 mm」只占一行：窄了写明，范围内才算符合，超出上界的留给用户确认。"""
     from test_submissioncheck import _fact
 
-    interval = {"lower": 80, "upper": 180, "lower_inclusive": True, "upper_inclusive": True}
-    rows = _width_run(
-        [_fact("w", "width", "interval", interval, "mm")],
-        {"w": 70, "h": 60},
+    interval = {"lower": 8, "upper": 18, "lower_inclusive": True, "upper_inclusive": True}
+    (row,) = _width_run(
+        [_fact("w", "width", "interval", interval, "cm")],
+        {"w": width, "h": 60},
         {"min_width_mm": 80},
     )
-    got = {r["check"]: r for r in rows}
-    assert got["width_final"]["source_state"] == "confirm"
-    assert got["width_min"]["source_state"] == "preflight"
-    assert got["width_min"]["id"] != got["width_final"]["id"]
+    assert (row["check"], row["relation"], row["unit"]) == ("width_min", "interval", "mm")
+    assert (row["value"]["lower"], row["value"]["upper"]) == (80, 180)
+    assert (row["source_state"], row["state"]) == ("preflight", state)
+    assert any(pc.get("under") for pc in row["per_canvas"]) is under
