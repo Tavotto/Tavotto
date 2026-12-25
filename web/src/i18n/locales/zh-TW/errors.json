@@ -1003,7 +1003,7 @@
     "repairAlternatives": "其他方式",
     "repairEnvNotApplied": "切換未生效：此專案仍未使用該 Python，因此並未重新執行指令碼。",
     "missingInputTitle": "找不到資料檔",
-    "missingInputSentence": "指令碼要讀取 {{name}}，但它已不在原本的位置。請告訴 {{product}} 它目前的位置。",
+    "missingInputSentence": "指令碼要讀取的 {{name}} 已不在原位置，請向 {{product}} 指定新位置。",
     "missingInputSentenceProbe": "指令碼要讀取 {{name}}，但它已不在原本的位置。請將它放回指令碼指定的位置。",
     "missingInputDetails": "詳細資訊",
     "missingInputWhyRelative": "這是相對路徑，從指令碼所在的資料夾起算。指令碼可能是單獨複製出來的，而資料仍留在原處。",

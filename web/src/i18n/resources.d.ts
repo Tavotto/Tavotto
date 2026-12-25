@@ -3670,7 +3670,6 @@ export default interface Resources {
     },
     "readiness": {
       "addToCanvas": "添加到画布",
-      "allEditable_other": "{{count}} 张图已就绪",
       "allScriptsHint": "这里列出全部 .py。试运行一次，按实际画出的图建立关联。",
       "allScriptsTitle": "全部脚本",
       "argv": {
@@ -3796,11 +3795,6 @@ export default interface Resources {
       },
       "sourcePrefix": "记录位置：",
       "staleReport": "显示上次成功取回的状态，可能已过期。",
-      "summary": {
-        "editable": "可编辑",
-        "layoutOnly": "仅可排版",
-        "pending": "待关联脚本"
-      },
       "title": "项目接入状态",
       "useScript": "用 {{script}}",
       "write": "写入"
@@ -6325,7 +6319,7 @@ export default interface Resources {
       "missingInputReadOnly": "位置只对本项目记住，可在 设置 →「帮助与诊断」里删除。",
       "missingInputRemembered": "已记住数据位置，正在重新运行",
       "missingInputRewriteHint": "可以把脚本里的路径改成数据现在的位置（改前会逐处预览并备份），也可以把数据放回脚本写的位置（相对路径从脚本所在的文件夹算起）。",
-      "missingInputSentence": "脚本要读的 {{name}} 不在原来的位置了，请指给 {{product}} 看它现在在哪。",
+      "missingInputSentence": "脚本要读的 {{name}} 已不在原位置，请向 {{product}} 指定新位置。",
       "missingInputSentenceProbe": "脚本要读的 {{name}} 不在原来的位置了，请把它放回脚本写的位置。",
       "missingInputStep": "{{n}}/{{total}}",
       "missingInputTitle": "找不到数据文件",
@@ -10421,7 +10415,7 @@ export default interface Resources {
           "localMissing": "找不到本地模块 {{name}}（脚本把 {{dirs}} 加进了搜索路径，请确认这个文件夹在）。",
           "notPip": "这个脚本需要 {{name}}，内置 Python 无法安装它，请用装有它的环境。",
           "notPipAiSandbox": "这个脚本需要 {{name}}，它只在 ChatGPT 网页里有，本机无法安装。",
-          "trustNote": "你填写的包名不算可信来源：{{product}} 无法核实，所以安装之前会请你再确认一次。",
+          "trustNote": "{{product}} 无法核实你填写的包名，安装前会请你再确认一次。",
           "userSpecifiedBadge": "用户指定，未经核实"
         },
         "dialog": {
@@ -11292,7 +11286,7 @@ export default interface Resources {
       "originSavedThumbnail": "原工程保存的整页缩略图",
       "originSiblingPreviewsRetained": "{{pages}} 的缩略图沿用原样。",
       "originThumbnailUnavailable": "无法读取这张图页的缩略图。",
-      "packageCanvasDescription": "选择要分享的画布。项目包只包含所选画布及其引用的资源。",
+      "packageCanvasDescription": "项目包只包含所选画布及其引用的资源。",
       "presets": "科研预设与符号…",
       "previewOriginAnnotations": "预览 Origin 效果",
       "previewOriginAxes": "预览 Origin 效果",

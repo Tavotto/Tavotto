@@ -232,6 +232,7 @@ function AnswersManager({ script, open }: { script: string; open: boolean }) {
               <AnswerRow
                 key={JSON.stringify([script, a.run_config ?? null, a.index, a.prompt])}
                 entry={a}
+                showConfig={answers.some((x) => x.run_config)}
                 value={valueOf(a)}
                 forgetting={forgets.has(rowKey(a))}
                 error={errors[rowKey(a)] ?? null}
@@ -252,6 +253,7 @@ const EMPTY: ReadonlySet<string> = new Set()
 
 function AnswerRow({
   entry,
+  showConfig,
   value,
   forgetting,
   error,
@@ -260,6 +262,8 @@ function AnswerRow({
   onForget,
 }: {
   entry: RememberedAnswer
+  /** 只有答案分属不同运行参数时才标出是哪一组；全都没带参数时不多写一行 */
+  showConfig: boolean
   value: string
   forgetting: boolean
   error: string | null
@@ -276,12 +280,14 @@ function AnswerRow({
       data-dirty={(!forgetting && value !== entry.answer) || undefined}
       data-forgetting={forgetting || undefined}
     >
-      <span className="text-sm text-ink-3">
-        {entry.run_config ? si('manageConfig', { config: entry.run_config }) : si('manageDefaultConfig')}
-      </span>
+      {showConfig && (
+        <span className="text-sm text-ink-3">
+          {entry.run_config ? si('manageConfig', { config: entry.run_config }) : si('manageDefaultConfig')}
+        </span>
+      )}
       <span
         className={cn(
-          'whitespace-pre-wrap break-words font-mono text-sm text-ink-2',
+          'whitespace-pre-wrap break-words text-sm text-ink-2',
           forgetting && 'text-ink-3 line-through',
         )}
       >
@@ -309,7 +315,7 @@ function AnswerRow({
               disabled={disabled}
               onChange={(e) => onChange(e.target.value)}
             />
-            <RowMenu state={menu} label={si('manageRowActions', { index: entry.index })} visible="always">
+            <RowMenu state={menu} label={si('manageRowActions', { index: entry.index })} visible="always" className="-mr-2">
               <MenuItem icon={Trash2} danger data-script-answer-forget onSelect={() => onForget(true)}>
                 {si('manageForget')}
               </MenuItem>

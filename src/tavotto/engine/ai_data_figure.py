@@ -474,6 +474,9 @@ class DataSummary:
     encoding: str | None = None
     #: 合画（几份列名相同的表拼成一张）时与 `rows` 逐项对应的「这一行来自哪一份」（该份的分组值）；单份 = 空。`row_numbers` 是各份自己的文件行号
     row_sources: list[str] = field(default_factory=list)
+    #: 写这张表的一方（「让 AI 整理数据」的 `finish(plot.error)`）说明的「误差列 → 它修饰的测量列」；有就以它为准，不再凭名字猜。
+    #: 只是读表之外给的事实，读文件得不到；不进 `to_dict`。空 = 只按名字认
+    stated_errors: tuple[tuple[str, str], ...] = ()
     #: 大表（超过 `SMALL_BYTES` / `SMALL_ROWS` 的文本表格）才有：这时 `rows` 是空的（行数据不进内存），行数在 `row_count`，
     #: 精确的整表统计与前几行预览在这里。**`large is not None` 的摘要上凡是要「逐行取值」的规则都得有流式的答案或拒绝**
     #: （`ai_data_recipe` 的大表资格：只放行有流式答案的画法）；绝不把「没有行」当成「规则判过了」。
@@ -4062,7 +4065,16 @@ _ERROR_BAR = re.compile(r"(?<![A-Za-z])(err(?:or)?)[\s_\-]*bars?(?![A-Za-z])", r
 _ERROR_PM = re.compile(r"(?<![A-Za-z])err?(?:or)?\s*(?:±|\+\s*/?\s*[-−])", re.I)
 
 
+#: 写全了的英文：`Standard deviation`、`Std. Deviation`、`Std_Dev`；`Standard error`、`Std. Error of Mean`（GraphPad Prism 导出的就是这两种）
+_SPELLED_SD = re.compile(r"(?<![A-Za-z])st(?:andar)?d[\s._\-]*dev(?:iation)?s?(?![A-Za-z])", re.I)
+_SPELLED_SEM = re.compile(
+    r"(?<![A-Za-z])st(?:andar)?d[\s._\-]*err(?:or)?s?(?![A-Za-z])(?:[\s._\-]*of[\s._\-]*(?:the[\s._\-]*)?mean(?![A-Za-z]))?",
+    re.I,
+)
+
+
 def _name_tokens(name: str) -> list[str]:
+    name = _SPELLED_SEM.sub(" stderr ", _SPELLED_SD.sub(" stdev ", name))
     name = _DOTTED_ERROR.sub(lambda m: f" {''.join(g for g in m.groups() if g).upper()} ", name)
     name = _ERROR_BAR.sub(r"\1", _ERROR_PM.sub("err", name))
     return [t for t in re.split(r"[^a-z0-9]+", _CAMEL.sub(" ", name).lower()) if t]
