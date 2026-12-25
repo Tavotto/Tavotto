@@ -2244,6 +2244,21 @@ def test_implicit_x_title_in_a_mixed_layer_keeps_its_first_plots_row_source():
     assert not {"unresolved_caption", "caption_defaults"}.intersection(notes)
 
 
+def test_both_top_titles_of_the_mirrored_bar_layers_are_shown():
+    # Origin 2027 draws both. The mirrored layer's title differs only by a
+    # header bit that does not hide it.
+    raw = (FIXTURES / "originlab/BeAfBar.opju").read_bytes()
+    _, chart, overrides, _ = originchart.import_page(raw, ENGINE)
+    titles = {
+        f"fig.texts_{i}": text["text"]
+        for i, text in enumerate(chart["model"]["texts"])
+        if text["id"].endswith("axis_title_x_top")
+    }
+    assert sorted(titles.values()) == ["Post-module Score", "Pre-module Score"]
+    hidden = {p["gid"] for p in overrides if p["prop"] == "visible" and p["value"] is False}
+    assert not hidden & set(titles)
+
+
 @pytest.mark.parametrize(
     ("name", "page", "columns"),
     [
