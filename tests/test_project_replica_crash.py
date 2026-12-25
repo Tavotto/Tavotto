@@ -19,10 +19,14 @@ HOST = """
 import sys
 from pathlib import Path
 from tavotto.engine import pool
-plane, proj, script = sys.argv[1:]
+plane, proj, script = sys.argv[1:4]
 w = getattr(pool, plane)(script, proj, "__main__", base_dir=Path(proj).parent / Path(script).stem)
 w.ensure_built()
 w.shutdown()
+if len(sys.argv) > 4:  # 开着不关，等上次遗留的脚本结束
+    import time
+    while Path(sys.argv[4]).exists():
+        time.sleep(0.05)
 pool.shutdown_all(wait=True)
 """
 LONG = """
@@ -74,18 +78,15 @@ def test_a_crash_while_the_script_is_still_writing_loses_nothing(tmp_path, plane
     if plane == "EngineWorker":
         env["TAVOTTO_WORKERD"] = "0"
 
-    def launch(script):
+    def launch(script, *stay):
         with open(tmp_path / f"{Path(script).stem}.log", "ab") as log:
             return subprocess.Popen(
-                [sys.executable, "-c", HOST, plane, str(proj), script],
+                [sys.executable, "-c", HOST, plane, str(proj), script, *stay],
                 env=env,
                 stdin=subprocess.DEVNULL,
                 stdout=log,
                 stderr=log,
             )
-
-    def launch_again():
-        assert launch("other.py").wait(120) == 0, (tmp_path / "other.log").read_text("utf-8")
 
     host = launch("long.py")
     child = None
@@ -101,18 +102,27 @@ def test_a_crash_while_the_script_is_still_writing_loses_nothing(tmp_path, plane
         if plane == "EngineWorker":
             assert survived, "没有演练到「脚本还在写」"  # workerd 会把脚本一起收掉
 
-        launch_again()
         if survived:
+            stay = tmp_path / "stay"
+            stay.write_text("1", encoding="utf-8")
+            again = launch("other.py", str(stay))
+            _wait(lambda: len(list(data.glob("project_copies*/*"))) > 1, "再启动后备好副本")
+            time.sleep(1)
             assert copy.is_dir(), "脚本还在写，副本被清掉了"
             (copy / "go").write_text("1", encoding="utf-8")
-            _wait(lambda: (copy / "after.csv").exists(), "脚本接着写完")
-            _wait(lambda: procalive.pid_alive(child) is False, "脚本进程结束")
-            launch_again()
+            # 不用再启动一次：Tavotto 开着，脚本一结束就找回来
+            _wait(lambda: not holder.exists(), "遗留的副本收掉")
             assert (proj / "after.csv").read_text("utf-8") == "after"
+            stay.unlink()
+            assert again.wait(120) == 0, (tmp_path / "other.log").read_text("utf-8")
+        else:
+            again = launch("other.py")
+            assert again.wait(120) == 0, (tmp_path / "other.log").read_text("utf-8")
         assert (proj / "before.csv").read_text("utf-8") == "before"
         assert (proj / "old.csv").read_text("utf-8") == "original"  # 没跑完的不改写已有文件
         assert not holder.exists()
     finally:
+        (tmp_path / "stay").unlink(missing_ok=True)
         if host.poll() is None:
             host.kill()
         for go in data.glob("*/*/*/started.csv"):

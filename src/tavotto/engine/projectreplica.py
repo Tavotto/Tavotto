@@ -343,10 +343,24 @@ def _child_running(holder: Path) -> bool:
     return procalive.pid_alive(child) is not False
 
 
-def sweep(recover=None) -> int:
+def _clear(holder: Path, recover) -> bool:
+    try:
+        if recover is not None:
+            try:
+                recover(holder)
+            except Exception as exc:  # noqa: BLE001 — 恢复失败不挡清理与这次运行
+                LOG.warning("上次没放完的结果没有恢复: %s", type(exc).__name__)
+        shutil.rmtree(longpath.long(holder))
+        return True
+    except OSError:
+        return False  # 还被占着：下次启动再来
+
+
+def sweep(recover=None, running: list[Path] | None = None) -> int:
     """删掉属主进程已不在的副本（上次崩溃或被强杀留下的），回删了几份。量不清属主死活的一律留着。
 
-    `recover(holder)` 在删之前叫一次：把里面还没放回的结果救回来（`replicaputback.recover`）。"""
+    `recover(holder)` 在删之前叫一次：把里面还没放回的结果救回来（`replicaputback.recover`）。
+    脚本还在里面跑的先不动，记进 `running`。"""
     removed = 0
     try:
         holders = list(os.scandir(longpath.long(base_dir())))
@@ -356,26 +370,41 @@ def sweep(recover=None) -> int:
         pid = entry.name.partition("-")[0]
         if not pid.isdigit() or _is_link(entry) or procalive.pid_alive(int(pid)) is not False:
             continue
-        if _child_running(Path(entry.path)):
+        holder = base_dir() / entry.name
+        if _child_running(holder):
+            if running is not None:
+                running.append(holder)
             continue
-        try:
-            if recover is not None:
-                try:
-                    recover(Path(entry.path))
-                except Exception as exc:  # noqa: BLE001 — 恢复失败不挡清理与这次运行
-                    LOG.warning("上次没放完的结果没有恢复: %s", type(exc).__name__)
-            shutil.rmtree(entry.path)
-            removed += 1
-        except OSError:
-            pass  # 还被占着：下次启动再来
+        removed += _clear(holder, recover)
     return removed
+
+
+#: 多久看一次上次崩溃后还在跑的脚本结束了没有
+ORPHAN_POLL_S = 5.0
+
+
+def _clear_when_done(holders: list[Path], recover) -> None:
+    """上次崩溃时脚本还在写：等它结束就把结果找回来，不必等到下次启动。"""
+    while holders:
+        time.sleep(ORPHAN_POLL_S)
+        for holder in [h for h in holders if not _child_running(h)]:
+            holders.remove(holder)
+            _clear(holder, recover)
 
 
 def _sweep_once(recover) -> None:
     global _swept
     if not _swept:
         _swept = True
-        sweep(recover)
+        running: list[Path] = []
+        sweep(recover, running)
+        if running:
+            threading.Thread(
+                target=_clear_when_done,
+                args=(running, recover),
+                daemon=True,
+                name="tavotto-replica-orphans",
+            ).start()
 
 
 def _copy_file(src: str, dst: str) -> None:
