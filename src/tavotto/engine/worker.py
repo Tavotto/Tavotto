@@ -880,19 +880,8 @@ def _patched_savefig(self, fname, *args, **kwargs):
     )  # 存盘这一刻的 font.<通用族>（#2396）；之后在 instrument 前钉进 Text
     to_path = figcapture.savefig_targets_path(fname)
     in_replica = to_path and _saves_into_replica(self, fname, kwargs)
-    if to_path and not in_replica and BLOCKED_OPS is not None:
-        # 拦截不落盘：脚本若随后读这个路径（`Image.open('stage.png')`），读到的不是它刚存的（P01a，EX02）
-        try:
-            from matplotlib.backend_bases import FigureCanvasBase  # noqa: PLC0415
-
-            supported = {str(k).lower() for k in FigureCanvasBase.filetypes}
-        except Exception:  # noqa: BLE001
-            supported = None
-        BLOCKED_OPS.blocked_savefig(
-            figcapture.savefig_effective_names(fname, kwargs, getattr(self, "canvas", None)),
-            kwargs.get("format"),
-            supported,
-        )
+    if to_path and not in_replica:
+        _note_unsaved(self, fname, kwargs)
     stem = _SAVE_AS or figcapture.savefig_stem(fname)  # 不是路径时 savefig_stem 是空串
     if SESSION is not None:
         call = figcapture.savefig_call(fname, kwargs) if stem else None
@@ -920,7 +909,14 @@ def _patched_savefig(self, fname, *args, **kwargs):
         )
     # 放在最后：上面记的是脚本存盘那一刻的图，真渲染一遍会推进自动布局
     if in_replica:
-        return _save_for_real(self, fname, args, kwargs)
+        try:
+            return _save_for_real(self, fname, args, kwargs)
+        except Exception as exc:  # noqa: BLE001
+            # 真存才会遇到的错（文件夹不存在、新版 matplotlib 删掉的参数、不支持的格式）：不用副本时存图只登记、照样出图，
+            # 这里也不让脚本因此失败；它若回头读这个文件，照旧由账本判定
+            print(f"[replica] savefig 没有存成: {type(exc).__name__}: {exc}", file=sys.stderr)
+            _note_unsaved(self, fname, kwargs)
+            return None
     if to_path:
         _save_into_overlay(self, fname, args, kwargs)
     if not to_path:
@@ -943,6 +939,23 @@ def _patched_savefig(self, fname, *args, **kwargs):
     return None
 
 
+def _note_unsaved(fig, fname, kwargs) -> None:
+    """这次存图没有落盘：脚本若随后读这个路径（`Image.open('stage.png')`），读到的不是它刚存的（P01a，EX02）。"""
+    if BLOCKED_OPS is None:
+        return
+    try:
+        from matplotlib.backend_bases import FigureCanvasBase  # noqa: PLC0415
+
+        supported = {str(k).lower() for k in FigureCanvasBase.filetypes}
+    except Exception:  # noqa: BLE001
+        supported = None
+    BLOCKED_OPS.blocked_savefig(
+        figcapture.savefig_effective_names(fname, kwargs, getattr(fig, "canvas", None)),
+        kwargs.get("format"),
+        supported,
+    )
+
+
 #: 在项目副本里跑时副本的根（ADR 0255）；None = 直接在项目上跑
 _REPLICA_ROOT: str | None = None
 
@@ -963,7 +976,7 @@ def _saves_into_replica(fig, fname, kwargs) -> bool:
 
 
 def _save_for_real(fig, fname, args, kwargs):
-    """照原样存盘；失败照原样抛给脚本。渲染自己的置脏不算「脚本存后又改」（`mark_saved`）。
+    """照原样存盘；失败照原样抛给调用方。渲染自己的置脏不算「脚本存后又改」（`mark_saved`）。
 
     自动布局在存盘时算出的位置存完即还原：编辑基础与不用副本时一样是没画过的图，否则导出会多排一遍（实测偏 0.1 mm）。"""
     dirty = getattr(fig, figcapture.DIRTY_SINCE_SAVE, None)
