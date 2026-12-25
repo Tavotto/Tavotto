@@ -38,6 +38,7 @@ FIXTURES = Path(__file__).parent / "fixtures" / "origin"
 ENGINE = {"tavotto": "test", "matplotlib": "test", "numpy": "test"}
 
 
+@pytest.mark.usefixtures("point_density_reader")
 @pytest.mark.parametrize("path", sorted(FIXTURES.rglob("*.opju")), ids=lambda path: path.name)
 def test_imported_pages_bind_existing_scene_nodes_and_replay(path):
     """Check every named page against the emitted SVG, including legend regions."""
@@ -3517,6 +3518,7 @@ def test_ternary_component_substitutions_match_origin_viewer(units, comments, ve
     )
 
 
+@pytest.mark.usefixtures("point_density_reader")
 def test_cyclic_ternary_binds_titles_and_all_native_density_centres():
     import hashlib
 
@@ -3565,6 +3567,7 @@ def test_cyclic_ternary_binds_titles_and_all_native_density_centres():
     assert [round(a["head_pt"][1] / 0.12) for a in arrows] == [129, 129, 129, 86, 86, 86]
 
 
+@pytest.mark.usefixtures("point_density_reader")
 def test_ternary_density_rejects_a_mismatched_colour_column():
     raw = (FIXTURES / "originlab/TerDensity.opju").read_bytes()
     assert raw.count(b"18|Book1_C") == 1

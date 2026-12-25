@@ -183,6 +183,10 @@ def radial_legend_preview(boxes, fields, manifest, defaults, displayed):
 
 
 _AXIS_TITLES = frozenset({"XB", "XT", "YL", "YR"})
+# Origin 2027 picks the kernel width of a point density plot from the shape of the
+# data and does not store it. Our estimate painted the points in other colours, so
+# the page only offers its saved preview. Tests of its geometry turn this on.
+POINT_DENSITY_COLOURS = False
 
 
 class _SectorNotes:
@@ -5779,6 +5783,8 @@ def _read_layer(
         if ternary and typ == 201 and r[306:310] == bytes.fromhex("64020008"):
             if len(curves) != 1 or not cyclic:
                 raise OriginFormatError("Unsupported density plot projection")
+            if not POINT_DENSITY_COLOURS:
+                raise OriginFormatError("Unsupported point density colouring")
             a = use_bound_column(ids.get(opju.uint16(r, 77)), first, last)
             scale, table, colorbar, coordinates = originbubbles.density(
                 raw, stop, record[1], ids, r, frame_rect, triangle, read_colorbar=read_colorbar
