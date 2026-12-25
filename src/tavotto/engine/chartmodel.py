@@ -3249,6 +3249,20 @@ def _validate_polar_axis(ax):
         _keys(spec, chartfields.CATEGORICAL_POLAR_KEYS, "axes.polar")
         if "layer_scale" in spec and _finite(spec["layer_scale"], "polar layer scale") <= 0:
             raise ChartModelError("chart_model_invalid", "invalid polar layer scale")
+        if "category_rim" in spec:
+            rim = spec["category_rim"]
+            _keys(rim, chartfields.CATEGORY_RIM_KEYS, "categorical polar rim")
+            if (
+                type(rim.get("visible")) is not bool
+                or not _is_rgb(rim.get("color"))
+                or _finite(rim.get("linewidth"), "polar rim width") < 0
+                or _finite(rim.get("length"), "polar tick length") < 0
+                or any(
+                    level not in rim or rim[level] not in (None, "in", "out", "inout")
+                    for level in ("major", "minor")
+                )
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid categorical polar rim")
         period = spec.get("angular_period")
         if (
             type(period) is not int

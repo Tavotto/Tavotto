@@ -396,7 +396,9 @@ def archive_options(embedded, displayed):
         **_axis_options(displayed["axes"], texts),
         native_cartesian_scale=True,
         # 更早导入的分类极坐标层没有套用层缩放，重读时照旧。
-        native_polar_scale=any("layer_scale" in a.get("polar", {}) for a in displayed["axes"]),
+        native_polar_scale=any(
+            {"layer_scale", "category_rim"} & a.get("polar", {}).keys() for a in displayed["axes"]
+        ),
         saved_note_positions={
             t["id"]: (t["x"], t["y"])
             for t in texts

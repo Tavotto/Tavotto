@@ -2311,6 +2311,25 @@ def _scaffold_fragment(
             for spine in ax.spines.values():
                 spine.set_linewidth(width)
             ax.tick_params(axis="x", which="both", width=width)
+        if rim := ax_cfg.get("polar", {}).get("category_rim"):
+            width = rim["linewidth"] / render_scale
+            spine = ax.spines["polar"]
+            spine.set_linewidth(width)
+            spine.set_edgecolor(rim["color"])
+            spine.set_visible(rim["visible"])
+            for level, share in (("major", 1), ("minor", 0.5)):
+                direction = rim[level]
+                # 角度轴的外侧刻度是 tick2；次刻度长度是主刻度的一半。
+                ax.tick_params(
+                    axis="x",
+                    which=level,
+                    bottom=False,
+                    top=rim["visible"] and direction is not None,
+                    direction=direction or "in",
+                    length=rim["length"] * share / render_scale,
+                    width=width,
+                    color=rim["color"],
+                )
         if "rulers" in ax_cfg.get("polar", {}):
             for dim, side in (("x", "top"), ("y", "left")):
                 marks = ax_cfg["tick_marks"][dim + "_major"]

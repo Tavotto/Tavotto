@@ -3058,6 +3058,11 @@ def _read_layer(
             remember("axes_0.yticks", "major_step", layer_record, 74, "step")
         elif radar and not ax["polar"]["radial_step"]:
             raise OriginFormatError("Unresolved automatic radar scale")
+        if radial_bubbles and reader.native_polar_scale:
+            near, far = (originmarks.read_frame(raw, axis_frames[i]) for i in (3, 5))
+            _, begin, end = axis_frames[5]
+            if rim := originpolar.category_rim(near, far, raw[begin:end], polar_scale):
+                ax["polar"]["category_rim"] = rim
         for dim, fmt in formats.items():
             gid = "axes_0." + dim + "ticks"
             font, _, _, _, _, rotation, sides, (ink, family, face), label_type = fmt

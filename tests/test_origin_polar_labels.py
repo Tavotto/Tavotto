@@ -1,4 +1,4 @@
-"""分类极坐标页：角度标签正读、字号随层缩放、不画内圈。"""
+"""分类极坐标页：角度标签正读、字号随层缩放、外圈带刻度、不画内圈。"""
 
 import re
 from pathlib import Path
@@ -43,6 +43,14 @@ def test_radial_bubble_labels_follow_the_layer():
     inner = root.find(".//*[@id='axes_0.spine_inner']")
     if inner is not None:
         assert all("stroke:" not in p.get("style", "") for p in inner.iter(ns + "path"))
+
+
+def test_radial_bubble_rim_carries_inward_ticks_at_every_angle():
+    _, chart, _, _ = originchart.import_page(SOURCE.read_bytes(), ENGINE)
+    # 来源笔宽 0.5 pt、刻度长 8 pt，都按层缩放系数 0.77 画；主次刻度都朝里。
+    assert chart["model"]["axes"][0]["polar"]["category_rim"] == dict(
+        visible=True, color="#000000", linewidth=0.385, length=6.16, major="in", minor="in"
+    )
 
 
 def test_earlier_radial_bubble_import_keeps_its_text_size():

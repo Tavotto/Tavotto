@@ -436,7 +436,8 @@ class WorksheetPolarAxes(PolarAxes):
                 tick.set_pad(0.75 * tick.tick2line.get_markersize() - 7)
                 continue
             if self._worksheet_categories:
-                _spoke_label(tick, loc, "center")
+                # 来源按基线居中摆标签，比按字框居中偏向字脚一侧。
+                _spoke_label(tick, loc, "center_baseline" if self._category_rim else "center")
                 continue
             x, y = math.cos(loc), math.sin(loc)
             tick.label1.set_ha("center" if abs(x) < 1e-8 else "left" if x > 0 else "right")
@@ -471,6 +472,7 @@ def configure(ax, policy, columns, inner_axis=None):
     ax._worksheet_spokes = "spoke_column" in policy
     ax._worksheet_categories = "angular_category" in policy
     ax._matrix_sectors = "sector_column" in policy
+    ax._category_rim = "category_rim" in policy
     ax._angular_ticks = policy.get("angular_ticks")
     ax._angular_clip = None
     ax._foreground_labels = None
@@ -599,7 +601,8 @@ def configure(ax, policy, columns, inner_axis=None):
         names = list(dict.fromkeys(columns[policy["angular_category"]]))
         locs = spoke_angles(policy["angular_period"])[: len(names)]
         ax.set_xticks(locs, labels=names[: len(locs)])
-        ax.tick_params(axis="x", pad=2, length=0)
+        # 有来源外圈时刻度朝里，标签紧贴外圈。
+        ax.tick_params(axis="x", pad=0 if ax._category_rim else 2, length=0)
         ax.xaxis.set_minor_locator(
             FixedLocator(
                 [(angle - math.pi / policy["angular_period"]) % math.tau for angle in locs]
