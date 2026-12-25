@@ -943,8 +943,12 @@ def _grid_layer(axis):
             lines = [tick.gridline for tick in axis._update_ticks()]
             lines = [line for line in lines if line.get_visible()]
             self.moved = lines if lines and chartlooks.applies("grid_below") else ()
+            if not self.moved:
+                return
+            renderer.open_group(f"tv-grid-{axis.axis_name}")
             for line in self.moved:
                 line.draw(renderer)
+            renderer.close_group(f"tv-grid-{axis.axis_name}")
 
     layer = _Grid()
     layer.set_zorder(0.5)
