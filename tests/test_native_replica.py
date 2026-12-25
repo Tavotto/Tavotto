@@ -159,3 +159,49 @@ def test_a_copy_whose_script_still_runs_is_not_swept(tmp_path, monkeypatch):
     assert pr.sweep(rp.recover) == 1
     assert (root / "late.csv").read_text(encoding="utf-8") == "hours of work"
     assert not (root / "a.txt").exists()
+
+
+@pytest.mark.parametrize("half_way", [False, True], ids=["settled", "power_cut"])
+def test_what_is_written_after_script_end_survives_a_crash(tmp_path, monkeypatch, half_way):
+    """脚本主体结束时已放回一次，进程还活着、`atexit` 又写了新结果，这时 Tavotto 崩了。"""
+    root = tmp_path / "p"
+    root.mkdir()
+    replica = pr.create(root)
+    rp.start(replica, relative_lands=True, native=True)
+    (replica.root / "main.csv").write_text("main", encoding="utf-8")
+    if half_way:
+        real = rp._place
+        monkeypatch.setattr(rp, "_place", lambda *a: (_ for _ in ()).throw(KeyboardInterrupt))
+        with pytest.raises(KeyboardInterrupt):
+            rp.put_back(replica, completed=True, final=False)
+        monkeypatch.setattr(rp, "_place", real)
+    else:
+        rp.put_back(replica, completed=True, final=False)
+        (root / "main.csv").unlink()  # 用户看过后删了，不许又冒出来
+    (replica.root / "atexit.csv").write_text("late", encoding="utf-8")
+    rp.recover(replica.root.parent)
+    assert (root / "atexit.csv").read_text(encoding="utf-8") == "late"
+    assert (root / "main.csv").exists() is half_way
+
+
+def test_a_failed_pid_note_still_reaps_the_child_and_frees_the_environment(tmp_path, monkeypatch):
+    """记子进程号时盘满：起来的进程要收掉，解释器的占用与启动占位都要放。"""
+    seen = {}
+
+    def full(self, pid):
+        seen["pid"] = pid
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(pr.Replica, "note_child", full)
+    released = []
+    real = desktopproc.envlease.release_native
+    monkeypatch.setattr(
+        desktopproc.envlease,
+        "release_native",
+        lambda *a, **k: (released.append(a), real(*a, **k))[1],
+    )
+    _, go = start(tmp_path, "import time\ntime.sleep(600)\n")
+    with pytest.raises(OSError):
+        go()
+    desktopkit.wait_until(lambda: released)
+    desktopkit.wait_until(lambda: pr.procalive.pid_alive(seen["pid"]) is False)

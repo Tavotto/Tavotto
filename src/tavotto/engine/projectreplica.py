@@ -78,7 +78,7 @@ class ReplicaUnavailable(Exception):
 
 
 #: (大小, 修改时间, 更改时间, inode)。前两项是内容的判据，后两项只用来认出「动过又拨回去」。
-#: 更改时间在 Windows 上取自 `winchangetime`（那里的 ctime 是创建时间）
+#: 更改时间在 Windows 上取自 `winchangetime`（那里的 ctime 是创建时间）；取负数 = 备副本时刚动过的（`_look`）
 Identity = tuple[int, int, int, int]
 
 
@@ -324,11 +324,13 @@ def _remove_file(path: str) -> None:
 
 
 def _look(src: Path) -> tuple[list[str], dict[str, Identity]]:
-    """看一遍原项目。刚动过的文件记成「下次必不相等」的身份（内容两项照实）。"""
+    """看一遍原项目。刚动过的文件把更改时间取负：下次同步必不相等、一定重拷，真实的值还在，放回时照样核得出用户改没改。"""
     since = time.time_ns() - FRESH_NS
     dirs, files = scan(longpath.long(src))
     return dirs, {
-        rel: (ident[0], ident[1], -1, -1) if max(ident[1], ident[2]) >= since else ident
+        rel: (ident[0], ident[1], -ident[2], ident[3])
+        if max(ident[1], ident[2]) >= since
+        else ident
         for rel, ident in files.items()
     }
 
@@ -343,7 +345,7 @@ def _sync(src: Path, root: Path, source, known: dict[str, tuple[Identity, Identi
     keep = {
         rel
         for rel, ident in files.items()
-        if rel in have and ident[2] != -1 and known.get(rel) == (ident, have[rel])
+        if rel in have and ident[2] > 0 and known.get(rel) == (ident, have[rel])
     }
     for rel in have:
         if rel not in keep:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import time
 
 import pytest
 
@@ -45,7 +46,7 @@ def proj(tmp_path, monkeypatch):
 def run(root, script, user=lambda p: None, *, native=False, completed=True, allowed=None, rows=()):
     """备副本 → 「脚本」改副本 → 「用户」改原项目 → 放回。"""
     replica = pr.create(root)
-    rp.start(replica, relative_lands=True, native=native)
+    rp.start(replica, relative_lands=True, native=native, allowed=allowed)
     script(replica.root)
     if rows:
         (replica.root.parent / writejournal.JOURNAL_FILE).write_text(
@@ -100,10 +101,21 @@ def test_same_content_on_both_sides_is_not_a_conflict(proj):
     assert not (proj / "old_script.csv").exists()
 
 
-def test_touching_only_the_attributes_is_not_an_edit(proj):
-    """网盘同步、备份软件会改权限或属性：内容没动就不算用户改过。"""
-    _, report = run(proj, lambda c: put(c, "old.csv", "S"), lambda p: (p / "old.csv").chmod(0o640))
-    assert report.kept_aside == [] and got(proj, "old.csv") == "S"
+@pytest.mark.parametrize("fresh", [True, False], ids=["just_saved", "older"])
+def test_a_same_size_edit_with_the_old_timestamp_is_still_the_users(proj, monkeypatch, fresh):
+    """保留时间的复制、同步工具：大小与修改时间都和原来一样，内容却是用户的。"""
+    if not fresh:
+        monkeypatch.setattr(pr, "FRESH_NS", 0)
+    before = (proj / "old.csv").stat()
+
+    def user(p):
+        time.sleep(0.05)
+        put(p, "old.csv", "U")
+        os.utime(p / "old.csv", ns=(before.st_atime_ns, before.st_mtime_ns))
+
+    _, report = run(proj, lambda c: put(c, "old.csv", "S"), user)
+    assert got(proj, "old.csv") == "U" and got(proj, "old_script.csv") == "S"
+    assert report.kept_aside == [("old.csv", "old_script.csv")]
 
 
 def test_user_edits_to_untouched_files_and_scripts_stay(proj):
@@ -179,6 +191,31 @@ def test_only_authorised_folders_are_written(proj):
     assert report.written == ["ok/a.csv"]
     _, report = run(proj, lambda c: put(c, "c.csv", "S"), allowed=())
     assert report.written == [] and not (proj / "c.csv").exists()
+
+
+@pytest.mark.parametrize("half_way", [True, False], ids=["pending_list", "journal_only"])
+@pytest.mark.parametrize("folders", [["ok"], []], ids=["one_folder", "nothing"])
+def test_recovery_after_a_crash_keeps_the_same_write_scope(proj, monkeypatch, half_way, folders):
+    """崩溃后恢复守的是那次运行自己的授权范围；一个都没授权 = 一个都不放。"""
+    allowed = [str(proj / f) for f in folders]
+    replica = pr.create(proj)
+    rp.start(replica, relative_lands=True, native=False, allowed=allowed)
+    names = ["ok/a.csv", "no/b.csv"]
+    for name in names:
+        put(replica.root, name, "S")
+    (replica.root.parent / writejournal.JOURNAL_FILE).write_text(
+        "".join(json.dumps(["w", n.replace("/", os.sep), True]) + "\n" for n in names),
+        encoding="utf-8",
+    )
+    if half_way:
+        real = rp._place
+        monkeypatch.setattr(rp, "_place", lambda *a: (_ for _ in ()).throw(KeyboardInterrupt))
+        with pytest.raises(KeyboardInterrupt):
+            rp.put_back(replica, completed=True, allowed=allowed)
+        monkeypatch.setattr(rp, "_place", real)
+    rp.recover(replica.root.parent)
+    assert (got(proj, "ok/a.csv") == "S") is bool(folders)
+    assert got(proj, "no/b.csv") is None
 
 
 def test_two_runs_in_a_row_are_not_the_users_edits(proj):

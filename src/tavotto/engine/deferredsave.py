@@ -7,6 +7,8 @@
 * 起了别的程序，或用 `ctypes` 载入动态库——之后它读什么看不见；
 * 载入了**不认识的编译扩展**：它可能绕过 Python 直接读文件（`cv2.imread`）。
 
+脚本先前打开过的文件不推迟：它可能还拿着句柄，从句柄里读不经过任何路径操作，看不见。
+
 认不准的一律补画：多画只是慢，漏画脚本就读不到自己刚存的图。纯标准库。
 """
 
@@ -78,6 +80,12 @@ _installed = False
 #: 已看过的模块名：每次存图只看新增的
 _seen: set[str] = set()
 _trusted = True
+#: 本次运行里打开过的：规范路径，和打开时已存在的文件的 (设备, inode)（经硬链接、别名打开的也认得出）
+_opened: set = set()
+#: 待补画的快照（按身份去重）最多留这么多字节，超出就先补齐
+MAX_HELD_BYTES = 128 * 1024 * 1024
+_held: dict[int, int] = {}
+_real_stat = os.stat
 
 
 def _is_extension(module) -> bool:
@@ -136,6 +144,8 @@ def begin(root) -> None:
     global _root, _trusted
     with _lock:
         _pending.clear()
+        _held.clear()
+        _opened.clear()
         _trusted = True
         _root = os.path.normcase(os.path.abspath(root)) if root else None
     if root:
@@ -148,16 +158,36 @@ def finish() -> int:
     with _lock:
         dropped = len(_pending)
         _pending.clear()
+        _held.clear()
+        _opened.clear()
         _root = None
     return dropped
 
 
-def defer(render) -> bool:
-    """记下一次存图。回 False = 这次推迟不得，调用方当场画。"""
+def _keys(path) -> list:
+    """一个文件的几种认法：规范路径，存在的话再加 (设备, inode)。"""
+    out: list = [os.path.normcase(os.path.realpath(os.fsdecode(path)))]
+    try:
+        st = _real_stat(path)
+    except (OSError, ValueError):
+        return out
+    return [*out, (st.st_dev, st.st_ino)] if st.st_ino else out
+
+
+def defer(render, target, blob: bytes) -> bool:
+    """记下一次存到 `target` 的图，`blob` 是它的快照。回 False = 这次推迟不得，调用方当场画。"""
     if _root is None or not _modules_trusted() or _lxml_in_use():
         return False
     with _lock:
-        _pending.append(render)
+        with quiet():
+            if not _opened.isdisjoint(_keys(target)):
+                return False
+        if id(blob) not in _held and sum(_held.values()) + len(blob) > MAX_HELD_BYTES:
+            flush(force=True)
+            if len(blob) > MAX_HELD_BYTES:
+                return False
+        _held[id(blob)] = len(blob)
+        _pending.append((render, blob))
     return True
 
 
@@ -172,6 +202,17 @@ def quiet():
         _busy.on = outer
 
 
+@contextmanager
+def saving():
+    """引擎正在替脚本当场存图：它打开的文件存完就关，不算脚本手里的句柄。"""
+    outer = getattr(_busy, "saving", False)
+    _busy.saving = True
+    try:
+        yield
+    finally:
+        _busy.saving = outer
+
+
 def flush(*, force: bool = False) -> None:
     """按原顺序补齐。补画自己碰文件不再触发；某一张画不出来只记一行，不替脚本抛一个它没做过的操作的错。"""
     if not _pending or (getattr(_busy, "on", False) and not force):
@@ -179,13 +220,21 @@ def flush(*, force: bool = False) -> None:
     with _lock, quiet():
         while _pending:
             try:
-                _pending.pop(0)()
+                _pending.pop(0)[0]()
             except Exception as exc:  # noqa: BLE001
                 print(f"[deferredsave] 补存没有写成: {type(exc).__name__}", file=sys.stderr)
+        _held.clear()
 
 
 def _hook(event, args) -> None:
-    if not _pending or getattr(_busy, "on", False):
+    if _root is None or getattr(_busy, "on", False):
+        return
+    if event == "open" and not getattr(_busy, "saving", False) and not isinstance(args[0], int):
+        try:
+            _opened.update(_keys(args[0]))
+        except (TypeError, ValueError, OSError):
+            pass
+    if not _pending:
         return
     if event in _SPAWN:
         flush()
