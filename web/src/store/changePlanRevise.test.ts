@@ -182,7 +182,7 @@ describe('按批注重改', () => {
     expect(versionsOf(e).at(-1)?.fromNotes?.map((n) => n.id)).toEqual(['n1', 'n2'])
     expect(noteResults(e)?.rows).toEqual([
       { id: 'n1', n: 1, text: '图例挪到左上', done: true, groupKey: 'g1' },
-      { id: 'n2', n: 2, text: '把线加粗', done: false, reason: '改了也看不出变化，这次没动' },
+      { id: 'n2', n: 2, text: '把线加粗', done: false, reason: '修改后看不出变化' },
     ])
     // 切回第 1 版：不是重改出的，没有逐条结果；再切回来还在
     cps().setViewVersion(key, 'p1')

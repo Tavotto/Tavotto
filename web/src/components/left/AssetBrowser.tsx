@@ -23,6 +23,7 @@ import {
   fileUrl,
   runtimeAssetName,
   runtimePreviewUrl,
+  type PanelCapability,
   type PanelInfo,
   type RuntimeAssetInfo,
   type UnsupportedAsset,
@@ -35,6 +36,7 @@ import { formatOf } from '@/lib/assetCardText'
 import { cn } from '@/lib/utils'
 import { addFigureToLayout, openFastEdit } from '@/store/workspace'
 import { startForeignConvert } from '@/lib/foreignEntry'
+import { useChartFileIds } from '@/lib/chartFiles'
 import { PENDING_STATUSES, reasonText, statusLabel } from '@/lib/readinessText'
 import {
   DEFAULT_ASSET_FILTERS,
@@ -122,12 +124,13 @@ type Editability = Exclude<AssetEditabilityFilter, 'all'>
  * 算可编辑，没有就**不归组**（返回 null，只在「全部」里出现）——绝不替后端补一个 `layout_only`。
  * 运行时图本身就出自脚本：跑过（有描述符）就能进图内编辑，没跑过是「待连接」——下一步是运行。
  */
-function editabilityOf(it: LibraryItem): Editability | null {
+function editabilityOf(it: LibraryItem, chartFiles?: ReadonlySet<string>): Editability | null {
   if (it.kind === 'runtime') return it.asset.descriptor ? 'editable' : 'pending'
   const status = it.panel.capability?.status
   if (status === undefined) return it.panel.script ? 'editable' : null
   if (status === 'editable') return 'editable'
-  if (status === 'layout_only') return 'layout'
+  // 已作为计算图表打开的 Origin 图没有源脚本，但图内元素改得动
+  if (status === 'layout_only') return chartFiles?.has(it.panel.id) ? 'editable' : 'layout'
   return PENDING_STATUSES.includes(status) ? 'pending' : null
 }
 
@@ -268,6 +271,7 @@ export function AssetBrowser() {
     [usage],
   )
   const { source, type, sort, usedOnly, editability } = filters
+  const chartFiles = useChartFileIds()
   const items = useMemo<LibraryItem[]>(() => {
     const q = query.trim().toLowerCase()
     const matches = (p: PanelInfo) => {
@@ -278,7 +282,7 @@ export function AssetBrowser() {
       if (type === 'raster' && p.kind !== 'raster') return false
       if (type === 'svg' && p.kind !== 'svg') return false
       if (type === 'runtime') return false
-      if (editability !== 'all' && editabilityOf({ kind: 'file', panel: p }) !== editability)
+      if (editability !== 'all' && editabilityOf({ kind: 'file', panel: p }, chartFiles) !== editability)
         return false
       return true
     }
@@ -340,7 +344,7 @@ export function AssetBrowser() {
       if (!placed.has(asset.id)) out.push({ kind: 'runtime', asset })
     }
     return out
-  }, [panels, runtimeAssets, query, source, type, sort, usedOnly, editability, usage, recentlyUsed, viewScope])
+  }, [panels, runtimeAssets, query, source, type, sort, usedOnly, editability, usage, recentlyUsed, viewScope, chartFiles])
 
   // 「待连接」那一档只在项目里真有这样的图时出现（多数项目没有，常驻一个恒空的选项是噪音）；
   // 正选着它时不收——否则连好最后一张，选中的那一档凭空消失、清单却还是空的
@@ -649,8 +653,8 @@ export function AssetBrowser() {
               </EmptyLine>
             ) : (
               /* 整区空：与脚本区同一种空态（线稿 + 标题，2026-12-17 用户：一行小灰字像草稿）；
-                 「把文件放进目录」的说明不常驻 */
-              <EmptyState art="sheet" title={ab('emptyTitle')} data-asset-empty />
+                 「把文件放进目录」的说明不常驻。有脚本时不说「没有图」——画布正中同时写着「此文件夹包含 N 张图」 */
+              <EmptyState art="sheet" title={ab(scriptCount > 0 ? 'emptyNotRun' : 'emptyTitle')} data-asset-empty />
             )
           )}
 
@@ -668,6 +672,7 @@ export function AssetBrowser() {
                     key={it.panel.id}
                     panel={it.panel}
                     used={figureUsage(it.panel)}
+                    chartOpen={chartFiles.has(it.panel.id)}
                     selected={activeId === it.panel.id}
                     tabbable={focusId === it.panel.id}
                     onSelect={() => setActiveId(it.panel.id)}
@@ -970,6 +975,7 @@ function GridSkeleton({ columns }: { columns: number }) {
 function AssetCard({
   panel,
   used,
+  chartOpen,
   selected,
   tabbable,
   onSelect,
@@ -982,6 +988,8 @@ function AssetCard({
 }: {
   panel: PanelInfo
   used: number
+  /** 已作为计算图表（Origin 图页）在排版里打开：改得动，不再标「仅可排版」 */
+  chartOpen: boolean
   selected: boolean
   tabbable: boolean
   onSelect: () => void
@@ -995,14 +1003,15 @@ function AssetCard({
 }) {
   useTranslation('workspace')
   const name = fileName(panel.id)
-  const cap = panel.capability
+  const cap: PanelCapability | undefined =
+    chartOpen && panel.capability?.status === 'layout_only' ? undefined : panel.capability
   const label = [
     name,
     formatOf(panel),
     // 状态进可达名。`capability` 缺席 = **这一轮还不知道**（就绪度扫描与素材
     // 遍历之间新出现的那一档），不是 `layout_only`——那时照旧只说老那句
     // 「可参数化」，绝不替后端补一个默认状态。
-    cap ? statusLabel(cap.status) : panel.script ? ab('cardParameterizable') : null,
+    cap ? statusLabel(cap.status) : chartOpen ? statusLabel('editable') : panel.script ? ab('cardParameterizable') : null,
     // 需要说话的接入状态把原因也带进可达名（页脚里那段常驻说明去掉后，读屏的出处就在这里）
     cap && cap.status !== 'editable' ? reasonText(cap) : null,
     ab('cardSize', {

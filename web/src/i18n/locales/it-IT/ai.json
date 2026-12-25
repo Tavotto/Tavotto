@@ -662,6 +662,9 @@
       "lead_one": "{{count}} tabella di questo foglio può essere rappresentata. Selezionala per iniziare.",
       "lead_many": "{{count}} tabelle di questo foglio possono essere rappresentate. Selezionane una per iniziare.",
       "lead_other": "{{count}} tabelle di questo foglio possono essere rappresentate. Selezionane una per iniziare.",
+      "leadFile_one": "{{count}} tabella di questo file può essere rappresentata. Selezionala per iniziare.",
+      "leadFile_many": "{{count}} tabelle di questo file possono essere rappresentate. Selezionane una per iniziare.",
+      "leadFile_other": "{{count}} tabelle di questo file possono essere rappresentate. Selezionane una per iniziare.",
       "row": "Tabella"
     },
     "reading": {
@@ -744,6 +747,14 @@
         "title": "Una linea per soggetto",
         "why": "Le misure ripetute dello stesso soggetto sono unite da una linea, così vedi come cambia ciascuno."
       },
+      "step_line": {
+        "title": "Linea a gradini",
+        "why": "Ogni valore resta invariato fino alla registrazione successiva e mostra come cala la sopravvivenza nel tempo."
+      },
+      "km_curve": {
+        "title": "Curve di sopravvivenza",
+        "why": "Sopravvivenza di Kaplan-Meier calcolata dalla registrazione di ogni individuo: 1 è un evento, 0 un dato censurato (segnato con una tacca)."
+      },
       "paired_lines": {
         "title": "Linee appaiate",
         "why": "Le misure di ciascun soggetto nelle due condizioni sono unite da una linea, per mostrare come è cambiato ogni soggetto."
@@ -791,6 +802,66 @@
       "forest": {
         "title": "Forest plot",
         "why": "Ogni riga è un elemento; il quadrato indica la stima e la linea l’intervallo di confidenza riportato nella tabella."
+      },
+      "bubble": {
+        "title": "Grafico a bolle",
+        "why": "Ogni punto è una riga e la sua area è proporzionale alla terza grandezza."
+      },
+      "event_raster": {
+        "title": "Raster di eventi",
+        "why": "Ogni riga è una prova e ogni trattino un evento; le prove della stessa condizione sono raggruppate."
+      },
+      "beeswarm": {
+        "title": "Sciame SHAP",
+        "why": "Ogni punto è un campione collocato in base al contributo alla previsione; il colore va dai valori bassi a quelli alti della variabile."
+      },
+      "volcano": {
+        "title": "Volcano plot",
+        "why": "Logaritmo della variazione rispetto a −log10 della significatività. I colori seguono le classi della tabella; non viene aggiunta alcuna soglia."
+      },
+      "offset_lines": {
+        "title": "Spettri sfalsati",
+        "why": "Gli spettri sono sfalsati per evitare sovrapposizioni; sono solo traslati, non riscalati, con una barra di scala a destra."
+      },
+      "signal_stack": {
+        "title": "Segnali impilati",
+        "why": "Ogni linea è un canale, spostato senza cambiare scala, con una barra di scala a destra."
+      },
+      "ridgeline": {
+        "title": "Grafico a creste",
+        "why": "Ogni curva è la distribuzione di una condizione, sfalsata per confrontare facilmente forme e posizioni."
+      },
+      "radar": {
+        "title": "Grafico radar",
+        "why": "Ogni direzione è una metrica e tutte condividono la stessa scala a partire da 0."
+      },
+      "sankey": {
+        "title": "Diagramma di Sankey",
+        "why": "La larghezza di ogni flusso è proporzionale alla quantità e attraversa le fasi da sinistra a destra."
+      },
+      "network": {
+        "title": "Rete circolare",
+        "why": "Le linee vanno dall’origine alla destinazione; la larghezza indica il peso e il colore il segno."
+      },
+      "pie": {
+        "title": "Grafico a torta",
+        "why": "Le parti formano un intero. Se sono numerose o simili, un grafico a punti facilita il confronto."
+      },
+      "curves_3d": {
+        "title": "Curve 3D",
+        "why": "Le curve sono disposte in profondità in base alla posizione, per osservarne meglio i cambiamenti."
+      },
+      "ridges_3d": {
+        "title": "Creste 3D",
+        "why": "Ogni curva è la distribuzione di una condizione, collocata in profondità nella sua posizione reale."
+      },
+      "shap_dashboard": {
+        "title": "Pannello SHAP",
+        "why": "A sinistra il contributo assoluto medio di ogni variabile, a destra quello di ogni campione. Con gruppi di variabili, un anello ne mostra la quota."
+      },
+      "tauc": {
+        "title": "Grafico di Tauc",
+        "why": "Energia dei fotoni rispetto al valore di Tauc. La retta di fit e il band gap provengono dalla tabella e non vengono calcolati qui."
       },
       "peak_fit": {
         "title": "Fit dei picchi",
@@ -1776,6 +1847,7 @@
       "stageScript": "Modifiche allo script",
       "scriptMeta": "Modifiche allo script · +{{added}} −{{removed}}",
       "scriptBackupNote": "Scritte nello script solo quando applichi, dopo un backup",
+      "untouched": "Non modificati",
       "vectorRecomputeFailed": "Impossibile aggiornare. Puoi riprovare",
       "vectorHeading_one": "Modifiche · {{count}} oggetto",
       "vectorHeading_many": "Modifiche · {{count}} oggetti",
@@ -1788,47 +1860,47 @@
       "vectorChecks_other": "{{count}} verifiche non superate: controlla il confronto prima di applicare"
     },
     "unhandled": {
-      "needs_canvas_annotation": "Richiede un’annotazione sulla tela; nessuna modifica per ora",
-      "needs_script": "Richiede un intervento sullo script; nessuna modifica per ora",
-      "unclear": "Indicazione non abbastanza precisa; nessuna modifica per ora",
-      "out_of_scope": "Non rientra nelle modifiche possibili sulla figura; nessuna modifica per ora",
-      "no_change_needed": "Sembra già corretto così; nessuna modifica per ora",
-      "unknown_element": "Elemento non trovato; nessuna modifica per ora",
-      "not_editable": "Non modificabile direttamente; nessuna modifica per ora",
-      "bad_value": "La soluzione proposta non è applicabile; nessuna modifica per ora",
-      "over_limit": "Troppe modifiche; questa voce non è stata applicata",
-      "conflict": "In conflitto con un’altra modifica; nessuna modifica per ora",
-      "not_applied": "Non ha avuto effetto; nessuna modifica per ora",
-      "no_effect": "Nessuna differenza visibile; nessuna modifica per ora",
+      "needs_canvas_annotation": "Richiede un’annotazione sulla tela",
+      "needs_script": "Richiede un intervento sullo script",
+      "unclear": "Indicazione non abbastanza precisa",
+      "out_of_scope": "Non rientra nelle modifiche possibili sulla figura",
+      "no_change_needed": "Sembra già corretto così",
+      "unknown_element": "Elemento non trovato",
+      "not_editable": "Non modificabile direttamente",
+      "bad_value": "La soluzione proposta non è applicabile",
+      "over_limit": "Troppe modifiche",
+      "conflict": "In conflitto con un’altra modifica",
+      "not_applied": "Non ha avuto effetto",
+      "no_effect": "Nessuna differenza visibile",
       "not_addressed": "Questa voce non è stata elaborata",
       "merged_log": "L’intervallo è stato incluso nel passaggio alla scala logaritmica",
-      "hides_data": "Nasconderebbe parte dei dati: nessuna modifica apportata",
-      "size_locked": "Le dimensioni della figura seguono la larghezza di colonna della rivista: nessuna modifica apportata",
-      "dense_curve": "È una curva continua e un marcatore su ogni punto la renderebbe illeggibile: nessuna modifica apportata",
-      "render_warning": "Questa modifica comprometterebbe la figura: nessuna modifica apportata",
+      "hides_data": "Nasconderebbe parte dei dati",
+      "size_locked": "Le dimensioni della figura seguono la larghezza di colonna della rivista",
+      "dense_curve": "È una curva continua e un marcatore su ogni punto la renderebbe illeggibile",
+      "render_warning": "Questa modifica comprometterebbe la figura",
       "partialSeries": "Non è stato possibile applicare completamente la modifica all’interno della figura, quindi è stato modificato lo script.",
-      "unclearAssistant": "La richiesta non era abbastanza precisa: nessuna modifica apportata",
-      "log_limit_declined": "Limite inferiore dell’asse logaritmico invariato: nessuna modifica apportata",
+      "unclearAssistant": "La richiesta non era abbastanza precisa",
+      "log_limit_declined": "Limite inferiore dell’asse logaritmico invariato",
       "vector": {
-        "bad_op": "Questa voce non è formulata correttamente: nessuna modifica apportata",
+        "bad_op": "Questa voce non è formulata correttamente",
         "no_reason": "Al momento non è possibile completare questa voce; la tela non è stata modificata.",
-        "unknown_object": "Oggetto non trovato: nessuna modifica apportata",
-        "not_vector": "Non è un oggetto modificabile qui: nessuna modifica apportata",
-        "bad_field": "Questo tipo di oggetto non ha questa impostazione: nessuna modifica apportata",
-        "bad_value": "Il valore non è utilizzabile: nessuna modifica apportata",
-        "out_of_range": "Valore fuori intervallo: nessuna modifica apportata",
-        "duplicate_target": "Lo stesso oggetto è stato modificato due volte: nessuna modifica apportata",
-        "label_no_room": "Non c’è spazio per un’etichetta senza coprire altri oggetti: nessuna modifica apportata",
-        "needs_measurement": "Questa annotazione va ancorata a un punto dati o a un elemento, ma la figura non è stata misurata: nessuna modifica apportata",
-        "needs_confirmation": "Questa annotazione statistica non compare nelle tue indicazioni: nessuna modifica apportata",
-        "provenance_data": "Per verificare questa annotazione statistica servono i dati, che qui non sono disponibili: nessuna modifica apportata",
-        "bad_item": "Questa annotazione non è formulata correttamente: nessuna modifica apportata",
-        "duplicate_name": "Due annotazioni dello stesso gruppo hanno lo stesso nome: nessuna modifica apportata",
-        "unknown_ref": "La figura o l’elemento a cui si riferisce l’annotazione non esiste: nessuna modifica apportata",
-        "ambiguous_ref": "Il nome a cui si riferisce l’annotazione corrisponde a più oggetti sulla tela: nessuna modifica apportata",
-        "anchor_unresolvable": "Impossibile determinare la posizione di questa annotazione: nessuna modifica apportata",
-        "panel_transformed": "La figura è ruotata o capovolta, quindi le annotazioni possono basarsi solo sul suo contorno esterno: nessuna modifica apportata",
-        "bad_point": "La posizione di questa annotazione non è valida: nessuna modifica apportata",
+        "unknown_object": "Oggetto non trovato",
+        "not_vector": "Non è un oggetto modificabile qui",
+        "bad_field": "Questo tipo di oggetto non ha questa impostazione",
+        "bad_value": "Il valore non è utilizzabile",
+        "out_of_range": "Valore fuori intervallo",
+        "duplicate_target": "Lo stesso oggetto è stato modificato due volte",
+        "label_no_room": "Non c’è spazio per un’etichetta senza coprire altri oggetti",
+        "needs_measurement": "Questa annotazione va ancorata a un punto dati o a un elemento, ma la figura non è stata misurata",
+        "needs_confirmation": "Questa annotazione statistica non compare nelle tue indicazioni",
+        "provenance_data": "Per verificare questa annotazione statistica servono i dati, che qui non sono disponibili",
+        "bad_item": "Questa annotazione non è formulata correttamente",
+        "duplicate_name": "Due annotazioni dello stesso gruppo hanno lo stesso nome",
+        "unknown_ref": "La figura o l’elemento a cui si riferisce l’annotazione non esiste",
+        "ambiguous_ref": "Il nome a cui si riferisce l’annotazione corrisponde a più oggetti sulla tela",
+        "anchor_unresolvable": "Impossibile determinare la posizione di questa annotazione",
+        "panel_transformed": "La figura è ruotata o capovolta, quindi le annotazioni possono basarsi solo sul suo contorno esterno",
+        "bad_point": "La posizione di questa annotazione non è valida",
         "not_editable": "Una volta disegnato, questo diagramma sarebbe difficile da modificare (scomposto o con nomi incoerenti), quindi non è stata apportata alcuna modifica.",
         "kernel_unavailable": "Su questo computer manca un componente, quindi questo tipo di modifica non è disponibile qui. Nessuna modifica apportata",
         "too_many_steps": "Massimo {{max}} passaggi per piano; gli altri {{count}} non sono stati eseguiti",

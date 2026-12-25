@@ -51,7 +51,7 @@ export function BlockPicker({ sheet, blocks }: { sheet: TableRef; blocks: AiData
   }, [sheet.path, sheet.sheet, blocks])
   return (
     <div data-block-picker className="flex flex-col gap-4">
-      <p className="text-base text-ink">{t('dataFigureV2.blocks.lead', { count: blocks.length })}</p>
+      <p className="text-base text-ink">{t(sheet.sheet === null ? 'dataFigureV2.blocks.leadFile' : 'dataFigureV2.blocks.lead', { count: blocks.length })}</p>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3">
         {blocks.map((b) => (
           <button

@@ -968,7 +968,7 @@ describe('试运行撞上起会话之前的门', () => {
     // ① 不用找素材库的修复按钮：缺依赖的响应直接弹框。
     expect(prepDialog(), '缺依赖后没有弹授权框').toBeTruthy()
     expect(useEnvStore.getState().dependencyPreparation).toEqual(prepOffer)
-    expect(prepDialog()!.textContent).toContain('这个脚本还缺 adjusttext，点一下自动装好。')
+    expect(prepDialog()!.textContent).toContain('这个脚本缺少 adjusttext，可一键安装。')
     expect(host.querySelector('[data-script-preparation-sentence]')).toBeNull()
     // ② 不是失败：不进「可能需要原环境」，没有那两颗无关的出口
     expect(host.textContent).not.toContain('可能需要原环境')

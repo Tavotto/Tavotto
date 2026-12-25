@@ -21,8 +21,8 @@ PYTHONPATH=$PWD/src python scripts/dev/data_figure_bench.py --suite recommend --
 | 关系 | `scatter_fit` 散点 + 描述性拟合线；`scatter`；另有 `scatter_logx`、`scatter_logxy` | 两个数值列 | 拟合线每组 < 6 点；对数轴非正值 |
 | 分布 | `hist`、`ecdf`、`density`、`box_points_single`、`ecdf_groups`；另有 `hist_groups`、`density_groups` | 一个数值列，可按类别列分颜色 | 直方图 / 密度每组 < 10 个值；值在横轴的图元不与值在纵轴的叠，不用对数轴 |
 
-`METHODS`（`tests/support/data_figure_recommend.py`）把画法按状态分四类：`coded` 14 个（`default_candidates` 有码，与 `CANDIDATE_CODES` 逐项一致）、
-`legal_uncoded` 10 个（模板画得出来、规则从不给：柱 + 点、中位数 + IQR、对数轴三类、阶梯线、分组直方图 / 密度）、`no_template` 7 个（族有规则没模板：配对连线、热图、堆叠柱、排名条形 / 点图、区间、轨迹）、
+`METHODS`（`tests/support/data_figure_recommend.py`）把画法按状态分四类：`coded` 16 个（含阶梯线与生存曲线：只给生存表）（`default_candidates` 有码，与 `CANDIDATE_CODES` 逐项一致）、
+`legal_uncoded` 9 个（模板画得出来、规则从不给：柱 + 点、中位数 + IQR、对数轴三类、分组直方图 / 密度）、`no_template` 7 个（族有规则没模板：配对连线、热图、堆叠柱、排名条形 / 点图、区间、轨迹）、
 `missing` 3 个（规则和模板都没有：**等比例坐标轴加 y = x 的散点**、**用表里现成的误差列画误差线**、**量纲不同的几列上下分面**）。
 
 **规则给的固定顺序**（`default_candidates`）：按「组」排，每组是「按顺序试、第一个合格的入选」的几个等价画法，至多取 4 组：

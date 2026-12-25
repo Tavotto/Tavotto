@@ -138,6 +138,8 @@ preflight.runSpec()      规则求值（两份求值器，golden vectors 对齐�
   「先选运行目录」/「找不到数据」= 属性栏错误块同一颗按钮（同一份载荷、`envStore.requestWorkdirConfirmation` / `requestMissingInput`）；
   没有脚本可跑的失败（运行时图等）=「重试渲染」，「查看详情」为次按钮；要换渲染环境 / 脚本文件不在（出口在属性栏）=「查看详情」
   → `issueFocus.focusObject`（选中那张图并打开右侧）。始终有「复制详情」。
+  卡说全了（主按钮是「交给 AI 修复」或「重试渲染」，且没有换运行目录之类的出口）时属性栏不再重复同一句（`useFailureCardCovers`）；
+  卡被关掉、被反馈卡顶掉时属性栏照旧显示。失败后左栏与属性栏不说「需要渲染一次」「等待引擎渲染」。
   位置与反馈卡同一套（`fixed bottom-4 right-4 z-drawer w-80`），让位顺序 **反馈卡 > 失败卡 > 动画卡**（`store/feedbackCorner.failureCardShowing`），
   模态对话框开着时不画（状态不丢）；读屏仍是 assertive（`data-render-failure-live`，每次新失败播一遍）。看护 `components/renderFailureCard.test.tsx`。
   **切项目撤旧项目的 toast**：`resetForNewProject` 按主人前缀撤 `project.error:` / `export.result`

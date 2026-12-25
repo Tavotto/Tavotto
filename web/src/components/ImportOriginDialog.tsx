@@ -124,7 +124,12 @@ export function ImportOriginDialog() {
         if (!v && !busy && !running) close()
       }}
       onEscape={busy || running ? undefined : close}
-      title={ot(step === 'confirm' ? 'dialog.headingConfirm' : 'dialog.heading')}
+      // 装起来之后就不再是「确认」：换成与依赖准备框同一个名词标题
+      title={
+        running
+          ? translate('engine.dependencyPrepareHeading', { ns: 'errors' })
+          : ot(step === 'confirm' ? 'dialog.headingConfirm' : 'dialog.heading')
+      }
       size="md"
       busy={busy || running}
       anchor="import-origin"

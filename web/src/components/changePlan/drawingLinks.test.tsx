@@ -38,13 +38,13 @@ it('点开逐条列出；图外写明；有疑点的那条说一句，链接旁�
   expect(onActive).toHaveBeenLastCalledWith(2)
 })
 
-it('框按取景换算；没有疑点时链接旁不提醒；不是从零画的卡没有清单', () => {
+it('框按取景换算；没有疑点时链接旁不提醒；后端没给清单的卡就没有', () => {
   show(<DrawingLinkMarks link={LINKS[0]} view={{ x: 10, y: 0, w: 100, h: 50 }} />)
   const mark = q('[data-drawing-link-mark]')!
   expect([mark.style.left, mark.style.top, mark.style.width]).toEqual(['0%', '40%', '30%'])
   show(<DrawingLinks links={LINKS.slice(0, 1)} active={null} onActive={() => {}} />)
   expect(q('[data-drawing-links-issue]')).toBeNull()
   const vector = { result: { links: LINKS } } as never
-  expect(drawingLinks({ draw: true, vector })).toHaveLength(2)
-  expect(drawingLinks({ vector })).toEqual([])
+  expect(drawingLinks({ vector })).toHaveLength(2)
+  expect(drawingLinks({ vector: { result: {} } as never })).toEqual([])
 })

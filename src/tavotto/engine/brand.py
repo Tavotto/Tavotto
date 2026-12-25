@@ -12,6 +12,40 @@
 
 PRODUCT_NAME = "Tavotto"
 
+#: 产品通道（ADR 0234）：`stable` / `beta`，构建时写进产物，**全引擎只在这里读一次**；下面几个函数都由它派生，
+#: 别处不得自己判断通道、也不得手写测试版的名字与标识。按路径单独装载本文件的构建脚本没有包上下文，它们在源码树里跑 = `stable`。
+CHANNEL_STABLE = "stable"
+CHANNEL_BETA = "beta"
+if __package__:
+    from .buildchannel import product_channel as _product_channel
+
+    CHANNEL = _product_channel()
+else:
+    CHANNEL = CHANNEL_STABLE
+
+#: 测试版的应用名（安装目录、Dock / 开始菜单、窗口标题、关于页）。`src-tauri/build.rs` 按行读它，
+#: 并与 `src-tauri/tauri.beta.conf.json` 的 `productName` 严格同源。导出文件、项目包、文案里的产品名仍是 `PRODUCT_NAME`。
+DISPLAY_NAME_BETA = "Tavotto Beta"
+
+#: 测试版不接管的动作（接入 AI 编辑器、装 Codex 插件……）回的稳定错误码
+ERR_BETA_CHANNEL = "beta_channel"
+
+
+def is_beta() -> bool:
+    return CHANNEL == CHANNEL_BETA
+
+
+def display_name(channel: str | None = None) -> str:
+    """应用名：只用在应用自己的名字出现的地方。"""
+    return DISPLAY_NAME_BETA if (channel or CHANNEL) == CHANNEL_BETA else PRODUCT_NAME
+
+
+def app_dir_name(channel: str | None = None, *, lower: bool = False) -> str:
+    """配置 / 数据目录名。`lower` = Linux 的写法（`tavotto` / `tavotto-beta`）。"""
+    name = display_name(channel)
+    return name.lower().replace(" ", "-") if lower else name
+
+
 #: 付费版的名字（维护者 2026-11-24：中英文界面都叫 Pro）。引擎侧凡是用户可见的「Pro」字样都从这里取，别处不得手写。
 #: ↔ `web/src/lib/brand.ts` 同名常量（严格同源对）；infra `serverless/license/src/brand.ts` 另有一份（邮件 / 付款页文案用）。
 #: 看护：`tests/test_license.py::test_pro_name_is_one_constant_on_both_sides`
@@ -110,4 +144,12 @@ DSH_DEFAULT_PROFILE = "web"
 # 桌面壳的 bundle 标识，与 src-tauri/tauri.conf.json 的 identifier 严格同源。
 # 桌面日志目录（tauri 的 app_log_dir）按它推导：macOS 是
 # ~/Library/Logs/<id>/，Windows 是 %LOCALAPPDATA%\<id>\logs\。
-DESKTOP_BUNDLE_ID = "com.tavotto.tavotto"
+DESKTOP_BUNDLE_ID_STABLE = "com.tavotto.tavotto"
+# 测试版：与 src-tauri/tauri.beta.conf.json 的 identifier 严格同源（build.rs 也按行读它判断壳的通道）。
+DESKTOP_BUNDLE_ID_BETA = "com.tavotto.tavotto.beta"
+
+
+def desktop_bundle_id(channel: str | None = None) -> str:
+    return (
+        DESKTOP_BUNDLE_ID_BETA if (channel or CHANNEL) == CHANNEL_BETA else DESKTOP_BUNDLE_ID_STABLE
+    )

@@ -531,6 +531,28 @@ def test_repacking_preserves_modes_directories_links_and_verifies_final_archive(
     assert json.loads((internal / MANIFEST).read_text(encoding="utf-8"))["source_id"] == source.id
 
 
+def test_beta_sidecar_is_the_signing_anchor(bundle, monkeypatch):
+    """测试版的 sidecar 叫「Tavotto Beta」、目录仍叫 Tavotto：签名与验收都要锚到它身上（ADR 0234）。"""
+    app, internal, _, source = bundle
+    beta = internal.parent / "Tavotto Beta"
+    (internal.parent / "Tavotto").rename(beta)
+    monkeypatch.setattr(privatepython, "source_for", lambda target=None: source)
+    calls = []
+
+    def sign(args):
+        calls.append(args)
+        return (
+            0,
+            f"TeamIdentifier={TEAM}\nTimestamp=Oct 4 2026\nCodeDirectory flags=0x10000(runtime)\n",
+        )
+
+    monkeypatch.setattr(cs, "_codesign", sign)
+    cs.sign_private_python(app, "Developer ID", None)
+    cs.verify_private_python(app)
+    anchors = {c[-1] for c in calls if "--sign" not in c and "sidecar" in c[-1]}
+    assert anchors == {str(beta)}
+
+
 @pytest.mark.parametrize(
     "failure", ["unsigned", "wrong-team", "timestamp", "runtime", "arch", "min-os"]
 )

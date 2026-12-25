@@ -36,8 +36,9 @@ import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from types import SimpleNamespace
 
-from . import ai_data_progress as progress, xlsxread
+from . import ai_data_candidates as candidates_mod, ai_data_progress as progress, xlsxread
 
 #: 「小表」的界线（ADR 0178 修订·大表）：不超过它就走原来的整份读进内存的路径（脚本、指纹、摘要逐字不变）；
 #: v1（CSV 同目录路径）、XLSX、合画永远只认小表。超过它的文本表格是「大表」，走流式读 + 缩减（`read_large_table` / 模板的 `*_reduced`）。
@@ -181,6 +182,14 @@ class NumberCell(str):
         return self
 
 
+class UnscaledCell(str):
+    """列名写明是百分数、同列别的格子也设了百分比格式，唯独这一格是没设格式的普通数（`settle_percent_scale` 打的标记，内容仍是原文）：
+    0.36 是 36% 还是 0.36% 分不清，不猜——`parse_cell` 当文字，走「数值列混了文字」请用户定。**运行时类**（与 `parse_cell` 一起进公共模块）。"""
+
+    def strip(self, chars=None):
+        return self
+
+
 def parse_cell(s: str) -> tuple[str, float | None]:
     """`(类别, 值)`：`empty` / `nan`（缺失，值为 NaN）、`numeric`（有限浮点）、`text`（不是数，值为 None）。
 
@@ -195,6 +204,8 @@ def parse_cell(s: str) -> tuple[str, float | None]:
     **这是运行时函数**：父进程与生成的脚本共用同一份源码；v1 的摘要走 `legacy_parse_cell`（不认千分位，v1 逐字不变）。"""
     if isinstance(s, NumberCell):
         return "numeric", s.number
+    if isinstance(s, UnscaledCell):
+        return "text", None
     t = s.strip()
     if not t:
         return "empty", math.nan
@@ -288,6 +299,9 @@ class ColumnSummary:
     text_count: int = 0
     dates: int = 0
     percent_numeric: int = 0  # 整列百分号规则已识别的数值格；不进响应
+    unscaled: int = (
+        0  # `UnscaledCell` 的格数（计在 `text_count` 里，但它们是数、只差尺度）；不进响应
+    )
 
     @property
     def kind(self) -> str:
@@ -724,11 +738,71 @@ def fill_header(header):
 def layered_table(rows, depth, names, drop):
     """XLSX 表头有两三层（上一层是组名、下一层是各列）时的读法（ADR 0246）：`rows` 的前 `depth` 条是表头，不读；列名用父进程定下的 `names`；
     `drop` 里的列（0 起的下标）是整列为空的分隔列，删掉。→ `(表头, 数据行)`。**运行时函数**：父进程与生成的脚本读的是同一张表——
-    怎么拼名字只在父进程判一次（`xlsx_layers`），脚本照抄结果、不再判。"""
+    怎么拼名字只在父进程判一次（`xlsx_layers`），脚本照抄结果、不再判。百分数格也在这里定：单位可能写在表头的任何一层
+    （`name` 行下面的 `unit` 行），列名里不一定有，所以证据取列名加上这一列在各层表头里原来写的字。"""
     width = max((len(r) for r in rows), default=0)
     keep = [j for j in range(width) if j not in drop]
     body = [[r[j] if j < len(r) else "" for j in keep] for r in rows[depth:]]
-    return list(names), body
+    said = [
+        " ".join([name, *(r[j] for r in rows[:depth] if j < len(r))])
+        for name, j in zip(names, keep)
+    ]
+    return list(names), settle_percent_scale(body, said)
+
+
+def split_interval_cells(header, rows):
+    """`估计值 (下限, 上限)` 写在一格里的列拆成三列（ADR 0247 修订 2026-12-24）：列名写明置信区间（`CI` / `confidence` / `credible` / `置信`）、
+    且**每个**非空格都是这个写法（至少两格）才拆；有一格不是（`OR: 0.9 (0.8, 1.0)`、`NA`）整列照旧，一格都不丢。新列名是原名去掉括号里的
+    置信区间说明后加 `estimate` / `CI low` / `CI high`（中文列名加 `估计值` / `置信下限` / `置信上限`），`interval_columns` 认得；与别的列撞名就不拆。
+    三格里的数只是原文切开，不换算、不核对上下限（那是画森林图时的判据）。→ `(表头, 数据行)`。**运行时函数**：父进程与生成的脚本拆出的是同一张表。"""
+    num = r"([-+−]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][-+]?\d+)?)"
+    cell = re.compile(num + r"\s*[(\[（]\s*" + num + r"\s*[,;，；]\s*" + num + r"\s*[)\]）]")
+    marked = re.compile(r"(?<![A-Za-z])CI(?![A-Za-z])|confidence|credible|置信", re.I)
+    out = [str(h).strip() for h in header]
+    j = 0
+    while j < len(out):
+        name = out[j]
+        found = []
+        if marked.search(name):
+            for r in rows:
+                t = r[j].strip() if j < len(r) else ""
+                found.append(cell.fullmatch(t) if t else "")
+        if sum(1 for m in found if m) < 2 or any(m is None for m in found):
+            j += 1
+            continue
+        base = re.sub(r"\s*[(\[（][^()\[\]（）]*[)\]）]\s*$", "", name)
+        if base == name or marked.search(base):
+            base = name
+        level = re.search(r"\d+(?:\.\d+)?\s*%", name)
+        level = level.group() + " " if level and base != name else ""
+        if re.search(r"[\u4e00-\u9fff]", name):
+            words = ("估计值", level + "置信下限", level + "置信上限")
+        else:
+            words = ("estimate", level + "CI low", level + "CI high")
+        names = [base + " " + w for w in words]
+        if base != name and marked.fullmatch(base.strip()):
+            names = list(words)
+        if set(names) & set(out):
+            j += 1
+            continue
+        split = []
+        for r, m in zip(rows, found):
+            parts = [v.replace("\u2212", "-") for v in m.groups()] if m else ["", "", ""]
+            split.append([*r[:j], *parts, *r[j + 1 :]])
+        rows = split
+        out = out[:j] + names + out[j + 1 :]
+        j += 3
+    return out, rows
+
+
+def text_grid(text, delimiter):
+    """分隔符切开的整份文本 → `(行号, 格子)`，与工作表读出来的同一个形状：全空行丢掉、行号是起始物理行号、短的行右边补空格子
+    （ADR 0247 修订 2026-12-24）。**运行时函数**：父进程按它认表头与分块，脚本照抄范围。"""
+    records = delimited_records(text, delimiter)
+    width = max((len(r) for _, r in records), default=0)
+    if delimiter == ";":
+        records = [(n, [SemicolonCell(c) if "," in c else c for c in r]) for n, r in records]
+    return [n for n, _ in records], [r + [""] * (width - len(r)) for _, r in records]
 
 
 def region_cells(numbers, cells, region):
@@ -982,8 +1056,20 @@ def percent_scale_mismatch(rows) -> bool:
     return bool(percent_mixed_columns(rows))
 
 
-def settle_percent_scale(rows):
+def percent_named(text) -> bool:
+    """列名 / 单位里写明这是百分数吗（`Coverage (%)`、`yield_pct`、`百分比`）；`95% CI`（数字后面的 %）、percentile、百分位不算。运行时函数。"""
+    return bool(
+        re.search(
+            r"(?<![0-9])(?<![0-9]\s)[%％]|percent(?!ile)|(?<![a-z])pct(?![a-z])|百分(?!位)",
+            text,
+            re.I,
+        )
+    )
+
+
+def settle_percent_scale(rows, names=()):
     """同一张表的百分比列允许普通零（两种尺度下都为零）；还有普通非零数则整列退回存储原值。
+    `names` 是各列的列名与单位：写明了是百分数的列不能退回（12% 会变成「0.12 %」），没设格式的那几格标成 `UnscaledCell`，由用户定。
     没有真正百分比格子的列不猜比例。就地改并返回 `rows`，父进程与导出脚本共用。"""
     from decimal import Decimal, DecimalException
 
@@ -1003,6 +1089,12 @@ def settle_percent_scale(rows):
                 continue
 
     for j in percent_mixed_columns(rows, percent_cols=percent_cols):
+        if j < len(names) and percent_named(names[j]):
+            for row in rows:
+                if j < len(row) and not isinstance(row[j], NumberCell):
+                    if parse_cell(row[j])[0] == "numeric":
+                        row[j] = UnscaledCell(row[j].strip())
+            continue
         for row in rows:
             if j < len(row) and isinstance(row[j], NumberCell) and row[j].rstrip().endswith("%"):
                 row[j] = getattr(row[j], "raw", row[j])
@@ -1213,6 +1305,121 @@ def xlsx_header_guess(table: list[list[str]], numbers: list[int]) -> int | None:
     return None if layout.header_line == recs[0][0] else layout.header_line
 
 
+#: 实验条件行里的一格「名称=取值」（`V=150mL`、`T=20℃`、`pH=7`、`C氧化剂=0.3mM`）
+_CONDITION_CELL = re.compile(r"[^=＝<>≤≥!]{1,24}[=＝]\s*[^=＝]{1,24}")
+
+
+def _condition_row(cells) -> bool:
+    """这一行是不是实验条件行：至少两格是「名称=取值」，且超过非空格的一半（可夹个别数或词）。"""
+    filled = [c.strip() for c in cells if c.strip()]
+    hits = sum(1 for c in filled if _CONDITION_CELL.fullmatch(c))
+    return hits >= 2 and hits * 2 > len(filled)
+
+
+def xlsx_condition_header(table: list[list[str]], numbers: list[int]) -> tuple[int, bool] | None:
+    """表头上方是实验条件行（ADR 0247 修订 2026-12-24）：→ `(列名行的工作表行号, 下面是否还有另一张表)`；认不准 = None（照原来的读法）。
+
+    证据三样缺一不可：条件行（`_condition_row`）上面只有标题 / 日期（整行一格）或别的条件行；紧跟着的一行是列名（至少两格、没有数、没有 `=` 写法）；
+    列名下面（单位行之后）那一行至少一半的格子是数。条件行的格子与列名**一列对一列**时（每列各写自己的条件）不算：那可能是两层表头，照原来的读法。
+    「另一张表」= 下面又出现条件行、与列名逐格相同的行，或空行之后另起的一行列名。"""
+    # 先只看开头那几行有没有条件行：绝大多数表没有，不为它们另抄一份整表
+    for r in table:
+        if _condition_row(r):
+            break
+        if sum(1 for c in r if c.strip()) > 1:
+            return None
+    else:
+        return None
+    recs = [
+        (n, [c.strip() for c in r]) for n, r in zip(numbers, table) if any(c.strip() for c in r)
+    ]
+    i = 0
+    while i < len(recs) and (_condition_row(recs[i][1]) or sum(1 for c in recs[i][1] if c) <= 1):
+        i += 1
+    if i == 0 or i + 1 >= len(recs) or not _condition_row(recs[i - 1][1]):
+        return None
+
+    def names_only(cells) -> bool:
+        filled = [c for c in cells if c]
+        return len(filled) >= 2 and not any(
+            _numlike(c) or _CONDITION_CELL.fullmatch(c) for c in filled
+        )
+
+    header = recs[i][1]
+    if not names_only(header):
+        return None
+    if {j for j, c in enumerate(recs[i - 1][1]) if c} == {j for j, c in enumerate(header) if c}:
+        return None
+    body = i + 2 if _units_below([r for _n, r in recs[i:]]) else i + 1
+    if body >= len(recs):
+        return None
+    cols = [j for j, c in enumerate(header) if c]
+    first = [recs[body][1][j] for j in cols if j < len(recs[body][1]) and recs[body][1][j]]
+    nums = sum(1 for c in first if _numlike(c))
+    if not nums or nums * 2 < len(first):
+        return None
+
+    def key(c: str) -> str:
+        return "".join(unicodedata.normalize("NFKC", c).split()).casefold()
+
+    want = [key(c) for c in header]
+    for k in range(body + 1, len(recs)):
+        n, r = recs[k]
+        same = sum(1 for j in cols if j < len(r) and r[j] and key(r[j]) == want[j])
+        fresh = (
+            n - recs[k - 1][0] > 1
+            and names_only(r)
+            and k + 1 < len(recs)
+            and any(_numlike(c) for c in recs[k + 1][1] if c)
+        )
+        if _condition_row(r) or same >= 2 or fresh:
+            return recs[i][0], True
+    return recs[i][0], False
+
+
+def xlsx_name_unit_header(table: list[list[str]], numbers: list[int], col0: int = 0):
+    """第一列依次写 `variable`（可无）、`name`、`unit` 的表头（ADR 0247 修订 2026-12-24）：`name` 那一行是列名、`unit` 那一行是单位。
+    → `(第一行行号, 层数, 列名, 删掉的列下标, 单位格)`（前四项与 `xlsx_layers` 同一形状，读表仍走运行时的 `layered_table`）；认不准 = None。
+
+    证据：这几个标签之上只有整行一格的标题；数据行的第一列全空（标签列因此整列删掉）；有数据的列都有名字；单位格不是数；至少一列下面多半是数。
+    重名的列（两个 `Phase`）按 `_unique_names` 另起名字。"""
+    head = itertools.islice((r for r in table if any(c.strip() for c in r)), LEAD_MAX_LINES)
+    if not any(r[0].strip().casefold() in ("name", "names") for r in head):
+        return None
+    recs = [(n, list(r)) for n, r in zip(numbers, table) if any(c.strip() for c in r)]
+    labels = [r[0].strip().casefold() if r else "" for _n, r in recs]
+    i = next((k for k, v in enumerate(labels) if v in ("name", "names")), None)
+    if i is None or i + 2 >= len(recs) or labels[i + 1] not in ("unit", "units"):
+        return None
+    start = i - 1 if i and labels[i - 1] in ("variable", "variables") else i
+    if any(sum(1 for c in r if c.strip()) > 1 for _n, r in recs[:start]):
+        return None
+    body = [r for _n, r in recs[i + 2 :]]
+    if any(labels[i + 2 :]):
+        return None
+    width = max(len(r) for _n, r in recs[start:])
+    name_row, unit_row = (r + [""] * (width - len(r)) for _n, r in recs[i : i + 2])
+    filled = [[v for r in body if j < len(r) and (v := r[j].strip())] for j in range(width)]
+    keep = [j for j in range(1, width) if name_row[j].strip() or filled[j]]
+    if len(keep) < 2 or any(not name_row[j].strip() for j in keep):
+        return None
+    if any(_numlike(unit_row[j].strip()) for j in keep if unit_row[j].strip()):
+        return None
+    if not any(v and sum(map(_numlike, v)) * 2 >= len(v) for v in (filled[j] for j in keep)):
+        return None
+    names = _unique_names([name_row[j].strip() for j in keep], keep, col0)
+    if names is None:
+        return None
+    drop = tuple(j for j in range(width) if j not in keep)
+    return (
+        recs[start][0],
+        i + 2 - start,
+        tuple(names),
+        drop,
+        tuple(unit_row[j].strip() for j in keep),
+    )
+
+
 #: 表头最多几层（ADR 0246）
 LAYERS_MAX = 3
 #: 几层表头拼列名的分隔（维护者 2026-12-17 定：`Sham · 1`）
@@ -1231,10 +1438,52 @@ def _counter_row(cells, below) -> bool:
     return steps_ok and nums.count(1) >= 2 and gap
 
 
+def _level_row(above, cells, below) -> bool:
+    """组名下面那一行是不是各组共用的水平（`KPWT | | | PBS | |` 下面 `24 48 72 24 48 72`）：每个组名管着从它起到下一个组名前的几格，
+    至少两组、每组至少两格，各组写的是**同一串**从小到大的数；组名左边空着；下一行（第一条观测）不是同样的写法。
+    只有一组、或各组不完全相同 = 说不准，照旧当数据。"""
+
+    def runs(row):
+        at = [j for j, c in enumerate(above) if c.strip()]
+        if len(at) < 2 or any(c.strip() for c in row[: at[0]]):
+            return None
+        out = []
+        for a, b in zip(at, [*at[1:], len(row)]):
+            vals = [c.strip() for c in row[a:b]]
+            while vals and not vals[-1]:
+                vals.pop()
+            nums = [parse_cell(v)[1] for v in vals]
+            if len(nums) < 2 or not all(isinstance(x, (int, float)) for x in nums):
+                return None
+            if any(y <= x for x, y in zip(nums, nums[1:])):
+                return None
+            out.append(tuple(nums))
+        return out if len(set(out)) == 1 else None
+
+    return runs(cells) is not None and runs(below) is None
+
+
 def _apart(spans) -> bool:
     """并排的几段（`[(列数, 末行), …]`）是不是互不相干的几张表：有一段不止一列、且各段止于不同的行。只有一列的段长短不一是各组样本数不同，
     算同一张表。`_side_by_side` 与 `xlsx_blocks` 共用这一条。"""
     return any(w > 1 for w, _e in spans) and len({e for _w, e in spans}) > 1
+
+
+def _loose_samples(body, cols) -> bool:
+    """挨着的几列是不是各自独立的样本（每列一组、长短不一）：全是数、止于不同的行、没有一列是排好序的（那可能是横轴，整段就是一张有行对应的表）。
+    是 = 每列各算一段，与隔着空列的单列组同样对待。"""
+    vals = [[(i, v) for i, (_n, r) in enumerate(body) if (v := r[j].strip())] for j in cols]
+    if len(cols) < 2 or any(len(c) < BLOCK_MIN_NUMBERS for c in vals):
+        return False
+    if len({c[-1][0] for c in vals}) < 2 or not all(_numlike(v) for c in vals for _i, v in c):
+        return False
+    for c in vals:
+        nums = [parse_cell(v)[1] for _i, v in c]
+        if any(not isinstance(x, (int, float)) for x in nums):
+            return False
+        if nums in (sorted(nums), sorted(nums, reverse=True)):
+            return False
+    return True
 
 
 def _side_by_side(body, width, drop) -> bool:
@@ -1250,6 +1499,7 @@ def _side_by_side(body, width, drop) -> bool:
     segs = [g for g in segs if g]
     if len(segs) < 2:
         return False
+    segs = [one for g in segs for one in ([[j] for j in g] if _loose_samples(body, g) else [g])]
     return _apart(
         [
             (
@@ -1269,9 +1519,133 @@ BLOCK_MIN_NUMBERS = 3
 BLOCK_NUMBER_SHARE = 0.6
 
 
+#: 没有自己列名的一段至少这么多行，才接回上面那张表（没标名的均值 / SD / SEM / n 最多四行，不能并进数据）
+REJOIN_MIN_ROWS = 5
+
+
+def _rejoin(boxes, rows):
+    """空行切开的一段接回它上面那张表（ADR 0247 修订 2026-12-24）：这一段第一行就有数（没有自己的列名）、列都落在上面那块之内、两块之间没有别的块，并且
+    上面那块是紧挨着空一行的列名（最后一行在这一段的每一列都有字、没有数），或同一列上下都是数、这一段够长（`REJOIN_MIN_ROWS`），而且
+    只隔一行空行、各列都有（或起点就在上面那块的行范围里：各组样本长短不一）。这一段第一行像另一张表的列名（`_own_header`）的也不接。别的一律不接。"""
+
+    def cell(n, j):
+        r = rows.get(n)
+        return r[j].strip() if r is not None and j < len(r) else ""
+
+    def column(b, j):
+        return [v for n in range(b[0], b[2] + 1) if (v := cell(n, j))]
+
+    def numeric(vals):
+        return bool(vals) and sum(1 for v in vals if _numlike(v)) >= BLOCK_NUMBER_SHARE * len(vals)
+
+    def headless(b):
+        return any(_numlike(cell(b[0], j)) for j in range(b[1], b[3] + 1))
+
+    def own_header(up, b):
+        # 列名里也可以有数（`sample | 0.5 | 2.5`）：这一行有上面数据里没出现过的字（或文字列空着），或与上面的列名行一模一样 = 另一张表的列名
+        cols = range(up[1], up[3] + 1)
+        first = [cell(b[0], j) for j in cols]
+        if first == [cell(up[0], j) for j in cols]:
+            return True
+        for j, v in zip(cols, first):
+            if _numlike(v):
+                continue
+            seen = column([up[0] + 1, up[1], up[2], up[3]], j)
+            if (v and v not in seen) or (not v and seen and not numeric(seen)):
+                return True
+        return False
+
+    def continues(up, b):
+        cols = [j for j in range(b[1], b[3] + 1) if column(b, j)]
+        if b[0] - up[2] == 2 and all((v := cell(up[2], j)) and not _numlike(v) for j in cols):
+            return True
+        if b[2] - b[0] + 1 < REJOIN_MIN_ROWS or own_header(up, b):
+            return False
+        # 起点还在上面那块的行范围里（各组样本长短不一），或只隔一行空行、上面有数的每一列它都有；隔得远、只占其中几列的是另一份数据
+        if b[0] > up[2] and (
+            b[0] - up[2] != 2
+            or any(column(up, j) and j not in cols for j in range(up[1], up[3] + 1))
+        ):
+            return False
+        pairs = [(numeric(column(up, j)), numeric(column(b, j))) for j in cols if column(up, j)]
+        return (
+            len(pairs) == len(cols) and any(x for x, _y in pairs) and all(x == y for x, y in pairs)
+        )
+
+    out: list[list[int]] = []
+    tops: list[list[int]] = []  # 每块原来的样子：接过之后，列名仍看原来那块的最后一行
+    for b in boxes:
+        if headless(b):
+            over = [
+                i for i, up in enumerate(out) if up[0] < b[0] and up[1] <= b[3] and b[1] <= up[3]
+            ]
+            near = max(over, key=lambda i: out[i][0], default=None)
+            if near is not None:
+                up, top = out[near], tops[near]
+                inside = up[1] <= b[1] and b[3] <= up[3]
+                if inside and (continues(top, b) or continues(up, b)):
+                    up[2] = max(up[2], b[2])
+                    continue
+        out.append(list(b))
+        tops.append(list(b))
+    return out
+
+
+class LineNumbers(list):
+    """文本表每条记录的起始物理行号，另记 `order`（第几条记录，空行也算一条）：格子里有换行时一条记录占几行物理行，行号会跳——
+    判「上下相连」要看记录，不看物理行号。"""
+
+    def __init__(self, numbers, order):
+        super().__init__(numbers)
+        self.order = order
+
+
+#: 写在数值列里的「没测到 / 低于检出限」：重复出现也不是列名
+_VALUE_MARKS = frozenset({"nd", "n.d.", "n/d", "bdl", "lod", "-", "—", "–", "/"})
+#: 带单位的列名（`时间（min)`、`Depth (µm)`）：字母 / 汉字开头、以括号收尾
+_WITH_UNIT = re.compile(r"^[^\W\d_][^（(\[【]*[（(\[【][^）)\]】]*[）)\]】]$")
+
+
+def _label_layers(table, numbers, merges, start: int, depth: int) -> bool:
+    """表头第 2 层起是不是真的列名（而不是第一条观测：`Control | <0.1`）。每一层要有一样证据：上一层有横向合并的组名、上一层空着而这一层有字、
+    这一层有重复的名字（`Depth (µm) | Depth (µm)`），或下面是数的某一列在这一层写着带单位的名字。只凭「它下面才开始有数」不算。"""
+    head = [(n, r) for n, r in zip(numbers, table) if n >= start and any(c.strip() for c in r)][
+        :depth
+    ]
+    body = [r for n, r in zip(numbers, table) if n > head[-1][0] and any(c.strip() for c in r)]
+
+    def over_numbers(j):
+        vals = [v for r in body if j < len(r) and (v := r[j].strip())]
+        return bool(vals) and sum(map(_numlike, vals)) >= BLOCK_NUMBER_SHARE * len(vals)
+
+    for (above_n, above), (_n, row) in zip(head, head[1:]):
+        if any(n == above_n and c2 > c1 for n, c1, c2 in merges):
+            continue
+        if any(c.strip() and (j >= len(above) or not above[j].strip()) for j, c in enumerate(row)):
+            continue
+        names = [
+            v
+            for c in row
+            if (v := c.strip()) and v[0] not in "<>≤≥~" and v.casefold() not in _VALUE_MARKS
+        ]
+        unit = any(
+            _WITH_UNIT.match(v := c.strip())
+            and v.casefold() not in _VALUE_MARKS
+            and over_numbers(j)
+            for j, c in enumerate(row)
+        )
+        if len(set(names)) == len(names) and not unit:
+            return False
+    return True
+
+
 def xlsx_blocks(table, numbers, merges=()):
     """工作表里有几块（ADR 0247 P1）：有字的格子（横向合并的整段都算）上下左右相连的成一块；同一行起头、并排、按 `_apart` 不算两张表的几块
     （夹着空列的几组、样本数不同的单列组）并成一块。→ `[(首行, 首列, 末行, 末列, 是不是数据), …]`（行是工作表行号、列 0 起）。只看形状。"""
+    order = getattr(numbers, "order", None)
+    if order is not None:
+        line = dict(zip(order, numbers))
+        return [(line[a], b, line[c], d, e) for a, b, c, d, e in xlsx_blocks(table, order)]
     width = max((len(r) for r in table), default=0)
     spans: dict[int, list[tuple[int, int]]] = {}
     for row, c1, c2 in merges:
@@ -1331,6 +1705,7 @@ def xlsx_blocks(table, numbers, merges=()):
         else:
             merged.append(list(b))
     rows = dict(zip(numbers, table))
+    merged = _rejoin(merged, rows)
     out = []
     for r0, c0, r1, c1 in merged:
         data = False
@@ -1444,8 +1819,11 @@ def xlsx_layers(table, numbers, merges=(), *, start=None, col0=0):
     width = max(len(r) for _, r in recs)
     recs = [(n, r + [""] * (width - len(r))) for n, r in recs]
     k = _header_end(recs, _numeric_columns(recs, width))
-    if 1 <= k < len(recs) - 1 and _counter_row(recs[k][1], recs[k + 1][1]):
-        k += 1  # 组名下面一行是各组的重复编号（`1 2 3 1 2 3`）：它也是表头
+    if 1 <= k < len(recs) - 1 and (
+        _counter_row(recs[k][1], recs[k + 1][1])
+        or _level_row(recs[k - 1][1], recs[k][1], recs[k + 1][1])
+    ):
+        k += 1  # 组名下面一行是各组的重复编号（`1 2 3 1 2 3`）或共用的水平（`24 48 72 24 48 72`）：它也是表头
     if k < 1 or k >= len(recs):
         return None
     head = recs[:k]
@@ -1528,7 +1906,12 @@ def xlsx_layers(table, numbers, merges=(), *, start=None, col0=0):
         seen: dict[str, int] = {}
         for nm in out:
             seen[nm] = seen.get(nm, 0) + 1
-        if any(seen[nm] > 1 and not written[j] for nm, j in zip(out, kept)):
+        # 最下一层空着、但名字是这一列自己在上一层写的（`x (time)` 竖着合并两行）：也是写出来的重名
+        own = [
+            next((r[j].strip() for _n, r in reversed(head) if r[j].strip()), "")
+            for j in range(width)
+        ]
+        if any(seen[nm] > 1 and not own[j] for nm, j in zip(out, kept)):
             return (
                 None  # 重名来自铺开的组名（组名只有一层、下面直接是数据：每行一组的表），不在本期
             )
@@ -1537,6 +1920,28 @@ def xlsx_layers(table, numbers, merges=(), *, start=None, col0=0):
             return None
         out = uniq
     return head[0][0], len(head), tuple(out), drop
+
+
+def xlsx_candidate(table, numbers, merges=(), *, start=None):
+    """其余读法全都不成时，列出几种表头读法、打分挑一种（`ai_data_candidates`）→ 与 `xlsx_layers` 同一个形状；说不准 = None，照旧报原来的错。
+    `start`：拿记下的表头行号重读，只看从那一行起的读法。"""
+    recs = [(n, r) for n, r in zip(numbers, table) if any(c.strip() for c in r)]
+    at = {n: i for i, (n, _r) in enumerate(recs)}
+    if start is not None and start not in at:
+        return None
+    spans: dict[int, list[tuple[int, int]]] = {}
+    for row, c1, c2 in merges:
+        if row in at:
+            spans.setdefault(at[row], []).append((c1, c2))
+    found = candidates_mod.candidates(
+        [r for _n, r in recs],
+        spans,
+        _numlike,
+        LAYER_SEP,
+        start=None if start is None else at[start],
+    )
+    got = candidates_mod.best(found)
+    return None if got is None else (recs[got.start][0], got.depth, got.names, got.drop)
 
 
 def _units_below(rows: list[list[str]]) -> bool:
@@ -2369,6 +2774,10 @@ def read_text_table(
         return _unreadable("data_too_large")
     if st.st_size <= SMALL_BYTES:
         out = _read_small_text_table(p, header_row=header_row, keep_rows=keep_rows)
+        if out.summary is None and (
+            out.status == "unsure" or out.code in ("data_header_invalid", "data_ragged")
+        ):
+            out = _as_sheet(p, header_row=header_row, keep_rows=keep_rows) or out
         if not (out.status == "unreadable" and out.code == "data_too_long"):
             return out
     key = (str(p), st.st_size, st.st_mtime_ns, st.st_ino, header_row)
@@ -2718,8 +3127,8 @@ def inspect_data_source(
     `header_row` 是调用方指定的表头物理行号；编码认 UTF-8 / UTF-8 BOM / 有 BOM 的 UTF-16 / GB18030，见 `decode_text`），单元格规则认千分位（`1,000`）；读不了抛 `DataSourceError`（稳定码）。XLSX 的读法：`header_row`（工作表行号）给了就跳过它之前的行，没给时第一条非空行读不成表头才找标题行后面的列名行（`_summarize_book`）；
     同样认千分位的文字格。
 
-    `region`（ADR 0249 第 3 期，只认 v2 的 XLSX）：调用方点名的一块（`"B7:F40"`）——只读这一块，`header_row` 给了必须落在块里，没给 = 块里第一条非空行是列名行；
-    写法不对 / 不是 XLSX / 块是空的 `data_header_invalid`，表头行在块外 `data_header_row_invalid`。不给 = 与此前逐字相同。"""
+    `region`（ADR 0249 第 3 期，只认 v2；XLSX 与逗号 / 制表符 / 分号分隔的小文本表）：调用方点名的一块（`"B7:F40"`）——只读这一块，`header_row` 给了必须落在块里，没给 = 块里第一条非空行是列名行；
+    写法不对 / 这种文件没有块 / 块是空的 `data_header_invalid`，表头行在块外 `data_header_row_invalid`。不给 = 与此前逐字相同。"""
     p = Path(path)
     if region is not None and (not v2 or region_bounds(region) is None):
         raise DataSourceError("data_header_invalid")
@@ -2739,8 +3148,8 @@ def inspect_data_source(
                 )
         except xlsxread.XlsxError as exc:
             raise _from_xlsx_error(exc) from None
-    if region is not None:  # 文本表没有「块」：只认 XLSX
-        raise DataSourceError("data_header_invalid")
+    if region is not None:
+        return _read_text_region(p, region, header_row)
     if v2:
         info = read_text_table(p, header_row=header_row)
         if info.summary is None:
@@ -2759,6 +3168,131 @@ def inspect_data_source(
     )
 
 
+class TextBook:
+    """把逗号 / 制表符 / 分号分隔的一份小文本表当成只有一张工作表的工作簿（ADR 0247 修订 2026-12-24）：几层表头、分隔列、并排 / 上下几块的
+    判读（`_summarize_book`、`xlsx_blocks`）只写一份，文本表照用。文本里没有合并单元格的信息，`merges` 恒为空。只在父进程；只读。"""
+
+    kind = None
+    merges = ()
+    max_columns = MAX_COLUMNS
+
+    def __init__(self, name: str, raw: bytes, text: str, encoding: str, delimiter: str):
+        self.name = name
+        self.raw_sha256 = hashlib.sha256(raw).hexdigest()
+        self.size = len(raw)
+        self.text = text
+        self.encoding = encoding
+        self.delimiter = delimiter
+        numbers, self._cells = text_grid(text, delimiter)
+        rows = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter)
+        order = [k for k, r in enumerate(rows, 1) if any(c.strip() for c in r)]
+        self.row_numbers = LineNumbers(numbers, order)
+        self._widths = {n: len(r) for n, r in delimited_records(text, delimiter)}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        return None
+
+    def resolve(self, sheet=None):
+        if sheet not in (None, 0):
+            raise DataSourceError("data_sheet_not_found")
+        return SimpleNamespace(index=0, name=None)
+
+    def read(self, sheet=None, *, percent_cell=None):
+        return [list(r) for r in self._cells]
+
+    def ragged(self, region: str | None = None) -> bool:
+        """范围里有字的行，格子个数够不够这几列：不够 = 少了一格，补在右边可能整行错位，不读。不给范围 = 整份。"""
+        width = max(self._widths.values(), default=0)
+        c0, r0, c1, r1 = (
+            region_bounds(region) if region else (0, 0, width - 1, max(self._widths, default=0))
+        )
+        return any(
+            r0 <= n <= r1 and self._widths[n] <= c1 and any(c.strip() for c in r[c0 : c1 + 1])
+            for n, r in zip(self.row_numbers, self._cells)
+        )
+
+
+def text_book(path: str | Path) -> TextBook | None:
+    """这份文本表的 `TextBook`；不是逗号 / 制表符 / 分号分隔的小表（大表、按空白切的、`.xvg` / `.jsonl`、解不开、二进制）= None。不抛异常。"""
+    p = Path(path)
+    suffix = _effective_suffix(p)
+    if suffix in XVG_SUFFIXES + JSONL_SUFFIXES or table_kind(p) not in ("csv", "tsv", "text"):
+        return None
+    try:
+        if p.stat().st_size > SMALL_BYTES:
+            return None
+        raw = p.read_bytes()
+        decoded = decode_text(raw)
+        if decoded is None or "\x00" in decoded[0] or _ctrl_heavy(decoded[0]):
+            return None
+        text, encoding = decoded
+        if text.count("\n") + text.count("\r") > 2 * SMALL_ROWS + 1000:
+            return None
+        layout = _detect(text, suffix)
+        delimiter = layout.delimiter if layout is not None else None
+        if delimiter is None:
+            if suffix not in CSV_SUFFIXES + TSV_SUFFIXES:
+                return None
+            delimiter = "\t" if suffix in TSV_SUFFIXES else ","
+        if delimiter == "ws":
+            return None
+        return TextBook(p.name, raw, text, encoding, delimiter)
+    except (OSError, csv.Error):
+        return None
+
+
+def _summarize_text_book(book: TextBook, **kw) -> DataSummary:
+    return replace(
+        _summarize_book(book, None, parse=parse_cell, **kw),
+        delimiter=book.delimiter,
+        encoding=book.encoding,
+    )
+
+
+def _read_text_region(p: Path, region: str, header_row: int | None) -> DataSummary:
+    book = text_book(p)
+    if book is None:
+        raise DataSourceError("data_header_invalid")
+    if book.ragged(region):
+        raise DataSourceError("data_ragged")
+    return _summarize_text_book(book, header_row=header_row, region=region)
+
+
+def _as_sheet(p: Path, *, header_row: int | None, keep_rows: bool) -> TextTable | None:
+    """原来的读法读不成的文本表，按工作表那一套再判一次：几层表头、整列为空的分隔列、旁边是说明的一块。读不成、列数对不齐 = None（照旧报原来的）。
+
+    出图与提交拿 `header_line` 重读同一份文件，所以先核对：从那一行起重读必须得到同一张表；原来的读法从那一行起读得成的（会把下一层列名当数据）不收。"""
+    book = text_book(p)
+    if book is None or book.ragged():
+        return None
+    try:
+        s = _summarize_text_book(book, header_row=header_row, keep_rows=keep_rows)
+        if s.region is None and (s.header_layers is None or s.header_layers[0] < 2):
+            return None  # 只有一层列名、整张读：原来的读法管（列名重复、中间空着一列照旧不收）
+        if header_row is None:
+            if _read_small_text_table(p, header_row=s.header_line, keep_rows=False).summary:
+                return None
+            again = _summarize_text_book(book, header_row=s.header_line, keep_rows=False)
+            same = ("columns", "header_layers", "region", "header_line")
+            if any(getattr(again, k) != getattr(s, k) for k in same):
+                return None
+    except DataSourceError:
+        return None
+    return TextTable(
+        "ok",
+        delimiter=book.delimiter,
+        header_line=s.header_line,
+        columns=len(s.columns),
+        rows=s.row_count if s.row_count is not None else len(s.rows),
+        summary=s,
+        lead=_lead(re.split(r"\r\n|\r|\n", book.text), s.header_line or 1),
+        encoding=book.encoding,
+    )
+
+
 def _summarize_book(
     book: xlsxread.XlsxBook,
     sheet: str | int | None,
@@ -2774,16 +3308,29 @@ def _summarize_book(
     info = book.resolve(sheet)
     v2 = parse is not None
     table = book.read(info.index, percent_cell=NumberCell if v2 else None)
-    numbers = list(getattr(book, "row_numbers", []))
+    kind = getattr(book, "kind", "xlsx")
+    numbers = getattr(book, "row_numbers", [])
+    if kind == "xlsx":
+        numbers = list(numbers)
+    delimiter = getattr(book, "delimiter", None)
+
+    def settled(header, body, named):
+        # 文本表没有「百分比格式」，按整列写法认（与 `table_from_text` 同一个 `tag_columns`）；工作簿看列名与单位里写没写百分数
+        if delimiter:
+            return tag_columns(header, body, delimiter)
+        return settle_percent_scale(body, named)
 
     def layered(tbl, nums_all, found, region):
         # 两三层表头 / 分隔列（ADR 0246）：表从第一层起；列名与删掉的列由 `xlsx_layers` 定，读表用运行时的 `layered_table`（脚本照抄同一组参数）
         first, depth, names, drop = found
         rows, nums = skip(tbl, nums_all, first)
         header, body = layered_table(rows, depth, names, drop)
+        if delimiter:  # 工作簿的百分数格已在 `layered_table` 里定
+            body = tag_columns(header, body, delimiter)
+        header, body = split_interval_cells(header, body)
         return replace(
             _summarize(
-                [header, *settle_percent_scale(body)],
+                [header, *body],
                 row_numbers=[nums[depth - 1], *nums[depth:]],
                 path_name=book.name,
                 sha256=book.raw_sha256,
@@ -2795,7 +3342,7 @@ def _summarize_book(
                 header_row=first,
                 header_line=first,
             ),
-            kind="xlsx",
+            kind=kind,
             header_layers=(depth, tuple(names), tuple(drop)),
             region=region,
         )
@@ -2809,7 +3356,14 @@ def _summarize_book(
                 unit_cells = tuple(kept.pop(1)[1])
                 rows, nums = [r for _, r in kept], [n for n, _ in kept]
         if v2:
-            rows = [rows[0], *settle_percent_scale(rows[1:])] if rows else rows
+            if rows:
+                units = [*unit_cells, *[""] * (len(rows[0]) - len(unit_cells))]
+                named = [f"{h} {u}" for h, u in zip(rows[0], units)]
+                rows = [rows[0], *settled(rows[0], rows[1:], named)]
+        if v2 and rows and not unit_cells:  # 有单位行的表不拆：单位按列位置对应
+            header, body = split_interval_cells(rows[0], rows[1:])
+            if len(header) != len(rows[0]):
+                rows = [header, *body]
         return replace(
             _summarize(
                 rows,
@@ -2826,7 +3380,7 @@ def _summarize_book(
                 units_row=bool(unit_cells),
                 unit_cells=unit_cells,
             ),
-            kind="xlsx",
+            kind=kind,
             region=region,
         )
 
@@ -2834,7 +3388,52 @@ def _summarize_book(
         pairs = [(n, r) for n, r in zip(nums_all, tbl) if n >= first]
         return [r for _, r in pairs], [n for n, _ in pairs]
 
+    def second_layer(tbl, nums_all, mg, region, col0, hrow):
+        # 只读一块时：列名下面还有一层列名（`Animal1 | Animal2` 下面是 `Depth (µm) | Depth (µm)`）。上一层名字各不相同就读得成，
+        # 但会把下一层当成一行数据——先认几层表头。单位行（`min | a.u.`）照旧由 `one` 切掉
+        if not v2 or region is None or len(nums_all) != len(tbl):
+            return None
+        found = xlsx_layers(tbl, nums_all, mg, start=hrow, col0=col0)
+        if found is None or found[1] < 2 or not _label_layers(tbl, nums_all, mg, *found[:2]):
+            return None
+        rows, _nums = skip(tbl, nums_all, found[0])
+        return None if _units_below([r for r in rows if any(c.strip() for c in r)]) else found
+
+    def described(tbl, nums_all, region, col0, hrow):
+        # 表头形状有明确证据的两种（ADR 0247 修订 2026-12-24）：`name` / `unit` 标签行、实验条件行下面的列名行
+        if not v2 or len(nums_all) != len(tbl):
+            return None
+        named = xlsx_name_unit_header(tbl, nums_all, col0)
+        if named is not None and hrow in (None, named[0]):
+            try:
+                got = layered(tbl, nums_all, named[:4], region)
+            except DataSourceError:
+                return None
+            return replace(got, col_units=unit_row_map(named[2], named[4]))
+        cond = xlsx_condition_header(tbl, nums_all)
+        if cond is None or hrow not in (None, cond[0]):
+            return None
+        line, another = cond
+        if another:
+            if hrow is None:  # 几张表：不接成一张，交给「几块数据由用户挑」
+                raise DataSourceError("data_header_invalid")
+            return None
+        rows, nums = skip(tbl, nums_all, line)
+        try:
+            return one(rows, nums, line, region)
+        except DataSourceError:
+            return None
+
     def read(tbl, nums_all, mg, region=None, col0=0, hrow=header_row):
+        got = described(tbl, nums_all, region, col0, hrow)
+        if got is not None:
+            return got
+        found = second_layer(tbl, nums_all, mg, region, col0, hrow)
+        if found is not None:
+            try:
+                return layered(tbl, nums_all, found, region)
+            except DataSourceError:
+                pass
         if v2 and hrow is not None and len(nums_all) == len(tbl):
             rows, nums = skip(tbl, nums_all, hrow)
             if not rows:
@@ -2850,6 +3449,7 @@ def _summarize_book(
                 # 记下的表头行是几层表头的第一层（出图 / 提交拿 `header_line` 重读）：同一套判读，从这一行起
                 found = (
                     xlsx_layers(tbl, nums_all, mg, start=nums[0], col0=col0)
+                    or xlsx_candidate(tbl, nums_all, mg, start=nums[0])
                     if exc.code == "data_header_invalid"
                     else None
                 )
@@ -2874,13 +3474,19 @@ def _summarize_book(
                     pass
             found = xlsx_layers(tbl, nums_all, mg, col0=col0)
             if found is None:
-                raise exc from None
+                # 整张表读不成时先按块看（`region_of_failing_sheet`）；候选读法只用在已经定下的一块上
+                found = xlsx_candidate(tbl, nums_all, mg) if region is not None else None
+                if found is None:
+                    raise exc from None
+                return layered(tbl, nums_all, found, region)
             # 与「拿记下的行号重读」同一个先后（上面 `header_row` 那一支）：从第一层起照原来的读法读得成就用它，读不成才拼几层表头
             rows, nums = skip(tbl, nums_all, found[0])
             try:
                 return one(rows, nums, nums[0], region)
             except DataSourceError:
                 pass
+            if region is None and notes_below():
+                raise exc from None  # 改读那一块（下面 `xlsx_region` 那一支）：表下面的拟合参数、说明不是观测
             try:
                 return layered(tbl, nums_all, found, region)
             except DataSourceError:
@@ -2894,6 +3500,28 @@ def _summarize_book(
         return one([r for _, r in kept], [n for n, _ in kept], kept[0][0], region)
 
     merges = getattr(book, "merges", ())
+
+    def cut(region):
+        kept = [
+            (n, r)
+            for n, r in zip(*region_cells(numbers, table, region))
+            if any(c.strip() for c in r)
+        ]
+        return [r for _, r in kept], [n for n, _ in kept], clip_merges(merges, region)
+
+    def notes_below():
+        # 几层表头的表，下面空一行之后还有以字为主的一块（拟合参数、统计结论），而且只读数据那一块读得成
+        region = xlsx_region(table, numbers, merges)
+        if region is None:
+            return False
+        c0, _r0, _c1, last = region_bounds(region)
+        if not any(b[0] > last and not b[4] for b in xlsx_blocks(table, numbers, merges)):
+            return False
+        try:
+            read(*cut(region), region, c0)
+        except DataSourceError:
+            return False
+        return True
 
     def region_of_failing_sheet():
         # 整张表（不指定表头行）读不成、且只有一块是数据：那一块的范围；否则 None。第一次读与拿记下的行号重读都按它定，所以两次读的是同一块（Codex #3096）
@@ -3036,6 +3664,7 @@ def _summarize(
                 s.text_count += 1
                 if date_of(cell) is not None:
                     s.dates += 1
+                s.unscaled += isinstance(cell, UnscaledCell)
                 if len(s.text) < TEXT_SAMPLES:
                     s.text.append(cell.strip())
                 lv = levels[h]
@@ -3143,6 +3772,8 @@ def _id_name(name: str) -> bool:
         return True
     if len(tokens) == 2 and tokens[0] in _ID_WORDS and tokens[1] in _ID_SUFFIX_WORDS:
         return True
+    if len(tokens) == 2 and tokens[1] == "no" and name.rstrip().endswith("."):
+        return True  # `Tree No.`、`Plot No.`
     return any(w in name for w in _ID_CJK)
 
 
@@ -3240,11 +3871,12 @@ _ERROR_WORDS = {
     "se": "sem",
     "err": "unknown",
     "error": "unknown",
+    "uncertainty": "unknown",
     "ci": "ci",
     "ci95": "ci",
 }
 #: 整个列名就是这一个词时，单凭名字就算（`sem` / `se` / `std` / `ci` 不在里面：扫描电镜、硒、标准品、别的缩写）
-_ERROR_ALONE = frozenset({"sd", "stdev", "stddev", "stderr", "err", "error"})
+_ERROR_ALONE = frozenset({"sd", "stdev", "stddev", "stderr", "err", "error", "uncertainty"})
 _ERROR_CJK = (("标准差", "sd"), ("标准误", "sem"), ("置信区间", "ci"), ("误差", "unknown"))
 _MEAN_WORDS = frozenset({"mean", "avg", "average"})
 #: 中文里「这一列是均值」的词（长的在前：先去掉「平均值」再看「平均」）。只用于给中文误差列找搭档（`error_match`），不凭它认任何角色
@@ -3254,7 +3886,19 @@ _CJK_GLUE = re.compile(r"[\s_\-—·、，,：:()（）\[\]【】的]+")
 _CJK_STAT_SUFFIX = re.compile(r"\s*(?:\(\s*([a-z0-9]+)\s*\)|（\s*([a-z0-9]+)\s*）)\s*$", re.I)
 
 
+#: 带点的缩写写法：`S.D`、`S.D.`、`S.E.M.`、`S.E.`（前后不挨着字母数字）
+_DOTTED_ERROR = re.compile(r"(?<![A-Za-z0-9])([Ss])\.\s?([DdEe])(?:\.\s?([Mm]))?\.?(?![A-Za-z0-9])")
+
+
+#: `error bar(s)` 说的就是误差：去掉 bar，免得它被当成测量名的一部分
+_ERROR_BAR = re.compile(r"(?<![A-Za-z])(err(?:or)?)[\s_\-]*bars?(?![A-Za-z])", re.I)
+#: `Er±`、`Err +-`、`error +/-`：同样是误差
+_ERROR_PM = re.compile(r"(?<![A-Za-z])err?(?:or)?\s*(?:±|\+\s*/?\s*[-−])", re.I)
+
+
 def _name_tokens(name: str) -> list[str]:
+    name = _DOTTED_ERROR.sub(lambda m: f" {''.join(g for g in m.groups() if g).upper()} ", name)
+    name = _ERROR_BAR.sub(r"\1", _ERROR_PM.sub("err", name))
     return [t for t in re.split(r"[^a-z0-9]+", _CAMEL.sub(" ", name).lower()) if t]
 
 
@@ -3297,7 +3941,65 @@ def error_match(name: str, others: list[str]) -> tuple[str | None, list[str]]:
                     word_kind = word_kind or _ERROR_WORDS[t]
     if not partners:
         partners = _cjk_partners(name, others)
+    if kind is None and not partners:
+        word_kind, partners = _stem_error(name, tokens, others)
+    if kind is None and not partners:
+        kind, partners = _layer_error(name, others)
     return (kind or word_kind), partners
+
+
+def _stem_error(name: str, tokens: list[str], others: list[str]) -> tuple[str | None, list[str]]:
+    """`Log_total_X_SE` 配 `Log_total_X_ions`：误差词在最后，前面至少两个词，恰好只有一列以这几个词开头、后面再多一个词 → `(种类, [那一列])`；否则 `(None, [])`。
+    多于一列时不猜；那一列自己带着误差词的不算。`se` 只认大写的 `SE`：`soil_total_Se` 是硒，不是标准误。"""
+    if len(tokens) < 3 or tokens[-1] not in _ERROR_WORDS:
+        return None, []
+    if tokens[-1] == "se" and not name.rstrip().endswith("SE"):
+        return None, []
+    stem = tokens[:-1]
+    found = [
+        o
+        for o in others
+        if (ot := _name_tokens(o))[: len(stem)] == stem
+        and len(ot) == len(stem) + 1
+        and not _ERROR_WORDS.keys() & set(ot)
+    ]
+    return (_ERROR_WORDS[tokens[-1]], found) if len(found) == 1 else (None, [])
+
+
+#: 分层表头里同一组下「这是统计附带的数」的最后一层：样本量、P 值（不是测量值）
+_LAYER_STATS = frozenset({"n", "count", "p", "pvalue", "pval", "padj", "qvalue"})
+
+
+def layer_of(name: str) -> tuple[str, str] | None:
+    """分层表头拼出的列名 → `(前几层, 最后一层)`；没有分层 = None。"""
+    head, sep, leaf = name.rpartition(LAYER_SEP)
+    return (head, leaf.strip()) if sep and head and leaf.strip() else None
+
+
+def layer_stat_leaf(leaf: str) -> bool:
+    """最后一层是不是样本量 / P 值（`n`、`p-value`…）。"""
+    return re.sub(r"[\s_.\-]+", "", leaf.lower()) in _LAYER_STATS
+
+
+def _layer_error(name: str, others: list[str]) -> tuple[str | None, list[str]]:
+    """分层表头里最后一层**整个就是**误差词的列（「0-II · SE」）→ `(种类, 同一组里可能被它修饰的列)`；不是 = `(None, [])`。
+    `sem` / `se` / `std` / `ci` 有别的意思（扫描电镜、标准品），同一组里另有样本量 / P 值列才算；写成 `Se` 的是硒，不算。
+    搭档可能不止一个（「Class B」与「Plants」），由调用方看取值再定（`ai_data_recipe._owners`）。"""
+    here = layer_of(name)
+    if here is None:
+        return None, []
+    head, leaf = here
+    words = _name_tokens(leaf)
+    if leaf == "Se" or len(words) != 1 or words[0] not in _ERROR_WORDS:
+        return None, []
+    mates = [(o, at[1]) for o in others if (at := layer_of(o)) is not None and at[0] == head]
+    if words[0] not in _ERROR_ALONE and not any(layer_stat_leaf(x) for _o, x in mates):
+        return None, []
+    return _ERROR_WORDS[words[0]], [
+        o
+        for o, x in mates
+        if not layer_stat_leaf(x) and not (len(t := _name_tokens(x)) == 1 and t[0] in _ERROR_WORDS)
+    ]
 
 
 #: 列名末尾括号里的**单位 / 缩写**（`(kPa)`、`（%）`、`[mg/L]`、`(SD)`）：括号内没有汉字。它不是测量量的名字——
@@ -3396,7 +4098,18 @@ def _cjk_partners(name: str, others: list[str]) -> list[str]:
             ok = mean_core is not None or bool(_MEAN_WORDS & set(_name_tokens(other)))
         if ok and other not in out:
             out.append(other)
-    return out
+    # 光秃秃的「标准差」：表里恰好有一列就叫「均值」、其余都是另算的量（「平均相对差分」）时就是它；「产量均值」也可能是，仍算说不准
+    exact = [o for o in out if _drop_unit_suffix(o).strip() in _MEAN_CJK]
+    derived = [o for o in out if re.search(r"差分|差值|偏差|变异|系数|比率", o)]
+    return exact if not rest and len(exact) == 1 and len(derived) == len(out) - 1 else out
+
+
+def summary_name(name: str) -> bool:
+    """整个列名就是一个汇总统计量（`Average`、`SE`、`均值`、`标准差`、`n`）。"""
+    tokens = _name_tokens(name)
+    if len(tokens) == 1:
+        return tokens[0] in _MEAN_WORDS or tokens[0] in _ERROR_WORDS or tokens[0] in _LAYER_STATS
+    return _drop_unit_suffix(name).strip() in (*_MEAN_CJK, *(w for w, _k in _ERROR_CJK))
 
 
 def error_kind(name: str, others: list[str]) -> str | None:
@@ -3725,6 +4438,46 @@ def profile_folder(root: str | Path, header_rows: dict[str, int] | None = None) 
 
 
 # --------------------------------------------------------------------------- 数值列里夹着的文字格：读表时套的规则
+def km_curves(header, rows, x, ys):
+    """逐个个体的记录 → 每组一条 Kaplan–Meier 曲线 `(时间, 生存率, 删失时间, 删失处的生存率, 个体数)`。
+    一行一个个体：`x` 是时间（≥ 0），`ys` 里恰好一列有值，1 = 事件、0 = 删失。同一时刻先算事件、再移除删失；从 (0, 1) 起，
+    延伸到该组最后一次观察。与表头逐格相同的行（表里重复写的表头）和空行不是个体；别的不合格行直接报错，不悄悄丢。
+    **这是运行时函数**：父进程算期望值与生成的脚本调用同一份源码。"""
+    xi = header.index(x)
+    yis = [header.index(y) for y in ys]
+    seen = [{} for _ in ys]
+    for row in rows:
+        cells = [c.strip() for c in row]
+        if cells == list(header) or not any(cells):
+            continue
+        kind, t = parse_cell(cells[xi])
+        have = [(j, parse_cell(cells[i])) for j, i in enumerate(yis) if cells[i]]
+        if kind != "numeric" or not 0 <= t < math.inf or len(have) != 1:
+            raise ValueError(f"not one record per row: {cells}")
+        j, (value_kind, event) = have[0]
+        if value_kind != "numeric" or event not in (0, 1):
+            raise ValueError(f"not an event (1) or censored (0) mark: {cells}")
+        at = seen[j].setdefault(t, [0, 0])
+        at[0 if event == 1 else 1] += 1
+    out = []
+    for counts in seen:
+        total = at_risk = sum(d + c for d, c in counts.values())
+        level = 1.0
+        times, surv, censor_times, censor_surv = [0.0], [1.0], [], []
+        for t in sorted(counts):
+            events, censored = counts[t]
+            if events:
+                level *= 1 - events / at_risk
+            times.append(t)
+            surv.append(level)
+            if censored:
+                censor_times.append(t)
+                censor_surv.append(level)
+            at_risk -= events + censored
+        out.append((times, surv, censor_times, censor_surv, total))
+    return out
+
+
 def apply_cells(header, rows, rules):
     """数值列里夹着的文字格（`<0.1`、`n/a`、`12.5*`）按用户选定的规则处理，**只改这次读到的内存里的副本，不碰文件**。
     **这是运行时函数**：父进程算期望值与生成的脚本调用同一份源码（`inspect.getsource` 内嵌进公共模块）。
@@ -3758,7 +4511,8 @@ def apply_cells(header, rows, rules):
                     r"[-+]?(?:[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?(?![\d,])|\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?",
                     text,
                 )
-                if how == "extract"
+                # 分不清是 36% 还是 0.36% 的格子不取数（只能由用户在 map 里写明）
+                if how == "extract" and not isinstance(r[i], UnscaledCell)
                 else None
             )
             if m is not None:
@@ -4221,14 +4975,16 @@ def apply_stack(
     「几列是同一个条件的重复测量」时多两项：`labels`（与 `cols` 等长，每列属于哪个条件；只有一个条件时结果里不出现类别列）、`x`（横轴列，原样带在每行最前面）；
     有横轴时，一个条件在某一行的几次重复全空，那一行在长表里留一条空值（缺失照旧是缺失，线在那里断开）。
     `errs`（与 `cols` 等长，每个系列自己的误差列）：每行一个 `[x, 值, 误差, 系列]`，误差列叫 `error`；值空着的格子不进长表。
-    `factors`（与 `cols` 等长，列名写成「条件 | 组别」时的条件）：每行一个 `[条件, 值, 组别]`，条件列叫 `x_name`。"""
+    `factors`（与 `cols` 等长，列名写成「条件 | 组别」时的条件）：每行一个 `[条件, 值, 组别]`，条件列叫 `x_name`；
+    这时 `x` 给了 = 组别不在列名里，取自表里的这一列（没写组别的行不进长表）。"""
     idx = {h: i for i, h in enumerate(header)}
     out = []
     if factors is not None:
         for col, factor, label in zip(cols, factors, labels):
             for r in rows:
-                if parse_cell(r[idx[col]])[0] == "numeric":
-                    out.append([factor, r[idx[col]].strip(), label])
+                own = label if x is None else r[idx[x]].strip()
+                if own and parse_cell(r[idx[col]])[0] == "numeric":
+                    out.append([factor, r[idx[col]].strip(), own])
         return [x_name, value_name, cat_name], out
     if errs is not None:
         for col, err, label in zip(cols, errs, labels):
@@ -4452,17 +5208,101 @@ def row_unit(column: str, summary: DataSummary | None) -> str | None:
     return summary.col_units.get(column)
 
 
-def column_unit(column: str, summary: DataSummary | None = None) -> str | None:
-    """「这两列是不是同一个单位」用的键：列名后缀（`unit_key`）优先；表有单位行时再看列名末尾括号里的单位（`Mass (g)`，括号里不是单位的不算），
-    最后是单位行里的；认不出 = None。没有单位行的表只看后缀（既有行为）。"""
-    key = unit_key(column)
-    if key or summary is None or not summary.col_units:
-        return key
+_SUPERSCRIPT = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁻−µμ", "0123456789--uu")
+_UNIT_PIECE = re.compile(r"([/·*.\s]*)([^/·*.\s\d^+\-][^/·*.\s\d^+\-]*)\^?([+-]?\d+)?")
+_SAME_UNIT = {
+    "℃": "°C",
+    "degC": "°C",
+    "℉": "°F",
+    "degF": "°F",
+    "\u212b": "Å",
+    "sec": "s",
+    "hr": "h",
+}
+
+
+def _unit_id(text: str) -> str:
+    """单位的规范写法，只用来比「是不是同一个」：`mg/L` = `mg L-1` = `mg·L⁻¹`、`µM` = `uM`。不换算（`V` 与 `mV` 仍不同）。"""
+    t = text.translate(_SUPERSCRIPT).strip()
+    if "%" in t or "％" in t:
+        return "%"
+    if re.sub(r"[.\s]", "", t).casefold() in ("au", "arbu", "arbunits"):
+        return "a.u."
+    t = "/" + t[2:] if t.startswith("1/") else t
+    parts: dict[str, int] = {}
+    for sep, name, power in _UNIT_PIECE.findall(t):
+        name = _SAME_UNIT.get(name, UNITS.get(name, name))
+        parts[name] = parts.get(name, 0) + int(power or 1) * (-1 if "/" in sep else 1)
+    if len(parts) == 1 and next(iter(parts.values())) == 1:
+        return next(iter(parts))
+    return " ".join(f"{k}{v if v != 1 else ''}" for k, v in sorted(parts.items(), key=str)) or t
+
+
+def _sheet_letters(summary: DataSummary) -> dict[str, str]:
+    """每一列在原表里的列号（`B`、`AA`）：重名列加的就是它（`_unique_names`）。只读一块的从那一块的首列数起，删掉的分隔列也占一个列号。"""
+    start = re.match(r"[A-Z]+", summary.region or "")
+    col0 = 0
+    for ch in start.group() if start else "":
+        col0 = col0 * 26 + ord(ch) - 64
+    col0 = max(col0 - 1, 0)
+    names, drop = summary.header_layers[1:] if summary.header_layers else (summary.columns, ())
+    kept = (k for k in itertools.count() if k not in drop)
+    return {name: col_letter(col0 + k) for name, k in zip(names, kept)}
+
+
+def _bracket_unit(column: str, summary: DataSummary | None = None) -> str | None:
+    """列名末尾括号里的单位（规范写法）；括号里不是单位 = None。同一个名字的几列，括号里写的是下面几种时不是单位：各自在原表里的列号
+    （重名列由 `_unique_names` 加上的，`Signal (A)`、`Signal (C)`）；各一个字母、其中有一个不是单位（`A` / `B`）；恰好是 `M` 与 `F`（性别）。
+    其余照单位算（`Duration (s)` 与 `Duration (h)`）。"""
     m = _NAME_BRACKET.search(column)
     inner = m.group(1).strip() if m else ""
-    if _unit_cell(inner):
+    if not inner or not _unit_cell(inner):
+        return None
+    if summary is not None and len(inner) == 1:
+        stem = column[: m.start()].strip().casefold()
+        same = {
+            c: o.group(1).strip()
+            for c in summary.columns
+            if (o := _NAME_BRACKET.search(c)) and c[: o.start()].strip().casefold() == stem
+        }
+        if len(set(same.values())) > 1:
+            letters = _sheet_letters(summary)
+            if all(letters.get(c) == x for c, x in same.items()):
+                return None
+            found = set(same.values())
+            if all(len(x) == 1 for x in found) and (
+                found == {"M", "F"} or not all(map(_unit_cell, found))
+            ):
+                return None
+    return _unit_id(inner)
+
+
+def column_unit(column: str, summary: DataSummary | None = None) -> str | None:
+    """「这两列是不是同一个单位」用的键：列名后缀（`unit_key`）优先，再看列名末尾括号里的单位（`Mass (g)`，括号里不是单位的不算），
+    最后是单位行里的；认不出 = None。"""
+    key = unit_key(column)
+    if key:
+        return key
+    named = _bracket_unit(column, summary)
+    if named or summary is None or not summary.col_units:
+        return named
+    unit = summary.col_units.get(column)
+    return _unit_id(unit) if unit else None
+
+
+def unit_shown(columns, summary: DataSummary | None) -> str:
+    """几列写的是同一个单位（认不出的不算）→ 照表里的写法给出来（色条标题用）；没有 / 不止一种 = 空串。`column_unit` 是比较用的规范写法，不拿来显示。"""
+    found = {u: c for c in reversed(list(columns)) if (u := column_unit(c, summary))}
+    if len(found) != 1:
+        return ""
+    ((unit, col),) = found.items()
+    if unit_key(col):
+        return unit
+    m = _NAME_BRACKET.search(col)
+    if m and _bracket_unit(col, summary):
+        inner = m.group(1).strip()
         return UNITS.get(inner, inner)
-    return summary.col_units.get(column)
+    return summary.col_units.get(col, unit) if summary is not None else unit
 
 
 def shared_row_unit(columns, summary: DataSummary | None) -> str | None:

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import {
   BookOpen,
   Check,
+  CircleDashed,
   ChevronDown,
   CircleAlert,
   Download,
@@ -49,7 +50,8 @@ import { runTutorialEntry, tutorialEntry } from '@/lib/onboarding/tutorial'
 import { refreshProjectNow } from '@/store/liveSync'
 import { bannerReport, useProjectReadinessStore } from '@/store/projectReadinessStore'
 import { allEditable, pendingCount } from '@/lib/readinessText'
-import { scopeReadiness } from '@/lib/figureGroup'
+import { useChartFileIds } from '@/lib/chartFiles'
+import { chartsEditable, scopeReadiness } from '@/lib/figureGroup'
 import {
   discardLocalCopy,
   captureDocumentPreviewOwner,
@@ -425,7 +427,11 @@ function useHeldFor(on: boolean, ms: number): boolean {
  */
 type DocIssue = 'conflict' | 'folder_missing' | 'save_error' | 'restore' | 'recovery' | 'last_doc' | 'too_new' | 'restore_meta'
 
-/** 会丢编辑、要用户裁决的两件：进入时说明块自动展开一次，读屏按 assertive 播报 */
+/**
+ * 会丢编辑、要用户裁决的几件：进入时说明块自动展开一次。
+ * 例外由 `announced` 说：本机写盘失败时底部那条提示已经说了同一句、带同一颗「重试保存」（`saveFailureActions`），
+ * 再展开就是两处说同一件事。写进项目文件失败没有那条提示，照旧展开。
+ */
 const URGENT_ISSUES: ReadonlySet<DocIssue> = new Set(['conflict', 'folder_missing', 'save_error'])
 
 const ISSUE_TONE: Record<DocIssue, StatusTone> = {
@@ -460,12 +466,12 @@ function issueLook(issue: DocIssue, restoreKind: string | null): { tone: StatusT
   return { tone: ISSUE_TONE[issue], Icon: ISSUE_ICON[issue] }
 }
 
-/** 锚点色胶囊（24 高）：底 / 字 / 环都从状态锚点派生，与 `ui/StatusPill` 同一份配色，但它是一颗按钮 */
+/** 顶栏状态胶囊（24 高）：不铺彩底，字用正文灰、细描边，语义色只留在图标上；出错那一档字与环仍是危险色 */
 const PILL_TONE: Record<StatusTone, string> = {
   neutral: 'bg-surface-active text-ink-2 hover:bg-surface-hover',
-  info: 'bg-info-surface text-info-content inset-ring inset-ring-info-border',
-  ok: 'bg-ok-surface text-ok-content inset-ring inset-ring-ok-border',
-  warn: 'bg-warn-surface text-warn-content inset-ring inset-ring-warn-border',
+  info: 'text-ink-2 inset-ring inset-ring-border-strong hover:bg-surface-hover [&>svg]:text-info-content',
+  ok: 'text-ink-2 inset-ring inset-ring-border-strong hover:bg-surface-hover [&>svg]:text-ok-content',
+  warn: 'text-ink-2 inset-ring inset-ring-border-strong hover:bg-surface-hover [&>svg]:text-warn-content',
   // 只描红框、不铺红底（2026-11-11 用户裁定：红色填充太重）
   danger: 'text-danger-content inset-ring inset-ring-danger-border hover:bg-surface-hover',
 }
@@ -665,6 +671,7 @@ export function SaveStateLabel() {
         <IssuePill
           issue={issue}
           restoreKind={restoreKind}
+          announced={issue === 'save_error' && saveState === 'save_error'}
           text={bad ? text : issueLabel(issue, restoreKind)}
           title={`${text} · ${title}`}
         />
@@ -686,7 +693,7 @@ export function SaveStateLabel() {
   // 已经存进项目且最新：点它没有事可做（不禁用——禁用钮会退出 Tab 顺序、气泡也更难出），点击空操作 + aria-disabled
   // 「始终保存」下状态只报告保存位置：落定了就没有事可做，只有还没写完 / 写失败时点它才有处理（冲刷 + 把话说完）
   const nothingToSave = legacySaveUi ? !!bound && !bound.dirty && settled && !revealPending : settled && !revealPending
-  // 收起（`topBarSqueeze` 第 1 级起）：图标（进行中是小圆点）+ 上次存在本机的时间；再挤就只剩图标。整句进读屏与气泡。
+  // 收起（`topBarSqueeze` 第 1 级起）：图标（进行中是虚线圆）+ 上次存在本机的时间；再挤就只剩图标。整句进读屏与气泡。
   // 时间用等宽数字，分钟变了格宽也不动；存进项目的那几句没有时间，第一级起就只留 ✓。
   // 收起与展开是同一颗按钮（同一个置灰条件、同一处点击），只换外形与里面的字
   const compact = squeeze >= SQUEEZE.saveTime
@@ -726,7 +733,7 @@ export function SaveStateLabel() {
       >
         <span aria-hidden className="flex size-4 shrink-0 items-center justify-center">
           {revealPending ? (
-            <span className={cn('size-1.5 rounded-full bg-ink-3', !compact && 'min-[900px]:hidden')} />
+            <CircleDashed size={ICON_SIZE.sm} />
           ) : (
             <SettledIcon size={ICON_SIZE.sm} />
           )}
@@ -752,7 +759,7 @@ export function SaveStateLabel() {
                   'min-[900px]:before:pointer-events-none min-[900px]:before:absolute min-[900px]:before:inset-y-0 min-[900px]:before:-left-8 min-[900px]:before:right-0 min-[900px]:before:rounded-full min-[900px]:before:transition-colors min-[900px]:before:duration-fast min-[900px]:group-hover/save:before:bg-surface-hover',
               )}
             >
-              <span className="min-[900px]:truncate">{text}</span>
+              <span className="-mt-px min-[900px]:truncate">{text}</span>
             </span>
             {reserve.map((r) => (
               <span
@@ -816,12 +823,15 @@ const msgText = (key: string) => translate(key, { ns: 'workspace' })
 function IssuePill({
   issue,
   restoreKind = null,
+  announced = false,
   text,
   title,
 }: {
   issue: DocIssue
   /** `restore` 时恢复问题的种类：「选一份」（`choose`）不是故障，单独按中性档（见 `issueLook`） */
   restoreKind?: string | null
+  /** 底部提示已经说过这件事（带同一个出口）：只留胶囊，不自动展开 */
+  announced?: boolean
   text: string
   title: string
 }) {
@@ -833,12 +843,12 @@ function IssuePill({
   useEffect(() => {
     // 会丢编辑、要用户裁决的两件（冲突 / 保存失败）进入时自动展开一次（2026-10 设计审计第二轮）：
     // 工作面板里那条常驻提示条已删，事情不能只藏在一颗胶囊后面
-    if (URGENT_ISSUES.has(issue) && shownFor.current !== issue) {
+    if (URGENT_ISSUES.has(issue) && !announced && shownFor.current !== issue) {
       setAutoOpened(true)
       setOpen(true)
     }
     shownFor.current = issue
-  }, [issue])
+  }, [issue, announced])
   // 关掉的路有两条（Esc / 点外面走 onOpenChange，说明块里的出口走 close），都要清「自动展开」：
   // 否则手动再点开时仍当成自动展开、不把焦点搬进说明块（Codex #947）
   const changeOpen = (v: boolean) => {
@@ -1381,9 +1391,11 @@ export function ProjectStatusPill() {
   const centerOpen = useUiStore((s) => s.registryOpen)
   const [open, setOpen] = useState(false)
   // 按看得见的图计数（ADR 0184）：同一张图的几份文件算一张；从脚本进来时范围外的散图不算、也不出胶囊
+  const chartFiles = useChartFileIds()
+  // 已作为计算图表打开的 Origin 图改得动，不算「仅可排版」
   const report = useMemo(
-    () => (fullReport ? scopeReadiness(fullReport, assetPanels, viewScope) : null),
-    [fullReport, assetPanels, viewScope],
+    () => (fullReport ? chartsEditable(scopeReadiness(fullReport, assetPanels, viewScope), chartFiles) : null),
+    [fullReport, assetPanels, viewScope, chartFiles],
   )
   if (!report || centerOpen || report.summary.total <= 0 || allEditable(report.summary)) return null
   const { total, editable, layout_only: layoutOnly } = report.summary

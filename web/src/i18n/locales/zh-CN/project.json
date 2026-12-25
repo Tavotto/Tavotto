@@ -1,7 +1,7 @@
 {
   "browser": {
     "confirmCreate": "在此新建",
-    "confirmOpen": "打开此目录",
+    "confirmOpen": "打开这个文件夹",
     "goTo": "去 {{path}}",
     "goToPath": "前往此路径",
     "nameError": {
@@ -10,12 +10,12 @@
       "empty": "请输入项目名。",
       "illegal_char": "项目名不能包含 < > : \" / \\ | ? *。",
       "reserved_name": "这是系统保留名，请换一个。",
-      "too_long": "项目名太长了，请缩短一些。",
+      "too_long": "项目名过长，请缩短。",
       "trailing_dot": "项目名不能以句点结尾。",
       "whitespace_edge": "项目名的开头或结尾不能是空格。"
     },
-    "noSubdirs": "没有子目录",
-    "parentDir": "上一级目录",
+    "noSubdirs": "没有子文件夹",
+    "parentDir": "上一级文件夹",
     "pathLabel": "当前路径",
     "pathPlaceholder": "输入或粘贴路径后回车",
     "projectName": "项目名",
@@ -25,9 +25,9 @@
       "downloads": "下载",
       "home": "主目录"
     },
-    "subdirsLabel": "子目录",
+    "subdirsLabel": "子文件夹",
     "titleCreate": "新建项目",
-    "titleOpen": "打开项目目录"
+    "titleOpen": "打开项目文件夹"
   },
   "figurePicker": {
     "addToCanvas": "添加到画布",
@@ -45,7 +45,7 @@
     "added": "已加入 {{name}}",
     "located": "已定位到 {{name}}",
     "noProject": "还没有打开的项目，无法定位这张图",
-    "openFailed": "打不开项目：{{error}}",
+    "openFailed": "无法打开项目：{{error}}",
     "panelMissing": "没找到图 {{stem}}——脚本可能还没产出，或它在别的图库里",
     "projectOpened": "已打开项目 {{name}}",
     "restoreTimeout": "这次交接的图在素材库里：先在画布上选一份排版，再把它加进来。",
@@ -92,7 +92,7 @@
     "browseMore": "浏览更多项目",
     "import": {
       "dropNoPath": "请在接下来的窗口里确认「{{name}}」所在的文件夹，以便 {{product}} 一并读取同目录的数据与模块。",
-      "dropNotScript": "「{{name}}」打不开。主页可以拖入脚本（.py、.R、.m）、笔记本（.ipynb）或项目文件夹。",
+      "dropNotScript": "无法打开「{{name}}」。主页可以拖入脚本（.py、.R、.m）、笔记本（.ipynb）或项目文件夹。",
       "droppedMany": "拖入了 {{total}} 项，只用了「{{name}}」打开项目",
       "foreignNotFound": "这个文件夹里没找到「{{name}}」，请选它所在的文件夹。",
       "folderTitle": "选择脚本所在的文件夹",
@@ -122,7 +122,7 @@
       "dropHintPicker": "拖入 .py 后选择所在文件夹",
       "dropRelease": "松开即可导入",
       "dropTitle": "拖入脚本或项目文件夹",
-      "sample": "使用示例脚本试试看"
+      "sample": "打开示例项目"
     },
     "entry": {
       "dataTitle": "只有数据，还没有图",
@@ -141,13 +141,13 @@
     "openMissing": "无法找到「{{name}}」文件夹。",
     "createFailed": "未成功新建「{{name}}」。",
     "reselectFolder": "重新选择文件夹",
-    "current": "当前",
     "currentActions": "当前项目的更多操作",
     "emptyRecent": "打开过的项目会出现在这里",
     "filter": "按名称或路径筛选",
     "filterLabel": "筛选项目",
     "hint": "项目是你的脚本文件夹；一个项目可以有多份排版。",
     "hintLabel": "关于项目与排版",
+    "layoutCount_other": "{{count}} 份排版",
     "listLabel": "{{section}}项目",
     "moveDown": "下移",
     "moveUp": "上移",
@@ -155,7 +155,6 @@
     "noMatch": "没有匹配的项目",
     "openFolder": "打开文件夹…",
     "openInNewTab": "在新标签页打开",
-    "openedElsewhere": "已打开",
     "pin": "收藏",
     "pinLabel": "收藏 {{name}}",
     "pinned": "收藏",
@@ -169,7 +168,6 @@
     "revealInFileManager": "在文件管理器中打开",
     "revealInFinder": "在 Finder 中打开",
     "rowActions": "{{name}} 的更多操作",
-    "scriptCount_other": "{{count}} 个已关联脚本",
     "unpin": "取消收藏",
     "unpinLabel": "取消收藏 {{name}}"
   },
@@ -178,7 +176,7 @@
     "save": "另存为…",
     "continue": "继续只读打开",
     "pickTitle": "选择另存到哪个文件夹",
-    "partial_other": "有 {{count}} 个文件读不了，没有复制进副本。",
+    "partial_other": "有 {{count}} 个文件无法读取，没有复制进副本。",
     "openCopy": "打开副本"
   }
 }

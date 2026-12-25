@@ -1,4 +1,5 @@
 import { PRODUCT_NAME } from './brand'
+import { unknownMathSymbol } from './mathError'
 import { effectiveOverride } from './effectiveOverride'
 import type { ChartSourceReceipt } from './chartSourceReceipts'
 import { figureSnapshotPreviewIdentity, sameFigureSnapshotReference } from './figureSnapshotPreview'
@@ -336,6 +337,13 @@ export function backendTextKey(code: string, params?: Record<string, unknown>): 
 }
 
 export function engineErrorMsg(err: unknown): UiMessage {
+  // 请求没到本机服务（浏览器各写各的英文原文：Failed to fetch / Load failed / NetworkError…）
+  if (err instanceof TypeError && /failed to fetch|load failed|networkerror/i.test(err.message)) {
+    return msg('render.unreachable', {}, 'errors')
+  }
+  // matplotlib 公式解析：末行是 pyparsing 的英文长句，点名那个认不出的命令就够；原文仍在详情里
+  const symbol = err instanceof EngineError ? unknownMathSymbol(err.traceback) : undefined
+  if (symbol) return msg('render.mathSymbol', { symbol }, 'errors')
   if (err instanceof ArtifactValidationError || (err instanceof EngineError && err.code === 'artifact_source_unavailable')) {
     return artifactErrorMsg(err)
   }
@@ -2417,7 +2425,7 @@ export const deleteVersion = (docId: string, vid: string) =>
  * 409 + 磁盘现值，界面据此告诉用户「这条已经被改过」。**不传 = 放弃这条
  * 保证**，而放弃它的表现是「我改的东西不见了」且没有任何报错。
  */
-export type ProfileKind = 'style' | 'spec' | 'brush'
+export type ProfileKind = 'style' | 'spec' | 'brush' | 'palette'
 
 export interface ProfileRecord {
   id: string
@@ -4304,6 +4312,8 @@ export interface EditableField {
   step?: number
   unit?: string
   options?: string[]
+  /** `cmap` 字段专有：除了 `options` 里的名字，还收自带色标的定义。原生适配器与老引擎不发 */
+  accepts_definition?: boolean
   /** This renderer only accepts the listed values for this field. */
   strict_options?: boolean
   /** 接受本机已安装的具体字体名（原生 R 图的 fontfamily，ADR 0224 修订）：引擎核对，不在 options 里也可写 */
@@ -4471,6 +4481,8 @@ export interface ColormapFacts {
   discrete: boolean
   /** Normalized edges of discrete bins whose widths are given by the source guide. */
   boundaries?: number[]
+  /** 这张是写进去的定义（目录里的 / 用户自建的），不是脚本自定义的；老引擎不发 */
+  definition?: { name: string; stops: string[]; discrete: boolean }
 }
 
 /** manifest 里一张脸的文件级身份（`engine/manifest._face_source`） */
@@ -6357,6 +6369,8 @@ export interface VectorEditUnhandled {
   /** `add` 的错误：需要确认 / 不收的那个条目名（卡上「按我说的加」点名它）与被丢掉的整条补丁（点了之后补进补丁再算） */
   field?: string
   op?: unknown
+  /** 已经照做，只是提醒用户核对的一句（一句话改整张图）：不算「没改」 */
+  done?: boolean
 }
 
 /** `/api/vector-edit/plan` 回的方案（`engine/vectorplan.plan` + 指令模式多出的 `ops` / `unhandled`）；全部是后端算好的，前端只翻译与落位 */
@@ -8247,6 +8261,8 @@ export interface AiDataTable {
   preview?: { line: number; text: string }[]
   /** 大表标记（读过之后才有；没读过的靠文件大小判断） */
   large?: boolean
+  /** 整份读不成是因为里面放着几块数据：有几块可挑；其余没有这一项 */
+  blocks?: number
 }
 
 /** XLSX 的一张工作表；行列数 / status / code 全是 null = 没读（超出读取预算），不是读不了 */
@@ -8356,7 +8372,7 @@ export interface AiDataOverview {
   truncated: boolean
   lead_lines: { line: number; text: string }[]
   raw_lines: { line: number; text: string }[]
-  /** 整张工作表读不成、里面放着几块数据：可挑的几块；其余没有这一项 */
+  /** 工作表里放着几块数据（整张读不成，或读得成、其实并排几张表）：可挑的几块；其余没有这一项 */
   blocks?: AiDataBlock[]
 }
 
@@ -9447,7 +9463,7 @@ export const restoreHistory = async (id: string, n: number, expectedMtime?: numb
 /* ------------------------------ 构建版本 ---------------------------------- */
 
 /** 服务器上 dist/index.html 当前引用的 bundle 名（如 index-DaQsrMg2） */
-export const fetchBuildVersion = () => jsonFetch<{ build: string; version?: string }>('/api/version')
+export const fetchBuildVersion = () => jsonFetch<{ build: string; version?: string; app_name?: string }>('/api/version')
 
 /**
  * 「按脚本重画并编辑 PNG」实验开关（ADR 0139 PR2）是否开着：问后端、不缓存（用户改 config.json 后不必重启）。
@@ -9530,6 +9546,10 @@ export const syncOverrides = async (fromId: string, toId: string, patches: unkno
 export interface UpdateStatus {
   /** 正在跑的版本 */
   current: string
+  /** 产品通道（ADR 0234）：构建时写进产物，前端只从后端拿、不自己猜；老后端没有 = 正式版 */
+  channel?: 'stable' | 'beta'
+  /** 应用自己的名字（测试版 `Tavotto Beta`）；只用在应用名出现处，老后端没有就用 `PRODUCT_NAME` */
+  app_name?: string
   /** 桌面模式：Python updater 停用，升级归安装包；界面只给 Releases 链接 */
   desktop?: boolean
   /** GitHub Releases 上的最新 tag（离线或从未检查过时缺席） */

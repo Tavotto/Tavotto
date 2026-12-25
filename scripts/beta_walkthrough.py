@@ -117,6 +117,7 @@ def resolve_backend(
     if p.suffix == ".app":
         candidates += [p / "Contents" / "Resources" / "sidecar" / "Tavotto" / "Tavotto"]
         candidates += sorted((p / "Contents" / "Resources" / "sidecar").glob("*/Tavotto"))
+        candidates += sorted((p / "Contents" / "Resources" / "sidecar").glob("*/Tavotto Beta"))
     elif p.is_dir():
         candidates += [
             p / "Tavotto",

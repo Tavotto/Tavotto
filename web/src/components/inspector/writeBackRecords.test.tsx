@@ -118,7 +118,8 @@ describe('写回记录页什么时候出现', () => {
     await mount(<WriteBackDialog panels={[panel()]} open onOpenChange={() => {}} />)
     expect(text()).toContain('A.pdf')
     expect(text()).not.toContain('A.png')
-    expect(text()).toContain(wb('targetsLabel', { dir: '/work/proj/plots' }))
+    expect(text()).toContain(wb('targetsLabelNoDir'))
+    expect(text()).toContain('/work/proj/plots')
     expect(text()).not.toContain('figures')
   })
 
@@ -232,6 +233,8 @@ describe('项目关了写回：恢复禁用并写明原因（2026-10-01 用户�
     const btns = [...document.body.querySelectorAll<HTMLButtonElement>('[data-write-back="restore"]')]
     expect(btns.every((b) => !b.disabled)).toBe(true)
     expect(document.body.querySelector('[data-write-back="restore-reason"]')).toBeNull()
+    // 「恢复」是行尾那一格，不塞在名字下面
+    expect(btns.every((b) => b.parentElement!.lastElementChild === b)).toBe(true)
     await click(btns[0])
     expect(text()).toContain(vh('restoreTitle'))
   })

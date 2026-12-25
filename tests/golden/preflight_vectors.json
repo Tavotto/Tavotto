@@ -51074,6 +51074,1533 @@
    ]
   },
   {
+   "name": "visible-text-is-judged",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [],
+         "autoscale": {
+          "x": true,
+          "y": true,
+          "peers": {
+           "x": [],
+           "y": []
+          }
+         }
+        },
+        {
+         "gid": "axes_0.xlabel",
+         "role": "axis_label",
+         "label": "axes_0.xlabel",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "Time"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_0",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "0"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_1",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "1"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_2",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_2",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "2"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_3",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_3",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "3"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_4",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_4",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "4"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_5",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_5",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "5"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_6",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_6",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "6"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_7",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_7",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "7"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_8",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_8",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "8"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_9",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_9",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "9"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_10",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_10",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "10"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_11",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_11",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "11"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_12",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_12",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "12"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_13",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_13",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "13"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_14",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_14",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "14"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_15",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_15",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "15"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_16",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_16",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "16"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_17",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_17",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "17"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_18",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_18",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "18"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_19",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_19",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "19"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_20",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_20",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "20"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_21",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_21",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "21"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_22",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_22",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "22"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_23",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_23",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "23"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_24",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_24",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "24"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_25",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_25",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "25"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_26",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_26",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "26"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_27",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_27",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "27"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_28",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_28",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "28"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_29",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_29",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "29"
+          }
+         ]
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "axis-label-format",
+     "severity": "suggestion",
+     "message": {
+      "key": "axisLabelFormat",
+      "params": {
+       "label": "Time",
+       "want": "Title (unit)"
+      }
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [
+      "axes_0.xlabel"
+     ],
+     "detail": {
+      "text": "Time"
+     }
+    },
+    {
+     "id": "tick-label-count",
+     "severity": "suggestion",
+     "message": {
+      "key": "tickLabelCount",
+      "params": {
+       "axis": "axes_0.xticklabels",
+       "count": 30,
+       "max": 10
+      }
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [
+      "axes_0.xticklabels"
+     ],
+     "detail": {
+      "count": 30
+     }
+    }
+   ]
+  },
+  {
+   "name": "hidden-text-not-judged",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [],
+         "autoscale": {
+          "x": true,
+          "y": true,
+          "peers": {
+           "x": [],
+           "y": []
+          }
+         }
+        },
+        {
+         "gid": "axes_0.xlabel",
+         "role": "axis_label",
+         "label": "axes_0.xlabel",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "Time"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_0",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "0"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_1",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "1"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_2",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_2",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "2"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_3",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_3",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "3"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_4",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_4",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "4"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_5",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_5",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "5"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_6",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_6",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "6"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_7",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_7",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "7"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_8",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_8",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "8"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_9",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_9",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "9"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_10",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_10",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "10"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_11",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_11",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "11"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_12",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_12",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "12"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_13",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_13",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "13"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_14",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_14",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "14"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_15",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_15",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "15"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_16",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_16",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "16"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_17",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_17",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "17"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_18",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_18",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "18"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_19",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_19",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "19"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_20",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_20",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "20"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_21",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_21",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "21"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_22",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_22",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "22"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_23",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_23",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "23"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_24",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_24",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "24"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_25",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_25",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "25"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_26",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_26",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "26"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_27",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_27",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "27"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_28",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_28",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "28"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticklabels_29",
+         "role": "ticklabel",
+         "label": "axes_0.xticklabels_29",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "29"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          }
+         ]
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": []
+  },
+  {
    "name": "axis-label-missing-y",
    "profile_id": "lab-publication-v1",
    "spec": {

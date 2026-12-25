@@ -1044,7 +1044,8 @@
     "rewritePreviewTimeout": "La creación de la vista previa tardó demasiado y se detuvo. El script no se modificó; puede volver a intentarlo.",
     "rewriteApply": "Modificar el script",
     "scriptEditNotDurable": "Se reescribió {{script}}, pero el disco no confirmó la escritura (un corte de luz podría deshacerla). El script ya contiene los cambios; por seguridad, guarde una copia.",
-    "rewriteDone": "Se cambiaron las rutas de datos de “{{script}}” y se está volviendo a ejecutar. Puede restaurar el original en Configuración → “Ayuda y diagnóstico”.",
+    "rewriteDone": "Rutas de datos de “{{script}}” cambiadas; ejecutando de nuevo",
+    "rewriteDoneHint": "Restaure el original en Configuración › Ayuda y diagnóstico",
     "rewriteSkippedTitle": "No se cambió:",
     "rewriteSkip": {
       "fstring": "la ruta se construye con una f-string, que no se reescribe automáticamente",
@@ -1431,6 +1432,8 @@
   },
   "render": {
     "failed": "No se pudo renderizar la figura (HTTP {{status}})",
+    "mathSymbol": "No se reconoce {{symbol}} en la fórmula. Revise cómo está escrita.",
+    "unreachable": "No se pudo conectar con el servicio local. Inténtelo de nuevo en unos momentos.",
     "previewPngFailed": "No se pudo obtener el mapa de bits de la vista previa (HTTP {{status}})",
     "projectEnvSwitched": "Se está usando el entorno de Python de este proyecto ({{path}})",
     "timeout": "No hubo respuesta tras {{minutes}} minutos, por lo que se dejó de esperar. Puede volver a intentarlo más tarde."

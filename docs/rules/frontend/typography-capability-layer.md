@@ -96,3 +96,4 @@ lib/typography.ts          规范属性名 · 取值语义 · 能力表 · prope
 - **画布文字的排向 `writingMode`**（ADR 0163「横排 / 竖排」）：`TextObject.writingMode?: 'vertical'`，缺席 = 横排、回到横排删字段；`TYPOGRAPHY_PROPS` 的 `writingMode`
   只画布文字支持（三张表一起改，图内文字 `kind_unsupported`）。控件是属性页与浮动工具条各一个「横排 / 竖排」两段（`writingModeItems` 一份选项）。写入层 `writeCanvasText`
   切换时对调 w / h（左上角不动）：竖排的 `h` 是行长、`w` 由 `TextView` 量列数写回（右边缘不动）。折行 / 对齐 / 同源见 ADR 0163 与 `same-origin-pairs.md` 的竖排一行。
+  横排标注的框原本贴着字时，改字 / 字号后框跟着字变，用户拉宽的不跟（ADR 0163 第 4 条补充，`textFit.measureLabel`；看护 `web/e2e/label-follows-text.spec.ts`）。

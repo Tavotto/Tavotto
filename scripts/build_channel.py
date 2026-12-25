@@ -32,13 +32,27 @@ def release_chain_guard(environ=None) -> None:
         )
 
 
-def write_marker(dest: Path, channel: str) -> Path:
+def resolve_product_channel(environ=None) -> str:
+    """产品通道（ADR 0234）：缺省 / 空 = `stable`；不在闭集里直接中止。与构建种类各自独立。"""
+    env = os.environ if environ is None else environ
+    raw = (env.get(bc.ENV_PRODUCT_CHANNEL) or "").strip()
+    if not raw:
+        return bc.PRODUCT_STABLE
+    if raw not in bc.PRODUCT_CHANNELS:
+        raise SystemExit(f"{bc.ENV_PRODUCT_CHANNEL}={raw!r} 不在 {bc.PRODUCT_CHANNELS} 里")
+    return raw
+
+
+def write_marker(dest: Path, channel: str, product: str = bc.PRODUCT_STABLE) -> Path:
     """在 `dest` 下写标记模块（`dest` 随后进 `pathex`、模块名进 hiddenimports）；返回 `dest`。"""
     if channel not in bc.CHANNELS:
         raise ValueError(channel)
+    if product not in bc.PRODUCT_CHANNELS:
+        raise ValueError(product)
     dest.mkdir(parents=True, exist_ok=True)
     (dest / f"{bc.MARKER_MODULE}.py").write_text(
-        f'"""构建时生成（scripts/build_channel.py），不进 git。"""\n{bc.MARKER_ATTR} = "{channel}"\n',
+        f'"""构建时生成（scripts/build_channel.py），不进 git。"""\n{bc.MARKER_ATTR} = "{channel}"\n'
+        f'{bc.PRODUCT_MARKER_ATTR} = "{product}"\n',
         encoding="utf-8",
     )
     return dest
@@ -47,4 +61,5 @@ def write_marker(dest: Path, channel: str) -> Path:
 def prepare(build_dir: Path, environ=None) -> tuple[Path, str]:
     """spec 入口：解析种类、写标记，返回（要加进 pathex 的目录, 种类）。"""
     channel = resolve_channel(environ)
-    return write_marker(build_dir / "build-channel", channel), channel
+    product = resolve_product_channel(environ)
+    return write_marker(build_dir / "build-channel", channel, product), channel

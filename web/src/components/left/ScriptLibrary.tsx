@@ -752,7 +752,7 @@ function StatusLine({
   let title: string | undefined
   if (batchLive) {
     const text = translate(`stage.batchItem.${batchLive}`, { ns: 'workspace' })
-    body = batchLive === 'running' ? <span className="text-shimmer" data-script-running>{text}</span> : text
+    body = batchLive === 'running' ? <span className="min-w-0 truncate text-shimmer" data-script-running>{text}</span> : text
   } else if (prepKey && prep) {
     body = (
       <button
@@ -768,7 +768,7 @@ function StatusLine({
     )
   } else if (phase === 'starting_runtime' || phase === 'running') {
     // 「在动」的唯一记号：shimmer 扫过这句话（加载四种写法之一）
-    body = <span className="text-shimmer" data-script-running>{sc(phase === 'running' ? 'running' : 'starting')}</span>
+    body = <span className="min-w-0 truncate text-shimmer" data-script-running>{sc(phase === 'running' ? 'running' : 'starting')}</span>
   } else if (phase === 'captured_one' || phase === 'captured_many') {
     body = (
       // 可见的是结果本身（「已发现 3 张图」），动作名「查看捕获结果」给读屏与气泡
@@ -798,7 +798,7 @@ function StatusLine({
         : summary.error
       : (text.split('\n').find((l) => l.trim()) ?? text)
     // 门上的那句是「还差一个决定」，不是错误：不用危险色
-    body = <span className={isGatePhase(phase) ? 'text-ink-2' : 'text-danger'}>{line}</span>
+    body = <span className={cn('min-w-0 truncate', isGatePhase(phase) ? 'text-ink-2' : 'text-danger')}>{line}</span>
   } else if (isLinked(entry)) {
     body = sc('linkedCount', { count: stems.length })
   } else if (entry.problem?.kind === 'syntax_error') {

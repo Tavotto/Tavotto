@@ -5,7 +5,9 @@ import {
   type TelemetryConsent,
   type TelemetrySettings,
 } from '@/lib/api'
+import { announcementsWaiting } from '@/lib/featureAnnouncement'
 import { setTelemetryEnabled } from '@/lib/telemetry'
+import { useOnboardingStore } from './onboardingStore'
 
 /**
  * 匿名用量统计的同意态。
@@ -23,6 +25,15 @@ interface TelemetryState {
   settings: TelemetrySettings | null
   /** 询问弹窗当前是否该出现（load 之后才可能为真） */
   askOpen: boolean
+  /**
+   * 重新同意并进这次的「新功能」卡，作为最后一页（ADR 0254）；为真时独立弹窗不出。没翻到那一页就关掉 = 没表态：
+   * 什么都不写、也不发，下次启动卡已看过，由独立弹窗来问。
+   */
+  askInCard: boolean
+  /** 这次运行里卡被放弃了：之后的 load 也不再把询问并进卡里 */
+  cardSkipped: boolean
+  /** 卡出不来（用户先动了手、记不了账……）：本该并进卡里的询问改由独立弹窗问 */
+  skipCard: () => void
   load: () => Promise<void>
   /** 用户在首启弹窗或设置里做出选择 */
   choose: (consent: TelemetryConsent, source: 'first_run' | 'settings') => Promise<void>
@@ -34,13 +45,22 @@ function adopt(settings: TelemetrySettings) {
   return settings
 }
 
-export const useTelemetryStore = create<TelemetryState>((set) => ({
+export const useTelemetryStore = create<TelemetryState>((set, get) => ({
   settings: null,
   askOpen: false,
+  askInCard: false,
+  cardSkipped: false,
+
+  skipCard: () => set((s) => ({ cardSkipped: true, askInCard: false, askOpen: s.askOpen || s.askInCard })),
 
   load: async () => {
     try {
       const settings = adopt(await fetchTelemetrySettings())
+      // 卡打开就记账，之后再 load（设置页会）不能改判成「单独问」，所以这次运行里定下就不变
+      const askInCard =
+        settings.needs_reconsent &&
+        !get().cardSkipped &&
+        (get().askInCard || announcementsWaiting(useOnboardingStore.getState().activeDays))
       set({
         settings,
         // 两种情况都要问一次：**从没问过**（unset），以及**同意的是上一版
@@ -51,18 +71,19 @@ export const useTelemetryStore = create<TelemetryState>((set) => ({
         // 这里对 unset 那一路再挡一道）。
         askOpen:
           (settings.consent === 'unset' && !settings.hard_disabled) ||
-          settings.needs_reconsent,
+          (settings.needs_reconsent && !askInCard),
+        askInCard,
       })
     } catch {
       // 取不到就当没开：宁可少发，也不能在不知道同意态时发
       setTelemetryEnabled(false)
-      set({ settings: null, askOpen: false })
+      set({ settings: null, askOpen: false, askInCard: false })
     }
   },
 
   choose: async (consent, source) => {
     // 先收起询问：无论后端写没写成，用户已经表过态，不该再看到同一个框
-    set({ askOpen: false })
+    set({ askOpen: false, askInCard: false })
     try {
       set({ settings: adopt(await patchTelemetryConsent(consent, source)) })
     } catch {

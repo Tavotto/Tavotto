@@ -53,7 +53,7 @@
     "refTip": {
       "page": "以画布为基准。",
       "primary": "以最后选中的对象为基准",
-      "selection": "以选区的包围盒为基准"
+      "selection": "以选中内容的外框为基准"
     },
     "reflow": "重新排列",
     "reflowTitle": "按当前约束把全部成员归位",
@@ -64,7 +64,7 @@
     "spacingV": "垂直间距",
     "spacingVTitle": "垂直间距，第一个对象不动",
     "title": "对齐到画布",
-    "titleMulti_other": "排列 · 已选 {{count}} 个",
+    "titleMulti": "排列",
     "ungroup": "取消成组",
     "ungroupTip": "解散选区里的组",
     "uniform": "统一",
@@ -200,6 +200,7 @@
     "customColormap": "自定义色图（{{value}}）",
     "customColormapName": "自定义",
     "customLineStyle": "自定义线型（{{value}}）",
+    "customLineStylePlain": "自定义线型",
     "hatch": {
       "back": "反斜线",
       "backDense": "密反斜线",
@@ -258,7 +259,13 @@
       "auto": "自动",
       "equal": "等比",
       "custom": "自定义"
-    }
+    },
+    "cmapMine": "我的配色",
+    "cmapSequential": "连续",
+    "cmapDiverging": "发散",
+    "cmapCyclic": "循环",
+    "cmapBuiltin": "Matplotlib 内置",
+    "cmapReverse": "反转方向"
   },
   "brush": {
     "pick": "从「{{name}}」吸取",
@@ -266,7 +273,7 @@
     "unreadable": "无法读取这张图的样式",
     "defaultName": "{{name}} 样式",
     "useTip": "单击套用一次，双击连续套用",
-    "lockTip": "样式刷是 {{pro}} 功能。\n吸取一张图的样式，点一下套用到其他图。",
+    "lockTip": "样式刷是 {{pro}} 功能。\n吸取一张图的样式，点击套用到其他图。",
     "items_other": "{{count}} 项",
     "edit": "编辑",
     "delete": "删除样式刷",
@@ -297,7 +304,22 @@
     "colors_other": "{{count}} 种颜色",
     "colorN": "第 {{n}} 种颜色",
     "dropColor": "去掉第 {{n}} 种颜色",
-    "addColor": "增加一种颜色"
+    "addColor": "增加一种颜色",
+    "armedOr": "请点击目标图，或套用到：",
+    "toCanvas": "整张画布",
+    "toLayout": "整份排版",
+    "figures_other": "{{count}} 张图",
+    "batchReading": "正在读取第 {{n}} 张图，共 {{total}} 张，按 Esc 取消",
+    "batchFitting": "正在核对文字是否超出图幅（{{n}}/{{total}}）",
+    "batchApplied_other": "已应用于 {{count}} 张图，共 {{total}} 处",
+    "batchUnchanged": "各图已是此样式",
+    "quoted": "「{{name}}」",
+    "nameJoin": "、",
+    "batchFailed": "未能读取{{names}}，未作修改",
+    "batchFailedMany": "未能读取{{names}}等 {{total}} 张图，未作修改",
+    "batchByOrder_other": "{{count}} 张图有设置按次序对应",
+    "batchKept_other": "{{count}} 张图有颜色保持原样",
+    "batchFitted_other": "已为 {{count}} 张图调整边距以容纳文字"
   },
   "editList": {
     "copy": "复制的文字",
@@ -370,9 +392,10 @@
     "foldTickMinor": "小刻度",
     "foldTickPlacement": "刻度放在哪",
     "groupFrame": "边框",
+    "spineAllSides": "四边",
     "groupTicksGrid": "刻度与网格",
     "hatchFollowEdge": "跟随边框",
-    "hiddenElements_other": "已隐藏元素（{{count}}）",
+    "hiddenElements": "已隐藏元素",
     "hint": {
       "scatterSize": "数值为面积（pt²），翻倍时点径约增至 1.4 倍。"
     },
@@ -434,9 +457,9 @@
     "selectHostAxes": "选中{{label}}",
     "colorScaleLinked": "与{{label}}共用色阶",
     "colorScaleTip": "色图与色阶范围同步",
-    "colorbarOwnershipUnknown": "归属未确定",
-    "colorbarOwnershipHelp": "在脚本中明确指定这条色条的宿主，然后重新运行。保留现有 cax 布局：",
-    "colorbarOwnershipShared": "共享色条：把全部宿主写入 ax 列表。",
+    "colorbarOwnershipUnknown": "未确定所属子图",
+    "colorbarOwnershipHelp": "请在脚本中写明此色条所属的子图，然后重新运行。保留现有 cax 布局：",
+    "colorbarOwnershipShared": "多个子图共用时，在 ax 中列出全部子图。",
     "selectScalePartner": "选中{{label}}",
     "selectScalePartnerShort": "选中",
     "groupRangeTransform": "范围与变换",
@@ -462,6 +485,8 @@
     "colourbarTickLabels": "色条刻度 “{{value}}”",
     "bar": "柱 {{value}}",
     "barSeries": "柱形系列 {{value}}",
+    "frameEdges": "图框 {{value}}",
+    "dataUnit": "数据单位",
     "barSeriesNamed": "柱形系列 “{{value}}”",
     "colorbar": "色条",
     "colorbarAxes": "色条轴",
@@ -475,6 +500,12 @@
     "legendTitleNamed": "图例标题 “{{value}}”",
     "line": "曲线 {{value}}",
     "lineNamed": "曲线 “{{value}}”",
+    "summaryLine": "汇总线",
+    "summaryLineNamed": "汇总线 “{{value}}”",
+    "fitLine": "拟合线",
+    "fitLineNamed": "拟合线 “{{value}}”",
+    "identityLine": "y = x 参考线",
+    "identityLineNamed": "y = x 参考线 “{{value}}”",
     "scatterNamed": "散点 “{{value}}”",
     "scatterSeries": "散点系列 {{value}}",
     "shape": "形状 {{value}}",
@@ -783,8 +814,6 @@
     "membersTitle": "成员"
   },
   "objectActions": "对象操作",
-  "overlay": "覆盖层",
-  "overlayTip": "窗口太窄，右栏暂时覆盖在画布上",
   "panel": {
     "appearance": "外观",
     "aspect": "原始比例",
@@ -856,7 +885,7 @@
     "replaceAction": "选择…",
     "cropRow": "取景",
     "fitRow": "适配",
-    "frameLegacyTitle": "与脚本保存的原图大小不同",
+    "frameLegacyTitle": "与原图大小不同",
     "frameLegacyBody": "这张图在排版上仍按 figsize 显示；脚本保存时裁成了 {{w}} × {{h}} mm。改用后位置不变，只是外框变化。",
     "frameLegacyAdopt": "改用原图的图幅",
     "frameLegacyAdoptBlocked": "这张图裁剪后留下的部分完全在原图的图幅之外，改用后什么都不剩，所以不能切换。先调整或重置裁剪再试。",
@@ -1149,9 +1178,9 @@
       "evenodd": "奇偶"
     }
   },
-  "summaryMarks_other": "{{count}} 标注",
+  "summaryMarks_other": "{{count}} 个标注",
   "summaryPanels_other": "{{count}} 张图",
-  "summaryTexts_other": "{{count}} 文字",
+  "summaryTexts_other": "{{count}} 段文字",
   "sync": {
     "back": "返回",
     "clampedNote_other": "{{count}} 项位置已按目标版面折算，可能需微调",
@@ -1289,7 +1318,7 @@
     "fontNoMatch": "没有匹配的字体",
     "fontSearch": "搜索字体",
     "fontMissingDrawn": "本机未安装此字体，图中实际使用 {{face}}。",
-    "fontMissingHint": "这台电脑没装这个字体，图上用的是别的字体。",
+    "fontMissingHint": "未安装，已用其他字体代替。",
     "fontMissingTag": "（未安装）",
     "size": "字号"
   },
@@ -1399,7 +1428,7 @@
     "buttonLabel": "写回原始文件",
     "confirm": "写回原始文件",
     "copyBackupDir": "复制备份目录",
-    "divergenceBody": "：现在的修改和重新打开后的样子对不上，原文件没有动。",
+    "divergenceBody": "：当前修改与重新打开后的结果不一致，原文件未改动。",
     "divergenceTitle": "写回已阻断",
     "done": "完成",
     "failed": "无法写回 {{stem}}：{{error}}",
@@ -1415,13 +1444,13 @@
     "rewriting": "正在重新渲染…",
     "scriptChanged": "生成脚本 {{script}} 已改动，现在看到的还是旧图。",
     "rerender": "重新渲染",
-    "sizeMismatch": "写回后的页面尺寸和预期对不上。文件已替换，原件在上面的备份目录里。",
+    "sizeMismatch": "写回后的页面尺寸与预期不符。文件已替换，原件在上面的备份目录里。",
     "sourceChanged": "素材 {{file}} 已在外部改动。重新加载图库后再写回。",
-    "statusPlain": "已写回原始文件：{{files}}（备份在 {{dir}}）",
-    "statusWithAnnotations_other": "已写回原始文件：{{files}}（含 {{count}} 条标注，备份在 {{dir}}）",
+    "statusPlain": "已写回原始文件：{{files}}",
+    "statusBackup": "备份在 {{dir}}",
+    "statusWithAnnotations_other": "已写回原始文件：{{files}}（含 {{count}} 条标注）",
     "summaryMany_other": "把 {{count}} 项修改写回 {{panels}} 张图的原始文件",
     "summaryOne_other": "把 {{count}} 项修改写回「{{stem}}」的原始文件",
-    "targetsLabel": "将覆盖「{{dir}}」里的这些文件",
     "targetsLabelNoDir": "将覆盖这些文件",
     "title": "写回原始文件",
     "topBarReadOnly": "项目已关闭「允许写回原始文件」，可在项目设置里打开。",
@@ -1490,6 +1519,7 @@
     "modeShort": "TeX",
     "formatBar": "文字格式",
     "preview": "公式预览",
+    "previewUnknown": "无法识别 {{symbol}}",
     "previewNoRuntime": "没有可用的排版环境"
   },
   "gradientStops": {
@@ -1557,7 +1587,7 @@
   "relink": {
     "choose": "选脚本接回",
     "linked": "已接到 {{script}}",
-    "note": "可能挪走或删了，仍显示上一版",
+    "note": "可能已移动或删除，仍显示上一版",
     "otherScripts": "其他脚本",
     "to": "接回 {{target}}",
     "toRoot": "接回 项目根目录"

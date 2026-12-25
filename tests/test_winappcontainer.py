@@ -212,3 +212,29 @@ def test_the_folder_is_private_and_the_program_comes_from_the_leased_runtime(tmp
     refused(root, [str(root / "Rterm.exe")], root, shared)
     refused(root, [str(shared / "Rterm.exe")], shared, shared)
     refused(root, [str(shared / ".." / "other" / "Rterm.exe")], root, shared)
+
+
+def test_sweeps_only_stale_profiles_it_created_and_nobody_holds(tmp_path, monkeypatch):
+    """父进程被强杀时配置删不掉：下次起容器时清掉。别人的、刚建的、仍有进程在用的（哪怕放了很久）都不碰。"""
+    ours, held = (f"tavotto.offlinereplay.{c * 32}" for c in "ab")
+    for name in (ours, held, "microsoft.something", "tavotto.offlinereplay.notes"):
+        (tmp_path / "Packages" / name).mkdir(parents=True)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    deleted = []
+    userenv = SimpleNamespace(DeleteAppContainerProfile=deleted.append)
+    kernel = SimpleNamespace(
+        OpenMutexW=lambda _access, _inherit, name: 7 if name == f"Global\\{held}" else None,
+        CloseHandle=lambda _handle: True,
+    )
+    monkeypatch.setattr(winappcontainer.ctypes, "get_last_error", lambda: 2, raising=False)
+    winappcontainer._sweep_stale_profiles(kernel, userenv)
+    assert deleted == []
+    later = winappcontainer.time.time() + 7200
+    monkeypatch.setattr(winappcontainer.time, "time", lambda: later)
+    winappcontainer._sweep_stale_profiles(kernel, userenv)
+    assert deleted == [ours]
+    # 打不开但原因不是「没有这个对象」：当作在用
+    monkeypatch.setattr(winappcontainer.ctypes, "get_last_error", lambda: 5, raising=False)
+    deleted.clear()
+    winappcontainer._sweep_stale_profiles(kernel, userenv)
+    assert deleted == []

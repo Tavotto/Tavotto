@@ -174,9 +174,9 @@ export const VALUE_SET_BINDING = {
 export const V2_CONFIRM_UNITS: Readonly<Record<string, readonly string[]>> = {
   "raster_dpi": ["dpi"],
   "min_line_width": ["pt"],
-  "width": ["mm", "in"],
-  "figure_piece_width": ["mm", "in"],
-  "figure_size_max": ["mm", "in"],
+  "width": ["mm", "cm", "in"],
+  "figure_piece_width": ["mm", "cm", "in"],
+  "figure_size_max": ["mm", "cm", "in"],
   "font_size": ["pt"],
 }
 /** 名单型「需要你确认」；词表 `journal.field.v2_<主语>`。 */

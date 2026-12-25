@@ -1417,11 +1417,11 @@ describe('图内元素的弹层（dialog）外壳不回归', () => {
       portal.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
     })
     expect(document.querySelector('[role="dialog"]')).not.toBeNull()
-    // 关闭后弹层带 closed 保活播 pop-out（usePresence 的 exit 一档），播完才卸载
+    // 关闭后弹层带 closed 保活播淡出（usePresence 的 fast 一档），播完才卸载
     const gone = async () => {
       expect(document.querySelector('[role="dialog"]')?.getAttribute('data-state')).toBe('closed')
       await act(async () => {
-        await new Promise((r) => setTimeout(r, 160))
+        await new Promise((r) => setTimeout(r, 240))
       })
       expect(document.querySelector('[role="dialog"]')).toBeNull()
     }

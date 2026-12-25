@@ -10,14 +10,14 @@ import type { BrushItem } from '@/lib/styleBrush'
 import { loadStyleops, setStyleopsSource } from '@/lib/styleops/kernel'
 import type { PanelObject, PanelOverride } from '@/types/document'
 import { setOverride } from './actions'
-import { applyBrushTo, changeBrush, flushBrush, outcomeText, READ_MS, removeBrush, useBrushStore } from './brushStore'
+import { applyBrushTo, applyBrushToAll, batchTargets, changeBrush, flushBrush, outcomeText, READ_MS, removeBrush, useBrushStore, type BatchOutcome } from './brushStore'
 import { useDocumentStore } from './documentStore'
 import { registerGesture } from './gestureCoordinator'
 import { useLicenseStore } from './licenseStore'
 import { useProfileStore } from './profileStore'
 import { useRenderStore } from './renderStore'
 
-type Reply = { rev: number; manifest: Manifest; svg: string }
+type Reply = { rev: number; manifest: Manifest; svg?: string; preview?: { mode: 'raster'; reason: string } }
 const calls: { file: string; overrides: PanelOverride[]; ok: (r: Reply) => void; no: (e: Error) => void }[] = []
 const patch = vi.fn()
 const specfix = vi.fn()
@@ -37,10 +37,10 @@ const record = (items: BrushItem[], revision = 1): ProfileRecord =>
   ({ id: 'b1', kind: 'brush', revision, display_name: '投稿', data: { items } }) as unknown as ProfileRecord
 
 /** 引擎按这次的 override 画完 */
-async function reply(n = 0, x = 0) {
+async function reply(n = 0, x = 0, raster = false) {
   const c = calls.splice(n, 1)[0]
   const value = (c.overrides.find((o) => o.prop === 'linewidth')?.value ?? 1) as number
-  c.ok({ rev: 1, svg: '<svg/>', manifest: { stem: c.file, size_mm: [40, 30], elements: [{ gid: 'l', role: 'line', label: '曲线', bbox: [x, 0, 1, 1], draggable: false, editable: [{ prop: 'linewidth', type: 'number', value }, { prop: 'alpha', type: 'number', value: 1 }] }] } as unknown as Manifest })
+  c.ok({ rev: 1, ...(raster ? { preview: { mode: 'raster' as const, reason: 'complexity' } } : { svg: '<svg/>' }), manifest: { stem: c.file, size_mm: [40, 30], elements: [{ gid: 'l', role: 'line', label: '曲线', bbox: [x, 0, 1, 1], draggable: false, editable: [{ prop: 'linewidth', type: 'number', value }, { prop: 'alpha', type: 'number', value: 1 }] }] } as unknown as Manifest })
   await settle()
 }
 const settle = async () => {
@@ -62,7 +62,7 @@ beforeEach(() => {
   patch.mockReset()
   specfix.mockReset()
   useRenderStore.getState().clear()
-  useDocumentStore.setState((d) => ({ documentId: 'doc1', past: [], future: [], doc: { ...d.doc, objects: [fig('a'), fig('b')] } }))
+  useDocumentStore.setState((d) => ({ documentId: 'doc1', past: [], future: [], canvases: d.canvases.filter((c) => c.id === d.activeCanvasId), canvasSessions: {}, doc: { ...d.doc, objects: [fig('a'), fig('b')] } }))
   useLicenseStore.setState({ status: { enabled: true, licensed: true, state: 'active', features: ['style-brush'] } as unknown as LicenseStatus })
   useProfileStore.setState({ brushes: [record([width])], loaded: true, conflict: null, error: null })
   useBrushStore.setState({ armed: null, waiting: [], outcome: null, drafts: {}, editing: null, saveError: null })
@@ -301,6 +301,198 @@ describe('套用前就出界、套用后更糟', () => {
     await reply(0, -0.2)
     await settle()
     expect(s().outcome).toMatchObject({ fit: { moved: true, cut: 0 } })
+  })
+})
+
+describe('套用到整张画布 / 整份排版', () => {
+  const start = async (scope: 'canvas' | 'layout') => {
+    s().arm('b1')
+    void applyBrushToAll(scope)
+    await settle()
+  }
+  /** 第二块画布上放一张 c；返回它的 id */
+  const second = () => {
+    const d = useDocumentStore.getState()
+    const first = d.activeCanvasId
+    const id = d.addCanvas('图 2')
+    useDocumentStore.getState().silent((x) => void x.objects.push(fig('c')))
+    useDocumentStore.getState().switchCanvas(first)
+    useDocumentStore.setState({ past: [], future: [] })
+    return id
+  }
+  const away = (canvas: string) => {
+    const d = useDocumentStore.getState()
+    const objects = canvas === d.activeCanvasId ? d.doc.objects : d.canvases.find((c) => c.id === canvas)!.objects
+    return (objects[0] as PanelObject).overrides.filter((o) => o.gid !== 'figure')
+  }
+
+  it('逐张读，全部读到之后一起写成一条历史，一次撤销全部还原', async () => {
+    await start('canvas')
+    expect(s()).toMatchObject({ armed: null, batch: { phase: 'read', done: 0, total: 2 } })
+    expect(calls.map((c) => c.file)).toEqual(['a.pdf'])
+    await reply()
+    expect(overrides('a')).toEqual([])
+    expect(s().batch).toMatchObject({ done: 1 })
+    expect(s().batch!.marks.map((m) => [m.id, m.state])).toEqual([['a', 'read'], ['b', 'busy']])
+    await reply()
+    expect([overrides('a').length, overrides('b').length]).toEqual([1, 1])
+    while (calls.length) await reply()
+    expect(past()).toBe(1)
+    expect(s().batch).toBeNull()
+    expect(outcomeText(s().outcome!)).toBe('已应用于 2 张图，共 2 处')
+    useDocumentStore.getState().undo()
+    expect([...overrides('a'), ...overrides('b')]).toEqual([])
+  })
+
+  it('整份排版：别的画布也写，历史记在它自己那边，切过去能撤销；当前画布不多一步', async () => {
+    const other = second()
+    await start('layout')
+    expect(s().batch).toMatchObject({ total: 3 })
+    while (calls.length) await reply()
+    expect(outcomeText(s().outcome!)).toBe('已应用于 3 张图，共 3 处')
+    expect(past()).toBe(1)
+    expect(away(other)).toMatchObject([{ gid: 'l', prop: 'linewidth', value: 2 }])
+    useDocumentStore.getState().switchCanvas(other)
+    expect(past()).toBe(1)
+    useDocumentStore.getState().undo()
+    expect(away(other)).toEqual([])
+  })
+
+  it('整张画布不动别的画布', async () => {
+    const other = second()
+    await start('canvas')
+    while (calls.length) await reply()
+    expect(away(other)).toEqual([])
+    expect(useDocumentStore.getState().canvasSessions[other]?.past ?? []).toEqual([])
+  })
+
+  it('读图期间切到别的画布：照样写完，写在原来的画布上', async () => {
+    const first = useDocumentStore.getState().activeCanvasId
+    const other = second()
+    await start('canvas')
+    useDocumentStore.getState().switchCanvas(other)
+    while (calls.length) await reply()
+    expect(away(first)).toHaveLength(1)
+    expect(away(other)).toEqual([])
+    expect(useDocumentStore.getState().canvasSessions[first].past).toHaveLength(1)
+  })
+
+  it('还没读完就按 Esc：一处都不写', async () => {
+    await start('canvas')
+    await reply()
+    s().cancel()
+    while (calls.length) await reply()
+    expect([...overrides('a'), ...overrides('b')]).toEqual([])
+    expect(past()).toBe(0)
+    expect(s()).toMatchObject({ batch: null, outcome: null })
+  })
+
+  it('还没读完就换了文档：不写，也不报结果', async () => {
+    await start('canvas')
+    await reply()
+    useDocumentStore.setState({ documentId: 'doc2' })
+    while (calls.length) await reply()
+    expect([...overrides('a'), ...overrides('b')]).toEqual([])
+    expect(s()).toMatchObject({ batch: null, outcome: null })
+  })
+
+  it('有一张读不到：其余照写，并说出是哪一张', async () => {
+    await start('canvas')
+    calls.shift()!.no(new Error('boom'))
+    await settle()
+    while (calls.length) await reply()
+    expect([overrides('a').length, overrides('b').length]).toEqual([0, 1])
+    expect(outcomeText(s().outcome!)).toBe('已应用于 1 张图，共 1 处；未能读取「a」，未作修改')
+    const { marks } = s().outcome as BatchOutcome
+    expect(marks.map((m) => [m.state, outcomeText(m.result!)])).toEqual([['look', '未能读取「a」，未作修改'], ['done', '已应用于「b」，共 1 处']])
+  })
+
+  it('全都读不到：只说未能读取，不说已是此样式', async () => {
+    await start('canvas')
+    for (let i = 0; i < 2; i++) {
+      calls.shift()!.no(new Error('boom'))
+      await settle()
+    }
+    expect(outcomeText(s().outcome!)).toBe('未能读取「a」、「b」，未作修改')
+    expect(past()).toBe(0)
+  })
+
+  it('别的画布上的栅格预览图（没挂位图）：按这一版自己的元素表写，不等超时', async () => {
+    const other = second()
+    await start('layout')
+    while (calls.length) await reply(0, 0, true)
+    expect(away(other)).toMatchObject([{ gid: 'l', prop: 'linewidth', value: 2 }])
+    expect(outcomeText(s().outcome!)).toBe('已应用于 3 张图，共 3 处')
+  })
+
+  it('读过的图又被改了：重读那一张再写，用户的改动还在', async () => {
+    await start('canvas')
+    await reply()
+    setOverride('a', 'l', 'alpha', 0.5, { key: 'history.pasteStyle', ns: 'workspace' } as never)
+    await vi.advanceTimersByTimeAsync(1000)
+    while (calls.length) {
+      expect(overrides('b')).toEqual([])
+      const last = calls.length === 1 && calls[0].file === 'a.pdf'
+      await reply()
+      if (last) break
+    }
+    while (calls.length) await reply()
+    expect(overrides('a').map((o) => [o.prop, o.value])).toEqual([['alpha', 0.5], ['linewidth', 2]])
+    expect(overrides('b')).toHaveLength(1)
+  })
+
+  it('读图期间按住拖动：松手后才写，不并进拖动的历史', async () => {
+    await start('canvas')
+    const doc = useDocumentStore.getState()
+    doc.beginTxn({ key: 'history.pasteStyle', ns: 'workspace' } as never)
+    doc.txnUpdate((d) => void (d.objects[1].x = 5))
+    while (calls.length) await reply()
+    expect([...overrides('a'), ...overrides('b')]).toEqual([])
+    useDocumentStore.getState().endTxn({ discard: true })
+    await settle()
+    while (calls.length) await reply()
+    expect([overrides('a').length, overrides('b').length, past()]).toEqual([1, 1, 1])
+  })
+
+  it('最后一张读不到时正按住拖动：同样等松手才写', async () => {
+    await start('canvas')
+    await reply()
+    const doc = useDocumentStore.getState()
+    doc.beginTxn({ key: 'history.pasteStyle', ns: 'workspace' } as never)
+    doc.txnUpdate((d) => void (d.objects[1].x = 5))
+    calls.shift()!.no(new Error('boom'))
+    await settle()
+    expect(overrides('a')).toEqual([])
+    useDocumentStore.getState().endTxn({ discard: true })
+    await settle()
+    expect([overrides('a').length, past()]).toEqual([1, 1])
+  })
+
+  it('别的画布上文字被挤出图幅：收回边距，仍是那块画布的同一步', async () => {
+    const other = second()
+    const MARGIN = { gid: 'axes_0', prop: 'position', value: [0.2, 0.2, 0.7, 0.7] }
+    specfix.mockImplementation(async (_f, patches: PanelOverride[]) => ({ ok: true, skipped: [], patches: [...patches, MARGIN] }))
+    await start('layout')
+    while (calls.length) await reply(0, calls[0].file === 'c.pdf' && calls[0].overrides.some((o) => o.prop === 'linewidth') ? -0.1 : 0)
+    expect(specfix).toHaveBeenCalledTimes(1)
+    expect(away(other).map((o) => o.gid)).toEqual(['l', 'axes_0'])
+    expect(useDocumentStore.getState().canvasSessions[other].past).toHaveLength(1)
+    expect(outcomeText(s().outcome!)).toBe('已应用于 3 张图，共 3 处；已为 1 张图调整边距以容纳文字')
+  })
+
+  it('隐藏的图不算在内、不动', async () => {
+    useDocumentStore.getState().silent((d) => void (d.objects[1].hidden = true))
+    expect(batchTargets('canvas').map((t) => t.id)).toEqual(['a'])
+    await start('canvas')
+    while (calls.length) await reply()
+    expect([overrides('a').length, overrides('b').length]).toEqual([1, 0])
+  })
+
+  it('没有 Pro：放下，不读也不写', async () => {
+    useLicenseStore.setState({ status: { enabled: true, licensed: false, features: [] } as unknown as LicenseStatus })
+    await start('layout')
+    expect(calls).toHaveLength(0)
+    expect(s()).toMatchObject({ armed: null, batch: null })
   })
 })
 

@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import hashlib
 import json
 import logging
@@ -38,7 +39,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 
-from . import atomicio, buildchannel, config, diagsend, ed25519util
+from . import atomicio, brand, buildchannel, config, diagsend, ed25519util, filelock
 
 LOG = logging.getLogger("tavotto.license")
 
@@ -301,11 +302,13 @@ def _now() -> float:
 def _store_dir():
     """授权文件（设备密钥、令牌、铭牌）所在目录。一旦用过就不再换（换目录 = 换设备密钥 = 多占一个设备名额）：
     `pro-license/` 已在 → 用它；`license/` 是目录或还不存在 → 用 `license/`；`license` 被同名**文件**占着
-    （Windows 安装目录里的许可证全文 `LICENSE`，不分大小写）→ 用 `pro-license/`。绝不动那个文件。"""
-    alt = config.data_path(ALT_DIR_NAME)
+    （Windows 安装目录里的许可证全文 `LICENSE`，不分大小写）→ 用 `pro-license/`。绝不动那个文件。
+
+    **固定在正式版的数据目录下，与产品通道无关**（ADR 0234）：同一台电脑上正式版与测试版共用设备密钥与令牌，只占一个设备名额。"""
+    alt = config.data_dir(channel=brand.CHANNEL_STABLE) / ALT_DIR_NAME
     if alt.is_dir():
         return alt
-    legacy = config.data_path(DIR_NAME)
+    legacy = config.data_dir(channel=brand.CHANNEL_STABLE) / DIR_NAME
     if legacy.is_dir() or not legacy.exists():
         return legacy
     return alt
@@ -330,7 +333,7 @@ def _signing_key(*, create: bool):
             raise _Failure("client_error") from None
         return None
     p = _key_path()
-    with _STORE_LOCK:
+    with _STORE_LOCK, _creating_key(p) if create else contextlib.nullcontext():
         seed = _read_key_seed(p)
         if seed is _UNREADABLE:
             # 读不出来多半是被安全软件 / 同步盘临时占着，里面可能是有效密钥（换密钥 = 换设备、占设备名额）：不覆盖、不改名
@@ -363,6 +366,29 @@ def _signing_key(*, create: bool):
 
 
 _UNREADABLE = object()
+
+#: 首次生成设备密钥时的跨进程锁（正式版与测试版共用一份密钥，ADR 0234）；`.lock` 后缀：诊断包据此跳过
+KEY_LOCK_FILE = "device.lock"
+KEY_LOCK_TIMEOUT_S = 5.0
+
+
+@contextlib.contextmanager
+def _creating_key(p):
+    """两个应用同时首次激活时只许生成一把密钥：各写各的话，先写的那个拿着已被覆盖的密钥去激活，白占一个设备名额，令牌也对不上。
+    密钥已在就不加锁。锁拿不到（文件系统不支持等）照旧只有进程内互斥——激活不了比偶发多占一个名额更坏。"""
+    fd = None
+    if not p.is_file():
+        try:
+            fd = filelock.acquire_file_lock(
+                p.parent / KEY_LOCK_FILE, time.monotonic() + KEY_LOCK_TIMEOUT_S
+            )
+        except OSError:
+            fd = None
+    try:
+        yield
+    finally:
+        if fd is not None:
+            filelock.release_file_lock(fd)
 
 
 def _read_key_seed(p):

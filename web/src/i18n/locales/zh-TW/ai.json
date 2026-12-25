@@ -634,6 +634,7 @@
     },
     "blocks": {
       "lead_other": "這個工作表裡有 {{count}} 塊資料可以繪圖，請選擇一塊。",
+      "leadFile_other": "這個檔案裡有 {{count}} 塊資料可以繪圖，請選擇一塊。",
       "row": "資料塊"
     },
     "reading": {
@@ -716,6 +717,14 @@
         "title": "每個個體一條線",
         "why": "將同一個體的重複測量連成線，可看出每個個體各自的變化。"
       },
+      "step_line": {
+        "title": "階梯線",
+        "why": "每個數值保持到下一次記錄，以階梯畫出存活率隨時間的下降。"
+      },
+      "km_curve": {
+        "title": "存活曲線",
+        "why": "依每個個體的記錄計算 Kaplan–Meier 存活率：1 為事件，0 為設限（以豎線標出）。"
+      },
       "paired_lines": {
         "title": "配對連線",
         "why": "每個個體在兩種條件下的測量值以線段相連，可看出各個體的變化。"
@@ -763,6 +772,66 @@
       "forest": {
         "title": "森林圖",
         "why": "每列表示一個項目，方塊為估計值，橫線為表中提供的信賴區間。"
+      },
+      "bubble": {
+        "title": "氣泡圖",
+        "why": "每個圓點為一列資料，圓的面積與第三個量成正比。"
+      },
+      "event_raster": {
+        "title": "事件點陣圖",
+        "why": "每列為一次試驗，每條短豎線為一個事件；同一條件的試驗排在一起。"
+      },
+      "beeswarm": {
+        "title": "SHAP 蜂群圖",
+        "why": "每個圓點為一個樣本，橫軸為對預測的貢獻；顏色表示該特徵取值由低到高。"
+      },
+      "volcano": {
+        "title": "火山圖",
+        "why": "橫軸為差異倍數的對數，縱軸為顯著性的負對數；顏色取自表中的分類，不另設閾值。"
+      },
+      "offset_lines": {
+        "title": "譜線錯開圖",
+        "why": "各條譜線依次錯開排列，避免互相遮擋；只平移、不縮放，右側附比例尺。"
+      },
+      "signal_stack": {
+        "title": "訊號堆疊圖",
+        "why": "每條線為一個通道，依序錯開排列；只平移、不縮放，右側附比例尺。"
+      },
+      "ridgeline": {
+        "title": "山脊圖",
+        "why": "每條曲線為一個條件下的分布，依序錯開排列，便於比較形狀與位置。"
+      },
+      "radar": {
+        "title": "雷達圖",
+        "why": "每個方向為一個指標，所有指標共用從 0 起的同一刻度。"
+      },
+      "sankey": {
+        "title": "桑基圖",
+        "why": "流的寬度與數量成正比，從左到右依序經過各個階段。"
+      },
+      "network": {
+        "title": "環形網路圖",
+        "why": "連線由來源指向目標，線寬表示權重大小，顏色區分正負。"
+      },
+      "pie": {
+        "title": "圓餅圖",
+        "why": "各部分合計為一個整體；部分較多或相差不大時，點圖更便於比較。"
+      },
+      "curves_3d": {
+        "title": "三維曲線圖",
+        "why": "每條曲線按其所在位置前後排開，便於觀察隨位置的變化。"
+      },
+      "ridges_3d": {
+        "title": "立體山脊圖",
+        "why": "每條曲線為一個條件下的分布，按各條件的實際位置前後排開。"
+      },
+      "shap_dashboard": {
+        "title": "SHAP 組合圖",
+        "why": "左側為各特徵的平均絕對貢獻，右側為每個樣本的貢獻；有特徵分組時，圓環表示各組占比。"
+      },
+      "tauc": {
+        "title": "Tauc 圖",
+        "why": "橫軸為光子能量，縱軸為 Tauc 值；擬合線與能隙均取自表中，不另行計算。"
       },
       "peak_fit": {
         "title": "分峰擬合圖",
@@ -1668,55 +1737,56 @@
       "stageScript": "指令碼變更",
       "scriptMeta": "指令碼變更 · +{{added}} −{{removed}}",
       "scriptBackupNote": "按下「套用」後才會寫入，寫入前會先備份",
+      "untouched": "未修改",
       "vectorRecomputeFailed": "無法更新。您可以再試一次",
       "vectorHeading_other": "修改 · {{count}} 個物件",
       "vectorN_other": "已修改 {{count}} 個物件",
       "vectorChecks_other": "有 {{count}} 項檢查未通過，套用前請先查看比較圖"
     },
     "unhandled": {
-      "needs_canvas_annotation": "需要在畫布上加入標註；本次未修改",
-      "needs_script": "需要修改指令碼；本次未修改",
-      "unclear": "意見不夠具體；本次未修改",
-      "out_of_scope": "超出圖內可修改的範圍；本次未修改",
-      "no_change_needed": "目前看來無需修改；本次未修改",
-      "unknown_element": "找不到對應的元素；本次未修改",
-      "not_editable": "無法直接修改；本次未修改",
-      "bad_value": "建議的修改方式無法使用；本次未修改",
-      "over_limit": "修改項目過多；此項未修改",
-      "conflict": "與其他修改衝突；本次未修改",
-      "not_applied": "未能生效；本次未修改",
-      "no_effect": "修改後看不出差異；本次未修改",
+      "needs_canvas_annotation": "需要在畫布上加入標註",
+      "needs_script": "需要修改指令碼",
+      "unclear": "意見不夠具體",
+      "out_of_scope": "超出圖內可修改的範圍",
+      "no_change_needed": "目前看來無需修改",
+      "unknown_element": "找不到對應的元素",
+      "not_editable": "無法直接修改",
+      "bad_value": "建議的修改方式無法使用",
+      "over_limit": "修改項目過多",
+      "conflict": "與其他修改衝突",
+      "not_applied": "未能生效",
+      "no_effect": "修改後看不出差異",
       "not_addressed": "此項未處理",
       "merged_log": "其範圍已併入對數軸的修改",
-      "hides_data": "這樣修改會隱藏部分資料，因此未作變更",
-      "size_locked": "圖的大小取決於期刊欄寬，因此未作變更",
-      "dense_curve": "這是連續曲線，在每個資料點加上標記會使曲線模糊不清，因此未作變更",
-      "render_warning": "這項修改會使圖無法正常繪製，因此維持原樣",
+      "hides_data": "這樣修改會隱藏部分資料",
+      "size_locked": "圖的大小取決於期刊欄寬",
+      "dense_curve": "這是連續曲線，在每個資料點加上標記會使曲線模糊不清",
+      "render_warning": "這項修改會使圖無法正常繪製",
       "partialSeries": "此項修改無法在圖內完整套用，因此已改為修改指令碼。",
-      "unclearAssistant": "指示不夠具體，因此未作變更",
-      "log_limit_declined": "對數軸的下限維持原樣；此項未修改",
+      "unclearAssistant": "指示不夠具體",
+      "log_limit_declined": "對數軸的下限維持原樣",
       "vector": {
-        "bad_op": "此項的寫法有誤，因此未作變更",
+        "bad_op": "此項的寫法有誤",
         "no_reason": "目前無法完成此項；畫布未作任何變更。",
-        "unknown_object": "找不到該物件，因此未作變更",
-        "not_vector": "該物件無法在此編輯，因此未作變更",
-        "bad_field": "此類物件沒有該設定，因此未作變更",
-        "bad_value": "此值無法使用，因此未作變更",
-        "out_of_range": "數值超出範圍，因此未作變更",
-        "duplicate_target": "同一個物件修改了兩次，因此未作變更",
-        "label_no_room": "找不到不會遮住其他內容的位置放置標籤，因此未作變更",
-        "needs_measurement": "此標註必須錨定在資料點或元素上，但這張圖尚未測量，因此未作變更",
-        "needs_confirmation": "您的描述中並未提及此統計標註，因此未作變更",
-        "provenance_data": "此統計標註需要資料才能核對，但此處沒有資料，因此未作變更",
-        "bad_item": "此標註的寫法有誤，因此未作變更",
-        "duplicate_name": "同一批標註中有兩項名稱相同，因此未作變更",
-        "unknown_ref": "標註指向的圖或元素不存在，因此未作變更",
-        "ambiguous_ref": "標註指向的名稱對應到畫布上不只一個物件，因此未作變更",
-        "anchor_unresolvable": "無法判斷此標註應放置的位置，因此未作變更",
-        "panel_transformed": "這張圖經過旋轉或翻轉，標註只能依外框放置，因此未作變更",
-        "bad_point": "此標註的位置無效，因此未作變更",
+        "unknown_object": "找不到該物件",
+        "not_vector": "該物件無法在此編輯",
+        "bad_field": "此類物件沒有該設定",
+        "bad_value": "此值無法使用",
+        "out_of_range": "數值超出範圍",
+        "duplicate_target": "同一個物件修改了兩次",
+        "label_no_room": "找不到不會遮住其他內容的位置放置標籤",
+        "needs_measurement": "此標註必須錨定在資料點或元素上，但這張圖尚未測量",
+        "needs_confirmation": "您的描述中並未提及此統計標註",
+        "provenance_data": "此統計標註需要資料才能核對，但此處沒有資料",
+        "bad_item": "此標註的寫法有誤",
+        "duplicate_name": "同一批標註中有兩項名稱相同",
+        "unknown_ref": "標註指向的圖或元素不存在",
+        "ambiguous_ref": "標註指向的名稱對應到畫布上不只一個物件",
+        "anchor_unresolvable": "無法判斷此標註應放置的位置",
+        "panel_transformed": "這張圖經過旋轉或翻轉，標註只能依外框放置",
+        "bad_point": "此標註的位置無效",
         "not_editable": "此示意圖繪製後將難以編輯（會被拆散或命名不一致），因此未作任何變更。",
-        "kernel_unavailable": "這部電腦缺少一個元件，無法在此執行這類修改，因此未作變更",
+        "kernel_unavailable": "這部電腦缺少一個元件，無法在此執行這類修改",
         "too_many_steps": "每個方案最多 {{max}} 個步驟；其餘 {{count}} 個步驟未作變更",
         "selection_too_large": "其餘 {{count}} 個物件暫未修改，可分批選取"
       }

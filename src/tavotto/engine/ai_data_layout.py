@@ -27,6 +27,10 @@ TEXT_BLOCK_ROWS = 2000
 BLOCK_READINGS = 6
 #: 界面列给用户挑的几块最多读几块（给模型看的是 `BLOCK_READINGS`，那是为了少发字）
 PICK_BLOCKS = 40
+#: 一块的标题后面最多补几个与别的块不同的实验条件
+BLOCK_CONDITIONS = 4
+#: 并排几张表：各自的横轴至少这么多个不同的值（几行的表碰巧排好序，不算证据）
+SIDE_MIN_ROWS = 5
 #: 规则读法里列名最多列几个
 READING_COLUMNS = 40
 
@@ -95,6 +99,16 @@ class _OneRead:
             rows = self._book.read(sheet, percent_cell=percent_cell)
             self._rows = {key: rows}
         return [list(r) for r in self._rows[key]]
+
+
+def _open(path: Path):
+    """工作簿，或当成一张工作表读的文本表（`adf.TextBook`）；两者都不是 = `DataSourceError`。"""
+    if adf.table_kind(path) == "xlsx":
+        return xlsxread.XlsxBook(path)
+    book = adf.text_book(path)
+    if book is None:
+        raise adf.DataSourceError("data_header_invalid")
+    return book
 
 
 def _call(s, path: Path, module: str) -> str | None:
@@ -186,6 +200,7 @@ def _block_readings(
             }
             if pick:
                 b["labels"] = _labels_above(book, sheet, b["range"], got["header_row"])
+                b["conditions"] = _conditions_above(book, sheet, b["range"], got["header_row"])
 
 
 def _labels_above(book, sheet: str, region: str, header_row: int) -> list[str]:
@@ -199,6 +214,28 @@ def _labels_above(book, sheet: str, region: str, header_row: int) -> list[str]:
         if n >= r0 and len(cells) == 1:
             out.append(_cell(cells[0]))
     return out
+
+
+def _conditions_above(book, sheet: str, region: str, header_row: int) -> list[str]:
+    """块里列名上面紧挨着的实验条件行的各格（纯数字不要）；那一行不是条件行 = 空。"""
+    c0, r0, c1, _r1 = adf.region_bounds(region)
+    above = [
+        [c.strip() for c in row[c0 : c1 + 1]]
+        for n, row in zip(book.row_numbers, book.read(sheet))
+        if r0 <= n < header_row and any(c.strip() for c in row[c0 : c1 + 1])
+    ]
+    if not above or not adf._condition_row(above[-1]):
+        return []
+    return [_cell(c) for c in above[-1] if c and adf.parse_cell(c)[0] != "numeric"]
+
+
+def _telling(found: list[dict], block: dict) -> list[str]:
+    """这一块与别的块**不同**的实验条件（最多 `BLOCK_CONDITIONS` 个）：几块标题、日期、列名都一样时，用户靠它认出是哪一组。"""
+    sets = [set(b["conditions"]) for b in found if b.get("conditions")]
+    if len(sets) < 2:
+        return []
+    shared = set.intersection(*sets)
+    return [c for c in block.get("conditions", ()) if c not in shared][:BLOCK_CONDITIONS]
 
 
 def _grid(
@@ -346,17 +383,123 @@ def table_layout(
     return out
 
 
+def _numbers_as_names(columns: list[str]) -> bool:
+    """这一块没有自己的列名，第一行数据被当成了列名：列名里有带小数的数，并且第一格是日期、几个数没有顺序、或大半带四位以上小数。
+    写出来的剂量 / 年份（`0 | 0.1 | 1 | 10`、`2019 | 2020`）有顺序、位数少，不算。"""
+    nums = [(c.strip(), v) for c in columns if (v := adf.parse_cell(c)[1]) is not None]
+    if all(c.isdigit() for c, _v in nums):
+        return False
+    vals = [v for _c, v in nums]
+    long = sum(1 for c, _v in nums if re.search(r"\.\d{4}", c))
+    return (
+        re.match(r"\d{4}-\d{2}-\d{2}", columns[0].strip()) is not None
+        or vals not in (sorted(vals), sorted(vals, reverse=True))
+        or long * 2 > len(columns)
+    )
+
+
+def _side_tables(path: Path, sheet: str) -> list[dict]:
+    """整张读得成、其实并排放着几张表（ADR 0247 修订 2026-12-24）：空列隔开的每一段都以**同名、排好序的数值列**开头（各有各的 `Time (h)`），后面还有别的列。
+
+    `mean | sd |（空）| mean | sd` 这类一张表里的几组不算：开头那列没有顺序，或名字本身是统计量。每一段都要单独读得成，否则 = 空（照旧读整张）。"""
+    with _open(path) as book:
+        one = _OneRead(book)
+        try:
+            s = adf._summarize_book(one, sheet, parse=adf.parse_cell)
+        except adf.DataSourceError:
+            return []
+        if not s.header_layers or not s.header_layers[2] or s.region is not None:
+            return []
+        depth, _names, drop = s.header_layers
+        table = [
+            (n, r)
+            for n, r in zip(book.row_numbers, one.read(sheet, percent_cell=adf.NumberCell))
+            if n >= s.header_line and any(c.strip() for c in r)
+        ]
+        width = max(len(r) for _n, r in table)
+        segs: list[list[int]] = [[]]
+        for j in range(width):
+            if j not in drop:
+                segs[-1].append(j)
+            elif segs[-1]:
+                segs.append([])
+
+        def cell(r, j):
+            return r[j].strip() if j < len(r) else ""
+
+        # 下面没有数据的列（图号单独占一列：`Fig.4d`）不算哪张表的列
+        segs = [[j for j in g if any(cell(r, j) for _n, r in table[depth:])] for g in segs]
+        segs = [g for g in segs if g]
+        if len(segs) < 2 or any(len(g) < 2 for g in segs):
+            return []
+
+        leaf = {cell(table[depth - 1][1], g[0]).casefold() for g in segs}
+        if (
+            len(leaf) != 1
+            or not (name := leaf.pop())
+            or adf._stat_name(name)
+            or name in adf._MEAN_WORDS
+        ):
+            return []
+        out = []
+        for g in segs:
+            axis = [adf.parse_cell(v)[1] for _n, r in table[depth:] if (v := cell(r, g[0]))]
+            if len(axis) < SIDE_MIN_ROWS or None in axis or len(set(axis)) < SIDE_MIN_ROWS:
+                return []
+            if axis not in (sorted(axis), sorted(axis, reverse=True)):
+                return []
+            last = max(n for n, r in table if any(cell(r, j) for j in g))
+            region = _span(s.header_line, g[0], last, g[-1])
+            got = _reading(path, sheet, None, one, region)
+            if not got["ok"]:
+                return []
+            top = [c for j in g if (c := cell(table[0][1], j))] if depth > 1 else []
+            if (
+                len(top) != 1
+            ):  # 没有自己的标题：横轴之外的几列量的是同一个量，就用它的名字（`Depth (µm)`）
+                top = list(dict.fromkeys(cell(table[depth - 1][1], j) for j in g[1:]))
+            out.append(
+                {
+                    "region": region,
+                    "title": _cell(top[0]) if len(top) == 1 and top[0] else None,
+                    "rows": got["rows"],
+                    "columns": [_cell(c) for c in got["columns"]],
+                    "width": len(got["columns"]) + got.get("more_columns", 0),
+                }
+            )
+        return out
+
+
+def _text_layout(path: Path) -> dict:
+    """文本表的分块与每块的读法，形状同 `table_layout(pick=True)`。列数对不齐的文件整份不读，只列自己对得齐的块。"""
+    with _open(path) as book:
+        one = _OneRead(book)
+        out = {"ok": True, "kind": "text", "sheet": None}
+        out.update(_grid(one.read(), book.row_numbers, (), None, None, path, None))
+        whole = {"ok": False, "code": "data_header_invalid"}
+        out["reading"] = whole if book.ragged() else _reading(path, None, None, one)
+        if not out["reading"]["ok"]:
+            out["blocks"] = [b for b in out["blocks"] if not book.ragged(b["range"])]
+            _block_readings(one, None, path, out["blocks"], None, True)
+    return out
+
+
 def data_blocks(path: str | Path, sheet: str | None = None) -> list[dict]:
     """整张工作表读不成、因为里面放着几块数据时：读得成的那几块 `[{region, title, rows, columns, width}]`，给用户挑（ADR 0247 修订 2026-12-23）。
 
-    `title` 是列名上面单独成行的字（`Figure 6E · 5 min`），没有 = None；`columns` 是列名（最多 `READING_COLUMNS` 个）、`width` 是实际列数。不是工作簿、整张读得成、只有一块数据、读不了 = 空。"""
-    if adf.table_kind(Path(path)) != "xlsx":
-        return []
+    `title` 是列名上面单独成行的字（`Figure 6E · 5 min`），没有 = None；`columns` 是列名（最多 `READING_COLUMNS` 个）、`width` 是实际列数。文本表同样（`adf.TextBook`）。整张读得成、只有一块数据、读不了 = 空。"""
     try:
-        lay = table_layout(path, sheet, pick=True)
+        if adf.table_kind(Path(path)) == "xlsx":
+            lay = table_layout(path, sheet, pick=True)
+        else:
+            lay = _text_layout(Path(path))
     except (LayoutError, adf.DataSourceError, xlsxread.XlsxError):
         return []
-    if not lay.get("ok") or (lay.get("reading") or {}).get("code") != "data_header_invalid":
+    if not lay.get("ok"):
+        return []
+    if lay["reading"]["ok"]:
+        return _side_tables(Path(path), lay["sheet"])
+    if lay["reading"].get("code") != "data_header_invalid":
         return []
     found = [b for b in lay["blocks"] if b["data"]]
     if len(found) < 2:
@@ -364,12 +507,12 @@ def data_blocks(path: str | Path, sheet: str | None = None) -> list[dict]:
     out = []
     for b in found:
         got = b.get("reading")
-        if not got:
+        if not got or _numbers_as_names(got["columns"]):
             continue
         out.append(
             {
                 "region": b["range"],
-                "title": " · ".join(b["labels"]) or None,
+                "title": " · ".join([*b["labels"], *_telling(found, b)]) or None,
                 "rows": got["rows"],
                 "columns": [_cell(c) for c in got["columns"]],
                 "width": len(got["columns"]) + got.get("more_columns", 0),
@@ -381,8 +524,8 @@ def data_blocks(path: str | Path, sheet: str | None = None) -> list[dict]:
 def titled_header(path: str | Path, sheet: str | None, region: str) -> int | None:
     """点名的一块只有一列、第一格是图号时，列名所在的行号（`_titled_column`）；其余 None = 按常规找表头。"""
     try:
-        with xlsxread.XlsxBook(Path(path)) as book:
+        with _open(Path(path)) as book:
             got = _titled_column(_OneRead(book), book.resolve(sheet).name, region)
-    except xlsxread.XlsxError:
+    except (xlsxread.XlsxError, adf.DataSourceError):
         return None
     return got[0] if got else None

@@ -72,6 +72,30 @@ def test_rectangular_pattern_replay_preserves_origin_repeat_and_clip(tmp_path, s
     assert not pdfbackend.compare_svg_preview_pixels(patterned, wrong, 128, tmp_path)
 
 
+def test_curved_outline_clips_the_pattern_like_the_outline_itself(tmp_path):
+    """弧形色带、圆点（贝塞尔段）填图案：铺满外框再用原轮廓裁，不再 422。判据是像素：
+    图案铺成整块实色时，结果必须与同一轮廓直接填那个颜色一致；换个颜色必须比出差别。"""
+    frame = 'width="32pt" height="24pt" viewBox="0 0 32 24"'
+    solid = (
+        '<defs><pattern id="hatch" patternUnits="userSpaceOnUse" width="16" height="12">'
+        '<rect width="16" height="12" fill="#118877"/></pattern></defs>'
+    )
+    for shape in (
+        '<path d="M4 12 C4 2 28 2 28 12 C28 22 4 22 4 12 Z"{paint}/>',
+        '<circle cx="16" cy="12" r="9"{paint}/>',
+    ):
+        patterned = svg(solid + shape.format(paint=' fill="url(#hatch)"'), frame)
+        # 对照：同一轮廓当裁剪框、里面一整块实色（直接填色的抗锯齿与裁剪不同，不能拿来比）
+        explicit = svg(
+            f'<defs><clipPath id="c">{shape.format(paint="")}</clipPath></defs>'
+            '<rect width="32" height="24" fill="#118877" clip-path="url(#c)"/>',
+            frame,
+        )
+        assert pdfbackend.compare_svg_preview_pixels(patterned, explicit, 128, tmp_path)
+        boxed = svg('<rect x="4" y="3" width="24" height="18" fill="#118877"/>', frame)
+        assert not pdfbackend.compare_svg_preview_pixels(patterned, boxed, 128, tmp_path)
+
+
 def test_pattern_replay_rejects_unbounded_tile_expansion():
     tiny_tiles = svg(
         '<defs><pattern id="hatch" patternUnits="userSpaceOnUse" width=".001" '

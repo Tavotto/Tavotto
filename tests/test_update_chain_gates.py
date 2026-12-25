@@ -795,10 +795,11 @@ def test_mac_updater_names_in_the_workflow_come_from_the_brand_constant():
 
     上面那组行为用例在「字面量恰好等于当前品牌名」时照样绿——写死与引用在今天
     不可区分，要到改名那天才分叉。所以这里直接看源：产出更新包的那一行与 case
-    里两条更新包模式都得引用 APP_NAME，且 APP_NAME 由读 brand 的那一步写入。
+    里两条更新包模式都得引用 APP_NAME，且 APP_NAME 由读 brand 的那一步写入（按通道取，正式版就是 PRODUCT_NAME）。
     """
     src = (WORKFLOWS / "desktop-tauri.yml").read_text(encoding="utf-8")
-    assert "from tavotto.engine import brand; print(brand.PRODUCT_NAME)" in src
+    assert "from tavotto.engine import brand; print(brand.display_name(sys.argv[1]))" in src
+    assert brand.display_name(brand.CHANNEL_STABLE) == brand.PRODUCT_NAME
     assert 'echo "APP_NAME=$APP_NAME" >> "$GITHUB_ENV"' in src
     assert re.search(r'(?m)^\s*PKG="out/\$\{APP_NAME\}\$\{MAC_SUFFIX\}\.app\.tar\.gz"$', src), (
         "产出更新包的那一行没有经 APP_NAME 取名"

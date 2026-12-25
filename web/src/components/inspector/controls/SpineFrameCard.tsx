@@ -126,7 +126,8 @@ export function SpineFrameCard({
         <FrameRow
           side="all"
           labelWidth={labelWidth}
-          label={frameLabel}
+          // 上面的组头已经写着「边框」，这一行说的是四边一起改
+          label={translate('element.spineAllSides', { ns: 'inspector' })}
           modified={linkedModified}
           color={
             colorField && (

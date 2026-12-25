@@ -1364,6 +1364,9 @@ def api_version():
         {
             "build": build,
             "version": engine_updater.current_version(),
+            # 产品通道与应用名（ADR 0234）：关于页的版本兜底走这里
+            "channel": engine_brand.CHANNEL,
+            "app_name": engine_brand.display_name(),
             "features": [DESKTOP_REMOTE_WINDOW_FEATURE, *engine_capabilities.features()],
         }
     )
@@ -21104,6 +21107,8 @@ def _vector_edit_thread(
                 stopped=lambda: bool(task.cancelled),
             )
             drawing = proposal.get("drawing")  # 从零画的整张图：模型写的 SVG
+            revision = proposal.get("revision")  # 改一张已经画好的图：逐处替换
+            versions = [proposal]
             ref_seen = bool(
                 ref and sent1
             )  # 参考图真的发给了模型（订阅登录 / 不收图的型号 / 被拒后无图重发都不算）
@@ -21145,6 +21150,20 @@ def _vector_edit_thread(
                         images_sent=sent,
                     )
 
+                def look_again(_text, images, sent):
+                    versions.append(
+                        engine_changeplan.look_again(
+                            proposal,
+                            instruction,
+                            canvas,
+                            selection,
+                            locale,
+                            images=images,
+                            images_sent=sent,
+                        )
+                    )
+                    return versions[-1]
+
                 # 画-看-改：核对没过 / 没能确认 / 含新增时，把改后画布的截图发给用户连的模型再修正一轮（最多 1 轮，失败用第一版）
                 task.phase = "model"  # 前端只认 measure / model / plan：看图修正那轮仍是「问模型」
                 looked = engine_drawingreview.run(
@@ -21153,7 +21172,9 @@ def _vector_edit_thread(
                     ops=ops,
                     unhandled=unhandled,
                     first_plan=result,
-                    ask=revise_whole
+                    ask=look_again
+                    if revision
+                    else revise_whole
                     if drawing
                     else lambda text, images, sent: engine_changeplan.ask_vector_edits(
                         instruction,
@@ -21196,6 +21217,12 @@ def _vector_edit_thread(
             result = {**result, "ops": ops, "unhandled": unhandled, "unmeasured": unmeasured}
             if drawing and (links := engine_changeplan.drawing_links(ops, canvas.get("page"))):
                 result["links"] = links  # 图中的关系，卡片上「查看关系」逐条核对
+            if revision and ops:
+                last = next((v for v in reversed(versions) if v["ops"] == ops), proposal)
+                if links := engine_changeplan.revision_links(
+                    ops, last["revision"]["links"], canvas
+                ):
+                    result["links"] = links  # 这次新画、改了去向的箭头
             if review is not None:
                 result["review"] = review
             if screenshots_sent:
@@ -27342,6 +27369,8 @@ def _updater_disabled_in_desktop():
         return jsonify(
             {
                 "desktop": True,
+                "channel": engine_brand.CHANNEL,
+                "app_name": engine_brand.display_name(),
                 "auto_check": False,
                 # 唯一桌面还认的更新偏好：查到新版是否后台下载（壳侧下载，见 update-channel.md）
                 "auto_download": engine_updater.settings()["auto_download"],
@@ -27360,7 +27389,13 @@ def api_update_check():
     if resp := _updater_disabled_in_desktop():
         return resp
     force = request.args.get("force") in ("1", "true", "yes")
-    return jsonify(engine_updater.check(force=force))
+    return jsonify(
+        {
+            **engine_updater.check(force=force),
+            "channel": engine_brand.CHANNEL,
+            "app_name": engine_brand.display_name(),
+        }
+    )
 
 
 @app.patch("/api/update/settings")
@@ -28716,9 +28751,13 @@ def api_ai_data_files():
                 tables_read += 1
                 table_bytes += size
                 try:
-                    row["table"] = engine_ai_data_figure.read_text_table(
-                        abs_of(rel), keep_rows=False
-                    ).to_dict()
+                    info = engine_ai_data_figure.read_text_table(abs_of(rel), keep_rows=False)
+                    row["table"] = info.to_dict()
+                    # 整份读不成是因为放着几块数据：说有几块（与工作表同一口径，点开后挑一块）
+                    if info.summary is None and (
+                        n := len(engine_ai_data_overview.text_blocks(abs_of(rel), info))
+                    ):
+                        row["table"]["blocks"] = n
                 except Exception:  # noqa: BLE001 —— 单个文件的任何意外只是这一个读不了，不拖垮列表
                     row["table"] = {"status": "unreadable", "code": "data_unreadable"}
                 if (
@@ -30152,7 +30191,7 @@ def serve_document(path: Path, *, autosave: bool = False, source_storage: Path |
       `code` 的 400 才说得清是哪个文件、坏在哪里。解析结果丢弃——这里只要
       判据，交出去的仍然是磁盘上那一份字节。
     """
-    data = path.read_bytes()
+    data = engine_atomicio.read_bytes_during_replace(path)
     document = engine_documents.loads_document(data)
     if autosave:
         source_storage = _autosave_source_store(path, engine_atomicio.revision_of(data))

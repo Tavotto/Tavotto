@@ -15,10 +15,11 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { MATPLOTLIB_SVG } from '@/lib/__fixtures__/matplotlibSvg'
-import type { EditableField, EngineRenderOptions, Manifest, ManifestElement } from '@/lib/api'
+import type { EditableField, EngineRenderOptions, Manifest, ManifestElement, ProfileRecord } from '@/lib/api'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { useDocumentStore } from '@/store/documentStore'
 import { renderKeyOf, useRenderStore } from '@/store/renderStore'
+import { useProfileStore } from '@/store/profileStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
 import { useInspectorPrefs } from '@/store/inspectorPrefs'
@@ -273,7 +274,7 @@ describe('色阶共用关系（审计 T22 / T23）', () => {
     const cb = { ...colorbarEl({ mappable }), owner_status: 'undeclared' as const }
     await mount(cb.gid, { manifest: manifestOf(cb) })
     const note = host.querySelector('[data-colorbar-ownership]')
-    expect(note?.textContent).toContain('归属未确定')
+    expect(note?.textContent).toContain('未确定所属子图')
     expect(note?.textContent).toContain('fig.colorbar(mappable, cax=cax, ax=ax)')
     expect(note?.textContent).toContain('fig.colorbar(mappable, cax=cax, ax=[b, c])')
     expect(Boolean(host.querySelector('[data-color-scale-link]'))).toBe(mappable)
@@ -872,5 +873,72 @@ describe('色阶组整组换色：回到脚本原样也整组清（#1159 评审�
     await click(resets[0])
     expect(overrideOf('axes_0.images_0', 'cmap')).toBeUndefined()
     expect(overrideOf('axes_1.colorbar', 'cmap')).toBeUndefined()
+  })
+})
+
+describe('目录里的数值配色与自建配色（ADR 0210 修订 2026-12-24）', () => {
+  const accepting = (over: Partial<EditableField> = {}): ManifestElement =>
+    ({
+      ...imageEl,
+      editable: imageEl.editable.map((x) => (x.prop === 'cmap' ? { ...x, accepts_definition: true, ...over } : x)),
+    }) as ManifestElement
+  const LAB = { name: '实验室', stops: ['#112233', '#aabbcc'], discrete: false }
+  const record = { id: 'p1', kind: 'palette', revision: 1, display_name: '实验室', data: { use: 'colormap', colors: LAB.stops, discrete: false } }
+  const entry = (name: string) => cmapEntries().find((e) => e.textContent?.trim() === name)!
+  const action = (id: string) => document.querySelector<HTMLElement>(`[data-palette-action="${id}"]`)
+
+  beforeEach(() => useProfileStore.setState({ loaded: true, palettes: [record as unknown as ProfileRecord], palettesReady: true }))
+  afterEach(() => useProfileStore.setState({ loaded: false, palettes: [], palettesReady: false }))
+
+  it('引擎没说收定义：一组都不多，也没有底部动作', async () => {
+    await mount('axes_0.images_0')
+    await click(cmapTrigger())
+    expect(document.querySelector('[data-cmap-group]')).toBeNull()
+    expect(action('new')).toBeNull()
+    expect(cmapEntries().map((e) => e.textContent?.trim())).toEqual(CMAPS)
+  })
+
+  it('选目录里的一张：写进去的是自带色标的定义', async () => {
+    await mount('axes_0.images_0', { manifest: withElements(accepting(), colorbarEl()) })
+    await click(cmapTrigger())
+    await click(entry('vik'))
+    const v = overrideOf('axes_0.images_0', 'cmap') as { name: string; stops: string[]; discrete: boolean }
+    expect(v).toMatchObject({ name: 'vik', discrete: false })
+    expect(v.stops.length).toBeGreaterThan(8)
+    // 渲染还没回来：触发按钮已经叫得出名字、画得出渐变，不是 [object Object]
+    expect(cmapTrigger().textContent).toContain('vik')
+    expect(cmapTrigger().querySelector('[data-cmap-gradient]')).not.toBeNull()
+    await click(cmapTrigger())
+    expect(entry('vik').getAttribute('aria-checked')).toBe('true')
+    expect(cmapEntries().filter((e) => e.getAttribute('aria-checked') === 'true')).toHaveLength(1)
+  })
+
+  it('自建的列在最前；反转把色标倒过来，再反转回到原来那张', async () => {
+    await mount('axes_0.images_0', { manifest: withElements(accepting(), colorbarEl()) })
+    await click(cmapTrigger())
+    await click(entry('实验室'))
+    expect(overrideOf('axes_0.images_0', 'cmap')).toEqual(LAB)
+    await click(cmapTrigger())
+    await click(action('reverse')!)
+    expect(overrideOf('axes_0.images_0', 'cmap')).toEqual({ ...LAB, name: '实验室_r', stops: ['#aabbcc', '#112233'] })
+    await click(action('reverse')!)
+    expect(overrideOf('axes_0.images_0', 'cmap')).toEqual(LAB)
+  })
+
+  it('内置名字反转写 matplotlib 的 `_r`；脚本自定义的色图不给反转', async () => {
+    await mount('axes_0.images_0', { manifest: withElements(accepting(), colorbarEl()) })
+    await click(cmapTrigger())
+    await click(action('reverse')!)
+    expect(overrideOf('axes_0.images_0', 'cmap')).toBe('viridis_r')
+    expect(cmapTrigger().querySelector('[data-cmap-gradient]')).not.toBeNull()
+  })
+
+  it('脚本自定义的色图没有可写的反转', async () => {
+    await mount('axes_0.images_0', {
+      manifest: withElements(accepting({ value: 'from_list', cmap_current: CUSTOM_FACTS }), colorbarEl()),
+    })
+    await click(cmapTrigger())
+    expect(action('reverse')).toBeNull()
+    expect(cmapEntries()[0].getAttribute('data-cmap-entry')).toBe('keep')
   })
 })

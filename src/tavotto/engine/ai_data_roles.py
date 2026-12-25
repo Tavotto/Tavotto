@@ -409,6 +409,8 @@ class Understanding:
     #: 数据排布（ADR 0178 修订 2026-12-13，维护者裁决自动套用）：模型判的 `layout` **且**形状判据 `wide_options` 也认（两边都同意）才有；
     #: 有它时建议里只带 `answers.wide`（排布本身就定了横轴 / 纵轴 / 分组，不再另带列选择）
     wide: str | None = None
+    #: 首选是列名写明角色的图（`recipe.named_figure`）：排布也不套用
+    named: bool = False
 
     def to_payload(self, table: str) -> dict:
         """给前端的「建议」：`answers`（可原样并进下一次 propose 的 `answers`）、`header_rows`、列角色标注、丢弃数。"""
@@ -488,7 +490,8 @@ def derive(
         out.dropped + judgement.header_dropped,
         out.x_measure,
         (judgement.shape.get("script") or {}).get("reason"),
-        _wide_of(values, judgement.shape, out),
+        None if out.named else _wide_of(values, judgement.shape, out),
+        out.named,
     )
 
 
@@ -714,6 +717,9 @@ def _multi_y_without_x(
         trial["x"] = valid.get("x", "unsure")
     res = recipe_mod.resolve_roles(entry, hint, trial)
     if isinstance(res, recipe_mod.Roles) and res.stack:
+        s = entry.summary
+        if s is not None and all(recipe_mod.paired_error(s, c) for c in valid["y"]):
+            return True  # 每列都是配着误差列的均值，不是可以摊开当分组的原始值：摊开会丢掉误差线
         return _stack_contradicts(roles or {}, valid["y"])
     return not (isinstance(res, recipe_mod.Roles) and res.x_ord is not None)
 
@@ -732,17 +738,49 @@ def _rule_default(entry: adf.TableEntry, hint: str | None, loop: dict):
 
 
 def _drops_own_measures(
-    entry: adf.TableEntry, hint: str | None, loop: dict, roles: dict[str, str], y: list
+    entry: adf.TableEntry,
+    hint: str | None,
+    loop: dict,
+    roles: dict[str, str],
+    y: list,
+    values: adf.DataSummary | None = None,
 ) -> bool:
     """模型点的多列纵轴比规则默认的少，而少掉的那几列模型自己也判成测量值、话里也没点名（真机评测 LC-14：loss + acc 四列只点了两列 loss，
     acc 被丢掉，2026-12-15）——自相矛盾，不采纳这个子集、按规则默认。少掉的列被判成别的角色（误差 / 编号……）= 有理由，照旧采纳。"""
     if adf._mentioned(hint or "", entry.summary.columns):
         return False
-    res = _rule_default(entry, hint, loop)
-    if not isinstance(res, recipe_mod.Roles) or res.stack:
+    panels = recipe_mod.panels_default(values, hint, loop)
+    if panels is not None and not any(panels[2]):
+        drawn = panels[
+            1
+        ]  # 同一个量的几条曲线，规则一条不少地画；提示词只让模型点 3 列，少掉的不是它的判断
+    else:
+        res = _rule_default(entry, hint, loop)
+        if not isinstance(res, recipe_mod.Roles) or res.stack:
+            return False
+        drawn = res.ys
+    gone = set(drawn) - set(y)
+    return bool(gone) and set(y) < set(drawn) and all(roles.get(c) == "measure" for c in gone)
+
+
+def _compares_groups(
+    entry: adf.TableEntry, hint: str | None, loop: dict, valid: dict, roles: dict[str, str]
+) -> bool:
+    """模型把整张图说全了：没有横轴、按一个分组列比较一个测量列；而规则自己另找了一列当横轴，那一列模型判的不是时间 / 有序量。
+    三样要一起采纳：只取其中一两样，规则会拿剩下的数值列当横轴，画成散点或折线（ADR 0178 修订 2026-12-25）。用户已定了任何一样、或话里点了列名 = 不碰。"""
+    if any(k in loop for k in ("x", "y", "group")) or valid.get("x") != "none":
         return False
-    gone = set(res.ys) - set(y)
-    return bool(gone) and set(y) < set(res.ys) and all(roles.get(c) == "measure" for c in gone)
+    if adf._mentioned(hint or "", entry.summary.columns):
+        return False  # 话里点了列名：听用户的，照旧逐项判断
+    y, group = valid.get("y"), valid.get("group")
+    if not isinstance(y, str) or roles.get(y) != "measure":
+        return False
+    if not isinstance(group, str) or group == "none" or roles.get(group) != "group":
+        return False
+    res = _rule_default(entry, hint, loop)
+    if not isinstance(res, recipe_mod.Roles) or res.x_ord is None:
+        return False
+    return roles.get(res.x_ord) not in ("time", "ordered_x")
 
 
 def _objective_layout(
@@ -825,6 +863,8 @@ def suggest(
                 dropped += 1
             continue
         valid[key] = v
+    if valid.get("x") == "none" and "y" not in valid and valid.get("group", "none") == "none":
+        valid.pop("x")  # 一列都没选，只说「没有横轴」：照做只剩一张直方图，按规则默认
     loop: dict = dict(fixed or {})  # 喂给规则的（含占位的 unsure）
     emit: dict = {}
     y_pick = valid.get("y") if isinstance(valid.get("y"), list) else None
@@ -836,7 +876,7 @@ def suggest(
         if isinstance(valid.get("y"), list):
             valid.pop("y")
     if isinstance(valid.get("y"), list) and _drops_own_measures(
-        entry, hint, loop, roles, valid["y"]
+        entry, hint, loop, roles, valid["y"], values
     ):
         valid.pop("y")
     # 「把列当分组」：模型把几列都判成测量值、且说没有有序横轴（或没提横轴而这几列之外没有横轴候选）——规则即使已落定了别的默认（如宽表第一列当横轴）也采纳；
@@ -855,6 +895,9 @@ def suggest(
             loop["y"] = emit["y"] = y_stack
             if valid.get("x") == "none":
                 loop["x"] = emit["x"] = "none"
+    if _compares_groups(entry, hint, loop, valid, roles):
+        for key in ("x", "y", "group"):
+            loop[key] = emit[key] = valid[key]
     for _round in range(len(_QUESTION_KEY) + 3):
         res = recipe_mod.resolve_roles(entry, hint, loop)
         if isinstance(res, str):
@@ -978,6 +1021,10 @@ def interpret(
         entry, hint, roles, shape.get("picks", {}), fixed, continuous_columns(values), values
     )
     dropped += d2
+    # 列名已经写明每一列派什么用场的图（桑基、网络、森林图……）：模型逐列的笼统判断不把它换成普通图
+    named = recipe_mod.named_figure(entry, values, hint, fixed or {})
+    if named:
+        picks = {}
     if getattr(entry, "merge", None) is None and (
         recipe_mod.replicate_default(values, hint, fixed or {}) is not None
         or recipe_mod.row_groups_default(values, hint, fixed or {}) is not None
@@ -1001,7 +1048,13 @@ def interpret(
         cells[rule.column] = rule
     ordered = tuple((c, roles[c]) for c in s.columns if c in roles)
     return Understanding(
-        ordered, picks, cells, None, dropped, _x_measure(entry, hint, roles, picks, fixed)
+        ordered,
+        picks,
+        cells,
+        None,
+        dropped,
+        None if named else _x_measure(entry, hint, roles, picks, fixed),
+        named=named,
     )
 
 
@@ -1545,7 +1598,11 @@ def _judge(
 
     header_row: int | None = None
     dropped = 0
-    if data_path is not None and adf.table_kind(data_path) in ("text", "csv", "tsv"):
+    if (
+        data_path is not None
+        and values.region is None  # 只读其中一块：整份文件的表头行对它没有意义
+        and adf.table_kind(data_path) in ("text", "csv", "tsv")
+    ):
         tt = adf.read_text_table(data_path)
         preview = make_preview(tt)
         if preview is not None and total - (time.monotonic() - t0) > 3:

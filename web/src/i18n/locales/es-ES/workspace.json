@@ -23,6 +23,7 @@
     "editabilityPending": "Sin vincular",
     "emptyHint": "Coloque archivos PDF o PNG en la carpeta del proyecto y aparecerán aquí.",
     "emptyTitle": "Este proyecto aún no tiene figuras",
+    "emptyNotRun": "Figuras aún sin generar",
     "emptyAllTitle": "Este proyecto aún no tiene figuras ni scripts",
     "filterActiveAria_one": "Filtrar ({{count}} filtro activo)",
     "filterActiveAria_many": "Filtrar ({{count}} filtros activos)",
@@ -83,7 +84,7 @@
     "zoomAlt": "Vista ampliada de {{name}}"
   },
   "autosave": {
-    "diskFailed": "No se pudo guardar en el disco.",
+    "diskFailed": "No se pudo guardar en el disco. Los cambios se conservan por ahora.",
     "docConflict": "Esta composición está abierta en otra ventana. Si se edita en ambas, una sobrescribirá a la otra.",
     "staleOtherWindow": "Otra ventana guardó una versión más reciente."
   },
@@ -333,7 +334,7 @@
     "lock": "Bloquear (los clics en el lienzo lo omiten)",
     "lockedState": "Bloqueado",
     "needRender": "Es necesario renderizar “{{name}}” una vez para obtener su lista de elementos.",
-    "needRenderBusy": "Es necesario renderizar “{{name}}” una vez para obtener su lista de elementos. {{progress}}",
+    "afterRender": "Los elementos aparecerán aquí cuando la figura se renderice.",
     "noMatch": "Ningún elemento coincide",
     "readonly": "Solo lectura",
     "rowActions": "Acciones de {{label}}",
@@ -349,10 +350,10 @@
     "count_many": "{{count}} elementos",
     "count_other": "{{count}} elementos",
     "deleteCopy": "Eliminar copia",
-    "noPanelTitle": "Seleccione una figura editable para ver sus elementos",
+    "noPanelTitle": "Ninguna figura editable seleccionada",
     "noEditableTitle": "Aún no hay ninguna figura editable en el lienzo",
     "noEditableHint": "Solo las figuras generadas por script permiten editar sus objetos",
-    "locateEditable": "Seleccionar una figura editable"
+    "locateEditable": "Seleccionar una"
   },
   "fastEdit": {
     "added": "Se añadió {{name}} al lienzo",
@@ -878,7 +879,7 @@
     "projectFailed": "No se pudo guardar {{file}} en el proyecto: {{reason}}",
     "projectBindingUnavailable": "No se confirmó el vínculo con el archivo del proyecto, por lo que esta vez no se escribió ningún archivo con nombre. Los cambios se conservan en este equipo; vuelva a intentarlo o vuelva a abrir la composición.",
     "projectBindingSuperseded": "Se escribió {{file}}, pero no se confirmó el destino del próximo guardado. Se conservará cualquier destino elegido después. Vuelva a abrir esta composición antes de guardar de nuevo.",
-    "projectSkipped": "No se escribió {{file}} en el proyecto porque se cambió de composición o de proyecto después de elegir Guardar. Vuelva a esa composición y guárdela de nuevo.",
+    "projectSkipped": "{{file}} no se guardó. Vuelva a esa composición y guárdela de nuevo.",
     "reloadFailed": "No se pudo leer la versión del disco",
     "skippedSwitched": "Se cambió de composición o de proyecto después de elegir Guardar, por lo que no se escribió nada en el proyecto. Vuelva a esa composición y guárdela de nuevo."
   },
@@ -1917,7 +1918,6 @@
     },
     "progress": "En curso",
     "convert": {
-      "taskTitle": "Versión editable",
       "round": "Ronda {{n}}",
       "steps": {
         "read": "Leer el script original",
@@ -2271,7 +2271,7 @@
     "selectAll": "Seleccionar todo",
     "rulers": "Reglas",
     "grid": "Cuadrícula",
-    "safeArea": "Área segura"
+    "safeArea": "Margen de seguridad"
   },
   "restore": {
     "autoAdopted": "Se abrió la composición “{{name}}”, encontrada en este equipo",

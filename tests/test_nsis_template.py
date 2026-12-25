@@ -626,7 +626,10 @@ def test_generated_script_has_the_same_pages():
             )
 
     # 精简没有把要装的东西弄丢：sidecar / workerd / 内置 runtime 都在
-    assert '!define MAINBINARYNAME "Tavotto"' in code
+    # 主程序名跟着应用标识走：测试版叫别的名字，装它时才不会按进程名关掉正式版（ADR 0234）
+    (ident,) = re.findall(r'^!define BUNDLEID "([^"]*)"', code, re.M)
+    names = {brand.desktop_bundle_id(c): brand.display_name(c) for c in ("stable", "beta")}
+    assert f'!define MAINBINARYNAME "{names[ident]}"' in code
     assert re.search(r'^\s*File /a "/oname=', code, re.M), "中间脚本里没有任何 binaries/resources"
 
 
@@ -637,7 +640,7 @@ def test_generated_script_has_the_same_pages():
 # 修法是安装包里另带一个 console 版 tavotto-cli，并在装完时由它写一份
 # 安装清单。下面几条盯的是「安装器有没有真的把这一步做掉」。
 
-from tavotto.engine import locate  # noqa: E402
+from tavotto.engine import brand, locate  # noqa: E402
 
 SECTION_INSTALL = TEXT.split("Section Install\n")[1].split("SectionEnd")[0]
 SECTION_UNINSTALL = TEXT.split("Section Uninstall\n")[1].split("SectionEnd")[0]
@@ -882,12 +885,12 @@ def test_nightly_packaging_does_not_need_a_signing_key():
 def test_uninstall_writes_reinstall_marker_only_when_not_updating():
     """卸载记号（ADR 0136 修订 2026-10-21）：非 /UPDATE 的卸载才写，更新不写。
 
-    记号文件名、目录与后端 `engine/reinstall_marker` / `config_dir()`（Windows：%APPDATA%\\Tavotto）
-    同源；写在 `$UpdateMode <> 1` 守卫里，否则应用内更新也会让用户被当成新手。
+    记号文件名、目录与后端 `engine/reinstall_marker` / `config_dir()`（Windows：%APPDATA%\\<应用名>，
+    正式版与测试版各写各的，ADR 0234）同源；写在 `$UpdateMode <> 1` 守卫里，否则应用内更新也会让用户被当成新手。
     """
     from tavotto.engine import reinstall_marker
 
-    target = f'"$APPDATA\\Tavotto\\{reinstall_marker.MARKER_NAME}"'
+    target = f'"$APPDATA\\${{PRODUCTNAME}}\\{reinstall_marker.MARKER_NAME}"'
     assert target in SECTION_UNINSTALL
     assert reinstall_marker.MARKER_NAME not in SECTION_INSTALL
     write = SECTION_UNINSTALL.index(target)

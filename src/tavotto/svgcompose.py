@@ -745,6 +745,46 @@ def _group_native_members(fragment, by_id, roles):
         by_id[gid] = group
 
 
+def _restack(slots, moved, native_sequence):
+    """Move each restacked role just far enough to match the native order.
+
+    Everything else keeps its source slot. False when some pair involving a
+    restacked role cannot be honoured, so the caller refuses the edit.
+    """
+    rank = {role: index for index, role in enumerate(native_sequence)}
+
+    if any(role not in slots for role in moved):
+        return False
+    # Unmoved roles constrain; restacked ones join as they are placed, lowest
+    # native rank first, so a role still waiting to move cannot block another.
+    placed = {role for role in slots if role in rank and role not in moved}
+    for role in sorted(set(moved), key=rank.__getitem__):
+        parent, node = slots[role]
+        siblings = [child for child in parent if child is not node]
+        low, high = -1, len(siblings)
+        for other, (other_parent, other_node) in slots.items():
+            if other == role or other not in rank:
+                continue
+            if other_parent is not parent:
+                return False
+            if other not in placed:
+                continue
+            index = siblings.index(other_node)
+            if rank[other] < rank[role]:
+                low = max(low, index)
+            else:
+                high = min(high, index)
+        if low >= high:
+            return False
+        placed.add(role)
+        if low < list(parent).index(node) <= high:
+            continue
+        # Just under the first role that belongs above, else over the last below.
+        parent.remove(node)
+        parent.insert(high if high < len(parent) else low + 1, node)
+    return True
+
+
 def _native_series_sequence(fragment, roles, extra_roles=()):
     """Separately placed roles in native draw order, retaining interleave.
 
@@ -1173,12 +1213,21 @@ def compose_native_scene(
     )
     if native_interleaved and not shared:
         limitations.append("native_member_slots_underdetermined")
-    if not shared and scaffold.get("paint_order_overrides"):
-        # The native setter was applied, but source slots may constrain a
-        # different final order. Never claim the edit worked by ignoring that
-        # real conflict between two explicit placement authorities.
-        if native_interleaved or source_sequence != native_sequence:
-            limitations.append("native_zorder_source_slots_conflict")
+    # Roles the user restacked. A separately placed role can move among the
+    # source slots; axes furniture travels with its axes and cannot.
+    moved, furniture_moved = [], False
+    for gid in () if shared else scaffold.get("paint_order_overrides") or ():
+        role = next((r for r, info in roles.items() if gid in info["gids"]), None)
+        if role in native_roles:
+            moved.append(role)
+        elif not (role or "").startswith(("series:", "legend:", "text:", "table:")):
+            furniture_moved = True
+        # A separately placed role that paints nothing has no order to honour.
+    if (moved or furniture_moved) and (
+        native_interleaved or (furniture_moved and source_sequence != native_sequence)
+    ):
+        limitations.append("native_zorder_source_slots_conflict")
+        moved = []
     if shared:
         transform = placements[0]["fragment_to_parent"]
         # Traverse in native paint order and take each owned subtree once.
@@ -1190,6 +1239,7 @@ def compose_native_scene(
         common_parent[span] = [payload(roots, transform)]
     else:
         inserted_roles = set()
+        slots = {}
 
         def role_nodes(role):
             values = set(roles.get(role, {}).get("svg_ids", []))
@@ -1247,10 +1297,11 @@ def compose_native_scene(
                 if axes is not None:
                     nodes.append(axes)
                 inserted_roles.add(role)
-            replacements[target] = (
-                payload(nodes, placement["fragment_to_parent"]) if nodes else None
-            )
+            wrapper = payload(nodes, placement["fragment_to_parent"]) if nodes else None
+            replacements[target] = wrapper
             parent = parents[target]
+            if wrapper is not None:
+                slots[role] = parent, wrapper
             if parent not in seen_parents:
                 seen_parents.add(parent)
                 affected_parents.append(parent)
@@ -1264,6 +1315,8 @@ def compose_native_scene(
                 else:
                     new_children.append(child)
             parent[:] = new_children
+        if moved and not _restack(slots, moved, native_sequence):
+            limitations.append("native_zorder_source_slots_conflict")
 
     # The final DOM is the sole authority for actual preview target membership
     # and cross-placement paint facts. No browser geometry is remeasured.

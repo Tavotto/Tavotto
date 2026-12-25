@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 import pytest
 
 from tavotto.engine import chartmodel, chartprofile, preflight, svgchart
-from tavotto.svgcompose import compose_native_scene
+from tavotto.svgcompose import _restack, compose_native_scene
 from test_chart_native import chromium as chromium, element, native, setup_chart
 
 NS = "{http://www.w3.org/2000/svg}"
@@ -341,15 +341,28 @@ def test_native_order_only_rearranges_empty_adjacent_slots_on_one_axis():
     ]
 
 
-def test_applied_zorder_conflicting_with_source_slots_is_explicitly_unqualified():
-    source, model, binding, frame = setup_chart()
+@pytest.mark.parametrize("kind", [None, "interleaved"])
+def test_restacked_series_moves_among_the_source_slots(kind):
+    """同一个父节点里换序：只挪用户改过的那条，停在刚好满足顺序的位置，别的节点不动。"""
+    source, model, binding, frame = case(kind) if kind else setup_chart()
     scaffold = native(model, frame, [{"gid": "axes_0.lines_0", "prop": "zorder", "value": 5}])
     assert scaffold["unrestored"] == 0 and not scaffold["warnings"]
     assert scaffold["paint_order_overrides"] == ["axes_0.lines_0"]
     result = compose_native_scene(source, binding, scaffold, model)
+    assert result["composition"]["composed"] is True
+    assert result["composition"]["native_series_draw_order"] == ["series:s2", "series:s1"]
+    root, _ = assert_targets(result)
+    order = {node.get("id"): i for i, node in enumerate(root.iter())}
+    assert order["axes_0.lines_1"] < order["axes_0.lines_0"]
+
+
+def test_restacking_across_source_groups_is_explicitly_unqualified():
+    """两条曲线分在源图的两个组里（各自的裁剪与透明度）：挪不过去，照旧拒绝而不是假装生效。"""
+    source, model, binding, frame = case("split")
+    scaffold = native(model, frame, [{"gid": "axes_0.lines_0", "prop": "zorder", "value": 5}])
+    result = compose_native_scene(source, binding, scaffold, model)
     assert result["composition"]["composed"] is False
     assert result["composition"]["limitations"] == ["native_zorder_source_slots_conflict"]
-    assert result["composition"]["native_series_draw_order"] == ["series:s2", "series:s1"]
     assert_targets(result)
 
 
@@ -363,3 +376,12 @@ def test_auxiliary_colorbar_keeps_its_source_slot_when_native_role_order_differs
     order = [node.get("id") for node in root.iter()]
     assert order.index("axes_1") < order.index("axes_0") < order.index("axes_0.images_0")
     assert any(node.tag == NS + "image" for node in nodes["axes_0.images_0"].iter())
+
+
+@pytest.mark.parametrize("moved", [["a", "b"], ["b", "a"]])
+def test_restacking_several_roles_does_not_depend_on_edit_order(moved):
+    """还没挪到位的改过系列不算约束：源序 a,装饰,b,c 排成 c,a,b，先改谁都一样。"""
+    parent = ET.fromstring('<g><path id="a"/><path id="keep"/><path id="b"/><path id="c"/></g>')
+    slots = {node.get("id"): (parent, node) for node in parent if node.get("id") != "keep"}
+    assert _restack(slots, moved, ["c", "a", "b"])
+    assert [node.get("id") for node in parent] == ["keep", "c", "a", "b"]

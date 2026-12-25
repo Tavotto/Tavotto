@@ -666,6 +666,8 @@
     "blocks": {
       "lead_one": "{{count}} table in this sheet can be plotted. Choose it to start.",
       "lead_other": "{{count}} tables in this sheet can be plotted. Choose one to start.",
+      "leadFile_one": "{{count}} table in this file can be plotted. Choose it to start.",
+      "leadFile_other": "{{count}} tables in this file can be plotted. Choose one to start.",
       "row": "Table"
     },
     "reading": {
@@ -748,6 +750,14 @@
         "title": "One line per subject",
         "why": "Repeated measures of the same subject are joined, so you see how each one changes."
       },
+      "step_line": {
+        "title": "Step line",
+        "why": "Each value holds until the next record, showing how survival falls over time."
+      },
+      "km_curve": {
+        "title": "Survival curves",
+        "why": "Kaplan–Meier survival computed from the record of each subject: 1 is an event, 0 is censored (shown as a tick)."
+      },
       "paired_lines": {
         "title": "Paired lines",
         "why": "Each subject's measurements under the two conditions are joined by a line, showing how each subject changed."
@@ -795,6 +805,66 @@
       "forest": {
         "title": "Forest plot",
         "why": "Each row is one item; the square marks its estimate and the line shows the confidence interval given in your table."
+      },
+      "bubble": {
+        "title": "Bubble chart",
+        "why": "Each dot is one row, and its area is proportional to the third quantity."
+      },
+      "event_raster": {
+        "title": "Event raster",
+        "why": "Each row is one trial and each tick is one event; trials of the same condition sit together."
+      },
+      "beeswarm": {
+        "title": "SHAP beeswarm",
+        "why": "Each dot is one sample placed by its contribution to the prediction; color runs from low to high feature values."
+      },
+      "volcano": {
+        "title": "Volcano plot",
+        "why": "Log fold change against −log10 significance. Colors follow the classes in your table; no cutoff is added."
+      },
+      "offset_lines": {
+        "title": "Offset spectra",
+        "why": "Spectra are shifted apart so they do not overlap. They are not rescaled, and a scale bar is on the right."
+      },
+      "signal_stack": {
+        "title": "Stacked signals",
+        "why": "Each line is one channel, shifted apart but not rescaled, with a scale bar on the right."
+      },
+      "ridgeline": {
+        "title": "Ridgeline plot",
+        "why": "Each curve is the distribution for one condition, shifted apart so shapes and positions are easy to compare."
+      },
+      "radar": {
+        "title": "Radar chart",
+        "why": "Each direction is one metric, and all metrics share the same scale starting at 0."
+      },
+      "sankey": {
+        "title": "Sankey diagram",
+        "why": "The width of each flow is proportional to its amount, moving through the stages from left to right."
+      },
+      "network": {
+        "title": "Circular network",
+        "why": "Lines run from source to target; width shows the weight and color separates positive from negative."
+      },
+      "pie": {
+        "title": "Pie chart",
+        "why": "The parts add up to a whole. With many or similar parts, a dot plot is easier to compare."
+      },
+      "curves_3d": {
+        "title": "3D curves",
+        "why": "Curves are placed front to back by position, so changes along it are easy to see."
+      },
+      "ridges_3d": {
+        "title": "3D ridgeline",
+        "why": "Each curve is the distribution for one condition, placed front to back at its actual position."
+      },
+      "shap_dashboard": {
+        "title": "SHAP dashboard",
+        "why": "Left: the mean absolute contribution of each feature. Right: the contribution of each sample. With feature groups, a ring shows each group’s share."
+      },
+      "tauc": {
+        "title": "Tauc plot",
+        "why": "Photon energy against the Tauc value. The fit line and band gap come from your table and are not calculated here."
       },
       "peak_fit": {
         "title": "Peak fitting",
@@ -1616,6 +1686,7 @@
       "stageScript": "Script changes",
       "scriptMeta": "Script changes · +{{added}} −{{removed}}",
       "scriptBackupNote": "Written only when you apply, backed up first",
+      "untouched": "Not changed",
       "vectorRecomputeFailed": "Couldn’t update. You can try again",
       "vectorHeading_one": "Changes · {{count}} object",
       "vectorHeading_other": "Changes · {{count}} objects",
@@ -1625,47 +1696,47 @@
       "vectorChecks_other": "{{count}} checks didn’t pass, take a look at the comparison before applying"
     },
     "unhandled": {
-      "needs_canvas_annotation": "Needs a mark added on the canvas; left alone this time",
-      "needs_script": "Needs a script change; left alone this time",
-      "unclear": "Not specific enough; left alone this time",
-      "out_of_scope": "Outside what can be changed in the figure; left alone this time",
-      "no_change_needed": "Looks fine as it is; left alone this time",
-      "unknown_element": "Couldn't find the element; left alone this time",
-      "not_editable": "Can't be changed directly; left alone this time",
-      "bad_value": "The suggested change isn't usable; left alone this time",
-      "over_limit": "Too many changes; this one was left alone",
-      "conflict": "Conflicts with another change; left alone this time",
-      "not_applied": "Didn't take effect; left alone this time",
-      "no_effect": "No visible difference; left alone this time",
+      "needs_canvas_annotation": "Needs a mark added on the canvas",
+      "needs_script": "Needs a script change",
+      "unclear": "Not specific enough",
+      "out_of_scope": "Outside what can be changed in the figure",
+      "no_change_needed": "Looks fine as it is",
+      "unknown_element": "Couldn't find the element",
+      "not_editable": "Can't be changed directly",
+      "bad_value": "The suggested change isn't usable",
+      "over_limit": "Too many changes",
+      "conflict": "Conflicts with another change",
+      "not_applied": "Didn't take effect",
+      "no_effect": "No visible difference",
       "not_addressed": "This one wasn't handled",
       "merged_log": "Its range was folded into the log-axis change",
-      "hides_data": "That would hide part of the data, so nothing changed",
-      "size_locked": "The figure size follows the journal column width, so nothing changed",
-      "dense_curve": "This is a continuous curve; a marker on every point would blur it, so nothing changed",
-      "render_warning": "This change would break the figure, so it was left as is",
+      "hides_data": "That would hide part of the data",
+      "size_locked": "The figure size follows the journal column width",
+      "dense_curve": "This is a continuous curve; a marker on every point would blur it",
+      "render_warning": "This change would break the figure",
       "partialSeries": "This change could not be fully applied within the figure, so the script was edited instead.",
-      "unclearAssistant": "The request wasn't specific enough, so nothing changed",
-      "log_limit_declined": "Log axis limit left as it was; this one wasn't changed",
+      "unclearAssistant": "The request wasn't specific enough",
+      "log_limit_declined": "Log axis limit left as it was",
       "vector": {
-        "bad_op": "This one wasn’t written correctly, so nothing changed",
+        "bad_op": "This one wasn’t written correctly",
         "no_reason": "This item cannot be completed at this time; the canvas has not been changed.",
-        "unknown_object": "Couldn’t find that object, so nothing changed",
-        "not_vector": "That isn’t an object that can be edited here, so nothing changed",
-        "bad_field": "This kind of object doesn’t have that setting, so nothing changed",
-        "bad_value": "The value can’t be used, so nothing changed",
-        "out_of_range": "The value is out of range, so nothing changed",
-        "duplicate_target": "The same object was changed twice, so nothing changed",
-        "label_no_room": "A label has no room without covering something else, so nothing changed",
-        "needs_measurement": "This mark has to be anchored to a data point or element, and this figure wasn’t measured, so nothing changed",
-        "needs_confirmation": "This statistical mark isn’t in what you said, so nothing changed",
-        "provenance_data": "This statistical mark needs data to check, and there is none here, so nothing changed",
-        "bad_item": "This mark wasn’t written correctly, so nothing changed",
-        "duplicate_name": "Two marks in the same batch share a name, so nothing changed",
-        "unknown_ref": "The figure or element the mark points to doesn’t exist, so nothing changed",
-        "ambiguous_ref": "The name the mark points to matches more than one object on the canvas, so nothing changed",
-        "anchor_unresolvable": "Could not determine where to place this annotation, so nothing changed",
+        "unknown_object": "Couldn’t find that object",
+        "not_vector": "That isn’t an object that can be edited here",
+        "bad_field": "This kind of object doesn’t have that setting",
+        "bad_value": "The value can’t be used",
+        "out_of_range": "The value is out of range",
+        "duplicate_target": "The same object was changed twice",
+        "label_no_room": "A label has no room without covering something else",
+        "needs_measurement": "This mark has to be anchored to a data point or element, and this figure wasn’t measured",
+        "needs_confirmation": "This statistical mark isn’t in what you said",
+        "provenance_data": "This statistical mark needs data to check, and there is none here",
+        "bad_item": "This mark wasn’t written correctly",
+        "duplicate_name": "Two marks in the same batch share a name",
+        "unknown_ref": "The figure or element the mark points to doesn’t exist",
+        "ambiguous_ref": "The name the mark points to matches more than one object on the canvas",
+        "anchor_unresolvable": "Could not determine where to place this annotation",
         "panel_transformed": "This figure is rotated or flipped, so marks can only go by its outline, and nothing changed",
-        "bad_point": "The position of this mark isn’t valid, so nothing changed",
+        "bad_point": "The position of this mark isn’t valid",
         "not_editable": "This diagram would be difficult to edit once drawn (split apart or inconsistently named), so no changes were made.",
         "kernel_unavailable": "This computer is missing a component, so this kind of change can’t be done here. Nothing was changed",
         "too_many_steps": "At most {{max}} steps per plan; the other {{count}} were left unchanged",

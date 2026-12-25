@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { t as translate } from '@/i18n'
-import { ALT, MOD } from '@/lib/utils'
+import { ALT, cn, MOD } from '@/lib/utils'
 import { keysOf, type KeyId } from '@/lib/keymap'
 import { useUiStore } from '@/store/uiStore'
 import { Dialog } from './ui/Dialog'
@@ -158,8 +158,9 @@ export function ShortcutHelp() {
               {sc('noMatch')}
             </p>
           )}
-          {/* 6 张卡：宽屏三列、窄窗两列 / 一列；卡内一行 = 说明 + 键帽（键帽多到放不下时换到说明下一行） */}
-          <div className="columns-1 gap-3 sm:columns-2 lg:columns-3">
+          {/* 6 张卡：两列、窄窗一列（三列时一半的行键帽掉到第二行，左右对不齐）；卡内一行 = 说明 + 键帽 */}
+          {/* 搜索结果多半只有一两组：不分栏，一行放得下说明与键帽 */}
+          <div className={cn('columns-1 gap-3', !query.trim() && 'sm:columns-2')}>
             {shown.map((g) => (
               <section
                 key={g.id}

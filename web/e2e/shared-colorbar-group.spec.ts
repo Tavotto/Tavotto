@@ -274,7 +274,7 @@ test(
   await page.keyboard.press('ControlOrMeta+s')
   await reopenSavedFigure(page, ack, () => page.reload())
   // 显示保存的图不会运行脚本。用空态入口选中它，明确加载元素，再点组的行。
-  const pickFigure = page.getByRole('button', { name: '选中一张可编辑的图' })
+  const pickFigure = page.locator('[data-element-tree-no-panel]').getByRole('button')
   const tree = page.locator('[role="tree"]')
   if (!(await pickFigure.isVisible()) && !(await tree.isVisible())) {
     await page.locator('[data-rail="elements"]').click()
