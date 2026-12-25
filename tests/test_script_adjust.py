@@ -1399,6 +1399,7 @@ def test_colorbar_edits_combine_like_the_editor(cbar_project, patches, residual)
             {"gid": _STEMS, "prop": "markersize", "value": 10.0},
             {"gid": _DOTS, "prop": "size", "value": 90.0},
         ],
+        [{"gid": _DOTS, "prop": "size", "value": {"scale": 0.25}}],
         [
             {"gid": _DOTS, "prop": "marker", "value": "s"},
             {"gid": _STEMS, "prop": "linestyle", "value": "--"},
@@ -1426,6 +1427,7 @@ def test_colorbar_edits_combine_like_the_editor(cbar_project, patches, residual)
         "legend-then-errorbar",
         "errorbar-own-color-over-series",
         "stem-and-scatter-legend-follow",
+        "scatter-sizes-scaled-as-a-group",
         "scatter-marker-stem-style",
         "rename-last",
         "stem-rename-with-restyle",

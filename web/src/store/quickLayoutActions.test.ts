@@ -160,6 +160,8 @@ describe('收集', () => {
     useSelectionStore.getState().set(['p1', 'p3'])
     await runQuickLayout('single', 2)
     expect(lastRequest().panels.map((p: { key: string }) => p.key)).toEqual(['p1', 'p3'])
+    // 没选中的那张原地不动，但要告诉后端避开它
+    expect(lastRequest().fixed.map((p: { key: string }) => p.key)).toEqual(['p2'])
     useSelectionStore.getState().set(['p2'])
     await runQuickLayout('single', 2)
     expect(lastRequest().panels.map((p: { key: string }) => p.key)).toEqual(['p1', 'p2', 'p3'])

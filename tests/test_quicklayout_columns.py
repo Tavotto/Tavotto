@@ -69,3 +69,62 @@ def test_downscale_stops_at_body_text_size_and_leaves_normal_figures_alone():
     assert ql._downscale_factor(_m(7, 7, 6), 183, 80) == 1.0  # 字号本来就正常：不缩
     assert ql._downscale_factor(_m(24), 140, 150) == 1.0  # 图幅本来就不大
     assert ql._downscale_factor({"elements": []}, 686, 150) == 1.0
+
+
+# ---------------------------------------------------------------------------
+# 整图共用的标题、序号对齐、加重的重叠、避让固定的东西（2026-12-26 复核补的）
+# ---------------------------------------------------------------------------
+GRID = [[15, 10, 80, 50], [100, 10, 165, 50], [15, 60, 80, 100], [100, 60, 165, 100]]
+
+
+def _mains():
+    return _analysis(GRID).mains
+
+
+def test_a_short_title_between_two_columns_belongs_to_the_whole_figure():
+    size = (180.0, 120.0)
+    # 图中央的短标题只和左列重叠得上：按重叠猜会归给左列，排完就跑到左列底下
+    r = [77.0, 110.0, 91.0, 113.0]
+    assert qf._side_of(r, _mains()) == ("bottom", ["axes_0", "axes_2"])
+    assert qf._whole_figure_side({"figure_label": "supxlabel"}, r, _mains(), size) == "bottom"
+    centred = [83.0, 110.0, 97.0, 113.0]
+    assert qf._whole_figure_side({}, centred, _mains(), size) == "bottom"  # 手写的 fig.text(0.5, …)
+    assert qf._whole_figure_side({}, [40.0, 110.0, 54.0, 113.0], _mains(), size) is None  # 只管左列
+    assert (
+        qf._whole_figure_side({}, [83.0, 52.0, 97.0, 55.0], _mains(), size) is None
+    )  # 夹在两行之间
+
+
+def test_letters_in_one_column_or_row_must_line_up():
+    def judged(xy, **kw):
+        a = _analysis(GRID)
+        a.label_mode = "move"
+        a.labels = [
+            qf.Label(gid=f"t{i}", rect=[x, y, x + 2, y + 3], anchor=(0, 0), letter=i, group=f"axes_{i}")
+            for i, (x, y) in enumerate(xy)
+        ]  # fmt: skip
+        return [b["metric"] for b in qf.check(a, gap=1.5, padding=2.0, **kw)]
+
+    even = [(8, 5), (92, 5), (8, 55), (92, 55)]
+    assert judged(even, label_grid=True) == []
+    # 第二列错开 4 mm：旧判据看不见，新判据要红
+    crooked = [(8, 5), (92, 5), (8, 55), (96, 55)]
+    assert judged(crooked) == [] and judged(crooked, label_grid=True) == ["label_offset"]
+    assert judged([(8, 5), (92, 3.5), (8, 55), (92, 55)], label_grid=True) == ["label_offset"]
+
+
+def test_an_overlap_that_gets_clearly_worse_counts_as_new():
+    k = ("text-overlap", ("a", "b"))
+    assert ql._fresh({k: 3.0}, {k: 0.1}) == {k}
+    assert ql._fresh({k: 0.12}, {k: 0.1}) == set()  # 渲染取整的抖动
+    assert ql._fresh({}, {k: 1.0}) == set()
+
+
+def test_the_page_moves_down_until_nothing_fixed_is_covered():
+    boxes = [[1.5, 1.5, 70, 50], [75, 1.5, 70, 50]]
+    assert ql._clear_of(boxes, [], 3.0) == 0.0
+    assert ql._clear_of(boxes, [[160, 0, 30, 30]], 3.0) == 0.0
+    assert ql._clear_of(boxes, [[0, 0, 40, 30]], 3.0) == 31.5
+    assert (
+        ql._clear_of(boxes, [[0, 0, 40, 30], [80, 60, 20, 10]], 3.0) == 71.5
+    )  # 让开第一个又撞上第二个

@@ -414,6 +414,9 @@ def analyze(manifest: dict) -> Analysis:
         r = _rect(e["bbox"], size)
         anchor = e.get("anchor")
         side, covers = _side_of(r, mains)
+        whole = _whole_figure_side(e, r, mains, size)
+        if whole and not _only_some(whole, r, covers if whole == side else [], mains, elements):
+            side, covers = whole, sorted(m.gid for m in mains)
         if (
             e.get("role") != "text"
             or e.get("drag_prop") != "pos_frac"
@@ -442,6 +445,55 @@ def analyze(manifest: dict) -> Analysis:
         group_of=group_of,
         locked=locked,
         insets=insets,
+    )
+
+
+#: `fig.supxlabel` 这类整图标题固定在哪一侧
+FIGURE_LABEL_SIDE = {"suptitle": "top", "supxlabel": "bottom", "supylabel": "left"}
+#: 图级文字的中心离整图中线 / 全部子图并集中线不超过图幅的这个比例 = 它居中，管的是全部子图
+CENTRED_FRAC = 0.01
+
+
+def _whole_figure_side(e: dict, r: Rect, mains: list[MainAxes], size) -> str | None:
+    """这段图级文字是不是全部子图共用的标题：是就回它在哪一侧。
+
+    `fig.supxlabel` 这类 manifest 直接写明（`figure_label`）。手写的 `fig.text(0.5, …)`：整个落在全部子图的外侧、又居中，
+    也算——只按「与哪几个轴重叠」猜的话，两列之间的短标题会只碰到其中一列，排完就跑到那一列底下去了。"""
+    if len(mains) < 2:
+        return None
+    u = _union([m.plot for m in mains])
+    eps = 0.05
+    outside = {
+        "top": r[3] <= u[1] + eps,
+        "bottom": r[1] >= u[3] - eps,
+        "left": r[2] <= u[0] + eps,
+        "right": r[0] >= u[2] - eps,
+    }
+    kind = e.get("figure_label")
+    if kind in FIGURE_LABEL_SIDE:
+        side = FIGURE_LABEL_SIDE[kind]
+        return side if outside[side] else None
+    for side, out in outside.items():
+        i = 0 if side in ("top", "bottom") else 1
+        mid = (r[i] + r[i + 2]) / 2
+        if out and min(abs(mid - size[i] / 2), abs(mid - (u[i] + u[i + 2]) / 2)) <= CENTRED_FRAC * size[i]:  # fmt: skip
+            return side
+    return None
+
+
+def _only_some(side: str, r: Rect, covers: list[str], mains: list[MainAxes], elements) -> bool:
+    """居中的轴标题其实只管 `covers` 那几个轴：同一边上别的轴自己画了同侧的轴标题，而它又整个落在 `covers` 的范围里。
+    （中间两行共用一个 supylabel、最下面一行自己有纵轴标题。）总标题不适用。"""
+    if side == "top" or not covers:
+        return False
+    i = 1 if side in ("left", "right") else 0
+    u = _union([m.plot for m in mains if m.gid in covers])
+    if min(r[i + 2], u[i + 2]) - max(r[i], u[i]) < 0.8 * (r[i + 2] - r[i]):
+        return False  # 横跨在两列之间：不是哪一列的标题
+    name = "ylabel" if i else "xlabel"
+    titled = {_owner(e["gid"]) for e in elements if e.get("role") == "axis_label" and e["gid"].endswith("." + name)}  # fmt: skip
+    return any(
+        m.gid not in covers and m.gid in titled and _on_shared_edge(m, mains, side) for m in mains
     )
 
 
@@ -761,6 +813,7 @@ def check(
     canvas_labels: list[Rect] | None = None,
     uniform_labels: bool = True,
     classes: dict[str, int] | None = None,
+    label_grid: bool = False,
 ) -> list[dict]:
     """ADR 0199 §十二 的验收（轴这一级），版式从**最终几何**认（`layout_of`），不信求解器的网格：
 
@@ -772,7 +825,8 @@ def check(
     * 挪过的子图标签：底边到各自那组轴文字外沿顶的距离一致，管打头那一列各轴的标签左边对齐
       （`uniform_labels=False`：求解器为绕开障碍物让个别标签偏移不同时，只放宽这一条）。
 
-    `classes`（`column_classes`，求解器回执认了才传）：逐列左边只在同一列组的行之间比。"""
+    `classes`（`column_classes`，求解器回执认了才传）：逐列左边只在同一列组的行之间比。
+    `label_grid`（求解器回执认了才传）：标签改按「同一行同高、同一列左对齐」验，不再要求离各自文字外沿一样远。"""
     bad: list[dict] = []
     w, h = a.size
     rows = layout_of(a.mains)
@@ -840,7 +894,18 @@ def check(
             if _overlaps(ra, rb):
                 metric = "obstacle" if (ga, ra) in obstacles or (gb, rb) in obstacles else "overlap"
                 bad.append({"metric": metric, "refs": [ga, gb]})
-    if a.labels and uniform_labels:
+    if a.labels and uniform_labels and label_grid:
+        rects = {lab.group: lab.rect for lab in a.labels}
+        lines = [[rects[c[0].gid][1] for c in r if c[0].gid in rects] for r in rows]
+        lines += [
+            [rects[m.gid][0] for r in rs for m in r[i] if m.gid in rects]
+            for (k, _cls), rs in by_k.items()
+            for i in range(k)
+        ]
+        lines.append([rects[m.gid][0] for r in rows for m in r[0] if m.gid in rects])
+        if any(len(v) >= 2 and max(v) - min(v) > LABEL_TOL_MM for v in lines):
+            bad.append({"metric": "label_offset"})
+    elif a.labels and uniform_labels:
         # 标签底边到它那组第一个轴文字外沿顶的距离全版一致；管着「打头的轴」的那几个标签左边对齐
         by = {m.gid: m for m in a.mains}
         dy = [lab.rect[3] - by[lab.group].ink[1] for lab in a.labels]

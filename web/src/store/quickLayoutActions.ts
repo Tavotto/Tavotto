@@ -559,6 +559,12 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
   const solvableIds = new Set(solvable.map((p) => p.id))
   const fixed = involved.filter((p) => !solvableIds.has(p.id))
 
+  // 只排选中的几张时，没选中的图原地不动：也要避开，不许盖住
+  const involvedIds = new Set(involved.map((p) => p.id))
+  const bystanders = docAtStart.objects.filter(
+    (o): o is PanelObject => o.type === 'panel' && !o.hidden && !involvedIds.has(o.id),
+  )
+
   // B0：整个对象（含覆盖与摆放）。回来按它比
   const b0 = new Map(involved.map((p) => [p.id, same(p)]))
   const pageAtStart = same(docAtStart.page)
@@ -567,7 +573,7 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
 
   const body: QuickLayoutRequest = {
     panels: solvable.map((p) => ({ key: p.id, id: p.fileId, patches: p.overrides, box: fullBoxOf(p) })),
-    fixed: fixed.map((p) => ({ key: p.id, box: boxOf(p) })),
+    fixed: [...fixed, ...bystanders].map((p) => ({ key: p.id, box: boxOf(p) })),
     page: { w: run.pageW ?? docAtStart.page.w, h: docAtStart.page.h, margin: docAtStart.page.margin ?? 0 },
     target,
     gap_mm: gapMm,

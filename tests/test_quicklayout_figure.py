@@ -109,6 +109,14 @@ def oversize():
     fig.subplots_adjust(left=0.12, right=0.98, top=0.7, bottom=0.2, wspace=0.6)
     return fig
 
+def bubbles():
+    # 大图幅，气泡面积就是数据
+    fig, axes = plt.subplots(1, 2, figsize=(14, 7))
+    for a in axes:
+        a.scatter([1, 2, 3, 4], [1, 2, 3, 4], s=[100, 400, 900, 1600], linewidths=[1, 2, 3, 4])
+        a.tick_params(labelsize=24)
+    return fig
+
 def roomy():
     # 两个轴、四周留足了地方：假求解器原样摆回去也能过验收（用来测事务的管线，不测求解）
     fig = plt.figure(figsize=(80 / 25.4, 50 / 25.4))
@@ -160,6 +168,14 @@ elif mode == "multi":  # 两张多子图一起排：外层竖着摞，图内交�
         print(json.dumps(jsonable({"ok": True, "out": out, "seen": seen})))
     except ql.QuickLayoutError as e:
         print(json.dumps({"ok": False, "code": e.code, "refs": list(e.refs)}))
+elif mode == "downscale":
+    from tavotto.engine import quicklayout as ql
+    fig = globals()[sys.argv[5]](); r = render_of(fig); sc = fig.axes[0].collections[0]
+    def look(): return [[float(v) for v in sc.get_sizes()], [float(v) for v in sc.get_linewidths()]]
+    p = ql.Panel(key="k", rel_id="s.py", base=[], box=[0, 0, 1, 1], render=r)
+    ql._render(p, []); out = [look()]; ql._downscale(p, 150); out.append(look())
+    r(p.patches); out.append(look()); size = [x for x in p.patches if x["prop"] == "size"]
+    r([]); out.append(look()); print(json.dumps({"looks": out, "size": size}))
 else:
     from tavotto.engine import quicklayout as ql
     ql.licensed = lambda: True
@@ -688,7 +704,7 @@ def test_an_oversized_figure_shrinks_text_lines_and_padding_together():
     assert got["axes_0.ylabel", "fontsize"] < 12 and got["axes_0.yticks", "fontsize"] >= 6
     assert got["axes_0.ylabel", "labelpad"] < 8
     assert got["axes_0", "spine_left_linewidth"] < 0.8
-    assert "font_size" in r["out"]["spec_changes"]
+    assert r["out"]["spec_changes"] == []  # 等比缩小不是「按规范改了字号」
     assert r["replay_same"] and not r["warnings"]
     # 只放图例的那一格不是子图：两个子图、两个序号
     assert len(r["out"]["labels"]) == 2
@@ -801,3 +817,15 @@ def test_pinned_labels_follow_their_axes_when_the_outer_layout_moves_them(monkey
     got = {(x["gid"], x["prop"]): x["value"] for x in p.patches}
     assert list(got) == [("axes_0.texts_0", "pos_frac")]
     assert got["axes_0.texts_0", "pos_frac"] == pytest.approx([0.14, 0.212])  # 锚点同移 (4, 10) mm
+
+
+@needs_worker
+def test_shrinking_a_big_figure_keeps_bubble_areas_in_proportion():
+    """气泡大小常常就是数据：整组同乘一个倍数，不许被汇总值抹平；重放不累乘，撤销回到原样。"""
+    r = _run("downscale", "bubbles")
+    before, shrunk, replayed, undone = r["looks"]
+    ratio = [b / a for a, b in zip(before[0], shrunk[0])]
+    assert ratio[0] < 0.5 and ratio == pytest.approx([ratio[0]] * 4)
+    assert shrunk[1] == before[1]  # 逐点不同的描边不写汇总值
+    assert replayed == shrunk and undone == before
+    assert all(set(x["value"]) == {"scale"} for x in r["size"])

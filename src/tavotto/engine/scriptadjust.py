@@ -991,6 +991,12 @@ def _statement(
         return f"_arrow_to({obj}, fig, {f!r})"
     if cls == "axes" and prop in ("xlim", "ylim", "zlim"):
         value = _ordered_limits(el, prop, value)
+    if (cls, prop) == ("collection", "size") and isinstance(value, dict):
+        # 整组同乘一个倍数（逐点大小保住）。3D 散点的 `get_sizes()` 是上一帧的深度序，乘回去会打乱：留给重放
+        m = _AX.match(gid)
+        if m is None or _is_3d(manifest, int(m.group(1))):
+            raise _Unsupported(prop)
+        return f"{obj}.set_sizes({obj}.get_sizes() * {float(value['scale'])!r})"
     tmpl = WRITES[(cls, prop)]
     assert tmpl is not None
     return tmpl.format(

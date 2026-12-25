@@ -4238,7 +4238,20 @@ def _set_collection_sizes(coll, v) -> None:
     if setter := getattr(coll, "_tavotto_set_bound_area", None):
         setter(v)
         return
-    coll.set_sizes([float(v)] if isinstance(v, (int, float)) else v)
+    if isinstance(v, dict):
+        # `{"scale": s}`：整组同乘一个倍数，点与点的大小关系（常常就是数据）不变。总是从脚本原样算，重复应用不累乘
+        if not hasattr(coll, "_mm_orig_sizes"):
+            coll._mm_orig_sizes = collection_sizes(coll)  # noqa: SLF001
+        coll.set_sizes(coll._mm_orig_sizes * float(v["scale"]))  # noqa: SLF001
+        return
+    if isinstance(v, (int, float)):
+        if not hasattr(coll, "_mm_orig_sizes"):
+            coll._mm_orig_sizes = collection_sizes(coll)  # noqa: SLF001
+        coll.set_sizes([float(v)])
+        return
+    coll.set_sizes(v)  # 撤销：放回脚本原样，缓存一并作废
+    if hasattr(coll, "_mm_orig_sizes"):
+        del coll._mm_orig_sizes  # noqa: SLF001
 
 
 def _set_scatter_marker(coll, v) -> None:

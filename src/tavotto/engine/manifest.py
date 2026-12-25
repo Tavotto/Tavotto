@@ -3190,6 +3190,9 @@ def _collection_fields(coll, state: FigState, gid: str, *, label: bool) -> list[
                 len(sizes) > 1 and np.ptp(sizes) > 0.05,
             )
         )
+        # 逐点大小不同、又不是数据绑定的那几种：可以整组同乘（`size` 收 `{"scale": s}`），排版缩图时用
+        if fields[-1].get("mixed") and not hasattr(coll, "_tavotto_set_bound_area"):
+            fields[-1]["scalable"] = True
     if "marker" in caps:
         # marker 形状可整体替换（set_paths）；"original" = 脚本原始路径。
         # **`"original"` 说不出形状**——它是「继承脚本」这一档，不是一个图形。
@@ -8042,6 +8045,10 @@ def _measure_manifest(
                 pad_axis = getattr(artist, "_mm_pad_axis", None)
                 if pad_axis is not None and float(pad_axis.labelpad) > 4.0:
                     entry["labelpad_pt"] = round(float(pad_axis.labelpad), 3)
+                # 整张图共用的轴标题 / 总标题（`fig.supxlabel` 等）：是谁就写谁，排版不必从位置猜它管哪几个子图
+                for kind in ("suptitle", "supxlabel", "supylabel"):
+                    if artist is getattr(state.fig, f"_{kind}", None):
+                        entry["figure_label"] = kind
                 if isinstance(artist, Line2D):
                     pts = _line_points_frac(artist, W, H)
                     if pts is not None:
