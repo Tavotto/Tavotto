@@ -130,6 +130,19 @@ describe('判据', () => {
     expect(complete).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['拖开后松手', 250],
+    ['拖开又拖回原处', 100],
+  ])('第二下按住%s：收掉，但不补做双击', (_name, upX) => {
+    const complete = arm()
+    moveView()
+    fire(stage, 'pointerdown', { clientX: 100, clientY: 100 })
+    fire(window, 'pointermove', { clientX: 250, clientY: 100, buttons: 1 })
+    for (const type of ['pointerup', 'click']) fire(stage, type, { clientX: upX, clientY: 100 })
+    expect(complete).not.toHaveBeenCalled()
+    expect(reached).toEqual([])
+  })
+
   it('接手过一次就撤掉，之后的点击照常', async () => {
     arm()
     moveView()

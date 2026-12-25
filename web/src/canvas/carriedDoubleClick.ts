@@ -66,9 +66,14 @@ export function armCarriedDoubleClick(first: Press, complete: (up: PointerEvent)
     listen('click', swallow)
     listen('dblclick', swallow)
     listen('pointercancel', disarm)
+    // 第二下按住拖开了：不是双击，这一下仍整个收掉，但不补做动作
+    let dragged = false
+    listen('pointermove', (m) => {
+      dragged ||= !near(first, m)
+    })
     listen('pointerup', (up) => {
       up.stopPropagation()
-      complete(up)
+      if (!dragged && near(first, up)) complete(up)
       // click / dblclick 紧跟在 pointerup 之后同一轮派发
       setTimeout(disarm, 0)
     })
