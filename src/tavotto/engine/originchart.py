@@ -3959,6 +3959,7 @@ def _read_layer(
                         ax.setdefault("mirrored_tick_labels", []).append(axis)
                     else:
                         diagnostics.append("axis_format")
+                mirrored_sides = set()
                 for side, edge, enabled in ((near, "near", show_near), (far, "far", show_far)):
                     control = (axis, edge)
                     stroke = independent_edges.get(control) if reader.native_axis_lines else None
@@ -3997,11 +3998,17 @@ def _read_layer(
                             ],
                         }
                         remember("axes_0", "spine_" + side, layer_record, off + 30, "mirror_axis")
+                        mirrored_sides.add(side)
                     line_edge = cartesian.edges.get(control) if cartesian else None
                     if not isinstance(line_edge, originaxisstyle.Edge):
                         line_edge = None
                     if line_edge and line_edge.line_editable and not stroke and layout is not None:
                         layout.setdefault("axis_line_edges", {})["spine_" + side] = control
+                    if side in mirrored_sides:
+                        # Origin draws a mirrored edge with the line of the axis it copies.
+                        line_edge = native_pen
+                    if not isinstance(line_edge, originaxisstyle.Edge):
+                        line_edge = None
                     if enabled and reader.hidden_axis_lines and line_edge:
                         if line_edge.line_hidden:
                             enabled = False

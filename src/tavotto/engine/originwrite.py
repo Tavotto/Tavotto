@@ -2044,6 +2044,7 @@ def _record_changes(
     measured_mark_fields = set()
     style_updates = {}
     marks_only = []
+    mirror_bits, own_axes = {}, []
     if hot_tick_marks:
         for dim, frames in (tick_mark_frames or {}).items():
             near_side, far_side = ("bottom", "top") if dim == "x" else ("left", "right")
@@ -2081,7 +2082,30 @@ def _record_changes(
                     "mirror_axis",
                 ):
                     show_axis = requested.get(edge_key, show_axis)
-                if edge_key[1] in (axis_line_edges or {}) and edge_key in fields:
+                mirror = fields.get(edge_key, (None, None, None))[2] == "mirror_axis"
+                if mirror and axis_line_edges is not None and cartesian is not None:
+                    # A mirrored edge shares the line of the opposite axis. One line
+                    # without the other needs the mirror off, and this edge an axis
+                    # of its own when it is the one that stays.
+                    partner = (
+                        "axes_0",
+                        "spine_" + (near_side if edge == far_side else far_side),
+                    )
+                    source = axis_line_edges.get(partner[1])
+                    own, other = (
+                        bool(requested.get(k, canonical.get(k))) for k in (edge_key, partner)
+                    )
+                    changed = any(
+                        k in requested and requested[k] != canonical.get(k)
+                        for k in (edge_key, partner)
+                    )
+                    if source is not None and changed:
+                        mirror_bits[fields[edge_key][:2]] = own and other
+                        if own and not other:
+                            show_axis = True
+                            own_axes.append(frame)
+                            style_updates.setdefault((dim, side), {})["line"] = True
+                if not mirror and edge_key[1] in (axis_line_edges or {}) and edge_key in fields:
                     # Origin keeps the line style apart from the switch for the
                     # whole axis, so marks without a line need the axis on and
                     # its line style empty.
@@ -3501,6 +3525,13 @@ def _record_changes(
         record = edit_record((begin, end))
         if not sparse(record, 0, offset + 1)[offset]:
             _replace_sparse(record, offset, bytes([64]), allow_resize=True)
+    for (begin, end), offset in mirror_bits:
+        record = edit_record((begin, end))
+        old = sparse(record, 0, offset + 1)[offset]
+        value = old | 64 if mirror_bits[(begin, end), offset] else old & ~64
+        _replace_sparse(record, offset, bytes([value]), allow_resize=True, prefix_size=7)
+    for _, begin, end in own_axes:
+        _replace_sparse(edit_record((begin, end)), 38, bytes([64]), allow_resize=True)
     if style_updates or mean_edits or stroke_edits:
         span, packet = cartesian.write(
             raw, style_updates, _varbytes, mean_edits=mean_edits, stroke_edits=stroke_edits
