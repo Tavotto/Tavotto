@@ -12,16 +12,16 @@ export const MOD = isMac ? '⌘' : 'Ctrl'
 export const ALT = isMac ? '⌥' : 'Alt'
 
 /**
- * 行文里的组合键：Mac 连写（`⌘Z`），其余平台用 + 连接（`Ctrl+Z`）——
- * 「CtrlZ 可撤销」在中文句子里读不通。快捷键表/菜单里的等宽键位标签
- * 仍直接拼 `${MOD}Z`，那儿是表格对齐，不是句子。
+ * 组合键的显示串：Mac 连写（`⌘Z`、`⇧⌘S`），其余平台用 + 连接（`Ctrl+Z`、`⇧+Ctrl+S`）——
+ * 「CtrlZ」读不通。句子、Tip、菜单右侧的键位一律经这里，不要直接把 MOD / ALT 拼在键名前面；
+ * 拆成键帽的地方（`lib/keyCaps`）认得这个 +。
  * 提示文案里**不要再手写 ⌘/⌥**：Windows 用户的键盘上没有这两个键。
  *
  * 起名叫 combo 而不是 altKey()，是为了不和事件对象的 `ev.altKey` 撞
  * ——那个名字一 grep 就混。
  */
-export function combo(mod: string, key: string): string {
-  return isMac ? `${mod}${key}` : `${mod}+${key}`
+export function combo(...keys: string[]): string {
+  return keys.join(isMac ? '' : '+')
 }
 
 /** `combo(MOD, key)` 的简写，绝大多数提示用的都是它 */

@@ -1,4 +1,4 @@
-import { ALT, MOD } from '@/lib/utils'
+import { ALT, combo, MOD } from '@/lib/utils'
 
 /**
  * 快捷键的**唯一出处**（2026-10-07 设计审计 §10.1 P2）：键位显示串与「这条绑定认哪些按键」都在这里。
@@ -44,29 +44,29 @@ const native = (keys: string): KeyBinding => ({ keys, match: [], native: true })
  */
 export const KEYMAP = {
   // 文件
-  save: k(`${MOD}S`, { key: 's', mod: true, shift: false, alt: false }),
-  saveAs: k(`⇧${MOD}S`, { key: 's', mod: true, shift: true, alt: false }),
-  timeline: k(`⇧${MOD}H`, { code: 'KeyH', mod: true, shift: true, alt: false }),
-  saveNamed: k(`${ALT}${MOD}S`, { code: 'KeyS', mod: true, shift: false, alt: true }),
-  export: k(`${MOD}E`, { key: 'e', mod: true }),
-  palette: k(`${MOD}K`, { key: 'k', mod: true }),
+  save: k(combo(MOD, 'S'), { key: 's', mod: true, shift: false, alt: false }),
+  saveAs: k(combo('⇧', MOD, 'S'), { key: 's', mod: true, shift: true, alt: false }),
+  timeline: k(combo('⇧', MOD, 'H'), { code: 'KeyH', mod: true, shift: true, alt: false }),
+  saveNamed: k(combo(ALT, MOD, 'S'), { code: 'KeyS', mod: true, shift: false, alt: true }),
+  export: k(combo(MOD, 'E'), { key: 'e', mod: true }),
+  palette: k(combo(MOD, 'K'), { key: 'k', mod: true }),
   help: k('?', { key: '?' }),
   // 选择
-  selectAll: k(`${MOD}A`, { key: 'a', mod: true }),
+  selectAll: k(combo(MOD, 'A'), { key: 'a', mod: true }),
   enter: k('Enter', { key: 'enter' }),
   escape: k('Esc', { key: 'escape' }),
   // 编辑
-  undo: k(`${MOD}Z`, { key: 'z', mod: true, shift: false }),
-  redo: k(`⇧${MOD}Z`, { key: 'z', mod: true, shift: true }, { key: 'y', mod: true }),
-  copy: native(`${MOD}C`),
-  paste: native(`${MOD}V`),
-  duplicate: k(`${MOD}D`, { key: 'd', mod: true, alt: false }),
+  undo: k(combo(MOD, 'Z'), { key: 'z', mod: true, shift: false }),
+  redo: k(combo('⇧', MOD, 'Z'), { key: 'z', mod: true, shift: true }, { key: 'y', mod: true }),
+  copy: native(combo(MOD, 'C')),
+  paste: native(combo(MOD, 'V')),
+  duplicate: k(combo(MOD, 'D'), { key: 'd', mod: true, alt: false }),
   // 再次变换 ⌥⌘D（ADR 0185 M4 第二批）：⌥ 会改写 key，按 code 认；有上一次变换、有选区时才消费
-  transformAgain: k(`${ALT}${MOD}D`, { code: 'KeyD', mod: true, shift: false, alt: true }),
+  transformAgain: k(combo(ALT, MOD, 'D'), { code: 'KeyD', mod: true, shift: false, alt: true }),
   delete: k('Delete', { key: 'delete' }, { key: 'backspace' }),
   // 路径文字的离线（字与线的间隙，ADR 0190）：选区全是路径文字时 ⌥⇧↑ / ⌥⇧↓ 每次 0.5 pt（Illustrator 调基线偏移同一组键）。
   // ⌥↑ / ⌥↓ 已是细微调（0.1 mm），不占；排在 nudge 前面，`bindingFor` 才认得出它
-  pathTextGap: k(`${ALT}⇧↑ / ${ALT}⇧↓`, { key: 'arrowup', alt: true, shift: true }, { key: 'arrowdown', alt: true, shift: true }),
+  pathTextGap: k(`${combo(ALT, '⇧', '↑')} / ${combo(ALT, '⇧', '↓')}`, { key: 'arrowup', alt: true, shift: true }, { key: 'arrowdown', alt: true, shift: true }),
   nudge: k(
     '↑ ↓ ← →',
     { key: 'arrowup' },
@@ -76,17 +76,17 @@ export const KEYMAP = {
   ),
   // 排列
   // 浏览器报 ⇧ 改写后的 key：美式布局 ⇧] = `}`、⇧[ = `{`（useKeyboard 两种写法都认，按 shiftKey 分上下）
-  zTop: k(`⇧${MOD}]`, { key: '}', mod: true, shift: true }, { key: ']', mod: true, shift: true }),
-  zUp: k(`${MOD}]`, { key: ']', mod: true, shift: false }),
-  zDown: k(`${MOD}[`, { key: '[', mod: true, shift: false }),
-  zBottom: k(`⇧${MOD}[`, { key: '{', mod: true, shift: true }, { key: '[', mod: true, shift: true }),
+  zTop: k(combo('⇧', MOD, ']'), { key: '}', mod: true, shift: true }, { key: ']', mod: true, shift: true }),
+  zUp: k(combo(MOD, ']'), { key: ']', mod: true, shift: false }),
+  zDown: k(combo(MOD, '['), { key: '[', mod: true, shift: false }),
+  zBottom: k(combo('⇧', MOD, '['), { key: '{', mod: true, shift: true }, { key: '[', mod: true, shift: true }),
   // 视图
-  zoomIn: k(`${MOD}+`, { key: '=', mod: true }, { key: '+', mod: true }),
-  zoomOut: k(`${MOD}−`, { key: '-', mod: true }),
-  zoomActual: k(`${MOD}0`, { key: '0', mod: true }),
-  zoomFit: k(`${MOD}1`, { key: '1', mod: true }),
+  zoomIn: k(combo(MOD, '+'), { key: '=', mod: true }, { key: '+', mod: true }),
+  zoomOut: k(combo(MOD, '−'), { key: '-', mod: true }),
+  zoomActual: k(combo(MOD, '0'), { key: '0', mod: true }),
+  zoomFit: k(combo(MOD, '1'), { key: '1', mod: true }),
   // ⇧2 = 缩放到选区（Figma / Sketch 的同一个键）。按 code 认：⇧ 把 key 改成 @ / " 因布局而异
-  zoomSelection: k('⇧2', { code: 'Digit2', shift: true, alt: false }),
+  zoomSelection: k(combo('⇧', '2'), { code: 'Digit2', shift: true, alt: false }),
   // 空格在 keydown 最前面就被认领（带不带 ⌘ 都按住平移），所以两种都登记
   pan: k('Space', { code: 'Space' }, { code: 'Space', mod: true }),
   // 工具
@@ -103,31 +103,31 @@ export const KEYMAP = {
   toolPencil: k('N', { key: 'n' }),
   addAnchor: k('+', { key: '+' }, { key: '=', shift: false }),
   deleteAnchor: k('−', { key: '-', shift: false }),
-  convertAnchor: k('⇧C', { key: 'c', shift: true }),
+  convertAnchor: k(combo('⇧', 'C'), { key: 'c', shift: true }),
   // 连接 ⌘J、平均 ⌥⌘J（Illustrator 的键位）：选着两个端点 / 两条开放路径、选着几个锚点时才消费。⌥ 会改写 key，按 code 认
-  joinPaths: k(`${MOD}J`, { code: 'KeyJ', mod: true, shift: false, alt: false }),
-  averageAnchors: k(`${ALT}${MOD}J`, { code: 'KeyJ', mod: true, shift: false, alt: true }),
+  joinPaths: k(combo(MOD, 'J'), { code: 'KeyJ', mod: true, shift: false, alt: false }),
+  averageAnchors: k(combo(ALT, MOD, 'J'), { code: 'KeyJ', mod: true, shift: false, alt: true }),
   // 复合路径 ⌘8 / 释放 ⌥⇧⌘8（Illustrator 的键位，ADR 0185 M2）：选着两个以上能参与的对象 / 一个多子路径的路径时才消费。按 code 认
-  makeCompound: k(`${MOD}8`, { code: 'Digit8', mod: true, shift: false, alt: false }),
-  releaseCompound: k(`${ALT}⇧${MOD}8`, { code: 'Digit8', mod: true, shift: true, alt: true }),
+  makeCompound: k(combo(MOD, '8'), { code: 'Digit8', mod: true, shift: false, alt: false }),
+  releaseCompound: k(combo(ALT, '⇧', MOD, '8'), { code: 'Digit8', mod: true, shift: true, alt: true }),
   // 成组 ⌘G / 取消成组 ⇧⌘G、剪切蒙版 ⌘7 / 释放 ⌥⌘7（Illustrator 的键位，ADR 0191）：选区够条件时才消费。按 code 认
-  groupObjects: k(`${MOD}G`, { code: 'KeyG', mod: true, shift: false, alt: false }),
-  ungroupObjects: k(`⇧${MOD}G`, { code: 'KeyG', mod: true, shift: true, alt: false }),
-  makeClipMask: k(`${MOD}7`, { code: 'Digit7', mod: true, shift: false, alt: false }),
-  releaseClipMask: k(`${ALT}${MOD}7`, { code: 'Digit7', mod: true, shift: false, alt: true }),
+  groupObjects: k(combo(MOD, 'G'), { code: 'KeyG', mod: true, shift: false, alt: false }),
+  ungroupObjects: k(combo('⇧', MOD, 'G'), { code: 'KeyG', mod: true, shift: true, alt: false }),
+  makeClipMask: k(combo(MOD, '7'), { code: 'Digit7', mod: true, shift: false, alt: false }),
+  releaseClipMask: k(combo(ALT, MOD, '7'), { code: 'Digit7', mod: true, shift: false, alt: true }),
   // 文字转轮廓 ⇧⌘O（Illustrator 的键位，ADR 0189）：选着文字时才消费。按 code 认
-  outlineText: k(`⇧${MOD}O`, { code: 'KeyO', mod: true, shift: true, alt: false }),
+  outlineText: k(combo('⇧', MOD, 'O'), { code: 'KeyO', mod: true, shift: true, alt: false }),
   // 形状生成器 ⇧M（Illustrator 的键位，ADR 0185 M3）：选着两个以上能参与的对象时才消费
-  shapeBuilder: k('⇧M', { key: 'm', shift: true, mod: false, alt: false }),
+  shapeBuilder: k(combo('⇧', 'M'), { key: 'm', shift: true, mod: false, alt: false }),
   // 外观（Illustrator 习惯）：D 默认填色描边、⇧X 互换填色和描边、/ 无填充、I 吸管。选着能上色的标注时才消费（I 一直可用）
   defaultAppearance: k('D', { key: 'd', shift: false }),
-  swapFillStroke: k('⇧X', { key: 'x', shift: true }),
+  swapFillStroke: k(combo('⇧', 'X'), { key: 'x', shift: true }),
   clearFill: k('/', { key: '/', shift: false }),
   toolEyedropper: k('I', { key: 'i', shift: false }),
   // 画布标签（焦点在标签上时；`CanvasTabs` 自己处理，不经全局 keydown）
   tabRename: native('F2'),
-  tabClose: native(`${MOD}W`),
-  tabReorder: native(`${ALT}← / ${ALT}→`),
+  tabClose: native(combo(MOD, 'W')),
+  tabReorder: native(`${combo(ALT, '←')} / ${combo(ALT, '→')}`),
 } satisfies Record<string, KeyBinding>
 
 export type KeyId = keyof typeof KEYMAP

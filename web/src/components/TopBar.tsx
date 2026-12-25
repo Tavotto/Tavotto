@@ -90,7 +90,7 @@ import { ConflictActions, ConflictDetail, hasDiskSummary } from './DocumentBanne
 import { RestoreIssueBody, RestoreMetaBody } from './RestoreIssueBody'
 import { useWindowFullscreen } from '@/hooks/useWindowChrome'
 import { SQUEEZE, TopBarSqueezeContext, useTopBarSqueeze, useTopBarSqueezeLevel } from './topBarSqueeze'
-import { MOD, cn } from '@/lib/utils'
+import { cn } from '@/lib/utils'
 import { journalCatalogUi } from '@/lib/journalUi'
 import { formatMessage, t as translate } from '@/i18n'
 import { formatTime } from '@/i18n/format'
@@ -610,18 +610,19 @@ export function SaveStateLabel() {
           ? t(saveState === 'saving' ? 'topbar.saveSaving' : 'topbar.saveDirty')
           : settledText
   const bad = saveState === 'save_error' || saveState === 'conflict' || projectWriteFailed
+  const saveKeys = { save: keyOf('save'), saveAs: keyOf('saveAs') }
   const title = projectReadOnly
     ? t('topbar.saveProjectReadOnly')
     : !legacySaveUi
       ? bound
-        ? t('topbar.saveTitleProjectAlways', { file: bound.file, mod: MOD })
-        : t('topbar.saveTitleLocalAlways', { mod: MOD })
+        ? t('topbar.saveTitleProjectAlways', { file: bound.file, ...saveKeys })
+        : t('topbar.saveTitleLocalAlways', { ...saveKeys })
       : bound
         ? t(bound.dirty || !settled ? 'topbar.saveTitleProjectPending' : 'topbar.saveTitleProject', {
             file: bound.file,
-            mod: MOD,
+            ...saveKeys,
           })
-        : t('topbar.saveTitleLocalInProject', { mod: MOD })
+        : t('topbar.saveTitleLocalInProject', { ...saveKeys })
   const shownState = bad ? saveState : revealPending ? saveState : 'settled'
   // 读屏只在出事时说：标签本身不 aria-live（每秒一轮的保存不该每秒播一次）。
   // 不带 role（`role=status` 全产品只留通知轨那一个）。两个分支的根都是同一种 span、播报区带同一个 key：

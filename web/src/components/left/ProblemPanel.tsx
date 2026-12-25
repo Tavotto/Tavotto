@@ -37,7 +37,7 @@ import {
   type ProblemView,
 } from '@/lib/problemList'
 import { resolveCheckSpec } from '@/lib/specBinding'
-import { cn } from '@/lib/utils'
+import { cn, combo } from '@/lib/utils'
 import { subjectName } from '@/lib/validationText'
 import type { ValidationIssue } from '@/lib/validation'
 import { useDocumentStore } from '@/store/documentStore'
@@ -866,7 +866,7 @@ function CursorBar({ view, onStep }: { view: ReturnType<typeof cursorView>; onSt
           : pr('cursorDone', { count: view.total })}
       </span>
       {/* 「上一项 / 下一项」是一对方向相反的同一个动作，两颗同形（左栏审计 L26） */}
-      <IconButton iconSize="sm" side="top" label={pr('prev')} shortcut="⇧F8" onClick={() => onStep(-1)}>
+      <IconButton iconSize="sm" side="top" label={pr('prev')} shortcut={combo('⇧', 'F8')} onClick={() => onStep(-1)}>
         <ChevronUp size={ICON_SIZE.sm} />
       </IconButton>
       <IconButton iconSize="sm" side="top" label={pr('next')} shortcut="F8" onClick={() => onStep(1)}>
