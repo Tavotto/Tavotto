@@ -116,6 +116,7 @@ describe('分类', () => {
     ['NB.IPYNB', '', 'other'],
     ['.ipynb', '', 'other'],
     ['noext', '', 'other'],
+    ['Old Figure.OPJ', '', 'other'],
     ['image', 'image/png', 'asset'],
     ['blob', 'application/pdf', 'asset'],
     ['clip', 'image/webp', 'otherImage'],
@@ -653,6 +654,14 @@ describe('说给用户的那一句', () => {
     expect(useDiagSendStore.getState().open).toBe(true)
   })
 
+  it('旧版 .opj 说清怎么转，不引去发反馈；和别的文件一起时照旧报个数', () => {
+    reportProblems([{ name: 'Old Figure.OPJ' }])
+    expect(say()).toBe('暂不支持旧版 .opj 工程。在 Origin 中另存为 .opju 后即可打开「Old Figure.OPJ」。')
+    expect(useUiStore.getState().statusAction).toBeNull()
+    reportProblems([{ name: 'a.opj' }, { name: 'b.csv' }])
+    expect(say()).toContain('2')
+  })
+
   it('图片格式接不住的那一句点出能放的格式；别的类型点出能放图片、脚本和项目包', () => {
     reportProblems([{ name: 'p.webp', image: true }])
     expect(say()).toContain('p.webp')
@@ -661,6 +670,22 @@ describe('说给用户的那一句', () => {
     expect(say()).toContain('data.csv')
     expect(say()).toContain('项目包')
     expect(say()).not.toContain('Python 脚本')
+  })
+
+  it('Origin 工程打不开：第一行只说没放进去，第二行说怎么做；英文原因只在「详情」里', async () => {
+    imports.importAsset.mockRejectedValueOnce(new ApiError('refused', 422, {
+      code: 'origin_import_unsupported',
+      params: { detail: 'Unsupported Origin 10.4 heatmap transparency', reasons: ['origin_heatmap_transparency'] },
+    }))
+    const result = await importAndPlace([new File(['0123456789'], '透明热图.opju')])
+    reportImageResult(result)
+    expect(say().trim()).toBe('「透明热图.opju」没能放进画布。')
+    const { statusSubline, statusSecondaryAction } = useUiStore.getState()
+    expect(formatMessage(statusSubline!)).toBe('在 Origin 中将热图的透明度恢复为默认后，可再次尝试。')
+    statusSecondaryAction!.run()
+    const confirm = useUiStore.getState().confirm!
+    expect(formatMessage(confirm.note!)).toBe('Unsupported Origin 10.4 heatmap transparency')
+    confirm.resolve(false)
   })
 
   it('多个没成：汇成一句，仍带按钮；混着成功也是问题说话', () => {

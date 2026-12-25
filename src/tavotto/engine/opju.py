@@ -21,7 +21,17 @@ from .chartfields import MAX_JSON_NODES as MAX_JSON_NODES
 
 
 class OriginFormatError(ValueError):
-    """A project cannot be decoded faithfully within the supported record grammar."""
+    """A project cannot be decoded faithfully within the supported record grammar.
+
+    ``code`` names a refusal the interface can describe in the user's language;
+    the message stays the English detail. ``codes`` lists every code when one
+    page is refused for several settings at once.
+    """
+
+    def __init__(self, *args, code: str | None = None, codes: tuple[str, ...] = ()):
+        super().__init__(*args)
+        self.codes = codes or ((code,) if code else ())
+        self.code = self.codes[0] if self.codes else None
 
 
 class LinePen(NamedTuple):
@@ -612,6 +622,25 @@ def plot_style_version(body, at):
     return version if tag == 0x11111151 and fmt == 1 else None
 
 
+# Origin 2027 (10.4) writes this DataPlot style version; releases up to 10.3
+# write at most 0x77. Unlike the build number in the file header, it does not
+# change with every update of the program.
+DATAPLOT_STYLE_104 = 0x7C
+
+
+def saved_with_104_styles(raw, locations, stop):
+    """Whether every DataPlot of a layer carries the verified 10.4 style version."""
+    ends = [start for start, _ in locations[1:]] + [stop]
+    try:
+        for (_, end), limit in zip(locations, ends, strict=False):
+            _, body = plot_settings(raw, end, limit)
+            if settings_child(body, len(body), DATAPLOT_STYLE_104) is None:
+                return False
+    except OriginFormatError:
+        return False
+    return bool(locations)
+
+
 def settings_child(body, before, versions):
     """Locate the style child and all its enclosing length fields, after any dataset bindings."""
     if isinstance(versions, int):
@@ -709,7 +738,9 @@ def plot_column_bindings(raw, at, stop, ids, version, *, roles=None, probe_role=
     _, body = packet
     child = settings_child(body, len(body), version)
     if child is None:
-        raise OriginFormatError("Unknown worksheet-bound DataPlot settings")
+        raise OriginFormatError(
+            "Unknown worksheet-bound DataPlot settings", code="origin_plot_settings"
+        )
     parent = struct.unpack_from("<I", body)[0] + 28
     if count != struct.unpack_from("<I", body, parent + 12)[0]:
         raise OriginFormatError("Column appearance reference count differs")

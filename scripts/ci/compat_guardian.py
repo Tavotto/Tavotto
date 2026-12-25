@@ -523,8 +523,12 @@ def isolated_env(work: Path, audit_log: Path | None = None, hashes=()) -> dict:
     )
     roots = [str(ROOT / "src"), str(ROOT / "tests"), str(HERE)]
     if audit_log is not None:
-        bootstrap = work / "bootstrap"
-        bootstrap.mkdir()
+        # The product scans the script and the user's own modules for "reads a saved figure back";
+        # it skips site-packages. The counter reads files itself, so on a plain PYTHONPATH root it
+        # would be taken for user code and change the behaviour being measured.
+        bootstrap = work / "bootstrap" / "site-packages"
+        bootstrap.mkdir(parents=True)
+        shutil.copyfile(HERE / "guardian_exec_observer.py", bootstrap / "guardian_exec_observer.py")
         (bootstrap / "sitecustomize.py").write_text(
             "from guardian_exec_observer import install\ninstall()\n", encoding="utf-8"
         )
@@ -784,6 +788,18 @@ def _native_status(result: dict) -> str:
     return "passed"
 
 
+def native_saved_names(native: dict) -> dict[str, int]:
+    """Native figure key (`figure0`) -> how many names it was saved under (extension ignored).
+
+    Tavotto lists one figure per saved name, so one Figure saved as `a.png` and `b.png` is two
+    entries there; `a.png` and `a.pdf` is one. Only the independent native record is used.
+    """
+    names: dict[str, set[str]] = {}
+    for path, writer in (native.get("savefig_last_writer") or {}).items():
+        names.setdefault(f"figure{writer['figure']}", set()).add(os.path.splitext(path)[0])
+    return {key: len(found) for key, found in names.items()}
+
+
 def v2_stages(
     observed: dict,
     native: dict,
@@ -820,7 +836,10 @@ def v2_stages(
         execution, "actual script invocation AND succeeded terminal execution facts"
     )
     captured, opened = observed["figures_captured"] > 0, observed["figures_valid"] > 0
+    saved_names = native_saved_names(native)
     native_figs = native.get("figure_count")
+    if type(native_figs) is int:
+        native_figs += sum(n - 1 for n in saved_names.values())
     fewer = captured and type(native_figs) is int and observed["figures_captured"] < native_figs
     # more figures than native is no more a capture pass than fewer: the counts must agree
     agrees = type(native_figs) is not int or observed["figures_captured"] == native_figs
@@ -835,7 +854,7 @@ def v2_stages(
     elif finished or captured:
         stages["capture"] = stage(
             "passed" if captured and agrees else "failed",
-            "actual captured figure count against the native figure count",
+            "actual captured figure count against the native count, one per saved name",
         )
     if captured:
         # every captured figure must render: one valid figure among several captured is not "open"
@@ -847,8 +866,8 @@ def v2_stages(
     if opened:
         titles = [
             title
-            for value in native.get("semantics", {}).values()
-            for title in value["titles"]
+            for key, value in native.get("semantics", {}).items()
+            for title in value["titles"] * saved_names.get(key, 1)
             if title
         ]
         good = not ideal_missing and sorted(observed["titles"]) == sorted(titles)

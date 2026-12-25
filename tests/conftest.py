@@ -923,3 +923,11 @@ def _no_real_dns_for_plain_http_policy(monkeypatch):
     netpolicy.clear_cache()
     yield
     netpolicy.clear_cache()
+
+
+@pytest.fixture
+def point_density_reader(monkeypatch):
+    """Open Origin point density pages, which the product refuses (wrong colours)."""
+    from tavotto.engine import originchart
+
+    monkeypatch.setattr(originchart, "POINT_DENSITY_COLOURS", True)

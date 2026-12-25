@@ -1097,7 +1097,9 @@ def frame_key_ids(leg):
     frame = leg.get_frame()
     if not leg.get_visible() or not frame.get_visible():
         return None
-    if not frame.get_facecolor()[3] and not (frame.get_edgecolor()[3] and frame.get_linewidth()):
+    # Origin 2027 draws the keys above a painted fill; only a bare outline
+    # keeps its place over them.
+    if frame.get_facecolor()[3] or not (frame.get_edgecolor()[3] and frame.get_linewidth()):
         return None
     frame.set_gid(f"{gid}-frame")
     keys = set()
@@ -2200,6 +2202,11 @@ def _entry_handle(t: Text):
     return model.handle_of(j)
 
 
+def patch_ink(h: Patch):
+    """色块示意的「颜色」：填充的取面色；不填充的（`histtype="step"`）取描边。"""
+    return h.get_facecolor() if h.get_fill() else h.get_edgecolor()
+
+
 def _handle_read(h, prop: str):
     """示意线的一条样式；类型不认这条 prop 就抛（manifest 不会发它）。"""
     if isinstance(h, Line2D):
@@ -2211,7 +2218,7 @@ def _handle_read(h, prop: str):
             "handle_markersize": lambda: float(h.get_markersize()),
         }[prop]()
     if isinstance(h, Patch):
-        return {"handle_color": lambda: h.get_facecolor()}[prop]()
+        return {"handle_color": lambda: patch_ink(h)}[prop]()
     if isinstance(h, Collection):
         return {
             "handle_color": lambda: (
@@ -2257,7 +2264,8 @@ def _handle_write(h, prop: str, v) -> None:
         }[prop]()
         return
     if isinstance(h, Patch):
-        {"handle_color": lambda: h.set_facecolor(v)}[prop]()
+        # 不填充的示意（`histtype="step"`）只有描边看得见
+        {"handle_color": lambda: (h.set_facecolor if h.get_fill() else h.set_edgecolor)(v)}[prop]()
         return
     if isinstance(h, Collection):
         {
