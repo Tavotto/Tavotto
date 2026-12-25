@@ -732,8 +732,10 @@ def test_archived_scatter_page_owns_caption_mode_and_group_head_owns_pens(
     ]
     hot = _render(client, chart, edits, file=file)
     reply = post_origin_copy(client, file, panel, chart=chart, patches=edits, render=hot)
-    code = "origin_copy_symbol_layout" if independent else "origin_copy_annotation_layout"
-    assert reply.status_code == 409 and reply.get_json()["code"] == code, reply.get_json()
+    # 成组实心符号现在按形状取墨迹尺寸，旧面板两种分组都要先预览标记样式；图题一并带上
+    assert reply.status_code == 409 and reply.get_json()["code"] == "origin_copy_symbol_layout", (
+        reply.get_json()
+    )
     upgrade = reply.get_json()["params"]
     assert caption(upgrade["chart"]) == "Sample A"
     if independent:

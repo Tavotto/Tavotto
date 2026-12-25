@@ -6391,7 +6391,23 @@ def _read_layer(
             }:
                 line_options["missing_rows"] = gap_policy
             # Stroke geometry has no bearing on which worksheet rows are gaps.
-            if measured_symbol is not None and "marker_geometry" not in line_options:
+            grouped_solid = (
+                r[6] & 48
+                and not r[24]
+                and (typ == 201 or typ == 202 and line_symbols)
+                and not reader.archived_scatter_defaults
+            )
+            if grouped_solid and typ == 201 and "marker_geometry" in line_options:
+                # 星号散点换成别的形状后，冷读取按该形状给墨迹尺寸，这里要给全同一组
+                profile = originrowgroups.solid_markers()
+                line_options["marker_geometry"] += [m for m in profile if m["shape"] != "*"]
+                style["markeredgewidth"] = 0
+            elif grouped_solid and typ == 202:
+                profile = originrowgroups.grouped_marker_profile(r)
+                if asterisk := line_options.get("marker_geometry"):
+                    profile = asterisk + [m for m in profile if m["shape"] != "*"]
+                line_options["marker_geometry"] = profile
+            elif measured_symbol is not None and "marker_geometry" not in line_options:
                 line_options["marker_geometry"] = originrowgroups.marker_profile(measured_symbol)
             add(sid, "scatter" if typ == 201 else "line", x, y, style, **line_options)
             if (
@@ -6412,7 +6428,7 @@ def _read_layer(
             if plot_header[6] & 48:
                 # 成组的实心散点只有一种墨色：按形状取墨迹尺寸，不另加描边
                 if not reader.archived_scatter_defaults:
-                    scatter["marker_geometry"] = originrowgroups.paired_markers()
+                    scatter["marker_geometry"] = originrowgroups.solid_markers()
                     scatter["style"]["markeredgewidth"] = 0
                 continue
             if not reader.archived_scatter_defaults:
