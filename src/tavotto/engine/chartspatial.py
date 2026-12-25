@@ -696,7 +696,7 @@ class SpatialGuides(Artist):
                     )
                 )
 
-        def face(vertices, color):
+        def face(vertices, color, edge="#666666"):
             points = project(vertices, closed=True)
             if len(points):
                 draw_part(
@@ -704,7 +704,7 @@ class SpatialGuides(Artist):
                         points,
                         closed=True,
                         facecolor=color,
-                        edgecolor="#666666",
+                        edgecolor=edge,
                         linewidth=0.55 / self.scale,
                         transform=IdentityTransform(),
                     )
@@ -822,9 +822,12 @@ class SpatialGuides(Artist):
             if camera.get("floor_plane") == "xy":
                 face([(0, 0, back), (1, 0, back), (1, 1, back), (0, 1, back)], camera["floor"])
             else:
+                # The floor under two ordinates is a bare fill: its grid stops
+                # short of the ends of the scale and no outline closes them.
                 face(
                     [(0, floor, front), (1, floor, front), (1, floor, back), (0, floor, back)],
                     camera["floor"],
+                    **({"edge": "none"} if right else {}),
                 )
             if pen is not None and pen.get_visible():
                 dimensions = getattr(ax, "spatial_grid_dimensions", "xyz") if shared else "z"
