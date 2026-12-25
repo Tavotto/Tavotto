@@ -952,3 +952,29 @@ def test_interval_is_judged_on_its_own_single_row(width, state, under):
     assert (row["value"]["lower"], row["value"]["upper"]) == (80, 180)
     assert (row["source_state"], row["state"]) == ("preflight", state)
     assert any(pc.get("under") for pc in row["per_canvas"]) is under
+
+
+def _reply_row(**fact):
+    """只有一条事实的期刊走完整个 `run()`，回给前端的那一行。"""
+    base = {
+        "id": "a", "origin": "journal", "strength": "required", "stage": "any",
+        "quote": "q", "source": "s",
+    }  # fmt: skip
+    bundle = {
+        "facts": [{**base, **fact}],
+        "sources": {"s": {"url": "u", "retrieved": "2026-12-25"}},
+    }
+    out = sc.run(
+        [_canvas()],
+        journal_id="no-such-journal",
+        profile=PROFILE,
+        bundle=bundle,
+        solver=lambda p: {"requirements": [], "ops": []},
+    )
+    (row,) = [r for r in out["requirements"] if r["id"] == "v2:a"]
+    return row
+
+
+def test_the_reply_carries_the_color_mode_the_client_judges_by():
+    row = _reply_row(subject="color_mode", relation="in", value=["CMYK"])
+    assert row["color_mode"] == "cmyk"
