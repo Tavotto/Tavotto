@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import re
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -38,6 +39,13 @@ CHECKS = (
     "raster_dpi_min",
     "line_width_min",
 )
+#: 开源侧自己判、不发给组件的检查项（ADR 0218 第 4 期）
+HEIGHT_CHECK = "height_max"
+WIDTH_MIN_CHECK = "width_min"
+#: 同上；这一条要等保存后按文件的真实字节判，判定在前端（`lib/journalFileSize.ts`）
+FILE_SIZE_CHECK = "file_size_max"
+#: 同上；按保存出的 PDF 的产物核验结果判，判定在前端（`lib/journalFontEmbedding.ts`）
+FONT_EMBEDDING_CHECK = "font_embedding"
 SOURCE_STATES = ("preflight", "advice", "confirm")
 #: 发给组件的字段；其余（出处）只留在开源侧。
 SIDECAR_FIELDS = (  # `id` / `aliases`（稳定 id）只在开源侧
@@ -64,6 +72,7 @@ V1_PATHS: dict[str, tuple[str, str]] = {
     "min_raster_dpi": ("raster_dpi_min", "gte"),
     "min_line_width_pt": ("line_width_min", "gte"),
     "info.min_line_width_pt": ("line_width_min", "gte"),
+    "info.max_height_mm": (HEIGHT_CHECK, "lte"),
 }
 V1_UNITS = {
     "font_size_min": "pt",
@@ -71,6 +80,8 @@ V1_UNITS = {
     "raster_dpi_min": "dpi",
     "line_width_min": "pt",
     "width_final": "mm",
+    "height_max": "mm",
+    "width_min": "mm",
 }
 #: v1 旧写法的栏宽（没有 `page_columns` 时才有意义；有它时这两项由它派生，见 `journals._override_of`）
 V1_WIDTH_PATHS = {"widths_mm.single": "single", "widths_mm.double": "double"}
@@ -89,6 +100,88 @@ def licensed() -> bool:
 
 def _number(value: object) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _v1_formats(path: str, value: object) -> list[str]:
+    """v1 的 `info.formats_raw`（`{preferred, accepted}`）里不带限定的格式；「EPS (vector, line art)」这类只对部分图说的不算。"""
+    if path != "info.formats_raw" or not isinstance(value, dict):
+        return []
+    names = [x for k in ("preferred", "accepted") for x in value.get(k) or [] if isinstance(x, str)]
+    return journalfacts_fold.format_names([x for x in names if "(" not in x and "（" not in x])
+
+
+#: v1 `info.color_mode` 里认得的整句写法（「RGB」「RGB recommended, CMYK accepted」）；带限定的自由文字不认
+_V1_COLOR = re.compile(
+    r"(rgb|cmyk)( (recommended|accepted))?(, (rgb|cmyk)( (recommended|accepted))?)*", re.I
+)
+#: v1 那一行在色彩模式归类里的事实 id
+_V1_COLOR_ID = "v1:info.color_mode"
+
+
+def _v1_color_fact(row: dict) -> dict | None:
+    value = row["value"] if isinstance(row["value"], list) else [row["value"]]
+    if not all(isinstance(x, str) and _V1_COLOR.fullmatch(x.strip()) for x in value):
+        return None
+    return {
+        "id": _V1_COLOR_ID,
+        "subject": "color_mode",
+        "relation": "in",
+        "value": value,
+        "strength": row["strength"],
+        "origin": "journal",
+        "quote": row["origin"].get("quote", ""),
+    }
+
+
+def _mark_color_modes(rows: list[dict], bundle: dict | None) -> None:
+    """色彩模式行带上归类结果（ADR 0218 第 4 期 `color_mode`）：新旧两处的要求合起来归类，互相矛盾就都不判。
+    只发给前端，不发给组件（`SIDECAR_FIELDS` 不含它）。"""
+    facts = list((bundle or {}).get("facts") or [])
+    v1 = [r for r in rows if r["origin"].get("path") == "info.color_mode"]
+    facts += [f for f in map(_v1_color_fact, v1) if f is not None]
+    marks = journalfacts_fold.color_modes(facts)
+    for row in rows:
+        origin = row["origin"]
+        key = origin.get("fact_id") if origin.get("catalog") == "v2" else None
+        if origin.get("path") == "info.color_mode":
+            key = _V1_COLOR_ID
+        row["color_mode"] = marks.get(key)
+
+
+def _mark_file_size(rows: list[dict], bundle: dict | None) -> list[dict]:
+    """单个图文件大小上限（ADR 0218 第 4 期 `file_size_max`）：被取用的那一行带上两条字节线，同一上限的其余几行并进它。"""
+    cap = journalfacts_fold.file_size_cap(list((bundle or {}).get("facts") or []))
+    if cap is None:
+        return rows
+    rows, row = _take_row(rows, cap)
+    if row is not None:
+        row["check"] = FILE_SIZE_CHECK
+        row["source_state"] = "confirm"
+        row["file_size"] = {"pass_max": cap["pass_max"], "over_above": cap["over_above"]}
+    return rows
+
+
+def _take_row(rows: list[dict], picked: dict) -> tuple[list[dict], dict | None]:
+    """取用的那条 v2 事实的行（`picked["fact_id"]`）；`same` 里的几行并进它（`also`）。没有这一行 = None。"""
+    by_fact = {r["origin"].get("fact_id"): r for r in rows if r["origin"].get("catalog") == "v2"}
+    row = by_fact.get(picked["fact_id"])
+    if row is None:
+        return rows, None
+    twins = [by_fact[fid] for fid in picked["same"] if fid in by_fact]
+    row.setdefault("also", []).extend(t["origin"] for t in twins)
+    return [r for r in rows if all(r is not t for t in twins)], row
+
+
+def _mark_font_embedding(rows: list[dict], bundle: dict | None) -> list[dict]:
+    """字体嵌入（ADR 0218 第 4 期 `font_embedding`）：可判的几条并成一行；语气由行上的「必须 / 建议」标签说。"""
+    found = journalfacts_fold.font_embedding_requirement(list((bundle or {}).get("facts") or []))
+    if found is None:
+        return rows
+    rows, row = _take_row(rows, found)
+    if row is not None:
+        row["check"] = FONT_EMBEDDING_CHECK
+        row["source_state"] = "confirm"
+    return rows
 
 
 def _v1_rows(journal_id: str, catalog: dict | None) -> list[dict]:
@@ -162,6 +255,7 @@ def _v1_rows(journal_id: str, catalog: dict | None) -> list[dict]:
                     "value": copy.deepcopy(src.get("value")),
                     "unit": None,
                     "conditions": {},
+                    "formats": _v1_formats(path, src.get("value")),
                     **base,
                 }
             )
@@ -194,6 +288,9 @@ def _v2_check(fact: dict) -> tuple[str, str, Any, str | None] | None:
         fact.get("value"),
         fact.get("unit"),
     )
+    floor = journalfacts_fold.width_floor_mm(fact)
+    if floor is not None and relation != "interval":
+        return WIDTH_MIN_CHECK, "gte", floor, "mm"
     if subject == "width" and unit in ("mm", "in"):
 
         def mm(v):
@@ -215,6 +312,9 @@ def _v2_check(fact: dict) -> tuple[str, str, Any, str | None] | None:
                 "mm",
             )
         return None
+    height = journalfacts_fold.height_mm(fact)
+    if height is not None:
+        return HEIGHT_CHECK, "lte", height, "mm"
     if subject == "font_size" and unit == "pt" and _number(value):
         if relation in ("gte", "gt"):
             return "font_size_min", "gte", value, "pt"
@@ -240,10 +340,26 @@ def _is_requirement(fact: dict) -> bool:
     )
 
 
+def _row_formats(fact: dict) -> list[str]:
+    if fact.get("subject") not in journalfacts_fold.FORMAT_SUBJECTS:
+        return []
+    if fact.get("relation") != "in" or fact.get("conditions") or fact.get("condition_text"):
+        return []
+    return journalfacts_fold.format_names(fact.get("value"))
+
+
 def _v2_rows(bundle: dict) -> list[dict]:
     folded = journalfacts_fold.fold(bundle)
-    folded_ids = {r.get("fact_id") for r in folded["rules"].values()}
-    fold_paths = {r.get("fact_id"): path for path, r in folded["rules"].items()}
+    # 编号写法的规则单独记：投稿核对从不说它「符合」，出处行照旧进「需要你确认」，只在不一致时加一句
+    label_keys: dict[object, list[str]] = {}
+    fold_paths: dict[object, str] = {}
+    for path, rule in folded["rules"].items():
+        if path in journalfacts_fold.PANEL_LABEL_RULE_KEYS:
+            key = journalfacts_fold.PANEL_LABEL_RULE_KEYS[path]
+            label_keys.setdefault(rule.get("fact_id"), []).append(key)
+        else:
+            fold_paths[rule.get("fact_id")] = path
+    folded_ids = set(fold_paths)
     sources = bundle.get("sources") or {}
     rows: list[dict] = []
     for fact in bundle.get("facts") or []:
@@ -256,6 +372,13 @@ def _v2_rows(bundle: dict) -> list[dict]:
         check, relation, value, unit = (
             mapped if mapped else (None, fact.get("relation"), fact.get("value"), fact.get("unit"))
         )
+        # 区间的下界折成了最小宽度：就在区间这一行上判，不另出一行
+        if fold_paths.get(fid) == "min_width_mm" and check != WIDTH_MIN_CHECK:
+            factor = journalfacts_fold.V2_WIDTH_MIN_FOLD_UNITS[fact["unit"]]
+            mms = {k: round(fact["value"][k] * factor, 1) for k in ("lower", "upper")}
+            bounds = {k: int(mm) if mm == int(mm) else mm for k, mm in mms.items()}
+            check, relation, unit = WIDTH_MIN_CHECK, "interval", "mm"
+            value = {**fact["value"], **bounds}
         conditions = fact.get("conditions") if isinstance(fact.get("conditions"), dict) else {}
         src = sources.get(fact.get("source")) or {}
         text = fact.get("condition_text")
@@ -270,6 +393,11 @@ def _v2_rows(bundle: dict) -> list[dict]:
                 "source_state": "preflight" if fid in folded_ids else "confirm",
                 "conditions": copy.deepcopy(conditions),
                 "has_condition_text": isinstance(text, str) and bool(text.strip()),
+                # 不带条件的格式名单：前端拿「这次保存成什么格式」对它，在名单里才算通过（ADR 0218 第 4 期）
+                "formats": _row_formats(fact),
+                "label_keys": label_keys.get(fid, []),
+                "includes_caption": check == HEIGHT_CHECK
+                and journalfacts_fold.height_includes_caption(fact),
                 "origin": {
                     "catalog": "v2",
                     "fact_id": fid,
@@ -362,12 +490,49 @@ def requirements(
         if bundle is None:
             raise
         v1 = []
-    rows = _merge(v1, bundle)
+    rows = _mark_font_embedding(_mark_file_size(_merge(v1, bundle), bundle), bundle)
+    _mark_color_modes(rows, bundle)
     for i, row in enumerate(rows, 1):
         row["ref"] = f"r{i}"
         row["id"] = stable_id(row["origin"], row["conditions"])
         row["aliases"] = [stable_id(o, {}) for o in row.get("also", [])]
     return rows
+
+
+def color_category(
+    journal_id: str, *, catalog: dict | None = None, bundle: dict | None = None
+) -> str | None:
+    """这本刊的色彩模式归类（`rgb` / `cmyk` / `print_cmyk`，判不了 = None）：与 `run()` 回包里那一行同一处算出来。"""
+    rows = requirements(journal_id, catalog=catalog, bundle=bundle)
+    marks = {r["color_mode"] for r in rows if r.get("color_mode")}
+    return marks.pop() if len(marks) == 1 else None
+
+
+_color_memo: dict[tuple, str | None] = {}
+
+
+def cached_color_category(journal_id: str) -> str | None:
+    """`color_category`，读本机缓存的两份期刊库。读 v1 要把整份目录重新校验（秒级），所以按两份缓存的版本记住答案。"""
+    from . import journalfacts_remote, journalremote
+
+    root = journalremote.cache_dir()
+    stamps = []
+    for path in (root / journalremote.INDEX_NAME, root / "bundles"):
+        try:
+            st = path.stat()
+            stamps.append((st.st_mtime_ns, st.st_size))
+        except OSError:
+            stamps.append(None)
+    cached = journalfacts_remote.cached_bundle(journal_id)
+    rev, bundle = cached if cached is not None else (None, None)
+    key = (journal_id, str(root), *stamps, rev)
+    if key not in _color_memo:
+        mode = color_category(journal_id, catalog=effective_catalog(), bundle=bundle)
+        if len(_color_memo) >= 64:
+            _color_memo.clear()
+        _color_memo[key] = mode
+        return mode
+    return _color_memo[key]
 
 
 def stable_id(origin: dict, conditions: dict) -> str:
@@ -1064,6 +1229,91 @@ def _final_state(
     return {"state": "pass", "per_canvas": per}
 
 
+def _height_state(row: dict, canvases: dict) -> dict:
+    """最大高度（ADR 0218 第 4 期）：开源侧直接拿画布高度判，与预检 `page_height_cap` 同一口径。
+
+    大小开本两档只有一档管这块画布，另一档 `not_applicable`；含图注的上限没超过也只能 `confirm`。"""
+    from . import preflight
+
+    path = row["origin"].get("fold_path")
+    if row["source_state"] != "preflight" or not path:
+        return {"state": "confirm", "per_canvas": []}
+    per = []
+    for ref, c in canvases.items():
+        over = False
+        found = preflight.page_height_cap(c.profile, float(c.page["w"]))
+        if found is None or found[0] != path:
+            state = "not_applicable"
+        elif over := preflight.over_height_cap(found[1], float(c.page["h"]), c.profile):
+            state = "confirm"
+        else:
+            state = "confirm" if row.get("includes_caption") else "pass"
+        # 超出和「含图注、判不了」都是 confirm，超出的要说得出来
+        per.append({"canvas": ref, "state": state, **({"over": True} if over else {})})
+    states = {p["state"] for p in per}
+    for state in ("confirm", "pass"):
+        if state in states:
+            return {"state": state, "per_canvas": per}
+    return {"state": "not_applicable" if per else "confirm", "per_canvas": per}
+
+
+def _width_min_state(row: dict, canvases: dict) -> dict:
+    """最小宽度（ADR 0218 第 4 期）：开源侧按整页宽判，与预检 `reports_width_floor` 同一口径。
+
+    窄于下限但页宽另报、或正好是某一栏宽的：`confirm`，不说「小于下限」也不说「符合」。
+    原文是一段区间的，超出上界同样只留 `confirm`：上界没有对应的预检判据，不下结论。"""
+    from . import preflight
+
+    if row["source_state"] != "preflight" or row["origin"].get("fold_path") != "min_width_mm":
+        return {"state": "confirm", "per_canvas": []}
+    upper = row["value"]["upper"] if row["relation"] == "interval" else None
+    per = []
+    for ref, c in canvases.items():
+        w = float(c.page["w"])
+        under = preflight.reports_width_floor(c.profile, w, w)
+        short = preflight.below_width_floor(c.profile, w)
+        above = upper is not None and w > upper + preflight.width_tolerance(c.profile)
+        unknown = short or above or preflight.width_floor(c.profile) is None
+        state = "confirm" if unknown else "pass"
+        per.append({"canvas": ref, "state": state, **({"under": True} if under else {})})
+    state = "confirm" if not per or any(p["state"] == "confirm" for p in per) else "pass"
+    return {"state": state, "per_canvas": per}
+
+
+def _label_state(row: dict, canvases: dict) -> dict:
+    """子图编号写法（ADR 0218 第 4 期）：开源侧看画布上自己的编号，与预检 `panel_label_mismatch` 同一口径。
+    一律 `confirm`，只有不一致的画布记一笔 `mismatch`。"""
+    from . import preflight
+
+    per = []
+    for ref, c in canvases.items():
+        if any(
+            set(preflight.panel_label_mismatch(c.profile, t.get("label"), t.get("bold")))
+            & set(row["label_keys"])
+            for t in c.canvas_texts
+            if isinstance(t, dict) and t.get("panel_label") is True
+        ):
+            per.append({"canvas": ref, "state": "confirm", "mismatch": True})
+    return {"state": "confirm", "per_canvas": per}
+
+
+def _with_label_mismatch(final: dict, row: dict, canvases: dict) -> dict:
+    """同一句原文既管字号 / 字体又管编号写法：判过的结论照留，编号写法不一致的画布补记 `mismatch`，不再说「符合」。
+    还有东西可改的画布留着原来的状态，一键改的按钮不丢。"""
+    bad = {pc["canvas"] for pc in _label_state(row, canvases)["per_canvas"]}
+    if not bad:
+        return final
+    per = {pc["canvas"]: pc for pc in final["per_canvas"]}
+    for ref in canvases:
+        if ref in bad:
+            pc = per.get(ref) or {"canvas": ref, "state": "confirm"}
+            keep = pc["state"] in ("fixable", "choose")
+            per[ref] = {**pc, "state": pc["state"] if keep else "confirm", "mismatch": True}
+    states = {pc["state"] for pc in per.values()}
+    state = next(s for s in ("confirm", "choose", "fixable") if s in states)
+    return {"state": state, "per_canvas": list(per.values())}
+
+
 def run(
     canvases: list[Canvas],
     *,
@@ -1133,6 +1383,14 @@ def run(
         item = checked["requirements"].get(row["ref"])
         if row["check"] in CHECKS:
             final = _final_state(row, item, results, by_canvas, fits, checked["ops"])
+            if row.get("label_keys"):
+                final = _with_label_mismatch(final, row, by_canvas)
+        elif row["check"] == HEIGHT_CHECK:
+            final = _height_state(row, by_canvas)
+        elif row["check"] == WIDTH_MIN_CHECK:
+            final = _width_min_state(row, by_canvas)
+        elif row.get("label_keys"):
+            final = _label_state(row, by_canvas)
         else:
             final = {"state": "confirm", "per_canvas": []}
         reqs.append(
@@ -1148,6 +1406,9 @@ def run(
                 "source_state": row["source_state"],
                 "conditions": row["conditions"],
                 "origin": row["origin"],
+                "formats": row.get("formats", []),
+                "file_size": row.get("file_size"),
+                "color_mode": row.get("color_mode"),
                 "also": row.get("also", []),
                 "state": final["state"],
                 "per_canvas": [

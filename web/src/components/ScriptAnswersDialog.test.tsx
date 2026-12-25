@@ -1,3 +1,4 @@
+import { t as translate } from '@/i18n'
 /**
  * 「记住的输入」管理（ADR 0099 §七）：改答案 = 一条带新答案的请求 + 对这个脚本发起一次重新运行。
  * 另钉一件事：没开着的时候它也挂在 App 上，选择器必须稳定（每次新建 `[]` 会无限重渲染——
@@ -514,6 +515,20 @@ describe('ScriptAnswersDialog', () => {
 })
 
 const rowsOf = () => Array.from(dialog()!.querySelectorAll<HTMLElement>('[data-script-answer]'))
+
+it('全都没带运行参数时不写「无运行参数」；有一组带了才逐行标出', async () => {
+  const plain = { ...ANSWERS['pick.py'][0], answer: 'a' }
+  useScriptInputStore.setState({ answers: { 'pick.py': [plain] } })
+  useScriptInputStore.getState().openManager('pick.py')
+  render()
+  const label = translate('scriptInput.manageDefaultConfig', { ns: 'dialogs' })
+  expect(dialog()!.textContent).not.toContain(label)
+  await act(async () => {
+    useScriptInputStore.setState({ answers: { 'pick.py': [plain, { ...plain, run_config: 'rc_b' }] } })
+  })
+  expect(rowsOf()[0].textContent).toContain(label)
+  expect(rowsOf()[1].textContent).toContain('rc_b')
+})
 
 it('same-index configurations have distinct rows; editing and deleting target that row', async () => {
   const rows = [

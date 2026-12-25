@@ -23,6 +23,7 @@ from . import (
     interference,
     layoutintent,
     license as engine_license,
+    preflight as preflight_mod,
     profiles,
     prohost,
     quicklayoutfig,
@@ -74,9 +75,8 @@ MAX_COLUMNS = 6
 #: 再点一次一键排版图还会再缩 1.5–3 mm。取 0.05 mm（与 `EDGE_TOL_MM` 同量级）：远小于 `RESIDUAL_MM`、
 #: 也小于 500 dpi 的一个像素，肉眼与导出都看不出，同时比真机每轮的 1.5–3 mm 漂移小两个量级。
 BOX_STABLE_MM = 0.05
-#: 页高上限（mm），多图一键排版、跟着内容、没指定列数时用：超过就加一列重排。规范里没有页高字段
-#: （`journals.json` 只有展示项 `info.max_height_mm`，56 家里 5 家写了，最小 210、其余 232.8–240，且不进 profile），
-#: 所以取一个保守的版心高度；一列排下四张宽图曾把页高拉到约 470 mm。
+#: 页高上限（mm），多图一键排版、跟着内容、没指定列数时用：超过就加一列重排。取一个保守的版心高度；
+#: 一列排下四张宽图曾把页高拉到约 470 mm。期刊规定的最大图高更小时用期刊的（`_page_height_limit`，ADR 0218 第 4 期）。
 MAX_PAGE_H_MM = 240.0
 #: 为压低页高而加列时，本身含多个子图的图：里面任何一个子图的绘图区宽度不许缩到原来的这个比例以下（宁可高，也不把子图挤成一条）
 MIN_INNER_SHRINK = 0.5
@@ -1166,6 +1166,15 @@ def _tidy_insides(
     return done
 
 
+def _page_height_limit(profile: dict, width_mm: float) -> float:
+    """这一页排多高就算太高：`MAX_PAGE_H_MM` 与期刊最大图高里较小的。判法与容差同预检 `page-height`，
+    免得刚排完就提示「图高超过上限」，也免得预检不报的页高白加一列。"""
+    found = preflight_mod.page_height_cap(profile, width_mm)
+    if found is None:
+        return MAX_PAGE_H_MM
+    return min(MAX_PAGE_H_MM, found[1] + preflight_mod.height_tolerance(profile))
+
+
 def plan(
     panels: list[Panel],
     fixed: list[dict],
@@ -1518,13 +1527,14 @@ def plan(
 
     # 页高越过上限（四张宽图排成 4 行 1 列曾到约 470 mm）：加一列重排，取第一个合格且不超限的；都不行就留原结果（宁可高也不排坏）。
     # 前提与减列相同；减过列的不再加（更多列已经试过、放不下）
+    max_h = _page_height_limit(profile, tw)
     cur_cols = layoutintent.grid_columns(best[3])
     if (
         may_reduce
         and reduced is None
         and cur_cols
         and (not best[1] or _negligible(best[1]))
-        and page_height() > MAX_PAGE_H_MM
+        and page_height() > max_h
     ):
         kept = best
         for cols in range(cur_cols + 1, min(MAX_COLUMNS, len(panels)) + 1):
@@ -1535,11 +1545,7 @@ def plan(
                 if exc.code not in ("invalid_plan", "page_too_small"):
                     raise
                 continue
-            if (
-                (not got[1] or _negligible(got[1]))
-                and page_height() <= MAX_PAGE_H_MM
-                and not squeezed()
-            ):
+            if (not got[1] or _negligible(got[1])) and page_height() <= max_h and not squeezed():
                 best = got
                 used = (cols, True)
                 break

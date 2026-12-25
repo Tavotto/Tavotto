@@ -160,9 +160,13 @@ class Output:
     #: 生产路径自己说的「透明背景实际怎么处理」：`BG_FIGURE_TRANSPARENT` / `BG_PAGE_TRANSPARENT` /
     #: `BG_AS_SOURCE`；没说 = None（按原样）。
     background: str | None = None
+    #: 打开成品量出来的色彩模式（`cmyk` / `rgb`，ADR 0256）；只有要求转 CMYK 的作业量，其余没有这个键
+    color_space: str | None = None
 
     def to_payload(self) -> dict:
         extra = {"script_report": self.script_report} if self.script_report is not None else {}
+        if self.color_space is not None:
+            extra["color_space"] = self.color_space
         if self.background is not None:
             extra["background"] = self.background
         return {
@@ -256,6 +260,8 @@ class Produced:
     script_report: dict | None = None
     #: 见 `Output.background`：生产者如实声明，不由请求推断。
     background: str | None = None
+    #: 见 `Output.color_space`
+    color_space: str | None = None
     #: 原样复制 / 转码的照片只认冻结源自己声明的两轴密度，供成品检查使用。
     source_dpi: tuple[float, float] | None = None
 
@@ -285,6 +291,9 @@ class ExportJob:
     phase: str = "queued"
     step: int = 0
     total: int = 1
+    #: 成品转成 CMYK 再发布（ADR 0256）。只有投稿核对的导出端点置真；不在 `ExportRequest` 里——
+    #: 普通导出的请求、计划身份与产物与从前逐字节相同。
+    cmyk: bool = False
     _cancel: threading.Event = field(default_factory=threading.Event, repr=False)
     _tmp_dir: Path | None = field(default=None, repr=False)
     # 计算面板实际使用的来源字节，发布前用同一指纹复核。
@@ -864,6 +873,7 @@ def run(
                     manifest=p.manifest,
                     script_report=p.script_report,
                     background=p.background,
+                    color_space=p.color_space,
                 )
             )
             job.step += 1

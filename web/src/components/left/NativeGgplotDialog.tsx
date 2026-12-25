@@ -288,21 +288,21 @@ export function NativeGgplotDialog({ script, onClose }: { script: string; onClos
       ? undefined
       : view === 'pick'
       ? {
-          secondary: <Button variant="secondary" disabled={busy} onClick={backToForm}>{label('back')}</Button>,
-          primary: <Button variant="primary" disabled={!picked || busy} onClick={() => void applyChoice()}>{label('useThis')}</Button>,
+          secondary: <Button variant="secondary" size="lg" disabled={busy} onClick={backToForm}>{label('back')}</Button>,
+          primary: <Button variant="primary" size="lg" disabled={!picked || busy} onClick={() => void applyChoice()}>{label('useThis')}</Button>,
         }
       : view === 'none'
         ? {
-            secondary: <Button variant="secondary" onClick={onClose}>{translate('actions.cancel')}</Button>,
-            primary: <Button variant="primary" onClick={backToForm}>{label('backToForm')}</Button>,
+            secondary: <Button variant="secondary" size="lg" onClick={onClose}>{translate('actions.cancel')}</Button>,
+            primary: <Button variant="primary" size="lg" onClick={backToForm}>{label('backToForm')}</Button>,
           }
         : {
-            secondary: invitation ? undefined : <Button variant="secondary" disabled={busy} onClick={onClose}>{translate('actions.cancel')}</Button>,
+            secondary: invitation ? undefined : <Button variant="secondary" size="lg" disabled={busy} onClick={onClose}>{translate('actions.cancel')}</Button>,
             primary: invitation
-              ? <Button variant="primary" onClick={onClose}>{label('done')}</Button>
+              ? <Button variant="primary" size="lg" onClick={onClose}>{label('done')}</Button>
               : missing.length
-                ? <Button variant="primary" data-native-ggplot-install disabled={busy} onClick={() => void install()}>{translate(installFailed ? 'nativeSession.setup.retry' : 'nativeSession.setup.install', { ns: 'workspace' })}</Button>
-                : <Button variant="primary" disabled={!ready || busy} onClick={() => void run()}>{label(mode === 'run' ? 'run' : 'generateCommand')}</Button>,
+                ? <Button variant="primary" size="lg" data-native-ggplot-install disabled={busy} onClick={() => void install()}>{translate(installFailed ? 'nativeSession.setup.retry' : 'nativeSession.setup.install', { ns: 'workspace' })}</Button>
+                : <Button variant="primary" size="lg" disabled={!ready || busy} onClick={() => void run()}>{label(mode === 'run' ? 'run' : 'generateCommand')}</Button>,
           }
 
   return (

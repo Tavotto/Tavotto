@@ -41,6 +41,7 @@ import { SUGGEST_KEYS, diffSuggestion, patchOf, suggestionFrom, type Suggestion,
 import { fontRangeOf, sameDraftBinding } from '@/lib/dataFigureSpec'
 import { makeOrigin } from '@/lib/dataFigureOrigin'
 import { useFigureOriginStore } from '@/store/figureOriginStore'
+import type { SignifAnswer } from '@/lib/signif'
 import type { DocumentProfile } from '@/types/document'
 import { msg, type UiMessage } from '@/i18n'
 
@@ -343,6 +344,8 @@ interface DataFigureStore {
   clearPrepared: () => void
   /** 「需要你确认」里用户点了某一项：只由右栏那几行调用（建议 / autoPicks 永远不写这两个键）。带着新答案重新出候选，不算动了列角色下拉，不重起「读懂数据」 */
   setConfirm: (key: ConfirmKey, value: string) => void
+  /** 显著性标注（用户自己填的 P 值；null = 不标注）：与 `setConfirm` 同一条路重出候选 */
+  setSignif: (value: SignifAnswer | null) => void
   /** 草稿自己的规范绑定（`DocumentProfile` 形状；null = 默认规范）：第一次出候选时取自激活画布，之后只由右栏「期刊」一行改，不写任何画布 */
   specBinding: DocumentProfile | null
   /** `specBinding` 已经取过了（取一次，换项目 / 重新进入才重取） */
@@ -1905,6 +1908,15 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       // 与换规范同一条路：重出候选、不动 `autoPicks`、这一轮「读懂数据」已起过就不再起（模型读的是数据，不是这两个答案）
       // 只有换「目的」才把预览放回新的第一名（用户就是想看「按这个目的该先看哪张」）；换误差类型等别的确认项，预览仍跟着同一张候选走
       reask((a) => ({ ...a, [key]: value }), key === 'purpose' ? { previewKey: null } : {}, true)
+    },
+
+    setSignif: (value) => {
+      if (get().drawingId || JSON.stringify(get().answers.signif ?? null) === JSON.stringify(value)) return
+      // 与误差类型同一条路：只重画，预览仍跟着同一张候选，不再起「读懂数据」
+      reask((a) => {
+        const { signif: _old, ...rest } = a
+        return value ? { ...rest, signif: value } : rest
+      }, {}, true)
     },
 
     setSpecBinding: (binding) => {

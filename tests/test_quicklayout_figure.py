@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from tavotto.engine import pool, prohost, quicklayout, quicklayoutfig
+from tavotto.engine import pool, preflight, prohost, quicklayout, quicklayoutfig
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
@@ -759,6 +759,19 @@ def test_width_is_kept_only_when_nobody_chose_one(manifests, fixture, solver, kw
     want = width or manifests["roomy"]["size_mm"][0]
     size = {p["prop"]: p["value"] for p in r["out"]["panels"][0]["patches"]}["size_mm"]
     assert size[0] == pytest.approx(want, abs=0.05)
+
+
+@needs_worker
+def test_a_kept_width_over_the_journal_height_cap_is_reported(manifests):
+    """规范只写了最大图高、没写栏宽：照样保持原宽，不为压低图高把图改窄；超高由「图高超过上限」提示。"""
+    w, h = manifests["roomy"]["size_mm"]
+    profile = {"widths_mm": {}, "severity": {}, "max_height_mm": round(h * 0.7, 1)}
+    r = _run("plan", IDENTITY_SOLVER, "roomy", "[]", json.dumps({**AUTO, "profile": profile}))
+    assert r["ok"], r
+    page = r["out"]["page"]
+    assert page["w"] == pytest.approx(w, abs=0.05)
+    found = preflight.run({"page": {"w_mm": page["w"], "h_mm": page["h"]}}, profile)
+    assert any(x["id"] == "page-height" for x in found)
 
 
 @needs_worker

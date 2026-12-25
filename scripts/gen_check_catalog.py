@@ -136,6 +136,18 @@ def model(schema: dict) -> dict:
     font_iv = b["foldable_font_interval"]
     if font_iv["check_item"] not in items:
         raise CatalogError("foldable_font_interval: check_item 不在清单里")
+    height = b["foldable_height"]
+    if height["check_item"] not in items:
+        raise CatalogError("foldable_height: check_item 不在清单里")
+    advised = _strs(height["advised"], "foldable_height.advised")
+    if not set(advised) <= set(prescriptive):
+        raise CatalogError("foldable_height.advised 里有不折叠的语气")
+    floor = b["foldable_width_min"]
+    if floor["check_item"] not in items:
+        raise CatalogError("foldable_width_min: check_item 不在清单里")
+    labels = b["foldable_panel_label"]
+    if labels["check_item"] not in items:
+        raise CatalogError("foldable_panel_label: check_item 不在清单里")
     stage = b["stage"]
     bad_stage = sorted(set(stage.values()) - set(value_sets["stage"]["values"]))
     if bad_stage:
@@ -176,6 +188,28 @@ def model(schema: dict) -> dict:
             "foldable_font_interval": {
                 k: font_iv[k]
                 for k in ("subject", "relation", "unit", "path", "qualifier", "check_item")
+            },
+            "foldable_height": {
+                **{k: height[k] for k in ("condition_key", "qualifier", "check_item", "path")},
+                "subjects": _strs(height["subjects"], "foldable_height.subjects"),
+                "relations": _strs(height["relations"], "foldable_height.relations"),
+                "units": {str(k): float(v) for k, v in height["units"].items()},
+                "paths": {str(k): str(v) for k, v in height["paths"].items()},
+                "small_width_mm": float(height["small_width_mm"]),
+                "advised": advised,
+            },
+            "foldable_width_min": {
+                **{k: floor[k] for k in ("condition_key", "qualifier", "check_item", "path")},
+                "subjects": _strs(floor["subjects"], "foldable_width_min.subjects"),
+                "relations": _strs(floor["relations"], "foldable_width_min.relations"),
+                "condition_values": _strs(floor["condition_values"], "condition_values"),
+                "units": {str(k): float(v) for k, v in floor["units"].items()},
+                "max_mm": float(floor["max_mm"]),
+            },
+            "foldable_panel_label": {
+                **{k: labels[k] for k in ("qualifier", "check_item")},
+                "subjects": _strs(labels["subjects"], "foldable_panel_label.subjects"),
+                "paths": {str(k): dict(v) for k, v in labels["paths"].items()},
             },
             "confirm_units": [
                 {"subject": k, "units": _strs(v, f"confirm_units.{k}")}
@@ -309,6 +343,19 @@ def render_py(m: dict) -> str:
                     for p in v2["foldable_by_column"]["paths"].values()
                 },
                 v2["foldable_font_interval"]["path"]: v2["foldable_font_interval"]["check_item"],
+                **{
+                    p: v2["foldable_height"]["check_item"]
+                    for p in (
+                        v2["foldable_height"]["path"],
+                        *v2["foldable_height"]["paths"].values(),
+                    )
+                },
+                v2["foldable_width_min"]["path"]: v2["foldable_width_min"]["check_item"],
+                **{
+                    path: v2["foldable_panel_label"]["check_item"]
+                    for paths in v2["foldable_panel_label"]["paths"].values()
+                    for path in paths.values()
+                },
             }
         ),
         "#: 带图类条件的分辨率下限（ADR 0227 §五）：事实的（主语, 单位, 条件键, 比较）与折成的标量路径。\n"
@@ -329,6 +376,29 @@ def render_py(m: dict) -> str:
         "#: 字号区间的下界作建议（维护者 2026-12-16）：事实的（主语, 比较, 单位）→（规则路径, qualifier）。\n"
         f"V2_FONT_INTERVAL_FOLD = {_py((v2['foldable_font_interval']['subject'], v2['foldable_font_interval']['relation'], v2['foldable_font_interval']['unit']))}\n"
         f"V2_FONT_INTERVAL_TARGET = {_py((v2['foldable_font_interval']['path'], v2['foldable_font_interval']['qualifier']))}",
+        "#: 成图最大高度（ADR 0218 第 4 期）：认哪些事实、换算到 mm 的倍数、开本 → 规则路径；小开本栏宽；只给建议的语气。\n"
+        f"V2_HEIGHT_FOLD_SUBJECTS = {_py(_t(v2['foldable_height']['subjects']))}\n"
+        f"V2_HEIGHT_FOLD_RELATIONS = {_py(_t(v2['foldable_height']['relations']))}\n"
+        f"V2_HEIGHT_FOLD_UNITS: dict[str, float] = {_py(v2['foldable_height']['units'])}\n"
+        f"V2_HEIGHT_FOLD_CONDITION_KEY = {_py(v2['foldable_height']['condition_key'])}\n"
+        f"V2_HEIGHT_FOLD_QUALIFIER = {_py(v2['foldable_height']['qualifier'])}\n"
+        f"V2_HEIGHT_FOLD_PATH = {_py(v2['foldable_height']['path'])}\n"
+        f"V2_HEIGHT_FOLD_PATHS: dict[str, str] = {_py(v2['foldable_height']['paths'])}\n"
+        f"SMALL_FORMAT_WIDTH_MM = {_py(v2['foldable_height']['small_width_mm'])}\n"
+        f"HEIGHT_ADVISED_STRENGTHS = {_py(_t(v2['foldable_height']['advised']))}",
+        "#: 图文件最小宽度（ADR 0218 第 4 期）：认哪些事实、换算到 mm 的倍数、许带的条件、下限的合理上限。\n"
+        f"V2_WIDTH_MIN_FOLD_SUBJECTS = {_py(_t(v2['foldable_width_min']['subjects']))}\n"
+        f"V2_WIDTH_MIN_FOLD_RELATIONS = {_py(_t(v2['foldable_width_min']['relations']))}\n"
+        f"V2_WIDTH_MIN_FOLD_UNITS: dict[str, float] = {_py(v2['foldable_width_min']['units'])}\n"
+        f"V2_WIDTH_MIN_FOLD_CONDITION_KEY = {_py(v2['foldable_width_min']['condition_key'])}\n"
+        f"V2_WIDTH_MIN_FOLD_CONDITION_VALUES = {_py(_t(v2['foldable_width_min']['condition_values']))}\n"
+        f"V2_WIDTH_MIN_FOLD_QUALIFIER = {_py(v2['foldable_width_min']['qualifier'])}\n"
+        f"V2_WIDTH_MIN_FOLD_PATH = {_py(v2['foldable_width_min']['path'])}\n"
+        f"V2_WIDTH_MIN_FOLD_MAX_MM = {_py(v2['foldable_width_min']['max_mm'])}",
+        "#: 子图编号写法（ADR 0218 第 4 期）：看哪些主语、大小写与粗体各按语气折到哪条规则路径。\n"
+        f"V2_PANEL_LABEL_SUBJECTS = {_py(_t(v2['foldable_panel_label']['subjects']))}\n"
+        f"V2_PANEL_LABEL_QUALIFIER = {_py(v2['foldable_panel_label']['qualifier'])}\n"
+        f"V2_PANEL_LABEL_PATHS: dict[str, dict[str, str]] = {_py(v2['foldable_panel_label']['paths'])}",
         "V2_CONFIRM_UNITS: dict[str, tuple[str, ...]] = "
         + _py({r["subject"]: _t(r["units"]) for r in v2["confirm_units"]}),
         f"V2_CONFIRM_RELATIONS = {_py(_t(v2['confirm_relations']))}\n"
@@ -387,6 +457,10 @@ def render_ts(m: dict) -> str:
         + _ts({r["subject"]: r["units"] for r in v2["confirm_units"]}),
         "/** 名单型「需要你确认」；词表 `journal.field.v2_<主语>`。 */",
         f"export const V2_CONFIRM_LISTS = {_ts(v2['confirm_lists'])} as const",
+        "/** 小开本期刊的栏宽（mm）：画布等于它时用小开本的高度上限。 */",
+        f"export const SMALL_FORMAT_WIDTH_MM = {_ts(v2['foldable_height']['small_width_mm'])}",
+        "/** 高度上限只作建议的语气（检查不抬级）。 */",
+        f"export const HEIGHT_ADVISED_STRENGTHS: readonly string[] = {_ts(v2['foldable_height']['advised'])}",
         "/** v1 三档阶段（确认行的 stage 只认这几档，其余按 any）。 */",
         f"export const V1_STAGES = {_ts(m['value_sets']['stage']['values'])} as const",
         "",

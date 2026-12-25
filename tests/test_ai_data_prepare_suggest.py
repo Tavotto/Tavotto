@@ -37,7 +37,8 @@ def _registered_adapter_is_cleaned():
 
 def turns_with(plot) -> list[dict]:
     args = {"summary": "done"} if plot is None else {"summary": "done", "plot": plot}
-    return [turn(call("create_file", content=GOOD)), turn(call("finish", **args))]
+    # 画不全的建议先退回一次（ADR 0215 修订 2026-12-25）；原样再交就收
+    return [turn(call("create_file", content=GOOD)), *([turn(call("finish", **args))] * 2)]
 
 
 def suggested_after(proj, plot) -> dict:
@@ -112,7 +113,7 @@ def test_at_most_eight_y_columns_and_the_tool_schema_names_the_three_roles(proj)
         t for t in prepare_tools.DataPrepareToolset().tools(_env(proj)) if t.name == "finish"
     ]
     props = finish.schema["properties"]["plot"]["properties"]
-    assert set(props) == {"y", "x", "group", "x_kind", "color", "y_scale"}
+    assert set(props) == {"y", "x", "group", "x_kind", "color", "y_scale", "error"}
     assert props["y_scale"]["enum"] == ["linear", "log"]
     assert finish.schema.get("required") in ([], None)
 

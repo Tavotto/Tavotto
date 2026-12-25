@@ -417,6 +417,7 @@
     "viewFiles": "Ver arquivos",
     "viewResult": "Ver",
     "journalUnlisted": "{{journal}} não lista o formato {{format}}",
+    "journalPartial": "{{journal}} recomenda o formato {{format}} apenas para algumas figuras",
     "journalDpi": "Exigências de {{journal}} (dpi)\n{{detail}}",
     "runningScripts": "Executando scripts…",
     "autoRunFailed": "Não foi possível executar os scripts de {{files}}. Verifique os scripts e tente novamente."
@@ -1118,9 +1119,6 @@
   },
   "readiness": {
     "addToCanvas": "Adicionar à prancheta",
-    "allEditable_one": "{{count}} figura pronta",
-    "allEditable_many": "{{count}} figuras prontas",
-    "allEditable_other": "{{count}} figuras prontas",
     "allScriptsHint": "Todos os arquivos .py do projeto estão listados. Execute um deles para vinculá-lo com base no que ele realmente desenha.",
     "allScriptsTitle": "Todos os scripts",
     "autoLink": "Vincular automaticamente",
@@ -1180,11 +1178,6 @@
     },
     "sourcePrefix": "Registrado em: ",
     "staleReport": "Exibindo o último status que foi possível carregar. Ele pode estar desatualizado.",
-    "summary": {
-      "editable": "Editável",
-      "layoutOnly": "Somente layout",
-      "pending": "Ainda sem script vinculado"
-    },
     "title": "Status do projeto",
     "useScript": "Usar {{script}}",
     "write": "Gravar",
@@ -2955,6 +2948,8 @@
     "panelHistoricalNotice": "Esta fonte histórica salva refere-se a orientações após a aceitação em princípio. Os requisitos atuais não foram confirmados; consulte as diretrizes do periódico.",
     "unspecified": "Não registrado neste instantâneo",
     "hasRequirement": "Tem um requisito",
+    "fontEmbed": "Todas incorporadas",
+    "fontEmbedOrOutline": "Incorporadas ou convertidas em curvas",
     "strengthRequired": "Obrigatório",
     "strengthRecommended": "Recomendado",
     "strengthExample": "Exemplo",
@@ -2965,6 +2960,8 @@
     "quotaLater": "A cota de periódicos se esgotou por enquanto. Tente novamente mais tarde",
     "needsNetwork": "É necessária uma conexão para baixar este periódico",
     "yes": "Sim",
+    "labelUpper": "Maiúsculas",
+    "labelLower": "Minúsculas",
     "no": "Não",
     "noLimit": "Sem limite",
     "formatsPreferred": "Preferenciais: {{list}}",
@@ -3004,7 +3001,11 @@
       "page_columns": "Larguras de coluna",
       "v2_raster_dpi_dpi": "Bitmap",
       "v2_font_family": "Família da fonte",
+      "v2_font_embedding": "fontes incorporadas",
       "v2_font_size_pt": "Tamanho da fonte",
+      "v2_figure_file_size_KB": "Tamanho por arquivo",
+      "v2_figure_file_size_MB": "Tamanho por arquivo",
+      "v2_figure_file_size_GB": "Tamanho por arquivo",
       "v2_file_format": "Formato de arquivo",
       "v2_color_mode": "Modo de cor",
       "v2_min_line_width_pt": "Espessura da linha",
@@ -3029,6 +3030,14 @@
       "min_raster_dpi_line_art": "Resolução de traço",
       "min_raster_dpi_photo": "Resolução de fotografias",
       "min_raster_dpi_combination": "Resolução de figuras combinadas",
+      "min_width_mm": "Largura mínima",
+      "panel_label_case": "Caixa dos rótulos de painel",
+      "panel_label_case_advised": "Caixa dos rótulos de painel",
+      "panel_label_bold": "Rótulos de painel em negrito",
+      "panel_label_bold_advised": "Rótulos de painel em negrito",
+      "max_height_mm": "Altura máxima",
+      "max_height_small_mm": "Altura máxima (periódicos de formato pequeno)",
+      "max_height_large_mm": "Altura máxima (periódicos de formato grande)",
       "min_line_width_pt": "Espessura mínima da linha",
       "line_widths_pt": "Espessuras de linha",
       "font_family_latin_accepted": "Fontes aceitas",
@@ -3349,6 +3358,7 @@
     "ackAllTip": "Marcar como revisado",
     "fig": {
       "width": "{{w}} mm de largura, sem alteração",
+      "widthOnly": "{{w}} mm de largura",
       "widthChanged": "Largura: {{from}} → {{to}} mm",
       "chooseColumn": "{{w}} mm de largura. Escolha uma coluna:",
       "layoutTo": "{{value}} mm",
@@ -3370,6 +3380,9 @@
     },
     "name": {
       "width_final": "Largura",
+      "width_min": "Largura mínima",
+      "height_max": "Altura máxima",
+      "file_size_max": "Tamanho por arquivo",
       "font_size_min": "Tamanho mínimo da fonte",
       "font_size_max": "Tamanho máximo da fonte",
       "panelLabelSize": "Tamanho dos rótulos de painel",
@@ -3379,6 +3392,7 @@
       "other": "Diretriz"
     },
     "want": {
+      "printCmyk": "CMYK para impressão",
       "atMost": "no máximo {{value}}",
       "atLeast": "no mínimo {{value}}",
       "listSep": ", "
@@ -3390,6 +3404,10 @@
       "line": "Engrossar para {{value}} pt"
     },
     "result": {
+      "willConvert": "Será CMYK; as cores mudam um pouco",
+      "colorShift": "As cores mudam um pouco",
+      "stillRgb": "não convertido para CMYK",
+      "needsConversion": "Converter para CMYK",
       "pass": "atende",
       "fixed": "corrigido",
       "acked": "Revisado",
@@ -3397,6 +3415,10 @@
       "fixable": "Pode ser corrigido conforme as diretrizes",
       "confirm": "Conferir com as diretrizes",
       "not_applicable": "Não se aplica",
+      "over": "Acima do limite",
+      "under": "Abaixo do mínimo",
+      "labelMismatch": "Estilo dos rótulos diferente",
+      "notEmbedded": "fontes não incorporadas",
       "figs": "Figura {{figs}}: {{state}}",
       "partSep": "; "
     },
@@ -3414,6 +3436,7 @@
     "back": "Voltar",
     "close": "Fechar",
     "files": {
+      "color": "Cor",
       "vector": "Vetorial",
       "ppi": "{{ppi}} ppi",
       "naming": "Nomes",

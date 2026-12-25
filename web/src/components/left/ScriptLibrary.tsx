@@ -501,12 +501,15 @@ function ScriptRow({
             !busy && 'text-ink-3 group-hover:text-ink focus-visible:text-ink',
             // 同一颗钮（焦点不丢）：陈述句状态下常态不可见，悬停 / 键盘聚焦才在原位换成文字「运行」
             plain &&
-              'absolute right-8 w-auto px-2.5 text-sm opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100',
+              'absolute w-auto px-2.5 text-sm opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100',
+            // 有「记住的输入」时右侧是两颗钮（那颗 + ⋯），「运行」再往左让一颗
+            plain && (hasAnswers ? 'right-[4.125rem]' : 'right-8'),
           )}
         >
           {busy ? <Square size={ICON_SIZE.sm} /> : plain ? sc('runShort') : <Play size={ICON_SIZE.sm} />}
         </IconButton>
-        <RowMenu state={menu} label={sc('rowActions', { script: entry.script })} width={200} className={plain ? 'absolute right-0.5' : undefined} data-script-menu={entry.script}>
+        {/* 陈述句状态下 ⋯ 不占位，状态文字才能靠到右缘；有「记住的输入」时照常占位，否则两颗钮叠在同一处、点到的是菜单 */}
+        <RowMenu state={menu} label={sc('rowActions', { script: entry.script })} width={200} className={plain && !hasAnswers ? 'absolute right-0.5' : undefined} data-script-menu={entry.script}>
           <MenuItem
             icon={busy ? Square : Play}
             disabled={!!run?.cancelRequested || !!batchLive}

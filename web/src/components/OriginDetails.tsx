@@ -1,5 +1,4 @@
 import { useTranslation } from 'react-i18next'
-import { Badge } from '@/components/ui/Badge'
 import {
   coverageCodeText,
   coverageDetails,
@@ -100,8 +99,6 @@ export function DistFailureList({ reasons }: { reasons: readonly string[] }) {
 export function UserSpecifiedBadge() {
   useTranslation('workspace')
   return (
-    <Badge tone="warn" data-origin-trust="user_specified_unverified">
-      {og('detail.userSpecifiedBadge')}
-    </Badge>
+    <span data-origin-trust="user_specified_unverified">{og('detail.userSpecifiedBadge')}</span>
   )
 }

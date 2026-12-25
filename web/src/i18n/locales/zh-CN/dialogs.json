@@ -426,6 +426,7 @@
     "viewFiles": "查看文件",
     "viewResult": "查看",
     "journalUnlisted": "{{journal}} 未列出 {{format}}",
+    "journalPartial": "{{journal}} 仅建议部分图用 {{format}} 格式",
     "journalDpi": "{{journal}} 要求（dpi）\n{{detail}}",
     "runningScripts": "正在运行脚本…",
     "autoRunFailed": "未能运行 {{files}} 的脚本，请检查脚本后重试。"
@@ -1117,7 +1118,6 @@
   },
   "readiness": {
     "addToCanvas": "添加到画布",
-    "allEditable_other": "{{count}} 张图已就绪",
     "allScriptsHint": "这里列出全部 .py。试运行一次，按实际画出的图建立关联。",
     "allScriptsTitle": "全部脚本",
     "autoLink": "自动连接",
@@ -1171,11 +1171,6 @@
     },
     "sourcePrefix": "记录位置：",
     "staleReport": "显示上次成功取回的状态，可能已过期。",
-    "summary": {
-      "editable": "可编辑",
-      "layoutOnly": "仅可排版",
-      "pending": "待关联脚本"
-    },
     "title": "项目接入状态",
     "useScript": "用 {{script}}",
     "write": "写入",
@@ -2924,6 +2919,8 @@
     "panelHistoricalNotice": "这是已保存的历史来源，涉及原则接收后的建议；现行要求未知，请核对期刊指南。",
     "unspecified": "当前快照未记录",
     "hasRequirement": "有要求",
+    "fontEmbed": "全部嵌入",
+    "fontEmbedOrOutline": "嵌入或转曲均可",
     "strengthRequired": "必须",
     "strengthRecommended": "建议",
     "strengthExample": "举例",
@@ -2934,6 +2931,8 @@
     "quotaLater": "期刊额度暂时用完了，稍后再试",
     "needsNetwork": "这本期刊需要联网下载",
     "yes": "是",
+    "labelUpper": "大写",
+    "labelLower": "小写",
     "no": "否",
     "noLimit": "不限",
     "formatsPreferred": "推荐 {{list}}",
@@ -2973,7 +2972,11 @@
       "page_columns": "栏宽",
       "v2_raster_dpi_dpi": "位图",
       "v2_font_family": "字体",
+      "v2_font_embedding": "字体嵌入",
       "v2_font_size_pt": "字号",
+      "v2_figure_file_size_KB": "单个文件大小",
+      "v2_figure_file_size_MB": "单个文件大小",
+      "v2_figure_file_size_GB": "单个文件大小",
       "v2_file_format": "文件格式",
       "v2_color_mode": "色彩模式",
       "v2_min_line_width_pt": "线宽",
@@ -2998,6 +3001,14 @@
       "min_raster_dpi_line_art": "线条图分辨率",
       "min_raster_dpi_photo": "照片分辨率",
       "min_raster_dpi_combination": "组合图分辨率",
+      "min_width_mm": "最小宽度",
+      "panel_label_case": "子图编号字母",
+      "panel_label_case_advised": "子图编号字母",
+      "panel_label_bold": "子图编号加粗",
+      "panel_label_bold_advised": "子图编号加粗",
+      "max_height_mm": "最大高度",
+      "max_height_small_mm": "最大高度（小开本期刊）",
+      "max_height_large_mm": "最大高度（大开本期刊）",
       "min_line_width_pt": "最小线宽",
       "line_widths_pt": "线宽",
       "font_family_latin_accepted": "字体",
@@ -3292,6 +3303,7 @@
     "ackAllTip": "记为看过了",
     "fig": {
       "width": "宽 {{w}} mm，不用改",
+      "widthOnly": "宽 {{w}} mm",
       "widthChanged": "宽 {{from}} → {{to}} mm",
       "chooseColumn": "宽 {{w}} mm，选一档栏宽",
       "layoutTo": "排到 {{value}} mm",
@@ -3311,6 +3323,9 @@
     },
     "name": {
       "width_final": "图宽",
+      "width_min": "最小宽度",
+      "height_max": "最大高度",
+      "file_size_max": "单个文件大小",
       "font_size_min": "最小字号",
       "font_size_max": "最大字号",
       "panelLabelSize": "子图标签字号",
@@ -3320,6 +3335,7 @@
       "other": "原文要求"
     },
     "want": {
+      "printCmyk": "印刷版 CMYK",
       "atMost": "不大于 {{value}}",
       "atLeast": "不小于 {{value}}",
       "listSep": "、"
@@ -3331,6 +3347,10 @@
       "line": "加粗到 {{value}} pt"
     },
     "result": {
+      "willConvert": "保存时自动转换，颜色略有变化",
+      "colorShift": "颜色略有变化",
+      "stillRgb": "未能转为 CMYK",
+      "needsConversion": "需另行转为 CMYK",
       "pass": "符合",
       "fixed": "已改",
       "acked": "看过了",
@@ -3338,6 +3358,10 @@
       "fixable": "可以照原文改",
       "confirm": "对着原文看一眼",
       "not_applicable": "用不上",
+      "over": "超过上限",
+      "under": "小于下限",
+      "labelMismatch": "子图编号写法不一致",
+      "notEmbedded": "字体未嵌入",
       "figs": "图 {{figs}} {{state}}",
       "partSep": "，"
     },
@@ -3355,6 +3379,7 @@
     "back": "返回",
     "close": "关闭",
     "files": {
+      "color": "色彩",
       "vector": "矢量",
       "ppi": "{{ppi}} ppi",
       "naming": "命名",

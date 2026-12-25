@@ -1253,7 +1253,7 @@
     "exportPackage": "匯出專案封裝檔",
     "exportCanvasPackage": "僅封裝目前畫布",
     "exportSelectedCanvases": "封裝所選畫布",
-    "packageCanvasDescription": "選擇要分享的畫布。封裝檔只會包含所選畫布及其引用的資源。",
+    "packageCanvasDescription": "封裝檔只會包含所選畫布及其引用的資源。",
     "exportTip": "匯出 PNG / PDF",
     "fitCanvas": "符合畫布大小",
     "foreignExport": {
@@ -1708,7 +1708,7 @@
         "notPipAiSandbox": "此指令碼需要 {{name}}，但它僅存在於網頁版 ChatGPT 中，無法在這裡安裝。",
         "localMissing": "找不到本機模組 {{name}}（指令碼已將 {{dirs}} 加入搜尋路徑；請確認該資料夾是否存在）。",
         "userSpecifiedBadge": "由您指定，未經驗證",
-        "trustNote": "您輸入的名稱不屬於可信任的來源：{{product}} 無法驗證，因此安裝前會再請您確認一次。",
+        "trustNote": "{{product}} 無法驗證您輸入的套件名稱，安裝前會再請您確認一次。",
         "alternatives": "有多個套件可提供此模組；系統會先安裝 {{distribution}}。若要改用其他套件，請切換至您自己的 Python 環境。"
       },
       "dialog": {

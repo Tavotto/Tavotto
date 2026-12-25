@@ -14,6 +14,7 @@ const submissionCheckReport = vi.fn()
 const submissionCheckFolder = vi.fn()
 const exportState = vi.fn()
 const cancelExport = vi.fn()
+const submissionCheckColorMode = vi.fn()
 
 const desktop = { isDesktop: vi.fn(() => false), pickDirectory: vi.fn() }
 vi.mock('@/lib/desktop', async (importOriginal) => ({
@@ -29,6 +30,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   submissionCheckFolder: (...a: unknown[]) => submissionCheckFolder(...a),
   exportState: (...a: unknown[]) => exportState(...a),
   cancelExport: (...a: unknown[]) => cancelExport(...a),
+  submissionCheckColorMode: (...a: unknown[]) => submissionCheckColorMode(...a),
 }))
 
 import { useDocumentStore } from './documentStore'
@@ -38,6 +40,7 @@ import {
   currentReport,
   replaceAndSave,
   saveSubmission,
+  setSubmitColor,
   setSubmitFormat,
   setSubmitNaming,
   stopSaving,
@@ -121,6 +124,9 @@ beforeEach(() => {
   for (const f of [submissionCheckExportStart, submissionCheckReport, submissionCheckFolder, exportState, cancelExport]) f.mockReset()
   submissionCheckFolder.mockResolvedValue({ ok: true, folder: '/tmp/out', existing: [] })
   cancelExport.mockResolvedValue({ cancelling: true })
+  submissionCheckColorMode.mockReset()
+  submissionCheckColorMode.mockResolvedValue(null)
+  useSubmitSaveStore.setState({ color: 'cmyk', cmykOnly: false })
   submissionCheckReport.mockResolvedValue({ ok: true, name: '投稿核对报告.pdf', folder: '/tmp/out', pages: 1 })
   useSubmitStore.setState({ open: false, seq: 0, phase: 'setup', journal: null, busy: false, pendingId: null, canvases: [], requirements: [], done: {}, failure: null })
 })
@@ -441,5 +447,221 @@ describe('投稿保存的 ppi 初值：画布列表填好之后按实际图类�
     await act(async () => fillCanvases(a))
     expect(useSubmitSaveStore.getState().format).toBe('png')
     expect(useSubmitSaveStore.getState().ppi).toBe(1000)
+  })
+})
+
+it('色彩模式行在结果到达时按画布下结论：有静态 PDF 素材不说「符合」，全是重画的图才说', async () => {
+  const rgb = req({ id: 'v2:c', check: null, source_state: 'confirm', state: 'confirm', color_mode: 'rgb' })
+  await seedResult()
+  useSubmitStore.setState({ requirements: [rgb] })
+  expect(useSubmitStore.getState().requirements[0].state).toBe('confirm')
+  // 两块画布的图都带上重画记号（跳过的画布不导出，不算）
+  const [a, b] = useSubmitStore.getState().canvases
+  for (const id of [a.id, b.id]) {
+    s().switchCanvas(id)
+    s().commit(literal('重画'), (d) => {
+      const p = d.objects[0] as PanelObject
+      p.overrides = [{ gid: 'figure', prop: 'frame', value: 'savefig' }]
+    })
+  }
+  useSubmitStore.setState({ requirements: [{ ...rgb }] })
+  expect(useSubmitStore.getState().requirements[0].state).toBe('pass')
+})
+
+describe('单个文件大小（ADR 0218 第 4 期 file_size_max）', () => {
+  const sizeReq = () =>
+    req({
+      id: 'v2:s', check: 'file_size_max', relation: 'lte', value: 10, unit: 'MB', source_state: 'confirm', state: 'confirm',
+      conditions: {}, file_size: { pass_max: 10_000_000, over_above: 10_485_760 },
+    })
+  const row = () => useSubmitStore.getState().requirements[0]
+  const sized = (name: string, bytes: number) =>
+    job('done', name, { outputs: [{ format: 'pdf', name, status: 'done', manifest: MANIFEST, error: null, bytes }] as unknown as ExportJob['outputs'] })
+
+  async function seed(second: ExportJob) {
+    await seedResult()
+    useSubmitStore.setState({ requirements: [sizeReq()] })
+    submissionCheckFolder.mockResolvedValue({ ok: true, existing: [] })
+    submissionCheckReport.mockResolvedValue({ ok: true, name: '投稿核对报告.pdf' })
+    submissionCheckExportStart
+      .mockResolvedValueOnce(sized('Figure 1.pdf', 1_000))
+      .mockResolvedValueOnce(second)
+    exportState.mockImplementation(async (id: string) => (id.includes('Figure 1') ? sized('Figure 1.pdf', 1_000) : second))
+  }
+  const reportResult = () => submissionCheckReport.mock.calls.at(-1)![0].report.items[0].result
+
+  it('写报告之前按真实字节判：超过的点名，报告与已保存页读同一行', async () => {
+    await seed(sized('Figure 2.pdf', 20_000_000))
+    await saveSubmission('/out')
+    expect(row().per_canvas.map((p) => !!p.over)).toEqual([false, true])
+    expect(reportResult()).toBe('图 2 超过上限')
+  })
+  it('重新保存：旧结论先撤掉，按这次的文件重判', async () => {
+    await seed(sized('Figure 2.pdf', 20_000_000))
+    await saveSubmission('/out')
+    submissionCheckExportStart.mockReset()
+    submissionCheckExportStart.mockImplementation(async () => {
+      expect(row().per_canvas).toEqual([])
+      return sized('Figure 1.pdf', 1_000)
+    })
+    exportState.mockImplementation(async () => sized('Figure 1.pdf', 1_000))
+    await saveSubmission('/out')
+    expect([row().state, reportResult()]).toEqual(['pass', '符合'])
+  })
+  it('部分失败：不说符合', async () => {
+    await seed(job('failed', 'Figure 2.pdf'))
+    await saveSubmission('/out')
+    expect([row().state, row().source_state]).toEqual(['confirm', 'confirm'])
+    expect(reportResult()).toBe('需要你确认')
+  })
+  it('保存失败：上一次的结论清掉', async () => {
+    await seed(sized('Figure 2.pdf', 2_000))
+    await saveSubmission('/out')
+    expect(row().state).toBe('pass')
+    submissionCheckFolder.mockResolvedValue({ ok: false, code: 'folder_unwritable' })
+    await saveSubmission('/out')
+    expect(row()).toMatchObject({ state: 'confirm', source_state: 'confirm', per_canvas: [] })
+  })
+  it('报告撞名后换个文件夹：结论撤掉', async () => {
+    await seed(sized('Figure 2.pdf', 2_000))
+    submissionCheckReport.mockResolvedValue({ ok: false, code: 'conflict' })
+    await saveSubmission('/out')
+    expect(row().state).toBe('pass')
+    stopSaving()
+    expect(row().state).toBe('confirm')
+  })
+})
+
+describe('保存时转 CMYK（ADR 0256）', () => {
+  const colorReq = () =>
+    req({
+      id: 'v2:c', check: null, relation: 'in', value: ['CMYK'], unit: null, color_mode: 'cmyk',
+      source_state: 'confirm', state: 'confirm', conditions: {},
+    })
+  const row = () => useSubmitStore.getState().requirements[0]
+  // 后端回执的真实形状：`color_space` 在每个 output 上
+  const colored = (name: string, color_space?: 'cmyk' | 'rgb') =>
+    job('done', name, {
+      outputs: [{ format: 'pdf', name, status: 'done', manifest: MANIFEST, error: null, bytes: 9, ...(color_space ? { color_space } : {}) }],
+    } as unknown as Partial<ExportJob>)
+  const reportResult = () => submissionCheckReport.mock.calls.at(-1)![0].report.items[0].result
+
+  async function seed(second: 'cmyk' | 'rgb' | undefined) {
+    await seedResult()
+    useSubmitStore.setState({ requirements: [colorReq()] })
+    submissionCheckExportStart.mockImplementation(async (_f: string, r: { filename: string }) =>
+      colored(`${r.filename}.pdf`, r.filename === 'Figure 2' ? second : 'cmyk'),
+    )
+    exportState.mockImplementation(async (id: string) =>
+      id.includes('Figure 2') ? colored('Figure 2.pdf', second) : colored('Figure 1.pdf', 'cmyk'),
+    )
+  }
+  const sentCmyk = () => submissionCheckExportStart.mock.calls.map((c) => c[2])
+
+  it('默认发 cmyk；全部成品是 CMYK 才写符合，并带颜色会变', async () => {
+    await seed('cmyk')
+    expect([row().will_convert, row().state]).toEqual([true, 'confirm'])
+    await saveSubmission('/out')
+    expect(sentCmyk()).toEqual([true, true])
+    expect([row().state, reportResult()]).toEqual(['pass', '符合 · 颜色略有变化'])
+  })
+  it('有一张回执是 rgb：按图点名', async () => {
+    await seed('rgb')
+    await saveSubmission('/out')
+    expect([row().state, reportResult()]).toEqual(['confirm', '图 2 未能转为 CMYK'])
+  })
+  it('回执没带 color_space：不说符合', async () => {
+    await seed(undefined)
+    await saveSubmission('/out')
+    expect([row().state, row().saved_color]).toEqual(['confirm', undefined])
+  })
+  it('改回 RGB：请求不带转换，仍写要另行转换', async () => {
+    await seed(undefined)
+    await act(async () => setSubmitColor('rgb'))
+    await act(async () => setSubmitFormat('tiff'))
+    await act(async () => useSubmitStore.setState({ requirements: [colorReq()] }))
+    await saveSubmission('/out')
+    expect(sentCmyk()).toEqual([false, false])
+    expect([row().needs_conversion, row().will_convert]).toEqual([true, undefined])
+  })
+  it('存 PNG 不转', async () => {
+    await seed(undefined)
+    await act(async () => setSubmitFormat('png'))
+    await saveSubmission('/out')
+    expect(sentCmyk()).toEqual([false, false])
+  })
+  it('重新保存 / 停止：上一次的结论撤掉', async () => {
+    await seed('cmyk')
+    await saveSubmission('/out')
+    stopSaving()
+    expect([row().state, row().saved_color, row().will_convert]).toEqual(['confirm', undefined, true])
+  })
+  it('起步页的「色彩」行：按选中期刊问后端，迟到的旧回答不算数', async () => {
+    await seedResult()
+    let late: (v: string) => void = () => {}
+    submissionCheckColorMode
+      .mockImplementationOnce(() => new Promise((done) => (late = done)))
+      .mockResolvedValue('rgb')
+    const pick = (id: string) => useSubmitStore.setState({ journal: { id, label: id, binding: { id: 'journal-base-v1' } } })
+    await act(async () => pick('first'))
+    await act(async () => pick('second'))
+    await act(async () => late('cmyk'))
+    expect(useSubmitSaveStore.getState().cmykOnly).toBe(false)
+    submissionCheckColorMode.mockResolvedValue('cmyk')
+    await act(async () => pick('third'))
+    expect(useSubmitSaveStore.getState().cmykOnly).toBe(true)
+  })
+})
+
+describe('字体嵌入（ADR 0218 第 4 期 font_embedding）', () => {
+  const fontReq = () =>
+    req({
+      id: 'v2:e', check: 'font_embedding', relation: 'in', value: ['embedded'], unit: null, source_state: 'confirm', state: 'confirm',
+      conditions: {}, origin: { catalog: 'v2', fact_id: 'e', subject: 'font_embedding', quote: 'q', link: '', retrieved: '' },
+    })
+  const row = () => useSubmitStore.getState().requirements[0]
+  const made = (name: string, embedded: string) =>
+    job('done', name, {
+      outputs: [{ format: 'pdf', name, status: 'done', error: null, manifest: { ...MANIFEST, checks: { size: 'verified', fonts_embedded: embedded } } }] as unknown as ExportJob['outputs'],
+    })
+
+  async function seed(first: string, second: string) {
+    await seedResult()
+    useSubmitStore.setState({ requirements: [fontReq()] })
+    submissionCheckExportStart.mockResolvedValueOnce(made('Figure 1.pdf', first)).mockResolvedValueOnce(made('Figure 2.pdf', second))
+    exportState.mockImplementation(async (id: string) => (id.includes('Figure 1') ? made('Figure 1.pdf', first) : made('Figure 2.pdf', second)))
+  }
+
+  it('写报告之前按成品判：没嵌入的点名', async () => {
+    await seed('verified', 'failed')
+    await saveSubmission('/out')
+    expect(row().per_canvas.map((p) => !!p.unembedded)).toEqual([false, true])
+    expect(submissionCheckReport.mock.calls.at(-1)![0].report.items[0].result).toBe('图 2 字体未嵌入')
+  })
+
+  it('全部嵌入才符合；重新保存、停止都先撤掉旧结论', async () => {
+    await seed('verified', 'not_applicable')
+    await saveSubmission('/out')
+    expect(row().state).toBe('pass')
+    submissionCheckExportStart.mockReset()
+    submissionCheckExportStart.mockImplementation(async () => {
+      expect([row().state, row().per_canvas]).toEqual(['confirm', []])
+      throw new Error('boom')
+    })
+    await saveSubmission('/out')
+    expect(submissionCheckExportStart).toHaveBeenCalled()
+    expect(row().state).toBe('confirm')
+    useSubmitStore.setState({ requirements: [{ ...fontReq(), source_state: 'preflight', state: 'pass', per_canvas: [{ canvas: 'x', state: 'pass' }] }] })
+    stopSaving()
+    expect([row().state, row().per_canvas]).toEqual(['confirm', []])
+  })
+
+  it('选位图：结果一到就不适用，选 PDF 时原样', async () => {
+    await seedResult()
+    useSubmitStore.setState({ requirements: [fontReq()] })
+    expect(row().state).toBe('confirm')
+    setSubmitFormat('tiff')
+    useSubmitStore.setState({ requirements: [fontReq()] })
+    expect(row().state).toBe('not_applicable')
   })
 })
