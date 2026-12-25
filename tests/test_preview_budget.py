@@ -103,6 +103,7 @@ def test_complexity_budgets_are_positive_and_ordered():
     per_family = (pb.MESH_CELL_BUDGET, pb.SCATTER_INSTANCE_BUDGET)
     assert all(b > 0 for b in (*per_family, pb.COLLECTION_VERTEX_BUDGET))
     assert pb.TOTAL_VECTOR_PRIMITIVE_BUDGET > 0
+    assert 0 < pb.TOTAL_VECTOR_INLINE_BYTES_BUDGET < pb.EDITOR_SVG_SOFT_LIMIT_BYTES
     for b in per_family:
         assert b <= pb.TOTAL_VECTOR_PRIMITIVE_BUDGET, (
             f"逐族预算 {b} 高过图级预算 {pb.TOTAL_VECTOR_PRIMITIVE_BUDGET}"
@@ -121,6 +122,9 @@ def test_complexity_budgets_land_in_the_same_band_as_the_byte_gates():
     assert 0.5 <= total / pb.EDITOR_SVG_SOFT_LIMIT_BYTES <= 2.0, (
         f"图级预算换算成 {total} 字节，与 {pb.EDITOR_SVG_SOFT_LIMIT_BYTES} 的软闸不在同一量级"
     )
+    # 内联字节预算要落在软闸的同一量级且刻意早一点触发（留余量给样式属性、嵌入 PNG、
+    # 坐标轴/刻度与 Windows 换行），否则 6 × 3 000 变大小散点仍会撞软闸重画第二遍
+    assert 0.5 <= pb.TOTAL_VECTOR_INLINE_BYTES_BUDGET / pb.EDITOR_SVG_SOFT_LIMIT_BYTES < 1.0
     # 逐族预算要**先于**软闸触发：复杂度闸的全部价值就是不必先付那 12 秒
     assert pb.MESH_CELL_BUDGET * bytes_per_primitive < pb.EDITOR_SVG_SOFT_LIMIT_BYTES
 
@@ -241,6 +245,8 @@ def test_complexity_budgets_are_deliberately_not_mirrored():
         "SCATTER_INSTANCE_BUDGET",
         "COLLECTION_VERTEX_BUDGET",
         "TOTAL_VECTOR_PRIMITIVE_BUDGET",
+        "TOTAL_VECTOR_NODE_BUDGET",
+        "TOTAL_VECTOR_INLINE_BYTES_BUDGET",
     ):
         assert name not in src, f"{name} 出现在前端镜像里——要么删掉，要么给它建同源看护"
 

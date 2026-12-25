@@ -585,6 +585,97 @@ def case_normal_figure() -> dict:
     return out
 
 
+def _fig_multi_panel_sized_scatter(*, masked: bool = False):
+    """6 子图 × 3 000 点变大小散点（issue #3517 验收样本）。"""
+    rng = np.random.default_rng(3517)
+    fig, axes = plt.subplots(2, 3, figsize=(12.0, 8.0))
+    for i, ax in enumerate(axes.flat):
+        x = rng.standard_normal(3000)
+        y = rng.standard_normal(3000)
+        s = rng.uniform(5.0, 60.0, 3000)
+        if masked:
+            x = np.ma.masked_array(x, mask=np.arange(3000) >= 300)
+        ax.scatter(x, y, s=s)
+        ax.set_title(f"Panel {i + 1}")
+    return fig
+
+
+def case_multi_panel_sized_scatter() -> dict:
+    """issue #3517 端到端验收：6 × 3 000 变大小散点一次 `savefig` 进 hybrid，
+    manifest 与导出不变；90% masked 对照保持 vector 且只画一遍。"""
+    out: dict = {}
+    with tempfile.TemporaryDirectory(prefix="hybrid-scatter-") as tmp:
+        fig = _fig_multi_panel_sized_scatter(masked=False)
+        colls = [c for ax in fig.axes for c in ax.collections]
+        calls: list[int] = []
+        real = fig.savefig
+
+        def counting(*a, **kw):
+            calls.append(len(calls))
+            return real(*a, **kw)
+
+        sess = _session(tmp, fig)
+        fig.savefig = counting
+        try:
+            sess.instrument_all()
+            out["cold_savefig_calls"] = len(calls)
+            out["rasterized_after_cold"] = [c.get_rasterized() for c in colls]
+            calls.clear()
+
+            preview: dict = {}
+            res = sess.do_render(fx.STEM, [], inline_svg=True, preview=preview)
+            out["hot_savefig_calls"] = len(calls)
+            out["preview"] = preview
+            out["hot"] = _svg_stats(res["svg"])
+            out["rasterized_after_hot"] = [c.get_rasterized() for c in colls]
+            out["snapshot_after_hybrid"] = sess.snapshot(fx.STEM)
+
+            # 对照：抬走所有预算跑一遍纯矢量，验证原始 SVG 确实超过 8 MiB 且 manifest 逐字节一致
+            with _budgets_off():
+                vpreview: dict = {}
+                vres = sess.do_render(fx.STEM, [], inline_svg=True, preview=vpreview)
+                out["vector_preview"] = vpreview
+                out["vector"] = _svg_stats(vres["svg"])
+                out["manifest_identical"] = json.dumps(
+                    vres["manifest"], sort_keys=True, ensure_ascii=False, default=str
+                ) == json.dumps(res["manifest"], sort_keys=True, ensure_ascii=False, default=str)
+
+            exp = Path(tmp) / "export_scatter.svg"
+            sess.do_export(fx.STEM, [], str(exp), fmt="svg")
+            out["export"] = _svg_stats(exp.read_text(encoding="utf-8"))
+            out["rasterized_after_export"] = [c.get_rasterized() for c in colls]
+        finally:
+            fig.savefig = real
+        plt.close(fig)
+
+    with tempfile.TemporaryDirectory(prefix="hybrid-scatter-masked-") as tmp:
+        fig = _fig_multi_panel_sized_scatter(masked=True)
+        calls = []
+        real = fig.savefig
+
+        def counting_masked(*a, **kw):
+            calls.append(len(calls))
+            return real(*a, **kw)
+
+        sess = _session(tmp, fig)
+        fig.savefig = counting_masked
+        try:
+            sess.instrument_all()
+            calls.clear()
+            mpreview: dict = {}
+            mres = sess.do_render(fx.STEM, [], inline_svg=True, preview=mpreview)
+            out["masked"] = {
+                "savefig_calls": len(calls),
+                "preview": mpreview,
+                "svg": _svg_stats(mres["svg"]),
+            }
+        finally:
+            fig.savefig = real
+        plt.close(fig)
+
+    return out
+
+
 # ------------------------------------------------------------------ 基线测量
 
 
@@ -706,6 +797,7 @@ def main(argv: list[str] | None = None) -> int:
         "hard_guard": case_hard_guard(args.n),
         "normal_figure": case_normal_figure(),
         "timing_attribution": case_timing_attribution(),
+        "multi_panel_sized_scatter": case_multi_panel_sized_scatter(),
     }
     print(json.dumps(payload, ensure_ascii=False))
     return 0
