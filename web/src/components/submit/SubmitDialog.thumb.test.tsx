@@ -160,10 +160,21 @@ it('已保存页：单个文件超过大小上限只写一行，按图点名；�
   await act(async () => {
     root!.render(<TooltipProvider><SubmitDialog /></TooltipProvider>)
   })
-  const lines = () => [...document.querySelectorAll('[data-submit-oversize]')].map((e) => e.textContent)
+  const lines = () => [...document.querySelectorAll('[data-submit-not-met]')].map((e) => e.textContent)
   expect(lines()).toEqual(['单个文件大小 · 图 2 超过上限'])
   await act(async () => {
     useSubmitStore.setState({ requirements: [size([{ canvas: 'c1', state: 'pass' }])] } as never)
   })
   expect(lines()).toEqual([])
+  // 字体嵌入走同一处：一行短句，不重复名字
+  await act(async () => {
+    useSubmitStore.setState({
+      requirements: [{
+        ...size([{ canvas: 'c2', state: 'confirm', unembedded: true }]),
+        check: 'font_embedding', relation: 'in', value: ['embedded'], unit: null, file_size: null,
+        origin: { catalog: 'v2', subject: 'font_embedding', quote: 'q', link: 'https://example.invalid', retrieved: '2026-12-25' },
+      }],
+    } as never)
+  })
+  expect(lines()).toEqual(['图 2 字体未嵌入'])
 })

@@ -5738,7 +5738,7 @@ export interface SubmissionCheckRequirement {
   /** 前端按这次保存下的结论：期刊要 CMYK，导出的是 RGB */
   needs_conversion?: boolean
   state: SubmissionCheckState
-  per_canvas: { canvas: string; state: SubmissionCheckState; target?: SubmissionCheckTarget; /** 量到的值超过了这条上限（最大高度） */ over?: boolean; /** 量到的值小于这条下限（最小宽度） */ under?: boolean }[]
+  per_canvas: { canvas: string; state: SubmissionCheckState; target?: SubmissionCheckTarget; /** 量到的值超过了这条上限（最大高度） */ over?: boolean; /** 量到的值小于这条下限（最小宽度） */ under?: boolean; /** 写出的 PDF 里有字体没嵌入（字体嵌入） */ unembedded?: boolean }[]
 }
 
 export type SubmissionCheckFailure =

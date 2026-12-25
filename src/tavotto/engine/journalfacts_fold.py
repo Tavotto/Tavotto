@@ -289,8 +289,8 @@ _FILE_SIZE_UNITS = {
     "GB": (1_000_000_000, 1024**3),
 }
 #: 只当建议的语气；举例、通常、允许不判。
-_FILE_SIZE_ADVISED = ("recommended", "preferred")
-_FILE_SIZE_BINDING = ("required", "unspecified")
+_ADVISED_ONLY = ("recommended", "preferred")
+_BINDING = ("required", "unspecified")
 #: 原文说的是几个文件合计、超过某个大小时另发一份小图，或上限只管某一种格式：都不是每个图文件的上限。
 _NOT_PER_FILE = re.compile(
     r"\b(total|combined|altogether|cumulative)\b|合计|总大小|总共|\bsmaller\b[^.]{0,30}\bfiles?\b"
@@ -313,7 +313,7 @@ def file_size_cap(facts: list[dict]) -> dict | None:
         if fact.get("origin") not in ("journal", "publisher") or not _unconditional(fact):
             continue
         strength = fact.get("strength")
-        if strength not in _FILE_SIZE_BINDING + _FILE_SIZE_ADVISED:
+        if strength not in _BINDING + _ADVISED_ONLY:
             continue
         unit = _FILE_SIZE_UNITS.get(fact.get("unit"))
         value = fact.get("value")
@@ -325,7 +325,7 @@ def file_size_cap(facts: list[dict]) -> dict | None:
         decimal, binary = value * unit[0], value * unit[1]
         inclusive = fact["relation"] == "lte"
         pass_max = math.floor(decimal) if inclusive else math.ceil(decimal) - 1
-        rank = (strength in _FILE_SIZE_BINDING, binary, inclusive, strength == "required")
+        rank = (strength in _BINDING, binary, inclusive, strength == "required")
         found.append((rank, fact, pass_max, math.floor(binary)))
     if not found:
         return None
@@ -333,6 +333,46 @@ def file_size_cap(facts: list[dict]) -> dict | None:
     # 数值相同的（「小于」与「不大于」之差只有 1 字节）是同一条要求，不另列一行
     same = [f["id"] for _, f, _, high in found if f is not fact and high == over_above]
     return {"fact_id": fact["id"], "same": same, "pass_max": pass_max, "over_above": over_above}
+
+
+#: 字体嵌入认得的两种取值：只说嵌入；嵌入与转曲二选一。别的写法（含只要求转曲、禁止转曲）不判。
+_FONT_EMBEDDING_VALUES = (["embedded"], ["embedded", "outlined"])
+
+
+def font_embedding_requirement(facts: list[dict]) -> dict | None:
+    """期刊对矢量文件字体嵌入的要求（ADR 0218 第 4 期 `font_embedding`）；没有可判的 = None。
+
+    只认 `font_embedding` 的 `in`、取值是 `_FONT_EMBEDDING_VALUES` 之一、无单位、无条件文字，条件至多
+    `image_representation=vector`。必须 / 未说明当判据，建议 / 偏好只作建议。只读结构化事实，不从引文里猜。
+    回 `{fact_id, same, advised}`：有判据就取判据（其中只说嵌入的优先），`same` 是其余几条，调用方并成一行。
+    """
+    found: list[tuple[tuple, dict]] = []
+    for fact in facts:
+        if fact.get("subject") != "font_embedding" or fact.get("relation") != "in":
+            continue
+        if fact.get("origin") not in ("journal", "publisher") or fact.get("unit") is not None:
+            continue
+        if fact.get("condition_text") or fact.get("conditions") not in (
+            None,
+            {},
+            {"image_representation": "vector"},
+        ):
+            continue
+        strength, value = fact.get("strength"), fact.get("value")
+        if strength not in _BINDING + _ADVISED_ONLY:
+            continue
+        if value not in _FONT_EMBEDDING_VALUES:
+            continue
+        quote = str(fact.get("quote") or "")
+        if _NOT_A_FIGURE.search(quote) and not _ALSO_FIGURES.search(quote):
+            continue
+        rank = (strength in _BINDING, len(value) == 1, strength == "required")
+        found.append((rank, fact))
+    if not found:
+        return None
+    rank, fact = max(found, key=lambda x: x[0])
+    same = [f["id"] for _, f in found if f is not fact]
+    return {"fact_id": fact["id"], "same": same, "advised": not rank[0]}
 
 
 def _unconditional(fact: dict) -> bool:

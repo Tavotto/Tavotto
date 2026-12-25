@@ -525,3 +525,56 @@ describe('单个文件大小（ADR 0218 第 4 期 file_size_max）', () => {
     expect(row().state).toBe('confirm')
   })
 })
+
+describe('字体嵌入（ADR 0218 第 4 期 font_embedding）', () => {
+  const fontReq = () =>
+    req({
+      id: 'v2:e', check: 'font_embedding', relation: 'in', value: ['embedded'], unit: null, source_state: 'confirm', state: 'confirm',
+      conditions: {}, origin: { catalog: 'v2', fact_id: 'e', subject: 'font_embedding', quote: 'q', link: '', retrieved: '' },
+    })
+  const row = () => useSubmitStore.getState().requirements[0]
+  const made = (name: string, embedded: string) =>
+    job('done', name, {
+      outputs: [{ format: 'pdf', name, status: 'done', error: null, manifest: { ...MANIFEST, checks: { size: 'verified', fonts_embedded: embedded } } }] as unknown as ExportJob['outputs'],
+    })
+
+  async function seed(first: string, second: string) {
+    await seedResult()
+    useSubmitStore.setState({ requirements: [fontReq()] })
+    submissionCheckExportStart.mockResolvedValueOnce(made('Figure 1.pdf', first)).mockResolvedValueOnce(made('Figure 2.pdf', second))
+    exportState.mockImplementation(async (id: string) => (id.includes('Figure 1') ? made('Figure 1.pdf', first) : made('Figure 2.pdf', second)))
+  }
+
+  it('写报告之前按成品判：没嵌入的点名', async () => {
+    await seed('verified', 'failed')
+    await saveSubmission('/out')
+    expect(row().per_canvas.map((p) => !!p.unembedded)).toEqual([false, true])
+    expect(submissionCheckReport.mock.calls.at(-1)![0].report.items[0].result).toBe('图 2 字体未嵌入')
+  })
+
+  it('全部嵌入才符合；重新保存、停止都先撤掉旧结论', async () => {
+    await seed('verified', 'not_applicable')
+    await saveSubmission('/out')
+    expect(row().state).toBe('pass')
+    submissionCheckExportStart.mockReset()
+    submissionCheckExportStart.mockImplementation(async () => {
+      expect([row().state, row().per_canvas]).toEqual(['confirm', []])
+      throw new Error('boom')
+    })
+    await saveSubmission('/out')
+    expect(submissionCheckExportStart).toHaveBeenCalled()
+    expect(row().state).toBe('confirm')
+    useSubmitStore.setState({ requirements: [{ ...fontReq(), source_state: 'preflight', state: 'pass', per_canvas: [{ canvas: 'x', state: 'pass' }] }] })
+    stopSaving()
+    expect([row().state, row().per_canvas]).toEqual(['confirm', []])
+  })
+
+  it('选位图：结果一到就不适用，选 PDF 时原样', async () => {
+    await seedResult()
+    useSubmitStore.setState({ requirements: [fontReq()] })
+    expect(row().state).toBe('confirm')
+    setSubmitFormat('tiff')
+    useSubmitStore.setState({ requirements: [fontReq()] })
+    expect(row().state).toBe('not_applicable')
+  })
+})

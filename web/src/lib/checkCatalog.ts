@@ -96,7 +96,7 @@ export const CHECK_ITEMS: Readonly<Record<string, CheckItemSpec>> = {
     "tier": "B",
     "unit": "none",
     "input_units": [],
-    "relations": ["eq"],
+    "relations": ["in"],
     "dimensions": ["image_representation"],
   },
   "panel_label_style": {

@@ -99,12 +99,17 @@ export function savedFileOf(canvasId: string, output: ExportOutput | undefined, 
 const fmtMm = (v: number) => String(Math.round(v * 10) / 10)
 export const sizeText = (mm: readonly [number, number]) => `${fmtMm(mm[0])} × ${fmtMm(mm[1])} mm`
 
-/** 「核验」那一格：只照 manifest 说（§四）。尺寸核过就点名尺寸，其余没核到的照实说 */
-export function verifyText(file: SubmitSavedFile): string {
+/**
+ * 「核验」那一格：只照 manifest 说（§四）。尺寸核过就点名尺寸，其余没核到的照实说。
+ * `fontsSaid`：这张图的字体未嵌入已经写在期刊要求那一行里，这里不再说第二遍——只在尺寸核过时略去，
+ * 好让这一格仍有一句具体的话可说（否则会读成整份「已核验」）。
+ */
+export function verifyText(file: SubmitSavedFile, fontsSaid = false): string {
   if (file.status !== 'done') return st('report.notExported', { reason: st('report.exportFailed') })
   const s = inspectionState(file.manifest)
-  if (s.tone === 'failed') {
-    const items = s.failed.map((c) => translate(`export.inspection.check.${c}`, { ns: 'dialogs', defaultValue: c })).join(st('figSep'))
+  const failed = fontsSaid && s.verified.includes('size') ? s.failed.filter((c) => c !== 'fonts_embedded') : s.failed
+  if (failed.length) {
+    const items = failed.map((c) => translate(`export.inspection.check.${c}`, { ns: 'dialogs', defaultValue: c })).join(st('figSep'))
     return st('report.verifyFailed', { items })
   }
   if (!s.verified.length) return st('report.notVerified')
@@ -146,8 +151,8 @@ export interface SubmitReportInput {
 
 /** 这一条在报告里的结果一句：判过的照判的说；没判过又没处理的一律「需要你确认」（§二.3） */
 function itemResult(r: SubmissionCheckRequirement, input: SubmitReportInput, figNo: ReadonlyMap<string, number>): string {
-  // 保存后按文件字节量出来的结论，盖过保存前点的「看过了」
-  if (r.file_size && (r.state === 'pass' || isOutOfLimit(r))) return rowResult(r, undefined, figNo)
+  // 保存后按成品量出来的结论（文件字节、字体嵌入），盖过保存前点的「看过了」
+  if ((r.file_size || r.check === 'font_embedding') && (r.state === 'pass' || isOutOfLimit(r))) return rowResult(r, undefined, figNo)
   const done = input.done[r.id]
   if (done === 'acked') return st('report.acked')
   if (done === 'fixed' || r.state === 'fixed' || r.state === 'pass') return rowResult(r, done, figNo)
@@ -163,7 +168,10 @@ export function buildSubmitReport(input: SubmitReportInput): SubmitReport {
     const saved = input.saved?.get(c.id)
     if (!input.saved) return [file, sizeText(c.pageMm), st('report.measureOnSave')]
     if (!saved) return [file, '—', st('report.notExported', { reason: st('report.exportFailed') })]
-    return [saved.name || file, saved.mm ? sizeText(saved.mm) : '—', verifyText(saved)]
+    const fontsSaid = input.requirements.some(
+      (r) => r.check === 'font_embedding' && r.per_canvas.some((pc) => pc.canvas === c.id && pc.unembedded),
+    )
+    return [saved.name || file, saved.mm ? sizeText(saved.mm) : '—', verifyText(saved, fontsSaid)]
   })
   // 顺序与结果页一致：判过的在前，其余按期刊库的顺序；用不上的不列
   const reqs = [...input.requirements.filter(input.isJudged), ...input.requirements.filter((r) => !input.isJudged(r))].filter(

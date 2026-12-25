@@ -26,6 +26,7 @@ import { isDesktop, pickDirectory } from '@/lib/desktop'
 import { outputName } from '@/lib/exportName'
 import { embedsStaticPdf, judgeColorRows } from '@/lib/journalColors'
 import { judgeFileSizeRows } from '@/lib/journalFileSize'
+import { judgeFontRows } from '@/lib/journalFontEmbedding'
 import { judgeFormatRows } from '@/lib/journalFormats'
 import { exportImageKinds } from '@/lib/exportImageKinds'
 import { buildExportRequest } from '@/lib/exportRequest'
@@ -130,14 +131,16 @@ useSubmitStore.subscribe((s, prev) => {
   } else if (s.phase !== 'result' && prev.phase === 'result') {
     useSubmitSaveStore.setState((x) => ({ view: null, conflict: null, failure: null, seq: x.seq + 1 }))
   }
-  // 文件格式、色彩模式那几条由「这次保存出什么文件」判（上面已经把格式初值定好；格式只在起步页能改）
+  // 文件格式、色彩模式、字体嵌入（位图不适用）那几条由「这次保存出什么文件」判（上面已经把格式初值定好；格式只在起步页能改）
   if (s.requirements !== prev.requirements && s.requirements.length) {
     const { format } = useSubmitSaveStore.getState()
     const staticPdf = s.canvases.some((c) => {
       const doc = c.skipped ? null : liveDoc(c.id)
       return !!doc && embedsStaticPdf(doc)
     })
-    const judged = judgeColorRows(judgeFormatRows(s.requirements, format), format, staticPdf)
+    let judged = judgeColorRows(judgeFormatRows(s.requirements, format), format, staticPdf)
+    // PDF 的字体嵌入要等成品（`judgeSavedFiles`）；这里只收掉位图的，免得盖掉量出来的结论
+    if (format !== 'pdf') judged = judgeFontRows(judged, format, null)
     if (judged !== s.requirements) useSubmitStore.setState({ requirements: judged })
   }
 })
@@ -169,10 +172,11 @@ function liveDoc(id: string): FigureDocument | null {
   return c ? canvasToDoc(c) : null
 }
 
-/** 按这次写出的文件给单个文件大小那一行下结论；null = 撤掉上一次的结论 */
-function judgeSavedSizes(files: readonly SubmitSavedFile[] | null): void {
+/** 按这次写出的文件给单个文件大小、字体嵌入两行下结论；null = 撤掉上一次的结论 */
+function judgeSavedFiles(files: readonly SubmitSavedFile[] | null): void {
   const { requirements } = useSubmitStore.getState()
-  const judged = judgeFileSizeRows(requirements, files)
+  const { format } = useSubmitSaveStore.getState()
+  const judged = judgeFontRows(judgeFileSizeRows(requirements, files), format, files)
   if (judged !== requirements) useSubmitStore.setState({ requirements: judged })
 }
 
@@ -290,7 +294,7 @@ export async function saveSubmission(folder: string, overwrite: 'ask' | 'replace
   const seq = useSubmitSaveStore.getState().seq + 1
   const v = useSubmitSaveStore.getState()
   const todo = s.canvases.filter((c) => !c.skipped)
-  judgeSavedSizes(null)
+  judgeSavedFiles(null)
   useSubmitSaveStore.setState({
     seq,
     view: 'saving',
@@ -379,7 +383,7 @@ export async function saveSubmission(folder: string, overwrite: 'ask' | 'replace
   useSubmitSaveStore.setState({ step: 'measure' })
   const saved = new Map(files.map((f) => [f.canvasId, f]))
   // 已保存页与核对报告读同一份判过的行
-  judgeSavedSizes(files)
+  judgeSavedFiles(files)
   useSubmitSaveStore.setState({ step: 'report' })
   const report = currentReport(saved)
   let reportName: string | null = null
@@ -408,7 +412,7 @@ export function replaceAndSave(): Promise<void> {
 
 /** 「停止」/ 撞名时「换个文件夹」：取消正在跑的作业，回到结果页 */
 export function stopSaving(): void {
-  judgeSavedSizes(null)
+  judgeSavedFiles(null)
   useSubmitSaveStore.setState((x) => ({ seq: x.seq + 1, view: null, conflict: null }))
 }
 

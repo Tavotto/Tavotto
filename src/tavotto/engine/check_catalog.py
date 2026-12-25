@@ -92,7 +92,7 @@ CHECK_ITEMS: dict[str, dict] = {
         "tier": "B",
         "unit": "none",
         "input_units": (),
-        "relations": ("eq",),
+        "relations": ("in",),
         "dimensions": ("image_representation",),
     },
     "panel_label_style": {

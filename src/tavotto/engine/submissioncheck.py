@@ -44,6 +44,8 @@ HEIGHT_CHECK = "height_max"
 WIDTH_MIN_CHECK = "width_min"
 #: 同上；这一条要等保存后按文件的真实字节判，判定在前端（`lib/journalFileSize.ts`）
 FILE_SIZE_CHECK = "file_size_max"
+#: 同上；按保存出的 PDF 的产物核验结果判，判定在前端（`lib/journalFontEmbedding.ts`）
+FONT_EMBEDDING_CHECK = "font_embedding"
 SOURCE_STATES = ("preflight", "advice", "confirm")
 #: 发给组件的字段；其余（出处）只留在开源侧。
 SIDECAR_FIELDS = (  # `id` / `aliases`（稳定 id）只在开源侧
@@ -151,16 +153,35 @@ def _mark_file_size(rows: list[dict], bundle: dict | None) -> list[dict]:
     cap = journalfacts_fold.file_size_cap(list((bundle or {}).get("facts") or []))
     if cap is None:
         return rows
+    rows, row = _take_row(rows, cap)
+    if row is not None:
+        row["check"] = FILE_SIZE_CHECK
+        row["source_state"] = "confirm"
+        row["file_size"] = {"pass_max": cap["pass_max"], "over_above": cap["over_above"]}
+    return rows
+
+
+def _take_row(rows: list[dict], picked: dict) -> tuple[list[dict], dict | None]:
+    """取用的那条 v2 事实的行（`picked["fact_id"]`）；`same` 里的几行并进它（`also`）。没有这一行 = None。"""
     by_fact = {r["origin"].get("fact_id"): r for r in rows if r["origin"].get("catalog") == "v2"}
-    row = by_fact.get(cap["fact_id"])
+    row = by_fact.get(picked["fact_id"])
     if row is None:
-        return rows
-    row["check"] = FILE_SIZE_CHECK
-    row["source_state"] = "confirm"
-    row["file_size"] = {"pass_max": cap["pass_max"], "over_above": cap["over_above"]}
-    twins = [by_fact[fid] for fid in cap["same"] if fid in by_fact]
+        return rows, None
+    twins = [by_fact[fid] for fid in picked["same"] if fid in by_fact]
     row.setdefault("also", []).extend(t["origin"] for t in twins)
-    return [r for r in rows if all(r is not t for t in twins)]
+    return [r for r in rows if all(r is not t for t in twins)], row
+
+
+def _mark_font_embedding(rows: list[dict], bundle: dict | None) -> list[dict]:
+    """字体嵌入（ADR 0218 第 4 期 `font_embedding`）：可判的几条并成一行；只作建议的记 `advice`。"""
+    found = journalfacts_fold.font_embedding_requirement(list((bundle or {}).get("facts") or []))
+    if found is None:
+        return rows
+    rows, row = _take_row(rows, found)
+    if row is not None:
+        row["check"] = FONT_EMBEDDING_CHECK
+        row["source_state"] = "advice" if found["advised"] else "confirm"
+    return rows
 
 
 def _v1_rows(journal_id: str, catalog: dict | None) -> list[dict]:
@@ -464,7 +485,7 @@ def requirements(
         if bundle is None:
             raise
         v1 = []
-    rows = _mark_file_size(_merge(v1, bundle), bundle)
+    rows = _mark_font_embedding(_mark_file_size(_merge(v1, bundle), bundle), bundle)
     _mark_color_modes(rows, bundle)
     for i, row in enumerate(rows, 1):
         row["ref"] = f"r{i}"

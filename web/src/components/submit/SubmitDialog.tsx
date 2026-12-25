@@ -581,7 +581,8 @@ function Saved() {
   const reqs = useSubmitStore((s) => s.requirements)
   const figures = useSubmitStore((s) => s.canvases)
   const figNo = new Map(figures.map((c, i) => [c.id, i + 1]))
-  const oversize = reqs.filter((r) => r.file_size && isOutOfLimit(r))
+  // 保存后才量得出、又没过的几项（文件大小、字体嵌入）：各占一行
+  const notMet = reqs.filter((r) => (r.file_size || r.check === 'font_embedding') && isOutOfLimit(r))
   const written = files.filter((f) => f.status === 'done')
   const failed = files.filter((f) => f.status !== 'done')
   return (
@@ -610,9 +611,10 @@ function Saved() {
           {folder ? <MiddleEllipsis text={folder} kind="path" title={false} className="min-w-0" /> : null}
         </p>
         {failed.length > 0 && <p className="text-xs text-ink-3">{st('save.someFailed', { count: failed.length })}</p>}
-        {oversize.map((r) => (
-          <p key={r.id} className="text-xs text-ink-3" data-submit-oversize>
-            {[rowName(r), rowResult(r, undefined, figNo)].join(' · ')}
+        {notMet.map((r) => (
+          <p key={r.id} className="text-xs text-ink-3" data-submit-not-met={r.check}>
+            {/* 「字体未嵌入」自己说得清是哪一项，不再前缀「字体嵌入」 */}
+            {[r.file_size ? rowName(r) : null, rowResult(r, undefined, figNo)].filter(Boolean).join(' · ')}
           </p>
         ))}
       </div>
