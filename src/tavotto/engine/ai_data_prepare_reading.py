@@ -19,7 +19,7 @@ import csv
 import json
 import sys
 
-from {module} import read_xlsx
+from {module} import {names}
 
 SHEET = {sheet!r}
 
@@ -71,6 +71,7 @@ def build(path: str, reading: object, module: str) -> ReadingScript:
     script = _TEMPLATE.format(
         module=module,
         sheet=s.sheet,
+        names="fill_groups, read_xlsx" if s.fill_down else "read_xlsx",
         reader=ai_data_template._xlsx_reader_expr(
             SimpleNamespace(summary=s), "sys.argv[1]", "SHEET"
         ),

@@ -75,6 +75,10 @@ class ReadOptions(_Standalone):
     archived_scatter_defaults: bool = False
     native_column_bodies: bool = True
     native_far_axes: bool = True
+    # None for a fresh import. A replay names the axes its archived chart split
+    # into two tick groups, and adds no refusal: that chart opened already.
+    saved_split_ticks: frozenset[str] | None = None
+    saved_tick_pad: bool = False
     native_axis_lines: bool = True
     native_box_summaries: bool = True
     native_mean_markers: bool = True
@@ -328,6 +332,13 @@ def _axis_options(axes, texts):
             keys & {"mirrored_tick_labels", "secondary_ticks", "right_y_of", "y_axis_side"}
         )
         or any(re.fullmatch(r"(?:layer[1-9]\d*_)?axis_title_x_top", t["id"]) for t in texts),
+        saved_split_ticks=frozenset(d for ax in axes for d in ax.get("secondary_ticks", ())),
+        saved_tick_pad=any(
+            "x" in ax.get("secondary_ticks", ())
+            and isinstance(pad := ax.get("tick_label_pad", {}).get("x"), dict)
+            and pad.get("anchor") == "auto"
+            for ax in axes
+        ),
         native_edge_lengths="secondary_minor_tick_length_ratio" in keys
         or any("right_y_of" in ax and "y" in ax.get("minor_tick_length_ratio", {}) for ax in axes),
         native_title_alignment=any(
@@ -487,7 +498,23 @@ def unbound_titles(layout, axis_id):
     return layout.get("unbound_titles", {})
 
 
+#: Key height of every rectangular sample before readers knew the 10.4 metrics.
+_TEXT_LINE_KEY = (1.09 - 0.35 * 0.7) / 0.65
+
+
 def _legend_layout(leg, previous, displayed, boxes):
+    updates = _legend_features(leg, previous, displayed, boxes)
+    height = leg.get("handle_height")
+    if (
+        height is not None
+        and height != _TEXT_LINE_KEY
+        and previous.get("handle_height") == displayed.get("handle_height") == _TEXT_LINE_KEY
+    ):
+        updates["handle_height"] = height
+    return updates
+
+
+def _legend_features(leg, previous, displayed, boxes):
     # Restore only inherited geometry. Free placement on either copy must survive.
     feature = "frame_outset" if "frame_outset" in leg else "frame_over_keys"
     if feature not in leg:

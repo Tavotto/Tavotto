@@ -2430,6 +2430,30 @@ def test_chained_renames_land_on_the_right_lines(two_lines_project, tmp_path):
     assert _run_exported(out, tmp_path, trailer).strip() == "['B', 'C']"
 
 
+HOLLOW_AND_STEP_SCRIPT = TWO_LINES_SCRIPT.replace(
+    '    ax.plot([0, 1, 2], [1, 0, 1], label="B")\n',
+    '    ax.plot([0, 1, 2], [1, 0, 1], marker="o", ms=12, fillstyle="none", label="B")\n'
+    '    ax.hist([0, 0, 1, 2], histtype="step", color="#8c564b", label="S")\n    ax.legend()\n',
+)
+
+
+@real_worker
+def test_hollow_marker_fill_and_step_key_color_are_written(tmp_path, monkeypatch):
+    """空心标记填色、阶梯直方图的图例改色：写进脚本后与编辑器一致（不一致会留作重放，`written` 就少）。"""
+    assert "fillstyle" in HOLLOW_AND_STEP_SCRIPT and "histtype" in HOLLOW_AND_STEP_SCRIPT
+    m, figs = _open_project(tmp_path, monkeypatch, HOLLOW_AND_STEP_SCRIPT)
+    patches = [
+        {"gid": "axes_0.lines_1", "prop": "markerfacecolor", "value": "#ff0000"},
+        {"gid": "axes_0.legend.texts_2", "prop": "handle_color", "value": "#123456"},
+    ]
+    try:
+        body = _export(m.app.test_client(), patches, formats=[])
+        assert body["status"] == "done", body
+        assert _script_output(body)["script_report"]["written"] == len(patches), body
+    finally:
+        _close_project(m, figs)
+
+
 @real_worker
 def test_user_text_that_looks_like_generated_code_changes_nothing(two_lines_project, tmp_path):
     """用户写的文字（改名、标题）里带着生成语句的片段（`.set_label(`、`_legend_rebuild(`）：

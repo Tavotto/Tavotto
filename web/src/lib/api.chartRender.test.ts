@@ -1018,6 +1018,14 @@ it('previews the native column keys on an older legend without replacing its ent
   expect(originLegendMetricEdit(preview({ ...sample, entries: [] }), chart)).toBeNull()
   expect(originLegendMetricEdit(preview({ ...sample, handle_height: -1 }), chart)).toBeNull()
   expect(originLegendMetricEdit(preview({ frame_over_keys: 1 }), chart)).toBeNull()
+  // 旧版导入的色块高度换成工程里的高度；别的字段不能搭车改
+  const taller = originLegendMetricEdit(preview({ handle_height: 1.3 }), result)!
+  expect(taller.binding.legend).toEqual([{ ...original, ...sample, handle_height: 1.3 }])
+  expect(originLegendMetricEdit(preview({ handle_height: 1.3, anchor: 'upper right' }), result)).toBeNull()
+  expect(originLegendMetricEdit(preview({ handle_height: -1 }), result)).toBeNull()
+  const named = new ApiError('preview', 409, { code: 'origin_copy_legend_layout', params: { patches: [patches[1]] } })
+  expect(originLegendLayoutEdits(named)).toEqual([patches[1]])
+  expect(originLegendMetricEdit(named, chart)).toBeNull()
   const positioned = { anchor: 'upper left', frame_outset: 0.125, rect: [14, 23, 50, 18] }
   const corrected = originLegendMetricEdit(preview(positioned), chart)!
   expect(corrected.binding.legend).toEqual([{ ...original, ...positioned }])

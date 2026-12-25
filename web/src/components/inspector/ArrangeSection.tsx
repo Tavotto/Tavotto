@@ -153,7 +153,7 @@ function AlignToolbar({
   const horizontal = ALIGN_BUTTONS.filter((b) => H_ALIGN.has(b.mode))
   const vertical = ALIGN_BUTTONS.filter((b) => !H_ALIGN.has(b.mode))
   return (
-    <div role="toolbar" aria-label={label} className="grid w-full grid-cols-6 items-center gap-1 rounded-md bg-surface-hover p-1">
+    <div role="toolbar" aria-label={label} data-arrange-toolbar="align" className="grid w-full grid-cols-6 items-center gap-1 rounded-md bg-surface-hover p-1">
       {[...horizontal, ...vertical].map(({ mode, icon: Icon }) => (
         <IconButton
           key={mode}
@@ -294,7 +294,7 @@ function MultiAlignRows({ count }: { count: number }) {
           ariaLabel={ar('refLabel')}
           title={ar(`refTip.${ref}`)}
           options={ALIGN_REFS.map((r) => ({ value: r, label: alignRefLabel(r) }))}
-          className="w-auto min-w-0 max-w-full"
+          className="w-full"
         />
       </ArrangeRow>
 
@@ -315,6 +315,7 @@ function MultiAlignRows({ count }: { count: number }) {
       */}
       <ArrangeRow label={ar('sizeToolbar')}>
         <ArrangeToolbar
+          name="size"
           label={ar('sizeToolbar')}
           buttons={SIZE_BUTTONS}
           refName={ref}
@@ -336,6 +337,7 @@ function DistributeRow({ count }: { count: number }) {
     <ArrangeGrid>
       <ArrangeRow label={ar('distributeToolbar')}>
         <ArrangeToolbar
+          name="distribute"
           label={ar('distributeToolbar')}
           buttons={DISTRIBUTE_BUTTONS}
           refName={ref}
@@ -348,18 +350,27 @@ function DistributeRow({ count }: { count: number }) {
 
 /** 一条命名的排列工具带；等宽等高的提示要报出参照，分布不用（它只看选区） */
 function ArrangeToolbar({
+  name,
   label,
   buttons,
   refName,
   count,
 }: {
+  name: 'size' | 'distribute'
   label: string
   buttons: readonly ArrangeButton[]
   refName: AlignRef
   count: number
 }) {
   return (
-    <div role="toolbar" aria-label={label} className="flex items-center gap-0.5">
+    // 与六向对齐同一副浅灰托盘，按键数等分
+    <div
+      role="toolbar"
+      aria-label={label}
+      data-arrange-toolbar={name}
+      className="grid w-full items-center gap-1 rounded-md bg-surface-hover p-1"
+      style={{ gridTemplateColumns: `repeat(${buttons.length}, minmax(0, 1fr))` }}
+    >
       {buttons.map(({ mode, icon: Icon, tipKey, min }) => {
         const tip = tipKey ? ar(tipKey) : alignModeLabel(mode)
         return (
@@ -372,6 +383,7 @@ function ArrangeToolbar({
                 : true
             }
             side="left"
+            className="h-7 w-full rounded-sm hover:bg-surface"
             disabled={count < min}
             onClick={() => alignSelectedTo(mode, refName)}
           >

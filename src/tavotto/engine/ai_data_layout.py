@@ -119,7 +119,7 @@ def _call(s, path: Path, module: str) -> str | None:
         return None
     entry = SimpleNamespace(summary=s, path=str(path))
     if s.kind == "xlsx":
-        expr = f"{module}.{ai_data_template._xlsx_reader_expr(entry, 'path', repr(s.sheet))}"
+        expr = ai_data_template._xlsx_reader_expr(entry, "path", repr(s.sheet), f"{module}.")
     else:  # 脚本里的 `path` 是字符串，读字节要先打开；嵌套的运行时函数也得带模块名
         expr = ai_data_template._reader_expr(
             entry, False, "path", prefix=f"{module}.", raw="open(path, 'rb').read()"
@@ -162,6 +162,11 @@ def _reading(
             s = adf._summarize_book(
                 book, sheet, parse=adf.parse_cell, region=region, header_row=header_row
             )
+    except adf.LevelRowUnsure as exc:
+        if module is None and book is not None and header_row is None:
+            # 给用户挑的块：照样列出来，挑中以后再问列名行（`ai_data_overview`）
+            return _reading(path, sheet, None, book, region, exc.line)
+        return {"ok": False, "code": exc.code}
     except adf.DataSourceError as exc:
         return {"ok": False, "code": exc.code}
     cols = list(s.columns)

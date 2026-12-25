@@ -3397,6 +3397,42 @@ def _set_axes_lim(axis: str):
     return put
 
 
+def _refill_marker(a, fillstyle: str) -> None:
+    """只换填充方式，标记自己的变换与端点样式照旧（`Line2D.set_fillstyle` 会丢掉它们）。"""
+    ms = a._marker  # noqa: SLF001
+    a.set_marker(
+        MarkerStyle(
+            ms.get_marker(),
+            fillstyle,
+            transform=ms.get_user_transform(),
+            capstyle=ms._user_capstyle,  # noqa: SLF001
+            joinstyle=ms._user_joinstyle,  # noqa: SLF001
+        )
+    )
+
+
+def _set_marker_face(a, v) -> None:
+    """标记填充色。脚本用 `fillstyle="none"` 画的空心标记不理会填充色，给它颜色时要先换成实心。"""
+    none = isinstance(v, str) and v.lower() == "none"
+    if not none and a.get_fillstyle() == "none":
+        _refill_marker(a, "full")
+        a._tavotto_hollow = True  # noqa: SLF001
+    elif none:
+        _hollow_again(a)
+    a.set_markerfacecolor(v)
+
+
+def _hollow_again(a) -> None:
+    if getattr(a, "_tavotto_hollow", False):
+        _refill_marker(a, "none")
+        a._tavotto_hollow = False  # noqa: SLF001
+
+
+def _restore_marker_face(a, orig) -> None:
+    _hollow_again(a)
+    a.set_markerfacecolor(orig)
+
+
 def _get_marker_color(attr: str, getter_name: str):
     """marker 颜色的**可回灌**表示：`_marker*color` 原样（多半是 `'auto'`）。
 
@@ -6344,7 +6380,7 @@ HANDLERS: dict[tuple[str, str], tuple] = {
     # `get_marker*color()` 解析出来的那个具体色，见 `_get_marker_color`。
     ("line", "markerfacecolor"): (
         _get_marker_color("_markerfacecolor", "get_markerfacecolor"),
-        lambda a, v: a.set_markerfacecolor(v),
+        _set_marker_face,
     ),
     ("line", "markeredgecolor"): (
         _get_marker_color("_markeredgecolor", "get_markeredgecolor"),
@@ -6546,6 +6582,7 @@ _RESTORE: dict[tuple[str, str], object] = {
     ("arrowpatch", "endpoints_frac"): _restore_arrow_endpoints,
     ("patch", "pos_frac"): _restore_patch_pos,
     ("line", "pos_frac"): _restore_line_pos,
+    ("line", "markerfacecolor"): _restore_marker_face,
     ("line", "points_frac"): _restore_line_points,
     ("collection", "pos_frac"): _restore_translated_pos,
     ("linecoll", "pos_frac"): _restore_translated_pos,
@@ -8011,13 +8048,20 @@ def _apply(state: FigState, patches: list[dict]) -> list[str]:
     # 矩形尺寸和位置是同一个几何模型。xlim / invert 与它们同档、顺序可能在后：
     # 在整轮落定后按当前轴重算一次，避免热态留着上一轮的宽高。布局引擎每次 draw
     # 仍走同一个 _place_patch，排版输入先放回脚本原样。
-    for artist, (pos, _native) in list(_text_pins(state.fig).items()):
+    pins = list(_text_pins(state.fig).items())
+    gid_by_artist: dict[int, str] | None = None
+    for artist, (pos, _native) in pins:
         if getattr(artist, "_mm_size_frac", None) is None:
             continue
         _place_patch(artist, pos)
         error = getattr(artist, "_mm_size_error", None)
         if error:
-            gid = next((g for g, a in state.index.items() if a is artist), "patch")
+            if gid_by_artist is None:
+                # 同一 artist 若在 index 中有多个别名，保留首次出现的 gid（与原线性扫描一致）
+                gid_by_artist = {}
+                for g, a in state.index.items():
+                    gid_by_artist.setdefault(id(a), g)
+            gid = gid_by_artist.get(id(artist), "patch")
             warnings.append(f"应用失败 {gid}.size_frac: {error}")
 
     return warnings

@@ -5,6 +5,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, aiDataFigureCommit, aiDataFigureDigest, aiDataFigureDiscard, aiDataFigurePropose, aiDataFilesAll, aiDataLinkDelete, aiDataLinkSet, aiDataOverview, aiDataPrepareCancel, aiDataPrepareContinue, aiDataPrepareStart, type AiDataOverview, type DataLinkStatus } from '@/lib/api'
+import { headerKey } from '@/lib/dataFigure'
 import { resetCommitQueue, runExclusive } from '@/lib/dataCommitQueue'
 import { setCurrentProjectId } from '@/lib/session'
 import { useDataBatchStore } from './dataBatchStore'
@@ -88,6 +89,19 @@ describe('换关联文件夹', () => {
     expect(overview.mock.calls.map((c) => c[0].headerRow)).toEqual([null])
     expect(propose).toHaveBeenCalledTimes(1)
     expect(headerSent()).toBeUndefined()
+  })
+
+  it('工作表与其中一块指过的行号同样作废；项目里工作簿的不动', async () => {
+    const mine = headerKey({ path: 'own.xlsx', sheet: 'A' })
+    useDataFigureStore.setState({
+      headerRows: {
+        [headerKey({ path: '@data/b.xlsx', sheet: 'A' })]: 2,
+        [headerKey({ path: '@data/b.xlsx', sheet: 'A', region: 'A1:B5' })]: 3,
+        [mine]: 4,
+      },
+    })
+    await st().linkFolder('/b')
+    expect(st().headerRows).toEqual({ [mine]: 4 })
   })
 
   it('留存的旧草稿不还原：同名文件重新读表、重新出候选，旧的后端会话放弃', async () => {

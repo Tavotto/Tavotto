@@ -302,6 +302,10 @@
         {
           "spec": "missing-input-copy.spec.ts",
           "title": "缺数据 · 复制：目标目录写不进去 → 「授权后复制」，且「改脚本里的路径」点得到"
+        },
+        {
+          "spec": "missing-input-copy.spec.ts",
+          "title": "缺数据 · 默认档：存图后读回的脚本在 safe 里用指认的数据一次出图，不要求换方式运行、也不往原路径写文件"
         }
       ],
       "desktop_manual": [

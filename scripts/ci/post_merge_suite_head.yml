@@ -7,7 +7,7 @@ name: Post-merge suite
 # 其余 15 个 job 是 ci.yml 里同名 job 的块原文，由 `python scripts/ci/post_merge_suite.py --write`
 # 重新生成。手改这里没有用——tests/test_post_merge_suite.py 会重新生成一遍逐字比对。
 #
-# 它做什么：定时对 main 的最新提交把合并组今天跑的全套检查（含 macOS 后端 8 片、backend-fast
+# 它做什么：定时对 main 的最新提交把合并组今天跑的全套检查（含 macOS 后端 10 片、backend-fast
 # 三个 Python 版本）再完整跑一遍，作为「合并组减量」的保险。它**不替代**任何现有检查，
 # 也不碰合并队列的设置；谁来判输赢、红了怎么办，全在 post-merge-judge.yml（定时读运行记录，
 # 不用 workflow_run：那个事件不在本仓库批准的事件闭集里）。
