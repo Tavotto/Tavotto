@@ -5282,11 +5282,12 @@ def _validate_box_component(sr, axis, columns):
     kinds = {
         "body": "region",
         "outliers": "scatter",
+        "mean": "scatter",
         **dict.fromkeys(("median", "lower", "upper", "low_cap", "high_cap"), "line"),
     }
     if field == "quartile_box":
         kinds.update(percentile_interval="line", sd_interval="line", binned_points="scatter")
-        kinds.update(dict.fromkeys(("mean", "inner_outliers", "extreme_outliers"), "scatter"))
+        kinds.update(dict.fromkeys(("inner_outliers", "extreme_outliers"), "scatter"))
     if "cache" in spec:
         cache = spec["cache"]
         _keys(cache, chartfields.STORED_BOX_COMPONENT_KEYS, "stored box component")
