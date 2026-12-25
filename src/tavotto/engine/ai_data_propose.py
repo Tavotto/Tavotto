@@ -2387,6 +2387,7 @@ def _propose(
             and prepared_values.sha256 != prepared.adopted_sha256
         ):
             raise ProposeError("propose_data_changed")  # 采用后这张表被改了：不读
+        prepared_values = with_stated_errors(prepared_values, prepared.roles or {})
         summary = replace(
             prepared_values,
             rows=[],
@@ -2942,6 +2943,18 @@ def suggested_answers(values: adf.DataSummary, roles: dict) -> dict:
         out["color"] = color
         out.pop("x_measure", None)  # 场图的横坐标是位置，不是「每个个体量到的值」
     return out
+
+
+def with_stated_errors(values: adf.DataSummary, roles: dict) -> adf.DataSummary:
+    """模型在 `finish(plot.error)` 里说明的误差列（与 `y` 逐项对应）→ `DataSummary.stated_errors`。两列都得是表里的数值列；对不上的一项忽略。"""
+    ys, errs = roles.get("y") or [], roles.get("error") or []
+    cols = values.per_column
+    pairs = tuple(
+        (e, y)
+        for y, e in zip(ys, errs, strict=False)
+        if e in cols and y in cols and e not in ys and recipe_mod.numeric_like(cols[e])
+    )
+    return replace(values, stated_errors=pairs) if pairs else values
 
 
 def merge_suggested(explicit: dict, suggested: dict) -> dict:

@@ -4827,6 +4827,8 @@ def error_columns(s: adf.DataSummary) -> dict[str, str]:
     for c in s.columns:
         if numeric_like(s.per_column[c]):
             kind = adf.error_kind(c, [o for o in s.columns if o != c])
+            if kind is None and any(c == e for e, _y in s.stated_errors):
+                kind = "unknown"  # 说明了是误差、名字没说是哪一种
             if kind is not None:
                 out[c] = kind
     return out
@@ -4857,7 +4859,11 @@ def _owners(s: adf.DataSummary, skip: set[str]) -> dict[str, str | None]:
     errs = error_columns(s)
     measures = [c for c in s.columns if numeric_like(s.per_column[c]) and c not in skip | set(errs)]
     out: dict[str, str | None] = {}
+    stated = dict(s.stated_errors)
     for e in errs:
+        if e in stated:
+            out[e] = stated[e]
+            continue
         _kind, partners = adf.error_match(e, [o for o in s.columns if o != e])
         if len(partners) > 1 and adf.layer_of(e) is not None:
             # 同一组里还有计数列（「Class B、n、Plants、SE」）：去掉整数编码的列（`numcat`）后恰好剩一列，它就是测量值；否则照旧不猜
@@ -4929,6 +4935,8 @@ def paired_error(s: adf.DataSummary, y: str, axes: tuple[str, ...] = ()) -> str 
     """测量列 `y` 配着的误差列（名字规则同 `adf.error_kind`，见 `error_owners`）；**同一个测量列有不止一个误差列、或配对有歧义 = None**（宁可不画，不猜）。
     sciviz G-053：误差列是误差量、不是观测——这一对关系只用来「把现成的误差画成误差线」，不放宽哪一列算误差列。"""
     mine = [e for e, owner in error_owners(s, axes).items() if owner == y]
+    # 同时有 SD 与 SEM 两列时，说明了用哪一列就用哪一列
+    mine = [e for e in mine if (e, y) in s.stated_errors] or mine
     return mine[0] if len(mine) == 1 else None
 
 
