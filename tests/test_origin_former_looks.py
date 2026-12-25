@@ -6,7 +6,7 @@ import pytest
 
 from tavotto import app, chartbundle
 from tavotto.engine import chartlooks, chartprofile
-from test_chart_native_api import project as _native_project
+from test_chart_native_api import _render, project as _native_project
 
 project = _native_project
 SOURCES = Path(__file__).parent / "fixtures/origin/originlab"
@@ -35,6 +35,7 @@ def test_a_panel_exported_before_a_refinement_opens_again(project, monkeypatch, 
         saved = app._render_chart_snapshot(
             file, chart, render_profile=chartprofile.NATIVE_PROFILE, overrides=patches
         )
+    assert saved.svg.decode() != _render(client, chart, patches, file=file)["svg"]
     exported = chartbundle.embed_chart(
         saved.svg,
         saved.source_svg,
