@@ -134,6 +134,7 @@ class ReadOptions(_Standalone):
     native_angular_ticks: bool = True
     native_angular_rim: bool = True
     native_radial_grid: bool = True
+    native_profile_means: bool = True
     legacy_caption_mode: str | None = None
 
     def for_composite(self):
@@ -194,6 +195,7 @@ def annotation_options(model):
         native_angular_ticks=any("angular_ticks" in p for p in polar),
         native_angular_rim=any("rim" in p.get("angular_ticks", {}) or "rulers" in p for p in polar),
         native_radial_grid=any("radial_grid" in p for p in polar),
+        native_profile_means=any(s["id"] == "profile_means" for s in model["series"]),
     )
 
 

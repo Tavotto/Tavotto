@@ -5863,3 +5863,18 @@ def test_heatmap_cell_values_use_the_plot_label_size():
     ticks = next(p for p in edits if (p["gid"], p["prop"]) == ("axes_0.xticks", "fontsize"))
     assert size == pytest.approx(ticks["value"], abs=0.1)
     assert size == pytest.approx(15.36, abs=0.1)
+
+
+def test_profile_page_draws_the_column_means_of_its_hidden_boxes_under_the_data():
+    raw = (FIXTURES / "originlab/Schoeller.opju").read_bytes()
+    _, chart, _, _ = originchart.import_page(raw, ENGINE, page="Graph3")
+    model = chart["model"]
+    means = next(sr for sr in model["series"] if sr["id"] == "profile_means")
+    columns = means["sample_means"]["columns"]
+    assert len(columns) == 7
+    data = model["dataset"]["columns"]
+    assert [mean(data[k]) for k in columns][1] == pytest.approx(1.5178, abs=1e-4)
+    assert means["style"]["marker"] == "s" and means["style"]["linestyle"] == "none"
+    assert originreplay.annotation_options(model)["native_profile_means"]
+    older = {**model, "series": [sr for sr in model["series"] if sr is not means]}
+    assert not originreplay.annotation_options(older)["native_profile_means"]

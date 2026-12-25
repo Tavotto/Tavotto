@@ -4647,6 +4647,7 @@ def _read_layer(
             remember,
             owners=scale_owners,
             leader=profile_leader,
+            mean_config=vertical_box if reader.native_profile_means else None,
         )
         if profile_group is not None:
             group_columns[1] = profile_group
