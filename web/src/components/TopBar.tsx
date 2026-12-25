@@ -88,6 +88,7 @@ import { ContactButton } from './contact/ContactButton'
 import { ReviewButton } from './review/ReviewButton'
 import { ConflictActions, ConflictDetail, hasDiskSummary } from './DocumentBanner'
 import { RestoreIssueBody, RestoreMetaBody } from './RestoreIssueBody'
+import { useAppName } from '@/hooks/useAppName'
 import { useWindowFullscreen } from '@/hooks/useWindowChrome'
 import { SQUEEZE, TopBarSqueezeContext, useTopBarSqueeze, useTopBarSqueezeLevel } from './topBarSqueeze'
 import { cn } from '@/lib/utils'
@@ -105,7 +106,7 @@ export function TopBar() {
   const leftRef = useRef<HTMLDivElement>(null)
   const rightRef = useRef<HTMLDivElement>(null)
   // 左上角是应用名出现的地方（ADR 0234）：测试版叫「Tavotto Beta」。通道归后端，没拿到状态按产品名
-  const appName = useUpdateStore((s) => s.status?.app_name) ?? PRODUCT_NAME
+  const appName = useAppName()
   const squeeze = useTopBarSqueezeLevel(headerRef, leftRef, rightRef, useTopBarSqueezeKey())
   return (
     // `data-topbar`：顶栏的稳定机器标识（e2e 量它里面的按钮，不认 <header> 标签）
@@ -367,7 +368,7 @@ function useTopBarSqueezeKey(): string {
   const journal = useDocumentStore((s) => (journalCatalogUi() ? (s.doc.profile?.journalRef?.label ?? '') : ''))
   const keepShown = useKeepVersionButtonShown()
   // 应用名随更新状态到达（测试版更长）：左组变宽，要重量
-  const appName = useUpdateStore((s) => s.status?.app_name ?? '')
+  const appName = useAppName()
   return [i18n.language, projectName, docName, bound, issue ?? '', conflict, journal, keepShown, appName].join('\u0000')
 }
 
