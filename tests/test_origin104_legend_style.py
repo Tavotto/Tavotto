@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from tavotto.engine import opju, origintext
 from test_chart_native_api import _render, project as _native_project
 
 project = _native_project
@@ -67,3 +68,32 @@ def test_older_project_keeps_its_default_font_legend(project):
     response = client.post("/api/assets/import?name=a.opju&page=Graph1", data=raw)
     patched = {(p["gid"], p["prop"]) for p in response.get_json()["imported_chart"]["overrides"]}
     assert ("axes_0.legend.texts_0", "fontfamily") not in patched
+
+
+def _style_of(client, name, page):
+    raw = (FIXTURES / f"originlab/{name}.opju").read_bytes()
+    response = client.post(f"/api/assets/import?name=a.opju&page={page}", data=raw)
+    assert response.status_code == 201, response.get_json()
+    opened = response.get_json()["imported_chart"]
+    props = {(p["gid"], p["prop"]): p["value"] for p in opened["overrides"]}
+    return props, _legend(opened["chart"])
+
+
+@pytest.mark.parametrize(
+    ("name", "page", "columns"), [("gStackedCol", "Graph2", True), ("Delaunay", "Graph2", False)]
+)
+def test_an_old_project_saved_again_by_10_4(project, monkeypatch, name, page, columns):
+    # Saving writes the 10.4 style version into an old project. Origin 2027 then
+    # exports the column keys 1.01 em high in the application font, while the
+    # legend of any other plot keeps its rows.
+    client, _ = project
+    before, _ = _style_of(client, name, page)
+    monkeypatch.setattr(opju, "saved_with_104_styles", lambda *_: True)
+    after, legend = _style_of(client, name, page)
+    assert after["axes_0.legend.texts_0", "fontfamily"] == origintext.INHERITED_FAMILY
+    if columns:
+        assert legend["handle_height"] == pytest.approx((0.95 - 0.35 * 0.7) / 0.65)
+        assert after["axes_0.legend", "labelspacing"] == 0.205
+    else:
+        for prop in ("fontsize", "labelspacing", "borderpad"):
+            assert after["axes_0.legend", prop] == before["axes_0.legend", prop], prop
