@@ -753,7 +753,8 @@ def test_old_iris_layout_saves_the_grid_settings_shown_on_its_canvas(project):
     raw = (Path(__file__).parent / "fixtures" / "origin" / "iris.opju").read_bytes()
     source = client.post("/api/assets/import?name=old.opju", data=raw).get_json()
     panel = source["imported_chart"]
-    del panel["chart"]["model"]["axes"][0]["gridlines"]
+    for key in ("gridlines", "grid_dash_stroke"):  # neither existed then
+        del panel["chart"]["model"]["axes"][0][key]
     patches = panel["overrides"] + [dict(gid="axes_0", prop="xlim", value=[4, 9])]
     hot = _render(client, panel["chart"], patches, file=source["id"])
     response = post_origin_copy(

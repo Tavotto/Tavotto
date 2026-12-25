@@ -6598,6 +6598,9 @@ def _read_layer(
     references = [*ax.get("mean_lines", {}).values(), ax.get("identity_line", {})]
     if any(line.get("linestyle", "-") != "-" for line in references):
         ax["reference_dash_stroke"] = originaxisstyle.grid_dash_pen(unit)
+    if not reader.native_dash_strokes:
+        ax.pop("grid_dash_stroke", None)
+        ax.pop("reference_dash_stroke", None)
     end_labels = []
     stack_traces = [s for s in series if s["kind"] == "line"] if stacked_bands else series
     if curves and _stack_lines(

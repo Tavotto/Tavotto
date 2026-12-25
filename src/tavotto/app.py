@@ -2254,7 +2254,7 @@ def _plan_origin_page(body, project):
                         original_axis = native[axis["id"]]
                         added = {
                             k: {**original_axis[k], **axis.get(k, {})}
-                            for k in ("linear_ticks", "gridlines", "tick_marks")
+                            for k in ("linear_ticks", "gridlines", "grid_dash_stroke", "tick_marks")
                             if k in original_axis
                         }
                         if "y_axis_side" in original_axis and "y_axis_side" not in axis:
@@ -2954,6 +2954,8 @@ def _plan_origin_page(body, project):
                             "secondary_minor_tick_length_ratio",
                             "mean_lines",
                             "identity_line",
+                            "grid_dash_stroke",
+                            "reference_dash_stroke",
                             "power_guides",
                             "bound_guides",
                             "mean_markers",

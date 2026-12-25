@@ -90,6 +90,7 @@ class ReadOptions(_Standalone):
     native_title_alignment: bool = True
     native_edge_lengths: bool = True
     native_mean_lines: bool = True
+    native_dash_strokes: bool = True
     native_identity_line: bool = True
     native_power_guides: bool = True
     native_panel_layout: bool = True
@@ -334,6 +335,8 @@ def _axis_options(axes, texts):
             for name, group in first.get("tick_marks", {}).items()
         ),
         native_mean_lines="mean_lines" in keys,
+        # Earlier layouts scaled every dash by the pen width.
+        native_dash_strokes=bool(keys & {"grid_dash_stroke", "reference_dash_stroke"}),
         native_identity_line="identity_line" in keys,
         native_power_guides="power_guides" in keys,
         native_panel_layout="bound_guides" in keys
