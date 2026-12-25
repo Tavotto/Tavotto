@@ -3,6 +3,8 @@
 import struct
 from pathlib import Path
 
+import pytest
+
 from tavotto.engine import originchart
 from test_chart_native_api import _render, project as native_project
 from test_origin_color_scale import _copy, _import, _save
@@ -58,3 +60,34 @@ def test_waterfall_titles_without_a_stored_position_get_one():
         _, (x, per_count, base), _ = fields[(gid, "title_fraction")]
         assert (x, base) == (0.0, 0)
         assert 0 < per_count < 0.05
+
+
+@pytest.mark.parametrize("name,page", [("waterfallinset", "Graph2"), ("waterfallcolorfill", "Graph1")])
+def test_a_moved_title_reopens_where_it_was_saved(project, name, page):
+    # 自动位置带抬高量；存回的横向位置不能因此在重开后走样。
+    client, _ = project
+    body = _import(client, (FIXTURE.parent / f"{name}.opju").read_bytes(), page)
+
+    def view(panel):
+        return _render(client, panel["chart"], panel["patches"], file=panel["id"])
+
+    def title(rendered):
+        return next(e for e in rendered["manifest"]["elements"] if e["gid"] == "axes_0.xlabel")
+
+    x, y = title(view(body))["anchor"]
+    move = {"gid": "axes_0.xlabel", "prop": "pos_frac", "value": [x + 0.1, y]}
+    body["patches"] = [*body["patches"], move]
+    response = _save(client, body)[1]
+    if response.status_code == 409:
+        [offered] = response.json["params"]["patches"]
+        assert offered["value"][1] == y
+        body["patches"][-1] = offered
+        response = _save(client, body)[1]
+    drawn = title(view(body))["anchor"]
+    assert drawn[0] == pytest.approx(x + 0.1, abs=0.01) and drawn[1] == pytest.approx(y, abs=1e-6)
+    copied = _copy(response)
+    again = _import(client, copied, page)
+    assert title(view(again))["anchor"] == pytest.approx(drawn, abs=1e-6)
+    assert view(again)["svg"] == view(body)["svg"]
+    # 不改任何东西再存一次，得到同一份字节，位置不会逐次漂移。
+    assert _copy(_save(client, again)[1]) == copied
