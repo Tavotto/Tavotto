@@ -2499,23 +2499,20 @@ def _record_changes(
             if (start, end) in frame_paints:
                 continue
             frame_paints.add((start, end))
+            header = sparse(raw, offset[0], origintextbox.TRANSPARENCY + 1, stop=offset[1])
+            name = bytes(header[70:]).split(b"\0", 1)[0].decode("utf-8", errors="replace")
             box, transparency = origintextbox.bytes_for(
-                {
-                    key: requested.get((gid, key), canonical.get((gid, key), initial))
-                    for key, initial in origintextbox.DEFAULTS.items()
-                },
+                {k: requested[gid, k] for k in origintextbox.DEFAULTS if (gid, k) in requested},
+                {k: canonical[gid, k] for k in origintextbox.DEFAULTS if (gid, k) in canonical},
                 originchart._title_style(raw, (start, end)),
+                name not in ("XB", "YL", "XT", "YR") and not originlegend.NOTE.fullmatch(name),
             )
-            legend_styles.setdefault((start, end), {}).update(box)
-            text_changes.setdefault(((start, end), "text"), {})
-            head = sparse(raw, offset[0], origintextbox.TRANSPARENCY + 1, stop=offset[1])
-            if head[origintextbox.TRANSPARENCY : origintextbox.TRANSPARENCY + 1] != transparency:
-                _replace_sparse(
-                    edit_record(offset),
-                    origintextbox.TRANSPARENCY,
-                    transparency,
-                    allow_resize=True,
-                )
+            if box:
+                legend_styles.setdefault((start, end), {}).update(box)
+                text_changes.setdefault(((start, end), "text"), {})
+            at = origintextbox.TRANSPARENCY
+            if transparency is not None and header[at : at + 1] != transparency:
+                _replace_sparse(edit_record(offset), at, transparency, allow_resize=True)
             continue
         if encoding == "legend_frame":
             # A solid free legend's active paints determine its visibility.

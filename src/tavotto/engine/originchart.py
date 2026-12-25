@@ -430,7 +430,8 @@ def _texts(
         if not known:
             # The default margins mark a text object; a boxed one may have others.
             head = opju.sparse(packet, 0, 103, minimum=0)
-            if head[86:93] != b"|\0|\0|\0|" and not origintextbox.read(head, 0)[0]:
+            boxed = origintextbox.read(head, 0)[0].get("bbox_visible")
+            if head[86:93] != b"|\0|\0|\0|" and not boxed:
                 continue
         size, pos = opju.varint(b, style_end)
         if not size or size >= end - pos or b[pos + size - 1 : pos + size + 1] != b"\0\n":
