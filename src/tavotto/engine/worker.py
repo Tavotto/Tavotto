@@ -922,8 +922,10 @@ def _intercepted_savefig(self, fname, args, kwargs):
         try:
             return _save_for_real(self, fname, args, kwargs)
         except Exception as exc:  # noqa: BLE001
-            # 真存才会遇到的错（文件夹不存在、新版 matplotlib 删掉的参数、不支持的格式）：不用副本时存图只登记、照样出图，
-            # 这里也不让脚本因此失败；它若回头读这个文件，照旧由账本判定
+            # 真存才会遇到的错（文件夹不存在、新版 matplotlib 删掉的参数、不支持的格式）。脚本自己接着的，照样给它，它好换个存法；
+            # 没接的不让它因此失败：不用副本时存图只登记、照样出图。它若回头读这个文件，照旧由账本判定
+            if _script_catches():
+                raise
             print(f"[replica] savefig 没有存成: {type(exc).__name__}: {exc}", file=sys.stderr)
             _note_unsaved(self, fname, kwargs)
             return None
@@ -947,6 +949,27 @@ def _intercepted_savefig(self, fname, args, kwargs):
             _PDF_PAGES.note(fname, self)
         return result
     return None
+
+
+def _script_catches() -> bool:
+    """此刻的调用是不是在用户代码的 `try … except` 里（脚本或它载入的本地模块，逐层往外看）。"""
+    frame = sys._getframe(1)
+    while frame is not None:
+        file, line = frame.f_code.co_filename, frame.f_lineno
+        if file == SCRIPT_SOURCE or figcapture.is_user_source(file):
+            try:
+                tree = ast.parse(Path(file).read_bytes())
+            except (OSError, SyntaxError, ValueError):
+                return True  # 看不出来：照原样抛
+            for node in ast.walk(tree):
+                if (
+                    isinstance(node, (ast.Try, getattr(ast, "TryStar", ast.Try)))
+                    and node.handlers
+                    and node.body[0].lineno <= line <= node.body[-1].end_lineno
+                ):
+                    return True
+        frame = frame.f_back
+    return False
 
 
 def _note_unsaved(fig, fname, kwargs) -> None:
