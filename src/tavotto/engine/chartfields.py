@@ -402,6 +402,7 @@ ORTHOGRAPHIC_CAMERA_KEYS = (
     "spatial_ticks",
     "floor_plane",
     "back_planes",
+    "side_wall",
     "light",
 )
 CAMERA_BACKPLANES_KEYS = ("xy", "xz", "yz")

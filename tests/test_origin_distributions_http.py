@@ -1229,3 +1229,41 @@ def test_density_profiles_are_filled_with_their_group_colors_and_written_back(pr
     _, cold = import_origin_page(client, "Edited.opju", read_origin_copy(reply.get_json()))
     saved = fills(cold)
     assert saved[1] == ("#00AA00", "#0A827C") and saved[2] == ("#AB827C", "#FF00FF")
+
+
+def test_sectioned_3d_frame_keeps_the_wall_border_through_a_copy(project):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/glStackedLineSymb.opju").read_bytes()
+    upload = partial(import_origin_page, client, "glStackedLineSymb.opju")
+    asset, page = upload(raw)
+    chart = page["chart"]
+    assert chart["model"]["axes"][0]["depth_projection"]["camera"]["side_wall"] is True
+    scene = _render(client, chart, page["overrides"], file=asset)
+    # Three sections, the floor and the wall are each outlined once.
+    assert scene["svg"].count("stroke: #666666") == 5
+    (gid,) = [e["gid"] for e in scene["manifest"]["elements"] if e["gid"] == "axes_0.lines_1"]
+    edits = [*page["overrides"], dict(gid=gid, prop="linewidth", value=3)]
+    hot = _render(client, chart, edits, file=asset)
+    response = post_origin_copy(client, asset, page, chart=chart, patches=edits, render=hot)
+    assert response.status_code == 201, response.get_json()
+    new_asset, cold = upload(read_origin_copy(response.get_json()))
+    state = _render(client, cold["chart"], cold["overrides"], file=new_asset)
+    assert hot["svg"] == state["svg"]
+
+
+def test_sectioned_3d_frame_refuses_a_hidden_plane_border(monkeypatch):
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/glStackedLineSymb.opju").read_bytes()
+    read = opju.lz4_object
+
+    def hidden(*args, **kwargs):
+        record = read(*args, **kwargs)
+        if record[:4] == bytes.fromhex("52111111"):
+            record = bytearray(record)
+            record[444 + 74] = 1
+            record = bytes(record)
+        return record
+
+    monkeypatch.setattr(opju, "lz4_object", hidden)
+    pages = originchart.ProjectPages(raw)
+    with pytest.raises(opju.OriginFormatError, match="3D plane border"):
+        originchart.import_view(raw, pages.select("Graph1"), dict(tavotto="t"))

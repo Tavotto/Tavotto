@@ -2276,6 +2276,8 @@ def _validate_camera(projection, has_volume):
             raise ChartModelError("chart_model_invalid", "invalid height grid faces")
     if "floor_plane" in cam and cam["floor_plane"] != "xy":
         raise ChartModelError("chart_model_invalid", "invalid floor plane")
+    if "side_wall" in cam and (cam["side_wall"] is not True or "back_planes" in cam):
+        raise ChartModelError("chart_model_invalid", "invalid side wall")
     if "back_planes" in cam:
         faces = cam["back_planes"]
         _keys(faces, chartfields.CAMERA_BACKPLANES_KEYS, "camera backplanes")

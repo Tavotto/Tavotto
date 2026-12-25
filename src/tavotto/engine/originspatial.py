@@ -11,6 +11,10 @@ _DEPTH_STEP = _DEPTH_RANGE + 16
 _DEPTH_MINOR = _DEPTH_RANGE + 40
 
 
+# Shown, Origin's default grey, half a point.
+_PLANE_BORDER = bytes.fromhex("00001700000000 00fa00")
+
+
 def _roll_origin(elev, azim):
     # The native camera switches its upright direction from world Z to world Y
     # near either pole. The directional cosine used by this switch is a float32.
@@ -517,6 +521,16 @@ def camera(
         source, _ = opju.depth_settings(
             raw, start, stop, user_parameter=True, plot_index=plot_index
         )
+    if any("value" in plane for plane in planes):
+        # The plane border pen is shared by the user's sections and the walls.
+        # Only the shown, default pen is verified.
+        if b[lengths_offset + 74 : lengths_offset + 84] != _PLANE_BORDER:
+            raise opju.OriginFormatError("Unsupported Origin 3D plane border")
+        wall = lengths_offset - 48
+        if b[wall + 2] & 1:
+            if opju.optional_color(b, wall + 16) != "none":
+                raise opju.OriginFormatError("Unsupported Origin 3D side wall")
+            view["side_wall"] = True
     projection = dict(
         limits=[low, high],
         step=step,

@@ -824,6 +824,10 @@ class SpatialGuides(Artist):
                     [(0, floor, front), (1, floor, front), (1, floor, back), (0, floor, back)],
                     camera["floor"],
                 )
+            if camera.get("side_wall"):
+                # The unfilled wall behind the ordinate still shows its border.
+                x = _face_position(ax.spatial_basis, 0, "back")
+                face([(x, 0, front), (x, 0, back), (x, 1, back), (x, 1, front)], "none")
             if pen is not None and pen.get_visible():
                 dimensions = getattr(ax, "spatial_grid_dimensions", "xyz") if shared else "z"
                 levels = [[f for _, f in ticks(dim)] if dim in dimensions else [] for dim in "xy"]
