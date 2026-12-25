@@ -142,6 +142,7 @@ class ReadOptions(_Standalone):
     native_data_on_top: bool = True
     native_radial_grid: bool = True
     native_profile_means: bool = True
+    native_waterfall_planes: bool = True
     legacy_caption_mode: str | None = None
 
     def for_composite(self):
@@ -424,6 +425,12 @@ def _axis_options(axes, texts):
         native_top_title_spacing="top_xlabel_layout" in keys,
         native_title_spacing="xlabel_tick_clearance" in keys,
         native_plot_order="series_order" in keys,
+        # 没存底面填色的瀑布图面板按原样重读
+        native_waterfall_planes=not any(
+            "camera" not in ax["depth_projection"] and "floor_fill" not in ax["depth_projection"]
+            for ax in axes
+            if "depth_projection" in ax
+        ),
         native_axis_breaks=any(
             "linear_break" in tick for ax in axes for tick in ax.get("log_ticks", {}).values()
         ),

@@ -2717,7 +2717,9 @@ def _plan_origin_page(body, project):
         edits = edits.from_sheet(original, record_source, sheet_graph)
 
     archived_reading = {
-        k: replay_options[k] for k in ("saved_split_ticks", "saved_tick_pad", *drawing)
+        k: replay_options[k]
+        # 旧瀑布图面板保持原样，像素比对和缩略图也按原样重读
+        for k in ("saved_split_ticks", "saved_tick_pad", "native_waterfall_planes", *drawing)
     }
 
     def refresh_preview(candidate):

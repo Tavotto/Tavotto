@@ -158,6 +158,7 @@ export interface ChartAxes {
       group_source?: 'comment' | 'unit' | 'label'
     }
     grid_planes?: ('xy' | 'yz' | 'xz')[]
+    floor_fill?: string
     edges?: Record<'near' | 'far', { visible: boolean; color: string; linewidth: number; length: number; label_size: number; label_color: string }>
   }
   y_stack?: { group_starts: number[]; gap_fraction: number }
@@ -975,7 +976,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
             || !isFiniteNumber(camera.view.elev) || Math.abs(camera.view.elev) > 90
             || !isFiniteNumber(camera.view.azim) || Math.abs(camera.view.azim) > 180
             || !isFiniteNumber(camera.view.roll) || Math.abs(camera.view.roll) > 180))
-          || ['offset', 'edges', 'grid_planes'].some(key => key in p)
+          || ['offset', 'edges', 'grid_planes', 'floor_fill'].some(key => key in p)
           || !Array.isArray(camera.basis) || camera.basis.length !== 3 || !camera.basis.every(v => vector(v, 3))
           || !vector(camera.anchor, 2) || !vector(camera.extent, 2) || camera.extent.some(v => v < 0.0001)
           || (('group_source' in camera || 'palette' in camera) && (!oneOf(contract.CAMERA_GROUP_SOURCE_VALUES, camera.group_source ?? '') || !Array.isArray(camera.palette) || !camera.palette.length || camera.palette.length > 1024 || !camera.palette.every(isRgb)))
@@ -1018,6 +1019,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
         }
       }
       if ('grid_planes' in p && (!Array.isArray(p.grid_planes) || !p.grid_planes.every(v => oneOf(contract.GRID_PLANE_VALUES, v)) || new Set(p.grid_planes).size !== p.grid_planes.length)) return invalid()
+      if ('floor_fill' in p && !isRgb(p.floor_fill)) return invalid()
       if ('edges' in p) {
         if (!keysAllowed(p.edges, contract.DEPTH_EDGES_KEYS)) return invalid()
         for (const side of ['near', 'far'] as const) {

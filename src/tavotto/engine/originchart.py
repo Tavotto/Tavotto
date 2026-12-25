@@ -5297,6 +5297,8 @@ def _read_layer(
             bar = read_colorbar(scale, table, coordinates, layer_scale=projection_scale)
             return scale, table, bar, coordinates
 
+        if not reader.native_waterfall_planes:
+            waterfall = replace(waterfall, floor_fill=None)
         originwaterfall.add_series(
             raw,
             curves,
