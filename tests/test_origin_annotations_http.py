@@ -859,9 +859,16 @@ def test_archived_mixed_caption_offers_only_missing_whole_label_emphasis(project
             preview.style.pop("weight", None)
         return preview
 
+    page = originchart.import_selected_page
+
+    def historical(*args, **kwargs):
+        return page(*args, **{**kwargs, "native_note_lines": False})
+
     with monkeypatch.context() as old:
         old.setattr(origintext, "inline_caption", legacy)
+        old.setattr(originchart, "import_selected_page", historical)
         file, panel = import_origin_page(client, "old.opju", raw)
+    assert not {"runs", "line_step"} & panel["chart"]["model"]["texts"][0].keys()
     edits = [*panel["overrides"], dict(gid="axes_0.ylabel", prop="color", value="#187865")]
     before, reply = _save_note(client, file, panel, edits)
     assert reply.status_code == 409 and reply.json["code"] == "origin_copy_layer_captions"

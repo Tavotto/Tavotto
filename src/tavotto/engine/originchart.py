@@ -2384,7 +2384,7 @@ def _read_layer(
         source = native
         if not preview:
             diagnostics.append("text_appearance")
-            if not (note and origintext.has_commands(native)):
+            if not (note and reader.native_note_lines and origintext.has_commands(native)):
                 return None
             # A note opens with the words of the commands it cannot read, never
             # with the commands. The native string stays as saved.
@@ -2396,7 +2396,9 @@ def _read_layer(
                 preview.style if preview else {},
                 preview.percentages if preview else (),
             )
-        runs = origintext.inline_runs(source, len(curves), scripted=note)
+        runs = None
+        if reader.native_note_lines:
+            runs = origintext.inline_runs(source, len(curves), scripted=note)
         if runs and "\n".join("".join(r["text"] for r in line) for line in runs[0]) != preview.text:
             runs = None
         mixed = origintext.has_styles(source) and (
@@ -7401,7 +7403,8 @@ def _read_layer(
             if not reader.legacy_text:
                 label = read_label(text, gid, size)
                 text, span, size = label.text, label.span, label.fontsize(size)
-                text = text.replace("\r\n", "\n").replace("\r", "\n")
+                if reader.native_note_lines:
+                    text = text.replace("\r\n", "\n").replace("\r", "\n")
                 style = label.style.copy()
                 # The empty native slot inherits the Viewer font. A label escape takes precedence.
                 family = font_families.get(key)
@@ -7495,10 +7498,11 @@ def _read_layer(
             drop = height * 0.8
             runs = text_runs.pop(gid, None)
             face, step = style.get("fontfamily"), None
-            if not reader.legacy_text and caption_parts is None:
+            by_line = reader.native_note_lines and not reader.legacy_text and caption_parts is None
+            if by_line:
                 # Origin's advance for lines typed into the note later.
                 step = origintext.plain_box(1, height, face)[2]
-            if "\n" in text and not reader.legacy_text and caption_parts is None:
+            if by_line and "\n" in text:
                 runs = runs or dict(
                     lines=[[{"text": row}] if row else [] for row in text.split("\n")]
                 )
