@@ -7089,6 +7089,20 @@ def _read_layer(
                 (4, layer_scale) if layer_scale != 1 else 4,
                 "legend_half_size" if half_points else "legend_size",
             )
+        # A frame no branch above described still has its pen and brush in the
+        # record. Left unset, the plotting library drew its own grey rounded box.
+        # Preview only: writing this paint back has not been verified in Origin.
+        if frame_on and not {"frame_rounded", "frame_linewidth"} & spacing.keys():
+            brush = _title_style(raw, legend_payload)
+            if len(brush) < 46:
+                raise OriginFormatError("Missing independent legend pen and brush")
+            spacing.update(
+                frame_rounded=False,
+                framealpha=1,
+                frame_linewidth=opju.uint16(brush, 40) / 500,
+                facecolor=opju.optional_color(brush, 26),
+                edgecolor=opju.optional_color(brush, 42),
+            )
         patch("axes_0.legend", "fontsize", size)
         for prop, value in spacing.items():
             patch("axes_0.legend", prop, value)
