@@ -6,7 +6,14 @@ from xml.etree import ElementTree as ET
 
 import pytest
 
-from tavotto.engine import chartmodel, chartprofile, originchart, originwrite, svgchart
+from tavotto.engine import (
+    chartmodel,
+    chartprofile,
+    originchart,
+    originreplay,
+    originwrite,
+    svgchart,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures" / "origin" / "originlab"
 ENGINE = dict(tavotto="test", matplotlib="test", numpy="test")
@@ -94,3 +101,30 @@ def test_the_horizontal_title_takes_its_saved_offset():
         raw, dict(tavotto="t", matplotlib="m", numpy="n"), page="Graph1"
     )
     assert all(chart["model"]["axes"][0]["xlabel_tick_clearance"]["offset_pt"])
+
+
+def test_tick_labels_take_the_saved_offset():
+    """页面单独挪过刻度数字：按字号的百分数偏移；旧归档没有这一项，照旧重画。"""
+    raw = (FIXTURES / "RngLabelsHisto.opju").read_bytes()
+    source, chart, edits, _ = originchart.import_page(raw, ENGINE)
+    axis = chart["model"]["axes"][0]
+    assert axis["tick_label_shift"] == {"x": [-0.45, 0.5]}
+    chartmodel.validate_model(chart["model"])
+
+    def first_label(drawn):
+        fragment = _draw(drawn, source, edits)["fragment"].decode()
+        found = re.search(
+            r'x="([0-9.]+)" y="([0-9.]+)" transform="rotate\(-60 [^>]*>16-18<', fragment
+        )
+        return float(found[1]), float(found[2])
+
+    moved = first_label(chart)
+    plain = [
+        {k: v for k, v in a.items() if k != "tick_label_shift"} for a in chart["model"]["axes"]
+    ]
+    old = originreplay.drawn_like(chart, {**chart["model"], "axes": plain})
+    assert "tick_label_shift" not in old["model"]["axes"][0]
+    still = first_label(old)
+    # 字号 14 pt：左移 45%、上移 50%（画面坐标向下为正）。
+    assert moved[0] - still[0] == pytest.approx(-0.45 * 14, abs=0.05)
+    assert moved[1] - still[1] == pytest.approx(-0.5 * 14, abs=0.05)

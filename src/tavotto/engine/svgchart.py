@@ -65,6 +65,8 @@ def _tick_clearances(model, configs, axes, label_tables, row_tables):
                 and not (dim == "y" and axes[key] in row_tables)
             ):
                 source = dict(arms, anchor="source")
+                if shift := cfg.get("tick_label_shift", {}).get(dim):
+                    source["shift_em"] = shift
                 result.append((axis, source))
                 # 对边单独设样式的刻度画在子坐标轴上。
                 result += [(getattr(c, dim + "axis"), source) for c in axes[key].child_axes]

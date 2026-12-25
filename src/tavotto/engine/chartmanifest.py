@@ -671,6 +671,19 @@ def _anchor_source_ticks(axis, clearance):
             label.set(ha=align, va="baseline")
             shift = ScaledTranslation(x / 72, y / 72, ax.figure.dpi_scale_trans)
             label.set_transform(spine + shift)
+    if shift := clearance.get("shift_em"):
+        # 来源页面单独挪过刻度文字；量按字号走，斜排的文字一样挪。
+        for tick in ticks:
+            for label in (tick.label1, tick.label2):
+                right, up = (step * label.get_fontsize() / 72 for step in shift)
+                moved = ScaledTranslation(right, up, ax.figure.dpi_scale_trans)
+                label.set_transform(label.get_transform() + moved)
+        # 自动摆放的轴标题会跟着刻度文字走；来源页面的标题位置是另存的，抵掉这一段。
+        if ticks and not getattr(axis, "_tavotto_shift_padded", False):
+            far = axis.get_label_position() in ("right", "top")
+            step = shift[0 if axis.axis_name == "y" else 1] * ticks[0].label1.get_fontsize()
+            axis.labelpad += -step if far else step
+            axis._tavotto_shift_padded = True
 
 
 def _anchor_bottom_ticks(axis, clearance, *, ticks=None, gap=None):

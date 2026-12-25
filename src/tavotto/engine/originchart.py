@@ -1000,6 +1000,7 @@ def _axis_format(
     stored_frames=None,
     layer_scale=1,
     text_scale=1,
+    label_shifts=None,
 ):
     blocks = opju.axis_format_frames(b, start, end, stored_frames)
     if not blocks:
@@ -1073,6 +1074,11 @@ def _axis_format(
             else:
                 remember(gid, prop, label_record, offset, encoding)
 
+        # 第 55、56 字节是刻度文字的水平、垂直偏移（有符号，右、上为正），
+        # 每格为字号的 5%（Origin 里的百分数除以 5）。
+        shift = struct.unpack_from("<2b", label, 55)
+        if label_shifts is not None and any(shift):
+            label_shifts[axis] = [step / 20 for step in shift]
         label_field("rotation", 19, "angle")
         scale = cell_axes.get("layer_scale", 1) if cell_axes else layer_scale
         label_field("fontsize", *originaxisstyle.point_field(21, text_scale, "integer_points"))
@@ -2734,6 +2740,7 @@ def _read_layer(
         "layer_scale", column_text_scale if column_text_scale != 1 else axis_scale
     )
     radar_rulers = radar and reader.native_angular_rim
+    label_shifts: dict = {}
     formats = (
         {}
         if ternary or spatial
@@ -2747,6 +2754,7 @@ def _read_layer(
             cell_axes,
             axis_frames,
             diagnostics,
+            label_shifts=label_shifts,
             exchange=exchange_axes,
             far_label_axes=("x",)
             if grouped_bars or horizontal_distributions or radar_rulers
@@ -2760,6 +2768,8 @@ def _read_layer(
             stored_frames=depth_frames[0] + depth_frames[1] if depth_frames else None,
         )
     )
+    if label_shifts and not polar:
+        ax["tick_label_shift"] = label_shifts
     if right_y and "y" in formats:
         _, near, far, _, _, _, sides, *_ = formats["y"]
         # The visible tick row owns the side. If the user hid both label
