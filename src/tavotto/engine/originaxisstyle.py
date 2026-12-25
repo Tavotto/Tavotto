@@ -132,9 +132,11 @@ def scaled_font_preview(fields, defaults, archived, edits):
             scale, units = control[1], 1
         elif encoding == "text_format" and control is not None:
             scale, units = control, 100
+        elif encoding == "integer_points":
+            scale, units = 1, 1  # 工程里只存整数磅，小数写进去重读就对不上。
         else:
             continue
-        if scale == 1:
+        if scale == 1 and encoding != "integer_points":
             continue
         if gid.endswith((".xticks", ".yticks")) and gid in inherited and gid not in families:
             updates.append(inherited[gid])
