@@ -1902,6 +1902,8 @@ def _scaffold_fragment(
                     plot_style[prop] /= render_scale
             if "percentile_guide" in sr:
                 plot_style.update(transform=ax.get_xaxis_transform(), zorder=0.9)
+            if sr.get("notched_box", {}).get("part") == "mean":
+                plot_style["zorder"] = 1.5  # Over the box body, under its median line.
             ax.plot(
                 xs,
                 ys,

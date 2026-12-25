@@ -8,7 +8,9 @@ from . import boxstats, opju, originbox, originboxstorage, origingroupstyle
 from .opju import OriginFormatError
 
 
-def add_layer(raw, curves, locations, stop, data, use, add, remember, layout, *, cfg, cfg_span):
+def add_layer(
+    raw, curves, locations, stop, data, use, add, remember, layout, *, cfg, cfg_span, diagnostics
+):
     fills = origingroupstyle._sequential_slots(raw, curves, {(1,)}, group_flags=3, binned_fill=True)
     head = curves[0][0]
     width = 0.8 * head[20] / 100
@@ -20,7 +22,9 @@ def add_layer(raw, curves, locations, stop, data, use, add, remember, layout, *,
     # This template draws the mean as a circle. The layer owns its size and fill.
     mean = originbox.mean_style(cfg, symbol="o")
     if not mean or mean["markeredgecolor"] != "auto" or mean.get("markeredgewidth") != 0:
-        raise OriginFormatError("Unsupported notched box mean symbol")
+        # An unread symbol style leaves the boxes usable; the notice says what is missing.
+        diagnostics.append("drawing_overlay")
+        mean = None
     means = []
     for i, ((header, xcol, key, first, last), record) in enumerate(
         zip(curves, locations, strict=True), 1
@@ -122,12 +126,12 @@ def add_layer(raw, curves, locations, stop, data, use, add, remember, layout, *,
         )
         remember("series:" + name, "color", leader, 210, "shared_color")
         remember("series:" + name, "markersize", leader, 25, "shared_points")
-        if mean["visible"]:
+        if mean and mean["visible"]:
             stored = originbox.mean_sample(source, i, result, sample).get("cache")
             if stored and not math.isclose(
                 stored["value"], statistics.mean(sample), rel_tol=1e-12, abs_tol=1e-12
             ):
-                raise OriginFormatError("Notched box mean differs from its source observations")
+                diagnostics.append("box_layout")  # The mark follows the observations.
             means.append((i, sid + "_mean", seat, source))
         if layout is not None:
             layout.setdefault("box_histograms", []).append((source, result))

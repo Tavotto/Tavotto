@@ -4230,19 +4230,32 @@ def test_notched_box_draws_the_mean_of_each_sample():
         assert x == [i] and y == pytest.approx([statistics.mean(cols[series["y"]])])
     assert means[0]["style"] == {
         "marker": "o",
-        "markeredgewidth": 0,
+        "markeredgecolor": "#000000",
+        "markeredgewidth": 0.48,
         "markersize": 5,
         "markerfacecolor": "#FFFFFF",
     }
 
 
-def test_notched_box_refuses_a_mean_symbol_it_cannot_draw(monkeypatch):
+def test_notched_box_opens_without_a_mean_symbol_it_cannot_draw(monkeypatch):
     from tavotto.engine import originbox
 
     raw = (FIXTURES / "originlab/Notch.opju").read_bytes()
     monkeypatch.setattr(originbox, "mean_style", lambda *a, **k: None)
-    with pytest.raises(opju.OriginFormatError, match="Unsupported notched box mean symbol"):
-        originchart.import_page(raw, ENGINE)
+    _, chart, _, notices = originchart.import_page(raw, ENGINE)
+    assert "drawing_overlay" in notices
+    assert not [s for s in chart["model"]["series"] if s["notched_box"]["part"] == "mean"]
+
+
+def test_notched_box_says_when_the_stored_mean_differs(monkeypatch):
+    from tavotto.engine import originbox
+
+    raw = (FIXTURES / "originlab/Notch.opju").read_bytes()
+    real = originbox.mean_sample
+    monkeypatch.setattr(originbox, "mean_sample", lambda *a: {**real(*a), "cache": {"value": 1e9}})
+    _, chart, _, notices = originchart.import_page(raw, ENGINE)
+    assert "box_layout" in notices
+    assert [s for s in chart["model"]["series"] if s["notched_box"]["part"] == "mean"]
 
 
 def test_notched_box_rejects_mismatched_stored_notch():

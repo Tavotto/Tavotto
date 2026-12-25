@@ -4631,6 +4631,7 @@ def _read_layer(
             layout if fields is not None else None,
             cfg=vertical_box,
             cfg_span=box_spans[0],
+            diagnostics=diagnostics,
         )
     if i_shape:
         if ax["xscale"] != "linear" or ax["yscale"] != "linear":
