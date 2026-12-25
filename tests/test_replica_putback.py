@@ -507,3 +507,79 @@ def test_a_file_the_script_rewrote_is_not_reported_as_changed_input(proj, live):
     w.ensure_built()
     files = {f["path"]: f["sha256"] for f in w.last_build_runtime["inputs"]["files"]}
     assert files["data.csv"] and files["old.csv"] is None
+
+
+def _swap_root(replica, tmp_path):
+    """脚本把副本根换成通往别处的文件夹链接；回那个别处。"""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    put(outside, "private.txt", "not yours")
+    shutil.move(replica.root, tmp_path / "moved")
+    if os.name == "nt":
+        import _winapi
+
+        _winapi.CreateJunction(str(outside), str(replica.root))
+    else:
+        replica.root.symlink_to(outside, target_is_directory=True)
+    return outside
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_a_replaced_copy_folder_puts_nothing_back_and_deletes_nothing(proj, tmp_path, native):
+    replica = pr.create(proj)
+    rp.start(replica, relative_lands=True, native=native)
+    _swap_root(replica, tmp_path)
+    before = {p: p.read_bytes() for p in proj.rglob("*") if p.is_file()}
+    report = rp.put_back(replica, completed=True)
+    assert not (report.written or report.removed or report.kept_aside)
+    assert {p: p.read_bytes() for p in proj.rglob("*") if p.is_file()} == before
+
+
+@pytest.mark.parametrize("where", ["root", "folder"])
+def test_recovery_never_copies_through_a_folder_link(proj, tmp_path, where):
+    replica = pr.create(proj)
+    rp.start(replica, relative_lands=True, native=False)
+    if where == "root":
+        _swap_root(replica, tmp_path)
+        rel = "private.txt"
+    else:
+        outside = tmp_path / "elsewhere"
+        outside.mkdir()
+        put(outside, "private.txt", "not yours")
+        inner = replica.root / "out"
+        if os.name == "nt":
+            import _winapi
+
+            _winapi.CreateJunction(str(outside), str(inner))
+        else:
+            inner.symlink_to(outside, target_is_directory=True)
+        rel = os.path.join("out", "private.txt")
+    (replica.root.parent / writejournal.JOURNAL_FILE).write_text(
+        json.dumps(["w", rel, True]) + "\n", encoding="utf-8"
+    )
+    rp.recover(replica.root.parent)
+    assert not list(proj.rglob("private.txt"))
+
+
+@needs_worker
+def test_a_rerun_forgets_what_the_first_attempt_wrote(proj, live, tmp_path):
+    """第一遍因存图失败没跑完、重跑成功：只按第二遍的写入放回。第一遍把结果挪走的记账不能让它留在副本里。"""
+    seen = tmp_path / "seen"
+    put(
+        proj,
+        "run.py",
+        "import os\nimport matplotlib.pyplot as plt\n"
+        "here = os.path.dirname(os.path.abspath(__file__))\n"
+        f"first = not os.path.exists({str(seen)!r})\nopen({str(seen)!r}, 'w').close()\n"
+        "if first:\n    open(os.path.join(here, 'only_first.csv'), 'w').write('1')\n"
+        "open(os.path.join(here, 'fit.csv'), 'w').write('second' if not first else 'first')\n"
+        "fig, ax = plt.subplots()\nfig.savefig(os.path.join(here, 'no_such', 'fig.png'))\n",
+    )
+    w = live()
+    try:
+        w.ensure_built()
+        journal = (w.replica.root.parent / writejournal.JOURNAL_FILE).read_text(encoding="utf-8")
+    finally:
+        w.shutdown()
+    assert got(proj, "fit.csv") == "second"
+    assert not (proj / "only_first.csv").exists() and "only_first" not in journal

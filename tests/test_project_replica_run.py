@@ -13,11 +13,13 @@ import pytest
 from tavotto.engine import (
     declaredinputs,
     execspec,
+    inputbroker,
     inputremap,
     pathignore,
     pool,
     projectreplica as pr,
     runenv,
+    scriptinput,
     workdir,
     workerd_client,
 )
@@ -979,6 +981,54 @@ def test_a_script_that_handles_the_failed_save_gets_the_error(project, tmp_path)
         w.shutdown()
 
 
+HANDLED_BUT_STILL_FAILING = {
+    "another_error": "try:\n    fig.savefig('fig.png', quality=95)\nexcept KeyError:\n    pass\n",
+    "only_ctrl_c": "def main():\n    fig.savefig('out/fig.png')\ntry:\n    main()\nexcept KeyboardInterrupt:\n    pass\n",
+    "reraised": "try:\n    fig.savefig('out/fig.png')\nexcept Exception as e:\n    print(e)\n    raise\n",
+    "exits": "import sys\ntry:\n    fig.savefig('out/fig.png')\nexcept Exception as e:\n    print(e)\n    sys.exit(1)\n",
+}
+
+
+@needs_worker
+@pytest.mark.parametrize("mode", [workdir.MODE_PROJECT, workdir.MODE_SANDBOX])
+@pytest.mark.parametrize("how", sorted(HANDLED_BUT_STILL_FAILING))
+def test_a_failed_save_the_script_cannot_survive_still_opens(project, tmp_path, how, mode):
+    """接了但接不住（别的类型、只接 Ctrl+C、打印完再抛、退出）：重跑一次照样出图，而且用的是干净的副本。"""
+    workdir.set_mode(project, mode)
+    (project / "fig.py").write_text(
+        "import os\nimport matplotlib.pyplot as plt\nHERE = os.path.dirname(os.path.abspath(__file__))\n"
+        "left = os.path.join(HERE, 'sub', 'left.txt')\n"
+        "assert not os.path.exists(left), 'left over from the first run'\n"
+        "os.makedirs(os.path.dirname(left), exist_ok=True)\nopen(left, 'w').close()\n"
+        "data = os.path.join(HERE, 'data.csv')\nold = open(data).read()\nassert 'mine' not in old\n"
+        "with open(data, 'w') as f:\n    f.write('mine')\n"
+        "fig, ax = plt.subplots()\n" + HANDLED_BUT_STILL_FAILING[how],
+        encoding="utf-8",
+    )
+    w = _worker(project, tmp_path, "r")
+    try:
+        assert list(w.ensure_built()["stems"]) == ["fig"]
+    finally:
+        w.shutdown()
+
+
+@needs_worker
+def test_a_run_that_fails_for_another_reason_is_not_repeated(project, tmp_path):
+    count = tmp_path / "runs.txt"
+    (project / "fig.py").write_text(
+        f"open({str(count)!r}, 'a').write('x')\nimport matplotlib.pyplot as plt\nfig, ax = plt.subplots()\n"
+        "fig.savefig('fig.png')\nraise ValueError('mine')\n",
+        encoding="utf-8",
+    )
+    w = _worker(project, tmp_path, "o")
+    try:
+        with pytest.raises(pool.WorkerError):
+            w.ensure_built()
+        assert count.read_text() == "x"
+    finally:
+        w.shutdown()
+
+
 @needs_worker
 def test_reading_back_a_save_that_failed_is_still_reported_as_blocked(project, tmp_path):
     (project / "fig.py").write_text(
@@ -993,3 +1043,46 @@ def test_reading_back_a_save_that_failed_is_still_reported_as_blocked(project, t
         assert err.value.code == "safe_file_operation_blocked"
     finally:
         w.shutdown()
+
+
+@needs_worker
+@pytest.mark.parametrize("eof", [False, True])
+def test_a_rerun_reuses_the_answers_but_asks_for_the_password_again(
+    project, tmp_path, monkeypatch, eof
+):
+    """重跑时，填过的（含「结束输入」）不再问一遍；口令不留存，照旧重新问，而且一定问得到。"""
+    monkeypatch.setenv(scriptinput.TIMEOUT_ENV, "8")
+    asked, got = [], tmp_path / "got.txt"
+
+    def publish(event, _project, data):
+        if event != "script.input_requested":
+            return
+        asked.append(data["prompt"])
+        n = len(asked)
+        # 每次给不同的值：沿用的一定是第一遍那个
+        value = f"secret{n}" if data["secret"] else f"title{n}"
+        threading.Thread(
+            target=inputbroker.answer,
+            args=(data["id"], value),
+            kwargs={"eof": eof and not data["secret"]},
+            daemon=True,
+        ).start()
+
+    monkeypatch.setattr(inputbroker, "_publish", publish)
+    monkeypatch.setattr(inputbroker, "_has_answerer", lambda _project: True)
+    (project / "fig.py").write_text(
+        "import getpass\nimport matplotlib.pyplot as plt\n"
+        "try:\n    n = input('title? ')\nexcept EOFError:\n    n = 'none'\n"
+        "p = getpass.getpass('password? ')\n"
+        f"open({str(got)!r}, 'a').write(n + ' ' + p + '\\n')\n"
+        "fig, ax = plt.subplots()\nfig.savefig('out/fig.png')\n",
+        encoding="utf-8",
+    )
+    w = _worker(project, tmp_path, "q")
+    try:
+        assert "fig" in w.ensure_built()["stems"]
+    finally:
+        w.shutdown()
+    title = "none" if eof else "title1"
+    assert got.read_text(encoding="utf-8").splitlines() == [f"{title} secret2", f"{title} secret3"]
+    assert asked == ["title? ", "password? ", "password? "]

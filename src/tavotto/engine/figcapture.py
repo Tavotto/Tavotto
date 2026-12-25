@@ -5547,6 +5547,10 @@ def interpreter_dirs_within(root: str) -> tuple[str, ...]:
 
 #: 副本备好那一刻原项目里每个文件的 `{相对路径: [大小, 修改时间]}`，放在副本目录旁边（ADR 0255）
 COPY_BASELINE_FILE = "baseline.json"
+#: 同一处：父进程把用过的副本恢复原样后留下，运行进程凭它重跑一次（用掉即删）
+COPY_RESTORED_FILE = "restored"
+#: 失败信封里的事实：副本里存图失败，错误抛给过脚本
+SAVE_RAISED_IN_COPY = "save_raised_in_copy"
 
 
 class _CopiedProject:
@@ -5565,6 +5569,12 @@ class _CopiedProject:
         self.bypassed: set[str] = set()
         self._busy = threading.local()
         sys.addaudithook(self._watch)
+
+    def reset(self) -> None:
+        """同一个进程重跑：副本刚按此刻的原项目恢复过，上一遍的记录都不算。"""
+        self._baseline = None
+        self._changed.clear()
+        self.bypassed.clear()
 
     def inside(self, file) -> str | None:
         """原项目之内的真实路径；不是就 None。"""
@@ -5677,6 +5687,8 @@ class InputObserver:
         """Keep installed readers and thread-local pause scopes, discard the previous run's inputs."""
         self._seen = {}
         self.truncated = False
+        if self._copied is not None:
+            self._copied.reset()
 
     # ---- 记账 ----
     def _note(self, file) -> None:
