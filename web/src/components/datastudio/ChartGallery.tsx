@@ -5,39 +5,13 @@ import { Dialog } from '@/components/ui/Dialog'
 import { cn } from '@/lib/utils'
 import { useChartGalleryStore } from '@/store/chartGalleryStore'
 import { useDataFigureStore } from '@/store/dataFigureStore'
-import blandAltmanUrl from './chartGallery/bland_altman.webp'
-import boxPointsUrl from './chartGallery/box_points.webp'
-import densityUrl from './chartGallery/density.webp'
-import ecdfUrl from './chartGallery/ecdf.webp'
-import forestUrl from './chartGallery/forest.webp'
-import heatmapUrl from './chartGallery/heatmap.webp'
-import histUrl from './chartGallery/hist.webp'
-import lineBandUrl from './chartGallery/line_band.webp'
-import lineErrUrl from './chartGallery/line_err.webp'
-import peakFitUrl from './chartGallery/peak_fit.webp'
-import pointsErrUrl from './chartGallery/points_err.webp'
-import pointsMeanUrl from './chartGallery/points_mean.webp'
-import scatterFitUrl from './chartGallery/scatter_fit.webp'
 import gallery from './chartGallery/gallery.json'
 
 type GalleryItem = (typeof gallery)[number]
 
-const IMAGES: Record<string, string> = {
-  bland_altman: blandAltmanUrl,
-  box_points: boxPointsUrl,
-  density: densityUrl,
-  ecdf: ecdfUrl,
-  forest: forestUrl,
-  heatmap: heatmapUrl,
-  hist: histUrl,
-  line_band: lineBandUrl,
-  line_err: lineErrUrl,
-  peak_fit: peakFitUrl,
-  points_err: pointsErrUrl,
-  points_mean: pointsMeanUrl,
-  scatter_fit: scatterFitUrl,
-}
-const imageOf = (id: string) => IMAGES[id]
+/** 样张按文件名取（`<id>.webp`，由生成脚本写）：不手列，新增一种图不会漏登记 */
+const IMAGES = import.meta.glob<string>('./chartGallery/*.webp', { eager: true, import: 'default' })
+const imageOf = (id: string) => IMAGES[`./chartGallery/${id}.webp`]
 const PURPOSES = ['compare_groups', 'trend', 'relationship', 'distribution'] as const
 
 /** 备选里同一种画法的几个码；Bland-Altman 图的码就是「散点」，别的表里命中的不是它，不记 */
