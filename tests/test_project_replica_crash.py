@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -89,10 +90,11 @@ def test_a_crash_while_the_script_is_still_writing_loses_nothing(tmp_path, plane
     host = launch("long.py")
     child = None
     try:
-        started = _wait(lambda: list(data.glob(f"*/{host.pid}-*/*/started.csv")), "脚本开始写")[0]
+        started = _wait(lambda: list(data.glob("*/*/*/started.csv")), "脚本开始写")[0]
         copy, holder = started.parent, started.parents[1]
         child = int(_wait(lambda: (holder / pr.CHILD_FILE).read_text("ascii"), "进程号"))
-        host.kill()
+        # Windows 虚拟环境的 python.exe 只是启动器，真正的 Tavotto 是它的子进程：按副本上记的号杀
+        os.kill(int(holder.name.partition("-")[0]), getattr(signal, "SIGKILL", signal.SIGTERM))
         host.wait(30)
         time.sleep(1)  # 控制面若会跟着收掉脚本，给它时间
         survived = procalive.pid_alive(child) is not False
