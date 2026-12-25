@@ -168,7 +168,6 @@ def test_a_returned_copy_is_reused_and_only_differences_are_copied(project, monk
     assert _tree(second.root) == _tree(project)
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Windows 的 ctime 是创建时间，认不出这一种")
 def test_an_edit_that_restores_the_timestamp_is_still_undone(project):
     first = pr.create(project)
     target = first.root / "sub" / "data.csv"
@@ -187,11 +186,11 @@ def test_a_file_saved_twice_within_one_clock_tick_is_not_missed(project, monkeyp
     data.write_text("9,9", encoding="utf-8")
     fresh = {data.stat().st_ino: None}
 
-    def coarse(st):  # 两次保存落在同一刻
+    def coarse(st, *rest):  # 两次保存落在同一刻
         if st.st_ino in fresh:
-            fresh[st.st_ino] = fresh[st.st_ino] or real(st)
+            fresh[st.st_ino] = fresh[st.st_ino] or real(st, *rest)
             return fresh[st.st_ino]
-        return real(st)
+        return real(st, *rest)
 
     monkeypatch.setattr(pr, "_identity", coarse)
     pr.release(pr.create(project))
@@ -242,3 +241,18 @@ def test_a_full_disk_gives_up_idle_copies_first(project, monkeypatch):
         lambda _p: usage._replace(free=0 if idle.root.exists() else 1 << 50),
     )
     assert pr.create(project).root.exists() and not idle.root.exists()
+
+
+def test_change_times_are_read_from_a_directory_listing():
+    """按 Windows 文档的结构拼两条目录项：偏移写错会静默读成别的时间。"""
+    import struct
+
+    from tavotto.engine import winchangetime
+
+    def row(name, changed, step):
+        raw = name.encode("utf-16-le")
+        head = struct.pack("<IIqqqqqqIII", step, 0, 1, 2, 3, changed, 5, 6, 0x20, len(raw), 0)
+        return (head.ljust(104, b"\0") + raw).ljust(step or 0, b"\0")
+
+    raw = row("数据.csv", 77, 128) + row("b", 88, 0)
+    assert winchangetime.parse(raw + b"\0" * 50) == {"数据.csv": 77, "b": 88}

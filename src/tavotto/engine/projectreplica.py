@@ -27,7 +27,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import config, execspec, longpath, procalive, projectcopy
+from . import config, execspec, longpath, procalive, projectcopy, winchangetime
 
 LOG = logging.getLogger("tavotto.engine")
 ENV_SWITCH = "TAVOTTO_PROJECT_COPY"
@@ -76,12 +76,13 @@ class ReplicaUnavailable(Exception):
         self.reason = reason
 
 
-#: (大小, 修改时间, ctime, inode)。前两项是内容的判据，后两项只用来认出「动过又拨回去」
+#: (大小, 修改时间, 更改时间, inode)。前两项是内容的判据，后两项只用来认出「动过又拨回去」。
+#: 更改时间在 Windows 上取自 `winchangetime`（那里的 ctime 是创建时间）
 Identity = tuple[int, int, int, int]
 
 
-def _identity(st: os.stat_result) -> Identity:
-    return (st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_ino)
+def _identity(st: os.stat_result, changed: int | None = None) -> Identity:
+    return (st.st_size, st.st_mtime_ns, changed or st.st_ctime_ns, st.st_ino)
 
 
 def _is_env_dir(path: str) -> bool:
@@ -101,8 +102,10 @@ def scan(root: str, *, everything: bool = False) -> tuple[list[str], dict[str, I
     stack = [""]
     while stack:
         rel_dir = stack.pop()
+        here = os.path.join(root, rel_dir) if rel_dir else root
+        changed = winchangetime.of_directory(here)
         try:
-            with os.scandir(os.path.join(root, rel_dir) if rel_dir else root) as it:
+            with os.scandir(here) as it:
                 for entry in it:
                     rel = os.path.join(rel_dir, entry.name)
                     if _is_link(entry):
@@ -120,7 +123,7 @@ def scan(root: str, *, everything: bool = False) -> tuple[list[str], dict[str, I
                     st = os.stat(entry.path, follow_symlinks=False)
                     if not stat.S_ISREG(st.st_mode):
                         raise ReplicaUnavailable(REASON_UNREADABLE)
-                    files[rel] = _identity(st)
+                    files[rel] = _identity(st, changed.get(entry.name))
                     total += st.st_size
                     if len(files) > projectcopy.MAX_FILES or total > projectcopy.MAX_BYTES:
                         raise ReplicaUnavailable(REASON_TOO_LARGE)
@@ -328,12 +331,19 @@ def _sync(src: Path, root: Path, source, known: dict[str, tuple[Identity, Identi
     if set(now_dirs) != wanted or _content(now) != _content(files):
         raise ReplicaUnavailable(REASON_CHANGED)
     # 留着的刚核对过，只补看新拷的；少扫一遍整份副本
+    changed = {
+        top: winchangetime.of_directory(longpath.extended(root / top))
+        for top in {os.path.dirname(rel) for rel in todo}
+    }
     return {
         rel: (
             ident,
             have[rel]
             if rel in keep
-            else _identity(os.stat(longpath.long(root / rel), follow_symlinks=False)),
+            else _identity(
+                os.stat(longpath.long(root / rel), follow_symlinks=False),
+                changed[os.path.dirname(rel)].get(os.path.basename(rel)),
+            ),
         )
         for rel, ident in files.items()
     }
