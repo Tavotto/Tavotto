@@ -62,7 +62,9 @@ def test_waterfall_titles_without_a_stored_position_get_one():
         assert 0 < per_count < 0.05
 
 
-@pytest.mark.parametrize("name,page", [("waterfallinset", "Graph2"), ("waterfallcolorfill", "Graph1")])
+@pytest.mark.parametrize(
+    "name,page", [("waterfallinset", "Graph2"), ("waterfallcolorfill", "Graph1")]
+)
 def test_a_moved_title_reopens_where_it_was_saved(project, name, page):
     # 自动位置带抬高量；存回的横向位置不能因此在重开后走样。
     client, _ = project

@@ -5488,6 +5488,11 @@ def _projected_axes_cases(binding, bars, projected, camera):
     floored = copy.deepcopy(projected)
     floored["axes"][0]["depth_projection"]["floor_fill"] = "#ebebeb"
     yield case("depth-floor-fill", floored, "ok", binding)
+    dashed = copy.deepcopy(mapped)
+    dashed["axes"][0]["grid_dash_stroke"] = dict(
+        capstyle="butt", unit_pt=0.5, patterns={"--": [5.5, 5]}
+    )
+    yield case("depth-grid-dash-stroke", dashed, "ok", binding)
     for name, owner in [("missing", "absent"), ("self", area["id"])]:
         invalid = copy.deepcopy(mapped)
         invalid["series"][0]["interval_scale_source"] = owner

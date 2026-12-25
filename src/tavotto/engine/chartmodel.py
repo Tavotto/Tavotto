@@ -3049,7 +3049,7 @@ def _validate_axis_kind(ax, i):
     if "grid_dash_stroke" in ax:
         if (
             not ax.get("gridlines")
-            or "depth_projection" in ax
+            or "camera" in ax.get("depth_projection", {})
             or (
                 "polar" in ax
                 and (

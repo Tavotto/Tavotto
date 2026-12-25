@@ -3066,7 +3066,13 @@ def _read_layer(
         ax["gridlines"] = gridlines
         # Origin measures grid dashes on the page grid, not in pen widths.
         planar = not waterfall and (radial_bubbles or not (polar or spatial))
-        if planar and any(g["linestyle"] != "-" for g in gridlines.values()):
+        # A waterfall floor takes the page pen only where a dashed grid is actually drawn.
+        floor_dashes = (
+            waterfall
+            and reader.native_waterfall_planes
+            and any(g["visible"] and g["linestyle"] != "-" for g in gridlines.values())
+        )
+        if floor_dashes or planar and any(g["linestyle"] != "-" for g in gridlines.values()):
             ax["grid_dash_stroke"] = originaxisstyle.grid_dash_pen(unit)
     if layout is not None:
         layout["grid_frames"] = grid_frames
