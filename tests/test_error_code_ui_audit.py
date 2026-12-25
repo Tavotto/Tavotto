@@ -45,6 +45,8 @@ TEXT_ELSEWHERE: dict[str, str] = {
     "update_check_failed": "update.checkFailed",
     # 依赖修复卡的 409：文案在 `engine.repairError.*`（卡片按 code 取），不在 `backend.*`
     "dependency_impact_changed": "engine.repairError.dependency_impact_changed",
+    # Origin 导入拒绝的原因码：单独一句做法，`originRefusalHint` / `backendCodeMsg` 按 reasons 取
+    "origin_automatic_bins": "originRefusal.automaticBins",
 }
 
 #: 模块（相对 src/tavotto）→ (理由, [码])。理由写**为什么到不了界面**，不写「没人用」。

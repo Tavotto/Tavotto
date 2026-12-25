@@ -463,6 +463,7 @@ def _bundled_ttf_entries(font_manager) -> list:
 #: facemetadata；load_engine_modules 会复用它，不会装两份。
 _ENGINE_MODULES = (
     "executionfact",
+    "longpath",
     "inputdeclaration",
     "figcapture",
     "patchspec",

@@ -35,6 +35,7 @@
     "undoRedraw": "撤销"
   },
   "originRefusal": {
+    "automaticBins": "直方图使用了自动分箱，暂时无法打开。在 Origin 中指定箱宽并保存后，可再次尝试。",
     "resettable": "这份 Origin 工程暂时无法打开。在 Origin 中将{{items}}恢复为默认后，可再次尝试。",
     "pair": "{{first}}、{{second}}",
     "remedy": "在 Origin 中将{{items}}恢复为默认后，可再次尝试。"
@@ -483,6 +484,7 @@
     "origin_copy_text_opacity": "部分设置只能近似保存，请先预览。",
     "origin_copy_legend_frame": "部分设置只能近似保存，请先预览。",
     "origin_copy_legend_layout": "部分设置只能近似保存，请先预览。",
+    "origin_copy_axis_reverse": "Origin 无法单独反转这条坐标轴，取消反转后即可保存副本。",
     "origin_copy_axis_points": "部分设置只能近似保存，请先预览。",
     "origin_copy_scale_tick_width": "部分设置只能近似保存，请先预览。",
     "origin_copy_minor_step": "部分设置只能近似保存，请先预览。",

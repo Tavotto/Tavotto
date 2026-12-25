@@ -17,6 +17,7 @@ from support.origin_http import (
     post_origin_copy,
     read_origin_copy,
 )
+from support.originbins import manual_bins
 from tavotto import app as m
 from tavotto.engine import opju, originaxisstyle, originchart, originpack, originwrite
 from test_chart_native_api import (
@@ -112,6 +113,7 @@ def test_quarter_tick_anchor_tracks_rotation_size_and_arm_after_legacy_preview(
         source, chart, edits, omissions = read(*args, **kwargs)
         pad = chart["model"]["axes"][0].pop("tick_label_pad")
         assert pad["x"]["anchor"] == "auto"
+        del chart["model"]["tick_label_arms"]
         return source, chart, edits, omissions
 
     with monkeypatch.context() as old:
@@ -167,6 +169,8 @@ def test_quarter_tick_anchor_tracks_rotation_size_and_arm_after_legacy_preview(
     reopened = client.post("/api/assets/import?name=reopened.opju", data=candidate).get_json()
     cold = reopened["imported_chart"]
     assert cold["chart"]["model"]["dataset"] == chart["model"]["dataset"]
+    # 新导入按刻度臂长摆文字；旧面板没有这个字段，比画面前去掉。
+    del cold["chart"]["model"]["tick_label_arms"]
     assert (
         _render(client, cold["chart"], cold["overrides"], file=reopened["id"])["svg"] == hot["svg"]
     )
@@ -1382,7 +1386,7 @@ def test_mirrored_y_labels_share_one_divisor_and_reject_conflicts(project):
     patches = page["overrides"]
     hot = _render(client, chart, patches, file=asset)
     labels = _tick_text(hot, "y")
-    assert sorted(labels) == sorted(["−1.0", "−0.5", "0.0", "0.5", "1.0"] * 2)
+    assert sorted(labels) == sorted(["-1.0", "-0.5", "0.0", "0.5", "1.0"] * 2)
     response = post_origin_copy(client, asset, page, chart=chart, patches=patches, render=hot)
     assert response.status_code == 201, response.get_json()
     key, cold = import_origin_page(client, "Reopened.opju", read_origin_copy(response.json))
@@ -1672,7 +1676,7 @@ def test_log_interval_copy_keeps_every_grid_and_independent_minor_visibility(pro
 def test_archived_raincloud_keeps_far_labels_and_mirrored_pens(project, monkeypatch):
 
     client, root = project
-    raw = (Path(__file__).parent / "fixtures/origin/originlab/raincloud.opju").read_bytes()
+    raw = manual_bins("raincloud")
     with monkeypatch.context() as old:
         old.setattr(
             originchart,

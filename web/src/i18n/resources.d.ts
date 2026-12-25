@@ -5879,6 +5879,7 @@ export default interface Resources {
       "origin_copy_axis_font": "部分设置只能近似保存，请先预览。",
       "origin_copy_axis_layout": "部分设置只能近似保存，请先预览。",
       "origin_copy_axis_points": "部分设置只能近似保存，请先预览。",
+      "origin_copy_axis_reverse": "Origin 无法单独反转这条坐标轴，取消反转后即可保存副本。",
       "origin_copy_column_styles": "部分设置只能近似保存，请先预览。",
       "origin_copy_document_changed": "排版刚有改动，请再保存一次。",
       "origin_copy_drawing_layout": "部分设置只能近似保存，请先预览。",
@@ -6624,6 +6625,7 @@ export default interface Resources {
       "writeBackMultipagePdfNotice": "{{file}} 是脚本用 PdfPages 写的多页 PDF，写回只能写进一张图，不会覆盖它，原文件没有改动。编辑后的图请从导出里拿。"
     },
     "originRefusal": {
+      "automaticBins": "直方图使用了自动分箱，暂时无法打开。在 Origin 中指定箱宽并保存后，可再次尝试。",
       "pair": "{{first}}、{{second}}",
       "remedy": "在 Origin 中将{{items}}恢复为默认后，可再次尝试。",
       "resettable": "这份 Origin 工程暂时无法打开。在 Origin 中将{{items}}恢复为默认后，可再次尝试。"
@@ -8285,9 +8287,7 @@ export default interface Resources {
       "strokeColor": "描边",
       "strokeOpacity": "描边不透明度"
     },
-    "summaryMarks_other": "{{count}} 个标注",
     "summaryPanels_other": "{{count}} 张图",
-    "summaryTexts_other": "{{count}} 段文字",
     "sync": {
       "back": "返回",
       "clampedNote_other": "{{count}} 项位置已按目标版面折算，可能需微调",
