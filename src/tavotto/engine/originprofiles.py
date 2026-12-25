@@ -48,6 +48,7 @@ def add_layer(
     *,
     owners,
     leader,
+    mean_config,
 ):
     group = None
     version = 0x74 if owners else 0x55
@@ -113,6 +114,27 @@ def add_layer(
     remember("series:plot1", "linewidth", frame, width_slot, "shared_packet_points")
     remember("series:plot1", "marker", locations[0], 23, "shared_marker")
     remember("series:plot1", "markersize", locations[0], 25, "shared_points")
+    # 箱体本身不画，但均值位开着时 Origin 仍在每一列画一个空心小方块
+    if mean_config is not None and mean_config[352] & 4:
+        size = opju.uint16(mean_config, 108) / 500
+        add(
+            "profile_means",
+            "line",
+            positions,
+            names[0],
+            dict(
+                linestyle="none",
+                marker="s",
+                markersize=size,
+                # 线宽按箱线图均值符号的默认比例；颜色随图层第一个自动色
+                markeredgewidth=size * 0.08,
+                markeredgecolor=colors[0],
+                markerfacecolor="#FFFFFF",
+            ),
+            sample_means=dict(columns=names),
+            # 画在各井数据点下面，重合处被数据盖住，与 Origin 一致
+            behind="plot1",
+        )
     return group
 
 

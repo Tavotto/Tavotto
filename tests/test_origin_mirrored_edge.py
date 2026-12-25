@@ -114,6 +114,46 @@ def test_the_far_edge_kept_alone_keeps_the_mirrored_pen(project, dim, prop):  # 
     assert _pens(cold["overrides"], dim, prop)[1] == PENS[prop][2]
 
 
+def _with_far_axis_only(dim, prop):
+    """The sample with its drawn axis moved to the far edge, so the near edge is the mirror."""
+    raw = SAMPLE.read_bytes()
+    layout = {}
+    originchart.import_page(raw, ENGINE, layout=layout)
+    index = EDGES[dim][2]
+    offset, data, *_ = PENS[prop]
+    changes = {}
+    # An axis has its own edge when byte 38 of its frame is on.
+    for frame, fields in ((index, ((38, b"\x00"),)), (index + 2, ((38, b"\x40"), (offset, data)))):
+        start, payload, end = layout["axis_frames"][frame]
+        record = bytearray(raw[payload:end])
+        for at, value in fields:
+            originwrite._replace_sparse(record, at, value, allow_resize=True)
+        changes[start, end] = b"\x80" + originwrite._varbytes(len(record)) + record
+    return originwrite._assemble(raw, changes)
+
+
+@pytest.mark.parametrize("prop", PENS)
+@pytest.mark.parametrize("dim", EDGES)
+def test_a_mirrored_near_edge_takes_and_saves_the_far_pen(project, dim, prop):  # noqa: F811
+    client, _ = project
+    file, page = import_origin_page(client, "near.opju", _with_far_axis_only(dim, prop))
+    *_, native, other = PENS[prop]
+    assert _pens(page["overrides"], dim, prop) == [native, native]
+    for side in EDGES[dim][:2]:
+        edits = [*page["overrides"], dict(gid="axes_0", prop=f"{side}_{prop}", value=other)]
+        cold = _save(client, file, page, edits)[1]
+        assert [str(v).lower() for v in _pens(cold["overrides"], dim, prop)] == [
+            str(other).lower()
+        ] * 2
+    # The mirrored edge kept alone gets an axis of its own with the pen it was drawn with.
+    near, far, _ = EDGES[dim]
+    edits = [*page["overrides"], dict(gid="axes_0", prop=far, value=False)]
+    cold = _save(client, file, page, edits)[1]
+    values = {p["prop"]: p["value"] for p in cold["overrides"] if p["gid"] == "axes_0"}
+    assert (values.get(near, True), values.get(far, True)) == (True, False)
+    assert _pens(cold["overrides"], dim, prop)[0] == native
+
+
 def _save(client, file, page, patches):
     hot = _render(client, page["chart"], patches, file=file)
     response = post_origin_copy(

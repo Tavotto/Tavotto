@@ -9,6 +9,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from originspheres import base_layer
 
 from tavotto.engine import (
     chartmodel,
@@ -224,6 +225,7 @@ def test_volume_cuts_curves_errors_and_partial_symbols_against_viewer(name, mode
             last = pos
         return points
 
+    base_layer(root)
     for i in range(6):
         owner = root.find(f".//*[@id='axes_0.lines_{2 * i + 1}']")
         errors = root.find(f".//*[@id='axes_0.errorbar_{i}.members_1']")
@@ -297,6 +299,8 @@ def test_empty_native_reference_plane_section_retains_camera_and_worksheet_bindi
     old_camera = old[1]["model"]["axes"][0]["depth_projection"]["camera"]
     assert len(old_camera["planes"]) == 3
     old_camera["planes"] = []
+    # 侧墙边框与剖面共用一支笔，没有剖面时不画
+    assert old_camera.pop("side_wall") is True
     grid = old[1]["model"]["axes"][0].pop("spatial_major_grid")
     assert grid["projection"]["faces"] == ["sections"] and not grid["projection"]["depth"]
     assert new == old

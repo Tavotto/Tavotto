@@ -18,6 +18,7 @@ ORDER = (
     "cell_seams",
     "bar_legend_group",
     "rotated_layers",
+    "waterfall_planes",
     "volume_seams",
     "box_ink",
     "bar_ramp",

@@ -7,6 +7,7 @@ from matplotlib.artist import Artist
 from matplotlib.axes import Axes
 from matplotlib.collections import LineCollection, PolyCollection
 from matplotlib.lines import Line2D
+from matplotlib.patches import Polygon
 from matplotlib.path import Path
 from matplotlib.text import Text
 from matplotlib.transforms import (
@@ -18,7 +19,7 @@ from matplotlib.transforms import (
     offset_copy,
 )
 
-from . import chartmodel
+from . import chartlooks, chartmodel
 
 
 def place(artist, ax, projection, level, *, ordinate=None):
@@ -197,11 +198,73 @@ class DepthGrid(Artist):
             renderer.close_group("depth_grid")
 
 
+class DepthFloor(Artist):
+    """Fill of the XZ plane, under the grids and every curve."""
+
+    def __init__(self, ax, spec):
+        super().__init__()
+        x, y = (-v for v in spec["offset"])
+        self.patch = Polygon(
+            ((x, y), (x + 1, y), (1, 0), (0, 0)),
+            facecolor=spec["floor_fill"],
+            edgecolor="none",
+            transform=ax.transAxes,
+        )
+        self.patch.set_figure(ax.figure)
+        self.patch.set_clip_on(False)
+        self.set_in_layout(False)
+
+    def draw(self, renderer):
+        if self.get_visible():
+            renderer.open_group("depth_floor", gid=self.get_gid())
+            self.patch.draw(renderer)
+            renderer.close_group("depth_floor")
+
+
+class DepthWalls(Artist):
+    """Borders of the enabled waterfall planes, half as heavy as the depth axis."""
+
+    def __init__(self, ax, spec, scale):
+        super().__init__()
+        x, y = (-v for v in spec["offset"])
+        planes = spec.get("grid_planes", ("xz", "yz"))
+        left = ((x, y), (x, y + 1))
+        bottom = ((x, y), (x + 1, y))
+        corner = ((0, 0), (x, y))
+        borders = {
+            "xy": (left, bottom, ((x + 1, y), (x + 1, y + 1))),
+            "yz": (left, corner),
+            "xz": (bottom, corner),
+        }
+        edge = spec["edges"]["near"]
+        points = []
+        for start, end in dict.fromkeys(line for p in planes for line in borders[p]):
+            points.extend((start, end, (math.nan, math.nan)))
+        self.line = Line2D(
+            *np.asarray(points).reshape(-1, 2).T,
+            color=edge["color"],
+            linewidth=edge["linewidth"] / 2 / scale,
+            solid_capstyle="butt",
+            transform=ax.transAxes,
+        )
+        self.line.set_figure(ax.figure)
+        self.line.set_clip_on(False)
+        self.set_in_layout(False)
+
+    def draw(self, renderer):
+        if self.get_visible():
+            renderer.open_group("depth_walls", gid=self.get_gid())
+            self.line.draw(renderer)
+            renderer.close_group("depth_walls")
+
+
 class DepthEdges(Artist):
     """Projected axis edges and tick labels, attached to the same live XY frame."""
 
     def __init__(self, ax, spec, scale):
         super().__init__()
+        # Plane borders and an unmarked front corner; older panels replay without them.
+        self.marks_planes = chartlooks.applies("waterfall_planes")
         dx, dy = spec["offset"]
         lo, hi = spec["limits"]
         step = spec["step"]
@@ -219,6 +282,8 @@ class DepthEdges(Artist):
             for tick in range(math.ceil(lo / step), math.floor(hi / step) + 1):
                 value = tick * step
                 distance = (hi - value) / (hi - lo)
+                if distance <= 0 and self.marks_planes:
+                    continue  # The front corner belongs to the X axis.
                 tx, ty = x - dx * distance, y - dy * distance
                 if arm:
                     line = Line2D([0, arm], [0, 0], **pen)
