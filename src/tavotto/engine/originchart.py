@@ -6597,7 +6597,8 @@ def _read_layer(
                     remember_guide(f"power_{i}", line)
     references = [*ax.get("mean_lines", {}).values(), ax.get("identity_line", {})]
     if any(line.get("linestyle", "-") != "-" for line in references):
-        ax["reference_dash_stroke"] = originaxisstyle.grid_dash_pen(unit)
+        pen = originaxisstyle.mean_line_dash_pen if ax.get("mean_lines") else None
+        ax["reference_dash_stroke"] = (pen or originaxisstyle.grid_dash_pen)(unit)
     if not reader.native_dash_strokes:
         ax.pop("grid_dash_stroke", None)
         ax.pop("reference_dash_stroke", None)

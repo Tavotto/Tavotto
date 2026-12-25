@@ -37,7 +37,8 @@ def test_dashed_grids_and_reference_lines_carry_the_page_pen(name, page, prop):
         {"tavotto": "t", "matplotlib": "t", "numpy": "t"},
         page=page,
     )
-    assert chart["model"]["axes"][0][prop] == originaxisstyle.grid_dash_pen(0.12)
+    pen = originaxisstyle.mean_line_dash_pen if name == "MeanRef" else originaxisstyle.grid_dash_pen
+    assert chart["model"]["axes"][0][prop] == pen(0.12)
 
 
 @pytest.mark.parametrize(

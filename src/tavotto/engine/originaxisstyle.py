@@ -66,6 +66,13 @@ def grid_dash_pen(unit):
     )
 
 
+def mean_line_dash_pen(unit):
+    """Mean reference lines repeat a shorter dash than curves and grids do."""
+    pen = grid_dash_pen(unit)
+    pen["patterns"]["--"] = [4.5, 4.5]
+    return pen
+
+
 def scaled_font_preview(fields, defaults, archived, edits):
     """Restore unedited nominal defaults and snap new edits in native units."""
 
