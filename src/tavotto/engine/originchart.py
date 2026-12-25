@@ -2361,22 +2361,23 @@ def _read_layer(
         preview = note and origintext.scripted_caption(native)
         preview = preview or origintext.inline_caption(native, len(curves))
         if not preview:
-            if origintext.has_commands(native):
+            if note and origintext.has_commands(native):
                 raise OriginFormatError("Unresolved inline text commands")
             diagnostics.append("text_appearance")
             return None
         runs = origintext.inline_runs(native, len(curves), scripted=note)
         if runs and "\n".join("".join(r["text"] for r in line) for line in runs[0]) != preview.text:
             runs = None
-        if origintext.has_styles(native):
-            # A style that differs between runs is drawn run by run, or not at all.
+        mixed = origintext.has_styles(native) and (
+            runs is None or origintext.needs_runs(runs[0], preview.style)
+        )
+        if mixed and note:
+            # A style that differs between runs of a note is drawn run by run, or not at all.
             if runs is None:
                 raise OriginFormatError("Unresolved mixed text formatting")
-            if origintext.needs_runs(runs[0], preview.style):
-                if not note:
-                    raise OriginFormatError("Unresolved mixed text formatting")
-                text_runs[gid] = dict(lines=runs[0], follow=all(len(line) <= 1 for line in runs[0]))
-        elif runs is None:
+            text_runs[gid] = dict(lines=runs[0], follow=all(len(line) <= 1 for line in runs[0]))
+        elif mixed or runs is None:
+            # Titles are not drawn run by run; the notice says the styles are incomplete.
             diagnostics.append("text_appearance")
         patch(gid, "text", preview.text)
         return preview
@@ -2398,7 +2399,7 @@ def _read_layer(
                     except OriginFormatError:
                         pass  # The label already reports partial formatting.
                 return origintext.Label(native, preview.span, preview.style, ())
-            if origintext.has_commands(native):
+            if gid.startswith("fig.texts_") and origintext.has_commands(native):
                 raise OriginFormatError("Unresolved inline text commands")
             return origintext.Label(native, (0, len(native.encode())), {}, ())
 
