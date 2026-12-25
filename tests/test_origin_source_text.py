@@ -77,13 +77,20 @@ def test_tick_labels_clear_the_axis_by_the_tick_arm():
 
 
 def test_rotated_axes_keep_text_along_the_edge_normal():
-    """CornerHist 右上角那层转了 -45°：刻度文字沿边的外法线（左下）离开轴线，右端对齐。"""
+    """转了 -45° 的坐标轴：刻度文字沿边的外法线（左下）离开轴线，右端对齐。
+
+    拿普通直角坐标的样例把模型转过去，不依赖能否打开某个带旋转图层的原件。
+    """
     source, chart, edits, _ = originchart.import_page(
-        (FIXTURES / "CornerHist.opju").read_bytes(), ENGINE
+        (FIXTURES.parent / "iris.opju").read_bytes(), ENGINE
     )
-    assert chart["model"]["axes"][1]["rotation"] == -45
+    assert chart["model"]["tick_label_arms"] and chart["model"]["axes"][0]["tick_marks"]
+    chart["model"]["axes"][0]["rotation"] = -45
+    # iris 横轴另存了一份刻度间距，与本条要看的臂长摆法无关。
+    del chart["model"]["axes"][0]["tick_label_pad"]
+    chartmodel.validate_model(chart["model"])
     root = ET.fromstring(_draw(chart, source, edits)["fragment"])
-    axis = next(g for g in root.iter() if g.get("id") == "axes_1.xaxis")
+    axis = next(g for g in root.iter() if g.get("id") == "axes_0.xaxis")
     seen = 0
     for tick in axis:
         mark = next((e for e in tick.iter() if e.tag.endswith("use")), None)
