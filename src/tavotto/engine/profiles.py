@@ -47,6 +47,7 @@ UNREGISTERED_SEVERITY = {
     "canvas-text-not-verifiable": "not_verifiable",
     "figure-font-inconsistent": "suggestion",
     "page-height": "suggestion",
+    "page-width-min": "suggestion",
 }
 
 #: profile 里**没写**字号下限时的兜底（pt）。与默认规范里那个数同值，而且
@@ -248,8 +249,8 @@ def _validate(profile: dict, pid: str) -> None:
     lw_floor = profile.get("min_line_width_pt")
     if lw_floor is not None and not _is_number(lw_floor):
         raise ProfileError(f"profile {pid} 的 min_line_width_pt 必须是数字或缺席")
-    # 可选键：按图类的分辨率下限（ADR 0227）与最大高度（ADR 0218；缺席 / null / 0 = 没规定，journal-base-v1 才带 0）
-    for key in (*RASTER_DPI_KIND_KEYS, *MAX_HEIGHT_KEYS):
+    # 可选键：按图类的分辨率下限（ADR 0227）、最小宽度与最大高度（ADR 0218；缺席 / null / 0 = 没规定，journal-base-v1 才带 0）
+    for key in (*RASTER_DPI_KIND_KEYS, *MAX_HEIGHT_KEYS, "min_width_mm"):
         floor = profile.get(key)
         if floor is not None and not _is_number(floor):
             raise ProfileError(f"profile {pid} 的 {key} 必须是数字或缺席")

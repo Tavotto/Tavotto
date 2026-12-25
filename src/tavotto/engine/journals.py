@@ -69,6 +69,7 @@ EXACT_ONLY_PATHS = (
 #: 展示项闭集（`info.<id>`）：值类型自由，不进预检。加新 id = 改这里 + TS 同名常量 + ADR
 INFO_IDS = (
     "one_half_mm",
+    "min_width_mm",
     "max_height_mm",
     "width_range_mm",
     "width_range_single_mm",
@@ -118,13 +119,14 @@ SEVERITY_BUMP = {
     "legend_policy.max_font_size_pt": "legend-font-size",
     "text_weight_policy": "text-weight-policy",
     "page_columns": "page-width",
+    "min_width_mm": "page-width-min",
     "max_height_mm": "page-height",
     "max_height_small_mm": "page-height",
     "max_height_large_mm": "page-height",
 }
 #: 这几条路径按语气抬级：原文只是建议（`HEIGHT_ADVISED_STRENGTHS`）就留在 suggestion，照样判、只作建议。
 #: 严格同源对：`journals.ts` 的 `ADVISED_KEEPS_SUGGESTION`。
-ADVISED_KEEPS_SUGGESTION = profiles_mod.MAX_HEIGHT_KEYS
+ADVISED_KEEPS_SUGGESTION = (*profiles_mod.MAX_HEIGHT_KEYS, "min_width_mm")
 #: 被抬级的检查顺带抬哪些检查：期刊对正文字体写了要求（`font-family-substituted` 被抬）时，「各图字体不一致」
 #: （ADR 0224 修订）同样升级。严格同源对：`journals.ts` 的 `SEVERITY_BUMP_COMPANIONS`。
 SEVERITY_BUMP_COMPANIONS = {"font-family-substituted": ("figure-font-inconsistent",)}
@@ -169,6 +171,7 @@ QUALIFIER_DIRECTION = {
     "legend_policy.min_font_size_pt": "min",
     "max_font_size_pt": "max",
     "legend_policy.max_font_size_pt": "max",
+    "min_width_mm": "min",
     "max_height_mm": "max",
     "max_height_small_mm": "max",
     "max_height_large_mm": "max",

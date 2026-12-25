@@ -112,6 +112,7 @@ def test_catalog_shape_matches_adr_0218():
             | set(check_catalog.V2_COLUMN_FOLD_PATHS.values())
             | {check_catalog.V2_FONT_INTERVAL_TARGET[0]}
             | {check_catalog.V2_HEIGHT_FOLD_PATH, *check_catalog.V2_HEIGHT_FOLD_PATHS.values()}
+            | {check_catalog.V2_WIDTH_MIN_FOLD_PATH}
         )
         assert item in items and path in folded
 

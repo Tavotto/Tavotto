@@ -27,6 +27,14 @@ const figs = new Map([
 ])
 
 describe('投稿核对的一行', () => {
+  it('原文是一段宽度的：叫「图宽」、写成一段，不叫「最小宽度」', () => {
+    const r = req({
+      check: 'width_min', relation: 'interval', value: { lower: 80, upper: 180 }, conditions: {},
+      origin: { catalog: 'v2', subject: 'width', quote: 'q', link: 'https://example.invalid', retrieved: '2026-12-25' },
+    })
+    expect([rowName(r), rowWant(r, rowEntry(r, null))]).toEqual(['图宽', '80–180 mm'])
+  })
+
   it('几张图结果不一样时逐类点名，一样时只说状态', () => {
     const r = req({
       per_canvas: [
@@ -43,6 +51,9 @@ describe('投稿核对的一行', () => {
     const over = req({ state: 'confirm', per_canvas: [{ canvas: 'c1', state: 'pass' }, { canvas: 'c2', state: 'confirm', over: true }] })
     expect(rowResult(over, undefined, figs)).toBe('图 2 超过上限')
     expect(rowResult(over, undefined, new Map([['c2', 1]]))).toBe('超过上限')
+    const under = req({ state: 'confirm', per_canvas: [{ canvas: 'c1', state: 'pass' }, { canvas: 'c2', state: 'confirm', under: true }] })
+    expect(rowResult(under, undefined, figs)).toBe('图 2 小于下限')
+    expect(rowResult(under, undefined, new Map([['c2', 1]]))).toBe('小于下限')
   })
 
   it('栏宽带栏名；上限 / 下限 / 名单各有说法', () => {

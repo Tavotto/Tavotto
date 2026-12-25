@@ -71,7 +71,7 @@ import {
   layoutCanvasToWidth,
   layoutChoices,
   isJudged,
-  isOver,
+  isOutOfLimit,
   openConfirm,
   runSubmitCheck,
   setSubmitJournal,
@@ -335,8 +335,8 @@ function ReqRow({
   const entry = rowEntry(r, sources)
   // 栏宽的按钮在左列那张图下面（只改那一张），这里不再给
   const target = !done && !isJudged(r) && r.check !== 'width_final' ? fixTarget(r) : null
-  // 超过上限、要另行转换色彩模式，都跟在这一行后面，不另起一行
-  const over = !done && isOver(r) ? rowResult(r, undefined, figNo) : null
+  // 超过上限 / 小于下限、要另行转换色彩模式，都跟在这一行后面，不另起一行
+  const over = !done && isOutOfLimit(r) ? rowResult(r, undefined, figNo) : null
   const convert = !done && r.needs_conversion ? st('result.needsConversion') : null
   const note = over ?? convert
   const strength = [rowStrength(r), note].filter(Boolean).join(' · ')
@@ -669,7 +669,7 @@ export function SubmitDialog() {
     .map((c, i) => ({ c, n: i + 1 }))
     .filter(({ c }) => !c.skipped && columnChoices(reqs, c.id).some((ch) => ch.judged))
   const skippedFigs = canvases.map((c, i) => ({ c, n: i + 1 })).filter(({ c }) => c.skipped)
-  const nothingJudged = phase === 'result' && !reqs.some((r) => isJudged(r) || isOver(r) || r.needs_conversion)
+  const nothingJudged = phase === 'result' && !reqs.some((r) => isJudged(r) || isOutOfLimit(r) || r.needs_conversion)
   const join = (xs: { n: number }[]) => xs.map((x) => x.n).join(st('figSep'))
   const savable = phase === 'result' && !busy && pendingFigs.length === 0 && canvases.some((c) => !c.skipped)
 

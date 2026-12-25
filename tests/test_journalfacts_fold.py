@@ -742,3 +742,61 @@ def test_caption_condition_folds_only_without_any_other_limit(text, only_caption
         "condition_text": text,
     }
     assert fold_mod._height_cap(fact) == (("max_height_mm", 225) if only_caption else None)
+
+
+# ---------- 图文件最小宽度（ADR 0218 第 4 期 width_min） ----------
+
+
+def test_width_floors_fold_in_millimetres():
+    assert _rules("width-min-single-floor") == {"min_width_mm": 80}
+    assert _rules("width-min-units-convert") == {"min_width_mm": 84}
+    assert _rules("width-min-interval-lower") == {"min_width_mm": 80}
+    assert _rules("width-min-sizes-take-the-smallest") == {"min_width_mm": 86.4}
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "width-min-pixels-never-fold",
+        "width-min-conditions-never-fold",
+        "width-min-wording-never-folds",
+    ],
+)
+def test_pixel_conditional_and_alternative_widths_never_become_a_floor(name):
+    assert _rules(name) == {}
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "At least 80mm canvas size or 1800 pixels wide",
+        "The width of figures must be 82 mm, 120–150 mm or 170 mm.",
+        "图位宽以8 cm或12~16 cm为宜",
+        "Figures should be minimum 5” wide, or 8” tall at 300 ppi",
+        "5 inches wide or be at least 25 inches wide at 72 dpi",
+        "Graphical abstract: at least 5 inches wide",
+        "Vertical images should be at least 9 cm wide",
+        "小图 45mm-70mm",
+        "Digital photography files should be at least 107 mm wide",
+    ],
+)
+def test_wording_that_is_not_a_file_floor_is_left_alone(quote):
+    fact = {"subject": "width", "relation": "gte", "unit": "mm", "value": 90, "quote": quote}
+    assert fold_mod.width_floor_mm(fact) is None
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "Minimal size 30 mm",
+        "Figures are created at a size between 80mm and 180mm in width and between 300dpi and 600dpi.",
+        "Images in TIF or EPS, CMYK or grayscale, at least 5 inches wide, and at least 300 pixels per inch",
+        "maximum 16 × 20 cm and minimum 8 cm wide",
+        'no smaller than 3.33" / 8.5 cm / 20 picas and no larger than 7" / 17.5 cm',
+        "图片宽度不宜小于5 cm，不宜超过17 cm",
+        "4 cm≤图片宽度≤17 cm",
+    ],
+)
+def test_ordinary_minimum_width_wording_still_folds(quote):
+    fact = {"subject": "width", "relation": "gte", "unit": "mm", "value": 90, "quote": quote}
+    assert fold_mod.width_floor_mm(fact) == 90

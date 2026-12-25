@@ -64,7 +64,7 @@ CHECK_ITEMS: dict[str, dict] = {
         "tier": "B",
         "unit": "mm",
         "input_units": ("mm", "cm", "in", "px"),
-        "relations": ("gte",),
+        "relations": ("gte", "interval"),
         "dimensions": ("column", "image_kind", "image_representation"),
     },
     "file_format": {
@@ -199,6 +199,7 @@ V2_FOLDABLE_CHECK_ITEM: dict[str, str] = {
     "max_height_mm": "height_max",
     "max_height_small_mm": "height_max",
     "max_height_large_mm": "height_max",
+    "min_width_mm": "width_min",
 }
 
 #: 带图类条件的分辨率下限（ADR 0227 §五）：事实的（主语, 单位, 条件键, 比较）与折成的标量路径。
@@ -251,6 +252,20 @@ V2_HEIGHT_FOLD_PATHS: dict[str, str] = {
 }
 SMALL_FORMAT_WIDTH_MM = 119.0
 HEIGHT_ADVISED_STRENGTHS = ("recommended", "preferred")
+
+#: 图文件最小宽度（ADR 0218 第 4 期）：认哪些事实、换算到 mm 的倍数、许带的条件、下限的合理上限。
+V2_WIDTH_MIN_FOLD_SUBJECTS = ("width", "figure_width")
+V2_WIDTH_MIN_FOLD_RELATIONS = ("gte", "gt", "interval")
+V2_WIDTH_MIN_FOLD_UNITS: dict[str, float] = {
+    "mm": 1.0,
+    "cm": 10.0,
+    "in": 25.4,
+}
+V2_WIDTH_MIN_FOLD_CONDITION_KEY = "figure_size"
+V2_WIDTH_MIN_FOLD_CONDITION_VALUES = ("small", "large")
+V2_WIDTH_MIN_FOLD_QUALIFIER = "min"
+V2_WIDTH_MIN_FOLD_PATH = "min_width_mm"
+V2_WIDTH_MIN_FOLD_MAX_MM = 200.0
 
 V2_CONFIRM_UNITS: dict[str, tuple[str, ...]] = {
     "raster_dpi": ("dpi",),

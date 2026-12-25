@@ -2994,6 +2994,7 @@
       "min_raster_dpi_line_art": "Auflösung für Strichzeichnungen",
       "min_raster_dpi_photo": "Auflösung für Fotos",
       "min_raster_dpi_combination": "Auflösung für Kombinationsabbildungen",
+      "min_width_mm": "Mindestbreite",
       "max_height_mm": "Maximale Höhe",
       "max_height_small_mm": "Maximale Höhe (kleinformatige Zeitschriften)",
       "max_height_large_mm": "Maximale Höhe (großformatige Zeitschriften)",
@@ -3330,6 +3331,7 @@
     },
     "name": {
       "width_final": "Breite",
+      "width_min": "Mindestbreite",
       "height_max": "Maximale Höhe",
       "font_size_min": "Mindestschriftgröße",
       "font_size_max": "Maximale Schriftgröße",
@@ -3361,6 +3363,7 @@
       "confirm": "Mit den Richtlinien abgleichen",
       "not_applicable": "Nicht zutreffend",
       "over": "Über dem Höchstwert",
+      "under": "Unter dem Mindestwert",
       "figs": "Abbildung {{figs}}: {{state}}",
       "partSep": "; "
     },

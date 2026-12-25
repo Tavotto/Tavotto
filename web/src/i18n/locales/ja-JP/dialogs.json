@@ -2958,6 +2958,7 @@
       "min_raster_dpi_line_art": "線画の解像度",
       "min_raster_dpi_photo": "写真の解像度",
       "min_raster_dpi_combination": "組み合わせ図の解像度",
+      "min_width_mm": "最小の幅",
       "max_height_mm": "最大の高さ",
       "max_height_small_mm": "最大の高さ（小判のジャーナル）",
       "max_height_large_mm": "最大の高さ（大判のジャーナル）",
@@ -3287,6 +3288,7 @@
     },
     "name": {
       "width_final": "幅",
+      "width_min": "最小の幅",
       "height_max": "最大の高さ",
       "font_size_min": "最小フォントサイズ",
       "font_size_max": "最大フォントサイズ",
@@ -3318,6 +3320,7 @@
       "confirm": "規定の原文で要確認",
       "not_applicable": "該当なし",
       "over": "上限を超過",
+      "under": "下限未満",
       "figs": "図 {{figs}}：{{state}}",
       "partSep": "。"
     },

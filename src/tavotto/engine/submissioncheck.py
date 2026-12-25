@@ -41,6 +41,7 @@ CHECKS = (
 )
 #: 开源侧自己判、不发给组件的检查项（ADR 0218 第 4 期）
 HEIGHT_CHECK = "height_max"
+WIDTH_MIN_CHECK = "width_min"
 SOURCE_STATES = ("preflight", "advice", "confirm")
 #: 发给组件的字段；其余（出处）只留在开源侧。
 SIDECAR_FIELDS = (  # `id` / `aliases`（稳定 id）只在开源侧
@@ -76,6 +77,7 @@ V1_UNITS = {
     "line_width_min": "pt",
     "width_final": "mm",
     "height_max": "mm",
+    "width_min": "mm",
 }
 #: v1 旧写法的栏宽（没有 `page_columns` 时才有意义；有它时这两项由它派生，见 `journals._override_of`）
 V1_WIDTH_PATHS = {"widths_mm.single": "single", "widths_mm.double": "double"}
@@ -246,6 +248,9 @@ def _v2_check(fact: dict) -> tuple[str, str, Any, str | None] | None:
         fact.get("value"),
         fact.get("unit"),
     )
+    floor = journalfacts_fold.width_floor_mm(fact)
+    if floor is not None and relation != "interval":
+        return WIDTH_MIN_CHECK, "gte", floor, "mm"
     if subject == "width" and unit in ("mm", "in"):
 
         def mm(v):
@@ -351,6 +356,17 @@ def _v2_rows(bundle: dict) -> list[dict]:
                 },
             }
         )
+        # 区间的下界折成了最小宽度：就在区间这一行上判，不另出一行
+        if fold_paths.get(fid) == "min_width_mm" and check != WIDTH_MIN_CHECK:
+            factor = journalfacts_fold.V2_WIDTH_MIN_FOLD_UNITS[fact["unit"]]
+            mms = {k: round(fact["value"][k] * factor, 1) for k in ("lower", "upper")}
+            bounds = {k: int(mm) if mm == int(mm) else mm for k, mm in mms.items()}
+            rows[-1].update(
+                check=WIDTH_MIN_CHECK,
+                relation="interval",
+                value={**fact["value"], **bounds},
+                unit="mm",
+            )
     return rows
 
 
@@ -1160,6 +1176,29 @@ def _height_state(row: dict, canvases: dict) -> dict:
     return {"state": "not_applicable" if per else "confirm", "per_canvas": per}
 
 
+def _width_min_state(row: dict, canvases: dict) -> dict:
+    """最小宽度（ADR 0218 第 4 期）：开源侧按整页宽判，与预检 `reports_width_floor` 同一口径。
+
+    窄于下限但页宽另报、或正好是某一栏宽的：`confirm`，不说「小于下限」也不说「符合」。
+    原文是一段区间的，超出上界同样只留 `confirm`：上界没有对应的预检判据，不下结论。"""
+    from . import preflight
+
+    if row["source_state"] != "preflight" or row["origin"].get("fold_path") != "min_width_mm":
+        return {"state": "confirm", "per_canvas": []}
+    upper = row["value"]["upper"] if row["relation"] == "interval" else None
+    per = []
+    for ref, c in canvases.items():
+        w = float(c.page["w"])
+        under = preflight.reports_width_floor(c.profile, w, w)
+        short = preflight.below_width_floor(c.profile, w)
+        above = upper is not None and w > upper + preflight.width_tolerance(c.profile)
+        unknown = short or above or preflight.width_floor(c.profile) is None
+        state = "confirm" if unknown else "pass"
+        per.append({"canvas": ref, "state": state, **({"under": True} if under else {})})
+    state = "confirm" if not per or any(p["state"] == "confirm" for p in per) else "pass"
+    return {"state": state, "per_canvas": per}
+
+
 def run(
     canvases: list[Canvas],
     *,
@@ -1231,6 +1270,8 @@ def run(
             final = _final_state(row, item, results, by_canvas, fits, checked["ops"])
         elif row["check"] == HEIGHT_CHECK:
             final = _height_state(row, by_canvas)
+        elif row["check"] == WIDTH_MIN_CHECK:
+            final = _width_min_state(row, by_canvas)
         else:
             final = {"state": "confirm", "per_canvas": []}
         reqs.append(

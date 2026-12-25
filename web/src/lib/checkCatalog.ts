@@ -68,7 +68,7 @@ export const CHECK_ITEMS: Readonly<Record<string, CheckItemSpec>> = {
     "tier": "B",
     "unit": "mm",
     "input_units": ["mm", "cm", "in", "px"],
-    "relations": ["gte"],
+    "relations": ["gte", "interval"],
     "dimensions": ["column", "image_kind", "image_representation"],
   },
   "file_format": {

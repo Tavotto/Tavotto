@@ -431,10 +431,10 @@ export function ackRequirements(ids: string[]): void {
 
 /** 判过的行在上面（打勾 / 等你选），其余在「需要你确认」 */
 export const isJudged = (r: SubmissionCheckRequirement): boolean =>
-  r.source_state === 'preflight' && !(r.check === 'height_max' && r.state === 'confirm')
+  r.source_state === 'preflight' && !((r.check === 'height_max' || r.check === 'width_min') && r.state === 'confirm')
 
-/** 量出来超过了上限（最大高度）：留在「需要你确认」里，行尾写明 */
-export const isOver = (r: SubmissionCheckRequirement): boolean => r.per_canvas.some((pc) => pc.over)
+/** 量出来超过上限（最大高度）或小于下限（最小宽度）：留在「需要你确认」里，行尾写明 */
+export const isOutOfLimit = (r: SubmissionCheckRequirement): boolean => r.per_canvas.some((pc) => pc.over || pc.under)
 
 /** 这一条此刻能一键改（「需要你确认」里那颗按钮）：有一块画布是 fixable / choose 并带了目标值 */
 export function fixTarget(r: SubmissionCheckRequirement) {
