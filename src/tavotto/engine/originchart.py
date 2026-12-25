@@ -2403,7 +2403,14 @@ def _read_layer(
             runs is None or origintext.needs_runs(runs[0], preview.style)
         )
         if mixed and note and runs:
-            text_runs[gid] = dict(lines=runs[0], follow=all(len(line) <= 1 for line in runs[0]))
+            # Emphasis that every run shares belongs to the whole note, so an edit
+            # of the note's weight or style shows.
+            shared = {k: v for k, v in preview.style.items() if k in ("weight", "style")}
+            lines = [
+                [{k: v for k, v in run.items() if shared.get(k) != v} for run in line]
+                for line in runs[0]
+            ]
+            text_runs[gid] = dict(lines=lines, follow=all(len(line) <= 1 for line in lines))
         elif mixed or runs is None:
             # Titles are not drawn run by run; the notice says the styles are incomplete.
             diagnostics.append("text_appearance")
@@ -6632,7 +6639,7 @@ def _read_layer(
     if (
         legend_name
         and legend_name != "Legend"
-        and texts[legend_name][0] in reader.saved_sample_notes
+        and texts[legend_name][0].replace("\r\n", "\n") in reader.saved_sample_notes
     ):
         if layout is not None:
             layout["archived_annotations"] = True

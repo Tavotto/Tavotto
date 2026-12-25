@@ -259,7 +259,9 @@ def _source_options(embedded):
         **annotation_options(model),
         # Old panels could expose a sample box as a note. Match it when
         # locating source fields, never when verifying a freshly opened copy.
-        saved_sample_notes=frozenset(t["text"] for t in texts if r"\l(" in t.get("text", "")),
+        saved_sample_notes=frozenset(
+            t["text"].replace("\r\n", "\n") for t in texts if r"\l(" in t.get("text", "")
+        ),
         saved_table_columns={tuple(t["columns"]) for t in model.get("tables", ())},
         archived_report_labels=any("number_format" not in t for t in model.get("tables", ())),
         saved_segments={

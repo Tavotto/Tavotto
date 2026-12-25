@@ -332,8 +332,7 @@ def set_runs(artist, lines, *, plain: str, color: str, follow: bool, pitch=None,
         state = current()
         if state is None:
             return original_layout(renderer)
-        bbox, info, corner, _ = _run_layout(artist, renderer, *state)
-        return bbox, info, corner
+        return _run_layout(artist, renderer, *state)[:3]
 
     def draw(renderer):
         state = current()
@@ -355,38 +354,52 @@ def _run_prop(artist, run):
     return prop
 
 
+def _flat_lines() -> bool:
+    """`Text._get_layout` 每行的形状：3.11 起是 `(文字, (宽, 上, 下), (x, y))`、末项给出整块的框；
+    之前是 `(文字, (宽, 高), x, y)`、末项是末行的下伸。"""
+    import matplotlib
+
+    return matplotlib.__version_info__[:2] < (3, 11)
+
+
 def _line_metrics(artist, renderer, prop):
-    """(基线以上, 基线以下)：问 matplotlib 本身，同一版本下与普通多行文字一致。"""
+    """(首行基线以上, 后续行基线以上, 基线以下)：问 matplotlib 本身，同一版本下与普通多行文字一致。
+
+    3.11 之前行距只加在第二行起的上方，首行不加，所以两者分开给。"""
     from matplotlib.text import Text
 
     probe = Text(0, 0, "x\nx", fontproperties=prop, va="baseline", ha="left")
-    probe.set_figure(artist.get_figure(root=False))
+    probe.set_figure(artist.figure)
     probe.set_linespacing(artist._linespacing)  # noqa: SLF001
     bbox, info, _ = probe._get_layout(renderer)  # noqa: SLF001
-    return bbox.ymax - info[0][2][1], -bbox.ymin
+    first, second = (row[3] if _flat_lines() else row[2][1] for row in info)
+    below = -bbox.ymin
+    return bbox.ymax - first, first - second - below, below
 
 
 def _run_layout(artist, renderer, lines, pitch=None):
     """与 `Text._get_layout` 同一套对齐规则，只是每一行由若干段接成。"""
     from matplotlib.transforms import Bbox
 
-    dpi = artist.get_figure(root=True).dpi
+    dpi = artist.figure.dpi
     rows, y = [], 0.0
     for line in lines:
-        pieces, width, above, below = [], 0.0, 0.0, 0.0
+        pieces, width, above, tall, below = [], 0.0, 0.0, 0.0, 0.0
         for run in line or [{"text": ""}]:
             prop = _run_prop(artist, run)
             clean, ismath = artist._preprocess_math(run["text"])  # noqa: SLF001
             advance = renderer.get_text_width_height_descent(clean, prop, ismath)[0] if clean else 0
-            a, d = _line_metrics(artist, renderer, prop)
+            top, inner, d = _line_metrics(artist, renderer, prop)
             pieces.append((clean, ismath, prop, run, width, advance))
-            width, above, below = width + advance, max(above, a), max(below, d)
+            width, below = width + advance, max(below, d)
+            above, tall = max(above, inner if rows else top), max(tall, top)
         if pitch and rows and len(pitch) == len(lines) - 1:
             step = pitch[len(rows) - 1] * artist.get_fontsize() * dpi / 72
             y = rows[-1][2] - step + above
-        baseline = above - y
+            tall = above
+        baseline = tall - y
         y -= above
-        rows.append(("".join(p[3]["text"] for p in pieces), (width, above, below), y, pieces))
+        rows.append(("".join(p[3]["text"] for p in pieces), (width, tall, below), y, pieces))
         y -= below
     width = max(row[1][0] for row in rows)
     descent = rows[-1][1][2]
@@ -435,7 +448,16 @@ def _run_layout(artist, renderer, lines, pitch=None):
         return rx - ox, ry - oy
 
     bbox = Bbox.from_bounds(left - ox, low - oy, right - left, high - low)
-    info = [(row[0], row[1], place(*at)) for row, at in zip(rows, offsets, strict=True)]
+    placed = [place(*at) for at in offsets]
+    if _flat_lines():
+        info = [
+            (text, (w, tall + below), *at)
+            for (text, (w, tall, below), _, _), at in zip(rows, placed, strict=True)
+        ]
+        tail = descent
+    else:
+        info = [(row[0], row[1], at) for row, at in zip(rows, placed, strict=True)]
+        tail = (place(*flat[0]), (width, ymax - ymin))
     segments = []
     for row, (x, y) in zip(rows, offsets, strict=True):
         for clean, ismath, prop, run, start, advance in row[3]:
@@ -445,7 +467,7 @@ def _run_layout(artist, renderer, lines, pitch=None):
                 under = y - _UNDERLINE_DROP * size
                 line = (place(x + start, under), place(x + start + advance, under))
             segments.append((clean, ismath, prop, run, place(x + start, y), line))
-    return bbox, info, (place(*flat[0]), (width, ymax - ymin)), segments
+    return bbox, info, tail, segments
 
 
 def _draw_runs(artist, renderer, lines, base, pitch) -> None:
