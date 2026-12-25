@@ -3054,7 +3054,8 @@ def _read_layer(
             pen = opju.sparse(record, 0, 76)
             prop = "spine_" + side
             remember("axes_0", prop, (begin, end), 38, "axis_edge_visible")
-            if mirror_pens and not pen[38]:
+            mirrored_line = layer[(15 if side in ("bottom", "top") else 58) + 30] & 64
+            if (mirror_pens or mirrored_line) and not pen[38]:
                 opposite = {3: 5, 5: 3, 9: 11, 11: 9}[index]
                 mirror = originmarks.read_frame(raw, axis_frames[opposite])
                 if mirror[38]:
@@ -3847,7 +3848,11 @@ def _read_layer(
                             "edge_stroke",
                         )
                         enabled = stroke.visible
-                    elif mirror_pens and not enabled and (show_near if edge == "far" else show_far):
+                    elif (
+                        (mirror_pens or layer[off + 30] & 64)
+                        and not enabled
+                        and (show_near if edge == "far" else show_far)
+                    ):
                         # This edge shares the opposite axis line; its tick marks remain independent.
                         enabled = bool(layer[off + 30] & 64)
                         source = "near" if edge == "far" else "far"
@@ -3877,7 +3882,11 @@ def _read_layer(
                     # separate frame controls the position of the tick text.
                     if (
                         exchange_axes
-                        or (not matrix_heatmap and axis in ax.get("mirrored_axis_pens", {}))
+                        or (
+                            mirror_pens
+                            and not matrix_heatmap
+                            and axis in ax.get("mirrored_axis_pens", {})
+                        )
                         or axis in anchored
                     ):
                         bind_tick_inks(ax, axis, gid)

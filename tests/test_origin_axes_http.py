@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import math
 import re
 import struct
@@ -1789,3 +1790,40 @@ def test_origin_plot_frame_uses_the_bottom_pen_on_only_missing_edges(project, mo
         assert frame_edges(cold) == edges
         assert _values(_element(cold, "axes_0"))["spine_left_linewidth"] == 6
         assert _values(_element(cold, "axes_0.artists_0"))["visible"] == expected
+
+
+def test_a_mirrored_axis_line_is_drawn_and_written_on_both_edges(project):
+    # The layer mirrors both axis lines without ticks and draws no layer frame.
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/gStackedLines.opju").read_bytes()
+    asset, panel = import_origin_page(client, "Stack.opju", raw)
+
+    def spines(page):
+        return {p["prop"]: p["value"] for p in page["overrides"] if p["prop"].startswith("spine_")}
+
+    assert spines(panel)["spine_top"] is True and spines(panel)["spine_right"] is True
+
+    def saved(**edit):
+        chart = copy.deepcopy(panel["chart"])
+        edits = [
+            *panel["overrides"],
+            *(dict(gid="axes_0", prop=k, value=v) for k, v in edit.items()),
+        ]
+        for _ in range(2):
+            hot = _render(client, chart, edits, file=asset)
+            reply = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
+            if reply.status_code != 409:
+                break
+            for axis in chart["model"]["axes"]:
+                axis.update(reply.get_json()["params"]["axes"].get(axis["id"], {}))
+        assert reply.status_code == 201, reply.get_json()
+        data = read_origin_copy(reply.get_json())
+        return spines(import_origin_page(client, "Edited.opju", data)[1])
+
+    hidden = saved(spine_top=False)
+    assert hidden["spine_top"] is False
+    assert hidden["spine_bottom"] is True and hidden["spine_right"] is True
+    # One pen draws the axis and its mirror, in the preview as in the file.
+    inked = saved(spine_top_color="#FF0000")
+    assert inked["spine_top_color"] == inked["spine_bottom_color"] == "#FF0000"
+    assert inked["spine_left_color"] == "#000000"
