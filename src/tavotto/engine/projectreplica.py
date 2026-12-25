@@ -409,10 +409,16 @@ def _drop(replicas) -> None:
             pass  # 删不掉的留给下次启动的 `sweep`
 
 
+#: 已关掉的项目：还在后台备的、还在收尾的运行，备完 / 交还时直接删，不留作空闲
+_closed: set[Path] = set()
+
+
 def drop_idle(project: str | os.PathLike | None = None) -> None:
-    """删掉空闲副本；给了项目就只删它的（项目关掉了）。"""
+    """删掉空闲副本；给了项目 = 它关掉了，只删它的，之后交还的也不留，直到再打开（`prepare`）。"""
     src = None if project is None else Path(os.path.realpath(project))
     with _idle_lock:
+        if src is not None:
+            _closed.add(src)
         olds = [r for r in _idle if src is None or r.project == src]
         _idle[:] = [r for r in _idle if r not in olds]
     _drop(olds)
@@ -424,10 +430,11 @@ _preparing: dict[Path, threading.Event] = {}
 
 def prepare(project: str | os.PathLike, *, recover=None) -> threading.Thread | None:
     """打开项目时在后台先备一份，第一次运行就不用等复制。已有空闲的、正在备的不重复备。绝不抛。"""
-    if not wanted():
-        return None
     src = Path(os.path.realpath(project))
     with _idle_lock:
+        _closed.discard(src)
+        if not wanted():
+            return None
         if src in _preparing or any(r.project == src for r in _idle):
             return None
         ready = _preparing[src] = threading.Event()
@@ -455,9 +462,12 @@ def release(replica: Replica) -> None:
         if replica.done:
             return
         replica.done = True
-        _idle.append(replica)
-        olds = _idle[:-MAX_IDLE]
-        del _idle[:-MAX_IDLE]
+        if replica.project in _closed:
+            olds = [replica]
+        else:
+            _idle.append(replica)
+            olds = _idle[:-MAX_IDLE]
+            del _idle[:-MAX_IDLE]
     _drop(olds)
 
 
