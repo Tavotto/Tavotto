@@ -30,7 +30,7 @@ def test_a_page_without_them_is_returned():
 
 def test_a_transparent_heatmap_opens_once_the_transparency_is_reset(monkeypatch):
     """The message tells people to reset it, so a reset must really be enough."""
-    raw = (Path(__file__).parent / "fixtures/origin/origin104/heatmap-alpha.opju").read_bytes()
+    raw = (Path(__file__).parent / "fixtures/origin/refused/heatmap-alpha.opju").read_bytes()
     with pytest.raises(OriginFormatError) as error:
         originchart.import_page(raw, ENGINE, page="Heat50")
     assert error.value.codes == ("origin_heatmap_transparency",)
