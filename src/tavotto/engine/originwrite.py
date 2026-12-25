@@ -1062,8 +1062,10 @@ def snapped_to_native(fields, gid_roles, replayed, overrides):
                 value = replayed[gid]
         elif field and type(value) in (int, float):
             value = _stored_points(field, value)
-        moved = moved or value != patch["value"]
-        out.append({**patch, "value": value})
+        if value != patch["value"]:
+            moved = True
+            patch = {"gid": gid, "prop": patch["prop"], "value": value}
+        out.append(patch)
     return out if moved else None
 
 
