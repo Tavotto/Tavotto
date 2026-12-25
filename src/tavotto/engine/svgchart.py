@@ -360,6 +360,13 @@ def _place_guide_caption(line, label, guide, applied):
     )
 
 
+def _reference_dashes(line, ax_cfg, render_scale):
+    from .chartconnections import apply_dash_stroke
+
+    if stroke := ax_cfg.get("reference_dash_stroke"):
+        apply_dash_stroke(line, stroke, unit=stroke["unit_pt"] / render_scale)
+
+
 def _reference_line(ax, style, render_scale, *, power=None):
     """Keep a stable editable artist even outside the visible data ranges."""
     import numpy as np
@@ -2138,6 +2145,7 @@ def _scaffold_fragment(
         if guide := ax_cfg.get("identity_line"):
             line = _reference_line(ax, guide, render_scale)
             line.set_gid("tv-identity-" + key)
+            _reference_dashes(line, ax_cfg, render_scale)
             role = "axes:" + key
             members = ownership[role]
             ownership[role] = [*members, line] if isinstance(members, list) else [members, line]
@@ -2168,6 +2176,7 @@ def _scaffold_fragment(
                 zorder=1.9,
             )
             artist.set_gid(f"tv-mean-{key}-{dim}")
+            _reference_dashes(artist, ax_cfg, render_scale)
             role = "axes:" + key
             members = ownership[role]
             ownership[role] = [*members, artist] if isinstance(members, list) else [members, artist]

@@ -3010,6 +3010,10 @@ def _validate_axis_kind(ax, i):
         ):
             raise ChartModelError("chart_model_invalid", "expected planar grid pens")
         _validate_dash_stroke(ax["grid_dash_stroke"], page_units=True)
+    if "reference_dash_stroke" in ax:
+        if not ax.get("identity_line") and not ax.get("mean_lines"):
+            raise ChartModelError("chart_model_invalid", "expected reference lines")
+        _validate_dash_stroke(ax["reference_dash_stroke"], page_units=True)
     if "background" in ax:
         background = ax["background"]
         _keys(background, chartfields.AXES_BACKGROUND_KEYS, "axes.background")

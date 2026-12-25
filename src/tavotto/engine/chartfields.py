@@ -71,6 +71,7 @@ AXES_KEYS = (
     "y_category_column",
     "gridlines",
     "grid_dash_stroke",
+    "reference_dash_stroke",
     "polar",
     "inner_angular_axis",
     "tick_marks",
@@ -506,6 +507,7 @@ POLAR_AXES_KEYS = (
     "background",
     "gridlines",
     "grid_dash_stroke",
+    "reference_dash_stroke",
     "tick_marks",
     "tick_label_spines",
 )
