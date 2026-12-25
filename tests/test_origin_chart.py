@@ -5781,3 +5781,15 @@ def test_axis_break_requires_a_counted_scale_entry():
     assert originaxisstyle._scale_breaks(prefix + b"\2" + auto + entry)
     assert not originaxisstyle._scale_breaks(formula + b"\0\xfe\x7f" + auto)
     assert not originaxisstyle._scale_breaks(simple + b"\1\1\0" + auto)
+
+
+def test_i_shape_spine_uses_its_own_pen_and_is_absent_when_that_width_is_zero():
+    """Origin 2027's own export of this page has no vertical stroke on any group."""
+    _, chart, _, _ = originchart.import_page(
+        (FIXTURES / "originlab/IShape.opju").read_bytes(), ENGINE
+    )
+    series = {sr["id"]: sr for sr in chart["model"]["series"]}
+    assert series["plot1_stem"]["style"]["linewidth"] == 0
+    assert series["plot1_caps"]["style"]["linewidth"] == 2
+    for i in range(2, 6):
+        assert series[f"plot{i}_stem"]["style_sources"]["linewidth"] == "plot1_stem"
