@@ -106,7 +106,7 @@ def test_a_crash_while_the_script_is_still_writing_loses_nothing(tmp_path, plane
             stay = tmp_path / "stay"
             stay.write_text("1", encoding="utf-8")
             again = launch("other.py", str(stay))
-            _wait(lambda: len(list(data.glob("project_copies*/*"))) > 1, "再启动后备好副本")
+            _wait(lambda: len(list(data.glob(f"{pr.DIRNAME}/*"))) > 1, "再启动后备好副本")
             time.sleep(1)
             assert copy.is_dir(), "脚本还在写，副本被清掉了"
             (copy / "go").write_text("1", encoding="utf-8")
