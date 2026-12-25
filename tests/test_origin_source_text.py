@@ -128,3 +128,22 @@ def test_tick_labels_take_the_saved_offset():
     # 字号 14 pt：左移 45%、上移 50%（画面坐标向下为正）。
     assert moved[0] - still[0] == pytest.approx(-0.45 * 14, abs=0.05)
     assert moved[1] - still[1] == pytest.approx(-0.5 * 14, abs=0.05)
+
+
+def test_the_saved_offset_applies_to_rows_without_tick_marks():
+    """分组热图没有刻度线，不走按臂长摆放的规则，偏移照样生效。"""
+    source, chart, edits, _ = originchart.import_page(
+        (FIXTURES / "HeatmapGroup.opju").read_bytes(), ENGINE
+    )
+    assert chart["model"]["axes"][0]["tick_label_shift"]["y"] == [0.75, -0.1]
+
+    def row_label(drawn):
+        fragment = _draw(drawn, source, edits)["fragment"].decode()
+        return float(re.search(r'x="([0-9.]+)" y="[0-9.]+"[^>]*>ss_1<', fragment)[1])
+
+    plain = [
+        {k: v for k, v in a.items() if k != "tick_label_shift"} for a in chart["model"]["axes"]
+    ]
+    old = originreplay.drawn_like(chart, {**chart["model"], "axes": plain})
+    # 字号 18 pt，右移 75%。
+    assert row_label(chart) - row_label(old) == pytest.approx(0.75 * 18, abs=0.05)

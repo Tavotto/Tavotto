@@ -70,8 +70,12 @@ def _tick_clearances(model, configs, axes, label_tables, row_tables):
                 result.append((axis, source))
                 # 对边单独设样式的刻度画在子坐标轴上。
                 result += [(getattr(c, dim + "axis"), source) for c in axes[key].child_axes]
-            elif isinstance(pad, dict):
+                continue
+            if isinstance(pad, dict):
                 result.append((axis, pad))
+            # 不按刻度臂长摆的轴（无刻度线的热图、类目行）偏移照样生效。
+            if shift := cfg.get("tick_label_shift", {}).get(dim):
+                result.append((axis, {"anchor": "shift", "shift_em": shift}))
     return result
 
 
