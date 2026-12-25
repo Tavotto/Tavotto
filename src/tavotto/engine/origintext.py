@@ -936,8 +936,15 @@ def rewrapped(caption, text):
         # Which format belongs to which new line is unknown; the preview draws
         # the new lines in the style of the whole label.
         return None
+    # A line that was empty has no run of its own. Words typed there take what all
+    # the other lines share, which is the style the preview gives the whole label.
+    style = dict(set.intersection(*(set(run) for run, _ in runs)))
+    sizes = {percentages for _, percentages in runs}
+    blank = style, sizes.pop() if len(sizes) == 1 else ()
     parts[::2] = [
-        native if new == line.text else _formatted_line(new, line.style, line.percentages)
+        native
+        if new == line.text
+        else _formatted_line(new, *((line.style, line.percentages) if line.text else blank))
         for new, native, line in zip(parts[::2], old, lines, strict=True)
     ]
     return "".join(parts).encode()

@@ -321,8 +321,10 @@ def set_runs(artist, lines, *, plain: str, color: str, follow: bool, pitch=None,
             return lines, pitch
         rows = text.split("\n")
         if follow and len(rows) == len(lines) and all(len(line) <= 1 for line in lines):
+            # 原来的空行没有自己的样式：填进字就用整段的样式；清空的行也不留样式，与重新打开时一致
             return [
-                [{**line[0], "text": row}] if line else [] for line, row in zip(lines, rows)
+                [{**(line[0] if line else {}), "text": row}] if row else []
+                for line, row in zip(lines, rows)
             ], pitch
         if step is None or len(rows) == 1:
             return None
@@ -502,8 +504,8 @@ def _draw_runs(artist, renderer, lines, base, pitch) -> None:
             )
         if under:
             # 路径走画布坐标（y 向上），翻转由后端自己做
-            size = prop.get_size_in_points()
-            gc.set_linewidth(renderer.points_to_pixels(size * _UNDERLINE_WIDTH))
+            # 线宽按磅给，各后端自己换成像素
+            gc.set_linewidth(prop.get_size_in_points() * _UNDERLINE_WIDTH)
             points = [(anchor[0] + p[0], anchor[1] + p[1]) for p in under]
             renderer.draw_path(gc, Path(points), IdentityTransform())
         gc.restore()

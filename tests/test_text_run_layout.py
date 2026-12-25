@@ -1,6 +1,7 @@
 """逐段画的文字交给 matplotlib 的布局，结构和数值都要与它自己排的一致（各版本形状不同）。"""
 
 import matplotlib
+import numpy as np
 import pytest
 
 matplotlib.use("agg")
@@ -55,3 +56,49 @@ def test_one_plain_style_lays_out_exactly_like_matplotlib(va, ha, angle, mode):
 def test_only_plain_notes_tell_which_reader_drew_the_chart(notes, by_line):
     options = originreplay.annotation_options({"axes": [], "texts": notes})
     assert options["native_note_lines"] is by_line
+
+
+@pytest.mark.parametrize(
+    "plain", ["alpha\n\nbeta", "\nalpha\nbeta", "alpha\nbeta\n"], ids=["middle", "first", "last"]
+)
+def test_words_typed_into_an_empty_line_are_drawn_and_an_emptied_line_is_not(plain):
+    fig = plt.figure()
+    try:
+        text = fig.text(0.5, 0.5, plain)
+        rows = plain.split("\n")
+        runs = [[{"text": row, "style": "italic"}] if row else [] for row in rows]
+        mixedtext.set_runs(text, runs, plain=plain, color="black", follow=True)
+        for words in ([row or "gamma" for row in rows], ["", *rows[1:]], [*rows[:-1], ""]):
+            text.set_text("\n".join(words))
+            drawn = []
+            renderer = fig.canvas.get_renderer()
+            renderer.draw_text = lambda gc, x, y, s, prop, *_, **__: drawn.append(
+                (s, prop.get_style())
+            )
+            try:
+                text.draw(renderer)
+            finally:
+                del renderer.draw_text
+            assert drawn == [
+                (word, "italic" if row else "normal") for word, row in zip(words, rows) if word
+            ]
+    finally:
+        plt.close(fig)
+
+
+def test_an_underline_keeps_its_proportion_to_the_text_at_any_resolution():
+    shares = []
+    for dpi in (72, 300):
+        fig = plt.figure(figsize=(4, 2), dpi=dpi)
+        try:
+            text = fig.text(0.1, 0.4, "nnnn", fontsize=60)
+            runs = [[{"text": "nnnn", "underline": True}]]
+            mixedtext.set_runs(text, runs, plain="nnnn", color="black", follow=True)
+            fig.canvas.draw()
+            ink = 255.0 - np.asarray(fig.canvas.buffer_rgba())[..., 0]
+            # The gap between two letters holds nothing but the underline. Its ends are blurred.
+            column = ink[:, np.flatnonzero(ink.any(axis=0))]
+            shares.append(column.sum(axis=0)[dpi // 30 : -dpi // 30].min() / 255 / dpi * 72)
+        finally:
+            plt.close(fig)
+    assert shares == pytest.approx([60 * 0.06] * 2, rel=0.05)

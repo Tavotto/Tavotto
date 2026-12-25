@@ -904,6 +904,41 @@ def test_emphasis_shared_by_every_run_follows_an_edit_of_the_note(project):
     assert _render(client, panel["chart"], edits, file=file)["svg"] != before
 
 
+@pytest.mark.parametrize(
+    ("native", "words", "saved_note"),
+    [
+        (r"\i(alpha)|| beta", "alpha\ngamma\n beta", r"\i(alpha)|gamma| beta"),
+        (r"|\i(alpha)|beta", "gamma\nalpha\nbeta", r"gamma|\i(alpha)|beta"),
+        (r"\i(alpha)|beta|", "alpha\nbeta\ngamma", r"\i(alpha)|beta|gamma"),
+        (r"\i(alpha)|beta|\b(delta)", "alpha\n\ndelta", r"\i(alpha)||\b(delta)"),
+        (r"\b(\i(alpha))||\b(beta)", "alpha\ngamma\nbeta", r"\b(\i(alpha))|\b(gamma)|\b(beta)"),
+        (
+            r"\p150(\i(alpha))||\p150(beta)",
+            "alpha\ngamma\nbeta",
+            r"\p150(\i(alpha))|\p150(gamma)|\p150(beta)",
+        ),
+    ],
+    ids=["middle", "first", "last", "emptied", "shared-bold", "shared-size"],
+)
+def test_a_note_line_filled_or_emptied_is_saved_and_reopens_the_same(
+    project, native, words, saved_note
+):
+    client, _ = project
+    file, panel = import_origin_page(
+        client, "note.opju", _iris_with_note(native.replace("|", "\r\n"))
+    )
+    edits = [*panel["overrides"], dict(gid="fig.texts_0", prop="text", value=words)]
+    hot, reply = _save_note(client, file, panel, edits)
+    assert reply.status_code == 201, reply.json
+    saved = read_origin_copy(reply.json)
+    assert saved_note.replace("|", "\r\n").encode() in saved
+    file, panel = import_origin_page(client, "copy.opju", saved)
+    cold = _render(client, panel["chart"], panel["overrides"], file=file)
+    assert _values(_element(cold, "fig.texts_0"))["text"] == words
+    if "gamma" in words:
+        assert "gamma" in "".join(ET.fromstring(hot["svg"]).itertext())
+
+
 def test_native_note_scripts_survive_an_archived_colour_edit_and_a_rename(project, monkeypatch):
     client, _ = project
     native = r"P\-(Nitrate) PO\-(4) cm\+(-1)"
