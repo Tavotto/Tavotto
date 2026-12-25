@@ -821,7 +821,7 @@ function validMarkers(value: unknown, line = false): value is ChartMarker[] {
   return Array.isArray(value) && value.length > 0 && value.length <= 1024 && value.every(m =>
     keysAllowed(m, contract.GROUP_MARKER_KEYS)
     && ('interior' in m
-      ? line && ['open', 'cross', 'dot'].includes(m.interior) && ['s', 'o', '^', 'v', 'D'].includes(m.shape) && 'stroke_width' in m
+      ? line && ['open', 'cross', 'dot'].includes(m.interior) && ['s', 'o', '^', 'v', 'D', '<', '>', 'h', 'p'].includes(m.shape) && 'stroke_width' in m
       : 'stroke_width' in m ? ['+', 'x', '*', 'asterisk', '_', '|'].includes(m.shape)
         : ['s', 'o', '^', 'v', 'D', '*', '<', '>', 'h', 'p'].includes(m.shape))
     && (!('stroke_width' in m) || (isFiniteNumber(m.stroke_width) && m.stroke_width > 0 && m.stroke_width <= 1))
