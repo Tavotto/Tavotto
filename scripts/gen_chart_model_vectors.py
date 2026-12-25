@@ -884,6 +884,19 @@ def _layout_cases(good, binding):
         reference = base_model()
         reference["axes"][0]["identity_line"] = dict(color="#404040", linewidth=2, linestyle=style)
         yield case("identity-line-" + verdict, reference, verdict, binding)
+    for name, line, unit, verdict in (
+        ("page-units", True, 0.12, "ok"),
+        ("zero-page-unit", True, 0, "chart_model_invalid"),
+        ("without-lines", False, 0.12, "chart_model_invalid"),
+    ):
+        reference = base_model()
+        axis = reference["axes"][0]
+        if line:
+            axis["identity_line"] = dict(color="#404040", linewidth=2, linestyle="--")
+        axis["reference_dash_stroke"] = dict(
+            patterns={"--": [5.5, 5]}, capstyle="butt", unit_pt=unit
+        )
+        yield case("reference-dash-" + name, reference, verdict, binding)
     for name, change, verdict in (
         ("proportional", {}, "ok"),
         ("reciprocal", {"exponent": -1}, "ok"),
@@ -2889,6 +2902,14 @@ def _colour_scales_cases(binding):
     scaled = copy.deepcopy(radial)
     scaled["axes"][0]["polar"]["layer_scale"] = 0.77
     yield case("categorical-polar-bubbles-with-layer-scale", scaled, "ok", binding)
+    dashed = copy.deepcopy(radial)
+    dashed["axes"][0]["gridlines"] = {
+        "x_major": dict(color="#808080", linewidth=1, linestyle="--", visible=True)
+    }
+    dashed["axes"][0]["grid_dash_stroke"] = dict(
+        patterns={"--": [5.5, 5]}, capstyle="butt", unit_pt=0.12
+    )
+    yield case("categorical-polar-page-dashes", dashed, "ok", binding)
     for name, change, error in (
         ("unbound-spokes", ("angular_category", "missing"), "chart_data_invalid"),
         ("numeric-rings", ("radial_category", "weight"), "chart_data_invalid"),

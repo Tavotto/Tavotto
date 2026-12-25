@@ -91,6 +91,7 @@ export interface ChartAxes {
   series_order?: string[][]
   data_on_top?: true
   grid_dash_stroke?: ChartDashStroke & { unit_pt?: number }
+  reference_dash_stroke?: ChartDashStroke & { unit_pt?: number }
   spatial_major_grid?: ChartGridPen & {
     projection?: { faces: ('floor' | 'side' | 'opposite' | 'sections')[]; depth: boolean; depth_color?: string; dash_stroke?: ChartDashStroke }
   }
@@ -1368,7 +1369,9 @@ export function validateChartModel(model: unknown): ChartVerdict {
     if ('spatial_major_grid' in ax && ('gridlines' in ax || !validSpatialGrid(ax.spatial_major_grid as ChartAxes['spatial_major_grid'], (ax.depth_projection as ChartAxes['depth_projection'])?.camera))) return invalid()
     if ('data_on_top' in ax && ax.data_on_top !== true) return invalid()
     if ('grid_dash_stroke' in ax && (!ax.gridlines || !Object.keys(ax.gridlines).length
-      || 'depth_projection' in ax || ('polar' in ax && !(ax.polar && typeof ax.polar === 'object' && 'radial_grid' in ax.polar)) || !validDashStroke(ax.grid_dash_stroke, true))) return invalid()
+      || 'depth_projection' in ax || ('polar' in ax && !(ax.polar && typeof ax.polar === 'object' && ('radial_grid' in ax.polar || 'angular_category' in ax.polar))) || !validDashStroke(ax.grid_dash_stroke, true))) return invalid()
+    if ('reference_dash_stroke' in ax
+      && ((!ax.identity_line && !ax.mean_lines) || !validDashStroke(ax.reference_dash_stroke, true))) return invalid()
     if ('gridlines' in ax) {
       const groups = ax.gridlines
       if (!keysAllowed(groups, baseTicks ? contract.DEPTH_TICK_GROUP_KEYS : 'depth_projection' in ax ? contract.PROJECTED_GRID_KEYS : contract.TICK_GROUP_KEYS)) return invalid()

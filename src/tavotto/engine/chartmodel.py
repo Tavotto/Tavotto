@@ -3037,11 +3037,18 @@ def _validate_axis_kind(ax, i):
             or "depth_projection" in ax
             or (
                 "polar" in ax
-                and (not isinstance(ax["polar"], dict) or "radial_grid" not in ax["polar"])
+                and (
+                    not isinstance(ax["polar"], dict)
+                    or not ("radial_grid" in ax["polar"] or "angular_category" in ax["polar"])
+                )
             )
         ):
             raise ChartModelError("chart_model_invalid", "expected planar grid pens")
         _validate_dash_stroke(ax["grid_dash_stroke"], page_units=True)
+    if "reference_dash_stroke" in ax:
+        if not ax.get("identity_line") and not ax.get("mean_lines"):
+            raise ChartModelError("chart_model_invalid", "expected reference lines")
+        _validate_dash_stroke(ax["reference_dash_stroke"], page_units=True)
     if "background" in ax:
         background = ax["background"]
         _keys(background, chartfields.AXES_BACKGROUND_KEYS, "axes.background")

@@ -3024,7 +3024,9 @@ def _read_layer(
             ax["frame_stroke"] = cell_axes["outline"]
     if gridlines and (reader.hidden_grids or any(g["visible"] for g in gridlines.values())):
         ax["gridlines"] = gridlines
-        if horizontal_distributions:
+        # Origin measures grid dashes on the page grid, not in pen widths.
+        planar = not waterfall and (radial_bubbles or not (polar or spatial))
+        if planar and any(g["linestyle"] != "-" for g in gridlines.values()):
             ax["grid_dash_stroke"] = originaxisstyle.grid_dash_pen(unit)
     if layout is not None:
         layout["grid_frames"] = grid_frames
@@ -6728,6 +6730,13 @@ def _read_layer(
                     ax["power_guides"].append(item)
                     guide_captions[key] = item
                     remember_guide(f"power_{i}", line)
+    references = [*ax.get("mean_lines", {}).values(), ax.get("identity_line", {})]
+    if any(line.get("linestyle", "-") != "-" for line in references):
+        pen = originaxisstyle.mean_line_dash_pen if ax.get("mean_lines") else None
+        ax["reference_dash_stroke"] = (pen or originaxisstyle.grid_dash_pen)(unit)
+    if not reader.native_dash_strokes:
+        ax.pop("grid_dash_stroke", None)
+        ax.pop("reference_dash_stroke", None)
     end_labels = []
     stack_traces = [s for s in series if s["kind"] == "line"] if stacked_bands else series
     if curves and _stack_lines(
