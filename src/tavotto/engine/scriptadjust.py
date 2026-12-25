@@ -363,7 +363,8 @@ WRITES: dict[tuple[str, str], str | None] = {
     ("colorbar", "cmap"): "{o}.set_cmap({v})",
     ("colorbar", "vmin"): "{o}.set_clim(vmin={v})",
     ("colorbar", "vmax"): "{o}.set_clim(vmax={v})",
-    ("colorbar", "tick_fontsize"): "{o}.tick_params(labelsize={v})",
+    ("colorbar", "tick_fontsize"): "[(_a.set_tick_params(which='both', labelsize={v}), "
+    "_a.offsetText.set_fontsize({v})) for _a in ({o}.xaxis, {o}.yaxis)]",
     ("colorbar", "tick_color"): "{o}.tick_params(labelcolor={v})",
     ("colorbar", "outline_visible"): "{o}.spines['outline'].set_visible({v})",
     ("colorbar", "outline_color"): "_outline_color({o}.spines['outline'], {v})",
@@ -1417,6 +1418,8 @@ class _TickSet:
 
     def params(self, which="both", **kw):
         self.ax.tick_params(axis=self.which, which=which, **kw)
+        if "labelsize" in kw:  # the "1e-1" text follows the tick labels
+            getattr(self.ax, self.which + "axis").offsetText.set_fontsize(kw["labelsize"])
 
     def font(self, prop, value):
         axis = getattr(self.ax, self.which + "axis")

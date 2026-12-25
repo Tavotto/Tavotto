@@ -1714,6 +1714,11 @@ def _get_ticks_fontfamily(ts: "TickSet"):
     return (*first, tickmodel.label_family_snapshot(ts))
 
 
+def _label_axis(t):
+    """轴标题归哪条轴（3D 的 `_mm_axis` / 2D 的 `_mm_pad_axis`，manifest 登记时打的标记）。"""
+    return getattr(t, "_mm_axis", None) or t._mm_pad_axis
+
+
 def _set_ticks_fontfamily(ts: "TickSet", v) -> None:
     """改整条轴的刻度文字字体（2026-09-13，保留式规范化补的一格）。
 
@@ -6168,10 +6173,10 @@ HANDLERS: dict[tuple[str, str], tuple] = {
     ("text", "va"): (lambda a: a.get_va(), lambda a, v: a.set_va(v)),
     # getter 回**可回灌**的原样（可能是 `'normal'`），不是显示用的 1.2
     ("text", "linespacing"): (_get_text_linespacing, _set_text_linespacing),
-    # 仅 3D 轴标签（manifest 打了 _mm_axis 标记）：沿投影轴推远/拉近
+    # 3D 轴标签（manifest 打了 _mm_axis 标记）：沿投影轴推远/拉近；2D 轴标题（_mm_pad_axis）只有排版缩图时写
     ("text", "labelpad"): (
-        lambda a: float(a._mm_axis.labelpad),
-        lambda a, v: setattr(a._mm_axis, "labelpad", float(v)),
+        lambda a: float(_label_axis(a).labelpad),
+        lambda a, v: setattr(_label_axis(a), "labelpad", float(v)),
     ),
     ("text", "zorder"): (lambda a: float(a.get_zorder()), lambda a, v: a.set_zorder(float(v))),
     # 背景框那一族的注册在下面（`_BBOX_PROPS`）——它们共用一个 patch，

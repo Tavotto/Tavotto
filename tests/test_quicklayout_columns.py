@@ -1,6 +1,6 @@
 """图内排版的列组（ADR 0199 2026-12-25 修订）：原图各行宽窄本来就不同的，不强行逐列对齐。"""
 
-from tavotto.engine import quicklayoutfig as qf
+from tavotto.engine import quicklayout as ql, quicklayoutfig as qf
 
 
 def _analysis(rects):
@@ -52,3 +52,20 @@ def test_solver_input_carries_the_class_only_when_given():
     assert all("col_class" not in x for x in qf.solver_input(a, _refs(a)))
     sent = qf.solver_input(a, _refs(a), 0.0, qf.column_classes(a))
     assert [x["col_class"] for x in sent] == [0, 0, 1, 1]
+
+
+def _m(*sizes):
+    return {
+        "elements": [
+            {"gid": f"axes_{i}.xlabel", "role": "axis_label", "editable": [{"prop": "fontsize", "value": v}]}
+            for i, v in enumerate(sizes)
+        ]
+    }  # fmt: skip
+
+
+def test_downscale_stops_at_body_text_size_and_leaves_normal_figures_alone():
+    assert ql._downscale_factor(_m(28, 24, 24), 686, 150) == 7 / 24
+    assert ql._downscale_factor(_m(60, 60), 686, 150) == 150 / 686  # 字很大：缩到目标宽度为止
+    assert ql._downscale_factor(_m(7, 7, 6), 183, 80) == 1.0  # 字号本来就正常：不缩
+    assert ql._downscale_factor(_m(24), 140, 150) == 1.0  # 图幅本来就不大
+    assert ql._downscale_factor({"elements": []}, 686, 150) == 1.0

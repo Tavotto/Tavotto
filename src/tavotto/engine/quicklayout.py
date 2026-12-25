@@ -318,6 +318,87 @@ def _render(p: Panel, patches: list) -> None:
 
 
 # ---------------------------------------------------------------------------
+# 大图幅先等比缩小（ADR 0199，2026-12-25 修订）
+# ---------------------------------------------------------------------------
+#: 缩小后正文字号（各文字字号的中位数）停在这里，不再往下缩
+DOWNSCALE_FONT_PT = 7.0
+#: 单个文字缩小后的下限（原来就更小的不放大）：再小读不清，也躲开 matplotlib 3.11 用 macOS 自带 Helvetica
+#: 画极小字时的「failed to load glyph」
+DOWNSCALE_MIN_FONT_PT = 6.0
+#: 只差这么一点就不动（正常图幅的图照旧，不碰用户的字号线宽）
+DOWNSCALE_MIN = 0.85
+#: 以 pt 计、要跟着图幅一起缩的属性：角色 → 属性。图例内部的间距是字号的倍数，跟着字号走，不列
+_TEXT_ROLES = ("axis_label", "title", "text")
+_PT_PROPS: dict[str, tuple[str, ...]] = {
+    **{r: ("fontsize",) for r in _TEXT_ROLES},
+    "ticks": ("fontsize", "length", "width", "minor_length", "minor_width"),
+    "legend": ("fontsize", "title_fontsize", "frame_linewidth"),
+    "legend_text": ("handle_linewidth", "handle_markersize"),
+    "axes": (
+        "grid_linewidth",
+        "spine_top_linewidth",
+        "spine_right_linewidth",
+        "spine_bottom_linewidth",
+        "spine_left_linewidth",
+    ),
+    "line": ("linewidth", "markersize"),
+    "errorbar": ("linewidth", "capsize", "cap_thickness"),
+    "bar_series": ("linewidth", "hatch_linewidth"),
+    "arrow_patch": ("linewidth", "mutation_scale"),
+    "scatter": ("size", "linewidth"),
+    "fill": ("linewidth",),
+    "collection": ("linewidth",),
+    "colorbar": ("tick_fontsize", "outline_width"),
+}
+#: 点面积（pt²）：按比例的平方缩
+_AREA_PROPS = frozenset({("scatter", "size")})
+
+
+def _downscale_factor(manifest: dict, width_mm: float, target_mm: float) -> float:
+    """整张图该缩到几倍：缩到目标宽度，但正文字号不缩到 `DOWNSCALE_FONT_PT` 以下。1.0 = 不用缩。"""
+    sizes = sorted(
+        float(f["value"])
+        for e in manifest.get("elements") or []
+        if e.get("role") in (*_TEXT_ROLES, "ticks", "legend")
+        for f in e.get("editable") or []
+        if f.get("prop") == "fontsize" and _finite(f.get("value"))
+    )
+    if not sizes or width_mm <= target_mm:
+        return 1.0
+    k = max(target_mm / width_mm, DOWNSCALE_FONT_PT / sizes[len(sizes) // 2])
+    return k if k < DOWNSCALE_MIN else 1.0
+
+
+def _downscale(p: Panel, target_mm: float) -> set[str]:
+    """按大图幅作的图（二三十英寸宽、二三十 pt 的字，摆上画布缩小着看）：图幅、字号、线宽、标记一起等比缩小，
+    排版从用户眼里看到的那个样子出发。不缩的话，改到栏宽时字还是二三十 pt，列里没有地方。返回动了哪几类。"""
+    k = _downscale_factor(p.manifest or {}, p.size_mm[0], target_mm)
+    if k >= 1.0:
+        return set()
+    patches = _upsert(list(p.patches), "figure", "size_mm", [round(v * k, 3) for v in p.size_mm])
+    changed: set[str] = set()
+    for e in (p.manifest or {}).get("elements") or []:
+        role = str(e.get("role"))
+        for f in e.get("editable") or []:
+            prop, v = f.get("prop"), f.get("value")
+            if prop not in _PT_PROPS.get(role, ()) or not _finite(v) or float(v) <= 0:
+                continue
+            new = float(v) * (k * k if (role, prop) in _AREA_PROPS else k)
+            if "fontsize" in prop:
+                new = max(new, min(float(v), DOWNSCALE_MIN_FONT_PT))
+            lo, hi = f.get("min"), f.get("max")
+            new = max(new, float(lo)) if _finite(lo) else new
+            new = min(new, float(hi)) if _finite(hi) else new
+            patches = _upsert(patches, e["gid"], prop, round(new, 3))
+            changed.add(SPEC_CATEGORY.get(prop) or "other")
+        if _finite(e.get("labelpad_pt")):
+            patches = _upsert(patches, e["gid"], "labelpad", round(float(e["labelpad_pt"]) * k, 3))
+    p.patches = patches
+    _render(p, patches)
+    return changed
+
+
+# ---------------------------------------------------------------------------
 # 图内重叠：图例压住数据 / 刻度 / 轴标题（ADR 0199 §六，2026-12-14 修订）
 # ---------------------------------------------------------------------------
 def legend_issues(manifest: dict | None) -> list[dict]:
@@ -409,6 +490,19 @@ def _legend_candidates(manifest: dict, gid: str) -> list[list[dict]]:
             ]
         )
     return out
+
+
+def _clashes(manifest: dict | None) -> set[tuple[str, frozenset]]:
+    """图里此刻有哪些重叠：文字压文字、图例压数据（确定档）。拿来与原图比「有没有变糟」。"""
+    return {
+        (str(it.get("id")), frozenset(map(str, it.get("gids") or [])))
+        for it in interference.detect(manifest or {})
+        if it.get("id") == interference.CHECK_TEXT_OVERLAP
+        or (
+            it.get("id") == interference.CHECK_LEGEND_OVER_DATA
+            and (it.get("detail") or {}).get("certain")
+        )
+    }
 
 
 def _legend_inside_figure(manifest: dict | None, gid: str) -> bool:
@@ -960,12 +1054,17 @@ def plan(
         p.render = timed
     t_all = time.perf_counter()
 
-    def first_render(p: Panel) -> None:
+    def first_render(p: Panel) -> set[str]:
         phase_of[id(p)] = "b0"
         p.patches = list(p.base)
         _render(p, p.patches)
+        changed = _downscale(p, tw)
+        start[p.key] = list(p.patches)
+        return changed
 
-    _each(panels, first_render, bind)
+    start: dict[str, list] = {}  # 各图的起点：原来的覆盖，大图幅的另加等比缩小
+    for changed in _each(panels, first_render, bind):
+        spec_changed |= changed
     base_box = {p.key: list(p.box) for p in panels}
     base_inner = {p.key: _inner_widths(p.manifest) for p in panels}
 
@@ -979,7 +1078,8 @@ def plan(
 
     base_size = {
         p.key: next(
-            (x for x in p.base if (x.get("gid"), x.get("prop")) == ("figure", "size_mm")), None
+            (x for x in start[p.key] if (x.get("gid"), x.get("prop")) == ("figure", "size_mm")),
+            None,
         )
         for p in panels
     }
@@ -1122,7 +1222,7 @@ def plan(
         p.box = list(base_box[p.key])
         p.patches = [
             x
-            for x in spec_done.get(p.key, p.base)
+            for x in spec_done.get(p.key, start[p.key])
             if (x.get("gid"), x.get("prop")) != ("figure", "size_mm")
         ]
         if base_size[p.key] is not None:
@@ -1377,11 +1477,15 @@ def plan_figure(
         raise QuickLayoutError("too_few")
     if a.locked:
         raise QuickLayoutError("figure_obstacle", "locked axes")
+    had = _clashes(panel.manifest)
+    downscaled = _downscale(panel, tw)
+    if downscaled:
+        a = quicklayoutfig.analyze(panel.manifest or {})
     main_set = {m.gid for m in a.mains}
     # 列组按原图认一次、各轮不变；旧组件不认 `col_class`（没有回执）= 照旧列数相同就逐列对齐，验收也照旧
     classes = quicklayoutfig.column_classes(a)
     label_mode = a.label_mode
-    spec_changed: set[str] = set()
+    spec_changed: set[str] = set(downscaled)
     bad: list[dict] = []
     canvas_rects: list[list[float]] = []
     canvas_xy: list[list[float]] = []
@@ -1498,9 +1602,17 @@ def plan_figure(
         panel.patches = patches
         _render(panel, panel.patches)
         a = quicklayoutfig.analyze(panel.manifest or {})
+        fresh = _clashes(panel.manifest) - had
+        if fresh and legend_issues(panel.manifest) and _fix_legends(panel):
+            # 图例换了位置，占位变了：按新的占位再量（不合格就再排一轮）
+            a = quicklayoutfig.analyze(panel.manifest or {})
+            fresh = _clashes(panel.manifest) - had
         if {m.gid for m in a.mains} != main_set or a.label_mode != label_mode:
             raise QuickLayoutError("not_converged", "axes changed")
         canvas_xy = plan_ops["canvas"] if label_mode == "canvas" else []
+        canvas_xy = quicklayoutfig.drop_labels_on(
+            canvas_xy, a, quicklayoutfig.legend_only(panel.manifest or {}, a)
+        )
         canvas_rects = [[x, y, x + lw, y + lh] for x, y in canvas_xy]
         bad = quicklayoutfig.check(
             a,
@@ -1513,11 +1625,16 @@ def plan_figure(
         # 图铺满页宽：图幅宽 = 目标宽度（保持画布时 = 画布宽），不信求解器自己的
         if abs(a.size[0] - tw) > WIDTH_TOL_MM:
             bad.append({"metric": "width", "mm": round(a.size[0], 3)})
+        # 原图没有、排完才出现的重叠 = 排坏了（原图本来就有的不算在排版头上）
+        if fresh:
+            bad.append({"metric": "clash", "count": len(fresh)})
         if not bad:
             break
     LOG.info("图内排版 总 %.2fs：%s", time.perf_counter() - t_all, bad or "ok")
     if bad:
         code = "figure_obstacle" if any(b["metric"] == "obstacle" for b in bad) else "not_converged"
+        if [b["metric"] for b in bad] == ["clash"] and legend_issues(panel.manifest):
+            raise QuickLayoutError(code, "legend_overlap", (panel.key,), why="legend_overlap")
         raise QuickLayoutError(code, ",".join(sorted({b["metric"] for b in bad})))
     w, h = a.size
     # 图铺满页宽（缩放 = 1）：画布上的框与图幅等大，先试页面左上角；与范围里固定不动的盒子（位图、旋转 / 锁定的图）

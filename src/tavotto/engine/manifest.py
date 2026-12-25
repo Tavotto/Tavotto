@@ -1048,6 +1048,7 @@ def instrument(state: FigState) -> None:
                 )
             else:
                 t._mm_drag = (f"{name}label", ax)  # noqa: SLF001
+                t._mm_pad_axis = axis  # noqa: SLF001 — 等比缩小大图幅时连标题间距一起缩
                 _register(
                     state,
                     f"axes_{i}.{name}label",
@@ -8037,6 +8038,10 @@ def _measure_manifest(
                     raise ValueError("anchor 不是有限值")
                 entry["anchor"] = anchor
                 entry["drag_prop"] = drag_prop
+                # 脚本把轴标题推得比默认（4 pt）远：报事实，不进 `editable`（界面不多一个框），排版缩图时用
+                pad_axis = getattr(artist, "_mm_pad_axis", None)
+                if pad_axis is not None and float(pad_axis.labelpad) > 4.0:
+                    entry["labelpad_pt"] = round(float(pad_axis.labelpad), 3)
                 if isinstance(artist, Line2D):
                     pts = _line_points_frac(artist, W, H)
                     if pts is not None:

@@ -95,6 +95,20 @@ def roomy_inset():
     fig.axes[0].inset_axes([0.5, 0.5, 0.4, 0.4]).plot([0, 1], [1, 0])
     return fig
 
+def oversize():
+    # AI 画图常见：图幅很大、二三十 pt 的字，轴标题另推远，最后一格只放图例
+    fig, axes = plt.subplots(1, 3, figsize=(14, 7))
+    for a in axes[:2]:
+        bars = a.bar(range(3), [3e2, 1e2, 2e2], yerr=8, capsize=12, color=["C0", "C1", "C2"])
+        a.set_ylabel("Distance", fontsize=36, labelpad=20)
+        a.tick_params(labelsize=24, length=8, width=3)
+        a.ticklabel_format(axis="y", style="sci", scilimits=(0, 0))
+        a.yaxis.offsetText.set_fontsize(24)
+    axes[2].set_axis_off()
+    axes[2].legend(bars, ["one", "two", "three"], fontsize=30, loc="center", frameon=False)
+    fig.subplots_adjust(left=0.12, right=0.98, top=0.7, bottom=0.2, wspace=0.6)
+    return fig
+
 def roomy():
     # 两个轴、四周留足了地方：假求解器原样摆回去也能过验收（用来测事务的管线，不测求解）
     fig = plt.figure(figsize=(80 / 25.4, 50 / 25.4))
@@ -638,3 +652,38 @@ def test_figure_never_covers_a_fixed_box():
     assert y >= 23 - 1e-6  # 放到固定盒子下方、空一个图间距
     assert got["out"]["page"]["h"] >= y + h - 1e-6
     assert all(lab["y"] >= y for lab in got["out"]["labels"])  # 画布标签跟着图一起下移
+
+
+# ---------------------------------------------------------------------------
+# 大图幅先等比缩小；排完不许比原图多出重叠（ADR 0199 2026-12-25 修订）
+# ---------------------------------------------------------------------------
+@needs_worker
+def test_an_oversized_figure_shrinks_text_lines_and_padding_together():
+    keep = {"canvas": "keep", "page": {"w": 110, "h": 297, "margin": 0}}
+    r = _run("plan", IDENTITY_SOLVER, "oversize", "[]", json.dumps(keep))
+    assert r["ok"], r
+    got = {(p["gid"], p["prop"]): p["value"] for p in r["out"]["panels"][0]["patches"]}
+    assert got["axes_0.ylabel", "fontsize"] < 12 and got["axes_0.yticks", "fontsize"] >= 6
+    assert got["axes_0.ylabel", "labelpad"] < 8
+    assert got["axes_0", "spine_left_linewidth"] < 0.8
+    assert "font_size" in r["out"]["spec_changes"]
+    assert r["replay_same"] and not r["warnings"]
+    # 只放图例的那一格不是子图：两个子图、两个序号
+    assert len(r["out"]["labels"]) == 2
+
+
+@needs_worker
+def test_a_normal_figure_keeps_its_own_font_sizes():
+    r = _run("plan", IDENTITY_SOLVER, "roomy")
+    if r["ok"]:
+        assert not [p for p in r["out"]["panels"][0]["patches"] if p["prop"] == "fontsize"]
+
+
+#: 把轴排得极扁：原来不重叠的刻度文字会压到一起
+SQUASH_SOLVER = IDENTITY_SOLVER.replace('"h": bh})', '"h": bh * 0.03})')
+
+
+@needs_worker
+def test_a_layout_that_creates_new_overlaps_is_refused():
+    r = _run("plan", SQUASH_SOLVER, "roomy")
+    assert r == {"ok": False, "code": "not_converged"}

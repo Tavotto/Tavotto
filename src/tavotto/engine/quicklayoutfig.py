@@ -521,6 +521,29 @@ def deco_ink(a: Analysis, m: MainAxes, label_band: float = 0.0) -> Rect:
     return [x0, y0, x1, y1]
 
 
+def legend_only(manifest: dict, a: Analysis) -> set[str]:
+    """专门腾出来放图例的主轴（关掉了坐标框，里面只有图例）：照样参与排位，但不是一个子图，不标序号。"""
+    els = [e for e in manifest.get("elements") or [] if isinstance(e, dict) and e.get("gid")]
+    out = set()
+    for m in a.mains:
+        kids = {str(e.get("role")) for e in els if _owner(e["gid"]) == m.gid}
+        framed = any(e["gid"] == m.gid and e.get("spines") for e in els)
+        if not framed and "legend" in kids and kids <= {"legend", "legend_text"}:
+            out.add(m.gid)
+    return out
+
+
+def drop_labels_on(xy: list[list[float]], a: Analysis, skip: set[str]) -> list[list[float]]:
+    """去掉落在 `skip` 这些主轴头上的画布标签（每个标签归离它最近的那个轴的文字外沿左上角）。"""
+    if not skip:
+        return xy
+    return [
+        p
+        for p in xy
+        if min(a.mains, key=lambda m: math.hypot(m.ink[0] - p[0], m.ink[1] - p[1])).gid not in skip
+    ]
+
+
 def column_classes(a: Analysis) -> dict[str, int]:
     """每个主轴所在那一行的列组号（按**原图**几何认）：列数相同、各列分界也大致对得上的行归一组，排版时逐列对齐；
     分界明显错开的（上一行左宽右窄、下一行左窄右宽，`subplot_mosaic` 常见）各成一组，保持原来的宽窄。"""

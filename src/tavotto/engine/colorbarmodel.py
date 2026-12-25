@@ -1612,6 +1612,13 @@ def _refresh_axes_follow(state: FollowState) -> None:
         pass
 
 
+def _set_cb_tick_size(p, v) -> None:
+    """色条刻度字号：连偏移文字（「×10⁴」）一起，与 `tickmodel.set_label_size` 同一条规矩。"""
+    p.cb.ax.tick_params(labelsize=float(v))
+    for axis in (p.cb.ax.xaxis, p.cb.ax.yaxis):
+        axis.offsetText.set_fontsize(float(v))
+
+
 def _set_outline_color(proxy, color):
     """Recolour the guide without discarding an embedded stroke opacity."""
     outline = proxy.cb.outline
@@ -1644,7 +1651,7 @@ HANDLERS: dict[tuple[str, str], tuple] = {
     ),
     ("colorbar", "tick_fontsize"): (
         _cb_tick_sizes,
-        lambda p, v: p.cb.ax.tick_params(labelsize=float(v)),
+        _set_cb_tick_size,
     ),
     ("colorbar", "tick_color"): (_cb_tick_colors, lambda p, v: p.cb.ax.tick_params(labelcolor=v)),
     ("colorbar", "outline_visible"): (
