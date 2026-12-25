@@ -4,7 +4,7 @@ import math
 import re
 import struct
 
-from . import opju, originaxisstyle, origincategories, originmatrix, originstrings
+from . import opju, originaxisstyle, origincategories, originmatrix, originstrings, origintext
 from .opju import OriginFormatError
 
 _VIRTUAL = b"\x01\x1d_virtual_series\x05\x01"
@@ -128,7 +128,8 @@ def read_frame_axis(raw, group, axis, styles, remember):
             scale = styles.get("pen_scale", 1)
             width = originaxisstyle.point_field(21, scale, "points")
             styles[role] = dict(
-                linewidth=opju.uint16(spine, 21) / 500 * scale, color=opju.color(spine, 362)
+                linewidth=origintext.page_points(opju.uint16(spine, 21) / 500, scale),
+                color=opju.color(spine, 362),
             )
             if role == "outline":
                 remember("axes_0.patches_0", "linewidth", (a, z), *width)

@@ -4218,7 +4218,7 @@ def _read_layer(
             native, at, end = plot
             style.update(
                 edgecolor=opju.color(native, 210),
-                linewidth=opju.uint16(native, 208) / 500 * pen_scale,
+                linewidth=origintext.page_points(opju.uint16(native, 208) / 500, pen_scale),
             )
             remember("series:plot1", "edgecolor", (at, end), 210, "color")
             remember(

@@ -5918,3 +5918,34 @@ def test_grouped_cell_fills_and_sides_share_one_svg_group(monkeypatch):
     paths = [n for n in group.iter() if n.tag.endswith(("path", "use"))]
     stroked = [n for n in paths if "stroke:" in (n.get("style") or "")]
     assert stroked and any("fill: none" in n.get("style") for n in stroked)
+
+
+@pytest.mark.parametrize("value", [0.5, 1.0, 2.0, 2.4, 5.0])
+def test_grouped_cell_and_frame_widths_survive_a_save_and_reopen(value):
+    """层缩放 1.2 下改分隔线与外框线宽，存回原生再打开，界面上仍是那个值。"""
+    from tavotto.engine import originwrite
+
+    raw = (FIXTURES / "originlab/HeatmapGroup_Preview.opju").read_bytes()
+    fields = {}
+    _, _, base, _ = originchart.import_page(raw, ENGINE, page="Graph2", fields=fields, layout={})
+    pens = [
+        ("series:plot1", "linewidth"),
+        ("axes_0.patches_0", "linewidth"),
+        ("axes_0", "spine_top_linewidth"),
+        ("axes_0", "spine_bottom_linewidth"),
+    ]
+    patches = [p for p in base if (p["gid"], p["prop"]) not in pens] + [
+        {"gid": gid, "prop": prop, "value": value} for gid, prop in pens
+    ]
+    saved = originwrite.prepare(raw, fields, {}, base, patches)
+    _, state, reopened, _ = originchart.import_page(saved, ENGINE, page="Graph2", layout={})
+    # 格子与外框的线宽随模型带回，横向两条边线随补丁带回
+    spines = {p["prop"]: p["value"] for p in reopened if p["gid"] == "axes_0"}
+    widths = [
+        state["model"]["series"][0]["style"]["linewidth"],
+        state["model"]["axes"][0]["frame_stroke"]["linewidth"],
+        spines["spine_top_linewidth"],
+        spines["spine_bottom_linewidth"],
+    ]
+    # 原生记录的步长是 1/500 pt，乘层缩放后与输入最多差 0.0012 pt
+    assert widths == pytest.approx([value] * 4, abs=0.0013)
