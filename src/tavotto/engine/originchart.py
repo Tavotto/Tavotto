@@ -1125,6 +1125,27 @@ def _axis_format(
     return result
 
 
+def _edges_disagree(cartesian, dimension, marks, near, far):
+    """Whether both edges draw a tick level with different pens or minor lengths."""
+    if cartesian is None or not cartesian.edges:
+        return False
+    for level, group in marks.items():
+        if not (group["near"] and group["far"]):
+            continue
+        one, other = (
+            cartesian.group_styles(
+                dimension,
+                {level: dict(group, near=side == "near", far=side == "far")},
+                near,
+                far,
+            )
+            for side in ("near", "far")
+        )
+        if one != other:
+            return True
+    return False
+
+
 def _split_tick_edges(
     dim,
     edge_gid,
@@ -3082,6 +3103,22 @@ def _read_layer(
         mirror_pens = (
             triangular_contour or horizontal_distributions or matrix_image or matrix_heatmap
         )
+        # Origin's Reverse switch mirrors the whole layer, so the other axis
+        # crosses to the opposite edge. These pages draw it where it was saved:
+        # open them only when both edges would look alike.
+        if not (mirror_pens or exchange_axes or anchored or matrix_coordinates or cell_axes):
+            for offset, frames in ((58, (2, 3, 4, 5)), (15, (8, 9, 10, 11))):
+                if not layer[offset + 30] & 8:
+                    continue
+                near_label, near, far_label, far = (
+                    originmarks.read_frame(raw, axis_frames[i]) for i in frames
+                )
+                # A matrix bubble chart labelled only on the far side is already
+                # drawn where the mirrored layer puts those labels.
+                if header[69:77] == b"MatrixBu" and not near_label[38] & 64:
+                    continue
+                if (near[38] != far[38]) or (near_label[38] ^ far_label[38]) & 64:
+                    raise OriginFormatError("Unresolved axis placement on a reversed layer")
         for side, index in (("bottom", 3), ("top", 5), ("left", 9), ("right", 11)):
             _, begin, end = axis_frames[index]
             record = memoryview(raw)[begin:end]
@@ -3132,6 +3169,8 @@ def _read_layer(
                     bound_spines.add(side)
                     remember("axes_0", prop + "_color", (begin, end), 362, "color")
                 except OriginFormatError:
+                    if pen[38] and reader.saved_split_ticks is None:
+                        raise OriginFormatError("Unsupported Origin axis color") from None
                     diagnostics.append("axis_format")
             for name, value in styles.items():
                 if reader.native_frame or side in bound_sides:
@@ -3180,8 +3219,11 @@ def _read_layer(
                 # spine (neither marks nor text) does not own a second tick group.
                 keep_hidden = auto_top and dimension == "x" and bool(far[38] and far[37] >> 4)
                 independent_y = bool(scale_owners) and dimension == "y"
+                # One tick group also shares its stroke widths and minor length.
                 if reader.saved_split_ticks is None:
-                    apart = placement is None
+                    apart = placement is None or _edges_disagree(
+                        cartesian, dimension, placement[0], near, far
+                    )
                 else:
                     apart = dimension in reader.saved_split_ticks
                 pair = [
@@ -3258,6 +3300,13 @@ def _read_layer(
                             ax.setdefault("named_ticks", {})[dimension] = [
                                 {"value": tick.value, "label": tick.label} for tick in ticks
                             ]
+                        elif (
+                            reader.saved_split_ticks is None
+                            and side == "far"
+                            and far[38]
+                            and (far[38] & 64 or far[37] >> 4)
+                        ):
+                            raise OriginFormatError("Unsupported far-side named ticks")
                         else:
                             diagnostics.append("axis_format")
             widths, fixed_minor, conflicts = (
@@ -3266,6 +3315,12 @@ def _read_layer(
                 else cartesian.group_styles(dimension, marks, near, far)
             )
             if conflicts:
+                if (
+                    reader.saved_split_ticks is None
+                    and dimension not in secondary
+                    and _edges_disagree(cartesian, dimension, marks, near, far)
+                ):
+                    raise OriginFormatError("Unsupported Origin tick styles")
                 diagnostics.append("axis_format")
                 if layout is not None:
                     layout.setdefault("unshared_tick_styles", set()).update(
@@ -4388,6 +4443,7 @@ def _read_layer(
     # A group can keep its common legend while the plots own their pens.
     independent_scatter = not spatial and origingroupstyle.independent_scatter_group(curves)
     local_pens = origingroupstyle.independent_pens(curves, curve_locations)
+    style_104 = opju.saved_with_104_styles(raw, curve_locations, stop)
     group_styles = (
         {}
         if spatial or (independent_scatter and not reader.archived_scatter_defaults)
@@ -6913,7 +6969,8 @@ def _read_layer(
         # projected layers. Flat layers attach at the painted frame itself.
         column_keys = bool(
             not reader.legacy_captions
-            and stacks
+            # A 10.4 graph with one ungrouped column draws the same key.
+            and (stacks or style_104 and len(curves) == 1)
             and not scale_owners
             and plot_types == {203}
             and native_anchor
@@ -6929,7 +6986,12 @@ def _read_layer(
         )
         if legend_name in font_families:
             family = display_family(font_families[legend_name])
-            if (grouped_xyz or inline_columns or text_sample or boxed_keys) and family == "":
+            # A 10.4 legend names the application font like the axis text does,
+            # or it would fall back to the drawing library's own face. Older
+            # projects keep their replayed result.
+            if (
+                style_104 or grouped_xyz or inline_columns or text_sample or boxed_keys
+            ) and family == "":
                 family = origintext.INHERITED_FAMILY
             for item in items:
                 gid = f"axes_0.legend.texts_{item['index']}"
@@ -7092,7 +7154,9 @@ def _read_layer(
         elif bar_sample or inline:
             # Matplotlib removes a font-relative descent from handleheight. Native
             # rectangular samples are one Windows text line high, less the outline.
-            placement["handle_height"] = (1.09 - 0.35 * 0.7) / 0.65
+            # Arial samples saved by 10.4 show a key 1.01 em high.
+            line = 0.95 if style_104 and column_keys else 1.09
+            placement["handle_height"] = (line - 0.35 * 0.7) / 0.65
             if boxed_keys:
                 placement["frame_outset"] = 0.125 if plane_rows else 0.0
         elif paired_sample:
@@ -7184,6 +7248,9 @@ def _read_layer(
                 spacing["labelspacing"] = 0.145
             if volume_stack:
                 spacing["borderpad"] = 0
+            if style_104 and column_keys:
+                # Keeps the 1.23 em row pitch with the shorter key.
+                spacing["labelspacing"] = 0.205
             if boxed_keys and plane_rows:
                 spacing.update(borderpad=0, handletextpad=0.278)
             remember("axes_0.legend", "fontsize", legend_payload, 4, "legend_size")
@@ -7991,6 +8058,17 @@ def legend_layout_upgrade(archived, displayed, defaults, *, metric_owners=(), sa
         for e in defaults
         if ".legend.texts_" in e["gid"] and e["prop"] == "text" and (e["gid"], "text") not in old
     )
+    # A caption that older readers left to the drawing library's own face now
+    # names the application font; the new widths also change the spacing.
+    named = {
+        e["gid"].partition(".texts_")[0]
+        for e in defaults
+        if ".legend.texts_" in e["gid"]
+        and e["prop"] == "fontfamily"
+        and e["value"] == origintext.INHERITED_FAMILY
+        and (e["gid"], "fontfamily") not in old
+    }
+    gids |= named
     dimensions = {"handlelength", "handletextpad", "labelspacing", "loc_frac"}
     sample_style = {
         "fontsize",
@@ -8014,7 +8092,7 @@ def legend_layout_upgrade(archived, displayed, defaults, *, metric_owners=(), sa
             (gid in gids and prop in dimensions)
             or (gid in metric_owners and prop == "loc_frac" and key in old)
             or (gid in sample_owners and prop in sample_style)
-            or (gid.partition(".texts_")[0] in sample_owners and prop == "fontfamily")
+            or (gid.partition(".texts_")[0] in named | set(sample_owners) and prop == "fontfamily")
         ):
             updates.append(edit)
     return updates

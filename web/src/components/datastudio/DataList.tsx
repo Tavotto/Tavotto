@@ -6,7 +6,7 @@ import { Spinner } from '@/components/ui/Spinner'
 import { listRowClass, rowMetaClass } from '@/components/ui/listRow'
 import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { TreeBranch } from '@/components/ui/TreeBranch'
-import { TreeChevron, TreeCount, TreeIcon } from '@/components/ui/TreeRow'
+import { TreeChevron, TreeIcon } from '@/components/ui/TreeRow'
 import { isTreeNavKey, treeKeyAction } from '@/components/ui/treeKeys'
 import { cn } from '@/lib/utils'
 import { sameTable, tableKey, withOverview, type DataFileRow, type DataRow, type RowStatus, type TableRef } from '@/lib/dataFigure'
@@ -207,6 +207,8 @@ export function DataList({
         return { text: t('dataFigureV2.list.unsure'), title: t('dataFigureV2.list.unsureTitle') }
       case 'blocks':
         return { text: t('dataFigureV2.list.blocks', { count: s.count }), title: t(s.file ? 'dataFigureV2.blocks.leadFile' : 'dataFigureV2.blocks.lead', { count: s.count }) }
+      case 'select':
+        return { text: t('dataFigureV2.list.select'), title: t('dataFigureV2.region.lead') }
       case 'unreadable':
         return { text: t('dataFigureV2.list.unreadable'), title: t('dataFigureV2.list.unreadable') }
       default:
@@ -451,7 +453,7 @@ export function DataList({
               <TreeChevron expanded={open} />
               <TreeIcon icon={Folder} />
               <MiddleEllipsis text={label} title={false} className="flex-1 text-ink" />
-              <TreeCount>{n.count}</TreeCount>
+              <span data-tree-count className={cn(rowMetaClass(), 'ml-auto shrink-0 pr-1')}>{n.count}</span>
             </li>
           <TreeBranch open={open}>
             {n.children.map((c, ci) => renderNode(c, key, ci))}

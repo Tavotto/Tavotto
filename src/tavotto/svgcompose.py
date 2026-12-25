@@ -47,6 +47,45 @@ class ComposeError(ValueError):
         self.detail = detail
 
 
+#: 原生合成给每个包装层写 `initial` 的继承属性。固定为 1.0.3 的写法：它逐字进了导出图表
+#: SVG 的可见图摘要，多一项少一项，用户已经导出的文件就打不开。`svgir._INHERITED` 再加属性时
+#: 不会自动进这里（`tests/test_chart_bundle_first_release.py` 会要求表态）。
+_WRAPPER_RESET = (
+    "alignment-baseline",
+    "clip-rule",
+    "color",
+    "dominant-baseline",
+    "fill",
+    "fill-opacity",
+    "fill-rule",
+    "font-family",
+    "font-size",
+    "font-style",
+    "font-weight",
+    "stroke",
+    "stroke-dasharray",
+    "stroke-dashoffset",
+    "stroke-linecap",
+    "stroke-linejoin",
+    "stroke-miterlimit",
+    "stroke-opacity",
+    "stroke-width",
+    "text-anchor",
+)
+_COLOR_INTERPOLATION = re.compile(r"color-interpolation(?!-)")
+
+
+def _wrapper_reset(scene: ET.Element) -> str:
+    """原场景自己声明了 `color-interpolation` 时才复位它，免得内层渐变继承到外层的色彩空间。"""
+    declared = any(
+        _COLOR_INTERPOLATION.search(" ".join((*node.attrib, node.get("style", ""))))
+        or (node.tag == f"{{{SVG_NS}}}style" and _COLOR_INTERPOLATION.search(node.text or ""))
+        for node in scene.iter()
+    )
+    extra = ("color-interpolation",) if declared else ()
+    return ";".join(f"{key}:initial" for key in sorted(_WRAPPER_RESET + extra))
+
+
 def _suffix_ids(el: ET.Element, suffix: str) -> None:
     """id 与内部引用统一加后缀（嫁接片段不能与原场景撞 id）。"""
     for e in el.iter():
@@ -1169,11 +1208,7 @@ def compose_native_scene(
             _hoist_external_defs(scene, target, root_defs, ref_counts=hoist_refs)
     if any(roles[role]["primary_gid"] not in fragment_by_id for role in axes_roles):
         raise ComposeError("compose_fragment_invalid", "native axes missing")
-    reset = ";".join(
-        f"{key}:initial"
-        for key in sorted(svgir._INHERITED)
-        if key not in (svgir.XML_SPACE, "visibility")
-    )
+    reset = _wrapper_reset(scene)
 
     def payload(nodes, transform):
         wrapper = ET.Element(

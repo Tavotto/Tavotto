@@ -35,6 +35,18 @@ describe('GlyphMark', () => {
     expect([...host.querySelectorAll('circle')].map((c) => c.getAttribute('fill'))).toEqual(['currentColor', 'none'])
   })
 
+  it('半填充从 matplotlib 切开的那条线分开，空心时看得见分隔线', () => {
+    const half = (name: string, side: 'left' | 'top', face: string) =>
+      dom(<MarkerGlyph code={name} fact={{ kind: 'named', name, half: side }} paint={{ face, edge: '#ff0000' }} />)
+    // 星形、三角形不在正中间切
+    expect(half('*', 'top', '#00ff00').querySelector('clipPath rect')!.getAttribute('height')).toBe('6.98')
+    expect(half('<', 'left', '#00ff00').querySelector('clipPath rect')!.getAttribute('width')).toBe('6.56')
+    const divide = half('o', 'left', 'none').querySelector('[data-marker-divide]')!
+    expect([divide.getAttribute('d'), divide.getAttribute('stroke')]).toEqual(['M6 0V12', '#ff0000'])
+    // 与填充同色的分隔线看不出来，不画
+    expect(half('o', 'left', '#ff0000').querySelector('[data-marker-divide]')).toBeNull()
+  })
+
   it('`*` 是填满的五角星，不是三条线', () => {
     const path = dom(<MarkerGlyph code="*" />).querySelector('path')!
     expect(path.getAttribute('fill')).toBe('currentColor')

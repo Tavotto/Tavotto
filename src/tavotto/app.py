@@ -2827,7 +2827,12 @@ def _plan_origin_page(body, project):
 
         CACHE_DIR.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="origin-verify-", dir=CACHE_DIR) as temp:
-            failure = mismatch(hot, Path(temp))
+            # An archive that opened in its former look is compared in the look
+            # the copy will have. Its objects and values are the same.
+            shown = hot
+            if hot.former_looks:
+                shown = render_preview(hot.chart, overrides=hot.overrides, current_look=True)
+            failure = mismatch(shown, Path(temp))
             if failure:
 
                 def matches_preview(chart, *, overrides):
@@ -3238,6 +3243,8 @@ def api_origin_copy():
         return page_error(_import_error("origin_copy_shared_conflict", 409))
     except originwrite.LayerScopeError:
         return page_error(_import_error("origin_copy_layer_scope", 409))
+    except originwrite.AxisReverseError as exc:
+        return page_error(_import_error("origin_copy_axis_reverse", 409, {"axis": exc.axis}))
     except (ValueError, OverflowError, OSError, RuntimeError, RenderChildError) as exc:
         return page_error(_import_error("origin_copy_unavailable", 409, _origin_refusal(exc)))
     preview_status = previews[plans[0].name]
@@ -3916,6 +3923,7 @@ def _chart_scaffold_via_worker(
     include_series_points: bool = True,
     archive_order=None,
     simplify_paths: bool = False,
+    former_looks=(),
 ) -> dict:
     """用项目 worker 解释器跑一次脚手架子进程（无脚本、无会话、用完即弃）。
 
@@ -3934,6 +3942,8 @@ def _chart_scaffold_via_worker(
         req["archive_order"] = archive_order
     if simplify_paths:
         req["simplify_paths"] = True
+    if former_looks:
+        req["former_looks"] = list(former_looks)
     if render_profile is not None:
         req.update(render_profile=render_profile, patches=patches or [])
     if not include_series_points:
@@ -3959,6 +3969,7 @@ def _chart_scaffold_via_worker(
         "coordinates",
         "svg_members",
         "archive_orders",
+        "archive_looks",
         "paint_order_overrides",
         "warnings",
         "unrestored",
@@ -3994,6 +4005,7 @@ def _compose_declared_chart(
     archive=None,
     include_series_points=False,
     simplify_paths=False,
+    former_looks=(),
 ):
     """Render every declarative source using the same worker, ownership and engine checks."""
     from . import chartbundle, svgcompose
@@ -4047,7 +4059,7 @@ def _compose_declared_chart(
             )
         return combined
 
-    def draw(order=None, simplify=simplify_paths):
+    def draw(order=None, simplify=simplify_paths, looks=former_looks):
         result = _chart_scaffold_via_worker(
             model,
             frame,
@@ -4057,6 +4069,7 @@ def _compose_declared_chart(
             include_series_points=include_series_points,
             **({"archive_order": order} if order else {}),
             **({"simplify_paths": True} if simplify else {}),
+            **({"former_looks": looks} if looks else {}),
             # N4：legend 合同随 binding 走——脚手架据此创建真图例。
             **({"legend": binding["legend"]} if binding.get("legend") else {}),
         )
@@ -4083,23 +4096,29 @@ def _compose_declared_chart(
 
     # Archives drawn before path simplification was turned off, or by a renderer
     # that actually encountered 3.8 path effects or twins, may need that older
-    # drawing again. Require a full replay for each candidate.
+    # drawing again. So does one saved before a later drawing refinement
+    # (chartlooks). Require a full replay for each candidate.
     result = draw()
     orders = [None, *result.pop("archive_orders", ())]
-    candidates = [(order, simplify_paths) for order in orders]
+    looks = [former_looks, *result.pop("archive_looks", ())]
+    candidates = [(order, simplify_paths, former_looks) for order in orders]
     if archive is not None:
-        candidates += [(order, True) for order in orders]
-    for order, simplify in candidates:
-        if (order, simplify) != candidates[0]:
-            result = draw(order, simplify)
+        candidates += [(order, simplify_paths, former) for former in looks[1:] for order in orders]
+        # Paths were still simplified before the first refinement.
+        candidates += [(order, True, looks[-1]) for order in orders]
+    for candidate in candidates:
+        if candidate != candidates[0]:
+            result = draw(*candidate)
             result.pop("archive_orders", None)
+            result.pop("archive_looks", None)
         try:
             svg, verified_result = verified(result)
         except chartbundle.ChartBundleError as exc:
-            if exc.code != "chart_source_mismatch" or (order, simplify) == candidates[-1]:
+            if exc.code != "chart_source_mismatch" or candidate == candidates[-1]:
                 raise
         else:
-            return svg, {**verified_result, "simplify_paths": simplify}
+            _, simplify, former = candidate
+            return svg, {**verified_result, "simplify_paths": simplify, "former_looks": former}
 
 
 def _chart_engine_identity() -> dict:
@@ -4230,6 +4249,8 @@ class _ChartSnapshot:
     manifest: dict | None = None
     composition: dict | None = None
     render_frame: dict | None = None
+    #: Refinements missing from this archived drawing (chartlooks).
+    former_looks: list = dataclasses.field(default_factory=list)
 
 
 def _read_chart_source(path: Path) -> bytes:
@@ -4352,8 +4373,13 @@ def _render_chart_snapshot(
     source_storage: Path | None = None,
     outline_text: bool = False,
     include_series_points: bool = False,
+    current_look: bool = False,
 ) -> _ChartSnapshot:
-    """预览/导出唯一计算入口：源字节、模型、绑定、环境与组合属于同一版本。"""
+    """预览/导出唯一计算入口：源字节、模型、绑定、环境与组合属于同一版本。
+
+    ``current_look`` 让未改动的旧存档也按现在的画法画一遍（只供核对写回的副本用）；
+    平时旧存档保持存下时的样子。
+    """
     from . import chartbundle, svgcompose, svgscene
     from .engine import chartmodel, chartprofile
     from .rendercore.svgcheck import parse_svg, strip_matplotlib_doctype
@@ -4414,6 +4440,7 @@ def _render_chart_snapshot(
             outline_text=False,
             archive=None,
             simplify_paths=False,
+            former_looks=(),
         ):
             # extract_chart validates the archived model and binding. The request
             # is validated above even if the archive supplies the final render.
@@ -4431,6 +4458,7 @@ def _render_chart_snapshot(
                     archive=archive,
                     include_series_points=include_series_points,
                     simplify_paths=simplify_paths,
+                    former_looks=former_looks,
                 )
             finally:
                 # A scaffold failure can also race a source replacement. Report the stale input.
@@ -4445,7 +4473,7 @@ def _render_chart_snapshot(
         archived = bundle is not None and revision == state_identity(
             bundle.chart, bundle.render_profile, bundle.overrides
         )
-        if archived and not outline_text:
+        if archived and not outline_text and not current_look:
             composed, scaffold = verified_svg, verified_result
         else:
             # Glyph outlines of the unchanged archive must follow its verified drawing.
@@ -4455,6 +4483,9 @@ def _render_chart_snapshot(
                 edits,
                 outline_text=outline_text,
                 simplify_paths=archived and verified_result.get("simplify_paths", False),
+                former_looks=verified_result.get("former_looks", ())
+                if archived and not current_look
+                else (),
             )
     except (
         chartbundle.ChartBundleError,
@@ -4482,6 +4513,7 @@ def _render_chart_snapshot(
         scaffold.get("manifest"),
         scaffold.get("composition"),
         (scaffold.get("manifest") or {}).get("render_frame"),
+        list(scaffold.get("former_looks", ())),
     )
 
 
@@ -27420,9 +27452,9 @@ def _updater_disabled_in_desktop():
                 # 唯一桌面还认的更新偏好：查到新版是否后台下载（壳侧下载，见 update-channel.md）
                 "auto_download": engine_updater.settings()["auto_download"],
                 "update_available": False,
-                "current": engine_updater.current_version(),
+                "current": engine_updater.display_version(),
                 "repo_url": engine_brand.REPO_URL,
-                "releases_url": engine_brand.RELEASES_URL,
+                "releases_url": engine_brand.releases_url(),
             }
         )
     return None
@@ -27528,12 +27560,14 @@ def _journal_facts_page_fits(payload: dict) -> bool:
     return len(response.get_data()) <= engine_journalfacts_remote.MAX_PAGE_BYTES
 
 
-def _journal_facts_response(payload: dict, status: int = 200):
+def _journal_facts_response(payload: dict, status: int = 200, *, cap: int | None = None):
+    """`cap`：成功响应的字节上限，默认按「一页事实」算；整份刊列表不分页，由调用方给索引自己的上限。"""
     response = jsonify(payload)
     response.status_code = status
     response.headers["Cache-Control"] = "no-store"
+    limit = engine_journalfacts_remote.MAX_PAGE_BYTES if cap is None else cap
     # Flask's actual JSON encoding may differ from the engine's compact encoding.
-    if status == 200 and len(response.get_data()) > engine_journalfacts_remote.MAX_PAGE_BYTES:
+    if status == 200 and len(response.get_data()) > limit:
         return _journal_facts_response(
             {
                 "code": "result_too_large",
@@ -27657,7 +27691,11 @@ def api_journal_facts_index():
     if locale is not None and (not isinstance(locale, str) or len(locale) > 64):
         return _journal_facts_error(engine_journalfacts_remote.FactsError("bad_request"))
     try:
-        return _journal_facts_response(engine_journalfacts_remote.listing(ui_locale=locale))
+        # 整份刊列表随目录增长（rev36 约 2 MB），不能套「一页事实」的上限：套了就 413，只在 v2 里的刊全部搜不到
+        return _journal_facts_response(
+            engine_journalfacts_remote.listing(ui_locale=locale),
+            cap=engine_journalfacts_remote.MAX_INDEX_BYTES,
+        )
     except engine_journalfacts_remote.FactsError as exc:
         return _journal_facts_error(exc)
 
@@ -28829,6 +28867,10 @@ def api_ai_data_files():
                         n = len(engine_ai_data_layout.data_blocks(abs_of(rel), sheet["name"]))
                         if n:
                             sheet["blocks"] = n
+                        elif engine_ai_data_overview.sheet_grid(abs_of(rel), sheet["name"]):
+                            sheet["selectable"] = (
+                                True  # 点开后由用户框选一块（`overview` 的 `grid`）
+                            )
             else:
                 row["sheets"] = None
         files.append(row)

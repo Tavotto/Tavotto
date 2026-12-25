@@ -584,9 +584,69 @@ def total_error(col: str) -> bool:
     return _TOTAL_ERROR.search(col.strip()) is not None
 
 
-def phasor(x: str | None, y: str) -> bool:
-    """荧光寿命的相量图：横轴就叫 `G`、纵轴就叫 `S`（大写单字母）。取值在单位圆里由调用方核。"""
-    return x == "G" and y == "S"
+#: 名字里的统计量（`Mean_Ra`、`P95 Ra`）；`p1`、`p2`、`p3` 只是编号，不是分位数
+_STATISTIC = re.compile(
+    r"(?<![a-z])(mean|average|avg|median|mode|min|max|minimum|maximum|range|iqr|rms|p(?:5|10|20|25|50|75|80|90|95|97|98|99)|q[1-4]|\d{1,2}th)(?![a-z])"
+    r"|(平均|均值|中位|最大|最小|分位)",
+    re.I,
+)
+#: 说明「这是整体的一个部分」的词；几列要用同一个词
+_PART = re.compile(
+    r"(?<![a-z])(phase|layer|component|constituent|compartment|fraction|portion|part|segment)s?(?![a-z])"
+    r"|(组分|成分|部分|物相|相(?![对关似比位应])|层|段)",
+    re.I,
+)
+#: 可以相加的量；部分的名字里除了编号、单位和这些词，不能再有别的共同的词（`Layer 1 roughness` 加不起来）
+_ADDITIVE = re.compile(
+    r"^(?:mean|average|avg|平均|均值|thickness|mass|weight|volume|area|amount|content|length|height|count|counts|number|duration|time|厚度?|质量|重量|体积|面积|含量|长度|用量|数量|时长)$",
+    re.I,
+)
+
+
+def mixed_statistics(names: Sequence[str]) -> bool:
+    """几列是同一批数据的不同统计量（均值、中位数、P95）：加起来没有意义。各列都写着同一个统计量（`Mean A`、`Mean B`）不算。"""
+    said = {m[0].casefold() if (m := _STATISTIC.search(n.replace("_", " "))) else "" for n in names}
+    return len(said) > 1
+
+
+def several_statistics(names: Sequence[str]) -> bool:
+    """名字里至少写着两种不同的统计量（`Mean`、`Median`、`P95`）。`Q1`–`Q4` 也可能是四个季度，不算。"""
+    said = {m[0].casefold() for n in names if (m := _STATISTIC.search(n.replace("_", " ")))}
+    return len({w for w in said if not re.fullmatch(r"q[1-4]", w)}) > 1
+
+
+def additive_parts(names: Sequence[str], units: Sequence[str]) -> bool:
+    """几列的名字说明它们是同一个整体的几个部分（`Phase A / B / C`、`Layer_A_nm / Layer_B_nm`）。同单位、表里有 `Total_SD` 都不算证据。
+    `units` 是认得的单位写法。名字说不清 = False。"""
+    if len(names) < 2 or mixed_statistics(names):
+        return False
+    words = [
+        m[0].casefold().rstrip("s") if (m := _PART.search(n.replace("_", " "))) else None
+        for n in names
+    ]
+    if None in words or len(set(words)) != 1:
+        return False
+    split = [
+        [t for t in re.split(r"[\s_\-./()（）\[\]]+", _PART.sub(" ", n.replace("_", " "))) if t]
+        for n in names
+    ]
+    shared = set(split[0]).intersection(*split[1:])
+    if any(t not in units and t not in "%‰" and not _ADDITIVE.match(t) for t in shared):
+        return False
+    return all(set(t) - shared for t in split)
+
+
+_PHASOR = re.compile(
+    r"phasor|(?<![a-z])flim(?![a-z])|fluorescence[\s_-]*lifetime|相量|荧光寿命", re.I
+)
+
+
+def phasor(x: str | None, y: str, names: Sequence[str | None]) -> bool:
+    """荧光寿命的相量图：横轴就叫 `G`、纵轴就叫 `S`，**而且**列名、工作表名或文件名（`names`）写明了是相量 / 荧光寿命。
+    两个字母也可能是增长与存活评分，单凭它们不认。取值在 0–1 里由调用方核。"""
+    if x != "G" or y != "S":
+        return False
+    return any(n and _PHASOR.search(n.replace("_", " ")) for n in names)
 
 
 _TIME_AXIS = re.compile(

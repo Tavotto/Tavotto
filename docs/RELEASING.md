@@ -74,15 +74,24 @@ git tag -a v1.0.0 <那个 SHA> -m "v1.0.0" -m "rehearsal-run: <演练的 run id>
 Release 的 tag。完整经过见
 `docs/audit/2026-08-22-v1-release-process-audit.md` §5–6。
 
-### 打一份测试版安装包（ADR 0234）
+### 发一版测试版（ADR 0234）
 
 ```sh
 gh workflow run release.yml --ref main -f ref=<main 上的 SHA> -f channel=beta
 ```
 
-产出与正式版并存的 `Tavotto Beta`（macOS 两个架构、Windows），签名、公证与正式版相同，只放在这次 run 的 artifact 里：
-不建 Release、不过 Lab、不更新任何用户的更新清单。Windows 签名同样要在 `windows-signing` 环境点批准；有 open 的
-release:blocker 时同样要填 `ack_open_blockers`。测试版目前没有自动更新，新包要手动发给测试者。
+产出与正式版并存的 `Tavotto Beta`（macOS 两个架构、Windows），签名、公证与正式版相同，版本号是
+`X.Y.Z-beta.<运行序号>`，只放在这次 run 的 artifact 里：不建 Release、不过 Lab、不更新任何用户的更新清单。
+Windows 签名同样要在 `windows-signing` 环境点批准；有 open 的 release:blocker 时同样要填 `ack_open_blockers`。
+
+验过之后再发给测试者（**对外发布，每次先由维护者批准**）：
+
+```sh
+gh workflow run beta-publish.yml --ref main -f source_run_id=<上面那次 run 的 id>
+```
+
+它把同一份文件放到公开的预发布 `desktop-beta`，装着测试版的人随后会收到更新；正式版用户与「最新版本」不受影响。新测试者从
+<https://github.com/Tavotto/Tavotto/releases/tag/desktop-beta> 下载。发错了不能退回旧版本，修好后再发一版更新的。
 
 ### 直接发布演练产物（开关默认关）
 
