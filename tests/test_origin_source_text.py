@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+import numpy as np
 import pytest
 
 from tavotto.engine import (
@@ -247,26 +248,34 @@ def test_the_identity_line_is_drawn_once_above_rotated_layers(layers):
         axes.append(dict(axes[0], id=f"marginal{n}", rotation=-45))
         del axes[-1]["identity_line"]
         axes[-1].pop("series_order", None)
-    alpha = dict(gid="tv-identity-axes_0", prop="alpha", value=0.5)
+    gid = _draw(chart, source, edits)["facts"]["identity_line_gid"]
+    alpha = dict(gid=gid, prop="alpha", value=0.5)
     fragment = _draw(chart, source, [*edits, alpha])["fragment"].decode()
     assert fragment.count("stroke: #123456") == 1
-    assert fragment.count('id="tv-identity-axes_0"') == 1
+    assert fragment.count(f'id="{gid}"') == 1
     assert re.search(r"stroke: #123456; stroke-opacity: 0.5[;\"]", fragment)
     assert fragment.index("stroke: #123456") > fragment.index(f'id="axes_{layers}"')
 
-    hidden = dict(gid="tv-identity-axes_0", prop="visible", value=False)
+    lowered = dict(gid=gid, prop="zorder", value=0.5)
+    fragment = _draw(chart, source, [*edits, lowered])["fragment"].decode()
+    assert fragment.count("stroke: #123456") == 1
+    assert fragment.index("stroke: #123456") < fragment.index(f'id="axes_{layers}"')
+
+    hidden = dict(gid=gid, prop="visible", value=False)
     fragment = _draw(chart, source, [*edits, hidden])["fragment"].decode()
     assert "stroke: #123456" not in fragment
 
 
 def _label_boxes(fig, axis):
     fig.canvas.draw()
-    return [
-        tuple(label.get_window_extent().bounds)
-        for tick in axis.get_major_ticks()
-        for label in (tick.label1, tick.label2)
-        if label.get_visible() and label.get_text()
-    ]
+    return np.array(
+        [
+            label.get_window_extent().bounds
+            for tick in axis.get_major_ticks()
+            for label in (tick.label1, tick.label2)
+            if label.get_visible() and label.get_text()
+        ]
+    )
 
 
 @pytest.mark.parametrize("anchor", ["shift", "source"])
@@ -307,6 +316,5 @@ def test_applying_the_saved_offset_again_changes_nothing(anchor, case):
     apply(axis)
     fresh_fig, fresh = build(20)
     apply(fresh)
-    for got, want in zip(_label_boxes(fig, axis), _label_boxes(fresh_fig, fresh), strict=True):
-        assert got == pytest.approx(want)
+    assert _label_boxes(fig, axis) == pytest.approx(_label_boxes(fresh_fig, fresh))
     assert axis.labelpad == pytest.approx(fresh.labelpad)

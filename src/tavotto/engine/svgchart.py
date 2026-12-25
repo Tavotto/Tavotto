@@ -90,15 +90,19 @@ def _tick_clearances(model, configs, axes, label_tables, row_tables):
 def _draw_above(ax, line):
     """把另一层的线挪到 ``ax`` 的数据上方画，只画这一次；线本身的归属和编辑都不变。
 
-    画两遍会让半透明的线叠深。``ax`` 或承接它的图元被隐藏时，仍由线原来的位置画。
+    画两遍会让半透明的线叠深。``ax`` 或承接它的图元被隐藏、或用户把线的层次调低时，
+    仍由线原来的位置画。要在应用编辑之前调用。
     """
     from matplotlib.artist import Artist
 
-    draw = line.draw
+    draw, order = line.draw, line.get_zorder()
+
+    def lifted():
+        return ax.get_visible() and above.get_visible() and line.get_zorder() >= order
 
     class Above(Artist):
         def draw(self, renderer):
-            if ax.get_visible():
+            if lifted():
                 draw(renderer)
 
     above = Above()
@@ -106,7 +110,7 @@ def _draw_above(ax, line):
     ax.add_artist(above)
 
     def at_home(renderer):
-        if not (ax.get_visible() and above.get_visible()):
+        if not lifted():
             draw(renderer)
 
     line.draw = at_home
