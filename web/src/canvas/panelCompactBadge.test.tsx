@@ -53,6 +53,8 @@ let host: HTMLDivElement
 let root: Root
 let naturalWidth = 184
 let panelPx = 300
+/** 所在标签页 display:none：浏览器此时 `offsetParent` 为 null、宽度为 0 */
+let tabHidden = false
 let reads = { scrollWidth: 0, offsetParent: 0, clientWidth: 0 }
 let roCallbacks: Array<() => void> = []
 const OriginalResizeObserver = globalThis.ResizeObserver
@@ -74,9 +76,7 @@ const installLayoutSpies = () => {
     get() {
       if ((this as HTMLElement).hasAttribute('data-state')) {
         reads.offsetParent++
-        const parent = (this as HTMLElement).parentElement
-        if (!parent) return null
-        return parent
+        return tabHidden ? null : (this as HTMLElement).parentElement
       }
       return null
     },
@@ -102,6 +102,7 @@ const chip = () => host.querySelector<HTMLElement>('[data-panel-badge]')
 beforeEach(() => {
   naturalWidth = 184
   panelPx = 300
+  tabHidden = false
   roCallbacks = []
   globalThis.ResizeObserver = class MockResizeObserver {
     private cb: () => void
@@ -242,7 +243,8 @@ describe('useCompactBadge 布局读取与收放行为', () => {
 
   it('宿主容器尺寸通过 ResizeObserver 独立变化（如隐藏标签页切回可见）时重新测量', () => {
     useSelectionStore.getState().set(['p1'])
-    // 模拟初始处于 display: none 隐藏标签页：量不到宽度
+    // 角标在 display: none 的隐藏标签页里挂上：没有 offsetParent、量不到宽度，但观察者必须已经装上
+    tabHidden = true
     panelPx = 0
     naturalWidth = 0
     const base = png()
@@ -250,7 +252,10 @@ describe('useCompactBadge 布局读取与收放行为', () => {
     act(() => root.render(<PanelView obj={base} />))
     expect(chip()?.hasAttribute('data-badge-compact')).toBe(false)
 
+    expect(roCallbacks.length).toBeGreaterThan(0)
+
     // 切回可见后宿主有了真实宽度，但 obj.w 与 zoom 均未变
+    tabHidden = false
     panelPx = 80
     naturalWidth = 184
     act(() => {

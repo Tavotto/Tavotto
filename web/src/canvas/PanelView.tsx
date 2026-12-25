@@ -1548,10 +1548,12 @@ function useCompactBadge(
 
   useEffect(() => {
     if (!active || typeof ResizeObserver === 'undefined') return
-    const host = wrapRef.current?.offsetParent
-    if (!(host instanceof Element)) return
+    // 取 parentElement（就是角标的定位宿主）而不是 offsetParent：隐藏标签页（display:none）里后者为 null，
+    // 角标在那时挂上就装不上观察者，切回可见后没人叫它重测
+    const host = wrapRef.current?.parentElement
+    if (!host) return
     const ro = new ResizeObserver(() => {
-      const w = (host as HTMLElement).clientWidth
+      const w = host.clientWidth
       if (w !== lastHostW.current) setHostResizeTick((n) => n + 1)
     })
     ro.observe(host)
