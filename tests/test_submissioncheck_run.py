@@ -1024,3 +1024,65 @@ def test_panel_label_row_only_speaks_up_on_a_mismatch(label, mismatch):
     )
     # 写法与编号内容只在开源侧用，不发给组件
     assert "label" not in solver.seen["payload"]["canvases"][0]["texts"][-1]
+
+
+@pytest.mark.parametrize(
+    ("bold", "state", "want"),
+    [
+        (True, "pass", ("pass", [("pass", False)])),
+        (False, "pass", ("confirm", [("confirm", True)])),
+        (False, "choose", ("choose", [("choose", True)])),
+    ],
+)
+def test_a_font_row_that_also_sets_the_label_style_still_reports_a_mismatch(bold, state, want):
+    """同一句原文既管字体又管编号写法：字体判过了，编号不一致照样要说，且不再写「符合」；要选的按钮不丢。"""
+    row = {
+        "ref": "r1",
+        "check": "font_family",
+        "label_keys": ["bold"],
+    }
+    canvas = _canvas()
+    canvas.profile = {"panel_label_bold": True}
+    canvas.canvas_texts = [{"panel_label": True, "label": "(A)", "bold": bold}]
+    final = {"state": state, "per_canvas": [{"canvas": "c1", "state": state}]}
+    out = sc._with_label_mismatch(final, row, {"c1": canvas})
+    assert (
+        out["state"],
+        [(p["state"], p.get("mismatch", False)) for p in out["per_canvas"]],
+    ) == want
+
+
+def test_run_reports_the_label_mismatch_of_a_font_size_requirement():
+    from tavotto.engine import profiles
+    from test_submissioncheck import _bundle, _fact
+
+    quote = "Use 12 pt bold uppercase letters (A, B, C) to label figure panels."
+    fact = _fact("s", "font_size", "gte", 12, "pt", quote=quote)
+
+    def make(payload):
+        return {
+            "ops": [],
+            "requirements": [
+                {
+                    "ref": r["ref"],
+                    "state": "confirm",
+                    "per_canvas": [{"canvas": "c1", "state": "confirm", "ops": []}],
+                }
+                for r in payload["requirements"]
+            ],
+        }
+
+    canvas = _canvas()
+    canvas.canvas_texts = [
+        {"size_pt": 12, "family": None, "panel_label": True, "label": "(a)", "bold": False}
+    ]
+    out = sc.run(
+        [canvas],
+        journal_id="only-in-v2",
+        profile=profiles.load("journal-base-v1", journal={"panel_label_case": "upper"}),
+        bundle=_bundle(fact),
+        solver=_solver_with(make),
+    )
+    [row] = out["requirements"]
+    assert row["check"] == "font_size_min"
+    assert row["per_canvas"] == [{"canvas": "L1", "state": "confirm", "mismatch": True}]
