@@ -881,7 +881,27 @@ def test_archived_mixed_caption_offers_only_missing_whole_label_emphasis(project
     saved = read_origin_copy(reply.json)
     assert native.encode() in saved
     file, panel = import_origin_page(client, "copy.opju", saved)
-    assert _render(client, panel["chart"], panel["overrides"], file=file)["svg"] == hot["svg"]
+    # A new import also draws the italic word that the old preview left upright.
+    (note,) = panel["chart"]["model"]["texts"]
+    assert note["runs"]["lines"][0][0] == {"text": "First", "style": "italic"}
+    weight = [
+        p["value"]
+        for p in panel["overrides"]
+        if p["gid"] == "fig.texts_0" and p["prop"] == "weight"
+    ]
+    assert weight == ["bold"]
+
+
+def test_emphasis_shared_by_every_run_follows_an_edit_of_the_note(project):
+    client, _ = project
+    raw = _iris_with_note(r"\b(\i(First) (part))" + "\r\n" + r"\b(Second)")
+    file, panel = import_origin_page(client, "note.opju", raw)
+    (note,) = panel["chart"]["model"]["texts"]
+    assert not any("weight" in run for line in note["runs"]["lines"] for run in line)
+    edits = [e for e in panel["overrides"] if (e["gid"], e["prop"]) != ("fig.texts_0", "weight")]
+    edits.append(dict(gid="fig.texts_0", prop="weight", value="normal"))
+    before = _render(client, panel["chart"], panel["overrides"], file=file)["svg"]
+    assert _render(client, panel["chart"], edits, file=file)["svg"] != before
 
 
 def test_native_note_scripts_survive_an_archived_colour_edit_and_a_rename(project, monkeypatch):
