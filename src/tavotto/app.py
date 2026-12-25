@@ -1598,6 +1598,9 @@ class _OriginPagePlan:
     worksheet_changed: bool
     refresh_preview: Callable[[ProjectPages], tuple[bytes, str]]
     verify: Callable[[bytes], Response | None]
+    #: ``reopen(candidate)`` -> (worksheet, manifest, SVG) as a fresh import reads them.
+    reopen: Callable[[bytes], tuple[dict, dict, str]]
+    dataset: dict
 
 
 def _plan_origin_page(body, project):
@@ -2737,7 +2740,7 @@ def _plan_origin_page(body, project):
             ),
         )
 
-    def verify(candidate):
+    def replayed(candidate):
         candidate_fields = {} if omitted else None
         cold_layout = {}
         _, cold, _, _, svg, replay = _origin_render(
@@ -2750,34 +2753,8 @@ def _plan_origin_page(body, project):
             **originreplay.annotation_options(embedded.model),
             **tick_reading,
         )
-        if (
-            originibox.archived_positions(cold["model"], hot.chart["model"])["dataset"]
-            != new_dataset
-        ):
-            raise ValueError("Source data differs after replay")
-        if opens_today and tick_reading["saved_split_ticks"] is not None:
-            # The older reading tolerates tick settings that today's refuses. A
-            # copy must not be harder to open than the project it was made from.
-            _origin_render(
-                candidate, engine, page, **originreplay.annotation_options(embedded.model)
-            )
-        # A shifted break or a recoloured bin need not affect a single pixel
-        # until a later worksheet edit brings a sample into that interval.
-        if any(
-            p["prop"] in ("vmin", "vmax")
-            or fields.get((p["gid"], p["prop"]), (None, None, None))[2] == "scale_ticks"
-            for p in hot.overrides
-        ) and hot.facts.get("image_palettes") != replay["facts"].get("image_palettes"):
-            raise ValueError("Colour intervals differ after replay")
-        if depth_cells and cold["model"].get("column_metadata", {}) != new_metadata:
-            raise ValueError("Worksheet depth headers differ after replay")
-        if omitted:
-            if kept != dormant_records(
-                cold_layout.get("record_source", candidate), candidate_fields
-            ):
-                raise ValueError("Dormant native title changed after replay")
-            # Compare the complete inspector in the panel's original schema.
-            # The pixel gate below still uses the ordinary new import, including the titles.
+        dataset = originibox.archived_positions(cold["model"], hot.chart["model"])["dataset"]
+        first = replay
         # A hidden axis title still has a measurable anchor in the inspector.
         # Compare it in the archived schema while checking pixels against the
         # current import above, including the native layer visibility switches.
@@ -2808,6 +2785,41 @@ def _plan_origin_page(body, project):
                 native_plot_order=not archived_plot_order,
                 **tick_reading,
             )
+
+        return dataset, cold, cold_layout, candidate_fields, svg, (first, replay)
+
+    def reopen(candidate):
+        dataset, _, _, _, svg, (_, replay) = replayed(candidate)
+        return dataset, replay["manifest"], svg
+
+    def verify(candidate):
+        dataset, cold, cold_layout, candidate_fields, svg, both = replayed(candidate)
+        first, replay = both
+        if dataset != new_dataset:
+            raise ValueError("Source data differs after replay")
+        if opens_today and tick_reading["saved_split_ticks"] is not None:
+            # The older reading tolerates tick settings that today's refuses. A
+            # copy must not be harder to open than the project it was made from.
+            _origin_render(
+                candidate, engine, page, **originreplay.annotation_options(embedded.model)
+            )
+        # A shifted break or a recoloured bin need not affect a single pixel
+        # until a later worksheet edit brings a sample into that interval.
+        if any(
+            p["prop"] in ("vmin", "vmax")
+            or fields.get((p["gid"], p["prop"]), (None, None, None))[2] == "scale_ticks"
+            for p in hot.overrides
+        ) and hot.facts.get("image_palettes") != first["facts"].get("image_palettes"):
+            raise ValueError("Colour intervals differ after replay")
+        if depth_cells and cold["model"].get("column_metadata", {}) != new_metadata:
+            raise ValueError("Worksheet depth headers differ after replay")
+        if omitted:
+            if kept != dormant_records(
+                cold_layout.get("record_source", candidate), candidate_fields
+            ):
+                raise ValueError("Dormant native title changed after replay")
+            # Compare the complete inspector in the panel's original schema.
+            # The pixel gate below still uses the ordinary new import, including the titles.
 
         def editable_objects(manifest):
             return [
@@ -3107,6 +3119,8 @@ def _plan_origin_page(body, project):
         worksheet_changed=new_dataset != embedded.model["dataset"] or bool(depth_cells),
         refresh_preview=refresh_preview,
         verify=verify,
+        reopen=reopen,
+        dataset=new_dataset,
     )
 
 
@@ -3130,6 +3144,217 @@ def api_origin_page_preview(digest):
     response = Response(raw[start:end], mimetype="image/png")
     response.headers["Cache-Control"] = "private, no-store"
     return response
+
+
+def _origin_pixels_match(shown: str, saved: str) -> bool:
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="origin-verify-", dir=CACHE_DIR) as temp:
+        return pdfbackend.compare_svg_preview_pixels(shown, saved, REPLAY_PIXEL_WIDTH, Path(temp))
+
+
+def _assert_origin_of_panel(project, body, embedded) -> None:
+    """A panel must never be saved into a project its worksheet did not come from."""
+    from .engine import originchart, originlayers, originsoftsave, originworksheet
+
+    ref = body["origin_source"]
+    view = originlayers.LayerView(ref.get("page"), ref["layer"]) if "layer" in ref else None
+    try:
+        _, chart, _, _ = originchart.import_view(
+            project.raw,
+            project.select(ref.get("page")),
+            body["chart"]["model"]["engine"],
+            view=view,
+        )
+    except (ValueError, OverflowError):
+        return  # A page today's reader cannot open offers nothing to compare.
+    imported = originworksheet.native_dataset(chart["model"]["dataset"], embedded.model["dataset"])
+    if originsoftsave.foreign(chart["model"]["dataset"], imported):
+        raise ValueError("Source data differs from the imported Origin page")
+
+
+def _refresh_origin_previews(project, candidate, plans):
+    """Redraw the thumbnails of every page the edited bytes changed."""
+    from .engine import originchart, originwrite
+
+    original = project.raw
+    previews = dict.fromkeys((p.name for p in plans), "unchanged")
+    sibling_previews = {}
+    if candidate == original:
+        return candidate, previews, sibling_previews
+    prepared = current = originchart.ProjectPages(candidate)
+    owners = {}
+    for plan in plans:
+        if plan.whole or plan.name not in owners:
+            owners[plan.name] = plan
+    changed = {p.name for p in plans if p.edits.records or p.edits.slots}
+    data_owner = next((p for p in plans if p.worksheet_changed), None)
+    if data_owner:
+        engine = data_owner.hot.chart["model"]["engine"]
+        for name, omissions in originchart.changed_sibling_pages(
+            project, prepared, data_owner.name, engine
+        ):
+            if name in owners:
+                changed.add(name)
+            else:
+                current = current.for_bytes(candidate)
+                candidate, sibling_previews[name] = originwrite.refresh_page_preview(
+                    current,
+                    name,
+                    omissions,
+                    functools.partial(_origin_page_thumbnail, prepared, engine, name),
+                    render_local=functools.partial(
+                        _origin_sibling_cell_thumbnail, project, prepared, engine, name
+                    ),
+                )
+    for name, plan in owners.items():
+        if name in changed:
+            current = current.for_bytes(candidate)
+            candidate, previews[name] = plan.refresh_preview(current)
+    return candidate, previews, sibling_previews
+
+
+def _save_origin_with_notes(pages, original):
+    """Write every change that has a native form and report every other one.
+
+    Each page keeps the largest set of its changes that plans, merges with the
+    pages before it and reopens. A page that cannot be planned at all is left as
+    it is in the original. The report compares the previewed panels with a fresh
+    import of the final bytes, so it does not depend on knowing what was dropped.
+    """
+    from . import chartbundle
+    from .engine import chartprofile, originchart, originreplay, originsoftsave, originwrite
+    from .rendercore.renderhost import RenderChildError
+
+    failures = (ValueError, OverflowError, OSError, RuntimeError, RenderChildError)
+    # An unforeseen state while probing a reduced page must not refuse the save.
+    probing = (*failures, KeyError, IndexError, TypeError)
+
+    def snapshot(body):
+        source = {"chart_source": body["chart_source"]} if "chart_source" in body else {}
+        return _render_chart_snapshot(
+            body["id"],
+            body.get("chart"),
+            render_profile=body.get("render_profile", chartprofile.NATIVE_PROFILE),
+            overrides=body.get("patches", []),
+            **source,
+        )
+
+    project = originchart.ProjectPages(original)
+    # The displayed panels must be exactly what the user saw; a bad request still fails.
+    displayed = []
+    for body in pages:
+        hot = snapshot(body)
+        if hot.render_revision != body.get("chart_revision"):
+            raise ValueError("The displayed chart revision has changed")
+        embedded = chartbundle.extract_chart(hot.input_svg)
+        if embedded is None:
+            raise ValueError("Missing original worksheet binding")
+        _assert_origin_of_panel(project, body, embedded)
+        displayed.append((body, hot, embedded))
+
+    combined = originwrite.ProjectEdits()
+    plans, outcomes = [], []
+    for body, hot, embedded in displayed:
+        name = body["origin_source"].get("page")
+        hints = []
+
+        def attempt(dropped, body=body, hot=hot, embedded=embedded, hints=hints):
+            try:
+                reduced = originsoftsave.without(body, embedded, dropped)
+                if dropped:
+                    reduced = {**reduced, "chart_revision": snapshot(reduced).render_revision}
+                plan = _plan_origin_page(reduced, project)
+                if not isinstance(plan, _OriginPagePlan):
+                    return None, "preview_required"
+                trial = originwrite.ProjectEdits(dict(combined.records), dict(combined.slots))
+                trial.include(plan.edits)
+                candidate = trial.apply(original)
+                if len(candidate) > engine_assetimport.MAX_BYTES:
+                    return None, "too_large"
+                if plan.reopen(candidate)[0] != plan.dataset:
+                    return None, "data_differs"
+            except originwrite.SharedRecordConflict:
+                return None, "shared_conflict"
+            except originwrite.LayerScopeError:
+                return None, "layer_scope"
+            except probing as exc:
+                LOG.info("Origin copy attempt refused: %s", type(exc).__name__, exc_info=True)
+                hints.extend(("style", gid, prop) for gid, prop in getattr(exc, "items", ()))
+                return None, "unsupported"
+            return (plan, trial), None
+
+        items = originsoftsave.changes(body, embedded)
+        result, _ = attempt([])
+        dropped, reasons = [], {}
+        if result is None and items:
+            isolation = originsoftsave.Isolation(items, attempt)
+            result, dropped = isolation.run(hints)
+            reasons = isolation.reasons
+        elif result is None:
+            dropped = items
+        if result is None:
+            reasons = {item: reasons.get(item, "page") for item in dropped}
+            plan = None
+        else:
+            plan, combined = result
+            plans.append(plan)
+        outcomes.append((name, body, hot, embedded, plan, dropped, reasons))
+
+    candidate = combined.apply(original)
+    previews, sibling_previews = dict.fromkeys((p.name for p in plans), "unchanged"), {}
+    if candidate != original:
+        try:
+            candidate, previews, sibling_previews = _refresh_origin_previews(
+                project, candidate, plans
+            )
+            if len(candidate) > engine_assetimport.MAX_BYTES:
+                raise ValueError("Edited project exceeds the Origin import size limit")
+        except probing:
+            # A thumbnail is a convenience; the edited records are the file.
+            LOG.warning("Origin copy keeps its stored thumbnails", exc_info=True)
+            candidate = combined.apply(original)
+            previews = dict.fromkeys((p.name for p in plans), "retained")
+    for body, *_ in displayed:
+        previews.setdefault(body["origin_source"].get("page"), "unchanged")
+
+    not_saved = []
+    for name, body, hot, embedded, plan, dropped, reasons in outcomes:
+        differences = []
+        try:
+            if plan is not None:
+                dataset, manifest, svg = plan.reopen(candidate)
+            else:
+                ref = body["origin_source"]
+                view = ref.get("page")
+                if "layer" in ref:
+                    from .engine import originlayers
+
+                    view = originlayers.LayerView(view, ref["layer"])
+                _, state, _, _, svg, replay = _origin_render(
+                    candidate,
+                    hot.chart["model"]["engine"],
+                    view,
+                    **originreplay.annotation_options(embedded.model),
+                )
+                dataset, manifest = state["model"]["dataset"], replay["manifest"]
+            from .engine import originworksheet
+
+            wanted = originworksheet.native_dataset(dataset, hot.chart["model"]["dataset"])
+            differences = originsoftsave.data_differences(
+                wanted, dataset
+            ) + originsoftsave.object_differences(hot.manifest, manifest)
+            if not differences and not _origin_pixels_match(hot.svg, svg):
+                differences = [originsoftsave.appearance()]
+        except probing:
+            # The page itself cannot be reread: every change of it is unsaved.
+            LOG.warning("Origin copy page cannot be compared", exc_info=True)
+            dropped = originsoftsave.changes(body, embedded)
+        not_saved += originsoftsave.report(
+            name, dropped, differences, patches=body.get("patches", []), reasons=reasons
+        )
+    for _, hot, _ in displayed:
+        _assert_chart_source(hot.path, hot.source_sha256)
+    return candidate, plans, previews, sibling_previews, not_saved
 
 
 @app.post("/api/assets/origin-copy")
@@ -3174,6 +3399,7 @@ def api_origin_copy():
                 )
 
     name = None
+    not_saved = None
 
     def page_error(response):
         # Suggestions from one panel must never be applied to another panel by the UI.
@@ -3204,38 +3430,7 @@ def api_origin_copy():
             plans.append(plan)
         name = None
         candidate = combined.apply(original)
-        previews = dict.fromkeys((p.name for p in plans), "unchanged")
-        sibling_previews = {}
-        if candidate != original:
-            prepared = current = originchart.ProjectPages(candidate)
-            owners = {}
-            for plan in plans:
-                if plan.whole or plan.name not in owners:
-                    owners[plan.name] = plan
-            changed = {p.name for p in plans if p.edits.records or p.edits.slots}
-            data_owner = next((p for p in plans if p.worksheet_changed), None)
-            if data_owner:
-                engine = data_owner.hot.chart["model"]["engine"]
-                for name, omissions in originchart.changed_sibling_pages(
-                    project, prepared, data_owner.name, engine
-                ):
-                    if name in owners:
-                        changed.add(name)
-                    else:
-                        current = current.for_bytes(candidate)
-                        candidate, sibling_previews[name] = originwrite.refresh_page_preview(
-                            current,
-                            name,
-                            omissions,
-                            functools.partial(_origin_page_thumbnail, prepared, engine, name),
-                            render_local=functools.partial(
-                                _origin_sibling_cell_thumbnail, project, prepared, engine, name
-                            ),
-                        )
-            for name, plan in owners.items():
-                if name in changed:
-                    current = current.for_bytes(candidate)
-                    candidate, previews[name] = plan.refresh_preview(current)
+        candidate, previews, sibling_previews = _refresh_origin_previews(project, candidate, plans)
         name = None
         if len(candidate) > engine_assetimport.MAX_BYTES:
             raise ValueError("Edited project exceeds the Origin import size limit")
@@ -3247,16 +3442,27 @@ def api_origin_copy():
         for plan in plans:
             name = plan.name
             _assert_chart_source(plan.hot.path, plan.hot.source_sha256)
-    except originwrite.SharedRecordConflict:
-        return page_error(_import_error("origin_copy_shared_conflict", 409))
-    except originwrite.LayerScopeError:
-        return page_error(_import_error("origin_copy_layer_scope", 409))
-    except originwrite.AxisReverseError as exc:
-        return page_error(_import_error("origin_copy_axis_reverse", 409, {"axis": exc.axis}))
     except (ValueError, OverflowError, OSError, RuntimeError, RenderChildError) as exc:
-        return page_error(_import_error("origin_copy_unavailable", 409, _origin_refusal(exc)))
-    preview_status = previews[plans[0].name]
-    sibling_previews.update({k: v for k, v in previews.items() if k != plans[0].name})
+        if isinstance(exc, originwrite.SharedRecordConflict):
+            refusal = _import_error("origin_copy_shared_conflict", 409)
+        elif isinstance(exc, originwrite.LayerScopeError):
+            refusal = _import_error("origin_copy_layer_scope", 409)
+        elif isinstance(exc, originwrite.AxisReverseError):
+            refusal = _import_error("origin_copy_axis_reverse", 409, {"axis": exc.axis})
+        else:
+            refusal = _import_error("origin_copy_unavailable", 409, _origin_refusal(exc))
+        # Not everything could be written. Save what can be, and say what cannot.
+        try:
+            soft = _save_origin_with_notes(
+                pages, _read_origin_archive(_origin_archive(digest), digest)
+            )
+        except (ValueError, OverflowError, OSError, RuntimeError, RenderChildError):
+            LOG.warning("Origin copy could not be saved with notes", exc_info=True)
+            return page_error(refusal)
+        candidate, plans, previews, sibling_previews, not_saved = soft
+    first = pages[0]["origin_source"].get("page") if not_saved is not None else plans[0].name
+    preview_status = previews[first]
+    sibling_previews.update({k: v for k, v in previews.items() if k != first})
     widened = list(dict.fromkeys(column for plan in plans for column in plan.widened))
     # The export directory is the user's configured destination. Never overwrite an existing project.
     out = project_export_dir()
@@ -3281,6 +3487,7 @@ def api_origin_copy():
                         "sibling_previews": sibling_previews,
                         "widened_columns": widened,
                         **({"pages": list(previews)} if batch else {}),
+                        **({"not_saved": not_saved} if not_saved else {}),
                     }
                 ), 201
             except FileExistsError:

@@ -1173,6 +1173,7 @@ def cartesian_pen_preview(scales, axes, facts, requested, fields, scaffold):
 
 
 def _edit_fields(requested, canonical, fields, scaffold, grid_frames, grid_scale):
+    unavailable = []
     for (gid, prop), value in requested.items():
         if (gid, prop) in canonical and canonical[gid, prop] == value:
             continue
@@ -1201,7 +1202,8 @@ def _edit_fields(requested, canonical, fields, scaffold, grid_frames, grid_scale
             if mode_field and mode_field[2] == "radial_tick_mode":
                 continue  # Automatic positions do not use a manual interval.
         if field is None:
-            raise OriginFormatError(f"Native save is not available for {gid}.{prop}")
+            unavailable.append((gid, prop))
+            continue
         if field[2] == "paired_tick":
             span, (far, offset, encoding), _ = field
             for target in (span, far):
@@ -1212,6 +1214,11 @@ def _edit_fields(requested, canonical, fields, scaffold, grid_frames, grid_scale
                 yield gid, prop, value, (target, logarithmic, encoding)
         else:
             yield gid, prop, value, field
+    if unavailable:
+        gid, prop = unavailable[0]
+        error = OriginFormatError(f"Native save is not available for {gid}.{prop}")
+        error.items = tuple(unavailable)
+        raise error
 
 
 @dataclasses.dataclass

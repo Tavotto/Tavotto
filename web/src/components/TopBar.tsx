@@ -37,6 +37,7 @@ import { ApiError, backendErrorMsg, engineRender, originCopyPageError, originAxe
 import { msg } from '@/i18n'
 import { useSelectionStore } from '@/store/selectionStore'
 import { showOriginPageReference } from '@/store/originPageReference'
+import { originNotSavedMessage } from '@/lib/originNotSaved'
 import { exactPanelRender, useExactPanelRender, useRenderStore } from '@/store/renderStore'
 import type { PanelObject } from '@/types/document'
 import { bindingForProject } from '@/lib/projectFile'
@@ -242,11 +243,21 @@ function SaveOriginCopyItem() {
         if (subline && panel.originProject?.page) retained.unshift(panel.originProject.page)
         subline = msg('topbar.originSiblingPreviewsRetained', { pages: retained.join(', ') }, 'workspace')
       }
+      const notSaved = result.not_saved?.length ? result.not_saved : undefined
+      if (notSaved) {
+        const panels = [panel, ...(all ? siblings : [])]
+        subline = originNotSavedMessage(notSaved, page => {
+          const owner = panels.find(p => p.originProject?.page === page) ?? panel
+          return exactPanelRender(useRenderStore.getState(), owner)?.manifest ?? undefined
+        }, panels.length)
+      }
       const saved = result.widened_columns?.length
         ? msg('topbar.originCopySavedWithDouble', { file: result.file, columns: result.widened_columns.join(', ') }, 'workspace')
         : msg('topbar.originCopySaved', { file: result.file }, 'workspace')
       useUiStore.getState().setStatus(saved, 'done', {
         subline,
+        // 这几项要用户核对：不自己走
+        sticky: !!notSaved,
         action: { label: msg('topbar.openOriginCopy', undefined, 'workspace'), run: async () => {
           if (currentProjectId() !== pj || await revealExportedFile(result.export_dir, result.file)) return
           const link = document.createElement('a')

@@ -1,0 +1,246 @@
+"""Saving an Origin copy writes what it can and names everything it could not."""
+
+import random
+from pathlib import Path
+
+from support.origin_http import post_origin_binding, read_origin_copy, worksheet_tsv
+from tavotto import app as m
+from tavotto.engine import originsoftsave, originwrite
+from test_chart_native_api import _render, project as _native_project
+
+project = _native_project
+FIXTURES = Path(__file__).parent / "fixtures/origin"
+IRIS = (FIXTURES / "iris.opju").read_bytes()
+
+
+def _page(client, raw, name, **query):
+    response = client.post("/api/assets/import", query_string={"name": name, **query}, data=raw)
+    assert response.status_code in (200, 201), response.get_json()  # 200: already imported
+    asset = response.get_json()
+    chart = asset["imported_chart"]
+    return dict(
+        id=asset["id"],
+        chart=chart["chart"],
+        patches=chart["overrides"],
+        origin_source=chart["origin_source"],
+    )
+
+
+def _shown(client, page, patches=()):
+    body = {**page, "patches": [*page["patches"], *patches]}
+    hot = _render(client, body["chart"], body["patches"], file=body["id"])
+    return {**body, "chart_revision": hot["chart_revision"]}, hot
+
+
+def _patch(gid, prop, value):
+    return dict(gid=gid, prop=prop, value=value)
+
+
+def _values(manifest):
+    return {
+        (element["gid"], field["prop"]): field["value"]
+        for element in manifest["elements"]
+        for field in element["editable"]
+        if "value" in field
+    }
+
+
+def _reopen(client, raw, name="reopened.opju", **query):
+    cold = _page(client, raw, name, **query)
+    return cold, _render(client, cold["chart"], cold["patches"], file=cold["id"])
+
+
+def _missed(result):
+    return {(entry["gid"], entry["prop"]) for entry in result.get("not_saved", [])}
+
+
+def _save(client, body):
+    response = client.post("/api/assets/origin-copy", json=body)
+    assert response.status_code == 201, response.get_json()
+    return response.get_json()
+
+
+def _assert_nothing_silent(client, result, hot, patches, **query):
+    """Every value the reopened copy holds differently from the preview is listed."""
+    _, cold = _reopen(client, read_origin_copy(result), **query)
+    shown, saved = _values(hot["manifest"]), _values(cold["manifest"])
+    differing = {key for key in shown.keys() | saved.keys() if shown.get(key) != saved.get(key)}
+    listed = _missed(result)
+    whole = {gid for gid, prop in listed if prop == "object"}
+    assert {key for key in differing if key[0] not in whole} <= listed
+    for edit in patches:
+        key = edit["gid"], edit["prop"]
+        if saved.get(key, edit["value"]) != shown.get(key, edit["value"]):
+            assert key in listed
+
+
+def test_writable_save_does_not_enter_the_noted_path(project, monkeypatch):
+    client, _ = project
+    page = _page(client, IRIS, "iris.opju")
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("a writable copy took the noted path")
+
+    monkeypatch.setattr(m, "_save_origin_with_notes", forbidden)
+    body, _ = _shown(client, page, [_patch("axes_0.lines_1", "color", "#985691")])
+    assert "not_saved" not in _save(client, body)
+
+
+def test_unwritable_properties_on_several_objects_leave_the_rest_written(project):
+    client, _ = project
+    page = _page(client, IRIS, "iris.opju")
+    kept = [
+        _patch("axes_0.lines_1", "color", "#985691"),
+        _patch("axes_0", "xlim", [4, 9]),
+    ]
+    lost = [
+        _patch("fig.texts_0", "ha", "right"),
+        _patch("axes_0.legend.texts_0", "va", "bottom"),
+    ]
+    values = _values(_shown(client, page)[1]["manifest"])
+    lost = [edit for edit in lost if (edit["gid"], edit["prop"]) in values]
+    assert lost
+    body, hot = _shown(client, page, [*kept, *lost])
+    result = _save(client, body)
+    listed = _missed(result)
+    assert {(e["gid"], e["prop"]) for e in lost} <= listed
+    assert not {(e["gid"], e["prop"]) for e in kept} & listed
+    _, cold = _reopen(client, read_origin_copy(result))
+    saved = _values(cold["manifest"])
+    assert saved["axes_0.lines_1", "color"] == "#985691"
+    assert saved["axes_0", "xlim"] == [4, 9]
+    _assert_nothing_silent(client, result, hot, body["patches"])
+
+
+def test_nothing_writable_still_saves_the_original_bytes(project, monkeypatch):
+    client, _ = project
+    page = _page(client, IRIS, "iris.opju")
+
+    def refuse(*args, **kwargs):
+        raise originwrite.OriginFormatError("unwritable page")
+
+    monkeypatch.setattr(originwrite, "plan_records", refuse)
+    edits = [
+        _patch("axes_0.lines_1", "color", "#985691"),
+        _patch("fig.texts_0", "text", "r = .87"),
+    ]
+    body, _ = _shown(client, page, edits)
+    result = _save(client, body)
+    assert read_origin_copy(result) == IRIS
+    assert {(e["gid"], e["prop"]) for e in edits} <= _missed(result)
+
+
+def test_unwritable_worksheet_value_is_listed_first_and_never_half_written(project, monkeypatch):
+    client, _ = project
+    page = _page(client, IRIS, "iris.opju")
+    columns = page["chart"]["model"]["dataset"]["columns"]
+    name = next(iter(columns))
+    changed = {key: list(values) for key, values in columns.items()}
+    changed[name][0] = 5.45
+    bound = post_origin_binding(
+        client, page["id"], page["chart"], dataset_text=worksheet_tsv(changed, pad=True)
+    )
+    assert bound.status_code == 200, bound.get_json()
+    edited = {**page, "chart": {k: bound.get_json()[k] for k in ("model", "binding")}}
+
+    def refuse(*args, **kwargs):
+        if args[1] != args[2]:
+            raise originwrite.OriginFormatError("unwritable cell")
+        return plan(*args, **kwargs)
+
+    from tavotto.engine import originworksheet
+
+    plan = originworksheet.plan
+    monkeypatch.setattr(originworksheet, "plan", refuse)
+    body, _ = _shown(client, edited, [_patch("axes_0.lines_1", "color", "#985691")])
+    result = _save(client, body)
+    first = result["not_saved"][0]
+    assert first["kind"] == "data" and first["wanted"]["0"] == 5.45
+    assert first["actual"]["0"] == columns[first["gid"]][0]
+    cold, scene = _reopen(client, read_origin_copy(result))
+    assert cold["chart"]["model"]["dataset"] == page["chart"]["model"]["dataset"]
+    assert _values(scene["manifest"])["axes_0.lines_1", "color"] == "#985691"
+
+
+def test_one_bad_page_does_not_hold_back_the_other(project):
+    client, _ = project
+    raw = (FIXTURES / "originlab/HeatmapGroup_Preview.opju").read_bytes()
+    a = _page(client, raw, "Heat.opju", page="Graph4")
+    b = _page(client, raw, "Heat.opju", page="Graph2")
+    title = next(
+        element["gid"]
+        for element in _shown(client, b)[1]["manifest"]["elements"]
+        if any(f["prop"] == "ha" for f in element["editable"])
+    )
+    good, _ = _shown(client, a, [_patch("axes_0", "xlim", [-1, 4])])
+    bad, _ = _shown(client, b, [_patch(title, "ha", "right")])
+    result = _save(client, {"pages": [good, bad]})
+    assert {entry["page"] for entry in result["not_saved"]} == {"Graph2"}
+    assert (title, "ha") in _missed(result)
+
+
+def test_random_combinations_never_drop_a_change_silently(project):
+    client, _ = project
+    page = _page(client, IRIS, "iris.opju")
+    _, hot = _shown(client, page)
+    choices = []
+    for element in hot["manifest"]["elements"]:
+        for field in element["editable"]:
+            value, prop = field.get("value"), field["prop"]
+            if isinstance(value, bool):
+                new = not value
+            elif isinstance(value, str) and value.startswith("#"):
+                new = "#2a7f62"
+            elif isinstance(value, (int, float)):
+                new = round(value * 1.25 + 0.5, 2)
+            elif prop == "text" and value:
+                new = value + " B"
+            elif prop in ("ha", "va"):
+                new = "right" if prop == "ha" else "bottom"
+            else:
+                continue
+            choices.append(_patch(element["gid"], prop, new))
+    rng = random.Random(20261225)
+    checked = 0
+    while checked < 6:
+        edits = rng.sample(choices, 5)
+        body = {**page, "patches": [*page["patches"], *edits]}
+        rendered = client.post("/api/engine/render", json={**body, "inline_svg": True})
+        if rendered.status_code != 200:
+            continue
+        hot = rendered.get_json()
+        response = client.post(
+            "/api/assets/origin-copy", json={**body, "chart_revision": hot["chart_revision"]}
+        )
+        if response.status_code == 409 and response.get_json()["params"].get("patches"):
+            continue  # The ordinary "update the preview first" reply.
+        assert response.status_code == 201, response.get_json()
+        _assert_nothing_silent(client, response.get_json(), hot, edits)
+        checked += 1
+
+
+def test_isolation_keeps_everything_that_can_be_written():
+    items = list("abcdefgh")
+    bad = {"c", "g"}
+    probes = []
+
+    def attempt(dropped):
+        kept = [item for item in items if item not in dropped]
+        probes.append(kept)
+        return (None, "unsupported") if bad & set(kept) else (kept, None)
+
+    isolation = originsoftsave.Isolation(items, attempt)
+    result, dropped = isolation.run()
+    assert set(dropped) == bad and set(result) == set(items) - bad
+    assert isolation.reasons == dict.fromkeys(bad, "unsupported")
+    probes.clear()
+    _, dropped = originsoftsave.Isolation(items, attempt).run(hinted=["c", "g"])
+    assert set(dropped) == bad and len(probes) == 4
+
+
+def test_isolation_budget_lists_what_it_did_not_try():
+    def attempt(dropped):
+        return (None, "unsupported") if len(dropped) < 8 else ("base", None)
+
+    result, dropped = originsoftsave.Isolation(list("abcdefgh"), attempt, limit=3).run()
+    assert result == "base" and dropped == list("abcdefgh")

@@ -1,4 +1,5 @@
 import { PRODUCT_NAME } from './brand'
+import type { OriginNotSaved } from '@/lib/originNotSaved'
 import { unknownMathSymbol } from './mathError'
 import { effectiveOverride } from './effectiveOverride'
 import type { ChartSourceReceipt } from './chartSourceReceipts'
@@ -4076,6 +4077,8 @@ type OriginCopyReceipt = {
   sibling_previews?: Record<string, OriginPreviewStatus>
   widened_columns?: string[]
   pages?: string[]
+  /** 没有照预览写进副本的项（数据在前）；全部写成时没有这个字段 */
+  not_saved?: OriginNotSaved[]
 }
 
 function originPageEdits(panel: PanelObject, revision: string) {

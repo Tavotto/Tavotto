@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest'
+import { formatMessage, setLocale } from '@/i18n'
+import type { Manifest } from '@/lib/api'
+import { originNotSavedMessage, type OriginNotSaved } from './originNotSaved'
+
+const manifest = {
+  elements: [
+    { gid: 'axes_0.lines_0', label: '曲线 “setosa”', role: 'line' },
+    { gid: 'fig.texts_0', label: '文字 “n = 150”', role: 'text' },
+  ],
+} as unknown as Manifest
+const entry = (over: Partial<OriginNotSaved>): OriginNotSaved => ({
+  page: null, gid: 'axes_0.lines_0', prop: 'color', kind: 'style',
+  wanted: null, actual: null, reason: 'unsupported', ...over,
+})
+const say = (entries: OriginNotSaved[], pages = 1) =>
+  formatMessage(originNotSavedMessage(entries, () => manifest, pages))
+
+describe('originNotSavedMessage', () => {
+  it('names objects and properties the way the interface does, never by gid', () => {
+    setLocale('zh-CN')
+    const text = say([entry({}), entry({ gid: 'fig.texts_0', prop: 'ha' }), entry({ gid: 'axes_9.gone', prop: 'visible' })])
+    expect(text).toContain('曲线 “setosa”的')
+    expect(text).toContain('页面外观')
+    expect(text).not.toMatch(/axes_|fig\./)
+  })
+
+  it('puts data first, merges row ranges of a column, and counts what it does not name', () => {
+    setLocale('zh-CN')
+    const data = ['Book2_D', 'Book2_D[0:8]'].map(gid => entry({ gid, prop: 'cells', kind: 'data' }))
+    const styles = ['a', 'b', 'c', 'd'].map(gid => entry({ gid: 'axes_0.lines_0', prop: gid }))
+    const text = say([...data, ...styles])
+    expect(text.startsWith('数据列 Book2_D 的修改未能写入工程文件')).toBe(true)
+    expect(text.match(/Book2_D/g)).toHaveLength(1)
+    expect(text).toContain('等 4 项')
+  })
+
+  it('does not list every object that merely moved along with a named change', () => {
+    setLocale('zh-CN')
+    const text = say([entry({ prop: 'color' }), entry({ gid: 'fig.texts_0', prop: 'geometry', reason: 'mismatch' })])
+    expect(text).not.toContain('r = 0.87')
+    expect(say([entry({ gid: 'fig.texts_0', prop: 'geometry' })])).toContain('n = 150')
+  })
+
+  it('says which page when several were saved', () => {
+    setLocale('en-US')
+    expect(say([entry({ page: 'Graph2' })], 2)).toContain('on Graph2')
+  })
+})
