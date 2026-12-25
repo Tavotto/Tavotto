@@ -634,6 +634,7 @@
     },
     "blocks": {
       "lead_other": "這個工作表裡有 {{count}} 塊資料可以繪圖，請選擇一塊。",
+      "leadFile_other": "這個檔案裡有 {{count}} 塊資料可以繪圖，請選擇一塊。",
       "row": "資料塊"
     },
     "reading": {

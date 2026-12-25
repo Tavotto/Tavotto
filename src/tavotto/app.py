@@ -28751,9 +28751,13 @@ def api_ai_data_files():
                 tables_read += 1
                 table_bytes += size
                 try:
-                    row["table"] = engine_ai_data_figure.read_text_table(
-                        abs_of(rel), keep_rows=False
-                    ).to_dict()
+                    info = engine_ai_data_figure.read_text_table(abs_of(rel), keep_rows=False)
+                    row["table"] = info.to_dict()
+                    # 整份读不成是因为放着几块数据：说有几块（与工作表同一口径，点开后挑一块）
+                    if info.summary is None and (
+                        n := len(engine_ai_data_overview.text_blocks(abs_of(rel), info))
+                    ):
+                        row["table"]["blocks"] = n
                 except Exception:  # noqa: BLE001 —— 单个文件的任何意外只是这一个读不了，不拖垮列表
                     row["table"] = {"status": "unreadable", "code": "data_unreadable"}
                 if (
@@ -30187,7 +30191,7 @@ def serve_document(path: Path, *, autosave: bool = False, source_storage: Path |
       `code` 的 400 才说得清是哪个文件、坏在哪里。解析结果丢弃——这里只要
       判据，交出去的仍然是磁盘上那一份字节。
     """
-    data = path.read_bytes()
+    data = engine_atomicio.read_bytes_during_replace(path)
     document = engine_documents.loads_document(data)
     if autosave:
         source_storage = _autosave_source_store(path, engine_atomicio.revision_of(data))

@@ -74,6 +74,16 @@ git tag -a v1.0.0 <那个 SHA> -m "v1.0.0" -m "rehearsal-run: <演练的 run id>
 Release 的 tag。完整经过见
 `docs/audit/2026-08-22-v1-release-process-audit.md` §5–6。
 
+### 打一份测试版安装包（ADR 0234）
+
+```sh
+gh workflow run release.yml --ref main -f ref=<main 上的 SHA> -f channel=beta
+```
+
+产出与正式版并存的 `Tavotto Beta`（macOS 两个架构、Windows），签名、公证与正式版相同，只放在这次 run 的 artifact 里：
+不建 Release、不过 Lab、不更新任何用户的更新清单。Windows 签名同样要在 `windows-signing` 环境点批准；有 open 的
+release:blocker 时同样要填 `ack_open_blockers`。测试版目前没有自动更新，新包要手动发给测试者。
+
 ### 直接发布演练产物（开关默认关）
 
 演练和打 tag 针对同一个 SHA 时，正式发布可以直接用演练验过的产物，不再构建、签名、过第二遍 Lab。
