@@ -20,7 +20,7 @@ from contextlib import ExitStack, contextmanager
 from decimal import Decimal
 from functools import partial
 
-from tavotto.engine import chartbars, chartmodel, chartprofile, chartstacks
+from tavotto.engine import chartbars, chartlooks, chartmodel, chartprofile, chartstacks
 from tavotto.engine.chartprofile import LEGACY_PROFILE
 from tavotto.svgcoord import apply, viewbox_to_pt
 
@@ -102,6 +102,7 @@ def scaffold_fragment(
     include_series_points: bool = True,
     archive_order=None,
     simplify_paths: bool = False,
+    former_looks=(),
 ) -> dict:
     """保持旧渲染协议；native 的 Figure、属性与 manifest 都在场景物理 pt 中。
 
@@ -138,6 +139,7 @@ def scaffold_fragment(
             archive_order, metric_compatible_fonts=model.get("metric_compatible_fonts") is True
         ) as orders,
         matplotlib.rc_context(drawing),
+        chartlooks.without(former_looks) as looks,
     ):
         result = _scaffold_fragment(
             model,
@@ -152,6 +154,8 @@ def scaffold_fragment(
         )
     if orders and archive_order is None:
         result["archive_orders"] = sorted(orders)
+    if looks:
+        result["archive_looks"] = chartlooks.former(looks)
     return result
 
 
@@ -3004,6 +3008,7 @@ def _grid_image(ax, series, rows, columns, style, render_scale, mapping, figure_
             options,
             columns=columns,
             cell_gaps=spec.get("cell_gaps"),
+            render_scale=render_scale,
         )
     else:
         # Keep every cell in vector exports when the matrix exceeds its display
@@ -3699,6 +3704,7 @@ def execute_request(req: dict) -> dict:
                     include_series_points=req.get("include_series_points", True),
                     archive_order=req.get("archive_order"),
                     simplify_paths=req.get("simplify_paths", False),
+                    former_looks=req.get("former_looks", ()),
                 )
                 out = {
                     "fragment_b64": base64.b64encode(result["fragment"]).decode("ascii"),
