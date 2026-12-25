@@ -7,8 +7,8 @@ const words = (reasons?: string[]) =>
 
 describe('Origin import refusal', () => {
   it('names every setting that reopens once reset', () => {
-    expect(words(['origin_image_transparency', 'origin_key_frame'])).toBe(
-      '这份 Origin 工程暂时无法打开。在 Origin 中将图像图的透明度和图例的边框恢复为默认后，可再次尝试。',
+    expect(words(['origin_heatmap_transparency', 'origin_key_frame'])).toBe(
+      '这份 Origin 工程暂时无法打开。在 Origin 中将热图的透明度、图例的边框恢复为默认后，可再次尝试。',
     )
   })
 

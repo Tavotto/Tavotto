@@ -5898,6 +5898,7 @@ export default interface Resources {
       "origin_copy_unavailable": "未能保存 Origin 副本，编辑仍在，可先保存排版。",
       "origin_copy_viewport": "部分设置只能近似保存，请先预览。",
       "origin_heatmap_labels": "热图的数据标签",
+      "origin_heatmap_transparency": "热图的透明度",
       "origin_image_transparency": "图像图的透明度",
       "origin_import_source_invalid": "这份 Origin 工程的原件引用无效。",
       "origin_import_source_unavailable": "当前工作区中找不到对应的 Origin 工程原件。",
@@ -6615,7 +6616,8 @@ export default interface Resources {
       "writeBackMultipagePdfNotice": "{{file}} 是脚本用 PdfPages 写的多页 PDF，写回只能写进一张图，不会覆盖它，原文件没有改动。编辑后的图请从导出里拿。"
     },
     "originRefusal": {
-      "pair": "{{first}}和{{second}}",
+      "pair": "{{first}}、{{second}}",
+      "remedy": "在 Origin 中将{{items}}恢复为默认后，可再次尝试。",
       "resettable": "这份 Origin 工程暂时无法打开。在 Origin 中将{{items}}恢复为默认后，可再次尝试。"
     },
     "preflight": {

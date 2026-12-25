@@ -213,3 +213,25 @@ describe('回执胶囊第二行带路径（导出落在哪个文件夹）', () =
     act(() => useUiStore.setState({ status: null }))
   })
 })
+
+describe('打不开的 Origin 工程（错误提示带第二行）', () => {
+  it('两行都完整显示、不截断，「复制详情」把两行一起带走', () => {
+    const writeText = vi.fn(async () => {})
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText } }))
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    act(() => root.render(<TooltipProvider><NotificationRail /></TooltipProvider>))
+    const first = msg('canvasDrop.importFailed', { name: 'a.opju', reason: '' }, 'workspace')
+    const second = msg('backend.origin_import_unsupported', undefined, 'errors')
+    act(() => useUiStore.getState().setStatus(first, 'error', { subline: second }))
+    const body = container.ownerDocument.body
+    const sub = requireOne(body, '[data-toast-subline]')
+    expect(sub.textContent).toBe('这份 Origin 工程中有暂不支持的设置，未能打开。原文件没有改动。')
+    expect(sub.closest('.toast-stack')!.querySelector('.truncate')).toBeNull()
+    act(() => (requireOne(body, '[data-copy-details]') as HTMLElement).click())
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('原文件没有改动。'))
+    act(() => useUiStore.setState({ status: null }))
+    vi.unstubAllGlobals()
+  })
+})

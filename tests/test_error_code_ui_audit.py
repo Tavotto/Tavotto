@@ -59,6 +59,7 @@ INTERNAL: dict[str, tuple[str, list[str]]] = {
             "origin_image_legend_entry",
             "origin_key_caption",
             "origin_key_layout",
+            "origin_key_rotation",
             "origin_key_wrapped_name",
             "origin_scale_title",
         ],
@@ -69,7 +70,7 @@ INTERNAL: dict[str, tuple[str, list[str]]] = {
     ),
     "engine/originmatrix.py": (
         "Origin 导入拒绝的原因码：没有验证过「恢复默认即可打开」，界面走 origin_import_unsupported 通用句，英文原因进「详情」",
-        ["origin_heatmap_transparency", "origin_matrix_settings", "origin_scale_title"],
+        ["origin_matrix_settings", "origin_scale_title"],
     ),
     "engine/agent_runner/loop.py": (
         "内置 Agent 的工具调用结果：作为 tool result 回给模型，不经 HTTP 错误体、不进界面",

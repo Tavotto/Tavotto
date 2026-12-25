@@ -377,6 +377,23 @@ export function backendErrorMsg(e: unknown): UiMessage {
   return literal(e instanceof Error ? e.message : String(e))
 }
 
+function originResettable(params: Record<string, unknown> | undefined): UiMessage | null {
+  if (!Array.isArray(params?.reasons)) return null
+  const keys = params.reasons.map((reason) => `backend.${String(reason)}`)
+  if (!keys.length || !keys.every((key) => i18n.exists(key, { ns: 'errors' }))) return null
+  return keys
+    .map((key) => msg(key, undefined, 'errors'))
+    .reduce((first, second) => msg('originRefusal.pair', { first, second }, 'errors'))
+}
+
+/** 打不开的 Origin 工程在提示条第二行放什么：能恢复默认的只放做法（第一行已经说了没放进去），否则放通用句。 */
+export function originRefusalHint(params: Record<string, unknown> | undefined): UiMessage {
+  const items = originResettable(params)
+  return items
+    ? msg('originRefusal.remedy', { items }, 'errors')
+    : msg('backend.origin_import_unsupported', undefined, 'errors')
+}
+
 /**
  * 「code + params → 当前语言的一句话」的内核，给不经 ApiError 走的结构化
  * 错误用（试运行探测的 result.error 是 200 响应里的**结果**，不是 HTTP
@@ -396,14 +413,9 @@ export function backendCodeMsg(
   }
   // Only settings that reopen once put back to their default carry a
   // `backend.<reason>` name; anything else keeps the general sentence.
-  if (code === 'origin_import_unsupported' && Array.isArray(params?.reasons)) {
-    const keys = params.reasons.map((reason) => `backend.${String(reason)}`)
-    if (keys.length && keys.every((key) => i18n.exists(key, { ns: 'errors' }))) {
-      const items = keys
-        .map((key) => msg(key, undefined, 'errors'))
-        .reduce((first, second) => msg('originRefusal.pair', { first, second }, 'errors'))
-      return msg('originRefusal.resettable', { items }, 'errors')
-    }
+  if (code === 'origin_import_unsupported') {
+    const items = originResettable(params)
+    if (items) return msg('originRefusal.resettable', { items }, 'errors')
   }
   if (code === 'artifact_source_unavailable') return artifactErrorMsg({ params })
   // T03：用户给了参数但脚本仍因参数停下——同一个稳定码，文案不能再说"没带参数"

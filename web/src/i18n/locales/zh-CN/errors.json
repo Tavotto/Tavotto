@@ -36,10 +36,12 @@
   },
   "originRefusal": {
     "resettable": "这份 Origin 工程暂时无法打开。在 Origin 中将{{items}}恢复为默认后，可再次尝试。",
-    "pair": "{{first}}和{{second}}"
+    "pair": "{{first}}、{{second}}",
+    "remedy": "在 Origin 中将{{items}}恢复为默认后，可再次尝试。"
   },
   "backend": {
     "origin_heatmap_labels": "热图的数据标签",
+    "origin_heatmap_transparency": "热图的透明度",
     "origin_image_transparency": "图像图的透明度",
     "origin_key_frame": "图例的边框",
     "origin_legend_entry": "图例",

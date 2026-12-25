@@ -35,11 +35,13 @@
     "undoRedraw": "Undo"
   },
   "originRefusal": {
-    "resettable": "This Origin project can't be opened yet. Reset the {{items}} to its default in Origin, then try again.",
-    "pair": "{{first}} and {{second}}"
+    "resettable": "This Origin project can’t be opened yet. Reset the {{items}} to the default in Origin, then try again.",
+    "pair": "{{first}} and {{second}}",
+    "remedy": "Reset the {{items}} to the default in Origin, then try again."
   },
   "backend": {
     "origin_heatmap_labels": "heatmap data labels",
+    "origin_heatmap_transparency": "heatmap transparency",
     "origin_image_transparency": "image plot transparency",
     "origin_key_frame": "legend frame",
     "origin_legend_entry": "legend",
@@ -502,7 +504,7 @@
     "origin_copy_title_layout": "Origin can only store the closest values for some settings. Preview them before saving.",
     "origin_import_source_invalid": "This saved Origin source reference is invalid.",
     "origin_import_source_unavailable": "The original Origin project is unavailable in this workspace.",
-    "origin_import_unsupported": "This Origin project uses settings that aren't supported yet, so it wasn't opened. The original file is unchanged.",
+    "origin_import_unsupported": "This Origin project uses settings that aren’t supported yet, so it wasn’t opened. The original file is unchanged.",
     "asset_import_empty": "The file is empty.",
     "asset_import_not_writable": "The project folder does not allow writing.",
     "asset_import_disk_full": "There is not enough disk space.",
