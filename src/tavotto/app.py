@@ -1710,6 +1710,8 @@ def _plan_origin_page(body, project):
         today, opens_today = None, False
     if today and _split_ticks(today["model"]) == _split_ticks(hot.chart["model"]):
         replay_options.update(saved_split_ticks=None, saved_tick_pad=False)
+    drawing = originreplay.drawing_options(hot.chart["model"], today and today["model"])
+    replay_options.update(drawing)
     baseline = read_base()
     # Static palette strips live in the source SVG, not in editable series.
     # Match the old source exactly before offering to refresh those drawings.
@@ -2708,14 +2710,16 @@ def _plan_origin_page(body, project):
     if sheet_graph := layout.get("worksheet_graph"):
         edits = edits.from_sheet(original, record_source, sheet_graph)
 
-    tick_reading = {k: replay_options[k] for k in ("saved_split_ticks", "saved_tick_pad")}
+    archived_reading = {
+        k: replay_options[k] for k in ("saved_split_ticks", "saved_tick_pad", *drawing)
+    }
 
     def refresh_preview(candidate):
         # Showing a previously hidden object can expose an unsupported native
         # layout. Preserve its stored thumbnail when the edited scene is partial.
         current = candidate.select(name)
         _, _, _, edited_omissions = originchart.import_view(
-            candidate.raw, current, engine, view=view, **tick_reading
+            candidate.raw, current, engine, view=view, **archived_reading
         )
         if view:
             edited_omissions = [*edited_omissions, "other_layers"]
@@ -2741,16 +2745,18 @@ def _plan_origin_page(body, project):
             fields=candidate_fields,
             layout=cold_layout,
             **originreplay.annotation_options(embedded.model),
-            **tick_reading,
+            **archived_reading,
         )
         if (
             originibox.archived_positions(cold["model"], hot.chart["model"])["dataset"]
             != new_dataset
         ):
             raise ValueError("Source data differs after replay")
-        if opens_today and tick_reading["saved_split_ticks"] is not None:
-            # The older reading tolerates tick settings that today's refuses. A
-            # copy must not be harder to open than the project it was made from.
+        if opens_today and (
+            archived_reading["saved_split_ticks"] is not None or not all(drawing.values())
+        ):
+            # An older reading tolerates settings that today's refuses. A copy
+            # must not be harder to open than the project it was made from.
             _origin_render(
                 candidate, engine, page, **originreplay.annotation_options(embedded.model)
             )
@@ -2798,7 +2804,7 @@ def _plan_origin_page(body, project):
                 native_spatial_view=replay_options["native_spatial_view"],
                 native_worksheet_titles=not archived_titles,
                 native_plot_order=not archived_plot_order,
-                **tick_reading,
+                **archived_reading,
             )
 
         def editable_objects(manifest):

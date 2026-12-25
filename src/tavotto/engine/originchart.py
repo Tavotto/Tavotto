@@ -1988,7 +1988,13 @@ def _read_layer(
     # Bit 4 of this toggle byte shows the mean. Beside other bits it draws marks
     # that are not read yet; an I-shape box ignores the bit.
     settings = horizontal_settings if exchange_axes else vertical_box
-    if settings is not None and box_kind != "i_shape" and settings[352] & 4 and settings[352] != 4:
+    if (
+        reader.new_refusals
+        and settings is not None
+        and box_kind != "i_shape"
+        and settings[352] & 4
+        and settings[352] != 4
+    ):
         raise OriginFormatError("Box mean markers are not drawn")
     marginal_histogram = box_kind == "marginal_histogram"
     horizontal_quartiles = box_kind == "horizontal_quartiles"
@@ -3093,7 +3099,10 @@ def _read_layer(
             pen = opju.sparse(record, 0, 76)
             prop = "spine_" + side
             remember("axes_0", prop, (begin, end), 38, "axis_edge_visible")
-            mirrored_line = layer[(15 if side in ("bottom", "top") else 58) + 30] & 64
+            mirrored_line = (
+                reader.native_opposite_lines
+                and layer[(15 if side in ("bottom", "top") else 58) + 30] & 64
+            )
             if (mirror_pens or mirrored_line) and not pen[38]:
                 opposite = {3: 5, 5: 3, 9: 11, 11: 9}[index]
                 mirror = originmarks.read_frame(raw, axis_frames[opposite])
@@ -3911,7 +3920,7 @@ def _read_layer(
                         )
                         enabled = stroke.visible
                     elif (
-                        (mirror_pens or layer[off + 30] & 64)
+                        (mirror_pens or reader.native_opposite_lines and layer[off + 30] & 64)
                         and not enabled
                         and (show_near if edge == "far" else show_far)
                     ):
@@ -4236,6 +4245,7 @@ def _read_layer(
             read_colorbar,
             bind_color_scale,
             remember,
+            strict=reader.new_refusals,
         )
         row_labels.extend(
             originnetwork.captions(names, x, y, fontsize, len(data[names]), radius, plot[0])
@@ -4461,6 +4471,8 @@ def _read_layer(
             remember,
             layout if fields is not None else None,
             check_bins=originbox.bin_check(raw, headers, stop),
+            styled_labels=reader.native_box_labels,
+            strict=reader.new_refusals,
         )
         if cartesian is None:
             raise OriginFormatError("Unresolved marginal reference-line layer")
@@ -4470,7 +4482,8 @@ def _read_layer(
             name = f"RLY{index}"
             sid = f"reference_{index}"
             # Origin paints these guides behind the box and the bars.
-            add(sid, "line", sample, sample, guide.style, percentile_guide=rank, behind="plot1")
+            behind = dict(behind="plot1") if reader.native_box_labels else {}
+            add(sid, "line", sample, sample, guide.style, percentile_guide=rank, **behind)
             percentile_notes[name] = dict(
                 axes=ax["id"], sample=sample, percentile=rank, y=0, axis_fraction=True
             )
@@ -4490,6 +4503,7 @@ def _read_layer(
             remember,
             layout if fields is not None else None,
             density=box_kind == "density",
+            fill=reader.native_density_fill,
         )
         ax.setdefault("tick_columns", {})["y"] = dict(
             ordinal_count=len(curves), include_min=False, unlabelled_step=1.0
@@ -4600,6 +4614,7 @@ def _read_layer(
             add,
             remember,
             layout if fields is not None else None,
+            report_outliers=reader.native_report_outliers,
         )
         if table:
             ax["tick_label_table"] = dict(
@@ -4961,6 +4976,7 @@ def _read_layer(
                 remember,
                 camera["camera"],
                 ordinates=owners if spatial_ordinate else None,
+                strict=reader.new_refusals,
             )
         if spatial_ordinate:
             if spatial_ordinate.get("depth_labels") is False:
@@ -7571,7 +7587,8 @@ def _read_layer(
             if key in samples and first == 0 and last in (0, records[key].used):
                 layout.setdefault("sample_ranges", {}).setdefault(key, []).append((span, last))
 
-    originbox.require_drawn_outliers(series, data)
+    if reader.new_refusals and reader.native_report_outliers:
+        originbox.require_drawn_outliers(series, data)
 
     if mean_samples:
         ax["mean_markers"] = dict(samples=mean_samples, **mean_style)

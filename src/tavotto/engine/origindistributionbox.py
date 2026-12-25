@@ -34,13 +34,15 @@ def _stored_components(result):
     return _components(q1, median, q3, low, high)
 
 
-def add_layer(raw, curves, locations, stop, cfg, data, use, add, remember, layout, *, density):
+def add_layer(
+    raw, curves, locations, stop, cfg, data, use, add, remember, layout, *, density, fill
+):
     slots, _ = origingroupstyle._group_slots_with_mode(
         raw,
         curves,
         ((18, 12, 5, 4),) if density else ((0, 5, 4), (0, 1, 5, 4)),
         group_flags=5,
-        group_fill=True,
+        group_fill=fill or not density,
     )
     head = curves[0][0]
     if not 0 < head[20] <= 100:
@@ -78,11 +80,11 @@ def add_layer(raw, curves, locations, stop, cfg, data, use, add, remember, layou
             # settings have no drawn example, so they are not guessed.
             # A filled density takes its group's fill increment. Other fill
             # settings have no drawn example, so they are not guessed.
-            if header[194:198] != b"\x17\0\0\0":
+            if fill and header[194:198] != b"\x17\0\0\0":
                 raise opju.OriginFormatError("Unsupported density fill")
             ink, slot = slots[n, "linecolor"]
-            fill, fill_slot = slots[n, "facecolor"]
-            style.update(edgecolor=ink, facecolor=fill)
+            face, face_slot = slots[n, "facecolor"] if fill else ("none", None)
+            style.update(edgecolor=ink, facecolor=face)
             add(
                 sid,
                 "region",
@@ -99,7 +101,8 @@ def add_layer(raw, curves, locations, stop, cfg, data, use, add, remember, layou
                 **inherited,
             )
             remember("series:" + sid, "edgecolor", record, (362, slot), "group_color")
-            remember("series:" + sid, "facecolor", record, (222, fill_slot), "group_color")
+            if fill:
+                remember("series:" + sid, "facecolor", record, (222, face_slot), "group_color")
             remember("series:" + sid, "linewidth", leader, 21, "shared_points")
             continue
         # Pending recalculation leaves the drawn quartiles at their stored values.

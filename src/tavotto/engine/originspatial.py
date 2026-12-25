@@ -896,7 +896,17 @@ def require_flat_symbols():
 
 
 def add_series(
-    raw, curves, locations, stop, use_bound_column, add, remember, camera, *, ordinates=None
+    raw,
+    curves,
+    locations,
+    stop,
+    use_bound_column,
+    add,
+    remember,
+    camera,
+    *,
+    ordinates=None,
+    strict,
 ):
     if not origingroupstyle.sequential_group(curves):
         raise opju.OriginFormatError("Unsupported 3D group binding")
@@ -929,7 +939,8 @@ def add_series(
             or record[213] != 1
         ):
             raise opju.OriginFormatError("Unsupported Origin 3D line or symbol settings")
-        require_flat_symbols()
+        if strict:
+            require_flat_symbols()
         if yc in used:
             raise opju.OriginFormatError("Unresolved Origin 3D worksheet subgroup")
         used.add(yc)

@@ -99,7 +99,21 @@ def group_body(
     return sid, seat, slot
 
 
-def add_layer(raw, curves, locations, stop, cfg, cfg_span, data, use, add, remember, layout):
+def add_layer(
+    raw,
+    curves,
+    locations,
+    stop,
+    cfg,
+    cfg_span,
+    data,
+    use,
+    add,
+    remember,
+    layout,
+    *,
+    report_outliers,
+):
     # __BCO2 selects the label row (200 = sample size) and its scaling factor.
     proportional = cfg[329] == 200
     if cfg[329] not in (0, 200) or (
@@ -222,6 +236,8 @@ def add_layer(raw, curves, locations, stop, cfg, cfg_span, data, use, add, remem
             remember(owner + "_" + part, "linewidth", *field)
             remember(owner + "_" + part, "color", record, (210, slot), "shared_group_color")
         for part, selector in (("mean", None), ("inner_outliers", 56), ("extreme_outliers", 69)):
+            if report_pens and selector is not None and not report_outliers:
+                continue
             links = {"color": sid}
             style = {}
             spec = {"part": part}
