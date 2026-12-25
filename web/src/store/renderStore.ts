@@ -8,6 +8,7 @@ import { useMemo } from 'react'
 import { perfRenderApplied, perfRenderBegin, perfRenderResponse } from '@/perf/core'
 import { msg, type UiMessage } from '@/i18n'
 import { create } from 'zustand'
+import { useShallow } from 'zustand/react/shallow'
 import {
   DEPENDENCY_PREPARATION_CODE,
   ENVIRONMENT_CODES,
@@ -1907,20 +1908,53 @@ export type PanelDisplayView =
       render: PanelRender | undefined
     }
 
-/**
- * 面板此刻的显示视图。`exact` 只在「挂着的就是自己这一版、且它同时是几何
- * 权威」时给出——所以 `view.manifest` 拿得到就一定能写。
- */
-export function panelDisplayView(
+/** 面板显示视图的纯面板侧查询键（不含 store 状态），用于按面板精细订阅而不在每次 store 变更时重复序列化 overrides。 */
+interface PanelDisplayQuery {
+  currentKey: string
+  sourceBucket: string
+  requestIdentity: string
+  chartRequest: string | undefined
+  origin: FigureOrigin | undefined
+  adoptedNoOrigin: boolean
+  invalidArtifact: boolean
+  hasChart: boolean
+}
+
+function panelDisplayQuery(panel: PanelObject): PanelDisplayQuery {
+  const origin = figureOriginFor(panel)
+  const renderProfile = panel.chartFrame?.renderProfile
+  const requestIdentity = renderRequestIdentity(panel.overrides, panel.chart, panel.chartSource, origin, renderProfile)
+  const guard = origin === undefined ? adoptionGuardOf(panel) : undefined
+  return {
+    currentKey: `${panel.fileId} ${requestIdentity}${artifactKeySuffix(guard)}`,
+    sourceBucket: sourceKey(panel.fileId, origin),
+    requestIdentity,
+    chartRequest: chartRequestIdentity(panel.chart, panel.chartSource, renderProfile),
+    origin,
+    adoptedNoOrigin: origin === undefined && isAdoptedPanel(panel),
+    invalidArtifact: origin === undefined && !!artifactValidationIssue(panel),
+    hasChart: !!panel.chart,
+  }
+}
+
+function resolvePanelDisplayView(
   state: Pick<RenderState, 'byKey' | 'latest'>,
-  panel: PanelObject,
-  /** 正文所属项目；给了就只收这个项目发出的渲染（A 的排版在 B 里打开时挡同名文件的 B 渲染）。 */
+  q: PanelDisplayQuery,
   pj?: string | null,
 ): PanelDisplayView {
-  const currentKey = renderKeyOf(panel)
+  const { currentKey } = q
   const ownRaw = state.byKey[currentKey]
   const own = pj === undefined ? ownRaw : previewRenderForProject(ownRaw, pj)
-  const exact = exactOf(own, panel)
+  const ownSameOrigin = own !== undefined && (own.figureOrigin === q.origin || sameFigureOrigin(own.figureOrigin, q.origin))
+  const exact =
+    !q.invalidArtifact &&
+    own?.manifest &&
+    !own.stale &&
+    own.lastPatches === q.requestIdentity &&
+    ownSameOrigin &&
+    (!q.hasChart || (!!own.chartRevision && own.chartRequest === q.chartRequest))
+      ? own
+      : null
   if (exact?.svg) {
     return {
       kind: 'exact',
@@ -1957,14 +1991,31 @@ export function panelDisplayView(
       render: exact,
     }
   }
-  if (figureOriginFor(panel) === undefined && isAdoptedPanel(panel)) return { kind: 'empty', currentKey, sourceKey: null, svg: null, render: own }
-  const sourceKey = own?.svg ? currentKey : (state.latest[renderSourceKey(panel)] ?? '')
+  if (q.adoptedNoOrigin) return { kind: 'empty', currentKey, sourceKey: null, svg: null, render: own }
+  const sourceKey = own?.svg ? currentKey : (state.latest[q.sourceBucket] ?? '')
   const prevRaw = state.byKey[sourceKey]
   const prev = pj === undefined ? prevRaw : previewRenderForProject(prevRaw, pj)
-  if (prev?.svg && compatibleChartRender(prev, panel)) {
+  const prevCompatible =
+    prev !== undefined &&
+    prev.chartRequest === q.chartRequest &&
+    (prev.figureOrigin === q.origin || sameFigureOrigin(prev.figureOrigin, q.origin))
+  if (prev?.svg && prevCompatible) {
     return { kind: 'fallback', currentKey, sourceKey, svg: prev.svg, render: own ?? prev }
   }
   return { kind: 'empty', currentKey, sourceKey: null, svg: null, render: own }
+}
+
+/**
+ * 面板此刻的显示视图。`exact` 只在「挂着的就是自己这一版、且它同时是几何
+ * 权威」时给出——所以 `view.manifest` 拿得到就一定能写。
+ */
+export function panelDisplayView(
+  state: Pick<RenderState, 'byKey' | 'latest'>,
+  panel: PanelObject,
+  /** 正文所属项目；给了就只收这个项目发出的渲染（A 的排版在 B 里打开时挡同名文件的 B 渲染）。 */
+  pj?: string | null,
+): PanelDisplayView {
+  return resolvePanelDisplayView(state, panelDisplayQuery(panel), pj)
 }
 
 /**
@@ -1989,14 +2040,28 @@ export function usePanelRender(
   /** 正文所属项目；给了就只收这个项目发出的渲染（见 `panelDisplayView`）。 */
   pj?: string | null,
 ): PanelRender | undefined {
-  const ownRaw = useRenderStore((s) => (panel ? s.byKey[renderKeyOf(panel)] : undefined))
-  const prevRaw = useRenderStore((s) =>
-    panel && (figureOriginFor(panel) !== undefined || !isAdoptedPanel(panel)) && compatibleChartRender(s.byKey[s.latest[renderSourceKey(panel)] ?? ''], panel)
-      ? s.byKey[s.latest[renderSourceKey(panel)] ?? ''] : undefined,
-  )
+  const currentKey = panel ? renderKeyOf(panel) : ''
+  const sourceBucket = panel ? renderSourceKey(panel) : ''
+  const origin = panel ? figureOriginFor(panel) : undefined
+  const issue = panel && origin === undefined ? artifactValidationIssue(panel) : null
+  const allowFallback = !!panel && !issue && (origin !== undefined || !isAdoptedPanel(panel))
+  const chartReq = panel ? chartRequestIdentity(panel.chart, panel.chartSource, panel.chartFrame?.renderProfile) : undefined
+  const ownRaw = useRenderStore((s) => (panel ? s.byKey[currentKey] : undefined))
+  // 本变体已有 manifest 时不读 latest，避免同文件兄弟变体渲染更新 latest 时连带重渲染本面板
+  const prevRaw = useRenderStore((s) => {
+    if (!allowFallback) return undefined
+    const ownEntry = s.byKey[currentKey]
+    const ownForPj = pj === undefined ? ownEntry : previewRenderForProject(ownEntry, pj)
+    if (ownForPj?.manifest) return undefined
+    const latestEntry = s.byKey[s.latest[sourceBucket] ?? '']
+    return latestEntry !== undefined &&
+      latestEntry.chartRequest === chartReq &&
+      (latestEntry.figureOrigin === origin || sameFigureOrigin(latestEntry.figureOrigin, origin))
+      ? latestEntry
+      : undefined
+  })
   const own = pj === undefined ? ownRaw : previewRenderForProject(ownRaw, pj)
   const prev = pj === undefined ? prevRaw : previewRenderForProject(prevRaw, pj)
-  const issue = panel && figureOriginFor(panel) === undefined ? artifactValidationIssue(panel) : null
   return useMemo(() => issue ? invalidArtifactRender(issue, own) : (own?.manifest ? own : mergeRender(own, prev)), [own, prev, issue])
 }
 
@@ -2048,20 +2113,18 @@ export function usePanelDisplayView(
   panel: PanelObject | null | undefined,
   pj?: string | null,
 ): PanelDisplayView | null {
-  const byKey = useRenderStore((s) => s.byKey)
-  const latest = useRenderStore((s) => s.latest)
-  const variant = panel ? renderKeyOf(panel) : ''
-  return useMemo(
-    () => (panel ? panelDisplayView({ byKey, latest }, panel, pj) : null),
-    // variant 表达 overrides 的内容变化（panel 每次 commit 都是新引用）
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [byKey, latest, panel?.id, panel?.fileId, adoptionGuardOf(panel ?? {}), variant, pj],
+  // 预计算面板侧查询键，避免无关面板写 store 时在 selector 里重复序列化 overrides；
+  // 经 useShallow 按字段浅比较，只有本面板最终解析出的显示视图真变了才触发重渲染。
+  const query = panel ? panelDisplayQuery(panel) : null
+  return useRenderStore(
+    useShallow((s) => (query ? resolvePanelDisplayView(s, query, pj) : null)),
   )
 }
 
 /** 当前变体的 canonical 渲染态；几何写入还须经 useExactPanelManifest 选择已上屏的 PNG。 */
 export function useExactPanelRender(panel: PanelObject | null | undefined): PanelRender | null {
-  const own = useRenderStore((s) => (panel ? s.byKey[renderKeyOf(panel)] : undefined))
+  const currentKey = panel ? renderKeyOf(panel) : ''
+  const own = useRenderStore((s) => (panel ? s.byKey[currentKey] : undefined))
   return useMemo(
     () => panel ? exactOf(own, panel) : null,
     [own, panel],
