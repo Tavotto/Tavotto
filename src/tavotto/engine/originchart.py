@@ -1459,6 +1459,8 @@ def import_selected_page(
             caption_layer=caption_layer,
             caption_plots=caption_plots,
         )
+    # 刻度文字离轴线的距离随刻度臂长走，全部直角坐标轴一个规则。
+    result[1]["model"]["tick_label_arms"] = dict(_TICK_LABEL_ARMS)
     # 页面自己存着刻度负号写长减号还是连字符。
     if len(header) > 176:
         result[1]["model"]["long_minus"] = bool(header[176] & 32)

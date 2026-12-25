@@ -627,7 +627,50 @@ def _title_arm_clearance(tick, line, policy):
     return _arm_clearance(tick, line, policy)
 
 
-def _anchor_bottom_ticks(axis, clearance):
+def _source_clearance(tick, clearance):
+    # 只看保存的刻度朝向：刻度隐藏时来源程序仍按它留位。
+    from tavotto.engine.chartmodel import tick_mark_arms
+
+    direction = tick.get_tickdir()
+    arm = tick.tick1line.get_markersize() / tick_mark_arms(direction)
+    return arm * clearance["inward" if direction == "in" else "outward"]
+
+
+def _anchor_source_ticks(axis, clearance):
+    """按来源程序的规则摆刻度文字：离轴线的距离随主刻度臂长，纵轴数字的基线在刻度下 0.30 字高。"""
+    from matplotlib.transforms import ScaledTranslation
+
+    axis.get_majorticklabels()
+    axis.get_minorticklabels()
+    ax = axis.axes
+    major = axis.get_major_ticks(1)[0]
+    gap = _source_clearance(major, clearance)
+    # 对数轴的次刻度也会标数字，按主刻度留同样的距离。
+    ticks = [*axis.get_major_ticks(), *axis.get_minor_ticks()]
+    if axis.axis_name == "x":
+        _anchor_bottom_ticks(axis, clearance, ticks=ticks, gap=gap)
+    for tick in ticks:
+        for label, which, sign, align in (
+            (tick.label1, "tick1", -1, "right"),
+            (tick.label2, "tick2", 1, "left"),
+        ):
+            text = label.get_text()
+            if not label.get_visible() or not text or "\n" in text or label.get_rotation():
+                continue
+            if axis.axis_name == "y":
+                x, y = sign * gap, -0.30 * label.get_fontsize()
+                spine = ax.get_yaxis_transform(which=which)
+            elif which == "tick2":
+                x, y, align = 0, gap + font_box(label)[1], "center"
+                spine = ax.get_xaxis_transform(which=which)
+            else:
+                continue
+            label.set(ha=align, va="baseline")
+            shift = ScaledTranslation(x / 72, y / 72, ax.figure.dpi_scale_trans)
+            label.set_transform(spine + shift)
+
+
+def _anchor_bottom_ticks(axis, clearance, *, ticks=None, gap=None):
     """Rotate about a point on the font cell at the end of the tick arm."""
     from matplotlib.transforms import ScaledTranslation
 
@@ -635,7 +678,7 @@ def _anchor_bottom_ticks(axis, clearance):
     # text objects so hit testing, outlines and SVG use the same anchor.
     axis.get_majorticklabels()
     spine = axis.axes.get_xaxis_transform(which="tick1")
-    for tick in axis.get_major_ticks():
+    for tick in axis.get_major_ticks() if ticks is None else ticks:
         label = tick.label1
         if not label.get_visible() or not label.get_text() or "\n" in label.get_text():
             continue
@@ -659,9 +702,11 @@ def _anchor_bottom_ticks(axis, clearance):
         else:
             rise = ascent if cosine >= 0 else -descent
             inset = 0
-        gap = _arm_clearance(tick, tick.tick1line, clearance) - inset
+        reach = _arm_clearance(tick, tick.tick1line, clearance) if gap is None else gap
         shift = ScaledTranslation(
-            rise * sine / 72, -(gap + rise * cosine) / 72, axis.axes.figure.dpi_scale_trans
+            rise * sine / 72,
+            -(reach - inset + rise * cosine) / 72,
+            axis.axes.figure.dpi_scale_trans,
         )
         label.set(ha=align, va="baseline", rotation_mode="anchor")
         label.set_transform(spine + shift)
@@ -1839,6 +1884,8 @@ def render_scaffold(
     for axis, unit in date_tick_units:
         _anchor_date_ticks(axis, unit, tick_geometries[axis]["length_scale"])
     for axis, clearance in tick_clearances:
+        if clearance.get("anchor") == "source":
+            continue  # 次刻度臂长定下来之后再摆。
         if clearance.get("anchor") == "auto":
             _anchor_bottom_ticks(axis, clearance)
             continue
@@ -1880,6 +1927,10 @@ def render_scaffold(
                 if (gid, "minor_length") not in state.applied:
                     axis = getattr(ax, dim + "axis")
                     apply_minor_tick_ratio(axis, ratio, (tick_geometries or {}).get(axis, {}))
+    # 改刻度参数会把文字的位置复位，所以排在最后。
+    for axis, clearance in tick_clearances:
+        if clearance.get("anchor") == "source":
+            _anchor_source_ticks(axis, clearance)
     for line, label in guide_labels:
         line.place_caption(label, state.applied)
     fixed_title_y = []

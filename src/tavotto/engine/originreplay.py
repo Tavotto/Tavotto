@@ -25,7 +25,7 @@ from . import (
 )
 
 # 只决定怎么画、后来才记进模型的字段；旧归档没有它们。
-DRAWING_KEYS = ("default_fontfamily", "long_minus")
+DRAWING_KEYS = ("default_fontfamily", "long_minus", "tick_label_arms")
 
 
 def drawn_like(chart, like):

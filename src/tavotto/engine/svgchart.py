@@ -45,6 +45,32 @@ def _apply_source_text_defaults(model):
         matplotlib.rcParams["axes.unicode_minus"] = False
 
 
+def _tick_clearances(model, configs, axes, label_tables):
+    """按刻度臂长摆文字的坐标轴；模型带 ``tick_label_arms`` 时覆盖所有直角坐标轴。"""
+    arms = model.get("tick_label_arms")
+    result = []
+    for key, cfg in configs.items():
+        pads = cfg.get("tick_label_pad", {})
+        for dim in ("x", "y"):
+            pad = pads.get(dim)
+            axis = getattr(axes[key], dim + "axis")
+            if (
+                arms
+                and cfg.get("tick_marks")
+                and "depth_projection" not in cfg
+                # 表格标签和日期行有自己的排法；写死的间距照旧。
+                and not (dim == "x" and ("date_tick_unit_pt" in cfg or axes[key] in label_tables))
+                and (pad is None or isinstance(pad, dict))
+            ):
+                source = dict(arms, anchor="source")
+                result.append((axis, source))
+                # 对边单独设样式的刻度画在子坐标轴上。
+                result += [(getattr(c, dim + "axis"), source) for c in axes[key].child_axes]
+            elif isinstance(pad, dict):
+                result.append((axis, pad))
+    return result
+
+
 @contextmanager
 def _svg_renderer(archive_order, *, metric_compatible_fonts=False):
     """Keep groups and clip IDs stable across SVG draws on older workers."""
@@ -2490,12 +2516,7 @@ def _scaffold_fragment(
                 for key, cfg in configs.items()
                 if (policy := cfg.get("left_ylabel_layout") or cfg.get("right_ylabel_layout"))
             },
-            tick_clearances=[
-                (getattr(axes[key], dim + "axis"), pad)
-                for key, cfg in configs.items()
-                for dim, pad in cfg.get("tick_label_pad", {}).items()
-                if isinstance(pad, dict)
-            ],
+            tick_clearances=_tick_clearances(model, configs, axes, label_tables),
             date_tick_units=[
                 (axes[key].xaxis, cfg["date_tick_unit_pt"])
                 for key, cfg in configs.items()

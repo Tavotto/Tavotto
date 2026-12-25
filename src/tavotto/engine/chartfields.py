@@ -17,6 +17,7 @@ MODEL_KEYS = (
     "metric_compatible_fonts",
     "default_fontfamily",
     "long_minus",
+    "tick_label_arms",
     "axes",
     "series",
     "texts",

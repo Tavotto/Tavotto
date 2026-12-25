@@ -1997,6 +1997,12 @@ def _validated_dataset(model: Any) -> dict:
         _str(model["default_fontfamily"], "model.default_fontfamily")
     if "long_minus" in model and not isinstance(model["long_minus"], bool):
         raise ChartModelError("chart_model_invalid", "model.long_minus must be a boolean")
+    if "tick_label_arms" in model:
+        arms = model["tick_label_arms"]
+        _keys(arms, ("outward", "inward"), "tick label arms")
+        for side in ("outward", "inward"):
+            if _finite(arms.get(side), "tick label arms") < 0:
+                raise ChartModelError("chart_model_invalid", "negative tick label arms")
 
     axes_by_id = _validate_axes(model)
     available_titles = _validate_texts(model, axes_by_id)
