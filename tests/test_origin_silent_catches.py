@@ -148,7 +148,7 @@ def test_an_unreadable_axis_record_refuses_the_page(project, monkeypatch):
 def test_an_unreadable_reference_line_is_reported(project, monkeypatch):
     client, _ = project
     monkeypatch.setattr(originreference, "read", _unread)
-    _opened(_import(client, "MeanRef", "Graph2"), "reference_lines")
+    _opened(_import(client, "MeanRef", "Graph2"), "reference_lines_unread")
 
 
 def test_an_unreadable_axis_position_is_reported(project, monkeypatch):
@@ -178,7 +178,7 @@ def test_unread_tick_labels_refuse_the_page(project, monkeypatch):
 def test_an_unread_drawing_order_is_reported(project, monkeypatch):
     client, _ = project
     monkeypatch.setattr(originplotorder, "_end", _unread)
-    _opened(_import(client, "../iris", "Graph1"), "drawing_overlay")
+    _opened(_import(client, "../iris", "Graph1"), "plot_order")
 
 
 def test_an_axis_break_record_of_unknown_shape_is_not_dropped(monkeypatch):

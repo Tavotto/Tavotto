@@ -1210,7 +1210,7 @@ def _properties(body, linestyles):
                 line = originreference.read(body, (group_at, start, p), dim, linestyles)
             except opju.OriginFormatError:
                 line = None
-                opju.note_unread("reference_lines")
+                opju.note_unread("reference_lines_unread")
             if line:
                 means[dim] = line
         p += 2
