@@ -899,8 +899,8 @@ class SpatialGuides(Artist):
                     for minor in (True, False):
                         tick = (axis.get_minor_ticks(1) if minor else axis.get_major_ticks(1))[0]
                         length = tick.tick1line.get_markersize() if minor else 6 / self.scale
-                        if front_ticks:
-                            length = front_ticks["length"] / (2 if minor else 1) / self.scale
+                        if front_ticks and not minor:
+                            length = front_ticks["length"] / self.scale
                         for v, level in ticks(dim, owner, minor=minor):
                             pos = first.transform((level, floor) if dim == "x" else (side, level))
                             end = pos + direction * length * ax.figure.dpi / 72

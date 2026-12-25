@@ -1,6 +1,8 @@
 """瀑布图正面坐标轴按来源存的刻度长度画刻度、摆数字。"""
 
+import math
 import re
+from collections import Counter
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -53,6 +55,40 @@ def test_front_numbers_follow_the_stored_tick_length():
     assert _number_x(chart, source, edits, "140") - _number_x(older, source, edits, "140") == (
         pytest.approx(5, abs=1)
     )
+
+
+def test_an_edited_minor_tick_length_is_drawn_on_every_front_axis():
+    source, chart, edits = _page()
+    view = list(map(float, ET.fromstring(source).get("viewBox").split()))
+    ticks = ("axes_0.xticks", "axes_0.yticks", "axes_1.yticks")
+
+    def draw(extra):
+        fragment = svgchart.scaffold_fragment(
+            chart["model"],
+            dict(view_box=view, w_pt=view[2], h_pt=view[3]),
+            patches=[*edits, *extra],
+            legend=chart["binding"].get("legend", []),
+            render_profile=chartprofile.NATIVE_PROFILE,
+        )["fragment"]
+        root = ET.fromstring(fragment)
+        ns = "{http://www.w3.org/2000/svg}"
+        lines = []
+        for node in root.iter(ns + "path"):
+            found = re.fullmatch(
+                r"\s*M ([\d.]+) ([\d.]+)\s+L ([\d.]+) ([\d.]+)\s*", node.get("d", "")
+            )
+            if found:
+                x0, y0, x1, y1 = map(float, found.groups())
+                lines.append(math.hypot(x1 - x0, y1 - y0))
+        texts = [(n.text, n.get("x"), n.get("y")) for n in root.iter(ns + "text")]
+        return Counter(round(v, 1) for v in lines), texts
+
+    before, numbers = draw([])
+    after, edited = draw([dict(gid=gid, prop="minor_length", value=11) for gid in ticks])
+    # 只有次刻度从 4 磅变成 11 磅，主刻度和数字位置不动。
+    assert before[4.0] - after[4.0] == after[11.0] - before[11.0] > 3
+    assert before[8.0] == after[8.0] > 0
+    assert numbers == edited
 
 
 def test_saved_charts_without_front_ticks_are_read_the_old_way():

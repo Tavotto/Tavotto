@@ -2245,6 +2245,10 @@ def _scaffold_fragment(
         for dim in ax_cfg.get("mirrored_tick_labels", ()):
             side = "labelright" if dim == "y" else "labeltop"
             ax.tick_params(axis=dim, which="major", **{side: True})
+        owner = configs[ax_cfg.get("right_y_of", key)]
+        if front := owner.get("depth_projection", {}).get("camera", {}).get("front_ticks"):
+            # 次刻度长是主刻度的一半。写在刻度本身上，用户改过后画的就是用户的值。
+            ax.tick_params(axis="both", which="minor", length=front["length"] / 2 / render_scale)
         if (
             spatial_ticks := ax_cfg.get("depth_projection", {})
             .get("camera", {})
