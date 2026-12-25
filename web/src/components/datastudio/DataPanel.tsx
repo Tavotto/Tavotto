@@ -103,6 +103,8 @@ export function DataPanel() {
   // 合画：概览只有第一份的，行列数不代表整组，不显示
   const rows = !group && ov?.status === 'ok' ? ov.rows : null
   const cols = !group && ov?.status === 'ok' ? ov.columns : null
+  // 附着的汇总行（均值 / 标准误 / 样本量）不绘制：接在行列数后面说一句，悬停列出是哪几行
+  const statRows = rows != null ? (ov?.stat_rows ?? []) : []
   const count = mixed ? mixed.columns.reduce((n, c) => n + c.nonNumeric, 0) : 0
   const pick = (key: RoleKey) => (v: string) => useDataFigureStore.getState().setRole(key, v === NONE ? 'none' : v)
   // 模型的建议和此刻不同、但用户已经动过下拉：标题行右侧一枚胶囊，点了才套用（建议与此刻相同时 diff 为空，什么都不显示）
@@ -193,6 +195,15 @@ export function DataPanel() {
         {rows != null && cols != null && (
           <p data-data-panel-meta className="text-sm text-ink-2 tabular-nums">
             {t('dataFigureV2.list.fileMeta', { rows, columns: cols })}
+            {statRows.length > 0 && (
+              <span
+                data-data-stat-rows
+                title={statRows.map((r) => (r.line > 0 ? t('dataFigureV2.list.statRow', { name: r.name, line: r.line }) : r.name)).join(t('dataFigureV2.confirm.join'))}
+              >
+                {' · '}
+                {t('dataFigureV2.list.statRows', { count: statRows.length })}
+              </span>
+            )}
           </p>
         )}
       </header>

@@ -113,6 +113,10 @@ def _fill(out: dict, summ: adf.DataSummary, *, xlsx: bool = False) -> None:
         }
         for name in summ.columns
     ]
+    if summ.stat_rows:  # 附着的汇总行（`Mean` / `SEM` / `n`）不绘制：说清是哪几行；没有就没有这一项
+        out["stat_rows"] = [
+            {"name": _clip(name, NAME_CHARS), "line": line} for name, line in summ.stat_rows
+        ]
     if summ.large is not None:
         out["large"] = (
             True  # 大表：前端据此在请求时带 `request_id` 显示进度（小表的响应没有这一项）

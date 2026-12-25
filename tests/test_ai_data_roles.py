@@ -126,7 +126,8 @@ def test_holdout_plain_tables_are_the_rules_territory_and_the_hard_ones_are_not(
     # 难例：规则仍有一半以上会错。2026-11-27 条件列 / 测量列线索（ADR 0178）让 HO-13 / HO-14 / HO-15 规则也对了：17 条里答错的由 13 条变 10 条，
     # 下限随之 2/3 → 1/2（不是放宽判据，是少了三条真的答对了的；这条量的是「这批难例对规则仍然难」）
     # 2026-12-23 列名写明是组的宽表（`named_groups`）规则也对了：答错的再减到 7 条，下限 1/2 → 1/3，道理同上
-    assert sum(not hits[i] for i in hard) > len(hard) // 3
+    # 2026-12-25 三列以上、看不出横轴的宽表首选按组比较（维护者裁决）：答错的减到 5 条，下限 1/3 → 1/4，道理同上
+    assert sum(not hits[i] for i in hard) > len(hard) // 4
 
 
 def test_the_rules_alone_get_most_of_the_new_cases_wrong_and_the_controls_right(tmp_path):
@@ -1160,7 +1161,7 @@ def test_ho17_repeat_columns_without_an_x_axis_are_stacked_as_groups(tmp_path):
     resp = candidates_of(tmp_path, case, run.payload["answers"])
     assert resp["roles"]["y"] == ["rep1", "rep2", "rep3"] and resp["roles"]["stack"] is True
     assert all(i["values"]["y"] == resp["roles"]["y"] for i in resp["items"])
-    # 直接送数组（用户在右栏的将来写法）：没有横轴时同样是「列当分组」；没有这个数组（规则）逐字不变
+    # 直接送数组（用户在右栏的将来写法）：没有横轴时同样是「列当分组」；规则自己现在也这样读（三列以上、看不出横轴，维护者 2026-12-25）
     folder = DR.materialize(case, tmp_path / "proj")
     plain = P.propose(tmp_path / "proj", project="p", folder=folder, render="lazy")
     got = P.propose(
@@ -1171,7 +1172,7 @@ def test_ho17_repeat_columns_without_an_x_axis_are_stacked_as_groups(tmp_path):
         answers={"y": ["rep1", "rep2", "rep3"]},
     )
     assert got["roles"]["y"] == ["rep1", "rep2", "rep3"] and got["roles"]["stack"] is True
-    assert "stack" not in plain["roles"] and len(plain["roles"]["y"]) == 1
+    assert plain["roles"]["stack"] is True and plain["roles"]["y"] == ["rep1", "rep2", "rep3"]
 
 
 MULTI_Y_WITH_X = "sample,dose,r1,r2,r3\n" + "".join(
@@ -1286,7 +1287,9 @@ def test_list_valued_y_that_is_not_usable_is_ignored_by_the_rules(tmp_path):
         got = P.propose(
             tmp_path / "proj", project="p", folder=folder, render="lazy", answers={"y": y}
         )
-        assert got["roles"] == plain["roles"], y
+        # `wide` 只在用户没点过纵轴时回；用不上的回答也是点过
+        assert got["roles"] == {k: v for k, v in plain["roles"].items() if k != "wide"}, y
+        assert got["items"][0]["values"] == plain["items"][0]["values"], y
 
 
 def test_ho19_the_model_gives_the_x_axis_even_though_the_table_has_a_group(tmp_path):

@@ -950,6 +950,8 @@
     "list": {
       "heading": "数据",
       "fileMeta": "{{rows}} 行 · {{columns}} 列",
+      "statRow": "{{name}}（第 {{line}} 行）",
+      "statRows_other": "已排除 {{count}} 行汇总",
       "sheets_other": "{{count}} 张工作表",
       "blocks_other": "{{count}} 块数据",
       "unsure": "待确认",

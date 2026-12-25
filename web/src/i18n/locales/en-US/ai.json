@@ -965,6 +965,9 @@
     "list": {
       "heading": "Data",
       "fileMeta": "{{rows}} rows · {{columns}} columns",
+      "statRow": "{{name}} (row {{line}})",
+      "statRows_one": "{{count}} summary row excluded",
+      "statRows_other": "{{count}} summary rows excluded",
       "sheets_one": "{{count}} sheet",
       "sheets_other": "{{count}} sheets",
       "blocks_one": "{{count}} table",

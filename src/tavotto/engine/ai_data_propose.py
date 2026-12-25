@@ -1766,6 +1766,9 @@ def _with_other_reading(res, profile, chosen, values, confirmed, hint, picks, ru
         cols = list(recipe_mod.named_groups(values) or ())  # 只在编号的列（`Mouse #`）不当横轴
         by_col = {"x": cols[0], "y": cols[1:4]}
         found.append(("columns", by_col, by_col))
+        if first is not None and recipe_mod.named_groups(values, unnamed=False) is None:
+            # 只是看不出横轴、名字没说自己是组：第一列仍可能是结果，这种理解照旧给一张
+            found.append(("first_result", {"y": first}, {"y": first}))
     elif first is not None and asked.get("y") == first:
         if not any(k in asked for k in ("x", "group", "wide")):
             # 换回规则默认的那一张：列名说自己是组的表，默认就是「每列是一组」

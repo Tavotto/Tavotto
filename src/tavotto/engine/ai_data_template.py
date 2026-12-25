@@ -68,6 +68,7 @@ from .ai_data_figure import (
     cut_tail,
     date_number,
     delimited_records,
+    drop_stat_rows,
     fill_groups,
     fill_header,
     iter_records,
@@ -2062,6 +2063,7 @@ RUNTIME_FUNCTIONS = (
     fill_header,
     layered_table,
     fill_groups,
+    drop_stat_rows,
     text_grid,
     region_cells,
     split_interval_cells,
@@ -4210,8 +4212,10 @@ def _value_label(recipe, summary) -> str:
 
 
 def _filled(expr: str, summary, prefix: str = "") -> str:
-    """组名只写在每组第一行的表（`fill_down`）才多包一层；其余逐字不变。"""
+    """组名只写在每组第一行（`fill_down`）、附着汇总行（`stat_column`）的表才多包一层；其余逐字不变。"""
     fill = summary.fill_down
+    if summary.stat_column is not None:
+        return f"{prefix}drop_stat_rows({expr}, {summary.stat_column!r})"
     return f"{prefix}fill_groups({expr}, {list(fill)!r})" if fill else expr
 
 

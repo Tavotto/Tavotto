@@ -1115,6 +1115,8 @@ export default interface Resources {
         },
         "rows": "{{rows}} 行",
         "sheets_other": "{{count}} 张工作表",
+        "statRow": "{{name}}（第 {{line}} 行）",
+        "statRows_other": "已排除 {{count}} 行汇总",
         "unread": "未读取",
         "unreadable": "无法读取",
         "unsure": "待确认",

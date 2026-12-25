@@ -416,6 +416,42 @@ def compared_pair(cols: Sequence[str]) -> bool:
     )
 
 
+def quantity_pair(cols: Sequence[str]) -> bool:
+    """两列，下层是同一个写了单位的量、上层是两个名字、其中一个是对照（`Control · Recoil velocity (µm/s)`、`Ablated · Recoil velocity (µm/s)`）：
+    两组观测，不是一列随另一列变。没有对照的（两种方法各测一次）不算。"""
+    found = same_leaf(cols)
+    if found is None or len(cols) != 2 or not _NAME_UNIT.search(found[0]) or pair_axis(found[0]):
+        return False
+    return any(_COMPARED_TO.match(h) or group_named(h) for h in found[1])
+
+
+def outer_blocks(cols: Sequence[str]) -> tuple[tuple[str, ...], ...] | None:
+    """三层以上的表头、最外层不止一个名字（`accuracy · color · cong`……、`rt · color · cong`……）→ 按最外层分开的几块列；否则 None。
+    最外层可能是几个不同的量，名字证明不了能共用一根轴。每块至少两列、各自相邻。"""
+    parts = [[p.strip() for p in c.split(" · ")] for c in cols]
+    if not parts or min(map(len, parts)) < 3 or not all(map(all, parts)):
+        return None
+    out, last = {}, None
+    for p, c in zip(parts, cols):
+        if p[0] in out and p[0] != last:
+            return None
+        out.setdefault(p[0], []).append(c)
+        last = p[0]
+    blocks = tuple(tuple(b) for b in out.values())
+    return blocks if len(blocks) > 1 and min(map(len, blocks)) > 1 else None
+
+
+def unnamed_axis_free(cols: Sequence[str]) -> bool:
+    """至少三列，名字里看不出横轴：第一列不叫时间、波长、`x` 这类名字，没有一列是统计量，写了单位的各列单位都一样。只是名字这一半的证据，
+    数值像不像同一种量、第一列有没有排序由调用方看（`groups_reading`）。"""
+    names = [c.rpartition(" · ")[2].strip() or c for c in cols]
+    return (
+        len(cols) >= 3
+        and not any(pair_axis(n) or _STAT_LEAF.search(n) for n in names)
+        and len(told_units(names)) <= 1
+    )
+
+
 _COUNT_OR_P = re.compile(r"^(?:n\s*\(.*\)|p[\s_.\-]*val(?:ue)?s?\W*|p[\s_.\-]*adj)$", re.I)
 
 
