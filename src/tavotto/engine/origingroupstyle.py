@@ -1246,6 +1246,8 @@ def add_column_tops(top_series, add, *, marker_profiles=False):
     """Register connectors before their error strokes and bind the group controller once."""
     shared_pens = {}
     for parent, (line_id, x, y, style) in top_series.items():
+        # 实心符号没有单独的填充色与描边色
+        solid = not {"markerfacecolor", "markeredgecolor"} & style.keys()
         sources = {}
         for prop in (
             "linestyle",
@@ -1260,7 +1262,8 @@ def add_column_tops(top_series, add, *, marker_profiles=False):
                     sources[prop] = source
                     del style[prop]
         anchor = {"series": parent, "order": "x"}
-        if marker_profiles:
+        # 实心符号的墨迹按形状放大，与配色取自线色还是符号色无关
+        if marker_profiles or solid and "marker" in style:
             anchor["markers"] = column_markers()
         elif "marker" in style:
             # The connected marker has independent face and outline inks.

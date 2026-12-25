@@ -5469,6 +5469,7 @@ def _read_layer(
                 y,
                 style,
                 event_span=dict(axis="y", baseline=0),
+                marker_geometry=originrowgroups.paired_markers(),
                 **({"style_sources": links} if links else {}),
             )
             continue
@@ -6315,6 +6316,7 @@ def _read_layer(
         plot_fields = [("color", color_offset)]
         line_options = {}
         measured_symbol = symbol_header if open_symbol else None
+        filled_shapes_only = False
         if sid in hidden_plots and not has_band:
             style["visible"] = False
         if has_line:
@@ -6418,12 +6420,23 @@ def _read_layer(
             elif line_symbols and r[24] == 0 and (r[306:310] != opju.AUTO_COLOR or not (r[6] & 48)):
                 # A solid symbol uses its own ink for both fill and outline.
                 # Its connecting stroke has a separate pen even when both are black.
-                if typ == 202 and not reader.archived_scatter_defaults and not r[6] & 48:
-                    measured_symbol = r
                 for prop, offset in (("markerfacecolor", 302), ("markeredgecolor", 306)):
                     if r[306:310] != opju.AUTO_COLOR:
                         style[prop] = opju.color(r, 306)
                     remember(owner, prop, record, offset, "solid_symbol_color")
+                if typ == 202 and not reader.archived_scatter_defaults and not r[6] & 48:
+                    measured_symbol = r
+            # 实心符号的墨迹大小按形状放大（方 1.02、圆 1.16、三角 1.36 × 标称值），
+            # 与墨色取自分组还是单独设置无关
+            if (
+                measured_symbol is None
+                and typ == 202
+                and not r[24]
+                and line_symbols
+                and not reader.archived_scatter_defaults
+            ):
+                measured_symbol = r
+                filled_shapes_only = True
             plot_fields.append(("marker", 23))
         head_links = {}
         for prop, offset in plot_fields:
@@ -6514,6 +6527,10 @@ def _read_layer(
                 and not reader.archived_scatter_defaults
             ):
                 measured_symbol = r
+            # 分组墨色的符号只有实心形状量过墨迹；其它形状按原样画，改过形状再读回
+            # 才与画面一致
+            if filled_shapes_only and style.get("marker") not in originrowgroups.FILLED_SHAPES:
+                measured_symbol = None
             if measured_symbol is not None and "marker_geometry" not in line_options:
                 line_options["marker_geometry"] = originrowgroups.marker_profile(measured_symbol)
             add(sid, "scatter" if typ == 201 else "line", x, y, style, **line_options)
@@ -6530,12 +6547,18 @@ def _read_layer(
     # bar parent and a row-linked glyph have a fixed, single-ink geometry.
     for parents in xy_parents.values():
         for scatter, record, plot_header in parents:
-            if (
-                scatter["kind"] != "scatter"
-                or plot_header[24]
-                or plot_header[6] & 48
-                or "marker_geometry" in scatter
-            ):
+            if scatter["kind"] != "scatter" or plot_header[24] or "marker_geometry" in scatter:
+                continue
+            if plot_header[6] & 48:
+                # 成组的实心散点只有一种墨色：按形状取墨迹尺寸，不另加描边
+                geometry = originrowgroups.paired_markers()
+                own = scatter["style"].get("marker")
+                # 没量过墨迹的形状（如三角朝左、五边形）按原样画
+                if not reader.archived_scatter_defaults and (
+                    own is None or own in {mark["shape"] for mark in geometry}
+                ):
+                    scatter["marker_geometry"] = geometry
+                    scatter["style"]["markeredgewidth"] = 0
                 continue
             if not reader.archived_scatter_defaults:
                 scatter["marker_geometry"] = originrowgroups.marker_profile(plot_header)

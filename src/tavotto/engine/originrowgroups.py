@@ -20,6 +20,9 @@ _FILLED = {
 }
 
 
+FILLED_SHAPES = frozenset(_FILLED)
+
+
 def filled_markers():
     return [
         dict(shape=shape, width=w, height=h, offset_y=dy) for shape, (w, h, dy) in _FILLED.items()

@@ -5950,3 +5950,26 @@ def test_three_dimensional_box_edges_use_black_page_ink():
     ]
     styles = [e.get("style", "") for g in groups for e in g.iter() if e.get("d")]
     assert styles and all("stroke: #000000" in s for s in styles)
+
+
+def test_grouped_solid_scatter_is_sized_by_shape_without_an_extra_outline():
+    source = (FIXTURES / "origin104/default-groups.opju").read_bytes()
+    _, chart, _, _ = originchart.import_page(source, ENGINE, page="GS")
+    series = chart["model"]["series"]
+    assert [sr["kind"] for sr in series] == ["scatter"] * 3
+    # 组员的形状跟随组长，墨迹尺寸与描边仍逐条记录
+    assert "marker" in series[1]["style_sources"]
+    for sr in series:
+        assert sr["style"]["markeredgewidth"] == 0
+        assert next(m for m in sr["marker_geometry"] if m["shape"] == "s")["width"] == 1.02
+
+
+def test_solid_column_top_symbols_are_sized_by_shape_whatever_supplies_their_ink():
+    source = (FIXTURES / "originlab/2Ys_StackColLine.opju").read_bytes()
+    _, chart, _, _ = originchart.import_page(source, ENGINE)
+    tops = [sr for sr in chart["model"]["series"] if "bar_anchor" in sr and sr["kind"] == "line"]
+    assert [sr["style"]["marker"] for sr in tops] == ["s", "o", "^"]
+    for sr in tops:
+        widths = {m["shape"]: m["width"] for m in sr["bar_anchor"]["markers"]}
+        assert [widths[shape] for shape in "so^"] == [1.02, 1.16, 1.36]
+        assert "stem_profiles" not in sr["bar_anchor"]
