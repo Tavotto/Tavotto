@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import math
 import sys
@@ -31,6 +32,18 @@ from tavotto.engine import (  # noqa: E402
 )
 
 OUT = ROOT / "tests" / "golden" / "chart_model_vectors.json"
+# Accepted models captured from engine tests and pruned to what they cover. Hand-kept input.
+SEEDS = ROOT / "tests" / "golden" / "chart_model_seeds.json"
+# Bad values derived from every accepted vector; the web test replays Python's verdicts.
+MUTATIONS = ROOT / "tests" / "golden" / "chart_model_mutations.json"
+
+# Differences between the two validators that are known and harmless. Each must be used.
+KNOWN_DIVERGENCES = {
+    "int_as_float": "An integer field written as 1.0: Python rejects it, JavaScript cannot tell "
+    "it from 1. JSON.stringify writes 1 and the engine's own writers are validated by Python, "
+    "so only a hand-edited file carries it.",
+}
+_MISSING = object()
 
 CONTRACT = ROOT / "web" / "src" / "types" / "chartContract.generated.ts"
 
@@ -60,7 +73,7 @@ def typescript_contract() -> str:
         "PAGE_TABLE_FORMAT": chartfields.PAGE_TABLE_FORMAT,
     }
     for name, keys in vars(chartfields).items():
-        if not name.endswith("_KEYS"):
+        if not name.endswith(("_KEYS", "_VALUES")):
             continue
         if name in fields or not isinstance(keys, tuple) or len(set(keys)) != len(keys):
             raise ValueError(f"invalid or duplicate chart fields: {name}")
@@ -115,6 +128,118 @@ def _bind_on_success(name, model, expect, binding):
     return case(name, model, expect, binding if expect == "ok" else None)
 
 
+def _captured_cases() -> list[dict]:
+    seeds = json.loads(SEEDS.read_text(encoding="utf-8"))
+    return [case(seed["name"], seed["model"], "ok", seed["binding"]) for seed in seeds]
+
+
+def _nodes(value, path=(), pattern=()):
+    """Every JSON node, naming list items and data-named map keys generically."""
+    yield path, pattern, value
+    if isinstance(value, dict):
+        named = path and path[-1] in ("columns", "grids", "column_metadata", "column_views")
+        for key in sorted(value):
+            yield from _nodes(value[key], (*path, key), (*pattern, "*" if named else key))
+    elif isinstance(value, list):
+        for index in sorted({0, len(value) - 1}) if value else ():
+            yield from _nodes(value[index], (*path, index), (*pattern, "[]"))
+
+
+def _bad_values(value, pattern):
+    """``(class, subpath, op, argument)``; op is set / del / dup (append the last item)."""
+    for name, other in (("null", None), ("string", "zz_unknown"), ("number", 1), ("object", {})):
+        if type(other) is not type(value) or other != value:
+            yield name, (), "set", other
+    if type(value) is int:
+        yield "int_as_float", (), "set", float(value)
+    if type(value) in (int, float):
+        yield "negative", (), "set", -1 if value != -1 else -2
+    if isinstance(value, bool):
+        yield "flipped", (), "set", not value
+    if isinstance(value, list):
+        yield "emptied", (), "set", []
+        if value:
+            yield "shortened", (len(value) - 1,), "del", None
+            yield "lengthened", (), "dup", None
+    if isinstance(value, dict) and not (pattern and pattern[-1] in ("columns", "grids")):
+        yield "extra_key", ("zz_unknown",), "set", 1
+        for key in sorted(value):
+            yield f"without:{key}", (key,), "del", None
+
+
+def _apply(document, path, op, argument) -> None:
+    node = document
+    for part in path[:-1]:
+        node = node[part]
+    if op == "set":
+        node[path[-1]] = copy.deepcopy(argument)
+    elif op == "del":
+        del node[path[-1]]
+    else:
+        node[path[-1]].append(copy.deepcopy(node[path[-1]][-1]))
+
+
+def _verdict(model, binding) -> int:
+    """1 accepted, 0 rejected. A crash is a defect, not a verdict."""
+    try:
+        cm.validate_model(model)
+        if binding is not _MISSING:
+            cm.validate_binding(binding, model)
+    except cm.ChartModelError:
+        return 0
+    return 1
+
+
+def build_mutations(vectors: list[dict]) -> str:
+    """One mutation per (field, class), taken from the vector with the lowest hash.
+
+    Hash order keeps the choice fixed across runs and leaves most rows alone when a
+    vector is added.
+    """
+    chosen: dict[tuple, tuple] = {}
+    accepted = {v["name"]: v for v in vectors if v["expect"] == "ok"}
+    for name, vector in accepted.items():
+        document = {"model": vector["model"], "binding": vector["binding"]}
+        for path, pattern, value in _nodes(document):
+            if len(path) < 2:
+                continue
+            kind = ""
+            if path[:2] == ("model", "series") and len(path) > 2:
+                kind = vector["model"]["series"][path[2]]["kind"]
+            for mutation, subpath, op, argument in _bad_values(value, pattern):
+                key = (".".join(pattern), kind, mutation)
+                rank = hashlib.sha256(f"{name}|{path}".encode()).hexdigest()
+                if key not in chosen or rank < chosen[key][0]:
+                    chosen[key] = (rank, name, [*path, *subpath], mutation, op, argument)
+
+    rows, used = [], set()
+    for key in sorted(chosen):
+        _, name, path, mutation, op, argument = chosen[key]
+        vector = accepted[name]
+        document = copy.deepcopy({"model": vector["model"], "binding": vector["binding"]})
+        _apply(document, path, op, argument)
+        model = document["model"]
+        digest = None
+        if path[:2] == ["model", "dataset"] and isinstance(model.get("dataset"), dict):
+            dataset = model["dataset"]
+            payload = {"columns": dataset.get("columns")}
+            if dataset.get("grids"):
+                payload["grids"] = dataset["grids"]
+            try:
+                digest = model["data_digest"] = cm.digest_of(payload)
+            except cm.ChartModelError:
+                pass
+        verdict = _verdict(model, document["binding"])
+        if mutation == "int_as_float" and not verdict:
+            used.add(mutation)
+        rows.append([name, path, op, argument, digest, verdict, mutation])
+    if unused := set(KNOWN_DIVERGENCES) - used:
+        raise ValueError(f"Known divergences no mutation exercises: {sorted(unused)}")
+    header = json.dumps({"schema": 1, "known_divergences": KNOWN_DIVERGENCES})
+    body = ",\n".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in rows)
+    return header[:-1] + ', "cases": [\n' + body + "\n]}\n"
+
+
 def build_vectors() -> list[dict]:
     good = base_model()
     binding = {
@@ -142,6 +267,7 @@ def build_vectors() -> list[dict]:
         *_spectra_cases(good, binding),
         *_spatial_cases(binding),
         *_histogram_cases(binding),
+        *_captured_cases(),
     ]
     names = set()
     for vector in vectors:
@@ -5162,7 +5288,12 @@ def main() -> int:
     rows = (json.dumps(v, ensure_ascii=False, separators=(",", ":")) for v in vectors)
     header = json.dumps(doc, ensure_ascii=False)
     text = header[:-1] + ', "vectors": [\n' + ",\n".join(rows) + "\n]}\n"
-    for path, content in ((OUT, text), (CONTRACT, typescript_contract())):
+    outputs = (
+        (OUT, text),
+        (CONTRACT, typescript_contract()),
+        (MUTATIONS, build_mutations(vectors)),
+    )
+    for path, content in outputs:
         if "--write" in sys.argv:
             path.write_text(content, encoding="utf-8", newline="\n")
         elif not path.exists() or path.read_text(encoding="utf-8") != content:
