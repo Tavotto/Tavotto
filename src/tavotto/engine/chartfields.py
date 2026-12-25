@@ -542,12 +542,15 @@ ANGULAR_RIM_KEYS = (
 )
 RADIAL_BAR_AXES_KEYS = ("bar_inner_ratio",)
 MATRIX_POLAR_AXES_KEYS = ("sector_column", "rim_color")
+CATEGORY_RIM_KEYS = ("visible", "color", "linewidth", "length", "major", "minor")
 CATEGORICAL_POLAR_KEYS = (
     "angular_category",
     "radial_category",
     "angular_period",
     "inner_ratio",
     "radial_step",
+    "layer_scale",
+    "category_rim",
 )
 RADAR_KEYS = ("spoke_column", "radial_step", "label_angle_deg", "rulers")
 POLAR_RULERS_KEYS = ("length_scale", "unit_pt", "inward", "outward", "x_offset_em", "y_offset_em")
@@ -835,7 +838,15 @@ BRIDGE_SERIES_KEYS = (*BASE_SERIES_KEYS, "bridge")
 BRIDGE_KEYS = ("subtotal_rows", "colors", "group_column", "panel_header")
 PANEL_HEADER_KEYS = ("label", "fontsize", "fontfamily", "color", "fill", "weight", "style")
 SIGNED_FILLS_KEYS = ("positive", "negative")
-BUBBLE_SIZE_GUIDE_KEYS = ("rect", "values", "range_count", "fontsize", "fontfamily", "visible")
+BUBBLE_SIZE_GUIDE_KEYS = (
+    "rect",
+    "values",
+    "range_count",
+    "fontsize",
+    "fontfamily",
+    "visible",
+    "stepped_leader",
+)
 LINKS_KEYS = (
     "node_keys",
     "source",

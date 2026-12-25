@@ -118,7 +118,7 @@ export interface ChartAxes {
     | { bar_inner_ratio: number }
     | { sector_column: string; rim_color: string }
     | { spoke_column: string; radial_step: number; label_angle_deg: number; rulers?: { length_scale: number; unit_pt: number; inward: number; outward: number; x_offset_em: [number, number]; y_offset_em: [number, number] } }
-    | { angular_category: string; radial_category: string; angular_period: number; inner_ratio: number; radial_step: number }
+    | { angular_category: string; radial_category: string; angular_period: number; inner_ratio: number; radial_step: number; layer_scale?: number; category_rim?: { visible: boolean; color: string; linewidth: number; length: number; major: 'in' | 'out' | 'inout' | null; minor: 'in' | 'out' | 'inout' | null } }
   kind?: ChartAxisKind
   categories?: string[]
   category_column?: string
@@ -512,7 +512,7 @@ export interface ChartSeries {
     category_color?: true
     edgecolor?: string
     edgewidth?: number
-    size_key?: { rect: [number, number, number, number]; values?: number[]; range_count?: number; fontsize: number; fontfamily?: string; visible: boolean }
+    size_key?: { rect: [number, number, number, number]; values?: number[]; range_count?: number; fontsize: number; fontfamily?: string; visible: boolean; stepped_leader?: boolean }
   }
   interval_scale_source?: string
   contour_scale?: ChartColorScale & { column: string }
@@ -1448,7 +1448,14 @@ export function validateChartModel(model: unknown): ChartVerdict {
           || typeof p.angular_category !== 'string' || !p.angular_category || typeof p.radial_category !== 'string' || !p.radial_category
           || !isFiniteNumber(p.angular_period) || !Number.isInteger(p.angular_period) || p.angular_period < 2 || p.angular_period > 360
           || !isFiniteNumber(p.inner_ratio) || p.inner_ratio < 0 || p.inner_ratio > 1 || !isFiniteNumber(p.radial_step)
-          || p.radial_step < 1 || !Number.isInteger(p.radial_step) || hi <= lo || !Number.isFinite(hi - lo)) return invalid()
+          || p.radial_step < 1 || !Number.isInteger(p.radial_step) || hi <= lo || !Number.isFinite(hi - lo)
+          || ('layer_scale' in p && (!isFiniteNumber(p.layer_scale) || p.layer_scale <= 0))) return invalid()
+        if ('category_rim' in p) {
+          const rim = p.category_rim as Record<string, unknown> | null
+          if (!keysAllowed(rim, contract.CATEGORY_RIM_KEYS) || typeof rim.visible !== 'boolean' || !isRgb(rim.color)
+            || !isFiniteNumber(rim.linewidth) || rim.linewidth < 0 || !isFiniteNumber(rim.length) || rim.length < 0
+            || ['major', 'minor'].some((level) => ![null, 'in', 'out', 'inout'].includes(rim[level] as string | null))) return invalid()
+        }
       } else if ('spoke_column' in p) {
         if (!keysAllowed(p, contract.RADAR_KEYS) || (typeof p.spoke_column !== 'string' || !p.spoke_column)
           || !isFiniteNumber(p.radial_step) || p.radial_step < 0 || (!p.radial_step && !('rulers' in p)) || hi <= lo || !Number.isFinite(hi-lo)) return invalid()
@@ -2585,7 +2592,8 @@ export function validateChartModel(model: unknown): ChartVerdict {
             ('range_count' in key ? ('values' in key || !isFiniteNumber(key.range_count) || !Number.isInteger(key.range_count) || key.range_count < 2 || key.range_count > 32)
               : (!Array.isArray(key.values) || !key.values.length || key.values.length > 256 || !key.values.every(v => isFiniteNumber(v) && v >= 0 && Number.isFinite((v * factor) ** 2)))) ||
             !isFiniteNumber(key.fontsize) || key.fontsize <= 0 || key.fontsize > 256 ||
-            ('fontfamily' in key && (typeof key.fontfamily !== 'string' || !key.fontfamily)) || typeof key.visible !== 'boolean') return invalid()
+            ('fontfamily' in key && (typeof key.fontfamily !== 'string' || !key.fontfamily)) || typeof key.visible !== 'boolean' ||
+            ('stepped_leader' in key && typeof key.stepped_leader !== 'boolean')) return invalid()
         }
         if (density && !Number.isFinite(factor * factor)) return invalid()
         if (!density) numeric.push(scale.size_column)

@@ -2886,11 +2886,16 @@ def _colour_scales_cases(binding):
     del scale["size_key"]["values"]
     scale["size_key"]["range_count"] = 4
     yield case("categorical-polar-bubbles-with-automatic-size-key", radial, "ok", binding)
+    scaled = copy.deepcopy(radial)
+    scaled["axes"][0]["polar"]["layer_scale"] = 0.77
+    yield case("categorical-polar-bubbles-with-layer-scale", scaled, "ok", binding)
     for name, change, error in (
         ("unbound-spokes", ("angular_category", "missing"), "chart_data_invalid"),
         ("numeric-rings", ("radial_category", "weight"), "chart_data_invalid"),
         ("negative-period", ("angular_period", -2), "chart_model_invalid"),
         ("fractional-step", ("radial_step", 0.5), "chart_model_invalid"),
+        ("zero-layer-scale", ("layer_scale", 0), "chart_model_invalid"),
+        ("text-layer-scale", ("layer_scale", "0.77"), "chart_model_invalid"),
     ):
         candidate = copy.deepcopy(radial)
         candidate["axes"][0]["polar"][change[0]] = change[1]

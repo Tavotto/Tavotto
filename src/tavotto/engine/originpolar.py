@@ -4,7 +4,7 @@ import math
 import struct
 from dataclasses import dataclass
 
-from . import opju, originaxisstyle, origincolumns, originpack
+from . import opju, originaxisstyle, origincolumns, originmarks, originpack, origintext
 from .patchspec import make_patch
 
 
@@ -483,6 +483,26 @@ def category_projection(raw, start, stop, layer):
         invert_x=False,
         invert_y=False,
         polar=dict(angular_period=int(hi - lo), inner_ratio=amount / 20000, radial_step=rstep),
+    )
+
+
+def category_rim(near, far, ink_record, layer_scale):
+    """分类极坐标的外圈与刻度线用同一支笔；笔宽和刻度长度都按层缩放画。"""
+    placement = originmarks.read(near, far)
+    if not placement:
+        return None
+    marks, length = placement
+    try:
+        color = opju.color(opju.sparse(ink_record, 0, 366), 362)
+    except opju.OriginFormatError:
+        return None
+    return dict(
+        visible=bool(far[38]),
+        color=color,
+        linewidth=origintext.page_points(opju.uint16(far, 21) / 500, layer_scale),
+        length=origintext.page_points(length, layer_scale),
+        major=marks["major"]["direction"] if marks["major"]["far"] else None,
+        minor=marks["minor"]["direction"] if marks["minor"]["far"] else None,
     )
 
 

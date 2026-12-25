@@ -81,6 +81,7 @@ class ReadOptions(_Standalone):
     native_numeric_scales: bool = True
     native_axis_breaks: bool = True
     native_cartesian_scale: bool = True
+    native_polar_scale: bool = True
     native_column_widths: bool = True
     native_row_positions: bool = True
     saved_column_pens: dict[str, tuple[bool, bool]] | None = None
@@ -448,6 +449,10 @@ def archive_options(embedded, displayed):
         **_source_options(embedded),
         **_axis_options(displayed["axes"], texts),
         native_cartesian_scale=True,
+        # 更早导入的分类极坐标层没有套用层缩放，重读时照旧。
+        native_polar_scale=any(
+            {"layer_scale", "category_rim"} & a.get("polar", {}).keys() for a in displayed["axes"]
+        ),
         saved_note_positions={
             t["id"]: (t["x"], t["y"])
             for t in texts

@@ -2716,10 +2716,16 @@ def _plan_origin_page(body, project):
     if sheet_graph := layout.get("worksheet_graph"):
         edits = edits.from_sheet(original, record_source, sheet_graph)
 
+    # 旧瀑布图面板保持原样、旧的分类极坐标页没有层缩放：像素比对、缩略图与复核都按当时的读法重读。
     archived_reading = {
         k: replay_options[k]
-        # 旧瀑布图面板保持原样，像素比对和缩略图也按原样重读
-        for k in ("saved_split_ticks", "saved_tick_pad", "native_waterfall_planes", *drawing)
+        for k in (
+            "saved_split_ticks",
+            "saved_tick_pad",
+            "native_waterfall_planes",
+            "native_polar_scale",
+            *drawing,
+        )
     }
 
     def refresh_preview(candidate):
