@@ -2320,6 +2320,8 @@ class Worker(wireproto.V1Handler):
             )
             return
         extra = [self.sandbox, self.out_dir.parent]
+        if self.guard_root != self.figures_dir:
+            extra.append(self.figures_dir)  # 本次运行独占的项目副本（ADR 0255）
         for getter in ("get_cachedir", "get_configdir"):
             try:
                 extra.append(getattr(matplotlib, getter)())

@@ -185,3 +185,58 @@ def test_the_run_process_refuses_to_reuse_a_spent_copy(project, tmp_path):
         assert err.value.code == "session_dead"
     finally:
         w.shutdown()
+
+
+WRITES_OVER_ITS_FIGURE = """\
+import os
+import matplotlib.pyplot as plt
+fig, ax = plt.subplots()
+ax.plot([1, 2])
+fig.savefig("fig.png")
+with open("fig.png", "ab") as f: f.write(b"tail")
+with open(ORIGINAL, "ab") as f: f.write(b"tail")
+assert os.path.getsize("fig.png") > 100
+"""
+
+
+@needs_worker
+def test_a_write_back_replay_leaves_the_original_alone(project):
+    (project / "fig.py").write_text(
+        f"ORIGINAL = {str(project / 'fig.png')!r}\n" + WRITES_OVER_ITS_FIGURE, encoding="utf-8"
+    )
+    before = _tree(project)
+    w = pool.one_shot("fig.py", str(project), "__main__", isolate_writes=[project / "fig.png"])
+    try:
+        assert "fig" in w.ensure_built()["stems"]
+        assert w.replica is not None
+    finally:
+        pool.discard(w)
+    assert _tree(project) == before
+    assert list(pr.base_dir().iterdir()) == []
+
+
+@needs_worker
+def test_a_restricted_run_may_write_in_its_copy_but_not_elsewhere(project, tmp_path, monkeypatch):
+    # 系统临时目录一直允许写，而 `tmp_path` 就在里面：给运行进程另指一个
+    (tmp_path / "t").mkdir()
+    for name in ("TMPDIR", "TEMP", "TMP"):
+        monkeypatch.setenv(name, str(tmp_path / "t"))
+    outside = tmp_path / "outside.txt"
+    body = "import matplotlib.pyplot as plt\nfig, ax = plt.subplots()\nfig.savefig('fig.png')\nopen('n.txt','w').write('x')\n"
+    (project / "fig.py").write_text(body, encoding="utf-8")
+    kw = {"write_roots": [str(tmp_path / "allowed")]}
+    w = pool.EngineWorker("fig.py", str(project), "__main__", tmp_path / "m1", **kw)
+    try:
+        assert "fig" in w.ensure_built()["stems"] and w.replica is not None
+    finally:
+        w.shutdown()
+    assert not (project / "n.txt").exists()
+    (project / "fig.py").write_text(body + f"open({str(outside)!r},'w')\n", encoding="utf-8")
+    w = pool.EngineWorker("fig.py", str(project), "__main__", tmp_path / "m2", **kw)
+    try:
+        with pytest.raises(pool.WorkerError) as err:
+            w.ensure_built()
+        assert err.value.code == "write_outside_roots"
+    finally:
+        w.shutdown()
+    assert not outside.exists()

@@ -3825,8 +3825,14 @@ class EngineWorker:
             raise  # 持锁起会话时缓存没命中：交回 `acquire` 出锁预热再来
         except launcher_mod.LauncherUnavailable as exc:  # 激活取环境失败：稳定码，什么都没起
             raise _launcher_error(exc) from exc
-        # ADR 0255：执行换到独立副本，`self.spec` 仍是原项目（身份）。绊线 / 隔离重放的写目标是原项目的绝对路径，第一期不用副本
-        if projectreplica.enabled() and not task and self.write_roots is None:
+        # ADR 0255：执行换到独立副本，`self.spec` 仍是原项目（身份）。写回的隔离重放、MCP 的授权根照旧护着原项目的绝对路径；
+        # 转换校验（影子脚本 / 改道区）有自己的写区，不叠副本
+        if (
+            projectreplica.enabled()
+            and not task
+            and not self.spec.script_source
+            and not writetripwire.has_redirect(self.write_roots)
+        ):
             try:
                 with _seg("project_copy_ms"):
                     self.replica = projectreplica.create(figures_dir)
