@@ -2903,6 +2903,15 @@ def _validate_tick_appearance(ax):
             or len(set(dims)) != len(dims)
         ):
             raise ChartModelError("chart_model_invalid", f"invalid {option} axes")
+    if "hidden_axis_lines" in ax:
+        sides = ax["hidden_axis_lines"]
+        if (
+            not isinstance(sides, list)
+            or not sides
+            or any(side not in ("left", "right", "top", "bottom") for side in sides)
+            or len(set(sides)) != len(sides)
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid hidden axis lines")
     if "secondary_ticks" in ax:
         edges = ax["secondary_ticks"]
         _keys(edges, chartfields.XY_KEYS, "secondary ticks")

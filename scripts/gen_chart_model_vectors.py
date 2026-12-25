@@ -3020,6 +3020,13 @@ def _tick_cases(binding, upper_ticks):
         ("horizontal-zero-line", dict(zero_lines=["x"]), "ok"),
         ("no-zero-line", dict(zero_lines=[]), "ok"),
         ("invalid-zero-line", dict(zero_lines=["z"]), "chart_model_invalid"),
+        ("hidden-axis-line", dict(hidden_axis_lines=["left", "top"]), "ok"),
+        ("empty-hidden-axis-lines", dict(hidden_axis_lines=[]), "chart_model_invalid"),
+        (
+            "repeated-hidden-axis-line",
+            dict(hidden_axis_lines=["left", "left"]),
+            "chart_model_invalid",
+        ),
         ("secondary-tick-edge", dict(secondary_ticks=upper_ticks), "ok"),
         (
             "secondary-minor-ratio",

@@ -3988,6 +3988,17 @@ def _read_layer(
                             ],
                         }
                         remember("axes_0", "spine_" + side, layer_record, off + 30, "mirror_axis")
+                    line_edge = cartesian.edges.get(control) if cartesian else None
+                    if (
+                        enabled
+                        and reader.hidden_axis_lines
+                        and isinstance(line_edge, originaxisstyle.Edge)
+                    ):
+                        if line_edge.line_hidden:
+                            enabled = False
+                            ax.setdefault("hidden_axis_lines", []).append(side)
+                        elif line_edge.line_unknown:
+                            diagnostics.append("axis_format")
                     patch("axes_0", "spine_" + side, enabled)
                 if not reader.native_frame and axis not in anchored:
                     patch("axes_0", "spine_" + near + "_linewidth", thick)
