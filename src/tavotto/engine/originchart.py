@@ -4176,7 +4176,6 @@ def _read_layer(
         row_labels.extend(
             originnetwork.captions(names, x, y, fontsize, len(data[names]), radius, plot[0])
         )
-        diagnostics.append("symbol_appearance")
 
     if matrix is not None:
         values, spec, table, colorbar = matrix

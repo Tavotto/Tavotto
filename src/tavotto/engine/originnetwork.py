@@ -39,6 +39,9 @@ def add_network(
         or first < 0
     ):
         raise OriginFormatError("Unresolved network node or edge references")
+    # Shape 2 draws the flat ringed circle below, checked against Origin 2027.
+    if record[23] != 2:
+        raise OriginFormatError("Unsupported network node symbol")
     tag = bytes.fromhex("8f111111 03000100")
     at = settings.find(tag)
     if (
