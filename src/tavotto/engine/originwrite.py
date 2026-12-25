@@ -137,6 +137,46 @@ def pinned_legend_overrides(overrides, manifest):
     return [*kept, *points]
 
 
+def explicit_minor_overrides(overrides, manifest):
+    """The edits with automatic minor ticks spelled as the interval they are drawn at.
+
+    A project stores a number of subdivisions. None when no edit shows automatic
+    minor ticks over a stated major interval.
+    """
+    touched = {
+        p["gid"]
+        for p in overrides
+        if (p["prop"], p["value"]) in (("minor_mode", "auto"), ("minor_visible", True))
+    }
+    spelled = {}
+    for element in manifest.get("elements", ()):
+        if element["gid"] not in touched:
+            continue
+        values = {f["prop"]: f.get("value") for f in element["editable"]}
+        major = values.get("major_step")
+        if (
+            values.get("minor_visible") is not True
+            or values.get("minor_mode") != "auto"
+            or type(major) not in (int, float)
+            or not major > 0
+        ):
+            continue
+        # matplotlib's AutoMinorLocator divides these leading digits in five.
+        leading = 10 ** (math.log10(major) % 1)
+        parts = 5 if any(math.isclose(leading, x, rel_tol=1e-5) for x in (1, 2.5, 5, 10)) else 4
+        spelled[element["gid"]] = major / parts
+    if not spelled:
+        return None
+    kept = [
+        p
+        for p in overrides
+        if p["gid"] not in spelled or p["prop"] not in ("minor_mode", "minor_step")
+    ]
+    for gid, step in spelled.items():
+        kept += [make_patch(gid, "minor_mode", "step"), make_patch(gid, "minor_step", step)]
+    return kept
+
+
 def dormant_minor_overrides(overrides, defaults):
     """The edits without the imported interval of minor ticks that are hidden.
 

@@ -1829,3 +1829,18 @@ def test_hidden_minor_interval_set_by_the_user_is_not_dropped_silently(project):
         "/api/assets/origin-copy", json={**hidden, "chart_revision": view["chart_revision"]}
     )
     assert response.status_code == 409, response.json
+
+
+@pytest.mark.parametrize("name", ["clusterellipse", "ColumnLine"])
+def test_automatic_minor_ticks_are_saved_as_the_interval_they_show(project, name):
+    client, _ = project
+    panel = _open(client, (IRIS.parent / "originlab" / f"{name}.opju").read_bytes(), name)
+    gid = "axes_0.yticks"
+    automatic = {
+        **panel,
+        "patches": [*panel["patches"], dict(gid=gid, prop="minor_mode", value="auto")],
+    }
+    view = _view(client, automatic)
+    cold = _view(client, _open(client, _save(client, automatic, view), "copy"))
+    assert cold["svg"] == view["svg"]
+    assert _values(_element(cold, gid))["minor_mode"] == "step"

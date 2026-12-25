@@ -1652,18 +1652,27 @@ def _plan_origin_page(body, project):
     embedded = chartbundle.extract_chart(hot.input_svg)
     if embedded is None:
         raise ValueError("Missing original worksheet binding")
-    if pinned := originwrite.pinned_legend_overrides(hot.overrides, hot.manifest):
-        # A project stores a legend as a page position, not as a named corner.
-        # Save the corner that is on screen, provided it paints the same page.
+    # A project stores a legend as a page position and minor ticks as a count.
+    # Say a named corner or an automatic interval that way before saving,
+    # provided the page stays pixel for pixel what is on screen.
+    for spell_out in (originwrite.pinned_legend_overrides, originwrite.explicit_minor_overrides):
+        if not (spelled := spell_out(hot.overrides, hot.manifest)):
+            continue
         placed = _render_chart_snapshot(
             file_id,
             hot.chart,
             render_profile=hot.render_profile,
-            overrides=pinned,
+            overrides=spelled,
             **source_ref,
         )
-        if not _compare_manifests(hot.manifest, placed.manifest)[0]:
-            hot = placed
+        if _compare_manifests(hot.manifest, placed.manifest)[0]:
+            continue
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="origin-spelled-", dir=CACHE_DIR) as temp:
+            if pdfbackend.compare_svg_preview_pixels(
+                hot.svg, placed.svg, REPLAY_PIXEL_WIDTH, Path(temp)
+            ):
+                hot = placed
     # Same-source previews must use the displayed profile and source reference.
     # A replacement source has its own explicit render in preview_source below.
     render_preview = functools.partial(
