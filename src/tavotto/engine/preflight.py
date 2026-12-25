@@ -284,9 +284,14 @@ def page_height_cap(profile: dict, width_mm: float) -> tuple[str, float] | None:
     return best
 
 
+def height_tolerance(profile: dict) -> float:
+    """高度上限的容差（mm），同页宽。"""
+    return _num_or((profile.get("widths_mm") or {}).get("tolerance_mm"), 0.5)
+
+
 def over_height_cap(cap: float, height_mm: float, profile: dict) -> bool:
-    """超过高度上限没有；容差同页宽。预检与投稿核对共用。"""
-    return height_mm > cap + _num_or((profile.get("widths_mm") or {}).get("tolerance_mm"), 0.5)
+    """超过高度上限没有。预检、投稿核对与一键排版共用同一容差。"""
+    return height_mm > cap + height_tolerance(profile)
 
 
 def _check_page_height(page: dict, profile: dict, sink: _Sink) -> None:
