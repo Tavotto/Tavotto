@@ -54,3 +54,12 @@ def test_single_column_key_has_the_column_sample(project):
     assert values["axes_0.legend", "labelspacing"] == 0.205
     legend = _legend(opened["chart"])
     assert legend["handle_height"] == pytest.approx((0.95 - 0.35 * 0.7) / 0.65)
+
+
+def test_older_project_keeps_its_default_font_legend(project):
+    # Only 10.4 legends name the application font; older pages replay as before.
+    client, _ = project
+    raw = (SAMPLE.parents[1] / "originlab/arrow.opju").read_bytes()
+    response = client.post("/api/assets/import?name=a.opju&page=Graph1", data=raw)
+    patched = {(p["gid"], p["prop"]) for p in response.get_json()["imported_chart"]["overrides"]}
+    assert ("axes_0.legend.texts_0", "fontfamily") not in patched
