@@ -17,6 +17,8 @@ from tavotto.rendercore.svgcheck import parse_svg, strip_matplotlib_doctype
 from tavotto.svgcoord import (
     IDENTITY,
     apply,
+    build_id_map,
+    build_parent_map,
     compose,
     node_matrix,
     parse_transform,
@@ -136,3 +138,44 @@ def test_compose_order_matches_rendercore_convention():
 
     a, b = (1.0, 2.0, 3.0, 4.0, 5.0, 6.0), (7.0, 8.0, 9.0, 10.0, 11.0, 12.0)
     assert compose(a, b) == ir.compose(a, b)
+
+
+def test_node_matrix_with_parent_and_id_maps_matches_unmapped():
+    """带/不带 parent_map 与 id_map 的所有组合对嵌套变换及 use 锚点完全一致。"""
+    svg = (
+        b'<svg xmlns="http://www.w3.org/2000/svg" id="root" width="100pt" height="100pt">'
+        b'<defs><rect id="sym" width="4" height="4"/></defs>'
+        b'<g id="g1" transform="translate(10, 20)">'
+        b'<g id="g2" transform="rotate(30, 5, 7) scale(2, 3)">'
+        b'<path id="leaf" transform="translate(-1, 4)" d="M0 0L1 1"/>'
+        b'<use id="u1" href="#sym" x="6" y="8" transform="rotate(15)"/>'
+        b"</g></g></svg>"
+    )
+    root = ET.fromstring(svg)
+    pmap = build_parent_map(root)
+    imap = build_id_map(root)
+    for nid in ("root", "sym", "g1", "g2", "leaf", "u1"):
+        base = node_matrix(root, nid)
+        assert node_matrix(root, nid, parent_map=pmap) == base
+        assert node_matrix(root, nid, id_map=imap) == base
+        assert node_matrix(root, nid, parent_map=pmap, id_map=imap) == base
+    with pytest.raises(KeyError):
+        node_matrix(root, "missing", parent_map=pmap, id_map=imap)
+
+
+def test_node_matrix_stops_at_given_subtree_root():
+    """传入外层 parent_map 但以子树为 root 时，不应把 root 之上的祖先变换混入。"""
+    svg = (
+        b'<svg xmlns="http://www.w3.org/2000/svg" id="root" width="100pt" height="100pt">'
+        b'<g id="outer" transform="translate(100, 200)">'
+        b'<g id="sub" transform="translate(3, 4)">'
+        b'<rect id="item" transform="scale(2)" width="1" height="1"/>'
+        b"</g></g></svg>"
+    )
+    root = ET.fromstring(svg)
+    pmap = build_parent_map(root)
+    imap = build_id_map(root)
+    sub = imap["sub"]
+    expected = node_matrix(sub, "item")
+    assert node_matrix(sub, "item", parent_map=pmap, id_map=imap) == expected
+    assert apply(expected, 1.0, 2.0) == pytest.approx((5.0, 8.0), abs=1e-12)

@@ -294,11 +294,11 @@ class Case13RestrictedEntry(GuardianBase):
 
     OWNER = "tests/test_execution_fallback_e2e.py::test_a_browser_mode_service_never_falls_back_to_native"
 
-    def entry(self, case="s06_savefig_pil_readback"):
+    def entry(self, case="s05_dynamic_rename"):
         return cg.EX.find(cg.EX.load_entries(), "compat_v2", case)
 
     def v2_row(self, status_stage="failed", baseline_match=True):
-        row = cg.new_row("s06_savefig_pil_readback", "authenticated_server_safe")
+        row = cg.new_row("s05_dynamic_rename", "authenticated_server_safe")
         row["native"] = {"status": "passed", "result": native_result()}
         row["comparable"] = True
         row["executions"].update(native=1, tavotto=1)
@@ -312,8 +312,8 @@ class Case13RestrictedEntry(GuardianBase):
         path, name = self.OWNER.split("::")
         self.assertIn(f"def {name}", (Path(cg.ROOT) / path).read_text(encoding="utf-8"))
 
-    def test_declarations_exist_for_the_three_controls_and_cite_the_owner(self):
-        for case in ("s04b_savefig_tmp_replace", "s05_dynamic_rename", "s06_savefig_pil_readback"):
+    def test_declarations_exist_for_the_two_controls_and_cite_the_owner(self):
+        for case in ("s04b_savefig_tmp_replace", "s05_dynamic_rename"):
             entry = self.entry(case)
             self.assertEqual(entry["outcome"], "expected_limitation")
             self.assertIn(self.OWNER, [r["ref"] for r in entry["references"]])

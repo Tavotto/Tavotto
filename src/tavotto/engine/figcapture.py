@@ -2612,6 +2612,90 @@ def savefig_effective_names(fname, kwargs: dict, canvas=None) -> list:
     return [name.rstrip(".") + "." + fmt]
 
 
+#: 调用名末段 → 它会读回哪类文件（`saved_file_readers`）。`binary` = png / pdf / tiff…，`text` = svg / eps / ps / pgf
+_READS_BINARY = frozenset(
+    {"imread", "PdfReader", "PdfFileReader", "PdfDocument", "Document", "convert_from_path"}
+)
+_READS_TEXT = frozenset({"read_text", "parse", "svg2rlg"})
+_READS_BOTH = frozenset(
+    {"read_bytes", "getsize", "stat", "lstat", "copyfile", "copy2", "add_picture", "insert_image", "drawImage"}
+)  # fmt: skip
+
+
+def saved_file_readers(source: bytes) -> set[str]:
+    """这份源码里有没有「把存出去的图再读回来」的写法，读的是哪类文件：`{"binary", "text"}` 的子集。纯函数，永不抛。
+
+    只决定被拦截的 savefig 要不要在暂存覆盖层里多渲染一份（`worker._reads_saved_files`），**不是正确性判据**：认多了只是慢一点，
+    认漏了由守卫账本照旧判 blocked。所以只看调用的名字，不追路径也不追执行顺序。"""
+    import ast  # noqa: PLC0415
+
+    kinds: set[str] = set()
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return kinds
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            # `from cv2 import imread as load`：之后的调用名认不出来，import 本身就算
+            names = {alias.name for alias in node.names}
+            if names & (_READS_BINARY | _READS_BOTH | {"open"}):
+                kinds.add("binary")
+            if names & (_READS_TEXT | _READS_BOTH | {"open"}):
+                kinds.add("text")
+            continue
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        name = getattr(func, "attr", None) or getattr(func, "id", None)
+        if name in _READS_BINARY:
+            kinds.add("binary")
+        elif name in _READS_TEXT:
+            kinds.add("text")
+        elif name in _READS_BOTH:
+            kinds |= {"binary", "text"}
+        elif name == "copy" and node.args and isinstance(func, (ast.Attribute, ast.Name)):
+            # `shutil.copy(a, b)`；`df.copy()` / `copy.copy(x)` 不是
+            if len(node.args) + len(node.keywords) >= 2:
+                kinds |= {"binary", "text"}
+        elif name == "open":
+            method = isinstance(func, ast.Attribute)
+            values = [*node.args[0 if method else 1 :], *(k.value for k in node.keywords)]
+            modes = [
+                v.value
+                for v in values
+                if isinstance(v, ast.Constant)
+                and isinstance(v.value, str)
+                and 0 < len(v.value) <= 4
+                and set(v.value) <= set("rwaxbt+")
+            ]
+            if modes and "r" not in modes[0] and "+" not in modes[0]:
+                continue  # 只写
+            if modes:
+                kinds |= {"binary", "text"} if "b" in modes[0] else {"text"}
+            elif method:
+                kinds.add("binary")  # `Image.open` / `fitz.open` / `pikepdf.open`
+                if not node.args:
+                    kinds.add("text")  # `path.open()`
+            else:
+                kinds.add("text")
+    return kinds
+
+
+def is_user_source(file: str) -> bool:
+    """`file` 是不是用户自己的 `.py`（不是标准库、第三方包、引擎自己的模块）。只比路径，不碰磁盘。"""
+    if not file.endswith(".py"):
+        return False
+    parts = file.replace("\\", "/").split("/")
+    if "site-packages" in parts or "dist-packages" in parts:
+        return False
+    here = os.path.dirname(os.path.abspath(__file__))
+    path = os.path.normcase(os.path.abspath(file))
+    return not any(
+        path.startswith(os.path.normcase(d).rstrip(os.sep) + os.sep)
+        for d in (here, os.path.dirname(os.__file__))
+    )
+
+
 def savefig_call(fname, kwargs: dict) -> dict:
     """一次 `fig.savefig(fname, **kwargs)` 里决定产物长相的参数 → JSON 对象。
 
@@ -6232,6 +6316,12 @@ class BlockedFileOps:
             elif self._spill_hit(ev, real):
                 return True
         return False
+
+    def observe_saved(self) -> None:
+        """被拦截的 savefig 目标整体记为已观察（确定偏差）：副本没能让所有读者都看到同一份（`worker._distrust_saved_copies`）。"""
+        for ev in (*self._events, *self._spill.values()):
+            if ev["kind"] == self.KIND_SAVEFIG:
+                ev["observed"] = True
 
     def _signal(self, kind: str, via: str) -> None:
         key = (kind, via)

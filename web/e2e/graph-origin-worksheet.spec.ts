@@ -1,11 +1,9 @@
 import { test } from './fixtures'
 import { originWorksheets } from './origin-worksheet'
 
+// originlab/TerDensity is absent: the product refuses point density colouring
+// (originchart.POINT_DENSITY_COLOURS) until it matches Origin 2027. Restore it with the reader.
 for (const { title, run } of originWorksheets([
-  {
-    file: 'originlab/TerDensity', field: 'data-chart-data', title: 'a ternary component driving both position and density',
-    cell: { column: 'Book1_A', row: 0, value: 0.25, linkedColumns: ['Book1_A'] },
-  },
   {
     file: 'originlab/CorrChord', field: 'data-chart-data', title: 'the width at one end of a paired chord',
     cell: { column: 'Book613_D@3', row: 1, value: 2, linkedColumns: ['Book613_D@3'] },

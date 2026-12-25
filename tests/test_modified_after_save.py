@@ -71,6 +71,12 @@ CASES = {
     "draw_only": HEAD + '    fig.savefig("fig.png")\n    fig.canvas.draw()\n',
     # 只改 rcParams：不改已有的 artist，不算改图
     "rc_only": HEAD + '    fig.savefig("fig.png")\n    plt.rcParams["lines.linewidth"] = 5\n',
+    # 存完用 Python 读回：safe 会在覆盖层里真渲染一份（ADR 0239 D1-1），那次渲染不算脚本改图
+    "readback": HEAD + '    fig.savefig("fig.png")\n    plt.imread("fig.png")\n',
+    "readback_tight": HEAD
+    + '    fig.savefig("fig.png", bbox_inches="tight")\n    plt.imread("fig.png")\n',
+    "readback_then_mutated": HEAD
+    + '    fig.savefig("fig.png")\n    plt.imread("fig.png")\n    ax.set_title("mutated")\n',
 }
 EXPECT = {
     "mutated": True,
@@ -80,6 +86,9 @@ EXPECT = {
     "saved_again": False,
     "rc_only": False,
     "draw_only": False,
+    "readback": False,
+    "readback_tight": False,
+    "readback_then_mutated": True,
 }
 
 

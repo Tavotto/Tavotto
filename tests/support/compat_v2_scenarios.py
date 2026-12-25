@@ -384,22 +384,13 @@ _add(
         (6,),
         "savefig 后 PIL Image.open 读回",
         "Safe 把 savefig 目标改写到别处，读回找不到 -> safe_file_operation_blocked（死胡同，只能手动）",
-        "识别 savefig->读回：直接 Native；或 blocked 后静默回退 Native（一次）",
+        "Safe 直接成功：savefig 在暂存覆盖层里真写一份，读回看得到（ADR 0239 D1-1）",
         1,
-        2,
+        1,
         "figure",
-        main_baseline={
-            "final_phase": "action_required",
-            "outcome_kind": "failed",
-            "failed_figures": [],
-            "problem_codes": ["safe_file_operation_blocked"],
-            "error_type": "FileNotFoundError",
-            "exec_count": 1,
-            "figures_valid": 0,
-            "side_effect_count": None,
-        },
     ),
-    _fig(OneOf(1, 2), title_re=r"\d+x\d+"),
+    # 同一张图存成两个文件名：safe 按文件名各算一张
+    _fig(1, title_re=r"\d+x\d+", figures_valid=2, figures_captured=2),
 )
 _add(
     _scenario(
