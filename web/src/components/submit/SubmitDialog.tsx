@@ -21,6 +21,7 @@ import {
   BookOpen,
   Check,
   ChevronRight,
+  CircleAlert,
   CircleCheck,
   CircleDashed,
   CircleQuestionMark,
@@ -314,6 +315,8 @@ function StateMark({ r, done }: { r: SubmissionCheckRequirement; done?: 'fixed' 
     return <CircleCheck size={ICON_SIZE.sm} className="text-ink-2" aria-label={rowResult(r, done)} />
   if (r.state === 'not_applicable') return <Minus size={ICON_SIZE.sm} className="text-ink-faint" aria-label={rowResult(r, done)} />
   if (r.state === 'choose' && isJudged(r)) return <CircleDashed size={ICON_SIZE.sm} className="text-ink-3" aria-label={rowResult(r, done)} />
+  // 已经量出超过上限：不是「判不了」，不用问号
+  if (r.per_canvas.some((pc) => pc.over)) return <CircleAlert size={ICON_SIZE.sm} className="text-ink-2" aria-label={rowResult(r, done)} />
   return <CircleQuestionMark size={ICON_SIZE.sm} className="text-ink-3" aria-label={rowResult(r, done)} />
 }
 

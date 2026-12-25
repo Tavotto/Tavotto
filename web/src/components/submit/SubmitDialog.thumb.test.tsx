@@ -85,6 +85,10 @@ it('最大高度真超过时写明「超过上限」；含图注、判不了的�
     root!.render(<TooltipProvider><SubmitDialog /></TooltipProvider>)
   })
   expect(document.querySelector('[data-submit-req="over"]')?.textContent).toContain('超过上限')
+  // 图标也要分开：已判超过的不用「判不了」的问号
+  const mark = (id: string) => document.querySelector(`[data-submit-req="${id}"] svg`)?.innerHTML
+  expect(mark('over')).toBeTruthy()
+  expect(mark('over')).not.toBe(mark('caption'))
   const caption = document.querySelector('[data-submit-req="caption"]')
   expect(caption).not.toBeNull()
   expect(caption?.textContent).not.toContain('超过上限')
