@@ -568,7 +568,7 @@ describe('保存时转 CMYK（ADR 0256）', () => {
   it('有一张回执是 rgb：按图点名', async () => {
     await seed('rgb')
     await saveSubmission('/out')
-    expect([row().state, reportResult()]).toEqual(['confirm', '图 2 仍为 RGB'])
+    expect([row().state, reportResult()]).toEqual(['confirm', '图 2 未能转为 CMYK'])
   })
   it('回执没带 color_space：不说符合', async () => {
     await seed(undefined)

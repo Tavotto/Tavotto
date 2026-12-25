@@ -3370,7 +3370,7 @@
     "result": {
       "willConvert": "Wird CMYK; Farben leicht anders",
       "colorShift": "Farben leicht anders",
-      "stillRgb": "noch RGB",
+      "stillRgb": "nicht in CMYK umgewandelt",
       "needsConversion": "In CMYK umwandeln",
       "pass": "erfüllt",
       "fixed": "behoben",

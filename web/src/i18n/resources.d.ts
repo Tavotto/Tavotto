@@ -5250,7 +5250,7 @@ export default interface Resources {
         "over": "超过上限",
         "partSep": "，",
         "pass": "符合",
-        "stillRgb": "仍为 RGB",
+        "stillRgb": "未能转为 CMYK",
         "under": "小于下限",
         "willConvert": "保存时自动转换，颜色略有变化"
       },

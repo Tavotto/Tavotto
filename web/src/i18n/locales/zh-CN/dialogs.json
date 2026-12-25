@@ -3354,7 +3354,7 @@
     "result": {
       "willConvert": "保存时自动转换，颜色略有变化",
       "colorShift": "颜色略有变化",
-      "stillRgb": "仍为 RGB",
+      "stillRgb": "未能转为 CMYK",
       "needsConversion": "需另行转为 CMYK",
       "pass": "符合",
       "fixed": "已改",

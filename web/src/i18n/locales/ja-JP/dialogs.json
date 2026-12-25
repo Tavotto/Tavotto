@@ -3327,7 +3327,7 @@
     "result": {
       "willConvert": "保存時に変換（色味が少し変化）",
       "colorShift": "色味が少し変化します",
-      "stillRgb": "RGB のままです",
+      "stillRgb": "CMYK に変換できませんでした",
       "needsConversion": "別途 CMYK への変換が必要",
       "pass": "適合",
       "fixed": "修正済み",

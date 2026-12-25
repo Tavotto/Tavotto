@@ -3327,7 +3327,7 @@
     "result": {
       "willConvert": "저장 시 변환, 색이 약간 달라짐",
       "colorShift": "색이 약간 달라집니다",
-      "stillRgb": "아직 RGB",
+      "stillRgb": "CMYK로 변환하지 못함",
       "needsConversion": "CMYK로 별도 변환 필요",
       "pass": "충족",
       "fixed": "수정됨",

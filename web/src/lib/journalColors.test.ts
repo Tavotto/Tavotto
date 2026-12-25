@@ -100,7 +100,7 @@ describe('保存时转 CMYK（ADR 0256）', () => {
   it('有一张还是 RGB：点名那一张，不说符合', () => {
     const [r] = judgeSavedColorRows(willConvert(), [file('a', 'cmyk'), file('b', 'rgb')])
     expect([r.state, r.saved_color, isOutOfLimit(r), rowResult(r, undefined, new Map([['a', 1], ['b', 2]]))]).toEqual([
-      'confirm', 'rgb', true, '图 2 仍为 RGB',
+      'confirm', 'rgb', true, '图 2 未能转为 CMYK',
     ])
   })
   it('回执没带量测值、有图没导出、一张都没有：不下结论（不凭请求说符合）', () => {

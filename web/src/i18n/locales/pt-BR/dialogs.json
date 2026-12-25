@@ -3413,7 +3413,7 @@
     "result": {
       "willConvert": "Será CMYK; as cores mudam um pouco",
       "colorShift": "As cores mudam um pouco",
-      "stillRgb": "ainda em RGB",
+      "stillRgb": "não convertido para CMYK",
       "needsConversion": "Converter para CMYK",
       "pass": "atende",
       "fixed": "corrigido",

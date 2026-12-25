@@ -3456,7 +3456,7 @@
     "result": {
       "willConvert": "Будет CMYK; цвета чуть изменятся",
       "colorShift": "Цвета чуть изменятся",
-      "stillRgb": "всё ещё RGB",
+      "stillRgb": "не преобразовано в CMYK",
       "needsConversion": "Преобразуйте в CMYK",
       "pass": "соответствует",
       "fixed": "исправлено",

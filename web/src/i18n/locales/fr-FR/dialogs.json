@@ -3413,7 +3413,7 @@
     "result": {
       "willConvert": "Passera en CMJN ; teintes modifiées",
       "colorShift": "Teintes un peu modifiées",
-      "stillRgb": "encore en RVB",
+      "stillRgb": "non converti en CMJN",
       "needsConversion": "À convertir en CMJN",
       "pass": "conforme",
       "fixed": "corrigé",

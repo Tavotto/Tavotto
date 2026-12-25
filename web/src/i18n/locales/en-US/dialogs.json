@@ -3397,7 +3397,7 @@
     "result": {
       "willConvert": "Converted on save; colors shift a bit",
       "colorShift": "Colors shift a bit",
-      "stillRgb": "still RGB",
+      "stillRgb": "not converted to CMYK",
       "needsConversion": "Convert to CMYK separately",
       "pass": "meets it",
       "fixed": "fixed",
