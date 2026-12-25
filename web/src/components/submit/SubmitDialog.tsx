@@ -645,7 +645,7 @@ function Saved() {
         </p>
         {failed.length > 0 && <p className="text-xs text-ink-3">{st('save.someFailed', { count: failed.length })}</p>}
         {notMet.map((r) => (
-          <p key={r.id} className="text-xs text-ink-3" data-submit-not-met={r.check}>
+          <p key={r.id} className="text-xs text-ink-3" data-submit-not-met={r.check ?? 'color_mode'}>
             {/* 「字体未嵌入」自己说得清是哪一项，不再前缀「字体嵌入」 */}
             {[r.file_size ? rowName(r) : null, rowResult(r, undefined, figNo)].filter(Boolean).join(' · ')}
           </p>

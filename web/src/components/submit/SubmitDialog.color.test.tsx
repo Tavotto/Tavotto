@@ -74,6 +74,6 @@ it('结果页写保存时转；存完仍是 RGB 时点名，看过了也照写',
   )
   expect(row()).toContain('仍为 RGB')
   await act(async () => useSubmitSaveStore.setState({ view: 'saved', files, folder: '/tmp/out' }))
-  expect(document.querySelector('[data-submit-oversize]')!.textContent).toContain('仍为 RGB')
+  expect(document.querySelector('[data-submit-not-met]')!.textContent).toContain('仍为 RGB')
   expect(text()).not.toContain('符合 · 颜色会略有变化')
 })
