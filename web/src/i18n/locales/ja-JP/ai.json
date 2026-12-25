@@ -1270,6 +1270,17 @@
       "relationship": "関係を見る",
       "distribution": "分布を見る"
     },
+    "signif": {
+      "label": "有意差",
+      "none": "表示しない",
+      "count_other": "{{count}} 件を表示",
+      "add": "比較を追加",
+      "star": "アスタリスク",
+      "p": "P 値",
+      "first": "1 つ目の群",
+      "second": "2 つ目の群",
+      "remove": "この比較を削除"
+    },
     "glyphGap": "図内の一部の文字に使用できるフォントがないため、四角形で表示されます。",
     "whyNot": {
       "summary_hides_spread": "棒グラフとエラーバーは通常、平均値とばらつきのみを表し、個々の観測値は表示されません。",

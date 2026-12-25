@@ -1295,6 +1295,18 @@
       "relationship": "Zusammenhang erkennen",
       "distribution": "Verteilung erkennen"
     },
+    "signif": {
+      "label": "Signifikanz",
+      "none": "Keine",
+      "count_one": "{{count}} Vergleich",
+      "count_other": "{{count}} Vergleiche",
+      "add": "Vergleich hinzufügen",
+      "star": "Sterne",
+      "p": "P-Wert",
+      "first": "Erste Gruppe",
+      "second": "Zweite Gruppe",
+      "remove": "Diesen Vergleich entfernen"
+    },
     "glyphGap": "Für einen Teil des Texts in der Abbildung ist keine Schrift verfügbar; er wird als Kästchen angezeigt.",
     "whyNot": {
       "summary_hides_spread": "Säulen und Fehlerbalken stehen meist nur für Mittelwert und Streuung; einzelne Beobachtungen werden nicht gezeigt.",

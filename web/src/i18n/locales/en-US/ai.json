@@ -1314,6 +1314,18 @@
       "relationship": "See a relationship",
       "distribution": "See the distribution"
     },
+    "signif": {
+      "label": "Significance",
+      "none": "None",
+      "count_one": "{{count}} comparison",
+      "count_other": "{{count}} comparisons",
+      "add": "Add comparison",
+      "star": "Stars",
+      "p": "P value",
+      "first": "First group",
+      "second": "Second group",
+      "remove": "Remove this comparison"
+    },
     "glyphGap": "Some text in the figure has no available font and will appear as boxes.",
     "whyNot": {
       "summary_hides_spread": "Bars and error bars usually stand for the mean and spread only; individual observations are not shown.",
