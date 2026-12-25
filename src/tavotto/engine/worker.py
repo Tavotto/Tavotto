@@ -868,6 +868,11 @@ def _install_show_capture() -> None:
 
 
 def _patched_savefig(self, fname, *args, **kwargs):
+    with _PKG.deferredsave.quiet():
+        return _intercepted_savefig(self, fname, args, kwargs)
+
+
+def _intercepted_savefig(self, fname, args, kwargs):
     """通用兜底：raw fig.savefig 的脚本也被捕获；同 stem 的 pdf/png 只记一次。
 
     写进文件对象（BytesIO 等）的不拦：那不是一份图产物，脚本接着要读它
@@ -1046,6 +1051,7 @@ def _save_for_real(fig, fname, args, kwargs):
     """照原样存盘；失败照原样抛给脚本。渲染自己的置脏不算「脚本存后又改」（`mark_saved`）。
 
     自动布局在存盘时算出的位置存完即还原：编辑基础与不用副本时一样是没画过的图，否则导出会多排一遍（实测偏 0.1 mm）。"""
+    _PKG.deferredsave.flush(force=True)  # 先补齐前面推迟的：可能是同一个文件
     dirty = getattr(fig, figcapture.DIRTY_SINCE_SAVE, None)
     try:
         with _PKG.pathgeom.keep_layout(fig):

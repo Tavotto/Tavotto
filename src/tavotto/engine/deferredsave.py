@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import sys
 import threading
+from contextlib import contextmanager
 
 #: 自带编译扩展、但自己不会按路径去读图片文件的包（经 Python 的 `open` 读的不算，审计事件看得见）。
 #: 刻意不列：`cv2`、`fitz`、`rasterio`、`pyvips`……不在这里 = 当场存
@@ -153,27 +154,34 @@ def finish() -> int:
 
 def defer(render) -> bool:
     """记下一次存图。回 False = 这次推迟不得，调用方当场画。"""
-    if _root is None or getattr(_busy, "on", False) or not _modules_trusted() or _lxml_in_use():
+    if _root is None or not _modules_trusted() or _lxml_in_use():
         return False
     with _lock:
         _pending.append(render)
     return True
 
 
-def flush() -> None:
+@contextmanager
+def quiet():
+    """引擎自己在 savefig 里核对路径，不算有人要看图。"""
+    outer = getattr(_busy, "on", False)
+    _busy.on = True
+    try:
+        yield
+    finally:
+        _busy.on = outer
+
+
+def flush(*, force: bool = False) -> None:
     """按原顺序补齐。补画自己碰文件不再触发；某一张画不出来只记一行，不替脚本抛一个它没做过的操作的错。"""
-    if not _pending or getattr(_busy, "on", False):
+    if not _pending or (getattr(_busy, "on", False) and not force):
         return
-    with _lock:
-        _busy.on = True
-        try:
-            while _pending:
-                try:
-                    _pending.pop(0)()
-                except Exception as exc:  # noqa: BLE001
-                    print(f"[deferredsave] 补存没有写成: {type(exc).__name__}", file=sys.stderr)
-        finally:
-            _busy.on = False
+    with _lock, quiet():
+        while _pending:
+            try:
+                _pending.pop(0)()
+            except Exception as exc:  # noqa: BLE001
+                print(f"[deferredsave] 补存没有写成: {type(exc).__name__}", file=sys.stderr)
 
 
 def _hook(event, args) -> None:

@@ -442,10 +442,17 @@ def test_a_save_that_fails_still_fails_in_the_script(project, tmp_path, save):
 
 @needs_worker
 def test_a_figure_nobody_looks_at_is_never_rendered(project, tmp_path):
+    """连着存几种格式、再存下一张图，都不算「有人看」。"""
+    (project / "fig.py").write_text(
+        SCRIPT + "for e in ('pdf', 'svg'): fig.savefig(os.path.join(HERE, 'fig.' + e), dpi=600)\n"
+        "fig2, ax2 = plt.subplots()\nfig2.savefig('two.png')\n",
+        encoding="utf-8",
+    )
     w = _worker(project, tmp_path, "d")
     try:
         w.ensure_built()
         assert (w.replica.root / "fig.png").read_bytes() == b"old"
+        assert not [n for n in ("fig.pdf", "fig.svg", "two.png") if (w.replica.root / n).exists()]
     finally:
         w.shutdown()
 
