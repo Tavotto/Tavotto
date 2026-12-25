@@ -563,7 +563,7 @@ describe('保存时转 CMYK（ADR 0256）', () => {
     expect([row().will_convert, row().state]).toEqual([true, 'confirm'])
     await saveSubmission('/out')
     expect(sentCmyk()).toEqual([true, true])
-    expect([row().state, reportResult()]).toEqual(['pass', '符合 · 颜色会略有变化'])
+    expect([row().state, reportResult()]).toEqual(['pass', '符合 · 颜色略有变化'])
   })
   it('有一张回执是 rgb：按图点名', async () => {
     await seed('rgb')

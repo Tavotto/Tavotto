@@ -66,7 +66,7 @@ it('结果页写保存时转；存完仍是 RGB 时点名，看过了也照写',
     }),
   )
   const row = () => document.querySelector('[data-submit-req="v2:c"]')!.textContent
-  expect(row()).toContain('保存时转为 CMYK，颜色会略有变化')
+  expect(row()).toContain('保存时转换，颜色略有变化')
   expect(row()).not.toContain('需另行转为 CMYK')
   const files = [{ canvasId: 'c1', name: 'Figure 1.pdf', status: 'done' as const, manifest: null, mm: null, colorSpace: 'rgb' as const }]
   await act(async () =>
@@ -75,5 +75,5 @@ it('结果页写保存时转；存完仍是 RGB 时点名，看过了也照写',
   expect(row()).toContain('仍为 RGB')
   await act(async () => useSubmitSaveStore.setState({ view: 'saved', files, folder: '/tmp/out' }))
   expect(document.querySelector('[data-submit-not-met]')!.textContent).toContain('仍为 RGB')
-  expect(text()).not.toContain('符合 · 颜色会略有变化')
+  expect(text()).not.toContain('符合 · 颜色略有变化')
 })

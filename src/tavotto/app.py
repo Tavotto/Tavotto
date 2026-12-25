@@ -18016,13 +18016,8 @@ def api_pro_submission_check_color_mode():
         return jsonify({"error": "journal_id 不合规", "code": "invalid_request"}), 400
     from .engine import journals as engine_journals
 
-    cached = engine_journalfacts_remote.cached_bundle(journal_id)
     try:
-        mode = engine_submissioncheck.color_category(
-            journal_id,
-            catalog=engine_submissioncheck.effective_catalog(),
-            bundle=cached[1] if cached is not None else None,
-        )
+        mode = engine_submissioncheck.cached_color_category(journal_id)
     except engine_journals.JournalCatalogError:
         mode = None
     return jsonify({"color_mode": mode})

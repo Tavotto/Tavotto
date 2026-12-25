@@ -5238,7 +5238,7 @@ export default interface Resources {
       "result": {
         "acked": "看过了",
         "choose": "等你选",
-        "colorShift": "颜色会略有变化",
+        "colorShift": "颜色略有变化",
         "confirm": "对着原文看一眼",
         "figs": "图 {{figs}} {{state}}",
         "fixable": "可以照原文改",
@@ -5252,7 +5252,7 @@ export default interface Resources {
         "pass": "符合",
         "stillRgb": "仍为 RGB",
         "under": "小于下限",
-        "willConvert": "保存时转为 CMYK，颜色会略有变化"
+        "willConvert": "保存时转换，颜色略有变化"
       },
       "running": "核对中",
       "save": {

@@ -512,6 +512,33 @@ def color_category(
     return marks.pop() if len(marks) == 1 else None
 
 
+_color_memo: dict[tuple, str | None] = {}
+
+
+def cached_color_category(journal_id: str) -> str | None:
+    """`color_category`，读本机缓存的两份期刊库。读 v1 要把整份目录重新校验（秒级），所以按两份缓存的版本记住答案。"""
+    from . import journalfacts_remote, journalremote
+
+    root = journalremote.cache_dir()
+    stamps = []
+    for path in (root / journalremote.INDEX_NAME, root / "bundles"):
+        try:
+            st = path.stat()
+            stamps.append((st.st_mtime_ns, st.st_size))
+        except OSError:
+            stamps.append(None)
+    cached = journalfacts_remote.cached_bundle(journal_id)
+    rev, bundle = cached if cached is not None else (None, None)
+    key = (journal_id, str(root), *stamps, rev)
+    if key not in _color_memo:
+        mode = color_category(journal_id, catalog=effective_catalog(), bundle=bundle)
+        if len(_color_memo) >= 64:
+            _color_memo.clear()
+        _color_memo[key] = mode
+        return mode
+    return _color_memo[key]
+
+
 def stable_id(origin: dict, conditions: dict) -> str:
     """跨次调用不变的行 id（ADR 0216 §九；`accept` 用它，`ref` 每次现编）：v2 `v2:<fact_id>`，
     v1 `v1:<规则路径>`，栏宽再加 `#<column>`。"""

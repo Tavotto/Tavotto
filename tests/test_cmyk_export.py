@@ -491,7 +491,10 @@ def test_cmyk_must_be_a_boolean_and_needs_the_license(env, monkeypatch):
 
 
 def test_the_setup_page_can_ask_for_a_journals_colour_mode(env, monkeypatch):
+    from tavotto.engine import journalfacts_remote, journalremote
+
     client, _ = env
+    monkeypatch.setattr(submissioncheck, "_color_memo", {})
     seen = []
 
     def category(journal_id, **kwargs):
@@ -505,7 +508,17 @@ def test_the_setup_page_can_ask_for_a_journals_colour_mode(env, monkeypatch):
     assert client.post(url, json={}).status_code == 400
     monkeypatch.setattr(submissioncheck, "color_category", category)
     assert client.post(url, json={"journal_id": "x"}).get_json() == {"color_mode": "cmyk"}
+    # 目录没变就不重算（读 v1 要重新校验整份目录，秒级）；两份缓存任一更新都重算
+    assert client.post(url, json={"journal_id": "x"}).get_json() == {"color_mode": "cmyk"}
     assert seen == ["x"]
+    monkeypatch.setattr(journalfacts_remote, "cached_bundle", lambda jid: (7, {"facts": []}))
+    client.post(url, json={"journal_id": "x"})
+    assert seen == ["x", "x"]
+    index = journalremote.cache_dir() / journalremote.INDEX_NAME
+    index.parent.mkdir(parents=True, exist_ok=True)
+    index.write_bytes(b"{}")
+    client.post(url, json={"journal_id": "x"})
+    assert seen == ["x", "x", "x"]
 
 
 def test_a_neutral_uses_black_only_at_the_lightness_of_its_neighbours():

@@ -3352,8 +3352,8 @@
       "line": "加粗到 {{value}} pt"
     },
     "result": {
-      "willConvert": "保存时转为 CMYK，颜色会略有变化",
-      "colorShift": "颜色会略有变化",
+      "willConvert": "保存时转换，颜色略有变化",
+      "colorShift": "颜色略有变化",
       "stillRgb": "仍为 RGB",
       "needsConversion": "需另行转为 CMYK",
       "pass": "符合",

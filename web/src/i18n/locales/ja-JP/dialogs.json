@@ -3325,7 +3325,7 @@
       "line": "{{value}} pt に太くする"
     },
     "result": {
-      "willConvert": "保存時に CMYK へ変換（色味が少し変化）",
+      "willConvert": "保存時に変換（色味が少し変化）",
       "colorShift": "色味が少し変化します",
       "stillRgb": "RGB のままです",
       "needsConversion": "別途 CMYK への変換が必要",

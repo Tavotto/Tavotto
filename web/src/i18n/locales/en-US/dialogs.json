@@ -3395,7 +3395,7 @@
       "line": "Thicken to {{value}} pt"
     },
     "result": {
-      "willConvert": "Saved as CMYK; colors shift a bit",
+      "willConvert": "Converted on save; colors shift a bit",
       "colorShift": "Colors shift a bit",
       "stillRgb": "still RGB",
       "needsConversion": "Convert to CMYK separately",
