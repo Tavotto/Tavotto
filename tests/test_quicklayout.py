@@ -412,6 +412,21 @@ def test_plan_adds_a_column_when_one_column_makes_the_page_too_tall(licensed):
     assert short["grid"]["cols"] == 1
 
 
+def test_plan_uses_the_journal_height_cap_when_it_is_lower(licensed):
+    """三张图一列约 218 mm：默认的 240 不超；期刊上限 210 就加一列。期刊上限更高不放宽 240；预检容差内不加列。"""
+
+    def run(h=70, **caps):
+        return _plan(_four()[:3], solver=_stack_solver(h), profile=caps)
+
+    base = run()
+    tall = base["page"]["h"]
+    assert base["grid"]["cols"] == 1 and 210.5 < tall < quicklayout.MAX_PAGE_H_MM
+    out = run(max_height_mm=210.0)
+    assert out["grid"]["cols"] == 2 and out["page"]["h"] <= 210.5
+    assert run(max_height_mm=tall - 0.2)["grid"]["cols"] == 1
+    assert run(h=100, max_height_mm=400.0)["grid"]["cols"] == 2
+
+
 def test_plan_keeps_the_tall_result_when_no_column_count_fits(licensed):
     """每张图本身就高过上限：加多少列都不行，保留原来那份（宁可高，也不排坏），热态停在它上面。"""
     panels = _four()

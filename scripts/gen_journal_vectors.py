@@ -853,6 +853,7 @@ def build() -> dict:
             "bumped_severity": journals.BUMPED_SEVERITY,
             "kind_overrides": journals.KIND_OVERRIDES,
             "qualifier_direction": journals.QUALIFIER_DIRECTION,
+            "advised_keeps_suggestion": list(journals.ADVISED_KEEPS_SUGGESTION),
             "advisory_paths": journals.ADVISORY_PATHS,
             "advisory_qualifiers": list(journals.ADVISORY_QUALIFIERS),
             "advisory_check": journals.ADVISORY_CHECK,

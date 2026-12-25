@@ -389,6 +389,7 @@
     "viewFiles": "ファイルを表示",
     "viewResult": "表示",
     "journalUnlisted": "{{journal}} の規定には {{format}} が記載されていません",
+    "journalPartial": "{{journal}} は一部の図にのみ {{format}} 形式を推奨しています",
     "journalDpi": "{{journal}} の要件（dpi）\n{{detail}}",
     "runningScripts": "スクリプトを実行中…",
     "autoRunFailed": "{{files}} のスクリプトを実行できませんでした。スクリプトを確認して、もう一度お試しください。"
@@ -2877,6 +2878,8 @@
     "panelHistoricalNotice": "保存されているこの過去の出典は、条件付き採択後のガイダンスに関するものです。現行の要件は確認されていないため、ジャーナルの投稿規定を確認してください。",
     "unspecified": "このスナップショットには記録されていません",
     "hasRequirement": "要件あり",
+    "fontEmbed": "すべて埋め込み",
+    "fontEmbedOrOutline": "埋め込みまたはアウトライン化",
     "strengthRequired": "必須",
     "strengthRecommended": "推奨",
     "strengthExample": "例",
@@ -2887,6 +2890,8 @@
     "quotaLater": "ジャーナルの利用枠を使い切りました。しばらくしてから、もう一度お試しください",
     "needsNetwork": "このジャーナルをダウンロードするには、インターネット接続が必要です",
     "yes": "はい",
+    "labelUpper": "大文字",
+    "labelLower": "小文字",
     "no": "いいえ",
     "noLimit": "制限なし",
     "formatsPreferred": "推奨：{{list}}",
@@ -2926,7 +2931,11 @@
       "page_columns": "段幅",
       "v2_raster_dpi_dpi": "ラスター",
       "v2_font_family": "フォント",
+      "v2_font_embedding": "フォントの埋め込み",
       "v2_font_size_pt": "フォントサイズ",
+      "v2_figure_file_size_KB": "1 ファイルのサイズ",
+      "v2_figure_file_size_MB": "1 ファイルのサイズ",
+      "v2_figure_file_size_GB": "1 ファイルのサイズ",
       "v2_file_format": "ファイル形式",
       "v2_color_mode": "カラーモード",
       "v2_min_line_width_pt": "線幅",
@@ -2951,6 +2960,14 @@
       "min_raster_dpi_line_art": "線画の解像度",
       "min_raster_dpi_photo": "写真の解像度",
       "min_raster_dpi_combination": "組み合わせ図の解像度",
+      "min_width_mm": "最小の幅",
+      "panel_label_case": "パネルラベルの大文字・小文字",
+      "panel_label_case_advised": "パネルラベルの大文字・小文字",
+      "panel_label_bold": "パネルラベルの太字",
+      "panel_label_bold_advised": "パネルラベルの太字",
+      "max_height_mm": "最大の高さ",
+      "max_height_small_mm": "最大の高さ（小判のジャーナル）",
+      "max_height_large_mm": "最大の高さ（大判のジャーナル）",
       "min_line_width_pt": "最小線幅",
       "line_widths_pt": "線幅",
       "font_family_latin_accepted": "フォント",
@@ -3259,6 +3276,7 @@
     "ackAllTip": "確認済みにする",
     "fig": {
       "width": "幅 {{w}} mm、変更なし",
+      "widthOnly": "幅 {{w}} mm",
       "widthChanged": "幅 {{from}} → {{to}} mm",
       "chooseColumn": "幅 {{w}} mm。段幅を選択：",
       "layoutTo": "{{value}} mm",
@@ -3278,6 +3296,9 @@
     },
     "name": {
       "width_final": "幅",
+      "width_min": "最小の幅",
+      "height_max": "最大の高さ",
+      "file_size_max": "1 ファイルのサイズ",
       "font_size_min": "最小フォントサイズ",
       "font_size_max": "最大フォントサイズ",
       "panelLabelSize": "パネルラベルのサイズ",
@@ -3287,6 +3308,7 @@
       "other": "ガイドライン"
     },
     "want": {
+      "printCmyk": "印刷版は CMYK",
       "atMost": "{{value}} 以下",
       "atLeast": "{{value}} 以上",
       "listSep": "、"
@@ -3298,6 +3320,10 @@
       "line": "{{value}} pt に太くする"
     },
     "result": {
+      "willConvert": "保存時に変換（色味が少し変化）",
+      "colorShift": "色味が少し変化します",
+      "stillRgb": "CMYK に変換できませんでした",
+      "needsConversion": "別途 CMYK への変換が必要",
       "pass": "適合",
       "fixed": "修正済み",
       "acked": "確認済み",
@@ -3305,6 +3331,10 @@
       "fixable": "規定どおりに修正可能",
       "confirm": "規定の原文で要確認",
       "not_applicable": "該当なし",
+      "over": "上限を超過",
+      "under": "下限未満",
+      "labelMismatch": "パネルラベルの書き方が異なります",
+      "notEmbedded": "フォント未埋め込み",
       "figs": "図 {{figs}}：{{state}}",
       "partSep": "。"
     },
@@ -3322,6 +3352,7 @@
     "back": "戻る",
     "close": "閉じる",
     "files": {
+      "color": "カラー",
       "vector": "ベクター",
       "ppi": "{{ppi}} ppi",
       "naming": "ファイル名",

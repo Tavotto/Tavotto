@@ -417,6 +417,7 @@
     "viewFiles": "Afficher les fichiers",
     "viewResult": "Afficher",
     "journalUnlisted": "{{journal}} ne mentionne pas le format {{format}}",
+    "journalPartial": "{{journal}} ne recommande le format {{format}} que pour certaines figures",
     "journalDpi": "Exigences de {{journal}} (dpi)\n{{detail}}",
     "runningScripts": "Exécution des scripts…",
     "autoRunFailed": "Impossible d’exécuter les scripts de {{files}}. Vérifiez-les et réessayez."
@@ -2947,6 +2948,8 @@
     "panelHistoricalNotice": "Cette source historique enregistrée concerne les recommandations applicables après une acceptation de principe. Les exigences actuelles n’ont pas été vérifiées ; consultez les recommandations de la revue.",
     "unspecified": "Non indiqué dans cet instantané",
     "hasRequirement": "Exigence indiquée",
+    "fontEmbed": "Toutes incorporées",
+    "fontEmbedOrOutline": "Incorporées ou vectorisées",
     "strengthRequired": "Obligatoire",
     "strengthRecommended": "Recommandé",
     "strengthExample": "Exemple",
@@ -2957,6 +2960,8 @@
     "quotaLater": "Le quota de revues est épuisé pour le moment. Réessayez plus tard",
     "needsNetwork": "Le téléchargement de cette revue nécessite une connexion Internet",
     "yes": "Oui",
+    "labelUpper": "Majuscules",
+    "labelLower": "Minuscules",
     "no": "Non",
     "noLimit": "Sans limite",
     "formatsPreferred": "Recommandés : {{list}}",
@@ -2996,7 +3001,11 @@
       "page_columns": "Largeurs de colonne",
       "v2_raster_dpi_dpi": "Image matricielle",
       "v2_font_family": "Police",
+      "v2_font_embedding": "polices incorporées",
       "v2_font_size_pt": "Taille de police",
+      "v2_figure_file_size_KB": "Taille par fichier",
+      "v2_figure_file_size_MB": "Taille par fichier",
+      "v2_figure_file_size_GB": "Taille par fichier",
       "v2_file_format": "Format de fichier",
       "v2_color_mode": "Mode colorimétrique",
       "v2_min_line_width_pt": "Épaisseur de ligne",
@@ -3021,6 +3030,14 @@
       "min_raster_dpi_line_art": "Résolution des dessins au trait",
       "min_raster_dpi_photo": "Résolution des photographies",
       "min_raster_dpi_combination": "Résolution des figures combinées",
+      "min_width_mm": "Largeur minimale",
+      "panel_label_case": "Casse des étiquettes de panneau",
+      "panel_label_case_advised": "Casse des étiquettes de panneau",
+      "panel_label_bold": "Étiquettes de panneau en gras",
+      "panel_label_bold_advised": "Étiquettes de panneau en gras",
+      "max_height_mm": "Hauteur maximale",
+      "max_height_small_mm": "Hauteur maximale (revues de petit format)",
+      "max_height_large_mm": "Hauteur maximale (revues de grand format)",
       "min_line_width_pt": "Épaisseur de ligne minimale",
       "line_widths_pt": "Épaisseurs de ligne",
       "font_family_latin_accepted": "Polices",
@@ -3341,6 +3358,7 @@
     "ackAllTip": "Marquer comme vu",
     "fig": {
       "width": "Largeur : {{w}} mm, aucune modification",
+      "widthOnly": "Largeur : {{w}} mm",
       "widthChanged": "Largeur : {{from}} → {{to}} mm",
       "chooseColumn": "Largeur : {{w}} mm. Choisissez une colonne :",
       "layoutTo": "{{value}} mm",
@@ -3362,6 +3380,9 @@
     },
     "name": {
       "width_final": "Largeur",
+      "width_min": "Largeur minimale",
+      "height_max": "Hauteur maximale",
+      "file_size_max": "Taille par fichier",
       "font_size_min": "Taille de police minimale",
       "font_size_max": "Taille de police maximale",
       "panelLabelSize": "Taille des étiquettes de panneau",
@@ -3371,6 +3392,7 @@
       "other": "Recommandation"
     },
     "want": {
+      "printCmyk": "CMJN pour l’impression",
       "atMost": "au maximum {{value}}",
       "atLeast": "au minimum {{value}}",
       "listSep": ", "
@@ -3382,6 +3404,10 @@
       "line": "Épaissir à {{value}} pt"
     },
     "result": {
+      "willConvert": "Passera en CMJN ; teintes modifiées",
+      "colorShift": "Teintes un peu modifiées",
+      "stillRgb": "non converti en CMJN",
+      "needsConversion": "À convertir en CMJN",
       "pass": "conforme",
       "fixed": "corrigé",
       "acked": "Vu",
@@ -3389,6 +3415,10 @@
       "fixable": "Correction possible selon les recommandations",
       "confirm": "À vérifier selon les recommandations",
       "not_applicable": "Sans objet",
+      "over": "Au-delà de la limite",
+      "under": "Sous le minimum",
+      "labelMismatch": "Style des étiquettes différent",
+      "notEmbedded": "polices non incorporées",
       "figs": "Figure {{figs}} : {{state}}",
       "partSep": " ; "
     },
@@ -3406,6 +3436,7 @@
     "back": "Retour",
     "close": "Fermer",
     "files": {
+      "color": "Couleur",
       "vector": "Vectoriel",
       "ppi": "{{ppi}} ppi",
       "naming": "Noms",

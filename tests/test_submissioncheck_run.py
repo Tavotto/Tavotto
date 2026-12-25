@@ -780,3 +780,309 @@ def test_the_same_figure_on_two_canvases_is_checked_on_both_with_its_own_overrid
     assert by_key["L1"]["page"]["w"] == 89
     assert by_key["L2"]["page"]["w"] == 162.6
     assert not by_key["L2"]["figures"][0]["patches"]  # 另一处的覆盖没被串改
+
+
+# ---------- 最大高度（ADR 0218 第 4 期 height_max）：开源侧自己判，不发给组件 ----------
+
+
+def _height_rows(*facts):
+    from test_submissioncheck import _bundle, _fact
+
+    return _bundle(*(_fact(i, "figure_height", "lte", v, "mm", **k) for i, v, k in facts))
+
+
+def _run_height(bundle, page, rules):
+    from tavotto.engine import profiles
+
+    solver = _solver_with(
+        lambda p: {
+            "ops": [],
+            "requirements": [
+                {
+                    "ref": r["ref"],
+                    "state": "confirm",
+                    "per_canvas": [{"canvas": c["ref"], "state": "confirm"} for c in p["canvases"]],
+                }
+                for r in p["requirements"]
+            ],
+        }
+    )
+    out = sc.run(
+        [_canvas(page=page)],
+        journal_id="only-in-v2",
+        profile=profiles.load("journal-base-v1", journal=rules),
+        bundle=bundle,
+        solver=solver,
+    )
+    assert not any(r["check"] == "height_max" for r in solver.seen["payload"]["requirements"])
+    heights = [r for r in out["requirements"] if r["check"] == "height_max"]
+    # 只有真超出才带 over；含图注、条件判不了的同样是 confirm，但不许说「超过」
+    for r in heights:
+        for pc in r["per_canvas"]:
+            judged = r["source_state"] == "preflight" and pc["state"] != "not_applicable"
+            assert pc.get("over", False) == (judged and r["value"] < page["h"])
+    return {r["value"]: r["state"] for r in heights}
+
+
+def test_height_passes_or_goes_to_confirm():
+    b = _height_rows(("h", 225, {}))
+    rules = {"max_height_mm": 225}
+    assert _run_height(b, {"w": 174, "h": 200}, rules) == {225: "pass"}
+    assert _run_height(b, {"w": 174, "h": 240}, rules) == {225: "confirm"}
+
+
+def test_height_cap_that_includes_the_caption_never_claims_a_pass():
+    b = _height_rows(("h", 225, {"quote": "maximum height of 225 mm for figure and legend"}))
+    assert _run_height(b, {"w": 174, "h": 200}, {"max_height_mm": 225}) == {225: "confirm"}
+
+
+def test_only_the_cap_of_the_matching_journal_size_applies():
+    b = _height_rows(
+        ("s", 195, {"conditions": {"journal_size": "small"}}),
+        ("l", 234, {"conditions": {"journal_size": "large"}}),
+    )
+    rules = {"max_height_small_mm": 195, "max_height_large_mm": 234}
+    assert _run_height(b, {"w": 119, "h": 190}, rules) == {195: "pass", 234: "not_applicable"}
+    assert _run_height(b, {"w": 174, "h": 230}, rules) == {195: "not_applicable", 234: "pass"}
+
+
+def test_a_height_with_an_unjudgeable_condition_stays_in_confirm():
+    b = _height_rows(("h", 180, {"conditions": {"column": "double"}}))
+    assert _run_height(b, {"w": 174, "h": 100}, {}) == {180: "confirm"}
+
+
+# ---------- 最小宽度（ADR 0218 第 4 期 width_min）：开源侧自己判，不发给组件 ----------
+
+
+def _width_run(facts, page, rules):
+    from tavotto.engine import profiles
+    from test_submissioncheck import _bundle
+
+    solver = _solver_with(
+        lambda p: {
+            "ops": [],
+            "requirements": [
+                {
+                    "ref": r["ref"],
+                    "state": "confirm",
+                    "per_canvas": [{"canvas": c["ref"], "state": "confirm"} for c in p["canvases"]],
+                }
+                for r in p["requirements"]
+            ],
+        }
+    )
+    out = sc.run(
+        [_canvas(page=page)],
+        journal_id="only-in-v2",
+        profile=profiles.load("journal-base-v1", journal=rules),
+        bundle=_bundle(*facts),
+        solver=solver,
+    )
+    assert not any(r["check"] == "width_min" for r in solver.seen["payload"]["requirements"])
+    return out["requirements"]
+
+
+@pytest.mark.parametrize(
+    ("width", "extra", "state", "under"),
+    [
+        (80, {}, "pass", False),
+        (79.5, {}, "pass", False),
+        (70, {}, "confirm", True),
+        # 页宽另报、或正好是某一栏宽：不说小于下限，也不说符合
+        (
+            70,
+            {
+                "page_columns": [
+                    {
+                        "id": "w",
+                        "label": {"zh": "w", "en": "w"},
+                        "width_mm": 120.0,
+                        "qualifier": "exact",
+                    }
+                ]
+            },
+            "confirm",
+            False,
+        ),
+        (
+            60,
+            {
+                "page_columns": [
+                    {
+                        "id": "n",
+                        "label": {"zh": "n", "en": "n"},
+                        "width_mm": 60.0,
+                        "qualifier": "exact",
+                    }
+                ]
+            },
+            "confirm",
+            False,
+        ),
+    ],
+)
+def test_width_floor_row(width, extra, state, under):
+    from test_submissioncheck import _fact
+
+    rows = _width_run(
+        [_fact("w", "width", "gte", 80, "mm")],
+        {"w": width, "h": 60},
+        {"min_width_mm": 80, **extra},
+    )
+    (row,) = [r for r in rows if r["check"] == "width_min"]
+    assert (row["source_state"], row["state"]) == ("preflight", state)
+    assert any(pc.get("under") for pc in row["per_canvas"]) is under
+
+
+@pytest.mark.parametrize(
+    ("width", "state", "under"),
+    [(70, "confirm", True), (80, "pass", False), (180, "pass", False), (200, "confirm", False)],
+)
+def test_interval_is_judged_on_its_own_single_row(width, state, under):
+    """原文「80–180 mm」只占一行：窄了写明，范围内才算符合，超出上界的留给用户确认。"""
+    from test_submissioncheck import _fact
+
+    interval = {"lower": 8, "upper": 18, "lower_inclusive": True, "upper_inclusive": True}
+    (row,) = _width_run(
+        [_fact("w", "width", "interval", interval, "cm")],
+        {"w": width, "h": 60},
+        {"min_width_mm": 80},
+    )
+    assert (row["check"], row["relation"], row["unit"]) == ("width_min", "interval", "mm")
+    assert (row["value"]["lower"], row["value"]["upper"]) == (80, 180)
+    assert (row["source_state"], row["state"]) == ("preflight", state)
+    assert any(pc.get("under") for pc in row["per_canvas"]) is under
+
+
+def _reply_row(**fact):
+    """只有一条事实的期刊走完整个 `run()`，回给前端的那一行。"""
+    base = {
+        "id": "a", "origin": "journal", "strength": "required", "stage": "any",
+        "quote": "q", "source": "s",
+    }  # fmt: skip
+    bundle = {
+        "facts": [{**base, **fact}],
+        "sources": {"s": {"url": "u", "retrieved": "2026-12-25"}},
+    }
+    out = sc.run(
+        [_canvas()],
+        journal_id="no-such-journal",
+        profile=PROFILE,
+        bundle=bundle,
+        solver=lambda p: {"requirements": [], "ops": []},
+    )
+    (row,) = [r for r in out["requirements"] if r["id"] == "v2:a"]
+    return row
+
+
+def test_the_reply_carries_the_color_mode_the_client_judges_by():
+    row = _reply_row(subject="color_mode", relation="in", value=["CMYK"])
+    assert row["color_mode"] == "cmyk"
+
+
+def test_the_reply_carries_the_file_size_lines_the_client_judges_by():
+    row = _reply_row(subject="figure_file_size", relation="lte", value=10, unit="MB")
+    assert row["file_size"] == {"pass_max": 10_000_000, "over_above": 10 * 1024 * 1024}
+
+
+def test_the_setup_page_category_is_the_one_the_reply_rows_carry(monkeypatch):
+    rows = [{"color_mode": "cmyk"}, {"color_mode": None}, {}]
+    monkeypatch.setattr(sc, "requirements", lambda journal_id, **kw: rows)
+    assert sc.color_category("x") == "cmyk"
+    monkeypatch.setattr(sc, "requirements", lambda journal_id, **kw: [{"color_mode": None}])
+    assert sc.color_category("x") is None
+
+
+# ---------- 子图编号写法（ADR 0218 第 4 期）：开源侧自己看，从不说「符合」 ----------
+
+
+@pytest.mark.parametrize(
+    ("label", "mismatch"), [("(a)", True), ("(A)", False)], ids=["differs", "matches"]
+)
+def test_panel_label_row_only_speaks_up_on_a_mismatch(label, mismatch):
+    from tavotto.engine import profiles
+    from test_submissioncheck import _bundle, _fact
+
+    quote = "Label each panel with capital letters."
+    fact = _fact("l", "figure_guidance_text", "text", quote, None, quote=quote)
+    solver = _solver_with(lambda p: {"ops": [], "requirements": []})
+    canvas = _canvas()
+    canvas.canvas_texts = [
+        {"size_pt": 9, "family": None, "panel_label": True, "label": label, "bold": True}
+    ]
+    out = sc.run(
+        [canvas],
+        journal_id="only-in-v2",
+        profile=profiles.load("journal-base-v1", journal={"panel_label_case": "upper"}),
+        bundle=_bundle(fact),
+        solver=solver,
+    )
+    [row] = out["requirements"]
+    assert row["source_state"] == "confirm" and row["state"] == "confirm"
+    assert row["per_canvas"] == (
+        [{"canvas": "L1", "state": "confirm", "mismatch": True}] if mismatch else []
+    )
+    # 写法与编号内容只在开源侧用，不发给组件
+    assert "label" not in solver.seen["payload"]["canvases"][0]["texts"][-1]
+
+
+@pytest.mark.parametrize(
+    ("bold", "state", "want"),
+    [
+        (True, "pass", ("pass", [("pass", False)])),
+        (False, "pass", ("confirm", [("confirm", True)])),
+        (False, "choose", ("choose", [("choose", True)])),
+    ],
+)
+def test_a_font_row_that_also_sets_the_label_style_still_reports_a_mismatch(bold, state, want):
+    """同一句原文既管字体又管编号写法：字体判过了，编号不一致照样要说，且不再写「符合」；要选的按钮不丢。"""
+    row = {
+        "ref": "r1",
+        "check": "font_family",
+        "label_keys": ["bold"],
+    }
+    canvas = _canvas()
+    canvas.profile = {"panel_label_bold": True}
+    canvas.canvas_texts = [{"panel_label": True, "label": "(A)", "bold": bold}]
+    final = {"state": state, "per_canvas": [{"canvas": "c1", "state": state}]}
+    out = sc._with_label_mismatch(final, row, {"c1": canvas})
+    assert (
+        out["state"],
+        [(p["state"], p.get("mismatch", False)) for p in out["per_canvas"]],
+    ) == want
+
+
+def test_run_reports_the_label_mismatch_of_a_font_size_requirement():
+    from tavotto.engine import profiles
+    from test_submissioncheck import _bundle, _fact
+
+    quote = "Use 12 pt bold uppercase letters (A, B, C) to label figure panels."
+    fact = _fact("s", "font_size", "gte", 12, "pt", quote=quote)
+
+    def make(payload):
+        return {
+            "ops": [],
+            "requirements": [
+                {
+                    "ref": r["ref"],
+                    "state": "confirm",
+                    "per_canvas": [{"canvas": "c1", "state": "confirm", "ops": []}],
+                }
+                for r in payload["requirements"]
+            ],
+        }
+
+    canvas = _canvas()
+    canvas.canvas_texts = [
+        {"size_pt": 12, "family": None, "panel_label": True, "label": "(a)", "bold": False}
+    ]
+    out = sc.run(
+        [canvas],
+        journal_id="only-in-v2",
+        profile=profiles.load("journal-base-v1", journal={"panel_label_case": "upper"}),
+        bundle=_bundle(fact),
+        solver=_solver_with(make),
+    )
+    [row] = out["requirements"]
+    assert row["check"] == "font_size_min"
+    assert row["per_canvas"] == [{"canvas": "L1", "state": "confirm", "mismatch": True}]

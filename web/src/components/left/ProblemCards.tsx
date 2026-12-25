@@ -1,5 +1,5 @@
 import { useContext, useState, type ComponentType, type CSSProperties, type FocusEvent } from 'react'
-import { ChevronDown, Image, LayoutGrid } from '@/components/ui/icons'
+import { ChevronDown, Image, LayoutGrid, Tags } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { listRowClass, rowMetaClass } from '@/components/ui/listRow'
@@ -10,7 +10,6 @@ import { useRetryingSrc } from '@/lib/imgRetry'
 import { drillKey, type IssueItem, type PassedFigure, type ProblemDrill } from '@/lib/problemList'
 import type { SubplotPart } from '@/lib/subplotParts'
 import { cn } from '@/lib/utils'
-import { Badge } from '@/components/ui/Badge'
 import { ruleDomain, type ValidationIssue } from '@/lib/validation'
 import { issueAriaLabel, issueDetailText, issueTitle, issueValues, sharedTarget, subjectName } from '@/lib/validationText'
 import { useAssetStore } from '@/store/assetStore'
@@ -171,7 +170,7 @@ export function PassedRows({ figures, canvasNames }: { figures: readonly PassedF
 const PAD = { needs: 'pl-3', suggest: 'pl-9' } as const
 const DIVIDER_FROM = { needs: 'before:left-[3.125rem]', suggest: 'before:left-[4.625rem]' } as const
 
-export function IssueItemRow({ item, level }: { item: IssueItem; level: 'needs' | 'suggest' }) {
+export function IssueItemRow({ item, level, showFigure = true }: { item: IssueItem; level: 'needs' | 'suggest'; showFigure?: boolean }) {
   const tree = useContext(ProblemTreeContext)
   if (!tree) throw new Error('ProblemTreeContext missing')
   const drill: ProblemDrill = { kind: 'item', key: item.key }
@@ -220,7 +219,7 @@ export function IssueItemRow({ item, level }: { item: IssueItem; level: 'needs' 
   const shared = sharedTarget(item.issues)
   const kindHint = item.ruleCode === 'raster-dpi-kind-hint'
   const subject = [
-    figureName(item, canvasName),
+    showFigure || canvasName ? figureName(item, canvasName) : null,
     item.part ? partName(item.part) : null,
     single && issue.subject.kind === 'element' && !item.part ? subjectName(issue) : null,
   ]
@@ -240,7 +239,8 @@ export function IssueItemRow({ item, level }: { item: IssueItem; level: 'needs' 
       .filter(Boolean)
       .join(' · ')
   }
-  const meta = [subject, detail].filter(Boolean).join(' · ')
+  // 子图编号的对象名就是它的文字：当前值已经写了，不再重复一遍
+  const meta = [single && subject === values.current ? null : subject, detail].filter(Boolean).join(' · ')
   const domain = level === 'suggest' ? ruleDomain(item.ruleCode) : null
   const domainText = domain ? pr(domain === 'science' ? 'domainScience' : 'domainSpec') : null
   // 读屏也要听到行尾的类型标注（aria-label 会盖住按钮里的可见文字）
@@ -263,20 +263,11 @@ export function IssueItemRow({ item, level }: { item: IssueItem; level: 'needs' 
       : undefined
   const body = (
     <>
-      <ProblemThumb objectId={item.objectId} part={item.part} size="lg" fallback={item.objectId ? Image : LayoutGrid} />
-      {/* 带类型徽章的行：悬停按钮下移到第二行右侧（维护者 Desk 定），渐隐只作用于第二行，标题与徽章始终完整；
-          文字块贴上沿（pt-1）给第二行右侧的按钮让出高度 */}
-      <span className={cn('flex min-w-0 flex-1 flex-col', domainText ? 'justify-start pt-1' : 'justify-center')} style={domainText ? undefined : fade}>
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="min-w-0 flex-1 truncate text-base leading-[18px]">{title}</span>
-          {/* 建议档：第一行右端一枚中性圆角矩形徽章（各行右对齐），标明是「科学表达」还是「图片规范」；不收缩，标题先被省略 */}
-          {domainText && (
-            <Badge data-problem-domain={domain} tone="neutral" className="rounded-md">
-              {domainText}
-            </Badge>
-          )}
-        </span>
-        <span data-problem-item-meta className={cn(rowMetaClass(selected), 'truncate leading-[15px]')} style={domainText ? fade : undefined}>
+      <ProblemThumb objectId={item.objectId} part={item.part} size="lg" fallback={item.ruleCode === 'panel-label-style' ? Tags : item.objectId ? Image : LayoutGrid} />
+      {/* 建议档的类型（科学表达 / 图片规范）只进可达名，行上不摆标签（2026-12-25 维护者：点开后两行太乱） */}
+      <span className="flex min-w-0 flex-1 flex-col justify-center" style={fade}>
+        <span className="truncate text-base leading-[18px]">{title}</span>
+        <span data-problem-item-meta className={cn(rowMetaClass(selected), 'truncate leading-[15px]')}>
           {meta}
         </span>
       </span>
@@ -333,8 +324,7 @@ export function IssueItemRow({ item, level }: { item: IssueItem; level: 'needs' 
           {...rowBind}
           data-problem-trail
           className={cn(
-            'absolute right-2 flex items-center justify-end gap-0.5 transition-opacity duration-fast',
-            domainText ? 'bottom-0 h-6 [&_button]:h-6' : 'top-0 h-12',
+            'absolute right-2 top-0 flex h-12 items-center justify-end gap-0.5 transition-opacity duration-fast',
             showActs ? 'opacity-100' : 'opacity-0',
           )}
         >
