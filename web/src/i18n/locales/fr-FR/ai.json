@@ -1277,6 +1277,19 @@
       "relationship": "Voir une relation",
       "distribution": "Voir la distribution"
     },
+    "signif": {
+      "label": "Significativité",
+      "none": "Aucune",
+      "count_one": "{{count}} comparaison",
+      "count_many": "{{count}} comparaisons",
+      "count_other": "{{count}} comparaisons",
+      "add": "Ajouter une comparaison",
+      "star": "Étoiles",
+      "p": "Valeur P",
+      "first": "Premier groupe",
+      "second": "Deuxième groupe",
+      "remove": "Supprimer cette comparaison"
+    },
     "glyphGap": "Aucune police disponible pour une partie du texte de la figure ; ce texte s’affichera sous forme de carrés.",
     "whyNot": {
       "summary_hides_spread": "Les barres et les barres d’erreur ne représentent généralement que la moyenne et la dispersion ; les observations individuelles ne sont pas affichées.",

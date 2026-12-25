@@ -1283,6 +1283,17 @@ export default interface Resources {
         "unverifiable": "图已生成，但这类图暂时无法逐项核对数据。",
         "verified": "图画好了，数据和文件逐项对上。"
       },
+      "signif": {
+        "add": "添加比较",
+        "count_other": "已标注 {{count}} 处",
+        "first": "第一组",
+        "label": "显著性",
+        "none": "不标注",
+        "p": "P 值",
+        "remove": "删除这处比较",
+        "second": "第二组",
+        "star": "星号"
+      },
       "spec": {
         "fontMax": "≤ {{max}} pt 字号",
         "fontMin": "≥ {{min}} pt 字号",

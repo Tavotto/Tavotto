@@ -1248,6 +1248,17 @@
       "relationship": "看关系",
       "distribution": "看分布"
     },
+    "signif": {
+      "label": "显著性",
+      "none": "不标注",
+      "count_other": "已标注 {{count}} 处",
+      "add": "添加比较",
+      "star": "星号",
+      "p": "P 值",
+      "first": "第一组",
+      "second": "第二组",
+      "remove": "删除这处比较"
+    },
     "glyphGap": "图中部分文字缺少可用字体，将显示为方框。",
     "whyNot": {
       "summary_hides_spread": "柱和误差棒通常只代表均值与离散程度，不显示每个观测值。",

@@ -50,6 +50,7 @@ from . import (
     ai_data_purpose as purpose_mod,
     ai_data_recipe as recipe_mod,
     ai_data_roles as roles_mod,
+    ai_data_signif as signif_mod,
     ai_data_template as tpl,
     ai_figure_edit,
     config,
@@ -298,6 +299,8 @@ class Item:
     error_stated: bool = False
     #: 多个 y、各配各的现成误差列时的逐列事实（`error_columns_of`）；单个 y / 没有 = 空
     error_columns: list = field(default_factory=list)
+    #: 这张图上可以标显著性的位置（类别, 分组），从左到右；不能标 = 空，响应里没有这一项
+    signif_at: list = field(default_factory=list)
     # 懒渲染的素材：候选脚本在会话目录里，这里记下渲染一张要的最少东西
     stem: str | None = None
     n: int = 0
@@ -1053,6 +1056,14 @@ def parse_answers(answers) -> dict:
                 out[key] = val
     if "cells" in answers:
         out["cells"] = parse_cells(answers["cells"])
+    if "signif" in answers:
+        # 显著性标注：用户填的哪两组、P 值多少（不做检验）。不算接管列角色，进幂等键
+        try:
+            asked = signif_mod.parse(answers["signif"])
+        except ValueError:
+            raise ProposeError("propose_input_invalid", "signif") from None
+        if asked is not None:
+            out["signif"] = asked
     return out
 
 
@@ -1924,6 +1935,12 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
         **({"error_stated": True} if item.error_stated else {}),
         # 算出来的误差线 / 带里 n < 2 因而没有误差线的位置（标签与图上一致）
         **({"error_missing_for": item.error_missing} if item.error_missing else {}),
+        # 比较几组的图才有：能标显著性的位置，与此刻标上了几处
+        **(
+            {"signif": {"at": [list(p) for p in item.signif_at], "count": len(r.signif)}}
+            if item.signif_at
+            else {}
+        ),
         **({"variant": item.variant} if sess.merge is not None and sess.merge.splittable else {}),
         **({"reading": item.reading} if item.reading is not None else {}),
         **({"why_not": item.why_not} if item.why_not is not None and not recommended else {}),
@@ -2564,6 +2581,20 @@ def _propose(
         res = _with_other_reading(
             res, profile, chosen, values, confirmed, hint, picks, rules, asked, ans
         )
+    if ans.get("signif") and res.items:
+        # 对不上这张图的那几处不放（换过列、换过排布）；排在选图与排序之后，标不标不影响推荐哪一张
+        res = replace(
+            res,
+            items=tuple(
+                replace(
+                    c,
+                    recipe=signif_mod.marked(
+                        c.recipe, ans["signif"], recipe_mod.signif_positions(values, c.recipe)
+                    ),
+                )
+                for c in res.items
+            ),
+        )
 
     gl = _group_levels_of(
         res,
@@ -2754,6 +2785,7 @@ def _propose(
             error_missing=error_missing_for(values, cand.recipe),
             error_stated=error_stated_of(chosen.summary, cand.recipe),
             error_columns=error_columns_of(chosen.summary, cand.recipe),
+            signif_at=recipe_mod.signif_positions(values, cand.recipe),
             facts=candidate_facts(values, cand.recipe),
             series_facts=series_facts(values, cand.recipe),
             stem=planned.stem if planned is not None else None,

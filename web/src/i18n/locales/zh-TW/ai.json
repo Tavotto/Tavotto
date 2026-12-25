@@ -1229,6 +1229,17 @@
       "relationship": "查看關係",
       "distribution": "查看分布"
     },
+    "signif": {
+      "label": "顯著性",
+      "none": "不標註",
+      "count_other": "已標註 {{count}} 處",
+      "add": "新增比較",
+      "star": "星號",
+      "p": "P 值",
+      "first": "第一組",
+      "second": "第二組",
+      "remove": "刪除這處比較"
+    },
     "glyphGap": "圖中部分文字沒有可用的字型，將顯示為方框。",
     "whyNot": {
       "summary_hides_spread": "長條與誤差線通常只代表平均值與離散程度，不會顯示個別觀測值。",

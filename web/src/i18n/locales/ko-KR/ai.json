@@ -1229,6 +1229,17 @@
       "relationship": "관계 확인",
       "distribution": "분포 확인"
     },
+    "signif": {
+      "label": "유의성",
+      "none": "표시 안 함",
+      "count_other": "{{count}}개 표시",
+      "add": "비교 추가",
+      "star": "별표",
+      "p": "P 값",
+      "first": "첫 번째 그룹",
+      "second": "두 번째 그룹",
+      "remove": "이 비교 삭제"
+    },
     "glyphGap": "그림의 일부 텍스트에 사용할 수 있는 글꼴이 없어 네모 상자로 표시됩니다.",
     "whyNot": {
       "summary_hides_spread": "막대와 오차 막대는 보통 평균과 분산만 나타내며 개별 관측값은 표시하지 않습니다.",
