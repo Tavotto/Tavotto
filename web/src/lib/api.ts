@@ -3325,8 +3325,9 @@ function legendPreviewEdits(params: LegendPreview | null, size: boolean): PanelO
   if (!Array.isArray(halves) || !halves.every(gid => typeof gid === 'string' && scales && Object.hasOwn(scales, gid))) return null
   return patches.every(p => {
     if (!p || typeof p.gid !== 'string') return false
+    // 旧版导入时没写明字体的图例项，更新时补上应用字体
+    if (!size && p.prop === 'fontfamily') return /^axes_\d+\.legend\.texts_\d+$/.test(p.gid) && typeof p.value === 'string'
     if (params?.sample_layouts && !size) {
-      if (p.prop === 'fontfamily') return /^axes_\d+\.legend\.texts_\d+$/.test(p.gid) && typeof p.value === 'string'
       if (!/^axes_\d+\.legend$/.test(p.gid)) return false
       if (p.prop === 'facecolor' || p.prop === 'edgecolor') return typeof p.value === 'string' && /^(none|#[0-9a-f]{6})$/i.test(p.value)
       if (p.prop === 'frame_rounded' || p.prop === 'frameon') return typeof p.value === 'boolean'
@@ -3606,7 +3607,9 @@ export function originLegendMetricEdit(err: unknown, chart: PanelChartState | un
     const replacesFrame = frameKeys.length === 2 && frameKeys.includes('row_padding') && frameKeys.includes('frame_outset')
       && current.row_padding !== undefined && (current.frame_outset ?? 0) > 0
       && 'frame_outset' in layout && layout.frame_outset === 0
-    if (!keys.length || !replacesFrame && !keys.every(k => k === 'rect'
+    // 旧版读法给的色块高度换成工程里的实际高度
+    const replacesHeight = keys.length === 1 && 'handle_height' in layout && current.handle_height !== undefined
+    if (!keys.length || !replacesFrame && !replacesHeight && !keys.every(k => k === 'rect'
       ? 'frame_outset' in layout && !('frame_outset' in current)
       : ['anchor', 'handle_height', 'row_padding', 'frame_over_keys', 'frame_outset', 'column_layout'].includes(k) && !(k in current))) return null
     samples.set(id, layout)
