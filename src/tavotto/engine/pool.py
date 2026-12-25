@@ -762,8 +762,9 @@ class _PendingSpawn:
         self.error: BaseException | None = None
         self.invalidated: bool = False
         self.invalidate_force: bool = False
-        #: `invalidate()` / `invalidate_project()` 作废时允许同键等待者重新循环另起新会话；
-        #: `shutdown_all()` / `force_cancel()` / 装包停会话则置 False，不复活会话。
+        #: 普通 `invalidate(..., force=False)` / `invalidate_project()` 作废时允许同键发起方与等待者
+        #: 按上限重新循环另起新会话；`invalidate(..., force=True)` / `shutdown_all()` / `force_cancel()` /
+        #: 装包停会话则置 False，不复活会话。
         self.waiter_retry: bool = False
         #: 关停已作废在飞会话的结果是否被确认（供 `force_cancel()` / `invalidate(force=True)` 核对）。
         self.close_confirmed: bool = True
@@ -7133,7 +7134,12 @@ def _acquire(
                         "旧渲染会话在启动期间已被作废或关闭，请重试", code="session_dead"
                     )
                     with _lock:
+                        retry_initiator = pending.waiter_retry
                         _finish_inflight_locked(key, pending, error=err, close_confirmed=True)
+                    if retry_initiator:
+                        invalidation_retries += 1
+                        if invalidation_retries <= 3:
+                            continue
                     raise err
             context = {"artifact_source": artifact_source} if artifact_source is not None else {}
             if task is not None:
@@ -7191,6 +7197,8 @@ def _acquire(
                         w._retiring = True
                     except AttributeError:
                         pass
+                    if mutating_now:
+                        pending.waiter_retry = False
                     obsolete_reason = (
                         (ENVIRONMENT_MUTATING, False)
                         if mutating_now
@@ -7217,7 +7225,18 @@ def _acquire(
                     )
                 )
                 with _lock:
+                    if (
+                        code != "session_dead"
+                        or not confirmed
+                        or is_mutating(getattr(w, "python", want_python))
+                    ):
+                        pending.waiter_retry = False
+                    retry_initiator = pending.waiter_retry
                     _finish_inflight_locked(key, pending, error=err, close_confirmed=confirmed)
+                if retry_initiator:
+                    invalidation_retries += 1
+                    if invalidation_retries <= 3:
+                        continue
                 raise err
             break
         finally:
@@ -7993,7 +8012,7 @@ def invalidate(
                     write_roots=write_roots,
                 ),
                 force=force,
-                allow_waiter_retry=True,
+                allow_waiter_retry=not force,
             )
         if targets is not None:
             # Compare and detach under the same lock. An old delayed event must

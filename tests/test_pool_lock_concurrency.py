@@ -277,7 +277,7 @@ def test_spawn_exception_wakes_waiters_and_does_not_wedge_inflight(isolated_pool
 def test_invalidate_during_inflight_closes_obsolete_worker_without_leaking(
     isolated_pool, monkeypatch
 ):
-    """在飞创建途中调用 `invalidate()`：不阻塞，且刚建好的旧 worker 立即关闭、绝不进 `_workers`。"""
+    """在飞创建途中调用普通 `invalidate()`：不阻塞，旧 worker 立即关闭不进 `_workers`，发起方重循环拿到新会话。"""
     spawn_entered = threading.Event()
     release_spawn = threading.Event()
     created_workers: list[StubWorker] = []
@@ -292,10 +292,16 @@ def test_invalidate_during_inflight_closes_obsolete_worker_without_leaking(
 
     monkeypatch.setattr(pool, "_new_worker", fake_new)
 
+    results: list[tuple] = []
     errors: list[BaseException] = []
-    t = threading.Thread(
-        target=lambda: _capture_error(lambda: pool.acquire("a.py", "/proj", "main"), errors)
-    )
+
+    def do_acquire() -> None:
+        try:
+            results.append(pool.acquire("a.py", "/proj", "main"))
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    t = threading.Thread(target=do_acquire)
     t.start()
     assert spawn_entered.wait(3.0)
 
@@ -306,24 +312,23 @@ def test_invalidate_during_inflight_closes_obsolete_worker_without_leaking(
     release_spawn.set()
     t.join(5.0)
 
-    assert len(errors) == 1 and isinstance(errors[0], pool.WorkerError)
-    assert errors[0].code == "session_dead"
-    obsolete = created_workers[0]
+    assert errors == []
+    assert len(created_workers) == 2
+    obsolete, fresh = created_workers
     assert obsolete.shutdown_calls == 1 and not obsolete.alive()
-    assert pool._workers == {}
+    assert len(results) == 1 and results[0] == (fresh, True)
+    assert fresh.alive()
+    key = pool._worker_key("/proj", "a.py")
+    assert pool._workers == {key: fresh}
     assert pool._pending_retirements == {}
     assert pool._inflight == {}
     assert pool._obsolete_inflight == {}
-
-    # 作废之后的下一次取会话正常建新
-    fresh, created = pool.acquire("a.py", "/proj", "main")
-    assert created is True and fresh is created_workers[1] and fresh.alive()
 
 
 def test_invalidate_during_inflight_lets_subsequent_and_waiting_acquires_get_fresh_session(
     isolated_pool, monkeypatch
 ):
-    """启动中 → `invalidate()` → 新的 `acquire()` 与同键等待者都应得到新会话，而非收到旧占位的 `session_dead`。"""
+    """启动中 → `invalidate()` → 发起方、同键等待者与后续 `acquire()` 全部收敛到同一个新建会话。"""
     first_entered = threading.Event()
     release_first = threading.Event()
     spawned: list[StubWorker] = []
@@ -341,12 +346,12 @@ def test_invalidate_during_inflight_lets_subsequent_and_waiting_acquires_get_fre
 
     monkeypatch.setattr(pool, "_new_worker", fake_new)
 
-    err_first: list[BaseException] = []
+    res_first: list[tuple] = []
     res_pre_waiter: list[tuple] = []
     res_post_caller: list[tuple] = []
 
     t_first = threading.Thread(
-        target=lambda: _capture_error(lambda: pool.acquire("a.py", "/proj", "main"), err_first)
+        target=lambda: res_first.append(pool.acquire("a.py", "/proj", "main"))
     )
     t_first.start()
     assert first_entered.wait(3.0)
@@ -376,20 +381,95 @@ def test_invalidate_during_inflight_lets_subsequent_and_waiting_acquires_get_fre
     t_pre.join(5.0)
     t_post.join(5.0)
 
-    # 旧启动者收到 session_dead 且其过期 worker 已关闭
-    assert len(err_first) == 1 and isinstance(err_first[0], pool.WorkerError)
-    assert err_first[0].code == "session_dead"
+    # 过期 worker 已关闭，绝不进 `_workers`
     assert spawned[0].shutdown_calls == 1 and not spawned[0].alive()
 
-    # 同键等待者与作废后的新请求都拿到同一个新建会话 w2（合并为 1 次新创建）
+    # 发起方、同键等待者与作废后的新请求都拿到同一个新建会话 w2（合并为 1 次新创建）
     assert len(spawned) == 2
-    assert len(res_pre_waiter) == 1 and len(res_post_caller) == 1
+    assert len(res_first) == 1 and len(res_pre_waiter) == 1 and len(res_post_caller) == 1
     fresh = spawned[1]
     assert fresh.alive()
-    assert res_pre_waiter[0][0] is fresh and res_post_caller[0][0] is fresh
-    assert sum(1 for _, c in (res_pre_waiter[0], res_post_caller[0]) if c) == 1
+    assert res_first[0][0] is fresh
+    assert res_pre_waiter[0][0] is fresh
+    assert res_post_caller[0][0] is fresh
+    assert sum(1 for _, c in (res_first[0], res_pre_waiter[0], res_post_caller[0]) if c) == 1
     assert pool._workers[key] is fresh
     assert pool._inflight == {} and pool._obsolete_inflight == {}
+
+
+def test_invalidate_during_inflight_initiator_stops_after_retry_limit(isolated_pool, monkeypatch):
+    """每次启动途中都被连续 `invalidate()` 时，发起方在达到 3 次重试上限后按 `session_dead` 终止，不死循环。"""
+    spawned: list[StubWorker] = []
+
+    def fake_new(script, figures_dir, entry, **kw):
+        w = StubWorker(script, entry, retirable=True)
+        spawned.append(w)
+        # 每次都在本次创建入池前触发一次普通作废
+        pool.invalidate(script, figures_dir)
+        return w
+
+    monkeypatch.setattr(pool, "_new_worker", fake_new)
+
+    with pytest.raises(pool.WorkerError) as exc_info:
+        pool.acquire("a.py", "/proj", "main")
+
+    assert exc_info.value.code == "session_dead"
+    # 初次 1 次 + 3 次重试 = 共 4 次，全部关闭且池与账本干净
+    assert len(spawned) == 4
+    assert all(w.shutdown_calls == 1 and not w.alive() for w in spawned)
+    assert pool._workers == {}
+    assert pool._pending_retirements == {}
+    assert pool._inflight == {}
+    assert pool._obsolete_inflight == {}
+
+
+def test_invalidate_then_shutdown_all_downgrades_retry_and_does_not_resurrect(
+    isolated_pool, monkeypatch
+):
+    """先普通 `invalidate()` 再 `shutdown_all()`：重试标记降级为 False，发起方与等待者均不复活新会话。"""
+    spawn_entered = threading.Event()
+    release_spawn = threading.Event()
+    spawned: list[StubWorker] = []
+
+    def fake_new(script, figures_dir, entry, **kw):
+        w = StubWorker(script, entry, retirable=True)
+        spawned.append(w)
+        spawn_entered.set()
+        assert release_spawn.wait(5.0)
+        return w
+
+    monkeypatch.setattr(pool, "_new_worker", fake_new)
+
+    err_first: list[BaseException] = []
+    err_waiter: list[BaseException] = []
+    t_first = threading.Thread(
+        target=lambda: _capture_error(lambda: pool.acquire("a.py", "/proj", "main"), err_first)
+    )
+    t_first.start()
+    assert spawn_entered.wait(3.0)
+
+    t_waiter = threading.Thread(
+        target=lambda: _capture_error(lambda: pool.acquire("a.py", "/proj", "main"), err_waiter)
+    )
+    t_waiter.start()
+    time.sleep(0.05)
+
+    pool.invalidate("a.py", "/proj")
+    pool.shutdown_all("/proj", wait=False)
+
+    release_spawn.set()
+    t_first.join(5.0)
+    t_waiter.join(5.0)
+
+    assert len(spawned) == 1
+    assert not spawned[0].alive()
+    assert len(err_first) == 1 and isinstance(err_first[0], pool.WorkerError)
+    assert err_first[0].code == "session_dead"
+    assert len(err_waiter) == 1 and isinstance(err_waiter[0], pool.WorkerError)
+    assert err_waiter[0].code == "session_dead"
+    assert pool._workers == {}
+    assert pool._inflight == {}
+    assert pool._obsolete_inflight == {}
 
 
 def test_shutdown_all_during_inflight_does_not_resurrect_session_for_waiting_callers(
@@ -462,7 +542,7 @@ def test_invalidate_spare_unbuilt_preserves_inflight_spawn(isolated_pool, monkey
 def test_invalidate_force_during_inflight_waits_for_force_kill_confirmation(
     isolated_pool, monkeypatch
 ):
-    """`invalidate(..., force=True)` 命中在飞创建时同步等其硬杀确认，确认后 `_workers` 与退役账本都干净。"""
+    """`invalidate(..., force=True)` 命中在飞创建时同步等其硬杀确认，发起方与等待者均不复活会话。"""
     spawn_entered = threading.Event()
     release_spawn = threading.Event()
     created_workers: list[StubWorker] = []
@@ -477,11 +557,18 @@ def test_invalidate_force_during_inflight_waits_for_force_kill_confirmation(
     monkeypatch.setattr(pool, "_new_worker", fake_new)
 
     acquire_errors: list[BaseException] = []
+    waiter_errors: list[BaseException] = []
     t_acq = threading.Thread(
         target=lambda: _capture_error(lambda: pool.acquire("a.py", "/proj", "main"), acquire_errors)
     )
     t_acq.start()
     assert spawn_entered.wait(3.0)
+
+    t_waiter = threading.Thread(
+        target=lambda: _capture_error(lambda: pool.acquire("a.py", "/proj", "main"), waiter_errors)
+    )
+    t_waiter.start()
+    time.sleep(0.05)
 
     inv_done = threading.Event()
     inv_errors: list[BaseException] = []
@@ -498,9 +585,12 @@ def test_invalidate_force_during_inflight_waits_for_force_kill_confirmation(
     release_spawn.set()
     t_inv.join(5.0)
     t_acq.join(5.0)
+    t_waiter.join(5.0)
 
     assert inv_errors == []
+    assert len(created_workers) == 1
     assert len(acquire_errors) == 1 and acquire_errors[0].code == "session_dead"
+    assert len(waiter_errors) == 1 and waiter_errors[0].code == "session_dead"
     assert created_workers[0].force_kill_calls == 1
     assert not created_workers[0].alive()
     assert pool._workers == {}
@@ -509,47 +599,58 @@ def test_invalidate_force_during_inflight_waits_for_force_kill_confirmation(
 
 
 def test_invalidate_project_only_cancels_matching_project_inflight(isolated_pool, monkeypatch):
-    """`invalidate_project(proj_a)` 只作废项目 A 的在飞创建，不影响项目 B 的并发在飞创建。"""
+    """`invalidate_project(proj_a)` 只作废项目 A 的在飞创建并让其自动重取新会话，不影响项目 B。"""
     both_entered = threading.Barrier(2, timeout=3.0)
     release = threading.Event()
-    spawned: dict[str, StubWorker] = {}
+    spawned: dict[str, list[StubWorker]] = {"/proj_a": [], "/proj_b": []}
+    spawn_lock = threading.Lock()
 
     def fake_new(script, figures_dir, entry, **kw):
         w = StubWorker(script, entry, retirable=True)
-        spawned[figures_dir] = w
-        both_entered.wait()
-        assert release.wait(5.0)
+        with spawn_lock:
+            spawned[figures_dir].append(w)
+            first_for_proj = len(spawned[figures_dir]) == 1
+        if first_for_proj:
+            both_entered.wait()
+            assert release.wait(5.0)
         return w
 
     monkeypatch.setattr(pool, "_new_worker", fake_new)
 
-    err_a: list[BaseException] = []
+    res_a: list = []
     res_b: list = []
-    ta = threading.Thread(
-        target=lambda: _capture_error(lambda: pool.acquire("fig.py", "/proj_a", "main"), err_a)
-    )
+    ta = threading.Thread(target=lambda: res_a.append(pool.acquire("fig.py", "/proj_a", "main")))
     tb = threading.Thread(target=lambda: res_b.append(pool.acquire("fig.py", "/proj_b", "main")))
     ta.start()
     tb.start()
-    # 等待两个线程都进 `_new_worker`
+    # 等待两个线程都进第一次 `_new_worker`
     deadline = time.monotonic() + 3.0
-    while len(spawned) < 2 and time.monotonic() < deadline:
+    while (
+        len(spawned["/proj_a"]) < 1 or len(spawned["/proj_b"]) < 1
+    ) and time.monotonic() < deadline:
         time.sleep(0.01)
-    assert len(spawned) == 2
+    assert len(spawned["/proj_a"]) == 1 and len(spawned["/proj_b"]) == 1
 
     pool.invalidate_project("/proj_a")
     release.set()
     ta.join(5.0)
     tb.join(5.0)
 
-    assert len(err_a) == 1 and err_a[0].code == "session_dead"
-    assert spawned["/proj_a"].shutdown_calls == 1 and not spawned["/proj_a"].alive()
-    assert pool._worker_key("/proj_a", "fig.py") not in pool._workers
+    # 项目 A：旧会话关闭不入池，发起方重循环拿到新会话
+    assert len(spawned["/proj_a"]) == 2
+    obsolete_a, fresh_a = spawned["/proj_a"]
+    assert obsolete_a.shutdown_calls == 1 and not obsolete_a.alive()
+    assert len(res_a) == 1 and res_a[0] == (fresh_a, True)
+    assert fresh_a.alive()
+    assert pool._workers[pool._worker_key("/proj_a", "fig.py")] is fresh_a
 
-    assert len(res_b) == 1 and res_b[0] == (spawned["/proj_b"], True)
-    assert spawned["/proj_b"].alive()
-    assert pool._workers[pool._worker_key("/proj_b", "fig.py")] is spawned["/proj_b"]
+    # 项目 B：完全不受影响，仅创建一次
+    assert len(spawned["/proj_b"]) == 1
+    assert len(res_b) == 1 and res_b[0] == (spawned["/proj_b"][0], True)
+    assert spawned["/proj_b"][0].alive()
+    assert pool._workers[pool._worker_key("/proj_b", "fig.py")] is spawned["/proj_b"][0]
     assert pool._inflight == {}
+    assert pool._obsolete_inflight == {}
 
 
 @pytest.mark.parametrize("wait", [False, True])
