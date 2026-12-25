@@ -132,10 +132,12 @@ def column_controls(saved, sid, layer):
 def annotation_options(model):
     """The fresh verification render keeps only the archived annotation bindings."""
     polar = [ax["polar"] for ax in model["axes"] if "polar" in ax]
+    # A caption filled from the worksheet never records its line advance.
     notes = [
         t
         for t in model.get("texts", ())
         if re.fullmatch(r"(?:layer[1-9]\d*_)?(?:note\d+|axis_title_x_top)", t["id"])
+        and not {"caption_parts", "cell_value"} & t.keys()
     ]
     return dict(
         # Older readers drew every note in one style, 80% down its box.

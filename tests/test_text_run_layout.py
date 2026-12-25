@@ -6,7 +6,7 @@ import pytest
 matplotlib.use("agg")
 import matplotlib.pyplot as plt
 
-from tavotto.engine import mixedtext
+from tavotto.engine import mixedtext, originreplay
 
 PIXEL = 1.0  # 3.11 按每行实际字形取高，逐段画按字体取高，差不到一个像素
 
@@ -40,3 +40,18 @@ def test_one_plain_style_lays_out_exactly_like_matplotlib(va, ha, angle, mode):
         fig.canvas.draw()
     finally:
         plt.close(fig)
+
+
+@pytest.mark.parametrize(
+    ("notes", "by_line"),
+    [
+        ([], True),
+        ([{"id": "note1", "line_step": 1.2}], True),
+        ([{"id": "note1", "caption_parts": []}], True),
+        ([{"id": "note1", "caption_parts": []}, {"id": "layer2_note1"}], False),
+        ([{"id": "axis_title_x_top"}], False),
+    ],
+)
+def test_only_plain_notes_tell_which_reader_drew_the_chart(notes, by_line):
+    options = originreplay.annotation_options({"axes": [], "texts": notes})
+    assert options["native_note_lines"] is by_line
