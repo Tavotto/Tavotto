@@ -1668,6 +1668,7 @@ def _parse_args(argv: list):
     ap.add_argument("--control-port", type=int, default=0)
     ap.add_argument("--report", default="")
     ap.add_argument("--project-root", default="")
+    ap.add_argument("--copied-from", default="")  # 在项目副本里跑时，原项目的位置（ADR 0255）
     ap.add_argument(
         "--run-config", default=""
     )  # 桌面拥有的启动：运行配置的不透明引用（与 safe 同名同义）
@@ -1859,7 +1860,11 @@ def main(argv: list | None = None) -> int:
     }
     if args.observe_inputs and args.project_root:
         # 输入观察装在用户代码之前；numpy 那条通道等用户 import numpy 时补（观察器自己不 import 任何东西）
-        _INPUTS = figcapture.InputObserver(args.project_root, observe_failed_reads=True)
+        _INPUTS = figcapture.InputObserver(
+            args.project_root,
+            observe_failed_reads=True,
+            copied_from=args.copied_from or None,
+        )
         _INPUTS.install()
         callbacks["numpy.lib._datasource"] = _INPUTS.observe_numpy_datasource
     # 钩子：**自己不 import matplotlib**，只在用户 import 到的那一刻挂上去。

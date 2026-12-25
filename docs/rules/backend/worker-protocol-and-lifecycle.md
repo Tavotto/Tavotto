@@ -305,11 +305,11 @@ build 与之后的 render / export 同一收口；超时 / 取消保持各自的
 
 `TAVOTTO_PROJECT_COPY=0` 关掉。`pool._open_replica` 是两条控制面（Python 池、workerd）唯一的入口；建不起来（`ReplicaUnavailable`）就走原来的安全运行，守卫、覆盖层与回退原生因此仍是活路径：考它们的用例标 `@pytest.mark.no_project_copy`。
 
-- `worker.spec` 永远是原项目（身份、回执、监听、授权）；只有拼 argv 用 `Replica.execution_spec`。守卫经 `--guard-root` 护原项目。
 - 起好会话、登记进池之前再核对一次原项目有没有变（`is_current`）；连着变两次就这次不用副本（`paused`）。
 - 打开项目时 `prepare` 在后台先备一份；`create` 遇到正在备的就等它，不另起一份。判断「用户改过」要比全四项身份，少比一项就会盖掉保留时间戳的改动。
 - 用完交还（`release`）留作下次增量同步，至多 2 份空闲；一份只能交还一次。旧进程是否退出说不清时只许删，不许交还。备副本前 2 秒内动过的文件下次一律重拷。
 - 副本里的存图推迟到有人要看那个文件时再画（`deferredsave`），用保存那一刻的快照；新增一种「看文件」的途径先加进它的用例 `LOOKS`。会绕过 Python 读图片的库不许进 `_KNOWN`。
+- `worker.spec` 永远是原项目（身份、回执、监听、授权）；只有拼 argv 用 `Replica.execution_spec`，路径只在那里换。`ExecutionSpec` 新增字段必须登记进 `projectreplica.SPEC_FIELDS`（换 / 留 / 不带路径），漏登记用例变红。守卫经 `--guard-root` 护原项目。
 - 一份副本只给一个进程、只跑一次：build 失败后重试、workerd 重开都要新副本，且随请求重发的声明输入要跟到新的那份。
 - 进程**确认退出**后才删；删不掉只记日志，绝不让关停变成「未确认」。崩溃残留由 `projectreplica.sweep` 按属主 pid 清。
 - 回包、错误、日志尾里的副本路径一律换回原项目路径（`map_back` / `to_project`），出门的事实里不许出现副本路径。
