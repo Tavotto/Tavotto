@@ -147,8 +147,8 @@ class LegendBox:
     bottom_left_drag: bool = False
     previous_rect: tuple[float, ...] | None = None
     layer_rect: tuple[float, ...] | None = None
-    #: The saved box was measured at a layer scale Origin does not apply to it.
-    stale_rect: bool = False
+    #: The layer scale the saved box was measured at though Origin does not apply it.
+    stale_scale: float | None = None
 
     def height_units(self, element):
         # The rectangle stores all authored rows, even while some collapse
@@ -7342,7 +7342,7 @@ def _read_layer(
         ):
             spacing["handletextpad"] = originlegend.SPACE_EM
             if layout is not None:
-                layout["legend"] = replace(layout["legend"], stale_rect=True)
+                layout["legend"] = replace(layout["legend"], stale_scale=native_scale)
         patch("axes_0.legend", "fontsize", size)
         for prop, value in spacing.items():
             patch("axes_0.legend", prop, value)
@@ -8134,7 +8134,11 @@ def fit_legend(legend, edits, measure_legends, frame, legend_box, gid):
         and height > OUTGROWN_BOX * font * len(legend["entries"])
         and width > OUTGROWN_BOX * measured[2] * w
     )
-    if legend_box.stale_rect or outgrown:
+    # A box taller than its unapplied scale accounts for was spread out by its author.
+    stale = legend_box.stale_scale is not None and height <= (
+        OUTGROWN_BOX * legend_box.stale_scale * font * len(legend["entries"])
+    )
+    if stale or outgrown:
         # Only the saved top left corner still stands; the rows measure themselves.
         kept = {"loc_frac": [left / w, top / h + measured[3]]}
         if outgrown:

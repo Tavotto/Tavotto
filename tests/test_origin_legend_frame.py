@@ -94,7 +94,7 @@ def test_a_box_saved_at_an_unapplied_layer_scale_does_not_stretch_the_legend():
         layout=layout,
     )
     layout = layout["legend"]
-    assert layout.stale_rect
+    assert layout.stale_scale == 1.4
     edits = {p["prop"]: p["value"] for p in patches if p["gid"] == "axes_0.legend"}
     assert edits["handletextpad"] == originlegend.SPACE_EM
     assert layout.right - layout.left == 483
@@ -105,6 +105,15 @@ def _opened_legend(client, raw, page="Graph2"):
     assert response.status_code == 201, response.get_json()
     overrides = response.get_json()["imported_chart"]["overrides"]
     return {e["prop"]: e["value"] for e in overrides if e["gid"] == "axes_0.legend"}
+
+
+def test_a_legend_spread_out_by_its_author_keeps_its_rows_apart(project):
+    # The layer is drawn at 0.77, yet the eight rows of this box stand about two
+    # text lines apart in Origin's own export. Its scale cannot explain that height.
+    raw = (FIXTURES / "RadialBub.opju").read_bytes()
+    assert _opened_legend(project[0], raw, "Graph1")["labelspacing"] == pytest.approx(
+        1.036, abs=0.01
+    )
 
 
 def test_a_box_outgrown_by_a_resaved_layer_scale_does_not_stretch_the_legend(project, monkeypatch):
