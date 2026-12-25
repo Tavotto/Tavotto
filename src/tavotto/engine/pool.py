@@ -3932,6 +3932,8 @@ class EngineWorker:
         except launcher_mod.LauncherUnavailable as exc:  # 激活取环境失败：稳定码，什么都没起
             raise _launcher_error(exc) from exc
         _open_replica(self)
+        if self.replica is not None and (names := runenv.for_project(figures_dir)["set"]):
+            popen_env = self.replica.run_env(popen_env, names)
         spawn_t0 = time.perf_counter()
         argv = execspec.worker_argv(
             self.replica.execution_spec(self.spec) if self.replica else self.spec,
@@ -4350,6 +4352,8 @@ class EngineWorker:
         input_declaration: dict | None = None,
     ) -> dict:
         obj = {**obj, **_run_payload(getattr(self, "run", None))}
+        if getattr(self, "replica", None):
+            obj = self.replica.run_payload(obj)
         if getattr(self, "artifact_source", None) is not None:
             obj = {**obj, "artifact_source": self.artifact_source}
         obj = _input_declaration_payload(self, obj.get("cmd"), obj, expected=input_declaration)
@@ -5408,7 +5412,10 @@ class WorkerdWorker:
                     op,
                     session_id=dispatch_session if existing else self._session_id,
                     stem=stem,
-                    payload=payload or {},
+                    # 每次发送才换：重开会话后副本是新的一份
+                    payload=self.replica.run_payload(payload)
+                    if getattr(self, "replica", None)
+                    else payload or {},
                     timeout=timeout,
                     idle_timeout=idle_timeout,
                 )
