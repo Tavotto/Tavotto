@@ -1008,18 +1008,19 @@ def _defer_save(fig, fname, args, kwargs) -> bool:
         return False  # 要跑外部 LaTeX，成不成说不准
     if _user_sources_mention_lxml():
         return False
+    mark, size, restore = held
     target = os.path.abspath(os.fsdecode(fname))
     ext = str(kwargs.get("format") or os.path.splitext(target)[1].lstrip(".")).lower()
     if ext not in _DEFERRABLE or not _writable(target):
         return False
-    if not _PKG.deferredsave.allows(target, held["blob"]) or _runs_user_code(fig):
+    if not _PKG.deferredsave.allows(target, size) or _runs_user_code(fig):
         return False  # 要当场存的不试画：画两遍，用户的回调也会跑两遍
     if not _draws(fig, kwargs):
         return False  # 画不出来：当场存一遍，存不成就登记
     params = dict(dict.items(matplotlib.rcParams))
 
     def render() -> None:
-        restored, reason = ledger.restore_row(held)
+        restored, reason = restore()
         if restored is None:
             raise RuntimeError(reason)
         with matplotlib.rc_context():
@@ -1027,7 +1028,7 @@ def _defer_save(fig, fname, args, kwargs) -> bool:
             with _PKG.writejournal.not_landing():
                 _REAL_SAVEFIG(restored, target, **kwargs)
 
-    return _PKG.deferredsave.defer(render, target, held["blob"])
+    return _PKG.deferredsave.defer(render, target, mark, size)
 
 
 def _writable(target: str) -> bool:

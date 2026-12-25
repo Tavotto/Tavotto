@@ -4169,17 +4169,21 @@ class SaveMomentLedger:
                 return None, "matplotlib_patched"
         except Exception:  # noqa: BLE001 —— 比对本身出意外 = 不可信
             return None, "matplotlib_patched"
-        return self.restore_row(row)
+        return self._restore_row(row)
 
-    def held(self, fig) -> dict | None:
-        """`fig` 最近一次保存的快照（这次脚本再存同一张图也不会动到它）；没拍成回 None。"""
+    def held(self, fig):
+        """留住 `fig` 最近一次保存的快照（脚本再存同一张图也不会动到它）；没拍成回 None。
+
+        回 `(去重标识, 字节数, 还原函数)`：字节本身不交出去（ADR 0139 §九）。标识在还原函数活着时不会被别的快照重用。"""
         row = self._rows.get(id(fig))
         if row is None or row["ref"]() is not fig or row["blob"] is None:
             return None
-        return dict(row)
+        kept = dict(row)
+        mark, size = id(kept["blob"]), len(kept["blob"])
+        return mark, size, lambda: self._restore_row(kept)
 
     @classmethod
-    def restore_row(cls, row):
+    def _restore_row(cls, row):
         """把一份快照还原成 Figure；返回形状同 `restore`。绝不抛。"""
         try:
             reader = _RestrictedUnpickler(io.BytesIO(row["blob"]))
