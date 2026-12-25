@@ -93,7 +93,8 @@ def draw(
     ax, values, extent, groups, cmap, norm, style, *, columns=None, cell_gaps=None, render_scale=1
 ):
     import numpy as np
-    from matplotlib.collections import PolyCollection
+    from matplotlib.collections import PathCollection, PolyCollection
+    from matplotlib.path import Path
     from matplotlib.ticker import FuncFormatter, Locator
 
     x0, x1, y0, y1 = extent
@@ -134,6 +135,11 @@ def draw(
         touching = False
         sealing = False
 
+        #: Origin strokes each cell side on its own with flat ends, so a corner
+        #: no neighbouring cell covers keeps a square notch.
+        separate_sides = "edge_segments" in groups
+        filling = False
+
         def draw(self, renderer):
             self.painting = True
             # Collection.draw reads the stored widths, not the getter.
@@ -144,7 +150,21 @@ def draw(
             if self.sealing:
                 self._linewidths = [_SEAL_PT / render_scale]
             try:
-                super().draw(renderer)
+                if not self.separate_sides:
+                    super().draw(renderer)
+                    return
+                # Fills and sides are one object in the SVG, under this id.
+                gid = PolyCollection.get_gid(self)
+                renderer.open_group("cells", gid)
+                try:
+                    self.filling = True
+                    try:
+                        super().draw(renderer)
+                    finally:
+                        self.filling = False
+                    self._draw_sides(renderer)
+                finally:
+                    renderer.close_group("cells")
             finally:
                 self.sealing = False
                 self._linewidths = widths
@@ -175,9 +195,59 @@ def draw(
             self.update_scalarmappable()
             return bool(np.all(self.get_facecolor()[:, 3] == 1))
 
+        def _draw_sides(self, renderer):
+            colors, widths = self.get_edgecolor(), self.get_linewidth()
+            if not self.get_visible() or not len(colors) or not np.any(widths):
+                return
+            # The unscaled dash specs; get_linestyle() is already scaled by width.
+            styles = self._us_linestyles
+            # One compound path per pen: stroked once, a translucent pen does not
+            # darken where two sides overlap, within a cell or between neighbours.
+            pens = {}
+            for i, path in enumerate(self.get_paths()):
+                color = tuple(colors[i % len(colors)])
+                width = widths[i % len(widths)]
+                if color[3] == 0 or not width:
+                    continue
+                offset, dashes = styles[i % len(styles)]
+                key = color, width, (offset, None if dashes is None else tuple(dashes))
+                corners = path.vertices[:4]
+                for k in range(4):
+                    pens.setdefault(key, []).extend((corners[k], corners[(k + 1) % 4]))
+            if not pens:
+                return
+            sides = PathCollection(
+                [
+                    Path(points, [Path.MOVETO, Path.LINETO] * (len(points) // 2))
+                    for points in pens.values()
+                ],
+                facecolors="none",
+                edgecolors=[key[0] for key in pens],
+                linewidths=[key[1] for key in pens],
+                linestyles=[key[2] for key in pens],
+                capstyle="butt",
+                transform=self.get_transform(),
+                zorder=self.get_zorder(),
+            )
+            sides.set_figure(self.figure)
+            sides.axes = self.axes
+            sides.set_clip_box(self.get_clip_box())
+            path = self.get_clip_path()
+            if path is not None:
+                sides.set_clip_path(path)
+            sides.set_clip_on(self.get_clip_on())
+            sides.draw(renderer)
+
+        def get_gid(self):
+            # While the two passes are drawn, draw() holds the group that carries
+            # the id; repeating it on the fill group would duplicate it in SVG.
+            return None if self.painting and self.separate_sides else super().get_gid()
+
         def get_edgecolor(self):
             if self.sealing:
                 return self.get_facecolor()
+            if self.filling:
+                return np.empty((0, 4))
             edges = super().get_edgecolor()
             if self.painting and len(edges):
                 # A transparent palette slot omits the tile, including its pen.

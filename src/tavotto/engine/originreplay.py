@@ -137,6 +137,7 @@ class ReadOptions(_Standalone):
     native_radial_grid: bool = True
     native_outer_ticks: bool = True
     native_stroked_heads: bool = True
+    native_cell_strokes: bool = True
     legacy_caption_mode: str | None = None
 
     def for_composite(self):
@@ -178,6 +179,10 @@ def annotation_options(model):
         native_radial_grid=any("radial_grid" in p for p in polar),
         native_outer_ticks=any("angular_rim" in p for p in polar),
         native_stroked_heads=any("filled_head" in s.get("event_span", {}) for s in model["series"]),
+        native_cell_strokes=any(
+            "edge_segments" in s.get("image_spec", {}).get("cell_groups", {})
+            for s in model["series"]
+        ),
     )
 
 

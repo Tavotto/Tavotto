@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import io
 import math
 import statistics
 import struct
@@ -5878,6 +5879,173 @@ def test_axis_break_requires_a_counted_scale_entry():
     assert originaxisstyle._scale_breaks(prefix + b"\2" + auto + entry)
     assert not originaxisstyle._scale_breaks(formula + b"\0\xfe\x7f" + auto)
     assert not originaxisstyle._scale_breaks(simple + b"\1\1\0" + auto)
+
+
+def test_grouped_cell_and_frame_pens_follow_the_layer_factor():
+    """层的缩放系数同时乘在色块描边与外框上；旧存档按原样重放。"""
+    raw = (FIXTURES / "originlab/HeatmapGroup_Preview.opju").read_bytes()
+    fields = {}
+    fresh = originchart.import_page(raw, ENGINE, page="Graph2", fields=fields, layout={})
+    old = originchart.import_page(raw, ENGINE, page="Graph2", native_cell_strokes=False)
+    for (_, state, _, _), factor in ((fresh, 1.2), (old, 1)):
+        model = state["model"]
+        series, axis = model["series"][0], model["axes"][0]
+        assert series["style"]["linewidth"] == pytest.approx(3 * factor)
+        assert axis["frame_stroke"]["linewidth"] == pytest.approx(3 * factor)
+        assert ("edge_segments" in series["image_spec"]["cell_groups"]) == (factor != 1)
+    # 写回时按同一系数换回原生线宽
+    assert fields["series:plot1", "linewidth"][1][1:] == (1.2, "points")
+    for archived in (fresh, old):
+        state = archived[1]
+        options = originreplay.archive_options(state, state["model"])
+        assert options["native_cell_strokes"] == (archived is fresh)
+
+
+def test_grouped_cell_sides_end_flat_and_leave_the_outer_corner_open():
+    import numpy as np
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
+    from tavotto.engine import chartcells
+
+    def corner_and_side(flag):
+        figure = Figure(figsize=(1, 1), dpi=100)
+        canvas = FigureCanvasAgg(figure)
+        ax = figure.add_axes([0.2, 0.2, 0.6, 0.6])
+        ax.set_axis_off()
+        groups = {
+            "x": ["A"],
+            "y": [1],
+            "gap_fraction": 0,
+            **({"edge_segments": True} if flag else {}),
+        }
+        pen = {"edgecolor": "black", "linewidth": 8, "clip_on": False}
+        chartcells.draw(ax, [[1]], [0, 1, 1, 0], groups, "Greys_r", None, pen)
+        canvas.draw()
+        pixels = np.asarray(canvas.buffer_rgba())
+        # 左上角外侧四分之一方块、左边中点外侧
+        return pixels[17, 17, 0], pixels[50, 17, 0]
+
+    assert corner_and_side(True) == (255, 0)
+    assert corner_and_side(False)[1] == 0
+
+
+def _grouped_cells_figure(monkeypatch, flag=True, **pen):
+    import numpy as np
+    from matplotlib.figure import Figure
+
+    from tavotto.engine import chartcells, pool
+
+    monkeypatch.syspath_prepend(str(Path(pool.__file__).resolve().parent))
+    import manifest
+    import overrides
+
+    figure = Figure(figsize=(2, 2), dpi=100)
+    ax = figure.add_axes([0.2, 0.2, 0.6, 0.6])
+    ax.set_axis_off()
+    groups = {"x": ["A", "A"], "y": [1, 2], "gap_fraction": 0}
+    if flag:
+        groups["edge_segments"] = True
+    style = {"edgecolor": "black", "linewidth": 4, "clip_on": False, **pen}
+    # 白色格面：黑色花纹与描边才看得出来
+    cells = chartcells.draw(ax, np.ones((2, 2)), [0, 1, 1, 0], groups, "Greys", None, style)
+    ax.set_xlim(0, 1)
+    ax.set_ylim(1, 0)
+    state = overrides.FigState(figure)
+    manifest.instrument(state)
+    (gid,) = [gid for gid, art in state.index.items() if art is cells]
+
+    def pixels():
+        buffer = io.BytesIO()
+        figure.savefig(buffer, format="rgba", dpi=100)
+        return np.frombuffer(buffer.getvalue(), np.uint8).reshape(200, 200, 4).astype(int)
+
+    return figure, state, overrides, gid, cells, pixels
+
+
+@pytest.mark.parametrize(
+    "prop, value",
+    [
+        ("edgecolor", "#ff0000"),
+        ("linewidth", 1.0),
+        ("linestyle", "--"),
+        ("alpha", 0.4),
+        ("visible", False),
+        ("hatch", "//"),
+    ],
+)
+def test_grouped_cell_pen_edits_show_and_undo(monkeypatch, prop, value):
+    import numpy as np
+
+    _, state, overrides, gid, _, pixels = _grouped_cells_figure(monkeypatch)
+    before = pixels()
+    overrides.apply(state, [{"gid": gid, "prop": prop, "value": value}])
+    assert np.any(pixels() != before)
+    overrides.apply(state, [])
+    assert np.array_equal(pixels(), before)
+
+
+def test_grouped_cell_widths_stay_per_cell(monkeypatch):
+    *_, pixels = _grouped_cells_figure(monkeypatch, linewidth=[2, 8, 2, 2])
+    image = pixels()
+    # 第二格在右下（y 从 1 到 0）：它的宽笔盖到框外 5 px，左下格的窄笔盖不到
+    assert image[130, 164, 0] == 0
+    assert image[130, 35, 0] == 255
+
+
+def test_translucent_grouped_cell_pen_does_not_darken_where_sides_overlap(monkeypatch):
+    *_, pixels = _grouped_cells_figure(monkeypatch, edgecolor=(0, 0, 0, 0.5))
+    image = pixels()
+    # 相邻两格的公共边、外框一边、拐角内两边相交处是同一种灰
+    shared, side, corner = image[70, 100, 0], image[70, 40, 0], image[41, 41, 0]
+    assert shared == side == corner
+
+
+def test_grouped_cell_fills_and_sides_share_one_svg_group(monkeypatch):
+    from xml.etree import ElementTree
+
+    figure, *_, cells, _ = _grouped_cells_figure(monkeypatch)
+    cells.set_gid("cells-under-test")
+    buffer = io.BytesIO()
+    figure.savefig(buffer, format="svg")
+    root = ElementTree.fromstring(buffer.getvalue())
+    ids = [node.get("id") for node in root.iter() if node.get("id")]
+    assert ids.count("cells-under-test") == 1
+    (group,) = [n for n in root.iter() if n.get("id") == "cells-under-test"]
+    paths = [n for n in group.iter() if n.tag.endswith(("path", "use"))]
+    stroked = [n for n in paths if "stroke:" in (n.get("style") or "")]
+    assert stroked and any("fill: none" in n.get("style") for n in stroked)
+
+
+@pytest.mark.parametrize("value", [0.5, 1.0, 2.0, 2.4, 5.0])
+def test_grouped_cell_and_frame_widths_survive_a_save_and_reopen(value):
+    """层缩放 1.2 下改分隔线与外框线宽，存回原生再打开，界面上仍是那个值。"""
+    from tavotto.engine import originwrite
+
+    raw = (FIXTURES / "originlab/HeatmapGroup_Preview.opju").read_bytes()
+    fields = {}
+    _, _, base, _ = originchart.import_page(raw, ENGINE, page="Graph2", fields=fields, layout={})
+    pens = [
+        ("series:plot1", "linewidth"),
+        ("axes_0.patches_0", "linewidth"),
+        ("axes_0", "spine_top_linewidth"),
+        ("axes_0", "spine_bottom_linewidth"),
+    ]
+    patches = [p for p in base if (p["gid"], p["prop"]) not in pens] + [
+        {"gid": gid, "prop": prop, "value": value} for gid, prop in pens
+    ]
+    saved = originwrite.prepare(raw, fields, {}, base, patches)
+    _, state, reopened, _ = originchart.import_page(saved, ENGINE, page="Graph2", layout={})
+    # 格子与外框的线宽随模型带回，横向两条边线随补丁带回
+    spines = {p["prop"]: p["value"] for p in reopened if p["gid"] == "axes_0"}
+    widths = [
+        state["model"]["series"][0]["style"]["linewidth"],
+        state["model"]["axes"][0]["frame_stroke"]["linewidth"],
+        spines["spine_top_linewidth"],
+        spines["spine_bottom_linewidth"],
+    ]
+    # 原生记录的步长是 1/500 pt，乘层缩放后与输入最多差 0.0012 pt
+    assert widths == pytest.approx([value] * 4, abs=0.0013)
 
 
 def test_i_shape_spine_uses_its_own_pen_and_is_absent_when_that_width_is_zero():

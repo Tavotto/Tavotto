@@ -361,6 +361,7 @@ CELL_GROUPS_KEYS = (
     "label_columns",
     "triangle",
     "value_label_decimals",
+    "edge_segments",
     "value_label_size",
 )
 

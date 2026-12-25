@@ -1846,6 +1846,8 @@ def _validate_cell_groups(spec, grid, columns, width):
     height = len(grid["values"])
     groups = spec["cell_groups"]
     _keys(groups, chartfields.CELL_GROUPS_KEYS, "cell_groups")
+    if groups.get("edge_segments", True) is not True:
+        raise ChartModelError("chart_model_invalid", "invalid cell edge drawing")
     if "triangle" in groups and (
         groups["triangle"] not in chartfields.CELL_TRIANGLE_VALUES or height != width
     ):

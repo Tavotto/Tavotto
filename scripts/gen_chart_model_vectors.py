@@ -3670,6 +3670,9 @@ def _grids_and_styles_cases(binding):
                 ("label-size", {"value_label_decimals": 2, "value_label_size": 6}, "ok"),
                 ("label-size-alone", {"value_label_size": 6}, "chart_model_invalid"),
                 ("fractional-precision", {"value_label_decimals": 2.5}, "chart_model_invalid"),
+                ("separate-sides", {"edge_segments": True}, "ok"),
+                ("separate-sides-false", {"edge_segments": False}, "chart_model_invalid"),
+                ("separate-sides-number", {"edge_segments": 1}, "chart_model_invalid"),
             )
         ],
         mutated(

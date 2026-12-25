@@ -4,7 +4,7 @@ import math
 import re
 import struct
 
-from . import opju, origincategories, originmatrix, originstrings, origintext
+from . import opju, originaxisstyle, origincategories, originmatrix, originstrings, origintext
 from .opju import OriginFormatError
 
 _VIRTUAL = b"\x01\x1d_virtual_series\x05\x01"
@@ -132,15 +132,18 @@ def read_frame_axis(raw, group, axis, styles, remember):
         # The grouped matrix draws one enclosing rectangle, then a
         # second stroke across its top and bottom from the X far style.
         if axis == "x":
+            scale = styles.get("pen_scale", 1)
+            width = originaxisstyle.point_field(21, scale, "points")
             styles[role] = dict(
-                linewidth=opju.uint16(spine, 21) / 500, color=opju.color(spine, 362)
+                linewidth=origintext.page_points(opju.uint16(spine, 21) / 500, scale),
+                color=opju.color(spine, 362),
             )
             if role == "outline":
-                remember("axes_0.patches_0", "linewidth", (a, z), 21, "points")
+                remember("axes_0.patches_0", "linewidth", (a, z), *width)
                 remember("axes_0.patches_0", "edgecolor", (a, z), 362, "color")
             else:
                 for side in ("bottom", "top"):
-                    remember("axes_0", "spine_" + side + "_linewidth", (a, z), 21, "points")
+                    remember("axes_0", "spine_" + side + "_linewidth", (a, z), *width)
                     remember("axes_0", "spine_" + side + "_color", (a, z), 362, "color")
 
 

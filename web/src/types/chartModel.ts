@@ -274,7 +274,7 @@ export interface ChartImageSpec extends ChartColorScale {
   extent: [number, number, number, number]
   cell_gaps?: [number, number]
   contour_axes?: [number[], number[]]
-  cell_groups?: { x: (number | string)[] | string; y: (number | string)[] | string; gap_fraction: number; label_columns?: Partial<Record<'x' | 'y', string>>; triangle?: 'lower' | 'upper'; value_label_decimals?: number; value_label_size?: number }
+  cell_groups?: { x: (number | string)[] | string; y: (number | string)[] | string; gap_fraction: number; label_columns?: Partial<Record<'x' | 'y', string>>; triangle?: 'lower' | 'upper'; value_label_decimals?: number; value_label_size?: number; edge_segments?: true }
 }
 
 /** 闭集取值只有一份：`engine/chartfields.py` 的 `*_VALUES`，经生成合同给到这里。 */
@@ -2069,6 +2069,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
         const groups = spec.cell_groups
         if (!keysAllowed(groups, contract.CELL_GROUPS_KEYS)
           || !isFiniteNumber(groups.gap_fraction) || groups.gap_fraction < 0 || groups.gap_fraction >= 1) return invalid()
+        if ('edge_segments' in groups && groups.edge_segments !== true) return invalid()
         if ('label_columns' in groups && (!groups.label_columns || typeof groups.label_columns !== 'object' ||
           Array.isArray(groups.label_columns) || !Object.keys(groups.label_columns).length || !keysAllowed(groups.label_columns, contract.XY_KEYS))) return invalid()
         const grid = (ds.grids as ChartDataset['grids'])![sr.grid]
