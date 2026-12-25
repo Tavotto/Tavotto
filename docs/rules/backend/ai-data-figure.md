@@ -94,6 +94,7 @@ order: 249
 - **工作表分块与重名列（ADR 0247 P1）**：整张 XLSX 读不成时才看分块（`xlsx_blocks` / `xlsx_region`，与 `_side_by_side` 共用 `_apart`）：只有一块是数据就读那一块、范围写进脚本（`read_xlsx(…, region)`）；没有自己列名的一段接回上面那块（`_rejoin`，修订 2026-12-24）；几块数据不猜，由用户挑（整张读得成但各段都以同名、有顺序的横轴开头的也算，`_side_tables`；`ai_data_layout.data_blocks`：读得成的块与标题；清单 `sheets[].blocks` 是块数、概览 `blocks` 是清单、概览 / 出图都收 `region`；前端把块并进 `TableRef.region`，留存与概览按块分开，清单高亮用 `sheetRefOf`；面板上的图来历 `dataOrigin.file.region` 也要带着，换误差类型才读得到同一块；选块小图的临时会话逐个开、图取回本地就放，不超过 `MAX_SESSIONS`）。写出来的重名列按 `_unique_names` 另起名字（统计列跟左边的数值列 `X · STD`，其余加列号 `X (C)`，维护者 Desk c-965b7b8135 定）；合并铺开的组名重名仍不读。
 - **文本表的分块与几层表头（ADR 0247 修订 2026-12-24 第二版）**：`adf.TextBook` 当成一张工作表读，只在原来的文本读法读不成时才走（`_as_sheet`），读得成的一字不变；少一格的行不补（`data_ragged`）；脚本写 `read_grid`，与 `read_xlsx` 共用 `grid_table`。只读一块时不问模型表头行。看护 `tests/test_ai_data_text_blocks.py`。
 - **候选表头读法（ADR 0247 修订 2026-12-25）**：`ai_data_candidates` 只在 `xlsx_layers` 等原有读法全部失败之后问；「数值列的表头里、表头以上不许有数」是硬约束，不许改成扣分；别往里加针对某种写法的分支，先看通用特征。
+- **框选（ADR 0247 修订 2026-12-25）**：工作表认不出表头、又没有可挑的块时，概览带 `grid`（`sheet_grid`：原样格子 + 工作表行号），清单 `sheets[].selectable`；前端 `RegionPicker` 框出的一块就是 `TableRef.region`，走挑块那条路，没有另一套读法。框选的一块读不成也带 `grid`，可以重选。空表、列数超限、文本表不给。看护 `tests/test_ai_data_box_select.py`、`regionPicker.test.tsx`。
 - **固定用例集**：`tests/fixtures/data_figure_cases/cases.json`（格式与判定器见 `tests/support/data_figure_cases.py` 文档串）；每条自带 `reference`（好回答）与 `trap`（踩坑），用例自证。手动入口 `scripts/dev/data_figure_bench.py`：默认假回答；`--real` 才连真模型，必须 `--max-calls` ≥ 用例数 × 2，**真实跑分花额度，开跑前先报预算**。
 
 ### 读懂数据（`engine/ai_data_roles.py`，ADR 0178 修订 2026-11-19，第 1 步）

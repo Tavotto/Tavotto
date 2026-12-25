@@ -65,6 +65,8 @@ export type RowStatus =
   | { kind: 'unsure' }
   /** 一张工作表（或一份文本表，`file`）里放着几块数据：点开后挑一块 */
   | { kind: 'blocks'; count: number; file?: boolean }
+  /** 工作表认不出表头：点开后由用户框选一块 */
+  | { kind: 'select' }
   | { kind: 'unreadable'; code: string | null }
   /** 超出读取预算没读（`table: null` / 工作表四项全 null）：不是「读不了」 */
   | { kind: 'unread' }
@@ -101,6 +103,8 @@ export function fileRows(entries: AiDataFileEntry[]): DataFileRow[] {
                 ? { kind: 'table', rows: s.rows, columns: s.columns }
                 : s.status === 'unreadable' && s.blocks
                   ? { kind: 'blocks', count: s.blocks }
+                : s.status === 'unreadable' && s.selectable
+                  ? { kind: 'select' }
                 : s.status === 'unreadable'
                   ? { kind: 'unreadable', code: s.code }
                   : { kind: 'unread' },
@@ -132,6 +136,7 @@ export function withOverview(row: DataRow, ov: AiDataOverview | undefined): RowS
   if (!ov || ov.path !== row.ref.path || (ov.sheet ?? null) !== row.ref.sheet) return row.status
   if (ov.blocks?.length) return { kind: 'blocks', count: ov.blocks.length, ...(row.ref.sheet === null ? { file: true } : {}) }
   if (ov.status === 'ok' && ov.rows != null && ov.columns != null) return { kind: 'table', rows: ov.rows, columns: ov.columns }
+  if (ov.grid?.length) return { kind: 'select' }
   // 重读后仍读不了但还有原文行：还是「没认准」（可以接着点别的行）；没有原文行才是真读不了
   if (ov.status === 'unreadable') return (ov.raw_lines?.length ?? 0) > 0 ? { kind: 'unsure' } : { kind: 'unreadable', code: ov.code }
   return row.status

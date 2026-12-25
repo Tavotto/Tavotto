@@ -21,6 +21,7 @@ import { useWantedChart } from './useWantedChart'
 import { useConnectAiWatch } from './useConnectAi'
 import { DataFeedbackLink, INLINE_TEXT_BUTTON } from './DataFeedbackLink'
 import { BlockPicker } from './BlockPicker'
+import { RegionPicker } from './RegionPicker'
 import { DataStrip } from './DataStrip'
 import { useReadProgress } from './useReadProgress'
 import { usePrepareAvailable } from './usePrepareAvailable'
@@ -274,6 +275,9 @@ export function DataDraft() {
   } else if (phase === 'pickblock') {
     centered = false
     top = <BlockPicker sheet={selected} blocks={ov?.blocks ?? []} />
+  } else if (phase === 'pickregion') {
+    centered = false
+    top = <RegionPicker key={tableKey(selected)} sheet={selected} grid={ov?.grid ?? []} />
   } else if (phase === 'pickrow') {
     // 用户自己点过某一行、按它仍读不成表：说明是哪一行（AI 建议写入的表头行不算）；整理可用时再引导到右侧
     const picked = headerRows[selected.path]
@@ -350,7 +354,7 @@ export function DataDraft() {
   }
 
   // 读的是 AI 整理好的表时，底下那条是原文件的前几行与「把第几行当列名」的猜测，对这张表没有意义：不显示
-  const noStrip = preparedInfo != null || ((phase === 'unreadable' || phase === 'pickblock' || phase === 'cancelled') && !ov?.raw_lines?.length)
+  const noStrip = preparedInfo != null || ((phase === 'unreadable' || phase === 'pickblock' || phase === 'pickregion' || phase === 'cancelled') && !ov?.raw_lines?.length)
   return (
     <div
       ref={root}

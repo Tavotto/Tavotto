@@ -1114,6 +1114,7 @@ export default interface Resources {
           "remove": "移出选择"
         },
         "rows": "{{rows}} 行",
+        "select": "待框选",
         "sheets_other": "{{count}} 张工作表",
         "unread": "未读取",
         "unreadable": "无法读取",
@@ -1276,6 +1277,11 @@ export default interface Resources {
       "reduced": {
         "hint": "整张表{{rows}}行，这张图画的是其中有代表性的{{kept}}个点，最大最小值都留着。",
         "text": "{{rows}}行里取{{kept}}个点"
+      },
+      "region": {
+        "draw": "绘图",
+        "failed": "选中的区域缺少列名，请连同列名一起框选。",
+        "lead": "请拖动框选要绘图的区域（含列名）。"
       },
       "result": {
         "mismatch": "生成的图与你的数据不一致，所以没有打开。",

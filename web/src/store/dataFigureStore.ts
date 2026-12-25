@@ -91,11 +91,11 @@ export type ProblemKind =
 
 /**
  * 临时标签里这份数据此刻在哪一步：
- *  - `reading` 读表中；`unreadable` 不是表格；`text` 全是文字、没有能画的数字；`pickrow` 表头行没认出来、要用户点一行；`pickblock` 一张工作表里放着几块数据、要用户挑一块
+ *  - `reading` 读表中；`unreadable` 不是表格；`text` 全是文字、没有能画的数字；`pickrow` 表头行没认出来、要用户点一行；`pickblock` 一张工作表里放着几块数据、要用户挑一块；`pickregion` 工作表认不出表头、要用户框选一块
  *  - `loading` 候选还在出；`ready` 候选好了；`nothing` 后端说这张表画不出；`failed` 出候选这一步没成
  *  - `cancelled` 大文件读到一半用户点了「取消」：后端真的停了读表（协作式取消），回到可以重读 / 换文件的状态（见 `cancelRead`）
  */
-export type DraftPhase = 'idle' | 'reading' | 'cancelled' | 'unreadable' | 'text' | 'pickrow' | 'pickblock' | 'loading' | 'ready' | 'nothing' | 'failed' | 'mergeFailed'
+export type DraftPhase = 'idle' | 'reading' | 'cancelled' | 'unreadable' | 'text' | 'pickrow' | 'pickblock' | 'pickregion' | 'loading' | 'ready' | 'nothing' | 'failed' | 'mergeFailed'
 
 /** 这次画图用到的、数值列里混着文字的列（后端 `mixed_cells`）：默认「不画这几行」，右栏可改成「只用里面的数字」；多列时 `mode` 是它们共用的处理方式 */
 export interface MixedInfo {
@@ -1192,6 +1192,11 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     // 几块数据：整张读不成，或读得成、其实并排几张表（各有各的横轴）
     if (ov.blocks?.length) {
       set({ phase: 'pickblock' })
+      return
+    }
+    // 认不出表头、也没有可挑的块：由用户框选（框选的一块读不成时也回到这里重选）
+    if (ov.grid?.length) {
+      set({ phase: 'pickregion' })
       return
     }
     if (ov.status === 'unreadable') {
