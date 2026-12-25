@@ -50,7 +50,7 @@ def test_the_run_uses_a_copy_but_reports_the_project(project, tmp_path):
         assert w.spec.project_root == str(project), "身份仍是原项目"
         text = json.dumps(resp, ensure_ascii=False)
         assert w.replica.token not in text, "副本路径不外露"
-        assert "data.csv" in json.dumps(w.last_build_inputs_read), "输入照旧认得出"
+        assert "data.csv" in text, "输入照旧认得出"
         assert (project / "fig.png").read_bytes() == b"old"
     finally:
         holder = w.replica.root.parent
