@@ -3,7 +3,7 @@
 import math
 import re
 import struct
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 
 from . import opju, originreference, origintext
@@ -736,6 +736,7 @@ class Edge:
                 "named_labels",
                 "tick_inks",
                 "panel_fill",
+                "line",
             ):
                 continue
             if prop == "minor_count" and self.independent_scale is not None:
@@ -752,6 +753,18 @@ class Edge:
                 )
             mask[bit // 8] |= 1 << (bit % 8)
             scalars[bit] = varbytes(value)
+        if "line" in updates and updates["line"] == self.line_hidden:
+            if not self.line_editable:
+                raise opju.OriginFormatError("Unresolved native axis line visibility")
+            # After the other block edits, which use offsets saved ahead of it.
+            if stored := replace(self, scalars=scalars)._line_word():
+                key, start, end, word = stored
+                word = word | _LINE_SHOWN if updates["line"] else word & ~_LINE_SHOWN
+                scalars[key] = scalars[key][:start] + varbytes(word) + scalars[key][end:]
+            else:
+                mask = mask.ljust(_LINE // 8 + 1, b"\0")
+                mask[_LINE // 8] |= 1 << (_LINE % 8)
+                scalars[_LINE] = varbytes(0)
         membership = bytes([len(mask)]) + mask
         packet = self.version + bytes([len(membership)]) + membership
         ordered = sorted(scalars.items(), key=lambda item: _stored_order(item[0]))
@@ -870,7 +883,6 @@ class Cartesian:
 
     def exchange_axes(self):
         """Address native X/Y records by their displayed dimension on an exchanged layer."""
-        from dataclasses import replace
 
         def other(dim):
             return "y" if dim == "x" else "x"

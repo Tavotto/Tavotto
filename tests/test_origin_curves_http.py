@@ -2521,3 +2521,50 @@ def test_origin_hidden_axis_line_is_not_drawn_while_its_marks_stay(project):
         assert page["chart"]["model"]["axes"][0]["hidden_axis_lines"] == [side]
         shown = {(p["gid"], p["prop"]): p["value"] for p in page["overrides"]}
         assert shown.get(("axes_0", f"spine_{side}"), True) is False
+
+
+@pytest.mark.parametrize(
+    "name,prop,value,side",
+    [
+        ("originlab/BoxStyle.opju", "spine_left", False, "left"),
+        ("originlab/BoxStyle.opju", "spine_bottom", False, "bottom"),
+        ("originlab/BoxStyle.opju", "ticks_right", True, "right"),
+        # This page keeps the line's option word inside its tick display block.
+        ("originlab/BoxHist.opju", "ticks_top", True, "top"),
+        ("originlab/2Ys_StackColLine.opju", "ticks_right", True, "right"),
+    ],
+)
+def test_origin_copy_writes_tick_marks_without_their_axis_line(project, name, prop, value, side):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin" / name).read_bytes()
+    file, page = import_origin_page(client, "frame.opju", raw)
+    patches = [*page["overrides"], dict(gid="axes_0", prop=prop, value=value)]
+    hot = _render(client, page["chart"], patches, file=file)
+    response = post_origin_copy(
+        client, file, page, chart=page["chart"], patches=patches, render=hot
+    )
+    assert response.status_code == 201, response.get_json()
+    _, reopened = import_origin_page(client, "saved.opju", read_origin_copy(response.get_json()))
+    axes = reopened["chart"]["model"]["axes"][0]
+    assert axes["hidden_axis_lines"] == [side]
+
+
+@pytest.mark.parametrize("side", ["left", "right", "bottom", "top"])
+@pytest.mark.parametrize("line,marks", [(False, True), (True, False), (True, True)])
+def test_origin_copy_switches_each_edges_line_and_marks_apart(project, side, line, marks):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/BoxStyle.opju").read_bytes()
+    file, page = import_origin_page(client, "frame.opju", raw)
+    patches = [
+        *page["overrides"],
+        dict(gid="axes_0", prop=f"spine_{side}", value=line),
+        dict(gid="axes_0", prop=f"ticks_{side}", value=marks),
+    ]
+    hot = _render(client, page["chart"], patches, file=file)
+    response = post_origin_copy(
+        client, file, page, chart=page["chart"], patches=patches, render=hot
+    )
+    assert response.status_code == 201, response.get_json()
+    _, reopened = import_origin_page(client, "saved.opju", read_origin_copy(response.get_json()))
+    hidden = reopened["chart"]["model"]["axes"][0].get("hidden_axis_lines", [])
+    assert hidden == ([] if line else [side])

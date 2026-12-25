@@ -1459,6 +1459,7 @@ def _record_changes(
     legacy_frame=None,
     masked_objects=None,
     source_spine_styles=None,
+    axis_line_edges=None,
     hot_manifest=None,
     original_manifest=None,
     grouped_series_gids=None,
@@ -1993,6 +1994,7 @@ def _record_changes(
     group_slots = {}
     measured_mark_fields = set()
     style_updates = {}
+    marks_only = []
     if hot_tick_marks:
         for dim, frames in (tick_mark_frames or {}).items():
             near_side, far_side = ("bottom", "top") if dim == "x" else ("left", "right")
@@ -2030,6 +2032,18 @@ def _record_changes(
                     "mirror_axis",
                 ):
                     show_axis = requested.get(edge_key, show_axis)
+                if edge_key[1] in (axis_line_edges or {}) and edge_key in fields:
+                    # Origin keeps the line style apart from the switch for the
+                    # whole axis, so marks without a line need the axis on and
+                    # its line style empty.
+                    key = axis_line_edges[edge_key[1]]
+                    line = bool(requested.get(edge_key, canonical.get(edge_key)))
+                    marked = any(actual[level][side] for level in actual)
+                    show_axis = line or marked
+                    if show_axis and line == cartesian.edges[key].line_hidden:
+                        style_updates.setdefault(key, {})["line"] = line
+                    if marked and not line:
+                        marks_only.append(fields[edge_key][:2])
                 flags = originmarks.native_flags(record, actual, side, axis_visible=show_axis)
                 if cartesian is not None and (dim, side) in cartesian.edges:
                     native_spine = opju.uint16(record, 21) / 500
@@ -3433,6 +3447,11 @@ def _record_changes(
         packet = _framed_packet(raw, changes, span, "Incomplete network settings frame")
         _replace_sparse(packet, offset, struct.pack("<f", width), allow_resize=True, prefix_size=0)
         changes[span] = _varbytes(len(packet)) + packet
+    for (begin, end), offset in marks_only:
+        # After the field loop, which switches a whole axis off with its line.
+        record = edit_record((begin, end))
+        if not sparse(record, 0, offset + 1)[offset]:
+            _replace_sparse(record, offset, bytes([64]), allow_resize=True)
     if style_updates or mean_edits or stroke_edits:
         span, packet = cartesian.write(
             raw, style_updates, _varbytes, mean_edits=mean_edits, stroke_edits=stroke_edits
