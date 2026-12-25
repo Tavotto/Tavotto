@@ -3352,7 +3352,7 @@
       "line": "加粗到 {{value}} pt"
     },
     "result": {
-      "willConvert": "保存时转换，颜色略有变化",
+      "willConvert": "保存时自动转换，颜色略有变化",
       "colorShift": "颜色略有变化",
       "stillRgb": "仍为 RGB",
       "needsConversion": "需另行转为 CMYK",
@@ -3384,7 +3384,7 @@
     "back": "返回",
     "close": "关闭",
     "files": {
-      "color": "颜色",
+      "color": "色彩",
       "vector": "矢量",
       "ppi": "{{ppi}} ppi",
       "naming": "命名",

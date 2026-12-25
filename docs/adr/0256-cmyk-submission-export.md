@@ -36,7 +36,7 @@
 
 * 每个 CMYK 文件嵌一份约 1 MB 的配置文件：矢量小图实测多约 0.8 MB；TIFF 另因四通道变大。
 * 总墨量上限 300% 由配置文件保证换色出来的颜色；源文件里原有的 CMYK 不改。
-* 起步页为了知道要不要给「颜色」那一行，多一个只读端点 `/api/pro/submission-check/color-mode`。
+* 起步页为了知道要不要给「色彩」那一行，多一个只读端点 `/api/pro/submission-check/color-mode`。
 * 不做：普通导出的 CMYK 选项、PNG / SVG / EPS、叠印与专色、按刊选不同印刷条件。
 
 ## 验证

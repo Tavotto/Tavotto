@@ -18008,7 +18008,7 @@ def api_pro_submission_check_export_start():
 def api_pro_submission_check_color_mode():
     """起步页问一次这本刊的色彩模式归类（`journalfacts_fold.color_modes`）：`{journal_id}` → `{color_mode}`。
 
-    只读期刊库的公开事实，决定起步页要不要给「颜色」那一行；权益判断仍只在核对与保存的端点上。
+    只读期刊库的公开事实，决定起步页要不要给「色彩」那一行；权益判断仍只在核对与保存的端点上。
     """
     body = request.get_json(force=True) or {}
     journal_id = body.get("journal_id")

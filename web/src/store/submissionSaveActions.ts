@@ -66,7 +66,7 @@ interface SaveState {
   ppi: number
   /** 只收 CMYK 的刊：保存成 CMYK（默认）还是照旧 RGB（ADR 0256） */
   color: 'cmyk' | 'rgb'
-  /** 这本刊只收 CMYK：起步页才给「颜色」那一行 */
+  /** 这本刊只收 CMYK：起步页才给「色彩」那一行 */
   cmykOnly: boolean
   view: SubmitSaveView
   step: SubmitSaveStep
@@ -153,7 +153,7 @@ useSubmitStore.subscribe((s, prev) => {
   }
 })
 
-/** 起步页问这本刊要不要给「颜色」那一行；问不到就不给（保存时照核对结果里的归类办） */
+/** 起步页问这本刊要不要给「色彩」那一行；问不到就不给（保存时照核对结果里的归类办） */
 async function askColorMode(journalId: string): Promise<void> {
   const mode = await submissionCheckColorMode(journalId).catch(() => null)
   if (useSubmitStore.getState().journal?.id === journalId) useSubmitSaveStore.setState({ cmykOnly: mode === 'cmyk' })

@@ -596,7 +596,7 @@ describe('保存时转 CMYK（ADR 0256）', () => {
     stopSaving()
     expect([row().state, row().saved_color, row().will_convert]).toEqual(['confirm', undefined, true])
   })
-  it('起步页的「颜色」行：按选中期刊问后端，迟到的旧回答不算数', async () => {
+  it('起步页的「色彩」行：按选中期刊问后端，迟到的旧回答不算数', async () => {
     await seedResult()
     let late: (v: string) => void = () => {}
     submissionCheckColorMode

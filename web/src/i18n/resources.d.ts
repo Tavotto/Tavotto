@@ -5181,7 +5181,7 @@ export default interface Resources {
       "figuresTitle_other": "{{count}} 张图",
       "files": {
         "canvasName": "画布名",
-        "color": "颜色",
+        "color": "色彩",
         "format": "格式",
         "naming": "命名",
         "pdf": "PDF（矢量）",
@@ -5252,7 +5252,7 @@ export default interface Resources {
         "pass": "符合",
         "stillRgb": "仍为 RGB",
         "under": "小于下限",
-        "willConvert": "保存时转换，颜色略有变化"
+        "willConvert": "保存时自动转换，颜色略有变化"
       },
       "running": "核对中",
       "save": {
