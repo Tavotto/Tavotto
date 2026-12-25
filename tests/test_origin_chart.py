@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import math
+import statistics
 import struct
 from functools import partial
 from pathlib import Path
@@ -4227,6 +4228,46 @@ def test_notched_box_preserves_the_sample_and_resolves_actual_range_marks():
     assert sorted(groups[0]) == sorted(v for v in cols["Book1_A"] if v < 3.003)
     assert list(map(len, groups)) == [4, 0, 0]
     assert [s["style"]["facecolor"] for s in bodies] == ["#8CB4EC", "#2053AB", "#2B2A40"]
+
+
+def test_notched_box_draws_the_mean_of_each_sample():
+    raw = (FIXTURES / "originlab/Notch.opju").read_bytes()
+    _, chart, _, _ = originchart.import_page(raw, ENGINE)
+    model = chart["model"]
+    cols = model["dataset"]["columns"]
+    means = [s for s in model["series"] if s["notched_box"]["part"] == "mean"]
+    assert [s["y"] for s in means] == ["Book1_A", "Book1_B", "Book1_C"]
+    for i, series in enumerate(means, 1):
+        x, y = chartmodel.series_coordinates(series, cols)
+        assert x == [i] and y == pytest.approx([statistics.mean(cols[series["y"]])])
+    assert means[0]["style"] == {
+        "marker": "o",
+        "markeredgecolor": "#000000",
+        "markeredgewidth": 0.48,
+        "markersize": 5,
+        "markerfacecolor": "#FFFFFF",
+    }
+
+
+def test_notched_box_opens_without_a_mean_symbol_it_cannot_draw(monkeypatch):
+    from tavotto.engine import originbox
+
+    raw = (FIXTURES / "originlab/Notch.opju").read_bytes()
+    monkeypatch.setattr(originbox, "mean_style", lambda *a, **k: None)
+    _, chart, _, notices = originchart.import_page(raw, ENGINE)
+    assert "drawing_overlay" in notices
+    assert not [s for s in chart["model"]["series"] if s["notched_box"]["part"] == "mean"]
+
+
+def test_notched_box_says_when_the_stored_mean_differs(monkeypatch):
+    from tavotto.engine import originbox
+
+    raw = (FIXTURES / "originlab/Notch.opju").read_bytes()
+    real = originbox.mean_sample
+    monkeypatch.setattr(originbox, "mean_sample", lambda *a: {**real(*a), "cache": {"value": 1e9}})
+    _, chart, _, notices = originchart.import_page(raw, ENGINE)
+    assert "box_layout" in notices
+    assert [s for s in chart["model"]["series"] if s["notched_box"]["part"] == "mean"]
 
 
 def test_notched_box_rejects_mismatched_stored_notch():
