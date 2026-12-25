@@ -138,7 +138,13 @@ def scaled_font_preview(fields, defaults, archived, edits):
             continue
         if scale == 1 and encoding != "integer_points":
             continue
-        if gid.endswith((".xticks", ".yticks")) and gid in inherited and gid not in families:
+        # 补绑默认字体只为缩放过的图层；1 倍图层不补，只改别的项时不该冒出预览。
+        if (
+            encoding != "integer_points"
+            and gid.endswith((".xticks", ".yticks"))
+            and gid in inherited
+            and gid not in families
+        ):
             updates.append(inherited[gid])
         if value == native[gid]:
             continue
