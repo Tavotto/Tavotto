@@ -2406,6 +2406,8 @@ def _propose(
             # 用户指定了表头行、按它读不出来：直说原因（不是悄悄「没有可画的」）。只管这次要画的那一份——
             # 前端把所有文件的表头行号一并带来，别的文件按它的行号读不成，不该让这份读得好的也出不了备选
             if bad.path in hrows and (table is None or bad.path == table):
+                if bad.sheet is not None and table is not None:
+                    continue  # 工作簿的概览不带行号：由下面按点名的行重读，读不成照样抛稳定码
                 if region is not None and bad.path == table:
                     continue  # 点名了一块：整张工作表读不成不算数，由下面按这一块读来判（读不成照样抛稳定码）
                 raise adf.DataSourceError(bad.code)

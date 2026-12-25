@@ -5,7 +5,7 @@ import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { Segmented } from '@/components/ui/Segmented'
 import { canRevealInFileManager, revealProjectFile } from '@/lib/desktop'
 import { feedbackAction } from '@/lib/canvasFileIntake'
-import { DATA_READ_FAILURE_CODES, KNOWN_NOTHING_REASONS, isLargeFile, noteJoin, tableKey } from '@/lib/dataFigure'
+import { DATA_READ_FAILURE_CODES, KNOWN_NOTHING_REASONS, headerKey, isLargeFile, noteJoin, tableKey } from '@/lib/dataFigure'
 import { useFormatMessage } from '@/i18n/react'
 import { useDataBatchStore } from '@/store/dataBatchStore'
 import '@/lib/dataFigureHost'
@@ -102,7 +102,7 @@ export function DataDraft() {
   const groupKey = group ? group.map((r) => `${r.path}|${r.sheet}`).join('\n') : null
   useEffect(() => setStripIdx(0), [groupKey])
   const stripRef = group ? (group[Math.min(stripIdx, group.length - 1)] ?? selected) : selected
-  const stripKey = stripRef ? `${stripRef.path}|${stripRef.sheet}|${headerRows[stripRef.path] ?? ''}` : null
+  const stripKey = stripRef ? `${stripRef.path}|${stripRef.sheet}|${headerRows[headerKey(stripRef)] ?? ''}` : null
   // 切到某个文件才读它的概览（读过的不重读；该文件的表头行换了键就变，会重读）
   useEffect(() => {
     if (group && stripRef) useDataFigureStore.getState().ensureOverview(stripRef)
@@ -184,7 +184,7 @@ export function DataDraft() {
   const shown = stripRef ?? selected
   const ovState = overviews[overviewKeyOf(shown, headerRows)]
   const ov = ovState?.data ?? null
-  const setRow = (line: number) => st().setHeaderRow(shown.path, shown.sheet, line)
+  const setRow = (line: number) => st().setHeaderRow(shown.path, shown.sheet, line, shown.region)
   // 合画：这个文件各自的表头行 / 单位行（响应的 `sources`；没有就退回概览猜的）
   const src = group ? sources?.find((s) => s.path === shown.path && s.sheet === shown.sheet) : undefined
   const labelOf = (r: { path: string; sheet: string | null }): string => {
@@ -276,8 +276,8 @@ export function DataDraft() {
     top = <BlockPicker sheet={selected} blocks={ov?.blocks ?? []} />
   } else if (phase === 'pickrow') {
     // 用户自己点过某一行、按它仍读不成表：说明是哪一行（AI 建议写入的表头行不算）；整理可用时再引导到右侧
-    const picked = headerRows[selected.path]
-    const userPicked = picked != null && autoHeaderRows[selected.path] !== picked
+    const picked = headerRows[headerKey(selected)]
+    const userPicked = picked != null && autoHeaderRows[headerKey(selected)] !== picked
     top = userPicked ? (
       <div data-studio-pickrow-failed={picked} className="flex flex-col items-center gap-1.5">
         <Line anchor="data-studio-pickrow">{t('dataFigureV2.preview.pickFailed', { n: picked })}</Line>
