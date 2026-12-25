@@ -1204,6 +1204,10 @@ def test_notched_box_mean_symbol_edits_survive_a_native_copy(project):
     scene = _render(client, chart, page["overrides"], file=asset)
     gid = "axes_0.lines_18"  # the first mean, after the six marks of each box
     assert _values(_element(scene, gid))["markerfacecolor"].upper() == "#FFFFFF"
+    mean = next(
+        x for x in chart["model"]["series"] if x.get("notched_box", {}).get("part") == "mean"
+    )
+    assert (mean["style"]["markeredgecolor"], mean["style"]["markeredgewidth"]) == ("#000000", 0.48)
     edits = [
         *page["overrides"],
         dict(gid=gid, prop="markersize", value=9),

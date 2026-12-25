@@ -134,7 +134,8 @@ def add_layer(raw, curves, locations, stop, data, use, add, remember, layout, *,
             layout.setdefault("box_summaries", {})[result.frame] = (source, None)
     # After every box, so the marks already on the page keep their numbers.
     for i, name, seat, source in means:
-        style = {"marker": "o", "markeredgewidth": 0}
+        # Origin strokes an automatic zero-width symbol edge as a black hairline.
+        style = {"marker": "o", "markeredgecolor": "#000000", "markeredgewidth": 0.48}
         links = {"color": "plot1"}
         if i == 1:
             style.update({k: mean[k] for k in ("markersize", "markerfacecolor")})
