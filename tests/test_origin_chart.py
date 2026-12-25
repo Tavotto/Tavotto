@@ -5859,3 +5859,33 @@ def test_heatmap_cell_values_use_the_plot_label_size():
     ticks = next(p for p in edits if (p["gid"], p["prop"]) == ("axes_0.xticks", "fontsize"))
     assert size == pytest.approx(ticks["value"], abs=0.1)
     assert size == pytest.approx(15.36, abs=0.1)
+
+
+def test_origin_gridlines_paint_under_the_bars_and_older_panels_keep_their_drawing():
+    from xml.etree import ElementTree
+
+    from tavotto.engine import chartprofile, svgchart
+
+    raw = (FIXTURES / "originlab/PosNegBar.opju").read_bytes()
+    _, chart, _, _ = originchart.import_page(raw, ENGINE, page="Graph1")
+    frame = {"w_pt": 600, "h_pt": 328, "view_box": [0, 0, 600, 328]}
+
+    def drawn(**options):
+        return svgchart.scaffold_fragment(
+            chart["model"], frame, render_profile=chartprofile.NATIVE_PROFILE, **options
+        )
+
+    def grid_and_bar(result):
+        root = ElementTree.fromstring(result["fragment"])
+        styles = [(p.get("style") or "").lower() for p in root.iter() if p.tag.endswith("path")]
+        return (
+            next(i for i, style in enumerate(styles) if "stroke: #c0c0c0" in style),
+            next(i for i, style in enumerate(styles) if "fill: #cb181d" in style),
+        )
+
+    current = drawn()
+    grid, bar = grid_and_bar(current)
+    assert grid < bar
+    assert ["grid_below"] in current["archive_looks"]
+    grid, bar = grid_and_bar(drawn(former_looks=["grid_below"]))
+    assert grid > bar

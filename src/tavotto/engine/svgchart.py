@@ -923,6 +923,46 @@ def _add_chart_axes(
     return ax, linked_frame
 
 
+def _grid_below(ax):
+    """Origin 把网格线画在数据下面，刻度仍压在数据上。
+
+    matplotlib 的网格线与刻度同属一个 Axis、只有一个层级，整轴下移会让柱子
+    盖住内向刻度，所以只把网格线单独提到下层画。
+    """
+    for axis in (ax.xaxis, ax.yaxis):
+        ax.add_artist(_grid_layer(axis))
+
+
+def _grid_layer(axis):
+    from matplotlib.artist import Artist
+
+    class _Grid(Artist):
+        moved = ()
+
+        def draw(self, renderer):
+            lines = [tick.gridline for tick in axis._update_ticks()]
+            lines = [line for line in lines if line.get_visible()]
+            self.moved = lines if lines and chartlooks.applies("grid_below") else ()
+            for line in self.moved:
+                line.draw(renderer)
+
+    layer = _Grid()
+    layer.set_zorder(0.5)
+    draw = axis.draw
+
+    def without_grid(renderer):
+        for line in layer.moved:
+            line.set_visible(False)
+        try:
+            draw(renderer)
+        finally:
+            for line in layer.moved:
+                line.set_visible(True)
+
+    axis.draw = without_grid
+    return layer
+
+
 def _direction_arrows(ax, ax_cfg, ownership, render_scale, *, overlays):
     arrows = [spec for spec in ax_cfg["direction_arrows"] if ("space" in spec) == overlays]
     if arrows:
@@ -1068,6 +1108,14 @@ def _scaffold_fragment(
             host=axes.get(cfg.get("right_y_of")),
             ternary_vertex=vertices.get(key),
         )
+        if (
+            native
+            and "tick_label_arms" in model
+            and cfg.get("kind") not in ("ternary", "polar")
+            and "depth_projection" not in cfg
+            and "spatial_major_grid" not in cfg
+        ):
+            _grid_below(axes[key])
         if "floor_axes" in cfg.get("depth_projection", {}).get("camera", {}):
             axes[key].spatial_metadata = model.get("column_metadata", {})
         for dim, binding in cfg.get("tick_columns", {}).items():
