@@ -223,6 +223,21 @@ def _two_tables(tmp_path):
 
 
 @needs_worker
+def test_p_values_brought_by_the_agent_never_reach_the_engine(tmp_path, monkeypatch):
+    """显著性标注的 P 值只由用户在数据页填：Agent 在 answers 里带来的当没给，别的回答照传。"""
+    got = {}
+
+    def propose(root, **kw):
+        got.update(kw)
+        return {"kind": "none"}
+
+    proj = _project(tmp_path, {"a.csv": simple_rows()})
+    monkeypatch.setattr(bridge._data_service(), "propose", propose)
+    marks = {"as": "p", "pairs": [{"a": ["ctrl", ""], "b": ["drugA", ""], "p": "0.001"}]}
+    bridge.data_propose(str(proj), answers={"design": "independent", "signif": marks})
+    assert got["answers"] == {"design": "independent"}
+
+
 def test_ask_without_elicitation_is_returned_for_the_agent_to_relay(tmp_path, monkeypatch):
     proj = _two_tables(tmp_path)
     monkeypatch.setattr(bridge, "client_supports_elicitation", lambda: False)
