@@ -226,3 +226,24 @@ def test_free_legend_can_be_framed_recoloured_and_cleared(project, name):
     assert off["svg"] == before["svg"]
     assert not _values(_element(off, LEGEND))["frameon"]
     assert source.read_bytes() == raw
+
+
+@pytest.mark.parametrize("name", ["gStackedCol", "gLineSymbol", "gradbars", "CornerHist"])
+def test_legend_frame_without_a_column_table_can_be_hidden(project, name):
+    client, _ = project
+    panel = _open(client, (IRIS.parent / "originlab" / f"{name}.opju").read_bytes(), name)
+    assert _values(_element(_view(client, panel), LEGEND))["frameon"]
+    hidden = {
+        **panel,
+        "patches": [*panel["patches"], dict(gid=LEGEND, prop="frameon", value=False)],
+    }
+    view = _view(client, hidden)
+    response = client.post(
+        "/api/assets/origin-copy", json={**hidden, "chart_revision": view["chart_revision"]}
+    )
+    if response.status_code == 409:
+        # Paints of a hidden frame are reset through the ordinary proposal.
+        assert response.json["code"] == "origin_copy_legend_frame"
+        hidden = {**hidden, "patches": [*hidden["patches"], *response.json["params"]["patches"]]}
+    _, cold, _ = _change(client, {**hidden, "patches": hidden["patches"]})
+    assert not _values(_element(cold, LEGEND))["frameon"]

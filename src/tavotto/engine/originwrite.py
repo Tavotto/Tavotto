@@ -2365,6 +2365,8 @@ def _record_changes(
             text_changes.setdefault(((start, end), "text"), {})
             continue
         if encoding in ("legend_paint", "legend_pen_width"):
+            if requested.get(("axes_0.legend", "frameon")) is False:
+                continue  # A hidden frame keeps neither pen nor brush.
             if encoding == "legend_paint":
                 original_ink = originchart._title_style(raw, (start, end))[offset : offset + 4]
                 encoded = _encode("optional_color", value, original_ink)

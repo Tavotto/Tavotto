@@ -2513,7 +2513,11 @@ def _plan_origin_page(body, project):
                 tick_lengths.append(dict(gid=gid, prop="length", value=nearest))
         if field and (
             field[2] in originwrite.LEGEND_SIZE_STEPS
-            or (field[2] == "legend_pen_width" and gid in legend_scales)
+            or (
+                field[2] == "legend_pen_width"
+                and gid in legend_scales
+                and requested.get((gid, "frameon")) is not False
+            )
         ):
             native_size, _ = originwrite.legend_sizes(value, field[2], field[1])
             if value != native_size:
