@@ -46,6 +46,7 @@ tavotto-workerd 时功能一样不缺、只是慢，不断言就永远发现不�
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import shutil
@@ -148,6 +149,22 @@ def _post(url: str, payload: dict, timeout: float = 30) -> dict:
         # 冻结产物里一条 ImportError 与源码树上永远复现不了的那类问题全靠这一段（U10 实测）
         body = e.read().decode("utf-8", errors="replace")[:1500]
         raise SmokeError(f"{e.code} {e.reason} ← {url}\n{body}") from e
+
+
+def _controlled_exit(proc: subprocess.Popen, base: str, wait_s: float = 30) -> bool:
+    """请进程自己收尾；True = 它在时限内自己以 0 退出（这里从不硬停）。
+
+    判据只看进程怎么退的，不看回应读没读到：进程收尾时可能先断开连接，
+    客户端读不到回应，但它已经在正常退出（#2634，Windows 上偶发）。
+    """
+    try:
+        _post(f"{base}/api/shutdown", {}, timeout=10)
+    except (OSError, http.client.HTTPException, ValueError) as e:
+        print(f"· 关闭请求没读到完整回应（{type(e).__name__}: {e}），继续等进程自己退出")
+    try:
+        return proc.wait(timeout=wait_s) == 0
+    except subprocess.TimeoutExpired:
+        return False
 
 
 def _assert_auth_enforced(base: str, data_dir: Path, port: int) -> None:
@@ -893,12 +910,7 @@ def run_smoke(
         if proc.poll() is None:
             # 先走受控退出，验证它真的会自己收尾（worker 子进程一起收掉）；
             # 只有这条路走不通才硬停——硬停测不出「关掉窗口留下僵尸进程」
-            try:
-                _post(f"{base}/api/shutdown", {}, timeout=10)
-                proc.wait(timeout=30)
-                graceful = proc.returncode == 0
-            except (urllib.error.URLError, OSError, TimeoutError, subprocess.TimeoutExpired):
-                pass
+            graceful = _controlled_exit(proc, base)
         if proc.poll() is None:
             proc.terminate()
             try:

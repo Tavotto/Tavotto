@@ -30191,7 +30191,7 @@ def serve_document(path: Path, *, autosave: bool = False, source_storage: Path |
       `code` 的 400 才说得清是哪个文件、坏在哪里。解析结果丢弃——这里只要
       判据，交出去的仍然是磁盘上那一份字节。
     """
-    data = path.read_bytes()
+    data = engine_atomicio.read_bytes_during_replace(path)
     document = engine_documents.loads_document(data)
     if autosave:
         source_storage = _autosave_source_store(path, engine_atomicio.revision_of(data))

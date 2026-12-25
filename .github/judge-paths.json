@@ -48,6 +48,8 @@
     {"path": "tests/test_lab_freshness.py", "why": "Lab 新鲜度门禁与 nightly 六项检查形状的看护"},
     {"path": "tests/test_judge_guard.py", "why": "本分类器的看护"},
     {"path": "tests/test_release_source.py", "why": "发布前核 source_run_id 来历的看护"},
+    {"path": "scripts/winlab/coexist-check.ps1", "why": "正式版与测试版并存检查的判据（每晚托管机与 Windows Lab 共用）"},
+    {"path": "tests/test_winlab_coexist.py", "why": "并存检查步骤名单、夜跑接线与 Lab 身份核对的看护"},
     {"path": "tests/test_release_reuse.py", "why": "演练产物能不能直接用来发布的判定的看护"},
     {"path": "tests/test_third_party_notices.py", "why": "第三方许可证 / copyleft 门禁的看护"},
     {"path": "packaging/third_party_overrides.json", "why": "copyleft 待审清单与原生库清单（门禁的豁免表）"},
