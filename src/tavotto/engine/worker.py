@@ -921,9 +921,12 @@ def _intercepted_savefig(self, fname, args, kwargs):
         try:
             return _save_for_real(self, fname, args, kwargs)
         except Exception as exc:  # noqa: BLE001
-            # 真存才会遇到的错（文件夹不存在、新版 matplotlib 删掉的参数、不支持的格式）。脚本自己接着的，照样给它，它好换个存法；
-            # 没接的不让它因此失败：不用副本时存图只登记、照样出图。它若回头读这个文件，照旧由账本判定
-            if _script_catches():
+            # 真存才会遇到的错（文件夹不存在、新版 matplotlib 删掉的参数、不支持的格式）：先照样抛，脚本接得住就能换个存法。
+            # 整次运行因此失败的，父进程换一份干净的副本重跑（`pool._build_in_copy`），那一遍只登记不抛，与不用副本时一样出图；
+            # 脚本若回头读这个文件，照旧由账本判定
+            global _SAVE_RAISED
+            if not _QUIET_SAVES:
+                _SAVE_RAISED = True
                 raise
             print(f"[replica] savefig 没有存成: {type(exc).__name__}: {exc}", file=sys.stderr)
             _note_unsaved(self, fname, kwargs)
@@ -950,27 +953,6 @@ def _intercepted_savefig(self, fname, args, kwargs):
     return None
 
 
-def _script_catches() -> bool:
-    """此刻的调用是不是在用户代码的 `try … except` 里（脚本或它载入的本地模块，逐层往外看）。"""
-    frame = sys._getframe(1)
-    while frame is not None:
-        file, line = frame.f_code.co_filename, frame.f_lineno
-        if file == SCRIPT_SOURCE or figcapture.is_user_source(file):
-            try:
-                tree = ast.parse(Path(file).read_bytes())
-            except (OSError, SyntaxError, ValueError):
-                return True  # 看不出来：照原样抛
-            for node in ast.walk(tree):
-                if (
-                    isinstance(node, (ast.Try, getattr(ast, "TryStar", ast.Try)))
-                    and node.handlers
-                    and node.body[0].lineno <= line <= node.body[-1].end_lineno
-                ):
-                    return True
-        frame = frame.f_back
-    return False
-
-
 def _note_unsaved(fig, fname, kwargs) -> None:
     """这次存图没有落盘：脚本若随后读这个路径（`Image.open('stage.png')`），读到的不是它刚存的（P01a，EX02）。"""
     if BLOCKED_OPS is None:
@@ -990,6 +972,9 @@ def _note_unsaved(fig, fname, kwargs) -> None:
 
 #: 在项目副本里跑时副本的根（ADR 0255）；None = 直接在项目上跑
 _REPLICA_ROOT: str | None = None
+#: 这一遍有没有把存图的错误抛给过脚本；这一遍是不是「只登记不抛」的重跑
+_SAVE_RAISED = False
+_QUIET_SAVES = False
 
 
 def _set_replica_root(root) -> None:
@@ -2714,11 +2699,17 @@ class Worker(wireproto.V1Handler):
         if self.built:
             return self._stems_summary()
         retry = self._begin_script_attempt()
+        global _SAVE_RAISED, _QUIET_SAVES
+        _SAVE_RAISED = _QUIET_SAVES = False
         if retry and self.guard_root != self.figures_dir:
-            # 副本已被上一次失败的运行改动过（ADR 0255）：排在它后面的请求也不许在这份上重跑
-            raise ProtocolError(
-                "session_dead", "The project copy was already used; start a new run"
-            )
+            # 副本已被上一次失败的运行改动过（ADR 0255）：排在它后面的请求也不许在这份上重跑，除非父进程刚把它恢复原样
+            try:
+                (self.figures_dir.parent / figcapture.COPY_RESTORED_FILE).unlink()
+            except OSError:
+                raise ProtocolError(
+                    "session_dead", "The project copy was already used; start a new run"
+                ) from None
+            _QUIET_SAVES = True
         self._captured_inputs = None
         self._captured_build = None
         self._captured_input_archive = None
@@ -3537,6 +3528,15 @@ class Worker(wireproto.V1Handler):
 
     # ---------------- 协议 v1 ----------------
     def ensure_built(self, timings: dict | None = None) -> None:
+        """`_ensure_built`，失败时另带一条事实：这一遍有没有把存图的错误抛给过脚本（父进程据此决定重跑）。"""
+        try:
+            self._ensure_built(timings)
+        except ProtocolError as exc:
+            if _SAVE_RAISED:
+                exc.extra[figcapture.SAVE_RAISED_IN_COPY] = True
+            raise
+
+    def _ensure_built(self, timings: dict | None = None) -> None:
         """按需 build；用户脚本炸了报 script_error（重试没有意义）。
 
         `timings` 一路传下去：冷启动的 render 里 `script_build_ms` 才是那几十秒

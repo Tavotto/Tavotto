@@ -3759,6 +3759,25 @@ def _discard_replica(worker) -> None:
         LOG.warning("项目副本没删掉: %s", type(exc).__name__)
 
 
+def _build_in_copy(worker, send):
+    """发一次 build。副本里存图是真写，会遇到不用副本时遇不到的错（文件夹不存在、新版 matplotlib 删掉的参数），先照样抛给脚本；
+
+    整次运行失败、期间又抛过这种错的，把副本恢复原样重跑一次，那一遍存不成只登记（ADR 0255）。不去猜脚本接不接得住。"""
+    try:
+        return send()
+    except WorkerError as exc:
+        raised = exc.extra.pop(figcapture.SAVE_RAISED_IN_COPY, False)
+        if not raised or getattr(worker, "replica", None) is None or not worker.alive():
+            raise
+        try:
+            worker.replica = projectreplica.restore(worker.replica)
+        except (projectreplica.ReplicaUnavailable, OSError) as why:
+            LOG.info("副本恢复不了，不重跑: %s", type(why).__name__)
+            raise exc from None
+        LOG.info("存图失败让脚本没跑完，按只登记重跑一次: %s", worker.script_name)
+    return send()
+
+
 class EngineWorker:
     def __init__(
         self,
@@ -4487,10 +4506,15 @@ class EngineWorker:
         # （ADR 0050），所以这里不再需要先知道这个脚本有多慢。
         try:
             # 脚本里的 input()（ADR 0099）：build 期间父进程当它的答题方——两条控制面同一个 context manager
-            with inputbroker.serving(self):
-                resp = self.request(
-                    {"cmd": "build"}, BUILD_HARD_TIMEOUT, input_declaration=input_declaration
-                )
+            answered: dict = {}
+
+            def once() -> dict:
+                with inputbroker.serving(self, answered):
+                    return self.request(
+                        {"cmd": "build"}, BUILD_HARD_TIMEOUT, input_declaration=input_declaration
+                    )
+
+            resp = _build_in_copy(self, once)
         except inputbroker.TranscriptUnavailable as exc:
             self.build_failed = True
             _clear_captured_inputs(self)
@@ -5549,14 +5573,19 @@ class WorkerdWorker:
         # 与 Python 池同一条判据（ADR 0050）：兜底上限 + 静默看门狗，
         # 看门狗由 workerd 那侧执行（它 stat 的是同一个 worker.log）。
         try:
-            with inputbroker.serving(self):  # 与 EngineWorker 同一个答题方（ADR 0099）
-                with self._relay_log_growth():
-                    resp = self._call(
+            answered: dict = {}
+
+            def once() -> dict:
+                # 与 EngineWorker 同一个答题方（ADR 0099）
+                with inputbroker.serving(self, answered), self._relay_log_growth():
+                    return self._call(
                         "build",
                         BUILD_HARD_TIMEOUT,
                         idle_timeout=BUILD_IDLE_TIMEOUT,
                         input_declaration=input_declaration,
                     )
+
+            resp = _build_in_copy(self, once)
         except inputbroker.TranscriptUnavailable as exc:
             self.build_failed = True
             _clear_captured_inputs(self)
