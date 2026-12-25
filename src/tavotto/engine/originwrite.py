@@ -134,29 +134,19 @@ def hidden_legend_paints(fields, defaults, requested):
     return resets
 
 
-def without_empty_frames(manifest):
-    """State a legend frame that paints nothing the way a fresh import does: switched off."""
-    elements = []
-    for element in manifest["elements"]:
-        now = {f["prop"]: f.get("value") for f in element["editable"]}
-        if (
-            element["gid"].endswith(".legend")
-            and now.get("frameon") is True
-            and now.get("facecolor") == "none"
-            and (now.get("edgecolor") == "none" or now.get("frame_linewidth") == 0)
-        ):
-            off = {"frameon": False}
-            for prop, value in origintext.LEGEND_FRAME_DEFAULTS.items():
-                off[prop] = value.lower() if isinstance(value, str) else value
-            element = {
-                **element,
-                "editable": [
-                    {**f, "value": off[f["prop"]]} if f["prop"] in off else f
-                    for f in element["editable"]
-                ],
-            }
-        elements.append(element)
-    return {**manifest, "elements": elements}
+def compared_values(gid, values):
+    """Values by property, a legend frame that paints nothing stated as a fresh import does: off."""
+    if not (
+        gid.endswith(".legend")
+        and values.get("frameon") is True
+        and values.get("facecolor") == "none"
+        and (values.get("edgecolor") == "none" or values.get("frame_linewidth") == 0)
+    ):
+        return values
+    off = {"frameon": False}
+    for prop, value in origintext.LEGEND_FRAME_DEFAULTS.items():
+        off[prop] = value.lower() if isinstance(value, str) else value
+    return {prop: off.get(prop, value) for prop, value in values.items()}
 
 
 def legend_pen_preview(fields, defaults, requested):

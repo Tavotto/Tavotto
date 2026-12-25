@@ -2810,19 +2810,19 @@ def _plan_origin_page(body, project):
                 (
                     el["gid"],
                     el.get("geometry"),
-                    {f["prop"]: f["value"] for f in el["editable"] if "value" in f},
+                    originwrite.compared_values(
+                        el["gid"], {f["prop"]: f["value"] for f in el["editable"] if "value" in f}
+                    ),
                 )
                 for el in manifest["elements"]
             ]
 
-        replay_manifest = originwrite.without_empty_frames(replay["manifest"])
-        replay_objects = editable_objects(replay_manifest)
+        replay_objects = editable_objects(replay["manifest"])
 
         def mismatch(snapshot, temp):
-            shown = originwrite.without_empty_frames(snapshot.manifest)
             if (
-                _compare_manifests(shown, replay_manifest)[0]
-                or editable_objects(shown) != replay_objects
+                _compare_manifests(snapshot.manifest, replay["manifest"])[0]
+                or editable_objects(snapshot.manifest) != replay_objects
             ):
                 return "Object geometry or editable properties differ after replay"
             if not pdfbackend.compare_svg_preview_pixels(
