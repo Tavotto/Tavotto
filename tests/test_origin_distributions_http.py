@@ -1193,3 +1193,38 @@ def test_raincloud_preserves_observations_when_saved_bin_counts_are_stale():
     assert positions() == pytest.approx(np.array(oracle["stale_first"]["dots"]), abs=0.501)
     columns["Book2_A"][0] = 0.75
     assert positions() == pytest.approx(np.array(oracle["extended_first"]["dots"]), abs=0.501)
+
+
+def test_density_profiles_are_filled_with_their_group_colors_and_written_back(project):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/DistBoxData.opju").read_bytes()
+    asset, panel = import_origin_page(client, "Dist.opju", raw)
+
+    def fills(page):
+        # Origin 2027 draws all four densities solid, in the colors of their groups.
+        return [
+            (s["style"]["facecolor"], s["style"]["edgecolor"])
+            for s in page["chart"]["model"]["series"]
+            if s.get("region", {}).get("shape") == "half_violin"
+        ]
+
+    drawn = fills(panel)
+    assert [face for face, _ in drawn] == ["#5698C4", "#0A827C", "#AB827C", "#FA482E"]
+    assert all(face == edge for face, edge in drawn)
+    edits = [
+        *panel["overrides"],
+        dict(gid="axes_1.fill_1", prop="facecolor", value="#00AA00"),
+        dict(gid="axes_1.fill_2", prop="edgecolor", value="#FF00FF"),
+    ]
+    chart = copy.deepcopy(panel["chart"])
+    for _ in range(2):
+        hot = _render(client, chart, edits, file=asset)
+        reply = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
+        if reply.status_code != 409:
+            break
+        for axis in chart["model"]["axes"]:
+            axis.update(reply.get_json()["params"]["axes"].get(axis["id"], {}))
+    assert reply.status_code == 201, reply.get_json()
+    _, cold = import_origin_page(client, "Edited.opju", read_origin_copy(reply.get_json()))
+    saved = fills(cold)
+    assert saved[1] == ("#00AA00", "#0A827C") and saved[2] == ("#AB827C", "#FF00FF")

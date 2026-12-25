@@ -40,7 +40,7 @@ def add_layer(raw, curves, locations, stop, cfg, data, use, add, remember, layou
         curves,
         ((18, 12, 5, 4),) if density else ((0, 5, 4), (0, 1, 5, 4)),
         group_flags=5,
-        group_fill=not density,
+        group_fill=True,
     )
     head = curves[0][0]
     if not 0 < head[20] <= 100:
@@ -74,8 +74,15 @@ def add_layer(raw, curves, locations, stop, cfg, data, use, add, remember, layou
             height = 0.38 * struct.unpack_from("<d", cfg, 288)[0]
             if not all(math.isfinite(v) and v > 0 for v in (factor, height)):
                 raise opju.OriginFormatError("Invalid density scale")
+            # The automatic fill follows the group's line colour. Other fill
+            # settings have no drawn example, so they are not guessed.
+            # A filled density takes its group's fill increment. Other fill
+            # settings have no drawn example, so they are not guessed.
+            if header[194:198] != b"\x17\0\0\0":
+                raise opju.OriginFormatError("Unsupported density fill")
             ink, slot = slots[n, "linecolor"]
-            style.update(edgecolor=ink, facecolor="none")
+            fill, fill_slot = slots[n, "facecolor"]
+            style.update(edgecolor=ink, facecolor=fill)
             add(
                 sid,
                 "region",
@@ -92,6 +99,7 @@ def add_layer(raw, curves, locations, stop, cfg, data, use, add, remember, layou
                 **inherited,
             )
             remember("series:" + sid, "edgecolor", record, (362, slot), "group_color")
+            remember("series:" + sid, "facecolor", record, (222, fill_slot), "group_color")
             remember("series:" + sid, "linewidth", leader, 21, "shared_points")
             continue
         # Pending recalculation leaves the drawn quartiles at their stored values.
