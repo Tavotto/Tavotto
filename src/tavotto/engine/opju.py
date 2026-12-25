@@ -717,7 +717,8 @@ def plot_column_bindings(raw, at, stop, ids, version, *, roles=None, probe_role=
         raise OriginFormatError("Invalid column appearance property extent")
     packet = plot_settings(raw, at, stop)
     _, body = packet
-    child = settings_child(body, len(body), version)
+    wanted = (version,) if isinstance(version, int) else tuple(version)
+    child = settings_child(body, len(body), (*wanted, 0x7C))
     if child is None:
         raise OriginFormatError(
             "Unknown worksheet-bound DataPlot settings", code="origin_plot_settings"

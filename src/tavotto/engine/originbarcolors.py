@@ -69,7 +69,12 @@ def point_lists(packet, version):
     frame, body = packet
     tag = opju.POINT_LISTS
     at = body.find(tag)
-    if at < 4 or body.find(tag, at + 1) >= 0 or opju.settings_child(body, at, version) is None:
+    wanted = (version,) if isinstance(version, int) else tuple(version)
+    if (
+        at < 4
+        or body.find(tag, at + 1) >= 0
+        or opju.settings_child(body, at, (*wanted, 0x7C)) is None
+    ):
         raise opju.OriginFormatError("Unresolved native point colour lists")
     end = at + struct.unpack_from("<I", body, at - 4)[0]
     if not at + 16 <= end <= len(body):
@@ -84,6 +89,15 @@ def point_lists(packet, version):
         p += 12
         tag = body[p : p + 8]
         n = struct.unpack_from("<I", body, p + 8)[0]
+        extra = 0
+        if (
+            # Origin 2027 (10.4) dash bytes: tag version + 1, and the element
+            # type and width (1, 4) after the data.
+            tag == bytes.fromhex("98111111 01000100")
+            and n % 4 == 0
+            and body[p + 12 + n : p + 20 + n] == struct.pack("<2I", 1, 4)
+        ):
+            tag, extra = bytes.fromhex("98111111 00000100"), 8
         if (
             tag == bytes.fromhex("98111111 00000100")
             or tag == bytes.fromhex("83111111 00000100")
@@ -92,7 +106,7 @@ def point_lists(packet, version):
             n //= 4
         elif tag != opju.POINT_VALUES:
             raise opju.OriginFormatError("Unsupported per-point style storage")
-        if kind != 1 or key in members or n > 1024 or size != 16 + n * 4 or p + size > end:
+        if kind != 1 or key in members or n > 1024 or size != 16 + n * 4 + extra or p + size > end:
             raise opju.OriginFormatError("Unsupported per-point colour or dash list")
         members[key] = (tag, p + 12, n)
         p += size

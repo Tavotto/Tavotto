@@ -6540,8 +6540,9 @@ def _read_layer(
                 single_page=len(page_properties) == 1,
             )
         except (OriginFormatError, UnicodeDecodeError):
+            # Enabled curve labels are page content: never open without them.
             if any(curve[0][372] & 16 for curve in curves):
-                diagnostics.append("stack_labels")
+                raise
 
     # Ranked plots paint axes tables before the legend and figure notes.
     # Their empty source slots must follow the same order as the renderer.
