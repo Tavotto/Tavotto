@@ -17581,6 +17581,10 @@ def _api_engine_render_body(body, *, include_figure_execution=False):
     kept = engine_pool.kept_aside_of_build(worker)
     if kept:
         out["kept_aside"] = kept
+    # 别的原因没能存进项目的结果（盘满、建不出文件夹……）
+    failed = engine_pool.failed_writes_of_build(worker)
+    if failed:
+        out["failed_writes"] = failed
     # 没要就不加这个字段（响应形状对老调用方一字不变）
     if inline_svg and "svg" in resp:
         out["svg"] = resp["svg"]

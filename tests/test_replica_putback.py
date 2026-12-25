@@ -41,6 +41,8 @@ def proj(tmp_path, monkeypatch):
     monkeypatch.setattr(pr, "_idle", [])
     monkeypatch.setattr(pr, "_swept", True)
     monkeypatch.setattr(rp, "_ours", {})
+    monkeypatch.setattr(rp, "_kept", {})
+    monkeypatch.setattr(rp, "_late", {})
     root = tmp_path / "proj"
     root.mkdir()
     put(root, "old.csv", "O")
@@ -335,7 +337,7 @@ def test_killed_mid_run_recovers_only_new_files(proj):
 
 def test_a_deleted_project_is_not_recreated(proj):
     _, report = run(proj, lambda c: put(c, "a.csv", "S"), shutil.rmtree)
-    assert report == rp.Report() and not proj.exists()
+    assert report == rp.Report(failed=["a.csv"]) and not proj.exists()
 
 
 def test_old_backups_are_pruned(proj, tmp_path, monkeypatch):

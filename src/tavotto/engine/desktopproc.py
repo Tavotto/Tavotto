@@ -848,7 +848,9 @@ def start(
         owner.start()
         registry.attach_owner(ticket, owner)  # 关停已开始则拒绝：下面的失败收尾会收掉这个子进程
         if replica is not None:
-            replica.note_child(proc.pid)  # 可能写不成（盘满）：所有者已在等它，收尾才放得掉租约
+            replica.note_child(
+                proc.pid
+            )  # 写不成（盘满）就抛：下面的失败收尾停掉它。所有者已在等它，才放得掉租约
         try:
             sock, hello = relay.adopt_child(
                 pol.connect_timeout,
@@ -907,6 +909,7 @@ def _enter_replica(session, launch: OwnedLaunch) -> execspec.ExecutionSpec:
         return spec
     try:
         session.replica = projectreplica.create(spec.project_root, recover=replicaputback.recover)
+        session.replica.expect_child()
         replicaputback.start(session.replica, relative_lands=True, native=True)
     except projectreplica.ReplicaUnavailable as exc:
         pool.LOG.info("本次运行不用项目副本: %s", exc.reason)

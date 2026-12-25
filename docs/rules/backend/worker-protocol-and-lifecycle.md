@@ -311,16 +311,18 @@ build 与之后的 render / export 同一收口；超时 / 取消保持各自的
 - 副本里的存图推迟到有人要看那个文件时再画（`deferredsave`），用保存那一刻的快照；新增一种「看文件」的途径先加进它的用例 `LOOKS`。会绕过 Python 读图片的库不许进 `_KNOWN`。
 - `worker.spec` 永远是原项目（身份、回执、监听、授权）；只有拼 argv 用 `Replica.execution_spec`，路径只在那里换。`ExecutionSpec` 新增字段必须登记进 `projectreplica.SPEC_FIELDS`（换 / 留 / 不带路径），漏登记用例变红。守卫经 `--guard-root` 护原项目。
 - 一份副本只给一个进程、只跑一次：build 失败后重试、workerd 重开都要新副本，且随请求重发的声明输入要跟到新的那份。
-- 进程**确认退出**后才删；删不掉只记日志，绝不让关停变成「未确认」。崩溃残留由 `projectreplica.sweep` 按属主 pid 清。
+- 进程**确认退出**后才删；删不掉只记日志，绝不让关停变成「未确认」。崩溃残留由 `projectreplica.sweep` 按属主 pid 清；`recover` 抛错或 `Report.keep` 为真的不许删。
+- 删副本之前先问 `Replica.unsaved` / `unsure`；新增一条删除路径也要问。`expect_child` 必须在起进程之前，`note_child` 抛错就停掉进程。
 - 回包、错误、日志尾里的副本路径一律换回原项目路径（`map_back` / `to_project`），出门的事实里不许出现副本路径。
 - 副本里存图真做，但自动布局的结果存完即还原（`pathgeom.keep_layout`），编辑基础与不用副本时一致。
 - 转换校验（影子脚本 / 改道区）、固定 chart 任务、R 会话、终端里的 `tavotto run` 都不用副本。
 - 桌面发起的原生运行由 `desktopproc._enter_replica` 备副本。`session.spec` 仍是原项目；子进程发来的每一帧只在 `NativeTransport._dispatch` 换回项目路径，输出尾巴在 `OutputTail.text` 换。`script_end` 屏障、`exit` 帧、所有者确认退出三处各放回一次（可重做），只有最后一处交还副本。
 - 脚本跑完由 `pool.settle_replica` → `replicaputback.put_back` 放回项目，是唯一的放回入口。用户同时改过的绝不覆盖（脚本那份另存 `_script`）；改写已有文件先备份再原子替换；没跑完、被新会话取代的只放新文件；已有的 `.py` 永不改写；写回的隔离重放绝不放回。
 - 「今天不落盘」的写（存图、`Path.write_text`、会话沙盒里的相对写）要在写的那一刻经 `writejournal` 记下；新增一种这样的写，必须包进 `not_landing()`，否则会被放回去。记账在 `deferredsave.finish()` **之后**才停。
+- 放回里每一次覆盖 / 删除 / 改名，前一步必须是 `target.untouched`；会重试的写在重试体里。没放成的进 `Report.retry`，并经 `failed_writes` 或 `tell_later` 让用户看到，不许只记日志。
 - `Replica.synced` 随放回更新：放回的文件不许在下次运行时被当成用户的改动。
 
-看护：`tests/test_project_replica.py`、`tests/test_project_replica_run.py`（同一批用例跑两条控制面）、`tests/test_replica_putback.py`（放回、冲突、中断恢复）、`tests/test_native_replica.py`（原生运行）、`tests/test_declared_input_worker.py`。
+看护：`tests/test_project_replica.py`、`tests/test_project_replica_run.py`（同一批用例跑两条控制面）、`tests/test_replica_putback.py`（放回、冲突、中断恢复）、`tests/test_replica_nothing_lost.py`（重核、没保住不删、失败看得到）、`tests/test_native_replica.py`（原生运行）、`tests/test_declared_input_worker.py`。
 
 ## 速查表原要点（2026-09-25 迁入，#608）
 
