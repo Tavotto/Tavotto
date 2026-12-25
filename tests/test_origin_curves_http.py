@@ -2757,6 +2757,31 @@ def test_grouped_open_line_symbols_save_a_newly_picked_shape(project, shape):
     assert _render(client, cold["chart"], cold["overrides"], file=other)["svg"] == hot["svg"]
 
 
+def test_grouped_hollow_star_opens_as_a_star_and_stays_one_after_saving(project):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/MeanRef.opju").read_bytes()
+    file, panel = import_origin_page(client, "marks.opju&page=Graph2", raw)
+    edits = [*panel["overrides"], dict(gid="axes_0.lines_0", prop="marker", value="*")]
+    hot = _render(client, panel["chart"], edits, file=file)
+    saved = post_origin_copy(client, file, panel, chart=panel["chart"], patches=edits, render=hot)
+    assert saved.status_code == 201, saved.get_json()
+    data = read_origin_copy(saved.get_json())
+    # 打开工程副本就是空心五角星；不改任何东西再存一次，重开仍是
+    for name in ("star", "again"):
+        other, page = import_origin_page(client, f"{name}.opju&page=Graph2", data)
+        series = page["chart"]["model"]["series"][0]
+        assert series["style"]["marker"] == "*"
+        (star,) = [g for g in series["marker_geometry"] if g["shape"] == "*"]
+        assert star["interior"] == "open" and _outline_points(star) > 8
+        cold = _render(client, page["chart"], page["overrides"], file=other)
+        assert cold["svg"] == hot["svg"]
+        saved = post_origin_copy(
+            client, other, page, chart=page["chart"], patches=page["overrides"], render=cold
+        )
+        assert saved.status_code == 201, saved.get_json()
+        data = read_origin_copy(saved.get_json())
+
+
 @pytest.mark.parametrize(
     "name", ["originlab/BoxStyle.opju", "originlab/BoxHist.opju", "originlab/2Ys_StackColLine.opju"]
 )
