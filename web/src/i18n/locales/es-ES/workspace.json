@@ -1288,6 +1288,7 @@
     "rotatePanelSkipped_many": "No se rotaron {{count}} figuras (las figuras solo se pueden rotar en pasos de 90°)",
     "rotatePanelSkipped_other": "No se rotaron {{count}} figuras (las figuras solo se pueden rotar en pasos de 90°)",
     "quickLayoutDone": "Disposición completada",
+    "quickLayoutUnchanged": "La disposición ya está ordenada. No se ha cambiado nada.",
     "quickLayoutUndo": "Deshacer",
     "quickLayoutTooFew": "Se necesitan al menos dos figuras",
     "quickLayoutStale": "Las figuras cambiaron. Vuelva a ejecutar la disposición automática.",
@@ -2438,6 +2439,7 @@
   "quickLayout": {
     "targetLabel": "Ancho",
     "target": {
+      "auto": "Automático",
       "double": "Dos columnas",
       "page": "Página completa",
       "single": "Una columna"

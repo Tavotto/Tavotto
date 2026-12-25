@@ -3,12 +3,13 @@
  * 工具条的小下拉与命令面板共用这一处：两个入口跑出来的是同一份选择。读写都包 try/catch（隐私窗口 / 存储被禁时
  * 退回默认值，功能照常）。
  */
-export const QUICK_LAYOUT_TARGETS = ['single', 'double', 'page'] as const
+/** auto = 没选过宽度：按规范的双栏；规范没写栏宽时，单张多子图保持原宽（后端判） */
+export const QUICK_LAYOUT_TARGETS = ['auto', 'single', 'double', 'page'] as const
 export type QuickLayoutTarget = (typeof QUICK_LAYOUT_TARGETS)[number]
 
 export const QUICK_LAYOUT_GAPS = [2, 3, 4] as const
 
-export const DEFAULT_QUICK_LAYOUT_TARGET: QuickLayoutTarget = 'double'
+export const DEFAULT_QUICK_LAYOUT_TARGET: QuickLayoutTarget = 'auto'
 export const DEFAULT_QUICK_LAYOUT_GAP = 3
 
 /** 排列：按图现在大致的摆放位置认行列（null），或固定列数 */
@@ -30,6 +31,8 @@ export function resolveCanvasMode(choice: QuickLayoutCanvasChoice, userSized: bo
 }
 
 const KEY = 'tavotto.quickLayout'
+/** 2：宽度多了「自动」。没有版本号的旧记录里 `double` 只是当时的默认值，不算用户选过 */
+const VERSION = 2
 
 export interface QuickLayoutPrefs {
   target: QuickLayoutTarget
@@ -44,7 +47,8 @@ export interface QuickLayoutPrefs {
 export function readQuickLayoutPrefs(): QuickLayoutPrefs {
   const out: QuickLayoutPrefs = { target: DEFAULT_QUICK_LAYOUT_TARGET, gapMm: DEFAULT_QUICK_LAYOUT_GAP, fixSpec: true, columns: null, canvas: 'auto' }
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<QuickLayoutPrefs> | null
+    const raw = JSON.parse(localStorage.getItem(KEY) ?? 'null') as (Partial<QuickLayoutPrefs> & { v?: number }) | null
+    if (raw && raw.v === undefined && raw.target === 'double') delete raw.target
     if (raw && (QUICK_LAYOUT_TARGETS as readonly unknown[]).includes(raw.target)) out.target = raw.target as QuickLayoutTarget
     if (raw && (QUICK_LAYOUT_GAPS as readonly unknown[]).includes(raw.gapMm)) out.gapMm = raw.gapMm as number
     if (raw && typeof raw.fixSpec === 'boolean') out.fixSpec = raw.fixSpec
@@ -58,7 +62,7 @@ export function readQuickLayoutPrefs(): QuickLayoutPrefs {
 
 export function writeQuickLayoutPrefs(prefs: QuickLayoutPrefs): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify(prefs))
+    localStorage.setItem(KEY, JSON.stringify({ ...prefs, v: VERSION }))
   } catch {
     /* 写不进去也不影响这一次排版 */
   }

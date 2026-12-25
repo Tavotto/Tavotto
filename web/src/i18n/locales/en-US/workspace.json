@@ -1275,6 +1275,7 @@
     "rotatePanelSkipped_one": "{{count}} figure was not rotated (figures rotate in 90° steps only)",
     "rotatePanelSkipped_other": "{{count}} figures were not rotated (figures rotate in 90° steps only)",
     "quickLayoutDone": "Layout complete",
+    "quickLayoutUnchanged": "The layout is already tidy. Nothing was changed.",
     "quickLayoutUndo": "Undo",
     "quickLayoutTooFew": "Need at least two figures",
     "quickLayoutStale": "The figures have changed. Run Auto layout again.",
@@ -2492,6 +2493,7 @@
   "quickLayout": {
     "targetLabel": "Width",
     "target": {
+      "auto": "Auto",
       "double": "Double column",
       "page": "Full page",
       "single": "Single column"

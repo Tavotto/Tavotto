@@ -1219,6 +1219,7 @@
     "rotatePanelSkipped_one": "{{count}} Abbildung wurde nicht gedreht (Abbildungen lassen sich nur in 90°-Schritten drehen)",
     "rotatePanelSkipped_other": "{{count}} Abbildungen wurden nicht gedreht (Abbildungen lassen sich nur in 90°-Schritten drehen)",
     "quickLayoutDone": "Layout abgeschlossen",
+    "quickLayoutUnchanged": "Das Layout ist bereits ordentlich. Es wurde nichts geändert.",
     "quickLayoutUndo": "Widerrufen",
     "quickLayoutTooFew": "Mindestens zwei Abbildungen erforderlich",
     "quickLayoutStale": "Die Abbildungen haben sich geändert. Führen Sie das automatische Layout erneut aus.",
@@ -2344,6 +2345,7 @@
   "quickLayout": {
     "targetLabel": "Breite",
     "target": {
+      "auto": "Automatisch",
       "double": "Zweispaltig",
       "page": "Ganze Seite",
       "single": "Einspaltig"

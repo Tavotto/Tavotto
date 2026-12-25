@@ -1200,6 +1200,7 @@
     "rotatePanelUnsupported": "图只能按 90° 旋转",
     "rotatePanelSkipped_other": "有 {{count}} 张图没有旋转（图只能按 90° 旋转）",
     "quickLayoutDone": "已完成排版",
+    "quickLayoutUnchanged": "版面已经整齐，未作改动",
     "quickLayoutUndo": "撤销",
     "quickLayoutTooFew": "至少要两张图",
     "quickLayoutStale": "图形已发生变化，请重新执行一键排版。",
@@ -2391,6 +2392,7 @@
   "quickLayout": {
     "targetLabel": "宽度",
     "target": {
+      "auto": "自动",
       "double": "双栏",
       "page": "整页",
       "single": "单栏"

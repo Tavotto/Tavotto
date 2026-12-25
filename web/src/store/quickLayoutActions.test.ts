@@ -222,6 +222,44 @@ describe('应用', () => {
     expect(useChangePlanStore.getState().dialogKey).toBeNull()
   })
 
+  it('已经整齐：文档、历史、检查点都不动，只说一句；序号或图里有变化就照常落地', async () => {
+    seed(panel('p1', { nativeW: 85 }), panel('p2', { nativeW: 85 }))
+    quickLayoutPlan.mockResolvedValue(okPlan())
+    expect(await runQuickLayout('double', 3)).toBe('applied')
+    const before = JSON.stringify(s().doc)
+    const depth = s().past.length
+    takeCheckpoint.mockClear()
+    requestRender.mockClear()
+    // 0.2 mm 的出入看不出来
+    const close = okPlan() as Extract<QuickLayoutResponse, { ok: true }>
+    close.panels[1].box = [98.2, 10, 85, 60]
+    quickLayoutPlan.mockResolvedValue({ ...close, unchanged: true })
+    expect(await runQuickLayout('double', 3)).toBe('unchanged')
+    expect(JSON.stringify(s().doc)).toBe(before)
+    expect(s().past.length).toBe(depth)
+    expect(takeCheckpoint).not.toHaveBeenCalled()
+    expect(statusText()).toBe('版面已经整齐，未作改动')
+    expect(useUiStore.getState().statusAction).toBeFalsy()
+    // worker 停在候选上：两张都按文档重放
+    expect(requestRender.mock.calls.map((c) => (c[0] as PanelObject).id).sort()).toEqual(['p1', 'p2'])
+
+    // 图里面有变化（后端没说 unchanged）
+    quickLayoutPlan.mockResolvedValue({ ...okPlan(), unchanged: false } as QuickLayoutResponse)
+    expect(await runQuickLayout('double', 3)).toBe('applied')
+    // 摆放挪了 2 mm
+    const moved = okPlan() as Extract<QuickLayoutResponse, { ok: true }>
+    moved.panels[1].box = [100, 10, 85, 60]
+    quickLayoutPlan.mockResolvedValue({ ...moved, unchanged: true })
+    expect(await runQuickLayout('double', 3)).toBe('applied')
+  })
+
+  it('图没动但要补上子图序号：照常落地', async () => {
+    seed(panel('p1', { w: 85, nativeW: 85 }), panel('p2', { x: 98, w: 85, nativeW: 85 }))
+    quickLayoutPlan.mockResolvedValue({ ...okPlan(), unchanged: true } as QuickLayoutResponse)
+    expect(await runQuickLayout('double', 3)).toBe('applied')
+    expect(texts().map((l) => l.text)).toEqual(['(a)', '(b)'])
+  })
+
   it('刚放上、还没出过图的图：先等它出第一张图（画布样式随之落上）再发请求', async () => {
     seed(panel('p1'), panel('p2'))
     exact.delete('p2')

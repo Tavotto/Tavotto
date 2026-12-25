@@ -186,9 +186,8 @@ else:
     kw = {"page": {"w": 210, "h": 297, "margin": 0}, **(json.loads(sys.argv[8]) if len(sys.argv) > 8 else {})}
     p = ql.Panel(key="k", rel_id="s.py", base=base, box=[0, 0, 1, 1], render=r)
     try:
-        out = ql.plan_figure(p, target="single",
-                             profile={"widths_mm": {"single": 80.0}, "severity": {}},
-                             label_pt=8, fix_spec=False, solver=solver, **kw)
+        kw = {"target": "single", "profile": {"widths_mm": {"single": 80.0}, "severity": {}}, **kw}
+        out = ql.plan_figure(p, label_pt=8, fix_spec=False, solver=solver, **kw)
         cold = render_of(globals()[name]())(out["panels"][0]["patches"])
         hot = {e["gid"]: e.get("bbox") for e in p.manifest["elements"]}
         same = all(hot.get(e["gid"]) == e.get("bbox") for e in cold["manifest"]["elements"])
@@ -715,6 +714,46 @@ def test_a_normal_figure_keeps_its_own_font_sizes():
     r = _run("plan", IDENTITY_SOLVER, "roomy")
     if r["ok"]:
         assert not [p for p in r["out"]["panels"][0]["patches"] if p["prop"] == "fontsize"]
+
+
+#: 没选期刊（规范不写栏宽）、也没选过宽度
+AUTO = {"target": "auto", "profile": {"widths_mm": {}, "severity": {}}}
+#: 比 100 mm 窄就说放不下
+NARROW_REFUSED = IDENTITY_SOLVER.replace(
+    "    ops = [", '    if tw < 100:\n        return {"error": "page_too_small"}\n    ops = [', 1
+)
+
+
+@needs_worker
+@pytest.mark.parametrize(
+    ("fixture", "solver", "kw", "width"),
+    [
+        ("roomy", IDENTITY_SOLVER, AUTO, None),  # 保持原宽
+        ("roomy", NARROW_REFUSED, AUTO, 150.0),  # 原宽排不下：退回双栏
+        ("oversize", IDENTITY_SOLVER, AUTO, 150.0),  # 大图幅照旧缩到双栏
+        ("roomy", IDENTITY_SOLVER, {**AUTO, "target": "double"}, 150.0),  # 自己选了双栏
+        ("roomy", IDENTITY_SOLVER, {**AUTO, "profile": {"widths_mm": {"double": 120.0}, "severity": {}}}, 120.0),
+    ],
+    ids=["keep", "too-narrow", "oversize", "chose-double", "journal"],
+)  # fmt: skip
+def test_width_is_kept_only_when_nobody_chose_one(manifests, fixture, solver, kw, width):
+    r = _run("plan", solver, fixture, "[]", json.dumps(kw))
+    assert r["ok"], r
+    want = width or manifests["roomy"]["size_mm"][0]
+    size = {p["prop"]: p["value"] for p in r["out"]["panels"][0]["patches"]}["size_mm"]
+    assert size[0] == pytest.approx(want, abs=0.05)
+
+
+@needs_worker
+def test_unchanged_is_reported_only_when_nothing_visibly_moved():
+    assert (
+        _run("plan", IDENTITY_SOLVER, "roomy", "[]", json.dumps(AUTO))["out"]["unchanged"] is True
+    )
+    # 图幅换了、绘图区挪了 1 mm 左右都算有变化
+    wider = json.dumps({**AUTO, "target": "double"})
+    assert _run("plan", IDENTITY_SOLVER, "roomy", "[]", wider)["out"]["unchanged"] is False
+    nudged = IDENTITY_SOLVER.replace('"y": y, "w": bw', '"y": y + 1.0 / h, "w": bw')
+    assert _run("plan", nudged, "roomy", "[]", json.dumps(AUTO))["out"]["unchanged"] is False
 
 
 #: 把轴排得极扁：原来不重叠的刻度文字会压到一起

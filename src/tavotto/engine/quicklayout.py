@@ -62,7 +62,9 @@ SPEC_CATEGORY = {
 }
 #: 求解器只看得到这些角色（ADR 0199 §四）
 ELEMENT_ROLES = frozenset({"axes", "colorbar"})
-TARGETS = ("single", "double", "page")
+TARGETS = ("single", "double", "page", "auto")
+#: `auto` 时单张多子图的原宽落在这个范围（mm）就保持；更宽的是按大图幅作的图，照旧排到双栏宽
+KEEP_WIDTH_MM = (80.0, 190.0)
 #: 画布：keep = 在用户定好的画布里排；fit = 页宽取期刊栏宽、页高跟着内容（ADR 0199 §一，维护者 2026-11-20）
 CANVAS_MODES = ("keep", "fit")
 MAX_COLUMNS = 6
@@ -822,10 +824,41 @@ def target_width(profile: dict, target: str, page: dict) -> float:
     与界面的页面预设同一个退路（`web/src/lib/pageColumns.ts`）；没写栏宽不是「排不了」。"""
     if target == "page":
         return float(page["w"])
+    # 没选过宽度 = 双栏；单张多子图、规范又没写栏宽时，`plan_figure` 先试保持原宽
+    if target == "auto":
+        target = "double"
     got = _rule_width(profile, target) or _rule_width(profiles.load(), target)
     if got is None:
         raise QuickLayoutError("invalid_plan", "no target width")
     return got
+
+
+#: 「和现在几乎一样」的上限（mm）：每个元素的外框四边、图幅都不超过它，肉眼看不出
+SAME_MM = 0.3
+#: 只管摆放的覆盖：它们变了没有，看渲染出来的外框，不看数值
+_PLACE_PROPS = frozenset({"size_mm", "position", "pos_frac", "labelpad", "loc", "loc_anchor", "loc_frac"})  # fmt: skip
+
+
+def _looks_same(p: Panel, before: dict | None) -> bool:
+    """这张图排完与原来（`before` = 原图的 manifest）看不出差别：样式一条没改，元素一个不少，外框都在 `SAME_MM` 以内。"""
+
+    def style(patches: list) -> dict:
+        return {(x["gid"], x["prop"]): x.get("value") for x in patches if x["prop"] not in _PLACE_PROPS}  # fmt: skip
+
+    def boxes(m: dict) -> dict[str, list[float]]:
+        w, h = m["size_mm"]
+        return {
+            e["gid"]: [b[0] * w, b[1] * h, (b[0] + b[2]) * w, (b[1] + b[3]) * h]
+            for e in m.get("elements") or []
+            if len(b := e.get("bbox") or []) == 4
+        }
+
+    if not before or not p.manifest or style(p.patches) != style(p.base):
+        return False
+    a, b = boxes(before), boxes(p.manifest)
+    return a.keys() == b.keys() and all(
+        abs(u - v) <= SAME_MM for g in a for u, v in zip(a[g], b[g], strict=True)
+    )
 
 
 def _spec_fix(p: Panel, profile: dict) -> None:
@@ -1196,11 +1229,13 @@ def plan(
         p.patches = list(p.base)
         _render(p, p.patches)
         had[p.key] = _clashes(p.manifest)
+        original[p.key] = p.manifest
         changed = _downscale(p, tw)
         start[p.key] = list(p.patches)
         return changed
 
     had: dict[str, dict] = {}  # 各图原来就有的重叠
+    original: dict[str, dict | None] = {}  # 各图原样的 manifest
     start: dict[str, list] = {}  # 各图的起点：原来的覆盖，大图幅的另加等比缩小
     _each(panels, first_render, bind)
     base_box = {p.key: list(p.box) for p in panels}
@@ -1542,6 +1577,7 @@ def plan(
         "grid": grid_out,
         # 按规范修了哪几类（`fix_spec` 关着时为空）
         "spec_changes": sorted(spec_changed),
+        "unchanged": all(_looks_same(p, original[p.key]) for p in panels),
         **({"intent": intent_info} if intent_info is not None else {}),
     }
 
@@ -1687,6 +1723,26 @@ def plan_figure(
     if a.locked:
         raise QuickLayoutError("figure_obstacle", "locked axes")
     had = inside["had"] if inside else _clashes(panel.manifest)
+    original = panel.manifest
+    own = a.size[0]
+    if (
+        target == "auto"
+        and canvas == "fit"
+        and _rule_width(profile, "double") is None
+        and KEEP_WIDTH_MM[0] <= own <= KEEP_WIDTH_MM[1]
+    ):
+        # 用户没选期刊也没选过宽度：好好的 183 mm 不无故压到 150 mm（ADR 0199 2026-12-26 修订）
+        try:
+            return plan_figure(
+                panel, page={**page, "w": own}, target="page", profile=profile, label_pt=label_pt,
+                gap_mm=gap_mm, fix_spec=fix_spec, fixed=fixed, outer_gap_mm=outer_gap_mm, solver=solver,
+            )  # fmt: skip
+        except QuickLayoutError as exc:
+            # 比双栏窄的图在原宽里排不下：照旧放宽到双栏再排
+            if own >= tw or exc.code not in ("page_too_small", "not_converged"):
+                raise
+            panel.patches = list(panel.base)
+            _render(panel, panel.patches)
     downscaled = _downscale(panel, tw)
     if downscaled:
         a = quicklayoutfig.analyze(panel.manifest or {})
@@ -1905,4 +1961,5 @@ def plan_figure(
         "notes": notes,
         "grid": None,
         "spec_changes": sorted(spec_changed),
+        "unchanged": _looks_same(panel, original),
     }

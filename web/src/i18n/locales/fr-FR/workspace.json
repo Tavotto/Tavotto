@@ -1288,6 +1288,7 @@
     "rotatePanelSkipped_many": "{{count}} figures n’ont pas pivoté (les figures ne pivotent que par pas de 90°)",
     "rotatePanelSkipped_other": "{{count}} figures n’ont pas pivoté (les figures ne pivotent que par pas de 90°)",
     "quickLayoutDone": "Mise en page terminée",
+    "quickLayoutUnchanged": "La mise en page est déjà soignée. Rien n’a été modifié.",
     "quickLayoutUndo": "Annuler",
     "quickLayoutTooFew": "Au moins deux figures sont nécessaires",
     "quickLayoutStale": "Les figures ont changé. Relancez « Mise en page auto ».",
@@ -2438,6 +2439,7 @@
   "quickLayout": {
     "targetLabel": "Largeur",
     "target": {
+      "auto": "Auto",
       "double": "Deux colonnes",
       "page": "Pleine page",
       "single": "Une colonne"
