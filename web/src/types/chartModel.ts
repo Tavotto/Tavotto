@@ -559,6 +559,8 @@ export interface ChartModel {
   schema: string
   rev: number
   metric_compatible_fonts?: true
+  default_fontfamily?: string
+  long_minus?: boolean
   axes: ChartAxes[]
   range_views?: { overview: string, span: number, detail: string, date_caption?: string, resize_label?: { id: string, text: string } }[]
   translated_range?: { parent: string; child: string; dimension: 'x' | 'y'; offset: number }
@@ -869,6 +871,8 @@ export function validateChartModel(model: unknown): ChartVerdict {
   if (major > contract.SUPPORTED_MAJOR) return reject('chart_model_unsupported')
   if (typeof m.rev !== 'number' || !Number.isInteger(m.rev) || m.rev < 1) return invalid()
   if ('metric_compatible_fonts' in m && m.metric_compatible_fonts !== true) return invalid()
+  if ('default_fontfamily' in m && (typeof m.default_fontfamily !== 'string' || !m.default_fontfamily)) return invalid()
+  if ('long_minus' in m && typeof m.long_minus !== 'boolean') return invalid()
 
   const axes = m.axes
   if (!Array.isArray(axes) || axes.length === 0) return invalid()
