@@ -3002,6 +3002,7 @@
       "info_dpi_photo": "사진 해상도",
       "info_dpi_halftone": "하프톤 해상도",
       "info_dpi_combination": "복합 그림 해상도",
+      "info_preferred_raster_dpi": "권장 해상도",
       "info_color_mode": "색상 모드",
       "info_formats_raw": "파일 형식",
       "info_formats_images_raw": "이미지 형식",

@@ -875,13 +875,17 @@ export function ExportDialog() {
   const journalDpiNote = journalAdvice?.dpi != null
     ? ex("journalDpi", {
         journal: journalAdvice.journal,
-        detail: journalAdvice.dpiParts
-          .map(([k, v]) => {
+        detail: [
+          ...journalAdvice.dpiParts.map(([k, v]) => {
             if (!k) return String(v);
             const kind = dpiKindOf(k);
             return `${kind ? translate(`panel.rasterKindName.${kind}`, { ns: "inspector" }) : k} ${v}`;
-          })
-          .join("\n"),
+          }),
+          // 期刊更希望的那一档（「最低 300，更希望 600」）
+          ...(journalAdvice.preferred !== null
+            ? [`${translate("journal.strengthRecommended", { ns: "dialogs" })} ${journalAdvice.preferred}`]
+            : []),
+        ].join("\n"),
       })
     : null;
   // 只出 PDF 时这条规则自己就不出场（`exportContextRaw()` 先看格式里有没有

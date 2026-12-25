@@ -3074,6 +3074,7 @@
       "info_dpi_photo": "Resolução de fotografias",
       "info_dpi_halftone": "Resolução de meio-tom",
       "info_dpi_combination": "Resolução de figuras combinadas",
+      "info_preferred_raster_dpi": "Resolução recomendada",
       "info_color_mode": "Modo de cor",
       "info_formats_raw": "Formatos de arquivo",
       "info_formats_images_raw": "Formatos de imagem",

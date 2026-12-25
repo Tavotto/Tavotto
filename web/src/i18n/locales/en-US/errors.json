@@ -34,7 +34,18 @@
     "redrawnAuto": "This figure was regenerated from its script; fonts now meet publication requirements.",
     "undoRedraw": "Undo"
   },
+  "originRefusal": {
+    "automaticBins": "This histogram uses automatic bins, which can’t be opened yet. In Origin, set a bin size, save the project, and try again.",
+    "resettable": "This Origin project can’t be opened yet. Reset the {{items}} to the default in Origin, then try again.",
+    "pair": "{{first}} and {{second}}",
+    "remedy": "Reset the {{items}} to the default in Origin, then try again."
+  },
   "backend": {
+    "origin_heatmap_labels": "heatmap data labels",
+    "origin_heatmap_transparency": "heatmap transparency",
+    "origin_image_transparency": "image plot transparency",
+    "origin_key_frame": "legend frame",
+    "origin_legend_entry": "legend",
     "render_stopped": "The build for this figure was stopped.",
     "chart_engine_unavailable": "The chart rendering engine is busy; try again shortly.",
     "chart_engine_mismatch": "The drawing environment does not match this chart's requirements. Use a matching environment and try again.",
@@ -473,6 +484,7 @@
     "origin_copy_text_opacity": "Origin can only store the closest values for some settings. Preview them before saving.",
     "origin_copy_legend_frame": "Origin can only store the closest values for some settings. Preview them before saving.",
     "origin_copy_legend_layout": "Origin can only store the closest values for some settings. Preview them before saving.",
+    "origin_copy_axis_reverse": "Origin can’t invert this axis on its own. Turn off Invert to save the copy.",
     "origin_copy_axis_points": "Origin can only store the closest values for some settings. Preview them before saving.",
     "origin_copy_scale_tick_width": "Origin can only store the closest values for some settings. Preview them before saving.",
     "origin_copy_minor_step": "Origin can only store the closest values for some settings. Preview them before saving.",
@@ -494,7 +506,7 @@
     "origin_copy_title_layout": "Origin can only store the closest values for some settings. Preview them before saving.",
     "origin_import_source_invalid": "This saved Origin source reference is invalid.",
     "origin_import_source_unavailable": "The original Origin project is unavailable in this workspace.",
-    "origin_import_unsupported": "This Origin project could not be imported. {{detail}}",
+    "origin_import_unsupported": "This Origin project uses settings that aren’t supported yet, so it wasn’t opened. The original file is unchanged.",
     "asset_import_empty": "The file is empty.",
     "asset_import_not_writable": "The project folder does not allow writing.",
     "asset_import_disk_full": "There is not enough disk space.",

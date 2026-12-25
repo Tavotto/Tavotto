@@ -1615,6 +1615,9 @@ def test_outlined_scatter_group_after_a_line_has_its_own_native_pen(project):
     assert [s["style"]["color"] for s in (second, third)] == ["#515151", "#F14040"]
     assert third["style_sources"]["marker"] == third["style_sources"]["markersize"] == "plot2"
     assert second["style"]["markerfacecolor"] == "#FFFFFF"
+    # A follower draws the linked shape, so it needs the same size-relative edge.
+    assert third["marker_geometry"] == second["marker_geometry"]
+    assert {"<", ">", "h", "p"} <= {g["shape"] for g in third["marker_geometry"]}
     edits = [
         *panel["overrides"],
         dict(gid="axes_0.lines_2", prop="color", value="#bc168a"),
@@ -2481,3 +2484,18 @@ def test_prediction_ellipse_is_invariant_to_worksheet_units(units):
         return [v for x, y in ring for v in (x / sx, y / sy)]
 
     assert contour(*units) == pytest.approx(contour(1, 1))
+
+
+@pytest.mark.parametrize("shape", ["<", ">"])
+def test_grouped_open_line_symbols_save_a_newly_picked_shape(project, shape):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/MeanRef.opju").read_bytes()
+    file, panel = import_origin_page(client, "marks.opju&page=Graph2", raw)
+    edits = [*panel["overrides"], dict(gid="axes_0.lines_0", prop="marker", value=shape)]
+    hot = _render(client, panel["chart"], edits, file=file)
+    saved = post_origin_copy(client, file, panel, chart=panel["chart"], patches=edits, render=hot)
+    assert saved.status_code == 201, saved.get_json()
+    other, cold = import_origin_page(
+        client, "copy.opju&page=Graph2", read_origin_copy(saved.get_json())
+    )
+    assert _render(client, cold["chart"], cold["overrides"], file=other)["svg"] == hot["svg"]

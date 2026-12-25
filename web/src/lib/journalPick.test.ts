@@ -195,6 +195,17 @@ describe('「该期刊未规定」', () => {
   })
 })
 
+describe('期刊更希望的分辨率（info.preferred_raster_dpi）', () => {
+  it('紧跟在「位图分辨率」后面、写出数；只有它时不再补「未记录」一行', () => {
+    const floor = journalSources('fx-beta', CAT).min_raster_dpi
+    const wanted: JournalFieldSource = { ...floor, value: 600, qualifier: 'recommended', strength: 'preferred' }
+    const paths = requirementRows({ min_raster_dpi: floor, 'info.preferred_raster_dpi': wanted }).map((r) => r.path)
+    expect(paths.indexOf('info.preferred_raster_dpi')).toBe(paths.indexOf('min_raster_dpi') + 1)
+    expect(valueText('info.preferred_raster_dpi', wanted)).toBe('600 dpi')
+    expect(requirementRows({ 'info.preferred_raster_dpi': wanted }).some((r) => r.path === 'min_raster_dpi')).toBe(false)
+  })
+})
+
 describe('按图类的分辨率下限与通用「位图分辨率」行（ADR 0227）', () => {
   it('通用值没记录、按图类的下限已列出：不再补「位图分辨率 未记录」一行，按图类的行都在', () => {
     // fx-zulu 从出版社继承了通用的 min_raster_dpi：拿掉它，只剩按图类的两条

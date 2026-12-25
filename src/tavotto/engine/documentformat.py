@@ -35,13 +35,13 @@ def _directory(path: Path, *, create: bool) -> None:
         or path.is_symlink()
         or path.resolve() != path.parent.resolve() / path.name
     ):
-        raise documents.DocumentError("layout_outside_project", "文档目录不能通过链接重定向")
+        raise documents.DocumentError("layout_outside_project", "排版目录不能通过链接重定向")
 
 
 def _owned(base: Path, parts: tuple[str, ...], *, create: bool) -> Path:
     requested = Path(base).expanduser().absolute()
     if ".." in requested.parts:
-        raise documents.DocumentError("layout_outside_project", "无效的文档目录")
+        raise documents.DocumentError("layout_outside_project", "无效的排版目录")
     # 上级是调用方的权威目录；允许系统级路径别名，根本身及其下每层均核对。
     path = requested.parent.resolve() / requested.name
     _directory(path, create=create)

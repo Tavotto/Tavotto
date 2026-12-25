@@ -19,11 +19,10 @@ import {
 } from '@/components/ui/icons'
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { msg, t as translate } from '@/i18n'
-import { listJoin } from '@/i18n/format'
 import { isCopyGid } from '@/lib/figureElementCopy'
 import { overrideCounts } from '@/lib/overrideCounts'
 import { switchKindOf, switchTargets } from '@/lib/shapeSwitch'
-import { cn, MOD } from '@/lib/utils'
+import { MOD } from '@/lib/utils'
 import { deleteSelected, duplicateSelected, hideElement, selectedUnits, updateObjects } from '@/store/actions'
 import { gidOfKey, groupNameOf, isGroupKey } from '@/lib/groupTree'
 import { useDocumentStore } from '@/store/documentStore'
@@ -55,8 +54,8 @@ const TYPE_ICON = {
 /**
  * 唯一的上下文头：现在改的是谁、它处于什么状态、对它还能做什么。
  *
- * 两行骨架（2026-10-07 设计审计 §9.2 P1）：上面 24px 一行是路径（对象类型）+ 状态 chip，
- * 下面 32px 一行是角色图标 + 名字 + ⋯。2026-11-03 起祖先面包屑撤掉：选了元素 / 组时路径行不渲染（不占高度），
+ * 两行骨架（2026-10-07 设计审计 §9.2 P1；2026-12-25 起名字在上）：上面 32px 一行是角色图标 + 名字 + ⋯，
+ * 下面 24px 一行是路径（对象类型）+ 状态 chip——没有这一行时名字的高度也不变。2026-11-03 起祖先面包屑撤掉：选了元素 / 组时路径行不渲染（不占高度），
  * 「n 项已修改」恢复菜单挪到名字行右侧；路径行只在没选元素（类型小字）与画布对象（类型 / 锁定 / 隐藏）时出现。
  * 两种对象（画布对象 / 图内元素）**同一副右侧簇**：状态 chip（已修改 / 已锁定 / 已隐藏；问题的入口只在左栏「问题」）在路径行右端，
  * 命令收进名字行右端的 ⋯。头部下面不再画分隔线——一屏的发丝线只留节与节之间那一条。
@@ -68,7 +67,7 @@ export function IdentityHeader({ objs = [], panel }: { objs?: CanvasObject[]; pa
   return panel ? <ElementIdentity panel={panel} /> : <ObjectIdentity objs={objs} />
 }
 
-/** 两行骨架：路径行 24（左路径、右状态 chip）+ 名字行 32（图标、名字、⋯） */
+/** 两行骨架：名字行 32（图标、名字、⋯）+ 路径行 24（左路径、右状态 chip） */
 function IdentityFrame({
   path,
   chips,
@@ -83,15 +82,7 @@ function IdentityFrame({
   menu: ReactNode
 }) {
   return (
-    // 没有路径行时名字离页签近了：顶上多留 4px（agy）
-    <header data-identity className={cn('mx-3 mb-1 flex shrink-0 flex-col', path || chips ? 'pt-2' : 'pt-3')}>
-      {/* 路径行：p 是稳定结构（用例按 `header p` 找面包屑），一行 24 高 */}
-      {(path || chips) && (
-        <p data-identity-path className="flex h-6 min-w-0 items-center gap-1.5 type-caption">
-          <span className="flex min-w-0 flex-1 items-center gap-1">{path}</span>
-          {chips}
-        </p>
-      )}
+    <header data-identity className="mx-3 mb-1 flex shrink-0 flex-col pt-3">
       {/* 角色图标：无框 16px，坐在名字**第一行**的中线上（槽高 32 = 名字单行时的行高；名字折两行时第一行仍在 16 处，
           名字块上下各留 4px 保证这一点）——手帐线稿 2026-10-28，原来是 28px 灰底座 */}
       <div className="flex min-h-8 items-start gap-2">
@@ -101,6 +92,14 @@ function IdentityFrame({
         <div className="flex min-w-0 flex-1 items-center gap-1.5 py-1">{name}</div>
         <span className="flex h-8 shrink-0 items-center">{menu}</span>
       </div>
+      {/* 路径行在名字下面、与名字同一条左缘：有没有这一行，名字都在同一个高度，换选择时不上下跳。
+          p 是稳定结构（用例按 `header p` 找它），一行 24 高 */}
+      {(path || chips) && (
+        <p data-identity-path className="-mt-1 flex h-6 min-w-0 items-center gap-1.5 pl-6 type-caption">
+          <span className="flex min-w-0 flex-1 items-center gap-1">{path}</span>
+          {chips}
+        </p>
+      )}
     </header>
   )
 }
@@ -232,7 +231,7 @@ function ElementIdentity({ panel }: { panel: PanelObject }) {
   return (
     <IdentityFrame
       path={
-        // 类型词只有一种写法（2026-10-16 UI 2.0 §07）：名字上方路径行里的灰色小字——面板写「图」、
+        // 类型词只有一种写法（2026-10-16 UI 2.0 §07）：名字下方路径行里的灰色小字——面板写「图」、
         // 整张图写「整张图」，不再是名字前一枚灰底胶囊。
         // 祖先面包屑 2026-11-03 由维护者撤掉（原 2026-09-14 审计 A4 的「每一级可点」）：往上一级
         // 的导航由左侧图内元素树承担；选了元素 / 组时这一行不出现，整行不占高度
@@ -243,7 +242,7 @@ function ElementIdentity({ panel }: { panel: PanelObject }) {
       icon={<RoleIcon size={ICON_SIZE.md} aria-hidden />}
       name={
         <>
-          {/* 没选元素时标题是面板名；「整张图」这一层写在上面的路径行里（审计 T01 → 2026-10-16 统一类型词） */}
+          {/* 没选元素时标题是面板名；「整张图」这一层写在下面的路径行里（审计 T01 → 2026-10-16 统一类型词） */}
           <NameHeading>{name}</NameHeading>
           {/* 「n 项已修改」徽标本身就是恢复菜单（恢复此元素 / 恢复整张图）；没有修改时它自己不渲染 */}
           <span className="ml-auto shrink-0">
@@ -325,14 +324,9 @@ function ObjectIdentity({ objs }: { objs: CanvasObject[] }) {
     <>
     <IdentityFrame
       path={
-        // 类型行只在有话可说时占一行：能切换类型（它是切换入口）或多选（写摘要）。单选一张图 / 一段文字时
-        // 名字左边的图标已经在说类型，上面再写一个「图」是空占一行（2026-12-17 维护者：浪费一行）
-        title != null && (!one || switchTargets(objs).length > 0) && (
-          <>
-            <ObjectKindSwitch objs={objs} />
-            {!one && <span className="min-w-0 truncate">{summarize(objs)}</span>}
-          </>
-        )
+        // 类型行只在能切换类型时占一行（它是切换入口）。多选不再写「2 张图、1 段文字」（2026-12-25 维护者：标题已经说了选了几个）；单选一张图 / 一段文字时
+        // 名字左边的图标已经在说类型，再写一个「图」是空占一行（2026-12-17 维护者：浪费一行）
+        title != null && switchTargets(objs).length > 0 && <ObjectKindSwitch objs={objs} />
       }
       chips={
         // 没有状态时给 null：空片段也是真值，会撑出一行空的 24px
@@ -387,14 +381,4 @@ function ObjectIdentity({ objs }: { objs: CanvasObject[] }) {
     {replaceTarget && <ReplaceAssetDialog panel={replaceTarget} open={replacing} onOpenChange={setReplacing} />}
     </>
   )
-}
-
-function summarize(objs: CanvasObject[]): string {
-  const n = (type: CanvasObject['type']) => objs.filter((o) => o.type === type).length
-  const parts: string[] = []
-  if (n('panel')) parts.push(translate('summaryPanels', { ns: 'inspector', count: n('panel') }))
-  if (n('text')) parts.push(translate('summaryTexts', { ns: 'inspector', count: n('text') }))
-  const marks = n('arrow') + n('shape') + n('path')
-  if (marks) parts.push(translate('summaryMarks', { ns: 'inspector', count: marks }))
-  return listJoin(parts)
 }

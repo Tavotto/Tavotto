@@ -157,3 +157,6 @@ tests/fixtures/data_figure_cases/public/*.txt -text
 
 # 随包分发的 ICC 配置文件：原样打包（README 记了 sha256，用例逐字节核对），不做换行转换。
 src/tavotto/resources/icc/** -text
+
+# v1.0.3 真实导出的图表 SVG：打开时逐字节核对，不做换行转换。看护：tests/test_chart_bundle_first_release.py 的 Windows 腿
+tests/fixtures/chart_bundle_1_0_3/*.svg -text

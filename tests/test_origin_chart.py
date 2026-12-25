@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import math
+import statistics
 import struct
 from functools import partial
 from pathlib import Path
@@ -11,6 +12,7 @@ from statistics import linear_regression, mean, stdev
 
 import pytest
 
+from support.originbins import manual_bins
 from tavotto.engine import (
     chartbars,
     chartmodel,
@@ -39,6 +41,7 @@ ENGINE = {"tavotto": "test", "matplotlib": "test", "numpy": "test"}
 
 
 # ``refused`` holds samples with pages that must not open; their own tests say which.
+@pytest.mark.usefixtures("point_density_reader")
 @pytest.mark.parametrize(
     "path",
     sorted(p for p in FIXTURES.rglob("*.opju") if p.parent.name != "refused"),
@@ -51,7 +54,9 @@ def test_imported_pages_bind_existing_scene_nodes_and_replay(path):
 
     from tavotto import svgscene
 
-    raw = path.read_bytes()
+    # These bin automatically as saved and are refused; bind their hand-set copies.
+    automatic = ("CornerHist", "CornerHist-stored-counts", "raincloud")
+    raw = manual_bins(path.stem) if path.stem in automatic else path.read_bytes()
     pages = originchart._project_pages(raw)
     assert pages
     for name, selected in pages.items():
@@ -67,7 +72,11 @@ def test_imported_pages_bind_existing_scene_nodes_and_replay(path):
 
 @pytest.mark.parametrize("name", ["Gantt", "arrow", "raincloud"])
 def test_exchanged_axes_keep_both_bound_pens_without_a_layer_frame(name):
-    raw = (FIXTURES / "originlab" / f"{name}.opju").read_bytes()
+    raw = (
+        manual_bins(name)
+        if name == "raincloud"
+        else (FIXTURES / "originlab" / f"{name}.opju").read_bytes()
+    )
     _, current, _, _ = originchart.import_page(raw, ENGINE)
     archived = originchart.import_page(raw, ENGINE, native_frame=False)
     _, state, _, _ = archived
@@ -448,10 +457,15 @@ def test_native_direction_combines_endpoint_order_with_the_axis_flag(
     source = originwrite._assemble(
         raw, {(frame, end): b"\x80" + originwrite._varbytes(len(record)) + record}
     )
+    if flag:
+        # Origin mirrors the whole layer, which would move this page's other axis.
+        with pytest.raises(opju.OriginFormatError, match="reversed layer"):
+            originchart.import_page(source, ENGINE)
+        return
     _, chart, _, _ = originchart.import_page(source, ENGINE)
     axes = chart["model"]["axes"][0]
     assert axes[axis + "lim"] == [3.0, 9.0]
-    assert axes["invert_" + axis] == (descending != bool(flag))
+    assert axes["invert_" + axis] == descending
 
 
 @pytest.mark.parametrize("name,band", [("iris", "band4"), ("fmri", "band1")])
@@ -3522,6 +3536,7 @@ def test_ternary_component_substitutions_match_origin_viewer(units, comments, ve
     )
 
 
+@pytest.mark.usefixtures("point_density_reader")
 def test_cyclic_ternary_binds_titles_and_all_native_density_centres():
     import hashlib
 
@@ -3570,6 +3585,7 @@ def test_cyclic_ternary_binds_titles_and_all_native_density_centres():
     assert [round(a["head_pt"][1] / 0.12) for a in arrows] == [129, 129, 129, 86, 86, 86]
 
 
+@pytest.mark.usefixtures("point_density_reader")
 def test_ternary_density_rejects_a_mismatched_colour_column():
     raw = (FIXTURES / "originlab/TerDensity.opju").read_bytes()
     assert raw.count(b"18|Book1_C") == 1
@@ -4212,6 +4228,46 @@ def test_notched_box_preserves_the_sample_and_resolves_actual_range_marks():
     assert sorted(groups[0]) == sorted(v for v in cols["Book1_A"] if v < 3.003)
     assert list(map(len, groups)) == [4, 0, 0]
     assert [s["style"]["facecolor"] for s in bodies] == ["#8CB4EC", "#2053AB", "#2B2A40"]
+
+
+def test_notched_box_draws_the_mean_of_each_sample():
+    raw = (FIXTURES / "originlab/Notch.opju").read_bytes()
+    _, chart, _, _ = originchart.import_page(raw, ENGINE)
+    model = chart["model"]
+    cols = model["dataset"]["columns"]
+    means = [s for s in model["series"] if s["notched_box"]["part"] == "mean"]
+    assert [s["y"] for s in means] == ["Book1_A", "Book1_B", "Book1_C"]
+    for i, series in enumerate(means, 1):
+        x, y = chartmodel.series_coordinates(series, cols)
+        assert x == [i] and y == pytest.approx([statistics.mean(cols[series["y"]])])
+    assert means[0]["style"] == {
+        "marker": "o",
+        "markeredgecolor": "#000000",
+        "markeredgewidth": 0.48,
+        "markersize": 5,
+        "markerfacecolor": "#FFFFFF",
+    }
+
+
+def test_notched_box_opens_without_a_mean_symbol_it_cannot_draw(monkeypatch):
+    from tavotto.engine import originbox
+
+    raw = (FIXTURES / "originlab/Notch.opju").read_bytes()
+    monkeypatch.setattr(originbox, "mean_style", lambda *a, **k: None)
+    _, chart, _, notices = originchart.import_page(raw, ENGINE)
+    assert "drawing_overlay" in notices
+    assert not [s for s in chart["model"]["series"] if s["notched_box"]["part"] == "mean"]
+
+
+def test_notched_box_says_when_the_stored_mean_differs(monkeypatch):
+    from tavotto.engine import originbox
+
+    raw = (FIXTURES / "originlab/Notch.opju").read_bytes()
+    real = originbox.mean_sample
+    monkeypatch.setattr(originbox, "mean_sample", lambda *a: {**real(*a), "cache": {"value": 1e9}})
+    _, chart, _, notices = originchart.import_page(raw, ENGINE)
+    assert "box_layout" in notices
+    assert [s for s in chart["model"]["series"] if s["notched_box"]["part"] == "mean"]
 
 
 def test_notched_box_rejects_mismatched_stored_notch():
@@ -5540,6 +5596,7 @@ def test_direct_matrix_cell_edits_update_the_owning_worksheet_and_reject_stale_i
             lambda r: (0, 0, 10, 20),
             plots=opju.plot_headers(data, start, stop),
             grid_sources=sources,
+            refusals=[],
         )
         return grid, records, {"grid_sources": {"g": sources}}
 
@@ -5778,3 +5835,27 @@ def test_axis_break_requires_a_counted_scale_entry():
     assert originaxisstyle._scale_breaks(prefix + b"\2" + auto + entry)
     assert not originaxisstyle._scale_breaks(formula + b"\0\xfe\x7f" + auto)
     assert not originaxisstyle._scale_breaks(simple + b"\1\1\0" + auto)
+
+
+def test_i_shape_spine_uses_its_own_pen_and_is_absent_when_that_width_is_zero():
+    """Origin 2027's own export of this page has no vertical stroke on any group."""
+    _, chart, _, _ = originchart.import_page(
+        (FIXTURES / "originlab/IShape.opju").read_bytes(), ENGINE
+    )
+    series = {sr["id"]: sr for sr in chart["model"]["series"]}
+    assert series["plot1_stem"]["style"]["linewidth"] == 0
+    assert series["plot1_caps"]["style"]["linewidth"] == 2
+    for i in range(2, 6):
+        assert series[f"plot{i}_stem"]["style_sources"]["linewidth"] == "plot1_stem"
+
+
+def test_heatmap_cell_values_use_the_plot_label_size():
+    """Origin's export of this page sets the cell values and tick labels at one size."""
+    _, chart, edits, _ = originchart.import_page(
+        (FIXTURES / "originlab/triHeatmap.opju").read_bytes(), ENGINE
+    )
+    image = next(sr for sr in chart["model"]["series"] if sr["kind"] == "image")
+    size = image["image_spec"]["cell_groups"]["value_label_size"]
+    ticks = next(p for p in edits if (p["gid"], p["prop"]) == ("axes_0.xticks", "fontsize"))
+    assert size == pytest.approx(ticks["value"], abs=0.1)
+    assert size == pytest.approx(15.36, abs=0.1)

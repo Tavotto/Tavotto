@@ -15,7 +15,7 @@ import { dataFigureEpoch, overviewKeyOf, useDataFigureStore, type ConfirmKey, ty
 import { useDocumentStore } from '@/store/documentStore'
 import { useJournalCatalogStore } from '@/store/journalCatalogStore'
 import { useJournalV2Store } from '@/store/journalV2Store'
-import { blockName, sheetRefOf, type CellMode } from '@/lib/dataFigure'
+import { blockName, headerKey, sheetRefOf, type CellMode } from '@/lib/dataFigure'
 import type { AiDataWide } from '@/lib/api'
 import { diffSuggestion } from '@/lib/dataUnderstanding'
 import { GroupSubsetSelect, groupSubsetOf } from './GroupSubsetSelect'
@@ -106,7 +106,7 @@ export function DataPanel() {
   const count = mixed ? mixed.columns.reduce((n, c) => n + c.nonNumeric, 0) : 0
   const pick = (key: RoleKey) => (v: string) => useDataFigureStore.getState().setRole(key, v === NONE ? 'none' : v)
   // 模型的建议和此刻不同、但用户已经动过下拉：标题行右侧一枚胶囊，点了才套用（建议与此刻相同时 diff 为空，什么都不显示）
-  const diff = suggestion ? diffSuggestion(suggestion, roles, useDataFigureStore.getState().headerRowUsed, headerRows[selected.path] != null, useDataFigureStore.getState().answers) : null
+  const diff = suggestion ? diffSuggestion(suggestion, roles, useDataFigureStore.getState().headerRowUsed, headerRows[headerKey(selected)] != null, useDataFigureStore.getState().answers) : null
   const diffTitle = diff
     ? (['x', 'y', 'group'] as const)
         .filter((k) => diff.picks[k] !== undefined)

@@ -19,6 +19,7 @@ from support.origin_http import (
     read_origin_copy,
     worksheet_tsv,
 )
+from support.originbins import manual_bins
 from tavotto import app as m, chartbundle
 from tavotto.engine import (
     chartprofile,
@@ -706,7 +707,11 @@ def test_older_origin_panel_can_preview_native_axes_then_save_all_its_edits(
     project, monkeypatch, sample, feature, option, code
 ):
     client, root = project
-    raw = (Path(__file__).parent / "fixtures/origin" / (sample + ".opju")).read_bytes()
+    raw = (
+        manual_bins("CornerHist")
+        if sample == "originlab/CornerHist"
+        else (Path(__file__).parent / "fixtures/origin" / (sample + ".opju")).read_bytes()
+    )
     with monkeypatch.context() as mp:
         original = m._origin_render
         legacy = {option: False}
@@ -1033,6 +1038,18 @@ def test_unsupported_density_dots_can_show_the_saved_graph_without_creating_a_ch
     assert body["params"]["page"] == "Graph1"
     start, end = body["params"]["preview"]
     assert hashlib.sha256(raw[start:end]).hexdigest().startswith("54b40cd0dc9df7b9")
+    assert not (root / "TerDensity.svg").exists()
+
+
+def test_point_density_colours_are_refused_with_the_saved_graph(project):
+    client, root = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/TerDensity.opju").read_bytes()
+    response = client.post("/api/assets/import?name=TerDensity.opju", data=raw)
+    assert response.status_code == 422
+    body = response.get_json()
+    assert body["code"] == "origin_import_unsupported"
+    assert body["params"]["detail"] == "Unsupported point density colouring"
+    assert body["params"]["preview"]
     assert not (root / "TerDensity.svg").exists()
 
 

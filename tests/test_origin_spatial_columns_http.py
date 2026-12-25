@@ -508,14 +508,11 @@ def test_paired_column_legend_keeps_native_ink_and_free_corner(project, monkeypa
         response, drawn = save()
         body = ET.fromstring(drawn["svg"]).find(f".//*[@id='{gid}']")
         if i == 0:
-            order = [e.get("id") for e in body]
-            assert order == [
-                f"{gid}-key-0-0",
-                f"{gid}-key-1-0",
-                f"{gid}-frame",
-                f"{gid}.texts_0",
-                f"{gid}.texts_1",
-            ]
+            # Origin 2027 draws the keys above a painted legend fill.
+            parts = [ET.tostring(e).decode().lower() for e in body]
+            fill = next(n for n, part in enumerate(parts) if "#feeed1" in part)
+            keys = [n for n, part in enumerate(parts) if "#1a6fdf" in part or "#cadcf8" in part]
+            assert keys and min(keys) > fill
         else:
             assert sum("#1a6fdf" in p.get("style", "") for p in body.findall(f".//{NS}path")) == 1
             assert not any("#feeed1" in p.get("style", "") for p in body.findall(f".//{NS}path"))

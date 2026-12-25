@@ -162,7 +162,11 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
       }
       return chart
     }
-    const source = path.resolve(import.meta.dirname, '../../tests/fixtures/origin', sample.file + '.opju')
+    // Origin rebins these on opening, so they are refused as saved; use the copies with hand-set bins.
+    const manualBins = cornerHistogram || sample.file === 'originlab/raincloud'
+    const source = manualBins
+      ? path.resolve(import.meta.dirname, '../../tests/fixtures/origin_manual_bins', path.basename(sample.file) + '.opju')
+      : path.resolve(import.meta.dirname, '../../tests/fixtures/origin', sample.file + '.opju')
     // Graph1 reuses the active canvas and keeps that canvas's existing name.
     const saveFromSibling = sample.file === 'originlab/3DBar2Plane'
     const activeTab = page.locator('[data-canvas-tab][data-active="true"]')
@@ -1455,9 +1459,12 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
     if (sample.file === 'originlab/3DXRD') {
       const labels = axes[0].band_end_labels
       expect(labels.items).toHaveLength(20)
-      expect(labels.items[0]).toEqual({ series_end: 'band1', text: 'B', visible: true })
+      expect(labels.color).toBe('auto')
+      expect(labels.items[0]).toEqual({ series_end: 'band1', text: 'B', visible: true, ink_series: 'plot1' })
       labels.items[0].text = 'Run one'
+      // One chosen colour for the group replaces every name's own curve colour.
       labels.color = '#007295'
+      for (const item of labels.items) delete item.ink_series
     }
     if (editSpatialBars || editSectionGrid) axes[0].spatial_major_grid.visible = false
     if (sample.file === 'originlab/glStackedLineSymb') {

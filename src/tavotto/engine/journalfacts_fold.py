@@ -13,6 +13,7 @@
 `image_origin` 等别的条件键一律不折；`eq` 不折；同一图类两个不同的下限不猜，全进 `confirm`。
 成图最大高度另有一条窄规矩（ADR 0218 第 4 期，`_height_cap`）：大小开本各折一条、含图注的也折，几个上限取最大。
 图文件最小宽度同样（`width_floor_mm`）：只认长度、大小两档图都算、原文是二选一 / 列举的不折，几个下限取最小。
+期刊另写了**更希望**的分辨率（`_preferred_dpi`）→ 展示项 `info.preferred_raster_dpi`：导出初值取它，**不进判据**，最低值照旧判。
 其余不折叠（示例、允许、通常不是约束，见 FACTS-V2.md）；语气没说清（`unspecified`）的数值要求只进 `confirm`。同一路径有两条不同的无条件值时不猜，全部进 `confirm`。
 另出一项 `formats`（ADR 0218 第 4 期 `file_format`）：期刊列出了哪些本应用导得出的格式，只给导出提示用，不是判据，见 `format_lists`。
 看护：`tests/test_journalfacts_fold.py` + `tests/golden/journal_v2_fold_vectors.json`；常量的出处与生成物守卫见 `tests/test_check_catalog.py`。
@@ -395,6 +396,10 @@ def font_embedding_requirement(facts: list[dict]) -> dict | None:
     return {"fact_id": fact["id"], "same": [f["id"] for _, f in found if f is not fact]}
 
 
+#: 期刊更希望的分辨率：展示项，不折进 override（`journals.INFO_IDS`），导出初值读它（`journalExport.ts`）
+PREFERRED_DPI_PATH = "info.preferred_raster_dpi"
+
+
 def _unconditional(fact: dict) -> bool:
     return not fact.get("conditions") and not fact.get("condition_text")
 
@@ -591,6 +596,62 @@ def _font_interval_floor(fact: dict) -> float | int | None:
     ):
         return None
     return value["lower"]
+
+
+def _outside_bounds(fact: dict, dpi: float | int) -> bool:
+    """这条无条件要求是否不容许 `dpi`：上下限（`lte` / `lt` / `gt`）与区间两端，开的端点连本身也不容许。
+
+    `gte` 下限不在这里：它和「更希望」值相等时还要看语气与比较方式，见 `_preferred_dpi`。"""
+    relation, value = fact["relation"], fact["value"]
+    if relation == "interval":
+        lower, upper = value["lower"], value["upper"]
+        return (
+            dpi < lower
+            or dpi > upper
+            or (dpi == lower and not value["lower_inclusive"])
+            or (dpi == upper and not value["upper_inclusive"])
+        )
+    if relation == "lte":
+        return dpi > value
+    if relation == "lt":
+        return dpi >= value
+    return relation == "gt" and dpi <= value
+
+
+def _preferred_dpi(facts: list[dict]) -> dict | None:
+    """期刊更希望的位图分辨率（「最低 300，更希望 600」的 600）→ 那条事实；没有就是 None。只作导出建议，不是判据。
+
+    只认：raster_dpi、dpi、无条件、`eq` / `gte`、语气 preferred / recommended、值是数；取最高的一条。
+    只有一条 `gte` 时它自己就折成 `min_raster_dpi`，这里不重复；别的无条件下限不低于它（600 必须、300 更希望）、
+    或它超出任一上限 / 区间（含开端点）时，都不建议。"""
+    mine = [
+        f
+        for f in facts
+        if f.get("subject") == "raster_dpi"
+        and f.get("unit") == "dpi"
+        and _unconditional(f)
+        and f["stage"] in _STAGE
+    ]
+    wanted = [
+        f
+        for f in mine
+        if f["strength"] in ("preferred", "recommended")
+        and f["relation"] in ("eq", "gte")
+        and _number(f["value"])
+    ]
+    if not wanted:
+        return None
+    # 同值时取 `eq`：`gte` 那条可能已经折成最低值，别让一条事实出现两次
+    best = max(wanted, key=lambda f: (f["value"], f["relation"] == "eq"))
+    top = best["value"]
+    floors = {f["value"] for f in mine if f["relation"] == "gte"}
+    if best["relation"] == "gte" and floors == {top}:
+        return None
+    if any(v > top or (v == top and best["relation"] == "eq") for v in floors):
+        return None
+    if any(_outside_bounds(f, top) for f in mine):
+        return None
+    return best
 
 
 def _listable(fact: dict) -> bool:
@@ -1010,6 +1071,15 @@ def fold(bundle: dict) -> dict:
     for path, fact, value in panel_label_rules(bundle.get("facts", [])):
         rules[path] = {**_rule(fact, V2_PANEL_LABEL_QUALIFIER, value), "fact_id": fact["id"]}
         sources[_source_id(fact)] = _source(bundle, fact)
+    best = _preferred_dpi(facts)
+    if best is not None:
+        rules[PREFERRED_DPI_PATH] = {
+            **_rule(best, "recommended", best["value"]),
+            "fact_id": best["id"],
+        }
+        sources[_source_id(best)] = _source(bundle, best)
+        # 已经作为建议列出来了，「需要你确认」里不再重复同一条
+        confirm = [row for row in confirm if row["id"] != best["id"]]
     return {
         "rules": rules,
         "sources": sources,

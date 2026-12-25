@@ -4,8 +4,9 @@ import math
 import random
 import statistics
 import struct
+from functools import partial
 
-from . import chartmodel, opju, originboxstorage
+from . import boxstats, chartmodel, opju, originboxstorage
 from .opju import OriginFormatError
 
 
@@ -67,12 +68,16 @@ def is_violin(config, *, rain=False):
             "07070209090303000303011202040200" if rain else "07070209090303000303011202020200"
         )
         and (not rain or config[65] == 0x30)
-        and config[64:68] in (bytes.fromhex("23204810"), bytes.fromhex("23304810"))
+        # A raincloud with hand-set bins carries one more bit (see manual_bins).
+        and (
+            config[64:68] in (bytes.fromhex("23204810"), bytes.fromhex("23304810"))
+            or (rain and config[64:68] == bytes.fromhex("23304910"))
+        )
         and config[352:356] == bytes.fromhex("04120300")
     )
 
 
-def check_layer(raw, headers, stop, *, horizontal=False, spans=None):
+def _layer_configs(raw, headers, stop, spans=None):
     modes = []
     for hdr, _, end in headers(77):
         if hdr[:3] != b"\0\0\x23" or hdr[70:77] != b"__BCO2\0":
@@ -89,6 +94,60 @@ def check_layer(raw, headers, stop, *, horizontal=False, spans=None):
         # Box + Data Overlap uses ordinary vertical boxes with raw points and
         # both whiskers. Side histograms and box-only layers have different modes.
         modes.append(cfg)
+    return modes
+
+
+def manual_bins(config):
+    """Whether Origin draws the saved bins. Otherwise it bins the data again.
+
+    Origin 2027 recomputes automatic bins when it opens a project, with a rule
+    that the file does not record. Setting the bin size, even to the saved value,
+    sets the low bit of byte 66 of the layer configuration and nothing else.
+    """
+    return len(config) > 66 and bool(config[66] & 1)
+
+
+def require_manual_bins(config):
+    if not manual_bins(config):
+        raise OriginFormatError(
+            "Automatic histogram bins are not supported", code="origin_automatic_bins"
+        )
+
+
+def bin_check(raw, headers, stop, *, bars=True):
+    """A check of a histogram's cached intervals against its saved bin settings.
+
+    Origin keeps the result cache when the bin size or range changes, so a graph
+    can show other bins than its cache holds. The layer's configuration has the
+    settings in use: bin size, then end and begin, at bytes 16, 32 and 40.
+    Bars also need saved bins: a fitted curve alone looks the same either way.
+    """
+
+    def check(histogram, values):
+        configs = [c for c in _layer_configs(raw, headers, stop) if c is not None]
+        if len(configs) != 1 or len(configs[0]) < 48 or len(histogram) != 40:
+            raise OriginFormatError("Unresolved histogram bin settings")
+        step, _, end, begin = struct.unpack_from("<4d", configs[0], 16)
+        if not all(map(math.isfinite, (step, end, begin))) or step <= 0 or end <= begin:
+            raise OriginFormatError("Unresolved histogram bin settings")
+        low, high, cached = struct.unpack_from("<3d", histogram)
+        close = partial(math.isclose, rel_tol=1e-12, abs_tol=step * 1e-9)
+        if not (close(low, begin) and close(high, end) and close(cached, step)):
+            raise OriginFormatError("Stored histogram bins differ from the graph settings")
+        if bars:
+            require_manual_bins(configs[0])
+        count = round((end - begin) / step)
+        # Origin 2027 draws no bar for an observation outside the saved range.
+        if any(
+            not 0 <= boxstats.bin_index(v, begin, step) < count for v in values if math.isfinite(v)
+        ):
+            raise OriginFormatError("Histogram data fall outside the graph's bin range")
+
+    return check
+
+
+def check_layer(raw, headers, stop, *, horizontal=False, spans=None):
+    modes = _layer_configs(raw, headers, stop, spans)
     if len(modes) != 1:
         raise OriginFormatError("Unsupported box layer drawing mode")
     config = modes[0]
@@ -185,8 +244,14 @@ def _results(raw, start, stop, version):
         raise OriginFormatError("Missing box plot storage")
     settings, at = _packet(raw, at, stop)
     prefix = opju.sparse(settings, 0, 246)
-    if prefix[148:156] != bytes.fromhex("51111111") + version.to_bytes(2, "little") + b"\x01\x00":
+    # 10.4 re-saves version 0x74 as 0x7C; the fields read here keep their places.
+    saved = (version, 0x7C) if version == 0x74 else (version,)
+    if prefix[148:156] not in [
+        bytes.fromhex("51111111") + v.to_bytes(2, "little") + b"\x01\x00" for v in saved
+    ]:
         raise OriginFormatError("Unknown box settings")
+    if prefix[152] != version:
+        opju.note_resaved_layout("box settings")
     block, following = _packet(raw, at, stop)
     return prefix, originboxstorage.Results.read(block, at, following - 1)
 

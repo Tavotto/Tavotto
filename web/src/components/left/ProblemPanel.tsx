@@ -404,7 +404,7 @@ export function ProblemPanel() {
         一份完整问题清单**里翻不到、点不到、跳不过去（PR #214 第七轮评审）。
       */}
       <NoticeReveal open={!!retained}>
-        <div className="shrink-0 px-2 pb-2">
+        <div className="shrink-0 px-3 pb-2">
           <Notice
             tone="warn"
             role="status"

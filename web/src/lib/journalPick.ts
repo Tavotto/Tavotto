@@ -364,7 +364,7 @@ const DPI_KIND_PATHS = ['min_raster_dpi_line_art', 'min_raster_dpi_photo', 'min_
 export const KEY_PATH_GROUPS: string[][] = [
   ['page_columns', 'widths_mm.single', 'widths_mm.double'],
   ['min_effective_font_size_pt', 'min_script_font_size_pt'],
-  ['min_raster_dpi'],
+  ['min_raster_dpi', 'info.preferred_raster_dpi'],
   ['line_widths_pt'],
 ]
 
