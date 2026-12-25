@@ -3402,6 +3402,9 @@
       "line": "Engrosar a {{value}} pt"
     },
     "result": {
+      "willConvert": "Irá en CMYK; el color varía algo",
+      "colorShift": "El color varía algo",
+      "stillRgb": "sigue en RGB",
       "needsConversion": "Convertir a CMYK",
       "pass": "cumple",
       "fixed": "corregido",
@@ -3429,6 +3432,7 @@
     "back": "Atrás",
     "close": "Cerrar",
     "files": {
+      "color": "Color",
       "vector": "Vectorial",
       "ppi": "{{ppi}} ppi",
       "naming": "Nombres",

@@ -983,3 +983,11 @@ def test_the_reply_carries_the_color_mode_the_client_judges_by():
 def test_the_reply_carries_the_file_size_lines_the_client_judges_by():
     row = _reply_row(subject="figure_file_size", relation="lte", value=10, unit="MB")
     assert row["file_size"] == {"pass_max": 10_000_000, "over_above": 10 * 1024 * 1024}
+
+
+def test_the_setup_page_category_is_the_one_the_reply_rows_carry(monkeypatch):
+    rows = [{"color_mode": "cmyk"}, {"color_mode": None}, {}]
+    monkeypatch.setattr(sc, "requirements", lambda journal_id, **kw: rows)
+    assert sc.color_category("x") == "cmyk"
+    monkeypatch.setattr(sc, "requirements", lambda journal_id, **kw: [{"color_mode": None}])
+    assert sc.color_category("x") is None

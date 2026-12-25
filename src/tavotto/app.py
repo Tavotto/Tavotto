@@ -102,6 +102,7 @@ from .engine import (
     capabilities as engine_capabilities,
     changeplan as engine_changeplan,
     cli as engine_cli,
+    cmykexport as engine_cmykexport,
     config as engine_config,
     contactinbox as engine_contactinbox,
     contactsend as engine_contactsend,
@@ -9855,11 +9856,12 @@ def api_export_start():
     return _start_export_job(request.get_json(force=True))
 
 
-def _start_export_job(spec: dict, out_dir: Path | None = None):
+def _start_export_job(spec: dict, out_dir: Path | None = None, *, cmyk: bool = False):
     """`/api/export/start` 的本体：开后台作业、回 `job_id`。投稿核对的导出（`out_dir` = 投稿文件夹）也走这里。"""
     job, err = _prepare_export_job(spec, out_dir)
     if job is None:
         return err
+    job.cmyk = cmyk
     artifact_sources = _export_artifact_sources(job.request)
     report = _style_check_report(spec)
     # 项目 id 在**请求上下文里**取好带走：后台线程没有 request context，
@@ -9880,9 +9882,11 @@ def _start_export_job(spec: dict, out_dir: Path | None = None):
         # 后台线程把自己钉在**起这次导出的那个项目**上：不钉的话
         # `_resolve_panel_source` 会落到默认项目，出来的是另一个图库的图
         with bound_project(ctx):
-            return _export_produce(
+            produced = _export_produce(
                 j, tmp_dir, **({"artifact_sources": artifact_sources} if artifact_sources else {})
             )
+            # 在检查与发布之前：检查器核的、用户拿到的都是转换后的那份字节
+            return engine_cmykexport.apply(j, produced) if j.cmyk else produced
 
     def inspect(j, produced):
         with bound_project(ctx):
@@ -17971,7 +17975,8 @@ def api_pro_quick_layout_plan():
 def api_pro_submission_check_export_start():
     """投稿核对的「保存到文件夹」（ADR 0216 §八.5，高级功能 `submission-pack`）：一块画布 = 一张 Figure。
 
-    请求：`{folder, request}`。`request` 是一份普通的 `ExportRequest`（`scope=canvas`），由**同一个导出服务**
+    请求：`{folder, request, cmyk?}`。`cmyk: true` = 这本刊只收 CMYK，PDF / TIFF 转成 CMYK 再落盘（ADR 0256）；
+    只有这个端点认它，转不了的那一份交付 RGB，回执 `outputs[].color_space` 照成品说。`request` 是一份普通的 `ExportRequest`（`scope=canvas`），由**同一个导出服务**
     （`_start_export_job`）出图、核验、原子落盘，只是目标目录换成用户选的投稿文件夹；进度照旧经
     `/api/export/state` / SSE 拿。回执与 `/api/export/start` 同形，另带 `folder`（实际写进的绝对路径）。
     没授权回 `{ok: false, code: "not_licensed"}`，什么都不写。
@@ -17982,18 +17987,45 @@ def api_pro_submission_check_export_start():
         return jsonify(
             {"error": "request 必须是 scope=canvas 的导出请求", "code": "invalid_request"}
         ), 400
+    cmyk = body.get("cmyk", False)
+    if type(cmyk) is not bool:
+        return jsonify({"error": "cmyk 只能是布尔值", "code": "invalid_request"}), 400
     if not engine_submissioncheck.licensed():
         return jsonify({"ok": False, "code": "not_licensed"})
     try:
         folder = engine_submissionreport.target_folder(body.get("folder"))
     except engine_submissionreport.ReportError as exc:
         return jsonify({"ok": False, "code": exc.code, "error": str(exc)})
-    resp = _start_export_job(spec, folder)
+    resp = _start_export_job(spec, folder, cmyk=cmyk)
     if isinstance(resp, tuple):
         return resp
     payload = resp.get_json()
     payload["folder"] = str(folder)
     return jsonify(payload)
+
+
+@app.post("/api/pro/submission-check/color-mode")
+def api_pro_submission_check_color_mode():
+    """起步页问一次这本刊的色彩模式归类（`journalfacts_fold.color_modes`）：`{journal_id}` → `{color_mode}`。
+
+    只读期刊库的公开事实，决定起步页要不要给「颜色」那一行；权益判断仍只在核对与保存的端点上。
+    """
+    body = request.get_json(force=True) or {}
+    journal_id = body.get("journal_id")
+    if not isinstance(journal_id, str) or not journal_id:
+        return jsonify({"error": "journal_id 不合规", "code": "invalid_request"}), 400
+    from .engine import journals as engine_journals
+
+    cached = engine_journalfacts_remote.cached_bundle(journal_id)
+    try:
+        mode = engine_submissioncheck.color_category(
+            journal_id,
+            catalog=engine_submissioncheck.effective_catalog(),
+            bundle=cached[1] if cached is not None else None,
+        )
+    except engine_journals.JournalCatalogError:
+        mode = None
+    return jsonify({"color_mode": mode})
 
 
 @app.post("/api/pro/submission-check/folder")

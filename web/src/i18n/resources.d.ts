@@ -5172,6 +5172,7 @@ export default interface Resources {
       "figuresTitle_other": "{{count}} 张图",
       "files": {
         "canvasName": "画布名",
+        "color": "颜色",
         "format": "格式",
         "naming": "命名",
         "pdf": "PDF（矢量）",
@@ -5228,6 +5229,7 @@ export default interface Resources {
       "result": {
         "acked": "看过了",
         "choose": "等你选",
+        "colorShift": "颜色会略有变化",
         "confirm": "对着原文看一眼",
         "figs": "图 {{figs}} {{state}}",
         "fixable": "可以照原文改",
@@ -5237,7 +5239,9 @@ export default interface Resources {
         "over": "超过上限",
         "partSep": "，",
         "pass": "符合",
-        "under": "小于下限"
+        "stillRgb": "仍为 RGB",
+        "under": "小于下限",
+        "willConvert": "保存时转为 CMYK，颜色会略有变化"
       },
       "running": "核对中",
       "save": {

@@ -3402,6 +3402,9 @@
       "line": "Engrossar para {{value}} pt"
     },
     "result": {
+      "willConvert": "Será CMYK; as cores mudam um pouco",
+      "colorShift": "As cores mudam um pouco",
+      "stillRgb": "ainda em RGB",
       "needsConversion": "Converter para CMYK",
       "pass": "atende",
       "fixed": "corrigido",
@@ -3429,6 +3432,7 @@
     "back": "Voltar",
     "close": "Fechar",
     "files": {
+      "color": "Cor",
       "vector": "Vetorial",
       "ppi": "{{ppi}} ppi",
       "naming": "Nomes",

@@ -14,6 +14,7 @@ const submissionCheckReport = vi.fn()
 const submissionCheckFolder = vi.fn()
 const exportState = vi.fn()
 const cancelExport = vi.fn()
+const submissionCheckColorMode = vi.fn()
 
 const desktop = { isDesktop: vi.fn(() => false), pickDirectory: vi.fn() }
 vi.mock('@/lib/desktop', async (importOriginal) => ({
@@ -29,6 +30,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   submissionCheckFolder: (...a: unknown[]) => submissionCheckFolder(...a),
   exportState: (...a: unknown[]) => exportState(...a),
   cancelExport: (...a: unknown[]) => cancelExport(...a),
+  submissionCheckColorMode: (...a: unknown[]) => submissionCheckColorMode(...a),
 }))
 
 import { useDocumentStore } from './documentStore'
@@ -38,6 +40,7 @@ import {
   currentReport,
   replaceAndSave,
   saveSubmission,
+  setSubmitColor,
   setSubmitFormat,
   setSubmitNaming,
   stopSaving,
@@ -121,6 +124,9 @@ beforeEach(() => {
   for (const f of [submissionCheckExportStart, submissionCheckReport, submissionCheckFolder, exportState, cancelExport]) f.mockReset()
   submissionCheckFolder.mockResolvedValue({ ok: true, folder: '/tmp/out', existing: [] })
   cancelExport.mockResolvedValue({ cancelling: true })
+  submissionCheckColorMode.mockReset()
+  submissionCheckColorMode.mockResolvedValue(null)
+  useSubmitSaveStore.setState({ color: 'cmyk', cmykOnly: false })
   submissionCheckReport.mockResolvedValue({ ok: true, name: '投稿核对报告.pdf', folder: '/tmp/out', pages: 1 })
   useSubmitStore.setState({ open: false, seq: 0, phase: 'setup', journal: null, busy: false, pendingId: null, canvases: [], requirements: [], done: {}, failure: null })
 })
@@ -523,5 +529,86 @@ describe('单个文件大小（ADR 0218 第 4 期 file_size_max）', () => {
     expect(row().state).toBe('pass')
     stopSaving()
     expect(row().state).toBe('confirm')
+  })
+})
+
+describe('保存时转 CMYK（ADR 0256）', () => {
+  const colorReq = () =>
+    req({
+      id: 'v2:c', check: null, relation: 'in', value: ['CMYK'], unit: null, color_mode: 'cmyk',
+      source_state: 'confirm', state: 'confirm', conditions: {},
+    })
+  const row = () => useSubmitStore.getState().requirements[0]
+  // 后端回执的真实形状：`color_space` 在每个 output 上
+  const colored = (name: string, color_space?: 'cmyk' | 'rgb') =>
+    job('done', name, {
+      outputs: [{ format: 'pdf', name, status: 'done', manifest: MANIFEST, error: null, bytes: 9, ...(color_space ? { color_space } : {}) }],
+    } as unknown as Partial<ExportJob>)
+  const reportResult = () => submissionCheckReport.mock.calls.at(-1)![0].report.items[0].result
+
+  async function seed(second: 'cmyk' | 'rgb' | undefined) {
+    await seedResult()
+    useSubmitStore.setState({ requirements: [colorReq()] })
+    submissionCheckExportStart.mockImplementation(async (_f: string, r: { filename: string }) =>
+      colored(`${r.filename}.pdf`, r.filename === 'Figure 2' ? second : 'cmyk'),
+    )
+    exportState.mockImplementation(async (id: string) =>
+      id.includes('Figure 2') ? colored('Figure 2.pdf', second) : colored('Figure 1.pdf', 'cmyk'),
+    )
+  }
+  const sentCmyk = () => submissionCheckExportStart.mock.calls.map((c) => c[2])
+
+  it('默认发 cmyk；全部成品是 CMYK 才写符合，并带颜色会变', async () => {
+    await seed('cmyk')
+    expect([row().will_convert, row().state]).toEqual([true, 'confirm'])
+    await saveSubmission('/out')
+    expect(sentCmyk()).toEqual([true, true])
+    expect([row().state, reportResult()]).toEqual(['pass', '符合 · 颜色会略有变化'])
+  })
+  it('有一张回执是 rgb：按图点名', async () => {
+    await seed('rgb')
+    await saveSubmission('/out')
+    expect([row().state, reportResult()]).toEqual(['confirm', '图 2 仍为 RGB'])
+  })
+  it('回执没带 color_space：不说符合', async () => {
+    await seed(undefined)
+    await saveSubmission('/out')
+    expect([row().state, row().saved_color]).toEqual(['confirm', undefined])
+  })
+  it('改回 RGB：请求不带转换，仍写要另行转换', async () => {
+    await seed(undefined)
+    await act(async () => setSubmitColor('rgb'))
+    await act(async () => setSubmitFormat('tiff'))
+    await act(async () => useSubmitStore.setState({ requirements: [colorReq()] }))
+    await saveSubmission('/out')
+    expect(sentCmyk()).toEqual([false, false])
+    expect([row().needs_conversion, row().will_convert]).toEqual([true, undefined])
+  })
+  it('存 PNG 不转', async () => {
+    await seed(undefined)
+    await act(async () => setSubmitFormat('png'))
+    await saveSubmission('/out')
+    expect(sentCmyk()).toEqual([false, false])
+  })
+  it('重新保存 / 停止：上一次的结论撤掉', async () => {
+    await seed('cmyk')
+    await saveSubmission('/out')
+    stopSaving()
+    expect([row().state, row().saved_color, row().will_convert]).toEqual(['confirm', undefined, true])
+  })
+  it('起步页的「颜色」行：按选中期刊问后端，迟到的旧回答不算数', async () => {
+    await seedResult()
+    let late: (v: string) => void = () => {}
+    submissionCheckColorMode
+      .mockImplementationOnce(() => new Promise((done) => (late = done)))
+      .mockResolvedValue('rgb')
+    const pick = (id: string) => useSubmitStore.setState({ journal: { id, label: id, binding: { id: 'journal-base-v1' } } })
+    await act(async () => pick('first'))
+    await act(async () => pick('second'))
+    await act(async () => late('cmyk'))
+    expect(useSubmitSaveStore.getState().cmykOnly).toBe(false)
+    submissionCheckColorMode.mockResolvedValue('cmyk')
+    await act(async () => pick('third'))
+    expect(useSubmitSaveStore.getState().cmykOnly).toBe(true)
   })
 })

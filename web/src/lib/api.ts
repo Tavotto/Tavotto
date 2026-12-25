@@ -2941,6 +2941,8 @@ export interface ExportOutput {
    * 界面按「未核验」画，不按通过画；`verified` 之外的任何值都不许画成绿。
    */
   manifest?: ArtifactManifestSummary | null
+  /** 打开成品量出来的色彩模式；只有要求转 CMYK 的作业带（ADR 0256） */
+  color_space?: 'cmyk' | 'rgb'
   /** 修改后的 .py（`format: 'script'`）写进去了什么；别的产物没有这个键（ADR 0171） */
   script_report?: ExportScriptReport
 }
@@ -5731,6 +5733,10 @@ export interface SubmissionCheckRequirement {
   origin: Record<string, unknown>
   /** 文件格式的名单（不带条件的）里本应用导得出的几种；其余要求是空数组 */
   formats?: string[]
+  /** 保存时转为 CMYK（前端按这次的保存选择写，ADR 0256） */
+  will_convert?: boolean
+  /** 保存后按成品量出来的结论：全部是 CMYK / 有图仍为 RGB（前端写） */
+  saved_color?: 'cmyk' | 'rgb'
   /** 色彩模式要求的归类（后端 `color_modes`）；判不了、不是色彩模式 = null */
   color_mode?: 'rgb' | 'cmyk' | 'print_cmyk' | null
   /** 单个图文件大小上限的两条字节线（后端 `file_size_cap`）；别的行 = null */
@@ -5738,7 +5744,7 @@ export interface SubmissionCheckRequirement {
   /** 前端按这次保存下的结论：期刊要 CMYK，导出的是 RGB */
   needs_conversion?: boolean
   state: SubmissionCheckState
-  per_canvas: { canvas: string; state: SubmissionCheckState; target?: SubmissionCheckTarget; /** 量到的值超过了这条上限（最大高度） */ over?: boolean; /** 量到的值小于这条下限（最小宽度） */ under?: boolean }[]
+  per_canvas: { canvas: string; state: SubmissionCheckState; target?: SubmissionCheckTarget; /** 量到的值超过了这条上限（最大高度） */ over?: boolean; /** 量到的值小于这条下限（最小宽度） */ under?: boolean; /** 成品量出来仍是 RGB（色彩模式） */ rgb?: boolean }[]
 }
 
 export type SubmissionCheckFailure =
@@ -5848,14 +5854,33 @@ export async function submissionCheckPlan(body: SubmissionCheckRequest): Promise
 /** 投稿核对「保存到文件夹」（ADR 0216 §八.5）：同一个导出服务，目标目录换成投稿文件夹。没授权 / 文件夹不对回 `{ok: false, code}` */
 export type SubmissionExportStart = (ExportJob & { folder: string }) | { ok: false; code: string }
 
-export async function submissionCheckExportStart(folder: string, req: ExportRequest): Promise<SubmissionExportStart> {
+export async function submissionCheckExportStart(
+  folder: string,
+  req: ExportRequest,
+  /** 成品转成 CMYK 再落盘（ADR 0256）；不传 = 请求与从前相同 */
+  cmyk = false,
+): Promise<SubmissionExportStart> {
   const pj = currentProjectId()
   await requireExportArtifactAck(req, pj)
   return jsonFetch<SubmissionExportStart>(
     '/api/pro/submission-check/export/start',
-    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folder, request: req }) },
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ folder, request: req, ...(cmyk ? { cmyk: true } : {}) }),
+    },
     pj,
   )
+}
+
+/** 起步页问一次这本刊的色彩模式归类（与结果页那一行同一处算出来） */
+export async function submissionCheckColorMode(journalId: string): Promise<SubmissionCheckRequirement['color_mode']> {
+  const res = await jsonFetch<{ color_mode: SubmissionCheckRequirement['color_mode'] }>(
+    '/api/pro/submission-check/color-mode',
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ journal_id: journalId }) },
+    currentProjectId(),
+  )
+  return res.color_mode ?? null
 }
 
 /** 保存前问一次投稿文件夹：这几个文件名里哪些已经在了（撞名一次问全，不写到一半才停） */

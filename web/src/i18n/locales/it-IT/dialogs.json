@@ -3402,6 +3402,9 @@
       "line": "Aumenta a {{value}} pt"
     },
     "result": {
+      "willConvert": "Salvato in CMYK; colori un po’ diversi",
+      "colorShift": "Colori un po’ diversi",
+      "stillRgb": "ancora in RGB",
       "needsConversion": "Da convertire in CMYK",
       "pass": "conforme",
       "fixed": "corretto",
@@ -3429,6 +3432,7 @@
     "back": "Indietro",
     "close": "Chiudi",
     "files": {
+      "color": "Colore",
       "vector": "Vettoriale",
       "ppi": "{{ppi}} ppi",
       "naming": "Nomi",

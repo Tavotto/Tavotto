@@ -3359,6 +3359,9 @@
       "line": "Auf {{value}} pt verstärken"
     },
     "result": {
+      "willConvert": "Wird CMYK; Farben leicht anders",
+      "colorShift": "Farben leicht anders",
+      "stillRgb": "noch RGB",
       "needsConversion": "In CMYK umwandeln",
       "pass": "erfüllt",
       "fixed": "behoben",
@@ -3386,6 +3389,7 @@
     "back": "Zurück",
     "close": "Schließen",
     "files": {
+      "color": "Farbe",
       "vector": "Vektor",
       "ppi": "{{ppi}} ppi",
       "naming": "Namen",

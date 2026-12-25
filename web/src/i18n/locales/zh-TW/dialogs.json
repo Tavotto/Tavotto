@@ -3316,6 +3316,9 @@
       "line": "加粗至 {{value}} pt"
     },
     "result": {
+      "willConvert": "儲存時轉為 CMYK，顏色會略有變化",
+      "colorShift": "顏色會略有變化",
+      "stillRgb": "仍為 RGB",
       "needsConversion": "需另行轉為 CMYK",
       "pass": "符合",
       "fixed": "已修正",
@@ -3343,6 +3346,7 @@
     "back": "返回",
     "close": "關閉",
     "files": {
+      "color": "顏色",
       "vector": "向量",
       "ppi": "{{ppi}} ppi",
       "naming": "名稱",

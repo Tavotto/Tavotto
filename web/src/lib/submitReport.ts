@@ -73,6 +73,8 @@ export interface SubmitSavedFile {
   mm: [number, number] | null
   /** 写出文件的真实字节数；导出回执没给 = 缺省 */
   bytes?: number
+  /** 成品量出来的色彩模式；回执没给 = 缺省 */
+  colorSpace?: 'cmyk' | 'rgb'
   errorCode?: string
 }
 
@@ -93,6 +95,7 @@ export function savedFileOf(canvasId: string, output: ExportOutput | undefined, 
     manifest: output.manifest ?? null,
     mm,
     ...(typeof output.bytes === 'number' ? { bytes: output.bytes } : {}),
+    ...(output.color_space ? { colorSpace: output.color_space } : {}),
   }
 }
 
@@ -148,6 +151,9 @@ export interface SubmitReportInput {
 function itemResult(r: SubmissionCheckRequirement, input: SubmitReportInput, figNo: ReadonlyMap<string, number>): string {
   // 保存后按文件字节量出来的结论，盖过保存前点的「看过了」
   if (r.file_size && (r.state === 'pass' || isOutOfLimit(r))) return rowResult(r, undefined, figNo)
+  // 同理：色彩模式按成品量出来的结论；转过的仍带一句颜色会变
+  if (r.saved_color === 'rgb') return rowResult(r, undefined, figNo)
+  if (r.saved_color === 'cmyk') return [rowResult(r, undefined, figNo), st('result.colorShift')].join(' · ')
   const done = input.done[r.id]
   if (done === 'acked') return st('report.acked')
   if (done === 'fixed' || r.state === 'fixed' || r.state === 'pass') return rowResult(r, done, figNo)

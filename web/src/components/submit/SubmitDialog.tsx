@@ -57,6 +57,7 @@ import {
   currentReport,
   replaceAndSave,
   saveSubmission,
+  setSubmitColor,
   setSubmitFormat,
   setSubmitNaming,
   showSubmitReport,
@@ -174,6 +175,8 @@ function FilesRow() {
   const naming = useSubmitSaveStore((s) => s.naming)
   const format = useSubmitSaveStore((s) => s.format)
   const ppi = useSubmitSaveStore((s) => s.ppi)
+  const color = useSubmitSaveStore((s) => s.color)
+  const cmykOnly = useSubmitSaveStore((s) => s.cmykOnly)
   const [open, setOpen] = useState(false)
   const bases = submitFileBases(canvases.map((c) => c.name), naming, [st('report.fileName')])
   if (!bases.length) return null
@@ -219,6 +222,21 @@ function FilesRow() {
               ]}
             />
           </div>
+          {cmykOnly && format !== 'png' && (
+            <div className="flex items-center gap-3" data-submit-color="">
+              <span className="w-14 shrink-0 text-xs text-ink-3">{st('files.color')}</span>
+              <Segmented<'cmyk' | 'rgb'>
+                value={color}
+                onChange={setSubmitColor}
+                ariaLabel={st('files.color')}
+                className="w-auto"
+                items={[
+                  { value: 'cmyk', label: 'CMYK' },
+                  { value: 'rgb', label: 'RGB' },
+                ]}
+              />
+            </div>
+          )}
         </div>
       </SummaryRow>
     </div>
@@ -342,9 +360,13 @@ function ReqRow({
   // 栏宽的按钮在左列那张图下面（只改那一张），这里不再给
   const target = !done && !isJudged(r) && r.check !== 'width_final' ? fixTarget(r) : null
   // 超过上限 / 小于下限、要另行转换色彩模式，都跟在这一行后面，不另起一行
-  const over = !done && isOutOfLimit(r) ? rowResult(r, undefined, figNo) : null
+  // 没转成 CMYK 是成品里量出来的：点过「看过了」也照写
+  const over = (!done || r.saved_color) && isOutOfLimit(r) ? rowResult(r, undefined, figNo) : null
   const convert = !done && r.needs_conversion ? st('result.needsConversion') : null
-  const note = over ?? convert
+  // 颜色会变是要让人知道的事：点过「看过了」也照写
+  const cmyk =
+    r.saved_color === 'cmyk' ? st('result.colorShift') : r.will_convert && !r.saved_color ? st('result.willConvert') : null
+  const note = over ?? convert ?? cmyk
   const strength = [rowStrength(r), note].filter(Boolean).join(' · ')
   return (
     <li className="flex items-start gap-3 py-2.5" data-submit-req={r.id}>
@@ -590,7 +612,8 @@ function Saved() {
   const reqs = useSubmitStore((s) => s.requirements)
   const figures = useSubmitStore((s) => s.canvases)
   const figNo = new Map(figures.map((c, i) => [c.id, i + 1]))
-  const oversize = reqs.filter((r) => r.file_size && isOutOfLimit(r))
+  // 存好了还要说的：超过大小上限的、没转成 CMYK 的
+  const oversize = reqs.filter((r) => (r.file_size || r.saved_color) && isOutOfLimit(r))
   const written = files.filter((f) => f.status === 'done')
   const failed = files.filter((f) => f.status !== 'done')
   return (
@@ -687,7 +710,7 @@ export function SubmitDialog() {
     .map((c, i) => ({ c, n: i + 1 }))
     .filter(({ c }) => !c.skipped && columnChoices(reqs, c.id).some((ch) => ch.judged))
   const skippedFigs = canvases.map((c, i) => ({ c, n: i + 1 })).filter(({ c }) => c.skipped)
-  const nothingJudged = phase === 'result' && !reqs.some((r) => isJudged(r) || isOutOfLimit(r) || r.needs_conversion)
+  const nothingJudged = phase === 'result' && !reqs.some((r) => isJudged(r) || isOutOfLimit(r) || r.needs_conversion || r.will_convert)
   const join = (xs: { n: number }[]) => xs.map((x) => x.n).join(st('figSep'))
   const savable = phase === 'result' && !busy && pendingFigs.length === 0 && canvases.some((c) => !c.skipped)
 

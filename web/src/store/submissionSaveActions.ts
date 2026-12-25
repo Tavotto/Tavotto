@@ -16,6 +16,7 @@ import { t as translate } from '@/i18n'
 import {
   cancelExport,
   exportState,
+  submissionCheckColorMode,
   submissionCheckExportStart,
   submissionCheckFolder,
   submissionCheckReport,
@@ -24,7 +25,7 @@ import {
 } from '@/lib/api'
 import { isDesktop, pickDirectory } from '@/lib/desktop'
 import { outputName } from '@/lib/exportName'
-import { embedsStaticPdf, judgeColorRows } from '@/lib/journalColors'
+import { embedsStaticPdf, judgeColorRows, judgeSavedColorRows, savesAsCmyk } from '@/lib/journalColors'
 import { judgeFileSizeRows } from '@/lib/journalFileSize'
 import { judgeFormatRows } from '@/lib/journalFormats'
 import { exportImageKinds } from '@/lib/exportImageKinds'
@@ -62,6 +63,10 @@ interface SaveState {
   naming: SubmitNaming
   format: SubmitFormat
   ppi: number
+  /** 只收 CMYK 的刊：保存成 CMYK（默认）还是照旧 RGB（ADR 0256） */
+  color: 'cmyk' | 'rgb'
+  /** 这本刊只收 CMYK：起步页才给「颜色」那一行 */
+  cmykOnly: boolean
   view: SubmitSaveView
   step: SubmitSaveStep
   /** 正在导出第几张（1 起），清单上的「图 2 / 4」 */
@@ -80,6 +85,8 @@ const INITIAL: Omit<SaveState, 'seq'> = {
   naming: 'figure',
   format: 'pdf',
   ppi: 600,
+  color: 'cmyk',
+  cmykOnly: false,
   view: null,
   step: 'export',
   current: 0,
@@ -131,16 +138,27 @@ useSubmitStore.subscribe((s, prev) => {
     useSubmitSaveStore.setState((x) => ({ view: null, conflict: null, failure: null, seq: x.seq + 1 }))
   }
   // 文件格式、色彩模式那几条由「这次保存出什么文件」判（上面已经把格式初值定好；格式只在起步页能改）
+  if (s.journal !== prev.journal && s.journal) void askColorMode(s.journal.id)
   if (s.requirements !== prev.requirements && s.requirements.length) {
-    const { format } = useSubmitSaveStore.getState()
+    const { format, color } = useSubmitSaveStore.getState()
     const staticPdf = s.canvases.some((c) => {
       const doc = c.skipped ? null : liveDoc(c.id)
       return !!doc && embedsStaticPdf(doc)
     })
-    const judged = judgeColorRows(judgeFormatRows(s.requirements, format), format, staticPdf)
+    const judged = judgeColorRows(judgeFormatRows(s.requirements, format), format, staticPdf, color)
     if (judged !== s.requirements) useSubmitStore.setState({ requirements: judged })
   }
 })
+
+/** 起步页问这本刊要不要给「颜色」那一行；问不到就不给（保存时照核对结果里的归类办） */
+async function askColorMode(journalId: string): Promise<void> {
+  const mode = await submissionCheckColorMode(journalId).catch(() => null)
+  if (useSubmitStore.getState().journal?.id === journalId) useSubmitSaveStore.setState({ cmykOnly: mode === 'cmyk' })
+}
+
+export function setSubmitColor(color: 'cmyk' | 'rgb'): void {
+  useSubmitSaveStore.setState({ color })
+}
 
 export function setSubmitNaming(naming: SubmitNaming): void {
   useSubmitSaveStore.setState({ naming })
@@ -173,6 +191,13 @@ function liveDoc(id: string): FigureDocument | null {
 function judgeSavedSizes(files: readonly SubmitSavedFile[] | null): void {
   const { requirements } = useSubmitStore.getState()
   const judged = judgeFileSizeRows(requirements, files)
+  if (judged !== requirements) useSubmitStore.setState({ requirements: judged })
+}
+
+/** 按这次成品的色彩模式给「只收 CMYK」那一行下结论；null = 撤掉上一次的结论 */
+function judgeSavedColors(files: readonly SubmitSavedFile[] | null): void {
+  const { requirements } = useSubmitStore.getState()
+  const judged = judgeSavedColorRows(requirements, files)
   if (judged !== requirements) useSubmitStore.setState({ requirements: judged })
 }
 
@@ -291,6 +316,8 @@ export async function saveSubmission(folder: string, overwrite: 'ask' | 'replace
   const v = useSubmitSaveStore.getState()
   const todo = s.canvases.filter((c) => !c.skipped)
   judgeSavedSizes(null)
+  judgeSavedColors(null)
+  const cmyk = savesAsCmyk(s.requirements, v.format, v.color)
   useSubmitSaveStore.setState({
     seq,
     view: 'saving',
@@ -344,7 +371,7 @@ export async function saveSubmission(folder: string, overwrite: 'ask' | 'replace
     })
     let job: ExportJob | null = null
     try {
-      const started = await submissionCheckExportStart(folder, built.request)
+      const started = await submissionCheckExportStart(folder, built.request, cmyk)
       if (!live()) {
         // 停止时作业已经起了：把它取消掉，不让它在背后写完
         if ('job_id' in started) void cancelExport(started.job_id).catch(() => undefined)
@@ -380,6 +407,7 @@ export async function saveSubmission(folder: string, overwrite: 'ask' | 'replace
   const saved = new Map(files.map((f) => [f.canvasId, f]))
   // 已保存页与核对报告读同一份判过的行
   judgeSavedSizes(files)
+  judgeSavedColors(files)
   useSubmitSaveStore.setState({ step: 'report' })
   const report = currentReport(saved)
   let reportName: string | null = null
@@ -409,6 +437,7 @@ export function replaceAndSave(): Promise<void> {
 /** 「停止」/ 撞名时「换个文件夹」：取消正在跑的作业，回到结果页 */
 export function stopSaving(): void {
   judgeSavedSizes(null)
+  judgeSavedColors(null)
   useSubmitSaveStore.setState((x) => ({ seq: x.seq + 1, view: null, conflict: null }))
 }
 

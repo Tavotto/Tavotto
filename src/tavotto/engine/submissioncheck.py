@@ -473,6 +473,15 @@ def requirements(
     return rows
 
 
+def color_category(
+    journal_id: str, *, catalog: dict | None = None, bundle: dict | None = None
+) -> str | None:
+    """这本刊的色彩模式归类（`rgb` / `cmyk` / `print_cmyk`，判不了 = None）：与 `run()` 回包里那一行同一处算出来。"""
+    rows = requirements(journal_id, catalog=catalog, bundle=bundle)
+    marks = {r["color_mode"] for r in rows if r.get("color_mode")}
+    return marks.pop() if len(marks) == 1 else None
+
+
 def stable_id(origin: dict, conditions: dict) -> str:
     """跨次调用不变的行 id（ADR 0216 §九；`accept` 用它，`ref` 每次现编）：v2 `v2:<fact_id>`，
     v1 `v1:<规则路径>`，栏宽再加 `#<column>`。"""

@@ -129,8 +129,9 @@ export function fixLabel(target: SubmissionCheckTarget): string {
   return st('fix.family', { family: target.family })
 }
 
-/** 量出来超过上限（最大高度、单个文件大小）或小于下限（最小宽度）：留在「需要你确认」里，行尾写明 */
-export const isOutOfLimit = (r: SubmissionCheckRequirement): boolean => r.per_canvas.some((pc) => pc.over || pc.under)
+/** 量出来超过上限（最大高度、单个文件大小）、小于下限（最小宽度）或成品仍为 RGB：留在「需要你确认」里，行尾写明 */
+export const isOutOfLimit = (r: SubmissionCheckRequirement): boolean =>
+  r.per_canvas.some((pc) => pc.over || pc.under || pc.rgb)
 
 const RESULT_ORDER = ['fixed', 'pass', 'choose', 'fixable', 'confirm'] as const
 
@@ -146,9 +147,9 @@ export function rowResult(
   if (done === 'acked') return st('result.acked')
   const per = r.per_canvas.filter((pc) => pc.state !== 'not_applicable')
   const kinds = new Set(per.map((pc) => pc.state))
-  const out = per.filter((pc) => pc.over || pc.under)
+  const out = per.filter((pc) => pc.over || pc.under || pc.rgb)
   if (out.length) {
-    const word = st(out[0].under ? 'result.under' : 'result.over')
+    const word = st(out[0].rgb ? 'result.stillRgb' : out[0].under ? 'result.under' : 'result.over')
     const figs = out.map((pc) => figNo?.get(pc.canvas)).filter((n): n is number => n !== undefined)
     return figNo && figNo.size > 1 && figs.length
       ? st('result.figs', { figs: figs.sort((a, b) => a - b).join(st('figSep')), state: word })

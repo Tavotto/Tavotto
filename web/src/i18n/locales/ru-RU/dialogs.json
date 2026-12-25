@@ -3445,6 +3445,9 @@
       "line": "Утолщить до {{value}} pt"
     },
     "result": {
+      "willConvert": "Будет CMYK; цвета чуть изменятся",
+      "colorShift": "Цвета чуть изменятся",
+      "stillRgb": "всё ещё RGB",
       "needsConversion": "Преобразуйте в CMYK",
       "pass": "соответствует",
       "fixed": "исправлено",
@@ -3472,6 +3475,7 @@
     "back": "Назад",
     "close": "Закрыть",
     "files": {
+      "color": "Цвет",
       "vector": "Векторный",
       "ppi": "{{ppi}} ppi",
       "naming": "Имена",
