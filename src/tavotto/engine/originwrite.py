@@ -1018,6 +1018,22 @@ def viewport_bounds(page_size, value):
     return bounds
 
 
+def _stored_points(field, value):
+    """``value`` as a fine point field reads it back, through the writer's own encoding.
+
+    Whole-point sizes are left alone: half a point is a visible change to confirm.
+    """
+    _, offset, encoding = field
+    encoding = encoding.removeprefix("shared_")
+    scale = 1
+    if encoding == "scaled_points":
+        _, scale, encoding = offset
+    if encoding not in ("points", "tenth_points"):
+        return value
+    stored = int.from_bytes(_encode(encoding, value / scale, None), "little")
+    return stored / _POINT_UNITS[encoding] * scale
+
+
 def snapped_to_native(fields, gid_roles, replayed, overrides):
     """``overrides`` moved onto the project's integer grids, or None if nothing moves.
 
@@ -1044,10 +1060,8 @@ def snapped_to_native(fields, gid_roles, replayed, overrides):
 
             if all(abs(a - b) <= 1 for a, b in zip(edges(value), edges(replayed[gid]))):
                 value = replayed[gid]
-        elif field and field[2].endswith("scaled_points") and type(value) in (int, float):
-            # 线宽按页面倍率换算后以 1/500 pt 整数存
-            scale = field[1][1]
-            value = round(value / scale * _POINT_UNITS["points"]) / _POINT_UNITS["points"] * scale
+        elif field and type(value) in (int, float):
+            value = _stored_points(field, value)
         moved = moved or value != patch["value"]
         out.append({**patch, "value": value})
     return out if moved else None

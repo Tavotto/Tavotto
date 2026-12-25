@@ -2538,3 +2538,61 @@ def test_origin_copy_moves_one_plot_area_and_leaves_the_others(project):
     for name, area in before.items():
         if name != gid:
             assert after[name] == pytest.approx(area, abs=2e-4)
+
+
+def test_origin_rounding_stops_at_one_page_unit_and_one_point_step():
+    fields = {
+        ("axes_0", "position"): (None, (1000, 1000), "viewport"),
+        ("axes_0.lines_0", "linewidth"): (None, 21, "points"),
+        ("axes_0.lines_0", "color"): (None, 0, "color"),
+    }
+    replayed = {"axes_0": [0.2, 0.2, 0.5, 0.5]}
+    near = dict(gid="axes_0", prop="position", value=[0.2004, 0.2, 0.5, 0.5])
+    far = dict(near, value=[0.2016, 0.2, 0.5, 0.5])
+    width = dict(gid="axes_0.lines_0", prop="linewidth", value=1.2345)
+    ink = dict(gid="axes_0.lines_0", prop="color", value="#123456")
+    assert originwrite.snapped_to_native(fields, {}, replayed, [far, ink]) is None
+    out = originwrite.snapped_to_native(fields, {}, replayed, [near, width, ink])
+    assert [p["value"] for p in out] == [replayed["axes_0"], pytest.approx(1.234), "#123456"]
+
+
+def test_origin_copy_snapping_a_line_width_does_not_excuse_another_wrong_value(
+    project, monkeypatch
+):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/waterfallcolorfill.opju").read_bytes()
+    file, page = import_origin_page(client, "fall.opju", raw)
+    edits = [
+        *page["overrides"],
+        *(dict(gid=f"axes_0.collections_{n}", prop="linewidth", value=2.0) for n in (1, 3, 5)),
+        dict(gid="axes_0", prop="spine_color", value="#336699"),
+    ]
+    hot = _render(client, page["chart"], edits, file=file)
+    encode = originwrite._encode
+
+    def wrong_color(encoding, value, original):
+        if encoding == "color":
+            value = "#993366"
+        return encode(encoding, value, original)
+
+    monkeypatch.setattr(originwrite, "_encode", wrong_color)
+    response = post_origin_copy(client, file, page, chart=page["chart"], patches=edits, render=hot)
+    assert response.status_code == 409, response.get_json()
+
+
+@pytest.mark.parametrize(
+    ("gid", "prop", "value"),
+    [
+        ("axes_0.lines_0", "markersize", 13.713),
+        ("axes_0.xticks", "length", 10.973),
+        ("axes_0.errorbar_2", "capsize", 10.973),
+    ],
+)
+def test_origin_copy_writes_sizes_that_round_to_the_stored_unit(project, gid, prop, value):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/ColumnLine.opju").read_bytes()
+    file, page = import_origin_page(client, "sizes.opju", raw)
+    edits = [*page["overrides"], dict(gid=gid, prop=prop, value=value)]
+    hot = _render(client, page["chart"], edits, file=file)
+    response = post_origin_copy(client, file, page, chart=page["chart"], patches=edits, render=hot)
+    assert response.status_code == 201, response.get_json()
