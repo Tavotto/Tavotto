@@ -194,6 +194,12 @@ with patch.object(fm.FontManager, "_find_fonts_by_props", counted_find):
         manifest._resolved_font_paths(["sans-serif"], None, prop)
         out["invalidated_on_addfont"] = calls[0] > c_before_add
 
+        # 解析方法在作用域中途被替换，必须立刻失效，不能继续交出旧方法解析的结果
+        manifest._resolved_font_paths(["sans-serif"], None, prop)
+        with patch.object(fm.FontManager, "_find_fonts_by_props", lambda *_a, **_k: [sans_path]):
+            p_swapped = manifest._resolved_font_paths(["sans-serif"], None, prop)
+        out["invalidated_on_resolver_swap"] = p_swapped[0][0] == sans_path != p_serif[0][0]
+
         # 其他线程看不到当前线程的 ContextVar 缓存
         with ThreadPoolExecutor(max_workers=1) as pool:
             other_cache = pool.submit(manifest._MEASURE_FONT_CACHE.get).result(timeout=5)
@@ -223,6 +229,7 @@ print(json.dumps(out))
     assert res["invalidated_on_weight"] is True
     assert res["invalidated_on_rcparams"] is True
     assert res["invalidated_on_addfont"] is True
+    assert res["invalidated_on_resolver_swap"] is True
     assert res["thread_isolated"] is True
     assert res["file_replaced_fresh_sha"] is True
 
