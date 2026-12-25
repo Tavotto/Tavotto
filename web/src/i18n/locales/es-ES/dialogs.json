@@ -3402,7 +3402,7 @@
       "line": "Engrosar a {{value}} pt"
     },
     "result": {
-      "needsConversion": "Se exporta en RGB; conviértalo aparte",
+      "needsConversion": "Exporta en RGB, convertir",
       "pass": "cumple",
       "fixed": "corregido",
       "acked": "Revisado",

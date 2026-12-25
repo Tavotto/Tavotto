@@ -3386,7 +3386,7 @@
       "line": "Thicken to {{value}} pt"
     },
     "result": {
-      "needsConversion": "Exports as RGB; convert separately",
+      "needsConversion": "Exports as RGB, convert it",
       "pass": "meets it",
       "fixed": "fixed",
       "acked": "Reviewed",

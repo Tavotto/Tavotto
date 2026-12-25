@@ -3316,7 +3316,7 @@
       "line": "{{value}} pt로 두껍게"
     },
     "result": {
-      "needsConversion": "RGB로 내보내므로 별도 변환이 필요합니다",
+      "needsConversion": "RGB로 내보냄, 변환 필요",
       "pass": "충족",
       "fixed": "수정됨",
       "acked": "확인함",

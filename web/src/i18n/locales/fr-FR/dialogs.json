@@ -3402,7 +3402,7 @@
       "line": "Épaissir à {{value}} pt"
     },
     "result": {
-      "needsConversion": "Export en RVB ; conversion à faire à part",
+      "needsConversion": "Export RVB, à convertir",
       "pass": "conforme",
       "fixed": "corrigé",
       "acked": "Vu",
