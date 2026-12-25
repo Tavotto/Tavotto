@@ -6492,14 +6492,53 @@ def _read_layer(
         if layout is not None:
             layout["archived_annotations"] = True
         legend_name = None
+    # The automatic key of a 10.4 image plot: a strip of its colour map and the
+    # matrix object's name (or a typed caption), on one line.
+    image_key = None
+    image_key_under = False
+    # ``default_titles`` is set by the matrix reader for a 10.4 image only.
     if (
         legend_name is not None
-        and all(sr["kind"] == "image" for sr in series)
-        and opju.sparse(raw, text_locations[legend_name][1][0], 41)[40] & 16
+        and matrix_image
+        and default_titles
+        and [s["kind"] for s in series] == ["image"]
+        and (caption_match := re.fullmatch(r"\\l\(1\) ([^\\\r\n]+)", texts[legend_name][0]))
+        and (caption_match[1] == "%(1)" or "%(" not in caption_match[1])
     ):
-        # A new 10.4 heatmap keeps a hidden key for its image. It draws nothing,
-        # and no legend row can follow an image, so there is nothing to bind.
-        legend_name = None
+        image_key = caption_match
+    if legend_name is not None and all(sr["kind"] == "image" for sr in series):
+        hidden = opju.sparse(raw, text_locations[legend_name][1][0], 41)[40] & 16
+        unreadable = None
+        if image_key:
+            _, box, size, _, _ = texts[legend_name]
+            title = matrix_captions.get("object_title", "").rstrip("\r\n\0")
+            auto = image_key[1] == "%(1)"
+            # An unnamed matrix is written as its own range.
+            shown = (
+                title or f"[{matrix_captions['%(1@W, @PN)']}]{matrix_captions['%(1@W, @SN)']}!1"
+                if auto
+                else image_key[1]
+            )
+            if auto and ("\r" in title or "\n" in title):
+                unreadable = "Unsupported Origin image legend caption"
+            elif rotations.get(legend_name):
+                # The strip and its name are drawn upright only.
+                unreadable = "Unsupported Origin image legend rotation"
+            elif size <= 0 or (box[3] - box[1]) * unit > size * 2.5:
+                unreadable = "Unsupported Origin image legend layout"
+            else:
+                # The saved box decides the layout; more than one line of name
+                # cannot be drawn here.
+                under = originlegend.key_position(shown, size, (box[2] - box[0]) * unit, auto=auto)
+                if under is None:
+                    unreadable = "Unsupported Origin image legend layout"
+                else:
+                    image_key_under = under
+        if hidden and (unreadable or not image_key):
+            # A hidden key this reader cannot bind draws nothing: leave it be.
+            legend_name = image_key = None
+        elif unreadable:
+            raise OriginFormatError(unreadable)
     if legend_name is not None:
         text, box, size, border, _ = texts[legend_name]
         legend_payload, legend_header = text_locations[legend_name]
@@ -6615,6 +6654,17 @@ def _read_layer(
                     raise OriginFormatError("Unsupported bar map legend expression")
                 else:
                     remember(gid, "text", legend_payload, span, "text")
+            elif image_key:
+                native = label = image_key[1]
+                if native == "%(1)":
+                    label = title or (
+                        f"[{matrix_captions['%(1@W, @PN)']}]{matrix_captions['%(1@W, @SN)']}!1"
+                    )
+                begin = pos + len(row[: image_key.start(1)].encode())
+                span = (begin, begin + len(native.encode()))
+                gid = f"axes_0.legend.texts_{len(items)}"
+                item = dict(index=0, label=label, series=series[0]["id"], sample="colormap")
+                remember(gid, "text", legend_payload, (span, label), "linked_text")
             elif box_entry:
                 component_keys = True
                 sid, native, displayed = box_entry
@@ -6800,6 +6850,7 @@ def _read_layer(
         bottom_left_drag = bool(
             text_sample
             or boxed_keys
+            or image_key
             or (grouped_xyz or spatial_intervals)
             and single_space
             and border == 128
@@ -6830,7 +6881,12 @@ def _read_layer(
         arrow_sample = arrow_rows and anchor is not None and single_space and border == 128
         placement = (
             {"anchor": "upper left"}
-            if row_profiles or bar_sample or paired_sample or arrow_sample or text_sample
+            if row_profiles
+            or bar_sample
+            or paired_sample
+            or arrow_sample
+            or text_sample
+            or image_key
             else {}
         )
         if anchor is not None:
@@ -6887,13 +6943,28 @@ def _read_layer(
                 or paired_sample
                 or arrow_sample
                 or inline_columns
-                or text_sample,
+                or text_sample
+                # A box narrower than its line wraps the name under the
+                # strip, so an edit stores the measured width and height.
+                or bool(image_key),
                 bottom_left_drag,
                 tuple(rect(box))
-                if (text_sample or boxed_keys) and native_anchor[0] in (8, 128)
+                if (text_sample or boxed_keys or image_key) and native_anchor[0] in (8, 128)
                 else None,
                 tuple(frame_rect) if bottom_left_drag else None,
             )
+        if image_key:
+            # A strip 0.9 em high. Its own line box also keeps the generic
+            # text-box fit away: that fit would close the gap before the name.
+            placement["handle_height"] = (0.9 - 0.35 * 0.7) / 0.65
+            # Viewer centres the strip in the text line; the shared legend
+            # stands it on the baseline, a quarter of the font size higher.
+            # Beside the strip the renderer also lets the strip down to
+            # Viewer's baseline, which takes less inset to stay in place.
+            inset = [0.0, 0.25 if image_key_under else 0.08, 0.0, 0.0]
+            placement["row_padding"] = dict(clear=inset, painted=inset)
+            if image_key_under:
+                placement["column_layout"] = "stacked"
         if any(item.get("series") in visibility_plots for item in items):
             placement["follow_visibility"] = True
         if font_scaled:
@@ -6985,7 +7056,20 @@ def _read_layer(
             for prop in ("frameon", "facecolor", "edgecolor", "frame_linewidth"):
                 remember("axes_0.legend", prop, payload, None, "legend_frame")
         patch("axes_0.legend", "frameon", frame_on)
-        if bar_sample:
+        if image_key:
+            brush = _title_style(raw, legend_payload)
+            if len(brush) < 46 or (
+                opju.optional_color(brush, 26) != "none"
+                or opju.optional_color(brush, 42) != "none"
+                and opju.uint16(brush, 40)
+            ):
+                raise OriginFormatError("Unsupported Origin image legend frame")
+            patch("axes_0.legend", "frameon", False)
+            # Measured on Viewer exports at 14 and 36 pt: the strip is two
+            # font sizes long, and starts at the box's left edge.
+            spacing.update(handlelength=2, handletextpad=0.55, borderpad=0)
+            remember("axes_0.legend", "fontsize", legend_payload, 4, "legend_size")
+        elif bar_sample:
             spacing.update(
                 handlelength=2.21,
                 handletextpad=0.296,

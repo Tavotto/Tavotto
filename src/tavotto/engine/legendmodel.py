@@ -1965,6 +1965,15 @@ def build_row_layout(leg: Legend) -> None:
                 label = next(child for child in row.get_children() if isinstance(child, TextArea))
                 rows[index] = _TypographicLegendRow(row, label, tabbed, leg._tavotto_measure)
 
+    if getattr(leg, "_tavotto_stacked_keys", False):
+        for column in leg._legend_handle_box.get_children():
+            rows = column.get_children()
+            for index, row in enumerate(rows):
+                rows[index] = VPacker(
+                    children=row.get_children(), align="left", pad=0, sep=0.1 * leg._fontsize
+                )
+                rows[index].set_figure(leg.figure)
+
     contents = leg._legend_handle_box
     if tabbed:
         if leg._ncols > 1:

@@ -264,6 +264,9 @@ def _matrix_source(raw, records, source_id, *, axis_labels=None, captions=None):
                         "%(1@W, @PL)": caption.partition("\r\n")[0],
                         "%(1@W, @SN)": sheet_name,
                         "%(1, @LA)": title.partition("\r\n")[0],
+                        # Every stored title line, for callers that must know
+                        # whether units or comments follow the long name.
+                        "object_title": title,
                     }
                 )
             matches.append((_matrix(raw, record, layer, coords, limit), title, record))
