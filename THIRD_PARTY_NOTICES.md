@@ -228,3 +228,35 @@ NPG、AAAS、NEJM、Lancet、JAMA、JCO 六套风格色板出自 R 包 ggsci（N
 许可为 GPL-3.0-or-later，与 Tavotto 的 AGPL-3.0-only 兼容。这一份**单独成文件**：闭源的高级版组件（ADR 0198）
 不得读取或分发它；构建时设 `TAVOTTO_NO_COPYLEFT_PALETTES=1` 即整份换成空表（ADR 0210 §三）。
 GPL 全文：<https://www.gnu.org/licenses/gpl-3.0.txt>。
+
+## ICC 色彩配置文件（ISO Coated v2 300% basICColor，zlib）
+
+`src/tavotto/resources/icc/ISOcoated_v2_300_bas.ICC` 是 basICColor GmbH 的印刷配置文件，取自 Debian 源码包
+`icc-profiles-free` 2.4，原样打包（来源与 sha256 见同目录 `README.md`）。投稿核对保存为 CMYK 时用它换色，并嵌进
+生成的 PDF / TIFF（ADR 0256）。许可证原文如下，同目录 `LICENSE-ZLIB-bICC.txt` 随包分发。
+
+```
+Open Source Initiative OSI - The zlib/libpng License:Licensing
+[OSI Approved License]
+The zlib/libpng License
+
+Copyright (c) 2007-2010, basICColor GmbH
+
+This software is provided 'as-is', without any express or implied
+warranty. In no event will the authors be held liable for any damages
+arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it
+freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not
+claim that you wrote the original software. If you use this software
+in a product, an acknowledgment in the product documentation would be
+appreciated but is not required.
+
+2. Altered source versions must be plainly marked as such, and must not be
+misrepresented as being the original software.
+
+3. This notice may not be removed or altered from any source distribution.
+```

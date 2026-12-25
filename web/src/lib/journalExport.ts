@@ -8,12 +8,14 @@
  *   期刊另写了更希望的分辨率（`info.preferred_raster_dpi`）且更高时取它。
  * - 格式：期刊列了接受的格式（`info.formats_raw`）时，默认勾着、但期刊没列出的那一种换成期刊列出的同类格式
  *   （位图换位图、矢量换矢量；PDF + PNG → PDF + TIFF）。没列出的格式照样能勾，气泡里说期刊没列出它。
+ *   v2 的名单（`journalFormats`，ADR 0218 第 4 期）与 v1 的取**并集**：两边都没有才算没列出；只对部分图列出的单独说。
  *
  * 只读文档绑定里存的精简出处（`DocumentProfile.journalSources`，ADR 0155 §4），不查目录：已定稿的项目离线也一样。
  * 只是初值，判据不在这里——预检照旧只走 `preflight.runSpec` 那一条链。
  */
 import type { JournalFieldSource } from './journals'
 import { PPI_MAX, RASTER_FORMATS, type ExportFormat } from './exportRequest'
+import type { JournalFormats } from './journalFormats'
 import { isRasterKind, type RasterKind } from './rasterKind'
 
 export interface JournalExportAdvice {
@@ -27,6 +29,10 @@ export interface JournalExportAdvice {
   preferred: number | null
   /** 期刊列出的、本应用导得出的格式；期刊没列格式（或列的一种都导不出）= null，格式不跟 */
   listed: ReadonlySet<ExportFormat> | null
+  /** 只对部分图列出的（名单带图类等条件），不含 `listed` 里已有的 */
+  partial: ReadonlySet<ExportFormat>
+  /** 原文写了任何常见格式均可：不说「未列出」 */
+  any: boolean
 }
 
 /** 期刊原文里的格式名 → 导出格式。JPEG / DOC 之类本应用不导，不进表 */
@@ -68,7 +74,7 @@ export const dpiKindOf = (key: string): RasterKind | null => {
 const positive = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0
 
 export function journalExportAdvice(
-  binding: { journalRef?: { label: string }; journalSources?: Record<string, JournalFieldSource> } | null | undefined,
+  binding: { journalRef?: { label: string }; journalSources?: Record<string, JournalFieldSource>; journalFormats?: JournalFormats } | null | undefined,
   /** 导出里实际包含的图类（`exportImageKinds`）；缺省 / null = 有未定的，走期刊最高一档 */
   kinds?: ReadonlySet<RasterKind> | null,
 ): JournalExportAdvice | null {
@@ -109,16 +115,27 @@ export function journalExportAdvice(
   if (preferred !== null) top = preferred
   const dpi = top > 0 ? Math.min(top, PPI_MAX) : null
 
-  let listed: Set<ExportFormat> | null = null
+  const v2 = binding.journalFormats
+  const all = new Set<ExportFormat>(v2?.listed ?? [])
   const raw = live(src['info.formats_raw'])?.value as { preferred?: unknown; accepted?: unknown } | undefined
   if (raw && typeof raw === 'object') {
     const names = [raw.preferred, raw.accepted].flatMap((x) => (Array.isArray(x) ? x.map(String) : []))
-    const set = new Set(names.map(formatOf).filter((f): f is ExportFormat => f !== null))
-    if (set.size) listed = set
+    for (const name of names) {
+      const f = formatOf(name)
+      if (f) all.add(f)
+    }
   }
+  const partial = new Set((v2?.partial ?? []).filter((f) => !all.has(f)))
+  const listed = all.size || partial.size ? all : null
 
   if (dpi === null && listed === null) return null
-  return { journal: binding.journalRef.label, dpi, dpiParts, preferred, listed }
+  return { journal: binding.journalRef.label, dpi, dpiParts, preferred, listed, partial, any: v2?.any ?? false }
+}
+
+/** 这种格式在期刊名单里的情况；null = 列出了，或没有名单可比 */
+export function formatNote(advice: JournalExportAdvice | null, f: ExportFormat): 'partial' | 'unlisted' | null {
+  if (!advice?.listed || advice.any || advice.listed.has(f)) return null
+  return advice.partial.has(f) ? 'partial' : 'unlisted'
 }
 
 /** 替换候选：同类里期刊列出的，按这个顺序挑；EPS 不当候选（它能不能导要看这张图有没有脚本） */
@@ -136,7 +153,7 @@ export function applyJournalExport(
   if (!advice) return { formats: [...base.formats], dpi: base.dpi }
   const cur = Number(base.dpi)
   const dpi = advice.dpi !== null && (!Number.isFinite(cur) || advice.dpi > cur) ? String(advice.dpi) : base.dpi
-  const listed = advice.listed
+  const { listed, partial } = advice
   if (!listed) return { formats: [...base.formats], dpi }
   const out: string[] = []
   for (const f of base.formats) {
@@ -146,7 +163,8 @@ export function applyJournalExport(
     }
     const order = RASTER_FORMATS.includes(f as ExportFormat) ? RASTER_ORDER : VECTOR_ORDER
     // 同类里期刊列出的那一种（已经勾着也算：PDF + TIFF + PNG → PDF + TIFF）；同类一个都没列就留着原来的
-    const pick = order.find((g) => listed.has(g)) ?? f
+    // 自己或同类只对部分图列出时：先换成全都列出的，没有才留 / 换部分列出的
+    const pick = order.find((g) => listed.has(g)) ?? (partial.has(f as ExportFormat) ? f : order.find((g) => partial.has(g))) ?? f
     if (!out.includes(pick)) out.push(pick)
   }
   return { formats: out, dpi }

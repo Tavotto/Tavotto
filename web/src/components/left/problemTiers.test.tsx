@@ -10,6 +10,7 @@ import vectors from '../../../../tests/golden/journal_vectors.json'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { literal } from '@/i18n'
 import { loadCatalog } from '@/lib/journals'
+import { applyV2 } from '@/lib/journalV2'
 import { selectJournal } from '@/store/actions'
 import { useAssetStore } from '@/store/assetStore'
 import { useDocumentStore } from '@/store/documentStore'
@@ -142,6 +143,8 @@ describe('分级呈现', () => {
     expect(q('[data-problem-needs-none]')?.textContent).toBe('未发现需要处理的问题')
     // 与下面的摘要行同一张卡，不另起一张
     expect(q('[data-problem-needs-none]')!.closest('[data-card]')).toBe(suggestRow().closest('[data-card]'))
+    // 只有建议时不画线稿
+    expect(q('[data-problem-evidence]')).toBeNull()
     expect(q('[data-problem-tier="needs"]')).toBeNull()
     const row = suggestRow()
     const btn = row.querySelector<HTMLButtonElement>(':scope > button')!
@@ -269,6 +272,28 @@ describe('已通过（检查面板第 2 期）', () => {
     // 全部通过时没有建议 / 无法自动检查，脚注（说的是那两档）不出
     expect(q('[data-problem-footnote]')).toBeNull()
   })
+
+  it('只看着一张图时，建议行第二行不重复写图名；几张图都有建议时照写', async () => {
+    selectJournal('fx-zeta')
+    await act(async () => runValidation())
+    await mount(<ProblemPanel />)
+    await click(suggestRow().querySelector(':scope > button'))
+    const metas = () => [...suggestRow().querySelectorAll('[data-problem-item-meta]')].map((e) => e.textContent ?? '')
+    expect(metas().length).toBe(1)
+    expect(metas()[0]).not.toBe('')
+    expect(metas()[0]).not.toContain('Fig1')
+    await act(async () => {
+      const one = useDocumentStore.getState().doc.objects.find((o) => o.type === 'panel') as PanelObject
+      useDocumentStore.getState().commit(literal('再放一张'), (d) => {
+        d.objects.push({ ...one, id: 'p9', x: one.x + 1 })
+      })
+      useUiStore.getState().setProblemScope('document')
+      runValidation()
+    })
+    const onFigures = [...suggestRow().querySelectorAll('[data-problem-card-objects="p1"], [data-problem-card-objects="p9"]')]
+    expect(onFigures.length).toBeGreaterThan(1)
+    expect(onFigures.every((li) => li.querySelector('[data-problem-item-meta]')?.textContent?.includes('Fig1'))).toBe(true)
+  })
 })
 
 describe('检查依据', () => {
@@ -330,5 +355,30 @@ describe('抽屉外观与记号', () => {
     expect(container.textContent).toContain('当前筛选下没有问题')
     await click([...container.querySelectorAll('button')].find((b) => b.textContent === '显示全部') ?? null)
     expect(useUiStore.getState().problemFilter).toBeNull()
+  })
+
+  it('子图编号那一行只写一次编号：「(a) → (A)」', async () => {
+    selectJournal('fx-zeta')
+    const bound = applyV2(doc().doc.profile!, {
+      catalog_rev: 2,
+      rules: { panel_label_case: { value: 'upper', src: 'v2:s1:journal', quote: 'q', qualifier: 'exact', strength: 'required', stage: 'any' } },
+      sources: { 'v2:s1:journal': { url: 'https://example.invalid/g', kind: 'html', retrieved: '2026-12-25', coverage: 'journal_specific' } },
+      confirm: [],
+    } as never)
+    await act(async () => {
+      doc().commit(literal('按期刊写法'), (d) => {
+        d.objects = [{ ...panel }, { id: 't1', type: 'text', text: '(a)', bold: true, x: 5, y: 5, w: 10, h: 5, fontSizePt: 10, color: '#000000', align: 'left' } as never]
+        d.profile = bound
+      })
+      useUiStore.getState().setProblemScope('document')
+      runValidation()
+    })
+    await mount(<ProblemPanel />)
+    await click(suggestRow().querySelector(':scope > button'))
+    expect(q('[data-issue-rule="panel-label-style"] [data-problem-item-meta]')?.textContent).toBe('(a) → (A)')
+    // 编号不算又一张图：别的建议行不因此多写图名
+    const others = [...suggestRow().querySelectorAll('[data-problem-card-objects="p1"] [data-problem-item-meta]')]
+    expect(others.length).toBeGreaterThan(0)
+    expect(others.some((e) => e.textContent?.includes('Fig1'))).toBe(false)
   })
 })

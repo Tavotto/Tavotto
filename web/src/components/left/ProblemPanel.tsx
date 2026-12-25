@@ -361,8 +361,11 @@ export function ProblemPanel() {
     },
   }
 
+  // 只看着一张图时，建议行不重复写图名；画布上的文字（子图编号、标注）不算又一张图
+  const manyFigures =
+    new Set(shown.filter((i) => i.subject.objectType === 'panel').map((i) => i.objectRef.objectId).filter(Boolean)).size > 1
   const itemRows = (items: readonly IssueItem[], level: 'needs' | 'suggest') =>
-    items.map((it) => <IssueItemRow key={it.key} item={it} level={level} />)
+    items.map((it) => <IssueItemRow key={it.key} item={it} level={level} showFigure={level === 'needs' || manyFigures} />)
 
   // 范围胶囊的两个数（审计 B55：两个数得同时看得见，用户才知道切过去会多出几条）
   // 数字只计「需要处理」（附录 C §2）；建议与无法自动检查在各自的行里有自己的数

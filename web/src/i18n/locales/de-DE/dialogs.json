@@ -403,6 +403,7 @@
     "viewFiles": "Dateien anzeigen",
     "viewResult": "Anzeigen",
     "journalUnlisted": "{{journal}} führt {{format}} nicht auf",
+    "journalPartial": "{{journal}} empfiehlt {{format}} nur für bestimmte Abbildungen",
     "journalDpi": "{{journal}} verlangt (dpi)\n{{detail}}",
     "runningScripts": "Skripte werden ausgeführt …",
     "autoRunFailed": "Die Skripte für {{files}} konnten nicht ausgeführt werden. Prüfen Sie die Skripte und versuchen Sie es erneut."
@@ -2912,6 +2913,8 @@
     "panelHistoricalNotice": "Diese gespeicherte historische Quelle betrifft Hinweise nach grundsätzlicher Annahme. Die aktuellen Anforderungen sind nicht verifiziert; prüfen Sie die Richtlinien des Journals.",
     "unspecified": "In dieser Momentaufnahme nicht erfasst",
     "hasRequirement": "Anforderung vorhanden",
+    "fontEmbed": "Alle eingebettet",
+    "fontEmbedOrOutline": "Eingebettet oder in Pfade umgewandelt",
     "strengthRequired": "Erforderlich",
     "strengthRecommended": "Empfohlen",
     "strengthExample": "Beispiel",
@@ -2922,6 +2925,8 @@
     "quotaLater": "Das Kontingent für Journals ist vorerst aufgebraucht. Versuchen Sie es später erneut",
     "needsNetwork": "Für dieses Journal ist zum Herunterladen eine Internetverbindung erforderlich",
     "yes": "Ja",
+    "labelUpper": "Großbuchstaben",
+    "labelLower": "Kleinbuchstaben",
     "no": "Nein",
     "noLimit": "Keine Begrenzung",
     "formatsPreferred": "Bevorzugt: {{list}}",
@@ -2961,7 +2966,11 @@
       "page_columns": "Spaltenbreiten",
       "v2_raster_dpi_dpi": "Rastergrafik",
       "v2_font_family": "Schrift",
+      "v2_font_embedding": "eingebettete Schriften",
       "v2_font_size_pt": "Schriftgröße",
+      "v2_figure_file_size_KB": "Größe je Datei",
+      "v2_figure_file_size_MB": "Größe je Datei",
+      "v2_figure_file_size_GB": "Größe je Datei",
       "v2_file_format": "Dateiformat",
       "v2_color_mode": "Farbmodus",
       "v2_min_line_width_pt": "Linienstärke",
@@ -2986,6 +2995,14 @@
       "min_raster_dpi_line_art": "Auflösung für Strichzeichnungen",
       "min_raster_dpi_photo": "Auflösung für Fotos",
       "min_raster_dpi_combination": "Auflösung für Kombinationsabbildungen",
+      "min_width_mm": "Mindestbreite",
+      "panel_label_case": "Schreibung der Kennbuchstaben",
+      "panel_label_case_advised": "Schreibung der Kennbuchstaben",
+      "panel_label_bold": "Kennbuchstaben fett",
+      "panel_label_bold_advised": "Kennbuchstaben fett",
+      "max_height_mm": "Maximale Höhe",
+      "max_height_small_mm": "Maximale Höhe (kleinformatige Zeitschriften)",
+      "max_height_large_mm": "Maximale Höhe (großformatige Zeitschriften)",
       "min_line_width_pt": "Mindestlinienstärke",
       "line_widths_pt": "Linienstärken",
       "font_family_latin_accepted": "Schriften",
@@ -3300,6 +3317,7 @@
     "ackAllTip": "Als geprüft markieren",
     "fig": {
       "width": "{{w}} mm breit, keine Änderung",
+      "widthOnly": "{{w}} mm breit",
       "widthChanged": "Breite {{from}} → {{to}} mm",
       "chooseColumn": "{{w}} mm breit. Spaltenbreite wählen:",
       "layoutTo": "{{value}} mm",
@@ -3320,6 +3338,9 @@
     },
     "name": {
       "width_final": "Breite",
+      "width_min": "Mindestbreite",
+      "height_max": "Maximale Höhe",
+      "file_size_max": "Größe je Datei",
       "font_size_min": "Mindestschriftgröße",
       "font_size_max": "Maximale Schriftgröße",
       "panelLabelSize": "Größe der Kennbuchstaben",
@@ -3329,6 +3350,7 @@
       "other": "Vorgabe"
     },
     "want": {
+      "printCmyk": "CMYK für den Druck",
       "atMost": "höchstens {{value}}",
       "atLeast": "mindestens {{value}}",
       "listSep": ", "
@@ -3340,6 +3362,10 @@
       "line": "Auf {{value}} pt verstärken"
     },
     "result": {
+      "willConvert": "Wird CMYK; Farben leicht anders",
+      "colorShift": "Farben leicht anders",
+      "stillRgb": "nicht in CMYK umgewandelt",
+      "needsConversion": "In CMYK umwandeln",
       "pass": "erfüllt",
       "fixed": "behoben",
       "acked": "Geprüft",
@@ -3347,6 +3373,10 @@
       "fixable": "Gemäß Richtlinien behebbar",
       "confirm": "Mit den Richtlinien abgleichen",
       "not_applicable": "Nicht zutreffend",
+      "over": "Über dem Höchstwert",
+      "under": "Unter dem Mindestwert",
+      "labelMismatch": "Kennbuchstaben weichen ab",
+      "notEmbedded": "Schriften nicht eingebettet",
       "figs": "Abbildung {{figs}}: {{state}}",
       "partSep": "; "
     },
@@ -3364,6 +3394,7 @@
     "back": "Zurück",
     "close": "Schließen",
     "files": {
+      "color": "Farbe",
       "vector": "Vektor",
       "ppi": "{{ppi}} ppi",
       "naming": "Namen",

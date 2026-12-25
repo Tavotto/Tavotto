@@ -361,6 +361,138 @@ def cases() -> list[dict]:
         }
     )
 
+    # 9g'. 期刊写了最大高度（ADR 0218 第 4 期）：不分开本 / 小开本 / 大开本；容差同页宽；只是建议时换一句说法
+    sized = {"max_height_small_mm": 195.0, "max_height_large_mm": 234.0}
+    warn = {"severity": {"page-height": "warn"}}
+    for name, page, journal in (
+        ("journal-max-height-over", (174.0, 230.0), {"max_height_mm": 225.0, **warn}),
+        ("journal-max-height-at-tolerance", (174.0, 225.5), {"max_height_mm": 225.0, **warn}),
+        ("journal-max-height-advised", (174.0, 230.0), {"max_height_mm": 225.0}),
+        ("journal-max-height-small-format-over", (119.0, 200.0), sized),
+        ("journal-max-height-large-format-ok", (174.0, 200.0), sized),
+        ("journal-max-height-large-format-over", (84.0, 240.0), sized),
+        ("journal-max-height-loosest-wins", (174.0, 230.0), {**sized, "max_height_mm": 220.0}),
+        ("journal-max-height-zero-is-not-set", (174.0, 400.0), {"max_height_mm": 0}),
+    ):
+        out.append(
+            {
+                "name": name,
+                "profile_id": "journal-base-v1",
+                "journal": journal,
+                "spec": _spec(
+                    [_panel("p1", manifest=_clean_manifest(), rect_mm=[0, 0, *page])], page=page
+                ),
+            }
+        )
+
+    figure_spec = _spec([_panel("p1", manifest=_clean_manifest())])
+    figure_spec["page"]["figure"] = {"id": "p1", "w_mm": 174.0, "h_mm": 240.0}
+    out.append(
+        {
+            "name": "journal-max-height-single-figure-uses-its-own-size",
+            "profile_id": "journal-base-v1",
+            "journal": {"max_height_mm": 225.0},
+            "spec": figure_spec,
+        }
+    )
+
+    # 9g''. 期刊写了最小宽度（ADR 0218 第 4 期）：容差同页宽；页宽那条已报、或正好是某一栏宽就不再报
+    floor = {"min_width_mm": 80.0, "severity": {"page-width-min": "warn"}}
+    exact = [
+        {"id": c, "label": {"zh": c, "en": c}, "width_mm": w, "qualifier": "exact"}
+        for c, w in (("narrow", 60.0), ("wide", 120.0))
+    ]
+    typical = [
+        {"id": "t", "label": {"zh": "t", "en": "t"}, "width_mm": 70.0, "qualifier": "typical"}
+    ]
+    upto = [{"id": "m", "label": {"zh": "m", "en": "m"}, "width_mm": 180.0, "qualifier": "max"}]
+    for name, page, figure_w, journal in (
+        ("journal-min-width-under", (79.4, 60.0), None, floor),
+        ("journal-min-width-at-tolerance", (79.5, 60.0), None, floor),
+        ("journal-min-width-exact", (80.0, 60.0), None, floor),
+        ("journal-min-width-advised", (60.0, 50.0), None, {"min_width_mm": 80.0}),
+        ("journal-min-width-zero-is-not-set", (20.0, 20.0), None, {"min_width_mm": 0}),
+        ("journal-min-width-single-figure-uses-its-own-size", (150.0, 100.0), 70.0, floor),
+        (
+            "journal-min-width-page-width-already-reported",
+            (70.0, 60.0),
+            None,
+            {**floor, "page_columns": exact},
+        ),
+        ("journal-min-width-equals-a-column", (60.0, 50.0), None, {**floor, "page_columns": exact}),
+        (
+            "journal-min-width-figure-equals-a-column",
+            (120.0, 90.0),
+            60.0,
+            {**floor, "page_columns": exact},
+        ),
+        (
+            "journal-min-width-equals-a-typical-column",
+            (70.0, 50.0),
+            None,
+            {**floor, "page_columns": typical},
+        ),
+        (
+            "journal-min-width-under-a-max-column",
+            (70.0, 50.0),
+            None,
+            {**floor, "page_columns": upto},
+        ),
+    ):
+        spec = _spec([_panel("p1", manifest=_clean_manifest(), rect_mm=[0, 0, *page])], page=page)
+        if figure_w is not None:
+            spec["page"]["figure"] = {"id": "p1", "w_mm": figure_w, "h_mm": 50.0}
+        out.append(
+            {"name": name, "profile_id": "journal-base-v1", "journal": journal, "spec": spec}
+        )
+
+    # 9g'''. 子图编号写法（ADR 0218 第 4 期）：整张画布一条；只认 `(a)` 形；只是建议的降为 suggestion
+    hard = {"severity": {"panel-label-style": "warn"}}
+    upper = {**hard, "panel_label_case": "upper"}
+    for name, journal, labels in (
+        ("journal-panel-label-case-mismatch", upper, [("(a)", True), ("(b)", True), ("(C)", True)]),
+        ("journal-panel-label-matches", upper, [("(A)", False), ("(B)", True)]),
+        (
+            "journal-panel-label-only-ours",
+            upper,
+            [("a", True), ("A)", True), ("图 (a) 说明", True)],
+        ),
+        ("journal-panel-label-unset", hard, [("(a)", False)]),
+        ("journal-panel-label-bold-only", {**hard, "panel_label_bold": True}, [("(A)", False)]),
+        ("journal-panel-label-regular", {**hard, "panel_label_bold": False}, [("(a)", True)]),
+        (
+            "journal-panel-label-advised-stays-suggestion",
+            {**hard, "panel_label_case_advised": "upper", "panel_label_bold_advised": True},
+            [("(a)", False)],
+        ),
+        (
+            "journal-panel-label-advised-miss-beside-required-match",
+            {**hard, "panel_label_case": "upper", "panel_label_bold_advised": True},
+            [("(A)", False)],
+        ),
+        (
+            "journal-panel-label-mixed-strength",
+            {**hard, "panel_label_case": "lower", "panel_label_bold_advised": True},
+            [("(A)", False)],
+        ),
+    ):
+        texts = [
+            _text(f"t{i}", 9.0, text, bold=bold, font_family="sans-serif")
+            for i, (text, bold) in enumerate(labels, 1)
+        ]
+        out.append(
+            {
+                "name": name,
+                "profile_id": "journal-base-v1",
+                "journal": journal,
+                "spec": _spec(
+                    [_panel("p1", manifest=_clean_manifest(), rect_mm=[0, 0, 80, 60])],
+                    page=(80.0, 60.0),
+                    texts=texts,
+                ),
+            }
+        )
+
     # 9h. 期刊自有栏位（Science 式 1 / 2 / 3 栏）：页宽命中任一 exact 栏位即通过，不套单栏 / 双栏
     def _col(cid: str, zh: str, en: str, w: float, qualifier: str = "exact") -> dict:
         return {"id": cid, "label": {"zh": zh, "en": en}, "width_mm": w, "qualifier": qualifier}

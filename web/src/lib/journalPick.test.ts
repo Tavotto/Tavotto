@@ -132,6 +132,9 @@ describe('出处卡：一句话与高亮', () => {
     expect(valueText('info.formats_raw', fmt)).toBe('推荐 EPS / PDF；可接受 TIFF')
     const only = { ...base, value: { preferred: [], accepted: ['AI', 'EPS'] } } as JournalFieldSource
     expect(valueText('info.formats_raw', only)).toBe('可接受 AI / EPS')
+    // 一段范围写成「300–600 dpi」，不露技术键名
+    const range = { lower: 300, lower_inclusive: true, upper: 600, upper_inclusive: true }
+    expect(valueText('min_raster_dpi', { ...only, value: range })).toBe('300–600 dpi')
     const dpi = { ...base, value: { halftone: 300, 'line art': 1000 } } as JournalFieldSource
     expect(valueText('info.dpi_by_kind', dpi)).toBe('halftone 300 dpi / line art 1000 dpi')
     const fonts = { ...base, value: { 中文: '幼圆', 英文: 'Arial' } } as JournalFieldSource
