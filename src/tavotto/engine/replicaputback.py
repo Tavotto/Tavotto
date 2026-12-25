@@ -23,7 +23,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import atomicio, config, longpath, writejournal
+from . import atomicio, config, longpath, winchangetime, writejournal
 from .projectreplica import SKIP_DIRS, SKIP_FILES, Identity, Replica, _identity, _is_link
 
 LOG = logging.getLogger("tavotto.engine")
@@ -56,8 +56,8 @@ def _project_lock(project: Path) -> threading.Lock:
         return _locks.setdefault(os.path.normcase(str(project)), threading.Lock())
 
 
-def start(replica: Replica, *, relative_lands: bool, native: bool) -> None:
-    """一次运行开始前写下说明；没有它，运行进程不记账、事后也不放回。"""
+def start(replica: Replica, *, relative_lands: bool, native: bool, allowed=None) -> None:
+    """一次运行开始前写下说明；没有它，运行进程不记账、事后也不放回。`allowed` 同 `put_back`：崩溃后恢复要守同一个范围。"""
     holder = replica.root.parent
     for name in (writejournal.JOURNAL_FILE, writejournal.SETTLED_FILE, PENDING_FILE):
         (holder / name).unlink(missing_ok=True)
@@ -69,6 +69,7 @@ def start(replica: Replica, *, relative_lands: bool, native: bool) -> None:
                 "native": native,
                 # 原生运行没有记账：崩溃后靠它分出哪些是脚本新写的
                 "known": sorted(replica.synced) if native else [],
+                "allowed": None if allowed is None else [os.path.realpath(a) for a in allowed],
             }
         ),
         encoding="utf-8",
@@ -124,6 +125,7 @@ def _walk(root: Path) -> tuple[list[str], dict[str, Identity]]:
     stack = [""]
     while stack:
         rel_dir = stack.pop()
+        changed = winchangetime.of_directory(longpath.extended(root / rel_dir))
         with os.scandir(longpath.long(root / rel_dir)) as it:
             for entry in it:
                 rel = os.path.join(rel_dir, entry.name)
@@ -136,7 +138,7 @@ def _walk(root: Path) -> tuple[list[str], dict[str, Identity]]:
                     continue
                 st = os.stat(entry.path, follow_symlinks=False)
                 if entry.name not in SKIP_FILES and stat.S_ISREG(st.st_mode):
-                    files[rel] = _identity(st)
+                    files[rel] = _identity(st, changed.get(entry.name))
     return dirs, files
 
 
@@ -145,7 +147,9 @@ def _now(path: Path) -> Identity | None:
         st = os.stat(longpath.long(path), follow_symlinks=False)
     except (FileNotFoundError, NotADirectoryError):
         return None
-    return _identity(st) if stat.S_ISREG(st.st_mode) else (-1, -1, -1, -1)
+    if not stat.S_ISREG(st.st_mode):
+        return (-1, -1, -1, -1)
+    return _identity(st, winchangetime.of_file(longpath.long(path)))
 
 
 def _untouched(path: Path, base: Identity | None) -> bool:
@@ -155,8 +159,8 @@ def _untouched(path: Path, base: Identity | None) -> bool:
         return True
     if base is None or now is None:
         return base is now
-    # 备副本时刚动过的只记了前两项（`projectreplica._look`）
-    return now[:2] == base[:2] if base[2] == -1 else now == base
+    # 四项都要一样。改权限、网盘打标记也会动更改时间，分不清是不是改了内容：宁可多存一份，不可盖掉用户的
+    return now == (base[0], base[1], abs(base[2]), base[3])
 
 
 def _same(a: Path, b: Path) -> bool:
@@ -403,7 +407,7 @@ def recover(holder: Path) -> Report | None:
         todo = [(rel, None) for rel in fresh]
         todo = [(rel, base) for rel, base in todo if not (project / rel).exists()]
     report = Report()
-    target = _Target(project)
+    target = _Target(project, info.get("allowed", ()))  # 没写明范围的一个也不放
     with _project_lock(project):
         for rel, base in todo:
             if (root / rel).is_file() and not (root / rel).is_symlink():

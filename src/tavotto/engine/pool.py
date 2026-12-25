@@ -3752,6 +3752,7 @@ def _open_replica(worker) -> None:
             worker.replica,
             relative_lands=worker.spec.cwd_mode != execspec.CWD_SANDBOX,
             native=False,
+            allowed=worker.write_roots,
         )
     except OSError:
         # 记不下来就没法放回，用户的结果会丢：这次直接读原项目
