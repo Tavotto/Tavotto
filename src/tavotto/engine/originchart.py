@@ -3911,7 +3911,12 @@ def _read_layer(
                             values, width=thick * scale
                         )
                     for i, side in enumerate((near, far)):
-                        patch("axes_0", "ticks_" + side, marks[0]["major"][("near", "far")[i]])
+                        # The side switch raises major and minor marks together,
+                        # and tick_marks already places each level. State it only
+                        # where both levels agree.
+                        end = ("near", "far")[i]
+                        if marks[0]["major"][end] == marks[0]["minor"][end]:
+                            patch("axes_0", "ticks_" + side, marks[0]["major"][end])
                         # Origin can mirror a drawn axis onto its opposite
                         # edge without drawing the opposite ticks.
                         stroke = "spine_" + side
