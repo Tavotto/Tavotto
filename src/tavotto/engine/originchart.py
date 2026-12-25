@@ -3971,7 +3971,16 @@ def _read_layer(
                             "edge_stroke",
                         )
                         enabled = stroke.visible
-                    elif mirror_pens and not enabled and (show_near if edge == "far" else show_far):
+                    elif (
+                        # Without a layer frame the mirrored axis is the only
+                        # thing that draws the opposite edge.
+                        (
+                            mirror_pens
+                            or (edge == "far" and layer[off + 30] & 64 and not layer[138] & 8)
+                        )
+                        and not enabled
+                        and (show_near if edge == "far" else show_far)
+                    ):
                         # This edge shares the opposite axis line; its tick marks remain independent.
                         enabled = bool(layer[off + 30] & 64)
                         source = "near" if edge == "far" else "far"
