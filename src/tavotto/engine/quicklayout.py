@@ -11,10 +11,11 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -63,7 +64,9 @@ SPEC_CATEGORY = {
 }
 #: 求解器只看得到这些角色（ADR 0199 §四）
 ELEMENT_ROLES = frozenset({"axes", "colorbar"})
-TARGETS = ("single", "double", "page")
+TARGETS = ("single", "double", "page", "auto")
+#: `auto` 时单张多子图的原宽落在这个范围（mm）就保持；更宽的是按大图幅作的图，照旧排到双栏宽
+KEEP_WIDTH_MM = (80.0, 190.0)
 #: 画布：keep = 在用户定好的画布里排；fit = 页宽取期刊栏宽、页高跟着内容（ADR 0199 §一，维护者 2026-11-20）
 CANVAS_MODES = ("keep", "fit")
 MAX_COLUMNS = 6
@@ -75,6 +78,8 @@ BOX_STABLE_MM = 0.05
 #: 页高上限（mm），多图一键排版、跟着内容、没指定列数时用：超过就加一列重排。取一个保守的版心高度；
 #: 一列排下四张宽图曾把页高拉到约 470 mm。期刊规定的最大图高更小时用期刊的（`_page_height_limit`，ADR 0218 第 4 期）。
 MAX_PAGE_H_MM = 240.0
+#: 为压低页高而加列时，本身含多个子图的图：里面任何一个子图的绘图区宽度不许缩到原来的这个比例以下（宁可高，也不把子图挤成一条）
+MIN_INNER_SHRINK = 0.5
 OPS = frozenset({"panel.place", "figure.size", "axes.position", "label.place"})
 MAX_PAGE_MM = 2000.0
 #: 图内重叠（ADR 0199 §六，2026-12-14 修订）：图例压住数据墨迹、压住刻度 / 轴标题 / 标题是硬条件，先自动挪图例、挪不开才整份作废
@@ -236,6 +241,35 @@ def _panel_input(ref: str, p: Panel) -> dict:
     }
 
 
+def _carry_texts(p: Panel, size: list[float], pos: dict[str, list[float]]) -> None:
+    """外层要挪这张多子图里的子图：已经定在图上绝对位置（有 `pos_frac` 覆盖，多半是上一次排版写的）的子图标签与共享轴标题
+    跟着各自的子图走。不跟的话它们留在原处、被算进文字外沿，再点一次排版就越排越偏。"""
+    pinned = {x.get("gid") for x in p.patches if x.get("prop") == "pos_frac"}
+    if not pinned:
+        return
+    try:
+        a = quicklayoutfig.analyze(p.manifest or {})
+    except ValueError:
+        return
+    if len(a.mains) < 2:
+        return
+    (w0, h0), (w, h) = a.size, size
+    old = {m.gid: m.plot for m in a.mains}
+    new = {g: [r[0] / w0 * w, r[1] / h0 * h, r[2] / w0 * w, r[3] / h0 * h] for g, r in old.items()}
+    for g, (x, y, pw, ph) in pos.items():  # position 是 y 向上的比例
+        if g in new:
+            new[g] = [x * w, (1 - y - ph) * h, (x + pw) * w, (1 - y) * h]
+    moved = [(t.gid, t.rect, t.anchor, r) for t in a.shared for g, r in quicklayoutfig.follow(a, new)[1] if g == t.gid]  # fmt: skip
+    for lab in a.labels:
+        dx, dy = new[lab.group][0] - old[lab.group][0], new[lab.group][1] - old[lab.group][1]
+        r = lab.rect
+        moved.append((lab.gid, r, lab.anchor, [r[0] + dx, r[1] + dy, r[2] + dx, r[3] + dy]))
+    for gid, rect, anchor, to in moved:
+        if gid in pinned:
+            frac = quicklayoutfig.anchor_for(rect, anchor, a.size, to, (w, h))
+            p.patches = _upsert(p.patches, gid, "pos_frac", frac)
+
+
 def _apply_ops(ops: object, refs: dict[str, Panel], page: dict) -> dict[str, list]:
     """校验并落成各图候选覆盖与新摆放；任何一条不合规整份作废（ADR 0199 §五）。返回 `{"labels": [...]}`。"""
     if not isinstance(ops, list):
@@ -296,6 +330,7 @@ def _apply_ops(ops: object, refs: dict[str, Panel], page: dict) -> dict[str, lis
         if s["box"] is not None:
             p.box = s["box"]
         if s["size"] is not None:
+            _carry_texts(p, s["size"], s["pos"])
             p.patches = _upsert(p.patches, "figure", "size_mm", s["size"])
         for gid, pos in s["pos"].items():
             p.patches = _upsert(p.patches, gid, "position", pos)
@@ -313,6 +348,94 @@ def _render(p: Panel, patches: list) -> None:
         raise QuickLayoutError("render_failed", "no size")
     p.size_mm = [float(size[0]), float(size[1])]
     p.equal_aspect = _equal_aspect(m)
+
+
+# ---------------------------------------------------------------------------
+# 大图幅先等比缩小（ADR 0199，2026-12-25 修订）
+# ---------------------------------------------------------------------------
+#: 缩小后正文字号（各文字字号的中位数）停在这里，不再往下缩
+DOWNSCALE_FONT_PT = 7.0
+#: 单个文字缩小后的下限（原来就更小的不放大）：再小读不清，也躲开 matplotlib 3.11 用 macOS 自带 Helvetica
+#: 画极小字时的「failed to load glyph」
+DOWNSCALE_MIN_FONT_PT = 6.0
+#: 只差这么一点就不动（正常图幅的图照旧，不碰用户的字号线宽）
+DOWNSCALE_MIN = 0.85
+#: 以 pt 计、要跟着图幅一起缩的属性：角色 → 属性。图例内部的间距是字号的倍数，跟着字号走，不列
+_TEXT_ROLES = ("axis_label", "title", "text")
+_PT_PROPS: dict[str, tuple[str, ...]] = {
+    **{r: ("fontsize",) for r in _TEXT_ROLES},
+    "ticks": ("fontsize", "length", "width", "minor_length", "minor_width"),
+    "legend": ("fontsize", "title_fontsize", "frame_linewidth"),
+    "legend_text": ("handle_linewidth", "handle_markersize"),
+    "axes": (
+        "grid_linewidth",
+        "spine_top_linewidth",
+        "spine_right_linewidth",
+        "spine_bottom_linewidth",
+        "spine_left_linewidth",
+    ),
+    "line": ("linewidth", "markersize"),
+    "errorbar": ("linewidth", "capsize", "cap_thickness"),
+    "bar_series": ("linewidth", "hatch_linewidth"),
+    "arrow_patch": ("linewidth", "mutation_scale"),
+    "scatter": ("size", "linewidth"),
+    "fill": ("linewidth",),
+    "collection": ("linewidth",),
+    "colorbar": ("tick_fontsize", "outline_width"),
+}
+#: 点面积（pt²）：按比例的平方缩
+_AREA_PROPS = frozenset({("scatter", "size")})
+
+
+def _downscale_factor(manifest: dict, width_mm: float, target_mm: float) -> float:
+    """整张图该缩到几倍：缩到目标宽度，但正文字号不缩到 `DOWNSCALE_FONT_PT` 以下。1.0 = 不用缩。"""
+    sizes = sorted(
+        float(f["value"])
+        for e in manifest.get("elements") or []
+        if e.get("role") in (*_TEXT_ROLES, "ticks", "legend")
+        for f in e.get("editable") or []
+        if f.get("prop") == "fontsize" and _finite(f.get("value"))
+    )
+    if not sizes or width_mm <= target_mm:
+        return 1.0
+    k = max(target_mm / width_mm, DOWNSCALE_FONT_PT / sizes[len(sizes) // 2])
+    return k if k < DOWNSCALE_MIN else 1.0
+
+
+def _downscale(p: Panel, target_mm: float) -> set[str]:
+    """按大图幅作的图（二三十英寸宽、二三十 pt 的字，摆上画布缩小着看）：图幅、字号、线宽、标记一起等比缩小，
+    排版从用户眼里看到的那个样子出发。不缩的话，改到栏宽时字还是二三十 pt，列里没有地方。返回动了哪几类。"""
+    k = _downscale_factor(p.manifest or {}, p.size_mm[0], target_mm)
+    if k >= 1.0:
+        return set()
+    patches = _upsert(list(p.patches), "figure", "size_mm", [round(v * k, 3) for v in p.size_mm])
+    changed: set[str] = set()
+    for e in (p.manifest or {}).get("elements") or []:
+        role = str(e.get("role"))
+        for f in e.get("editable") or []:
+            prop, v = f.get("prop"), f.get("value")
+            if prop not in _PT_PROPS.get(role, ()) or not _finite(v) or float(v) <= 0:
+                continue
+            if f.get("mixed") and "fontsize" not in prop:
+                # 组里各成员本来就不一样（气泡大小、逐点描边常常就是数据）：`value` 只是汇总值，写回去会把它们抹平
+                if f.get("scalable"):
+                    old = next((x["value"] for x in patches if x["gid"] == e["gid"] and x["prop"] == prop), None)  # fmt: skip
+                    was = float(old["scale"]) if isinstance(old, dict) else 1.0
+                    patches = _upsert(patches, e["gid"], prop, {"scale": round(was * k * k, 6)})
+                continue
+            new = float(v) * (k * k if (role, prop) in _AREA_PROPS else k)
+            if "fontsize" in prop:
+                new = max(new, min(float(v), DOWNSCALE_MIN_FONT_PT))
+            lo, hi = f.get("min"), f.get("max")
+            new = max(new, float(lo)) if _finite(lo) else new
+            new = min(new, float(hi)) if _finite(hi) else new
+            patches = _upsert(patches, e["gid"], prop, round(new, 3))
+            changed.add(SPEC_CATEGORY.get(prop) or "other")
+        if _finite(e.get("labelpad_pt")):
+            patches = _upsert(patches, e["gid"], "labelpad", round(float(e["labelpad_pt"]) * k, 3))
+    p.patches = patches
+    _render(p, patches)
+    return changed
 
 
 # ---------------------------------------------------------------------------
@@ -407,6 +530,100 @@ def _legend_candidates(manifest: dict, gid: str) -> list[list[dict]]:
             ]
         )
     return out
+
+
+def _clashes(manifest: dict | None) -> dict[tuple, float]:
+    """图里此刻有哪些重叠、各有多严重：文字压文字、图例压数据（确定档）。拿来与原图比「有没有变糟」（`_fresh`）。"""
+    return {
+        interference.issue_key(it): float(interference.measure(it) or 0.0)
+        for it in interference.detect(manifest or {})
+        if it.get("id") == interference.CHECK_TEXT_OVERLAP
+        or (
+            it.get("id") == interference.CHECK_LEGEND_OVER_DATA
+            and (it.get("detail") or {}).get("certain")
+        )
+    }
+
+
+#: 原图就有的重叠，面积多出这么多（mm²）、且到原来的 1.5 倍以上才算加重（低于它是渲染取整的抖动）
+CLASH_WORSE_MM2 = 0.3
+
+
+def _fresh(now: dict[tuple, float], had: dict[tuple, float]) -> set[tuple]:
+    """比原图多出来的、或明显加重了的重叠。"""
+    return {
+        k
+        for k, v in now.items()
+        if k not in had
+        or (k[0] == interference.CHECK_TEXT_OVERLAP and v > max(had[k] * 1.5, had[k] + CLASH_WORSE_MM2))
+    }  # fmt: skip
+
+
+#: 柱顶数字与下面的误差棒 / 柱顶至少留这么多（mm，按文字外框量；数字的字形离外框底边还有约 0.5 mm）
+BAR_LABEL_GAP_MM = 0.3
+
+
+def _lift_bar_labels(p: Panel, had: dict[tuple, float]) -> bool:
+    """按数据坐标写在柱顶的数字：子图变矮后那点间距缩没了、贴到误差棒上，竖直抬到刚好让开。返回有没有动。
+
+    写的是相对原锚点的平移（`offset_pt`），数字仍跟着柱子走。本来就清楚的不动；抬完撞上别的文字、或出了子图上沿，整批放回。"""
+    man = p.manifest or {}
+    els = man.get("elements") or []
+    w, h = man["size_mm"]
+    top: dict[
+        str, list[tuple[float, float, float]]
+    ] = {}  # 子图 → 竖直障碍物（左、右、上沿；mm，y 向下）
+    bars: dict[str, list[tuple[float, float, float]]] = {}
+    for e in els:
+        kind = re.fullmatch(r"(axes_\d+)\.(barseries|errorbar)_\d+", str(e.get("gid")))
+        if not kind:
+            continue
+        for path in (e.get("geometry") or {}).get("paths") or []:
+            pts = path.get("points") or []
+            if not pts:
+                continue
+            xs, ys = [q[0] * w for q in pts], [q[1] * h for q in pts]
+            box = (min(xs), max(xs), min(ys))
+            top.setdefault(kind[1], []).append(box)
+            if kind[2] == "barseries":
+                bars.setdefault(kind[1], []).append(box)
+    patches = list(p.patches)
+    dragged = {x.get("gid") for x in patches if x.get("prop") == "pos_frac"}
+    for e in els:
+        gid, b, off = str(e.get("gid")), e.get("bbox") or [], e.get("offset_pt")
+        ax = gid.split(".")[0]
+        if off is None or len(b) != 4 or ax not in bars or gid in dragged:
+            continue  # 用户自己拖过的位置不动
+        x0, y0, x1, y1 = b[0] * w, b[1] * h, (b[0] + b[2]) * w, (b[1] + b[3]) * h
+        mid = (x0 + x1) / 2
+        bar = next((q for q in bars[ax] if q[0] <= mid <= q[1]), None)
+        if bar is None or (y0 + y1) / 2 >= bar[2]:
+            continue  # 不在某根柱子的正上方（写在柱子里的、别处的说明）
+        # 只看贴着这个数字的障碍：整个在它上方的（别的系列的误差棒）与它无关
+        under = min(q[2] for q in top[ax] if q[0] < x1 and x0 < q[1] and q[2] > y0)
+        need = BAR_LABEL_GAP_MM - (under - y1)
+        if need > 0.05:
+            dy = round(float(off[1]) + need * 72 / 25.4, 2)
+            patches = _upsert(patches, gid, "offset_pt", [round(float(off[0]), 2), dy])
+    if patches == p.patches:
+        return False
+    before, frames = p.patches, {str(e.get("gid")): e.get("bbox") for e in els if e.get("role") == "axes"}  # fmt: skip
+    lifted = {x["gid"] for x in patches if x["prop"] == "offset_pt" and x not in before}
+    was = _clashes(man)
+    p.patches = patches
+    _render(p, patches)
+    out = [
+        e["gid"]
+        for e in (p.manifest or {}).get("elements") or []
+        if e.get("gid") in lifted
+        and (f := frames.get(str(e["gid"]).split(".")[0]))
+        and e["bbox"][1] < f[1] - 1e-4
+    ]
+    if out or _fresh(_clashes(p.manifest), {**had, **was}):
+        p.patches = before
+        _render(p, before)
+        return False
+    return True
 
 
 def _legend_inside_figure(manifest: dict | None, gid: str) -> bool:
@@ -675,10 +892,41 @@ def target_width(profile: dict, target: str, page: dict) -> float:
     与界面的页面预设同一个退路（`web/src/lib/pageColumns.ts`）；没写栏宽不是「排不了」。"""
     if target == "page":
         return float(page["w"])
+    # 没选过宽度 = 双栏；单张多子图、规范又没写栏宽时，`plan_figure` 先试保持原宽
+    if target == "auto":
+        target = "double"
     got = _rule_width(profile, target) or _rule_width(profiles.load(), target)
     if got is None:
         raise QuickLayoutError("invalid_plan", "no target width")
     return got
+
+
+#: 「和现在几乎一样」的上限（mm）：每个元素的外框四边、图幅都不超过它，肉眼看不出
+SAME_MM = 0.3
+#: 只管摆放的覆盖：它们变了没有，看渲染出来的外框，不看数值
+_PLACE_PROPS = frozenset({"size_mm", "position", "pos_frac", "labelpad", "loc", "loc_anchor", "loc_frac"})  # fmt: skip
+
+
+def _looks_same(p: Panel, before: dict | None) -> bool:
+    """这张图排完与原来（`before` = 原图的 manifest）看不出差别：样式一条没改，元素一个不少，外框都在 `SAME_MM` 以内。"""
+
+    def style(patches: list) -> dict:
+        return {(x["gid"], x["prop"]): x.get("value") for x in patches if x["prop"] not in _PLACE_PROPS}  # fmt: skip
+
+    def boxes(m: dict) -> dict[str, list[float]]:
+        w, h = m["size_mm"]
+        return {
+            e["gid"]: [b[0] * w, b[1] * h, (b[0] + b[2]) * w, (b[1] + b[3]) * h]
+            for e in m.get("elements") or []
+            if len(b := e.get("bbox") or []) == 4
+        }
+
+    if not before or not p.manifest or style(p.patches) != style(p.base):
+        return False
+    a, b = boxes(before), boxes(p.manifest)
+    return a.keys() == b.keys() and all(
+        abs(u - v) <= SAME_MM for g in a for u, v in zip(a[g], b[g], strict=True)
+    )
 
 
 def _spec_fix(p: Panel, profile: dict) -> None:
@@ -833,6 +1081,91 @@ def _each(
         return list(ex.map(fn, panels))
 
 
+def _clear_of(boxes: list[list[float]], fixed: list[list[float]], gap: float) -> float:
+    """整版要往下让多少 mm 才不盖住任何固定的盒子（0 = 本来就不碰）。"""
+    down = 0.0
+    while True:
+        hit = [
+            float(f[1]) + float(f[3]) + gap - (b[1] + down)
+            for b in boxes
+            for f in fixed
+            if b[0] < f[0] + f[2] and f[0] < b[0] + b[2]
+            and b[1] + down < f[1] + f[3] and f[1] < b[1] + down + b[3]
+        ]  # fmt: skip
+        if not hit:
+            return down
+        down += max(hit)
+
+
+#: 求解器给的图框比文字外沿四周各大这么多（mm）；在框里整理时按它当留白，外层量的图间距才不变
+FRAME_PAD_MM = 0.5
+#: 图内整理与外层排位来回核对的次数上限（实测一两次就不动了）
+TIDY_ROUNDS = 3
+
+
+def _tidy_insides(
+    panels: list[Panel],
+    labels: list[dict],
+    had: dict[str, dict],
+    *,
+    tw: float,
+    gap_mm: float,
+    padding: float,
+    profile: dict,
+    label_pt: float,
+    page_h: float | None,
+    solver: Callable[[dict], dict] | None,
+    bind: Callable[[], AbstractContextManager] | None,
+) -> bool:
+    """外层排好之后，把本身含多个子图的图各自在**自己的框里**整理一遍（外层只把里面整体平移缩放）。
+
+    框与绘图区整体的四边都不动，所以外层的对齐、图间距与标签照旧成立。
+    整理不成（组件太旧、放不下、验收不过）的那张退回外层的结果，不影响别的图。返回有没有哪张整理成了。"""
+
+    def tidy(p: Panel) -> bool:
+        if len(_inner_widths(p.manifest)) < 2:
+            return False
+        before = list(p.patches)
+        u = _box_rect(p)
+        w, h = p.box[2], p.box[3]
+        q = Panel(key=p.key, rel_id=p.rel_id, base=before, box=list(p.box), render=p.render)
+        try:
+            plan_figure(
+                q,
+                page={"w": w, "h": h, "margin": FRAME_PAD_MM},
+                target="page",
+                canvas="keep",
+                profile=profile,
+                label_pt=label_pt,
+                fix_spec=False,
+                solver=solver,
+                inside={
+                    "frame": [round(v, 4) for v in (u[0] * w, u[1] * h, (1 - u[2]) * w, (1 - u[3]) * h)],
+                    "had": had[p.key],
+                },
+            )  # fmt: skip
+            p.patches = q.patches
+            _render(p, p.patches)
+            bad = check(panels, tw, gap_mm, padding, labels, label_pt, page_h=page_h)
+            if bad and not _negligible(bad):
+                raise QuickLayoutError(
+                    "not_converged", ",".join(sorted({b["metric"] for b in bad}))
+                )
+        except QuickLayoutError as exc:
+            LOG.info("一键排版：%s 的内部没有整理成（%s），保留整体摆放", p.key, exc)
+            p.patches = before
+            _render(p, before)
+            return False
+        return True
+
+    # 逐张来：每张整理完都要拿全部图一起验收，并行会量到别的图的中间状态
+    done = False
+    for p in panels:
+        with bind() if bind is not None else nullcontext():
+            done = tidy(p) or done
+    return done
+
+
 def _page_height_limit(profile: dict, width_mm: float) -> float:
     """这一页排多高就算太高：`MAX_PAGE_H_MM` 与期刊最大图高里较小的。判法与容差同预检 `page-height`，
     免得刚排完就提示「图高超过上限」，也免得预检不报的页高白加一列。"""
@@ -860,6 +1193,7 @@ def plan(
     intent: dict | None = None,
     pro_api: int | None = None,
     pro_caps: frozenset[str] | None = None,
+    figure_solver: Callable[[dict], dict] | None = None,
 ) -> dict:
     """一键排版事务本体。成功返回 `{ok: True, panels: [{key, patches, box}], labels: [...], notes: [...]}`；
     失败抛 `QuickLayoutError`（调用方把每张图渲回 B0）。
@@ -967,16 +1301,36 @@ def plan(
         p.render = timed
     t_all = time.perf_counter()
 
-    def first_render(p: Panel) -> None:
+    def first_render(p: Panel) -> set[str]:
         phase_of[id(p)] = "b0"
         p.patches = list(p.base)
         _render(p, p.patches)
+        had[p.key] = _clashes(p.manifest)
+        original[p.key] = p.manifest
+        changed = _downscale(p, tw)
+        start[p.key] = list(p.patches)
+        return changed
 
+    had: dict[str, dict] = {}  # 各图原来就有的重叠
+    original: dict[str, dict | None] = {}  # 各图原样的 manifest
+    start: dict[str, list] = {}  # 各图的起点：原来的覆盖，大图幅的另加等比缩小
     _each(panels, first_render, bind)
     base_box = {p.key: list(p.box) for p in panels}
+    base_inner = {p.key: _inner_widths(p.manifest) for p in panels}
+    own_labels = {p.key for p in panels if _has_own_labels(p.manifest)}
+
+    def squeezed() -> bool:
+        """有没有哪张多子图的图，里面的子图被挤得太窄。"""
+        for p in panels:
+            now, was = _inner_widths(p.manifest), base_inner[p.key]
+            if len(was) >= 2 and any(now.get(g, w) < MIN_INNER_SHRINK * w for g, w in was.items()):
+                return True
+        return False
+
     base_size = {
         p.key: next(
-            (x for x in p.base if (x.get("gid"), x.get("prop")) == ("figure", "size_mm")), None
+            (x for x in start[p.key] if (x.get("gid"), x.get("prop")) == ("figure", "size_mm")),
+            None,
         )
         for p in panels
     }
@@ -1003,7 +1357,13 @@ def plan(
                     # （此时列数只是「每行至多几张」）才带；用户自己指定的列数不带，组件照旧。旧组件不认这个字段 = 照旧排
                     **({"fill_rows": True} if auto or cols is None else {}),
                 },
-                "panels": [_panel_input(ref, p) for ref, p in refs.items()],
+                "panels": [
+                    {
+                        **_panel_input(ref, p),
+                        **({"own_labels": True} if p.key in own_labels else {}),
+                    }
+                    for ref, p in refs.items()
+                ],
                 "fixed": [
                     {"ref": f"f{i + 1}", "box": [float(v) for v in f["box"]]}
                     for i, f in enumerate(fixed)
@@ -1031,7 +1391,8 @@ def plan(
                         "reason": reason if isinstance(reason, str) else "bad_shape",
                     }
             out = _apply_ops(result.get("ops"), refs, page)
-            labels = out["labels"] or labels
+            # 脚本里已经画了 a / b / c 的多子图：外面不再加一个标签（会与图里的重复，还会压在一起）
+            labels = [x for x in out["labels"] if by_short[x["ref"]] not in own_labels] or labels
 
             def advance(p: Panel, rnd: int = rnd) -> set[str]:
                 changed: set[str] = set()
@@ -1119,7 +1480,7 @@ def plan(
         p.box = list(base_box[p.key])
         p.patches = [
             x
-            for x in spec_done.get(p.key, p.base)
+            for x in spec_done.get(p.key, start[p.key])
             if (x.get("gid"), x.get("prop")) != ("figure", "size_mm")
         ]
         if base_size[p.key] is not None:
@@ -1132,12 +1493,13 @@ def plan(
     try:
         best = attempt(columns, fix_spec)
     except QuickLayoutError as exc:
-        if exc.code != "invalid_plan":
+        if exc.code not in ("invalid_plan", "page_too_small"):
             raise
         first_error = exc  # 列太窄，轴被挤得没有地方
     # 用户没指定列数、页高跟着内容：这个列数放不下就减一列再排，不把「放不下」直接丢给用户
     may_reduce = columns is None and canvas == "fit" and not ratios and not intent
     reduced: int | None = None
+    used: tuple[int | None, bool] = (columns, False)  # 最后采用的那一版是按几列排的
     if may_reduce and (best is None or (best[1] and not _negligible(best[1]))):
         tried = layoutintent.grid_columns(best[3]) if best else math.ceil(math.sqrt(len(panels)))
         for cols in range(tried - 1, 0, -1):
@@ -1145,11 +1507,12 @@ def plan(
             try:
                 got = attempt(cols, fix_spec and len(spec_done) < len(panels), True)
             except QuickLayoutError as exc:
-                if exc.code != "invalid_plan":
+                if exc.code not in ("invalid_plan", "page_too_small"):
                     raise
                 continue
             if not got[1] or _negligible(got[1]):
                 best, reduced = got, cols
+                used = (cols, True)
                 break
             if best is None:
                 best = got
@@ -1179,11 +1542,12 @@ def plan(
             try:
                 got = attempt(cols, fix_spec and len(spec_done) < len(panels), True)
             except QuickLayoutError as exc:
-                if exc.code != "invalid_plan":
+                if exc.code not in ("invalid_plan", "page_too_small"):
                     raise
                 continue
-            if (not got[1] or _negligible(got[1])) and page_height() <= max_h:
+            if (not got[1] or _negligible(got[1])) and page_height() <= max_h and not squeezed():
                 best = got
+                used = (cols, True)
                 break
         else:
             for p in panels:  # 一列都没有更好：热态回到原来那份
@@ -1214,6 +1578,55 @@ def plan(
         raise QuickLayoutError(
             "not_converged", ",".join(sorted({b["metric"] for b in bad})), tuple(refs_bad)
         )
+    # 每张图的框定好了，再把本身就是多子图的那几张在自己框里整理一遍（ADR 0199 2026-12-25 修订）
+    if solver is None or figure_solver is not None:
+
+        def tidy_all() -> bool:
+            return _tidy_insides(
+                panels, labels, had, tw=tw, gap_mm=float(gap_mm), padding=padding, profile=profile,
+                label_pt=label_pt, page_h=float(page["h"]) if canvas == "keep" else None, solver=figure_solver, bind=bind,
+            )  # fmt: skip
+
+        # 图内动过，占位就变了：外层再核一遍，直到框不再动——否则用户再点一次，版面会变
+        for _ in range(TIDY_ROUNDS):
+            if not tidy_all():
+                break
+            kept_state = {p.key: (list(p.patches), list(p.box)) for p in panels}
+            got = None
+            try:
+                got = attempt(used[0], False, used[1])
+            except QuickLayoutError as exc:
+                if exc.code not in ("invalid_plan", "page_too_small"):
+                    raise
+            moved = max(
+                abs(x - y) for p in panels for x, y in zip(p.box, kept_state[p.key][1], strict=True)
+            )
+            if got is None or (got[1] and not _negligible(got[1])) or moved <= BOX_STABLE_MM:
+                for p in panels:  # 没有更好，或本来就稳了：回到整理好的那份
+                    patches, box = kept_state[p.key]
+                    p.patches, p.box = list(patches), list(box)
+                    _render(p, p.patches)
+                break
+            _rank, bad, labels, grid, _state = got
+        else:
+            tidy_all()
+    # 图框都定了再抬柱顶数字：只在子图里面挪，不影响外层的占位
+    _each(panels, lambda p: _lift_bar_labels(p, had[p.key]), bind)
+    worse = [
+        p
+        for p in panels
+        if len(base_inner[p.key]) >= 2 and _fresh(_clashes(p.manifest), had[p.key])
+    ]
+    if worse:  # 原图没有、排完才出现的重叠：不当成功交出去
+        raise QuickLayoutError("not_converged", "clash", tuple(p.key for p in worse))
+    # 固定不动的东西（锁定 / 旋转 / 位图，以及没选中的图）不许被盖住：整版一起往下让，图与图的相对位置不变
+    down = _clear_of([p.box for p in panels], [f["box"] for f in fixed], float(gap_mm))
+    if down:
+        if canvas == "keep":
+            raise QuickLayoutError("figure_obstacle", "fixed boxes")
+        for p in panels:
+            p.box = [p.box[0], round(p.box[1] + down, 4), *p.box[2:]]
+        labels = [{**x, "y": round(x["y"] + down, 3)} for x in labels]
     notes = [{"code": "columns_reduced", "ref": "", "count": reduced}] if reduced else []
     notes += [{"code": "equal_aspect", "ref": p.key} for p in panels if p.equal_aspect]
     # 免费的「按期刊修正」自己判了不改（比如字号提上去图例会压住数据）：照实说，不绕过它的判断
@@ -1240,6 +1653,7 @@ def plan(
         "grid": grid_out,
         # 按规范修了哪几类（`fix_spec` 关着时为空）
         "spec_changes": sorted(spec_changed),
+        "unchanged": all(_looks_same(p, original[p.key]) for p in panels),
         **({"intent": intent_info} if intent_info is not None else {}),
     }
 
@@ -1251,6 +1665,23 @@ FIGURE_CMD = "quick_layout.plan_figure"
 #: 图内相邻两个坐标轴文字外沿之间的默认空隙（维护者 2026-11-26 定）
 INNER_GAP_MM = 1.5
 FIGURE_OPS = frozenset({"figure.size", "axes.position", "text.place", "label.place"})
+
+
+def _inner_widths(manifest: dict | None) -> dict[str, float]:
+    """这张图各主坐标轴绘图区的宽（mm）；认不出 = 空。"""
+    try:
+        return {m.gid: m.plot[2] - m.plot[0] for m in quicklayoutfig.analyze(manifest or {}).mains}
+    except ValueError:
+        return {}
+
+
+def _has_own_labels(manifest: dict | None) -> bool:
+    """脚本自己给各子图画了 a / b / c（认得出、一一对应，判据唯一出处 `quicklayoutfig.analyze`）。"""
+    try:
+        a = quicklayoutfig.analyze(manifest or {})
+    except ValueError:
+        return False
+    return len(a.mains) >= 2 and a.label_mode == "move"
 
 
 def figure_main_axes(manifest: dict) -> int:
@@ -1335,13 +1766,17 @@ def plan_figure(
     fixed: list[dict] | None = None,
     outer_gap_mm: float = 3.0,
     solver: Callable[[dict], dict] | None = None,
+    inside: dict | None = None,
 ) -> dict:
     """图内排版事务本体（ADR 0199 §十二）。**只算不写**，结果形状与 `plan()` 相同（`panels` 只有这一张）。
 
     排的单位是主坐标轴；twin、色条、共享轴标题按开源侧的确定规则跟着走（`quicklayoutfig.follow`），子图标签：
     脚本里画了就挪（`pos_frac`），没画或认不出就在画布上加（`labels`）；`fixed`：范围里固定不动的盒子（页面 mm），
     排好的图不许盖住它们（`outer_gap_mm`：放到它们下方时空出的图间距）。第 1 轮只改图幅（随后按规范修：
-    `position` 在 specfix 里算受保护的值），从第 2 轮起才写轴位置。失败抛 `QuickLayoutError`（调用方渲回 B0）。"""
+    `position` 在 specfix 里算受保护的值），从第 2 轮起才写轴位置。失败抛 `QuickLayoutError`（调用方渲回 B0）。
+
+    `inside`（`_tidy_insides` 用）= `{"frame": 绘图区整体到图框四边的 mm, "had": 原图就有的重叠}`：在外层定好的框里整理，
+    四边停在 `frame`，不在画布上加标签（外层已经给这张图留了一个）。"""
     if not licensed():
         raise QuickLayoutError("not_licensed")
     if (
@@ -1363,7 +1798,33 @@ def plan_figure(
         raise QuickLayoutError("too_few")
     if a.locked:
         raise QuickLayoutError("figure_obstacle", "locked axes")
+    had = inside["had"] if inside else _clashes(panel.manifest)
+    original = panel.manifest
+    own = a.size[0]
+    if (
+        target == "auto"
+        and canvas == "fit"
+        and _rule_width(profile, "double") is None
+        and KEEP_WIDTH_MM[0] <= own <= KEEP_WIDTH_MM[1]
+    ):
+        # 用户没选期刊也没选过宽度：好好的 183 mm 不无故压到 150 mm（ADR 0199 2026-12-26 修订）
+        try:
+            return plan_figure(
+                panel, page={**page, "w": own}, target="page", profile=profile, label_pt=label_pt,
+                gap_mm=gap_mm, fix_spec=fix_spec, fixed=fixed, outer_gap_mm=outer_gap_mm, solver=solver,
+            )  # fmt: skip
+        except QuickLayoutError as exc:
+            # 比双栏窄的图在原宽里排不下：照旧放宽到双栏再排
+            if own >= tw or exc.code not in ("page_too_small", "not_converged"):
+                raise
+            panel.patches = list(panel.base)
+            _render(panel, panel.patches)
+    downscaled = _downscale(panel, tw)
+    if downscaled:
+        a = quicklayoutfig.analyze(panel.manifest or {})
     main_set = {m.gid for m in a.mains}
+    # 列组按原图认一次、各轮不变；旧组件不认 `col_class`（没有回执）= 照旧列数相同就逐列对齐，验收也照旧
+    classes = quicklayoutfig.column_classes(a)
     label_mode = a.label_mode
     spec_changed: set[str] = set()
     bad: list[dict] = []
@@ -1372,6 +1833,8 @@ def plan_figure(
     varied = False
     lh = label_pt * PT_MM * 1.2
     lw = label_pt * PT_MM * 0.6 * 3
+    if inside and label_mode == "canvas":
+        lh = 0.0
     for rnd in range(1, MAX_ROUNDS + 1):
         refs = {m.gid: f"e{i + 1}" for i, m in enumerate(a.mains)}
         lab_refs = {lab.gid: f"l{i + 1}" for i, lab in enumerate(a.labels)}
@@ -1386,10 +1849,15 @@ def plan_figure(
         payload = {
             "round": rnd,
             "figure": {"size_mm": [round(w0, 4), round(h0, 4)]},
-            "target": {"width_mm": tw, "gap_mm": float(gap_mm), "padding_mm": padding},
+            "target": {
+                "width_mm": tw,
+                "gap_mm": float(gap_mm),
+                "padding_mm": padding,
+                **({"frame_mm": inside["frame"]} if inside else {}),
+            },
             "arrange": {"canvas": canvas, "page_h": float(page["h"])},
             "label": {
-                "mode": label_mode,
+                "mode": "none" if inside and label_mode == "canvas" else label_mode,
                 "pt": float(label_pt),
                 "items": [
                     {
@@ -1401,7 +1869,7 @@ def plan_figure(
                     for lab in a.labels
                 ],
             },
-            "axes": quicklayoutfig.solver_input(a, refs, band),
+            "axes": quicklayoutfig.solver_input(a, refs, band, classes),
             # 认不出归属的图级元素（含认不出的疑似标签）：只给外框比例与短号，不给文字（ADR 0198 §三）；
             # 旧组件不认这个字段 = 不绕，结果照样由下面的验收判
             "obstacles": [
@@ -1418,6 +1886,9 @@ def plan_figure(
             ],
         }
         result = _ask_figure(solver, payload)
+        if inside and not result.get("error") and result.get("frame") is not True:
+            # 旧组件不认「四边停在哪」：照它排会挪动外层已对齐的位置，反复点会越排越高
+            raise QuickLayoutError("unavailable", "frame_unsupported")
         if result.get("error") in ("page_too_small", "figure_obstacle"):
             raise QuickLayoutError(result["error"])
         # 求解器说个别标签为了绕开障碍物偏移不同：只放宽「标签偏移一致」这一条，重叠照样判
@@ -1482,9 +1953,20 @@ def plan_figure(
         panel.patches = patches
         _render(panel, panel.patches)
         a = quicklayoutfig.analyze(panel.manifest or {})
+        fresh = _fresh(_clashes(panel.manifest), had)
+        if fresh and legend_issues(panel.manifest) and _fix_legends(panel):
+            # 图例换了位置，占位变了：按新的占位再量（不合格就再排一轮）
+            a = quicklayoutfig.analyze(panel.manifest or {})
+            fresh = _fresh(_clashes(panel.manifest), had)
+        if _lift_bar_labels(panel, had):
+            a = quicklayoutfig.analyze(panel.manifest or {})
+            fresh = _fresh(_clashes(panel.manifest), had)
         if {m.gid for m in a.mains} != main_set or a.label_mode != label_mode:
             raise QuickLayoutError("not_converged", "axes changed")
         canvas_xy = plan_ops["canvas"] if label_mode == "canvas" else []
+        canvas_xy = quicklayoutfig.drop_labels_on(
+            canvas_xy, a, quicklayoutfig.legend_only(panel.manifest or {}, a)
+        )
         canvas_rects = [[x, y, x + lw, y + lh] for x, y in canvas_xy]
         bad = quicklayoutfig.check(
             a,
@@ -1492,15 +1974,22 @@ def plan_figure(
             padding=padding,
             canvas_labels=canvas_rects,
             uniform_labels=not varied,
+            classes=classes if result.get("col_class") is True else None,
+            label_grid=result.get("label_grid") is True,
         )
         # 图铺满页宽：图幅宽 = 目标宽度（保持画布时 = 画布宽），不信求解器自己的
         if abs(a.size[0] - tw) > WIDTH_TOL_MM:
             bad.append({"metric": "width", "mm": round(a.size[0], 3)})
+        # 原图没有、排完才出现的重叠 = 排坏了（原图本来就有的不算在排版头上）
+        if fresh:
+            bad.append({"metric": "clash", "count": len(fresh)})
         if not bad:
             break
     LOG.info("图内排版 总 %.2fs：%s", time.perf_counter() - t_all, bad or "ok")
     if bad:
         code = "figure_obstacle" if any(b["metric"] == "obstacle" for b in bad) else "not_converged"
+        if [b["metric"] for b in bad] == ["clash"] and legend_issues(panel.manifest):
+            raise QuickLayoutError(code, "legend_overlap", (panel.key,), why="legend_overlap")
         raise QuickLayoutError(code, ",".join(sorted({b["metric"] for b in bad})))
     w, h = a.size
     # 图铺满页宽（缩放 = 1）：画布上的框与图幅等大，先试页面左上角；与范围里固定不动的盒子（位图、旋转 / 锁定的图）
@@ -1551,4 +2040,5 @@ def plan_figure(
         "notes": notes,
         "grid": None,
         "spec_changes": sorted(spec_changed),
+        "unchanged": _looks_same(panel, original),
     }

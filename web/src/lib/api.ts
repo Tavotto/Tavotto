@@ -5475,7 +5475,8 @@ export interface QuickLayoutRequest {
   /** 不能改图幅的面板（非图、旋转 / 翻转、位图）：只当障碍物 / 固定盒子 */
   fixed: { key: string; box: [number, number, number, number] }[]
   page: { w: number; h: number; margin: number }
-  target: 'single' | 'double' | 'page'
+  /** auto = 用户没选过宽度：按规范的双栏；规范没写栏宽时单张多子图保持原宽 */
+  target: 'single' | 'double' | 'page' | 'auto'
   gap_mm: number
   profile: unknown
   label_pt: number
@@ -5579,6 +5580,8 @@ export type QuickLayoutResponse =
       /** 网格（拖分隔线重排用）；后端说不出 = null（图内排版没有网格） */
       grid: QuickLayoutGrid | null
       replay_required: boolean
+      /** 每张图里面排完都与原来看不出差别（各处 ≤ 0.3 mm、样式没改）；摆放与序号由前端自己比 */
+      unchanged?: boolean
       /** `figure` = 图内排版（只有一张可排的图、图里有好几个坐标轴）；多图排版不带 */
       mode?: 'figure'
       /** 请求带了 `intent` 才有 */
@@ -5658,6 +5661,7 @@ function isQuickLayoutResponse(body: Record<string, unknown>): boolean {
   return (
     body.ok === true &&
     (body.mode === undefined || body.mode === 'figure') &&
+    (body.unchanged === undefined || typeof body.unchanged === 'boolean') &&
     (body.intent === undefined || (isRec(body.intent) && typeof body.intent.applied === 'boolean')) &&
     isQuickLayoutGrid(body.grid) &&
     Array.isArray(body.panels) &&

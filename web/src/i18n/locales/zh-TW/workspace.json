@@ -1171,6 +1171,7 @@
     "rotatePanelUnsupported": "圖只能以 90° 為單位旋轉",
     "rotatePanelSkipped_other": "有 {{count}} 張圖未旋轉（圖只能以 90° 為單位旋轉）",
     "quickLayoutDone": "已完成排版",
+    "quickLayoutUnchanged": "版面已經整齊，未作更動",
     "quickLayoutUndo": "復原",
     "quickLayoutTooFew": "至少需要兩張圖",
     "quickLayoutStale": "圖已有變更。請再次執行「自動排版」。",
@@ -2274,6 +2275,7 @@
   "quickLayout": {
     "targetLabel": "寬度",
     "target": {
+      "auto": "自動",
       "double": "雙欄",
       "page": "整頁",
       "single": "單欄"

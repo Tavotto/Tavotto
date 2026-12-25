@@ -947,6 +947,7 @@
     "minor_width": "Épaisseur des graduations secondaires",
     "mutation_scale": "Échelle de la pointe",
     "ncol": "Colonnes",
+    "offset_pt": "Décalage de position",
     "orientation": "Orientation",
     "origin": "Origine",
     "outline_visible": "Contour",
