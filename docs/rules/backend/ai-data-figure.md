@@ -95,6 +95,7 @@ order: 249
 - **文本表的分块与几层表头（ADR 0247 修订 2026-12-24 第二版）**：`adf.TextBook` 当成一张工作表读，只在原来的文本读法读不成时才走（`_as_sheet`），读得成的一字不变；少一格的行不补（`data_ragged`）；脚本写 `read_grid`，与 `read_xlsx` 共用 `grid_table`。只读一块时不问模型表头行。看护 `tests/test_ai_data_text_blocks.py`。
 - **组名只写在每组第一行（ADR 0247 修订 2026-12-24 第三版）**：`_groups_once` 证据齐全才补，在 `_summarize`（v2）里判一次（合画只在读各份时判，拼好的表传 `fill_once=False`，否则脚本读出的表和摘要对不上）；摘要记 `fill_down`，脚本包一层 `fill_groups`。新加读表路径时经 `_summarize` + `_reader_expr` / `_xlsx_reader_expr`，别自己拼读表那一句。看护 `tests/test_ai_data_groups_once.py`。
 - **候选表头读法（ADR 0247 修订 2026-12-25）**：`ai_data_candidates` 只在 `xlsx_layers` 等原有读法全部失败之后问；「数值列的表头里、表头以上不许有数」是硬约束，不许改成扣分；别往里加针对某种写法的分支，先看通用特征。
+- **框选（ADR 0247 修订 2026-12-25）**：工作表认不出表头、又没有可挑的块时，概览带 `grid`（`sheet_grid`：原样格子 + 工作表行号），清单 `sheets[].selectable`；前端 `RegionPicker` 框出的一块就是 `TableRef.region`，走挑块那条路，没有另一套读法。框选的一块读不成也带 `grid`，可以重选。空表、列数超限、文本表不给。看护 `tests/test_ai_data_box_select.py`、`regionPicker.test.tsx`。
 - **固定用例集**：`tests/fixtures/data_figure_cases/cases.json`（格式与判定器见 `tests/support/data_figure_cases.py` 文档串）；每条自带 `reference`（好回答）与 `trap`（踩坑），用例自证。手动入口 `scripts/dev/data_figure_bench.py`：默认假回答；`--real` 才连真模型，必须 `--max-calls` ≥ 用例数 × 2，**真实跑分花额度，开跑前先报预算**。
 
 ### 读懂数据（`engine/ai_data_roles.py`，ADR 0178 修订 2026-11-19，第 1 步）
@@ -137,7 +138,7 @@ order: 249
 - **两个条件 × 分组、排序图误差线（ADR 0178 修订 2026-12-24）**：`condition_columns` 只凭名字证据（`conventions.two_conditions`）成立，量级相近本身不算；规则不替用户连配对线。横向排序图的误差线画不了就退回不带误差线的原图，不报错。看护 `tests/test_ai_data_conditions.py`。
 - **成图细节（ADR 0178 修订 2026-12-24）**：写进坐标轴标题与图例的单位一律过 `typeset_units`，不写 `⁻¹` 这类字体里没有的字；`legend_hits_data` 不得按「高度大于 0」筛掉线段示意。看护 `tests/test_ai_data_finish.py`。
 - **表头写明怎么排的宽表（ADR 0178 修订 2026-12-24）**：名字证据只在 `ai_data_conventions` 判（`all_conditions`、`one_quantity_groups`、`numbered_subjects`、`named_pairs`、`count_or_p`），形状仍由 `wide_groups` / `replicate_columns` / `xy_pairs` 判，两边都成立才换推荐；证据缺一样就照旧，用户点过列不生效。看护 `tests/test_ai_data_condition_names.py`。
-- **没有共用横轴的宽表（ADR 0178 修订 2026-12-25 四，issue #3494）**：几个指标各有同样的几组（`conventions.quantity_groups`）按组比较，单位或量级不同就每个指标各出图（`quantity_blocks`）；各组自带、名字认不出的横轴只在各组第一列都朝同一方向严格有序时认（`_own_axes`）。只有同名或只有形状都不够。看护 `tests/test_ai_data_two_quantities.py`。
+- **没有共用横轴的宽表（ADR 0178 修订 2026-12-25 四，issue #3494）**：几个指标各有同样的几组（`conventions.quantity_groups`）按组比较，单位或量级不同就每个指标各出图（`quantity_blocks`）；各组自带、名字认不出的横轴只在各组第一列都朝同一方向严格有序时认（`_own_axes`）。只有同名或只有形状都不够。分开画的各指标 `title_code` 相同，`items[].quantity`（指标名）进 `candidateIdentity`，少了它第二个指标点不到。看护 `tests/test_ai_data_two_quantities.py`、`web/src/lib/dataFigureIdentity.test.ts`。
 - **附着的汇总行与三层表头（ADR 0178 修订 2026-12-25 五）**：`Mean` / `SEM` / `n` 行只在标签列其余格子全空、连成一段、位于首尾时去掉（`adf._stat_rows`，脚本多包一层 `drop_stat_rows`，去掉了哪几行在 `stat_rows`），概览的 `stat_rows` 供右栏说明；三列以上、像同一种量、第一列无序也不叫横轴名的，没连 AI 也按组比较（`conventions.unnamed_axis_free`，维护者 2026-12-25 改判）；三层表头最外层不同的各画各的（`_outer_blocks`）。看护 `tests/test_ai_data_stat_rows.py`。
 - **没见过的公开表（ADR 0178 修订 2026-12-24）**：新的列名证据只加在 `ai_data_conventions`，每条带反例；成对横轴词用 `pair_axis`，不许放进 `_AXIS_LEAF`；「同一横坐标连着几行」是不是重复测量只由 `logged_x` 判，规则与校验同用。看护 `tests/test_ai_data_unseen_names.py`。
 - **分峰拟合图（ADR 0178 修订 2026-12-23）**：`y` 的顺序固定为 原始、背景、包络线、各峰，模板按下标取；峰叠到背景上只走 `trend_data(..., base=)`，脚本与期望值同一份。画的值与表里不同时必须用 `peak_fit_raised` 的说明。看护 `tests/test_ai_data_peak_fit.py`。

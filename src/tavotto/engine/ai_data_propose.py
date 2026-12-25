@@ -286,6 +286,8 @@ class Item:
     variant: dict | None = None
     #: 这一张是按另一种理解画的（`Candidate.reading`）；其余 None（响应里没有这一项）
     reading: dict | None = None
+    #: 几个指标分开画时这一张画的是哪个指标（`Candidate.quantity`）；其余 None（响应里没有这一项）
+    quantity: str | None = None
     #: 给界面「依据」那句话用的数（`candidate_facts`；大表 / 把列当分组 = None，响应里没有这一项）
     facts: dict | None = None
     #: 多个 y 的趋势图每条线各自的数（`series_facts`；单个 y / 大表 / 把列当分组 = None，响应里没有这一项）；有它时没有 `facts`
@@ -1943,6 +1945,7 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
         **({"error_missing_for": item.error_missing} if item.error_missing else {}),
         **({"variant": item.variant} if sess.merge is not None and sess.merge.splittable else {}),
         **({"reading": item.reading} if item.reading is not None else {}),
+        **({"quantity": item.quantity} if item.quantity is not None else {}),
         **({"why_not": item.why_not} if item.why_not is not None and not recommended else {}),
     }
 
@@ -2767,6 +2770,7 @@ def _propose(
             glyphs_missing=gaps,
             variant=cand.variant.to_dict() if cand.variant is not None else None,
             reading=cand.reading.to_dict() if cand.reading is not None else None,
+            quantity=cand.quantity,
             why_not=(
                 None
                 if purpose is None or not order or cand.reading is not None

@@ -377,6 +377,23 @@ export function backendErrorMsg(e: unknown): UiMessage {
   return literal(e instanceof Error ? e.message : String(e))
 }
 
+function originResettable(params: Record<string, unknown> | undefined): UiMessage | null {
+  if (!Array.isArray(params?.reasons)) return null
+  const keys = params.reasons.map((reason) => `backend.${String(reason)}`)
+  if (!keys.length || !keys.every((key) => i18n.exists(key, { ns: 'errors' }))) return null
+  return keys
+    .map((key) => msg(key, undefined, 'errors'))
+    .reduce((first, second) => msg('originRefusal.pair', { first, second }, 'errors'))
+}
+
+/** 打不开的 Origin 工程在提示条第二行放什么：能恢复默认的只放做法（第一行已经说了没放进去），否则放通用句。 */
+export function originRefusalHint(params: Record<string, unknown> | undefined): UiMessage {
+  const items = originResettable(params)
+  return items
+    ? msg('originRefusal.remedy', { items }, 'errors')
+    : msg('backend.origin_import_unsupported', undefined, 'errors')
+}
+
 /**
  * 「code + params → 当前语言的一句话」的内核，给不经 ApiError 走的结构化
  * 错误用（试运行探测的 result.error 是 200 响应里的**结果**，不是 HTTP
@@ -393,6 +410,12 @@ export function backendCodeMsg(
   if (code === 'origin_copy_page_failed' && typeof params?.reason === 'string' && params.reason !== code) {
     const detail = backendCodeMsg(params.reason, params.cause as Record<string, unknown> | undefined, params.reason)
     return msg('backend.origin_copy_page_failed', { page: params.page, detail }, 'errors')
+  }
+  // Only settings that reopen once put back to their default carry a
+  // `backend.<reason>` name; anything else keeps the general sentence.
+  if (code === 'origin_import_unsupported') {
+    const items = originResettable(params)
+    if (items) return msg('originRefusal.resettable', { items }, 'errors')
   }
   if (code === 'artifact_source_unavailable') return artifactErrorMsg({ params })
   // T03：用户给了参数但脚本仍因参数停下——同一个稳定码，文案不能再说"没带参数"
@@ -8275,6 +8298,8 @@ export interface AiDataSheet {
   code: string | null
   /** 读不成是因为里面放着几块数据：有几块可挑；其余没有这一项 */
   blocks?: number
+  /** 认不出表头、也没有可挑的块：可以由用户框选一块 */
+  selectable?: boolean
 }
 
 /** 工作表里可挑的一块（后端 `ai_data_layout.data_blocks`） */
@@ -8376,6 +8401,14 @@ export interface AiDataOverview {
   raw_lines: { line: number; text: string }[]
   /** 工作表里放着几块数据（整张读不成，或读得成、其实并排几张表）：可挑的几块；其余没有这一项 */
   blocks?: AiDataBlock[]
+  /** 工作表认不出表头、又没有可挑的块（或框选的一块读不成）：整张表原样的格子，给用户框选；整行为空的不在里面 */
+  grid?: AiDataGridRow[]
+}
+
+export interface AiDataGridRow {
+  /** 工作表行号（1 起） */
+  line: number
+  cells: string[]
 }
 
 /** 一个数据文件（或 XLSX 的一张表）的概览；读不了不是 HTTP 错误（200 + `status: "unreadable"`） */
@@ -8449,6 +8482,8 @@ export interface AiDataProposeItem {
   variant?: { kind: 'split'; column: string } | { kind: 'by_file' } | null
   /** 横轴 / 纵轴是规则猜的时，按另一种理解画的那一张：点它 = 换成 `answers` 重新出图（`columns` 是换回规则默认）；其余没有这一项 */
   reading?: AiDataReading | null
+  /** 几个指标分开画时这一张画的是哪个指标（同一个 `title_code`，靠它分开）；其余没有这个键。用户数据里的表头文字，只进候选身份 */
+  quantity?: string
   /** 这张图是按什么数出来的（「依据」那句话的素材）：表里的行数、画进去的行数、组数、每组观测数范围、不同横轴取值个数；大表 / 把列当分组时没有这一项 */
   facts?: AiDataFacts
   /** 多个 y 的趋势图每条线各自的数（有它时没有 `facts`；单个 y / 大表 / 把列当分组时没有这一项）；旧响应没有 */

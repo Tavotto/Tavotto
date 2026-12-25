@@ -29,6 +29,7 @@ from tavotto.engine import (
     nativeggplot_source,
     nativesession,
     pool,
+    scriptadjust,
 )
 from tavotto.engine.fixtools import cmdsandbox, winappcontainer
 
@@ -95,6 +96,7 @@ def test_native_r_source_candidate_replays_successive_edits(tmp_path):
                     "result": result.as_posix(),
                     "adapter": ADAPTER.as_posix(),
                     "bridge": (native / "ggplot_bridge.R").as_posix(),
+                    "markers": [scriptadjust.BEGIN, scriptadjust.END],
                     **extra,
                 },
                 ensure_ascii=False,
@@ -149,6 +151,44 @@ def test_native_r_source_candidate_replays_successive_edits(tmp_path):
         colours = _pdf_text_colors(pdf)
         assert colours["Signal"] == {0x206A30}
         assert colours["Input"] == {0x892854}
+    # The user appends another step after Tavotto's block, then edits again.
+    end = scriptadjust.END.encode() + b"\r\n"
+    appended = first.data.replace(
+        end, end + '`signal 📈` <- `signal 📈` +\r\n  ggplot2::labs(y = "Mine")\r\n'.encode()
+    )
+    staged.write_bytes(appended)
+    later = run("anchor")
+    assert later["line"] > anchor["line"]
+    third = nativeggplot_source.build(
+        appended, object_name, changes, later["line"], later["byte"], themes=later["themes"]
+    )
+    assert third.data.startswith(appended[: appended.index(b"ggplot2::ggsave")])
+    staged.write_bytes(third.data)
+    run(
+        "replay",
+        palettes=(native.parent / "color_palettes.json").as_posix(),
+        frame_pt=[288, 216],
+        stem="signal",
+        pdf=(stage / "appended.pdf").as_posix(),
+    )
+    colours = _pdf_text_colors(stage / "appended.pdf")
+    assert colours["Signal"] == {0x206A30} and colours["Input"] == {0x892854}
+    assert "Mine" in colours
+    # The block is followed by the appended step, so the next anchor still works.
+    assert run("anchor")["line"] == later["line"]
+
+    # Hand-written code inside the markers, or the same call without them, is
+    # not Tavotto's and still breaks the sequence.
+    end = scriptadjust.END.encode()
+    begin = scriptadjust.BEGIN.encode()
+    for tampered in (
+        appended.replace(end, b"print(1)\r\n" + end),
+        appended.replace(begin + b"\r\n", b""),
+    ):
+        assert tampered != appended
+        staged.write_bytes(tampered)
+        run("anchor", rejected=b"consecutive sequence")
+
     before = (stage / "standalone.pdf").read_bytes()
     interleaved = source.replace(
         "`signal 📈` <- `signal 📈`".encode(),

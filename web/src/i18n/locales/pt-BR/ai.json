@@ -667,6 +667,11 @@
       "leadFile_other": "{{count}} tabelas deste arquivo podem ser representadas. Selecione uma para começar.",
       "row": "Tabela"
     },
+    "region": {
+      "lead": "Arraste para selecionar a área do gráfico, incluindo os nomes das colunas.",
+      "draw": "Gerar gráfico",
+      "failed": "A área selecionada não tem nomes de colunas. Inclua-os na seleção."
+    },
     "reading": {
       "groups": "Cada coluna é um grupo",
       "first_result": "“{{column}}” como eixo y",
@@ -969,6 +974,7 @@
       "blocks_many": "{{count}} tabelas",
       "blocks_other": "{{count}} tabelas",
       "unsure": "Não confirmado",
+      "select": "Selecionar área",
       "unreadable": "Ilegível",
       "unread": "Não lido",
       "empty": "Ainda não há arquivos de dados neste projeto",

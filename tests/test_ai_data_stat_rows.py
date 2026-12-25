@@ -119,6 +119,7 @@ def test_different_outer_headings_do_not_share_an_axis():
     s = adf._summarize([cols, *values], path_name="t.csv", sha256="0", size=1, parse=adf.parse_cell)
     got = first(s)
     assert [c.recipe.stack for c in got[:2]] == [tuple(cols[:4]), tuple(cols[4:])]
+    assert [c.quantity for c in got[:2]] == ["accuracy", "rt"]  # 界面靠它分开同名的两张
     assert all(
         set(c.recipe.stack) <= set(cols[:4]) or set(c.recipe.stack) <= set(cols[4:])
         for c in got

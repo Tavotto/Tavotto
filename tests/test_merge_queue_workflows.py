@@ -1296,7 +1296,7 @@ class TestGates:
     #: 每档独立定片数。改片数同步这里与 docs/rules/ci/pytest-shards.md 的实测。
     _EXPECTED_SHARD_COUNTS = {
         "backend-fast": 15,
-        "backend-platforms": {"macos-latest": 8, "windows-latest": 16},
+        "backend-platforms": {"macos-latest": 10, "windows-latest": 16},
     }
 
     @pytest.mark.parametrize("job_id", ["backend-fast", "backend-platforms"])
@@ -1361,19 +1361,19 @@ class TestGates:
         ), f"{job_id} 的分片证据 artifact 名字里没有片号——两片会互相覆盖"
 
     def test_full_ci_pull_requests_drop_exactly_the_macos_backend_shards(self):
-        """2026-12-18 维护者批准：full-ci PR 不跑 macOS 后端 8 片，merge_group 一片不少。
+        """2026-12-18 维护者批准：full-ci PR 不跑 macOS 后端各片，merge_group 一片不少。
         Windows 在两种事件上必须相同；Gate 步骤要在 summary 写明 full-ci 的绿不含 macOS 后端。"""
         block = _job(CI, "backend-platforms")
         queue = _matrix_cells(block, "merge_group")
         pr = _matrix_cells(block, "pull_request")
         assert [c for c in queue if c["os"] != "macos-latest"] == pr
         assert {c["os"] for c in pr} == {"windows-latest"}
-        assert len(queue) - len(pr) == 8
+        assert len(queue) - len(pr) == 10
         gate = _code(_job(CI, "ci-integration-gate"))
         full_ci_branch = gate.split('elif [ "$GATE_FULL_CI" = "true" ]; then', 1)[1].split("fi\n")[
             0
         ]
-        assert "macOS 后端 8 片" in full_ci_branch and "GITHUB_STEP_SUMMARY" in full_ci_branch
+        assert "macOS 后端 10 片" in full_ci_branch and "GITHUB_STEP_SUMMARY" in full_ci_branch
 
     def test_package_rescue_runs_only_for_a_merge_group_whose_package_died(self):
         """package 的 runner 失联（failure）或 job 超时（cancelled）时，红腿自己的快速失败步骤跑不到；

@@ -33,6 +33,96 @@ function targetMap(svg: SVGSVGElement, raw: string): Record<string, TargetEntry>
 const escaped = (id: string) => typeof CSS !== 'undefined' && CSS.escape
   ? CSS.escape(id) : id.replace(/["\\]/g, '\\$&')
 
+function idSelector(id: string): string {
+  if (id && typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+    return `#${CSS.escape(id)}`
+  }
+  return `[id="${escaped(id)}"]`
+}
+
+/** 同一 SVG 子树内出现重复 id 时的哨兵标记，避免误认唯一目标 */
+const DUPLICATE_ID = Symbol('duplicate-svg-id')
+type IdIndexMap = Map<string, Element | typeof DUPLICATE_ID>
+
+interface IdIndexEntry {
+  map: IdIndexMap | null
+  dirty: boolean
+  observer: MutationObserver
+}
+
+/**
+ * 按 SVG 实例缓存其子树内的 id 索引，并通过 MutationObserver（childList + id 属性）
+ * 在 DOM 变动时同步失效（读取前调用 takeRecords()，不依赖异步 microtask）。
+ * 仅在多目标解析时按需建立，且严格限定在单个 `<svg>` 后代范围内，多面板同 id 互不干扰。
+ */
+const idIndexes = new WeakMap<SVGSVGElement, IdIndexEntry>()
+
+function buildIdIndex(svg: SVGSVGElement): IdIndexMap {
+  const index: IdIndexMap = new Map()
+  let cur: Element | null = svg.firstElementChild
+  while (cur) {
+    const id = cur.id
+    if (id) {
+      index.set(id, index.has(id) ? DUPLICATE_ID : cur)
+    }
+    if (cur.firstElementChild) {
+      cur = cur.firstElementChild
+      continue
+    }
+    while (cur && cur !== svg && !cur.nextElementSibling) {
+      cur = cur.parentElement
+    }
+    if (!cur || cur === svg) break
+    cur = cur.nextElementSibling
+  }
+  return index
+}
+
+function getIdIndex(svg: SVGSVGElement): IdIndexMap {
+  if (typeof MutationObserver === 'undefined') return buildIdIndex(svg)
+  let entry = idIndexes.get(svg)
+  if (!entry) {
+    const created: IdIndexEntry = {
+      map: null,
+      dirty: true,
+      observer: new MutationObserver(() => {
+        created.dirty = true
+      }),
+    }
+    created.observer.observe(svg, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['id'],
+    })
+    idIndexes.set(svg, created)
+    entry = created
+  } else if (!entry.dirty && entry.observer.takeRecords().length > 0) {
+    entry.dirty = true
+  }
+  if (entry.dirty || !entry.map) {
+    entry.observer.takeRecords()
+    entry.map = buildIdIndex(svg)
+    entry.dirty = false
+  }
+  return entry.map
+}
+
+/**
+ * 在指定 `<svg>` 子树内按 id 查找首个匹配后代，严格不越界到其他面板的同 id 元素。
+ * 优先走 `ownerDocument.getElementById`（O(1)），命中且确属当前 svg 后代时直接返回；
+ * 多面板同 id、离屏或 ShadowRoot 场景退回作用域内 `svg.querySelector`。
+ */
+export function findSvgElementById(svg: SVGSVGElement | null, id: string): Element | null {
+  if (!svg) return null
+  if (id && svg.isConnected && svg.getRootNode() === svg.ownerDocument) {
+    const el: Element | null = svg.ownerDocument.getElementById(id)
+    if (!el) return null
+    if (el !== svg && svg.contains(el)) return el
+  }
+  return svg.querySelector(idSelector(id))
+}
+
 /**
  * 只用于当前挂载 SVG 的临时 DOM 预览，不产生可写入文档的几何。
  * 镜像缺席才走旧单 gid；有镜像时缺项、坏目标、非 pt wrapper 或非 antichain 均拒绝。
@@ -46,7 +136,7 @@ export function svgPreviewTargets(
   const raw = svg.getAttribute(MIRROR)
   try {
     if (raw === null) {
-      const node = svg.querySelector(`[id="${escaped(gid)}"]`)
+      const node = findSvgElementById(svg, gid)
       return { mapped: false, nodes: node ? [node] : [] }
     }
     const map = targetMap(svg, raw)
@@ -54,15 +144,23 @@ export function svgPreviewTargets(
     const entry = map[gid]
     const wanted = new Set([...entry.transform, ...entry.style])
     const nodes = new Map<string, Element>()
-    // A spatial curve can paint thousands of disjoint marker runs. Resolve
-    // both operations against the current DOM in one pass, including duplicate ids.
-    if (wanted.size) {
-      const selector = wanted.size === 1 ? `[id="${escaped(entry.transform[0] ?? entry.style[0])}"]` : '[id]'
-      for (const node of svg.querySelectorAll(selector)) {
-        if (!wanted.has(node.id)) continue
+    // 多目标时使用带 MutationObserver 同步失效的 SVG 局部 id 索引，
+    // 避免每帧全量 `querySelectorAll('[id]')` 扫描整棵 SVG，同时保留重 id 拒绝与坐标校验。
+    if (wanted.size === 1 && !idIndexes.has(svg)) {
+      const onlyId = entry.transform[0] ?? entry.style[0]
+      for (const node of svg.querySelectorAll(idSelector(onlyId))) {
+        if (node.id !== onlyId) continue
         if (nodes.has(node.id) || node.hasAttribute('data-tavotto-native-viewport-pt')
           || svgPreviewCoordinates(svg, node.parentElement)?.space !== 'native-pt') return null
         nodes.set(node.id, node)
+      }
+    } else if (wanted.size) {
+      const index = getIdIndex(svg)
+      for (const id of wanted) {
+        const node = index.get(id)
+        if (!node || node === DUPLICATE_ID || node.hasAttribute('data-tavotto-native-viewport-pt')
+          || svgPreviewCoordinates(svg, node.parentElement)?.space !== 'native-pt') return null
+        nodes.set(id, node)
       }
     }
     if (nodes.size !== wanted.size) return null

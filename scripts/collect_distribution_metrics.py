@@ -69,6 +69,8 @@ for _stream in (sys.stdout, sys.stderr):
 REPO_OWNER = "Tavotto"
 REPO_NAME = "Tavotto"
 PYPI_PACKAGE = "tavotto"
+#: 同源 `engine/brand.py` 的 BETA_RELEASE_TAG（本脚本不装产品包就能跑，所以各写一份，用例比对）
+BETA_RELEASE_TAG = "desktop-beta"
 
 GITHUB_API = "https://api.github.com"
 PYPISTATS_API = "https://pypistats.org/api"
@@ -264,6 +266,9 @@ def github_release_snapshots(releases: list[dict], observed_date: str) -> list[d
             continue
         release_id = _clamp(release.get("id"), 10**12)
         tag = str(release.get("tag_name") or "")[:32] or "untagged"
+        # 测试版的固定预发布（ADR 0234）不进发行量：附件会轮换删除，下的人也不是新用户
+        if tag == BETA_RELEASE_TAG:
+            continue
         for asset in release.get("assets") or []:
             if not isinstance(asset, dict):
                 continue
@@ -520,6 +525,26 @@ def _upstream_note(raw: bytes, token: str) -> str:
         return "（响应体不是 JSON 对象）"
     parts = [f"{k}={_scrub(body.get(k))}" for k in ("code", "error", "detail") if body.get(k)]
     return " ".join(parts) or "（响应体里没有 code/error/detail）"
+
+
+#: 一次请求最多送几条。代理一批收 500 条 / 256 KiB（`MAX_METRICS_BATCH`、`MAX_METRICS_BODY`）；发版一多，一天的快照就会越过它
+#: （2026-12-20 起每天 413）。留出余量，按条数拆就不会撞到字节上限。
+BATCH_SIZE = 300
+
+
+def transmit_all(events: list[dict], url: str, token: str) -> TransmitResult:
+    """按批送。任何一批没被接受就停在那里，原样报那一批的结局——重跑安全（snapshot_key 去重）。"""
+    chunks = [events[i : i + BATCH_SIZE] for i in range(0, len(events), BATCH_SIZE)] or [events]
+    result = transmit(chunks[0], url, token)
+    for n, chunk in enumerate(chunks[1:], start=2):
+        if result.tier != ACCEPTED:
+            break
+        result = transmit(chunk, url, token)
+        if result.tier != ACCEPTED:
+            result.message = f"第 {n}/{len(chunks)} 批：{result.message}"
+    if result.tier == ACCEPTED and len(chunks) > 1:
+        result.message = f"已分 {len(chunks)} 批上报 {len(events)} 条到 {url}"
+    return result
 
 
 def transmit(events: list[dict], url: str, token: str) -> TransmitResult:
@@ -791,7 +816,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return EXIT_MISSING_CONFIG
 
-    result = transmit(events, url, metrics_token)
+    result = transmit_all(events, url, metrics_token)
     if result.tier == ACCEPTED:
         print(f"* {result.message}", file=sys.stderr)
         return result.exit_code

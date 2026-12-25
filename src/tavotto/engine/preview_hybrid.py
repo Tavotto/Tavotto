@@ -212,6 +212,8 @@ _RESAMPLE_CACHE_MAX_INPUT_BYTES = 256 << 20
 # `_resample` 在这两个边界之外会 warn 并降采样；命中缓存会吞掉那条 warning，不缓存
 _RESAMPLE_MAX_ROWS = 1 << 24
 _RESAMPLE_MAX_COLS = 1 << 23
+# 非连续视图按行块拷进复用暂存区再喂给哈希：额外内存严格受限于 64 KiB，且避免高维视图退化为逐像素循环
+_RESAMPLE_NONCONTIG_SCRATCH_BYTES = 64 << 10
 
 _resample_cache_on: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "tavotto_preview_resample_cache", default=False
@@ -305,18 +307,26 @@ def _resample_key(image_obj, data, out_shape, transform, args, kwargs):
     if resample is None:
         resample = image_obj.get_resample()
     digest = hashlib.sha256()
-    digest.update(f"{data.dtype.str}|{data.shape}".encode())
     _hash_array(digest, data)
-    if masked is not None:
+    data_digest = digest.digest()
+    if masked is None:
+        mask_key = None
+    else:
         mask = np.ma.getmask(masked)
         if mask is np.ma.nomask:
-            digest.update(b"|nomask|")
+            mask_key = "nomask"
+        elif type(mask) is np.ndarray:
+            mask_digest = hashlib.sha256()
+            _hash_array(mask_digest, mask)
+            mask_key = (mask.dtype.str, mask.shape, mask_digest.digest())
         else:
-            digest.update(b"|mask|")
-            _hash_array(digest, mask)
+            return None
     matrix = np.asarray(transform.get_matrix(), dtype=float)
     return (
-        digest.digest(),
+        data.dtype.str,
+        data.shape,
+        data_digest,
+        mask_key,
         tuple(int(n) for n in out_shape),
         matrix.tobytes(),
         float(alpha),
@@ -329,19 +339,44 @@ def _resample_key(image_obj, data, out_shape, transform, args, kwargs):
 
 
 def _hash_array(digest, arr) -> None:
-    """按 C 顺序把数组内容喂给哈希，**不整份拷贝**：连续的直接喂内存；不连续的（切片 / 转置出来的视图）
-    逐行拷一行再喂——同样的内容不论内存布局都得到同一个摘要，额外内存只有一行（Codex #530：
-    `np.ascontiguousarray` 在每次调用、包括命中时都整份拷一遍源数组）。"""
+    """按 C 顺序流式把数组内容喂给哈希，**不整份拷贝**。
+
+    - C 连续且无 0 步长：零拷贝直接喂给 `digest.update`；
+    - 非连续（切片 / 转置 / F 序 / 负步长 / 0 步长广播视图）：按行块拷进复用暂存区
+      （严格 `≤ 64 KiB`）再喂给哈希，既保证额外内存有严格上界，又避免 3D 非连续视图
+      退化为逐像素 Python 循环；同样的内容不论内存布局都得到逐位一致的摘要（Codex #530：
+      `np.ascontiguousarray` 整份拷贝会放大峰值内存）。
+    """
+    if arr.size == 0:
+        return
+    if arr.flags.c_contiguous and 0 not in arr.strides:
+        digest.update(memoryview(arr.reshape(-1)).cast("B"))
+        return
     import numpy as np
 
-    if arr.flags.c_contiguous:
-        digest.update(arr.view(np.uint8).data if arr.ndim else arr.tobytes())
+    if arr.ndim == 1:
+        step = max(1, _RESAMPLE_NONCONTIG_SCRATCH_BYTES // max(arr.itemsize, 1))
+        n = arr.shape[0]
+        buf = np.empty(min(step, n), dtype=arr.dtype)
+        for i in range(0, n, step):
+            sl = arr[i : i + step]
+            sub = buf[: len(sl)]
+            sub[:] = sl
+            digest.update(memoryview(sub).cast("B"))
+        return
+    row_bytes = arr[0].nbytes
+    if row_bytes <= _RESAMPLE_NONCONTIG_SCRATCH_BYTES:
+        chunk_rows = max(1, _RESAMPLE_NONCONTIG_SCRATCH_BYTES // max(row_bytes, 1))
+        n = arr.shape[0]
+        buf = np.empty((min(chunk_rows, n),) + arr.shape[1:], dtype=arr.dtype)
+        for i in range(0, n, chunk_rows):
+            sl = arr[i : i + chunk_rows]
+            sub = buf[: len(sl)]
+            sub[:] = sl
+            digest.update(memoryview(sub.reshape(-1)).cast("B"))
         return
     for row in arr:
-        if row.ndim > 1:
-            _hash_array(digest, row)
-        else:
-            digest.update(np.ascontiguousarray(row).tobytes())
+        _hash_array(digest, row)
 
 
 def _resample_lookup(key):

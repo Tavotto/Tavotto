@@ -655,6 +655,11 @@
       "leadFile_other": "这个文件里有 {{count}} 块数据可以绘图，请选择一块。",
       "row": "数据块"
     },
+    "region": {
+      "lead": "请拖动框选要绘图的区域（含列名）。",
+      "draw": "绘图",
+      "failed": "选中的区域缺少列名，请连同列名一起框选。"
+    },
     "reading": {
       "groups": "每列是一组",
       "first_result": "以「{{column}}」为纵轴",
@@ -955,6 +960,7 @@
       "sheets_other": "{{count}} 张工作表",
       "blocks_other": "{{count}} 块数据",
       "unsure": "待确认",
+      "select": "待框选",
       "unreadable": "无法读取",
       "unread": "未读取",
       "empty": "项目里还没有数据文件",

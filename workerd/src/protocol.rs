@@ -6,7 +6,14 @@
 //!
 //! 完整契约见 `docs/adr/0004-workerd-supervisor.md`。
 
+use std::collections::BTreeMap;
+use std::io::Write;
+
+use serde_json::value::RawValue;
 use serde_json::{json, Value};
+
+/// 仅拆分顶层键的 JSON 对象：各字段值保持原始 JSON 字节切片，供大载荷透传。
+pub type RawObject = BTreeMap<String, Box<RawValue>>;
 
 /// 本协议版本。加字段不升版本，改语义 / 删字段才升。
 pub const SUPERVISOR_PROTOCOL_VERSION: u64 = 1;
@@ -108,13 +115,13 @@ impl Request {
     /// 错误装箱是为了让 `Result` 的两个变体不至于差出一个 `ProtoError` 那么大
     /// （clippy 的 `result_large_err`）——成功路径才是热路径。
     pub fn parse(line: &str) -> Result<Request, Box<(Option<String>, ProtoError)>> {
-        let value: Value = serde_json::from_str(line).map_err(|e| {
+        let mut value: Value = serde_json::from_str(line).map_err(|e| {
             Box::new((
                 None,
                 ProtoError::new(CODE_BAD_REQUEST, false, format!("JSON 解析失败: {e}")),
             ))
         })?;
-        let obj = value.as_object().ok_or_else(|| {
+        let obj = value.as_object_mut().ok_or_else(|| {
             Box::new((
                 None,
                 ProtoError::new(CODE_BAD_REQUEST, false, "请求必须是 JSON 对象"),
@@ -165,7 +172,8 @@ impl Request {
                 ProtoError::new(CODE_BAD_REQUEST, false, "op 必须是非空字符串"),
             )));
         }
-        let payload = obj.get("payload").cloned().unwrap_or_else(|| json!({}));
+        // 直接把 payload 移出，避免无谓深克隆整棵请求对象。
+        let payload = obj.remove("payload").unwrap_or_else(|| json!({}));
         if !payload.is_object() && !payload.is_null() {
             return Err(Box::new((
                 rid,
@@ -214,22 +222,57 @@ impl Request {
     }
 }
 
+/// 成功响应的载荷体。
+///
+/// supervisor 本地构造的小响应继续用 `Value`；来自 worker 子进程的响应（可能携带
+/// 8–16 MiB 内联 `svg` 和大型 `manifest`）用 `Raw`，避免 DOM 建树与二次深克隆。
+#[derive(Debug, Clone)]
+pub enum ResponseBody {
+    Value(Value),
+    Raw(RawObject),
+}
+
+impl ResponseBody {
+    /// 往响应体顶层注入一个 supervisor 附带的标量字段（例如 `queue_wait_ms`）。
+    pub fn insert_field(&mut self, key: &str, value: Value) {
+        match self {
+            ResponseBody::Value(Value::Object(fields)) => {
+                fields.insert(key.into(), value);
+            }
+            ResponseBody::Value(_) => {}
+            ResponseBody::Raw(fields) => {
+                if let Ok(raw) = serde_json::value::to_raw_value(&value) {
+                    fields.insert(key.into(), raw);
+                }
+            }
+        }
+    }
+}
+
 /// 一条待写回 Flask 的响应。
 #[derive(Debug, Clone)]
 pub struct Response {
     pub request_id: Option<String>,
     pub session_id: Option<String>,
     pub generation: Option<u64>,
-    pub body: Result<Value, ProtoError>,
+    pub body: Result<ResponseBody, ProtoError>,
 }
 
 impl Response {
     pub fn ok(request_id: &str, result: Value) -> Self {
+        Self::ok_body(request_id, ResponseBody::Value(result))
+    }
+
+    pub fn ok_raw(request_id: &str, fields: RawObject) -> Self {
+        Self::ok_body(request_id, ResponseBody::Raw(fields))
+    }
+
+    pub fn ok_body(request_id: &str, body: ResponseBody) -> Self {
         Self {
             request_id: Some(request_id.to_string()),
             session_id: None,
             generation: None,
-            body: Ok(result),
+            body: Ok(body),
         }
     }
 
@@ -248,43 +291,140 @@ impl Response {
         self
     }
 
-    pub fn to_line(&self) -> String {
-        let mut out = json!({
-            "supervisor_protocol_version": SUPERVISOR_PROTOCOL_VERSION,
-            "request_id": self.request_id,
-        });
-        let map = out.as_object_mut().expect("json! 出来的一定是对象");
+    /// 直接把响应写成一行 JSON（不带末尾 `\n`），全程不克隆业务字段、不重转义 `RawValue`。
+    pub fn write_line(&self, writer: &mut impl Write) -> std::io::Result<()> {
+        writer.write_all(b"{")?;
+        let mut first = true;
+
+        // 与旧实现 `map.insert` 保持同一覆盖语义：若响应体自身已携带同名键
+        // （例如 `open_session` 里的 `session_id`），只写响应体那一份，绝不产出重复键。
+        let overrides = |key: &str| match &self.body {
+            Ok(ResponseBody::Value(Value::Object(map))) => map.contains_key(key),
+            Ok(ResponseBody::Raw(map)) => map.contains_key(key),
+            _ => false,
+        };
+
+        if !overrides("supervisor_protocol_version") {
+            write_field_key(&mut *writer, &mut first, "supervisor_protocol_version")?;
+            serde_json::to_writer(&mut *writer, &SUPERVISOR_PROTOCOL_VERSION)
+                .map_err(json_io_err)?;
+        }
+        if !overrides("request_id") {
+            write_field_key(&mut *writer, &mut first, "request_id")?;
+            serde_json::to_writer(&mut *writer, &self.request_id).map_err(json_io_err)?;
+        }
         if let Some(sid) = &self.session_id {
-            map.insert("session_id".into(), json!(sid));
+            if !overrides("session_id") {
+                write_field_key(&mut *writer, &mut first, "session_id")?;
+                serde_json::to_writer(&mut *writer, sid).map_err(json_io_err)?;
+            }
         }
         if let Some(gen) = self.generation {
-            map.insert("generation".into(), json!(gen));
+            if !overrides("generation") {
+                write_field_key(&mut *writer, &mut first, "generation")?;
+                serde_json::to_writer(&mut *writer, &gen).map_err(json_io_err)?;
+            }
         }
         match &self.body {
-            Ok(result) => {
-                map.insert("ok".into(), json!(true));
+            Ok(ResponseBody::Value(result)) => {
+                if !overrides("ok") {
+                    write_field_key(&mut *writer, &mut first, "ok")?;
+                    writer.write_all(b"true")?;
+                }
                 if let Some(fields) = result.as_object() {
                     for (key, value) in fields {
-                        map.insert(key.clone(), value.clone());
+                        write_field_key(&mut *writer, &mut first, key)?;
+                        serde_json::to_writer(&mut *writer, value).map_err(json_io_err)?;
                     }
                 }
             }
+            Ok(ResponseBody::Raw(fields)) => {
+                if !overrides("ok") {
+                    write_field_key(&mut *writer, &mut first, "ok")?;
+                    writer.write_all(b"true")?;
+                }
+                for (key, raw) in fields {
+                    write_field_key(&mut *writer, &mut first, key)?;
+                    write_raw_single_line(&mut *writer, raw)?;
+                }
+            }
             Err(error) => {
-                map.insert("ok".into(), json!(false));
-                map.insert("error".into(), error.to_json());
+                write_field_key(&mut *writer, &mut first, "ok")?;
+                writer.write_all(b"false")?;
+                write_field_key(&mut *writer, &mut first, "error")?;
+                serde_json::to_writer(&mut *writer, &error.to_json()).map_err(json_io_err)?;
             }
         }
-        serde_json::to_string(&out).unwrap_or_else(|_| {
-            // 序列化一个纯 JSON 值不可能失败；真失败了也必须回一行合法 JSON，
-            // 否则 Flask 侧的 reader 线程会被一行垃圾带崩。
-            format!(
-                "{{\"supervisor_protocol_version\":{},\"request_id\":null,\"ok\":false,\
-                 \"error\":{{\"code\":\"internal\",\"retryable\":true,\
-                 \"message\":\"响应序列化失败\",\"traceback\":\"\"}}}}",
-                SUPERVISOR_PROTOCOL_VERSION
-            )
-        })
+        writer.write_all(b"}")
     }
+
+    fn estimated_line_bytes(&self) -> usize {
+        let mut len: usize = 160;
+        if let Ok(ResponseBody::Raw(fields)) = &self.body {
+            for (k, v) in fields {
+                len = len.saturating_add(k.len() + v.get().len() + 6);
+            }
+        }
+        len
+    }
+
+    pub fn to_line(&self) -> String {
+        let mut buf = Vec::with_capacity(self.estimated_line_bytes());
+        if self.write_line(&mut buf).is_ok() {
+            if let Ok(text) = String::from_utf8(buf) {
+                return text;
+            }
+        }
+        // 序列化一个纯 JSON 值不可能失败；真失败了也必须回一行合法 JSON，
+        // 否则 Flask 侧的 reader 线程会被一行垃圾带崩。
+        format!(
+            "{{\"supervisor_protocol_version\":{},\"request_id\":null,\"ok\":false,\
+             \"error\":{{\"code\":\"internal\",\"retryable\":true,\
+             \"message\":\"响应序列化失败\",\"traceback\":\"\"}}}}",
+            SUPERVISOR_PROTOCOL_VERSION
+        )
+    }
+}
+
+fn write_field_key(writer: &mut impl Write, first: &mut bool, key: &str) -> std::io::Result<()> {
+    if !*first {
+        writer.write_all(b",")?;
+    }
+    *first = false;
+    serde_json::to_writer(&mut *writer, key).map_err(json_io_err)?;
+    writer.write_all(b":")
+}
+
+fn json_io_err(err: serde_json::Error) -> std::io::Error {
+    if err.is_io() {
+        err.into()
+    } else {
+        std::io::Error::new(std::io::ErrorKind::InvalidData, err)
+    }
+}
+
+/// 写出已校验的原始 JSON 切片，并保证结果不含裸 `\r`/`\n`（守住单行 JSON-lines 协议）。
+fn write_raw_single_line(writer: &mut impl Write, raw: &RawValue) -> std::io::Result<()> {
+    let text = raw.get();
+    if !text.contains('\r') && !text.contains('\n') {
+        return writer.write_all(text.as_bytes());
+    }
+    // 合法 JSON 文本里的裸 `\r`/`\n` 只可能出现在字符串外的空白位置，
+    // 替换为空格不改变任何 JSON 语义，却能避免 Python text-mode 按 `\r` 误分行。
+    let mut start = 0;
+    for (idx, byte) in text.bytes().enumerate() {
+        if byte == b'\r' || byte == b'\n' {
+            if start < idx {
+                writer.write_all(&text.as_bytes()[start..idx])?;
+            }
+            writer.write_all(b" ")?;
+            start = idx + 1;
+        }
+    }
+    if start < text.len() {
+        writer.write_all(&text.as_bytes()[start..])?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -149,9 +149,13 @@ def test_the_two_channels_share_no_identity():
     ) == ("tavotto-beta", "tavotto")
 
 
-def test_beta_overlay_has_no_update_source_and_no_link_scheme():
-    assert BETA_CONF["plugins"]["updater"]["endpoints"] == []
-    assert BETA_CONF["bundle"]["createUpdaterArtifacts"] is False
+def test_beta_overlay_reads_its_own_manifest_and_has_no_link_scheme():
+    assert BETA_CONF["plugins"]["updater"]["endpoints"] == [
+        f"{brand.RELEASES_URL}/download/{brand.BETA_RELEASE_TAG}/latest.json"
+    ]
+    assert not brand.BETA_RELEASE_TAG.startswith("v")  # v* 会触发正式发布，而且建了就动不了
+    assert "createUpdaterArtifacts" not in BETA_CONF["bundle"]
+    assert "version" not in BETA_CONF  # 只在 CI 的 checkout 里写，不进仓库
     overlay = TAURI / BETA_CONF["bundle"]["macOS"]["infoPlist"]
     assert plistlib.loads(overlay.read_bytes())["CFBundleURLTypes"] == []
     for icon in [
@@ -193,6 +197,25 @@ def test_license_store_is_the_stable_one_on_both_channels(home, monkeypatch):
     assert where.is_relative_to(config.data_dir(channel="stable"))
     assert not where.is_relative_to(config.data_dir())
     assert lic.sign_body({"op": "activate", "ts": 1})["device_pub"] == first
+
+
+def test_directory_created_by_the_other_app_mid_check_is_still_used(home, monkeypatch):
+    """另一个应用在判断的中途建好了 `license/`：仍要用它，不能当成被同名文件占着而另开 `pro-license/`。"""
+    legacy = config.data_dir(channel="stable") / lic.DIR_NAME
+    assert not legacy.exists()
+    real, seen = os.stat, []
+
+    def stat(path, *args, **kwargs):
+        try:
+            return real(path, *args, **kwargs)
+        finally:
+            if not seen and str(path) == str(legacy):
+                seen.append(path)
+                os.makedirs(legacy)
+
+    monkeypatch.setattr(os, "stat", stat)
+    assert lic._store_dir() == legacy
+    assert seen, "没有走到判断"
 
 
 def _first_use(env: dict, barrier, out) -> None:
@@ -340,6 +363,30 @@ def test_update_status_carries_the_channel_in_both_modes(home, beta, monkeypatch
     assert (got["channel"], got["app_name"]) == ("beta", "Tavotto Beta")
 
 
+@pytest.mark.parametrize(
+    ("channel", "shell", "shown"),
+    [
+        ("beta", "9.9.9-beta.57", "9.9.9-beta.57"),
+        ("beta", "", None),
+        ("beta", "<b>1</b>", None),
+        ("stable", "9.9.9-beta.57", None),
+    ],
+)
+def test_the_desktop_beta_shows_its_own_version_and_download_page(
+    home, monkeypatch, channel, shell, shown
+):
+    """只影响显示：`current_version()`（兼容、诊断、协议用的那个）不变。"""
+    from tavotto import app as app_module
+
+    monkeypatch.setattr(brand, "CHANNEL", channel)
+    monkeypatch.setenv("TAVOTTO_BETA_VERSION", shell)
+    monkeypatch.setitem(app_module.app.config, "TAVOTTO_DESKTOP_MODE", True)
+    got = app_module.app.test_client().get("/api/update/check").get_json()
+    assert got["current"] == (shown or updater.current_version())
+    assert got["releases_url"].endswith("/releases/tag/desktop-beta") is (channel == "beta")
+    assert "beta" not in updater.current_version()
+
+
 def test_version_endpoint_reports_the_channel(monkeypatch):
     from tavotto import app as app_module
 
@@ -451,7 +498,12 @@ def _resolve(tmp_path, **env) -> tuple[int, dict[str, str], str]:
         | values
         | env
         # macOS 自带的 bash 3.2 在 UTF-8 区域下会把紧跟变量的全角标点并进变量名
-        | {"LC_ALL": "C", "GITHUB_OUTPUT": str(out), "GITHUB_STEP_SUMMARY": str(tmp_path / "sum")},
+        | {
+            "LC_ALL": "C",
+            "GITHUB_RUN_NUMBER": "57",
+            "GITHUB_OUTPUT": str(out),
+            "GITHUB_STEP_SUMMARY": str(tmp_path / "sum"),
+        },
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -468,6 +520,7 @@ needs_bash = pytest.mark.skipif(sys.platform == "win32", reason="需要真 bash�
 def test_a_beta_build_ignores_the_stable_tag_of_the_same_version(tmp_path):
     code, got, _ = _resolve(tmp_path)
     assert code == 0 and got["channel"] == "beta" and got["publish"] == "false"
+    assert (got["version"], got["tag"]) == ("1.2.3-beta.57", "v1.2.3-beta.57")
 
 
 @needs_bash
@@ -498,6 +551,7 @@ def test_a_tag_push_is_always_stable(tmp_path):
     """tag 触发没有输入；就算有，也不看。"""
     code, got, _ = _resolve(tmp_path, EVENT="push", TAG="v1.2.3", CHANNEL_IN="beta")
     assert code == 0 and got["channel"] == "stable" and got["publish"] == "true"
+    assert got["version"] == "1.2.3"
 
 
 def test_beta_never_enters_the_stable_qualification_chain():
@@ -505,13 +559,12 @@ def test_beta_never_enters_the_stable_qualification_chain():
     assert "needs.trust.outputs.channel == 'stable'" in jobs["build"]["if"]
     assert "build" in jobs["dispatch_lab"]["needs"] and "if" not in jobs["dispatch_lab"]
     assert jobs["desktop"]["with"]["channel"] == "${{ needs.trust.outputs.channel }}"
-    # 正式版用户的更新清单绝不由测试版构建产出，更新包的私钥也不给它
+    # 正式版用户的更新清单绝不由测试版构建产出；测试版的清单另有一个 job，且不在正式版里跑
+    assert jobs["beta_assemble"]["if"] == "needs.trust.outputs.channel == 'beta'"
+    assert jobs["beta_assemble"]["permissions"] == {"contents": "read"}
     desk = _jobs("desktop-tauri.yml")
     assert desk["updater-manifest"]["if"] == (
         "${{ inputs.release_build && inputs.channel != 'beta' }}"
-    )
-    assert desk["build"]["env"]["TAURI_SIGNING_PRIVATE_KEY"].startswith(
-        "${{ inputs.channel != 'beta' && "
     )
 
 

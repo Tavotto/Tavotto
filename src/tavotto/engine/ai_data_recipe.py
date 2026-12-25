@@ -4636,12 +4636,14 @@ class Reading:
 class Candidate:
     """一个备选：配方（已过 `validate_recipe`）+ 标题 / 理由文案码（`CANDIDATE_CODES`）。排在第一的就是推荐。
     `variant` 只在合画成对出现时有（见 `CandidateVariant`），其余一律 None。
-    `reading`：这一张是按**另一种理解**画的（`Reading`），其余 None。"""
+    `reading`：这一张是按**另一种理解**画的（`Reading`），其余 None。
+    `quantity`：几个指标分开画时（`_each_quantity`）这一张画的是哪个指标，其余 None。"""
 
     code: str
     recipe: FigureRecipe
     variant: CandidateVariant | None = None
     reading: Reading | None = None
+    quantity: str | None = None
 
 
 @dataclass(frozen=True)
@@ -6356,12 +6358,24 @@ def _with_conventions(cands: Candidates, values: adf.DataSummary | None) -> Cand
     return replace(cands, items=tuple(items))
 
 
+def _block_quantity(block) -> str:
+    """一块里各列共同的前几层表头 = 指标名；一层都不共同时取第一列组名之前那一段。"""
+    levels = [c.split(" · ")[:-1] for c in block]
+    same = [names[0] for names in zip(*levels) if len(set(names)) == 1]
+    shared = same if all(lv[: len(same)] == same for lv in levels) else []
+    return " · ".join(shared) or block[0].rpartition(" · ")[0]
+
+
 def _each_quantity(blocks, picks: dict | None, core) -> Candidates | None:
     """几个指标不能共用一根轴时，每个指标各出自己的分组比较，轮流排（第一张是第一个指标）；有一个画不出就 None，照原样画。"""
     each = [core({**(picks or {}), "x": "none", "y": list(b)}) for b in blocks or ()]
     if not each or not all(isinstance(c, Candidates) and c.items for c in each):
         return None
-    turns = [c for row in zip_longest(*(c.items for c in each)) for c in row if c is not None]
+    # 各指标的标题码、画法都相同：候选上带指标名（`_block_quantity`），界面才分得开它们
+    named = [
+        [replace(c, quantity=_block_quantity(b)) for c in one.items] for b, one in zip(blocks, each)
+    ]
+    turns = [c for row in zip_longest(*named) for c in row if c is not None]
     return replace(each[0], items=tuple(turns[:MAX_CANDIDATES]))
 
 

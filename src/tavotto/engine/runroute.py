@@ -1887,11 +1887,14 @@ def decide(
     policy: str = POLICY_COMPATIBLE,
     last_success: str | None = None,
     operator_enabled: bool = True,
+    safe_reads_saves: bool = False,
 ) -> Route:
     """脚本事实 + 运行目录档 + 项目根 + 策略 + 上次成功的执行语义 → 路由。纯函数（`realpath(project_root)` 之外无 IO）。
 
     优先级：用户显式（`safe_only`）· 运维开关 > 上次成功沿用 > 静态高置信 > 默认 safe。
-    `last_success` 由调用方核过（`launchctx.verify`：脚本 / 解释器 / 运行目录没变）后才传，本模块不判其真假。"""
+    `last_success` 由调用方核过（`launchctx.verify`：脚本 / 解释器 / 运行目录没变）后才传，本模块不判其真假。
+    `safe_reads_saves`：safe 的暂存覆盖层开着，`savefig(P)` 之后读得回 P（ADR 0239 D1）——R1 就不再是送去 native 的理由，
+    证据照实带出；个别仍读不回的由 0127 的回退兜底。"""
     if policy == POLICY_SAFE_ONLY:
         return Route(EXECUTION_SAFE, REASON_USER_EXPLICIT, CONFIDENCE_HIGH)
     if not operator_enabled:
@@ -1903,6 +1906,8 @@ def decide(
         return Route(EXECUTION_SAFE, REASON_ORDINARY_PLOT, CONFIDENCE_LOW, blind_spots=(blind,))
     evidence, dynamic, high_r1, high_r3 = _static(facts, _where(project_root, script, cwd_mode))
     blind = BLIND_SPOTS
+    if safe_reads_saves:
+        high_r1 = False
     if (high_r1 or high_r3) and facts.guarded_ops:
         # 伤害闸门：存在 safe 守卫会拦的操作时，不为「可达性证明」赌——直达 native 会让它们真实执行。
         # 静默回退（ADR 0127）兜住真需要 native 的脚本；证据照实带出
@@ -1966,6 +1971,7 @@ def route_for_file(
     policy: str = POLICY_COMPATIBLE,
     last_success: str | None = None,
     operator_enabled: bool = True,
+    safe_reads_saves: bool = False,
     source: bytes | None = None,
 ) -> Route:
     """`facts_of_file` + `decide`，并量总耗时（`Route.elapsed_ms`，本地诊断 / 基准读；不进遥测）。
@@ -1991,5 +1997,6 @@ def route_for_file(
         policy=policy,
         last_success=last_success,
         operator_enabled=operator_enabled,
+        safe_reads_saves=safe_reads_saves,
     )
     return dataclasses.replace(route, elapsed_ms=(time.perf_counter() - started) * 1000.0)
