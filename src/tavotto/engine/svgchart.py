@@ -1107,7 +1107,7 @@ def _scaffold_fragment(
                 mixedtext.set_runs(
                     artist,
                     runs["lines"],
-                    plain=caption,
+                    plain="\n".join("".join(r["text"] for r in line) for line in runs["lines"]),
                     color=runs["color"],
                     follow=runs["follow"],
                     pitch=runs.get("pitch"),

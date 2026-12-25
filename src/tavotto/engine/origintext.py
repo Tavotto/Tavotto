@@ -408,23 +408,49 @@ def _line_rows(lines, family):
         yield scale, _LINE_EMS.get(face, _PAGE_LINE_EMS)
 
 
-def line_pitch(lines, size, family=None):
+# Measured on Origin 2027 exports of multiline notes, in ems of the line: a
+# superscript opens its line above the baseline, a subscript below it.
+_SUPERSCRIPT_EM, _SUBSCRIPT_EM = 0.142, 0.248
+
+
+def line_scripts(source):
+    """Which native lines hold a superscript and which a subscript."""
+    rows = _LINE_BREAK.split(source)[::2]
+    if any("\\=(" in row for row in rows):
+        raise OriginFormatError("Unresolved line positions around stacked scripts")
+    return [("\\+(" in row, "\\-(" in row) for row in rows]
+
+
+def line_pitch(lines, size, family=None, scripts=()):
     """Baseline distances of the lines, in the unit of ``size``."""
     rows = [(size * scale, ems) for scale, ems in _line_rows(lines, family)]
+    marks = list(scripts) or [(False, False)] * len(rows)
+    # The script offsets were measured with the default font only.
+    if len(marks) != len(rows) or (family in _LINE_EMS and any(map(any, marks))):
+        raise OriginFormatError("Unresolved line positions around a text script")
     return [
-        upper * upper_ems[0] + lower * lower_ems[1]
-        for (upper, upper_ems), (lower, lower_ems) in zip(rows, rows[1:])
+        upper * (upper_ems[0] + _SUBSCRIPT_EM * marks[i][1])
+        + lower * (lower_ems[1] + _SUPERSCRIPT_EM * marks[i + 1][0])
+        for i, ((upper, upper_ems), (lower, lower_ems)) in enumerate(
+            zip(rows, rows[1:], strict=False)
+        )
     ]
 
 
-def last_baseline(lines, height, family=None):
+def last_baseline(lines, height, family=None, *, scripts=(), size=0):
     """The last baseline below the top of the saved box, which holds every line.
 
-    It follows the box alone, so a new font size keeps the text's anchor.
+    Plain lines follow the box alone, so a new font size keeps the text's anchor.
+    Scripts change the box by no simple rule, so their lines follow the font size.
     """
     rows = list(_line_rows(lines, family))
-    em = height / sum(scale * ems[2] for scale, ems in rows)
-    return em * rows[0][0] * _FIRST_BASELINE_EM + sum(line_pitch(lines, em, family))
+    em, raised = height / sum(scale * ems[2] for scale, ems in rows), 0
+    if any(map(any, scripts)):
+        em = size
+        raised = _SUPERSCRIPT_EM * scripts[0][0]
+    return em * rows[0][0] * (_FIRST_BASELINE_EM + raised) + sum(
+        line_pitch(lines, em, family, scripts)
+    )
 
 
 def has_commands(text):

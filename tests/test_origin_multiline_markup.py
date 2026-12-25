@@ -106,9 +106,9 @@ def test_new_wording_keeps_a_font_set_on_the_whole_caption(newline):
 MARKUP = Path(__file__).parent / "fixtures/origin/markup/multiline-markup.opju"
 
 
-def _note(client, page, text="alpha\nbeta)"):
+def _note(client, page, text="alpha\nbeta)", sample=MARKUP):
     response = client.post(
-        f"/api/assets/import?name=markup.opju&page={page}", data=MARKUP.read_bytes()
+        f"/api/assets/import?name=markup.opju&page={page}", data=sample.read_bytes()
     )
     assert response.status_code == 201, response.get_json()
     imported = response.get_json()["imported_chart"]
@@ -142,29 +142,6 @@ def test_no_page_reports_formatting_that_was_left_out(page):
         MARKUP.read_bytes(), {"tavotto": "t", "matplotlib": "t", "numpy": "t"}, page=page
     )
     assert "text_appearance" not in diagnostics
-
-
-def test_a_new_size_on_a_mixed_note_reopens_as_it_was_drawn(project):
-    client = project[0]
-    file, opened, gid, _ = _note(client, "Size")
-    patches = [e for e in opened["overrides"] if (e["gid"], e["prop"]) != (gid, "fontsize")]
-    patches.append({"gid": gid, "prop": "fontsize", "value": 40})
-    hot = _render(client, opened["chart"], patches, file=file)
-    saved = post_origin_copy(
-        client, file, opened, chart=opened["chart"], patches=patches, render=hot
-    )
-    assert saved.status_code == 201, saved.get_json()
-    again = client.post(
-        "/api/assets/import?name=again.opju&page=Size", data=read_origin_copy(saved.get_json())
-    ).get_json()
-    cold = _render(
-        client,
-        again["imported_chart"]["chart"],
-        again["imported_chart"]["overrides"],
-        file=again["id"],
-    )
-    # The source identifiers name the file, which the copy changed.
-    assert re.sub(r"tvsrc_\w+", "", hot["svg"]) == re.sub(r"tvsrc_\w+", "", cold["svg"])
 
 
 @pytest.mark.parametrize(("text", "italic"), [("gamma\ndelta)", True), ("gamma", False)])
@@ -208,3 +185,111 @@ def test_an_unverified_command_is_not_shown_as_text():
     assert not origintext.has_commands("\\l(1) %(1) \\(40)")
     assert origintext.has_commands("\\ad(x)")
     assert origintext.inline_caption("\\ad(x)", 0) is None
+
+
+RICH = MARKUP.with_name("rich-notes.opju")
+ENGINE = {"tavotto": "t", "matplotlib": "t", "numpy": "t"}
+
+
+@pytest.mark.parametrize(
+    ("page", "drawn"),
+    [
+        (
+            "Words",
+            [
+                [("Sample", "bold"), (" ", None), ("n", "italic"), (" = 5", None)],
+                [("an ", None), ("under", "underline"), (" word", None)],
+            ],
+        ),
+        (
+            "Inks",
+            [
+                [("red", "#FF0000"), (" and ", None), ("blue", "#0000FF")],
+                [("Big", 1.5), (" small", None)],
+            ],
+        ),
+    ],
+)
+def test_common_mixed_notes_keep_each_run(page, drawn):
+    _, chart, _, diagnostics = originchart.import_page(RICH.read_bytes(), ENGINE, page=page)
+    found = [
+        [
+            (
+                run["text"],
+                run.get("weight")
+                or run.get("style")
+                or ("underline" if run.get("underline") else None)
+                or run.get("color")
+                or run.get("scale"),
+            )
+            for run in item["runs"]["lines"][0]
+        ]
+        for item in chart["model"]["texts"]
+        if "runs" in item
+    ]
+    assert sorted(found, key=str) == sorted(drawn, key=str)
+    assert "text_appearance" not in diagnostics
+
+
+@pytest.mark.parametrize(
+    ("source", "advances"),
+    [
+        # Measured on Origin 2027 at 36 pt and 300 dpi (150 px an em).
+        ("X\r\na\\-(1)\r\nX", [165, 203]),
+        ("X\r\na\\+(1)\r\nX", [187, 165]),
+        ("a\\-(1)\r\nX\r\nX", [203, 165]),
+        ("X\r\na\\-(1)b\\+(2)\r\nX", [187, 203]),
+        ("a\\-(1)\r\na\\-(2)\r\nX", [203, 203]),
+    ],
+)
+def test_a_script_opens_its_line_as_origin_does(source, advances):
+    lines = [[{"text": "x"}]] * 3
+    scripts = origintext.line_scripts(source)
+    measured = origintext.line_pitch(lines, 150, scripts=scripts)
+    assert measured == pytest.approx(advances, abs=1.5)
+
+
+def test_the_editable_text_of_a_mixed_note_is_drawn_run_by_run(project):
+    client = project[0]
+    response = client.post("/api/assets/import?name=rich.opju&page=Words", data=RICH.read_bytes())
+    assert response.status_code == 201, response.get_json()
+    imported = response.get_json()["imported_chart"]
+    svg = _render(client, imported["chart"], imported["overrides"], file=response.get_json()["id"])[
+        "svg"
+    ]
+    element = re.search(r"<text [^>]*>Sample</text>", svg)[0]
+    assert "font-weight: 700" in element
+
+
+@pytest.mark.parametrize(
+    ("sample", "page", "text", "status"),
+    [
+        (MARKUP, "Size", "alpha\nbeta)", 201),
+        # Lines around a script follow the saved size, which the kept box cannot
+        # confirm after replay: refused rather than saved somewhere else.
+        (RICH, "Lines", "A\nα$_{1}$\nnote", 409),
+    ],
+)
+def test_a_new_size_on_a_mixed_note_reopens_or_is_refused(project, sample, page, text, status):
+    client = project[0]
+    file, opened, gid, _ = _note(client, page, text, sample)
+    patches = [e for e in opened["overrides"] if (e["gid"], e["prop"]) != (gid, "fontsize")]
+    patches.append({"gid": gid, "prop": "fontsize", "value": 40})
+    hot = _render(client, opened["chart"], patches, file=file)
+    saved = post_origin_copy(
+        client, file, opened, chart=opened["chart"], patches=patches, render=hot
+    )
+    assert saved.status_code == status, saved.get_json()
+    if status != 201:
+        return
+    again = client.post(
+        f"/api/assets/import?name=again.opju&page={page}", data=read_origin_copy(saved.get_json())
+    ).get_json()
+    cold = _render(
+        client,
+        again["imported_chart"]["chart"],
+        again["imported_chart"]["overrides"],
+        file=again["id"],
+    )
+    # The source identifiers name the file, which the copy changed.
+    assert re.sub(r"tvsrc_\w+", "", hot["svg"]) == re.sub(r"tvsrc_\w+", "", cold["svg"])

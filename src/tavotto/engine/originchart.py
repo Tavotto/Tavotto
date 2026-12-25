@@ -7228,7 +7228,7 @@ def _read_layer(
             gid = f"fig.texts_{len(annotations)}"
             size = point_size(size)
             span = (0, len(text.encode()))
-            style = {}
+            style, source = {}, text
             if not reader.legacy_text:
                 label = read_label(text, gid, size)
                 text, span, size = label.text, label.span, label.fontsize(size)
@@ -7330,8 +7330,11 @@ def _read_layer(
                 )
                 runs.setdefault("follow", True)
                 face = style.get("fontfamily")
-                runs["pitch"] = origintext.line_pitch(runs["lines"], 1, face)
-                drop = origintext.last_baseline(runs["lines"], height, face)
+                scripts = origintext.line_scripts(source)
+                runs["pitch"] = origintext.line_pitch(runs["lines"], 1, face, scripts)
+                drop = origintext.last_baseline(
+                    runs["lines"], height, face, scripts=scripts, size=size
+                )
             y = top + drop
             placement = {}
             if vertex_title:
