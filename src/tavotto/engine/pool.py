@@ -48,6 +48,7 @@ from . import (
     patchspec,
     pathignore,
     projectenv,
+    projectreplica,
     registry,
     rootenv,
     runenv,
@@ -3822,9 +3823,19 @@ class EngineWorker:
             raise  # 持锁起会话时缓存没命中：交回 `acquire` 出锁预热再来
         except launcher_mod.LauncherUnavailable as exc:  # 激活取环境失败：稳定码，什么都没起
             raise _launcher_error(exc) from exc
+        # ADR 0255：执行换到独立副本，`self.spec` 仍是原项目（身份）。绊线 / 隔离重放的写目标是原项目的绝对路径，第一期不用副本
+        if projectreplica.enabled() and not task and self.write_roots is None:
+            try:
+                with _seg("project_copy_ms"):
+                    self.replica = projectreplica.create(figures_dir)
+            except projectreplica.ReplicaUnavailable as exc:
+                LOG.info("本次运行不用项目副本: %s", exc.reason)
         spawn_t0 = time.perf_counter()
         argv = execspec.worker_argv(
-            self.spec, worker_py=WORKER_PY, out_dir=self.out_dir, runtime_args=args
+            self.replica.execution_spec(self.spec) if self.replica else self.spec,
+            worker_py=WORKER_PY,
+            out_dir=self.out_dir,
+            runtime_args=args,
         )
         self._log = open(self.log_path, "ab", buffering=0)
         try:
@@ -3846,11 +3857,13 @@ class EngineWorker:
             )
         except OSError as exc:
             self._log.close()
+            self._discard_replica()
             error = WorkerError(f"Failed to start Python worker: {exc}", code="spawn_failed")
             error.extra = {"request_sent": False, "errno": exc.errno}
             raise error from exc
         except BaseException:
             self._log.close()
+            self._discard_replica()
             raise
         cur = getattr(_TRACE, "cur", None)
         if cur is not None:
@@ -3863,6 +3876,8 @@ class EngineWorker:
     #: 两条控制面在「还活着吗」这件事上必须给出同一个答案。
     _dead = False
     _fenced = False
+    #: 这条会话独占的项目副本（ADR 0255）；None = 直接在原项目上跑
+    replica: projectreplica.Replica | None = None
     #: **只属于 LRU 淘汰**（`acquire`）：池因 `MAX_ALIVE` 把这条会话摘掉并起线程优雅关停。它在摘除时、
     #: `shutdown` 命令发出**之前**就置上，所以排在 `w.lock` 后面的老引用持有者拿到锁时能认出「池为了腾位置
     #: 收的、什么都没执行过」，一个字节不写、带 `extra["evicted"]`，调用方换一条会话重试是安全的
@@ -3925,7 +3940,17 @@ class EngineWorker:
 
     def _log_tail(self, n: int = 30) -> str:
         # 偏移带默认值：协议用例用 `__new__` 绕过构造器造 worker
-        return _log_tail_from(self.log_path, getattr(self, "_log_offset", 0), n)
+        text = _log_tail_from(self.log_path, getattr(self, "_log_offset", 0), n)
+        return self.replica.to_project(text) if self.replica else text
+
+    def _discard_replica(self) -> None:
+        """进程确认退出后删掉副本。删不掉只记日志：关停不许因它失败。"""
+        if self.replica is None:
+            return
+        try:
+            self.replica.discard()
+        except OSError as exc:
+            LOG.warning("项目副本没删掉: %s", type(exc).__name__)
 
     @contextlib.contextmanager
     def _request_lock(self, timeout):
@@ -4117,6 +4142,8 @@ class EngineWorker:
                 reason = "渲染进程往协议管道里写了非 JSON 的内容，会话已重启。"
             else:
                 if isinstance(resp, dict):
+                    if self.replica and self.replica.token in line:
+                        resp = self.replica.map_back(resp)
                     return resp
                 reason = "渲染进程往协议管道里写了非 JSON 对象的内容，会话已重启。"
         self._kill_now()
@@ -4647,6 +4674,7 @@ class EngineWorker:
         self._fenced = not confirmed
         if confirmed:
             self._close_handles()
+            self._discard_replica()
         return confirmed
 
     def shutdown(self) -> bool:
@@ -4999,6 +5027,9 @@ class WorkerdWorker:
             )
         if self._client is None:
             raise WorkerdUnavailable("workerd 不可用")
+        if projectreplica.enabled() and not task:
+            # ADR 0255 第一期：副本的寿命跟着 Python 池的会话走，workerd 暂不接
+            raise WorkerdUnavailable("在项目副本里运行，workerd 不接")
         # 与 EngineWorker 同源：项目级解释器决策的唯一出处是
         # `resolve_worker_python`，换控制面不换答案。
         with _seg("resolve_python_ms"):

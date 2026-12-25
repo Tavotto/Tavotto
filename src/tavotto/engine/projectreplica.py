@@ -18,7 +18,7 @@ import shutil
 import stat
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import config, longpath, projectcopy
@@ -126,6 +126,31 @@ class Replica:
         root, project = str(self.root), str(self.project)
         text = text.replace(root, project)
         return text.replace(root.replace("\\", "/"), project.replace("\\", "/"))
+
+    def map_back(self, value):
+        """把一份 JSON 值里的副本路径换回原项目（键不动：协议的键不是路径）。"""
+        if isinstance(value, str):
+            return self.to_project(value)
+        if isinstance(value, list):
+            return [self.map_back(v) for v in value]
+        if isinstance(value, dict):
+            return {k: self.map_back(v) for k, v in value.items()}
+        return value
+
+    @property
+    def token(self) -> str:
+        """这份副本独有的目录名：先在原文里找它，没有就不必逐项换路径。"""
+        return self.root.parent.name
+
+    def execution_spec(self, spec):
+        """`spec` 的执行版：根与工作目录换到副本。原 `spec` 是身份（回执、监听、授权），一字不动。"""
+        project = os.path.realpath(spec.project_root)
+        cwd = os.path.realpath(spec.cwd)
+        if Path(cwd).is_relative_to(project):
+            cwd = str(self.root / os.path.relpath(cwd, project))
+        else:
+            cwd = spec.cwd
+        return replace(spec, project_root=str(self.root), cwd=cwd)
 
     def discard(self) -> None:
         """删掉这一份。只在运行进程确认退出后调用；删不掉就抛，由调用方留待下次 `sweep`。"""
