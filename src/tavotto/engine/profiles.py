@@ -48,6 +48,7 @@ UNREGISTERED_SEVERITY = {
     "figure-font-inconsistent": "suggestion",
     "page-height": "suggestion",
     "page-width-min": "suggestion",
+    "panel-label-style": "suggestion",
 }
 
 #: profile 里**没写**字号下限时的兜底（pt）。与默认规范里那个数同值，而且
@@ -82,6 +83,9 @@ RASTER_DPI_KIND_KEYS = (
 )
 #: 成图最大高度（标量规则路径，ADR 0218 第 4 期）：不分开本 / 小开本 / 大开本。严格同源对：`profile.ts` 的 `MAX_HEIGHT_KEYS`。
 MAX_HEIGHT_KEYS = ("max_height_mm", "max_height_small_mm", "max_height_large_mm")
+#: 子图编号写法（ADR 0218 第 4 期）：必须与建议走不同键。严格同源对：`profile.ts` 同名常量。
+PANEL_LABEL_CASE_KEYS = ("panel_label_case", "panel_label_case_advised")
+PANEL_LABEL_BOLD_KEYS = ("panel_label_bold", "panel_label_bold_advised")
 #: 建议性提示（`advisories`）的检查 id 与角色闭集。严格同源对：profile.ts 同名常量。
 ADVISORY_CHECKS = ("font-size-recommended", "font-family-serif")
 ADVISORY_ROLES = ("body_min", "script_min", "sans_required")
@@ -254,6 +258,12 @@ def _validate(profile: dict, pid: str) -> None:
         floor = profile.get(key)
         if floor is not None and not _is_number(floor):
             raise ProfileError(f"profile {pid} 的 {key} 必须是数字或缺席")
+    for key in PANEL_LABEL_CASE_KEYS:
+        if profile.get(key) not in (None, "lower", "upper"):
+            raise ProfileError(f"profile {pid} 的 {key} 必须是 lower / upper 或缺席")
+    for key in PANEL_LABEL_BOLD_KEYS:
+        if profile.get(key) not in (None, True, False):
+            raise ProfileError(f"profile {pid} 的 {key} 必须是布尔值或缺席")
     dpi = fmts.get("export_dpi_default")
     if dpi is not None and not _is_number(dpi):
         raise ProfileError(f"profile {pid} 的 preferred_formats.export_dpi_default 必须是数字")

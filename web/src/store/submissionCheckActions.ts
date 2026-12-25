@@ -187,6 +187,8 @@ function prepare(c: CanvasData): Prepared | SubmitSkipReason {
         size_pt: t.sizePt,
         family: t.sourceFont?.family ?? null,
         panel_label: isSubLabel(t),
+        // 编号写法（ADR 0218）：只送编号自己的字与粗细，别的画布文字照旧不送内容
+        ...(isSubLabel(t) ? { label: t.text.trim(), bold: !!t.bold } : {}),
       })),
       canvas_labels_known: texts.every((t) => isSubLabel(t) || !LABEL_LIKE.test(t.text.trim())),
       only_figure: shown.length === 1,

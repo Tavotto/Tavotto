@@ -367,6 +367,8 @@ function ReqRow({
   const cmyk =
     r.saved_color === 'cmyk' ? st('result.colorShift') : r.will_convert && !r.saved_color ? st('result.willConvert') : null
   const note = over ?? convert ?? cmyk
+  // 要求值短（「CMYK」）时让提示截断；子图编号那一行的要求值是整句原文，改由原文截断、提示写全
+  const keepWant = !!note && !r.per_canvas.some((pc) => pc.mismatch)
   const strength = [rowStrength(r), note].filter(Boolean).join(' · ')
   return (
     <li className="flex items-start gap-3 py-2.5" data-submit-req={r.id}>
@@ -377,9 +379,9 @@ function ReqRow({
         <div className="flex items-baseline gap-2">
           <span className="shrink-0 whitespace-nowrap text-sm font-medium text-ink">{rowName(r)}</span>
           {/* 有提示时要求值不让位（它本来就短），窄了省略的是提示 */}
-          <span className={cn('text-sm text-ink-2', note ? 'shrink-0 whitespace-nowrap' : 'min-w-0 truncate')}>{rowWant(r, entry)}</span>
+          <span className={cn('text-sm text-ink-2', keepWant ? 'shrink-0 whitespace-nowrap' : 'min-w-0 truncate')}>{rowWant(r, entry)}</span>
           {strength && (
-            <span className={cn('text-xs text-ink-3', note ? 'min-w-0 truncate' : 'shrink-0')} title={note ? strength : undefined}>{strength}</span>
+            <span className={cn('text-xs text-ink-3', keepWant ? 'min-w-0 truncate' : 'shrink-0')} title={note ? strength : undefined}>{strength}</span>
           )}
         </div>
         {(() => {
@@ -612,8 +614,8 @@ function Saved() {
   const reqs = useSubmitStore((s) => s.requirements)
   const figures = useSubmitStore((s) => s.canvases)
   const figNo = new Map(figures.map((c, i) => [c.id, i + 1]))
-  // 存好了还要说的：超过大小上限的、没转成 CMYK 的
-  const oversize = reqs.filter((r) => (r.file_size || r.saved_color) && isOutOfLimit(r))
+  // 保存后才量得出、又没过的几项（文件大小、字体嵌入、没转成 CMYK）：各占一行
+  const notMet = reqs.filter((r) => (r.file_size || r.check === 'font_embedding' || r.saved_color) && isOutOfLimit(r))
   const written = files.filter((f) => f.status === 'done')
   const failed = files.filter((f) => f.status !== 'done')
   return (
@@ -642,9 +644,10 @@ function Saved() {
           {folder ? <MiddleEllipsis text={folder} kind="path" title={false} className="min-w-0" /> : null}
         </p>
         {failed.length > 0 && <p className="text-xs text-ink-3">{st('save.someFailed', { count: failed.length })}</p>}
-        {oversize.map((r) => (
-          <p key={r.id} className="text-xs text-ink-3" data-submit-oversize>
-            {[rowName(r), rowResult(r, undefined, figNo)].join(' · ')}
+        {notMet.map((r) => (
+          <p key={r.id} className="text-xs text-ink-3" data-submit-not-met={r.check}>
+            {/* 「字体未嵌入」自己说得清是哪一项，不再前缀「字体嵌入」 */}
+            {[r.file_size ? rowName(r) : null, rowResult(r, undefined, figNo)].filter(Boolean).join(' · ')}
           </p>
         ))}
       </div>

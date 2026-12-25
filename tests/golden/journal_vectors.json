@@ -84,6 +84,8 @@
    "text_weight_policy": "text-weight-policy",
    "page_columns": "page-width",
    "min_width_mm": "page-width-min",
+   "panel_label_case": "panel-label-style",
+   "panel_label_bold": "panel-label-style",
    "max_height_mm": "page-height",
    "max_height_small_mm": "page-height",
    "max_height_large_mm": "page-height"
@@ -101,7 +103,11 @@
    "axis_policy.tick_direction": "string",
    "axis_policy.label_format": "string",
    "axis_policy.label_format_regex": "string",
-   "legend_policy.frame": "boolean"
+   "legend_policy.frame": "boolean",
+   "panel_label_case": "string",
+   "panel_label_case_advised": "string",
+   "panel_label_bold": "boolean",
+   "panel_label_bold_advised": "boolean"
   },
   "qualifier_direction": {
    "min_effective_font_size_pt": "min",

@@ -109,6 +109,15 @@ annotations:
       check_item: width_min
       path: min_width_mm
       max_mm: 200
+    # 子图编号写法（ADR 0218 第 4 期 panel_label_style）：只从原句归一大小写与粗体（归一规则在
+    # `journalfacts_fold.panel_label_reading`）。必须 / 未说明与建议 / 偏好（foldable_height.advised）走不同路径。
+    foldable_panel_label:
+      subjects: "figure_guidance_text font_size font_family"
+      qualifier: exact
+      check_item: panel_label_style
+      paths:
+        case: {required: panel_label_case, advised: panel_label_case_advised}
+        bold: {required: panel_label_bold, advised: panel_label_bold_advised}
     # 进「需要你确认」的数值要求的（v2 主语 × 单位）闭集；界面词表 journal.field.v2_<主语>_<单位> 必须逐个有。
     confirm_units:
       raster_dpi: dpi
@@ -173,8 +182,8 @@ enums:
         description: 单个图文件的大小上限。
         annotations: {tier: B, unit: MB, input_units: "KB MB GB", relations: "lt lte"}
       font_embedding:
-        description: 矢量文件里的字体必须嵌入。
-        annotations: {tier: B, unit: none, relations: "eq", dimensions: "image_representation"}
+        description: 矢量文件里的字体必须嵌入（值 embedded，或 embedded 与 outlined 二选一）。
+        annotations: {tier: B, unit: none, relations: "in", dimensions: "image_representation"}
       panel_label_style:
         description: 分图标签的写法（大小写、字体、括号）。
         annotations: {tier: B, unit: none, relations: "eq in text"}

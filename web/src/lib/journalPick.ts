@@ -25,7 +25,7 @@ import {
 } from './journals'
 import { pickLabel } from './pageColumns'
 import { PAGE_MM_MAX, PAGE_MM_MIN } from './pageRange'
-import { MAX_HEIGHT_KEYS, derivePageColumns, type PageColumnSpec } from './profile'
+import { MAX_HEIGHT_KEYS, PANEL_LABEL_BOLD_KEYS, PANEL_LABEL_CASE_KEYS, derivePageColumns, type PageColumnSpec } from './profile'
 import { bindingFor, builtinEntryById, type JournalPrev, type JournalRef, type SpecBinding } from './specBinding'
 
 const jt = (key: string, values?: Record<string, unknown>) =>
@@ -181,6 +181,12 @@ const QUOTED_QUALIFIERS = ['typical', 'recommended', 'range']
  */
 export function valueText(path: string, s: JournalFieldSource): string {
   if (s.unset) return jt('unset')
+  // 字体嵌入的取值是一组固定的词（ADR 0218 第 4 期），认不出的写法只说「有要求」
+  if (path === 'v2.font_embedding') {
+    const words = Array.isArray(s.value) ? s.value.join(' ') : ''
+    if (words === 'embedded') return jt('fontEmbed')
+    return jt(words === 'embedded outlined' ? 'fontEmbedOrOutline' : 'hasRequirement')
+  }
   // 只有原句、没有可标的数（色彩模式、字体名、1.5 栏这类）：值这一栏只说「有要求」，原话留给「出处」卡
   // 「建议」的单个数（如 v2 字号区间折出的「建议 9 pt」）：直接写数，语气由旁边的「建议」标签说（维护者 2026-12-16：
   // 有规定就别只写「有要求」）。「通常 / 约」（typical）与区间照旧只写「有要求」，原话在出处卡
@@ -190,6 +196,9 @@ export function valueText(path: string, s: JournalFieldSource): string {
   }
   if (QUOTED_QUALIFIERS.includes(s.qualifier)) return s.mark || jt('hasRequirement')
   const v = s.value
+  if ((PANEL_LABEL_CASE_KEYS as readonly string[]).includes(path) && (v === 'upper' || v === 'lower')) {
+    return jt(v === 'upper' ? 'labelUpper' : 'labelLower')
+  }
   if (path === 'page_columns' && Array.isArray(v)) {
     return (v as PageColumnSpec[]).map((c) => `${labelOf(c)} ${fmt(c.width_mm)} mm`).join(' / ')
   }
@@ -298,6 +307,8 @@ export function sourceHost(url: string): string {
 export function pathsForCheck(checkId: string): string[] {
   if (checkId === 'font-size-recommended') return ['min_effective_font_size_pt', 'min_script_font_size_pt']
   if (checkId === 'font-family-serif') return ['font_family.latin_accepted', 'info.font_names_raw']
+  // 只是建议的走 `_advised` 键、不抬级，不在 `SEVERITY_BUMP` 里
+  if (checkId === 'panel-label-style') return [...PANEL_LABEL_CASE_KEYS, ...PANEL_LABEL_BOLD_KEYS]
   return Object.entries(SEVERITY_BUMP)
     .filter(([, check]) => check === checkId)
     .map(([path]) => path)

@@ -92,7 +92,7 @@ CHECK_ITEMS: dict[str, dict] = {
         "tier": "B",
         "unit": "none",
         "input_units": (),
-        "relations": ("eq",),
+        "relations": ("in",),
         "dimensions": ("image_representation",),
     },
     "panel_label_style": {
@@ -200,6 +200,10 @@ V2_FOLDABLE_CHECK_ITEM: dict[str, str] = {
     "max_height_small_mm": "height_max",
     "max_height_large_mm": "height_max",
     "min_width_mm": "width_min",
+    "panel_label_case": "panel_label_style",
+    "panel_label_case_advised": "panel_label_style",
+    "panel_label_bold": "panel_label_style",
+    "panel_label_bold_advised": "panel_label_style",
 }
 
 #: 带图类条件的分辨率下限（ADR 0227 §五）：事实的（主语, 单位, 条件键, 比较）与折成的标量路径。
@@ -266,6 +270,20 @@ V2_WIDTH_MIN_FOLD_CONDITION_VALUES = ("small", "large")
 V2_WIDTH_MIN_FOLD_QUALIFIER = "min"
 V2_WIDTH_MIN_FOLD_PATH = "min_width_mm"
 V2_WIDTH_MIN_FOLD_MAX_MM = 200.0
+
+#: 子图编号写法（ADR 0218 第 4 期）：看哪些主语、大小写与粗体各按语气折到哪条规则路径。
+V2_PANEL_LABEL_SUBJECTS = ("figure_guidance_text", "font_size", "font_family")
+V2_PANEL_LABEL_QUALIFIER = "exact"
+V2_PANEL_LABEL_PATHS: dict[str, dict[str, str]] = {
+    "case": {
+        "required": "panel_label_case",
+        "advised": "panel_label_case_advised",
+    },
+    "bold": {
+        "required": "panel_label_bold",
+        "advised": "panel_label_bold_advised",
+    },
+}
 
 V2_CONFIRM_UNITS: dict[str, tuple[str, ...]] = {
     "raster_dpi": ("dpi",),

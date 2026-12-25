@@ -104,6 +104,8 @@ export const SEVERITY_BUMP: Record<string, string> = {
   text_weight_policy: 'text-weight-policy',
   page_columns: 'page-width',
   min_width_mm: 'page-width-min',
+  panel_label_case: 'panel-label-style',
+  panel_label_bold: 'panel-label-style',
   max_height_mm: 'page-height',
   max_height_small_mm: 'page-height',
   max_height_large_mm: 'page-height',
@@ -138,6 +140,10 @@ export const KIND_OVERRIDES: Record<string, string> = {
   'axis_policy.label_format': 'string',
   'axis_policy.label_format_regex': 'string',
   'legend_policy.frame': 'boolean',
+  panel_label_case: 'string',
+  panel_label_case_advised: 'string',
+  panel_label_bold: 'boolean',
+  panel_label_bold_advised: 'boolean',
 }
 /**
  * 折叠规则：qualifier 为 exact，或等于该路径的方向，才折进 override；其余只留在

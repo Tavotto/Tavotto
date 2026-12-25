@@ -201,6 +201,7 @@ class _Sink:
         gids=(),
         detail: dict | None = None,
         worse: float | None = None,
+        severity: str | None = None,
     ) -> None:
         """一条检查项一个条目，命中的对象累积进 object_ids/gids。
 
@@ -225,7 +226,7 @@ class _Sink:
         if item is None:
             item = {
                 "id": check_id,
-                "severity": profiles_mod.severity_of(self.profile, check_id),
+                "severity": severity or profiles_mod.severity_of(self.profile, check_id),
                 "text": text,
                 "message": {"key": message[0], "params": message[1]},
                 "object_ids": [],
@@ -331,6 +332,112 @@ def reports_width_floor(profile: dict, page_w_mm: float, width_mm: float) -> boo
     return not any(
         _num(c.get("width_mm")) is not None and abs(width_mm - float(c["width_mm"])) <= tol
         for c in profiles_mod.derive_page_columns(profile)
+    )
+
+
+#: 画布上 Tavotto 自己的子图编号（`(a)` 形，大小写都认）。与 `layoutarrangeapply._SUB_LABEL` / 前端 `isSubLabel` 同一判据
+SUB_LABEL_TEXT = re.compile(r"^\([a-z]\)$", re.I)
+#: 期刊没写时的编号写法（小写、加粗）
+_PANEL_LABEL_DEFAULT = {"case": "lower", "bold": True}
+
+
+def panel_label_rule(profile: dict, key: str) -> tuple[object, bool] | None:
+    """期刊对编号 `case` / `bold` 的要求 → `(值, 是否只是建议)`；没写 = None（ADR 0218 第 4 期）。"""
+    for suffix, advised in (("", False), ("_advised", True)):
+        value = profile.get(f"panel_label_{key}{suffix}")
+        if value in ("lower", "upper") if key == "case" else isinstance(value, bool):
+            return value, advised
+    return None
+
+
+def panel_label_writing(profile: dict) -> dict:
+    """新编号怎么写：`{case, bold}`。**写法的唯一出处**（生成、检查、一键改都读它；前端 `panelLabelWriting`）。"""
+    out = dict(_PANEL_LABEL_DEFAULT)
+    for key in out:
+        rule = panel_label_rule(profile, key)
+        if rule:
+            out[key] = rule[0]
+    return out
+
+
+def panel_label_text(index: int, profile: dict) -> str:
+    upper = panel_label_writing(profile)["case"] == "upper"
+    return f"({chr((65 if upper else 97) + index)})"
+
+
+def panel_label_mismatch(profile: dict, text: str, bold: bool) -> list[str]:
+    """这一个编号哪几样和期刊写的不一样（`case` / `bold`）；不是编号 / 期刊没写 = 空。"""
+    stripped = str(text or "").strip()
+    if not SUB_LABEL_TEXT.match(stripped):
+        return []
+    bad = []
+    case = panel_label_rule(profile, "case")
+    if case and stripped[1].isupper() != (case[0] == "upper"):
+        bad.append("case")
+    weight = panel_label_rule(profile, "bold")
+    if weight and bool(bold) != weight[0]:
+        bad.append("bold")
+    return bad
+
+
+#: 不一致的那几样 → 文案 key（键写全，不拼串：i18n 死键门禁按字面量认）
+_PANEL_LABEL_MESSAGES = {
+    ("upper", "", ""): "panelLabelUpper",
+    ("lower", "", ""): "panelLabelLower",
+    ("", "bold", ""): "panelLabelBold",
+    ("", "regular", ""): "panelLabelRegular",
+    ("upper", "bold", ""): "panelLabelUpperBold",
+    ("upper", "regular", ""): "panelLabelUpperRegular",
+    ("lower", "bold", ""): "panelLabelLowerBold",
+    ("lower", "regular", ""): "panelLabelLowerRegular",
+    ("upper", "", "advised"): "panelLabelUpperAdvised",
+    ("lower", "", "advised"): "panelLabelLowerAdvised",
+    ("", "bold", "advised"): "panelLabelBoldAdvised",
+    ("", "regular", "advised"): "panelLabelRegularAdvised",
+    ("upper", "bold", "advised"): "panelLabelUpperBoldAdvised",
+    ("upper", "regular", "advised"): "panelLabelUpperRegularAdvised",
+    ("lower", "bold", "advised"): "panelLabelLowerBoldAdvised",
+    ("lower", "regular", "advised"): "panelLabelLowerRegularAdvised",
+    # 一样是要求、一样是建议：不说「要求」也不说「建议」
+    ("upper", "bold", "mixed"): "panelLabelUpperBoldMixed",
+    ("upper", "regular", "mixed"): "panelLabelUpperRegularMixed",
+    ("lower", "bold", "mixed"): "panelLabelLowerBoldMixed",
+    ("lower", "regular", "mixed"): "panelLabelLowerRegularMixed",
+}
+
+
+def _check_panel_labels(spec: dict, profile: dict, sink: _Sink) -> None:
+    """整张画布的编号写法只出一条（挂在第一个不一致的编号上）；从不说「符合」。"""
+    hits = []
+    for t in spec.get("texts") or []:
+        if t.get("hidden"):
+            continue
+        bad = panel_label_mismatch(profile, t.get("text"), t.get("bold"))
+        if bad:
+            hits.append((t, bad))
+    if not hits:
+        return
+    keys = [k for k in ("case", "bold") if any(k in bad for _, bad in hits)]
+    rules = {k: panel_label_rule(profile, k) for k in keys}
+    advised = {rules[k][1] for k in keys}
+    mode = "mixed" if len(advised) > 1 else ("advised" if True in advised else "")
+    case = rules["case"][0] if "case" in rules else ""
+    weight = ("bold" if rules["bold"][0] else "regular") if "bold" in rules else ""
+    first = next((t for t, bad in hits if "case" in bad), hits[0][0])
+    current = want = ""
+    if case:
+        current = str(first.get("text")).strip()
+        want = current.upper() if case == "upper" else current.lower()
+    sink.add(
+        "panel-label-style",
+        "子图编号写法与期刊不一致",
+        message=(_PANEL_LABEL_MESSAGES[(case, weight, mode)], {"current": current, "want": want}),
+        object_ids=[first.get("id", "")],
+        detail={
+            "label_ids": [t.get("id", "") for t, _ in hits],
+            "rule_paths": [f"panel_label_{k}{'_advised' if rules[k][1] else ''}" for k in keys],
+        },
+        severity="suggestion" if mode == "advised" else None,
     )
 
 
@@ -2514,6 +2621,7 @@ def run(spec: dict, profile: dict, *, with_interference: bool = False) -> list[d
             if with_interference:
                 _check_panel_interference(panel, profile, sink)
     _check_texts(spec, profile, sink)
+    _check_panel_labels(spec, profile, sink)
     _check_canvas_strokes(spec, profile, sink)
     _check_canvas_text_over_figure(spec, sink)
     _check_figure_font_consistency(spec, sink)

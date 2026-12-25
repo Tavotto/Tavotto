@@ -170,10 +170,48 @@ it('已保存页：单个文件超过大小上限只写一行，按图点名；�
   await act(async () => {
     root!.render(<TooltipProvider><SubmitDialog /></TooltipProvider>)
   })
-  const lines = () => [...document.querySelectorAll('[data-submit-oversize]')].map((e) => e.textContent)
+  const lines = () => [...document.querySelectorAll('[data-submit-not-met]')].map((e) => e.textContent)
   expect(lines()).toEqual(['单个文件大小 · 图 2 超过上限'])
   await act(async () => {
     useSubmitStore.setState({ requirements: [size([{ canvas: 'c1', state: 'pass' }])] } as never)
   })
   expect(lines()).toEqual([])
+  // 字体嵌入走同一处：一行短句，不重复名字
+  await act(async () => {
+    useSubmitStore.setState({
+      requirements: [{
+        ...size([{ canvas: 'c2', state: 'confirm', unembedded: true }]),
+        check: 'font_embedding', relation: 'in', value: ['embedded'], unit: null, file_size: null,
+        origin: { catalog: 'v2', subject: 'font_embedding', quote: 'q', link: 'https://example.invalid', retrieved: '2026-12-25' },
+      }],
+    } as never)
+  })
+  expect(lines()).toEqual(['图 2 字体未嵌入'])
+})
+
+it('子图编号写法不一致：整句原文截断，提示写全、不被挤掉', async () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}))
+  const quote = 'Identify figure panels with capital letters (A, B, etc) in 9 pt at the final figure size.'
+  openSubmitDialog()
+  useSubmitStore.setState({
+    phase: 'result',
+    journal: { id: 'j', label: 'J' },
+    requirements: [{
+      id: 'label', aliases: [], check: null, relation: 'text', value: quote, unit: null, strength: 'required', stage: 'any',
+      source_state: 'confirm', conditions: {}, state: 'confirm',
+      origin: { catalog: 'v2', subject: 'figure_guidance_text', quote, link: 'https://example.invalid', retrieved: '2026-12-25' },
+      per_canvas: [{ canvas: useDocumentStore.getState().activeCanvasId, state: 'confirm', mismatch: true }],
+    }],
+  } as never)
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+  await act(async () => {
+    root!.render(<TooltipProvider><SubmitDialog /></TooltipProvider>)
+  })
+  const spans = [...document.querySelectorAll<HTMLElement>('[data-submit-req="label"] span')]
+  const want = spans.find((e) => e.textContent === quote)!
+  const note = spans.find((e) => e.textContent === '必须 · 子图编号写法不一致')!
+  expect(want.className).toContain('truncate')
+  expect(note.className).toContain('shrink-0')
 })

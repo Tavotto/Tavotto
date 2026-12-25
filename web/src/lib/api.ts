@@ -5687,6 +5687,9 @@ export interface SubmissionCheckCanvasText {
   /** 字体名；只有泛称（serif / sans-serif）时不给，后端按「没量到」处理 */
   family: string | null
   panel_label: boolean
+  /** 只有 Tavotto 自己的子图编号带：它写成什么、是否加粗（ADR 0218，编号写法只在本机比） */
+  label?: string
+  bold?: boolean
 }
 
 export interface SubmissionCheckRequest {
@@ -5744,7 +5747,7 @@ export interface SubmissionCheckRequirement {
   /** 前端按这次保存下的结论：期刊要 CMYK，导出的是 RGB */
   needs_conversion?: boolean
   state: SubmissionCheckState
-  per_canvas: { canvas: string; state: SubmissionCheckState; target?: SubmissionCheckTarget; /** 量到的值超过了这条上限（最大高度） */ over?: boolean; /** 量到的值小于这条下限（最小宽度） */ under?: boolean; /** 成品量出来仍是 RGB（色彩模式） */ rgb?: boolean }[]
+  per_canvas: { canvas: string; state: SubmissionCheckState; target?: SubmissionCheckTarget; /** 量到的值超过了这条上限（最大高度） */ over?: boolean; /** 量到的值小于这条下限（最小宽度） */ under?: boolean; /** 写出的 PDF 里有字体没嵌入（字体嵌入） */ unembedded?: boolean; /** 子图编号写法与这条不一致 */ mismatch?: boolean; /** 成品量出来仍是 RGB（色彩模式） */ rgb?: boolean }[]
 }
 
 export type SubmissionCheckFailure =

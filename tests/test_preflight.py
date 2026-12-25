@@ -157,6 +157,7 @@ def test_kind_hint_stays_suggestion_in_old_profile_snapshots():
         "figure-font-inconsistent": "suggestion",
         "page-height": "suggestion",
         "page-width-min": "suggestion",
+        "panel-label-style": "suggestion",
     }
     # 「坐标轴缺标题」同样只是建议：旧快照里没登记也不能被当成 warn（#2861）
     assert profiles.severity_of({**p, "severity": {}}, "axis-label-missing") == "suggestion"

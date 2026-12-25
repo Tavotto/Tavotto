@@ -145,6 +145,9 @@ def model(schema: dict) -> dict:
     floor = b["foldable_width_min"]
     if floor["check_item"] not in items:
         raise CatalogError("foldable_width_min: check_item 不在清单里")
+    labels = b["foldable_panel_label"]
+    if labels["check_item"] not in items:
+        raise CatalogError("foldable_panel_label: check_item 不在清单里")
     stage = b["stage"]
     bad_stage = sorted(set(stage.values()) - set(value_sets["stage"]["values"]))
     if bad_stage:
@@ -202,6 +205,11 @@ def model(schema: dict) -> dict:
                 "condition_values": _strs(floor["condition_values"], "condition_values"),
                 "units": {str(k): float(v) for k, v in floor["units"].items()},
                 "max_mm": float(floor["max_mm"]),
+            },
+            "foldable_panel_label": {
+                **{k: labels[k] for k in ("qualifier", "check_item")},
+                "subjects": _strs(labels["subjects"], "foldable_panel_label.subjects"),
+                "paths": {str(k): dict(v) for k, v in labels["paths"].items()},
             },
             "confirm_units": [
                 {"subject": k, "units": _strs(v, f"confirm_units.{k}")}
@@ -343,6 +351,11 @@ def render_py(m: dict) -> str:
                     )
                 },
                 v2["foldable_width_min"]["path"]: v2["foldable_width_min"]["check_item"],
+                **{
+                    path: v2["foldable_panel_label"]["check_item"]
+                    for paths in v2["foldable_panel_label"]["paths"].values()
+                    for path in paths.values()
+                },
             }
         ),
         "#: 带图类条件的分辨率下限（ADR 0227 §五）：事实的（主语, 单位, 条件键, 比较）与折成的标量路径。\n"
@@ -382,6 +395,10 @@ def render_py(m: dict) -> str:
         f"V2_WIDTH_MIN_FOLD_QUALIFIER = {_py(v2['foldable_width_min']['qualifier'])}\n"
         f"V2_WIDTH_MIN_FOLD_PATH = {_py(v2['foldable_width_min']['path'])}\n"
         f"V2_WIDTH_MIN_FOLD_MAX_MM = {_py(v2['foldable_width_min']['max_mm'])}",
+        "#: 子图编号写法（ADR 0218 第 4 期）：看哪些主语、大小写与粗体各按语气折到哪条规则路径。\n"
+        f"V2_PANEL_LABEL_SUBJECTS = {_py(_t(v2['foldable_panel_label']['subjects']))}\n"
+        f"V2_PANEL_LABEL_QUALIFIER = {_py(v2['foldable_panel_label']['qualifier'])}\n"
+        f"V2_PANEL_LABEL_PATHS: dict[str, dict[str, str]] = {_py(v2['foldable_panel_label']['paths'])}",
         "V2_CONFIRM_UNITS: dict[str, tuple[str, ...]] = "
         + _py({r["subject"]: _t(r["units"]) for r in v2["confirm_units"]}),
         f"V2_CONFIRM_RELATIONS = {_py(_t(v2['confirm_relations']))}\n"

@@ -44,6 +44,8 @@ HEIGHT_CHECK = "height_max"
 WIDTH_MIN_CHECK = "width_min"
 #: 同上；这一条要等保存后按文件的真实字节判，判定在前端（`lib/journalFileSize.ts`）
 FILE_SIZE_CHECK = "file_size_max"
+#: 同上；按保存出的 PDF 的产物核验结果判，判定在前端（`lib/journalFontEmbedding.ts`）
+FONT_EMBEDDING_CHECK = "font_embedding"
 SOURCE_STATES = ("preflight", "advice", "confirm")
 #: 发给组件的字段；其余（出处）只留在开源侧。
 SIDECAR_FIELDS = (  # `id` / `aliases`（稳定 id）只在开源侧
@@ -151,16 +153,35 @@ def _mark_file_size(rows: list[dict], bundle: dict | None) -> list[dict]:
     cap = journalfacts_fold.file_size_cap(list((bundle or {}).get("facts") or []))
     if cap is None:
         return rows
+    rows, row = _take_row(rows, cap)
+    if row is not None:
+        row["check"] = FILE_SIZE_CHECK
+        row["source_state"] = "confirm"
+        row["file_size"] = {"pass_max": cap["pass_max"], "over_above": cap["over_above"]}
+    return rows
+
+
+def _take_row(rows: list[dict], picked: dict) -> tuple[list[dict], dict | None]:
+    """取用的那条 v2 事实的行（`picked["fact_id"]`）；`same` 里的几行并进它（`also`）。没有这一行 = None。"""
     by_fact = {r["origin"].get("fact_id"): r for r in rows if r["origin"].get("catalog") == "v2"}
-    row = by_fact.get(cap["fact_id"])
+    row = by_fact.get(picked["fact_id"])
     if row is None:
-        return rows
-    row["check"] = FILE_SIZE_CHECK
-    row["source_state"] = "confirm"
-    row["file_size"] = {"pass_max": cap["pass_max"], "over_above": cap["over_above"]}
-    twins = [by_fact[fid] for fid in cap["same"] if fid in by_fact]
+        return rows, None
+    twins = [by_fact[fid] for fid in picked["same"] if fid in by_fact]
     row.setdefault("also", []).extend(t["origin"] for t in twins)
-    return [r for r in rows if all(r is not t for t in twins)]
+    return [r for r in rows if all(r is not t for t in twins)], row
+
+
+def _mark_font_embedding(rows: list[dict], bundle: dict | None) -> list[dict]:
+    """字体嵌入（ADR 0218 第 4 期 `font_embedding`）：可判的几条并成一行；语气由行上的「必须 / 建议」标签说。"""
+    found = journalfacts_fold.font_embedding_requirement(list((bundle or {}).get("facts") or []))
+    if found is None:
+        return rows
+    rows, row = _take_row(rows, found)
+    if row is not None:
+        row["check"] = FONT_EMBEDDING_CHECK
+        row["source_state"] = "confirm"
+    return rows
 
 
 def _v1_rows(journal_id: str, catalog: dict | None) -> list[dict]:
@@ -329,8 +350,16 @@ def _row_formats(fact: dict) -> list[str]:
 
 def _v2_rows(bundle: dict) -> list[dict]:
     folded = journalfacts_fold.fold(bundle)
-    folded_ids = {r.get("fact_id") for r in folded["rules"].values()}
-    fold_paths = {r.get("fact_id"): path for path, r in folded["rules"].items()}
+    # 编号写法的规则单独记：投稿核对从不说它「符合」，出处行照旧进「需要你确认」，只在不一致时加一句
+    label_keys: dict[object, list[str]] = {}
+    fold_paths: dict[object, str] = {}
+    for path, rule in folded["rules"].items():
+        if path in journalfacts_fold.PANEL_LABEL_RULE_KEYS:
+            key = journalfacts_fold.PANEL_LABEL_RULE_KEYS[path]
+            label_keys.setdefault(rule.get("fact_id"), []).append(key)
+        else:
+            fold_paths[rule.get("fact_id")] = path
+    folded_ids = set(fold_paths)
     sources = bundle.get("sources") or {}
     rows: list[dict] = []
     for fact in bundle.get("facts") or []:
@@ -359,6 +388,7 @@ def _v2_rows(bundle: dict) -> list[dict]:
                 "has_condition_text": isinstance(text, str) and bool(text.strip()),
                 # 不带条件的格式名单：前端拿「这次保存成什么格式」对它，在名单里才算通过（ADR 0218 第 4 期）
                 "formats": _row_formats(fact),
+                "label_keys": label_keys.get(fid, []),
                 "includes_caption": check == HEIGHT_CHECK
                 and journalfacts_fold.height_includes_caption(fact),
                 "origin": {
@@ -464,7 +494,7 @@ def requirements(
         if bundle is None:
             raise
         v1 = []
-    rows = _mark_file_size(_merge(v1, bundle), bundle)
+    rows = _mark_font_embedding(_mark_file_size(_merge(v1, bundle), bundle), bundle)
     _mark_color_modes(rows, bundle)
     for i, row in enumerate(rows, 1):
         row["ref"] = f"r{i}"
@@ -1227,6 +1257,23 @@ def _width_min_state(row: dict, canvases: dict) -> dict:
     return {"state": state, "per_canvas": per}
 
 
+def _label_state(row: dict, canvases: dict) -> dict:
+    """子图编号写法（ADR 0218 第 4 期）：开源侧看画布上自己的编号，与预检 `panel_label_mismatch` 同一口径。
+    一律 `confirm`，只有不一致的画布记一笔 `mismatch`。"""
+    from . import preflight
+
+    per = []
+    for ref, c in canvases.items():
+        if any(
+            set(preflight.panel_label_mismatch(c.profile, t.get("label"), t.get("bold")))
+            & set(row["label_keys"])
+            for t in c.canvas_texts
+            if isinstance(t, dict) and t.get("panel_label") is True
+        ):
+            per.append({"canvas": ref, "state": "confirm", "mismatch": True})
+    return {"state": "confirm", "per_canvas": per}
+
+
 def run(
     canvases: list[Canvas],
     *,
@@ -1300,6 +1347,8 @@ def run(
             final = _height_state(row, by_canvas)
         elif row["check"] == WIDTH_MIN_CHECK:
             final = _width_min_state(row, by_canvas)
+        elif row.get("label_keys"):
+            final = _label_state(row, by_canvas)
         else:
             final = {"state": "confirm", "per_canvas": []}
         reqs.append(
