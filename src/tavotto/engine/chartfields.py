@@ -545,7 +545,13 @@ CATEGORICAL_POLAR_KEYS = (
 )
 RADAR_KEYS = ("spoke_column", "radial_step", "label_angle_deg", "rulers")
 POLAR_RULERS_KEYS = ("length_scale", "unit_pt", "inward", "outward", "x_offset_em", "y_offset_em")
-POLAR_INTERVALS_KEYS = ("angular_step_deg", "radial_intervals", "label_angle_deg")
+POLAR_INTERVALS_KEYS = (
+    "angular_step_deg",
+    "radial_intervals",
+    "label_angle_deg",
+    "angular_rim",
+)
+INTERVAL_RIM_KEYS = ("color", "linewidth", "length", "minor_count", "major", "minor")
 
 # Page objects and worksheet references
 PAGE_TEXT_KEYS = (

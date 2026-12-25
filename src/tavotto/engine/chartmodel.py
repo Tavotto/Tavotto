@@ -3300,6 +3300,21 @@ def _validate_polar_axis(ax):
         intervals = spec.get("radial_intervals")
         if not 1 <= step <= 360 or type(intervals) is not int or not 1 <= intervals <= 100:
             raise ChartModelError("chart_model_invalid", "invalid polar intervals")
+        if "angular_rim" in spec:
+            rim = spec["angular_rim"]
+            _keys(rim, chartfields.INTERVAL_RIM_KEYS, "angular rim")
+            if (
+                not _is_rgb(rim.get("color"))
+                or not 0 <= _finite(rim.get("linewidth"), "angular rim width") <= 100
+                or not 0 <= _finite(rim.get("length"), "angular mark length") <= 100
+                or type(rim.get("minor_count")) is not int
+                or not 0 <= rim["minor_count"] <= 255
+                or any(
+                    level not in rim or rim[level] not in (None, "in", "out", "inout")
+                    for level in ("major", "minor")
+                )
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid angular rim")
     angle = (
         0
         if categories or matrix or bars or "angle_scale" in spec
