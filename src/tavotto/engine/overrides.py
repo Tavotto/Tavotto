@@ -651,6 +651,29 @@ def _set_text_pos_data(t: Text, value) -> None:
 _set_text_pos_frac._needs_state = True  # noqa: SLF001
 
 
+def text_offset(t: Text) -> list[float]:
+    """`offset_pt` 此刻的值（pt，x 向右、y 向上）；没挪过 = [0, 0]。"""
+    return list(getattr(t, "_tavotto_offset", (None, [0.0, 0.0]))[1])
+
+
+def _set_text_offset(t: Text, value) -> None:
+    """文字相对自己原来的锚点平移几 pt：锚点不动，所以改坐标范围、改图幅后仍跟着数据走（柱顶数字）。
+
+    叠在脚本原样的 transform 上（`_tavotto_offset` 记着它），重放不会越叠越远；[0, 0] = 放回原样的 transform。
+    注释自己的偏移由 `xytext` 管，坐标系也不走 `transform`，不收。"""
+    if isinstance(t, Annotation) or t.get_figure() is None:
+        raise ValueError("Text cannot be offset")
+    dx, dy = _drag_value(value, 2)
+    base = getattr(t, "_tavotto_offset", (t.get_transform(), None))[0]
+    if dx or dy:
+        fig = t.get_figure()
+        t.set_transform(base + ScaledTranslation(dx / 72, dy / 72, fig.dpi_scale_trans))
+        t._tavotto_offset = (base, [dx, dy])  # noqa: SLF001
+    elif hasattr(t, "_tavotto_offset"):
+        t.set_transform(base)
+        del t._tavotto_offset
+
+
 def _get_text_pos(t: Text):
     kind, _ax = getattr(t, "_mm_drag", (None, None))
     if kind in ("xlabel", "ylabel"):
@@ -6177,6 +6200,8 @@ HANDLERS: dict[tuple[str, str], tuple] = {
     ("text", "visible"): (lambda a: a.get_visible(), lambda a, v: a.set_visible(bool(v))),
     ("text", "pos_frac"): (_get_text_pos, _set_text_pos_frac),
     ("text", "pos_data"): (lambda t: t.get_position(), _set_text_pos_data),
+    # 只有一键排版写（柱顶数字让开误差棒），界面不发这个字段
+    ("text", "offset_pt"): (text_offset, _set_text_offset),
     ("text", "alpha"): (
         lambda a: a.get_alpha(),
         lambda a, v: a.set_alpha(None if v is None else float(v)),
@@ -7434,9 +7459,11 @@ _RANK_FIGURE_SIZE, _RANK_CB_ORIENT, _RANK_CB_EXTEND = 0, 1, 2
 _RANK_POSITION, _RANK_SCALE = 3, 4
 _RANK_COPY = 5
 _RANK_REST, _RANK_TICK_MODEL, _RANK_TICK_TEXT = 6, 7, 8
+#: 文字平移换的是 transform：排在 `pos_frac` 之前，之后再拖动，文字才落在松手的地方
+_RANK_TEXT_OFFSET = 5.5
 
 
-def _apply_rank(prop: str, artist, gid: str = "") -> int:
+def _apply_rank(prop: str, artist, gid: str = "") -> float:
     # 刻度文字按 **gid 形状** 归档，不按解出来的对象：排序发生在整轮 apply
     # 之前，而「先改刻度定位、再改新出现的那条刻度」里那条刻度**此刻还不存在**
     # ——按对象归档会把它错排到刻度定位前面，于是永远解不出来
@@ -7445,6 +7472,8 @@ def _apply_rank(prop: str, artist, gid: str = "") -> int:
     # 副本按 **prop 名** 归档：排序发生在整轮 apply 之前，这条 gid 此刻还解不出对象（副本还没建）
     if prop == COPY_PROP:
         return _RANK_COPY
+    if prop == "offset_pt":
+        return _RANK_TEXT_OFFSET
     if prop == "frame" and isinstance(artist, Figure):
         return _RANK_FRAME
     if prop == "size_mm" and isinstance(artist, Figure):

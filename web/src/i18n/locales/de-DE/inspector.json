@@ -931,6 +931,7 @@
     "minor_width": "Stärke der Nebenteilstriche",
     "mutation_scale": "Skalierung der Pfeilspitze",
     "ncol": "Spalten",
+    "offset_pt": "Positionsversatz",
     "orientation": "Ausrichtung",
     "origin": "Ursprung",
     "outline_visible": "Umrandung",

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -556,6 +557,73 @@ def _fresh(now: dict[tuple, float], had: dict[tuple, float]) -> set[tuple]:
         if k not in had
         or (k[0] == interference.CHECK_TEXT_OVERLAP and v > max(had[k] * 1.5, had[k] + CLASH_WORSE_MM2))
     }  # fmt: skip
+
+
+#: 柱顶数字与下面的误差棒 / 柱顶至少留这么多（mm，按文字外框量；数字的字形离外框底边还有约 0.5 mm）
+BAR_LABEL_GAP_MM = 0.3
+
+
+def _lift_bar_labels(p: Panel, had: dict[tuple, float]) -> bool:
+    """按数据坐标写在柱顶的数字：子图变矮后那点间距缩没了、贴到误差棒上，竖直抬到刚好让开。返回有没有动。
+
+    写的是相对原锚点的平移（`offset_pt`），数字仍跟着柱子走。本来就清楚的不动；抬完撞上别的文字、或出了子图上沿，整批放回。"""
+    man = p.manifest or {}
+    els = man.get("elements") or []
+    w, h = man["size_mm"]
+    top: dict[
+        str, list[tuple[float, float, float]]
+    ] = {}  # 子图 → 竖直障碍物（左、右、上沿；mm，y 向下）
+    bars: dict[str, list[tuple[float, float, float]]] = {}
+    for e in els:
+        kind = re.fullmatch(r"(axes_\d+)\.(barseries|errorbar)_\d+", str(e.get("gid")))
+        if not kind:
+            continue
+        for path in (e.get("geometry") or {}).get("paths") or []:
+            pts = path.get("points") or []
+            if not pts:
+                continue
+            xs, ys = [q[0] * w for q in pts], [q[1] * h for q in pts]
+            box = (min(xs), max(xs), min(ys))
+            top.setdefault(kind[1], []).append(box)
+            if kind[2] == "barseries":
+                bars.setdefault(kind[1], []).append(box)
+    patches = list(p.patches)
+    dragged = {x.get("gid") for x in patches if x.get("prop") == "pos_frac"}
+    for e in els:
+        gid, b, off = str(e.get("gid")), e.get("bbox") or [], e.get("offset_pt")
+        ax = gid.split(".")[0]
+        if off is None or len(b) != 4 or ax not in bars or gid in dragged:
+            continue  # 用户自己拖过的位置不动
+        x0, y0, x1, y1 = b[0] * w, b[1] * h, (b[0] + b[2]) * w, (b[1] + b[3]) * h
+        mid = (x0 + x1) / 2
+        bar = next((q for q in bars[ax] if q[0] <= mid <= q[1]), None)
+        if bar is None or (y0 + y1) / 2 >= bar[2]:
+            continue  # 不在某根柱子的正上方（写在柱子里的、别处的说明）
+        # 只看贴着这个数字的障碍：整个在它上方的（别的系列的误差棒）与它无关
+        under = min(q[2] for q in top[ax] if q[0] < x1 and x0 < q[1] and q[2] > y0)
+        need = BAR_LABEL_GAP_MM - (under - y1)
+        if need > 0.05:
+            dy = round(float(off[1]) + need * 72 / 25.4, 2)
+            patches = _upsert(patches, gid, "offset_pt", [round(float(off[0]), 2), dy])
+    if patches == p.patches:
+        return False
+    before, frames = p.patches, {str(e.get("gid")): e.get("bbox") for e in els if e.get("role") == "axes"}  # fmt: skip
+    lifted = {x["gid"] for x in patches if x["prop"] == "offset_pt" and x not in before}
+    was = _clashes(man)
+    p.patches = patches
+    _render(p, patches)
+    out = [
+        e["gid"]
+        for e in (p.manifest or {}).get("elements") or []
+        if e.get("gid") in lifted
+        and (f := frames.get(str(e["gid"]).split(".")[0]))
+        and e["bbox"][1] < f[1] - 1e-4
+    ]
+    if out or _fresh(_clashes(p.manifest), {**had, **was}):
+        p.patches = before
+        _render(p, before)
+        return False
+    return True
 
 
 def _legend_inside_figure(manifest: dict | None, gid: str) -> bool:
@@ -1880,6 +1948,9 @@ def plan_figure(
         fresh = _fresh(_clashes(panel.manifest), had)
         if fresh and legend_issues(panel.manifest) and _fix_legends(panel):
             # 图例换了位置，占位变了：按新的占位再量（不合格就再排一轮）
+            a = quicklayoutfig.analyze(panel.manifest or {})
+            fresh = _fresh(_clashes(panel.manifest), had)
+        if _lift_bar_labels(panel, had):
             a = quicklayoutfig.analyze(panel.manifest or {})
             fresh = _fresh(_clashes(panel.manifest), had)
         if {m.gid for m in a.mains} != main_set or a.label_mode != label_mode:

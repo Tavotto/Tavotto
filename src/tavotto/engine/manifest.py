@@ -209,6 +209,7 @@ from overrides import (
     state_reverse_index,
     sync_font_caches,
     text_linespacing,
+    text_offset,
     to_hex,
 )
 from spinemodel import (
@@ -8008,6 +8009,15 @@ def _measure_manifest(
                     if data_axes is not None:
                         entry["data_coordinates"] = _text_data_coordinates(artist, data_axes, W, H)
                         drag_prop = "pos_data"
+                    elif (
+                        el["role"] == "text"
+                        and type(artist) is Text
+                        and (host := getattr(artist, "axes", None)) is not None
+                        and getattr(host, "name", "") != "3d"
+                        and _depends_on(artist.get_transform(), host.transData)
+                    ):
+                        # 按数据坐标写的文字（柱顶数字）：报事实，不进 `editable`，排版让开误差棒时用
+                        entry["offset_pt"] = text_offset(artist)
                 elif isinstance(artist, (AnchoredOffsetbox, AnnotationBbox)):
                     # 锚定框 / 插框：锚点 = 框的左下角，与 setter 同一把尺（`offsetbox_frame`：
                     # AnnotationBbox 不含箭头）

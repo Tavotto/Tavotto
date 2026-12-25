@@ -198,6 +198,7 @@ WRITES: dict[tuple[str, str], str | None] = {
     # 3D 轴标签沿投影轴推远 / 拉近（2D 的轴标签 manifest 不发这条）
     ("text", "labelpad"): "{o}.axis.labelpad = {v}",
     ("text", "pos_frac"): None,
+    ("text", "offset_pt"): "_text_shift({o}, fig, {x})",
     # 图内副本（ADR 0207）：创建型语句，`_copy_statement` 生成；排在全部属性语句之前（`_rank` 的 "copy" 档）
     ("text", "copy_of"): None,
     ("text", "fontfamily"): None,
@@ -384,7 +385,7 @@ NOT_WRITABLE: dict[str, str] = {
     # pos_data uses a worksheet-bound transform installed by the shared chart renderer.
     # Native project copies persist it through the chart adapter.
     "text": "pos_data",
-    "legend_text": "visible pos_frac pos_data labelpad",
+    "legend_text": "visible pos_frac pos_data offset_pt labelpad",
     "patch": "pos_frac size_frac",
     # artist = `ax.add_artist` 放进来的锚定框 / 插框（AnchoredText、比例尺……）与表格。显隐、层次写得进；
     # 位置要改锚框的 loc / bbox_to_anchor / xybox，各类各一套（引擎 `_place_offsetbox`），不写
@@ -1051,6 +1052,8 @@ def _rank(prop: str, kind: str | None) -> float:
         return 1
     if prop == "loc_anchor" or kind == "detach":
         return 2
+    if prop == "offset_pt":
+        return 3  # 换的是 transform：先于拖动（`pos_frac`），与引擎同序
     if prop in _BROADCAST_FIRST or kind == "broadcast":
         return 3  # 广播先于窄的（边框四边、色条刻度组与 vmin / vmax、柱系列），与引擎同序
     if kind == "tick_model":
@@ -1559,6 +1562,8 @@ def _disp(fig, fx, fy):
 
 
 def _text_to(t, fig, fx, fy):
+    if getattr(t, "axes", None) is not None:
+        t.axes.get_xlim()  # the view limits are only brought up to date on demand
     t.set_position(tuple(t.get_transform().inverted().transform(_disp(fig, fx, fy))))
 
 
@@ -1569,6 +1574,12 @@ class _AxisLabel:
 
     def __getattr__(self, name):
         return getattr(self.axis.label, name)
+
+
+def _text_shift(t, fig, dx, dy):
+    from matplotlib.transforms import ScaledTranslation
+
+    t.set_transform(t.get_transform() + ScaledTranslation(dx / 72, dy / 72, fig.dpi_scale_trans))
 
 
 def _label_to(lab, fig, fx, fy):

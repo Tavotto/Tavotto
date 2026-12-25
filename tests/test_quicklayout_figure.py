@@ -124,6 +124,17 @@ def roomy():
         ax = fig.add_axes([x, 0.2, 0.3, 0.55]); ax.plot([0, 1], [0, 1]); ax.set_xticks([0, 1]); ax.set_yticks([0, 1])
     return fig
 
+def bar_labels():
+    # 左：数字紧贴误差棒；右：离得够远，另有一个写在柱子里、一个写在空白处
+    fig = plt.figure(figsize=(80 / 25.4, 50 / 25.4))
+    for x, gap in ((0.16, 0.3), (0.64, 14)):
+        ax = fig.add_axes([x, 0.2, 0.3, 0.55]); ax.set(ylim=(0, 100), yticks=[0, 100])
+        ax.bar([0, 1], [40, 55], yerr=[3, 4], capsize=2)
+        for i, (v, e) in enumerate(((40, 3), (55, 4))):
+            ax.text(i, v + e + gap, str(v), ha="center", va="bottom", fontsize=6)
+    ax.text(0, 10, "in", ha="center", fontsize=6); ax.text(0.5, 90, "note", ha="center", fontsize=6)
+    return fig
+
 def roomy_labelled():
     fig = roomy()
     for ax, t in zip(fig.axes, "ab"):
@@ -168,6 +179,12 @@ elif mode == "multi":  # 两张多子图一起排：外层竖着摞，图内交�
         print(json.dumps(jsonable({"ok": True, "out": out, "seen": seen})))
     except ql.QuickLayoutError as e:
         print(json.dumps({"ok": False, "code": e.code, "refs": list(e.refs)}))
+elif mode == "offset":  # 逐份补丁应用，回某个文字的锚点与外框（图幅比例）
+    r = render_of(bar_labels()); out = []
+    for patches in json.loads(sys.argv[5]):
+        e = next(e for e in r(patches)["manifest"]["elements"] if e["gid"] == "axes_0.texts_0")
+        out.append({k: e[k] for k in ("anchor", "bbox", "offset_pt")})
+    print(json.dumps(jsonable(out)))
 elif mode == "downscale":
     from tavotto.engine import quicklayout as ql
     fig = globals()[sys.argv[5]](); r = render_of(fig); sc = fig.axes[0].collections[0]
@@ -868,3 +885,65 @@ def test_shrinking_a_big_figure_keeps_bubble_areas_in_proportion():
     assert shrunk[1] == before[1]  # 逐点不同的描边不写汇总值
     assert replayed == shrunk and undone == before
     assert all(set(x["value"]) == {"scale"} for x in r["size"])
+
+
+# ---------------------------------------------------------------------------
+# 柱顶数字让开误差棒（ADR 0199 2026-12-26 修订）
+# ---------------------------------------------------------------------------
+def _offsets(r: dict) -> dict:
+    return {p["gid"]: p["value"] for p in r["out"]["panels"][0]["patches"] if p["prop"] == "offset_pt"}  # fmt: skip
+
+
+@needs_worker
+def test_numbers_touching_an_error_bar_are_lifted_and_clear_ones_stay():
+    r = _run("plan", IDENTITY_SOLVER, "bar_labels", "[]", json.dumps(AUTO))
+    assert r["ok"], r
+    off = _offsets(r)
+    assert set(off) == {"axes_0.texts_0", "axes_0.texts_1"}  # 离得够远的、柱子里的、空白处的都不动
+    assert all(dx == 0 and dy > 0 for dx, dy in off.values())
+    assert r["out"]["unchanged"] is False and r["replay_same"] and not r["warnings"]
+    els = {e["gid"]: e for e in r["manifest"]["elements"]}
+    h = r["manifest"]["size_mm"][1]
+    caps = [p["points"] for p in els["axes_0.errorbar_0"]["geometry"]["paths"]]
+    for gid in off:
+        x, y, w, bh = els[gid]["bbox"]
+        near = min(q[1] for pts in caps for q in pts if x <= q[0] <= x + w)
+        assert (near - y - bh) * h == pytest.approx(quicklayout.BAR_LABEL_GAP_MM, abs=0.06)
+    # 再点一次：已经让开了，不会越抬越高
+    again = _run("plan", IDENTITY_SOLVER, "bar_labels", json.dumps(r["out"]["panels"][0]["patches"]), json.dumps(AUTO))  # fmt: skip
+    assert _offsets(again) == off and again["out"]["unchanged"] is True
+
+
+@needs_worker
+def test_a_number_the_user_dragged_is_left_alone():
+    # 拖到的位置仍贴着误差棒（就是它原来的锚点）：那是用户自己选的，不许再抬
+    at = _run("offset", "[[]]")[0]["anchor"]
+    base = [{"gid": "axes_0.texts_0", "prop": "pos_frac", "value": at}]
+    r = _run("plan", IDENTITY_SOLVER, "bar_labels", json.dumps(base), json.dumps(AUTO))
+    assert r["ok"], r
+    assert set(_offsets(r)) == {"axes_0.texts_1"}
+
+
+@needs_worker
+def test_a_lift_that_would_leave_the_axes_is_dropped():
+    # 坐标轴上沿正好在数字头顶：抬上去就出框，保持原样
+    base = [{"gid": "axes_0", "prop": "ylim", "value": [0, 64.0]}]
+    r = _run("plan", IDENTITY_SOLVER, "bar_labels", json.dumps(base), json.dumps(AUTO))
+    assert r["ok"], r
+    assert not _offsets(r)
+
+
+@needs_worker
+def test_the_offset_follows_the_data_yields_to_a_drag_and_undoes_cleanly():
+    gid = "axes_0.texts_0"
+    off = {"gid": gid, "prop": "offset_pt", "value": [0, 7.2]}
+    lim = {"gid": "axes_0", "prop": "ylim", "value": [0, 50]}
+    drag = {"gid": gid, "prop": "pos_frac", "value": [0.3, 0.3]}
+    seq = [[], [off], [off], [off, lim], [lim], [drag, off], [off, drag], []]
+    plain, up, twice, both, scaled, d1, d2, undone = _run("offset", json.dumps(seq))
+    rise = 7.2 / 72 * 25.4 / 50  # 图高 50 mm
+    assert plain["anchor"][1] - up["anchor"][1] == pytest.approx(rise, abs=1e-4)
+    assert up == twice and up["offset_pt"] == [0, 7.2]
+    assert scaled["anchor"][1] - both["anchor"][1] == pytest.approx(rise, abs=1e-4)
+    assert d1["anchor"] == pytest.approx([0.3, 0.3], abs=1e-4) and d1["bbox"] == d2["bbox"]
+    assert undone == plain
