@@ -522,6 +522,9 @@ class LegendEntries:
             looks = [(legend_handle_fingerprint(p), p.get_visible()) for p in source.patches]
             self.bar_peers[j] = [k for k, look in enumerate(looks) if look == looks[0]]
 
+    #: 这一条在哪些图上生效：图表脚手架换成 chartlooks 的开关，重放旧存档时回到「跟第一根柱」
+    follow_bar_group = staticmethod(lambda: True)
+
     def _bar_source(self, j: int):
         """源对象；柱系列的示意说的是**整组**，不是第一根柱。
 
@@ -534,6 +537,8 @@ class LegendEntries:
             return source
         if source in self.leg.get_legend_handler_map():
             return source  # 脚本给这一个对象指定了画法，换成别的对象就用不上它了
+        if not self.follow_bar_group():
+            return source
         k = free[0]
         bars = list(source.patches)
         return type(source)(
