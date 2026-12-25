@@ -561,6 +561,7 @@ export interface ChartModel {
   metric_compatible_fonts?: true
   default_fontfamily?: string
   long_minus?: boolean
+  tick_label_arms?: { outward: number; inward: number }
   axes: ChartAxes[]
   range_views?: { overview: string, span: number, detail: string, date_caption?: string, resize_label?: { id: string, text: string } }[]
   translated_range?: { parent: string; child: string; dimension: 'x' | 'y'; offset: number }
@@ -873,6 +874,11 @@ export function validateChartModel(model: unknown): ChartVerdict {
   if ('metric_compatible_fonts' in m && m.metric_compatible_fonts !== true) return invalid()
   if ('default_fontfamily' in m && (typeof m.default_fontfamily !== 'string' || !m.default_fontfamily)) return invalid()
   if ('long_minus' in m && typeof m.long_minus !== 'boolean') return invalid()
+  if ('tick_label_arms' in m) {
+    const arms = m.tick_label_arms
+    if (!arms || typeof arms !== 'object' || Object.keys(arms).length !== 2
+      || !['outward', 'inward'].every((k) => Number.isFinite((arms as Record<string, unknown>)[k]) && ((arms as Record<string, number>)[k]) >= 0)) return invalid()
+  }
 
   const axes = m.axes
   if (!Array.isArray(axes) || axes.length === 0) return invalid()
