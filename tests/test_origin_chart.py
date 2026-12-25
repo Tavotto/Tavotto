@@ -5850,7 +5850,8 @@ def _grouped_cells_figure(monkeypatch, flag=True, **pen):
     if flag:
         groups["edge_segments"] = True
     style = {"edgecolor": "black", "linewidth": 4, "clip_on": False, **pen}
-    cells = chartcells.draw(ax, np.ones((2, 2)), [0, 1, 1, 0], groups, "Greys_r", None, style)
+    # 白色格面：黑色花纹与描边才看得出来
+    cells = chartcells.draw(ax, np.ones((2, 2)), [0, 1, 1, 0], groups, "Greys", None, style)
     ax.set_xlim(0, 1)
     ax.set_ylim(1, 0)
     state = overrides.FigState(figure)
@@ -5873,6 +5874,7 @@ def _grouped_cells_figure(monkeypatch, flag=True, **pen):
         ("linestyle", "--"),
         ("alpha", 0.4),
         ("visible", False),
+        ("hatch", "//"),
     ],
 )
 def test_grouped_cell_pen_edits_show_and_undo(monkeypatch, prop, value):
