@@ -1345,7 +1345,7 @@ def _validate_markers(markers, *, line=False):
             if (
                 not line
                 or marker["interior"] not in ("open", "cross", "dot")
-                or marker.get("shape") not in ("s", "o", "^", "v", "D")
+                or marker.get("shape") not in ("s", "o", "^", "v", "D", "<", ">", "h", "p")
             ):
                 raise ChartModelError("chart_model_invalid", "invalid plot marker interior")
             stroked = True
