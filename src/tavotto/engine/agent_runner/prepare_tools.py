@@ -198,11 +198,9 @@ How to work:
    and verifies the contract. When it passes and the script is complete, call finish with a short summary in the
    language of the user's request (what the table contains, what was dropped and why; say only what the table and `plot` really deliver) and with `plot`: which columns
    of your output table answer the request (y, x, group; exact header names), and for `x` whether it is an
-   "ordered" sequence (time step, dose, position) or a "measure" taken per row (one row per atom / sample). When the two
-   columns you draw against each other are positions (a surface grid, a map, a two-parameter scan) and each position has one value,
-   give the two position columns as x and y and the value as `color`: the app draws a colour map of it (a scatter of a
-   coordinate against a height with a fit line would mean nothing). Failed checks let you fix and retry;
-   check and finish share a small number of calls.
+   "ordered" sequence (time, dose, position) or a "measure" of each row. For a value at
+   each position (surface grid, map, two-parameter scan) give the two positions as x and y and the value as `color`. check and finish
+   share a small number of calls.
 
 Reading a table (when the first message names a table reader module):
 - The module sits next to prepare.py and stays next to it when the user adopts the script. Import it by the exact
@@ -222,7 +220,12 @@ Reading a table (when the first message names a table reader module):
   dropped, do not write a script: call finish with `reading` (`sheet`, `region`, `header_row`; take them from
   look_table) and Tavotto writes and checks prepare.py for you. It keeps every row and column of that block. Write the
   script yourself when the table needs anything more.
-- sample_bytes cannot be used with .xlsx (the first part of a zip file cannot be opened): run_python without it.
+
+Shape of the table:
+- Curves: each `x` value once per curve; several `y` of one quantity, or one `y` and a `group`.
+- Comparing conditions: one row per value; text columns name the conditions (replicate columns become rows).
+- Already averaged: one row per x and group, spread in `plot.error`. Prefer replicate values if present.
+- Never put a value and its transformed copy both in `y`.
 
 If you cannot make the table without the user (see ask_user), ask instead of guessing or giving up. Never end a turn
 with plain text only: either finish, or ask_user.
@@ -376,6 +379,8 @@ class PrepareHooks:
     #: `finish` 通过之后把模型建议的画法（`{"x", "y", "group"}`，都是**输出表**的列名）交给父进程；父进程自己按输出表核、不合法的丢掉。
     #: 没有 = 不收建议。不抛、没有返回值：建议收不收都不影响这次任务的结果
     suggest: Callable[[dict], None] | None = None
+    #: 表通过检查、正要交卷时先问父进程：这份建议画得全吗。回一段话 = 退回给模型改一次（不占检查次数），None = 放行。没有 = 不问
+    review_plot: Callable[[dict], str | None] | None = None
     #: 「接着说」（ADR 0215 修订 2026-11-28 第 3 条）：同一任务的第二轮及以后。`{"script_sha256", "runs_used", "checks_run", "source_bytes",
     #: "run_chars", "earlier"}`——候选里已有的 `prepare.py`（凭父进程给的 sha256 才放行）、已用掉的四个累计量（**不归零**：上限按整个任务算，
     #: 数据原文累计上限就是外发范围）、本任务里之前的用户请求（已经发给过同一个 AI）。没有 = 第一轮，行为与之前逐字相同
@@ -1017,6 +1022,15 @@ class PrepareSession(ConvertSession):
                     f"\n{SCRIPT_NAME} now holds the script Tavotto wrote for this reading: call finish with another "
                     "`reading`, or change the script."
                 )
+        if result.completed and self.hooks.review_plot is not None:
+            said = None
+            with contextlib.suppress(Exception):
+                said = self.hooks.review_plot(dict(plot or {}))
+            if said:
+                self.checks_run -= 1
+                back = _err("finish", call_id, "plot_incomplete", said)
+                back.mutated = result.mutated
+                return back
         if result.completed and (missing := self.hooks.extras.get("missing")) is not None:
             from .. import ai_data_prepare_omission  # 延后 import：只有真的漏了才用得到
 
@@ -1319,6 +1333,13 @@ class DataPrepareToolset:
                                 "x_kind": {"type": "string", "enum": ["ordered", "measure"]},
                                 "color": {"type": ["string", "null"]},
                                 "y_scale": {"type": "string", "enum": ["linear", "log"]},
+                                "error": {
+                                    "type": "array",
+                                    "items": {"type": "string"},
+                                    "description": "Only when each row already is a mean or a fitted value with its own spread: the "
+                                    "SD / SEM / CI / uncertainty column of each `y` column, same order and length as `y`. "
+                                    "Tavotto draws it as error bars.",
+                                },
                             },
                         },
                     },
