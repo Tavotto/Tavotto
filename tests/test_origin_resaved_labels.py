@@ -45,7 +45,11 @@ def test_resaved_end_labels_read_the_same_and_offer_no_write_back(monkeypatch):
     with opju.track_resaved_layouts() as seen:
         after = originplotlabel.parse_end_expression(_resaved(packet))
     assert seen
-    assert (after.text, after.x_at_right, after.line_height_em) == (before.text, before.x_at_right, before.line_height_em)
+    assert (after.text, after.x_at_right, after.line_height_em) == (
+        before.text,
+        before.x_at_right,
+        before.line_height_em,
+    )
 
 
 def test_an_unknown_tail_of_the_resaved_record_is_refused(monkeypatch):
