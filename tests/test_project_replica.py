@@ -1,0 +1,108 @@
+"""运行用的项目副本（ADR 0255 第一期）：完整、独立、够不着就不用。"""
+
+from __future__ import annotations
+
+import os
+
+import pytest
+
+from tavotto.engine import projectcopy, projectreplica as pr
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
+    root = tmp_path / "我的项目"
+    (root / "sub" / "empty").mkdir(parents=True)
+    (root / "fig.py").write_text("print(1)", encoding="utf-8")
+    (root / "sub" / "data.csv").write_text("1,2", encoding="utf-8")
+    return root
+
+
+def _holders():
+    return list(pr.base_dir().iterdir()) if pr.base_dir().exists() else []
+
+
+def _refused(project, reason):
+    with pytest.raises(pr.ReplicaUnavailable) as err:
+        pr.create(project)
+    assert err.value.reason == reason
+    assert _holders() == [], "不留残缺目录"
+
+
+def test_a_replica_is_complete_and_two_runs_never_share_one(project):
+    a, b = pr.create(project), pr.create(project)
+    assert a.root != b.root and a.root.name == b.root.name == project.name
+    assert (a.root / "sub" / "empty").is_dir()
+    (a.root / "sub" / "data.csv").write_text("changed", encoding="utf-8")
+    assert (b.root / "sub" / "data.csv").read_text(encoding="utf-8") == "1,2"
+    assert (project / "sub" / "data.csv").read_text(encoding="utf-8") == "1,2"
+    assert set(a.baseline) == {"fig.py", os.path.join("sub", "data.csv")}
+
+
+def test_environments_and_caches_stay_out(project):
+    for name in (".git", "__pycache__", "myenv"):
+        (project / name).mkdir()
+        (project / name / "x").write_text("x", encoding="utf-8")
+    (project / "myenv" / "pyvenv.cfg").write_text("", encoding="utf-8")
+    assert sorted(p.name for p in pr.create(project).root.iterdir()) == ["fig.py", "sub"]
+
+
+def test_a_read_only_original_is_writable_in_the_replica(project):
+    os.chmod(project / "fig.py", 0o444)
+    (pr.create(project).root / "fig.py").write_text("ok", encoding="utf-8")
+    assert (project / "fig.py").read_text(encoding="utf-8") == "print(1)"
+
+
+def test_a_link_means_no_replica(project, tmp_path):
+    try:
+        (project / "link.csv").symlink_to(tmp_path / "outside.csv")
+    except OSError:
+        pytest.skip("这台机器不许建链接")
+    _refused(project, pr.REASON_LINK)
+
+
+def test_too_large_means_no_replica(project, monkeypatch):
+    monkeypatch.setattr(projectcopy, "MAX_FILES", 1)
+    _refused(project, pr.REASON_TOO_LARGE)
+
+
+def test_a_full_disk_means_no_replica(project, monkeypatch):
+    monkeypatch.setattr(pr, "FREE_MARGIN", 1 << 62)
+    _refused(project, pr.REASON_NO_SPACE)
+
+
+def test_a_source_that_changes_while_copying_means_no_replica(project, monkeypatch):
+    real = pr.shutil.copy2
+
+    def copy_then_edit(src, dst, **kw):
+        real(src, dst, **kw)
+        (project / "sub" / "data.csv").write_text("edited meanwhile", encoding="utf-8")
+
+    monkeypatch.setattr(pr.shutil, "copy2", copy_then_edit)
+    _refused(project, pr.REASON_CHANGED)
+
+
+def test_a_data_folder_inside_the_project_means_no_replica(project, monkeypatch):
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(project / "data"))
+    _refused(project, pr.REASON_FAILED)
+
+
+def test_paths_in_reports_point_back_to_the_project(project):
+    r = pr.create(project)
+    assert r.to_project(f'File "{r.root / "fig.py"}"') == f'File "{r.project / "fig.py"}"'
+
+
+def test_discard_removes_only_its_own_replica(project, tmp_path):
+    a, b = pr.create(project), pr.create(project)
+    a.discard()
+    assert not a.root.exists() and b.root.exists() and project.exists()
+    with pytest.raises(ValueError):
+        pr.Replica(project, project, {}).discard()
+    assert project.exists()
+
+
+@pytest.mark.parametrize("value,on", [("", False), ("0", False), ("1", True), ("on", True)])
+def test_the_switch_is_off_by_default(monkeypatch, value, on):
+    monkeypatch.setenv(pr.ENV_SWITCH, value)
+    assert pr.enabled() is on
