@@ -146,3 +146,26 @@ def test_waterfall_depth_numbers_follow_the_stored_shift():
     like["axes"][0]["depth_projection"] = {**projection, "edges": older}
     drawn = originreplay.drawn_like(chart, like)["model"]["axes"][0]["depth_projection"]
     assert drawn["edges"] == older
+
+
+def test_the_depth_number_shift_leaves_every_depth_tick_on_its_axis():
+    from matplotlib.figure import Figure
+    from matplotlib.lines import Line2D
+
+    from tavotto.engine import chartdepth
+
+    data = (FIXTURES / "waterfallinset.opju").read_bytes()
+    _, chart, _, _ = originchart.import_page(data, ENGINE, page="Graph2")
+    spec = chart["model"]["axes"][0]["depth_projection"]
+
+    def anchors(edges):
+        ax = Figure().add_axes([0.1, 0.1, 0.8, 0.8])
+        parts = chartdepth.DepthEdges(ax, {**spec, "edges": edges}, 1).parts
+        ticks = [tuple(p.get_transform().transform((0, 0))) for p in parts if isinstance(p, Line2D)]
+        return ticks, [p.get_position() for p in parts if not isinstance(p, Line2D)]
+
+    plain = {
+        side: {k: v for k, v in edge.items() if k != "label_shift_em"}
+        for side, edge in spec["edges"].items()
+    }
+    assert anchors(spec["edges"]) == anchors(plain)
