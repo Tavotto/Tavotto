@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import ctypes
+import json
 import logging
 import os
 import shutil
@@ -497,6 +498,21 @@ def release(replica: Replica) -> None:
     _drop(olds)
 
 
+def _with_baseline(replica: Replica) -> Replica:
+    """写下备好这一刻原项目每个文件的样子：运行进程据此认出后来变过的（`figcapture._CopiedProject`）。
+
+    写不成就全当变过，读原文件；但上一次运行留下的那份必须先删掉，删不掉就抛——拿旧登记去比会读错数据。"""
+    path = replica.root.parent / figcapture.COPY_BASELINE_FILE
+    path.unlink(missing_ok=True)
+    try:
+        path.write_text(
+            json.dumps({rel: pair[0][:2] for rel, pair in replica.synced.items()}), encoding="utf-8"
+        )
+    except OSError:
+        pass
+    return replica
+
+
 def create(project: str | os.PathLike, *, recover=None) -> Replica:
     """给一次运行备一份完整、独占的副本；有同一项目的空闲副本就只补差异。备不成抛 `ReplicaUnavailable`，不留残缺目录。"""
     src = Path(os.path.realpath(project))
@@ -509,7 +525,7 @@ def create(project: str | os.PathLike, *, recover=None) -> Replica:
     if old is not None:
         try:
             synced = _sync(src, old.root, source, old.synced)
-            return replace(old, synced=synced, dirs=frozenset(source[0]))
+            return _with_baseline(replace(old, synced=synced, dirs=frozenset(source[0])))
         except (ReplicaUnavailable, OSError) as exc:
             # 旧底子用不了（脚本在里面留了链接、文件被占着……）：删掉，重建一份完整的
             _drop([old])
@@ -537,7 +553,9 @@ def _create_full(src: Path, base: Path, source) -> Replica:
     except OSError as exc:
         shutil.rmtree(longpath.long(holder), ignore_errors=True)
         raise ReplicaUnavailable(REASON_FAILED) from exc
-    return Replica(project=src, root=root, synced=synced, home=base, dirs=frozenset(source[0]))
+    return _with_baseline(
+        Replica(project=src, root=root, synced=synced, home=base, dirs=frozenset(source[0]))
+    )
 
 
 _local = threading.local()
