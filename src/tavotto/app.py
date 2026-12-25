@@ -2748,6 +2748,8 @@ def _plan_origin_page(body, project):
             like=hot.chart["model"],
             **originreplay.annotation_options(embedded.model),
             **tick_reading,
+            # 旧瀑布图面板保持原样，像素比对也按原样重读
+            native_waterfall_planes=replay_options["native_waterfall_planes"],
         )
         if (
             originibox.archived_positions(cold["model"], hot.chart["model"])["dataset"]

@@ -866,6 +866,11 @@ def _add_chart_axes(
     elif depth := ax_cfg.get("depth_projection"):
         ax.depth_projection = depth
         ax.position_guides()
+        if "floor_fill" in depth:
+            floor = chartdepth.DepthFloor(ax, depth)
+            floor.set_gid("tv-depth-floor-" + ax_cfg["id"])
+            floor.set_zorder(0.6)
+            ax.add_artist(floor)
         z_grid = ax_cfg.get("gridlines", {}).get("z_major")
         if z_grid and z_grid["visible"]:
             grid = chartdepth.DepthGrid(ax, depth, z_grid, render_scale)
@@ -880,6 +885,12 @@ def _add_chart_axes(
             role = "axes:" + ax_cfg["id"]
             current = ownership[role]
             ownership[role] = [*(current if isinstance(current, list) else [current]), guide]
+            if guide.marks_planes:
+                walls = chartdepth.DepthWalls(ax, depth, render_scale)
+                walls.set_gid("tv-depth-walls-" + ax_cfg["id"])
+                walls.set_zorder(1.45)
+                ax.add_artist(walls)
+                ownership[role].append(walls)
     if "direction_arrows" in ax_cfg:
         _direction_arrows(ax, ax_cfg, ownership, render_scale, overlays=False)
     return ax, linked_frame

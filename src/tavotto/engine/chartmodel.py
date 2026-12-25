@@ -2209,6 +2209,8 @@ def _validate_depth_projection(ax, *, has_volume):
             or len(set(planes)) != len(planes)
         ):
             raise ChartModelError("chart_model_invalid", "invalid depth grid planes")
+    if "floor_fill" in projection and not _is_rgb(_str(projection["floor_fill"], "floor colour")):
+        raise ChartModelError("chart_model_invalid", "invalid depth floor colour")
     if "camera" in projection:
         _validate_camera(projection, has_volume)
     for field in ("limits",) if "camera" in projection else ("limits", "offset"):
@@ -2463,7 +2465,7 @@ def _validate_camera(projection, has_volume):
     ]:
         if not _is_rgb(_str(color, "plane colour")):
             raise ChartModelError("chart_model_invalid", "invalid plane colour")
-    if {"offset", "edges", "grid_planes"}.intersection(projection):
+    if {"offset", "edges", "grid_planes", "floor_fill"}.intersection(projection):
         raise ChartModelError("chart_model_invalid", "conflicting depth projections")
 
 

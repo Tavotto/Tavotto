@@ -6,7 +6,7 @@ import math
 import re
 import struct
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property, partial, wraps
 from itertools import chain
 
@@ -5210,6 +5210,8 @@ def _read_layer(
             bar = read_colorbar(scale, table, coordinates, layer_scale=projection_scale)
             return scale, table, bar, coordinates
 
+        if not reader.native_waterfall_planes:
+            waterfall = replace(waterfall, floor_fill=None)
         originwaterfall.add_series(
             raw,
             curves,

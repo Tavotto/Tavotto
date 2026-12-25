@@ -5088,6 +5088,9 @@ def _projected_axes_cases(binding, bars, projected, camera):
     outline["style"] = {"linewidth": 1}
     area.update(interval_scale_source=outline["id"], style={"linewidth": 0.12})
     yield case("depth-area-and-outline-share-interval-scale", mapped, "ok", binding)
+    floored = copy.deepcopy(projected)
+    floored["axes"][0]["depth_projection"]["floor_fill"] = "#ebebeb"
+    yield case("depth-floor-fill", floored, "ok", binding)
     for name, owner in [("missing", "absent"), ("self", area["id"])]:
         invalid = copy.deepcopy(mapped)
         invalid["series"][0]["interval_scale_source"] = owner
@@ -5104,6 +5107,7 @@ def _projected_axes_cases(binding, bars, projected, camera):
         ("missing-far-edge", "edges", {}),
         ("duplicate-plane", "grid_planes", ["xy", "xy"]),
         ("invalid-plane", "grid_planes", ["unknown"]),
+        ("floor-not-a-colour", "floor_fill", "gray"),
     ):
         invalid = copy.deepcopy(projected)
         invalid["axes"][0]["depth_projection"][field] = value
