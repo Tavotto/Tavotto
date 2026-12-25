@@ -113,7 +113,7 @@ def bin_check(raw, headers, stop):
         if not (close(low, begin) and close(high, end) and close(cached, step)):
             raise OriginFormatError("Stored histogram bins differ from the graph settings")
         count = round((end - begin) / step)
-        # How Origin draws an observation outside the saved range is not established.
+        # Origin 2027 draws no bar for an observation outside the saved range.
         if any(
             not 0 <= boxstats.bin_index(v, begin, step) < count for v in values if math.isfinite(v)
         ):
