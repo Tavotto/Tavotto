@@ -1,5 +1,6 @@
 """Test worksheet-linked 3D curves against independent Origin Viewer graphics calls."""
 
+import copy
 import json
 import re
 import struct
@@ -1005,6 +1006,7 @@ def test_fixed_floor_axes_and_worksheet_headers_match_viewer():
         "x_labels": "worksheet",
         "grid": ["x"],
         "headers": [dict(column=f"Book34_{name}", fallback=name) for name in "BCD"],
+        "frame": True,
     }
     assert [e["worksheet_label"]["column"] for e in chart["binding"]["legend"][0]["entries"]] == [
         entry["column"] for entry in floor["headers"]
@@ -1033,6 +1035,20 @@ def test_fixed_floor_axes_and_worksheet_headers_match_viewer():
             / box[2:]
         )
         assert [*xy.min(0), *xy.max(0)] == pytest.approx([1435, y, 1503, y + 33], abs=3)
+    # The floor plane is enabled with no fill: Origin still closes it with a border.
+    assert _floor_borders(guides) == 1
+    bare = copy.deepcopy(chart["model"])
+    bare["axes"][0]["depth_projection"]["camera"]["floor_axes"]["frame"] = False
+    bare_root = ET.fromstring(
+        svgchart.scaffold_fragment(
+            bare,
+            dict(view_box=box, w_pt=box[2], h_pt=box[3]),
+            patches=patches,
+            legend=chart["binding"]["legend"],
+            render_profile=chartprofile.NATIVE_PROFILE,
+        )["fragment"]
+    )
+    assert _floor_borders(bare_root.find(".//*[@id='axes_0.artists_0']")) == 0
     labels = [g for g in guides if "-label-" in g.get("id", "")]
     assert len(guides.find(".//*[@id='axes_0.artists_0-major-grid']").findall("./{*}path")) == 9
     assert [(t["axis"], t["sides"]) for t in axis["spatial_titles"] if t["visible"]] == [
@@ -1052,6 +1068,15 @@ def test_fixed_floor_axes_and_worksheet_headers_match_viewer():
         np.testing.assert_allclose([*coords.min(0), *coords.max(0)], bounds, rtol=0, atol=4)
     _, previous, _, _ = originchart.import_page(raw, ENGINE, native_spatial_ticks=False)
     assert "floor_axes" not in previous["model"]["axes"][0]["depth_projection"]["camera"]
+
+
+def _floor_borders(guides):
+    """Unfilled quadrilaterals stroked in the frame pen."""
+    styles = (path.get("style", "").replace(" ", "") for path in guides.iter() if path.get("d"))
+    return sum(
+        "fill:none" in s and "stroke-width:0.5;stroke-linejoin" in s and "#000000" in s
+        for s in styles
+    )
 
 
 def test_cleared_depth_name_restores_native_short_name():

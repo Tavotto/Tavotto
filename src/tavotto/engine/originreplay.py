@@ -118,6 +118,7 @@ class ReadOptions(_Standalone):
     native_spatial_grid: bool = True
     native_spatial_ticks: bool = True
     native_floor_axes: bool = True
+    native_floor_frames: bool = True
     native_worksheet_legends: bool = True
     native_ylabel_layout: bool = True
     native_colorbar_style: bool = True
@@ -378,6 +379,7 @@ def _axis_options(axes, texts):
         native_spatial_grid="spatial_major_grid" in keys
         or any("z_major" in ax.get("gridlines", {}) for ax in axes),
         native_floor_axes=any("floor_axes" in camera for camera in cameras),
+        native_floor_frames=any("frame" in camera.get("floor_axes", {}) for camera in cameras),
         native_spatial_ticks=any("spatial_ticks" in camera for camera in cameras),
         native_spatial_titles="spatial_titles" in keys,
         native_band_end_labels="band_end_labels" in keys,

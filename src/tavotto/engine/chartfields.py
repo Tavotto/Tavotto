@@ -420,7 +420,7 @@ ORTHOGRAPHIC_CAMERA_KEYS = (
 )
 CAMERA_BACKPLANES_KEYS = ("xy", "xz", "yz")
 DIRECTIONAL_LIGHT_KEYS = ("direction", "rgb")
-FIXED_FLOOR_AXES_KEYS = ("x", "z", "x_labels", "grid", "headers")
+FIXED_FLOOR_AXES_KEYS = ("x", "z", "x_labels", "grid", "headers", "frame")
 DEPTH_LABEL_KEYS = ("column", "fallback")
 PROJECTED_TICKS_KEYS = (
     "length",

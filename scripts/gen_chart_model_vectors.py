@@ -5104,6 +5104,8 @@ def _volume_cases(binding, bars):
     )
     for name, fields, verdict in (
         ("source", {}, "ok"),
+        ("framed", {"frame": True}, "ok"),
+        ("bad-frame", {"frame": 1}, "chart_model_invalid"),
         ("bad-side", {"x": [True, 1]}, "chart_model_invalid"),
         ("repeated-grid", {"grid": ["x", "x"]}, "chart_model_invalid"),
         (

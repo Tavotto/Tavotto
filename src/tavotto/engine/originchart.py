@@ -1993,6 +1993,7 @@ def _read_layer(
             native_view=reader.native_spatial_view,
             native_spatial_ticks=reader.native_spatial_ticks,
             native_floor_axes=reader.native_floor_axes,
+            native_floor_frames=reader.native_floor_frames,
             titles=spatial_titles if reader.native_spatial_titles else None,
             tick_styles=spatial_tick_styles,
             tick_marks=spatial_tick_marks,

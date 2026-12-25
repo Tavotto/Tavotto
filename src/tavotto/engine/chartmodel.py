@@ -2345,6 +2345,7 @@ def _validate_camera(projection, has_volume):
             or not isinstance(floor.get("grid"), list)
             or any(d not in chartfields.FLOOR_GRID_VALUES for d in floor["grid"])
             or len(set(floor["grid"])) != len(floor["grid"])
+            or type(floor.get("frame", False)) is not bool
         ):
             raise ChartModelError("chart_model_invalid", "invalid fixed floor axes")
         if "headers" in floor:

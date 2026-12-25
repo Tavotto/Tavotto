@@ -136,7 +136,7 @@ export interface ChartAxes {
     camera?: {
       base_xy_axes?: true
       spatial_ticks?: { edges?: ['both' | 'line', 'none' | 'line'][]; length: number; inward: boolean; outward: boolean; marks_in_plane: boolean; labels_in_plane: boolean; minor?: { length: number; inward: boolean; outward: boolean; depth_count: number }; labels: 'numeric' | 'worksheet' | 'degrees_minutes' | 'auto_numeric' }
-      floor_axes?: { x: [FloorAxisEdge, FloorAxisEdge]; z: [FloorAxisEdge, FloorAxisEdge]; x_labels: 'numeric' | 'worksheet'; grid: ('x' | 'z')[]; headers?: { column: string; fallback: string }[] }
+      floor_axes?: { x: [FloorAxisEdge, FloorAxisEdge]; z: [FloorAxisEdge, FloorAxisEdge]; x_labels: 'numeric' | 'worksheet'; grid: ('x' | 'z')[]; headers?: { column: string; fallback: string }[]; frame?: boolean }
       back_planes?: Partial<Record<'xy' | 'xz' | 'yz', string>>
       floor_plane?: 'xy'
       light?: { direction: [number, number, number]; rgb: [number, number, number] }
@@ -1003,6 +1003,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
           if (!keysAllowed(f, contract.FIXED_FLOOR_AXES_KEYS) || camera.axis_edges || !camera.spatial_ticks || camera.floor_plane
             || !oneOf(contract.FLOOR_X_LABELS_VALUES, f.x_labels) || ![f.x, f.z].every(s => Array.isArray(s) && s.length === 2 && s.every(v => oneOf(contract.FLOOR_SIDE_CONTENT_VALUES, v)))
             || !Array.isArray(f.grid) || !f.grid.every(d => oneOf(contract.FLOOR_GRID_VALUES, d)) || new Set(f.grid).size !== f.grid.length
+            || ('frame' in f && typeof f.frame !== 'boolean')
             || ('headers' in f && (!Array.isArray(f.headers) || !f.headers.length || f.headers.length > 1000
               || !f.headers.every(h => keysAllowed(h, contract.DEPTH_LABEL_KEYS) && typeof h.column === 'string' && h.column && typeof h.fallback === 'string' && h.fallback)))) return invalid()
         }

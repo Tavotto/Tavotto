@@ -87,6 +87,7 @@ def camera(
     native_view,
     native_spatial_ticks=True,
     native_floor_axes=True,
+    native_floor_frames=True,
     titles=None,
     ordinate=None,
     grid=None,
@@ -424,6 +425,9 @@ def camera(
             view.update(axis_edges=axis_edges, floor_plane="xy")
         if themes and floor and spatial_ticks:
             view["floor_axes"] = floor
+            if native_floor_frames:
+                # The plane's own enable bit, not its brush, draws its border.
+                floor["frame"] = bool(b[lengths_offset - 22] & 1)
         if (axis_edges or "floor_axes" in view) and native_spatial_ticks and spatial_ticks:
             # XY subdivisions follow their worksheet locators. The depth
             # count in the camera prefix belongs to the primary scale.

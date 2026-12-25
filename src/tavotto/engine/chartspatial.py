@@ -696,7 +696,7 @@ class SpatialGuides(Artist):
                     )
                 )
 
-        def face(vertices, color, edge="#666666"):
+        def face(vertices, color, edge="#666666", width=0.55):
             points = project(vertices, closed=True)
             if len(points):
                 draw_part(
@@ -705,7 +705,7 @@ class SpatialGuides(Artist):
                         closed=True,
                         facecolor=color,
                         edgecolor=edge,
-                        linewidth=0.55 / self.scale,
+                        linewidth=width / self.scale,
                         transform=IdentityTransform(),
                     )
                 )
@@ -828,6 +828,15 @@ class SpatialGuides(Artist):
                     [(0, floor, front), (1, floor, front), (1, floor, back), (0, floor, back)],
                     camera["floor"],
                     **({"edge": "none"} if right and chartlooks.applies("bare_floor") else {}),
+                )
+            elif camera.get("floor_axes", {}).get("frame"):
+                # An enabled plane keeps its border with no fill, in the same
+                # pen as the other frame edges.
+                face(
+                    [(0, floor, front), (1, floor, front), (1, floor, back), (0, floor, back)],
+                    "none",
+                    edge="black",
+                    width=0.5,
                 )
             if pen is not None and pen.get_visible():
                 dimensions = getattr(ax, "spatial_grid_dimensions", "xyz") if shared else "z"
