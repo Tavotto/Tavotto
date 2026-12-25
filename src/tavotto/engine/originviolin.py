@@ -219,6 +219,8 @@ def add_binned_points(
     # Its centres still use the worksheet plot's original bin origin.
     if step != configured_step or not math.isfinite(start):
         raise opju.OriginFormatError("Unresolved raincloud bin spacing")
+    if not sample_positions:
+        originbox.require_manual_bins(cfg)
     displacement = (low - start) / step
     if not math.isfinite(displacement) or not math.isclose(
         displacement, round(displacement), abs_tol=1e-10

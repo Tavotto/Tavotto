@@ -24,6 +24,33 @@ from . import (
     origintext,
 )
 
+# 只决定怎么画、后来才记进模型的字段；旧归档没有它们。
+DRAWING_KEYS = ("default_fontfamily", "long_minus", "tick_label_arms")
+
+
+def drawn_like(chart, like):
+    """按 ``like`` 那份归档的画法重读来源，否则重画结果对不上，旧图就写不回去了。"""
+    model = chart["model"]
+    model = {k: v for k, v in model.items() if k not in DRAWING_KEYS or k in like}
+    stored_axes = {a["id"]: a for a in like["axes"]}
+    model["axes"] = [
+        {k: v for k, v in a.items() if k != "tick_label_shift" or k in stored_axes.get(a["id"], a)}
+        for a in model["axes"]
+    ]
+    if "long_minus" not in like:
+        # 那时曲面、环形色标的负号不跟页面开关走：按归档自己存的写法。
+        model["series"] = copy.deepcopy(model["series"])
+        stored = {s["id"]: chartmodel.series_color_scale(s) for s in like["series"]}
+        for series in model["series"]:
+            style = chartmodel.series_color_scale(series).get("colorbar_style")
+            old = stored.get(series["id"], {}).get("colorbar_style")
+            if style is None or old is None:
+                continue
+            style.pop("minus_sign", None)
+            if "minus_sign" in old:
+                style["minus_sign"] = old["minus_sign"]
+    return {**chart, "model": model}
+
 
 @dataclass(frozen=True, kw_only=True)
 class _Standalone:
@@ -498,7 +525,23 @@ def unbound_titles(layout, axis_id):
     return layout.get("unbound_titles", {})
 
 
+#: Key height of every rectangular sample before readers knew the 10.4 metrics.
+_TEXT_LINE_KEY = (1.09 - 0.35 * 0.7) / 0.65
+
+
 def _legend_layout(leg, previous, displayed, boxes):
+    updates = _legend_features(leg, previous, displayed, boxes)
+    height = leg.get("handle_height")
+    if (
+        height is not None
+        and height != _TEXT_LINE_KEY
+        and previous.get("handle_height") == displayed.get("handle_height") == _TEXT_LINE_KEY
+    ):
+        updates["handle_height"] = height
+    return updates
+
+
+def _legend_features(leg, previous, displayed, boxes):
     # Restore only inherited geometry. Free placement on either copy must survive.
     feature = "frame_outset" if "frame_outset" in leg else "frame_over_keys"
     if feature not in leg:
@@ -601,9 +644,13 @@ class ArchivedPage:
         expected = self.expected["model"]
         # A column slice or caption that both stored copies predate can be
         # projected out. Losing it in the live chart alone breaks ownership.
-        for key in ("column_views", "column_metadata"):
+        for key in ("column_views", "column_metadata", *DRAWING_KEYS):
             if key not in self.original and key not in expected:
                 model.pop(key, None)
+        if not any("tick_label_shift" in a for a in (*self.original["axes"], *expected["axes"])):
+            model["axes"] = [
+                {k: v for k, v in a.items() if k != "tick_label_shift"} for a in model["axes"]
+            ]
         restored = {**chart, "binding": binding, "model": model}
         if restored == self.expected:
             return True

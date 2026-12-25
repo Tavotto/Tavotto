@@ -48,6 +48,7 @@ from . import (
     patchspec,
     pathignore,
     projectenv,
+    projectreplica,
     registry,
     rootenv,
     runenv,
@@ -1037,6 +1038,7 @@ _REBUILD_REASON_CODES = {
     "环境代已变": "env_generation_changed",
     "改指表已变": "remap_changed",
     "叠加环境已变": "overlay_changed",
+    "副本已用过": "replica_used",
 }
 COLD_START_RING = 8
 _health_lock = threading.Lock()
@@ -3213,6 +3215,7 @@ _REBUILD_REASONS = (
     "环境代已变",
     "改指表已变",
     "叠加环境已变",
+    "副本已用过",
 )
 
 
@@ -3427,7 +3430,11 @@ def _input_declaration_payload(worker, command, payload: dict, *, expected=None)
         worker.last_input_declaration_issue = "unavailable"
         return payload
     worker.last_input_declaration_issue = None
-    return {**payload, **copy.deepcopy(extension)}
+    extension = copy.deepcopy(extension)
+    replica = getattr(worker, "replica", None)
+    if replica is not None and "input_declaration" in extension:
+        extension["input_declaration"] = replica.input_declaration(extension["input_declaration"])
+    return {**payload, **extension}
 
 
 def _store_build_metadata(
@@ -3710,6 +3717,56 @@ def _check_existing_reply(worker, expected, response) -> None:
         )
 
 
+def _open_replica(worker) -> None:
+    """给这条会话建它独占的项目副本（ADR 0255，两条控制面共用）；不用副本时 `worker.replica` 是 None。
+
+    `worker.spec` 仍是原项目（身份），执行换到副本。写回的隔离重放、MCP 的授权根照旧护着原项目的绝对路径；转换校验
+    （影子脚本 / 改道区）有自己的写区，不叠副本。"""
+    worker.replica = None
+    if (
+        not projectreplica.enabled()
+        or worker.task_kind
+        or worker.spec.script_source
+        or writetripwire.has_redirect(worker.write_roots)
+    ):
+        return
+    try:
+        with _seg("project_copy_ms"):
+            worker.replica = projectreplica.create(worker.figures_dir)
+    except projectreplica.ReplicaUnavailable as exc:
+        LOG.info("本次运行不用项目副本: %s", exc.reason)
+
+
+def _discard_replica(worker) -> None:
+    """进程确认退出后删掉副本（幂等）。删不掉只记日志：关停不许因它失败，下次启动 `sweep` 再清。"""
+    replica = getattr(worker, "replica", None)
+    if replica is None or not replica.root.exists():
+        return
+    try:
+        replica.discard()
+    except (OSError, ValueError) as exc:
+        LOG.warning("项目副本没删掉: %s", type(exc).__name__)
+
+
+def _build_in_copy(worker, send):
+    """发一次 build。副本里存图是真写，会遇到不用副本时遇不到的错（文件夹不存在、新版 matplotlib 删掉的参数），先照样抛给脚本；
+
+    整次运行失败、期间又抛过这种错的，把副本恢复原样重跑一次，那一遍存不成只登记（ADR 0255）。不去猜脚本接不接得住。"""
+    try:
+        return send()
+    except WorkerError as exc:
+        raised = exc.extra.pop(figcapture.SAVE_RAISED_IN_COPY, False)
+        if not raised or getattr(worker, "replica", None) is None or not worker.alive():
+            raise
+        try:
+            worker.replica = projectreplica.restore(worker.replica)
+        except (projectreplica.ReplicaUnavailable, OSError) as why:
+            LOG.info("副本恢复不了，不重跑: %s", type(why).__name__)
+            raise exc from None
+        LOG.info("存图失败让脚本没跑完，按只登记重跑一次: %s", worker.script_name)
+    return send()
+
+
 class EngineWorker:
     def __init__(
         self,
@@ -3882,9 +3939,16 @@ class EngineWorker:
             raise  # 持锁起会话时缓存没命中：交回 `acquire` 出锁预热再来
         except launcher_mod.LauncherUnavailable as exc:  # 激活取环境失败：稳定码，什么都没起
             raise _launcher_error(exc) from exc
+        _open_replica(self)
+        if self.replica is not None and (names := runenv.for_project(figures_dir)["set"]):
+            popen_env = self.replica.run_env(popen_env, names)
         spawn_t0 = time.perf_counter()
         argv = execspec.worker_argv(
-            self.spec, worker_py=WORKER_PY, out_dir=self.out_dir, runtime_args=args
+            self.replica.execution_spec(self.spec) if self.replica else self.spec,
+            worker_py=WORKER_PY,
+            out_dir=self.out_dir,
+            runtime_args=args,
+            guard_root=self.replica.project if self.replica else None,
         )
         self._log = open(self.log_path, "ab", buffering=0)
         try:
@@ -3906,11 +3970,13 @@ class EngineWorker:
             )
         except OSError as exc:
             self._log.close()
+            _discard_replica(self)
             error = WorkerError(f"Failed to start Python worker: {exc}", code="spawn_failed")
             error.extra = {"request_sent": False, "errno": exc.errno}
             raise error from exc
         except BaseException:
             self._log.close()
+            _discard_replica(self)
             raise
         cur = getattr(_TRACE, "cur", None)
         if cur is not None:
@@ -3923,6 +3989,8 @@ class EngineWorker:
     #: 两条控制面在「还活着吗」这件事上必须给出同一个答案。
     _dead = False
     _fenced = False
+    #: 这条会话独占的项目副本（ADR 0255）；None = 直接在原项目上跑
+    replica: projectreplica.Replica | None = None
     #: **只属于 LRU 淘汰**（`acquire`）：池因 `MAX_ALIVE` 把这条会话摘掉并起线程优雅关停。它在摘除时、
     #: `shutdown` 命令发出**之前**就置上，所以排在 `w.lock` 后面的老引用持有者拿到锁时能认出「池为了腾位置
     #: 收的、什么都没执行过」，一个字节不写、带 `extra["evicted"]`，调用方换一条会话重试是安全的
@@ -3985,7 +4053,8 @@ class EngineWorker:
 
     def _log_tail(self, n: int = 30) -> str:
         # 偏移带默认值：协议用例用 `__new__` 绕过构造器造 worker
-        return _log_tail_from(self.log_path, getattr(self, "_log_offset", 0), n)
+        text = _log_tail_from(self.log_path, getattr(self, "_log_offset", 0), n)
+        return self.replica.to_project(text) if self.replica else text
 
     @contextlib.contextmanager
     def _request_lock(self, timeout):
@@ -4177,6 +4246,8 @@ class EngineWorker:
                 reason = "渲染进程往协议管道里写了非 JSON 的内容，会话已重启。"
             else:
                 if isinstance(resp, dict):
+                    if self.replica and self.replica.token in line:
+                        resp = self.replica.map_back(resp)
                     return resp
                 reason = "渲染进程往协议管道里写了非 JSON 对象的内容，会话已重启。"
         self._kill_now()
@@ -4289,6 +4360,8 @@ class EngineWorker:
         input_declaration: dict | None = None,
     ) -> dict:
         obj = {**obj, **_run_payload(getattr(self, "run", None))}
+        if getattr(self, "replica", None):
+            obj = self.replica.run_payload(obj)
         if getattr(self, "artifact_source", None) is not None:
             obj = {**obj, "artifact_source": self.artifact_source}
         obj = _input_declaration_payload(self, obj.get("cmd"), obj, expected=input_declaration)
@@ -4422,10 +4495,15 @@ class EngineWorker:
         # （ADR 0050），所以这里不再需要先知道这个脚本有多慢。
         try:
             # 脚本里的 input()（ADR 0099）：build 期间父进程当它的答题方——两条控制面同一个 context manager
-            with inputbroker.serving(self):
-                resp = self.request(
-                    {"cmd": "build"}, BUILD_HARD_TIMEOUT, input_declaration=input_declaration
-                )
+            answered: dict = {}
+
+            def once() -> dict:
+                with inputbroker.serving(self, answered):
+                    return self.request(
+                        {"cmd": "build"}, BUILD_HARD_TIMEOUT, input_declaration=input_declaration
+                    )
+
+            resp = _build_in_copy(self, once)
         except inputbroker.TranscriptUnavailable as exc:
             self.build_failed = True
             _clear_captured_inputs(self)
@@ -4707,6 +4785,7 @@ class EngineWorker:
         self._fenced = not confirmed
         if confirmed:
             self._close_handles()
+            _discard_replica(self)
         return confirmed
 
     def shutdown(self) -> bool:
@@ -4847,6 +4926,7 @@ def _spawn_spec(
     ignored_paths=None,
     stem_aliases=None,
     task=None,
+    replica=None,
 ) -> dict:
     """交给 workerd 的**完整** spawn 规格。
 
@@ -4882,7 +4962,13 @@ def _spawn_spec(
         # 的 salt 就足以拿到一条**必然独立**的会话，绕开「同规格复用 + 引用计数」。
         env = {**env, **extra_env}
     return {
-        "argv": execspec.worker_argv(spec, worker_py=WORKER_PY, out_dir=out_dir, runtime_args=args),
+        "argv": execspec.worker_argv(
+            replica.execution_spec(spec) if replica else spec,
+            worker_py=WORKER_PY,
+            out_dir=out_dir,
+            runtime_args=args,
+            guard_root=replica.project if replica else None,
+        ),
         "env": env,
         "log_path": str(log_path),
         "handshake_timeout_ms": int(HANDSHAKE_TIMEOUT * 1000),
@@ -5114,7 +5200,12 @@ class WorkerdWorker:
             if "bounded_chart_tasks" not in self._client.hello.get("capabilities", []):
                 raise WorkerdUnavailable("workerd does not support bounded chart tasks")
         self._session_id = ""
-        self._open()
+        _open_replica(self)
+        try:
+            self._open()
+        except BaseException:
+            _discard_replica(self)
+            raise
 
     # ---------------------------------------------------------------- 会话
     def _spec(self) -> dict:
@@ -5133,6 +5224,7 @@ class WorkerdWorker:
             write_roots=self.write_roots,
             ignored_paths=self.spec.ignored_paths,
             stem_aliases=self.spec.stem_aliases,
+            replica=getattr(self, "replica", None),
             **({"task": self.task_kind} if getattr(self, "task_kind", None) else {}),
         )
 
@@ -5196,10 +5288,16 @@ class WorkerdWorker:
 
     def _log_tail(self, n: int = 30) -> str:
         # 偏移带默认值：协议用例用 `__new__` 绕过构造器造 worker
-        return _log_tail_from(self.log_path, getattr(self, "_log_offset", 0), n)
+        text = _log_tail_from(self.log_path, getattr(self, "_log_offset", 0), n)
+        replica = getattr(self, "replica", None)
+        return replica.to_project(text) if replica else text
 
     def _to_worker_error(self, exc, *, is_build: bool = False) -> WorkerError:
         code = exc.code or ""
+        if replica := getattr(self, "replica", None):
+            exc.args = tuple(replica.map_back(list(exc.args)))
+            exc.traceback_text = replica.to_project(exc.traceback_text or "")
+            exc.extra = replica.map_back(exc.extra)
         if is_build and code == "worker_timeout":
             # 两条控制面同一个答案：workerd 只知道「超时」，是不是 build 只有
             # 这边知道（ADR 0048）。
@@ -5327,7 +5425,10 @@ class WorkerdWorker:
                     op,
                     session_id=dispatch_session if existing else self._session_id,
                     stem=stem,
-                    payload=payload or {},
+                    # 每次发送才换：重开会话后副本是新的一份
+                    payload=self.replica.run_payload(payload)
+                    if getattr(self, "replica", None)
+                    else payload or {},
                     timeout=timeout,
                     idle_timeout=idle_timeout,
                 )
@@ -5370,10 +5471,20 @@ class WorkerdWorker:
                     raise self._to_worker_error(exc) from exc
                 if exc.code == "unknown_session" and attempt == 0:
                     LOG.warning("workerd 会话已失效，重开: %s", self.script_name)
+                    used = getattr(self, "replica", None)
+                    _discard_replica(self)  # 旧进程用过的那份不能接着用
+                    _open_replica(self)
+                    if used is not None and "input_declaration" in payload:
+                        declared = used.map_back(payload["input_declaration"])
+                        if self.replica is not None:
+                            declared = self.replica.input_declaration(declared)
+                        payload = {**payload, "input_declaration": declared}
                     self._open()
                     continue
                 raise self._to_worker_error(exc, is_build=op == "build") from exc
             watch.acknowledge(resp)
+            if getattr(self, "replica", None):
+                resp = self.replica.map_back(resp)
             if existing:
                 if (
                     self._session_id != dispatch_session
@@ -5451,14 +5562,19 @@ class WorkerdWorker:
         # 与 Python 池同一条判据（ADR 0050）：兜底上限 + 静默看门狗，
         # 看门狗由 workerd 那侧执行（它 stat 的是同一个 worker.log）。
         try:
-            with inputbroker.serving(self):  # 与 EngineWorker 同一个答题方（ADR 0099）
-                with self._relay_log_growth():
-                    resp = self._call(
+            answered: dict = {}
+
+            def once() -> dict:
+                # 与 EngineWorker 同一个答题方（ADR 0099）
+                with inputbroker.serving(self, answered), self._relay_log_growth():
+                    return self._call(
                         "build",
                         BUILD_HARD_TIMEOUT,
                         idle_timeout=BUILD_IDLE_TIMEOUT,
                         input_declaration=input_declaration,
                     )
+
+            resp = _build_in_copy(self, once)
         except inputbroker.TranscriptUnavailable as exc:
             self.build_failed = True
             _clear_captured_inputs(self)
@@ -5670,7 +5786,10 @@ class WorkerdWorker:
                 "close_session", session_id=self._session_id, timeout=SHUTDOWN_TIMEOUT, slack=5.0
             )
             # A released reference can leave the same spawn cached and alive.
-            return _workerd_close_confirmed(response)
+            confirmed = _workerd_close_confirmed(response)
+            if confirmed:
+                _discard_replica(self)
+            return confirmed
         except workerd_client.WorkerdError:
             return False
         finally:
@@ -5703,6 +5822,8 @@ class WorkerdWorker:
             # close_session 对已关的会话是幂等成功，重试一次即可确认；只认「确实关了 / 本来就不认识」
             confirmed = _workerd_close_confirmed(response)
             self._fenced = not confirmed
+            if confirmed:
+                _discard_replica(self)
             return confirmed
         finally:
             self._dead = True
@@ -6977,6 +7098,9 @@ def _acquire(
                         # 会话是按旧改指表起的（ADR 0106 §五）：`shutdown_all` 摘掉之后仍在起的那条，
                         # 可能在改动之后才登记进池——复用它就是拿旧映射画图
                         why = "改指表已变"
+                    elif getattr(w, "replica", None) is not None and w.build_failed:
+                        # ADR 0255：失败的那次已经改动过它的副本，用户这之后的修改也不在里面——重跑要一份新的
+                        why = "副本已用过"
                 unconfirmed = _unconfirmed_ids_locked()
                 if background and (w is None or why):
                     # 后台补渲染（邻居图）需要一条新会话：池里**别的**活会话（含活跃与已作废未收尾的在飞创建）

@@ -707,12 +707,12 @@ def validate_tutorial_resources(root: Path | None = None) -> list[str]:
     # 5. 教程画布文档：项目排版（schema 3 / 4，随仓库发布的是 3）、只引用教程自己的素材
     doc_rel = f"{config.PROJECT_STORE_DIRNAME}/{meta['document_name']}.json"
     if doc_rel not in files:
-        problems.append(f"缺少教程画布文档 {doc_rel}")
+        problems.append(f"缺少教程排版 {doc_rel}")
     else:
         try:
             doc = documents.validate_document(_read_json(files[doc_rel]))
         except ValueError as exc:
-            problems.append(f"{doc_rel} 不是合法的项目文档：{exc}")
+            problems.append(f"{doc_rel} 不是合法的项目排版：{exc}")
         else:
             if doc.get("schema") not in (
                 documents.SCHEMA_PROJECT,

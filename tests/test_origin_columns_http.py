@@ -1171,7 +1171,7 @@ def test_origin_signed_columns_follow_worksheet_and_native_colour_classes(projec
                     assert "font-style: italic" in el.get("style")
                 by_x.setdefault(el.get("x"), []).append(el.text)
         assert len(by_x) == 2
-        labels = ["−2", "−1", "0", "1", "2"] + (["3"] if edited else [])
+        labels = ["-2", "-1", "0", "1", "2"] + (["3"] if edited else [])
         assert list(by_x.values()) == [labels] * 2
 
     asset, page = upload(original)

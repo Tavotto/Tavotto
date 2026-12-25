@@ -285,7 +285,7 @@ def test_cancelled_after_acquisition_before_build_does_not_retire_owner(
 def test_transcript_preflight_failure_is_not_actual_execution(child, observations, monkeypatch):
     worker = child("raise AssertionError('must not run')\n")
 
-    def unavailable(_):
+    def unavailable(*_):
         raise pool.inputbroker.TranscriptUnavailable("cannot read policy")
 
     monkeypatch.setattr(pool.inputbroker, "serving", unavailable)

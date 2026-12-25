@@ -152,3 +152,11 @@ Dependabot 把证据版本钉升级到 pypdf 6.19.0，触发报告与版本钉�
 - PNG：SHA-256 `b8eb01a5611b076f509e8f1e958de85498fa88471c6fcd7aee9f3d48fed7c21f`；Linux PDFium 的跨平台字节差异已在 §7 声明，本次提交真实生成的 Linux PNG 与报告，未沿用旧 macOS 平台声明。真值、像素容差与全部核验判据未改
 - `report.json` 如实记录本次平台与版本。除平台、pypdf 版本、PNG 输出 hash/字节数外，其余报告内容与旧报告相同；独立标准库的 20 条证据测试全过
 - 本次没有重跑 freeze 或 runtime 技术证明，没有宣称新的 macOS / Windows 执行；它们原有历史证据保持不变
+
+## 9. 版本记录移进证据目录（2026-12-25）
+
+`scripts/dev/u02_spikes/requirements.txt` 改放到 `docs/implementation/tavotto-foundation/evidence/u02/render/versions.txt`，六个版本号没有变。
+
+spike 代码早已退役，这份文件只供测试核对 `report.json`，没有任何环境按它安装。留着 `requirements.txt` 这个名字，GitHub 会把它当成在用的依赖，每次 pypdf 出安全公告就开一个升级 PR（#484、#790、#3334），而升级版本号等于要求整份证据重跑。pypdf 6.19.0 的已知漏洞不影响产品：产品依赖里没有 pypdf。
+
+以后真要重跑证据，按当时的最新版本装，并同时更新 `versions.txt` 与 `report.json`。
