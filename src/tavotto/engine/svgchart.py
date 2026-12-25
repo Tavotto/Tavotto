@@ -47,17 +47,22 @@ def _apply_source_text_defaults(model):
 
 def _tick_clearances(model, configs, axes, label_tables, row_tables):
     """按刻度臂长摆文字的坐标轴；模型带 ``tick_label_arms`` 时覆盖所有直角坐标轴。"""
+    from matplotlib.axes import Axes
+
     arms = model.get("tick_label_arms")
     result = []
     for key, cfg in configs.items():
         pads = cfg.get("tick_label_pad", {})
+        # 来源摆法按屏幕横竖平移文字，只适用于普通直角坐标轴；旋转、极坐标、三元、
+        # 空间等子类沿各自的边摆字，覆盖后文字会离开轴线。
+        plain = type(axes[key]) is Axes and cfg.get("kind", "numeric") in ("numeric", "categorical")
         for dim in ("x", "y"):
             pad = pads.get(dim)
             axis = getattr(axes[key], dim + "axis")
             if (
                 arms
+                and plain
                 and cfg.get("tick_marks")
-                and "depth_projection" not in cfg
                 # 表格标签和日期行有自己的排法；写死的间距照旧。
                 and not (dim == "x" and ("date_tick_unit_pt" in cfg or axes[key] in label_tables))
                 and (pad is None or isinstance(pad, dict))

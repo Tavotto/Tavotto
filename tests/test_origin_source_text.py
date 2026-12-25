@@ -7,6 +7,7 @@ from xml.etree import ElementTree as ET
 import pytest
 
 from tavotto.engine import (
+    chartmanifest,
     chartmodel,
     chartprofile,
     originchart,
@@ -74,6 +75,52 @@ def test_tick_labels_clear_the_axis_by_the_tick_arm():
     old = _draw(chart, source, edits)["fragment"].decode()
     where = re.search(r'text-anchor: end; fill: [^"]*" x="([0-9.]+)" y="([0-9.]+)"[^>]*>1<', old)
     assert float(where[1]) == pytest.approx(126.38, abs=0.5)
+
+
+def test_rotated_axes_keep_text_along_the_edge_normal():
+    """转了 -45° 的坐标轴：刻度文字沿边的外法线（左下）离开轴线，右端对齐。
+
+    拿普通直角坐标的样例把模型转过去，不依赖能否打开某个带旋转图层的原件。
+    """
+    source, chart, edits, _ = originchart.import_page(
+        (FIXTURES.parent / "iris.opju").read_bytes(), ENGINE
+    )
+    assert chart["model"]["tick_label_arms"] and chart["model"]["axes"][0]["tick_marks"]
+    chart["model"]["axes"][0]["rotation"] = -45
+    # iris 横轴另存了一份刻度间距，与本条要看的臂长摆法无关。
+    del chart["model"]["axes"][0]["tick_label_pad"]
+    chartmodel.validate_model(chart["model"])
+    root = ET.fromstring(_draw(chart, source, edits)["fragment"])
+    axis = next(g for g in root.iter() if g.get("id") == "axes_0.xaxis")
+    seen = 0
+    for tick in axis:
+        mark = next((e for e in tick.iter() if e.tag.endswith("use")), None)
+        text = next((e for e in tick.iter() if e.tag.endswith("text")), None)
+        if mark is None or text is None:
+            continue
+        seen += 1
+        assert "text-anchor: end" in text.get("style"), text.text
+        assert float(text.get("x")) < float(mark.get("x")) - 5, text.text
+        assert float(text.get("y")) > float(mark.get("y")) + 5, text.text
+    assert seen >= 5
+
+
+@pytest.mark.parametrize(
+    "sample", ["CircularRadar.opju", "PolarHeatmap.opju", "Ternary0at1node.opju"]
+)
+def test_polar_and_ternary_axes_keep_their_own_label_layout(sample, monkeypatch):
+    """极坐标、三元沿各自的边摆字，刻度臂长那套屏幕横竖的摆法不套给它们。
+
+    现有三页的文字由子类在绘制时重摆，画面看不出差别，所以直接看哪些轴被交给了这套摆法。
+    """
+    anchored = []
+    monkeypatch.setattr(
+        chartmanifest, "_anchor_source_ticks", lambda axis, clearance: anchored.append(axis)
+    )
+    source, chart, edits, _ = originchart.import_page((FIXTURES / sample).read_bytes(), ENGINE)
+    assert chart["model"]["tick_label_arms"]
+    _draw(chart, source, edits)
+    assert anchored == []
 
 
 @pytest.mark.parametrize("sample", ["Climate.opju", "EnergyDiagram.opju"])
