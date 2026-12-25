@@ -952,6 +952,9 @@
     "list": {
       "heading": "Daten",
       "fileMeta": "{{rows}} Zeilen · {{columns}} Spalten",
+      "statRow": "{{name}} (Zeile {{line}})",
+      "statRows_one": "{{count}} Zusammenfassungszeile ausgeschlossen",
+      "statRows_other": "{{count}} Zusammenfassungszeilen ausgeschlossen",
       "sheets_one": "{{count}} Tabellenblatt",
       "sheets_other": "{{count}} Tabellenblätter",
       "blocks_one": "{{count}} Tabelle",

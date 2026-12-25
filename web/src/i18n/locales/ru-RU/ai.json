@@ -982,6 +982,11 @@
     "list": {
       "heading": "Данные",
       "fileMeta": "Строк: {{rows}} · столбцов: {{columns}}",
+      "statRow": "{{name}} (строка {{line}})",
+      "statRows_one": "Исключена {{count}} итоговая строка",
+      "statRows_few": "Исключены {{count}} итоговые строки",
+      "statRows_many": "Исключено {{count}} итоговых строк",
+      "statRows_other": "Исключено {{count}} итоговой строки",
       "sheets_one": "{{count}} лист",
       "sheets_few": "{{count}} листа",
       "sheets_many": "{{count}} листов",

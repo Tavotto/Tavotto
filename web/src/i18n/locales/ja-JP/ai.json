@@ -937,6 +937,8 @@
     "list": {
       "heading": "データ",
       "fileMeta": "{{rows}} 行 · {{columns}} 列",
+      "statRow": "{{name}}（{{line}} 行目）",
+      "statRows_other": "集計行 {{count}} 行を除外済み",
       "sheets_other": "{{count}} 枚のシート",
       "blocks_other": "{{count}} 個の表",
       "unsure": "未確定",

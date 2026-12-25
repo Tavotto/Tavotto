@@ -967,6 +967,10 @@
     "list": {
       "heading": "Dati",
       "fileMeta": "{{rows}} righe · {{columns}} colonne",
+      "statRow": "{{name}} (riga {{line}})",
+      "statRows_one": "{{count}} riga di riepilogo esclusa",
+      "statRows_many": "{{count}} righe di riepilogo escluse",
+      "statRows_other": "{{count}} righe di riepilogo escluse",
       "sheets_one": "{{count}} foglio",
       "sheets_many": "{{count}} fogli",
       "sheets_other": "{{count}} fogli",

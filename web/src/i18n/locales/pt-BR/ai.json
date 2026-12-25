@@ -967,6 +967,10 @@
     "list": {
       "heading": "Dados",
       "fileMeta": "{{rows}} linhas · {{columns}} colunas",
+      "statRow": "{{name}} (linha {{line}})",
+      "statRows_one": "{{count}} linha de resumo excluída",
+      "statRows_many": "{{count}} linhas de resumo excluídas",
+      "statRows_other": "{{count}} linhas de resumo excluídas",
       "sheets_one": "{{count}} planilha",
       "sheets_many": "{{count}} planilhas",
       "sheets_other": "{{count}} planilhas",

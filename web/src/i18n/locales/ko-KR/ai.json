@@ -937,6 +937,8 @@
     "list": {
       "heading": "데이터",
       "fileMeta": "{{rows}}행 · {{columns}}열",
+      "statRow": "{{name}}({{line}}행)",
+      "statRows_other": "요약 행 {{count}}개 제외됨",
       "sheets_other": "시트 {{count}}개",
       "blocks_other": "표 {{count}}개",
       "unsure": "확인 필요",

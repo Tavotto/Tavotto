@@ -937,6 +937,8 @@
     "list": {
       "heading": "資料",
       "fileMeta": "{{rows}} 列 · {{columns}} 欄",
+      "statRow": "{{name}}（第 {{line}} 列）",
+      "statRows_other": "已排除 {{count}} 列彙總",
       "sheets_other": "{{count}} 個工作表",
       "blocks_other": "{{count}} 塊資料",
       "unsure": "不確定",
