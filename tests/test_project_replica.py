@@ -78,6 +78,7 @@ def test_a_full_disk_means_no_replica(project, monkeypatch):
 def test_a_source_that_changes_while_copying_means_no_replica(project, monkeypatch):
     real = pr.shutil.copy2
     monkeypatch.setattr(pr, "_CLONE", None)
+    monkeypatch.setattr(pr, "COPY_THREADS", 1)  # 几个线程边拷边改同一个文件，Windows 上会先撞成占用
 
     def copy_then_edit(src, dst, **kw):
         real(src, dst, **kw)
