@@ -293,3 +293,45 @@ def test_a_new_size_on_a_mixed_note_reopens_or_is_refused(project, sample, page,
     )
     # The source identifiers name the file, which the copy changed.
     assert re.sub(r"tvsrc_\w+", "", hot["svg"]) == re.sub(r"tvsrc_\w+", "", cold["svg"])
+
+
+@pytest.mark.parametrize(
+    "native",
+    [
+        b"\\b(alpha)\r\nbeta",
+        b"\\i(alpha)\r\n\\c3(beta)",
+        b"\\b(alpha)\r\n\\b(beta)",
+        b"\\f:Times New Roman(alpha)\r\nbeta",
+    ],
+    ids=["one-bold-line", "two-formats", "shared", "one-font-line"],
+)
+def test_changing_one_line_leaves_the_other_lines_bytes(native):
+    source = SUNBURST.read_bytes()
+    (_, _, (layer,), stop), *_ = originchart.select_page(source, "Graph1")
+    locations = {}
+    notes = originchart._texts(source, layer, stop, locations, {})
+    record = source[slice(*locations["PIE_1"][0])]
+    record = originwrite._rewrite_text(record, {(0, len(notes["PIE_1"][0].encode())): native})
+    first, second = native.split(b"\r\n")
+    wanted = first + b"\r\n" + second.replace(b"beta", b"gamma")
+    text = wanted.replace(b"\\b(", b"").replace(b"\\i(", b"").replace(b"\\c3(", b"")
+    text = text.replace(b"\\f:Times New Roman(", b"")
+    changed = originwrite._rewrite_text(record, {(0, len(native)): text.replace(b")", b"")})
+    assert wanted + b"\x00" in changed
+
+
+def test_unformatted_line_takes_a_literal_parenthesis():
+    native = b"\\b(alpha)\r\nbeta"
+    assert origintext.rewrapped(native.decode(), "alpha\r\n1) gamma") == b"\\b(alpha)\r\n1) gamma"
+    with pytest.raises(origintext.OriginFormatError):
+        origintext.rewrapped(native.decode(), "1) alpha\r\nbeta")
+
+
+@pytest.mark.parametrize(
+    "native",
+    [b"alpha\r\nbeta", b"\\i(alpha)\r\n\\i(beta)", b"\\c3(alpha)\r\n\\c3(beta)"],
+)
+def test_bold_then_not_bold_returns_the_original_bytes(native):
+    bold, size = origintext.edited(native, 20, {"weight": "bold"})
+    assert bold != native
+    assert origintext.edited(bold, size, {"weight": "normal"}) == (native, size)

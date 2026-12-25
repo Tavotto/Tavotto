@@ -29,8 +29,8 @@
     {
       "id": "backend-platforms-macos",
       "label": "backend-platforms",
-      "cells": 8,
-      "macos_cells": 8,
+      "cells": 10,
+      "macos_cells": 10,
       "prefix": "backend-platforms (macos-latest,"
     },
     {
