@@ -112,6 +112,7 @@ def test_quarter_tick_anchor_tracks_rotation_size_and_arm_after_legacy_preview(
         source, chart, edits, omissions = read(*args, **kwargs)
         pad = chart["model"]["axes"][0].pop("tick_label_pad")
         assert pad["x"]["anchor"] == "auto"
+        del chart["model"]["tick_label_arms"]
         return source, chart, edits, omissions
 
     with monkeypatch.context() as old:
@@ -167,6 +168,8 @@ def test_quarter_tick_anchor_tracks_rotation_size_and_arm_after_legacy_preview(
     reopened = client.post("/api/assets/import?name=reopened.opju", data=candidate).get_json()
     cold = reopened["imported_chart"]
     assert cold["chart"]["model"]["dataset"] == chart["model"]["dataset"]
+    # 新导入按刻度臂长摆文字；旧面板没有这个字段，比画面前去掉。
+    del cold["chart"]["model"]["tick_label_arms"]
     assert (
         _render(client, cold["chart"], cold["overrides"], file=reopened["id"])["svg"] == hot["svg"]
     )
