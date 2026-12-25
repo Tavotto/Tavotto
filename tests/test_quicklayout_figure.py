@@ -115,6 +115,12 @@ def roomy():
     for x in (0.16, 0.64):
         ax = fig.add_axes([x, 0.2, 0.3, 0.55]); ax.plot([0, 1], [0, 1]); ax.set_xticks([0, 1]); ax.set_yticks([0, 1])
     return fig
+
+def roomy_labelled():
+    fig = roomy()
+    for ax, t in zip(fig.axes, "ab"):
+        ax.text(-0.3, 1.15, t, transform=ax.transAxes, fontweight="bold")
+    return fig
 """
 
 DRIVER = r"""
@@ -138,6 +144,22 @@ mode = sys.argv[4]
 if mode == "manifests":
     out = {n: jsonable(render_of(globals()[n]())([])["manifest"]) for n in sys.argv[5].split(",")}
     print(json.dumps(out))
+elif mode == "multi":  # 两张多子图一起排：外层竖着摞，图内交给 inner(payload)
+    from tavotto.engine import quicklayout as ql
+    ql.licensed = lambda: True
+    exec(sys.argv[5])  # 定义 outer(payload) 与 inner(payload)
+    seen = []
+    def spy(payload):
+        seen.append(jsonable(payload)); return inner(payload)
+    rs = [render_of(globals()[n]()) for n in sys.argv[6].split(",")]
+    ps = [ql.Panel(key=f"k{i}", rel_id=f"{i}.py", base=[], box=[0, 60 * i, 80, 50], render=r) for i, r in enumerate(rs)]
+    try:
+        out = ql.plan(ps, [], page={"w": 210, "h": 297, "margin": 0}, target="single", gap_mm=3, label_pt=8,
+                      profile={"widths_mm": {"single": 80.0}, "severity": {}}, fix_spec=False, solver=outer,
+                      figure_solver=spy if sys.argv[7] == "inner" else None, pro_api=1)
+        print(json.dumps(jsonable({"ok": True, "out": out, "seen": seen})))
+    except ql.QuickLayoutError as e:
+        print(json.dumps({"ok": False, "code": e.code, "refs": list(e.refs)}))
 else:
     from tavotto.engine import quicklayout as ql
     ql.licensed = lambda: True
@@ -687,3 +709,95 @@ SQUASH_SOLVER = IDENTITY_SOLVER.replace('"h": bh})', '"h": bh * 0.03})')
 def test_a_layout_that_creates_new_overlaps_is_refused():
     r = _run("plan", SQUASH_SOLVER, "roomy")
     assert r == {"ok": False, "code": "not_converged"}
+
+
+# ---------------------------------------------------------------------------
+# 两张以上、每张本身又是多子图（ADR 0199 2026-12-25 修订）
+# ---------------------------------------------------------------------------
+#: 外层竖着摞、轴不动；图内原样摆回去并回执认得 `frame_mm`
+NESTED = (
+    IDENTITY_SOLVER.replace("def solver", "def inner").replace(
+        'return {"ops": ops}', 'return {"ops": ops, "frame": True}'
+    )
+    + r"""
+def outer(payload):
+    ops = []
+    for i, p in enumerate(payload["panels"]):
+        y = 1.5 + 53 * i
+        ops += [{"op": "panel.place", "ref": p["ref"], "x": 1.5, "y": y, "w": 77, "h": 50},
+                {"op": "figure.size", "ref": p["ref"], "w": 77, "h": 50},
+                {"op": "label.place", "ref": p["ref"], "x": 2.0, "y": y + 0.5}]
+    cells = {p["ref"]: [i, 0] for i, p in enumerate(payload["panels"])}
+    return {"ops": ops, "grid": {"rows": 2, "cols": 1, "cells": cells, "col_ratios": [1.0], "row_ratios": [0.5, 0.5]}}
+"""
+)
+SQUASH = '"h": bh})', '"h": bh * 0.03})'
+
+
+@needs_worker
+def test_each_composed_figure_is_tidied_inside_its_own_frame():
+    r = _run("multi", NESTED, "roomy,roomy", "inner")
+    assert r["ok"] is True
+    first = r["seen"][0]
+    assert first["target"]["width_mm"] == 77 and first["arrange"]["page_h"] == 50
+    assert first["label"]["mode"] == "none"  # 外层已经给这张图留了一个标签
+    # 绘图区整体的四边：左 0.16、上 1-0.75、右 1-0.94、下 0.2
+    assert first["target"]["frame_mm"] == pytest.approx([12.32, 12.5, 4.62, 10.0], abs=0.01)
+    assert [p["box"] for p in r["out"]["panels"]] == [[1.5, 1.5, 77, 50], [1.5, 54.5, 77, 50]]
+    assert all(any(x["prop"] == "position" for x in p["patches"]) for p in r["out"]["panels"])
+
+
+@needs_worker
+@pytest.mark.parametrize(
+    "inner",
+    [
+        NESTED.replace(', "frame": True', ""),  # 旧组件不认 `frame_mm`，没有回执
+        NESTED.replace(*SQUASH),  # 图内排出了新的重叠
+    ],
+    ids=["old-component", "new-overlap"],
+)
+def test_a_figure_that_cannot_be_tidied_keeps_the_outer_result(inner):
+    r = _run("multi", inner, "roomy,roomy", "inner")
+    assert r["ok"] is True and r["seen"]
+    assert r["out"] == _run("multi", inner, "roomy,roomy", "off")["out"]
+
+
+@needs_worker
+def test_figures_that_draw_their_own_letters_get_no_second_label():
+    r = _run("multi", NESTED, "roomy_labelled,roomy", "inner")
+    assert r["ok"] is True
+    assert [x["key"] for x in r["out"]["labels"]] == ["k1"]
+
+
+@needs_worker
+def test_new_overlaps_from_the_outer_layout_are_refused():
+    squash = NESTED.replace(
+        '"x": 2.0, "y": y + 0.5}]',
+        '"x": 2.0, "y": y + 0.5}]\n        if payload["round"] > 1:\n            ops += [{"op": "axes.position", "ref": p["ref"], "element_ref": a["ref"], "x": a["bbox"][0], "y": 0.4, "w": a["bbox"][2], "h": 0.016} for a in p["elements"] if a["role"] == "axes" and a["main"]]',
+    )
+    r = _run("multi", squash, "roomy,roomy", "off")
+    assert r == {"ok": False, "code": "not_converged", "refs": ["k0", "k1"]}
+
+
+def test_pinned_labels_follow_their_axes_when_the_outer_layout_moves_them(monkeypatch):
+    """上一次排版把 (a) 定在了图上的绝对位置：外层再挪轴，标签要保持与轴的 mm 距离；没定过的不写。"""
+    mains = [
+        quicklayoutfig.MainAxes(gid=f"axes_{i}", plot=r, ink=r, equal=False)
+        for i, r in enumerate(([20, 20, 45, 60], [70, 20, 95, 60]))
+    ]
+    labels = [
+        quicklayoutfig.Label(gid=f"axes_{i}.texts_0", rect=[x, 10, x + 3, 14], anchor=(x / 100, 0.14), letter=i, group=f"axes_{i}")
+        for i, x in enumerate((10, 60))
+    ]  # fmt: skip
+    a = quicklayoutfig.Analysis(
+        size=(100.0, 80.0), mains=mains, colorbars=[], shared=[], labels=labels, obstacles=[],
+        label_mode="move", group_of={m.gid: m.gid for m in mains},
+    )  # fmt: skip
+    monkeypatch.setattr(quicklayoutfig, "analyze", lambda _m: a)
+    p = quicklayout.Panel(key="k", rel_id="s.py", base=[], box=[0, 0, 100, 80], render=None)
+    p.patches = [{"gid": "axes_0.texts_0", "prop": "pos_frac", "value": [0.1, 0.14]}]
+    # 图幅 100×80 → 100×100；axes_0 的绘图区左上角 (20, 20) → (24, 30)
+    quicklayout._carry_texts(p, [100, 100], {"axes_0": [0.24, 0.3, 0.25, 0.4]})
+    got = {(x["gid"], x["prop"]): x["value"] for x in p.patches}
+    assert list(got) == [("axes_0.texts_0", "pos_frac")]
+    assert got["axes_0.texts_0", "pos_frac"] == pytest.approx([0.14, 0.212])  # 锚点同移 (4, 10) mm
