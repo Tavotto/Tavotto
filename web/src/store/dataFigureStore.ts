@@ -36,7 +36,7 @@ import { runExclusive } from '@/lib/dataCommitQueue'
 import { isCommitInProgress, pollCommit } from '@/lib/dataCommitPoll'
 import { currentProjectId } from '@/lib/session'
 import { candidateIdentity, candidatesFromResponse, sameDrawing, groupLevelsFromResponse, headerRowFromResponse, mixedFromResponse, rolesFromResponse, sourcesFromResponse, unitsRowFromResponse, type Candidate, type GroupSource, type ColumnRoles, type MixedColumn, type ThumbState } from '@/lib/dataFigureAdapter'
-import { MERGE_FAILURE_CODES, fileRows, hasNumericColumn, isStaleProposeCode, sameTable, tableKey, type CellMode, type TableRef } from '@/lib/dataFigure'
+import { MERGE_FAILURE_CODES, fileRows, hasNumericColumn, headerKey, headerKeyPath, headerRowsFor, isStaleProposeCode, mergeTablesFor, sameTable, tableKey, type CellMode, type TableRef } from '@/lib/dataFigure'
 import { SUGGEST_KEYS, diffSuggestion, patchOf, suggestionFrom, type Suggestion, type SuggestionDiff } from '@/lib/dataUnderstanding'
 import { fontRangeOf, sameDraftBinding } from '@/lib/dataFigureSpec'
 import { makeOrigin } from '@/lib/dataFigureOrigin'
@@ -181,7 +181,7 @@ interface DataFigureStore {
   overviewGen: number
   /** 每张表（含重读后的）概览；键 = `tableKey` + 表头行 */
   overviews: Record<string, OverviewState>
-  /** 用户指了「哪一行是每列的名字」的文件：路径 → 物理行号；出图时原样带上 `header_rows` */
+  /** 用户指了「哪一行是每列的名字」的文件：`headerKey` → 物理行号；出图时带上 `header_rows`（`headerRowsFor`） */
   headerRows: Record<string, number>
   /** 其中**AI 建议**写进 `headerRows` 的那几条（路径 → AI 给的行号）：用户自己点选（`setHeaderRow`）就从这里删掉，那一条算用户的；换 AI 重跑时只回退仍等于这里记的值的（#2232） */
   autoHeaderRows: Record<string, number>
@@ -285,7 +285,7 @@ interface DataFigureStore {
   activateDraft: () => void
   /** 切到真画布标签：临时标签留在标签栏里，只是不再激活 */
   deactivateDraft: () => void
-  setHeaderRow: (path: string, sheet: string | null, line: number) => void
+  setHeaderRow: (path: string, sheet: string | null, line: number, region?: string) => void
   setMixedMode: (mode: CellMode) => void
   /** 右栏换了某个角色的列（`value` = 列名；`'none'` = 不要横轴 / 不分组）：带着它重新出候选 */
   setRole: (key: RoleKey, value: string) => void
@@ -400,7 +400,7 @@ const newRid = (): string => `df2-${Date.now().toString(36)}-${(ridCounter++).to
 const overviewKey = (ref: TableRef, headerRow: number | null): string => `${tableKey(ref)}#${headerRow ?? ''}`
 
 /** 这张表此刻（按用户指过的表头行）的概览在 `overviews` 里的键 */
-export const overviewKeyOf = (ref: TableRef, headerRows: Record<string, number>): string => overviewKey(ref, headerRows[ref.path] ?? null)
+export const overviewKeyOf = (ref: TableRef, headerRows: Record<string, number>): string => overviewKey(ref, headerRows[headerKey(ref)] ?? null)
 
 /**
  * 失败的原因只说后端明确说过的（`ApiError` 带稳定码 / 后端那句话）；网络断了、浏览器自己的 `Failed to fetch` 之类的原文不显示——
@@ -614,7 +614,7 @@ let understandingJob: string | null = null
 const aiKeyOf = (c: AiDataUnderstandingChoice | null): string => (c ? `${c.mode}|${c.chosen ?? ''}|${effKeyOf(c)}` : '')
 
 const keepKeyOf = (refs: TableRef[], group: boolean, headerRows: Record<string, number>): string =>
-  `${group ? 'g' : 't'}:${refs.map((r) => `${tableKey(r)}#${headerRows[r.path] ?? ''}`).join('|')}`
+  `${group ? 'g' : 't'}:${refs.map((r) => `${tableKey(r)}#${headerRows[headerKey(r)] ?? ''}`).join('|')}`
 
 /** 两个 answers 取值是否相同（列名或列名数组，数组按顺序比） */
 const sameValue = (a: unknown, b: unknown): boolean =>
@@ -690,7 +690,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       }
     }
     set({ headerRows: next, autoHeaderRows: {} })
-    const mine = new Set((group ?? (selected ? [selected] : [])).map((r) => r.path))
+    const mine = new Set((group ?? (selected ? [selected] : [])).map(headerKey))
     return gone.some((p) => mine.has(p))
   }
 
@@ -780,7 +780,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
    */
   function forgetLinkedFolder(queued = false): void {
     const touches = (refs: readonly TableRef[]) => refs.some((r) => isLinkedDataPath(r.path))
-    const own = <T,>(m: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(m).filter(([p]) => !isLinkedDataPath(p)))
+    const own = (m: Record<string, number>) => Object.fromEntries(Object.entries(m).filter(([k]) => !isLinkedDataPath(headerKeyPath(k))))
     /** `overviewKey` = `[path, sheet]` 的 JSON + 表头行：按 JSON 里的路径前缀认 */
     const linkedKey = (k: string) => k.startsWith(`["${DATA_LINK_MOUNT}/`)
     for (const e of [...kept]) if (touches(e.refs)) dropKept(e)
@@ -825,7 +825,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
 
   const headerFixed = (): boolean => {
     const sel = get().selected
-    return sel ? get().headerRows[sel.path] != null : false
+    return sel ? get().headerRows[headerKey(sel)] != null : false
   }
 
   /** 用户自己动过列角色（横轴 / 纵轴 / 分组）或数据排布：自动套用写进 `answers` 的键（值还是套用时的那个）不算 */
@@ -845,7 +845,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       // 换了表头行：列也跟着变，列名建议是按重读后的表给的——和 `setHeaderRow` 同一条路，但把建议的列一起带上
       discardSession()
       commitRid = null
-      set((s) => ({ headerRows: { ...s.headerRows, [sel.path]: d.headerRow! }, autoHeaderRows: { ...s.autoHeaderRows, [sel.path]: d.headerRow! }, answers: { ...s.answers, ...patch } }))
+      set((s) => ({ headerRows: { ...s.headerRows, [headerKey(sel)]: d.headerRow! }, autoHeaderRows: { ...s.autoHeaderRows, [headerKey(sel)]: d.headerRow! }, answers: { ...s.answers, ...patch } }))
       void run({ keepChoices: true })
       return
     }
@@ -984,7 +984,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       if (!ok) set((st) => ({ answers: Object.fromEntries(Object.entries(st.answers).filter(([k]) => k !== 'group_keep')) }))
     }
     const answers = get().answers
-    const hasHeaders = Object.keys(get().headerRows).length > 0
+    const headers = headerRowsFor(group ? [] : [sel], get().headerRows)
     let res
     const rid = newRid()
     set({ readRid: rid })
@@ -995,7 +995,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
           ...(prepared
             ? { prepared }
             : group
-              ? { tables: group.map((r) => ({ path: r.path, ...(r.sheet == null ? {} : { sheet: r.sheet }) })) }
+              ? { tables: mergeTablesFor(group, get().headerRows) }
               : { table: sel.path, ...(sel.sheet == null ? {} : { sheet: sel.sheet }), ...(sel.region ? { region: sel.region } : {}) }),
           render: 'lazy',
           ...(get().userText ? { user_text: get().userText! } : {}),
@@ -1003,7 +1003,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
           ...(Object.keys(answers).length ? { answers } : {}),
           // 只有一两行的表：用户点「仍然绘图」重出时不起「读懂数据」（为这样的表多发一次模型出站没有意义）
           ...(answers.few_points === 'draw' || quiet() ? { understand: false } : {}),
-          ...(hasHeaders && !prepared ? { header_rows: get().headerRows } : {}),
+          ...(headers && !prepared ? { header_rows: headers } : {}),
           ...(spec ? { spec } : {}),
           ...(fontRange ? { font_range: fontRange } : {}),
         },
@@ -1117,7 +1117,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
   }
 
   async function loadOverview(ref: TableRef, signal?: AbortSignal, rid?: string): Promise<AiDataOverview | null | 'cancelled'> {
-    const header = get().headerRows[ref.path] ?? null
+    const header = get().headerRows[headerKey(ref)] ?? null
     const key = overviewKey(ref, header)
     const prev = get().overviews[key]
     // 每次（重新）打开都重新请求：键里没有文件版本，外部改了文件之后缓存会是旧的（数据条旧内容、全是文字的文件一直「画不了」）。
@@ -1172,7 +1172,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     // 清单里已经说「读不了」（没有可看的原文）：不发请求
     const entries = get().files.status === 'idle' ? null : (get().files as { entries: AiDataFileEntry[] | null }).entries
     const row = entries ? fileRows(entries).flatMap((r) => r.rows).find((r) => sameTable(r.ref, sel)) : undefined
-    if (row?.status.kind === 'unreadable' && get().headerRows[sel.path] == null) {
+    if (row?.status.kind === 'unreadable' && get().headerRows[headerKey(sel)] == null) {
       set({ phase: 'unreadable' })
       return
     }
@@ -1259,7 +1259,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       item,
       file: sel,
       grouped: !!get().group,
-      headerRow: get().headerRows[sel.path] ?? null,
+      headerRow: get().headerRows[headerKey(sel)] ?? null,
       answers: get().answers,
       spec: binding ? (host.resolveSpec?.(binding) ?? null) : null,
       fontRange: fontRangeOf(binding),
@@ -1588,12 +1588,13 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       if (get().draftActive) set({ draftActive: false })
     },
 
-    setHeaderRow: (path, _sheet, line) => {
+    setHeaderRow: (path, sheet, line, region) => {
+      const key = headerKey({ path, sheet, region })
       if (get().drawingId) return
       discardSession()
       commitRid = null
       // 用户自己点选的行：不再算 AI 的（换 AI 时保留）
-      set((s) => ({ headerRows: { ...s.headerRows, [path]: line }, autoHeaderRows: Object.fromEntries(Object.entries(s.autoHeaderRows).filter(([p]) => p !== path)) }))
+      set((s) => ({ headerRows: { ...s.headerRows, [key]: line }, autoHeaderRows: Object.fromEntries(Object.entries(s.autoHeaderRows).filter(([p]) => p !== key)) }))
       void run()
     },
 
