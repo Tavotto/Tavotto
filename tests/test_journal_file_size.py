@@ -48,6 +48,9 @@ def test_two_lines(kwargs, pass_max, over_above):
     [
         {"relation": "gte", "quote": "每张图片不能小于3MB。"},
         {"relation": "eq"},
+        {
+            "quote": "Figures/images, no greater than 10MB in PDF format (TIFF or JPG are acceptable)"
+        },
         {"relation": "text"},
         {"relation": "interval", "value": {"lower": 1, "upper": 10}},
         {"subject": "article_package_size"},

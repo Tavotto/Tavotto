@@ -281,9 +281,10 @@ _FILE_SIZE_UNITS = {
 #: 只当建议的语气；举例、通常、允许不判。
 _FILE_SIZE_ADVISED = ("recommended", "preferred")
 _FILE_SIZE_BINDING = ("required", "unspecified")
-#: 原文说的是几个文件合计，或超过某个大小时另发一份小图：都不是单个图文件的上限。
+#: 原文说的是几个文件合计、超过某个大小时另发一份小图，或上限只管某一种格式：都不是每个图文件的上限。
 _NOT_PER_FILE = re.compile(
-    r"\b(total|combined|altogether|cumulative)\b|合计|总大小|总共|\bsmaller\b[^.]{0,30}\bfiles?\b",
+    r"\b(total|combined|altogether|cumulative)\b|合计|总大小|总共|\bsmaller\b[^.]{0,30}\bfiles?\b"
+    r"|\d ?[KMG]B in (?:pdf|eps|tiff?|jpe?g|png)\b",
     re.I,
 )
 
