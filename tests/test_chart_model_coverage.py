@@ -26,11 +26,7 @@ MODEL_SETS = (
 )
 
 # 模型本身不可能出现的（键集合名, 字段或取值），写明挡它的规则。能造出样例的一律补样例。
-NO_SAMPLE_YET: dict[tuple[str, str], str] = {
-    ("EVENT_SERIES_KEYS", "missing_rows"): (
-        "带 missing_rows 的系列只许 MISSING_ROWS_SERIES_KEYS 里的字段，其中没有 event_span"
-    ),
-}
+NO_SAMPLE_YET: dict[tuple[str, str], str] = {}
 
 
 # 值不写在自己身上、从别处取的位置。两端各自解析来源，字段名相同也可能解析得不一样，
