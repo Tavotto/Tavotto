@@ -658,6 +658,37 @@
     "installing": "Preparing dependencies, then checking the edit again…"
   },
   "dataFigureV2": {
+    "reference": {
+      "label": "Reference",
+      "add": "Click or drop a figure",
+      "hint": "Choose an image, or paste a screenshot",
+      "replace": "Replace reference image",
+      "remove": "Remove reference image",
+      "privacy": "The reference image is sent to the AI you connected. Tavotto does not keep it.",
+      "reading": "Analyzing the reference…",
+      "tag": "From reference",
+      "matched": "Chart type and colors taken from the reference.",
+      "matchedChart": "Chart type taken from the reference.",
+      "noMatch": "This data cannot be drawn as the reference chart, so the recommended chart is kept.",
+      "colorsOnly": "This data cannot be drawn as the reference chart; only its colors are used.",
+      "unknown": "The chart type in the reference was not recognized, so the recommended chart is kept.",
+      "partly": "Drawn like the reference, except: {{items}}.",
+      "panels": "The reference has several panels; the largest one was followed.",
+      "error": {
+        "no_connection": "Connect an AI to use a reference image.",
+        "no_vision": "The current AI cannot view images. Please choose a model that can.",
+        "unreadable": "This image could not be read. Please use PNG, JPEG or WebP.",
+        "failed": "The reference could not be read just now. Please try again."
+      },
+      "unmet": {
+        "raw_points": "individual data points",
+        "error": "error bars",
+        "horizontal": "horizontal layout",
+        "log_x": "log x-axis",
+        "log_y": "log y-axis",
+        "sorted": "sorting by value"
+      }
+    },
     "option": {
       "skip_one": "Don’t plot the {{count}} row",
       "skip_other": "Don’t plot these {{count}} rows",
@@ -715,6 +746,7 @@
       },
       "bar_error": {
         "title": "Bars + error bars",
+        "why_points": "Group means at a glance, error bars are {{error}}; every data point is shown on the bars.",
         "why": "Group means at a glance, error bars are {{error}}; individual points are hidden inside the bars."
       },
       "line_points": {

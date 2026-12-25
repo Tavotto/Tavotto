@@ -652,6 +652,37 @@
     "installing": "Préparation des dépendances, puis nouvelle vérification de la modification…"
   },
   "dataFigureV2": {
+    "reference": {
+      "label": "Modèle",
+      "add": "Choisir ou déposer une figure",
+      "hint": "Choisissez une image ou collez une capture d’écran",
+      "replace": "Remplacer la figure de référence",
+      "remove": "Retirer la figure de référence",
+      "privacy": "La figure de référence est envoyée à l’IA connectée. Tavotto ne la conserve pas.",
+      "reading": "Analyse de la référence…",
+      "tag": "D’après la référence",
+      "matched": "Type de graphique et couleurs repris de la référence.",
+      "matchedChart": "Type de graphique repris de la référence.",
+      "noMatch": "Ces données ne permettent pas ce type de graphique ; le graphique recommandé est conservé.",
+      "colorsOnly": "Ces données ne permettent pas ce type de graphique ; seules les couleurs sont reprises.",
+      "unknown": "Le type de graphique de la référence n’a pas été reconnu ; le graphique recommandé est conservé.",
+      "partly": "Tracé d’après la figure de référence, sauf : {{items}}.",
+      "panels": "La figure de référence contient plusieurs panneaux ; le plus grand a été suivi.",
+      "error": {
+        "no_connection": "Connectez une IA pour utiliser une figure de référence.",
+        "no_vision": "L’IA actuelle ne peut pas voir les images. Veuillez choisir un modèle qui le permet.",
+        "unreadable": "Impossible de lire cette image. Veuillez utiliser un fichier PNG, JPEG ou WebP.",
+        "failed": "La figure de référence n’a pas pu être lue. Veuillez réessayer."
+      },
+      "unmet": {
+        "raw_points": "points individuels",
+        "error": "barres d’erreur",
+        "horizontal": "disposition horizontale",
+        "log_x": "axe x logarithmique",
+        "log_y": "axe y logarithmique",
+        "sorted": "tri par valeur"
+      }
+    },
     "option": {
       "skip_one": "Ne pas tracer {{count}} ligne",
       "skip_many": "Ne pas tracer ces {{count}} lignes",
@@ -712,6 +743,7 @@
       },
       "bar_error": {
         "title": "Barres + barres d’erreur",
+        "why_points": "Les moyennes des groupes se lisent d’un coup d’œil ; les barres d’erreur représentent {{error}}. Les points individuels sont tracés sur les barres.",
         "why": "Les moyennes des groupes se lisent d’un coup d’œil ; les barres d’erreur représentent {{error}}. Les points individuels sont masqués par les barres."
       },
       "line_points": {

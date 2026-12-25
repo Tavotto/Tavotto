@@ -834,7 +834,9 @@ def test_only_propose_and_the_model_pair_reach_the_model_modules():
                 users.setdefault(mod, []).append(path.name)
     # `changeplan.py`（ADR 0206 修订 2026-11-24）：修改方案走同一个无工具单轮入口，是第二个、也是目前唯一的非数据出图调用方
     # `ai_data_route.py`（ADR 0236 §三，2026-12-09）：助手输入框规则说不清去处时问一次模型（只回 edit / data，只给名字不给单元格）
+    # `ai_data_look.py`（ADR 0178 修订 2026-12-25 六，维护者批准）：只发用户自己加的那张参考图与一句固定的话，不发表
     assert sorted(users["ai_structured"]) == [
+        "ai_data_look.py",
         "ai_data_model.py",
         "ai_data_roles.py",
         "ai_data_route.py",

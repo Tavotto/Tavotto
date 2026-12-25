@@ -20,6 +20,7 @@ import type { AiDataWide } from '@/lib/api'
 import { diffSuggestion } from '@/lib/dataUnderstanding'
 import { GroupSubsetSelect, groupSubsetOf } from './GroupSubsetSelect'
 import { PrepareThread } from './PrepareThread'
+import { ReferenceRow } from './ReferenceRow'
 import { UnderstandingNotice } from './UnderstandingNotice'
 
 /**
@@ -238,6 +239,7 @@ export function DataPanel() {
           )}
         </div>
       )}
+      {roles && <ReferenceRow label={rowLabel(t('dataFigureV2.reference.label'))} labelWidth={LABEL_W} disabled={busy} />}
       {roles && (
         <div data-data-roles className="flex flex-col gap-1">
           {!heatmapShown && (roles.options.x.length > 0 || (roles.wideOptions?.length ?? 0) > 0) && (

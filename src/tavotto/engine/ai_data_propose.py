@@ -1766,6 +1766,12 @@ def _as_asked(res: recipe_mod.Candidates, ans: dict, hint: str, profile, values)
             base_palette=tpl.PALETTE,
             error_asked=ans.get("error") in ERROR_SUMMARY,
         )
+        if purpose.source == "user" and looked["matched"]:
+            # 给了参考图之后又点了看图目的（前端加图时会去掉旧的目的）：目的更晚，按它排；第一张因此换了就不再说「按参考图画」
+            first = res.items[0]
+            res = replace(res, items=purpose_mod.reorder(res.items, purpose.code))
+            if res.items[0] is not first:
+                looked = {**looked, "matched": False, "unmet": ["chart"]}
     return res, purpose, looked
 
 
@@ -1961,6 +1967,8 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
         **({"error_column": r.err} if isinstance(r.err, str) and not r.stack_err else {}),
         **({"error_columns": item.error_columns} if item.error_columns else {}),
         **({"error_stated": True} if item.error_stated else {}),
+        # 柱上叠了每个原始点（照参考图来画才会有）：说明不再写「点会藏在柱里」
+        **({"bar_points": True} if {"bar", "jitter"} <= {ly.mark for ly in r.layers} else {}),
         # 算出来的误差线 / 带里 n < 2 因而没有误差线的位置（标签与图上一致）
         **({"error_missing_for": item.error_missing} if item.error_missing else {}),
         **({"variant": item.variant} if sess.merge is not None and sess.merge.splittable else {}),

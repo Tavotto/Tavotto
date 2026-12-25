@@ -8498,6 +8498,8 @@ export interface AiDataProposeItem {
   error_columns?: { y: string; column: string; kind: AiDataErrorKind; stated: boolean }[]
   /** 误差线的种类是列名自己说明的（如列名叫 sd） */
   error_stated?: boolean
+  /** 柱上叠了每个原始点（照参考图来画才会有） */
+  bar_points?: boolean
   /** 算出来的误差线 / 带里因为只有 1 个值而没有误差线的位置标签（最多 50 个；没有就没有这个键） */
   error_missing_for?: string[]
   /** 拟合线（有才有；界面暂不用） */
@@ -8640,6 +8642,8 @@ export interface AiDataLazyInfo {
   data_sha256?: string
   /** 文本表是实际用的物理行号，XLSX 为 null */
   header_row?: number | null
+  /** 照参考图来画（请求带了 `answers.look` 才有）：首选是不是同一种图、哪几处没做到 */
+  look?: AiDataLookResult
   /** 合画：每份文件一项（后端合同 `sources`）：显示名 `label`（文件名去扩展名）与各自实际用的表头行 / 单位行 */
   sources?: { path: string; sheet: string | null; label: string; header_row: number | null; units_row: boolean }[]
   /** 真 = 表头后紧跟的单位行（`header_row + 1` 那一行）不是数据、已被切掉；缺失按 false */
@@ -8749,6 +8753,25 @@ export interface AiDataProposeBody {
   /** `false` = 不起「读懂数据」的后台任务（不是用户在看数据的重出用，如点选误差线换类型：免得悄悄多发一次模型出站）；候选不变。不给 = 照旧 */
   understand?: boolean
 }
+
+/** 没做到的几处（后端 `ai_data_look.UNMET`） */
+export type AiDataLookUnmet = 'chart' | 'raw_points' | 'error' | 'horizontal' | 'log_x' | 'log_y' | 'sorted'
+export interface AiDataLookResult {
+  matched: boolean
+  unmet: AiDataLookUnmet[]
+  /** 认得参考图是哪种图（照片、示意图 = false） */
+  known: boolean
+  /** 用了它的配色 */
+  colors: boolean
+}
+
+/** 读一张参考图是怎么画的（调一次用户连接的 AI；只发这张图）。`look` 是后端的闭集画法，前端不解释，原样放进 `answers.look` */
+export const aiDataFigureLook = (b64: string, pj?: string | null) =>
+  jsonFetch<{ look: Record<string, unknown> & { panels?: number } }>(
+    '/api/ai/data-figure/look',
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data_base64: b64 }) },
+    pj,
+  )
 
 export const aiDataFigurePropose = (body: AiDataProposeBody, pj?: string | null, signal?: AbortSignal) =>
   jsonFetch<AiDataProposeResponse>(

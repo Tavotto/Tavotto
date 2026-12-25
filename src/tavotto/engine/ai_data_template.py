@@ -2990,7 +2990,7 @@ def _comparison_layer_lines(
     per_cat = "[PALETTE[ci % len(PALETTE)] for ci, _ in cells]"
     dots = "color=color, linewidths=0"
     if on_bar:
-        dots = f"facecolors='white', edgecolors={_INK!r}, linewidths={thin!r}"
+        dots = f"facecolors='white', edgecolors={_INK!r}, linewidths={thin!r}, zorder=3"
     elif by_x:
         dots = "color=[PALETTE[ci % len(PALETTE)] for ci, vs in cells for _ in vs], linewidths=0"
     if (

@@ -652,6 +652,37 @@
     "installing": "Preparazione delle dipendenze, poi nuova verifica della modifica…"
   },
   "dataFigureV2": {
+    "reference": {
+      "label": "Riferimento",
+      "add": "Scegli o trascina una figura",
+      "hint": "Scegliere un’immagine o incollare uno screenshot",
+      "replace": "Sostituisci la figura di riferimento",
+      "remove": "Rimuovi la figura di riferimento",
+      "privacy": "La figura di riferimento viene inviata all’IA collegata. Tavotto non la conserva.",
+      "reading": "Analisi del riferimento…",
+      "tag": "Dal riferimento",
+      "matched": "Applicati il tipo di grafico e i colori del riferimento.",
+      "matchedChart": "Applicato il tipo di grafico del riferimento.",
+      "noMatch": "Con questi dati non è possibile quel tipo di grafico; resta quello consigliato.",
+      "colorsOnly": "Con questi dati non è possibile quel tipo di grafico; sono stati usati solo i colori.",
+      "unknown": "Il tipo di grafico del riferimento non è stato riconosciuto; resta quello consigliato.",
+      "partly": "Disegnato come il riferimento, tranne: {{items}}.",
+      "panels": "Il riferimento contiene più pannelli; è stato seguito il più grande.",
+      "error": {
+        "no_connection": "Collegare un’IA per usare una figura di riferimento.",
+        "no_vision": "L’IA attuale non può vedere le immagini. Scegliere un modello che lo consenta.",
+        "unreadable": "Impossibile leggere questa immagine. Usare PNG, JPEG o WebP.",
+        "failed": "Non è stato possibile leggere la figura di riferimento. Riprovare."
+      },
+      "unmet": {
+        "raw_points": "singoli punti",
+        "error": "barre di errore",
+        "horizontal": "disposizione orizzontale",
+        "log_x": "asse x logaritmico",
+        "log_y": "asse y logaritmico",
+        "sorted": "ordinamento per valore"
+      }
+    },
     "option": {
       "skip_one": "Non tracciare {{count}} riga",
       "skip_many": "Non tracciare queste {{count}} righe",
@@ -712,6 +743,7 @@
       },
       "bar_error": {
         "title": "Barre + barre di errore",
+        "why_points": "Le medie dei gruppi a colpo d’occhio; le barre di errore indicano {{error}}. I singoli punti sono mostrati sulle barre.",
         "why": "Le medie dei gruppi a colpo d’occhio; le barre di errore indicano {{error}}. I singoli punti restano nascosti nelle barre."
       },
       "line_points": {

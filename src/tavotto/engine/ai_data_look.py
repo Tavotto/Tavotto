@@ -121,7 +121,7 @@ class Look:
 
 def parse(obj: object) -> Look:
     """模型的回复或前端带回来的那一份 → `Look`。不是对象、或图种不在闭集里 → `ValueError`；其余字段不合格只丢那一项。"""
-    if not isinstance(obj, dict) or obj.get("chart") not in CHARTS:
+    if not isinstance(obj, dict) or obj.get("chart") not in tuple(CHARTS):
         raise ValueError("look")
     raw = obj.get("colors")
     colors: list[str] = []
@@ -151,6 +151,15 @@ SNAP_DELTA_E = 14.0
 _SNAP_MIN_SHARE = 0.0002
 
 
+def _drawn(n: int, color: str, away: float) -> float:
+    """这种颜色有多像「画图时用的那一个」：像素数 × 鲜明程度²，离目测的越远越打折。
+
+    只数像素会取到细线发白的抗锯齿边缘；不看距离会串到旁边另一组的颜色上。
+    """
+    v = [int(color[i : i + 2], 16) for i in (1, 3, 5)]
+    return n * (16 + max(v) - min(v)) ** 2 * (1 - away / (SNAP_DELTA_E + 1)) ** 2
+
+
 def snap_colors(png: bytes, colors: tuple[str, ...]) -> tuple[str, ...]:
     """把模型目测的颜色换成参考图里最接近、用得最多的真实颜色；读不了图就原样返回。"""
     if not colors:
@@ -176,8 +185,9 @@ def snap_colors(png: bytes, colors: tuple[str, ...]) -> tuple[str, ...]:
     ]
     out: list[str] = []
     for color in colors:
-        near = [(n, h) for n, h in real if palettecolor.delta_e(color, h) <= SNAP_DELTA_E]
-        pick = max(near)[1] if near else color
+        near = [(n, h, palettecolor.delta_e(color, h)) for n, h in real]
+        near = [t for t in near if t[2] <= SNAP_DELTA_E]
+        pick = max(near, key=lambda t: _drawn(*t))[1] if near else color
         out.append(pick if pick not in out else color)
     return tuple(out)
 
@@ -363,7 +373,8 @@ def apply(
     error_asked: bool = False,
 ) -> tuple[recipe_mod.Candidates, dict]:
     """把同种画法提到第一张并照参考图的细节改，其余备选留着；全部备选换上参考图的配色。
-    返回 `(备选, {matched, unmet})`：`matched` = 首选就是参考图那种；`unmet` = 没做到的几处（`UNMET` 里的码）。
+    返回 `(备选, {matched, unmet, known, colors})`：`matched` = 首选就是参考图那种；`unmet` = 没做到的几处（`UNMET` 里的码）；
+    `known` = 认得参考图是哪种图；`colors` = 用了它的配色。
     备选只会从这张表画得成的里面来：每一处改动都过 `validate_recipe`。`error_asked` = 用户自己点过误差线画哪一种。"""
 
     def ok(rec) -> bool:
@@ -371,7 +382,8 @@ def apply(
             profile, rec, confirmed=cands.confirmed, values=values
         )
 
-    colors = usable_palette(look.colors, base_palette)
+    # 认不出是什么图（照片、示意图）时，它的颜色也不是分组配色：不用
+    colors = usable_palette(look.colors, base_palette) if look.codes else ()
     items = list(cands.items)
     hit = None
     for code in look.codes:  # 前面的更像：现成的没有就试着换画法，再不行才看下一种
@@ -403,7 +415,12 @@ def apply(
             )
             for c in items
         ]
-    return replace(cands, items=tuple(items)), {"matched": hit is not None, "unmet": unmet}
+    return replace(cands, items=tuple(items)), {
+        "matched": hit is not None,
+        "unmet": unmet,
+        "known": bool(look.codes),
+        "colors": bool(colors),
+    }
 
 
 # --------------------------------------------------------------------------- 问模型
