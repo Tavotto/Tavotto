@@ -125,7 +125,15 @@ DEVIATED = {
 }
 
 
+@pytest.fixture
+def no_overlay(monkeypatch):
+    """这几条看护的是**归因**：存图后再读，被拦时要算到守卫头上。覆盖层默认开着时这些读取在 safe 里就能成功（ADR 0239 D1-1，
+    见 `test_reading_the_saved_figure_succeeds_with_the_overlay`），要用关掉的那一档才走得到归因。"""
+    monkeypatch.setenv("TAVOTTO_SAFE_OVERLAY", "0")
+
+
 @needs_worker
+@pytest.mark.usefixtures("no_overlay")
 @pytest.mark.parametrize(
     ("name", "mode"),
     [(n, m) for n, (_src, modes) in DEVIATED.items() for m in modes],
@@ -133,6 +141,23 @@ DEVIATED = {
 def test_a_failure_derived_from_an_intercepted_savefig_is_attributed_to_the_guard(figs, name, mode):
     e = _deviated(figs, HDR + DEVIATED[name][0], mode)
     _assert_attributed_to_the_guard(e)
+
+
+#: 默认档里仍判偏差、照旧回退的：没有读内容的写法就不写副本；只探测存在与否要不要放开见 ADR 0239 D1 第 3 条（待定）
+STILL_DEVIATED = {"tmp_replace", "exists_then_exit"}
+
+
+@needs_worker
+@pytest.mark.parametrize(
+    ("name", "mode"),
+    [(n, m) for n, (_src, modes) in DEVIATED.items() if n not in STILL_DEVIATED for m in modes],
+)
+def test_reading_the_saved_figure_succeeds_with_the_overlay(figs, name, mode):
+    """同一组脚本的默认档：safe 一次成功、没有「被拦」记录，项目里原有的图逐字节不变。"""
+    resp, _rcpt = _succeeded(figs, HDR + DEVIATED[name][0], mode)
+    assert resp["stems"] and resp["runtime"]["fidelity"]["blocked"] == []
+    assert (figs / "s.png").read_bytes() == b"stale"
+    assert sorted(p.name for p in figs.iterdir()) == ["s.png", "script.py"]
 
 
 @needs_worker
@@ -263,6 +288,7 @@ def test_a_script_without_any_figure_still_reports_its_fidelity(figs):
 
 
 @needs_worker
+@pytest.mark.usefixtures("no_overlay")
 def test_a_failed_build_leaves_a_closed_set_record_without_paths_or_argv(figs):
     e = _deviated(figs, HDR + "fig.savefig('o.png')\nos.path.getsize('o.png')\n", "sandbox")
     fid = e.extra["fidelity"]
@@ -936,6 +962,7 @@ def test_a_real_rename_into_a_missing_directory_keeps_its_script_error(figs):
 
 # ---- Codex #1024 r4268068602：被拦截的保存本身在真实语义下就会失败 → 后续失败不算守卫的 ----
 @needs_worker
+@pytest.mark.usefixtures("no_overlay")
 @pytest.mark.parametrize(
     ("script", "attributed"),
     [

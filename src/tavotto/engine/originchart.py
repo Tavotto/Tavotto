@@ -212,15 +212,12 @@ def _sector_legend(raw, notes, series, columns, *, unit, page, frame_rect, scale
     location = notes.locations["Legend"]
     anchor = notes.anchors.get("Legend")
     font = notes.families.get("Legend")
-    rotation = notes.rotations.get("Legend")
-    if (
-        not anchor
-        or anchor[0] not in (0, 2, 8)
-        or rotation
-        or border != 128
-        or font is None
-        or size <= 0
-    ):
+    hidden = opju.sparse(raw, location[1][0], 41)[40] & 16
+    if notes.rotations.get("Legend"):
+        if not hidden:
+            raise OriginFormatError("Unsupported rotated Origin legend", code="origin_key_rotation")
+        return None  # Offering it for re-display would draw it upright.
+    if not anchor or anchor[0] not in (0, 2, 8) or border != 128 or font is None or size <= 0:
         return None
     word, header = location
     brush = _title_style(raw, word)
@@ -274,12 +271,15 @@ def _sector_legend(raw, notes, series, columns, *, unit, page, frame_rect, scale
     if corner == 8:
         style["loc_frac"] = [left / w, top / h]
     patches = [make_patch(gid, k, v) for k, v in style.items()]
+    if hidden:
+        patches.append(make_patch(gid, "visible", False))
     for item in items:
         text_gid = f"{gid}.texts_{item['index']}"
         patches.append(make_patch(text_gid, "fontfamily", font or origintext.INHERITED_FAMILY))
         if fields is not None:
             fields[text_gid, "fontfamily"] = word, 0, "legend_family"
     if fields is not None:
+        fields[gid, "visible"] = header, 40, "object_visible"
         fields[gid, "loc_frac"] = header, (w / width, h / height, corner, word), "legend_anchor"
         fields[gid, "fontsize"] = word, scale, "scaled_text_size"
         fields[gid, "frame_linewidth"] = word, 40, "legend_pen_width"
@@ -6520,6 +6520,14 @@ def _read_layer(
         if layout is not None:
             layout["archived_annotations"] = True
         legend_name = None
+    if (
+        legend_name
+        and rotations.get(legend_name)
+        and opju.sparse(raw, text_locations[legend_name][1][0], 41)[40] & 16
+    ):
+        # Offering a hidden rotated key for re-display would draw it upright.
+        texts = {key: value for key, value in texts.items() if key != legend_name}
+        legend_name = None
     # The automatic key of a 10.4 image plot: a strip of its colour map and the
     # matrix object's name (or a typed caption), on one line.
     image_key = None
@@ -6575,6 +6583,9 @@ def _read_layer(
             legend_name = image_key = None
         elif unreadable:
             raise unreadable
+    if legend_name and rotations.get(legend_name):
+        # Origin turns the whole key, samples included; it is not drawn here.
+        raise OriginFormatError("Unsupported rotated Origin legend", code="origin_key_rotation")
     if legend_name is not None:
         text, box, size, border, _ = texts[legend_name]
         legend_payload, legend_header = text_locations[legend_name]

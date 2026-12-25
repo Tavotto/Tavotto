@@ -71,6 +71,18 @@ def test_finish_with_a_reading_writes_the_block_without_a_script(xproj):
     assert tree(xproj.root) == before, "不碰项目"
 
 
+def test_group_names_written_once_are_written_out(tmp_path, monkeypatch):
+    """组名只写在每组第一行：写出来的 CSV 每一行都有组名（与规则读表补的是同一份）。"""
+    rows = [["Group", "Time", "OD"]]
+    rows += [
+        [g if t == 0 else None, t, t + k] for k, g in enumerate(("WT", "KO")) for t in range(4)
+    ]
+    p = project(tmp_path, monkeypatch, rows)
+    res, events, _model, _hooks = drive(p, finish(region="A1:C9"))
+    assert res.ok and events[-1]["ok"] is True, events[-1]
+    assert [ln.split(",")[0] for ln in lines(p)] == ["Group", *["WT"] * 4, *["KO"] * 4]
+
+
 def test_a_header_row_inside_the_region_is_used(xproj):
     res, *_ = drive(xproj, finish(region="A1:C8", header_row=3))
     assert res.ok and lines(xproj) == MAIN

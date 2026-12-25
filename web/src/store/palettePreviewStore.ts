@@ -23,8 +23,7 @@
 import { useSyncExternalStore } from 'react'
 import {
   adapterFor,
-  applyStyleEdit,
-  canStyleEditApply,
+  applyStyleEditInto,
   restoreStyleEdits,
   unitsPerPt,
   type StyleEdit,
@@ -51,6 +50,8 @@ interface PanelHold {
   /** 画在哪一版 SVG 上（null = 还没画上去） */
   renderKey: string | null
   edits: StyleEdit[]
+  /** 与 edits 同步维护，跨多条 patch O(1) 去重，确保每元素只记最早那份 style 原文 */
+  editedEls: Set<Element>
   /** 画不出来的条数；null = 这张面板还没回话（还没挂上 SVG） */
   missed: number | null
 }
@@ -83,13 +84,10 @@ function paint(panelId: string, h: PanelHold): number {
   for (const p of h.patches) {
     const kind = adapterFor(p.role, p.prop)
     const node = kind ? findGidNode(svg, p.gid) : null
-    if (!kind || !node || !canStyleEditApply(node, kind, p.value, ctx)) {
+    // 单趟判断并写入，同时用 h.editedEls 做 O(1) 去重：
+    // 每个元素的 base（整条 style 原文）只记最早那一次，还原回 matplotlib 给的那份
+    if (!kind || !node || !applyStyleEditInto(node, kind, p.value, ctx, h.edits, h.editedEls)) {
       missed++
-      continue
-    }
-    // 每个元素的 base（整条 style 原文）只记最早那一次：还原回 matplotlib 给的那份
-    for (const e of applyStyleEdit(node, kind, p.value, ctx)) {
-      if (!h.edits.some((x) => x.el === e.el)) h.edits.push(e)
     }
   }
   return missed
@@ -98,6 +96,7 @@ function paint(panelId: string, h: PanelHold): number {
 function restore(h: PanelHold): void {
   restoreStyleEdits(h.edits)
   h.edits = []
+  h.editedEls.clear()
 }
 
 function drop(panelId: string, restoreDom: boolean): void {
@@ -115,7 +114,15 @@ export function showPalettePreview(entries: readonly PalettePreviewEntry[]): voi
   gen++
   for (const e of entries) {
     if (!e.patches.length) continue
-    holds.set(e.panelId, { patches: e.patches, sizeMm: e.sizeMm, gen, renderKey: null, edits: [], missed: null })
+    holds.set(e.panelId, {
+      patches: e.patches,
+      sizeMm: e.sizeMm,
+      gen,
+      renderKey: null,
+      edits: [],
+      editedEls: new Set(),
+      missed: null,
+    })
   }
   bump()
 }
@@ -153,7 +160,10 @@ export function reattachPalettePreview(panelId: string, renderKey: string): void
   // 同一版、节点都还在、已经画过：React 只是重跑了组件，什么都不做（重画会把预览色当成 base）
   if (h.renderKey === renderKey && h.edits.length && h.edits.every((e) => e.el.isConnected)) return
   if (h.edits.every((e) => e.el.isConnected)) restore(h)
-  else h.edits = []
+  else {
+    h.edits = []
+    h.editedEls.clear()
+  }
   h.renderKey = renderKey
   const before = h.missed
   h.missed = paint(panelId, h)

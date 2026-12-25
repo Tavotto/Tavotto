@@ -345,6 +345,7 @@ def build(
         sheet=None,
         row_numbers=numbers,
         parse=adf.parse_cell,
+        fill_once=False,  # 补组名只在读各份时判（脚本的 `_merged_reader_expr` 也只有那一层）
     )
     values = replace(
         values,

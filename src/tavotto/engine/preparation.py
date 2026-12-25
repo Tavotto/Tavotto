@@ -88,6 +88,7 @@ from . import (
     taskdiag,
     trace as tracemod,
     workdir,
+    writetripwire,
 )
 
 LOG = logging.getLogger("tavotto.preparation")
@@ -340,6 +341,12 @@ def _last_success_profile(
     ):
         # 与 #982 的 reuse_last_success 同样保守：这条 native 记录没有完整的 helper / 数据观察（#1047），不证明它们没变，不据此沿用 native
         return None
+    if (
+        profile == execspec.PROFILE_NATIVE
+        and record.get("safe_revision", 0) != launchctx.SAFE_REVISION
+    ):
+        # 这条 native 是旧版 safe 跑不了时退过去的：safe 之后学会了更多，先让它再试一次（跑不了照旧回退、记新的一条）
+        return None
     return profile
 
 
@@ -368,6 +375,9 @@ def _route_of(
         policy=policy,
         last_success=last,
         operator_enabled=enabled,
+        # worker 用同一份判据决定要不要在覆盖层里真写：它认不出读回的脚本不会有副本，R1 就仍旧直达 native
+        safe_reads_saves=writetripwire.overlay_enabled()
+        and bool(figcapture.saved_file_readers(raw or b"")),
         source=raw,
     )
     LOG.info(
