@@ -1878,6 +1878,7 @@
         "resume_error": "继续生成时发生错误，请重试"
       },
       "foreign": {
+        "rRun": "运行这份 R 脚本，即可编辑 ggplot2 图形。",
         "r": "这是 R 脚本，{{product}} 可以另写一份能直接编辑的 Matplotlib 版本，原脚本不动。",
         "matlab": "这是 MATLAB 脚本，{{product}} 可以另写一份能直接编辑的 Matplotlib 版本，原脚本不动。"
       },
@@ -1913,6 +1914,7 @@
       },
       "btn": {
         "start": "生成可编辑版本",
+        "rewrite": "改写为 Matplotlib",
         "adopt": "采用新版本",
         "discard": "放弃",
         "retry": "重试",
