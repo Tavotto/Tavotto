@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { literal } from '@/i18n'
 import { TooltipProvider } from '@/components/ui/Tooltip'
-import type { Manifest, ManifestElement } from '@/lib/api'
+import type { Manifest, ManifestElement, ProfileRecord } from '@/lib/api'
 import { PALETTES, paletteById, paletteSource } from '@/lib/palette/catalog'
 import { cvdFilterValues } from '@/lib/palette/cvd'
 import { PALETTE_UI_DEV_KEY, RECOMMENDED_PALETTE_UI, paletteUi } from '@/lib/paletteUi'
@@ -1003,5 +1003,63 @@ describe('调色板颜色复制控件', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+/* ------------------------------ 自建配色（2026-12-24） ------------------------------ */
+
+const LAB_COLORS = ['#112233', '#cc4455', '#88aa22']
+const lab = (over: Partial<ProfileRecord> = {}): ProfileRecord =>
+  ({ id: 'p1', kind: 'palette', revision: 1, display_name: '实验室', data: { use: 'categorical', colors: LAB_COLORS, discrete: false }, ...over }) as ProfileRecord
+
+describe('自建配色', () => {
+  afterEach(() => useProfileStore.setState({ palettes: [], palettesReady: false }))
+
+  it('选用后颜色与名字随文档走：本机清单没了，方案仍解析得出、能继续补色', async () => {
+    await seed()
+    useProfileStore.setState({ loaded: true, palettes: [lab()], palettesReady: true })
+    expect(applyPaletteScheme('user.p1.1')).toMatchObject({ written: 4 })
+    expect(colorOf('A', 'axes_0.lines_0')).toBe(LAB_COLORS[0])
+    expect(colorOf('B', 'axes_0.lines_1')).toBe(LAB_COLORS[0])
+    expect(s().doc.colorKeys).toMatchObject({ scheme: 'user.p1.1', custom: { name: '实验室', colors: LAB_COLORS } })
+
+    useProfileStore.setState({ palettes: [] })
+    const key = canvasPaletteState(s().doc).groups[0].key
+    expect(setPaletteGroupNeutral(key, true)).not.toBeNull()
+    expect(s().doc.colorKeys?.custom?.colors).toEqual(LAB_COLORS)
+    await mount(<CanvasPaletteSection />)
+    expect(q('[data-palette-current]')?.textContent).toBe('实验室')
+  })
+
+  it('换回目录方案：快照一起去掉；一次撤销回到自建那一套', async () => {
+    await seed()
+    useProfileStore.setState({ loaded: true, palettes: [lab()], palettesReady: true })
+    applyPaletteScheme('user.p1.1')
+    applyPaletteScheme(PALETTES[0].id)
+    expect(s().doc.colorKeys).not.toHaveProperty('custom')
+    act(() => s().undo())
+    expect(s().doc.colorKeys?.custom?.name).toBe('实验室')
+    expect(colorOf('A', 'axes_0.lines_0')).toBe(LAB_COLORS[0])
+  })
+
+  it('坏快照当没有：方案解析不出就什么都不写', async () => {
+    await seed()
+    s().commit(literal('坏'), (d) => {
+      d.colorKeys = { version: 1, scheme: 'user.x.1', custom: { name: 'x', colors: ['red'] }, keys: [], owned: [] }
+    })
+    expect(canvasPaletteState(s().doc).table.custom).toBeUndefined()
+    expect(applyPaletteScheme('user.x.1')).toBeNull()
+  })
+
+  it('自建的排在最前一组；没有后端时不摆「新建」', async () => {
+    await seed()
+    useProfileStore.setState({ loaded: true, palettes: [lab()], palettesReady: true })
+    await mount(<CanvasPaletteSection />)
+    await act(async () => requireOne(document.body, '[data-palette-scheme] [role="combobox"]').click())
+    expect(qa('[data-select-group]')[0].dataset.selectGroup).toBe('我的配色')
+    expect(qa('[data-select-option]')[0].dataset.selectOption).toBe('user.p1.1')
+    expect(q('[data-palette-action="new"]')).not.toBeNull()
+    await act(async () => useProfileStore.setState({ palettesReady: false }))
+    expect(q('[data-palette-action="new"]')).toBeNull()
   })
 })

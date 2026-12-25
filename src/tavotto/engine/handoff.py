@@ -787,18 +787,19 @@ def sidecar_log_path(*, system: str | None = None, environ: dict | None = None) 
     推导规则与 tauri v2 同源：macOS `~/Library/Logs/<bundle id>/sidecar.log`，
     Windows `%LOCALAPPDATA%\\<bundle id>\\logs\\sidecar.log`。拿不到就 None。
     """
-    from .brand import DESKTOP_BUNDLE_ID
+    from . import brand
 
+    bundle_id = brand.desktop_bundle_id()
     system = sys.platform if system is None else system
     env = os.environ if environ is None else environ
     if system == "darwin":
         home = (env.get("HOME") or "").rstrip("/")
         if home:
-            return f"{home}/Library/Logs/{DESKTOP_BUNDLE_ID}/sidecar.log"
+            return f"{home}/Library/Logs/{bundle_id}/sidecar.log"
     elif system.startswith("win"):
         base = (env.get("LOCALAPPDATA") or "").rstrip("\\")
         if base:
-            return f"{base}\\{DESKTOP_BUNDLE_ID}\\logs\\sidecar.log"
+            return f"{base}\\{bundle_id}\\logs\\sidecar.log"
     return None
 
 

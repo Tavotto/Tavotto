@@ -199,6 +199,18 @@ def check(force: bool = False) -> dict:
     force=False 时：关了自动检查、或距上次检查不到 24 小时，都直接回缓存，
     不联网。界面上的「立即检查」传 force=True。
     """
+    if brand.is_beta():
+        # 测试版没有更新通道（ADR 0234 第一期）：正式版的发布不是它的新版本，一次网络都不发
+        return {
+            "current": current_version(),
+            "method": install_method(),
+            "auto_check": False,
+            "repo_url": brand.REPO_URL,
+            "releases_url": brand.RELEASES_URL,
+            "update_available": False,
+            "code": brand.ERR_BETA_CHANNEL,
+            "cached": False,
+        }
     st = settings()
     base = {
         "current": current_version(),
@@ -275,6 +287,14 @@ def check_in_background() -> None:
 # ---------------------------------------------------------------------------
 def apply_upgrade() -> dict:
     """执行升级命令。回 {ok, command, log, restart_required}。"""
+    if brand.is_beta():
+        return {
+            "ok": False,
+            "command": "",
+            "restart_required": False,
+            "code": brand.ERR_BETA_CHANNEL,
+            "log": "测试版暂不提供自动更新，如需新版本，请重新下载安装包。",
+        }
     try:
         release = _fetch_latest_release()
     except (urllib.error.URLError, TimeoutError, OSError, ValueError):

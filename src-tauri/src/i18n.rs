@@ -206,19 +206,19 @@ pub struct ShellText {
 }
 
 const ZH: ShellText = ShellText {
-    app_about: concat!("关于 ", env!("TAVOTTO_PRODUCT_NAME")),
-    app_hide: concat!("隐藏 ", env!("TAVOTTO_PRODUCT_NAME")),
+    app_about: concat!("关于 ", env!("TAVOTTO_DISPLAY_NAME")),
+    app_hide: concat!("隐藏 ", env!("TAVOTTO_DISPLAY_NAME")),
     app_hide_others: "隐藏其他",
     app_show_all: "全部显示",
-    app_quit: concat!("退出 ", env!("TAVOTTO_PRODUCT_NAME")),
+    app_quit: concat!("退出 ", env!("TAVOTTO_DISPLAY_NAME")),
     app_settings: "设置…",
     app_check_updates: "检查更新…",
     file: "文件",
     file_open_project: "打开项目…",
     file_connect_remote: "连接远程实例…",
-    remote_window_title: concat!(env!("TAVOTTO_PRODUCT_NAME"), " — 连接远程实例"),
+    remote_window_title: concat!(env!("TAVOTTO_DISPLAY_NAME"), " — 连接远程实例"),
     remote_window_connected_title: concat!(
-        env!("TAVOTTO_PRODUCT_NAME"),
+        env!("TAVOTTO_DISPLAY_NAME"),
         " — 远程实例（127.0.0.1:{port}）"
     ),
     file_save: "给这一版起名字…",
@@ -272,7 +272,7 @@ const ZH: ShellText = ShellText {
     sidecar_exe_missing: "TAVOTTO_SIDECAR_EXE 指向的文件不存在：{path}",
     sidecar_not_found: concat!(
         "找不到 ",
-        env!("TAVOTTO_PRODUCT_NAME"),
+        env!("TAVOTTO_DISPLAY_NAME"),
         " 渲染服务，请重新安装。"
     ),
     sidecar_handshake_no_port: "握手数据缺少端口",
@@ -282,22 +282,22 @@ const ZH: ShellText = ShellText {
 };
 
 const EN: ShellText = ShellText {
-    app_about: concat!("About ", env!("TAVOTTO_PRODUCT_NAME")),
-    app_hide: concat!("Hide ", env!("TAVOTTO_PRODUCT_NAME")),
+    app_about: concat!("About ", env!("TAVOTTO_DISPLAY_NAME")),
+    app_hide: concat!("Hide ", env!("TAVOTTO_DISPLAY_NAME")),
     app_hide_others: "Hide Others",
     app_show_all: "Show All",
-    app_quit: concat!("Quit ", env!("TAVOTTO_PRODUCT_NAME")),
+    app_quit: concat!("Quit ", env!("TAVOTTO_DISPLAY_NAME")),
     app_settings: "Settings…",
     app_check_updates: "Check for Updates…",
     file: "File",
     file_open_project: "Open Project…",
     file_connect_remote: "Connect to Remote Instance…",
     remote_window_title: concat!(
-        env!("TAVOTTO_PRODUCT_NAME"),
+        env!("TAVOTTO_DISPLAY_NAME"),
         " — Connect to Remote Instance"
     ),
     remote_window_connected_title: concat!(
-        env!("TAVOTTO_PRODUCT_NAME"),
+        env!("TAVOTTO_DISPLAY_NAME"),
         " — Remote Instance (127.0.0.1:{port})"
     ),
     file_save: "Name This Version…",
@@ -351,9 +351,9 @@ const EN: ShellText = ShellText {
     sidecar_exe_missing: "TAVOTTO_SIDECAR_EXE points at a file that doesn't exist: {path}",
     sidecar_not_found: concat!(
         "Can't find the ",
-        env!("TAVOTTO_PRODUCT_NAME"),
+        env!("TAVOTTO_DISPLAY_NAME"),
         " render service—try reinstalling ",
-        env!("TAVOTTO_PRODUCT_NAME"),
+        env!("TAVOTTO_DISPLAY_NAME"),
         "."
     ),
     sidecar_handshake_no_port: "The handshake data has no port",

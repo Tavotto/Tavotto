@@ -1317,9 +1317,22 @@ pub fn install_ready_on_exit(state: &UpdateState) {
     }
 }
 
+/// 只有正式版有更新通道；稳定 code 与 `engine/brand.py` 的 `ERR_BETA_CHANNEL` 相同。
+fn channel_gate(channel: &str) -> Result<(), Failure> {
+    if channel == "stable" {
+        Ok(())
+    } else {
+        Err(Failure::code("beta_channel"))
+    }
+}
+
 /// GitHub 的清单地址取自 `tauri.conf.json` 的 `plugins.updater.endpoints[0]`——它仍是那里
 /// 唯一的 endpoint（发布链的 `updater_consumer_check.py` 也读它）；镜像地址只在本文件的常量里。
+///
+/// **测试版到这里就停**（ADR 0234 第一期）：这些清单全是正式版的，测试版认了就会被换成正式版。检查、下载、安装、重新安装、
+/// 取更新说明都先经过本函数，所以只拦这一处；一次网络都不发。
 pub fn endpoints<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<Endpoints, Failure> {
+    channel_gate(env!("TAVOTTO_CHANNEL"))?;
     let github = app
         .config()
         .plugins
@@ -1647,6 +1660,35 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 测试版没有更新通道（ADR 0234）：只有 `stable` 放行，认不得的通道也拒绝。code 与引擎同名。
+    #[test]
+    fn only_the_stable_channel_has_update_sources() {
+        assert!(channel_gate("stable").is_ok());
+        for other in ["beta", "", "Stable"] {
+            assert_eq!(channel_gate(other).unwrap_err().code, "beta_channel");
+        }
+        let py = include_str!("../../src/tavotto/engine/brand.py").replace("\r\n", "\n");
+        assert!(py.contains("ERR_BETA_CHANNEL = \"beta_channel\""));
+    }
+
+    /// 编进二进制的通道、应用名、标识三者配套。普通 `cargo test` 是正式版；带 `TAURI_CONFIG`（测试版叠加层）编译时同一条量的是测试版。
+    #[test]
+    fn compiled_in_channel_matches_the_merged_config() {
+        let conf: serde_json::Value = option_env!("TAURI_CONFIG")
+            .map(|raw| serde_json::from_str(raw).unwrap())
+            .unwrap_or_default();
+        let beta = conf["identifier"] == "com.tavotto.tavotto.beta";
+        let want = if beta {
+            ("beta", "Tavotto Beta")
+        } else {
+            ("stable", "Tavotto")
+        };
+        assert_eq!(
+            (env!("TAVOTTO_CHANNEL"), env!("TAVOTTO_DISPLAY_NAME")),
+            want
+        );
+    }
 
     fn order(tz: Option<&str>, sys: Option<&str>, ui: Option<&str>) -> Vec<Source> {
         source_order(tz, sys, ui)

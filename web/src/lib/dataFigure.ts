@@ -63,8 +63,8 @@ export function reducedNumbers(r: { rows: number; kept: number } | null | undefi
 export type RowStatus =
   | { kind: 'table'; rows: number; columns: number }
   | { kind: 'unsure' }
-  /** 一张工作表里放着几块数据：点开后挑一块 */
-  | { kind: 'blocks'; count: number }
+  /** 一张工作表（或一份文本表，`file`）里放着几块数据：点开后挑一块 */
+  | { kind: 'blocks'; count: number; file?: boolean }
   | { kind: 'unreadable'; code: string | null }
   /** 超出读取预算没读（`table: null` / 工作表四项全 null）：不是「读不了」 */
   | { kind: 'unread' }
@@ -113,6 +113,8 @@ export function fileRows(entries: AiDataFileEntry[]): DataFileRow[] {
         ? { kind: 'unread' }
         : t.status === 'ok' && t.rows != null && t.columns != null
           ? { kind: 'table', rows: t.rows, columns: t.columns }
+          : t.blocks
+            ? { kind: 'blocks', count: t.blocks, file: true }
           : t.status === 'unsure'
             ? { kind: 'unsure' }
             : t.status === 'unreadable'
@@ -128,7 +130,7 @@ export function fileRows(entries: AiDataFileEntry[]): DataFileRow[] {
 /** 用户指定了「每列的名字」那一行并重读成功后，清单里这一行改说重读后的行列数 */
 export function withOverview(row: DataRow, ov: AiDataOverview | undefined): RowStatus {
   if (!ov || ov.path !== row.ref.path || (ov.sheet ?? null) !== row.ref.sheet) return row.status
-  if (ov.blocks?.length) return { kind: 'blocks', count: ov.blocks.length }
+  if (ov.blocks?.length) return { kind: 'blocks', count: ov.blocks.length, ...(row.ref.sheet === null ? { file: true } : {}) }
   if (ov.status === 'ok' && ov.rows != null && ov.columns != null) return { kind: 'table', rows: ov.rows, columns: ov.columns }
   // 重读后仍读不了但还有原文行：还是「没认准」（可以接着点别的行）；没有原文行才是真读不了
   if (ov.status === 'unreadable') return (ov.raw_lines?.length ?? 0) > 0 ? { kind: 'unsure' } : { kind: 'unreadable', code: ov.code }

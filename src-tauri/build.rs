@@ -28,6 +28,19 @@ fn packaged_python_dll(dir: &std::path::Path) -> Option<String> {
     names.next().is_none().then_some(first)
 }
 
+/// 产品通道（ADR 0234）：看 Tauri CLI 合并好的配置里的应用标识（`TAURI_CONFIG`，由 `--config tauri.beta.conf.json` 带来），
+/// 它就是装到用户机器上的那个标识，不另立开关。只有与 `engine/brand.py` 的测试版标识逐字相同才算测试版；
+/// 没叠配置（`cargo test`、正式构建）一律正式版。通道从此编进二进制，运行时没有任何办法切换。
+fn is_beta(beta_id: &str) -> bool {
+    println!("cargo:rerun-if-env-changed=TAURI_CONFIG");
+    let Ok(raw) = std::env::var("TAURI_CONFIG") else {
+        return false;
+    };
+    let conf: serde_json::Value =
+        serde_json::from_str(&raw).unwrap_or_else(|e| panic!("TAURI_CONFIG 不是 JSON：{e}"));
+    conf.get("identifier").and_then(|v| v.as_str()) == Some(beta_id)
+}
+
 fn inject_brand() {
     const BRAND_TS: &str = "../web/src/lib/brand.ts";
     const BRAND_PY: &str = "../src/tavotto/engine/brand.py";
@@ -45,6 +58,16 @@ fn inject_brand() {
     println!("cargo:rustc-env=TAVOTTO_WEBSITE_URL={site}");
     let product = brand_const(BRAND_TS, "export const PRODUCT_NAME = '", '\'');
     println!("cargo:rustc-env=TAVOTTO_PRODUCT_NAME={product}");
+    let beta = is_beta(&brand_const(BRAND_PY, "DESKTOP_BUNDLE_ID_BETA = \"", '"'));
+    let channel = if beta { "beta" } else { "stable" };
+    println!("cargo:rustc-env=TAVOTTO_CHANNEL={channel}");
+    // 应用自己的名字（菜单、关于、窗口标题、可执行文件名）；文案里的产品名仍用 TAVOTTO_PRODUCT_NAME
+    let display = if beta {
+        brand_const(BRAND_PY, "DISPLAY_NAME_BETA = \"", '"')
+    } else {
+        product.clone()
+    };
+    println!("cargo:rustc-env=TAVOTTO_DISPLAY_NAME={display}");
     // Re-evaluate when PyInstaller replaces the bundle. Source-only builds
     // need no DLL. Never make a user's startup enumerate the install tree.
     let mut dll = None;

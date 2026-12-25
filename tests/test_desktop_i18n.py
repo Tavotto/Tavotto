@@ -48,9 +48,9 @@ def _rs() -> str:
 
 
 # 字段值只有两种写法：字符串字面量，或 `concat!(…)`——里面只许有字符串字面量与 build.rs 从
-# 品牌常量注入的 `env!("TAVOTTO_PRODUCT_NAME")`。别的写法读不出确切文案，当场报错，不猜。
+# 品牌常量注入的 `env!("TAVOTTO_DISPLAY_NAME")`（应用名：正式版就是产品名，测试版 `Tavotto Beta`，ADR 0234）。别的写法读不出确切文案，当场报错，不猜。
 _LIT = r'"((?:[^"\\]|\\.)*)"'
-_BRAND_ENV = 'env!("TAVOTTO_PRODUCT_NAME")'
+_BRAND_ENV = 'env!("TAVOTTO_DISPLAY_NAME")'
 _FIELD = re.compile(r"^\s{4}(\w+):\s*(concat!\((?:[^()]|\([^()]*\))*\)|" + _LIT + r")\s*,", re.M)
 BRAND = object()  # 占位：此处是注入的产品名
 
@@ -497,7 +497,7 @@ def test_ui_sources_never_handwrite_the_repo_url():
 # --------------------------------------------------------------------------- #
 # 主语：**用户看得见的文案**——`ShellText` 两张表的每个字段值、远程实例窗口的起始页
 # `shell/connect.html`。产品名由 build.rs 从 `brand.ts` 的 `PRODUCT_NAME` 注入
-# （`env!("TAVOTTO_PRODUCT_NAME")`），命令名 / PyPI 包名从 `engine/brand.py` 的
+# （文案里的应用名是由它派生的 `env!("TAVOTTO_DISPLAY_NAME")`），命令名 / PyPI 包名从 `engine/brand.py` 的
 # `DIST_NAME` 注入、经 `connect_page_url` 带给页面（Rust 单测钉 URL）。
 # **已知盲区**：`splash.html` / `error.html` / `page-failed.html`、`main.rs` 的窗口标题与关于面板、
 # `sidecar.rs` 的打包目录名仍是手写的，这两条不扫它们。
@@ -533,6 +533,8 @@ def test_the_injected_brand_is_the_brand_constant():
         '"export const PRODUCT_NAME = \'"',
         '"DIST_NAME = \\""',
         "rustc-env=TAVOTTO_PRODUCT_NAME=",
+        "rustc-env=TAVOTTO_DISPLAY_NAME=",
+        '"DISPLAY_NAME_BETA = \\""',
         "rustc-env=TAVOTTO_DIST_NAME=",
     ):
         assert needle in build_rs, f"build.rs 里没有 {needle}"

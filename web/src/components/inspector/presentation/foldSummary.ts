@@ -1,4 +1,5 @@
 import { t as translate } from '@/i18n'
+import { isCmapDefinition } from '@/lib/palette/colormapValue'
 import type { EditableField } from '@/lib/api'
 import { optionLabel } from '../roles/registry'
 import type { PresentedFold } from './types'
@@ -27,6 +28,7 @@ export interface FoldReader {
 export function valueText(field: EditableField | undefined, value: unknown): string | undefined {
   if (!field || value === undefined || value === null) return undefined
   if (typeof value === 'boolean') return el(value ? 'foldOn' : 'foldOff')
+  if (isCmapDefinition(value)) return value.name
   if (field.type === 'enum') return field.option_labels?.[String(value)] ?? optionLabel(field.prop, String(value))
   if (field.type === 'color') return String(value).toUpperCase()
   if (typeof value === 'number') return field.unit ? `${value} ${field.unit}` : String(value)

@@ -662,6 +662,9 @@
       "lead_one": "{{count}} tabella di questo foglio può essere rappresentata. Selezionala per iniziare.",
       "lead_many": "{{count}} tabelle di questo foglio possono essere rappresentate. Selezionane una per iniziare.",
       "lead_other": "{{count}} tabelle di questo foglio possono essere rappresentate. Selezionane una per iniziare.",
+      "leadFile_one": "{{count}} tabella di questo file può essere rappresentata. Selezionala per iniziare.",
+      "leadFile_many": "{{count}} tabelle di questo file possono essere rappresentate. Selezionane una per iniziare.",
+      "leadFile_other": "{{count}} tabelle di questo file possono essere rappresentate. Selezionane una per iniziare.",
       "row": "Tabella"
     },
     "reading": {
@@ -743,6 +746,14 @@
       "line_units": {
         "title": "Una linea per soggetto",
         "why": "Le misure ripetute dello stesso soggetto sono unite da una linea, così vedi come cambia ciascuno."
+      },
+      "step_line": {
+        "title": "Linea a gradini",
+        "why": "Ogni valore resta invariato fino alla registrazione successiva e mostra come cala la sopravvivenza nel tempo."
+      },
+      "km_curve": {
+        "title": "Curve di sopravvivenza",
+        "why": "Sopravvivenza di Kaplan-Meier calcolata dalla registrazione di ogni individuo: 1 è un evento, 0 un dato censurato (segnato con una tacca)."
       },
       "paired_lines": {
         "title": "Linee appaiate",

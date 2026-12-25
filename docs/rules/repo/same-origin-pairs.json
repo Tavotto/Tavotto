@@ -105,6 +105,25 @@
       "allowed_diff": "只比判据不比措辞"
     },
     {
+      "id": "app_identity_by_channel",
+      "doc_row": "应用身份按产品通道（ADR 0234）：`engine/brand.py` 的 `desktop",
+      "authoritative": [
+        "src/tavotto/engine/brand.py"
+      ],
+      "consumers": [
+        "src-tauri/tauri.conf.json",
+        "src-tauri/tauri.beta.conf.json",
+        "src-tauri/build.rs",
+        "packaging/tavotto.spec",
+        "src-tauri/src/app_update.rs"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_beta_channel.py"
+      ],
+      "allowed_diff": null
+    },
+    {
       "id": "activate_link",
       "doc_row": "桌面激活链接的取码判据（ADR 0242）：`src-tauri/src/activate_li",
       "authoritative": [

@@ -1,0 +1,27 @@
+{
+  "productName": "Tavotto Beta",
+  "mainBinaryName": "Tavotto Beta",
+  "identifier": "com.tavotto.tavotto.beta",
+  "plugins": {
+    "updater": {
+      "endpoints": []
+    }
+  },
+  "bundle": {
+    "createUpdaterArtifacts": false,
+    "icon": [
+      "icons/beta/128x128.png",
+      "icons/beta/icon.png",
+      "../assets/icon/beta/icon.icns",
+      "../assets/icon/beta/icon.ico"
+    ],
+    "macOS": {
+      "infoPlist": "Info.beta.plist"
+    },
+    "windows": {
+      "nsis": {
+        "installerIcon": "../assets/icon/beta/icon.ico"
+      }
+    }
+  }
+}
