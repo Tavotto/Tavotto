@@ -78,7 +78,7 @@ def _tick_clearances(model, configs, axes, label_tables, row_tables):
                 continue
             if isinstance(pad, dict):
                 # 旋转坐标轴的间距只沿边的法线走，不能换成屏幕竖直方向的摆法。
-                if "rotation" in cfg:
+                if "rotation" in cfg and "anchor" in pad and chartlooks.applies("rotated_layers"):
                     pad = {k: v for k, v in pad.items() if k != "anchor"}
                 result.append((axis, pad))
             # 不按刻度臂长摆的轴（无刻度线的热图、类目行）偏移照样生效。
@@ -2478,7 +2478,8 @@ def _scaffold_fragment(
                 bar_value_labels.append((note, bar))
         # 边缘直方图那层盖在主图上面，Origin 里主图的对角线仍压在柱子上。
         # 多个旋转图层时挪到最后画的那一层。
-        if rotated := [key for key, cfg in configs.items() if "rotation" in cfg]:
+        rotated = [key for key, cfg in configs.items() if "rotation" in cfg]
+        if rotated and identity_artists and chartlooks.applies("rotated_layers"):
             for line in identity_artists.values():
                 _draw_above(axes[rotated[-1]], line)
         paired = render_scaffold(
