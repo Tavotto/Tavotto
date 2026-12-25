@@ -6,17 +6,20 @@ import dataclasses
 import hashlib
 import json
 import os
+import threading
 
 import pytest
 
 from tavotto.engine import (
     declaredinputs,
     execspec,
+    inputbroker,
     inputremap,
     pathignore,
     pool,
     projectreplica as pr,
     runenv,
+    scriptinput,
     workdir,
     workerd_client,
 )
@@ -748,3 +751,46 @@ def test_reading_back_a_save_that_failed_is_still_reported_as_blocked(project, t
         assert err.value.code == "safe_file_operation_blocked"
     finally:
         w.shutdown()
+
+
+@needs_worker
+@pytest.mark.parametrize("eof", [False, True])
+def test_a_rerun_reuses_the_answers_but_asks_for_the_password_again(
+    project, tmp_path, monkeypatch, eof
+):
+    """重跑时，填过的（含「结束输入」）不再问一遍；口令不留存，照旧重新问，而且一定问得到。"""
+    monkeypatch.setenv(scriptinput.TIMEOUT_ENV, "8")
+    asked, got = [], tmp_path / "got.txt"
+
+    def publish(event, _project, data):
+        if event != "script.input_requested":
+            return
+        asked.append(data["prompt"])
+        n = len(asked)
+        # 每次给不同的值：沿用的一定是第一遍那个
+        value = f"secret{n}" if data["secret"] else f"title{n}"
+        threading.Thread(
+            target=inputbroker.answer,
+            args=(data["id"], value),
+            kwargs={"eof": eof and not data["secret"]},
+            daemon=True,
+        ).start()
+
+    monkeypatch.setattr(inputbroker, "_publish", publish)
+    monkeypatch.setattr(inputbroker, "_has_answerer", lambda _project: True)
+    (project / "fig.py").write_text(
+        "import getpass\nimport matplotlib.pyplot as plt\n"
+        "try:\n    n = input('title? ')\nexcept EOFError:\n    n = 'none'\n"
+        "p = getpass.getpass('password? ')\n"
+        f"open({str(got)!r}, 'a').write(n + ' ' + p + '\\n')\n"
+        "fig, ax = plt.subplots()\nfig.savefig('out/fig.png')\n",
+        encoding="utf-8",
+    )
+    w = _worker(project, tmp_path, "q")
+    try:
+        assert "fig" in w.ensure_built()["stems"]
+    finally:
+        w.shutdown()
+    title = "none" if eof else "title1"
+    assert got.read_text(encoding="utf-8").splitlines() == [f"{title} secret2", f"{title} secret3"]
+    assert asked == ["title? ", "password? ", "password? "]

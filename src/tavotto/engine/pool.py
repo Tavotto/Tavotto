@@ -4495,13 +4495,15 @@ class EngineWorker:
         # （ADR 0050），所以这里不再需要先知道这个脚本有多慢。
         try:
             # 脚本里的 input()（ADR 0099）：build 期间父进程当它的答题方——两条控制面同一个 context manager
-            with inputbroker.serving(self):
-                resp = _build_in_copy(
-                    self,
-                    lambda: self.request(
+            answered: dict = {}
+
+            def once() -> dict:
+                with inputbroker.serving(self, answered):
+                    return self.request(
                         {"cmd": "build"}, BUILD_HARD_TIMEOUT, input_declaration=input_declaration
-                    ),
-                )
+                    )
+
+            resp = _build_in_copy(self, once)
         except inputbroker.TranscriptUnavailable as exc:
             self.build_failed = True
             _clear_captured_inputs(self)
@@ -5560,17 +5562,19 @@ class WorkerdWorker:
         # 与 Python 池同一条判据（ADR 0050）：兜底上限 + 静默看门狗，
         # 看门狗由 workerd 那侧执行（它 stat 的是同一个 worker.log）。
         try:
-            with inputbroker.serving(self):  # 与 EngineWorker 同一个答题方（ADR 0099）
-                with self._relay_log_growth():
-                    resp = _build_in_copy(
-                        self,
-                        lambda: self._call(
-                            "build",
-                            BUILD_HARD_TIMEOUT,
-                            idle_timeout=BUILD_IDLE_TIMEOUT,
-                            input_declaration=input_declaration,
-                        ),
+            answered: dict = {}
+
+            def once() -> dict:
+                # 与 EngineWorker 同一个答题方（ADR 0099）
+                with inputbroker.serving(self, answered), self._relay_log_growth():
+                    return self._call(
+                        "build",
+                        BUILD_HARD_TIMEOUT,
+                        idle_timeout=BUILD_IDLE_TIMEOUT,
+                        input_declaration=input_declaration,
                     )
+
+            resp = _build_in_copy(self, once)
         except inputbroker.TranscriptUnavailable as exc:
             self.build_failed = True
             _clear_captured_inputs(self)

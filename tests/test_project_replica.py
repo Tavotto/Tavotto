@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import dataclasses
 import os
+import shutil
+import stat
+from types import SimpleNamespace
 
 import pytest
 
@@ -152,3 +156,52 @@ def test_restoring_a_used_copy_brings_back_the_project_and_never_follows_links(p
     with pytest.raises(pr.ReplicaUnavailable):
         pr.restore(fresh)
     assert (outside / "keep.txt").read_text(encoding="utf-8") == "mine"
+
+
+def _link_folder(link, target):
+    """文件夹链接；Windows 上建目录联接（不要管理员权限，也正是 `is_symlink` 认不出的那种）。"""
+    if os.name == "nt":
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
+@pytest.mark.parametrize("where", ["inside", "root", "holder"])
+def test_restoring_never_deletes_through_a_folder_link(project, tmp_path, where):
+    used = pr.create(project)
+    outside = tmp_path / "outside"
+    (outside / used.root.name).mkdir(parents=True)
+    (outside / "keep.txt").write_text("mine", encoding="utf-8")
+    (outside / used.root.name / "keep.txt").write_text("mine", encoding="utf-8")
+    place = {"inside": used.root / "link", "root": used.root, "holder": used.root.parent}[where]
+    if where != "inside":
+        shutil.move(place, tmp_path / "moved")
+    _link_folder(place, outside)
+    with pytest.raises(pr.ReplicaUnavailable):
+        pr.restore(used)
+    assert (outside / "keep.txt").exists()
+    assert (outside / used.root.name / "keep.txt").exists()
+
+
+def test_restoring_refuses_a_folder_that_is_not_ours(project, tmp_path):
+    used = pr.create(project)
+    with pytest.raises(ValueError):
+        pr.restore(dataclasses.replace(used, home=tmp_path))
+    assert (used.root / "fig.py").exists()
+
+
+def test_a_folder_junction_counts_as_a_link_on_every_python():
+    """`DirEntry.is_junction` 3.12 才有，3.10 / 3.11 也得认出来；OneDrive 的普通文件也带重解析点，不能算。"""
+
+    class Entry:
+        def __init__(self, tag):
+            self.tag = tag
+
+        def stat(self, *, follow_symlinks):
+            assert follow_symlinks is False
+            return SimpleNamespace(st_mode=stat.S_IFDIR, st_reparse_tag=self.tag)
+
+    assert pr._is_link(Entry(0xA0000003))
+    assert not pr._is_link(Entry(0x9000001A)) and not pr._is_link(Entry(0))
