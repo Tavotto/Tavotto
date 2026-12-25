@@ -5232,6 +5232,9 @@ def _read_layer(
             unit,
             projection_scale,
         )
+        if not reader.native_depth_label_shift:
+            for edge in ax["depth_projection"].get("edges", {}).values():
+                edge.pop("label_shift_em", None)
         diagnostics.append("axis_format")
         individual_plots = ()
     elif arrow_rows:

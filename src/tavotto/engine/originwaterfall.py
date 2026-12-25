@@ -200,6 +200,9 @@ def add_series(
             label_size=opju.uint16(label, 21) * layer_scale if label[38] & 64 else 0,
             label_color=opju.color(pen if label[362:366] == opju.AUTO_COLOR else label, 362),
         )
+        # 与平面坐标轴同一对字节：数字的水平、垂直偏移（右、上为正，每格字号的 5%）。
+        if edges[side]["label_size"] and any(shift := struct.unpack_from("<2b", label, 55)):
+            edges[side]["label_shift_em"] = [step / 20 for step in shift]
     spec["edges"] = edges
     axis["depth_projection"] = spec
     left, top, width, height = axis["rect"]

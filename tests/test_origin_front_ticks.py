@@ -93,3 +93,20 @@ def test_waterfall_x_title_sits_close_to_its_tick_numbers(sample, page):
     like["axes"][0]["xlabel_tick_clearance"] = older
     drawn = originreplay.drawn_like(chart, like)["model"]["axes"][0]
     assert drawn["xlabel_tick_clearance"] == older
+
+
+def test_waterfall_depth_numbers_follow_the_stored_shift():
+    data = (FIXTURES / "waterfallinset.opju").read_bytes()
+    _, chart, _, _ = originchart.import_page(data, ENGINE, page="Graph2")
+    edges = chart["model"]["axes"][0]["depth_projection"]["edges"]
+    assert edges["far"]["label_shift_em"] == [0.3, -0.15]
+    assert "label_shift_em" not in edges["near"]
+    chartmodel.validate_model(chart["model"])
+    assert originreplay.archive_options(chart, chart["model"])["native_depth_label_shift"]
+    older = {side: dict(edge) for side, edge in edges.items()}
+    del older["far"]["label_shift_em"]
+    like = {**chart["model"], "axes": [dict(a) for a in chart["model"]["axes"]]}
+    projection = like["axes"][0]["depth_projection"]
+    like["axes"][0]["depth_projection"] = {**projection, "edges": older}
+    drawn = originreplay.drawn_like(chart, like)["model"]["axes"][0]["depth_projection"]
+    assert drawn["edges"] == older

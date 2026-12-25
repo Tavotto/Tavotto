@@ -436,7 +436,15 @@ ORTHOGRAPHIC_VIEW_KEYS = ("elev", "azim", "roll")
 CAMERA_PLANE_KEYS = ("value", "fraction", "color")
 SECONDARY_DEPTH_AXIS_KEYS = ("limits", "step", "sides", "minor_count")
 DEPTH_EDGES_KEYS = ("near", "far")
-DEPTH_EDGE_KEYS = ("visible", "color", "linewidth", "length", "label_size", "label_color")
+DEPTH_EDGE_KEYS = (
+    "visible",
+    "color",
+    "linewidth",
+    "length",
+    "label_size",
+    "label_color",
+    "label_shift_em",
+)
 PLOT_FRAME_KEYS = ("clip_to_frame", "above_axes")
 TITLE_CLEARANCE_KEYS = ("outward", "inward", "offset_pt")
 ALIGNED_TITLE_CLEARANCE_KEYS = (

@@ -159,7 +159,7 @@ export interface ChartAxes {
       group_source?: 'comment' | 'unit' | 'label'
     }
     grid_planes?: ('xy' | 'yz' | 'xz')[]
-    edges?: Record<'near' | 'far', { visible: boolean; color: string; linewidth: number; length: number; label_size: number; label_color: string }>
+    edges?: Record<'near' | 'far', { visible: boolean; color: string; linewidth: number; length: number; label_size: number; label_color: string; label_shift_em?: [number, number] }>
   }
   y_stack?: { group_starts: number[]; gap_fraction: number }
   calendar_ticks?: Partial<Record<'x' | 'y', { unix_day: number; interval: (typeof contract.DATE_INTERVALS)[number]; label: (typeof contract.DATE_LABELS)[number]; midpoint: boolean; include_end?: true; step_days?: number; week_start?: number }>>
@@ -1020,6 +1020,8 @@ export function validateChartModel(model: unknown): ChartVerdict {
           if (!keysAllowed(edge, contract.DEPTH_EDGE_KEYS)
             || typeof edge.visible !== 'boolean' || ![edge.color, edge.label_color].every(isRgb)
             || ![edge.linewidth, edge.length, edge.label_size].every(v => isFiniteNumber(v) && v >= 0)) return invalid()
+          if ('label_shift_em' in edge && (!Array.isArray(edge.label_shift_em) || edge.label_shift_em.length !== 2
+            || !edge.label_shift_em.every(isFiniteNumber))) return invalid()
         }
       }
     }

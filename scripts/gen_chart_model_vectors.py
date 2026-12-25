@@ -4429,6 +4429,25 @@ def _spatial_cases(binding):
     projected["column_metadata"] = {"y1": {"label": "2.2e-2"}}
     projection = {"limits": [0.005, 0.05], "offset": [-0.3, -0.9], "source": "label", "step": 0.02}
     projected["axes"][0]["depth_projection"] = projection
+    edge = dict(
+        visible=True,
+        color="#000000",
+        linewidth=1,
+        length=5,
+        label_size=18,
+        label_color="#000000",
+    )
+    for name, shift, verdict in (
+        ("ok", [0.3, -0.15], "ok"),
+        ("short", [0.3], "chart_model_invalid"),
+        ("text", [0.3, "low"], "chart_model_invalid"),
+    ):
+        candidate = copy.deepcopy(projected)
+        candidate["axes"][0]["depth_projection"]["edges"] = {
+            "near": edge,
+            "far": {**edge, "label_shift_em": shift},
+        }
+        yield case("depth-label-shift-" + name, candidate, verdict, binding)
     camera = dict(
         basis=[[1, 0, 0], [0, 1, 0], [0, 0, -1]],
         anchor=[0.5, 0.5],

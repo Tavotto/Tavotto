@@ -42,6 +42,17 @@ def drawn_like(chart, like):
         ):
             camera = {k: v for k, v in projection["camera"].items() if k != "front_ticks"}
             axis["depth_projection"] = {**projection, "camera": camera}
+        if "edges" in projection and any(
+            "label_shift_em" in edge for edge in projection["edges"].values()
+        ):
+            old = stored.get("edges", {})
+            edges = {
+                side: {
+                    k: v for k, v in edge.items() if k != "label_shift_em" or k in old.get(side, {})
+                }
+                for side, edge in projection["edges"].items()
+            }
+            axis["depth_projection"] = {**axis["depth_projection"], "edges": edges}
         title = "xlabel_tick_clearance"
         if "lift_em" in axis.get(title, {}) and "lift_em" not in stored_axes.get(
             axis["id"], {}
@@ -103,6 +114,7 @@ class ReadOptions(_Standalone):
     native_ternary_grid: bool = True
     native_base_ticks: bool = True
     native_front_ticks: bool = True
+    native_depth_label_shift: bool = True
     native_title_alignment: bool = True
     native_edge_lengths: bool = True
     native_mean_lines: bool = True
@@ -334,6 +346,11 @@ def _axis_options(axes, texts):
         if ax.get("depth_projection", {}).get("camera")
     ]
     return dict(
+        native_depth_label_shift=any(
+            "label_shift_em" in edge
+            for ax in axes
+            for edge in ax.get("depth_projection", {}).get("edges", {}).values()
+        ),
         native_front_ticks=any("front_ticks" in camera for camera in cameras),
         # Earlier layouts omitted dormant grids; visible native lines still have to agree.
         hidden_grids="gridlines" in first,

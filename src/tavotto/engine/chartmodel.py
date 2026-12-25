@@ -2278,6 +2278,12 @@ def _validate_depth_projection(ax, *, has_volume):
                 or any(_finite(edge.get(k), k) < 0 for k in ("linewidth", "length", "label_size"))
             ):
                 raise ChartModelError("chart_model_invalid", "invalid depth edge style")
+            if "label_shift_em" in edge:
+                shift = edge["label_shift_em"]
+                if not isinstance(shift, list) or len(shift) != 2:
+                    raise ChartModelError("chart_model_invalid", "invalid depth label shift")
+                for value in shift:
+                    _finite(value, "depth label shift")
 
 
 def _validate_camera(projection, has_volume):
