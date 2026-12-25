@@ -2396,6 +2396,25 @@ def _read_layer(
             name = slot + "_" + prop if series_id is None else prop
             remember(owner, name, (cartesian.length_at, cartesian.end), slot, "sample_guide_pen")
 
+    def title_fraction(gid, payload, style, box, counts):
+        """Origin redraws these titles from two stored fractions, not the counts.
+
+        A waterfall layer's titles (and any title that already stores one) stay
+        put unless the horizontal fraction moves too; both zero means automatic.
+        The vertical fraction has an unknown unit, so only x can be saved.
+        """
+        stored = struct.unpack_from("<2d", style, 62) if len(style) >= 78 else None
+        if stored is None or not (waterfall or any(stored)):
+            return
+        per_count = (box[2] - box[0]) / 20 / (layer_box[2] - layer_box[0])
+        remember(
+            gid,
+            "title_fraction",
+            payload,
+            (stored[0], per_count, counts[0]),
+            "axis_title_fraction",
+        )
+
     def text_fields(owner, name, style):
         payload, header_span = text_locations[name]
         if "color" in style:
@@ -3605,6 +3624,7 @@ def _read_layer(
                         **_XTITLE_ARMS,
                     )
                     remember(gid, "pos_frac", span, (steps, counts, (w, h)), "axis_title_offset")
+                    title_fraction(gid, payload, style, box, counts)
             # After exchanging X and Y, the physical bottom title is named YL
             # and the physical left title XB. Both have independent text anchors.
             exchanged_title = exchange_axes and (axis, label) in (("x", "YL"), ("y", "XB"))
@@ -3629,18 +3649,7 @@ def _read_layer(
                         policy["fontfamily"] = origintext.INHERITED_FAMILY
                     ax["xlabel_tick_clearance" if axis == "x" else "left_ylabel_layout"] = policy
                     remember(gid, "pos_frac", span, (steps, counts, (w, h)), "axis_title_offset")
-                    # Origin 把有些标题的位置另存成两个小数（相对图层），重画时
-                    # 只认它们、不认偏移计数。横向的那个能按计数换算；纵向的单位
-                    # 不明，这类标题只存回横向移动。
-                    if len(style) >= 78 and any(stored := struct.unpack_from("<2d", style, 62)):
-                        per_count = (box[2] - box[0]) / 20 / (layer_box[2] - layer_box[0])
-                        remember(
-                            gid,
-                            "title_fraction",
-                            payload,
-                            (stored[0], per_count, counts[0]),
-                            "axis_title_fraction",
-                        )
+                    title_fraction(gid, payload, style, box, counts)
                     for attr in ("ha", "va"):
                         remember(gid, attr, payload, None, "text_format")
                 elif not hidden and (reader.native_title_alignment or marginal_histogram):

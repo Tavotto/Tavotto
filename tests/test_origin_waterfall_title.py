@@ -47,3 +47,14 @@ def test_moving_the_title_rewrites_the_stored_position(project):
     assert at > 0, "纵向的小数不改"
     moved = struct.unpack_from("<d", saved, at)[0]
     assert round(40 + moved * 60, 2) == 49.56
+
+
+def test_waterfall_titles_without_a_stored_position_get_one():
+    # waterfallcolorfill 两个标题的小数都是 0（自动），只写计数 Origin 里不动。
+    fields: dict = {}
+    raw = (FIXTURE.parent / "waterfallcolorfill.opju").read_bytes()
+    originchart.import_page(raw, ENGINE, fields=fields)
+    for gid in ("axes_0.xlabel", "axes_0.ylabel"):
+        _, (x, per_count, base), _ = fields[(gid, "title_fraction")]
+        assert (x, base) == (0.0, 0)
+        assert 0 < per_count < 0.05
