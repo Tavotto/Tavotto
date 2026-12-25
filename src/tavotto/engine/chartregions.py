@@ -362,7 +362,6 @@ def add(ax, series, columns, render_scale):
         linestyle=style.get("linestyle", "-"),
     )
     collection.region_shape = shape
-    collection.region_hairline_key = "radius_x" in series.get("region", {})
     # The split violin closes with the same pen along its straight centre edge.
     segment = Path.CURVE4 if shape == "ellipse" else Path.LINETO
     codes = [[Path.MOVETO, *([segment] * (len(ring) - 2)), Path.CLOSEPOLY] for ring in shapes]
@@ -411,13 +410,6 @@ def box_legend_handler(part):
     return BoxHandler()
 
 
-# Origin outlines an error-region sample with 3/40 of the data pen, measured with
-# pens of 1 to 24 pt. A thinner result still prints as a hairline, one pixel of
-# its 3216 px export of a 772 pt page.
-KEY_PEN_SHARE = 0.075
-KEY_HAIRLINE_PT = 0.24
-
-
 def legend_handler(center):
     from matplotlib.legend_handler import HandlerBase
     from matplotlib.lines import Line2D
@@ -435,9 +427,6 @@ def legend_handler(center):
                 linewidth=source.get_linewidth()[0],
                 transform=trans,
             )
-            if source.region_hairline_key:
-                pen = properties["linewidth"]
-                properties["linewidth"] = max(pen * KEY_PEN_SHARE, min(pen, KEY_HAIRLINE_PT))
             if source.region_shape == "radar_polygon":
                 # Rectangle scales dash lengths by its own pen width. The public
                 # collection getter has already applied that scale once.

@@ -8,8 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from tavotto.engine import chartregions, opju, originchart, originlegend, origintext
+from support.origin_http import read_origin_copy
+from tavotto.engine import opju, originchart, originlegend, origintext
 from test_chart_native_api import project as _native_project
+from test_origin_plot_visibility import _open, _view
 
 project = _native_project
 
@@ -49,30 +51,6 @@ def test_the_saved_frame_replaces_the_plot_default(name, page, frame):
     assert not {("axes_0.legend", p) for p in ("facecolor", "edgecolor", "frame_linewidth")} & set(
         fields
     )
-
-
-@pytest.mark.parametrize(
-    "data_pen, key_pen", [(0.0, 0.0), (0.1, 0.1), (1.0, 0.24), (4.0, 0.3), (16.0, 1.2)]
-)
-@pytest.mark.parametrize("shape", ["ellipse", "rectangle"])
-def test_an_error_region_key_is_outlined_with_a_share_of_the_data_pen(shape, data_pen, key_pen):
-    from matplotlib.figure import Figure
-
-    figure = Figure()
-    ax = figure.subplots()
-    series = dict(
-        id="plot1",
-        x="x",
-        y="y",
-        region=dict(shape=shape, radius_x="w", radius_y="h"),
-        style=dict(facecolor="#5E9AEC", edgecolor="#515151", linewidth=data_pen),
-    )
-    columns = dict(x=[1.0], y=[1.0], w=[0.5], h=[0.5])
-    region = chartregions.add(ax, series, columns, 1)
-    handler = chartregions.legend_handler(None)
-    legend = ax.legend([region], ["Y"], handler_map={region: handler})
-    assert region.get_linewidth()[0] == data_pen
-    assert legend.legend_handles[0].get_linewidth() == pytest.approx(key_pen)
 
 
 @pytest.mark.parametrize(
@@ -184,3 +162,55 @@ def test_only_a_box_outgrown_on_both_sides_loses_its_rows(wider, spread):
         "legend",
     )
     assert ({e["prop"]: e["value"] for e in edits}["labelspacing"] > 0) is spread
+
+
+@pytest.mark.parametrize(
+    "name, page",
+    [
+        ("LogLog", "Graph2"),
+        ("Delaunay", "Graph2"),
+        ("RadialBub", "Graph1"),
+        ("Tripartite", "Graph1"),
+        ("glStackedLineSymb", "Graph1"),
+    ],
+)
+def test_a_chart_imported_with_the_plot_frame_can_still_be_saved(project, monkeypatch, name, page):
+    # The stored panel has no pen or brush for its frame. Saving offers the
+    # native ones instead of refusing the panel.
+    client, _ = project
+    raw = (FIXTURES / f"{name}.opju").read_bytes()
+    reader = originchart.import_selected_page
+    gid = "axes_0.legend"
+    paint = {"frame_rounded", "frame_linewidth", "framealpha", "facecolor", "edgecolor"}
+
+    def former(*args, **kwargs):
+        source, chart, patches, omissions = reader(*args, **kwargs)
+        patches = [
+            {**p, "value": 0.0} if p["gid"] == gid and p["prop"] == "borderpad" else p
+            for p in patches
+            if not (p["gid"] == gid and p["prop"] in paint | {"handlelength"})
+            and not (p["gid"].startswith(gid + ".texts_") and p["prop"] == "fontfamily")
+        ]
+        return source, chart, patches, omissions
+
+    with monkeypatch.context() as mp:
+        mp.setattr(originchart, "import_selected_page", former)
+        panel = _open(client, raw, "former", page)
+
+    def save():
+        view = _view(client, panel)
+        return view, client.post(
+            "/api/assets/origin-copy", json={**panel, "chart_revision": view["chart_revision"]}
+        )
+
+    _, offered = save()
+    assert offered.status_code == 409, offered.get_json()
+    assert offered.get_json()["code"] == "origin_copy_legend_layout", offered.get_json()
+    patches = offered.get_json()["params"]["patches"]
+    assert paint <= {p["prop"] for p in patches}
+    assert not any(gid not in p["gid"] for p in patches)
+    panel["patches"].extend(patches)
+    view, saved = save()
+    assert saved.status_code == 201, saved.get_json()
+    cold = _open(client, read_origin_copy(saved.get_json()), "copy", page)
+    assert _view(client, cold)["svg"] == view["svg"]
