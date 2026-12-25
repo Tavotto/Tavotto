@@ -411,3 +411,30 @@ def add_horizontal(raw, curves, locations, stop, settings, data, use, add, remem
         remember("series:" + sid, "color", record, 306, "shared_color")
         remember("series:" + sid, "linewidth", record, 208, "shared_points")
     return {"column": "group_positions", "include_min": False, "unlabelled_step": 1.0}
+
+
+def require_drawn_outliers(series, columns):
+    """Refuse a box that leaves observations beyond its whiskers undrawn.
+
+    A renderer that does not know a layout's outlier settings must not show the
+    box without them, so this looks at what was built rather than at settings.
+    """
+    boxes = {}
+    for item in series:
+        if spec := item.get("quartile_box") or item.get("notched_box"):
+            boxes.setdefault((item["axes"], item["y"]), {})[spec["part"]] = (item, spec)
+    for (_, sample), parts in boxes.items():
+        if parts.keys() & {"outliers", "inner_outliers", "extreme_outliers", "binned_points"}:
+            continue
+        drawn = [parts[part] for part in ("body", "lower", "upper") if part in parts]
+        if not parts.keys() & {"lower", "upper"}:
+            continue
+        axis = 0 if drawn[0][1].get("orientation") == "horizontal" else 1
+        ends = [v for item, _ in drawn for v in chartmodel.series_coordinates(item, columns)[axis]]
+        low, high = min(ends), max(ends)
+        slack = (high - low) * 1e-9
+        if any(
+            isinstance(v, (int, float)) and (v < low - slack or v > high + slack)
+            for v in columns[sample]
+        ):
+            raise OriginFormatError("Box outliers are not drawn")

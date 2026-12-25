@@ -7466,6 +7466,8 @@ def _read_layer(
             if key in samples and first == 0 and last in (0, records[key].used):
                 layout.setdefault("sample_ranges", {}).setdefault(key, []).append((span, last))
 
+    originbox.require_drawn_outliers(series, data)
+
     if mean_samples:
         ax["mean_markers"] = dict(samples=mean_samples, **mean_style)
         for prop, off in (

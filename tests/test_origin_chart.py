@@ -17,6 +17,7 @@ from tavotto.engine import (
     chartstacks,
     opju,
     originaxisstyle,
+    originbox,
     originboxstorage,
     origincategories,
     originchart,
@@ -5793,3 +5794,15 @@ def test_axis_break_requires_a_counted_scale_entry():
     assert originaxisstyle._scale_breaks(prefix + b"\2" + auto + entry)
     assert not originaxisstyle._scale_breaks(formula + b"\0\xfe\x7f" + auto)
     assert not originaxisstyle._scale_breaks(simple + b"\1\1\0" + auto)
+
+
+def test_a_box_that_leaves_observations_beyond_its_whiskers_is_refused():
+    # A layout the renderer half knows must not open with its outliers missing.
+    raw = (FIXTURES / "originlab/BoxNWidth.opju").read_bytes()
+    _, chart, _, _ = originchart.import_page(raw, ENGINE)
+    series = chart["model"]["series"]
+    columns = chart["model"]["dataset"]["columns"]
+    originbox.require_drawn_outliers(series, columns)
+    without = [s for s in series if not s["id"].endswith("_outliers")]
+    with pytest.raises(opju.OriginFormatError, match="outliers are not drawn"):
+        originbox.require_drawn_outliers(without, columns)
