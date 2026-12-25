@@ -198,6 +198,7 @@ def test_the_overlay_switch_off_keeps_the_original_failure(world, monkeypatch):
     _fails_with_permission(world, WRITES["open_w"])
 
 
+@pytest.mark.no_project_copy
 @pytest.mark.skipif(sys.platform != "win32", reason="独占打开（共享模式不许写）只有 Windows 有")
 def test_a_file_held_open_by_another_program_on_windows(world):
     """现场的原样：别的程序（Excel）以「只许别人读」的共享模式打开着这份 CSV，Python 写打开它得 `[Errno 13]`。"""
