@@ -3405,7 +3405,7 @@
       "line": "Engrossar para {{value}} pt"
     },
     "result": {
-      "needsConversion": "Sai em RGB, converter",
+      "needsConversion": "Converter para CMYK",
       "pass": "atende",
       "fixed": "corrigido",
       "acked": "Revisado",

@@ -3405,7 +3405,7 @@
       "line": "Aumenta a {{value}} pt"
     },
     "result": {
-      "needsConversion": "RGB, da convertire",
+      "needsConversion": "Da convertire in CMYK",
       "pass": "conforme",
       "fixed": "corretto",
       "acked": "Verificato",

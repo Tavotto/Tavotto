@@ -5235,7 +5235,7 @@ export default interface Resources {
         "figs": "图 {{figs}} {{state}}",
         "fixable": "可以照原文改",
         "fixed": "已改",
-        "needsConversion": "导出为 RGB，需另行转换",
+        "needsConversion": "需另行转为 CMYK",
         "notEmbedded": "字体未嵌入",
         "not_applicable": "用不上",
         "over": "超过上限",
