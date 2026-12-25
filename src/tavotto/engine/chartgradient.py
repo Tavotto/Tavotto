@@ -251,8 +251,43 @@ def sphere_ids(series):
     return [s["id"] for s in series if s.get("style", {}).get("marker_shading") == "sphere"]
 
 
-def _sphere_brushes(defs, nodes, series, ownership):
+# Discs from the dark rim to the highlight: radius and shift toward the upper left
+# in symbol radii, then how far the series colour moves toward black (0) or white (1).
+# The shared renderer paints no radial gradient, so the shading is flat layers.
+_SPHERE_LAYERS = (
+    (1.0, 0.0, 0, 0.55),
+    (0.93, 0.04, 0, 0.34),
+    (0.85, 0.08, 0, 0.16),
+    (0.75, 0.12, 0, 0.0),
+    (0.62, 0.18, 1, 0.14),
+    (0.49, 0.23, 1, 0.32),
+    (0.36, 0.28, 1, 0.52),
+    (0.24, 0.32, 1, 0.74),
+    (0.13, 0.35, 1, 0.94),
+)
+
+
+def _disc(x, y, r):
+    """A circle as four cubic curves, which every output draws alike."""
+    k = r * 0.5522847498
+    return (
+        f"M {x + r} {y} C {x + r} {y + k} {x + k} {y + r} {x} {y + r} "
+        f"C {x - k} {y + r} {x - r} {y + k} {x - r} {y} "
+        f"C {x - r} {y - k} {x - k} {y - r} {x} {y - r} "
+        f"C {x + k} {y - r} {x + r} {y - k} {x + r} {y} z"
+    )
+
+
+def _refill(node, colour):
+    style = dict(v.strip().split(":", 1) for v in node.get("style", "").split(";") if v.strip())
+    style["fill"] = colour
+    node.set("style", "; ".join(k + ": " + v.strip() for k, v in style.items()))
+
+
+def _shade_spheres(defs, nodes, series, ownership):
     """Light each round symbol from the upper left, keeping its editable colour."""
+    import copy
+
     from matplotlib.colors import to_rgb
 
     spheres = sphere_ids(series)
@@ -262,29 +297,42 @@ def _sphere_brushes(defs, nodes, series, ownership):
     for sid in spheres:
         for artist in [ownership["series:" + sid][0], *swatches.get(sid, ())]:
             group = nodes.get(artist.get_gid())
-            # A user's choice of another shape keeps its flat fill.
-            if group is None or artist.get_marker() != "o":
-                continue
             colour = artist.get_markerfacecolor()
-            if str(colour) == "none":
+            # A user's other shape or a see-through symbol keeps its flat fill.
+            if (
+                group is None
+                or artist.get_marker() != "o"
+                or str(colour) == "none"
+                or artist.get_alpha() not in (None, 1)
+            ):
                 continue
             base = to_rgb(colour)
-            name = f"tv-sphere-{artist.get_gid()}"
-            brush = ET.SubElement(
-                defs, _SVG + "radialGradient", id=name, cx="0.37", cy="0.33", r="0.68"
-            )
-            for offset, toward, weight in (
-                (0, 1, 0.95),
-                (0.14, 1, 0.55),
-                (0.42, 1, 0),
-                (0.72, 0, 0.18),
-                (1, 0, 0.55),
-            ):
+            radius = artist.get_markersize() / 2
+            layers = []
+            for n, (size, shift, toward, weight) in enumerate(_SPHERE_LAYERS):
                 rgb = bytes(round(255 * (c + (toward - c) * weight)) for c in base)
-                ET.SubElement(
-                    brush, _SVG + "stop", {"offset": str(offset), "stop-color": "#" + rgb.hex()}
-                )
-            _paint(group.iter(_SVG + "use"), name)
+                name = f"tv-sphere-{artist.get_gid()}-{n}"
+                offset = -shift * radius
+                d = _disc(offset, offset, size * radius)
+                ET.SubElement(defs, _SVG + "path", id=name, d=d)
+                layers.append((name, "#" + rgb.hex()))
+            # Each layer is one more pass over the same observations, so the
+            # depth ordering of 3D symbols moves whole spheres.
+            passes = [
+                (i, node)
+                for i, node in enumerate(group)
+                if node.tag == _SVG + "g" and len(node) and all(c.tag == _SVG + "use" for c in node)
+            ]
+            for index, node in reversed(passes):
+                for name, fill in reversed(layers):
+                    layer = copy.deepcopy(node)
+                    layer.attrib.pop("id", None)
+                    for use in layer:
+                        use.set("{http://www.w3.org/1999/xlink}href", "#" + name)
+                        _refill(use, fill)
+                    group.insert(index + 1, layer)
+                # The layers replace the flat symbol.
+                group.remove(node)
 
 
 def paint_fills(fragment, series, ownership):
@@ -339,7 +387,7 @@ def paint_fills(fragment, series, ownership):
                 {"offset": str(i / (len(blend) - 1)), "stop-color": "#" + rgb.hex()},
             )
         _paint(painted, name)
-    _sphere_brushes(defs, nodes, series, ownership)
+    _shade_spheres(defs, nodes, series, ownership)
     handles = {}
     for sid, handle, _ in bar_swatches(ownership, bars):
         handles.setdefault(sid, []).append((handle, 0, 1))
