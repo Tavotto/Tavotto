@@ -253,6 +253,19 @@ describe('应用', () => {
     expect(await runQuickLayout('double', 3)).toBe('applied')
   })
 
+  it('排版途中后台补记了渲染凭据：图没变，照常落地；真挪过才作废', async () => {
+    seed(panel('p1'), panel('p2'))
+    const during = (change: (p: PanelObject) => void) =>
+      quickLayoutPlan.mockImplementationOnce(async () => {
+        s().commit(literal('后台'), (d) => change(d.objects.find((o) => o.id === 'p1') as PanelObject))
+        return okPlan()
+      })
+    during((p) => { p.figureSnapshot = { version: 1, snapshotId: 'x' } as never })
+    expect(await runQuickLayout('double', 3)).toBe('applied')
+    during((p) => { p.x += 5 })
+    expect(await runQuickLayout('double', 3)).toBe('stale')
+  })
+
   it('图没动但要补上子图序号：照常落地', async () => {
     seed(panel('p1', { w: 85, nativeW: 85 }), panel('p2', { x: 98, w: 85, nativeW: 85 }))
     quickLayoutPlan.mockResolvedValue({ ...okPlan(), unchanged: true } as QuickLayoutResponse)

@@ -111,6 +111,8 @@ export type QuickLayoutOutcome =
 const DONE_DISMISS_MS = 10_000
 
 const same = (v: unknown): string => JSON.stringify(v ?? null)
+/** 一个对象「用户看得见的那部分」：`figureSnapshot` 是渲染回来后台补记的凭据，图没变它也会变，不算用户改过 */
+const sameObject = (o: object): string => same({ ...o, figureSnapshot: undefined })
 
 type Box = [number, number, number, number]
 const boxOf = (p: PanelObject): Box => [p.x, p.y, p.w, p.h]
@@ -568,7 +570,7 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
   )
 
   // B0：整个对象（含覆盖与摆放）。回来按它比
-  const b0 = new Map(involved.map((p) => [p.id, same(p)]))
+  const b0 = new Map(involved.map((p) => [p.id, sameObject(p)]))
   const pageAtStart = same(docAtStart.page)
   const specAtStart = same(currentSpec())
   const profile = currentSpec()
@@ -645,7 +647,7 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
         same(currentSpec()) !== specAtStart ||
         [...b0].some(([id, before]) => {
           const o = cur.doc.objects.find((x) => x.id === id)
-          return !o || same(o) !== before
+          return !o || sameObject(o) !== before
         })
       )
     }
