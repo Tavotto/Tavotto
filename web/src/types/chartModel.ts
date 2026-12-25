@@ -504,7 +504,7 @@ export interface ChartSeries {
     category_color?: true
     edgecolor?: string
     edgewidth?: number
-    size_key?: { rect: [number, number, number, number]; values?: number[]; range_count?: number; fontsize: number; fontfamily?: string; visible: boolean }
+    size_key?: { rect: [number, number, number, number]; values?: number[]; range_count?: number; fontsize: number; fontfamily?: string; visible: boolean; stepped_leader?: boolean }
   }
   interval_scale_source?: string
   contour_scale?: ChartColorScale & { column: string }
@@ -2576,7 +2576,8 @@ export function validateChartModel(model: unknown): ChartVerdict {
             ('range_count' in key ? ('values' in key || !isFiniteNumber(key.range_count) || !Number.isInteger(key.range_count) || key.range_count < 2 || key.range_count > 32)
               : (!Array.isArray(key.values) || !key.values.length || key.values.length > 256 || !key.values.every(v => isFiniteNumber(v) && v >= 0 && Number.isFinite((v * factor) ** 2)))) ||
             !isFiniteNumber(key.fontsize) || key.fontsize <= 0 || key.fontsize > 256 ||
-            ('fontfamily' in key && (typeof key.fontfamily !== 'string' || !key.fontfamily)) || typeof key.visible !== 'boolean') return invalid()
+            ('fontfamily' in key && (typeof key.fontfamily !== 'string' || !key.fontfamily)) || typeof key.visible !== 'boolean' ||
+            ('stepped_leader' in key && typeof key.stepped_leader !== 'boolean')) return invalid()
         }
         if (density && !Number.isFinite(factor * factor)) return invalid()
         if (!density) numeric.push(scale.size_column)

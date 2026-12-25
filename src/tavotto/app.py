@@ -2713,7 +2713,10 @@ def _plan_origin_page(body, project):
     if sheet_graph := layout.get("worksheet_graph"):
         edits = edits.from_sheet(original, record_source, sheet_graph)
 
-    tick_reading = {k: replay_options[k] for k in ("saved_split_ticks", "saved_tick_pad")}
+    # 旧图的分类极坐标页没有层缩放：复核时用同一读法重读，网格线宽才对得上。
+    tick_reading = {
+        k: replay_options[k] for k in ("saved_split_ticks", "saved_tick_pad", "native_polar_scale")
+    }
 
     def refresh_preview(candidate):
         # Showing a previously hidden object can expose an unsupported native

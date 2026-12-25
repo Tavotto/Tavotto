@@ -5942,6 +5942,9 @@ def _read_layer(
             scale, opacity, color_frame, color_slots = originbubbles.radial(
                 raw, headers, stop, record[1], ids, r, rect, use_bound_column, first, last, ycol
             )
+            # 气泡大小图例的三段引线和新读法的外圈一起启用，旧图照原样画。
+            if "category_rim" in ax["polar"] and "range_count" in scale.get("size_key", {}):
+                scale["size_key"]["stepped_leader"] = True
             add(sid, "scatter", x, y, {"alpha": opacity}, point_scale=scale)
             group_columns[i] = y
             diagnostics.append("text_appearance")

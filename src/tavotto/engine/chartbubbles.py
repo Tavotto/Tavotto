@@ -251,26 +251,37 @@ def concentric_key(ax, key, weights, transform, render_scale):
         ds = [max(0, v * factor - 0.5 / render_scale) for v in vals]
         largest = ds[-1]
         cx = left + largest / 2 + 1.23 * font
-        label_x = cx + 2.527 * font
+        stepped = key.get("stepped_leader")
+        label_x = cx + (2.527 if stepped else 2.47) * font
         pitch = max(1.13 * font, (largest - ds[0]) / max(1, len(ds) - 1))
-        first_y = top + 1.855 * font
-        # 圆的公共底边比最下一行标签低 1.07 个字号。
-        base = first_y + (len(ds) - 1) * pitch + 1.07 * font
+        first_y = top + (1.855 if stepped else 2.15) * font
+        # 圆的公共底边在最下一行标签之下。
+        base = first_y + (len(ds) - 1) * pitch + (1.07 if stepped else 0.70) * font
         positions = []
         segments = []
         for i, (artist, diameter) in enumerate(zip(texts, ds, strict=True)):
             y = first_y + (len(ds) - 1 - i) * pitch
             artist.set_position((label_x / w, 1 - y / h))
             positions.append((cx / w, 1 - (base - diameter / 2) / h))
-            # 引线是横、斜、横三段：从圆顶水平引出，末段水平接到文字前。
-            segments.append(
-                [
-                    (cx / w, 1 - (base - diameter) / h),
-                    ((cx + 0.63 * font) / w, 1 - (base - diameter) / h),
-                    ((label_x - 0.636 * font) / w, 1 - y / h),
-                    (label_x / w, 1 - y / h),
-                ]
-            )
+            top_of_circle = (cx / w, 1 - (base - diameter) / h)
+            if stepped:
+                # 引线是横、斜、横三段：从圆顶水平引出，末段水平接到文字前。
+                segments.append(
+                    [
+                        top_of_circle,
+                        ((cx + 0.63 * font) / w, 1 - (base - diameter) / h),
+                        ((label_x - 0.636 * font) / w, 1 - y / h),
+                        (label_x / w, 1 - y / h),
+                    ]
+                )
+            else:
+                segments.append(
+                    [
+                        top_of_circle,
+                        ((label_x - 0.4 * font) / w, 1 - y / h),
+                        ((label_x - 0.2 * font) / w, 1 - y / h),
+                    ]
+                )
         marks.set_offsets(positions)
         marks.set_sizes([d * d for d in ds])
         leaders.set_segments(segments)

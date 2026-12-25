@@ -5838,6 +5838,7 @@ def _validate_mapped_scale(sr, axis, columns, style, sources, contour):
                 and not (isinstance(guide["fontfamily"], str) and guide["fontfamily"])
                 or not 0 < _finite(guide.get("fontsize"), "guide font") <= 256
                 or type(guide.get("visible")) is not bool
+                or type(guide.get("stepped_leader", False)) is not bool
             ):
                 raise ChartModelError("chart_model_invalid", "invalid bubble size guide")
     keys = [] if category_color or density else [spec.get("column")]

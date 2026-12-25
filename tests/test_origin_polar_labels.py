@@ -8,10 +8,14 @@ import pytest
 
 pytest.importorskip("matplotlib")
 
+from support.origin_http import post_origin_copy
 from tavotto.engine import chartprofile, originchart, svgchart
+from test_chart_native_api import _render
+from test_chart_native_api import project as _native_project
 
 SOURCE = Path(__file__).parent / "fixtures/origin/originlab/RadialBub.opju"
 ENGINE = dict(tavotto="test", matplotlib="test", numpy="test")
+project = _native_project
 
 
 def test_radial_bubble_labels_follow_the_layer():
@@ -60,3 +64,48 @@ def test_earlier_radial_bubble_import_keeps_its_text_size():
         p["value"] for p in reread[2] if p["gid"] == "axes_0.xticks" and p["prop"] == "fontsize"
     ]
     assert sizes == [18]
+
+
+def test_an_older_radial_bubble_panel_keeps_its_drawing_and_saves(project, monkeypatch):
+    client, root = project
+    read = originchart.import_view
+
+    def archived(*args, **kwargs):
+        return read(*args, **(kwargs | {"native_polar_scale": False}))
+
+    with monkeypatch.context() as old:
+        old.setattr(originchart, "import_view", archived)
+        opened = client.post("/api/assets/import?name=old.opju", data=SOURCE.read_bytes())
+    assert opened.status_code == 201, opened.get_json()
+    opened = opened.get_json()
+    panel = opened["imported_chart"]
+    artwork = next(root.rglob(Path(opened["id"]).name)).read_bytes()
+    # 旧图照原样画：图例引线两段，没有外圈字段；重新导入这张图仍可编辑。
+    model = panel["chart"]["model"]
+    assert "category_rim" not in model["axes"][0]["polar"]
+    assert all(
+        "stepped_leader" not in s.get("point_scale", {}).get("size_key", {})
+        for s in model["series"]
+    )
+    again = client.post("/api/assets/import?name=old.svg", data=artwork).get_json()
+    assert again["imported_chart"]["chart"] == panel["chart"]
+
+    edits = [*panel["overrides"], dict(gid="axes_0.xticks", prop="fontsize", value=14)]
+    hot = _render(client, panel["chart"], edits, file=opened["id"])
+    saved = post_origin_copy(
+        client, opened["id"], panel, chart=panel["chart"], patches=edits, render=hot
+    )
+    assert saved.status_code == 201, saved.get_json()
+
+
+def test_a_fresh_radial_bubble_import_saves_a_storable_tick_size(project):
+    client, _ = project
+    opened = client.post("/api/assets/import?name=new.opju", data=SOURCE.read_bytes()).get_json()
+    panel = opened["imported_chart"]
+    # 来源按整数磅存字号：名义 20 磅按层缩放画成 15.4 磅。
+    edits = [*panel["overrides"], dict(gid="axes_0.xticks", prop="fontsize", value=15.4)]
+    hot = _render(client, panel["chart"], edits, file=opened["id"])
+    saved = post_origin_copy(
+        client, opened["id"], panel, chart=panel["chart"], patches=edits, render=hot
+    )
+    assert saved.status_code == 201, saved.get_json()
