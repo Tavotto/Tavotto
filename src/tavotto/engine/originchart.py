@@ -3608,9 +3608,10 @@ def _read_layer(
                 and (label == "YL" or swapped or (right_y and label == "YR"))
                 and not (grouped or exchange_axes)
             ):
+                style = _title_style(raw, payload)
                 position = _title_offsets(
                     raw,
-                    _title_style(raw, payload),
+                    style,
                     span,
                     box,
                     unit,
