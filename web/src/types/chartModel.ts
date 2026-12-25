@@ -834,8 +834,9 @@ function validMarkers(value: unknown, line = false): value is ChartMarker[] {
 }
 
 /** 页面文字逐段样式；与 chartmodel.py `_validate_text_runs` 同一套判据。 */
-function validTextRuns(runs: unknown): boolean {
-  if (!keysAllowed<Record<string, unknown>>(runs, ['lines', 'follow', 'color', 'pitch'])) return false
+function validTextRuns(value: unknown): boolean {
+  const runs = value as Record<string, unknown>
+  if (!keysAllowed(runs, ['lines', 'follow', 'color', 'pitch'])) return false
   if ('pitch' in runs
     && !(Array.isArray(runs.pitch) && runs.pitch.every(step => isFiniteNumber(step) && step > 0))) return false
   if (typeof runs.follow !== 'boolean' || !isRgb(runs.color)) return false
