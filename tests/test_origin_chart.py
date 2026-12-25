@@ -5782,3 +5782,42 @@ def test_axis_break_requires_a_counted_scale_entry():
     assert originaxisstyle._scale_breaks(prefix + b"\2" + auto + entry)
     assert not originaxisstyle._scale_breaks(formula + b"\0\xfe\x7f" + auto)
     assert not originaxisstyle._scale_breaks(simple + b"\1\1\0" + auto)
+
+
+def test_split_height_faces_overlap_so_the_underlay_cannot_show_through(monkeypatch):
+    from tavotto.engine import chartprofile, chartvolumes, svgchart
+
+    _, chart, patches, _ = originchart.import_page(
+        (FIXTURES / "originlab/3Dgradbars.opju").read_bytes(), ENGINE, page="Graph3"
+    )
+    draw = chartvolumes.VolumeBar._svg_height_face
+    calls = []
+
+    def spy(bar, renderer, gc, ring, shade, palette, alpha, depth=0, cover=None):
+        calls.append((depth, ring.copy(), cover))
+        return draw(bar, renderer, gc, ring, shade, palette, alpha, depth, cover)
+
+    monkeypatch.setattr(chartvolumes.VolumeBar, "_svg_height_face", spy)
+    svgchart.scaffold_fragment(
+        chart["model"],
+        {"w_pt": 772, "h_pt": 591, "view_box": [0, 0, 772, 591]},
+        patches=patches,
+        render_profile=chartprofile.NATIVE_PROFILE,
+    )
+    # 透视下一面要分成几片画：下面那片铺到整面顶部，最上面那片按自己的边界
+    lower = [(ring, cover) for depth, ring, cover in calls if depth and cover is not None]
+    assert lower
+    assert all((cover[:, 2] >= ring[:, 2].max() - 1e-9).all() for ring, cover in lower)
+    assert any((cover[:, 2] > ring[:, 2].max() + 1e-9).all() for ring, cover in lower)
+
+
+def test_grouped_solid_scatter_is_sized_by_shape_without_an_extra_outline():
+    source = (FIXTURES / "origin104/default-groups.opju").read_bytes()
+    _, chart, _, _ = originchart.import_page(source, ENGINE, page="GS")
+    series = chart["model"]["series"]
+    assert [sr["kind"] for sr in series] == ["scatter"] * 3
+    # 组员的形状跟随组长，墨迹尺寸与描边仍逐条记录
+    assert "marker" in series[1]["style_sources"]
+    for sr in series:
+        assert sr["style"]["markeredgewidth"] == 0
+        assert next(m for m in sr["marker_geometry"] if m["shape"] == "s")["width"] == 1.02

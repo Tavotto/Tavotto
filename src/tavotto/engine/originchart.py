@@ -6396,12 +6396,13 @@ def _read_layer(
     # bar parent and a row-linked glyph have a fixed, single-ink geometry.
     for parents in xy_parents.values():
         for scatter, record, plot_header in parents:
-            if (
-                scatter["kind"] != "scatter"
-                or plot_header[24]
-                or plot_header[6] & 48
-                or "marker_geometry" in scatter
-            ):
+            if scatter["kind"] != "scatter" or plot_header[24] or "marker_geometry" in scatter:
+                continue
+            if plot_header[6] & 48:
+                # 成组的实心散点只有一种墨色：按形状取墨迹尺寸，不另加描边
+                if not reader.archived_scatter_defaults:
+                    scatter["marker_geometry"] = originrowgroups.paired_markers()
+                    scatter["style"]["markeredgewidth"] = 0
                 continue
             if not reader.archived_scatter_defaults:
                 scatter["marker_geometry"] = originrowgroups.marker_profile(plot_header)
