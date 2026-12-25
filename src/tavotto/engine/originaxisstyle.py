@@ -1206,10 +1206,7 @@ def _properties(body, linestyles):
             return {}, {}, {}, {}
         scales[dim] = (group_at, start, p)
         if linestyles:
-            try:
-                line = originreference.read(body, (group_at, start, p), dim, linestyles)
-            except opju.OriginFormatError:
-                line = None
+            line = originreference.read(body, (group_at, start, p), dim, linestyles)
             if line:
                 means[dim] = line
         p += 2
@@ -1425,8 +1422,8 @@ def _scale_breaks(packet):
                 stop:
             ] == bytes(7)
             rows.append(dict(low=low, high=high) if automatic and low < high else None)
-    except (opju.OriginFormatError, IndexError):
-        return ()
+    except IndexError as error:
+        raise opju.OriginFormatError("Unresolved axis break") from error
     return tuple(rows)
 
 
@@ -1473,19 +1470,17 @@ def read(raw, layer, stop, *, linestyles=(), breaks=None):
         at, start, end, value, body = obj
         try:
             positioned = _positioned_axis(body)
-        except (opju.OriginFormatError, IndexError):
-            positioned = False
+        except IndexError as error:
+            raise opju.OriginFormatError("Unresolved Origin axis position") from error
         if positioned:
             # Dropping the record would draw the axis along the frame.
             raise opju.OriginFormatError("Unsupported Origin axis position")
-        try:
-            edges, means, strokes, scales = _properties(body, linestyles)
-            if breaks is not None:
-                for dim, (_, a, b) in scales.items():
-                    if entries := _scale_breaks(body[a:b]):
-                        breaks[dim] = entries[0] if len(entries) == 1 else None
-        except opju.OriginFormatError:
-            return None
+        # A record that cannot be read would leave the axes drawn with defaults.
+        edges, means, strokes, scales = _properties(body, linestyles)
+        if breaks is not None:
+            for dim, (_, a, b) in scales.items():
+                if entries := _scale_breaks(body[a:b]):
+                    breaks[dim] = entries[0] if len(entries) == 1 else None
         if edges or means or strokes:
             return Cartesian(
                 at, start, end, value, body, {**edges, **strokes}, means, strokes, scales

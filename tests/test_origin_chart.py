@@ -5792,7 +5792,9 @@ def test_axis_break_requires_a_counted_scale_entry():
     formula = record(121, 122, 123, 135, 136, 143, 159, 160, 161, 165)
     prefix = formula + b"\0\4x/24\1x\1\1\0\xde\x02\xfe\xff\x03"
     assert originaxisstyle._scale_breaks(prefix + b"\2" + auto + entry)
-    assert not originaxisstyle._scale_breaks(formula + b"\0\xfe\x7f" + auto)
+    # A formula that runs past the record hides whether there is a break.
+    with pytest.raises(opju.OriginFormatError):
+        originaxisstyle._scale_breaks(formula + b"\0\xfe\x7f" + auto)
     assert not originaxisstyle._scale_breaks(simple + b"\1\1\0" + auto)
 
 

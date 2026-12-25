@@ -255,10 +255,7 @@ def _section_grid_axis(dimension, axis, native, slot, values):
     color, stop = opju.varint(native, offset)
     if color > 0xFFFFFFFF:
         return None
-    try:
-        ink = opju.color(color.to_bytes(4, "little"), 0)
-    except opju.OriginFormatError:
-        return None
+    ink = opju.color(color.to_bytes(4, "little"), 0)
     return dict(
         depth_color=ink,
         local_color=dict(

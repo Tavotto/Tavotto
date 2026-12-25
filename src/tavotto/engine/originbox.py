@@ -224,18 +224,14 @@ def mean_style(cfg, *, symbol=None):
     width = struct.unpack_from("<i", cfg, 332)[0]
     if width < -1:
         return None
-    try:
-        return dict(
-            marker=symbol or "s",
-            **({"edge_width_ratio": 0.08} if width == -1 else {"markeredgewidth": width / 500}),
-            visible=bool(cfg[352] & 4),
-            markersize=opju.uint16(cfg, 108) / 500,
-            markeredgecolor="auto" if edge == opju.AUTO_COLOR else opju.color(cfg, 272),
-            markerfacecolor="none" if fill == bytes.fromhex("fcffffff") else opju.color(cfg, 276),
-        )
-    except OriginFormatError:
-        # Another native colour mode can accompany an otherwise readable box.
-        return None
+    return dict(
+        marker=symbol or "s",
+        **({"edge_width_ratio": 0.08} if width == -1 else {"markeredgewidth": width / 500}),
+        visible=bool(cfg[352] & 4),
+        markersize=opju.uint16(cfg, 108) / 500,
+        markeredgecolor="auto" if edge == opju.AUTO_COLOR else opju.color(cfg, 272),
+        markerfacecolor="none" if fill == bytes.fromhex("fcffffff") else opju.color(cfg, 276),
+    )
 
 
 def _results(raw, start, stop, version):

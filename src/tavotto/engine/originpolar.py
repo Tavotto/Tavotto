@@ -226,10 +226,7 @@ def radial_ticks(raw, start, stop, layer, axis, fields, layout, *, native_rim, g
     family = origintext.native_family(label, 17)
     if family is None:
         return []
-    try:
-        ink = "#000000" if label[362:366] == opju.AUTO_COLOR else opju.color(label, 362)
-    except opju.OriginFormatError:
-        return []
+    ink = "#000000" if label[362:366] == opju.AUTO_COLOR else opju.color(label, 362)
     # The far angular axis switches to a decimal interval outside its manual range.
     # Native range boundaries in dial-tick-intervals.tsv select 2, 5, or 10
     # on successive decades. The renderer only consumes the two candidate steps.
@@ -250,10 +247,7 @@ def radial_ticks(raw, start, stop, layer, axis, fields, layout, *, native_rim, g
         # The outer edge and both tick levels share one native pen. The
         # stored arm length uses 700 units/in, the inspector uses tenths of a point.
         directions = originmarks.directions(marks)
-        try:
-            rim_color = opju.color(marks, 362)
-        except opju.OriginFormatError:
-            rim_color = None
+        rim_color = opju.color(marks, 362)
         if rim_color is not None:
             schedule["rim"] = dict(
                 visible=bool(marks[38]),
@@ -786,10 +780,7 @@ def _circular_axis(raw, frames, axis, fields, layout, scale, obj, offset, positi
         or scale <= 0
     ):
         return False
-    try:
-        ink = opju.color(near, 362)
-    except opju.OriginFormatError:
-        return False
+    ink = opju.color(near, 362)
     axis["inner_angular_axis"] = dict(
         units="radius" if data[0] == 2 else "percent",
         position=value if data[0] else 0,
