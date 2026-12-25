@@ -166,6 +166,7 @@
     "importFailedMany_other": "{{count}} files couldn’t be added to the canvas.",
     "unsupportedType": "“{{name}}” can’t go on the canvas. Images, scripts and project packages can.",
     "unsupportedImage": "Images in the format of “{{name}}” can’t go on the canvas yet. PNG, JPG, TIFF, PDF and SVG can.",
+    "unsupportedOpj": "“{{name}}” is an older Origin project. Save it as .opju in Origin, then open it again.",
     "packageFailed": "“{{name}}” couldn’t be opened as a project package. {{reason}}",
     "packageTooNew": "“{{name}}” is from a newer {{product}} and this build can’t open it.",
     "packageOnly_one": "Opened the project package “{{name}}”. {{count}} other file wasn’t handled this time.",
