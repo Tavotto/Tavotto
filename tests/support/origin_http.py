@@ -48,3 +48,27 @@ def post_origin_binding(client, asset_id, chart, **changes):
             **changes,
         ),
     )
+
+
+def noted_origin_copy(response, *expected):
+    """A copy saved with some changes listed instead of refused.
+
+    ``expected`` are (gid, prop, reason) entries that must be among them. The file
+    is removed, so a later "nothing else was published" check still holds.
+    """
+    assert response.status_code == 201, response.get_json()
+    receipt = response.get_json()
+    listed = {(e["gid"], e["prop"], e["reason"]) for e in receipt.get("not_saved", [])}
+    assert set(expected) <= listed, receipt.get("not_saved")
+    Path(receipt["export_dir"], receipt["file"]).unlink()
+    return receipt
+
+
+def untouched_origin_copy(response, source):
+    """Nothing the user changed, so the copy published is the original, byte for byte."""
+    assert response.status_code == 201, response.get_json()
+    receipt = response.get_json()
+    assert "not_saved" not in receipt, receipt["not_saved"]
+    path = Path(receipt["export_dir"], receipt["file"])
+    assert path.read_bytes() == source
+    path.unlink()

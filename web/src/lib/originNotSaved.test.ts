@@ -35,9 +35,9 @@ describe('originNotSavedMessage', () => {
     expect(text).toContain('等 4 项')
   })
 
-  it('does not list every object that merely moved along with a named change', () => {
+  it('does not name values that only followed from a named change', () => {
     setLocale('zh-CN')
-    const text = say([entry({ prop: 'color' }), entry({ gid: 'fig.texts_0', prop: 'geometry', reason: 'mismatch' })])
+    const text = say([entry({ prop: 'color' }), entry({ gid: 'fig.texts_0', prop: 'geometry', reason: 'follows' })])
     expect(text).not.toContain('r = 0.87')
     expect(say([entry({ gid: 'fig.texts_0', prop: 'geometry' })])).toContain('n = 150')
   })

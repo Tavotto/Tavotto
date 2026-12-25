@@ -39,8 +39,8 @@ export function originNotSavedMessage(
     }
     return pageCount > 1 && entry.page ? t('topbar.originPageItem', { ns: 'workspace', page: entry.page, item }) : item
   }
-  // 一项没写进去，图上别的对象的位置往往跟着不同：有具体的项可点名时，不再逐个报「外形」
-  const specific = entries.filter(e => e.prop !== 'geometry')
+  // 一项没写进去，图上别的值（刻度、位置）往往跟着不同：有用户改过的项可点名时，只点那些
+  const specific = entries.filter(e => e.reason !== 'follows')
   const said = specific.length ? specific : entries
   const list = (kind: OriginNotSaved['kind']) => {
     const names = [...new Set(said.filter(e => e.kind === kind).map(name))]

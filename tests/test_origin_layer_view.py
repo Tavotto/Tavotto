@@ -287,4 +287,3 @@ def test_origin_independent_layer_preserves_sibling_and_guards_shared_data(proje
         (e["gid"], e["prop"], e["reason"]) for e in noted.get_json()["not_saved"]
     }
     assert len(set(exports.iterdir()) - previous) == 2
-    assert path.read_bytes() == source

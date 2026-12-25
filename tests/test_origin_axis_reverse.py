@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from support.origin_http import post_origin_copy, read_origin_copy
+from support.origin_http import noted_origin_copy, post_origin_copy, read_origin_copy
 from test_chart_native_api import _render, project as _native_project
 
 project = _native_project
@@ -44,6 +44,4 @@ def test_reversing_a_labelled_grid_is_refused_with_its_reason(project):
     page = opened["imported_chart"]
     value = not page["chart"]["model"]["axes"][0].get("invert_y")
     reply = _save(client, opened, page, value, "invert_y")
-    assert reply.status_code == 409, reply.get_json()
-    assert reply.json["code"] == "origin_copy_axis_reverse"
-    assert reply.json["params"]["axis"] == "y"
+    noted_origin_copy(reply, ("axes_0", "invert_y", "unsupported"))

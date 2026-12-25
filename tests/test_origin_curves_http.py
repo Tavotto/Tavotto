@@ -15,6 +15,7 @@ import pytest
 
 from support.origin_http import (
     import_origin_page,
+    noted_origin_copy,
     post_origin_binding,
     post_origin_copy,
     read_origin_copy,
@@ -940,11 +941,11 @@ def test_origin_copy_keeps_browser_roundtrips_of_large_doubles_exact(project):
     assert [float(v) for v in cells[:2]] == [value, neighbor]
     # Another integer that rounds to the same double must still be rejected.
     cells[1] += 1
-    assert save().status_code == 409
+    noted_origin_copy(save(), ("Book2_A", "cells", "data_differs"))
     cells[1] -= 1
     # At this magnitude browsers always send an exponent, never an integer.
     cells[2] = 10**23
-    assert save().status_code == 409
+    noted_origin_copy(save(), ("Book2_A", "cells", "data_differs"))
     cells[2] = 1e23
     reply = save()
     assert reply.status_code == 201, reply.get_json()
@@ -2451,7 +2452,7 @@ def test_origin_prediction_ellipses_follow_their_scatter_through_native_copy(pro
     brush = _render(client, chart, override, file=asset)
     assert all("fill: #2b7f66" in style for _, style in rings(brush))
     response = post_origin_copy(client, asset, page, chart=chart, patches=override, render=brush)
-    assert response.status_code == 409, response.get_json()
+    noted_origin_copy(response, ("axes_0.fill_0", "facecolor", "unsupported"))
     assert fixture.read_bytes() == original
 
     invalid = copy.deepcopy(model)

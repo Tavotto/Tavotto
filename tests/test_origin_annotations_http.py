@@ -11,9 +11,11 @@ import pytest
 
 from support.origin_http import (
     import_origin_page,
+    noted_origin_copy,
     post_origin_binding,
     post_origin_copy,
     read_origin_copy,
+    untouched_origin_copy,
     worksheet_tsv,
 )
 from tavotto import app as m
@@ -97,7 +99,7 @@ def test_iris_worksheet_captions_survive_data_edits_and_older_project_saves(proj
         rejected = post_origin_copy(
             client, asset["id"], panel, chart=changed, patches=panel["overrides"], render=hot
         )
-        assert rejected.status_code == 409, rejected.get_json()
+        noted_origin_copy(rejected, ("Book2_I", "label", "mismatch"))
         assert set(m.project_export_dir().glob("*.opju")) == exports
     assert (root / "old-iris.svg").read_bytes() == original_asset
 
@@ -350,7 +352,7 @@ def test_iris_missing_rows_use_one_artist_per_curve_and_preserve_native_cells(pr
     rejected = post_origin_copy(
         client, file, panel, chart=stripped, patches=panel["overrides"], render=hot
     )
-    assert rejected.status_code == 409
+    untouched_origin_copy(rejected, raw)
     original = panel["chart"]["model"]["dataset"]["columns"]
     binding = panel["chart"]["binding"]
     edits = {

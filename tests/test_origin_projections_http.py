@@ -13,6 +13,7 @@ import pytest
 
 from support.origin_http import (
     import_origin_page,
+    noted_origin_copy,
     post_origin_binding,
     post_origin_copy,
     read_origin_copy,
@@ -316,8 +317,7 @@ def test_ternary_ticks_edit_and_reopen_independently(project, monkeypatch, archi
         directory = Path(receipt["export_dir"])
         before = set(directory.iterdir())
         refused = client.post("/api/assets/origin-copy", json=body)
-        assert refused.status_code == 409
-        assert "axes_0.zticks.fontfamily" in refused.get_json()["params"]["detail"]
+        noted_origin_copy(refused, ("axes_0.zticks", "fontfamily", "unsupported"))
         assert set(directory.iterdir()) == before
 
 
@@ -1136,7 +1136,7 @@ def test_contour_scale_title_native_save(project, monkeypatch, archived):
     original = _render(client, chart, panel["overrides"], file=file)
     assert baseline(original) == pytest.approx(434 * 0.12, abs=0.12)
     _, refused = save({"fontsize": 13.125})
-    assert refused.status_code == 409
+    noted_origin_copy(refused, ("axes_1.title", "fontsize", "unsupported"))
     hot, response = save({"text": "Measured height (mm)", "fontsize": 30, "color": "#804020"})
     assert response.status_code == 201, response.get_json()
     receipt = response.get_json()

@@ -114,11 +114,10 @@ class Isolation:
         ``hinted`` are changes the planner already named. They are left out first;
         when that is enough, a single probe settles the page.
         """
-        nothing, why = self._probe(set())
-        if nothing is None:
-            self.reasons = dict.fromkeys(self.items, why)
-            return None, self.items
-        kept, best = set(), nothing
+        # Leaving everything out can fail while one change succeeds: an older panel
+        # may need that change before its page can be written at all.
+        best, why = self._probe(set())
+        kept = set()
 
         def add(group):
             nonlocal best
@@ -154,14 +153,23 @@ def foreign(source: dict, panel: dict) -> bool:
     )
 
 
+def _leaves(value, at=()):
+    """(path, cell) of a column (a list) or a grid (axes and rows of values)."""
+    if isinstance(value, dict | list):
+        pairs = value.items() if isinstance(value, dict) else enumerate(value)
+        for key, item in pairs:
+            yield from _leaves(item, (*at, str(key)))
+    else:
+        yield ".".join(at), value
+
+
 def _cells(before, after):
-    """Indices and values of the cells that differ, for one column or grid."""
+    """Positions and values of the cells that differ, for one column or grid."""
+    old, new = dict(_leaves(before)), dict(_leaves(after))
     wanted, actual = {}, {}
-    for index in range(max(len(before), len(after))):
-        left = before[index] if index < len(before) else None
-        right = after[index] if index < len(after) else None
-        if index >= len(before) or index >= len(after) or not _same(left, right):
-            wanted[str(index)], actual[str(index)] = left, right
+    for key in dict.fromkeys((*old, *new)):
+        if key not in old or key not in new or not _same(old[key], new[key]):
+            wanted[key], actual[key] = old.get(key), new.get(key)
     return wanted, actual
 
 
@@ -181,6 +189,22 @@ def data_differences(wanted: dict, actual: dict) -> list[dict]:
     return found
 
 
+def caption_differences(shown: dict, imported: dict, actual: dict) -> list[dict]:
+    """Column captions the panel changed that the copy does not hold. They draw nothing."""
+    return [
+        {
+            "gid": key,
+            "prop": "label",
+            "wanted": shown.get(key),
+            "actual": actual.get(key),
+            "kind": "data",
+        }
+        for key in dict.fromkeys((*shown, *imported))
+        if not _same(shown.get(key), imported.get(key))
+        and not _same(shown.get(key), actual.get(key))
+    ]
+
+
 def _outline(geometry):
     # Paint order counts every drawn element: one unwritten tick mark renumbers
     # all later objects although none of them moved or restacked.
@@ -197,6 +221,12 @@ def _objects(manifest: dict) -> dict:
         )
         for element in manifest["elements"]
     }
+
+
+def vanished(wanted: dict, actual: dict, items) -> set:
+    """Changed objects that the reopened copy no longer draws at all."""
+    lost = {e["gid"] for e in wanted["elements"]} - {e["gid"] for e in actual["elements"]}
+    return {item[1] for item in items if item[0] == "style" and item[2] != "visible"} & lost
 
 
 def object_differences(wanted: dict, actual: dict) -> list[dict]:
@@ -230,11 +260,12 @@ def appearance() -> dict:
     return {"gid": None, "prop": "appearance", "wanted": None, "actual": None, "kind": "style"}
 
 
-def report(page, dropped, differences, *, patches=(), reasons=None):
+def report(page, dropped, differences, *, patches=(), reasons=None, changed=None):
     """One entry per value the copy does not hold as previewed, data first.
 
     ``differences`` come from reopening the copy and are authoritative. Dropped
     changes that no reopened value shows are still listed, so none goes missing.
+    A difference in a value outside ``changed`` only follows from another one.
     """
     reasons = reasons or {}
     entries = []
@@ -255,7 +286,11 @@ def report(page, dropped, differences, *, patches=(), reasons=None):
             )
         else:
             item = ("style", *key) if key in gone else None
-        why = reasons.get(item, "unsupported") if item else "mismatch"
+        if item:
+            why = reasons.get(item, "unsupported")
+        else:
+            follows = entry["kind"] != "data" and changed is not None and key not in changed
+            why = "follows" if follows else "mismatch"
         entries.append({**entry, "reason": why})
     asked = _values(patches)
     for gid, prop in sorted(gone - listed):
@@ -283,5 +318,6 @@ def report(page, dropped, differences, *, patches=(), reasons=None):
                 }
             )
     # The user's own refused changes read before the values that merely came out different.
-    entries.sort(key=lambda entry: (entry["kind"] != "data", entry["reason"] == "mismatch"))
+    order = {"mismatch": 1, "follows": 2}
+    entries.sort(key=lambda entry: (entry["kind"] != "data", order.get(entry["reason"], 0)))
     return [{"page": page, **entry} for entry in entries]

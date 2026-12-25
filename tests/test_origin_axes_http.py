@@ -13,6 +13,7 @@ import pytest
 
 from support.origin_http import (
     import_origin_page,
+    noted_origin_copy,
     post_origin_binding,
     post_origin_copy,
     read_origin_copy,
@@ -352,7 +353,7 @@ def test_early_title_offsets_roundtrip_signed_bytes(project):
         return post_origin_copy(client, asset, page, chart=chart, patches=patches, render=hot), hot
 
     response, _ = save([x + 138 * 1.752 / 771.84, y])
-    assert response.status_code == 409, response.get_json()
+    noted_origin_copy(response, ("axes_0.ylabel", "pos_frac", "unsupported"))
     assert not list(m.project_export_dir().glob("*.opju"))
     response, hot = save([x + 3 * 1.752 / 771.84, y])
     assert response.status_code == 201, response.get_json()
@@ -1510,8 +1511,7 @@ def test_legacy_log_ticks_save_the_powers_visible_in_the_old_panel(project, monk
     if widen:
         # The old worker omitted whole decade marks and grids. A native label
         # stride still draws them, so a normal native reopen cannot match.
-        assert response.status_code == 409
-        assert response.get_json()["code"] == "origin_copy_unavailable"
+        noted_origin_copy(response, ("axes_0", "xlim", "unsupported"))
         return
     assert response.status_code == 201, response.get_json()
     obj = response.get_json()

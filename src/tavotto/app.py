@@ -1598,8 +1598,8 @@ class _OriginPagePlan:
     worksheet_changed: bool
     refresh_preview: Callable[[ProjectPages], tuple[bytes, str]]
     verify: Callable[[bytes], Response | None]
-    #: ``reopen(candidate)`` -> (worksheet, manifest, SVG) as a fresh import reads them.
-    reopen: Callable[[bytes], tuple[dict, dict, str]]
+    #: ``reopen(candidate)`` -> (worksheet, manifest, SVG, captions) as a fresh import reads them.
+    reopen: Callable[[bytes], tuple[dict, dict, str, dict]]
     dataset: dict
 
 
@@ -2789,8 +2789,9 @@ def _plan_origin_page(body, project):
         return dataset, cold, cold_layout, candidate_fields, svg, (first, replay)
 
     def reopen(candidate):
-        dataset, _, _, _, svg, (_, replay) = replayed(candidate)
-        return dataset, replay["manifest"], svg
+        dataset, cold, _, _, svg, (_, replay) = replayed(candidate)
+        captions = cold["model"].get("column_metadata", {})
+        return dataset, replay["manifest"], svg, captions
 
     def verify(candidate):
         dataset, cold, cold_layout, candidate_fields, svg, both = replayed(candidate)
@@ -3213,6 +3214,25 @@ def _refresh_origin_previews(project, candidate, plans):
     return candidate, previews, sibling_previews
 
 
+def _origin_copy_differences(hot, embedded, dataset, manifest, svg, captions) -> list[dict]:
+    """What a reopened copy shows differently from the displayed panel."""
+    from .engine import originsoftsave, originworksheet
+
+    wanted = originworksheet.native_dataset(dataset, hot.chart["model"]["dataset"])
+    differences = (
+        originsoftsave.data_differences(wanted, dataset)
+        + originsoftsave.caption_differences(
+            hot.chart["model"].get("column_metadata", {}),
+            embedded.model.get("column_metadata", {}),
+            captions,
+        )
+        + originsoftsave.object_differences(hot.manifest, manifest)
+    )
+    if not differences and not _origin_pixels_match(hot.svg, svg):
+        differences = [originsoftsave.appearance()]
+    return differences
+
+
 def _save_origin_with_notes(pages, original):
     """Write every change that has a native form and report every other one.
 
@@ -3271,8 +3291,18 @@ def _save_origin_with_notes(pages, original):
                 candidate = trial.apply(original)
                 if len(candidate) > engine_assetimport.MAX_BYTES:
                     return None, "too_large"
-                if plan.reopen(candidate)[0] != plan.dataset:
+                dataset, manifest, svg, captions = plan.reopen(candidate)
+                if dataset != plan.dataset:
                     return None, "data_differs"
+                # A check the pictures cannot explain (colour intervals, a setting
+                # that draws nothing) is not a mismatch that could be listed.
+                if plan.verify(candidate) is not None and not _origin_copy_differences(
+                    hot, embedded, dataset, manifest, svg, captions
+                ):
+                    return None, "unsupported"
+                kept = [i for i in originsoftsave.changes(body, embedded) if i not in dropped]
+                if originsoftsave.vanished(hot.manifest, manifest, kept):
+                    return None, "unsupported"
             except originwrite.SharedRecordConflict:
                 return None, "shared_conflict"
             except originwrite.LayerScopeError:
@@ -3322,7 +3352,7 @@ def _save_origin_with_notes(pages, original):
         differences = []
         try:
             if plan is not None:
-                dataset, manifest, svg = plan.reopen(candidate)
+                dataset, manifest, svg, captions = plan.reopen(candidate)
             else:
                 ref = body["origin_source"]
                 view = ref.get("page")
@@ -3337,20 +3367,21 @@ def _save_origin_with_notes(pages, original):
                     **originreplay.annotation_options(embedded.model),
                 )
                 dataset, manifest = state["model"]["dataset"], replay["manifest"]
-            from .engine import originworksheet
-
-            wanted = originworksheet.native_dataset(dataset, hot.chart["model"]["dataset"])
-            differences = originsoftsave.data_differences(
-                wanted, dataset
-            ) + originsoftsave.object_differences(hot.manifest, manifest)
-            if not differences and not _origin_pixels_match(hot.svg, svg):
-                differences = [originsoftsave.appearance()]
+                captions = state["model"].get("column_metadata", {})
+            differences = _origin_copy_differences(hot, embedded, dataset, manifest, svg, captions)
         except probing:
             # The page itself cannot be reread: every change of it is unsaved.
             LOG.warning("Origin copy page cannot be compared", exc_info=True)
             dropped = originsoftsave.changes(body, embedded)
+            differences = [originsoftsave.appearance()]
+        asked = originsoftsave.changes(body, embedded)
         not_saved += originsoftsave.report(
-            name, dropped, differences, patches=body.get("patches", []), reasons=reasons
+            name,
+            dropped,
+            differences,
+            patches=body.get("patches", []),
+            reasons=reasons,
+            changed={(item[1], item[2]) for item in asked if item[0] == "style"},
         )
     for _, hot, _ in displayed:
         _assert_chart_source(hot.path, hot.source_sha256)

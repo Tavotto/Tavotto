@@ -244,3 +244,22 @@ def test_isolation_budget_lists_what_it_did_not_try():
 
     result, dropped = originsoftsave.Isolation(list("abcdefgh"), attempt, limit=3).run()
     assert result == "base" and dropped == list("abcdefgh")
+
+
+def test_isolation_finds_a_change_the_page_cannot_be_written_without():
+    # An older panel: nothing is writable until "needed" is included.
+    def attempt(dropped):
+        kept = {"needed", "bad", "plain"} - set(dropped)
+        return (kept, None) if "needed" in kept and "bad" not in kept else (None, "unsupported")
+
+    result, dropped = originsoftsave.Isolation(["needed", "bad", "plain"], attempt).run()
+    assert result == {"needed", "plain"} and dropped == ["bad"]
+
+
+def test_a_changed_grid_cell_is_reported_by_its_position():
+    grid = dict(x=[1.0, 2.0], y=[3.0], values=[[4.0, 5.0]])
+    other = dict(grid, values=[[4.0, 6.0]])
+    (entry,) = originsoftsave.data_differences(
+        {"grids": {"grid1": grid}}, {"grids": {"grid1": other}}
+    )
+    assert entry["wanted"] == {"values.0.1": 5.0} and entry["actual"] == {"values.0.1": 6.0}
