@@ -100,3 +100,31 @@ def test_same_cap_is_one_row_with_the_others_folded_in():
     assert main["file_size"] == {"pass_max": 10_000_000, "over_above": 10 * MB}
     assert [o["fact_id"] for o in main["also"]] == ["a"]
     assert submissioncheck.sidecar_rows(rows) == []
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        {"condition_text": "Individual files"},
+        {"condition_text": "per file attachment"},
+        {"conditions": {"artifact_type": "each figure file"}},
+        {"conditions": {"artifact_type": "each single file/image"}},
+        {"conditions": {"artifact_type": "figures"}},
+    ],
+)
+def test_a_condition_that_only_says_each_file_is_not_a_limit(condition):
+    assert cap(fact(**condition))["over_above"] == 10 * MB
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        {"condition_text": "can be sent by email"},
+        {"condition_text": "Individual files for line art"},
+        {"conditions": {"artifact_type": "drawings (black and white)"}},
+        {"conditions": {"artifact_type": "preview map"}},
+        {"conditions": {"artifact_type": "figures", "image_kind": "photo"}},
+    ],
+)
+def test_any_other_condition_still_leaves_it_to_the_author(condition):
+    assert cap(fact(**condition)) is None
