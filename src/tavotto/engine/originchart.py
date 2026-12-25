@@ -2947,7 +2947,7 @@ def _read_layer(
     if gridlines and (reader.hidden_grids or any(g["visible"] for g in gridlines.values())):
         ax["gridlines"] = gridlines
         # Origin measures grid dashes on the page grid, not in pen widths.
-        if not (polar or spatial) and any(g["linestyle"] != "-" for g in gridlines.values()):
+        if (radial_bubbles or not (polar or spatial)) and any(g["linestyle"] != "-" for g in gridlines.values()):
             ax["grid_dash_stroke"] = originaxisstyle.grid_dash_pen(unit)
     if layout is not None:
         layout["grid_frames"] = grid_frames

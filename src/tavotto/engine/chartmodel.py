@@ -3005,7 +3005,10 @@ def _validate_axis_kind(ax, i):
             or "depth_projection" in ax
             or (
                 "polar" in ax
-                and (not isinstance(ax["polar"], dict) or "radial_grid" not in ax["polar"])
+                and (
+                    not isinstance(ax["polar"], dict)
+                    or not ("radial_grid" in ax["polar"] or "angular_category" in ax["polar"])
+                )
             )
         ):
             raise ChartModelError("chart_model_invalid", "expected planar grid pens")

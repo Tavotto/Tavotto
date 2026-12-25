@@ -16,6 +16,7 @@ FIXTURES = Path(__file__).parent / "fixtures/origin/originlab"
     [
         ("LogLog", "Graph2", "grid_dash_stroke"),
         ("Tripartite", "Graph1", "grid_dash_stroke"),
+        ("RadialBub", "Graph1", "grid_dash_stroke"),
         ("MeanRef", "Graph2", "reference_dash_stroke"),
         ("CornerHist", "Graph1", "reference_dash_stroke"),
     ],
