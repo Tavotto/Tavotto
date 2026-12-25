@@ -3914,6 +3914,136 @@
     "facts": [
      {
       "anchor": "#:~:text=Quote",
+      "condition_text": "For full-page figures, including captions",
+      "id": "a",
+      "mark": "Quote",
+      "origin": "journal",
+      "quote": "Quote a",
+      "relation": "lte",
+      "snapshot": {
+       "file": "snapshots/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+       "height": 10,
+       "width": 10
+      },
+      "source": "s1",
+      "stage": "unknown",
+      "strength": "unspecified",
+      "subject": "figure_height",
+      "unit": "mm",
+      "value": 225
+     },
+     {
+      "anchor": "#:~:text=Quote",
+      "condition_text": "two columns … illustrations with their legends",
+      "id": "b",
+      "mark": "Quote",
+      "origin": "journal",
+      "quote": "Quote b",
+      "relation": "lte",
+      "snapshot": {
+       "file": "snapshots/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+       "height": 10,
+       "width": 10
+      },
+      "source": "s1",
+      "stage": "unknown",
+      "strength": "unspecified",
+      "subject": "figure_height",
+      "unit": "mm",
+      "value": 225
+     },
+     {
+      "anchor": "#:~:text=Quote",
+      "condition_text": "maximum page length … must also accommodate the legend",
+      "id": "c",
+      "mark": "Quote",
+      "origin": "journal",
+      "quote": "Quote c",
+      "relation": "lte",
+      "snapshot": {
+       "file": "snapshots/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+       "height": 10,
+       "width": 10
+      },
+      "source": "s1",
+      "stage": "unknown",
+      "strength": "unspecified",
+      "subject": "figure_height",
+      "unit": "mm",
+      "value": 225
+     },
+     {
+      "anchor": "#:~:text=Quote",
+      "condition_text": "For small-sized journals, full-page figures",
+      "conditions": {
+       "journal_size": "small"
+      },
+      "id": "d",
+      "mark": "Quote",
+      "origin": "journal",
+      "quote": "Quote d",
+      "relation": "lte",
+      "snapshot": {
+       "file": "snapshots/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+       "height": 10,
+       "width": 10
+      },
+      "source": "s1",
+      "stage": "unknown",
+      "strength": "unspecified",
+      "subject": "figure_height",
+      "unit": "mm",
+      "value": 225
+     },
+     {
+      "anchor": "#:~:text=Quote",
+      "condition_text": "not for small-sized journals",
+      "conditions": {
+       "journal_size": "small"
+      },
+      "id": "e",
+      "mark": "Quote",
+      "origin": "journal",
+      "quote": "Quote e",
+      "relation": "lte",
+      "snapshot": {
+       "file": "snapshots/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+       "height": 10,
+       "width": 10
+      },
+      "source": "s1",
+      "stage": "unknown",
+      "strength": "unspecified",
+      "subject": "figure_height",
+      "unit": "mm",
+      "value": 225
+     }
+    ],
+    "sources": {
+     "s1": {
+      "kind": "html",
+      "retrieved": "2026-12-25",
+      "url": "https://example.invalid/guide"
+     }
+    }
+   },
+   "expected": {
+    "confirm": [],
+    "formats": {
+     "any": false,
+     "listed": [],
+     "partial": []
+    },
+    "rules": {},
+    "sources": {}
+   },
+   "id": "height-caption-or-format-with-other-limits-never-folds"
+  },
+  {
+   "bundle": {
+    "facts": [
+     {
+      "anchor": "#:~:text=Quote",
       "id": "a",
       "mark": "Quote",
       "origin": "journal",
