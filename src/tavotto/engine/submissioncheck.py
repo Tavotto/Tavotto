@@ -1308,6 +1308,7 @@ def run(
                 "origin": row["origin"],
                 "formats": row.get("formats", []),
                 "file_size": row.get("file_size"),
+                "color_mode": row.get("color_mode"),
                 "also": row.get("also", []),
                 "state": final["state"],
                 "per_canvas": [
