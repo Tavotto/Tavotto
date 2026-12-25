@@ -156,25 +156,46 @@ def _font_interval_floor(fact: dict) -> float | int | None:
     return value["lower"]
 
 
+def _outside_bounds(fact: dict, dpi: float | int) -> bool:
+    """这条无条件要求是否不容许 `dpi`：上下限（`lte` / `lt` / `gt`）与区间两端，开的端点连本身也不容许。
+
+    `gte` 下限不在这里：它和「更希望」值相等时还要看语气与比较方式，见 `_preferred_dpi`。"""
+    relation, value = fact["relation"], fact["value"]
+    if relation == "interval":
+        lower, upper = value["lower"], value["upper"]
+        return (
+            dpi < lower
+            or dpi > upper
+            or (dpi == lower and not value["lower_inclusive"])
+            or (dpi == upper and not value["upper_inclusive"])
+        )
+    if relation == "lte":
+        return dpi > value
+    if relation == "lt":
+        return dpi >= value
+    return relation == "gt" and dpi <= value
+
+
 def _preferred_dpi(facts: list[dict]) -> dict | None:
     """期刊更希望的位图分辨率（「最低 300，更希望 600」的 600）→ 那条事实；没有就是 None。只作导出建议，不是判据。
 
     只认：raster_dpi、dpi、无条件、`eq` / `gte`、语气 preferred / recommended、值是数；取最高的一条。
     只有一条 `gte` 时它自己就折成 `min_raster_dpi`，这里不重复；别的无条件下限不低于它（600 必须、300 更希望）、
-    或有上限低于它时，都不建议。"""
+    或它超出任一上限 / 区间（含开端点）时，都不建议。"""
     mine = [
         f
         for f in facts
         if f.get("subject") == "raster_dpi"
         and f.get("unit") == "dpi"
         and _unconditional(f)
-        and _number(f["value"])
         and f["stage"] in _STAGE
     ]
     wanted = [
         f
         for f in mine
-        if f["strength"] in ("preferred", "recommended") and f["relation"] in ("eq", "gte")
+        if f["strength"] in ("preferred", "recommended")
+        and f["relation"] in ("eq", "gte")
+        and _number(f["value"])
     ]
     if not wanted:
         return None
@@ -186,7 +207,7 @@ def _preferred_dpi(facts: list[dict]) -> dict | None:
         return None
     if any(v > top or (v == top and best["relation"] == "eq") for v in floors):
         return None
-    if any(f["relation"] == "lte" and f["value"] < top for f in mine):
+    if any(_outside_bounds(f, top) for f in mine):
         return None
     return best
 
