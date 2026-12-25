@@ -119,6 +119,23 @@ def test_grouped_bars_keep_both_category_columns(tmp_path):
     assert (recs[0].x, recs[0].group) == ("dose", "genotype") and not recs[0].color_by_x
 
 
+@pytest.mark.parametrize("error", ["sem", "ci95"])
+def test_a_redrawn_chart_keeps_the_error_the_user_picked(tmp_path, error):
+    (tmp_path / "t.csv").write_text(TWO, encoding="utf-8")
+    res = propose_mod.propose(
+        tmp_path,
+        project=str(tmp_path),
+        folder="",
+        table="t.csv",
+        answers={"look": {"chart": "grouped_bar"}, "error": error},
+        render="lazy",
+        understand=False,
+    )
+    rec = propose_mod.get_item(str(tmp_path), res["session"], res["items"][0]["id"])[1].recipe
+    assert (rec.x, rec.group) == ("dose", "genotype")
+    assert propose_mod.error_of(rec) == error and res["error_confirmed"] is True
+
+
 def test_what_the_table_cannot_give_is_never_faked(tmp_path):
     res, recs = _propose(tmp_path, SUMMARY, chart="violin", error="sem", raw_points=True)
     _p, plain = _propose(tmp_path, SUMMARY)

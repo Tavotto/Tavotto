@@ -1738,14 +1738,19 @@ def _with_file_only_variants(
 _ROLE_KEYS = ("x", "y", "group", "wide", "x_measure", "axes", "group_keep")
 
 
+def _with_asked_error(res: recipe_mod.Candidates, ans: dict) -> recipe_mod.Candidates:
+    """用户点选了误差线 / 误差带画哪一种：换掉每个备选里「均值 ± 某种误差」的层（其余不动）。"""
+    if ans.get("error") not in ERROR_SUMMARY:
+        return res
+    # 合画成对的标记长在候选上（`Candidate.variant`），`replace` 换配方时跟着走
+    swapped = [replace(c, recipe=with_error_summary(c.recipe, ans["error"])) for c in res.items]
+    return replace(res, items=tuple(swapped))
+
+
 def _as_asked(res: recipe_mod.Candidates, ans: dict, hint: str, profile, values):
     """按用户点选（与那句话里明说的）调整一批备选：误差线种类、看图目的的顺序、热图优先、参考图的画法。返回 `(备选, 看图目的, 参考图做到了什么)`。
     推荐那一批与另一种理解那一批走同一份：点小图换过去时回答原样带着，换出来的推荐就得是小图上那一张。"""
-    if ans.get("error") in ERROR_SUMMARY:
-        # 用户点选了误差线 / 误差带画哪一种：换掉每个备选里「均值 ± 某种误差」的层（其余不动）
-        # 合画成对的标记长在候选上（`Candidate.variant`），`replace` 换配方时跟着走
-        swapped = [replace(c, recipe=with_error_summary(c.recipe, ans["error"])) for c in res.items]
-        res = replace(res, items=tuple(swapped))
+    res = _with_asked_error(res, ans)
     # 看图目的：只重排（纯排列，不新增 / 不复活备选）；没点 `answers.purpose` 时是恒等，只多响应里的 `purpose` 一项
     # 没点时看那句话里有没有明说（目前只认「看分布」，`said_purpose`）；明说的与点选同一档
     purpose = purpose_mod.resolve(res.items, ans.get("purpose") or purpose_mod.said_purpose(hint))
@@ -1766,6 +1771,7 @@ def _as_asked(res: recipe_mod.Candidates, ans: dict, hint: str, profile, values)
             base_palette=tpl.PALETTE,
             error_asked=ans.get("error") in ERROR_SUMMARY,
         )
+        res = _with_asked_error(res, ans)  # 参考图换画法时图层是新写的：用户点的那一种再套一遍
         if purpose.source == "user" and looked["matched"]:
             # 给了参考图之后又点了看图目的（前端加图时会去掉旧的目的）：目的更晚，按它排；第一张因此换了就不再说「按参考图画」
             first = res.items[0]
