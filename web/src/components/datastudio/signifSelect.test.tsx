@@ -95,4 +95,17 @@ describe('显著性标注的填写', () => {
     expect(all('[data-signif-editor]')).toHaveLength(0)
     expect(last()!.pairs).toEqual([OLD, { a: AT[0], b: AT[1], p: '0.02' }])
   })
+
+  it.each([
+    ['换了一张表', () => useDataFigureStore.setState({ selected: { path: 'b.csv', sheet: null }, answers: {} })],
+    ['清空了项目', () => useDataFigureStore.getState().clear()],
+  ])('开着浮层%s：旧的 P 值不补送到新草稿', async (_name, leave) => {
+    useDataFigureStore.setState({ selected: { path: 'a.csv', sheet: null } })
+    await click(q('[data-signif-trigger]'))
+    await type(0, '0.004')
+    await act(async () => leave())
+    await act(async () => root.render(<TooltipProvider>{null}</TooltipProvider>))
+    // 新草稿自己的空浮层收起时送个 null 无妨；带 P 值的一条都不许有
+    expect(sent.mock.calls.filter(([v]) => v)).toEqual([])
+  })
 })

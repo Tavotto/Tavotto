@@ -9,7 +9,11 @@ import { Segmented } from '@/components/ui/Segmented'
 import { Select, SELECT_CHEVRON, SELECT_TRIGGER } from '@/components/ui/Select'
 import { endKey, endLabel, nextPair, pairKey, shownPairs, signifOf, validP, type SignifEnd, type SignifStyle } from '@/lib/signif'
 import { cn } from '@/lib/utils'
-import { useDataFigureStore } from '@/store/dataFigureStore'
+import { tableKey } from '@/lib/dataFigure'
+import { dataFigureEpoch, useDataFigureStore } from '@/store/dataFigureStore'
+
+/** 浮层里填的几条属于哪份草稿：项目代际 + 表（合画时是那几份表） */
+const draftKey = (s: ReturnType<typeof useDataFigureStore.getState>): string => JSON.stringify([dataFigureEpoch(), ...(s.group ?? (s.selected ? [s.selected] : [])).map(tableKey)])
 
 /**
  * 右栏「显著性」那一行的控件（ADR 0178 修订 2026-12-25）：默认不标注；点开后逐条填「哪两组、P 值多少」，图上画成括号加星号或 P 值。
@@ -18,6 +22,7 @@ import { useDataFigureStore } from '@/store/dataFigureStore'
 export function SignifSelect({ at, busy }: { at: SignifEnd[]; busy: boolean }) {
   const { t } = useTranslation('ai')
   const answers = useDataFigureStore((s) => s.answers)
+  const draft = useDataFigureStore(draftKey)
   const count = shownPairs(signifOf(answers), at).length
   const text = count > 0 ? t('dataFigureV2.signif.count', { count }) : t('dataFigureV2.signif.none')
   return (
@@ -33,7 +38,7 @@ export function SignifSelect({ at, busy }: { at: SignifEnd[]; busy: boolean }) {
         </button>
       }
     >
-      <SignifEditor at={at} busy={busy} />
+      <SignifEditor key={draft} draft={draft} at={at} busy={busy} />
     </Popover>
   )
 }
@@ -45,7 +50,7 @@ interface Draft {
   p: string
 }
 
-function SignifEditor({ at, busy }: { at: SignifEnd[]; busy: boolean }) {
+function SignifEditor({ draft, at, busy }: { draft: string; at: SignifEnd[]; busy: boolean }) {
   const { t } = useTranslation('ai')
   const [seq, setSeq] = useState(1000)
   const [as, setAs] = useState<SignifStyle>(() => signifOf(useDataFigureStore.getState().answers).as)
@@ -57,6 +62,8 @@ function SignifEditor({ at, busy }: { at: SignifEnd[]; busy: boolean }) {
 
   /** 填完整的几条带去重出；这张图上没有的那几条（换过列）原样留着 */
   const send = (next: Draft[], style: SignifStyle) => {
+    // 换了表 / 项目之后（收起时的补送正是这时候到）不发：列名撞上的话，旧表的 P 值会画到新图上
+    if (draftKey(useDataFigureStore.getState()) !== draft) return
     const current = signifOf(useDataFigureStore.getState().answers)
     const here = new Set(shownPairs(current, at))
     const seen = new Set<string>()
