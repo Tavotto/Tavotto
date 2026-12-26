@@ -340,3 +340,72 @@ def test_same_artwork_reduced_to_one_column_needs_a_new_type_layout():
     assert len(single) == 1 and "只有" in single[0] and "处" not in single[0]
     rules = svgdraw.writing_rules(narrow)
     assert "最终栏宽" in rules and "85 mm" in rules and "单位" in rules and "限定" in rules
+
+
+def test_a_text_background_is_the_ground_the_label_is_read_against():
+    (label,) = objects(text(color="#ffffff"))
+    assert "白纸" in "".join(svgdraw.findings([label], PAGE))
+    label["bg"] = "#112233"
+    assert svgdraw.findings([label], PAGE) == []
+    label["color"] = "#152638"
+    assert "和底色对比度过低" in "".join(svgdraw.findings([label], PAGE))
+
+
+def test_a_translucent_text_background_is_mixed_with_what_is_under_it():
+    (label,) = objects(text(color="#ffffff"))
+    # 8 位色的后两位是底色的不透明度：盖得淡时仍是白纸底，盖得浓时不是。
+    label["bg"] = "#11223320"
+    assert "对比度过低" in "".join(svgdraw.findings([label], PAGE))
+    label["bg"] = "#112233e0"
+    assert svgdraw.findings([label], PAGE) == []
+    # 整个对象半透明：字和底色一起与下面叠算。
+    label.update(bg="#112233", opacity=0.15)
+    assert "对比度过低" in "".join(svgdraw.findings([label], PAGE))
+    label["opacity"] = 0.9
+    assert svgdraw.findings([label], PAGE) == []
+
+
+def test_an_opaque_text_background_hides_lines_below_it_but_not_lines_above():
+    line, label = objects(LINE, text())
+    assert "穿过" in "".join(svgdraw.findings([line, label], PAGE))
+    label["bg"] = "#ffffff"
+    assert svgdraw.findings([line, label], PAGE) == []
+    assert "穿过" in "".join(svgdraw.findings([label, line], PAGE))
+    label["opacity"] = 0.5
+    assert "穿过" in "".join(svgdraw.findings([line, label], PAGE))
+
+
+def _wrapped():
+    long, other = objects(
+        text("a long wrapped label of many words", x=10, y=20, align="start"),
+        text("other", x=12, y=23.75, align="start"),
+    )
+    long.update(w=20, h=30)
+    return long, other
+
+
+def test_the_lines_of_a_wrapped_label_are_still_checked_for_overlap():
+    long, other = _wrapped()
+    for y in (other["y"] - 3.75, other["y"]):
+        other["y"] = y
+        assert "重叠" in "".join(svgdraw.findings([long, other], PAGE))
+
+
+def test_the_empty_part_of_a_tall_text_box_is_not_ink():
+    long, other = _wrapped()
+    other["y"] = long["y"] + 22
+    assert svgdraw.findings([long, other], PAGE) == []
+
+
+def test_vertical_text_is_measured_by_its_own_box():
+    tall, other = objects(text("纵向文字标题", x=20, align="start"), text("x", x=20, y=38))
+    tall.update(writingMode="vertical", w=4, h=30, y=20)
+    other["x"] = tall["x"]
+    assert "重叠" in "".join(svgdraw.findings([tall, other], PAGE))
+    other["x"] = tall["x"] + 8
+    assert svgdraw.findings([tall, other], PAGE) == []
+
+
+@pytest.mark.parametrize("fg", ["#1a2633", "#f4f4f4"])
+def test_a_gradient_with_one_readable_end_is_not_reported(fg):
+    assert "对比度" not in issues(_gradient("linearGradient", ["#fff", "#14202c"]), text(color=fg))

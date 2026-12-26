@@ -335,7 +335,9 @@ def _shown_name(raw: str) -> str:
 
 
 def _chains(objs: list[dict], names: dict[str, str]) -> None:
-    """组 id 链 → 组名链（同名的编号区分）；没有名字的那层不单独成组。"""
+    """组 id 链 → 组名链（同名的编号区分）。
+
+    作者没起名、但明确把几个部件放在一起的组（`names` 里是空名）留一个占位层；其余没有名字的层不单独成组。"""
     given: dict[str, str] = {}
     used: set[str] = set()
     next_suffix: dict[str, int] = {}
@@ -344,6 +346,8 @@ def _chains(objs: list[dict], names: dict[str, str]) -> None:
         o.pop("groupId", None)
         chain = []
         for gid in path:
+            if gid not in given and names.get(gid) == "":
+                given[gid] = f"{agentobjects.UNNAMED_GROUP}{gid}"
             if gid not in given:
                 base = _shown_name(names.get(gid, ""))
                 name, n = base, next_suffix.get(base, 2)

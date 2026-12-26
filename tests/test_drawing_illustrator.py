@@ -271,9 +271,47 @@ def test_an_unnamed_link_group_remains_a_single_selection_with_its_note(export):
         "<text x='42' y='17' font-size='3'>diffusion</text></g>"
     )
     root = export(body)
-    transport = one(root, "Group_1")
-    assert transport.find(".//s:path", NS) is not None
-    assert transport.find(".//s:text", NS) is not None
+    (transport,) = [
+        g
+        for g in root.iter(f"{{{SVG}}}g")
+        if g.find(".//s:path", NS) is not None and g.find(".//s:text", NS) is not None
+    ][-1:]
+    assert transport.get("id") is None
+    path, note = land(body)
+    assert path["groupId"] == note["groupId"]
+    # 没起名的组不代起英文名，图层树照旧写「组 · N 个对象」。
+    assert "groupNames" not in path and "groupNames" not in note
+
+
+def test_unnamed_groups_added_in_separate_revisions_stay_apart_and_unnamed():
+    pair = "<g><circle cx='{x}' cy='100' r='3'/><circle cx='{y}' cy='100' r='3'/></g>"
+    canvas = land(pair.format(x=20, y=30), "<g id='Group 1'><rect width='4' height='4'/></g>")
+    marker = "<g data-g='1'>"
+    edits = [
+        {"old": marker, "new": pair.format(x=50, y=60) + marker},
+        {"old": "</svg>", "new": pair.format(x=80, y=90) + "</svg>"},
+    ]
+    made = vectorplan.plan(
+        {"page": PAGE, "objects": canvas}, [{"op": "edit_drawing", "passes": [edits]}]
+    )
+    assert made["ok"], made["errors"]
+    unnamed = [o for o in made["objects"] if o.get("shape") == "ellipse"]
+    assert len(unnamed) == 4  # 方案只回动过的对象
+    fresh = {o["groupId"] for o in unnamed}
+    assert len(fresh) == 2 and not fresh & {o["groupId"] for o in canvas}
+    assert all("groupNames" not in o for o in unnamed)
+
+
+def test_the_revision_draft_shows_a_text_background_without_turning_it_into_an_object():
+    (label,) = land("<text x='30' y='30' font-size='4' fill='#ffffff'>ATP</text>")
+    label["bg"] = "#112233"
+    draft = svgrevise.write([label], PAGE)
+    assert "#112233" in draft
+    same = svgrevise.read(draft, draft, [label], PAGE)
+    assert same["rows"] == [label] and not same["added"] and not same["removed"]
+    got = svgrevise.read(draft, draft.replace("ATP", "ADP"), [label], PAGE)
+    assert [o["text"] for o in got["rows"]] == ["ADP"]
+    assert got["rows"][0]["bg"] == "#112233"
 
 
 def test_author_grouping_is_independent_of_the_relation_review_markup():
@@ -284,7 +322,7 @@ def test_author_grouping_is_independent_of_the_relation_review_markup():
     marked = land(body)
     assert marked == land(body.replace(" data-link='1'", ""))
     assert len(marked) == 2
-    assert groups(marked[0]) == groups(marked[1]) and groups(marked[0])
+    assert marked[0]["groupId"] == marked[1]["groupId"]
 
 
 def test_a_near_black_fill_can_be_inserted_recoloured_and_moved_during_a_revision():

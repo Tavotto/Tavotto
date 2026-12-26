@@ -24,6 +24,8 @@ SMALL_PT = 5.5
 INSET_MM = 0.3
 #: 淡线当底纹
 FAINT = 0.35
+#: 一段折行文字最多估这么多行
+MAX_WRAPPED = 100
 
 Point = tuple[float, float]
 Box = tuple[float, float, float, float]
@@ -136,12 +138,25 @@ def _ink(o: dict) -> list[_Ink]:
     baseline = o["y"] + svgimport.BASELINE_EM * size
     pivot, deg = _middle(o), vectorgeom.rotation_of(o)
     align = {"left": 0.0, "center": 0.5, "right": 1.0}.get(o.get("align"), 0)
+    left, right = o["x"] + INSET_MM, o["x"] + o["w"] - INSET_MM
+    rows = list(_rows(o))
+    spans = [sum(r[0] for r in row) for row in rows]
+    if o.get("writingMode") == "vertical":
+        # 竖排的框宽随列数撑开，`h` 是行长。字沿框的高度排，量不到每个字就取整列。
+        tall = min(o["h"], max(spans))
+        top = o["y"] + align * (o["h"] - tall)
+        return [_Ink((left, top, right, top + tall), pivot, deg)] if tall > 0 else []
     out = []
-    for row in _rows(o):
-        span = sum(r[0] for r in row)
-        # 已有文字框可能比字本身宽得多。超出文字框时可能自动折行，不能拿推算的行去报错。
-        if span > o["w"] + 0.01:
-            return []
+    for row, span in zip(rows, spans):
+        # 两套排字的宽度略有出入，超出不到这点余量仍算一行。
+        if span > o["w"] + 2 * INSET_MM:
+            # 会折行：行数按行宽估（按词折行只会更多），每行取整个框宽，不往下铺满空框。
+            count = math.ceil(span / max(o["w"] - 2 * INSET_MM, size))
+            for _ in range(min(count, MAX_WRAPPED)):
+                top = baseline - 0.72 * size
+                out.append(_Ink((left, top, right, top + 0.74 * size), pivot, deg))
+                baseline += size * svgimport.LINE_EM
+            continue
         x = o["x"] + INSET_MM + align * (o["w"] - span - 2 * INSET_MM)
         for w, em, rise in row:
             if w > 0:
@@ -319,40 +334,85 @@ class _Layer:
         return any(ink.sees(a, b, box) for a, b in self.segments)
 
 
-def _faint(o: dict, background: str) -> bool:
-    color = o.get("color")
-    return (
-        _alpha(o, "fillOpacity") == 1
-        and palettecolor.hex_to_rgb01(color) is not None
-        and palettecolor.hex_to_rgb01(background) is not None
-        and palettecolor.contrast_ratio(color, background) < LOW_CONTRAST
+def _rgba(value: object) -> tuple[tuple[float, ...], float] | None:
+    """`#RRGGBB` 或带不透明度的 `#RRGGBBAA`；认不出是 None。"""
+    text = str(value or "")
+    alpha = 1.0
+    if len(text) == 9 and text.startswith("#"):
+        try:
+            text, alpha = text[:7], int(text[7:], 16) / 255
+        except ValueError:
+            return None
+    rgb = palettecolor.hex_to_rgb01(text)
+    return None if rgb is None else (rgb, alpha)
+
+
+def _mix(top: tuple, alpha: float, under: str) -> str:
+    base = palettecolor.hex_to_rgb01(under) or top
+    return "#" + "".join(
+        f"{round((a * alpha + b * (1 - alpha)) * 255):02x}" for a, b in zip(top, base)
     )
+
+
+def _faint(o: dict, grounds: tuple[str, ...], bg: tuple | None) -> bool:
+    """字在每一种可能的底上都看不清才算。`grounds` 是文字框下面的颜色，空 = 不知道。
+
+    有自己的底色（`bg`）时它就是字的底：不透明的话下面是什么都不要紧，半透明的与下面叠算。"""
+    color = _rgba(o.get("color"))
+    if color is None:
+        return False
+    alpha = _alpha(o, "fillOpacity")
+    if bg is None:
+        if alpha != 1:
+            return False
+    elif bg[1] * alpha >= 1:
+        grounds = ("#000000",)  # 盖严了，下面的颜色不进结果
+    if not grounds:
+        return False
+    # 半透明的字叠在渐变上，两端的颜色界不住中间，不猜。
+    if alpha != 1 and len(grounds) > 1:
+        return False
+    for under in grounds:
+        ground = under if bg is None else _mix(bg[0], bg[1] * alpha, under)
+        ink = _mix(color[0], alpha, under)
+        if palettecolor.contrast_ratio(ink, ground) >= LOW_CONTRAST:
+            return False
+    return True
 
 
 def _warnings(ink: _Ink, index: int, o: dict, layers: list[_Layer], paper: bool) -> set[str]:
     """从最上层往下找。盖住字的色块、衬在字下的色块和穿字的线是三件事。"""
     out = set()
     unknown = False
+    bg = _rgba(o.get("bg"))
+    solid = bg is not None and bg[1] * _alpha(o, "fillOpacity") >= 1
+    grounds: tuple[str, ...] = ()
+    kind = "contrast"
     for layer in reversed(layers):
+        if solid and layer.index < index:
+            break  # 不透明的文字底色把下面的线和色块都挡住了
         if not _near(ink.bounds, layer.bounds):
             continue
-        bg = layer.obj
+        fill = layer.obj
         if layer.strikes(ink):
             out.add("line")
             unknown = True
-        if not bg.get("fill"):
+        if not fill.get("fill"):
             continue
         if not layer.covers(ink):
             unknown = True
             continue
         if layer.index > index:
             return {"hidden"}
-        if not unknown and (colors := layer.contrast_bounds) and all(_faint(o, c) for c in colors):
-            out.add("contrast")
+        if not unknown:
+            grounds = layer.contrast_bounds
         break
     else:
-        if paper and not unknown and _faint(o, "#ffffff"):
-            out.add("paper")
+        if paper and not unknown:
+            grounds = ("#ffffff",)
+            kind = "contrast" if bg else "paper"
+    if _faint(o, grounds, bg):
+        out.add(kind)
     return out
 
 

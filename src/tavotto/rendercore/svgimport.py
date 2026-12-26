@@ -2003,7 +2003,7 @@ def _walk_inner(el, tag: str, st: dict, m: Matrix, path: list[str], ctx: _Ctx, o
             and (not path or len(ctx.parents.get(el, ())) > 1)
             and all(_local(c.tag) != "g" for c in drawable)
         ):
-            ctx.group_names[inner[-1]] = f"Group_{ctx.gseq}"
+            ctx.group_names[inner[-1]] = ""  # 空名：这一组要留着，但不代它起名
         for c in kids:
             _walk(c, st, m, inner, ctx, op)
         return
