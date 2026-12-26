@@ -389,7 +389,7 @@ export const useProjectPreparationStore = create<PreparationState>((set, get) =>
       // First reading an old session is a baseline. A later real execution in an already-observed
       // session is accepted regardless of succeeded/failed/no-figure, with replay dedup downstream.
       if (!observedFigureExecutions.has(token)) observedFigureExecutions.set(token, before?.session_id === report.session_id)
-      if (observedFigureExecutions.get(token) && owner.still()) observeFigureExecution(execution, owner.pj)
+      if (observedFigureExecutions.get(token) && owner.still()) observeFigureExecution(execution, owner.pj, 'user')
     }
     // `rejection` 不在这里清：被拒之后重读到的新修订正是要配着那一句看的；下一次动作 / 重新打开才收起它
     patch(key, () => ({
@@ -766,7 +766,7 @@ export const useProjectPreparationStore = create<PreparationState>((set, get) =>
         accept(key, res.report)
       } catch (err) {
         if (!live(key, g)) return
-        if (kind === 'run' && err instanceof ApiError) observeFigureExecution(err.body.figure_snapshot_invalidation, pj)
+        if (kind === 'run' && err instanceof ApiError) observeFigureExecution(err.body.figure_snapshot_invalidation, pj, 'user')
         // 点「重新运行」撞上过期报告：替用户重新检查一次再认领（见 `replayAfterStale`），不闪 rejected
         if (kind === 'run' && err instanceof ApiError && replaying.get(key) !== stampOf(key) && STALE_REPORT_CODES.has(apiCode(err).code)) {
           await replayAfterStale(key, g)

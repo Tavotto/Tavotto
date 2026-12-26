@@ -14,7 +14,7 @@ import {
 } from '@/lib/api'
 import { currentProjectId } from '@/lib/session'
 import { captureProjectEpoch } from '@/lib/projectEpoch'
-import { observeFigureExecution } from '@/lib/figureExecutionEvents'
+import { observeFigureExecution, type FigureExecutionOrigin } from '@/lib/figureExecutionEvents'
 import { useAssetStore } from '@/store/assetStore'
 import '@/store/figureSnapshotInvalidation'
 import { msg, t as translate } from '@/i18n'
@@ -239,7 +239,8 @@ interface ScriptRunStore {
   /** 项目代际：clear() 递增，在途响应据此作废 */
   epoch: number
   byScript: Record<string, ScriptRunState>
-  run: (script: string, runConfig?: string | null) => Promise<void>
+  /** `origin: 'passive'` = 程序自己发起的运行（导出前自动跑），不算「用户主动重跑」 */
+  run: (script: string, runConfig?: string | null, origin?: FigureExecutionOrigin) => Promise<void>
   cancel: (script: string) => void
   /** SSE probe.started：starting_runtime → running（其余状态不动） */
   markRunning: (script: string) => void
@@ -278,7 +279,7 @@ export const useScriptRunStore = create<ScriptRunStore>((set, get) => ({
   epoch: 0,
   byScript: {},
 
-  run: async (script, runConfig) => {
+  run: async (script, runConfig, origin = 'user') => {
     const prev = get().byScript[script]
     if (prev && isBusyPhase(prev.phase)) return // 同脚本防并发
     const epoch = get().epoch
@@ -311,7 +312,7 @@ export const useScriptRunStore = create<ScriptRunStore>((set, get) => ({
         ? probeWithDraft(probeScript, script)
         : probeScript(script, undefined, { run_config: runConfig }))
       if (stale()) return
-      observeFigureExecution(res.figure_snapshot_invalidation, projectAtStart)
+      observeFigureExecution(res.figure_snapshot_invalidation, projectAtStart, origin)
       if (res.error?.code === INPUT_REMAP_CHANGED_CODE) {
         // 试运行途中改了指认，后端按代次丢弃了这次结果（ADR 0106 §五）：按新表重跑一次，不报失败
         set((s) => {
@@ -319,7 +320,7 @@ export const useScriptRunStore = create<ScriptRunStore>((set, get) => ({
           delete byScript[script]
           return { byScript }
         })
-        void get().run(script, runConfig)
+        void get().run(script, runConfig, origin)
         return
       }
       if (res.error?.missing_input) {
@@ -384,7 +385,7 @@ export const useScriptRunStore = create<ScriptRunStore>((set, get) => ({
       }
     } catch (e) {
       if (stale()) return
-      if (e instanceof ApiError) observeFigureExecution(e.body.figure_snapshot_invalidation, projectAtStart)
+      if (e instanceof ApiError) observeFigureExecution(e.body.figure_snapshot_invalidation, projectAtStart, origin)
       const error = probeErrorOf(e)
       settle({ phase: phaseOf(error), error, diagnostic: probeDiagnosticOf(e), descriptors: [] })
       handOffProbeGate(error, projectAtStart)

@@ -1,7 +1,7 @@
 import type { FigureSnapshotInvalidation } from '@/lib/api'
 import { capturedFigureSources, executedFigureSources, figureExecutionOwnerKey } from '@/lib/capturedFigureSources'
 import { currentProjectId, onCurrentProjectChange } from '@/lib/session'
-import { registerFigureExecutionConsumer } from '@/lib/figureExecutionEvents'
+import { recordUserRerun, registerFigureExecutionConsumer, type FigureExecutionOrigin } from '@/lib/figureExecutionEvents'
 import { getRestoreGate, invalidateFigureSnapshots, useDocumentStore } from '@/store/documentStore'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import type { CanvasObject } from '@/types/document'
@@ -18,6 +18,8 @@ interface AcceptedExecution {
   owner: boolean
   sources: Set<string>
   receipts: Set<string>
+  /** 这次执行已经给哪些源记过「主动重跑」 */
+  rerun: Set<string>
   consumed?: { documentId: string; loadSeq: number }
 }
 const acceptedExecutions = new Map<string, AcceptedExecution>()
@@ -93,11 +95,15 @@ function recordFacts(facts: SourceFact[], pj: string | null, execution: Accepted
 }
 
 /** A backend execution fact is authoritative even when the operation produced no usable figure. */
-export function invalidateFigureExecution(execution: FigureSnapshotInvalidation, pj: string | null): void {
+export function invalidateFigureExecution(
+  execution: FigureSnapshotInvalidation,
+  pj: string | null,
+  origin: FigureExecutionOrigin = 'passive',
+): void {
   if (currentProjectId() !== pj) return
   const key = JSON.stringify([pj, execution.execution_id])
   let accepted = acceptedExecutions.get(key)
-  if (!accepted) acceptedExecutions.set(key, (accepted = { owner: false, sources: new Set(), receipts: new Set() }))
+  if (!accepted) acceptedExecutions.set(key, (accepted = { owner: false, sources: new Set(), receipts: new Set(), rerun: new Set() }))
   const known = (useRuntimeAssetStore.getState().assets ?? []).flatMap((a) => a.descriptor ? [a.descriptor] : [])
   const sources = execution.scope === 'owner' && !accepted.owner
     ? executedFigureSources(execution, [], known) : execution.source_ids
@@ -116,7 +122,34 @@ export function invalidateFigureExecution(execution: FigureSnapshotInvalidation,
     accepted.receipts.add(receiptId)
     facts.push({ receiptId })
   }
+  // 放在 recordFacts 之前：它会摘掉面板上的存档，回执就对不回源了
+  if (origin === 'user') recordUserReruns(execution, pj, accepted, known)
   recordFacts(facts, pj, accepted)
+}
+
+/**
+ * 同一次执行常常先经 SSE（被动）到、再经响应（主动）到，上面的去重会让后到的那次没有新事实——
+ * 所以这里按本次执行的全部源重算，只用 `rerun` 保证每个源记一次。
+ */
+function recordUserReruns(
+  execution: FigureSnapshotInvalidation,
+  pj: string | null,
+  accepted: AcceptedExecution,
+  known: Parameters<typeof executedFigureSources>[2],
+): void {
+  const objects = useDocumentStore.getState().buildProject().canvases.flatMap((c) => c.objects)
+  const ids = [...accepted.sources, ...execution.source_ids]
+  const sources = new Set(execution.scope === 'owner'
+    ? executedFigureSources({ ...execution, source_ids: ids }, objects, known)
+    : capturedFigureSources([], objects, ids))
+  const receipts = new Set(execution.receipt_ids ?? [])
+  for (const o of objects) {
+    if (o.type === 'panel' && o.figureSnapshot && receipts.has(o.figureSnapshot.receiptId)) sources.add(o.fileId)
+  }
+  for (const source of sources) if (!accepted.rerun.has(source)) {
+    accepted.rerun.add(source)
+    recordUserRerun(pj, source)
+  }
 }
 
 function applyFacts(facts: readonly SourceFact[], pj: string | null): void {

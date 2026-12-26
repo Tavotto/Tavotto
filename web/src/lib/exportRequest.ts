@@ -1,4 +1,6 @@
 import { chartSourceFields } from './chartSource'
+import { userRerunCount } from './figureExecutionEvents'
+import { currentProjectId } from './session'
 import { figureOriginFields, figureOriginFor, figureSnapshotFor } from './figureSnapshot'
 import { artifactRequestFields, artifactValidationIssue, isAdoptedPanel, originalArtifactOverrides } from './artifactValidation'
 /**
@@ -456,7 +458,7 @@ export function buildExportRequest(input: ExportRequestInput): BuiltRequest {
   if (input.strictInspection) {
     request.inspection = { mode: 'strict', profile_id: input.profileId ?? null }
   }
-  const revision = snapshotRevision(request)
+  const revision = snapshotRevision(request, rerunMarks(input, request))
   request.document_revision = revision
   const names = formats.map((f) => `${filename}.${f}`)
   if (request.include_edited_script) names.push(`${filename}${input.scriptSuffix ?? '_edited.py'}`)
@@ -493,17 +495,6 @@ function clampPpi(ppi: number): number {
 }
 
 /**
- * 这一份快照的指纹。
- *
- * 量的是**「现在再导一次会不会出来另一个文件」**，不是"文档有没有被动过"：
- * 改个画布名、折叠个侧栏、撤销又重做一次，导出结果一模一样，那就不该在完成
- * 时冒一句"导出期间文档被编辑过"。所以指纹取自**将要送去合成的那份载荷**，
- * 而不是某个自增计数器。
- *
- * 只是个指纹，不是密码学摘要：这里要的是"变了没有"，碰撞的代价是一次漏报
- * 提示，不是数据错误。
- */
-/**
  * 剥离 `figure_snapshot` 执行凭据（不改原请求载荷）。
  * 导出期间后端重拉被 LRU 淘汰的 worker 会广播 `figure.snapshot_invalidated`，前端随之摘掉或
  * 轮换面板上的 `figureSnapshot`；这是缓存凭据刷新而不是用户改了画布，不该在导出完成时误报
@@ -516,7 +507,33 @@ function withoutFigureSnapshot<T extends object>(item: T): T {
   return copy
 }
 
-export function snapshotRevision(request: ExportRequest): string {
+/** 这次导出涉及的源各自的主动重跑次数；没重跑过的不进表 */
+function rerunMarks(input: ExportRequestInput, request: ExportRequest): [string, number][] {
+  const sources = request.scope === 'canvas'
+    ? input.doc.objects.flatMap((o) => (o.type === 'panel' && !o.hidden ? [o.fileId] : []))
+    : (request.merge_pdf?.pages ?? (request.original ? [request.original] : [])).map((p) => p.figure_id)
+  const pj = currentProjectId()
+  return [...new Set(sources)].sort().flatMap((id): [string, number][] => {
+    const count = userRerunCount(pj, id)
+    return count ? [[id, count]] : []
+  })
+}
+
+/**
+ * 这一份快照的指纹。
+ *
+ * 量的是**「现在再导一次会不会出来另一个文件」**，不是"文档有没有被动过"：
+ * 改个画布名、折叠个侧栏、撤销又重做一次，导出结果一模一样，那就不该在完成
+ * 时冒一句"导出期间文档被编辑过"。所以指纹取自**将要送去合成的那份载荷**，
+ * 而不是某个自增计数器。
+ *
+ * `userReruns` 是这次导出涉及的源里、被用户主动重跑过的那些（`rerunMarks`）：数据可能变了，而载荷看不出来。
+ * 空表时指纹与不带它逐字节相同。
+ *
+ * 只是个指纹，不是密码学摘要：这里要的是"变了没有"，碰撞的代价是一次漏报
+ * 提示，不是数据错误。
+ */
+export function snapshotRevision(request: ExportRequest, userReruns: readonly [string, number][] = []): string {
   const canvas = request.canvas
     ? { ...request.canvas, objects: request.canvas.objects.map((o) => (o.type === 'panel' ? withoutFigureSnapshot(o) : o)) }
     : null
@@ -533,6 +550,7 @@ export function snapshotRevision(request: ExportRequest): string {
     ...(request.pdf_panel_layers ? { pdf_panel_layers: true } : {}),
     ...(request.pdf_annotation_layer ? { pdf_annotation_layer: true } : {}),
     ...(request.pdf_text_attachment ? { pdf_text_attachment: true } : {}),
+    ...(userReruns.length ? { userReruns } : {}),
   })
   // FNV-1a 32 位，两轮不同种子拼成 64 位：短、稳定、跨平台逐字节一致
   return `${fnv1a(material, 0x811c9dc5)}${fnv1a(material, 0x01000193)}`
