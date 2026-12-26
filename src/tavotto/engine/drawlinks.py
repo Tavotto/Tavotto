@@ -61,9 +61,7 @@ def _relation(pair: str) -> tuple[str, str, str] | None:
         return None
     left, _, right = pair.partition(op)
     left, right = left.strip(), right.strip()
-    # `— → A` 的第一个长横是图外；`A — B → C` 列了两条，不猜。
-    if any("—" in name and name not in OUTSIDE for name in (left, right)):
-        return None
+    # 认到明确记号以后，名字里的长横只是名字（电子—空穴对、Michaelis—Menten）。
     if left in OUTSIDE and right in OUTSIDE:
         return None
     return left, right, _SYMBOL.get(op, "→")
@@ -138,6 +136,14 @@ class _Drawing:
             self._objects[el] = self.land(ET.tostring(inner, encoding="unicode"))
         return self._objects[el]
 
+    def key(self, name: str) -> str | None:
+        """图上的哪个名字。先逐字对；对不上、且忽略大小写后只有一个时才认它（Co 与 CO 同在时仍分得开）。"""
+        key = _same(name)
+        if key in self.named:
+            return key
+        near = [k for k in self.named if k.casefold() == key.casefold()]
+        return near[0] if len(near) == 1 else None
+
     def bounds(self, key: str) -> dict | None:
         if key not in self._boxes:
             self._boxes[key] = _boxes([o for el in self.named[key] for o in self.objects(el)])
@@ -206,13 +212,13 @@ def _judge(link: dict, d: _Drawing) -> _Issue | None:
     if not els or not any(_tag(c) not in ("g", "title", "desc") for el in els for c in el.iter()):
         noun = "箭头" if symbol == "→" else "连线"
         return _Issue("missing", f"图上没有对应的{noun}（没有哪条线写了 data-link='{link['n']}'）")
-    ends, known = {}, True
+    ends, known, found = {}, True, {}
     for k in ("from", "to"):
         if link[k] in OUTSIDE:
             continue
-        key = _same(link[k])
-        if key not in d.named:
+        if (key := d.key(link[k])) is None:
             return _Issue("missing", f"图上没有叫「{link[k]}」的东西（要和 g 的 id 一致）")
+        found[k] = key
         if (boxes := d.bounds(key)) is None:
             known = False
         else:
@@ -220,7 +226,7 @@ def _judge(link: dict, d: _Drawing) -> _Issue | None:
     marks = drawterminals.measure([o for el in els for o in d.objects(el)])
     if issue := _mismatch(symbol, marks):
         return issue
-    if _same(link["from"]) == _same(link["to"]) or not ends:
+    if found.get("from") == found.get("to") or not ends:
         return None
 
     def turned(tail, tip) -> bool:
@@ -294,6 +300,13 @@ def check(text: str, names: dict[str, str], land, *, shown: bool = False) -> lis
     return out
 
 
+def still_drawn(text: str, numbers: set[int]) -> bool:
+    """图上还有没有线带着这些编号。清单里删掉一条，对应的标记也得一起拿掉，否则错线留着、却没人再核它。"""
+    return any(
+        numbers & set(_numbers(e.get("data-link") or "")) for e in ET.fromstring(text).iter()
+    )
+
+
 def said(link: dict) -> str:
     ends = [link[k] if link[k] not in OUTSIDE else "图外" for k in ("from", "to")]
     return f"{link['n']}. {ends[0]} {link.get('symbol', '→')} {ends[1]}" + (
@@ -305,23 +318,31 @@ def problems(links: list[dict]) -> list[str]:
     return [f"关系 {said(k)}——{k['problem']}" for k in links if k["problem"]]
 
 
-def reviewed(links: list[dict], answers: object) -> bool:
-    """有改动才要求模型把清单逐条答全。不认识的编号或重复回答都不能代替漏答的一条。"""
-    remaining = {k["n"] for k in links}
-    if not remaining:
-        return True
+def verdicts(links: list[dict], answers: object) -> dict[int, bool] | None:
+    """审图模型对原清单各编号的判定；没有逐条答全时是 None。
+
+    只看原清单里核对的编号：补充的新编号、超出核对范围的编号忽略不计。编号写成数字字符串照认。
+    判为正确可以不写 `why`；判为不对必须写，否则算漏答。
+    """
+    listed = {k["n"] for k in links}
+    if not listed:
+        return {}
     if not isinstance(answers, list):
-        return False
+        return None
+    out: dict[int, bool] = {}
     for item in answers:
         if not isinstance(item, dict):
-            return False
-        n, why = item.get("n"), item.get("why")
-        if type(n) is not int or n not in remaining or not isinstance(item.get("ok"), bool):
-            return False
-        if not isinstance(why, str) or not why.strip():
-            return False
-        remaining.remove(n)
-    return not remaining
+            return None
+        n, ok, why = item.get("n"), item.get("ok"), item.get("why")
+        if isinstance(n, str) and _NUMBER.fullmatch(n.strip()) and len(n.strip()) <= 9:
+            n = int(n)
+        if type(n) is not int or n not in listed:
+            continue
+        said_why = isinstance(why, str) and bool(why.strip())
+        if n in out or not isinstance(ok, bool) or not (ok or said_why):
+            return None
+        out[n] = ok
+    return out if out.keys() == listed else None
 
 
 def _claim(link: dict) -> tuple[str, str, str, str]:
@@ -333,24 +354,29 @@ def _claim(link: dict) -> tuple[str, str, str, str]:
     )
 
 
-def worse(was: list[dict], now: list[dict], approved: frozenset[int] = frozenset()) -> bool:
-    """只用于自动看图修正，不限制作者手动续改。
+def _broken(link: dict) -> bool:
+    """图上确定的毛病。`far` 只是几何距离的轻微疑点，不为它推翻整稿。"""
+    return link.get("issue") not in (None, "far")
 
-    各编号不能消失或新增确定的图形矛盾。模型刚判定正确的关系还要保留两端、语义和说明。
-    需要根据原文修改科学表述时，在该条答复中指出为何不对，再同步改图和清单。
+
+def worse(was: list[dict], now: list[dict], votes: dict[int, bool] | None = None) -> bool:
+    """只用于自动看图修正，不限制作者手动续改。两边都要带 `issue` 码（`check(..., shown=True)`）。
+
+    原有关系默认不许丢，也不许新增缺失、缺头、反向、端点不符；距离疑点不算。
+    模型刚判定正确的关系还要保留两端、语义和说明。只有它对某个编号明确回了 `ok=false` 并写了理由，
+    这一轮才可以删掉或改写那一条（两条合并成一条时，被合并的编号都要如此）。
     """
     if not was:
         return False
+    votes = votes or {}
     old = {k["n"]: k for k in was}
     new = {k["n"]: k for k in now}
-    if not old.keys() <= new.keys():
+    if any(votes.get(n) is not False for n in old.keys() - new.keys()):
         return True
     for n, link in new.items():
-        original = old.get(n, {})
-        if (link.get("problem") or link.get("issue")) and not (
-            original.get("problem") or original.get("issue")
-        ):
+        original = old.get(n)
+        if _broken(link) and not (original and _broken(original)):
             return True
-        if n in approved and original and _claim(original) != _claim(link):
+        if votes.get(n) is True and original and _claim(original) != _claim(link):
             return True
     return False

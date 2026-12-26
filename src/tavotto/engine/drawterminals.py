@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
-from . import drawclean
+from . import drawclean, vectorgeom
 
 # 比这短的单笔可能是模型自己画的 V 形尖端或端横线。
 HEAD_MM = 8.0
@@ -47,6 +47,61 @@ def _stop(shaft: Line, bar: Line) -> Line | None:
     return None
 
 
+def _barb(nodes: list[dict]) -> tuple[bool | None, Point]:
+    """折线末端那一小笔是不是半个箭头头（⇌ 常这样画）→ `(True 是 / None 拿不准 / False 不是, 尖)`。
+
+    是：末段直、不超过 `HEAD_MM`、从折点往回斜 10°–60°，前面的线至少有它两倍长。直角拐弯是走线，不算。"""
+    end, tip = nodes[-1]["p"], nodes[-2]["p"]
+    back = math.dist(tip, end)
+    if len(nodes) < 3 or not 0.5 <= back <= HEAD_MM:
+        return False, end
+    bent = tuple(nodes[-2].get("in") or tip)
+    before = bent if math.dist(bent, tip) > 1e-3 else nodes[-3]["p"]
+    run = math.dist(before, tip)
+    if run <= 1e-3:
+        return None, tip
+    cos = sum((end[k] - tip[k]) * (before[k] - tip[k]) for k in (0, 1)) / (back * run)
+    fold = math.degrees(math.acos(max(-1.0, min(1.0, cos))))
+    if fold > 75:
+        return False, end
+    straight = all(
+        math.dist(n.get(side) or n["p"], n["p"]) <= 1e-3
+        for n, side in ((nodes[-2], "out"), (nodes[-1], "in"))
+    )
+    shaft = sum(math.dist(a["p"], b["p"]) for a, b in zip(nodes[:-1], nodes[1:-1]))
+    # 别处还有折回的尖角 = 锯齿、波浪线之类，不认成箭头头
+    sharp = any(
+        (b["p"][0] - a["p"][0]) * (c["p"][0] - b["p"][0])
+        + (b["p"][1] - a["p"][1]) * (c["p"][1] - b["p"][1])
+        < -1e-6
+        for a, b, c in zip(nodes[:-3], nodes[1:-2], nodes[2:-1])
+    )
+    sure = straight and not sharp and 10 <= fold <= 60 and shaft >= 2 * back
+    return (True if sure else None), tip
+
+
+def _reversed(nodes: list[dict]) -> list[dict]:
+    return [
+        {"p": n["p"], "in": n.get("out") or n["p"], "out": n.get("in") or n["p"]}
+        for n in reversed(nodes)
+    ]
+
+
+def _half_arrow(obj: dict) -> tuple[bool | None, Line | None]:
+    """一根单笔折线带不带半个箭头头 → `(True, (尾, 尖))`、`(None, None)` 拿不准、`(False, None)`。"""
+    if obj.get("type") != "path":
+        return False, None
+    nodes = vectorgeom.path_to_mm(obj)[0]["nodes"]
+    (at_end, tip), (at_start, other) = _barb(nodes), _barb(_reversed(nodes))
+    if at_end is False and at_start is False:
+        return False, None
+    if at_end and at_start is False:
+        return True, (tuple(nodes[0]["p"]), tuple(tip))
+    if at_start and at_end is False:
+        return True, (tuple(nodes[-1]["p"]), tuple(other))
+    return None, None
+
+
 def _hand_drawn(lines: list[tuple[dict, Line]]) -> Line | None:
     if len(lines) != 2:
         return None
@@ -69,9 +124,14 @@ def measure(objects: list[dict]) -> Terminals:
         if not ends or obj.get("strokeOpacity") == 0 or obj.get("opacity") == 0:
             seen.certain = False
             continue
-        seen.points.extend(ends)
         start, end = (obj.get(f"head{side}") or "none" for side in ("Start", "End"))
-        if start == end == "none":
+        half, arrow = _half_arrow(obj) if start == end == "none" else (False, None)
+        seen.points.extend(arrow or ends)
+        if half:
+            seen.directed.append(arrow)
+        elif half is None:
+            seen.certain = False
+        elif start == end == "none":
             plain.append((obj, ends))
         elif start in _TIPS and end in _TIPS:
             seen.double.append(ends)
