@@ -25,9 +25,9 @@
     },
     "page": "{{index}} of {{count}}",
     "preview": {
-      "title": "See changes before you apply them",
-      "body": "With AI connected, the assistant draws each suggestion on your own figure first. You choose what to apply.",
-      "sample": "Suggest some palettes"
+      "title": "Ask, adjust, and see it on your figure",
+      "body": "Connect your AI, and the assistant’s answers can be clicked and adjusted, with the result shown on your figure right away.",
+      "sample": "Ready to submit?"
     },
     "styleBrush": {
       "title": "Reuse a figure style with one click",
