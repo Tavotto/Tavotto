@@ -186,6 +186,10 @@ def _fits_native(o: dict, tol: float = 0.05) -> str | None:
                     and all(n.get("in") and n.get("out") for n in nodes)
                     and _ellipse_handles(nodes, ps, mids, k, step, w, h, tol)
                 ):
+                    # 原生椭圆从最右端开始，顺时针走。改起点或绕向会让虚线的缺口移位。
+                    # mids 从顶端开始，故第 2 个匹配点（右端）应是路径的第 1 个节点。
+                    if o.get("dashPattern") and not (step == 1 and (k + 1) % 4 == 0):
+                        return None
                     return "ellipse"
     return None
 

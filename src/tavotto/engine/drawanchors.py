@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import math
+from bisect import bisect_left, bisect_right
 
 from ..rendercore.geometry import KAPPA
 from . import pathquality
@@ -63,6 +64,8 @@ def _within(source: list[Curve], candidate: Curve, times: list[float]) -> bool:
     if times[0] != 0 or times[-1] != 1 or any(not math.isfinite(v) for p in candidate for v in p):
         return False
     p, tangent = _value(candidate, 0)
+    if math.dist(p, source[0][0]) > MAX_ERROR_MM:
+        return False
     for i, (a, b, c, d) in enumerate(source):
         span = times[i + 1] - times[i]
         if not span > 0:
@@ -182,6 +185,77 @@ def _fit(curves: list[Curve], u: XY, v: XY) -> Curve | None:
     return None
 
 
+def _oval(curves: list[Curve]) -> list[Curve] | None:
+    """不从轴端起笔的密采样椭圆。以真正的四个轴端分段，另保留原来的起笔点。
+
+    用包围框猜半轴，不因为点列接近椭圆就替换。按极角把原折线切成同样的段，
+    每一小段连同两端都要通过 _within。角点、回退、一圈以上以及不满足容差的走普通路径。
+    """
+    if len(curves) < 4 * pathquality.ANCHOR_BASE or not all(_straight(c) for c in curves):
+        return None
+    pts = [c[0] for c in curves]
+    xs, ys = zip(*pts)
+    rx, ry = (max(xs) - min(xs)) / 2, (max(ys) - min(ys)) / 2
+    if min(rx, ry) <= MAX_ERROR_MM:
+        return None
+    cx, cy = min(xs) + rx, min(ys) + ry
+    unit = [((x - cx) / rx, (y - cy) / ry) for x, y in pts]
+    if any(abs(math.hypot(x, y) - 1) * min(rx, ry) > MAX_ERROR_MM for x, y in unit):
+        return None
+    for i, p in enumerate(pts):
+        u = _unit(_diff(p, pts[i - 1]))
+        v = _unit(_diff(pts[(i + 1) % len(pts)], p))
+        if _dot(u, v) < _TURN:
+            return None
+
+    first = math.atan2(unit[0][1], unit[0][0])
+    direction = 1 if unit[0][0] * unit[1][1] > unit[0][1] * unit[1][0] else -1
+
+    def phase(angle: float) -> float:
+        return ((angle - first) * direction) % math.tau
+
+    # 以起笔点为原点的展开角。禁止重排输入来通过检查。
+    angles = [phase(math.atan2(y, x)) for x, y in unit] + [math.tau]
+    if any(not 0 < b - a < math.pi / 2 for a, b in zip(angles, angles[1:])):
+        return None
+    pts.append(pts[0])
+
+    def cut(a: float) -> XY:
+        # 在线段上插点只用于逐段核对，绝不把这些检查点交给画布。
+        k = bisect_left(angles, a)
+        if angles[k] == a:
+            return pts[k]
+        return _lerp(pts[k - 1], pts[k], (a - angles[k - 1]) / (angles[k] - angles[k - 1]))
+
+    axes = sorted(phase(k * math.pi / 2) for k in range(4))
+    marks = [0.0, *(a for a in axes if _TINY < a < math.tau - _TINY), math.tau]
+
+    def at(a: float) -> tuple[XY, XY]:
+        angle = first + direction * a
+        x, y = math.cos(angle), math.sin(angle)
+        site = pts[0] if a in (0.0, math.tau) else (cx + x * rx, cy + y * ry)
+        return site, (-direction * y * rx, direction * x * ry)
+
+    result = []
+    for lo, hi in zip(marks, marks[1:]):
+        a, u = at(lo)
+        b, v = at(hi)
+        if math.dist(a, b) < pathquality.EPS_MM:
+            return None
+        scale = 4 * math.tan((hi - lo) / 4) / 3
+        arc = (a, _at(a, u, scale), _at(b, v, -scale), b)
+        i, j = bisect_right(angles, lo), bisect_left(angles, hi)
+        samples = [cut(lo), *pts[i:j], cut(hi)]
+        ts = [0.0, *((t - lo) / (hi - lo) for t in angles[i:j]), 1.0]
+        for _ in range(3):
+            ts = _project(samples, arc, ts)
+        edges = [(p, p, q, q) for p, q in zip(samples, samples[1:])]
+        if not _within(edges, arc, ts):
+            return None
+        result.append(arc)
+    return result
+
+
 def _boundaries(curves: list[Curve], closed: bool) -> tuple[list[int], dict[int, XY]]:
     """角点和极值不删。光滑连接的两段共用切线，左右采样不等距时用对侧弦长作权重。"""
     pivots = [0]
@@ -241,7 +315,7 @@ def compact(sub: dict) -> dict | None:
     ]
     if any(math.dist(c[0], c[3]) < pathquality.EPS_MM for c in curves):
         return None
-    pieces = _pieces(curves, closed)
+    pieces = (_oval(curves) if closed else None) or _pieces(curves, closed)
     if len(pieces) >= len(curves) or (closed and len(pieces) < 3):
         return None
     out = [{"p": pieces[0][0], "in": nodes[0]["in"], "out": pieces[0][1]}]
