@@ -2158,3 +2158,25 @@ def test_hiding_one_grouped_line_takes_only_its_own_line_and_symbols(project, hi
             if any(e.tag.endswith("}" + tag) for e in group.iter()):
                 drawn.setdefault(int(found[1]), set()).add(tag)
     assert drawn == {i: {"path", "use"} for i in range(4) if i != hidden}
+
+
+def test_a_grouped_line_carries_its_links_group_wherever_the_line_is_addressed(project):
+    # 画布即时预览按 svg_targets 改节点；导出的 SVG 里每个数据点只有一个符号。
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/gLineSymbol.opju").read_bytes()
+    asset = client.post("/api/assets/import?name=x.opju&page=Graph1", data=raw).get_json()
+    panel = asset["imported_chart"]
+    hot = _render(client, panel["chart"], panel["overrides"], file=asset["id"])
+    for i in range(4):
+        gid = f"axes_0.lines_{i}"
+        wanted = [f"{gid}.links", gid]
+        assert hot["manifest"]["svg_targets"][gid] == {"transform": wanted, "style": wanted}
+    svg = ET.fromstring(hot["svg"])
+    counts = [
+        sum(e.tag.endswith("}use") for e in group.iter())
+        for i in range(4)
+        for group in [svg.find(f".//*[@id='axes_0.lines_{i}']")]
+    ]
+    assert counts == [10, 10, 9, 9]
+    lines = [e for e in svg.iter() if re.fullmatch(r"axes_0\.lines_\d+(\.links)?", e.get("id", ""))]
+    assert sum(e.tag.endswith("}use") for group in lines for e in group.iter()) == sum(counts)

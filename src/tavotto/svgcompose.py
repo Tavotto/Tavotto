@@ -688,7 +688,8 @@ def _native_dom_facts(scene, fragment, original, scaffold, *, outline_class=None
             candidates = [node.get("id") for node in original[gid].iter() if node.get("id")]
         elif gid in final_ids:
             candidates = [gid, *candidates]
-        actual = antichain(candidates)
+        # 画布即时预览按这张表改节点：连线另画进 .links 的曲线，两组一起改。
+        actual = antichain([*candidates, f"{gid}.links"])
         targets[gid] = {"transform": actual, "style": list(actual)}
 
     ranks, painted, counter = {}, {}, [0]
