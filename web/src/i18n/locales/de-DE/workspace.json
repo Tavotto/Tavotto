@@ -1219,6 +1219,7 @@
     "rotatePanelSkipped_one": "{{count}} Abbildung wurde nicht gedreht (Abbildungen lassen sich nur in 90°-Schritten drehen)",
     "rotatePanelSkipped_other": "{{count}} Abbildungen wurden nicht gedreht (Abbildungen lassen sich nur in 90°-Schritten drehen)",
     "quickLayoutDone": "Layout abgeschlossen",
+    "quickLayoutUnchanged": "Das Layout ist bereits ordentlich. Es wurde nichts geändert.",
     "quickLayoutUndo": "Widerrufen",
     "quickLayoutTooFew": "Mindestens zwei Abbildungen erforderlich",
     "quickLayoutStale": "Die Abbildungen haben sich geändert. Führen Sie das automatische Layout erneut aus.",
@@ -1357,11 +1358,11 @@
     "saveProjectReadOnly": "Ordner ist schreibgeschützt · Änderungen bleiben auf diesem Computer",
     "saveProjectSaved": "Im Projekt gespeichert",
     "saveSaving": "Speichern …",
-    "saveTitleLocalAlways": "Auf diesem Computer gespeichert. {{mod}}S benennt dieses Layout; ⇧{{mod}}S speichert als neues Layout",
-    "saveTitleLocalInProject": "Dieses Layout liegt nur auf diesem Computer und noch nicht im Projekt. {{mod}}S speichert es im Projekt",
-    "saveTitleProject": "Im Projekt gespeichert: {{file}}. {{mod}}S speichert in diese Datei; ⇧{{mod}}S speichert als neues Layout",
-    "saveTitleProjectAlways": "Im Projekt gespeichert: {{file}}. {{mod}}S benennt dieses Layout; ⇧{{mod}}S speichert als neues Layout",
-    "saveTitleProjectPending": "{{file}} im Projekt enthält nicht gespeicherte Änderungen (sie sind auf diesem Computer zwischengespeichert). {{mod}}S speichert in diese Datei",
+    "saveTitleLocalAlways": "Auf diesem Computer gespeichert. {{save}} benennt dieses Layout; {{saveAs}} speichert als neues Layout",
+    "saveTitleLocalInProject": "Dieses Layout liegt nur auf diesem Computer und noch nicht im Projekt. {{save}} speichert es im Projekt",
+    "saveTitleProject": "Im Projekt gespeichert: {{file}}. {{save}} speichert in diese Datei; {{saveAs}} speichert als neues Layout",
+    "saveTitleProjectAlways": "Im Projekt gespeichert: {{file}}. {{save}} benennt dieses Layout; {{saveAs}} speichert als neues Layout",
+    "saveTitleProjectPending": "{{file}} im Projekt enthält nicht gespeicherte Änderungen (sie sind auf diesem Computer zwischengespeichert). {{save}} speichert in diese Datei",
     "shortcutHelp": "Tastenkombinationen",
     "subLabelsTip": "Kennbuchstaben (a)(b)(c) in Lesereihenfolge hinzufügen",
     "tutorial": {
@@ -1879,6 +1880,7 @@
         "resume_error": "Beim Fortsetzen ist ein Fehler aufgetreten. Bitte versuchen Sie es erneut."
       },
       "foreign": {
+        "rRun": "Führen Sie dieses R-Skript aus, um die ggplot2-Abbildung zu bearbeiten.",
         "r": "Dies ist ein R-Skript. {{product}} kann eine separate, direkt bearbeitbare Matplotlib-Version schreiben; das Original bleibt unverändert.",
         "matlab": "Dies ist ein MATLAB-Skript. {{product}} kann eine separate, direkt bearbeitbare Matplotlib-Version schreiben; das Original bleibt unverändert."
       },
@@ -1915,6 +1917,7 @@
       },
       "btn": {
         "start": "Bearbeitbare Version erstellen",
+        "rewrite": "In Matplotlib umschreiben",
         "adopt": "Neue Version übernehmen",
         "discard": "Verwerfen",
         "retry": "Erneut versuchen",
@@ -2344,6 +2347,7 @@
   "quickLayout": {
     "targetLabel": "Breite",
     "target": {
+      "auto": "Automatisch",
       "double": "Zweispaltig",
       "page": "Ganze Seite",
       "single": "Einspaltig"

@@ -25,6 +25,10 @@ ORDER = (
     "box_ink",
     "bar_ramp",
     "bare_floor",
+    "script_xheight",
+    "chord_labels",
+    "open_grid_ends",
+    "title_perspective",
 )
 
 _applied: set[str] = set()

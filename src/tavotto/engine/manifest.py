@@ -209,6 +209,7 @@ from overrides import (
     state_reverse_index,
     sync_font_caches,
     text_linespacing,
+    text_offset,
     to_hex,
 )
 from spinemodel import (
@@ -1048,6 +1049,7 @@ def instrument(state: FigState) -> None:
                 )
             else:
                 t._mm_drag = (f"{name}label", ax)  # noqa: SLF001
+                t._mm_pad_axis = axis  # noqa: SLF001 — 等比缩小大图幅时连标题间距一起缩
                 _register(
                     state,
                     f"axes_{i}.{name}label",
@@ -3189,6 +3191,9 @@ def _collection_fields(coll, state: FigState, gid: str, *, label: bool) -> list[
                 len(sizes) > 1 and np.ptp(sizes) > 0.05,
             )
         )
+        # 逐点大小不同、又不是数据绑定的那几种：可以整组同乘（`size` 收 `{"scale": s}`），排版缩图时用
+        if fields[-1].get("mixed") and not hasattr(coll, "_tavotto_set_bound_area"):
+            fields[-1]["scalable"] = True
     if "marker" in caps:
         # marker 形状可整体替换（set_paths）；"original" = 脚本原始路径。
         # **`"original"` 说不出形状**——它是「继承脚本」这一档，不是一个图形。
@@ -3242,8 +3247,8 @@ def _collection_fields(coll, state: FigState, gid: str, *, label: bool) -> list[
         *_alpha_field(coll),
         {"prop": "visible", "type": "bool", "value": bool(coll.get_visible())},
     ]
-    if "faces" in caps and "stroke_style" in caps:
-        # 花纹画在**面**上。没有面的（LineCollection、`contour`）给了也白给
+    if "faces" in caps and "stroke_style" in caps and (coll.get_hatch() or _paths_have_area(coll)):
+        # 花纹画在**面**上。`|` / `x` 这类只有线条的散点标记没有面，不给；已经带着花纹的照给，好清掉。没有面的（LineCollection、`contour`）给了也白给
         # ——设得进状态、画面上一个像素都不变，那正是这套能力探针要挡的东西。
         # 注意判据是 `faces` 而不是 `fill`：contourf / hexbin 有面，只是那个
         # 面的颜色不归用户改。
@@ -3288,6 +3293,28 @@ def _without_dead_zorder(artist, fields: list[dict]) -> list[dict]:
     if not _computed_zorder_3d(artist):
         return fields
     return [f for f in fields if f.get("prop") != "zorder"]
+
+
+def _paths_have_area(coll) -> bool:
+    """散点的标记有没有面。不用 `MarkerStyle.is_filled()`：它把实心的小三角（`CARETLEFT`）也归进「不填充」。
+
+    也不看带符号的总面积：蝴蝶结这类自交的标记，两半正负相抵却照样能填。去掉原路折返的边，剩下的边不全平行就是有面。
+    """
+    if not isinstance(coll, PathCollection):
+        return True
+    for path in coll.get_paths():
+        for polygon in path.to_polygons(closed_only=False):
+            points = [(round(x, 6), round(y, 6)) for x, y in polygon.tolist()]
+            edges = set()
+            for edge in zip(points, points[1:] + points[:1]):
+                if edge[::-1] in edges:
+                    edges.remove(edge[::-1])
+                elif edge[0] != edge[1]:
+                    edges.add(edge)
+            steps = [(b[0] - a[0], b[1] - a[1]) for a, b in edges]
+            if any(abs(steps[0][0] * dy - steps[0][1] * dx) > 1e-6 for dx, dy in steps):
+                return True
+    return False
 
 
 def _hatch_style_fields(pt) -> list[dict]:
@@ -8004,6 +8031,15 @@ def _measure_manifest(
                     if data_axes is not None:
                         entry["data_coordinates"] = _text_data_coordinates(artist, data_axes, W, H)
                         drag_prop = "pos_data"
+                    elif (
+                        el["role"] == "text"
+                        and type(artist) is Text
+                        and (host := getattr(artist, "axes", None)) is not None
+                        and getattr(host, "name", "") != "3d"
+                        and _depends_on(artist.get_transform(), host.transData)
+                    ):
+                        # 按数据坐标写的文字（柱顶数字）：报事实，不进 `editable`，排版让开误差棒时用
+                        entry["offset_pt"] = text_offset(artist)
                 elif isinstance(artist, (AnchoredOffsetbox, AnnotationBbox)):
                     # 锚定框 / 插框：锚点 = 框的左下角，与 setter 同一把尺（`offsetbox_frame`：
                     # AnnotationBbox 不含箭头）
@@ -8037,6 +8073,14 @@ def _measure_manifest(
                     raise ValueError("anchor 不是有限值")
                 entry["anchor"] = anchor
                 entry["drag_prop"] = drag_prop
+                # 脚本把轴标题推得比默认（4 pt）远：报事实，不进 `editable`（界面不多一个框），排版缩图时用
+                pad_axis = getattr(artist, "_mm_pad_axis", None)
+                if pad_axis is not None and float(pad_axis.labelpad) > 4.0:
+                    entry["labelpad_pt"] = round(float(pad_axis.labelpad), 3)
+                # 整张图共用的轴标题 / 总标题（`fig.supxlabel` 等）：是谁就写谁，排版不必从位置猜它管哪几个子图
+                for kind in ("suptitle", "supxlabel", "supylabel"):
+                    if artist is getattr(state.fig, f"_{kind}", None):
+                        entry["figure_label"] = kind
                 if isinstance(artist, Line2D):
                     pts = _line_points_frac(artist, W, H)
                     if pts is not None:

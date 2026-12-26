@@ -4,6 +4,7 @@
  "constants": {
   "info_ids": [
    "one_half_mm",
+   "min_width_mm",
    "max_height_mm",
    "width_range_mm",
    "width_range_single_mm",
@@ -82,7 +83,13 @@
    "legend_policy.min_font_size_pt": "legend-font-size",
    "legend_policy.max_font_size_pt": "legend-font-size",
    "text_weight_policy": "text-weight-policy",
-   "page_columns": "page-width"
+   "page_columns": "page-width",
+   "min_width_mm": "page-width-min",
+   "panel_label_case": "panel-label-style",
+   "panel_label_bold": "panel-label-style",
+   "max_height_mm": "page-height",
+   "max_height_small_mm": "page-height",
+   "max_height_large_mm": "page-height"
   },
   "severity_bump_companions": {
    "font-family-substituted": [
@@ -97,7 +104,11 @@
    "axis_policy.tick_direction": "string",
    "axis_policy.label_format": "string",
    "axis_policy.label_format_regex": "string",
-   "legend_policy.frame": "boolean"
+   "legend_policy.frame": "boolean",
+   "panel_label_case": "string",
+   "panel_label_case_advised": "string",
+   "panel_label_bold": "boolean",
+   "panel_label_bold_advised": "boolean"
   },
   "qualifier_direction": {
    "min_effective_font_size_pt": "min",
@@ -109,8 +120,18 @@
    "min_line_width_pt": "min",
    "legend_policy.min_font_size_pt": "min",
    "max_font_size_pt": "max",
-   "legend_policy.max_font_size_pt": "max"
+   "legend_policy.max_font_size_pt": "max",
+   "min_width_mm": "min",
+   "max_height_mm": "max",
+   "max_height_small_mm": "max",
+   "max_height_large_mm": "max"
   },
+  "advised_keeps_suggestion": [
+   "max_height_mm",
+   "max_height_small_mm",
+   "max_height_large_mm",
+   "min_width_mm"
+  ],
   "advisory_paths": {
    "min_script_font_size_pt": "script_min",
    "min_effective_font_size_pt": "body_min"

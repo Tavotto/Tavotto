@@ -427,7 +427,7 @@ export function SettingsDialog() {
               style={normal ? { maxWidth: CONTENT_MAX_WIDTH } : undefined}
               className={cn('flex flex-col gap-6 motion-safe:animate-fade-in', normal && 'mx-auto w-full')}
             >
-              <header data-settings-page-header className="flex min-w-0 flex-col gap-1 border-b border-border/70 pb-3.5">
+              <header data-settings-page-header className="flex min-w-0 flex-col gap-1">
                 {crumb ? (
                   <h2 className="type-heading flex min-w-0 items-center gap-1.5">
                     <button

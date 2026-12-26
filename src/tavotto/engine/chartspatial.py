@@ -1,6 +1,7 @@
 """Projected worksheet planes for the shared chart renderer."""
 
 import math
+from contextlib import contextmanager
 from functools import cached_property
 
 import numpy as np
@@ -1194,6 +1195,40 @@ class SpatialGuides(Artist):
             draw_part(collection)
 
 
+class _ScreenTitle(Text):
+    """A screen-facing title whose glyphs follow the camera like all other 3D lettering.
+
+    Origin prints it at its point size times the perspective magnification, which
+    already sets the gap and the offsets. The stored size stays the edited one.
+    """
+
+    nominal_size = None
+
+    @contextmanager
+    def _printed(self):
+        coords = self.get_transform()
+        factor = coords.magnification()
+        if factor == 1 or not chartlooks.applies("title_perspective"):
+            yield
+            return
+        font = self.get_fontproperties()
+        self.nominal_size = font.get_size()
+        font.set_size(self.nominal_size * factor)
+        try:
+            yield
+        finally:
+            font.set_size(self.nominal_size)
+            self.nominal_size = None
+
+    def draw(self, renderer):
+        with self._printed():
+            super().draw(renderer)
+
+    def get_window_extent(self, renderer=None, dpi=None):
+        with self._printed():
+            return super().get_window_extent(renderer, dpi)
+
+
 class _TitlePosition(Affine2DBase):
     """Place ordinary Text at the world midpoint of its own projected axis edge."""
 
@@ -1202,7 +1237,11 @@ class _TitlePosition(Affine2DBase):
         self.ax, self.camera, self.title, self.spec, self.scale = ax, camera, title, spec, scale
         self.set_children(ax.bbox)
 
-    def _frame(self):
+    def magnification(self):
+        """How much the camera enlarges lettering at this title's axis."""
+        return self._frame(sizing=True)
+
+    def _frame(self, *, sizing=False):
         spec = self.spec
         axis = "xyz".index(spec["axis"])
         basis = self.ax.spatial_basis
@@ -1233,6 +1272,8 @@ class _TitlePosition(Affine2DBase):
             if perspective["clip"][0] <= depth <= perspective["clip"][1]:
                 magnification = (distance - 0.5) / depth
                 along_axis = tangent[:2] + eye[:2] * tangent[2] / depth
+        if sizing:
+            return magnification
         gap = spec["tick_gap"] / self.scale
         edges = self.camera.get("spatial_ticks", {}).get("edges")
         # Use the stored spacing until the worksheet's scale is installed.
@@ -1263,7 +1304,7 @@ class _TitlePosition(Affine2DBase):
             # Approximate printed numeric tick widths in em. The axis-format omission
             # remains until native tick formatting and font metrics are both available.
             gap += max((len(f"{v:g}") for v in ticks), default=0) * 0.556 * size / self.scale
-        em = self.title.get_fontsize()
+        em = getattr(self.title, "nominal_size", None) or self.title.get_fontsize()
         scale = magnification * self.ax.figure.dpi / 72
         origin = mid + normal * (gap + em / 2) * scale
         basis = np.column_stack((normal, along_axis)) * (em * scale)
@@ -1464,5 +1505,7 @@ def add_titles(ax, camera, titles, metadata, scale):
             parse_math=False,
         )
         title.set_transform(_TitlePosition(ax, camera, title, spec, scale))
+        if "perspective" in camera:
+            title.__class__ = _ScreenTitle
         artists.append(title)
     return artists

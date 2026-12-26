@@ -194,24 +194,24 @@ describe('Notice：同一槽位换成另一条，详情状态不沿用', () => {
   })
 })
 
-describe('Notice：单个动作是条的一整段，不是条里再放一颗钮（样式在 index.css `.notice-action`）', () => {
-  it('默认在右侧，与正文行并列；stacked 在正文与详情之下', async () => {
+describe('Notice：单个动作是右端一颗纸面小按钮（样式在 index.css `.notice-action`）', () => {
+  it('默认在右侧，与正文行并列；stacked 与正文同在一行、放不下才换行，不落到详情之下', async () => {
     await render(<Notice detail={T} action={<Button variant="primary">{NEXT}</Button>}>{T}</Notice>)
     const end = q('[data-notice-action="end"]')!
     expect(end.classList.contains('notice-action')).toBe(true)
     // 样式靠「唯一的直接子按钮」认人，中间不许多包一层
     expect(end.querySelectorAll(':scope > button:only-child').length).toBe(1)
-    expect(end.hasAttribute('data-open')).toBe(false)
-    await act(async () => q<HTMLElement>('[data-notice-detail-toggle]')!.click())
-    expect(end.hasAttribute('data-open')).toBe(true)
 
     await render(
-      <Notice stacked action={<Button>{NEXT}</Button>}>
+      <Notice stacked detail={T} action={<Button>{NEXT}</Button>}>
         {T}
       </Notice>,
     )
     const bottom = q('[data-notice-action="bottom"]')!
     expect(bottom.querySelectorAll(':scope > button:only-child').length).toBe(1)
-    expect(bottom.parentElement!.lastElementChild).toBe(bottom)
+    const line = bottom.parentElement!
+    expect(line.lastElementChild).toBe(bottom)
+    expect(line.classList.contains('flex-wrap')).toBe(true)
+    expect(line.contains(q('[data-notice-detail-toggle]'))).toBe(true)
   })
 })

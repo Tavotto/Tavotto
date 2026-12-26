@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { ArrowLeft } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { BrandMark } from '@/components/ui/BrandMark'
-import { PRIVACY_DOC_URL, PRODUCT_NAME } from '@/lib/brand'
+import { useAppName } from '@/hooks/useAppName'
+import { PRIVACY_DOC_URL } from '@/lib/brand'
 import { t as translate } from '@/i18n'
 import { readyConnections, type AiConnection, type AiVendor } from '@/lib/api'
 import { useAiStore } from '@/store/aiStore'
@@ -196,6 +197,7 @@ export function ConnectAiDialog({
   onClose: () => void
   onConnected?: (c?: AiConnection) => void
 }) {
+  const appName = useAppName()
   useTranslation('dialogs')
   const caps = useAiStore((s) => s.caps)
   const [manual, setManual] = useState(false)
@@ -245,7 +247,7 @@ export function ConnectAiDialog({
             <BrandLines className="absolute inset-0 size-full" />
             <div className="pointer-events-none absolute left-5 top-5 flex items-center gap-2">
               <BrandMark size={24} tone="mono" />
-              <span className="text-base font-medium">{PRODUCT_NAME}</span>
+              <span className="text-base font-medium">{appName}</span>
             </div>
           </div>
           <div className="flex min-w-0 flex-1 flex-col">

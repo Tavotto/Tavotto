@@ -8,6 +8,7 @@ import { ArrowLeft, ArrowRight, Check, Copy } from '@/components/ui/icons'
 import { ICON_SIZE, ICON_STROKE } from '@/components/ui/Icon'
 import { useFormatMessage } from '@/i18n/react'
 import { closeOnboardingStage, closeOnboardingStageOnUnload, readyConnections } from '@/lib/api'
+import { useAppName } from '@/hooks/useAppName'
 import { PRO_NAME, PRODUCT_NAME } from '@/lib/brand'
 import { dragRegionProps, windowChrome } from '@/lib/desktop'
 import { prefersReducedMotion } from '@/lib/motion'
@@ -141,6 +142,7 @@ export function StoryOnboarding(props: StoryOnboardingProps) {
 }
 
 function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, onStationDone, dataFigure, pinFit = null }: StoryOnboardingProps & { dataFigure: boolean }) {
+  const appName = useAppName()
   const { t, i18n } = useTranslation('dialogs')
   const { t: ta } = useTranslation('ai')
   const fmt = useFormatMessage()
@@ -502,7 +504,7 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, onStationDone
         <div className="flex min-h-9 flex-wrap items-start justify-between gap-x-6 gap-y-4 [@media(max-height:600px)]:gap-y-2">
           <div className="flex h-9 shrink-0 items-center gap-2">
             <BrandMark size={20} />
-            <span className="text-xl font-medium tracking-[-0.01em] text-ink">{PRODUCT_NAME}</span>
+            <span className="text-xl font-medium tracking-[-0.01em] text-ink">{appName}</span>
           </div>
           {/* 窄于约 1200px：站名条自己换到品牌下面一行（flex-wrap），不和品牌挤 */}
           <Route stations={route} station={station} finished={finished} results={results} />

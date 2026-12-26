@@ -52,7 +52,7 @@ def _first(values: adf.DataSummary, roles: dict):
             continue
         if not res.items:
             return None, True
-        return propose_mod._as_asked(res, ans, "")[0].items[0].recipe, True
+        return propose_mod._as_asked(res, ans, "", profile, values)[0].items[0].recipe, True
     return None, False
 
 

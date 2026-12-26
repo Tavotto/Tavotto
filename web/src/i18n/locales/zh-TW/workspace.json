@@ -1171,6 +1171,7 @@
     "rotatePanelUnsupported": "圖只能以 90° 為單位旋轉",
     "rotatePanelSkipped_other": "有 {{count}} 張圖未旋轉（圖只能以 90° 為單位旋轉）",
     "quickLayoutDone": "已完成排版",
+    "quickLayoutUnchanged": "版面已經整齊，未作更動",
     "quickLayoutUndo": "復原",
     "quickLayoutTooFew": "至少需要兩張圖",
     "quickLayoutStale": "圖已有變更。請再次執行「自動排版」。",
@@ -1302,11 +1303,11 @@
     "saveProjectReadOnly": "資料夾為唯讀 · 變更保留在這部電腦上",
     "saveProjectSaved": "已儲存到專案",
     "saveSaving": "正在儲存…",
-    "saveTitleLocalAlways": "已儲存在這部電腦上。{{mod}}S 會為目前版面命名；⇧{{mod}}S 會另存為新版面",
-    "saveTitleLocalInProject": "此版面只存在這部電腦上，尚未存入專案。按 {{mod}}S 可存入專案",
-    "saveTitleProject": "已儲存到專案：{{file}}。{{mod}}S 會儲存到此檔案；⇧{{mod}}S 會另存為新版面",
-    "saveTitleProjectAlways": "已儲存到專案：{{file}}。{{mod}}S 會為目前版面命名；⇧{{mod}}S 會另存為新版面",
-    "saveTitleProjectPending": "專案中的 {{file}} 有尚未儲存的變更（已暫存在這部電腦上）。按 {{mod}}S 可儲存到此檔案",
+    "saveTitleLocalAlways": "已儲存在這部電腦上。{{save}} 會為目前版面命名；{{saveAs}} 會另存為新版面",
+    "saveTitleLocalInProject": "此版面只存在這部電腦上，尚未存入專案。按 {{save}} 可存入專案",
+    "saveTitleProject": "已儲存到專案：{{file}}。{{save}} 會儲存到此檔案；{{saveAs}} 會另存為新版面",
+    "saveTitleProjectAlways": "已儲存到專案：{{file}}。{{save}} 會為目前版面命名；{{saveAs}} 會另存為新版面",
+    "saveTitleProjectPending": "專案中的 {{file}} 有尚未儲存的變更（已暫存在這部電腦上）。按 {{save}} 可儲存到此檔案",
     "shortcutHelp": "鍵盤快速鍵",
     "subLabelsTip": "依閱讀順序加入 (a)(b)(c) 編號標籤",
     "tutorial": {
@@ -1809,6 +1810,7 @@
         "resume_error": "繼續時發生錯誤。請再試一次"
       },
       "foreign": {
+        "rRun": "執行這份 R 指令碼，即可編輯 ggplot2 圖形。",
         "r": "這是 R 指令碼；{{product}} 可另外撰寫一份可直接編輯的 Matplotlib 版本，原始指令碼保持不變。",
         "matlab": "這是 MATLAB 指令碼；{{product}} 可另外撰寫一份可直接編輯的 Matplotlib 版本，原始指令碼保持不變。"
       },
@@ -1844,6 +1846,7 @@
       },
       "btn": {
         "start": "產生可編輯版本",
+        "rewrite": "改寫為 Matplotlib",
         "adopt": "使用新版本",
         "discard": "捨棄",
         "retry": "再試一次",
@@ -2272,6 +2275,7 @@
   "quickLayout": {
     "targetLabel": "寬度",
     "target": {
+      "auto": "自動",
       "double": "雙欄",
       "page": "整頁",
       "single": "單欄"

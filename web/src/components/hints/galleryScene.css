@@ -23,10 +23,10 @@
   background: var(--color-paper);
 }
 .gl-big {
-  left: 112px;
-  top: 12px;
-  width: 256px;
-  height: 192px;
+  left: 124px;
+  top: 24px;
+  width: 232px;
+  height: 174px;
   opacity: 0;
   scale: 0.6;
   transition:

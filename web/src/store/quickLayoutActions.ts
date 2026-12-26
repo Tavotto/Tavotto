@@ -27,7 +27,7 @@ import { takeCheckpoint } from '@/lib/timelineCheckpoint'
 import { isSubLabel } from '@/lib/stylePresets'
 import { PRO_NAME } from '@/lib/brand'
 import { canvasTextDefaults } from '@/lib/typography'
-import type { FigureDocument, PanelObject, PanelOverride } from '@/types/document'
+import type { CanvasObject, FigureDocument, PanelObject, PanelOverride, TextObject } from '@/types/document'
 import { panelRotation } from '@/types/document'
 import { makeSubLabel, movableTargets } from './actions'
 import { useDocumentStore } from './documentStore'
@@ -99,6 +99,8 @@ export interface QuickLayoutCommitObserver {
 
 export type QuickLayoutOutcome =
   | 'applied'
+  /** 排完与现在看不出差别：文档一个字没动 */
+  | 'unchanged'
   | 'busy'
   | 'too_few'
   | 'stale'
@@ -109,6 +111,8 @@ export type QuickLayoutOutcome =
 const DONE_DISMISS_MS = 10_000
 
 const same = (v: unknown): string => JSON.stringify(v ?? null)
+/** 一个对象「用户看得见的那部分」：`figureSnapshot` 是渲染回来后台补记的凭据，图没变它也会变，不算用户改过 */
+const sameObject = (o: object): string => same({ ...o, figureSnapshot: undefined })
 
 type Box = [number, number, number, number]
 const boxOf = (p: PanelObject): Box => [p.x, p.y, p.w, p.h]
@@ -559,15 +563,27 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
   const solvableIds = new Set(solvable.map((p) => p.id))
   const fixed = involved.filter((p) => !solvableIds.has(p.id))
 
+  // 只排选中的几张时，没选中的图原地不动：也要避开，不许盖住
+  const involvedIds = new Set(involved.map((p) => p.id))
+  const bystandersIn = (objects: CanvasObject[]) =>
+    objects
+      .filter((o): o is PanelObject => o.type === 'panel' && !o.hidden && !involvedIds.has(o.id))
+      .map((p) => ({ key: p.id, box: boxOf(p) }))
+  const bystanders = bystandersIn(docAtStart.objects)
+
   // B0：整个对象（含覆盖与摆放）。回来按它比
-  const b0 = new Map(involved.map((p) => [p.id, same(p)]))
+  const b0 = new Map(involved.map((p) => [p.id, sameObject(p)]))
+  // 障碍物只比有哪几张、各在哪里：改它们的样式、调换层次不影响这次结果
+  const bystandersKey = (objects: CanvasObject[]) =>
+    same(bystandersIn(objects).sort((a, b) => (a.key < b.key ? -1 : 1)))
+  const bystandersAtStart = bystandersKey(docAtStart.objects)
   const pageAtStart = same(docAtStart.page)
   const specAtStart = same(currentSpec())
   const profile = currentSpec()
 
   const body: QuickLayoutRequest = {
     panels: solvable.map((p) => ({ key: p.id, id: p.fileId, patches: p.overrides, box: fullBoxOf(p) })),
-    fixed: fixed.map((p) => ({ key: p.id, box: boxOf(p) })),
+    fixed: [...fixed.map((p) => ({ key: p.id, box: boxOf(p) })), ...bystanders],
     page: { w: run.pageW ?? docAtStart.page.w, h: docAtStart.page.h, margin: docAtStart.page.margin ?? 0 },
     target,
     gap_mm: gapMm,
@@ -579,9 +595,6 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
     ...(run.ratios ? { ratios: run.ratios } : {}),
     ...(run.intent ? { intent: run.intent } : {}),
   }
-
-  // 排版时间线的自动检查点（ADR 0101 / 0199 §七）：快照在任何 await 之前取，失败不打扰
-  if (run.checkpoint) void takeCheckpoint({ auto: true }).catch(() => undefined)
 
   useQuickLayoutStore.setState({ busy: true })
   let res: QuickLayoutResponse | null = null
@@ -638,9 +651,10 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
         cur.txn != null ||
         same(cur.doc.page) !== pageAtStart ||
         same(currentSpec()) !== specAtStart ||
+        bystandersKey(cur.doc.objects) !== bystandersAtStart ||
         [...b0].some(([id, before]) => {
           const o = cur.doc.objects.find((x) => x.id === id)
-          return !o || same(o) !== before
+          return !o || sameObject(o) !== before
         })
       )
     }
@@ -657,6 +671,14 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
     const okRes = res
     /** 写文档（一次 commit）+ 重渲染 + 胶囊。直接落地与「应用」共用这一处 */
     const land = (): QuickLayoutOutcome => {
+      if (run.announce && landsUnchanged(useDocumentStore.getState().doc, okRes, memo)) {
+        // 已经整齐：不写文档、不留历史与检查点；worker 停在候选上，重放回原来那份
+        replay(sentKeys)
+        say(note('quickLayoutUnchanged'), 'info')
+        return 'unchanged'
+      }
+      // 排版时间线的自动检查点（ADR 0101 / 0199 §七）：快照同步取，落地之前；没排成、没改动就不留。失败不打扰
+      if (run.checkpoint) void takeCheckpoint({ auto: true }).catch(() => undefined)
       commitPlan(okRes, run.label, memo)
       run.onLanded?.(okRes)
       run.observer?.onCommitted(Object.fromEntries(okRes.panels.map((p) => [p.key, shown(p.key, p.box)])))
@@ -774,7 +796,7 @@ function memoOf(
     colRatios: [...g.col_ratios],
     rowRatios: [...g.row_ratios],
     boxes,
-    target: run.target,
+    target: run.target === 'auto' ? 'double' : run.target, // 有网格的都是多图：自动就是双栏
     gapMm: run.gapMm,
     canvas,
     fixSpec: run.memoFixSpec,
@@ -832,6 +854,30 @@ export function landPanelResult(
     obj.w = w
     obj.h = h
   }
+}
+
+/** 「看不出差别」的上限（mm），与后端 `quicklayout.SAME_MM` 同一个数 */
+const SAME_MM = 0.3
+
+/** 这份方案落下去，画布与现在看不出差别：图里面没变（后端说的）、摆放 / 页面 / 序号也都在 0.3 mm 以内 */
+export function landsUnchanged(
+  doc: FigureDocument,
+  res: Extract<QuickLayoutResponse, { ok: true }>,
+  memo: QuickLayoutMemo | undefined,
+): boolean {
+  if (res.unchanged !== true) return false
+  const near = (a: number, b: number) => Math.abs(a - b) <= SAME_MM
+  for (const p of res.panels) {
+    const o = doc.objects.find((x) => x.id === p.key)
+    if (o?.type !== 'panel' || !fullBoxOf(o).every((v, i) => near(v, p.box[i]))) return false
+  }
+  const after = structuredClone(doc)
+  applyPlanToDoc(after, res, memo)
+  if (!near(after.page.w, doc.page.w) || !near(after.page.h, doc.page.h)) return false
+  const letters = (d: FigureDocument) => d.objects.filter((o): o is TextObject => o.type === 'text' && isSubLabel(o))
+  const was = letters(doc)
+  const now = letters(after)
+  return was.length === now.length && now.every((n) => was.some((w) => w.text === n.text && near(w.x, n.x) && near(w.y, n.y)))
 }
 
 /** 把排版方案写进一份文档草稿（真提交与「应用之后」的预览拷贝共用这一个改写，不会各算各的） */

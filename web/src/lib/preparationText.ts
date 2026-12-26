@@ -33,7 +33,7 @@ import {
 } from '@/lib/api'
 import { listJoin } from '@/i18n/format'
 import { isRemedy, type Remedy, type RemedyEnv } from '@/lib/fixRemedy'
-import { originFactsOf } from '@/lib/importOrigin'
+import { originsToRaise } from '@/lib/importOrigin'
 import { ellipsizeName } from '@/lib/middleEllipsis'
 import { scriptErrorLine, scriptErrorReason } from '@/lib/scriptErrorText'
 import type { PrepEntry } from '@/store/projectPreparationStore'
@@ -685,7 +685,7 @@ function fromReport(report: PreparationReport, entry: PrepEntry, ctx: PrepContex
     case 'ready_to_run': {
       // 来源事实（Import Origin PR4/PR6，只有计数与闭集原因码）：有 import 没有可信的安装名时不说「可以运行了」——
       // 带预填的（后端数在 `confirmable` 里）让用户确认包名；其余只说来源还没法确定，主按钮仍是报告里的运行（改口成「仍然运行」）
-      const origins = originFactsOf(report)
+      const origins = originsToRaise(report)
       // 可确认的来源优先于弹窗提示：弹窗提示每次检查都在，排在前面这类脚本就永远进不了确认包名；提示仍在详情里（SessionDetails 读 requirements）
       // 也优先于库模块卡：确认包名的对话框只有这张卡的主按钮打得开（Codex #1940）
       if (origins && origins.confirmable) {
@@ -1101,7 +1101,7 @@ export function prepRowKey(entry: PrepEntry | undefined): { key: string; values:
     case 'preparing_environment':
       return { key: 'preparing', values: {} }
     case 'ready_to_run': {
-      const origins = originFactsOf(report)
+      const origins = originsToRaise(report)
       if (origins) return { key: origins.confirmable ? 'originConfirm' : 'originUnknown', values: {} }
       return { key: projectEnvDeferred(report) ? 'readyProject' : 'ready', values: {} }
     }

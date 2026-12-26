@@ -200,6 +200,11 @@ def symbol_thickness(header):
     return code / 200
 
 
+# Origin draws no symbol outline thinner than one unit of its page pen, 1/300 inch
+# (measured on vector exports of symbols from 2 to 25 pt).
+MIN_SYMBOL_PEN = 72 / 300
+
+
 def independent_symbol(r):
     return r[24] in (0, 1) and not (r[6] & 48) and not any(r[386:390])
 
@@ -631,6 +636,7 @@ def plot_style_version(body, at):
 # write at most 0x77. Unlike the build number in the file header, it does not
 # change with every update of the program.
 DATAPLOT_STYLE_104 = 0x7C
+_RESAVE_ROLE = 32
 
 
 def saved_with_104_styles(raw, locations, stop):
@@ -779,9 +785,17 @@ def plot_column_bindings(raw, at, stop, ids, version, *, roles=None, probe_role=
             "Unknown worksheet-bound DataPlot settings", code="origin_plot_settings"
         )
     parent = struct.unpack_from("<I", body)[0] + 28
-    if count != struct.unpack_from("<I", body, parent + 12)[0]:
+    bound = struct.unpack_from("<I", body, parent + 12)[0]
+    pairs = list(struct.iter_unpack("<II", body[parent + 16 : parent + 16 + 8 * bound]))
+    # A 10.4 re-save adds a binding the worksheet does not reference. Pointing it
+    # at another column changes nothing Origin draws (matrix bubble and stacked
+    # column on a map), so it is not an appearance column.
+    if plot_style_version(body, child[0]) == DATAPLOT_STYLE_104 and not any(
+        item.startswith(b"%d|" % _RESAVE_ROLE) for item in references
+    ):
+        pairs = [pair for pair in pairs if pair[0] != _RESAVE_ROLE]
+    if count != len(pairs):
         raise OriginFormatError("Column appearance reference count differs")
-    pairs = struct.iter_unpack("<II", body[parent + 16 : parent + 16 + 8 * count])
     bindings = {}
     for role, cid in pairs:
         name = ids.get(cid)

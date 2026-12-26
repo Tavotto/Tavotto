@@ -37,7 +37,7 @@ import {
   type ProblemView,
 } from '@/lib/problemList'
 import { resolveCheckSpec } from '@/lib/specBinding'
-import { cn } from '@/lib/utils'
+import { cn, combo } from '@/lib/utils'
 import { subjectName } from '@/lib/validationText'
 import type { ValidationIssue } from '@/lib/validation'
 import { useDocumentStore } from '@/store/documentStore'
@@ -361,8 +361,11 @@ export function ProblemPanel() {
     },
   }
 
+  // 只看着一张图时，建议行不重复写图名；画布上的文字（子图编号、标注）不算又一张图
+  const manyFigures =
+    new Set(shown.filter((i) => i.subject.objectType === 'panel').map((i) => i.objectRef.objectId).filter(Boolean)).size > 1
   const itemRows = (items: readonly IssueItem[], level: 'needs' | 'suggest') =>
-    items.map((it) => <IssueItemRow key={it.key} item={it} level={level} />)
+    items.map((it) => <IssueItemRow key={it.key} item={it} level={level} showFigure={level === 'needs' || manyFigures} />)
 
   // 范围胶囊的两个数（审计 B55：两个数得同时看得见，用户才知道切过去会多出几条）
   // 数字只计「需要处理」（附录 C §2）；建议与无法自动检查在各自的行里有自己的数
@@ -508,13 +511,12 @@ export function ProblemPanel() {
                   <ul>{itemRows(needsItems, 'needs')}</ul>
                 </TierCard>
               </li>
-            ) : (
-              <NeedsNone />
-            )}
-            {(suggestions.length > 0 || unverifiable.length > 0 || passedRow) && (
-              <li className="mt-5">
+            ) : null}
+            {(needs.length === 0 || suggestions.length > 0 || unverifiable.length > 0 || passedRow) && (
+              <li className={needs.length > 0 ? 'mt-5' : 'mt-2'}>
                 <TierCard>
                   <ul>
+                    {needs.length === 0 && <NeedsNone />}
                     {suggestions.length > 0 && (
                       <SummaryTierRow drill={suggestDrill} tier="suggest" title={pr('tierSuggest')} issues={suggestions}>
                         {itemRows(suggestItems, 'suggest')}
@@ -866,7 +868,7 @@ function CursorBar({ view, onStep }: { view: ReturnType<typeof cursorView>; onSt
           : pr('cursorDone', { count: view.total })}
       </span>
       {/* 「上一项 / 下一项」是一对方向相反的同一个动作，两颗同形（左栏审计 L26） */}
-      <IconButton iconSize="sm" side="top" label={pr('prev')} shortcut="⇧F8" onClick={() => onStep(-1)}>
+      <IconButton iconSize="sm" side="top" label={pr('prev')} shortcut={combo('⇧', 'F8')} onClick={() => onStep(-1)}>
         <ChevronUp size={ICON_SIZE.sm} />
       </IconButton>
       <IconButton iconSize="sm" side="top" label={pr('next')} shortcut="F8" onClick={() => onStep(1)}>

@@ -281,6 +281,38 @@ describe('离线', () => {
   })
 })
 
+describe('从没查成过、这次又失败：只说失败，不同时说「尚未检查」', () => {
+  const contradiction = () => {
+    expect(document.querySelector('[data-update-check-failed], [data-notice="danger"]')).not.toBeNull()
+    expect(verdict()).toBeNull()
+    expect(text()).not.toContain(st('update.lastCheckedUnknown'))
+    expect(byLabel(st('update.checkNow'))!.disabled).toBe(false)
+  }
+
+  it('桌面通道', async () => {
+    seed({
+      status: { current: '0.13.0', desktop: true, auto_check: true } as never,
+      desktopError: t('update.desktopCheckFailed', { ns: 'errors' }),
+    })
+    await render()
+    contradiction()
+  })
+
+  it('浏览器通道：连不上后端', async () => {
+    seed({ checkError: { detail: 'URLError' } })
+    await render()
+    contradiction()
+  })
+
+  it('浏览器通道：后端联网失败（status.error）', async () => {
+    seed({
+      status: { current: '0.13.0', auto_check: true, error: 'x', code: 'update_check_failed' } as never,
+    })
+    await render()
+    contradiction()
+  })
+})
+
 /* ------------------------------ 下载中 ---------------------------------- */
 
 describe('下载中只显示壳真的给出的数', () => {

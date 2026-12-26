@@ -116,12 +116,13 @@ describe('isDuplicableElement', () => {
 })
 
 describe('样式抄送', () => {
-  it('抄字体 / 字号 / 颜色 / 转角 / 底框等，不抄 text / pos_frac / visible / copy_of / identity，重复取最后一条', () => {
+  it('抄字体 / 字号 / 颜色 / 转角 / 底框等，不抄 text / pos_frac / offset_pt / visible / copy_of / identity，重复取最后一条', () => {
     const p = panel({
       overrides: [
         { gid: 'axes_0.title', prop: 'fontsize', value: 12, identity: 'l1:abc' },
         { gid: 'axes_0.title', prop: 'text', value: 'Hello' },
         { gid: 'axes_0.title', prop: 'pos_frac', value: [0.1, 0.1] },
+        { gid: 'axes_0.title', prop: 'offset_pt', value: [0, 1] },
         { gid: 'axes_0.title', prop: 'visible', value: false },
         { gid: 'axes_0.title', prop: 'color', value: '#ff0000' },
         { gid: 'axes_0.title', prop: 'fontsize', value: 14 },
