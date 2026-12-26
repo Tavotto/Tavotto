@@ -4,7 +4,7 @@ area: data-figure
 ---
 ## [en] Better first-choice charts
 
-Wide group tables, one-name-per-row tables, long ranked lists, repeated-measure and survival data now get a more suitable first chart, and when a column’s meaning is unclear an alternative reading is offered. All curves are drawn (up to 8 when AI identifies columns), long category names move to the side and legends stay off the data. Raw measurements from single and combined treatments, or from different visits or loads, can be compared by group with every observation kept. Time series keep the hours within each day when the time is in one column, or in separate date and time columns in Excel. In Excel sheets with multi-row name and unit headers, when observations and fitted curves have different x values, the measurements are plotted at their own, with error bars.
+Wide group tables, one-name-per-row tables, long ranked lists, repeated-measure and survival data now get a more suitable first chart, and when a column’s meaning is unclear an alternative reading is offered. All curves are drawn (up to 8 when AI identifies columns), long category names move to the side and legends stay off the data. Raw measurements from single and combined treatments, or from different visits or loads, can be compared by group with every observation kept. Time series keep the hours within each day when the time is in one column, or in separate date and time columns in Excel. In Excel sheets with multi-row name and unit headers, when observations and fitted curves have different x values, the measurements are plotted at their own x values, with error bars.
 
 ## [zh] 首选图更贴合数据
 
