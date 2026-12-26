@@ -5613,6 +5613,48 @@ def _execution_receipt(worker, script: str):
     )
 
 
+def _archive_with_live_text(saved, rel_id, overrides, dpi, out_dir, reference, artifact_source):
+    """存档只有轮廓版 SVG：活 Figure 仍是存档那一次执行时，由它补一份可编辑文字的成品（ADR 0144）。
+
+    PDF 与轮廓版仍用存档；活 Figure 不在、已换过或写不出文字版就原样退回存档，绝不为此重跑脚本。"""
+    from .rendercore import sources as rc_sources
+
+    try:
+        rendered = _serialize_figure_with_worker(
+            rel_id,
+            overrides,
+            "pdf",
+            dpi,
+            None,
+            out_dir,
+            **_artifact_kwargs(artifact_source),
+            include_svg=True,
+            svg_text=True,
+            existing_only=True,
+            expect_receipt_id=reference["receiptId"],
+        )
+    except Exception:  # noqa: BLE001 — 存档本身已能交付；补文字版不成（含登记已不在）绝不连累这次导出
+        LOG.info("No live text SVG for the saved Figure snapshot", exc_info=True)
+        return saved
+    if rendered is None:
+        return saved
+    text_path = Path(rendered[0]).with_suffix(".text.svg")
+    if not text_path.is_file():
+        return saved
+    data = text_path.read_bytes()
+    text = rc_sources.FrozenSource(
+        dataclasses.replace(
+            saved.artifact,
+            kind="svg",
+            bytes_sha256=hashlib.sha256(data).hexdigest(),
+            size_bytes=len(data),
+        ),
+        text_path,
+        saved.receipt,
+    )
+    return dataclasses.replace(saved, svg_text=text)
+
+
 def _transparent_from_archive(saved, rel_id: str, sink: list | None, out_dir: Path):
     """活 Figure 不在、只能用存档图时的「透明那一遍」（用户 12-14 选 A）：不重跑脚本，
     从存档 PDF 里摘掉**确认**是页面底 / 图区底的矩形（依据是配对 SVG，见 `engine/archivebg`），别的白色元素保留。
@@ -5717,6 +5759,10 @@ def _execution_source(
                     {"id": rel_id},
                 )
         if not snapshot_live:
+            if include_svg and with_text_svg and origin is None:
+                return _archive_with_live_text(
+                    saved, rel_id, overrides, dpi, out_dir, reference, artifact_source
+                )
             return saved
     if snapshot_live:
         existing_only = True

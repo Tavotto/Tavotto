@@ -1374,13 +1374,15 @@ def test_original_export_pair_serves_text_but_saved_snapshot_baseline_stays_path
     body, outputs = output(client, spec(source, scope="original", formats=("pdf", "svg")))
     assert body["status"] == "done", body
     assert_svg(body, outputs["svg"], text=True)
-    # 存下快照：#1185 等价证人那份基准字节仍是 path，没有被文字版替换
+    # 存下快照：#1185 等价证人那份基准字节仍是 path，没有被文字版替换；图关掉后交的就是它
     saved = client.post("/api/layouts/first?target=project", json=document(source, []))
     assert saved.status_code == 200, saved.get_json()
     reference = saved.get_json()["figure_snapshots"]["panel"]
-    body, outputs = output(
-        client, spec(source, scope="original", formats=("svg", "pdf"), reference=reference)
-    )
+    value = spec(source, scope="original", formats=("svg", "pdf"), reference=reference)
+    body, outputs = output(client, value)
+    assert_svg(body, outputs["svg"], text=True)  # 图还开着：由它补文字版
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    body, outputs = output(client, value)
     assert_svg(body, outputs["svg"], text=False)
 
 
@@ -1865,7 +1867,7 @@ def test_full_project_snapshot_store_reclaims_unreferenced_edits_on_save(project
     # The overwritten edit is referenced by nothing any more.
     assert first_ref["snapshotId"] not in archives
     body, outputs = output(client, spec(source, scope="original", reference=kept_ref))
-    assert_svg(body, outputs["svg"])
+    assert_svg(body, outputs["svg"], text=True)
     # A reference whose variant was reclaimed asks for a rerun in one line, like any
     # missing snapshot; it is never an unexplained failure.
     stale = client.post(
@@ -2201,3 +2203,85 @@ def test_svg_outline_text_option_writes_no_text_elements(project, scope, formats
         assert outputs["svg"]["manifest"]["text_outlined"] is True
     if "pdf" in formats:
         assert outputs["pdf"]["status"] == "done"
+
+
+def _edited_and_saved(client, source):
+    """改一处标题、保存排版：编辑过的图也会存档，之后的导出带着这份存档的引用。"""
+    manifest = client.post("/api/engine/render", json={"id": source, "patches": []}).get_json()[
+        "manifest"
+    ]
+    gid = next(e["gid"] for e in manifest["elements"] if e.get("role") == "line")
+    patches = [{"gid": gid, "prop": "color", "value": "#005585"}]
+    assert (
+        client.post("/api/engine/render", json={"id": source, "patches": patches}).status_code
+        == 200
+    )
+    saved = client.post("/api/layouts/first?target=project", json=document(source, patches))
+    assert saved.status_code == 200, saved.get_json()
+    return patches, saved.get_json()["figure_snapshots"]["panel"]
+
+
+def _source_title_kept(body, item):
+    assert item["status"] == "done", body
+    root = ET.fromstring((Path(body["export_dir"]) / item["name"]).read_bytes())
+    return any(
+        "Source title" in "".join(t.itertext())
+        for t in root.iter("{http://www.w3.org/2000/svg}text")
+    )
+
+
+@pytest.mark.parametrize("formats", [("svg",), ("svg", "pdf")], ids=["svg", "svg-pdf"])
+@pytest.mark.parametrize("scope", ["original", "canvas"])
+def test_an_edited_and_saved_figure_still_exports_editable_svg_text(project, scope, formats):
+    """存档里只有轮廓版 SVG；图还开着时文字版照样要交，线色也是改后的。"""
+    client, _ = project
+    source = run_script(client)
+    patches, reference = _edited_and_saved(client, source)
+    value = spec(source, scope=scope, formats=formats, patches=patches, reference=reference)
+    body, outputs = output(client, value)
+    assert _source_title_kept(body, outputs["svg"])
+    data = (Path(body["export_dir"]) / outputs["svg"]["name"]).read_text(encoding="utf-8")
+    assert "#005585" in data.lower()
+    assert outputs["svg"].get("text_outlined") is not True
+    # 用户选了「转为轮廓」就照旧
+    body, outputs = output(client, {**value, "svg_outline_text": True})
+    assert not _source_title_kept(body, outputs["svg"])
+
+
+@pytest.mark.parametrize("scope", ["original", "canvas"])
+def test_the_text_variant_follows_the_archive_not_later_edits(project, monkeypatch, scope):
+    """存档后又改了颜色、却用旧存档导出：文字版画的是存档那一版。图关掉后交轮廓版，不为此重跑脚本。"""
+    client, root = project
+    source = run_script(client)
+    patches, reference = _edited_and_saved(client, source)
+    later = [{**patches[0], "value": "#AA3377"}]
+    assert (
+        client.post("/api/engine/render", json={"id": source, "patches": later}).status_code == 200
+    )
+    value = spec(source, scope=scope, patches=patches, reference=reference)
+    body, outputs = output(client, value)
+    data = (Path(body["export_dir"]) / outputs["svg"]["name"]).read_text(encoding="utf-8").lower()
+    assert _source_title_kept(body, outputs["svg"])
+    assert "#005585" in data and "#aa3377" not in data
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    monkeypatch.setattr(pool, "get", lambda *a, **k: pytest.fail("SVG export reran the script"))
+    body, outputs = output(client, value)
+    assert not _source_title_kept(body, outputs["svg"])
+
+
+def test_a_live_figure_of_another_run_lends_no_text(project, monkeypatch):
+    """活 Figure 换过一次执行：文字版对不上存档，原样交存档的轮廓版。"""
+    client, _ = project
+    source = run_script(client)
+    patches, reference = _edited_and_saved(client, source)
+    seen = []
+
+    def other_run(*args, expect_receipt_id=None, **kwargs):
+        seen.append(expect_receipt_id)
+        raise m.FigureIdentityChanged(source)
+
+    monkeypatch.setattr(m, "_serialize_figure_with_worker", other_run)
+    value = spec(source, scope="original", patches=patches, reference=reference)
+    body, outputs = output(client, value)
+    assert seen == [reference["receiptId"]]
+    assert not _source_title_kept(body, outputs["svg"])
