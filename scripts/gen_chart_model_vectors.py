@@ -1553,6 +1553,14 @@ def _radial_and_xy_cases(binding):
         style_sources={"marker": "head"},
     )
     yield case("row-arrows-group-marker", linked, "ok", binding)
+    floored = copy.deepcopy(linked)
+    floored["series"][1]["marker_geometry"][0].update(
+        shape="o", interior="open", stroke_width=0.08, min_stroke=0.24
+    )
+    yield case("group-marker-pen-floor", floored, "ok", binding)
+    unstroked = copy.deepcopy(linked)
+    unstroked["series"][1]["marker_geometry"][0]["min_stroke"] = 0.24
+    yield case("group-marker-pen-floor-without-a-pen", unstroked, "chart_model_invalid", binding)
     symbols = copy.deepcopy(endpoint)
     head = symbols["series"][0]
     head["style"]["marker"] = "s"
