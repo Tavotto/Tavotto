@@ -4079,6 +4079,10 @@ type OriginCopyReceipt = {
   pages?: string[]
   /** 没有照预览写进副本的项（数据在前）；全部写成时没有这个字段 */
   not_saved?: OriginNotSaved[]
+  /** 副本与原工程逐字节相同：这次的改动一项都没写进去 */
+  nothing_written?: boolean
+  /** 多页保存时，改动一项都没写进去的图页 */
+  unwritten_pages?: string[]
 }
 
 function originPageEdits(panel: PanelObject, revision: string) {

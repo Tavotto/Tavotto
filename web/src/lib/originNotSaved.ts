@@ -39,9 +39,9 @@ export function originNotSavedMessage(
     }
     return pageCount > 1 && entry.page ? t('topbar.originPageItem', { ns: 'workspace', page: entry.page, item }) : item
   }
-  // 一项没写进去，图上别的值（刻度、位置）往往跟着不同：有用户改过的项可点名时，只点那些
-  const specific = entries.filter(e => e.reason !== 'follows')
-  const said = specific.length ? specific : entries
+  // 一项没写进去，图上别的值（刻度、位置、内部绑定）往往跟着不同：只点用户改过的项。
+  // 后端保证至少有一项不是跟着变的。
+  const said = entries.filter(e => e.reason !== 'follows')
   const list = (kind: OriginNotSaved['kind']) => {
     const names = [...new Set(said.filter(e => e.kind === kind).map(name))]
     const shown = names.slice(0, NAMED).join(t('topbar.originListJoin', { ns: 'workspace' }))

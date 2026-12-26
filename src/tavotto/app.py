@@ -3262,6 +3262,31 @@ def _origin_copy_differences(hot, embedded, dataset, manifest, svg, captions) ->
     return differences
 
 
+# (project digest, page, code) -> the patches last suggested for it. Bounded: it
+# only has to outlive the preview the user is looking at.
+_ORIGIN_PROMPTS: dict = {}
+
+
+def _origin_prompt_repeats(digest, body, response) -> bool:
+    """Whether an accepted preview suggestion came back with the same question.
+
+    Accepting it cannot help then, so the copy is saved with notes instead.
+    """
+    reason = response.get_json()
+    patches = (reason.get("params") or {}).get("patches")
+    if not patches:
+        return False
+    key = digest, body["origin_source"].get("page"), reason["code"]
+    previous = _ORIGIN_PROMPTS.pop(key, None)
+    shown = [(p["gid"], p["prop"], p["value"]) for p in body.get("patches", [])]
+    if previous and all(entry in shown for entry in previous):
+        return True
+    _ORIGIN_PROMPTS[key] = [(p["gid"], p["prop"], p["value"]) for p in patches]
+    while len(_ORIGIN_PROMPTS) > 64:
+        del _ORIGIN_PROMPTS[next(iter(_ORIGIN_PROMPTS))]
+    return False
+
+
 def _save_origin_with_notes(pages, original):
     """Write every change that has a native form and report every other one.
 
@@ -3384,7 +3409,7 @@ def _save_origin_with_notes(pages, original):
     for body, *_ in displayed:
         previews.setdefault(body["origin_source"].get("page"), "unchanged")
 
-    not_saved = []
+    not_saved, unwritten = [], []
     for name, body, hot, embedded, plan, dropped, reasons in outcomes:
         differences = []
         try:
@@ -3412,7 +3437,9 @@ def _save_origin_with_notes(pages, original):
             dropped = originsoftsave.changes(body, embedded)
             differences = [originsoftsave.appearance()]
         asked = originsoftsave.changes(body, embedded)
-        not_saved += originsoftsave.report(
+        if asked and set(asked) <= set(dropped):
+            unwritten.append(name)
+        entries = originsoftsave.report(
             name,
             dropped,
             differences,
@@ -3420,9 +3447,17 @@ def _save_origin_with_notes(pages, original):
             reasons=reasons,
             changed={(item[1], item[2]) for item in asked if item[0] == "style"},
         )
+        if originsoftsave.unattributed(entries):
+            raise ValueError("The reopened copy differs and no change explains it")
+        not_saved += entries
     for _, hot, _ in displayed:
         _assert_chart_source(hot.path, hot.source_sha256)
-    return candidate, plans, previews, sibling_previews, not_saved
+    notes = {"not_saved": not_saved} if not_saved else {}
+    if not_saved and candidate == original:
+        notes["nothing_written"] = True
+    elif unwritten and len(pages) > 1:
+        notes["unwritten_pages"] = unwritten
+    return candidate, plans, previews, sibling_previews, notes
 
 
 @app.post("/api/assets/origin-copy")
@@ -3467,7 +3502,7 @@ def api_origin_copy():
                 )
 
     name = None
-    not_saved = None
+    notes = None
 
     def page_error(response):
         # Suggestions from one panel must never be applied to another panel by the UI.
@@ -3493,6 +3528,8 @@ def api_origin_copy():
             name = item["origin_source"].get("page")
             plan = _plan_origin_page(item, project)
             if not isinstance(plan, _OriginPagePlan):
+                if _origin_prompt_repeats(digest, item, plan):
+                    raise ValueError("The preview suggestion was accepted and is asked again")
                 return page_error(plan)
             combined.include(plan.edits)
             plans.append(plan)
@@ -3527,8 +3564,8 @@ def api_origin_copy():
         except (ValueError, OverflowError, OSError, RuntimeError, RenderChildError):
             LOG.warning("Origin copy could not be saved with notes", exc_info=True)
             return page_error(refusal)
-        candidate, plans, previews, sibling_previews, not_saved = soft
-    first = pages[0]["origin_source"].get("page") if not_saved is not None else plans[0].name
+        candidate, plans, previews, sibling_previews, notes = soft
+    first = pages[0]["origin_source"].get("page") if notes is not None else plans[0].name
     preview_status = previews[first]
     sibling_previews.update({k: v for k, v in previews.items() if k != first})
     widened = list(dict.fromkeys(column for plan in plans for column in plan.widened))
@@ -3555,7 +3592,7 @@ def api_origin_copy():
                         "sibling_previews": sibling_previews,
                         "widened_columns": widened,
                         **({"pages": list(previews)} if batch else {}),
-                        **({"not_saved": not_saved} if not_saved else {}),
+                        **(notes or {}),
                     }
                 ), 201
             except FileExistsError:

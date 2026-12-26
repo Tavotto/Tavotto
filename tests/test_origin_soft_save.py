@@ -1,5 +1,6 @@
 """Saving an Origin copy writes what it can and names everything it could not."""
 
+import dataclasses
 import random
 from pathlib import Path
 
@@ -130,6 +131,7 @@ def test_nothing_writable_still_saves_the_original_bytes(project, monkeypatch):
     body, _ = _shown(client, page, edits)
     result = _save(client, body)
     assert read_origin_copy(result) == IRIS
+    assert result["nothing_written"] is True
     assert {(e["gid"], e["prop"]) for e in edits} <= _missed(result)
 
 
@@ -179,6 +181,7 @@ def test_one_bad_page_does_not_hold_back_the_other(project):
     bad, _ = _shown(client, b, [_patch(title, "ha", "right")])
     result = _save(client, {"pages": [good, bad]})
     assert {entry["page"] for entry in result["not_saved"]} == {"Graph2"}
+    assert result["unwritten_pages"] == ["Graph2"]
     assert (title, "ha") in _missed(result)
 
 
@@ -314,3 +317,54 @@ def test_a_moved_waterfall_plot_area_reopens_where_it_was_shown(project, name):
     assert _values(cold["manifest"])["axes_0", "position"] == pytest.approx(
         _values(hot["manifest"])["axes_0", "position"], abs=2e-4
     )
+
+
+def test_an_accepted_suggestion_that_is_asked_again_falls_to_the_noted_save(project, monkeypatch):
+    client, _ = project
+    page = _page(client, IRIS, "iris.opju")
+    plan = m._plan_origin_page
+
+    def insisting(body, pages):
+        values = {(p["gid"], p["prop"]): p["value"] for p in body.get("patches", [])}
+        if "xlim" in {prop for _, prop in values}:
+            value = [values["axes_0", "xlim"][0], values["axes_0", "xlim"][1] + 1]
+            return m._import_error(
+                "origin_copy_viewport", 409, {"patches": [_patch("axes_0", "xlim", value)]}
+            )
+        return plan(body, pages)
+
+    monkeypatch.setattr(m, "_plan_origin_page", insisting)
+    monkeypatch.setattr(m, "_ORIGIN_PROMPTS", {})
+    color = _patch("axes_0.lines_1", "color", "#985691")
+    body, _ = _shown(client, page, [color, _patch("axes_0", "xlim", [4, 9])])
+    first = client.post("/api/assets/origin-copy", json=body)
+    assert first.status_code == 409
+    body, _ = _shown(client, page, [color, *first.get_json()["params"]["patches"]])
+    result = _save(client, body)
+    assert ("axes_0", "xlim") in _missed(result)
+    assert ("axes_0.lines_1", "color") not in _missed(result)
+    assert "nothing_written" not in result
+
+
+def test_a_difference_that_no_change_explains_refuses_the_copy(project, monkeypatch):
+    client, _ = project
+    page = _page(client, IRIS, "iris.opju")
+    real = originsoftsave.object_differences
+
+    def phantom(wanted, actual):
+        stray = dict(gid="axes_0.lines_3", prop="color", wanted=1, actual=2, kind="style")
+        return [*real(wanted, actual), stray]
+
+    body, _ = _shown(client, page, [_patch("axes_0.lines_1", "color", "#985691")])
+    monkeypatch.setattr(originsoftsave, "object_differences", phantom)
+    plan = m._plan_origin_page
+
+    def rejecting(body, pages):
+        return dataclasses.replace(
+            plan(body, pages),
+            verify=lambda candidate: m._import_error("origin_copy_preview", 409),
+        )
+
+    monkeypatch.setattr(m, "_plan_origin_page", rejecting)
+    response = client.post("/api/assets/origin-copy", json=body)
+    assert response.status_code == 409, response.get_json()

@@ -246,15 +246,24 @@ function SaveOriginCopyItem() {
       const notSaved = result.not_saved?.length ? result.not_saved : undefined
       if (notSaved) {
         const panels = [panel, ...(all ? siblings : [])]
-        subline = originNotSavedMessage(notSaved, page => {
+        let listed = originNotSavedMessage(notSaved, page => {
           const owner = panels.find(p => p.originProject?.page === page) ?? panel
           return exactPanelRender(useRenderStore.getState(), owner)?.manifest ?? undefined
         }, panels.length)
+        const joined = (first: typeof listed, second: typeof listed) =>
+          msg('topbar.originTwoNotes', { first, second }, 'workspace')
+        if (result.unwritten_pages?.length) {
+          listed = joined(msg('topbar.originPagesUnwritten', { pages: result.unwritten_pages.join(', ') }, 'workspace'), listed)
+        }
+        // 缩略图沿用原样那一句照样要说；一项都没写进时缩略图本来就没变
+        subline = subline && !result.nothing_written ? joined(subline, listed) : listed
       }
-      const saved = result.widened_columns?.length
+      const saved = result.nothing_written
+        ? msg('topbar.originNothingWritten', { file: result.file }, 'workspace')
+        : result.widened_columns?.length
         ? msg('topbar.originCopySavedWithDouble', { file: result.file, columns: result.widened_columns.join(', ') }, 'workspace')
         : msg('topbar.originCopySaved', { file: result.file }, 'workspace')
-      useUiStore.getState().setStatus(saved, 'done', {
+      useUiStore.getState().setStatus(saved, result.nothing_written ? 'info' : 'done', {
         subline,
         // 这几项要用户核对：不自己走
         sticky: !!notSaved,

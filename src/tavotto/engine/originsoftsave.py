@@ -296,6 +296,15 @@ def report(page, dropped, differences, *, patches=(), reasons=None, changed=None
             why = reasons.get(item, "unsupported")
         else:
             follows = entry["kind"] != "data" and changed is not None and key not in changed
+            # A legend swatch's link to its curve is how the colour is kept, never
+            # a second thing the user changed.
+            follows = follows or (
+                entry["prop"] == "binding"
+                and any(
+                    other["gid"] == entry["gid"] and other["prop"] != "binding"
+                    for other in differences
+                )
+            )
             why = "follows" if follows else "mismatch"
         entries.append({**entry, "reason": why})
     asked = _values(patches)
@@ -327,3 +336,8 @@ def report(page, dropped, differences, *, patches=(), reasons=None, changed=None
     order = {"mismatch": 1, "follows": 2}
     entries.sort(key=lambda entry: (entry["kind"] != "data", order.get(entry["reason"], 0)))
     return [{"page": page, **entry} for entry in entries]
+
+
+def unattributed(entries: list[dict]) -> bool:
+    """Differences that no change of the user explains: the copy was written wrongly."""
+    return bool(entries) and all(entry["reason"] == "follows" for entry in entries)
