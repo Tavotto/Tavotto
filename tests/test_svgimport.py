@@ -1008,3 +1008,65 @@ def test_group_names_only_when_asked():
     assert "group_names" not in svgimport.import_svg(svg)
     got = svgimport.import_svg(svg, names=True)
     assert got["group_names"][got["objects"][0]["groupId"]] == "pump"
+
+
+def test_measure_selected_subtrees_keeps_source_identity_and_parent_coordinates():
+    source = """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 80' width='120mm' height='80mm'>
+    <defs><g id='origin'><circle r='4'/><circle cx='1' cy='-1' r='1' fill='white'/></g></defs>
+    <g transform='translate(8 3)' fill='#728089'>
+      <g id='ignored'><rect width='12' height='6'/></g>
+      <g id='assembly'>
+        <use id='left' href='#origin' x='22' y='30'/>
+        <use id='right' href='#origin' x='71' y='30'/>
+        <g display='none'><use id='absent' href='#origin'/></g>
+      </g>
+      <path id='tail' d='M5 70H80' stroke='gray'/>
+    </g></svg>"""
+    original = svgimport.import_svg(source)
+    assert len(original["objects"]) == 6 and "spans" not in original
+
+    def choose(tree):
+        return [e for e in tree.iter() if e.get("id") in {"assembly", "left", "right", "absent"}]
+
+    selected = svgimport.import_svg(source, select=choose)
+    spans = {e.get("id"): pair for e, pair in selected["spans"].items()}
+    assert spans == {"assembly": (0, 4), "left": (0, 2), "right": (2, 4), "absent": (0, 0)}
+
+    def content(items):
+        return [
+            {k: v for k, v in o.items() if k not in ("id", "groupId", "groupPath")} for o in items
+        ]
+
+    assert content(selected["objects"]) == content(original["objects"][1:5])
+    assert svgimport.import_svg(source) == original
+
+
+def test_measure_only_a_use_of_another_visible_object_keeps_its_own_transform():
+    source = """<svg viewBox='0 0 120 80' width='120mm' height='80mm'>
+    <circle id='source' r='2' cx='10' cy='18'/><use id='placement' href='#source' x='33'/>
+    <g transform='translate(60 0)'><use href='#source'/></g></svg>"""
+
+    def both(root):
+        return (e for e in root.iter() if e.get("id"))
+
+    one = svgimport.import_svg(source, select=both)
+    assert {el.get("id"): r for el, r in one["spans"].items()} == {
+        "source": (0, 1),
+        "placement": (1, 2),
+    }
+    a, b = one["objects"]
+    assert b["x"] - a["x"] == pytest.approx(33, abs=0.001)
+    empty = svgimport.import_svg(source, select=lambda _root: ())
+    assert empty["spans"] == {} and empty["objects"] == []
+
+
+def test_measurement_accounts_for_clips_and_invisible_selections():
+    source = """<svg width='80' height='40'>
+    <defs><clipPath id='window'><rect x='6' y='6' width='28' height='28'/></clipPath></defs>
+    <g id='cut' clip-path='url(#window)'><circle cx='18' cy='18' r='17'/></g>
+    <g id='hidden' opacity='0'><path d='M3 3H48' stroke='#555'/></g>
+    <g id='missing' visibility='hidden'><path d='M3 3H48' stroke='#555'/></g></svg>"""
+    parts = svgimport.import_svg(source, select=lambda tree: [e for e in tree if e.get("id")])
+    spans = {el.get("id"): r for el, r in parts["spans"].items()}
+    assert spans == {"cut": (0, 2), "hidden": (0, 0), "missing": (0, 0)}
+    assert parts["objects"][1]["clipMask"]
