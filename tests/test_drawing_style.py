@@ -240,3 +240,59 @@ def test_visible_new_material_is_reviewed_without_losing_the_revision(monkeypatc
     first = cp.ask_vector_edits("调整阴影颜色", canvas, draw=True)
     assert cp.look_again(first, "调整阴影颜色", canvas) is first
     assert len(asked) == 2 and "画法复核" in asked[1] and "8 个圆形" in asked[1]
+
+
+def _marks(body, defs=""):
+    return f"<svg viewBox='0 0 180 128'><defs>{defs}</defs>{body}</svg>"
+
+
+FADE = (
+    "<linearGradient id='g'><stop stop-color='#4fc3ff'/>"
+    "<stop offset='1' stop-color='#0050e0'/></linearGradient>"
+)
+GLOW = (
+    "<radialGradient id='h'><stop stop-color='#ffee00' stop-opacity='.8'/>"
+    "<stop offset='1' stop-color='#ffee00' stop-opacity='0'/></radialGradient>"
+)
+CARDS = "".join(
+    f"<rect x='{x + 1}' y='21' width='44' height='70' fill='#000' fill-opacity='.18'/>"
+    f"<rect x='{x}' y='20' width='44' height='70' fill='url(#g)'/>"
+    f"<circle cx='{x + 22}' cy='55' r='18' fill='url(#h)'/>"
+    for x in (12, 68, 124)
+)
+
+
+def test_decorative_backdrop_cards_shadows_and_halos_are_named():
+    backdrop = "<rect x='2' y='2' width='176' height='106' fill='url(#g)'/>"
+    (cue,) = feedback(_marks(backdrop + CARDS, FADE + GLOW))
+    for word in ("渐变底", "3 个大面积方块", "3 处错开的半透明投影", "3 处向外渐到透明的光晕"):
+        assert word in cue
+
+
+def test_one_line_width_everywhere_is_named_and_two_widths_are_not():
+    def rows(widths):
+        return _marks(
+            "".join(
+                f"<path d='M10 {10 + 8 * i}H{40 + 7 * i}' stroke='#222' stroke-width='{w}'/>"
+                for i, w in enumerate(widths)
+            )
+        )
+
+    assert "只有一种线宽" in feedback(rows([0.5] * 9))[0]
+    assert feedback(rows([0.5] * 7)) == []
+    assert feedback(rows([0.5] * 8 + [0.25])) == []
+
+
+def test_meaningful_gradients_and_plain_shapes_are_not_reported():
+    bar = "<rect x='40' y='100' width='100' height='6' fill='url(#g)'/>"
+    field = "<rect x='10' y='10' width='50' height='40' fill='url(#g)'/>"
+    cloud = "<circle cx='120' cy='40' r='20' fill='url(#h)'/>"
+    pale = "".join(
+        f"<rect x='{x}' y='60' width='30' height='20' fill='#e8f1fa'/>" for x in (10, 50, 90)
+    )
+    assert feedback(_marks(bar + field + cloud + pale, FADE + GLOW)) == []
+    assert feedback(_marks(bar + bar.replace("y='100'", "y='112'"), FADE)) == []
+
+
+def test_the_prompts_rule_out_a_row_of_capsule_cards():
+    assert "胶囊卡片" in svgdraw.writing_rules(PAGE)
