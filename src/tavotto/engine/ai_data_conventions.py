@@ -648,6 +648,20 @@ def repeat_columns(cols: Sequence[str]) -> bool:
     )
 
 
+def response_counts(cols: Sequence[str]) -> bool:
+    """每列各是一种反应的次数，不能只因为列名里有一个 n 就当成计数。"""
+    return all(
+        re.fullmatch(r"(?:number|nr\.?|count)[\s_\-]+[^\W\d_][\w \-]*|.+(?:次数|次數)", c, re.I)
+        for c in cols
+    )
+
+
+def numbered_measures(cols: Sequence[str]) -> bool:
+    """同名的一系列参数，从 1 起连续编号。不能据此把它们当成同一个量的重复测量。"""
+    first = re.fullmatch(r"([^\W\d_][^\d]*)1", cols[0])
+    return bool(first and all(c == f"{first[1]}{i}" for i, c in enumerate(cols, 1)))
+
+
 def channel_index_name(cols: Sequence[str]) -> str | None:
     """同一个量的连续编号通道，末列明确写了这个量的合计。仅提出序号轴，能否采用还要逐行核对。"""
     if not 3 <= len(cols) <= 6 or any(len(c) > 160 for c in cols):

@@ -7096,6 +7096,52 @@ def _with_conventions(cands: Candidates, values: adf.DataSummary | None) -> Cand
     return replace(cands, items=tuple(items))
 
 
+def _respondent_measures(s: adf.DataSummary):
+    """一个受试者一行的反应计数，或两个条件下各一行、每行有同一套编号参数。
+    表形只决定按哪些列分别出图，是否配对仍要问。各项计数使用原值，不假设总试次数一致。
+    """
+    if (
+        not s.rows
+        or s.large is not None
+        or s.sections
+        or not 5 <= len(s.columns) <= MAX_CANDIDATES + 2
+        or s.columns[0] not in s.id_like
+        or error_columns(s)
+    ):
+        return None
+    key = s.columns[0]
+    ids = {row[0].strip() for row in s.rows}
+    if "" in ids:
+        return None
+    by = coded_group(s)
+    if by:
+        if (
+            by != s.columns[1]
+            or len(ids) != len(s.rows)
+            or s.per_column[by].numeric != len(s.rows)
+            or not conventions.response_counts(s.columns[2:])
+        ):
+            return None
+        ys = s.columns[2:]
+        for col in ys:
+            if any(n < 0 or not n.is_integer() for n in _numbers(s, col)):
+                return None
+    else:
+        by = s.columns[-1]
+        ys = s.columns[1:-1]
+        if (
+            s.groups.get(by) != 2
+            or s.per_column[by].text_count != len(s.rows)
+            or len(ids) * 2 != len(s.rows)
+            or not conventions.numbered_measures(ys)
+            or _pairing_unit(s, by, [key]) != key
+        ):
+            return None
+    if any(c in s.id_like or s.per_column[c].numeric != len(s.rows) for c in ys):
+        return None
+    return by, ys
+
+
 def _block_quantity(block) -> str:
     """一块里各列共同的前几层表头 = 指标名；一层都不共同时取第一列组名之前那一段。"""
     levels = [c.split(" · ")[:-1] for c in block]
@@ -7104,17 +7150,32 @@ def _block_quantity(block) -> str:
     return " · ".join(shared) or block[0].rpartition(" · ")[0]
 
 
-def _each_quantity(blocks, picks: dict | None, core) -> Candidates | None:
-    """几个指标不能共用一根轴时，每个指标各出自己的分组比较，轮流排（第一张是第一个指标）；有一个画不出就 None，照原样画。"""
-    each = [core({**(picks or {}), "x": "none", "y": list(b)}) for b in blocks or ()]
-    if not each or not all(isinstance(c, Candidates) and c.items for c in each):
+def _each_quantity(blocks, picks: dict | None, core, *, by=None) -> Candidates | NeedsChoice | None:
+    """每个指标各出自己的分组比较，轮流排（第一张是第一个指标）。指定分组列时一个指标占一列，仍保留是否配对的提问。"""
+    each = []
+    for b in blocks or ():
+        roles = {"group": by, "y": b[0]} if by else {"y": list(b)}
+        result = core({**(picks or {}), "x": "none", **roles})
+        if (
+            by
+            and not each
+            and isinstance(result, NeedsChoice)
+            and result.question_code == "pick_pairing"
+        ):
+            return result
+        if not isinstance(result, Candidates) or not result.items:
+            return None
+        each.append(result)
+    if not each:
         return None
-    # 各指标的标题码、画法都相同：候选上带指标名（`_block_quantity`），界面才分得开它们
+    # 各指标的标题码、画法都相同：候选上带指标名，界面才分得开它们。
     named = [
-        [replace(c, quantity=_block_quantity(b)) for c in one.items] for b, one in zip(blocks, each)
+        [replace(c, quantity=b[0] if by else _block_quantity(b)) for c in one.items]
+        for b, one in zip(blocks, each)
     ]
     turns = [c for row in zip_longest(*named) for c in row if c is not None]
-    return replace(each[0], items=tuple(turns[:MAX_CANDIDATES]))
+    out = replace(each[0], items=tuple(turns[:MAX_CANDIDATES]))
+    return _with_identified_axes(out) if by else out
 
 
 def _checked_error(item, profile, out, values, summary):
@@ -7583,6 +7644,18 @@ def default_candidates(
             cells=rules,
         )
 
+    if (
+        unasked
+        and values
+        and confirmed.design is None
+        and original_picks.get("design") in (None, "unsure")
+        and not original_picks.get("said_paired")
+        and not _PAIR_WORDS.search(hint or "")
+        and (measures := _respondent_measures(values))
+    ):
+        by, ys = measures
+        if compared := _each_quantity([(c,) for c in ys], original_picks, core, by=by):
+            return compared
     blocks = quantity_blocks(values) if unasked and not (picks or {}).get("wide") else None
     out = _each_quantity(blocks, picks, core) or core(picks)
     if (
