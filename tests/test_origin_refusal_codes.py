@@ -543,3 +543,30 @@ def test_a_hidden_and_a_restacked_curve_are_listed_and_the_rest_is_saved(project
         ("axes_0.lines_1", "visible", "unsupported"),
     ]
     assert _values(cold["manifest"])["axes_0.xlabel", "color"] == "#ff0000"
+
+
+# The text at the end of a curve can be dragged, and no project can store where to:
+# the move is listed and the other change on the page is still written.
+@pytest.mark.parametrize("name", ["gStackedLines", "xrdpdf", "OffsetStackArea"])
+def test_a_dragged_end_label_is_listed_and_the_rest_is_saved(project, name):  # noqa: F811
+    client, _ = project
+    raw = next(FIXTURES.rglob(f"{name}.opju")).read_bytes()
+    query = {"page": "Graph2"} if name == "OffsetStackArea" else {}
+    page = _page(client, raw, "labels.opju", **query)
+    base = _shown(client, page)[1]
+    label = next(e for e in base["manifest"]["elements"] if e["gid"] == "axes_0.texts_0")
+    x, y = label["anchor"]
+    body, hot = _shown(
+        client,
+        page,
+        [
+            _patch("axes_0.texts_0", "pos_frac", [x - 0.05, y - 0.04]),
+            _patch("axes_0.xlabel", "color", "#ff0000"),
+        ],
+    )
+    result = _save(client, body)
+    _, cold = _reopen(client, read_origin_copy(result), name="copy.opju", **query)
+    assert assert_saved_or_listed(hot, base, cold, result["not_saved"]) == [
+        ("axes_0.texts_0", "pos_frac", "unsupported")
+    ]
+    assert _values(cold["manifest"])["axes_0.xlabel", "color"] == "#ff0000"
