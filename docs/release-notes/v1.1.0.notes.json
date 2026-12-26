@@ -67,6 +67,19 @@
       }
     },
     {
+      "id": "diagnostic-external-project-folder",
+      "level": "breaking",
+      "area": "other",
+      "title": {
+        "en": "Diagnostic bundles you send no longer include project folder paths outside your home folder",
+        "zh-CN": "发送的诊断包不再包含主目录以外的项目文件夹路径"
+      },
+      "body": {
+        "en": "Before, a diagnostic bundle could contain the path of a project folder outside your home folder, for example on an external drive. The bundle you send no longer includes it.",
+        "zh-CN": "以前，项目位于外置盘等主目录以外的位置时，诊断包可能带有该项目文件夹的路径。现在发送的诊断包不再包含它。"
+      }
+    },
+    {
       "id": "script-folder-no-prompt",
       "level": "breaking",
       "area": "other",
@@ -556,8 +569,8 @@
         "zh-CN": "图多、元素多时更流畅"
       },
       "body": {
-        "en": "Layouts with many figures, plots with thousands of points or lines, many-panel figures and some large images now update faster, and one figure starting up no longer blocks the others.",
-        "zh-CN": "多图排版、含数千个点或线条的图、刻度标签很多的子图和部分大尺寸图像刷新更快；某张图冷启动时，不再阻塞其他图的渲染与切换。"
+        "en": "Layouts with many figures, plots with thousands of points or lines, many-panel figures and some large images now update faster, and one figure starting up no longer blocks the others. Figures with several scatter panels, each with thousands of markers of different sizes, are now drawn once instead of twice before the preview appears; some of their panels may be shown as images in the preview, stay editable, and export as vectors as before.",
+        "zh-CN": "多图排版、含数千个点或线条的图、刻度标签很多的子图和部分大尺寸图像刷新更快；某张图冷启动时，不再阻塞其他图的渲染与切换。含多个散点子图、且每个子图有数千个大小不一标记的图，预览前由绘制两遍改为一遍；部分子图在预览中可能以位图显示，仍可照常编辑，导出的矢量文件不受影响。"
       }
     },
     {
@@ -634,8 +647,8 @@
         "zh-CN": "更多表格可以直接读取"
       },
       "body": {
-        "en": "Tavotto now handles headers below experiment-condition rows, merged group names, error columns under group headers, estimate-with-interval cells, unlabeled row headers and unit rows. Large Excel files are limited by your computer’s memory rather than fixed caps; beyond that you are asked to save as CSV, up to 500 MB.",
-        "zh-CN": "现可识别实验条件行下的表头、合并组名、分组表头下的误差列、置信区间写法、无列名的行首标签及单位行。大型 Excel 按电脑内存读取，超出时提示另存为 CSV（最大 500 MB）。"
+        "en": "Tavotto now handles headers below experiment-condition rows, merged group names, error columns under group headers, estimate-with-interval cells, unlabeled row headers and unit rows. Column names from text files exported by R no longer carry quotation marks, error columns written in pairs such as \"C2 yield\" and \"C2-Error\" are drawn as error bars, and rows that are names, such as strains or materials, are compared side by side instead of joined by a line. Large Excel files are limited by your computer’s memory rather than fixed caps; beyond that you are asked to save as CSV, up to 500 MB.",
+        "zh-CN": "现可识别实验条件行下的表头、合并组名、分组表头下的误差列、置信区间写法、无列名的行首标签及单位行。R 导出的文本表列名不再带引号；成对书写的误差列（如「C2 yield」与「C2-Error」）画成误差棒；每行是一个名称（如菌株、材料）的表改为并排比较，不再连成折线。大型 Excel 按电脑内存读取，超出时提示另存为 CSV（最大 500 MB）。"
       }
     },
     {
@@ -721,12 +734,12 @@
       "level": "improvement",
       "area": "journals",
       "title": {
-        "en": "Centimetre widths and more journal sources",
-        "zh-CN": "期刊图宽支持厘米，来源支持 http 与 Word"
+        "en": "Faster journal requirements, centimetre widths and more sources",
+        "zh-CN": "期刊要求读取更快，图宽支持厘米，来源支持 http 与 Word"
       },
       "body": {
-        "en": "Widths given in centimetres are now listed and checked, and guidelines published only on http pages or as Word files can be included.",
-        "zh-CN": "以厘米规定图宽的要求现在会列出并检查；只提供 http 网页或 Word 投稿须知的期刊也可收录。"
+        "en": "Widths given in centimetres are now listed and checked, and guidelines published only on http pages or as Word files can be included. Reading the journal catalog stored on your computer takes about a quarter of the processing time it did, so choosing a journal and running the submission check respond sooner, especially on a busy computer; this does not change the requirements.",
+        "zh-CN": "以厘米规定图宽的要求现在会列出并检查；只提供 http 网页或 Word 投稿须知的期刊也可收录。读取本机期刊目录所需的处理时间约为原来的四分之一，选择期刊、投稿核对响应更快，电脑繁忙时更明显；提速不改变要求内容。"
       }
     },
     {
@@ -790,8 +803,8 @@
         "zh-CN": "界面更干净、更整齐"
       },
       "body": {
-        "en": "Repeated explanations are gone from the home page, assistant, settings, export and dialogs; cards make one point, panels and tables line up, and buttons have a matte paper finish. Every privacy and usage-statistics disclosure is still there.",
-        "zh-CN": "主页、助手、设置、导出和各对话框删减重复说明，卡片突出一个重点，侧栏与表格对齐，按钮换为哑光纸面质感。隐私与匿名统计的披露内容一项不少。"
+        "en": "Repeated explanations are gone from the home page, assistant, settings, export and dialogs; cards make one point, panels and tables line up, and buttons have a matte paper finish. Switches, notices and image tools look more consistent, and the home page, **Problems** panel and **Contact the author** window are easier to scan. Every privacy and usage-statistics disclosure is still there.",
+        "zh-CN": "主页、助手、设置、导出和各对话框删减重复说明，卡片突出一个重点，侧栏与表格对齐，按钮换为哑光纸面质感；开关、说明条与图片工具样式更统一，首页、「问题」栏与「联系作者」窗口更简洁。隐私与匿名统计的披露内容一项不少。"
       }
     },
     {
@@ -1128,8 +1141,8 @@
         "zh-CN": "启动、更新与激活更稳"
       },
       "body": {
-        "en": "A dropped connection at startup is retried, a page that fails to load offers a reload, an incomplete install offers **Reinstall**, the Windows installer asks you to close AI editors using Tavotto, and two copies activating at once use one device slot.",
-        "zh-CN": "启动时连接中断会自动重试；界面未加载时可重新加载；安装不完整时提供「重新安装」；Windows 更新前提示关闭正在使用 Tavotto 的 AI 编辑器；两个进程同时首次激活只占一个设备名额。"
+        "en": "A dropped connection at startup is retried, a page that fails to load offers a reload, an incomplete install offers **Reinstall**, the Windows installer asks you to close AI editors using Tavotto, two copies activating at once use one device slot, and after a silent install on Windows, uninstalling or reinstalling no longer opens the \"Installer Language\" window.",
+        "zh-CN": "启动时连接中断会自动重试；界面未加载时可重新加载；安装不完整时提供「重新安装」；Windows 更新前提示关闭正在使用 Tavotto 的 AI 编辑器；两个进程同时首次激活只占一个设备名额；Windows 上静默安装后，卸载或重新安装不再弹出英文的语言选择窗口。"
       }
     },
     {
