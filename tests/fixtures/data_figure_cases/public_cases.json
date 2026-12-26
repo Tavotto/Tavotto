@@ -1122,8 +1122,8 @@
     ],
     "replicates": true
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "B2:E17",
     "header_rows": [
@@ -2467,8 +2467,8 @@
      "points_err"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A2:C64",
     "header_rows": [
@@ -3957,8 +3957,8 @@
      "paired_lines"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:E65",
     "header_rows": [
@@ -5056,8 +5056,8 @@
      "scatter"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:Q752",
     "header_rows": [
@@ -5655,8 +5655,8 @@
      "trend_facets"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:U20",
     "header_rows": [

@@ -75,6 +75,7 @@ from .ai_data_figure import (
     drop_stat_rows,
     fill_groups,
     fill_header,
+    followup_intervals,
     frequency_table,
     iter_records,
     iter_table,
@@ -84,6 +85,8 @@ from .ai_data_figure import (
     measured_sections,
     nameless_tail,
     normalized_readings,
+    paired_curves,
+    parallel_sections,
     parse_cell,
     parse_date,
     parse_when,
@@ -95,6 +98,7 @@ from .ai_data_figure import (
     repeated_panels,
     repeated_rows,
     resolve_header,
+    same_spans,
     settle_percent_scale,
     split_interval_cells,
     table_from_text,
@@ -162,12 +166,12 @@ def read_xlsx(path, sheet, header_row=None, units_row=False, layers=None, region
     return grid_table(numbers, cells, header_row, units_row, layers, region)
 
 
-def read_sections_xlsx(path, sheet, mode):
+def read_sections_xlsx(path, sheet, mode, details=None):
     """按原行号重新核对重复的表段，表结构或数值关系变了就拒绝沿用旧图。"""
     with XlsxBook(path) as book:  # noqa: F821 - 同源内嵌
         table = book.read(sheet, percent_cell=NumberCell)
         result = measured_sections(table, book.row_numbers, book.merges)
-    if not result or result[0] != mode:
+    if not result or result[0] != mode or (details is not None and result[-1] != details):
         raise ValueError("data_header_invalid")
     return result[1:3]
 
@@ -546,11 +550,13 @@ def trend_data(
     by_row=False,
     negate=False,
     base=None,
+    endpoints=False,
 ):
     """每个（分面, 分组, y 列, 个体）一条序列 `(xs, vals)`，按 x 稳定排序（同 x 保持行序）。x 不是值（日期格式不对 / 非数）、
     分组 / 分面 / 个体为空的行不画；y 不是数 → NaN（折线在这里断开，不插值不填 0）。
     `err`（误差列名，配方的 `err`：单个 y 是一个列名，多个 y 是与 `ys` 等长的列名数组，每个 y 配各自的）：另给 `d["errs"]`——每个（分面, 分组, y 列）一条 `(xs, ys, 误差)`，只含 x 与 y 都有值的行，按 x 稳定排序；
     误差格是空 / NaN / 文字 / 负数 = NaN（这个点没有误差线）。不给 `err` 时返回的字典里没有 `errs`。
+    `endpoints`：误差列另有对应的上下界时，用中心值减下界、上界减中心值，保留不对称的两侧。
     `by_row`：横轴来回扫描的曲线，序列按行的先后、不按 x 排序。`negate`：每个 y 取负（阻抗谱按惯例画 −Z″，轴标题写明负号）。
     `base`（`(背景列, 从第几个 y 起)`）：分峰图里峰列不含背景时，把这几个 y 逐行加上背景列的值；背景缺的那一点不画。"""
     xi = header.index(x)
@@ -562,6 +568,11 @@ def trend_data(
     eis = None
     if err:
         eis = [header.index(e) for e in ([err] if isinstance(err, str) else err)]
+        if endpoints:
+            limits = [
+                (header.index(header[e] + " lower"), header.index(header[e] + " upper"))
+                for e in eis
+            ]
     panels, groups, series, epoints = [], [], {}, {}
     for r in rows:
         if x_is_date:
@@ -592,9 +603,15 @@ def trend_data(
             series.setdefault((p, g, y, u), []).append((xv, v if kind == "numeric" else math.nan))
             if eis is not None and kind == "numeric":
                 ek, ev = parse_cell(r[eis[k]])
-                epoints.setdefault((p, g, y), []).append(
-                    (xv, v, ev if ek == "numeric" and ev >= 0 else math.nan)
-                )
+                spread = ev if ek == "numeric" and ev >= 0 else math.nan
+                if endpoints:
+                    a, b = limits[k]
+                    _, low = parse_cell(r[a])
+                    _, high = parse_cell(r[b])
+                    if not low <= v <= high:
+                        raise ValueError("data_header_invalid")
+                    spread = (v - low, high - v)
+                epoints.setdefault((p, g, y), []).append((xv, v, spread))
     out = {}
     for key, pairs in series.items():
         if not by_row:
@@ -647,7 +664,10 @@ def trend_error_points(d, p, g, y):
     """误差线取自现成的误差列：这一条（分面 p、分组 g、y 列）里每个有误差值的点 `(x, y, 误差)`；误差是空 / NaN 的点不出现在这里（点仍由点 / 线那一层画出来）。"""
     xs, ys, errs = d["errs"].get((p, g, y), ([], [], []))
     keep = [(a, b, c) for a, b, c in zip(xs, ys, errs) if c == c]
-    return [k[0] for k in keep], [k[1] for k in keep], [k[2] for k in keep]
+    widths = [k[2] for k in keep]
+    if widths and isinstance(widths[0], tuple):
+        widths = [list(side) for side in zip(*widths)]
+    return [k[0] for k in keep], [k[1] for k in keep], widths
 
 
 def finite_pairs(xs, vals):
@@ -714,7 +734,10 @@ def error_xy(xs, centers, lower, upper):
         for a, c, lo, hi in zip(xs, centers, lower, upper)
         if lo == lo and hi == hi
     ]
-    return [k[0] for k in keep], [k[1] for k in keep], [k[2] for k in keep], [k[3] for k in keep]
+    widths = [k[2] for k in keep]
+    if widths and isinstance(widths[0], tuple):
+        widths = [list(side) for side in zip(*widths)]
+    return [k[0] for k in keep], [k[1] for k in keep], widths, [k[3] for k in keep]
 
 
 def fit_segment(pool, logx=False, logy=False):
@@ -2299,6 +2322,10 @@ RUNTIME_FUNCTIONS = (
     repeated_panels,
     treatment_rows,
     measured_sections,
+    followup_intervals,
+    same_spans,
+    paired_curves,
+    parallel_sections,
     text_grid,
     region_cells,
     split_interval_cells,
@@ -3029,7 +3056,7 @@ def _read_lines(recipe, reader: str, *, sections=None) -> list[str]:
             if recipe.stack_xs
             else (", STACK_X, STACK_LABELS" if recipe.stack_labels else "")
         )
-        if sections in ("rows", "panels"):
+        if sections in ("rows", "panels", "factors"):
             more += ", keep_gaps=False"
         if recipe.stack_err:
             more += ", errs=STACK_ERRS"
@@ -3664,9 +3691,32 @@ def _trend_legend_handle_lines(
 PANEL_EXTRA_HEIGHT = 0.6
 
 
-def _series_draw(recipe) -> list[str] | None:
+def _model_indices(recipe, summary):
+    return [
+        i
+        for i, name in enumerate(summary.section_details)
+        if not recipe.keep_levels or name in recipe.keep_levels
+    ]
+
+
+def _series_draw(recipe, summary=None) -> list[str] | None:
     """每个 y 列画成什么：表里有成对的 `X` / `X Fit`（`conventions.fit_pairs`）时，实测 `points`、拟合 `line`、没配上的 `both`；没有成对的 = None（照旧点 + 线）。
-    只给不分组、不分格、不带误差列、只有「点 + 逐点折线」两层的趋势图；脚本与期望值都从这里取。"""
+    同一条件下各有一套坐标的理论值和实测值则按组返回。只有「点 + 逐点折线」两层的趋势图才区分；脚本与期望值都从这里取。"""
+    # 并排的模型和实测分别使用自己的横轴。读表已核对条件的顺序和每对的换算关系，前半组画线、后半组画点。
+    if (
+        summary
+        and summary.sections == "model"
+        and recipe.group == summary.columns[-1]
+        and len(recipe.y) == 1
+        and not recipe.facet
+        and not recipe.unit
+        and recipe.err is None
+        and not recipe.stack
+        and {(ly.mark, ly.summary) for ly in recipe.layers}
+        == {("points", "none"), ("line", "none")}
+    ):
+        n = len(summary.section_details) // 2
+        return ["line" if i < n else "points" for i in _model_indices(recipe, summary)]
     if (
         recipe.group is not None
         or recipe.unit is not None
@@ -3765,7 +3815,15 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
     is_xlsx = _is_xlsx(entry)
     x_is_date = entry.summary.per_column[recipe.x].kind == "date"
     lw = style["line_widths_pt"]
-    draw = _series_draw(recipe)
+    endpoints = entry.summary.sections == "followup" and recipe.err_cols == tuple(
+        y + " 95% CI" for y in recipe.y
+    )
+    followup = endpoints and recipe.facet == entry.summary.columns[1] and not recipe.group
+    draw = _series_draw(recipe, entry.summary)
+    palette = _series_palette(recipe)
+    if draw and recipe.group:
+        n = len(entry.summary.section_details) // 2
+        palette = [palette[i % n % len(palette)] for i in _model_indices(recipe, entry.summary)]
     L = _header(entry, recipe, data_rel, "变化趋势", is_xlsx)
     if is_xlsx:
         L.append(f"SHEET = {recipe.sheet!r}")
@@ -3809,7 +3867,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         f"XLABEL = {typeset_units(_trend_xlabel(recipe, entry.summary))!r}",
         f"YLABEL = {typeset_units(ylabel)!r}",
         f"YLABELS = {[typeset_units(n) for n in legend_names or [adf.axis_label(y, legend_units) for y in recipe.y]]!r}",
-        f"PALETTE = {_series_palette(recipe)!r}",
+        f"PALETTE = {palette!r}",
         *([f"DRAW = {draw!r}"] if draw else []),
         f"LINESTYLES = {list(styles)!r}",
     ]
@@ -3817,9 +3875,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
     if refs:
         L.append(f"REFS = {refs!r}  # 只是参照的曲线：灰色、这种线型、不画圆点")
     if draw:
-        L.append(
-            "# DRAW：每条曲线怎么画——实测画点（points），表里给的拟合值画线（line），成对的同色"
-        )
+        L.append("# DRAW：实测画点（points），表里给的理论或拟合值画线（line），成对的同色")
     if recipe.peak_fit == "relative":
         L.append(
             "# 表里各个峰的数值不含背景：画的时候逐点加上背景（trend_data 的 base），峰才落在谱图上"
@@ -3851,6 +3907,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
     L += [
         "    d = trend_data(header, rows, X, YS, GROUP, FACET, UNIT, X_IS_DATE"
         + (", ERR" if recipe.err is not None else "")
+        + (", endpoints=True" if endpoints else "")
         + (", by_row=True" if recipe.order == "by_row" else "")
         + (", negate=True" if negated else "")
         + (", base=(YS[1], 3))" if recipe.peak_fit == "relative" else ")"),
@@ -3858,13 +3915,28 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
     ]
     L += _rc_lines(style, True)
     runs = (
-        entry.summary.sections == "runs"
+        entry.summary.sections in ("runs", "curves")
         and recipe.facet == entry.summary.columns[-1]
         and not recipe.group
         and len(recipe.y) == 1
     )
     channels = recipe.channel_panels or runs
-    if channels:
+    if followup:
+        width = style["width_double_mm"] / _MM
+        height = 0.5 * width * style["ratio_single"]
+        L += [
+            "    nrows=(len(panels)+1)//2",
+            f"    fig, axes = plt.subplots(nrows, 2, sharex=True, figsize=({width!r}, nrows*{height!r}), squeeze=False)",
+            "    if len(panels)%2:",
+            "        axes[-1][-1].set_visible(False)",
+            "    pools=[]",
+            "    for pi, p in enumerate(panels):",
+            "        ax=axes.flat[pi]",
+            "        for gi,g in enumerate(groups):",
+            "            for yi,y in enumerate(YS):",
+            "                color=PALETTE[yi % len(PALETTE)]",
+        ]
+    elif channels:
         width = style["width_single_mm"] / _MM
         count = entry.summary.groups[recipe.facet] if runs else len(recipe.stack_xs)
         height = width * style["ratio_single"] * (1 + PANEL_EXTRA_HEIGHT * (count - 1))
@@ -3923,7 +3995,8 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
     for layer, tag in zip(recipe.layers, _layer_tags(recipe)):
         if draw:  # 拟合值只画线、实测只画点（点再密也画：没有线替它）
             other = "line" if layer.mark == "points" else "points"
-            L.append(f"                if DRAW[yi] != {other!r}:")
+            idx = "gi" if recipe.group else "yi"
+            L.append(f"                if DRAW[{idx}] != {other!r}:")
         widths = lw[:1] if recipe.convention == "subjects" else lw  # 一条线一个对象：用最细的一档
         for line in _trend_layer_lines(
             layer,
@@ -3998,7 +4071,23 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
             "",
         ]
         return "\n".join(L[:main_at] + _via_runtime(L[main_at:]))
-    if channels:
+    if followup:
+        a, b, diff = entry.summary.section_details
+        is_diff = recipe.y == (diff,)
+        title = f"{b} − {a}" if is_diff else "Mean"
+        if is_diff and recipe.scale not in ("log_y", "log_xy"):
+            L.append(
+                "        ax.axhline(0, linestyle='--', linewidth=0.55, color='0.55', zorder=0, label='_reference')"
+            )
+        L += [
+            "        ax.set_title(p)",
+            "        if pi >= len(panels)-2:",
+            "            ax.tick_params(axis='x',labelbottom=True)",
+            "            ax.set_xlabel(XLABEL)",
+            "        if pi%2==0:",
+            f"            ax.set_ylabel({(title + ' (95% CI)')!r})",
+        ]
+    elif channels:
         L += [
             "        ax.set_title(p)",
             "        if pi == len(panels) - 1:",
@@ -4571,7 +4660,7 @@ def _value_label(recipe, summary) -> str:
     if summary and recipe.stack and summary.section_details:
         if summary.sections == "panels":
             return summary.section_details[0]
-        if summary.sections == "rows":
+        if summary.sections in ("rows", "factors"):
             quantities = {c.rpartition(adf.LAYER_SEP)[0] for c in recipe.stack}
             if len(quantities) == 1 and quantities.issubset(summary.section_details):
                 return next(iter(quantities))
@@ -4635,7 +4724,8 @@ def _xlsx_reader_expr(entry, data: str, sheet: str, prefix: str = "") -> str:
 def _xlsx_table_expr(entry, data: str, sheet: str) -> str:
     """摘要记了「跳过标题行、表头在第几行」才多写这一项，其余（常态）与此前逐字相同。"""
     if entry.summary.sections:
-        return f"read_sections_xlsx({data}, {sheet}, {entry.summary.sections!r})"
+        details = f", {entry.summary.section_details!r}" if entry.summary.section_details else ""
+        return f"read_sections_xlsx({data}, {sheet}, {entry.summary.sections!r}{details})"
     if entry.summary.spatial_grid:
         return f"read_spatial_xlsx({data}, {sheet})"
     row = entry.summary.header_row
@@ -5649,7 +5739,7 @@ def _expected_trend(values, recipe, fits: list | None = None) -> list[dict]:
         negate=recipe.convention == "nyquist_negated",
         base=(recipe.y[1], 3) if recipe.peak_fit == "relative" else None,
     )
-    draw = _series_draw(recipe)
+    draw = _series_draw(recipe, values)
     tags = _layer_tags(recipe)
     out = []
     for p in d["panels"]:
@@ -5660,7 +5750,9 @@ def _expected_trend(values, recipe, fits: list | None = None) -> list[dict]:
                 means = trend_unit_pool(d, p, g, y) if recipe.unit else pool
                 for layer, tag in zip(recipe.layers, tags):
                     m, s = layer.mark, layer.summary
-                    if draw and draw[recipe.y.index(y)] == ("line" if m == "points" else "points"):
+                    if draw and draw[
+                        d["groups"].index(g) if recipe.group else recipe.y.index(y)
+                    ] == ("line" if m == "points" else "points"):
                         continue
                     lab = make_label(tag, g, p, ytag)
                     if m == "points":

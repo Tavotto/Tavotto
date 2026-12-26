@@ -3138,7 +3138,7 @@ def stack_view(
                 else ([by if factors else x, list(labels)] if labels else [])
             ),
             **({"errs": list(errs)} if errs else {}),
-            keep_gaps=s.sections not in ("rows", "panels"),
+            keep_gaps=s.sections not in ("rows", "panels", "factors"),
             **({"factors": list(factors), "x_name": STACK_FACTOR} if factors else {}),
         )
     return replace(
@@ -5370,6 +5370,8 @@ def error_columns(s: adf.DataSummary) -> dict[str, str]:
     for c in s.columns:
         if numeric_like(s.per_column[c]):
             kind = adf.error_kind(c, [o for o in s.columns if o != c])
+            if s.sections == "followup" and c in dict(s.stated_errors):
+                kind = "ci"
             if kind is None and any(c == e for e, _y in s.stated_errors):
                 kind = "unknown"  # 说明了是误差、名字没说是哪一种
             if kind is not None:
@@ -5493,6 +5495,8 @@ def paired_error(s: adf.DataSummary, y: str, axes: tuple[str, ...] = ()) -> str 
 
 def error_kind_of(s: adf.DataSummary, err: str) -> str:
     """误差列名字说的是哪一种（`ERR_KINDS`）；名字没说（`unknown`）或认不出都记 `unknown`——**绝不当成 SD**。"""
+    if s.sections == "followup" and err in dict(s.stated_errors):
+        return "ci95"
     kind = adf.error_kind(err, [o for o in s.columns if o != err])
     return ERR_KIND_OF_NAME.get(kind or "", "unknown")
 
@@ -7029,16 +7033,64 @@ def _section_comparisons(profile, entry, confirmed, values, picks):
         return None
     items = []
     for title in values.section_details:
-        members = tuple((c, STACK_VALUE) for c in cols if c.rpartition(adf.LAYER_SEP)[0] == title)
+        prefix = title + adf.LAYER_SEP
+        members = tuple(
+            (c, c.removeprefix(prefix) if values.sections == "factors" else STACK_VALUE)
+            for c in cols
+            if c.startswith(prefix)
+        )
         out = _row_group_candidates(profile, entry, (label, members), confirmed, values, picks)
         if not out or out.items[0].code != "points_mean":
             return None
-        item = _checked_error(out.items[0], profile, out, values, "mean_sem")
+        item = out.items[0]
+        if values.sections == "rows":
+            item = _checked_error(item, profile, out, values, "mean_sem")
         items.append(replace(item, quantity=title))
         if len(items) == 1:
             first = out
     if items:
         return replace(first, items=tuple(items))
+    return None
+
+
+def _interval_views(profile, entry, confirmed, s):
+    """两组走势及组间差分开画。同一次随访的上下界只跟它自己的中心值。"""
+    if not isinstance(entry, adf.TableEntry) or getattr(entry, "merge", None) is not None:
+        return None
+    first, second, diff = s.section_details
+    x, facet = s.columns[:2]
+    recs = []
+    for ys in ((first, second), (diff,)):
+        errors = tuple(y + " 95% CI" for y in ys)
+        recs.append(
+            _recipe(
+                entry,
+                "line_err",
+                "trend",
+                [("points", "none", "main"), ("line", "none", "overlay")],
+                ys,
+                x=x,
+                facet=facet,
+                err=errors if len(ys) > 1 else errors[0],
+                err_kind=("ci95",) * len(ys) if len(ys) > 1 else "ci95",
+            )
+        )
+    order = enforce_order(profile, recs, confirmed=confirmed, values=s)
+    if order.kept:
+        roles = {
+            "x": x,
+            "y": list(order.kept[0].y),
+            "facet": facet,
+            "group": None,
+            "options": {"x": [x], "y": list(s.section_details), "group": [facet]},
+        }
+        return Candidates(
+            entry.path,
+            entry.sheet,
+            tuple(Candidate("line_err", r, quantity=" / ".join(r.y)) for r in order.kept),
+            confirmed=confirmed,
+            roles=roles,
+        )
     return None
 
 
@@ -7069,7 +7121,12 @@ def default_candidates(
         )
         and not adf._mentioned(hint or "", values.columns if values is not None else [])
     )
-    if unasked and values is not None and values.sections in ("panels", "rows"):
+    if unasked and values and values.sections == "followup":
+        if compared := _interval_views(
+            profile, pick_table(profile, table, sheet, hint), confirmed, values
+        ):
+            return compared
+    if unasked and values is not None and values.sections in ("panels", "rows", "factors"):
         entry = pick_table(profile, table, sheet, hint)
         if compared := _section_comparisons(profile, entry, confirmed, values, original_picks):
             return compared
@@ -7080,11 +7137,11 @@ def default_candidates(
             "y": values.section_details[0],
             "group": values.columns[0],
         }
-    elif unasked and values is not None and values.sections == "runs":
+    elif unasked and values is not None and values.sections in ("runs", "model", "curves"):
         picks = {
             **(picks or {}),
             "x": values.columns[0],
-            "y": values.columns[2],
+            "y": values.columns[1 if values.sections == "curves" else 2],
             "group": values.columns[-1],
         }
     elif unasked and values is not None and values.clock_mode == "cycles":
@@ -7172,6 +7229,33 @@ def default_candidates(
                     _checked_error(item, profile, out, values, "mean_sd") for item in out.items
                 ),
             )
+        if unasked and values and values.sections == "curves":
+            first = out.items[0].recipe
+            if first.err and first.group == values.columns[-1]:
+                split = replace(first, facet=first.group, group=None, why="trend_facets")
+                order = enforce_order(
+                    profile,
+                    [first, split, *(c.recipe for c in out.items[1:] if c.code == "line_points")],
+                    confirmed=out.confirmed,
+                    values=values,
+                )
+                if order.kept:
+                    return replace(out, items=tuple(Candidate(r.why, r) for r in order.kept))
+        if unasked and values and values.sections == "model":
+            first = out.items[0].recipe
+            if (
+                first.family == "trend"
+                and first.y == (values.columns[2],)
+                and first.group == values.columns[-1]
+            ):
+                second = replace(first, y=(values.columns[1],))
+                checked = enforce_order(
+                    profile, [first, second], confirmed=out.confirmed, values=values
+                )
+                if checked.kept:
+                    return replace(
+                        out, items=tuple(Candidate(r.why, r, quantity=r.y[0]) for r in checked.kept)
+                    )
         if unasked and values and values.sections == "runs":
             return _run_views(profile, out, values)
         if unasked and values and values.frequency[:1] == ("counts",):

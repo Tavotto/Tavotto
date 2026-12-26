@@ -4221,6 +4221,304 @@ def treatment_rows(table, numbers):
     return ["Condition", *head[1:]], body, origins, (head[-4],)
 
 
+def same_spans(table):
+    """同宽小表之间必须有贯穿全表的空列，不能从数值变化量猜列界。"""
+    if not 5 <= len(table) <= 5000 or not 7 <= len(table[0]) <= 48:
+        return None
+    spans = []
+    for j, col in enumerate(zip(*table)):
+        if any(c.strip() for c in col):
+            if spans and spans[-1][1] == j:
+                spans[-1][1] += 1
+            else:
+                spans.append([j, j + 1])
+    if not 2 <= len(spans) <= 4 or len({b - a for a, b in spans}) != 1:
+        return None
+    return spans
+
+
+def parallel_sections(table, numbers, merges, spans):
+    """并排指标的两个因子来自同样的合并组头，或来自各自的条件列和明确的受试者号。只按名称比较，不按行号配对。"""
+    if spans[0][1] - spans[0][0] < 4:
+        return None
+    titles = []
+    header = ["Group"] if merges else ["Condition", "Subject"]
+    body = []
+    origins = []
+    reference = None
+    expected = set()
+    for left, right in spans:
+        t = [r[left:right] for r in table]
+        blocks = []
+        if merges:
+            # 量名跨整块，下一层各条件下的列名逐一相同。上方可有一行合并的插图编号。
+            first = int(bool(re.fullmatch(r"(?i)fig(?:ure)?\.?\s*\S+", t[0][0].strip())))
+            if len(t) < first + 5 or any(any(r[1:]) for r in t[: first + 1]):
+                return None
+            title = t[first][0].strip()
+            expected.update((n, left, right - 1) for n in numbers[: first + 1])
+            subs = [j for j, c in enumerate(t[first + 1]) if c.strip()]
+            if not 2 <= len(subs) <= 6 or subs[0] != 0:
+                return None
+            leaves = t[first + 2][: subs[1]]
+            if t[first + 2] != leaves * len(subs):
+                return None
+            for j in subs:
+                expected.add((numbers[first + 1], left + j, left + j + len(leaves) - 1))
+                block = [
+                    (numbers[i], [""], t[i][j : j + len(leaves)])
+                    for i in range(first + 3, len(t))
+                    if any(t[i][j : j + len(leaves)])
+                ]
+                blocks.append((t[first + 1][j].strip(), block))
+        else:
+            if t[0][:2] != ["", ""] or t[1][:2] != ["", ""] or any(t[0][3:]):
+                return None
+            title = t[0][2].strip()
+            leaves = t[1][2:]
+            for n, row in zip(numbers[2:], t[2:]):
+                if not any(row):
+                    continue
+                if row[0].strip():
+                    blocks.append((row[0].strip(), []))
+                person = row[1].strip()
+                if not blocks or not re.fullmatch(
+                    r"(?i)(?:sub(?:ject)?|participant|patient)[ _-]?\d+", person
+                ):
+                    return None
+                blocks[-1][1].append((n, [person], row[2:]))
+            subjects = [{p[0] for _, p, _ in group} for _, group in blocks]
+            if (
+                not 2 <= len(blocks) <= 6
+                or any(len(ids) != len(group) for ids, (_, group) in zip(subjects, blocks))
+                or not set.intersection(*subjects)
+            ):
+                return None
+        axes = [name for name, _ in blocks], leaves
+        if (
+            not title
+            or " · " in title
+            or title in titles
+            or not title.isprintable()
+            or not 2 <= len(leaves) <= 8
+        ):
+            return None
+        if any(
+            not all(names)
+            or len(set(names)) != len(names)
+            or any(parse_cell(c)[0] != "text" or " · " in c for c in names)
+            for names in axes
+        ) or (reference and axes != reference):
+            return None
+        reference = axes
+        header.extend(f"{title} · {c}" for c in leaves)
+        # 多条件横排展开后会增加占位格；补齐之前限制合成表的大小。
+        if (len(body) + sum(len(g) for _, g in blocks)) * (2 + len(spans) * len(leaves)) > 250000:
+            return None
+        for name, group in blocks:
+            if len(group) < 2 or any(
+                sum(parse_cell(v)[0] == "numeric" for v in col) < 2
+                for col in zip(*(cells for _, _, cells in group))
+            ):
+                return None
+            for n, subject, cells in group:
+                if any(parse_cell(v)[0] == "text" for v in cells) or not any(
+                    parse_cell(v)[0] == "numeric" for v in cells
+                ):
+                    return None
+                k = len(titles) * len(leaves)
+                row = [""] * (len(spans) * len(leaves))
+                row[k : k + len(leaves)] = cells
+                body.append([name, *([] if merges else subject), *row])
+                origins.append(n)
+        titles.append(title)
+    if expected != set(merges):
+        return None
+    return header, body, origins, tuple(titles)
+
+
+def paired_curves(table, numbers, merges, spans):
+    """并排的小图保留各自的完整横轴。只合并同一组量、同一套角色的表段；不同取样网格不按行配对。"""
+    if len(spans) != 2:
+        return None
+    width = spans[0][1] - spans[0][0]
+    head = table[1][slice(*spans[0])]
+    if head != table[1][slice(*spans[1])] or not all(c.strip() for c in head):
+        return None
+    x = head[0]
+    if width == 3:
+        # 同一函数的 f(t)、df(t)，每个具名面板都提供逐点、非负的差量，只按给定列画，统计类型未知。
+        y, d = head[1:]
+        function = re.fullmatch(r"([a-zA-Z]\w*)\((\w+)\)", y)
+        if not function or d != "d" + y or x.split()[0] != function[2]:
+            return None
+        if set(merges) != {(numbers[0], a, b - 1) for a, b in spans}:
+            return None
+        labels = [table[0][a].strip() for a, b in spans if not any(table[0][a + 1 : b])]
+        if (
+            len(labels) != 2
+            or len(set(labels)) != 2
+            or any(parse_cell(c)[0] != "text" or not c.isprintable() for c in labels)
+        ):
+            return None
+        mode = "curves"
+        n = 1
+    else:
+        # 每个面板有同一组通道的原值与归一化值；全表须共享常比例，且角色由标题明示。
+        n = (width - 1) // 2
+        if merges or width != 2 * n + 1 or not 2 <= n <= 4:
+            return None
+        y, d = head[1], head[-1]
+        if head[1:] != [y] * n + [d] * n or not re.fullmatch(
+            r"(?i)(?:[a-z]_?r|relative .+|normali[sz]ed .+)", d
+        ):
+            return None
+        labels = []
+        directions = []
+        for k, (a, b) in enumerate(spans):
+            names = table[0][a + 1 : b]
+            if table[0][a] or names[:n] != names[n:]:
+                return None
+            role = (
+                r"(?i)(?:theoretical|theory|model)"
+                if not k
+                else r"(?i)(?:experiment(?:s|al)?|measured)"
+            )
+            keys = []
+            for c in names[:n]:
+                match = re.fullmatch(role + r"\s*\(([^()]+)\)", c.strip())
+                if not match:
+                    return None
+                keys.append(match[1].strip())
+            if not all(keys) or len(set(keys)) != n or (k and directions != keys):
+                return None
+            directions = keys
+            labels.extend(c.strip() for c in names[:n])
+        mode = "model"
+    header = [x, y, d, "Series"]
+    if len(set(header)) != 4:
+        return None
+    scale = None
+    body = []
+    origins = []
+    for k, (a, b) in enumerate(spans):
+        for j in range(n):
+            xy = []
+            for num, r in zip(numbers[2:], table[2:]):
+                if not any(r[a:b]):
+                    continue
+                cells = [r[a], r[a + 1 + j], r[a + 1 + n + j]]
+                coords = [parse_cell(c) for c in cells]
+                if any(t != "numeric" for t, _ in coords):
+                    return None
+                t, v, u = [q for _, q in coords]
+                if xy and t <= xy[-1][0]:
+                    return None
+                if mode == "curves":
+                    if not 0 <= u < v:
+                        return None
+                else:
+                    if scale is None and v:
+                        scale = u / v
+                    if scale is None:
+                        if u:
+                            return None
+                    elif (
+                        not math.isfinite(scale)
+                        or scale <= 0
+                        or not math.isclose(u, v * scale, rel_tol=1e-6)
+                    ):
+                        return None
+                xy.append((t, v))
+                body.append([*cells, labels[k * n + j]])
+                origins.append(num)
+            if len(xy) < 4 or not any(v for _, v in xy):
+                return None
+            if mode == "curves":
+                signs = {v2 > v1 for (_, v1), (_, v2) in zip(xy, xy[1:]) if v1 != v2}
+                if len(signs) < 2:
+                    return None
+    if mode == "model" and scale is None:
+        return None
+    return mode, header, body, origins, tuple(labels)
+
+
+def followup_intervals(table, numbers, merges):
+    """纵向随访表。每次测量严格对应均值、95% 区间下限和上限三行，每项有两组及两者之差。"""
+    width = len(table[0])
+    if not 9 <= width <= 21 or width % 3 or not 11 <= len(table) <= 302 or (len(table) - 2) % 3:
+        return None
+    head = table[1][3:6]
+    if (
+        head[-1].strip().lower() != "difference"
+        or len(set(head)) != 3
+        or any(t.strip() != t or not t for t in head)
+    ):
+        return None
+    starts = range(3, width, 3)
+    if any(table[0][:3] + table[1][:3]) or any(
+        table[1][j : j + 3] != head or any(table[0][j + 1 : j + 3]) for j in starts
+    ):
+        return None
+    titles = [table[0][j].strip() for j in starts]
+    if len(set(titles)) != len(titles) or any(parse_cell(t)[0] != "text" for t in titles):
+        return None
+    expected = {(numbers[0], j, j + 2) for j in starts}
+    if not expected.issubset(merges):
+        return None
+    unit = ""
+    times = []
+    body = []
+    origins = []
+    for i in range(2, len(table), 3):
+        mean, lo, hi = table[i : i + 3]
+        when = re.fullmatch(r"(\d{1,6})\s+(month|week|day|year)s?", mean[0].strip().lower())
+        if not when or (times and (unit != when[2] or int(when[1]) <= times[-1])):
+            return None
+        unit = when[2]
+        times.append(int(when[1]))
+        if mean[1].strip().lower() != "mean" or mean[2] or lo[0] or any(hi[:2]):
+            return None
+        if (
+            " ".join(lo[1].lower().split()) != "95% confidence interval"
+            or lo[2].strip().lower() != "lower bound"
+            or hi[2].strip().lower() != "upper bound"
+        ):
+            return None
+        expected.add((numbers[i], 1, 2))
+        for j, title in zip(starts, titles):
+            row = [when[1], title]
+            centers = []
+            for k in range(j, j + 3):
+                cells = mean[k], lo[k], hi[k]
+                values = [parse_cell(c) for c in cells]
+                if any(tag != "numeric" for tag, _ in values):
+                    return None
+                v, lower, upper = [x for _, x in values]
+                if not lower <= v <= upper or not math.isfinite(upper - lower):
+                    return None
+                centers.append(v)
+                # 半宽只用于标识给定区间和列角色；绘制时用两侧各自的原始端点，不能约成对称棒。
+                row.extend([mean[k], str((upper - lower) / 2), lo[k], hi[k]])
+            # 原表的差值可能按一位小数报告。只接受原差值或按该精度舍入的数，不按区间反推差值。
+            delta = centers[1] - centers[0]
+            if not any(
+                math.isclose(d, centers[2], abs_tol=1e-10) for d in (delta, round(delta, 1))
+            ):
+                return None
+            body.append(row)
+            origins.append(numbers[i])
+    # 标题必须覆盖整组三列。Mean 后的空格已逐行核对，Excel 有时只合并其中的一部分。
+    if not set(merges).issubset(expected):
+        return None
+    header = [unit.title(), "Measure"]
+    for name in head:
+        header.extend([name, name + " 95% CI", name + " 95% CI lower", name + " 95% CI upper"])
+    if len(set(header)) != len(header):
+        return None
+    return header, body, origins, tuple(head)
+
+
 def measured_sections(table, numbers, merges):
     """多段数据在整张表上取证；表头或区域已指定时不用。"""
     if (
@@ -4230,7 +4528,14 @@ def measured_sections(table, numbers, merges):
         or any(len(r) != len(table[0]) for r in table)
     ):
         return None
+    if spans := same_spans(table):
+        if found := paired_curves(table, numbers, merges, spans):
+            return found
+        if found := parallel_sections(table, numbers, merges, spans):
+            return ("factors", *found)
     if merges:
+        if found := followup_intervals(table, numbers, merges):
+            return ("followup", *found)
         if found := repeated_panels(table, numbers, merges):
             return ("panels", *found)
         return None
@@ -4626,6 +4931,12 @@ def _summarize_book(
                     parse=parse_cell,
                     fill_once=False,
                 )
+                if mode == "followup":
+                    got = replace(
+                        got, stated_errors=tuple((name + " 95% CI", name) for name in details)
+                    )
+                if mode == "curves":
+                    got = replace(got, stated_errors=((header[2], header[1]),))
                 return replace(got, kind=kind, sections=mode, section_details=details)
         if header_row is None and len(table) > 1 and not merges:
             header = [h.strip() for h in table[0]]

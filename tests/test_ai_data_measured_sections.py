@@ -7,7 +7,10 @@ import math
 
 import pytest
 
-from tavotto.engine import ai_data_figure as adf, ai_data_recipe as recipe
+from tavotto.engine import (
+    ai_data_figure as adf,
+    ai_data_recipe as recipe,
+)
 from tests.test_ai_data_propose import commit, project, propose  # noqa: F401
 from tests.test_ai_data_read_messy import runtime
 from tests.test_ai_data_xlsx_layers import book, read
@@ -157,3 +160,60 @@ def test_reject_inconsistent_sections(make, merges, i, j, wrong):
     assert check()
     src[i][j] = wrong
     assert check() is None
+
+
+def parallel_tasks():
+    return [
+        [None, None, "Search", None, None, None, None, "Recall"],
+        [None, None, "Left", "Right", None, None, None, "Left", "Right"],
+        ["Quick", "sub01", 1, 4, None, "Quick", "sub02", 9, 5],
+        [None, "sub02", 3, 7, None, None, "sub01", 2, 8],
+        ["Slow", "sub02", 6, 9, None, None, "sub03", 5, 6],
+        [None, "sub01", 7, 9, None, "Slow", "sub01", 7, 8],
+        [None, None, None, None, None, None, "sub02", 4, 4],
+    ]
+
+
+def test_parallel_tasks_keep_local_conditions_and_subjects(tmp_path, monkeypatch):
+    rows = parallel_tasks()
+    p = book(tmp_path, rows)
+    s = read(p)
+    assert s.sections == "factors"
+    assert s.rows[3] == ["Slow", "sub01", "7", "9", "", ""]
+    assert s.rows[6] == ["Quick", "sub03", "", "", "5", "6"]
+    assert s.row_numbers == [3, 4, 5, 6, 3, 4, 5, 6, 7]
+    mod = runtime(tmp_path, monkeypatch)
+    assert mod.read_sections_xlsx(p, "Raw", "factors") == (s.columns, s.rows)
+    rows[3][1] = "sub01"
+    book(tmp_path, rows)
+    with pytest.raises(ValueError, match="data_header_invalid"):
+        mod.read_sections_xlsx(p, "Raw", "factors")
+
+
+def test_merged_measurements_keep_both_grouping_axes(project, tmp_path, monkeypatch):
+    _m, client, figs, _s = project
+    d = figs / "data"
+    d.mkdir(exist_ok=True)
+    rows = [
+        ["Area (mm²)", None, None, None, None, "Height (mm)"],
+        ["Early", None, "Late", None, None, "Early", None, "Late"],
+        ["A", "B", "A", "B", None, "A", "B", "A", "B"],
+        [1, 4, 7, 3, None, 9, 5, 1, 3],
+        [3, 7, 1, 2, None, 2, 8, 4, 9],
+        [5, 8],
+    ]
+    merges = ["A1:D1", "F1:I1", "A2:B2", "C2:D2", "F2:G2", "H2:I2"]
+    path = book(d, rows, merges)
+    s = read(path)
+    assert s.sections == "factors" and s.section_details == ("Area (mm²)", "Height (mm)")
+    out = propose(client, table=path.name, render="lazy", understand=False).get_json()
+    assert [i["facts"]["drawn"] for i in out["items"]] == [10, 8]
+    for i in out["items"]:
+        assert i["facts"]["groups"] == 4 and i["title_code"] == "points_mean"
+        assert not i.get("error") and not i["facts"]["skipped_missing"]
+    assert (
+        commit(client, out["session"], out["items"][1]["id"]).get_json()["data_check"] == "verified"
+    )
+    rows[2][-1] = "C"
+    with pytest.raises(ValueError, match="data_header_invalid"):
+        runtime(tmp_path, monkeypatch).read_sections_xlsx(book(d, rows, merges), "Raw", "factors")
