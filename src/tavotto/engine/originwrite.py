@@ -119,6 +119,24 @@ def removed_heading_sizes(fields, defaults, requested):
     ]
 
 
+def move_legend_box(record, box, before, after, *, resize):
+    """Move the stored corners and the page anchor by as far as the legend moved."""
+    old, new = (
+        next(e for e in m["elements"] if e["gid"] == "axes_0.legend")["bbox"]
+        for m in (before, after)
+    )
+    shift = [new[i] - old[i] for i in (0, 1)]
+    for offset, axis in ((3, 0), (5, 1), (7, 0), (9, 1)):
+        at = struct.unpack_from("<h", sparse(record, 0, 35), offset)[0]
+        at += round(shift[axis] * box.page[axis])
+        if not -32768 <= at <= 32767:
+            raise OriginFormatError("The legend exceeds the native page coordinate range")
+        _replace_sparse(record, offset, struct.pack("<h", at), allow_resize=resize)
+    point = struct.unpack_from("<2d", sparse(record, 0, 35), 19)
+    moved = [value + delta for value, delta in zip(point, shift, strict=True)]
+    _replace_sparse(record, 19, struct.pack("<2d", *moved), allow_resize=resize)
+
+
 def rounded_row_box(overrides, replayed, box):
     """The edits with a row box's place and pads as the stored integer box gives them.
 
@@ -131,7 +149,7 @@ def rounded_row_box(overrides, replayed, box):
         was = shown.get((gid, prop), 0)
         if was == now:
             continue
-        if prop == "loc_frac" and was:
+        if prop in ("loc_frac", "loc_anchor") and was:
             steps = (abs(a - b) * side for a, b, side in zip(was, now, box.page, strict=True))
         elif prop in ("labelspacing", "handletextpad", "borderpad"):
             steps = (abs(now - was) * wanted.get((gid, "fontsize"), 0) / box.unit_pt,)
@@ -2471,6 +2489,8 @@ def _record_changes(
         other_edits, canonical, fields, scaffold, grid_frames, grid_scale
     ):
         (start, end), offset, encoding = field
+        if encoding == "legend_box_anchor":
+            continue  # The saved box moves with the drawn one, after any resize.
         if encoding == "radial_legend_height":
             # Row spacing is encoded by the measured box below, along with font edits.
             continue
@@ -3617,6 +3637,15 @@ def _record_changes(
                 _replace_sparse(
                     record, 19, struct.pack("<2d", fx, fy), allow_resize=span in native_frames
                 )
+    anchor = ("axes_0.legend", "loc_anchor")
+    if anchor in fields and canonical.get(anchor) != requested.get(anchor):
+        move_legend_box(
+            edit_record(fields[anchor][0]),
+            legend_box,
+            scaffold["manifest"],
+            hot_manifest,
+            resize=fields[anchor][0] in native_frames,
+        )
     if viewport:
         # A named legend with a parent-relative anchor already moves with its
         # axes. Only a free (page-positioned) legend needs its fractions rebased.

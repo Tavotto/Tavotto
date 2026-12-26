@@ -7938,6 +7938,7 @@ def _read_layer(
                 layout["legend"] = replace(
                     layout["legend"], rows_fill=True, anchor_corner="upper left"
                 )
+            remember("axes_0.legend", "loc_anchor", legend_header, None, "legend_box_anchor")
         # A box with neither brush nor a visible pen is no box.
         if not image_key:
             if (

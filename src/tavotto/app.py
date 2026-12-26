@@ -2944,7 +2944,16 @@ def _plan_origin_page(body, project):
             if failure and (box := layout.get("legend")) is not None and box.rows_fill:
                 # A row box is stored in whole units and its rows fill it, so a
                 # new font size moves them by less than one unit.
-                rounded = originwrite.rounded_row_box(hot.overrides, replay_edits, box)
+                # An attached legend's place is derived, not an edit: read it
+                # from the reopened inspector.
+                attached = [
+                    dict(gid=gid, prop="loc_anchor", value=props["loc_anchor"])
+                    for gid, _, props in replay_objects
+                    if gid.endswith(".legend") and props.get("loc_anchor")
+                ]
+                rounded = originwrite.rounded_row_box(
+                    hot.overrides, [*replay_edits, *attached], box
+                )
                 if rounded and matches_preview(hot.chart, overrides=rounded):
                     failure = None
             if failure:
