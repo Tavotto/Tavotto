@@ -403,3 +403,61 @@ def test_subdivided_wall_keeps_its_waist_without_extra_anchors_between_bends(cou
         for t in (i / 72 for i in range(73))
     ]
     assert_follows(sub, original, tolerance=0.012)
+
+
+@pytest.mark.parametrize(
+    ("points", "as_shape"),
+    [
+        ([(30, 20), (81, 20), (81, 53), (30, 53)], True),
+        ([(81, 20), (81, 53), (30, 53), (30, 20)], False),
+        ([(30, 20), (30, 53), (81, 53), (81, 20)], False),
+        ([(54, 20), (81, 20), (81, 53), (30, 53), (30, 20)], False),
+        ([(40, 20), (81, 20), (75, 53), (30, 53), (30, 20)], False),
+    ],
+)
+def test_dashed_frames_keep_the_first_gap_at_the_authored_edge(points, as_shape):
+    obj = drawing(points, closed=True, attrs="stroke='#347' stroke-dasharray='4 1 1 2' fill='none'")
+    assert (obj["type"] == "shape") == as_shape
+    assert obj["dashPattern"] == pytest.approx([x * 72 / 25.4 for x in (4, 1, 1, 2)])
+    nodes = subpath(obj)["nodes"]
+    assert len(nodes) == len(points)
+    for n, p in zip(nodes, points):
+        assert n["p"] == pytest.approx(p, abs=0.001)
+
+
+@pytest.mark.parametrize("dashed", [True, False])
+def test_first_point_on_a_straight_edge_is_only_needed_for_dashes(dashed):
+    attrs = "stroke='#247' fill='none'" + (" stroke-dasharray='8 2'" if dashed else "")
+    obj = drawing(
+        [(46, 20), (55, 20), (75, 20), (81, 20), (81, 53), (30, 53), (30, 20), (36, 20)],
+        closed=True,
+        attrs=attrs,
+    )
+    nodes = subpath(obj)["nodes"]
+    assert len(nodes) == (5 if dashed else 4)
+    assert nodes[0]["p"] == pytest.approx((46 if dashed else 30, 20), abs=0.001)
+
+
+@pytest.mark.parametrize(
+    ("transform", "start", "next_point", "native"),
+    [
+        ("", (35, 20), (76, 20), True),
+        ("translate(111 0) scale(-1 1)", (76, 20), (35, 20), False),
+        ("translate(0 73) scale(1 -1)", (35, 53), (76, 53), False),
+        ("rotate(180 55.5 36.5)", (76, 53), (35, 53), False),
+    ],
+)
+def test_rounded_frame_only_becomes_native_with_matching_dash_phase(
+    transform, start, next_point, native
+):
+    svg = (
+        f"<svg viewBox='0 0 180 120'><rect x='30' y='20' width='51' height='33' rx='5' "
+        f"stroke='#247' stroke-dasharray='4 1 1 2' fill='none' transform='{transform}'/></svg>"
+    )
+    (obj,) = svgdraw.to_objects(svg, PAGE)
+    assert (obj["type"] == "shape") == native
+    assert obj["dashPattern"] == pytest.approx([x * 72 / 25.4 for x in (4, 1, 1, 2)])
+    nodes = subpath(obj)["nodes"]
+    assert len(nodes) == 8
+    assert nodes[0]["p"] == pytest.approx(start, abs=0.001)
+    assert nodes[1]["p"] == pytest.approx(next_point, abs=0.001)
