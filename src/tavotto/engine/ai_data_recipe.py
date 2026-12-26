@@ -2188,6 +2188,15 @@ def named_groups(s: adf.DataSummary | None, *, unnamed: bool = True) -> tuple[st
     # 每行写着 `n = 1`…：没有横轴，数值碰巧有序也不是。另外两种只凭列名，仍要各列像同一种量
     if any(_nth_rows(s, c) for c in s.columns) and conventions.sampled_groups(cols):
         return cols
+    # 每行有一个独立的编号，另外两列的名字写明同一个量的前后两次测量。
+    # 只比较两列分布，不推断配对。纯时间标签没有共同量名，不够判定。
+    visits = conventions.two_conditions(cols)
+    if visits and visits[1] and len(s.columns) == 3 and groups_reading(s):
+        identifier = next(c for c in s.columns if c not in cols)
+        if identifier in s.row_index or identifier in s.id_like:
+            names = _Values(s).cells(identifier)
+            if all(names) and len(set(names)) == len(names):
+                return cols
     if (
         conventions.headed_groups(cols)
         or conventions.compared_pair(cols)
