@@ -325,6 +325,33 @@ def test_new_overlaps_inside_narrow_figures_also_cost_a_column(licensed, monkeyp
     assert exc.value.code == "not_converged" and exc.value.refs == ("a", "b")
 
 
+@pytest.mark.parametrize("how", ["clash", "outside"])
+def test_wider_letters_from_page_numbering_are_checked_before_success(licensed, monkeypatch, how):
+    """(a) 换成更宽的 (m) 之后才撞上别的文字、或伸出图外：编号在最终验收之前做，照样减一列；指定了列数的说明排不成。"""
+    monkeypatch.setattr(quicklayout, "_inner_widths", lambda _m: {"axes_0": 1.0, "axes_1": 1.0})
+
+    def number(panels, _labels, _grid):
+        for p in panels:
+            p.manifest["renumbered"] = True
+        return {p.key: 12 + i for i, p in enumerate(panels)}
+
+    bad = lambda m: bool(m.get("renumbered")) and 65 < m["size_mm"][0] < 100  # noqa: E731
+    monkeypatch.setattr(quicklayout, "_number_page", number)
+    monkeypatch.setattr(
+        quicklayout, "_clashes", lambda m: {("text-overlap", "x"): 1.0} if how == "clash" and bad(m) else {}
+    )  # fmt: skip
+    monkeypatch.setattr(
+        quicklayout, "_letters_inside", lambda m: not (how == "outside" and bad(m)), raising=False
+    )
+    two = lambda: [_shrinking(k, lambda _n, _w: 0.0)[0] for k in "ab"]  # noqa: E731
+    out = _plan(two())
+    assert out["grid"]["cols"] == 1
+    assert [x["index"] for x in out["labels"]] == [12, 13]
+    with pytest.raises(quicklayout.QuickLayoutError) as exc:
+        _plan(two(), columns=2)
+    assert exc.value.code == "not_converged"
+
+
 def test_plan_falls_back_to_fewer_columns_and_says_so(licensed):
     wide_only = lambda _n, w: 0.0 if w > 100 else 6.0  # noqa: E731 — 两列怎么都放不下
     a, calls = _shrinking("a", wide_only)

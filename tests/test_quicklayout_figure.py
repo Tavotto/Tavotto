@@ -948,6 +948,27 @@ def test_the_page_is_numbered_in_reading_order_keeping_each_writing(monkeypatch)
     assert first == {"q": 0, "p": 2} and texts == {"p": [], "q": []}
 
 
+def test_figures_on_one_row_are_numbered_left_to_right_despite_a_hair_of_offset(monkeypatch):
+    """求解器没给网格时按位置排：同一行差 0.01 mm 不算上下两行，不然序号左右颠倒。"""
+    first, _ = _numbered(
+        monkeypatch,
+        {"right": [], "left": ["a", "b"], "below": []},
+        ["right", "below"],
+        {"left": [0, 10.01, 9, 9], "right": [50, 10, 9, 9], "below": [0, 40, 9, 9]},
+    )
+    assert first == {"left": 0, "right": 2, "below": 3}
+
+
+@pytest.mark.parametrize(
+    ("rect", "inside"), [([1, 1, 4, 4], True), ([-0.3, 1, 4, 4], False), ([57, 1, 60.4, 4], False)]
+)
+def test_letters_sticking_out_of_the_figure_are_noticed(monkeypatch, rect, inside):
+    lab = quicklayoutfig.Label(gid="t", rect=rect, anchor=(0, 0), letter=0, group="axes_0")
+    fake = type("A", (), {"size": (60.0, 40.0), "labels": [lab]})()
+    monkeypatch.setattr(quicklayoutfig, "analyze", lambda _m: fake)
+    assert quicklayout._letters_inside({}) is inside
+
+
 def test_numbering_is_left_alone_without_own_letters_or_with_too_many(monkeypatch):
     assert _numbered(monkeypatch, {"p": [], "q": []}, ["p", "q"]) == ({}, {"p": [], "q": []})
     many = {f"p{i}": ["(a)", "(b)", "(c)"] for i in range(7)}

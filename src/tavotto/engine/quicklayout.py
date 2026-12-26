@@ -1751,9 +1751,11 @@ def plan(
             "not_converged", ",".join(sorted({b["metric"] for b in bad})), tuple(refs_bad)
         )
 
+    numbers: dict[str, int] = {}
+
     def finish() -> list[Panel]:
         """外层摆好之后的收尾。返回排完反而多出重叠的那几张图（空 = 可以交出去）。"""
-        nonlocal labels, grid
+        nonlocal labels, grid, numbers
         # 每张图的框定好了，再把本身就是多子图的那几张在自己框里整理一遍（ADR 0199 2026-12-25 修订）
         if solver is None or figure_solver is not None:
 
@@ -1790,11 +1792,16 @@ def plan(
                 tidy_all()
         # 图框都定了再抬柱顶数字：只在子图里面挪，不影响外层的占位
         _each(panels, lambda p: _lift_bar_labels(p, had[p.key]), bind)
+        # 编号也在验收之前：(a) 换成更宽的 (m) 可能撞上别的文字、伸出图外，页高也要按换过的量
+        numbers = _number_page(
+            panels, [{"key": by_short[x["ref"]]} for x in labels], _grid_out(grid, by_short)
+        )
         return [
             p
             for p in panels
-            if len(base_inner[p.key]) >= 2 and _fresh(_clashes(p.manifest), had[p.key])
-        ]
+            if len(base_inner[p.key]) >= 2
+            and (_fresh(_clashes(p.manifest), had[p.key]) or (numbers and not _letters_inside(p.manifest)))
+        ]  # fmt: skip
 
     worse = finish()
     # 子图被压得太矮，轴标题顶到序号这类：外层的对齐看不出来，同样减一列再排。加过列的也可以退回来（宁可高也不排坏）
@@ -1837,7 +1844,6 @@ def plan(
     )
     grid_out = _grid_out(grid, by_ref)
     labels = [{"key": by_ref[lab["ref"]], "x": lab["x"], "y": lab["y"]} for lab in labels]
-    numbers = _number_page(panels, labels, grid_out)
     # 前端按返回的顺序落标签；带了 `index` 就按它取字母（没带 = 从前那样按顺序）
     labels = [{**lab, **({"index": numbers[lab["key"]]} if numbers else {})} for lab in labels]
     if intent_info is not None and clean_intent is not None:
@@ -1897,9 +1903,13 @@ def _number_page(panels: list[Panel], labels: list[dict], grid: dict | None) -> 
     ):
         return {}
     cells = (grid or {}).get("cells") or {}
+    if all(p.key in cells for p in panels):
+        order = sorted(panels, key=lambda q: cells[q.key])
+    else:  # 没有网格：先按上沿归行（容差与对齐验收相同），行内从左到右
+        order = [q for row in _groups(panels, 1) for q in sorted(row, key=lambda q: q.box[0])]
     first: dict[str, int] = {}
     n = 0
-    for p in sorted(panels, key=lambda q: cells.get(q.key) or [q.box[1], q.box[0]]):
+    for p in order:
         if p.key not in own and p.key not in outside:
             continue
         first[p.key] = n
@@ -1922,6 +1932,19 @@ def _number_page(panels: list[Panel], labels: list[dict], grid: dict | None) -> 
             p.patches = patches
             _render(p, patches)
     return first
+
+
+def _letters_inside(manifest: dict | None) -> bool:
+    """自带的序号都完整落在图幅里。"""
+    try:
+        a = quicklayoutfig.analyze(manifest or {})
+    except ValueError:
+        return True
+    w, h = a.size
+    return all(
+        x.rect[0] >= -0.05 and x.rect[1] >= -0.05 and x.rect[2] <= w + 0.05 and x.rect[3] <= h + 0.05
+        for x in a.labels
+    )  # fmt: skip
 
 
 def _has_own_labels(manifest: dict | None) -> bool:
