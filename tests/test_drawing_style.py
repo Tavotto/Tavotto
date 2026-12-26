@@ -49,8 +49,8 @@ def test_style_rule_reaches_each_model_entry_without_changing_the_brief():
         svgrevise.system(PAGE),
     ):
         assert shared in text
-        assert "学科" in text and "用户" in text and "线描" in text
-    assert "高光" in svgdraw.revise_prompt(art(), "画出断面", [], False)
+        assert "学科" in text and "用户" in text and "线描" in text and "雅致" in text
+    assert "同一光向" in svgdraw.revise_prompt(art(), "画出断面", [], False)
     assert "不换风格" in svgrevise.system(PAGE)
 
 
@@ -58,7 +58,7 @@ def test_style_rule_reaches_each_model_entry_without_changing_the_brief():
 def test_art_direction_applies_at_every_page_width(w):
     rules = svgdraw.writing_rules({"w": w, "h": 130})
     assert f"viewBox='0 0 {w} 130'" in rules
-    assert "每张图" in rules and "接触" in rules and "排线" in rules
+    assert "每张图" in rules and "接触" in rules and "线宽" in rules
 
 
 def feedback(svg):
@@ -74,10 +74,9 @@ def feedback(svg):
 @pytest.mark.parametrize(
     ("svg", "signal"),
     [
-        (art(), "径向"),
         (art(WARMDOT + GLINT, ""), "白色"),
         (art(BAR, BANDS), "条带"),
-        (art(DOT + GLINT), "径向"),
+        (art(DOT + GLINT), "白色"),
     ],
 )
 def test_repeated_highlights_have_actionable_evidence(svg, signal):
@@ -91,6 +90,7 @@ def test_repeated_highlights_have_actionable_evidence(svg, signal):
     "svg",
     [
         art(WARMDOT, ""),
+        art(),  # 同一光向的球面明暗表达体积，不提示
         art(DOT, RADIAL.replace("cx='.28' cy='.27'", "cx='.5' cy='.5'")),
         art(DOT, RADIAL.replace("#fffffe", "#447281")),
         art(DOT, RADIAL.replace("stop-color='#fffffe'", "stop-color='#fffffe' stop-opacity='.1'")),
@@ -129,15 +129,16 @@ def test_styles_do_not_cross_instance_boundaries():
 
 def test_review_can_see_polish_but_cannot_trade_it_for_a_clipped_label(monkeypatch):
     inputs = []
-    op = {"op": "draw_svg", "svg": art()}
-    first = {"ops": [op], "unhandled": [], "drawing": {"svg": art()}}
+    glossy = art(WARMDOT + GLINT, "")
+    op = {"op": "draw_svg", "svg": glossy}
+    first = {"ops": [op], "unhandled": [], "drawing": {"svg": glossy}}
 
     def ask(system, user, validate, selection, **kw):
         inputs.append(user)
         return validate(
             {
                 "edits": [
-                    {"old": DOT, "new": WARMDOT},
+                    {"old": GLINT, "new": ""},
                     {"old": "x='22' y='59'", "new": "x='179' y='59'"},
                 ]
             }
@@ -146,9 +147,9 @@ def test_review_can_see_polish_but_cannot_trade_it_for_a_clipped_label(monkeypat
     monkeypatch.setattr(cp, "_structured", ask)
     monkeypatch.setattr(drawhost, "licensed", lambda: True)
     result = cp.revise_drawing(first["drawing"], first, "画界面", CANVAS)
-    assert len(inputs) == 1 and "径向" in inputs[0] and "8" in inputs[0]
+    assert len(inputs) == 1 and "画法复核" in inputs[0] and "8 处圆形" in inputs[0]
     assert result is first
-    assert not svgdraw.findings(svgdraw.to_objects(art(), PAGE), PAGE)
+    assert not svgdraw.findings(svgdraw.to_objects(glossy, PAGE), PAGE)
 
 
 def test_intentional_material_style_can_be_accepted_without_a_forced_repaint(monkeypatch):
@@ -178,26 +179,26 @@ def test_duplicated_sparkles_on_a_single_disc_are_not_a_series():
 def test_reference_and_small_manual_artwork_share_the_default_without_forcing_a_restyle():
     prompt = vectorplan.system_prompt("zh")
     reference = vectorplan.reference_block()
-    assert "哑光" in prompt and "分组" in prompt and "玻璃高光" in prompt
+    assert "雅致" in prompt and "分组" in prompt and "材质" in prompt
     assert "参考图" in reference and "照搬参考图配色" in reference
 
 
-def test_style_prompts_do_not_instruct_the_model_to_draw_highlights_by_default():
+def test_the_brief_states_a_design_goal_instead_of_a_ban_list():
     prompt = svgdraw.writing_rules(PAGE)
-    assert "剖面和高光" not in prompt and "局部高光" not in prompt
-    assert "玻璃高光" in prompt and "不要用大面积底色块" in prompt
-    assert "已有" in prompt and "明度分面" in prompt
+    for goal in ("严谨", "雅致", "主次", "同一光向", "渐变", "饱和度适中", "不为装饰反复堆"):
+        assert goal in prompt
+    assert "都不用" not in prompt and "投影" not in prompt
+    assert "已有" in prompt
 
 
 def test_revision_only_reviews_the_material_of_added_or_repainted_objects():
     from tavotto.engine import drawstyle
 
-    objects = svgdraw.to_objects(art(), PAGE)
+    objects = svgdraw.to_objects(art(WARMDOT + GLINT, ""), PAGE)
     shifted = [{**o, "x": o["x"] + 4} for o in objects]
     assert drawstyle.changed_feedback(objects, shifted) == []
-    assert drawstyle.changed_feedback(objects[3:], objects) == []
-    cues = drawstyle.changed_feedback(objects[4:], objects)
-    assert "4 个圆形" in cues[0] and "本轮" in cues[0]
+    cues = drawstyle.changed_feedback([], objects)
+    assert "8 处圆形" in cues[0] and "本轮" in cues[0]
     locked = [{**o, "locked": True} for o in objects]
     assert drawstyle.changed_feedback([], locked) == []
 
@@ -223,7 +224,7 @@ def test_revision_of_one_part_leaves_existing_highlights_alone(monkeypatch):
 
 def test_visible_new_material_is_reviewed_without_losing_the_revision(monkeypatch):
     monkeypatch.setattr(drawhost, "licensed", lambda: True)
-    plan = vectorplan.plan(CANVAS, [{"op": "draw_svg", "svg": art()}])
+    plan = vectorplan.plan(CANVAS, [{"op": "draw_svg", "svg": art(BAR, BANDS)}])
     canvas = {**CANVAS, "objects": plan["objects"]}
     asked = []
 
@@ -231,7 +232,7 @@ def test_visible_new_material_is_reviewed_without_losing_the_revision(monkeypatc
         asked.append(user)
         if len(asked) == 1:
             draft = user.split("<svg_now>")[1]
-            old = canvas["objects"][0]["fillGradient"]["stops"][-1]["color"]
+            old = canvas["objects"][0]["fillGradient"]["stops"][0]["color"]
             assert old in draft and old != "#112233"
             return validate({"edits": [{"old": old, "new": "#112233"}]})
         return validate({"edits": []})
@@ -239,7 +240,7 @@ def test_visible_new_material_is_reviewed_without_losing_the_revision(monkeypatc
     monkeypatch.setattr(cp, "_structured", ask)
     first = cp.ask_vector_edits("调整阴影颜色", canvas, draw=True)
     assert cp.look_again(first, "调整阴影颜色", canvas) is first
-    assert len(asked) == 2 and "画法复核" in asked[1] and "8 个圆形" in asked[1]
+    assert len(asked) == 2 and "画法复核" in asked[1]
 
 
 def _marks(body, defs=""):
@@ -262,11 +263,17 @@ CARDS = "".join(
 )
 
 
-def test_decorative_backdrop_cards_shadows_and_halos_are_named():
+def test_stacked_shadows_are_named_but_shading_and_tinted_grounds_are_not():
     backdrop = "<rect x='2' y='2' width='176' height='106' fill='url(#g)'/>"
     (cue,) = feedback(_marks(backdrop + CARDS, FADE + GLOW))
-    for word in ("渐变底", "3 个大面积方块", "3 处错开的半透明投影", "3 处向外渐到透明的光晕"):
-        assert word in cue
+    assert "3 处错开的半透明投影" in cue
+    assert "渐变" not in cue and "光晕" not in cue
+    assert (
+        feedback(
+            _marks(backdrop + CARDS.replace("fill-opacity='.18'", "fill-opacity='1'"), FADE + GLOW)
+        )
+        == []
+    )
 
 
 def test_one_line_width_everywhere_is_named_and_two_widths_are_not():
@@ -294,5 +301,5 @@ def test_meaningful_gradients_and_plain_shapes_are_not_reported():
     assert feedback(_marks(bar + bar.replace("y='100'", "y='112'"), FADE)) == []
 
 
-def test_the_prompts_rule_out_a_row_of_capsule_cards():
-    assert "胶囊卡片" in svgdraw.writing_rules(PAGE)
+def test_the_prompts_ask_for_steps_told_apart_by_shape_and_place():
+    assert "不套一排一样的框" in svgdraw.writing_rules(PAGE)

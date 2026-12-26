@@ -249,9 +249,9 @@ def test_guidance_reaches_every_generation_prompt():
     ]:
         assert "data-keep" in text and str(drawtone.MAX_KEEP) in text
         assert "照原色" in text
-        assert all(word in text for word in ("渐变底", "玻璃高光", "球面反光", "外发光", "投影"))
+        assert all(word in text for word in ("严谨", "雅致", "主次", "同一光向", "饱和度适中"))
     for text in [vectorplan.system_prompt("zh"), svgdraw.revise_prompt(SAMPLE, "剖面", [], False)]:
-        assert "玻璃高光" in text and "照原" in text
+        assert "雅致" in text and "照原" in text
 
 
 def test_actual_review_checks_colours_on_the_painted_preview(monkeypatch):

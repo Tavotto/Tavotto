@@ -17,7 +17,8 @@ from itertools import combinations
 from . import palettecolor
 
 #: 由紧到松的几档（HSV 饱和度上限 %，8 位 sRGB 最大通道差）。末档之后是原色。产品默认值，非期刊标准。
-LEVELS = ((65, 150), (75, 185), (85, 220))
+#: 只压刺眼的那一截：收得再紧，橙和蓝会发褐发灰。
+LEVELS = ((80, 200), (90, 230))
 #: CAM02-UCS 色差：原本差到 `DISTINCT` 的两色，收完至少要保住 `min(原差 × KEEP_RATIO, ENOUGH)`。
 DISTINCT = 10.0
 KEEP_RATIO = 0.7

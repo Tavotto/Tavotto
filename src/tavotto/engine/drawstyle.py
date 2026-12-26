@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections import Counter, deque
 
-from .palettecolor import contrast_ratio, hex_to_rgb01
+from .palettecolor import hex_to_rgb01
 
 #: 单件、零星高光不提示。相同组、相同相对位置重复才算一批白色亮斑。
 _REPEAT = 4
@@ -33,27 +33,6 @@ def _disc(o: dict) -> bool:
 def _white(color: object) -> bool:
     rgb = hex_to_rgb01(color)
     return rgb is not None and min(rgb) >= 0.87
-
-
-def _pearl(g: dict) -> bool:
-    """偏心、近白、明暗跨度大的径向填色。保留居中的场、半透明渐变和普通色阶。"""
-    if g.get("kind") != "radial":
-        return False
-    cx, cy = g.get("center", (0.5, 0.5))
-    stops = g.get("stops") or []
-    if (
-        not (0 <= cx <= 1 and 0 <= cy <= 1)
-        or max(abs(cx - 0.5), abs(cy - 0.5)) < 0.1
-        or len(stops) < 2
-        or not all(s.get("opacity", 1) >= 0.8 for s in stops)
-    ):
-        return False
-    light, dark = stops[0], stops[-1]
-    return (
-        light["offset"] <= 0.2
-        and _white(light["color"])
-        and contrast_ratio(light["color"], dark["color"]) >= 3
-    )
 
 
 def _striped(g: dict) -> bool:
@@ -82,25 +61,6 @@ def _striped(g: dict) -> bool:
     return turns >= 3
 
 
-def _gradient_blocks(objects: list[dict]) -> tuple[int, int]:
-    """(铺满大半张图的渐变底, 大面积渐变方块)。细长的色标条（长宽比 ≥ 4）不算。"""
-    boxes = [o for o in objects if o.get("w", 0) > 0 and o.get("h", 0) > 0]
-    if not boxes:
-        return 0, 0
-    width = max(o["x"] + o["w"] for o in boxes) - min(o["x"] for o in boxes)
-    height = max(o["y"] + o["h"] for o in boxes) - min(o["y"] for o in boxes)
-    backdrops = blocks = 0
-    for o in boxes:
-        if not o.get("fillGradient") or o.get("shape") not in ("rect", "roundRect"):
-            continue
-        if max(o["w"], o["h"]) >= 4 * min(o["w"], o["h"]):
-            continue
-        share = o["w"] * o["h"] / (width * height)
-        backdrops += share >= 0.6
-        blocks += 0.1 <= share < 0.6
-    return backdrops, blocks
-
-
 def _shadows(objects: list[dict]) -> int:
     """同形同大、错开一点的深色半透明垫片。"""
     seen: dict[tuple, list[dict]] = {}
@@ -117,19 +77,6 @@ def _shadows(objects: list[dict]) -> int:
             if alpha <= 0.45 and rgb and max(rgb) <= 0.45 and 0.2 <= max(dx, dy) <= 4:
                 found += 1
     return found
-
-
-def _halo(g: dict) -> bool:
-    """居中的径向填色，从看得见渐到全透明。"""
-    stops = g.get("stops") or []
-    if g.get("kind") != "radial" or len(stops) < 2:
-        return False
-    cx, cy = g.get("center", (0.5, 0.5))
-    return (
-        max(abs(cx - 0.5), abs(cy - 0.5)) < 0.1
-        and stops[0].get("opacity", 1) >= 0.3
-        and stops[-1].get("opacity", 1) <= 0.1
-    )
 
 
 def _one_width(objects: list[dict]) -> int:
@@ -160,7 +107,7 @@ def _glint(base: dict, spot: dict) -> tuple | None:
 
 def feedback(objects: list[dict], *, whole: bool = True) -> list[str]:
     """只返回实际量到的数量和可选检查项，扫描顺序与绘制顺序一致。`whole` = 传进来的是整张图。"""
-    pearls, stripes = 0, 0
+    stripes = 0
     positions = Counter()
     seen = set()
     circles = deque(maxlen=_WINDOW)
@@ -168,18 +115,15 @@ def feedback(objects: list[dict], *, whole: bool = True) -> list[str]:
         if not _visible(item):
             continue
         gradient = item.get("fillGradient") or {}
-        if gradient:
-            if _disc(item) and _pearl(gradient):
-                pearls += 1
-            elif _striped(gradient):
-                stripes += 1
-            continue
-        if item.get("shape") != "ellipse" or not item.get("fill"):
+        if gradient and _striped(gradient):
+            stripes += 1
+        # 带渐变的圆也算底图：上面再反复叠白色亮斑就是堆高光
+        if item.get("shape") != "ellipse" or not (item.get("fill") or gradient):
             continue
         group = item.get("groupId") or tuple(item.get("groupPath") or ())
         if not group:
             continue
-        if _white(item["fill"]):
+        if not gradient and _white(item["fill"]):
             for n, parent, base in reversed(circles):
                 if i - n > _WINDOW:
                     break
@@ -192,29 +136,22 @@ def feedback(objects: list[dict], *, whole: bool = True) -> list[str]:
         elif _disc(item):
             circles.append((i, group, item))
     cues = []
-    if pearls >= _REPEAT:
-        cues.append(f"{pearls} 个圆形使用偏心、近白到深色的径向渐变")
     if (hits := max(positions.values(), default=0)) >= _REPEAT:
         cues.append(f"{hits} 处圆形上方的白色小椭圆相对位置和大小相同")
     if stripes >= 2:
         cues.append(f"{stripes} 个物体有多次明暗交替的中性渐变条带")
     visible = [o for o in objects if not o.get("hidden") and not o.get("locked")]
-    backdrops, blocks = _gradient_blocks(visible)
-    if whole and backdrops:
-        cues.append("整张图垫着一层渐变底")
-    if whole and blocks >= 2:
-        cues.append(f"{blocks} 个大面积方块用渐变填色")
     if (shadows := _shadows(visible)) >= 2:
         cues.append(f"{shadows} 处错开的半透明投影")
-    if (halos := sum(_halo(o.get("fillGradient") or {}) for o in visible)) >= 2:
-        cues.append(f"{halos} 处向外渐到透明的光晕")
     if whole and (lines := _one_width(visible)):
         cues.append(f"全图 {lines} 个描边对象只有一种线宽")
     if not cues:
         return []
     return [
-        "画法复核。" + "，".join(cues) + "。如未承载数据、材料性质或用户指定的效果，"
-        "考虑去掉这些装饰，用平涂、明度分面和分档线宽表现层次。浓度梯度、色标等带信息的渐变、分组、物理界面和科学标记保留。"
+        "画法复核。"
+        + "，".join(cues)
+        + "。逐项看它是不是在表达材质、体积、介质或浓度、全图是不是同一光向："
+        "是就保留；只是装饰、反复堆叠的收敛一些，线宽按主次分档。用户指定的效果、分组、物理界面和科学标记保留。"
     ]
 
 

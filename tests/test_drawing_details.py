@@ -85,7 +85,7 @@ def test_one_pass_complex_art_has_no_extra_request(monkeypatch):
     out = cp.ask_vector_edits("画出完整的分区和剖面", CANVAS, draw=True)
     assert out["ops"] == [op(ART)] and len(calls) == 1
     assert "data-detail" in calls[0]["user"]
-    assert "明度分面" in calls[0]["user"] and "证据" in calls[0]["user"]
+    assert "同一光向" in calls[0]["user"] and "证据" in calls[0]["user"]
 
 
 def test_skeleton_cannot_be_planned_even_if_some_other_elements_are_visible():
@@ -201,8 +201,8 @@ def test_edits_cannot_erase_a_completed_detail(monkeypatch):
 def test_complexity_does_not_mean_gloss_on_everything():
     # 桌面和宿主的起稿、长稿、审图共用这段写法。保留模型和用户的风格选择权。
     rules = svgdraw.writing_rules(PAGE)
-    assert "哑光" in rules and "球面反光" in rules
-    assert "排线" in rules and "拓扑" in rules
+    assert "雅致" in rules and "题目简单就画简单" in rules
+    assert "线宽" in rules and "拓扑" in rules
     assert "用户" in rules and "分支" in rules
     assert all(
         rules in text
