@@ -644,6 +644,8 @@ def told_units(names: Sequence[str]) -> set[str]:
 
 def _condition_pair(a: str, b: str) -> bool:
     x, y = a.casefold().replace("-", ""), b.casefold().replace("-", "")
+    if {x, y} == {"past", "current"}:
+        return True
     if {x, y} & _FIRST_WORDS and {x, y} & _THEN_WORDS:
         return True
     p, q = _DAY_WORD.fullmatch(a), _DAY_WORD.fullmatch(b)
