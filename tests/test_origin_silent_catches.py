@@ -12,6 +12,12 @@ from types import SimpleNamespace
 
 import pytest
 
+from support.origin_http import (
+    import_origin_page,
+    noted_origin_copy,
+    post_origin_copy,
+    read_origin_copy,
+)
 from tavotto.engine import (
     opju,
     originaxisstyle,
@@ -24,7 +30,7 @@ from tavotto.engine import (
     origintext,
     originwrite,
 )
-from test_chart_native_api import project as _native_project
+from test_chart_native_api import _render, project as _native_project
 
 FIXTURES = Path(__file__).parent / "fixtures/origin/originlab"
 ENGINE = {"tavotto": "test", "matplotlib": "test", "numpy": "test"}
@@ -265,3 +271,45 @@ def test_saving_never_drops_styling_it_cannot_read(monkeypatch):
     monkeypatch.setattr(origintext, "parse", _unread)
     with pytest.raises(opju.OriginFormatError, match="unreadable"):
         originwrite._rewrite_text(record, {(0, len(native)): b"three\r\nfour"})
+
+
+def test_a_rewrite_that_would_drop_unread_styling_is_listed(project, monkeypatch):
+    """Saving a copy leaves only that caption out and lists it; the rest is written."""
+    client, _ = project
+
+    def save(asset, page, *edits):
+        edited = {(e["gid"], e["prop"]) for e in edits}
+        patches = [p for p in page["overrides"] if (p["gid"], p["prop"]) not in edited]
+        patches += edits
+        hot = _render(client, page["chart"], patches, file=asset)
+        return post_origin_copy(
+            client, asset, page, chart=page["chart"], patches=patches, render=hot
+        )
+
+    raw = (FIXTURES.parent / "iris.opju").read_bytes()
+    asset, page = import_origin_page(client, "iris.opju", raw)
+    label = dict(gid="fig.texts_0", prop="text")
+    styled = save(
+        asset,
+        page,
+        label | {"value": "one\ntwo"},
+        dict(gid="fig.texts_0", prop="weight", value="bold"),
+    )
+    assert styled.status_code == 201, styled.get_json()
+    asset, page = import_origin_page(client, "styled.opju", read_origin_copy(styled.get_json()))
+
+    def parse(text):
+        return _unread() if "one" in text else origintext.parse(text)
+
+    reader = SimpleNamespace(**vars(origintext))
+    reader.parse = parse
+    reader.rewrapped = reader.inline_caption = lambda *_: None
+    monkeypatch.setattr(originwrite, "origintext", reader)
+    reply = save(
+        asset,
+        page,
+        label | {"value": "three\nfour"},
+        dict(gid="axes_0.ylabel", prop="text", value="Kept"),
+    )
+    receipt = noted_origin_copy(reply, ("fig.texts_0", "text", "unsupported"))
+    assert [(e["gid"], e["prop"]) for e in receipt["not_saved"]] == [("fig.texts_0", "text")]
