@@ -8397,6 +8397,10 @@ def _read_layer(
     if not coordinate_system and not layer[104] & 8 and reader.native_data_on_top:
         for axis in axes:
             axis["data_on_top"] = True
+            # “数据裁剪到图框”开着（置位 0x20）：贴边符号照 Origin 在框线处裁掉。
+            # 只置 0x01 的图层仍整枚画出。
+            if layer[138] & 0x20 and not radial_bubbles and reader.native_clip_data:
+                axis["clip_data"] = True
     return originlayers.bound_page(
         root,
         engine,

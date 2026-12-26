@@ -2058,3 +2058,27 @@ def test_marker_only_group_legend_frame_ends_inside_the_page_without_moving_the_
     box_right = (legend["bbox"][0] + legend["bbox"][2]) * page
     assert box_right - right == pytest.approx(0.17 * 18, abs=0.05)
     assert right < page < box_right
+
+
+@pytest.mark.parametrize(
+    ("name", "clipped"),
+    [("originlab/clusterellipse.opju", [True]), ("originlab/xrdpdf.opju", [True, False])],
+)
+def test_edge_symbols_are_cut_at_the_frame_only_where_the_layer_clips_data(project, name, clipped):
+    # Origin 里实测：“数据裁剪到图框”开着时，压在坐标范围端点上的符号被框线切掉一半；
+    # xrdpdf 下层没开，基线上的三角整枚伸到框外。
+    client, _ = project
+    model, elements = _rendered(client, name, "Graph1")
+    assert [ax.get("clip_data", False) for ax in model["axes"]] == clipped
+    parents = {child: parent for parent in elements for child in parent}
+    cut = {}
+    for use in (e for e in elements if e.tag.endswith("}use")):
+        node, clip, owner = use, bool(use.get("clip-path")), None
+        while node in parents:
+            node = parents[node]
+            clip |= bool(node.get("clip-path"))
+            owner = owner or re.match(r"axes_(\d+)\.lines_", node.get("id") or "")
+        if owner:
+            cut.setdefault(int(owner[1]), set()).add(clip)
+    assert cut and all(found == {clipped[axis]} for axis, found in cut.items())
+    assert (False in clipped) == any(False in found for found in cut.values())

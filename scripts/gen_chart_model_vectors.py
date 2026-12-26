@@ -2993,6 +2993,16 @@ def _colour_scales_cases(binding):
         model = base_model()
         model["axes"][0]["data_on_top"] = value
         yield case("axes-" + name, model, verdict or "chart_model_invalid", binding)
+    for name, top, value, verdict in (
+        ("clip-data", True, True, "ok"),
+        ("clip-data-off", True, False, None),
+        ("clip-data-without-data-on-top", False, True, None),
+    ):
+        model = base_model()
+        if top:
+            model["axes"][0]["data_on_top"] = True
+        model["axes"][0]["clip_data"] = value
+        yield case("axes-" + name, model, verdict or "chart_model_invalid", binding)
     for name, change, error in (
         ("unbound-spokes", ("angular_category", "missing"), "chart_data_invalid"),
         ("numeric-rings", ("radial_category", "weight"), "chart_data_invalid"),

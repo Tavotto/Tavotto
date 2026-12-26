@@ -174,6 +174,7 @@ class ReadOptions(_Standalone):
     native_angular_ticks: bool = True
     native_angular_rim: bool = True
     native_data_on_top: bool = True
+    native_clip_data: bool = True
     native_grid_on_top: bool = True
     native_radial_grid: bool = True
     native_outer_ticks: bool = True
@@ -267,6 +268,7 @@ def annotation_options(model):
         ),
         native_profile_means=any(s["id"] == "profile_means" for s in series),
         native_data_on_top=any("data_on_top" in ax for ax in model["axes"]),
+        native_clip_data=any("clip_data" in ax for ax in model["axes"]),
         native_grid_on_top=any("grid_on_top" in ax for ax in model["axes"]),
     )
 

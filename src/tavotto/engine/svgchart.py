@@ -216,14 +216,20 @@ def _outer_angle_ticks(ax, rim, step, render_scale) -> None:
         )
 
 
-def _draw_data_on_top(ax):
-    """坐标轴垫到数据下面，中心在框内的符号整枚画出（Origin 的“数据画在坐标轴之上”）。"""
+def _draw_data_on_top(ax, *, clip=False):
+    """坐标轴垫到数据下面（Origin 的“数据画在坐标轴之上”）。
+
+    图层同时开着“数据裁剪到图框”时符号仍在框线处裁掉；没开时中心在框内的整枚画出。
+    """
     import numpy as np
     from matplotlib.collections import PathCollection
 
     ax.set_axisbelow(True)
     for spine in ax.spines.values():
         spine.set_zorder(0.6)
+
+    if clip:
+        return
 
     def unclip(artist, points):
         paint = artist.draw
@@ -2665,7 +2671,7 @@ def _scaffold_fragment(
             chartbars.panel_ticks(axes[key], category_ticks[key], panel[0])
     for key, cfg in configs.items():
         if cfg.get("data_on_top"):
-            _draw_data_on_top(axes[key])
+            _draw_data_on_top(axes[key], clip=cfg.get("clip_data", False))
     grid_strokes = [
         (axes[key], stroke, stroke.get("unit_pt", 0) / render_scale)
         for key, cfg in configs.items()
