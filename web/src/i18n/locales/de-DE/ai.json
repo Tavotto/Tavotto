@@ -742,7 +742,7 @@
       },
       "points_err": {
         "title": "Punkte + Fehlerbalken",
-        "why": "Die Tabelle enthält bereits die Mittelwerte der Gruppen und wird daher unverändert dargestellt."
+        "why": "Die Werte und Fehlerbalken stammen aus den entsprechenden Tabellenspalten."
       },
       "line_err": {
         "title": "Punkte + Linie + Fehlerbalken",
@@ -940,6 +940,7 @@
     },
     "reason": {
       "no_usable_table": "In diesem Ordner gibt es keine Tabelle, die sich darstellen lässt.",
+      "interval_source_conflict": "Prüfen Sie die Effektschätzer, das Intervallformat und die Grenzen. Stellen Sie verschiedene Effektmaße getrennt dar. P-Werte ersetzen keine Effektschätzer.",
       "value_column_mixed": "Eine Wertespalte enthält auch Text (etwa „<0.1“). Bereinigen Sie sie zuerst und versuchen Sie es dann erneut.",
       "table_not_found": "Die ausgewählte Tabelle wurde nicht gefunden.",
       "no_numeric_column": "Diese Tabelle enthält keine numerische Spalte.",

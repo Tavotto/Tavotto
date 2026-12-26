@@ -760,7 +760,7 @@
       },
       "points_err": {
         "title": "Points + error bars",
-        "why": "The table already holds each group's mean, so it is drawn as is."
+        "why": "Each point and its error bars use the corresponding columns in the table."
       },
       "line_err": {
         "title": "Points + line + error bars",
@@ -958,6 +958,7 @@
     },
     "reason": {
       "no_usable_table": "There is no table in this folder that can be plotted.",
+      "interval_source_conflict": "Check each effect estimate, interval format and bounds. Plot different effect measures separately. P values cannot replace effect estimates.",
       "value_column_mixed": "A value column mixes in text (like “<0.1”). Tidy it up first, then try again.",
       "table_not_found": "The table you chose can’t be found.",
       "no_numeric_column": "This table has no numeric column.",

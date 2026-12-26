@@ -922,7 +922,7 @@ export default interface Resources {
         },
         "points_err": {
           "title": "点 + 误差棒",
-          "why": "表里已经是各组的均值，直接画出来。"
+          "why": "各点的数值和误差范围均取自表中对应的列。"
         },
         "points_mean": {
           "title": "原始点 + 均值",
@@ -992,7 +992,7 @@ export default interface Resources {
         },
         "trend_facets": {
           "title": "上下分格趋势图",
-          "why": "几列的单位或量级不同，上下分开画，各用各的纵轴，共用同一个横轴。"
+          "why": "把各组或各指标上下分开画，共用横轴，便于比较同一位置的变化。"
         },
         "violin_points": {
           "title": "小提琴 + 原始点",
@@ -1262,6 +1262,7 @@ export default interface Resources {
         "figures_dir_unusable": "tavotto_figures 不是普通文件夹，没有生成。",
         "group_limit_exceeded": "分组列「{{column}}」有 {{levels}} 个取值，超过一张图能分清的 {{max}} 个，未按它分组。",
         "group_units_differ": "各取值的单位不一致，不宜画在同一张图里，请先在右侧选择要显示的取值。",
+        "interval_source_conflict": "请核对每行的效应量、区间格式和上下限。不同效应量请分开绘制，P 值不能代替效应量。",
         "matrix_unsupported": "暂不支持这种方阵形式的表。",
         "no_numeric_column": "这张表里没有数值列。",
         "no_renderable_family": "这张表暂时没有能画的画法。",

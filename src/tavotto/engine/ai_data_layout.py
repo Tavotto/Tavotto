@@ -243,6 +243,56 @@ def _telling(found: list[dict], block: dict) -> list[str]:
     return [c for c in block.get("conditions", ()) if c not in shared][:BLOCK_CONDITIONS]
 
 
+def _summary_ranges(rows, numbers):
+    """并排统计报告没有单独的数值格。只标出能完整读取的描述统计段，不把下方的检验当观测。"""
+    if len(rows) > 2000 or not rows or len(rows[0]) > 64:
+        return []
+    found = []
+    for i, row in enumerate(rows):
+        for left, cell in enumerate(row[:-1]):
+            if not cell.strip() or not row[left + 1].strip().casefold().startswith(
+                "statistical results"
+            ):
+                continue
+            right = left + 1
+            while right + 1 < len(row) and row[right + 1].strip().casefold().startswith(
+                "statistical results"
+            ):
+                right += 1
+            end = i + 1
+            while end < len(rows) and any("±" in v for v in rows[end][left : right + 1]):
+                end += 1
+            section = [r[left : right + 1] for r in rows[i:end]]
+            if not adf.reported_means(section, numbers[i:end]):
+                continue
+            title = (
+                i - 1
+                if i
+                and _FIGURE_LABEL.match(rows[i - 1][left].strip())
+                and not any(rows[i - 1][left + 1 : right + 1])
+                else i
+            )
+            found.append((numbers[title], left, numbers[end - 1], right, True))
+    return found
+
+
+def _profile_ranges(found, rows):
+    """仅在坐标、双层表头与每一对误差都吻合时，一起提供上下两段。分段保留，绝不越过空行连线。"""
+    below = {(a, j, k): b for a, j, b, k, data in found if data}
+    ranges = []
+    for a, j, b, k, data in found:
+        if not data or k - j + 1 not in (6, 8, 10, 12) or b - a < 5:
+            continue
+        end = below.get((b + 2, j, k))
+        if end is None or end - a > 10000 or any(rows.get(b + 1, [])[j : k + 1]):
+            continue
+        ns = [n for n in range(a, end + 1) if any(rows.get(n, [])[j : k + 1])]
+        table = [rows[n][j : k + 1] for n in ns]
+        if table and adf.sample_profiles(table, ns):
+            ranges.append((a, j, end, k, True))
+    return ranges
+
+
 def _grid(
     rows: list[list[str]],
     numbers: list[int],
@@ -275,6 +325,19 @@ def _grid(
     ]
     blocks = []
     found = adf.xlsx_blocks(rows, numbers, merges)
+    if sheet_info and not merges and fetch is None:
+        found = _profile_ranges(found, by_row) + found
+    if sheet_info and not merges and not any(b[4] for b in found):
+        reported = _summary_ranges(rows, numbers)
+        if reported:
+            found = [
+                b
+                for b in found
+                if not any(
+                    b[0] <= r[0] and b[1] <= r[1] and b[2] >= r[2] and b[3] >= r[3]
+                    for r in reported
+                )
+            ] + reported
     for b0, b1, b2, b3, is_data in found:
         if any(
             (a0, a1, a2, a3) != (b0, b1, b2, b3) and a0 <= b0 and a1 <= b1 and b2 <= a2 and b3 <= a3

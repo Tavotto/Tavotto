@@ -111,3 +111,58 @@ def test_misaligned_curves_are_not_combined(make, i, j, value):
     assert result()
     src[i][j] = value
     assert not result()
+
+
+def validation():
+    return [
+        ["Cycles", "Displacement (mm)", None, None],
+        [None, "Test", "Simulation", "Error bar"],
+        [1, 2, 1.5, 0.3],
+        [10, 4, 4.2, 0.2],
+        [500, 5, 5.4, 0.4],
+        [100000, 8, 8.9, 0.9],
+    ]
+
+
+def test_validation_model_has_no_invented_error_or_fit(project, tmp_path, monkeypatch):
+    _, client, figs, _ = project
+    folder = figs / "data"
+    folder.mkdir(exist_ok=True)
+    p = book(folder, validation(), ["B1:C1"])
+    s = read(p)
+    assert s.sections == "validation" and not s.stated_errors
+    mod = runtime(tmp_path, monkeypatch)
+    h, rows = mod.read_sections_xlsx(p, "Raw", s.sections, s.section_details)
+    assert (h, rows) == (s.columns, s.rows)
+    x, y, err, g = h
+    d = mod.trend_data(h, rows, x, [y], g, None, None, False, err)
+    assert mod.trend_error_points(d, "", "Test", y) == (
+        [1, 10, 500, 100000],
+        [2, 4, 5, 8],
+        [0.3, 0.2, 0.4, 0.9],
+    )
+    assert mod.trend_error_points(d, "", "Simulation", y) == ([], [], [])
+    assert mod.trend_pool(d, "", "Simulation", y)[1] == [1.5, 4.2, 5.4, 8.9]
+    prof = adf.profile_folder(folder)
+    out = recipe.default_candidates(
+        prof, table=p.name, sheet="Raw", confirmed=recipe.Confirmed(), values=s
+    )
+    assert all(template._series_draw(item.recipe, s) == ["points", "line"] for item in out.items)
+    assert out.items[0].recipe.scale == "log_x"
+    chosen = propose(client, table=p.name, render="lazy", understand=False).get_json()
+    first, second = chosen["items"]
+    assert first["error"] == "unknown" and first["error_source"] == "column"
+    assert not first.get("error_stated") and first["facts"]["drawn"] == 8
+    assert "error" not in second
+    assert commit(client, chosen["session"], first["id"]).get_json()["data_check"] != "mismatch"
+
+
+@pytest.mark.parametrize(
+    "i,j,v", [(1, 2, "Control"), (2, 3, "-1"), (3, 0, "1"), (4, 2, ""), (1, 3, "Simulation SD")]
+)
+def test_validation_requires_paired_series_and_unsigned_width(i, j, v):
+    table = [["" if c is None else str(c) for c in r] for r in validation()]
+    ns = list(range(1, len(table) + 1))
+    assert adf.validation_runs(table, ns, [(1, 1, 3)])
+    table[i][j] = v
+    assert adf.validation_runs(table, ns, [(1, 1, 3)]) is None

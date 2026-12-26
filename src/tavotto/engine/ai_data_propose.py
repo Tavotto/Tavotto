@@ -1276,7 +1276,8 @@ def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
         keys.append((recipe.unit, "unit_empty"))
     keys = [(c, why) for c, why in keys if c and c in idx]
     # 比较 / 分布（都走 `comparison_data`）与散点：一行一个点，纵轴没有数就没有这个点；折线的缺失是断开，不在此列
-    point_needs_y = recipe.family != "trend"
+    # 定量横轴上只画带误差的点，没有线能表示此处缺失，仍按点计数。
+    point_needs_y = recipe.family != "trend" or (recipe.why == "points_err" and len(recipe.y) == 1)
     covered = {c.column for c in recipe.cells}
     # 横轴列有处理规则时按**规则作用之后**的格子判：「取数字部分」取出了数的行画得出来，不算；「不画那几行」之后是空格，算没画
     applied = (
@@ -1829,16 +1830,8 @@ def _as_asked(res: recipe_mod.Candidates, ans: dict, hint: str, profile, values)
 def _with_other_reading(res, profile, chosen, values, confirmed, hint, picks, rules, asked, ans):
     """横轴 / 纵轴是规则猜的（`asked` = 调用方原本给的回答里没有 x / y / 分组 / 排布）时，把别的说得通的理解各画一张首选图，紧跟在推荐后面，
     `reading` 标明是哪一种（`READINGS`）与点它时该换成的回答。已经换成其中一种时反过来给一张规则默认的，好换回去。推荐的那一张不变。"""
-    if values.sections in (
-        *adf.GROUP_SECTIONS,
-        "conditions",
-        "curves",
-        "model",
-        "followup",
-        "bin_counts",
-        "intervals",
-    ):
-        # 原值和统计量逐组核对过。首列是单次重复或记录编号，不能拿来当跨组结果或公共横轴。
+    if values.sections:
+        # 读表时已用表段、标题或统计量确定了列的含义。首列可能是实验条件，不能再自动拿它拟合其它列。
         return res
     if values.large is not None or not values.rows or rules:
         return res

@@ -745,7 +745,7 @@
       },
       "points_err": {
         "title": "点 + 误差棒",
-        "why": "表里已经是各组的均值，直接画出来。"
+        "why": "各点的数值和误差范围均取自表中对应的列。"
       },
       "line_err": {
         "title": "点 + 折线 + 误差棒",
@@ -943,6 +943,7 @@
     },
     "reason": {
       "no_usable_table": "这个文件夹里没有能画的数据表。",
+      "interval_source_conflict": "请核对每行的效应量、区间格式和上下限。不同效应量请分开绘制，P 值不能代替效应量。",
       "value_column_mixed": "数值列中混有文字（如「<0.1」），请整理后再出图。",
       "table_not_found": "找不到你选的那张表。",
       "no_numeric_column": "这张表里没有数值列。",

@@ -757,7 +757,7 @@
       },
       "points_err": {
         "title": "Points + barres d’erreur",
-        "why": "Le tableau contient déjà la moyenne de chaque groupe ; elle est tracée telle quelle."
+        "why": "Les valeurs et les barres d’erreur proviennent des colonnes correspondantes du tableau."
       },
       "line_err": {
         "title": "Points + courbe + barres d’erreur",
@@ -955,6 +955,7 @@
     },
     "reason": {
       "no_usable_table": "Ce dossier ne contient aucun tableau pouvant être tracé.",
+      "interval_source_conflict": "Vérifiez les estimations, le format des intervalles et leurs bornes. Tracez les différentes mesures d’effet séparément. Les valeurs p ne remplacent pas les estimations.",
       "value_column_mixed": "Une colonne de valeurs contient du texte (comme « <0.1 »). Corrigez-la, puis réessayez.",
       "table_not_found": "Le tableau choisi est introuvable.",
       "no_numeric_column": "Ce tableau ne contient aucune colonne numérique.",

@@ -2733,8 +2733,8 @@
      "ranking_points"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "unreadable",
+   "cause": "unreadable",
    "structure": {
     "region": "A3:D14",
     "header_rows": [
@@ -2782,8 +2782,8 @@
      "box_points_single"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:G192",
     "header_rows": [
@@ -4169,8 +4169,8 @@
      "violin_points"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "D1:T4",
     "header_rows": [
@@ -5153,8 +5153,8 @@
      "points_err"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_layout",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:D10",
     "header_rows": [
@@ -5547,8 +5547,8 @@
      "bar_err"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A9:H13",
     "header_rows": [

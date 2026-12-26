@@ -80,6 +80,7 @@ from .ai_data_figure import (
     fill_header,
     followup_intervals,
     frequency_table,
+    interval_cell_patterns,
     interval_profiles,
     iter_records,
     iter_table,
@@ -90,6 +91,7 @@ from .ai_data_figure import (
     nameless_tail,
     nested_replicates,
     normalized_readings,
+    paired_clock_table,
     paired_curves,
     panel_reading,
     parallel_sections,
@@ -101,18 +103,23 @@ from .ai_data_figure import (
     percent_scale_mismatch,
     picked_cells,
     recorded_runs,
+    referenced_percentages,
     region_cells,
     repeated_panels,
     repeated_rows,
     replicate_panels,
+    reported_means,
     resolve_header,
     same_spans,
+    sample_profiles,
     settle_percent_scale,
     split_interval_cells,
     table_from_text,
     tag_columns,
     text_grid,
+    treatment_means,
     treatment_rows,
+    validation_runs,
     ws_cells,
     xvg_label,
     xvg_text,
@@ -2333,9 +2340,13 @@ RUNTIME_FUNCTIONS = (
     replicate_panels,
     repeated_panels,
     treatment_rows,
+    validation_runs,
+    treatment_means,
+    reported_means,
     measured_sections,
     bin_counts,
     interval_profiles,
+    sample_profiles,
     panel_reading,
     picked_cells,
     clip_merges,
@@ -2344,9 +2355,12 @@ RUNTIME_FUNCTIONS = (
     followup_intervals,
     same_spans,
     paired_curves,
+    referenced_percentages,
+    paired_clock_table,
     parallel_sections,
     text_grid,
     region_cells,
+    interval_cell_patterns,
     split_interval_cells,
     NamelessTailData,
     nameless_tail,
@@ -3383,6 +3397,19 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         # 没有共同量名时轴标题留空：每个系列叫什么在图例里，不再把列名罗列在竖着的标题上（2026-12-08）
         _shared_label(recipe.y, entry.summary) if multi else _value_label(recipe, entry.summary)
     )
+    if (
+        entry.summary.sections in ("treatments", "reported")
+        and recipe.err
+        and not multi
+        and (recipe.err, recipe.y[0]) in entry.summary.stated_errors
+    ):
+        if recipe.err_kind in ("sem", "sd"):
+            word = recipe.err_kind.upper()
+            ylabel = (
+                ylabel.replace("Mean", f"Mean ± {word}", 1)
+                if re.fullmatch(r"Mean(?: \(.+\))?", ylabel)
+                else f"{ylabel} (mean ± {word})"
+            )
     ys_names = _legend_names(recipe.y, entry.summary, ylabel) if multi else []
     # 几个系列各带误差列、值轴标题又留空时：单位（单位行 / 列名后缀）写进图例名，不随合成的值列丢掉（M-17）
     group_names = {}
@@ -3679,7 +3706,11 @@ def _dots_line(with_line: bool, with_points: bool) -> list[str]:
 
 
 def _trend_legend_handle_lines(
-    with_line: bool, with_points: bool, width: float, draw: list[str] | None = None
+    with_line: bool,
+    with_points: bool,
+    width: float,
+    draw: list[str] | None = None,
+    linestyle: str = "-",
 ) -> list[str]:
     """趋势图图例里每个分组 / y 列的示意：有折线或散点时用 Line2D（颜色、线型、记号与画出来的线一致），
     只有带 / 误差线 / 拟合线之类时才退回色块（柱形、箱线图的 Patch 图例不在这里）。"""
@@ -3692,7 +3723,7 @@ def _trend_legend_handle_lines(
             "    handles = [",
             "        plt.Line2D(",
             "            [], [], color=PALETTE[i % len(PALETTE)], label=name,",
-            f"            linestyle='' if DRAW[i] == 'points' else '-', linewidth={width!r},",
+            f"            linestyle='' if DRAW[i] == 'points' else {linestyle!r}, linewidth={width!r},",
             "            marker='None' if DRAW[i] == 'line' else 'o', markersize=3, markeredgewidth=0,",
             "        )",
             "        for i, name in enumerate(keys)",
@@ -3730,16 +3761,20 @@ def _series_draw(recipe, summary=None) -> list[str] | None:
     # 并排的模型和实测分别使用自己的横轴。读表已核对条件的顺序和每对的换算关系，前半组画线、后半组画点。
     if (
         summary
-        and summary.sections == "model"
+        and summary.sections in ("model", "validation")
         and recipe.group == summary.columns[-1]
         and len(recipe.y) == 1
         and not recipe.facet
         and not recipe.unit
-        and recipe.err is None
+        and (recipe.err is None or summary.sections == "validation")
         and not recipe.stack
         and {(ly.mark, ly.summary) for ly in recipe.layers}
         == {("points", "none"), ("line", "none")}
     ):
+        if summary.sections == "validation":
+            if recipe.x != summary.columns[0] or recipe.y != (summary.columns[1],):
+                return None
+            return ["points" if i == 0 else "line" for i in _model_indices(recipe, summary)]
         n = len(summary.section_details) // 2
         return ["line" if i < n else "points" for i in _model_indices(recipe, summary)]
     if (
@@ -3845,8 +3880,9 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
     )
     followup = endpoints and recipe.facet == entry.summary.columns[1] and not recipe.group
     draw = _series_draw(recipe, entry.summary)
+    validation = bool(draw and entry.summary.sections == "validation")
     palette = _series_palette(recipe)
-    if draw and recipe.group:
+    if draw and recipe.group and entry.summary.sections == "model":
         n = len(entry.summary.section_details) // 2
         palette = [palette[i % n % len(palette)] for i in _model_indices(recipe, entry.summary)]
     L = _header(entry, recipe, data_rel, "变化趋势", is_xlsx)
@@ -3910,7 +3946,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
     refs = _reference_curves(recipe)
     if refs:
         L.append(f"REFS = {refs!r}  # 只是参照的曲线：灰色、这种线型、不画圆点")
-    if draw:
+    if draw and entry.summary.sections != "validation":
         L.append("# DRAW：实测画点（points），表里给的理论或拟合值画线（line），成对的同色")
     if recipe.peak_fit == "relative":
         L.append(
@@ -4011,7 +4047,9 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
             "                color = PALETTE[(gi if GROUP else yi) % len(PALETTE)]",
         ]
     L += [
-        "                ls = REFS.get(yi, '-')"
+        "                ls = '--'"
+        if validation
+        else "                ls = REFS.get(yi, '-')"
         if refs
         else "                ls = LINESTYLES[yi % len(LINESTYLES)] if GROUP else '-'",
         "                ytag = y if len(YS) > 1 else ''",
@@ -4193,8 +4231,17 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         "    keys = groups if GROUP else (YLABELS if len(YS) > 1 else [])"
         if recipe.convention != "subjects"
         else "    keys = []  # 每条线是一个对象，编号不进图例",
+        *(
+            [
+                f"    keys = [name + ' ± error bar (assumed)' if name == {entry.summary.section_details[0]!r} else name for name in keys]"
+            ]
+            if validation and recipe.err
+            else []
+        ),
         *([] if draw else _dots_line(with_line, with_points)),
-        *_trend_legend_handle_lines(with_line, with_points, mid_lw, draw),
+        *_trend_legend_handle_lines(
+            with_line, with_points, mid_lw, draw, "--" if validation else "-"
+        ),
         *(
             [
                 "    for i, style in REFS.items():",
@@ -4708,7 +4755,7 @@ def _value_label(recipe, summary) -> str:
     # 每两列是一组 x / y：值列是合成的。几个纵轴列去掉重复序号后同名（`stress_MPa_1..3` → `stress_MPa`）就按它写，否则按多条纵轴那一套；
     # 列名里没写单位、单位写在单位行里（几列共同的那一个）→ 补上，不丢（Codex #2843）
     if summary and recipe.stack and summary.section_details:
-        if summary.sections == "panels":
+        if summary.sections in ("panels", "normalized"):
             return summary.section_details[0]
         if summary.sections in ("rows", "factors", "biological"):
             quantities = {c.rpartition(adf.LAYER_SEP)[0] for c in recipe.stack}

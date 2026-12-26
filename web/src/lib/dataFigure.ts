@@ -212,6 +212,7 @@ export const DATA_READ_FAILURE_CODES: readonly string[] = [
 
 export const KNOWN_NOTHING_REASONS: readonly string[] = [
   'no_usable_table',
+  'interval_source_conflict',
   'value_column_mixed',
   'table_not_found',
   'no_numeric_column',

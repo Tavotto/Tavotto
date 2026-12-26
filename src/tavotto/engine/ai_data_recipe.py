@@ -1731,6 +1731,39 @@ def interval_columns(
     return text[0], found
 
 
+def _interval_conflict(s: adf.DataSummary) -> bool:
+    """效应量表里仅余 P 值可画，不能退回去拟合 P 与校正后的 P。只管默认推荐，不替用户改小数点、删行或换尺度。"""
+    if s.large is not None or not 2 <= len(s.rows) <= MAX_INTERVAL_ROWS:
+        return False
+    numeric = [c for c in s.columns if s.per_column[c].kind == "numeric"]
+    auxiliary = {
+        c
+        for c in numeric
+        if re.fullmatch(r"(?:p(?:[ ._-]*(?:val(?:ue)?|fdr|adj))?|fdr|adj[ ._-]*p)", c, re.I)
+    }
+    if not auxiliary:
+        return False
+    estimates = set(numeric) - auxiliary
+    v = _Values(s)
+    if estimates:
+        found = conventions.interval_names(numeric)
+        if not found or estimates != set(found):
+            return False
+        return any(
+            e is not None and lo is not None and hi is not None and not lo <= e <= hi
+            for e, lo, hi in zip(*(v.nums(c) for c in found))
+        )
+
+    marked, cell = adf.interval_cell_patterns()
+    for name in s.columns:
+        if not marked.search(name):
+            continue
+        entries = [cell.fullmatch(t.strip()) for t in v.cells(name) if t.strip()]
+        if sum(m is not None for m in entries) >= 2 and None in entries:
+            return True  # 有几行写法不同，例如同一列还写了 OR，整列未拆
+    return False
+
+
 def agreement_columns(
     values: adf.DataSummary | None,
 ) -> tuple[str, str, tuple[str, str, str]] | None:
@@ -2531,6 +2564,14 @@ def wide_groups(s: adf.DataSummary) -> tuple[str, ...] | None:
         s.rows and s.large is None
     ):  # 整列同一个时间点（`Time` 全是 30），其余列名都在说处理条件：它不是一组
         rest = tuple(c for c in cols if not (_time_name(c) and len(set(_numbers(s, c))) == 1))
+        # 最大参考值不是实验条件。只有相邻的定时列和其余各列的处理名都能印证时才排除。
+        if (
+            len(cols) >= 5
+            and rest == (cols[0], *cols[2:])
+            and re.fullmatch(r"(?i)max(?:imum)?\s+.+", cols[0])
+            and conventions.all_conditions(cols[2:])
+        ):
+            rest = cols[2:]
         if len(rest) < len(cols) and conventions.all_conditions(rest):
             cols = rest
     return cols if s.rows and stack_ok(s, cols) else None
@@ -4950,6 +4991,7 @@ CANDIDATE_CODES = (
 #: 备选为空时的原因码（`Candidates.reasons`；备选被护栏剔除的原因另在 `dropped` 里，用 `REJECTIONS` 的码）
 NOTHING_REASONS = (
     "no_usable_table",
+    "interval_source_conflict",  # 效应量或区间需核对，不能用 P 值代替
     "value_column_mixed",  # 每一列要么文字太多、要么数值太少（`numeric_like`），没有能当数值的列
     "table_not_found",
     "no_numeric_column",
@@ -5364,19 +5406,26 @@ def _multi_rank_pick(s: adf.DataSummary, res: _Roles, picks: dict) -> bool:
     )
 
 
+def _error_term(s: adf.DataSummary, name: str) -> str | None:
+    """有原文误差声明的按声明，同一逻辑供误差选项和配方使用。"""
+    if name in dict(s.stated_errors):
+        if s.sections == "followup":
+            return "ci"
+        if s.sections == "treatments":
+            return "sd"
+        if s.sections == "reported":
+            return name.rpartition(adf.LAYER_SEP)[2].lower()
+        return adf.error_kind(name, [o for o in s.columns if o != name]) or "unknown"
+    return adf.error_kind(name, [o for o in s.columns if o != name])
+
+
 def error_columns(s: adf.DataSummary) -> dict[str, str]:
     """名字在说「我是误差量」的数值列 → 哪一种（`adf.error_kind`）。规则不把它们当测量值 / 横轴去画（sciviz G-053：误差量不是观测）。"""
-    out: dict[str, str] = {}
-    for c in s.columns:
-        if numeric_like(s.per_column[c]):
-            kind = adf.error_kind(c, [o for o in s.columns if o != c])
-            if s.sections == "followup" and c in dict(s.stated_errors):
-                kind = "ci"
-            if kind is None and any(c == e for e, _y in s.stated_errors):
-                kind = "unknown"  # 说明了是误差、名字没说是哪一种
-            if kind is not None:
-                out[c] = kind
-    return out
+    return {
+        c: kind
+        for c in s.columns
+        if numeric_like(s.per_column[c]) and (kind := _error_term(s, c)) is not None
+    }
 
 
 def _layer_companions(s: adf.DataSummary) -> list[str]:
@@ -5495,9 +5544,7 @@ def paired_error(s: adf.DataSummary, y: str, axes: tuple[str, ...] = ()) -> str 
 
 def error_kind_of(s: adf.DataSummary, err: str) -> str:
     """误差列名字说的是哪一种（`ERR_KINDS`）；名字没说（`unknown`）或认不出都记 `unknown`——**绝不当成 SD**。"""
-    if s.sections == "followup" and err in dict(s.stated_errors):
-        return "ci95"
-    kind = adf.error_kind(err, [o for o in s.columns if o != err])
+    kind = _error_term(s, err)
     return ERR_KIND_OF_NAME.get(kind or "", "unknown")
 
 
@@ -7084,6 +7131,126 @@ def _section_comparisons(profile, entry, confirmed, values, picks):
     return None
 
 
+def _validation_views(profile, entry, confirmed, s, picks):
+    """提供明确标注假设的试验误差图，以及完全不分配误差列的对照图。"""
+    if not isinstance(entry, adf.TableEntry) or getattr(entry, "merge", None) is not None:
+        return None
+    x, y, err, group = s.columns
+    xs = _Values(s).nums(x)
+    wide = min(xs) > 0 and max(xs) / min(xs) >= LOG_X_MIN_RATIO and len(set(xs)) >= LOG_X_MIN_LEVELS
+    log = wide and picks.get("x_scale") != "linear"
+    roles = {
+        "x": x,
+        "group": group,
+        "facet": None,
+        "y": [y],
+        "options": {"x": [x, y], "y": [x, y], "group": [group]},
+    }
+    if wide:
+        roles["x_scale"] = "log" if log else "linear"
+    options = [("line_err", {"err": err, "err_kind": "unknown"}), ("line_points", {})]
+    curves = [
+        _recipe(
+            entry,
+            code,
+            "trend",
+            [("points", "none", "main"), ("line", "none", "overlay")],
+            [y],
+            x=x,
+            group=group,
+            scale="log_x" if log else "linear",
+            **extras,
+        )
+        for code, extras in options
+    ]
+    order = enforce_order(profile, curves, confirmed=confirmed, values=s)
+    if order.kept:
+        return Candidates(
+            entry.path,
+            entry.sheet,
+            tuple(Candidate(r.why, r) for r in order.kept),
+            confirmed=confirmed,
+            roles=roles,
+        )
+    return None
+
+
+def _elapsed_distributions(profile, entry, confirmed, s):
+    """首图只给观测差值的经验分布，按来源拆开供对照。未用不完整的区间拟合潜在分布。"""
+    if not isinstance(entry, adf.TableEntry) or getattr(entry, "merge", None) is not None:
+        return None
+    source = s.columns[0]
+    y = s.columns[-1]
+    recs = [
+        _recipe(entry, code, "distribution", [("ecdf", "none", "main")], [y], group=group)
+        for code, group in (("ecdf", None), ("ecdf_groups", source))
+    ]
+    order = enforce_order(profile, recs, confirmed=confirmed, values=s)
+    if order.kept:
+        numeric = s.columns[1:]
+        roles = {
+            "x": None,
+            "group": None,
+            "y": [y],
+            "facet": None,
+            "options": {"x": numeric, "y": numeric, "group": [source]},
+        }
+        return Candidates(
+            entry.path,
+            entry.sheet,
+            tuple(Candidate(r.why, r) for r in order.kept),
+            confirmed=confirmed,
+            roles=roles,
+        )
+    return None
+
+
+def _summary_points(profile, entry, confirmed, s, named=()):
+    """每种指标各自的点和原表误差。不从汇总行伪造观测、配对或显著性。"""
+    if not isinstance(entry, adf.TableEntry) or getattr(entry, "merge", None) is not None:
+        return None
+    profile_data = s.sections == "profiles"
+    x = s.columns[1] if profile_data else s.columns[0]
+    group = s.columns[-1] if profile_data and len(s.columns) > len(s.section_details) else None
+    recs = [
+        _recipe(
+            entry,
+            "points_err",
+            "trend" if profile_data else "comparison",
+            [("points", "none", "main")],
+            [y],
+            x=x,
+            group=group,
+            err=e,
+            err_kind=error_kind_of(s, e),
+        )
+        for e, y in s.stated_errors
+    ]
+    if named:
+        recs.sort(key=lambda r: r.y[0] not in named)
+    order = enforce_order(profile, recs, confirmed=confirmed, values=s)
+    if order.kept:
+        roles = {
+            "x": x,
+            "group": group,
+            "facet": None,
+            "y": list(order.kept[0].y),
+            "options": {
+                "x": [x],
+                "y": [y for _, y in s.stated_errors],
+                "group": [group] if group else [],
+            },
+        }
+        return Candidates(
+            entry.path,
+            entry.sheet,
+            tuple(Candidate("points_err", r, quantity=r.y[0]) for r in order.kept),
+            confirmed=confirmed,
+            roles=roles,
+        )
+    return None
+
+
 def _section_trends(profile, entry, confirmed, s):
     """同一个横轴上按量分图。每次随访的上下界只跟对应中心值，原始分箱频数不再做分布统计。"""
     if not isinstance(entry, adf.TableEntry) or getattr(entry, "merge", None) is not None:
@@ -7168,14 +7335,37 @@ def default_candidates(
         (asked == "groups" and wide_groups(values) is not None)
         or (asked == "xy_pairs" and xy_pairs(values) is not None)
     )
-    unasked = (
-        not cells
-        and not any(
-            (picks or {}).get(k) not in (None, "unsure")
-            for k in ("x", "y", "group", "unit", "wide")
-        )
-        and not adf._mentioned(hint or "", values.columns if values is not None else [])
+    free_roles = not cells and not any(
+        (picks or {}).get(k) not in (None, "unsure") for k in ("x", "y", "group", "unit", "wide")
     )
+    named = adf._mentioned(hint or "", values.columns if values is not None else [])
+    unasked = free_roles and not named
+    if free_roles and values and values.sections == "profiles":
+        x = values.columns[1]
+        measured = {y for _, y in values.stated_errors}
+        if set(named) <= measured | {x} and adf._x_from_phrase(hint or "", values.columns) in (
+            None,
+            x,
+        ):
+            if compared := _summary_points(
+                profile, pick_table(profile, table, sheet, hint), confirmed, values, named
+            ):
+                return compared
+    if unasked and values and values.sections == "validation":
+        if compared := _validation_views(
+            profile, pick_table(profile, table, sheet, hint), confirmed, values, original_picks
+        ):
+            return compared
+    if unasked and values and values.sections == "elapsed":
+        if compared := _elapsed_distributions(
+            profile, pick_table(profile, table, sheet, hint), confirmed, values
+        ):
+            return compared
+    if unasked and values and values.sections in ("treatments", "reported"):
+        if compared := _summary_points(
+            profile, pick_table(profile, table, sheet, hint), confirmed, values
+        ):
+            return compared
     if unasked and values and values.sections in ("followup", "bin_counts", "intervals"):
         if compared := _section_trends(
             profile, pick_table(profile, table, sheet, hint), confirmed, values
@@ -7240,6 +7430,13 @@ def default_candidates(
 
     blocks = quantity_blocks(values) if unasked and not (picks or {}).get("wide") else None
     out = _each_quantity(blocks, picks, core) or core(picks)
+    if (
+        unasked
+        and values is not None
+        and isinstance(out, Candidates)
+        and _interval_conflict(values)
+    ):
+        return replace(out, items=(), dropped=(), reasons=("interval_source_conflict",))
     if unasked and isinstance(out, NeedsChoice) and (curves := survival_columns(values)):
         # 生存率表的时间列与曲线列已经由名字和取值定下，不再问画哪一列
         x, ys = curves
@@ -7277,7 +7474,7 @@ def default_candidates(
         if not cells:
             out = _with_map_points(profile, out, values)
         out = _with_conventions(out, values)
-        if unasked and values and values.sections == "conditions":
+        if unasked and values and values.sections in ("conditions", "normalized"):
             return replace(
                 out,
                 items=tuple(

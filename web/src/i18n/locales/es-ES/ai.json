@@ -757,7 +757,7 @@
       },
       "points_err": {
         "title": "Puntos + barras de error",
-        "why": "La tabla ya contiene la media de cada grupo, por lo que se representa tal cual."
+        "why": "Cada punto y sus barras de error usan las columnas correspondientes de la tabla."
       },
       "line_err": {
         "title": "Puntos + línea + barras de error",
@@ -955,6 +955,7 @@
     },
     "reason": {
       "no_usable_table": "No hay ninguna tabla en esta carpeta que se pueda representar.",
+      "interval_source_conflict": "Revisa las estimaciones, el formato de los intervalos y sus límites. Representa por separado las distintas medidas de efecto. Los valores p no sustituyen a las estimaciones.",
       "value_column_mixed": "Una columna de valores contiene texto (como “<0.1”). Límpiela primero y vuelva a intentarlo.",
       "table_not_found": "No se encuentra la tabla que eligió.",
       "no_numeric_column": "Esta tabla no tiene ninguna columna numérica.",

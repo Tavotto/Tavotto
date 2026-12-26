@@ -25,6 +25,8 @@ def test_nonzero_column_offset_and_time_unit_are_replayed(tmp_path, monkeypatch)
     p = book(tmp_path, counts(), ["C1:D1"])
     s = read(p, region="B1:D5")
     assert s.region == "B1:D5" and s.sections == "bin_counts" and s.header_line == 2
+    again = read(p, region=s.region, header_row=s.header_line)
+    assert again.columns == s.columns and again.rows == s.rows
     assert s.columns == ["Time bin", "Day", "Night"] and s.col_units == {"Time bin": "ms"}
     assert s.rows == [["5", "10", "0"], ["15", "12", "7"], ["20", "1", "2"]]
     mod = runtime(tmp_path, monkeypatch)
