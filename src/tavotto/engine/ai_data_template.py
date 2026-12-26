@@ -3759,6 +3759,7 @@ def _trend_layer_lines(
     with_points: bool = False,
     own_rows: bool = False,
     channels: bool = False,
+    pooled: bool = False,
 ) -> list[str]:
     m, s = layer.mark, layer.summary
     mid, thick = lw[min(1, len(lw) - 1)], lw[-1]
@@ -3768,9 +3769,14 @@ def _trend_layer_lines(
         # 同图还有折线时，点密到圆点相互叠住就不画圆点（散点仍在图上、只是不可见——数据核对读的是它的 offsets；ADR 0178 修订 2026-12-04）
         vis = ", visible=dots_apart(xs, ax)" if with_line else ""
         size = "max(0.4, min(9, 900 / len(ys)))" if channels else "9"
+        # dots_apart 控制水平方向。汇总线下同一位置平均超过 16 个观测时，另按重复密度减小面积和不透明度。
+        # 不做抽样、抖动或裁剪。面积至少 1 pt²、不透明度不低于 1/4，避免离群点消失。
+        points = ["xs, ys = finite_pairs(*pool)", "if ys:"]
+        if pooled:
+            points.append("    ink = min(1.0, 16 * len(set(xs)) / len(ys))")
+            size = "max(1.0, 9 * ink), alpha=max(0.25, ink)"
         return [
-            "xs, ys = finite_pairs(*pool)",
-            "if ys:",
+            *points,
             f"    ax.scatter(xs, ys, s={size}, color=color, linewidths=0{vis}, label={lab})",
         ]
     if m in ("line", "step"):
@@ -4205,6 +4211,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         "                pools.append(pool)",
     ]
     logs = (recipe.scale in ("log_x", "log_xy"), recipe.scale in ("log_y", "log_xy"))
+    pooled = any(layer.mark == "line" and layer.summary != "none" for layer in recipe.layers)
     with_line = any(layer.mark in ("line", "step") for layer in recipe.layers)
     with_points = any(layer.mark == "points" for layer in recipe.layers)
     mid_lw = lw[min(1, len(lw) - 1)]
@@ -4223,6 +4230,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
             with_points,
             recipe.convention == "survival",
             channels=channels,
+            pooled=pooled,
         ):
             if recipe.unit and layer.summary != "none":  # 汇总按个体等权
                 line = re.sub(r"\bpool\b", "means", line)
