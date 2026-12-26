@@ -5300,6 +5300,29 @@ def test_full_circle_tick_labels_stand_where_origin_puts_them():
     for text, point in expected.items():
         assert drawn[text] == pytest.approx(point, abs=0.7), text
 
+    # 离正上下、正左右不到 22.5 度的标签按边的中点摆，其余按角摆
+    step20 = {**model["axes"][0], "polar": {**polar, "angular_step_deg": 20}}
+    fine = anchors({**model, "axes": [step20, *model["axes"][1:]]})
+    # 圆心与半径取自 Origin 的 PDF（磅）；20 度：左端在圆上，高度与 0 度一样按文字框居中
+    ring = 911 * 0.24 + polar["label_box"]["angle_gap"]
+    assert drawn["0°"][1] - fine["20°"][1] == pytest.approx(
+        ring * math.sin(math.radians(20)), abs=0.7
+    )
+    # 80 度：水平居中在圆上那一点
+    assert fine["80°"][0] == pytest.approx(
+        drawn["90°"][0] + ring * math.cos(math.radians(80)), abs=0.7
+    )
+
+    # 半径轴转到别处时，标签仍在顺时针一侧：90 度在右、250 度在左，末端沿轴向外
+    for angle, expected in (
+        (90, {"16": (344.6, 224.9), "63": (344.6, 50.9)}),
+        (250, {"16": (318.6, 331.2), "63": (259.1, 494.6)}),
+    ):
+        turned = {**model["axes"][0], "polar": {**polar, "label_angle_deg": angle}}
+        moved = anchors({**model, "axes": [turned, *model["axes"][1:]]})
+        for text, point in expected.items():
+            assert moved[text] == pytest.approx(point, abs=0.7), (angle, text)
+
     older = {k: v for k, v in polar.items() if k != "label_box"}
     before = anchors({**model, "axes": [{**model["axes"][0], "polar": older}, *model["axes"][1:]]})
     # 旧面板没记录这项，仍按原来的位置画

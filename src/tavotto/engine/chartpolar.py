@@ -374,11 +374,13 @@ _RADIUS_END_SHIFT_EM = 0.6
 def _angle_label(ax, tick, angle):
     x, y = math.cos(angle), math.sin(angle)
     gap = ax._label_box["angle_gap"]
+    # Within an octant of an axis the box centres on its point, not on a corner.
+    boundary = math.sin(math.pi / 8)
     _box_label(
         tick.label1,
         ax.get_xaxis_text1_transform(0)[0],
         (gap * x, gap * y),
-        (x, y),
+        (x if abs(x) >= boundary else 0, y if abs(y) >= boundary else 0),
         _ANGLE_LABEL_ABOVE_EM * tick.label1.get_fontsize(),
     )
 
@@ -389,12 +391,13 @@ def _radius_label(ax, tick, radius):
     size = tick.label1.get_fontsize()
     gap = ax._label_box["radial_gap"]
     # The labels sit clockwise of the radius axis; the end one also moves outwards.
+    # Where that side is exactly left, right, up or down, the box runs along the axis.
     end = _RADIUS_END_SHIFT_EM * size if math.isclose(radius, ax.get_ylim()[1]) else 0
     _box_label(
         tick.label1,
         ax.get_yaxis_text1_transform(0)[0],
         (gap * y + end * x, -gap * x + end * y),
-        (y, -x),
+        (y if abs(y) > 1e-6 else x, -x if abs(x) > 1e-6 else y),
         _ARIAL_ASCENT_EM * size,
     )
 

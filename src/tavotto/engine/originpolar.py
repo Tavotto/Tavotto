@@ -469,11 +469,11 @@ def _label_box(raw, start, stop):
         opju.uint16(marks, 74) / 10 * originmarks.LENGTH_SCALE for marks in (angular, radial)
     )
     # Measured in Origin 2027: the angular gap follows the tick length alone. Beside
-    # the radius axis, strokes reaching inwards leave a narrower gap.
-    inward = originmarks.directions(radial)["major"] in ("in", "inout")
+    # the radius axis the gap narrows once the major strokes are saved as reaching out.
+    narrow = originmarks.directions(radial)["major"] in ("out", "inout")
     return dict(
         label_box=dict(
-            angle_gap=1.125 * angle_arm, radial_gap=(0.7 if inward else 1.125) * radial_arm
+            angle_gap=1.125 * angle_arm, radial_gap=(0.7 if narrow else 1.125) * radial_arm
         )
     )
 
