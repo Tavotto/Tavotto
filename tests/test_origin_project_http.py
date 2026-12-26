@@ -1262,4 +1262,9 @@ def test_named_legend_corner_on_a_later_layer_and_outside_anchor(project):
 
     # An outside anchor is not a page point: it stays on the ordinary path.
     _, refused = save([*edits, dict(gid=gid, prop="loc_anchor", value=[1.02, 1.0])])
-    assert refused.status_code == 409, refused.get_json()
+    assert refused.status_code == 201, refused.get_json()
+    result = refused.get_json()
+    assert (gid, "loc_anchor") in {(e["gid"], e["prop"]) for e in result["not_saved"]}
+    partial_id, partial = import_origin_page(client, "partial.opju", read_origin_copy(result))
+    kept = _render(client, partial["chart"], partial["overrides"], file=partial_id)
+    assert _element(kept, gid)["bbox"] == pytest.approx(moved, abs=1e-9)

@@ -1311,8 +1311,11 @@ def test_report_box_outliers_are_drawn_hollow_and_written_back(project):
     edits = [*panel["overrides"], dict(gid="axes_0.lines_6", prop="markersize", value=9)]
     hot = _render(client, panel["chart"], edits, file=asset)
     reply = post_origin_copy(client, asset, panel, chart=panel["chart"], patches=edits, render=hot)
-    assert reply.status_code == 409, reply.get_json()
-    assert "markersize" in reply.get_json()["params"]["detail"]
+    assert reply.status_code == 201, reply.get_json()
+    result = reply.get_json()
+    assert result["nothing_written"] is True
+    assert ("axes_0.lines_6", "markersize") in {(e["gid"], e["prop"]) for e in result["not_saved"]}
+    assert read_origin_copy(result) == raw
 
     # The outlier takes its group's color, which the box, whiskers and mean share.
     edits = [*panel["overrides"], dict(gid="axes_0.lines_6", prop="color", value="#FF0000")]

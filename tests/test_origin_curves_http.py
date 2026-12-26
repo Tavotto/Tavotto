@@ -2951,7 +2951,15 @@ def test_origin_copy_snapping_a_line_width_does_not_excuse_another_wrong_value(
 
     monkeypatch.setattr(originwrite, "_encode", wrong_color)
     response = post_origin_copy(client, file, page, chart=page["chart"], patches=edits, render=hot)
-    assert response.status_code == 409, response.get_json()
+    assert response.status_code == 201, response.get_json()
+    result = response.get_json()
+    assert ("axes_0", "spine_color") in {(e["gid"], e["prop"]) for e in result["not_saved"]}
+    monkeypatch.setattr(originwrite, "_encode", encode)
+    copy, reopened = import_origin_page(client, "copy.opju", read_origin_copy(result))
+    cold = _render(client, reopened["chart"], reopened["overrides"], file=copy)
+    before = _render(client, page["chart"], page["overrides"], file=file)
+    spine = _values(_element(cold, "axes_0"))["spine_color"]
+    assert spine == _values(_element(before, "axes_0"))["spine_color"] != "#993366"
 
 
 @pytest.mark.parametrize(
