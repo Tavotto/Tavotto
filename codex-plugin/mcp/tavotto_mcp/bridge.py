@@ -97,7 +97,9 @@ APPLY_RECEIPT_KEYS = (
     "rejected",
     "canonical_patch_count",
     "added_patches",
+    "added_patches_truncated",
     "ineffective_patches",
+    "ineffective_patches_truncated",
     "contract_released",
     "patch_hash",
     "worker_generation",
@@ -3454,7 +3456,7 @@ def _bounded_apply_receipt(out: dict) -> dict:
     receipt.update(warning_count=len(out["warnings"]), rejected_count=len(out["rejected"]))
     encoder = json.JSONEncoder(ensure_ascii=False, separators=(",", ":"))
     # 流式量字节，避免为了测巨大 rejected 另造一个完整 JSON 字符串。
-    for key in ("rejected", "timings", "preview_png_error", "ineffective_patches", None):
+    for key in ("rejected", "timings", "preview_png_error", None):
         size = 0
         for chunk in encoder.iterencode(receipt):
             size += len(chunk.encode("utf-8"))
@@ -3544,17 +3546,53 @@ SCRIPT_RERUN_DROPPED_LIMIT = 8
 SCRIPT_RERUN_FIELD_BYTES = 160
 
 
+def _cut_text(value: object) -> str:
+    raw = str(value).encode("utf-8")
+    if len(raw) <= SCRIPT_RERUN_FIELD_BYTES:
+        return str(value)
+    return raw[: SCRIPT_RERUN_FIELD_BYTES - 3].decode("utf-8", "ignore") + "…"
+
+
+#: `added_patches` / `ineffective_patches` 各列几条：二者在把手（`HANDLE_ONLY_KEYS`）与 apply 诊断里
+#: 都不会被省掉，而轴有多少就可能有多少条，所以必须定长
+PATCH_NOTE_LIMIT = 8
+
+
+def _bounded_patch_notes(key: str, rows: list[dict]) -> dict:
+    """`{key: 前几条}`；没列全时另带 `{key}_truncated`：总数、列了几条、去哪儿取全。
+
+    单个字段太长（几万个刻度位置）换成截短的文字，并在那一条的 `truncated_fields` 里写明。
+    """
+    if not rows:
+        return {}
+
+    def brief(row: dict) -> dict:
+        out, cut = {}, []
+        for name, value in row.items():
+            text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+            short = _cut_text(text)
+            if short != text:
+                cut.append(name)
+            out[name] = value if short == text else short
+        return {**out, "truncated_fields": cut} if cut else out
+
+    out: dict = {key: [brief(r) for r in rows[:PATCH_NOTE_LIMIT]]}
+    if len(rows) > PATCH_NOTE_LIMIT:
+        out[f"{key}_truncated"] = {
+            "total": len(rows),
+            "shown": PATCH_NOTE_LIMIT,
+            # 会话的全量列表里有每一条（补上的模式、没生效的值与它的模式）
+            "fetch_with": "tavotto_session_state",
+            "field": "patches",
+        }
+    return out
+
+
 def _bounded_dropped(miss: list[dict]) -> dict:
     """用不了的 patch：总数照实给（`dropped_count`），清单只留前几条、字段截短；截过就 `dropped_truncated`。"""
 
-    def cut(value: object) -> str:
-        raw = str(value).encode("utf-8")
-        if len(raw) <= SCRIPT_RERUN_FIELD_BYTES:
-            return str(value)
-        return raw[: SCRIPT_RERUN_FIELD_BYTES - 3].decode("utf-8", "ignore") + "…"
-
     shown = [
-        {k: cut(v) for k, v in m.items() if k in ("gid", "prop", "reason")}
+        {k: _cut_text(v) for k, v in m.items() if k in ("gid", "prop", "reason")}
         for m in miss[:SCRIPT_RERUN_DROPPED_LIMIT]
     ]
     out: dict = {"dropped": shown, "dropped_count": len(miss)}
@@ -4230,10 +4268,8 @@ def apply_overrides(
     )
     if layout_written is not None:
         out["layout_written"] = layout_written
-    if added:
-        out["added_patches"] = added
-    if conflicts:
-        out["ineffective_patches"] = conflicts
+    out.update(_bounded_patch_notes("added_patches", added))
+    out.update(_bounded_patch_notes("ineffective_patches", conflicts))
     session.apply_receipt = _bounded_apply_receipt(out)
     return out
 

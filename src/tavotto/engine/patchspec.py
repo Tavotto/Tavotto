@@ -174,14 +174,16 @@ def complete_tick_modes(
     引擎对只存着间隔的 override 一直按「模式没开」处理，已存排版靠这一点保持原样，
     所以补全只能发生在调用方提出修改的地方，不能进渲染。`fields_of(gid)` 回该元素
     此刻可改的属性名；`previous` 是会话里已经在用的列表，原样带回来的「只有间隔」
-    不补。返回 `(patches, added, conflicts)`：`added` 是补上的模式，`conflicts` 是
-    给了间隔却又把模式指到别处、因而不会生效的值。
+    不补。同一属性写了几次时只看最后那条（与 `canonicalize` 同一条 last-wins），等价的
+    两份列表补出来一样；补的那几条接在末尾。返回 `(patches, added, conflicts)`：`added`
+    是补上的模式，`conflicts` 是给了间隔却又把模式指到别处、因而不会生效的值。
     """
-    given = {(p["gid"], p["prop"]): p["value"] for p in patches}
+    final = {(p["gid"], p["prop"]): p for p in patches}  # last-wins
+    given = {key: p["value"] for key, p in final.items()}
     before = {(p["gid"], p["prop"]): p["value"] for p in previous or ()}
-    out, added, conflicts = [], [], []
-    for patch in patches:
-        out.append(patch)
+    added: dict[tuple[str, str], dict] = {}
+    conflicts = []
+    for patch in final.values():
         gid, prop, value = patch["gid"], patch["prop"], patch["value"]
         if prop not in _TICK_SWITCHES:
             continue
@@ -200,13 +202,11 @@ def complete_tick_modes(
             ):
                 conflicts.append({"gid": gid, "prop": prop, "value": value, "mode": None})
                 continue
-            row = {**patch, "prop": switch, "value": wanted}
-            if (gid, switch) not in {(a["gid"], a["prop"]) for a in added}:
-                out.append(row)
-                added.append(row)
+            added[gid, switch] = {**patch, "prop": switch, "value": wanted}
         elif mode != wanted:
             conflicts.append({"gid": gid, "prop": prop, "value": value, "mode": mode})
-    return out, added, conflicts
+    rows = list(added.values())
+    return [*patches, *rows], rows, conflicts
 
 
 def canonicalize(patches: object) -> list[dict]:

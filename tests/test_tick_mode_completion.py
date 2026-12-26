@@ -137,6 +137,83 @@ def test_lone_step_already_in_the_session_is_left_alone(tmp_path):
     assert _ticks(_manifest(sid)) == pytest.approx([-5, 0, 5, 10, 15])
 
 
+@pytest.mark.parametrize(
+    "extra",
+    [
+        [_p("major_step", 4), _p("major_step", 0), _p("major_values", [0, 3, 10])],
+        [_p("major_values", [0, 3, 10]), _p("major_step", 4), _p("major_step", 0)],
+        [_p("major_values", [1, 2]), _p("major_step", 0), _p("major_values", [0, 3, 10])],
+    ],
+)
+def test_only_the_last_value_of_a_property_picks_the_mode(tmp_path, extra):
+    """同一属性写了几次：按最后生效的值补，和去重后的那份列表结果一样。"""
+    sid = _open(tmp_path)
+    out = _call(sid, extra)["structuredContent"]
+    assert out["added_patches"] == [_p("major_mode", "fixed")]
+    assert "ineffective_patches" not in out
+    assert _ticks(_manifest(sid)) == pytest.approx([0, 3, 10])
+    fields = lambda gid: {"major_mode", "major_step", "major_values"}  # noqa: E731
+    raw = patchspec.complete_tick_modes(extra, fields)
+    clean = patchspec.complete_tick_modes(patchspec.canonicalize(extra), fields)
+    assert raw[1:] == clean[1:]
+    assert patchspec.patch_hash(raw[0]) == patchspec.patch_hash(clean[0])
+
+
+@pytest.mark.parametrize("axes", [300, 1300])
+def test_many_axes_keep_the_receipt_bounded(tmp_path, axes):
+    """轴很多：回执仍在预算内，写明总数与去哪儿取全，已经成功的修改不会变成报错。"""
+    sid = _open(tmp_path)
+    session = bridge.get_session(sid)
+    el = next(e for e in session.manifest["elements"] if e["gid"] == X)
+    gids = [f"axes_{i}.xticks" for i in range(axes)]
+    session.manifest = {
+        **session.manifest,
+        "elements": [{**el, "gid": gid} for gid in gids],
+    }
+    patches = []
+    for gid in gids:
+        patches += [
+            {"gid": gid, "prop": "major_step", "value": 4},
+            {"gid": gid, "prop": "minor_mode", "value": "auto"},
+            {"gid": gid, "prop": "minor_step", "value": 0.5},
+        ]
+    reply = server.call_tool(
+        "tavotto_apply_overrides", {"session_id": sid, "patches": patches, "summary": True}
+    )
+    assert server._serialized_bytes(reply) <= server.APPLY_SUMMARY_BUDGET_BYTES
+    out = reply["structuredContent"]
+    receipt = bridge.session_state(sid)["last_apply"]
+    assert (
+        len(json.dumps(receipt, ensure_ascii=False).encode()) <= bridge.APPLY_RECEIPT_BUDGET_BYTES
+    )
+    for body in (out, receipt):
+        for key in ("added_patches", "ineffective_patches"):
+            assert len(body[key]) == bridge.PATCH_NOTE_LIMIT
+            more = body[f"{key}_truncated"]
+            assert (more["total"], more["shown"]) == (axes, bridge.PATCH_NOTE_LIMIT)
+            assert (more["fetch_with"], more["field"]) == ("tavotto_session_state", "patches")
+    state = bridge.session_state(sid)["patches"]
+    assert sum(p["prop"] == "major_mode" and p["value"] == "step" for p in state) == axes
+    assert _ticks(_manifest(sid)) == pytest.approx([-4, 0, 4, 8, 12])
+
+
+def test_a_huge_ineffective_value_is_cut_in_the_receipt(tmp_path):
+    sid = _open(tmp_path)
+    values = list(range(20000))
+    reply = server.call_tool(
+        "tavotto_apply_overrides",
+        {
+            "session_id": sid,
+            "patches": [_p("major_mode", "auto"), _p("major_values", values)],
+            "summary": True,
+        },
+    )
+    assert server._serialized_bytes(reply) <= server.APPLY_SUMMARY_BUDGET_BYTES
+    (row,) = reply["structuredContent"]["ineffective_patches"]
+    assert row["truncated_fields"] == ["value"] and row["mode"] == "auto"
+    assert bridge.get_session(sid).patches[1]["value"] == values
+
+
 def test_canvas_lists_are_applied_as_sent(tmp_path):
     sid = _open(tmp_path)
     before = _ticks(_manifest(sid))

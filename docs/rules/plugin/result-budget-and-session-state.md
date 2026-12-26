@@ -35,6 +35,8 @@ order: 60
   不保留旧诊断。失败仍回 `isError=true`、`ok=false` 与原错误码；显式摘要的超大错误也守
   16 KiB，保留有界错误 / recovery 与诊断样本，列表带原计数，`elided` 明示完整错误诊断
   未保留（不能冒称 `tavotto_session_state` 能取回它）。预算内错误逐字段不变，不把失败压成成功。
+  `added_patches` / `ineffective_patches`（补上的刻度模式 / 不会生效的值）在把手里、省不掉，所以各最多
+  8 条、字段截短；没列全时 `*_truncated` 带总数与取全的去处（`tavotto_session_state` 的 `patches`）。
   **省略 summary 或 false 保留旧 apply 完整响应**（画布靠同一次响应拿 manifest / 预览；
   另跳取件可能取到另一组 patches，不能代替原子响应）。工具说明与技能引导新模型传 true；
   旧客户端仍可能超过宿主事件上限，这是兼容性保留的边界。
