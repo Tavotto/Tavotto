@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 
-def open_source(path):
+def open_source(path, engine):
     raise NotImplementedError("尚未实现")
 
 
-def plan(document):
+def plan(document, view):
     raise NotImplementedError("尚未实现")
 
 

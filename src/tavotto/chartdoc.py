@@ -9,10 +9,11 @@
      "overrides": [...]}          # 用户的修改；写回只取它
 
 只有 ``open_source`` 与写回（``write_copy``、记录里的定位）按 ``source.kind`` 分派到适配器；
-校验、渲染、编辑不看来源。适配器提供三个函数：
+校验、渲染、编辑不看来源。适配器只被这里调用、不反向导入这里，提供三个函数：
 
-- ``open_source(path) -> document``（用 ``new_document`` 构造）
-- ``plan(document) -> [record]``：每条用户修改一条写回记录
+- ``open_source(path, engine) -> {"scene": bytes, "chart", "overrides", "page"?}``
+- ``plan(document, view) -> [record]``：每处用户修改一条写回记录；``view`` 给出
+  ``before``（来源原样的属性值 {gid: {prop: value}}）与 ``owners``（gid → 模型对象）
 - ``write(document, records, out_path)``：写原生副本
 
 公开函数收发的都是文件路径，进程之间只靠文档与原文件传状态。
@@ -73,17 +74,17 @@ def _sha256(path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def new_document(kind, path, scene: bytes, chart: dict, source_overrides, *, page=None) -> dict:
+def new_document(kind, path, parts: dict) -> dict:
     source = {"kind": kind, "path": str(Path(path).resolve()), "sha256": _sha256(path)}
-    if page is not None:
-        source["page"] = page
+    if parts.get("page") is not None:
+        source["page"] = parts["page"]
     return {
         "format": FORMAT,
         "version": VERSION,
         "source": source,
-        "scene": scene.decode("utf-8"),
-        "chart": {"model": chart["model"], "binding": chart["binding"]},
-        "source_overrides": list(source_overrides),
+        "scene": parts["scene"].decode("utf-8"),
+        "chart": {"model": parts["chart"]["model"], "binding": parts["chart"]["binding"]},
+        "source_overrides": list(parts["overrides"]),
         "overrides": [],
     }
 
@@ -96,7 +97,7 @@ def _project():
 
 
 def engine_identity() -> dict:
-    """适配器建模型时要写进去的计算环境身份。"""
+    """建模型时要写进去的计算环境身份。"""
     with _project() as root:
         return chartrender.engine_identity(root)
 
@@ -241,7 +242,8 @@ def _answer(action) -> dict:
 def open_source(source_path, doc_out) -> dict:
     def action():
         kind = _SUFFIX_KINDS.get(Path(source_path).suffix.lower())
-        document = _adapter(kind).open_source(Path(source_path))
+        parts = _adapter(kind).open_source(Path(source_path), engine_identity())
+        document = new_document(kind, source_path, parts)
         _checked(document)
         _save(document, doc_out)
 
@@ -259,6 +261,12 @@ def render(doc_path, svg_out) -> dict:
 def values(document: dict, *, user: bool = True) -> dict:
     """画面上各对象当前的属性值 {gid: {prop: value}}；``user=False`` 是来源原样。"""
     return _fields(_draw(document, effective_overrides(document, user=user))[1]["manifest"])
+
+
+def _plan(document: dict) -> list[dict]:
+    drawn = _draw(document, effective_overrides(document, user=False))[1]
+    view = {"before": _fields(drawn["manifest"]), "owners": drawn["gid_roles"]}
+    return _adapter(document["source"]["kind"]).plan(document, view)
 
 
 def _legend_samples(svg: bytes, manifest: dict) -> dict:
@@ -340,7 +348,7 @@ def edit(doc_path, edits, doc_out) -> dict:
             e for e in document["overrides"] if (e["gid"], e["prop"]) not in changed
         ] + [{"gid": gid, "prop": prop, "value": value} for (gid, prop), value in changed.items()]
         _checked(document)
-        records = _adapter(document["source"]["kind"]).plan(document)
+        records = _plan(document)
         _save(document, doc_out)
         return {"records": [r for r in records if (r["object"], r["prop"]) in changed]}
 
@@ -384,7 +392,7 @@ def write_copy(doc_path, out_path) -> dict:
         if out.exists():
             raise ChartDocError("目标文件已经存在")
         adapter = _adapter(source["kind"])
-        records.extend(adapter.plan(document))
+        records.extend(_plan(document))
         if blocked := [r for r in records if not r["writable"]]:
             raise ChartDocError(
                 "；".join(f"{r['object']}.{r['prop']}：{r['reason']}" for r in blocked)
