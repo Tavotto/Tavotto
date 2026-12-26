@@ -1868,3 +1868,15 @@ LC-09（三对应力／应变列）6 次 + 3 次一次没套上：模型把 stra
 - 标题布局按渲染后的字框测量，单位和数学片段不截断。均值线下的重复观测过密时只缩小原始点并降低不透明度，不平移或抽样，数据核对仍覆盖所有点。
 
 看护见 `tests/test_ai_data_reading_axes.py`、`test_ai_data_sample_matrix.py`、`test_ai_data_stat_appendix.py`、`test_ai_data_indexed_traces.py`、`test_ai_data_scan_footer.py`、`test_ai_data_adjacent_measurements.py`、`test_ai_data_reference_categories.py`、`test_ai_data_cycle_measures.py`、`test_ai_data_horizontal_titles.py` 和 `test_ai_data_dense_line.py`。论文编号、数据文件名、论文描述和评测答案不参与选图。
+
+## 修订（2026-12-27） 成对坐标和带来源的测量偏差
+
+仪器与数据存档常把成对的坐标、分箱边界、测量与偏差并排放在同一张表里。表中每一列都可能是数值，沿用「一条横轴配若干数值」会把其他横轴或边界当作独立响应。
+
+- `indexed_axes` 只接收成套相邻的 `x[i]`、`y[i]`，编号唯一、附注一致。每一对独立计数，只在完整、密集、严格单调且内部无断点时连线。相同参数的不同水平可以叠图，其余独立分格。同名曲线的编号保留。按表中顺序分配到现有候选数与组数上限内，不能完整容纳就等待手动选列。标题只采用明确的轴声明，或一条无歧义的「Y against X」等说明。
+- 独立分格可以使用各自的 `panel_scales`，有零或负值的轴保持线性。叠图共用轴时所有组都必须满足条件。生成的脚本用重读的值复查对数轴；刻度选择不改变坐标、点数或配对。前端按该张实际使用的坐标对列出序号范围、系列数与样本数。
+- `binned_errors` 要求同名的横坐标、LOW 和 HIGH，中心严格在箱内、相邻箱不交叠。横线表示箱的左右边界，纵线表示该来源的偏差，箱中心不相连。所有来源必须分别给出带符号的正负列。符号、边界或数值不完整时至多展示原始中心点。
+- `qualified_errors` 只读同一数值条件下的独立单行测量。每一段须紧邻自己的 `#: 限定项,名称`，条件、表头与误差列一致。保留名称、原始行号和带单位的共同条件，横向比较各测量。少于三条仍遵守 G-068，需用户确认。两种偏差图分别显示来源，正、负列单独核对，绝对偏差不与百分比混用，来源之间不相加。
+- 拆分方式与偏差归属由规则检查，模型不能提供脚本或新变换。用户已选列时优先使用该选择。文件重读与绘图复用读表和校验函数，候选之间按坐标、来源和两个方向的偏差区分。
+
+测例、原始数据出处与离线复测方法见 `scripts/eval/scientific_charts/README.md`。图上的点值与误差端点还由 `test_ai_data_indexed_axes.py`、`test_ai_data_bin_bounds.py`、`test_ai_data_qualified_measurements.py` 核对。
