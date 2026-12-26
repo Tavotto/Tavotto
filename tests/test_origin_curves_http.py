@@ -3023,3 +3023,27 @@ def test_a_panel_imported_with_axes_over_its_data_still_saves(project, monkeypat
     hot = _render(client, chart, edits, file=asset)
     saved = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
     assert saved.status_code == 201, saved.get_json()
+
+
+def test_a_panel_saved_before_the_clip_field_still_saves(project, monkeypatch):
+    """主线时代的面板已经带 data_on_top，只缺裁剪开关。"""
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/xrdpdf.opju").read_bytes()
+    with monkeypatch.context() as mp:
+        read = originchart.import_view
+
+        def older(*args, **kwargs):
+            source, chart, *rest = read(*args, **kwargs)
+            for ax in chart["model"]["axes"]:
+                ax.pop("clip_data", None)
+            return source, chart, *rest
+
+        mp.setattr(originchart, "import_view", older)
+        asset, panel = import_origin_page(client, "Older.opju", raw)
+    chart = panel["chart"]
+    axes = chart["model"]["axes"]
+    assert any("data_on_top" in ax for ax in axes) and not any("clip_data" in ax for ax in axes)
+    edits = [*panel["overrides"], dict(gid="axes_0.xticks", prop="fontsize", value=20)]
+    hot = _render(client, chart, edits, file=asset)
+    saved = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
+    assert saved.status_code == 201, saved.get_json()
