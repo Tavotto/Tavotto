@@ -1468,6 +1468,14 @@ def _scaffold_fragment(
                 )
             if anchor and anchor.get("space") != "axes":
                 artist._tavotto_data_axes = ax
+            # Before the text runs: their wrapper keeps whatever draws the line now.
+            for axis_id, ax in axes.items():
+                projection = configs[axis_id].get("depth_projection", {})
+                if item["id"] in projection.get("plane_titles", ()):
+                    from . import chartdepth
+
+                    artist.__class__ = chartdepth.FloorText
+                    artist.lay_on(ax, projection, title=True)
             runs, step = item.get("runs"), item.get("line_step")
             if runs or step:
                 runs = runs or dict(lines=[], color=item["color"], follow=False)

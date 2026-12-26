@@ -5477,6 +5477,8 @@ def _read_layer(
             unit,
             projection_scale,
         )
+        if not reader.native_depth_plane:
+            ax["depth_projection"].pop("labels_in_plane", None)
         if not reader.native_depth_label_shift:
             for edge in ax["depth_projection"].get("edges", {}).values():
                 edge.pop("label_shift_em", None)
@@ -7912,6 +7914,8 @@ def _read_layer(
             if depth_title and projection_scale != 1:
                 remember(owner, "fontsize", text_locations[key][0], projection_scale, "text_format")
                 size *= projection_scale
+            if depth_title and ax["depth_projection"].get("labels_in_plane"):
+                ax["depth_projection"].setdefault("plane_titles", []).append(sid)
             if depth_title and text == "%(?Z)":
                 text = {"label": "Long Name", "unit": "Units", "comment": "Comments"}[
                     ax["depth_projection"]["source"]
