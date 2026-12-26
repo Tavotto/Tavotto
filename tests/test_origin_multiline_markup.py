@@ -1,7 +1,10 @@
 """Origin 2027 ends an inline run with its line: styled multiline labels repeat it per line."""
 
+import base64
 import io
+import json
 import re
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
@@ -500,3 +503,27 @@ def test_a_chart_without_source_fonts_is_drawn_as_before():
     original = _mathtext.TruetypeFonts.get_xheight
     with svgchart._measured_xheight({}):
         assert _mathtext.TruetypeFonts.get_xheight is original
+
+
+def test_a_released_chart_with_superscripts_is_drawn_byte_for_byte_as_before(monkeypatch):
+    """1.0.3 导出的对数轴图（刻度是 10 的乘方）换成 Arial：这段修正不碰它。"""
+    released = Path(__file__).parent / "fixtures/chart_bundle_1_0_3/line_log.svg"
+    encoded = re.search(rb'data-tavotto-chart="([^"]+)"', released.read_bytes()).group(1)
+    meta = json.loads(base64.b64decode(encoded))
+    frame = {"view_box": [0, 0, 400, 300], "w_pt": 400, "h_pt": 300, "preserve": None}
+    ticks = [
+        {"gid": gid, "prop": prop, "value": value}
+        for gid in ("axes_0.xticks", "axes_0.yticks")
+        for prop, value in (("fontfamily", "Arial"), ("fontsize", 24))
+    ]
+    taken = {(patch["gid"], patch["prop"]) for patch in ticks}
+    patches = [p for p in meta["overrides"] if (p["gid"], p["prop"]) not in taken] + ticks
+
+    def draw():
+        return svgchart.scaffold_fragment(
+            meta["model"], frame, render_profile=chartprofile.NATIVE_PROFILE, patches=patches
+        )["fragment"]
+
+    drawn = draw()
+    monkeypatch.setattr(svgchart, "_measured_xheight", lambda model: nullcontext())
+    assert draw() == drawn
