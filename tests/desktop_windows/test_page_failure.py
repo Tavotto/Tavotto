@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 from _canvas import object_ids, place_figure, wait_on_disk
+from _identity import bundle_id
 from _webdriver import Driver, WebDriverError
 
 
@@ -80,7 +81,7 @@ def _click_primary(d: Driver) -> None:
 def _log(app) -> str:
     import os
 
-    path = Path(os.environ["LOCALAPPDATA"], "com.tavotto.tavotto", "logs", "sidecar.log")
+    path = Path(os.environ["LOCALAPPDATA"], bundle_id(), "logs", "sidecar.log")
     return path.read_text(encoding="utf-8", errors="replace")
 
 

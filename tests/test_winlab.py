@@ -1087,6 +1087,7 @@ def test_installer_check_covers_editors_across_upgrade_and_uninstall():
 
     ps = (WINLAB / "installer-check.ps1").read_text(encoding="ascii")
     assert f"Tavotto\\{reinstall_marker.MARKER_NAME}'" in ps
+    assert f"Tavotto Beta\\{reinstall_marker.MARKER_NAME}'" in ps
     for step in ("hosts-connected", "hosts-kept:manual-upgrade", "hosts-removed:uninstall"):
         assert step in ps
 
@@ -1098,10 +1099,11 @@ def test_installer_check_upgrade_proves_one_install_and_the_state_key_survives()
     upgrade = text[text.index("if ($From) {\n    Emit 'version-changed'") :]
     for needle in (
         "'uninstall-entry-single' (($entries.Count -eq 1) -and $sameLoc)",
-        "HKCU:\\Software\\Tavotto\\Tavotto",
+        "$stateKey = $channel.stateKey",
         "'state-key-kept'",
     ):
         assert needle in upgrade, needle
+    assert "stateKey = 'HKCU:\\Software\\Tavotto\\Tavotto';" in text
     conf = json.loads((ROOT / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))
     publisher = conf["bundle"].get("publisher", conf["identifier"].split(".")[1])
     assert (
@@ -3467,6 +3469,80 @@ def test_connect_install_fails_closed_on_a_bad_installer_exit(monkeypatch, tmp_p
     monkeypatch.setattr(A.subprocess, "run", lambda *a, **k: P())
     ctx, early = A.install_tavotto_for_connect(tmp_path / "Tavotto-0.19.0-Windows-Setup.exe", {})
     assert ctx is None and early["result"] == "error"
+
+
+def _fake_uninstall(tmp_path, monkeypatch, polls_until_unregistered: int | None):
+    """NSIS 的顺序：uninstall.exe 先没，卸载登记过一会儿才没（None = 一直在）。"""
+    exe = tmp_path / "uninstall.exe"
+    exe.write_bytes(b"")
+    entry = {"DisplayName": "Tavotto", "InstallLocation": str(tmp_path)}
+    polls = []
+
+    def installs():
+        if exe.exists() or polls_until_unregistered is None:
+            return [entry]
+        polls.append(1)
+        return [entry] if len(polls) <= polls_until_unregistered else []
+
+    sleeps = []
+    monkeypatch.setattr(A, "_hkcu_installs", installs)
+    monkeypatch.setattr(A.subprocess, "run", lambda *a, **k: exe.unlink())
+    monkeypatch.setattr(A.time, "sleep", sleeps.append)
+    return sleeps
+
+
+def test_uninstall_all_waits_for_the_registration_not_only_the_uninstaller(tmp_path, monkeypatch):
+    sleeps = _fake_uninstall(tmp_path, monkeypatch, 5)
+    assert A.uninstall_all() is True
+    assert len(sleeps) == 5
+
+
+def test_uninstall_all_gives_up_after_a_bound_and_says_so(tmp_path, monkeypatch):
+    sleeps = _fake_uninstall(tmp_path, monkeypatch, None)
+    assert A.uninstall_all() is False
+    assert len(sleeps) == A.UNINSTALL_WAIT_POLLS
+
+
+@pytest.mark.parametrize("clean", [True, False])
+def test_a_task_that_leaves_the_install_behind_says_so(tmp_path, monkeypatch, clean):
+    lab = A.Lab(tmp_path)
+    py = lab.venv_python()
+    py.parent.mkdir(parents=True)
+    py.write_text("")
+    monkeypatch.setattr(A, "package_path", lambda lab, name: (tmp_path / "s.exe", None))
+    monkeypatch.setattr(A, "ensure_msedgedriver", lambda lab, env: (tmp_path / "d.exe", "1.2.3.4"))
+    monkeypatch.setattr(A, "uninstall_all", lambda: clean)
+    monkeypatch.setattr(A, "_hkcu_installs", lambda: [{"DisplayName": "Tavotto Beta"}])
+    monkeypatch.setattr(
+        A, "install_package", lambda s: {"ok": True, "shell": str(tmp_path / "Tavotto.exe")}
+    )
+    monkeypatch.setattr(A, "webview2_policy_ok", lambda shell: True)
+    monkeypatch.setattr(
+        A, "run_in_gui", lambda *a, **k: {"gui": "ran", "exit_code": 0, "session_id": 0}
+    )
+    out = A.run_desktop_window_task(lab, RUN, tmp_path, {}, "x.exe")
+    assert ("清理失败" in out["summary"]) is not clean
+    assert out.get("uninstall_left") == (None if clean else ["Tavotto Beta"])
+
+
+@pytest.mark.parametrize(
+    ("exe", "want"),
+    [
+        (r"C:\a\Tavotto\Tavotto.exe", "com.tavotto.tavotto"),
+        (r"C:\a\Tavotto Beta\Tavotto Beta.exe", "com.tavotto.tavotto.beta"),
+        (r"C:\a\tavotto beta.EXE", "com.tavotto.tavotto.beta"),
+    ],
+)
+def test_desktop_window_dirs_follow_the_shell_under_test(monkeypatch, exe, want):
+    monkeypatch.syspath_prepend(str(ROOT / "tests" / "desktop_windows"))
+    import _identity
+
+    monkeypatch.setenv("TAVOTTO_DESKTOP_EXE", exe)
+    assert _identity.bundle_id() == want
+    # 两个调用点都走这一个函数，不再写死目录名
+    for name in ("conftest.py", "test_page_failure.py"):
+        src = (ROOT / "tests" / "desktop_windows" / name).read_text(encoding="utf-8")
+        assert "bundle_id()" in src and '"com.tavotto.tavotto"' not in src, name
 
 
 # --------------------------------------------------------------------------- 页面截图
