@@ -206,15 +206,19 @@ def _find(marks, box, text):
 
 
 def _legend_rows(marks: dict, box: dict, facts: dict):
-    """(title mark or None, rows) as R drew them, top to bottom.
+    """(title mark or None, rows, key height) as R drew them, rows top to bottom.
 
     Levels are told apart by key colour and texts by where they sit, so labels may
     repeat, read like the title or be listed in any order.
     """
-    cell_w, cell_h = facts["legend_key"]["width"], facts["legend_key"]["height"]
+    cell_w = facts["legend_key"]["width"]
     rows = []
     for level, color in enumerate(facts["fills"], 1):
         _need(color in marks["keys"], "图例认不出来")
+        # R grows a key to the height of a taller label; the colour box sits the
+        # same distance inside it on every side, so read the height off the drawing.
+        x0, y0, x1, y1 = marks["keys"][color]
+        cell_h = y1 - y0 + cell_w - (x1 - x0)
         x0, y0, x1, y1 = marks["keys"][color]
         left, top = (x0 + x1 - cell_w) / 2, (y0 + y1 - cell_h) / 2
         rows.append(dict(level=level, color=color, key=(x0, y0, x1, y1), x=left, y=top))
@@ -234,7 +238,7 @@ def _legend_rows(marks: dict, box: dict, facts: dict):
         row["text"] = own[0] if own else None
         taken += len(own)
     _need(taken == len(texts), "暂不支持多行图例文字")
-    return (title[0] if title else None), rows
+    return (title[0] if title else None), rows, cell_h
 
 
 def _paint(svg: str, left: float) -> list:
@@ -412,9 +416,9 @@ def build(facts: dict, source: str) -> dict:
     legends = []
     if levels:
         _need(legend and len(marks["keys"]) == len(levels), "图例认不出来")
-        title, rows = _legend_rows(marks, legend, facts)
+        title, rows, cell_h = _legend_rows(marks, legend, facts)
         size = facts["text"]["legend"]["size"]
-        cell_w, cell_h = facts["legend_key"]["width"], facts["legend_key"]["height"]
+        cell_w = facts["legend_key"]["width"]
         first = rows[0]
         pitch = rows[1]["y"] - first["y"] if len(rows) > 1 else cell_h
         labelled = next((r for r in rows if r["text"]), None)
@@ -467,6 +471,8 @@ def build(facts: dict, source: str) -> dict:
         targets["key"] = first["key"]
         targets["key_color"] = first["color"]
         targets["key_label"] = first["text"]
+        if len(rows) > 1:
+            targets["last_key"] = dict(box=rows[-1]["key"], color=rows[-1]["color"])
 
     # A legend rebuild re-samples the series, so lay the legend out before any
     # single bar is painted: R's legend does not follow one painted bar.
@@ -543,6 +549,20 @@ def calibrate(found: dict, render, passes: int = 3) -> dict:
                 raised = (label["y"] - targets["key"][1]) - (got["y"] - first[1])
                 entry["key_background"]["rise"] += raised / found["legend_size"]
             entry["rect"][1] += targets["key"][1] - first[1] - moved + raised
+        if "last_key" in targets:
+            # A label taller than its key makes matplotlib's row taller than the key,
+            # so fit the row spacing to the distance R drew between first and last key.
+            last, rows = targets["last_key"], len(result["legends"][0]["entries"])
+            drawn = marks["keys"].get(last["color"])
+            _need(drawn, "渲染结果里缺图例色块")
+            drift = (last["box"][1] - targets["key"][1]) - (drawn[1] - first[1])
+            spacing = next(
+                o
+                for o in result["overrides"]
+                if o["gid"] == "axes_0.legend" and o["prop"] == "labelspacing"
+            )
+            fitted = spacing["value"] + drift / (rows - 1) / found["legend_size"]
+            spacing["value"] = round(fitted, 3)  # the manifest reads back 3 places
     return result
 
 

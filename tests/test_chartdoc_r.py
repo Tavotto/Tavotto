@@ -198,6 +198,9 @@ def test_results_without_samples_are_marked_and_refused_at_edit_time(tmp_path):
         (' + scale_x_discrete(labels = c(A = "x", B = "x", C = "y"))', ["ctrl", "treat"], "group"),
         (' + theme(legend.key.size = grid::unit(30, "pt"))', ["ctrl", "treat"], "group"),
         (" + theme_grey(base_size = 7)", ["ctrl", "treat"], "group"),
+        # 文字比色块高时行距由文字撑开，仍要落在 R 的位置上。
+        (" + theme_grey(base_size = 20)", ["ctrl", "treat"], "group"),
+        (" + theme_grey(base_size = 26)", ["ctrl", "treat"], "group"),
     ],
 )  # fmt: skip
 def test_legend_is_drawn_where_r_draws_it(tmp_path, extra, labels, title):
