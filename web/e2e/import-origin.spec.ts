@@ -4,24 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test, type RunningApp } from './fixtures'
-import { backToFiguresFromData, card, openDetails, openScanResultsFromPalette, pill, primary } from './prepCard'
-
-// 界面词取自语言包，不在用例里写死（S11 改过措辞）
-const ORIGIN_UNKNOWN_ONE = (
-  JSON.parse(
-    readFileSync(path.join(import.meta.dirname, '..', 'src', 'i18n', 'locales', 'zh-CN', 'workspace.json'), 'utf-8'),
-  ) as { prep: { line: { originUnknown_other: string } } }
-).prep.line.originUnknown_other.replace('{{count}}', '1')
-// 「{{product}} 不会替你安装：」这一半：取 {{product}} 之后的部分，避开品牌占位
-const ORIGIN_LIST_INTRO_TAIL = (
-  JSON.parse(
-    readFileSync(path.join(import.meta.dirname, '..', 'src', 'i18n', 'locales', 'zh-CN', 'workspace.json'), 'utf-8'),
-  ) as { prep: { origin: { detail: { listIntro: string } } } }
-).prep.origin.detail.listIntro
-  .split('{{product}}')
-  .pop()!
-  .replace(/[：:]\s*$/, '')
-  .trim()
+import { backToFiguresFromData, card, openScanResultsFromPalette, pill, primary } from './prepCard'
 
 /**
  * Import Origin Resolver 的最终验收（PR7，计划 P7.6）——真后端、真 worker、真浏览器，经产品的正式入口（右下准备引导卡）。
@@ -40,7 +23,7 @@ const ORIGIN_LIST_INTRO_TAIL = (
  *      `.venv` 跑 → 捕获 Figure → 进入编辑；全程不装任何东西；
  *   ② 受管环境安装：缺 `python-docx` → 卡片一句话 + 一个主按钮（装什么 / 装到哪一行）→ 一次授权 → 本地离线 wheelhouse 里
  *      真 pip 装进新建的受管环境 → worker 验证 → 重跑 → 捕获；宿主解释器与 bundled runtime 一个字节没动；
- *   ③ 来源无法验证：卡片说「尚无法确定」、不装、详情里有人话原因；主按钮是「仍然运行」（不是安装）；
+ *   ③ 来源无法验证（只剩 `unverified`）：不拦一步、不装，选完运行目录直接运行（`importOrigin.originsToRaise`）；
  *   ④ 需要确认：预填 → 用户确认包名 → 确认页标「用户指定、未经核实」→ 装 → 装后核验（先填错包名：核验不过、不激活，再改对）。
  *
  * 全程不联网（`PIP_NO_INDEX` + 本地 wheelhouse）；受管环境在离线机器上建出来靠 `tests/support/e2e_offline_app.py`
@@ -349,7 +332,7 @@ test(
 )
 
 test(
-  '③ 来源无法验证：卡片说「尚无法确定」、不装、详情里是人话原因，主按钮是「仍然运行」而不是安装',
+  '③ 来源无法验证：不拦一步、不装，选完运行目录直接运行；后端事实照实记着',
   async ({ app, page }) => {
     test.setTimeout(600_000)
     const root = mkdtempSync(path.join(os.tmpdir(), 'tavotto-origin-orphan-'))
@@ -364,37 +347,21 @@ test(
       })
       const reports = collectReports(page)
 
+      // 只剩「查不清」时用户做不了判断，跑一次就有准确答案：答完运行目录就是最后一次点击，不再停在卡上
       await startToWorkdir(page, a)
-      await expect(card(page)).toHaveAttribute('data-prep-state', 'origin_unknown', { timeout: 120_000 })
-      await expect(card(page)).toHaveAttribute('data-origin-view', 'undetermined')
-      await expect(card(page).locator('[data-prep-line]')).toHaveText(ORIGIN_UNKNOWN_ONE)
-      // 一句话 + 一个主按钮；主按钮是后端报告里的「运行」改口的「仍然运行」，不是安装
-      await expect(primary(page)).toHaveCount(1)
-      await expect(primary(page)).toHaveText('仍然运行')
-      await expect(card(page).locator('[data-prep-install]')).toHaveCount(0)
-      // 解释在默认折叠的详情里：按原因码一行，人话；「Tavotto 不会替你装」
-      const details = await openDetails(page)
-      const reason = details.locator('[data-origin-reasons] li')
-      await expect(reason).toHaveCount(1)
-      await expect(reason).toHaveAttribute('data-origin-reason', 'unverified')
-      await expect(details.locator('[data-origin-reasons]')).toContainText(ORIGIN_LIST_INTRO_TAIL)
-      await expect(reason).toContainText('查不清它是从哪来的')
-      // 后端的同一份事实：只有计数与闭集原因码，没有名字
+      await expect(page.locator('[data-element-svg] svg').first()).toBeVisible({ timeout: LONG })
+      await expect(card(page)).toHaveCount(0)
+
+      // 后端的同一份事实没变：只有计数与闭集原因码，没有名字，也没有预填
       const dep = reports()
         .at(-1)!
         .checks.find((c: { id: string }) => c.id === 'dependencies')
       expect(dep.detail.origins.count).toBe(1)
       expect(dep.detail.origins.by_reason).toEqual({ unverified: 1 })
-      expect(dep.detail.origins.confirmable).toBeUndefined() // 没有预填，也就没有「确认包名」
+      expect(dep.detail.origins.confirmable).toBeUndefined()
       expect(JSON.stringify(dep)).not.toContain('orphan_lib')
-      // 没有装任何东西、没有执行、没有建环境
-      expect((await environment(page, a)).project.managed.exists).toBe(false)
-      expect(managedDistInfos(a)).toEqual([])
-      expect(execs(w)).toEqual([])
 
-      // 后续选项：仍然运行（用户自己拿主意）。它不装、不建环境；跑在宿主解释器上，orphan_lib 来自 PYTHONPATH 那个目录
-      await primary(page).click()
-      await expect(page.locator('[data-element-svg] svg').first()).toBeVisible({ timeout: LONG })
+      // 不装、不建环境：恰好执行一次，跑在宿主解释器上，orphan_lib 来自 PYTHONPATH 那个目录
       const runs = execs(w)
       expect(runs).toHaveLength(1)
       expect(inside(runs[0].lib!, w.extra_path)).toBe(true)

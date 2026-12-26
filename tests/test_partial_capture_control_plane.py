@@ -48,7 +48,7 @@ def test_probe_carries_the_partial_capture_and_registration_keeps_the_failed_ste
     try:
         result = engine_probe.probe_and_register(figs, "s.py")
     finally:
-        engine_pool.shutdown_all() if hasattr(engine_pool, "shutdown_all") else None
+        engine_pool.shutdown_all(wait=True)  # 等到确认：后台销账会落进下一个用例换掉的账本里
     assert result["stems"] == ["good"], result
     assert result.get("partial") is True
     assert [f["stem"] for f in result["failed_figures"]] == ["bad"]

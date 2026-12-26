@@ -140,13 +140,14 @@
   /* 选项格里放的是**白底缩略图**时，选中那一格的 1px 描边（`OptionGrid framed`）：浅色里不要（浮起的白块已经够明显），暗色里是随主题的浅墨——
      暗灰 thumb 托着白图卡，与暗灰槽的反差弱，靠这一圈把「选的是谁」用形状再说一遍。只此一种用法；`Segmented` 与别的 OptionGrid 不用它 */
   --color-thumb-frame: transparent;
-  /* 滑动开关（ui/Toggle，2026-12-15 用户选定 A1「主色胶囊钮」，参考视频经 agy 审阅）：开 = 主色实轨；关 = 暖灰实轨 + 一圈柔边；
+  /* 滑动开关（ui/Toggle，2026-12-15 用户选定 A1 胶囊钮；2026-12-25 用户把开态由蓝改为墨色）：开 = 墨色实轨 + 面色钮；关 = 暖灰实轨 + 一圈柔边；
      钮 = 暖白胶囊。关态那圈柔边与白底约 1.7:1——用户明确选了柔边而不是 border-control 的 3:1 描边：
-     开 / 关靠「整条轨道蓝 / 灰 + 钮在哪一头」两条线索区分，不靠那圈边（宪法「Toggle」一节）。 */
-  --color-switch-on: #2c73de;
+     开 / 关靠「整条轨道墨 / 灰 + 钮在哪一头」两条线索区分，不靠那圈边（宪法「Toggle」一节）。 */
+  --color-switch-on: #1c1b18;
   --color-switch-off: #e4e2dc;
   --color-switch-edge: #c4c1ba;
   --color-switch-knob: #fcfbf9;
+  --color-switch-knob-on: #ffffff;
   /* 文字选区（::selection）：accent 28% 的浅底，**选中的字一律换成 ink**（下面 @layer base 的 ::selection）——
      保留原色的话 ink-3 的说明 / 元数据落在选区上只剩 3.65:1（浅色白面板）/ 3.70:1（暗色面板），任何不透明度都救不回所有底色
      （Codex P2）。ink 落在合成后的选区上：浅色最低 10.55（field-hover）、暗色最低 6.63（thumb）。画布上改字的那块（canvas/TextView）
@@ -1829,10 +1830,11 @@
     --color-syntax-builtin: #e3a457;
     --color-thumb: #3c3a35;
     --color-thumb-frame: color-mix(in srgb, var(--color-ink) 38%, transparent);
-    --color-switch-on: #3478db;
+    --color-switch-on: #efeee9;
     --color-switch-off: #585652;
     --color-switch-edge: color-mix(in srgb, #ffffff 10%, transparent);
     --color-switch-knob: #ededeb;
+    --color-switch-knob-on: #23221f;
     --color-shadow: #000000;
     --color-shadow-edge: #ffffff;
     --color-scrim: color-mix(in srgb, var(--color-shadow) 50%, transparent);
@@ -1889,10 +1891,11 @@
   --color-syntax-builtin: #e3a457;
   --color-thumb: #3c3a35;
   --color-thumb-frame: color-mix(in srgb, var(--color-ink) 38%, transparent);
-  --color-switch-on: #3478db;
+  --color-switch-on: #efeee9;
   --color-switch-off: #585652;
   --color-switch-edge: color-mix(in srgb, #ffffff 10%, transparent);
   --color-switch-knob: #ededeb;
+  --color-switch-knob-on: #23221f;
   --color-shadow: #000000;
   --color-shadow-edge: #ffffff;
   --color-scrim: color-mix(in srgb, var(--color-shadow) 50%, transparent);
@@ -1981,33 +1984,18 @@ samp,
   }
 }
 
-/* 说明条的单个动作：不是条里再放一颗钮，而是条的右侧一段（stacked = 底部一条）整段可点。
-   多于一颗时不走这里，照常排成普通按钮。圆角跟着说明条外沿走；详情展开后右下角接着内容，收成直角。 */
-.notice-action:has(> button:only-child) {
-  align-items: stretch;
-  padding: 0;
-}
-.notice-action[data-notice-action='end']:has(> button:only-child) {
-  min-width: 20%;
-}
+/* 说明条的单个动作：右端一颗纸面小按钮（2026-12-25 用户裁决，取代整段深灰条）。多于一颗时不走这里，照常排成普通按钮。 */
 .notice-action > button:only-child {
-  flex: 1;
-  height: auto;
-  min-height: 30px;
-  padding-inline: 14px;
-  border-radius: 0 var(--radius-md) var(--radius-md) 0;
-  background-color: var(--color-surface-active);
+  height: 24px;
+  padding-inline: 10px;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface);
   color: var(--color-ink);
   font-weight: 500;
-}
-.notice-action[data-open] > button:only-child {
-  border-bottom-right-radius: 0;
-}
-.notice-action[data-notice-action='bottom'] > button:only-child {
-  border-radius: 0 0 var(--radius-md) var(--radius-md);
+  box-shadow: inset 0 0 0 1px var(--btn-key-ring);
 }
 .notice-action > button:only-child:hover:not(:disabled) {
-  background-color: var(--color-selected);
+  box-shadow: inset 0 0 0 1px var(--btn-key-ring-hover);
 }
 
 /* 取色面板的色块内描边（浅色 8% 墨、深色 14% 墨）：深色底上的黑色块、浅色底上的白色块都看得出边界 */

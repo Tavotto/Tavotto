@@ -883,8 +883,6 @@
     "unknown": "未知",
     "restore": "恢复",
     "replaceAction": "选择…",
-    "cropRow": "取景",
-    "fitRow": "适配",
     "frameLegacyTitle": "与原图大小不同",
     "frameLegacyBody": "这张图在排版上仍按 figsize 显示；脚本保存时裁成了 {{w}} × {{h}} mm。改用后位置不变，只是外框变化。",
     "frameLegacyAdopt": "改用原图的图幅",

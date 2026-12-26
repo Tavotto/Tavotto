@@ -802,8 +802,6 @@
     "unknown": "不明",
     "restore": "元に戻す",
     "replaceAction": "選択…",
-    "cropRow": "表示範囲",
-    "fitRow": "合わせ方",
     "frameLegacyTitle": "スクリプトで保存された図とサイズが異なります",
     "frameLegacyBody": "この図はまだ figsize のサイズで表示されていますが、スクリプトでは {{w}} × {{h}} mm にトリミングして保存されています。切り替えても位置は変わらず、外枠のみが変わります。",
     "frameLegacyAdopt": "保存された図のサイズを使用",

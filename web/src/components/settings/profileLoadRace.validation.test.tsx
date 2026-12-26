@@ -52,8 +52,8 @@ it('retains a committed 9pt local draft after duplicate completes before the fir
   await act(async () => root.render(<TooltipProvider><ProfilesSettings kind="spec" onDirtyChange={onDirty} /></TooltipProvider>))
   expect(lists).toBe(4)
   expect(useProfileStore.getState().loaded).toBe(false)
-  // The read-only action group contains exactly one icon-bearing duplicate button, selected by its stable group anchor.
-  await act(async () => button('[data-profile-readonly] button:has(svg)').click())
+  // The read-only action group contains exactly one duplicate button, selected by its stable anchor.
+  await act(async () => button('[data-profile-readonly] [data-profile-duplicate]').click())
   expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
   expect(host.querySelector('[data-profile-library]')?.textContent).toContain(copy.display_name)
   expect(onDirty).not.toHaveBeenCalledWith(true)
