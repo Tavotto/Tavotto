@@ -56,8 +56,14 @@ def _rows(o: dict) -> Iterator[list[tuple[float, float, float]]]:
     yield row
 
 
-def width(o: dict) -> float:
-    return max(sum(r[0] for r in row) for row in _rows(o)) + 2 * INSET_MM
+def fit(o: dict) -> dict:
+    """按实测行宽扩缩文字框。沿排字方向挪中心，使左、中、右对齐基准点保持不动。"""
+    width = max(sum(r[0] for r in row) for row in _rows(o)) + 2 * INSET_MM
+    align = {"left": 0.0, "center": 0.5, "right": 1.0}[o["align"]]
+    x, y = _middle(o)
+    distance = (o["w"] - width) * (align - 0.5)
+    u, v = _rotate((x + distance, y), (x, y), vectorgeom.rotation_of(o))
+    return {**o, "w": width, "x": u - width / 2, "y": v - o["h"] / 2}
 
 
 def _rotate(p: Point, pivot: Point, deg: float) -> Point:
