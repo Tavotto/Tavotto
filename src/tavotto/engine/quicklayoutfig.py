@@ -102,6 +102,7 @@ class MainAxes:
     twins: list[str] = field(default_factory=list)
     projected: bool = False
     row_peers: tuple[str, ...] = ()  # 跨行等比例轴的投影会缩到两排之间，保留同网格的邻轴
+    col_peers: tuple[str, ...] = ()  # 跨列图与上下相邻的轴
 
 
 @dataclass
@@ -409,18 +410,23 @@ def analyze(manifest: dict) -> Analysis:
     ]
     by_gid = {m.gid: m for m in mains}
     for m, el in zip(mains, main_els, strict=True):
-        if not m.equal or not el.get("row_peers"):
+        if not m.equal:
             continue
-        # 只补回左右分离且仍在邻轴纵向覆盖区内的跨行关系，拖到别处的图以实测位置为准。
-        peers = [
-            by_gid[g]
-            for g in el["row_peers"]
-            if g in by_gid and (plots[g][2] <= m.plot[0] or plots[g][0] >= m.plot[2])
-        ]
-        if len(peers) > 1:
-            span = _union([q.plot for q in peers])
-            if _span_overlap(span[1], span[3], m.plot[1], m.plot[3]) >= COVER_RATIO:
-                m.row_peers = tuple(q.gid for q in peers)
+        # 轴仍在分配给它的方向上且与邻轴分离才认跨度；用户拖到别处时看实测位置。
+        for i, key in enumerate(("col_peers", "row_peers")):
+            j = 1 - i
+            peers = [
+                by_gid[g]
+                for g in el.get(key) or ()
+                if g in by_gid and (plots[g][j + 2] <= m.plot[j] or plots[g][j] >= m.plot[j + 2])
+            ]
+            if len(peers) > 1:
+                span = _union([q.plot for q in peers])
+                if _span_overlap(span[i], span[i + 2], m.plot[i], m.plot[i + 2]) >= COVER_RATIO:
+                    if i == 0:
+                        m.col_peers = tuple(q.gid for q in peers)
+                    else:
+                        m.row_peers = tuple(q.gid for q in peers)
 
     colorbars: list[Colorbar] = []
     obstacles: list[tuple[str, list[float]]] = list(suspect_obstacles)
@@ -946,6 +952,7 @@ def _cluster(items: list[MainAxes], lo: int, hi: int) -> list[list[MainAxes]]:
             for g in groups
             if any(
                 _span_overlap(m.plot[lo], m.plot[hi], o.plot[lo], o.plot[hi]) >= COVER_RATIO
+                or (lo == 0 and (m.gid in o.col_peers or o.gid in m.col_peers))
                 or (lo == 1 and (m.gid in o.row_peers or o.gid in m.row_peers))
                 for o in g
             )

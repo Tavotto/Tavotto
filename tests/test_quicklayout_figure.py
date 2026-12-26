@@ -180,6 +180,31 @@ mode = sys.argv[4]
 if mode == "manifests":
     out = {n: jsonable(render_of(globals()[n]())([])["manifest"]) for n in sys.argv[5].split(",")}
     print(json.dumps(out))
+elif mode == "slots":
+    from tavotto.engine import quicklayoutfig as q
+    def check(manual):
+        fig = plt.figure(figsize=(4, 4))
+        grid = fig.add_gridspec(2, 3, left=.08, right=.92, bottom=.08, top=.92,
+                                wspace=.65, hspace=.9)
+        def add(cell):
+            return fig.add_axes(cell.get_position(fig).bounds) if manual else fig.add_subplot(cell)
+        a = add(grid[:, 0])
+        b = add(grid[0, 1:])
+        a.imshow([[1, 2]], extent=[0, 1, 0, .33])
+        b.imshow([[1, 2]], extent=[0, 1, 0, 3])
+        for cell in (grid[1, 1], grid[1, 2]):
+            add(cell).plot([1, 2])
+        render = render_of(fig)
+        def bands(patches):
+            res = render(patches)
+            assert not res["warnings"], res["warnings"]
+            return q.find_subrows(q.analyze(res["manifest"]).mains)
+        initial = bands([])
+        positions = [dict(gid=f"axes_{i}", prop="position", value=list(ax.get_position().bounds))
+                     for i, ax in enumerate(fig.axes)]
+        moved = dict(positions[0], value=[.04, .01, .12, .04])
+        return [initial, bands(positions), bands([moved]), bands([])]
+    print(json.dumps([check(True), check(False)]))
 elif mode == "twin_undo":
     def sequence(factory):
         render = render_of(factory())
@@ -1323,6 +1348,13 @@ def test_projection_recovery_is_bounded_and_rejects_new_overlap(monkeypatch):
     m["elements"][1]["resizable"] = False
     quicklayout._fit_projection(p, {}, 4)
     assert not seen
+
+
+@needs_worker
+def test_manual_axes_and_grid_keep_the_same_spans_when_both_images_shrink():
+    # 左图跨两行却落在行缝，右上图跨两列却落在列缝。钉住实测框不能丢原来的分组。
+    before = [["axes_2", "axes_3"]]
+    assert _run("slots") == [[before, before, [], before]] * 2
 
 
 @needs_worker

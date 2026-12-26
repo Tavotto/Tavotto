@@ -7102,24 +7102,68 @@ def measure_data_points(state: FigState, requests: list) -> list[dict]:
     return out
 
 
-def _spanning_peers(ax, registered: dict[int, str]) -> list[str]:
-    """同一个 GridSpec 里与跨行轴同排的其他轴。只读网格关系，不拿分配框替代实际绘图区。"""
-    try:
-        spec = ax.get_subplotspec()
-        if spec is None or len(spec.rowspan) < 2:
-            return []
-        peers = []
-        for other in ax.figure.axes:
+def _spanning_peers(
+    ax, state: FigState, registered: dict[int, str], slots: dict
+) -> dict[str, list[str]]:
+    """按脚本分配的格子认邻轴。绘图区可能因等比例而远小于格子本身。"""
+
+    def slot(a):
+        if id(a) not in slots:
+            try:
+                spec = a.get_subplotspec()
+                if spec is not None:
+                    slots[id(a)] = (
+                        spec.get_gridspec(),
+                        (
+                            spec.colspan.start,
+                            spec.rowspan.start,
+                            spec.colspan.stop,
+                            spec.rowspan.stop,
+                        ),
+                    )
+                elif a.get_axes_locator() is None:
+                    # add_axes 没有网格，以脚本原本分给它的范围为准。位置覆盖后
+                    # 当前 original 已是缩过的框，撤销备份才是脚本的 original。
+                    saved = state.originals.get((registered[id(a)], "position"))
+                    x, y, w, h = (
+                        saved if saved is not None else a.get_position(original=True).bounds
+                    )
+                    slots[id(a)] = (None, (x, y, x + w, y + h))
+                else:
+                    slots[id(a)] = (None, None)
+            except Exception:  # noqa: BLE001 — 第三方投影或老版本没有网格信息，退回实测框
+                slots[id(a)] = (None, None)
+        return slots[id(a)]
+
+    out = {}
+    # 只比较同一张图内的原始格子，子图以及定位器跟随的插图另行处理。
+    axes = getattr(getattr(ax, "figure", None), "axes", ())
+    if len(axes) < 3:
+        return out
+    grid, rect = slot(ax)
+    if rect is None:
+        return out
+    for i, key in enumerate(("col_peers", "row_peers")):
+        if grid is not None and rect[i + 2] - rect[i] < 2:
+            continue
+        j = 1 - i
+        peers = {}
+        for other in axes:
             if other is ax or id(other) not in registered:
                 continue
-            slot = other.get_subplotspec()
-            if slot is None or slot.get_gridspec() is not spec.get_gridspec():
+            other_grid, r = slot(other)
+            if r is None or other_grid is not grid:
                 continue
-            if slot.rowspan.stop > spec.rowspan.start and slot.rowspan.start < spec.rowspan.stop:
-                peers.append(registered[id(other)])
-        return peers if len(peers) > 1 else []
-    except Exception:  # noqa: BLE001 — 第三方投影或老版本可能没有网格信息，退回实测框
-        return []
+            if r[j] < rect[j + 2] - 1e-6 and r[j + 2] > rect[j] + 1e-6:
+                continue
+            if rect[i] - 1e-6 <= r[i] and r[i + 2] <= rect[i + 2] + 1e-6:
+                peers[registered[id(other)]] = r
+        if (
+            len(peers) > 1
+            and min(r[i + 2] for r in peers.values()) <= max(r[i] for r in peers.values()) + 1e-6
+        ):
+            out[key] = list(peers)
+    return out
 
 
 def build_manifest(state: FigState, stem: str, *, timings: dict | None = None) -> dict:
@@ -7348,6 +7392,7 @@ def _measure_manifest(
     #: 一张都造不出来，硬造一个也不代表用户会遇到。所以它靠的是结构上的
     #: 正确（从界面拿到的那张表反查），不是靠一条断言。改动这里的人别指望
     #: 测试会拦你。
+    slots: dict = {}
     gid_by_artist_id: dict[int, str] = {}
     element_by_gid: dict[str, dict] = {}
     for el in state.elements:
@@ -7505,8 +7550,11 @@ def _measure_manifest(
             # 同步不出 `position` 字段，两处必须一致，否则前端会拿着一个
             # 后端根本不认的 prop 发 override。
             entry["resizable"] = not el.get("position_locked", False)
-            if row_peers := _spanning_peers(artist, gid_by_artist_id):
-                entry["row_peers"] = row_peers
+            if el["role"] == "axes3d" or any(
+                f.get("prop") == "aspect" and f.get("value") not in (None, "auto")
+                for f in entry["editable"]
+            ):
+                entry.update(_spanning_peers(artist, state, gid_by_artist_id, slots))
             # 能力被挡掉时**说得出为什么**（`detect → guard → reason → issue → 修`）。
             # 没有这一环，用户看到的就是「位置那一栏凭空没有了」，而拖动、对齐、
             # 成组缩放也一起静默失灵——比不支持更难排查。渲染出口在
