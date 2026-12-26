@@ -10,16 +10,18 @@ Figures this format cannot express are refused, never approximated.
 from __future__ import annotations
 
 import copy
+import functools
 import json
 import os
 import re
 import subprocess
 import tempfile
+import warnings
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from tavotto import chartdoc
-from tavotto.engine import chartpage, rlocate
+from tavotto import chartrender, svgscene
+from tavotto.engine import chartpage, chartprofile, rlocate
 
 _R = Path(__file__).parent / "resources" / "chart_r"
 _SVG = "{http://www.w3.org/2000/svg}"
@@ -55,21 +57,46 @@ def _numbers(text):
     return [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", text)]
 
 
+def gridlines(svg: str, colors) -> set:
+    """(direction, position) of every straight line drawn in one of the grid colours."""
+    found = set()
+    for node in ET.fromstring(svg.encode("utf-8")).iter():
+        if node.tag not in (_SVG + "line", _SVG + "polyline", _SVG + "path"):
+            continue
+        stroke = re.search(r"stroke: *(#[0-9a-fA-F]{6})", node.get("style", ""))
+        ends = _numbers(node.get("points") or node.get("d") or "")
+        if not stroke or stroke[1].upper() not in colors or len(ends) != 4:
+            continue
+        x0, y0, x1, y1 = ends
+        if abs(y0 - y1) < 1e-3:
+            found.add(("y", y0))
+        elif abs(x0 - x1) < 1e-3:
+            found.add(("x", x0))
+    return found
+
+
 def landmarks(svg: str, legend_left: float, fills) -> dict:
     """Where the texts and legend keys of one drawing sit (top-left origin, pt)."""
     root = ET.fromstring(svg.encode("utf-8"))
-    texts, keys = [], {}
+    texts, keys, bars = [], {}, []
     for node in root.iter():
         if node.tag == _SVG + "text":
             at = re.search(r"translate\(([-\d.]+)[ ,]+([-\d.]+)\)", node.get("transform", ""))
             x, y = (node.get("x"), node.get("y")) if node.get("x") else at.groups()
-            family = re.search(r'font-family: *"?([^";]+)', node.get("style", ""))
+            style = node.get("style", "")
+            family = re.search(r"""font-family: *["']?([^"';,]+)""", style) or re.search(
+                r"""font:[^;]*?[\d.]+px +["']?([^"';,]+)""", style
+            )
+            size = re.search(r"font(?:-size)?:[^;]*?([\d.]+)px", style)
+            fill = re.search(r"fill: *(#[0-9a-fA-F]{6})", style)
             texts.append(
                 dict(
                     text="".join(node.itertext()).strip(),
                     x=float(x),
                     y=float(y),
                     family=family[1] if family else None,
+                    size=float(size[1]) if size else None,
+                    color=fill[1].upper() if fill else "#000000",
                 )
             )
         elif node.tag in (_SVG + "rect", _SVG + "path"):
@@ -85,7 +112,13 @@ def landmarks(svg: str, legend_left: float, fills) -> dict:
                 y0, y1 = min(values[1::2]), max(values[1::2])
             if x0 >= legend_left:
                 keys[fill[1].upper()] = (x0, y0, x1, y1)
-    return dict(texts=texts, keys=keys)
+            else:
+                bars.append((fill[1].upper(), x0, y0, x1, y1))
+    return dict(texts=texts, keys=keys, bars=sorted(bars))
+
+
+def _grid_colors(axes: dict) -> set:
+    return {line["color"].upper() for line in axes["gridlines"].values()}
 
 
 def _inside(mark, box):
@@ -111,7 +144,10 @@ def build(facts: dict, source: str) -> dict:
     cells, panel = facts["cells"], facts["cells"]["panel"]
     legend = cells.get("legend")
     levels = facts["levels"]
-    marks = landmarks(source, legend["x0"] if legend else float("inf"), set(facts["fills"]))
+    legend_left = legend["x0"] if legend else float("inf")
+    marks = landmarks(source, legend_left, set(facts["fills"]))
+    colors = set(facts["fills"]) | {b["fill"] for b in facts["bars"] if b.get("fill")}
+    drawn = landmarks(source, legend_left, colors)["bars"]
     family = next((m["family"] for m in marks["texts"] if m["family"]), None)
     _need(len({m["family"] for m in marks["texts"]}) <= 1, "暂不支持一张图里混用字体")
     rect = [panel["x0"], panel["y0"], panel["x1"] - panel["x0"], panel["y1"] - panel["y0"]]
@@ -149,8 +185,13 @@ def build(facts: dict, source: str) -> dict:
 
     def put(gid, **values):
         # The manifest reports lengths to two places; ask for what can be read back.
+        # Steps are in data units and must keep their digits.
         overrides.extend(
-            dict(gid=gid, prop=k, value=round(v, 2) if isinstance(v, float) else v)
+            dict(
+                gid=gid,
+                prop=k,
+                value=round(v, 2) if isinstance(v, float) and k != "minor_step" else v,
+            )
             for k, v in values.items()
         )
 
@@ -203,7 +244,7 @@ def build(facts: dict, source: str) -> dict:
                 put(gid, edgecolor=bar["edge"], linewidth=bar["edge_width"])
         columns[f"x_{key}"] = [b["x"] for b in bars]
         columns[f"value_{key}"] = [b["value"] for b in bars]
-        metadata[f"value_{key}"] = {"label": facts["ylabel"] or "value", "result": True}
+        metadata[f"value_{key}"] = {"label": facts["ylabel"] or "value"}
         series.append(
             dict(
                 id=key,
@@ -282,11 +323,21 @@ def build(facts: dict, source: str) -> dict:
         legends=legends,
         overrides=overrides,
         targets=targets,
+        source_texts=marks["texts"],
+        source_keys=marks["keys"],
+        source_bars=drawn,
+        source_grid=gridlines(source, _grid_colors(axes)),
     )
 
 
+TOLERANCE_PT = 0.5
+
+
 def calibrate(found: dict, render, passes: int = 3) -> dict:
-    """``render(draft) -> svg``. Returns a copy whose text and keys land where R put them."""
+    """Fit padding and offsets by drawing: ``render(draft) -> svg``.
+
+    This is an automatic fit, not a formula. The result is checked by ``verify``.
+    """
     result = copy.deepcopy(found)
     targets, axes = result["targets"], result["axes"][0]
     pad = axes.setdefault("tick_label_pad", {"x": 3.0, "y": 3.0})
@@ -322,7 +373,58 @@ def calibrate(found: dict, render, passes: int = 3) -> dict:
     return result
 
 
-def _document(script: Path, found: dict) -> dict:
+def verify(found: dict, svg: str) -> list[str]:
+    """Differences from R's drawing: texts (position, font, size, colour), keys, bars, gridlines.
+
+    The legend title's position is a known gap of the format (no alignment field);
+    it does not refuse the figure, but its amount is always warned about.
+    """
+    keys = found["source_keys"]
+    left = found["legends"][0]["rect"][0] - 1 if found["legends"] else float("inf")
+    marks = landmarks(svg, left, set(keys))
+    ours = landmarks(svg, float("inf"), set())["texts"]
+    title = found["targets"].get("legend_title")
+    wrong = []
+    for want in found["source_texts"]:
+        same = [t for t in ours if t["text"] == want["text"]]
+        if not same:
+            wrong.append(f"缺文字“{want['text']}”")
+            continue
+        got = min(same, key=lambda t: abs(t["x"] - want["x"]) + abs(t["y"] - want["y"]))
+        off = max(abs(got["x"] - want["x"]), abs(got["y"] - want["y"]))
+        if off > TOLERANCE_PT and title and want["text"] == title["text"]:
+            warnings.warn(f"图例标题位置与 R 差 {off:.2f} pt（格式缺少对齐字段）", stacklevel=2)
+        elif off > TOLERANCE_PT:
+            wrong.append(f"“{want['text']}”位置差 {off:.2f} pt")
+        for key, name in (("family", "字体"), ("color", "颜色")):
+            if want[key] and str(got[key]).lower() != str(want[key]).lower():
+                wrong.append(f"“{want['text']}”{name}是 {got[key]}，R 是 {want[key]}")
+        if abs(got["size"] - want["size"]) > 0.05:
+            wrong.append(f"“{want['text']}”字号是 {got['size']}，R 是 {want['size']}")
+    if len(ours) != len(found["source_texts"]):
+        wrong.append(f"文字条数 {len(ours)}，R 是 {len(found['source_texts'])}")
+    for color, box in keys.items():
+        got = marks["keys"].get(color)
+        if not got or max(abs(a - b) for a, b in zip(got, box)) > TOLERANCE_PT:
+            wrong.append(f"图例色块 {color} 对不上")
+    bars = found["source_bars"]
+    got = landmarks(svg, left, {b[0] for b in bars})["bars"]
+    if len(got) != len(bars) or any(
+        a[0] != b[0] or max(abs(x - y) for x, y in zip(a[1:], b[1:])) > TOLERANCE_PT
+        for a, b in zip(sorted(bars), got)
+    ):
+        wrong.append("柱子的位置、大小或颜色对不上")
+    theirs, mine = found["source_grid"], gridlines(svg, _grid_colors(found["axes"][0]))
+    for one, other, name in ((theirs, mine, "少画"), (mine, theirs, "多画")):
+        missed = sum(
+            not any(d == e and abs(a - b) <= TOLERANCE_PT for e, b in other) for d, a in one
+        )
+        if missed:
+            wrong.append(f"网格线{name} {missed} 条")
+    return wrong
+
+
+def _parts(found: dict, engine: dict) -> dict:
     width, height = found["page"]["width_pt"], found["page"]["height_pt"]
     names = ["panel", *(s["id"] for s in found["series"])]
     names += ["legend"] if found["legends"] else []
@@ -334,9 +436,9 @@ def _document(script: Path, found: dict) -> dict:
     entries = [{"object": f"series:{s['id']}", "node": s["id"]} for s in found["series"]]
     entries.append({"object": "axes:panel", "node": "panel"})
     family = found["default_fontfamily"]
-    scene, chart, source_overrides, _ = chartpage.bound_page(
+    scene, chart, overrides, _ = chartpage.bound_page(
         root,
-        chartdoc.engine_identity(),
+        engine,
         found["axes"],
         found["series"],
         found["dataset"],
@@ -348,18 +450,33 @@ def _document(script: Path, found: dict) -> dict:
         column_metadata=found["column_metadata"],
         **({"default_fontfamily": family} if family else {}),
     )
-    return chartdoc.new_document("r-script", script, scene, chart, source_overrides)
+    return {"scene": scene, "chart": chart, "overrides": overrides}
 
 
-def open_source(path: Path) -> dict:
-    path = Path(path).resolve()
-    _, found = draft(path)
+def _render(folder: Path, parts: dict) -> str:
+    scene = parts["scene"]
+    inventory = svgscene.scene_inventory(scene)
+    svg, _ = chartrender.compose_declared(
+        scene,
+        parts["chart"]["model"],
+        parts["chart"]["binding"],
+        chartrender.source_frame(scene, inventory),
+        chartprofile.NATIVE_PROFILE,
+        parts["overrides"],
+        scaffold=functools.partial(chartrender.scaffold, folder),
+    )
+    return svg.decode("utf-8")
 
-    def render(candidate):
-        document = _document(path, candidate)
-        return chartdoc._draw(document, document["source_overrides"])[0].decode("utf-8")
 
-    return _document(path, calibrate(found, render))
+def open_source(path: Path, engine: dict) -> dict:
+    """The parts of a chart document for one script; refuses what does not match R."""
+    _, found = draft(Path(path))
+    with tempfile.TemporaryDirectory() as tmp:
+        render = functools.partial(lambda folder, d: _render(folder, _parts(d, engine)), Path(tmp))
+        fitted = calibrate(found, render)
+        wrong = verify(fitted, render(fitted))
+    _need(not wrong, "画出来和 R 原图对不上：" + "；".join(wrong))
+    return _parts(fitted, engine)
 
 
 _PRINT = re.compile(r"^\s*print\(\s*([A-Za-z.][A-Za-z0-9._]*)\s*\)\s*(#.*)?$")
@@ -371,17 +488,36 @@ def _facts(script: Path) -> dict:
         return _run(script, Path(tmp))
 
 
-def plan(document: dict) -> list[dict]:
+def plan(document: dict, view: dict) -> list[dict]:
     """One write-back record for every edit the user made."""
     source = document["source"]
-    facts = _facts(Path(source["path"])) if document["overrides"] else None
+    facts = _facts(Path(source["path"]))
     records = []
+    # Data is not an override: without this record a changed value would silently not be written.
+    columns = document["chart"]["model"]["dataset"]["columns"]
+    for level in range(1, len(facts["fills"]) + 1):
+        bars = sorted((b for b in facts["bars"] if b["level"] == level), key=lambda b: b["x"])
+        was, now = [b["value"] for b in bars], columns[f"value_g{level}"]
+        if was != now:
+            records.append(
+                dict(
+                    source={"path": source["path"], "sha256": source["sha256"]},
+                    object=f"series:g{level}",
+                    prop="data",
+                    before=was,
+                    after=now,
+                    locators=[],
+                    affected=[f"axes_0.barseries_{level - 1}"],
+                    writable=False,
+                    reason="R 脚本里的数据本次不能改写",
+                )
+            )
     for edit in document["overrides"]:
         record = dict(
             source={"path": source["path"], "sha256": source["sha256"]},
             object=edit["gid"],
             prop=edit["prop"],
-            before=None,
+            before=view["before"].get(edit["gid"], {}).get(edit["prop"]),
             after=edit["value"],
             locators=[],
             affected=[edit["gid"]],
@@ -402,10 +538,6 @@ def plan(document: dict) -> list[dict]:
             record["reason"] = "脚本里找不到这根柱"
             continue
         bar = bars[index]
-        if edit["prop"] == "facecolor":
-            record["before"] = bar.get("fill") or facts["fills"][level - 1]
-        else:
-            record["before"] = bar.get("edge") or "none"
         record["locators"] = [
             dict(
                 category=facts["categories"][bar["category"] - 1],
