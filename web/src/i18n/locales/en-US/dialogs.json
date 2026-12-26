@@ -27,6 +27,7 @@
     "preview": {
       "title": "Ask, adjust, and see it on your figure",
       "body": "Connect your AI, and the assistant’s answers can be clicked and adjusted, with the result shown on your figure right away.",
+      "minFont": "Minimum font size",
       "sample": "Ready to submit?"
     },
     "styleBrush": {

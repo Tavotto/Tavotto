@@ -95,7 +95,7 @@ export default function PreviewScene({ theme }: { theme: 'light' | 'dark' }) {
             <div className="pv-checks" data-show={s.answered || undefined}>
               <div data-ok={s.fixed || undefined}>
                 <i>{s.fixed ? <Check size={ICON_SIZE.sm} /> : <X size={ICON_SIZE.sm} />}</i>
-                <span>{t('submissionCheck.name.font_size_min')}</span>
+                <span>{t('announcement.preview.minFont')}</span>
                 <b>{s.fixed ? 7 : 5} pt</b>
               </div>
               <div data-ok>

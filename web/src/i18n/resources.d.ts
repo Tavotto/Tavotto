@@ -2089,6 +2089,7 @@ export default interface Resources {
       "page": "第 {{index}} 项，共 {{count}} 项",
       "preview": {
         "body": "连接 AI 后，改图助手的回答可以点选、调整，图上随即显示效果。",
+        "minFont": "最小字号",
         "sample": "这张图可以投稿吗？",
         "title": "边问边改，图随之变化"
       },
