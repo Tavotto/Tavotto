@@ -90,6 +90,7 @@ def add(ax, series, columns, render_scale, palette, norm):
     from matplotlib.path import Path
     from matplotlib.transforms import ScaledTranslation
 
+    from . import chartlooks
     from .chartsectors import inscribed_circle
 
     spec = series["chord"]
@@ -171,6 +172,15 @@ def add(ax, series, columns, render_scale, palette, norm):
 
     step = tick_interval(sectors, spec["tick_step"])
     ticksize = spec["tick_fontsize"]
+    # Distances outward from the ring, measured on Origin 2027 with names of
+    # 16, 28 and 32 pt beside 12 pt ticks: a name's middle sits half a line of
+    # its own beyond a band fixed by the ticks.
+    if chartlooks.applies("chord_labels"):
+        near = 0.87 * ticksize
+        far = 1.98 * ticksize + 0.15 * spec["label_fontsize"]
+    else:
+        near = 0.74 * ticksize
+        far = 0.74 * ticksize + 0.72 * spec["label_fontsize"]
     for i, sector in enumerate(sectors):
         wedge = Wedge(
             (0, 0),
@@ -189,12 +199,12 @@ def add(ax, series, columns, render_scale, palette, norm):
         ax.add_patch(wedge)
         artists.append(wedge)
         total_label = f"{sector.total:.3g}"
-        caption(total_label, sector.end, ticksize, 0.74 * ticksize)
+        caption(total_label, sector.end, ticksize, near)
         caption(
             sector.name,
             (sector.start + sector.end) / 2,
             spec["label_fontsize"],
-            0.74 * ticksize + 0.72 * spec["label_fontsize"],
+            far,
         )
     # Numeric labels follow the node labels. Number their slots by (tick, node)
     # so a changed total cannot move an existing edit to another named node.
@@ -207,5 +217,5 @@ def add(ax, series, columns, render_scale, palette, norm):
             if (sector.total - value) / step > 0.2:
                 angle += (sector.end - sector.start) * (value / sector.total)
                 label = f"{value:g}"
-            caption(label, angle, ticksize, 0.74 * ticksize)
+            caption(label, angle, ticksize, near)
     return artists
