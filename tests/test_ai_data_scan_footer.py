@@ -95,7 +95,7 @@ def test_overlay_and_panels_keep_all_angles_without_a_straight_fit(tmp_path, ang
     assert panel.stack_xs == trace.stack_xs == tuple(s.columns[::2])
     assert panel.stack == trace.stack == tuple(s.columns[1::2])
     assert panel.stack_labels == ("Reference", "Sample")
-    assert [l.mark for l in panel.layers] == ["points", "line"]
+    assert [layer.mark for layer in panel.layers] == ["points", "line"]
     data = recipe.with_cells_applied(s, panel)
     assert data.rows == [
         [r[j], r[j + 1], g] for j, g in [(0, "Reference"), (2, "Sample")] for r in s.rows
