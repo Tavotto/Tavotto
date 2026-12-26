@@ -1927,12 +1927,6 @@ function RenderStatusBadge({ obj, owner, runtimeState, tunePreview = false, appr
                     e.nativeEvent.stopPropagation()
                   }
                 }}
-                onKeyUp={(e) => {
-                  if (e.code === 'Space' || e.key === ' ') {
-                    e.stopPropagation()
-                    e.nativeEvent.stopPropagation()
-                  }
-                }}
                 className="pointer-events-auto -my-0.5 flex size-4 shrink-0 items-center justify-center rounded-full opacity-80 outline-none hover:opacity-100 focus-visible:focus-ring"
               >
                 <Info size={ICON_SIZE.xs} aria-hidden />

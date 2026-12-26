@@ -144,6 +144,23 @@ describe('位图原件角标', () => {
     })
     expect(down.defaultPrevented).toBe(false)
     expect(useViewportStore.getState().spaceDown).toBe(false)
+
+    // 先在画布上按住 Space 进入平移态，再切焦点到说明钮后松开 Space，平移态必须正常清除
+    hintBtn.blur()
+    act(() => {
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }),
+      )
+    })
+    expect(useViewportStore.getState().spaceDown).toBe(true)
+
+    hintBtn.focus()
+    act(() => {
+      hintBtn.dispatchEvent(
+        new KeyboardEvent('keyup', { key: ' ', code: 'Space', bubbles: true, cancelable: true }),
+      )
+    })
+    expect(useViewportStore.getState().spaceDown).toBe(false)
   })
 
   it('多选时不给', () => {
