@@ -1481,6 +1481,16 @@ if __name__ == "__main__":
         _close_project(m, figs)
 
 
+def test_exported_title_edits_use_public_matplotlib_objects():
+    elements = [{"gid": "axes_0.title_" + side, "role": "title"} for side in ("left", "right")]
+    edits = [{"gid": e["gid"], "prop": "text", "value": "New"} for e in elements]
+    out = scriptadjust.build(b"import os\n", "Fig1", edits, {"elements": elements}, version="9.9")
+    assert out.written == 2
+    attrs = {n.attr for n in ast.walk(ast.parse(out.data)) if isinstance(n, ast.Attribute)}
+    assert "get_title" in attrs
+    assert not {"_left_title", "_right_title"} & attrs
+
+
 @real_worker
 def test_page_numbering_can_write_back_titles_and_figure_letters(tmp_path, monkeypatch):
     """组图后序号能回到脚本。左侧标题不应覆盖居中标题，图级文字也保留原有的下标。"""
@@ -1491,6 +1501,8 @@ def main():
     fig, (a, b) = plt.subplots(1, 2, figsize=(6, 2))
     a.set_title("Day 1")
     a.set_title("(a) Signal", loc="left", color="#187652", fontsize=9)
+    a.set_title("(a) Signal", loc="right", color="orange", fontsize=7)
+    a.text(.5, .2, "(a) Signal")
     b.set_title("(b) Phase", loc="left", color="#187652", fontsize=9)
     fig.text(.01, .01, "Untouched")
     fig.text(.5, .1, "(c)")
@@ -1501,6 +1513,7 @@ if __name__ == "__main__":
 """
     patches = [
         {"gid": "axes_0.title_left", "prop": "text", "value": "(e) Signal"},
+        {"gid": "axes_0.title_right", "prop": "text", "value": "n = 12"},
         {"gid": "axes_1.title_left", "prop": "text", "value": "(f) Phase"},
         {"gid": "fig.texts_1", "prop": "text", "value": "(g)"},
         {"gid": "fig.texts_1", "prop": "pos_frac", "value": [0.49, 0.22]},

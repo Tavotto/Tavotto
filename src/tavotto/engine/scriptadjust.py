@@ -467,7 +467,7 @@ def _selector(gid: str, el: dict | None) -> str:
         return f"{ax}.title"
     if rest in ("title_left", "title_right") and (el or {}).get("role") == "title":
         # ax.set_title 默认会重新设置样式。直接修改现有对象，保留脚本的字号和颜色。
-        return f"{ax}._left_title" if rest == "title_left" else f"{ax}._right_title"
+        return f"_side_title({ax}, {rest.removeprefix('title_')!r})"
     if rest in ("xticks", "yticks"):
         return f"_TickSet({ax}, {rest[0]!r})"
     if mm := re.fullmatch(r"([xy])ticklabels_(\d+)", rest):
@@ -1608,6 +1608,32 @@ def _legend_to(leg, fig, fx, fy):
     parent = leg.axes.transAxes if leg.axes is not None else fig.transFigure
     leg.set_bbox_to_anchor(None)
     leg.set_loc(tuple(parent.inverted().transform(_disp(fig, fx, fy))))
+
+
+def _side_title(ax, loc):
+    # Axes.get_title returns a string. Only the side titles are direct Text
+    # children outside ax.texts and ax.title. Never depend on child order.
+    from matplotlib.text import Text
+
+    value = ax.get_title(loc=loc)
+    other = {id(t) for t in ax.texts}
+    other.add(id(ax.title))
+    matches = [
+        t for t in ax.get_children()
+        if isinstance(t, Text) and id(t) not in other and t.get_text() == value
+    ]
+    if len(matches) == 1:
+        return matches[0]
+    # Both titles can have the same text. Ask the public getter which one
+    # changed, then put it back before returning the artist.
+    for t in matches:
+        try:
+            t.set_text("" if value else " ")
+            if ax.get_title(loc=loc) != value:
+                return t
+        finally:
+            t.set_text(value)
+    raise _Skip("cannot identify %s title" % loc)
 
 
 def _title_to(ax, fig, fx, fy):
