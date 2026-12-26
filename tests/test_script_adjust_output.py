@@ -59,6 +59,18 @@ def _registration(data, run_name):
         'fig.savefig(f"{Path(__file__).stem}.png")',
         'import pathlib as p\nfig.savefig(p.Path(__file__).with_suffix(".pdf"))',
         'from pathlib import Path as P\nfig.savefig(P(__file__).with_suffix(".pdf"))',
+        'out = Path(__file__).with_suffix(".pdf")\nfig.savefig(out)',
+        'source = Path(__file__)\nout: Path = source.resolve().with_suffix(".pdf")\nplt.savefig(out)',
+        'label = Path(__file__).stem\nout = f"{label}.pdf"\nfig.savefig(fname=out)',
+        'target = Path(__file__).with_suffix(".pdf")\nfig.savefig(str(target))',
+        'def main():\n    dest = Path(__file__).with_suffix(".pdf")\n    fig.savefig(dest)',
+        'dest = Path(__file__).with_suffix(".pdf")\ndef save():\n    fig.savefig(dest)',
+        'folder = Path(__file__).parent\nfig.savefig(folder / f"{Path(__file__).stem}.pdf")',
+        'import os\nfig.savefig(os.path.splitext(os.path.basename(__file__))[0] + ".pdf")',
+        'import os as host\nout = host.path.splitext(__file__)[0] + ".pdf"\nfig.savefig(out)',
+        'from os import path as p\nfile = p.abspath(__file__)\nname = p.splitext(file)[0]\nfig.savefig(f"{name}.pdf")',
+        'from os.path import splitext\nname = splitext(__file__)[0]\nfig.savefig(name + ".eps")',
+        'import os.path as p\nfig.savefig(p.splitext(p.basename(__file__))[0] + ".svg")',
         'fig.savefig(Path(__file__).with_suffix(".pdf"))\nfig.savefig(Path(__file__).with_suffix(".svg"))',
     ],
 )
@@ -84,6 +96,23 @@ def test_save_and_crop_use_the_same_runtime_stem(source):
         'Path = other\nfig.savefig(Path(__file__).with_suffix(".pdf"))',
         '__file__ = "example.py"\nfig.savefig(Path(__file__).with_suffix(".pdf"))',
         'def export(Path):\n    fig.savefig(Path(__file__).with_suffix(".pdf"))',
+        'out = Path(__file__).with_suffix(".pdf")\nout = "example.pdf"\nfig.savefig(out)',
+        'out = Path(__file__).with_suffix(".pdf")\nfor out in paths:\n    fig.savefig(out)',
+        'out = Path(__file__).with_suffix(".pdf")\ndef plot(out):\n    fig.savefig(out)',
+        'out = Path(__file__).with_suffix(".pdf")\nfig.savefig(out.with_name("example.pdf"))',
+        'out = Path(__file__).with_suffix(".pdf")\nfig.savefig(factory(out))',
+        'out = Path(__file__).with_suffix(".pdf")\nstr = convert\nfig.savefig(str(out))',
+        'def unrelated():\n    out = Path(__file__).with_suffix(".pdf")\nfig.savefig(out)',
+        'class Config:\n    out = Path(__file__).with_suffix(".pdf")\nfig.savefig(out)',
+        'def one():\n    out = Path(__file__).with_suffix(".pdf")\ndef another():\n    fig.savefig(out)',
+        'import os\nfig.savefig(os.path.splitext("example.py")[0] + ".pdf")',
+        'import os\nfig.savefig(os.path.splitext(__file__)[1] + ".pdf")',
+        'import os\nfig.savefig(os.path.splitext(os.path.dirname(__file__))[0] + ".pdf")',
+        'import os\nos = replacement\nfig.savefig(os.path.splitext(__file__)[0] + ".pdf")',
+        'from not_os import path\nfig.savefig(path.splitext(__file__)[0] + ".pdf")',
+        'from os.path import splitext\nsplitext = f\nfig.savefig(splitext(__file__)[0] + ".pdf")',
+        'from os import path as Path\nfig.savefig(Path(__file__).with_suffix(".pdf"))',
+        "a = b\nb = a\nfig.savefig(b)",
         '# fig.savefig(Path(__file__).with_suffix(".pdf"))\nfig.savefig("example.pdf")',
     ],
 )
@@ -106,6 +135,36 @@ def test_dynamic_name_only_applies_to_the_source_stem_and_never_to_show():
         shown_index=0,
     )
     assert _registration(shown.data, "renamed.py") == ({"example"}, set())
+
+
+def test_renaming_to_a_fixed_control_output_cannot_give_it_the_other_figures_edits():
+    source = (
+        SOURCE
+        + """
+dest = Path(__file__).with_suffix(".pdf")
+control = "comparison.pdf"
+fig.savefig(dest)
+different.savefig(control)
+"""
+    )
+    data = _build(source)
+    assert _registration(data, "later.py") == ({"later"}, set())
+    assert "comparison" not in _registration(data, "comparison.py")[0]
+
+
+def test_unrecognized_name_expressions_are_never_run_by_the_exporter(tmp_path):
+    trace = tmp_path / "side-effect.txt"
+    source = (
+        SOURCE
+        + f"""
+dest = Path(__file__).with_suffix(".pdf")
+fig.savefig(dest)
+fig.savefig(Path({str(trace)!r}).write_text("ran"))
+"""
+    )
+    data = _build(source)
+    assert _registration(data, "renamed.py") == ({"example"}, set())
+    assert not trace.exists()
 
 
 @real_worker

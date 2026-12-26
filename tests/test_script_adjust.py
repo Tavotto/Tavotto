@@ -1014,11 +1014,29 @@ def test_plain_matplotlib_reproduces_the_exported_figure(project, tmp_path):
 
 
 @real_worker
-def test_savefig_named_after_the_file_works_under_the_delivered_name(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "setup, target",
+    [
+        ("from pathlib import Path", 'Path(__file__).with_suffix(".pdf")'),
+        (
+            "import os\nbase = os.path.splitext(os.path.basename(__file__))[0]",
+            'base + ".pdf"',
+        ),
+        (
+            "from pathlib import Path\nsrc = Path(__file__).resolve()\nfolder = src.parent",
+            'folder / (src.stem + ".pdf")',
+        ),
+    ],
+    ids=["pathlib", "os-path", "relative-to-script"],
+)
+def test_savefig_named_after_the_file_works_under_the_delivered_name(
+    tmp_path, monkeypatch, setup, target
+):
     """影子校验跑的是 Fig1.py，用户实际拿到 Fig1_edited.py，还可以再给它改名。"""
-    script = "from pathlib import Path\n" + SCRIPT.replace(
-        'fig.savefig("Fig1.pdf")',
-        'fig.savefig(Path(__file__).with_suffix(".pdf"), bbox_inches="tight")',
+    script = (
+        setup
+        + "\n"
+        + SCRIPT.replace('fig.savefig("Fig1.pdf")', f'fig.savefig({target}, bbox_inches="tight")')
     )
     m, figs = _open_project(tmp_path, monkeypatch, script, script_name="Fig1.py")
     try:
