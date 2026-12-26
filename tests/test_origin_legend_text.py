@@ -341,6 +341,7 @@ def test_one_paint_of_a_visible_frame_can_be_changed_alone(project, name):
         ("PStackedBarMap", "Graph1"),
         ("StackedBarMap", "Graph1"),
         ("Tripartite", "Graph1"),
+        ("RadialBub", "Graph1"),
     ],
 )
 def test_a_row_box_legend_still_saves_after_its_font_size_changes(project, name, page):
