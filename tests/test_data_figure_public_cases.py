@@ -68,3 +68,20 @@ def test_repeats_drawn_by_the_recorded_groups_count_as_handled(groups, got, ok):
     case = {"expect": {"replicates": True}, "structure": {"groups": groups}}
     got = {"kind": "candidates", "y": [], "replicates": False, **got}
     assert (PUB.all_misses(case, got) == []) is ok
+
+
+@pytest.mark.parametrize(
+    ("drawn", "answer", "same"),
+    [
+        ("E (keV)", "A:# E (keV)", True),
+        ("col1", "A:", True),
+        ("col28", "AB:", True),
+        ("col2", "A:", False),
+        ("dose", "A:", False),
+        ("col1", "A:dose", False),
+        ("No. 1", "A:#", False),
+    ],
+)
+def test_column_names_differ_only_in_a_leading_hash_or_a_missing_name(drawn, answer, same):
+    """只统一列名写法：开头的「#」不算差别，没有名字的列按位置对应；别的列仍是别的列。"""
+    assert PUB._same(drawn, answer) is same
