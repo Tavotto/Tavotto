@@ -20,6 +20,7 @@ artist 图——所以判据留在 `tests/test_preview_complexity.py`，这里�
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import os
 import sys
@@ -257,6 +258,119 @@ def _fig_imshow_colorbar():
     return fig
 
 
+def _fig_multi_panel_sized_scatter(
+    *,
+    panels: int = 6,
+    points: int = 3000,
+    marker: str = "o",
+    mask_kind: str | None = None,
+    keep: int = 300,
+    styled: bool = False,
+):
+    """多子图变大小散点（issue #3517）：每格 3 000 点在逐族预算内，但全图内联 `<path>` 约 12 MB。"""
+    rng = np.random.default_rng(3517)
+    rows = 2 if panels > 3 else 1
+    cols = (panels + rows - 1) // rows
+    fig, axes = plt.subplots(rows, cols, figsize=(4.0 * cols, 3.6 * rows))
+    ax_list = list(np.ravel(axes))[:panels]
+    for ax in ax_list:
+        x = rng.standard_normal(points)
+        y = rng.standard_normal(points)
+        s = rng.uniform(5.0, 60.0, points)
+        if mask_kind == "masked_x":
+            x = np.ma.masked_array(x, mask=np.arange(points) >= keep)
+        elif mask_kind == "nan_x":
+            x = np.where(np.arange(points) >= keep, np.nan, x)
+        elif mask_kind == "all_masked":
+            x = np.ma.masked_array(x, mask=np.ones(points, dtype=bool))
+        if styled:
+            sc = ax.scatter(
+                x,
+                y,
+                s=s,
+                c=rng.random(points),
+                alpha=0.7,
+                edgecolors="black",
+                linewidths=0.3,
+                marker=marker,
+            )
+            fig.colorbar(sc, ax=ax)
+        else:
+            ax.scatter(x, y, s=s, marker=marker)
+    return fig
+
+
+def _fig_multi_panel_shared_scatter(
+    *, panels: int = 6, points: int = 3000, colormapped: bool = False
+):
+    """多子图共享 marker 散点（`s=标量`）：几何进 `<defs>`，不累计内联 `<path>` 字节。"""
+    rng = np.random.default_rng(3518)
+    fig, axes = plt.subplots(2, 3, figsize=(12.0, 7.2))
+    for ax in list(axes.flat)[:panels]:
+        x = rng.standard_normal(points)
+        y = rng.standard_normal(points)
+        if colormapped:
+            ax.scatter(x, y, s=15.0, c=rng.random(points))
+        else:
+            ax.scatter(x, y, s=15.0)
+    return fig
+
+
+def _fig_mixed_sized_and_shared_scatter():
+    """四格变大小散点（~7.46 MiB 内联 > 7 MiB 触发线）+ 一格共享 marker 散点（0 B 内联）：只应收变大小那几格。"""
+    rng = np.random.default_rng(3519)
+    fig, axes = plt.subplots(2, 3, figsize=(12.0, 7.2))
+    flat = list(axes.flat)
+    for ax in flat[:4]:
+        ax.scatter(
+            rng.standard_normal(3000),
+            rng.standard_normal(3000),
+            s=rng.uniform(5.0, 60.0, 3000),
+        )
+    # 共享散点用相同点数，但 `s=15` 走 defs + `<use>`
+    flat[4].scatter(rng.standard_normal(3000), rng.standard_normal(3000), s=15.0)
+    flat[5].set_axis_off()
+    return fig
+
+
+def _fig_long_line_collection(*, filled: bool = False):
+    """6 子图 × 60 000 点平滑 `LineCollection`（PR #3580 评审反例）：
+    无填充时 SVG 后端走 `path.should_simplify`，实际仅 ~0.07 MiB 应保持 vector；
+    有填充时后端关闭简化（两段各 30 000 点走 `draw_path_collection`），实际 ~9 MiB 应被拦进 hybrid。"""
+    from matplotlib.collections import LineCollection
+
+    fig, axes = plt.subplots(2, 3, figsize=(12.0, 7.2))
+    x = np.linspace(0.0, 10.0, 60_000)
+    seg = np.column_stack([x, np.sin(x)])
+    segs = [seg[:30_000], seg[30_000:]] if filled else [seg]
+    for ax in axes.flat:
+        kw = {"facecolor": "C0"} if filled else {}
+        lc = LineCollection(segs, **kw)
+        ax.add_collection(lc)
+        ax.autoscale()
+    return fig
+
+
+def _fig_masked_heterogeneous_polycollection():
+    """异构多边形集合带 NaN 偏移（PR #3580 评审反例）：100 个多边形里唯一有限偏移
+    对应 500 000 顶点的巨型多边形，其余 99 个 5 顶点小多边形被 NaN 遮掉——不得按均值
+    缩减成 ~5 005 顶点而漏判。"""
+    rng = np.random.default_rng(3580)
+    fig, ax = plt.subplots(figsize=(4.0, 3.0))
+    theta = np.linspace(0.0, 2.0 * np.pi, 500_000, endpoint=False)
+    big_poly = np.column_stack([np.cos(theta), np.sin(theta)])
+    small_poly = np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0], [0.0, 0.0]])
+    verts = [big_poly] + [small_poly for _ in range(99)]
+    offsets = np.full((100, 2), np.nan)
+    offsets[0] = (0.0, 0.0)
+    poly = PolyCollection(verts, offsets=offsets, offset_transform=ax.transData)
+    poly.set_facecolor(rng.random((100, 3)))
+    ax.add_collection(poly)
+    ax.set_xlim(-2, 2)
+    ax.set_ylim(-2, 2)
+    return fig
+
+
 def _fig_issue181(n: int):
     import issue_181_large_pcolormesh as fx
 
@@ -271,6 +385,39 @@ def _cases(issue181_n: int) -> dict:
         "user_subclass_mesh": lambda: _mesh(issue181_n, cls=MyMesh),
         "small_scatter": _fig_small_scatter,
         "huge_scatter": _fig_huge_scatter,
+        "small_sized_scatter": lambda: _fig_multi_panel_sized_scatter(panels=1, points=3000),
+        "three_panel_sized_scatter_plain": lambda: _fig_multi_panel_sized_scatter(
+            panels=3, points=3000, styled=False
+        ),
+        "three_panel_sized_scatter_styled": lambda: _fig_multi_panel_sized_scatter(
+            panels=3, points=3000, styled=True
+        ),
+        "four_panel_sized_scatter_styled": lambda: _fig_multi_panel_sized_scatter(
+            panels=4, points=3000, styled=True
+        ),
+        "multi_panel_sized_scatter": lambda: _fig_multi_panel_sized_scatter(panels=6, points=3000),
+        "multi_panel_square_sized_scatter": lambda: _fig_multi_panel_sized_scatter(
+            panels=6, points=3000, marker="s"
+        ),
+        "multi_panel_uniform_scatter": lambda: _fig_multi_panel_shared_scatter(
+            panels=6, points=3000, colormapped=False
+        ),
+        "multi_panel_mapped_scatter_small": lambda: _fig_multi_panel_shared_scatter(
+            panels=6, points=1500, colormapped=True
+        ),
+        "multi_panel_masked_sized_scatter": lambda: _fig_multi_panel_sized_scatter(
+            panels=6, points=3000, mask_kind="masked_x", keep=300
+        ),
+        "multi_panel_nan_sized_scatter": lambda: _fig_multi_panel_sized_scatter(
+            panels=6, points=3000, mask_kind="nan_x", keep=300
+        ),
+        "multi_panel_all_masked_sized_scatter": lambda: _fig_multi_panel_sized_scatter(
+            panels=6, points=3000, mask_kind="all_masked"
+        ),
+        "mixed_sized_and_shared_scatter": _fig_mixed_sized_and_shared_scatter,
+        "long_smooth_line_collection": lambda: _fig_long_line_collection(filled=False),
+        "long_filled_line_collection": lambda: _fig_long_line_collection(filled=True),
+        "masked_heterogeneous_polycollection": _fig_masked_heterogeneous_polycollection,
         "small_polycollection": _fig_small_polycollection,
         "large_polycollection": _fig_large_polycollection,
         "small_contour": _fig_small_contour,
@@ -313,9 +460,11 @@ def _plan_json(plan) -> dict:
         "estimated_primitives": plan.estimated_primitives,
         "estimated_vertices": plan.estimated_vertices,
         "estimated_nodes": plan.estimated_nodes,
+        "estimated_inline_bytes": plan.estimated_inline_bytes,
         "vector_primitives": plan.vector_primitives,
         "vector_vertices": plan.vector_vertices,
         "vector_nodes": plan.vector_nodes,
+        "vector_inline_bytes": plan.vector_inline_bytes,
         "rasterized_artist_count": plan.rasterized_artist_count,
         "rasterized_families": sorted({c.family for c in plan.costs if c.should_rasterize}),
         "families": sorted({c.family for c in plan.costs}),
@@ -327,6 +476,7 @@ def _plan_json(plan) -> dict:
                 "primitive_count": c.primitive_count,
                 "node_count": c.node_count,
                 "vertex_count": c.vertex_count,
+                "inline_bytes": c.inline_bytes,
                 "vertex_count_exact": c.vertex_count_exact,
                 "rasterizable": c.rasterizable,
                 "should_rasterize": c.should_rasterize,
@@ -345,9 +495,19 @@ def _run_case(name: str, build) -> dict:
     fig = build()
     artists = _all_artists(fig)
     before = [bool(a.get_rasterized()) for a in artists]
-    t0 = time.perf_counter()
-    plan = pc.analyze_preview_complexity(fig)
-    analyze_ms = (time.perf_counter() - t0) * 1000.0
+    # 计时窗口里不许插进一次整堆 GC（与 `timeit` 同口径）：它扫的是整张图的对象，不是
+    # 分析器的开销，落不落进来只看前面建过多少对象。4 万条线那格实测 85 ms → 440 ms，
+    # 慢 runner 上 1.2–1.6 s，越过 850 ms 上限。先收干净、窗口内关掉、出来还原。
+    gc_was_enabled = gc.isenabled()
+    gc.collect()
+    gc.disable()
+    try:
+        t0 = time.perf_counter()
+        plan = pc.analyze_preview_complexity(fig)
+        analyze_ms = (time.perf_counter() - t0) * 1000.0
+    finally:
+        if gc_was_enabled:
+            gc.enable()
     after = [bool(a.get_rasterized()) for a in artists]
 
     # 同一张图再分析一次：结论必须逐字段相同（确定性）
@@ -544,6 +704,25 @@ def _svg_tag_counts(fig) -> dict:
     }
 
 
+def _cross_scatter_masked(n: int, *, mode: str, **kw):
+    """masked / NaN / 全 mask 散点：与 SVG 后端对拍，验证模型与后端跳过的是同一批点。"""
+    rng = np.random.default_rng(3)
+    x = rng.standard_normal(n)
+    y = rng.standard_normal(n)
+    half = n // 2
+    if mode == "masked_x":
+        x = np.ma.masked_array(x, mask=np.arange(n) >= half)
+    elif mode == "nan_x":
+        x = np.where(np.arange(n) >= half, np.nan, x)
+    elif mode == "masked_s":
+        kw = dict(kw, s=np.ma.masked_array(kw["s"], mask=np.arange(n) >= half))
+    elif mode == "all_masked":
+        x = np.ma.masked_array(x, mask=np.ones(n, dtype=bool))
+    fig, ax = _bare_axes()
+    ax.scatter(x, y, **kw)
+    return fig
+
+
 #: 拿去对拍的图。**必须小**——每条要 savefig 两次；而对拍验的是**机制**
 #: （模型算的那个 N 与后端画的次数是不是同一个 N），不是规模。
 _CROSSCHECK = {
@@ -554,6 +733,41 @@ _CROSSCHECK = {
     # 逐点大小 → 掉出快路，且取舍式把 uses 压成 1 → **每个 marker 各自内联**
     "scatter_sized": (
         lambda: _cross_scatter(500, s=np.random.default_rng(11).uniform(5, 40, 500)),
+        _fig_blank,
+    ),
+    # 逐点大小 + mask / NaN / 全 mask / 无色空绘：后端跳过对应点，模型必须同步扣减
+    "scatter_sized_masked_x": (
+        lambda: _cross_scatter_masked(
+            500, mode="masked_x", s=np.random.default_rng(11).uniform(5, 40, 500)
+        ),
+        _fig_blank,
+    ),
+    "scatter_sized_nan_x": (
+        lambda: _cross_scatter_masked(
+            500, mode="nan_x", s=np.random.default_rng(11).uniform(5, 40, 500)
+        ),
+        _fig_blank,
+    ),
+    "scatter_sized_masked_s": (
+        lambda: _cross_scatter_masked(
+            500, mode="masked_s", s=np.random.default_rng(11).uniform(5, 40, 500)
+        ),
+        _fig_blank,
+    ),
+    "scatter_sized_all_masked": (
+        lambda: _cross_scatter_masked(
+            500, mode="all_masked", s=np.random.default_rng(11).uniform(5, 40, 500)
+        ),
+        _fig_blank,
+    ),
+    "scatter_uniform_masked": (
+        lambda: _cross_scatter_masked(500, mode="masked_x", s=6),
+        _fig_blank,
+    ),
+    "scatter_mapped_masked": (
+        lambda: _cross_scatter_masked(
+            500, mode="masked_x", s=6, c=np.random.default_rng(12).random(500)
+        ),
         _fig_blank,
     ),
     # **简单 marker**（`_` 只有 2 个顶点）：`draw_path_collection` 的取舍式在这里
@@ -656,6 +870,7 @@ def _crosscheck() -> list[dict]:
         model_primitives = sum(c.primitive_count for c in costs)
         model_vertices = sum(c.vertex_count for c in costs)
         model_nodes = sum(c.node_count for c in costs)
+        model_inline_bytes = sum(c.inline_bytes for c in costs)
         with_counts = _svg_tag_counts(fig_with)
         plt.close(fig_with)
         fig_without = build_without()
@@ -667,6 +882,7 @@ def _crosscheck() -> list[dict]:
                 "model_primitives": model_primitives,
                 "model_vertices": model_vertices,
                 "model_nodes": model_nodes,
+                "model_inline_bytes": model_inline_bytes,
                 "svg_delta_path": with_counts["path"] - without_counts["path"],
                 "svg_delta_use": with_counts["use"] - without_counts["use"],
                 "svg_delta_image": with_counts["image"] - without_counts["image"],
@@ -738,6 +954,8 @@ def main(argv: list[str] | None = None) -> int:
             "SCATTER_INSTANCE_BUDGET": pc.previewbudget.SCATTER_INSTANCE_BUDGET,
             "COLLECTION_VERTEX_BUDGET": pc.previewbudget.COLLECTION_VERTEX_BUDGET,
             "TOTAL_VECTOR_PRIMITIVE_BUDGET": pc.previewbudget.TOTAL_VECTOR_PRIMITIVE_BUDGET,
+            "TOTAL_VECTOR_INLINE_BYTES_BUDGET": pc.previewbudget.TOTAL_VECTOR_INLINE_BYTES_BUDGET,
+            "TOTAL_VECTOR_INLINE_BYTES_TRIGGER": pc.previewbudget.TOTAL_VECTOR_INLINE_BYTES_TRIGGER,
         },
         "cases": {n: _run_case(n, b) for n, b in _cases(args.issue181_n).items()},
         "state_case": _run_state_case(args.issue181_n),
