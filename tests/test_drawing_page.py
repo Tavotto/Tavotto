@@ -240,6 +240,28 @@ def test_a_page_bound_plan_cannot_be_replayed_on_another_existing_canvas(project
     assert _file(project).read_bytes() == before
 
 
+def test_a_refused_revision_reports_the_current_one(quick, project):  # noqa: F811
+    """调用方带的修订号既不是预览时的、也不是现在的：回当前值，不能把它原样还回去。"""
+    _layout(project).rename(_file(project))
+    plan = quick(svg=SVG)
+    target = _file(project)
+    target.write_bytes(target.read_bytes() + b"\n")
+    between = quick()["base_revision"]
+    target.write_bytes(target.read_bytes() + b"\n")
+    current = quick()["base_revision"]
+    assert len({plan["base_revision"], between, current}) == 3
+
+    with pytest.raises(la.LayoutError) as error:
+        drawhost.commit(
+            project,
+            LAYOUT,
+            vectoredit.unmeasured_panel,
+            base_revision=between,
+            echo_digest=plan["echo_digest"],
+        )
+    assert (error.value.code, error.value.detail["revision"]) == ("layout_changed", current)
+
+
 @pytest.mark.parametrize("take_current", [False, True])
 def test_plan_cannot_mix_an_old_preview_with_a_newer_revision(
     quick,

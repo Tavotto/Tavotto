@@ -68,6 +68,16 @@ def test_a_cover_only_blocks_the_triangle_whose_layer_would_change(reverse):
     assert len(draw(*shapes)) == 3
 
 
+def test_a_shaft_that_grew_to_its_tip_can_block_a_later_head():
+    """第一支并好后，杆伸到了尖上、带上了头的宽度。后一支的遮挡要按伸长后的范围算。"""
+    other = "<path d='M45.5 4V14' stroke='#c00' fill='none' stroke-width='1'/>"
+    later = "<path d='M43.8 14h3.4L45.5 18Z' fill='#c00'/>"
+    assert len(draw(other, SHAFT, later)) == 2  # 对照：没伸长的杆挡不住它
+    got = draw(HEAD, other, SHAFT, later)
+    assert len(got) == 3
+    assert got[0]["headEnd"] == "none" and got[1]["headEnd"] == "triangle"
+
+
 def test_second_head_uses_the_updated_shaft():
     start = "<path d='M10 18.3v3.4l-4 -1.7Z' fill='#123'/>"
     for items in ((SHAFT, start, HEAD), (HEAD, SHAFT, start), (start, HEAD, SHAFT)):

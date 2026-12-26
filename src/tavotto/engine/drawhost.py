@@ -202,7 +202,7 @@ def _remember(key: tuple, size: tuple[float, float], draft: _Draft | None = None
             _DRAFTS.pop(next(iter(_DRAFTS)))
 
 
-def _selected(key: tuple, digest: str, revision: str) -> _Draft:
+def _selected(key: tuple, digest: str, revision: str, current: str) -> _Draft:
     # 错误稿可续改但不能写。选旧预览时使用当时的尺寸，不能套用当前页。
     if digest:
         matches = [d for d in _history(key).drafts if d.digest == digest]
@@ -211,7 +211,7 @@ def _selected(key: tuple, digest: str, revision: str) -> _Draft:
                 return d
         if matches:
             # 不能拿新取的修订号配旧预览。已写入的 SVG 仍可续改，必须重新看方案。
-            raise la.LayoutError("layout_changed", revision=revision)
+            raise la.LayoutError("layout_changed", revision=current)
     raise DrawError("draft_missing", "这一版已经不在了，请用 svg 重新出一次方案再写入。")
 
 
@@ -355,10 +355,12 @@ def commit(
     if base_revision == NEW_REVISION:
         said = layout_name(name)
         key = _key(project, said, NEW_REVISION, {})
+        current = NEW_REVISION
     else:
         lay = la.open_layout(project, name if isinstance(name, str) else "")
         key = _key(project, lay.name, lay.revision, la._canvas(lay.doc, canvas_id))  # noqa: SLF001
-    draft = _selected(key, echo_digest, base_revision)
+        current = lay.revision
+    draft = _selected(key, echo_digest, base_revision, current)
     if base_revision == NEW_REVISION:
         base_revision, canvas_id = _create(project, said, _page_of(draft.size)), None
     out = vectoredit.commit(
