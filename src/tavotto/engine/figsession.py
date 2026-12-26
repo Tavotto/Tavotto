@@ -158,14 +158,7 @@ _TICK_TYPES = (
     ticker.FormatStrFormatter,
     ticker.StrMethodFormatter,
 )
-_TICK_METHODS = (
-    "__call__",
-    "tick_values",
-    "format_ticks",
-    "set_locs",
-    "get_offset",
-    "_num_to_string",
-)
+_TICK_METHODS = ("__call__", "tick_values", "format_ticks", "set_locs", "get_offset")
 _STATIC_TICKS = {
     cls: tuple(getattr(cls, name, None) for name in _TICK_METHODS) for cls in _TICK_TYPES
 }
@@ -196,28 +189,8 @@ _STATIC_TICK_KEY_TYPES = (
         if hasattr(np, name)
     ),
 )
-_LAYOUT_LOG_TICK_TYPES = (
-    ticker.LogLocator,
-    ticker.LogFormatter,
-    ticker.LogFormatterExponent,
-    ticker.LogFormatterMathtext,
-    ticker.LogFormatterSciNotation,
-)
-# Disposable layout paint only (`_layout_paint`, `layout_only=True`): keep PNG adoption's
-# stricter linear-scale contract untouched while avoiding redundant Agg rasterization on log plots.
-_LAYOUT_STATIC_TICKS = {
-    **_STATIC_TICKS,
-    **{
-        cls: tuple(getattr(cls, name, None) for name in _TICK_METHODS)
-        for cls in _LAYOUT_LOG_TICK_TYPES
-    },
-}
 _SCALE_METHODS = ("get_transform", "limit_range_for_scale", "set_default_locators_and_formatters")
 _STATIC_SCALES = {LinearScale: tuple(getattr(LinearScale, name) for name in _SCALE_METHODS)}
-_LAYOUT_STATIC_SCALES = {
-    **_STATIC_SCALES,
-    LogScale: tuple(getattr(LogScale, name) for name in _SCALE_METHODS),
-}
 _TRANSFORM_METHODS = ("transform", "transform_non_affine", "get_affine", "inverted", "get_points")
 _STATIC_TRANSFORMS = {
     cls: tuple(getattr(cls, name, None) for name in _TRANSFORM_METHODS)
@@ -238,13 +211,43 @@ _STATIC_TRANSFORMS = {
         transforms.TransformedPatchPath,
     )
 }
-_LAYOUT_STATIC_TRANSFORMS = {
-    **_STATIC_TRANSFORMS,
-    **{
-        cls: tuple(getattr(cls, name, None) for name in _TRANSFORM_METHODS)
-        for cls in (LogTransform, InvertedLogTransform)
-    },
-}
+
+
+def _callable_method_names(cls):
+    names = set()
+    for base in cls.__mro__:
+        if base is object:
+            continue
+        for name, attr in base.__dict__.items():
+            if name == "__call__" or not (name.startswith("__") and name.endswith("__")):
+                if callable(attr) or isinstance(attr, (classmethod, staticmethod)):
+                    names.add(name)
+    return tuple(sorted(names))
+
+
+def _snapshot_all_methods(classes):
+    return {
+        cls: tuple((name, getattr(cls, name)) for name in _callable_method_names(cls))
+        for cls in classes
+    }
+
+
+# Disposable layout paint only (`_layout_paint`, `layout_only=True`): keep PNG adoption's
+# stricter linear-scale contract untouched while avoiding redundant Agg rasterization on log plots.
+# Snapshot every callable MRO method (including helpers like `_non_decade_format` and
+# `_num_to_string`) so any instance or class patch falls back to the full Agg draw.
+_LAYOUT_LOG_TICK_SNAPSHOTS = _snapshot_all_methods(
+    (
+        ticker.LogLocator,
+        ticker.LogFormatter,
+        ticker.LogFormatterExponent,
+        ticker.LogFormatterMathtext,
+        ticker.LogFormatterSciNotation,
+    )
+)
+_LAYOUT_LOG_SCALE_SNAPSHOTS = _snapshot_all_methods((LogScale,))
+_LAYOUT_LOG_TRANSFORM_SNAPSHOTS = _snapshot_all_methods((LogTransform, InvertedLogTransform))
+_STANDARD_LOG_UFUNCS = (np.log, np.log2, np.log10)
 _STALE_CALLBACKS = (None, martist._stale_axes_callback, mfigure._stale_figure_callback)
 
 
@@ -257,9 +260,36 @@ def _standard_methods(value, known, names):
     )
 
 
-def _standard_tick_item(item, *, allowed=_STATIC_TICKS):
-    if _standard_methods(item, allowed, _TICK_METHODS):
+def _standard_all_methods(value, snapshots):
+    cls = type(value)
+    expected = snapshots.get(cls)
+    if expected is None:
+        return False
+    inst_vars = vars(value)
+    if any(callable(v) for v in inst_vars.values()):
+        return False
+    return all(
+        name not in inst_vars and getattr(cls, name, None) is method for name, method in expected
+    )
+
+
+def _standard_layout_log_transform(value):
+    if not _standard_all_methods(value, _LAYOUT_LOG_TRANSFORM_SNAPSHOTS):
+        return False
+    log_funcs = getattr(value, "_log_funcs", None)
+    if log_funcs is not None and (
+        type(log_funcs) is not dict
+        or not all(any(fn is std for std in _STANDARD_LOG_UFUNCS) for fn in log_funcs.values())
+    ):
+        return False
+    return True
+
+
+def _standard_tick_item(item, *, layout_only=False):
+    if _standard_methods(item, _STATIC_TICKS, _TICK_METHODS):
         return not (isinstance(item, ScalarFormatter) and item.get_useLocale())
+    if layout_only and _standard_all_methods(item, _LAYOUT_LOG_TICK_SNAPSHOTS):
+        return True
     # Matplotlib 3.10+ implements ax.set_xticks(ticks, labels) via
     # FuncFormatter(functools.partial(Axis._format_with_dict, dict)).
     # Admit only that exact unmodified static lookup; keep rejecting user callbacks.
@@ -401,11 +431,11 @@ def _fixed_title_preview(state, manifest):
     return proof
 
 
-def _static_transform(transform, *, allowed=_STATIC_TRANSFORMS):
-    return _static_transforms([transform], allowed=allowed)
+def _static_transform(transform, *, layout_only=False):
+    return _static_transforms([transform], layout_only=layout_only)
 
 
-def _static_transforms(roots, *, allowed=_STATIC_TRANSFORMS):
+def _static_transforms(roots, *, layout_only=False):
     pending, seen = list(roots), set()
     while pending:
         item = pending.pop()
@@ -421,7 +451,9 @@ def _static_transforms(roots, *, allowed=_STATIC_TRANSFORMS):
             ):
                 return False
             pending.append(child)
-        elif not _standard_methods(item, allowed, _TRANSFORM_METHODS):
+        elif not _standard_methods(item, _STATIC_TRANSFORMS, _TRANSFORM_METHODS) and not (
+            layout_only and _standard_layout_log_transform(item)
+        ):
             return False
         # Only standard transform children, never parent weakrefs/arbitrary graphs.
         pending.extend(v for v in vars(item).values() if isinstance(v, transforms.TransformNode))
@@ -469,7 +501,7 @@ def _matplotlib_source_file(function):
     return code is not None and os.path.abspath(code.co_filename).startswith(package + os.sep)
 
 
-def _edit_artist_profile(art, *, allowed_transforms=_STATIC_TRANSFORMS) -> bool:
+def _edit_artist_profile(art, *, layout_only=False) -> bool:
     """编辑档（来源驱动策略）：去掉「类型必须在白名单」，判据改为「类型来自 matplotlib 本体，
     实例与类（含被 monkeypatch 的）都没有覆写绘制方法」。其余安全条件由调用方统一保留。"""
     cls = type(art)
@@ -488,7 +520,7 @@ def _edit_artist_profile(art, *, allowed_transforms=_STATIC_TRANSFORMS) -> bool:
     # 白名单类型没有、而放开类型后才出现的用户代码入口（集合的偏移变换、标注的坐标回调、
     # 色阶映射的 norm / cmap）：与白名单档对 transform / formatter 的要求同一口径。
     offset = getattr(art, "get_offset_transform", None)
-    if offset is not None and not _static_transform(offset(), allowed=allowed_transforms):
+    if offset is not None and not _static_transform(offset(), layout_only=layout_only):
         raise ArtifactSourceUnavailable("unsupported_render_state")
     if isinstance(art, Annotation):
         pending = [art.xycoords, art.get_anncoords()]
@@ -497,7 +529,7 @@ def _edit_artist_profile(art, *, allowed_transforms=_STATIC_TRANSFORMS) -> bool:
             if isinstance(coord, tuple):
                 pending.extend(coord)
             elif isinstance(coord, transforms.Transform):
-                if not _static_transform(coord, allowed=allowed_transforms):
+                if not _static_transform(coord, layout_only=layout_only):
                     raise ArtifactSourceUnavailable("unsupported_render_state")
             elif not isinstance(coord, str):
                 raise ArtifactSourceUnavailable("unsupported_render_state")
@@ -535,8 +567,6 @@ def _require_artifact_figure(fig, artist_profile, *, layout_only=False):
     axes, children, parasites = ordered_axes(fig)
     if children or parasites:
         raise ArtifactSourceUnavailable("unsupported_render_state")
-    scales = _LAYOUT_STATIC_SCALES if layout_only else _STATIC_SCALES
-    ticks = _LAYOUT_STATIC_TICKS if layout_only else _STATIC_TICKS
     for ax in axes:
         if type(ax) is not Axes or ax.name != "rectilinear" or ax.get_axes_locator() is not None:
             raise ArtifactSourceUnavailable("unsupported_render_state")
@@ -546,7 +576,12 @@ def _require_artifact_figure(fig, artist_profile, *, layout_only=False):
             if type(axis) not in (XAxis, YAxis):
                 raise ArtifactSourceUnavailable("unsupported_render_state")
             converter = axis.get_converter() if hasattr(axis, "get_converter") else axis.converter
-            if converter is not None or not _standard_methods(axis._scale, scales, _SCALE_METHODS):
+            if converter is not None or (
+                not _standard_methods(axis._scale, _STATIC_SCALES, _SCALE_METHODS)
+                and not (
+                    layout_only and _standard_all_methods(axis._scale, _LAYOUT_LOG_SCALE_SNAPSHOTS)
+                )
+            ):
                 raise ArtifactSourceUnavailable("unsupported_render_state")
             for item in (
                 axis.get_major_formatter(),
@@ -554,7 +589,7 @@ def _require_artifact_figure(fig, artist_profile, *, layout_only=False):
                 axis.get_major_locator(),
                 axis.get_minor_locator(),
             ):
-                if not _standard_tick_item(item, allowed=ticks):
+                if not _standard_tick_item(item, layout_only=layout_only):
                     raise ArtifactSourceUnavailable("unsupported_render_state")
     # Only the preliminary layout paint may batch this walk. Axes, ticks and
     # labels share transform subgraphs. Hold ephemeral roots alive and inspect
@@ -567,9 +602,7 @@ def _require_artifact_figure(fig, artist_profile, *, layout_only=False):
             continue
         seen.add(id(art))
         if layout_only and artist_profile is _edit_artist_profile:
-            outside_profile |= _edit_artist_profile(
-                art, allowed_transforms=_LAYOUT_STATIC_TRANSFORMS
-            )
+            outside_profile |= _edit_artist_profile(art, layout_only=True)
         else:
             outside_profile |= artist_profile(art)
         if art.get_agg_filter() is not None or art.get_path_effects():
@@ -584,7 +617,7 @@ def _require_artifact_figure(fig, artist_profile, *, layout_only=False):
         if isinstance(art, Text) and (art.get_usetex() or art.get_fontproperties().get_file()):
             raise ArtifactSourceUnavailable("unsupported_render_state")
         pending.extend(art.get_children())
-    if layout_only and not _static_transforms(roots, allowed=_LAYOUT_STATIC_TRANSFORMS):
+    if layout_only and not _static_transforms(roots, layout_only=True):
         raise ArtifactSourceUnavailable("unsupported_render_state")
     if outside_profile:
         raise ArtifactSourceUnavailable("artist_profile")

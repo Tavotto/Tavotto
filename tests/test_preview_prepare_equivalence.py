@@ -221,10 +221,12 @@ from unittest.mock import patch
 sys.path.insert(0, sys.argv[1])
 os.environ['SOURCE_DATE_EPOCH'] = '1650000000'
 import worker
+import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_agg import FigureCanvasAgg, RendererAgg
 from matplotlib.figure import Figure
 from matplotlib.scale import LogScale
+from matplotlib.ticker import LogFormatterSciNotation
 
 plt.rcParams['svg.hashsalt'] = 'log-layout-equivalence'
 fs = worker.figsession
@@ -237,6 +239,7 @@ def run(kind, session_type):
     FigureCanvasAgg(fig)
     ax = fig.subplots()
     ax.plot([1, 10, 100], [1, 10, 100])
+    class_patch = None
     if kind == 'semi-log':
         ax.set_xscale('log')
     elif kind == 'log-log':
@@ -246,6 +249,10 @@ def run(kind, session_type):
         ax.scatter([1, 10, 100], [2, 20, 200])
         ax.set_xscale('log')
         ax.set_yscale('log')
+    elif kind == 'log-non-decade':
+        ax.set_xscale('log')
+        ax.set_xlim(1, 3)
+        ax.xaxis.set_minor_formatter(LogFormatterSciNotation(minor_thresholds=(np.inf, np.inf)))
     elif kind == 'func-scale':
         ax.set_xscale('function', functions=(lambda x: x, lambda x: x))
     elif kind == 'custom-log-scale':
@@ -255,6 +262,23 @@ def run(kind, session_type):
     elif kind == 'patched-log-formatter':
         ax.set_xscale('log')
         ax.xaxis.get_major_formatter()._num_to_string = lambda *a, **k: '0'
+    elif kind == 'patched-non-decade-instance':
+        ax.set_xscale('log')
+        ax.set_xlim(1, 3)
+        fmt = LogFormatterSciNotation(minor_thresholds=(np.inf, np.inf))
+        orig = fmt._non_decade_format
+        fmt._non_decade_format = lambda *a, **k: orig(*a, **k)
+        ax.xaxis.set_minor_formatter(fmt)
+    elif kind == 'patched-non-decade-class':
+        ax.set_xscale('log')
+        ax.set_xlim(1, 3)
+        ax.xaxis.set_minor_formatter(LogFormatterSciNotation(minor_thresholds=(np.inf, np.inf)))
+        orig = LogFormatterSciNotation._non_decade_format
+        class_patch = patch.object(
+            LogFormatterSciNotation,
+            '_non_decade_format',
+            lambda self, *a, **k: orig(self, *a, **k),
+        )
     ax.set_title('Log title')
     session.add_figure('f', fig, fs.figcapture.SOURCE_SAVEFIG)
     session.instrument_all()
@@ -273,20 +297,36 @@ def run(kind, session_type):
         if renderer is fig.canvas.get_renderer():
             paints.append(1)
         return draw(renderer, *args, **kw)
-    with patch.object(RendererAgg, 'draw_text', record):
-        res = session.do_render('f', [{'gid': 'axes_0.title', 'prop': 'fontsize', 'value': 14}], inline_svg=True)
-        preview = len(paints)
-        fig.canvas.draw()
-        assert len(paints) > preview, 'Agg drawing remained disabled after preview'
+    ctx = class_patch if class_patch is not None else patch.object(RendererAgg, 'draw_text', record)
+    if class_patch is not None:
+        with class_patch, patch.object(RendererAgg, 'draw_text', record):
+            res = session.do_render('f', [{'gid': 'axes_0.title', 'prop': 'fontsize', 'value': 14}], inline_svg=True)
+            preview = len(paints)
+            fig.canvas.draw()
+            assert len(paints) > preview, 'Agg drawing remained disabled after preview'
+    else:
+        with ctx:
+            res = session.do_render('f', [{'gid': 'axes_0.title', 'prop': 'fontsize', 'value': 14}], inline_svg=True)
+            preview = len(paints)
+            fig.canvas.draw()
+            assert len(paints) > preview, 'Agg drawing remained disabled after preview'
     assert res['svg'] and res['manifest'] and not res.get('warnings')
     return preview, (res['svg'], res['manifest'])
 
-for kind in ('semi-log', 'log-log', 'log-scatter', 'func-scale', 'custom-log-scale', 'patched-log-formatter'):
+admitted = ('semi-log', 'log-log', 'log-scatter', 'log-non-decade')
+refused = (
+    'func-scale',
+    'custom-log-scale',
+    'patched-log-formatter',
+    'patched-non-decade-instance',
+    'patched-non-decade-class',
+)
+for kind in (*admitted, *refused):
     count, expected = run(kind, live)
     observed, actual = run(kind, worker.SafeSession)
     assert count > 0, (kind, 'live surface')
     assert actual == expected, (kind, 'SVG or manifest changed')
-    assert (observed == 0) == (kind in ('semi-log', 'log-log', 'log-scatter')), (kind, observed)
+    assert (observed == 0) == (kind in admitted), (kind, observed)
 """
     engine = Path(__file__).resolve().parents[1] / "src" / "tavotto" / "engine"
     subprocess.run(
