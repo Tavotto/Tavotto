@@ -2321,8 +2321,8 @@
      "trend_facets"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:E1402",
     "header_rows": [
@@ -3383,8 +3383,8 @@
     ],
     "replicates": true
    },
-   "status": "wrong",
-   "cause": "wrong_layout",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:K35",
     "header_rows": [
@@ -5109,8 +5109,8 @@
      "field_map"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A3:ALO84",
     "header_rows": [
@@ -5252,8 +5252,8 @@
      "offset_lines"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_layout",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:R20003",
     "header_rows": [

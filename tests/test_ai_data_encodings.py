@@ -279,7 +279,8 @@ def test_the_common_module_did_not_change_so_its_hash_and_name_stay_put():
 #: 有日期的整点与无日期的完整日内轮次按原行序解读，脚本与父进程共用 clock_table。
 #: 宽问卷按完整的原始记录计算频数与百分比，不将选项文本外发。
 #: 编码名录只按明示的大类统计记录数，脚本从原始工作表重算。
-PINNED_RUNTIME_NAME = "tavotto_plot_ea96cfe2.py"
+#: 显式坐标的数值网格逐格展开成三列，工作簿和脚本共用相同的尺寸与内存检查。
+PINNED_RUNTIME_NAME = "tavotto_plot_27376b4d.py"
 
 
 # =========================================================================== 接口

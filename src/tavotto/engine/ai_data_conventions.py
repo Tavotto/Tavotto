@@ -345,6 +345,30 @@ def numbered_subjects(cols: Sequence[str]) -> bool:
     return len(names) >= 3 and all(_NUMBERED_SUBJECT.match(n) for n in names)
 
 
+def subject_panels(cols: Sequence[str]):
+    """每个指标一套时钟和同一批有编号的个体。每一套都要有相同顺序的全部个体，量名不能重复。"""
+    if len(cols) < 8:
+        return ()
+    starts = [i for i, c in enumerate(cols) if time_axis(c.rpartition(" · ")[2])]
+    if not 2 <= len(starts) <= 4 or starts[0] != 0:
+        return ()
+    groups = []
+    subjects = None
+    seen = set()
+    for i, stop in zip(starts, [*starts[1:], len(cols)]):
+        members = cols[i + 1 : stop]
+        found = same_leaf(members)
+        if not found or not numbered_subjects(members):
+            return ()
+        quantity, names = found
+        if not quantity or quantity in seen or (subjects is not None and names != subjects):
+            return ()
+        groups.append((i, quantity, tuple(members)))
+        subjects = names
+        seen.add(quantity)
+    return tuple(groups)
+
+
 def one_quantity_groups(cols: Sequence[str]) -> bool:
     """至少三列，两层表头的下层是同一个写了单位的量、上层各是一个名字（不是编号、不是编了号的个体）：每列是一组观测。"""
     found = same_leaf(cols)

@@ -41,6 +41,7 @@ from types import SimpleNamespace
 
 from . import (
     ai_data_candidates as candidates_mod,
+    ai_data_conventions as conventions,
     ai_data_levels as levels_mod,
     ai_data_progress as progress,
     xlsxread,
@@ -470,9 +471,15 @@ class DataSummary:
     clock_mode: str | None = None
     #: 摘要是分类汇总时，记下计算方法、来源列和原表尺寸。重读原表重算，不把回答文本塞进列名。
     frequency: tuple[str, ...] = ()
+    #: 原表的每个空间格点展开为 (x, y, value)，脚本按相同坐标与预算重读。
+    spatial_grid: bool = False
     source_shape: tuple[int, int] | None = None
     #: 可原样查看的编码表，保留从分类汇总切回原始数据的整表范围。
     source_region: str | None = None
+    #: 独立时钟的通道。每对都是原表里的横轴和原值列，归一化副本仍可手动点选。
+    trace_pairs: tuple[tuple[str, str], ...] = ()
+    #: 只在各套曲线的横轴上写 x1、x2…，各自后面的空表头是本套响应。元组顺序为横轴、响应列。
+    numbered_axes: tuple[tuple[str, ...], ...] = ()
     stat_rows: tuple[tuple[str, int], ...] = ()
     #: 读的是工作表里的哪一块（ADR 0247 P1，`"B5:F11"`）：整张表读不成、表里只有这一块是数据时才有；其余（常态）None，脚本逐字不变
     region: str | None = None
@@ -1436,6 +1443,105 @@ def xlsx_condition_header(table: list[list[str]], numbers: list[int]) -> tuple[i
     return recs[i][0], False
 
 
+def _numbered_axes(table, col0):
+    """一行只写 x1、x2…，每个 x 后面至少一个空表头。每段都是完整的数值对，分隔符不能代替横坐标。"""
+    if len(table) < 9 or not 4 <= len(table[0]) <= 28:
+        return ()
+    labels = [v.strip() for v in table[0]]
+    starts = [i for i, c in enumerate(labels) if c]
+    if not 2 <= len(starts) <= 4 or starts[0] != 0:
+        return ()
+    axes = []
+    for k, (i, end) in enumerate(zip(starts, [*starts[1:], len(labels)]), 1):
+        if labels[i].lower() != f"x{k}" or not 2 <= end - i <= 7:
+            return ()
+        xs = set()
+        for row in table[1:]:
+            if len(row) != len(labels):
+                return ()
+            part = row[i:end]
+            if part[0].strip() in ("", "--", "—") and not any(v.strip() for v in part[1:]):
+                continue
+            parsed = [parse_cell(v) for v in part]
+            if any(tag != "numeric" for tag, _ in parsed):
+                return ()
+            xs.add(parsed[0][1])
+        if len(xs) < 8:
+            return ()
+        # 用实际列序命名，没有物理量或单位就不猜。
+        axes.append((labels[i], *(f"col{col0 + j + 1}" for j in range(i + 1, end))))
+    return tuple(axes)
+
+
+def _timed_channels(table, numbers, col0):
+    """同一量的多套时间序列，三行表头依次写量名、单位和通道名。三列一套的第三列必须逐格等于本通道归一化的读数。"""
+    if len(table) < 11 or not 6 <= len(table[0]) <= 18 or len(table[0]) % 3:
+        return None
+    labels, units, channels = ([v.strip() for v in row] for row in table[:3])
+    if not len(labels) == len(units) == len(channels) or labels[0].casefold() not in (
+        "time",
+        "时间",
+        "时刻",
+    ):
+        return None
+    if not labels[1] or labels[0] == labels[1] or not all(map(_unit_cell, units[:2])):
+        return None
+    if not all(channels) or len(set(channels[::3])) != len(labels) // 3:
+        return None
+    names = []
+    for j in range(0, len(labels), 3):
+        if (
+            labels[j : j + 2] != labels[:2]
+            or units[j : j + 2] != units[:2]
+            or channels[j : j + 3] != [channels[j]] * 3
+            or not labels[j + 2]
+            or (
+                labels[j + 2] != labels[1]
+                and not re.fullmatch(r"normali[sz]ed\d*|归一化\d*", labels[j + 2], re.I)
+            )
+        ):
+            return None
+        # 仪器导出的波形时刻可能有舍入。同一时刻测到的点全部保留，绝不据此平均。
+        values = []
+        for row in table[3:]:
+            if len(row) != len(labels):
+                return None
+            cells = row[j : j + 3]
+            if not any(v.strip() for v in cells):
+                continue
+            parsed = [parse_cell(v) for v in cells]
+            if any(tag != "numeric" for tag, v in parsed):
+                return None
+            values.append(tuple(v for tag, v in parsed))
+        if (
+            len(values) < 8
+            or any(b[0] < a[0] for a, b in zip(values, values[1:]))
+            or values[0][0] == values[-1][0]
+        ):
+            return None
+        lo, hi = min(v[1] for v in values), max(v[1] for v in values)
+        if (
+            hi == lo
+            or not math.isfinite(hi - lo)
+            or any(
+                # 容许导出结果保留 5 位小数时的舍入和浮点末位误差。
+                not math.isclose(z, (v - lo) / (hi - lo), rel_tol=1e-12, abs_tol=0.5e-5)
+                for _, v, z in values
+            )
+        ):
+            return None
+        names.extend(f"{channels[j]} · {h}" for h in labels[j : j + 3])
+        if labels[j + 2] == labels[1]:
+            names[-1] += f" ({col_letter(col0 + j + 2)})"
+    if len(names) != len(set(names)):
+        return None
+    return (
+        (numbers[0], 3, tuple(names), ()),
+        unit_row_map(names, units),
+        tuple(zip(names[0::3], names[1::3])),
+    )
+
+
 def xlsx_name_unit_header(table: list[list[str]], numbers: list[int], col0: int = 0):
     """第一列依次写 `variable`（可无）、`name`、`unit` 的表头（ADR 0247 修订 2026-12-24）：`name` 那一行是列名、`unit` 那一行是单位。
     → `(第一行行号, 层数, 列名, 删掉的列下标, 单位格)`（前四项与 `xlsx_layers` 同一形状，读表仍走运行时的 `layered_table`）；认不准 = None。
@@ -2237,6 +2343,12 @@ def xlsx_layers(table, numbers, merges=(), *, start=None, col0=0):
             return (
                 None  # 重名来自铺开的组名（组名只有一层、下面直接是数据：每行一组的表），不在本期
             )
+        # 同一批个体的多个指标各有一列时间。把来源列号放在最前面，保留最后一层的时间单位；
+        # Time (s) (A) 中最后一个括号很容易被当成安培。两列即使逐格相等也分别保留。
+        if len(head) > 1 and (panels := conventions.subject_panels(out)):
+            for i, _quantity, _members in panels:
+                if seen[out[i]] > 1:
+                    out[i] = f"{col_letter(col0 + kept[i])}{LAYER_SEP}{out[i]}"
         uniq = _unique_names(out, kept, col0)
         if uniq is None:
             return None
@@ -3786,12 +3898,19 @@ def _register_column(header, rows):
     return candidates[0]
 
 
-def _wide_survey(book, info, keep_rows):
+def _wide_sheet(book, info, keep_rows):
     """只借整理宽表的读取额度。原表摘要、v1、指定读法和工作簿中其它页的列数上限都不变。"""
     # 借用已经检查过的同一个 ZIP，只让自己的读法看到更多列。格子数、解压预算等限制仍由 read 在补齐前核对。
     wide = copy(book)
     wide.max_columns = xlsxread.WIDE_COLUMNS
-    raw = wide.read(info.index, percent_cell=NumberCell)
+    try:
+        raw = wide.read(info.index, percent_cell=NumberCell)
+    except xlsxread.XlsxError as exc:
+        if exc.code != "data_too_wide":
+            raise
+        return _spatial_summary(wide, info, keep_rows)
+    if raw and any(xlsxread._GRID_X.fullmatch(r[2]) for r in raw[:4] if len(r) > 2):
+        return _spatial_summary(wide, info, keep_rows)
     if not raw or wide.merges:
         return None
     header = [h.strip() for h in raw[0]]
@@ -3799,6 +3918,26 @@ def _wide_survey(book, info, keep_rows):
     if not (spec := _survey_columns(header, rows)):
         return None
     return _frequency_summary(book, info, keep_rows, header, rows, spec)
+
+
+def _spatial_summary(book, info, keep_rows):
+    try:
+        header, rows = book.read_spatial(info.index, percent_cell=NumberCell)
+    except xlsxread.XlsxError as exc:
+        if exc.code == "data_too_wide":
+            return None
+        raise
+    s = _summarize(
+        [header, *rows],
+        path_name=book.name,
+        sha256=book.raw_sha256,
+        size=book.size,
+        sheet=info.name,
+        keep_rows=keep_rows,
+        parse=parse_cell,
+        fill_once=False,
+    )
+    return replace(s, kind="xlsx", spatial_grid=True)
 
 
 def _frequency_summary(book, info, keep_rows, header, rows, spec, source_region=None):
@@ -3852,9 +3991,9 @@ def _summarize_book(
             and region is None
             and isinstance(book, xlsxread.XlsxBook)
             and book.max_columns == MAX_COLUMNS
-            and (survey := _wide_survey(book, info, keep_rows)) is not None
+            and (wide := _wide_sheet(book, info, keep_rows)) is not None
         ):
-            return survey
+            return wide
         raise
     kind = getattr(book, "kind", "xlsx")
     numbers = getattr(book, "row_numbers", [])
@@ -3961,6 +4100,14 @@ def _summarize_book(
         # 表头形状有明确证据的两种（ADR 0247 修订 2026-12-24）：`name` / `unit` 标签行、实验条件行下面的列名行
         if not v2 or len(nums_all) != len(tbl):
             return None
+        if tbl and hrow in (None, nums_all[0]) and (traces := _timed_channels(tbl, nums_all, col0)):
+            args, units, pairs = traces
+            got = layered(tbl, nums_all, args, region)
+            return replace(got, col_units=units, units_row=True, trace_pairs=pairs)
+        if tbl and hrow in (None, nums_all[0]) and (axes := _numbered_axes(tbl, col0)):
+            names = tuple(c for block in axes for c in block)
+            got = layered(tbl, nums_all, (nums_all[0], 1, names, ()), region)
+            return replace(got, numbered_axes=axes)
         named = xlsx_name_unit_header(tbl, nums_all, col0)
         if named is not None and hrow in (None, named[0]):
             try:

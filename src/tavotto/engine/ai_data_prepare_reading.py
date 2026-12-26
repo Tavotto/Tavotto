@@ -68,7 +68,7 @@ def build(path: str, reading: object, module: str) -> ReadingScript:
     except adf.DataSourceError as exc:
         raise ReadingError(exc.code) from None
     # reading 只负责原样取表，不能让一项出图用的分类汇总冒充受访者逐行数据。
-    if s.frequency:
+    if s.frequency or s.spatial_grid:
         raise ReadingError("data_too_wide")
     # 单位行（`min | a.u.`）读表时切掉了：写回第二行，出图读这份 CSV 时按同一套规则认出来，单位不丢
     cells = [s.col_units.get(c, "") for c in s.columns]

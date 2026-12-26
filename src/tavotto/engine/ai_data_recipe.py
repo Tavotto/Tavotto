@@ -884,6 +884,17 @@ class FigureRecipe:
     signif_as: str | None = None
 
     @property
+    def channel_panels(self) -> bool:
+        """每个原始值列独占一格并使用自己的坐标。用于脚本布局及界面回填。"""
+        return bool(
+            self.family == "trend"
+            and self.stack_xs
+            and self.facet == STACK_CAT
+            and not self.group
+            and len(set(self.stack_labels)) == len(self.stack_xs)
+        )
+
+    @property
     def err_cols(self) -> tuple[str, ...]:
         """误差列名（单 y 一个、多 y 与 `y` 等长；没有 = 空）。"""
         return () if self.err is None else ((self.err,) if isinstance(self.err, str) else self.err)
@@ -1999,6 +2010,31 @@ def replicate_default(
     return (x, kept) if {c for c, _l in kept} == named else None
 
 
+def _subject_candidates(profile, entry, s, confirmed, picks):
+    """同一批个体多种量，按指标各取一份重复测量候选；连线和汇总都限定在该指标的横轴内。"""
+    if s.large or not s.rows or not s.header_layers or error_columns(s):
+        return None
+    candidates = []
+    for i, quantity, members in conventions.subject_panels(s.columns):
+        x = s.columns[i]
+        if (
+            not _sorted_column(s, x)
+            or len(set(_numbers(s, x))) != len(s.rows)
+            or any(s.per_column[c].numeric != len(s.rows) for c in members)
+        ):
+            return None
+        found = replicate_columns(replace(s, columns=[x, *members]))
+        if not found or found[0] != x:
+            return None
+        out = _replicate_candidates(profile, entry, found, confirmed, s, picks)
+        if not out or out.items[0].recipe.family != "trend":
+            return None
+        candidates.append(replace(out, items=(replace(out.items[0], quantity=quantity),)))
+    if not candidates:
+        return None
+    return replace(candidates[0], items=tuple(c.items[0] for c in candidates))
+
+
 def _replicate_candidates(
     profile: adf.FolderProfile, entry: adf.TableEntry, found, confirmed, values, picks: dict
 ) -> Candidates | None:
@@ -2222,13 +2258,28 @@ def _shared_tail(names) -> str:
     return tail if len(bare) >= adf.SHARED_NAME_MIN and not bare.isdigit() else ""
 
 
-def stack_x_name(xs) -> str:
+def _sheet_copies(cols, summary):
+    """去掉消歧后缀前核对原表列号，不能把不同单位 (N)、(V) 当作列号。"""
+    if summary is None or not summary.header_layers or len(set(cols)) < 2:
+        return None
+    names = conventions.unmarked(cols)
+    if len(set(names)) != 1 or names[0] in ("", STACK_VALUE, STACK_CAT):
+        return None
+    letters = adf._sheet_letters(summary)
+    return (
+        names[0] if all(c in letters and c == f"{names[0]} ({letters[c]})" for c in cols) else None
+    )
+
+
+def stack_x_name(xs, summary=None) -> str:
     """每两列是一组 x / y 转成长表后横轴列的名字：几个横轴列去掉重复序号后同名（`strain_1`、`strain_2` → `strain`）就用它，结尾的几个词相同
     （`WT · Time (s)`、`KO · Time (s)` → `Time (s)`）就用那几个词，否则 `x`。"""
     if (layered := conventions.common_leaf(xs)) is not None:
         return layered
     if (repeated := conventions.repeated_axis(xs)) is not None:
         return repeated
+    if name := _sheet_copies(xs, summary):
+        return name
     stems = set()
     for c in xs:
         m = _REP_SUFFIX.match(c)
@@ -2765,6 +2816,8 @@ def _one_unit_each(s: adf.DataSummary, pairs) -> bool:
 def xy_pairs(s: adf.DataSummary) -> tuple[tuple[str, str], ...] | None:
     """「每两列是一组 x / y」可选吗：带行数据的小表，列数是偶数（2–`MAX_XY_PAIRS` 对）、每一列都是纯数值列（不是编号样的列）、
     横轴那几列与纵轴那几列各自认得出的单位至多一种 → `((x1, y1), (x2, y2), …)`；否则 None。只看形状、不看列名，也不看单调——它只在用户点选后才用。"""
+    if s.trace_pairs and s.rows:
+        return s.trace_pairs
     cols = list(s.columns)
     found = conventions.named_segments(cols) if s.rows and s.large is None else None
     if found is not None and len(found) <= REPLICATE_MAX_COLUMNS:  # 几个条件各带一列横轴
@@ -2817,7 +2870,7 @@ def wide_options(s: adf.DataSummary) -> list[str]:
     ]
 
 
-def xy_pair_labels(xs, cols) -> tuple[str, ...]:
+def xy_pair_labels(xs, cols, summary=None) -> tuple[str, ...]:
     """每一对在图例里的名字：表头写明了各组的名字就用它（`PVDF`），否则用纵轴列名。"""
     if len(set(xs)) < len(xs):  # 几列共用一列横轴（`named_segments`）：条件名写在横轴列的上层
         names = [x for x in dict.fromkeys(xs)]
@@ -2825,7 +2878,136 @@ def xy_pair_labels(xs, cols) -> tuple[str, ...]:
         heads = dict(zip(names, found[1] if found else names))
         return tuple(heads[x] for x in xs)
     names = [c for pair in zip(xs, cols) for c in pair]
+    if _sheet_copies(xs, summary) and _sheet_copies(cols, summary):
+        letters = adf._sheet_letters(summary)
+        return tuple(f"{letters[x]}–{letters[y]}" for x, y in zip(xs, cols))
     return conventions.named_pairs(names) or _pair_heads(xs, cols) or tuple(cols)
+
+
+def _numbered_curve(v, x, ys):
+    """只连一整段有序记录。相邻同坐标的所有响应必须逐列相同，重合的点也全部保留。"""
+    if (x, *ys) not in v.s.numbered_axes:
+        return False
+    points = []
+    ended = False
+    for a, *row in zip(v.nums(x), *(v.nums(y) for y in ys)):
+        if a is None:
+            ended |= bool(points)
+            continue
+        if ended or None in row:
+            return False
+        points.append((a, row))
+    return len({a for a, _ in points}) >= 8 and all(
+        b > a or (a == b and left == right) for (a, left), (b, right) in zip(points, points[1:])
+    )
+
+
+def _numbered_candidates(profile, entry, values, confirmed):
+    v = _Values(values)
+    recipes = []
+    for x, *ys in values.numbered_axes:
+        line = _numbered_curve(v, x, ys)
+        if not line and len(ys) != 1:
+            return None
+        cells = (CellRule(x, "skip"),) if values.per_column[x].text_count else ()
+        recipes.append(
+            _recipe(
+                entry,
+                "line_points" if line else "scatter",
+                "trend" if line else "relationship",
+                [("points", "none", "main")] + ([("line", "none", "overlay")] if line else []),
+                ys,
+                x=x,
+                order="by_row" if line else "as_given",
+                cells=cells,
+            )
+        )
+    checked = enforce_order(profile, recipes, confirmed=confirmed, values=values)
+    if checked.dropped:
+        return None
+    first = checked.kept[0]
+    return Candidates(
+        entry.path,
+        entry.sheet,
+        tuple(Candidate(r.why, r, quantity=r.x) for r in checked.kept),
+        confirmed=confirmed,
+        roles={
+            "x": first.x,
+            "y": list(first.y),
+            "group": None,
+            "facet": None,
+            "options": {"x": list(values.columns), "y": list(values.columns), "group": []},
+        },
+    )
+
+
+def _fixed_pair_axes(s):
+    """同名 X/Y 表头反复出现，每一对有一个不同的固定坐标，坐标下有多次观测。缺 X 的观测不能借相邻行补值。"""
+    if not s.rows or not s.header_layers or s.large or not 4 <= len(s.columns) <= 2 * MAX_XY_PAIRS:
+        return ()
+    pairs = xy_pairs(s)
+    if not pairs or error_columns(s):
+        return ()
+    x, y = (_sheet_copies(cols, s) for cols in zip(*pairs))
+    if not x or not y or x == y:
+        return ()
+    found = set()
+    v = _Values(s)
+    for x, y in pairs:
+        loc = {a for a in v.nums(x) if a is not None}
+        if (
+            len(loc) != 1
+            or loc & found
+            or len({b for a, b in zip(v.nums(x), v.nums(y)) if a is not None and b is not None}) < 2
+        ):
+            return ()
+        found.update(loc)
+    return pairs
+
+
+def _channel_candidates(profile, entry, values, confirmed, pairs):
+    """每对使用自己的横轴。独立时钟的通道分格展示原值，固定坐标的各组只给原始点。"""
+    timed = bool(values.trace_pairs)
+    xs, cols = zip(*pairs)
+    if timed and len(cols) > MAX_FACETS:
+        return None
+    labels = xy_pair_labels(xs, cols, values)
+    value, channel = stack_names(cols)
+    x = stack_x_name(xs, values)
+    code = "trend_facets" if timed else "scatter"
+    rec = _recipe(
+        entry,
+        code,
+        "trend" if timed else "relationship",
+        [("points", "none", "main")],
+        [value],
+        x=x,
+        facet=channel if timed else None,
+        group=None if timed else channel,
+        stack=cols,
+        stack_xs=xs,
+        stack_labels=labels,
+    )
+    if validate_recipe(profile, rec, confirmed=confirmed, values=values):
+        return None
+    kept = enforce_order(profile, [rec], confirmed=confirmed, values=values).kept
+    if not kept:
+        return None
+    return Candidates(
+        entry.path,
+        entry.sheet,
+        tuple(Candidate(code, r) for r in kept),
+        confirmed=confirmed,
+        roles={
+            "x": None,
+            "y": list(cols),
+            "group": None,
+            "facet": None,
+            "wide": "xy_pairs",
+            "pairs": [list(p) for p in pairs],
+            "options": {"x": list(values.columns), "y": list(values.columns), "group": []},
+        },
+    )
 
 
 def _xy_pair_candidates(
@@ -2834,10 +3016,10 @@ def _xy_pair_candidates(
     """按「每两列是一组 x / y」画：先转成长表（横轴、值、哪一对），用**同一个** `default_candidates` 出趋势 / 散点备选（按对分组），再把「从哪几列转来」写回
     每个配方、对着原表重新校验。没有一个画得了 = None（调用方照原样画）。"""
     xs, cols = tuple(x for x, _y in pairs), tuple(y for _x, y in pairs)
-    labels = xy_pair_labels(xs, cols)
+    labels = xy_pair_labels(xs, cols, values)
     long_values = stack_view(values, cols, None, labels, xs)
     vname, cname = stack_names(cols)
-    xname = stack_x_name(xs)
+    xname = stack_x_name(xs, values)
     long_entry = replace(
         entry, summary=replace(long_values, rows=[], row_count=len(long_values.rows))
     )
@@ -2899,7 +3081,7 @@ def stack_view(
     cats = list(dict.fromkeys(labels or cols))
     split = not labels or len(cats) > 1
     if xs:  # 每两列是一组 x / y：横轴列是合成的（几个横轴列的数值合在一起）
-        x = stack_x_name(xs)
+        x = stack_x_name(xs, s)
         xcol = replace(
             s.per_column[xs[0]], name=x, numeric=sum(s.per_column[c].numeric for c in xs)
         )
@@ -2960,6 +3142,7 @@ def stack_view(
         rows=rows,
         per_column=per,
         layout="long",
+        trace_pairs=(),
         groups={
             **({x: n_names} if row_groups else {}),
             **(
@@ -3002,9 +3185,9 @@ def _stack_problems(recipe: FigureRecipe, s: adf.DataSummary) -> list[Problem]:
         if (
             recipe.stack_x is not None
             or len(recipe.stack_xs) != len(recipe.stack)
-            or recipe.stack_labels != xy_pair_labels(recipe.stack_xs, recipe.stack)
+            or recipe.stack_labels != xy_pair_labels(recipe.stack_xs, recipe.stack, s)
             or recipe.family not in ("trend", "relationship")
-            or recipe.x != stack_x_name(recipe.stack_xs)
+            or recipe.x != stack_x_name(recipe.stack_xs, s)
             or set(recipe.stack_xs) & set(recipe.stack)
         ):
             P.append(Problem("roles_invalid", "stack_xs"))
@@ -3504,9 +3687,15 @@ def _value_problems(
         xs = v.nums(r.x)
         gk = v.keys([r.group, r.facet])
         n: dict[tuple, int] = {}
+        first = {}
+        varied = set()
         for k, xv, yv in zip(gk, xs, v.nums(y0)):
             if xv is not None and yv is not None:
                 n[k] = n.get(k, 0) + 1
+                if first.setdefault(k, xv) != xv:
+                    varied.add(k)
+        if len(n) > 1 and len(varied) != len(n):
+            P.append(Problem("x_single_valued", "x", r.x))
         if n and min(n.values()) < MIN_N_FIT:
             P.append(Problem("fit_line_n_small", "layers", f"min_n={min(n.values())}"))
     # 关系图的横轴「至少 2 个不同取值」按**真画出来的点**再判一次：整列有好几个取值、但别的取值对应的纵轴全缺失时，
@@ -3567,6 +3756,7 @@ def _value_problems(
         and r.err is None
         and (
             conventions.nyquist(r.x, r.y)
+            or (r.group is r.facet is None and _numbered_curve(v, r.x, r.y))
             or sweep_x(v.keys([r.group, r.facet]), v.nums(r.x))
             or all(logged_x(v.keys([r.group, r.facet]), v.nums(r.x), v.nums(y)) for y in r.y)
         )
@@ -7993,6 +8183,27 @@ def _default_candidates_core(
     wide = picks.get("wide") if picks.get("wide") in WIDE_ANSWERS else None
     if wide is not None and (cells or values is None or getattr(entry, "merge", None) is not None):
         wide = None
+    if (
+        values is not None
+        and (values.trace_pairs or values.numbered_axes or values.header_layers)
+        and not cells
+        and not getattr(entry, "merge", None)
+        and wide in (None, "xy_pairs")
+        and not _hint_picks(values, hint, {})
+        and not adf._mentioned(hint or "", values.columns)
+        and all(
+            picks.get(k) in (None, "unsure") for k in ("x", "y", "group", "facet", "unit", "color")
+        )
+    ):
+        if wide is None and confirmed.design is None and picks.get("replicates") != "off":
+            if subjects := _subject_candidates(profile, entry, values, confirmed, picks):
+                return subjects
+        if values.numbered_axes and wide is None:
+            if numbered := _numbered_candidates(profile, entry, values, confirmed):
+                return numbered
+        if own_pairs := values.trace_pairs or _fixed_pair_axes(values):
+            if channels := _channel_candidates(profile, entry, values, confirmed, own_pairs):
+                return channels
     if wide == "xy_pairs":
         pairs = xy_pairs(values)
         as_pairs = pairs and _xy_pair_candidates(profile, entry, pairs, confirmed, values, picks)

@@ -818,6 +818,15 @@ def candidate_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) ->
         if recipe.stack_err and out is not None:  # 类别 × 系列：每行一个类别，按原表的行报
             n = len(values.rows)
             return {**out, "rows": n, "drawn": n, "groups": None, "n_min": None, "n_max": None}
+        if recipe.stack_xs and out is not None:
+            # 长表已经保留「有 X 无 Y」的断点，还要计入「有 Y 无 X」的测量；两格全空的只是补齐到同一列长。
+            idx = {c: i for i, c in enumerate(values.columns)}
+            pairs = [(idx[x], idx[y]) for x, y in zip(recipe.stack_xs, recipe.stack)]
+            out["rows"] += sum(
+                adf.parse_cell(row[j])[0] == "numeric" and adf.parse_cell(row[i])[0] != "numeric"
+                for i, j in pairs
+                for row in values.rows
+            )
         by = recipe.stack_x if recipe.stack_factors else None
         if by is not None and out is not None:  # 没写组别的行不进长表：它的测量值算进总数，不算画了
             at = values.columns.index(by)
@@ -1955,6 +1964,8 @@ def _read_merged(
 
 def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
     r = item.recipe
+    # 逐通道分格时，group 是转长表的内部列，界面只显示原始测量列及对应的格号。
+    panels = list(range(len(r.stack))) if r.channel_panels else list(r.panels)
     by = r.stack_x if r.stack_factors else None  # 两个条件 × 表里的分组列：那一列是组别，不是横轴
     return {
         "id": item.id,
@@ -1968,13 +1979,17 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
             "x": None if by else r.stack_x if r.stack else r.x,
             "y": list(r.stack or r.y),
             "group": by if r.stack else r.group,
-            "facet": r.facet,
+            "facet": None if r.channel_panels else r.facet,
             "unit": r.unit,
             "layers": [layer.to_dict() for layer in r.layers],
             # 平面分布图：用颜色表示的数值列（`x` / `y[0]` 是两个坐标）；别的备选没有这一项
             **({"color": r.color} if r.color is not None else {}),
             **({"stack": list(r.stack)} if r.stack and not r.stack_labels else {}),
-            **({"replicates": True} if r.stack_labels and not r.stack_err and not by else {}),
+            **(
+                {"replicates": True}
+                if r.stack_labels and not r.stack_err and not by and not r.channel_panels
+                else {}
+            ),
             # 坐标刻度：线性是缺省，不写（别的响应逐字不变）
             **({"scale": r.scale} if r.scale != "linear" else {}),
             # 横过来画（名字在左、数值在横轴）：界面把数值列那一行写成「数值」
@@ -1982,7 +1997,7 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
             # 只画分组列的几个水平（列名在响应的 `group_levels.column`）：这张图画的水平，按缺省顺序；没用到子集的备选没有这一项
             **({"group_keep": list(r.keep_levels)} if r.keep_levels else {}),
             # 上下分格：与 `y` 等长，每列画在第几格（0 起、自上而下）；不分格的备选没有这一项
-            **({"panels": list(r.panels)} if r.panels else {}),
+            **({"panels": panels} if panels else {}),
             # 占比图（ADR 0178 修订 2026-12-15）：「整体」列 / 一根 100% 的柱；别的备选没有这两项
             **({"whole": r.whole} if r.whole is not None else {}),
             **({"one_whole": True} if r.one_whole else {}),

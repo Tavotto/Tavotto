@@ -155,6 +155,12 @@ def read_xlsx(path, sheet, header_row=None, units_row=False, layers=None, region
     return grid_table(numbers, cells, header_row, units_row, layers, region)
 
 
+def read_spatial_xlsx(path, sheet):
+    """与预览相同的坐标解析、格子数和内存约束。"""
+    with XlsxBook(path) as book:  # noqa: F821 - 同源内嵌
+        return book.read_spatial(sheet, percent_cell=NumberCell)
+
+
 def grid_table(numbers, cells, header_row, units_row, layers, region, delimiter=None):
     """格子（工作表读出来的，或 `text_grid` 切开的文本）→ `(表头, 数据行)`：先裁 `region`，再从 `header_row` 起找表头（各参数见 `read_xlsx`）。
     `delimiter` 给了 = 文本表：百分号 / 小数逗号按整列写法认。"""
@@ -2279,6 +2285,7 @@ RUNTIME_FUNCTIONS = (
     read_delimited,
     grid_table,
     read_xlsx,
+    read_spatial_xlsx,
     read_grid,
     apply_cells,
     apply_numcat,
@@ -3493,6 +3500,7 @@ def _trend_layer_lines(
     with_line: bool = False,
     with_points: bool = False,
     own_rows: bool = False,
+    channels: bool = False,
 ) -> list[str]:
     m, s = layer.mark, layer.summary
     mid, thick = lw[min(1, len(lw) - 1)], lw[-1]
@@ -3501,10 +3509,11 @@ def _trend_layer_lines(
     if m in ("points",):
         # 同图还有折线时，点密到圆点相互叠住就不画圆点（散点仍在图上、只是不可见——数据核对读的是它的 offsets；ADR 0178 修订 2026-12-04）
         vis = ", visible=dots_apart(xs, ax)" if with_line else ""
+        size = "max(0.4, min(9, 900 / len(ys)))" if channels else "9"
         return [
             "xs, ys = finite_pairs(*pool)",
             "if ys:",
-            f"    ax.scatter(xs, ys, s=9, color=color, linewidths=0{vis}, label={lab})",
+            f"    ax.scatter(xs, ys, s={size}, color=color, linewidths=0{vis}, label={lab})",
         ]
     if m in ("line", "step"):
         draw = "ax.plot" if m == "line" else "ax.step"
@@ -3810,7 +3819,22 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         "    groups, panels = d['groups'], d['panels']",
     ]
     L += _rc_lines(style, True)
-    if (
+    channels = recipe.channel_panels
+    if channels:
+        width = style["width_single_mm"] / _MM
+        height = (
+            width * style["ratio_single"] * (1 + PANEL_EXTRA_HEIGHT * (len(recipe.stack_xs) - 1))
+        )
+        L += [
+            f"    fig, axes = plt.subplots(len(panels), 1, sharex=True, sharey=True, figsize=({width!r}, {height!r}), squeeze=False)",
+            "    pools = []",
+            "    for pi, p in enumerate(panels):",
+            "        ax = axes[pi][0]",
+            "        for gi, g in enumerate(groups):",
+            "            for yi, y in enumerate(YS):",
+            "                color = PALETTE[pi % len(PALETTE)]",
+        ]
+    elif (
         recipe.panels
     ):  # 上下分格：每个纵轴列画在自己那一格，几格共用横轴、各有纵轴（`FigureRecipe.panels`）
         ws = style["width_single_mm"] / _MM
@@ -3866,6 +3890,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
             with_line and not draw,
             with_points,
             recipe.convention == "survival",
+            channels=channels,
         ):
             if recipe.unit and layer.summary != "none":  # 汇总按个体等权
                 line = re.sub(r"\bpool\b", "means", line)
@@ -3930,13 +3955,22 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
             "",
         ]
         return "\n".join(L[:main_at] + _via_runtime(L[main_at:]))
-    L += [
-        "        ax.set_xlabel(XLABEL)",
-        "        if FACET:",
-        "            ax.set_title(p)",
-        "        if pi == 0:",
-        "            ax.set_ylabel(YLABEL)",
-    ]
+    if channels:
+        L += [
+            "        ax.set_title(p)",
+            "        if pi == len(panels) - 1:",
+            "            ax.set_xlabel(XLABEL)",
+            "        if pi == len(panels)//2:",
+            "            ax.set_ylabel(YLABEL)",
+        ]
+    else:
+        L += [
+            "        ax.set_xlabel(XLABEL)",
+            "        if FACET:",
+            "            ax.set_title(p)",
+            "        if pi == 0:",
+            "            ax.set_ylabel(YLABEL)",
+        ]
     if x_is_date:
         L += _date_ticks(entry.summary)
     if recipe.scale in ("log_y", "log_xy"):
@@ -4497,7 +4531,7 @@ def _value_label(recipe, summary) -> str:
         unit = adf.shared_row_unit(recipe.stack, summary) if unit else None
         return f"{layered} ({unit})" if unit else adf.axis_label(layered, None)
     if recipe.stack_xs:
-        stem = recipe_mod.stack_x_name(recipe.stack)
+        stem = recipe_mod.stack_x_name(recipe.stack, summary)
         if stem == "x":
             return _shared_label(recipe.stack, summary)
         unit = adf.shared_row_unit(recipe.stack, summary) if adf.unit_key(stem) is None else None
@@ -4550,6 +4584,8 @@ def _xlsx_reader_expr(entry, data: str, sheet: str, prefix: str = "") -> str:
 
 def _xlsx_table_expr(entry, data: str, sheet: str) -> str:
     """摘要记了「跳过标题行、表头在第几行」才多写这一项，其余（常态）与此前逐字相同。"""
+    if entry.summary.spatial_grid:
+        return f"read_spatial_xlsx({data}, {sheet})"
     row = entry.summary.header_row
     region = entry.summary.region
     if (
