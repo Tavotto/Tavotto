@@ -6470,6 +6470,91 @@ UNORDERED_MIN_N = 8
 UNORDERED_MIN_TURNS = 0.4
 
 
+# 两列观测的量名。别名归到同一个量，不能只凭这张表判定横纵轴。
+_MEASURE_NAMES = {
+    word: names[0]
+    for names in (
+        ("length", "长度"),
+        ("height", "ht", "高度", "身高"),
+        ("width", "宽度"),
+        ("diameter", "直径"),
+        ("distance", "dist", "距离"),
+        ("area", "面积"),
+        ("volume", "体积"),
+        ("weight", "wt", "mass", "体重", "质量", "重量"),
+        ("density", "密度"),
+        ("speed", "velocity", "速度", "速率"),
+        ("acceleration", "accel", "加速度"),
+        ("pressure", "压力", "压强"),
+        ("power", "horsepower", "hp", "功率", "马力"),
+        ("permeability", "perm", "渗透率"),
+        ("mpg", "油耗"),
+        ("bmi", "体质指数"),
+    )
+    for word in names
+}
+
+
+def _measured_pair(s: adf.DataSummary) -> bool:
+    """原始记录按某一测量值排过序，或另一列因取整而多次出现同一个读数。
+    只有两个量名、完整的记录和非等距的重复读数或乱序观测共同支持时才优先画原始点。
+    """
+    if (
+        not _has_rows(s)
+        or len(s.columns) != 2
+        or s.sections
+        or s.id_like
+        or s.row_index
+        or s.groups
+        or s.layout == "matrix"
+    ):
+        return False
+    x, y = s.columns
+    if x in s.design or s.design.get(y) not in (None, "levels"):
+        return False
+    names = []
+    for c in (x, y):
+        if s.per_column[c].kind != "numeric":
+            return False
+        label = c.strip()
+        if suffix := adf.unit_suffix(label):
+            label = suffix["name"]
+        elif _unit_of(c, s):
+            label = adf._drop_unit_suffix(label).strip()
+        # 小写 wt 也可指体重。保留 WT/KO 等对照名的解释。
+        if label.casefold() == "wt" and label != "wt":
+            return False
+        names.append(_MEASURE_NAMES.get(label.casefold()))
+    if not all(names) or names[0] == names[1] or same_quantity(s, x, y):
+        return False
+    v = _Values(s)
+    xs, ys = v.nums(x), v.nums(y)
+    if any(a is None or not math.isfinite(a) for seq in (xs, ys) for a in seq):
+        return False
+    counts = Counter(xs)
+    if min(len(counts), len(set(ys))) < UNORDERED_MIN_N:
+        return False
+    if adf.grid_values(sorted(counts)) or sweep_x([None] * len(xs), xs):
+        return False
+    if y in s.design or conventions.compared_pair(s.columns):
+        # 有多个不同的非等距读数，一列有重复也不代表它就是设计水平。
+        if y in s.design and adf.grid_values(sorted(set(ys))):
+            return False
+        if _unordered_scatter(s, _Roles(ys=(y,), cats=(), x_ord=x, x_numeric=True)):
+            return True
+        if y in s.design:
+            return False
+    if len(counts) >= 0.8 * len(xs) or len(set(counts.values())) == 1:
+        return False
+    # 至少两个横轴位置有不同的纵轴读数。重复粘贴相同的一行不算。
+    varying = set()
+    first = {}
+    for a, b in zip(xs, ys):
+        if first.setdefault(a, b) != b:
+            varying.add(a)
+    return len(varying) >= 2
+
+
 def _unordered_scatter(values: adf.DataSummary | None, roles: _Roles) -> str | None:
     """G-018：两种测量值没有插值依据。按组看有效的数值对，不能把组与组之间的跳变当作掉头。
     原来几乎没有重复的单组保留拟合优先。分组或取整使横轴重复时只优先展示原始点。
@@ -8248,6 +8333,26 @@ def default_candidates(
             cells=rules,
         )
 
+    if (
+        unasked
+        and values
+        and not (hint or "").strip()
+        and confirmed.design is None
+        and confirmed.unit_col is None
+        and all(v in (None, "unsure") for v in original_picks.values())
+        and _measured_pair(values)
+    ):
+        x, y = values.columns
+        pair = core({"x": x, "y": y, "x_measure": x})
+        if (
+            isinstance(pair, Candidates)
+            and any(i.code == "scatter" for i in pair.items)
+            and all(i.recipe.x == x and i.recipe.y == (y,) for i in pair.items)
+        ):
+            # 仍走普通关系图的资格及覆盖校验。先看原始点，拟合只作备选。
+            items = tuple(sorted(pair.items, key=lambda i: i.code != "scatter"))
+            roles = {k: v for k, v in (pair.roles or {}).items() if k != "x_basis"}
+            return _with_identified_axes(replace(pair, items=items, roles=roles))
     if (
         unasked
         and values
