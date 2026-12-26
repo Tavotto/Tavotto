@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_left, bisect_right, insort
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 
 Point = tuple[float, float]
 Box = tuple[float, float, float, float]
@@ -73,6 +73,27 @@ class Layers:
             self.tree[self.count + i] = self.extent(o)
         for i in range(self.count - 1, 0, -1):
             self.tree[i] = _union(self.tree[2 * i], self.tree[2 * i + 1])
+
+    def front_to_back(self, window: Box) -> Iterator:
+        """审图按绘制顺序从上往下找。触边也要查，不采用接箭头时允许的擦边量。"""
+        if not self.tree:
+            self._prepare()
+        todo = [1]
+        while todo:
+            i = todo.pop()
+            b = self.tree[i]
+            if (
+                b is None
+                or b[0] > window[2]
+                or b[2] < window[0]
+                or b[1] > window[3]
+                or b[3] < window[1]
+            ):
+                continue
+            if i >= self.count:
+                yield self.objects[i - self.count]
+            else:
+                todo.extend((2 * i, 2 * i + 1))
 
     def changed(self, index: int) -> None:
         if not self.tree:

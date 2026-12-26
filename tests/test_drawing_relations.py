@@ -72,6 +72,11 @@ def inspect(text):
         ("→", arrow(both=True), "terminal"),
         ("↔", TWO, None),
         ("⇌", TWO, None),
+        ("→", TWO, "terminal"),
+        ("→", arrow(97, 23, 28) + arrow(y=32), "terminal"),
+        ("→", arrow(y=28) + arrow(y=32), None),
+        ("→", arrow() + arrow(57, 42, 24), None),
+        ("→", arrow() + arrow(97, 54, 24), None),
         ("↔", arrow(both=True), None),
         ("⇌", arrow(), "terminal"),
         ("↔", arrow(97, 23), "terminal"),
@@ -365,7 +370,13 @@ def test_reference_qualifications_are_present_in_both_passes():
 
 @pytest.mark.parametrize(
     ("token", "body", "issue"),
-    [("⊣", STOP, None), ("—", PLAIN, None), ("↔", TWO, None), ("—", arrow(), "terminal")],
+    [
+        ("⊣", STOP, None),
+        ("—", PLAIN, None),
+        ("↔", TWO, None),
+        ("→", TWO, "terminal"),
+        ("—", arrow(), "terminal"),
+    ],
 )
 def test_edit_drawing_uses_the_same_relations_as_first_draw(token, body, issue):
     # 实际原生稿的箭头头是 data-head-end，不是合并前的三角形。
@@ -381,7 +392,7 @@ def test_edit_drawing_uses_the_same_relations_as_first_draw(token, body, issue):
     draft = svgrevise.write(objects, PAGE, None, tag)
     listed = [f"1 | Reduced {token} Oxidized | {LABEL}"]
     (row,) = svgrevise.shown_links(draft, listed, PAGE)
-    assert (row["symbol"], row["issue"]) == (token, issue)
+    assert (row.get("symbol", "→"), row["issue"]) == (token, issue)
     assert row["boxes"]
 
 
@@ -530,3 +541,46 @@ def test_siblings_outside_the_review_do_not_land_and_nested_shapes_are_not_repea
     a, b = svgdraw.shown_links(text, PAGE)
     assert not a["issue"] and not b["issue"]
     assert counts == [4]  # 两个端点、一个箭杆和一个头。不计 200 条刻度。
+
+
+def test_a_second_return_path_on_a_one_way_step_needs_review_even_if_the_caption_stays():
+    initial, _ = inspect(sample("→", arrow()))
+    changed, shown = inspect(sample("→", TWO))
+    assert shown["issue"] == "terminal" and "相反" in changed["problem"]
+    assert drawlinks.worse([initial], [changed])
+    assert drawlinks.worse([initial], [changed], frozenset({1}))
+    fixed, _ = inspect(sample("⇌", TWO))
+    assert not drawlinks.worse([changed], [fixed])
+
+
+@pytest.mark.parametrize("token", ["→", "⇌", "↔"])
+def test_complete_opposing_paths_may_share_the_label_but_not_a_one_way_claim(token):
+    # 上下两支箭头各有自己的 data-link，第二支放在带变换的组里。
+    text = svg(
+        mark(arrow(y=28)),
+        "<g transform='translate(120 0) scale(-1 1)'>" + mark(arrow(y=32)) + "</g>",
+        desc=f"1 | Reduced {token} Oxidized | {LABEL}",
+    )
+    _, shown = inspect(text)
+    assert len(shown["boxes"]) == 2
+    assert shown["issue"] == ("terminal" if token == "→" else None)
+
+
+@pytest.mark.parametrize(
+    "nodes,desc,extra",
+    [
+        (NODES, "Reduced → Reduced", ""),
+        (NODES, "Reduced → -", ""),
+        (NODES, "- → Oxidized", ""),
+        (NODES, "Reduced → Oxidized", "<circle cx='60' cy='30' r='1.5'/>"),
+        (
+            "<g id='Reduced'><rect x='0' y='10' width='120' height='40'/></g>"
+            "<g id='Oxidized'><circle cx='105' cy='30' r='6'/></g>",
+            "Reduced → Oxidized",
+            "",
+        ),
+    ],
+)
+def test_a_loop_unknown_tip_or_missing_second_landmark_does_not_prove_a_return(nodes, desc, extra):
+    _, shown = inspect(svg(mark(TWO + extra), nodes=nodes, desc="1 | " + desc + " | note"))
+    assert shown["issue"] is None

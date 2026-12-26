@@ -171,11 +171,13 @@ def test_actual_review_checks_colours_on_the_painted_preview(monkeypatch):
     expected = [list(swatches(o)) for o in plan()["objects"]]
     seen = []
 
-    def inspect(objects, _page):
-        seen.append([list(swatches(o)) for o in objects])
-        return []
+    assess = svgdraw.assess
 
-    monkeypatch.setattr(svgdraw, "findings", inspect)
+    def inspect(objects, page, **kwargs):
+        seen.append([list(swatches(o)) for o in objects])
+        return assess(objects, page, **kwargs)
+
+    monkeypatch.setattr(svgdraw, "assess", inspect)
     monkeypatch.setattr(drawhost, "licensed", lambda: True)
     monkeypatch.setattr(cp, "_structured", lambda *a, **kw: {"edits": []})
     first = {"ops": [{"op": "draw_svg", "svg": SAMPLE}], "drawing": {"svg": SAMPLE}}

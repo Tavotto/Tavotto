@@ -4482,7 +4482,7 @@ def look_again(
     op = first["ops"][0]
     done = _revised(canvas, first["ops"])
     now, listed = done["objects"], first["revision"]["links"]
-    found = svgdraw.findings(now, page)
+    report = svgdraw.assess(now, page)
     only = set(op["ids"]) if op.get("ids") else None
     old = {o["id"] for o in canvas["objects"]}
     free = {o["id"] for o in now if o["id"] not in old or o["id"] in only} if only else None
@@ -4493,7 +4493,7 @@ def look_again(
         picked=bool(only),
         look=True,
         with_image=bool(images),
-        found=found + drawstyle.changed_feedback(canvas["objects"], now),
+        found=report.notes + drawstyle.changed_feedback(canvas["objects"], now),
         listed=listed,
     )
     got = _ask_edits(svgrevise.system(page), user, selection, images, images_sent)
@@ -4503,7 +4503,7 @@ def look_again(
     if not out["ops"]:
         return first
     revised = _revised(canvas, out["ops"])
-    if len(svgdraw.findings(revised["objects"], page)) > len(found):
+    if svgdraw.assess(revised["objects"], page).worse(report):
         return first
     links = got["links"] or listed
     if listed:
@@ -4551,8 +4551,9 @@ def revise_drawing(
     `first` 是第一版回包；没有要改的、改坏了、或量得出的毛病反而更多，原样还回 `first`。失败抛 `PlanFailure`（调用方用第一版）。"""
     page = canvas.get("page")
     objects = svgdraw.drawn_objects(drawing["svg"], page)
-    geometry = svgdraw.findings(objects, page)
-    before = geometry + drawstyle.feedback(objects)
+    behind = canvas.get("objects")
+    geometry = svgdraw.assess(objects, page, behind=behind)
+    before = geometry.notes + drawstyle.feedback(objects)
     listed = svgdraw.links(drawing["svg"], page)
     svg, approved = _edited_svg(
         drawing["svg"], instruction, canvas, before, selection, images, images_sent, review=listed
@@ -4565,8 +4566,8 @@ def revise_drawing(
     new = _validate_vector_ops({"ops": ops}, canvas, instruction, None, locale)
     if len(new["ops"]) < len(ops):
         return first
-    after = svgdraw.findings(svgdraw.drawn_objects(svg, page), page)
-    if len(after) > len(geometry) or _links_worse(listed, svg, page, approved):
+    after = svgdraw.assess(svgdraw.drawn_objects(svg, page), page, behind=behind)
+    if after.worse(geometry) or _links_worse(listed, svg, page, approved):
         return first
     # 首次审图修正后仍需保留每个部件的最低可见实例数，供后续复核使用。
     return {**new, "unhandled": first["unhandled"], "drawing": {**drawing, "svg": svg}}

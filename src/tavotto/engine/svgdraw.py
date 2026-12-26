@@ -506,7 +506,7 @@ def drawn_objects(svg: object, page: dict | None) -> list[dict]:
     """预览、审图和应用都看同一套颜色。续改中还原单个对象仍用保真的 `to_objects`。"""
     from . import drawtone
 
-    return [drawtone.ink(o) for o in to_objects(svg, page)]
+    return [drawtone.ink(drawclean.fresh_stroke(o)) for o in to_objects(svg, page)]
 
 
 def links(svg: object, page: dict | None) -> list[dict]:
@@ -559,12 +559,22 @@ def _crowded(objects: list[dict]):
             break
 
 
-def findings(objs: list[dict], page: dict | None, most: int = 12) -> list[str]:
+def assess(
+    objs: list[dict], page: dict | None, most: int = 12, *, behind: list[dict] | None = None
+) -> drawink.Report:
     """审图建议，不改图。文字、线条、遮挡和严重的同色问题优先，再指出仍然过密的路径。"""
-    out = drawink.review(objs, _page(page), most, _plain)
+    report = drawink.review(objs, _page(page), most, _plain, behind=behind)
+    out = report.notes
     if len(out) < most:
         for warning in _crowded(objs):
             out.append(warning)
             if len(out) >= most:
                 break
-    return out
+    return report
+
+
+def findings(
+    objs: list[dict], page: dict | None, most: int = 12, *, behind: list[dict] | None = None
+) -> list[str]:
+    """给调用方的可读文案。需要核对改动前后的问题归属时用 assess。"""
+    return assess(objs, page, most, behind=behind).notes
