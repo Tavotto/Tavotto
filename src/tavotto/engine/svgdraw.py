@@ -13,7 +13,7 @@ import re
 
 from .. import richtext
 from ..rendercore import svgimport
-from . import agentobjects, drawclean, drawlinks, mechcheck, scenecurves, vectorgeom
+from . import agentobjects, drawclean, drawdetail, drawlinks, mechcheck, scenecurves, vectorgeom
 
 PT = svgimport.MM_PER_PT
 #: 组最多几层、一条虚线最多几段（与 `profiles/agent_objects.json` 的预算同一个数，超出的收拢，不为它退回整张图）
@@ -67,12 +67,24 @@ def _page(page: dict | None) -> tuple[float, float]:
     return (float(w), float(h)) if ok else (180.0, 120.0)
 
 
+_COMPLEX = """## 信息多时怎样画
+- 先沿原文理出主过程、并行分支、回路、对照和证据强弱。复杂题直接交付一张完整的科研插图。不要把各阶段缩成排成一行的方框，也别用成百个相同小点冒充结构。
+- 让读者能从总览追到真正起作用的界面。需要多个尺度时，以共享形态或取样线连接实物、剖面、局部放大。放大处保持接触侧、朝向、空隙和相邻物。并列状态共享视角。空间与对应关系优先于装饰。
+- 材质靠结构表达。在同一光源下区分迎光面、背光面、切口厚度、内壁和接触处的投影。光泽用收窄的渐变和局部高光，纹理顺着表面。透明层要能看见其后的结构。细线只解释局部，不能抢主轮廓。以学科和用户指定的风格为准。
+- 用 `<defs><g id='部件'>…</g></defs>` 保存一套可编辑的轮廓、剖面和高光。`<use href='#部件' x='…' y='…'/>` 逐个放置。共享的细节只写一次，条件差异、文字和箭头单独画。必要时把一排再存为一个组复用。总计不要超过 2000 个可编辑对象。
+- 重要的箭头在主稿逐支画明白，关系、图例和条件不要省。为每组留下短而稳定的名字。最后按目标栏宽检查，隐藏颜色也能读出关键差别。"""
+
+
 def writing_rules(page: dict | None) -> str:
     w, h = _page(page)
-    return _WRITING.replace("{w}", f"{w:g}").replace("{h}", f"{h:g}")
+    return _WRITING.replace("{w}", f"{w:g}").replace("{h}", f"{h:g}") + "\n\n" + _COMPLEX
 
 
 SURE = "用户点的是「绘制机理图」：这次就是要从零画一整张，一定回 `draw_svg`；指令只有一个题目时，由你决定讲清它需要画哪些东西。"
+
+
+_DETAIL = """优先在一个 SVG 内直接画完。仅在复杂轮廓确实一次写不下时，可以再用一次回答补充细节。
+第一份 SVG 仍须完整闭合，先画出全部分区、叠放、主轮廓、关键关系、图例和文字。把暂未画完的部件写成 `<g id='唯一组名' data-detail='要画什么、局部坐标与尺寸、光源、材质和接触侧'/>`。在它外面写好 transform，或在 defs 里定义并用 use 放好每个实例。只在要续画的空组上写这个属性，最多 12 处。不要留空标签、待定箭头或让程序替你布局。下一问会一次补完所有空组。"""
 
 
 def offer_block(page: dict | None, sure: bool = False) -> str:
@@ -85,14 +97,16 @@ def offer_block(page: dict | None, sure: bool = False) -> str:
             "其余指令照旧，不要写 `draw_svg`。页面上已有的东西不用重画，也不要压在上面。",
             *([SURE] if sure else []),
             writing_rules(page),
+            _DETAIL,
             "</whole_figure>",
         ]
     )
 
 
 SHORTER = (
-    "<repair>\n上一次写得太长，没有写完。请重新画：保留要讲明白的内容，多用 `<use>` 重复，小单元画简单些，"
-    "整段 SVG 控制在 15000 个字符以内。\n</repair>"
+    "<repair>\n上一次写得太长，没有写完。保留主过程、所有分支、证据限定、放大关系和文字。"
+    "用 `<use>` 复用细节，仍写不下的复杂部件按约定用 data-detail 留在准确位置。"
+    "这一问完整闭合的 SVG 控制在 15000 个字符以内。\n</repair>"
 )
 
 
@@ -111,6 +125,18 @@ def built_from_items(proposal: dict, limit: int) -> bool:
         and isinstance(op.get("items"), list)
         and len(op["items"]) > limit
         for op in ops
+    )
+
+
+def review_capacity(budget: int, length: int) -> int:
+    return budget + min(length, drawdetail.MAX_SHEET_CHARS + drawdetail.MAX_FILL_CHARS)
+
+
+def revise_parts_system(page: dict | None) -> str:
+    return (
+        "你在完成自己画的整张期刊插图。以下是首稿的规则，继续使用原有的视觉语言。\n"
+        + writing_rules(page)
+        + "\n这次只写指定组的内部，不重画整张 SVG 或另列关系。一个组里只包含能直接绘制的 SVG 内容。"
     )
 
 
@@ -261,9 +287,34 @@ def _safe_ids(text: str) -> tuple[str, dict[str, str]]:
 
     def point(m: re.Match) -> str:
         head, old = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
-        return head + first.get(old.strip(), old)
+        # 一个不存在的 #n1 不能碰巧指向整理后刚叫 n1 的第一个对象。
+        return head + first.get(old.strip(), "unknown_ref")
 
     return _REF.sub(point, text), names
+
+
+def _prepare_detail(svg: str) -> tuple[str, dict[str, str]]:
+    # 补完组前按同一规则映射原名，但不宽容地删标签。危险写法和损坏片段应被整份拒绝。
+    return _safe_ids(_entities(svg))
+
+
+def detail_request(svg: str) -> drawdetail.Request | None:
+    return drawdetail.read(svg, _prepare_detail)
+
+
+def fill_details(request: drawdetail.Request, answer: object) -> dict:
+    svg, counts = drawdetail.complete(request, answer, _prepare_detail)
+    return {"svg": svg, "instances": counts}
+
+
+def kept_details(svg: str, expected: dict[str, int] | None) -> bool:
+    if not expected:
+        return True
+    try:
+        placed = drawdetail.placements(svg, set(expected), _prepare_detail)
+        return all(placed.get(key, 0) >= count for key, count in expected.items())
+    except ValueError:
+        return False
 
 
 def tidy(svg: object, page: dict | None) -> tuple[str, dict[str, str]]:
@@ -293,7 +344,18 @@ def tidy(svg: object, page: dict | None) -> tuple[str, dict[str, str]]:
         f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='{' '.join(f'{v:g}' for v in box)}' "
         f"width='{box[2] * k:g}mm' height='{box[3] * k:g}mm' {attrs.strip().rstrip('/')}>"
     )
-    return head + text[root.end() :], names
+    cleaned = head + text[root.end() :]
+    try:
+        missing = drawdetail.unfinished(cleaned, names)
+    except ValueError as exc:
+        raise SvgDrawError("含 data-detail 的 SVG 不完整，请核对标签和本地引用") from exc
+    if missing:
+        keys = "、".join(k[:60] for k in missing[: drawdetail.MAX_PARTS])
+        raise SvgDrawError(
+            f"还有未完成的组（{keys}）。请在原位补完这些组、去掉 data-detail 后再提交，"
+            "用 edits 只替换这几个空组即可。"
+        )
+    return cleaned, names
 
 
 # ------------------------------------------------------------------ 换成画布对象
