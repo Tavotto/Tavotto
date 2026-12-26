@@ -27,8 +27,8 @@
     "preview": {
       "title": "Pergunte, ajuste e veja na figura",
       "body": "Conecte uma IA para selecionar e ajustar as respostas do assistente, com o resultado exibido na hora na figura.",
-      "sample": "Pronta para submeter?",
-      "minFont": "Tamanho mínimo"
+      "minFont": "Tamanho mínimo",
+      "sample": "Pronta para submeter?"
     },
     "styleBrush": {
       "title": "Reutilize o estilo de uma figura com um clique",
@@ -1398,6 +1398,7 @@
       },
       "privacySend": "Um pacote de diagnóstico só é enviado ao serviço dos mantenedores do Tavotto quando você confirma cada envio em “Enviar relatório de problema”; exportar um pacote apenas o salva neste computador.",
       "privacyContact": "Uma mensagem escrita em “Falar com o autor” só é enviada ao serviço dos mantenedores do Tavotto quando você clica em Enviar; nada é enviado automaticamente e o seu programa de e-mail nunca é aberto.",
+      "privacyAgentRead": "Quando o assistente trabalha em tarefas de layout, revisão ou periódicos, o conteúdo do layout, os comentários de revisão e as imagens de referência que ele lê são enviados à IA que você conectou.",
       "creditsTitle": "Agradecimentos",
       "paletteCredits": "Os esquemas de cores recomendados se baseiam nos mapas de cores científicos de Okabe–Ito, Paul Tol, ColorBrewer e Fabio Crameri, e nos conjuntos em estilo de periódico do ggsci, com os nossos agradecimentos aos seus autores. A licença de cada esquema está indicada em THIRD_PARTY_NOTICES.txt, na pasta de instalação. Ao citar os mapas de cores de Crameri, use:"
     },
@@ -1725,7 +1726,8 @@
         "clearBody_other": "Deseja excluir todas as {{count}} soluções lembradas? Não é possível desfazer esta ação.",
         "cancel": "Cancelar"
       },
-      "changePlan": "Mostrar um plano de alterações antes de editar"
+      "changePlan": "Mostrar um plano de alterações antes de editar",
+      "answerBlocks": "Respostas em listas e opções"
     },
     "canvas": {
       "companionsExplain": "Inclui títulos, rótulos de eixo e legendas posicionados manualmente, além de eixos de barras de cores e eixos twinx.",
@@ -2411,6 +2413,7 @@
       "label": "{{pro}}",
       "none": "Não ativado",
       "until": "Válido até {{date}}",
+      "autoRenew": "Renovação automática em {{date}}",
       "untilOnline": "Serviços online até {{date}}",
       "buyoutLocal": "Os recursos locais são seus para sempre",
       "codeLabel": "Código de ativação",
@@ -2429,6 +2432,7 @@
         "release": "Desvincular este computador",
         "refresh": "Verificar agora",
         "renew": "Renovar",
+        "manageRenewal": "Gerenciar",
         "retry": "Tentar novamente",
         "cancel": "Cancelar",
         "renewed": "Já renovei"
@@ -3296,6 +3300,10 @@
         "name": "Revisão por comentários",
         "line": "Comente na figura e ela será revisada"
       },
+      "brush": {
+        "name": "Pincel de estilo",
+        "line": "O estilo de uma figura em outras, com um clique"
+      },
       "diagram": {
         "name": "Desenho de esquemas",
         "line": "Um esquema completo do zero, acesso antecipado"
@@ -3552,5 +3560,33 @@
       "conflictTitle": "Já existem arquivos com estes nomes",
       "namesMore": "{{names}} e mais {{rest}} arquivos"
     }
+  },
+  "paletteLibrary": {
+    "titleNew": "Nova paleta",
+    "titleEdit": "Editar paleta",
+    "titleBrowse": "Biblioteca de paletas",
+    "mine": "Minhas paletas",
+    "name": "Nome",
+    "colors": "Cores",
+    "color": "Cor {{index}}",
+    "addColor": "Adicionar cor",
+    "removeColor": "Remover a cor {{index}}",
+    "paste": "Colar códigos de cor",
+    "fromFile": "Importar de arquivo",
+    "transition": "Transição",
+    "smooth": "Suave",
+    "stepped": "Em degraus",
+    "reverse": "Inverter",
+    "count_one": "{{count}} cor",
+    "count_many": "{{count}} cores",
+    "count_other": "{{count}} cores",
+    "unreadable": "Nenhuma cor foi reconhecida. Verifique o texto e tente novamente.",
+    "fileUnreadable": "Nenhuma cor foi reconhecida em “{{name}}”. Cole os códigos de cor.",
+    "save": "Salvar",
+    "saveUse": "Salvar e usar",
+    "edit": "Editar",
+    "delete": "Excluir",
+    "deleted": "“{{name}}” excluída",
+    "undo": "Desfazer"
   }
 }

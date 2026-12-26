@@ -27,8 +27,8 @@
     "preview": {
       "title": "Fragen, anpassen und direkt in der Abbildung sehen",
       "body": "Verbinden Sie eine KI: Die Antworten des Abbildungsassistenten lassen sich anklicken und anpassen, das Ergebnis erscheint sofort in der Abbildung.",
-      "sample": "Bereit zum Einreichen?",
-      "minFont": "Mindestschriftgröße"
+      "minFont": "Mindestschriftgröße",
+      "sample": "Bereit zum Einreichen?"
     },
     "styleBrush": {
       "title": "Einen Abbildungsstil mit einem Klick übernehmen",
@@ -1375,6 +1375,7 @@
       },
       "privacySend": "Ein Diagnosepaket wird nur dann an den Dienst der Tavotto-Entwickler hochgeladen, wenn Sie jeden Versand unter „Problembericht senden“ bestätigen. Beim Exportieren wird ein Paket nur auf diesem Computer gespeichert.",
       "privacyContact": "Eine unter „Kontakt aufnehmen“ verfasste Nachricht wird erst an den Dienst der Tavotto-Entwickler gesendet, wenn Sie auf „Senden“ klicken. Nichts wird automatisch gesendet, und Ihr E-Mail-Programm wird nie geöffnet.",
+      "privacyAgentRead": "Wenn der Assistent Aufgaben zu Layout, Durchsicht oder Journalen bearbeitet, werden die dabei gelesenen Layoutinhalte, Prüfkommentare und Referenzbilder an die von Ihnen verbundene KI gesendet.",
       "creditsTitle": "Danksagungen",
       "paletteCredits": "Die empfohlenen Farbschemata beruhen auf den wissenschaftlichen Colormaps von Okabe–Ito, Paul Tol, ColorBrewer und Fabio Crameri sowie auf den Journal-Stilen von ggsci; wir danken ihren Autorinnen und Autoren. Die Lizenz jedes Schemas ist in THIRD_PARTY_NOTICES.txt im Installationsordner aufgeführt. Wenn Sie die Colormaps von Crameri zitieren, verwenden Sie bitte:"
     },
@@ -1699,7 +1700,8 @@
         "clearBody_other": "Alle {{count}} gespeicherten Lösungen löschen? Dieser Vorgang kann nicht rückgängig gemacht werden.",
         "cancel": "Abbrechen"
       },
-      "changePlan": "Vor dem Bearbeiten einen Änderungsplan anzeigen"
+      "changePlan": "Vor dem Bearbeiten einen Änderungsplan anzeigen",
+      "answerBlocks": "Antworten als Checklisten und Auswahloptionen darstellen"
     },
     "canvas": {
       "companionsExplain": "Umfasst manuell platzierte Titel, Achsentitel und Legenden sowie Farbbalken-Achsen und twinx-Achsen.",
@@ -2380,6 +2382,7 @@
       "label": "{{pro}}",
       "none": "Nicht aktiviert",
       "until": "Gültig bis {{date}}",
+      "autoRenew": "Automatische Verlängerung am {{date}}",
       "untilOnline": "Onlinedienste bis {{date}}",
       "buyoutLocal": "Lokale Funktionen bleiben dauerhaft verfügbar",
       "codeLabel": "Aktivierungscode",
@@ -2398,6 +2401,7 @@
         "release": "Diesen Computer freigeben",
         "refresh": "Jetzt prüfen",
         "renew": "Verlängern",
+        "manageRenewal": "Verwalten",
         "retry": "Erneut versuchen",
         "cancel": "Abbrechen",
         "renewed": "Ich habe verlängert"
@@ -3259,6 +3263,10 @@
         "name": "Per Kommentar überarbeiten",
         "line": "Abbildung kommentieren – sie wird überarbeitet"
       },
+      "brush": {
+        "name": "Stilpinsel",
+        "line": "Stil einer Abbildung per Klick auf andere übertragen"
+      },
       "diagram": {
         "name": "Schemazeichnung",
         "line": "Ein ganzes Schema von Grund auf, Vorabzugang"
@@ -3506,5 +3514,32 @@
       "conflictTitle": "Dateien mit diesen Namen sind bereits vorhanden",
       "namesMore": "{{names}} und {{rest}} weitere Dateien"
     }
+  },
+  "paletteLibrary": {
+    "titleNew": "Neues Farbschema",
+    "titleEdit": "Farbschema bearbeiten",
+    "titleBrowse": "Farbschema-Bibliothek",
+    "mine": "Meine Farbschemata",
+    "name": "Name",
+    "colors": "Farben",
+    "color": "Farbe {{index}}",
+    "addColor": "Farbe hinzufügen",
+    "removeColor": "Farbe {{index}} entfernen",
+    "paste": "Farbcodes einfügen",
+    "fromFile": "Aus Datei importieren",
+    "transition": "Übergang",
+    "smooth": "Fließend",
+    "stepped": "Abgestuft",
+    "reverse": "Umkehren",
+    "count_one": "{{count}} Farbe",
+    "count_other": "{{count}} Farben",
+    "unreadable": "Es wurden keine Farben erkannt. Prüfen Sie den Text und versuchen Sie es erneut.",
+    "fileUnreadable": "In „{{name}}“ wurden keine Farben erkannt. Fügen Sie stattdessen die Farbcodes ein.",
+    "save": "Speichern",
+    "saveUse": "Speichern und verwenden",
+    "edit": "Bearbeiten",
+    "delete": "Löschen",
+    "deleted": "„{{name}}“ gelöscht",
+    "undo": "Widerrufen"
   }
 }
