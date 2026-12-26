@@ -79,6 +79,34 @@ def bars():
     ax.legend(loc="upper right", fontsize=9); ax.set_xlabel("g"); ax.set_ylabel("v")
     return fig
 
+def plain(title=None):
+    # matplotlib 默认留白（没开 tight / constrained）：曲线铺满全轴，轴内没有空白，轴外上方在图幅里也没有余地
+    fig, ax = plt.subplots(figsize=(3.4, 2.6))
+    x = np.linspace(0, 10, 60)
+    ax.plot(x, np.sin(x), label="A"); ax.plot(x, np.cos(x * 1.5), label="B"); ax.plot(x, np.sin(x * 2 + 2), label="C")
+    ax.set_xlabel("Time (s)"); ax.set_ylabel("Signal (a.u.)"); ax.legend(loc="upper right")
+    if title:
+        ax.set_title(title)
+    return fig
+
+def pinned_cols():
+    # 作者自己把图例排成一列以外的样子：不改
+    fig = plain(); fig.axes[0].legend(loc="upper right", ncol=2)
+    return fig
+
+def long_names():
+    # 一行放不下：照旧竖着排
+    fig = plain(); ax = fig.axes[0]
+    ax.legend(ax.lines, ["Catalyst A at 300 K", "Catalyst B at 350 K", "Reference blank run"], loc="upper right")
+    return fig
+
+def wider_than_axes():
+    # 一行比子图宽、但还在图幅里（配合求解器右边多留的 9 mm）：同样照旧竖着排
+    return plain()
+
+def titled():
+    return plain("A fairly long title over the axes")
+
 def logaxis():
     fig, ax = plt.subplots(figsize=(60 / 25.4, 45 / 25.4), layout="tight")
     x = np.logspace(0, 3, 30)
@@ -110,7 +138,59 @@ elif mode == "memo":
     first = len(calls)
     ql._fix_legends(p)
     print(json.dumps({"first": first, "second": len(calls) - first}))
+elif mode == "rounds":
+    # 两轮：先在原来的子图里给图例找位置，再改子图（第 5 个参数：narrow = 变窄，taller = 变高）后走下一轮
+    def state():
+        els = p.manifest["elements"]; lg = next(e for e in els if e["role"] == "legend")["bbox"]; ax = next(e for e in els if e["role"] == "axes")["bbox"]
+        t = next((e["bbox"] for e in els if e["role"] == "title" and e["bbox"][2] > 0), None)
+        return {"ncol": [x["value"] for x in p.patches if x["prop"] == "ncol"], "over": (lg[0] + lg[2] - ax[0] - ax[2]) * p.size_mm[0],
+                "right": lg[0] + lg[2], "issues": ql.legend_issues(p.manifest), "title_gap": t and (t[1] - lg[1] - lg[3]) * p.size_mm[1]}
+    ql._fix_legends(p, force=ql._park_legends(p) if sys.argv[-1] == "forced" else None, grow=True)
+    first = state()
+    box = [0.125, 0.15, 0.55, 0.6] if sys.argv[5] == "narrow" else [0.125, 0.1, 0.775, 0.85]
+    ql._render(p, [*p.patches, {"gid": "axes_0", "prop": "position", "value": box}]); p.patches = [*p.patches, {"gid": "axes_0", "prop": "position", "value": box}]
+    changed = state()
+    ql._fix_legends(p, grow=True)
+    print(json.dumps({"first": first, "changed": changed, "second": state()}))
+elif mode == "rewind":
+    # 每次重来的第 1 轮，求解器收到的图幅与子图外框都该是原图的样子；头一次故意交回一份超高的版面，逼它换列数
+    seen = {}; tries = 0
+    def solver(payload):
+        global tries
+        if payload["round"] == 1:
+            tries += 1
+            seen[tries] = [[*q["size_mm"], *q["elements"][0]["bbox"]] for q in payload["panels"]]
+        tw = payload["target"]["width_mm"]; ops = []; y = 2; tall = 150 if tries == 1 else 60
+        for q in payload["panels"]:
+            ops += [{"op": "panel.place", "ref": q["ref"], "x": 2, "y": y, "w": tw - 4, "h": tall},
+                    {"op": "figure.size", "ref": q["ref"], "w": tw - 4, "h": tall},
+                    {"op": "axes.position", "ref": q["ref"], "element_ref": q["elements"][0]["ref"], "x": 0.25, "y": 0.4, "w": 0.6, "h": 0.35}]
+            y += tall + 5
+        return {"ops": ops, "grid": {"rows": 2, "cols": 1, "cells": {q["ref"]: [i, 0] for i, q in enumerate(payload["panels"])}}}
+    fn = globals()[name]
+    ps = [ql.Panel(key=f"k{i}", rel_id="s.py", base=[], box=[0, i * 50, 70, 45], render=render_of(fn())) for i in range(2)]
+    try:
+        ql.plan(ps, [], page={"w": 85, "h": 200, "margin": 0}, target="single", gap_mm=3, profile=profiles.load(), label_pt=8, fix_spec=False, solver=solver)
+    except ql.QuickLayoutError:
+        pass
+    print(json.dumps({"tries": tries, "first": seen[1], "again": seen[max(seen)]}))
 elif mode == "plan":
+    def roomy(payload):
+        # 按上一轮量到的真实占位留白（真求解器做的就是这件事）：第 1 轮轴高 20 mm、之后 30 mm，四周让出文字与图例
+        tw = payload["target"]["width_mm"]; gap = payload["target"]["gap_mm"]; pad = 2.0; y = pad; tall = 20 if payload["round"] == 1 else 30
+        ops = []
+        for q in payload["panels"]:
+            fw, fh = q["size_mm"]; ink = q["ink_bbox"]; e = q["elements"][0]; b = e["bbox"]
+            l, t = (b[0] - ink[0]) * fw + 1, (b[1] - ink[1]) * fh + 1
+            r, d = max(0, ink[2] - b[0] - b[2]) * fw + (9 if name == "wider_than_axes" else 1), (ink[3] - b[1] - b[3]) * fh + 1
+            w, h = tw - 2 * pad, t + tall + d
+            ops += [
+                {"op": "panel.place", "ref": q["ref"], "x": pad, "y": y, "w": w, "h": h},
+                {"op": "figure.size", "ref": q["ref"], "w": w, "h": h},
+                {"op": "axes.position", "ref": q["ref"], "element_ref": e["ref"], "x": l / w, "y": t / h, "w": (w - l - r) / w, "h": tall / h},
+            ]
+            y += h + gap
+        return {"ops": ops}
     def solver(payload):
         # 两张图上下叠放、各占满栏宽（假求解器：只管图幅与摆放，轴位置原样）
         tw = payload["target"]["width_mm"]; gap = payload["target"]["gap_mm"]
@@ -127,14 +207,22 @@ elif mode == "plan":
     ps = [ql.Panel(key=f"k{i}", rel_id="s.py", base=[], box=[0, i * 50, 70, 45], render=render_of(fn())) for i in range(2)]
     try:
         out = ql.plan(ps, [], page={"w": 85, "h": 200, "margin": 0}, target="single", gap_mm=3,
-                      profile=profiles.load(), label_pt=8, fix_spec=sys.argv[5] == "spec", solver=solver)
+                      profile=profiles.load(), label_pt=8, fix_spec=sys.argv[5] == "spec", solver=roomy if sys.argv[-1] == "roomy" else solver)
         floor = profiles.load()["absolute_min_font_size_pt"]
         def legend_el(q):
             return next(e for e in q.manifest["elements"] if e["role"] == "legend")
+        def title_gap(q):
+            t = next((e for e in q.manifest["elements"] if e["role"] == "title" and e["bbox"][2] > 0), None)
+            b = legend_el(q)["bbox"]
+            return None if t is None else (t["bbox"][1] - b[1] - b[3]) * q.size_mm[1]
         print(json.dumps({"ok": True, "after": [ql.legend_issues(q.manifest) for q in ps],
                           "notes": out["notes"], "floor": floor,
                           "legend_fonts": [[x["value"] for x in q["patches"] if x["prop"] == "fontsize" and ".legend" in x["gid"]] for q in out["panels"]],
                           "legend_bbox": [legend_el(q)["bbox"] for q in ps],
+                          "title_gap": [title_gap(q) for q in ps],
+                          "ncol": [[x["value"] for x in q["patches"] if x["prop"] == "ncol"] for q in out["panels"]],
+                          "over": [round((legend_el(q)["bbox"][0] + legend_el(q)["bbox"][2] - a["bbox"][0] - a["bbox"][2]) * q.size_mm[0], 2)
+                                   for q in ps for a in q.manifest["elements"] if a["role"] == "axes"],
                           "legend_pos": [[(x["prop"], x["value"]) for x in q["patches"] if x["gid"].endswith(".legend") and x["prop"] in ("loc", "loc_anchor")] for q in out["panels"]]}))
     except ql.QuickLayoutError as e:
         print(json.dumps({"ok": False, "code": e.code, "refs": list(e.refs), "why": e.why,
@@ -274,6 +362,73 @@ def test_spec_fix_widening_the_legend_is_caught_and_moved_in_a_real_plan():
     assert all(pos for pos in got["legend_pos"])
     for x, y, w, h in got["legend_bbox"]:
         assert x >= -0.001 and y >= -0.001 and x + w <= 1.001 and y + h <= 1.001
+
+
+@needs_worker
+def test_default_margins_make_room_for_the_legend_above_the_axes():
+    """matplotlib 默认留白的图，轴外上方在图幅里没有余地：图例先放上去，下一轮按它的占位加高（2026-12-26 真机查出：从前
+    挪不出去，2 列一律判不合格，三张普通折线图排成 150 × 351 mm 的一长条）。"""
+    got = _run("plan", "plain", "nospec", "roomy")
+    assert got["ok"] is True, got
+    assert got["after"] == [[], []]
+    assert all(["loc_anchor", [0.0, 1.02]] in pos for pos in got["legend_pos"]), got["legend_pos"]
+    for x, y, w, h in got["legend_bbox"]:  # 最后确实在图幅里，不是飞出去蒙混过关
+        assert x >= -0.001 and y >= -0.001 and x + w <= 1.001 and y + h <= 1.001
+
+
+@needs_worker
+@pytest.mark.parametrize(
+    ("name", "ncol"),
+    [("plain", [3]), ("pinned_cols", []), ("long_names", []), ("wider_than_axes", [])],
+)
+def test_a_legend_above_the_axes_is_one_row_when_it_fits(name, ncol):
+    """放到轴外上方的图例排成一行；一行放不下照旧竖着，作者自己设过列数的不碰。"""
+    got = _run("plan", name, "nospec", "roomy")
+    assert got["ok"] is True, got
+    assert got["after"] == [[], []]
+    assert got["ncol"] == [ncol, ncol]
+    if ncol:
+        assert all(v <= 0.5 for v in got["over"]), got["over"]  # 不比子图宽
+
+
+@needs_worker
+def test_a_one_row_legend_goes_back_to_a_column_when_the_axes_get_narrower():
+    """第一轮放得下一行，后面几轮子图变窄、图例比子图宽了（仍在图幅里、什么也没压到）：退回竖排，不许就这么留着。"""
+    got = _run("rounds", "plain", "narrow")
+    assert got["first"]["ncol"] == [3] and got["first"]["over"] <= 0.5, got
+    assert got["changed"]["over"] > 0.5 and got["changed"]["right"] <= 1.001, got  # 场景成立
+    assert got["second"]["ncol"] == [] and got["second"]["over"] <= 0.5, got
+    assert got["second"]["issues"] == []
+
+
+@needs_worker
+@pytest.mark.parametrize("how", ["normal", "forced"])
+def test_a_legend_above_the_title_is_realigned_however_it_got_there(how):
+    """放到标题上方的图例，子图变高后按新的轴高重新对准。规范修正失败、先停到轴外再找位置（`force`）放上去的也一样。"""
+    got = _run("rounds", "titled", "taller", how)
+    assert got["first"]["title_gap"] == pytest.approx(2.96, abs=0.1), got
+    assert got["changed"]["title_gap"] > 3.3, got  # 场景成立：不重新对准就被拉开
+    assert got["second"]["title_gap"] == pytest.approx(2.96, abs=0.1), got
+
+
+@needs_worker
+def test_changing_the_column_count_starts_over_from_the_original_shape():
+    """页高超限、加一列重排时，子图的比例要从原图出发。从前只退了图幅，子图位置与图例还是上一次列数下的样子：绘图区被拉成
+    又窄又高（六张图实测宽高比 0.80，直接按 3 列排是 1.19）。"""
+    got = _run("rewind", "plain")
+    assert got["tries"] >= 2, got
+    for first, again in zip(got["first"], got["again"], strict=True):
+        assert again == pytest.approx(first, abs=1e-3)
+
+
+@needs_worker
+def test_a_legend_above_the_axes_stays_clear_of_the_title():
+    got = _run("plan", "titled", "nospec", "roomy")
+    assert got["ok"] is True, got
+    assert got["after"] == [[], []]
+    # 放到标题上方：1.2 mm + 图例自带的外边距（borderaxespad 0.5 × 10 pt ≈ 1.76 mm）。轴高变了要重新对准，不许忽大忽小
+    assert all(abs(g - 2.96) < 0.1 for g in got["title_gap"]), got["title_gap"]
+    assert all(b[1] >= -0.001 for b in got["legend_bbox"])
 
 
 @needs_worker
