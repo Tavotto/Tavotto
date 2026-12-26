@@ -14,7 +14,7 @@ const entry = (over: Partial<OriginNotSaved>): OriginNotSaved => ({
   wanted: null, actual: null, reason: 'unsupported', ...over,
 })
 const say = (entries: OriginNotSaved[], pages = 1) =>
-  formatMessage(originNotSavedMessage(entries, () => manifest, pages))
+  formatMessage(originNotSavedMessage(entries, () => manifest, pages).message)
 
 describe('originNotSavedMessage', () => {
   it('names objects and properties the way the interface does, never by gid', () => {
@@ -27,8 +27,8 @@ describe('originNotSavedMessage', () => {
 
   it('says plainly what is missing when nothing at all was written', () => {
     setLocale('zh-CN')
-    const text = formatMessage(originNotSavedMessage([entry({}), entry({ gid: 'Book1_A', prop: 'cells', kind: 'data' })], () => manifest, 1, true))
-    expect(text).toContain('没有写入')
+    const text = formatMessage(originNotSavedMessage([entry({}), entry({ gid: 'Book1_A', prop: 'cells', kind: 'data' })], () => manifest, 1, true).message)
+    expect(text).toContain('未写入：')
     expect(text).not.toContain('完美')
   })
 
@@ -52,5 +52,26 @@ describe('originNotSavedMessage', () => {
   it('says which page when several were saved', () => {
     setLocale('en-US')
     expect(say([entry({ page: 'Graph2' })], 2)).toContain('on Graph2')
+  })
+
+  it('hands the whole list to the details button only when the sentence cannot name it', () => {
+    setLocale('zh-CN')
+    const styles = ['a', 'b', 'c', 'd'].map(prop => entry({ prop }))
+    expect(originNotSavedMessage(styles.slice(0, 3), () => manifest, 1).list).toBeUndefined()
+    expect(originNotSavedMessage(styles, () => manifest, 1).list).toHaveLength(4)
+  })
+
+  it('spaces digits from Chinese text and keeps names lower case inside an English sentence', () => {
+    const numbered = { elements: [{ gid: 'axes_0.fill_0', label: '填充区域 1', role: 'fill' }, ...manifest.elements] } as unknown as Manifest
+    const entries = [entry({ gid: 'axes_0.fill_0', prop: 'hatch' }), entry({ gid: 'fig.texts_0', prop: 'ha' })]
+    setLocale('zh-CN')
+    const zh = formatMessage(originNotSavedMessage(entries, () => numbered, 1).message)
+    expect(zh).toContain('填充区域 1 的')
+    expect(zh).toContain('”的')
+    setLocale('en-US')
+    const en = formatMessage(originNotSavedMessage(entries, () => numbered, 1).message)
+    expect(en).toMatch(/^[A-Z]/)
+    expect(en).toContain(', horizontal')
+    setLocale('zh-CN')
   })
 })

@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/Button'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { Spinner } from '@/components/ui/Spinner'
 import { SwapText } from '@/components/ui/SwapText'
-import { PathSentence } from '@/components/ui/MiddleEllipsis'
+import { MiddleEllipsis, PathSentence } from '@/components/ui/MiddleEllipsis'
 import { runUndoRedo } from '@/hooks/useKeyboard'
 import { ANCHORED_HINTS, hintDismissTimer, isCardHint, useHintStore } from '@/lib/onboarding/hints'
 import { literal, msg, t as translate, type UiMessage } from '@/i18n'
@@ -149,6 +149,7 @@ function Toast({
   plain,
   note,
   subline,
+  details,
   ...rest
 }: {
   tone: 'info' | 'error' | 'hint'
@@ -174,6 +175,8 @@ function Toast({
   note?: string
   /** 主句下面一行灰字（一键排版的补充说明）：同一枚胶囊里，不另起一块 */
   subline?: string | { sentence: (slot: string) => string; path: string }
+  /** 「详情」：第二行点不下的整张清单，点开后在同一张卡里一项一行 */
+  details?: { label: string; items: string[]; open: boolean; onToggle: () => void }
 } & Record<`data-${string}`, string | undefined>) {
   const held = useRef(new Set<string>())
   const grip = (reason: string) => {
@@ -196,6 +199,7 @@ function Toast({
   const error = tone === 'error'
   // 带第二行的错误提示（「怎么做」必须读得全）：两行都折行不截断，四个操作同一条中线，窄窗口整组落到下一行
   const tall = error && !plain && typeof subline === 'string'
+  const listed = !!details?.open
   return (
     <div
       {...rest}
@@ -221,6 +225,10 @@ function Toast({
         // 右侧留白按最后一件算，看上去与左边的 14 相等：文字 14；× 的图形在 20 的钮里已缩进 4；动作钮自带内边距
         onClose ? 'pr-2.5' : action ? 'pr-1' : 'pr-3.5',
         tall && 'max-w-[min(640px,100%)] flex-wrap justify-end gap-y-0.5 rounded-panel py-2',
+        // 展开清单后是一张多行卡片：圆角按卡片走，不做成大胶囊
+        // 图标与按钮钉在第一行的中线上，不随清单往下居中
+        listed &&
+          'items-start rounded-panel py-2 [&>[aria-label]]:mt-0.5 [&>[data-toast-action]]:-mt-0.5 [&>[data-toast-details]]:-mt-0.5 [&>span:first-child]:mt-1',
         'toast-stack',
         // 画布浮层玻璃（宪法第二十二节）；错误 toast 常驻到用户关掉、要完整读完，保持实底
         error ? 'bg-surface' : 'glass-chrome',
@@ -253,13 +261,34 @@ function Toast({
         subline ? (
           <div className="flex min-w-0 flex-1 flex-col py-0.5">
             <SwapText className="min-w-0" text={text} />
-            <span data-toast-subline="" className="min-w-0 text-xs leading-4 text-ink-2">
+            <span data-toast-subline="" className={cn('min-w-0 text-xs leading-4 text-ink-2', details && 'text-pretty')}>
               {typeof subline === 'string' ? subline : <PathSentence sentence={subline.sentence} path={subline.path} />}
             </span>
+            {listed && (
+              <ul data-toast-list="" className="mt-2 max-h-40 overflow-y-auto border-t border-line pt-1.5 text-xs leading-5 text-ink-2">
+                {details!.items.map((item) => (
+                  <li key={item} className="flex min-w-0">
+                    <MiddleEllipsis text={item} className="flex-1" />
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         ) : (
           <SwapText className="min-w-0 flex-1" text={text} />
         )
+      )}
+      {details && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="shrink-0 text-ink"
+          data-toast-details=""
+          aria-expanded={details.open}
+          onClick={details.onToggle}
+        >
+          {details.label}
+        </Button>
       )}
       {action && (
         <Button
@@ -422,6 +451,8 @@ export function NotificationRail({
   }
   const underRef = useRef<HTMLDivElement>(null)
   const { stackProps } = useToastStack(railRef, underRef)
+  // 「详情」展开的是哪一张清单：放在排叠放的这一层，卡片一变高叠里的几条跟着重排
+  const [openList, setOpenList] = useState<string[] | null>(null)
   useEffect(measureRailTop)
   // 顶边是窗口坐标：窗口变高 / 变矮时通知跟着 CSS 底边锚走，渲染却不一定重来——只在渲染后量会留下旧值，
   // 读它的浮动胶囊（工具提示、上下文栏、拖动读数、提示卡）就按旧位置避让、又叠上去。尺寸一变就重量
@@ -442,6 +473,7 @@ export function NotificationRail({
   const statusCopyDetail = useUiStore((s) => s.statusCopyDetail)
   const statusSubline = useUiStore((s) => s.statusSubline)
   const statusSublinePath = useUiStore((s) => s.statusSublinePath)
+  const statusList = useUiStore((s) => s.statusList)
   const statusModalEpoch = useUiStore((s) => s.statusModalEpoch)
   const statusSticky = useUiStore((s) => s.statusSticky)
   // 被最新一条挤开、仍要留在轨上的那一条（`uiStore.besideAfter`）；退场时留最后一份播完
@@ -452,7 +484,7 @@ export function NotificationRail({
   // 退场那 90ms 里 status 已经是 null 了，得把最后一条文案留着播完，
   // 否则会看到一个空壳滑下去。留的是**描述符**，不是翻好的字符串：
   // 退场期间切语言也跟着换。
-  const last = useRef<{ status: UiMessage | null; tone: typeof tone; action: typeof statusAction; secondary: typeof statusSecondary; modalEpoch: number; detail: string | null; subline: UiMessage | null; sublinePath: string | null; sticky: boolean }>({
+  const last = useRef<{ status: UiMessage | null; tone: typeof tone; action: typeof statusAction; secondary: typeof statusSecondary; modalEpoch: number; detail: string | null; subline: UiMessage | null; sublinePath: string | null; list: string[] | null; sticky: boolean }>({
     status: null,
     tone: 'info',
     action: null,
@@ -461,12 +493,13 @@ export function NotificationRail({
     detail: null,
     subline: null,
     sublinePath: null,
+    list: null,
     sticky: false,
   })
   useEffect(() => {
-    if (status) last.current = { status, tone, action: statusAction, secondary: statusSecondary, modalEpoch: statusModalEpoch, detail: statusCopyDetail, subline: statusSubline, sublinePath: statusSublinePath, sticky: statusSticky }
+    if (status) last.current = { status, tone, action: statusAction, secondary: statusSecondary, modalEpoch: statusModalEpoch, detail: statusCopyDetail, subline: statusSubline, sublinePath: statusSublinePath, list: statusList, sticky: statusSticky }
   }, [status, tone, statusAction, statusSecondary, statusModalEpoch, statusCopyDetail, statusSubline, statusSublinePath, statusSticky])
-  const shown = status ? { status, tone, action: statusAction, secondary: statusSecondary, modalEpoch: statusModalEpoch, detail: statusCopyDetail, subline: statusSubline, sublinePath: statusSublinePath, sticky: statusSticky } : last.current
+  const shown = status ? { status, tone, action: statusAction, secondary: statusSecondary, modalEpoch: statusModalEpoch, detail: statusCopyDetail, subline: statusSubline, sublinePath: statusSublinePath, list: statusList, sticky: statusSticky } : last.current
   const statusPresence = usePresence(!!status, DURATION.fast)
   // 读屏两区：普通的那句取最新一条；错误那句不论在最新槽还是旁边槽都留在 assertive 区（挪位置不重播）
   const politeStatus = status && tone !== 'error' ? status : null
@@ -694,6 +727,16 @@ export function NotificationRail({
           : undefined
       }
       secondaryAction={entry.secondary ? { label: fmt(entry.secondary.label), onClick: entry.secondary.run } : undefined}
+      details={
+        entry.list
+          ? {
+              label: translate('notice.details'),
+              items: entry.list,
+              open: openList === entry.list,
+              onToggle: () => setOpenList(openList === entry.list ? null : entry.list),
+            }
+          : undefined
+      }
       onClose={
         entry.tone === 'error' || entry.action || entry.sticky
           ? () => useUiStore.getState().dismissStatus(slot)
@@ -715,6 +758,7 @@ export function NotificationRail({
         detail: besideEntry.statusCopyDetail,
         subline: besideEntry.statusSubline,
         sublinePath: besideEntry.statusSublinePath,
+        list: besideEntry.statusList,
         sticky: besideEntry.statusSticky,
       }
     : null
