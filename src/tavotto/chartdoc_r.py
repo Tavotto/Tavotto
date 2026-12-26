@@ -10,7 +10,6 @@ Figures this format cannot express are refused, never approximated.
 from __future__ import annotations
 
 import copy
-import hashlib
 import json
 import os
 import re
@@ -19,7 +18,8 @@ import tempfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from tavotto.engine import rlocate
+from tavotto import chartdoc
+from tavotto.engine import chartpage, rlocate
 
 _R = Path(__file__).parent / "resources" / "chart_r"
 _SVG = "{http://www.w3.org/2000/svg}"
@@ -34,7 +34,7 @@ def _need(condition, reason):
         raise Refusal(reason)
 
 
-def _run(script: Path, work: Path) -> dict:
+def _run(script: Path, work: Path, home: str = "") -> dict:
     rscript = rlocate.find_rscript()
     _need(rscript, "没有找到 R")
     done = subprocess.run(
@@ -42,7 +42,7 @@ def _run(script: Path, work: Path) -> dict:
         capture_output=True,
         text=True,
         timeout=120,
-        env=dict(os.environ, LANG="en_US.UTF-8"),
+        env=dict(os.environ, LANG="en_US.UTF-8", TAVOTTO_SCRIPT_DIR=home),
     )
     result = work / "r.json"
     _need(done.returncode == 0 and result.exists(), "R 脚本没有运行成功：" + done.stderr[-600:])
@@ -98,12 +98,13 @@ def _find(marks, box, text):
     return found[0]
 
 
-def draft(script: Path) -> dict:
+def draft(script: Path) -> tuple[dict, dict]:
+    """(facts read from R, draft built from them)."""
     script = Path(script).resolve()
     with tempfile.TemporaryDirectory() as tmp:
         facts = _run(script, Path(tmp))
         source = (Path(tmp) / "source.svg").read_text(encoding="utf-8")
-    return build(facts, source)
+    return facts, build(facts, source)
 
 
 def build(facts: dict, source: str) -> dict:
@@ -147,7 +148,11 @@ def build(facts: dict, source: str) -> dict:
     overrides = []
 
     def put(gid, **values):
-        overrides.extend(dict(gid=gid, prop=k, value=v) for k, v in values.items())
+        # The manifest reports lengths to two places; ask for what can be read back.
+        overrides.extend(
+            dict(gid=gid, prop=k, value=round(v, 2) if isinstance(v, float) else v)
+            for k, v in values.items()
+        )
 
     # Frame: ggplot draws none unless the theme has a border or axis lines.
     for side, line in (
@@ -317,77 +322,126 @@ def calibrate(found: dict, render, passes: int = 3) -> dict:
     return result
 
 
-def source_of(script: Path) -> dict:
-    script = Path(script).resolve()
-    return dict(path=str(script), sha256=hashlib.sha256(script.read_bytes()).hexdigest())
+def _document(script: Path, found: dict) -> dict:
+    width, height = found["page"]["width_pt"], found["page"]["height_pt"]
+    names = ["panel", *(s["id"] for s in found["series"])]
+    names += ["legend"] if found["legends"] else []
+    nodes = "".join(f'<g id="{n}"><rect width="1" height="1" fill="none"/></g>' for n in names)
+    root = ET.fromstring(
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}pt" height="{height}pt" '
+        f'viewBox="0 0 {width} {height}">{nodes}</svg>'
+    )
+    entries = [{"object": f"series:{s['id']}", "node": s["id"]} for s in found["series"]]
+    entries.append({"object": "axes:panel", "node": "panel"})
+    family = found["default_fontfamily"]
+    scene, chart, source_overrides, _ = chartpage.bound_page(
+        root,
+        chartdoc.engine_identity(),
+        found["axes"],
+        found["series"],
+        found["dataset"],
+        entries,
+        found["overrides"],
+        [],
+        legends=found["legends"],
+        metric_compatible_fonts=True,
+        column_metadata=found["column_metadata"],
+        **({"default_fontfamily": family} if family else {}),
+    )
+    return chartdoc.new_document("r-script", script, scene, chart, source_overrides)
+
+
+def open_source(path: Path) -> dict:
+    path = Path(path).resolve()
+    _, found = draft(path)
+
+    def render(candidate):
+        document = _document(path, candidate)
+        return chartdoc._draw(document, document["source_overrides"])[0].decode("utf-8")
+
+    return _document(path, calibrate(found, render))
 
 
 _PRINT = re.compile(r"^\s*print\(\s*([A-Za-z.][A-Za-z0-9._]*)\s*\)\s*(#.*)?$")
+_BAR = re.compile(r"axes_0\.barseries_(\d+)\.bar_(\d+)")
 
 
-def write_copy(script: Path, edits: list[dict], out: Path) -> list[dict]:
-    """Write ``script`` plus single-bar colour calls to ``out``; all edits or nothing.
-
-    ``edits``: ``{"object": "axes_0.barseries_1.bar_1", "prop": "facecolor"|"edgecolor",
-    "value": "#RRGGBB"}``. Returns one record per edit; raises ``Refusal``.
-    """
-    script, out = Path(script).resolve(), Path(out).resolve()
-    _need(script != out, "不能写到原脚本上")
-    _need(edits, "没有要写回的修改")
-    source = source_of(script)
+def _facts(script: Path) -> dict:
     with tempfile.TemporaryDirectory() as tmp:
-        facts = _run(script, Path(tmp))
+        return _run(script, Path(tmp))
+
+
+def plan(document: dict) -> list[dict]:
+    """One write-back record for every edit the user made."""
+    source = document["source"]
+    facts = _facts(Path(source["path"])) if document["overrides"] else None
+    records = []
+    for edit in document["overrides"]:
+        record = dict(
+            source={"path": source["path"], "sha256": source["sha256"]},
+            object=edit["gid"],
+            prop=edit["prop"],
+            before=None,
+            after=edit["value"],
+            locators=[],
+            affected=[edit["gid"]],
+            writable=False,
+            reason="",
+        )
+        records.append(record)
+        at, value = _BAR.fullmatch(edit["gid"]), edit["value"]
+        if not at or edit["prop"] not in ("facecolor", "edgecolor"):
+            record["reason"] = "本次只支持把单根柱的填充色和描边色写回 R 脚本"
+            continue
+        if not (isinstance(value, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", value)):
+            record["reason"] = "颜色写法认不出来"
+            continue
+        level, index = int(at[1]) + 1, int(at[2])
+        bars = sorted((b for b in facts["bars"] if b["level"] == level), key=lambda b: b["x"])
+        if index >= len(bars):
+            record["reason"] = "脚本里找不到这根柱"
+            continue
+        bar = bars[index]
+        if edit["prop"] == "facecolor":
+            record["before"] = bar.get("fill") or facts["fills"][level - 1]
+        else:
+            record["before"] = bar.get("edge") or "none"
+        record["locators"] = [
+            dict(
+                category=facts["categories"][bar["category"] - 1],
+                group=facts["levels"][level - 1] if facts["levels"] else None,
+            )
+        ]
+        record["writable"] = True
+    return records
+
+
+def _literal(value) -> str:
+    return "NULL" if value is None else json.dumps(value, ensure_ascii=False)
+
+
+def write(document: dict, records: list[dict], out_path: Path) -> None:
+    """Copy the script and add one call per record just before its closing ``print``."""
+    script = Path(document["source"]["path"])
     lines = script.read_text(encoding="utf-8").split("\n")
     code = [i for i, t in enumerate(lines) if t.strip() and not t.lstrip().startswith("#")]
     printed = _PRINT.match(lines[code[-1]]) if code else None
     _need(printed, "脚本的最后一句需要是 print(图对象)")
+    _need(records, "没有要写回的修改")
     name = printed[1]
-
-    calls, records = [], []
-    for edit in edits:
-        at = re.fullmatch(r"axes_0\.barseries_(\d+)\.bar_(\d+)", edit.get("object", ""))
-        _need(at, "本次只支持把单根柱的颜色写回 R 脚本")
-        _need(edit.get("prop") in ("facecolor", "edgecolor"), "本次只支持改填充色和描边色")
-        value = edit.get("value")
-        _need(isinstance(value, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", value), "颜色写法认不出来")
-        level, index = int(at[1]) + 1, int(at[2])
-        bars = sorted((b for b in facts["bars"] if b["level"] == level), key=lambda b: b["x"])
-        _need(index < len(bars), "找不到这根柱")
-        category = facts["categories"][bars[index]["category"] - 1]
-        group = facts["levels"][level - 1] if facts["levels"] else None
-        column = "fill" if edit["prop"] == "facecolor" else "colour"
-        quote = lambda s: "NULL" if s is None else json.dumps(s, ensure_ascii=False)
+    calls = []
+    for record in records:
+        where = record["locators"][0]
+        column = "fill" if record["prop"] == "facecolor" else "colour"
         calls.append(
-            f"{name} <- tavotto_bar({name}, category = {quote(category)}, group = {quote(group)}, "
-            f'{column} = "{value}")'
+            f"{name} <- tavotto_bar({name}, category = {_literal(where['category'])}, "
+            f'group = {_literal(where["group"])}, {column} = "{record["after"]}")'
         )
-        records.append(
-            dict(
-                source=source,
-                object=edit["object"],
-                prop=edit["prop"],
-                before=bars[index].get("fill") or facts["fills"][level - 1]
-                if column == "fill"
-                else bars[index].get("edge") or "none",
-                after=value,
-                locators=[dict(category=category, group=group)],
-                affected=[edit["object"]],
-                writable=True,
-                reason="",
-            )
-        )
-
     helper = (_R / "r_chart_helpers.R").read_text(encoding="utf-8").rstrip("\n").split("\n")
-    head, tail = lines[: code[-1]], lines[code[-1] :]
-    text = "\n".join([*head, *helper, *calls, *tail])
-    handle, temporary = tempfile.mkstemp(dir=out.parent, suffix=".R")
-    os.close(handle)
-    try:
-        Path(temporary).write_text(text, encoding="utf-8")
-        with tempfile.TemporaryDirectory() as tmp:
-            _run(Path(temporary), Path(tmp))  # the copy must still run and stay expressible
-        os.replace(temporary, out)
-    finally:
-        Path(temporary).unlink(missing_ok=True)
-    _need(source_of(script) == source, "原脚本在写回过程中被改动了")
-    return records
+    text = "\n".join([*lines[: code[-1]], *helper, *calls, *lines[code[-1] :]])
+    with tempfile.TemporaryDirectory() as tmp:
+        copied = Path(tmp) / script.name
+        copied.write_text(text, encoding="utf-8")
+        # It must still run next to the original's files and stay expressible.
+        _run(copied, Path(tmp), home=str(script.parent))
+    Path(out_path).write_text(text, encoding="utf-8")

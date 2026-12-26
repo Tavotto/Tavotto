@@ -19,7 +19,10 @@ shown <- list()
 user <- new.env(parent = globalenv())
 user$print <- function(x, ...) if (inherits(x, "ggplot")) shown[[length(shown) + 1L]] <<- x else base::print(x, ...)
 pdf(NULL)
-sys.source(script, user, chdir = TRUE)
+# 校验写好的副本时脚本在别处，工作目录仍要是原脚本所在目录
+home <- Sys.getenv("TAVOTTO_SCRIPT_DIR")
+if (nzchar(home)) setwd(home)
+sys.source(script, user, chdir = !nzchar(home))
 need(length(shown) == 1L, "脚本需要恰好 print 一张 ggplot 图，实际 ", length(shown), " 张")
 p <- shown[[1L]]
 
