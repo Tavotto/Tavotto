@@ -4912,6 +4912,16 @@ def _spatial_cases(binding):
             "far": {**edge, "label_shift_em": shift},
         }
         yield case("depth-label-shift-" + name, candidate, verdict, binding)
+    for name, fields, verdict in (
+        ("ok", {"labels_in_plane": True, "plane_titles": ["t1"]}, "ok"),
+        ("switched-off", {"labels_in_plane": False}, "chart_model_invalid"),
+        ("number", {"labels_in_plane": 1}, "chart_model_invalid"),
+        ("titles-text", {"plane_titles": "t1"}, "chart_model_invalid"),
+        ("titles-number", {"plane_titles": [1]}, "chart_model_invalid"),
+    ):
+        candidate = copy.deepcopy(projected)
+        candidate["axes"][0]["depth_projection"].update(fields)
+        yield case("depth-plane-labels-" + name, candidate, verdict, binding)
     camera = dict(
         basis=[[1, 0, 0], [0, 1, 0], [0, 0, -1]],
         anchor=[0.5, 0.5],
