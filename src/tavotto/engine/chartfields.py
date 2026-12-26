@@ -212,6 +212,8 @@ LEGEND_KEYS = (
     "frame_over_keys",
     "label_metrics",
     "column_layout",
+    "sample_ink",
+    "row_drop",
 )
 LEGEND_ITEM_KEYS = (
     "index",

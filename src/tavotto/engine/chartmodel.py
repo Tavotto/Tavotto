@@ -6795,6 +6795,10 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
             and not 0 < _finite(item["handle_height"], "legend handle height") <= 10
         ):
             raise ChartModelError("chart_model_invalid", "invalid legend handle height")
+        if "sample_ink" in item and not 0 < _finite(item["sample_ink"], "legend sample ink") <= 1:
+            raise ChartModelError("chart_model_invalid", "invalid legend sample ink")
+        if "row_drop" in item and not 0 < _finite(item["row_drop"], "legend row drop") <= 1:
+            raise ChartModelError("chart_model_invalid", "invalid legend row drop")
         if (
             "frame_outset" in item
             and not 0 <= _finite(item["frame_outset"], "legend frame outset") <= 10

@@ -105,3 +105,45 @@ def test_an_attached_key_keeps_its_margin_inside_the_attached_corner():
     xs, ys = zip(*((float(x), float(y)) for x, y in re.findall(r"([-\d.]+) ([-\d.]+)", frame)))
     left, top, width, _ = legend[0]["rect"]
     assert (max(xs), min(ys)) == pytest.approx((left + width, top), abs=0.1)
+
+
+@pytest.mark.parametrize(
+    ("name", "page", "drop", "ink"),
+    [
+        # A line or symbol row sits on the font's whole line.
+        ("ErrorRectangle.opju", "Graph2", True, None),
+        ("Tripartite.opju", "Graph1", True, None),
+        # Rectangles already fill their rows.
+        ("ColumnLine.opju", "Graph1", False, None),
+        # A sample beside a name is as high as the font's line, not the row.
+        ("StackedColMultiP.opju", "Graph1", False, originchart._SAMPLE_INK),
+    ],
+)
+def test_row_keys_sit_and_fill_as_origin_draws_them(name, page, drop, ink):
+    legend = _legend(name, page)[0]
+    assert legend.get("row_drop") == (originchart._ROW_BOX_DROP if drop else None)
+    assert legend.get("sample_ink") == ink
+
+
+def test_a_shorter_sample_keeps_its_centre():
+    source, chart, edits, _ = originchart.import_page(
+        (FIXTURES / "StackedColMultiP.opju").read_bytes(), ENGINE, page="Graph1"
+    )
+
+    def sample(legend):
+        drawn = svgchart.scaffold_fragment(
+            chart["model"],
+            app._chart_source_frame(source, svgscene.scene_inventory(source)),
+            patches=edits,
+            render_profile=chartprofile.NATIVE_PROFILE,
+            legend=legend,
+        )
+        group = ElementTree.fromstring(drawn["fragment"]).find(".//*[@id='axes_0.legend']")
+        path = group.findall(".//{*}path")[1].get("d")
+        ys = [float(y) for _, y in re.findall(r"([-\d.]+) ([-\d.]+)", path)]
+        return max(ys) - min(ys), (max(ys) + min(ys)) / 2
+
+    [legend] = chart["binding"]["legend"]
+    drawn = sample([legend])
+    full = sample([{k: v for k, v in legend.items() if k != "sample_ink"}])
+    assert drawn == pytest.approx((full[0] * originchart._SAMPLE_INK, full[1]), abs=0.01)
