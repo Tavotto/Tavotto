@@ -209,7 +209,11 @@ LEGEND_KEYS = (
     "frame_over_keys",
     "label_metrics",
     "column_layout",
+    "title_align",
+    "title_gap",
+    "key_background",
 )
+LEGEND_KEY_BACKGROUND_KEYS = ("color", "inset", "rise")
 LEGEND_ITEM_KEYS = (
     "index",
     "sample",
@@ -991,4 +995,5 @@ VIOLIN_SIDE_VALUES = ("left", "right", "bottom", "top")
 LEGEND_ANCHOR_VALUES = ("upper left", "upper right", "lower left", "lower right")
 LEGEND_COLUMN_LAYOUT_VALUES = ("tabs", "stacked")
 LEGEND_LABEL_METRICS_VALUES = ("typographic",)
+LEGEND_TITLE_ALIGN_VALUES = ("left", "center", "right")
 LEGEND_SAMPLE_VALUES = ("none", "colormap")

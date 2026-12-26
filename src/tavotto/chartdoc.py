@@ -356,6 +356,8 @@ def _legend_samples(svg: bytes, manifest: dict) -> dict:
             nodes = nodes[1:]  # 第一个子节点是图例的底框，不是样本
         for node in nodes:
             ident = node.get("id", "")
+            if not ident:  # 底色之类不带 id 的图形不是样本
+                continue
             if ident in owners:
                 samples.setdefault(owners[ident], []).extend(pending)
                 pending = []

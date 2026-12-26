@@ -84,7 +84,17 @@ for (name in c("axis.text.x.bottom", "axis.text.y.left")) {
   need((prop(e, "angle") %||% 0) == 0, "暂不支持旋转的刻度字")
   need((prop(e, "face") %||% "plain") == "plain", "暂不支持粗体或斜体刻度字")
 }
-if (length(levels_shown)) need((el("legend.position") %||% "right") == "right", "暂只支持右侧图例")
+if (length(levels_shown)) {
+  need((el("legend.position") %||% "right") == "right", "暂只支持右侧图例")
+  shown_labels <- fill_scale$get_labels(fill_scale$get_breaks())
+  need(!is.language(shown_labels) && !any(vapply(shown_labels, is.language, TRUE)), "暂不支持公式图例文字")
+  need(!any(vapply(list(fill_scale$name, labels$fill, p$guides$guides$fill$params$title), is.language, TRUE)),
+       "暂不支持公式图例标题")
+  title_text <- el("legend.title")
+  need(blank(title_text) || (prop(title_text, "hjust") %||% 0) == 0, "暂只支持左对齐的图例标题")
+  need((el("legend.title.position") %||% "top") == "top" && (p$guides$guides$fill$params$title.position %||% "top") == "top",
+       "暂只支持放在图例上方的图例标题")
+}
 
 hex <- function(colour) {
   if (is.null(colour) || is.na(colour)) return("none")
@@ -170,9 +180,9 @@ finish(list(
   y_labels = as.list(as.character(params$y$get_labels()[!is.na(params$y$get_breaks())])),
   xlabel = labels$x %||% "",
   ylabel = labels$y %||% "",
-  legend_title = if (length(levels_shown)) (if (is.character(fill_scale$name)) fill_scale$name else labels$fill) %||% "" else "",
+  legend_key = if (length(levels_shown)) list(width = bp(el("legend.key.width") %||% el("legend.key.size")),
+                                              height = bp(el("legend.key.height") %||% el("legend.key.size"))),
   levels = as.list(levels_shown),
-  level_labels = as.list(if (length(levels_shown)) as.character(fill_scale$get_labels(fill_scale$get_breaks())) else character(0)),
   fills = as.list(vapply(fills, hex, "", USE.NAMES = FALSE)),
   bars = lapply(seq_len(nrow(data)), function(i) list(
     category = category_of[i], level = level_of[i], x = (data$xmin[i] + data$xmax[i]) / 2,

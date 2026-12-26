@@ -3549,6 +3549,57 @@ def _binned_colorbar(ax, image, spec, transform, view_box, figure_w, figure_h):
     return cbar
 
 
+def _keyed_legend(background: str, inset: float, rise: float):
+    """``(handler, patch class)`` for a legend key drawn inset on its own background.
+
+    One artist per key: its box is the whole cell (that is what entries and the
+    title align to), the background fills it and the colour sits ``inset``
+    font sizes inside. ``rise`` moves the drawn key up against its label. A
+    rebuilt or copied key keeps all three.
+    """
+    from matplotlib.colors import to_rgba
+    from matplotlib.legend_handler import HandlerPatch, update_from_first_child
+    from matplotlib.patches import Patch, Rectangle
+    from matplotlib.transforms import Bbox, BboxTransformTo
+
+    class KeyPatch(Rectangle):
+        # Both in the key box's own unit, points.
+        rise_pt = inset_pt = shrink_pt = 0.0
+
+        def get_patch_transform(self):
+            box = Bbox.from_bounds(
+                self.get_x(), self.get_y() + self.rise_pt, self.get_width(), self.get_height()
+            )
+            return BboxTransformTo(box.padded(-self.shrink_pt))
+
+        def draw(self, renderer):
+            if not self.get_visible():
+                return
+            self.shrink_pt = 0.0
+            if background != "none":
+                gc = renderer.new_gc()
+                gc.set_linewidth(0)
+                renderer.draw_path(gc, self.get_path(), self.get_transform(), to_rgba(background))
+                gc.restore()
+            self.shrink_pt = self.inset_pt
+            super().draw(renderer)
+
+    def patch(legend, orig_handle, xdescent, ydescent, width, height, fontsize):
+        key = KeyPatch((-xdescent, -ydescent), width, height)
+        key.rise_pt, key.inset_pt = rise * fontsize, inset * fontsize
+        return key
+
+    def update(target, source):
+        if isinstance(source, Patch):
+            target.update_from(source)
+        elif all(isinstance(child, Patch) for child in source):
+            update_from_first_child(target, source)
+        else:
+            raise ValueError("a key background only applies to patch keys")
+
+    return HandlerPatch(patch_func=patch, update_func=update), KeyPatch
+
+
 def _scaffold_legends(
     fig,
     main_ax,
@@ -3708,6 +3759,21 @@ def _scaffold_legends(
                     if line in marker_gaps
                 }
             )
+        if "key_background" in item:
+            backing = item["key_background"]
+            handler, key_class = _keyed_legend(
+                backing["color"], backing["inset"], backing.get("rise", 0)
+            )
+            from matplotlib.container import BarContainer
+            from matplotlib.patches import Patch
+
+            if not all(isinstance(handle, (BarContainer, Patch)) for handle in handles):
+                raise ValueError("a key background only applies to patch keys")
+            # By type, never by object: a legend hands a bar group's key to another
+            # of its bars when one bar is edited, unless that object has its own handler.
+            kwargs.setdefault("handler_map", {}).update({BarContainer: handler, key_class: handler})
+        if "title_align" in item:
+            kwargs["alignment"] = item["title_align"]
         for entry in entries:
             if "when_hidden" in entry:
                 from . import chartconnections
@@ -3748,6 +3814,8 @@ def _scaffold_legends(
             from .manifest_fields import legend_rows
 
             leg._tavotto_tab_rows = legend_rows
+        if "title_gap" in item:
+            leg._tavotto_title_gap = item["title_gap"]
         legendmodel.build_row_layout(leg)
         # instrument 会把 gid 重登记为 axes_0.legend / fig.legend_i；这里先挂
         # 合同 id，让 roles 的 input_gids 留下合同 id 的痕迹（可追溯）。

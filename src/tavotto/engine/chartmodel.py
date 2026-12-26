@@ -6707,6 +6707,9 @@ def dumps_model(model: dict) -> str:
 _OBJECT_RE = re.compile(r"^(axes|series|text|table):([a-z][a-z0-9_]{0,63})$")
 
 
+_HEX_COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
+
+
 def validate_legend_spec(legend: Any, model: dict) -> list:
     """校验绑定里的可选 ``legend`` 合同（就地返回它）；判据唯一出处。
 
@@ -6758,6 +6761,22 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
             and item["label_metrics"] not in chartfields.LEGEND_LABEL_METRICS_VALUES
         ):
             raise ChartModelError("chart_model_invalid", "invalid legend label metrics")
+        if "title_align" in item and item["title_align"] not in (
+            chartfields.LEGEND_TITLE_ALIGN_VALUES
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid legend title alignment")
+        if "title_gap" in item and not -1 <= _finite(item["title_gap"], "legend title gap") <= 10:
+            raise ChartModelError("chart_model_invalid", "invalid legend title gap")
+        if "key_background" in item:
+            backing = item["key_background"]
+            _keys(backing, chartfields.LEGEND_KEY_BACKGROUND_KEYS, "legend key background")
+            color = backing.get("color")
+            if not (color == "none" or isinstance(color, str) and _HEX_COLOR.fullmatch(color)):
+                raise ChartModelError("chart_model_invalid", "invalid legend key background")
+            if not 0 <= _finite(backing.get("inset"), "legend key inset") <= 1:
+                raise ChartModelError("chart_model_invalid", "invalid legend key inset")
+            if not -2 <= _finite(backing.get("rise", 0), "legend key rise") <= 2:
+                raise ChartModelError("chart_model_invalid", "invalid legend key rise")
         if "follow_visibility" in item and type(item["follow_visibility"]) is not bool:
             raise ChartModelError("chart_model_invalid", "invalid legend visibility policy")
         if "frame_over_keys" in item and type(item["frame_over_keys"]) is not bool:

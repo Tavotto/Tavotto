@@ -3,6 +3,7 @@
 import copy
 import json
 import subprocess
+import xml.etree.ElementTree as ET
 
 import pytest
 
@@ -71,8 +72,7 @@ def test_opens_each_theme(tmp_path, theme):
     "steps",
     [
         [(_SERIES, "facecolor", "#228833")],
-        [(_SERIES, "edgecolor", "#000000")],
-        [(_BAR, "edgecolor", "#000000")],
+        [("axes_0.barseries_0.bar_0", "facecolor", "#228833")],
         [(_BAR, "facecolor", "#111111"), (_SERIES, "facecolor", "#228833")],
         [(_SERIES, "facecolor", "#228833"), (_BAR, "facecolor", "#111111")],
     ],
@@ -158,3 +158,72 @@ def test_opening_check_catches_a_wrong_drawing(tmp_path, spoil, said):
     spoiled = copy.deepcopy(fitted)
     spoil(spoiled)
     assert any(said in line for line in chartdoc_r.verify(fitted, render(spoiled)))
+
+
+@pytest.mark.parametrize("gid", [_SERIES, _BAR])
+def test_outline_colour_without_an_outline_is_refused_at_edit_time(tmp_path, gid):
+    source, document = _script(tmp_path), tmp_path / "d.json"
+    _ok(chartdoc.open_source(source, document))
+    said = _ok(
+        chartdoc.edit(document, [dict(object=gid, prop="edgecolor", value="#000000")], document)
+    )
+    record = said["records"][0]
+    assert not record["writable"] and "没有描边" in record["reason"]
+    assert not chartdoc.write_copy(document, tmp_path / "copy.R")["ok"]
+    assert not (tmp_path / "copy.R").exists()
+
+
+def test_results_without_samples_are_marked_and_refused_at_edit_time(tmp_path):
+    document = tmp_path / "d.json"
+    _ok(chartdoc.open_source(_script(tmp_path), document))
+    series = [o for o in chartdoc.objects(document) if o["type"] == "series"]
+    assert series and not any(o["recomputable"] for o in series)
+    said = chartdoc.set_data(document, "value_g1", 0, 9.0, tmp_path / "out.json")
+    assert not said["ok"] and "without their samples" in said["reason"]
+    assert not (tmp_path / "out.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("extra", "labels", "title"),
+    [
+        ("", ["ctrl", "treat"], "group"),
+        (' + scale_fill_discrete(labels = c("同名", "同名"))', ["同名", "同名"], "group"),
+        (' + scale_fill_discrete(labels = c("group", "cat"))', ["group", "cat"], "group"),
+        (" + guides(fill = guide_legend(reverse = TRUE))", ["treat", "ctrl"], "group"),
+        (' + guides(fill = guide_legend(title = "Guide"))', ["ctrl", "treat"], "Guide"),
+        (' + labs(fill = "an unusually long legend title here")', ["ctrl", "treat"],
+         "an unusually long legend title here"),
+        (' + scale_fill_discrete(labels = c("a much longer control group", "t"))',
+         ["a much longer control group", "t"], "group"),
+        (' + scale_x_discrete(labels = c(A = "x", B = "x", C = "y"))', ["ctrl", "treat"], "group"),
+        (' + theme(legend.key.size = grid::unit(30, "pt"))', ["ctrl", "treat"], "group"),
+        (" + theme_grey(base_size = 7)", ["ctrl", "treat"], "group"),
+    ],
+)  # fmt: skip
+def test_legend_is_drawn_where_r_draws_it(tmp_path, extra, labels, title):
+    # 打开即核对：文字、键底色、色块对 R 原图超过 0.5 pt 就打不开。
+    document, svg = tmp_path / "d.json", tmp_path / "d.svg"
+    _ok(chartdoc.open_source(_script(tmp_path, extra), document))
+    _ok(chartdoc.render(document, svg))
+    drawn = ET.fromstring(svg.read_bytes()).find(".//*[@id='axes_0.legend']")
+    text = ["".join(n.itertext()).strip() for n in drawn.iter("{http://www.w3.org/2000/svg}text")]
+    assert sorted(text) == sorted([title, *labels])
+    assert "fill: #ebebeb" in ET.tostring(drawn, encoding="unicode")
+
+
+@pytest.mark.parametrize(
+    ("extra", "reason"),
+    [
+        (' + scale_fill_discrete(labels = c("a\\nb", "c"))', "多行图例文字"),
+        (' + labs(fill = "a\\nb")', "多行图例标题"),
+        (" + scale_fill_discrete(labels = expression(alpha, beta))", "公式图例文字"),
+        (" + guides(fill = guide_legend(ncol = 2))", "多列图例"),
+        (" + theme(legend.title = element_text(hjust = 0.5))", "左对齐"),
+        (' + theme(legend.title.position = "bottom")', "图例上方"),
+        (' + theme(legend.background = element_rect(fill = "#FFEEAA"))', "图例的底色"),
+        (' + guides(fill = guide_legend(override.aes = list(colour = "black")))', "图例的底色"),
+    ],
+)
+def test_names_the_legend_feature_it_does_not_support(tmp_path, extra, reason):
+    result = chartdoc.open_source(_script(tmp_path, extra), tmp_path / "d.json")
+    assert not result["ok"] and reason in result["reason"], result["reason"]

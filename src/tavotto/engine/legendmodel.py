@@ -1971,6 +1971,8 @@ class _LegendHeading(HPacker):
 
 def build_row_layout(leg: Legend) -> None:
     """Apply the declared line boxes and outer insets to a freshly constructed legend."""
+    if hasattr(leg, "_tavotto_title_gap"):
+        leg._legend_box.sep = leg._tavotto_title_gap * leg._fontsize
     tabbed = hasattr(leg, "_tavotto_tab_rows")
     if getattr(leg, "_tavotto_label_metrics", None) == "typographic":
         for column in leg._legend_handle_box.get_children():

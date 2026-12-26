@@ -16,7 +16,6 @@ import os
 import re
 import subprocess
 import tempfile
-import warnings
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -81,6 +80,12 @@ def _default_stroke(root):
     return "#000000" if any(n.get("class") == "svglite" for n in root) else None
 
 
+def _defined(root) -> set:
+    """Nodes that only define shapes or clip areas and are not drawn themselves."""
+    hidden = (_SVG + "defs", _SVG + "clipPath")
+    return {n for d in root.iter() if d.tag in hidden for n in d.iter()}
+
+
 def segments(svg: str, legend_left: float) -> list:
     """Every straight axis-parallel stroke: (colour, direction, position, from, to, width).
 
@@ -88,8 +93,7 @@ def segments(svg: str, legend_left: float) -> list:
     """
     root = ET.fromstring(svg.encode("utf-8"))
     shapes = {n.get("id"): n for n in root.iter(_SVG + "path") if n.get("id")}
-    hidden = (_SVG + "defs", _SVG + "clipPath")
-    defined = {n for d in root.iter() if d.tag in hidden for n in d.iter()}
+    defined = _defined(root)
     default = _default_stroke(root)
     found = []
 
@@ -201,6 +205,60 @@ def _find(marks, box, text):
     return found[0]
 
 
+def _legend_rows(marks: dict, box: dict, facts: dict):
+    """(title mark or None, rows) as R drew them, top to bottom.
+
+    Levels are told apart by key colour and texts by where they sit, so labels may
+    repeat, read like the title or be listed in any order.
+    """
+    cell_w, cell_h = facts["legend_key"]["width"], facts["legend_key"]["height"]
+    rows = []
+    for level, color in enumerate(facts["fills"], 1):
+        _need(color in marks["keys"], "图例认不出来")
+        x0, y0, x1, y1 = marks["keys"][color]
+        left, top = (x0 + x1 - cell_w) / 2, (y0 + y1 - cell_h) / 2
+        rows.append(dict(level=level, color=color, key=(x0, y0, x1, y1), x=left, y=top))
+    rows.sort(key=lambda r: r["y"])
+    _need(max(r["x"] for r in rows) - min(r["x"] for r in rows) < 0.5, "暂不支持多列图例")
+    texts = [m for m in marks["texts"] if _inside(m, box)]
+    title = [m for m in texts if m["y"] < rows[0]["y"]]
+    _need(len(title) <= 1, "暂不支持多行图例标题")
+    taken = len(title)
+    for row in rows:
+        own = [
+            m
+            for m in texts
+            if row["y"] <= m["y"] <= row["y"] + cell_h and m["x"] > row["x"] + cell_w
+        ]
+        _need(len(own) <= 1, "暂不支持多行图例文字")
+        row["text"] = own[0] if own else None
+        taken += len(own)
+    _need(taken == len(texts), "暂不支持多行图例文字")
+    return (title[0] if title else None), rows
+
+
+def _paint(svg: str, left: float) -> list:
+    """Visible boxes in the legend area: (fill, outline, x0, y0, x1, y1).
+
+    Covers key backgrounds, keys and a legend's own box.
+    """
+    root = ET.fromstring(svg.encode("utf-8"))
+    default, hidden = _default_stroke(root), _defined(root)
+    found = []
+    for node in root.iter():
+        if node in hidden or node.tag not in (_SVG + "rect", _SVG + "path"):
+            continue
+        box = _box(node)
+        if not box or box[0] < left:
+            continue
+        fill, stroke = _style(node, "fill"), _style(node, "stroke") or default
+        fill = "" if fill in (None, "NONE", "#FFFFFF") else fill
+        stroke = "" if stroke in (None, "NONE") else stroke
+        if fill or stroke:
+            found.append((fill, stroke, *box))
+    return sorted(found)
+
+
 def draft(script: Path) -> tuple[dict, dict]:
     """(facts read from R, draft built from them)."""
     script = Path(script).resolve()
@@ -213,8 +271,9 @@ def draft(script: Path) -> tuple[dict, dict]:
 def build(facts: dict, source: str) -> dict:
     cells, panel = facts["cells"], facts["cells"]["panel"]
     legend = cells.get("legend")
-    levels = facts["level_labels"]
-    legend_left = legend["x0"] if legend else float("inf")
+    levels = facts["levels"]
+    # The cell edge and a legend's own box share a coordinate up to rounding.
+    legend_left = legend["x0"] - 0.5 if legend else float("inf")
     marks = landmarks(source, legend_left, set(facts["fills"]))
     colors = set(facts["fills"]) | {b["fill"] for b in facts["bars"] if b.get("fill")}
     drawn = landmarks(source, legend_left, colors)["bars"]
@@ -300,6 +359,11 @@ def build(facts: dict, source: str) -> dict:
         put("axes_0.yticks", minor_visible=True, minor_mode="step", minor_step=steps[0])
         put("axes_0.yticks", minor_length=0.0)
 
+    names = [""] * len(levels)
+    if levels:
+        _need(legend and facts["legend_key"], "图例认不出来")
+        for row in _legend_rows(marks, legend, facts)[1]:
+            names[row["level"] - 1] = row["text"]["text"] if row["text"] else ""
     columns, metadata, series = {}, {}, []
     for index, color in enumerate(facts["fills"], 1):
         bars = sorted((b for b in facts["bars"] if b["level"] == index), key=lambda b: b["x"])
@@ -328,15 +392,19 @@ def build(facts: dict, source: str) -> dict:
                     edgecolor="none",
                     linewidth=0,
                     bar_width=bars[0]["width"],
-                    label=levels[index - 1] if levels else "",
+                    label=names[index - 1] if levels else "",
                 ),
             )
         )
 
-    targets = {"tick_x": [], "tick_y": []}
-    for dim, labels in (("x", categories), ("y", facts["y_labels"])):
-        for text in labels:
-            targets[f"tick_{dim}"].append(_find(marks, cells[f"axis_{dim}"], text))
+    targets = {}
+    for dim, labels, along, sign in (("x", categories, "x", 1), ("y", facts["y_labels"], "y", -1)):
+        drawn_ticks = sorted(
+            (m for m in marks["texts"] if _inside(m, cells[f"axis_{dim}"])),
+            key=lambda m: sign * m[along],
+        )
+        _need([m["text"] for m in drawn_ticks] == list(labels), "暂不支持多行或重排的刻度字")
+        targets[f"tick_{dim}"] = drawn_ticks
     for dim, box in (("x", "xlab"), ("y", "ylab")):
         if facts[f"{dim}label"]:
             targets[f"title_{dim}"] = _find(marks, cells[box], facts[f"{dim}label"])
@@ -344,45 +412,65 @@ def build(facts: dict, source: str) -> dict:
     legends = []
     if levels:
         _need(legend and len(marks["keys"]) == len(levels), "图例认不出来")
-        keys = [marks["keys"][c] for c in facts["fills"]]
-        names = [_find(marks, legend, text) for text in levels]
+        title, rows = _legend_rows(marks, legend, facts)
         size = facts["text"]["legend"]["size"]
-        x0, y0, x1, y1 = keys[0]
-        pitch = keys[1][1] - y0 if len(keys) > 1 else y1 - y0
-        height = y1 - y0
+        cell_w, cell_h = facts["legend_key"]["width"], facts["legend_key"]["height"]
+        first = rows[0]
+        pitch = rows[1]["y"] - first["y"] if len(rows) > 1 else cell_h
+        labelled = next((r for r in rows if r["text"]), None)
+        pad = labelled["text"]["x"] - first["x"] - cell_w if labelled else 0.0
+        x0, y0, x1, y1 = first["key"]
+        backing = [
+            f
+            for f in _paint(source, legend_left)
+            if f[0] and abs(f[4] - f[2] - cell_w) < 0.1 and abs(f[5] - f[3] - cell_h) < 0.1
+        ]
+        spacing = (pitch - cell_h) / size
         legends.append(
             dict(
                 id="main",
                 axes="panel",
                 node="legend",
-                rect=[x0, y0, legend["x1"] - x0, pitch * len(levels)],
+                rect=[first["x"], first["y"], legend["x1"] - first["x"], pitch * len(rows)],
                 anchor="upper left",
                 # matplotlib: box = size * handle_height - 0.35 * size * (handle_height - 0.7)
-                handle_height=(height / size - 0.245) / 0.65,
+                handle_height=(cell_h / size - 0.245) / 0.65,
+                title_align="left",
+                title_gap=spacing,
+                key_background=dict(
+                    color=backing[0][0] if backing else "none",
+                    rise=0.0,
+                    inset=max(0.0, (cell_w - (x1 - x0)) / 2 / size),
+                ),
                 entries=[
-                    dict(index=i, series=f"g{i + 1}", label=text) for i, text in enumerate(levels)
+                    dict(index=i, series=f"g{r['level']}", label=names[r["level"] - 1])
+                    for i, r in enumerate(rows)
                 ],
             )
         )
-        title = facts["legend_title"]
         put(
             "axes_0.legend",
             frameon=False,
             fontsize=size,
             borderpad=0.0,
-            handlelength=(x1 - x0) / size,
-            handletextpad=(names[0]["x"] - x1) / size,
-            labelspacing=(pitch - height) / size,
+            handlelength=cell_w / size,
+            handletextpad=pad / size,
+            labelspacing=spacing,
         )
         if title:
             put(
                 "axes_0.legend",
-                title=title,
+                title=title["text"],
                 title_fontsize=facts["text"]["legend_title"]["size"],
             )
-            targets["legend_title"] = _find(marks, legend, title)
-        targets["key"] = keys[0]
+            targets["legend_title"] = title
+        targets["key"] = first["key"]
+        targets["key_color"] = first["color"]
+        targets["key_label"] = first["text"]
 
+    # A legend rebuild re-samples the series, so lay the legend out before any
+    # single bar is painted: R's legend does not follow one painted bar.
+    overrides.sort(key=lambda o: o["gid"] != "axes_0.legend")
     return dict(
         page=facts["page"],
         default_fontfamily=family,
@@ -396,7 +484,9 @@ def build(facts: dict, source: str) -> dict:
         source_texts=marks["texts"],
         source_keys=marks["keys"],
         panel=panel,
+        legend_size=facts["text"]["legend"]["size"] if levels else None,
         source_bars=drawn,
+        source_paint=_paint(source, legend_left),
         source_segments=segments(source, legend_left),
         source_background=background(source, _corners(panel)),
     )
@@ -439,9 +529,20 @@ def calibrate(found: dict, render, passes: int = 3) -> dict:
                 index, axis = (1, "y") if name == "title_x" else (0, "x")
                 offset[index] += want[axis] - got[axis]
         if "key" in targets:
-            first = marks["keys"].get(result["series"][0]["style"]["facecolor"])
+            first = marks["keys"].get(targets["key_color"])
             _need(first, "渲染结果里缺图例色块")
-            result["legends"][0]["rect"][1] += targets["key"][1] - first[1]
+            entry, moved = result["legends"][0], 0.0
+            if "legend_title" in targets:
+                want, got = targets["legend_title"], ours(targets["legend_title"])
+                moved = (targets["key"][1] - want["y"]) - (first[1] - got["y"])
+                entry["title_gap"] += moved / found["legend_size"]
+            # ggplot centres a label beside its key; match that by raising the key.
+            raised, label = 0.0, targets.get("key_label")
+            if label:
+                got = ours(label)
+                raised = (label["y"] - targets["key"][1]) - (got["y"] - first[1])
+                entry["key_background"]["rise"] += raised / found["legend_size"]
+            entry["rect"][1] += targets["key"][1] - first[1] - moved + raised
     return result
 
 
@@ -450,16 +551,11 @@ def _place(bar):
 
 
 def verify(found: dict, svg: str) -> list[str]:
-    """Differences from R's drawing: texts, legend keys, bars, straight strokes, background.
-
-    The legend title's position is a known gap of the format (no alignment field);
-    it does not refuse the figure, but its amount is always warned about.
-    """
+    """Differences from R's drawing: texts, legend keys, bars, straight strokes, background."""
     keys = found["source_keys"]
     left = found["legends"][0]["rect"][0] - 1 if found["legends"] else float("inf")
     marks = landmarks(svg, left, set(keys))
     ours = landmarks(svg, float("inf"), set())["texts"]
-    title = found["targets"].get("legend_title")
     wrong = []
     for want in found["source_texts"]:
         same = [t for t in ours if t["text"] == want["text"]]
@@ -468,9 +564,7 @@ def verify(found: dict, svg: str) -> list[str]:
             continue
         got = min(same, key=lambda t: abs(t["x"] - want["x"]) + abs(t["y"] - want["y"]))
         off = max(abs(got["x"] - want["x"]), abs(got["y"] - want["y"]))
-        if off > TOLERANCE_PT and title and want["text"] == title["text"]:
-            warnings.warn(f"图例标题位置与 R 差 {off:.2f} pt（格式缺少对齐字段）", stacklevel=2)
-        elif off > TOLERANCE_PT:
+        if off > TOLERANCE_PT:
             wrong.append(f"“{want['text']}”位置差 {off:.2f} pt")
         for key, name in (("family", "字体"), ("color", "颜色")):
             if want[key] and str(got[key]).lower() != str(want[key]).lower():
@@ -479,6 +573,12 @@ def verify(found: dict, svg: str) -> list[str]:
             wrong.append(f"“{want['text']}”字号是 {got['size']}，R 是 {want['size']}")
     if len(ours) != len(found["source_texts"]):
         wrong.append(f"文字条数 {len(ours)}，R 是 {len(found['source_texts'])}")
+    theirs, mine = found["source_paint"], _paint(svg, left)
+    if len(theirs) != len(mine) or any(
+        a[:2] != b[:2] or max(abs(x - y) for x, y in zip(a[2:], b[2:])) > TOLERANCE_PT
+        for a, b in zip(theirs, mine)
+    ):
+        wrong.append("图例的底色、描边或色块对不上")
     for color, box in keys.items():
         got = marks["keys"].get(color)
         if not got or max(abs(a - b) for a, b in zip(got, box)) > TOLERANCE_PT:
@@ -625,6 +725,9 @@ def plan(document: dict, view: dict) -> list[dict]:
             bars = bars[int(at[2]) : int(at[2]) + 1]
         if not bars:
             record["reason"] = "脚本里找不到这根柱"
+            continue
+        if edit["prop"] == "edgecolor" and not all(bar.get("edge_width") for bar in bars):
+            record["reason"] = "柱子现在没有描边，只改描边颜色在画面上看不到，写进脚本却会画出描边"
             continue
         record["locators"] = [
             dict(
