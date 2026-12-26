@@ -58,7 +58,7 @@ def _coalesced(sub: dict) -> dict:
     return {"closed": closed, "nodes": nodes}
 
 
-def _trim_straight(sub: dict, *, keep_start: bool = False) -> dict:
+def _trim_straight(sub: dict, *, keep_start: bool = False, tol: float = FLAT_MM) -> dict:
     """去掉直线中间多余的点。只处理 _coalesced 返回的副本。"""
     nodes, closed = sub["nodes"], sub["closed"]
     least = 3 if closed else 2
@@ -69,21 +69,21 @@ def _trim_straight(sub: dict, *, keep_start: bool = False) -> dict:
             i += 1
             continue
         a, n, b = nodes[i - 1], nodes[i], nodes[(i + 1) % len(nodes)]
-        if _straight(a, n) and _straight(n, b) and _between(a["p"], n["p"], b["p"]):
+        if _straight(a, n) and _straight(n, b) and _between(a["p"], n["p"], b["p"], tol):
             nodes.pop(i)
             continue
         i += 1
     return {"closed": closed, "nodes": nodes}
 
 
-def _between(a, p, b) -> bool:
+def _between(a, p, b, tol: float) -> bool:
     ab = _d(a, b)
     if ab < pathquality.EPS_MM:
         return False
     ux, uy = (b[0] - a[0]) / ab, (b[1] - a[1]) / ab
     along = (p[0] - a[0]) * ux + (p[1] - a[1]) * uy
     off = abs((p[0] - a[0]) * uy - (p[1] - a[1]) * ux)
-    return off <= FLAT_MM and 0 <= along <= ab
+    return off <= tol and 0 <= along <= ab
 
 
 #: 两侧手柄差不到这么多（弧度，10°）= 想画平滑；对齐后曲线挪动不超过 `_UNSEEN_MM` 才对齐
@@ -134,12 +134,13 @@ def _turned(p: tuple, v: tuple, t: float) -> tuple[float, float]:
 
 def _anchors(sub: dict, *, keep_start: bool = False) -> dict:
     sub = _coalesced(sub)
-    if compacted := drawanchors.compact(sub):
+    limit = drawanchors.deviation_limit(sub)
+    if compacted := drawanchors.compact(sub, limit):
         # 已逐段核对过误差，不能再移动手柄。
         return _mark_smooth(scenecurves.with_extrema(compacted))
-    return _mark_smooth(
-        scenecurves.with_extrema(_line_up(_trim_straight(sub, keep_start=keep_start)))
-    )
+    # 拒绝拟合后，去多余直线节点也不能用比刚才更宽的容差。
+    sub = _trim_straight(sub, keep_start=keep_start, tol=min(FLAT_MM, limit))
+    return _mark_smooth(scenecurves.with_extrema(_line_up(sub)))
 
 
 # ------------------------------------------------------------------ 拆开
