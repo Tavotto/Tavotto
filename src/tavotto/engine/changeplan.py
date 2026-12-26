@@ -44,6 +44,7 @@ from . import (
     answerchecks,
     answerfacts,
     config,
+    drawdetail,
     drawhost,
     drawlinks,
     figure_facts as facts_mod,
@@ -4211,7 +4212,7 @@ def ask_vector_edits(
     )
     if whole and broken is not None and "data-detail" in str(broken["op"].get("svg") or ""):
         try:
-            request = svgdraw.detail_request(str(broken["op"]["svg"]))
+            request = drawdetail.read(str(broken["op"]["svg"]), svgdraw.detail_source)
         except ValueError as exc:
             raise PlanFailure("change_plan_model_failed", "incomplete detail groups") from exc
         if request is not None:
@@ -4222,7 +4223,7 @@ def ask_vector_edits(
             completed = _structured(
                 svgdraw.revise_parts_system(canvas.get("page")),
                 request.prompt(instruction),
-                lambda answer: svgdraw.fill_details(request, answer),
+                lambda answer: drawdetail.complete(request, answer, svgdraw.detail_source),
                 selection,
                 max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
                 timeout_s=VECTOR_TIMEOUT_S,
@@ -4331,7 +4332,8 @@ def _edited_svg(
             selection,
             max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
             # 只在整图修正通道容纳补完后的长稿。初次提问的预算不变。
-            max_input_chars=svgdraw.review_capacity(MODEL_MAX_INPUT_CHARS, len(svg)),
+            max_input_chars=MODEL_MAX_INPUT_CHARS
+            + min(len(svg), drawdetail.MAX_SHEET_CHARS + drawdetail.MAX_FILL_CHARS),
             timeout_s=VECTOR_TIMEOUT_S,
             images=images,
             images_sent=images_sent,
@@ -4552,7 +4554,7 @@ def revise_drawing(
     )
     if svg == drawing["svg"]:
         return first
-    if not svgdraw.kept_details(svg, drawing.get("instances")):
+    if not drawdetail.retained(svg, drawing.get("instances"), svgdraw.detail_source):
         return first
     ops = [{**op, "svg": svg} if op.get("op") == "draw_svg" else op for op in first["ops"]]
     new = _validate_vector_ops({"ops": ops}, canvas, instruction, None, locale)

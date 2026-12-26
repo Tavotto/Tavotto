@@ -13,7 +13,7 @@ import re
 
 from .. import richtext
 from ..rendercore import svgimport
-from . import agentobjects, drawclean, drawdetail, drawlinks, mechcheck, scenecurves, vectorgeom
+from . import agentobjects, drawclean, drawlinks, mechcheck, scenecurves, vectorgeom
 
 PT = svgimport.MM_PER_PT
 #: 组最多几层、一条虚线最多几段（与 `profiles/agent_objects.json` 的预算同一个数，超出的收拢，不为它退回整张图）
@@ -126,10 +126,6 @@ def built_from_items(proposal: dict, limit: int) -> bool:
         and len(op["items"]) > limit
         for op in ops
     )
-
-
-def review_capacity(budget: int, length: int) -> int:
-    return budget + min(length, drawdetail.MAX_SHEET_CHARS + drawdetail.MAX_FILL_CHARS)
 
 
 def revise_parts_system(page: dict | None) -> str:
@@ -293,28 +289,9 @@ def _safe_ids(text: str) -> tuple[str, dict[str, str]]:
     return _REF.sub(point, text), names
 
 
-def _prepare_detail(svg: str) -> tuple[str, dict[str, str]]:
+def detail_source(svg: str) -> tuple[str, dict[str, str]]:
     # 补完组前按同一规则映射原名，但不宽容地删标签。危险写法和损坏片段应被整份拒绝。
     return _safe_ids(_entities(svg))
-
-
-def detail_request(svg: str) -> drawdetail.Request | None:
-    return drawdetail.read(svg, _prepare_detail)
-
-
-def fill_details(request: drawdetail.Request, answer: object) -> dict:
-    svg, counts = drawdetail.complete(request, answer, _prepare_detail)
-    return {"svg": svg, "instances": counts}
-
-
-def kept_details(svg: str, expected: dict[str, int] | None) -> bool:
-    if not expected:
-        return True
-    try:
-        placed = drawdetail.placements(svg, set(expected), _prepare_detail)
-        return all(placed.get(key, 0) >= count for key, count in expected.items())
-    except ValueError:
-        return False
 
 
 def tidy(svg: object, page: dict | None) -> tuple[str, dict[str, str]]:
@@ -345,16 +322,20 @@ def tidy(svg: object, page: dict | None) -> tuple[str, dict[str, str]]:
         f"width='{box[2] * k:g}mm' height='{box[3] * k:g}mm' {attrs.strip().rstrip('/')}>"
     )
     cleaned = head + text[root.end() :]
-    try:
-        missing = drawdetail.unfinished(cleaned, names)
-    except ValueError as exc:
-        raise SvgDrawError("含 data-detail 的 SVG 不完整，请核对标签和本地引用") from exc
-    if missing:
-        keys = "、".join(k[:60] for k in missing[: drawdetail.MAX_PARTS])
-        raise SvgDrawError(
-            f"还有未完成的组（{keys}）。请在原位补完这些组、去掉 data-detail 后再提交，"
-            "用 edits 只替换这几个空组即可。"
-        )
+    if "data-detail" in cleaned:
+        # 只有声明了空组的整图才需要额外读结构。普通图及通用 SVG 粘贴保持原有开销。
+        from . import drawdetail
+
+        try:
+            missing = drawdetail.unfinished(cleaned, names)
+        except ValueError as exc:
+            raise SvgDrawError("含 data-detail 的 SVG 不完整，请核对标签和本地引用") from exc
+        if missing:
+            keys = "、".join(k[:60] for k in missing[: drawdetail.MAX_PARTS])
+            raise SvgDrawError(
+                f"还有未完成的组（{keys}）。请在原位补完这些组、去掉 data-detail 后再提交，"
+                "用 edits 只替换这几个空组即可。"
+            )
     return cleaned, names
 
 

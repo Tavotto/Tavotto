@@ -219,7 +219,7 @@ def placements(svg: str, expected: set[str], prepare: Prepare) -> dict[str, int]
     return counts
 
 
-def complete(request: Request, answer: object, prepare: Prepare) -> tuple[str, dict[str, int]]:
+def complete(request: Request, answer: object, prepare: Prepare) -> dict:
     fragments = _fragments(request, answer)
     pieces = []
     cursor = 0
@@ -233,4 +233,15 @@ def complete(request: Request, answer: object, prepare: Prepare) -> tuple[str, d
         raise ValueError("nested request")
     if _structure(root, names, pending, filled=True) != request.structure:
         raise ValueError("changed surrounding layers")
-    return svg, placements(svg, pending, prepare)
+    return {"svg": svg, "instances": placements(svg, pending, prepare)}
+
+
+def retained(svg: str, expected: dict[str, int] | None, prepare: Prepare) -> bool:
+    """自动审图时不能删掉局部，手工改图与下一次指令不受此限制。"""
+    if not expected:
+        return True
+    try:
+        placed = placements(svg, set(expected), prepare)
+    except ValueError:
+        return False
+    return all(placed[key] >= count for key, count in expected.items())
