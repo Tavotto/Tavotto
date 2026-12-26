@@ -65,6 +65,7 @@
   },
   "key_regression_tests": [
     "tests/test_compat_guardian_families.py::RealRepro::test_g4_minimal_repro_draws_on_the_product_path",
+    "tests/test_compat_guardian_families.py::RealRepro::test_g4_with_the_sandbox_chosen_draws_in_the_project_copy",
     "tests/test_compat_guardian_families.py::RealRepro::test_g4_with_the_sandbox_chosen_still_differs_by_design",
     "tests/test_compat_guardian_families.py::RealRepro::test_g4_data_that_is_really_missing_is_still_reported",
     "tests/test_runtime_probe_hint.py::test_pyarrow_reading_a_cwd_relative_parquet_points_at_the_script_dir",

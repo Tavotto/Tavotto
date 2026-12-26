@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -178,11 +179,13 @@ def _tavotto(project: Path, workdir_mode: str | None = None) -> dict:
     work.mkdir()
     evidence = project.parent / "evidence"
     evidence.mkdir()
+    # 隔离环境不带本进程的变量：`no_project_copy` 设的开关要单独传过去
+    switch = {k: v for k, v in os.environ.items() if k == "TAVOTTO_PROJECT_COPY"}
     # 进程树清理（Windows 用 Job Object）：引擎 worker 可能比直接子进程活得久，还占着沙盒目录，
     # 临时目录就删不掉（WinError 32）
     process = package_smoke.run_isolated_command(
         [sys.executable, "-c", code, str(project), workdir_mode or ""],
-        env=cg.isolated_env(work),
+        env={**cg.isolated_env(work), **switch},
         cwd=project.parent,
         evidence=evidence,
         timeout=180,
@@ -255,6 +258,18 @@ class RealRepro(unittest.TestCase):
         self.assertEqual(len(tavotto["stems"]), 1, tavotto)
         self.assertEqual(verdict["outcome"], "no_difference", verdict)
 
+    @unittest.skipUnless(importlib.util.find_spec("pyarrow"), "pyarrow not installed")
+    def test_g4_with_the_sandbox_chosen_draws_in_the_project_copy(self):
+        """用户选了沙盒：在项目副本里跑（ADR 0255），C++ 读取器也读得到同目录数据，与原生无差异。"""
+        verdict, native, tavotto = self.run_family(
+            "G4-cwd-relative-reader-zero-figures", workdir_mode="sandbox"
+        )
+        self.assertEqual((native["exit_status"], native["figure_count"]), (0, 1), native)
+        self.assertIsNone(tavotto.get("error"), tavotto)
+        self.assertEqual(len(tavotto["stems"]), 1, tavotto)
+        self.assertEqual(verdict["outcome"], "no_difference", verdict)
+
+    @pytest.mark.no_project_copy
     @unittest.skipUnless(importlib.util.find_spec("pyarrow"), "pyarrow not installed")
     def test_g4_with_the_sandbox_chosen_still_differs_by_design(self):
         """用户自己选了沙盒是一个决定，运行时证据不覆盖它（ADR 0047 护栏）：原生出图、Tavotto 零图并带
