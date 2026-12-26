@@ -83,6 +83,16 @@ describe('同一画法的几张备选', () => {
     expect(qa('[data-candidate-quantity]').map((n) => n.textContent)).toEqual(['[1] … [2]', '[3] … [4]'])
   })
 
+  it('来自同一表的不同指标同样标出原名，连同图型提供给读屏', async () => {
+    const a = { values: { x: 'time', y: ['red signal', 'blue signal'] }, quantity: 'signal' }
+    const b = { values: { x: 'time', y: ['Current'] }, quantity: '<b>Current</b>' }
+    await show('line_points', a, b)
+    expect(q('[data-candidate-title]')!.textContent).toContain(a.quantity)
+    expect(qa('[data-candidate-quantity]').map((n) => n.textContent)).toEqual([a.quantity, b.quantity])
+    expect(q('[data-candidate-quantity] b')).toBeNull()
+    expect(qa('[data-candidate-switch] button')[1]?.getAttribute('aria-label')).toContain(b.quantity)
+  })
+
   it('共用横轴的分格仍说明横轴刻度相同', async () => {
     await show('trend_facets', { values: { x: 'Day', panels: [0, 1] } }, {})
     expect(q('[data-candidate-why]')!.textContent).toContain('横轴刻度相同')
@@ -177,6 +187,31 @@ describe('右栏「误差棒」一行', () => {
     propose.mockReset()
     setCurrentProjectId('pa')
     useDataFigureStore.getState().clear()
+  })
+
+  it('换指标预览时纵轴显示图上的列，既不把预览当成选列也不选上未知列', async () => {
+    const ys = ['A signal', 'B signal']
+    const rolesNow = { ...roles, y: ys[0], yAll: ys, yExtra: 1, options: { ...roles.options, y: [...ys, 'Current'] } }
+    const candidates = candidatesFromResponse([
+      item('a', 'line_err', { quantity: 'signal', values: { x: 'x', y: ys } }),
+      item('b', 'line_points', { quantity: 'Current', values: { x: 'x', y: ['Current'] } }),
+      item('c', 'line_points', { quantity: 'other', values: { x: 'x', y: ['Current', 'unknown'] } }),
+      item('d', 'line_points', { quantity: 'other x', values: { x: 'z', y: ['Current'] } }),
+    ], 'pa')
+    seed('line_err', {}, { candidates, roles: rolesNow, thumbs: { a: 'ready', b: 'ready', c: 'ready', d: 'ready' } })
+    await mount(<DataPanel />)
+    const shown = () => q('[data-data-role="y"]')!.textContent
+    expect(shown()).toContain(ys.join('、'))
+    await act(async () => useDataFigureStore.getState().selectPreview('b'))
+    expect(shown()).toContain('Current')
+    expect(shown()).not.toContain('signal')
+    for (const id of ['a', 'c', 'd']) {
+      await act(async () => useDataFigureStore.getState().selectPreview(id))
+      expect(shown()).toContain(ys.join('、'))
+    }
+    expect(useDataFigureStore.getState().roles).toEqual(rolesNow)
+    expect(useDataFigureStore.getState().answers).toEqual({})
+    expect(propose).not.toHaveBeenCalled()
   })
 
   it('error 是 unknown 且没确认：在「需要你确认」下面，当前值「还不确定」，选项是三种；选了发 answers.error，确认后搬到列角色下面', async () => {

@@ -155,3 +155,15 @@ export function previewOf(candidates: Candidate[], thumbs: Record<string, ThumbS
   const hit = previewKey ? visible.find((c) => candidateIdentity(c) === previewKey && thumbs[c.id] === 'ready') : undefined
   return hit ?? visible[0] ?? null
 }
+
+/** 同一横轴可以分别报告几个量。响应的列角色只描述首图，换图预览时读这一张的原列。
+ * 只接受可选列的完整列表，不把转成长表后的列名、其他横轴的选列或预览动作写进用户答案。
+ */
+export function previewValueColumns(roles: ColumnRoles | null, shown: Candidate | null): string[] {
+  const first = roles?.yAll ?? []
+  if (!roles || roles.stack || roles.wide || roles.field || !shown?.quantity || shown.reading) return first
+  const values = shown.values
+  const names = values?.y
+  if ((values?.x ?? null) !== roles.x || !Array.isArray(names) || !names.length) return first
+  return names.every((c): c is string => typeof c === 'string' && roles.options.y.includes(c)) ? names : first
+}

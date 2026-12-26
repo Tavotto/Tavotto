@@ -184,9 +184,8 @@ export function CandidateStage({
           : b.values,
     )
   const title = (c: string) => (known(c) ? t(`dataFigureV2.candidate.${c}.title`) : t('dataFigureV2.candidate.other.title'))
-  // 对成对的正负误差和独立坐标，各张标题相同。附上原表的误差来源或编号范围。
-  const detail = (it: Candidate) => (it.error_lower_column || Array.isArray(it.values?.pairs)) ? it.quantity : undefined
-  const optionName = (it: Candidate) => [title(it.title_code), detail(it)].filter(Boolean).join(' · ')
+  // 指标、误差来源或坐标编号取自原表。主图、缩略图和读屏名称都要能区分它们。
+  const optionName = (it: Candidate) => [title(it.title_code), it.quantity].filter(Boolean).join(' · ')
   // 带误差线 / 误差带的画法：说明里写的是这张图**实际**画的那一种（用户在「需要你确认」里改过就跟着变），没有这一项的按默认的标准差说
   // 取自表里现成误差列的两种画法（`points_err` / `line_err`）说明里写列名（用户数据，只当文本），不写误差种类（`unknown` 时没法写）
   const why = (c: string, error?: string | null, column?: string, multi = false, barPoints = false) =>
@@ -417,7 +416,7 @@ export function CandidateStage({
                 <>
                   <FigureThumb src={it.thumb} alt="" onSettled={(ok) => onThumb(it.id, ok)} className="aspect-16/10" />
                   <span className="truncate">{title(it.title_code)}</span>
-                  {detail(it) && <span data-candidate-quantity className="truncate text-xs font-normal text-ink-3">{detail(it)}</span>}
+                  {it.quantity && <span data-candidate-quantity className="truncate text-xs font-normal text-ink-3">{it.quantity}</span>}
                   {it.reading && (
                     <span data-candidate-reading={it.reading.code} className="truncate text-xs font-normal text-ink-3" title={readingText(it)}>
                       {readingText(it)}
