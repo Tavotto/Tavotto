@@ -287,3 +287,58 @@ def test_a_sampled_zero_span_bezier_is_not_merged_when_its_handles_draw_a_loop()
     trace = samples(subpath(obj))
     assert min(y for x, y in trace if x < 10.1) < 42.2
     assert min(x for x, y in trace) < 8.4
+
+
+@pytest.mark.parametrize("count,offset", [(120, 0.25), (121, 6.25), (144, 10.5), (250, 3.85)])
+@pytest.mark.parametrize("direction", [1, -1])
+def test_oval_starting_between_quadrants_keeps_its_seam_and_four_extrema(count, offset, direction):
+    # 与读入后的标注精度一致。不能假定首点是右顶点，也不能改虚线的起笔相位。
+    pts = []
+    for i in range(count):
+        t = math.tau * (direction * i + offset) / count
+        pts.append((round(60 + 32 * math.cos(t), 2), round(40 + 14 * math.sin(t), 2)))
+    obj = drawing(pts, closed=True, attrs="stroke='#324' stroke-dasharray='2 1' fill='none'")
+    assert "dashPattern" in obj
+    sub = subpath(obj)
+    assert sub["closed"]
+    nodes = sub["nodes"]
+    assert len(nodes) == 5
+    assert nodes[0]["p"] == pytest.approx(pts[0], abs=0.001)
+    # 保持绕向，起笔方向与输入的起笔相同。
+    u, v = nodes[0]["out"], pts[1]
+    assert sum((a - c) * (b - c) for a, b, c in zip(u, v, pts[0])) > 0
+    extremes = [(60, 26), (92, 40), (60, 54), (28, 40)]
+    for x, y in extremes:
+        assert min(math.dist(n["p"], (x, y)) for n in nodes) < 0.04
+    assert all(n.get("smooth") for n in nodes)
+    assert_follows(sub, pts)
+
+
+def test_an_oval_with_a_local_notch_still_exposes_the_tip():
+    pts = ellipse(144)
+    pts = pts[5:] + pts[:5]
+    x, y = pts[11]
+    pts[11] = (x - 0.5, y - 0.5)
+    sub = subpath(drawing(pts, closed=True))
+    assert min(math.dist(n["p"], pts[11]) for n in sub["nodes"]) < 0.001
+    assert_follows(sub, pts)
+
+
+def test_a_sparse_polygon_is_not_silently_regularised_to_an_ellipse():
+    pts = ellipse(16)
+    sub = subpath(drawing(pts, closed=True))
+    assert len(sub["nodes"]) == len(pts)
+    assert_follows(sub, pts)
+
+
+@pytest.mark.parametrize("offset,direction", [(0, 1), (0, -1), (30, 1), (60, -1), (90, 1)])
+def test_dashed_oval_does_not_restart_the_dash_pattern_at_a_different_quadrant(offset, direction):
+    ring = ellipse()
+    pts = [ring[(offset + direction * k) % len(ring)] for k in range(len(ring))]
+    obj = drawing(pts, closed=True, attrs="stroke='#354' stroke-dasharray='5 1 2 1' fill='none'")
+    assert obj.get("dashPattern")
+    sub = subpath(obj)
+    assert len(sub["nodes"]) == 4
+    assert sub["nodes"][0]["p"] == pytest.approx(pts[0], abs=0.001)
+    assert sub["nodes"][1]["p"] == pytest.approx(pts[30], abs=0.001)
+    assert (obj.get("shape") == "ellipse") == (not offset and direction == 1)

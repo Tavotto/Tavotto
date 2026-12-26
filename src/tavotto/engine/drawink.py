@@ -232,6 +232,29 @@ class _Layer:
             out.extend(zip(points, points[1:]))
         return out
 
+    @cached_property
+    def contrast_bounds(self) -> tuple[str, ...]:
+        """只在整个不透明渐变都看不清字时提示，不能只看色标处的对比度。
+
+        sRGB 任一分量都在色标的最小值和最大值之间，相对亮度随各分量单调增加。
+        以两个包住所有可能背景色的明暗端点给对比度设上界。透明度由 covers 先查。
+        """
+        gradient = self.obj.get("fillGradient")
+        if not gradient:
+            return (self.obj["fill"],)
+        colors = []
+        for stop in gradient.get("stops", ()):
+            rgb = palettecolor.hex_to_rgb01(stop.get("color"))
+            if rgb is None:
+                return ()
+            colors.append(rgb)
+        if len(colors) < 2:
+            return ()
+        return tuple(
+            "#" + "".join(f"{round(bound(channel) * 255):02x}" for channel in zip(*colors))
+            for bound in (min, max)
+        )
+
     def covers(self, ink: _Ink) -> bool:
         """文字整段在不透明的填充里才算。凹形或带孔的路径不能只看外框。"""
         o = self.obj
@@ -295,7 +318,7 @@ def _warnings(ink: _Ink, index: int, o: dict, layers: list[_Layer], paper: bool)
             continue
         if layer.index > index:
             return {"hidden"}
-        if not unknown and not bg.get("fillGradient") and _faint(o, bg["fill"]):
+        if not unknown and (colors := layer.contrast_bounds) and all(_faint(o, c) for c in colors):
             out.add("contrast")
         break
     else:

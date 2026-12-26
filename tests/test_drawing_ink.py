@@ -217,3 +217,42 @@ def test_mathtext_source_code_does_not_stand_in_for_the_printed_formula():
     formula.update(w=90, x=0, textFormat="latex", text=r"$\frac{1}{T_1}$")
     (line,) = objects(LINE)
     assert svgdraw.findings([line, formula], PAGE) == []
+
+
+def _gradient(kind, colors):
+    stops = "".join(
+        f"<stop offset='{i / (len(colors) - 1)}' stop-color='{c}'/>" for i, c in enumerate(colors)
+    )
+    return f"<defs><{kind} id='g'>{stops}</{kind}></defs>" + PAPER.replace("#fff", "url(#g)")
+
+
+@pytest.mark.parametrize("kind", ["linearGradient", "radialGradient"])
+@pytest.mark.parametrize(
+    "colors,fg",
+    [
+        (["#fff", "#e9f1e4", "#f8f0ef"], "#fafafa"),
+        (["#143252", "#001214"], "#152132"),
+    ],
+)
+def test_label_fades_everywhere_on_a_low_contrast_gradient(kind, colors, fg):
+    fill = _gradient(kind, colors)
+    assert "对比度过低" in issues(fill, text("shell", color=fg))
+    opposite = "#121212" if fg == "#fafafa" else "#fff"
+    assert "对比度" not in issues(fill, text("shell", color=opposite))
+
+
+def test_low_contrast_at_stops_does_not_prove_low_contrast_between_them():
+    # 两端与字的亮度接近。中间的棕色更暗，两端的判断不能拿来推断整条渐变。
+    colors = ["#ff0000", "#009500"]
+    for end in colors:
+        assert "对比度过低" in issues(PAPER.replace("#fff", end), text(color="#888"))
+    assert "对比度" not in issues(PAPER.replace("#fff", "#804b00"), text(color="#888"))
+    assert "对比度" not in issues(_gradient("linearGradient", colors), text(color="#888"))
+
+
+def test_stops_with_transparency_or_multiple_layers_need_a_real_background():
+    pale = _gradient("linearGradient", ["#eee", "#fff"])
+    transparent = pale.replace("stop-color='#fff'", "stop-color='#fff' stop-opacity='.3'")
+    assert "对比度" not in issues(transparent, text(color="#fff"))
+    assert "对比度" not in issues(pale, CIRCLE, text(color="#fff"))
+    assert "对比度" not in issues(pale, text("label", color="#fff"), PAPER)
