@@ -22,6 +22,9 @@ import { formatMessage, initI18n, literal } from '@/i18n'
 import type { ExportRequestInput } from '@/lib/exportRequest'
 import { setMomentSink, type MomentSnapshot } from '@/lib/timelineCheckpoint'
 import { useTimelineStore } from './timelineStore'
+import './figureSnapshotInvalidation'
+import { observeFigureExecution } from '@/lib/figureExecutionEvents'
+import { setCurrentProjectId } from '@/lib/session'
 
 const panel: PanelObject = {
   id: 'p1',
@@ -218,6 +221,117 @@ describe('导出期间文档又被改过', () => {
     })
     await started
     expect(useExportStore.getState().editedDuringExport).toBe(true)
+  })
+
+  it('导出期间仅面板 figureSnapshot 被摘掉或换新凭据时，不误报「导出期间已修改」（#3621）', async () => {
+    const snap = {
+      version: 1 as const,
+      snapshotId: 'a'.repeat(64),
+      sourceId: 'Fig1.pdf',
+      patchHash: `sha256:${'1'.repeat(64)}`,
+      receiptId: `sha256:${'2'.repeat(64)}`,
+    }
+    useDocumentStore.getState().commit(literal('挂快照'), (d) => {
+      const p = d.objects[0]
+      if (p?.type === 'panel') p.figureSnapshot = snap
+    })
+
+    const started = runExport(inputOf())
+    // 模拟导出重拉被淘汰 worker 后 SSE `figure.snapshot_invalidated` 摘掉面板快照
+    useDocumentStore.getState().commit(literal('快照作废'), (d) => {
+      const p = d.objects[0]
+      if (p?.type === 'panel') delete p.figureSnapshot
+    })
+    await started
+    expect(useExportStore.getState().editedDuringExport).toBe(false)
+    expect((bodies[0] as { canvas?: { objects?: { figure_snapshot?: unknown }[] } })?.canvas?.objects?.[0]?.figure_snapshot).toEqual(snap)
+  })
+})
+
+describe('导出期间主动重跑了脚本（源 ID / 尺寸 / overrides 都不变，数据可能变了）', () => {
+  let n = 0
+  const fact = (sourceIds: string[], over: Record<string, unknown> = {}) => ({
+    scope: 'sources', script: 'plot.py', run_config: null, source_ids: sourceIds, execution_id: `rerun-${++n}`, ...over,
+  })
+  /** 起导出、在它返回之前做 `during`，回报收尾时是否判为「期间又改了」 */
+  const editedWhile = async (during: () => void, over: Partial<ExportRequestInput> = {}) => {
+    const started = runExport(inputOf(over))
+    during()
+    await started
+    return useExportStore.getState().editedDuringExport
+  }
+
+  afterEach(() => setCurrentProjectId(null))
+
+  it('只有被动重跑不报', async () => {
+    expect(await editedWhile(() => observeFigureExecution(fact(['Fig1.pdf']), null))).toBe(false)
+  })
+
+  it('用户重跑了导出里的图要报：画布 / 单图 / 合并 PDF 三种都算', async () => {
+    const rerun = () => observeFigureExecution(fact(['Fig1.pdf']), null, 'user')
+    expect(await editedWhile(rerun)).toBe(true)
+    const p = useDocumentStore.getState().doc.objects[0] as PanelObject
+    expect(await editedWhile(rerun, { scope: 'original', figureId: 'Fig1.pdf', panel: p })).toBe(true)
+    expect(await editedWhile(rerun, {
+      scope: 'original', figureId: 'Fig1.pdf', panel: p,
+      mergePages: [{ figureId: 'Fig1.pdf', panel: p, spec: null }],
+    })).toBe(true)
+  })
+
+  it('runtime 图按脚本归属认出（响应里没列它的源 ID 也算）', async () => {
+    useDocumentStore.getState().commit(literal('换成 runtime 图'), (d) => {
+      d.objects = [{ ...panel, fileId: 'runtime:r', fileKind: 'runtime', source: { script: 'plot.py' } } as PanelObject]
+    })
+    expect(await editedWhile(() => observeFigureExecution(fact([], { scope: 'owner' }), null, 'user'))).toBe(true)
+  })
+
+  it('执行事实只带回执（没带源 ID）时按面板存档认出是哪张图', async () => {
+    useDocumentStore.getState().commit(literal('挂快照'), (d) => {
+      const p = d.objects[0]
+      if (p?.type === 'panel') p.figureSnapshot = {
+        version: 1, snapshotId: 's', sourceId: 'Fig1.pdf', patchHash: 'h', receiptId: 'rc-old',
+      }
+    })
+    expect(await editedWhile(() =>
+      observeFigureExecution(fact([], { receipt_ids: ['rc-old'] }), null, 'user'))).toBe(true)
+    // 带参数的 native 会话：SSE 先带着同一份回执到、把存档摘掉，主动那次随后才到
+    useDocumentStore.getState().commit(literal('再挂快照'), (d) => {
+      const p = d.objects[0]
+      if (p?.type === 'panel') p.figureSnapshot = {
+        version: 1, snapshotId: 's2', sourceId: 'Fig1.pdf', patchHash: 'h', receiptId: 'rc-native',
+      }
+    })
+    const native = fact([], { receipt_ids: ['rc-native'] })
+    expect(await editedWhile(() => {
+      observeFigureExecution(native, null)
+      expect((useDocumentStore.getState().doc.objects[0] as PanelObject).figureSnapshot).toBeUndefined()
+      observeFigureExecution(native, null, 'user')
+    })).toBe(true)
+  })
+
+  it('SSE 先到、响应后到的同一次执行仍要报；同一次执行重复到达只计一次', async () => {
+    const execution = fact(['Fig1.pdf'], { scope: 'owner' })
+    expect(await editedWhile(() => {
+      observeFigureExecution(execution, null)
+      observeFigureExecution(execution, null, 'user')
+    })).toBe(true)
+    // 已经记过的执行再到一次，指纹不动
+    expect(await editedWhile(() => observeFigureExecution(execution, null, 'user'))).toBe(false)
+  })
+
+  it('重跑与这次导出无关的图不报', async () => {
+    expect(await editedWhile(() => observeFigureExecution(fact(['Other.pdf']), null, 'user'))).toBe(false)
+  })
+
+  it('另一个项目里同名源的重跑次数不串过来', () => {
+    setCurrentProjectId('rerun-B')
+    const inB = liveRevision(inputOf())
+    setCurrentProjectId('rerun-A')
+    const before = liveRevision(inputOf())
+    observeFigureExecution(fact(['Fig1.pdf']), 'rerun-A', 'user')
+    expect(liveRevision(inputOf())).not.toBe(before)
+    setCurrentProjectId('rerun-B')
+    expect(liveRevision(inputOf())).toBe(inB)
   })
 })
 

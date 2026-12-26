@@ -57,6 +57,9 @@ cancelCurrentExport()  取消（清临时文件；最终目录一个字节没动
   跟自己比（那份是开始时冻住的引用，比出来永远相等，而空的 diff 与"没变化"
   长得一模一样）。指纹量的是**载荷**：改画布名、折叠侧栏、撤销又重做，
   导出结果一样就不该冒这句话。
+  例外是**用户主动重跑了导出里某张图的脚本**：源 ID / 尺寸 / overrides 都不变，数据却可能变了。
+  `observeFigureExecution(…, 'user')` 按项目 + 源记次数，指纹带上这次导出涉及的那些；渲染 / SSE /
+  导出前自动运行是 `passive`（默认），不记。指纹同时不含 `figure_snapshot`（被动重拉会换它，#3621）。
 - **文件名规则是严格同源对**（`engine/exportreq.py`），八条闭集原因 +
   `tests/golden/filename_vectors.json`。首尾空白的字符集**写死一份**，
   不许退回 `String.trim()`（它与 Python 的 `str.strip()` 认的集合不同）。
