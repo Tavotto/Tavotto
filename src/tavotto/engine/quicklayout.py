@@ -24,6 +24,7 @@ from typing import Callable
 
 from . import (
     interference,
+    layoutdemand,
     layoutintent,
     license as engine_license,
     preflight as preflight_mod,
@@ -1224,6 +1225,20 @@ def _script_boxes(p: Panel, target: float) -> dict[str, list[float]]:
     return boxes
 
 
+def _space_needs(original: dict) -> dict:
+    """同一轮只在初始图上量一次。控件改了字号或刻度数量，不能影响主次。"""
+    levels = {}
+    for key, manifest in original.items():
+        m = manifest or {}
+        level = layoutdemand.measure(m, _main_axes(m)).panel
+        if level is None:
+            return {}
+        levels[key] = level
+    if not levels or max(levels.values()) - min(levels.values()) < 2:
+        return {}
+    return levels
+
+
 def _source_plot(p: Panel, target: float) -> list[float]:
     """首次渲染的绘图区宽高。整张等比缩放的图按图幅计。"""
     boxes = _script_boxes(p, target)
@@ -1283,7 +1298,7 @@ def target_width(profile: dict, target: str, page: dict) -> float:
     与界面的页面预设同一个退路（`web/src/lib/pageColumns.ts`）；没写栏宽不是「排不了」。"""
     if target == "page":
         return float(page["w"])
-    # 没选过宽度 = 双栏；单张多子图、规范又没写栏宽时，`plan_figure` 先试保持原宽
+    # 自动模式以双栏为上限。单稿按可见细节、原宽和可读性选择第一档，见 plan_figure。
     if target == "auto":
         target = "double"
     got = _rule_width(profile, target) or _rule_width(profiles.load(), target)
@@ -1508,6 +1523,24 @@ def _clear_of(boxes: list[list[float]], fixed: list[list[float]], gap: float) ->
 FRAME_PAD_MM = 0.5
 #: 图内整理与外层排位来回核对的次数上限（实测一两次就不动了）
 TIDY_ROUNDS = 3
+
+
+def _center_delta(panels: list[Panel], labels: list[dict], label_pt: float, height: float):
+    """固定纸面不能裁短。按整理完成后的实际墨迹居中，图框也不得推出纸面。
+
+    组图内部有形变上限，分到的图框很高时，末行下面可能仍空了几厘米。
+    只给整组一个共同位移，不改变图内坐标、间距和分隔线比例。
+    """
+    marks = [_page_rect(p, _ink(p.manifest or {})) for p in panels]
+    marks.extend([0, t["y"], 0, t["y"] + 1.2 * label_pt * PT_MM] for t in labels)
+    above = min(mark[1] for mark in marks)
+    below = height - max(mark[3] for mark in marks)
+    dy = (below - above) / 2
+    if dy > 0:
+        dy = min(dy, max(0, height - max(p.box[1] + p.box[3] for p in panels)))
+    else:
+        dy = max(dy, -max(0, min(p.box[1] for p in panels)))
+    return round(dy, 3) if abs(dy) > 0.25 else 0.0
 
 
 def _frame_mm(p: Panel) -> list[float]:
@@ -2133,6 +2166,7 @@ def plan(
         else {}
     )
     own_labels = {p.key for p in panels if _has_own_labels(p.manifest)}
+    needs = _space_needs(original) if source_plots else {}
 
     # 一张含等比例轴的组图占了整行时，外层只会按原始宽高比缩放，可能挤掉
     # 多排坐标轴之间的刻度和序号。只在自动适应内容时允许它按需回报高度。
@@ -2199,6 +2233,7 @@ def plan(
                     {
                         **_panel_input(ref, p, clearance.get(p.key)),
                         **({"source_plot_mm": source_plots[p.key]} if source_plots else {}),
+                        **({"detail_level": needs[p.key]} if needs else {}),
                         **({"own_labels": True} if p.key in own_labels else {}),
                         **({"tick_min_mm": tick_floors[p.key]} if p.key in tick_floors else {}),
                     }
@@ -2600,9 +2635,11 @@ def plan(
         raise QuickLayoutError("not_converged", "clash", tuple(p.key for p in worse))
     # 固定不动的东西（锁定 / 旋转 / 位图，以及没选中的图）不许被盖住：整版一起往下让，图与图的相对位置不变
     down = _clear_of([p.box for p in panels], [f["box"] for f in fixed], float(gap_mm))
+    if down and canvas == "keep":
+        raise QuickLayoutError("figure_obstacle", "fixed boxes")
+    if canvas == "keep" and needs and not fixed:
+        down = _center_delta(panels, labels, label_pt, float(page["h"]))
     if down:
-        if canvas == "keep":
-            raise QuickLayoutError("figure_obstacle", "fixed boxes")
         for p in panels:
             p.box = [p.box[0], round(p.box[1] + down, 4), *p.box[2:]]
         labels = [{**x, "y": round(x["y"] + down, 3)} for x in labels]
@@ -2914,29 +2951,44 @@ def plan_figure(
             solver=solver, inside=inside, started=t_all, taken=taken,
         )  # fmt: skip
 
+    if target != "auto" or canvas != "fit":
+        return at_width(tw)
     own = a.size[0]
-    if (
-        target == "auto"
-        and canvas == "fit"
-        and _rule_width(profile, "double") is None
+    preserve = (
+        _rule_width(profile, "double") is None
         and KEEP_WIDTH_MM[0] <= own <= KEEP_WIDTH_MM[1]
         and own > 2 * padding + 10
-    ):
-        # 列内再分成几个小图，原宽可能只够每幅画几毫米。仅在无栏宽要求的自动模式优先试宽版。
-        first, second = own, tw
-        if own < tw and quicklayoutfig.crowded_subrow(a, gap_mm):
-            first, second = tw, own
-        try:
-            return at_width(first)
-        except QuickLayoutError as exc:
-            if own >= tw or exc.code not in ("page_too_small", "not_converged"):
-                raise
-            if panel.manifest is not original or panel.patches != panel.base:
-                panel.patches = list(panel.base)
-                _render(panel, panel.patches)
-                a = quicklayoutfig.analyze(panel.manifest or {})
-        return at_width(second)
-    return at_width(tw)
+    )
+    first, second = (own if preserve else tw), tw
+    if preserve and own < tw and quicklayoutfig.crowded_subrow(a, gap_mm):
+        first, second = tw, own
+    if solo and not fixed and not inside:
+        level = layoutdemand.measure(original, _main_axes(original)).panel
+        if level in (1, 2):
+            # 一张简单图不必占双栏。单栏真实重画后刻度太挤，再退回宽栏。
+            compact = target_width(profile, "single", page)
+            if 2 * padding + 10 < compact < tw:
+                first, second = min(first, compact), tw
+        elif level in (4, 5) and first < tw:
+            first, second = tw, first
+    try:
+        return at_width(first)
+    except QuickLayoutError as exc:
+        if (
+            first == second
+            or (first > tw and second == tw)
+            or exc.code
+            not in (
+                "page_too_small",
+                "not_converged",
+            )
+        ):
+            raise
+        if panel.manifest is not original or panel.patches != panel.base:
+            panel.patches = list(panel.base)
+            _render(panel, panel.patches)
+            a = quicklayoutfig.analyze(panel.manifest or {})
+    return at_width(second)
 
 
 def _same_solo_placement(base: list, proposed: list, size) -> bool:
@@ -3004,6 +3056,7 @@ def _arrange_figure(
     # 已定框的组图也要给原始宽高。外框、顺序和分组照当前图走，
     # 否则等比例图旁的普通轴每点一次就以上次变形后的尺寸为基准。
     source_plots = _source_axes(panel, a, tw)
+    needs = layoutdemand.measure(original, _main_axes(original)).axes if not solo else {}
     fitted = {}
     if (
         solo
@@ -3121,6 +3174,8 @@ def _arrange_figure(
         for ax, m in zip(payload["axes"], a.mains, strict=True):
             if m.gid in source_plots:
                 ax["source_plot_mm"] = source_plots[m.gid]
+            if m.gid in needs:
+                ax["detail_level"] = needs[m.gid]
             if m.gid in min_width:
                 ax["min_width_mm"] = min_width[m.gid]
             if m.gid in min_height:
