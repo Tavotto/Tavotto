@@ -75,6 +75,7 @@ SERIES_STYLE_KEYS = (
     "marker",
     "markersize",
     "marker_stride",
+    "marker_shading",
     "markerfacecolor",
     "markeredgecolor",
     "markeredgewidth",
@@ -2213,6 +2214,8 @@ def _validate_depth_projection(ax, *, has_volume):
             or len(set(planes)) != len(planes)
         ):
             raise ChartModelError("chart_model_invalid", "invalid depth grid planes")
+    if "floor_fill" in projection and not _is_rgb(_str(projection["floor_fill"], "floor colour")):
+        raise ChartModelError("chart_model_invalid", "invalid depth floor colour")
     if "camera" in projection:
         _validate_camera(projection, has_volume)
     for field in ("limits",) if "camera" in projection else ("limits", "offset"):
@@ -2299,6 +2302,8 @@ def _validate_camera(projection, has_volume):
             raise ChartModelError("chart_model_invalid", "invalid height grid faces")
     if "floor_plane" in cam and cam["floor_plane"] not in chartfields.FLOOR_PLANE_VALUES:
         raise ChartModelError("chart_model_invalid", "invalid floor plane")
+    if "side_wall" in cam and (cam["side_wall"] is not True or "back_planes" in cam):
+        raise ChartModelError("chart_model_invalid", "invalid side wall")
     if "back_planes" in cam:
         faces = cam["back_planes"]
         _keys(faces, chartfields.CAMERA_BACKPLANES_KEYS, "camera backplanes")
@@ -2467,7 +2472,7 @@ def _validate_camera(projection, has_volume):
     ]:
         if not _is_rgb(_str(color, "plane colour")):
             raise ChartModelError("chart_model_invalid", "invalid plane colour")
-    if {"offset", "edges", "grid_planes"}.intersection(projection):
+    if {"offset", "edges", "grid_planes", "floor_fill"}.intersection(projection):
         raise ChartModelError("chart_model_invalid", "conflicting depth projections")
 
 
@@ -3024,6 +3029,8 @@ def _validate_axis_kind(ax, i):
             projected="depth_projection" in ax,
             base_ticks="z" in ax.get("linear_ticks", {}),
         )
+    if "data_on_top" in ax and ax["data_on_top"] is not True:
+        raise ChartModelError("chart_model_invalid", "data_on_top")
     if "grid_dash_stroke" in ax:
         if (
             not ax.get("gridlines")
@@ -3274,6 +3281,22 @@ def _validate_polar_axis(ax):
             raise ChartModelError("chart_model_invalid", "invalid matrix rim stroke")
     elif categories:
         _keys(spec, chartfields.CATEGORICAL_POLAR_KEYS, "axes.polar")
+        if "layer_scale" in spec and _finite(spec["layer_scale"], "polar layer scale") <= 0:
+            raise ChartModelError("chart_model_invalid", "invalid polar layer scale")
+        if "category_rim" in spec:
+            rim = spec["category_rim"]
+            _keys(rim, chartfields.CATEGORY_RIM_KEYS, "categorical polar rim")
+            if (
+                type(rim.get("visible")) is not bool
+                or not _is_rgb(rim.get("color"))
+                or _finite(rim.get("linewidth"), "polar rim width") < 0
+                or _finite(rim.get("length"), "polar tick length") < 0
+                or any(
+                    level not in rim or rim[level] not in (None, "in", "out", "inout")
+                    for level in ("major", "minor")
+                )
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid categorical polar rim")
         period = spec.get("angular_period")
         if (
             type(period) is not int
@@ -5891,6 +5914,7 @@ def _validate_mapped_scale(sr, axis, columns, style, sources, contour):
                 and not (isinstance(guide["fontfamily"], str) and guide["fontfamily"])
                 or not 0 < _finite(guide.get("fontsize"), "guide font") <= 256
                 or type(guide.get("visible")) is not bool
+                or type(guide.get("stepped_leader", False)) is not bool
             ):
                 raise ChartModelError("chart_model_invalid", "invalid bubble size guide")
     keys = [] if category_color or density else [spec.get("column")]
@@ -6409,6 +6433,9 @@ def _validate_series_style(sr, axis, columns, style, i):
                 or any(isinstance(v, str) for col in (xs, ys) for v in col)
             ):
                 raise ChartModelError("chart_data_invalid", "unaligned numeric bar coordinates")
+        elif k == "marker_shading":
+            if sr["kind"] not in ("line", "scatter") or v != "sphere":
+                raise ChartModelError("chart_model_invalid", f"series[{i}].style.marker_shading")
         elif k == "marker_stride":
             if (
                 sr["kind"] not in ("line", "scatter")

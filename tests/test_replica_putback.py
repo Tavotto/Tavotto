@@ -348,6 +348,65 @@ def test_old_backups_are_pruned(proj, tmp_path, monkeypatch):
     assert sorted(got(d, "old.csv") for d in root.iterdir()) == ["22", "333"]
 
 
+class _Clock:
+    """`time` 的替身：每读一次 `time_ns` 走到下一个时刻；`strftime` 不带参数时读上一个时刻（跨秒时系统给的就可能还是旧的那秒）。"""
+
+    def __init__(self, *moments):
+        self.moments, self.last = list(moments), moments[0]
+
+    def time_ns(self):
+        self.last = self.moments.pop(0) if self.moments else self.last
+        return self.last
+
+    def strftime(self, fmt, when=None):
+        return time.strftime(fmt, when or time.localtime(self.last // 10**9))
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
+S = 10**9
+NOON = 1_800_000_000 * S
+
+
+@pytest.mark.parametrize(
+    "moments",
+    [
+        # 秒还是旧的、纳秒已经归零：拼出来比上一份还早
+        [NOON + S - 100, NOON + S + 5, NOON + S + 900],
+        # 时钟往回拨了一小时
+        [NOON, NOON - 3600 * S, NOON - 3599 * S],
+        # 同一时刻
+        [NOON, NOON, NOON],
+    ],
+    ids=["across-a-second", "clock-set-back", "same-instant"],
+)
+def test_the_newest_backups_survive_whatever_the_clock_does(proj, tmp_path, monkeypatch, moments):
+    monkeypatch.setattr(rp, "KEEP_BACKUPS", 2)
+    kept = []
+    monkeypatch.setattr(rp, "time", _Clock(*moments))
+    for text in ("1", "22", "333"):
+        (proj / "old.csv").write_text(text, encoding="utf-8")
+        backups = rp._Backups(proj)
+        backups.keep(proj, "old.csv")
+        backups.prune()
+        kept.append(backups.dir)
+    assert len(set(kept)) == 3
+    assert sorted(got(d, "old.csv") for d in backups.root.iterdir()) == ["22", "333"]
+
+
+def test_backups_named_in_local_time_do_not_outrank_new_ones(proj, monkeypatch):
+    """旧版按本地时间起名，东边的时区比 UTC 靠前；别人放进来的目录也不删。"""
+    monkeypatch.setattr(rp, "KEEP_BACKUPS", 1)
+    backups = rp._Backups(proj)
+    ahead = time.strftime("%Y%m%d_%H%M%S", time.gmtime(time.time() + 8 * 3600)) + "_000000001"
+    (backups.root / ahead).mkdir(parents=True)
+    (backups.root / "mine").mkdir()
+    backups.keep(proj, "old.csv")
+    backups.prune()
+    assert {d.name for d in backups.root.iterdir()} == {"mine", backups.dir.name}
+
+
 def test_leftover_names_are_the_ones_the_reaper_knows(proj):
     assert atomicio.tmp_target(rp._stage(proj / "old.csv", proj / "x.csv").name) == "x.csv"
 

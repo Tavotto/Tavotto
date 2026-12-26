@@ -143,7 +143,7 @@ def _budgets_off():
     （[[make-the-discipline-structural]]）。
     """
     names = tuple(
-        n for n in previewbudget.__all__ if n.endswith("_BUDGET") or n.endswith("_LIMIT_BYTES")
+        n for n in previewbudget.__all__ if n.endswith(("_BUDGET", "_LIMIT_BYTES", "_TRIGGER"))
     )
     assert len(names) >= 6, f"抬闸名单只枚举到 {names}——命名规律变了？"
     saved = {n: getattr(previewbudget, n) for n in names}
@@ -585,6 +585,148 @@ def case_normal_figure() -> dict:
     return out
 
 
+def _fig_multi_panel_sized_scatter(*, panels: int = 6, masked: bool = False, styled: bool = False):
+    """多子图 × 3 000 点变大小散点（issue #3517 / PR #3580 验收样本）。"""
+    rng = np.random.default_rng(3517)
+    rows = 2 if panels > 3 else 1
+    cols = (panels + rows - 1) // rows
+    fig, axes = plt.subplots(rows, cols, figsize=(4.0 * cols, 4.0 * rows))
+    for i, ax in enumerate(list(np.ravel(axes))[:panels]):
+        x = rng.standard_normal(3000)
+        y = rng.standard_normal(3000)
+        s = rng.uniform(5.0, 60.0, 3000)
+        if masked:
+            x = np.ma.masked_array(x, mask=np.arange(3000) >= 300)
+        if styled:
+            sc = ax.scatter(
+                x,
+                y,
+                s=s,
+                c=rng.random(3000),
+                alpha=0.7,
+                edgecolors="black",
+                linewidths=0.3,
+            )
+            fig.colorbar(sc, ax=ax)
+        else:
+            ax.scatter(x, y, s=s)
+        ax.set_title(f"Panel {i + 1}")
+    return fig
+
+
+def case_multi_panel_sized_scatter() -> dict:
+    """issue #3517 / PR #3580 端到端验收：6×3 000 与 4×3 000 带样式散点一次 `savefig`
+    进 hybrid；3×3 000 带样式与 90% masked 对照保持 vector 且只画一遍。"""
+    out: dict = {}
+    with tempfile.TemporaryDirectory(prefix="hybrid-scatter-") as tmp:
+        fig = _fig_multi_panel_sized_scatter(panels=6, masked=False)
+        colls = [c for ax in fig.axes for c in ax.collections]
+        calls: list[int] = []
+        real = fig.savefig
+
+        def counting(*a, **kw):
+            calls.append(len(calls))
+            return real(*a, **kw)
+
+        sess = _session(tmp, fig)
+        fig.savefig = counting
+        try:
+            sess.instrument_all()
+            out["cold_savefig_calls"] = len(calls)
+            out["rasterized_after_cold"] = [c.get_rasterized() for c in colls]
+            calls.clear()
+
+            preview: dict = {}
+            res = sess.do_render(fx.STEM, [], inline_svg=True, preview=preview)
+            out["hot_savefig_calls"] = len(calls)
+            out["preview"] = preview
+            out["hot"] = _svg_stats(res["svg"])
+            out["rasterized_after_hot"] = [c.get_rasterized() for c in colls]
+            out["snapshot_after_hybrid"] = sess.snapshot(fx.STEM)
+
+            # 对照：抬走所有预算跑一遍纯矢量，验证原始 SVG 确实超过 8 MiB 且 manifest 逐字节一致
+            with _budgets_off():
+                vpreview: dict = {}
+                vres = sess.do_render(fx.STEM, [], inline_svg=True, preview=vpreview)
+                out["vector_preview"] = vpreview
+                out["vector"] = _svg_stats(vres["svg"])
+                out["manifest_identical"] = json.dumps(
+                    vres["manifest"], sort_keys=True, ensure_ascii=False, default=str
+                ) == json.dumps(res["manifest"], sort_keys=True, ensure_ascii=False, default=str)
+
+            exp = Path(tmp) / "export_scatter.svg"
+            sess.do_export(fx.STEM, [], str(exp), fmt="svg")
+            out["export"] = _svg_stats(exp.read_text(encoding="utf-8"))
+            out["rasterized_after_export"] = [c.get_rasterized() for c in colls]
+        finally:
+            fig.savefig = real
+        plt.close(fig)
+
+    with tempfile.TemporaryDirectory(prefix="hybrid-scatter-masked-") as tmp:
+        fig = _fig_multi_panel_sized_scatter(panels=6, masked=True)
+        calls = []
+        real = fig.savefig
+
+        def counting_masked(*a, **kw):
+            calls.append(len(calls))
+            return real(*a, **kw)
+
+        sess = _session(tmp, fig)
+        fig.savefig = counting_masked
+        try:
+            sess.instrument_all()
+            calls.clear()
+            mpreview: dict = {}
+            mres = sess.do_render(fx.STEM, [], inline_svg=True, preview=mpreview)
+            out["masked"] = {
+                "savefig_calls": len(calls),
+                "preview": mpreview,
+                "svg": _svg_stats(mres["svg"]),
+            }
+        finally:
+            fig.savefig = real
+        plt.close(fig)
+
+    for key, n_panels, want_vector_ctrl in (
+        ("three_panel_styled", 3, False),
+        ("four_panel_styled", 4, True),
+    ):
+        with tempfile.TemporaryDirectory(prefix=f"hybrid-scatter-{key}-") as tmp:
+            fig = _fig_multi_panel_sized_scatter(panels=n_panels, styled=True)
+            calls = []
+            real = fig.savefig
+
+            def counting_sub(*a, **kw):
+                calls.append(len(calls))
+                return real(*a, **kw)
+
+            sess = _session(tmp, fig)
+            fig.savefig = counting_sub
+            try:
+                sess.instrument_all()
+                cold_calls = len(calls)
+                calls.clear()
+                spreview: dict = {}
+                sres = sess.do_render(fx.STEM, [], inline_svg=True, preview=spreview)
+                row = {
+                    "cold_savefig_calls": cold_calls,
+                    "hot_savefig_calls": len(calls),
+                    "preview": spreview,
+                    "svg": _svg_stats(sres["svg"]),
+                }
+                if want_vector_ctrl:
+                    with _budgets_off():
+                        vpreview = {}
+                        vres = sess.do_render(fx.STEM, [], inline_svg=True, preview=vpreview)
+                        row["vector_svg"] = _svg_stats(vres["svg"])
+                out[key] = row
+            finally:
+                fig.savefig = real
+            plt.close(fig)
+
+    return out
+
+
 # ------------------------------------------------------------------ 基线测量
 
 
@@ -706,6 +848,7 @@ def main(argv: list[str] | None = None) -> int:
         "hard_guard": case_hard_guard(args.n),
         "normal_figure": case_normal_figure(),
         "timing_attribution": case_timing_attribution(),
+        "multi_panel_sized_scatter": case_multi_panel_sized_scatter(),
     }
     print(json.dumps(payload, ensure_ascii=False))
     return 0

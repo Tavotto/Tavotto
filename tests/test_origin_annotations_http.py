@@ -18,6 +18,7 @@ from support.origin_http import (
 )
 from tavotto import app as m
 from tavotto.engine import (
+    chartmodel,
     chartprofile,
     opju,
     originchart,
@@ -1281,3 +1282,43 @@ def test_worksheet_report_saves_plotted_observations_and_keeps_graph_inside_work
                 _values(_element(state, f"axes_{axis}.xticklabels_{i}"))["text"]
                 for i in range(len(texts))
             ] == texts
+
+
+def test_report_box_outliers_are_drawn_hollow_and_written_back(project):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/BoxNWidth.opju").read_bytes()
+    asset, panel = import_origin_page(client, "Outliers.opju", raw)
+
+    def outliers(chart):
+        return [s for s in chart["model"]["series"] if s["id"].endswith("_inner_outliers")]
+
+    # Origin 2027 draws 1, 9 and 4 of them above three of the five boxes.
+    values = panel["chart"]["model"]["dataset"]["columns"]
+    counts = [len(chartmodel.series_coordinates(s, values)[0]) for s in outliers(panel["chart"])]
+    assert len(counts) == 5 and counts[0] == counts[1] == 0 and min(counts[2:]) > 0
+
+    hot = _render(client, panel["chart"], panel["overrides"], file=asset)
+    ring = _values(_element(hot, "axes_0.lines_6"))
+    assert (ring["marker"], ring["markerfacecolor"], ring["markeredgecolor"]) == (
+        "o",
+        "#ffffff",
+        "#000000",
+    )
+
+    # Origin takes a report box's outlier size from elsewhere, so it is not written.
+    edits = [*panel["overrides"], dict(gid="axes_0.lines_6", prop="markersize", value=9)]
+    hot = _render(client, panel["chart"], edits, file=asset)
+    reply = post_origin_copy(client, asset, panel, chart=panel["chart"], patches=edits, render=hot)
+    assert reply.status_code == 409, reply.get_json()
+    assert "markersize" in reply.get_json()["params"]["detail"]
+
+    # The outlier takes its group's color, which the box, whiskers and mean share.
+    edits = [*panel["overrides"], dict(gid="axes_0.lines_6", prop="color", value="#FF0000")]
+    hot = _render(client, panel["chart"], edits, file=asset)
+    reply = post_origin_copy(client, asset, panel, chart=panel["chart"], patches=edits, render=hot)
+    assert reply.status_code == 201, reply.get_json()
+    saved, cold = import_origin_page(client, "Red.opju", read_origin_copy(reply.get_json()))
+    replay = _render(client, cold["chart"], cold["overrides"], file=saved)
+    for state in (hot, replay):
+        assert _values(_element(state, "axes_0.fill_0"))["edgecolor"] == "#ff0000"
+        assert _values(_element(state, "axes_0.fill_1"))["edgecolor"] == "#000000"

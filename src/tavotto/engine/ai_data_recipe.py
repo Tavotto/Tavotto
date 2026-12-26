@@ -2457,12 +2457,16 @@ def crossed_names(cols) -> bool:
     return min(len(a), len(b)) >= 2 and len(set(parts)) == len(parts) == len(a) * len(b)
 
 
+#: 名字表至少要这么多行，「排好了序」才算横轴的证据
+NAMED_SORTED_MIN_ROWS = 6
+
+
 def named_rows(s: adf.DataSummary | None, top: FigureRecipe) -> dict | None:
     """每行是一个有名字的对象（物种、变量、地区），规则却拿另一列测量值当了横轴 → 改用的 `picks`；不是 = None（ADR 0178 修订 2026-12-24）。
 
     全部满足才算：① `row_names` 成立，名字不是编号（`coded_names`：样品编号之间看两个量的关系是合理的）；② 推荐的是趋势 / 关系图，横轴是数值，没有顺序的证据
     （不叫时间 / 剂量，不带设计线索，取值不是排好序的）；③ 测量列不是同一个量的重复（`WT · 1`、`WT · 2`）。各列的名字是两个因素交叉出来的（`crossed_names`）时每列是一组；
-    各列只是数值相近（`Urban`、`Rural`，也可能是身高、体重）、又没有 P 值列时说不准，不换；否则名字当类别轴，画第一个结果列——有现成误差列时先取配着误差的那一列，
+    各列只是数值相近（`Urban`、`Rural`，也可能是身高、体重）、又没有 P 值列时说不准，散点不换、连线改成名字当类别轴并排放各列；否则名字当类别轴，画第一个结果列——有现成误差列时先取配着误差的那一列，
     P 值、步骤号、样本量不算结果。"""
     found = row_names(s)
     if found is None or top.family not in ("trend", "relationship") or coded_names(*found):
@@ -2470,7 +2474,11 @@ def named_rows(s: adf.DataSummary | None, top: FigureRecipe) -> dict | None:
     x = top.x
     if x is None or not numeric_like(s.per_column[x]):
         return None
-    if grid_named(x) or x in s.design or _sorted_column(s, x):
+    if grid_named(x) or x in s.design:
+        return None
+    # 几行的表里，一列测量值碰巧从大到小很常见，不算「有顺序」
+    few = len(s.rows) < NAMED_SORTED_MIN_ROWS
+    if _sorted_column(s, x) and not few:
         return None
     aside = {*error_columns(s), *sample_size_columns(s), *s.id_like, *s.row_index, *s.constant}
     cols = [
@@ -2479,7 +2487,7 @@ def named_rows(s: adf.DataSummary | None, top: FigureRecipe) -> dict | None:
         if numeric_like(s.per_column[c])
         and c not in aside
         and not adf.layer_stat_leaf(c)
-        and not _sorted_column(s, c)
+        and (few or not _sorted_column(s, c))
         and not _counter_col(s, c)
     ]
     if not cols:
@@ -2496,7 +2504,8 @@ def named_rows(s: adf.DataSummary | None, top: FigureRecipe) -> dict | None:
         )
         mags = [statistics.median(map(abs, _numbers(s, c))) for c in cols]
         if not tested and min(mags) > 0 and max(mags) <= GROUPS_READING_RATIO * min(mags):
-            return None
+            # 散点也许正是要看的关系，不换；连线把没有先后的对象连了起来，改成每个名字下并排放各列
+            return {"x": found[0], "y": cols} if top.family == "trend" else None
     return {"x": found[0], "y": next((c for c in cols if c in owned), cols[0])}
 
 
@@ -5325,7 +5334,12 @@ def _resolve_roles_raw(
         ys = [p]
     elif p == "unsure":
         # 宽表的系列多于 `DEFAULT_MULTI_Y` 列：默认画前 `DEFAULT_MULTI_Y` 列，而不是只画最后一列（用户可在右栏「纵轴」里加到 `MULTI_Y_MAX` 列；ADR 0178 修订 2026-12-09）
-        ys = list(wide_many) if wide_many else [ynums[-1]]
+        last = ynums[-1]
+        # 别的测量列配着误差列、最后一列没有：配着误差的才是汇总好的结果，画其中第一个
+        owned = {o for o in error_owners(s).values() if o is not None}
+        if last not in owned:
+            last = next((c for c in ynums if c in owned), last)
+        ys = list(wide_many) if wide_many else [last]
     elif named_y:
         ys = [named_y[0]]
     elif len(nums) == 1:

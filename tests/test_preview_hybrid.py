@@ -397,3 +397,60 @@ def test_ordinary_figures_are_byte_identical_to_a_world_without_hybrid(probe):
     assert nf["preview"]["mode"] == pb.MODE_VECTOR
     assert nf["plan_empty"]
     assert nf["identical_to_plain_savefig"]
+
+
+# --------------------------------------------------------------------------
+# 9. issue #3517：多子图变大小散点一次 savefig 进 hybrid，不误伤 masked 散点
+# --------------------------------------------------------------------------
+def test_multi_panel_sized_scatter_avoids_soft_limit_double_savefig(probe):
+    """6 子图 × 3 000 变大小散点：冷 build 与热 render 各自只调一次 `savefig`，
+    manifest 逐字节不变、导出仍为纯矢量、rasterized 精确还原。"""
+    s = probe["multi_panel_sized_scatter"]
+    # 用例前提：纯矢量产物确实超过 8 MiB 软闸（~12 MB）
+    assert s["vector_preview"]["mode"] == pb.MODE_VECTOR
+    assert s["vector"]["bytes"] > pb.EDITOR_SVG_SOFT_LIMIT_BYTES
+    # 第一遍前就估准：冷热各只画一遍，无软闸二次重画
+    assert s["cold_savefig_calls"] == 1
+    assert s["hot_savefig_calls"] == 1
+    assert s["preview"]["mode"] == pb.MODE_HYBRID
+    assert s["preview"]["reason"] == pb.REASON_COMPLEXITY_BUDGET
+    assert s["hot"]["bytes"] < pb.EDITOR_SVG_SOFT_LIMIT_BYTES
+    # 不变量 1 & 2 & 写回干净
+    assert s["manifest_identical"]
+    assert s["snapshot_after_hybrid"] == []
+    assert s["rasterized_after_cold"] == [False] * 6
+    assert s["rasterized_after_hot"] == [False] * 6
+    assert s["rasterized_after_export"] == [False] * 6
+    assert s["export"]["images"] == 0
+    assert s["export"]["paths"] >= 18_000
+
+
+def test_masked_multi_panel_sized_scatter_stays_vector_in_single_pass(probe):
+    """90% masked 的 6 × 3 000 变大小散点（实际仅 ~1.2 MB）：保持纯矢量、只画一遍。"""
+    m = probe["multi_panel_sized_scatter"]["masked"]
+    assert m["savefig_calls"] == 1
+    assert m["preview"]["mode"] == pb.MODE_VECTOR
+    assert m["preview"]["reason"] == pb.REASON_NORMAL
+    assert m["preview"]["rasterized_artist_count"] == 0
+    assert m["svg"]["images"] == 0
+    assert m["svg"]["bytes"] < 2_000_000
+
+
+def test_hysteresis_keeps_three_panel_styled_vector_and_catches_four_panel_styled(probe):
+    """PR #3580 滞回端到端验收：3×3 000 带样式保持 vector 单遍完成，4×3 000 带样式
+    （纯矢量 > 8 MiB 软闸）在第一遍即进 hybrid、只调一次 `savefig`。"""
+    three = probe["multi_panel_sized_scatter"]["three_panel_styled"]
+    assert three["cold_savefig_calls"] == 1
+    assert three["hot_savefig_calls"] == 1
+    assert three["preview"]["mode"] == pb.MODE_VECTOR
+    assert three["preview"]["reason"] == pb.REASON_NORMAL
+    assert three["preview"]["rasterized_artist_count"] == 0
+    assert three["svg"]["bytes"] < pb.EDITOR_SVG_SOFT_LIMIT_BYTES
+
+    four = probe["multi_panel_sized_scatter"]["four_panel_styled"]
+    assert four["vector_svg"]["bytes"] > pb.EDITOR_SVG_SOFT_LIMIT_BYTES
+    assert four["cold_savefig_calls"] == 1
+    assert four["hot_savefig_calls"] == 1
+    assert four["preview"]["mode"] == pb.MODE_HYBRID
+    assert four["preview"]["reason"] == pb.REASON_COMPLEXITY_BUDGET
+    assert four["svg"]["bytes"] < pb.EDITOR_SVG_SOFT_LIMIT_BYTES

@@ -2886,11 +2886,29 @@ def _colour_scales_cases(binding):
     del scale["size_key"]["values"]
     scale["size_key"]["range_count"] = 4
     yield case("categorical-polar-bubbles-with-automatic-size-key", radial, "ok", binding)
+    scaled = copy.deepcopy(radial)
+    scaled["axes"][0]["polar"]["layer_scale"] = 0.77
+    yield case("categorical-polar-bubbles-with-layer-scale", scaled, "ok", binding)
+    ringed = copy.deepcopy(scaled)
+    ringed["axes"][0]["polar"]["category_rim"] = dict(
+        visible=True, color="#808080", linewidth=0.5, length=4, major="out", minor=None
+    )
+    ringed["series"][0]["point_scale"]["size_key"]["stepped_leader"] = True
+    yield case("categorical-polar-rim-and-stepped-size-key", ringed, "ok", binding)
+    raised = copy.deepcopy(radial)
+    raised["axes"][0]["data_on_top"] = True
+    yield case("polar-data-on-top", raised, "ok", binding)
+    for name, value, verdict in (("data-on-top", True, "ok"), ("data-under", False, None)):
+        model = base_model()
+        model["axes"][0]["data_on_top"] = value
+        yield case("axes-" + name, model, verdict or "chart_model_invalid", binding)
     for name, change, error in (
         ("unbound-spokes", ("angular_category", "missing"), "chart_data_invalid"),
         ("numeric-rings", ("radial_category", "weight"), "chart_data_invalid"),
         ("negative-period", ("angular_period", -2), "chart_model_invalid"),
         ("fractional-step", ("radial_step", 0.5), "chart_model_invalid"),
+        ("zero-layer-scale", ("layer_scale", 0), "chart_model_invalid"),
+        ("text-layer-scale", ("layer_scale", "0.77"), "chart_model_invalid"),
     ):
         candidate = copy.deepcopy(radial)
         candidate["axes"][0]["polar"][change[0]] = change[1]
@@ -4893,6 +4911,28 @@ def _plane_bar_cases(binding, bars):
         invalid = copy.deepcopy(categorical_solids)
         invalid["axes"][0]["depth_projection"]["camera"]["back_planes"] = faces
         yield case("invalid-backplanes-" + name, invalid, "chart_model_invalid")
+    walled = copy.deepcopy(categorical_solids)
+    del walled["axes"][0]["depth_projection"]["camera"]["back_planes"]
+    walled["axes"][0]["depth_projection"]["camera"]["side_wall"] = True
+    yield case("side-wall", walled, "ok", binding)
+    hidden = copy.deepcopy(walled)
+    hidden["axes"][0]["depth_projection"]["camera"]["side_wall"] = False
+    yield case("invalid-side-wall-value", hidden, "chart_model_invalid")
+    both = copy.deepcopy(categorical_solids)
+    both["axes"][0]["depth_projection"]["camera"]["side_wall"] = True
+    yield case("invalid-side-wall-with-backplanes", both, "chart_model_invalid")
+    for name, index, shading in (
+        ("sphere-markers", 0, "sphere"),
+        ("invalid-marker-shading-value", 0, "cube"),
+        ("invalid-marker-shading-kind", None, "sphere"),
+    ):
+        shaded = base_model()
+        if index is None:
+            shaded["series"][0].update(kind="bar", style={"marker_shading": shading})
+        else:
+            shaded["series"][0]["style"]["marker_shading"] = shading
+        verdict = "ok" if name == "sphere-markers" else "chart_model_invalid"
+        yield case(name, shaded, verdict, binding if verdict == "ok" else None)
     wrong = copy.deepcopy(connected)
     wrong["series"][2]["bar_anchor"]["series"] = "missing"
     yield case("column-tips-missing-anchor", wrong, "chart_model_invalid")
@@ -5359,6 +5399,9 @@ def _projected_axes_cases(binding, bars, projected, camera):
     outline["style"] = {"linewidth": 1}
     area.update(interval_scale_source=outline["id"], style={"linewidth": 0.12})
     yield case("depth-area-and-outline-share-interval-scale", mapped, "ok", binding)
+    floored = copy.deepcopy(projected)
+    floored["axes"][0]["depth_projection"]["floor_fill"] = "#ebebeb"
+    yield case("depth-floor-fill", floored, "ok", binding)
     for name, owner in [("missing", "absent"), ("self", area["id"])]:
         invalid = copy.deepcopy(mapped)
         invalid["series"][0]["interval_scale_source"] = owner
@@ -5375,6 +5418,7 @@ def _projected_axes_cases(binding, bars, projected, camera):
         ("missing-far-edge", "edges", {}),
         ("duplicate-plane", "grid_planes", ["xy", "xy"]),
         ("invalid-plane", "grid_planes", ["unknown"]),
+        ("floor-not-a-colour", "floor_fill", "gray"),
     ):
         invalid = copy.deepcopy(projected)
         invalid["axes"][0]["depth_projection"][field] = value

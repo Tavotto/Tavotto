@@ -91,6 +91,7 @@ from .ai_data_figure import (
     table_from_text,
     tag_columns,
     text_grid,
+    ws_cells,
     xvg_label,
     xvg_text,
 )
@@ -2185,6 +2186,7 @@ RUNTIME_FUNCTIONS = (
     percent_scale_mismatch,
     settle_percent_scale,
     date_number,
+    ws_cells,
     iter_records,
     delimited_records,
     resolve_header,

@@ -912,8 +912,6 @@
     "unknown": "Unknown",
     "restore": "Restore",
     "replaceAction": "Choose…",
-    "cropRow": "Framing",
-    "fitRow": "Fit",
     "frameLegacyTitle": "Differs from the figure the script saved",
     "frameLegacyBody": "This figure is still shown at its figsize; the script saved it cropped to {{w}} × {{h}} mm. Switching keeps its position; only the outer box changes.",
     "frameLegacyAdopt": "Use the saved figure size",

@@ -14,17 +14,27 @@ def paired_axes(raw, locations, stop):
     return owners, leader
 
 
+# What 10.4 appends to either older connector pen when it re-saves a project.
+_RESAVED_PEN_TAIL = bytes.fromhex("00000000 00000000 01010101 00000000 f4010001 01000000")
+
+
 def _connector_width(body, version, *, fixed_color=False):
     # The third of the four pens in this style object connects successive measurements.
     paired = version == 0x74
     tag = bytes.fromhex("75111111 0c000100" if paired else "75111111 09000100")
+    size = 96 if paired else 84
     at = body.find(tag)
+    if at < 0 and (at := body.find(bytes.fromhex("75111111 0e000100"))) >= 0:
+        tag, size, version = bytes(body[at : at + 8]), 108, 0x7C
+        if body[at + 96 : at + 12 + size] != _RESAVED_PEN_TAIL:
+            raise opju.OriginFormatError("Unsupported measurement connector pen")
+        opju.note_resaved_layout("connector pen")
     if (
         at < 4
         or body.find(tag, at + 1) >= 0
         or opju.settings_child(body, at, version) is None
-        or not at + 96 <= at + struct.unpack_from("<I", body, at - 4)[0] <= len(body)
-        or struct.unpack_from("<I", body, at + 8)[0] != (96 if paired else 84)
+        or not at + 12 + size <= at + struct.unpack_from("<I", body, at - 4)[0] <= len(body)
+        or struct.unpack_from("<I", body, at + 8)[0] != size
         or not fixed_color
         and body[at + 28 : at + 32] != opju.AUTO_COLOR
         or body[at + 34 : at + 36] != bytes.fromhex("0001")
@@ -48,6 +58,7 @@ def add_layer(
     *,
     owners,
     leader,
+    mean_config,
 ):
     group = None
     version = 0x74 if owners else 0x55
@@ -113,6 +124,27 @@ def add_layer(
     remember("series:plot1", "linewidth", frame, width_slot, "shared_packet_points")
     remember("series:plot1", "marker", locations[0], 23, "shared_marker")
     remember("series:plot1", "markersize", locations[0], 25, "shared_points")
+    # 箱体本身不画，但均值位开着时 Origin 仍在每一列画一个空心小方块
+    if mean_config is not None and mean_config[352] & 4:
+        size = opju.uint16(mean_config, 108) / 500
+        add(
+            "profile_means",
+            "line",
+            positions,
+            names[0],
+            dict(
+                linestyle="none",
+                marker="s",
+                markersize=size,
+                # 线宽按箱线图均值符号的默认比例；颜色随图层第一个自动色
+                markeredgewidth=size * 0.08,
+                markeredgecolor=colors[0],
+                markerfacecolor="#FFFFFF",
+            ),
+            sample_means=dict(columns=names),
+            # 画在各井数据点下面，重合处被数据盖住，与 Origin 一致
+            behind="plot1",
+        )
     return group
 
 

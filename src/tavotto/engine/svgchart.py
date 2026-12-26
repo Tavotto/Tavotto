@@ -185,6 +185,40 @@ def _svg_renderer(archive_order, *, metric_compatible_fonts=False):
         yield orders
 
 
+def _draw_data_on_top(ax):
+    """坐标轴垫到数据下面，中心在框内的符号整枚画出（Origin 的“数据画在坐标轴之上”）。"""
+    import numpy as np
+    from matplotlib.collections import PathCollection
+
+    ax.set_axisbelow(True)
+    for spine in ax.spines.values():
+        spine.set_zorder(0.6)
+
+    def unclip(artist, points):
+        paint = artist.draw
+        # 本来就不裁剪的（画在框外的气泡大小图例）保持原样
+        clipped = artist.get_clip_on()
+
+        def draw(renderer):
+            # 画的时候才看范围：改过坐标范围后，框外的点仍要裁掉
+            xy = np.asarray(points(), float)
+            xy = xy[np.isfinite(xy).all(axis=1)]
+            (left, right), (bottom, top) = sorted(ax.get_xlim()), sorted(ax.get_ylim())
+            inside = ((xy >= (left, bottom)) & (xy <= (right, top))).all()
+            artist.set_clip_on(clipped and not inside)
+            paint(renderer)
+
+        artist.draw = draw
+
+    for line in ax.lines:
+        # 带符号的线：点全在框内时线段也在框内，放开裁剪只影响贴边的符号
+        if line.get_marker() not in ("None", "", None):
+            unclip(line, line.get_xydata)
+    for collection in ax.collections:
+        if isinstance(collection, PathCollection):
+            unclip(collection, collection.get_offsets)
+
+
 def scaffold_fragment(
     model: dict,
     frame: dict,
@@ -911,6 +945,11 @@ def _add_chart_axes(
     elif depth := ax_cfg.get("depth_projection"):
         ax.depth_projection = depth
         ax.position_guides()
+        if "floor_fill" in depth:
+            floor = chartdepth.DepthFloor(ax, depth)
+            floor.set_gid("tv-depth-floor-" + ax_cfg["id"])
+            floor.set_zorder(0.6)
+            ax.add_artist(floor)
         z_grid = ax_cfg.get("gridlines", {}).get("z_major")
         if z_grid and z_grid["visible"]:
             grid = chartdepth.DepthGrid(ax, depth, z_grid, render_scale)
@@ -925,6 +964,12 @@ def _add_chart_axes(
             role = "axes:" + ax_cfg["id"]
             current = ownership[role]
             ownership[role] = [*(current if isinstance(current, list) else [current]), guide]
+            if guide.marks_planes:
+                walls = chartdepth.DepthWalls(ax, depth, render_scale)
+                walls.set_gid("tv-depth-walls-" + ax_cfg["id"])
+                walls.set_zorder(1.45)
+                ax.add_artist(walls)
+                ownership[role].append(walls)
     if "direction_arrows" in ax_cfg:
         _direction_arrows(ax, ax_cfg, ownership, render_scale, overlays=False)
     return ax, linked_frame
@@ -2368,6 +2413,25 @@ def _scaffold_fragment(
             for spine in ax.spines.values():
                 spine.set_linewidth(width)
             ax.tick_params(axis="x", which="both", width=width)
+        if rim := ax_cfg.get("polar", {}).get("category_rim"):
+            width = rim["linewidth"] / render_scale
+            spine = ax.spines["polar"]
+            spine.set_linewidth(width)
+            spine.set_edgecolor(rim["color"])
+            spine.set_visible(rim["visible"])
+            for level, share in (("major", 1), ("minor", 0.5)):
+                direction = rim[level]
+                # 角度轴的外侧刻度是 tick2；次刻度长度是主刻度的一半。
+                ax.tick_params(
+                    axis="x",
+                    which=level,
+                    bottom=False,
+                    top=rim["visible"] and direction is not None,
+                    direction=direction or "in",
+                    length=rim["length"] * share / render_scale,
+                    width=width,
+                    color=rim["color"],
+                )
         if "rulers" in ax_cfg.get("polar", {}):
             for dim, side in (("x", "top"), ("y", "left")):
                 marks = ax_cfg["tick_marks"][dim + "_major"]
@@ -2427,6 +2491,9 @@ def _scaffold_fragment(
     if not native:
         for key, panel in panel_groups.items():
             chartbars.panel_ticks(axes[key], category_ticks[key], panel[0])
+    for key, cfg in configs.items():
+        if cfg.get("data_on_top"):
+            _draw_data_on_top(axes[key])
     grid_strokes = [
         (axes[key], stroke, stroke.get("unit_pt", 0) / render_scale)
         for key, cfg in configs.items()
@@ -2540,7 +2607,11 @@ def _scaffold_fragment(
             },
             inherited_tick_inks=inherited_tick_inks,
             axis_inks=axis_inks,
-            gradient_bars=[sr["id"] for sr in model["series"] if "bar_gradient" in sr],
+            gradient_bars=[
+                sr["id"]
+                for sr in model["series"]
+                if "bar_gradient" in sr or sr.get("style", {}).get("marker_shading")
+            ],
             grouped_lines=grouped_lines,
             row_tables={axes[key]: table for key, table in grouped_row_ticks.items()},
             panel_ticks={

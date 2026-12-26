@@ -19,6 +19,7 @@ from tavotto.engine import (
     chartstacks,
     opju,
     originaxisstyle,
+    originbox,
     originboxstorage,
     origincategories,
     originchart,
@@ -2258,6 +2259,21 @@ def test_implicit_x_title_in_a_mixed_layer_keeps_its_first_plots_row_source():
     assert not {"unresolved_caption", "caption_defaults"}.intersection(notes)
 
 
+def test_both_top_titles_of_the_mirrored_bar_layers_are_shown():
+    # Origin 2027 draws both. The mirrored layer's title differs only by a
+    # header bit that does not hide it.
+    raw = (FIXTURES / "originlab/BeAfBar.opju").read_bytes()
+    _, chart, overrides, _ = originchart.import_page(raw, ENGINE)
+    titles = {
+        f"fig.texts_{i}": text["text"]
+        for i, text in enumerate(chart["model"]["texts"])
+        if text["id"].endswith("axis_title_x_top")
+    }
+    assert sorted(titles.values()) == ["Post-module Score", "Pre-module Score"]
+    hidden = {p["gid"] for p in overrides if p["prop"] == "visible" and p["value"] is False}
+    assert not hidden & set(titles)
+
+
 @pytest.mark.parametrize(
     ("name", "page", "columns"),
     [
@@ -4023,7 +4039,7 @@ def test_box_mean_uses_the_native_result_until_its_worksheet_is_edited():
 
     from matplotlib.figure import Figure
 
-    from tavotto.engine import chartmeanmarkers, originbox
+    from tavotto.engine import chartmeanmarkers
 
     raw = (FIXTURES / "penguins_box.opju").read_bytes()
     ((_, _, (start,), stop),), _, _ = opju.read_graphs(raw)
@@ -5274,7 +5290,7 @@ def test_worksheet_report_projects_only_its_graph_and_binds_widths_to_samples():
     assert table["labels"] == ["Ground beef", "Ham", "Bacon", "Sirloin", "Round Steak"]
     columns = model["dataset"]["columns"]
     bodies = [s for s in model["series"] if s.get("quartile_box", {}).get("part") == "body"]
-    assert len(bodies) == 5 and len(model["series"]) == 35
+    assert len(bodies) == 5 and len(model["series"]) == 45
     assert table["columns"] == [series["y"] for series in bodies]
     widths = []
     for series, count in zip(bodies, [264, 124, 415, 283, 408], strict=True):
@@ -5419,6 +5435,29 @@ def test_marginal_box_guides_match_the_original_project_preview():
     assert altered != raw
     with pytest.raises(opju.OriginFormatError, match="expression"):
         originchart.import_page(altered, ENGINE)
+
+
+def test_marginal_box_labels_are_backed_and_the_guides_lie_behind_the_data():
+    from xml.etree import ElementTree as ET
+
+    raw = (FIXTURES / "originlab/BoxHist.opju").read_bytes()
+    scaffold, chart, patches, _ = originchart.import_page(raw, ENGINE)
+    paint = [node.get("id") for node in ET.fromstring(scaffold)]
+    guides = [s["id"] for s in chart["model"]["series"] if "percentile_guide" in s]
+    data = [paint.index(sid) for sid in ("plot1", "plot1_median", "histogram")]
+    assert max(paint.index(sid) for sid in guides) < min(data)
+    texts = chart["model"]["texts"]
+    boxed = {
+        f"fig.texts_{i}" for i, t in enumerate(texts) if t["id"].startswith("plot1_percentile_")
+    }
+    assert len(boxed) == 4
+    for prop, value in (("bbox_visible", True), ("bbox_pad", 0)):
+        assert {p["gid"] for p in patches if p["prop"] == prop} == boxed
+        assert {p["value"] for p in patches if p["prop"] == prop} == {value}
+    for item in texts:
+        anchor = item.get("data_anchor", {})
+        if item["id"].startswith("plot1_percentile_"):
+            assert anchor["decimal_places"] == 2
 
 
 def test_named_ticks_leave_regular_grid_subdivisions_and_coincident_coordinates_intact():
@@ -5859,3 +5898,65 @@ def test_heatmap_cell_values_use_the_plot_label_size():
     ticks = next(p for p in edits if (p["gid"], p["prop"]) == ("axes_0.xticks", "fontsize"))
     assert size == pytest.approx(ticks["value"], abs=0.1)
     assert size == pytest.approx(15.36, abs=0.1)
+
+
+def test_profile_page_draws_the_column_means_of_its_hidden_boxes_under_the_data():
+    raw = (FIXTURES / "originlab/Schoeller.opju").read_bytes()
+    _, chart, _, omissions = originchart.import_page(raw, ENGINE, page="Graph3")
+    # 画出来了就不再提示“未画出”
+    assert "drawing_overlay" not in omissions
+    model = chart["model"]
+    means = next(sr for sr in model["series"] if sr["id"] == "profile_means")
+    columns = means["sample_means"]["columns"]
+    assert len(columns) == 7
+    data = model["dataset"]["columns"]
+    assert [mean(data[k]) for k in columns][1] == pytest.approx(1.5178, abs=1e-4)
+    assert means["style"]["marker"] == "s" and means["style"]["linestyle"] == "none"
+    assert originreplay.annotation_options(model)["native_profile_means"]
+    # 旧面板按归档画法重读时仍不画，提示照旧
+    _, older, _, omissions = originchart.import_page(
+        raw, ENGINE, page="Graph3", native_profile_means=False
+    )
+    assert omissions.count("drawing_overlay") == 1
+    assert not originreplay.annotation_options(older["model"])["native_profile_means"]
+
+
+def test_square_key_legend_padding_stops_an_eighth_em_past_the_label():
+    source = (FIXTURES / "originlab/arrow.opju").read_bytes()
+    _, chart, edits, _ = originchart.import_page(source, ENGINE)
+    (legend,) = chart["binding"]["legend"]
+    pad = next(p["value"] for p in edits if (p["gid"], p["prop"]) == ("axes_0.legend", "borderpad"))
+    # 左、上共 0.34 em，右、下只有 0.125 em，框才不会盖住框下最近的数据点
+    assert pad == 0.125
+    assert legend["row_padding"]["clear"] == [0.215, 0.215, 0, 0]
+
+
+def test_data_drawn_on_top_of_axes_follows_the_layer_switch():
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
+    from tavotto.engine import originreplay, svgchart
+
+    raw = (FIXTURES / "originlab/xrdpdf.opju").read_bytes()
+    _, chart, _, _ = originchart.import_page(raw, ENGINE)
+    assert all(ax["data_on_top"] is True for ax in chart["model"]["axes"])
+    assert originreplay.annotation_options(chart["model"])["native_data_on_top"]
+    # 开关关着的页面不带字段
+    raw = (FIXTURES / "originlab/arrow.opju").read_bytes()
+    _, other, _, _ = originchart.import_page(raw, ENGINE)
+    assert not any("data_on_top" in ax for ax in other["model"]["axes"])
+
+    ax = FigureCanvasAgg(Figure()).figure.add_axes((0, 0, 1, 1))
+    ax.set(xlim=(0, 1), ylim=(0, 1))
+    (edge,) = ax.plot([0.5], [0.0], "o", linestyle="None")
+    scatter = ax.scatter([0.0], [0.5])
+    # 画在框外的图例符号本来就不裁剪
+    key = ax.scatter([1.2], [0.5], clip_on=False)
+    svgchart._draw_data_on_top(ax)
+    ax.figure.canvas.draw()
+    assert not edge.get_clip_on() and not scatter.get_clip_on() and not key.get_clip_on()
+    assert all(spine.get_zorder() < edge.get_zorder() for spine in ax.spines.values())
+    # 坐标范围改小后，框外的点仍要裁掉
+    ax.set_ylim(0.2, 1)
+    ax.figure.canvas.draw()
+    assert edge.get_clip_on()

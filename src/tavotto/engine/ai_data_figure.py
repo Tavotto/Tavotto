@@ -545,14 +545,22 @@ def _from_xlsx_error(exc: xlsxread.XlsxError) -> DataSourceError:
 #   * 嗅探（`_detect` / `read_text_table`）：只在父进程，从文件内容定出读法。脚本里**不嗅探**，读法以字面量写进脚本。
 # 读法 = `(delimiter, header_row)`：`delimiter` 是 `,` / `\t` / `;` / `ws`（连续空白）；`header_row` 是 1 起的**物理行号**
 # （与预览里给用户看的行号同一口径；带引号的跨行字段只占一条记录，行号仍按物理行）。
+def ws_cells(line):
+    """按连续空白切一行；成对双引号括住的一格不拆开，引号去掉（R 的 `write.table` 默认给文字和列名加引号）。没配对的引号（`5"`）照原样。**运行时函数**。"""
+    if '"' not in line:
+        return line.split()
+    found = re.findall(r'(?<!\S)"([^"]*)"(?!\S)|(\S+)', line)
+    return [bare or quoted.strip() for quoted, bare in found]
+
+
 def iter_records(lines, delimiter):
     """行迭代器（文件对象以 `newline=""` 打开，或 `io.StringIO(text, newline="")`）→ 逐条产出 `(起始物理行号, 单元格列表, 原行文字 | None)`；
     全空记录（空行、只有分隔符的行）丢掉。`ws` = 每行按连续空白切（原行文字给 `resolve_header` 用）；其余按 `csv` 规则（原行文字是 None）。
     **流式**：不把整份文本留在内存里。**运行时函数**（生成的脚本里也是它）。"""
     if delimiter == "ws":
         for n, line in enumerate(lines, start=1):
-            cells = line.split()
-            if cells:
+            cells = ws_cells(line)
+            if any(cells):
                 yield n, cells, line.rstrip("\r\n")
         return
     reader = csv.reader(lines, delimiter=delimiter)
@@ -576,7 +584,7 @@ def resolve_header(cells, raw, delimiter, width):
         t = raw.strip()
         if t.startswith("#"):
             t = t[1:].strip()
-        out = t.split()
+        out = ws_cells(t)
         if len(out) != width:
             wide = [c.strip() for c in re.split(r"\s{2,}|\t", t)]
             if len(wide) == width:
@@ -2611,7 +2619,7 @@ def _scan_summary(
     id_n = dict.fromkeys(id_cols, 0)
     id_nonint = dict.fromkeys(id_cols, False)
     id_over: set[int] = set()
-    seq = {j: _SeqTrack() for j, h in enumerate(header) if _row_index_name(h)}
+    seq = {j: _SeqTrack() for j, h in enumerate(header) if _may_number_rows(h)}
     first_set: set[str] = set()
     first_ok = True
     count = 0
@@ -3924,6 +3932,8 @@ _ID_WORDS = frozenset(
         "specimen",
     }
 )
+#: 复数写法（`subjects`、`patients`）也可能是人数：不进 `_id_name`，取值从 0 或 1 起逐行加 1 时才算行号（`row_index_columns`）
+_ID_PLURALS = frozenset({f"{w}s" for w in _ID_WORDS if w != "mouse"} | {"mice"})
 _ID_SUFFIX_WORDS = frozenset({"no", "number", "code", "index"})
 _ID_CJK = ("编号", "个体", "受试", "被试", "样本", "动物", "小鼠", "大鼠", "患者", "病人")
 _CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
@@ -3977,6 +3987,11 @@ def _row_index_name(name: str) -> bool:
     return re.sub(r"[\s_.\-:]+", "", low) in _ROW_INDEX_NAMES
 
 
+def _may_number_rows(name: str) -> bool:
+    """列名允许它是行号（取值还要逐行加 1）：`_row_index_name`，或个体的复数（`subjects`）。"""
+    return _row_index_name(name) or name.strip().lower() in _ID_PLURALS
+
+
 #: 行号列至少要这么多行才认（两三行的 1, 2 太容易是真的取值）
 ROW_INDEX_MIN_ROWS = 3
 
@@ -4012,11 +4027,11 @@ class _SeqTrack:
 
 
 def row_index_columns(header, rows, parse, id_like) -> list[str]:
-    """行号列（保守，**两条同时满足**）：① 列名是 `_row_index_name`；② 每一行（一格不缺、没有文字 / nan）都是整数，第一行是 0 或 1、之后逐行恰好 +1（不是 `id_like` 列，
+    """行号列（保守，**两条同时满足**）：① 列名是 `_may_number_rows`；② 每一行（一格不缺、没有文字 / nan）都是整数，第一行是 0 或 1、之后逐行恰好 +1（不是 `id_like` 列，
     至少 `ROW_INDEX_MIN_ROWS` 行）。只凭取值不认：一列 1..n 也可能是真的「第几天」；只凭名字也不认：`index` 可能是别的量。"""
     out: list[str] = []
     for j, h in enumerate(header):
-        if h in id_like or not _row_index_name(h):
+        if h in id_like or not _may_number_rows(h):
             continue
         tr = _SeqTrack()
         for r in rows:
@@ -4126,14 +4141,28 @@ def error_match(name: str, others: list[str]) -> tuple[str | None, list[str]]:
     return (kind or word_kind), partners
 
 
+def _paired_errors(stem: str, word: str, others: list[str]) -> tuple[str | None, list[str]]:
+    """`C2 yield`、`C2-Error`、`C3 yield`、`C3-Error`：前面只有一个词时单看一对说不准（`relative_humidity` 与 `relative_error`），
+    表里另有一对用同样的两个词（`yield` / `Error`）才算。"""
+    pairs = {tuple(t) for o in others if len(t := _name_tokens(o)) == 2}
+    paired = {w for s, w in pairs if s != stem and (s, word) in pairs and w not in _ERROR_WORDS}
+    whats = [w for w in sorted(paired) if (stem, w) in pairs]
+    if len(whats) != 1:
+        return None, []
+    found = [o for o in others if _name_tokens(o) == [stem, whats[0]]]
+    return (_ERROR_WORDS[word], found) if len(found) == 1 else (None, [])
+
+
 def _stem_error(name: str, tokens: list[str], others: list[str]) -> tuple[str | None, list[str]]:
     """`Log_total_X_SE` 配 `Log_total_X_ions`：误差词在最后，前面至少两个词，恰好只有一列以这几个词开头、后面再多一个词 → `(种类, [那一列])`；否则 `(None, [])`。
     多于一列时不猜；那一列自己带着误差词的不算。`se` 只认大写的 `SE`：`soil_total_Se` 是硒，不是标准误。"""
-    if len(tokens) < 3 or tokens[-1] not in _ERROR_WORDS:
+    if len(tokens) < 2 or tokens[-1] not in _ERROR_WORDS:
         return None, []
     if tokens[-1] == "se" and not name.rstrip().endswith("SE"):
         return None, []
     stem = tokens[:-1]
+    if len(stem) == 1:
+        return _paired_errors(stem[0], tokens[-1], others)
     found = [
         o
         for o in others

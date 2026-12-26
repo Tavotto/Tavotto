@@ -522,8 +522,10 @@ Offering the option uploads nothing; sending does:
   proxy is configured, with credentials removed; whether `tavotto.cn` and `github.com`
   resolve to a TUN-rewritten `198.18.0.0/15` address — preparing the bundle performs
   these two name lookups with the system resolver, with a 2-second limit, and makes no
-  connection; time zone). Project folder names, file names and text inside
-  figures are **not** removed from these files. Your home directory is written as `~`,
+  connection; time zone). File names, text inside
+  figures, and the names of project folders inside your home directory are **not**
+  removed from these files. When a project is outside your home directory, for example
+  on an external drive, a code replaces the path of its folder. Your home directory is written as `~`,
   your system user name as `<user>`, and credentials, cookies, nonces, API keys,
   tokens and proxy passwords are removed from every one of them.
 * **Five extras, off by default and never remembered.** The dialog has three
