@@ -348,6 +348,12 @@ def _gradient_labels(root, labels):
         assert 0 <= along <= size / 2
 
 
+# Viewer 10.4 drew these keys for its substitute face, whose line is 1.33 em. Origin 2027
+# draws them for the legend's own Arial (1.149 em), around the same centre: on this page
+# a solid swatch is 34 px of 1600 there, and the Viewer height would make it 37.
+VIEWER_KEY = 1.149 / 1.33
+
+
 def _gradient_page(svg, case):
     root = ET.fromstring(svg)
     reference = _gradient_reference("sectors", case)
@@ -371,9 +377,14 @@ def _gradient_page(svg, case):
             float(label.get("x")),
             float(label.get("y")),
         ]
+        expected = {
+            k: float(row[k]) * DEVICE_PT for k in ("left", "top", "right", "bottom", "x", "y")
+        }
+        trim = (expected["bottom"] - expected["top"]) * (1 - VIEWER_KEY) / 2
+        expected["top"] += trim
+        expected["bottom"] -= trim
         assert measured == pytest.approx(
-            [float(row[k]) * DEVICE_PT for k in ("left", "top", "right", "bottom", "x", "y")],
-            abs=1.2 if case == "Edited" else 0.5,
+            list(expected.values()), abs=1.2 if case == "Edited" else 0.5
         )
 
 

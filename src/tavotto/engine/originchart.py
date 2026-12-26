@@ -1213,6 +1213,20 @@ def _axis_format(
     return result
 
 
+def _frame_tick_widths(marks, near, far):
+    """Tick pens (pt) of a layer without axis objects, per level whose sides agree."""
+    widths = {}
+    for level, group in marks.items():
+        pens = {
+            opju.uint16(frame, 21) / 500
+            for side, frame in (("near", near), ("far", far))
+            if group[side]
+        }
+        if len(pens) == 1 and 0 not in pens:
+            widths[level] = pens.pop()
+    return widths
+
+
 def _edges_disagree(cartesian, dimension, marks, near, far):
     """Whether both edges draw a tick level with different pens or minor lengths."""
     if cartesian is None or not cartesian.edges:
@@ -3588,14 +3602,7 @@ def _read_layer(
                     )
             if cartesian is None or not cartesian.edges:
                 # 没有轴对象的图层（多见于右轴），刻度线与轴线同用边框记录里的笔宽。
-                for level, group in marks.items():
-                    pens = {
-                        opju.uint16(frame, 21) / 500
-                        for side, frame in (("near", near), ("far", far))
-                        if group[side]
-                    }
-                    if len(pens) == 1 and 0 not in pens:
-                        widths[level] = pens.pop()
+                widths.update(_frame_tick_widths(marks, near, far))
             if reader.native_tick_marks:
                 mark_lengths[dimension] = arm_length
                 if reader.native_tick_styles:
