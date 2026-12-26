@@ -86,27 +86,30 @@ def test_a_retry_during_prepare_gets_not_finished_instead_of_session_expired(pro
     monkeypatch.setattr(P, "get_item", counting)
     first: dict = {}
     t = run_in_thread(m.app.test_client, session, item, RID, first)
-    assert gate.entered.wait(30)
-    after_first = seen["get_item"]
-    # 客户端放弃了会话（断线后重画前的清理），同号重试：不是 propose_session_expired，也没碰会话
-    assert P.discard(next(iter(P._SESSIONS.values())).project, session)
-    r = client.post(
-        "/api/ai/data-figure/commit",
-        json={"session": session, "id": item, "client_request_id": RID},
-    )
-    assert r.status_code == 200, r.get_json()
-    task = r.get_json()["task"]
-    assert task["deduped"] is True and task["final"] is False and task["outcome"] is None
-    assert seen["get_item"] == after_first, "第二个请求不许取会话"
-    # 不同请求号不受影响：它自己走完整流程（会话已被放弃，所以是 404 过期——说明它确实走到了取会话）
-    other = client.post(
-        "/api/ai/data-figure/commit",
-        json={"session": session, "id": item, "client_request_id": "rid-commit-0002"},
-    )
-    assert other.status_code == 404 and other.get_json()["code"] == "propose_session_expired"
-    assert svc._COMMIT_INFLIGHT == {(next(iter(svc._COMMIT_INFLIGHT))[0], RID)}
-    gate.release.set()
-    t.join(120)
+    project_id = str(figs.resolve())
+    try:
+        assert gate.entered.wait(30)
+        after_first = seen["get_item"]
+        # 客户端放弃了会话（断线后重画前的清理），同号重试：不是 propose_session_expired，也没碰会话
+        assert P.discard(project_id, session)
+        r = client.post(
+            "/api/ai/data-figure/commit",
+            json={"session": session, "id": item, "client_request_id": RID},
+        )
+        assert r.status_code == 200, r.get_json()
+        task = r.get_json()["task"]
+        assert task["deduped"] is True and task["final"] is False and task["outcome"] is None
+        assert seen["get_item"] == after_first, "第二个请求不许取会话"
+        # 不同请求号不受影响：它自己走完整流程（会话已被放弃，所以是 404 过期——说明它确实走到了取会话）
+        other = client.post(
+            "/api/ai/data-figure/commit",
+            json={"session": session, "id": item, "client_request_id": "rid-commit-0002"},
+        )
+        assert other.status_code == 404 and other.get_json()["code"] == "propose_session_expired"
+        assert svc._COMMIT_INFLIGHT == {(project_id, RID)}
+    finally:
+        gate.release.set()
+        t.join(120)
     assert first["resp"].status_code == 200
     out = first["resp"].get_json()
     assert out["task"]["outcome"] == "completed", out
