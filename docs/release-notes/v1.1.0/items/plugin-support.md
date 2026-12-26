@@ -8,4 +8,4 @@ The assistant can create redacted diagnostics on your computer without sending t
 
 ## [zh] 在 AI 编辑器中诊断、反馈与检查 R 环境
 
-助手可以在本机生成脱敏诊断信息（不发送）；经您每次确认后发送反馈和诊断包；R 脚本运行不起来时检查 R 与 R 包，并在确认后更换所用的 Rscript 或包库。插件不运行或修改脚本，也不安装 R 包。
+助手可以在本机生成脱敏诊断信息（不发送）；经你每次确认后发送反馈和诊断包；R 脚本运行不起来时检查 R 与 R 包，并在确认后更换所用的 Rscript 或包库。插件不运行或修改脚本，也不安装 R 包。

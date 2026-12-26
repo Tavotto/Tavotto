@@ -1,6 +1,6 @@
 ---
 level: breaking
-area: assistant
+area: other
 ---
 ## [en] Assistant answers now use checklists and options by default
 

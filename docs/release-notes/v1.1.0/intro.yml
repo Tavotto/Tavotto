@@ -2,12 +2,12 @@
 date: 2026-12-31
 intro:
   en: >-
-    Tavotto 1.1.0 can open graphs from Origin projects, plot many more kinds of charts straight
-    from your data, and copy one figure’s style to others. Auto layout respects your existing
-    design, and more journal requirements are checked. Please read the notes on upgrading first:
-    a few defaults have changed, and you will be asked again about anonymous usage statistics.
+    Tavotto 1.1.0 can open graphs from Origin projects and plot many more kinds of charts straight
+    from your data. You can also copy one figure’s style to others. Auto layout respects your
+    existing design, and more journal requirements are checked. Please read the notes on upgrading
+    first: what is sent to AI and in usage statistics has changed, as have a few defaults.
   zh-CN: >-
-    Tavotto 1.1.0 可以打开 Origin 工程中的图，从数据直接画出更多种类的图，并把一张图的样式套用到其他图；「一键排版」更尊重原有布局，期刊检查项也更全。升级前请先阅读「升级前须知」：有几项默认行为改变了，匿名统计也会再次征求您的同意。
+    Tavotto 1.1.0 可以打开 Origin 工程中的图，从数据也能直接画出更多种类的图。你还可以把一张图的样式套用到其他图，「一键排版」更尊重原有布局，期刊检查项也更全。升级前请先阅读「升级前须知」：发给 AI 的内容、匿名统计的范围和几项默认行为有变化。
 highlights:
   - origin-open
   - data-figure-new-charts
@@ -16,12 +16,16 @@ highlights:
   - journal-checks
 area_order: [canvas, data-figure, assistant]
 item_order:
-  - answer-lists-on-by-default
-  - ai-repair-read-scope
-  - no-prebuilt-shapes
-  - quick-layout-auto-width
-  - tick-size-includes-multiplier
   - usage-stats-consent-again
+  - ai-repair-read-scope
+  - ai-table-look
+  - deepseek-flash-vision
+  - script-folder-no-prompt
+  - journal-preferred-resolution
+  - tick-size-includes-multiplier
+  - quick-layout-auto-width
+  - answer-lists-on-by-default
+  - no-prebuilt-shapes
   - origin-open
   - origin-graph-types
   - origin-2027
@@ -60,10 +64,8 @@ item_order:
   - canvas-controls
   - recompute-dialog
   - assistant-replies
-  - deepseek-flash-vision
   - data-figure-first-choice
   - data-figure-reading
-  - ai-table-look
   - prepare-data
   - export-large
   - export-options
@@ -71,7 +73,6 @@ item_order:
   - journal-catalog-sources
   - journal-adjust-only-violations
   - journal-panel-label
-  - journal-preferred-resolution
   - quick-layout-better
   - interface-tidier
   - interface-less-obstruction
@@ -82,7 +83,6 @@ item_order:
   - r-workflow
   - pro-usage-period
   - plugin-merged-tools
-  - script-folder-no-prompt
   - unknown-env-runs
   - render-reliability
   - fix-undo

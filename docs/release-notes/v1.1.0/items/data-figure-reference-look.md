@@ -8,4 +8,4 @@ Add or paste a figure from a paper on the data page to draw your data with the s
 
 ## [zh] 照着论文图的画法画自己的数据
 
-在数据页添加或粘贴一张论文图，即可按相同图形与配色绘制您的数据；原图的数值、P 值与显著性标记不会照抄。参考图只发给您连接的 AI，Tavotto 不保存。
+在数据页添加或粘贴一张论文图，即可按相同图形与配色绘制你的数据；原图的数值、P 值与显著性标记不会照抄。参考图只发给你连接的 AI，Tavotto 不保存。

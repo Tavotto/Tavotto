@@ -1,6 +1,6 @@
 ---
 level: breaking
-area: canvas
+area: other
 ---
 ## [en] Prebuilt biology shapes are gone
 

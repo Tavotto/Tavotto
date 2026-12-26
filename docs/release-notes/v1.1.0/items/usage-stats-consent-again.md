@@ -1,6 +1,6 @@
 ---
 level: breaking
-area: pro
+area: other
 ---
 ## [en] We ask again before collecting anonymous usage statistics
 

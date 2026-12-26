@@ -1,6 +1,6 @@
 ---
 level: breaking
-area: canvas
+area: other
 ---
 ## [en] Tick font size now applies to the axis multiplier
 

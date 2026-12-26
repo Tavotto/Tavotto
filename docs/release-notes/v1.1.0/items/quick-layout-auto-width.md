@@ -1,6 +1,6 @@
 ---
 level: breaking
-area: pro
+area: other
 ---
 ## [en] Auto layout keeps your figure’s width by default
 
