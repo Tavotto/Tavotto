@@ -1,49 +1,130 @@
-/* 「新功能」卡 · 先看效果示意（ADR 0254）。纸沿用 styleBrushScene.css */
+/* 「新功能」卡 · 改图助手示意（ADR 0254）。纸沿用 styleBrushScene.css */
 .sb-sheet .pv-figure {
   opacity: 0;
-  transition: opacity var(--duration-fast);
 }
 .sb-sheet .pv-figure[data-show] {
   opacity: 1;
 }
-.pv-ask {
+/* 右边一列就是助手面板：上问、中清单、下面一块随这一轮回答换 */
+.pv-chat {
   position: absolute;
-  right: 24px;
-  top: 54px;
-  padding: 8px 12px;
+  left: 276px;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  /* 上边让出卡片右上角的关闭按钮 */
+  padding: 40px 16px 0;
+  background: var(--color-surface);
+  border-left: 1px solid var(--color-border);
+  color: var(--color-ink);
+  font: 400 12px/1.2 var(--font-sans);
+}
+.pv-ask {
+  width: fit-content;
+  max-width: 100%;
+  margin-left: auto;
+  padding: 7px 11px;
   border-radius: 12px;
   background: var(--color-surface-active);
-  color: var(--color-ink);
-  font: 500 12px/1.2 var(--font-sans);
+  font-weight: 500;
+}
+.pv-checks,
+.pv-block {
+  opacity: 0;
+  translate: 0 4px;
+  transition:
+    opacity var(--duration-base),
+    translate var(--duration-base);
+}
+.pv-checks[data-show],
+.pv-block[data-show] {
+  opacity: 1;
+  translate: 0;
+}
+.pv-checks {
+  margin-top: 10px;
+  border-block: 1px solid var(--color-border);
+}
+.pv-checks > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+}
+.pv-checks > div + div {
+  border-top: 1px solid var(--color-border);
+}
+.pv-checks i {
+  display: flex;
+  color: var(--color-danger);
+}
+.pv-checks [data-ok] i {
+  color: var(--color-ink-3);
+}
+.pv-checks span {
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
-.pv-list {
-  position: absolute;
-  right: 24px;
-  top: 96px;
-  width: 144px;
-  padding: 4px;
-  border-radius: 12px;
-  background: var(--color-surface);
-  box-shadow: var(--shadow-pop);
-  opacity: 0;
-  transition: opacity var(--duration-base);
+.pv-checks b {
+  margin-left: auto;
+  font-weight: 400;
+  white-space: nowrap;
+  color: var(--color-ink-2);
+  font-variant-numeric: tabular-nums;
 }
-.pv-list[data-show] {
-  opacity: 1;
+.pv-block {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 164px;
+}
+.pv-tune {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 6px;
+}
+.pv-tune i {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--color-ink-2);
+}
+.pv-tune i:has([data-pressed]),
+.pv-tune i[data-pressed] {
+  background: var(--color-surface-active);
+}
+.pv-tune b {
+  width: 48px;
+  text-align: center;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.pv-tune em {
+  margin-left: auto;
+  padding: 7px 12px;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--color-border-strong);
+  font-style: normal;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
 }
 .pv-row {
   display: flex;
   align-items: center;
-  height: 36px;
-  padding: 0 8px;
+  height: 28px;
+  padding: 0 6px;
   border-radius: 8px;
 }
 .pv-row[data-on] {
   background: var(--color-surface-hover);
 }
 .pv-row i {
-  width: 20px;
+  width: 28px;
   height: 14px;
 }
 .pv-row i:first-child {

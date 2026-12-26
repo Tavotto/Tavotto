@@ -1,4 +1,42 @@
 {
+  "announcement": {
+    "badge": {
+      "pro": "{{pro}}",
+      "early": "Accès anticipé {{pro}}",
+      "experimental": "Expérimental"
+    },
+    "diagram": {
+      "title": "Dessinez un schéma complet à partir de zéro",
+      "body": "Décrivez le sujet : votre propre abonnement IA dessine toute la figure en vectoriel, et vous pouvez continuer à la modifier.",
+      "action": "Dessiner un schéma",
+      "sample": "Principe du caloduc"
+    },
+    "dismiss": "Pas maintenant",
+    "done": "Terminé",
+    "gallery": {
+      "title": "Une galerie de graphiques professionnels",
+      "body": "Choisissez un graphique dans la galerie et remplacez ses données par les vôtres. Treize types spécialisés font leur arrivée."
+    },
+    "learnPro": "Découvrir {{pro}}",
+    "next": "Suivant",
+    "origin": {
+      "title": "Ouvrez et modifiez vos graphiques Origin",
+      "body": "Ouvrez directement un projet .opju, puis modifiez ses courbes et ses données. Le fichier d’origine reste inchangé."
+    },
+    "page": "{{index}} sur {{count}}",
+    "preview": {
+      "title": "Demandez, ajustez, voyez le résultat sur la figure",
+      "body": "Connectez une IA : les réponses de l’assistant de figure se sélectionnent et s’ajustent, et le résultat s’affiche aussitôt sur la figure.",
+      "sample": "Prête à soumettre ?",
+      "minFont": "Taille minimale"
+    },
+    "styleBrush": {
+      "title": "Réutilisez un style de figure en un clic",
+      "body": "Le pinceau de style enregistre les couleurs, les lignes et les polices d’une figure, puis les applique à toute autre figure sur laquelle vous cliquez.",
+      "action": "Ouvrir le pinceau de style",
+      "sample": "Style d’article"
+    }
+  },
   "closeGuard": {
     "body": "Enregistrer avant de fermer ? Sinon, le brouillon local est conservé et pourra être restauré la prochaine fois.",
     "discard": "Ne pas enregistrer",
@@ -3258,7 +3296,10 @@
         "name": "Annoter pour réviser",
         "line": "Annotez la figure : elle est révisée en conséquence"
       },
-      "diagram": { "name": "Dessin de schémas", "line": "Un schéma complet à partir de zéro, accès anticipé" },
+      "diagram": {
+        "name": "Dessin de schémas",
+        "line": "Un schéma complet à partir de zéro, accès anticipé"
+      },
       "submission": {
         "name": "Contrôle avant soumission",
         "line": "Contrôle point par point selon la revue"
