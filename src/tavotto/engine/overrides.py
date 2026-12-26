@@ -7054,6 +7054,14 @@ def _is_geometry_key(prop: str, artist) -> bool:
     return prop in ("position", "xscale", "yscale", "zscale") and isinstance(artist, Axes)
 
 
+def _position_twins(ax):
+    """set_position 同步写入的孪生轴。普通 sharex / sharey 子图的位置各自独立。"""
+    twins = getattr(ax, "_twinned_axes", None)
+    if twins is None:
+        return []
+    return [peer for peer in twins.get_siblings(ax) if peer is not ax]
+
+
 def _must_replay(prop: str, artist, state=None) -> bool:
     """每次 apply 都必须重放的 prop（「值没变就跳过」那条捷径对它们是错的）。
 
@@ -7069,6 +7077,9 @@ def _must_replay(prop: str, artist, state=None) -> bool:
             or prop in tickmodel.TICK_LINE_PROPS
             or prop in ("weight", "style")
         )
+    # 孪生轴共用一个位置。只交换两条覆盖的先后，最后生效的值也会变。
+    if prop == "position" and _position_twins(artist):
+        return True
     # 注释箭头的端点：它生不生效取决于注释**这一轮**的文字（见 `_set_arrow_endpoints`）。
     # 文字 override 撤掉 / 加上而端点值没变时，跳过它热态就停在上一次的裁决上——所以
     # **裁决变了**就重放。裁决没变不重放：布局会在锚点落下后重排，每轮重算会追着布局走
@@ -7264,6 +7275,9 @@ def _alias_same_element(narrow_prop: str):
 #:     刻度模型不同名，而且它俩的先后已经由 `_RANK_TICK_TEXT` + `_must_replay`
 #:     管住了（刻度文字永远最后、且每次重放）。
 ALIAS_GROUPS: dict[tuple[str, str], object] = {
+    # 一键排版同时移动主轴和右轴。趁第一条还没应用，先记下所有兄弟的脚本原位，
+    # 否则撤销时第二条会把刚恢复的主轴又推回试排位置。
+    ("axes", "position"): _alias_by_artists(_position_twins, "position"),
     # 图例整体字号 → 每一条图例项的字号
     # 组员 = 全部图例项（含隐藏的）：整组字号连隐藏项一起写（见 `legendmodel._set_legend_fontsize`），
     # 隐藏项上的单条字号被盖掉之后也要进脏组重放

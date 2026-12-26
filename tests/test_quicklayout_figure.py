@@ -180,6 +180,26 @@ mode = sys.argv[4]
 if mode == "manifests":
     out = {n: jsonable(render_of(globals()[n]())([])["manifest"]) for n in sys.argv[5].split(",")}
     print(json.dumps(out))
+elif mode == "twin_undo":
+    def sequence(factory):
+        render = render_of(factory())
+        def positions(patches):
+            out = render(patches)
+            assert not out["warnings"], out["warnings"]
+            return [[round(x, 7) for x in e["bbox"]]
+                    for e in out["manifest"]["elements"] if e["role"] == "axes"]
+        a = dict(gid="axes_0", prop="position", value=[.2, .15, .55, .7])
+        b = dict(gid="axes_1", prop="position", value=[.2, .15, .55, .7])
+        drag = dict(b, value=[.25, .2, .6, .5])
+        return [positions(x) for x in ([], [a, b], [], [b, a], [b], [], [a], [a, drag],
+                                       [drag, a], [a], [])]
+    def upper():
+        fig, a = plt.subplots()
+        a.twiny()
+        return fig
+    def shared():
+        return plt.subplots(2, 1, sharex=True)[0]
+    print(json.dumps([sequence(fn) for fn in (twin_only, upper, shared)]))
 elif mode == "multi":  # 两张多子图一起排：外层竖着摞，图内交给 inner(payload)
     from tavotto.engine import quicklayout as ql
     ql.licensed = lambda: True
@@ -1442,3 +1462,16 @@ def test_solo_projection_uses_new_tick_extents_before_shrinking(monkeypatch):
     )
     assert all("projection_max_mm" not in ax for ax in calls)
     assert [ax["ink"][0] for ax in calls] == pytest.approx([0.15, 0.18, 0.21, 0.24])
+
+
+@needs_worker
+def test_undo_positions_after_twin_layout_and_partial_replay():
+    right, upper, shared = _run("twin_undo")
+    for steps in (right, upper):
+        start, placed, undo, reverse, partial, undo2, single, drag, swap, again, end = steps
+        assert start != placed and placed[0] == placed[1]
+        assert undo == undo2 == end == start
+        assert drag != placed and drag[0] == drag[1]
+        assert reverse == partial == single == swap == again == placed
+    # 只共享数据范围的两个子图仍能独立移动。
+    assert shared[6][0] != shared[0][0] and shared[6][1] == shared[0][1]
