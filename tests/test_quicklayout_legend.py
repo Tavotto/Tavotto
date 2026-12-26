@@ -138,6 +138,20 @@ elif mode == "memo":
     first = len(calls)
     ql._fix_legends(p)
     print(json.dumps({"first": first, "second": len(calls) - first}))
+elif mode == "rounds":
+    # 两轮：先在原来的子图里给图例找位置，再改子图（第 5 个参数：narrow = 变窄，taller = 变高）后走下一轮
+    def state():
+        els = p.manifest["elements"]; lg = next(e for e in els if e["role"] == "legend")["bbox"]; ax = next(e for e in els if e["role"] == "axes")["bbox"]
+        t = next((e["bbox"] for e in els if e["role"] == "title" and e["bbox"][2] > 0), None)
+        return {"ncol": [x["value"] for x in p.patches if x["prop"] == "ncol"], "over": (lg[0] + lg[2] - ax[0] - ax[2]) * p.size_mm[0],
+                "right": lg[0] + lg[2], "issues": ql.legend_issues(p.manifest), "title_gap": t and (t[1] - lg[1] - lg[3]) * p.size_mm[1]}
+    ql._fix_legends(p, force=ql._park_legends(p) if sys.argv[-1] == "forced" else None, grow=True)
+    first = state()
+    box = [0.125, 0.15, 0.55, 0.6] if sys.argv[5] == "narrow" else [0.125, 0.1, 0.775, 0.85]
+    ql._render(p, [*p.patches, {"gid": "axes_0", "prop": "position", "value": box}]); p.patches = [*p.patches, {"gid": "axes_0", "prop": "position", "value": box}]
+    changed = state()
+    ql._fix_legends(p, grow=True)
+    print(json.dumps({"first": first, "changed": changed, "second": state()}))
 elif mode == "rewind":
     # 每次重来的第 1 轮，求解器收到的图幅与子图外框都该是原图的样子；头一次故意交回一份超高的版面，逼它换列数
     seen = {}; tries = 0
@@ -375,6 +389,26 @@ def test_a_legend_above_the_axes_is_one_row_when_it_fits(name, ncol):
     assert got["ncol"] == [ncol, ncol]
     if ncol:
         assert all(v <= 0.5 for v in got["over"]), got["over"]  # 不比子图宽
+
+
+@needs_worker
+def test_a_one_row_legend_goes_back_to_a_column_when_the_axes_get_narrower():
+    """第一轮放得下一行，后面几轮子图变窄、图例比子图宽了（仍在图幅里、什么也没压到）：退回竖排，不许就这么留着。"""
+    got = _run("rounds", "plain", "narrow")
+    assert got["first"]["ncol"] == [3] and got["first"]["over"] <= 0.5, got
+    assert got["changed"]["over"] > 0.5 and got["changed"]["right"] <= 1.001, got  # 场景成立
+    assert got["second"]["ncol"] == [] and got["second"]["over"] <= 0.5, got
+    assert got["second"]["issues"] == []
+
+
+@needs_worker
+@pytest.mark.parametrize("how", ["normal", "forced"])
+def test_a_legend_above_the_title_is_realigned_however_it_got_there(how):
+    """放到标题上方的图例，子图变高后按新的轴高重新对准。规范修正失败、先停到轴外再找位置（`force`）放上去的也一样。"""
+    got = _run("rounds", "titled", "taller", how)
+    assert got["first"]["title_gap"] == pytest.approx(2.96, abs=0.1), got
+    assert got["changed"]["title_gap"] > 3.3, got  # 场景成立：不重新对准就被拉开
+    assert got["second"]["title_gap"] == pytest.approx(2.96, abs=0.1), got
 
 
 @needs_worker

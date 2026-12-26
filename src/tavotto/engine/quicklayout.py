@@ -798,7 +798,8 @@ def _fix_legends(
                 and not (grow and _legend_hugs_title(p.manifest, gid))
             )
 
-        if gid not in force and clear():
+        too_wide = gid in p.legend_cols and _legend_too_wide(p.manifest, gid)
+        if gid not in force and clear() and not too_wide:
             continue  # 前一个图例挪开时顺带解决了
         key = (
             gid,
@@ -833,7 +834,8 @@ def _fix_legends(
                 else:
                     p.legend_cols.discard(gid)
                 at = next((x["value"] for x in cand if x["prop"] == "loc_anchor"), None)
-                over = bool(at) and gid not in force and at[1] > LEGEND_OUTSIDE_ANCHOR[1]
+                # 放回的原位（`force`）是用户自己的锚点，不归这里对准；新找的位置不管从哪条路来都要记
+                over = bool(at) and cand is not force.get(gid) and at[1] > LEGEND_OUTSIDE_ANCHOR[1]
                 (p.legend_over.add if over else p.legend_over.discard)(gid)
                 placed = True
                 break
