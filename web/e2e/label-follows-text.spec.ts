@@ -88,3 +88,160 @@ test('用户拉宽的文字框照旧折行；贴字的标注长到页边为止�
   await expect.poll(() => at('e').w).toBeCloseTo(20, 1)
   await expect.poll(() => at('e').h).toBeGreaterThan(8)
 })
+
+/** 取第一行顶边按对齐方式留下的实际落点。绕未转框的中心转正角（屏幕 y 向下）。 */
+function labelOrigin(o: Obj, angle: number, anchor: number) {
+  const radians = angle * Math.PI / 180
+  const dx = (anchor - 0.5) * o.w
+  return {
+    x: o.x + o.w / 2 + dx * Math.cos(radians) + o.h / 2 * Math.sin(radians),
+    y: o.y + o.h / 2 + dx * Math.sin(radians) - o.h / 2 * Math.cos(radians),
+  }
+}
+
+test('机理图的单行标签保留毫米框高，缩放后不把整数像素写进原稿', { tag: ['@feature:canvas.text-annotation'] }, async ({ app, page }) => {
+  const a = await app()
+  // 10.5 pt × 1.25 对应 17.5 CSS px，整像素量高会多出 0.132 mm。
+  const mm = 10.5 * 25.4 / 72 * 1.25
+  const probes = [
+    label('flat', { text: 'S(2)', x: 15, y: 35, sizePt: 10.5, h: mm, w: 18 }),
+    label('turn', { text: 'HCN1', x: 50, y: 43, sizePt: 10.5, h: mm, w: 20, rotationDeg: 90 }),
+    label('oxide', { text: 'RuO₂', x: 80, y: 32, sizePt: 10.5, h: mm, w: 20, rotationDeg: -32 }),
+  ]
+  const at = await open(page, a.baseURL, [label('t', { y: 70 }), ...probes])
+  // 静默写回不一定触发保存。另改图例，请求体中检查同页所有对象。
+  await retype(page, 't', 'Ion', 'escape')
+  await expect.poll(() => at('t').text).toBe('Ion')
+  const element = box(page, 'turn')
+  const width = (await element.boundingBox())!.width
+  await page.keyboard.press('ControlOrMeta+-')
+  const tween = page.locator('[data-world-transform][data-view-tweening]')
+  await expect.poll(async () => (await tween.count()) === 0 ? (await element.boundingBox())!.width : width).toBeLessThan(width * 0.96)
+  await retype(page, 't', 'Ions', 'escape')
+  await expect.poll(() => at('t').text).toBe('Ions')
+  for (const { id, x, y, w } of probes) {
+    expect(at(id)).toMatchObject({ x, y, w })
+    expect(at(id).h).toBeCloseTo(mm, 3)
+  }
+})
+
+test('斜排与直角机理标签同时变宽变高时仍锚在引线处，撤销一次复原', { tag: ['@feature:canvas.text-annotation'] }, async ({ app, page }) => {
+  const a = await app()
+  const settings = [
+    { id: 't', angle: 90, align: 'left', keep: 0, y: 18 },
+    { id: 'oblique', angle: -31, align: 'right', keep: 1, y: 49 },
+    { id: 'middle', angle: 37, align: 'center', keep: 0.5, y: 79 },
+  ]
+  const at = await open(page, a.baseURL, settings.map(({ id, angle, align, y }) =>
+    label(id, { rotationDeg: angle, align, y, h: 10.2 * 25.4 / 72 * 1.25 })))
+  for (const { id, angle, keep } of settings) {
+    const initial = { ...at(id) }
+    const start = labelOrigin(initial, angle, keep)
+    await box(page, id).click()
+    const size = page.locator('[data-inspector-panel] [data-prop="sizePt"] input')
+    await size.fill('15')
+    await size.press('Enter')
+    await expect.poll(() => at(id).w).toBeGreaterThan(initial.w * 1.3)
+    await expect.poll(() => at(id).h).toBeGreaterThan(initial.h * 1.25)
+    const end = labelOrigin(at(id), angle, keep)
+    expect(end.x).toBeCloseTo(start.x, 2)
+    expect(end.y).toBeCloseTo(start.y, 2)
+    await page.keyboard.press('ControlOrMeta+z')
+    await expect.poll(() => at(id).w).toBeCloseTo(initial.w, 3)
+    expect(at(id).h).toBeCloseTo(initial.h, 3)
+    expect(at(id).x).toBeCloseTo(initial.x, 3)
+    expect(at(id).y).toBeCloseTo(initial.y, 3)
+  }
+})
+
+test('带描边的竖排标签加大字号，首列落点不动，撤销重做保留原行长', { tag: ['@feature:canvas.text-annotation'] }, async ({ app, page }) => {
+  const a = await app()
+  const borderPt = 0.45
+  const padding = 0.8
+  const angle = -37
+  const width = (sizePt: number) => (sizePt * 1.25 + borderPt * 2) * 25.4 / 72 + 2 * padding
+  const origin = (o: Obj) => {
+    // 竖排右对齐的最后一个字贴在右下角。比较这个点在页面上的位置。
+    const r = angle * Math.PI / 180
+    return [
+      o.x + o.w / 2 + o.w / 2 * Math.cos(r) - o.h / 2 * Math.sin(r),
+      o.y + o.h / 2 + o.w / 2 * Math.sin(r) + o.h / 2 * Math.cos(r),
+    ]
+  }
+  const at = await open(page, a.baseURL, [label('t', {
+    text: '电荷', sizePt: 10.5, writingMode: 'vertical', align: 'right', rotationDeg: angle,
+    borderColor: '#4e6a67', borderPt, padding, w: width(10.5), h: 23, x: 45, y: 35,
+  })])
+  const saved = { ...at('t') }
+  const start = origin(saved)
+  await box(page, 't').click()
+  const size = page.locator('[data-inspector-panel] [data-prop="sizePt"] input')
+  await size.fill('15')
+  await size.press('Enter')
+  await expect.poll(() => at('t').w).toBeGreaterThan(saved.w + 1)
+  const enlarged = { ...at('t') }
+  expect(Math.abs(enlarged.w - width(15))).toBeLessThan(0.02)
+  expect(enlarged.h).toBe(saved.h)
+  const end = origin(enlarged)
+  expect(end[0]).toBeCloseTo(start[0], 2)
+  expect(end[1]).toBeCloseTo(start[1], 2)
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect.poll(() => at('t').w).toBeCloseTo(saved.w, 3)
+  expect(at('t').x).toBeCloseTo(saved.x, 3)
+  expect(at('t').y).toBeCloseTo(saved.y, 3)
+  expect(at('t').h).toBe(saved.h)
+  await page.keyboard.press('ControlOrMeta+Shift+z')
+  await expect.poll(() => at('t').w).toBeCloseTo(enlarged.w, 3)
+  expect(at('t').x).toBeCloseTo(enlarged.x, 3)
+  expect(at('t').y).toBeCloseTo(enlarged.y, 3)
+  expect(at('t').h).toBe(saved.h)
+})
+
+test('密集图中单改图例，保留其他 48 个标签的框、引线、位点及两层组名', { tag: ['@feature:canvas.text-annotation'] }, async ({ app, page }) => {
+  const a = await app()
+  // 每个短标注都有独立的位点和引线，每一排再组成一组。避免只有整数行高的测试稿。
+  const sites = Array.from({ length: 48 }, (_, i) => {
+    const col = i % 6
+    const row = Math.floor(i / 6)
+    const strip = 'g_strip' + row
+    const site = 'g_site' + i
+    const ancestry = {
+      groupId: site, groupPath: [strip, site],
+      groupNames: { [strip]: 'Section ' + (row + 1), [site]: 'Site ' + (i + 1) },
+    }
+    const x = 4 + col * 19
+    const y = 5 + row * 10
+    const sizePt = [7.25, 8.5, 9.1, 9.85, 10.5, 11.3][col]
+    const rotationDeg = [0, -13.5, 23, 0, -18, 18][col]
+    const h = sizePt * 25.4 / 72 * 1.25
+    const tag = {
+      ...label('t_' + i, {}), ...ancestry, x: x + 6, y, w: 10.2, h,
+      text: 'S' + (i + 1), sizePt, rotationDeg, bold: false,
+    }
+    const marker = {
+      id: 's_' + i, type: 'shape', shape: 'ellipse', x, y: y + h / 2 - 0.9, w: 1.8, h: 1.8,
+      fill: '#b4cec8', color: '#415b60', strokePt: 0.55, ...ancestry,
+    }
+    const leader = {
+      id: 'a_' + i, type: 'arrow', x: x + 1.8, y: y + h / 2 - 0.005, w: 3.5, h: 0.01,
+      color: '#567174', strokePt: 0.5, head: 'none', headEnd: 'none',
+      start: { rx: 0, ry: 0.5 }, end: { rx: 1, ry: 0.5 }, ...ancestry,
+    }
+    return { marker, leader, tag }
+  })
+  const objects = sites.flatMap(({ tag, leader, marker }) => [marker, leader, tag])
+  const at = await open(page, a.baseURL, [label('t', { y: 88, text: 'Sites', w: 23 }), ...objects])
+  await expect(page.locator('[data-canvas-stage] [data-text-body]')).toHaveCount(49)
+  await retype(page, 't', 'Surface sites', 'escape')
+  await expect.poll(() => at('t').text).toBe('Surface sites')
+  for (const o of objects) {
+    // 逐值对账。人工指定的位置、尺寸与嵌套结构必须保留，有意修改的图例除外。
+    const { id, type, x, y, w, h, groupId, groupPath, groupNames } = o
+    expect(at(id)).toMatchObject({ id, type, x, y, w, h, groupId, groupPath, groupNames })
+  }
+  for (const { tag, marker, leader } of sites) {
+    expect(at(tag.id).text).toBe(tag.text)
+    expect(at(marker.id)).toMatchObject({ fill: marker.fill, shape: marker.shape })
+    expect(at(leader.id)).toMatchObject({ start: leader.start, end: leader.end })
+  }
+})
