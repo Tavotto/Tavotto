@@ -364,11 +364,19 @@
       "open": "review relationships",
       "title": "Please check each relationship in the figure",
       "outside": "Outside",
+      "symbol": {
+        "directed": "One way",
+        "bidirectional": "Both directions",
+        "reversible": "Reversible",
+        "inhibition": "Inhibits",
+        "association": "Undirected association"
+      },
       "issue": {
-        "missing": "No matching arrow found in the figure",
+        "missing": "No matching line or object found in the figure",
         "headless": "The arrow’s direction is unclear",
-        "reversed": "The arrow may point the wrong way",
-        "far": "The arrow may stop short of its target"
+        "reversed": "The line may point the wrong way",
+        "far": "The line may stop short of an endpoint",
+        "terminal": "The ends of the line may not match the stated relationship"
       }
     }
   },

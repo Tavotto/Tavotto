@@ -356,11 +356,19 @@
       "open": "verifica le relazioni",
       "title": "Verifica ogni relazione nella figura",
       "outside": "Esterno",
+      "symbol": {
+        "directed": "Una direzione",
+        "bidirectional": "Entrambe le direzioni",
+        "reversible": "Reversibile",
+        "inhibition": "Inibisce",
+        "association": "Associazione non orientata"
+      },
       "issue": {
-        "missing": "Nessuna freccia corrispondente nella figura",
+        "missing": "Linea o oggetto corrispondente non trovato",
         "headless": "La direzione della freccia non è chiara",
-        "reversed": "La freccia potrebbe puntare nel verso sbagliato",
-        "far": "La freccia potrebbe non raggiungere la destinazione"
+        "reversed": "La direzione della linea potrebbe essere invertita",
+        "far": "La linea potrebbe non raggiungere l’oggetto",
+        "terminal": "Le estremità della linea potrebbero non corrispondere alla relazione indicata"
       }
     }
   },

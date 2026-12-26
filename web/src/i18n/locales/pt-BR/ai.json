@@ -356,11 +356,19 @@
       "open": "conferir relações",
       "title": "Confira cada relação da figura",
       "outside": "Exterior",
+      "symbol": {
+        "directed": "Um sentido",
+        "bidirectional": "Ambos os sentidos",
+        "reversible": "Reversível",
+        "inhibition": "Inibe",
+        "association": "Associação sem direção"
+      },
       "issue": {
-        "missing": "Nenhuma seta correspondente encontrada na figura",
+        "missing": "A linha ou o objeto correspondente não foi encontrado",
         "headless": "A direção da seta não está clara",
-        "reversed": "A seta pode estar apontando no sentido errado",
-        "far": "A seta pode não alcançar o destino"
+        "reversed": "O sentido da linha pode estar invertido",
+        "far": "A linha pode não chegar até o objeto",
+        "terminal": "As extremidades da linha podem não corresponder à relação indicada"
       }
     }
   },

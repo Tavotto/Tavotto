@@ -356,11 +356,19 @@
       "open": "vérifier les relations",
       "title": "Veuillez vérifier chaque relation de la figure",
       "outside": "Extérieur",
+      "symbol": {
+        "directed": "Sens unique",
+        "bidirectional": "Deux sens",
+        "reversible": "Réversible",
+        "inhibition": "Inhibe",
+        "association": "Association non orientée"
+      },
       "issue": {
-        "missing": "Aucune flèche correspondante dans la figure",
+        "missing": "Ligne ou objet correspondant introuvable",
         "headless": "Le sens de la flèche n’est pas clair",
-        "reversed": "La flèche pointe peut-être dans le mauvais sens",
-        "far": "La flèche n’atteint peut-être pas sa cible"
+        "reversed": "Le sens de la ligne est peut-être inversé",
+        "far": "La ligne risque de ne pas atteindre l’objet",
+        "terminal": "Les extrémités de la ligne ne correspondent peut-être pas à la relation indiquée"
       }
     }
   },
