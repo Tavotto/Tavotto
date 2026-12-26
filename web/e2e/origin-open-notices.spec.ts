@@ -45,21 +45,12 @@ for (const c of cases) for (const locale of ['zh-CN', 'en-US']) {
       const file = path.join(picked, path.basename(c.file))
       writeFileSync(file, bytes)
       const imported = page.waitForResponse(r => new URL(r.url()).pathname === '/api/assets/import', { timeout: 120_000 })
-      await chooseOriginFile(page, file)
+      const drawn = await chooseOriginFile(page, file)
       await expect.poll(async () => (await imported).status(), { timeout: 120_000 }).toBeLessThan(500)
       const sentence = new RegExp(c.said[locale].replace(/[.]/g, '\\.').replace('{name}', '\\S+?'))
-      const toast = page.locator('[data-toast-layout][data-state="open"]', { hasText: sentence }).first()
+      const toast = page.locator('[data-toast-layout][data-state="open"]', { hasText: sentence })
       await expect(toast).toBeVisible({ timeout: 120_000 })
-      // 几秒后自己收起：停在上面把计时停住
-      await toast.hover()
-      if (process.env.SHOTS) {
-        const hint = page.locator('[data-toast-layout]', { hasText: /连接源脚本后|source script/ }).filter({ hasNotText: sentence })
-        if (await hint.count()) await hint.first().getByRole('button').last().click()
-        await toast.hover()
-        await page.waitForTimeout(900)
-        const box = (await toast.boundingBox())!
-        await page.screenshot({ path: path.join(process.env.SHOTS, `card-${c.name}-${locale}.png`), clip: { x: box.x - 8, y: box.y - 8, width: box.width + 16, height: box.height + 16 } })
-      }
+      await drawn()
     } finally {
       await context.close()
       await instance.stop()
