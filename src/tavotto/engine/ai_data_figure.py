@@ -342,6 +342,8 @@ class ColumnSummary:
 
 #: 分组列：不同取值个数的上限（>12 个取值的类别列不当分组，多半是标签 / 名字）
 MAX_GROUP_LEVELS = 12
+#: 出图时一列最多分几组（`ai_data_recipe.MAX_GROUP_LEVELS` 就是它）
+RECIPE_GROUP_LIMIT = 8
 
 #: 「水平很多的分组列」（`many_levels`，ADR 0178 修订 2026-12-03）：不同取值个数的硬上限。再多的文字列（样品编号、文件名一类）不当分组，也不给子集选择。
 MAX_MANY_LEVELS = 200
@@ -3871,9 +3873,6 @@ def clock_table(table, mode):
     # 有条件列：轮次就是这个条件，不另编号。多于一个、或不是整数编码时分不清按哪个分组，照原样读。
     if len(steady) > 1 or any(not parse_cell(r[steady[0]])[1].is_integer() for r in out):
         raise ValueError("cycle steady")
-    # 钟点超过分组上限（8）时时间当不了分组，用户另选横轴就会把各时刻悄悄并成均值：照原样读
-    if len({r[0] for r in out}) > 8:
-        raise ValueError("cycle hours")
     return header, [r[:-1] for r in out]
 
 
@@ -3902,6 +3901,22 @@ def drop_stat_rows(table, j):
     看哪一列只在父进程判一次（`_stat_rows`），脚本照抄结果。只改读进来的表，不碰用户的文件。"""
     header, rows = table[:2]
     return header, [r for r in rows if not r[j].strip()]
+
+
+def _cycles_keep_apart(header, rows, parse) -> bool:
+    """省掉轮次号的读法只在条件列与钟点都接得住分组时用；否则不同条件或时刻会被悄悄并成均值。补了轮次号的读法不受此限。"""
+    if header[-1] == header[0] + " · #":
+        return True
+    hours = [int(r[0]) for r in rows]
+    cycles, n = [], 0
+    for i, hour in enumerate(hours):
+        n += bool(i and hour <= hours[i - 1])
+        cycles.append(n)
+    steady, _results = clock_columns(rows, cycles)
+    probe = _summarize(
+        [header, *rows], path_name="", sha256="", size=0, parse=parse, fill_once=False
+    )
+    return header[steady[0]] in probe.numcat and len(set(hours)) <= RECIPE_GROUP_LIMIT
 
 
 def _summarize(
@@ -3980,9 +3995,14 @@ def _summarize(
         clock = _clock_mode(header, workbook=sheet is not None)
         if clock is not None:
             try:
-                header, rows = clock_table((header, rows), clock)
+                read = clock_table((header, rows), clock)
             except ValueError:
                 clock = None
+            else:
+                if clock == "cycles" and not _cycles_keep_apart(*read, parse):
+                    clock = None
+                else:
+                    header, rows = read
     per = {h: ColumnSummary(h) for h in header}
     # 取值集合只为「分组列」判定：超过 `MAX_GROUP_LEVELS` 个就不再收（长度 > 上限即「太多」）
     levels: dict[str, set[str]] = {h: set() for h in header}
@@ -4012,8 +4032,7 @@ def _summarize(
     row_index = row_index_columns(header, rows, parse, id_like)
     numcat = numcat_levels(header, rows, per, id_like) if parse is parse_cell else {}
     # 轮次表的钟点改写成整数后，仍要像原来的文字时间一样能作分组（用户另选横轴时按时间分开）
-    # 8 = 配方侧分组上限（`ai_data_recipe.MAX_GROUP_LEVELS`）：更密的钟点本来就当不了分组
-    if clock == "cycles" and (hours := len({r[0] for r in rows})) <= 8:
+    if clock == "cycles" and (hours := len({r[0] for r in rows})) <= RECIPE_GROUP_LIMIT:
         numcat = {**numcat, header[0]: hours}
     return DataSummary(
         path_name=path_name,

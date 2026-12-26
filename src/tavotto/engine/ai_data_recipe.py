@@ -58,7 +58,7 @@ OWN_AXIS_ROWS = 5
 #: 分面最多几格
 MAX_FACETS = 6
 #: 颜色分组最多几组（再多颜色分不清）
-MAX_GROUP_LEVELS = 8
+MAX_GROUP_LEVELS = adf.RECIPE_GROUP_LIMIT
 #: 矩阵行 / 列上限
 MAX_MATRIX_ROWS = 60
 MAX_MATRIX_COLS = 40
@@ -1549,20 +1549,49 @@ def _clock_roles(s: adf.DataSummary) -> tuple[str, str, list[str]] | None:
     return x, group, [s.columns[j] for j in results]
 
 
-def _clock_picks(s: adf.DataSummary, picks: dict, unasked: bool) -> dict:
-    """轮次表的默认角色。用户另选了横轴时不套轮次号，按时间分组（与不认轮次时一样）；横轴仍是时间、没说分组时按轮次分开，连线才不跨轮。"""
+def _clock_picks(s: adf.DataSummary, picks: dict, unasked: bool, hint: str | None = None) -> dict:
+    """轮次表的默认角色。用户另选了横轴时不套轮次号，按时间分组（与不认轮次时一样）；横轴仍是时间、没说分组时按轮次分开，连线才不跨轮。
+    自动补的分组列被用户（右栏或话里写明的横 / 纵轴）选走时，让用户的选择算数。"""
     if (found := _clock_roles(s)) is None:
         return picks
     x, number, results = found
     if unasked:
         return {**picks, "x": x, "group": number, **({"y": results[0]} if results else {})}
-    if picks.get("group") not in (None, "unsure"):
-        return picks
-    if picks.get("x") not in (None, "unsure", x):
-        ys = picks.get("y")
-        taken = ys if isinstance(ys, list) else [ys]
-        return {**picks, "group": x if x not in taken and numcat_pick_ok(s, x) else "none"}
-    return {**picks, "group": number}
+    if (group := picks.get("group")) not in (None, "unsure"):
+        # 条件列是设定值不是读数：用户只定了分组时，纵轴仍取测量值
+        keep = number.endswith(" · #") or picks.get("y") not in (None, "unsure") or not results
+        if keep or results[0] in (group, picks.get("x")):
+            return picks
+        return {**picks, "y": results[0]}
+
+    def written(axis: str) -> list[str]:
+        """话里写明放在某个轴上的列（`y=dose`、`纵轴用 dose`）；只是提到列名不算。"""
+        return [
+            c
+            for c in adf._mentioned(hint or "", s.columns)
+            if re.search(rf"(?:{axis})[是为用:：=＝ ]*{re.escape(c)}", hint or "", re.I)
+        ]
+
+    px = picks.get("x")
+    if px in (None, "unsure"):
+        px = adf._x_from_phrase(hint, s.columns) if hint else None
+        if px is None and (found_x := written(r"(?<![a-z])x\s*[=:：＝]|横(?:轴|坐标)")):
+            px = found_x[0]
+            picks = {**picks, "x": px}
+    ys = picks.get("y")
+    if ys in (None, "unsure"):
+        ys = written(r"(?<![a-z])y\s*[=:：＝]|纵(?:轴|坐标)")
+    ys = ys if isinstance(ys, list) else [ys]
+    taken = {px, *ys}
+    by_time = x if x not in taken and numcat_pick_ok(s, x) else "none"
+    if px not in (None, x):
+        return {**picks, "group": by_time}
+    if number not in taken:
+        return {**picks, "group": number}
+    if px is None and ys == [number] and results and not number.endswith(" · #"):
+        # 只要条件列当纵轴：横轴换成测量值、时间仍分组，不把各条件的设定值并成均值
+        return {**picks, "x": results[0], "y": number, "group": by_time}
+    return picks
 
 
 def _wind_panels(s: adf.DataSummary):
@@ -1746,7 +1775,8 @@ def interval_columns(
     for e, lo, hi in zip(*(v.nums(c) for c in found)):
         if any(a is None or not math.isfinite(a) for a in (e, lo, hi)) or not lo <= e <= hi:
             return None
-    if conventions.standardized_only(found[0]):
+    named = conventions.interval_owner(found[1], set())
+    if conventions.standardized_only(found[0]) and not named:
         # 另有一列也逐行落在区间里：分不清区间是谁的，不猜
         lows, highs = v.nums(found[1]), v.nums(found[2])
         for c in s.columns:
@@ -2424,6 +2454,8 @@ def _category_comparison(s: adf.DataSummary | None) -> dict | None:
         positions = [c for c in nums if conventions.plot_position(c)]
         if len(factors) != 1 or len(nums) != 2 or len(positions) != 1:
             return None
+        if any(n > MAX_GROUP_LEVELS for c, n in s.groups.items() if c != factors[0]):
+            return None  # 另一列分不了组，换掉位置列后它的区分就丢了
         v = _Values(s)
         placed: dict[tuple, set] = {}
         for key, at in zip(v.keys(list(s.groups)), v.nums(positions[0])):
@@ -6898,7 +6930,7 @@ def default_candidates(
         and not adf._mentioned(hint or "", values.columns if values is not None else [])
     )
     if values is not None and values.clock_mode == "cycles":
-        picks = _clock_picks(values, dict(picks or {}), unasked)
+        picks = _clock_picks(values, dict(picks or {}), unasked, hint)
     elif unasked and named_xy_pairs(values):  # 表头写明每两列是一组 x / y
         picks = {**(picks or {}), "wide": "xy_pairs"}
     elif unasked and named_groups(values) is not None:

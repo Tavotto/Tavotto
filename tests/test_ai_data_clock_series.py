@@ -203,3 +203,58 @@ def test_too_many_hours_to_group_keep_the_table_as_written(tmp_path, col, settin
     ]
     s = adf.inspect_data_source(csv(tmp_path, rows), v2=True)
     assert not s.clock_mode and s.rows[1][0] == f"{step}:00"
+
+
+@pytest.mark.parametrize(
+    "col,settings",
+    [
+        ("dose", tuple(range(10, 80, 10))),
+        ("剂量", tuple(range(10, 90, 10))),
+        ("sample id", (1, 2, 3)),
+    ],
+)
+def test_a_setting_that_cannot_group_keeps_the_table_as_written(tmp_path, col, settings):
+    """轮次号只在条件列接得住分组时才省掉。"""
+    s = adf.inspect_data_source(csv(tmp_path, treated(col, settings)), v2=True)
+    assert not s.clock_mode
+
+
+@pytest.mark.parametrize(
+    "answers", [{"x": "time", "y": "dose"}, {"y": "dose"}, {"x": "response", "y": "dose"}]
+)
+@pytest.mark.parametrize("col", ["dose", "剂量"])
+def test_a_picked_column_is_not_taken_back_as_the_group(tmp_path, answers, col):
+    csv(tmp_path, treated(col))
+    answers = {k: col if v == "dose" else v for k, v in answers.items()}
+    values = _proposed_items(tmp_path, answers=answers)[0]["values"]
+    assert values["y"] == [col] and values["group"] != col
+    assert values["x"] == answers.get("x", values["x"])
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"answers": {"y": "dose"}},
+        {"hint": "y=dose"},
+        {"hint": "纵轴用 dose"},
+        {"hint": "x=dose"},
+    ],
+)
+def test_the_user_choice_of_the_setting_is_not_pooled_or_ignored(tmp_path, kwargs):
+    csv(tmp_path, treated())
+    values = _proposed_items(tmp_path, **kwargs)[0]["values"]
+    assert values["group"] == "time"
+    assert {values["x"], *values["y"]} == {"dose", "response"}
+
+
+@pytest.mark.parametrize("hint", ["compare by dose", "按 dose 分组", "plot response"])
+def test_naming_the_setting_without_an_axis_keeps_it_as_the_group(tmp_path, hint):
+    csv(tmp_path, treated())
+    values = _proposed_items(tmp_path, hint=hint)[0]["values"]
+    assert (values["x"], values["y"], values["group"]) == ("time", ["response"], "dose")
+
+
+def test_turning_grouping_off_does_not_draw_the_setting_as_a_reading(tmp_path):
+    csv(tmp_path, treated())
+    values = _proposed_items(tmp_path, answers={"group": "none"})[0]["values"]
+    assert (values["y"], values["group"]) == (["response"], None)

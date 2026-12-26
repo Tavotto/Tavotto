@@ -87,3 +87,17 @@ def test_a_position_that_varies_within_a_group_stays_an_axis(tmp_path, head, ord
     ]
     top = _items(tmp_path, [head[i] for i in order], [[r[i] for i in order] for r in rows])
     assert (top[0]["values"]["family"], top[0]["values"]["x"]) == ("trend", head[1])
+
+
+@pytest.mark.parametrize("levels", [9, 10, 12])
+def test_a_factor_too_large_to_group_keeps_the_original_default(tmp_path, levels):
+    """换类别轴以后另一列分不了组，它的区分就丢了。"""
+    rows = [
+        [f"A{a}", t, a + 20 * (t == "Drug"), round(0.5 * i + a, 2)]
+        for a in range(levels)
+        for t in ("CTRL", "Drug")
+        for i in range(4)
+    ]
+    p = tmp_path / "t.csv"
+    p.write_text("\n".join(",".join(map(str, r)) for r in [LABELS, *rows]), encoding="utf-8")
+    assert R._category_comparison(adf.inspect_data_source(p, v2=True)) is None
