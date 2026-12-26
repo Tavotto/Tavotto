@@ -36,7 +36,7 @@ import { SummaryRow } from '@/components/ui/SummaryRow'
 import { DirBrowser } from '@/components/DirBrowser'
 import { CanvasThumb } from '@/components/CanvasThumb'
 import { hasFigureSnapshotPreview } from '@/lib/figureSnapshotPreview'
-import type { PanelObject } from '@/types/document'
+import type { CanvasData, FigureDocument, PanelObject } from '@/types/document'
 import type { ThumbObject } from '@/types/thumb'
 import { JournalPicker, type JournalPickTarget } from '@/components/journal/JournalPicker'
 import { SourceButton } from '@/components/journal/SourceButton'
@@ -77,6 +77,7 @@ import {
   runSubmitCheck,
   setSubmitJournal,
   stopSubmitCheck,
+  submitView,
   useSubmitStore,
   type SubmitCanvas,
 } from '@/store/submissionCheckActions'
@@ -148,7 +149,7 @@ function Setup({ running }: { running: boolean }) {
           )}
         >
           {canvases.map((c, i) => {
-            const live = c.id === activeId ? { page: doc.page, objects: doc.objects } : c
+            const live = submitView<FigureDocument | CanvasData>(c.id === activeId ? doc : c)
             return (
               <li key={c.id} className="flex min-w-0 flex-col gap-1.5" data-submit-figure={c.id}>
                 {/* 底框的左缘就是这一列的左缘：缩略图自带一圈留白、页面比例又不一，直接摆会比上下两行缩进一截 */}
@@ -253,8 +254,9 @@ function FigureRow({ c, n }: { c: SubmitCanvas; n: number }) {
   const isActive = useDocumentStore((s) => s.activeCanvasId === c.id)
   const doc = useDocumentStore((s) => s.doc)
   const snap = useDocumentStore((s) => s.canvases.find((x) => x.id === c.id))
-  const canvas = isActive ? doc : snap
-  if (!canvas) return null
+  const raw = isActive ? doc : snap
+  if (!raw) return null
+  const canvas = submitView<FigureDocument | CanvasData>(raw)
   const choices = c.skipped ? [] : columnChoices(reqs, c.id)
   const w = canvas.page.w
   const panels = canvas.objects.filter((o) => o.type === 'panel' && !o.hidden).length
@@ -624,7 +626,7 @@ function Saved() {
         {written.slice(0, 6).map((f, i) => {
           const c = canvases.find((x) => x.id === f.canvasId)
           if (!c) return null
-          const live = c.id === activeId ? { page: doc.page, objects: doc.objects } : c
+          const live = submitView<FigureDocument | CanvasData>(c.id === activeId ? doc : c)
           return (
             <span
               key={f.canvasId}

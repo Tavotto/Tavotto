@@ -1,9 +1,10 @@
 import type { CanvasObject, FigureDocument, PanelObject } from '@/types/document'
 import { originalExportBox, originalExportCrop } from '@/types/document'
 import type { OriginalOutputSpec } from './originalSpec'
-import { isZeroPad, roundedFramePad, ZERO_PAD } from './framePad'
+import { singleFigureOf } from './figuresOf'
+import { frameCanvasOf, isZeroPad, roundedFramePad, ZERO_PAD } from './framePad'
 import type { FramePad } from '@/types/document'
-import type { ExportClipPath } from './api'
+import type { ExportClipPath, Manifest } from './api'
 import { toExportClip } from './exportPayload'
 import { clipChainOf, groupMasks, isActiveMask } from './groupTree'
 import { DEFAULT_TEXT_BORDER_PT } from './typography'
@@ -52,15 +53,23 @@ export function singleAnnotatedDocument(
   // 页面 = 请求里 `original.w_mm / h_mm` 的那个图幅（同一份 spec，含占位规格）：没有规格就没有图幅，不合成
   if (!spec || !(spec.widthMm > 0) || !(spec.heightMm > 0)) return null
   // 图在导出页面上的框：图幅 × 裁剪（转 90° 对调）——与请求、后端 `box_mm` 同一个框（`originalExportBox`）
-  const box = originalExportBox(panel, spec)
+  return figurePageDocument(doc, { ...panel, crop: originalExportCrop(panel, spec) }, originalExportBox(panel, spec), pad)
+}
 
+/** 把画布换算成「页面 = 图幅 + 留白」：图落在 `(pad.l, pad.t)`、按图幅大小，标注相对这张图不动。口径见文件头 */
+function figurePageDocument<T extends Pick<FigureDocument, 'page' | 'objects'>>(
+  doc: T,
+  panel: PanelObject,
+  box: { w: number; h: number },
+  pad: FramePad,
+): T {
   // 画布上的面板框（裁后、转后的包围盒）↔ 导出页面上的框：按比例映射，标注相对这张图的位置不变
   const sx = panel.w > 0 ? box.w / panel.w : 1
   const sy = panel.h > 0 ? box.h / panel.h : 1
 
   const mapped: CanvasObject[] = doc.objects.map((o) => {
     // 图保留它在画布上的裁剪 / 旋转 / 翻转 / 透明度，只换落位（与请求里同一组字段）
-    if (o.id === panel.id) return { ...panel, crop: originalExportCrop(panel, spec), x: pad.l, y: pad.t, w: box.w, h: box.h }
+    if (o.id === panel.id) return { ...panel, x: pad.l, y: pad.t, w: box.w, h: box.h }
     return scaleLengths(
       { ...o, x: (o.x - panel.x) * sx + pad.l, y: (o.y - panel.y) * sy + pad.t, w: o.w * sx, h: o.h * sy },
       (sx + sy) / 2,
@@ -68,6 +77,27 @@ export function singleAnnotatedDocument(
   })
   const page = { w: box.w + pad.l + pad.r, h: box.h + pad.t + pad.b }
   return { ...doc, page: { ...doc.page, ...page }, objects: mapped }
+}
+
+/**
+ * 单图编辑的画布按图本身的尺寸看（投稿核对，ADR 0216 修订 2026-12-26）：没有页面，文档里留着的页面尺寸只是默认值，
+ * 普通导出也不看它。多图排版、标记了「按页面显示」的、图被隐藏的原样返回；已经是图幅大小的也原样返回（同一个引用）。
+ */
+export function singleFigureAsPage<T extends Pick<FigureDocument, 'page' | 'objects' | 'pageView' | 'framePad' | 'framePadTight'>>(
+  doc: T,
+  manifest: Manifest | null,
+): T {
+  const panel = singleFigureOf(doc)
+  if (!panel || panel.hidden) return doc
+  const { sizeMm, pad } = frameCanvasOf(doc, panel, manifest)
+  if (!(sizeMm[0] > 0) || !(sizeMm[1] > 0)) return doc
+  const out = figurePageDocument(doc, panel, { w: sizeMm[0], h: sizeMm[1] }, pad)
+  const placed = out.objects.find((o) => o.id === panel.id)!
+  const near = (a: number, b: number) => Math.abs(a - b) < 1e-3
+  const unchanged =
+    near(out.page.w, doc.page.w) && near(out.page.h, doc.page.h) &&
+    near(placed.x, panel.x) && near(placed.y, panel.y) && near(placed.w, panel.w) && near(placed.h, panel.h)
+  return unchanged ? doc : out
 }
 
 /** 每张图单独导出时只取这张图和裁它的蒙版。仍按单图那份映射换算，页面上的其它标注不跟走。 */

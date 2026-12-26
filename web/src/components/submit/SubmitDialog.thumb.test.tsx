@@ -31,7 +31,7 @@ beforeEach(async () => {
     d.page.w = 81.3
     d.page.h = 60
     d.objects.push({
-      id: 'p1', type: 'panel', x: 0, y: 0, w: 40, h: 30, nativeW: 40, nativeH: 30,
+      id: 'p1', type: 'panel', x: 0, y: 0, w: 81.3, h: 61, nativeW: 81.3, nativeH: 61,
       fileId: 'runtime:r1', fileKind: 'runtime', script: 'a.py', overrides: [], figureSnapshot: snapshot,
     } as PanelObject)
   })
