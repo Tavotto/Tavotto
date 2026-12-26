@@ -41,6 +41,8 @@ def proj(tmp_path, monkeypatch):
     monkeypatch.setattr(pr, "_idle", [])
     monkeypatch.setattr(pr, "_swept", True)
     monkeypatch.setattr(rp, "_ours", {})
+    monkeypatch.setattr(rp, "_kept", {})
+    monkeypatch.setattr(rp, "_late", {})
     root = tmp_path / "proj"
     root.mkdir()
     put(root, "old.csv", "O")
@@ -348,7 +350,7 @@ def test_killed_mid_run_recovers_only_new_files(proj):
 
 def test_a_deleted_project_is_not_recreated(proj):
     _, report = run(proj, lambda c: put(c, "a.csv", "S"), shutil.rmtree)
-    assert report == rp.Report() and not proj.exists()
+    assert report == rp.Report(failed=["a.csv"]) and not proj.exists()
 
 
 def test_old_backups_are_pruned(proj, tmp_path, monkeypatch):
@@ -867,9 +869,14 @@ def test_folder_and_file_renamed_by_case_together(proj):
     assert "Res/A.csv" not in names and "Res/B.csv" not in names
 
 
-def test_two_files_swapping_names_and_case_both_survive(proj):
+@pytest.mark.parametrize("same_tick", [False, True])
+def test_two_files_swapping_names_and_case_both_survive(proj, same_tick):
+    """`same_tick`：同大小、同一个时钟刻度里写成的（Windows 的刻度粗，真会撞上）。"""
     put(proj, "a.csv", "AA")
     put(proj, "b.csv", "BB")
+    if same_tick:
+        for name in ("a.csv", "b.csv"):
+            os.utime(proj / name, ns=(10**18, 10**18))
 
     def script(root):
         os.rename(root / "a.csv", root / "t")

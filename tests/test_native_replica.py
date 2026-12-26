@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -41,6 +42,8 @@ def _on(monkeypatch, tmp_path):
     monkeypatch.setattr(pr, "_idle", [])
     monkeypatch.setattr(pr, "_swept", True)
     monkeypatch.setattr(rp, "_ours", {})
+    monkeypatch.setattr(rp, "_kept", {})
+    monkeypatch.setattr(rp, "_late", {})
 
 
 def start(tmp_path, extra, **kw):
@@ -288,3 +291,50 @@ def test_a_failed_pid_note_still_reaps_the_child_and_frees_the_environment(tmp_p
         go()
     desktopkit.wait_until(lambda: released)
     desktopkit.wait_until(lambda: pr.procalive.pid_alive(seen["pid"]) is False)
+
+
+def test_a_script_whose_process_cannot_be_noted_is_stopped(tmp_path, monkeypatch):
+    """进程号写不下（盘满）：停掉它，不让一个谁也不知道的进程在副本里写。"""
+    pids = []
+
+    def full(self, pid):
+        marker = self.root.parent / pr.CHILD_FILE
+        pids.append((pid, marker.read_text(encoding="ascii")))
+        raise OSError(28, "disk full")
+
+    monkeypatch.setattr(pr.Replica, "note_child", full)
+    _, go = start(tmp_path, "import time\ntime.sleep(60)\n")
+    with pytest.raises(OSError):
+        go()
+    ((pid, marker),) = pids
+    assert marker == pr.CHILD_UNKNOWN  # 起进程之前就标上了
+    deadline = time.monotonic() + 20
+    while pr.procalive.pid_alive(pid) is not False and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert pr.procalive.pid_alive(pid) is False
+
+
+def test_results_lost_after_the_last_figure_are_told_with_the_next_one(tmp_path, monkeypatch):
+    """`atexit` 里写的没放成：那时已经没有出图回包了。"""
+    root, go = start(
+        tmp_path,
+        "import atexit\n"
+        "atexit.register(lambda: open(os.path.join(HERE, 'late.csv'), 'w').write('1'))\n",
+    )
+    real = rp._stage
+
+    def stage(src, dst):
+        if dst.name == "late.csv":
+            raise OSError(28, "disk full")
+        return real(src, dst)
+
+    monkeypatch.setattr(rp, "_stage", stage)
+    session = go()
+    nativekit.wait_state(session, [nativesession.BARRIER])
+    assert pool.failed_writes_of_build(session) is None
+    desktopkit.finish(session)
+    deadline = time.monotonic() + 20
+    while not session.replica.done and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert (session.replica.root / "late.csv").read_text(encoding="utf-8") == "1"
+    assert rp.take_late(session.replica.project) == ["late.csv"]

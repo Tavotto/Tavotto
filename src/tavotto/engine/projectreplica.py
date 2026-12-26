@@ -24,11 +24,20 @@ import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import config, execspec, figcapture, longpath, procalive, projectcopy, winchangetime
+from . import (
+    config,
+    execspec,
+    figcapture,
+    longpath,
+    procalive,
+    projectcopy,
+    winchangetime,
+    writejournal,
+)
 
 LOG = logging.getLogger("tavotto.engine")
 ENV_SWITCH = "TAVOTTO_PROJECT_COPY"
@@ -56,6 +65,12 @@ SKIP_DIRS = frozenset(
 )
 SKIP_FILES = frozenset({".DS_Store", "Thumbs.db"})
 CHILD_FILE = "child.pid"
+#: 起进程之前先写上它：之后没换成真的进程号，就是不知道有没有人在用
+CHILD_UNKNOWN = "?"
+#: 不知道有没有人在用的，最多等这么久
+CHILD_UNKNOWN_S = 7 * 24 * 3600
+#: 结果没能放回项目的副本至多留几份（一般只剩没放成的那几个文件），再多就删最早的
+KEEP_UNSAVED = 5
 
 REASON_TOO_LARGE = "too_large"
 REASON_NO_SPACE = "no_space"
@@ -198,6 +213,16 @@ class Replica:
     done: bool = field(default=False, init=False, repr=False)
     #: 与用户的改动冲突、已另存过的 `{相对路径: 副本身份}`：没再变就不重复处理
     aside: dict[str, Identity] = field(default_factory=dict, init=False, repr=False)
+    #: 想放回而没放成的 `{相对路径: 放回时的基线}`。还有它们时副本不许删、不许拿去给别的运行用
+    unsaved: dict[str, Identity | None] = field(default_factory=dict, init=False, repr=False)
+    #: 它们没放成那一刻在副本里的身份：之后又变了，就不再是跑完时的那份
+    unsaved_as: dict[str, Identity] = field(default_factory=dict, init=False, repr=False)
+    #: 看不清的那几处（空串 = 整个都没看成），说不准里面还有没有没放回的：同样不许删
+    unread: list[str] = field(default_factory=list, init=False, repr=False)
+
+    @property
+    def unsure(self) -> bool:
+        return bool(self.unread)
 
     def to_project(self, text: str) -> str:
         """把一段文字里的副本路径换回原项目路径（两种斜杠都认）。"""
@@ -308,8 +333,12 @@ class Replica:
             ignored_paths=tuple(dict.fromkeys([*spec.ignored_paths, *ignored])),
         )
 
+    def expect_child(self) -> None:
+        """马上要起进程：从这一刻起，到记下进程号之前崩掉的，`sweep` 也不当成没人在用。"""
+        (self.root.parent / CHILD_FILE).write_text(CHILD_UNKNOWN, encoding="ascii")
+
     def note_child(self, pid: int) -> None:
-        """记下在里面跑的进程：Tavotto 崩了它可能还在跑，`sweep` 要等它结束。"""
+        """记下在里面跑的进程：Tavotto 崩了它可能还在跑，`sweep` 要等它结束。写不下就抛，调用方必须停掉那个进程。"""
         (self.root.parent / CHILD_FILE).write_text(str(pid), encoding="ascii")
 
     def is_current(self) -> bool:
@@ -336,46 +365,87 @@ _swept = False
 
 
 def _child_running(holder: Path) -> bool:
+    """还有没有进程在里面跑。读不出、没写全的一律当有，过了 `CHILD_UNKNOWN_S` 才不等。"""
+    path = holder / CHILD_FILE
     try:
-        child = int((holder / CHILD_FILE).read_text(encoding="ascii"))
+        child = int(path.read_text(encoding="ascii"))
+    except FileNotFoundError:
+        return False  # 从没起过进程，或进程已确认退出（`release`）
     except (OSError, ValueError):
-        return False
+        try:
+            return time.time() - path.stat().st_mtime < CHILD_UNKNOWN_S
+        except OSError:
+            return True
     return procalive.pid_alive(child) is not False
 
 
-def _clear(holder: Path, recover) -> bool:
+def started(holder: Path) -> int:
+    """里面那次运行是什么时候开始的；说不清回 0。"""
     try:
-        if recover is not None:
-            try:
-                recover(holder)
-            except Exception as exc:  # noqa: BLE001 — 恢复失败不挡清理与这次运行
-                LOG.warning("上次没放完的结果没有恢复: %s", type(exc).__name__)
+        info = json.loads((holder / writejournal.RUN_FILE).read_text(encoding="utf-8"))
+        return int(info["started"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0
+
+
+def erase(holder: Path) -> bool:
+    """删掉不再需要的一份。先删说明：只删掉一半时，下次不会又从剩下的里面放回东西。"""
+    try:
+        with suppress(FileNotFoundError):
+            (holder / writejournal.RUN_FILE).unlink()
         shutil.rmtree(longpath.long(holder))
         return True
     except OSError:
         return False  # 还被占着：下次启动再来
 
 
-def sweep(recover=None, running: list[Path] | None = None) -> int:
+def limit_unsaved(holders) -> list[Path]:
+    """没放成的副本只留最近的 `KEEP_UNSAVED` 份，回删掉了哪些。"""
+    olds = sorted(holders, key=started, reverse=True)[KEEP_UNSAVED:]
+    if olds:
+        LOG.warning("没能放回项目的结果留得太多，删掉最早的 %d 份", len(olds))
+    return [old for old in olds if erase(old)]
+
+
+def _clear(holder: Path, recover) -> bool | None:
+    """先救结果再删。没有确认全部保住的不删，回 None：下次启动再试。"""
+    if recover is not None:
+        try:
+            report = recover(holder)
+        except Exception as exc:  # noqa: BLE001 — 恢复失败不挡这次运行
+            LOG.warning("上次没放完的结果没有恢复，先留着: %s", type(exc).__name__)
+            return None
+        if report is not None and report.keep:
+            LOG.warning("上次没放完的结果还有没放成的，先留着")
+            return None
+    return erase(holder)
+
+
+def sweep(recover=None, running: list[Path] | None = None, kept: list[Path] | None = None) -> int:
     """删掉属主进程已不在的副本（上次崩溃或被强杀留下的），回删了几份。量不清属主死活的一律留着。
 
-    `recover(holder)` 在删之前叫一次：把里面还没放回的结果救回来（`replicaputback.recover`）。
-    脚本还在里面跑的先不动，记进 `running`。"""
-    removed = 0
+    `recover(holder)` 在删之前叫一次：把里面还没放回的结果救回来（`replicaputback.recover`）。没有全部保住的留着，
+    至多 `KEEP_UNSAVED` 份。新的先来：同一个结果有好几份时放最近的那份。
+
+    脚本还在里面跑的先不动，记进 `running`；没有全部保住的记进 `kept`。"""
+    removed, kept = 0, [] if kept is None else kept
     try:
-        holders = list(os.scandir(longpath.long(base_dir())))
+        names = [e.name for e in os.scandir(longpath.long(base_dir())) if not _is_link(e)]
     except OSError:
         return 0
-    for entry in holders:
-        pid = entry.name.partition("-")[0]
-        if not pid.isdigit() or _is_link(entry) or procalive.pid_alive(int(pid)) is not False:
+    for holder in sorted((base_dir() / name for name in names), key=started, reverse=True):
+        pid = holder.name.partition("-")[0]
+        if not pid.isdigit() or procalive.pid_alive(int(pid)) is not False:
             continue
-        holder = base_dir() / entry.name
         if _child_running(holder):
             if running is not None:
                 running.append(holder)
             continue
-        removed += _clear(holder, recover)
+        cleared = _clear(holder, recover)
+        removed += cleared is True
+        if cleared is None:
+            kept.append(holder)
+    limit_unsaved(kept)
     return removed
 
 
@@ -383,13 +453,15 @@ def sweep(recover=None, running: list[Path] | None = None) -> int:
 ORPHAN_POLL_S = 5.0
 
 
-def _clear_when_done(holders: list[Path], recover) -> None:
-    """上次崩溃时脚本还在写：等它结束就把结果找回来，不必等到下次启动。"""
+def _clear_when_done(holders: list[Path], recover, kept: list[Path]) -> None:
+    """上次崩溃时脚本还在写：等它结束就把结果找回来，不必等到下次启动。没保住的照样留着，并进同一个上限。"""
     while holders:
         time.sleep(ORPHAN_POLL_S)
         for holder in [h for h in holders if not _child_running(h)]:
             holders.remove(holder)
-            _clear(holder, recover)
+            if _clear(holder, recover) is None:
+                kept.append(holder)
+                limit_unsaved(kept)
 
 
 def _sweep_once(recover) -> None:
@@ -397,11 +469,12 @@ def _sweep_once(recover) -> None:
     if not _swept:
         _swept = True
         running: list[Path] = []
-        sweep(recover, running)
+        kept: list[Path] = []
+        sweep(recover, running, kept)
         if running:
             threading.Thread(
                 target=_clear_when_done,
-                args=(running, recover),
+                args=(running, recover, kept),
                 daemon=True,
                 name="tavotto-replica-orphans",
             ).start()
@@ -467,6 +540,12 @@ def _sync(src: Path, root: Path, source, known: dict[str, tuple[Identity, Identi
         for rel, ident in files.items()
         if rel in have and ident[2] > 0 and known.get(rel) == (ident, have[rel])
     }
+    todo = [rel for rel in files if rel not in keep]
+    need = sum(files[rel][0] for rel in todo)
+    freed = sum(ident[0] for rel, ident in have.items() if rel not in keep)
+    # 先看装不装得下再动手删：`restore` 恢复不成时，脚本已经写出来的还在
+    if shutil.disk_usage(root).free + freed < need + FREE_MARGIN:
+        raise ReplicaUnavailable(REASON_NO_SPACE)
     for rel in have:
         if rel not in keep:
             _remove_file(longpath.long(root / rel))
@@ -476,10 +555,6 @@ def _sync(src: Path, root: Path, source, known: dict[str, tuple[Identity, Identi
             os.rmdir(longpath.long(root / rel))
     for rel in dirs:
         os.makedirs(longpath.long(root / rel), exist_ok=True)
-    todo = [rel for rel in files if rel not in keep]
-    need = sum(files[rel][0] for rel in todo)
-    if shutil.disk_usage(root).free < need + FREE_MARGIN:
-        raise ReplicaUnavailable(REASON_NO_SPACE)
     with ThreadPoolExecutor(COPY_THREADS) as threads:
         list(
             threads.map(
@@ -577,11 +652,17 @@ def prepare(project: str | os.PathLike, *, recover=None) -> threading.Thread | N
 
 
 def release(replica: Replica) -> None:
-    """运行进程**确认退出**后交还：留作下次增量同步的底子，超出 `MAX_IDLE` 份的删掉。"""
+    """运行进程**确认退出**后交还：留作下次增量同步的底子，超出 `MAX_IDLE` 份的删掉。
+
+    还有结果没放回的不交还也不删：留在原处，下次启动由 `sweep` 再放一次。"""
     with _idle_lock:
         if replica.done:
             return
         replica.done = True
+        with suppress(OSError):
+            (replica.root.parent / CHILD_FILE).unlink()  # 进程号以后会被别的程序用到
+        if replica.unsaved or replica.unsure:
+            return
         if replica.project in _closed:
             olds = [replica]
         else:

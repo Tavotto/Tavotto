@@ -3751,6 +3751,7 @@ def _open_replica(worker) -> None:
         LOG.info("本次运行不用项目副本: %s", exc.reason)
         return
     try:
+        worker.replica.expect_child()
         _note_run(worker)
     except OSError:
         # 记不下来就没法放回，用户的结果会丢：这次直接读原项目
@@ -3774,14 +3775,19 @@ def _note_run(worker) -> None:
 
 
 def _note_replica_child(worker) -> None:
-    """记下在副本里跑的进程：Tavotto 崩了它可能还在跑，下次启动的清理要等它结束。记不下来不挡运行。"""
+    """记下在副本里跑的进程：Tavotto 崩了它可能还在跑，下次启动的清理要等它结束。
+
+    记不下来就抛 `WorkerError`，调用方停掉刚起的进程：不能让一个谁也不知道的进程在副本里写。"""
     pid = getattr(worker, "child_pid", None)
     if worker.replica is None or not pid:
         return
     try:
         worker.replica.note_child(pid)
     except OSError as exc:
-        LOG.warning("副本里的进程号没记下来: %s", type(exc).__name__)
+        LOG.warning("副本里的进程号没记下来，不运行: %s", type(exc).__name__)
+        error = WorkerError(f"Failed to start Python worker: {exc}", code="spawn_failed")
+        error.extra = {"request_sent": False, "errno": exc.errno}
+        raise error from exc
 
 
 def _begin_settling(worker) -> None:
@@ -3789,14 +3795,21 @@ def _begin_settling(worker) -> None:
     worker.replica_settled = False
     worker.last_build_kept_aside = None
     worker.last_build_failed_writes = None
+    if (replica := getattr(worker, "replica", None)) is not None and not _isolated(worker):
+        try:
+            replicaputback.run_again(replica)
+        except (OSError, ValueError) as exc:
+            LOG.warning("上一遍的放回结论没能撤掉: %s", type(exc).__name__)
 
 
 def _isolated(worker) -> bool:
     return writetripwire.split_isolation(worker.write_roots or ())[1] is not None
 
 
-def settle_replica(worker, *, completed: bool, final: bool = True) -> None:
-    """这次运行到头了：结果放回项目（ADR 0255 第三期）。进程还在写时不许调；`final` 同 `put_back`。绝不抛。"""
+def settle_replica(worker, *, completed: bool, final: bool = True, heard: bool = True) -> None:
+    """这次运行到头了：结果放回项目（ADR 0255 第三期）。进程还在写时不许调；`final` 同 `put_back`。绝不抛。
+
+    `heard` 为假 = 这一刻没有出图回包能把「没存进去」带给用户：记下来，同一个项目下一次出图时说。"""
     replica = getattr(worker, "replica", None)
     if replica is None or replica.done or _isolated(worker):
         return
@@ -3814,10 +3827,13 @@ def settle_replica(worker, *, completed: bool, final: bool = True) -> None:
         *(getattr(worker, "last_build_kept_aside", None) or []),
         *({"file": file, "saved_as": side} for file, side in report.kept_aside),
     ]
+    if not heard:
+        replicaputback.tell_later(replica.project, [*report.locked, *report.failed])
+    earlier = replicaputback.take_late(replica.project) if heard and completed else []
     # 第二次又没放成的不重复计数；第二次放成了的不再说没存进去
     for name, rows in (
         ("last_build_locked_writes", report.locked),
-        ("last_build_failed_writes", report.failed),
+        ("last_build_failed_writes", [*report.failed, *earlier]),
     ):
         before = getattr(worker, name, None) or []
         merged = dict.fromkeys([*before, *rows])
@@ -3829,7 +3845,8 @@ def release_replica(worker) -> None:
     replica = getattr(worker, "replica", None)
     if replica is not None:
         if not getattr(worker, "replica_settled", False):
-            settle_replica(worker, completed=False)  # 跑到一半被停下的
+            settle_replica(worker, completed=False, heard=False)  # 跑到一半被停下的
+        replicaputback.keep_unsaved(replica)
         projectreplica.release(replica)
 
 
@@ -3841,6 +3858,8 @@ def discard_replica(worker) -> None:
     if replica is None or replica.done:
         return
     replica.done = True
+    if replica.unsaved or replica.unsure:
+        return  # 还有结果没放回：留给下次启动的 `sweep`
     try:
         replica.discard()
     except (OSError, ValueError) as exc:
@@ -4078,7 +4097,15 @@ class EngineWorker:
             self._log.close()
             discard_replica(self)
             raise
-        _note_replica_child(self)
+        try:
+            _note_replica_child(self)
+        except WorkerError:
+            self._dead = True
+            self.proc.kill()
+            if self._wait_until_exited(_REAP_TIMEOUT):
+                discard_replica(self)
+            self._close_handles()
+            raise
         cur = getattr(_TRACE, "cur", None)
         if cur is not None:
             cur["spawn_ms"] = cur.get("spawn_ms", 0.0) + (time.perf_counter() - spawn_t0) * 1000
@@ -4621,7 +4648,7 @@ class EngineWorker:
             if (
                 getattr(self, "replica", None) and self.alive()
             ):  # 脚本自己报错、进程还在：已经写完了
-                settle_replica(self, completed=False)
+                settle_replica(self, completed=False, heard=False)
             self.last_build_source_sha256 = None
             self.last_build_redirected_write_attempts = None
             self.last_build_locked_writes = None
@@ -5389,7 +5416,11 @@ class WorkerdWorker:
         # 老 workerd 不报就是 None——那一维核不了，如实不核
         pid = resp.get("pid")
         self.child_pid = int(pid) if isinstance(pid, int) and pid > 0 else None
-        _note_replica_child(self)
+        try:
+            _note_replica_child(self)
+        except WorkerError:
+            self.force_kill()
+            raise
         self.built = False
         self.last_build_descriptors = []
         self.last_build_pdf_pages = []
@@ -5697,7 +5728,7 @@ class WorkerdWorker:
             _clear_captured_inputs(self)
             self.build_failed = True  # 与 EngineWorker 同一个判据
             if getattr(self, "replica", None) and self.alive():
-                settle_replica(self, completed=False)
+                settle_replica(self, completed=False, heard=False)
             self.last_build_source_sha256 = None
             self.last_build_redirected_write_attempts = None
             self.last_build_locked_writes = None

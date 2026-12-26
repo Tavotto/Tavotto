@@ -720,7 +720,8 @@ class NativeSession:
     def _put_back(self, *, completed: bool, final: bool = False) -> None:
         """脚本到头了：结果放回项目。在 reader 线程里，绝不许让它死。`final` 只在进程确认退出后给：之前还可能写。"""
         try:
-            pool.settle_replica(self, completed=completed, final=final)
+            # 进程退出之后不再有出图回包
+            pool.settle_replica(self, completed=completed, final=final, heard=not final)
         except Exception as exc:  # noqa: BLE001
             pool.LOG.warning("原生运行的结果没有放回: %s", type(exc).__name__)
 
