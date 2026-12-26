@@ -28,6 +28,7 @@ from . import (
     prohost,
     quicklayoutfig,
     specfix,
+    textink,
 )
 
 LOG = logging.getLogger("tavotto.quicklayout")
@@ -130,6 +131,7 @@ class Panel:
     render: Render
     patches: list = field(default_factory=list)
     manifest: dict | None = None
+    svg_path: str | None = None  # 与 `manifest` 同一次渲染的画布 SVG；没有就只按布局框判重叠
     size_mm: list[float] = field(default_factory=list)
     gid_of: dict[str, str] = field(default_factory=dict)  # 元素短号 → gid
     equal_aspect: bool = False
@@ -352,6 +354,7 @@ def _render(p: Panel, patches: list) -> None:
     if not isinstance(m, dict) or resp.get("warnings"):
         raise QuickLayoutError("render_failed", p.rel_id)
     p.manifest = m
+    p.svg_path = resp.get("svg_path")
     size = m.get("size_mm")
     if not (isinstance(size, list) and len(size) == 2 and _finite(*size)):
         raise QuickLayoutError("render_failed", "no size")
@@ -686,6 +689,14 @@ def _fresh(now: dict[tuple, float], had: dict[tuple, float]) -> set[tuple]:
         if k not in had
         or (k[0] == interference.CHECK_TEXT_OVERLAP and v > max(had[k] * 1.5, had[k] + CLASH_WORSE_MM2))
     }  # fmt: skip
+
+
+def _new_overlaps(p: Panel, had: dict[tuple, float]) -> set[tuple]:
+    """这张图排完多出来的重叠。原图没有的文字重叠再按字形核一次，布局框擦边、字没碰到的不算；认不准的照布局框算。"""
+    fresh = _fresh(_clashes(p.manifest), had)
+    pairs = [k[1] for k in fresh if k[0] == interference.CHECK_TEXT_OVERLAP and k not in had]
+    clear = textink.clear_pairs(p.manifest or {}, p.svg_path, pairs) if pairs else set()
+    return {k for k in fresh if k in had or k[1] not in clear}
 
 
 #: 柱顶数字与下面的误差棒 / 柱顶至少留这么多（mm，按文字外框量；数字的字形离外框底边还有约 0.5 mm）
@@ -1805,7 +1816,7 @@ def plan(
             p
             for p in panels
             if len(base_inner[p.key]) >= 2
-            and (_fresh(_clashes(p.manifest), had[p.key]) or (numbers and not _letters_inside(p.manifest)))
+            and (_new_overlaps(p, had[p.key]) or (numbers and not _letters_inside(p.manifest)))
         ]  # fmt: skip
 
     worse = finish()
@@ -2275,14 +2286,14 @@ def plan_figure(
         panel.patches = patches
         _render(panel, panel.patches)
         a = quicklayoutfig.analyze(panel.manifest or {})
-        fresh = _fresh(_clashes(panel.manifest), had)
+        fresh = _new_overlaps(panel, had)
         if fresh and legend_issues(panel.manifest) and _fix_legends(panel):
             # 图例换了位置，占位变了：按新的占位再量（不合格就再排一轮）
             a = quicklayoutfig.analyze(panel.manifest or {})
-            fresh = _fresh(_clashes(panel.manifest), had)
+            fresh = _new_overlaps(panel, had)
         if _lift_bar_labels(panel, had):
             a = quicklayoutfig.analyze(panel.manifest or {})
-            fresh = _fresh(_clashes(panel.manifest), had)
+            fresh = _new_overlaps(panel, had)
         if {m.gid for m in a.mains} != main_set or a.label_mode != label_mode:
             raise QuickLayoutError("not_converged", "axes changed")
         canvas_xy = plan_ops["canvas"] if label_mode == "canvas" else []
