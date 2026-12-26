@@ -790,15 +790,30 @@ def _anchor_date_ticks(axis, unit, scale):
         )
 
 
+def _on_axis(axis, loc):
+    """Whether a tick at `loc` is drawn, with matplotlib's own tolerance at the ends.
+
+    A stored log limit of 0.001000000000000001 still shows the 0.001 label. Titles
+    have to make room for it as well.
+    """
+    from matplotlib.transforms import _interval_contains_close
+
+    low, high = sorted(axis.get_view_interval())
+    if low <= loc <= high:
+        return True
+    scale = axis.get_transform()
+    close = _interval_contains_close(scale.transform((low, high)), scale.transform(loc))
+    return close and chartlooks.applies("edge_tick_room")
+
+
 def _place_top_xlabel(ax, axis, title, clearance, renderer):
     # The far-side labels have their own formatter but share the host locator.
-    lo, hi = sorted(ax.xaxis.get_view_interval())
     labels = axis.get_majorticklabels()
     span = max(
         (
             _tick_label_span(label, renderer)
             for label in labels
-            if lo <= label.get_position()[0] <= hi and label.get_text()
+            if _on_axis(ax.xaxis, label.get_position()[0]) and label.get_text()
         ),
         default=0,
     )
@@ -827,12 +842,11 @@ def _ylabel_anchor(ax, policy, renderer):
     if title.get_rotation() != (270 if right else 90) or not title.get_text():
         return None
     major = axis.get_major_ticks(1)[0]
-    lo, hi = sorted(axis.get_view_interval())
     labels = [
         label
         for t in axis._update_ticks()
         for label in [t.label2 if right else t.label1]
-        if lo <= t.get_loc() <= hi and label.get_visible() and label.get_text()
+        if _on_axis(axis, t.get_loc()) and label.get_visible() and label.get_text()
     ]
     # SVG coordinates are in points. Measure with an identity transform so
     # the figure's preview DPI does not change the font box.
@@ -928,7 +942,6 @@ def _place_bottom_xlabel(ax, clearance, renderer, extra_row=0, *, automatic_spac
     if not title.get_text() or (complex_title if explicit_alignment else top_side):
         return
     major = axis.get_major_ticks(1)[0]
-    lo, hi = sorted(axis.get_view_interval())
     # Query the formatter through the axis so the labels have their current
     # text. Visible tick marks with empty labels reserve no text height.
     axis.get_majorticklabels()
@@ -936,7 +949,7 @@ def _place_bottom_xlabel(ax, clearance, renderer, extra_row=0, *, automatic_spac
         label
         for tick in axis.get_major_ticks()
         for label in (tick.label2 if top_side else tick.label1,)
-        if lo <= tick.get_loc() <= hi and label.get_visible() and label.get_text()
+        if _on_axis(axis, tick.get_loc()) and label.get_visible() and label.get_text()
     ]
     rotated_ticks = [label for label in labels if label.get_rotation()]
     # An unresolved inherited face can measure wider than the native text.
