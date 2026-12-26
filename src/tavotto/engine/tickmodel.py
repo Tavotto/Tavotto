@@ -377,10 +377,10 @@ def _tick_label_param(kw_key: str, get, set_value):
                 ),
             )
             for ticks, kw in levels(ts)
-        ), _tick_axis(ts).offsetText.get_color()
+        ), (_tick_axis(ts).offsetText.get_color(), _tick_axis(ts).offsetText.get_fontsize())
 
     def restore(ts, original):
-        saved_levels, offset_color = original
+        saved_levels, (offset_color, offset_size) = original
         for (ticks, kw), (had_kw, kw_value, saved) in zip(levels(ts), saved_levels, strict=True):
             if had_kw:
                 kw[kw_key] = kw_value
@@ -394,8 +394,17 @@ def _tick_label_param(kw_key: str, get, set_value):
                     tick._labelrotation = rotation  # noqa: SLF001 — 之后的 tick_params 从这里读模式
         if kw_key == "labelcolor":  # `tick_params(labelcolor=)` 连「×10⁴」那条偏移文字一起染
             _tick_axis(ts).offsetText.set_color(offset_color)
+        if kw_key == "labelsize":  # 字号同理（`set_label_size`）
+            _tick_axis(ts).offsetText.set_fontsize(offset_size)
 
     return snapshot, restore
+
+
+def set_label_size(ts, v) -> None:
+    """刻度字号：连「×10⁴」「1e−1」那条偏移文字一起改（matplotlib 的 `tick_params(labelsize=)` 不管它，
+    颜色却管）——不跟着改的话，刻度缩到 7 pt、它还是脚本里的二三十 pt。"""
+    ts.tick_params(labelsize=float(v))
+    _tick_axis(ts).offsetText.set_fontsize(float(v))
 
 
 _label_size, _restore_label_size = _tick_label_param(
@@ -1311,7 +1320,7 @@ HANDLERS_TEXT: dict[tuple[str, str], tuple] = {
     ),
     ("ticks", "fontsize"): (
         _label_size,
-        lambda a, v: a.tick_params(labelsize=float(v)),
+        set_label_size,
     ),
     ("ticks", "color"): (
         _label_color,

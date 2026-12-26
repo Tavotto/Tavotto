@@ -369,6 +369,8 @@ async function runLocked(
       ? false
       : plan.kind === 'pageWidth'
         ? same(now.doc.page) === same(docAtStart.page)
+        : plan.kind === 'panelLabels'
+        ? plan.labels.every((l) => unchanged(l.objectId))
         : unchanged(plan.objectId),
   )
   if (fresh.length < plans.length) addFailure(failed, 'stale', plans.length - fresh.length)
@@ -525,6 +527,13 @@ function commitFixes(
     for (const plan of plans) {
       if (plan.kind === 'pageWidth') {
         d.page.w = plan.widthMm
+        continue
+      }
+      if (plan.kind === 'panelLabels') {
+        for (const l of plan.labels) {
+          const label = d.objects.find((o) => o.id === l.objectId)
+          if (label?.type === 'text') Object.assign(label, { text: l.text, bold: l.bold })
+        }
         continue
       }
       const obj = d.objects.find((o) => o.id === plan.objectId)

@@ -68,7 +68,7 @@ export const CHECK_ITEMS: Readonly<Record<string, CheckItemSpec>> = {
     "tier": "B",
     "unit": "mm",
     "input_units": ["mm", "cm", "in", "px"],
-    "relations": ["gte"],
+    "relations": ["gte", "interval"],
     "dimensions": ["column", "image_kind", "image_representation"],
   },
   "file_format": {
@@ -96,7 +96,7 @@ export const CHECK_ITEMS: Readonly<Record<string, CheckItemSpec>> = {
     "tier": "B",
     "unit": "none",
     "input_units": [],
-    "relations": ["eq"],
+    "relations": ["in"],
     "dimensions": ["image_representation"],
   },
   "panel_label_style": {
@@ -181,5 +181,9 @@ export const V2_CONFIRM_UNITS: Readonly<Record<string, readonly string[]>> = {
 }
 /** 名单型「需要你确认」；词表 `journal.field.v2_<主语>`。 */
 export const V2_CONFIRM_LISTS = ["color_mode", "file_format", "font_family"] as const
+/** 小开本期刊的栏宽（mm）：画布等于它时用小开本的高度上限。 */
+export const SMALL_FORMAT_WIDTH_MM = 119.0
+/** 高度上限只作建议的语气（检查不抬级）。 */
+export const HEIGHT_ADVISED_STRENGTHS: readonly string[] = ["recommended", "preferred"]
 /** v1 三档阶段（确认行的 stage 只认这几档，其余按 any）。 */
 export const V1_STAGES = ["any", "submission", "production"] as const

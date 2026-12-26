@@ -27,6 +27,7 @@ import { engineTransport } from '@/lib/engineTransport'
 import { hasFigureSnapshotPreview } from '@/lib/figureSnapshotPreview'
 import { resolveCheckSpec, type SpecBinding } from '@/lib/specBinding'
 import { isSubLabel } from '@/lib/stylePresets'
+import { isOutOfLimit } from '@/lib/submitRows'
 import { docToCanvas, type CanvasData, type PanelObject, type TextObject } from '@/types/document'
 import { useDocumentStore } from './documentStore'
 import { useLicenseStore } from './licenseStore'
@@ -186,6 +187,8 @@ function prepare(c: CanvasData): Prepared | SubmitSkipReason {
         size_pt: t.sizePt,
         family: t.sourceFont?.family ?? null,
         panel_label: isSubLabel(t),
+        // 编号写法（ADR 0218）：只送编号自己的字与粗细，别的画布文字照旧不送内容
+        ...(isSubLabel(t) ? { label: t.text.trim(), bold: !!t.bold } : {}),
       })),
       canvas_labels_known: texts.every((t) => isSubLabel(t) || !LABEL_LIKE.test(t.text.trim())),
       only_figure: shown.length === 1,
@@ -430,7 +433,10 @@ export function ackRequirements(ids: string[]): void {
 // ---------------------------------------------------------------- 结果的读法（界面用；纯函数，便于测试）
 
 /** 判过的行在上面（打勾 / 等你选），其余在「需要你确认」 */
-export const isJudged = (r: SubmissionCheckRequirement): boolean => r.source_state === 'preflight'
+export const isJudged = (r: SubmissionCheckRequirement): boolean =>
+  r.source_state === 'preflight' && !((r.check === 'height_max' || r.check === 'width_min') && r.state === 'confirm')
+
+export { isOutOfLimit }
 
 /** 这一条此刻能一键改（「需要你确认」里那颗按钮）：有一块画布是 fixable / choose 并带了目标值 */
 export function fixTarget(r: SubmissionCheckRequirement) {

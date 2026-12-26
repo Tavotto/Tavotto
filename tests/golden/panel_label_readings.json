@@ -1,0 +1,35 @@
+{
+  "_about": "子图编号写法归一（ADR 0218 第 4 期）。expected 由人工读句子填写，不由实现生成；句子是按来源事实里见过的句式另写的，不含期刊名。null = 同一句说了不止一种（整刊丢掉这一项）。",
+  "cases": [
+    {"id": "capital-letters", "sentence": "Different panels should be labeled with capital letters.", "expected": {"case": "upper"}},
+    {"id": "lower-bold-word-order", "sentence": "Figures divided into parts should be labeled with a lower-case bold a, b, and so on.", "expected": {"case": "lower", "bold": true}},
+    {"id": "upper-comma-bold", "sentence": "Figures divided into parts should be labelled with an upper-case, bold letter.", "expected": {"case": "upper", "bold": true}},
+    {"id": "bold-before-pt", "sentence": "Use 12 pt bold uppercase letters (A, B, C) to distinguish figure panels.", "expected": {"case": "upper", "bold": true}},
+    {"id": "non-bold", "sentence": "Capital and non-bold letters (A, B, C) should be used for labeling panels.", "expected": {"case": "upper", "bold": false}},
+    {"id": "list-lower", "sentence": "All figure parts/panels must be labeled (a), (b), etc.", "expected": {"case": "lower"}},
+    {"id": "list-upper", "sentence": "Panels should be labelled A, B, C, etc.", "expected": {"case": "upper"}},
+    {"id": "zh-list", "sentence": "有分图时分图用(a),(b),(c)…标号。", "expected": {"case": "lower"}},
+    {"id": "zh-word", "sentence": "分图序号用带括号的小写英文字母表示。", "expected": {"case": "lower"}},
+    {"id": "no-brackets-still-reads-case", "sentence": "Each panel should be labelled with a single capital letter (e.g., A, B, C, D – no brackets or periods).", "expected": {"case": "upper"}},
+
+    {"id": "trap-1-word-contradicts-list", "sentence": "Parts of figures must be identified by lower case letters: A), B), C), etc.", "expected": {"case": null}},
+    {"id": "trap-2-english-parenthesis-is-not-a-requirement", "sentence": "Figure parts should be identified by lowercase letters (a, b, c, etc.).", "expected": {"case": "lower"}},
+    {"id": "trap-3-text-citation", "sentence": "Label the panels and cite them in the text as Figure 1A, 1B.", "expected": {}},
+    {"id": "trap-3-refer-to", "sentence": "Refer to figure panels with lowercase letters, for example Fig. 2a.", "expected": {}},
+    {"id": "trap-4-example-list", "sentence": "Panels must be labelled clearly, e.g. (a), (b).", "expected": {}},
+    {"id": "trap-4-zh-example-list", "sentence": "分图应编号，如(a)、(b)。", "expected": {}},
+    {"id": "trap-4-definition-ie", "sentence": "Multipanel figures (i.e., figures with parts labeled a, b, c, d) should be assembled into one file.", "expected": {}},
+    {"id": "trap-4-bold-only-inside-example", "sentence": "Each panel is labeled with capital letters (e.g., A, B, with Arial Bold font).", "expected": {"case": "upper"}},
+    {"id": "trap-5-permissive-may", "sentence": "Composite figures may be labelled with uppercase letters in bold.", "expected": {}},
+    {"id": "trap-5-either", "sentence": "Label panels with either lowercase or uppercase letters.", "expected": {"case": null}},
+    {"id": "trap-5-lower-or-upper", "sentence": "Panel labels should be in lowercase or uppercase letters.", "expected": {"case": null}},
+    {"id": "trap-7-column-width-list", "sentence": "Figure widths: (a) single column, (b) double column; label the axes.", "expected": {}},
+    {"id": "trap-7-position-words", "sentence": "Place the panel label in the lower left or upper left corner.", "expected": {}},
+    {"id": "trap-8-initial-capital", "sentence": "Panel labels and axis titles take an initial capital and lowercase letters.", "expected": {}},
+    {"id": "trap-8-axis-lettering", "sentence": "Label panel axes in lowercase letters.", "expected": {}},
+    {"id": "trap-9-other-text-clause", "sentence": "Other labelling should be 8 pt Arial (headings should be bold).", "expected": {}},
+    {"id": "trap-10-bold-elsewhere", "sentence": "Do not use bold face.", "expected": {}},
+    {"id": "bold-or-italic", "sentence": "Mark each panel with bold or italic letters.", "expected": {"bold": null}},
+    {"id": "negated-case", "sentence": "Do not use capital letters for panel labels.", "expected": {}}
+  ]
+}

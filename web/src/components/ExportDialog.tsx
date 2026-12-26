@@ -139,7 +139,7 @@ import { useLocale } from "@/i18n/react";
 import { formatFixed } from "@/i18n/format";
 import { journalCatalogUi } from "@/lib/journalUi";
 import { JournalPicker } from "@/components/journal/JournalPicker";
-import { applyJournalExport, dpiKindOf, journalExportAdvice } from "@/lib/journalExport";
+import { applyJournalExport, dpiKindOf, formatNote, journalExportAdvice } from "@/lib/journalExport";
 import { exportImageKinds } from "@/lib/exportImageKinds";
 import {
   bindingFor,
@@ -858,12 +858,14 @@ export function ExportDialog() {
     () => (journalCatalogUi() ? journalExportAdvice(doc.profile, exportImageKinds(doc.objects, { byKey: renderByKey })) : null),
     [doc.profile, doc.objects, renderByKey],
   );
-  /** 期刊列了接受的格式、却没列这一种：照样能勾，气泡里说一句 */
-  const unlisted = (f: ExportFormat) => !!journalAdvice?.listed && !journalAdvice.listed.has(f);
-  const withJournalNote = (f: ExportFormat, hint: string) =>
-    unlisted(f)
-      ? `${hint}\n${ex("journalUnlisted", { journal: journalAdvice!.journal, format: f.toUpperCase() })}`
-      : hint;
+  /** 期刊列了接受的格式、却没列这一种（圆点 + 气泡），或只对部分图列出（只在气泡里说）：照样能勾 */
+  const unlisted = (f: ExportFormat) => formatNote(journalAdvice, f) === "unlisted";
+  const withJournalNote = (f: ExportFormat, hint: string) => {
+    const note = formatNote(journalAdvice, f);
+    if (!note) return hint;
+    const values = { journal: journalAdvice!.journal, format: f.toUpperCase() };
+    return `${hint}\n${note === "partial" ? ex("journalPartial", values) : ex("journalUnlisted", values)}`;
+  };
   const ppiOptions = useMemo(() => {
     const extra = journalAdvice?.dpi != null ? String(journalAdvice.dpi) : null;
     const values: string[] = [...PPI_VALUES];

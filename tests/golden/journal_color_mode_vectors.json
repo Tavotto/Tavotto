@@ -1,0 +1,1178 @@
+{
+ "_about": "ADR 0218 第 4 期 color_mode：rev36 里含 CMYK 且提到印刷 / 在线的期刊（52 本，按相同原文归成 30 组），结论逐条读原文后人工填写。",
+ "cases": [
+  {
+   "journal": "acta-politica",
+   "same_text_journals": 8,
+   "verdict": null,
+   "why": "CMYK 只为印刷，但 RGB 在「不会转换就交 RGB」时照收：不是只要 CMYK，也分不出在线版",
+   "facts": [
+    {
+     "id": "r34-f11933906443",
+     "origin": "publisher",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "greyscale"
+     ],
+     "strength": "recommended",
+     "condition_text": "if colour is not a significant element in your figures",
+     "quote": "if colour is not a significant element in your figures, we recommend that you supply them in a greyscale format"
+    },
+    {
+     "id": "r34-daef7ad21c80",
+     "origin": "publisher",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "required",
+     "condition_text": "colour printing",
+     "quote": "The colour printing process requires files to be in CMYK format."
+    },
+    {
+     "id": "r34-84192b9e053a",
+     "origin": "publisher",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "RGB"
+     ],
+     "strength": "unspecified",
+     "condition_text": "if you are not well versed with conversion",
+     "quote": "if you are not well versed with conversion, please supply the RGB files."
+    }
+   ]
+  },
+  {
+   "journal": "acupuncture-and-herbal-medicine",
+   "same_text_journals": 2,
+   "verdict": "cmyk",
+   "facts": [
+    {
+     "id": "r34-3b903ee5fcce",
+     "origin": "publisher",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "required",
+     "conditions": {
+      "artifact_type": "Color images"
+     },
+     "quote": "Color images must be saved as ''CMYK''. Images saved as ''RGB'' are not acceptable for printing."
+    }
+   ]
+  },
+  {
+   "journal": "american-journal-of-cultural-sociology",
+   "same_text_journals": 1,
+   "verdict": null,
+   "why": "同上",
+   "facts": [
+    {
+     "id": "mig-daef7ad21c80",
+     "origin": "publisher",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "required",
+     "condition_text": "colour printing",
+     "quote": "The colour printing process requires files to be in CMYK format."
+    },
+    {
+     "id": "mig-84192b9e053a",
+     "origin": "publisher",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "RGB"
+     ],
+     "strength": "unspecified",
+     "condition_text": "if you are not well versed with conversion",
+     "quote": "if you are not well versed with conversion, please supply the RGB files."
+    },
+    {
+     "id": "mig-4051743ebe04",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "greyscale"
+     ],
+     "strength": "recommended",
+     "quote": "Figures should be supplied in either TIFF or JPEG format, in greyscale and at a minimum of 300 dpi."
+    },
+    {
+     "id": "mig-5268ae658870",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "greyscale"
+     ],
+     "strength": "preferred",
+     "quote": "we prefer that you supply your figures in greyscale."
+    }
+   ]
+  },
+  {
+   "journal": "american-journal-of-health-economics",
+   "same_text_journals": 5,
+   "verdict": "print_cmyk",
+   "facts": [
+    {
+     "id": "r34-0144285512c7",
+     "origin": "publisher",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "unspecified",
+     "conditions": {
+      "artifact_type": "print color figures"
+     },
+     "quote": "Prepare print color figures as CMYK files"
+    }
+   ]
+  },
+  {
+   "journal": "asian-business-management",
+   "same_text_journals": 3,
+   "verdict": null,
+   "why": "同上",
+   "facts": [
+    {
+     "id": "mig-daef7ad21c80",
+     "origin": "publisher",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "required",
+     "condition_text": "colour printing",
+     "quote": "The colour printing process requires files to be in CMYK format."
+    },
+    {
+     "id": "mig-84192b9e053a",
+     "origin": "publisher",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "RGB"
+     ],
+     "strength": "unspecified",
+     "condition_text": "if you are not well versed with conversion",
+     "quote": "if you are not well versed with conversion, please supply the RGB files."
+    },
+    {
+     "id": "mig-5268ae658870",
+     "origin": "publisher",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "greyscale"
+     ],
+     "strength": "preferred",
+     "quote": "we prefer that you supply your figures in greyscale."
+    }
+   ]
+  },
+  {
+   "journal": "australian-journal-of-zoology",
+   "same_text_journals": 1,
+   "verdict": null,
+   "why": "CMYK 只说扫描件",
+   "facts": [
+    {
+     "id": "r34-169f2001ca81",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "black and white"
+     ],
+     "strength": "recommended",
+     "conditions": {
+      "artifact_type": "line drawings"
+     },
+     "condition_text": "scanned",
+     "quote": "should be scanned at high resolution: photographs at 300 dpi at final size, saved as JPEG files; line drawings at least 600 dpi at final size in black and white format, saved as EPS or TIF files."
+    },
+    {
+     "id": "r34-9f2f766438ab",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "required",
+     "conditions": {
+      "artifact_type": "Colour scans"
+     },
+     "quote": "Colour scans must be submitted in CMYK format for printing purposes, not RGB."
+    }
+   ]
+  },
+  {
+   "journal": "australian-mammalogy",
+   "same_text_journals": 1,
+   "verdict": "print_cmyk",
+   "facts": [
+    {
+     "id": "r34-4406f25729c8",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "greyscale"
+     ],
+     "strength": "recommended",
+     "conditions": {
+      "artifact_type": "Black-and-white photographs"
+     },
+     "quote": "Black-and-white photographs should be saved in greyscale format as .tif or Photoshop files."
+    },
+    {
+     "id": "r34-9d913548998c",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "required",
+     "conditions": {
+      "artifact_type": "Colour figures and photographs"
+     },
+     "quote": "Colour figures and photographs must be submitted in CMYK format for printing purposes, not in RGB."
+    }
+   ]
+  },
+  {
+   "journal": "biosocieties",
+   "same_text_journals": 2,
+   "verdict": null,
+   "why": "同上",
+   "facts": [
+    {
+     "id": "r34-f11933906443",
+     "origin": "publisher",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "greyscale"
+     ],
+     "strength": "recommended",
+     "condition_text": "if colour is not a significant element in your figures",
+     "quote": "if colour is not a significant element in your figures, we recommend that you supply them in a greyscale format"
+    },
+    {
+     "id": "r34-daef7ad21c80",
+     "origin": "publisher",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "required",
+     "condition_text": "colour printing",
+     "quote": "The colour printing process requires files to be in CMYK format."
+    },
+    {
+     "id": "r34-84192b9e053a",
+     "origin": "publisher",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "RGB"
+     ],
+     "strength": "unspecified",
+     "condition_text": "if you are not well versed with conversion",
+     "quote": "if you are not well versed with conversion, please supply the RGB files."
+    },
+    {
+     "id": "r34-8cf530a1e23e",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "greyscale"
+     ],
+     "strength": "preferred",
+     "condition_text": "The journal is printed in black-and-white",
+     "quote": "we prefer that you supply your figures in greyscale."
+    }
+   ]
+  },
+  {
+   "journal": "blood-science",
+   "same_text_journals": 1,
+   "verdict": "cmyk",
+   "facts": [
+    {
+     "id": "r34-e2789e64e257",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "required",
+     "conditions": {
+      "artifact_type": "color images"
+     },
+     "quote": "Color images must be saved as ‘‘CMYK’’. Images saved as ‘‘RGB’’ are not acceptable for printing."
+    },
+    {
+     "id": "r34-6e8db58e2331",
+     "origin": "publisher",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "required",
+     "condition_text": "Color images",
+     "quote": "Color images must be saved as ‘‘CMYK’’. Images saved as ‘‘RGB’’ are not acceptable for printing."
+    },
+    {
+     "id": "r34-ed89de953b3c",
+     "origin": "publisher",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "unspecified",
+     "condition_text": "color",
+     "quote": "Scan/photograph images and save in CMYK mode (see Terminology.) Do not use RGB mode"
+    },
+    {
+     "id": "r34-44ae0afebb3e",
+     "origin": "publisher",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "grayscale"
+     ],
+     "strength": "unspecified",
+     "condition_text": "black & white",
+     "quote": "Scan/photograph images and save in grayscale format."
+    }
+   ]
+  },
+  {
+   "journal": "cardiology-discovery",
+   "same_text_journals": 1,
+   "verdict": "cmyk",
+   "facts": [
+    {
+     "id": "r34-9af9ada84613",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "required",
+     "conditions": {
+      "artifact_type": "color images"
+     },
+     "quote": "Color images must be saved as ''CMYK''. Images saved as ''RGB'' are not acceptable for printing."
+    },
+    {
+     "id": "r34-3b903ee5fcce",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "required",
+     "conditions": {
+      "artifact_type": "Color images"
+     },
+     "quote": "Color images must be saved as ''CMYK''. Images saved as ''RGB'' are not acceptable for printing."
+    }
+   ]
+  },
+  {
+   "journal": "comparative-european-politics",
+   "same_text_journals": 5,
+   "verdict": null,
+   "why": "同上",
+   "facts": [
+    {
+     "id": "mig-daef7ad21c80",
+     "origin": "publisher",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "required",
+     "condition_text": "colour printing",
+     "quote": "The colour printing process requires files to be in CMYK format."
+    },
+    {
+     "id": "mig-84192b9e053a",
+     "origin": "publisher",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "RGB"
+     ],
+     "strength": "unspecified",
+     "condition_text": "if you are not well versed with conversion",
+     "quote": "if you are not well versed with conversion, please supply the RGB files."
+    }
+   ]
+  },
+  {
+   "journal": "erdkunde",
+   "same_text_journals": 1,
+   "verdict": "cmyk",
+   "facts": [
+    {
+     "id": "color-mode-q121-3-5",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "recommended",
+     "conditions": {
+      "artifact_type": "figures"
+     },
+     "quote": "Figures should be edited in CMYK colour mode to insure colour fidelity of the printed manuscript."
+    }
+   ]
+  },
+  {
+   "journal": "icga-journal",
+   "same_text_journals": 1,
+   "verdict": "print_cmyk",
+   "facts": [
+    {
+     "id": "mig-be4392a8a571",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "recommended",
+     "condition_text": "figures that should be printed in colour",
+     "quote": "for figures that should be printed in colour, please send a CMYK encoded EPS or TIFF"
+    }
+   ]
+  },
+  {
+   "journal": "infectious-microbes-and-diseases",
+   "same_text_journals": 2,
+   "verdict": "cmyk",
+   "facts": [
+    {
+     "id": "r34-6e8db58e2331",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "required",
+     "condition_text": "Color images",
+     "quote": "Color images must be saved as ‘‘CMYK’’. Images saved as ‘‘RGB’’ are not acceptable for printing."
+    },
+    {
+     "id": "r34-ed89de953b3c",
+     "origin": "publisher",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "unspecified",
+     "condition_text": "color",
+     "quote": "Scan/photograph images and save in CMYK mode (see Terminology.) Do not use RGB mode"
+    },
+    {
+     "id": "r34-44ae0afebb3e",
+     "origin": "publisher",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "grayscale"
+     ],
+     "strength": "unspecified",
+     "condition_text": "black & white",
+     "quote": "Scan/photograph images and save in grayscale format."
+    }
+   ]
+  },
+  {
+   "journal": "international-journal-of-molecular-medicine",
+   "same_text_journals": 2,
+   "verdict": "rgb",
+   "facts": [
+    {
+     "id": "r34-483739209834",
+     "origin": "publisher",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "RGB"
+     ],
+     "strength": "unspecified",
+     "conditions": {
+      "artifact_type": "Color figures"
+     },
+     "quote": "Color figures: Use RGB as this will offer the best reproduction of your data in the final PDF version of your article on screen."
+    },
+    {
+     "id": "r34-1c347e6e8238",
+     "origin": "publisher",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "permitted",
+     "conditions": {
+      "artifact_type": "Color figures"
+     },
+     "quote": "CMYK mode is also acceptable."
+    },
+    {
+     "id": "r34-754c3aacf9fe",
+     "origin": "publisher",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "RGB"
+     ],
+     "strength": "unspecified",
+     "conditions": {
+      "artifact_type": "Combination figures with colour images and line art"
+     },
+     "quote": "Combination figures with colour images and line art: RGB mode."
+    },
+    {
+     "id": "r34-72ad41347dce",
+     "origin": "publisher",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "RGB"
+     ],
+     "strength": "unspecified",
+     "conditions": {
+      "artifact_type": "color images"
+     },
+     "condition_text": "Scanning",
+     "quote": "use a good quality scanner set to scan in RGB for color images or grey scale for line art or to scan gel images, at a resolution of at least 300 dpi and with the output file type set preferably to TIFF, or JPG highest quality (lowest compression)."
+    },
+    {
+     "id": "r34-0e36756ebc7d",
+     "origin": "publisher",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "grey scale"
+     ],
+     "strength": "unspecified",
+     "condition_text": "grey scale for line art or to scan gel images",
+     "quote": "use a good quality scanner set to scan in RGB for color images or grey scale for line art or to scan gel images, at a resolution of at least 300 dpi and with the output file type set preferably to TIFF, or JPG highest quality (lowest compression)."
+    },
+    {
+     "id": "r34-524c028b38db",
+     "origin": "publisher",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "grey scale"
+     ],
+     "strength": "unspecified",
+     "conditions": {
+      "artifact_type": "black and white figures"
+     },
+     "quote": "Save black and white figures as grey scale."
+    }
+   ]
+  },
+  {
+   "journal": "journal-of-algebraic-geometry",
+   "same_text_journals": 1,
+   "verdict": null,
+   "why": "在线 / 印刷分写之外，另有限照片图的 CMYK 要求",
+   "facts": [
+    {
+     "id": "r34-5cd2a5bb0431",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "black and white",
+      "grayscale"
+     ],
+     "strength": "recommended",
+     "condition_text": "Color graphics to be printed in black and white or grayscale",
+     "quote": "Color graphics to be printed in black and white or grayscale should be converted to black and white or grayscale before being submitted to the AMS."
+    },
+    {
+     "id": "r34-ecc5a183ec1d",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "RGB"
+     ],
+     "strength": "recommended",
+     "condition_text": "Electronic-only journals",
+     "quote": "Color graphics should be saved in the following format: Electronic-only journals: RGB format"
+    },
+    {
+     "id": "r34-dd4eb53707db",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "recommended",
+     "condition_text": "Electronic and/or print journals",
+     "quote": "Color graphics should be saved in the following format: Electronic-only journals: RGB format Electronic and/or print journals: CMYK format"
+    },
+    {
+     "id": "r34-a1212ce5d15f",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "required",
+     "conditions": {
+      "artifact_type": "Color photographs"
+     },
+     "quote": "Color photographs must be saved in CMYK mode"
+    },
+    {
+     "id": "r34-6d152fdd937e",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "RGB",
+      "CMYK"
+     ],
+     "strength": "recommended",
+     "condition_text": "For dual product (print and online) books and journals",
+     "quote": "For dual product (print and online) books and journals, color graphics should be saved in either RGB or CMYK format."
+    },
+    {
+     "id": "r34-05d2b63b34c7",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "RGB"
+     ],
+     "strength": "recommended",
+     "conditions": {
+      "artifact_type": "Web-only graphics"
+     },
+     "quote": "Web-only graphics should be saved in RGB format and at a resolution of 72 PPI (pixels per inch) at 100%."
+    }
+   ]
+  },
+  {
+   "journal": "journal-of-brand-management",
+   "same_text_journals": 2,
+   "verdict": null,
+   "why": "同上",
+   "facts": [
+    {
+     "id": "mig-daef7ad21c80",
+     "origin": "publisher",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "required",
+     "condition_text": "colour printing",
+     "quote": "The colour printing process requires files to be in CMYK format."
+    },
+    {
+     "id": "mig-84192b9e053a",
+     "origin": "publisher",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "RGB"
+     ],
+     "strength": "unspecified",
+     "condition_text": "if you are not well versed with conversion",
+     "quote": "if you are not well versed with conversion, please supply the RGB files."
+    },
+    {
+     "id": "mig-af9c35d38a0f",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "greyscale"
+     ],
+     "strength": "preferred",
+     "quote": "Therefore, we prefer that you supply your figures in greyscale."
+    }
+   ]
+  },
+  {
+   "journal": "journal-of-genetics-00221333",
+   "same_text_journals": 1,
+   "verdict": null,
+   "why": "只说 TIFF 彩色图",
+   "facts": [
+    {
+     "id": "color-mode-1",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "unspecified",
+     "conditions": {
+      "artifact_type": "colour illustrations in TIFF"
+     },
+     "quote": "Colour and greyscale illustrations: TIFF files 300 dpi print resolution (at final print size) (in CMYK colour mode for colour illustrations), or PostScript files (with a TIFF preview)."
+    }
+   ]
+  },
+  {
+   "journal": "journal-of-vertebrate-paleontology",
+   "same_text_journals": 1,
+   "verdict": null,
+   "why": "投稿交 RGB、录用后印刷图另要 CMYK：RGB 那条没说只对在线版",
+   "facts": [
+    {
+     "id": "r34-6957eb54e144",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "RGB"
+     ],
+     "strength": "recommended",
+     "conditions": {
+      "artifact_type": "Color figures"
+     },
+     "quote": "Color figures should be submitted in RGB format."
+    },
+    {
+     "id": "r34-bb60b3bc4b42",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "recommended",
+     "conditions": {
+      "artifact_type": "color illustrations"
+     },
+     "condition_text": "intended to be printed",
+     "quote": "CMYK versions will be requested upon acceptance only for those color illustrations intended to be printed."
+    }
+   ]
+  },
+  {
+   "journal": "mathematics-of-computation",
+   "same_text_journals": 1,
+   "verdict": null,
+   "why": "另有限照片图、未限印刷版的 CMYK 要求",
+   "facts": [
+    {
+     "id": "r34-1af7504df68d",
+     "origin": "publisher",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "recommended",
+     "condition_text": "to be printed in color",
+     "quote": "Graphics in- tended to be printed in color should be submitted in CMYK format."
+    },
+    {
+     "id": "r34-0af3413ec240",
+     "origin": "publisher",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "RGB"
+     ],
+     "strength": "preferred",
+     "condition_text": "For electronic-only journals only",
+     "quote": "For electronic-only journals only, RGB ﬁles are preferred."
+    },
+    {
+     "id": "r34-0ced770cb082",
+     "origin": "publisher",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "required",
+     "conditions": {
+      "artifact_type": "Color photographs"
+     },
+     "quote": "Color photographs must be saved in CMYK format."
+    }
+   ]
+  },
+  {
+   "journal": "memoirs-of-the-american-mathematical-society",
+   "same_text_journals": 1,
+   "verdict": "print_cmyk",
+   "facts": [
+    {
+     "id": "r34-1af7504df68d",
+     "origin": "publisher",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "recommended",
+     "condition_text": "to be printed in color",
+     "quote": "Graphics in- tended to be printed in color should be submitted in CMYK format."
+    },
+    {
+     "id": "r34-0ced770cb082",
+     "origin": "publisher",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "required",
+     "conditions": {
+      "artifact_type": "Color photographs"
+     },
+     "quote": "Color photographs must be saved in CMYK format."
+    }
+   ]
+  },
+  {
+   "journal": "modern-rheumatology",
+   "same_text_journals": 1,
+   "verdict": null,
+   "why": "「最好 CMYK」与「RGB 也收」并存",
+   "facts": [
+    {
+     "id": "mig-111581219d0d",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "recommended",
+     "conditions": {
+      "artifact_type": "Colour images"
+     },
+     "quote": "Colour images should ideally be in CMYK."
+    },
+    {
+     "id": "mig-258309dec639",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "RGB"
+     ],
+     "strength": "permitted",
+     "conditions": {
+      "artifact_type": "Colour images"
+     },
+     "quote": "RGB colour is acceptable, but needs to be converted to CMYK for printing"
+    }
+   ]
+  },
+  {
+   "journal": "molluscan-research",
+   "same_text_journals": 1,
+   "verdict": null,
+   "why": "CMYK 只说彩色照片",
+   "facts": [
+    {
+     "id": "mig-8627b760a117",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "black and white bitmap"
+     ],
+     "strength": "recommended",
+     "conditions": {
+      "artifact_type": "Line drawings"
+     },
+     "quote": "Should be scanned at high resolution, at least 600 dpi at final (printed) size, and saved in black and white bitmap format as TIFF files."
+    },
+    {
+     "id": "mig-470353a5a7e0",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "greyscale"
+     ],
+     "strength": "recommended",
+     "conditions": {
+      "artifact_type": "Fine line drawings with a lot of variable grey shading"
+     },
+     "quote": "Fine line drawings with a lot of variable grey shading should be saved in greyscale format as TIFF files at a minimum of 600 dpi."
+    },
+    {
+     "id": "mig-386368854ba8",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "greyscale"
+     ],
+     "strength": "required",
+     "conditions": {
+      "artifact_type": "Black and white photographs intended for reproduction as half-tone plates"
+     },
+     "quote": "Must be provided electronically and must be scanned at a resolution of at least 300 dpi at final size and saved in greyscale format as TIFF files."
+    },
+    {
+     "id": "mig-1c0f367076ea",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "required",
+     "conditions": {
+      "artifact_type": "Colour photographs"
+     },
+     "quote": "Must be submitted electronically in CMYK format."
+    }
+   ]
+  },
+  {
+   "journal": "nucleic-acids-research",
+   "same_text_journals": 1,
+   "verdict": "rgb",
+   "facts": [
+    {
+     "id": "r34-49d57effabcd",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "RGB",
+      "CMYK"
+     ],
+     "strength": "permitted",
+     "quote": "Either RGB or CMYK colour-space is acceptable"
+    },
+    {
+     "id": "r34-11772dadb92f",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "RGB"
+     ],
+     "strength": "recommended",
+     "quote": "RGB is recommended as it makes the best use of screen capabilities"
+    }
+   ]
+  },
+  {
+   "journal": "oral-history-review",
+   "same_text_journals": 1,
+   "verdict": "cmyk",
+   "facts": [
+    {
+     "id": "mig-6d17fe4283b6",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "required",
+     "conditions": {
+      "artifact_type": "Color figures"
+     },
+     "quote": "Color figures must be supplied in CMYK (printable color in cyan, magenta, yellow, or black) and not in RGB (computer graphics color scheme)."
+    }
+   ]
+  },
+  {
+   "journal": "papers-in-palaeontology",
+   "same_text_journals": 1,
+   "verdict": "print_cmyk",
+   "facts": [
+    {
+     "id": "r34-29bbdfac8019",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "Grayscale"
+     ],
+     "strength": "unspecified",
+     "conditions": {
+      "artifact_type": "greyscale only figures"
+     },
+     "quote": "Colour mode Grayscale (for greyscale only figures)"
+    },
+    {
+     "id": "r34-fc00953fb06f",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "RGB"
+     ],
+     "strength": "unspecified",
+     "condition_text": "for online only colour",
+     "quote": "RGB (for online only colour)"
+    },
+    {
+     "id": "r34-07604696782a",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "unspecified",
+     "condition_text": "if print colour required",
+     "quote": "CMYK (if print colour required)"
+    }
+   ]
+  },
+  {
+   "journal": "reproduction-fertility-and-development",
+   "same_text_journals": 1,
+   "verdict": "cmyk",
+   "facts": [
+    {
+     "id": "r34-62398fae9816",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "greyscale"
+     ],
+     "strength": "recommended",
+     "conditions": {
+      "artifact_type": "Photographs"
+     },
+     "condition_text": "scanned",
+     "quote": "Photographs should be scanned at a resolution of at least 300 dpi at final size and saved in greyscale format as .tif or Photoshop (.psd) files."
+    },
+    {
+     "id": "r34-081435d967af",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "recommended",
+     "conditions": {
+      "artifact_type": "colour figures or photographs"
+     },
+     "quote": "Electronic files of colour figures or photographs should be saved in CMYK colour not in RGB colour"
+    }
+   ]
+  },
+  {
+   "journal": "reproductive-and-developmental-medicine",
+   "same_text_journals": 1,
+   "verdict": "cmyk",
+   "facts": [
+    {
+     "id": "r34-34f29b32e41c",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "required",
+     "conditions": {
+      "artifact_type": "color images"
+     },
+     "quote": "Color images must be saved as \"CMYK\". Images saved as \"RGB\" are not acceptable for printing."
+    }
+   ]
+  },
+  {
+   "journal": "systematic-biology",
+   "same_text_journals": 1,
+   "verdict": "print_cmyk",
+   "facts": [
+    {
+     "id": "mig-342c0effc45a",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "recommended",
+     "conditions": {
+      "artifact_type": "color figures"
+     },
+     "condition_text": "to appear in print",
+     "quote": "Color figures to appear in print should be submitted in CMYK color format."
+    }
+   ]
+  },
+  {
+   "journal": "zhong-hua-shao-shang-yu-chuang-mian-xiu-fu-za-zhi",
+   "same_text_journals": 1,
+   "verdict": null,
+   "why": "CMYK 只说线图与散点图及条图",
+   "facts": [
+    {
+     "id": "r34-92a651071ffe",
+     "origin": "journal",
+     "subject": "color_mode",
+     "relation": "in",
+     "value": [
+      "CMYK"
+     ],
+     "strength": "unspecified",
+     "conditions": {
+      "artifact_type": "线图与散点图及条图"
+     },
+     "condition_text": "彩图",
+     "quote": "印刷模式彩图请选择CMYK"
+    }
+   ]
+  }
+ ]
+}

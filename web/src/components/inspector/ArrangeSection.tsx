@@ -15,7 +15,7 @@ import {
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { Select } from '@/components/ui/Select'
 import { t as translate } from '@/i18n'
-import { cn, MOD } from '@/lib/utils'
+import { cn, combo, MOD } from '@/lib/utils'
 import {
   alignModeLabel,
   alignRefLabel,
@@ -113,10 +113,10 @@ function ArrangeRow({
  * ghost sm。对齐六颗是一条等宽六列的浅灰托盘，组间不画竖线（发丝线只留给节与节之间）。
  */
 const ZORDER: { move: ZMove; icon: typeof MoveUp; key: string; shortcut?: string }[] = [
-  { move: 'top', icon: ArrowUpToLine, key: 'zTop', shortcut: `⇧${MOD}]` },
-  { move: 'up', icon: MoveUp, key: 'zUp', shortcut: `${MOD}]` },
-  { move: 'down', icon: MoveDown, key: 'zDown', shortcut: `${MOD}[` },
-  { move: 'bottom', icon: ArrowDownToLine, key: 'zBottom', shortcut: `⇧${MOD}[` },
+  { move: 'top', icon: ArrowUpToLine, key: 'zTop', shortcut: combo('⇧', MOD, ']') },
+  { move: 'up', icon: MoveUp, key: 'zUp', shortcut: combo(MOD, ']') },
+  { move: 'down', icon: MoveDown, key: 'zDown', shortcut: combo(MOD, '[') },
+  { move: 'bottom', icon: ArrowDownToLine, key: 'zBottom', shortcut: combo('⇧', MOD, '[') },
 ]
 
 /** 层级：按 ZORDER 实际数量组成的紧凑键组，不再占六列 */

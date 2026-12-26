@@ -574,3 +574,15 @@ Codex / Claude Code 等经插件工具 `tavotto_data_prepare` 整理数据。与
 * 「看过没有」的本机记忆（`prepareNoticeStore`）没有用处了，删掉；旧机器上留下的 `tavotto.data-prepare-notice` 键不再读，无害。
 
 看护 `prepareNotice.test.tsx`、`prepareAutoStart.test.tsx`。
+
+## 修订（2026-12-25）：交卷时先试画一次；误差列由写表的一方说明
+
+开发用的公开考卷里，规则读不成的 28 张表交给整理之后，表多半是对的，首选图却常常错。原因不在整理，而在交接：几列放在一起比较时出图规则一次只画一列，别的悄悄没了；名字看不出是误差的列（`dg2(t)`）没人认得；整张画不出来时模型也不知道。
+
+* **试画一次**：`finish` 的表通过检查之后，`Checker.review_plot` 用出备选的同一套规则（`ai_data_prepare_plot.review`）看首选图画了哪些列。会漏掉建议的纵轴、用不上建议的横轴 / 分组、说明了的误差画不上、或一张也画不出，就回 `plot_incomplete` 并说明原因与该写成什么形状。**一次任务只退回一次、不占检查次数**，时间不够不退回，原样再交就收；试画自己出错一律放行。
+* **`finish(plot.error)`**：与 `y` 逐项对应的误差列。`Checker.suggest` 核过才留，数目对不上或有一项不合法就整项丢掉（错配比不画更糟）；出备选时写进 `DataSummary.stated_errors`，有它就不再凭名字猜。名字没说是哪一种误差的仍记 `unknown`，不当成 SD。
+* **提示里写明哪种表画得成哪种图**：曲线、比较、已求过均值的表各是什么形状。表里既有重复值又有算好的均值与误差时用重复值。
+* **发给模型的内容不变**：退回的话里只有它自己写的列名，和横轴上重复的至多三个取值（来自它自己的输出表，`run_python` 的预览本来就给它看）。
+* 随带修正（直接读表也适用）：`Standard deviation`、`Std. Deviation`、`Std. Error of Mean` 这类写全了的英文列名认作误差列；此前只认缩写。
+
+看护 `tests/test_ai_data_prepare_plot.py`、`tests/test_ai_data_prepare_suggest.py`。
