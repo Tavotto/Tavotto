@@ -6935,11 +6935,41 @@ def _special_readings(values: adf.DataSummary | None) -> list[tuple[str, tuple]]
 EVIDENCE_FIGURES = frozenset({"heatmap", "field_map"})
 
 
+def _settled_axes(s: adf.DataSummary, top: FigureRecipe) -> bool:
+    """只有已经通过校验、实际排在第一张的坐标组合，才不再接受逐列改派。
+    「不设横轴，按等级分组」在比较图里会把等级写进 x，不能直接比 picks。
+    """
+    if found := _category_comparison(s):
+        x = found.get("group", found["x"])
+        if top.family == "comparison" and top.x == x and top.y == (found["y"],):
+            return True
+    for pick in (_logged_measurements(s), _reported_quantity(s)):
+        if pick and top.x == (None if pick["x"] == "none" else pick["x"]) and top.y == (pick["y"],):
+            return True
+    if top.x == s.columns[0]:
+        if s.clock_mode == "cycles" and top.group == s.columns[-1]:
+            return True
+        if top.y == _wind_panels(s) or ((ratio := _normalized_signal(s)) and top.y == (ratio,)):
+            return True
+    if top.family == "comparison" and top.stack:
+        # 比较图已经折成长表。原列名在 stack / stack_x，y 和 group 是转换后的列名。
+        if conditions := condition_columns(s):
+            cols, by, _ = conditions
+            if top.stack == cols and top.stack_x == by:
+                return True
+        if top.stack == named_groups(s, unnamed=False):
+            return (
+                conventions.all_conditions(top.stack)
+                or conventions.two_conditions(top.stack) is not None
+            )
+    return False
+
+
 def named_figure(
     entry: adf.TableEntry, values: adf.DataSummary | None, hint: str | None, picks: dict
 ) -> bool:
     """这张表此刻的首选是不是「列名写明角色」才认出来的图（专业图、森林图、Bland-Altman、分峰、并排误差、合计误差、每列一个对象、
-    两种生存表，以及 `EVIDENCE_FIGURES` 和配着现成误差列的图）。
+    两种生存表、已由表内证据确定坐标的图，以及 `EVIDENCE_FIGURES` 和配着现成误差列的图）。
     是 = 每一列派什么用场已经定了，「读懂数据」笼统的横轴 / 纵轴 / 分组不该把它换成普通图（ADR 0178 修订 2026-12-23）。
     只看认得出不够，还得真排在第一：用户选了别的列、话里点名了列、过不了校验时都是 False。"""
     if values is None or values.large is not None or getattr(entry, "merge", None) is not None:
@@ -6989,7 +7019,7 @@ def named_figure(
         return True
     if top.err is not None:  # 配着现成的误差列
         return True
-    return any(top.x == x and set(ys) <= set(top.y) for x, ys in want)
+    return _settled_axes(values, top) or any(top.x == x and set(ys) <= set(top.y) for x, ys in want)
 
 
 def _with_special(
