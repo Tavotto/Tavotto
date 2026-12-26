@@ -136,6 +136,8 @@ class Panel:
     legend_failed: set = field(default_factory=set)
     #: 这次排版放到标题上方的图例：锚点按轴高的倍数写，轴高变了要重新对准（`_retune_over_title`）
     legend_over: set = field(default_factory=set)
+    #: 这次排版改成横排的图例（原来都没有列数覆盖）：换别的摆法时去掉
+    legend_cols: set = field(default_factory=set)
 
 
 def licensed() -> bool:
@@ -490,6 +492,8 @@ def legend_issues(manifest: dict | None) -> list[dict]:
 
 #: 图例位置的三条 prop 共用一个位置模型（`legendmodel`）：换位置要一起写、一起清
 POS_PROPS = ("loc", "loc_anchor", "loc_frac")
+#: 换列数重来时要退回起点的几何覆盖（`plan` 的 `rewind`）
+GEOMETRY_PROPS = frozenset({"size_mm", "position", "pos_frac", *POS_PROPS})
 
 
 def _legend_el(manifest: dict | None, gid: str) -> dict | None:
@@ -564,6 +568,55 @@ def _above_title(manifest: dict, gid: str) -> float | None:
         return None
     gap = LEGEND_TITLE_GAP_MM * 1.5 / float(manifest["size_mm"][1])
     return round(1 + (b[1] - title[1] + gap) / b[3], 4) if title[1] < b[1] else None
+
+
+def _legend_entries(manifest: dict, gid: str) -> int:
+    """图例有几个条目。"""
+    return sum(
+        1
+        for e in manifest.get("elements") or []
+        if e.get("role") == "legend_text" and str(e.get("gid")).startswith(gid + ".texts_")
+    )
+
+
+def _with_rows(p: Panel, gid: str, cands: list[list[dict]]) -> list[list[dict]]:
+    """放到轴外上方的摆法，先试排成一行（只占一行字的高度），比子图宽就照原来竖着排。不排成两行：条目数是单数时参差不齐。
+
+    只动原来就是一列的图例；脚本或用户自己设过列数的不碰。"""
+    man = p.manifest or {}
+    props = {
+        f.get("prop"): f.get("value") for f in (_legend_el(man, gid) or {}).get("editable") or []
+    }
+    mine = gid in p.legend_cols
+    if "ncol" not in props or (props["ncol"] != 1 and not mine):
+        return cands
+    if not mine and any(x.get("gid") == gid and x.get("prop") == "ncol" for x in p.patches):
+        return cands
+    n = _legend_entries(man, gid)
+    out: list[list[dict]] = []
+    for cand in cands:
+        if any(x["prop"] == "loc_anchor" and x["value"] for x in cand):
+            if n > 1:
+                out.append([*cand, {"gid": gid, "prop": "ncol", "value": n}])
+        out.append(cand)
+    return out
+
+
+def _without_cols(p: Panel, gid: str) -> list:
+    """去掉这次排版给这个图例设的列数。"""
+    if gid not in p.legend_cols:
+        return p.patches
+    return [x for x in p.patches if not (x.get("gid") == gid and x.get("prop") == "ncol")]
+
+
+def _legend_too_wide(manifest: dict | None, gid: str) -> bool:
+    """横排的图例比自己的子图还宽（右边多出 0.5 mm 以上）。"""
+    man = manifest or {}
+    lg, ax = _legend_el(man, gid), _legend_el(man, gid.split(".")[0])
+    if lg is None or ax is None:
+        return False
+    a, b = lg["bbox"], ax["bbox"]
+    return (a[0] + a[2] - b[0] - b[2]) * float(man["size_mm"][0]) > 0.5
 
 
 def _retune_over_title(p: Panel) -> bool:
@@ -732,7 +785,10 @@ def _fix_legends(
             for e in (p.manifest or {}).get("elements") or []
             if e.get("role") == "legend"
             and any(x.get("gid") == e["gid"] and x.get("prop") == "loc_anchor" for x in p.patches)
-            and _legend_hugs_title(p.manifest, e["gid"])
+            and (
+                _legend_hugs_title(p.manifest, e["gid"])
+                or (e["gid"] in p.legend_cols and _legend_too_wide(p.manifest, e["gid"]))
+            )
         }
     for gid in sorted({b["legend"] for b in legend_issues(p.manifest)} | set(force) | hugging):
 
@@ -757,18 +813,25 @@ def _fix_legends(
         if key in p.legend_failed and gid not in force:
             continue
         cands = _legend_candidates(p.manifest or {}, gid)
+        if grow:
+            cands = _with_rows(p, gid, cands)
         if gid in force:
             cands = [force[gid], *cands]
         placed = False
         for cand in cands:
-            trial = _with_pos(p.patches, gid, cand)
+            trial = _with_pos(_without_cols(p, gid), gid, cand)
             try:
                 _render(p, trial)
             except QuickLayoutError:
                 continue
-            if clear():
+            wide = any(x["prop"] == "ncol" for x in cand) and _legend_too_wide(p.manifest, gid)
+            if clear() and not wide:
                 moved = moved or trial != p.patches
                 p.patches = trial
+                if any(x["prop"] == "ncol" for x in cand):
+                    p.legend_cols.add(gid)
+                else:
+                    p.legend_cols.discard(gid)
                 at = next((x["value"] for x in cand if x["prop"] == "loc_anchor"), None)
                 over = bool(at) and gid not in force and at[1] > LEGEND_OUTSIDE_ANCHOR[1]
                 (p.legend_over.add if over else p.legend_over.discard)(gid)
@@ -1419,13 +1482,6 @@ def plan(
                 return True
         return False
 
-    base_size = {
-        p.key: next(
-            (x for x in start[p.key] if (x.get("gid"), x.get("prop")) == ("figure", "size_mm")),
-            None,
-        )
-        for p in panels
-    }
     spec_done: dict[str, list] = {}
 
     def attempt(cols: int | None, do_spec: bool, auto: bool = False):
@@ -1570,13 +1626,16 @@ def plan(
         """换列数重来：回到原来的摆放与图幅，保留已经按规范修好的样式（不再重修一遍）。"""
         phase_of[id(p)] = "rewind"
         p.box = list(base_box[p.key])
+        # 图幅、子图位置、钉住的文字、图例的摆法都回到起点：只退图幅的话，子图还留着上一次列数下的比例，画出来被拉变形；
+        # 图例留在轴外，第一轮就按它的占位把子图压矮
         p.patches = [
             x
             for x in spec_done.get(p.key, start[p.key])
-            if (x.get("gid"), x.get("prop")) != ("figure", "size_mm")
-        ]
-        if base_size[p.key] is not None:
-            p.patches.append(base_size[p.key])
+            if x.get("prop") not in GEOMETRY_PROPS
+            and not (x.get("prop") == "ncol" and x.get("gid") in p.legend_cols)
+        ] + [x for x in start[p.key] if x.get("prop") in GEOMETRY_PROPS]
+        p.legend_over.clear()
+        p.legend_cols.clear()
         _render(p, p.patches)
 
     first_error: QuickLayoutError | None = None

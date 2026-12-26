@@ -89,6 +89,21 @@ def plain(title=None):
         ax.set_title(title)
     return fig
 
+def pinned_cols():
+    # 作者自己把图例排成一列以外的样子：不改
+    fig = plain(); fig.axes[0].legend(loc="upper right", ncol=2)
+    return fig
+
+def long_names():
+    # 一行放不下：照旧竖着排
+    fig = plain(); ax = fig.axes[0]
+    ax.legend(ax.lines, ["Catalyst A at 300 K", "Catalyst B at 350 K", "Reference blank run"], loc="upper right")
+    return fig
+
+def wider_than_axes():
+    # 一行比子图宽、但还在图幅里（配合求解器右边多留的 9 mm）：同样照旧竖着排
+    return plain()
+
 def titled():
     return plain("A fairly long title over the axes")
 
@@ -123,6 +138,28 @@ elif mode == "memo":
     first = len(calls)
     ql._fix_legends(p)
     print(json.dumps({"first": first, "second": len(calls) - first}))
+elif mode == "rewind":
+    # 每次重来的第 1 轮，求解器收到的图幅与子图外框都该是原图的样子；头一次故意交回一份超高的版面，逼它换列数
+    seen = {}; tries = 0
+    def solver(payload):
+        global tries
+        if payload["round"] == 1:
+            tries += 1
+            seen[tries] = [[*q["size_mm"], *q["elements"][0]["bbox"]] for q in payload["panels"]]
+        tw = payload["target"]["width_mm"]; ops = []; y = 2; tall = 150 if tries == 1 else 60
+        for q in payload["panels"]:
+            ops += [{"op": "panel.place", "ref": q["ref"], "x": 2, "y": y, "w": tw - 4, "h": tall},
+                    {"op": "figure.size", "ref": q["ref"], "w": tw - 4, "h": tall},
+                    {"op": "axes.position", "ref": q["ref"], "element_ref": q["elements"][0]["ref"], "x": 0.25, "y": 0.4, "w": 0.6, "h": 0.35}]
+            y += tall + 5
+        return {"ops": ops, "grid": {"rows": 2, "cols": 1, "cells": {q["ref"]: [i, 0] for i, q in enumerate(payload["panels"])}}}
+    fn = globals()[name]
+    ps = [ql.Panel(key=f"k{i}", rel_id="s.py", base=[], box=[0, i * 50, 70, 45], render=render_of(fn())) for i in range(2)]
+    try:
+        ql.plan(ps, [], page={"w": 85, "h": 200, "margin": 0}, target="single", gap_mm=3, profile=profiles.load(), label_pt=8, fix_spec=False, solver=solver)
+    except ql.QuickLayoutError:
+        pass
+    print(json.dumps({"tries": tries, "first": seen[1], "again": seen[max(seen)]}))
 elif mode == "plan":
     def roomy(payload):
         # 按上一轮量到的真实占位留白（真求解器做的就是这件事）：第 1 轮轴高 20 mm、之后 30 mm，四周让出文字与图例
@@ -131,7 +168,7 @@ elif mode == "plan":
         for q in payload["panels"]:
             fw, fh = q["size_mm"]; ink = q["ink_bbox"]; e = q["elements"][0]; b = e["bbox"]
             l, t = (b[0] - ink[0]) * fw + 1, (b[1] - ink[1]) * fh + 1
-            r, d = max(0, ink[2] - b[0] - b[2]) * fw + 1, (ink[3] - b[1] - b[3]) * fh + 1
+            r, d = max(0, ink[2] - b[0] - b[2]) * fw + (9 if name == "wider_than_axes" else 1), (ink[3] - b[1] - b[3]) * fh + 1
             w, h = tw - 2 * pad, t + tall + d
             ops += [
                 {"op": "panel.place", "ref": q["ref"], "x": pad, "y": y, "w": w, "h": h},
@@ -169,6 +206,9 @@ elif mode == "plan":
                           "legend_fonts": [[x["value"] for x in q["patches"] if x["prop"] == "fontsize" and ".legend" in x["gid"]] for q in out["panels"]],
                           "legend_bbox": [legend_el(q)["bbox"] for q in ps],
                           "title_gap": [title_gap(q) for q in ps],
+                          "ncol": [[x["value"] for x in q["patches"] if x["prop"] == "ncol"] for q in out["panels"]],
+                          "over": [round((legend_el(q)["bbox"][0] + legend_el(q)["bbox"][2] - a["bbox"][0] - a["bbox"][2]) * q.size_mm[0], 2)
+                                   for q in ps for a in q.manifest["elements"] if a["role"] == "axes"],
                           "legend_pos": [[(x["prop"], x["value"]) for x in q["patches"] if x["gid"].endswith(".legend") and x["prop"] in ("loc", "loc_anchor")] for q in out["panels"]]}))
     except ql.QuickLayoutError as e:
         print(json.dumps({"ok": False, "code": e.code, "refs": list(e.refs), "why": e.why,
@@ -320,6 +360,31 @@ def test_default_margins_make_room_for_the_legend_above_the_axes():
     assert all(["loc_anchor", [0.0, 1.02]] in pos for pos in got["legend_pos"]), got["legend_pos"]
     for x, y, w, h in got["legend_bbox"]:  # 最后确实在图幅里，不是飞出去蒙混过关
         assert x >= -0.001 and y >= -0.001 and x + w <= 1.001 and y + h <= 1.001
+
+
+@needs_worker
+@pytest.mark.parametrize(
+    ("name", "ncol"),
+    [("plain", [3]), ("pinned_cols", []), ("long_names", []), ("wider_than_axes", [])],
+)
+def test_a_legend_above_the_axes_is_one_row_when_it_fits(name, ncol):
+    """放到轴外上方的图例排成一行；一行放不下照旧竖着，作者自己设过列数的不碰。"""
+    got = _run("plan", name, "nospec", "roomy")
+    assert got["ok"] is True, got
+    assert got["after"] == [[], []]
+    assert got["ncol"] == [ncol, ncol]
+    if ncol:
+        assert all(v <= 0.5 for v in got["over"]), got["over"]  # 不比子图宽
+
+
+@needs_worker
+def test_changing_the_column_count_starts_over_from_the_original_shape():
+    """页高超限、加一列重排时，子图的比例要从原图出发。从前只退了图幅，子图位置与图例还是上一次列数下的样子：绘图区被拉成
+    又窄又高（六张图实测宽高比 0.80，直接按 3 列排是 1.19）。"""
+    got = _run("rewind", "plain")
+    assert got["tries"] >= 2, got
+    for first, again in zip(got["first"], got["again"], strict=True):
+        assert again == pytest.approx(first, abs=1e-3)
 
 
 @needs_worker
