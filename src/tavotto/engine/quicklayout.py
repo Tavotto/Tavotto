@@ -2417,7 +2417,6 @@ def _arrange_figure(
     varied = False
     last_failure = None
     accepted = None
-    gap_retry = False
     projection_growth = False
     refinements = 0
     lh = label_pt * PT_MM * 1.2
@@ -2515,19 +2514,6 @@ def _arrange_figure(
             raise QuickLayoutError("invalid_plan", "unexpected label on a single plot")
         nw, nh = plan_ops["size"]
         patches = _upsert(list(panel.patches), "figure", "size_mm", [nw, nh])
-        if rnd == 1 and fix_spec:
-            # 第 1 轮只定图幅，然后按规范修（字号变了装饰也变）；轴位置从第 2 轮起按修好后的占位来算
-            panel.patches = patches
-            before = {(x.get("gid"), x.get("prop")): x.get("value") for x in panel.patches}
-            _spec_fix(panel, profile)
-            for x in panel.patches:
-                k = (x.get("gid"), x.get("prop"))
-                if k not in before or before[k] != x.get("value"):
-                    spec_changed.add(SPEC_CATEGORY.get(str(x.get("prop"))) or "other")
-            a = quicklayoutfig.analyze(panel.manifest or {})
-            if {m.gid for m in a.mains} != main_set:
-                raise QuickLayoutError("not_converged", "axes changed")
-            continue
         new_plot = {
             gid: [x * nw, y * nh, (x + w) * nw, (y + h) * nh]
             for gid, (x, y, w, h) in plan_ops["pos"].items()
@@ -2561,6 +2547,20 @@ def _arrange_figure(
                 "pos_frac",
                 quicklayoutfig.anchor_for(lab.rect, lab.anchor, a.size, r, (nw, nh)),
             )
+        if rnd == 1 and fix_spec:
+            # 按候选图幅和落位一起试规范。只缩图幅会让原来的轴和色条挤到一起，
+            # 把暂时的冲突算到字号头上，还会逐条反复试。修完按新字宽重新排、重新验收。
+            panel.patches = patches
+            before = {(x.get("gid"), x.get("prop")): x.get("value") for x in panel.patches}
+            _spec_fix(panel, profile)
+            for x in panel.patches:
+                k = (x.get("gid"), x.get("prop"))
+                if k not in before or before[k] != x.get("value"):
+                    spec_changed.add(SPEC_CATEGORY.get(str(x.get("prop"))) or "other")
+            a = quicklayoutfig.analyze(panel.manifest or {})
+            if {m.gid for m in a.mains} != main_set:
+                raise QuickLayoutError("not_converged", "axes changed")
+            continue
         if solo and _same_solo_placement(panel.base, patches, (nw, nh)):
             patches = list(panel.base)
         panel.patches = patches
@@ -2652,9 +2652,8 @@ def _arrange_figure(
         if not bad:
             # 自动刻度换了精度时，轴仍可能通过验收，序号却按上一次量到的字宽落位。
             # 只在外沿确实发生变化时多核一轮。外层组合的图已有独立的整理循环。
-            # 三维投影的刻度外沿随绘图区大小而变，最多多核一轮。
-            limit = 2 if solo and a.mains[0].projected else 1
-            if shifted and not varied and refinements < limit and rnd < MAX_ROUNDS:
+            # 第一次修正有时会触发另一个轴换档。最多复核两次，保留最近一次合格的候选。
+            if shifted and not varied and refinements < 2 and rnd < MAX_ROUNDS:
                 refinements += 1
                 accepted = (list(panel.patches), canvas_xy)
                 continue
@@ -2665,11 +2664,11 @@ def _arrange_figure(
             # 再失败仍回到已通过的候选，绝不放宽间距或越界验收。
             if (
                 shifted
-                and not gap_retry
+                and refinements < 2
                 and rnd < MAX_ROUNDS
                 and any(b["metric"] == "gap" for b in bad)
             ):
-                gap_retry = True
+                refinements += 1
                 continue
             break
         # 连续两轮输入、计划、实际覆盖和验收反馈完全一样才停。仍有进展的慢收敛图跑满轮数。

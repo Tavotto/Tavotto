@@ -1268,7 +1268,7 @@ def test_only_a_named_unmoved_figure_legend_can_reserve_a_side(manifests, monkey
 
 
 @needs_worker
-@pytest.mark.parametrize("next_step", ["ok", "edge", "gap", "page_too_small", "same"])
+@pytest.mark.parametrize("next_step", ["ok", "edge", "gap", "page_too_small", "same", "twice"])
 def test_tick_width_feedback_is_bounded_and_keeps_a_valid_layout(manifests, monkeypatch, next_step):
     monkeypatch.setattr(quicklayout, "licensed", lambda: True)
     original = manifests["roomy"]
@@ -1284,7 +1284,7 @@ def test_tick_width_feedback_is_bounded_and_keeps_a_valid_layout(manifests, monk
     def render(patches):
         draws.append(patches)
         # 放宽后自动刻度换档，新的文字外沿改变了第二轮的图间距。
-        if next_step == "gap" and len(calls) == 2:
+        if len(calls) == 2 and next_step in ("gap", "twice"):
             return {"manifest": original, "warnings": []}
         return {"manifest": measured if patches else original, "warnings": []}
 
@@ -1322,8 +1322,8 @@ def test_tick_width_feedback_is_bounded_and_keeps_a_valid_layout(manifests, monk
         fix_spec=False,
         solver=solver,
     )
-    assert len(calls) == {"same": 1, "gap": 3}.get(next_step, 2)
-    chosen = calls[-1] if next_step in ("ok", "gap") else calls[0]
+    assert len(calls) == {"same": 1, "gap": 3, "twice": 3}.get(next_step, 2)
+    chosen = calls[-1] if next_step in ("ok", "gap", "twice") else calls[0]
     assert result["labels"][0]["x"] == pytest.approx(chosen["axes"][0]["ink"][0] * 80, abs=0.001)
     assert draws[-1] == result["panels"][0]["patches"]
 
@@ -1475,3 +1475,31 @@ def test_undo_positions_after_twin_layout_and_partial_replay():
         assert reverse == partial == single == swap == again == placed
     # 只共享数据范围的两个子图仍能独立移动。
     assert shared[6][0] != shared[0][0] and shared[6][1] == shared[0][1]
+
+
+@needs_worker
+def test_spec_safety_checks_measure_the_proposed_axes_in_the_target_frame(manifests, monkeypatch):
+    """只缩图幅就修规范会让原来各有位置的刻度挤在一起，逐项试字号也修不动。"""
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    seen = []
+
+    def record(panel, _profile):
+        seen.append({p["gid"] for p in panel.patches if p["prop"] == "position"})
+        quicklayout._render(panel, panel.patches)
+
+    monkeypatch.setattr(quicklayout, "_spec_fix", record)
+    panel = _static_panel(manifests["roomy"])
+    scope = {}
+    exec(IDENTITY_SOLVER, scope)
+    out = quicklayout.plan_figure(
+        panel,
+        page={"w": 80, "h": 50},
+        target="page",
+        profile={},
+        label_pt=8,
+        fix_spec=True,
+        solver=scope["solver"],
+    )
+    final = {p["gid"] for p in out["panels"][0]["patches"] if p["prop"] == "position"}
+    assert final
+    assert seen == [final]
