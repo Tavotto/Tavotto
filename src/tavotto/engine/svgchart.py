@@ -1171,34 +1171,46 @@ def _grid_layer(axis, zorder, *, open_ends):
 def _symbols_over_lines(lines):
     """同一个数据绘图按分组拆成多条线时，Origin 先画完全部连线，再画全部符号。
 
-    分开绘制的数据绘图（成组与否）仍是一个盖一个。各条线照旧画自己的连线和符号，
-    同层最后一条画完后把这一层的符号再盖一遍（``.symbols`` 组）。半透明的符号
-    画两遍会变深，不盖。
+    分开绘制的数据绘图（成组与否）仍是一个盖一个。同层最先画到的那条线把这一层
+    的连线画进各自的 ``.links`` 组，之后每条线只在自己的组里画符号；层级被改到
+    单独一层的那条照旧自己画。
     """
-    from matplotlib.colors import to_rgba
     from matplotlib.lines import Line2D
+    from matplotlib.markers import MarkerStyle
 
-    def opaque(line):
-        inks = (line.get_markerfacecolor(), line.get_markeredgecolor())
-        return all(to_rgba(ink, line.get_alpha())[3] in (0.0, 1.0) for ink in inks)
+    seen, split = set(), {}
 
-    def symbols(renderer, line):
-        stroke, gid = line._linestyle, line.get_gid()
-        line._linestyle, line._gid = "None", f"{gid}.symbols" if gid else None
+    def links(renderer, line):
+        marker, gid = line._marker, line.get_gid()
+        line._marker, line._gid = MarkerStyle("none"), f"{gid}.links" if gid else None
         try:
             Line2D.draw(line, renderer)
         finally:
-            line._linestyle, line._gid = stroke, gid
+            line._marker, line._gid = marker, gid
 
     for line in lines:
 
         def draw(renderer, line=line, paint=line.draw):
-            paint(renderer)
-            layer = [other for other in lines if other.get_zorder() == line.get_zorder()]
-            if line is layer[-1] and chartlooks.applies("symbols_over_lines"):
-                for other in layer:
-                    if opaque(other):
-                        symbols(renderer, other)
+            # 同一条线再次被画到，说明开始了新的一遍。
+            if line in seen:
+                seen.clear()
+                split.clear()
+            seen.add(line)
+            order = line.get_zorder()
+            if order not in split:
+                layer = [other for other in lines if other.get_zorder() == order]
+                split[order] = len(layer) > 1 and chartlooks.applies("symbols_over_lines")
+                if split[order]:
+                    for other in layer:
+                        links(renderer, other)
+            if not split[order]:
+                paint(renderer)
+                return
+            stroke, line._linestyle = line._linestyle, "None"
+            try:
+                paint(renderer)
+            finally:
+                line._linestyle = stroke
 
         line.draw = draw
 
