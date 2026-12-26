@@ -287,6 +287,7 @@ GROUP_MARKER_KEYS = (
     "offset_y",
     "offset_x",
     "stroke_width",
+    "min_stroke",
     "interior",
     "stem_bounds",
 )

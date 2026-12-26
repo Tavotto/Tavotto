@@ -1359,6 +1359,10 @@ def _validate_markers(markers, *, line=False):
             stroked and not 0 < _finite(marker["stroke_width"], "symbol pen") <= 1
         ):
             raise ChartModelError("chart_model_invalid", "invalid plot marker pen")
+        if "min_stroke" in marker and not (
+            stroked and 0 < _finite(marker["min_stroke"], "symbol pen floor") <= 1
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid plot marker pen")
         if (
             (not stroked and marker.get("shape") not in chartfields.FILLED_MARKER_SHAPE_VALUES)
             or any(not 0 < _finite(marker.get(k), k) <= 10 for k in ("width", "height"))

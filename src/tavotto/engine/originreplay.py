@@ -93,6 +93,8 @@ class _Standalone:
     native_band_opacity: bool = True
     native_plot_order: bool = True
     native_symbols: bool = True
+    native_pen_floor: bool = True
+    native_key_margins: bool = True
     native_frame: bool = True
     native_vertex_titles: bool = True
 
@@ -538,6 +540,11 @@ def archive_options(embedded, displayed):
         **_source_options(embedded),
         **_axis_options(displayed["axes"], texts),
         native_cartesian_scale=True,
+        # Text legends always had their margin; other keys gained it later.
+        native_key_margins=any(
+            leg.get("frame_outset") and "label_metrics" not in leg
+            for leg in embedded["binding"].get("legend", ())
+        ),
         # 更早导入的分类极坐标层没有套用层缩放，重读时照旧。
         native_polar_scale=any(
             {"layer_scale", "category_rim"} & a.get("polar", {}).keys() for a in displayed["axes"]
@@ -554,6 +561,9 @@ def archive_options(embedded, displayed):
             if (spec := s.get("image_spec"))
         ),
         native_row_positions=any("row_x_start" in s for s in series),
+        native_pen_floor=any(
+            "min_stroke" in mark for s in series for mark in s.get("marker_geometry", ())
+        ),
         native_column_widths=any("bar_width_fraction" in s.get("style", {}) for s in series),
         native_column_bodies=any(
             s["kind"] == "bar" and "visible" in s.get("style", {}) for s in series
