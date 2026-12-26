@@ -18005,7 +18005,7 @@ def api_pro_quick_layout_plan():
             state["worker"], state["stem"] = wk, st
             if resp.get("warnings"):
                 state["clean"] = False
-            return resp
+            return {**resp, "svg_path": str(wk.svg_path(st))}
 
         states.append(state)
         panels.append(
@@ -21075,7 +21075,8 @@ class _AgentLayoutHost:
             return None
 
         def render(patches: list) -> dict:
-            return worker.override(stem, patches, None)
+            resp = worker.override(stem, patches, None)
+            return {**resp, "svg_path": str(worker.svg_path(stem))}
 
         return fid, render
 

@@ -659,16 +659,15 @@ def _route(monkeypatch, *, start=None, attempt=None, extra=None, seen=None):
     monkeypatch.setattr(m, "_specfix_profile", lambda _id: "safe")
     monkeypatch.setattr(m, "_require_route_unchanged", lambda _id: None)
     monkeypatch.setattr(m, "_retire_hot_worker", lambda _w: True)
-    monkeypatch.setattr(
-        m, "_engine_worker", start or (lambda rel, **_k: (SimpleNamespace(rel=rel), "s"))
-    )
+    worker = lambda rel: SimpleNamespace(rel=rel, svg_path=lambda stem: f"{rel}/{stem}.svg")  # noqa: E731
+    monkeypatch.setattr(m, "_engine_worker", start or (lambda rel, **_k: (worker(rel), "s")))
     monkeypatch.setattr(m, "_engine_attempt", lambda rel, wk, st, _do, **_k: (wk, st, attempt(rel)))
 
     def plan(panels, _fixed, **k):
         if seen is not None:
             seen.append(k.get("taken"))
-        for p in panels:
-            p.render(p.base)
+        for p in panels:  # 重叠要按字形复核：每次渲染都带上同一次的画布 SVG
+            assert p.render(p.base)["svg_path"] == f"{p.rel_id}/s.svg"
         return {"ok": True, "panels": [], "labels": [], "notes": [], "spec_changes": []}
 
     monkeypatch.setattr(quicklayout, "plan", plan)
@@ -768,8 +767,8 @@ def test_adding_a_column_never_crushes_the_subplots_inside_a_composed_figure(lic
     widths = {"n": 0}
 
     def inner(manifest):
-        # 两个子图；图被排窄（多列）时各自缩到原来的三分之一
-        w = 20.0 if manifest.get("size_mm", [0])[0] < 100 and widths["n"] else 60.0
+        # 两个子图；图被排窄（多列）时各自缩到原来的四分之一
+        w = 15.0 if manifest.get("size_mm", [0])[0] < 100 and widths["n"] else 60.0
         widths["n"] += 1
         return {"axes_0": w, "axes_1": w}
 
@@ -781,11 +780,12 @@ def test_adding_a_column_never_crushes_the_subplots_inside_a_composed_figure(lic
 @pytest.mark.parametrize(
     ("shrink", "h", "cols"),
     [
-        (0.6, 70, 2),  # 两列既不超期刊图高、也没把子图挤到不足一半：加列
-        (0.4, 70, 1),  # 两列会把子图挤窄：保留原来那份
+        (0.6, 70, 2),  # 两列既不超期刊图高、也没把子图挤窄：加列
+        (0.4, 70, 2),  # 不到原来一半，但还有 24 mm 宽、看得清：照样加列
+        (0.3, 70, 1),  # 只剩 18 mm：挤成一条，保留原来那份
         (0.6, 215, 1),  # 加到几列都超期刊图高：保留原来那份
     ],
-    ids=["both-hold", "would-crush", "still-too-tall"],
+    ids=["both-hold", "still-readable", "would-crush", "still-too-tall"],
 )
 def test_the_journal_height_cap_and_the_subplot_width_floor_hold_together(
     licensed, monkeypatch, shrink, h, cols
@@ -1271,3 +1271,26 @@ def test_older_component_measures_a_fresh_draw_after_the_spec_fix(
         pro_caps=frozenset(caps),
     )
     assert drawn == [redrawn] * 2
+
+
+def test_box_only_overlaps_never_cost_a_column(licensed, monkeypatch):
+    """多子图（左上角外侧序号）+ 单图：只是布局框擦到、字形没碰到的重叠，不许让任何一处判据减列。"""
+    _mark_clash_at_size(monkeypatch, lambda w, h: 60 < w < 100)
+    monkeypatch.setattr(quicklayout.textink, "clear_pairs", lambda _m, _svg, pairs, _g: set(pairs))
+    compound, _ = _shrinking("a", lambda *_: 0)
+    one_axes = compound.render
+
+    def two_axes(patches):
+        out = one_axes(patches)
+        elements = out["manifest"]["elements"]
+        first = next(e for e in elements if e["role"] == "axes")
+        x, y, w, h = first["bbox"]
+        first["bbox"] = [x, y, w * 0.45, h]
+        elements.append({**first, "gid": "axes_1", "bbox": [x + w * 0.55, y, w * 0.45, h]})
+        return out
+
+    compound.render = two_axes
+    single, _ = _shrinking("b", lambda *_: 0)
+    out = _plan([compound, single])
+    assert out["grid"]["cols"] == 2
+    assert not [n for n in out["notes"] if n["code"] in ("columns_reduced", "crowded")]

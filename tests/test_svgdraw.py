@@ -86,6 +86,15 @@ def test_common_slips_do_not_cost_the_drawing(body):
     assert _land(f"说明文字 <svg viewBox='0 0 180 120'>{body}</svg> 结尾")
 
 
+def test_no_line_of_text_is_lost_on_the_way_to_the_canvas():
+    got = _land(
+        "<svg viewBox='0 0 180 120'>"
+        "<text x='9' y='20' font-size='2.5'>CO<tspan dy='0.5' font-size='2.3'>2</tspan><tspan dy='-0.5'>（二氧化碳）</tspan></text>"
+        "<text x='9' y='30' font-size='3'>升<tspan dy='-3'>高很多的话</tspan></text></svg>"
+    )
+    assert [o["name"] for o in got] == ["CO2（二氧化碳）", "升高很多的话"]
+
+
 def test_a_bigger_viewbox_is_scaled_into_the_page_and_a_small_one_keeps_its_place():
     (o,) = _land(
         "<svg viewBox='0 0 1800 1200'><rect x='900' y='600' width='90' height='60' fill='#123456'/></svg>"
