@@ -691,11 +691,11 @@ def _fresh(now: dict[tuple, float], had: dict[tuple, float]) -> set[tuple]:
     }  # fmt: skip
 
 
-def _new_overlaps(p: Panel, had: dict[tuple, float]) -> set[tuple]:
+def _new_overlaps(p: Panel, had: dict[tuple, float], graze: float = textink.GRAZE_MM) -> set[tuple]:
     """这张图排完多出来的重叠。原图没有的文字重叠再按字形核一次，布局框擦边、字没碰到的不算；认不准的照布局框算。"""
     fresh = _fresh(_clashes(p.manifest), had)
     pairs = [k[1] for k in fresh if k[0] == interference.CHECK_TEXT_OVERLAP and k not in had]
-    clear = textink.clear_pairs(p.manifest or {}, p.svg_path, pairs) if pairs else set()
+    clear = textink.clear_pairs(p.manifest or {}, p.svg_path, pairs, graze) if pairs else set()
     return {k for k in fresh if k in had or k[1] not in clear}
 
 
@@ -764,6 +764,43 @@ def _lift_bar_labels(p: Panel, had: dict[tuple, float]) -> bool:
         _render(p, before)
         return False
     return True
+
+
+#: 自带序号压住刻度时整组挪开的试法（mm，x 向右、y 向下）：先小后大，先往上再往左；再远就不像原来的写法了
+LETTER_STEPS_MM = ((0, -0.6), (-0.6, 0), (0, -1.2), (-1.2, 0), (0, -1.8), (-1.8, 0), (-1.2, -1.2))
+
+
+def _clear_letters(p: Panel, had: dict[tuple, float]) -> None:
+    """子图缩小后，写在左上角外侧的序号会真的压到刻度数字（字没跟着缩）：整组挪开一点点，不为它减列。
+
+    各子图的序号挪同样多，彼此仍对齐。先找一处完全不碰的，没有再要「最多擦到一丝」的；出了图幅的不算。都不行放回原处。"""
+    fresh = _new_overlaps(p, had)
+    if not fresh:
+        return
+    try:
+        a = quicklayoutfig.analyze(p.manifest or {})
+    except ValueError:
+        return
+    letters = {lab.gid for lab in a.labels}
+    if a.label_mode != "move" or not all(letters & set(k[1]) for k in fresh):
+        return
+    before, grazing = p.patches, None
+    for dx, dy in LETTER_STEPS_MM:
+        patches = before
+        for lab in a.labels:
+            x0, y0, x1, y1 = lab.rect
+            to = [x0 + dx, y0 + dy, x1 + dx, y1 + dy]
+            frac = quicklayoutfig.anchor_for(lab.rect, lab.anchor, a.size, to, a.size)
+            patches = _upsert(patches, lab.gid, "pos_frac", frac)
+        p.patches = patches
+        _render(p, patches)
+        if _new_overlaps(p, had) or not _letters_inside(p.manifest):
+            continue
+        if not _new_overlaps(p, had, 0.0):
+            return
+        grazing = grazing or patches
+    p.patches = grazing or before
+    _render(p, p.patches)
 
 
 def _legend_inside_figure(manifest: dict | None, gid: str, *, above_ok: bool = False) -> bool:
@@ -1812,6 +1849,8 @@ def plan(
         numbers = _number_page(
             panels, [{"key": by_short[x["ref"]]} for x in labels], _grid_out(grid, by_short), taken
         )
+        # 换过字母再挪：挪多少按最后那个字的宽窄算
+        _each(panels, lambda p: _clear_letters(p, had[p.key]), bind)
         return [
             p
             for p in panels

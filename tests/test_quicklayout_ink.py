@@ -35,7 +35,7 @@ out, mode, cases = Path(sys.argv[3]), sys.argv[4], json.loads(sys.argv[5])
 def figure(spec):
     plt.rcParams.update({"font.family": "DejaVu Sans", "svg.fonttype": spec.get("fonttype", "path")})
     w = spec["width"] / 25.4
-    fig, axs = plt.subplots(2, 2, figsize=(w, w * 0.8), constrained_layout=True, squeeze=False)
+    fig, axs = plt.subplots(2, 2, figsize=(w, w * spec.get("aspect", 0.8)), constrained_layout=True, squeeze=False)
     for letter, ax in zip("abcd", axs.flat):
         ax.plot([0, 1], [0, 1])
         ax.set_yticks([0, 1], spec.get("ticks"))
@@ -68,6 +68,18 @@ def render_of(fig, name, with_svg=True):
 
 if mode == "render":
     print(json.dumps([render_of(figure(c), f"f{i}")([]) for i, c in enumerate(cases)]))
+elif mode == "letters":
+    from tavotto.engine import quicklayout as ql
+    got = []
+    for i, c in enumerate(cases):
+        p = ql.Panel(key="k", rel_id="s.py", base=[], box=[0, 0, 1, 1], render=render_of(figure(c), f"l{i}"))
+        ql._render(p, [])
+        rects = lambda: [lab.rect for lab in ql.quicklayoutfig.analyze(p.manifest).labels]
+        before, was = len(ql._new_overlaps(p, {})), rects()
+        ql._clear_letters(p, {})
+        got.append({"before": before, "after": len(ql._new_overlaps(p, {})), "was": was, "now": rects(),
+                    "inside": ql._letters_inside(p.manifest), "patches": p.patches})
+    print(json.dumps(got, default=float))
 else:
     from tavotto.engine import quicklayout as ql
     ql.licensed = lambda: True
@@ -257,3 +269,19 @@ def test_glyphs_of_another_text_never_stand_in(tmp_path):
     assert not _cleared(tmp_path, [mine, _glyph("text_1", 29.5, 11, "7")], LETTER, TICK)
     # 同一个编号出现两次
     assert not _cleared(tmp_path, [mine, _glyph("t", 25, 11, "(a)"), tick], LETTER, TICK)
+
+
+def test_letters_that_really_hit_a_tick_are_nudged_clear_together(tmp_path):
+    """真压到刻度：四个序号一起挪开一点，彼此仍对齐、不出图幅。没压着的一个像素都不动；挪不开的放回原处。"""
+    hit = {"at": [-0.12, 0.98], "width": 85}
+    fine, stuck = SPELLINGS["low"], {**hit, "ylabel": "intensity (a.u.)", "at": [-0.35, 0.50]}
+    moved, still, back = _drive(tmp_path, "letters", [hit, fine, stuck])
+    assert moved["before"] and not moved["after"] and moved["inside"]
+    steps = {
+        (round(b[0] - a[0], 1), round(b[1] - a[1], 1))
+        for a, b in zip(moved["was"], moved["now"], strict=True)
+    }
+    assert len(moved["now"]) == 4 and len(steps) == 1, steps
+    assert steps <= {(float(x), float(y)) for x, y in quicklayout.LETTER_STEPS_MM}
+    assert not still["before"] and still["patches"] == []
+    assert back["before"] and back["after"] == back["before"] and back["patches"] == []

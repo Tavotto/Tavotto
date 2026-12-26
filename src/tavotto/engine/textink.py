@@ -232,8 +232,8 @@ def _cross(a: list[Loop], b: list[Loop]) -> bool:
     return False
 
 
-def touching(a: list[Loop], b: list[Loop]) -> bool:
-    """两段字压在一起了没有：轮廓相交（或一个落在另一个的实心里）且咬进超过 `GRAZE_MM`；
+def touching(a: list[Loop], b: list[Loop], graze: float = GRAZE_MM) -> bool:
+    """两段字压在一起了没有：轮廓相交（或一个落在另一个的实心里）且咬进超过 `graze`；
     一段的中心在另一段的外沿里也算（字与字穿插，没碰到也读不清）。"""
     ba, bb = _bounds(a), _bounds(b)
     bite = min(min(ba[k + 2], bb[k + 2]) - max(ba[k], bb[k]) for k in (0, 1))
@@ -243,14 +243,16 @@ def touching(a: list[Loop], b: list[Loop]) -> bool:
         cx, cy = (inner[0] + inner[2]) / 2, (inner[1] + inner[3]) / 2
         if outer[0] <= cx <= outer[2] and outer[1] <= cy <= outer[3]:
             return True
-    if bite <= GRAZE_MM:
+    if bite <= graze:
         return False
     if any(_inside(loop[0], b) for loop in a) or any(_inside(loop[0], a) for loop in b):
         return True
     return _cross(a, b)
 
 
-def clear_pairs(manifest: dict, svg_path: str | None, pairs: list[tuple]) -> set[tuple]:
+def clear_pairs(
+    manifest: dict, svg_path: str | None, pairs: list[tuple], graze: float = GRAZE_MM
+) -> set[tuple]:
     """`pairs`（每项两个 gid）里字形确实没压在一起的那些；认不准的不在里面。"""
     els = {e.get("gid"): e for e in manifest.get("elements") or [] if isinstance(e, dict)}
     pairs = [p for p in pairs if len(p) == 2 and all((els.get(g) or {}).get("role") in ROLES for g in p)]  # fmt: skip
@@ -261,7 +263,7 @@ def clear_pairs(manifest: dict, svg_path: str | None, pairs: list[tuple]) -> set
         out = set()
         for pair in pairs:
             a, b = (page.ink(els[g]) for g in pair)
-            if a and b and a is not b and not touching(a, b):
+            if a and b and a is not b and not touching(a, b, graze):
                 out.add(pair)
         return out
     except (
