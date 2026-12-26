@@ -12,8 +12,8 @@ const label = (id: string, over: object) => ({
   color: '#26323b', align: 'left', fontFamily: 'sans-serif', ...over,
 })
 
-async function open(page: Page, baseURL: string, objects: object[]) {
-  const doc = { schema: 4, project: { id: 'labels', name: 'Labels' }, canvases: [{ id: 'c1', name: 'Canvas', page: { w: 120, h: 100 }, objects, guides: [] }], activeCanvasId: 'c1' }
+async function open(page: Page, baseURL: string, objects: object[], size = { w: 120, h: 100 }) {
+  const doc = { schema: 4, project: { id: 'labels', name: 'Labels' }, canvases: [{ id: 'c1', name: 'Canvas', page: size, objects, guides: [] }], activeCanvasId: 'c1' }
   const saved = await fetch(`${baseURL}/api/layouts/Labels?target=project`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(doc) })
   expect(saved.ok, await saved.clone().text()).toBe(true)
   let objs = objects as Obj[]
@@ -315,4 +315,103 @@ test('密集图中单改图例，保留其他 48 个标签的框、引线、位�
     expect(at(marker.id)).toMatchObject({ fill: marker.fill, shape: marker.shape })
     expect(at(leader.id)).toMatchObject({ start: leader.start, end: leader.end })
   }
+})
+
+/**
+ * 旧版保存、框高与文字不一致的带底色标注（样例直接手写，不是先打开再存出来的）：打开后的框与页面位置同 1.0.3。
+ * 1.0.3 的写法：整像素读数（10.5 pt 单行 17.5 px → 18 px）与存值差超过 0.05 mm 就只改量出的那一边，x / y 不动
+ * （竖排右边缘不动）。下面的期望值在 v1.0.3 的构建上跑「打开」这一条实测通过。
+ * 唯一例外是存值恰为小数行高（绘图生成的稿）：不写，转过的底色与 1.0.3 相差不超过 0.07 mm。
+ */
+const LINE = (17.5 * 25.4) / 96
+const LEGACY = (18 * 25.4) / 96
+const PAGE = { w: 210, h: 130 }
+const matrix = [['tall', 9], ['exact', LINE], ['short', 4.2]].flatMap(([fit, size], row) =>
+  [['flat', 0, false], ['quarter', 90, false], ['slant', -32, false], ['column', 0, true]].flatMap(([turn, deg, vertical], group) =>
+    (['left', 'center', 'right'] as const).map((align, i) => {
+      const id = fit === 'tall' && turn === 'flat' && align === 'left' ? 't' : `${fit}-${turn}-${align}`
+      return label(id, {
+        text: 'A', sizePt: 10.5, bold: false, bg: '#ff00ff', align, rotationDeg: deg,
+        x: 6 + (group * 3 + i) * 17, y: 12 + (row as number) * 40,
+        ...(vertical ? { writingMode: 'vertical', w: size as number, h: 15 } : { w: 12, h: size as number }),
+      }) as unknown as Obj & { align: string; rotationDeg: number; writingMode?: string }
+    })))
+
+/** 1.0.3 打开后存着的框 */
+function opened(o: (typeof matrix)[number]) {
+  const vertical = o.writingMode === 'vertical'
+  const stored = vertical ? o.w : o.h
+  if (Math.abs(stored - LINE) < 1e-6 || Math.abs(stored - LEGACY) <= 0.05) return o
+  return vertical ? { ...o, x: o.x + o.w - LEGACY, w: LEGACY } : { ...o, h: LEGACY }
+}
+
+/** 底色（文字节点）在页面上的外接框 [左, 上, 右, 下]，mm */
+const painted = (page: Page) => page.evaluate((pageW) => {
+  const sheet = document.querySelector('[data-page-sheet]')!.getBoundingClientRect()
+  const mm = pageW / sheet.width
+  return Object.fromEntries([...document.querySelectorAll('[data-canvas-stage] [data-object-id]')].map((node) => {
+    const r = node.querySelector('[data-text-body]')!.getBoundingClientRect()
+    return [node.getAttribute('data-object-id')!, [(r.left - sheet.left) * mm, (r.top - sheet.top) * mm, (r.right - sheet.left) * mm, (r.bottom - sheet.top) * mm]]
+  }))
+}, PAGE.w)
+
+/** 按框推出底色该落的位置：横排贴框上边、高为一行；竖排贴框右边、宽为一列；整体绕框心转 */
+function paintedFrom(o: (typeof matrix)[number]) {
+  const vertical = o.writingMode === 'vertical'
+  const [x0, x1, y0, y1] = vertical ? [o.x + o.w - LINE, o.x + o.w, o.y, o.y + o.h] : [o.x, o.x + o.w, o.y, o.y + LINE]
+  const [cx, cy, r] = [o.x + o.w / 2, o.y + o.h / 2, (o.rotationDeg * Math.PI) / 180]
+  const corners = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([x, y]) => [
+    cx + (x - cx) * Math.cos(r) - (y - cy) * Math.sin(r), cy + (x - cx) * Math.sin(r) + (y - cy) * Math.cos(r),
+  ])
+  const xs = corners.map((c) => c[0])
+  const ys = corners.map((c) => c[1])
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]
+}
+
+/** 首行（首列）起始边上按对齐方式取的点 */
+function anchor(o: (typeof matrix)[number]) {
+  const t = o.align === 'left' ? -0.5 : o.align === 'center' ? 0 : 0.5
+  const [u, v] = o.writingMode === 'vertical' ? [o.w / 2, t * o.h] : [t * o.w, -o.h / 2]
+  const r = (o.rotationDeg * Math.PI) / 180
+  return [o.x + o.w / 2 + u * Math.cos(r) - v * Math.sin(r), o.y + o.h / 2 + u * Math.sin(r) + v * Math.cos(r)]
+}
+
+async function openMatrix(page: Page, baseURL: string) {
+  const at = await open(page, baseURL, matrix, PAGE)
+  type Row = (typeof matrix)[number]
+  const read = (id: string) => at(id) as Row
+  const boxes = () => matrix.map((o) => [read(o.id).x, read(o.id).y, read(o.id).w, read(o.id).h].map((v) => v.toFixed(2)).join())
+  const want = matrix.map((o) => [opened(o).x, opened(o).y, opened(o).w, opened(o).h].map((v) => v.toFixed(2)).join())
+  await expect.poll(boxes).toEqual(want)
+  // 视图缓动结束后再量屏幕
+  await expect(page.locator('[data-view-tweening]')).toHaveCount(0)
+  const seen = await painted(page)
+  for (const o of matrix) {
+    const tolerance = o.id.startsWith('exact') ? 0.08 : 0.03
+    paintedFrom(opened(o)).forEach((v, i) => expect(Math.abs(seen[o.id][i] - v), `${o.id} 边 ${i}`).toBeLessThan(tolerance))
+  }
+  return { read, boxes, want }
+}
+
+test('旧版框高与文字不一致的带底色标注：打开后的框与底色位置同 1.0.3', { tag: ['@feature:canvas.text-annotation'] }, async ({ app, page }) => {
+  const a = await app()
+  await openMatrix(page, a.baseURL)
+})
+
+test('打开旧版标注后改字号：从打开后的位置起对齐点不动，撤销回到打开后的样子', { tag: ['@feature:canvas.text-annotation'] }, async ({ app, page }) => {
+  const a = await app()
+  const { read, boxes } = await openMatrix(page, a.baseURL)
+  const before = boxes()
+  const points = matrix.map((o) => anchor(read(o.id)))
+  await page.keyboard.press('ControlOrMeta+a')
+  const size = page.locator('[data-inspector-panel] [data-prop="sizePt"] input')
+  await size.fill('14')
+  await size.press('Enter')
+  const grown = (id: string) => { const o = read(id); return o.writingMode === 'vertical' ? o.w : o.h }
+  await expect.poll(() => matrix.every((o) => grown(o.id) > 6)).toBe(true)
+  matrix.forEach((o, i) => anchor(read(o.id)).forEach((v, k) => expect(Math.abs(v - points[i][k]), `${o.id} 轴 ${k}`).toBeLessThan(0.01)))
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect.poll(boxes).toEqual(before)
+  await page.waitForTimeout(1500)
+  expect(boxes()).toEqual(before)
 })

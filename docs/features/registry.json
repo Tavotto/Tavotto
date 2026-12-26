@@ -614,6 +614,14 @@
         },
         {
           "spec": "label-follows-text.spec.ts",
+          "title": "旧版框高与文字不一致的带底色标注：打开后的框与底色位置同 1.0.3"
+        },
+        {
+          "spec": "label-follows-text.spec.ts",
+          "title": "打开旧版标注后改字号：从打开后的位置起对齐点不动，撤销回到打开后的样子"
+        },
+        {
+          "spec": "label-follows-text.spec.ts",
           "title": "机理图的单行标签保留毫米框高，缩放后不把整数像素写进原稿"
         },
         {
