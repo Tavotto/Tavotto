@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from tavotto.engine import ai_data_figure as adf, ai_data_propose as P, ai_data_recipe as r
+from tavotto.engine import ai_data_figure as adf, ai_data_recipe as r
+from tests.test_ai_data_first_choice import _proposed_items
 
 _ORDER = [4, 9, 1, 8, 6, 7, 5, 3, 10, 2, 1, 9, 2, 8, 9, 3, 7]
 
@@ -21,15 +22,7 @@ def _log(tmp_path, *, order=_ORDER, tail="drain mm", extra="temp (K)", code="ID"
 
 
 def _top(tmp_path, **answers):
-    out = P.propose(
-        tmp_path,
-        project=str(tmp_path),
-        folder=None,
-        render="lazy",
-        understand=False,
-        answers=answers,
-    )
-    return out["items"][0]
+    return _proposed_items(tmp_path, answers=answers)[0]
 
 
 def test_paired_physical_readings_are_scattered_even_with_a_log_date(tmp_path):

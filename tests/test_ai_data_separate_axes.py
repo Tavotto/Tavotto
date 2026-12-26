@@ -8,22 +8,15 @@ import pytest
 from tavotto.engine import (
     ai_data_conventions as conventions,
     ai_data_figure as adf,
-    ai_data_propose as P,
     ai_data_recipe as r,
 )
+from tests.test_ai_data_first_choice import _proposed_items
 from tests.test_ai_data_propose import commit, project, propose  # noqa: F401
 from tests.test_ai_data_xlsx_layers import book, read
 
 
 def _top(tmp_path, **answers):
-    return P.propose(
-        tmp_path,
-        project=str(tmp_path),
-        folder=None,
-        render="lazy",
-        understand=False,
-        answers=answers,
-    )["items"][0]
+    return _proposed_items(tmp_path, answers=answers)[0]
 
 
 def _phases(tmp_path, error="signal_error"):

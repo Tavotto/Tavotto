@@ -17,9 +17,16 @@ from tavotto.engine import (
 def _items(tmp_path, header, rows, hint=None):
     text = "\n".join(",".join(map(str, r)) for r in [header, *rows])
     (tmp_path / "t.csv").write_text(text, encoding="utf-8")
+    return _proposed_items(tmp_path, hint=hint)
+
+
+def _proposed_items(tmp_path, **kwargs):
+    """仅取备选元数据的测试不应把会话和候选目录留给后续用例。"""
     out = P.propose(
-        tmp_path, project=str(tmp_path), folder=None, render="lazy", understand=False, hint=hint
+        tmp_path, project=str(tmp_path), folder=None, render="lazy", understand=False, **kwargs
     )
+    if session := out.get("session"):
+        assert P.discard(str(tmp_path), session)
     return out["items"]
 
 
@@ -171,7 +178,10 @@ def test_rounded_pairs_are_verified_in_worker(tmp_path):
         encoding="utf-8",
     )
     out = P.propose(tmp_path, project=str(tmp_path), folder=None, render="lazy", understand=False)
-    top = out["items"][0]
-    assert top["title_code"] == "scatter"
-    assert top["coverage"]["raw_checked"] and top["facts"]["drawn"] == len(rows)
-    assert P.ensure_thumbnail(str(tmp_path), out["session"], top["id"]).is_file()
+    try:
+        top = out["items"][0]
+        assert top["title_code"] == "scatter"
+        assert top["coverage"]["raw_checked"] and top["facts"]["drawn"] == len(rows)
+        assert P.ensure_thumbnail(str(tmp_path), out["session"], top["id"]).is_file()
+    finally:
+        P.discard(str(tmp_path), out["session"])

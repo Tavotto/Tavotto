@@ -9,9 +9,9 @@ import pytest
 from tavotto.engine import (
     ai_data_conventions as conventions,
     ai_data_figure as adf,
-    ai_data_propose as P,
     ai_data_recipe as r,
 )
+from tests.test_ai_data_first_choice import _proposed_items
 
 
 def _save(tmp_path, header, rows):
@@ -21,14 +21,7 @@ def _save(tmp_path, header, rows):
 
 
 def _first(tmp_path, **answers):
-    top = P.propose(
-        tmp_path,
-        project=str(tmp_path),
-        folder=None,
-        understand=False,
-        render="lazy",
-        answers=answers,
-    )["items"][0]
+    top = _proposed_items(tmp_path, answers=answers)[0]
     return top["title_code"], top["values"]["y"]
 
 
