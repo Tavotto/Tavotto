@@ -216,6 +216,7 @@ class TestWorkerArgv:
             "main",
         ]
 
+    @pytest.mark.no_project_copy
     def test_engine_worker_carries_the_spec_it_spawned_from(self, monkeypatch, tmp_path):
         """EngineWorker 的 Popen argv 必须就是它自己那份 spec 的 worker_argv。"""
         box = {}

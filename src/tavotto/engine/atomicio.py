@@ -41,6 +41,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -150,6 +151,47 @@ class AtomicWriteError(OSError):
 def unlink_owned(path: str | Path) -> None:
     """只供持写锁或独占本次临时文件的调用方使用。重试期间该名字不能转交给下一位。"""
     _retry_windows_sharing(lambda: os.unlink(path))
+
+
+class _Gate:
+    """同一个文件：几处可以同时读，替换要等读的都放手，读也要等替换做完。
+
+    只管本进程自己的长读（备项目副本）与原子替换：Windows 上目标开着就换不上去。先等再换，不是失败了再试——
+    重放写入会把别人刚写的新内容盖掉（ADR 0140 §九）。按文件名认，不解析路径：重名的至多多等一会儿。"""
+
+    #: 等这么久还没轮到就照常往下走，由系统裁决；绝不把写入卡死
+    WAIT_S = 10.0
+
+    def __init__(self) -> None:
+        self._changed = threading.Condition()
+        self._readers: dict[str, int] = {}
+        self._writers: dict[str, int] = {}
+
+    @contextmanager
+    def _hold(self, path, mine: dict[str, int], blockers: tuple[dict[str, int], ...]):
+        key = os.path.basename(os.fspath(path)).casefold()
+        with self._changed:
+            self._changed.wait_for(lambda: not any(key in b for b in blockers), self.WAIT_S)
+            mine[key] = mine.get(key, 0) + 1
+        try:
+            yield
+        finally:
+            with self._changed:
+                mine[key] -= 1
+                if not mine[key]:
+                    del mine[key]
+                self._changed.notify_all()
+
+    def reading(self, path):
+        return self._hold(path, self._readers, (self._writers,))
+
+    def replacing(self, path):
+        return self._hold(path, self._writers, (self._readers,))
+
+
+_GATE = _Gate()
+#: 要把用户的文件读上一阵子的地方（备项目副本）用它包住
+reading = _GATE.reading
 
 
 def retry_windows_replace(operation: Callable[[], object]) -> None:
@@ -424,7 +466,8 @@ def write_bytes(path: Path, data: bytes, *, mode: int | None = None) -> None:
     path = Path(path)
     tmp = _stage_bytes(path, data, mode)
     try:
-        os.replace(tmp, path)
+        with _GATE.replacing(path):
+            os.replace(tmp, path)
     except OSError as exc:
         _discard(tmp)
         raise AtomicWriteError("replace_failed", f"替换失败：{_why(exc)}", path) from exc
@@ -566,7 +609,8 @@ def publish_file(tmp: Path, dest: Path) -> None:
 
 def _publish_staged(tmp: Path, dest: Path) -> None:
     try:
-        os.replace(tmp, dest)
+        with _GATE.replacing(dest):
+            os.replace(tmp, dest)
     except OSError as exc:
         _discard(tmp)
         raise AtomicWriteError("replace_failed", f"替换失败：{_why(exc)}", dest) from exc

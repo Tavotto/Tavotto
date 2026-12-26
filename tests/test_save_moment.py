@@ -254,6 +254,7 @@ _flaky_once()
 
 
 @needs_worker
+@pytest.mark.no_project_copy  # 用副本时失败过的会话不许原地重跑，见下一条
 def test_retry_in_the_same_worker_still_snapshots(tmp_path):
     """第一次 build 在 instrument 阶段临时失败、同 worker 重试成功：存后改图的图仍按保存瞬间采用，且与一次性重放一致。"""
     src = FLAKY_PUBLISH_PREFIX + REFERENCE + MUTATIONS["title_and_color"]
@@ -281,6 +282,36 @@ def test_retry_in_the_same_worker_still_snapshots(tmp_path):
     )
     assert replay_man["save_moment"] == "restored"
     assert filecmp.cmp(replay_png, png, shallow=False)
+
+
+@needs_worker
+def test_reopening_after_a_failed_run_still_snapshots(tmp_path):
+    """默认路径（用副本）：第一次临时失败，再打开换一条新会话重跑，存后改图的图仍按保存瞬间采用。"""
+    mark = tmp_path / "failed-once"
+    # 标记要跨进程存活：放在项目外、由用例事先建好，脚本第一次跑时读到就失败
+    flaky = FLAKY_PUBLISH_PREFIX.replace(
+        'getattr(builtins, "_tav_flaky_done", False)', f"open({str(mark)!r}).read()"
+    )
+    assert flaky != FLAKY_PUBLISH_PREFIX
+    d = tmp_path / "reopen"
+    d.mkdir()
+    (d / "s.py").write_text(flaky + REFERENCE + MUTATIONS["title_and_color"], encoding="utf-8")
+    mark.write_text("", encoding="utf-8")
+    first = pool.get("s.py", str(d), "main")
+    try:
+        with pytest.raises(pool.WorkerError):
+            first.ensure_built()
+        mark.write_text("done", encoding="utf-8")
+        again = pool.get("s.py", str(d), "main")
+        assert again is not first
+        man = again.override("fig", [])["manifest"]
+        png = tmp_path / "reopen.png"
+        png.write_bytes(Path(again.render_png("fig", 300)).read_bytes())
+    finally:
+        pool.shutdown_all(str(d), wait=True)
+    assert man["save_moment"] == "restored", man.get("save_moment_unavailable")
+    _man, ref = _run(tmp_path, REFERENCE, "ref_reopen")
+    assert filecmp.cmp(ref, png, shallow=False)
 
 
 # ---- 单元：账本本身（不起 worker） ----

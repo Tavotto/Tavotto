@@ -96,6 +96,7 @@ def test_main_entry_unmodified_reports_its_sha(tmp_path):
         pool.discard(w)
 
 
+@pytest.mark.no_project_copy
 def test_rewrite_by_paper_style_import_reports_the_rewritten_bytes_the_loader_compiled(tmp_path):
     """paper_style 在 import 时改写目标脚本：入口模块之后才由 loader 加载，编译的就是**改写后**的字节，
     所以 sha 等于改写后字节的 sha（loader 报摘要，判据是定义上的；不再是 None）。"""

@@ -49,6 +49,7 @@ def page_rows(report: dict) -> list[dict]:
 
 # --------------------------------------------------------------------------- 记页：safe / 浏览器
 @pytest.mark.parametrize("source", [CLOSE_EACH, KEEP_OPEN], ids=["close_each", "open"])
+@pytest.mark.no_project_copy  # 相对路径落在沙盒里（execution）；用副本时落在项目里（project）
 def test_safe_worker_records_each_page_with_its_number(tmp_path, source):
     write(tmp_path / "figs", "repro.py", source)
     resp = desktop_build(tmp_path / "figs", "repro.py")
@@ -177,6 +178,7 @@ with PdfPages({str(outside / "out.pdf")!r}) as pdf:
     assert "elsewhere_secret_dir" not in public and str(tmp_path) not in public
 
 
+@pytest.mark.no_project_copy  # 同上
 def test_a_file_named_without_extension_is_unresolved_like_savefig(tmp_path):
     """PdfPages 恒写 pdf，但文件名没后缀时目的地判据与 savefig 一样不猜（同一个 `_destination`）。"""
     src = """\
@@ -252,7 +254,12 @@ plt.close(fig)
 """
 
 
-def test_real_worker_summary_drives_the_guard(tmp_path):
+@pytest.mark.parametrize(
+    "scope",
+    [pytest.param("execution", marks=pytest.mark.no_project_copy), "project"],
+    ids=["without-a-copy", "in-a-copy"],
+)
+def test_real_worker_summary_drives_the_guard(tmp_path, scope):
     figs = tmp_path / "figs"
     write(figs, "repro.py", SCRIPT_PNG_PLUS_PAGES)
     (figs / "Fig.png").write_bytes(b"\x89PNG")
@@ -261,7 +268,7 @@ def test_real_worker_summary_drives_the_guard(tmp_path):
     try:
         w.ensure_built()
         assert [(p["path"], p["pages"], p["scope"]) for p in w.last_build_pdf_pages] == [
-            ("Fig.pdf", 3, "execution")
+            ("Fig.pdf", 3, scope)
         ]
         png, pdf = figs / "Fig.png", figs / "Fig.pdf"
         # 自己的 PNG 原件照写；同目录的多页 PDF 不是写回目标

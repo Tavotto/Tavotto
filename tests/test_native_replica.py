@@ -84,6 +84,21 @@ def test_results_reach_the_project_before_editing_starts(tmp_path):
             session.cancel_owned()
 
 
+@pytest.mark.parametrize("seen", [True, False], ids=["seen-in-the-source", "not-seen"])
+def test_results_written_above_the_project_reach_the_user(tmp_path, seen):
+    up = "os.path.dirname(HERE)" if seen else "getattr(os.path, 'dir' + 'name')(HERE)"
+    root, go = start(tmp_path, f"open(os.path.join({up}, 'above.csv'), 'w').write('S')\n")
+    session = go()
+    try:
+        nativekit.wait_state(session, [nativesession.BARRIER])
+        assert (session.replica is None) is seen
+        desktopkit.finish(session)
+        assert (root.parent / "above.csv").read_text(encoding="utf-8") == "S"
+    finally:
+        if not session.owned.finished:
+            session.cancel_owned()
+
+
 def test_the_users_own_edit_is_kept(tmp_path):
     root, go = start(
         tmp_path,
@@ -236,8 +251,8 @@ def test_a_copy_whose_script_still_runs_is_not_swept(tmp_path, monkeypatch):
     replica.note_child(4242)
     (replica.root / "late.csv").write_text("hours of work", encoding="utf-8")
     (root / "a.txt").unlink()  # 之后用户自己删的，不许又冒出来
-    dead = replica.root.parent.with_name("999999999-dead")
-    replica.root.parent.rename(dead)
+    dead = replica.holder.with_name("999999999-dead")
+    replica.holder.rename(dead)
     alive = {4242}
     monkeypatch.setattr(pr.procalive, "pid_alive", lambda pid: pid in alive)
     assert pr.sweep(rp.recover) == 0 and dead.exists()
@@ -265,7 +280,7 @@ def test_what_is_written_after_script_end_survives_a_crash(tmp_path, monkeypatch
         rp.put_back(replica, completed=True, final=False)
         (root / "main.csv").unlink()  # 用户看过后删了，不许又冒出来
     (replica.root / "atexit.csv").write_text("late", encoding="utf-8")
-    rp.recover(replica.root.parent)
+    rp.recover(replica.holder)
     assert (root / "atexit.csv").read_text(encoding="utf-8") == "late"
     assert (root / "main.csv").exists() is half_way
 
@@ -298,7 +313,7 @@ def test_a_script_whose_process_cannot_be_noted_is_stopped(tmp_path, monkeypatch
     pids = []
 
     def full(self, pid):
-        marker = self.root.parent / pr.CHILD_FILE
+        marker = self.holder / pr.CHILD_FILE
         pids.append((pid, marker.read_text(encoding="ascii")))
         raise OSError(28, "disk full")
 

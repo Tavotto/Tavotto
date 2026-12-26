@@ -16,6 +16,7 @@ import pytest
 from tavotto.engine import (
     atomicio,
     execspec,
+    figcapture,
     pool,
     projectreplica as pr,
     replicaputback as rp,
@@ -57,7 +58,7 @@ def run(root, script, user=lambda p: None, *, native=False, completed=True, allo
     rp.start(replica, relative_lands=True, native=native, allowed=allowed)
     script(replica.root)
     if rows:
-        (replica.root.parent / writejournal.JOURNAL_FILE).write_text(
+        (replica.holder / writejournal.JOURNAL_FILE).write_text(
             "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8"
         )
     user(root)
@@ -166,6 +167,19 @@ def test_what_would_not_land_today_stays_in_the_copy(proj):
     assert not (proj / "moved.csv").exists()
 
 
+def test_a_file_first_caught_then_reopened_for_writing_still_does_not_land(proj):
+    """今天 `Path.write_text` 进覆盖层，同一路径后来的 `open('w')` 也接着进覆盖层；改名带着走。"""
+    rows = [["w", "old.csv", False, True], ["w", "old.csv", True, False]]
+    rows += [["w", "a", False, True], ["r", "a", "b"], ["w", "b", True, False]]
+
+    def script(c):
+        put(c, "old.csv", "S")
+        put(c, "b", "S")
+
+    _, report = run(proj, script, rows=rows)
+    assert report.written == [] and got(proj, "old.csv") == "O" and got(proj, "b") is None
+
+
 def test_native_runs_delete_and_rename_but_keep_a_backup(proj, tmp_path):
     def script(c):
         put(c, "fig.png", "picture")
@@ -211,7 +225,7 @@ def test_recovery_after_a_crash_keeps_the_same_write_scope(proj, monkeypatch, ha
     names = ["ok/a.csv", "no/b.csv"]
     for name in names:
         put(replica.root, name, "S")
-    (replica.root.parent / writejournal.JOURNAL_FILE).write_text(
+    (replica.holder / writejournal.JOURNAL_FILE).write_text(
         "".join(json.dumps(["w", n.replace("/", os.sep), True]) + "\n" for n in names),
         encoding="utf-8",
     )
@@ -221,7 +235,7 @@ def test_recovery_after_a_crash_keeps_the_same_write_scope(proj, monkeypatch, ha
         with pytest.raises(KeyboardInterrupt):
             rp.put_back(replica, completed=True, allowed=allowed)
         monkeypatch.setattr(rp, "_place", real)
-    rp.recover(replica.root.parent)
+    rp.recover(replica.holder)
     assert (got(proj, "ok/a.csv") == "S") is bool(folders)
     assert got(proj, "no/b.csv") is None
 
@@ -317,7 +331,7 @@ def test_a_crash_half_way_is_finished_next_time(proj, monkeypatch, stop_after):
 def test_a_finished_run_does_not_bring_back_what_the_user_deleted_later(proj):
     replica, _ = run(proj, lambda c: put(c, "a.csv", "S"), rows=[["w", "a.csv", True]])
     (proj / "a.csv").unlink()
-    assert rp.recover(replica.root.parent) is None
+    assert rp.recover(replica.holder) is None
     assert not (proj / "a.csv").exists()
 
 
@@ -328,10 +342,10 @@ def test_killed_mid_run_recovers_only_new_files(proj):
     put(replica.root, "old.csv", "half")
     put(replica.root, "fig.png", "S")
     rows = [["w", "a.csv", True], ["w", "old.csv", True], ["w", "fig.png", False]]
-    (replica.root.parent / writejournal.JOURNAL_FILE).write_text(
+    (replica.holder / writejournal.JOURNAL_FILE).write_text(
         "".join(json.dumps(r) + "\n" for r in rows) + '["w", "tru', encoding="utf-8"
     )
-    assert rp.recover(replica.root.parent).written == ["a.csv"]
+    assert rp.recover(replica.holder).written == ["a.csv"]
     assert got(proj, "old.csv") == "O" and not (proj / "fig.png").exists()
 
 
@@ -346,6 +360,199 @@ def test_old_backups_are_pruned(proj, tmp_path, monkeypatch):
         run(proj, lambda c, t=text: put(c, "old.csv", t))
     (root,) = (tmp_path / "data" / rp.BACKUP_DIRNAME).iterdir()
     assert sorted(got(d, "old.csv") for d in root.iterdir()) == ["22", "333"]
+
+
+def _beside(replica, name, text):
+    """脚本经 `__file__` 的上一级写文件：在副本里写到了副本旁边。"""
+    path = replica.root.parent / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def test_files_written_beside_the_copy_land_beside_the_project(proj):
+    """没认出来的写法也不丢结果：搬到项目旁边；那里已有的不动，另存一份并说一声。"""
+    (proj.parent / "log.txt").write_text("user", encoding="utf-8")
+    replica = pr.create(proj)
+    rp.start(replica, relative_lands=True, native=False)
+    _beside(replica, "figs2/r.csv", "S")
+    _beside(replica, "log.txt", "S")
+    report = rp.put_back(replica, completed=True)
+    assert got(proj.parent, "figs2/r.csv") == "S" and got(proj.parent, "log.txt") == "user"
+    assert got(proj.parent, "log_script.txt") == "S"
+    assert report.kept_aside == [("../log.txt", "../log_script.txt")]
+    assert not report.failed and not replica.unsure
+    assert [p.name for p in replica.root.parent.iterdir()] == [replica.root.name]
+
+
+def test_what_cannot_be_brought_out_is_reported_and_kept(proj):
+    replica = pr.create(proj)
+    rp.start(replica, relative_lands=True, native=False, allowed=[str(proj)])
+    _beside(replica, "figs2/r.csv", "S")
+    report = rp.put_back(replica, completed=True, allowed=[str(proj)])
+    assert report.locked == ["../figs2/r.csv"] and not (proj.parent / "figs2").exists()
+    assert replica.unsure and got(replica.root.parent, "figs2/r.csv") == "S"
+
+
+def test_recovery_finds_the_copy_among_folders_the_script_made(proj):
+    """崩溃后恢复：副本按名字认，不能把脚本在旁边建的文件夹当成副本。"""
+    replica = pr.create(proj)
+    rp.start(replica, relative_lands=True, native=False)
+    for name in ("aaa/r.csv", "zzz/r.csv"):
+        _beside(replica, name, "S")
+    put(replica.root, "new.csv", "N")
+    report = rp.recover(replica.holder)
+    assert not report.keep and got(proj, "new.csv") == "N"
+    assert got(proj.parent, "aaa/r.csv") == got(proj.parent, "zzz/r.csv") == "S"
+    assert not (proj / "r.csv").exists()
+
+
+def _link_folder(link, target):
+    """目录联接（Windows）/ 目录链接（别的系统）。"""
+    if os.name == "nt":
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
+@pytest.fixture
+def theirs(tmp_path):
+    """用户自己的文件夹，与项目无关。"""
+    put(tmp_path / "theirs", "keep.csv", "U")
+    put(tmp_path / "theirs", "sub/deep.csv", "U")
+    return tmp_path / "theirs"
+
+
+@pytest.mark.parametrize("where", ["top", "nested", "level-two"])
+def test_a_linked_folder_beside_the_copy_is_never_entered_or_emptied(proj, theirs, where):
+    replica = pr.create(proj)
+    rp.start(replica, relative_lands=True, native=False)
+    up = replica.root.parent
+    place = {"top": up / "ln", "nested": up / "figs" / "ln", "level-two": up.parent / "ln"}[where]
+    place.parent.mkdir(exist_ok=True)
+    _link_folder(place, theirs)
+    report = rp.put_back(replica, completed=True)
+    assert got(theirs, "keep.csv") == got(theirs, "sub/deep.csv") == "U"
+    assert report.failed and replica.unsure
+    assert not (proj.parent / "ln").exists() and not (proj.parent / "figs" / "ln").exists()
+    pr.erase(replica.holder)
+    assert got(theirs, "keep.csv") == got(theirs, "sub/deep.csv") == "U"
+
+
+def test_trimming_a_kept_copy_does_not_reach_through_a_linked_folder(proj, theirs):
+    replica = pr.create(proj)
+    _link_folder(replica.root / "ln", theirs)
+    put(replica.root, "sub/x.csv", "x")
+    rp._trim(replica.root, {"old.csv"})
+    assert got(theirs, "keep.csv") == got(theirs, "sub/deep.csv") == "U"
+    assert got(replica.root, "old.csv") == "O" and not (replica.root / "sub").exists()
+
+
+@pytest.mark.parametrize("crashed", [True, False])
+def test_results_beside_the_copy_survive_a_project_that_is_not_there(proj, crashed):
+    """项目在外置盘上、盘拔了：只写在副本旁边的结果留着、点名，接回来以后照样搬过去。"""
+    replica = pr.create(proj)
+    rp.start(replica, relative_lands=True, native=False)
+    holder = replica.holder
+    _beside(replica, "result.csv", "S")
+    away = proj.with_name("unplugged")
+    proj.rename(away)
+    if crashed:
+        assert rp.recover(holder).keep
+    else:
+        assert "../result.csv" in rp.put_back(replica, completed=True).failed
+        rp.keep_unsaved(replica)
+    assert not proj.exists() and got(replica.root.parent, "result.csv") == "S"
+    away.rename(proj)
+    assert not rp.recover(holder).keep
+    assert got(proj.parent, "result.csv") == "S"
+
+
+def test_results_survive_when_the_script_removed_its_own_project_folder(proj):
+    replica = pr.create(proj)
+    rp.start(replica, relative_lands=True, native=False)
+    _beside(replica, "result.csv", "S")
+    shutil.rmtree(replica.root)
+    assert rp.recover(replica.holder).keep
+    assert got(proj.parent, "result.csv") == "S"
+
+
+def test_every_level_above_the_project_has_its_own_place(tmp_path, proj):
+    """往上走几级都落在这次运行自己的目录里，并放到真正的那一级；两次同时运行互不覆盖。"""
+    deep = tmp_path / "a" / "b" / "deep"
+    put(deep, "run.py", "")
+    first, second = pr.create(deep), pr.create(deep)
+    for replica, text in ((first, "1"), (second, "2")):
+        rp.start(replica, relative_lands=True, native=False)
+        for n in (1, 2, 3):
+            put(replica.root.parents[n - 1], f"results/up{n}.csv", text)
+    a, b = rp.put_back(first, completed=True), rp.put_back(second, completed=True)
+    for up, folder in enumerate((tmp_path / "a" / "b", tmp_path / "a", tmp_path), 1):
+        assert got(folder, f"results/up{up}.csv") == "1"
+        assert got(folder, f"results/up{up}_script.csv") == "2"
+    assert "../../../results/up3.csv" in a.written
+    assert ("../../results/up2.csv", "../../results/up2_script.csv") in b.kept_aside
+    assert not first.unsure and not second.unsure
+    assert len(first.root.parents) - len(pr.base_dir().parents) > len(deep.parents)
+
+
+def test_a_copy_left_by_the_flat_layout_is_still_recovered(proj):
+    """旧版没有垫那几层：副本直接在这次运行的目录里，旁边就是记账文件。"""
+    replica = pr.create(proj)
+    rp.start(replica, relative_lands=True, native=False)
+    put(replica.root, "new.csv", "N")
+    holder = replica.holder
+    replica.root.rename(holder / proj.name)
+    shutil.rmtree(holder / figcapture.COPY_NEST)
+    info = json.loads((holder / writejournal.RUN_FILE).read_text(encoding="utf-8"))
+    del info["nest"]
+    (holder / writejournal.RUN_FILE).write_text(json.dumps(info), encoding="utf-8")
+    put(holder, "above.csv", "S")
+    assert not rp.recover(holder).keep
+    assert got(proj, "new.csv") == "N" and got(proj.parent, "above.csv") == "S"
+    assert not (proj.parent / writejournal.RUN_FILE).exists()
+
+
+def test_a_late_write_that_cannot_leave_does_not_bring_deleted_results_back(proj):
+    replica = pr.create(proj)
+    rp.start(replica, relative_lands=True, native=False, allowed=[str(proj)])
+    put(replica.root, "new.csv", "N")
+    rp.put_back(replica, completed=True, allowed=[str(proj)])
+    _beside(replica, "late.csv", "S")
+    rp.keep_unsaved(replica)
+    pr.release(replica)
+    (proj / "new.csv").unlink()  # 用户看过、不要了
+    assert replica.unsure and rp.take_late(proj) == ["../late.csv"]
+    assert rp.recover(replica.holder).keep and not (proj / "new.csv").exists()
+    assert got(replica.root.parent, "late.csv") == "S"
+
+
+def test_messages_show_the_real_folders_above_the_project(proj):
+    replica = pr.create(proj)
+    for n, folder in enumerate(proj.parents):
+        shown = replica.to_project(f"at {replica.root.parents[n] / 'x.csv'} ok")
+        assert shown == f"at {folder / 'x.csv'} ok"
+
+
+def test_a_late_write_beside_the_copy_is_brought_out_when_the_process_is_gone(proj):
+    """放回之后、进程退出之前（`atexit`）又写的，交还副本时补搬。"""
+    replica = pr.create(proj)
+    rp.start(replica, relative_lands=True, native=False)
+    rp.put_back(replica, completed=True)
+    _beside(replica, "late.csv", "S")
+    rp.keep_unsaved(replica)
+    pr.release(replica)
+    assert got(proj.parent, "late.csv") == "S" and pr._idle == [replica]
+
+
+def test_what_an_isolated_replay_wrote_beside_the_copy_never_leaves(proj):
+    replica = pr.create(proj)
+    rp.forget(replica)
+    _beside(replica, "replay.csv", "S")
+    rp.keep_unsaved(replica)
+    assert not (proj.parent / "replay.csv").exists()
+    assert not (replica.root.parent / "replay.csv").exists()
 
 
 class _Clock:
@@ -546,6 +753,23 @@ def test_a_figure_with_draw_callbacks_is_saved_on_the_spot(proj, live):
         w.shutdown()
 
 
+@needs_worker
+def test_a_file_the_script_rewrote_is_not_reported_as_changed_input(proj, live):
+    """先改写再读回：现在的内容是脚本自己写的，不能让准备流程当成「数据在运行期间变了」。"""
+    put(
+        proj,
+        "run.py",
+        "import matplotlib.pyplot as plt\nfrom pathlib import Path\nhere = Path(__file__).parent\n"
+        "open(here / 'data.csv').read()\n"
+        "open(here / 'old.csv', 'w').write('S')\nopen(here / 'old.csv').read()\n"
+        "fig, ax = plt.subplots()\nfig.savefig('a.png')\n",
+    )
+    w = live("run.py")
+    w.ensure_built()
+    files = {f["path"]: f["sha256"] for f in w.last_build_runtime["inputs"]["files"]}
+    assert files["data.csv"] and files["old.csv"] is None
+
+
 def _swap_root(replica, tmp_path):
     """脚本把副本根换成通往别处的文件夹链接；回那个别处。"""
     outside = tmp_path / "outside"
@@ -591,10 +815,10 @@ def test_recovery_never_copies_through_a_folder_link(proj, tmp_path, where):
         else:
             inner.symlink_to(outside, target_is_directory=True)
         rel = os.path.join("out", "private.txt")
-    (replica.root.parent / writejournal.JOURNAL_FILE).write_text(
+    (replica.holder / writejournal.JOURNAL_FILE).write_text(
         json.dumps(["w", rel, True]) + "\n", encoding="utf-8"
     )
-    rp.recover(replica.root.parent)
+    rp.recover(replica.holder)
     assert not list(proj.rglob("private.txt"))
 
 
@@ -615,7 +839,7 @@ def test_a_rerun_forgets_what_the_first_attempt_wrote(proj, live, tmp_path):
     w = live()
     try:
         w.ensure_built()
-        journal = (w.replica.root.parent / writejournal.JOURNAL_FILE).read_text(encoding="utf-8")
+        journal = (w.replica.holder / writejournal.JOURNAL_FILE).read_text(encoding="utf-8")
     finally:
         w.shutdown()
     assert got(proj, "fit.csv") == "second"
@@ -774,6 +998,7 @@ def _session(proj, roots=None):
     return SimpleNamespace(
         figures_dir=str(proj),
         task_kind=None,
+        script_name="fig.py",
         spec=SimpleNamespace(script_source=None, cwd_mode=execspec.CWD_PROJECT),
         write_roots=roots,
         replica=None,
@@ -788,7 +1013,7 @@ def test_a_verification_replay_never_reaches_the_project_after_a_restart(
     put(proj, "plot.py", "x = 1")
     first = _session(proj)
     pool._open_replica(first)
-    writejournal.begin(first.replica.root)
+    writejournal.begin(first.replica.root, first.replica.holder)
     writejournal.stop()
     pool.settle_replica(first, completed=True)
     pool.release_replica(first)
@@ -797,14 +1022,14 @@ def test_a_verification_replay_never_reaches_the_project_after_a_restart(
     replay = _session(proj, entries)
     pool._open_replica(replay)
     assert replay.replica.root == first.replica.root
-    writejournal.begin(replay.replica.root)
+    writejournal.begin(replay.replica.root, replay.replica.holder)
     try:
         with open(replay.replica.root / "replay.csv", "w", encoding="utf-8") as fh:
             fh.write("replay")
     finally:
         writejournal.stop()
     pool.release_replica(replay)
-    assert rp.recover(replay.replica.root.parent) is None
+    assert rp.recover(replay.replica.holder) is None
     assert not (proj / "replay.csv").exists()
 
 
@@ -815,7 +1040,7 @@ def test_a_safe_run_notes_its_process_so_cleanup_waits_for_it(proj, live):
     w = live()
     try:
         w.ensure_built()
-        noted = (w.replica.root.parent / pr.CHILD_FILE).read_text(encoding="ascii")
+        noted = (w.replica.holder / pr.CHILD_FILE).read_text(encoding="ascii")
         assert int(noted) == w.child_pid
     finally:
         w.shutdown()
@@ -864,6 +1089,24 @@ def test_a_folder_the_user_turned_into_a_link_is_not_written_through(proj, tmp_p
 
     _, report = run(proj, lambda r: put(r, "res/n.csv", "S"), user)
     assert not list(outside.iterdir()) and report.failed == ["res/n.csv"]
+
+
+def test_results_that_did_not_reach_the_project_are_reported_once(proj, monkeypatch):
+    """直接运行的会话放回两次：第二次又没放成的不重复计数，第二次放成了的不再提醒。"""
+    monkeypatch.setenv(pr.ENV_SWITCH, "1")
+    put(proj, "plot.py", "x = 1")
+    w = _session(proj)
+    pool._open_replica(w)
+    reports = iter(
+        [rp.Report(failed=["a.csv", "b.csv"]), rp.Report(failed=["a.csv"], written=["b.csv"])]
+    )
+    monkeypatch.setattr(pool.replicaputback, "put_back", lambda *a, **kw: next(reports))
+    pool.settle_replica(w, completed=True, final=False)
+    assert pool.failed_writes_of_build(w) == ["a.csv", "b.csv"]
+    pool.settle_replica(w, completed=True)
+    assert pool.failed_writes_of_build(w) == ["a.csv"] and pool.locked_writes_of_build(w) is None
+    pool._begin_settling(w)
+    assert pool.failed_writes_of_build(w) is None
 
 
 def test_folder_and_file_renamed_by_case_together(proj):

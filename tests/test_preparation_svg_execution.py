@@ -21,6 +21,7 @@ def project(tmp_path, monkeypatch):
     yield from svg_cases.project.__wrapped__(tmp_path, monkeypatch)
 
 
+@pytest.mark.no_project_copy
 def test_native_preexecution_failure_preserves_safe_fact_in_polled_report(project, monkeypatch):
     client, root = project
     source = svg_cases.run_script(client)
@@ -73,6 +74,7 @@ def test_native_preexecution_failure_preserves_safe_fact_in_polled_report(projec
 
 
 @fallback.nativekit.needs_user_python
+@pytest.mark.no_project_copy
 def test_real_desktop_fallback_saves_and_exports_svg_without_another_execution(tmp_path):
     proj, log = fallback._project(tmp_path, fallback.REPLACE_SCRIPT)
     with fallback.sidecar_app(proj, tmp_path / "work", env_overrides=fallback.ENV) as app:

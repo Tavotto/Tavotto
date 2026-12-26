@@ -124,7 +124,7 @@ def restart(m, replica):
     """新进程：内存里的都没了，再清理一次。"""
     for table in (rp._ours, rp._kept, rp._late, pr._idle):
         table.clear()
-    holder = replica.root.parent
+    holder = replica.holder
     if holder.exists() and not holder.name.startswith("999999999"):
         left = holder.with_name("999999999-" + holder.name.partition("-")[2])
         holder.rename(left)
@@ -145,7 +145,7 @@ def cell(monkeypatch, project, reason, when, manifest, native):
     put(replica.root, "out/new.csv", NEW)
     put(replica.root, "old.csv", OLD)
     # 改写已有的那个有记账；新的那个是子进程写的，没有
-    (replica.root.parent / writejournal.JOURNAL_FILE).write_text(
+    (replica.holder / writejournal.JOURNAL_FILE).write_text(
         json.dumps(["w", "old.csv", True]) + "\n", encoding="utf-8"
     )
     if when == "放到一半崩溃":
@@ -274,3 +274,24 @@ def test_a_lost_list_never_overwrites_the_original(ready, monkeypatch, native):
     texts = {p.name: p.read_text(encoding="utf-8") for p in ready.iterdir() if p.is_file()}
     assert texts == {"old.csv": "O", "old_script.csv": OLD, "data.csv": "D", "run.py": "# script"}
     assert not replica.root.exists()
+
+
+def test_a_leftover_script_that_ends_later_is_kept_too(ready, monkeypatch):
+    """强杀后脚本还在写，等它结束再找回：那时放不成的一样不删，并进同一个上限；能放了就放好。"""
+    monkeypatch.setattr(pr, "ORPHAN_POLL_S", 0)
+    monkeypatch.setattr(pr, "KEEP_UNSAVED", 1)
+    holders = []
+    for _ in range(2):
+        replica = pr.create(ready)
+        rp.start(replica, relative_lands=True, native=False)
+        put(replica.root, "out/new.csv", NEW)
+        holders.append(replica.holder)
+    with monkeypatch.context() as m:
+        _full(m, ready)
+        pr._clear_when_done([*holders], rp.recover, [])
+        assert where(ready, NEW) == "副本"
+        assert sum(h.exists() for h in holders) == 1
+        assert rp.take_late(ready) == ["out/new.csv"]
+    pr._clear_when_done([h for h in holders if h.exists()], rp.recover, [])
+    assert where(ready, NEW) == "项目"
+    assert not any(h.exists() for h in holders)

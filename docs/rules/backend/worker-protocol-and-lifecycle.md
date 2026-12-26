@@ -301,10 +301,11 @@ build 与之后的 render / export 同一收口；超时 / 取消保持各自的
 变体条目回到发请求之前的样子（不是 error）、`wantPatches` 保留（同步器不自动重发）；`resumeBuild` = `markStale`。看护：`tests/test_engine_stop.py`、
 `web/src/store/renderStopBuild.test.ts`、`web/src/canvas/panelStopBadge.test.tsx`。
 
-## 在项目副本里运行（ADR 0255 第一期，默认关）
+## 在项目副本里运行（ADR 0255，默认开）
 
-`TAVOTTO_PROJECT_COPY=1` 才开。`pool._open_replica` 是两条控制面（Python 池、workerd）唯一的入口；建不起来（`ReplicaUnavailable`）就走原来的安全运行。
+`TAVOTTO_PROJECT_COPY=0` 关掉。`pool._open_replica` 是两条控制面（Python 池、workerd）唯一的入口；建不起来（`ReplicaUnavailable`）就走原来的安全运行，守卫、覆盖层与回退原生因此仍是活路径：考它们的用例标 `@pytest.mark.no_project_copy`。
 
+- 会走到项目上一级的脚本不用副本：两处备副本之前都先问 `outsidereach.rules_out_copy`。这次运行的目录（`Replica.holder` / `figcapture.copy_holder`，不是副本的上一级：中间垫着与项目上级同样多的 `=`）里由我们写的文件都要登记进 `replicaputback._OURS`，漏了会被当成脚本的结果搬到用户那里。遍历、搬、删副本内外的文件之前都用 `projectreplica.is_plain_dir` / `_is_link` 查，`Path.is_symlink()` 认不出 Windows 目录联接。
 - 起好会话、登记进池之前再核对一次原项目有没有变（`is_current`）；连着变两次就这次不用副本（`paused`）。
 - 打开项目时 `prepare` 在后台先备一份；`create` 遇到正在备的就等它，不另起一份。判断「用户改过」要比全四项身份，少比一项就会盖掉保留时间戳的改动。
 - 用完交还（`release`）留作下次增量同步，至多 2 份空闲；一份只能交还一次。旧进程是否退出说不清时只许删，不许交还。备副本前 2 秒内动过的文件下次一律重拷。
@@ -318,11 +319,11 @@ build 与之后的 render / export 同一收口；超时 / 取消保持各自的
 - 转换校验（影子脚本 / 改道区）、固定 chart 任务、R 会话、终端里的 `tavotto run` 都不用副本。
 - 桌面发起的原生运行由 `desktopproc._enter_replica` 备副本。`session.spec` 仍是原项目；子进程发来的每一帧只在 `NativeTransport._dispatch` 换回项目路径，输出尾巴在 `OutputTail.text` 换。`script_end` 屏障、`exit` 帧、所有者确认退出三处各放回一次（可重做），只有最后一处交还副本。
 - 脚本跑完由 `pool.settle_replica` → `replicaputback.put_back` 放回项目，是唯一的放回入口。用户同时改过的绝不覆盖（脚本那份另存 `_script`）；改写已有文件先备份再原子替换；没跑完、被新会话取代的只放新文件；已有的 `.py` 永不改写；写回的隔离重放绝不放回。
-- 「今天不落盘」的写（存图、`Path.write_text`、会话沙盒里的相对写）要在写的那一刻经 `writejournal` 记下；新增一种这样的写，必须包进 `not_landing()`，否则会被放回去。记账在 `deferredsave.finish()` **之后**才停。
+- 「今天不落盘」的写（存图、`Path.write_text`、会话沙盒里的相对写）要在写的那一刻经 `writejournal` 记下；新增一种这样的写，必须包进 `not_landing()`，否则会被放回去；这样写过的路径后来再 `open('w')` 也不放回。脚本自己写过的文件在回执里不报 hash（`writejournal.touched`），否则准备流程会当成数据在运行期间变了。记账在 `deferredsave.finish()` **之后**才停。
 - 放回里每一次覆盖 / 删除 / 改名，前一步必须是 `target.untouched`；会重试的写在重试体里。有着落的才进 `Report.done`，其余由 `_outstanding` 算成没放成；决定不放的只许写在 `_todo` / `_owed_after_crash` 里。没放成的经 `failed_writes` 或 `tell_later` 让用户看到，不许只记日志。
 - `Replica.synced` 随放回更新：放回的文件不许在下次运行时被当成用户的改动。
 
-看护：`tests/test_project_replica.py`、`tests/test_project_replica_run.py`（同一批用例跑两条控制面）、`tests/test_replica_putback.py`（放回、冲突、中断恢复）、`tests/test_replica_nothing_lost.py`（重核、没保住不删、失败看得到）、`tests/test_replica_every_failure.py`（每种放不成的原因 × 清单 × 时机，新增一种失败先加进 `REASONS`）、`tests/test_native_replica.py`（原生运行）、`tests/test_declared_input_worker.py`。
+看护：`tests/test_project_replica.py`、`tests/test_project_replica_run.py`（同一批用例跑两条控制面）、`tests/test_replica_putback.py`（放回、冲突、中断恢复）、`tests/test_replica_nothing_lost.py`（重核、没保住不删、失败看得到）、`tests/test_replica_every_failure.py`（每种放不成的原因 × 清单 × 时机，新增一种失败先加进 `REASONS`）、`tests/test_outside_reach.py`（哪些写法算走出项目，新增一种先加进 `OUT`）、`tests/test_native_replica.py`（原生运行）、`tests/test_declared_input_worker.py`。
 
 ## 速查表原要点（2026-09-25 迁入，#608）
 

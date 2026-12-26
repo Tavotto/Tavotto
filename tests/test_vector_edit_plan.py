@@ -382,6 +382,7 @@ def _poll(client, plan_id, timeout=10):
     raise AssertionError("方案任务没有在时限内结束")
 
 
+@pytest.mark.no_project_copy  # 考的是磁盘上不多东西；副本是另一回事
 def test_ops_mode_is_synchronous_and_writes_nothing(env, monkeypatch):
     m, client, proj, _model, tmp = env
     monkeypatch.chdir(tmp)
@@ -439,6 +440,7 @@ def test_bad_requests_get_invalid_change_plan(env, body):
     assert r.status_code == 400 and r.get_json()["code"] == "invalid_change_plan"
 
 
+@pytest.mark.no_project_copy  # 考的是磁盘上不多东西；副本是另一回事
 def test_instruction_mode_runs_the_model_then_plans_without_writing(env, monkeypatch):
     m, client, proj, model, tmp = env
     monkeypatch.chdir(tmp)

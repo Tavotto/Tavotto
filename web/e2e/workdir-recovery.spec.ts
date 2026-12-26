@@ -6,10 +6,12 @@ import { expect, test } from './fixtures'
 // #1254：真实 worker 中 helper 的 glob 在沙盒扫空，但仍成功画出一张空图。
 // 判据是画布上的实际数据标签及真实渲染响应，不以提示消失代替数据恢复。
 // ADR 0047 修订（#1846）：没决定过工作目录的项目静默改在脚本目录里重跑，第一次就出数据；
-// 用户在设置里选了沙盒（`sandbox`）就照沙盒跑：空图照旧，不自动换目录，也不弹提示追问。
-for (const sandboxChosen of [false, true]) {
+// 用户在设置里选了沙盒（`sandbox`）就照沙盒跑，不自动换目录，也不弹提示追问：在项目副本里跑时相对路径读得到数据（ADR 0255），
+// 关掉副本时空图照旧。
+for (const chosen of ['none', 'sandbox', 'sandbox-no-copy'] as const) {
+const sandboxChosen = chosen !== 'none'
 for (const legacy of [false, true]) {
-test(`成功空图 → ${sandboxChosen ? '选过沙盒：照沙盒跑、不自动换' : '没决定过：静默改在脚本目录 → 曲线恢复数据 → 保存并重开'}（${legacy ? '旧试运行' : '默认准备卡'}）`, async ({ app, page }) => {
+test(`成功空图 → ${chosen === 'sandbox' ? '选过沙盒：在副本里读到数据、不追问' : sandboxChosen ? '选过沙盒、关掉副本：照沙盒跑、不自动换' : '没决定过：静默改在脚本目录 → 曲线恢复数据 → 保存并重开'}（${legacy ? '旧试运行' : '默认准备卡'}）`, async ({ app, page }) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'tavotto-workdir-recovery-'))
   const original = [
     'import glob',
@@ -36,7 +38,7 @@ test(`成功空图 → ${sandboxChosen ? '选过沙盒：照沙盒跑、不自�
   if (legacy) await page.addInitScript(() => localStorage.setItem('tavotto.preparationPanel', 'off'))
   let a: Awaited<ReturnType<typeof app>> | undefined
   try {
-    a = await app({ figures: dir })
+    a = await app({ figures: dir, env: chosen === 'sandbox-no-copy' ? { TAVOTTO_PROJECT_COPY: '0' } : {} })
     await page.goto(a.baseURL)
     if (sandboxChosen) {
       const chose = await page.request.patch(`${a.baseURL}/api/engine/workdir`, { data: { mode: 'sandbox' } })
@@ -52,9 +54,10 @@ test(`成功空图 → ${sandboxChosen ? '选过沙盒：照沙盒跑、不自�
     const image = page.locator('[data-element-svg] svg')
     if (sandboxChosen) {
       // 用户自己选的沙盒：照它跑、不自动换目录，也不再拿提示去追问（noticeWorkdirHint 的 decided 分支）
-      expect((await (await empty).json()).workdir_hint?.source).toBe('runtime')
+      const copied = chosen === 'sandbox'
+      expect((await (await empty).json()).workdir_hint?.source).toBe(copied ? undefined : 'runtime')
       await expect(image).toHaveCount(1)
-      await expect.poll(() => image.innerHTML()).toContain('points: 0')
+      await expect.poll(() => image.innerHTML()).toContain(copied ? 'points: 3' : 'points: 0')
       await expect(page.locator('[data-dialog="workdir-confirm"]')).toHaveCount(0)
       expect(readFileSync(path.join(dir, 'plot.py'), 'utf-8')).toBe(original)
       return

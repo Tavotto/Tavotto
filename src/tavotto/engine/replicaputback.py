@@ -31,8 +31,17 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import atomicio, config, figcapture, longpath, winchangetime, writejournal
+from . import (
+    atomicio,
+    config,
+    figcapture,
+    longpath,
+    projectreplica,
+    winchangetime,
+    writejournal,
+)
 from .projectreplica import (
+    CHILD_FILE,
     SKIP_DIRS,
     SKIP_FILES,
     Identity,
@@ -124,12 +133,12 @@ def _project_lock(project: Path) -> threading.Lock:
 def forget(replica: Replica) -> None:
     """这次运行的结果绝不放回：上一次留下的说明与清单先删掉，删不掉就抛。完成标记留着。"""
     for name in (writejournal.RUN_FILE, writejournal.JOURNAL_FILE, PENDING_FILE):
-        (replica.root.parent / name).unlink(missing_ok=True)
+        (replica.holder / name).unlink(missing_ok=True)
 
 
 def start(replica: Replica, *, relative_lands: bool, native: bool, allowed=None) -> None:
     """一次运行开始前写下说明；没有它，运行进程不记账、事后也不放回。`allowed` 同 `put_back`：崩溃后恢复要守同一个范围。"""
-    holder = replica.root.parent
+    holder = replica.holder
     _kept.pop(holder, None)
     for name in (writejournal.JOURNAL_FILE, writejournal.SETTLED_FILE, PENDING_FILE):
         (holder / name).unlink(missing_ok=True)
@@ -141,6 +150,7 @@ def start(replica: Replica, *, relative_lands: bool, native: bool, allowed=None)
             "started": time.time_ns(),
             "relative_lands": relative_lands,
             "native": native,
+            "nest": _nest(replica),
             # 崩溃后靠它分出哪些是脚本新写的
             "known": sorted(replica.synced),
             "allowed": None if allowed is None else [os.path.realpath(a) for a in allowed],
@@ -150,7 +160,7 @@ def start(replica: Replica, *, relative_lands: bool, native: bool, allowed=None)
 
 def run_again(replica: Replica) -> None:
     """同一份副本里又要跑一遍脚本：上一遍的完成标记不再算数，它放过的不算这一遍新写的。"""
-    holder = replica.root.parent
+    holder = replica.holder
     if not (holder / writejournal.SETTLED_FILE).exists():
         return
     info = _run_info(holder)
@@ -192,6 +202,8 @@ def _under(rel: str, top: str) -> bool:
 def _lands(holder: Path, known) -> dict[str, bool]:
     """读记账：`{相对路径: 今天会不会落盘}`。改名带着来历走；改名前就在项目里的原件，挪到哪都不放回。"""
     lands: dict[str, bool] = {}
+    # 今天被接住（没落盘）的路径，后来的 `open('w')` 也接着进覆盖层
+    caught: set[str] = set()
     try:
         text = (holder / writejournal.JOURNAL_FILE).read_text(encoding="utf-8", errors="replace")
     except FileNotFoundError:
@@ -202,10 +214,14 @@ def _lands(holder: Path, known) -> dict[str, bool]:
         except ValueError:
             continue  # 被强杀时最后一行可能只有半截
         if op == "w":
-            lands[args[0]] = args[1]
+            rel, value, *off = args
+            if any(off):
+                caught.add(rel)
+            lands[rel] = value and rel not in caught
         elif op == "d":
             for rel in [r for r in lands if _under(r, args[0])]:
                 del lands[rel]
+            caught = {r for r in caught if not _under(r, args[0])}
         elif op == "r":
             src, dst = args
             if src is None or dst is None:
@@ -214,16 +230,21 @@ def _lands(holder: Path, known) -> dict[str, bool]:
             for rel in known:
                 if _under(rel, src):
                     moved.setdefault(rel, False)
+            carried = {r for r in caught if _under(r, src)}
+            caught = {r for r in caught - carried if not _under(r, dst)}
+            caught |= {dst + r[len(src) :] for r in carried}
             for rel, value in moved.items():
                 lands[dst + rel[len(src) :]] = value
     return lands
 
 
-def _walk(root: Path) -> tuple[list[str], dict[str, Identity], dict[str, bool]]:
+def _walk(
+    root: Path, *, everything: bool = False
+) -> tuple[list[str], dict[str, Identity], dict[str, bool]]:
     """副本此刻的目录、普通文件、看不清的。链接与特殊文件不放回，版本库、环境、缓存也不放回。
 
     「看不清的」是链接、特殊文件、列不出来的文件夹：在它们底下找不到的，不等于脚本删了。值为真 = 出错没看成，
-    里面可能还有结果；为假 = 本来就不放回的那几种。根都列不出来就抛。"""
+    里面可能还有结果；为假 = 本来就不放回的那几种。根都列不出来就抛。`everything` = 版本库、环境、缓存也算。"""
     dirs: list[str] = []
     files: dict[str, Identity] = {}
     blind: dict[str, bool] = {}
@@ -245,10 +266,10 @@ def _walk(root: Path) -> tuple[list[str], dict[str, Identity], dict[str, bool]]:
                 if _is_link(entry):
                     blind[rel] = False
                 elif entry.is_dir(follow_symlinks=False):
-                    if entry.name not in SKIP_DIRS:
+                    if everything or entry.name not in SKIP_DIRS:
                         dirs.append(rel)
                         stack.append(rel)
-                elif entry.name not in SKIP_FILES:
+                elif everything or entry.name not in SKIP_FILES:
                     st = os.stat(entry.path, follow_symlinks=False)
                     if stat.S_ISREG(st.st_mode):
                         files[rel] = _identity(st, changed.get(entry.name))
@@ -417,7 +438,7 @@ class _Backups:
             self.dir = self.root / f"{clock}_{stamp % 10**9:09d}"
         dest = self.dir / rel
         os.makedirs(longpath.long(dest.parent), mode=0o700, exist_ok=True)
-        shutil.copy2(longpath.long(project / rel), longpath.long(dest))
+        projectreplica.copy_users_file(longpath.long(project / rel), longpath.long(dest))
         atomicio.fsync_file(dest)
 
     def prune(self) -> None:
@@ -431,6 +452,141 @@ class _Backups:
             shutil.rmtree(longpath.long(old), ignore_errors=True)
 
 
+#: 这次运行的目录里由我们自己写的
+_OURS = frozenset(
+    {
+        CHILD_FILE,
+        PENDING_FILE,
+        NOTHING_DUE_FILE,
+        writejournal.RUN_FILE,
+        writejournal.JOURNAL_FILE,
+        writejournal.SETTLED_FILE,
+        figcapture.COPY_BASELINE_FILE,
+        figcapture.COPY_RESTORED_FILE,
+    }
+)
+
+
+@dataclass
+class _Stray:
+    """脚本写到副本外面的一项：在 `here` 里叫 `name`，本来要写进 `there`；`up` 是给人看的前缀。"""
+
+    here: Path
+    name: str
+    there: Path
+    up: str
+
+
+def _strays(holder: Path, project: Path, nest: int) -> list[_Stray]:
+    """逐级看副本外面多出来的。`nest` = 副本上面垫了几层；旧版没垫，副本直接在 `holder` 里。
+
+    列不出来就抛。那几层里有被换成链接的，不跟过去：底下的够不着，由调用方当没看清处理。"""
+    found, uppers = [], projectreplica.uppers(project)
+    here = holder
+    for level in range(nest, -1, -1):
+        inner = figcapture.COPY_NEST if level else projectreplica.root_name(project)
+        there, up = uppers[min(level, len(uppers) - 1)], "../" * (level + 1)
+        with os.scandir(longpath.long(here)) as it:
+            names = sorted(e.name for e in it)
+        for name in names:
+            ours = here == holder and (name in _OURS or atomicio.tmp_target(name) in _OURS)
+            if name != inner and not ours:
+                found.append(_Stray(here, name, there, up))
+        here = here / inner
+        if level and not projectreplica.is_plain_dir(here):
+            break
+    return found
+
+
+def _nest(replica: Replica) -> int:
+    return len(replica.root.relative_to(replica.holder).parts) - 1
+
+
+def _by_plain_dirs(top: Path, rel: str) -> bool:
+    """从 `top` 到 `rel` 的上级，每一级都是真文件夹：动它之前再看一遍，不能经目录联接碰到别处的文件。"""
+    path = (top / rel).parent
+    while path != top:
+        if not projectreplica.is_plain_dir(path):
+            return False
+        path = path.parent
+    return projectreplica.is_plain_dir(top)
+
+
+def _bring_out(strays: list[_Stray], project: Path, allowed, report: Report) -> list[str]:
+    """脚本写到副本外面的，本来是要写到项目外面的那一级（`Path(__file__).parent.parent / "结果"`）：搬过去。
+
+    那里已有的一律不动，脚本那份另存。没搬成的点名并回它们的名字：有它们在，这份副本不许删。
+    只删搬走了的文件和空了的文件夹，不整棵删：说不清的都留着。平常走不到这里：看得出要往外走的脚本不用副本。"""
+    if not strays:
+        return []
+    stuck: list[str] = []
+    roots = None if allowed is None else [os.path.realpath(a) for a in allowed]
+    # 项目所在的盘不在时一个也不搬：照着路径建文件夹，会建在挂载点上
+    away = not project.is_dir()
+
+    def lost(shown: str, exc: OSError | None = None) -> None:
+        LOG.warning("写到项目外面的结果没有搬过去: %s", type(exc).__name__ if exc else "kept")
+        (report.locked if isinstance(exc, PermissionError) else report.failed).append(shown)
+        stuck.append(shown)
+
+    def permitted(folder: Path) -> None:
+        real = os.path.realpath(folder)
+        if roots is not None and not any(Path(real).is_relative_to(r) for r in roots):
+            raise PermissionError(errno.EPERM, "outside the allowed roots")
+
+    for stray in strays:
+        here, there, name = stray.here, stray.there, stray.name
+        if away:
+            lost(stray.up + name)
+            continue
+        dirs, files, blind = [], [name], []
+        try:
+            st = os.lstat(longpath.long(here / name))
+            if projectreplica.is_plain_dir(here / name):
+                inner_dirs, inner, unclear = _walk(here / name, everything=True)
+                dirs = [name, *(os.path.join(name, d) for d in inner_dirs)]
+                files = [os.path.join(name, rel) for rel in sorted(inner)]
+                blind = [os.path.join(name, rel) for rel in unclear]
+            elif not stat.S_ISREG(st.st_mode):
+                files, blind = [], [name]
+        except OSError:
+            files, blind = [], [name]
+        for rel in blind:
+            lost(stray.up + _shown(rel))
+        for rel in files:
+            src, dst, shown = here / rel, there / rel, stray.up + _shown(rel)
+            try:
+                if not _by_plain_dirs(here, rel):
+                    raise OSError(errno.ELOOP, "link")
+                if src.name not in SKIP_FILES:
+                    permitted(dst.parent)
+                    if os.path.lexists(longpath.long(dst)):
+                        if not _same(src, dst):
+                            side = _aside(src, dst).relative_to(there)
+                            report.kept_aside.append((shown, stray.up + _shown(str(side))))
+                    else:
+                        _create(src, dst)
+                        report.written.append(shown)
+                if not _by_plain_dirs(here, rel):
+                    raise OSError(errno.ELOOP, "link")
+                _remove_file(longpath.long(src))
+            except OSError as exc:
+                lost(shown, exc)
+        for rel in sorted(dirs, key=len, reverse=True):
+            with suppress(OSError):
+                if not _by_plain_dirs(here, rel):
+                    continue
+                os.rmdir(longpath.long(here / rel))  # 里面还有东西就留着
+                permitted((there / rel).parent)
+                os.makedirs(longpath.long(there / rel), exist_ok=True)
+        whole = stray.up + name
+        if os.path.lexists(longpath.long(here / name)) and not any(
+            s == whole or s.startswith(whole + "/") for s in stuck
+        ):
+            lost(whole)  # 这一会儿又多出来的
+    return stuck
+
+
 def put_back(replica: Replica, *, completed: bool, allowed=None, final: bool = True) -> Report:
     """放回一次运行的结果。`allowed` 是授权可写的目录（MCP）；None = 整个项目。
 
@@ -438,7 +594,7 @@ def put_back(replica: Replica, *, completed: bool, allowed=None, final: bool = T
     崩溃后仍找得回后来写的；已经处理过的记进 `known`，不会把用户随后删掉的又放回来。
 
     单个文件失败不影响其余的，也绝不抛：图已经画好了，不能因为放回失败而没有。"""
-    holder, project = replica.root.parent, replica.project
+    holder, project = replica.holder, replica.project
     report, info, seen = Report(), {}, None
     replica.unread = [""]
     try:
@@ -460,11 +616,14 @@ def put_back(replica: Replica, *, completed: bool, allowed=None, final: bool = T
             # 没跑完的不改写已有文件，另一次运行刚放的也算
             target = _Target(project, allowed, ours=completed)
             _put_back(replica, info, completed, target, seen, report)
+            strays = _strays(holder, project, _nest(replica))
+            replica.unread += _bring_out(strays, project, allowed, report)
             _supersede(project, holder, info.get("started", 0), report.done)
         _note_result(replica, info, final)
     except (OSError, ValueError, ReplicaUnavailable) as exc:
         LOG.warning("副本里的结果没有全部放回: %s", type(exc).__name__)
         _none_of_the_rest(replica, info or {}, completed, seen, report)
+        _name_strays(replica, report)
         with suppress(OSError):
             _note_result(replica, info or {}, final)
     with _locks_guard:
@@ -490,13 +649,26 @@ def _none_of_the_rest(replica: Replica, info, completed, seen, report: Report) -
             _owe(replica, _outstanding(todo, report), files)
             names = list(replica.unsaved)
         else:
-            names = [rel for rel, ok in _lands(replica.root.parent, ()).items() if ok]
+            names = [rel for rel, ok in _lands(replica.holder, ()).items() if ok]
     except OSError:
         replica.unread = [""]
     if replica.unsure and not names:
         names = [replica.project.name]  # 说不出是哪个文件，也不能一声不吭
     told = {*report.locked, *report.failed}
     report.failed += [n for n in (_shown(rel) for rel in names) if n not in told]
+
+
+def _name_strays(replica: Replica, report: Report) -> None:
+    """放回没做成：写到副本外面的也一个一个点名、留着。已经搬走的不在了，不会再点。"""
+    try:
+        strays = _strays(replica.holder, replica.project, _nest(replica))
+    except OSError:
+        replica.unread = [*replica.unread, ""]
+        return
+    names = [stray.up + stray.name for stray in strays]
+    replica.unread = [*replica.unread, *(n for n in names if n not in replica.unread)]
+    told = {*report.locked, *report.failed}
+    report.failed += [n for n in names if n not in told]
 
 
 def _shown(rel: str) -> str:
@@ -527,12 +699,12 @@ def _remember(holder: Path, files: dict, *, unread=(), only: bool, told: bool) -
 
 def _note_known(replica: Replica, info: dict) -> None:
     known = {*(info.get("known") or ()), *replica.synced, *replica.aside}
-    _write_json(replica.root.parent / writejournal.RUN_FILE, {**info, "known": sorted(known)})
+    _write_json(replica.holder / writejournal.RUN_FILE, {**info, "known": sorted(known)})
 
 
 def _note_result(replica: Replica, info: dict, final: bool) -> None:
     """放完了就写完成标记；没放完的写下还差哪些，崩溃后只找回它们，不把用户随后删掉的又放回来。"""
-    holder = replica.root.parent
+    holder = replica.holder
     if final and not replica.unsaved and not replica.unsure:
         (holder / writejournal.SETTLED_FILE).touch()
         (holder / PENDING_FILE).unlink(missing_ok=True)
@@ -572,21 +744,35 @@ def _supersede(project: Path, holder: Path, started: int, done) -> None:
 
 def _trim(root: Path, keep) -> None:
     """只留没放成的那几个文件：不为它们一直占着一整份项目的地方。删不掉的留着，不影响恢复。"""
-    top = longpath.long(root)
-    for here, folders, names in os.walk(top, topdown=False):
-        for name in names:
-            path = os.path.join(here, name)
-            if os.path.relpath(path, top) not in keep:
-                with suppress(OSError):
-                    _remove_file(path)
-        for name in folders:
+
+    def clear(rel_dir: str) -> None:
+        with os.scandir(longpath.long(root / rel_dir)) as it:
+            entries = list(it)
+        for entry in entries:
+            rel = os.path.join(rel_dir, entry.name)
             with suppress(OSError):
-                os.rmdir(os.path.join(here, name))  # 里面还有东西就留着
+                if _is_link(entry):
+                    continue  # 不跟过去；连同副本一起删时只删链接本身
+                if entry.is_dir(follow_symlinks=False):
+                    clear(rel)
+                    os.rmdir(longpath.long(root / rel))  # 里面还有东西就留着
+                elif rel not in keep:
+                    _remove_file(longpath.long(root / rel))
+
+    if projectreplica.is_plain_dir(root):
+        with suppress(OSError):
+            clear("")
 
 
 def keep_unsaved(replica: Replica) -> None:
     """运行进程确认退出后、交还之前：还有没放回的就留下它们，下次启动再放。绝不抛。"""
-    holder = replica.root.parent
+    holder = replica.holder
+    try:
+        _late_strays(replica)
+    except (OSError, ValueError, ReplicaUnavailable) as exc:
+        LOG.warning("写到项目外面的结果没看清，整份留着: %s", type(exc).__name__)
+        replica.unread = [*replica.unread, ""]
+        _kept.setdefault(holder, _Unsaved(replica.project, replica.root, 0, {}, replica.unread))
     rec = _kept.get(holder)
     if rec is None:
         return
@@ -606,6 +792,30 @@ def keep_unsaved(replica: Replica) -> None:
             _kept.pop(old, None)
     except (OSError, ValueError, ReplicaUnavailable) as exc:
         LOG.warning("没放回的结果没能整理好，整份留着: %s", type(exc).__name__)
+
+
+def _late_strays(replica: Replica) -> None:
+    """放回之后、进程退出之前又写到副本外面的，这时补搬。"""
+    holder, project = replica.holder, replica.project
+    if replica.unsure or not (strays := _strays(holder, project, _nest(replica))):
+        return
+    info = _run_info(holder)
+    if info is None:  # 绝不放回的那种运行（`forget`）：不留给下一次运行
+        for stray in strays:
+            path = longpath.long(stray.here / stray.name)
+            shutil.rmtree(path) if projectreplica.is_plain_dir(Path(path)) else _remove_file(path)
+        return
+    check_owned(replica)
+    report = Report()
+    with _project_lock(project):
+        stuck = _bring_out(strays, project, info.get("allowed", ()), report)
+    if not stuck:
+        return
+    tell_later(project, stuck)
+    replica.unread = [*replica.unread, *stuck]
+    # 完成标记不撤：副本里的都有着落了，撤了会把用户随后删掉的又放回来（`recover` 单看写到外面的）
+    rec = _Unsaved(project, replica.root, info.get("started", 0), replica.unsaved, replica.unread)
+    _kept[holder] = rec
 
 
 def _file_twins(replica: Replica, files) -> dict[str, str]:
@@ -629,7 +839,7 @@ def _todo(replica: Replica, info: dict, completed: bool, files, twins) -> list[t
 
     **决定不放**的只有这几种，都在这里：今天本来就不落盘的；没变的、已经另存过的；没跑完的运行改写已有文件；
     改写已有的脚本源码（正在编辑它的是用户）。其余的都要有着落，见 `_outstanding`。"""
-    lands = _landing(replica.root.parent, info, replica.synced)
+    lands = _landing(replica.holder, info, replica.synced)
     todo = []
     for rel in sorted(files):
         pair = replica.synced.get(twins.get(rel, rel))
@@ -649,7 +859,7 @@ def _todo(replica: Replica, info: dict, completed: bool, files, twins) -> list[t
 
 
 def _put_back(replica: Replica, info: dict, completed: bool, target, seen, report: Report) -> None:
-    holder, project, root = replica.root.parent, replica.project, replica.root
+    holder, project, root = replica.holder, replica.project, replica.root
     dirs, files, blind = seen
     follows = bool(info.get("native")) and completed  # 原生运行跑完了：改名、删除也照样作用到项目
     dir_twins = _renamed(
@@ -905,21 +1115,28 @@ def recover(holder: Path) -> Report | None:
 
     没有全部保住的 `keep` 为真；读不了、看不清就抛：都不许删，下次再试。"""
     info = _run_info(holder)
-    if info is None or (holder / writejournal.SETTLED_FILE).exists():
+    if info is None:
         return None
-    project = Path(info["project"])
-    with os.scandir(longpath.long(holder)) as it:
-        # 链接不认：跟过去会把别处的文件写进项目
-        root = next(
-            (holder / e.name for e in it if not _is_link(e) and e.is_dir(follow_symlinks=False)),
-            None,
-        )
-    if root is None:
+    project, nest = Path(info["project"]), int(info.get("nest", 0))
+    settled = (holder / writejournal.SETTLED_FILE).exists()
+    strays = _strays(holder, project, nest)
+    if settled and not strays:
         return None
-    _, present, blind = _walk(root)  # 不跟链接：只认真在副本里的
+    # 按名字认：脚本可能在旁边另建了文件夹。链接不认：跟过去会把别处的文件写进项目
+    levels = [figcapture.COPY_NEST] * nest + [projectreplica.root_name(project)]
+    root = holder.joinpath(*levels)
+    found = all(
+        projectreplica.is_plain_dir(holder.joinpath(*levels[:n])) for n in range(1, len(levels) + 1)
+    )
+    if not found and not strays:
+        return None
+    # 不跟链接：只认真在副本里的
+    _, present, blind = _walk(root) if found else ([], {}, {"": True})
     pending = _pending(holder) or {"files": [], "unread": [""]}
     told, only = bool(pending.get("told")), bool(pending.get("only"))
     todo = [(rel, tuple(base) if base else None) for rel, base in pending["files"]]
+    if settled:
+        todo, only = [], True  # 副本里的都有着落了，只剩写到外面的
     if not only:
         # 跑完了、清单却没写成，或当时有看不清的地方：那些地方从宽
         due = not (holder / NOTHING_DUE_FILE).exists()
@@ -939,13 +1156,16 @@ def recover(holder: Path) -> Report | None:
                 _place(target, root, rel, base, report)
             target.backups.prune()
             _supersede(project, holder, info.get("started", 0), report.done)
+    # 项目不在时也要数：只写到副本外面的那些，别处都没有记
+    with _project_lock(project):
+        unread += _bring_out(strays, project, info.get("allowed", ()), report)
     lost = _outstanding(todo, report)
     if not lost and not unread:
         return report
     report.keep = True
     _kept[holder] = _Unsaved(project, root, info.get("started", 0), lost, unread, released=True)
     if there and not told:
-        tell_later(project, [_shown(rel) for rel in (*lost, *unread)])
+        tell_later(project, [_shown(rel) for rel in (*lost, *unread) if rel] + report.failed)
     if unread:
         known = sorted({*(info.get("known") or ()), *report.done})
         _write_json(holder / writejournal.RUN_FILE, {**info, "known": known})

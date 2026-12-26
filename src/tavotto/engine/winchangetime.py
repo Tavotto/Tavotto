@@ -74,6 +74,21 @@ def _open(path: str | os.PathLike, access: int):
     return None if handle in (None, ctypes.c_void_p(-1).value) else handle
 
 
+def open_shared(path: str | os.PathLike):
+    """只读打开，期间别的程序照样能改写、替换、删除它；取不到（别的平台、被独占、不存在）回 None。
+
+    系统自带的复制（`CopyFile2`，Python 3.12 起 `shutil.copy2` 用它）与普通 `open` 都做不到：复制期间用户存不了这个文件。"""
+    if _K is None or (handle := _open(path, 0x80000000)) is None:  # GENERIC_READ
+        return None
+    import msvcrt  # noqa: PLC0415
+
+    try:
+        return os.fdopen(msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY), "rb")
+    except OSError:
+        _K.CloseHandle(handle)
+        return None
+
+
 def of_file(path: str | os.PathLike) -> int | None:
     if _K is None or (handle := _open(path, 0x80)) is None:  # FILE_READ_ATTRIBUTES
         return None

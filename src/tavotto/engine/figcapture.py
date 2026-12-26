@@ -5549,12 +5549,34 @@ def interpreter_dirs_within(root: str) -> tuple[str, ...]:
     return tuple(out)
 
 
-#: 副本备好那一刻原项目里每个文件的 `{相对路径: [大小, 修改时间]}`，放在副本目录旁边（ADR 0255）
+#: 副本备好那一刻原项目里每个文件的 `{相对路径: [大小, 修改时间]}`，放在这次运行的目录里（`copy_holder`，ADR 0255）
 COPY_BASELINE_FILE = "baseline.json"
 #: 同一处：父进程把用过的副本恢复原样后留下，运行进程凭它重跑一次（用掉即删）
 COPY_RESTORED_FILE = "restored"
 #: 失败信封里的事实：副本里存图失败，错误抛给过脚本
 SAVE_RAISED_IN_COPY = "save_raised_in_copy"
+#: 副本上面垫的空文件夹，项目真实有几级上级就垫几层：脚本往上走几级，都还在这次运行自己的目录里
+COPY_NEST = "="
+
+
+def copy_holder(root) -> str:
+    """副本根所在的这次运行的目录：去掉中间垫的那几层。记账、清单都放在这里。"""
+    here = os.path.dirname(os.path.abspath(root))
+    while os.path.basename(here) == COPY_NEST:
+        here = os.path.dirname(here)
+    return here
+
+
+def own_roots(root, script_dir, original=None) -> tuple[str, ...]:
+    """判「这个路径是不是项目自己的」用的几处：项目根、脚本目录；`root` 是副本时再加上原项目里对应的两处。"""
+    root = os.path.abspath(root)
+    out = [root, os.path.abspath(script_dir)] if script_dir else [root]
+    if original and os.path.abspath(original) != root:
+        original = os.path.abspath(original)
+        out.append(original)
+        if script_dir and _within(out[1], root):
+            out.append(os.path.normpath(os.path.join(original, os.path.relpath(out[1], root))))
+    return tuple(dict.fromkeys(out))
 
 
 class _CopiedProject:
@@ -5615,7 +5637,8 @@ class _CopiedProject:
         if self._baseline is None:
             try:
                 with _IO_OPEN(
-                    os.path.join(os.path.dirname(self._copy), COPY_BASELINE_FILE), encoding="utf-8"
+                    os.path.join(copy_holder(self._copy), COPY_BASELINE_FILE),
+                    encoding="utf-8",
                 ) as fh:
                     self._baseline = json.load(fh)
             except (OSError, ValueError):
@@ -5887,8 +5910,10 @@ class InputObserver:
             self._pause.depth -= 1
 
     # ---- 报告 ----
-    def report(self, *, local_modules: list[dict] | None = None) -> dict:
-        """回执的 `inputs` 段：观察到的文件（相对路径 + 大小 + sha256）、本地模块、观察的完备性。"""
+    def report(self, *, local_modules: list[dict] | None = None, rewritten=None) -> dict:
+        """回执的 `inputs` 段：观察到的文件（相对路径 + 大小 + sha256）、本地模块、观察的完备性。
+
+        `rewritten(路径)` 为真 = 脚本自己写过它：现在的内容不是当初读到的，hash 留空（没核过），不报成「数据变了」。"""
         files, listed = [], set()
         if self._copied is not None:
             # 写死项目路径 import 的模块从原项目加载，副本那一侧的清单里没有
@@ -5921,7 +5946,7 @@ class InputObserver:
             try:
                 size = os.path.getsize(real)
                 entry["size"] = size
-                if size <= INPUT_OBSERVER_HASH_LIMIT:
+                if size <= INPUT_OBSERVER_HASH_LIMIT and not (rewritten and rewritten(real)):
                     entry["sha256"] = hash_file(real)[0]
             except OSError:
                 pass

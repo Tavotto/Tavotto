@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tavotto.engine import figcapture, projectcopy, projectreplica as pr
+from tavotto.engine import atomicio, figcapture, projectcopy, projectreplica as pr
 
 
 @pytest.fixture
@@ -81,18 +81,119 @@ def test_a_full_disk_means_no_replica(project, monkeypatch):
 
 
 def test_a_source_that_changes_while_copying_means_no_replica(project, monkeypatch):
-    real = pr.shutil.copy2
+    real = pr.copy_users_file
     monkeypatch.setattr(pr, "_CLONE", None)
-    monkeypatch.setattr(pr, "COPY_THREADS", 1)  # 几个线程边拷边改同一个文件，Windows 上会先撞成占用
 
-    def copy_then_edit(src, dst, **kw):
-        real(src, dst, **kw)
-        # 只在它自己拷完之后改：别的线程还在拷它时，Windows 不让写
-        if os.path.basename(src) == "data.csv":
-            (project / "sub" / "data.csv").write_text("edited meanwhile", encoding="utf-8")
+    def copy_then_edit(src, dst):
+        real(src, dst)
+        (project / "sub" / "data.csv").write_text("edited meanwhile", encoding="utf-8")
 
-    monkeypatch.setattr(pr.shutil, "copy2", copy_then_edit)
+    monkeypatch.setattr(pr, "copy_users_file", copy_then_edit)
     _refused(project, pr.REASON_CHANGED)
+
+
+@pytest.mark.parametrize("how", ["rewrite", "replace"])
+def test_the_user_can_save_a_file_while_it_is_being_copied(tmp_path, monkeypatch, how):
+    """编辑器保存有两种做法：直接改写、写好临时文件再换上去。正在往副本里写时都不许失败（Windows 默认会拒绝）。"""
+    src, new, dst = tmp_path / "fig.py", tmp_path / "fig.py.tmp", tmp_path / "copy.py"
+    src.write_bytes(b"old")
+    new.write_bytes(b"new")
+    real, saved = open, []
+
+    def save_before_writing(path, mode="r", *a, **kw):
+        if str(path) == str(dst):
+            os.replace(new, src) if how == "replace" else src.write_bytes(b"new")
+            saved.append(how)
+        return real(path, mode, *a, **kw)
+
+    monkeypatch.setattr(pr, "open", save_before_writing, raising=False)
+    pr.copy_users_file(str(src), str(dst))
+    assert dst.read_bytes() == b"old"
+    # 别的平台走系统自带的复制，不经过这里：那里读着的文件本来就能改
+    assert src.read_bytes() == (b"new" if saved else b"old") and (saved or os.name != "nt")
+
+
+def test_a_large_file_can_be_rewritten_while_it_is_being_copied(tmp_path, monkeypatch):
+    """大文件边读边写，期间至少直接改写不许失败；内容前后不一由 `_sync` 收尾时的核对认出来。"""
+    src, dst = tmp_path / "data.csv", tmp_path / "copy.csv"
+    src.write_bytes(b"x" * 100)
+    monkeypatch.setattr(pr, "READ_WHOLE", 10)
+    real, seen = pr.shutil.copyfileobj, []
+
+    def rewrite_meanwhile(fsrc, fdst, length=0):
+        with open(src, "r+b") as f:
+            f.write(b"y")
+        seen.append(1)
+        real(fsrc, fdst, length)
+
+    monkeypatch.setattr(pr.shutil, "copyfileobj", rewrite_meanwhile)
+    pr.copy_users_file(str(src), str(dst))
+    assert dst.stat().st_size == 100 and (seen or os.name != "nt")
+
+
+@pytest.mark.parametrize("how", ["write_bytes", "publish_file"])
+def test_our_own_replace_waits_for_the_copy_to_let_go(tmp_path, monkeypatch, how):
+    """刚打开项目就刷新登记 / 导出：Tavotto 自己要替换的文件正在被拷，就等它读完再换。Windows 上不等会被拒。"""
+    src, staged, order = tmp_path / "Fig1.pdf", tmp_path / "staged", []
+    src.write_bytes(b"old")
+    staged.write_bytes(b"new")
+    started, go = threading.Event(), threading.Event()
+    real_copy, real_replace = pr._copy_shared, os.replace
+
+    def slow(a, b):
+        started.set()
+        go.wait(10)
+        real_copy(a, b)
+        order.append("copied")
+
+    def replace(a, b):
+        order.append("replaced")
+        real_replace(a, b)
+
+    monkeypatch.setattr(pr, "_copy_shared", slow)
+    monkeypatch.setattr(atomicio.os, "replace", replace)
+    worker = threading.Thread(target=pr.copy_users_file, args=(str(src), str(tmp_path / "copy")))
+    worker.start()
+    assert started.wait(10)
+    threading.Timer(0.2, go.set).start()
+    if how == "write_bytes":
+        atomicio.write_bytes(src, b"new")
+    else:
+        atomicio.publish_file(staged, src)
+    worker.join(10)
+    assert order == ["copied", "replaced"]
+    assert src.read_bytes() == b"new" and (tmp_path / "copy").read_bytes() == b"old"
+
+
+def test_a_copy_that_never_ends_does_not_block_our_writes_forever(tmp_path, monkeypatch):
+    monkeypatch.setattr(atomicio._Gate, "WAIT_S", 0.05)
+    with atomicio.reading(tmp_path / "a.json"):
+        atomicio.write_bytes(tmp_path / "a.json", b"new")
+    assert (tmp_path / "a.json").read_bytes() == b"new"
+    assert not atomicio._GATE._readers and not atomicio._GATE._writers
+
+
+def test_closing_a_project_stops_the_copy_being_made_ahead(project, monkeypatch):
+    """关项目时还在提前备：立刻停手，`wait` 等到它真的停下——调用方接着要给项目文件夹改名（重置教程）。"""
+    monkeypatch.setenv(pr.ENV_SWITCH, "1")
+    monkeypatch.setattr(pr, "COPY_THREADS", 1)
+    started, go, real, copied = threading.Event(), threading.Event(), pr._copy_file, []
+
+    def slow(src, dst):
+        started.set()
+        go.wait(10)
+        copied.append(src)
+        real(src, dst)
+
+    monkeypatch.setattr(pr, "_copy_file", slow)
+    worker = pr.prepare(project)
+    assert started.wait(10)
+    threading.Timer(0.2, go.set).start()
+    pr.drop_idle(project, wait=True)
+    assert len(copied) == 1 and not pr._preparing  # 手上那个拷完就停，后面的不再碰
+    worker.join(10)
+    assert not pr._idle and not list(pr.base_dir().iterdir())
+    assert (pr.create(project).root / "fig.py").exists()  # 不影响之后真正的运行
 
 
 def test_a_data_folder_inside_the_project_means_no_replica(project, monkeypatch):
@@ -103,6 +204,11 @@ def test_a_data_folder_inside_the_project_means_no_replica(project, monkeypatch)
 def test_paths_in_reports_point_back_to_the_project(project):
     r = pr.create(project)
     assert r.to_project(f'File "{r.root / "fig.py"}"') == f'File "{r.project / "fig.py"}"'
+    # 系统报错与 `repr` 里的写法：Windows 上每个反斜杠都写两遍
+    lost = FileNotFoundError(2, "No such file", str(r.root / "sub" / "d.csv"))
+    assert r.to_project(str(lost)) == str(
+        FileNotFoundError(2, "No such file", str(r.project / "sub" / "d.csv"))
+    )
 
 
 def test_discard_removes_only_its_own_replica(project, tmp_path):
@@ -114,8 +220,8 @@ def test_discard_removes_only_its_own_replica(project, tmp_path):
     assert project.exists()
 
 
-@pytest.mark.parametrize("value,on", [("", False), ("0", False), ("1", True), ("on", True)])
-def test_the_switch_is_off_by_default(monkeypatch, value, on):
+@pytest.mark.parametrize("value,on", [("", True), ("0", False), ("off", False), ("1", True)])
+def test_the_switch_is_on_by_default(monkeypatch, value, on):
     monkeypatch.setenv(pr.ENV_SWITCH, value)
     assert pr.enabled() is on
 
@@ -334,7 +440,7 @@ def test_closing_while_the_copy_is_still_being_made_leaves_nothing(project, monk
 def test_a_reused_copy_never_keeps_the_last_runs_file_list(project):
     """复用的副本要按这一次的原文件重写登记；沿用上次的，会把已经变过的文件当成没变。"""
     first = pr.create(project)
-    listed = first.root.parent / figcapture.COPY_BASELINE_FILE
+    listed = first.holder / figcapture.COPY_BASELINE_FILE
     before = json.loads(listed.read_text(encoding="utf-8"))
     pr.release(first)
     (project / "added.csv").write_text("x", encoding="utf-8")
@@ -432,7 +538,7 @@ def test_reusing_a_copy_never_follows_a_replaced_root(project, tmp_path):
 
 def test_an_unused_rerun_mark_does_not_reach_the_next_run(project):
     again = pr.restore(pr.create(project))
-    mark = again.root.parent / figcapture.COPY_RESTORED_FILE
+    mark = again.holder / figcapture.COPY_RESTORED_FILE
     assert mark.exists()
     pr.release(again)
     assert pr.create(project).root == again.root and not mark.exists()

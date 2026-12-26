@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -20,6 +21,7 @@ from tavotto.engine import (
     projectreplica as pr,
     runenv,
     scriptinput,
+    texdiag,
     workdir,
     workerd_client,
 )
@@ -115,9 +117,87 @@ def test_a_script_error_points_at_the_project_file(project, tmp_path):
         w.shutdown()
 
 
+def _built_for_another_python(folder):
+    """`folder` 里放一个包，它的编译扩展是为别的 Python 小版本编的。"""
+    (folder / "elsewhere").mkdir(parents=True)
+    (folder / "elsewhere" / "__init__.py").write_text("from . import _native\n", encoding="utf-8")
+    (folder / "elsewhere" / "_native.cpython-38-x86_64-linux-gnu.so").write_bytes(b"")
+
+
 @needs_worker
-def test_off_by_default_runs_in_the_project(project, tmp_path, monkeypatch):
-    monkeypatch.delenv(pr.ENV_SWITCH)
+@pytest.mark.parametrize("where, shown", [("libs", "libs"), ("", None)], ids=["folder", "root"])
+def test_a_hard_coded_module_folder_is_still_known_as_the_projects_own(project, where, shown):
+    """脚本把写死的项目路径加进 `sys.path`：文件夹照旧按项目内的名字说；项目根自己绝不提议「跳过」。"""
+    folder = project / where
+    _built_for_another_python(folder)
+    script = f"import sys\nsys.path.insert(0, {str(folder)!r})\nimport elsewhere\n"
+    (project / "fig.py").write_text(script, encoding="utf-8")
+    with pytest.raises(pool.WorkerError) as err:
+        pool.build("fig.py", str(project), "__main__")
+    fact = (err.value.extra or {}).get("foreign_abi_folder") or {}
+    assert fact.get("folder") == shown, err.value
+
+
+@needs_worker
+def test_a_helper_loaded_by_its_hard_coded_path_is_not_an_outside_module(
+    project, tmp_path, monkeypatch
+):
+    outside = tmp_path / "shared"
+    for folder, name in ((project / "libs", "inner_mod"), (outside, "outer_mod")):
+        folder.mkdir()
+        (folder / f"{name}.py").write_text("N = 1\n", encoding="utf-8")
+    head = f"import sys\nsys.path[:0] = [{str(project / 'libs')!r}, {str(outside)!r}]\n"
+    (project / "fig.py").write_text(
+        head + "import inner_mod, outer_mod\n" + SCRIPT, encoding="utf-8"
+    )
+    seen = []
+    monkeypatch.setattr(pool.diagexternal, "note", lambda _root, _script, mods: seen.append(mods))
+    w = _worker(project, tmp_path, "m")
+    try:
+        w.ensure_built()
+        assert w.replica is not None
+    finally:
+        w.shutdown()
+    assert [os.path.basename(p) for p in seen[-1]] == ["outer_mod.py"]
+
+
+@needs_worker
+def test_a_save_that_fails_in_tex_is_retried_like_any_other(project, tmp_path):
+    """存图时 LaTeX 出错有专用的错误码；换了码也照样按「只登记不抛」重跑一次，脚本后面的部分才跑得到。"""
+    log = tmp_path / "runs.txt"
+    script = (
+        "import matplotlib.pyplot as plt\nfig, ax = plt.subplots()\n"
+        "ax.set_title(r'\\nosuchcommand', usetex=True)\nfig.savefig('fig.png')\n"
+        f"open({str(log)!r}, 'a').write('past the save\\n')\n"
+    )
+    (project / "fig.py").write_text(script, encoding="utf-8")
+    with pytest.raises(pool.WorkerError) as err:  # 图本身要 LaTeX，画不出来：与不用副本时一样
+        pool.build("fig.py", str(project), "__main__")
+    assert err.value.code in texdiag.ERROR_CODES
+    assert log.read_text(encoding="utf-8") == "past the save\n"
+
+
+@needs_worker
+def test_a_result_for_a_read_only_folder_is_named_not_lost_silently(project):
+    if os.name == "nt" or os.geteuid() == 0:
+        pytest.skip("只读文件夹拦不住写入")
+    out = project / "out"
+    out.mkdir()
+    script = "\nopen(os.path.join(HERE, 'out', 'table.csv'), 'w').write('a')\n"
+    (project / "fig.py").write_text(SCRIPT + script, encoding="utf-8")
+    out.chmod(0o555)
+    try:
+        w, resp = pool.build("fig.py", str(project), "__main__")
+        assert "fig" in resp["stems"]
+        assert pool.locked_writes_of_build(w) == ["out/table.csv"]
+        assert (w.replica.root / "out" / "table.csv").read_text(encoding="utf-8") == "a"
+    finally:
+        out.chmod(0o755)
+
+
+@needs_worker
+def test_switched_off_runs_in_the_project(project, tmp_path, monkeypatch):
+    monkeypatch.setenv(pr.ENV_SWITCH, "0")
     w = _worker(project, tmp_path, "off")
     try:
         w.ensure_built()
@@ -136,7 +216,8 @@ if not os.path.exists("fig.png"): raise SystemExit(3)""",
 fig.savefig("fig.png")
 subprocess.run([sys.executable, "-c", "from PIL import Image; Image.open('fig.png').load()"], check=True)""",
     "delete_old": """os.remove("fig.png"); assert not os.path.exists("fig.png"); fig.savefig("fig.png")""",
-    "write_text": """from pathlib import Path
+    "write_text": """from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 Path("note.txt").write_text("x"); assert Path("note.txt").read_text() == "x"; fig.savefig("fig.png")""",
     "absolute": """from pathlib import Path
 p = Path(__file__).parent / "fig.png"; p.unlink(); fig.savefig(p); assert p.stat().st_size > 100""",
@@ -194,6 +275,84 @@ def test_a_retry_after_a_failure_starts_from_the_project_again(project):
     with pytest.raises(pool.WorkerError, match="try again"):
         pool.build("fig.py", str(project), "__main__")
     (project / "data.csv").write_text("ok", encoding="utf-8")
+    _w, resp = pool.build("fig.py", str(project), "__main__")
+    assert "fig" in resp["stems"]
+
+
+REACHES_UP = {
+    "read": "ys = np.loadtxt(Path(__file__).resolve().parent.parent / 'data' / 'x.csv')",
+    "dots": "ys = np.loadtxt(os.path.join(os.path.dirname(__file__), '..', 'data', 'x.csv'))",
+    "import": "sys.path.insert(0, str(Path(__file__).resolve().parent.parent)); import up_sib; ys = [up_sib.V]",
+    "chdir": "os.chdir(Path(__file__).resolve().parent.parent); ys = np.loadtxt('data/x.csv')",
+    "write": "ys = [1]; (Path(__file__).resolve().parent.parent / 'data' / 'w.txt').write_text('S')",
+    "append": "ys = [1]; open(Path(__file__).resolve().parent.parent / 'data' / 'log.txt', 'a').write('S')",
+    # 看源码认不出来，靠兜底
+    "hidden-write": "ys = [1]; up = getattr(Path(__file__).resolve().parent, 'par' + 'ent') / 'data2'; "
+    "up.mkdir(); (up / 'w.txt').write_text('S')",
+}
+
+
+@needs_worker
+@pytest.mark.parametrize("how", REACHES_UP)
+def test_scripts_that_use_the_folder_above_work_and_lose_nothing(project, how):
+    above = project.parent
+    (above / "data").mkdir()
+    (above / "data" / "x.csv").write_text("7\n8\n", encoding="utf-8")
+    (above / "data" / "log.txt").write_text("U", encoding="utf-8")
+    (above / "up_sib.py").write_text("V = 5\n", encoding="utf-8")
+    (project / "fig.py").write_text(
+        "import os, sys\nfrom pathlib import Path\nimport numpy as np\nimport matplotlib.pyplot as plt\n"
+        f"{REACHES_UP[how]}\nfig, ax = plt.subplots()\nax.plot(ys)\nfig.savefig('fig.png')\n",
+        encoding="utf-8",
+    )
+    _w, resp = pool.build("fig.py", str(project), "__main__")
+    assert "fig" in resp["stems"]
+    written = {"write": ("data/w.txt", "S"), "append": ("data/log.txt", "US")}
+    written["hidden-write"] = ("data2/w.txt", "S")
+    if how in written:
+        name, text = written[how]
+        assert (above / name).read_text(encoding="utf-8") == text
+
+
+@needs_worker
+def test_results_written_three_levels_up_through_a_helper_reach_the_user(project):
+    """路径经函数参数传递，看源码认不出来：两个脚本同时跑，结果都到真正的那一级，谁也不盖谁。"""
+    top = project.parent / "top"
+    deep = top / "mid" / "deep"
+    deep.mkdir(parents=True)
+    for n in ("1", "2"):
+        (deep / f"fig{n}.py").write_text(
+            "from pathlib import Path\nimport matplotlib.pyplot as plt\n"
+            "def destination(script):\n    return script.resolve().parent.parent.parent / 'results'\n"
+            "out = destination(Path(__file__))\nout.mkdir(exist_ok=True)\n"
+            f"(out / 'result.csv').write_text({n!r})\n"
+            f"fig, ax = plt.subplots()\nax.plot([1, 2])\nfig.savefig('fig{n}.png')\n",
+            encoding="utf-8",
+        )
+    with ThreadPoolExecutor(2) as threads:
+        built = list(
+            threads.map(
+                lambda n: pool.build(f"fig{n}.py", str(deep), "__main__"), ("1", "2"), timeout=120
+            )
+        )
+    assert all(w.replica is not None for w, _ in built), "这种写法认不出来，用的是副本"
+    texts = sorted(p.read_text(encoding="utf-8") for p in (top / "results").iterdir())
+    assert texts == ["1", "2"]
+    assert not (pr.base_dir() / "results").exists()
+
+
+@needs_worker
+def test_a_file_only_reachable_from_the_project_works_the_next_time(project):
+    """看源码认不出来、又读不到：第一次失败，再运行就不用副本。"""
+    (project.parent / "x.csv").write_text("7\n", encoding="utf-8")
+    (project / "fig.py").write_text(
+        "from pathlib import Path\nimport matplotlib.pyplot as plt\n"
+        "up = getattr(Path(__file__).resolve().parent, 'par' + 'ent')\n"
+        "v = open(up / 'x.csv').read()\nfig, ax = plt.subplots()\nfig.savefig('fig.png')\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(pool.WorkerError):
+        pool.build("fig.py", str(project), "__main__")
     _w, resp = pool.build("fig.py", str(project), "__main__")
     assert "fig" in resp["stems"]
 
@@ -318,7 +477,7 @@ def test_really_saving_does_not_move_the_axes_of_the_editable_figure(
             w.shutdown()
 
     copied, replica = boxes("on")
-    monkeypatch.delenv("TAVOTTO_PROJECT_COPY")
+    monkeypatch.setenv(pr.ENV_SWITCH, "0")
     direct, none = boxes("off")
     assert replica is not None and none is None
     assert len(direct) == 2 and copied == direct

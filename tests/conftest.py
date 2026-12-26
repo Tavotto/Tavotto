@@ -202,6 +202,15 @@ def _journal_facts_index_always_stale(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_project_copy(request, monkeypatch):
+    """`@pytest.mark.no_project_copy`：这条用例考的是**不用项目副本**时的行为（守卫、覆盖层、回退原生）。
+
+    副本默认打开后这条路仍在用：项目太大、含链接、磁盘不够、用户关掉开关时都走它。新行为另有用例。"""
+    if request.node.get_closest_marker("no_project_copy"):
+        monkeypatch.setenv("TAVOTTO_PROJECT_COPY", "0")
+
+
+@pytest.fixture(autouse=True)
 def _no_after_license_hooks(monkeypatch):
     """授权后回调（`proinstall.register` 在 `app.py` 导入时登记）清空：否则同一进程里先导入过 app 的用例之后，
     每次激活 / 刷新都会起后台线程去要 `/v1/pro/manifest`，打乱假服务器的请求记录与排队响应。要测回调的用例自己登记。"""
