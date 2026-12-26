@@ -297,12 +297,12 @@ BUBBLE_KEY_PADDING = [0.235, 0.174, 0, 0]
 BUBBLE_KEY_HEIGHT = 0.8
 _BUBBLE_EDGES = 1.14
 # The line the text itself takes in one row.
-_BUBBLE_TEXT_LINE = 0.957
+BUBBLE_TEXT_LINE = 0.957
 
 
 def bubble_key_spacing(height, fontsize, rows):
     """The labelspacing which puts the rows of the saved box where Origin does."""
-    return (height / fontsize - _BUBBLE_EDGES) / max(1, rows - 1) - _BUBBLE_TEXT_LINE
+    return (height / fontsize - _BUBBLE_EDGES) / max(1, rows - 1) - BUBBLE_TEXT_LINE
 
 
 def legend_style(border, *, marker_only=False):

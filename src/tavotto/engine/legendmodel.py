@@ -1894,6 +1894,23 @@ class _TypographicLegendRow(HPacker):
         ), offsets
 
 
+class _FixedLineRow(HPacker):
+    """Give a row the line its spacing was read against, whichever library draws it."""
+
+    def __init__(self, leg, row, line):
+        super().__init__(
+            children=row.get_children(), pad=row.pad, sep=row.sep, align=row.align, mode=row.mode
+        )
+        self.leg = leg
+        self.line = line
+        self.set_figure(_owning_figure(row))
+
+    def _get_bbox_and_child_offsets(self, renderer):
+        bbox, offsets = super()._get_bbox_and_child_offsets(renderer)
+        line = self.line * renderer.points_to_pixels(self.leg._fontsize)
+        return Bbox.from_extents(bbox.x0, bbox.y0, bbox.x1, max(bbox.y1, bbox.y0 + line)), offsets
+
+
 class _TabbedLegendRows(HPacker):
     """Line up keys at text tab stops, keeping the real cells and original entry indices."""
 
@@ -2068,6 +2085,12 @@ def build_row_layout(leg: Legend) -> None:
             for index, row in enumerate(rows):
                 label = next(child for child in row.get_children() if isinstance(child, TextArea))
                 rows[index] = _TypographicLegendRow(leg, row, label, tabbed, leg._tavotto_measure)
+
+    if line := getattr(leg, "_tavotto_row_line", None):
+        for column in leg._legend_handle_box.get_children():
+            rows = column.get_children()
+            for index, row in enumerate(rows):
+                rows[index] = _FixedLineRow(leg, row, line)
 
     if getattr(leg, "_tavotto_stacked_keys", False):
         for column in leg._legend_handle_box.get_children():
