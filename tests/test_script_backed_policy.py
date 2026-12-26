@@ -617,22 +617,26 @@ def test_experiments_endpoint_exposes_only_the_boolean_projection(sb_env):
     assert client.get("/api/experiments").get_json() == {
         ac.EXPERIMENT: True,
         "answer_blocks": True,
+        "origin_projects": True,  # conftest 打开
     }
     config.save({**config._defaults()})  # 没写：默认开
     assert client.get("/api/experiments").get_json() == {
         ac.EXPERIMENT: True,
         "answer_blocks": True,
+        "origin_projects": True,  # conftest 打开
     }
     for value in ("false", 0):
         config.save({**config._defaults(), "experiments": {ac.EXPERIMENT: value}})
         assert client.get("/api/experiments").get_json() == {
             ac.EXPERIMENT: True,
             "answer_blocks": True,
+            "origin_projects": True,  # conftest 打开
         }
     config.save({**config._defaults(), "experiments": {ac.EXPERIMENT: False}})
     assert client.get("/api/experiments").get_json() == {
         ac.EXPERIMENT: False,
         "answer_blocks": True,
+        "origin_projects": True,  # conftest 打开
     }
 
 

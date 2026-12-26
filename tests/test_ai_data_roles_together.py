@@ -104,7 +104,7 @@ ERRORS = (
     [(f"0-{n}", 20 + i * 1.7, 2 + i * 0.1) for i, n in enumerate(("I", "II", "III", "IV", "V"))],
 )
 DEATHS = (
-    ["Days elapsed", "WT", "KO"],
+    ["Days elapsed", "WT survival", "KO survival"],
     [(3 + i * 4, 1 if i % 2 else "", "" if i % 2 else 1) for i in range(24)],
 )
 
@@ -125,7 +125,7 @@ DEATHS = (
         (
             DEATHS,
             ("time", "measure", "measure"),
-            {"x": "Days elapsed", "y": ["WT", "KO"], "group": "none"},
+            {"x": "Days elapsed", "y": ["WT survival", "KO survival"], "group": "none"},
         ),
     ],
 )
