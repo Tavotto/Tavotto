@@ -505,6 +505,8 @@ class DataSummary:
     large: LargeInfo | None = None
     #: 自动读整表时，原始样本旁有已确认的统计附表。只用于判断是否提供另一种读法，不进 to_dict、脚本或模型。
     group_report: bool = False
+    #: 逐行核实了各通道及合计后增加的观测顺序。第一列是从 1 开始的序号，不对应原文件列。
+    indexed_traces: bool = False
 
     def preview(self, limit: int) -> tuple[list[tuple[int, list[str]]], bool]:
         """前 `limit` 行（文件行号, 单元格）与「后面还有」：小表取 `rows`，大表取扫描时留下的前几行。"""
@@ -5798,6 +5800,37 @@ def _summarize_book(
             raise exc from None
 
 
+def channel_table(table, columns):
+    """按原行序给通道记录编号，不推断采样频率。预览和脚本重读时都须确认完整性、合计与连续性。"""
+    header, rows = table
+    if (
+        not 32 <= len(rows) <= 100000
+        or list(columns[1:]) != list(header)
+        or not 3 <= len(header) <= 6
+    ):
+        raise ValueError("channel layout changed")
+    series = [[] for _ in header]
+    for row in rows:
+        if len(row) != len(header):
+            raise ValueError("incomplete channel record")
+        for data, cell in zip(series, row):
+            kind, value = parse_cell(cell)
+            if kind != "numeric" or not 0 <= value <= 1e140:
+                raise ValueError("invalid channel value")
+            data.append(value)
+        total = math.fsum(data[-1] for data in series[:-1])
+        if not math.isclose(total, series[-1][-1], rel_tol=1e-9):
+            raise ValueError("channel total differs")
+    for data in series:
+        # 变化要逐行连续。至少一半不同、相邻差的均值不超过全距的 5%。拒绝常数合计、分档数据及乱序。
+        span = max(data) - min(data)
+        distance = math.fsum(abs(a - b) for a, b in zip(data, data[1:]))
+        if len(set(data)) * 2 < len(data) or distance > 0.05 * span * (len(data) - 1):
+            raise ValueError("no evidence of recording order")
+    # 合计只用来核对；图上的数仍取自原表，保留原来的精度。
+    return list(columns), [[str(i), *row] for i, row in enumerate(rows, 1)]
+
+
 def clock_table(table, mode):
     """只按原行序读完整的等间隔日内网格。缺一行、日期倒退、钟点错位都不补。
     calendar：工作簿的日期与一天的小数部分。cycles：没有日期的 H:00 列，不虚构日期或实验分组。
@@ -5982,6 +6015,7 @@ def _summarize(
             row_numbers = [row_numbers[0], *(n for i, n in enumerate(numbers) if i not in at)]
         header, rows = drop_stat_rows((header, rows), stat_column)
     clock = None
+    indexed = False
     if v2 and fill_once and not fill and stat_column is None and not unit_cells:
         clock = _clock_mode(header, workbook=sheet is not None)
         if clock is not None:
@@ -5989,6 +6023,15 @@ def _summarize(
                 header, rows = clock_table((header, rows), clock)
             except ValueError:
                 clock = None
+        elif (axis := conventions.channel_index_name(header)) and len(header) < (
+            max_columns or MAX_COLUMNS
+        ):
+            try:
+                header, rows = channel_table((header, rows), [axis, *header])
+            except ValueError:
+                pass  # 只凭表头不够，保留原表
+            else:
+                indexed = True
     per = {h: ColumnSummary(h) for h in header}
     # 取值集合只为「分组列」判定：超过 `MAX_GROUP_LEVELS` 个就不再收（长度 > 上限即「太多」）
     levels: dict[str, set[str]] = {h: set() for h in header}
@@ -6050,6 +6093,7 @@ def _summarize(
         fill_blank=blank,
         stat_column=stat_column,
         clock_mode=clock,
+        indexed_traces=indexed,
         stat_rows=stat_rows,
     )
 
@@ -7623,7 +7667,8 @@ def _sheet_letters(summary: DataSummary) -> dict[str, str]:
     for ch in start.group() if start else "":
         col0 = col0 * 26 + ord(ch) - 64
     col0 = max(col0 - 1, 0)
-    names, drop = summary.header_layers[1:] if summary.header_layers else (summary.columns, ())
+    source = summary.columns[1:] if summary.indexed_traces else summary.columns
+    names, drop = summary.header_layers[1:] if summary.header_layers else (source, ())
     kept = (k for k in itertools.count() if k not in drop)
     return {name: col_letter(col0 + k) for name, k in zip(names, kept)}
 

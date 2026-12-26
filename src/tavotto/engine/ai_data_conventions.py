@@ -648,6 +648,37 @@ def repeat_columns(cols: Sequence[str]) -> bool:
     )
 
 
+def channel_index_name(cols: Sequence[str]) -> str | None:
+    """同一个量的连续编号通道，末列明确写了这个量的合计。仅提出序号轴，能否采用还要逐行核对。"""
+    if not 3 <= len(cols) <= 6 or any(len(c) > 160 for c in cols):
+        return None
+    *parts, total = (" ".join(c.split()) for c in cols)
+    chinese = re.fullmatch(r"(?:总|合计)(光强|信号|功率|电流|振幅|强度)", total)
+    if chinese:
+        if all(c.replace(" ", "") == f"通道{i}{chinese[1]}" for i, c in enumerate(parts, 1)):
+            return "观测序号"
+        return None
+    combined = re.fullmatch(r"(?:total|sum of) (.+?)(?: \(inset\))?", total, re.I)
+    if not combined or not re.search(
+        r"\b(signal|intensity|power|current|amplitude|flux|counts?)$", combined[1], re.I
+    ):
+        return None
+    quantity = combined[1].casefold() + " "
+    labels = set()
+    for i, part in enumerate(parts, 1):
+        name = part.casefold()
+        if not name.startswith(quantity):
+            return None
+        m = re.fullmatch(
+            r"((?:on|from|at) [a-z]+|channel|ch|sensor|probe|detector)[ _-]*([1-9])",
+            name[len(quantity) :],
+        )
+        if not m or m[2] != str(i):
+            return None
+        labels.add(m[1])
+    return "Observation index" if len(labels) == 1 else None
+
+
 def replicate_blocks(cols: Sequence[str]) -> bool:
     """至少两组、有重复后缀的样本编号（A_D1_R1、A_D1_R4…）。上层表头若存在，也必须与批次一一对应。
     允许缺号，只排除自动拿首尾两个样本做回归。不按序号配对，不补样本。

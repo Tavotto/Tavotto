@@ -1465,6 +1465,8 @@ def panel_columns(s: adf.DataSummary, ys: list[str] | tuple[str, ...]) -> tuple[
     「取值范围相差 10 倍」不在判据里：它会把同一个量的几条宽表曲线拆开（ADR 修订节写明）。"""
     # 名字说明是同一个量（`30 C Transmittance (%)`、`80 C Transmittance (%)`…），或每条都写明了同一个单位（`WT (mAU)`、`R112A (mAU)`…）：
     # 同一根轴，一条不少，不退回默认的前 3 列
+    if s.indexed_traces and list(ys) == s.columns[1:]:
+        return (0,) * (len(ys) - 1) + (1,)  # 通道一格，另列的总量一格。各自的读数都按原表展示。
     if DEFAULT_MULTI_Y < len(ys) <= MULTI_Y_MAX:
         same = {_unit_of(c, s) for c in ys}
         if len(same) == 1 and (
@@ -7685,6 +7687,8 @@ def _settled_axes(s: adf.DataSummary, top: FigureRecipe) -> bool:
         if pick and top.x == (None if pick["x"] == "none" else pick["x"]) and top.y == (pick["y"],):
             return True
     if top.x == s.columns[0]:
+        if s.indexed_traces and top.y == tuple(s.columns[1:]):
+            return True
         if s.clock_mode == "cycles" and top.group == s.columns[-1]:
             return True
         if top.y == _wind_panels(s) or ((ratio := _normalized_signal(s)) and top.y == (ratio,)):

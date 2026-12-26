@@ -70,6 +70,7 @@ from .ai_data_figure import (
     apply_tags,
     bin_counts,
     captioned_groups,
+    channel_table,
     checked_stats,
     clip_merges,
     clock_table,
@@ -2391,6 +2392,7 @@ RUNTIME_FUNCTIONS = (
     fill_header,
     layered_table,
     fill_groups,
+    channel_table,
     clock_table,
     drop_stat_rows,
     SurveyPart,
@@ -4887,6 +4889,8 @@ def _filled(expr: str, summary, prefix: str = "") -> str:
     """组名只写在每组第一行（`fill_down`）、附着汇总行（`stat_column`）的表才多包一层；其余逐字不变。"""
     if summary.frequency:
         return f"{prefix}frequency_table({expr}, {summary.frequency!r})"
+    if summary.indexed_traces:
+        return f"{prefix}channel_table({expr}, {summary.columns!r})"
     if summary.clock_mode:
         return f"{prefix}clock_table({expr}, {summary.clock_mode!r})"
     fill = summary.fill_down
