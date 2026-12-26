@@ -8708,7 +8708,27 @@ def _with_heatmap(
         return cands
     heat = Candidate("heatmap", rec)
     rest = list(cands.items)
-    if requested or _matrix_first(values, cols):
+    first = _matrix_first(values, cols)
+    if (
+        first
+        and (
+            (values.header_layers and numbered_replicates(values, cols))
+            or conventions.replicate_blocks(cols)
+        )
+        and not adf._mentioned(hint or "", values.columns)
+    ):
+        # 普通宽表默认拿首尾数值列作图。已证实是成组的样本，保留矩阵与原分组的画法，
+        # 不能用某个样本作另一个样本的坐标。手动指定数值坐标时 _heatmap_picks_ok 已让路。
+        rest = [
+            c
+            for c in rest
+            if not (
+                c.recipe.family in ("trend", "relationship")
+                and c.recipe.x in cols
+                and set(c.recipe.y) <= set(cols)
+            )
+        ]
+    if requested or first:
         items = [heat, *rest][:MAX_CANDIDATES]
     else:
         items = [*rest[: MAX_CANDIDATES - 1], heat]

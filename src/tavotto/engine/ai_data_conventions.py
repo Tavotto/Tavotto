@@ -648,6 +648,33 @@ def repeat_columns(cols: Sequence[str]) -> bool:
     )
 
 
+def replicate_blocks(cols: Sequence[str]) -> bool:
+    """至少两组、有重复后缀的样本编号（A_D1_R1、A_D1_R4…）。上层表头若存在，也必须与批次一一对应。
+    允许缺号，只排除自动拿首尾两个样本做回归。不按序号配对，不补样本。
+    """
+    batches: dict[str, str] = {}
+    members: dict[str, set[int]] = {}
+    for col in cols:
+        label, _, leaf = col.rpartition(" · ")
+        prefix, _, number = leaf.rpartition("_")
+        found = _REPEAT_COLUMN.fullmatch(number)
+        if not prefix or not found or len(found[1]) > 5:
+            return False
+        if batches.setdefault(prefix, label) != label:
+            return False
+        index = int(found[1])
+        used = members.setdefault(prefix, set())
+        if index < 1 or index in used:
+            return False
+        used.add(index)
+    levels = set(batches.values())
+    return (
+        len(members) >= 2
+        and (levels == {""} or ("" not in levels and len(levels) == len(batches)))
+        and all(len(ids) >= 2 for ids in members.values())
+    )
+
+
 def named_pairs(cols: Sequence[str]) -> tuple[str, ...] | None:
     """两层表头写明了每两列是一组 x / y（`A · 波数, A · 吸光度, B · 波数, B · 吸光度`）→ 各组的名字；否则 None。
     每一组的两列上层相同，各组的横轴下层相同且说的是横轴，纵轴下层相同，各组不重名。"""
