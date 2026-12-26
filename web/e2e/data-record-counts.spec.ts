@@ -16,6 +16,12 @@ test(
     copyFileSync(source, file)
     const a = await app({ figures, dataFigure: true })
     await page.goto(a.baseURL)
+    const rail = page.locator('[data-rail="data"]')
+    await expect(rail).toBeVisible({ timeout: 60_000 })
+    await expect(async () => {
+      if ((await rail.getAttribute('aria-expanded')) !== 'true') await rail.click()
+      await expect(rail).toHaveAttribute('aria-expanded', 'true', { timeout: 3_000 })
+    }).toPass({ timeout: 30_000 })
     const workbook = page.locator('[data-studio-file][data-kind="workbook"]')
     await expect(workbook).toHaveAttribute('aria-expanded', /true|false/, { timeout: 60_000 })
     if ((await workbook.getAttribute('aria-expanded')) === 'false') await workbook.click()
