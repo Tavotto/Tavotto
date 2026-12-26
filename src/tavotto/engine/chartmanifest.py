@@ -745,6 +745,10 @@ def _anchor_bottom_ticks(axis, clearance, *, ticks=None, gap=None):
         else:
             rise = ascent if cosine >= 0 else -descent
             inset = 0
+            # 斜向（±22.5°~±67.5°）的锚点离基线 1.055 字高，不随字体上伸部变：真 Origin 2027
+            # 在 ±30/45/60°、18~36 pt、Arial / Times New Roman / Courier New 上量得。
+            if cosine >= 0 and chartlooks.applies("diagonal_ticks"):
+                rise = 1.055 * label.get_fontsize()
         reach = _arm_clearance(tick, tick.tick1line, clearance) if gap is None else gap
         shift = ScaledTranslation(
             rise * sine / 72,
