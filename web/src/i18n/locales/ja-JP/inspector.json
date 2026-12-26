@@ -913,6 +913,7 @@
     "minor_width": "補助目盛りの線幅",
     "mutation_scale": "矢印の先端の倍率",
     "ncol": "列数",
+    "offset_pt": "位置の微調整",
     "orientation": "方向",
     "origin": "原点の位置",
     "outline_visible": "輪郭線",

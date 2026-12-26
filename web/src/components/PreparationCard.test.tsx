@@ -1619,7 +1619,7 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
     it.each([
       ['r', 'fig.R', '这是 R 脚本，Tavotto 可以另写一份能直接编辑的 Matplotlib 版本，原脚本不动。'],
       ['matlab', 'fig.m', '这是 MATLAB 脚本，Tavotto 可以另写一份能直接编辑的 Matplotlib 版本，原脚本不动。'],
-    ] as const)('%s 脚本：一句话 + 一个主按钮「生成可编辑版本」，没有横条', async (language, script, sentence) => {
+    ] as const)('%s 脚本（非桌面）：一句话 + 一个主按钮「生成可编辑版本」，没有横条', async (language, script, sentence) => {
       await mountBoth()
       expect(foreignCard()).toBeNull()
       await offer(script, language)
@@ -1629,6 +1629,44 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
       expect(visibleSentenceCount(foreignCard()!, 'zh-CN')).toBeLessThanOrEqual(1)
       expect(visiblePrimaryButtons(foreignCard()!)).toBe(1)
       expect(host.querySelector('[role="banner"], [data-banner]')).toBeNull()
+      expect(foreignCard()?.querySelector('[data-foreign-run]')).toBeNull()
+    })
+
+    describe('桌面版', () => {
+      const w = window as unknown as Record<string, unknown>
+      beforeEach(() => {
+        w.__TAURI_INTERNALS__ = {}
+      })
+      afterEach(() => {
+        delete w.__TAURI_INTERNALS__
+      })
+
+      it('R 脚本：主按钮「用 R 运行」打开同一个对话框，「生成可编辑版本」是次按钮且照旧能转换', async () => {
+        await mountBoth()
+        await offer('fig.R', 'r')
+        expect(line()).toBe('运行这份 R 脚本，即可编辑 ggplot2 图形。')
+        const run = foreignCard()!.querySelector<HTMLButtonElement>('[data-foreign-run]')!
+        expect(run.textContent).toBe('用 R 运行')
+        expect(visiblePrimaryButtons(foreignCard()!)).toBe(1)
+        expect(visibleSentenceCount(foreignCard()!, 'zh-CN')).toBeLessThanOrEqual(1)
+        await act(async () => run.click())
+        expect(document.querySelector('[role="dialog"]')?.textContent).toContain('fig.R')
+        expect(startConvert).not.toHaveBeenCalled()
+        await act(async () => useForeignScriptStore.getState().setOffer({ script: 'other.R', language: 'r' }))
+        expect(document.querySelector('[role="dialog"]'), '换了脚本，旧对话框不留').toBeNull()
+        expect(startBtn()?.textContent).toBe('改写为 Matplotlib')
+        await act(async () => startBtn()!.click())
+        expect(startConvert).toHaveBeenCalledTimes(1)
+        expect(foreignCard()?.querySelector('[data-foreign-run]'), '转换开始后只听转换流水的').toBeNull()
+      })
+
+      it('MATLAB 脚本仍只有「生成可编辑版本」', async () => {
+        await mountBoth()
+        await offer('fig.m', 'matlab')
+        expect(foreignCard()?.querySelector('[data-foreign-run]')).toBeNull()
+        expect(visiblePrimaryButtons(foreignCard()!)).toBe(1)
+        expect(startBtn()?.textContent).toBe('生成可编辑版本')
+      })
     })
 
     const openInfo = () => act(async () => foreignCard()!.querySelector<HTMLButtonElement>('[data-prep-details-toggle]')!.click())

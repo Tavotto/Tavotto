@@ -913,6 +913,7 @@
     "minor_width": "次刻度寬度",
     "mutation_scale": "箭頭縮放",
     "ncol": "欄數",
+    "offset_pt": "位置微調",
     "orientation": "方向",
     "origin": "原點",
     "outline_visible": "外框",

@@ -6276,6 +6276,8 @@ export default interface Resources {
       "installFailed": "安装失败",
       "installing": "正在安装…",
       "interpreterLabel": "Python 解释器",
+      "keptAside": "已保留你对 {{file}} 的修改，脚本结果另存为 {{saved}}",
+      "keptAsideMany": "已保留你对 {{file}} 等 {{n}} 个文件的修改，脚本结果另存于同一文件夹",
       "lockedWriteSkipped": "{{file}} 被占用或只读，本次未写入",
       "lockedWriteSkippedMany": "{{file}} 等 {{n}} 个文件被占用或只读，本次未写入",
       "managedCliError": {
@@ -6329,6 +6331,8 @@ export default interface Resources {
       "noPythonAfter": "（或 Anaconda），再回到这里。",
       "noPythonBefore": "这台机器上没找到可用的 Python。请先安装",
       "noPythonLink": "Python 3.10 以上",
+      "notSaved": "{{file}} 未能保存到项目",
+      "notSavedMany": "{{file}} 等 {{n}} 个文件未能保存到项目",
       "oneClickChecking": "正在检查这台电脑…",
       "oneClickRepair": "一键修复",
       "oneClickSentence": "这个脚本缺少 {{packages}}，可一键安装。",
@@ -8138,6 +8142,7 @@ export default interface Resources {
       "minor_width": "次刻度线宽",
       "mutation_scale": "箭头帽大小",
       "ncol": "列数",
+      "offset_pt": "位置微调",
       "orientation": "方向",
       "origin": "原点位置",
       "outline_color": "外框颜色",
@@ -10033,6 +10038,7 @@ export default interface Resources {
           "allowUnsandboxedRetry": "允许不受沙盒限制并重试",
           "discard": "放弃",
           "retry": "重试",
+          "rewrite": "改写为 Matplotlib",
           "start": "生成可编辑版本"
         },
         "deps": {
@@ -10127,7 +10133,8 @@ export default interface Resources {
         },
         "foreign": {
           "matlab": "这是 MATLAB 脚本，{{product}} 可以另写一份能直接编辑的 Matplotlib 版本，原脚本不动。",
-          "r": "这是 R 脚本，{{product}} 可以另写一份能直接编辑的 Matplotlib 版本，原脚本不动。"
+          "r": "这是 R 脚本，{{product}} 可以另写一份能直接编辑的 Matplotlib 版本，原脚本不动。",
+          "rRun": "运行这份 R 脚本，即可编辑 ggplot2 图形。"
         },
         "info": {
           "adds": "采用后新增",
@@ -10611,6 +10618,7 @@ export default interface Resources {
       "previewBody": "自动排列各图、对齐坐标轴并统一字号。",
       "previewTitle": "一键排版",
       "target": {
+        "auto": "自动",
         "double": "双栏",
         "page": "整页",
         "single": "单栏"
@@ -11069,6 +11077,7 @@ export default interface Resources {
       "quickLayoutStale": "图形已发生变化，请重新执行一键排版。",
       "quickLayoutTooFew": "至少要两张图",
       "quickLayoutUnavailable": "{{pro}} 组件暂时没有响应，请稍后重试。",
+      "quickLayoutUnchanged": "版面已经整齐，未作改动",
       "quickLayoutUndo": "撤销",
       "rebuildFailed": "无法重新构建。{{error}}",
       "recentMissing": "这份排版已不在本机，已从列表里去掉",
@@ -11344,11 +11353,11 @@ export default interface Resources {
       "saveProjectReadOnly": "这个文件夹只读 · 修改存在本机",
       "saveProjectSaved": "已保存到项目",
       "saveSaving": "正在保存…",
-      "saveTitleLocalAlways": "已保存在本机。{{mod}}S 命名当前排版；⇧{{mod}}S 另存为新排版",
-      "saveTitleLocalInProject": "这份排版只存在本机，还没有存进项目。{{mod}}S 存进项目",
-      "saveTitleProject": "已保存到项目：{{file}}。{{mod}}S 保存到这个文件；⇧{{mod}}S 另存为新排版",
-      "saveTitleProjectAlways": "已保存到项目：{{file}}。{{mod}}S 命名当前排版；⇧{{mod}}S 另存为新排版",
-      "saveTitleProjectPending": "项目里的 {{file}} 有未保存的改动（改动已暂存在本机）。{{mod}}S 保存到这个文件",
+      "saveTitleLocalAlways": "已保存在本机。{{save}} 命名当前排版；{{saveAs}} 另存为新排版",
+      "saveTitleLocalInProject": "这份排版只存在本机，还没有存进项目。{{save}} 存进项目",
+      "saveTitleProject": "已保存到项目：{{file}}。{{save}} 保存到这个文件；{{saveAs}} 另存为新排版",
+      "saveTitleProjectAlways": "已保存到项目：{{file}}。{{save}} 命名当前排版；{{saveAs}} 另存为新排版",
+      "saveTitleProjectPending": "项目里的 {{file}} 有未保存的改动（改动已暂存在本机）。{{save}} 保存到这个文件",
       "shortcutHelp": "快捷键帮助",
       "subLabelsTip": "按阅读顺序添加 (a)(b)(c) 标签",
       "tutorial": {

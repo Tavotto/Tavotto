@@ -1025,6 +1025,7 @@
     "minor_width": "Minor tick width",
     "mutation_scale": "Arrow head scale",
     "ncol": "Columns",
+    "offset_pt": "Position offset",
     "orientation": "Orientation",
     "origin": "Origin",
     "outline_color": "Outline color",

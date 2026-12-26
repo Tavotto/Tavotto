@@ -72,6 +72,7 @@ METRIC_OTHER = (
     "inset_overlap",
     "label_offset",
     "legend_overlap",
+    "clash",
 )
 UNMET_PROPS = tuple(f"unmet_{c}" for c in (*METRIC_CLASSES, "other"))
 

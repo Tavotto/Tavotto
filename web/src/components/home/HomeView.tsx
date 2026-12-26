@@ -13,6 +13,7 @@ import { ICON_SIZE } from '@/components/ui/Icon'
 import { Sketch } from '@/components/ui/Sketch'
 import { RecentThumb } from '@/components/home/RecentThumb'
 import { backendErrorText, browseDirs, type RecentProject } from '@/lib/api'
+import { useAppName } from '@/hooks/useAppName'
 import { PRODUCT_NAME } from '@/lib/brand'
 import {
   dragRegionProps,
@@ -842,10 +843,11 @@ function SampleLink({ inline = false }: { inline?: boolean }) {
  * 新手版里页面标题是那句大问题，品牌退一档（type-heading），同一屏不出现两个 24px。
  */
 function Wordmark({ size = 'md' }: { size?: 'sm' | 'md' }) {
+  const appName = useAppName()
   return (
     <span data-home-wordmark className="flex items-center justify-center gap-3">
       <BrandMark size={size === 'md' ? 40 : 32} tone="paper" />
-      <span className={size === 'md' ? 'type-display' : 'type-heading'}>{PRODUCT_NAME}</span>
+      <span className={size === 'md' ? 'type-display' : 'type-heading'}>{appName}</span>
     </span>
   )
 }

@@ -945,6 +945,7 @@
     "minor_width": "Grosor de marcas secundarias",
     "mutation_scale": "Escala de la punta de flecha",
     "ncol": "Columnas",
+    "offset_pt": "Desplazamiento de posición",
     "orientation": "Orientación",
     "origin": "Origen",
     "outline_visible": "Contorno",

@@ -450,4 +450,4 @@ def test_reopening_in_a_new_copy_points_the_declaration_at_that_copy(project, mo
         paths = [sent["script_path"], *(row["path"] for row in sent["files"])]
         assert all(p.startswith(str(replica.root)) for p in paths)
         assert replica.map_back(sent) == candidate
-    pool._discard_replica(worker)
+    pool.discard_replica(worker)
