@@ -139,7 +139,7 @@ export interface ChartAxes {
     source?: 'label' | 'unit' | 'comment' | 'parameter'
     secondary_z?: { limits: [number, number]; step: number; minor_count?: number; sides: ['front' | 'back', 'front' | 'back'] }
     labels_in_plane?: true
-    plane_titles?: string[]
+    plane_titles?: Record<string, [number, number]>
     camera?: {
       base_xy_axes?: true
       spatial_ticks?: { edges?: ['both' | 'line', 'none' | 'line'][]; length: number; inward: boolean; outward: boolean; marks_in_plane: boolean; labels_in_plane: boolean; minor?: { length: number; inward: boolean; outward: boolean; depth_count: number }; labels: 'numeric' | 'worksheet' | 'degrees_minutes' | 'auto_numeric' }
@@ -965,7 +965,8 @@ export function validateChartModel(model: unknown): ChartVerdict {
         || !isFiniteNumber(p.step) || p.step <= 0 || (p.limits[1] - p.limits[0]) / p.step > 1000
         || !p.limits.every(v => Number.isFinite(v / p.step)) || (('source' in p || !p.camera) && !oneOf(contract.WORKSHEET_HEADER_VALUES, p.source as string))
         || ('labels_in_plane' in p && p.labels_in_plane !== true)
-        || ('plane_titles' in p && !(Array.isArray(p.plane_titles) && p.plane_titles.every(t => typeof t === 'string')))
+        || ('plane_titles' in p && !(typeof p.plane_titles === 'object' && p.plane_titles !== null && !Array.isArray(p.plane_titles)
+          && Object.values(p.plane_titles).every(c => Array.isArray(c) && c.length === 2 && c.every(isFiniteNumber))))
         || ((ax.kind ?? 'numeric') !== 'numeric' && !(ax.kind === 'categorical' && p.camera && volumeAxes.has(ax.id))) || 'y_stack' in ax || 'right_y_of' in ax) return invalid()
       if ('secondary_z' in p) {
         const z = p.secondary_z

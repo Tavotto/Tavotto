@@ -169,5 +169,13 @@ def test_a_waterfall_with_floor_lettering_saves_new_and_older_panels(project, mo
     hot = _render(client, chart, edits, file=asset)
     # The laid title is printed as outlines; an older panel keeps its flat text.
     assert ("Long Name</text>" in hot["svg"]) is older
+    elements = {e["gid"]: e for e in hot["manifest"]["elements"]}
+    if not older:
+        # The middle of the title sits on the middle of the box Origin saved.
+        x, y, w, h = elements["fig.texts_1"]["bbox"]
+        page = 771.84, 590.76
+        assert ((x + w / 2) * page[0], (y + h / 2) * page[1]) == pytest.approx(
+            (679.68, 406.14), abs=2.5
+        )
     saved = post_origin_copy(client, asset, imported, chart=chart, patches=edits, render=hot)
     assert saved.status_code == 201, saved.get_json()

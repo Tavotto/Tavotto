@@ -7914,8 +7914,6 @@ def _read_layer(
             if depth_title and projection_scale != 1:
                 remember(owner, "fontsize", text_locations[key][0], projection_scale, "text_format")
                 size *= projection_scale
-            if depth_title and ax["depth_projection"].get("labels_in_plane"):
-                ax["depth_projection"].setdefault("plane_titles", []).append(sid)
             if depth_title and text == "%(?Z)":
                 text = {"label": "Long Name", "unit": "Units", "comment": "Comments"}[
                     ax["depth_projection"]["source"]
@@ -8100,6 +8098,11 @@ def _read_layer(
                 "text",
                 {"id": sid, "x": str(left), "y": str(y), "font-size": str(size), "fill": color},
             ).text = text
+            if depth_title and ax["depth_projection"].get("labels_in_plane"):
+                # Origin centres the turned title on its saved box. Keep that centre
+                # as a page fraction from the anchor, which the reader can move.
+                centre = [width / 2 / w, (height / 2 - drop) / h]
+                ax["depth_projection"].setdefault("plane_titles", {})[sid] = centre
             item = dict(id=sid, node=sid, x=left, y=y, text=text, fontsize=size, color=color)
             if caption_parts is not None:
                 item.update(

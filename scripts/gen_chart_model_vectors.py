@@ -4913,11 +4913,12 @@ def _spatial_cases(binding):
         }
         yield case("depth-label-shift-" + name, candidate, verdict, binding)
     for name, fields, verdict in (
-        ("ok", {"labels_in_plane": True, "plane_titles": ["t1"]}, "ok"),
+        ("ok", {"labels_in_plane": True, "plane_titles": {"t1": [0.04, -0.03]}}, "ok"),
         ("switched-off", {"labels_in_plane": False}, "chart_model_invalid"),
         ("number", {"labels_in_plane": 1}, "chart_model_invalid"),
-        ("titles-text", {"plane_titles": "t1"}, "chart_model_invalid"),
-        ("titles-number", {"plane_titles": [1]}, "chart_model_invalid"),
+        ("titles-list", {"plane_titles": ["t1"]}, "chart_model_invalid"),
+        ("centre-short", {"plane_titles": {"t1": [0]}}, "chart_model_invalid"),
+        ("centre-text", {"plane_titles": {"t1": [0, "low"]}}, "chart_model_invalid"),
     ):
         candidate = copy.deepcopy(projected)
         candidate["axes"][0]["depth_projection"].update(fields)

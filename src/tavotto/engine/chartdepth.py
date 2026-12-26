@@ -268,23 +268,29 @@ class FloorText(Text):
     one editable Text; printing and picking use the sheared glyph outlines.
     """
 
-    def lay_on(self, ax, projection, *, title=False):
-        self._floor = ax, projection["offset"], title
+    def lay_on(self, ax, projection, *, centre=None):
+        """``centre`` marks a title and places its middle from the anchor, in page fractions."""
+        self._floor = ax, projection["offset"], centre
+        if centre:
+            self.set_ha("center")
+            self.set_va("center")
 
     def _outline(self, renderer):
-        ax, (dx, dy), title = self._floor
+        ax, (dx, dy), centre = self._floor
         here, there = ax.transAxes.transform(((0, 0), (-dx, -dy)))
         run, rise = (there - here) / np.hypot(*(there - here))
         turn = math.radians(self.get_rotation())
         pt = 1 / renderer.points_to_pixels(1)
         upright = Affine2D().rotate(-turn)
         # Columns are the images of the glyph's own right and up unit vectors.
-        if title:
+        if centre:
             theta = math.atan2(rise, run)
             floor = Affine2D.from_values(run, rise, -1, 0, 0, 0).rotate(turn - theta)
         else:
             floor = Affine2D.from_values(1, 0, run, rise, 0, 0)
         anchor = self.get_transform().transform(self.get_unitless_position())
+        if centre:
+            anchor = anchor + np.multiply(centre, self.figure.bbox.size) * (1, -1)
         paths = []
         _, lines, _ = self._get_layout(renderer)
         for text, _, *start in lines:
