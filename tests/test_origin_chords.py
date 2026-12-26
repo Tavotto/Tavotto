@@ -4,6 +4,7 @@ import gzip
 import json
 import math
 import re
+import statistics
 from collections import Counter
 from copy import deepcopy
 from functools import partial
@@ -82,9 +83,25 @@ def _compare_page(svg, reference):
     assert Counter(t.text for t in text) == Counter(w for w, *_ in reference["labels"])
     # Compare angles and baseline distances from the centre. The native origin
     # is the first glyph; SVG uses a centred text anchor on the same tangent.
-    baseline_errors = []
-    for word, degrees, x, y in reference["labels"]:
+    # Origin Viewer 10.4 draws the labels nearer the ring than Origin 2027 does:
+    # about 1.6 pt for the tick numbers and 5.9 pt for the node names. Their
+    # distance from the centre therefore comes from 2027's own PDF export of this
+    # project, where a tick number and a name each stand at one distance above the
+    # centre and one below. Ribbons, sectors and label angles stay with the Viewer.
+    exported = json.loads((FIXTURES / "corr-chord-2027-labels.json").read_text("utf-8"))
+    cx, cy = (v * UNIT for v in exported["centre"])
+
+    def radial(word, degrees, x, y):
         angle = math.radians(degrees)
+        offset = (x - cx) * math.sin(angle) - (y - cy) * math.cos(angle)
+        return word.replace(".", "").isdigit(), offset > 0, abs(offset)
+
+    distance = {}
+    for word, degrees, x, y in exported["labels"]:
+        numeric, upper, value = radial(word, degrees, x * UNIT, y * UNIT)
+        distance.setdefault((numeric, upper), []).append(value)
+    baseline_errors = []
+    for word, degrees, _x, _y in reference["labels"]:
 
         def deviation(t):
             rotation = float(re.search(r"rotate\(([-.\d]+)", t.get("transform"))[1])
@@ -92,12 +109,8 @@ def _compare_page(svg, reference):
 
         match = min((t for t in text if t.text == word), key=deviation)
         assert deviation(match) < 0.07
-        baseline_errors.append(
-            abs(
-                (float(match.get("x")) - x * UNIT) * math.sin(angle)
-                - (float(match.get("y")) - y * UNIT) * math.cos(angle)
-            )
-        )
+        numeric, upper, value = radial(word, degrees, float(match.get("x")), float(match.get("y")))
+        baseline_errors.append(abs(value - statistics.median(distance[numeric, upper])))
     assert max(baseline_errors) < 0.7
     return max(distances), max(baseline_errors)
 
@@ -154,7 +167,7 @@ def test_chord_page_and_native_copy(project, case):
 
 def test_chord_tick_numbers_take_the_size_origin_draws_them_at(project):
     client, _ = project
-    raw = bytearray((FIXTURES / "originlab/CorrChord.opju").read_bytes())
+    raw = bytearray((FIXTURES / "CorrChord.opju").read_bytes())
     assert raw[102611] == 12
     raw[102611] = 24
     _, page = import_origin_page(client, "ticks.opju", bytes(raw))
