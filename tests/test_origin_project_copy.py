@@ -8,7 +8,12 @@ from pathlib import Path
 
 import pytest
 
-from support.origin_http import post_origin_binding, read_origin_copy
+from support.origin_http import (
+    noted_origin_copy,
+    post_origin_binding,
+    read_origin_copy,
+    untouched_origin_copy,
+)
 from tavotto.engine import opju, originaxisstyle, originchart, originpack, originspatialtitles
 from test_chart_native_api import _element, _render, _values, project as _native_project
 
@@ -469,7 +474,7 @@ def test_projected_title_uses_second_ordinate_then_detaches_without_breaking_leg
     for title in tampered["chart"]["model"]["axes"][0]["spatial_titles"]:
         del title["worksheet_label"]
     rejected = client.post("/api/assets/origin-copy", json=_display(client, tampered))
-    assert rejected.status_code == 409
+    untouched_origin_copy(rejected, raw)
     assert not list((root / "tavottofile/export").glob("*.opju"))
     for name, manual, expected in (
         ("Load", None, "Load (N)"),
@@ -613,17 +618,12 @@ def test_save_shared_native_column_only_when_every_displayed_page_agrees(project
     # A conflicting write fails on its record. A stale, unedited view supplies no
     # record to conflict with: only replaying the merged project can catch it.
     for other, reason in [
-        (_grid_value(client, b, 1001), "origin_copy_shared_conflict"),
-        (_display(client, b), "origin_copy_unavailable"),
+        (_grid_value(client, b, 1001), "shared_conflict"),
+        (_display(client, b), "mismatch"),
     ]:
-        failure = client.post("/api/assets/origin-copy", json={"pages": [a, other]})
-        assert failure.status_code == 409, failure.get_json()
-        error = failure.get_json()
-        assert error["code"] == "origin_copy_page_failed"
-        assert error["params"]["page"] == "Graph2"
-        assert error["params"]["reason"] == reason
-        if reason == "origin_copy_unavailable":
-            assert "Source data differs after replay" in error["params"]["cause"]["detail"]
+        saved = client.post("/api/assets/origin-copy", json={"pages": [a, other]})
+        entries = noted_origin_copy(saved, ("grid1", "cells", reason))["not_saved"]
+        assert {e["page"] for e in entries if e["kind"] == "data"} == {"Graph2"}
         assert not list(directory.glob("*.opju"))
 
     b = _grid_value(client, b, 1050)
@@ -1134,7 +1134,7 @@ def test_archived_cyclic_directions_keep_their_geometry_and_labels(project, monk
     assert not any(p["prop"] == "color" and p["gid"].endswith("ticks") for p in saved["patches"])
     page["chart"]["model"]["axes"][0]["direction_arrows"][0]["end"][0] = 0.75
     refused = client.post("/api/assets/origin-copy", json=_display(client, page))
-    assert refused.status_code == 409
+    noted_origin_copy(refused, ("axes_0.lines_4", "color", "unsupported"))
 
 
 def test_archived_pair_restores_both_depth_counts_before_native_save(project, monkeypatch):
@@ -1545,9 +1545,7 @@ def test_shared_column_views_may_only_be_absent_on_an_older_asset(project, monke
         assert cold["dataset"] == panel["chart"]["model"]["dataset"]
         assert cold["series"][0]["style"]["color"].lower() == "#089d76"
     else:
-        assert response.status_code == 409, response.json
-        assert response.json["code"] == "origin_copy_unavailable"
-        assert "binding or dataset differs" in response.json["params"]["detail"]
+        noted_origin_copy(response, ("axes_0.lines_0", "color", "unsupported"))
         assert list(root.rglob("*.opju")) == [source]
 
 

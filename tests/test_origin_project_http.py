@@ -869,9 +869,10 @@ def test_origin_copy_saves_visible_six_edits_and_rejects_stale_or_unmapped_edits
     assert bad.status_code == 409, bad.get_json()
     with monkeypatch.context() as fault:
         fault.setattr(m.pdfbackend, "compare_svg_preview_pixels", lambda *args: False)
-        blocked = client.post(path, json=payload)
-        assert blocked.status_code == 409, blocked.get_json()
-        assert "Pixels differ" in blocked.get_json()["params"]["detail"]
+        noted = client.post(path, json=payload)
+        assert noted.status_code == 201, noted.get_json()
+        assert [e["prop"] for e in noted.get_json()["not_saved"]] == ["appearance"]
+        Path(noted.get_json()["export_dir"], noted.get_json()["file"]).unlink()
     ok = client.post(path, json=payload)
     assert ok.status_code == 201, ok.get_json()
     output = ok.get_json()
@@ -890,11 +891,13 @@ def test_origin_copy_saves_visible_six_edits_and_rejects_stale_or_unmapped_edits
     assert model["dataset"] == panel["chart"]["model"]["dataset"]
     unknown = patches + [{"gid": "fig.texts_0", "prop": "ha", "value": "right"}]
     other = _render(client, panel["chart"], unknown, file=asset["id"])
-    bad = client.post(
+    noted = client.post(
         path, json={**payload, "patches": unknown, "chart_revision": other["chart_revision"]}
     )
-    assert bad.status_code == 409 and "fig.texts_0.ha" in bad.get_json()["params"]["detail"]
-    assert list(directory.glob("*.opju")) == [directory / output["file"]]
+    assert noted.status_code == 201, noted.get_json()
+    missed = noted.get_json()["not_saved"]
+    assert [(e["gid"], e["prop"], e["wanted"]) for e in missed] == [("fig.texts_0", "ha", "right")]
+    assert (directory / noted.get_json()["file"]).read_bytes() == saved
 
 
 def test_origin_copy_preserves_unedited_column_references(project):
@@ -955,7 +958,7 @@ def test_edited_title_from_an_old_formula_layout_saves_and_replays(
     chart = panel["chart"]
     assert chart["model"]["axes"][0]["ylabel"] == "Pooled linear fit"
     chart["model"]["axes"][0]["ylabel"] = title["value"]
-    for patch, status in (([], 409), ([dict(title, value="Edited fit")], 201)):
+    for patch, status in (([], 201), ([dict(title, value="Edited fit")], 201)):
         edits = panel["overrides"] + patch
         hot = _render(client, chart, edits, file=source["id"])
         response = post_origin_copy(

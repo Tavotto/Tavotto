@@ -340,6 +340,8 @@ def camera(
                         },
                     ),
                 )
+                if depth and grid_record.get("depth_unreadable"):
+                    opju.note_unread("axis_format")
                 if depth and "depth_color" in grid_record:
                     placement["depth_color"] = grid_record["depth_color"]
                 grid_record["pen"]["projection"] = placement

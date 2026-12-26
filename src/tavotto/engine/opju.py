@@ -36,6 +36,18 @@ class OriginFormatError(ValueError):
         self.code = self.codes[0] if self.codes else None
 
 
+def not_written(message: str, *items: tuple[str, str], reason: str = "unsupported"):
+    """The error to raise when these ``(gid, prop)`` changes have no native form.
+
+    Saving a copy then leaves out only them and lists each one with ``reason``.
+    Raising any other ``ValueError`` is safe too: the copy isolates the change by
+    probing, which is slower and reports the reason ``unsupported``.
+    """
+    error = OriginFormatError(message)
+    error.items, error.reason = tuple(items), reason
+    return error
+
+
 class LinePen(NamedTuple):
     style: str
     grouped: list[float]  # Centre-line lengths used by row groups and floating plots.
@@ -708,6 +720,26 @@ def track_resaved_layouts():
 def note_resaved_layout(name):
     if (seen := _resaved.get()) is not None:
         seen.append(name)
+
+
+_unread: ContextVar[list[str] | None] = ContextVar("origin_unread_appearance", default=None)
+
+
+@contextmanager
+def track_unread():
+    """Collect the omission codes for appearance that could not be read on a page."""
+    seen: list[str] = []
+    token = _unread.set(seen)
+    try:
+        yield seen
+    finally:
+        _unread.reset(token)
+
+
+def note_unread(code):
+    """The page still opens; its notice names the part that looks different."""
+    if (seen := _unread.get()) is not None:
+        seen.append(code)
 
 
 def plot_settings_child(body, stop, version):

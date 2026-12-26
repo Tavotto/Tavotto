@@ -1,0 +1,386 @@
+"""Save an Origin copy even when some edits have no native representation.
+
+The normal save writes every edit or raises. When it raises, the route uses this
+module to find the changes that cannot be written, keeps the imported value for
+them, and reports every difference between the preview and the reopened copy.
+Nothing here writes bytes: each attempt runs the ordinary planner again.
+"""
+
+from __future__ import annotations
+
+import copy
+import time
+
+from . import chartmodel, originwrite
+
+# One probe replays the page, so both bounds keep a bad page from stalling a save.
+PROBE_LIMIT = 40
+TIME_LIMIT_S = 90.0
+
+
+def _same(left, right) -> bool:
+    return left == right or chartmodel.digest_of(left) == chartmodel.digest_of(right)
+
+
+def _values(patches) -> dict:
+    return {(p["gid"], p["prop"]): p["value"] for p in patches or ()}
+
+
+def changes(body: dict, embedded) -> list[tuple]:
+    """What the displayed panel changed since import, data first.
+
+    Each change is ``("data", target)`` or ``("style", gid, prop)``. A change of
+    the worksheet shape is one item: half a row edit is never written.
+    """
+    before = embedded.model["dataset"]
+    after = body["chart"]["model"]["dataset"]
+    data = []
+    if not _same(before, after):
+        parts = []
+        for section in ("columns", "grids"):
+            old, new = before.get(section, {}), after.get(section, {})
+            if old.keys() != new.keys() or any(
+                len(old[key]) != len(new[key]) for key in old if not _same(old[key], new[key])
+            ):
+                parts = None
+                break
+            parts += [("data", (section, key)) for key in old if not _same(old[key], new[key])]
+        data = parts if parts else [("data", None)]
+    imported, shown = _values(embedded.overrides), _values(body.get("patches"))
+    style = [
+        ("style", *key)
+        for key in dict.fromkeys((*shown, *imported))
+        if key not in imported or key not in shown or not _same(imported[key], shown[key])
+    ]
+    return data + style
+
+
+def without(body: dict, embedded, dropped) -> dict:
+    """The same request with ``dropped`` changes back at their imported values."""
+    if not dropped:
+        return body
+    imported = _values(embedded.overrides)
+    styles = {(item[1], item[2]) for item in dropped if item[0] == "style"}
+    patches = [p for p in body.get("patches", []) if (p["gid"], p["prop"]) not in styles]
+    patches += [
+        {"gid": gid, "prop": prop, "value": imported[gid, prop]}
+        for gid, prop in imported
+        if (gid, prop) in styles
+    ]
+    reduced = {**body, "patches": patches}
+    data = [item[1] for item in dropped if item[0] == "data"]
+    if data:
+        model = dict(body["chart"]["model"])
+        if None in data:
+            dataset = embedded.model["dataset"]
+        else:
+            dataset = copy.copy(model["dataset"])
+            for section, key in data:
+                dataset[section] = {
+                    **dataset[section],
+                    key: embedded.model["dataset"][section][key],
+                }
+        model["dataset"] = dataset
+        model["data_digest"] = chartmodel.digest_of(dataset)
+        reduced["chart"] = {**body["chart"], "model": model}
+    return reduced
+
+
+class UnseenMismatch(ValueError):
+    """The copy replays differently in a way no picture shows: never written."""
+
+
+class Isolation:
+    """Keep the largest set of changes that ``attempt`` accepts, within a budget.
+
+    ``attempt(dropped)`` returns ``(result, None)`` or ``(None, reason)``.
+    """
+
+    def __init__(self, items, attempt, *, limit=PROBE_LIMIT, seconds=TIME_LIMIT_S):
+        self.items = list(items)
+        self.attempt = attempt
+        self.limit = limit
+        self.deadline = time.monotonic() + seconds
+        self.probes = 0
+        self.exhausted = False
+        self.reasons: dict = {}
+
+    def _probe(self, kept):
+        if self.probes >= self.limit or time.monotonic() >= self.deadline:
+            self.exhausted = True
+            return None, "time_limit"
+        self.probes += 1
+        return self.attempt([item for item in self.items if item not in kept])
+
+    def run(self, hinted=()):
+        """Return ``(accepted attempt or None, dropped items)``.
+
+        ``hinted`` are changes the planner already named. They are left out first;
+        when that is enough, a single probe settles the page.
+        """
+        # Leaving everything out can fail while one change succeeds: an older panel
+        # may need that change before its page can be written at all.
+        best, why = self._probe(set())
+        kept = set()
+
+        def add(group):
+            nonlocal best
+            result, why = self._probe(kept | set(group))
+            if result is not None:
+                kept.update(group)
+                best = result
+            elif len(group) > 1 and not self.exhausted:
+                half = len(group) // 2
+                add(group[:half])
+                add(group[half:])
+                return
+            if result is None:
+                self.reasons.update(dict.fromkeys(group, why))
+
+        suspects = [item for item in self.items if item in set(hinted)]
+        rest = [item for item in self.items if item not in set(suspects)]
+        if rest:
+            add(rest)
+        # A named change can be an alias that its neighbours make writable.
+        for item in suspects:
+            add([item])
+        return best, [item for item in self.items if item not in kept]
+
+
+def foreign(source: dict, panel: dict) -> bool:
+    """Whether a column both sides hold has other values: another project's panel."""
+    return any(
+        not _same(values, panel[section][key])
+        for section in ("columns", "grids")
+        for key, values in source.get(section, {}).items()
+        if key in panel.get(section, {})
+    )
+
+
+def _leaves(value, at=()):
+    """(path, cell) of a column (a list) or a grid (axes and rows of values)."""
+    if isinstance(value, dict | list):
+        pairs = value.items() if isinstance(value, dict) else enumerate(value)
+        for key, item in pairs:
+            yield from _leaves(item, (*at, str(key)))
+    else:
+        yield ".".join(at), value
+
+
+def _cells(before, after):
+    """Positions and values of the cells that differ, for one column or grid."""
+    old, new = dict(_leaves(before)), dict(_leaves(after))
+    wanted, actual = {}, {}
+    for key in dict.fromkeys((*old, *new)):
+        if key not in old or key not in new or not _same(old[key], new[key]):
+            wanted[key], actual[key] = old.get(key), new.get(key)
+    return wanted, actual
+
+
+def data_differences(wanted: dict, actual: dict) -> list[dict]:
+    """Worksheet columns of ``actual`` that differ from the previewed ``wanted``."""
+    found = []
+    for section in ("columns", "grids"):
+        old, new = wanted.get(section, {}), actual.get(section, {})
+        for key in dict.fromkeys((*old, *new)):
+            left, right = old.get(key), new.get(key)
+            if left is not None and right is not None and _same(left, right):
+                continue
+            want, got = _cells(left or [], right or [])
+            found.append(
+                {"gid": key, "prop": "cells", "wanted": want, "actual": got, "kind": "data"}
+            )
+    return found
+
+
+def caption_differences(shown: dict, imported: dict, actual: dict) -> list[dict]:
+    """Column captions the panel changed that the copy does not hold. They draw nothing."""
+    return [
+        {
+            "gid": key,
+            "prop": "label",
+            "wanted": shown.get(key),
+            "actual": actual.get(key),
+            "kind": "data",
+        }
+        for key in dict.fromkeys((*shown, *imported))
+        if not _same(shown.get(key), imported.get(key))
+        and not _same(shown.get(key), actual.get(key))
+    ]
+
+
+def _outline(geometry):
+    # Paint order counts every drawn element: one unwritten tick mark renumbers
+    # all later objects although none of them moved or restacked.
+    if isinstance(geometry, dict):
+        return {key: value for key, value in geometry.items() if key != "paint_order"}
+    return geometry
+
+
+def _objects(manifest: dict) -> dict:
+    return {
+        element["gid"]: (
+            _outline(element.get("geometry")),
+            originwrite.compared_values(
+                element["gid"], {f["prop"]: f["value"] for f in element["editable"] if "value" in f}
+            ),
+        )
+        for element in manifest["elements"]
+    }
+
+
+def vanished(wanted: dict, actual: dict, items) -> set:
+    """Changed objects that the reopened copy no longer draws at all."""
+    lost = {e["gid"] for e in wanted["elements"]} - {e["gid"] for e in actual["elements"]}
+    return {item[1] for item in items if item[0] == "style" and item[2] != "visible"} & lost
+
+
+def object_differences(wanted: dict, actual: dict) -> list[dict]:
+    """Every editable value or outline of the preview that the copy does not reproduce."""
+    shown, saved = _objects(wanted), _objects(actual)
+    found = []
+
+    def add(gid, prop, want, got):
+        found.append({"gid": gid, "prop": prop, "wanted": want, "actual": got, "kind": "style"})
+
+    for gid in dict.fromkeys((*shown, *saved)):
+        if gid not in saved:
+            add(gid, "object", True, False)
+            continue
+        if gid not in shown:
+            add(gid, "object", False, True)
+            continue
+        (shape, values), (other, others) = shown[gid], saved[gid]
+        named = False
+        for prop in dict.fromkeys((*values, *others)):
+            if prop not in values or prop not in others or not _same(values[prop], others[prop]):
+                add(gid, prop, values.get(prop), others.get(prop))
+                named = True
+        if not named and not _same(shape, other):
+            add(gid, "geometry", shape, other)
+    return found
+
+
+def _facts(reading) -> dict:
+    """Everything one ``(manifest, dataset, captions)`` reading holds, value by value."""
+    manifest, dataset, captions = reading
+    facts = {}
+    for gid, (shape, values) in _objects(manifest).items():
+        facts["object", gid] = True
+        facts["shape", gid] = shape
+        facts.update({("value", gid, prop): value for prop, value in values.items()})
+    for section in ("columns", "grids"):
+        for key, cells in dataset.get(section, {}).items():
+            facts.update({("data", section, key, at): cell for at, cell in _leaves(cells)})
+    facts.update({("caption", key): value for key, value in captions.items()})
+    return facts
+
+
+def written_wrongly(saved, allowed) -> list[tuple]:
+    """What a reopened copy holds that none of the ``allowed`` readings does.
+
+    The allowed readings are the previews and the untouched original: a copy may
+    miss a change, never turn anything into a third value.
+    """
+    saved, allowed = _facts(saved), [_facts(reading) for reading in allowed]
+    absent = object()
+    wrong = []
+    for key in dict.fromkeys((*saved, *(key for facts in allowed for key in facts))):
+        value = saved.get(key, absent)
+        if not any(
+            value is other or (value is not absent and other is not absent and _same(value, other))
+            for other in (facts.get(key, absent) for facts in allowed)
+        ):
+            wrong.append(key)
+    return wrong
+
+
+def appearance() -> dict:
+    """The page looks different although no single value does."""
+    return {"gid": None, "prop": "appearance", "wanted": None, "actual": None, "kind": "style"}
+
+
+def report(page, dropped, differences, *, patches=(), reasons=None, changed=None):
+    """One entry per value the copy does not hold as previewed, data first.
+
+    ``differences`` come from reopening the copy and are authoritative. Dropped
+    changes that no reopened value shows are still listed, so none goes missing.
+    A difference in a value outside ``changed`` only follows from another one.
+    """
+    reasons = reasons or {}
+    entries = []
+    listed = set()
+    gone = {(item[1], item[2]) for item in dropped if item[0] == "style"}
+    lost = [item[1] for item in dropped if item[0] == "data"]
+    for entry in differences:
+        key = entry["gid"], entry["prop"]
+        listed.add(key)
+        if entry["kind"] == "data":
+            item = next(
+                (
+                    ("data", target)
+                    for target in lost
+                    if target is None or target[1] == entry["gid"]
+                ),
+                None,
+            )
+        else:
+            item = ("style", *key) if key in gone else None
+        if item:
+            why = reasons.get(item, "unsupported")
+        else:
+            follows = entry["kind"] != "data" and changed is not None and key not in changed
+            # A legend swatch's link to its curve is how the colour is kept, never
+            # a second thing the user changed.
+            follows = follows or (
+                entry["prop"] == "binding"
+                and any(
+                    other["gid"] == entry["gid"] and other["prop"] != "binding"
+                    for other in differences
+                )
+            )
+            why = "follows" if follows else "mismatch"
+        entries.append({**entry, "reason": why})
+    asked = _values(patches)
+    for gid, prop in sorted(gone - listed):
+        entries.append(
+            {
+                "gid": gid,
+                "prop": prop,
+                "wanted": asked.get((gid, prop)),
+                "actual": None,
+                "kind": "style",
+                "reason": reasons.get(("style", gid, prop), "unsupported"),
+            }
+        )
+    for target in lost:
+        gid = target[1] if target else None
+        if not any(e["kind"] == "data" and (gid is None or e["gid"] == gid) for e in entries):
+            entries.append(
+                {
+                    "gid": gid,
+                    "prop": "cells",
+                    "wanted": None,
+                    "actual": None,
+                    "kind": "data",
+                    "reason": reasons.get(("data", target), "unsupported"),
+                }
+            )
+    # The user's own refused changes read before the values that merely came out different.
+    order = {"mismatch": 1, "follows": 2}
+    entries.sort(key=lambda entry: (entry["kind"] != "data", order.get(entry["reason"], 0)))
+    return [{"page": page, **entry} for entry in entries]
+
+
+def attributed(entries: list[dict], changed: bool) -> list[dict]:
+    """Give every list something to name.
+
+    When only knock-on values differ, they are what the user's changes came out
+    as. On a page without changes nothing explains them: the copy was written
+    wrongly.
+    """
+    if not entries or any(entry["reason"] != "follows" for entry in entries):
+        return entries
+    if not changed:
+        raise ValueError("The reopened copy differs and no change explains it")
+    return [{**entry, "reason": "mismatch"} for entry in entries]

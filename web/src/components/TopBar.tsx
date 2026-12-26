@@ -37,6 +37,7 @@ import { ApiError, backendErrorMsg, engineRender, originCopyPageError, originAxe
 import { msg } from '@/i18n'
 import { useSelectionStore } from '@/store/selectionStore'
 import { showOriginPageReference } from '@/store/originPageReference'
+import { originNotSavedMessage } from '@/lib/originNotSaved'
 import { exactPanelRender, useExactPanelRender, useRenderStore } from '@/store/renderStore'
 import type { PanelObject } from '@/types/document'
 import { bindingForProject } from '@/lib/projectFile'
@@ -242,11 +243,34 @@ function SaveOriginCopyItem() {
         if (subline && panel.originProject?.page) retained.unshift(panel.originProject.page)
         subline = msg('topbar.originSiblingPreviewsRetained', { pages: retained.join(', ') }, 'workspace')
       }
-      const saved = result.widened_columns?.length
+      const notSaved = result.not_saved?.length ? result.not_saved : undefined
+      let list: string[] | undefined
+      if (notSaved) {
+        const panels = [panel, ...(all ? siblings : [])]
+        const said = originNotSavedMessage(notSaved, page => {
+          const owner = panels.find(p => p.originProject?.page === page) ?? panel
+          return exactPanelRender(useRenderStore.getState(), owner)?.manifest ?? undefined
+        }, panels.length, result.nothing_written)
+        list = said.list
+        let listed = said.message
+        const joined = (first: typeof listed, second: typeof listed) =>
+          msg('topbar.originTwoNotes', { first, second }, 'workspace')
+        if (result.unwritten_pages?.length) {
+          listed = joined(msg('topbar.originPagesUnwritten', { pages: result.unwritten_pages.join(', ') }, 'workspace'), listed)
+        }
+        // 缩略图沿用原样那一句照样要说；一项都没写进时缩略图本来就没变
+        subline = subline && !result.nothing_written ? joined(subline, listed) : listed
+      }
+      const saved = result.nothing_written
+        ? msg('topbar.originNothingWritten', { file: result.file }, 'workspace')
+        : result.widened_columns?.length
         ? msg('topbar.originCopySavedWithDouble', { file: result.file, columns: result.widened_columns.join(', ') }, 'workspace')
         : msg('topbar.originCopySaved', { file: result.file }, 'workspace')
-      useUiStore.getState().setStatus(saved, 'done', {
+      useUiStore.getState().setStatus(saved, result.nothing_written ? 'info' : 'done', {
         subline,
+        list,
+        // 这几项要用户核对：不自己走
+        sticky: !!notSaved,
         action: { label: msg('topbar.openOriginCopy', undefined, 'workspace'), run: async () => {
           if (currentProjectId() !== pj || await revealExportedFile(result.export_dir, result.file)) return
           const link = document.createElement('a')

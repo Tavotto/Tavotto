@@ -493,7 +493,14 @@ def _texts(
             try:
                 color = opju.color(header, 51 if legacy_text else color_at)
             except OriginFormatError:
-                pass  # A whole-label colour escape can still own the displayed colour.
+                # A whole-label colour escape can still own the displayed colour.
+                # Automatic ink follows the label; any other unread colour may not.
+                if (
+                    header[color_at : color_at + 4] != opju.AUTO_COLOR
+                    and not hdr[40] & 16
+                    and "color" not in origintext.parse(text).style
+                ):
+                    opju.note_unread("text_appearance")
         font = opju.sparse(packet, 0, 8, minimum=6)
         if rotations is not None:
             rotations[name] = struct.unpack_from("<h", font, 2)[0] / 10 % 360
@@ -648,6 +655,14 @@ def _worksheet_label(column, short, option):
 
 def _ordinary_caption_plots(curves):
     return bool(curves) and all(curve[0][76] in (200, 201, 202, 203, 207, 231) for curve in curves)
+
+
+def _unwrapped(text):
+    """A text's formula without the font runs that wrap the whole of it."""
+    try:
+        return origintext.parse(text).text
+    except OriginFormatError:
+        return text
 
 
 def _caption(
@@ -1142,7 +1157,8 @@ def _axis_format(
                 ink = opju.color(label, 362)
                 label_field("color", 362, "text_color")
             except OriginFormatError:
-                pass
+                if label[362:366] != opju.AUTO_COLOR and any(label_sides):
+                    opju.note_unread("text_appearance")
         result[axis] = (
             opju.uint16(label, 21),
             bool(near[38]),
@@ -1465,7 +1481,16 @@ def import_view(
         raise LayerSelectionRequired(name, readable, len(anchors), str(exc)) from exc
 
 
-def import_selected_page(
+def import_selected_page(raw: bytes, selected, engine: dict, **options):
+    """Open one page and report the appearance it could not read."""
+    with opju.track_unread() as unread:
+        source, chart, edits, omissions = _selected_page(raw, selected, engine, **options)
+    if added := [code for code in dict.fromkeys(unread) if code not in omissions]:
+        omissions = [*omissions, *added]
+    return source, chart, edits, omissions
+
+
+def _selected_page(
     raw: bytes,
     selected,
     engine: dict,
@@ -2728,6 +2753,8 @@ def _read_layer(
         # The displayed triangle shares the layer's bottom edge, but occupies
         # only part of its height. Keep the same ratio as the scale attachment.
         viewport = (*viewport, frame_rect[3] / triangle[3])
+    elif waterfall:
+        viewport = (*viewport, 1, waterfall.x_fraction, waterfall.y_fraction)
     remember("axes_0", "position", layer_record, viewport, "viewport")
     gridlines, grid_frames = {}, {}
     if component_grid:
@@ -3521,7 +3548,7 @@ def _read_layer(
         )
     sample_group = (
         originstrings.box_group_labels(raw, [records[c[2]] for c in curves])
-        if quartiles and texts.get("XB", ("",))[0] == "%(?Y,@LH0)"
+        if quartiles and _unwrapped(texts.get("XB", ("",))[0]) == "%(?Y,@LH0)"
         else None
     )
     category_edge = (
@@ -4261,7 +4288,7 @@ def _read_layer(
             except (OriginFormatError, UnicodeDecodeError):
                 # An optional worksheet caption can have an unknown encoding
                 # while the numeric column and its physical ID remain readable.
-                pass
+                diagnostics.append("unresolved_caption")
             else:
                 info = {k: v for k, v in (("label", long_name), ("unit", units)) if v}
                 if comment and (spatial or waterfall and waterfall.source == "comment"):

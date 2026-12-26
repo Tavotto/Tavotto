@@ -271,14 +271,19 @@ def test_origin_independent_layer_preserves_sibling_and_guards_shared_data(proje
     state = rebound.get_json()
     assert state["model"]["dataset"]["columns"]["Book1_A"][0] == 2.75
     previous = set(exports.iterdir())
-    refused = save(state, edits, _render(client, state, edits, file=file))
-    assert refused.status_code == 409 and refused.get_json()["code"] == "origin_copy_layer_scope", (
-        refused.get_json()
+    noted = save(state, edits, _render(client, state, edits, file=file))
+    assert noted.status_code == 201, noted.get_json()
+    missed = noted.get_json()["not_saved"]
+    assert (missed[0]["gid"], missed[0]["kind"], missed[0]["reason"]) == (
+        "Book1_A",
+        "data",
+        "layer_scope",
     )
     # Layer 2 inherits its placement or scales from this host header.
     moving_host = [*edits, dict(gid="axes_0", prop="xlim", value=[-5.0, 10.0])]
-    refused = save(chart, moving_host, _render(client, chart, moving_host, file=file))
-    assert refused.status_code == 409 and refused.get_json()["code"] == "origin_copy_layer_scope", (
-        refused.get_json()
-    )
-    assert set(exports.iterdir()) == previous
+    noted = save(chart, moving_host, _render(client, chart, moving_host, file=file))
+    assert noted.status_code == 201, noted.get_json()
+    assert ("axes_0", "xlim", "layer_scope") in {
+        (e["gid"], e["prop"], e["reason"]) for e in noted.get_json()["not_saved"]
+    }
+    assert len(set(exports.iterdir()) - previous) == 2

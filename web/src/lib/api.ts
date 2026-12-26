@@ -1,4 +1,5 @@
 import { PRODUCT_NAME } from './brand'
+import type { OriginNotSaved } from '@/lib/originNotSaved'
 import { unknownMathSymbol } from './mathError'
 import { effectiveOverride } from './effectiveOverride'
 import type { ChartSourceReceipt } from './chartSourceReceipts'
@@ -4079,6 +4080,14 @@ type OriginCopyReceipt = {
   sibling_previews?: Record<string, OriginPreviewStatus>
   widened_columns?: string[]
   pages?: string[]
+  /** 没有照预览写进副本的项（数据在前）；全部写成时没有这个字段 */
+  not_saved?: OriginNotSaved[]
+  /** 副本与原工程逐字节相同：这次的改动一项都没写进去 */
+  nothing_written?: boolean
+  /** 多页保存时，改动一项都没写进去的图页 */
+  unwritten_pages?: string[]
+  /** 这些图页按没有在 Origin 里核对过的版式写回（整页说明，界面文案待定） */
+  unverified_layout?: string[]
 }
 
 function originPageEdits(panel: PanelObject, revision: string) {

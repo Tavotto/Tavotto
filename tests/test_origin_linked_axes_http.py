@@ -9,7 +9,12 @@ from pathlib import Path
 
 import pytest
 
-from support.origin_http import import_origin_page, post_origin_copy, read_origin_copy
+from support.origin_http import (
+    import_origin_page,
+    noted_origin_copy,
+    post_origin_copy,
+    read_origin_copy,
+)
 from tavotto import app as m
 from tavotto.engine import opju, originaxisstyle, originchart, originwrite
 from test_chart_native_api import (
@@ -87,7 +92,7 @@ def test_two_ordinates_share_only_their_linked_worksheet_abscissa(project):
     file, panel = import_origin_page(client, "dormant.opju", dormant)
     hot = _render(client, panel["chart"], edits, file=file)
     reply = post_origin_copy(client, file, panel, chart=panel["chart"], patches=edits, render=hot)
-    assert reply.status_code == 409, reply.json
+    noted_origin_copy(reply, ("axes_0", "xlim", "unsupported"), ("axes_1", "xlim", "unsupported"))
 
 
 @pytest.mark.parametrize("line_first", [False, True])
@@ -443,7 +448,7 @@ def test_origin_overview_span_moves_and_resizes_with_native_colours(project):
         == cold["chart"]["model"]["axes"][0]["x_spans"]
     )
     _, rejected = save([*patches, dict(gid=gid, prop="size_frac", value=[0.16, 0.08])])
-    assert rejected.status_code == 409
+    noted_origin_copy(rejected, (gid, "size_frac", "unsupported"))
     assert path.read_bytes() == saved
 
 

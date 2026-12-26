@@ -217,6 +217,7 @@ const originNotices = [
   [null, 'storedHistogramCounts', 'originStoredHistogramCounts'],
   ['native_range_controls', 'nativeRangeControls', 'originRangeControls'],
   ['reference_lines', 'missingReferenceLines', 'originReferenceLines'],
+  ['reference_lines_unread', 'unreadReferenceLines', 'originReferenceLinesUnread'],
   ['centroid_symbol', 'centroidSymbols', 'originCentroidSymbol'],
   ['stack_labels', 'stackLabels', 'originStackLabels'],
   ['unresolved_caption', 'unresolvedCaptions', 'originUnresolvedCaptions'],
@@ -231,6 +232,8 @@ const originNotices = [
   ['raster_display', 'rasterDisplays', 'originRasterDisplays'],
   ['surface_appearance', 'surfaceAppearances', 'originSurfaceAppearances'],
   ['drawing_overlay', 'drawingOverlays', 'originDrawingOverlays'],
+  ['symbol_appearance', 'simplifiedSymbols', 'originSymbolAppearance'],
+  ['plot_order', 'plotOrders', 'originPlotOrder'],
   ['density_estimate', 'densityEstimates', 'originDensityEstimate'],
   ['colorbar_style', 'colorbarStyleDefaults', 'originColorbarStyleDefaults'],
 ] as const
