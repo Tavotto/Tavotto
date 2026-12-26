@@ -275,7 +275,8 @@ function Toast({
             )}
           </div>
         ) : (
-          <SwapText className="min-w-0 flex-1" text={text} />
+          // 几条提示合成一条时一句一行
+          <SwapText className={cn('min-w-0 flex-1', text.includes('\n') && 'whitespace-pre-line')} text={text} />
         )
       )}
       {details && (
