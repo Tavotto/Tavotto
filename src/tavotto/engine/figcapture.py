@@ -4026,13 +4026,18 @@ def _colour_links(memo: dict) -> tuple:
             continue
         for signal, table in registry.callbacks.items():
             for cid, ref in table.items():
-                bound = ref() if type(ref) is weakref.WeakMethod else None
-                if type(bound) is not types.MethodType:
+                # 用户可以登记任何带 `__self__` / `__func__` 的对象，取用 WeakMethod 会构造那个类型：先核类型再碰
+                if type(signal) is not str or type(ref) is not weakref.WeakMethod:
                     continue
-                receiver, name = bound.__self__, bound.__func__.__name__
-                if (signal, name) not in _COLOUR_CALLBACKS or id(receiver) not in memo:
+                if ref._meth_type is not types.MethodType:
                     continue
-                if getattr(type(receiver), name, None) is bound.__func__:
+                func, receiver = ref._func_ref(), weakref.ref.__call__(ref)
+                if type(func) is not types.FunctionType or id(receiver) not in memo:
+                    continue
+                name = func.__name__
+                if (signal, name) not in _COLOUR_CALLBACKS:
+                    continue
+                if getattr(type(receiver), name, None) is func:
                     links.append((at, signal, cid, memo[id(receiver)][0], name))
     return tuple(links)
 

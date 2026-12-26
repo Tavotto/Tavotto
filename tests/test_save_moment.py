@@ -446,6 +446,31 @@ def test_a_restored_colorbar_keeps_the_connections_it_had_when_saved():
     plt.close("all")
 
 
+def test_recording_colour_callbacks_never_runs_a_user_callback_object():
+    """登记的若是用户自己的「类方法对象」，看它一眼（WeakMethod 取用）就会执行它的构造函数：不许发生。"""
+    fig = _figure()
+    image = fig.axes[0].imshow([[1, 2], [3, 4]])
+    ran = []
+
+    class Wrapper:
+        def __init__(self, func, owner):
+            ran.append("init")
+            self.__func__, self.__self__ = func, owner
+
+        def __call__(self, *_):
+            ran.append("call")
+
+    keep = Wrapper(type(image).changed, image)
+    image.callbacks.connect("changed", keep)
+    image.norm.callbacks.connect("changed", keep)
+    ran.clear()
+    ledger = figcapture.SaveMomentLedger()
+    ledger.take(fig, 1)
+    copy, reason = ledger.restore(fig)
+    assert reason is None and copy is not None
+    assert ran == []
+
+
 @needs_worker
 def test_clim_edit_after_a_late_change_moves_image_and_colorbar_together(tmp_path):
     """整条路：脚本存完又改了标题，在界面里改色阶范围，结果与没有后续改动的脚本一样。"""
