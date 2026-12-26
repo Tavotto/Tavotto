@@ -119,6 +119,9 @@
     "failed": "無法將「{{name}}」轉換為指令碼。{{reason}}"
   },
   "canvasDrop": {
+    "originSymbolAppearance": "{{names}} 的部分符號以簡化樣式顯示，請核對。",
+    "originPlotOrder": "{{names}} 的圖形疊放次序可能與 Origin 不同，請核對。",
+    "originReferenceLinesUnread": "{{names}} 的參考線未能讀取，請在 Origin 中檢視。",
     "running": "正在執行「{{name}}」，產生的圖會放到此畫布上。",
     "runningFirst_other": "正在執行「{{name}}」。這次未執行其他 {{count}} 個指令碼。",
     "openedAndRunning": "已開啟「{{name}}」所在的專案，並正在執行。",

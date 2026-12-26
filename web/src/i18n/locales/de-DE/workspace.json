@@ -123,6 +123,9 @@
     "failed": "„{{name}}“ konnte nicht in ein Skript umgewandelt werden. {{reason}}"
   },
   "canvasDrop": {
+    "originSymbolAppearance": "Einige Symbole in {{names}} werden vereinfacht dargestellt.",
+    "originPlotOrder": "Die Stapelreihenfolge der Darstellungen in {{names}} kann von Origin abweichen.",
+    "originReferenceLinesUnread": "Die Bezugslinien in {{names}} konnten nicht gelesen werden. Bitte sehen Sie in Origin nach.",
     "running": "„{{name}}“ wird ausgeführt. Die Abbildung wird auf dieser Zeichenfläche platziert.",
     "runningFirst_one": "„{{name}}“ wird ausgeführt. {{count}} weiteres Skript wurde diesmal nicht ausgeführt.",
     "runningFirst_other": "„{{name}}“ wird ausgeführt. {{count}} weitere Skripte wurden diesmal nicht ausgeführt.",

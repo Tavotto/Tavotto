@@ -131,6 +131,9 @@
     "failed": "Не удалось преобразовать «{{name}}» в скрипт. {{reason}}"
   },
   "canvasDrop": {
+    "originSymbolAppearance": "Некоторые символы в {{names}} показаны в упрощённом виде.",
+    "originPlotOrder": "Порядок наложения графиков в {{names}} может отличаться от Origin.",
+    "originReferenceLinesUnread": "Не удалось прочитать линии отсчёта в {{names}}. Посмотрите их в Origin.",
     "running": "Выполняется «{{name}}». Рисунок будет помещён на этот холст.",
     "runningFirst_one": "Выполняется «{{name}}». Ещё {{count}} скрипт на этот раз не запущен.",
     "runningFirst_few": "Выполняется «{{name}}». Ещё {{count}} скрипта на этот раз не запущены.",

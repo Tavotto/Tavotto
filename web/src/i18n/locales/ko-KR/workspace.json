@@ -119,6 +119,9 @@
     "failed": "“{{name}}” 파일을 스크립트로 변환할 수 없습니다. {{reason}}"
   },
   "canvasDrop": {
+    "originSymbolAppearance": "{{names}}의 일부 기호는 단순화된 스타일로 표시되니 확인해 주세요.",
+    "originPlotOrder": "{{names}}의 플롯 겹침 순서가 Origin과 다를 수 있으니 확인해 주세요.",
+    "originReferenceLinesUnread": "{{names}}의 참조선을 읽지 못했습니다. Origin에서 확인해 주세요.",
     "running": "“{{name}}” 파일을 실행하는 중입니다. 그림이 만들어지면 이 캔버스에 배치됩니다.",
     "runningFirst_other": "“{{name}}” 파일을 실행하는 중입니다. 나머지 스크립트 {{count}}개는 이번에 실행하지 않았습니다.",
     "openedAndRunning": "“{{name}}” 파일이 있는 프로젝트를 열고 실행하는 중입니다.",

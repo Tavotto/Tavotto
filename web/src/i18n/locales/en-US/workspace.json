@@ -123,6 +123,8 @@
     "failed": "“{{name}}” couldn’t be turned into a script. {{reason}}"
   },
   "canvasDrop": {
+    "originPlotOrder": "The stacking order of plots in {{names}} may differ from Origin.",
+    "originReferenceLinesUnread": "Reference lines in {{names}} could not be read. View them in Origin.",
     "running": "Running “{{name}}”. Its figure will go on this canvas.",
     "runningFirst_one": "Running “{{name}}”. The other {{count}} script wasn’t run this time.",
     "runningFirst_other": "Running “{{name}}”. The other {{count}} scripts weren’t run this time.",
@@ -143,8 +145,9 @@
     "originUnresolvedTables": "Some worksheet cells or report references in {{names}} could not be read.",
     "originTableAppearance": "Reports in “{{names}}” keep their saved results and do not recalculate.",
     "originTextAppearance": "Check the text in {{names}}. Some labels use approximate styling or retain Origin formatting codes.",
-    "combinedNotices": "{{first}} {{next}}",
+    "combinedNotices": "{{first}}\n{{next}}",
     "originDrawingOverlays": "Some drawing objects in {{names}} remain in the Origin project and are missing from this canvas.",
+    "originSymbolAppearance": "Some symbols in {{names}} are shown in a simplified style.",
     "originDensityEstimate": "Point colors in {{names}} are estimated from the ternary data and update after edits. Colors may differ from Origin.",
     "originColorbarStyleDefaults": "Color scale width, tick styling and title typography in {{names}} are approximate.",
     "originSurfaceAppearances": "{{names}} uses the stored elevation grid, camera and colors. Surface shading and the size of projected labels can differ from Origin.",
