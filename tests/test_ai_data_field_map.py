@@ -600,3 +600,23 @@ def test_a_picked_group_is_never_dropped_by_the_field_map(tmp_path, picks):
     assert "field_map" not in got
     for word in ("none", "unsure"):
         assert R.field_pick(s, s, {**picks, "group": word}) is not None
+
+
+def test_identical_colours_at_one_site_do_not_hide_a_different_value(tmp_path):
+    # 共址且着色值相同的行仍逐行入图；用另一列着色后有冲突，不得用同一结论。
+    rows = [[i % 4, i // 4, 0.01 * i, i + 4] for i in range(R.FIELD_MIN_POSITIONS)]
+    rows += [[*rows[0][:3], 60], [*rows[1][:3], 80]]
+    p = tmp_path / "sites.csv"
+    write_rows(p, ["longitude", "latitude", "offset", "size"], rows)
+    s = adf.inspect_data_source(p, v2=True)
+    got = R.field_pick(s, s, {})
+    assert got and (got["x"], got["y"], got["color"]) == ("longitude", "latitude", "offset")
+    assert R.field_pick(s, s, {"color": "size"}) is None
+    assert len(s.rows) == len(rows)
+
+
+def test_repeated_rows_do_not_make_a_plane_or_dilute_a_conflict():
+    xy = [(i % 4, i // 4, i) for i in range(R.FIELD_MIN_POSITIONS)]
+    assert not R.field_planar(*zip(*(xy[:-1] * 10)))
+    assert R.field_planar(*zip(*(xy + [(0, 0, None), (0, 0, 0)])))
+    assert not R.field_planar(*zip(*(xy + [(0, 0, 1)] + [(1, 0, 1)] * 100)))

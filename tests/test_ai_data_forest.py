@@ -134,3 +134,35 @@ def test_columns_named_in_the_request_are_honoured(project, hint, forest):
     rows = [(*r, w) for r, w in zip(ROWS, (12, 9, 6, 49))]
     out = ask(client, figs, ["Study", "Odds ratio", "CI Low", "CI High", "Weight"], rows, hint=hint)
     assert (codes(out)[0] == "forest") is forest, out
+
+
+@pytest.mark.parametrize("name", ["Cohen’s d", "Cohen's d", "Hedges g", "Glass’s delta"])
+def test_standardized_differences_have_zero_null(name):
+    cols = [name, "95% CI lower", "95% CI upper"]
+    assert C.interval_names(cols) == tuple(cols)
+    assert C.null_value(name, [-0.1]) == "null_zero"
+
+
+@pytest.mark.parametrize(
+    "lo,hi",
+    [
+        ("90% CI lower", "95% CI upper"),
+        ("lower confidence limit", "upper credible limit"),
+        ("CI low 99%", "CI high 95%"),
+    ],
+)
+def test_incompatible_limits_are_not_one_interval(lo, hi):
+    assert C.interval_names(["Estimate", lo, hi]) is None
+
+
+def test_standardized_difference_commits_all_bounds(project):
+    _m, client, figs, _s = project
+    out = ask(
+        client,
+        figs,
+        ["Study", "Cohen's d", "95% CI Low", "95% CI High"],
+        [("Study A", -0.4, -0.8, 0.1), *ROWS],
+    )
+    assert codes(out)[0] == "forest"
+    done = commit(client, out["session"], out["items"][0]["id"]).get_json()
+    assert done["data_check"] == "verified"

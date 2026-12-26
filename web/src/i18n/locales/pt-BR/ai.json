@@ -798,7 +798,7 @@
         "why": "As medidas de cada indivíduo nas duas condições são ligadas por uma linha, mostrando como cada um mudou."
       },
       "trend_facets": {
-        "title": "Linhas em subgráficos empilhados",
+        "title": "Painéis de tendências empilhados",
         "why": "As colunas têm unidades ou escalas diferentes, por isso cada uma tem o próprio subgráfico e eixo y, com um eixo x compartilhado."
       },
       "stacked_bar": {

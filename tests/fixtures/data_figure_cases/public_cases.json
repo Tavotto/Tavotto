@@ -140,8 +140,8 @@
      "bar_points"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A3:U11",
     "header_rows": [
@@ -1528,8 +1528,8 @@
      "ranking_points"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:G62",
     "header_rows": [
@@ -1571,8 +1571,8 @@
     ],
     "x": "time"
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:K118",
     "header_rows": [
@@ -2036,8 +2036,8 @@
     ],
     "x": "genotype"
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:E121",
     "header_rows": [
@@ -2133,8 +2133,8 @@
      "scatter_fit"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:K99",
     "header_rows": [
@@ -2412,7 +2412,7 @@
     ]
    },
    "status": "wrong",
-   "cause": "wrong_method",
+   "cause": "wrong_layout",
    "structure": {
     "region": "A1:D28",
     "header_rows": [
@@ -3324,8 +3324,8 @@
      "line_points"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_layout",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:G1003",
     "header_rows": [
@@ -4680,8 +4680,8 @@
      "ranking_bar"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A7:H12",
     "header_rows": [
@@ -4790,8 +4790,8 @@
      "points_mean"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:Y247",
     "header_rows": [
@@ -5391,8 +5391,8 @@
      "scatter"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:E91",
     "header_rows": [
@@ -5756,8 +5756,8 @@
      "violin_points"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A2:C26",
     "header_rows": [
@@ -5858,8 +5858,8 @@
      "line_points"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A8:I248",
     "header_rows": [
@@ -5901,8 +5901,8 @@
      "paired_lines"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:AA67",
     "header_rows": [

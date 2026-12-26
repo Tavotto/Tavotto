@@ -465,6 +465,8 @@ class DataSummary:
     #: 观测上方或下方附着的汇总行（`Mean` / `SEM` / `n`）写在第几列（`_stat_rows`）：那几行不是观测，读表时去掉；读法的一部分，脚本多包一层
     #: `drop_stat_rows(…)`。None = 读法不变。`stat_rows` 是去掉的那几行 `((行名, 行号), …)`，行号不知道时为 0；只是事实，不进 `to_dict`
     stat_column: int | None = None
+    #: 有日期的小时网格合成时间戳，只有钟点的完整轮次用原行序编号。脚本照同一条规则重读。
+    clock_mode: str | None = None
     stat_rows: tuple[tuple[str, int], ...] = ()
     #: 读的是工作表里的哪一块（ADR 0247 P1，`"B5:F11"`）：整张表读不成、表里只有这一块是数据时才有；其余（常态）None，脚本逐字不变
     region: str | None = None
@@ -3800,6 +3802,68 @@ def _summarize_book(
             raise exc from None
 
 
+def clock_table(table, mode):
+    """只按原行序读完整的等间隔日内网格。缺一行、日期倒退、钟点错位都不补。
+    calendar：工作簿的日期与一天的小数部分。cycles：没有日期的 H:00 列，不虚构日期或实验分组。
+    运行时重读必须仍符合原结构，不能在源文件变化后继续按旧行号分组。
+    """
+    header, rows = table[:2]
+    if mode == "calendar":
+        out = []
+        day = None
+        for i, r in enumerate(rows):
+            stamp = parse_date(r[0])
+            h = i % 24
+            if stamp is None or not math.isclose(float(r[1]) * 24, h, rel_tol=0, abs_tol=1e-8):
+                raise ValueError("date and hour")
+            if day is not None and (stamp != day if h else stamp <= day):
+                raise ValueError("day order")
+            day = stamp
+            out.append([f"{day.isoformat()}T{h:02}:00:00", *r[1:]])
+        if len(out) < 48 or len(out) % 24:
+            raise ValueError("incomplete day")
+        return header, out
+    if mode != "cycles" or len(rows) < 8:
+        raise ValueError("clock series")
+    out = []
+    step = 0
+    for i, r in enumerate(rows):
+        match = re.fullmatch(r"([01]?\d|2[0-3]):00(?::00)?", r[0].strip())
+        if not match or any(parse_cell(v)[0] != "numeric" for v in r[1:]):
+            raise ValueError("clock and measurements")
+        hour = int(match[1])
+        if i == 1:
+            step = hour
+            if not 1 <= step <= 6 or 24 % step:
+                raise ValueError("hour increment")
+        if hour != i * step % 24:
+            raise ValueError("clock order")
+        out.append([str(hour), *r[1:], f"#{i * step // 24 + 1}"])
+    if len(rows) * step % 24 or not 2 <= len(rows) * step // 24 <= 8:
+        raise ValueError("incomplete cycles")
+    return [*header, header[0] + " · #"], out
+
+
+def _clock_mode(header, *, workbook):
+    if len(header) < 2:
+        return None
+    if (
+        workbook
+        and len(header) >= 3
+        and header[0].casefold() in ("date", "日期")
+        and header[1].casefold() in ("time", "时间", "时刻")
+    ):
+        return "calendar"
+    if (
+        not workbook
+        and len(header) < MAX_COLUMNS
+        and header[0].casefold() in ("time", "时刻", "时间")
+        and header[0] + " · #" not in header
+    ):
+        return "cycles"
+    return None
+
+
 def drop_stat_rows(table, j):
     """`(表头, 数据行)` → 同样的一对，去掉第 `j` 列写了字的行（`Mean`、`SEM`、`n`……，观测行这一格是空的）。**运行时函数**：该不该去掉、
     看哪一列只在父进程判一次（`_stat_rows`），脚本照抄结果。只改读进来的表，不碰用户的文件。"""
@@ -3878,6 +3942,14 @@ def _summarize(
         if numbers:
             row_numbers = [row_numbers[0], *(n for i, n in enumerate(numbers) if i not in at)]
         header, rows = drop_stat_rows((header, rows), stat_column)
+    clock = None
+    if v2 and fill_once and not fill and stat_column is None and not unit_cells:
+        clock = _clock_mode(header, workbook=sheet is not None)
+        if clock is not None:
+            try:
+                header, rows = clock_table((header, rows), clock)
+            except ValueError:
+                clock = None
     per = {h: ColumnSummary(h) for h in header}
     # 取值集合只为「分组列」判定：超过 `MAX_GROUP_LEVELS` 个就不再收（长度 > 上限即「太多」）
     levels: dict[str, set[str]] = {h: set() for h in header}
@@ -3937,6 +4009,7 @@ def _summarize(
         fill_down=fill,
         fill_blank=blank,
         stat_column=stat_column,
+        clock_mode=clock,
         stat_rows=stat_rows,
     )
 

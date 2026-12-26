@@ -991,7 +991,7 @@ export default interface Resources {
           "why": "横轴为光子能量，纵轴为 Tauc 值；拟合线与带隙均取自表中，不另行计算。"
         },
         "trend_facets": {
-          "title": "上下分格折线",
+          "title": "上下分格趋势图",
           "why": "几列的单位或量级不同，上下分开画，各用各的纵轴，共用同一个横轴。"
         },
         "violin_points": {

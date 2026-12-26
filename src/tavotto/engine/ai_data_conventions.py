@@ -172,9 +172,34 @@ _UNTREATED = re.compile(
 )
 
 
+def _combination_groups(cols: Sequence[str]) -> bool:
+    """单独处理和组合同时出现。每个组合成分都要有单独列，每个单独列也要出现在组合中。
+    例如 A-1、A-2、B、C、A + B、A + C。后缀只在核对名字时略过，列不合并。
+    """
+    if sum("+" in c for c in cols) < 2 or not unnamed_axis_free(cols):
+        return False
+    singles = set()
+    mixtures = set()
+    for col in cols:
+        parts = tuple(part.strip() for part in col.split("+"))
+        if not all(
+            re.fullmatch(r"[\w.-]+", token) and any(ch.isalpha() for ch in token) for token in parts
+        ):
+            return False
+        if len(parts) == 1:
+            singles.add(re.sub(r"[-_]\d+$", "", parts[0]))
+        elif len(set(parts)) != len(parts):
+            return False
+        else:
+            mixtures.add(frozenset(parts))
+    return len(mixtures) >= 2 and singles == set().union(*mixtures)
+
+
 def all_conditions(cols: Sequence[str]) -> bool:
     """至少三列，而且**每一个**列名都在说一种处理条件，其中至少两个写明加了什么（`-drug, uninfected, 5 µM EFV, 20 µM EFV`）：
     一列横轴都没有，各列是各条件的一组观测。只要有一列说的不是条件（时间、波长、编号）就不算。"""
+    if _combination_groups(cols):
+        return True
     treated = [bool(_SIGNED.match(c.strip()) or _DOSED.match(c.strip())) for c in cols]
     return (
         len(cols) >= 3
@@ -407,6 +432,28 @@ def group_heading(col: str) -> bool:
     return _GROUP_HEADING.match(col.strip()) is not None
 
 
+def comparison_factor(col: str) -> bool:
+    """写明组别、处理或基因型的类别名。"""
+    return group_heading(col) or col.strip().casefold() in {
+        "genotype",
+        "treatment",
+        "condition",
+        "基因型",
+        "处理",
+        "实验条件",
+    }
+
+
+def plot_position(col: str) -> bool:
+    """作图位置的简写。带物理单位的位置列不在内。"""
+    return bool(re.fullmatch(r"(?:pos[_ ]?[xy]|[xy][ _]?pos)", col.strip(), re.I))
+
+
+def grade_heading(col: str) -> bool:
+    """列名明说是等级。连续的分数（score）不算。"""
+    return re.search(r"(?:^|[\s_])(?:grade|grading)$|(?:分级|等级)$", col.strip(), re.I) is not None
+
+
 def compared_pair(cols: Sequence[str]) -> bool:
     """只有两列，第一列明说是对照（`WT | KO`、`Control | Drug`），两列都没写单位：两组观测，不是一列随另一列变。"""
     return (
@@ -619,10 +666,42 @@ def told_units(names: Sequence[str]) -> set[str]:
 
 def _condition_pair(a: str, b: str) -> bool:
     x, y = a.casefold().replace("-", ""), b.casefold().replace("-", "")
+    if {x, y} == {"past", "current"}:
+        return True
     if {x, y} & _FIRST_WORDS and {x, y} & _THEN_WORDS:
         return True
     p, q = _DAY_WORD.fullmatch(a), _DAY_WORD.fullmatch(b)
     return p is not None and q is not None and p[1].lower() == q[1].lower()
+
+
+def condition_levels(cols: Sequence[str]) -> tuple[tuple[str, ...], str] | None:
+    """可分开比较的条件。编号系列须明说负荷、访视或时点，条件按原列的递增顺序。"""
+    if len(cols) == 2:
+        before, after = cols
+        if (
+            before.startswith("前")
+            and after.startswith("后")
+            and before[1:] == after[1:]
+            and before[1:].strip()
+        ):
+            return ("前", "后"), before[1:].strip()
+        return two_conditions(cols)
+    found = [
+        re.fullmatch(r"(load|visit|session|day|week|负荷|访视|时点)[ _-]*(\d+)", c.strip(), re.I)
+        for c in cols
+    ]
+    if len(cols) < 3 or not all(found) or len({m[1].casefold() for m in found}) != 1:
+        return None
+    if any(len(m[2]) > 6 for m in found):
+        return None
+    levels = [int(m[2]) for m in found]
+    return (tuple(cols), "") if levels == sorted(set(levels)) else None
+
+
+def change_heading(name: str, metric: str) -> bool:
+    """变化量明确点名同一指标。"""
+    found = re.fullmatch(r"(?:[△Δ∆]|delta|change)[ _-]*(.+)", name.strip(), re.I)
+    return bool(found and found[1].strip().casefold() == metric.strip().casefold())
 
 
 def two_conditions(cols: Sequence[str]) -> tuple[tuple[str, str], str] | None:
@@ -855,13 +934,34 @@ _DIFFERENCE = re.compile(
 )
 
 
+# 名字中要有完整的统计量，不能只凭 d、g、delta 猜。
+_STANDARDIZED_DIFFERENCE = re.compile(
+    r"(?<![a-z])(?:cohen(?:['’]?s)?[ _-]+d|hedges(?:['’]s?)?[ _-]+g|glass(?:['’]s?)?[ _-]+(?:delta|Δ))(?![a-z])",
+    re.I,
+)
+_INTERVAL_LEVEL = re.compile(r"(\d+(?:\.\d+)?)\s*[%％]")
+_CREDIBLE = re.compile(r"credible", re.I)
+
+
 def interval_names(nums: Sequence[str]) -> tuple[str, str, str] | None:
     """`(估计值, 下限, 上限)` 三列的名字；认不准 = None。上下限要各恰好一列、名字里写明是置信区间（`CI Low`、`LCL`、`95% 置信下限`）：
     只写 `Lower` / `Upper` 不认（可能是范围、一致性界限）。估计值要恰好一列写着估计 / 效应 / 比值 / 差值。"""
     lo = [c for c in nums if _CI.search(c) and _LOW.search(c) and not _HIGH.search(c)]
     hi = [c for c in nums if _CI.search(c) and _HIGH.search(c) and not _LOW.search(c)]
-    est = [c for c in nums if _ESTIMATE.search(c) and not _CI.search(c)]
-    return (est[0], lo[0], hi[0]) if len(lo) == len(hi) == len(est) == 1 else None
+    est = [
+        c
+        for c in nums
+        if (_ESTIMATE.search(c) or _STANDARDIZED_DIFFERENCE.search(c)) and not _CI.search(c)
+    ]
+    if len(lo) != 1 or len(hi) != 1 or len(est) != 1:
+        return None
+    # 不能把不同置信水平，或后验可信区间与置信区间的两端拼在一起。
+    if bool(_CREDIBLE.search(lo[0])) != bool(_CREDIBLE.search(hi[0])):
+        return None
+    levels = {float(level) for c in (lo[0], hi[0]) for level in _INTERVAL_LEVEL.findall(c)}
+    if len(levels) > 1:
+        return None
+    return est[0], lo[0], hi[0]
 
 
 _NULL_COLUMN = re.compile(
@@ -887,7 +987,7 @@ def null_value(est: str, lows: Sequence[float | None]) -> str | None:
         if _LOGGED.search(est):
             return "null_zero"
         return "null_one" if lows and all(v is not None and v > 0 for v in lows) else None
-    return "null_zero" if _DIFFERENCE.search(est) else None
+    return "null_zero" if _DIFFERENCE.search(est) or _STANDARDIZED_DIFFERENCE.search(est) else None
 
 
 # --------------------------------------------------------------------------- Bland-Altman（两种方法的差值对均值）
@@ -996,6 +1096,26 @@ _QUANTITY = frozenset(
 )
 
 
+_SETTING = re.compile(r"\[\s*([A-Za-zα-ωΑ-Ω]\w*)\s*=\s*([-+]?\d+(?:\.\d+)?)\s*\]$")
+
+
+def _parameter_series(ys: Sequence[str]) -> tuple[str, list[str]] | None:
+    """如 Power (mW) [d=0.2]、[d=0.5]、[d=1]。只有第一列有量名，参数同名且水平互异。"""
+    if len(ys) < 3 or not (first := _SETTING.search(ys[0])):
+        return None
+    title = ys[0][: first.start()].strip()
+    if not title or not _BRACKET_TAIL.search(title) or "[" in title:
+        return None
+    levels = {float(first[2])}
+    for col in ys[1:]:
+        if not (m := _SETTING.fullmatch(col)) or m[1] != first[1]:
+            return None
+        levels.add(float(m[2]))
+    if len(levels) != len(ys):
+        return None
+    return title, [first[0], *ys[1:]]
+
+
 def shared_quantity(ys: Sequence[str]) -> tuple[str, list[str]] | None:
     """几条曲线的共同量名 → `(纵轴标题, 每条在图例里的短名)`；没有 = None。
 
@@ -1004,6 +1124,8 @@ def shared_quantity(ys: Sequence[str]) -> tuple[str, list[str]] | None:
     短名会变空或重名时图例保留原名。"""
     if len(ys) < 2:
         return None
+    if series := _parameter_series(ys):
+        return series
     tails = [_BRACKET_TAIL.search(y) for y in ys]
     units = {m[1].strip() if m else None for m in tails}
     if len(units) != 1:
@@ -1028,6 +1150,8 @@ def shared_quantity(ys: Sequence[str]) -> tuple[str, list[str]] | None:
     short = [" ".join(b[:-k]) for b in bodies]
     if any(not n for n in short) or len({n.casefold() for n in short}) != len(short):
         short = list(ys)
+    if part[0] == "·":  # 分层表头分隔符不属于共同量名
+        part = part[1:]
     title = " ".join(part)
     return (f"{title} ({unit})" if unit else title), short
 

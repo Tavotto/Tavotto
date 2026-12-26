@@ -66,6 +66,7 @@ from .ai_data_figure import (
     apply_numcat,
     apply_stack,
     apply_tags,
+    clock_table,
     cut_tail,
     date_number,
     delimited_records,
@@ -1826,6 +1827,8 @@ def ticks_touch(labels, gap=1 / 3, room=0.0):
             if box.x1 + gap * box.height / lines > nxt.x0:
                 return True
             continue
+        if turn == 1.0 and box.overlaps(nxt):
+            return True  # 竖排时外框就是实际行高，混排文字的行高可能大于字号
         step = abs(
             b.get_transform().transform(b.get_position())[0]
             - a.get_transform().transform(a.get_position())[0]
@@ -2010,6 +2013,31 @@ def fit_ylabels(fig, floor=None):
     return moved
 
 
+def fit_vertical_labels(fig, max_width=None):
+    """竖排到字号下限仍有相邻标签重叠时，量实际字框再加宽。受期刊图宽限制，未指定时至多两倍。"""
+    width, height = fig.get_size_inches()
+    cap = max_width if max_width is not None else 2 * width
+    if cap <= width:
+        return
+    fig.draw_without_rendering()
+    factor = 1.0
+    for ax in fig.axes:
+        if any(type(art).__name__ == "QuadMesh" for art in ax.collections):
+            continue  # 热图按格子间距隔列显示标签
+        labels = [t for t in ax.get_xticklabels() if t.get_text()]
+        if len(labels) < 2 or not all(t.get_rotation() == 90 for t in labels):
+            continue
+        boxes = [t.get_window_extent() for t in labels]
+        for a, b in zip(boxes, boxes[1:]):
+            if a.overlaps(b):
+                distance = abs(a.x0 + a.x1 - b.x0 - b.x1) / 2
+                if distance:
+                    factor = max(factor, (a.width + b.width) * 0.55 / distance)
+    if factor > 1:
+        fig.set_size_inches(min(cap, factor * width), height)
+        fig.tight_layout()
+
+
 def fit_fonts(fig, floor=None, step=0.5, max_width=None):
     """排完版后的收尾：先摆图例（`place_legends`：图内放得下就图内，放不下挪到图外），再在给了 `floor`（期刊的字号下限）时，
     让**同一类文字一起**往下退字号，直到互不干涉或退到下限为止。三类各自一个字号：刻度数字、轴标题（含子图标题）、图例。
@@ -2028,6 +2056,7 @@ def fit_fonts(fig, floor=None, step=0.5, max_width=None):
         fig.tight_layout()
         if fit_ylabels(fig, floor):  # 刻度转了、坐标区矮了：标题按新的高度再量一次
             fig.tight_layout()
+        fit_vertical_labels(fig, max_width)
     if floor is None:
         return
 
@@ -2229,6 +2258,7 @@ RUNTIME_FUNCTIONS = (
     fill_header,
     layered_table,
     fill_groups,
+    clock_table,
     drop_stat_rows,
     text_grid,
     region_cells,
@@ -2337,6 +2367,7 @@ RUNTIME_FUNCTIONS = (
     ticks_touch,
     fit_category_ticks,
     fit_ylabels,
+    fit_vertical_labels,
     fit_fonts,
     signif_marks,
     fit_rank_rows,
@@ -3639,6 +3670,38 @@ def _series_palette(recipe) -> list[str]:
     return base
 
 
+def _trend_xlabel(recipe, summary):
+    x = recipe.x
+    if summary.clock_mode and x == summary.columns[0]:
+        if summary.clock_mode == "calendar":
+            return adf.LAYER_SEP.join(summary.columns[:2])
+        return f"{x} (h)"
+    if stem := recipe_mod.repeated_axis_name(summary, x):
+        if not adf._NAME_BRACKET.search(stem) and not adf.unit_key(stem):
+            return f"{stem} ({summary.col_units[x]})"
+    # 分箱坐标属于多组，图例已区分条件，横轴只写公共量名。
+    if len(recipe.y) > 1 and recipe_mod._bin_center(x) and (layer := adf.layer_of(x)):
+        heads = {e[0] for y in recipe.y if (e := adf.layer_of(y))}
+        if layer[0] in heads and len(heads) == len(recipe.y):
+            return adf.axis_label(x, summary).removeprefix(layer[0] + adf.LAYER_SEP)
+    return adf.axis_label(x, summary)
+
+
+def _date_ticks(summary):
+    lines = ["        ax.xaxis_date()"]
+    if summary.clock_mode == "calendar":
+        lines += [
+            "        import matplotlib.dates as mdates",
+            "        locator = mdates.AutoDateLocator(minticks=3, maxticks=5)",
+            "        ax.xaxis.set_major_locator(locator)",
+            "        dates = mdates.ConciseDateFormatter(locator)",
+            "        dates.formats[2] = dates.zero_formats[2] = '%m-%d'",
+            "        dates.offset_formats[2] = '%Y'",
+            "        ax.xaxis.set_major_formatter(dates)",
+        ]
+    return lines
+
+
 def _render_trend(entry, recipe, data_rel, stem, style) -> str:
     is_xlsx = _is_xlsx(entry)
     x_is_date = entry.summary.per_column[recipe.x].kind == "date"
@@ -3684,7 +3747,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         f"UNIT = {recipe.unit!r}",
         *([f"ERR = {recipe.to_dict()['err']!r}"] if recipe.err is not None else []),
         f"X_IS_DATE = {x_is_date!r}",
-        f"XLABEL = {typeset_units(adf.axis_label(recipe.x, entry.summary))!r}",
+        f"XLABEL = {typeset_units(_trend_xlabel(recipe, entry.summary))!r}",
         f"YLABEL = {typeset_units(ylabel)!r}",
         f"YLABELS = {[typeset_units(n) for n in legend_names or [adf.axis_label(y, legend_units) for y in recipe.y]]!r}",
         f"PALETTE = {_series_palette(recipe)!r}",
@@ -3830,7 +3893,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
             L.append("        if k == 0:")
             L.append("            ax.invert_xaxis()")
         if x_is_date:
-            L.append("        ax.xaxis_date()")
+            L += _date_ticks(entry.summary)
         if recipe.scale in ("log_x", "log_xy"):
             L.append('        ax.set_xscale("log")')
         if recipe.scale in ("log_y", "log_xy"):
@@ -3863,7 +3926,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         "            ax.set_ylabel(YLABEL)",
     ]
     if x_is_date:
-        L.append("        ax.xaxis_date()")
+        L += _date_ticks(entry.summary)
     if recipe.scale in ("log_y", "log_xy"):
         L.append('        ax.set_yscale("log")')
     if recipe.scale in ("log_x", "log_xy"):
@@ -3883,7 +3946,13 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
             "        if top > 0:",
             "            ax.set_ylim(-0.25 * top, 1.1 * top)",
         ]
-    if not x_is_date and not large and recipe.scale in ("linear", "log_y"):
+    if (
+        entry.summary.clock_mode == "cycles"
+        and recipe.x == entry.summary.columns[0]
+        and recipe.scale in ("linear", "log_y")
+    ):
+        L.append("        ax.set_xticks(range(0, 24, 4))")
+    elif not x_is_date and not large and recipe.scale in ("linear", "log_y"):
         L += [
             "        if all(float(x).is_integer() for xs, _vs in pools for x in xs):",
             "            ax.locator_params(axis='x', integer=True)  # 整数步（第几步、第几次）：不标半步",
@@ -4426,7 +4495,7 @@ def _value_label(recipe, summary) -> str:
     if (
         recipe.stack_factors and recipe.stack_x is not None
     ):  # 同一个量的两个条件：量名就是两列共同的那一截
-        found = conventions.two_conditions(recipe.stack)
+        found = conventions.condition_levels(recipe.stack)
         if not found or not found[1]:  # 没有共同的量名：轴标题不能只写一个单位（#2944）
             return ""
         label = adf.axis_label(found[1])
@@ -4451,6 +4520,8 @@ def _value_label(recipe, summary) -> str:
 
 def _filled(expr: str, summary, prefix: str = "") -> str:
     """组名只写在每组第一行（`fill_down`）、附着汇总行（`stat_column`）的表才多包一层；其余逐字不变。"""
+    if summary.clock_mode:
+        return f"{prefix}clock_table({expr}, {summary.clock_mode!r})"
     fill = summary.fill_down
     if summary.stat_column is not None:
         return f"{prefix}drop_stat_rows({expr}, {summary.stat_column!r})"

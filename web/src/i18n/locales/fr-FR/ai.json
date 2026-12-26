@@ -798,7 +798,7 @@
         "why": "Les mesures de chaque sujet dans les deux conditions sont reliées par un segment, ce qui montre l’évolution de chacun."
       },
       "trend_facets": {
-        "title": "Courbes en panneaux superposés",
+        "title": "Tendances en panneaux superposés",
         "why": "Les colonnes ont des unités ou des ordres de grandeur différents : chacune dispose de son propre panneau et de son propre axe des y, avec un axe des x commun."
       },
       "stacked_bar": {

@@ -181,3 +181,75 @@ def test_the_error_bars_lie_along_the_value_axis(tmp_path):
     assert R.FigureRecipe.from_dict(top.to_dict()) == top
     script = T.render_recipe_script(entry, top, data_rel="t.csv", stem="t").script
     assert "centers, pos, xerr=errs" in script and "yerr=" not in script
+
+
+def test_single_treatments_and_mixtures_are_separate_groups(tmp_path):
+    cols = ["DrugA-1", "DrugA-2", "DrugB", "DrugC", "DrugA + DrugB", "DrugA + DrugC"]
+    rows = [[i + 1, *[(i + j) % 7 for j in range(len(cols))]] for i in range(7)]
+    top = _items(tmp_path, ["Replicates", *cols], rows)[0]
+    assert top["values"]["family"] == "comparison"
+    assert top["values"]["y"] == cols
+
+
+@pytest.mark.parametrize("extra", ["Time", "A + D", "A + A", "20", "mean", "A + "])
+def test_combination_evidence_must_cover_every_column(extra):
+    assert not C.all_conditions(["A", "B", "C", "A + B", "B + C", extra])
+
+
+def test_each_numbered_load_is_a_condition_not_a_replicate(tmp_path):
+    rows = [[name, group, a, b, a + b] for name, group, a, b in _rows()]
+    levels = ["load1", "load2", "load3"]
+    items = _items(tmp_path, ["Subject", "Cohort", *levels], rows)
+    v = items[0]["values"]
+    assert (v["family"], v["y"], v["group"]) == ("comparison", levels, "Cohort")
+    assert items[0]["facts"]["drawn"] == 36 and items[0]["facts"]["groups"] == 6
+    assert not any(i["title_code"] == "paired_lines" for i in items)
+
+
+@pytest.mark.parametrize(
+    "cols",
+    [
+        ("load1", "load1", "load3"),
+        ("visit1", "load2", "visit3"),
+        ("Replicate1", "Replicate2", "Replicate3"),
+        ("load2", "load1", "load3"),
+    ],
+)
+def test_numbering_alone_does_not_make_a_series_of_conditions(cols):
+    assert C.condition_levels(cols) is None
+
+
+def _scores():
+    return [[i + 1, (i % 2) + 1, 30 + i, 36 + i % 4, 6 + i % 4 - i, i * 0.8] for i in range(22)]
+
+
+SCORES = ["序号", "组别", "前量表得分", "后量表得分", "△量表得分", "其他指标"]
+
+
+def test_a_checked_change_column_identifies_the_visits_with_a_coded_group(tmp_path):
+    top = _items(tmp_path, SCORES, _scores())[0]
+    v = top["values"]
+    assert top["title_code"] == "box_points"
+    assert (v["family"], v["y"], v["group"]) == ("comparison", SCORES[2:4], "组别")
+    assert top["facts"]["drawn"] == 44 and top["facts"]["groups"] == 4
+    assert v["x"] is None
+
+
+@pytest.mark.parametrize("bad", ["value", "label", "missing", "group"])
+def test_inconsistent_or_unlabelled_change_is_not_visit_evidence(tmp_path, bad):
+    head, rows = SCORES.copy(), _scores()
+    if bad == "value":
+        rows[7][4] += 1
+    elif bad == "label":
+        head[4] = "△另一量表"
+    elif bad == "missing":
+        rows[2][4] = ""
+    else:
+        head[1] = "年份"
+    v = _items(tmp_path, head, rows)[0]["values"]
+    assert v["y"] != SCORES[2:4]
+
+
+def test_user_named_response_wins_over_a_consistent_change(tmp_path):
+    v = _items(tmp_path, SCORES, _scores(), hint="比较其他指标")[0]["values"]
+    assert v["y"] == ["其他指标"]
