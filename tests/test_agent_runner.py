@@ -2525,15 +2525,15 @@ class TestChatReasoningReplay:
 @pytest.mark.parametrize(
     ("task", "extra", "expected"),
     [
-        ("figure_edit", [], 120.0),
+        ("figure_edit", [], 300.0),
+        ("figure_edit", ["--request-timeout", "7"], 7.0),
+        ("figure_edit", ["--max-seconds", "1"], 1.0),
         ("convert_to_editable", [], 300.0),
         ("convert_to_editable", ["--request-timeout", "7"], 7.0),
         ("convert_to_editable", ["--max-seconds", "1"], 1.0),
     ],
 )
-def test_cli_long_conversion_request_stays_within_total_deadline(
-    tmp_path, monkeypatch, task, extra, expected
-):
+def test_cli_long_request_stays_within_total_deadline(tmp_path, monkeypatch, task, extra, expected):
     import logging
 
     from tavotto.engine.agent_runner import runner_cli as runner_main

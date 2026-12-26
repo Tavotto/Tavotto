@@ -519,6 +519,7 @@ def test_end_to_end_lands_existing_keys_and_replays_identically():
     assert out["mode"] == "figure" and out["grid"] is None
     assert out["notes"][0]["code"] == "in_figure"
     assert len(out["labels"]) == 2  # 图里没有标签：在画布上加
+    assert not any("index" in x for x in out["labels"])
     props = {p["prop"] for p in out["panels"][0]["patches"]}
     assert props <= {"size_mm", "position"}  # 落成的全是现有键
     assert out["page"]["w"] == pytest.approx(80.0)
@@ -886,6 +887,133 @@ def test_pinned_labels_follow_their_axes_when_the_outer_layout_moves_them(monkey
     got = {(x["gid"], x["prop"]): x["value"] for x in p.patches}
     assert list(got) == [("axes_0.texts_0", "pos_frac")]
     assert got["axes_0.texts_0", "pos_frac"] == pytest.approx([0.14, 0.212])  # 锚点同移 (4, 10) mm
+
+
+def _cand(letter, x):
+    return (
+        {"gid": f"fig.texts_{letter}", "anchor": [x / 100, 0.9]},
+        ord(letter) - 97,
+        [x, 10, x + 3, 14],
+    )
+
+
+@pytest.mark.parametrize(
+    ("letters", "known"), [("ab", True), ("cd", True), ("ac", False), ("xy", False), ("uv", False)]
+)
+def test_letters_need_not_start_at_a_but_must_be_consecutive(letters, known):
+    """整页连续编号之后，一张图里可能是 (c)(d)：再点一次要照样认得。x y、u v 多半是变量名，不认。"""
+    plots = {"axes_0": [20, 20, 45, 60], "axes_1": [70, 20, 95, 60]}
+    got = quicklayoutfig._assign_labels([_cand(c, x) for c, x in zip(letters, (10, 60))], plots)
+    assert [chr(97 + lab.letter) for lab in got] == (list(letters) if known else [])
+
+
+def _numbered(monkeypatch, figures, outside, boxes=None, used=None):
+    """`figures`：{图: 自带的序号原文列表}；没有自带序号的给空列表。返回（每张图的第一个字母, 改写后的文字）。"""
+
+    class Fake:
+        def __init__(self, texts):
+            self.mains = [0, 1]
+            self.label_mode = "move" if texts else "canvas"
+            self.labels = [
+                quicklayoutfig.Label(gid=f"t{i}", rect=[0, 0, 1, 1], anchor=(0, 0), letter=ord(t.strip("()").lower()) - 97, group=str(i))
+                for i, t in enumerate(texts)
+            ]  # fmt: skip
+
+    monkeypatch.setattr(quicklayoutfig, "analyze", lambda m: Fake(m["texts"]))
+    monkeypatch.setattr(quicklayout, "_render", lambda _p, _patches: None)
+    panels = []
+    for i, (key, texts) in enumerate(figures.items()):
+        p = quicklayout.Panel(key=key, rel_id=key, base=[], box=(boxes or {}).get(key, [0, i * 50, 10, 10]), render=None)  # fmt: skip
+        p.manifest = {
+            "texts": texts,
+            "elements": [
+                {"gid": f"t{j}", "editable": [{"prop": "text", "value": t}]}
+                for j, t in enumerate(texts)
+            ],
+        }
+        panels.append(p)
+    first = quicklayout._number_page(panels, [{"key": k} for k in outside], None, used)
+    return first, {p.key: [x["value"] for x in p.patches] for p in panels}
+
+
+def test_the_page_is_numbered_in_reading_order_keeping_each_writing(monkeypatch):
+    first, texts = _numbered(
+        monkeypatch, {"p": [], "q": ["(a)", "(b)"], "r": [], "s": ["A", "B"]}, ["p", "r"]
+    )
+    assert first == {"p": 0, "q": 1, "r": 3, "s": 4}
+    assert texts == {"p": [], "q": ["(b)", "(c)"], "r": [], "s": ["E", "F"]}
+    # 阅读顺序按摆放，不按传进来的顺序；本来就对的不写覆盖
+    first, texts = _numbered(
+        monkeypatch, {"p": [], "q": ["a", "b"]}, ["p"], {"p": [0, 50, 9, 9], "q": [0, 0, 9, 9]}
+    )
+    assert first == {"q": 0, "p": 2} and texts == {"p": [], "q": []}
+
+
+def test_letters_used_by_figures_left_alone_are_skipped(monkeypatch):
+    """锁定 / 没选中的图已占的字母跳过（维护者 2026-12-26 定）。自带序号的图要一段连着的，否则下次认不出。"""
+    first, texts = _numbered(
+        monkeypatch, {"p": [], "q": ["(a)", "(b)"], "r": []}, ["p", "r"], used={0, 2}
+    )
+    assert first == {"p": 1, "q": 3, "r": 5}
+    assert texts["q"] == ["(d)", "(e)"]
+    # 一张自带序号的都没有也要跳
+    first, _ = _numbered(monkeypatch, {"p": [], "r": []}, ["p", "r"], used={0, 1})
+    assert first == {"p": 2, "r": 3}
+    # 跳过之后超出上限：什么都不改
+    full = set(range(quicklayoutfig.MAX_LETTERS - 1))
+    first, texts = _numbered(monkeypatch, {"p": [], "q": ["a", "b"]}, ["p"], used=full)
+    assert first == {} and texts["q"] == []
+
+
+def test_figures_on_one_row_are_numbered_left_to_right_despite_a_hair_of_offset(monkeypatch):
+    """求解器没给网格时按位置排：同一行差 0.01 mm 不算上下两行，不然序号左右颠倒。"""
+    first, _ = _numbered(
+        monkeypatch,
+        {"right": [], "left": ["a", "b"], "below": []},
+        ["right", "below"],
+        {"left": [0, 10.01, 9, 9], "right": [50, 10, 9, 9], "below": [0, 40, 9, 9]},
+    )
+    assert first == {"left": 0, "right": 2, "below": 3}
+
+
+@pytest.mark.parametrize(
+    ("rect", "inside"), [([1, 1, 4, 4], True), ([-0.3, 1, 4, 4], False), ([57, 1, 60.4, 4], False)]
+)
+def test_letters_sticking_out_of_the_figure_are_noticed(monkeypatch, rect, inside):
+    lab = quicklayoutfig.Label(gid="t", rect=rect, anchor=(0, 0), letter=0, group="axes_0")
+    fake = type("A", (), {"size": (60.0, 40.0), "labels": [lab]})()
+    monkeypatch.setattr(quicklayoutfig, "analyze", lambda _m: fake)
+    assert quicklayout._letters_inside({}) is inside
+
+
+def test_numbering_is_left_alone_without_own_letters_or_with_too_many(monkeypatch):
+    assert _numbered(monkeypatch, {"p": [], "q": []}, ["p", "q"]) == ({}, {"p": [], "q": []})
+    many = {f"p{i}": ["(a)", "(b)", "(c)"] for i in range(7)}
+    first, texts = _numbered(monkeypatch, many, [])
+    assert first == {} and not any(texts.values())
+
+
+def test_letters_written_on_the_figure_follow_their_axes_from_the_first_time(monkeypatch):
+    """脚本用 `fig.text(…)` 写的 (a)(b)：位置是整张图的比例，图一缩小就露在图外、怎么也排不成。第一次排版就要跟着子图走；
+    用 `ax.text` 写的 matplotlib 自己会带着走，不写多余的覆盖。"""
+    mains = [
+        quicklayoutfig.MainAxes(gid=f"axes_{i}", plot=r, ink=r, equal=False)
+        for i, r in enumerate(([20, 20, 45, 60], [70, 20, 95, 60]))
+    ]
+    gids = ("fig.texts_0", "axes_1.texts_0")
+    labels = [
+        quicklayoutfig.Label(gid=g, rect=[x, 10, x + 3, 14], anchor=(x / 100, 0.14), letter=i, group=f"axes_{i}")
+        for i, (g, x) in enumerate(zip(gids, (10, 60), strict=True))
+    ]  # fmt: skip
+    a = quicklayoutfig.Analysis(
+        size=(100.0, 80.0), mains=mains, colorbars=[], shared=[], labels=labels, obstacles=[],
+        label_mode="move", group_of={m.gid: m.gid for m in mains},
+    )  # fmt: skip
+    monkeypatch.setattr(quicklayoutfig, "analyze", lambda _m: a)
+    p = quicklayout.Panel(key="k", rel_id="s.py", base=[], box=[0, 0, 100, 80], render=None)
+    quicklayout._carry_texts(p, [100, 100], {"axes_0": [0.24, 0.3, 0.25, 0.4]})
+    assert [(x["gid"], x["prop"]) for x in p.patches] == [("fig.texts_0", "pos_frac")]
+    assert p.patches[0]["value"] == pytest.approx([0.14, 0.212])
 
 
 @needs_worker
