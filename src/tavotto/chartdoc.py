@@ -169,6 +169,16 @@ def _related(a: str, b: str) -> bool:
     return a.startswith(b + ".") or b.startswith(a + ".")
 
 
+def _spaced(ticks, step) -> bool:
+    """画面上实际的主刻度是否按这个间隔排（对数轴按数量级排）。间隔回读值不作数。"""
+    if not ticks or len(ticks) < 2 or not step:
+        return True
+    pairs = list(zip(ticks, ticks[1:], strict=False))
+    return all(_same(b - a, step) for a, b in pairs) or all(
+        a > 0 and b > 0 and _same(math.log10(b / a), step) for a, b in pairs
+    )
+
+
 def _unapplied(edits: list[dict], manifest: dict) -> list[str]:
     """回读核对：没有生效的覆盖项逐条列出来。"""
     fields, failed = _fields(manifest), []
@@ -191,6 +201,8 @@ def _unapplied(edits: list[dict], manifest: dict) -> list[str]:
             failed.append(f"{gid}.{prop}")
         elif gate and have.get(gate[0]) != gate[1]:
             failed.append(f"{gid}.{prop}（需要 {gate[0]}={gate[1]}）")
+        elif prop == "major_step" and not _spaced(have.get("major_values"), edit["value"]):
+            failed.append(f"{gid}.{prop}（画面上的刻度间隔不是这个值）")
     return failed
 
 
@@ -294,7 +306,7 @@ def _legend_samples(svg: bytes, manifest: dict) -> dict:
             if ident in owners:
                 samples.setdefault(owners[ident], []).extend(pending)
                 pending = []
-            elif not ident.startswith("text_"):
+            elif not ident.startswith(("text_", legend + ".")):  # 标题不是样本
                 pending.append(ident)
     return samples
 
@@ -305,7 +317,7 @@ def _objects(document: dict, svg: bytes, result: dict) -> list[dict]:
     model = document["chart"]["model"]
     series = {f"series:{item['id']}": item for item in model["series"]}
     columns = model["dataset"]["columns"]
-    metadata = model["dataset"].get("column_metadata", {})
+    metadata = model.get("column_metadata", {})
     samples = _legend_samples(svg, result["manifest"])
     roles, members = result["gid_roles"], result["svg_members"]
     found, series_gids = [], {}
@@ -400,8 +412,6 @@ def set_data(doc_path, column, row, value, doc_out) -> dict:
         document = _read(doc_path)
         dataset = document["chart"]["model"]["dataset"]
         columns = {name: list(cells) for name, cells in dataset["columns"].items()}
-        if dataset.get("column_metadata", {}).get(column, {}).get("result"):
-            raise ChartDocError(f"{column} 只有结果值、没有原始样本，不能重算")
         if column not in columns or not 0 <= row < len(columns[column]):
             raise ChartDocError(f"没有这个单元格：{column}[{row}]")
         columns[column][row] = value

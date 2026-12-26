@@ -3720,8 +3720,12 @@ def _validate_worksheet_links(model, columns):
             _keys(info, chartfields.COLUMN_METADATA_KEYS, "column metadata")
             if not info:
                 raise ChartModelError("chart_model_invalid", "empty column metadata")
-            for value in info.values():
-                _str(value, "column metadata text")
+            for key, value in info.items():
+                # result 标记「这一列只有结果、没有原始样本」，不能重算、不能改。
+                if key != "result":
+                    _str(value, "column metadata text")
+                elif value is not True:
+                    raise ChartModelError("chart_model_invalid", "result marker must be true")
 
 
 def _validate_columns(columns, series, tables):

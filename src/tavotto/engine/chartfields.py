@@ -606,7 +606,7 @@ TOP_X_TITLE_KEYS = ("text", "fontfamily", "inward", "outward")
 TRANSLATED_RANGE_KEYS = ("parent", "child", "dimension", "offset")
 RANGE_VIEW_KEYS = ("overview", "span", "detail", "date_caption", "resize_label")
 RANGE_PRESET_LABEL_KEYS = ("id", "text")
-COLUMN_METADATA_KEYS = ("label", "unit", "comment", "parameter")
+COLUMN_METADATA_KEYS = ("label", "unit", "comment", "parameter", "result")
 MEAN_MARKERS_KEYS = (
     "samples",
     "visible",
