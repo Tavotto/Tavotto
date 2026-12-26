@@ -1502,6 +1502,51 @@ def panel_columns(s: adf.DataSummary, ys: list[str] | tuple[str, ...]) -> tuple[
     return tuple(order.index(k) for k in keys)
 
 
+def _distribution_profiles(s: adf.DataSummary):
+    """分段编号沿行展开，每个样品沿完整网格的和都为 1 或都为 100。
+    按列逐个核对，不把编号当样本，不改量纲，也不强行归一化。
+    """
+    if not s.rows or s.large is not None or s.sections or len(s.grid) != 1:
+        return None
+    x = s.grid[0]
+    if not re.fullmatch(
+        r"(?:fractions?|bins?|channels?|馏分|组分|区间|通道)\s*(?:#|no\.?|number|index|序号|编号)?",
+        x.strip(),
+        re.I,
+    ):
+        return None
+    start = s.columns.index(x)
+    if start and (start != 1 or not _blank_column(s, s.columns[0])):
+        return None
+    ys = s.columns[start + 1 :]
+    if (
+        not 3 <= len(ys) <= MULTI_Y_MAX
+        or s.per_column[x].numeric != len(s.rows)
+        or not multi_y_ok(s, ys)
+        or error_columns(s)
+    ):
+        return None
+    scale = None
+    for c in ys:
+        if (
+            s.per_column[c].numeric != len(s.rows)
+            or _unit_of(c, s) not in (None, "%")
+            or c in s.constant
+            or c in s.row_index
+            or re.fullmatch(r"n|count|样本量", c, re.I)
+        ):
+            return None
+        data = _numbers(s, c)
+        if min(data) < 0 or max(data) > 100:
+            return None
+        total = math.fsum(data)
+        if scale is None:
+            scale = 1 if total < 2 else 100
+        if not math.isclose(total, scale, rel_tol=1e-6):
+            return None
+    return x, tuple(ys)
+
+
 def _normalized_signal(s: adf.DataSummary) -> str | None:
     """时间、原信号、与初值的比、比值的自然对数。逐行验证三种表示确实等价，只选已给出的比值。"""
     if (
@@ -7494,6 +7539,8 @@ def default_candidates(
         ]
         if results:
             picks["y"] = results[0]
+    elif unasked and values and (curves := _distribution_profiles(values)):
+        picks = {**original_picks, "x": curves[0], "y": list(curves[1])}
     elif unasked and named_xy_pairs(values):  # 表头写明每两列是一组 x / y
         picks = {**(picks or {}), "wide": "xy_pairs"}
     elif (
@@ -7686,6 +7733,8 @@ def _settled_axes(s: adf.DataSummary, top: FigureRecipe) -> bool:
     for pick in (_logged_measurements(s), _reported_quantity(s)):
         if pick and top.x == (None if pick["x"] == "none" else pick["x"]) and top.y == (pick["y"],):
             return True
+    if top.family == "trend" and len(top.y) >= 3 and (top.x, top.y) == _distribution_profiles(s):
+        return True
     if top.x == s.columns[0]:
         if s.indexed_traces and top.y == tuple(s.columns[1:]):
             return True
