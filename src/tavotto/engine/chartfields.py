@@ -72,6 +72,8 @@ AXES_KEYS = (
     "gridlines",
     "grid_dash_stroke",
     "data_on_top",
+    "clip_data",
+    "grid_on_top",
     "reference_dash_stroke",
     "polar",
     "inner_angular_axis",

@@ -3092,6 +3092,10 @@ def _read_layer(
         ax["gridlines"] = gridlines
         # Origin measures grid dashes on the page grid, not in pen widths.
         planar = not waterfall and (radial_bubbles or not (polar or spatial))
+        # 图层开关“网格线画在数据之上”（Grid on Top of Data）：置位 0x04。
+        on_top = planar and not radial_bubbles and not coordinate_system and layer[104] & 4
+        if on_top and reader.native_grid_on_top:
+            ax["grid_on_top"] = True
         # A waterfall floor takes the page pen only where a dashed grid is actually drawn.
         floor_dashes = (
             waterfall
@@ -8450,6 +8454,10 @@ def _read_layer(
     if not coordinate_system and not layer[104] & 8 and reader.native_data_on_top:
         for axis in axes:
             axis["data_on_top"] = True
+            # “数据裁剪到图框”开着（置位 0x20）：贴边符号照 Origin 在框线处裁掉。
+            # 只置 0x01 的图层仍整枚画出。
+            if layer[138] & 0x20 and not radial_bubbles and reader.native_clip_data:
+                axis["clip_data"] = True
     return originlayers.bound_page(
         root,
         engine,

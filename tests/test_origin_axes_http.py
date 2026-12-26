@@ -2004,3 +2004,81 @@ def test_a_faded_box_with_a_border_asks_before_saving(project):
     shown = _view(client, accepted)
     cold = _view(client, _open(client, _save(client, accepted, shown), "copy"))
     assert cold["svg"] == shown["svg"]
+
+
+def _rendered(client, name, page):
+    raw = (Path(__file__).parent / "fixtures/origin" / name).read_bytes()
+    asset = client.post(f"/api/assets/import?name=x.opju&page={page}", data=raw).get_json()
+    panel = asset["imported_chart"]
+    hot = _render(client, panel["chart"], panel["overrides"], file=asset["id"])
+    return panel["chart"]["model"], list(ET.fromstring(hot["svg"]).iter())
+
+
+def test_heatmap_grid_set_above_the_data_is_not_covered_by_its_cells(project):
+    client, _ = project
+    model, elements = _rendered(client, "originlab/HeatmapLabel.opju", "Graph2")
+    assert any(ax.get("grid_on_top") for ax in model["axes"])
+    grids = [i for i, e in enumerate(elements) if (e.get("id") or "").startswith("tv-grid-")]
+    fills = [
+        max(i for i, e in enumerate(elements) if e in set(group.iter()))
+        for group in elements
+        if re.fullmatch(r"axes_\d+\.fill_\d+", group.get("id") or "")
+    ]
+    assert grids and fills and min(grids) > max(fills)
+
+
+def test_no_grid_line_is_ruled_along_an_axis_end_that_has_no_frame(project):
+    client, _ = project
+    model, elements = _rendered(client, "originlab/gradbars.opju", "Graph1")
+    assert not any(ax.get("grid_on_top") for ax in model["axes"])
+    lines = [
+        float(path.get("d").split()[2])
+        for group in elements
+        if (group.get("id") or "").startswith("tv-grid-y")
+        for path in group.iter(f"{NS}path")
+    ]
+    # 四行之间三条，加上被 X 轴线盖住的底端一条；没有框线的顶端那条 Origin 不画。
+    top = model["axes"][0]["rect"][1]
+    assert len(lines) == 4 and min(lines) > top + 1
+
+
+def test_marker_only_group_legend_frame_ends_inside_the_page_without_moving_the_legend(project):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/Schoeller.opju").read_bytes()
+    asset = client.post("/api/assets/import?name=x.opju&page=Graph3", data=raw).get_json()
+    panel = asset["imported_chart"]
+    hot = _render(client, panel["chart"], panel["overrides"], file=asset["id"])
+    svg = ET.fromstring(hot["svg"])
+    [group] = [g for g in svg.iter() if g.get("id") == "axes_0.legend"]
+    frame = next(group.iter(f"{NS}path"))
+    right = max(float(v) for v in re.findall(r"[-\d.]+", frame.get("d"))[::2])
+    page = float(svg.get("viewBox").split()[2])
+    legend = next(e for e in hot["manifest"]["elements"] if e["gid"] == "axes_0.legend")
+    # 图例盒（选中框、拖动、存回读到的位置）仍是对称内边距的那一个；只有画出的框收回右边。
+    box_right = (legend["bbox"][0] + legend["bbox"][2]) * page
+    assert box_right - right == pytest.approx(0.17 * 18, abs=0.05)
+    assert right < page < box_right
+
+
+@pytest.mark.parametrize(
+    ("name", "clipped"),
+    [("originlab/clusterellipse.opju", [True]), ("originlab/xrdpdf.opju", [True, False])],
+)
+def test_edge_symbols_are_cut_at_the_frame_only_where_the_layer_clips_data(project, name, clipped):
+    # Origin 里实测：“数据裁剪到图框”开着时，压在坐标范围端点上的符号被框线切掉一半；
+    # xrdpdf 下层没开，基线上的三角整枚伸到框外。
+    client, _ = project
+    model, elements = _rendered(client, name, "Graph1")
+    assert [ax.get("clip_data", False) for ax in model["axes"]] == clipped
+    parents = {child: parent for parent in elements for child in parent}
+    cut = {}
+    for use in (e for e in elements if e.tag.endswith("}use")):
+        node, clip, owner = use, bool(use.get("clip-path")), None
+        while node in parents:
+            node = parents[node]
+            clip |= bool(node.get("clip-path"))
+            owner = owner or re.match(r"axes_(\d+)\.lines_", node.get("id") or "")
+        if owner:
+            cut.setdefault(int(owner[1]), set()).add(clip)
+    assert cut and all(found == {clipped[axis]} for axis, found in cut.items())
+    assert (False in clipped) == any(False in found for found in cut.values())

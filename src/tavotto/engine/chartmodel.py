@@ -3053,6 +3053,10 @@ def _validate_axis_kind(ax, i):
         )
     if "data_on_top" in ax and ax["data_on_top"] is not True:
         raise ChartModelError("chart_model_invalid", "data_on_top")
+    if "clip_data" in ax and (ax["clip_data"] is not True or "data_on_top" not in ax):
+        raise ChartModelError("chart_model_invalid", "clip_data")
+    if "grid_on_top" in ax and (ax["grid_on_top"] is not True or "gridlines" not in ax):
+        raise ChartModelError("chart_model_invalid", "grid_on_top")
     if "grid_dash_stroke" in ax:
         if (
             not ax.get("gridlines")

@@ -91,6 +91,8 @@ interface WorksheetCaptionPart {
 export interface ChartAxes {
   series_order?: string[][]
   data_on_top?: true
+  clip_data?: true
+  grid_on_top?: true
   grid_dash_stroke?: ChartDashStroke & { unit_pt?: number }
   reference_dash_stroke?: ChartDashStroke & { unit_pt?: number }
   spatial_major_grid?: ChartGridPen & {
@@ -1377,6 +1379,8 @@ export function validateChartModel(model: unknown): ChartVerdict {
     }
     if ('spatial_major_grid' in ax && ('gridlines' in ax || !validSpatialGrid(ax.spatial_major_grid as ChartAxes['spatial_major_grid'], (ax.depth_projection as ChartAxes['depth_projection'])?.camera))) return invalid()
     if ('data_on_top' in ax && ax.data_on_top !== true) return invalid()
+    if ('clip_data' in ax && (ax.clip_data !== true || !('data_on_top' in ax))) return invalid()
+  if ('grid_on_top' in ax && (ax.grid_on_top !== true || !('gridlines' in ax))) return invalid()
     if ('grid_dash_stroke' in ax && (!ax.gridlines || !Object.keys(ax.gridlines).length
       || 'camera' in ((ax.depth_projection as object | undefined) ?? {}) || ('polar' in ax && !(ax.polar && typeof ax.polar === 'object' && ('radial_grid' in ax.polar || 'angular_category' in ax.polar))) || !validDashStroke(ax.grid_dash_stroke, true))) return invalid()
     if ('reference_dash_stroke' in ax
