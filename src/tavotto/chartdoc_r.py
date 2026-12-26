@@ -57,22 +57,91 @@ def _numbers(text):
     return [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", text)]
 
 
-def gridlines(svg: str, colors) -> set:
-    """(direction, position) of every straight line drawn in one of the grid colours."""
-    found = set()
-    for node in ET.fromstring(svg.encode("utf-8")).iter():
-        if node.tag not in (_SVG + "line", _SVG + "polyline", _SVG + "path"):
-            continue
-        stroke = re.search(r"stroke: *(#[0-9a-fA-F]{6})", node.get("style", ""))
-        ends = _numbers(node.get("points") or node.get("d") or "")
-        if not stroke or stroke[1].upper() not in colors or len(ends) != 4:
-            continue
-        x0, y0, x1, y1 = ends
+def _style(node, name):
+    found = re.search(rf"(?<![\w-]){name}: *(#[0-9a-fA-F]{{6}}|none|[\d.]+)", node.get("style", ""))
+    return found and found[1].upper()
+
+
+def _box(node):
+    """(x0, y0, x1, y1) of a rectangle written as <rect> or as a four-point path."""
+    if node.tag == _SVG + "rect":
+        x0, y0 = float(node.get("x", "0")), float(node.get("y", "0"))
+        w, h = node.get("width", "0"), node.get("height", "0")
+        if w.endswith("%") or h.endswith("%"):
+            return None
+        return x0, y0, x0 + float(w.rstrip("pt")), y0 + float(h.rstrip("pt"))
+    values = _numbers(node.get("d", ""))
+    if len(values) != 8:
+        return None
+    return min(values[0::2]), min(values[1::2]), max(values[0::2]), max(values[1::2])
+
+
+def _default_stroke(root):
+    """svglite strokes whatever does not say otherwise in black, from its style sheet."""
+    return "#000000" if any(n.get("class") == "svglite" for n in root) else None
+
+
+def segments(svg: str, legend_left: float) -> list:
+    """Every straight axis-parallel stroke: (colour, direction, position, from, to, width).
+
+    Covers grid lines, panel border, axis lines and tick marks of both drawings.
+    """
+    root = ET.fromstring(svg.encode("utf-8"))
+    shapes = {n.get("id"): n for n in root.iter(_SVG + "path") if n.get("id")}
+    hidden = (_SVG + "defs", _SVG + "clipPath")
+    defined = {n for d in root.iter() if d.tag in hidden for n in d.iter()}
+    default = _default_stroke(root)
+    found = []
+
+    def add(node, points, shift=(0.0, 0.0)):
+        x0, y0, x1, y1 = (v + shift[i % 2] for i, v in enumerate(points))
+        color = _style(node, "stroke") or default
+        if color in (None, "NONE") or min(x0, x1) >= legend_left:
+            return
+        width = float(_style(node, "stroke-width") or 0.75)
         if abs(y0 - y1) < 1e-3:
-            found.add(("y", y0))
+            found.append((color, "y", y0, min(x0, x1), max(x0, x1), width))
         elif abs(x0 - x1) < 1e-3:
-            found.add(("x", x0))
+            found.append((color, "x", x0, min(y0, y1), max(y0, y1), width))
+
+    for node in root.iter():
+        if node in defined:
+            continue
+        if node.tag == _SVG + "use":
+            shape = shapes.get((node.get("{http://www.w3.org/1999/xlink}href") or "")[1:])
+            ends = _numbers(shape.get("d", "")) if shape is not None else []
+            if len(ends) == 4:
+                add(node, ends, (float(node.get("x", "0")), float(node.get("y", "0"))))
+        elif node.tag == _SVG + "line":
+            add(node, [float(node.get(k)) for k in ("x1", "y1", "x2", "y2")])
+        elif node.tag in (_SVG + "polyline", _SVG + "path"):
+            ends = _numbers(node.get("points") or node.get("d") or "")
+            if len(ends) == 4:
+                add(node, ends)
+        elif node.tag == _SVG + "rect" and _style(node, "fill") in (None, "NONE"):
+            box = _box(node)
+            if box and box[0] > 0:  # the page's own outline is not part of the axes
+                x0, y0, x1, y1 = box
+                for side in (
+                    (x0, y0, x1, y0),
+                    (x0, y1, x1, y1),
+                    (x0, y0, x0, y1),
+                    (x1, y0, x1, y1),
+                ):
+                    add(node, side)
     return found
+
+
+def background(svg: str, panel) -> str:
+    """The colour filling the plotting area (white when nothing fills it)."""
+    color = "#FFFFFF"
+    for node in ET.fromstring(svg.encode("utf-8")).iter():
+        if node.tag not in (_SVG + "rect", _SVG + "path"):
+            continue
+        fill, box = _style(node, "fill"), _box(node)
+        if fill and fill != "NONE" and box and max(abs(a - b) for a, b in zip(box, panel)) < 0.5:
+            color = fill
+    return color
 
 
 def landmarks(svg: str, legend_left: float, fills) -> dict:
@@ -113,12 +182,13 @@ def landmarks(svg: str, legend_left: float, fills) -> dict:
             if x0 >= legend_left:
                 keys[fill[1].upper()] = (x0, y0, x1, y1)
             else:
-                bars.append((fill[1].upper(), x0, y0, x1, y1))
+                edge = _style(node, "stroke") or _default_stroke(root)
+                bars.append((fill[1].upper(), x0, y0, x1, y1, edge if edge != "NONE" else None))
     return dict(texts=texts, keys=keys, bars=sorted(bars))
 
 
-def _grid_colors(axes: dict) -> set:
-    return {line["color"].upper() for line in axes["gridlines"].values()}
+def _corners(panel: dict) -> tuple:
+    return panel["x0"], panel["y0"], panel["x1"], panel["y1"]
 
 
 def _inside(mark, box):
@@ -325,8 +395,10 @@ def build(facts: dict, source: str) -> dict:
         targets=targets,
         source_texts=marks["texts"],
         source_keys=marks["keys"],
+        panel=panel,
         source_bars=drawn,
-        source_grid=gridlines(source, _grid_colors(axes)),
+        source_segments=segments(source, legend_left),
+        source_background=background(source, _corners(panel)),
     )
 
 
@@ -373,8 +445,12 @@ def calibrate(found: dict, render, passes: int = 3) -> dict:
     return result
 
 
+def _place(bar):
+    return bar[1], bar[2]
+
+
 def verify(found: dict, svg: str) -> list[str]:
-    """Differences from R's drawing: texts (position, font, size, colour), keys, bars, gridlines.
+    """Differences from R's drawing: texts, legend keys, bars, straight strokes, background.
 
     The legend title's position is a known gap of the format (no alignment field);
     it does not refuse the figure, but its amount is always warned about.
@@ -410,17 +486,28 @@ def verify(found: dict, svg: str) -> list[str]:
     bars = found["source_bars"]
     got = landmarks(svg, left, {b[0] for b in bars})["bars"]
     if len(got) != len(bars) or any(
-        a[0] != b[0] or max(abs(x - y) for x, y in zip(a[1:], b[1:])) > TOLERANCE_PT
-        for a, b in zip(sorted(bars), got)
+        (a[0], a[5]) != (b[0], b[5])
+        or max(abs(x - y) for x, y in zip(a[1:5], b[1:5])) > TOLERANCE_PT
+        for a, b in zip(sorted(bars, key=_place), sorted(got, key=_place))
     ):
-        wrong.append("柱子的位置、大小或颜色对不上")
-    theirs, mine = found["source_grid"], gridlines(svg, _grid_colors(found["axes"][0]))
-    for one, other, name in ((theirs, mine, "少画"), (mine, theirs, "多画")):
-        missed = sum(
-            not any(d == e and abs(a - b) <= TOLERANCE_PT for e, b in other) for d, a in one
+        wrong.append("柱子的位置、大小、填充色或描边色对不上")
+
+    def alike(a, b):
+        return (
+            a[:2] == b[:2]
+            and max(abs(x - y) for x, y in zip(a[2:5], b[2:5])) <= TOLERANCE_PT
+            and abs(a[5] - b[5]) <= 0.1
         )
+
+    theirs, mine = found["source_segments"], segments(svg, left)
+    for one, other, name in ((theirs, mine, "少画"), (mine, theirs, "多画")):
+        missed = [a for a in one if not any(alike(a, b) for b in other)]
         if missed:
-            wrong.append(f"网格线{name} {missed} 条")
+            colors = "、".join(sorted({m[0] for m in missed}))
+            wrong.append(f"网格线、边框、轴线或刻度线{name} {len(missed)} 条（{colors}）")
+    paper = background(svg, _corners(found["panel"]))
+    if paper != found["source_background"]:
+        wrong.append(f"绘图区底色是 {paper}，R 是 {found['source_background']}")
     return wrong
 
 
