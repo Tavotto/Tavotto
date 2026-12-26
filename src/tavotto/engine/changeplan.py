@@ -47,6 +47,7 @@ from . import (
     drawdetail,
     drawhost,
     drawlinks,
+    drawstyle,
     figure_facts as facts_mod,
     figureverify,
     interference,
@@ -4524,7 +4525,9 @@ def revise_drawing(
 
     `first` 是第一版回包；没有要改的、改坏了、或量得出的毛病反而更多，原样还回 `first`。失败抛 `PlanFailure`（调用方用第一版）。"""
     page = canvas.get("page")
-    before = svgdraw.findings(svgdraw.to_objects(drawing["svg"], page), page)
+    objects = svgdraw.to_objects(drawing["svg"], page)
+    geometry = svgdraw.findings(objects, page)
+    before = geometry + drawstyle.feedback(objects)
     svg = _edited_svg(drawing["svg"], instruction, canvas, before, selection, images, images_sent)
     if svg == drawing["svg"]:
         return first
@@ -4535,7 +4538,7 @@ def revise_drawing(
     if len(new["ops"]) < len(ops):
         return first
     after = svgdraw.findings(svgdraw.to_objects(svg, page), page)
-    if len(after) > len(before) or _links_worse(drawing["svg"], svg, page):
+    if len(after) > len(geometry) or _links_worse(drawing["svg"], svg, page):
         return first
     return {**new, "unhandled": first["unhandled"], "drawing": {"svg": svg}}
 
