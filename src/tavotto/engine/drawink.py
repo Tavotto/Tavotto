@@ -120,7 +120,9 @@ class _Ink:
         return True
 
     def sees(self, a: Point, b: Point, box: Box) -> bool:
-        return _crosses(_rotate(a, self.pivot, -self.deg), _rotate(b, self.pivot, -self.deg), box)
+        if self.deg:
+            a, b = _rotate(a, self.pivot, -self.deg), _rotate(b, self.pivot, -self.deg)
+        return _crosses(a, b, box)
 
 
 def _ink(o: dict) -> list[_Ink]:
@@ -152,6 +154,13 @@ def _crosses(a: Point, b: Point, box: Box) -> bool:
     """线段有没有从框里穿过（Liang–Barsky）。"""
     x0, y0 = a
     x1, y1 = b
+    if (
+        (x0 < box[0] and x1 < box[0])
+        or (x0 > box[2] and x1 > box[2])
+        or (y0 < box[1] and y1 < box[1])
+        or (y0 > box[3] and y1 > box[3])
+    ):
+        return False
     lo, hi = 0.0, 1.0
     for p, q in (
         (x0 - x1, x0 - box[0]),
@@ -275,6 +284,22 @@ class _Layer:
                 winding += 1 if y0 < y1 else -1
         return bool(winding % 2) if o.get("fillRule") == "evenodd" else winding != 0
 
+    def _clear_center(self, ink: _Ink, box: Box) -> bool:
+        """椭圆与圆角矩形都包住四边中点组成的菱形。连同描边余量仍在其中就不用展开轮廓。"""
+        o = self.obj
+        if o["type"] != "shape" or o.get("shape") not in ("ellipse", "rect"):
+            return False
+        # 以内描边的中线为界，居中和外描边也成立。不从填充色或文字中心推断。
+        rx, ry = o["w"] / 2 - self.stroke, o["h"] / 2 - self.stroke
+        if rx <= 0 or ry <= 0:
+            return False
+        mid, deg = _middle(o), vectorgeom.rotation_of(o)
+        for point in _corners(box):
+            x, y = _rotate(_rotate(point, ink.pivot, ink.deg), mid, -deg)
+            if abs(x - mid[0]) / rx + abs(y - mid[1]) / ry >= 1 - 1e-8:
+                return False
+        return True
+
     def strikes(self, ink: _Ink) -> bool:
         if not self.stroke:
             return False
@@ -287,6 +312,8 @@ class _Layer:
             # 带字的圆片、方框，边擦到文字框的四角不算穿字。
             top = bottom = (top + bottom) / 2
         box = _grow((left, top, right, bottom), self.stroke)
+        if self._clear_center(ink, box):
+            return False
         return any(ink.sees(a, b, box) for a, b in self.segments)
 
 

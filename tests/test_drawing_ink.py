@@ -256,3 +256,53 @@ def test_stops_with_transparency_or_multiple_layers_need_a_real_background():
     assert "对比度" not in issues(transparent, text(color="#fff"))
     assert "对比度" not in issues(pale, CIRCLE, text(color="#fff"))
     assert "对比度" not in issues(pale, text("label", color="#fff"), PAPER)
+
+
+@pytest.mark.parametrize(
+    "tile",
+    [
+        "<ellipse cx='45' cy='29' rx='11' ry='8'/>",
+        "<rect x='32' y='19' width='26' height='20' rx='6'/>",
+    ],
+)
+@pytest.mark.parametrize("angle", [0, 36, 90, 165])
+def test_label_in_the_center_of_a_badge_needs_no_flattening(tile, angle, monkeypatch):
+    frame = tile.replace("/>", " stroke='#123' fill='#ffffff' stroke-width='.35'/>")
+    stuff = objects(frame, text("Ion", deg=angle))
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("文字连同描边余量完全落在内接菱形里，不必展开整圈")
+
+    monkeypatch.setattr(scenecurves, "flatten", unexpected)
+    assert not svgdraw.findings(stuff, PAGE)
+    stuff[1]["color"] = "#eeeeee"
+    assert "对比度" in "".join(svgdraw.findings(stuff, PAGE))
+
+
+@pytest.mark.parametrize("align", ["inside", "center", "outside"])
+@pytest.mark.parametrize("kind", ["ellipse", "rect"])
+def test_badge_shortcut_preserves_the_actual_stroke_check(kind, align):
+    from tavotto.engine import drawink
+
+    frame = (
+        "<rect x='31' y='22' width='28' height='14' stroke='#123' stroke-width='2' fill='none'/>"
+    )
+    badge, label = objects(frame, text())
+    badge.update(shape=kind, strokeAlign=align, cornerRadius=3)
+    for turn in [0, 29, 90]:
+        layer = drawink._Layer(0, {**badge, "rotationDeg": turn})
+        assert layer.segments
+        for dy in (-7, -4, 0, 4, 7):
+            for dx in (-14, -10, -3, 0, 3, 10, 14):
+                for deg in (0, 42, 90):
+                    line = {**label, "x": label["x"] + dx, "y": label["y"] + dy, "rotationDeg": deg}
+                    (ink,) = drawink._ink(line)
+                    left, top, right, bottom = ink.local
+                    inset = min(0.2, (bottom - top) / 4)
+                    top, bottom = top + inset, bottom - inset
+                    x, y = ink.oriented[:2]
+                    a, b, c, d = layer.bounds
+                    if a < x < c and b < y < d:
+                        top = bottom = (top + bottom) / 2
+                    box = drawink._grow((left, top, right, bottom), layer.stroke)
+                    assert layer.strikes(ink) == any(ink.sees(p, q, box) for p, q in layer.segments)

@@ -427,7 +427,8 @@ def _arrows(objs: list[dict]) -> tuple[list[tuple], list[tuple], bool]:
 def _land_part(page: dict | None):
     def land(part: str) -> list[dict]:
         try:
-            return _landed(part, {}, page)
+            # 单独量实体只看这部分，不能把组合里的白底当成整幅画的空白纸张。
+            return _landed(part, {}, page, fragment=True)
         except SvgDrawError:
             return []
 

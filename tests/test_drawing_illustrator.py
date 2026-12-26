@@ -329,3 +329,19 @@ def test_only_real_components_reach_the_drawing_importer_in_a_nested_revision(mo
     assert added["rows"][0]["groupPath"] == ["Top", "Bottom"]
     assert not any(doc.findall(".//s:rect", NS) for doc in seen)
     assert sum(len(doc.findall("./s:g/s:g/s:circle", NS)) for doc in seen) == 1
+
+
+def test_review_fragment_preserves_the_same_white_base_as_the_full_artwork():
+    from tavotto.engine import svgdraw
+
+    sheet = "<g id='Substrate'>" + BACK + "</g>"
+    full = svgdraw.to_objects(svg(sheet, CELL), PAGE)
+    assert full[0]["fill"] == "#ffffff"
+    source, _ = svgdraw.tidy(svg(sheet), PAGE)
+    (part,) = svgdraw._land_part(PAGE)(source)
+    assert (part["fill"], part["w"], part["h"]) == ("#ffffff", 180, 120)
+
+
+def test_rotated_white_sheet_is_a_real_element_even_when_its_local_box_fills_the_page():
+    (first, *_) = land(BACK.replace("<rect ", "<rect transform='rotate(30 90 60)' "), CELL)
+    assert first.get("fill") == "#ffffff"
