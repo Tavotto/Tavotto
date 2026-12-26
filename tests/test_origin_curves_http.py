@@ -1620,9 +1620,9 @@ def test_older_column_top_symbols_preview_their_ink_size_before_saving(project, 
 
 
 @pytest.mark.parametrize(
-    "missing", [("angular_rim", "label_box"), ("angular_rim",), ("label_box",)]
+    "missing", [(), ("angular_rim", "label_box"), ("angular_rim",), ("label_box",)]
 )
-def test_a_polar_panel_imported_before_a_polar_refinement_still_saves(
+def test_a_polar_panel_saves_whichever_refinements_it_was_imported_with(
     project, monkeypatch, missing
 ):
     client, _ = project
@@ -1640,8 +1640,14 @@ def test_a_polar_panel_imported_before_a_polar_refinement_still_saves(
         mp.setattr(originchart, "import_view", older)
         asset, panel = import_origin_page(client, "Older.opju", raw)
     chart = panel["chart"]
-    edits = [*panel["overrides"], dict(gid="axes_0.xticks", prop="fontsize", value=20)]
+    edits = [
+        *panel["overrides"],
+        dict(gid="axes_0.xticks", prop="fontsize", value=20),
+        dict(gid="axes_0.yticks", prop="fontsize", value=24),
+    ]
     hot = _render(client, chart, edits, file=asset)
+    # 半径标签画在数据之上时改字号仍然生效
+    assert re.search(r"font-size: 24px[^>]*>32<", hot["svg"])
     saved = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
     assert saved.status_code == 201, saved.get_json()
 

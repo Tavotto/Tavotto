@@ -270,6 +270,21 @@ class _RimTick(ThetaTick):
             line.set_markeredgecolor(ink)
 
 
+class _OverDataTick(RadialTick):
+    """Origin paints the radius labels over the plotted data."""
+
+    def draw(self, renderer):
+        label = self.label1
+        visible = label.get_visible()
+        try:
+            if self.get_visible() and visible:
+                self.axes._foreground_labels.labels.append(label)
+                label.set_visible(False)
+            super().draw(renderer)
+        finally:
+            label.set_visible(visible)
+
+
 class _RulerTick(RadialTick):
     """The first radial edge follows the label angle even on a full circle."""
 
@@ -714,6 +729,12 @@ def configure(ax, policy, columns, inner_axis=None):
             _WorksheetRings(step) if ax._rulers else _IncludeOrigin(_SpokeRings(step))
         )
         return
+    if "label_box" in policy:
+        ax.yaxis._tick_class = _OverDataTick
+        ax.yaxis.reset_ticks()
+        foreground = ax._foreground_labels = _ForegroundLabels()
+        foreground.set_zorder(4.9)  # Over the data, under a legend.
+        ax.add_artist(foreground)
     step = policy["angular_step_deg"]
     ax.xaxis.set_major_locator(
         FixedLocator([math.radians(i * step) for i in range(math.ceil(360 / step))])
