@@ -288,6 +288,22 @@ LINE_KEY_STYLE = dict(handlelength=2.23, handletextpad=0.26, labelspacing=0.293)
 LINE_KEY_HEADROOM = 0.162
 
 
+# The colour key of a radial bubble plot, measured on Origin 2027 (Arial) at
+# 12, 18, 24 and 32 pt with 4, 8 and 12 rows. The saved box is the painted one:
+# (rows - 1) rows plus 1.14 em, with swatches 0.8 em high and 1.79 em wide.
+BUBBLE_KEY_STYLE = dict(borderpad=0.0, handlelength=1.79, handletextpad=0.51)
+BUBBLE_KEY_PADDING = [0.235, 0.174, 0, 0]
+BUBBLE_KEY_HEIGHT = 0.8
+_BUBBLE_EDGES = 1.14
+# The line the text itself takes in one row.
+_BUBBLE_TEXT_LINE = 0.957
+
+
+def bubble_key_spacing(height, fontsize, rows):
+    """The labelspacing which puts the rows of the saved box where Origin does."""
+    return (height / fontsize - _BUBBLE_EDGES) / max(1, rows - 1) - _BUBBLE_TEXT_LINE
+
+
 def legend_style(border, *, marker_only=False):
     # Centre-line widths, adjacent text gaps and baseline pitch were measured
     # on native 12, 16 and 24 pt pages of the same categorical legend.

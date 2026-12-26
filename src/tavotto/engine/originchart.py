@@ -7539,6 +7539,21 @@ def _read_layer(
             # frame can differ from the box in the author's saved page preview.
             diagnostics.append("text_appearance")
             placement["axes"] = ax["id"]
+        bubble_keys = bool(
+            radial_bubbles
+            and anchor is None
+            and not placement
+            and len(items) > 1
+            and all("member" in item for item in items)
+            and 0 <= originrowgroups.bubble_key_spacing(legrect[3], size, len(items)) <= 10
+        )
+        if bubble_keys:
+            padding = originrowgroups.BUBBLE_KEY_PADDING
+            placement = dict(
+                anchor="upper left",
+                handle_height=(originrowgroups.BUBBLE_KEY_HEIGHT - 0.35 * 0.7) / 0.65,
+                row_padding=dict(clear=padding, painted=padding),
+            )
         # Line samples of a grouped legend have their own box metrics.
         line_keys = bool(
             placement
@@ -7784,6 +7799,11 @@ def _read_layer(
             spacing["handletextpad"] = originlegend.SPACE_EM
             if layout is not None:
                 layout["legend"] = replace(layout["legend"], stale_scale=native_scale)
+        if bubble_keys:
+            spacing.update(originrowgroups.BUBBLE_KEY_STYLE)
+            spacing["labelspacing"] = originrowgroups.bubble_key_spacing(
+                legrect[3], size, len(items)
+            )
         # A box with neither brush nor a visible pen is no box.
         if not image_key:
             if (
