@@ -1288,6 +1288,7 @@
     "rotatePanelSkipped_many": "{{count}} figuras não foram giradas (as figuras só giram em incrementos de 90°)",
     "rotatePanelSkipped_other": "{{count}} figuras não foram giradas (as figuras só giram em incrementos de 90°)",
     "quickLayoutDone": "Layout concluído",
+    "quickLayoutUnchanged": "O layout já está organizado. Nada foi alterado.",
     "quickLayoutUndo": "Desfazer",
     "quickLayoutTooFew": "São necessárias pelo menos duas figuras",
     "quickLayoutStale": "As figuras mudaram. Execute o Layout automático novamente.",
@@ -2440,6 +2441,7 @@
   "quickLayout": {
     "targetLabel": "Largura",
     "target": {
+      "auto": "Automático",
       "double": "Duas colunas",
       "page": "Página inteira",
       "single": "Uma coluna"

@@ -174,3 +174,13 @@ export async function prepareAttachment(file: File): Promise<PrepareOutcome> {
     dec?.close()
   }
 }
+
+/** Blob → base64 文字（不带 `data:` 头）；读不了就抛 */
+export function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(String(r.result).split(',')[1] ?? '')
+    r.onerror = () => reject(r.error)
+    r.readAsDataURL(blob)
+  })
+}

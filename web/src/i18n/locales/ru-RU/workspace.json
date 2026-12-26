@@ -1357,6 +1357,7 @@
     "rotatePanelSkipped_many": "{{count}} рисунков не повёрнуты (рисунки поворачиваются только с шагом 90°)",
     "rotatePanelSkipped_other": "{{count}} рисунка не повёрнуты (рисунки поворачиваются только с шагом 90°)",
     "quickLayoutDone": "Компоновка завершена",
+    "quickLayoutUnchanged": "Компоновка уже аккуратная. Изменений не внесено.",
     "quickLayoutUndo": "Отменить",
     "quickLayoutTooFew": "Нужно не менее двух рисунков",
     "quickLayoutStale": "Рисунки изменились. Запустите автокомпоновку снова.",
@@ -2534,6 +2535,7 @@
   "quickLayout": {
     "targetLabel": "Ширина",
     "target": {
+      "auto": "Авто",
       "double": "Две колонки",
       "page": "Вся страница",
       "single": "Одна колонка"

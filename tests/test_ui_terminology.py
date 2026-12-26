@@ -129,6 +129,13 @@ REGISTER_EXEMPT: dict[tuple[str, str], str] = {
         "web:zh-CN",
         "dialogs:announcement.gallery.title",
     ): "维护者亲拟定稿的新功能卡标题（Desk c-a0331f400d）：「图表库」按原文保留",
+    **{
+        (
+            "web:zh-CN",
+            f"ai:dataFigureV2.reference.{key}",
+        ): "维护者批准的参考图说明（Desk c-7255bb7ac3）：「图表类型」按原文保留"
+        for key in ("matched", "matchedChart", "noMatch", "colorsOnly", "unknown")
+    },
 }
 
 

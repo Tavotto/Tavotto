@@ -628,6 +628,38 @@
     "installing": "正在準備相依套件，完成後會重新檢查修改…"
   },
   "dataFigureV2": {
+    "reference": {
+      "label": "參考圖",
+      "add": "點擊或拖入論文圖",
+      "hint": "選擇一張圖，或直接貼上截圖",
+      "replace": "更換參考圖",
+      "remove": "移除參考圖",
+      "privacy": "參考圖會傳送給你連接的 AI，Tavotto 不會保存。",
+      "reading": "正在分析參考圖…",
+      "tag": "依參考圖",
+      "matched": "已採用參考圖的圖表類型與配色。",
+      "matchedChart": "已採用參考圖的圖表類型。",
+      "noMatch": "目前資料不適用參考圖的圖表類型，已保留推薦圖形。",
+      "colorsOnly": "目前資料不適用參考圖的圖表類型，僅採用其配色。",
+      "unknown": "未能辨識參考圖的圖表類型，已保留推薦圖形。",
+      "partly": "已採用參考圖的樣式，以下內容除外：{{items}}。",
+      "panels": "參考圖包含多個子圖，已採用其中最大的一個。",
+      "error": {
+        "no_connection": "連接 AI 後即可使用參考圖。",
+        "no_vision": "目前的 AI 模型不支援圖片，請更換模型後重試。",
+        "unreadable": "圖片無法讀取，請選擇 PNG、JPEG 或 WebP 格式的檔案。",
+        "failed": "參考圖分析未完成，請重試。"
+      },
+      "unmet": {
+        "raw_points": "原始資料點",
+        "error": "誤差線",
+        "fit_line": "擬合線",
+        "horizontal": "橫向排列",
+        "log_x": "橫軸對數刻度",
+        "log_y": "縱軸對數刻度",
+        "sorted": "依數值排序"
+      }
+    },
     "option": {
       "skip_other": "不繪製這 {{count}} 列",
       "extract": "只使用其中的數字"
@@ -682,6 +714,7 @@
       },
       "bar_error": {
         "title": "長條圖 + 誤差線",
+        "why_points": "各組平均值一目了然，誤差線表示{{error}}；每個原始資料點也已標出。",
         "why": "各組平均值一目了然，誤差線表示{{error}}；個別資料點會被長條遮住。"
       },
       "line_points": {
@@ -937,6 +970,8 @@
     "list": {
       "heading": "資料",
       "fileMeta": "{{rows}} 列 · {{columns}} 欄",
+      "statRow": "{{name}}（第 {{line}} 列）",
+      "statRows_other": "已排除 {{count}} 列彙總",
       "sheets_other": "{{count}} 個工作表",
       "blocks_other": "{{count}} 塊資料",
       "unsure": "不確定",

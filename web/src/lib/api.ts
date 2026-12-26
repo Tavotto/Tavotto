@@ -5052,6 +5052,10 @@ export interface EngineRenderResponse {
   workdir_hint?: WorkdirConfirmation
   /** 写已有文件被系统拒绝（别的程序占着 / 只读）、这次改写进暂存区的项目相对路径（图照常出；通知轨一枚胶囊）；没有就不出现 */
   locked_writes?: string[]
+  /** 运行期间用户也改了的文件：用户那份没动，脚本那份另存（ADR 0255）；没有就不出现 */
+  kept_aside?: { file: string; saved_as: string }[]
+  /** 别的原因（磁盘满、建不出文件夹……）没能存进项目的结果，项目相对路径（ADR 0255）；没有就不出现 */
+  failed_writes?: string[]
   figure_snapshot_invalidation?: FigureSnapshotInvalidation
   artifact_source?: unknown
   /** 来源驱动策略（`script-backed-figure-v1`）的准入结论：状态、重画摘要、差异度量（ADR 0139） */
@@ -5475,7 +5479,8 @@ export interface QuickLayoutRequest {
   /** 不能改图幅的面板（非图、旋转 / 翻转、位图）：只当障碍物 / 固定盒子 */
   fixed: { key: string; box: [number, number, number, number] }[]
   page: { w: number; h: number; margin: number }
-  target: 'single' | 'double' | 'page'
+  /** auto = 用户没选过宽度：按规范的双栏；规范没写栏宽时单张多子图保持原宽 */
+  target: 'single' | 'double' | 'page' | 'auto'
   gap_mm: number
   profile: unknown
   label_pt: number
@@ -5579,6 +5584,8 @@ export type QuickLayoutResponse =
       /** 网格（拖分隔线重排用）；后端说不出 = null（图内排版没有网格） */
       grid: QuickLayoutGrid | null
       replay_required: boolean
+      /** 每张图里面排完都与原来看不出差别（各处 ≤ 0.3 mm、样式没改）；摆放与序号由前端自己比 */
+      unchanged?: boolean
       /** `figure` = 图内排版（只有一张可排的图、图里有好几个坐标轴）；多图排版不带 */
       mode?: 'figure'
       /** 请求带了 `intent` 才有 */
@@ -5658,6 +5665,7 @@ function isQuickLayoutResponse(body: Record<string, unknown>): boolean {
   return (
     body.ok === true &&
     (body.mode === undefined || body.mode === 'figure') &&
+    (body.unchanged === undefined || typeof body.unchanged === 'boolean') &&
     (body.intent === undefined || (isRec(body.intent) && typeof body.intent.applied === 'boolean')) &&
     isQuickLayoutGrid(body.grid) &&
     Array.isArray(body.panels) &&
@@ -8440,6 +8448,8 @@ export interface AiDataOverview {
     id_like: boolean
   }[]
   preview_rows: { line: number; cells: string[] }[]
+  /** 附着在测量值上下、读表时去掉的汇总行（均值 / 标准误 / 样本量……）；行号不知道时为 0；没有就没有这一项 */
+  stat_rows?: { name: string; line: number }[]
   /** 大表（流式读 + 缩减）；小表没有这一项 */
   large?: boolean
   truncated: boolean
@@ -8544,6 +8554,8 @@ export interface AiDataProposeItem {
   error_columns?: { y: string; column: string; kind: AiDataErrorKind; stated: boolean }[]
   /** 误差线的种类是列名自己说明的（如列名叫 sd） */
   error_stated?: boolean
+  /** 柱上叠了每个原始点（照参考图来画才会有） */
+  bar_points?: boolean
   /** 算出来的误差线 / 带里因为只有 1 个值而没有误差线的位置标签（最多 50 个；没有就没有这个键） */
   error_missing_for?: string[]
   /** 比较几组的图才有：能标显著性的位置，与此刻标上了几处 */
@@ -8688,6 +8700,8 @@ export interface AiDataLazyInfo {
   data_sha256?: string
   /** 文本表是实际用的物理行号，XLSX 为 null */
   header_row?: number | null
+  /** 照参考图来画（请求带了 `answers.look` 才有）：首选是不是同一种图、哪几处没做到 */
+  look?: AiDataLookResult
   /** 合画：每份文件一项（后端合同 `sources`）：显示名 `label`（文件名去扩展名）与各自实际用的表头行 / 单位行 */
   sources?: { path: string; sheet: string | null; label: string; header_row: number | null; units_row: boolean }[]
   /** 真 = 表头后紧跟的单位行（`header_row + 1` 那一行）不是数据、已被切掉；缺失按 false */
@@ -8797,6 +8811,25 @@ export interface AiDataProposeBody {
   /** `false` = 不起「读懂数据」的后台任务（不是用户在看数据的重出用，如点选误差线换类型：免得悄悄多发一次模型出站）；候选不变。不给 = 照旧 */
   understand?: boolean
 }
+
+/** 没做到的几处（后端 `ai_data_look.UNMET`） */
+export type AiDataLookUnmet = 'chart' | 'raw_points' | 'error' | 'fit_line' | 'horizontal' | 'log_x' | 'log_y' | 'sorted'
+export interface AiDataLookResult {
+  matched: boolean
+  unmet: AiDataLookUnmet[]
+  /** 认得参考图是哪种图（照片、示意图 = false） */
+  known: boolean
+  /** 用了它的配色 */
+  colors: boolean
+}
+
+/** 读一张参考图是怎么画的（调一次用户连接的 AI；只发这张图）。`look` 是后端的闭集画法，前端不解释，原样放进 `answers.look` */
+export const aiDataFigureLook = (b64: string, pj?: string | null) =>
+  jsonFetch<{ look: Record<string, unknown> & { panels?: number } }>(
+    '/api/ai/data-figure/look',
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data_base64: b64 }) },
+    pj,
+  )
 
 export const aiDataFigurePropose = (body: AiDataProposeBody, pj?: string | null, signal?: AbortSignal) =>
   jsonFetch<AiDataProposeResponse>(
@@ -11778,6 +11811,10 @@ export interface ProbeResult {
   workdir_hint?: WorkdirConfirmation
   /** 写已有文件被系统拒绝（别的程序占着 / 只读）、这次改写进暂存区的项目相对路径（图照常出；通知轨一枚胶囊）；没有就不出现 */
   locked_writes?: string[]
+  /** 运行期间用户也改了的文件：用户那份没动，脚本那份另存（ADR 0255）；没有就不出现 */
+  kept_aside?: { file: string; saved_as: string }[]
+  /** 别的原因（磁盘满、建不出文件夹……）没能存进项目的结果，项目相对路径（ADR 0255）；没有就不出现 */
+  failed_writes?: string[]
   script: string
   entry: string | null
   stems: string[]

@@ -804,7 +804,8 @@ export default interface Resources {
         },
         "bar_error": {
           "title": "柱 + 误差棒",
-          "why": "各组均值一目了然，误差棒是{{error}}；个别点会藏在柱里。"
+          "why": "各组均值一目了然，误差棒是{{error}}；个别点会藏在柱里。",
+          "why_points": "各组均值一目了然，误差棒是{{error}}；每个原始点也已标出。"
         },
         "beeswarm": {
           "title": "SHAP 蜂群图",
@@ -1116,6 +1117,8 @@ export default interface Resources {
         "rows": "{{rows}} 行",
         "select": "待框选",
         "sheets_other": "{{count}} 张工作表",
+        "statRow": "{{name}}（第 {{line}} 行）",
+        "statRows_other": "已排除 {{count}} 行汇总",
         "unread": "未读取",
         "unreadable": "无法读取",
         "unsure": "待确认",
@@ -1277,6 +1280,38 @@ export default interface Resources {
       "reduced": {
         "hint": "整张表{{rows}}行，这张图画的是其中有代表性的{{kept}}个点，最大最小值都留着。",
         "text": "{{rows}}行里取{{kept}}个点"
+      },
+      "reference": {
+        "add": "点击或拖入论文图",
+        "colorsOnly": "当前数据不适用参考图的图表类型，仅采用其配色。",
+        "error": {
+          "failed": "参考图分析未完成，请重试。",
+          "no_connection": "连接 AI 后即可使用参考图。",
+          "no_vision": "当前 AI 模型不支持图片，请更换模型后重试。",
+          "unreadable": "图片无法读取，请选择 PNG、JPEG 或 WebP 格式的文件。"
+        },
+        "hint": "选择一张图，或直接粘贴截图",
+        "label": "参考图",
+        "matched": "已采用参考图的图表类型与配色。",
+        "matchedChart": "已采用参考图的图表类型。",
+        "noMatch": "当前数据不适用参考图的图表类型，已保留推荐图形。",
+        "panels": "参考图包含多个子图，已采用其中最大的一个。",
+        "partly": "已采用参考图的样式，以下内容除外：{{items}}。",
+        "privacy": "参考图会发给你连接的 AI，Tavotto 不保存。",
+        "reading": "正在分析参考图…",
+        "remove": "移除参考图",
+        "replace": "更换参考图",
+        "tag": "按参考图",
+        "unknown": "未能识别参考图的图表类型，已保留推荐图形。",
+        "unmet": {
+          "error": "误差棒",
+          "fit_line": "拟合线",
+          "horizontal": "横向排列",
+          "log_x": "横轴对数刻度",
+          "log_y": "纵轴对数刻度",
+          "raw_points": "原始数据点",
+          "sorted": "按数值排序"
+        }
       },
       "region": {
         "draw": "绘图",
@@ -6276,6 +6311,8 @@ export default interface Resources {
       "installFailed": "安装失败",
       "installing": "正在安装…",
       "interpreterLabel": "Python 解释器",
+      "keptAside": "已保留你对 {{file}} 的修改，脚本结果另存为 {{saved}}",
+      "keptAsideMany": "已保留你对 {{file}} 等 {{n}} 个文件的修改，脚本结果另存于同一文件夹",
       "lockedWriteSkipped": "{{file}} 被占用或只读，本次未写入",
       "lockedWriteSkippedMany": "{{file}} 等 {{n}} 个文件被占用或只读，本次未写入",
       "managedCliError": {
@@ -6329,6 +6366,8 @@ export default interface Resources {
       "noPythonAfter": "（或 Anaconda），再回到这里。",
       "noPythonBefore": "这台机器上没找到可用的 Python。请先安装",
       "noPythonLink": "Python 3.10 以上",
+      "notSaved": "{{file}} 未能保存到项目",
+      "notSavedMany": "{{file}} 等 {{n}} 个文件未能保存到项目",
       "oneClickChecking": "正在检查这台电脑…",
       "oneClickRepair": "一键修复",
       "oneClickSentence": "这个脚本缺少 {{packages}}，可一键安装。",
@@ -8140,6 +8179,7 @@ export default interface Resources {
       "minor_width": "次刻度线宽",
       "mutation_scale": "箭头帽大小",
       "ncol": "列数",
+      "offset_pt": "位置微调",
       "orientation": "方向",
       "origin": "原点位置",
       "outline_color": "外框颜色",
@@ -10615,6 +10655,7 @@ export default interface Resources {
       "previewBody": "自动排列各图、对齐坐标轴并统一字号。",
       "previewTitle": "一键排版",
       "target": {
+        "auto": "自动",
         "double": "双栏",
         "page": "整页",
         "single": "单栏"
@@ -11073,6 +11114,7 @@ export default interface Resources {
       "quickLayoutStale": "图形已发生变化，请重新执行一键排版。",
       "quickLayoutTooFew": "至少要两张图",
       "quickLayoutUnavailable": "{{pro}} 组件暂时没有响应，请稍后重试。",
+      "quickLayoutUnchanged": "版面已经整齐，未作改动",
       "quickLayoutUndo": "撤销",
       "rebuildFailed": "无法重新构建。{{error}}",
       "recentMissing": "这份排版已不在本机，已从列表里去掉",

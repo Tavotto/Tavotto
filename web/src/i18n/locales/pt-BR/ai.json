@@ -652,6 +652,38 @@
     "installing": "Preparando as dependências; em seguida, a edição será verificada novamente…"
   },
   "dataFigureV2": {
+    "reference": {
+      "label": "Referência",
+      "add": "Escolha ou solte uma figura",
+      "hint": "Escolha uma imagem ou cole uma captura de tela",
+      "replace": "Trocar a figura de referência",
+      "remove": "Remover a figura de referência",
+      "privacy": "A figura de referência é enviada à IA conectada. O Tavotto não a armazena.",
+      "reading": "Analisando a referência…",
+      "tag": "Conforme a referência",
+      "matched": "Tipo de gráfico e cores da referência aplicados.",
+      "matchedChart": "Tipo de gráfico da referência aplicado.",
+      "noMatch": "Estes dados não permitem esse tipo de gráfico; o recomendado foi mantido.",
+      "colorsOnly": "Estes dados não permitem esse tipo de gráfico; apenas as cores foram usadas.",
+      "unknown": "O tipo de gráfico da referência não foi reconhecido; o recomendado foi mantido.",
+      "partly": "Desenhado conforme a referência, exceto: {{items}}.",
+      "panels": "A referência tem vários painéis; o maior foi seguido.",
+      "error": {
+        "no_connection": "Conecte uma IA para usar uma figura de referência.",
+        "no_vision": "A IA atual não consegue ver imagens. Escolha um modelo compatível.",
+        "unreadable": "Não foi possível ler esta imagem. Use PNG, JPEG ou WebP.",
+        "failed": "Não foi possível ler a figura de referência agora. Tente novamente."
+      },
+      "unmet": {
+        "raw_points": "pontos individuais",
+        "error": "barras de erro",
+        "fit_line": "linha de ajuste",
+        "horizontal": "disposição horizontal",
+        "log_x": "eixo x logarítmico",
+        "log_y": "eixo y logarítmico",
+        "sorted": "ordenação por valor"
+      }
+    },
     "option": {
       "skip_one": "Não desenhar {{count}} linha",
       "skip_many": "Não desenhar estas {{count}} linhas",
@@ -712,6 +744,7 @@
       },
       "bar_error": {
         "title": "Barras + barras de erro",
+        "why_points": "Médias dos grupos em um relance; as barras de erro indicam {{error}}. Os pontos individuais aparecem sobre as barras.",
         "why": "Médias dos grupos em um relance; as barras de erro indicam {{error}}. Os pontos individuais ficam ocultos nas barras."
       },
       "line_points": {
@@ -967,6 +1000,10 @@
     "list": {
       "heading": "Dados",
       "fileMeta": "{{rows}} linhas · {{columns}} colunas",
+      "statRow": "{{name}} (linha {{line}})",
+      "statRows_one": "{{count}} linha de resumo excluída",
+      "statRows_many": "{{count}} linhas de resumo excluídas",
+      "statRows_other": "{{count}} linhas de resumo excluídas",
       "sheets_one": "{{count}} planilha",
       "sheets_many": "{{count}} planilhas",
       "sheets_other": "{{count}} planilhas",

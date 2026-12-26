@@ -72,6 +72,7 @@ from .engine import (
     ai_data_figure as engine_ai_data_figure,
     ai_data_gate as engine_ai_data_gate,
     ai_data_layout as engine_ai_data_layout,
+    ai_data_look as engine_ai_data_look,
     ai_data_overview as engine_ai_data_overview,
     ai_data_prepare as engine_ai_data_prepare,
     ai_data_prepare_cli as engine_ai_data_prepare_cli,
@@ -206,6 +207,7 @@ from .engine import (
     projecthistory as engine_projecthistory,
     projectmigrate as engine_projectmigrate,
     projectpackage as engine_projectpackage,
+    projectreplica as engine_projectreplica,
     projectroot as engine_projectroot,
     projscan as engine_projscan,
     protelemetry as engine_protelemetry,
@@ -218,6 +220,7 @@ from .engine import (
     referenceimage as engine_referenceimage,
     registry as engine_registry,
     reinstall_marker as engine_reinstall_marker,
+    replicaputback as engine_replicaputback,
     reviewinbox as engine_reviewinbox,
     reviewshare as engine_reviewshare,
     runcodes as engine_runcodes,
@@ -11430,7 +11433,9 @@ def open_project(path_str: str, make_default: bool = True) -> dict:
     path = Path(path_str).expanduser().resolve()
     engine_nativesession.REGISTRY.reopen_project(str(path))  # 关过又打开:桌面拥有的运行可以再启动
     with _tutorial_operation(path):
-        return _open_project(path, make_default)
+        opened = _open_project(path, make_default)
+    engine_projectreplica.prepare(path, recover=engine_replicaputback.recover)
+    return opened
 
 
 def _open_project(path: Path, make_default: bool) -> dict:
@@ -11606,6 +11611,7 @@ def close_project(pid: str, wait: bool = False) -> bool:
             engine_watch.stop(str(ctx.path))
     if ctx is None:
         return False
+    engine_projectreplica.drop_idle(ctx.path)
     engine_projectroot.forget(ctx.path)
     # 导入即扫描：取消在跑的扫描并忘掉它的账（只此一件——没有执行 / 安装归它所有）
     engine_projscan.SCANS.drop(pid)
@@ -17603,6 +17609,14 @@ def _api_engine_render_body(body, *, include_figure_execution=False):
     locked = engine_pool.locked_writes_of_build(worker)
     if locked:
         out["locked_writes"] = locked
+    # 运行期间用户也改了同一个文件：用户那份没动，脚本那份另存在旁边（同样只给本机界面）
+    kept = engine_pool.kept_aside_of_build(worker)
+    if kept:
+        out["kept_aside"] = kept
+    # 别的原因没能存进项目的结果（盘满、建不出文件夹……）
+    failed = engine_pool.failed_writes_of_build(worker)
+    if failed:
+        out["failed_writes"] = failed
     # 没要就不加这个字段（响应形状对老调用方一字不变）
     if inline_svg and "svg" in resp:
         out["svg"] = resp["svg"]
@@ -29192,6 +29206,34 @@ def _propose_error(exc: "engine_ai_data_propose.ProposeError"):
     if exc.params:
         body["params"] = exc.params
     return jsonify(body), _PROPOSE_STATUS.get(exc.code, 400)
+
+
+_LOOK_STATUS = {"no_connection": 409, "no_vision": 409, "failed": 502}
+
+
+@app.post("/api/ai/data-figure/look")
+def api_ai_data_figure_look():
+    """照着论文图来画：读一张参考图是怎么画的（调一次用户连接的 AI）。body：`{data_base64}`（PNG / JPEG / WebP，≤ 10 MB）。
+
+    回 `{look}`：闭集画法（`ai_data_look.Look`），前端原样放进下一次 propose 的 `answers.look`。只发这一张图（去掉元数据、缩小后），不发表名、
+    列名与数据；图只在这次请求的内存里，不落盘、不进日志。失败回稳定码：`no_connection` / `no_vision` / `failed`，或参考图读不了的 `reference_*`（400）。"""
+    if not engine_ai_data_gate.enabled():
+        return jsonify({"error": "实验功能未开启", "code": "taf_disabled"}), 404
+    current_ctx()
+    body = request.get_json(force=True, silent=True)
+    if not isinstance(body, dict):
+        abort(400)
+    try:
+        look = engine_ai_data_look.read(
+            engine_referenceimage.decode_base64(body.get("data_base64"))
+        )
+    except engine_referenceimage.ReferenceImageError as exc:
+        return jsonify({"error": str(exc), "code": exc.code}), 400
+    except engine_ai_data_look.LookError as exc:
+        return jsonify({"error": exc.code, "code": exc.code}), _LOOK_STATUS[exc.code]
+    resp = jsonify({"look": look})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @app.post("/api/ai/data-figure/propose")

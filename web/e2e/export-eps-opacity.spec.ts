@@ -23,7 +23,13 @@ async function openAnnotatedFigure(page: Page, baseURL: string) {
   // 选三角形工具，在图上单击 = 落一个默认尺寸的三角形并选中它（2026-11-14 起形状都是拖画工具，单击退回默认尺寸）；
   // 三角形是封闭形状、能加填充
   await page.locator('[data-mark-tool="triangle"]').click({ timeout: 10_000 })
-  const figure = (await page.locator('[data-element-svg] > svg').boundingBox())!
+  // 图可能正在换成新画的那一份：换的一瞬量不到位置，量到为止
+  let figure = { x: 0, y: 0, width: 0, height: 0 }
+  await expect(async () => {
+    const box = await page.locator('[data-element-svg] > svg').boundingBox({ timeout: 1_000 })
+    expect(box).not.toBeNull()
+    figure = box!
+  }).toPass({ timeout: 10_000 })
   await page.mouse.click(figure.x + figure.width * 0.4, figure.y + figure.height * 0.4)
   const shape = page.locator('[data-canvas-stage] [data-object-id]').last() // 最上层 = 刚画的形状（图在它下面）
   await expect(shape).toBeVisible({ timeout: 10_000 })

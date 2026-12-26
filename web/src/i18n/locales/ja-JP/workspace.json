@@ -1150,6 +1150,7 @@
     "rotatePanelUnsupported": "図は 90° 単位でのみ回転できます",
     "rotatePanelSkipped_other": "{{count}} 枚の図は回転されませんでした（図は 90° 単位でのみ回転できます）",
     "quickLayoutDone": "レイアウトが完了しました",
+    "quickLayoutUnchanged": "レイアウトはすでに整っています。変更はありません。",
     "quickLayoutUndo": "取り消す",
     "quickLayoutTooFew": "2 枚以上の図が必要です",
     "quickLayoutStale": "図が変更されました。自動レイアウトをもう一度実行してください。",
@@ -2252,6 +2253,7 @@
   "quickLayout": {
     "targetLabel": "幅",
     "target": {
+      "auto": "自動",
       "double": "2 段幅",
       "page": "ページ全体",
       "single": "1 段幅"

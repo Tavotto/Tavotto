@@ -45,6 +45,7 @@ from pathlib import Path, PurePosixPath
 from . import (
     ai_data_figure as adf,
     ai_data_layout as layout_mod,
+    ai_data_look as look_mod,
     ai_data_merge as merge_mod,
     ai_data_progress as progress,
     ai_data_purpose as purpose_mod,
@@ -140,7 +141,10 @@ _ANSWER_KEYS = (
     "y_scale",
     "replicates",
     "wide",
+    "look",
 )
+#: `answers.look`（照着论文图来画，ADR 0178 修订 2026-12-25 六）：`/api/ai/data-figure/look` 读出来的画法原样带回（`ai_data_look.parse` 再校验一遍，不合格当没给）。
+#: 只换画法与配色、不定列角色：**不算**接管列角色（不进 `_user_took_over`），进幂等键
 #: `answers.axes`（只认 `user`，别的值当没给）：用户在右栏**亲手**选了横轴 / 纵轴。模型的建议（`merge_suggested`、前端自动套用的 `autoPicks`）永远不带这个键。
 #: 有它时，`ai_data_recipe.field_pick` 不把「空间坐标对一个量」自动改写成平面分布图——按用户选的画（散点）；没有它才改写。
 #: 不算接管列角色（不进 `_user_took_over`），进幂等键。请求里用户的选择与前端带上的建议同在一个 `answers` 里，所以必须由前端显式标这个键，后端分不出
@@ -1048,6 +1052,12 @@ def parse_answers(answers) -> dict:
                     raise ProposeError("propose_input_invalid", key)
                 out[key] = names[0] if len(names) == 1 else names
                 continue
+            if key == "look":
+                try:
+                    out[key] = look_mod.parse(answers[key]).to_dict()
+                except ValueError:
+                    pass
+                continue
             val = _text(answers[key], key)
             if key == "purpose" and val not in purpose_mod.PURPOSES:
                 continue
@@ -1739,14 +1749,27 @@ def _with_file_only_variants(
 _ROLE_KEYS = ("x", "y", "group", "wide", "x_measure", "axes", "group_keep")
 
 
-def _as_asked(res: recipe_mod.Candidates, ans: dict, hint: str):
-    """按用户点选（与那句话里明说的）调整一批备选：误差线种类、看图目的的顺序、热图优先。返回 `(备选, 看图目的)`。
+def _with_asked_error(res: recipe_mod.Candidates, ans: dict) -> recipe_mod.Candidates:
+    """用户点选了误差线 / 误差带画哪一种：换掉每个备选里「均值 ± 某种误差」的层（其余不动）。"""
+    if ans.get("error") not in ERROR_SUMMARY:
+        return res
+    # 合画成对的标记长在候选上（`Candidate.variant`），`replace` 换配方时跟着走
+    swapped = [replace(c, recipe=with_error_summary(c.recipe, ans["error"])) for c in res.items]
+    return replace(res, items=tuple(swapped))
+
+
+def _picked_columns(ans: dict) -> frozenset[str]:
+    """用户在右栏亲手选的列（`answers.axes`）；模型建议的不算。"""
+    if ans.get("axes") != "user":
+        return frozenset()
+    named = (ans.get(k) for k in ("x", "y", "group", "color"))
+    return frozenset(c for v in named for c in (v if isinstance(v, list) else [v]) if c)
+
+
+def _as_asked(res: recipe_mod.Candidates, ans: dict, hint: str, profile, values):
+    """按用户点选（与那句话里明说的）调整一批备选：误差线种类、看图目的的顺序、热图优先、参考图的画法。返回 `(备选, 看图目的, 参考图做到了什么)`。
     推荐那一批与另一种理解那一批走同一份：点小图换过去时回答原样带着，换出来的推荐就得是小图上那一张。"""
-    if ans.get("error") in ERROR_SUMMARY:
-        # 用户点选了误差线 / 误差带画哪一种：换掉每个备选里「均值 ± 某种误差」的层（其余不动）
-        # 合画成对的标记长在候选上（`Candidate.variant`），`replace` 换配方时跟着走
-        swapped = [replace(c, recipe=with_error_summary(c.recipe, ans["error"])) for c in res.items]
-        res = replace(res, items=tuple(swapped))
+    res = _with_asked_error(res, ans)
     # 看图目的：只重排（纯排列，不新增 / 不复活备选）；没点 `answers.purpose` 时是恒等，只多响应里的 `purpose` 一项
     # 没点时看那句话里有没有明说（目前只认「看分布」，`said_purpose`）；明说的与点选同一档
     purpose = purpose_mod.resolve(res.items, ans.get("purpose") or purpose_mod.said_purpose(hint))
@@ -1757,7 +1780,27 @@ def _as_asked(res: recipe_mod.Candidates, ans: dict, hint: str):
         heat = [c for c in res.items if c.code == "heatmap"]
         if heat:
             res = replace(res, items=(*heat, *(c for c in res.items if c.code != "heatmap")))
-    return res, purpose
+    looked = None
+    if ans.get("look") is not None and res.items:  # 用户给了参考图：同种画法排第一，压过上面几条
+        res, looked = look_mod.apply(
+            profile,
+            res,
+            look_mod.parse(ans["look"]),
+            values=values,
+            base_palette=tpl.PALETTE,
+            error_asked=ans.get("error") in ERROR_SUMMARY,
+            linear=frozenset(a for a in "xy" if ans.get(f"{a}_scale") == "linear"),
+            signif=ans.get("signif"),
+            named=_picked_columns(ans),
+        )
+        res = _with_asked_error(res, ans)  # 参考图换画法时图层是新写的：用户点的那一种再套一遍
+        if purpose.source == "user" and looked["matched"]:
+            # 给了参考图之后又点了看图目的（前端加图时会去掉旧的目的）：目的更晚，按它排；第一张因此换了就不再说「按参考图画」
+            first = res.items[0]
+            res = replace(res, items=purpose_mod.reorder(res.items, purpose.code))
+            if res.items[0] is not first:
+                looked = {**looked, "matched": False, "unmet": ["chart"]}
+    return res, purpose, looked
 
 
 def _with_other_reading(res, profile, chosen, values, confirmed, hint, picks, rules, asked, ans):
@@ -1779,6 +1822,9 @@ def _with_other_reading(res, profile, chosen, values, confirmed, hint, picks, ru
         cols = list(recipe_mod.named_groups(values) or ())  # 只在编号的列（`Mouse #`）不当横轴
         by_col = {"x": cols[0], "y": cols[1:4]}
         found.append(("columns", by_col, by_col))
+        if first is not None and recipe_mod.named_groups(values, unnamed=False) is None:
+            # 只是看不出横轴、名字没说自己是组：第一列仍可能是结果，这种理解照旧给一张
+            found.append(("first_result", {"y": first}, {"y": first}))
     elif first is not None and asked.get("y") == first:
         if not any(k in asked for k in ("x", "group", "wide")):
             # 换回规则默认的那一张：列名说自己是组的表，默认就是「每列是一组」
@@ -1813,7 +1859,7 @@ def _with_other_reading(res, profile, chosen, values, confirmed, hint, picks, ru
             other = {**other, **confirmed_from(dict(alt.unsure.answer))[1]}
         if not isinstance(alt, recipe_mod.Candidates) or not alt.items:
             continue
-        first_item = _as_asked(alt, ans, hint)[0].items[0]
+        first_item = _as_asked(alt, ans, hint, profile, values)[0].items[0]
         key = _recipe_key(first_item.recipe)
         if key in seen:
             continue
@@ -1949,6 +1995,8 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
         **({"error_column": r.err} if isinstance(r.err, str) and not r.stack_err else {}),
         **({"error_columns": item.error_columns} if item.error_columns else {}),
         **({"error_stated": True} if item.error_stated else {}),
+        # 柱上叠了每个原始点（照参考图来画才会有）：说明不再写「点会藏在柱里」
+        **({"bar_points": True} if {"bar", "jitter"} <= {ly.mark for ly in r.layers} else {}),
         # 算出来的误差线 / 带里 n < 2 因而没有误差线的位置（标签与图上一致）
         **({"error_missing_for": item.error_missing} if item.error_missing else {}),
         # 比较几组的图才有：能标显著性的位置，与此刻标上了几处
@@ -2595,9 +2643,9 @@ def _propose(
     ):
         res = _with_file_only_variants(res, merged, values, confirmed, hint, picks, rules)
 
-    purpose = None
+    purpose = looked = None
     if res.items:
-        res, purpose = _as_asked(res, ans, hint)
+        res, purpose, looked = _as_asked(res, ans, hint, profile, values)
 
     if auto and merged is None and res.items:
         # 放在按目的重排之后：另一种理解固定在第二张，不参与「为什么不是这张」
@@ -2699,6 +2747,8 @@ def _propose(
             "mixed_cells": mixed_auto,
             # 用户亲手点过「误差线画的是什么」才有这一项（没有 = 模板默认的均值 ± 标准差，界面把它列进「需要你确认」）
             **({"error_confirmed": True} if ans.get("error") in ERROR_SUMMARY else {}),
+            # 照参考图来画：首选是不是同一种图、哪几处没做到（`ai_data_look.UNMET`）；没给参考图没有这一项
+            **({"look": looked} if looked is not None else {}),
         }
 
     if not res.items:
@@ -2802,7 +2852,7 @@ def _propose(
             quantity=cand.quantity,
             why_not=(
                 None
-                if purpose is None or not order or cand.reading is not None
+                if purpose is None or not order or cand.reading is not None or looked is not None
                 else purpose_mod.why_not(cand.code, purpose.code, purpose.source)
             ),
             fits=tpl.fit_report(values, cand.recipe),

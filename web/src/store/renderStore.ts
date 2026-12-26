@@ -37,7 +37,7 @@ import { RENDER_DEFERRED_CODE, type RenderPurpose } from '@/lib/renderPurpose'
 import { pngManifestOf, useMountedPngStore } from '@/store/mountedPngStore'
 import { currentProjectId } from '@/lib/session'
 import { noticeWorkdirHint, workdirHintOwner, type WorkdirHintNoticeDeps } from '@/lib/workdirHintNotice'
-import { lockedWriteOwner, noticeLockedWrites } from '@/lib/lockedWriteNotice'
+import { failedWriteOwner, keptAsideOwner, noticeFailedWrites, noticeKeptAside, lockedWriteOwner, noticeLockedWrites } from '@/lib/lockedWriteNotice'
 import { captureProjectEpoch } from '@/lib/projectEpoch'
 import { observeFigureExecution, observeFigureOriginAdoption } from '@/lib/figureExecutionEvents'
 import { recordFigureExecutionProof } from '@/lib/figureExecutionProof'
@@ -1184,6 +1184,8 @@ export const useRenderStore = create<RenderState>((set, get) => ({
           noticeWorkdirHint(workdirHintOwner(projectAtStart, key), res.workdir_hint, projectAtStart, workdirHintDeps())
           // 脚本写已有文件被拒（别的程序占着 / 只读），图照常出：通知轨一枚胶囊说这次没写进去，同一组文件只提醒一次
           noticeLockedWrites(lockedWriteOwner(projectAtStart, key), res.locked_writes, { ui: useUiStore.getState() })
+          noticeKeptAside(keptAsideOwner(projectAtStart, key), res.kept_aside, { ui: useUiStore.getState() })
+          noticeFailedWrites(failedWriteOwner(projectAtStart, key), res.failed_writes, { ui: useUiStore.getState() })
           next.preview = guarded.preview
           // 这一版刚画完，无论拿没拿到 SVG，它都不再是「被预算清掉的那一版」
           // ——留着 true 会让同步器一轮一轮地重排渲染（老后端从不返回 svg）。
