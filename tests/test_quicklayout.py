@@ -634,16 +634,15 @@ def _route(monkeypatch, *, start=None, attempt=None, extra=None, seen=None):
     monkeypatch.setattr(m, "_specfix_profile", lambda _id: "safe")
     monkeypatch.setattr(m, "_require_route_unchanged", lambda _id: None)
     monkeypatch.setattr(m, "_retire_hot_worker", lambda _w: True)
-    monkeypatch.setattr(
-        m, "_engine_worker", start or (lambda rel, **_k: (SimpleNamespace(rel=rel), "s"))
-    )
+    worker = lambda rel: SimpleNamespace(rel=rel, svg_path=lambda stem: f"{rel}/{stem}.svg")  # noqa: E731
+    monkeypatch.setattr(m, "_engine_worker", start or (lambda rel, **_k: (worker(rel), "s")))
     monkeypatch.setattr(m, "_engine_attempt", lambda rel, wk, st, _do, **_k: (wk, st, attempt(rel)))
 
     def plan(panels, _fixed, **k):
         if seen is not None:
             seen.append(k.get("taken"))
-        for p in panels:
-            p.render(p.base)
+        for p in panels:  # 重叠要按字形复核：每次渲染都带上同一次的画布 SVG
+            assert p.render(p.base)["svg_path"] == f"{p.rel_id}/s.svg"
         return {"ok": True, "panels": [], "labels": [], "notes": [], "spec_changes": []}
 
     monkeypatch.setattr(quicklayout, "plan", plan)

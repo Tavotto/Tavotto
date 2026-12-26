@@ -429,6 +429,41 @@ def test_ordinary_disk_edit_autosaves_the_exact_pair_for_cold_export(project, mo
     assert svg == archived["svg"]
 
 
+@pytest.mark.parametrize("kind", ["disk", "runtime"])
+def test_edited_figures_exported_from_their_saved_pairs_have_no_type3(project, kind):
+    """自动保存给改过的图存了配对，导出直接交付它：字体要和现画的一样（期刊常拒收 Type 3）。"""
+    from test_export_pdf_fonttype_cjk_math import pdf_font_types
+
+    client, root = project
+    _make_disk_pdf(root)
+    assert "Type3" in pdf_font_types(root / "F.pdf")  # 脚本没设 pdf.fonttype，原件就是 Type 3
+    source = "F.pdf" if kind == "disk" else run_script(client)
+    panels = []
+    for size in (13.5, 15.5):  # 同一页两张，各带各的修改与配对
+        patches = [{"gid": "axes_0.title", "prop": "fontsize", "value": size}]
+        draw = client.post("/api/engine/render", json={"id": source, "patches": patches})
+        assert draw.status_code == 200, draw.get_json()
+        saved = client.put(f"/api/autosave/d_{size}", json=document(source, patches)).get_json()
+        panels.append((patches, saved["figure_snapshots"]["panel"]))
+
+    def font_types(request):
+        body, outputs = output(client, request)
+        return pdf_font_types(Path(body["export_dir"]) / outputs["pdf"]["name"])
+
+    for patches, reference in panels:
+        single = font_types(
+            spec(source, scope="original", formats=("pdf",), patches=patches, reference=reference)
+        )
+        assert single and "Type3" not in single, single
+    page, other = (
+        spec(source, formats=("pdf",), patches=patches, reference=reference)
+        for patches, reference in panels
+    )
+    page["canvas"]["objects"].append({**other["canvas"]["objects"][0], "x_mm": 40, "y_mm": 30})
+    whole = font_types(page)
+    assert whole and "Type3" not in whole, whole
+
+
 def test_ordinary_disk_save_cannot_rebind_a_late_pair_or_advance_current(project, monkeypatch):
     from test_svgstore import _args
 
