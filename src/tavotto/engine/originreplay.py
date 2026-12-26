@@ -696,6 +696,12 @@ def _legend_layout(leg, previous, displayed, boxes):
         and previous.get("handle_height") == displayed.get("handle_height") == _TEXT_LINE_KEY
     ):
         updates["handle_height"] = height
+    # How a key is painted follows the panel: offer it where the saved one predates it.
+    updates.update(
+        (k, leg[k])
+        for k in ("sample_ink", "row_offset", "sample_box")
+        if k in leg and k not in previous and k not in displayed
+    )
     return updates
 
 

@@ -20,6 +20,7 @@ from support.origin_http import (
     post_origin_binding,
     post_origin_copy,
     read_origin_copy,
+    read_without_sample_drawing,
     worksheet_tsv,
 )
 from tavotto import app as m
@@ -762,6 +763,7 @@ def test_archived_scatter_group_keeps_live_cells_and_pens(
     with monkeypatch.context() as old:
         read = m._origin_render
         old.setattr(m, "_origin_render", lambda *a, **kw: read(*a, **kw, native_group_pens=False))
+        read_without_sample_drawing(old)
         file, panel = import_origin_page(client, "old.opju", grouped_worksheet_scatter)
     assert "style_sources" not in panel["chart"]["model"]["series"][1]
     chart = _change_scatter_cell(client, file, panel)
