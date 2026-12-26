@@ -7038,10 +7038,15 @@ KM_MAX_GROUPS = 8
 KM_MIN_SUBJECTS = 3
 
 
+def _says_survival(s: adf.DataSummary) -> bool:
+    """列名、工作表名、文件名或表头上方的标题行写着生存、存活、寿命。认表与排第一用同一份文字依据。"""
+    return conventions.lifetime_named((*s.columns, s.sheet, s.path_name, *s.titles))
+
+
 def event_table(s: adf.DataSummary | None) -> tuple[str, tuple[str, ...]] | None:
     """逐个个体记录的生存表（GraphPad Prism 的写法）→ `(时间列, (各组…))`；不是 = None。
     第一列名字说的是时间；其余 1–8 列各是一组，一行一个个体（`adf.km_curves` 的读法，不合格的行一行都不许有）；每组至少 3 个个体，
-    整张表至少 1 个事件——某一组全部删失是正常的结果（生存率保持 1）。0 / 1 表本身不说明是生存：另要列名 / 工作表名 / 文件名写着生存、存活，
+    整张表至少 1 个事件——某一组全部删失是正常的结果（生存率保持 1）。0 / 1 表本身不说明是生存：另要有文字写明（`_says_survival`），
     或时间列名常用于随访（days elapsed、随访）。够不够排第一另看 `event_table_sure`。"""
     if (
         s is None
@@ -7051,10 +7056,7 @@ def event_table(s: adf.DataSummary | None) -> tuple[str, tuple[str, ...]] | None
     ):
         return None
     x, ys = s.columns[0], tuple(s.columns[1:])
-    if not conventions.time_axis(x) or not (
-        conventions.follow_up_axis(x)
-        or conventions.survival_named((*s.columns, s.sheet, s.path_name))
-    ):
+    if not conventions.time_axis(x) or not (conventions.follow_up_axis(x) or _says_survival(s)):
         return None
     try:
         curves = adf.km_curves(s.columns, s.rows, x, ys)
@@ -7070,9 +7072,7 @@ def event_table(s: adf.DataSummary | None) -> tuple[str, tuple[str, ...]] | None
 def event_table_sure(s: adf.DataSummary | None) -> bool:
     """`event_table` 认得的表，生存曲线能不能直接排第一：要有文字写明这是生存记录（列名、工作表名、文件名或表头上方的标题行里的生存、存活、寿命）。
     0 / 1 的取值与时间的排法都不算证据——设备逐日的开关状态缺测一天、换两行次序，和逐个个体的记录分不开。没写明 = 生存曲线留在备选里，由用户选（ADR 0178 修订 2026-12-26）。"""
-    return event_table(s) is not None and conventions.lifetime_named(
-        (*s.columns, s.sheet, s.path_name, *s.titles)
-    )
+    return event_table(s) is not None and _says_survival(s)
 
 
 def event_recipe(table: str, sheet: str | None, x: str, ys: tuple[str, ...]) -> FigureRecipe:

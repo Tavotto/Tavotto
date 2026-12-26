@@ -323,6 +323,16 @@ def test_the_title_above_the_header_can_say_it_is_survival(tmp_path, title, sure
     assert recipe_mod.event_table(values) and recipe_mod.event_table_sure(values) is sure
 
 
+@pytest.mark.parametrize("title, found", [("Lifespan of flies", True), ("Pump status log", False)])
+def test_a_plain_time_column_needs_the_title_to_say_so(tmp_path, title, found):
+    """时间列只叫 `Time (d)`：标题写明寿命就认得、排第一；没写明就完全不认。"""
+    rows = [[title], ["2026-12-26"], *records({"WT": HAND, "KO": OTHER}, x="Time (d)")]
+    res, values = _candidates(tmp_path, rows)
+    assert values.columns == ["Time (d)", "WT", "KO"]
+    codes = [item.code for item in res.items]
+    assert (codes[0] == "km_curve") is found and ("km_curve" in codes) is found
+
+
 def test_a_neighbouring_title_does_not_count(tmp_path):
     """点名了一块时，只看这一块那几列上方的字：旁边那张表的「寿命」不是这张的依据。"""
     openpyxl = pytest.importorskip("openpyxl")
