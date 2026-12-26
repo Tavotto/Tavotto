@@ -311,6 +311,20 @@ def test_plan_accepts_an_invisible_leftover_but_not_clipped_text(licensed):
     assert exc.value.code == "not_converged" and "a" in exc.value.refs
 
 
+def test_new_overlaps_inside_narrow_figures_also_cost_a_column(licensed, monkeypatch):
+    """外层对齐都合格、但子图被压矮后轴标题顶到了序号：自动列数时减一列再排，用户指定了列数就照实说排不成。"""
+    monkeypatch.setattr(quicklayout, "_inner_widths", lambda _m: {"axes_0": 1.0, "axes_1": 1.0})
+    squashed = lambda m: {("text-overlap", "x"): 1.0} if 65 < m["size_mm"][0] < 100 else {}  # noqa: E731
+    monkeypatch.setattr(quicklayout, "_clashes", squashed)
+    two = lambda: [_shrinking(k, lambda _n, _w: 0.0)[0] for k in "ab"]  # noqa: E731
+    out = _plan(two())
+    assert out["grid"]["cols"] == 1
+    assert {"code": "columns_reduced", "ref": "", "count": 1} in out["notes"]
+    with pytest.raises(quicklayout.QuickLayoutError) as exc:
+        _plan(two(), columns=2)
+    assert exc.value.code == "not_converged" and exc.value.refs == ("a", "b")
+
+
 def test_plan_falls_back_to_fewer_columns_and_says_so(licensed):
     wide_only = lambda _n, w: 0.0 if w > 100 else 6.0  # noqa: E731 — 两列怎么都放不下
     a, calls = _shrinking("a", wide_only)

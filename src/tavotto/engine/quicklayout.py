@@ -245,12 +245,15 @@ def _panel_input(ref: str, p: Panel) -> dict:
     }
 
 
+#: 脚本用 `fig.text(…)` 写的文字：位置是整张图的比例，图幅变了不会跟着子图走
+FIG_TEXT_PREFIX = "fig.texts_"
+
+
 def _carry_texts(p: Panel, size: list[float], pos: dict[str, list[float]]) -> None:
-    """外层要挪这张多子图里的子图：已经定在图上绝对位置（有 `pos_frac` 覆盖，多半是上一次排版写的）的子图标签与共享轴标题
-    跟着各自的子图走。不跟的话它们留在原处、被算进文字外沿，再点一次排版就越排越偏。"""
+    """外层要挪这张多子图里的子图：定在图上绝对位置的子图标签与共享轴标题
+    跟着各自的子图走：有 `pos_frac` 覆盖的（多半是上一次排版写的），和脚本用 `fig.text(…)` 写的。
+    不跟的话它们留在原处、被算进文字外沿：图一缩小就露在图外、怎么也收不进来，或者再点一次排版就越排越偏。"""
     pinned = {x.get("gid") for x in p.patches if x.get("prop") == "pos_frac"}
-    if not pinned:
-        return
     try:
         a = quicklayoutfig.analyze(p.manifest or {})
     except ValueError:
@@ -269,7 +272,7 @@ def _carry_texts(p: Panel, size: list[float], pos: dict[str, list[float]]) -> No
         r = lab.rect
         moved.append((lab.gid, r, lab.anchor, [r[0] + dx, r[1] + dy, r[2] + dx, r[3] + dy]))
     for gid, rect, anchor, to in moved:
-        if gid in pinned:
+        if gid in pinned or str(gid).startswith(FIG_TEXT_PREFIX):
             frac = quicklayoutfig.anchor_for(rect, anchor, a.size, to, (w, h))
             p.patches = _upsert(p.patches, gid, "pos_frac", frac)
 
@@ -1747,45 +1750,70 @@ def plan(
         raise QuickLayoutError(
             "not_converged", ",".join(sorted({b["metric"] for b in bad})), tuple(refs_bad)
         )
-    # 每张图的框定好了，再把本身就是多子图的那几张在自己框里整理一遍（ADR 0199 2026-12-25 修订）
-    if solver is None or figure_solver is not None:
 
-        def tidy_all() -> bool:
-            return _tidy_insides(
-                panels, labels, had, tw=tw, gap_mm=float(gap_mm), padding=padding, profile=profile,
-                label_pt=label_pt, page_h=float(page["h"]) if canvas == "keep" else None, solver=figure_solver, bind=bind,
-            )  # fmt: skip
+    def finish() -> list[Panel]:
+        """外层摆好之后的收尾。返回排完反而多出重叠的那几张图（空 = 可以交出去）。"""
+        nonlocal labels, grid
+        # 每张图的框定好了，再把本身就是多子图的那几张在自己框里整理一遍（ADR 0199 2026-12-25 修订）
+        if solver is None or figure_solver is not None:
 
-        # 图内动过，占位就变了：外层再核一遍，直到框不再动——否则用户再点一次，版面会变
-        for _ in range(TIDY_ROUNDS):
-            if not tidy_all():
-                break
-            kept_state = {p.key: (list(p.patches), list(p.box)) for p in panels}
-            got = None
+            def tidy_all() -> bool:
+                return _tidy_insides(
+                    panels, labels, had, tw=tw, gap_mm=float(gap_mm), padding=padding, profile=profile,
+                    label_pt=label_pt, page_h=float(page["h"]) if canvas == "keep" else None, solver=figure_solver, bind=bind,
+                )  # fmt: skip
+
+            # 图内动过，占位就变了：外层再核一遍，直到框不再动——否则用户再点一次，版面会变
+            for _ in range(TIDY_ROUNDS):
+                if not tidy_all():
+                    break
+                kept_state = {p.key: (list(p.patches), list(p.box)) for p in panels}
+                got = None
+                try:
+                    got = attempt(used[0], False, used[1])
+                except QuickLayoutError as exc:
+                    if exc.code not in ("invalid_plan", "page_too_small"):
+                        raise
+                moved = max(
+                    abs(x - y)
+                    for p in panels
+                    for x, y in zip(p.box, kept_state[p.key][1], strict=True)
+                )
+                if got is None or (got[1] and not _negligible(got[1])) or moved <= BOX_STABLE_MM:
+                    for p in panels:  # 没有更好，或本来就稳了：回到整理好的那份
+                        patches, box = kept_state[p.key]
+                        p.patches, p.box = list(patches), list(box)
+                        _render(p, p.patches)
+                    break
+                _rank, _bad, labels, grid, _state = got
+            else:
+                tidy_all()
+        # 图框都定了再抬柱顶数字：只在子图里面挪，不影响外层的占位
+        _each(panels, lambda p: _lift_bar_labels(p, had[p.key]), bind)
+        return [
+            p
+            for p in panels
+            if len(base_inner[p.key]) >= 2 and _fresh(_clashes(p.manifest), had[p.key])
+        ]
+
+    worse = finish()
+    # 子图被压得太矮，轴标题顶到序号这类：外层的对齐看不出来，同样减一列再排。加过列的也可以退回来（宁可高也不排坏）
+    if worse and may_reduce:
+        for cols in range(layoutintent.grid_columns(grid) - 1, 0, -1):
+            _each(panels, rewind, bind)
             try:
-                got = attempt(used[0], False, used[1])
+                got = attempt(cols, fix_spec and len(spec_done) < len(panels), True)
             except QuickLayoutError as exc:
                 if exc.code not in ("invalid_plan", "page_too_small"):
                     raise
-            moved = max(
-                abs(x - y) for p in panels for x, y in zip(p.box, kept_state[p.key][1], strict=True)
-            )
-            if got is None or (got[1] and not _negligible(got[1])) or moved <= BOX_STABLE_MM:
-                for p in panels:  # 没有更好，或本来就稳了：回到整理好的那份
-                    patches, box = kept_state[p.key]
-                    p.patches, p.box = list(patches), list(box)
-                    _render(p, p.patches)
+                continue
+            if got[1] and not _negligible(got[1]):
+                continue
+            _rank, _bad, labels, grid, _state = got
+            used = (cols, True)
+            if not finish():
+                worse, reduced = [], cols
                 break
-            _rank, bad, labels, grid, _state = got
-        else:
-            tidy_all()
-    # 图框都定了再抬柱顶数字：只在子图里面挪，不影响外层的占位
-    _each(panels, lambda p: _lift_bar_labels(p, had[p.key]), bind)
-    worse = [
-        p
-        for p in panels
-        if len(base_inner[p.key]) >= 2 and _fresh(_clashes(p.manifest), had[p.key])
-    ]
     if worse:  # 原图没有、排完才出现的重叠：不当成功交出去
         raise QuickLayoutError("not_converged", "clash", tuple(p.key for p in worse))
     # 固定不动的东西（锁定 / 旋转 / 位图，以及没选中的图）不许被盖住：整版一起往下让，图与图的相对位置不变

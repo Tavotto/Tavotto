@@ -888,6 +888,29 @@ def test_pinned_labels_follow_their_axes_when_the_outer_layout_moves_them(monkey
     assert got["axes_0.texts_0", "pos_frac"] == pytest.approx([0.14, 0.212])  # 锚点同移 (4, 10) mm
 
 
+def test_letters_written_on_the_figure_follow_their_axes_from_the_first_time(monkeypatch):
+    """脚本用 `fig.text(…)` 写的 (a)(b)：位置是整张图的比例，图一缩小就露在图外、怎么也排不成。第一次排版就要跟着子图走；
+    用 `ax.text` 写的 matplotlib 自己会带着走，不写多余的覆盖。"""
+    mains = [
+        quicklayoutfig.MainAxes(gid=f"axes_{i}", plot=r, ink=r, equal=False)
+        for i, r in enumerate(([20, 20, 45, 60], [70, 20, 95, 60]))
+    ]
+    gids = ("fig.texts_0", "axes_1.texts_0")
+    labels = [
+        quicklayoutfig.Label(gid=g, rect=[x, 10, x + 3, 14], anchor=(x / 100, 0.14), letter=i, group=f"axes_{i}")
+        for i, (g, x) in enumerate(zip(gids, (10, 60), strict=True))
+    ]  # fmt: skip
+    a = quicklayoutfig.Analysis(
+        size=(100.0, 80.0), mains=mains, colorbars=[], shared=[], labels=labels, obstacles=[],
+        label_mode="move", group_of={m.gid: m.gid for m in mains},
+    )  # fmt: skip
+    monkeypatch.setattr(quicklayoutfig, "analyze", lambda _m: a)
+    p = quicklayout.Panel(key="k", rel_id="s.py", base=[], box=[0, 0, 100, 80], render=None)
+    quicklayout._carry_texts(p, [100, 100], {"axes_0": [0.24, 0.3, 0.25, 0.4]})
+    assert [(x["gid"], x["prop"]) for x in p.patches] == [("fig.texts_0", "pos_frac")]
+    assert p.patches[0]["value"] == pytest.approx([0.14, 0.212])
+
+
 @needs_worker
 def test_shrinking_a_big_figure_keeps_bubble_areas_in_proportion():
     """气泡大小常常就是数据：整组同乘一个倍数，不许被汇总值抹平；重放不累乘，撤销回到原样。"""
