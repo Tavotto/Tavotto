@@ -3021,6 +3021,7 @@ def test_a_panel_imported_with_axes_over_its_data_still_saves(project, monkeypat
             source, chart, *rest = read(*args, **kwargs)
             for ax in chart["model"]["axes"]:
                 ax.pop("data_on_top", None)
+                ax.pop("clip_data", None)
             return source, chart, *rest
 
         mp.setattr(originchart, "import_view", older)
