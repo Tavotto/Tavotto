@@ -1,7 +1,7 @@
 {
   "exported": {
     "listSep": ", ",
-    "files": "Se exportó {{files}}",
+    "files": "Exportado: {{files}}",
     "location": "Guardado en",
     "failed": "No se pudo exportar: {{formats}}",
     "issues": "Tipos de problemas detectados en la comprobación previa a la exportación: {{count}}",

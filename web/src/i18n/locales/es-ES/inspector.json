@@ -271,10 +271,10 @@
       "custom": "Manual"
     },
     "cmapMine": "Mis paletas",
-    "cmapSequential": "Secuencial",
-    "cmapDiverging": "Divergente",
-    "cmapCyclic": "Cíclico",
-    "cmapBuiltin": "Incluidos en Matplotlib",
+    "cmapSequential": "Secuenciales",
+    "cmapDiverging": "Divergentes",
+    "cmapCyclic": "Cíclicas",
+    "cmapBuiltin": "Incluidas en Matplotlib",
     "cmapReverse": "Invertir"
   },
   "brush": {
@@ -611,9 +611,9 @@
       "out": "Hacia fuera"
     },
     "extend": {
-      "both": "Ambos extremos",
-      "max": "Extremo superior",
-      "min": "Extremo inferior",
+      "both": "Ambos",
+      "max": "Máx.",
+      "min": "Mín.",
       "neither": "Ninguno"
     },
     "fontfamily": {

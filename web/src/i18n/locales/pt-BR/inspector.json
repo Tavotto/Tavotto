@@ -345,8 +345,8 @@
     "batchUnchanged": "Todas as figuras já têm este estilo",
     "quoted": "“{{name}}”",
     "nameJoin": ", ",
-    "batchFailed": "Não foi possível ler {{names}}; nada foi alterado",
-    "batchFailedMany": "Não foi possível ler {{names}} e outras ({{total}} no total); nada foi alterado",
+    "batchFailed": "Não foi possível ler {{names}}; sem alterações",
+    "batchFailedMany": "Não foi possível ler {{names}} e outras ({{total}} no total); sem alterações",
     "batchByOrder_one": "{{count}} figura tem configurações associadas pela ordem",
     "batchByOrder_many": "{{count}} figuras têm configurações associadas pela ordem",
     "batchByOrder_other": "{{count}} figuras têm configurações associadas pela ordem",
@@ -611,10 +611,10 @@
       "out": "Para fora"
     },
     "extend": {
-      "both": "Ambas as pontas",
-      "max": "Ponta superior",
-      "min": "Ponta inferior",
-      "neither": "Nenhuma"
+      "both": "Ambas",
+      "max": "Máx.",
+      "min": "Mín.",
+      "neither": "Não"
     },
     "fontfamily": {
       "monospace": "Monoespaçada",

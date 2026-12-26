@@ -940,7 +940,7 @@
     "userEnvAdopted": "Ora questo script viene eseguito con “{{name}}”. Tutti i componenti necessari sono installati.",
     "userEnvRevert": "Ripristina",
     "userEnvReverted": "Ambiente di esecuzione precedente ripristinato",
-    "managedInstallDone": "Installato {{names}} per questa esecuzione.",
+    "managedInstallDone": "Installazione di {{names}} completata per questa esecuzione.",
     "managedInstallUndo": "Annulla",
     "managedInstallUndone": "Installazione di {{names}} annullata.",
     "managedInstallUndoFailed": "Impossibile annullare questa installazione. Gestiscila in Impostazioni → Librerie Python.",

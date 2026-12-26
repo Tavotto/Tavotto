@@ -1727,7 +1727,7 @@
         "cancel": "Cancelar"
       },
       "changePlan": "Mostrar um plano de alterações antes de editar",
-      "answerBlocks": "Respostas em listas e opções"
+      "answerBlocks": "Respostas em listas de verificação e opções"
     },
     "canvas": {
       "companionsExplain": "Inclui títulos, rótulos de eixo e legendas posicionados manualmente, além de eixos de barras de cores e eixos twinx.",

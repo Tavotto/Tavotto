@@ -1029,7 +1029,7 @@
     "rulerUnitTitle": "Unité de la règle : millimètres",
     "textPlaceholder": "Saisissez du texte",
     "emptyDataTitle": "Choisissez un fichier de données à gauche pour commencer une figure",
-    "emptyDataFigures_one": "La {{count}} figure de ce dossier ›",
+    "emptyDataFigures_one": "{{count}} figure dans ce dossier ›",
     "emptyDataFigures_many": "Les {{count}} figures de ce dossier ›",
     "emptyDataFigures_other": "Les {{count}} figures de ce dossier ›",
     "emptyFromData": "Tracer à partir de données",

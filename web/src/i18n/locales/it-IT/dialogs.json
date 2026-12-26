@@ -1727,7 +1727,7 @@
         "cancel": "Annulla"
       },
       "changePlan": "Mostra un piano di modifiche prima di intervenire sulla figura",
-      "answerBlocks": "Risposte con elenchi e opzioni"
+      "answerBlocks": "Risposte con checklist e opzioni"
     },
     "canvas": {
       "companionsExplain": "Comprende titoli, etichette degli assi e legende posizionati manualmente, oltre agli assi delle barre dei colori e agli assi twinx.",

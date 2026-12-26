@@ -2415,7 +2415,7 @@
     "notWrittenBack": "As margens se aplicam somente às exportações do Tavotto e não são gravadas no script"
   },
   "chartBind": {
-    "manualBinning": "A altura das barras segue a matriz abaixo; edite uma célula para alterá-la.",
+    "manualBinning": "A altura das barras segue a matriz abaixo; edite uma célula para alterar a altura de uma barra.",
     "columnDifference": "{{result}} = {{left}} − {{right}}. Edite uma das colunas de entrada para recalcular a diferença.",
     "savedBoxStatistics": "Alguns grupos mantêm as estatísticas de caixa salvas; editar os dados apenas move os pontos.",
     "title": "Recalcular este gráfico a partir dos dados",

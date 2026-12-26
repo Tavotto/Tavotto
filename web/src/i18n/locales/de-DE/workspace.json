@@ -1033,7 +1033,7 @@
     "batchWhy": {
       "install": "erforderliche Komponenten installieren",
       "environment": "Ausführungsumgebung wählen",
-      "args": "Ausführungsargumente eingeben",
+      "args": "Laufzeitargumente eingeben",
       "input": "Frage des Skripts beantworten",
       "data": "Speicherort der Daten bestätigen",
       "confirm": "Ausführungsweise bestätigen"
@@ -2315,7 +2315,7 @@
     "notWrittenBack": "Ränder gelten nur für Exporte aus Tavotto und werden nicht in das Skript zurückgeschrieben"
   },
   "chartBind": {
-    "manualBinning": "Die Säulenhöhen folgen der Matrix unten; bearbeiten Sie eine Zelle, um sie zu ändern.",
+    "manualBinning": "Die Säulenhöhen folgen der Matrix unten; bearbeiten Sie eine Zelle, um eine Säulenhöhe zu ändern.",
     "columnDifference": "{{result}} = {{left}} − {{right}}. Wenn Sie eine der Eingabespalten bearbeiten, wird die Differenz neu berechnet.",
     "savedBoxStatistics": "Einige Gruppen behalten ihre gespeicherten Boxplot-Statistiken; eine Datenänderung verschiebt nur die Punkte.",
     "title": "Dieses Diagramm aus Daten neu berechnen",
@@ -2416,7 +2416,7 @@
       "line": "Linie",
       "scatter": "Streuung",
       "bar": "Säulen",
-      "contour": "Gefüllte Konturen",
+      "contour": "Gefüllte Isolinien",
       "band": "Gefülltes Band",
       "errorbar": "Fehlerbalken",
       "image": "Heatmap / Raster"

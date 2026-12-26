@@ -1727,7 +1727,7 @@
         "cancel": "Cancelar"
       },
       "changePlan": "Mostrar un plan de cambios antes de editar",
-      "answerBlocks": "Presentar respuestas como listas y opciones"
+      "answerBlocks": "Presentar respuestas como listas de comprobación y opciones"
     },
     "canvas": {
       "companionsExplain": "Incluye los títulos, etiquetas de los ejes y leyendas colocados a mano, además de los ejes de barras de colores y los ejes twinx.",

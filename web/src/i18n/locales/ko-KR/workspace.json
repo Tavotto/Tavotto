@@ -982,7 +982,7 @@
     "batchAttention_other": "{{done}}개 추가됨, {{count}}개 확인 필요",
     "batchPartialAttention_other": "{{done}}개 추가됨, {{failed}}개 생성할 수 없음, {{count}}개 확인 필요",
     "batchAttentionWhy_other": "{{done}}개 추가됨, {{count}}개는 $t(stage.batchWhy.{{reason}})",
-    "batchPartialAttentionWhy_other": "{{done}}개 추가됨, {{failed}}개 생성할 수 없음, {{count}}개는 $t(stage.batchWhy.{{reason}})",
+    "batchPartialAttentionWhy_other": "{{done}}개 추가됨, {{failed}}개 생성 실패, {{count}}개는 $t(stage.batchWhy.{{reason}})",
     "batchWhy": {
       "install": "구성 요소 설치 필요",
       "environment": "실행 환경 선택 필요",

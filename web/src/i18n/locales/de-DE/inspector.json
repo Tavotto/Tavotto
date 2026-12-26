@@ -324,7 +324,7 @@
     "figures_one": "{{count}} Abbildung",
     "figures_other": "{{count}} Abbildungen",
     "batchReading": "Abbildung {{n}} von {{total}} wird gelesen. Mit Esc abbrechen",
-    "batchFitting": "Text über den Abbildungsrand hinaus wird geprüft ({{n}}/{{total}})",
+    "batchFitting": "Prüfung auf Text jenseits des Abbildungsrands ({{n}}/{{total}})",
     "batchApplied_one": "Auf {{count}} Abbildung angewendet, Änderungen insgesamt: {{total}}",
     "batchApplied_other": "Auf {{count}} Abbildungen angewendet, Änderungen insgesamt: {{total}}",
     "batchUnchanged": "Alle Abbildungen haben bereits diesen Stil",
@@ -585,9 +585,9 @@
       "out": "Nach außen"
     },
     "extend": {
-      "both": "Beide Enden",
-      "max": "Oberes Ende",
-      "min": "Unteres Ende",
+      "both": "Beide",
+      "max": "Max.",
+      "min": "Min.",
       "neither": "Keine"
     },
     "fontfamily": {

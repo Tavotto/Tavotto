@@ -611,9 +611,9 @@
       "out": "Vers l’extérieur"
     },
     "extend": {
-      "both": "Aux deux extrémités",
-      "max": "Extrémité haute",
-      "min": "Extrémité basse",
+      "both": "Les deux",
+      "max": "Max.",
+      "min": "Min.",
       "neither": "Aucune"
     },
     "fontfamily": {

@@ -941,7 +941,7 @@
     "managedInstallUndo": "Widerrufen",
     "managedInstallUndone": "Die Installation von {{names}} wurde widerrufen.",
     "managedInstallUndoFailed": "Diese Installation konnte nicht widerrufen werden. Bitte verwalten Sie sie unter Einstellungen → Python-Bibliotheken.",
-    "managedInstallUndoBusy": "Ein Skript wird gerade ausgeführt. Bitte widerrufen Sie nach dessen Abschluss.",
+    "managedInstallUndoBusy": "Ein Skript wird gerade ausgeführt. Bitte widerrufen Sie die Installation nach dessen Abschluss.",
     "userEnvBody": "{{script}} benötigt Pakete, die in der Render-Umgebung fehlen. Eine Python-Umgebung auf diesem Computer enthält sie bereits.",
     "oneClickRepair": "Beheben",
     "packagesMany": "{{first}} und weitere ({{count}} Pakete)",

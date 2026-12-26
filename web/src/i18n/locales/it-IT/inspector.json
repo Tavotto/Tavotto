@@ -271,9 +271,9 @@
       "custom": "Pers."
     },
     "cmapMine": "Le mie palette",
-    "cmapSequential": "Sequenziale",
-    "cmapDiverging": "Divergente",
-    "cmapCyclic": "Ciclica",
+    "cmapSequential": "Sequenziali",
+    "cmapDiverging": "Divergenti",
+    "cmapCyclic": "Cicliche",
     "cmapBuiltin": "Incluse in Matplotlib",
     "cmapReverse": "Inverti"
   },
@@ -611,10 +611,10 @@
       "out": "Verso l’esterno"
     },
     "extend": {
-      "both": "Entrambe le estremità",
-      "max": "Estremità superiore",
-      "min": "Estremità inferiore",
-      "neither": "Nessuna"
+      "both": "Entrambe",
+      "max": "Max",
+      "min": "Min",
+      "neither": "No"
     },
     "fontfamily": {
       "monospace": "Monospaziato",
