@@ -1794,6 +1794,8 @@ def ticks_touch(labels, gap=1 / 3, room=0.0):
             if box.x1 + gap * box.height / lines > nxt.x0:
                 return True
             continue
+        if turn == 1.0 and box.overlaps(nxt):
+            return True  # 竖排时外框就是实际行高，混排文字的行高可能大于字号
         step = abs(
             b.get_transform().transform(b.get_position())[0]
             - a.get_transform().transform(a.get_position())[0]
@@ -1978,6 +1980,31 @@ def fit_ylabels(fig, floor=None):
     return moved
 
 
+def fit_vertical_labels(fig, max_width=None):
+    """竖排到字号下限仍有相邻标签重叠时，量实际字框再加宽。受期刊图宽限制，未指定时至多两倍。"""
+    width, height = fig.get_size_inches()
+    cap = max_width if max_width is not None else 2 * width
+    if cap <= width:
+        return
+    fig.draw_without_rendering()
+    factor = 1.0
+    for ax in fig.axes:
+        if any(type(art).__name__ == "QuadMesh" for art in ax.collections):
+            continue  # 热图按格子间距隔列显示标签
+        labels = [t for t in ax.get_xticklabels() if t.get_text()]
+        if len(labels) < 2 or not all(t.get_rotation() == 90 for t in labels):
+            continue
+        boxes = [t.get_window_extent() for t in labels]
+        for a, b in zip(boxes, boxes[1:]):
+            if a.overlaps(b):
+                distance = abs(a.x0 + a.x1 - b.x0 - b.x1) / 2
+                if distance:
+                    factor = max(factor, (a.width + b.width) * 0.55 / distance)
+    if factor > 1:
+        fig.set_size_inches(min(cap, factor * width), height)
+        fig.tight_layout()
+
+
 def fit_fonts(fig, floor=None, step=0.5, max_width=None):
     """排完版后的收尾：先摆图例（`place_legends`：图内放得下就图内，放不下挪到图外），再在给了 `floor`（期刊的字号下限）时，
     让**同一类文字一起**往下退字号，直到互不干涉或退到下限为止。三类各自一个字号：刻度数字、轴标题（含子图标题）、图例。
@@ -1996,6 +2023,7 @@ def fit_fonts(fig, floor=None, step=0.5, max_width=None):
         fig.tight_layout()
         if fit_ylabels(fig, floor):  # 刻度转了、坐标区矮了：标题按新的高度再量一次
             fig.tight_layout()
+        fit_vertical_labels(fig, max_width)
     if floor is None:
         return
 
@@ -2303,6 +2331,7 @@ RUNTIME_FUNCTIONS = (
     ticks_touch,
     fit_category_ticks,
     fit_ylabels,
+    fit_vertical_labels,
     fit_fonts,
     signif_marks,
     fit_rank_rows,
