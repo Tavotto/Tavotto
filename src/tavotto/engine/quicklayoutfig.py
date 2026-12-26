@@ -549,17 +549,26 @@ def _bar_after(cb: Colorbar, union: Rect) -> bool:
     return cb.rect[i] >= union[i + 2]
 
 
-def _reserve_bar(ink: Rect, m: MainAxes, cb: Colorbar, cov: list[MainAxes]) -> None:
+def _bar_lift(cb: Colorbar, cov: list[MainAxes], u: Rect, band: float) -> float:
+    """顶上的横色条整体上移，给同一排自己的标题和子图标签留位置。预留与落位用同一个差值。"""
+    if cb.vertical or _bar_after(cb, u) or not band:
+        return 0.0
+    top = min(q.ink[1] for q in cov)
+    return max(0.0, cb.ink[3] + SHARED_PAD_MM + band - top)
+
+
+def _reserve_bar(ink: Rect, m: MainAxes, cb: Colorbar, cov: list[MainAxes], band: float) -> None:
     """只给这一行（列）靠色条的宿主加并集之外的毫米数。跨格时不能只看全图最靠外的一个轴。"""
     i = 0 if cb.vertical else 1
-    if len(cov) == 1:
-        ink[i] = min(ink[i], cb.ink[i])
-        ink[i + 2] = max(ink[i + 2], cb.ink[i + 2])
-        return
     u = _union([q.plot for q in cov])
     after = _bar_after(cb, u)
     j = 1 - i
     p = m.plot
+    # 共用色条的长边跟着并集伸缩，只有碰到两端的轴要给刻度文字的悬出部分让位。
+    if p[j] == u[j]:
+        ink[j] = min(ink[j], cb.ink[j])
+    if p[j + 2] == u[j + 2]:
+        ink[j + 2] = max(ink[j + 2], cb.ink[j + 2])
     for other in cov:
         r = other.plot
         if _span_overlap(p[j], p[j + 2], r[j], r[j + 2]) >= COVER_RATIO:
@@ -569,11 +578,11 @@ def _reserve_bar(ink: Rect, m: MainAxes, cb: Colorbar, cov: list[MainAxes]) -> N
     if after:
         ink[i + 2] = max(ink[i + 2], p[i + 2] + (cb.ink[i + 2] - u[i + 2]))
     else:
-        ink[i] = min(ink[i], p[i] - (u[i] - cb.ink[i]))
+        ink[i] = min(ink[i], p[i] - (u[i] - cb.ink[i]) - _bar_lift(cb, cov, u, band))
 
 
 def deco_ink(a: Analysis, m: MainAxes, label_band: float = 0.0) -> Rect:
-    """排版时这个轴四周要让出的外沿：自己的文字 + 挂在它侧边的色条与共享轴标题（只计垂直于长边的那一维）。
+    """排版时这个轴四周要让出的外沿：自己的文字 + 挂在它侧边的色条（含两端刻度）与共享轴标题。
 
     `label_band`：子图标签那一条带的高度（mm，含间距）。总标题（top）摞在标签上面，不与标签挤在同一条带里——
     居中的总标题横跨两列时会正好压到右边那列的标签。"""
@@ -581,7 +590,7 @@ def deco_ink(a: Analysis, m: MainAxes, label_band: float = 0.0) -> Rect:
     by = {q.gid: q for q in a.mains}
     for cb in a.colorbars:
         if m.gid in cb.hosts:
-            _reserve_bar(ink, m, cb, [by[g] for g in cb.hosts])
+            _reserve_bar(ink, m, cb, [by[g] for g in cb.hosts], label_band)
     x0, y0, x1, y1 = ink
     for s in a.shared:
         if m.gid not in s.covers or not _on_shared_edge(m, [by[g] for g in s.covers], s.side):
@@ -699,7 +708,7 @@ def follow(
     """主轴的新绘图区（mm，新图幅下）已定：算 twin / 色条轴的新外框，以及共享文字的新外框。
 
     * twin：与宿主同框。
-    * 色条：长边方向跟着宿主并集按比例伸缩；短边方向与宿主并集的间距、自身粗细（mm）不变。
+    * 色条：长边方向跟着宿主并集按比例伸缩；保持自身粗细（mm）和间距，顶上的色条必要时让出标签带。
     * 共享轴标题：沿长边居中到它覆盖的那几个轴的并集；到这些轴自己文字外沿的 mm 距离不变
       （总标题至少让出 `label_band`，摞在子图标签上面，见 `deco_ink`）。
     返回 `({轴 gid: 新外框}, [(文字 gid, 新外框)])`。"""
@@ -709,7 +718,8 @@ def follow(
         for t in m.twins:
             axes[t] = list(new_plot[m.gid])
     for cb in a.colorbars:
-        old_u = _union([by[h].plot for h in cb.hosts])
+        hosts = [by[h] for h in cb.hosts]
+        old_u = _union([m.plot for m in hosts])
         new_u = _union([new_plot[h] for h in cb.hosts])
         r = cb.rect
         if cb.vertical:
@@ -724,7 +734,7 @@ def follow(
             if _bar_after(cb, old_u):
                 y0 = new_u[3] + (r[1] - old_u[3])
             else:
-                y0 = new_u[1] - (old_u[1] - r[1])
+                y0 = new_u[1] - (old_u[1] - r[1]) - _bar_lift(cb, hosts, old_u, label_band)
             axes[cb.gid] = [x0, y0, x1, y0 + (r[3] - r[1])]
     texts: list[tuple[str, Rect]] = []
     for s in a.shared:

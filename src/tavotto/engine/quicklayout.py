@@ -344,7 +344,10 @@ def _apply_ops(ops: object, refs: dict[str, Panel], page: dict) -> dict[str, lis
 
 
 def _render(p: Panel, patches: list) -> None:
-    resp = p.render(patches)
+    _adopt_render(p, p.render(patches))
+
+
+def _adopt_render(p: Panel, resp: dict) -> None:
     m = resp.get("manifest")
     if not isinstance(m, dict) or resp.get("warnings"):
         raise QuickLayoutError("render_failed", p.rel_id)
@@ -1258,15 +1261,40 @@ def _spec_fix(p: Panel, profile: dict) -> None:
 
     specfix 一次修整张图，任何一条冲突就整张不改。整张没修成时退一步按规则逐组修——与用户在问题面板里
     逐条点「修复」走的是同一个免费入口（`only`），每组各自是一次完整事务、各自判、各自回滚。"""
-    out = specfix.transaction(p.render, p.patches, 1.0, profile, None)
+    # 只在这张图的同一次规范修正里，复用热会话当前那一帧作下一组的基线。
+    # 一旦画过别的候选，旧结果马上失效。组内的试画和撤回全部实画，带警告的帧绝不复用。
+    latest: tuple[list, dict] | None = None
+
+    def draw(patches: list) -> dict:
+        nonlocal latest
+        latest = None
+        result = p.render(patches)
+        if not result.get("warnings") and isinstance(result.get("manifest"), dict):
+            latest = (list(patches), result)
+        return result
+
+    def current(patches: list) -> dict:
+        return latest[1] if latest is not None and latest[0] == patches else draw(patches)
+
+    def run(only):
+        first = True
+
+        def render(patches: list):
+            nonlocal first
+            if first:
+                first = False
+                return current(patches)
+            return draw(patches)
+
+        return specfix.transaction(render, p.patches, 1.0, profile, only)
+
+    out = run(None)
     if out.get("ok") and isinstance(out.get("patches"), list):
         p.patches = list(out["patches"])
         p.specfix_ok = True
+        _adopt_render(p, current(p.patches))
         return
-    if p.manifest is None:
-        p.specfix_ok = False
-        return
-    _render(p, p.patches)
+    _adopt_render(p, current(p.patches))
     issues = specfix.all_issues(p.manifest or {}, profile, 1.0)
     # 只修「全部处理」本来会修的那些规则（`select(…, None)` 去掉了建议档），不多修
     targets = specfix.select(issues, None)
@@ -1274,7 +1302,7 @@ def _spec_fix(p: Panel, profile: dict) -> None:
     all_ok = True
 
     def attempt(only: list[dict]) -> bool:
-        got = specfix.transaction(p.render, p.patches, 1.0, profile, only)
+        got = run(only)
         if got.get("ok") and isinstance(got.get("patches"), list):
             p.patches = list(got["patches"])
             return True
@@ -1288,6 +1316,7 @@ def _spec_fix(p: Panel, profile: dict) -> None:
             if r == rule and not attempt([{"rule": r, "gid": gid}]):
                 all_ok = False
     p.specfix_ok = all_ok
+    _adopt_render(p, current(p.patches))
 
 
 def _clean_ratios(ratios: object) -> dict:
@@ -1743,8 +1772,9 @@ def plan(
 
                 if rnd == 1 and do_spec:
                     spec_fix()
-                phase_of[id(p)] = f"round{rnd}"
-                _render(p, p.patches)
+                else:
+                    phase_of[id(p)] = f"round{rnd}"
+                    _render(p, p.patches)
                 # 字号修到规范后图例变宽、被挤出轴外压住刻度，或本来就压着数据：先给图例换位置，挪不开留给 `check` 判（ADR 0199 §六）。
                 # 放在每一轮渲染之后：换到轴外上方会多占一条装饰，下一轮求解器按真实占位重排
                 phase_of[id(p)] = f"legend{rnd}"
@@ -1755,7 +1785,6 @@ def plan(
                     parked = _park_legends(p)
                     if parked:
                         spec_fix()
-                        _render(p, p.patches)
                         _fix_legends(p, force=parked, grow=True)
                 if p.equal_aspect:
                     _fit_projection(p, had[p.key], label_pt * PT_MM * 1.2)
@@ -2299,7 +2328,6 @@ def plan_figure(
                 k = (x.get("gid"), x.get("prop"))
                 if k not in before or before[k] != x.get("value"):
                     spec_changed.add(SPEC_CATEGORY.get(str(x.get("prop"))) or "other")
-            _render(panel, panel.patches)
             a = quicklayoutfig.analyze(panel.manifest or {})
             if {m.gid for m in a.mains} != main_set:
                 raise QuickLayoutError("not_converged", "axes changed")

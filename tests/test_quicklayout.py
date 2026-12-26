@@ -866,3 +866,61 @@ def test_missing_original_position_falls_back_to_the_measured_frame():
     assert quicklayout._source_plot(p, 90) == [72, 142.4]
     p.equal_aspect = True
     assert quicklayout._source_plot(p, 90) == [180, 120]
+
+
+@pytest.mark.parametrize("warn_on_rollback", [False, True])
+def test_spec_groups_reuse_only_the_latest_warning_free_render(monkeypatch, warn_on_rollback):
+    calls = []
+    candidate = [{"gid": "axes_0", "prop": "linewidth", "value": 1.0}]
+    chosen = [{"gid": "axes_0", "prop": "linewidth", "value": 1.5}]
+
+    def render(patches):
+        calls.append(list(patches))
+        m = _manifest([90, 60], [0.1, 0.2, 0.8, 0.7])
+        m["observed"] = len(calls)
+        warnings = ["restore"] if warn_on_rollback and len(calls) == 3 else []
+        return {"manifest": m, "warnings": warnings}
+
+    def run(render, base, scale, profile, only):
+        result = render(base)
+        assert not result.get("warnings")
+        if only is None:
+            render(candidate)
+            render(base)  # 必须实际撤回，不能拿第一次量到的原样代替
+            return {"ok": False}
+        assert result["manifest"]["observed"] == (4 if warn_on_rollback else 3)
+        render(chosen)
+        return {"ok": True, "patches": chosen}
+
+    monkeypatch.setattr(quicklayout.specfix, "transaction", run)
+    monkeypatch.setattr(quicklayout.specfix, "all_issues", lambda *args: [])
+    monkeypatch.setattr(quicklayout.specfix, "select", lambda *args: [("line_width", "axes_0")])
+    p = _already_arranged()
+    p.base = []
+    p.render = render
+    quicklayout._spec_fix(p, {})
+    assert calls == [[], candidate, []] + ([[]] if warn_on_rollback else []) + [chosen]
+    assert p.manifest["observed"] == len(calls)
+    assert p.patches == chosen and p.specfix_ok
+
+
+def test_spec_render_does_not_cache_a_warning_or_cross_panel_boundary(monkeypatch):
+    def run(render, base, scale, profile, only):
+        render(base)
+        return {"ok": True, "patches": base}
+
+    monkeypatch.setattr(quicklayout.specfix, "transaction", run)
+    for i in (1, 2):
+        p = _already_arranged()
+        calls = []
+
+        def render(patches, i=i):
+            m = _manifest([90, 60], [0.1, 0.2, 0.8, 0.7])
+            m["tag"] = i
+            calls.append(i)
+            return {"manifest": m, "warnings": ["ignored"] if len(calls) == 1 else []}
+
+        p.render = render
+        quicklayout._spec_fix(p, {})
+        assert calls == [i, i]
+        assert p.manifest["tag"] == i
