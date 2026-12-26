@@ -213,6 +213,25 @@ NODES_PER_PRIMITIVE = {FAMILY_LINE: 2}
 #: 尺子会看见（ADR 0022 Session 03 的升档）。
 _VERTEX_SAMPLE_PATHS = 4096
 
+#: 非共享集合把几何逐个内联为 `<path d="..." clip-path="..." style="..."/>` 时的
+#: 字节估算系数：每个 `<path>` 标签/样式/clip-path 外壳约 80 字节，每个坐标对约
+#: 22 字节。
+#:
+#: 对拍实测（3.10.9 与 3.11.2 逐位一致）：
+#:
+#: * `pcolormesh`（5 顶点/cell）：`80 + 22 × 5 = 190` 字节，与 #181 实测的
+#:   126 132 735 / 662 773 = 190.3 字节重合；
+#: * `scatter(s=<数组>, marker='o')`（26 顶点）：`80 + 22 × 26 = 652` 字节
+#:   （实测 652–661 字节，比值 0.99–1.00）；
+#: * `scatter(s=<数组>, marker='s')`（5 顶点）：`190` 字节（实测 185–189 字节）；
+#: * `scatter(s=<数组>, marker='*')`（11 顶点）：`322` 字节（实测 331–335 字节）；
+#: * `contourf`（几十条长 `<path>`）：约 23.3 字节/顶点（比值 0.94–0.95）。
+#:
+#: 共享几何的散点（`shares=True`，`<defs>` + `<use>`）与 `Line2D`（受 `path.simplify`
+#: 压缩且按契约不可 rasterize）**不计入** `inline_bytes`，避免误收共享散点或普通曲线。
+_INLINE_PATH_TAG_BYTES = 80
+_INLINE_PATH_VERTEX_BYTES = 22
+
 
 @dataclass
 class ArtistPreviewCost:
@@ -238,6 +257,9 @@ class ArtistPreviewCost:
     #: `NODES_PER_PRIMITIVE` 的族系数算。**这不是 `primitive_count` 的同义词**，
     #: 见那张表的说明。
     node_count: int = -1
+    #: 非共享集合逐个内联为 `<path>` 时的估算 SVG 字节数；共享几何、普通曲线、
+    #: 位图与未知 artist 一律为 0。
+    inline_bytes: int = 0
 
     def __post_init__(self):
         if self.node_count < 0:
@@ -266,6 +288,11 @@ class PreviewPlan:
     costs: list = field(default_factory=list)
     #: 一句人话，进 warnings / 诊断包，不进协议枚举。
     detail: str = ""
+    #: 纯矢量画法下整张图非共享集合的内联 SVG 估算字节数。
+    estimated_inline_bytes: int = 0
+    #: 收完之后**还留在矢量层**的非共享集合内联 SVG 估算字节数——
+    #: `TOTAL_VECTOR_INLINE_BYTES_BUDGET` 判的就是它。
+    vector_inline_bytes: int = 0
 
     @property
     def rasterized_artist_count(self) -> int:
@@ -359,6 +386,76 @@ def _materialised_paths(coll):
         return None
 
 
+def _collection_may_simplify(coll) -> bool:
+    """`RendererSVG.draw_path` 里的简化前置：`rgbFace is None and gc.get_hatch_path() is None`。
+
+    无填充且无 hatch 的集合（默认 `LineCollection`、含 `array` 边色的 `LineCollection`、
+    `facecolor='none'` 的 `PolyCollection`）在 SVG 后端会对 `path.should_simplify` 为真的长
+    路径做简化（实测 6 × 60 000 点折线实际仅 0.04–0.81 MiB，按原始顶点算却高达 7.55 MiB）。
+    有填充（含透明 `facecolor=(1,0,0,0)` 或 `PolyCollection(array=...)`）或带 hatch 时后端
+    跳过简化（实测 1.45–1.52 MiB/条），此时返回 `False` 照常按原始顶点计内联字节。
+    """
+    try:
+        return _len0(coll.get_facecolor()) == 0 and coll.get_hatch() is None
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _inspect_paths(paths, *, skip_simplifiable: bool) -> tuple[int, bool, bool, int, int]:
+    """单遍抽样扫描 `paths`，返回 `(total_verts, exact, uniform_verts, unsimp_paths, unsimp_verts)`。
+
+    * `uniform_verts`：仅当逐条数完（`exact=True`）且全部 path 顶点数完全一致时为 `True`
+      （单 path 散点与等长线段/多边形均成立；抽样或任一条顶点数不同时为 `False`）。
+      带 mask/NaN 偏移的异构集合（如 1 条 500 000 顶点多边形存活 + 99 条 5 顶点被 mask）
+      不能按 `n_drawn / n_paths` 均价缩减，必须保守保留全量（PR #3580）。
+    * `unsimp_paths` / `unsimp_verts`：当 `skip_simplifiable=True` 时剔除
+      `path.should_simplify` 为真的可简化长路径；短线段（如 2 顶点）`should_simplify`
+      本身为 `False`，仍按全价计内联字节。
+    """
+    n = len(paths)
+    if n == 0:
+        return 0, True, True, 0, 0
+    exact = n <= _VERTEX_SAMPLE_PATHS
+    if exact:
+        sample = paths
+    else:
+        # **等距跨全序列**，不是前缀（见 `_VERTEX_SAMPLE_PATHS`）。用浮点步长
+        # 取整而不是 `paths[::step]`：整数步长在 n 不是整倍数时取样条数会飘，
+        # 而条数一飘，下面那个 `total / len(sample) * n` 的放大系数就跟着飘。
+        step = n / _VERTEX_SAMPLE_PATHS
+        sample = [paths[min(n - 1, int(i * step))] for i in range(_VERTEX_SAMPLE_PATHS)]
+    total = 0
+    first_v: int | None = None
+    uniform = exact
+    unsimp_paths = 0
+    unsimp_verts = 0
+    for p in sample:
+        try:
+            v = len(p.vertices)
+        except Exception:  # noqa: BLE001
+            uniform = False
+            continue
+        total += v
+        if first_v is None:
+            first_v = v
+        elif v != first_v:
+            uniform = False
+        if skip_simplifiable and bool(getattr(p, "should_simplify", False)):
+            continue
+        unsimp_paths += 1
+        unsimp_verts += v
+    if exact:
+        return total, True, uniform, unsimp_paths, unsimp_verts
+    scale = n / len(sample)
+    return (
+        round(total * scale),
+        False,
+        False,
+        round(unsimp_paths * scale),
+        round(unsimp_verts * scale),
+    )
+
+
 def _vertices_in_paths(paths) -> tuple[int, bool]:
     """(这些 path 的顶点总数, 是不是逐条数出来的)。见 `_VERTEX_SAMPLE_PATHS`。
 
@@ -385,26 +482,8 @@ def _vertices_in_paths(paths) -> tuple[int, bool]:
     在**——空的那两个照样是 DOM 节点。第一版按「非空」算，对拍当场把它抓成
     模型比后端**少** 2 个，那是错的那个方向。
     """
-    n = len(paths)
-    if n == 0:
-        return 0, True
-    if n <= _VERTEX_SAMPLE_PATHS:
-        sample = paths
-    else:
-        # **等距跨全序列**，不是前缀（见 `_VERTEX_SAMPLE_PATHS`）。用浮点步长
-        # 取整而不是 `paths[::step]`：整数步长在 n 不是整倍数时取样条数会飘，
-        # 而条数一飘，下面那个 `total / len(sample) * n` 的放大系数就跟着飘。
-        step = n / _VERTEX_SAMPLE_PATHS
-        sample = [paths[min(n - 1, int(i * step))] for i in range(_VERTEX_SAMPLE_PATHS)]
-    total = 0
-    for p in sample:
-        try:
-            total += len(p.vertices)
-        except Exception:  # noqa: BLE001
-            continue
-    if n <= _VERTEX_SAMPLE_PATHS:
-        return total, True
-    return round(total / len(sample) * n), False
+    total, exact, _, _, _ = _inspect_paths(paths, skip_simplifiable=False)
+    return total, exact
 
 
 def _single_shape_blit(coll, paths) -> bool:
@@ -488,6 +567,89 @@ def _shares_geometry(coll, paths, n_path_ids: int, n_instances: int, verts_first
 _MESH_VERTICES_PER_CELL = 5
 
 
+def _inline_path_bytes(primitive_count: int, vertex_count: int) -> int:
+    """非共享集合逐个内联 `<path>` 时的估算 SVG 字节数。"""
+    if primitive_count <= 0:
+        return 0
+    return primitive_count * _INLINE_PATH_TAG_BYTES + vertex_count * _INLINE_PATH_VERTEX_BYTES
+
+
+def _drawn_instances(offsets, n_raw_instances: int, *, single_shape_blit: bool) -> int:
+    """按 Matplotlib 后端实际绘制口径，扣掉 masked / 非有限 offset 后的实例数。
+
+    `Axes.scatter` 会通过 `cbook._combine_masks` 把 `x`/`y`/`s`/`c`/颜色/线宽的
+    mask 与非有限值一并合进 `offsets`；`Collection._prepare_points()` 再把
+    `MaskedArray` 的 masked 项填成 `NaN`。随后：
+
+    * `RendererBase._iter_collection` 跳过 `not (np.isfinite(xo) and np.isfinite(yo))`；
+    * `RendererSVG.draw_markers` 的 `Path.iter_segments` 同样跳过非有限点，且在
+      `len(offsets) == 0` 时直接返回。
+
+    如果不扣掉这些被后端跳过的点，90% 被 mask 或 `NaN` 掉的 6 × 3 000 变大小散点
+    （实际 SVG 仅 ~1.2 MB）会被当成 18 000 个内联 `<path>`（~12 MB）而误判成
+    hybrid。这里只读 `np.ma.getdata` 与 `np.ma.getmask`（不调 `filled()`、不复制
+    数据、不触发非仿射变换）；遇到非数值 dtype 或非常规形状时保守退回
+    `n_raw_instances`（绝不崩、绝不低估）。
+    """
+    if n_raw_instances <= 0:
+        return 0
+    n_offsets = _len0(offsets)
+    if n_offsets == 0:
+        # `draw_markers` 开头 `if not len(path.vertices): return`（如 `ax.scatter([], [])`）。
+        # 非快路下 `_iter_collection` 用 `repeat((0, 0))` 照常循环 `n_raw_instances` 次。
+        return 0 if single_shape_blit else n_raw_instances
+    try:
+        import numpy as np
+
+        arr = np.ma.getdata(offsets)
+        if not isinstance(arr, np.ndarray):
+            arr = np.asarray(arr)
+        if arr.ndim != 2 or arr.shape[0] != n_offsets or arr.shape[1] < 2:
+            return n_raw_instances
+        if arr.dtype.kind in ("f", "c"):
+            finite = np.isfinite(arr[:, 0]) & np.isfinite(arr[:, 1])
+        elif arr.dtype.kind in ("i", "u", "b"):
+            finite = None
+        else:
+            return n_raw_instances
+
+        mask = np.ma.getmask(offsets)
+        if mask is np.ma.nomask or mask is False:
+            valid = finite
+        elif mask is True:
+            return 0
+        else:
+            m = np.asarray(mask, dtype=bool)
+            if m.ndim == 0:
+                if bool(m):
+                    return 0
+                valid = finite
+            elif m.ndim == 2 and m.shape[0] == n_offsets and m.shape[1] >= 2:
+                unmasked = ~(m[:, 0] | m[:, 1])
+                valid = unmasked if finite is None else (unmasked & finite)
+            elif m.ndim == 1 and m.shape[0] == n_offsets:
+                unmasked = ~m
+                valid = unmasked if finite is None else (unmasked & finite)
+            else:
+                return n_raw_instances
+
+        if valid is None:
+            return n_raw_instances
+        valid_count = int(np.count_nonzero(valid))
+        if valid_count == n_offsets:
+            return n_raw_instances
+        if valid_count == 0:
+            return 0
+        if n_raw_instances == n_offsets:
+            return valid_count
+        # `_iter_collection` 用 `itertools.cycle(offsets)` 遍历 `n_raw_instances` 次
+        full, rem = divmod(n_raw_instances, n_offsets)
+        extra = int(np.count_nonzero(valid[:rem])) if rem else 0
+        return full * valid_count + extra
+    except Exception:  # noqa: BLE001
+        return n_raw_instances
+
+
 def _cost_mesh(coll, cells: int) -> ArtistPreviewCost:
     """网格：**一个 cell 一个内联 `<path>`**。
 
@@ -496,12 +658,14 @@ def _cost_mesh(coll, cells: int) -> ArtistPreviewCost:
     `len_path + 12 < len_path + 5` ——永远不成立。#181 的 662 773 个 `<path>`
     就是这么来的（3 × 470² + 73）。
     """
+    vertices = cells * _MESH_VERTICES_PER_CELL
     return ArtistPreviewCost(
         artist=coll,
         family=FAMILY_MESH,
         primitive_count=cells,
-        vertex_count=cells * _MESH_VERTICES_PER_CELL,
+        vertex_count=vertices,
         rasterizable=True,
+        inline_bytes=_inline_path_bytes(cells, vertices),
     )
 
 
@@ -525,47 +689,87 @@ def _is_colormapped(coll) -> bool:
 def _cost_collection(coll, family: str, paths) -> ArtistPreviewCost:
     """通用 Collection：`N = max(len(paths), len(offsets))` —— 与 family 无关的那条。
 
-    `_iter_collection` 就是按这个 N 画的，所以它同时是 DOM 节点数。顶点数分两
-    支：共享几何时 defs 里每个 path 只出现一次，内联时每个实例各摊一遍。
+    `_iter_collection` 就是按这个 N 循环的，但会跳过 masked / 非有限的 offset；
+    顶点数分两支：共享几何时 defs 里每个 path 只出现一次，内联时每个真会画出的
+    实例各摊一遍，并同步累计内联 SVG 字节估算。
     """
     n_paths = len(paths)
     try:
-        n_offsets = _len0(coll.get_offsets())
+        offsets = coll.get_offsets()
     except Exception:  # noqa: BLE001
-        n_offsets = 0
+        offsets = ()
+    n_offsets = _len0(offsets)
     try:
         n_transforms = _len0(coll.get_transforms())
     except Exception:  # noqa: BLE001
         n_transforms = 0
-    verts_in_paths, exact = _vertices_in_paths(paths)
-    # `RendererBase._iter_collection` 画的次数：
+    may_simplify = _collection_may_simplify(coll)
+    verts_in_paths, exact, uniform_verts, unsimp_paths, unsimp_verts = _inspect_paths(
+        paths, skip_simplifiable=may_simplify
+    )
+    # `RendererBase._iter_collection` 循环的次数：
     #     Npath_ids = max(len(paths), len(all_transforms))
     #     N         = max(Npath_ids, len(offsets))
     # **`all_transforms` 这一项不能省**：`scatter(x, y, s=<数组>)` 只有一条
     # marker path，却有每点一个的变换——漏掉它，一个逐点大小的散点会被算成
     # 「一个 primitive」。
+    # `RendererSVG.draw_path_collection` 的取舍式（`_iter_collection_uses_per_path`）
+    # 按原始 `len(offsets)` 算 `uses_per_path`，因此 `_shares_geometry` 吃 `n_raw_instances`；
+    # 真正摊进 SVG 的实例数再扣掉 masked / 非有限 offset。
     n_path_ids = max(n_paths, n_transforms)
-    n_instances = max(n_path_ids, n_offsets)
+    n_raw_instances = max(n_path_ids, n_offsets)
     verts_first = 0
     if n_paths:
         try:
             verts_first = len(paths[0].vertices)
         except Exception:  # noqa: BLE001
             verts_first = 0
-    shares = _shares_geometry(coll, paths, n_path_ids, n_instances, verts_first)
+    single_blit = _single_shape_blit(coll, paths)
+    shares = single_blit or _shares_geometry(coll, paths, n_path_ids, n_raw_instances, verts_first)
+    if n_paths == 0:
+        n_drawn = 0
+    else:
+        n_drawn = _drawn_instances(offsets, n_raw_instances, single_shape_blit=single_blit)
     if shares:
         # 几何进 defs：`scatter` 十二万个点在 SVG 文本里只有一份 marker 几何。
-        vertices = verts_in_paths
-    elif n_paths:
-        # 逐个内联：每个实例各摊一遍平均顶点数（n_instances == n_paths 时
-        # 正好回到「逐条数出来的那个和」）。
-        vertices = round(verts_in_paths / n_paths * n_instances)
+        # 空 scatter（`n_offsets == 0` 且走 `draw_markers`）直接返回，不写 defs。
+        vertices = 0 if (single_blit and n_offsets == 0) else verts_in_paths
+        inline_bytes = 0
+    elif n_paths and n_drawn:
+        scaled_verts = round(verts_in_paths / n_paths * n_drawn)
+        # 逐个内联：仅当全部 path 顶点数一致（如单 marker 散点或等长线段）或没有偏移被
+        # mask 掉时，按 `n_drawn / n_paths` 缩放才准确；异构集合带 mask 时存活的可能是
+        # 那条 500 000 顶点的巨型多边形，必须保守保留全量（PR #3580）。
+        if uniform_verts or n_drawn == n_raw_instances:
+            vertices = scaled_verts
+        else:
+            vertices = max(verts_in_paths, scaled_verts)
+        if unsimp_paths <= 0:
+            # 全部路径均无填充、无 hatch 且 `path.should_simplify` 为真（如长平滑
+            # `LineCollection`）：SVG 后端会显著简化，按 `Line2D` 同口径不计内联字节。
+            inline_bytes = 0
+        else:
+            uniform_inline = uniform_verts and unsimp_paths == n_paths
+            if uniform_inline or n_drawn == n_raw_instances:
+                inline_prims = (
+                    n_drawn if unsimp_paths == n_paths else round(unsimp_paths / n_paths * n_drawn)
+                )
+                inline_verts = (
+                    vertices if unsimp_paths == n_paths else round(unsimp_verts / n_paths * n_drawn)
+                )
+            else:
+                inline_prims = max(
+                    min(unsimp_paths, n_drawn), round(unsimp_paths / n_paths * n_drawn)
+                )
+                inline_verts = max(unsimp_verts, round(unsimp_verts / n_paths * n_drawn))
+            inline_bytes = _inline_path_bytes(inline_prims, inline_verts)
     else:
         vertices = 0
+        inline_bytes = 0
     return ArtistPreviewCost(
         artist=coll,
         family=family,
-        primitive_count=n_instances,
+        primitive_count=n_drawn,
         vertex_count=vertices,
         vertex_count_exact=exact,
         rasterizable=family in RASTERIZABLE_FAMILIES,
@@ -575,7 +779,8 @@ def _cost_collection(coll, family: str, paths) -> ArtistPreviewCost:
         # **`shares` 这一半不能省**：contour 也有 `get_array()`，但它每层本来
         # 就是独立的 `<path>`、自己带 style，不需要外面那个 `<g>`。少了这个
         # 条件，contour 整族的节点数凭空翻倍（对拍当场从 1.00 变成 1.82）。
-        node_count=n_instances * 2 if (shares and _is_colormapped(coll)) else n_instances,
+        node_count=n_drawn * 2 if (shares and _is_colormapped(coll)) else n_drawn,
+        inline_bytes=inline_bytes,
     )
 
 
@@ -723,15 +928,20 @@ def analyze_preview_complexity(fig, *, skip_axes=frozenset()) -> PreviewPlan:
         if cost.rasterizable and _over_own_budget(cost):
             cost.should_rasterize = True
 
-    # **两条图级预算一起收敛**：primitive 那条按字节校准、node 那条按浏览器
-    # 校准，谁没满足都要继续收。只看 primitive 的话，四格各 1.5 万 cell 的图
-    # 收掉一格就「达标」了，却把 45 388 个元素交给 DOM——那正是这条节点预算
-    # 要拦的量级，而它们**本来就是可以收的**。收不动才降 raster，不是收一半
-    # 就降。
+    # **三条图级预算一起收敛**：primitive 那条按网格单价校准、node 那条按浏览器
+    # 校准、inline_bytes 那条按非共享内联 `<path>` 的估算字节校准。其中内联字节
+    # 用**双阈值滞回**（`TOTAL_VECTOR_INLINE_BYTES_TRIGGER` = 7 MiB 触发，收拢到
+    # `TOTAL_VECTOR_INLINE_BYTES_BUDGET` = 5 MiB 停手）：原本能一遍画完、不撞 8 MiB
+    # 软闸的中等图（如 3 × 3 000 变大小散点，估算 5.60 MiB、实际 5.65–6.17 MiB）
+    # 保持纯矢量，不白丢矢量细节；而 4 × 3 000 带样式（7.46 → 8.26 MiB）与
+    # 6 × 3 000 变大小散点（11.2 → ~12 MiB）超过触发线后，直接收到 5 MiB 以内，
+    # 给样式属性与色条留出余量、第一遍即过软闸（issue #3517）。
     residual = sum(c.primitive_count for c in costs if not c.should_rasterize)
     residual_nodes = sum(c.node_count for c in costs if not c.should_rasterize) + sum(
         1 for c in costs if c.should_rasterize
     )
+    residual_bytes = sum(c.inline_bytes for c in costs if not c.should_rasterize)
+    inline_bytes_active = residual_bytes > previewbudget.TOTAL_VECTOR_INLINE_BYTES_TRIGGER
     # 候选每轮重挑，**不排一个静态序**。
     #
     # 上一版按 `(primitive, vertex, 树序)` 排好就照着走，于是「只有节点预算
@@ -744,9 +954,19 @@ def analyze_preview_complexity(fig, *, skip_axes=frozenset()) -> PreviewPlan:
     while candidates:
         over_p = residual - previewbudget.TOTAL_VECTOR_PRIMITIVE_BUDGET
         over_n = residual_nodes - previewbudget.TOTAL_VECTOR_NODE_BUDGET
-        if over_p <= 0 and over_n <= 0:
+        over_b = (
+            residual_bytes - previewbudget.TOTAL_VECTOR_INLINE_BYTES_BUDGET
+            if inline_bytes_active
+            else 0
+        )
+        if over_p <= 0 and over_n <= 0 and over_b <= 0:
             break
-        i = max(candidates, key=lambda i: _rasterize_priority(costs[i], over_p, over_n, i))
+        i = max(candidates, key=lambda i: _rasterize_priority(costs[i], over_p, over_n, over_b, i))
+        if _rasterize_priority(costs[i], over_p, over_n, over_b, i)[0] <= 0.0:
+            # 剩下的候选对当前还在超的预算一条都削不动（例如：只超 inline_bytes，
+            # 剩下的全是共享几何散点；或只超 node，剩下的全是 0 点/全 mask 层）。
+            # 停手，绝不把毫不相干的层白白糊成位图。
+            break
         candidates.remove(i)
         cost = costs[i]
         cost.should_rasterize = True
@@ -760,34 +980,33 @@ def analyze_preview_complexity(fig, *, skip_axes=frozenset()) -> PreviewPlan:
         # 只会得到一条阈值一动就失效的脆用例——判据的分辨率就是层数级，如实
         # 写在这里比假装钉住了它诚实。
         residual_nodes -= cost.node_count - 1
+        residual_bytes -= cost.inline_bytes
 
     return _plan_from_costs(costs)
 
 
-def _rasterize_priority(cost: ArtistPreviewCost, over_p: int, over_n: int, index: int):
+def _rasterize_priority(cost: ArtistPreviewCost, over_p: int, over_n: int, over_b: int, index: int):
     """这一层现在该排多前面。数字大的先收。
 
     **只按此刻还没满足的那条预算算**——那是这个函数存在的全部理由。一条预算
     已经达标之后，它对「还该收谁」不该再有发言权，否则就是拿一把量错了对象
     的尺子在挑。
 
-    两条都超时按**各自的超额归一化再相加**：`primitive_count` 与 `node_count`
-    是两个量纲，直接相加等于把两把尺子互相相除（ADR 0022 §9 记着这条纪律）。
-    归一化之后每一项都是「这一层把还差的那一段削掉了几成」，截到 1——削过头
-    不比刚好削平更值钱，否则一个巨大的层会仅凭体量压过两个正好够用的。
-
-    这是贪心，**不是最优解**：覆盖问题的最优解要枚举子集，而候选数在真实图上
-    是个位数到几十，收益不值那个复杂度。它保证的是「不再对正在超的那一维视而
-    不见」，不是「收得最少」。
+    多条同时超时按**各自的超额归一化再相加**：`primitive_count`、`node_count` 与
+    `inline_bytes` 是三个量纲，直接相加等于把几把尺子互相相除（ADR 0022 §9 记着
+    这条纪律）。归一化之后每一项都是「这一层把还差的那一段削掉了几成」，截到 1
+    ——削过头不比刚好削平更值钱，否则一个巨大的层会仅凭体量压过两个正好够用的。
 
     `(vertex_count, -index)` 是确定性尾巴：同一张图两次分析出同一份名单。
     """
     score = 0.0
-    if over_p > 0:
+    if over_p > 0 and cost.primitive_count > 0:
         score += min(cost.primitive_count, over_p) / over_p
-    if over_n > 0:
+    if over_n > 0 and cost.node_count > 1:
         # 与 `residual_nodes` 的记账口径一致：收走之后它还留一个 `<image>`
         score += min(cost.node_count - 1, over_n) / over_n
+    if over_b > 0 and cost.inline_bytes > 0:
+        score += min(cost.inline_bytes, over_b) / over_b
     return (score, cost.vertex_count, -index)
 
 
@@ -801,10 +1020,12 @@ def _plan_from_costs(costs, *, trigger: str = "复杂度预算") -> PreviewPlan:
     total_primitives = sum(c.primitive_count for c in costs)
     total_vertices = sum(c.vertex_count for c in costs)
     total_nodes = sum(c.node_count for c in costs)
+    total_inline_bytes = sum(c.inline_bytes for c in costs)
     vector_primitives = total_primitives - sum(c.primitive_count for c in picked)
     vector_vertices = total_vertices - sum(c.vertex_count for c in picked)
     # 被 rasterize 的那几层各自塌成一个 `<image>`——不是零，是一
     vector_nodes = total_nodes - sum(c.node_count - 1 for c in picked)
+    vector_inline_bytes = total_inline_bytes - sum(c.inline_bytes for c in picked)
 
     if picked:
         mode = previewbudget.MODE_HYBRID
@@ -853,6 +1074,8 @@ def _plan_from_costs(costs, *, trigger: str = "复杂度预算") -> PreviewPlan:
         rasterized_artists=[c.artist for c in picked],
         costs=costs,
         detail=detail,
+        estimated_inline_bytes=total_inline_bytes,
+        vector_inline_bytes=vector_inline_bytes,
     )
 
 

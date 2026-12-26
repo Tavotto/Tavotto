@@ -172,6 +172,8 @@ preview 元数据齐全，只是没有 `svg`），不是一次渲染失败。让
 | `EDITOR_SVG_SOFT_LIMIT_BYTES` | 8 MiB | **hybrid 的第二把尺子**：产物越过它且名单没收满 ⇒ 全收、重画一遍 |
 | `EDITOR_SVG_HARD_LIMIT_BYTES` | 16 MiB | **raster 的硬闸**：超过就不读 |
 | `TOTAL_VECTOR_NODE_BUDGET` | 24 000 | **节点闸**：收完之后矢量层还剩多少个 SVG 元素，超了就降 raster |
+| `TOTAL_VECTOR_INLINE_BYTES_TRIGGER` | 7 MiB | **内联字节的触发线**：非共享集合的估算超过它才开始收（PR #3580） |
+| `TOTAL_VECTOR_INLINE_BYTES_BUDGET` | 5 MiB | **内联字节的目标线**：触发之后收到它以内，让第一遍就过软闸（PR #3580） |
 
 两个数字都是**可调的策略**，不是物理常数；调它们要带上新的测量。选这两个初值
 的理由：Phase E 基线里普通科研图的预览 SVG 是几十到几百 KB，含 imshow 的
