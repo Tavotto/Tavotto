@@ -9404,6 +9404,7 @@ def _produce_edited_script(job, tmp_dir: Path):
             hot,
             version=engine_updater.current_version(),
             shown_index=shown_index,
+            source_stem=script_path.stem,
         )
         target = tmp_dir / "edited-script.py"
         target.write_bytes(adjusted.data)

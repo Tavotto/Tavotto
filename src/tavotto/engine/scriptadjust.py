@@ -22,7 +22,7 @@ import re
 import tokenize
 from dataclasses import dataclass, field
 
-from . import brand, colorscale
+from . import brand, colorscale, scriptoutput
 
 BEGIN = f"# >>> {brand.PRODUCT_NAME} adjustments >>>"
 END = f"# <<< {brand.PRODUCT_NAME} adjustments <<<"
@@ -2612,6 +2612,7 @@ def _block(
     version: str,
     frame: tuple[float, float, float, float] | None,
     shown_index: int | None,
+    other_outputs: tuple[str, ...] | None,
 ) -> str:
     fns, entries = [], []
     for k, (what, stmt) in enumerate(steps):
@@ -2622,12 +2623,20 @@ def _block(
         if shown_index is not None
         else ""
     )
+    # 按 __file__ 存图时运行名可能已变；只登记一个键，不能把原文件名和新文件名一起占住。
+    key = ascii(stem)
+    binding = ""
+    if other_outputs is not None:
+        binding = f'_name = _stem(globals().get("__file__")) or {key}\n'
+        if other_outputs:
+            binding += f"if _name in {ascii(other_outputs)}:\n    _name = {key}\n"
+        key = "_name"
     inner = (
         _needed("\n".join(s for _w, s in steps) + watch)
         + "\n\n"
         + "\n\n".join(fns)
-        + f"\n\n_install({{\n    {ascii(stem)}: [\n{''.join(entries)}    ],\n}}, {ordinal}, "
-        + (f"{{{ascii(stem)}: {frame!r}}})\n" if frame else "{})\n")
+        + f"\n\n{binding}_install({{\n    {key}: [\n{''.join(entries)}    ],\n}}, {ordinal}, "
+        + (f"{{{key}: {frame!r}}})\n" if frame else "{})\n")
         + watch
     )
     inner = inner.replace("    ", indent)
@@ -2745,6 +2754,7 @@ def build(
     *,
     version: str,
     shown_index: int | None = None,
+    source_stem: str | None = None,
 ) -> Adjusted:
     """`src` 是脚本原字节，`manifest` 是这张图此刻的 manifest（要用元素的 role / label / 图例参数）。
 
@@ -2761,8 +2771,13 @@ def build(
     if not steps:
         _insert_line(src.decode(encoding))  # 读不懂的脚本一样要报，不静默交一份原样
         return Adjusted(src, 0, residual, skipped)
-    ordinal = src.decode(encoding).count(END)
-    block = _block(stem, steps, ordinal, indent, version, _frame_inches(manifest), shown_index)
+    text = src.decode(encoding)
+    others = None
+    if source_stem == stem and shown_index is None:
+        others = scriptoutput.other_outputs(text, stem)
+    block = _block(
+        stem, steps, text.count(END), indent, version, _frame_inches(manifest), shown_index, others
+    )
     written = len(patches) - len(residual)
     copies = [w.removesuffix("." + COPY_PROP) for w, _s in steps if w.endswith("." + COPY_PROP)]
     return Adjusted(_insert(src, block, encoding, newline), written, residual, skipped, copies)

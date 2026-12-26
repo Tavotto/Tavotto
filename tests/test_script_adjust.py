@@ -776,12 +776,15 @@ if __name__ == "__main__":
 """
 
 
-REGISTRY = json.dumps(
-    {
-        "version": 1,
-        "scripts": {"fig1.py": {"entry": "main", "cost": "light", "notes": "", "stems": ["Fig1"]}},
-    }
-)
+def _registry(script_name):
+    return json.dumps(
+        {
+            "version": 1,
+            "scripts": {
+                script_name: {"entry": "main", "cost": "light", "notes": "", "stems": ["Fig1"]}
+            },
+        }
+    )
 
 
 EDITS = [
@@ -812,7 +815,7 @@ if __name__ == "__main__":
 """
 
 
-def _open_project(tmp_path, monkeypatch, script: str):
+def _open_project(tmp_path, monkeypatch, script: str, *, script_name="fig1.py"):
     from tavotto import app as m
 
     m.app.config["TESTING"] = True
@@ -823,10 +826,10 @@ def _open_project(tmp_path, monkeypatch, script: str):
     monkeypatch.setattr(m, "EXPORT_DIR", tmp_path / "exports")
     figs = tmp_path / "figures"
     figs.mkdir()
-    (figs / "fig1.py").write_text(script, encoding="utf-8")
+    (figs / script_name).write_text(script, encoding="utf-8")
     (figs / "points.csv").write_text("0,9,2,10,4,7.5", encoding="utf-8")
-    (figs / "tavotto_registry.json").write_text(REGISTRY, encoding="utf-8")
-    subprocess.run([WORKER_PY, "fig1.py"], cwd=figs, check=True)
+    (figs / "tavotto_registry.json").write_text(_registry(script_name), encoding="utf-8")
+    subprocess.run([WORKER_PY, script_name], cwd=figs, check=True)
     m.open_project(str(figs))
     exportjob.reset_for_tests()
     return m, figs
@@ -1008,6 +1011,38 @@ def test_plain_matplotlib_reproduces_the_exported_figure(project, tmp_path):
     assert _largest_channel_diff(run_dir / "Fig1.pdf", exported / "Fig1.pdf") <= _SNAP_NOISE
     # 判据是活的：这份导出与没改过的原图差得远，不是两张白纸在比
     assert _largest_channel_diff(figs / "Fig1.pdf", exported / "Fig1.pdf") > _SNAP_NOISE
+
+
+@real_worker
+def test_savefig_named_after_the_file_works_under_the_delivered_name(tmp_path, monkeypatch):
+    """影子校验跑的是 Fig1.py，用户实际拿到 Fig1_edited.py，还可以再给它改名。"""
+    script = "from pathlib import Path\n" + SCRIPT.replace(
+        'fig.savefig("Fig1.pdf")',
+        'fig.savefig(Path(__file__).with_suffix(".pdf"), bbox_inches="tight")',
+    )
+    m, figs = _open_project(tmp_path, monkeypatch, script, script_name="Fig1.py")
+    try:
+        before_sha, before_tree = _sha(figs / "Fig1.py"), _tree(figs)
+        changes = [{"gid": "axes_0.title", "prop": "text", "value": "(e) Response"}]
+        body = _export(m.app.test_client(), changes)
+        assert body["status"] == "done", body
+        item = _script_output(body)
+        assert item["script_report"] == {"written": 1, "skipped": []}
+        assert item["name"] == "Fig1_edited.py"
+        assert _sha(figs / "Fig1.py") == before_sha and _tree(figs) == before_tree
+        exported = Path(body["export_dir"])
+        for name in (item["name"], "追加实验.3.py"):
+            folder = tmp_path / f"run-{name}"
+            folder.mkdir()
+            (folder / "points.csv").write_bytes((figs / "points.csv").read_bytes())
+            (folder / name).write_bytes((exported / item["name"]).read_bytes())
+            env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+            subprocess.run([WORKER_PY, name], cwd=folder, check=True, env=env)
+            actual = (folder / name).with_suffix(".pdf")
+            assert actual.is_file() and not (folder / "Fig1.pdf").exists()
+            assert _largest_channel_diff(actual, exported / "Fig1.pdf") <= _SNAP_NOISE
+    finally:
+        _close_project(m, figs)
 
 
 @real_worker
