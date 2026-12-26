@@ -1,0 +1,32 @@
+<g id='Edge_repeats_plus'>
+<path d='M-19.18 10.97L-15.23 15.04L-9.9 12.31L-7.84 13.85L-15.66 17.07L-19.81 12.86Z' fill='#e4eced' stroke='#8299a0' stroke-width='.22'/>
+<path d='M9.36 13.13L15.78 16L19.15 13.13L19.51 14.45L15.89 17.56L8.91 14.46Z' fill='#e1ebee' stroke='#8299a0' stroke-width='.22'/>
+<path d='M-15.47 17.03L-17.93 18.91M15.64 16.77L18.02 18.78' stroke='#6f8890' stroke-width='1.48' fill='none'/>
+<path d='M-15.47 17.03L-17.93 18.91M15.64 16.77L18.02 18.78' stroke='#dedfcd' stroke-width='.99' fill='none'/>
+<use href='#S_behind' x='-15.55' y='16.25'/>
+<use href='#S_behind' x='15.73' y='16.77'/>
+</g>
+<g id='Right_contact_plus'>
+<path d='M15.09 -.37L16.21 -.17L16.58 5.39L15.2 5.54Z' fill='#bad0db' stroke='#3c5f71' stroke-width='.21'/>
+<path d='M15.29 2.84L16.23 2.79L16.43 5.26L15.35 5.36Z' fill='#e8ce98'/>
+<path d='M7.04 3.87L8.47 3.95L8.06 14.34L6.62 14.23Z' fill='#8ab0cb' stroke='#3d5f74' stroke-width='.23'/>
+<path d='M7.19 3.98L8.36 4.02L8.12 9.16L6.97 9.08Z' fill='#ddc18d'/>
+<path d='M7.35 14.2L15.8 5.4' stroke='#30485b' stroke-width='.54' stroke-dasharray='1.11 1.03' fill='none'/>
+<path d='M7.05 9.04L8.05 9.13M15.34 2.78H16.15M6.85 11.17H7.94M6.83 11.73H7.9M6.84 12.31H7.93' stroke='#3f6478' stroke-width='.16' fill='none'/>
+</g>
+<g id='Left_contact_plus'>
+<path d='M-16.21 -.17L-15.09 -.37L-15.04 7.08L-16.36 6.83Z' fill='#bad0db' stroke='#3c5f71' stroke-width='.21'/>
+<path d='M-16.19 3.25L-15.22 3.21V6.84L-16.23 6.68Z' fill='#e8ce98'/>
+<path d='M-8.47 3.95L-7.04 3.87L-6.64 13.51L-8.08 13.59Z' fill='#8ab0cb' stroke='#3d5f74' stroke-width='.23'/>
+<path d='M-8.36 4.02L-7.19 3.98L-6.94 8.61L-8.16 8.65Z' fill='#ddc18d'/>
+<path d='M-15.18 6.24L-6.76 12.85L-7.87 14.14L-16.23 7.54Z' fill='#99bbd1' stroke='#30485b' stroke-width='.27'/>
+<path d='M-15.16 6.44L-11.18 9.61L-11.99 10.64L-16 7.51Z' fill='#cdaf7d'/>
+<path d='M-7.05 8.52H-8.16M-11.13 9.6L-11.95 10.66M-15.23 3.2L-16.1 3.24M-8.31 11.97L-9 12.85M-8.87 11.46L-9.55 12.33M-9.47 10.97L-10.09 11.76' stroke='#3f6478' stroke-width='.16' fill='none'/>
+</g>
+<g id='Lattice_front_plus'>
+<use href='#Sb_atom' x='-15.6'/><use href='#Sb_atom' x='15.6'/>
+<use href='#S_atom' x='-15.7' y='6.9'/><use href='#S_atom' x='15.8' y='5.4'/>
+<use href='#S_atom' x='-7.8' y='4'/><use href='#S_atom' x='7.8' y='4'/>
+<use href='#Sb_atom' x='-7.35' y='13.5'/><use href='#Sb_atom' x='7.35' y='14.2'/>
+</g>
+<path d='M-7.54 12.1Q-6.59 11.91 -6.17 12.55M7.29 12.67Q8.03 12.72 8.55 13.34' fill='none' stroke='#ecf4f8' stroke-width='.34'/>

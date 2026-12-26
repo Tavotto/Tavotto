@@ -356,6 +356,7 @@
       "issue": {
         "missing": "Keine passende Linie oder kein passendes Objekt gefunden",
         "headless": "Die Pfeilrichtung ist unklar",
+        "overlap": "Beide Enden liegen im selben Rahmen. Prüfe die Richtung im Überlappungsbereich.",
         "reversed": "Die Richtung der Linie ist möglicherweise vertauscht",
         "far": "Die Linie erreicht das Objekt möglicherweise nicht",
         "terminal": "Die Linienenden passen möglicherweise nicht zur angegebenen Beziehung"

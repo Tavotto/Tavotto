@@ -11,6 +11,7 @@ import re
 from typing import NamedTuple
 from xml.etree import ElementTree as ET
 
+from ..rendercore import svgimport
 from . import drawterminals
 
 MAX_LINKS = 40
@@ -98,10 +99,11 @@ def _listed(root) -> list[dict]:
 class _Drawing:
     """按名字、按 `data-link` 单独落图。只在这一次量图期间复用，不跨图、页面或编辑轮次。"""
 
-    def __init__(self, root: ET.Element, names: dict[str, str], land):
+    def __init__(self, root: ET.Element, names: dict[str, str], land, *, fragments=True):
         self.root = root
-        for e in root.iter():
-            e.tag = _tag(e) or e.tag
+        if fragments:
+            for e in root.iter():
+                e.tag = _tag(e) or e.tag
         self.up = {c: p for p in root.iter() for c in p}
         self.defs = [e for e in root.iter() if _tag(e) == "defs"]
         self.land = land
@@ -117,6 +119,18 @@ class _Drawing:
                 self.named.setdefault(_same(names.get(i, i)), []).append(e)
             for n in set(_numbers(e.get("data-link") or "")):
                 self.linked.setdefault(n, []).append(e)
+
+    def selected(self, links):
+        """只取清单涉及的实体和连线。共享端点、多个序号、嵌套元素都用同一次转换。"""
+        for link in links:
+            yield from self.linked.get(link["n"], ())
+            for k in ("from", "to"):
+                if link[k] not in OUTSIDE:
+                    yield from self.named.get(_same(link[k]), ())
+
+    def collect(self, got: dict, measure) -> None:
+        for element, (start, end) in got["spans"].items():
+            self._objects[element] = measure(got["objects"][start:end]) if start < end else []
 
     @staticmethod
     def _target(e) -> str | None:
@@ -200,6 +214,27 @@ def _mismatch(symbol: str, marks: drawterminals.Terminals) -> _Issue | None:
     return None
 
 
+def _one_sided(tail: tuple, tip: tuple, ends: dict) -> bool:
+    """两端落在同一个实物框内，另一端的距离却与清单相反。
+
+    液体包住孔口、局部画在大剖面里时经常如此。不能从大框证明方向错误，
+    但要把另一侧的相反证据留给审图。多个分散的对象不合成一个大框。
+    """
+    if len(ends) != 2:
+        return False
+
+    def inside(region, other, near, far):
+        return any(
+            x <= min(tail[0], tip[0])
+            and max(tail[0], tip[0]) <= right
+            and y <= min(tail[1], tip[1])
+            and max(tail[1], tip[1]) <= bottom
+            for x, y, right, bottom in ends[region]["body"]
+        ) and _gap(far, ends[other]["body"]) + SURE_MM < _gap(near, ends[other]["body"])
+
+    return inside("from", "to", tip, tail) or inside("to", "from", tail, tip)
+
+
 def _judge(link: dict, d: _Drawing) -> _Issue | None:
     symbol = link.get("symbol", "→")
     els = d.linked.get(link["n"])
@@ -217,7 +252,10 @@ def _judge(link: dict, d: _Drawing) -> _Issue | None:
             known = False
         else:
             ends[k] = boxes
-    marks = drawterminals.measure([o for el in els for o in d.objects(el)])
+    parts = [o for el in els for o in d.objects(el)]
+    if not parts:
+        return _Issue("missing", f"标着 data-link='{link['n']}' 的元素没有画出连线")
+    marks = drawterminals.measure(parts)
     if issue := _mismatch(symbol, marks):
         return issue
     if _same(link["from"]) == _same(link["to"]) or not ends:
@@ -229,6 +267,7 @@ def _judge(link: dict, d: _Drawing) -> _Issue | None:
 
         return nearer(tip, tail, "from") and nearer(tail, tip, "to")
 
+    uncertain = False
     if symbol in _BOTH or symbol == "—":
         if not marks.certain:
             return None
@@ -253,17 +292,23 @@ def _judge(link: dict, d: _Drawing) -> _Issue | None:
             return None
         if known and all(turned(*a) for a in arrows):
             return _Issue("reversed", "端横线画反了" if symbol == "⊣" else "箭头画反了")
+        if known and len(arrows) == 1:
+            uncertain = _one_sided(*arrows[0], ends)
         # 中间可能断开给文字让位，尾端只要有一段挨着就算。
         tip, tail = ("端横线", "连线的尾") if symbol == "⊣" else ("箭头的尖", "箭头的尾")
         checks = [("to", [a[1] for a in arrows], tip), ("from", marks.points, tail)]
     for k, at, said in checks:
         if k in ends and at and (far := min(_gap(p, ends[k]["all"]) for p in at)) > FAR_MM:
             return _Issue("far", f"{said}离「{link[k]}」还有 {far:.0f} mm")
+    if uncertain:
+        return _Issue("overlap", "两端都在同一外框里，另一对象更靠近相反的一端，请核对重叠处的方向")
     return None
 
 
-def check(text: str, names: dict[str, str], land, *, shown: bool = False) -> list[dict]:
-    """一次读取、一次落图。模型看具体的偏差，界面拿稳定码和毫米框，两者同源。"""
+def check(
+    text: str, names: dict[str, str], land, *, shown: bool = False, measure=None
+) -> list[dict]:
+    """整稿一次读取、一次按范围落图。续画带原生箭头的内部写法，仍由续画入口逐条读回。"""
     try:
         root = ET.fromstring(text)
     except ET.ParseError:
@@ -271,7 +316,22 @@ def check(text: str, names: dict[str, str], land, *, shown: bool = False) -> lis
     links = _listed(root)
     if not links:
         return []
-    d = _Drawing(root, names, land)
+    if measure is None:
+        d = _Drawing(root, names, land)
+    else:
+
+        def choose(tree):
+            nonlocal d
+            d = _Drawing(tree, names, land, fragments=False)
+            return d.selected(links)
+
+        try:
+            got = svgimport.import_svg(text, select=choose)
+        except svgimport.SvgImportError:
+            return []
+        if "spans" not in got:
+            return []
+        d.collect(got, measure)
 
     def end(name: str) -> str:
         return "" if name in OUTSIDE else re.sub(r"_+", " ", name).strip()

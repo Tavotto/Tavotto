@@ -366,6 +366,7 @@
       "issue": {
         "missing": "A linha ou o objeto correspondente não foi encontrado",
         "headless": "A direção da seta não está clara",
+        "overlap": "As duas extremidades estão dentro do mesmo contorno. Confira a direção na área de sobreposição.",
         "reversed": "O sentido da linha pode estar invertido",
         "far": "A linha pode não chegar até o objeto",
         "terminal": "As extremidades da linha podem não corresponder à relação indicada"

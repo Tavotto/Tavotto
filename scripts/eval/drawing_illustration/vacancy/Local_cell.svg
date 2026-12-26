@@ -1,0 +1,55 @@
+<g id='Rear_ribbon'>
+<g id='Top_bonds' stroke='#91a7a9' stroke-width='.17'>
+<path d='M-19.14 -10.85L-15.68 -9.04L-15.75 -7.86L-19.27 -9.82Z' fill='#cbdce2'/>
+<path d='M-15.58 -8.99L-11.78 -10.57L-11.41 -9.56L-15.13 -7.97Z' fill='#cbdce2'/>
+<path d='M-11.78 -10.57L-7.97 -12.19L-7.57 -11.12L-11.41 -9.56Z' fill='#eee0bd'/>
+<path d='M-7.54 -12L-3.61 -10.45L-4.02 -9.44L-7.98 -11.01Z' fill='#eee0bd'/>
+<path d='M-3.61 -10.45L.14 -8.83L-.3 -7.82L-4.02 -9.44Z' fill='#cbdce2'/>
+<path d='M-.17 -8.87L3.68 -10.34L4.08 -9.35L.25 -7.85Z' fill='#cbdce2'/>
+<path d='M3.68 -10.34L7.58 -11.94L8 -10.93L4.08 -9.35Z' fill='#eee0bd'/>
+<path d='M7.93 -12.01L11.68 -10.52L11.27 -9.55L7.56 -11.02Z' fill='#eee0bd'/>
+<path d='M11.68 -10.52L15.78 -8.98L15.39 -7.95L11.27 -9.55Z' fill='#cbdce2'/>
+<path d='M15.42 -9L19.23 -10.6L19.09 -9.45L15.78 -7.91Z' fill='#cbdce2'/>
+</g>
+<g id='Rear_contacts' fill='none'>
+<path d='M-15.52 -8.34L-15.64 -4.11L-7.76 1.28L.04 -4.3L7.85 1.17L15.52 -4.31L15.58 -8.4M.04 -4.3L-.07 -8.33M-15.64 -4.11L-19.26 -1.52M15.52 -4.31L19.41 -1.55' stroke='#98a7a9' stroke-width='1.29'/>
+<path d='M-15.52 -8.34L-15.64 -4.11L-7.76 1.28L.04 -4.3L7.85 1.17L15.52 -4.31L15.58 -8.4M.04 -4.3L-.07 -8.33M-15.64 -4.11L-19.26 -1.52M15.52 -4.31L19.41 -1.55' stroke='#e7edf0' stroke-width='.93'/>
+</g>
+<g id='Neighbouring_Sb'>
+<use href='#Sb_behind' x='-15.52' y='-8.34'/>
+<use href='#Sb_behind' x='-.07' y='-8.33'/>
+<use href='#Sb_behind' x='15.58' y='-8.4'/>
+</g>
+<g id='Neighbouring_S'>
+<use href='#S_behind' x='-7.79' y='-11.58'/>
+<use href='#S_behind' x='7.8' y='-11.5'/>
+<use href='#S_behind' x='-15.64' y='-4.11'/>
+<use href='#S_behind' x='.04' y='-4.3'/>
+<use href='#S_behind' x='15.52' y='-4.31'/>
+</g>
+<g id='Oblique_row' fill='none'>
+<path d='M-19.15 3.85L-15.71 6.91L-7.76 1.28L-.2 6.94L7.85 1.17L15.58 6.31L19.03 3.4' stroke='#778d96' stroke-width='1.54'/>
+<path d='M-19.15 3.85L-15.71 6.91L-7.76 1.28L-.2 6.94L7.85 1.17L15.58 6.31L19.03 3.4' stroke='#c4d9e1' stroke-width='1.06'/>
+<path d='M-15.71 6.91L-11.74 4.1M-4.15 3.97L-.2 6.94L3.7 4.14M11.73 3.75L15.58 6.31' stroke='#f5e3b9' stroke-width='1.06'/>
+<path d='M-19.09 -2.73L-15.6 0L-7.8 -5.34L-.08 -.6L7.84 -5.45L15.6 0L19.21 -2.7' stroke='#637b8d' stroke-width='1.5'/>
+<path d='M-19.09 -2.73L-15.6 0L-7.8 -5.34L-.08 -.6L7.84 -5.45L15.6 0L19.21 -2.7' stroke='#bcd0dc' stroke-width='1.03'/>
+<path d='M-11.74 -2.66L-7.8 -5.34L-4 -2.99M3.88 -3.01L7.84 -5.45L11.63 -2.77' stroke='#eed29e' stroke-width='1.03'/>
+</g>
+<path d='M-8.42 -5.41H-7.15L-7.09 1.63H-8.43Z' fill='#f1e1b9' stroke='#8b8f88' stroke-width='.18'/>
+<path d='M7.18 -5.38H8.49L8.53 1.26H7.17Z' fill='#f1e1b9' stroke='#8b8f88' stroke-width='.18'/>
+<use href='#Sb_behind' x='-7.76' y='1.28'/>
+<use href='#Sb_behind' x='7.85' y='1.17'/>
+<use href='#S_atom' x='-7.8' y='-5.34'/>
+<use href='#S_atom' x='7.84' y='-5.45'/>
+<use href='#S_behind' x='-.2' y='6.94'/>
+<path d='M-.57 -.46L-.8 5.55L.5 5.55L.59 -.65Z' fill='#b4c9d6' stroke='#587583' stroke-width='.19'/>
+<path d='M-.76 3.31L-.8 5.55L.5 5.55L.54 3.31Z' fill='#ecd69c' stroke='#857b5a' stroke-width='.15'/>
+</g>
+<g id='Central_span'>
+<path d='M-15.43 -.62L-7.57 3.49L-.4 -1.02L.21 .12L-7.69 4.96L-16.04 .59Z' fill='#9fbdd0' stroke='#436373' stroke-width='.21'/>
+<path d='M-.29 .11L.32 -.99L7.99 3.49L15.29 -.56L15.97 .61L7.94 4.88Z' fill='#a9c7d9' stroke='#436373' stroke-width='.21'/>
+<path d='M-11.64 1.58L-7.8 3.65L-4.24 1.58L-3.66 2.39L-7.73 4.83L-12.16 2.48Z' fill='#eecf9e'/>
+<path d='M4.02 1.41L7.93 3.64L11.65 1.62L12.02 2.62L7.95 4.76L3.49 2.25Z' fill='#eecf9e'/>
+<path d='M-12.23 2.45L-11.72 1.61M-4.23 1.49L-3.68 2.35M3.89 1.24L3.38 2.19M11.58 1.55L12.12 2.54' stroke='#527788' stroke-width='.21' fill='none'/>
+<use href='#Sb_atom' x='-.08' y='-.6'/>
+</g>

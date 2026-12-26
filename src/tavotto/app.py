@@ -21109,7 +21109,10 @@ def api_vector_edit_plan():
         if "ops" in body:
             ops = engine_vectorplan.check_ops(body.get("ops"))
             context = engine_vectorplan.plan_context(
-                body.get("instruction_text"), body.get("confirmed"), body.get("locale")
+                body.get("instruction_text"),
+                body.get("confirmed"),
+                body.get("locale"),
+                draw=body.get("draw") is True,
             )
             # 子图带着量的输入（`fileId` / `overrides`）才量；量不了的退外框、码在 `unmeasured` 里
             measure = _vector_measure_for(current_ctx()) if _has_measurable_panel(canvas) else None
@@ -21239,6 +21242,8 @@ def _vector_edit_thread(
                 ctx.id, canvas
             )  # 一条指令 = 一次绘图会话（ADR 0223 §3.6）
             engine_drawingsession.charge(dkey, "rounds")
+            # 原始请求决定画法。参考图读取失败或模型没收到图片时，仍对新画部分采用同一配色。
+            illustration = draw or bool(reference_b64)
             ref, reference_unseen = _vector_reference_intake(dkey, reference_b64)
             ref_images = [engine_media.from_bytes(ref["png"], "参考图")] if ref else None
             sent1: list = []
@@ -21280,7 +21285,9 @@ def _vector_edit_thread(
                 engine_vectormeasure.new_pass(
                     measure
                 )  # 干跑之后到出方案之间数据也可能变：重新取这一刻的输入状态
-                plan_context = engine_vectorplan.plan_context(instruction, None, locale)
+                plan_context = engine_vectorplan.plan_context(
+                    instruction, None, locale, draw=illustration
+                )
 
                 def plan_fn(the_ops, canvas=canvas, measure=measure, plan_context=plan_context):
                     return engine_vectorplan.plan(
@@ -21340,6 +21347,7 @@ def _vector_edit_thread(
                         images=images,
                         images_sent=sent,
                         reference=ref_seen,
+                        draw=illustration,
                     ),
                     plan_fn=plan_fn,
                     render=_vector_review_render(canvas),

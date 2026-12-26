@@ -366,6 +366,7 @@
       "issue": {
         "missing": "No se encontró la línea o el objeto correspondiente",
         "headless": "La dirección de la flecha no está clara",
+        "overlap": "Ambos extremos están dentro del mismo contorno. Comprueba la dirección en la zona de solapamiento.",
         "reversed": "Es posible que la dirección esté invertida",
         "far": "La línea podría no llegar al objeto",
         "terminal": "Los extremos de la línea podrían no coincidir con la relación indicada"

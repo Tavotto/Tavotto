@@ -45,6 +45,7 @@ from . import (
     agentobjects,
     anchorfollow,
     doclock,
+    drawtone,
     labelavoid,
     layoutannotate as la,
     mechanism,
@@ -2179,6 +2180,12 @@ def _op_add(s: _State, i: int, op: dict) -> None:
             raise EditError(
                 exc.code if exc.code in ERROR_CODES else "bad_value", i, exc.field
             ) from None
+    illustration = (s.context or {}).get("draw") is True
+    if illustration and frame_over and frame_over.get("values"):
+        frame_over["values"] = {
+            path: drawtone.swatch(v) if styletokens.kind_of(path) == "color" else v
+            for path, v in frame_over["values"].items()
+        }
     frame_eff = styletokens.effective(s.tokens, frame_over) if frame_over else None
     for n, it in enumerate(items):
         in_frame = frame_name is not None and (
@@ -2329,6 +2336,14 @@ def _op_add(s: _State, i: int, op: dict) -> None:
             **(made.get("styleRefs") or {}),
             **s.refmap.get(member_of.get(local, local), {}),
         }
+        if illustration:
+            # 字面色、缺省角色和旧画布样式都已经解析为本次新增对象。保留引用，使用户以后
+            # 还能通过角色统一换色；记下实际写入值，避免下次换色时误判为手改过。
+            toned = drawtone.ink(made)
+            for field, record in refs_here.items():
+                if made.get(field) != toned.get(field) and made.get(field) == record.get("v"):
+                    refs_here[field] = {**record, "v": toned[field]}
+            made = toned
         if refs_here:
             made["styleRefs"] = refs_here  # 校验之后才挂：字段表里没有它，Agent 不能直接写
         minted.append((local, made))
@@ -2392,7 +2407,7 @@ def _op_draw_svg(s: _State, i: int, op: dict) -> None:
     if set(op) - {"op", "svg"}:
         raise EditError("bad_op", i)
     try:
-        objs = svgdraw.to_objects(op.get("svg"), s.page)
+        objs = svgdraw.drawn_objects(op.get("svg"), s.page)
     except svgdraw.SvgDrawError as exc:
         raise EditError("bad_item", i, "svg", {"detail": exc.detail}) from None
     taken = {o.get("id") for o in s.out if isinstance(o, dict)} | s.minted
@@ -2479,7 +2494,10 @@ def _land_revision(s: _State, i: int, k: int, live: list[dict], got: dict) -> No
     for o in s.out:
         if isinstance(o, dict):
             taken |= set(_gid_path(o))
-    fresh = [{**o, "id": f"n{n}"} for n, o in enumerate(r for r in got["rows"] if "id" not in r)]
+    fresh = [
+        {**drawtone.ink(o), "id": f"n{n}"}
+        for n, o in enumerate(r for r in got["rows"] if "id" not in r)
+    ]
     # 已有的组写成 `=组 id`；空的组链不写
     fresh = [
         o if o.get("groupPath") else {f: v for f, v in o.items() if f != "groupPath"} for o in fresh
@@ -2526,6 +2544,7 @@ def _land_revision(s: _State, i: int, k: int, live: list[dict], got: dict) -> No
         if o["id"] not in changed:
             continue
         s.drawn.add(o["id"])
+        row = drawtone.ink(row, prior=o)
         for f in sorted(row.keys() | o.keys()):
             v = row.get(f)
             if o.get(f) == v:
@@ -3105,6 +3124,15 @@ def apply_ops(
                 if err is not None:
                     raise EditError("out_of_range" if err == "out_of_range" else "bad_value", i, k)
                 before = o.get(k)
+                if (
+                    (s.context or {}).get("draw") is True
+                    and v != before
+                    and k in ("color", "fill")
+                    and isinstance(v, str)
+                ):
+                    v = drawtone.swatch(v)
+                    if bound is not None:
+                        bound = {**bound, "v": v}
                 refs = o.get("styleRefs")
                 if bound is not None:
                     o["styleRefs"] = {**(refs if isinstance(refs, dict) else {}), k: bound}

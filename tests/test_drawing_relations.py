@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from tavotto.engine import changeplan as cp, drawlinks, svgdraw, svgrevise, vectorplan
+from tavotto.rendercore import svgimport
 
 PAGE = {"w": 120, "h": 70}
 NODES = (
@@ -218,14 +219,14 @@ def test_number_limit_is_shared_between_description_and_per_element_markers():
 
 @pytest.mark.parametrize("read", [svgdraw.shown_links, svgdraw.links])
 def test_shared_endpoints_and_marks_land_once_per_drawing(monkeypatch, read):
-    landed = svgdraw._landed
+    landed = svgimport.import_svg
     calls = []
 
     def measure(*args, **kwargs):
         calls.append(args[0])
         return landed(*args, **kwargs)
 
-    monkeypatch.setattr(svgdraw, "_landed", measure)
+    monkeypatch.setattr(svgimport, "import_svg", measure)
     ids = range(1, drawlinks.MAX_LINKS + 1)
     text = svg(
         *[mark(arrow(), n=i) for i in ids],
@@ -234,32 +235,32 @@ def test_shared_endpoints_and_marks_land_once_per_drawing(monkeypatch, read):
     got = read(text, PAGE)
     assert len(got) == drawlinks.MAX_LINKS
     assert not any(k.get("problem") or k.get("issue") for k in got)
-    assert len(calls) == drawlinks.MAX_LINKS + 2
+    assert len(calls) == 1
     calls.clear()
     read(text, {"w": 60, "h": 35})
-    assert len(calls) == drawlinks.MAX_LINKS + 2
+    assert len(calls) == 1
 
 
 def test_a_group_with_several_ids_is_neither_landed_nor_highlighted_twice(monkeypatch):
     text = svg(mark(PLAIN, n="2,2 3"), desc="2 | Reduced — Oxidized\n3 | Reduced — Oxidized")
-    landed = svgdraw._landed
+    landed = svgimport.import_svg
     calls = []
 
     def measure(*args, **kwargs):
         calls.append(args[0])
         return landed(*args, **kwargs)
 
-    monkeypatch.setattr(svgdraw, "_landed", measure)
+    monkeypatch.setattr(svgimport, "import_svg", measure)
     links = svgdraw.shown_links(text, PAGE)
-    assert len(links) == 2 and len(calls) == 3
+    assert len(links) == 2 and len(calls) == 1
     assert links[0]["boxes"] == links[1]["boxes"] and len(links[0]["boxes"]) == 1
 
 
 def test_nothing_is_landed_for_an_unlisted_drawing(monkeypatch):
-    def unexpected(*_args):
+    def unexpected(*_args, **_kwargs):
         pytest.fail("无清单不应重新落图")
 
-    monkeypatch.setattr(svgdraw, "_landed", unexpected)
+    monkeypatch.setattr(svgimport, "import_svg", unexpected)
     assert svgdraw.shown_links(svg(mark(PLAIN), desc=""), PAGE) == []
 
 
@@ -480,3 +481,52 @@ def test_the_same_claim_in_an_equivalent_notation_is_allowed(monkeypatch):
     edit = {"old": "1 | Reduced → Oxidized", "new": "1|Reduced -> Oxidized"}
     first, after = revise(monkeypatch, [PHOTO, DARK], [*QUALIFY, edit])
     assert after is not first and "dark (proposed)" in after["drawing"]["svg"]
+
+
+@pytest.mark.parametrize("direction", ["->", "—", "⊣", "⇌"])
+def test_reading_parts_once_yields_the_same_boxes_as_individual_svg_fragments(direction):
+    # 两处使用同一个定义。图中的另一层不是被测关系，不能参与求外框或端点。
+    shape = {"->": arrow(), "—": PLAIN, "⊣": STOP, "⇌": TWO}[direction]
+    nodes = (
+        "<defs><g id='Site'><circle r='6'/><circle r='3' fill='white'/></g></defs>"
+        "<g transform='translate(15,30)'><use id='Start' href='#Site'/></g>"
+        "<g id='End'><use href='#Site' x='105' y='30'/></g>"
+        "<g id='Scale'><path d='M1 5H111' stroke='#555'/></g>"
+    )
+    text = svg(mark(shape), nodes=nodes, desc=f"1 | Start {direction} End | route")
+    original = drawlinks.check(*svgdraw.tidy(text, PAGE), svgdraw._land_part(PAGE), shown=True)
+    shown = svgdraw.shown_links(text, PAGE)
+    assert shown == original
+    assert len(shown) == 1 and shown[0]["boxes"] and not shown[0]["issue"]
+
+
+def test_hidden_and_nested_links_measure_only_the_original_controlled_leaves():
+    nests = mark(PLAIN, n=2)
+    text = svg(
+        mark(nests),
+        "<g display='none'>" + mark(arrow(), n=3) + "</g>",
+        desc="\n".join(f"{n} | Reduced — Oxidized" for n in (1, 2, 3)),
+    )
+    a, b, c = svgdraw.shown_links(text, PAGE)
+    assert a["boxes"] == b["boxes"] and len(a["boxes"]) == 1
+    assert not c["boxes"] and c["issue"] is not None
+
+
+def test_siblings_outside_the_review_do_not_land_and_nested_shapes_are_not_repeated(monkeypatch):
+    counts = []
+    importer = svgimport.import_svg
+
+    def traced(*args, **kw):
+        result = importer(*args, **kw)
+        counts.append(len(result["objects"]))
+        return result
+
+    monkeypatch.setattr(svgimport, "import_svg", traced)
+    text = svg(
+        mark(mark(arrow(), n=2)),
+        "<g id='Scale'>" + PLAIN * 200 + "</g>",
+        desc="1 | Reduced -> Oxidized\n2 | Reduced -> Oxidized",
+    )
+    a, b = svgdraw.shown_links(text, PAGE)
+    assert not a["issue"] and not b["issue"]
+    assert counts == [4]  # 两个端点、一个箭杆和一个头。不计 200 条刻度。

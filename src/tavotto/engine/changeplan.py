@@ -44,8 +44,10 @@ from . import (
     answerchecks,
     answerfacts,
     config,
+    drawdetail,
     drawhost,
     drawlinks,
+    drawstyle,
     figure_facts as facts_mod,
     figureverify,
     interference,
@@ -4088,10 +4090,12 @@ def _validate_vector_ops(
     reference: bool = False,
     selected: list[str] | None = None,
     unlisted: list[str] | None = None,
+    *,
+    draw: bool = False,
 ) -> dict:
     vectormeasure.new_pass(measure)  # 模型答题期间数据可能变了：干跑重新取输入状态，不沿用答题前的
     return vectorplan.validate_ops(
-        obj, canvas, instruction, measure, locale, reference, selected, unlisted
+        obj, canvas, instruction, measure, locale, reference, selected, unlisted, draw=draw
     )
 
 
@@ -4156,7 +4160,7 @@ def ask_vector_edits(
         if whole and isinstance(obj, dict) and isinstance(obj.get("svg"), str):
             obj = {**obj, "ops": [*(obj.get("ops") or []), {"op": "draw_svg", "svg": obj["svg"]}]}
         return _validate_vector_ops(
-            obj, canvas, instruction, measure, locale, reference, selected, unlisted
+            obj, canvas, instruction, measure, locale, reference, selected, unlisted, draw=draw
         )
 
     def ask(said: str) -> dict:
@@ -4209,6 +4213,31 @@ def ask_vector_edits(
         ),
         None,
     )
+    if whole and broken is not None and "data-detail" in str(broken["op"].get("svg") or ""):
+        try:
+            request = drawdetail.read(str(broken["op"]["svg"]), svgdraw.detail_source)
+        except ValueError as exc:
+            raise PlanFailure("change_plan_model_failed", "incomplete detail groups") from exc
+        if request is not None:
+            # 只续一张整图。不让别的操作跟进来，也不让不完整的稿件进入方案。
+            if out["ops"] or any(u is not broken and u.get("op") for u in out["unhandled"]):
+                raise PlanFailure("change_plan_model_failed", "mixed detail drawing")
+            _stop_if(stopped)
+            completed = _structured(
+                svgdraw.revise_parts_system(canvas.get("page")),
+                request.prompt(instruction),
+                lambda answer: drawdetail.complete(request, answer, svgdraw.detail_source),
+                selection,
+                max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
+                timeout_s=VECTOR_TIMEOUT_S,
+            )
+            _stop_if(stopped)
+            final = validate({"ops": [{"op": "draw_svg", "svg": completed["svg"]}]})
+            if _draw_op(final) is None:
+                raise PlanFailure("change_plan_model_failed", "incomplete drawing")
+            final["unhandled"].extend(u for u in out["unhandled"] if u is not broken)
+            return {**final, "drawing": completed}
+
     if whole and broken is not None:
         # 整段 SVG 读不进来（多半是一处标签没写好）：只请它改那一处，不整张重画
         _stop_if(stopped)
@@ -4305,6 +4334,9 @@ def _edited_svg(
             validate,
             selection,
             max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
+            # 只在整图修正通道容纳补完后的长稿。初次提问的预算不变。
+            max_input_chars=MODEL_MAX_INPUT_CHARS
+            + min(len(svg), drawdetail.MAX_SHEET_CHARS + drawdetail.MAX_FILL_CHARS),
             timeout_s=VECTOR_TIMEOUT_S,
             images=images,
             images_sent=images_sent,
@@ -4461,7 +4493,7 @@ def look_again(
         picked=bool(only),
         look=True,
         with_image=bool(images),
-        found=found,
+        found=found + drawstyle.changed_feedback(canvas["objects"], now),
         listed=listed,
     )
     got = _ask_edits(svgrevise.system(page), user, selection, images, images_sent)
@@ -4518,21 +4550,26 @@ def revise_drawing(
 
     `first` 是第一版回包；没有要改的、改坏了、或量得出的毛病反而更多，原样还回 `first`。失败抛 `PlanFailure`（调用方用第一版）。"""
     page = canvas.get("page")
-    before = svgdraw.findings(svgdraw.to_objects(drawing["svg"], page), page)
+    objects = svgdraw.drawn_objects(drawing["svg"], page)
+    geometry = svgdraw.findings(objects, page)
+    before = geometry + drawstyle.feedback(objects)
     listed = svgdraw.links(drawing["svg"], page)
     svg, approved = _edited_svg(
         drawing["svg"], instruction, canvas, before, selection, images, images_sent, review=listed
     )
     if svg == drawing["svg"]:
         return first
+    if not drawdetail.retained(svg, drawing.get("instances"), svgdraw.detail_source):
+        return first
     ops = [{**op, "svg": svg} if op.get("op") == "draw_svg" else op for op in first["ops"]]
     new = _validate_vector_ops({"ops": ops}, canvas, instruction, None, locale)
     if len(new["ops"]) < len(ops):
         return first
-    after = svgdraw.findings(svgdraw.to_objects(svg, page), page)
-    if len(after) > len(before) or _links_worse(listed, svg, page, approved):
+    after = svgdraw.findings(svgdraw.drawn_objects(svg, page), page)
+    if len(after) > len(geometry) or _links_worse(listed, svg, page, approved):
         return first
-    return {**new, "unhandled": first["unhandled"], "drawing": {"svg": svg}}
+    # 首次审图修正后仍需保留每个部件的最低可见实例数，供后续复核使用。
+    return {**new, "unhandled": first["unhandled"], "drawing": {**drawing, "svg": svg}}
 
 
 def ask_layout_arrange(
