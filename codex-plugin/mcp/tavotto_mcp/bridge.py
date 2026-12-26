@@ -96,6 +96,8 @@ APPLY_RECEIPT_KEYS = (
     "applied",
     "rejected",
     "canonical_patch_count",
+    "added_patches",
+    "ineffective_patches",
     "contract_released",
     "patch_hash",
     "worker_generation",
@@ -3452,7 +3454,7 @@ def _bounded_apply_receipt(out: dict) -> dict:
     receipt.update(warning_count=len(out["warnings"]), rejected_count=len(out["rejected"]))
     encoder = json.JSONEncoder(ensure_ascii=False, separators=(",", ":"))
     # 流式量字节，避免为了测巨大 rejected 另造一个完整 JSON 字符串。
-    for key in ("rejected", "timings", "preview_png_error", None):
+    for key in ("rejected", "timings", "preview_png_error", "ineffective_patches", None):
         size = 0
         for chunk in encoder.iterencode(receipt):
             size += len(chunk.encode("utf-8"))
@@ -4122,6 +4124,12 @@ def stale_session_ids(project: str) -> list[str]:
     return sorted(sid for sid, s in _SESSIONS.items() if s.project == project and script_changed(s))
 
 
+def _editable_props(manifest: dict | None):
+    """gid → 该元素此刻可改的属性名。"""
+    by_gid = {e.get("gid"): e for e in (manifest or {}).get("elements", [])}
+    return lambda gid: {f.get("prop") for f in (by_gid.get(gid) or {}).get("editable", [])}
+
+
 @_synced
 def apply_overrides(
     session_id: str,
@@ -4164,6 +4172,13 @@ def apply_overrides(
         if merged is not None:
             indexed = list(enumerate(merged))
     clean = _apply_lock(session, indexed, dropped)
+    added, conflicts = [], []
+    # 画布带 base_patches 上来的是用户自己的操作，原样应用；插件可能比引擎新，旧引擎没有就不补
+    complete = getattr(patchspec, "complete_tick_modes", None)
+    if base_patches is None and complete is not None:
+        clean, added, conflicts = complete(
+            clean, _editable_props(session.manifest), session.patches
+        )
 
     released = False
     if session.contract is not None:
@@ -4215,6 +4230,10 @@ def apply_overrides(
     )
     if layout_written is not None:
         out["layout_written"] = layout_written
+    if added:
+        out["added_patches"] = added
+    if conflicts:
+        out["ineffective_patches"] = conflicts
     session.apply_receipt = _bounded_apply_receipt(out)
     return out
 

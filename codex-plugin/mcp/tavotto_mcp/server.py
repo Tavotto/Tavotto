@@ -143,6 +143,8 @@ HANDLE_ONLY_KEYS = frozenset(
         "layout_written",  # 绑定会话写回排版：{layout, panel, undo_token, revision}（定长）
         "applied",
         "canonical_patch_count",
+        "added_patches",  # 替调用方补上的刻度模式（只有几条）
+        "ineffective_patches",  # 给了值但模式指到别处、不会生效的
         "contract_released",
         "warning_count",
         "rejected_count",
@@ -3151,6 +3153,19 @@ def _call_apply(args: dict) -> dict:
         )
     if out["warnings"]:
         lines.append("worker 警告: " + "; ".join(out["warnings"][:5]))
+    if out.get("added_patches"):
+        lines.append(
+            "刻度间隔 / 位置要配对应模式才生效，已一并加上（之后的全量列表请带着）: "
+            + "; ".join(f"{p['gid']} {p['prop']}={p['value']}" for p in out["added_patches"][:5])
+        )
+    if out.get("ineffective_patches"):
+        lines.append(
+            "以下值不会生效（同一列表里的模式与它矛盾）: "
+            + "; ".join(
+                f"{p['gid']} {p['prop']}（模式 {p['mode'] or 'step 与 fixed 同时给了'}）"
+                for p in out["ineffective_patches"][:5]
+            )
+        )
     if summary:
         fields = [k for k in bridge.RENDER_PAYLOAD_KEYS if k in out]
         out = {k: v for k, v in out.items() if k not in bridge.RENDER_PAYLOAD_KEYS}

@@ -153,6 +153,62 @@ def canonicalize_with_diagnostics(
     return canonical, dropped
 
 
+#: 刻度的间隔 / 位置只在对应的模式下生效：值属性 → (模式属性, 它要的模式)
+_TICK_SWITCHES = {
+    "major_step": ("major_mode", "step"),
+    "major_values": ("major_mode", "fixed"),
+    "minor_step": ("minor_mode", "step"),
+}
+
+
+def tick_switch(prop: str) -> str | None:
+    """这个刻度值属性要配的模式属性。"""
+    return _TICK_SWITCHES.get(prop, (None, None))[0]
+
+
+def complete_tick_modes(
+    patches: list[dict], fields_of, previous: object = ()
+) -> tuple[list[dict], list[dict], list[dict]]:
+    """AI / MCP 入口用：调用方给了刻度间隔或位置、没给模式时补上模式。
+
+    引擎对只存着间隔的 override 一直按「模式没开」处理，已存排版靠这一点保持原样，
+    所以补全只能发生在调用方提出修改的地方，不能进渲染。`fields_of(gid)` 回该元素
+    此刻可改的属性名；`previous` 是会话里已经在用的列表，原样带回来的「只有间隔」
+    不补。返回 `(patches, added, conflicts)`：`added` 是补上的模式，`conflicts` 是
+    给了间隔却又把模式指到别处、因而不会生效的值。
+    """
+    given = {(p["gid"], p["prop"]): p["value"] for p in patches}
+    before = {(p["gid"], p["prop"]): p["value"] for p in previous or ()}
+    out, added, conflicts = [], [], []
+    for patch in patches:
+        out.append(patch)
+        gid, prop, value = patch["gid"], patch["prop"], patch["value"]
+        if prop not in _TICK_SWITCHES:
+            continue
+        switch, wanted = _TICK_SWITCHES[prop]
+        # 0 / 空列表是「沿用当前刻度」，没有要求任何东西
+        if not value or switch not in fields_of(gid):
+            continue
+        mode = given.get((gid, switch))
+        if mode is None:
+            if (gid, prop) in before and before[gid, prop] == value and (gid, switch) not in before:
+                continue
+            if (
+                switch == "major_mode"
+                and given.get((gid, "major_step"))
+                and given.get((gid, "major_values"))
+            ):
+                conflicts.append({"gid": gid, "prop": prop, "value": value, "mode": None})
+                continue
+            row = {**patch, "prop": switch, "value": wanted}
+            if (gid, switch) not in {(a["gid"], a["prop"]) for a in added}:
+                out.append(row)
+                added.append(row)
+        elif mode != wanted:
+            conflicts.append({"gid": gid, "prop": prop, "value": value, "mode": mode})
+    return out, added, conflicts
+
+
 def canonicalize(patches: object) -> list[dict]:
     """规范化后的 patch 列表（不关心被剔除了什么时用这个）。"""
     return canonicalize_with_diagnostics(patches)[0]
