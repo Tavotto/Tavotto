@@ -495,9 +495,19 @@ def _run_case(name: str, build) -> dict:
     fig = build()
     artists = _all_artists(fig)
     before = [bool(a.get_rasterized()) for a in artists]
-    t0 = time.perf_counter()
-    plan = pc.analyze_preview_complexity(fig)
-    analyze_ms = (time.perf_counter() - t0) * 1000.0
+    # 计时窗口里不许插进一次整堆 GC（与 `timeit` 同口径）：它扫的是整张图的对象，不是
+    # 分析器的开销，落不落进来只看前面建过多少对象。4 万条线那格实测 85 ms → 440 ms，
+    # 慢 runner 上 1.2–1.6 s，越过 850 ms 上限。先收干净、窗口内关掉、出来还原。
+    gc_was_enabled = gc.isenabled()
+    gc.collect()
+    gc.disable()
+    try:
+        t0 = time.perf_counter()
+        plan = pc.analyze_preview_complexity(fig)
+        analyze_ms = (time.perf_counter() - t0) * 1000.0
+    finally:
+        if gc_was_enabled:
+            gc.enable()
     after = [bool(a.get_rasterized()) for a in artists]
 
     # 同一张图再分析一次：结论必须逐字段相同（确定性）
@@ -516,9 +526,6 @@ def _run_case(name: str, build) -> dict:
         getattr(a, "_paths", None) is not None for a in artists if isinstance(a, QuadMesh)
     ]
     plt.close(fig)
-    # 立即回收刚关掉的 Figure / Colorbar 循环引用，避免 Gen-2 GC 在后续 4-artist 小用例的
-    # `analyze_preview_complexity` 计时窗口里突然触发并污染 `analyze_ms`
-    gc.collect()
     return row
 
 
