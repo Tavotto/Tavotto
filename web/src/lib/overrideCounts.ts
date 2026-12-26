@@ -128,7 +128,8 @@ export function isFontPartEdited(
 
 /**
  * 版面更新提示（原图版面算法更新后带来的新值）改了哪些地址，来源样式就跟到新值：
- * 这是「原图现在长这样」，不是用户的修改。
+ * 这是「原图现在长这样」，不是用户的修改。用户改过的地址除外：预览给的新值是用户那一笔的近似，
+ * 仍算用户修改，「恢复」还能回到原图。
  */
 export function followedSource(
   source: readonly PanelOverride[],
@@ -137,7 +138,10 @@ export function followedSource(
 ): PanelOverride[] {
   const was = effectiveByKey(before)
   const is = effectiveByKey(after)
-  const changed = [...new Map([...was, ...is])].filter(([key]) => !sameValue(was.get(key), is.get(key)))
+  const from = effectiveByKey(source)
+  const changed = [...new Map([...was, ...is])].filter(
+    ([key]) => !sameValue(was.get(key), is.get(key)) && sameValue(was.get(key), from.get(key)),
+  )
   const hit = new Set(changed.map(([key]) => key))
   return [
     ...source.filter((o) => !hit.has(keyOf(o))),

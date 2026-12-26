@@ -359,7 +359,8 @@ function SaveOriginCopyItem() {
           }
           if (!useDocumentStore.getState().doc.objects.includes(owner)) return
           if (patches && !chart) {
-            setOverrides(owner.id, label, patches, true, true)
+            // 只有补齐旧面板缺的原图值才算来源样式；其余预览是按用户改过的值算出来的
+            setOverrides(owner.id, label, patches, true, cause instanceof ApiError && cause.body.code === 'origin_copy_column_styles')
             return
           }
           store.commit(label, d => {

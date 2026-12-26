@@ -42,6 +42,15 @@ describe('来源样式与用户修改', () => {
     const next = followedSource(SOURCE, before, after)
     expect(userEdits(after, next)).toEqual([before[2]])
   })
+
+  it('预览把用户改过的值取了近似：来源不动，仍算用户修改，恢复回到原图值', () => {
+    const before = [...SOURCE.slice(0, 2), o('b', 'fontsize', 13.7)]
+    const after = [...SOURCE.slice(0, 2), o('b', 'fontsize', 14)]
+    const next = followedSource(SOURCE, before, after)
+    expect(next).toEqual(SOURCE)
+    expect(userEdits(after, next)).toEqual([after[2]])
+    expect(restoredOverrides(after, next, [after[2]])).toEqual(SOURCE)
+  })
 })
 
 globalThis.fetch = (async () => new Response('{}', { status: 200 })) as typeof fetch
