@@ -1523,11 +1523,10 @@ def _run_views(profile, out, s):
         replace(main, y=(signal,)),
     ]
     order = enforce_order(profile, [main, *others], confirmed=out.confirmed, values=s)
-    return (
-        replace(out, items=tuple(Candidate(r.why, r, quantity=r.y[0]) for r in order.kept))
-        if order.kept
-        else out
-    )
+    if not order.kept:
+        return out
+    items = tuple(Candidate(r.why, r, quantity=r.y[0]) for r in order.kept)
+    return _with_identified_axes(replace(out, items=items))
 
 
 def _curves_only(values: adf.DataSummary | None, hint: str | None, picks: dict) -> dict:
@@ -5161,6 +5160,8 @@ class Candidate:
     variant: CandidateVariant | None = None
     reading: Reading | None = None
     quantity: str | None = None
+    #: 由核对过的分段、独立坐标或计数表生成。只标在这张候选上，不写入配方。
+    identified_axes: bool = False
 
 
 @dataclass(frozen=True)
@@ -5178,6 +5179,14 @@ class Candidates:
     roles: dict | None = None
     #: `reasons` 里原因码的插值（目前只有 `too_few_points` 的 `{"n": 行数}`）；没有 = 空
     params: dict = field(default_factory=dict)
+
+
+def _with_identified_axes(out: Candidates) -> Candidates:
+    """记住实际采用的首选。识别失败退回普通表、或后来首位换了另一张，都不影响模型判断。"""
+    if not out.items:
+        return out
+    first, *others = out.items
+    return replace(out, items=(replace(first, identified_axes=True), *others))
 
 
 def _is_id_like_col(s: adf.DataSummary, col: str) -> bool:
@@ -7385,6 +7394,31 @@ def _section_trends(profile, entry, confirmed, s):
     return None
 
 
+def _section_views(profile, entry, confirmed, s, picks, hint, named) -> Candidates | None:
+    """已核对的各段有各自的画法。仅允许按名称缩小整套指标的范围，不改用户指定的列。"""
+    if s.sections == "profiles":
+        x = s.columns[1]
+        measured = {y for _, y in s.stated_errors}
+        if set(named) <= measured | {x} and adf._x_from_phrase(hint or "", s.columns) in (None, x):
+            return _summary_points(profile, entry, confirmed, s, named)
+        return None
+    if named:
+        return None
+    if s.sections == "kinetic":
+        return _kinetic_views(profile, entry, confirmed, s)
+    if s.sections == "validation":
+        return _validation_views(profile, entry, confirmed, s, picks)
+    if s.sections == "elapsed":
+        return _elapsed_distributions(profile, entry, confirmed, s)
+    if s.sections in ("treatments", "reported"):
+        return _summary_points(profile, entry, confirmed, s)
+    if s.sections in ("followup", "bin_counts", "intervals"):
+        return _section_trends(profile, entry, confirmed, s)
+    if s.sections in adf.GROUP_SECTIONS:
+        return _section_comparisons(profile, entry, confirmed, s, picks)
+    return None
+
+
 def default_candidates(
     profile: adf.FolderProfile,
     *,
@@ -7409,51 +7443,16 @@ def default_candidates(
     )
     named = adf._mentioned(hint or "", values.columns if values is not None else [])
     unasked = free_roles and not named
-    if free_roles and values and values.sections == "profiles":
-        x = values.columns[1]
-        measured = {y for _, y in values.stated_errors}
-        if set(named) <= measured | {x} and adf._x_from_phrase(hint or "", values.columns) in (
-            None,
-            x,
-        ):
-            if compared := _summary_points(
-                profile, pick_table(profile, table, sheet, hint), confirmed, values, named
-            ):
-                return compared
-    if unasked and values and (pairs := _layered_summary_pairs(values)):
-        if compared := _summary_points(
-            profile, pick_table(profile, table, sheet, hint), confirmed, values, pairs=pairs
-        ):
-            return compared
-    if unasked and values and values.sections == "kinetic":
-        if compared := _kinetic_views(
-            profile, pick_table(profile, table, sheet, hint), confirmed, values
-        ):
-            return compared
-    if unasked and values and values.sections == "validation":
-        if compared := _validation_views(
-            profile, pick_table(profile, table, sheet, hint), confirmed, values, original_picks
-        ):
-            return compared
-    if unasked and values and values.sections == "elapsed":
-        if compared := _elapsed_distributions(
-            profile, pick_table(profile, table, sheet, hint), confirmed, values
-        ):
-            return compared
-    if unasked and values and values.sections in ("treatments", "reported"):
-        if compared := _summary_points(
-            profile, pick_table(profile, table, sheet, hint), confirmed, values
-        ):
-            return compared
-    if unasked and values and values.sections in ("followup", "bin_counts", "intervals"):
-        if compared := _section_trends(
-            profile, pick_table(profile, table, sheet, hint), confirmed, values
-        ):
-            return compared
-    if unasked and values is not None and values.sections in adf.GROUP_SECTIONS:
+    if free_roles and values and values.sections:
         entry = pick_table(profile, table, sheet, hint)
-        if compared := _section_comparisons(profile, entry, confirmed, values, original_picks):
-            return compared
+        if compared := _section_views(
+            profile, entry, confirmed, values, original_picks, hint, named
+        ):
+            return _with_identified_axes(compared)
+    elif unasked and values and (pairs := _layered_summary_pairs(values)):
+        entry = pick_table(profile, table, sheet, hint)
+        if compared := _summary_points(profile, entry, confirmed, values, pairs=pairs):
+            return _with_identified_axes(compared)
     if unasked and values is not None and values.sections == "conditions":
         picks = {
             **original_picks,
@@ -7582,12 +7581,10 @@ def default_candidates(
             out = _with_map_points(profile, out, values)
         out = _with_conventions(out, values)
         if unasked and values and values.sections in ("conditions", "normalized"):
-            return replace(
-                out,
-                items=tuple(
-                    _checked_error(item, profile, out, values, "mean_sd") for item in out.items
-                ),
+            checked_items = tuple(
+                _checked_error(item, profile, out, values, "mean_sd") for item in out.items
             )
+            return _with_identified_axes(replace(out, items=checked_items))
         if unasked and values and values.sections == "curves":
             first = out.items[0].recipe
             if first.err and first.group == values.columns[-1]:
@@ -7612,9 +7609,8 @@ def default_candidates(
                     profile, [first, second], confirmed=out.confirmed, values=values
                 )
                 if checked.kept:
-                    return replace(
-                        out, items=tuple(Candidate(r.why, r, quantity=r.y[0]) for r in checked.kept)
-                    )
+                    items = tuple(Candidate(r.why, r, quantity=r.y[0]) for r in checked.kept)
+                    return _with_identified_axes(replace(out, items=items))
         if unasked and values and values.sections == "runs":
             return _run_views(profile, out, values)
         if unasked and values and values.frequency[:1] == ("counts",):
@@ -7624,6 +7620,8 @@ def default_candidates(
             )
         if not cells:
             out = _with_long_names_sideways(out, profile, values)
+        if unasked and values and (values.frequency or values.sections == "captioned"):
+            out = _with_identified_axes(out)
     if isinstance(out, Candidates) and out.items and not cells:
         return _with_heatmap(profile, out, confirmed, hint, values, dict(picks or {}))
     if (
@@ -7740,7 +7738,11 @@ def named_figure(
     if not isinstance(out, Candidates) or not out.items:
         return False
     top = out.items[0].recipe
-    if top.special is not None or out.items[0].code in EVIDENCE_FIGURES:
+    if (
+        out.items[0].identified_axes
+        or top.special is not None
+        or out.items[0].code in EVIDENCE_FIGURES
+    ):
         return True
     if top.err is not None:  # 配着现成的误差列
         return True
@@ -8731,13 +8733,13 @@ def _default_candidates_core(
     ):
         if wide is None and confirmed.design is None and picks.get("replicates") != "off":
             if subjects := _subject_candidates(profile, entry, values, confirmed, picks):
-                return subjects
+                return _with_identified_axes(subjects)
         if values.numbered_axes and wide is None:
             if numbered := _numbered_candidates(profile, entry, values, confirmed):
-                return numbered
+                return _with_identified_axes(numbered)
         if own_pairs := values.trace_pairs or _fixed_pair_axes(values):
             if channels := _channel_candidates(profile, entry, values, confirmed, own_pairs):
-                return channels
+                return _with_identified_axes(channels)
     if wide == "xy_pairs":
         pairs = xy_pairs(values)
         as_pairs = pairs and _xy_pair_candidates(profile, entry, pairs, confirmed, values, picks)
