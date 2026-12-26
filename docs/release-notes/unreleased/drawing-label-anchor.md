@@ -4,8 +4,8 @@ area: canvas
 ---
 ## [en] Rotated labels stay aligned with their leader lines
 
-Changing the font size of a rotated label keeps its aligned edge in place. Opening a drawing with many labels now preserves fractional text dimensions and batches layout corrections. Hidden canvases no longer contribute measurements to the active page.
+Changing the font size of a rotated label keeps its aligned edge in place. Labels keep fractional text dimensions, layout corrections are written in one batch, and labels saved by earlier versions are left untouched when a project is opened. Hidden canvases no longer contribute measurements to the active page.
 
 ## [zh] 旋转标注改字号后仍对准引线
 
-放大或缩小旋转标注的字号，文字框的对齐点留在原位。打开标注密集的图稿时，画布会保留文字框的小数尺寸，合并同一次排版的修正。隐藏画布的测量结果不会写到当前页。
+放大或缩小旋转标注的字号，文字框的对齐点留在原位。画布按小数记录文字框尺寸，同一次排版的修正合并写入。旧版本保存的标注，打开时保持原样。隐藏画布的测量结果不会写到当前页。

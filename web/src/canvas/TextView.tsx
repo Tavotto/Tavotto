@@ -100,12 +100,16 @@ export function TextView({
       // 空竖排仍留出一列。横排没有内容高度时不写。
       const mm = worldToMm(vertical ? Math.max(pixels, columnPx) : pixels)
       const last = vertical ? widthRef.current : heightRef.current
-      if (!(mm > 0) || Math.abs(mm - last) <= 0.05) return null
+      // 1.0.3 及以前按整像素量（offsetWidth / offsetHeight）。存着的值与它仍相符 = 版面没变，
+      // 不改写：否则只是打开旧项目，框和转过的标签就会挪动、项目文件被重写。
+      const legacy = worldToMm(vertical ? Math.max(el.offsetWidth, columnPx) : el.offsetHeight)
+      const settled = (size: number) => Math.abs(mm - size) <= 0.05 || Math.abs(legacy - size) <= 0.05
+      if (!(mm > 0) || settled(last)) return null
       return {
         id: obj.id,
         apply(o) {
           if (o.type !== 'text' || (o.writingMode === WRITING_MODE_VERTICAL) !== vertical) return
-          if (Math.abs(mm - (vertical ? o.w : o.h)) <= 0.05) return
+          if (settled(vertical ? o.w : o.h)) return
           Object.assign(o, measuredTextRect(o, vertical ? mm : o.w, vertical ? o.h : mm))
         },
       }

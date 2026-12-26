@@ -118,6 +118,19 @@ describe('先在页面毫米下确定不动的锚点，再按实际版面写回'
     expect(state().past).toHaveLength(0)
   })
 
+  it.each([
+    [undefined, 0], [undefined, 90], [undefined, -37.2], ['vertical', 0], ['vertical', 30],
+  ] as const)('旧版按整像素存下的尺寸（%s，%s 度），打开与后续读数都不改写', async (writingMode, rotationDeg) => {
+    block = 36.375 // offset* = 36
+    const o = source({ writingMode, rotationDeg, ...(writingMode ? { w: mm(36), h: 23 } : { h: mm(36) }) })
+    await mount(o)
+    expect(current()).toEqual(o)
+    reported = block
+    await act(async () => late!())
+    expect(current()).toEqual(o)
+    expect(state().past).toHaveLength(0)
+  })
+
   it.each([0, 90, -135, 29.2, 180])('分数像素行高，保留 %s 度引线的实际落点', async (rotationDeg) => {
     block = 36.375
     const o = source({ rotationDeg, h: 4.65, align: 'right' })
