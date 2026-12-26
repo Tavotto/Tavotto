@@ -226,12 +226,12 @@
       "level": "feature",
       "area": "canvas",
       "title": {
-        "en": "Separate tick line colors, and gradient figures export to PDF and EPS",
-        "zh-CN": "刻度线颜色可单独设置，渐变图可导出 PDF 与 EPS"
+        "en": "Separate tick line colors, and gradient figures export to PDF",
+        "zh-CN": "刻度线颜色可单独设置，渐变图可导出 PDF"
       },
       "body": {
-        "en": "New **Major tick color** and **Minor tick color** settings; major and minor ticks pointing different ways can be changed and undone separately. SVG figures with linear gradients or pattern fills now export to PDF and EPS.",
-        "zh-CN": "新增「主刻度线颜色」「次刻度线颜色」，主次刻度朝向不同时可分别修改和撤销。含线性渐变或图案填充的 SVG 图现在可以导出为 PDF 与 EPS。"
+        "en": "New **Major tick color** and **Minor tick color** settings; major and minor ticks pointing different ways can be changed and undone separately. SVG figures with linear gradients or pattern fills now export to PDF.",
+        "zh-CN": "新增「主刻度线颜色」「次刻度线颜色」，主次刻度朝向不同时可分别修改和撤销。含线性渐变或图案填充的 SVG 图现在可以导出为 PDF。"
       }
     },
     {
@@ -529,8 +529,8 @@
         "zh-CN": "图多、元素多时更流畅"
       },
       "body": {
-        "en": "Layouts with many figures, plots with thousands of points or lines, many-panel figures and some large images now update faster, and one figure starting up no longer blocks the others. Figures with several scatter panels, each with thousands of markers of different sizes, are now drawn once instead of twice before the preview appears; some of their panels may be shown as images in the preview, stay editable, and export as vectors as before. While you edit inside a figure, dense plots on logarithmic axes, such as colored scatter and mesh plots, also redraw faster.",
-        "zh-CN": "多图排版、含数千个点或线条的图、刻度标签很多的子图和部分大尺寸图像刷新更快；某张图冷启动时，不再阻塞其他图的渲染与切换。含多个散点子图、且每个子图有数千个大小不一标记的图，预览前由绘制两遍改为一遍；部分子图在预览中可能以位图显示，仍可照常编辑，导出的矢量文件不受影响。对数坐标轴上点很密的图（如着色散点图、热网格图），图内编辑时的重绘也更快。"
+        "en": "Layouts with many figures, plots with thousands of points or lines, many-panel figures and some large images now update faster, and one figure starting up no longer blocks the others. Figures with several scatter panels, each with thousands of markers of different sizes, are now drawn once instead of twice before the preview appears; some of their panels may be shown as images in the preview, stay editable, and export as vectors as before.",
+        "zh-CN": "多图排版、含数千个点或线条的图、刻度标签很多的子图和部分大尺寸图像刷新更快；某张图冷启动时，不再阻塞其他图的渲染与切换。含多个散点子图、且每个子图有数千个大小不一标记的图，预览前由绘制两遍改为一遍；部分子图在预览中可能以位图显示，仍可照常编辑，导出的矢量文件不受影响。"
       }
     },
     {
@@ -1075,8 +1075,8 @@
         "zh-CN": "导出结果与画布一致"
       },
       "body": {
-        "en": "With `pdf.use14corefonts` on, exported PDFs now embed fonts (an unedited figure is redrawn from its script first). Layouts with gradients export, scripts can be exported after you move text in a figure, and tight-layout margins and hexbin cells now match. Exporting a layout built from several scripts no longer reports edits you did not make, and a reopened exported script lists the formula font actually used. Figures whose script you ran in Tavotto, once edited and saved, no longer export to PDF with Type 3 fonts, which some journals reject; if opened in the current session, their SVG text stays editable too. For figures saved by an earlier version, the PDF font fix applies after one more edit and save.",
-        "zh-CN": "开启 `pdf.use14corefonts` 的图，导出的 PDF 现在也嵌入字体（未做修改的图会先用脚本重画）；含渐变的排版可正常导出；移动过图中文字后可以导出修改后的脚本；紧凑排版边距与六边形分箱图不再出现偏差或缺格；导出由多个脚本组成的排版时不再误报「已修改」；重新打开导出的脚本后，属性栏显示实际使用的公式字体。在 Tavotto 中运行过脚本的图，改过并保存后，导出的 PDF 不再嵌入部分期刊不接收的 Type 3 字体；本次打开过的图，导出的 SVG 文字也仍可编辑。旧版本保存过的图，再改一次并保存后即可获得 PDF 字体这项修复。"
+        "en": "With `pdf.use14corefonts` on, exported PDFs now embed fonts (an unedited figure is redrawn from its script first). Layouts with gradients export to PDF, scripts can be exported after you move text in a figure, and tight-layout margins and hexbin cells now match. Exporting a layout built from several scripts no longer reports edits you did not make, and a reopened exported script lists the formula font actually used. Figures whose script you ran in Tavotto, once edited and saved, no longer export to PDF with Type 3 fonts, which some journals reject; if opened in the current session, their SVG text stays editable too. For figures saved by an earlier version, the PDF font fix applies after one more edit and save.",
+        "zh-CN": "开启 `pdf.use14corefonts` 的图，导出的 PDF 现在也嵌入字体（未做修改的图会先用脚本重画）；含渐变的排版可正常导出 PDF；移动过图中文字后可以导出修改后的脚本；紧凑排版边距与六边形分箱图不再出现偏差或缺格；导出由多个脚本组成的排版时不再误报「已修改」；重新打开导出的脚本后，属性栏显示实际使用的公式字体。在 Tavotto 中运行过脚本的图，改过并保存后，导出的 PDF 不再嵌入部分期刊不接收的 Type 3 字体；本次打开过的图，导出的 SVG 文字也仍可编辑。旧版本保存过的图，再改一次并保存后即可获得 PDF 字体这项修复。"
       }
     },
     {
