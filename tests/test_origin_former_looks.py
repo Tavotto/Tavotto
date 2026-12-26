@@ -14,7 +14,15 @@ _EDIT = "#fafafb"
 
 
 @pytest.mark.parametrize(
-    "name", ["gradbars", "GL3DFloatBar", "2YsWaterfall3D", "RngLabelsHisto", "HeatmapGroup"]
+    "name",
+    [
+        "gradbars",
+        "GL3DFloatBar",
+        "2YsWaterfall3D",
+        "RngLabelsHisto",
+        "HeatmapGroup",
+        "2Ys_StackColLine",
+    ],
 )
 def test_a_panel_exported_before_a_refinement_opens_again(project, monkeypatch, name):
     client = project[0]

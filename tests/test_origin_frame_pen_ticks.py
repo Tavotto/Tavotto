@@ -42,3 +42,13 @@ def test_a_panel_opened_with_thin_right_ticks_still_saves(project, monkeypatch):
     hot = _render(client, chart, edits, file=opened["id"])
     saved = post_origin_copy(client, opened["id"], panel, chart=chart, patches=edits, render=hot)
     assert saved.status_code == 201, saved.get_json()
+
+
+def test_an_upright_right_title_keeps_its_distance_from_the_numbers(project):
+    client = project[0]
+    opened = _open(client)
+    panel = opened["imported_chart"]
+    hot = _render(client, panel["chart"], panel["overrides"], file=opened["id"])
+    title = next(e for e in hot["manifest"]["elements"] if e["gid"] == "axes_1.ylabel")
+    # 参照图宽 1600 像素时，标题墨迹左缘在 1466 像素处；旧画法在 1457。
+    assert abs(title["bbox"][0] * 1600 - 1466) < 3
