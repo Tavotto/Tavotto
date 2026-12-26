@@ -221,9 +221,9 @@ def test_shared_endpoints_and_marks_land_once_per_drawing(monkeypatch, read):
     landed = svgdraw._landed
     calls = []
 
-    def measure(*args):
+    def measure(*args, **kwargs):
         calls.append(args[0])
-        return landed(*args)
+        return landed(*args, **kwargs)
 
     monkeypatch.setattr(svgdraw, "_landed", measure)
     ids = range(1, drawlinks.MAX_LINKS + 1)
@@ -245,9 +245,9 @@ def test_a_group_with_several_ids_is_neither_landed_nor_highlighted_twice(monkey
     landed = svgdraw._landed
     calls = []
 
-    def measure(*args):
+    def measure(*args, **kwargs):
         calls.append(args[0])
-        return landed(*args)
+        return landed(*args, **kwargs)
 
     monkeypatch.setattr(svgdraw, "_landed", measure)
     links = svgdraw.shown_links(text, PAGE)
