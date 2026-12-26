@@ -1,0 +1,11 @@
+---
+level: fix
+area: canvas
+---
+## [en] Canvas editing fixes
+
+Dragging an edge while an image loads no longer crops it, double-clicking text works in narrow windows, recovery drafts keep updating during continuous editing, imported SVGs keep corners, line caps and line breaks, and recompute errors appear in your language.
+
+## [zh] 画布操作的几处修复
+
+图片载入中拖边不再变成裁剪；窄窗口双击图内文字可打开快捷编辑；持续编辑时恢复稿及时更新；导入 SVG 保持圆角、线端与换行；重算失败用界面语言说明原因。
