@@ -784,7 +784,7 @@ class ArchivedPage:
                 restored[field] = old[field]
             else:
                 restored.pop(field, None)
-        for added in ("sample_ink", "row_drop"):
+        for added in ("sample_ink", "row_offset", "sample_box"):
             if added not in old and added not in self.displayed.get(key, {}):
                 restored.pop(added, None)
         if key in self.metric_ids:

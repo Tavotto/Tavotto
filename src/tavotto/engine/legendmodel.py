@@ -1379,7 +1379,7 @@ def _legend_replace_handle(leg: Legend, k: int, orig, copy_of=None) -> bool:
     if fresh is None:
         box._children.extend(old)  # noqa: SLF001 — handler 造不出来就保留原样
         return False
-    _shrink_sample(leg, box)
+    _fit_sample(leg, box)
     if copy_of is not None and isinstance(fresh, Line2D) and isinstance(copy_of, Line2D):
         fresh.set_markersize(copy_of.get_markersize())
     idx = [i for i, h in enumerate(leg.legend_handles) if h is not None]
@@ -1970,29 +1970,52 @@ class _LegendHeading(HPacker):
         ), offsets
 
 
-class _LoweredRows(HPacker):
-    """Set the rows lower inside their unchanged box."""
+class _Offset(HPacker):
+    """Draw chosen children aside, keeping the packed box as it was."""
 
-    def __init__(self, leg, rows, drop):
-        super().__init__(children=[rows], pad=0, sep=0, align="baseline")
+    def __init__(self, leg, children, like, moves):
+        super().__init__(
+            children=children,
+            pad=like.pad if like else 0,
+            sep=like.sep if like else 0,
+            align=like.align if like else "baseline",
+        )
         self.set_figure(_owning_figure(leg))
         self.leg = leg
-        self.drop = drop
+        self.moves = moves
 
     def _get_bbox_and_child_offsets(self, renderer):
         bbox, offsets = super()._get_bbox_and_child_offsets(renderer)
-        down = renderer.points_to_pixels(self.drop * self.leg._fontsize)
-        return bbox, [(x, y - down) for x, y in offsets]
+        unit = renderer.points_to_pixels(self.leg._fontsize)
+        offsets = list(offsets)
+        for index, (dx, dy) in self.moves.items():
+            x, y = offsets[index]
+            offsets[index] = (x + dx * unit, y + dy * unit)
+        return bbox, offsets
 
 
-def _shrink_sample(leg: Legend, box) -> None:
-    """Draw a rectangular key lower than its line, without moving the rows."""
-    if ink := getattr(leg, "_tavotto_sample_ink", None):
-        for artist in getattr(box, "get_children", list)():
-            if type(artist) is Rectangle:
-                height = artist.get_height()
-                artist.set_y(artist.get_y() + height * (1 - ink) / 2)
-                artist.set_height(height * ink)
+def _fit_sample(leg: Legend, box) -> None:
+    """Draw a key at the source's sample size, without moving the rows or names."""
+    ink = getattr(leg, "_tavotto_sample_ink", None)
+    spec = getattr(leg, "_tavotto_sample_box", None)
+    if not (ink or spec):
+        return
+    shift, stretch, high = spec or (0, 1, 0)
+    shift *= leg._fontsize
+
+    def across(x):
+        return box.width / 2 + shift + (x - box.width / 2) * stretch
+
+    for artist in getattr(box, "get_children", list)():
+        if type(artist) is Rectangle:
+            height = artist.get_height()
+            new = high * leg._fontsize if high else height * ink
+            left, width = artist.get_x(), artist.get_width()
+            artist.set_bounds(
+                across(left), artist.get_y() + (height - new) / 2, width * stretch, new
+            )
+        elif spec and isinstance(artist, Line2D):
+            artist.set_xdata([across(x) for x in artist.get_xdata()])
 
 
 def build_row_layout(leg: Legend) -> None:
@@ -2017,7 +2040,7 @@ def build_row_layout(leg: Legend) -> None:
     for column in leg._legend_handle_box.get_children():
         for row in column.get_children():
             for child in row.get_children():
-                _shrink_sample(leg, child)
+                _fit_sample(leg, child)
 
     contents = leg._legend_handle_box
     if tabbed:
@@ -2029,8 +2052,12 @@ def build_row_layout(leg: Legend) -> None:
         contents = VPacker(
             children=[_LegendHeading(leg), contents], align="left", pad=0, sep=leg._legend_box.sep
         )
-    if drop := getattr(leg, "_tavotto_row_drop", None):
-        contents = _LoweredRows(leg, contents, drop)
+    if offset := getattr(leg, "_tavotto_row_offset", None):
+        for column in leg._legend_handle_box.get_children():
+            rows = column.get_children()
+            for index, row in enumerate(rows):
+                rows[index] = _Offset(leg, row.get_children(), row, {1: (offset[0], 0)})
+        contents = _Offset(leg, [contents], None, {0: (0, -offset[1])})
 
     if hasattr(leg, "_tavotto_row_padding"):
         from matplotlib.offsetbox import DrawingArea

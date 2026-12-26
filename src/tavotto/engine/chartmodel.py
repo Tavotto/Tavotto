@@ -6797,8 +6797,23 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
             raise ChartModelError("chart_model_invalid", "invalid legend handle height")
         if "sample_ink" in item and not 0 < _finite(item["sample_ink"], "legend sample ink") <= 1:
             raise ChartModelError("chart_model_invalid", "invalid legend sample ink")
-        if "row_drop" in item and not 0 < _finite(item["row_drop"], "legend row drop") <= 1:
-            raise ChartModelError("chart_model_invalid", "invalid legend row drop")
+        if "row_offset" in item:
+            offset = item["row_offset"]
+            if not (
+                isinstance(offset, list)
+                and len(offset) == 2
+                and all(0 <= _finite(v, "legend row offset") <= 1 for v in offset)
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid legend row offset")
+        if "sample_box" in item:
+            box = item["sample_box"]
+            if not (
+                isinstance(box, list)
+                and len(box) == 3
+                and abs(_finite(box[0], "legend sample shift")) <= 1
+                and all(0 < _finite(v, "legend sample size") <= 3 for v in box[1:])
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid legend sample box")
         if (
             "frame_outset" in item
             and not 0 <= _finite(item["frame_outset"], "legend frame outset") <= 10

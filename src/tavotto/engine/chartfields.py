@@ -213,7 +213,8 @@ LEGEND_KEYS = (
     "label_metrics",
     "column_layout",
     "sample_ink",
-    "row_drop",
+    "row_offset",
+    "sample_box",
 )
 LEGEND_ITEM_KEYS = (
     "index",

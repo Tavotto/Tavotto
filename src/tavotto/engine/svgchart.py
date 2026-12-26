@@ -3996,7 +3996,8 @@ def _scaffold_legends(
         leg._tavotto_measure = measure
         leg._tavotto_label_metrics = item.get("label_metrics")
         leg._tavotto_sample_ink = item.get("sample_ink")
-        leg._tavotto_row_drop = item.get("row_drop")
+        leg._tavotto_row_offset = item.get("row_offset")
+        leg._tavotto_sample_box = item.get("sample_box")
         # A key whose name is written under its sample instead of beside it.
         leg._tavotto_stacked_keys = item.get("column_layout") == "stacked"
         if item.get("column_layout") == "tabs":
