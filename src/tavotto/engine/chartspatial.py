@@ -424,6 +424,8 @@ def place(artist, ax, camera, level, *, ordinate=None):
 class _BandEndLabel(Annotation):
     """An upright annotation on the middle of the final vertical edge of a floor fill."""
 
+    white_cell = False
+
     def __init__(self, band, frame, group, item, scale, line=None):
         self.band, self.frame = band, frame
         self.ink_line = line  # set when the project leaves the colour automatic
@@ -452,6 +454,18 @@ class _BandEndLabel(Annotation):
     def set_fontsize(self, value):
         super().set_fontsize(value)
         self.nominal = super().get_fontsize()
+
+    def draw(self, renderer):
+        # Only the ink grows to the font cell; the hit box stays on the letters.
+        patch = self.get_bbox_patch()
+        if not self.white_cell or patch is None:
+            return super().draw(renderer)
+        former = patch.get_boxstyle()
+        patch.set_boxstyle(_font_cell)
+        try:
+            super().draw(renderer)
+        finally:
+            patch.set_boxstyle(former)
 
     def get_fontsize(self):
         # The inspector always edits nominal points, independently of the camera.
@@ -510,6 +524,13 @@ class _BandEndLabel(Annotation):
         return Affine2D.from_values(*(horizontal * unit), *(vertical * unit), *origin)
 
 
+def _font_cell(x0, y0, width, height, mutation_size):
+    """The text's layout box, raised from the letters to the font's ascent."""
+    return Path.unit_rectangle().transformed(
+        Affine2D().scale(width, height + 0.1 * mutation_size).translate(x0, y0)
+    )
+
+
 def add_band_labels(ax, group, ownership, scale):
     frames = dict(ax.projected_artists)
     artists = []
@@ -523,6 +544,12 @@ def add_band_labels(ax, group, ownership, scale):
         label.set_clip_on(False)
         ax.add_artist(label)
         artists.append(label)
+    if artists and chartlooks.applies("band_whiteout"):
+        # As Origin paints them: each name whites out its whole font cell, up to
+        # the ascent, and nearer bands print after the farther ones they cover.
+        for label in artists:
+            label.white_cell = True
+            label.set_zorder(label.get_zorder() + label.band.get_zorder() / 1000)
     return artists
 
 
