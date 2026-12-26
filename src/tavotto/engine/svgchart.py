@@ -35,6 +35,64 @@ from tavotto.svgcoord import apply, viewbox_to_pt
 _MAX_LABEL_PT = 72.0
 
 
+@contextmanager
+def _measured_xheight(model):
+    """画 Origin 图时，上下标按字形实测的 x 高摆放，与 matplotlib 3.11 一致。
+
+    3.11 之前的 ``TruetypeFonts.get_xheight`` 把 PCLT 表里的 xHeight 换算错（Arial 带这张表）：
+    上标抬得过高、下标压得过低。上游在 matplotlib 3.11.0 改好；最低版本升到 3.11 后整段可删。
+    只在画这一张图期间替换，公式与文字量度的缓存前后都清掉，两种结果不串用。``default_fontfamily``
+    只有来源工程的图带；版本、内部方法或签名对不上时保持原样。
+    """
+    import inspect
+
+    import matplotlib
+
+    original = None
+    if model.get("default_fontfamily") and matplotlib.__version_info__[:2] < (3, 11):
+        from matplotlib import _mathtext, mathtext, text as mtext
+
+        owner = getattr(_mathtext, "TruetypeFonts", None)
+        original = getattr(owner, "get_xheight", None)
+        if original and list(inspect.signature(original).parameters) != [
+            "self",
+            "fontname",
+            "fontsize",
+            "dpi",
+        ]:
+            original = None
+    if original is None:
+        yield
+        return
+
+    def measured(self, fontname, fontsize, dpi):
+        try:
+            if self._get_font(fontname).get_sfnt_table("pclt") is not None:
+                em = matplotlib.rcParams["mathtext.default"]
+                height = self.get_metrics(fontname, em, "x", fontsize, dpi).iceberg
+                if chartlooks.applies("script_xheight"):
+                    return height
+        except (AttributeError, KeyError, TypeError, ValueError):
+            pass
+        return original(self, fontname, fontsize, dpi)
+
+    def forget():
+        for cached in (
+            getattr(getattr(mathtext, "MathTextParser", None), "_parse_cached", None),
+            getattr(mtext, "_get_text_metrics_with_cache_impl", None),
+        ):
+            if clear := getattr(cached, "cache_clear", None):
+                clear()
+
+    forget()
+    owner.get_xheight = measured
+    try:
+        yield
+    finally:
+        owner.get_xheight = original
+        forget()
+
+
 def _apply_source_text_defaults(model):
     """来源工程没写字体的文字按它自己的程序默认排版，否则落到绘图库的字体，字宽和位置都跟着偏。
 
@@ -305,6 +363,7 @@ def scaffold_fragment(
         ) as orders,
         matplotlib.rc_context(drawing),
         chartlooks.without(former_looks) as looks,
+        _measured_xheight(model),
     ):
         _apply_source_text_defaults(model)
         result = _scaffold_fragment(
