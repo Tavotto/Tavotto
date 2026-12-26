@@ -294,11 +294,6 @@ def _parse(svg: str) -> tuple[ET.Element, list[_Leaf], dict[str, str]]:
     return root, leaves, defs
 
 
-#: 垫在每个组里的占位块：导入器会去掉只有一个成员的组、包住全部内容的组，而这里一次只落几个标签，那些组不能丢。落完就去掉
-_PROP_FILL = "#010203"
-_PROP = f"<rect width='1' height='1' fill='{_PROP_FILL}'/>"
-
-
 def _import(leaves: list[_Leaf], root: ET.Element, defs: dict[str, str], page) -> list[dict]:
     """几个相邻的标签按原来的分组落成画布对象。已有的组用 `=编号` 当名字，落完再认回来。"""
     rows, opened = [], []
@@ -309,17 +304,18 @@ def _import(leaves: list[_Leaf], root: ET.Element, defs: dict[str, str], page) -
         rows += ["</g>"] * (len(opened) - same)
         for g in leaf.outer[same:]:
             name = f"={g.get('data-g')}" if g.get("data-g") else g.get("id")
-            rows.append(f"<g{f' id={quoteattr(name)}' if name else ''}{_g_attrs(g)}>{_PROP * 2}")
+            rows.append(f"<g{f' id={quoteattr(name)}' if name else ''}{_g_attrs(g)}>")
         opened = leaf.outer
         rows.append(leaf.bare())
     rows += ["</g>"] * len(opened)
     box, fam = root.get("viewBox") or "", root.get("font-family") or "Arial, sans-serif"
-    got = svgdraw.to_objects(
+    # 导入器直接保留单成员具名组。片段可能位于任意层级，不能把里面的白色遮挡当整页纸。
+    return svgdraw.to_objects(
         f"<svg viewBox={quoteattr(box)} font-family={quoteattr(fam)}><defs>{''.join(defs.values())}</defs>"
-        f"{_PROP}{''.join(rows)}</svg>",
+        f"{''.join(rows)}</svg>",
         page,
+        fragment=True,
     )
-    return [o for o in got if o.get("fill") != _PROP_FILL]
 
 
 def _lines(leaf: _Leaf) -> list[_Leaf]:

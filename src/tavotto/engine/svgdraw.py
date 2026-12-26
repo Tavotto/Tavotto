@@ -12,9 +12,8 @@ import html
 import math
 import re
 
-from .. import richtext
 from ..rendercore import svgimport
-from . import agentobjects, drawclean, drawlinks, mechcheck, scenecurves, vectorgeom
+from . import agentobjects, drawclean, drawink, drawlinks, mechcheck, pathquality
 
 PT = svgimport.MM_PER_PT
 #: 组最多几层、一条虚线最多几段（与 `profiles/agent_objects.json` 的预算同一个数，超出的收拢，不为它退回整张图）
@@ -24,8 +23,6 @@ MAX_DASH = 12
 HEAD_MM = 8.0
 MIN_STROKE_PT, MAX_STROKE_PT = 0.1, 20.0
 MIN_TEXT_PT, MAX_TEXT_PT = 3.0, 200.0
-#: 淡到这个程度的线当底纹，字压在上面不算毛病
-FAINT = 0.35
 
 
 class SvgDrawError(ValueError):
@@ -46,6 +43,7 @@ _WRITING = """## 先想清楚
 - 科学关系要准：接触的真的接触，包在里面的真的在里面，谁盖住谁要对（后写的盖住先写的）；箭头的方向和指到的地方要对；同一样东西在各个阶段、放大图里长得一样。
 
 ## 文字
+- 当前页宽 {w} mm。按最终栏宽排字；窄栏优先上下分区、短标注配共用图例，别把宽幅稿连字一起缩小。保留上下标、单位和原文的限定词。
 - 读者没看过指令：每样关键的东西头一次出现都标名字，放在旁边的空处，必要时用细引线指到它身上，引线不穿过别的字。
 - 文字不压线、不压图形的边、不互相重叠，不超出它所在的框。先估宽再摆：一个拉丁字母约 0.55 个字号宽，一个汉字 1 个字号宽。
 - 单位是毫米：正文字号 2.6–3.2，标题与步骤名 3.6–4.2，不小于 2.3。图上的字用指令要求的语言，没说就用指令的语言。不加指令里没有的数值。
@@ -55,7 +53,9 @@ _WRITING = """## 先想清楚
 - 可用：g、rect（可 rx）、circle、ellipse、line、polyline、polygon、path、text、tspan、defs、linearGradient、radialGradient、use、transform。样式直接写成属性。
 - 不用：filter、mask、clipPath、pattern、marker、image、foreignObject、style 标签、脚本、外部链接。边上被切掉一半的东西直接画成切好的形状；箭头的头自己画成小三角形（长是箭杆线宽的 4 倍、宽 3.4 倍，颜色相同），与箭杆放在同一个 g 里，箭杆只画到三角形的底边；一根箭杆配一个头，各写各的。
 - **方便别人接着改**：说得出名字的每样东西是一个 `<g id='它的名字'>`（名字用图上文字的语言，字词之间用下划线，不重复），它的标签和引线也放在里面；步骤或区域再包一层，最多三层。
-- 轮廓用尽量少的点：曲线的点落在最凸、最凹和转折的地方，中间交给曲线，不用一串短折线去凑；不相连的两样东西分开写，不塞进同一个 path。
+- 给 Illustrator 精修留好结构。实体、局部放大和图例分组，同一实体的轮廓、高光与可编辑文字放在一起；一支箭头的杆和头同组，背景纹理另组。别把文字描成路径，也不用透明图形撑出选择框。
+- 直线只留端点，圆、椭圆、圆角矩形用原生标签。曲线用三次 Bézier，锚点落在端点、转角和最凸最凹处，平滑处两手柄共线。避免密集折线和碎段，分开的轮廓分开写，孔洞用复合路径。
+- 纹理要交代材质或空间层次，用少量渐变和重复单元。确保标签与底色有对比，同类结构保持光源与描边一致。关键差别在灰度下也要读得出，可辅以线型、形状或短标签。
 - 重复很多次的小东西先在 defs 里定义一次，再用 `<use>`（defs 里的 id 会成为组名，同样写成看得懂的名字，不写缩写代号）；坐标最多两位小数。整段控制在 25000 个字符以内。
 - 字体写在最外层：font-family='Arial, Helvetica, sans-serif'（适合衬线体的题目写 'Times New Roman, serif'）。文字的换行用带 x 和 dy 的 tspan。
 - 属性一律用单引号。"""
@@ -305,38 +305,11 @@ def _plain(o: dict) -> str:
     return text
 
 
-def _width_mm(o: dict) -> float:
-    """文字真正有多宽：与画布、导出同一套字体度量；上下标按缩小后的字号。"""
-    from ..rendercore import facade
-
-    size, fam = float(o["sizePt"]), o.get("fontFamily") or "serif"
-    total = 0.0
-    for run in richtext.parse_runs(
-        str(o["text"]), o.get("textFormat")
-    ):  # 逐段量：一行里可以有粗有细
-        em, _ = richtext.run_metrics(run.script, size)
-        bold, italic = bool(o.get("bold") or run.bold), bool(o.get("italic") or run.italic)
-        total += float(facade.text_width(run.text, em, bold, italic, fam)) if run.text else 0.0
-    return total * PT
-
-
 def _fit_text(o: dict) -> dict:
     """导入器按估的字宽定框；换成量出来的宽度，不让它折行。对齐的那一边不动。"""
     out = dict(o)
     out["sizePt"] = min(max(float(o["sizePt"]), MIN_TEXT_PT), MAX_TEXT_PT)
-    w = _width_mm(out) + 0.6  # 两套排字的细小差别
-    shift = {"left": 0.0, "center": 0.5, "right": 1.0}[o["align"]]
-    if not o.get("rotationDeg"):
-        out["x"] = o["x"] + (o["w"] - w) * shift
-    else:  # 绕中心转：沿文字的方向挪
-        import math
-
-        d = (o["w"] - w) * (shift - 0.5)
-        t = math.radians(float(o["rotationDeg"]))
-        cx = o["x"] + o["w"] / 2 + d * math.cos(t)
-        out["x"], out["y"] = cx - w / 2, o["y"] + d * math.sin(t)
-    out["w"] = w
-    return out
+    return drawink.fit(out)
 
 
 def _is_backdrop(o: dict, page: dict | None) -> bool:
@@ -347,8 +320,13 @@ def _is_backdrop(o: dict, page: dict | None) -> bool:
         and o.get("shape") == "rect"
         and str(o.get("fill") or "").lower() in ("#fff", "#ffffff")
         and (o.get("stroke") is False)
-        and o["w"] >= pw * 0.97
-        and o["h"] >= ph * 0.97
+        and not o.get("name")
+        and not o.get("fillGradient")
+        and not o.get("cornerRadius")
+        and all(o.get(k) in (None, 1) for k in ("opacity", "fillOpacity"))
+        and all(
+            abs(o[k] - target) < 0.01 for k, target in (("x", 0), ("y", 0), ("w", pw), ("h", ph))
+        )
     )
 
 
@@ -360,6 +338,7 @@ def _chains(objs: list[dict], names: dict[str, str]) -> None:
     """组 id 链 → 组名链（同名的编号区分）；没有名字的那层不单独成组。"""
     given: dict[str, str] = {}
     used: set[str] = set()
+    next_suffix: dict[str, int] = {}
     for o in objs:
         path = list(o.pop("groupPath", None) or ([o["groupId"]] if o.get("groupId") else []))
         o.pop("groupId", None)
@@ -367,9 +346,10 @@ def _chains(objs: list[dict], names: dict[str, str]) -> None:
         for gid in path:
             if gid not in given:
                 base = _shown_name(names.get(gid, ""))
-                name, n = base, 2
+                name, n = base, next_suffix.get(base, 2)
                 while name and name in used:
                     name, n = f"{base} {n}", n + 1
+                next_suffix[base] = n
                 used.add(name)
                 given[gid] = name
             if given[gid]:
@@ -392,12 +372,14 @@ def _within(o: dict) -> dict:
     return out
 
 
-def to_objects(svg: object, page: dict | None) -> list[dict]:
+def to_objects(svg: object, page: dict | None, *, fragment: bool = False) -> list[dict]:
     """→ 画布对象（`agentobjects.validate_new_objects` 的形状：局部 id、组名链）。用不了抛 `SvgDrawError`。"""
-    return _landed(*tidy(svg, page), page)
+    return _landed(*tidy(svg, page), page, fragment=fragment)
 
 
-def _landed(text: str, ids: dict[str, str], page: dict | None) -> list[dict]:
+def _landed(
+    text: str, ids: dict[str, str], page: dict | None, *, fragment: bool = False
+) -> list[dict]:
     try:
         got = svgimport.import_svg(text, names=True)
     except svgimport.SvgImportError as exc:
@@ -405,13 +387,20 @@ def _landed(text: str, ids: dict[str, str], page: dict | None) -> list[dict]:
     objs = [o for o in got["objects"] if not o.get("clipMask")]
     if not objs:
         raise SvgDrawError("里面没有画出东西" + "".join(f"（{c}）" for c in got["unsupported"]))
+    groups = {g: ids.get(n, n) for g, n in got["group_names"].items()}
     out = []
-    for o in objs:
+    for i, o in enumerate(objs):
         o = _fit_text(o) if o["type"] == "text" else _within(mechcheck.as_native(o))
-        if not _is_backdrop(o, page):
-            out.append(o)
+        if name := _shown_name(ids.get(got["item_names"].get(o["id"]), "")):
+            o["name"] = name
+        # 只移除最底层、没有名字的整页白纸。后画的白色可能是盖住线条的遮挡层。
+        if not fragment and i == 0 and _is_backdrop(o, page):
+            path = o.get("groupPath") or [o.get("groupId")]
+            if not any(got["group_names"].get(gid) in ids for gid in path):
+                continue
+        out.append(o)
     out = drawclean.tidy_paths(out, agentobjects.table()["budgets"]["max_objects"])
-    _chains(out, {g: ids.get(n, "") for g, n in (got.get("group_names") or {}).items()})
+    _chains(out, groups)
     for o in out:
         if o["type"] == "text":
             o["name"] = _plain(o)[:60] or "文字"
@@ -439,7 +428,8 @@ def _arrows(objs: list[dict]) -> tuple[list[tuple], list[tuple], bool]:
 def _land_part(page: dict | None):
     def land(part: str) -> list[dict]:
         try:
-            return _landed(part, {}, page)
+            # 单独量实体只看这部分，不能把组合里的白底当成整幅画的空白纸张。
+            return _landed(part, {}, page, fragment=True)
         except SvgDrawError:
             return []
 
@@ -475,134 +465,29 @@ def _why(text: str, code: str) -> str:
 
 
 # ------------------------------------------------------------------ 量得准的毛病
-def _ink(o: dict) -> tuple[float, float, float, float]:
-    """文字的字面大致占的框（去掉行距）。"""
-    size = float(o["sizePt"]) * PT
-    top = o["y"] + (svgimport.BASELINE_EM - 0.72) * size
-    return o["x"] + 0.3, top, o["x"] + o["w"] - 0.3, top + 0.74 * size
-
-
-def _segments(o: dict) -> list[tuple[float, float, float, float]]:
-    """看得见的线：直线、曲线与折线、图形的描边。淡得像底纹的不算。"""
-    if o.get("type") == "arrow":
-        ends = [
-            (o["x"] + o[k]["rx"] * o["w"], o["y"] + o[k]["ry"] * o["h"]) for k in ("start", "end")
-        ]
-        return [(*ends[0], *ends[1])]
-    faint = min(
-        float(o.get(k) if o.get(k) is not None else 1) for k in ("opacity", "strokeOpacity")
-    )
-    if o.get("type") not in ("path", "shape") or o.get("stroke") is False or faint < FAINT:
-        return []
-    path = o if o["type"] == "path" else vectorgeom.to_path_object(o)
-    out = []
-    for s in vectorgeom.path_to_mm(path) if path else ():
-        line = scenecurves.flatten(s)
-        if s["closed"] and line:
-            line = [*line, line[0]]
-        out += [(*a, *b) for a, b in zip(line, line[1:])]
-    return out
-
-
-def _seen_from(o: dict, segs: list[tuple]) -> list[tuple]:
-    """转过角度的文字：把线转到文字自己的方向上再比。"""
-    deg = float(o.get("rotationDeg") or 0)
-    if not deg:
-        return segs
-    mid = (o["x"] + o["w"] / 2, o["y"] + o["h"] / 2)
-    return [
-        (*vectorgeom.rotate_about(s[:2], mid, -deg), *vectorgeom.rotate_about(s[2:], mid, -deg))
-        for s in segs
-    ]
-
-
-def _middle(box: tuple, line: dict) -> tuple:
-    """字写在一个小圆、小框里：它的边擦过字框的四角不算，压到字的中线才算。"""
-    x, y = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
-    inside = (
-        line.get("type") in ("shape", "path")
-        and (line["type"] == "shape" or all(s.get("closed") for s in line["subpaths"]))
-        and line["x"] < x < line["x"] + line["w"]
-        and line["y"] < y < line["y"] + line["h"]
-    )
-    return (box[0], y, box[2], y) if inside else box
-
-
-def _grown(box: tuple, line: dict) -> tuple:
-    """线有粗细：框往外放半个线宽，等于让线带着粗细去碰。"""
-    r = float(line.get("strokePt") or 0) * PT / 2
-    return box[0] - r, box[1] - r, box[2] + r, box[3] + r
-
-
-def _near(o: dict, text: dict) -> bool:
-    """外框挨得着才细算（转过的文字按对角线放宽）。"""
-    pad = max(text["w"], text["h"]) / 2 if text.get("rotationDeg") else 0.0
-    return (
-        o["x"] <= text["x"] + text["w"] + pad
-        and text["x"] - pad <= o["x"] + o["w"]
-        and o["y"] <= text["y"] + text["h"] + pad
-        and text["y"] - pad <= o["y"] + o["h"]
-    )
-
-
-def _crosses(seg: tuple, box: tuple) -> bool:
-    """线段有没有从框里穿过（Liang–Barsky）。"""
-    x0, y0, x1, y1 = seg
-    lo, hi = 0.0, 1.0
-    for p, q in (
-        (x0 - x1, x0 - box[0]),
-        (x1 - x0, box[2] - x0),
-        (y0 - y1, y0 - box[1]),
-        (y1 - y0, box[3] - y0),
-    ):
-        if p == 0:
-            if q < 0:
-                return False
-        elif p < 0:
-            lo = max(lo, q / p)
-        else:
-            hi = min(hi, q / p)
-    return hi - lo > 0 and lo < hi
-
-
-def _shielded(between: list[dict], box: tuple) -> bool:
-    """线与字之间垫着不透明的图形（字写在圆片、色块上，线从下面过）：不算穿字。"""
-    x, y = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
-    return any(
-        o.get("type") in ("shape", "path")
-        and o.get("fill")
-        and o.get("fillOpacity") in (None, 1)
-        and o["x"] <= x <= o["x"] + o["w"]
-        and o["y"] <= y <= o["y"] + o["h"]
-        for o in between
-    )
+def _crowded(objects: list[dict]):
+    """只提示仍有过密锚点的路径。真正的拐角和峰谷按既有路径质量规则计入预算。"""
+    for obj in objects:
+        if obj.get("hidden") or not pathquality.applies_to(obj):
+            continue
+        if not any(len(s["nodes"]) > pathquality.ANCHOR_BASE for s in obj.get("subpaths") or ()):
+            continue
+        for issue in pathquality.check_path(obj)["issues"]:
+            if issue["code"] != "too_many_anchors":
+                continue
+            group = obj.get("groupId")
+            name = obj.get("name") or (obj.get("groupNames") or {}).get(group)
+            what = f"「{name}」" if name else f"左上角在 ({obj['x']:.1f}, {obj['y']:.1f}) mm 的路径"
+            yield f"{what}仍有过密锚点。{issue['message']}"
+            break
 
 
 def findings(objs: list[dict], page: dict | None, most: int = 12) -> list[str]:
-    """画布对象里确定的毛病：字超出页面、字压字、线（直的弯的、图形的描边）穿过字、字太小。看不准的不说。"""
-    pw, ph = _page(page)
-    texts = [o for o in objs if o.get("type") == "text"]
-    out = []
-    boxes = [(_plain(o), _ink(o), o) for o in texts]
-    lines = [(k, o, s) for k, o in enumerate(objs) if (s := _segments(o))]
-    order = {id(o): k for k, o in enumerate(objs)}
-    for n, (said, b, o) in enumerate(boxes):
-        turned = bool(o.get("rotationDeg"))
-        if not turned and (b[0] < 0 or b[1] < 0 or b[2] > pw or b[3] > ph):
-            out.append(f"「{said}」超出页面")
-        if float(o["sizePt"]) < 5.5:
-            out.append(f"「{said}」只有 {o['sizePt'] * PT:.1f} mm，印出来看不清")
-        for other, c, q in boxes[n + 1 :]:
-            if turned or q.get("rotationDeg"):
-                continue
-            if min(b[2], c[2]) - max(b[0], c[0]) > 0.2 and min(b[3], c[3]) - max(b[1], c[1]) > 0.2:
-                out.append(f"「{said}」与「{other}」重叠")
-        core = (b[0], b[1] + 0.2, b[2], b[3] - 0.2)
-        if any(
-            _near(line, o)
-            and any(_crosses(s, _grown(_middle(core, line), line)) for s in _seen_from(o, segs))
-            and not _shielded(objs[k + 1 : order[id(o)]], core)
-            for k, line, segs in lines
-        ):
-            out.append(f"有线从「{said}」上穿过")
-    return out[:most]
+    """审图建议，不改图。文字、线条、遮挡和严重的同色问题优先，再指出仍然过密的路径。"""
+    out = drawink.review(objs, _page(page), most, _plain)
+    if len(out) < most:
+        for warning in _crowded(objs):
+            out.append(warning)
+            if len(out) >= most:
+                break
+    return out
