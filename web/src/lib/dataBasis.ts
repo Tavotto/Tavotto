@@ -51,15 +51,19 @@ export interface Basis {
   missingFor: string[]
 }
 
-export function basisOf(c: {
+type ErrorSources = {
+  error_column?: string
+  error_lower_column?: string
+  error_columns?: { column: string }[]
+}
+
+export function basisOf(c: ErrorSources & {
   title_code: string
   facts?: AiDataFacts | null
   series_facts?: AiDataSeriesFacts | null
   /** 这张图的配方：只取 `y` 判断是不是多个 y（形状不对就当没有） */
   values?: Record<string, unknown> | null
   unplotted?: { count: number } | null
-  error_column?: string
-  error_columns?: { column: string }[]
   error_missing_for?: string[]
 }): Basis | null {
   // 热图：格子数不是「行数」，现成的句子都说不准——不给依据行（不加新文案）
@@ -143,8 +147,9 @@ function errGapOf(sf: AiDataSeriesFacts): BasisSentence | null {
   return count > 0 ? { key: 'errGap', values: { count } } : null
 }
 
-/** 误差线取自哪些列：多个 y 各配各的时写成「a_sd」和「b_sd」（逐列事实在 `error_columns`），单个 y 是 `error_column` */
-function errColumnOf(c: { error_column?: string; error_columns?: { column: string }[] }): BasisSentence | null {
+/** 误差线取自哪些列：多个 y 各配各的时写成「a_sd」和「b_sd」（逐列事实在 `error_columns`），单个 y 是 `error_column`，有符号的负偏差可单独一列 */
+function errColumnOf(c: ErrorSources): BasisSentence | null {
+  if (c.error_column && c.error_lower_column) return { key: 'errColumns', values: { columns: [c.error_column, c.error_lower_column] } }
   if (c.error_columns && c.error_columns.length > 1) return { key: 'errColumns', values: { columns: c.error_columns.map((x) => x.column) } }
   const one = c.error_column ?? c.error_columns?.[0]?.column
   return one ? { key: 'errColumn', values: { column: one } } : null

@@ -1969,6 +1969,9 @@ def _read_merged(
 
 def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
     r = item.recipe
+    bounds, lower = (
+        adf.bin_error_names(r.x, r.err) if r.convention == "binned_errors" else (None, None)
+    )
     # 逐通道分格时，group 是转长表的内部列，界面只显示原始测量列及对应的格号。
     panels = list(range(len(r.stack))) if r.channel_panels else list(r.panels)
     by = r.stack_x if r.stack_factors else None  # 两个条件 × 表里的分组列：那一列是组别，不是横轴
@@ -1987,6 +1990,7 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
             "facet": None if r.channel_panels else r.facet,
             "unit": r.unit,
             "layers": [layer.to_dict() for layer in r.layers],
+            **({"bin_bounds": list(bounds)} if bounds else {}),
             # 平面分布图：用颜色表示的数值列（`x` / `y[0]` 是两个坐标）；别的备选没有这一项
             **({"color": r.color} if r.color is not None else {}),
             **({"stack": list(r.stack)} if r.stack and not r.stack_labels else {}),
@@ -2026,6 +2030,7 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
         **({"error": error_of(r)} if error_of(r) is not None else {}),
         # 误差线从哪来（`column` 现成的误差列 / `computed` 用重复值算的）；取自列的另带列名与「列名自己说明了是哪一种」
         **({"error_source": error_source(r)} if error_source(r) is not None else {}),
+        **({"error_lower_column": lower} if lower else {}),
         **({"error_column": r.err} if isinstance(r.err, str) and not r.stack_err else {}),
         **({"error_columns": item.error_columns} if item.error_columns else {}),
         **({"error_stated": True} if item.error_stated else {}),

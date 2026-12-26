@@ -810,6 +810,76 @@ def layered_table(rows, depth, names, drop):
     return list(names), settle_percent_scale(body, said)
 
 
+def bin_error_names(x, upper):
+    """正偏差列以空格及加号结尾。按同一规则核对并向界面返回原始列名。"""
+    return (x + " LOW", x + " HIGH"), upper.removesuffix(" +") + " -"
+
+
+def bin_error_columns(header):
+    """中心、同名上下边界、一个测量和成对的偏差。只认明示的绝对误差，正负号属于同一来源。"""
+    if len(header) < 6 or len(header) % 2 or len(set(header)) != len(header):
+        return ()
+    x, low, high, y = header[:4]
+    if not x or not y or (low, high) != bin_error_names(x, header[4])[0]:
+        return ()
+    sources = []
+    seen = set()
+    for upper, lower in zip(header[4::2], header[5::2]):
+        stem = upper.removesuffix(" +")
+        if (
+            upper != stem + " +"
+            or lower != bin_error_names(x, upper)[1]
+            or not re.fullmatch(
+                r"(?:stat(?:istical)?|sys(?:t(?:ematic)?)?)(?:,\s*[^,%％\r\n]+)?", stem, re.I
+            )
+            or stem.casefold() in seen
+            or re.search(r"\b(?:relative|percent|fractional)\b", stem, re.I)
+        ):
+            return ()
+        seen.add(stem.casefold())
+        sources.append(stem)
+    return tuple(sources)
+
+
+def bin_error_geometry(header, rows, x, y, upper):
+    """父进程与脚本共用。两端是横轴位置，两个偏差都是带符号的纵向距离，均不可再取绝对值或相加。"""
+    sources = bin_error_columns(header)
+    if not sources or (x, y) != (header[0], header[3]) or upper not in header[4::2]:
+        raise ValueError("bin columns changed")
+    if not rows:
+        raise ValueError("empty bins")
+    j = header.index(upper)
+    xs, ys, left, right, down, up = [], [], [], [], [], []
+    previous = None
+    for row in rows:
+        if len(row) != len(header):
+            raise ValueError("incomplete bin")
+        cells = []
+        for i in (0, 1, 2, 3, j, j + 1):
+            kind, value = parse_cell(row[i])
+            if kind != "numeric" or not math.isfinite(value):
+                raise ValueError("missing bin value")
+            cells.append(value)
+        center, low, high, level, plus, minus = cells
+        if not (
+            low < center < high
+            and (previous is None or low >= previous)
+            and minus <= 0 <= plus
+            and all(
+                math.isfinite(v) for v in (center - low, high - center, level + plus, level + minus)
+            )
+        ):
+            raise ValueError("invalid bin limits or error signs")
+        previous = high
+        xs.append(center)
+        ys.append(level)
+        left.append(center - low)
+        right.append(high - center)
+        down.append(-minus)
+        up.append(plus)
+    return xs, ys, (left, right), (down, up)
+
+
 def interval_cell_patterns():
     """识别带区间的列名和「估计值 (下限, 上限)」单元格。读表和诊断用同一套写法。**运行时函数**。"""
     num = r"([-+−]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][-+]?\d+)?)"

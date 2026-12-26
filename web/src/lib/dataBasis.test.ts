@@ -7,6 +7,18 @@ const facts = (o: Partial<NonNullable<C['facts']>> = {}) => ({ rows: 40, drawn: 
 const mainKeys = (c: C) => basisOf(c)?.main.map((s) => s.key)
 
 describe('basisOf：主句', () => {
+  it('一个分箱一个点，正负偏差来自同一项的两列', () => {
+    const shown = basisOf({
+      title_code: 'points_err',
+      values: { y: ['Rate'], bin_bounds: ['Energy LOW', 'Energy HIGH'] },
+      error_column: 'stat +',
+      error_lower_column: 'stat -',
+      facts: facts({ rows: 3, drawn: 3 }),
+    })!
+    expect(shown.main).toEqual([{ key: 'rowsErr', values: { drawn: 3 } }])
+    expect(shown.errColumn).toEqual({ key: 'errColumns', values: { columns: ['stat +', 'stat -'] } })
+  })
+
   it('没有 facts：不显示（即使有没画的行）', () => {
     expect(basisOf({ title_code: 'points_mean', unplotted: { count: 3 } })).toBeNull()
     expect(basisOf({ title_code: 'points_mean', facts: null })).toBeNull()

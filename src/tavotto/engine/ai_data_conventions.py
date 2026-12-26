@@ -25,6 +25,7 @@ CONVENTIONS = (
     "subjects",
     "survival",
     "kaplan_meier",
+    "binned_errors",
 )
 
 _BINDING = re.compile(r"binding[\s_]*energ|结合能", re.I)

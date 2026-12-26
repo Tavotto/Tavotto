@@ -69,6 +69,9 @@ from .ai_data_figure import (
     apply_stack,
     apply_tags,
     bin_counts,
+    bin_error_columns,
+    bin_error_geometry,
+    bin_error_names,
     captioned_groups,
     channel_table,
     checked_stats,
@@ -2464,6 +2467,9 @@ RUNTIME_FUNCTIONS = (
     fill_header,
     layered_table,
     fill_groups,
+    bin_error_columns,
+    bin_error_geometry,
+    bin_error_names,
     channel_table,
     clock_table,
     drop_stat_rows,
@@ -4245,7 +4251,16 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
             "                    bx, bv = trend_pool(d, p, g, YS[1])",
             "                    ax.fill_between(bx, bv, pool[1], color=color, alpha=0.25, linewidth=0, zorder=0, label='_peak')",
         ]
-    if recipe.err is not None:  # 误差线取自现成的误差列（`FigureRecipe.err`，只配单个 y）
+    if recipe.convention == "binned_errors":
+        mid = lw[min(1, len(lw) - 1)]
+        L += [
+            "                ex, ey, dx, dy = bin_error_geometry(header, rows, X, y, ERR)",
+            "                ax.errorbar(",
+            f"                    ex, ey, xerr=dx, yerr=dy, fmt='none', ecolor=color, elinewidth={mid!r}, capsize=2, capthick={mid!r}, label=make_label('errorbar', g, p, ytag)",
+            "                )",
+            "                ax.set_title(ERR[:-2])",
+        ]
+    elif recipe.err is not None:  # 误差线取自现成的误差列（`FigureRecipe.err`，只配单个 y）
         mid = lw[min(1, len(lw) - 1)]
         L += [
             "                ex, ey, ee = trend_error_points(d, p, g, y)",
