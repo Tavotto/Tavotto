@@ -3919,6 +3919,30 @@ def _legend_cases(good, binding):
             ],
             verdict,
         )
+    backing = dict(color="#EBEBEB", inset=0.1, rise=-0.1)
+    for name, change, verdict in (
+        ("centred", dict(title_align="center"), "ok"),
+        ("right", dict(title_align="right"), "ok"),
+        ("left", dict(title_align="left", title_gap=0.5, key_background=backing), "ok"),
+        ("unpainted", dict(key_background=dict(color="none", inset=0)), "ok"),
+        ("unknown-align", dict(title_align="top"), "binding:chart_model_invalid"),
+        ("wide-gap", dict(title_gap=11), "binding:chart_model_invalid"),
+        (
+            "named-colour",
+            dict(key_background={**backing, "color": "grey"}),
+            "binding:chart_model_invalid",
+        ),
+        ("deep-inset", dict(key_background={**backing, "inset": 2}), "binding:chart_model_invalid"),
+        ("high-rise", dict(key_background={**backing, "rise": 3}), "binding:chart_model_invalid"),
+        (
+            "extra-field",
+            dict(key_background={**backing, "width": 1}),
+            "binding:chart_model_invalid",
+        ),
+    ):
+        yield legend_case(
+            "legend-key-" + name, good, [legend_item(follow_custom, **change)], verdict
+        )
     yield legend_case(
         "negative-legend-row-side-inset",
         good,

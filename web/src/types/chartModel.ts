@@ -620,6 +620,11 @@ export interface ChartLegendBinding {
   frame_outset?: number
   follow_visibility?: boolean
   frame_over_keys?: boolean
+  title_align?: 'left' | 'center' | 'right'
+  /** Space between the title and the first entry, in font units. */
+  title_gap?: number
+  /** A swatch behind every patch key; the key itself is drawn smaller by `inset`. */
+  key_background?: { color: string; inset: number; rise?: number }
   anchor?: 'upper left' | 'upper right' | 'lower left' | 'lower right'
   entries: ChartLegendEntry[]
 }
@@ -3263,6 +3268,15 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
       if ('label_metrics' in item && !oneOf(contract.LEGEND_LABEL_METRICS_VALUES, item.label_metrics)) return invalid()
       if ('follow_visibility' in item && typeof item.follow_visibility !== 'boolean') return invalid()
       if ('frame_over_keys' in item && typeof item.frame_over_keys !== 'boolean') return invalid()
+      if ('title_align' in item && !oneOf(contract.LEGEND_TITLE_ALIGN_VALUES, item.title_align)) return invalid()
+      if ('title_gap' in item && (!isFiniteNumber(item.title_gap) || item.title_gap < -1 || item.title_gap > 10)) return invalid()
+      if ('key_background' in item) {
+        const backing = item.key_background as Record<string, unknown>
+        if (!keysAllowed(backing, contract.LEGEND_KEY_BACKGROUND_KEYS)) return invalid()
+        if (typeof backing.color !== 'string' || !(backing.color === 'none' || /^#[0-9A-Fa-f]{6}$/.test(backing.color))) return invalid()
+        if (!isFiniteNumber(backing.inset) || backing.inset < 0 || backing.inset > 1) return invalid()
+        if ('rise' in backing && (!isFiniteNumber(backing.rise) || backing.rise < -2 || backing.rise > 2)) return invalid()
+      }
       if ('row_padding' in item) {
         const padding = item.row_padding
         if (!keysAllowed(padding, contract.LEGEND_ROW_PADDING_KEYS)) return invalid()
