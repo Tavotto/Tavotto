@@ -12,7 +12,7 @@ import pytest
 
 from support.origin_http import read_origin_copy
 from tavotto import app as m
-from tavotto.engine import assetimport, originwrite
+from tavotto.engine import assetimport, originchart, origintext, originwrite
 from test_chart_native_api import _render
 from test_origin_annotations_http import _iris_with_note
 from test_origin_soft_save import (
@@ -373,3 +373,87 @@ def test_emptying_an_enlarged_note_line_saves_the_copy(project, native, words): 
         assert read_origin_copy(result) == raw
     else:
         assert _values(cold["manifest"])["fig.texts_0", "text"] == words
+
+
+def _box_with_title(client, monkeypatch, native):
+    """BoxNWidth with its worksheet-named X title stored as ``native``.
+
+    The project names no X title of its own and its records are compressed, so the
+    product's writer stores one, with the formula it composes replaced.
+    """
+    raw = (FIXTURES / "originlab/BoxNWidth.opju").read_bytes()
+    page = _page(client, raw, "box.opju")
+    body, _ = _shown(client, page, [_patch("axes_0.xlabel", "fontsize", 27.5)])
+    with monkeypatch.context() as mp:
+        edited = origintext.edited
+
+        def composed(text, base, changes):
+            _, size = edited(text, base, changes)
+            return native.encode(), size
+
+        mp.setattr(origintext, "edited", composed)
+        # Planned and applied without the save's own comparison against the preview.
+        with m.app.test_request_context():
+            plan = m._plan_origin_page(body, originchart.ProjectPages(raw))
+    combined = originwrite.ProjectEdits()
+    combined.include(plan.edits)
+    saved = combined.apply(raw)
+    assert native.encode() in saved
+    return saved
+
+
+# A user can format the series-name title in Origin itself. The wrapper must neither
+# show the formula nor change anything else the page reads.
+@pytest.mark.parametrize(
+    "wrapper",
+    [r"\p110({})", r"\b({})", r"\i({})", r"\c4({})", r"\u({})", r"\+({})", r"\b(\i({}))"],
+    ids=["size", "bold", "italic", "colour", "underline", "superscript", "nested"],
+)
+def test_a_formatted_series_title_is_read_as_its_worksheet_name(
+    project,  # noqa: F811
+    monkeypatch,
+    wrapper,
+):
+    client, _ = project
+    raw = (FIXTURES / "originlab/BoxNWidth.opju").read_bytes()
+    plain = _values(_reopen(client, raw, name="plain.opju")[1]["manifest"])
+    wrapped = _box_with_title(client, monkeypatch, wrapper.format("%(?Y,@LH0)"))
+    asset, state = _reopen(client, wrapped, name="wrapped.opju")
+    values = _values(state["manifest"])
+    title = values["axes_0.xlabel", "text"]
+    assert "%(" not in title and "Product" in title
+    if wrapper.startswith((r"\u", r"\+")):
+        omissions = originchart.import_page(wrapped, m._chart_engine_identity())[3]
+        assert "axis_format" in omissions
+    changed = {
+        key
+        for key in plain.keys() | values.keys()
+        if plain.get(key) != values.get(key) and key[0] != "axes_0.xlabel"
+    }
+    assert not changed
+
+
+# The four pages where a size Origin cannot hold put a value nobody asked for in the copy.
+@pytest.mark.parametrize(
+    ("name", "gid", "size"),
+    [
+        ("originlab/BoxNWidth.opju", "axes_0.xlabel", 27.5),
+        ("originlab/PolarHeatmap.opju", "axes_0.xticks", 19.5),
+        ("originlab/CircularRadar.opju", "axes_0.yticks", 21.5),
+        ("originlab/pColormapLine.opju", "axes_0.yticks", 23.5),
+    ],
+    ids=["box", "polar-heatmap", "circular-radar", "colormap-line"],
+)
+def test_a_copy_holds_only_asked_for_or_original_values(project, name, gid, size):  # noqa: F811
+    client, _ = project
+    raw = (FIXTURES / name).read_bytes()
+    page = _page(client, raw, Path(name).name)
+    body, hot = _shown(client, page, [_patch(gid, "fontsize", size)])
+    response = client.post("/api/assets/origin-copy", json=body)
+    if response.status_code == 409:
+        body, hot = _shown(client, page, response.get_json()["params"]["patches"])
+        response = client.post("/api/assets/origin-copy", json=body)
+    assert response.status_code == 201, response.get_json()
+    _assert_every_value_is_asked_for_or_original(
+        client, raw, Path(name).name, response.get_json(), hot
+    )

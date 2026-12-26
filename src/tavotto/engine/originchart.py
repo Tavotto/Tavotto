@@ -657,11 +657,16 @@ def _ordinary_caption_plots(curves):
     return bool(curves) and all(curve[0][76] in (200, 201, 202, 203, 207, 231) for curve in curves)
 
 
+_WHOLE_RUN = re.compile(r"\\(?:[biu+-]|c\d+|p\d+|color\([^()]*\)|f:[^()]*)\((.*)\)\Z", re.S)
+
+
 def _unwrapped(text):
-    """A text's formula without the font runs that wrap the whole of it."""
+    """A text's formula without the runs that wrap the whole of it, drawn or not."""
     try:
         return origintext.parse(text).text
     except OriginFormatError:
+        while match := _WHOLE_RUN.match(text):
+            text = match[1]
         return text
 
 
@@ -2620,6 +2625,11 @@ def _read_layer(
     def caption(
         gid, native, record, span, *, automatic_y_plot=None, legend_link=None, multiline=False
     ):
+        # A run that cannot be drawn (underline) must not leave the formula on screen.
+        bare = _unwrapped(native)
+        if bare != native and re.fullmatch(r"%\([^()]*\)", bare):
+            native = bare
+            diagnostics.append("axis_format")
         implicit_x = (
             native == "%(?X)"
             and gid in ("axes_0.xlabel", "axes_0.ylabel")
