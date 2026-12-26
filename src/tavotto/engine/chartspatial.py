@@ -839,7 +839,15 @@ class SpatialGuides(Artist):
                 face(
                     [(0, floor, front), (1, floor, front), (1, floor, back), (0, floor, back)],
                     camera["floor"],
-                    **({"edge": "none"} if right and chartlooks.applies("bare_floor") else {}),
+                    # 坐标轴边线由来源指定时，底面自身不描边，框线只有那几条轴线。
+                    **(
+                        {"edge": "none"}
+                        if right
+                        and chartlooks.applies("bare_floor")
+                        or "axis_edges" in camera
+                        and chartlooks.applies("unedged_floor")
+                        else {}
+                    ),
                 )
             elif camera.get("floor_axes", {}).get("frame"):
                 # An enabled plane keeps its border with no fill, in the same

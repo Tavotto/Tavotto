@@ -2082,3 +2082,16 @@ def test_edge_symbols_are_cut_at_the_frame_only_where_the_layer_clips_data(proje
             cut.setdefault(int(owner[1]), set()).add(clip)
     assert cut and all(found == {clipped[axis]} for axis, found in cut.items())
     assert (False in clipped) == any(False in found for found in cut.values())
+
+
+def test_a_grouped_line_plot_paints_every_symbol_after_every_line(project):
+    # 一个数据绘图按分组拆成几条线：Origin 里后一组的连线不压前一组的方块。
+    client, _ = project
+    _, elements = _rendered(client, "originlab/gLineSymbol.opju", "Graph1")
+    order = [e.get("id") or "" for e in elements]
+    lines = [i for i, g in enumerate(order) if re.fullmatch(r"axes_0\.lines_\d+", g)]
+    symbols = [i for i, g in enumerate(order) if re.fullmatch(r"axes_0\.lines_\d+\.symbols", g)]
+    assert len(lines) == len(symbols) == 4 and max(lines) < min(symbols)
+    # 连线那一遍不带符号，免得半透明的符号叠两层
+    for i in lines:
+        assert not [e for e in elements[i].iter() if e.tag.endswith("}use")]

@@ -29,6 +29,8 @@ ORDER = (
     "chord_labels",
     "open_grid_ends",
     "row_key_edge",
+    "symbols_over_lines",
+    "unedged_floor",
 )
 
 _applied: set[str] = set()
