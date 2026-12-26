@@ -757,6 +757,9 @@ class _Ctx:
     seq: int = 0
     gseq: int = 0
     count: int = 0
+    # names=True 才计。只读本次转换结果，不改变组的保留、裁剪或命名规则。
+    group_instances: dict[str, int] | None = None
+    painted: int = 0
     use_depth: int = 0
     anchors: int = 0
     deadline: float = math.inf
@@ -1563,7 +1566,15 @@ def _walk(el, st_parent: dict, ctm: Matrix, path: list[str], ctx: _Ctx, opacity:
                         mask["groupPath"] = list(inner)
                     ctx.objects.append(mask)
             return
+    before, count = ctx.painted, len(ctx.objects)
     _walk_inner(el, tag, st, m, path, ctx, op)
+    if ctx.group_instances is None or op <= 0:
+        return
+    if tag == "g" and (name := el.get("id")) and ctx.painted > before:
+        # 每次 use 独立计一次，组中有数百个对象也只加一。无需在每个对象里记一串祖先。
+        ctx.group_instances[name] = ctx.group_instances.get(name, 0) + 1
+    elif len(ctx.objects) > count and (tag == "text" or tag in _GEOMETRY_TAGS):
+        ctx.painted += 1
 
 
 # --------------------------------------------------------------------- 线端标记 → 路径的端型（ADR 0208 第 5 期）
@@ -2120,7 +2131,7 @@ def _parse(svg_text: str, deadline: float = math.inf):
     if not re.search(rb"<svg[\s>]", data[:65536]):
         raise SvgImportError("not_svg", "没有 <svg> 元素")
     try:
-        # `unicode_ids`：Tavotto 自己导出的 SVG 把对象 / 组的名字原样写进 `id`（中文也行，ADR 0208 §七之三），
+        # `unicode_ids`：Tavotto 自己导出的 SVG 把对象 / 组的名字原样写进 `id`（中文也行，ADR 0208 `七之三），
         # 导回来不能被拒；id 只是个不被任何引用指到的标记，其余安全规则一条不放
         return svgcheck.parse_svg(
             data, budget=IMPORT_BUDGET, tolerant=True, deadline=deadline, unicode_ids=True
@@ -2196,6 +2207,8 @@ def import_svg(svg_text: str, *, names: bool = False) -> dict:
         tx = (w - vbw * k) / 2 - vb[0] * k
         ty = (h - vbh * k) / 2 - vb[1] * k
         m = (k, 0, 0, k, tx, ty)
+    if names:
+        ctx.group_instances = {}
     st_root = _computed(root, {}, ctx)
     for c in root:
         if isinstance(c.tag, str):
@@ -2208,6 +2221,7 @@ def import_svg(svg_text: str, *, names: bool = False) -> dict:
         "unsupported": dict(sorted(ctx.notes.items())),
     }
     if names:
+        out["group_instances"] = ctx.group_instances
         out["group_names"] = dict(ctx.group_names)
         out["item_names"] = dict(ctx.item_names)
     if ctx.hints:
