@@ -14,7 +14,18 @@ from support.origin_http import read_origin_copy
 from tavotto import app as m
 from tavotto.engine import assetimport, originwrite
 from test_chart_native_api import _render
-from test_origin_soft_save import IRIS, _missed, _page, _patch, _reopen, _shown, _values, project
+from test_origin_soft_save import (
+    FIXTURES,
+    IRIS,
+    _assert_nothing_silent,
+    _missed,
+    _page,
+    _patch,
+    _reopen,
+    _shown,
+    _values,
+    project,
+)
 
 __all__ = ["project"]
 
@@ -226,3 +237,24 @@ def test_a_copy_that_cannot_be_written_to_disk_is_still_an_error(project, monkey
     monkeypatch.setattr(m.engine_atomicio, "write_bytes_if_absent", full)
     response = client.post("/api/assets/origin-copy", json=body)
     assert (response.status_code, response.get_json()["code"]) == (507, "asset_import_disk_full")
+
+
+# One change each on projects a sweep over every earlier import picked as typical: a size
+# Origin cannot hold, a line width, and an edge that drags its partner along.
+SAMPLES = {
+    "fractional-tick-size": ("originlab/YSharedDoubleX.opju", "axes_1.xticks", "fontsize", 22.5),
+    "curve-width": ("originlab/gStackedLines.opju", "axes_0.lines_3", "linewidth", 3.0),
+    "tick-length": ("originlab/BoxNWidth.opju", "axes_0.xticks", "length", 10),
+}
+
+
+@pytest.mark.parametrize("case", SAMPLES)
+def test_one_change_never_refuses_the_copy_or_differs_silently(project, case):  # noqa: F811
+    client, _ = project
+    name, gid, prop, value = SAMPLES[case]
+    page = _page(client, (FIXTURES / name).read_bytes(), Path(name).name)
+    body, hot = _shown(client, page, [_patch(gid, prop, value)])
+    response = client.post("/api/assets/origin-copy", json=body)
+    assert response.status_code == 201, response.get_json()
+    result = response.get_json()
+    _assert_nothing_silent(client, result, hot, body["patches"])
