@@ -200,3 +200,88 @@ def test_palette_bound_is_stable_and_preserves_hue_and_luminance(step):
             hue = colorsys.rgb_to_hsv(*channels)[0]
             final = colorsys.rgb_to_hsv(*rgb(toned))[0]
             assert abs(math.remainder(hue - final, 1)) <= 0.01
+
+
+def add_surface(tokens=None):
+    frame = {
+        "kind": "frame",
+        "name": "view",
+        "title": "Section",
+        "at_mm": [5, 5],
+        "size_mm": [52, 34],
+    }
+    if tokens:
+        frame["tokens"] = {"values": tokens}
+    section = {
+        "kind": "shape",
+        "name": "contact",
+        "frame": "view",
+        "shape": "ellipse",
+        "at": {"anchor": {"item": {"name": "view", "point": "nw"}}, "offset_mm": [9, 11]},
+        "size_mm": [12, 9],
+        "attach": "nw",
+        "role": "accent",
+    }
+    label = {
+        "kind": "text",
+        "name": "letter",
+        "frame": "view",
+        "text": "Contact",
+        "color": "#0022ef",
+        "at": {"anchor": {"item": {"name": "contact", "point": "e"}}, "offset_mm": [3, 0]},
+        "attach": "w",
+    }
+    return {"op": "add", "items": [frame, section, label]}
+
+
+@pytest.mark.parametrize(
+    "mapping",
+    [None, {"roles.accent.fill": "#ff2400", "roles.accent.line": "#1653ff", "stroke.normal": 0.9}],
+)
+def test_draw_with_frame_palette_keeps_roles_and_explicit_text_distinct(mapping):
+    op = add_surface(mapping)
+    source = copy.deepcopy(op)
+    ordinary = vectorplan.plan(CANVAS, [op])
+    assert ordinary["ok"]
+    assert next(o["color"] for o in ordinary["objects"] if o.get("text") == "Contact") == "#0022ef"
+    ctx = vectorplan.plan_context("按参考图画完整示意图", None, draw=True)
+    drawing = vectorplan.plan(CANVAS, [op], context=ctx)
+    assert drawing["ok"] and source == op
+    rows = drawing["objects"]
+    assert [o["id"] for o in rows] == [o["id"] for o in ordinary["objects"]]
+    assert all(ok(c) for o in rows for c in swatches(o))
+    surface = next(o for o in rows if o.get("shape") == "ellipse")
+    for field in ("fill", "color"):
+        ref = surface["styleRefs"][field]
+        assert ref["v"] == surface[field]
+        if mapping:
+            frame = next(o for o in rows if o.get("frameBox"))
+            values = frame["styleTokens"]["values"]
+            assert values[ref["ref"]] == ref["v"]
+            assert values["stroke.normal"] == 0.9
+    # 之后手改样式变量仍能换色，且不必遵守生成图的自动约束。
+    change = {"op": "set_tokens", "tokens": {"roles.accent.fill": "#0000ff"}}
+    if mapping:
+        change["frame"] = frame["id"]
+    from tavotto.engine import vectoredit
+
+    new = vectoredit.apply_ops(rows, [change], {}, PAGE)
+    edited = next(o for o in new["objects"] if o["id"] == surface["id"])
+    assert edited["fill"] == "#0000ff"
+    assert edited["styleRefs"]["fill"]["v"] == edited["fill"]
+
+
+def test_change_only_new_text_ink_in_drawing_and_preserve_normal_edit():
+    canvas = {"page": PAGE, "objects": plan()["objects"]}
+    title = next(o for o in canvas["objects"] if o.get("text") == "Interface")
+    title["color"] = "#ff3300"
+    op = {"op": "set", "id": title["id"], "set": {"color": "#f80509"}}
+    manual = vectorplan.plan(canvas, [op])["objects"][0]
+    assert manual["color"] == "#f80509"
+    ctx = vectorplan.plan_context("改标签颜色", None, draw=True)
+    p = vectorplan.plan(canvas, [op], context=ctx)
+    assert p["ok"] and ok(p["objects"][0]["color"])
+    assert p["changes"][0]["after"] == p["objects"][0]["color"]
+    move = {"op": "move", "id": title["id"], "by_mm": [2, 0]}
+    moved = vectorplan.plan(canvas, [move], context=ctx)["objects"][0]
+    assert moved["color"] == title["color"] == "#ff3300"

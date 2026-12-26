@@ -37,6 +37,8 @@ export const VECTOR_PREVIEW_TIMEOUT_MS = 45_000
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 interface Ctx {
+  /** 参考图与机理图的重算只带画法，不保存或重发原图。 */
+  draw?: boolean
   documentId: string
   loadSeq: number
   canvasId: string
@@ -95,6 +97,7 @@ export function runVectorEdit(instruction: string, selection: readonly string[],
   // 没选矢量对象也能走，但只在用户从图内卡的「改在画布上加」转过来时（`allowEmpty`）：直接发指令还是要先选中对象
   if ((!sel.length && !opts.allowEmpty) || vectorPlanBusy()) return null
   const ctx = contextNow()
+  if (opts.draw || opts.reference) ctx.draw = true
   const snap = snapshotOf(doc.doc, ctx.canvasId)
   const guard = captureProjectEpoch()
   const key = newRequestId()
@@ -325,7 +328,7 @@ async function present(key: string, ctx: Ctx, snap: VectorSnapshot, result: Vect
     try {
       for (;;) {
         if (!chosen.length) break
-        const r = await planVectorEditOps(snap.canvas, chosen.map((i) => allOps[i]), { instruction_text: instruction, confirmed, locale: currentLocale() })
+        const r = await planVectorEditOps(snap.canvas, chosen.map((i) => allOps[i]), { instruction_text: instruction, confirmed, locale: currentLocale(), ...(ctx.draw ? { draw: true } : {}) })
         if (!mine()) return
         const bad = (r.errors ?? []).find((x) => typeof x.index === 'number' && x.code !== 'checks_failed')
         if (r.ok || !bad || r.objects) {
@@ -406,7 +409,7 @@ async function confirmItem(key: string, ctx: Ctx, snap: VectorSnapshot, still: (
   store().patchEntry(key, { status: 'generating', failure: undefined, phase: 'plan' })
   let res: VectorEditResult
   try {
-    res = await planVectorEditOps(snap.canvas, ops, { instruction_text: instruction, confirmed: said, locale: currentLocale() })
+    res = await planVectorEditOps(snap.canvas, ops, { instruction_text: instruction, confirmed: said, locale: currentLocale(), ...(ctx.draw ? { draw: true } : {}) })
   } catch {
     if (still() && store().entries[key]) store().patchEntry(key, back) // 没算成：回到点之前的样子，还能再点
     return
@@ -431,7 +434,7 @@ async function confirmItem(key: string, ctx: Ctx, snap: VectorSnapshot, still: (
     let again: VectorEditResult
     if (fullOps.length) {
       try {
-        again = await planVectorEditOps(snap.canvas, fullOps, { instruction_text: instruction, confirmed: said, locale: currentLocale() })
+        again = await planVectorEditOps(snap.canvas, fullOps, { instruction_text: instruction, confirmed: said, locale: currentLocale(), ...(ctx.draw ? { draw: true } : {}) })
       } catch {
         if (still() && store().entries[key]) store().patchEntry(key, back)
         return

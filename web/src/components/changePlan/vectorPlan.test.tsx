@@ -1234,3 +1234,17 @@ it('一句话改整张机理图：预览画整页，提醒不算「没改」且�
   expect(row.textContent).toContain(note)
   expect(row.querySelector('.truncate')).toBeNull()
 })
+
+
+it.each([{ draw: true }, { reference: 'attached' }])('机理图或参考图重新勾选时仍按绘图配色，不再发送原图 %o', async (mode) => {
+  getPlan.mockResolvedValue({ plan_id: 'vp1', state: 'ready', plan: ADD_RESULT })
+  const key = runVectorEdit('画局部结构', ['t1', 'a1'], mode)!
+  await act(async () => { await vi.advanceTimersByTimeAsync(1500) })
+  await openDialog(key)
+  planOps.mockResolvedValueOnce({ ...ADD_RESULT, objects: [STAR], changes: [], order: ['p1', 't1', 'a1', 's1', 'n_star'] })
+  act(() => boxes()[1].click())
+  await settleRecompute()
+  const context = planOps.mock.calls[0][2]
+  expect(context).toMatchObject({ instruction_text: '画局部结构', draw: true })
+  expect(context).not.toHaveProperty('reference')
+})
