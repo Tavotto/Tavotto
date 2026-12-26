@@ -161,6 +161,10 @@ class LegendBox:
     #: A row box: its rows fill the saved rectangle, so the writer resizes it
     #: with the font. Reading it back is unaffected.
     rows_fill: bool = False
+    #: The row pitch is read back from the box height, so the writer keeps what
+    #: the saved box had beyond the drawn one. Text heights differ between
+    #: plotting library versions.
+    pitch_from_height: bool = False
 
     @property
     def page(self):
@@ -7880,7 +7884,10 @@ def _read_layer(
                 # The row pitch is read from the box height, as in a row box, and
                 # the rows hang from the saved top left corner.
                 layout["legend"] = replace(
-                    layout["legend"], rows_fill=True, anchor_corner="upper left"
+                    layout["legend"],
+                    rows_fill=True,
+                    anchor_corner="upper left",
+                    pitch_from_height=True,
                 )
             remember("axes_0.legend", "loc_anchor", legend_header, None, "legend_box_anchor")
         # A box with neither brush nor a visible pen is no box.
