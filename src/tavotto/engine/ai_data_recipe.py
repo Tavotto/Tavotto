@@ -3066,7 +3066,7 @@ def is_field_recipe(r: FigureRecipe) -> bool:
     return any(ly.mark == "field_map" for ly in r.layers)
 
 
-#: 平面分布图里「几乎每个位置只有一行」的容忍：被别的行占了同一个位置的行（`n - 不同位置数`）占总行数的比例上限
+#: 平面分布图容忍的颜色冲突比例上限（只在判定时将位置与着色值都相同的记录算一次）
 FIELD_REPEAT_MAX = 0.02
 #: 平面分布图至少这么多个有数据的位置（再少用散点或直接看表）
 FIELD_MIN_POSITIONS = 12
@@ -3074,17 +3074,19 @@ FIELD_MIN_POSITIONS = 12
 
 def field_planar(xs, ys, cs) -> bool:
     """能铺成一张平面分布图吗：取横纵坐标与数值都有限的行，两个坐标各自至少 2 个不同取值、至少 `FIELD_MIN_POSITIONS` 个位置、
-    同一位置有多行的行不超过 `FIELD_REPEAT_MAX`（同一位置多行，后画的颜色会盖住先画的）。`xs` / `ys` / `cs` 是逐行对齐的数值（缺失 = None）；
-    判据只有这一份（规则的形状判定与 `validate_recipe` 共用）。"""
-    pos = [
-        (x, y) for x, y, c in zip(xs, ys, cs) if x is not None and y is not None and c is not None
-    ]
-    if len(pos) < FIELD_MIN_POSITIONS:
+    同一位置不同着色值的冲突比例不超过 `FIELD_REPEAT_MAX`。完全相同的 (x, y, c) 既不遮住不同的颜色，也不能稀释冲突。
+    只有推荐与验证判形状时看不同三元组，出图和指纹仍逐行取原始数据。缺失 = None。"""
+    triples = {
+        (x, y, c)
+        for x, y, c in zip(xs, ys, cs)
+        if x is not None and y is not None and c is not None
+    }
+    distinct = {(x, y) for x, y, _ in triples}
+    if len(distinct) < FIELD_MIN_POSITIONS:
         return False
-    distinct = set(pos)
     if len({p[0] for p in distinct}) < 2 or len({p[1] for p in distinct}) < 2:
         return False
-    return (len(pos) - len(distinct)) <= FIELD_REPEAT_MAX * len(pos)
+    return (len(triples) - len(distinct)) <= FIELD_REPEAT_MAX * len(triples)
 
 
 #: 空间坐标 / 位置对的命名（小写、按 `[\s_(\[（/]+` 切成词之后）：每对的两个词各自出现在两列的名字里，其余的词（量名前缀、单位）两列相同
@@ -6106,7 +6108,7 @@ def _full_grid(s: adf.DataSummary, cols: list[str], v: _Values) -> list[tuple[st
 def field_pick(s: adf.DataSummary, values: adf.DataSummary | None, picks: dict) -> dict | None:
     """这张表该不该画平面分布图；该就回 `{x, y, color, options}`，不该回 None。**保守**：宁可不推荐，也不把普通的两个测量值误判成「位置 + 量」。
 
-    需要行数据（`values`）：位置是否「几乎每个只有一行」只有看行才知道；没有行（只判结构的调用）一律不画场图。大表、夹文字格 / 日期的列不走这条路。三条来路：
+    需要行数据（`values`）：位置是否「几乎每个只有一个着色值」只有看行才知道；没有行（只判结构的调用）一律不画场图。大表、夹文字格 / 日期的列不走这条路。三条来路：
     1. 点名了 `x` / `y` / `color` 三列（用户在右栏改的、模型 `finish(plot=…)` 里给的）：三列互不相同、都是数值列、铺得成平面（`field_planar`）就照点名画；
     2. 点名了 `x` 与 `y`、没点 `color`，其中 `x` 与表里另一列是一对位置坐标（`axis_pair`）、`y` 是个量（不是那一对里的列）：这是「空间坐标 对 量」，
        改成 x、那一对的另一列当纵轴、`y` 当颜色（原先的散点加拟合线对空间坐标没有科学意义）；**用户亲手选的（`picks["axes"] == "user"`）不改**，按用户选的画；
@@ -6117,7 +6119,7 @@ def field_pick(s: adf.DataSummary, values: adf.DataSummary | None, picks: dict) 
 
     **先让路的两种点名**（四条来路都一样）：纵轴点了不止一列、点名了分组列——场图画不出这两样，不悄悄丢掉。
 
-    不成立：位置里同一个 (x, y) 多行的占比超过 `FIELD_REPEAT_MAX`、位置不足 `FIELD_MIN_POSITIONS`、坐标有一列整列同值（`field_planar`）。"""
+    不成立：位置里同一个 (x, y) 有不同着色值的冲突占比超过 `FIELD_REPEAT_MAX`、位置不足 `FIELD_MIN_POSITIONS`、坐标有一列整列同值（`field_planar`）。"""
     if values is None or not values.rows or s.large is not None:
         return None
     cols = _field_columns(s)

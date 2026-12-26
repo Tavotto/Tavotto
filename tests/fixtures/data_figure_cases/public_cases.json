@@ -5391,8 +5391,8 @@
      "scatter"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:E91",
     "header_rows": [
