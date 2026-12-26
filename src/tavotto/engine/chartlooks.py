@@ -28,7 +28,7 @@ ORDER = (
     "script_xheight",
     "chord_labels",
     "open_grid_ends",
-    "row_key_edge",
+    "title_perspective",
     "symbols_over_lines",
     "unedged_floor",
 )

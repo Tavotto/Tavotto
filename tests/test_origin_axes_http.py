@@ -2056,7 +2056,7 @@ def test_marker_only_group_legend_frame_ends_inside_the_page_without_moving_the_
     legend = next(e for e in hot["manifest"]["elements"] if e["gid"] == "axes_0.legend")
     # 图例盒（选中框、拖动、存回读到的位置）仍是对称内边距的那一个；只有画出的框收回右边。
     box_right = (legend["bbox"][0] + legend["bbox"][2]) * page
-    assert box_right - right == pytest.approx(0.17 * 18, abs=0.05)
+    assert box_right - right == pytest.approx((0.34 - 0.125) * 18, abs=0.05)
     assert right < page < box_right
 
 
