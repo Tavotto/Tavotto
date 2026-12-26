@@ -542,20 +542,46 @@ def _on_shared_edge(m: MainAxes, cov: list[MainAxes], side: str) -> bool:
     return _span_overlap(m.plot[0], m.plot[2], edge.plot[0], edge.plot[2]) > 0
 
 
+def _bar_after(cb: Colorbar, union: Rect) -> bool:
+    """同 follow：色条在宿主并集的右边（竖色条）或下边（横色条）。"""
+    i = 0 if cb.vertical else 1
+    return cb.rect[i] >= union[i + 2]
+
+
+def _reserve_bar(ink: Rect, m: MainAxes, cb: Colorbar, cov: list[MainAxes]) -> None:
+    """只给这一行（列）靠色条的宿主加并集之外的毫米数。跨格时不能只看全图最靠外的一个轴。"""
+    i = 0 if cb.vertical else 1
+    if len(cov) == 1:
+        ink[i] = min(ink[i], cb.ink[i])
+        ink[i + 2] = max(ink[i + 2], cb.ink[i + 2])
+        return
+    u = _union([q.plot for q in cov])
+    after = _bar_after(cb, u)
+    j = 1 - i
+    p = m.plot
+    for other in cov:
+        r = other.plot
+        if _span_overlap(p[j], p[j + 2], r[j], r[j + 2]) >= COVER_RATIO:
+            between = r[i] >= p[i + 2] if after else r[i + 2] <= p[i]
+            if between:
+                return
+    if after:
+        ink[i + 2] = max(ink[i + 2], p[i + 2] + (cb.ink[i + 2] - u[i + 2]))
+    else:
+        ink[i] = min(ink[i], p[i] - (u[i] - cb.ink[i]))
+
+
 def deco_ink(a: Analysis, m: MainAxes, label_band: float = 0.0) -> Rect:
     """排版时这个轴四周要让出的外沿：自己的文字 + 挂在它侧边的色条与共享轴标题（只计垂直于长边的那一维）。
 
     `label_band`：子图标签那一条带的高度（mm，含间距）。总标题（top）摞在标签上面，不与标签挤在同一条带里——
     居中的总标题横跨两列时会正好压到右边那列的标签。"""
-    x0, y0, x1, y1 = m.ink
-    for cb in a.colorbars:
-        if m.gid not in cb.hosts:
-            continue
-        if cb.vertical:
-            x0, x1 = min(x0, cb.ink[0]), max(x1, cb.ink[2])
-        else:
-            y0, y1 = min(y0, cb.ink[1]), max(y1, cb.ink[3])
+    ink = list(m.ink)
     by = {q.gid: q for q in a.mains}
+    for cb in a.colorbars:
+        if m.gid in cb.hosts:
+            _reserve_bar(ink, m, cb, [by[g] for g in cb.hosts])
+    x0, y0, x1, y1 = ink
     for s in a.shared:
         if m.gid not in s.covers or not _on_shared_edge(m, [by[g] for g in s.covers], s.side):
             continue
@@ -687,14 +713,14 @@ def follow(
         r = cb.rect
         if cb.vertical:
             y0, y1 = _map_span(r[1], r[3], old_u[1], old_u[3], new_u[1], new_u[3])
-            if r[0] >= old_u[2]:
+            if _bar_after(cb, old_u):
                 x0 = new_u[2] + (r[0] - old_u[2])
             else:
                 x0 = new_u[0] - (old_u[0] - r[0])
             axes[cb.gid] = [x0, y0, x0 + (r[2] - r[0]), y1]
         else:
             x0, x1 = _map_span(r[0], r[2], old_u[0], old_u[2], new_u[0], new_u[2])
-            if r[1] >= old_u[3]:
+            if _bar_after(cb, old_u):
                 y0 = new_u[3] + (r[1] - old_u[3])
             else:
                 y0 = new_u[1] - (old_u[1] - r[1])
