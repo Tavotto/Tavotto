@@ -616,12 +616,22 @@ def test_a_waterfall_note_that_cannot_move_is_listed_and_the_rest_saved(project)
     _assert_nothing_silent(client, result, hot, patches)
 
 
-def _moved_histogram(client):
-    """Save BoxHist with its layer moved, accepting the native grid if asked."""
+LAYER_EDITS = {
+    "move": ("position", [0.0838, 0.1149, 0.8723, 0.7228]),
+    "resize": ("position", [0.0638, 0.0949, 0.8287, 0.6867]),
+    "move_resize": ("position", [0.0838, 0.1149, 0.8287, 0.6867]),
+    "xlim": ("xlim", [1000.0, 6000.0]),
+    "xlim_reversed": ("xlim", [5500.0, 1250.0]),
+    "ylim": ("ylim", [0.5, 1.5]),
+    "ylim_reversed": ("ylim", [1.3, 0.61]),
+}
+
+
+def _changed_histogram(client, change="move_resize"):
+    """Save BoxHist with its layer changed, accepting the native grid if asked."""
     raw = (FIXTURES / "originlab/BoxHist.opju").read_bytes()
     page = _page(client, raw, "BoxHist.opju", page="Graph2")
-    move = [_patch("axes_0", "position", [0.0838, 0.1149, 0.8287, 0.6867])]
-    body, hot = _shown(client, page, move)
+    body, hot = _shown(client, page, [_patch("axes_0", *LAYER_EDITS[change])])
     response = client.post("/api/assets/origin-copy", json=body)
     if response.status_code == 409:
         assert response.get_json()["code"] == "origin_copy_viewport", response.get_json()
@@ -637,10 +647,11 @@ def _places(manifest):
     return {e["gid"]: e["bbox"] for e in manifest["elements"] if e["gid"].startswith("fig.texts_")}
 
 
-def test_notes_on_the_scale_follow_a_moved_layer(project):
-    """百分位标签随图层走：副本里在画布所在处，清单为空。"""
+@pytest.mark.parametrize("change", list(LAYER_EDITS))
+def test_notes_on_the_scale_follow_a_changed_layer(project, change):
+    """百分位标签随图层和坐标范围走，其余文字原样：副本与画布一致，清单为空。"""
     client, _ = project
-    result, hot = _moved_histogram(client)
+    result, hot = _changed_histogram(client, change)
     assert "not_saved" not in result, result["not_saved"]
     _, cold = _reopen(client, read_origin_copy(result), page="Graph2")
     shown, saved = _places(hot["manifest"]), _places(cold["manifest"])
@@ -662,7 +673,7 @@ def test_a_note_left_behind_is_the_only_object_listed(project, monkeypatch):
             follow(record, *args, **kwargs)
 
     monkeypatch.setattr(originwrite, "_follow_layer", all_but_one)
-    result, _ = _moved_histogram(client)
+    result, _ = _changed_histogram(client)
     assert left_behind
     missed = _missed(result)
     assert len(missed) == 1, missed
