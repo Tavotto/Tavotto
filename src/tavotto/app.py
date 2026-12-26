@@ -59,7 +59,7 @@ from werkzeug.exceptions import HTTPException, NotFound
 from werkzeug.formparser import FormDataParser
 from werkzeug.wsgi import LimitedStream
 
-from . import __version__, chartrender, pdfbackend, richtext, tiffprobe
+from . import __version__, chartdoc_origin, chartrender, pdfbackend, richtext, tiffprobe
 from .engine import (
     agentconfirm as engine_agentconfirm,
     ai_attachments as engine_ai_attachments,
@@ -712,6 +712,10 @@ def _disk_panel(path: Path) -> tuple[str, dict | None]:
 # 进程内定长环、不写盘。每条只有 方法 / Flask 路由**规则** / 状态码 / 耗时 / 错误码（失败响应 JSON 的 `code`），
 # 不含请求体、查询串与实参。**任何异常都吞掉**——记录请求不许影响请求。
 _DIAG_REQUEST_SKIP_PREFIX = "/api/diagnostics/send"  # 对话框轮询会把环刷满，且对排障没信息
+
+
+# 统一图表文档（试验）写回 Origin 时复用这里的导入与保存接口。
+chartdoc_origin.bind(app)
 
 
 @app.before_request

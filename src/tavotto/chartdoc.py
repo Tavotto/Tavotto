@@ -24,6 +24,7 @@ from __future__ import annotations
 import contextlib
 import functools
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -153,7 +154,7 @@ def _same(got, wanted) -> bool:
     if isinstance(wanted, bool) or isinstance(got, bool):
         return got is wanted
     if isinstance(wanted, (int, float)) and isinstance(got, (int, float)):
-        return math.isclose(got, wanted, rel_tol=1e-6, abs_tol=1e-3)
+        return math.isclose(got, wanted, rel_tol=1e-6, abs_tol=5.001e-3)  # 清单里保留两位小数
     if isinstance(wanted, list) and isinstance(got, list):
         return len(got) == len(wanted) and all(map(_same, got, wanted))
     if isinstance(wanted, str) and isinstance(got, str) and got != wanted:
@@ -171,8 +172,13 @@ def _related(a: str, b: str) -> bool:
 def _unapplied(edits: list[dict], manifest: dict) -> list[str]:
     """回读核对：没有生效的覆盖项逐条列出来。"""
     fields, failed = _fields(manifest), []
+    # 整组关掉的对象不进清单：清单里确实没有它，就是关掉生效了，它的其它样式无从回读。
+    hidden = {e["gid"] for e in edits if e["prop"] == "visible" and e["value"] is False}
+    hidden -= set(fields)
     for index, edit in enumerate(edits):
         gid, prop = edit["gid"], edit["prop"]
+        if gid in hidden:
+            continue
         # 后面又有同属性的覆盖（自己、父级或子级）时，这一条的回读值不归它说了算。
         if any(
             later["prop"] == prop and (later["gid"] == gid or _related(later["gid"], gid))
@@ -277,10 +283,13 @@ def _legend_samples(svg: bytes, manifest: dict) -> dict:
         if (entry := element.get("legend_entry"))
     }
     samples: dict[str, list[str]] = {}
-    root = ET.fromstring(svg)
+    root, fields = ET.fromstring(svg), _fields(manifest)
     for legend in (e["gid"] for e in manifest["elements"] if e.get("role") == "legend"):
         pending: list[str] = []
-        for node in root.iterfind(f".//*[@id='{legend}']/*"):
+        nodes = root.findall(f".//*[@id='{legend}']/*")
+        if fields[legend].get("frameon"):
+            nodes = nodes[1:]  # 第一个子节点是图例的底框，不是样本
+        for node in nodes:
             ident = node.get("id", "")
             if ident in owners:
                 samples.setdefault(owners[ident], []).extend(pending)
@@ -291,6 +300,8 @@ def _legend_samples(svg: bytes, manifest: dict) -> dict:
 
 
 def _objects(document: dict, svg: bytes, result: dict) -> list[dict]:
+    from .engine import chartmodel
+
     model = document["chart"]["model"]
     series = {f"series:{item['id']}": item for item in model["series"]}
     columns = model["dataset"]["columns"]
@@ -306,12 +317,14 @@ def _objects(document: dict, svg: bytes, result: dict) -> list[dict]:
         parent = series_gids.get(item["id"])
         if parent is not None and element["role"] != "bar":
             continue
-        value_column = item["x" if item.get("orientation") == "horizontal" else "y"]
+        along = 0 if item.get("orientation") == "horizontal" else 1
+        value_column = item["x" if along == 0 else "y"]
+        label = metadata.get(value_column, {}).get("label") or value_column
         entry = {
             "id": gid,
             "type": "series",
             "series_id": item["id"],
-            "series_name": item.get("style", {}).get("label", ""),
+            "series_name": item.get("style", {}).get("label") or label,
             "category_index": None,
             "value": None,
             "svg_id": gid,
@@ -326,7 +339,7 @@ def _objects(document: dict, svg: bytes, result: dict) -> list[dict]:
             entry.update(
                 type="bar",
                 category_index=index,
-                value=columns[value_column][index],
+                value=chartmodel.series_coordinates(item, columns)[along][index],
                 svg_id=members[gid][0],
             )
         found.append(entry)
@@ -371,12 +384,54 @@ def reset(doc_path, object_id, doc_out) -> dict:
     return _answer(action)
 
 
+def _rebind(document: dict, **changes) -> None:
+    """改数据走产品唯一的数据编辑路径（校准、系列与节点身份保持不变）。"""
+    from . import svgscene
+    from .engine import chartbind
+
+    inventory = svgscene.scene_inventory(document["scene"].encode("utf-8"))
+    document["chart"] = chartbind.edit_bound_data(
+        document["chart"], inventory["scene_digest"], inventory["nodes"], **changes
+    )
+
+
 def set_data(doc_path, column, row, value, doc_out) -> dict:
-    return {"ok": False, "reason": "尚未实现"}
+    def action():
+        document = _read(doc_path)
+        dataset = document["chart"]["model"]["dataset"]
+        columns = {name: list(cells) for name, cells in dataset["columns"].items()}
+        if dataset.get("column_metadata", {}).get(column, {}).get("result"):
+            raise ChartDocError(f"{column} 只有结果值、没有原始样本，不能重算")
+        if column not in columns or not 0 <= row < len(columns[column]):
+            raise ChartDocError(f"没有这个单元格：{column}[{row}]")
+        columns[column][row] = value
+        rows = itertools.zip_longest(*columns.values(), fillvalue="")
+        table = [list(columns), *rows]
+        _rebind(document, dataset_text="\n".join("\t".join(map(str, r)) for r in table))
+        _checked(document)
+        _save(document, doc_out)
+
+    return _answer(action)
 
 
 def set_bins(doc_path, series_id, step, doc_out) -> dict:
-    return {"ok": False, "reason": "尚未实现"}
+    """换分箱宽度：起点与覆盖范围不变，箱数随之增减。只管计算，写回另说。"""
+
+    def action():
+        document = _read(doc_path)
+        series = {s["id"]: s for s in document["chart"]["model"]["series"]}
+        spec = series.get(series_id, {}).get("sample_histogram")
+        if spec is None:
+            raise ChartDocError(f"{series_id} 不是由样本分箱算出来的系列")
+        if not step > 0:
+            raise ChartDocError("分箱宽度必须大于 0")
+        spec["bins"] = math.ceil(spec["step"] * spec["bins"] / step - 1e-9)
+        spec["step"] = step
+        spec.pop("cache", None)
+        _checked(document)
+        _save(document, doc_out)
+
+    return _answer(action)
 
 
 def write_copy(doc_path, out_path) -> dict:
