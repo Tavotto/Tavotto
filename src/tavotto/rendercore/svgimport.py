@@ -2124,7 +2124,6 @@ def import_svg(svg_text: str, *, names: bool = False) -> dict:
 
     `unsupported` 非空 = 有做不准的东西，调用方应把整个 SVG 当图片放进来（`objects` 仍给出，只供诊断）。
     `names`：另回 `group_names`（组 id → 源里那个 `<g>` 的 id）。"""
-    # names=True 的 group_instances 按原始 <g id> 记实际产出对象的次数，单成员的组也计。
     # 墙钟从入口起算：XML 解析、受限校验、CSS 清理与解析、换算共用这一份预算（Codex 线程 4656678188）
     deadline = time.monotonic() + DEADLINE_S
     try:
@@ -2151,8 +2150,6 @@ def import_svg(svg_text: str, *, names: bool = False) -> dict:
         rules += parse_css(c, notes, len(rules), deadline)
     rules.sort(key=lambda r: (r.spec, r.order))  # 一次排好，级联时按序取用
     ctx = _Ctx(ids=ids, rules=rules, notes=notes, deadline=deadline, parents=parents)
-    if names:
-        ctx.group_instances = {}
     # 视口：width / height（缺省按 viewBox，单位 px = 1/96 in）；viewBox 等比放进视口（preserveAspectRatio 缺省 xMidYMid meet）
     vb = _nums(root.get("viewBox") or "")
     vbw, vbh = (vb[2], vb[3]) if len(vb) == 4 and vb[2] > 0 and vb[3] > 0 else (None, None)
@@ -2174,6 +2171,8 @@ def import_svg(svg_text: str, *, names: bool = False) -> dict:
         tx = (w - vbw * k) / 2 - vb[0] * k
         ty = (h - vbh * k) / 2 - vb[1] * k
         m = (k, 0, 0, k, tx, ty)
+    if names:
+        ctx.group_instances = {}
     st_root = _computed(root, {}, ctx)
     for c in root:
         if isinstance(c.tag, str):
