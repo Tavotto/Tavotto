@@ -278,7 +278,7 @@ def paired():
 
 
 def worse(first, next_draft, page):
-    return cp._links_worse(svgdraw.links(first, page), next_draft, page)
+    return cp._links_worse(first, next_draft, page)
 
 
 def test_a_revision_cannot_drop_part_of_the_evidence_or_trade_one_defect_for_another():
@@ -349,8 +349,10 @@ def test_keep_a_complete_review_and_a_scientific_qualification(monkeypatch):
 
 def test_the_review_cannot_hide_a_relation_by_deleting_its_list_entry(monkeypatch):
     edits = [{"old": "\n2 | Oxidized → Reduced | dark", "new": ""}]
-    first, after = revise(monkeypatch, [PHOTO, DARK], edits)
-    assert after is first
+    # 判为正确的不许删；判为不对但只删清单行、线还标着同一编号，也不收。
+    for votes in ([PHOTO, {**DARK, "ok": True}], [PHOTO, DARK]):
+        first, after = revise(monkeypatch, votes, edits)
+        assert after is first
 
 
 def test_reference_qualifications_are_present_in_both_passes():
@@ -530,3 +532,251 @@ def test_siblings_outside_the_review_do_not_land_and_nested_shapes_are_not_repea
     a, b = svgdraw.shown_links(text, PAGE)
     assert not a["issue"] and not b["issue"]
     assert counts == [4]  # 两个端点、一个箭杆和一个头。不计 200 条刻度。
+
+
+ADDED = [
+    {"old": "| dark</desc>", "new": "| dark\n3 | Reduced → Oxidized | missing one</desc>"},
+    {"old": "</svg>", "new": mark(arrow(y=36), n=3) + "</svg>"},
+]
+RIGHT = {**DARK, "ok": True}
+WRONG = {"n": 2, "ok": False, "why": "原文没有这条"}
+DROP = [
+    {"old": "\n2 | Oxidized → Reduced | dark", "new": ""},
+    {"old": mark(arrow(97, 23, 32), n=2), "new": ""},
+]
+
+
+@pytest.mark.parametrize(
+    "votes",
+    [
+        [PHOTO, RIGHT, {"n": 3, "ok": False, "why": "原来漏了"}],
+        [PHOTO, RIGHT, {"n": 41, "ok": True, "why": "超出核对范围"}],
+        [{**PHOTO, "n": "1"}, {**RIGHT, "n": " 2 "}],
+        [{**PHOTO, "why": ""}, {"n": 2, "ok": True}],
+    ],
+)
+def test_extra_numbers_string_numbers_and_a_bare_ok_still_count(monkeypatch, votes):
+    first, after = revise(monkeypatch, votes, ADDED)
+    assert after is not first and "missing one" in after["drawing"]["svg"]
+
+
+def test_a_relation_explicitly_judged_wrong_may_be_removed(monkeypatch):
+    first, after = revise(monkeypatch, [PHOTO, WRONG], DROP)
+    assert after is not first and "dark" not in after["drawing"]["svg"]
+    for votes in ([PHOTO, RIGHT], [PHOTO, {**WRONG, "why": " "}]):
+        first, after = revise(monkeypatch, votes, DROP)
+        assert after is first
+
+
+def test_merging_two_arrows_needs_both_numbers_judged_wrong(monkeypatch):
+    merged = [
+        {"old": "1 | Reduced → Oxidized | photo", "new": "1 | Reduced ⇌ Oxidized | both"},
+        {"old": "\n2 | Oxidized → Reduced | dark", "new": ""},
+        {"old": "</g><g data-link='2'>", "new": ""},
+    ]
+    no = {**PHOTO, "ok": False, "why": "应是一对可逆步骤"}
+    first, after = revise(monkeypatch, [no, WRONG], merged)
+    assert after is not first
+    (link,) = svgdraw.shown_links(after["drawing"]["svg"], PAGE)
+    assert (link["symbol"], link["issue"]) == ("⇌", None)
+    for votes in ([PHOTO, WRONG], [no, RIGHT]):
+        first, after = revise(monkeypatch, votes, merged)
+        assert after is first
+
+
+def test_a_slightly_short_line_does_not_outweigh_two_repairs():
+    desc = "1 | Reduced → Oxidized\n2 | Oxidized → Reduced\n3 | Reduced → Oxidized"
+
+    def three(a, b, c):
+        return svg(mark(a), mark(b, n=2), mark(c, n=3), desc=desc)
+
+    before = three(arrow(97, 23, 28), arrow(y=32), arrow(y=36))
+    short = three(arrow(y=28), arrow(97, 23, 32), arrow(23, 80, 36))
+    assert [k["issue"] for k in svgdraw.shown_links(short, PAGE)] == [None, None, "far"]
+    assert not worse(before, short, PAGE)
+    assert worse(short, three(arrow(y=28), arrow(97, 23, 32), arrow(97, 23, 36)), PAGE)
+
+
+@pytest.mark.parametrize("name", ["电子—空穴对", "Michaelis—Menten"])
+def test_a_dash_inside_a_name_is_not_a_second_relation(name):
+    text = svg(mark(arrow()), desc="1 | Reduced → Oxidized").replace("Reduced", name)
+    (link,) = svgdraw.shown_links(text, PAGE)
+    assert (link["from"], link["issue"]) == (name, None)
+
+
+def test_case_only_differences_fall_back_when_there_is_one_candidate():
+    text = svg(mark(arrow()), desc="1 | reduced → OXIDIZED")
+    assert inspect(text)[1]["issue"] is None
+    both = svg(
+        mark(arrow()),
+        desc="1 | co → Oxidized",
+        nodes=NODES.replace("Reduced", "Co") + "<g id='CO'><circle cx='15' cy='50' r='3'/></g>",
+    )
+    assert inspect(both)[1]["issue"] == "missing"
+
+
+def harpoons(upper="M23 28H97L93 26", lower="M97 32H23L27 34"):
+    return line(upper) + line(lower)
+
+
+@pytest.mark.parametrize(
+    ("symbol", "body", "issue"),
+    [
+        ("⇌", harpoons(), None),
+        ("↔", harpoons(), None),
+        ("⇌", harpoons("M97 28H23L27 26"), "terminal"),
+        ("→", line("M23 30H97L93 28"), None),
+        ("→", line("M97 30H23L27 32"), "reversed"),
+        # 几乎原路折回的一小笔、锯齿拿不准，不报缺头；直角拐弯是走线，照旧算没有头。
+        ("⇌", harpoons("M23 28H97L97 25", "M97 32H23L21 29"), "terminal"),
+        ("—", line("M23 30H97L94 27.2"), "terminal"),
+        ("—", line("M23 30L60 30L57 28L70 30L67 28L97 30L94 28"), None),
+        ("→", line("M23 30H97L91 29.8"), None),
+        ("→", line("M23 30H94V33"), "headless"),
+    ],
+)
+def test_half_arrows_drawn_into_the_line(symbol, body, issue):
+    assert inspect(sample(symbol, body))[1]["issue"] == issue
+
+
+# ---- 被否掉的线不能换个挂法留在图上
+ROW_2 = {"old": "\n2 | Oxidized → Reduced | dark", "new": ""}
+BACK = arrow(97, 23, 32)
+
+
+@pytest.mark.parametrize(
+    "moved",
+    [
+        [{"old": mark(BACK, n=2), "new": mark(BACK, n=1)}],
+        [{"old": mark(BACK, n=2), "new": f"<g>{BACK}</g>"}],
+        [{"old": mark(BACK, n=2), "new": mark(BACK, n="2 1")}],
+        [{"old": mark(BACK, n=2), "new": mark(BACK, n=41)}],
+        [{"old": mark(BACK, n=2), "new": f"<defs><g id='Old'>{BACK}</g></defs><use href='#Old'/>"}],
+        [
+            {
+                "old": mark(BACK, n=2),
+                "new": f"<defs><g id='Old'>{BACK}</g></defs>" + mark("<use href='#Old'/>", n=1),
+            }
+        ],
+        # 挪一点点再并进去，还是那一根
+        [{"old": mark(BACK, n=2), "new": mark(arrow(96.4, 23.5, 32.3), n=1)}],
+    ],
+)
+def test_a_rejected_line_cannot_stay_under_another_disguise(monkeypatch, moved):
+    first, after = revise(monkeypatch, [PHOTO, WRONG], [ROW_2, *moved])
+    assert after is first
+
+
+def test_position_is_compared_even_when_the_direction_agrees():
+    """两支同向的箭头：否掉第二支、把它并进第一支，只有按位置认线才看得出来。"""
+    two = svg(
+        mark(arrow(y=28)),
+        mark(arrow(y=36), n=2),
+        desc="1 | Reduced → Oxidized | photo\n2 | Reduced → Oxidized | dark",
+    )
+    merged = two.replace("\n2 | Reduced → Oxidized | dark", "").replace(
+        "data-link='2'", "data-link='1'"
+    )
+    votes = {1: True, 2: False}
+    assert not svgdraw.shown_links(merged, PAGE)[0]["issue"]
+    assert cp._links_worse(two, merged, PAGE, votes)
+    assert not cp._links_worse(two, merged, PAGE, {1: False, 2: False})
+    nudged = merged.replace(arrow(y=36), arrow(23.5, 96.4, 36.6))
+    assert cp._links_worse(two, nudged, PAGE, votes)
+    redrawn = merged.replace(arrow(y=36), arrow(y=44))
+    assert not cp._links_worse(two, redrawn, PAGE, votes)
+
+
+@pytest.mark.parametrize(
+    "new_line",
+    [mark(arrow(y=40), n=1), mark(arrow(23, 97, 32), n=1), ""],
+)
+def test_removing_the_old_line_and_drawing_a_new_one_is_a_normal_repair(monkeypatch, new_line):
+    edits = [ROW_2, {"old": mark(BACK, n=2), "new": new_line}]
+    first, after = revise(monkeypatch, [PHOTO, WRONG], edits)
+    assert after is not first
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        arrow(97, 23, 32),
+        line("M97 40H60") + arrow(60, 23, 40),
+        line("M23 32L27 34", "") + line("M97 32H23L27 34"),
+    ],
+)
+def test_one_backward_arrow_beside_a_forward_one_is_reported(extra):
+    text = svg(mark(arrow(y=28), extra))
+    assert inspect(text)[1]["issue"] == "reversed"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        # 分几段绕行的一支：最后一段是往回走的，整支仍从来源到目标
+        line("M15 36V50H112") + line("M112 50V30") + arrow(112, 111, 30),
+        line("M23 30H60") + line("M60 30V55H105") + arrow(105, 104, 37),
+        # 一根主干分叉到几个目标，其中一支折回来源附近
+        line("M23 30H60") + arrow(60, 97, 30) + line("M60 30V45") + arrow(60, 24, 45),
+        line("M23 30H50") + arrow(50, 97, 30) + arrow(50, 30, 30),
+        # 回程只画到一半（尖没顶到来源），不当成反着画的一支
+        arrow(y=28) + arrow(99, 45, 40),
+    ],
+)
+def test_a_routed_or_forked_arrow_is_not_called_backward(body):
+    assert inspect(svg(mark(body)))[1]["issue"] in (None, "far")
+
+
+@pytest.mark.parametrize("symbol", ["⊣", "—"])
+@pytest.mark.parametrize("extra", ["", "<circle cx='60' cy='10' r='1'/>"])
+def test_an_arrowhead_under_a_blunt_or_undirected_relation_is_reported(symbol, extra):
+    body = (STOP if symbol == "⊣" else PLAIN) + arrow(97, 23, 40) + extra
+    assert inspect(sample(symbol, body))[1]["issue"] == "terminal"
+
+
+#: 原线原样留在一个普通组里（不在 `defs`），再用 `<use>` 把它引回原地、挂到判为正确的编号上。
+ASIDE = f"<g id='Kept' transform='translate(0 40)'>{BACK}</g>"
+BORROWED = ASIDE + mark("<use href='#Kept' y='-40'/>", n=1)
+
+
+def test_a_line_borrowed_from_outside_defs_is_still_recognised():
+    before = paired()
+    hidden = before.replace(mark(BACK, n=2), BORROWED).replace(
+        "\n2 | Oxidized → Reduced | dark", ""
+    )
+    _, by_number = svgdraw.link_traces(hidden, PAGE)
+    assert len(by_number[1]) >= 2, "借来的那根线量不出来，就认不出它是被否掉的那根"
+    assert cp._links_worse(before, hidden, PAGE, {1: True, 2: False})
+
+
+def test_a_reversed_arrow_is_reported_when_names_differ_only_in_case():
+    wrong = svg(mark(arrow(97, 23)), desc="1 | reduced → OXIDIZED | x")
+    reported, shown = inspect(wrong)
+    assert shown["issue"] == "reversed" and reported["problem"]
+
+
+@pytest.mark.parametrize("decorated", [False, True])
+def test_the_review_compares_both_versions_the_same_way(monkeypatch, decorated):
+    """首版只有画风提示、没有几何毛病时，改后多出一处几何毛病就要退回首版。"""
+    body = paired()
+    if decorated:
+        body = body.replace(
+            "</desc>",
+            "</desc><defs><radialGradient id='h'><stop stop-color='#ffee00' stop-opacity='.8'/>"
+            "<stop offset='1' stop-color='#ffee00' stop-opacity='0'/></radialGradient></defs>"
+            "<circle cx='20' cy='60' r='6' fill='url(#h)'/><circle cx='100' cy='60' r='6' fill='url(#h)'/>",
+        )
+    off_page = "<text x='118' y='68' font-size='5'>outside the page entirely</text></svg>"
+    first = {"ops": [{"op": "draw_svg", "svg": body}], "unhandled": [], "drawing": {"svg": body}}
+    monkeypatch.setattr(cp.drawhost, "licensed", lambda: True)
+    for edit, kept in (
+        ({"old": "</svg>", "new": off_page}, True),
+        ({"old": "</svg>", "new": "<text x='50' y='60' font-size='3'>dark</text></svg>"}, False),
+    ):
+        monkeypatch.setattr(
+            cp,
+            "_structured",
+            lambda _s, _p, validate, *a, **k: validate({"links": [PHOTO, RIGHT], "edits": [edit]}),
+        )
+        after = cp.revise_drawing(first["drawing"], first, "画", {"page": PAGE, "objects": []})
+        assert (after is first) is kept

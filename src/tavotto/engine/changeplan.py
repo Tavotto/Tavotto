@@ -4341,22 +4341,19 @@ def _edited_svg(
     images_sent: list | None = None,
     *,
     review: list[dict] | None = None,
-) -> tuple[str, frozenset[int]]:
-    """返回改后的整段 SVG 以及审图时明确判定正确的编号。初稿语法修复不涉及投票。"""
+) -> tuple[str, dict[int, bool]]:
+    """返回改后的整段 SVG 以及审图时对各编号的判定。初稿语法修复不涉及投票。"""
 
     listed = svgdraw.links(svg, canvas.get("page")) if review is None else review
 
     def validate(obj):
         if not isinstance(obj, dict) or not isinstance(obj.get("edits", []), list):
             raise ValueError("revise shape")
-        if (
-            review is not None
-            and obj.get("edits")
-            and not drawlinks.reviewed(listed, obj.get("links"))
-        ):
+        votes = None if review is None else drawlinks.verdicts(listed, obj.get("links"))
+        if review is not None and obj.get("edits") and votes is None:
             # 修正轮不完整时留在第一版，不为此多问一次模型。
             return {"edits": []}
-        return {"edits": obj.get("edits", []), "links": obj.get("links")}
+        return {"edits": obj.get("edits", []), "votes": votes or {}}
 
     def ask() -> dict:
         return _structured(
@@ -4379,11 +4376,7 @@ def _edited_svg(
         if exc.code not in DRAW_RETRY_CODES:
             raise
         got = ask()
-    approved = frozenset()
-    if review and got["edits"]:
-        # validate 已逐条验过，避免额外落一次图。
-        approved = frozenset(v["n"] for v in got["links"] if v["ok"])
-    return svgdraw.apply_edits(svg, got["edits"]), approved
+    return svgdraw.apply_edits(svg, got["edits"]), got.get("votes") or {}
 
 
 #: 画布上的矢量对象到这么多，逐个对象列给模型就列不全了（真图 250–740 个）：改走整份稿子
@@ -4561,10 +4554,24 @@ def revision_links(ops: list[dict], listed: list, canvas: dict) -> list[dict]:
 
 
 def _links_worse(
-    was: list[dict], new: str, page: dict | None, approved: frozenset[int] = frozenset()
+    old: str, new: str, page: dict | None, votes: dict[int, bool] | None = None
 ) -> bool:
     """看图修正后有没有丢掉一条关系或让某一条变差。"""
-    return bool(was) and drawlinks.worse(was, svgdraw.links(new, page), approved)
+    was = svgdraw.shown_links(old, page)
+    if not was:
+        return False
+    now = svgdraw.shown_links(new, page)
+    if drawlinks.worse(was, now, votes):
+        return True
+    listed = {k["n"] for k in now}
+    gone = {k["n"] for k in was} - listed
+    if gone and drawlinks.still_drawn(svgdraw.tidy(new, page)[0], gone):
+        return True
+    if not votes or all(votes.values()):
+        return False
+    return drawlinks.rejected_line_hidden(
+        svgdraw.link_traces(old, page), svgdraw.link_traces(new, page), listed, votes
+    )
 
 
 def revise_drawing(
@@ -4585,7 +4592,7 @@ def revise_drawing(
     geometry = svgdraw.findings(objects, page)
     before = geometry + drawstyle.feedback(objects) + drawtone.notes(drawing["svg"])
     listed = svgdraw.links(drawing["svg"], page)
-    svg, approved = _edited_svg(
+    svg, votes = _edited_svg(
         drawing["svg"], instruction, canvas, before, selection, images, images_sent, review=listed
     )
     if svg == drawing["svg"]:
@@ -4597,7 +4604,7 @@ def revise_drawing(
     if len(new["ops"]) < len(ops):
         return first
     after = svgdraw.findings(svgdraw.drawn_objects(svg, page), page)
-    if len(after) > len(geometry) or _links_worse(listed, svg, page, approved):
+    if len(after) > len(geometry) or _links_worse(drawing["svg"], svg, page, votes):
         return first
     # 首次审图修正后仍需保留每个部件的最低可见实例数，供后续复核使用。
     return {**new, "unhandled": first["unhandled"], "drawing": {**drawing, "svg": svg}}

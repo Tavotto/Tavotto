@@ -84,7 +84,7 @@ function LinkList({ links, active, onActive }: ListProps) {
           tabIndex={0}
           onPointerEnter={() => onActive(k.n)}
           onFocus={() => onActive(k.n)}
-          className={cn('flex items-start gap-2 rounded-md px-2 py-1.5 outline-none transition-colors duration-fast focus-visible:focus-ring', active === k.n && 'bg-selected')}
+          className={cn('flex items-start gap-2 rounded-md px-2 py-1.5 outline-none transition-colors duration-fast focus-visible:focus-ring-inset', active === k.n && 'bg-selected')}
           data-drawing-link={k.n}
           data-issue={k.issue ?? undefined}
         >

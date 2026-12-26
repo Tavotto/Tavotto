@@ -376,7 +376,7 @@
         "headless": "The arrow’s direction is unclear",
         "overlap": "Both ends lie inside the same bounds. Check the direction where the objects overlap.",
         "reversed": "The line may point the wrong way",
-        "far": "The line may stop short of an endpoint",
+        "far": "The line may not reach the intended object",
         "terminal": "The ends of the line may not match the stated relationship"
       }
     }
