@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 import tavotto
-from tavotto.engine import procalive, projectreplica as pr, workerd_client
+from tavotto.engine import figcapture, procalive, projectreplica as pr, workerd_client
 from test_worker_overlay import WORKER_PY, needs_worker
 
 HOST = """
@@ -91,8 +91,9 @@ def test_a_crash_while_the_script_is_still_writing_loses_nothing(tmp_path, plane
     host = launch("long.py")
     child = None
     try:
-        started = _wait(lambda: list(data.glob("*/*/*/started.csv")), "脚本开始写")[0]
-        copy, holder = started.parent, started.parents[1]
+        started = _wait(lambda: list((data / pr.DIRNAME).rglob("started.csv")), "脚本开始写")[0]
+        copy = started.parent
+        holder = Path(figcapture.copy_holder(copy))
         child = int(_wait(lambda: (holder / pr.CHILD_FILE).read_text("ascii"), "进程号"))
         # Windows 虚拟环境的 python.exe 只是启动器，真正的 Tavotto 是它的子进程：按副本上记的号杀
         os.kill(int(holder.name.partition("-")[0]), getattr(signal, "SIGKILL", signal.SIGTERM))
@@ -125,5 +126,5 @@ def test_a_crash_while_the_script_is_still_writing_loses_nothing(tmp_path, plane
         (tmp_path / "stay").unlink(missing_ok=True)
         if host.poll() is None:
             host.kill()
-        for go in data.glob("*/*/*/started.csv"):
+        for go in (data / pr.DIRNAME).rglob("started.csv"):
             (go.parent / "go").write_text("1", encoding="utf-8")
