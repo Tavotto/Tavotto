@@ -2754,7 +2754,8 @@ def savefig_call(fname, kwargs: dict) -> dict:
     bbox = _pick("bbox_inches", "savefig.bbox")
     if bbox is not None and not isinstance(bbox, str):
         try:
-            bbox = [round(float(v), 6) for v in bbox.extents]
+            # 这份记录会用来还原裁切，不是显示值。反复运行导出的脚本也要保留同一个框。
+            bbox = [float(v) for v in bbox.extents]
         except (AttributeError, TypeError, ValueError):
             bbox = str(bbox)
     extra = kwargs.get("bbox_extra_artists")
