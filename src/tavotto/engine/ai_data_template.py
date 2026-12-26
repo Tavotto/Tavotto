@@ -356,22 +356,28 @@ def linear_fit(xs, ys):
 
 
 # ---- 比较各组（comparison）
-def comparison_data(header, rows, x, y, group, facet, order, err=None):
+def comparison_data(header, rows, x, y, group, facet, order, err=None, unit=None):
     """每个（分面, 类别, 分组）格子里的有效 y 值（行序）。没有 x（`x` 为 None，distribution 的一种形态）时只有一个类别 `""`。
     给了 x / 分组 / 分面但格子为空的行不画；y 不是数（空、NaN、文字）的行不画。
     类别顺序：`as_given` = 首次出现；`value_desc` / `value_asc` = 按该类别全部有效值的均值排。
     `err`（误差列名，配方的 `err`）：另给 `d["errs"]`——与 `cells` 同键、同序、逐项对应的误差值（同一份行过滤：画进去的行才有；
-    这一行的误差格是空 / NaN / 文字 / 负数 = NaN，即「这个点没有误差线」）。不给 `err` 时返回的字典里没有 `errs`。"""
+    这一行的误差格是空 / NaN / 文字 / 负数 = NaN，即「这个点没有误差线」）。不给 `err` 时返回的字典里没有 `errs`。
+    `unit`（确认过的个体编号列）：另给 `d["unit_cells"]`——与 `cells` 同键，每个个体一个数（它在这一格里各次测量的均值）；个体为空的行不画，
+    类别按值排序时每个个体也只算一次。"""
     xi, yi = (header.index(x) if x else None), header.index(y)
     gi = header.index(group) if group else None
     fi = header.index(facet) if facet else None
     ei = header.index(err) if err else None
-    cats, groups, panels, cells, errs = [], [], [], {}, {}
+    ui = header.index(unit) if unit else None
+    cats, groups, panels, cells, errs, by_unit = [], [], [], {}, {}, {}
     for r in rows:
         c = r[xi].strip() if xi is not None else ""
         g = r[gi].strip() if gi is not None else ""
         p = r[fi].strip() if fi is not None else ""
         if (xi is not None and not c) or (gi is not None and not g) or (fi is not None and not p):
+            continue
+        u = r[ui].strip() if ui is not None else ""
+        if ui is not None and not u:
             continue
         kind, v = parse_cell(r[yi])
         if kind != "numeric":
@@ -380,18 +386,28 @@ def comparison_data(header, rows, x, y, group, facet, order, err=None):
         groups.append(g)
         panels.append(p)
         cells.setdefault((p, c, g), []).append(v)
+        by_unit.setdefault((p, c, g), {}).setdefault(u, []).append(v)
         if ei is not None:
             ek, ev = parse_cell(r[ei])
             errs.setdefault((p, c, g), []).append(ev if ek == "numeric" and ev >= 0 else math.nan)
     cats, groups, panels = distinct(cats), distinct(groups) or [""], distinct(panels) or [""]
+    unit_cells = {k: [mean_of(vs) for vs in us.values()] for k, us in by_unit.items()}
     if order != "as_given":
-        pooled = {c: [v for (p, cc, g), vs in cells.items() if cc == c for v in vs] for c in cats}
+        src = cells if ui is None else unit_cells
+        pooled = {c: [v for (p, cc, g), vs in src.items() if cc == c for v in vs] for c in cats}
         means = {c: mean_of(vs) for c, vs in pooled.items()}
         cats = sorted(cats, key=lambda c: means[c], reverse=(order == "value_desc"))
     out = {"cats": cats, "groups": groups, "panels": panels, "cells": cells}
     if ei is not None:
         out["errs"] = errs
+    if ui is not None:
+        out["unit_cells"] = unit_cells
     return out
+
+
+def comparison_unit_cells(d, p, g):
+    """同 `comparison_cells`，但每个个体只有一个数：均值、误差线、箱线、小提琴按个体等权（ADR 0178 修订 2026-12-26）。"""
+    return comparison_cells({"cats": d["cats"], "cells": d["unit_cells"]}, p, g)
 
 
 def comparison_cells(d, p, g):
@@ -470,15 +486,16 @@ def comparison_violins(cells, gi, ng):
 
 
 def cell_counts(d):
-    return sorted({len(v) for v in d["cells"].values()})
+    return sorted({len(v) for v in d.get("unit_cells", d["cells"]).values()})
 
 
 def category_labels(d, p, with_n):
-    """横轴刻度文字：类别名；各格 n 不一样时再加一行 n（有分组时按组的顺序用 / 隔开）。"""
+    """横轴刻度文字：类别名；各格 n 不一样时再加一行 n（有分组时按组的顺序用 / 隔开）。确认过个体的表，n 是个体数。"""
+    cells = d.get("unit_cells", d["cells"])
     out = []
     for c in d["cats"]:
         if with_n:
-            n = "/".join(str(len(d["cells"].get((p, c, g), []))) for g in d["groups"])
+            n = "/".join(str(len(cells.get((p, c, g), []))) for g in d["groups"])
             out.append(f"{c}\n(n = {n})")
         else:
             out.append(c)
@@ -577,6 +594,21 @@ def trend_pool(d, p, g, y):
     pairs = []
     for _, xs, vals in trend_units(d, p, g, y):
         pairs += list(zip(xs, vals))
+    pairs.sort(key=lambda t: t[0])
+    return [a for a, _ in pairs], [b for _, b in pairs]
+
+
+def trend_unit_pool(d, p, g, y):
+    """同 `trend_pool`，但每个个体在每个 x 上只有一个数（它在那里各次测量的均值）：汇总线与误差带按个体等权，测量次数多的个体不多占分量
+    （ADR 0178 修订 2026-12-26）。"""
+    pairs = []
+    for _, xs, vals in trend_units(d, p, g, y):
+        at = {}
+        for a, b in zip(xs, vals):
+            at.setdefault(a, [])
+            if b == b:
+                at[a].append(b)
+        pairs += [(a, mean_of(vs) if vs else math.nan) for a, vs in at.items()]
     pairs.sort(key=lambda t: t[0])
     return [a for a, _ in pairs], [b for _, b in pairs]
 
@@ -2265,6 +2297,7 @@ RUNTIME_FUNCTIONS = (
     linear_fit,
     comparison_data,
     comparison_cells,
+    comparison_unit_cells,
     comparison_points,
     comparison_hlines,
     comparison_bars,
@@ -2277,6 +2310,7 @@ RUNTIME_FUNCTIONS = (
     trend_data,
     trend_units,
     trend_pool,
+    trend_unit_pool,
     trend_error_points,
     finite_pairs,
     dots_apart,
@@ -3273,6 +3307,11 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         f"GROUP = {recipe.group!r}",
         *([f"GROUP_NAMES = {group_names!r}"] if group_names else []),
         f"FACET = {recipe.facet!r}",
+        *(
+            [f"UNIT = {recipe.unit!r}  # 均值与误差按这一列的个体算，每个个体只算一次"]
+            if recipe.unit
+            else []
+        ),
         f"ORDER = {recipe.order!r}",
         *([f"ERR = {recipe.err!r}"] if recipe.err is not None else []),
         f"XLABEL = {typeset_units(xlabel)!r}",
@@ -3293,7 +3332,8 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
     L += _read_lines(recipe, reader)
     L += [
         "    d = comparison_data(header, rows, X, Y, GROUP, FACET, ORDER"
-        + (", ERR)" if recipe.err is not None else ")"),
+        + (", ERR" if recipe.err is not None else "")
+        + (", unit=UNIT)" if recipe.unit else ")"),
         "    cats, groups, panels = d['cats'], d['groups'], d['panels']",
         "    ng = len(groups)",
         *(["    more = rank_more_cells(header, rows, X, YS[1:], cats)"] if multi else []),
@@ -3306,12 +3346,15 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         "        for gi, g in enumerate(groups):",
         "            color = PALETTE[gi % len(PALETTE)]",
         "            cells = comparison_cells(d, p, g)",
+        *(["            means = comparison_unit_cells(d, p, g)"] if recipe.unit else []),
     ]
     horizontal = recipe.orient == "h"
     by_x = recipe.color_by_x and recipe.group is None and not horizontal and not multi
     on_bar = bool(recipe.palette) and any(layer.mark == "bar" for layer in recipe.layers)
     for layer, tag in zip(recipe.layers, _layer_tags(recipe)):
         for line in _comparison_layer_lines(layer, tag, lw, horizontal, by_x, on_bar):
+            if recipe.unit and layer.mark not in ("points", "jitter"):
+                line = re.sub(r"\bcells\b", "means", line)
             L.append("            " + line)
     if multi:  # 第 2、3 个数值列：同一个位置上另一种颜色的点（位置按第一列排好的 `cats`）
         L += [
@@ -3785,6 +3828,13 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         else "                ls = LINESTYLES[yi % len(LINESTYLES)] if GROUP else '-'",
         "                ytag = y if len(YS) > 1 else ''",
         "                pool = trend_pool(d, p, g, y)",
+        *(
+            [
+                "                means = trend_unit_pool(d, p, g, y)  # 每个个体在每个横轴位置只算一次"
+            ]
+            if recipe.unit and any(layer.summary != "none" for layer in recipe.layers)
+            else []
+        ),
         "                pools.append(pool)",
     ]
     logs = (recipe.scale in ("log_x", "log_xy"), recipe.scale in ("log_y", "log_xy"))
@@ -3805,6 +3855,8 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
             with_points,
             recipe.convention == "survival",
         ):
+            if recipe.unit and layer.summary != "none":  # 汇总按个体等权
+                line = re.sub(r"\bpool\b", "means", line)
             if refs:
                 line = line.replace(
                     "visible=dots_apart(xs, ax)", "visible=yi not in REFS and dots_apart(xs, ax)"
@@ -4473,7 +4525,8 @@ def _filled(expr: str, summary, prefix: str = "") -> str:
     fill = summary.fill_down
     if summary.stat_column is not None:
         return f"{prefix}drop_stat_rows({expr}, {summary.stat_column!r})"
-    return f"{prefix}fill_groups({expr}, {list(fill)!r})" if fill else expr
+    keep = f", {list(summary.fill_blank)!r}" if summary.fill_blank else ""
+    return f"{prefix}fill_groups({expr}, {list(fill)!r}{keep})" if fill else expr
 
 
 def _xlsx_reader_expr(entry, data: str, sheet: str, prefix: str = "") -> str:
@@ -5333,16 +5386,25 @@ def fit_comment(fits: list[dict]) -> str:
 
 def _expected_comparison(values, recipe) -> list[dict]:
     d = comparison_data(
-        values.columns, values.rows, recipe.x, recipe.y[0], recipe.group, recipe.facet, recipe.order
+        values.columns,
+        values.rows,
+        recipe.x,
+        recipe.y[0],
+        recipe.group,
+        recipe.facet,
+        recipe.order,
+        unit=recipe.unit,
     )
     ng = len(d["groups"])
     tags = _layer_tags(recipe)
     out = []
     for p in d["panels"]:
         for gi, g in enumerate(d["groups"]):
-            cells = comparison_cells(d, p, g)
+            raw = comparison_cells(d, p, g)
+            means = comparison_unit_cells(d, p, g) if recipe.unit else raw
             for layer, tag in zip(recipe.layers, tags):
                 m, s = layer.mark, layer.summary
+                cells = raw if m in ("points", "jitter") else means
                 lab = make_label(tag, g, p)
                 if m in ("points", "jitter"):
                     xs, ys = comparison_points(cells, gi, ng, m == "jitter")
@@ -5487,6 +5549,7 @@ def _expected_trend(values, recipe, fits: list | None = None) -> list[dict]:
             for y in recipe.y:
                 ytag = y if len(recipe.y) > 1 else ""
                 pool = trend_pool(d, p, g, y)
+                means = trend_unit_pool(d, p, g, y) if recipe.unit else pool
                 for layer, tag in zip(recipe.layers, tags):
                     m, s = layer.mark, layer.summary
                     if draw and draw[recipe.y.index(y)] == ("line" if m == "points" else "points"):
@@ -5512,7 +5575,7 @@ def _expected_trend(values, recipe, fits: list | None = None) -> list[dict]:
                                         )
                                     )
                         else:
-                            cx, cc, _lo, _hi = trend_centers(pool, s)
+                            cx, cc, _lo, _hi = trend_centers(means, s)
                             ln = line_xy(cx, cc)
                             if ln:
                                 out.append(_entry(lab, "xy", _interleave(*ln), (len(ln[0]), 2)))
@@ -5536,7 +5599,7 @@ def _expected_trend(values, recipe, fits: list | None = None) -> list[dict]:
                                     )
                                 )
                     elif m == "hline_summary":
-                        seg = hline_segment(pool, s)
+                        seg = hline_segment(means, s)
                         if seg:
                             out.append(_entry(lab, "xy", _interleave(*seg), (len(seg[0]), 2)))
         if recipe.convention == "unit_diagonal":

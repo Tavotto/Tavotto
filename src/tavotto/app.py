@@ -1389,6 +1389,8 @@ def api_experiments():
             engine_artifactcontext.EXPERIMENT: engine_artifactcontext.script_backed_enabled(),
             # 提问回答用结构块（ADR 0245）：默认开（12-21），`ai.answer_blocks.enabled` 显式 false 才关
             "answer_blocks": engine_changeplan.answer_blocks_enabled(),
+            # 打开 Origin 工程：默认关，前端据此决定出不出入口
+            "origin_projects": engine_config.origin_projects_enabled(),
         }
     )
     resp.headers["Cache-Control"] = "no-store"
@@ -3143,6 +3145,8 @@ def _plan_origin_page(body, project):
 @app.get("/api/assets/origin-preview/<digest>")
 def api_origin_page_preview(digest):
     """Read the page thumbnail from the immutable project retained at import."""
+    if not engine_config.origin_projects_enabled():
+        abort(404)
     from .engine import originchart
 
     require_project()
@@ -3165,6 +3169,8 @@ def api_origin_page_preview(digest):
 @app.post("/api/assets/origin-copy")
 def api_origin_copy():
     """Verify every submitted panel against the same final native file, then publish one copy."""
+    if not engine_config.origin_projects_enabled():
+        abort(404)
     from .engine import originchart, originwrite
     from .rendercore.renderhost import RenderChildError
 
@@ -3344,7 +3350,10 @@ def api_assets_import():
         return _import_error("asset_import_empty", 400)
     if len(data) > limit:
         return _import_error("asset_import_too_large", 413, too_large)
+    origin_enabled = engine_config.origin_projects_enabled()
     archived_source = request.args.get("origin_sha256")
+    if archived_source is not None and not origin_enabled:
+        return _import_error("asset_import_unsupported_type", 415)
     if archived_source is not None:
         if (
             data
@@ -3365,7 +3374,7 @@ def api_assets_import():
     requested_name = request.args.get("name", "")
     imported_chart = None
     from_origin = False
-    if data.startswith(b"CPYUA "):
+    if origin_enabled and data.startswith(b"CPYUA "):
         from .engine import chartprofile, opju, originchart, originlayers
 
         selected = None

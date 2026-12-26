@@ -127,8 +127,15 @@ describe('explicit probe admits only trusted actual-execution facts', () => {
     const fact = executionFact()
     running.resolve({ ...ok([desc('a'), desc('b')]), figure_snapshot_invalidation: fact })
     await run
-    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(fact, 'probe-project')
+    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(fact, 'probe-project', 'user')
     setCurrentProjectId(null)
+  })
+
+  it('a program-started run (export auto-run) is passive, not a user rerun', async () => {
+    const fact = executionFact()
+    mockProbe.mockResolvedValueOnce({ ...ok([desc('a')]), figure_snapshot_invalidation: fact })
+    await useScriptRunStore.getState().run('fig.py', undefined, 'passive')
+    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(fact, null, 'passive')
   })
 
   it('successful captured descriptors alone never imply that user code actually ran', async () => {
@@ -142,7 +149,7 @@ describe('explicit probe admits only trusted actual-execution facts', () => {
       const fact = executionFact()
       mockProbe.mockResolvedValueOnce({ ...failed(code), figure_snapshot_invalidation: fact })
       await useScriptRunStore.getState().run('fig.py')
-      expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(fact, null)
+      expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(fact, null, 'user')
     },
   )
 
@@ -158,7 +165,7 @@ describe('explicit probe admits only trusted actual-execution facts', () => {
     const fact = executionFact({ source_ids: [] })
     mockProbe.mockResolvedValueOnce({ ...ok([]), figure_snapshot_invalidation: fact })
     await useScriptRunStore.getState().run('fig.py')
-    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(fact, null)
+    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(fact, null, 'user')
   })
 
   it('an HTTP failure after execution forwards the fact from its error envelope', async () => {
@@ -167,7 +174,7 @@ describe('explicit probe admits only trusted actual-execution facts', () => {
       code: 'script_probe_failed', figure_snapshot_invalidation: fact,
     }))
     await useScriptRunStore.getState().run('fig.py')
-    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(fact, null)
+    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(fact, null, 'user')
     expect(state().phase).toBe('failed')
   })
 
@@ -182,7 +189,7 @@ describe('explicit probe admits only trusted actual-execution facts', () => {
     mockProbe.mockResolvedValueOnce({ ...ok([]), figure_snapshot_invalidation: fact })
     await useScriptRunStore.getState().run('fig.py', 'config-2')
     expect(mockProbe).toHaveBeenCalledWith('fig.py', undefined, { run_config: 'config-2' })
-    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(fact, null)
+    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(fact, null, 'user')
   })
 
   it('missing owner configuration is not guessed as the default run', async () => {

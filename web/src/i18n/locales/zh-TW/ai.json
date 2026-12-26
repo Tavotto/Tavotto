@@ -1107,6 +1107,7 @@
       "errColumn": "誤差線取自「{{column}}」欄",
       "errMissing": "有 {{count}} 處只有一個數值，無法計算誤差線",
       "errMissingOne": "「{{label}}」只有一個數值，無法計算誤差線",
+      "unitMeans": "平均值與誤差按「{{column}}」的 {{n}} 個個體計算，每個個體權重相同",
       "bandMissing": "有 {{count}} 處只有一個數值，無法計算誤差帶",
       "bandMissingOne": "「{{label}}」只有一個數值，無法計算誤差帶",
       "listJoin": "、",

@@ -89,7 +89,7 @@ function observeNativeExecution(session: NativeSessionInfo, previous: NativeSess
   if (!fact) return
   const key = nativeExecutionKey(session.session_id, fact.execution_id)
   if (!previous) baselineExecutions.add(key)
-  if (!baselineExecutions.has(key)) observeFigureExecution(fact, pj)
+  if (!baselineExecutions.has(key)) observeFigureExecution(fact, pj, 'user')
 }
 
 /**
@@ -354,7 +354,7 @@ export const useNativeSessionStore = create<NativeSessionStore>((set, get) => ({
         (res.session.sequence === current.sequence && (!currentFact || currentFact.execution_id === fact?.execution_id))
       if (fresh && owner.still() && res.pj && res.pj === owner.pj && fact) {
         baselineExecutions.delete(nativeExecutionKey(res.session.session_id, fact.execution_id))
-        observeFigureExecution(fact, owner.pj)
+        observeFigureExecution(fact, owner.pj, 'user')
       } else if (fact && !hasAcceptedFigureExecution(res.pj ?? null, fact.execution_id)) {
         // A late/foreign approval can keep its card, but its already-finished
         // execution must not acquire document authority through a later action.
@@ -455,7 +455,7 @@ export const useNativeSessionStore = create<NativeSessionStore>((set, get) => ({
       if (!owner.still()) return
       const execution = res.figure_snapshot_invalidation ?? res.session.figure_snapshot_invalidation
       const acceptedExecution = acceptsExecution(execution)
-      if (acceptedExecution) observeFigureExecution(execution, owner.pj)
+      if (acceptedExecution) observeFigureExecution(execution, owner.pj, 'user')
       set((s) => ({
         sessions: { ...s.sessions, [sessionId]: res.session },
         errors: { ...s.errors, [sessionId]: null },
@@ -470,7 +470,7 @@ export const useNativeSessionStore = create<NativeSessionStore>((set, get) => ({
       if (get().epoch !== epoch) return
       if (owner.still() && e instanceof ApiError) {
         const execution = e.body.figure_snapshot_invalidation as NativeSessionInfo['figure_snapshot_invalidation']
-        if (acceptsExecution(execution)) observeFigureExecution(execution, owner.pj)
+        if (acceptsExecution(execution)) observeFigureExecution(execution, owner.pj, 'user')
       }
       // build 失败不改变会话状态——那由 SSE 说了算。这里只记一条原因。
       set((s) => ({
@@ -699,13 +699,13 @@ function captureNativeExecutionResponse(sessionId: string) {
       const fact = session.figure_snapshot_invalidation
       const currentFact = current?.figure_snapshot_invalidation
       if (current && session.sequence === current.sequence && currentFact && currentFact.execution_id !== fact?.execution_id) return
-      if (fact && ownsSession() && !baselineExecutions.has(nativeExecutionKey(sessionId, fact.execution_id))) observeFigureExecution(fact, owner.pj)
+      if (fact && ownsSession() && !baselineExecutions.has(nativeExecutionKey(sessionId, fact.execution_id))) observeFigureExecution(fact, owner.pj, 'user')
       useNativeSessionStore.setState(s => ({ sessions: { ...s.sessions, [sessionId]: session } }))
     },
     acceptError: (error: unknown) => {
       if (!(error instanceof ApiError)) return
       const execution = error.body.figure_snapshot_invalidation as NativeSessionInfo['figure_snapshot_invalidation']
-      if (acceptsExecution(execution)) observeFigureExecution(execution, owner.pj)
+      if (acceptsExecution(execution)) observeFigureExecution(execution, owner.pj, 'user')
     },
   }
 }

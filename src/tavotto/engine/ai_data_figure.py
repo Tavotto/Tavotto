@@ -456,8 +456,12 @@ class DataSummary:
     #: 读法的一部分（XLSX，ADR 0246）：表头有两三层、或夹着整列为空的分隔列时 `(层数, 列名, 删掉的列下标)`——从 `header_row` 起的
     #: `层数` 行是表头，列名是父进程拼好的（`<组> · <下层>`）。脚本照抄（`read_xlsx(…, layers=…)`）；None = 读法不变。不进 `to_dict`
     header_layers: tuple | None = None
+    #: 表头上方的标题 / 说明行（原文，只看文字；点名了一块时只取这一块那几列上方的）：判断这张表在记什么时与列名、工作表名一起看。不进 `to_dict`、不外发
+    titles: tuple[str, ...] = ()
     #: 组名只写在每组第一行、下面空着（合并单元格也是这样）时要往下补的列下标（`_groups_once`）；读法的一部分，脚本多包一层 `fill_groups(…)`。空 = 读法不变
     fill_down: tuple[int, ...] = ()
+    #: 组名那一列有合并单元格时，落在合并范围之外的空行（数据行下标，0 起）：归哪一组不知道，不补（ADR 0247 修订 2026-12-26）
+    fill_blank: tuple[int, ...] = ()
     #: 观测上方或下方附着的汇总行（`Mean` / `SEM` / `n`）写在第几列（`_stat_rows`）：那几行不是观测，读表时去掉；读法的一部分，脚本多包一层
     #: `drop_stat_rows(…)`。None = 读法不变。`stat_rows` 是去掉的那几行 `((行名, 行号), …)`，行号不知道时为 0；只是事实，不进 `to_dict`
     stat_column: int | None = None
@@ -829,14 +833,17 @@ def split_interval_cells(header, rows):
     return out, rows
 
 
-def fill_groups(table, cols):
+def fill_groups(table, cols, blank=()):
     """`(表头, 数据行)` → 同样的一对：`cols` 这几列的空格子接上面那一格（组名只写在每组第一行）。**运行时函数**：该不该补只在父进程判一次
-    （`_groups_once`），脚本照抄结果。只改读进来的表，不碰用户的文件。"""
+    （`_groups_once`），脚本照抄结果。`blank` 是不许补的数据行（下标）：表里有合并单元格、这几行在范围之外。只改读进来的表，不碰用户的文件。"""
     header, rows = table[:2]
     out = [list(r) for r in rows]
+    skip = set(blank)  # 脚本里写成元组；大表里几乎每行都可能在内，逐行查元组是平方时间
     for j in cols:
         last = ""
-        for r in out:
+        for i, r in enumerate(out):
+            if i in skip:
+                continue
             last = r[j] = r[j] if r[j].strip() else last
     return header, out
 
@@ -1875,6 +1882,23 @@ def _groups_once(body) -> bool:
     return True
 
 
+def _outside_merges(rows, row_numbers, merges) -> tuple[int, ...]:
+    """组名那一列（第 0 列）用了合并单元格时，空着又不在任何一处合并范围里的数据行（下标）。合并的边界写明了每组到哪一行为止，
+    边界之外的空格是「不知道是哪一组」，不接上面的组名。这一列一处合并都没有 = 空（组名只写一次、下面留空的常见写法，照旧补）。
+    `merges`：竖着的合并 `(起行, 止行, 列)`，行是工作表行号；`row_numbers` 含表头那一行。"""
+    spans = [(a, b) for a, b, col in merges if col == 0]
+    if not spans or not row_numbers or len(row_numbers) != len(rows) + 1:
+        return ()
+    spans = [(a, b) for a, b in spans if any(a <= n <= b for n in row_numbers[1:])]
+    if not spans:
+        return ()
+    return tuple(
+        i
+        for i, (n, r) in enumerate(zip(row_numbers[1:], rows))
+        if not r[0].strip() and not any(a <= n <= b for a, b in spans)
+    )
+
+
 #: 汇总行的名字：均值 / 中位数一类、离散度一类、样本量一类（GraphPad Prism「列统计」导出的写法也在内）
 _STAT_CENTRE = re.compile(
     r"(?:geometric\s+)?(?:mean|average|avg|median)|平均值?|均值|均数|平均数|中位数", re.I
@@ -2209,6 +2233,21 @@ def _lead(lines: list[str], header_line: int) -> tuple[tuple[int, str], ...]:
             out.append((n, _clip_line(lines[n - 1])))
             if len(out) >= LEAD_MAX_LINES:
                 break
+    return tuple(out)
+
+
+def _titles(book, sheet, s: DataSummary) -> tuple[str, ...]:
+    """工作簿里表头上方的文字（标题、说明）；点名了一块时只看这一块那几列，免得把旁边那张表的标题算进来。"""
+    if s.header_line is None:
+        return ()
+    c0, _r0, c1, _r1 = region_bounds(s.region) if s.region else (0, 0, MAX_COLUMNS, 0)
+    out = []
+    for n, row in zip(getattr(book, "row_numbers", ()), book.read(book.resolve(sheet).index)):
+        if n >= s.header_line or len(out) >= LEAD_MAX_LINES:
+            break
+        text = " ".join(c.strip() for c in row[c0 : c1 + 1] if c.strip())
+        if text:
+            out.append(_clip_line(text))
     return tuple(out)
 
 
@@ -3287,13 +3326,14 @@ def inspect_data_source(
     if suffix in XLSX_SUFFIXES or (v2 and suffix not in _SUFFIX_KIND and table_kind(p) == "xlsx"):
         try:
             with xlsxread.XlsxBook(p) as book:
-                return _summarize_book(
+                out = _summarize_book(
                     book,
                     sheet,
                     parse=parse_cell if v2 else None,
                     header_row=header_row if v2 else None,
                     region=region,
                 )
+                return replace(out, titles=_titles(book, sheet, out)) if v2 else out
         except xlsxread.XlsxError as exc:
             raise _from_xlsx_error(exc) from None
     if region is not None:
@@ -3305,7 +3345,7 @@ def inspect_data_source(
         if info.summary.large is not None and not allow_large:
             # 大表的摘要没有行数据：不认大表的调用方（合画、v1 之外的老入口）一律拒，绝不拿一张空行的表当成读过了
             raise DataSourceError("data_too_large")
-        return info.summary
+        return replace(info.summary, titles=tuple(text for _n, text in info.lead))
     table, sha, size = _read_delimited(p, "\t" if suffix in TSV_SUFFIXES else ",")
     return _summarize(
         table,
@@ -3468,6 +3508,12 @@ def _summarize_book(
             return tag_columns(header, body, delimiter)
         return settle_percent_scale(body, named)
 
+    def down_merges(region, drop=()):
+        # 竖着的合并，列号改成从读进来的第一列数（只读一块、删掉了左边的空列时）
+        c0 = _col_index(re.match(r"[A-Z]+", region)[0]) if region else 0
+        first = c0 + next(i for i in range(len(drop) + 1) if i not in drop)
+        return tuple((a, b, c - first) for a, b, c in getattr(book, "down_merges", ()))
+
     def layered(tbl, nums_all, found, region, picked=None):
         # 两三层表头 / 分隔列（ADR 0246）：表从第一层起；列名与删掉的列由 `xlsx_layers` 定，读表用运行时的 `layered_table`（脚本照抄同一组参数）
         first, depth, names, drop = found
@@ -3489,6 +3535,7 @@ def _summarize_book(
                 keep_rows=keep_rows,
                 parse=parse,
                 max_columns=book.max_columns,
+                down_merges=down_merges(region, drop),
                 header_row=first,
                 header_line=line,
             ),
@@ -3518,6 +3565,7 @@ def _summarize_book(
             _summarize(
                 rows,
                 row_numbers=nums,
+                down_merges=down_merges(region),
                 path_name=book.name,
                 sha256=book.raw_sha256,
                 size=book.size,
@@ -3842,6 +3890,7 @@ def _summarize(
     no_header: bool = False,
     max_columns: int | None = None,
     fill_once: bool = True,
+    down_merges: tuple[tuple[int, int, int], ...] = (),
 ) -> DataSummary:
     #: `fill_once=False`：这张表是拼出来的（合画），各份读的时候已经判过补不补组名，脚本只按各份的读法补——这里不许再判一次
     #: 单元格规则：默认 v1 的（不认千分位）；v2 传 `parse_cell`
@@ -3881,8 +3930,10 @@ def _summarize(
         if len(r) != len(header):
             raise DataSourceError("data_ragged")
     fill = (0,) if v2 and fill_once and _groups_once(rows) else ()
+    blank: tuple[int, ...] = ()
     if fill:
-        header, rows = fill_groups((header, rows), fill)
+        blank = _outside_merges(rows, row_numbers, down_merges)
+        header, rows = fill_groups((header, rows), fill, blank)
     stat_column, stat_rows = None, ()
     if v2 and fill_once and not fill and (found := _stat_rows(rows)) is not None:
         stat_column, at = found
@@ -3956,6 +4007,7 @@ def _summarize(
         col_units=unit_row_map(header, unit_cells),
         no_header=no_header,
         fill_down=fill,
+        fill_blank=blank,
         stat_column=stat_column,
         clock_mode=clock,
         stat_rows=stat_rows,

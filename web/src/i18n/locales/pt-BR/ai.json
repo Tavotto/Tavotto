@@ -1149,6 +1149,7 @@
       "errColumn": "barras de erro da coluna “{{column}}”",
       "errMissing": "{{count}} posições têm apenas um valor, por isso não é possível calcular a barra de erro",
       "errMissingOne": "“{{label}}” tem apenas um valor, por isso não é possível calcular a barra de erro",
+      "unitMeans": "as médias e os erros são calculados a partir dos indivíduos de “{{column}}” (n = {{n}}), todos com o mesmo peso",
       "bandMissing": "{{count}} posições têm apenas um valor, por isso não é possível calcular a faixa de erro",
       "bandMissingOne": "“{{label}}” tem apenas um valor, por isso não é possível calcular a faixa de erro",
       "listJoin": ", ",

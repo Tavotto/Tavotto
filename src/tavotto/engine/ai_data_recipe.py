@@ -3236,12 +3236,30 @@ def _cat(s: adf.DataSummary, col: str | None) -> str | None:
     return col if col is not None and col in s.groups else None
 
 
-def _count_by(v: _Values, keys: list[tuple], col: str) -> dict[tuple, int]:
+def _count_by(v: _Values, keys: list[tuple], col: str, unit: str | None = None) -> dict[tuple, int]:
+    """每个格子里有几个数；给了个体编号列 = 有几个个体（均值、误差、箱线都按个体算，测量次数不算样本量）。"""
+    if unit is not None:
+        seen: dict[tuple, set[str]] = {}
+        for k, u, y in zip(keys, v.cells(unit), v.nums(col)):
+            if y is not None and u:
+                seen.setdefault(k, set()).add(u)
+        return {k: len(us) for k, us in seen.items()}
     out: dict[tuple, int] = {}
     for k, y in zip(keys, v.nums(col)):
         if y is not None:
             out[k] = out.get(k, 0) + 1
     return out
+
+
+def _measured_again(s: adf.DataSummary | None, unit: str, x: str | None, ys, by=()) -> bool:
+    """有没有个体在同一个位置（横轴 × 分组 × 分面）上测了不止一次。"""
+    if s is None or not s.rows:
+        return False
+    v = _Values(s)
+    at = v.nums(x) if x is not None and s.per_column[x].kind != "text" else None
+    at = at if at is not None else v.keys([x])
+    keys = list(zip(v.cells(unit), at, v.keys(list(by))))
+    return any(k[0] and n > 1 for y in ys for k, n in _count_by(v, keys, y).items())
 
 
 def is_field_recipe(r: FigureRecipe) -> bool:
@@ -3455,7 +3473,7 @@ def _value_problems(
     finite_y = [y for c in r.y for y in v.nums(c) if y is not None]
 
     if marks & BOX_MARKS:
-        n = _count_by(v, cell_keys, y0)
+        n = _count_by(v, cell_keys, y0, r.unit)
         if n and min(n.values()) < MIN_N_BOX:
             P.append(Problem("box_violin_n_small", "layers", f"min_n={min(n.values())}"))
     if marks & HIST_MARKS:
@@ -3469,17 +3487,12 @@ def _value_problems(
         worst: float | None = None
         for yc in r.y:
             if xcat is not None or r.x is None:
-                pos = list(zip(cell_keys, v.nums(yc)))
+                per_pos = _count_by(v, cell_keys, yc, r.unit)
             else:
-                pos = [
-                    ((g, xv), yv)
-                    for g, xv, yv in zip(v.keys([r.group, r.facet]), v.nums(r.x), v.nums(yc))
-                    if xv is not None
-                ]
-            per_pos: dict[tuple, int] = {}
-            for k, yv in pos:
-                if yv is not None:
-                    per_pos[k] = per_pos.get(k, 0) + 1
+                at = list(zip(v.keys([r.group, r.facet]), v.nums(r.x)))
+                per_pos = {
+                    k: n for k, n in _count_by(v, at, yc, r.unit).items() if k[1] is not None
+                }
             if per_pos:
                 share = sum(1 for c in per_pos.values() if c >= MIN_N_BAND) / len(per_pos)
                 worst = share if worst is None else min(worst, share)
@@ -4195,6 +4208,24 @@ def validate_recipe(
     if spec.unit == "no" and recipe.unit is not None:
         P.append(Problem("roles_invalid", "unit"))
     if spec.unit == "required" and recipe.unit is None:
+        P.append(Problem("unit_required", "unit"))
+    elif (
+        confirmed.design == "repeated"
+        and recipe.unit is None
+        and confirmed.unit_col in s.per_column
+        and cols_ok
+        and not recipe.stack
+        and any(
+            ly.summary != SUMMARY_NONE
+            or ly.mark == "fit_line"
+            or (ly.mark in BOX_MARKS and spec.unit != "no")
+            for ly in recipe.layers
+        )
+        and _measured_again(
+            values, confirmed.unit_col, recipe.x, recipe.y, (recipe.group, recipe.facet)
+        )
+    ):
+        # 确认了重复测量、同一个体在同一位置测了几次：均值、误差、拟合线都不许按行等权（不管配方是规则、AI 还是参考图给的）
         P.append(Problem("unit_required", "unit"))
     if recipe.paired and not spec.paired:
         P.append(Problem("roles_invalid", "paired"))
@@ -6812,7 +6843,8 @@ def default_candidates(
     elif unasked and (summed := _mean_with_error(values)) is not None:
         picks = {**(picks or {}), "x": summed[0], "y": summed[1]}
 
-    events = unasked and event_table(values) is not None
+    records = event_table(values) if not cells else None
+    events = records is not None and (unasked or _picks_all(picks or {}, *records))
 
     def core(p, rules=cells):
         return _default_candidates_core(
@@ -6840,7 +6872,9 @@ def default_candidates(
         if isinstance(out, MixedCells):  # 重复写的表头让数值列夹了文字：其余备选不画那几行
             skip = {c["column"]: CellRule(c["column"], "skip") for c in out.columns}
             out = core(answered, skip)
-        return _with_events(profile, out, table, sheet, confirmed, values, dict(picks or {}))
+        return _with_events(
+            profile, out, table, sheet, confirmed, values, dict(picks or {}), lead=unasked
+        )
     if not cells:
         out = _with_named_rows(out, values, dict(picks or {}), hint, core)
     if not cells and (picks or {}).get("replicates") != "off":
@@ -6923,7 +6957,8 @@ def named_figure(
         want.append((f[0], tuple(f[1])))
     if values.layout == "wide" and conventions.subjects(tuple(values.columns[1:])):
         want.append((values.columns[0], tuple(values.columns[1:])))
-    for found in (survival_columns(values), event_table(values)):  # 生存表：算好的、逐个个体的
+    records = event_table(values) if event_table_sure(values) else None
+    for found in (survival_columns(values), records):  # 生存表：算好的、逐个个体的
         if found is not None:
             want.append((found[0], tuple(found[1])))
     if adf._mentioned(hint or "", values.columns):
@@ -7348,10 +7383,16 @@ KM_MAX_GROUPS = 8
 KM_MIN_SUBJECTS = 3
 
 
+def _says_survival(s: adf.DataSummary) -> bool:
+    """列名、工作表名、文件名或表头上方的标题行写着生存、存活、寿命。认表与排第一用同一份文字依据。"""
+    return conventions.lifetime_named((*s.columns, s.sheet, s.path_name, *s.titles))
+
+
 def event_table(s: adf.DataSummary | None) -> tuple[str, tuple[str, ...]] | None:
     """逐个个体记录的生存表（GraphPad Prism 的写法）→ `(时间列, (各组…))`；不是 = None。
-    第一列名字说的是时间；其余 1–8 列各是一组，一行一个个体（`adf.km_curves` 的读法，不合格的行一行都不许有）；每组至少 3 个个体、
-    1 个事件。0 / 1 表本身不说明是生存：另要列名 / 工作表名 / 文件名写着生存、存活，或时间列名只用于随访（days elapsed、随访）。"""
+    第一列名字说的是时间；其余 1–8 列各是一组，一行一个个体（`adf.km_curves` 的读法，不合格的行一行都不许有）；每组至少 3 个个体，
+    整张表至少 1 个事件——某一组全部删失是正常的结果（生存率保持 1）。0 / 1 表本身不说明是生存：另要有文字写明（`_says_survival`），
+    或时间列名常用于随访（days elapsed、随访）。够不够排第一另看 `event_table_sure`。"""
     if (
         s is None
         or s.large is not None
@@ -7360,18 +7401,23 @@ def event_table(s: adf.DataSummary | None) -> tuple[str, tuple[str, ...]] | None
     ):
         return None
     x, ys = s.columns[0], tuple(s.columns[1:])
-    if not conventions.time_axis(x) or not (
-        conventions.follow_up_axis(x)
-        or conventions.survival_named((*s.columns, s.sheet, s.path_name))
-    ):
+    if not conventions.time_axis(x) or not (conventions.follow_up_axis(x) or _says_survival(s)):
         return None
     try:
         curves = adf.km_curves(s.columns, s.rows, x, ys)
     except (ValueError, IndexError):
         return None
-    if any(n < KM_MIN_SUBJECTS or surv[-1] >= 1 for _t, surv, _ct, _cs, n in curves):
+    if any(n < KM_MIN_SUBJECTS for *_rest, n in curves) or all(
+        surv[-1] >= 1 for _t, surv, *_rest in curves
+    ):
         return None
     return x, ys
+
+
+def event_table_sure(s: adf.DataSummary | None) -> bool:
+    """`event_table` 认得的表，生存曲线能不能直接排第一：要有文字写明这是生存记录（列名、工作表名、文件名或表头上方的标题行里的生存、存活、寿命）。
+    0 / 1 的取值与时间的排法都不算证据——设备逐日的开关状态缺测一天、换两行次序，和逐个个体的记录分不开。没写明 = 生存曲线留在备选里，由用户选（ADR 0178 修订 2026-12-26）。"""
+    return event_table(s) is not None and _says_survival(s)
 
 
 def event_recipe(table: str, sheet: str | None, x: str, ys: tuple[str, ...]) -> FigureRecipe:
@@ -7388,6 +7434,18 @@ def event_recipe(table: str, sheet: str | None, x: str, ys: tuple[str, ...]) -> 
     )
 
 
+def _picks_all(picks: dict, x: str, ys: tuple[str, ...]) -> bool:
+    """点的列正好是整张表（时间 + 全部组）：不是在挑其中几组，生存曲线仍留在备选里（「读懂数据」的建议就是这样点的）。"""
+    y = picks.get("y")
+    chosen = (y,) if isinstance(y, str) else tuple(y or ())
+    return (
+        picks.get("x") in (None, "unsure", x)
+        and set(chosen) == set(ys)
+        and all(picks.get(k) in (None, "unsure", "none") for k in ("group", "unit", "facet"))
+        and not picks.get("wide")
+    )
+
+
 def _with_events(
     profile: adf.FolderProfile,
     cands,
@@ -7396,8 +7454,11 @@ def _with_events(
     confirmed: Confirmed,
     values: adf.DataSummary,
     picks: dict,
+    *,
+    lead: bool,
 ):
-    """逐个个体记录的生存表（`event_table`）：算出的生存曲线排第一，原来的备选留在后面。要了对数纵轴 = 原样返回。"""
+    """逐个个体记录的生存表（`event_table`）：算出的生存曲线排第一，原来的备选留在后面；没有文字写明（`event_table_sure`）或列是点过的（`lead` 为假）时排第二，首选与列角色都不动。
+    要了对数纵轴 = 原样返回。"""
     if (
         not isinstance(cands, Candidates)
         or confirmed.design in ("paired", "repeated")
@@ -7408,6 +7469,9 @@ def _with_events(
     rec = event_recipe(cands.table, cands.sheet, x, ys)
     if validate_recipe(profile, rec, confirmed=confirmed, values=values):
         return cands
+    if cands.items and not (lead and event_table_sure(values)):
+        first, *rest = cands.items
+        return replace(cands, items=(first, Candidate("km_curve", rec), *rest)[:MAX_CANDIDATES])
     roles = {
         **{
             k: v
@@ -8464,6 +8528,7 @@ def _default_candidates_core(
                         ],
                         roles.ys,
                         x=x,
+                        unit=unit,
                         **log_x,
                         **gx,
                     ),
@@ -8472,7 +8537,7 @@ def _default_candidates_core(
             if sweep:
                 alts.pop()
             grp(*alts)
-            if unit:  # 个体线之外再给一张跨个体的汇总
+            if unit:  # 个体线之外再给一张跨个体的汇总：先求每个个体的均值，每个个体等权
                 grp(alts[-1])
         lines = groups[before_lines:]
         # 阻抗谱的弧线配一条回归直线没有意义：不给
@@ -8536,7 +8601,10 @@ def _default_candidates_core(
             method = None
             if lines and unit is None and not sweep and not log_x and not log_y_on:
                 method = _unordered_scatter(values, roles)
-            if method == "scatter":
+            if unit and _measured_again(view_values, unit, x, [y]):
+                # 同一个体在同一位置测了几次，按行拟合会给测得更多的个体加权。
+                grp(points)
+            elif method == "scatter":
                 groups[before_lines:before_lines] = [[points], [fit]]
             elif method == "scatter_fit":
                 groups.insert(before_lines, [fit, points])
@@ -8580,6 +8648,7 @@ def _default_candidates_core(
                     [y],
                     x=xc,
                     group=g2,
+                    unit=unit,
                 ),
             )
         )
@@ -8595,6 +8664,7 @@ def _default_candidates_core(
                         [y],
                         x=xc,
                         group=g2,
+                        unit=unit,
                     ),
                 )
                 for code, mark in (("box_points", "box"), ("violin_points", "violin"))
@@ -8625,6 +8695,7 @@ def _default_candidates_core(
                     [("bar", "mean_sd", "main"), ("errorbar", "mean_sd", "overlay")],
                     [y],
                     x=cats[0],
+                    unit=unit,
                 ),
             )
         )
