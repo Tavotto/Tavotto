@@ -119,6 +119,9 @@
     "failed": "“{{name}}”をスクリプトに変換できませんでした。{{reason}}"
   },
   "canvasDrop": {
+    "originSymbolAppearance": "{{names}} の一部の記号は簡略化したスタイルで表示されています。ご確認ください。",
+    "originPlotOrder": "{{names}} のプロットの重なり順が Origin と異なる場合があります。ご確認ください。",
+    "originReferenceLinesUnread": "{{names}} の参照線を読み取れませんでした。Origin でご確認ください。",
     "running": "“{{name}}”を実行中です。作成された図はこのキャンバスに配置されます。",
     "runningFirst_other": "“{{name}}”を実行中です。ほかの {{count}} 個のスクリプトは今回実行されていません。",
     "openedAndRunning": "“{{name}}”があるプロジェクトを開き、実行を開始しました。",

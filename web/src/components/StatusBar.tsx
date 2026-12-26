@@ -196,6 +196,8 @@ function Toast({
   const error = tone === 'error'
   // 带第二行的错误提示（「怎么做」必须读得全）：两行都折行不截断，四个操作同一条中线，窄窗口整组落到下一行
   const tall = error && !plain && typeof subline === 'string'
+  // 几条提示合成一条时一句一行，排成多行卡片，不做成大胶囊
+  const stacked = !error && !subline && text.includes('\n')
   return (
     <div
       {...rest}
@@ -221,6 +223,7 @@ function Toast({
         // 右侧留白按最后一件算，看上去与左边的 14 相等：文字 14；× 的图形在 20 的钮里已缩进 4；动作钮自带内边距
         onClose ? 'pr-2.5' : action ? 'pr-1' : 'pr-3.5',
         tall && 'max-w-[min(640px,100%)] flex-wrap justify-end gap-y-0.5 rounded-panel py-2',
+        stacked && 'max-w-[min(640px,100%)] items-start rounded-panel py-2 [&>[aria-label]]:mt-0.5 [&>span:first-child]:mt-1',
         'toast-stack',
         // 画布浮层玻璃（宪法第二十二节）；错误 toast 常驻到用户关掉、要完整读完，保持实底
         error ? 'bg-surface' : 'glass-chrome',
@@ -258,7 +261,7 @@ function Toast({
             </span>
           </div>
         ) : (
-          <SwapText className="min-w-0 flex-1" text={text} />
+          <SwapText className={cn('min-w-0 flex-1', stacked && 'whitespace-pre-line')} text={text} />
         )
       )}
       {action && (

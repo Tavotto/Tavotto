@@ -136,6 +136,8 @@ def read(raw, curves, locations, stop, texts, text_locations, *, pen_heads=None)
                 return None
             spans.append((first, _end(raw, after, stop)))
     except opju.OriginFormatError:
+        # The curves keep their listed order, so one may cover another differently.
+        opju.note_unread("plot_order")
         return None
     by_id = {key: index for index, key in enumerate(sorted(ids), 1)}
     numbers = tuple(by_id[key] for key in ids)

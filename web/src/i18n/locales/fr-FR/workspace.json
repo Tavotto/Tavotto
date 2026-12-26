@@ -127,6 +127,9 @@
     "failed": "Impossible de convertir « {{name}} » en script. {{reason}}"
   },
   "canvasDrop": {
+    "originSymbolAppearance": "Certains symboles de {{names}} sont affichés dans un style simplifié.",
+    "originPlotOrder": "L’ordre de superposition des tracés de {{names}} peut différer de celui d’Origin.",
+    "originReferenceLinesUnread": "Les lignes de référence de {{names}} n’ont pas pu être lues. Consultez-les dans Origin.",
     "running": "Exécution de « {{name}} ». Sa figure sera placée sur ce canevas.",
     "runningFirst_one": "Exécution de « {{name}} ». {{count}} autre script n’a pas été exécuté cette fois-ci.",
     "runningFirst_many": "Exécution de « {{name}} ». Les {{count}} autres scripts n’ont pas été exécutés cette fois-ci.",

@@ -127,6 +127,9 @@
     "failed": "Impossibile convertire “{{name}}” in uno script. {{reason}}"
   },
   "canvasDrop": {
+    "originSymbolAppearance": "Alcuni simboli di {{names}} sono mostrati con uno stile semplificato.",
+    "originPlotOrder": "L’ordine di sovrapposizione dei grafici di {{names}} può essere diverso da quello di Origin.",
+    "originReferenceLinesUnread": "Non è stato possibile leggere le linee di riferimento di {{names}}. Le consulti in Origin.",
     "running": "Esecuzione di “{{name}}” in corso. La figura verrà inserita in questa tela.",
     "runningFirst_one": "Esecuzione di “{{name}}” in corso. {{count}} altro script non è stato eseguito questa volta.",
     "runningFirst_many": "Esecuzione di “{{name}}” in corso. Gli altri {{count}} script non sono stati eseguiti questa volta.",

@@ -127,6 +127,9 @@
     "failed": "Não foi possível converter “{{name}}” em script. {{reason}}"
   },
   "canvasDrop": {
+    "originSymbolAppearance": "Alguns símbolos de {{names}} são exibidos em um estilo simplificado.",
+    "originPlotOrder": "A ordem de sobreposição dos gráficos de {{names}} pode ser diferente da do Origin.",
+    "originReferenceLinesUnread": "Não foi possível ler as linhas de referência de {{names}}. Consulte-as no Origin.",
     "running": "Executando “{{name}}”. A figura gerada será colocada nesta prancheta.",
     "runningFirst_one": "Executando “{{name}}”. {{count}} outro script não foi executado desta vez.",
     "runningFirst_many": "Executando “{{name}}”. {{count}} outros scripts não foram executados desta vez.",

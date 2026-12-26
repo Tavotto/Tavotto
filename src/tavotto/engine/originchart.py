@@ -1458,7 +1458,16 @@ def import_view(
         raise LayerSelectionRequired(name, readable, len(anchors), str(exc)) from exc
 
 
-def import_selected_page(
+def import_selected_page(raw: bytes, selected, engine: dict, **options):
+    """Open one page and report the appearance it could not read."""
+    with opju.track_unread() as unread:
+        source, chart, edits, omissions = _selected_page(raw, selected, engine, **options)
+    if added := [code for code in dict.fromkeys(unread) if code not in omissions]:
+        omissions = [*omissions, *added]
+    return source, chart, edits, omissions
+
+
+def _selected_page(
     raw: bytes,
     selected,
     engine: dict,
