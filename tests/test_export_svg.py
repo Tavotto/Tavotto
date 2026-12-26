@@ -2269,6 +2269,80 @@ def test_the_text_variant_follows_the_archive_not_later_edits(project, monkeypat
     assert not _source_title_kept(body, outputs["svg"])
 
 
+#: 常见画法各来一样：补写那一遍必须与存档判成同一幅画，否则「保存后仍可编辑」等于没修
+BUSY_SCRIPT = """import numpy as np
+import matplotlib.pyplot as plt
+
+def main():
+    fig, axs = plt.subplots(2, 2, figsize=(5, 4), LAYOUT)
+    x = np.linspace(0, 6, 30)
+    axs[0, 0].plot(x, np.sin(x), "o-", label="a"); axs[0, 0].plot(x, np.cos(x), "s--", label="b")
+    axs[0, 0].legend(); axs[0, 0].set_title("Source title")
+    im = axs[0, 1].imshow(np.arange(16).reshape(4, 4)); fig.colorbar(im, ax=axs[0, 1])
+    axs[1, 0].bar(["x", "y"], [1, 2], yerr=.2, hatch="//"); axs[1, 0].set_ylabel(r"$\\alpha^2$")
+    axs[1, 1].scatter(x, x**2, c=x); axs[1, 1].fill_between(x, x**2, alpha=.3)
+    fig.savefig("F.pdf")
+"""
+
+
+@pytest.mark.parametrize("layout", ["layout='constrained'", "layout='tight'", "dpi=100"])
+def test_ordinary_drawings_are_recognised_as_the_archived_picture(project, layout):
+    client, root = project
+    (root / "plot.py").write_text(BUSY_SCRIPT.replace("LAYOUT", layout), encoding="utf-8")
+    source = run_script(client)
+    patches, reference = _edited_and_saved(client, source)
+    value = spec(source, scope="original", patches=patches, reference=reference)
+    for _ in range(2):  # 再导一次也一样
+        body, outputs = output(client, value)
+        assert _source_title_kept(body, outputs["svg"])
+
+
+@pytest.mark.parametrize("scope", ["original", "canvas"])
+def test_a_formatter_that_changes_every_draw_keeps_the_archived_outlines(project, scope):
+    """回执相同不等于画面相同：计数器刻度每画一遍都变，文字版会与存档 PDF 对不上，就只交存档。"""
+    client, root = project
+    (root / "plot.py").write_text(FORMATTER_SCRIPT, encoding="utf-8")
+    source = run_script(client)
+    patches, reference = _edited_and_saved(client, source)
+    value = spec(source, scope=scope, formats=("svg", "pdf"), patches=patches, reference=reference)
+    body, outputs = output(client, value)
+    assert body["status"] == "done", body
+    assert not _source_title_kept(body, outputs["svg"])
+
+
+def test_an_unreadable_text_variant_falls_back_to_the_archive(project, monkeypatch):
+    client, _ = project
+    source = run_script(client)
+    patches, reference = _edited_and_saved(client, source)
+    read, denied = Path.read_bytes, []
+
+    def guarded(path):
+        if path.name.endswith(".text.svg"):
+            denied.append(path)
+            raise PermissionError(13, "in use")
+        return read(path)
+
+    monkeypatch.setattr(Path, "read_bytes", guarded)
+    value = spec(source, scope="original", patches=patches, reference=reference)
+    body, outputs = output(client, value)
+    assert denied and not _source_title_kept(body, outputs["svg"])
+
+
+def test_svg_picture_comparison_ignores_only_the_date_and_random_ids():
+    from tavotto.engine.artifactinspect import same_worker_svg
+
+    one = (
+        b'<svg><dc:date>2026-01-01</dc:date><path id="m0123456789" d="M 0 3"/><path id="pabcdef0123"/>'
+        b'<use xlink:href="#m0123456789" x="1"/><g clip-path="url(#pabcdef0123)"/><!-- 0123456789 --></svg>'
+    )
+    again = one.replace(b"2026-01-01", b"2027-02-02").replace(b"pabcdef0123", b"p9999999999")
+    assert same_worker_svg(one, again)
+    assert not same_worker_svg(one, again.replace(b'x="1"', b'x="2"'))
+    # 正文里长得像编号的数字也算内容；引用指到别的对象也不同
+    assert not same_worker_svg(one, one.replace(b"<!-- 0123456789", b"<!-- 0123456780"))
+    assert not same_worker_svg(one, one.replace(b'href="#m0123456789"', b'href="#mabcdef0123"'))
+
+
 def test_a_live_figure_of_another_run_lends_no_text(project, monkeypatch):
     """活 Figure 换过一次执行：文字版对不上存档，原样交存档的轮廓版。"""
     client, _ = project
