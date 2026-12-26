@@ -31,6 +31,7 @@ ORDER = (
     "title_perspective",
     "edge_tick_room",
     "diagonal_ticks",
+    "band_whiteout",
 )
 
 _applied: set[str] = set()
