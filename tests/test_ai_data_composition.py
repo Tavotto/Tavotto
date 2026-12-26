@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from tavotto.engine import ai_data_template as T
+from tavotto.engine import ai_data_figure as adf, ai_data_recipe as R, ai_data_template as T
 from tests.test_ai_data_propose import commit, project, propose  # noqa: F401
 
 PHASES = "sample,anatase_%,rutile_%,brookite_%\nS1,80,15,5\nS2,65,30,5\nS3,40,55,5\nS4,20,78,2\nS5,5,93,2\n"
@@ -137,3 +137,30 @@ def test_a_column_named_in_the_sentence_is_honoured(project):
     ).get_json()
     assert two["items"][0]["title_code"] == "stacked_bar"
     assert two["items"][0]["values"]["y"] == ["anatase_%", "rutile_%"]
+
+
+@pytest.mark.parametrize(
+    "text, ok", [(PHASES, True), (PHASES.replace("S2,65,30,5", "S2,65,,5"), False)]
+)
+@pytest.mark.parametrize("mark", ["stacked_bar", "bar"])
+def test_a_suggested_stack_is_refused_when_a_part_is_missing(tmp_path, text, ok, mark):
+    """AI 给的构成图配方也要每一格都有数：缺的格子不许当成 0 画出来（#2314）。"""
+    (tmp_path / "t.csv").write_text(text, encoding="utf-8")
+    values = adf.inspect_data_source(tmp_path / "t.csv", v2=True)
+    x, *parts = values.columns
+    recipe = R.FigureRecipe(
+        table="t.csv",
+        family="composition",
+        x=x,
+        y=tuple(parts),
+        layers=(R.Layer(mark, "none", "main"),),
+        why="parts",
+    )
+    problems = R.validate_recipe(
+        adf.profile_folder(tmp_path),
+        recipe,
+        confirmed=R.Confirmed("independent", None),
+        values=values,
+    )
+    assert ({p.code for p in problems} == set()) is ok, problems
+    assert ok or "roles_invalid" in {p.code for p in problems}
