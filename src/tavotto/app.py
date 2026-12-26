@@ -5825,8 +5825,7 @@ def _execution_source(
             and snapshot_only
             and origin is None
             and artifact_source is None
-            and _real_edits(overrides)
-            and not engine_runtimeasset.is_runtime_id(rel_id)
+            and (_real_edits(overrides) or engine_runtimeasset.is_runtime_id(rel_id))
             and not engine_enginesession.is_native(worker)
             and getattr(rendered, "receipt", None) is not None
         ):
@@ -7092,6 +7091,19 @@ def _freeze_document_svg_sources_best_effort(document: dict) -> list[str]:
                     obj["figureSnapshot"] = saved["snapshot_ref"]
                 elif execution or reference is not None:
                     warnings.add(source_id)
+            except engine_exportreq.ExportRequestError as exc:
+                if execution or reference is not None:
+                    warnings.add(source_id)
+                if exc.code == "svg_snapshot_missing":
+                    LOG.info(
+                        "Saved layout has no export-grade SVG snapshot for %s (%s)",
+                        source_id,
+                        exc.code,
+                    )
+                else:
+                    LOG.info(
+                        "Saved layout has no export-grade SVG snapshot for a source", exc_info=True
+                    )
             except Exception:
                 if execution or reference is not None:
                     warnings.add(source_id)
