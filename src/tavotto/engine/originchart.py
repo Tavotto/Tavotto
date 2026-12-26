@@ -158,6 +158,13 @@ class LegendBox:
     #: The margin painted outside a row box, in em. ``fit_legend`` draws that far
     #: inside the saved top left corner, so the writer takes it off again.
     margin_em: float = 0.0
+    #: A row box: its rows fill the saved rectangle, so the writer resizes it
+    #: with the font. Reading it back is unaffected.
+    rows_fill: bool = False
+
+    @property
+    def page(self):
+        return self.page_width, self.page_height
 
     def height_units(self, element):
         # The rectangle stores all authored rows, even while some collapse
@@ -7844,6 +7851,8 @@ def _read_layer(
             and spacing.get("handletextpad") == spacing.get("borderpad") == 0
         ):
             spacing["handlelength"] = ROW_BOX_SAMPLE
+            if fields is not None and ("axes_0.legend", "fontsize") not in fields:
+                remember("axes_0.legend", "fontsize", legend_payload, 4, "legend_size")
             kinds = {s["id"]: s["kind"] for s in series}
             keys = {kinds.get(item.get("series")) for item in items}
             # Columns sharing a layer with another plot type draw a smaller key,
@@ -7856,7 +7865,8 @@ def _read_layer(
                 legends[-1]["frame_outset"] = 0.125
             if layout is not None:
                 margin = legends[-1].get("frame_outset", 0)
-                layout["legend"] = replace(layout["legend"], margin_em=margin)
+                # The box sizes the rows, so a new font size needs a new box.
+                layout["legend"] = replace(layout["legend"], margin_em=margin, rows_fill=True)
         # Such a layer's saved box keeps the scaled size even though Origin draws
         # the legend unscaled, so a visible frame must not be stretched to it: the
         # saved text's one space is all that separates sample and label.

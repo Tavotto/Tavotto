@@ -118,6 +118,33 @@ def removed_heading_sizes(fields, defaults, requested):
     ]
 
 
+def rounded_row_box(overrides, replayed, box):
+    """The edits with a row box's place and pads as the stored integer box gives them.
+
+    None unless something differs, and nothing by more than one stored unit.
+    """
+    wanted = {(p["gid"], p["prop"]): p["value"] for p in replayed if p["gid"].endswith(".legend")}
+    shown = {(p["gid"], p["prop"]): p["value"] for p in overrides}
+    patches = []
+    for (gid, prop), now in wanted.items():
+        was = shown.get((gid, prop), 0)
+        if was == now:
+            continue
+        if prop == "loc_frac" and was:
+            steps = (abs(a - b) * side for a, b, side in zip(was, now, box.page, strict=True))
+        elif prop in ("labelspacing", "handletextpad", "borderpad"):
+            steps = (abs(now - was) * wanted.get((gid, "fontsize"), 0) / box.unit_pt,)
+        else:
+            continue
+        if any(step > 1 for step in steps):
+            return None
+        patches.append(make_patch(gid, prop, now))
+    if not patches:
+        return None
+    changed = {(p["gid"], p["prop"]) for p in patches}
+    return [*(p for p in overrides if (p["gid"], p["prop"]) not in changed), *patches]
+
+
 def pinned_legend_overrides(overrides, manifest):
     """The edits with each named legend corner replaced by the point it is drawn at.
 
@@ -3468,7 +3495,11 @@ def _record_changes(
                     and prop in ("text", "fontfamily", "weight", "style")
                 )
                 or (
-                    (legend_box.font_scaled or legend_box.font_relative_keys)
+                    (
+                        legend_box.font_scaled
+                        or legend_box.font_relative_keys
+                        or legend_box.rows_fill
+                    )
                     and gid == "axes_0.legend"
                     and prop
                     in (
@@ -3512,6 +3543,7 @@ def _record_changes(
             if (
                 legend_box.font_scaled
                 or legend_box.font_relative_keys
+                or legend_box.rows_fill
                 or canonical.get(("axes_0.legend", "handletextpad")) == 0
             ):
                 width = target_width
@@ -3523,7 +3555,7 @@ def _record_changes(
             if canonical.get(("axes_0.legend", "labelspacing")) == 0:
                 height = initial_height
             height += dy
-            if legend_box.font_scaled or legend_box.font_relative_keys:
+            if legend_box.font_scaled or legend_box.font_relative_keys or legend_box.rows_fill:
                 # A linked worksheet label can outgrow its cached rectangle. Keep
                 # the live anchor displacement and store the new measured height.
                 if legend_box.anchor_corner == "lower left":
@@ -3546,12 +3578,20 @@ def _record_changes(
             ):
                 # Origin stores the upper corner. The shared free legend keeps
                 # its lower-left point as a change in typeface resizes the text.
-                _, sy, _, _ = anchor[1]
+                sx, sy, _, _ = anchor[1]
                 record = changes[span]
-                fy = struct.unpack_from("<d", sparse(record, 0, 35), 27)[0]
+                fx, fy = struct.unpack_from("<2d", sparse(record, 0, 35), 19)
+                # A row box draws its margin, which follows the font size, inside the
+                # stored corner: move that corner so the paint stays where it was.
+                grown = legend_box.margin_em * (
+                    requested.get(("axes_0.legend", "fontsize"), 0)
+                    - canonical.get(("axes_0.legend", "fontsize"), 0)
+                )
+                fx -= grown * sx / (legend_box.page_width * legend_box.unit_pt)
+                fy -= grown * sy / (legend_box.page_height * legend_box.unit_pt)
                 fy += (edge - legend_box.top) * sy / legend_box.page_height
                 _replace_sparse(
-                    record, 27, struct.pack("<d", fy), allow_resize=span in native_frames
+                    record, 19, struct.pack("<2d", fx, fy), allow_resize=span in native_frames
                 )
     if viewport:
         # A named legend with a parent-relative anchor already moves with its
