@@ -461,7 +461,8 @@ def test_a_copy_holds_only_asked_for_or_original_values(project, name, gid, size
 
 # A project stores how many parts a major interval is cut into, never "automatic". So
 # automatic minor ticks are written as the count the preview draws: the copy reopens
-# as that fixed interval, drawn exactly like the preview.
+# as that fixed interval, drawn exactly like the preview. It is not listed as unwritten:
+# the picture is byte for byte the preview's, and only the spelling of the setting differs.
 @pytest.mark.parametrize(
     ("name", "query", "step"),
     [
