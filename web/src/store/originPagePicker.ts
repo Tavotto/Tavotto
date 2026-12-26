@@ -1,12 +1,16 @@
 import { create } from 'zustand'
+import type { UiMessage } from '@/i18n'
 
 interface PageRequest {
   name: string
   pages: string[]
   thumbnails: Map<string, string>
-  layerCount?: number
+  layers?: LayerChoice
   resolve: (pages: string[]) => void
 }
+
+/** 整页打不开、只能选图层时弹窗要说的事：总层数、打不开几层、原因（有专句才给）。 */
+export interface LayerChoice { total: number; missing: number; reason?: UiMessage }
 
 export const useOriginPagePicker = create<{ request: PageRequest | null }>(() => ({ request: null }))
 
@@ -17,7 +21,7 @@ export function originPreviewSlice(file: File, span: unknown): Blob | null {
   return file.slice(start, end, 'image/png')
 }
 
-export async function chooseOriginPage(name: string, pages: string[], file: File, previews: unknown, layerCount?: number): Promise<string[]> {
+export async function chooseOriginPage(name: string, pages: string[], file: File, previews: unknown, layers?: LayerChoice): Promise<string[]> {
   finishOriginPageChoice(null)
   const thumbnails = new Map<string, string>()
   try {
@@ -28,7 +32,7 @@ export async function chooseOriginPage(name: string, pages: string[], file: File
         if (png) thumbnails.set(page, URL.createObjectURL(png))
       }
     }
-    return await new Promise<string[]>(resolve => useOriginPagePicker.setState({ request: { name, pages, thumbnails, layerCount, resolve } }))
+    return await new Promise<string[]>(resolve => useOriginPagePicker.setState({ request: { name, pages, thumbnails, layers, resolve } }))
   } finally {
     for (const url of thumbnails.values()) URL.revokeObjectURL(url)
   }

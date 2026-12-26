@@ -36,6 +36,7 @@
   },
   "originRefusal": {
     "automaticBins": "This histogram uses automatic bins, which can’t be opened yet. In Origin, set a bin size, save the project, and try again.",
+    "automaticBinsLayer": "The histogram uses automatic bins. Set the bin width in Origin, save, and try again.",
     "resettable": "This Origin project can’t be opened yet. Reset the {{items}} to the default in Origin, then try again.",
     "pair": "{{first}} and {{second}}",
     "remedy": "Reset the {{items}} to the default in Origin, then try again."

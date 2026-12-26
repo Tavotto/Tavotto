@@ -406,6 +406,27 @@ describe('importAndPlace', () => {
     expect(useDocumentStore.getState().buildProject().canvases.map(c => c.objects[0]?.name)).toEqual(pages)
   })
 
+  it('says why a layer is missing before the choice and after the page is placed', async () => {
+    imports.importAsset.mockRejectedValueOnce(new ApiError('layer', 422, {
+      code: 'origin_layer_required',
+      params: { page: 'Graph1', total: 2, missing: 1, layers: [1], reasons: ['origin_automatic_bins'] },
+    }))
+    const chart = chartVectors.vectors.find(v => v.name === 'band-valid')!
+    imports.importAsset.mockResolvedValueOnce(asset('CornerHist - Graph1 - L1.svg', { kind: 'svg', imported_chart: {
+      chart: { model: chart.model, binding: chart.binding }, overrides: [], omissions: ['other_layers'], hidden_layers: 1,
+      origin_source: { sha256: 'a'.repeat(64), page: 'Graph1', layer: 1 },
+    } as unknown as NonNullable<ImportedAsset['imported_chart']> }))
+    const pending = importAndPlace([file('CornerHist.opju')])
+    await vi.waitFor(() => expect(useOriginPagePicker.getState().request?.layers).toMatchObject({ total: 2, missing: 1 }))
+    expect(formatMessage(useOriginPagePicker.getState().request!.layers!.reason!))
+      .toBe('直方图使用了自动分箱。在 Origin 中指定箱宽并保存后，可再次尝试。')
+    finishOriginPageChoice('1')
+    const result = await pending
+    expect(result.hiddenLayers).toEqual({ 1: ['CornerHist.opju'] })
+    reportImageResult(result)
+    expect(say()).toContain('CornerHist.opju 另有 1 层未显示，请在 Origin 中查看。')
+  })
+
   it('carries page and layer choices through the same file import', async () => {
     imports.importAsset.mockRejectedValueOnce(new ApiError('page', 422, {
       code: 'origin_page_required', params: { pages: ['Graph1', 'Graph2'] },
@@ -419,7 +440,7 @@ describe('importAndPlace', () => {
     await vi.waitFor(() => expect(useOriginPagePicker.getState().request?.pages).toContain('Graph2'))
     finishOriginPageChoice('Graph2')
     await vi.waitFor(() => expect(useOriginPagePicker.getState().request).toMatchObject({
-      name: 'Graph2', pages: ['1', '3'], layerCount: 3,
+      name: 'Graph2', pages: ['1', '3'], layers: { total: 3, missing: 1 },
     }))
     finishOriginPageChoice('3')
     expect((await pending).problems).toEqual([])

@@ -3809,6 +3809,10 @@ def api_assets_import():
                 render_profile=chartprofile.NATIVE_PROFILE,
                 overrides=edits,
             )
+            # One layer of a page leaves the others out; say how many.
+            hidden = 0 if number is None else originchart.layer_count(selected) - 1
+            if hidden:
+                omissions = [*omissions, "other_layers"]
             source_sha = archived_source or hashlib.sha256(original).hexdigest()
             if archived_source is None:
                 try:
@@ -3824,6 +3828,7 @@ def api_assets_import():
                 "chart": chart,
                 "overrides": edits,
                 "omissions": omissions,
+                **({"hidden_layers": hidden} if hidden else {}),
             }
             from_origin = True
             # Without this reference the page offers no write-back: copies of
@@ -3851,7 +3856,8 @@ def api_assets_import():
                     "page": exc.page,
                     "layers": exc.numbers,
                     "total": exc.total,
-                    "detail": str(exc),
+                    "missing": exc.total - len(exc.numbers),
+                    **_origin_refusal(exc),
                 },
             )
         except engine_pool.WorkerError as exc:
