@@ -503,6 +503,8 @@ class DataSummary:
     #: 精确的整表统计与前几行预览在这里。**`large is not None` 的摘要上凡是要「逐行取值」的规则都得有流式的答案或拒绝**
     #: （`ai_data_recipe` 的大表资格：只放行有流式答案的画法）；绝不把「没有行」当成「规则判过了」。
     large: LargeInfo | None = None
+    #: 自动读整表时，原始样本旁有已确认的统计附表。只用于判断是否提供另一种读法，不进 to_dict、脚本或模型。
+    group_report: bool = False
 
     def preview(self, limit: int) -> tuple[list[tuple[int, list[str]]], bool]:
         """前 `limit` 行（文件行号, 单元格）与「后面还有」：小表取 `rows`，大表取扫描时留下的前几行。"""
@@ -2038,6 +2040,12 @@ def _comparison_footer(table, numbers):
 def xlsx_region(table, numbers, merges=()) -> str | None:
     """整张工作表读不成时，是不是「只有一块是数据、旁边是标题 / 统计结论」：是 → 那一块的范围（`"B5:F11"`）；有几块数据（该问用户读哪块）、
     别的块里数不比字少（可能是表的一部分）、或那一块就是整张表 = None。"""
+    found = _data_region(table, numbers, merges)
+    return found[0] if found else None
+
+
+def _data_region(table, numbers, merges) -> tuple[str, bool] | None:
+    """唯一数据块的区域、是否同时确认了针对这些列的汇总或比较报告。只为整表自动识别保留这项证据。"""
     blocks = xlsx_blocks(table, numbers, merges)
     data = [b for b in blocks if b[4]]
     rows = dict(zip(numbers, table))
@@ -2060,7 +2068,7 @@ def xlsx_region(table, numbers, merges=()) -> str | None:
         if nums >= len(cells) - nums:
             return None  # 不是以字为主的标题 / 说明（空一行之后的几条观测、零散的数）：可能是表的一部分，不丢它、不猜（Codex #3096）
     r0, c0, r1, c1, _d = data[0]
-    return f"{col_letter(c0)}{r0}:{col_letter(c1)}{r1}"
+    return f"{col_letter(c0)}{r0}:{col_letter(c1)}{r1}", appendix is not None
 
 
 def clip_merges(merges, region: str):
@@ -5663,7 +5671,7 @@ def _summarize_book(
         # 整张表（不指定表头行）读不成、且只有一块是数据：那一块的范围；否则 None。第一次读与拿记下的行号重读都按它定，所以两次读的是同一块（Codex #3096）
         if not v2 or len(numbers) != len(table):
             return None
-        region = xlsx_region(table, numbers, merges)
+        region = _data_region(table, numbers, merges)
         if region is None:
             return None
         try:
@@ -5673,6 +5681,11 @@ def _summarize_book(
         except DataSourceError as exc:
             return region if exc.code == "data_header_invalid" else None
         return None
+
+    def read_observations(area, report):
+        # 与自动识别时完全相同的裁剪范围。用户显式框选走独立分支，不参考框外的统计结论。
+        summary = read(*cut(area), area, region_bounds(area)[0])
+        return replace(summary, group_report=report)
 
     def section_summary(sections, region, nums):
         mode, header, body, origins, details = sections
@@ -5759,25 +5772,13 @@ def _summarize_book(
     ):
         raw = _comparison_footer(table, numbers)
         if raw:
-            return read(*cut(raw), raw)
+            return read_observations(raw, True)
     if v2 and header_row is not None:
-        region = region_of_failing_sheet()
-        if region is not None:
-            r0, r1 = (int(x) for x in re.findall(r"\d+", region))
+        found = region_of_failing_sheet()
+        if found is not None:
+            _, r0, _, r1 = region_bounds(found[0])
             if r0 <= header_row <= r1:
-                kept = [
-                    (n, r)
-                    for n, r in zip(*region_cells(numbers, table, region))
-                    if any(c.strip() for c in r)
-                ]
-                c0 = _region_column(re.match(r"[A-Z]+", region)[0])
-                return read(
-                    [r for _, r in kept],
-                    [n for n, _ in kept],
-                    clip_merges(merges, region),
-                    region,
-                    c0,
-                )
+                return read_observations(*found)
     try:
         return read(table, numbers, merges)
     except LevelRowUnsure:
@@ -5786,18 +5787,11 @@ def _summarize_book(
         # 整张表读不成：是不是「只有一块是数据、旁边是标题 / 统计结论」（ADR 0247 P1）。是就读那一块——读法是范围定的，重读时照样认出同一块
         if not v2 or exc.code != "data_header_invalid" or len(numbers) != len(table):
             raise
-        region = xlsx_region(table, numbers, merges)
-        if region is None:
+        found = _data_region(table, numbers, merges)
+        if found is None:
             raise
-        kept = [
-            (n, r)
-            for n, r in zip(*region_cells(numbers, table, region))
-            if any(c.strip() for c in r)
-        ]
-        nums_r, cells_r = [n for n, _ in kept], [r for _, r in kept]
-        c0 = _region_column(re.match(r"[A-Z]+", region)[0])
         try:
-            return read(cells_r, nums_r, clip_merges(merges, region), region, c0)
+            return read_observations(*found)
         except LevelRowUnsure:
             raise
         except DataSourceError:

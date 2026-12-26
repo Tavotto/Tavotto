@@ -2647,6 +2647,8 @@ def group_axes_fixed(s: adf.DataSummary, top: FigureRecipe) -> bool:
         return True  # 每一列都是处理条件，数目恰好一样也不代表同一个对象
     if s.id_like or s.row_index:
         return False
+    if s.group_report or s.stat_rows:
+        return True  # 主表已和各列汇总或列间比较报告分开，不能再用其中一组去拟合另一组
     # 只有列名也能证明是组时，样本数不等才有意义。一张普通的多变量表里也会有缺测。
     return (
         len({s.per_column[c].numeric for c in top.stack}) > 1
