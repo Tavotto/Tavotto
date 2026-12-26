@@ -3453,7 +3453,10 @@ def _save_origin_with_notes(pages, original):
         )
         # A setting of the chart itself (ring hole, bin width) is a change too.
         model = (body.get("chart") or {}).get("model", embedded.model)
-        not_saved += originsoftsave.attributed(entries, bool(asked) or model != embedded.model)
+        # A page left as the original holds nothing this save could have got wrong:
+        # an older panel may simply look different from today's import.
+        changed = plan is None or bool(asked) or model != embedded.model
+        not_saved += originsoftsave.attributed(entries, changed)
     for _, hot, _ in displayed:
         _assert_chart_source(hot.path, hot.source_sha256)
     notes = {"not_saved": not_saved} if not_saved else {}

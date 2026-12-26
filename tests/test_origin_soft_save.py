@@ -435,3 +435,24 @@ def test_a_page_wide_layout_note_travels_with_the_receipt(project, monkeypatch):
     result = _save(client, body)
     assert len(result["unverified_layout"]) == 1
     assert "not_saved" not in result
+
+
+def test_a_page_left_as_the_original_is_listed_even_without_changes(project, monkeypatch):
+    """An older panel the planner cannot match, saved unedited."""
+    client, _ = project
+    page = _page(client, IRIS, "iris.opju")
+    real = originsoftsave.object_differences
+
+    def differing(wanted, actual):
+        stray = dict(gid="axes_0.lines_3", prop="color", wanted=1, actual=2, kind="style")
+        return [*real(wanted, actual), stray]
+
+    def refuse(*args, **kwargs):
+        raise originwrite.OriginFormatError("unmatched panel")
+
+    body, _ = _shown(client, page)
+    monkeypatch.setattr(originsoftsave, "object_differences", differing)
+    monkeypatch.setattr(originwrite, "plan_records", refuse)
+    result = _save(client, body)
+    assert result["nothing_written"] is True
+    assert read_origin_copy(result) == IRIS
