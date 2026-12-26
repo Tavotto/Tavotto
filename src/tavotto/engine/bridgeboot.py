@@ -143,6 +143,7 @@ _TOPLEVEL_TO_RESTORE = (
     "previewbudget",
     "preview_complexity",
     "preview_hybrid",
+    "printpolicy",
     "teedraw",
     "facemetadata",
     "mixedtext",

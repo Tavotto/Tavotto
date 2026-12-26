@@ -130,6 +130,7 @@ _PHASE2 = (
     "previewbudget",
     "preview_complexity",
     "preview_hybrid",
+    "printpolicy",
     "teedraw",
     "figsession",
     "wireproto",
