@@ -456,6 +456,8 @@ class DataSummary:
     #: 读法的一部分（XLSX，ADR 0246）：表头有两三层、或夹着整列为空的分隔列时 `(层数, 列名, 删掉的列下标)`——从 `header_row` 起的
     #: `层数` 行是表头，列名是父进程拼好的（`<组> · <下层>`）。脚本照抄（`read_xlsx(…, layers=…)`）；None = 读法不变。不进 `to_dict`
     header_layers: tuple | None = None
+    #: 表头上方的标题 / 说明行（原文，只看文字；点名了一块时只取这一块那几列上方的）：判断这张表在记什么时与列名、工作表名一起看。不进 `to_dict`、不外发
+    titles: tuple[str, ...] = ()
     #: 组名只写在每组第一行、下面空着（合并单元格也是这样）时要往下补的列下标（`_groups_once`）；读法的一部分，脚本多包一层 `fill_groups(…)`。空 = 读法不变
     fill_down: tuple[int, ...] = ()
     #: 组名那一列有合并单元格时，落在合并范围之外的空行（数据行下标，0 起）：归哪一组不知道，不补（ADR 0247 修订 2026-12-26）
@@ -2232,6 +2234,21 @@ def _lead(lines: list[str], header_line: int) -> tuple[tuple[int, str], ...]:
     return tuple(out)
 
 
+def _titles(book, sheet, s: DataSummary) -> tuple[str, ...]:
+    """工作簿里表头上方的文字（标题、说明）；点名了一块时只看这一块那几列，免得把旁边那张表的标题算进来。"""
+    if s.header_line is None:
+        return ()
+    c0, _r0, c1, _r1 = region_bounds(s.region) if s.region else (0, 0, MAX_COLUMNS, 0)
+    out = []
+    for n, row in zip(getattr(book, "row_numbers", ()), book.read(book.resolve(sheet).index)):
+        if n >= s.header_line or len(out) >= LEAD_MAX_LINES:
+            break
+        text = " ".join(c.strip() for c in row[c0 : c1 + 1] if c.strip())
+        if text:
+            out.append(_clip_line(text))
+    return tuple(out)
+
+
 def _preview(text: str, guess: int) -> tuple[tuple[int, str], ...]:
     """没认准时给用户点的那几行原文：`((物理行号, 原文),…)`。行数与每行长度都有上界；控制字符换成空格（表里的文字是不可信输入，只显示）。"""
     lines = re.split(r"\r\n|\r|\n", text, maxsplit=PREVIEW_MAX_LINES)[:PREVIEW_MAX_LINES]
@@ -3307,13 +3324,14 @@ def inspect_data_source(
     if suffix in XLSX_SUFFIXES or (v2 and suffix not in _SUFFIX_KIND and table_kind(p) == "xlsx"):
         try:
             with xlsxread.XlsxBook(p) as book:
-                return _summarize_book(
+                out = _summarize_book(
                     book,
                     sheet,
                     parse=parse_cell if v2 else None,
                     header_row=header_row if v2 else None,
                     region=region,
                 )
+                return replace(out, titles=_titles(book, sheet, out)) if v2 else out
         except xlsxread.XlsxError as exc:
             raise _from_xlsx_error(exc) from None
     if region is not None:
@@ -3325,7 +3343,7 @@ def inspect_data_source(
         if info.summary.large is not None and not allow_large:
             # 大表的摘要没有行数据：不认大表的调用方（合画、v1 之外的老入口）一律拒，绝不拿一张空行的表当成读过了
             raise DataSourceError("data_too_large")
-        return info.summary
+        return replace(info.summary, titles=tuple(text for _n, text in info.lead))
     table, sha, size = _read_delimited(p, "\t" if suffix in TSV_SUFFIXES else ",")
     return _summarize(
         table,

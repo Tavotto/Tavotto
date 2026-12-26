@@ -775,6 +775,15 @@ def survival_named(names: Sequence[str | None]) -> bool:
     return any(_SURVIVAL.search(n) for n in names if n)
 
 
+_LIFETIME = re.compile(r"life[\s_-]*spans?(?![a-z])|kaplan|寿命", re.I)
+
+
+def lifetime_named(names: Sequence[str | None]) -> bool:
+    """写着生存、存活或寿命：逐个个体记录的生存表要有这样的文字才直接画成生存曲线。"""
+    names = [n for n in names if n]
+    return survival_named(names) or any(_LIFETIME.search(n) for n in names)
+
+
 # --------------------------------------------------------------------------- 分峰拟合（原始数据、背景、包络线、各个峰都在表里）
 _PF_RAW = re.compile(
     r"^(?:raw|measured|experimental|exp|observed|counts?|cps|intensity)(?![a-z])|^(?:原始|实测|实验)",

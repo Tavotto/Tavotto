@@ -182,10 +182,10 @@ def test_km_by_hand():
 @pytest.mark.parametrize(
     "rows",
     [
-        records({"WT": HAND, "KO": OTHER}),  # 随访时间列名
+        records({"Survival WT": HAND, "Survival KO": OTHER}),
         records({"Survival WT": HAND}, x="Time (d)"),
     ],
-    ids=["follow-up", "named"],
+    ids=["two-groups", "one-group"],
 )
 def test_subject_records_open_as_survival_curves(tmp_path, rows):
     res, _ = _candidates(tmp_path, rows)
@@ -219,7 +219,7 @@ def test_a_picked_column_turns_the_estimate_off(tmp_path):
 
 def test_repeated_header_rows_are_reported_and_the_figure_lands(project):  # noqa: F811
     _, client, figs, _ = project
-    put(figs, "data/records.csv", records({"WT": HAND, "KO": OTHER}, echo=1))
+    put(figs, "data/survival.csv", records({"WT": HAND, "KO": OTHER}, echo=1))
     out = propose(client, render="lazy").get_json()
     top = out["items"][0]
     assert top["title_code"] == "km_curve", out
@@ -238,9 +238,9 @@ def test_repeated_header_rows_are_reported_and_the_figure_lands(project):  # noq
 
 #: 逐个个体的事件记录：每行一个个体，1 = 事件、0 = 删失
 RECORDS = [
-    ["Days elapsed", "WT", "KO"],
+    ["Days elapsed", "WT survival", "KO survival"],
     *[
-        [str(3 + 2 * i + i % 3), *(("1", "") if i % 2 else ("", "0" if i % 6 == 0 else "1"))]
+        [str(3 + 2 * i), *(("1", "") if i % 2 else ("", "0" if i % 6 == 0 else "1"))]
         for i in range(24)
     ],
 ]
@@ -267,7 +267,7 @@ def test_a_column_the_user_picked_still_replaces_it(tmp_path):
     values = _values(tmp_path, RECORDS)
     entry = adf.profile_folder(tmp_path).tables[0]
     assert recipe_mod.named_figure(entry, values, None, {})
-    assert not recipe_mod.named_figure(entry, values, None, {"y": "WT"})
+    assert not recipe_mod.named_figure(entry, values, None, {"y": "WT survival"})
 
 
 MONITOR = [["Days elapsed", "Alarm active"], *[[str(d), str((d + 1) % 2)] for d in range(1, 7)]]
@@ -278,15 +278,69 @@ MONITOR = [["Days elapsed", "Alarm active"], *[[str(d), str((d + 1) % 2)] for d 
     [
         MONITOR,
         # 两台设备分开写、各自逐日记录
-        records({"Pump A": [(d, d % 2) for d in range(6)], "Pump B": [(d, 1) for d in range(6)]}),
+        *(
+            records({"Pump A": [(d, d % 2) for d in days], "Pump B": [(d, 1) for d in range(1, 7)]})
+            for days in ([1, 2, 3, 4, 5, 6], [1, 3, 4, 5, 6], [1, 3, 2, 4, 5, 6])
+        ),
+        records({"WT": HAND, "KO": OTHER}),  # 组名是基因型也说明不了：没有写明在记生存
     ],
-    ids=["one-device", "two-devices"],
+    ids=["one-device", "two-devices", "a-day-missing", "two-rows-swapped", "unnamed-groups"],
 )
 def test_a_daily_status_log_is_not_opened_as_survival(tmp_path, rows):
-    """只有 `Days elapsed` 和 0 / 1，说明不了每行是一个个体：首选不是生存曲线，但仍可以选。"""
-    res, _ = _candidates(tmp_path, rows)
+    """只有 `Days elapsed` 和 0 / 1，说明不了每行是一个个体，时间缺一天、换两行次序也一样：首选不是生存曲线，但仍可以选（AI 读过列之后也还在）。"""
+    res, values = _candidates(tmp_path, rows)
     codes = [item.code for item in res.items]
     assert codes[0] != "km_curve" and codes[1] == "km_curve"
+    entry = adf.profile_folder(tmp_path).tables[0]
+    head = rows[0]
+    cols = [{"name": c, "role": "measure" if k else "time"} for k, c in enumerate(head)]
+    shape = roles_mod.validate_roles_shape(
+        {"columns": cols, "picks": {"x": head[0], "y": head[1:], "group": "none"}, "cells": []}
+    )
+    got = roles_mod.derive(entry, values, roles_mod.Judgement(shape), None)
+    again, _ = _candidates(tmp_path, rows, picks=got.picks)
+    assert "km_curve" in [item.code for item in again.items]
+
+
+@pytest.mark.parametrize(
+    "title, sure",
+    [("Lifespan of flies", True), ("果蝇寿命", True), ("Pump status log", False)],
+)
+@pytest.mark.parametrize("suffix", ["csv", "xlsx"])
+def test_the_title_above_the_header_can_say_it_is_survival(tmp_path, title, sure, suffix):
+    rows = [[title], ["2026-12-26"], *records({"WT": HAND, "KO": OTHER})]
+    path = tmp_path / f"t.{suffix}"
+    if suffix == "csv":
+        _write(tmp_path, rows, path.name)
+    else:
+        openpyxl = pytest.importorskip("openpyxl")
+        book = openpyxl.Workbook()
+        for row in rows:
+            book.active.append([int(c) if c.isdigit() else c or None for c in row])
+        book.save(path)
+    values = adf.inspect_data_source(path, v2=True)
+    assert values.columns == ["Days elapsed", "WT", "KO"]
+    assert recipe_mod.event_table(values) and recipe_mod.event_table_sure(values) is sure
+
+
+def test_a_neighbouring_title_does_not_count(tmp_path):
+    """点名了一块时，只看这一块那几列上方的字：旁边那张表的「寿命」不是这张的依据。"""
+    openpyxl = pytest.importorskip("openpyxl")
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet["A1"], sheet["F1"] = "Pump status log", "Lifespan of flies"
+    for i, row in enumerate(records({"WT": HAND, "KO": OTHER}), 3):
+        for c0 in (1, 6):
+            for j, cell in enumerate(row):
+                sheet.cell(i, c0 + j, int(cell) if cell.isdigit() else cell or None)
+    book.save(tmp_path / "t.xlsx")
+    sure = [
+        recipe_mod.event_table_sure(
+            adf.inspect_data_source(tmp_path / "t.xlsx", v2=True, region=region)
+        )
+        for region in ("A3:C12", "F3:H12")
+    ]
+    assert sure == [False, True]
 
 
 def test_the_same_numbers_named_survival_open_as_survival(tmp_path):

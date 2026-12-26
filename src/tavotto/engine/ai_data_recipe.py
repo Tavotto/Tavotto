@@ -6498,7 +6498,8 @@ def default_candidates(
     elif unasked and (summed := _mean_with_error(values)) is not None:
         picks = {**(picks or {}), "x": summed[0], "y": summed[1]}
 
-    events = unasked and event_table(values) is not None
+    records = event_table(values) if not cells else None
+    events = records is not None and (unasked or _picks_all(picks or {}, *records))
 
     def core(p, rules=cells):
         return _default_candidates_core(
@@ -6526,7 +6527,9 @@ def default_candidates(
         if isinstance(out, MixedCells):  # 重复写的表头让数值列夹了文字：其余备选不画那几行
             skip = {c["column"]: CellRule(c["column"], "skip") for c in out.columns}
             out = core(answered, skip)
-        return _with_events(profile, out, table, sheet, confirmed, values, dict(picks or {}))
+        return _with_events(
+            profile, out, table, sheet, confirmed, values, dict(picks or {}), lead=unasked
+        )
     if not cells:
         out = _with_named_rows(out, values, dict(picks or {}), hint, core)
     if not cells and (picks or {}).get("replicates") != "off":
@@ -7064,28 +7067,11 @@ def event_table(s: adf.DataSummary | None) -> tuple[str, tuple[str, ...]] | None
     return x, ys
 
 
-def _logged_schedule(times: list[float]) -> bool:
-    """严格递增、间隔处处相同：一台设备定时记录的样子，不能说明每行是一个个体。"""
-    steps = [b - a for a, b in zip(times, times[1:])]
-    return bool(steps) and min(steps) > 0 and max(steps) - min(steps) <= 1e-9 * max(steps)
-
-
 def event_table_sure(s: adf.DataSummary | None) -> bool:
-    """`event_table` 认得的表，生存曲线能不能直接排第一。写着生存、存活 = 能。只凭随访样的时间列名时，同一个对象逐日的 0 / 1 状态也长这样：
-    得有两组以上（每行只属于其中一组），而且至少一组的时间不是按固定间隔逐行往下记的。不够 = 生存曲线留在备选里，由用户选（ADR 0178 修订 2026-12-26）。"""
-    found = event_table(s)
-    if found is None:
-        return False
-    if conventions.survival_named((*s.columns, s.sheet, s.path_name)):
-        return True
-    x, ys = found
-    if len(ys) < 2:
-        return False
-    v = _Values(s)
-    xs = v.nums(x)
-    return any(
-        not _logged_schedule([t for t, c in zip(xs, v.nums(y)) if t is not None and c is not None])
-        for y in ys
+    """`event_table` 认得的表，生存曲线能不能直接排第一：要有文字写明这是生存记录（列名、工作表名、文件名或表头上方的标题行里的生存、存活、寿命）。
+    0 / 1 的取值与时间的排法都不算证据——设备逐日的开关状态缺测一天、换两行次序，和逐个个体的记录分不开。没写明 = 生存曲线留在备选里，由用户选（ADR 0178 修订 2026-12-26）。"""
+    return event_table(s) is not None and conventions.lifetime_named(
+        (*s.columns, s.sheet, s.path_name, *s.titles)
     )
 
 
@@ -7103,6 +7089,18 @@ def event_recipe(table: str, sheet: str | None, x: str, ys: tuple[str, ...]) -> 
     )
 
 
+def _picks_all(picks: dict, x: str, ys: tuple[str, ...]) -> bool:
+    """点的列正好是整张表（时间 + 全部组）：不是在挑其中几组，生存曲线仍留在备选里（「读懂数据」的建议就是这样点的）。"""
+    y = picks.get("y")
+    chosen = (y,) if isinstance(y, str) else tuple(y or ())
+    return (
+        picks.get("x") in (None, "unsure", x)
+        and set(chosen) == set(ys)
+        and all(picks.get(k) in (None, "unsure", "none") for k in ("group", "unit", "facet"))
+        and not picks.get("wide")
+    )
+
+
 def _with_events(
     profile: adf.FolderProfile,
     cands,
@@ -7111,8 +7109,10 @@ def _with_events(
     confirmed: Confirmed,
     values: adf.DataSummary,
     picks: dict,
+    *,
+    lead: bool,
 ):
-    """逐个个体记录的生存表（`event_table`）：算出的生存曲线排第一，原来的备选留在后面；证据不够（`event_table_sure`）时排第二，首选与列角色都不动。
+    """逐个个体记录的生存表（`event_table`）：算出的生存曲线排第一，原来的备选留在后面；没有文字写明（`event_table_sure`）或列是点过的（`lead` 为假）时排第二，首选与列角色都不动。
     要了对数纵轴 = 原样返回。"""
     if (
         not isinstance(cands, Candidates)
@@ -7124,7 +7124,7 @@ def _with_events(
     rec = event_recipe(cands.table, cands.sheet, x, ys)
     if validate_recipe(profile, rec, confirmed=confirmed, values=values):
         return cands
-    if cands.items and not event_table_sure(values):
+    if cands.items and not (lead and event_table_sure(values)):
         first, *rest = cands.items
         return replace(cands, items=(first, Candidate("km_curve", rec), *rest)[:MAX_CANDIDATES])
     roles = {
