@@ -202,7 +202,7 @@ def complete_tick_modes(
             ):
                 conflicts.append({"gid": gid, "prop": prop, "value": value, "mode": None})
                 continue
-            added[gid, switch] = {**patch, "prop": switch, "value": wanted}
+            added[gid, switch] = make_patch(gid, switch, wanted, identity=patch.get("identity"))
         elif mode != wanted:
             conflicts.append({"gid": gid, "prop": prop, "value": value, "mode": mode})
     rows = list(added.values())
