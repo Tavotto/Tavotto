@@ -2122,3 +2122,13 @@ def test_y_title_clears_the_end_label_of_a_log_axis_stored_a_hair_past_it(projec
     boxes = {e["gid"]: e.get("bbox") for e in elements}
     title, labels = boxes["axes_0.ylabel"], boxes["axes_0.yticks"]
     assert title[0] + title[2] < labels[0]
+
+
+def test_grouped_profile_symbols_stay_over_the_lines_after_composing(project):
+    # 合成时数据组按角色搬位置，补画的符号组要跟着走。
+    client, _ = project
+    _, elements = _rendered(client, "originlab/Schoeller.opju", "Graph3")
+    order = [e.get("id") or "" for e in elements]
+    lines = [i for i, g in enumerate(order) if re.fullmatch(r"axes_0\.lines_\d+", g)]
+    symbols = [i for i, g in enumerate(order) if re.fullmatch(r"axes_0\.lines_\d+\.symbols", g)]
+    assert len(symbols) == 9 and max(lines) < min(symbols)
