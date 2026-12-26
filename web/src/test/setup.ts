@@ -19,6 +19,7 @@
 import { afterEach, beforeEach } from 'vitest'
 import { DEFAULT_LOCALE, i18n, initI18n } from '@/i18n'
 import { __resetOutboxForTests } from '@/lib/aiDraftOutbox'
+import { useOriginSwitch } from '@/lib/originSwitch'
 import { cancelFocusRescues } from '@/lib/focusRescue'
 import { cancelStartupProbe } from '@/lib/startupProbe'
 import { forgetProjectFilesInSession } from '@/lib/projectFile'
@@ -48,6 +49,8 @@ beforeEach(async () => {
   // 属性栏摘要行的展开状态是会话内的模块级 store：上一条用例点开的行不该带到这一条
   // 的「默认收起」断言里（`moreOpen` 的持久化是被测行为，不在这里动）
   useInspectorPrefs.setState({ foldOpen: {} })
+  // 打开 Origin 工程默认关（1.1.0）；它的用例照跑，关着时的样子由 originSwitch.test.ts 看护
+  useOriginSwitch.setState({ on: true })
   pinNavigator()
   if (i18n.language !== DEFAULT_LOCALE) await i18n.changeLanguage(DEFAULT_LOCALE)
 })

@@ -189,3 +189,47 @@ def test_a_script_that_opts_out_of_embedding_still_exports_embedded_fonts(projec
         embedded = [bool(doc.extract_font(f[0])[3]) for f in doc[0].get_fonts()]
     assert embedded and all(embedded)
     assert "α Conversion" in text and "?" not in text, text
+
+
+def test_an_unembedded_original_on_disk_exports_embedded_after_the_redraw(project):
+    """磁盘上的原件是 `pdf.use14corefonts` 存的：照抄是「?」，按字体事实重画后与画布一致。"""
+    from tavotto.engine import artifactinspect
+
+    (project / "plot.py").write_text(
+        "import matplotlib.pyplot as plt\n"
+        "plt.rcParams.update({'pdf.use14corefonts': True})\n\ndef main():\n"
+        "    fig, ax = plt.subplots(figsize=(3, 2))\n    ax.plot([-1, 0, 1])\n"
+        "    ax.set_title('α Conversion')\n    fig.savefig('F.pdf')\n",
+        encoding="utf-8",
+    )
+    subprocess.run(
+        [sys.executable, "-c", "import plot; plot.main()"],
+        cwd=project,
+        check=True,
+        env={**os.environ, "MPLBACKEND": "Agg"},
+    )
+    assert artifactinspect.original_font_facts(project / "F.pdf")["not_embedded"] is True
+    m.open_project(str(project))
+    client = m.app.test_client()
+    assert client.post("/api/registry/probe", json={"script": "plot.py"}).status_code == 200
+    seen = {}
+    for name, overrides in (("copied", []), ("redrawn", FRAME)):
+        exportjob.reset_for_tests()
+        spec = {
+            "scope": "original",
+            "filename": name,
+            "formats": ["pdf"],
+            "ppi": 100,
+            "background": "white",
+            "overwrite": "replace",
+            "original": {"figure_id": "F.pdf", "overrides": overrides, "source_kind": "vector"},
+        }
+        body = client.post("/api/export", json=spec).get_json()
+        assert body["status"] == "done", body
+        out = Path(body["export_dir"]) / body["outputs"][0]["name"]
+        with pymupdf.open(out) as doc:
+            seen[name] = doc[0].get_text()
+            embedded = [bool(doc.extract_font(f[0])[3]) for f in doc[0].get_fonts()]
+        assert embedded and all(embedded) is (name == "redrawn"), (name, embedded)
+    assert "α Conversion" not in seen["copied"]  # 尺子有效：照抄的那份确实坏了
+    assert "α Conversion" in seen["redrawn"] and "?" not in seen["redrawn"], seen

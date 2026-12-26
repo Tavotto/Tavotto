@@ -80,6 +80,8 @@ BOX_STABLE_MM = 0.05
 MAX_PAGE_H_MM = 240.0
 #: 为压低页高而加列时，本身含多个子图的图：里面任何一个子图的绘图区宽度不许缩到原来的这个比例以下（宁可高，也不把子图挤成一条）
 MIN_INNER_SHRINK = 0.5
+#: 画布上的「(a)」离图框多近算这张图的（mm；前端 `SUB_LABEL_CLEAR_MM`）
+LABEL_NEAR_MM = 5.0
 OPS = frozenset({"panel.place", "figure.size", "axes.position", "label.place"})
 MAX_PAGE_MM = 2000.0
 #: 图内重叠（ADR 0199 §六，2026-12-14 修订）：图例压住数据墨迹、压住刻度 / 轴标题 / 标题是硬条件，先自动挪图例、挪不开才整份作废
@@ -251,12 +253,15 @@ def _panel_input(ref: str, p: Panel, minimum: list[float] | None = None) -> dict
     }
 
 
+#: 脚本用 `fig.text(…)` 写的文字：位置是整张图的比例，图幅变了不会跟着子图走
+FIG_TEXT_PREFIX = "fig.texts_"
+
+
 def _carry_texts(p: Panel, size: list[float], pos: dict[str, list[float]]) -> None:
-    """外层要挪这张多子图里的子图：已经定在图上绝对位置（有 `pos_frac` 覆盖，多半是上一次排版写的）的子图标签与共享轴标题
-    跟着各自的子图走。不跟的话它们留在原处、被算进文字外沿，再点一次排版就越排越偏。"""
+    """外层要挪这张多子图里的子图：定在图上绝对位置的子图标签与共享轴标题
+    跟着各自的子图走：有 `pos_frac` 覆盖的（多半是上一次排版写的），和脚本用 `fig.text(…)` 写的。
+    不跟的话它们留在原处、被算进文字外沿：图一缩小就露在图外、怎么也收不进来，或者再点一次排版就越排越偏。"""
     pinned = {x.get("gid") for x in p.patches if x.get("prop") == "pos_frac"}
-    if not pinned:
-        return
     try:
         a = quicklayoutfig.analyze(p.manifest or {})
     except ValueError:
@@ -275,7 +280,7 @@ def _carry_texts(p: Panel, size: list[float], pos: dict[str, list[float]]) -> No
         r = lab.rect
         moved.append((lab.gid, r, lab.anchor, [r[0] + dx, r[1] + dy, r[2] + dx, r[3] + dy]))
     for gid, rect, anchor, to in moved:
-        if gid in pinned:
+        if gid in pinned or str(gid).startswith(FIG_TEXT_PREFIX):
             frac = quicklayoutfig.anchor_for(rect, anchor, a.size, to, (w, h))
             p.patches = _upsert(p.patches, gid, "pos_frac", frac)
 
@@ -1603,9 +1608,12 @@ def plan(
     pro_api: int | None = None,
     pro_caps: frozenset[str] | None = None,
     figure_solver: Callable[[dict], dict] | None = None,
+    taken: set[int] | None = None,
 ) -> dict:
     """一键排版事务本体。成功返回 `{ok: True, panels: [{key, patches, box}], labels: [...], notes: [...]}`；
     失败抛 `QuickLayoutError`（调用方把每张图渲回 B0）。
+
+    `taken` = 不参与排版的图已用掉的字母（`used_letters`），新编的序号跳过它们。
 
     `intent`（多图排版助手，ADR 0235 第 3 期）= `{order?: [面板 key], compare?: [[key]], emphasis?: key | None}`：
     组件 `pro_api ≥ 2`（`pro_api` 没给就问组件）原样带 `order` / `groups` / `span`（档 2）；否则把意图翻成目标骨架再按位置排（档 1，
@@ -2070,48 +2078,85 @@ def plan(
         raise QuickLayoutError(
             "not_converged", ",".join(sorted({b["metric"] for b in bad})), tuple(refs_bad)
         )
-    # 每张图的框定好了，再把本身就是多子图的那几张在自己框里整理一遍（ADR 0199 2026-12-25 修订）
-    if solver is None or figure_solver is not None:
 
-        def tidy_all() -> bool:
-            return _tidy_insides(
-                panels, labels, had, tw=tw, gap_mm=float(gap_mm), padding=padding, profile=profile,
-                label_pt=label_pt, page_h=float(page["h"]) if canvas == "keep" else None, solver=figure_solver, bind=bind, clearance=clearance,
-            )  # fmt: skip
+    numbers: dict[str, int] = {}
 
-        # 图内动过，占位就变了：外层再核一遍，直到框不再动——否则用户再点一次，版面会变
-        for _ in range(TIDY_ROUNDS):
-            if not tidy_all():
-                break
-            kept_state = {p.key: (list(p.patches), list(p.box)) for p in panels}
-            was_clear = not any(clashes(p) for p in panels)
-            got = None
+    def finish() -> list[Panel]:
+        """外层摆好之后的收尾。返回排完反而多出重叠的那几张图（空 = 可以交出去）。"""
+        nonlocal labels, grid, numbers
+        # 每张图的框定好了，再把本身就是多子图的那几张在自己框里整理一遍（ADR 0199 2026-12-25 修订）
+        if solver is None or figure_solver is not None:
+
+            def tidy_all() -> bool:
+                return _tidy_insides(
+                    panels, labels, had, tw=tw, gap_mm=float(gap_mm), padding=padding, profile=profile,
+                    label_pt=label_pt, page_h=float(page["h"]) if canvas == "keep" else None, solver=figure_solver, bind=bind, clearance=clearance,
+                )  # fmt: skip
+
+            # 图内动过，占位就变了：外层再核一遍，直到框不再动——否则用户再点一次，版面会变
+            for _ in range(TIDY_ROUNDS):
+                if not tidy_all():
+                    break
+                kept_state = {p.key: (list(p.patches), list(p.box)) for p in panels}
+                was_clear = not any(clashes(p) for p in panels)
+                got = None
+                try:
+                    got = attempt(used[0], False, used[1], increasing=used[1] and reduced is None)
+                except QuickLayoutError as exc:
+                    if exc.code not in ("invalid_plan", "page_too_small"):
+                        raise
+                moved = max(
+                    abs(x - y)
+                    for p in panels
+                    for x, y in zip(p.box, kept_state[p.key][1], strict=True)
+                )
+                if (
+                    got is None
+                    or (got[1] and not _negligible(got[1]))
+                    or moved <= BOX_STABLE_MM
+                    or (was_clear and any(clashes(p) for p in panels))
+                ):
+                    # 内部已经排清楚，外层再对齐却挤到了序号或共享标题，也保留上一份合格的结果。
+                    for p in panels:
+                        patches, box = kept_state[p.key]
+                        p.patches, p.box = list(patches), list(box)
+                        _render(p, p.patches)
+                    break
+                _rank, _bad, labels, grid, _state = got
+            else:
+                tidy_all()
+        # 图框都定了再抬柱顶数字：只在子图里面挪，不影响外层的占位
+        _each(panels, lambda p: _lift_bar_labels(p, had[p.key]), bind)
+        # 编号也在验收之前：(a) 换成更宽的 (m) 可能撞上别的文字、伸出图外，页高也要按换过的量
+        numbers = _number_page(
+            panels, [{"key": by_short[x["ref"]]} for x in labels], _grid_out(grid, by_short), taken
+        )
+        return [
+            p
+            for p in panels
+            if clashes(p)
+            or (numbers and len(base_inner[p.key]) >= 2 and not _letters_inside(p.manifest))
+        ]
+
+    worse = finish()
+    # 子图被压得太矮，轴标题顶到序号这类：外层的对齐看不出来，同样减一列再排。加过列的也可以退回来（宁可高也不排坏）
+    if worse and may_reduce:
+        for cols in range(layoutintent.grid_columns(grid) - 1, 0, -1):
+            rewind_all()
             try:
-                got = attempt(used[0], False, used[1], increasing=used[1] and reduced is None)
+                got = attempt(cols, fix_spec and len(spec_done) < len(panels), True)
             except QuickLayoutError as exc:
                 if exc.code not in ("invalid_plan", "page_too_small"):
                     raise
-            moved = max(
-                abs(x - y) for p in panels for x, y in zip(p.box, kept_state[p.key][1], strict=True)
-            )
-            if (
-                got is None
-                or (got[1] and not _negligible(got[1]))
-                or moved <= BOX_STABLE_MM
-                or (was_clear and any(clashes(p) for p in panels))
-            ):
-                # 内部已经排清楚，外层再对齐却挤到了序号或共享标题，也保留上一份合格的结果。
-                for p in panels:
-                    patches, box = kept_state[p.key]
-                    p.patches, p.box = list(patches), list(box)
-                    _render(p, p.patches)
+                continue
+            if got[1] and not _negligible(got[1]):
+                continue
+            _rank, _bad, labels, grid, _state = got
+            used = (cols, True)
+            reduced = cols
+            if not finish():
+                worse = []
                 break
-            _rank, bad, labels, grid, _state = got
-        else:
-            tidy_all()
-    # 图框都定了再抬柱顶数字：只在子图里面挪，不影响外层的占位
-    _each(panels, lambda p: _lift_bar_labels(p, had[p.key]), bind)
-    worse = [p for p in panels if clashes(p)]
     if worse:  # 原图没有、排完才出现的重叠：不当成功交出去
         raise QuickLayoutError("not_converged", "clash", tuple(p.key for p in worse))
     # 固定不动的东西（锁定 / 旋转 / 位图，以及没选中的图）不许被盖住：整版一起往下让，图与图的相对位置不变
@@ -2134,6 +2179,9 @@ def plan(
         else {"w": round(tw, 3), "h": round(page_height(), 3)}
     )
     grid_out = _grid_out(grid, by_ref)
+    labels = [{"key": by_ref[lab["ref"]], "x": lab["x"], "y": lab["y"]} for lab in labels]
+    # 前端按返回的顺序落标签；带了 `index` 就按它取字母（没带 = 从前那样按顺序）
+    labels = [{**lab, **({"index": numbers[lab["key"]]} if numbers else {})} for lab in labels]
     if intent_info is not None and clean_intent is not None:
         intent_info = _with_layout(intent_info, clean_intent, grid_out, by_ref)
     return {
@@ -2141,10 +2189,15 @@ def plan(
         "page": page_out,
         **_height_advice(page_out, profile, canvas),
         "panels": [
-            {"key": p.key, "patches": p.patches, "box": [round(v, 3) for v in p.box]}
+            {
+                "key": p.key,
+                "patches": p.patches,
+                "box": [round(v, 3) for v in p.box],
+                **({"index": numbers[p.key]} if p.key in numbers else {}),
+            }
             for p in panels
         ],
-        "labels": [{"key": by_ref[lab["ref"]], "x": lab["x"], "y": lab["y"]} for lab in labels],
+        "labels": labels,
         "notes": notes,
         "grid": grid_out,
         # 按规范修了哪几类（`fix_spec` 关着时为空）
@@ -2170,6 +2223,109 @@ def _inner_widths(manifest: dict | None) -> dict[str, float]:
         return {m.gid: m.plot[2] - m.plot[0] for m in quicklayoutfig.analyze(manifest or {}).mains}
     except ValueError:
         return {}
+
+
+def own_letters(manifest: dict | None) -> list[int]:
+    """这张图里脚本自己画的序号（0 = a）；认不出 = 空。"""
+    if not _has_own_labels(manifest):
+        return []
+    return sorted(x.letter for x in quicklayoutfig.analyze(manifest or {}).labels)
+
+
+def used_letters(boxes: list[list[float]], fixed: list[dict], marks: list[dict] | None) -> set[int]:
+    """不参与排版的图（锁定、没选中……）已经占用的字母（维护者 2026-12-26 定：其余的图跳过它们，这些图本身不动）。
+
+    `fixed[].letters` = 图里脚本自带的（调用方渲过才有）；`marks` = 画布上的「(a)」形文字 `{text, x, y}`，取排完仍会留着、
+    又在某张固定的图旁边的（留不留与 `layoutarrangeapply.apply_plan_to_canvas` 同一判据）。`boxes` = 参与排版的图的框。"""
+
+    def near(m: dict, b: list[float], pad: float) -> bool:
+        return (
+            b[0] - pad <= m["x"] <= b[0] + b[2] + pad and b[1] - pad <= m["y"] <= b[1] + b[3] + pad
+        )
+
+    out = {int(n) for f in fixed for n in f.get("letters") or []}
+    for m in marks or []:
+        found = quicklayoutfig.LABEL_RE.match(str(m.get("text") or "").strip())
+        if not found:
+            continue
+        inside = any(near(m, f["box"], 0) for f in fixed) and not any(near(m, b, 0) for b in boxes)
+        beside = any(near(m, f["box"], LABEL_NEAR_MM) for f in fixed)
+        if inside or (beside and not any(near(m, b, LABEL_NEAR_MM) for b in boxes)):
+            out.add(ord(found.group(1).lower()) - 97)
+    return out
+
+
+def _free_block(start: int, size: int, used: set[int]) -> int:
+    """从 `start` 起第一段连着 `size` 个都没被占用的字母。一张图自带的序号必须连着，否则下次排版认不出。"""
+    while any(n in used for n in range(start, start + size)):
+        start += 1
+    return start
+
+
+def _number_page(
+    panels: list[Panel], labels: list[dict], grid: dict | None, used: set[int] | None = None
+) -> dict[str, int]:
+    """整页序号连续（维护者 2026-12-26 定）：按阅读顺序，画布上加序号的图占一个字母，自带序号的图有几个占几个。
+
+    自带的写成 `text` 覆盖，括号、大小写照原来的写法；脚本不动。返回 `{图: 第一个字母的序号}`。一张自带序号的都没有、或者超过
+    `quicklayoutfig.MAX_LETTERS` 个 = 空，什么都不改。`labels` 的 `key` 已是画布对象 id。
+    `used` = 不参与排版的图已占的字母（`used_letters`），跳过。"""
+    used = used or set()
+    own: dict[str, list] = {}
+    for p in panels:
+        if _has_own_labels(p.manifest):
+            own[p.key] = sorted(quicklayoutfig.analyze(p.manifest or {}).labels, key=lambda x: x.letter)  # fmt: skip
+    outside = {x["key"] for x in labels}
+    if not own and not used:
+        return {}
+    cells = (grid or {}).get("cells") or {}
+    if all(p.key in cells for p in panels):
+        order = sorted(panels, key=lambda q: cells[q.key])
+    else:  # 没有网格：先按上沿归行（容差与对齐验收相同），行内从左到右
+        order = [q for row in _groups(panels, 1) for q in sorted(row, key=lambda q: q.box[0])]
+    first: dict[str, int] = {}
+    n = 0
+    for p in order:
+        if p.key not in own and p.key not in outside:
+            continue
+        size = len(own.get(p.key, [0]))
+        first[p.key] = _free_block(n, size, used)
+        n = first[p.key] + size
+    if n > quicklayoutfig.MAX_LETTERS:
+        return {}
+    for p in order:
+        if p.key not in own:
+            continue
+        n = first[p.key]
+        patches = p.patches
+        texts = {e.get("gid"): e for e in (p.manifest or {}).get("elements") or []}
+        for lab in own[p.key]:
+            was = next(
+                str(f["value"]) for f in texts[lab.gid]["editable"] if f.get("prop") == "text"
+            )
+            old = chr(97 + lab.letter)
+            new = chr(97 + n)
+            text = was.replace(old, new) if old in was else was.replace(old.upper(), new.upper())
+            if text != was:
+                patches = _upsert(patches, lab.gid, "text", text)
+            n += 1
+        if patches is not p.patches:
+            p.patches = patches
+            _render(p, patches)
+    return first
+
+
+def _letters_inside(manifest: dict | None) -> bool:
+    """自带的序号都完整落在图幅里。"""
+    try:
+        a = quicklayoutfig.analyze(manifest or {})
+    except ValueError:
+        return True
+    w, h = a.size
+    return all(
+        x.rect[0] >= -0.05 and x.rect[1] >= -0.05 and x.rect[2] <= w + 0.05 and x.rect[3] <= h + 0.05
+        for x in a.labels
+    )  # fmt: skip
 
 
 def _has_own_labels(manifest: dict | None) -> bool:
@@ -2265,6 +2421,7 @@ def plan_figure(
     solver: Callable[[dict], dict] | None = None,
     pro_caps: frozenset[str] | None = None,
     inside: dict | None = None,
+    taken: set[int] | None = None,
 ) -> dict:
     """图内排版事务本体（ADR 0199 §十二）。**只算不写**，结果形状与 `plan()` 相同（`panels` 只有这一张）。
 
@@ -2313,7 +2470,7 @@ def plan_figure(
         return _arrange_figure(
             panel, a, tw=width, padding=padding, page=page, profile=profile, label_pt=label_pt,
             gap_mm=gap_mm, fix_spec=fix_spec, canvas=canvas, fixed=fixed, outer_gap_mm=outer_gap_mm,
-            solver=solver, inside=inside, started=t_all,
+            solver=solver, inside=inside, started=t_all, taken=taken,
         )  # fmt: skip
 
     own = a.size[0]
@@ -2381,6 +2538,7 @@ def _arrange_figure(
     solver: Callable[[dict], dict] | None,
     inside: dict | None,
     started: float,
+    taken: set[int] | None,
 ) -> dict:
     """从已经渲好的原图尝试指定宽度。首轮改图幅，后续轮按渲染验收。"""
     solo = len(a.mains) == 1
@@ -2716,6 +2874,9 @@ def _arrange_figure(
         raise QuickLayoutError("page_too_small")
     panel.box = box
     bx, by = box[0], box[1]
+    # 画布上新加的序号跳过别的图已用的字母；脚本自带的不改（只整理这一张，不动它的编号）
+    first = _free_block(0, len(canvas_xy), taken) if taken and canvas_xy else 0
+    numbered = 0 < first <= quicklayoutfig.MAX_LETTERS - len(canvas_xy)
     # 等比例轴（示意图、imshow）只参与排位、不计轴线对齐：图内排版里常见（实例里上面那排示意图），不另说
     notes = [] if solo else [{"code": "in_figure", "ref": panel.key}]
     if varied:
@@ -2740,7 +2901,13 @@ def _arrange_figure(
             {"key": panel.key, "patches": panel.patches, "box": [round(v, 3) for v in panel.box]}
         ],
         "labels": [
-            {"key": panel.key, "x": round(bx + x, 3), "y": round(by + y, 3)} for x, y in canvas_xy
+            {
+                "key": panel.key,
+                "x": round(bx + x, 3),
+                "y": round(by + y, 3),
+                **({"index": first + i} if numbered else {}),
+            }
+            for i, (x, y) in enumerate(canvas_xy)
         ],
         "notes": notes,
         "grid": None,

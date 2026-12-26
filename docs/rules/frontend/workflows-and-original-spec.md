@@ -34,7 +34,7 @@ order: 260
 因此上文「删到只剩一张回单图编辑」只剩切到「单图」与没有标记的旧画布这两种情形。`canvasVersionRecipe.OPTIONAL_KEYS` 与
 `versionhost.CANVAS_VERSION_KEYS` 同源带它。看护：`store/workspace.test.ts` 的「只有一张图也按页面显示」。
 
-**进图内编辑时静默转换 Type 3 / 缺字的 PDF 原件（2026-12-11，ADR 0139 修订；用户裁决「去掉左上角提示，开始渲染时自动完成转换」）**：
+**进图内编辑时静默转换 Type 3 / 缺字 / 字体没嵌入的 PDF 原件（2026-12-11，ADR 0139 修订；用户裁决「去掉左上角提示，开始渲染时自动完成转换」）**：
 画布上没有 PDF 字体角标（Type 3 / 缺字 / 暂缓都没有），选中也不去问 `/api/panel-font-facts`。转换只挂在 `actions.enterElementEdit`（用户动作进图内编辑的汇合点，`openFastEdit` 手动入口经它），
 内部是 `autoRedrawPdfOriginals` → `prepareScriptedPdfOriginalsForRedraw(ids, { auto: true })`，不另写一套。程序化进入（`openFastEdit` 的 `guard`、`liveSync` 补进的进入）传 `redraw: false`；
 **不许把它挂到 `requestRender` / `syncEngine` 上**（绑了样式的画布打开项目就会渲染，邻居 / 脚本变更也渲染——打开零执行，ADR 0013 §6）。只读窗口、手势 / 事务进行中、撤销栈有可重做的步 → 不问事实、不跑脚本、不写文档；

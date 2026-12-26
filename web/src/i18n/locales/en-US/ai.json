@@ -1147,6 +1147,7 @@
       "errColumn": "error bars from the “{{column}}” column",
       "errMissing": "{{count}} places have only one value, so no error bar can be computed",
       "errMissingOne": "“{{label}}” has only one value, so no error bar can be computed",
+      "unitMeans": "means and errors are calculated from the individuals in “{{column}}” (n = {{n}}), each weighted equally",
       "bandMissing": "{{count}} places have only one value, so no error band can be computed",
       "bandMissingOne": "“{{label}}” has only one value, so no error band can be computed",
       "listJoin": ", ",

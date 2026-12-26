@@ -1295,7 +1295,7 @@ class TestGates:
 
     #: 每档独立定片数。改片数同步这里与 docs/rules/ci/pytest-shards.md 的实测。
     _EXPECTED_SHARD_COUNTS = {
-        "backend-fast": 15,
+        "backend-fast": 18,
         "backend-platforms": {"macos-latest": 10, "windows-latest": 16},
     }
 

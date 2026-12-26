@@ -11,6 +11,7 @@
 import { formatMessage, literal, msg, type UiMessage } from '@/i18n'
 import { ApiError, backendCodeMsg, backendErrorMsg, importAsset, originRefusalHint, type ImportedAsset } from '@/lib/api'
 import { ellipsizeName } from '@/lib/middleEllipsis'
+import { originEnabled } from '@/lib/originSwitch'
 import type { CanvasDropPlace } from '@/lib/canvasScriptDrop'
 import { checkpointChartUpgrade } from '@/lib/chartUpgrade'
 import { SCHEMA_PROJECT } from '@/types/document'
@@ -60,7 +61,7 @@ const extOf = (name: string) => {
 
 export function intakeKindOf(file: { name: string; type?: string }): IntakeKind {
   const ext = extOf(file.name)
-  if (ext === '.opju') return 'asset'
+  if (ext === '.opju' && originEnabled()) return 'asset'
   if ((ASSET_EXTENSIONS as readonly string[]).includes(ext)) return 'asset'
   if (isScriptName(file.name)) return 'script'
   if (isNotebookName(file.name)) return 'notebook'
@@ -184,7 +185,7 @@ export function reportProblems(problems: readonly IntakeProblem[], notice?: UiMe
   if (!problems.length) return false
   const [p] = problems
   const many = problems.length > 1
-  const oldOrigin = !many && !p.reason && extOf(p.name) === '.opj'
+  const oldOrigin = originEnabled() && !many && !p.reason && extOf(p.name) === '.opj'
   const error = many
     ? msg('canvasDrop.importFailedMany', { count: problems.length }, 'workspace')
     : p.reason
