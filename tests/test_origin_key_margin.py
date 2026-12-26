@@ -1,0 +1,63 @@
+"""Origin paints an eighth of the text size around a legend box whose record asks for it."""
+
+from pathlib import Path
+
+import pytest
+
+from tavotto.engine import originchart
+
+FIXTURES = Path(__file__).parent / "fixtures/origin/originlab"
+ENGINE = dict(tavotto="test", matplotlib="test", numpy="test")
+
+
+def _legend(name, page, **options):
+    result = originchart.import_page((FIXTURES / name).read_bytes(), ENGINE, page=page, **options)
+    model = next(part for part in result if isinstance(part, dict) and "model" in part)
+    return model["binding"]["legend"][0], result[2]
+
+
+@pytest.mark.parametrize(
+    ("name", "page", "margin"),
+    [
+        ("ErrorRectangle.opju", "Graph2", 0.125),
+        ("StackedBarMap.opju", "Graph1", 0.125),
+        # This key stores no space around its box.
+        ("ellipse.opju", "Graph1", None),
+    ],
+)
+def test_a_saved_row_box_takes_the_margin_its_record_states(name, page, margin):
+    assert _legend(name, page)[0].get("frame_outset") == margin
+
+
+def test_the_margin_keeps_the_saved_top_left_corner():
+    legend, edits = _legend("ErrorRectangle.opju", "Graph2")
+    before, plain = _legend("ErrorRectangle.opju", "Graph2", native_key_margins=False)
+    assert "frame_outset" not in before
+    size = next(
+        e["value"] for e in edits if e["gid"].endswith("legend") and e["prop"] == "fontsize"
+    )
+    frame = dict(w_pt=771.84, h_pt=590.76)
+
+    def fitted(row, patches):
+        element = {"axes_0.legend": {"bbox": [0, 0, 0.05, 0.03]}}
+        box = originchart.LegendBox(
+            record=(0, 0),
+            left=0,
+            right=0,
+            top=0,
+            bottom=0,
+            unit_pt=0.12,
+            page_width=6432,
+            page_height=4923,
+            top_fraction=0,
+            anchor_corner=None,
+            font_scaled=False,
+        )
+        out = originchart.fit_legend(row, patches, lambda: element, frame, box, "axes_0.legend")
+        return next(e["value"] for e in out if e["prop"] == "loc_frac")
+
+    shifted = fitted(legend, edits)
+    saved = fitted(before, plain)
+    assert [shifted[0] - saved[0], shifted[1] - saved[1]] == pytest.approx(
+        [size / 8 / frame["w_pt"], size / 8 / frame["h_pt"]]
+    )

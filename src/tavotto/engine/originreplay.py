@@ -94,6 +94,7 @@ class _Standalone:
     native_plot_order: bool = True
     native_symbols: bool = True
     native_pen_floor: bool = True
+    native_key_margins: bool = True
     native_frame: bool = True
     native_vertex_titles: bool = True
 
@@ -691,6 +692,13 @@ def _legend_features(leg, previous, displayed, boxes):
         return {}
     if feature in previous:
         updates = {}
+        # Boxed keys used to be painted on the saved rectangle without its margin.
+        if (
+            feature == "frame_outset"
+            and leg[feature]
+            and previous[feature] == displayed.get(feature) == 0
+        ):
+            updates[feature] = 0
         if (
             "column_layout" in leg
             and "column_layout" not in previous
