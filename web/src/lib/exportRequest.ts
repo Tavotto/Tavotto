@@ -503,12 +503,32 @@ function clampPpi(ppi: number): number {
  * 只是个指纹，不是密码学摘要：这里要的是"变了没有"，碰撞的代价是一次漏报
  * 提示，不是数据错误。
  */
+/**
+ * 剥离 `figure_snapshot` 执行凭据（不改原请求载荷）。
+ * 导出期间后端重拉被 LRU 淘汰的 worker 会广播 `figure.snapshot_invalidated`，前端随之摘掉或
+ * 轮换面板上的 `figureSnapshot`；这是缓存凭据刷新而不是用户改了画布，不该在导出完成时误报
+ * 「导出期间文档被编辑过」（#3621）。
+ */
+function withoutFigureSnapshot<T extends object>(item: T): T {
+  if (!('figure_snapshot' in item)) return item
+  const copy = { ...item }
+  delete (copy as { figure_snapshot?: unknown }).figure_snapshot
+  return copy
+}
+
 export function snapshotRevision(request: ExportRequest): string {
+  const canvas = request.canvas
+    ? { ...request.canvas, objects: request.canvas.objects.map((o) => (o.type === 'panel' ? withoutFigureSnapshot(o) : o)) }
+    : null
+  const original = request.original ? withoutFigureSnapshot(request.original) : null
+  const merge_pdf = request.merge_pdf
+    ? { ...request.merge_pdf, pages: request.merge_pdf.pages.map(withoutFigureSnapshot) }
+    : undefined
   const material = JSON.stringify({
     scope: request.scope,
-    canvas: request.canvas ?? null,
-    original: request.original ?? null,
-    ...(request.merge_pdf ? { merge_pdf: request.merge_pdf } : {}),
+    canvas,
+    original,
+    ...(merge_pdf ? { merge_pdf } : {}),
     ...(request.pdf_panel_bookmarks ? { pdf_panel_bookmarks: true } : {}),
     ...(request.pdf_panel_layers ? { pdf_panel_layers: true } : {}),
     ...(request.pdf_annotation_layer ? { pdf_annotation_layer: true } : {}),

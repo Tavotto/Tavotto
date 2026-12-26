@@ -219,6 +219,30 @@ describe('导出期间文档又被改过', () => {
     await started
     expect(useExportStore.getState().editedDuringExport).toBe(true)
   })
+
+  it('导出期间仅面板 figureSnapshot 被摘掉或换新凭据时，不误报「导出期间已修改」（#3621）', async () => {
+    const snap = {
+      version: 1 as const,
+      snapshotId: 'a'.repeat(64),
+      sourceId: 'Fig1.pdf',
+      patchHash: `sha256:${'1'.repeat(64)}`,
+      receiptId: `sha256:${'2'.repeat(64)}`,
+    }
+    useDocumentStore.getState().commit(literal('挂快照'), (d) => {
+      const p = d.objects[0]
+      if (p?.type === 'panel') p.figureSnapshot = snap
+    })
+
+    const started = runExport(inputOf())
+    // 模拟导出重拉被淘汰 worker 后 SSE `figure.snapshot_invalidated` 摘掉面板快照
+    useDocumentStore.getState().commit(literal('快照作废'), (d) => {
+      const p = d.objects[0]
+      if (p?.type === 'panel') delete p.figureSnapshot
+    })
+    await started
+    expect(useExportStore.getState().editedDuringExport).toBe(false)
+    expect((bodies[0] as { canvas?: { objects?: { figure_snapshot?: unknown }[] } })?.canvas?.objects?.[0]?.figure_snapshot).toEqual(snap)
+  })
 })
 
 describe('取消', () => {
