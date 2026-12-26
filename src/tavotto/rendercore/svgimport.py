@@ -757,6 +757,9 @@ class _Ctx:
     seq: int = 0
     gseq: int = 0
     count: int = 0
+    # names=True 才计。只读本次转换结果，不改变组的保留、裁剪或命名规则。
+    group_instances: dict[str, int] | None = None
+    painted: int = 0
     use_depth: int = 0
     anchors: int = 0
     deadline: float = math.inf
@@ -1560,7 +1563,15 @@ def _walk(el, st_parent: dict, ctm: Matrix, path: list[str], ctx: _Ctx, opacity:
                         mask["groupPath"] = list(inner)
                     ctx.objects.append(mask)
             return
+    before, count = ctx.painted, len(ctx.objects)
     _walk_inner(el, tag, st, m, path, ctx, op)
+    if ctx.group_instances is None or op <= 0:
+        return
+    if tag == "g" and (name := el.get("id")) and ctx.painted > before:
+        # 每次 use 独立计一次，组中有数百个对象也只加一。无需在每个对象里记一串祖先。
+        ctx.group_instances[name] = ctx.group_instances.get(name, 0) + 1
+    elif len(ctx.objects) > count and (tag == "text" or tag in _GEOMETRY_TAGS):
+        ctx.painted += 1
 
 
 # --------------------------------------------------------------------- 线端标记 → 路径的端型（ADR 0208 第 5 期）
@@ -2086,7 +2097,7 @@ def _parse(svg_text: str, deadline: float = math.inf):
     if not re.search(rb"<svg[\s>]", data[:65536]):
         raise SvgImportError("not_svg", "没有 <svg> 元素")
     try:
-        # `unicode_ids`：Tavotto 自己导出的 SVG 把对象 / 组的名字原样写进 `id`（中文也行，ADR 0208 §七之三），
+        # `unicode_ids`：Tavotto 自己导出的 SVG 把对象 / 组的名字原样写进 `id`（中文也行，ADR 0208 `七之三），
         # 导回来不能被拒；id 只是个不被任何引用指到的标记，其余安全规则一条不放
         return svgcheck.parse_svg(
             data, budget=IMPORT_BUDGET, tolerant=True, deadline=deadline, unicode_ids=True
@@ -2113,6 +2124,7 @@ def import_svg(svg_text: str, *, names: bool = False) -> dict:
 
     `unsupported` 非空 = 有做不准的东西，调用方应把整个 SVG 当图片放进来（`objects` 仍给出，只供诊断）。
     `names`：另回 `group_names`（组 id → 源里那个 `<g>` 的 id）。"""
+    # names=True 的 group_instances 按原始 <g id> 记实际产出对象的次数，单成员的组也计。
     # 墙钟从入口起算：XML 解析、受限校验、CSS 清理与解析、换算共用这一份预算（Codex 线程 4656678188）
     deadline = time.monotonic() + DEADLINE_S
     try:
@@ -2139,6 +2151,8 @@ def import_svg(svg_text: str, *, names: bool = False) -> dict:
         rules += parse_css(c, notes, len(rules), deadline)
     rules.sort(key=lambda r: (r.spec, r.order))  # 一次排好，级联时按序取用
     ctx = _Ctx(ids=ids, rules=rules, notes=notes, deadline=deadline, parents=parents)
+    if names:
+        ctx.group_instances = {}
     # 视口：width / height（缺省按 viewBox，单位 px = 1/96 in）；viewBox 等比放进视口（preserveAspectRatio 缺省 xMidYMid meet）
     vb = _nums(root.get("viewBox") or "")
     vbw, vbh = (vb[2], vb[3]) if len(vb) == 4 and vb[2] > 0 and vb[3] > 0 else (None, None)
@@ -2172,6 +2186,7 @@ def import_svg(svg_text: str, *, names: bool = False) -> dict:
         "unsupported": dict(sorted(ctx.notes.items())),
     }
     if names:
+        out["group_instances"] = ctx.group_instances
         out["group_names"] = dict(ctx.group_names)
     if ctx.hints:
         out["hints"] = dict(sorted(ctx.hints.items()))

@@ -1,0 +1,190 @@
+"""长机理图可以一次布置好全部图层，再补共享部件。只测实际的 draw_svg 通道。"""
+
+from __future__ import annotations
+
+import pytest
+
+from tavotto.engine import changeplan as cp, svgdraw, vectorplan as vp
+
+PAGE = {"w": 180, "h": 128}
+CANVAS = {"page": PAGE, "objects": []}
+GRAIN = "<g id='Grain' data-detail='8 mm wide, centre at local origin, keep the bright face on the left'/>"
+WINDOW = """<g id="剖面" data-detail="碳壁接触右半边，空隙在左，不写定量比例"/>"""
+SHEET = (
+    "<svg viewBox='0 0 180 128' font-family='Arial'>"
+    "<desc>1 | Inlet -> Outlet | proposed transfer only, subject to the stated condition</desc>"
+    "<defs><linearGradient id='alloy'><stop stop-color='#eef'/>"
+    "<stop offset='1' stop-color='#123'/></linearGradient>"
+    f"{GRAIN}</defs>"
+    "<g id='Inlet'><use href='#Grain' x='53' y='41'/></g>"
+    "<g id='Flow' data-link='1'><line x1='58' x2='82' y1='41' y2='41' stroke='#222' stroke-width='.5'/>"
+    "<polygon points='82,40.15 84,41 82,41.85' fill='#222'/></g>"
+    "<g id='Outlet'><use href='#Grain' x='90' y='41'/></g>"
+    f"<g id='Detail' transform='translate(130 72)'>{WINDOW}</g>"
+    "<g id='Key'><text x='22' y='110' font-size='3'>Proposed mechanism</text></g>"
+    "</svg>"
+)
+BEAD = "<circle r='4' fill='url(#alloy)'/><ellipse cx='-1.4' cy='-1.4' rx='1' ry='.5' fill='#fff'/>"
+INSET = "<rect width='24' height='24' x='-3' y='-12' fill='#475'/><use href='#Grain' transform='scale(2)'/>"
+ART = SHEET.replace(GRAIN, f"<g id='Grain'>{BEAD}</g>").replace(WINDOW, f'<g id="剖面">{INSET}</g>')
+FILLS = {"parts": [{"id": "剖面", "svg": INSET}, {"id": "Grain", "svg": BEAD}]}
+
+
+def op(svg):
+    return {"op": "draw_svg", "svg": svg}
+
+
+def answer(svg):
+    return {"ops": [op(svg)]}
+
+
+def run(monkeypatch, *answers, allowed=True):
+    calls = []
+
+    def server(system, user, validate, selection, **kw):
+        n = len(calls)
+        calls.append({"system": system, "user": user, "selection": selection, **kw})
+        value = answers[n]
+        if isinstance(value, Exception):
+            raise value
+        try:
+            return validate(value)
+        except ValueError as exc:
+            raise cp.PlanFailure("change_plan_model_failed", "shape") from exc
+
+    monkeypatch.setattr(cp.drawhost, "licensed", lambda: allowed)
+    monkeypatch.setattr(cp, "_structured", server)
+    return calls
+
+
+@pytest.mark.parametrize("raw", [answer(SHEET), {"svg": SHEET}])
+def test_one_request_finishes_all_the_detail_in_place(monkeypatch, raw):
+    calls = run(monkeypatch, raw, FILLS)
+    choice = {"connection": "selected", "model": "same-model"}
+    brief = "按论文画电极总图、对照和孔道剖面，保留假说"
+    out = cp.ask_vector_edits(brief, CANVAS, draw=True, selection=choice)
+    assert len(calls) == 2
+    assert calls[0]["selection"] == calls[1]["selection"] == choice
+    assert all(brief in c["user"] for c in calls)
+    assert SHEET in calls[1]["user"]
+    assert calls[1]["max_output_tokens"] <= cp.VECTOR_MAX_OUTPUT_TOKENS
+    assert out["ops"] == [op(ART)]
+    assert not out["unhandled"]
+    assert out["drawing"]["svg"] == ART
+    actual = vp.plan(CANVAS, out["ops"])
+    direct = vp.plan(CANVAS, [op(ART)])
+    assert actual["ok"] and actual["objects"] == direct["objects"]
+    assert actual["echo_digest"] == direct["echo_digest"]
+    (claim,) = svgdraw.links(ART, PAGE)
+    assert not claim["problem"]
+    assert len([o for o in actual["objects"] if o.get("fillGradient")]) == 3
+
+
+def test_one_pass_complex_art_has_no_extra_request(monkeypatch):
+    calls = run(monkeypatch, answer(ART))
+    out = cp.ask_vector_edits("画出完整的分区和剖面", CANVAS, draw=True)
+    assert out["ops"] == [op(ART)] and len(calls) == 1
+    assert "data-detail" in calls[0]["user"]
+    assert "光源" in calls[0]["user"] and "证据" in calls[0]["user"]
+
+
+def test_skeleton_cannot_be_planned_even_if_some_other_elements_are_visible():
+    with pytest.raises(svgdraw.SvgDrawError, match="Grain"):
+        svgdraw.to_objects(SHEET, PAGE)
+    proposal = vp.plan(CANVAS, [op(SHEET)])
+    assert not proposal["ok"] and "echo_digest" not in proposal
+
+
+def test_do_not_allow_a_generated_name_to_resolve_a_broken_use():
+    # 渲染前会把第一个 id 改名为 n1，不能让 #n1 恰好指到一个不相干的组。
+    with pytest.raises(svgdraw.SvgDrawError):
+        svgdraw.to_objects(ART.replace("href='#Grain'", "href='#n1'", 1), PAGE)
+
+
+@pytest.mark.parametrize(
+    "parts",
+    [
+        [],
+        None,
+        {"Grain": BEAD},
+        [{"id": "Grain", "svg": BEAD}],
+        [*FILLS["parts"], {"id": "Extra", "svg": BEAD}],
+        [*FILLS["parts"], FILLS["parts"][0]],
+        [FILLS["parts"][0], FILLS["parts"][0]],
+        [{"id": "剖面", "svg": ""}, FILLS["parts"][1]],
+        [{"id": "剖面", "svg": "<g/>"}, FILLS["parts"][1]],
+        [{"id": "剖面", "svg": "<title>nothing</title>"}, FILLS["parts"][1]],
+    ],
+)
+def test_missing_extra_and_empty_parts_have_no_plan(monkeypatch, parts):
+    calls = run(monkeypatch, answer(SHEET), {"parts": parts})
+    with pytest.raises(cp.PlanFailure):
+        cp.ask_vector_edits("复杂剖面", CANVAS, draw=True)
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "<g id='Flow'><circle r='2'/></g>",
+        "<g data-link='1'><circle r='2'/></g>",
+        "<desc>1 | Outlet -> Inlet | confirmed</desc><circle r='2'/>",
+        "<g id='again' data-detail='more'/>",
+        "<circle r='2'/></g><g><circle r='4'/>",
+        "<style>text{fill:red}</style><circle r='4'/>",
+        "<image href='file.png'/><circle r='4'/>",
+        "<text onclick='bad()'>no</text>",
+        "<use href='#Grain'/>",
+        "<use href='#Missing'/>",
+        "<use href='#n1'/>",
+        "<use href='https://example.invalid/x.svg#a'/>",
+        "<circle r='4' display='none'/>",
+        "<circle r='0'/>",
+        "<path d='M1 2'/>",
+        "<!--<path d='M1 2H4'/>-->",
+        "<svg><circle r='1'/></svg>",
+    ],
+)
+def test_completing_a_group_cannot_modify_the_rest_of_the_picture(monkeypatch, bad):
+    calls = run(
+        monkeypatch, answer(SHEET), {"parts": [FILLS["parts"][0], {"id": "Grain", "svg": bad}]}
+    )
+    with pytest.raises(cp.PlanFailure):
+        cp.ask_vector_edits("复杂剖面", CANVAS, draw=True)
+    assert len(calls) == 2
+    assert CANVAS["objects"] == []
+
+
+def test_cancelled_between_calls_never_asks_for_detail(monkeypatch):
+    calls = run(monkeypatch, answer(SHEET), FILLS)
+    with pytest.raises(cp.PlanFailure):
+        cp.ask_vector_edits("复杂剖面", CANVAS, draw=True, stopped=lambda: bool(calls))
+    assert len(calls) == 1
+
+
+def test_retry_after_truncation_keeps_the_detail_route(monkeypatch):
+    calls = run(
+        monkeypatch, cp.PlanFailure("change_plan_too_large", "output"), answer(SHEET), FILLS
+    )
+    out = cp.ask_vector_edits("复杂剖面", CANVAS, draw=True)
+    assert out["ops"] == [op(ART)] and len(calls) == 3
+    assert "data-detail" in calls[1]["user"].split("<repair>")[-1]
+
+
+def test_provider_failure_has_no_incomplete_fallback(monkeypatch):
+    calls = run(monkeypatch, answer(SHEET), cp.PlanFailure("change_plan_model_timeout", "test"))
+    with pytest.raises(cp.PlanFailure) as failure:
+        cp.ask_vector_edits("复杂剖面", CANVAS, draw=True)
+    assert failure.value.code == "change_plan_model_timeout" and len(calls) == 2
+
+
+def test_shorter_does_not_erase_the_scientific_request():
+    assert "data-detail" in svgdraw.SHORTER
+    assert "保留" in svgdraw.SHORTER and "分支" in svgdraw.SHORTER
+
+
+def test_edits_cannot_erase_a_completed_detail(monkeypatch):
+    calls = run(monkeypatch, answer(SHEET), FILLS, {"edits": [{"old": INSET, "new": ""}]})
+    out = cp.ask_vector_edits("复杂剖面", CANVAS, draw=True)
+    revised = cp.revise_drawing(out["drawing"], out, "复杂剖面", CANVAS)
+    assert revised is out and len(calls) == 3

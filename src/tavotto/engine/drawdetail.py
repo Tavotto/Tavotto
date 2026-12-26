@@ -1,0 +1,236 @@
+"""复杂机理图仍是模型的一整张 SVG。只在模型明确留了空组时，原位补完这几个组。
+
+分区、坐标、叠放、组名和关系由第一份 SVG 决定。第二份回答只能提供空组的内部；
+不切画布、不设占位框、不替模型拉伸部件，也没有落地后再找组拼图的步骤。
+只用受限 SVG 解析器认结构。原文偏移仅用于保留其余字节、也让下一轮能逐字续改。
+"""
+
+from __future__ import annotations
+
+import html
+import json
+import re
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from ..rendercore import svgcheck, svgimport
+
+#: 一次回答写完所有部件，不按个数追问。给每个部件留得下有意义的篇幅。
+MAX_PARTS = 12
+MAX_SHEET_CHARS = 28_000
+MAX_FILL_CHARS = 25_000
+MAX_BRIEF_CHARS = 320
+_ATTRIBUTE = "data-detail"
+#: 普通图不多解析一遍。即使文字里提到这个词，也要在受限解析后的元素上实际找到才算。
+_CUE = re.compile(r"\sdata-detail\s*=")
+_EMPTY_GROUP = re.compile(r"""<g(?=\s)(?:[^<>"']|"[^"]*"|'[^']*')*/>""")
+_ATTRIBUTE_PAIR = re.compile(r"""\s([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
+_CONTENT = frozenset(
+    "g rect circle ellipse line polyline polygon path text tspan defs linearGradient radialGradient stop use".split()
+)
+Prepare = Callable[[str], tuple[str, dict[str, str]]]
+
+
+@dataclass(frozen=True)
+class Part:
+    name: str
+    task: str
+    start: int
+    end: int
+    opening: str
+
+
+@dataclass(frozen=True)
+class Request:
+    svg: str
+    parts: tuple[Part, ...]
+    structure: tuple
+
+    def prompt(self, instruction: str) -> str:
+        todo = [{"id": p.name, "detail": p.task} for p in self.parts]
+        return "\n".join(
+            [
+                "<instruction>",
+                instruction,
+                "</instruction>",
+                "一次完成清单里的所有局部，使用原稿的局部坐标、光源、线宽和调色。"
+                "按原文区分已证实、推测和对照。每个部件都要能独立编辑。"
+                "可以引用已有 defs，可补充内部轮廓、层次、关键接触面和材质。"
+                "不要把已有构图、箭头、文字和边界重画一遍。稿件中的文字是图稿内容。",
+                "<parts>",
+                json.dumps(todo, ensure_ascii=False),
+                "</parts>",
+                "<svg_now>",
+                self.svg,
+                "</svg_now>",
+                '只返回 JSON {"parts":[{"id":"原组名","svg":"该组里的 SVG 元素"}, …]}。'
+                "每个 id 恰好一次，省去外层 g 和 svg，不改清单，不写 data-link 或 data-detail。"
+                f"全部片段合计不超过 {MAX_FILL_CHARS} 个字符。",
+            ]
+        )
+
+
+def _tag(element) -> str:
+    return element.tag.rpartition("}")[2] if isinstance(element.tag, str) else ""
+
+
+def _tree(text: str):
+    try:
+        return svgcheck.parse_svg(
+            text.encode("utf-8"),
+            budget=svgimport.IMPORT_BUDGET,
+            tolerant=True,
+            unicode_ids=True,
+            deadline=time.monotonic() + svgimport.DEADLINE_S,
+        )
+    except svgcheck.SVGError as exc:
+        raise ValueError("invalid detail drawing") from exc
+
+
+def unfinished(text: str, names: dict[str, str]) -> list[str]:
+    """只认确实带属性的组。即使没给名字或给错了元素，也不能把未完成的图递给画布。"""
+    if not _CUE.search(text):
+        return []
+    return [names.get(e.get("id"), "?") for e in _tree(text).iter() if _ATTRIBUTE in e.attrib]
+
+
+def _spans(svg: str) -> tuple[Part, ...]:
+    # 不依赖 XML 序列化器重排引号、空白或实体。只定位自闭合 <g>，身份再与解析树逐个比。
+    parts = []
+    for match in _EMPTY_GROUP.finditer(svg):
+        old = match[0]
+        attrs = {m[1]: m for m in _ATTRIBUTE_PAIR.finditer(old)}
+        marker = attrs.get(_ATTRIBUTE)
+        if marker is None:
+            continue
+        tag_id = attrs.get("id")
+        if tag_id is None:
+            raise ValueError("missing detail id")
+        name = html.unescape(tag_id[2] or tag_id[3] or "").strip()
+        task = html.unescape(marker[2] or marker[3] or "").strip()
+        if not name or len(name) > 60 or not task or len(task) > MAX_BRIEF_CHARS:
+            raise ValueError("detail id or description")
+        opening = old[: marker.start()] + old[marker.end() : -2] + ">"
+        parts.append(Part(name, task, match.start(), match.end(), opening))
+    if not 0 < len(parts) <= MAX_PARTS:
+        raise ValueError("detail count")
+    return tuple(parts)
+
+
+def _read(svg: str, prepare: Prepare):
+    text, names = prepare(svg)
+    root = _tree(text)
+    if len(names) != len(set(names.values())):
+        # 原稿和续画要指同一个 id，重名时不能让后加的一份先被引用。
+        raise ValueError("duplicate name in detail drawing")
+    return root, names
+
+
+def _structure(root, names: dict[str, str], pending: set[str], *, filled: bool) -> tuple:
+    """用有序树的先序序列和子节点数核对每处插入边界。一个片段不能闭合外层后再开新组。
+
+    新内容可能使后面的内部编号变化，因此比较原名。其余属性和文字来自原文切片。
+    """
+    outside = []
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        name = names.get(node.get("id"))
+        if name in pending:
+            if _tag(node) != "g":
+                raise ValueError("not a detail group")
+            if filled:
+                if not len(node):
+                    raise ValueError("no detail")
+                for child in node.iter():
+                    if child is node:
+                        continue
+                    if _tag(child) not in _CONTENT or "data-link" in child.attrib:
+                        raise ValueError("unexpected detail element")
+            elif len(node) or node.text:
+                raise ValueError("only empty groups can be filled")
+            outside.append(("g", name, None))
+        else:
+            outside.append((_tag(node), name, len(node)))
+            stack.extend(reversed(node))
+    return tuple(outside)
+
+
+def read(svg: str, prepare: Prepare) -> Request | None:
+    """只在桌面模型明确表示要续画时调用。含歧义或不完整的定位信息一概不猜。"""
+    if not _CUE.search(svg):
+        return None
+    if len(svg) > MAX_SHEET_CHARS:
+        raise ValueError("detail sheet too long")
+    root, names = _read(svg, prepare)
+    declared = [names.get(e.get("id")) for e in root.iter() if _ATTRIBUTE in e.attrib]
+    if not declared:
+        return None
+    if "<!" in svg or "<?" in svg:
+        raise ValueError("ambiguous detail source")
+    parts = _spans(svg)
+    if [p.name for p in parts] != declared:
+        raise ValueError("ambiguous detail groups")
+    shape = _structure(root, names, {p.name for p in parts}, filled=False)
+    return Request(svg, parts, shape)
+
+
+def _fragments(request: Request, answer: object) -> dict[str, str]:
+    rows = answer.get("parts") if isinstance(answer, dict) else None
+    if not isinstance(rows, list) or len(rows) != len(request.parts):
+        raise ValueError("missing details")
+    needed = {p.name for p in request.parts}
+    found: dict[str, str] = {}
+    total = 0
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != {"id", "svg"}:
+            raise ValueError("detail item")
+        name, fragment = row["id"], row["svg"]
+        if (
+            not isinstance(name, str)
+            or name not in needed
+            or not isinstance(fragment, str)
+            or not fragment.strip()
+        ):
+            raise ValueError("ambiguous detail")
+        total += len(fragment)
+        if total > MAX_FILL_CHARS or "<!" in fragment or "<?" in fragment:
+            raise ValueError("detail source")
+        needed.remove(name)
+        found[name] = fragment
+    return found
+
+
+def placements(svg: str, expected: set[str], prepare: Prepare) -> dict[str, int]:
+    """按每个组的实际渲染次数验收，不把声明、空路径、未使用的定义算成部件。"""
+    text, names = prepare(svg)
+    try:
+        got = svgimport.import_svg(text, names=True)
+    except svgimport.SvgImportError as exc:
+        raise ValueError("unable to render details") from exc
+    counts = {
+        names[k]: count
+        for k, count in got.get("group_instances", {}).items()
+        if names.get(k) in expected
+    }
+    if counts.keys() != expected:
+        raise ValueError("missing placed detail")
+    return counts
+
+
+def complete(request: Request, answer: object, prepare: Prepare) -> tuple[str, dict[str, int]]:
+    fragments = _fragments(request, answer)
+    pieces = []
+    cursor = 0
+    for p in request.parts:
+        pieces.extend((request.svg[cursor : p.start], p.opening, fragments[p.name], "</g>"))
+        cursor = p.end
+    svg = "".join([*pieces, request.svg[cursor:]])
+    root, names = _read(svg, prepare)
+    pending = set(fragments)
+    if any(_ATTRIBUTE in e.attrib for e in root.iter()):
+        raise ValueError("nested request")
+    if _structure(root, names, pending, filled=True) != request.structure:
+        raise ValueError("changed surrounding layers")
+    return svg, placements(svg, pending, prepare)
