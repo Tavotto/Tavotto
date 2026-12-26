@@ -38,6 +38,7 @@ COVER_MIN_MM = 1.0
 #: 共享轴标题到它覆盖的那几个轴文字外沿的最小空隙（mm）：脚本原样里压着刻度文字的，排完至少空出这么多
 SHARED_PAD_MM = 0.8
 #: 计入一个轴文字外沿的角色（gid 以该轴 gid 为前缀的元素）
+AXES_ROLES = frozenset({"axes", "axes3d"})
 INK_ROLES = frozenset({"ticks", "ticklabel", "axis_label", "title", "text", "legend"})
 
 
@@ -153,7 +154,7 @@ def _main_axes(elements: list[dict], size) -> tuple[list[dict], dict[str, str], 
     axes = [
         e
         for e in elements
-        if e.get("role") == "axes" and not e.get("is_colorbar") and _rect(e.get("bbox"), size)
+        if e.get("role") in AXES_ROLES and not e.get("is_colorbar") and _rect(e.get("bbox"), size)
     ]
 
     def inside(a: dict, b: dict) -> bool:
@@ -219,9 +220,9 @@ def _adjacent_host(r: Rect, mains: list[dict], size) -> str | None:
     return None
 
 
-def _equal_aspect(e: dict) -> bool:
-    v = _editable(e, "aspect")
-    return v not in (None, "auto")
+def equal_aspect(e: dict) -> bool:
+    """3D 投影按实际绘图区的宽高比整体排位，不更改视角、投影或坐标范围。"""
+    return e.get("role") == "axes3d" or _editable(e, "aspect") not in (None, "auto")
 
 
 def _label_candidates(elements: list[dict], size) -> list[tuple[dict, int, Rect]]:
@@ -283,7 +284,7 @@ def analyze(manifest: dict) -> Analysis:
     inset_gids = {
         e["gid"]
         for e in elements
-        if e.get("role") == "axes" and not e.get("is_colorbar") and e["gid"] not in main_of
+        if e.get("role") in AXES_ROLES and not e.get("is_colorbar") and e["gid"] not in main_of
     }
 
     # 子图标签：一个字母、可拖（pos_frac）；字母从 a 起连续、不重复、至少两个，且每个都认得出管哪个轴，才挪它们。
@@ -328,7 +329,7 @@ def analyze(manifest: dict) -> Analysis:
             gid=e["gid"],
             plot=_rect(e["bbox"], size),
             ink=_union(inks[e["gid"]]),
-            equal=_equal_aspect(e),
+            equal=equal_aspect(e),
             # 子轴的落位归父轴的 locator，不写它的 position
             twins=sorted(t for t, h in twin_of.items() if h == e["gid"] and t not in children),
         )
@@ -361,7 +362,7 @@ def analyze(manifest: dict) -> Analysis:
         )
     insets: list[tuple[str, Rect, str]] = []
     for e in elements:
-        if e["gid"] not in inset_gids or e.get("role") != "axes":
+        if e["gid"] not in inset_gids or e.get("role") not in AXES_ROLES:
             continue
         r = _rect(e["bbox"], size)
         host = main_of.get(e.get("inset_of") or "")

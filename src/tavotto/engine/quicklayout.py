@@ -171,7 +171,9 @@ def _main_axes(manifest: dict) -> list[dict]:
     axes = [
         e
         for e in manifest.get("elements") or []
-        if e.get("role") == "axes" and not e.get("is_colorbar") and len(e.get("bbox") or []) == 4
+        if e.get("role") in quicklayoutfig.AXES_ROLES
+        and not e.get("is_colorbar")
+        and len(e.get("bbox") or []) == 4
     ]
 
     def inside(a: dict, b: dict) -> bool:
@@ -198,13 +200,11 @@ def _union(rects: list[list[float]]) -> list[float]:
 
 
 def _equal_aspect(manifest: dict) -> bool:
-    for e in manifest.get("elements") or []:
-        if e.get("role") != "axes":
-            continue
-        for ed in e.get("editable") or []:
-            if ed.get("prop") == "aspect" and ed.get("value") not in (None, "auto"):
-                return True
-    return False
+    return any(
+        quicklayoutfig.equal_aspect(e)
+        for e in manifest.get("elements") or []
+        if e.get("role") in quicklayoutfig.AXES_ROLES
+    )
 
 
 def _ink(manifest: dict) -> list[float]:
@@ -221,15 +221,16 @@ def _panel_input(ref: str, p: Panel) -> dict:
     m = p.manifest or {}
     elements = []
     p.gid_of = {}
+    mains = {id(e) for e in _main_axes(m)}
     n = 0
     for e in m.get("elements") or []:
-        if e.get("role") != "axes" or len(e.get("bbox") or []) != 4:
+        if e.get("role") not in quicklayoutfig.AXES_ROLES or len(e.get("bbox") or []) != 4:
             continue
         n += 1
         er = f"e{n}"
         p.gid_of[er] = e["gid"]
         role = "colorbar" if e.get("is_colorbar") else "axes"
-        main = role == "axes" and any(e is a for a in _main_axes(m))
+        main = role == "axes" and id(e) in mains
         elements.append(
             {"ref": er, "role": role, "main": main, "bbox": [round(float(v), 6) for v in e["bbox"]]}
         )
@@ -1016,6 +1017,12 @@ def _better(a: tuple, b: tuple) -> bool:
     return abs(a[2] - b[2]) <= 1e-3 and a[3] < b[3] - 1e-3
 
 
+def _source_plot(p: Panel) -> list[float]:
+    """首次渲染的绘图区宽高。整张等比缩放的图按图幅计。后续轮次不能用已经拉伸的框作基准。"""
+    x0, y0, x1, y1 = [0, 0, 1, 1] if p.equal_aspect else _box_rect(p)
+    return [round((x1 - x0) * p.size_mm[0], 4), round((y1 - y0) * p.size_mm[1], 4)]
+
+
 def _box_rect(p: Panel) -> list[float]:
     axes = _main_axes(p.manifest or {})
     return (
@@ -1474,6 +1481,11 @@ def plan(
     _each(panels, first_render, bind)
     base_box = {p.key: list(p.box) for p in panels}
     base_inner = {p.key: _inner_widths(p.manifest) for p in panels}
+    source_plots = (
+        {p.key: _source_plot(p) for p in panels}
+        if columns is None and not ratios and not intent
+        else {}
+    )
     own_labels = {p.key for p in panels if _has_own_labels(p.manifest)}
 
     def squeezed() -> bool:
@@ -1485,6 +1497,7 @@ def plan(
         return False
 
     spec_done: dict[str, list] = {}
+    max_h = _page_height_limit(profile, tw)
 
     def attempt(cols: int | None, do_spec: bool, auto: bool = False):
         """按给定列数跑到收敛 / 停滞，返回最好的一轮 `((不合格?, 差多少), 没过的条目, 标签, 网格, {key: (覆盖, 摆放)})`。"""
@@ -1503,6 +1516,7 @@ def plan(
                     "columns": cols,
                     "canvas": canvas,
                     "ratios": _clean_ratios(ratios),
+                    **({"height_limit_mm": max_h} if source_plots and canvas == "fit" else {}),
                     # 张数填不满网格时每行各自撑满栏宽（ADR 0199 2026-12-14 修订）：用户没指定列数、或自动减 / 加列数重排
                     # （此时列数只是「每行至多几张」）才带；用户自己指定的列数不带，组件照旧。旧组件不认这个字段 = 照旧排
                     **({"fill_rows": True} if auto or cols is None else {}),
@@ -1510,6 +1524,7 @@ def plan(
                 "panels": [
                     {
                         **_panel_input(ref, p),
+                        **({"source_plot_mm": source_plots[p.key]} if source_plots else {}),
                         **({"own_labels": True} if p.key in own_labels else {}),
                     }
                     for ref, p in refs.items()
@@ -1680,7 +1695,6 @@ def plan(
 
     # 页高越过上限（四张宽图排成 4 行 1 列曾到约 470 mm）：加一列重排，取第一个合格且不超限的；都不行就留原结果（宁可高也不排坏）。
     # 前提与减列相同；减过列的不再加（更多列已经试过、放不下）
-    max_h = _page_height_limit(profile, tw)
     cur_cols = layoutintent.grid_columns(best[3])
     if (
         may_reduce
@@ -1995,6 +2009,11 @@ def plan_figure(
     # 列组按原图认一次、各轮不变；旧组件不认 `col_class`（没有回执）= 照旧列数相同就逐列对齐，验收也照旧
     classes = quicklayoutfig.column_classes(a)
     subrows = quicklayoutfig.find_subrows(a.mains)
+    source_plots = (
+        {m.gid: [round(m.plot[2] - m.plot[0], 4), round(m.plot[3] - m.plot[1], 4)] for m in a.mains}
+        if canvas == "keep" and not inside
+        else {}
+    )
     min_width: dict[str, float] = {}
     label_mode = a.label_mode
     spec_changed: set[str] = set()
@@ -2056,6 +2075,9 @@ def plan_figure(
                 for i, (_gid, r) in enumerate(a.obstacles)
             ],
         }
+        if source_plots:
+            for ax, m in zip(payload["axes"], a.mains, strict=True):
+                ax["source_plot_mm"] = source_plots[m.gid]
         if subrows:
             payload["subrows"] = [[refs[g] for g in group] for group in subrows]
             for ax, m in zip(payload["axes"], a.mains, strict=True):

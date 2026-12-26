@@ -124,6 +124,15 @@ def roomy():
         ax = fig.add_axes([x, 0.2, 0.3, 0.55]); ax.plot([0, 1], [0, 1]); ax.set_xticks([0, 1]); ax.set_yticks([0, 1])
     return fig
 
+def projected_pair():
+    fig = plt.figure(figsize=(80 / 25.4, 50 / 25.4))
+    ax = fig.add_axes([.12, .25, .25, .4], projection="3d")
+    ax.set(xticks=[], yticks=[], zticks=[])
+    ax.view_init(elev=22, azim=38)
+    ax.plot([0, 1], [1, 2], [3, 1])
+    fig.add_axes([.64, .25, .25, .4]).plot([0, 1], [1, 2])
+    return fig
+
 def bar_labels():
     # 左：数字紧贴误差棒；右：离得够远，另有一个写在柱子里、一个写在空白处
     fig = plt.figure(figsize=(80 / 25.4, 50 / 25.4))
@@ -523,6 +532,24 @@ def test_end_to_end_lands_existing_keys_and_replays_identically():
     assert props <= {"size_mm", "position"}  # 落成的全是现有键
     assert out["page"]["w"] == pytest.approx(80.0)
     assert got["replay_same"] and not got["warnings"]  # 热态 == 全量重放
+
+
+@needs_worker
+def test_3d_and_flat_axes_can_be_arranged_without_changing_the_view():
+    got = _run("plan", IDENTITY_SOLVER, "projected_pair")
+    assert got["ok"], got
+    assert got["replay_same"] and not got["warnings"]
+    out = got["out"]
+    assert len(out["labels"]) == 2
+    patches = out["panels"][0]["patches"]
+    assert {x["prop"] for x in patches} == {"size_mm", "position"}
+    assert {x["gid"] for x in patches if x["prop"] == "position"} == {"axes_0", "axes_1"}
+    m = got["manifest"]
+    assert quicklayout.figure_main_axes(m) == 2
+    assert [v.equal for v in quicklayoutfig.analyze(m).mains] == [True, False]
+    axis = next(e for e in m["elements"] if e["role"] == "axes3d")
+    values = {f["prop"]: f.get("value") for f in axis["editable"]}
+    assert (values["elev"], values["azim"]) == (22, 38)
 
 
 @needs_worker

@@ -652,9 +652,10 @@ def test_plan_asks_the_solver_to_fill_rows_only_when_columns_are_not_user_chosen
     b, _ = _shrinking("b", lambda _n, _w: 0.0)
     _plan([a, b], solver=spy)
     assert seen and all(x.get("fill_rows") is True and x["columns"] is None for x in seen)
+    assert all(x["height_limit_mm"] == quicklayout._page_height_limit({}, 150) for x in seen)
     seen.clear()
     _plan([a, b], columns=2, solver=spy)
-    assert seen and all("fill_rows" not in x for x in seen)
+    assert seen and all("fill_rows" not in x and "height_limit_mm" not in x for x in seen)
 
 
 def test_adding_a_column_never_crushes_the_subplots_inside_a_composed_figure(licensed, monkeypatch):
@@ -699,3 +700,20 @@ def test_the_journal_height_cap_and_the_subplot_width_floor_hold_together(
     assert (page["h"] <= 210.5) is (cols == 2)
     found = preflight.run({"page": {"w_mm": page["w"], "h_mm": page["h"]}}, profile)
     assert any(x["id"] == "page-height" for x in found) is (cols == 1)
+
+
+def test_auto_layout_keeps_original_plot_shape_across_rounds(licensed):
+    seen = []
+
+    def spy(payload):
+        seen.append(payload["panels"][0])
+        return _grid_solver(payload)
+
+    a, _ = _shrinking("a", lambda _n, _w: 0.0)
+    b, _ = _shrinking("b", lambda _n, _w: 0.0)
+    _plan([a, b], solver=spy)
+    assert len(seen) >= 2 and seen[0]["size_mm"] != seen[-1]["size_mm"]
+    assert all(r["source_plot_mm"] == [42.0, 28.0] for r in seen)
+    seen.clear()
+    _plan([a, b], solver=spy, columns=2)
+    assert all("source_plot_mm" not in r for r in seen)
