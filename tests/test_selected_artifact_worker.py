@@ -54,8 +54,13 @@ def project(tmp_path, layout=""):
 @needs_worker
 @pytest.mark.parametrize(
     "layout",
-    ["", "fig.tight_layout()", "ax.clear(); ax.bar([0,1],[1,2])"],
-    ids=["fixed", "one-shot", "bar"],
+    [
+        "",
+        "fig.tight_layout()",
+        "ax.clear(); ax.bar([0,1],[1,2])",
+        "import numpy as np; ax.clear(); ax.bar(np.arange(2), [1, 2]); ax.set_xticks(np.arange(2), ['Ctrl', 'Treat'])",
+    ],
+    ids=["fixed", "one-shot", "bar", "bar-set-xticks-labels"],
 )
 def test_source_context_selects_its_own_frame_and_preserves_initial_pixels(tmp_path, layout):
     root = project(tmp_path, layout)
@@ -151,6 +156,8 @@ def test_preparation_cancellation_does_not_kill_selected_context(tmp_path, monke
         "ax.lines[0].add_callback(lambda artist: None)",
         "ax.lines[0].stale_callback = lambda artist, stale: None",
         "from matplotlib.ticker import FuncFormatter; ax.xaxis.set_major_formatter(FuncFormatter(lambda x,p: str(x)))",
+        "import functools; from matplotlib.axis import Axis; from matplotlib.ticker import FuncFormatter\nclass EvilDict(dict):\n    def get(self, k, d=''): return 'x'\nax.xaxis.set_major_formatter(FuncFormatter(functools.partial(Axis._format_with_dict, EvilDict({0: 'A'}))))",
+        "import functools; from matplotlib.axis import Axis; from matplotlib.ticker import FuncFormatter\nclass EvilVal:\n    def __str__(self): return 'A'\nax.xaxis.set_major_formatter(FuncFormatter(functools.partial(Axis._format_with_dict, {0: EvilVal()})))",
         "ax.xaxis.get_major_formatter().set_useLocale(True)",
         "from matplotlib.ticker import AutoLocator\nclass CustomLocator(AutoLocator): pass\nax.xaxis.set_major_locator(CustomLocator())",
         "from matplotlib.transforms import Affine2D\nclass CustomTransform(Affine2D): pass\nax.lines[0].set_transform(CustomTransform())",
