@@ -49,7 +49,7 @@ def test_explicit_category_precedes_incidental_coordinates(tmp_path, labels, row
 )
 def test_uncertain_category_does_not_change_the_default(tmp_path, labels, rows):
     p = tmp_path / "t.csv"
-    p.write_text("\n".join(",".join(map(str, r)) for r in [labels, *rows]) + "\n")
+    p.write_text("\n".join(",".join(map(str, r)) for r in [labels, *rows]) + "\n", encoding="utf-8")
     assert R._category_comparison(adf.inspect_data_source(p, v2=True)) is None
 
 
