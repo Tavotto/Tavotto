@@ -1872,7 +1872,8 @@ def test_hidden_minor_interval_set_by_the_user_is_not_dropped_silently(project):
     response = client.post(
         "/api/assets/origin-copy", json={**hidden, "chart_revision": view["chart_revision"]}
     )
-    assert response.status_code == 409, response.json
+    assert response.status_code == 201, response.json
+    assert (gid, "minor_step") in {(e["gid"], e["prop"]) for e in response.json["not_saved"]}
 
 
 @pytest.mark.parametrize("name", ["clusterellipse", "ColumnLine"])
