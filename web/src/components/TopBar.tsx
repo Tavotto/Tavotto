@@ -33,7 +33,7 @@ import { keyOf } from '@/lib/keymap'
 import { foreignProjectLabel } from '@/lib/projectLabel'
 import { apiUrlFor, currentProjectId } from '@/lib/session'
 import { focusLayoutPanel } from '@/store/workspace'
-import { ApiError, backendErrorMsg, engineRender, originCopyPageError, originAxesLayoutEdit, originGuideRotationResets, originSourceLayoutEdit, originSpatialLayoutEdit, originLayerCaptionEdits, originSolidTextEdits, originSectorLabelsEdit, originSectorSizeEdits, originLegendLayoutEdits, originLegendMetricEdit, originPositionEdits, originAxisStyleEdits, saveOriginCopy } from '@/lib/api'
+import { ApiError, EngineError, backendErrorMsg, engineRender, originCopyPageError, originAxesLayoutEdit, originGuideRotationResets, originSourceLayoutEdit, originSpatialLayoutEdit, originLayerCaptionEdits, originSolidTextEdits, originSectorLabelsEdit, originSectorSizeEdits, originLegendLayoutEdits, originLegendMetricEdit, originPositionEdits, originAxisStyleEdits, saveOriginCopy } from '@/lib/api'
 import { msg } from '@/i18n'
 import { useSelectionStore } from '@/store/selectionStore'
 import { showOriginPageReference } from '@/store/originPageReference'
@@ -211,6 +211,8 @@ function SaveOriginCopyItem() {
     try {
       const snapshot = useDocumentStore.getState()
       // 没有现成结果（还没画、或脚本一变就过期）的图页先画一次
+      // 绘图环境对不上时重试也没用，照实说
+      const mismatched = new Set<PanelObject>()
       const revisionOf = async (page: PanelObject) => {
         const ready = exactPanelRender(useRenderStore.getState(), page)?.chartRevision
         if (ready || !page.chart) return ready
@@ -219,7 +221,8 @@ function SaveOriginCopyItem() {
             chart: page.chart, chart_source: page.chartSource, render_profile: page.chartFrame?.renderProfile,
           })
           return frame.manifest ? frame.chart_revision : undefined
-        } catch {
+        } catch (e) {
+          if (e instanceof EngineError && e.code === 'chart_engine_mismatch') mismatched.add(page)
           return undefined
         }
       }
@@ -228,19 +231,23 @@ function SaveOriginCopyItem() {
       const skipped: string[] = []
       // 跳过的第一页是画布那边还在画，还是画过一次没画成
       let firstDrawing = false
+      let firstMismatched = false
       for (const page of all ? [panel, ...siblings] : [panel]) {
         const revision = page === panel && exact?.chartRevision ? exact.chartRevision : await revisionOf(page)
         if (currentProjectId() !== pj) return
         const name = page.originProject!.page ?? page.name ?? ''
         if (revision) pages.push({ panel: page, revision })
         else {
-          if (!skipped.length) firstDrawing = useRenderStore.getState().byKey[renderKeyOf(page)]?.status === 'rendering'
+          if (!skipped.length) {
+            firstDrawing = useRenderStore.getState().byKey[renderKeyOf(page)]?.status === 'rendering'
+            firstMismatched = mismatched.has(page)
+          }
           skipped.push(name)
         }
       }
       const [first, ...others] = pages
       if (!first) throw new ApiError('', 409, {
-        code: firstDrawing ? 'origin_copy_page_unready' : 'origin_copy_page_failed_render',
+        code: firstMismatched ? 'chart_engine_mismatch' : firstDrawing ? 'origin_copy_page_unready' : 'origin_copy_page_failed_render',
         params: { page: skipped[0] },
       })
       const current = useDocumentStore.getState()
