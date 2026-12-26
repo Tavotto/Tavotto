@@ -732,6 +732,29 @@ export function renderEpoch(): number {
   return projectEpoch
 }
 
+/** 绕过 `render()` 直调 `engineRender()` 的在途计数（PNG 准入、重新对照、Type 3 试画），按 fileId 归属。 */
+const directRenders = new Map<string, number>()
+
+/**
+ * 直调 `engineRender()` 的路径同样会触发后端 SSE `render.preparing` / `render.started` 把文件挂进
+ * `building` 表。在途期间计入活跃，落定（无论成功或 409）时在同代次下兜底调一次 `settleBuilding`，
+ * 避免 SSE 断线重连或丢终局事件后「正在准备图」永久卡住。
+ */
+export async function trackDirectRender<T>(fileId: string, run: () => Promise<T>): Promise<T> {
+  const epochAtStart = projectEpoch
+  directRenders.set(fileId, (directRenders.get(fileId) ?? 0) + 1)
+  try {
+    return await run()
+  } finally {
+    if (epochAtStart === projectEpoch) {
+      const next = (directRenders.get(fileId) ?? 1) - 1
+      if (next > 0) directRenders.set(fileId, next)
+      else directRenders.delete(fileId)
+      useRenderStore.getState().settleBuilding(fileId)
+    }
+  }
+}
+
 /**
  * 渲染请求看门狗：fetch 永不 settle（服务重启留下的半开连接、代理悬挂）时
  * busy 永远不释放，该面板从此渲染不动。
@@ -866,7 +889,10 @@ export function tryPdfRedraw(
       if (!single || source.status !== 'ready' || source.stale || engineTransport() ||
           artifactValidationIssue(panel) || adoptionGuardOf(panel) !== undefined ||
           sourceKey !== renderKey(fileId, [])) {
-        const response = await untilAbort(engineRender(fileId, patches, { signal: ctrl.signal }), ctrl.signal)
+        const response = await trackDirectRender(
+          fileId,
+          () => untilAbort(engineRender(fileId, patches, { signal: ctrl.signal }), ctrl.signal),
+        )
         return { manifest: response.manifest }
       }
       const key = renderKey(fileId, patches)
@@ -880,9 +906,12 @@ export function tryPdfRedraw(
       const startedAt = Date.now()
       noteRenderRequest(fileId, key)
       perfHandle = perfRenderBegin(key, patches.length)
-      const response = await untilAbort(engineRender(fileId, patches, {
-        signal: ctrl.signal, includeFigureExecution: true,
-      }), ctrl.signal)
+      const response = await trackDirectRender(
+        fileId,
+        () => untilAbort(engineRender(fileId, patches, {
+          signal: ctrl.signal, includeFigureExecution: true,
+        }), ctrl.signal),
+      )
       if (!fresh() || !current('receive')) {
         perfRenderResponse(perfHandle, false, response.timings, response.svg?.length)
         return
@@ -951,7 +980,7 @@ export const useRenderStore = create<RenderState>((set, get) => ({
     }),
 
   settleBuilding: (fileId) => {
-    const live = Object.entries(get().byKey).some(
+    const live = (directRenders.get(fileId) ?? 0) > 0 || Object.entries(get().byKey).some(
       ([key, r]) => r.fileId === fileId && (r.status === 'rendering' || inflight.get(key)?.busy === true),
     )
     if (!live) {
@@ -1627,6 +1656,7 @@ export const useRenderStore = create<RenderState>((set, get) => ({
   invalidateInflight: () => {
     projectEpoch += 1
     cancelPreviewTasks()
+    directRenders.clear()
     for (const key of inflight.keys()) discardRender(key)
     lastRenderProgress.clear()
     const byKey = { ...get().byKey }
@@ -1641,6 +1671,7 @@ export const useRenderStore = create<RenderState>((set, get) => ({
   clear: () => {
     projectEpoch += 1
     cancelPreviewTasks()
+    directRenders.clear()
     lastRenderProgress.clear()
     for (const key of inflight.keys()) discardRender(key)
     liveKeys.clear()
