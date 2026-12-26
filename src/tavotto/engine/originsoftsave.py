@@ -92,6 +92,14 @@ class UnseenMismatch(ValueError):
     """The copy replays differently in a way no picture shows: never written."""
 
 
+class FixedHeight(ValueError):
+    """Titles whose height the project cannot store; ``positions`` is what it can."""
+
+    def __init__(self, positions):
+        super().__init__("Origin keeps the height of these titles")
+        self.positions = positions
+
+
 class Isolation:
     """Keep the largest set of changes that ``attempt`` accepts, within a budget.
 

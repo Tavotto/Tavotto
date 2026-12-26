@@ -1623,6 +1623,7 @@ def _plan_origin_page(body, project):
         originprofiles,
         originreplay,
         originscaleaxis,
+        originsoftsave,
         originspatialtitles,
         originternary,
         origintextbox,
@@ -2468,6 +2469,7 @@ def _plan_origin_page(body, project):
         originscaleaxis.missing_label_edits(fields, defaults, embedded.overrides, native_edits)
     )
     sizes, positions, tick_lengths, tick_widths, sector_sizes = [], [], [], [], []
+    fixed_heights = []
     size_context = originwrite.legend_size_context(fields)
     viewports = {}
     title_offsets = {}
@@ -2517,7 +2519,12 @@ def _plan_origin_page(body, project):
                 size = requested.get((gid, "fontsize"), field[1].style["fontsize"])
                 counts = field[1].counts(counts, size)
             title_offsets[field[0]] = counts
-            if any(
+            # 这类标题纵向存不进：不让用户确认，只写横向、纵向列为未写入
+            if (gid, "title_fraction") in fields and not math.isclose(
+                point[1], value[1], abs_tol=1e-12, rel_tol=0
+            ):
+                fixed_heights.append(dict(gid=gid, prop=prop, value=point))
+            elif any(
                 not math.isclose(a, b, abs_tol=1e-12, rel_tol=0)
                 for a, b in zip(point, value, strict=True)
             ):
@@ -2575,6 +2582,8 @@ def _plan_origin_page(body, project):
         return preview_required("origin_copy_scale_tick_length", {"patches": tick_lengths})
     if positions:
         return preview_required("origin_copy_title_position", {"patches": positions})
+    if fixed_heights:
+        raise originsoftsave.FixedHeight(fixed_heights)
     legend_updates = originchart.legend_layout_upgrade(
         embedded.overrides,
         hot.overrides,
@@ -3503,7 +3512,16 @@ def _save_origin_pages(pages, original, left_out):
                 reduced = originsoftsave.without(body, embedded, dropped)
                 if dropped:
                     reduced = {**reduced, "chart_revision": snapshot(reduced).render_revision}
-                plan = _plan_origin_page(reduced, project)
+                clamped = []
+                try:
+                    plan = _plan_origin_page(reduced, project)
+                except originsoftsave.FixedHeight as exc:
+                    moved = {(p["gid"], p["prop"]): p for p in exc.positions}
+                    patches = [moved.get((p["gid"], p["prop"]), p) for p in reduced["patches"]]
+                    reduced = {**reduced, "patches": patches}
+                    reduced["chart_revision"] = snapshot(reduced).render_revision
+                    plan = _plan_origin_page(reduced, project)
+                    clamped = [("style", gid, prop) for gid, prop in moved]
                 if not isinstance(plan, _OriginPagePlan):
                     return None, "preview_required"
                 trial = originwrite.ProjectEdits(dict(combined.records), dict(combined.slots))
@@ -3555,7 +3573,7 @@ def _save_origin_pages(pages, original, left_out):
                 hints.extend(named)
                 declared.update(dict.fromkeys(named, getattr(exc, "reason", "unsupported")))
                 return None, "unsupported"
-            accepted[tuple(dropped)] = (manifest, dataset, captions)
+            accepted[tuple(dropped)] = (manifest, dataset, captions), clamped
             return (plan, trial), None
 
         def probe(dropped, index=index, body=body, attempt=attempt):
@@ -3576,7 +3594,8 @@ def _save_origin_pages(pages, original, left_out):
         else:
             plan, combined = result
             plans.append(plan)
-            reading = next(v for k, v in accepted.items() if set(k) == set(dropped))
+            reading, clamped = next(v for k, v in accepted.items() if set(k) == set(dropped))
+            dropped = [*dropped, *clamped]
         outcomes.append((index, name, body, hot, embedded, plan, dropped, reasons, reading))
 
     candidate = combined.apply(original)

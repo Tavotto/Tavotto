@@ -37,14 +37,15 @@ def test_moving_the_title_rewrites_the_stored_position(project):
     move = {"gid": "axes_0.xlabel", "prop": "pos_frac", "value": [x + 0.1, y - 0.05]}
     body["patches"] = [*body["patches"], move]
 
-    # 纵向写不进这类标题：先给出能存的位置，保持原来的高度。
-    _, refused = _save(client, body)
-    assert refused.json["code"] == "origin_copy_title_position", refused.json
-    [offered] = refused.json["params"]["patches"]
-    assert offered["value"][1] == y
-    body["patches"][-1] = offered
+    # 纵向写不进这类标题：照存横向，纵向保持原值并列出，不停下来要人确认。
+    _, response = _save(client, body)
+    assert response.status_code == 201, response.json
+    missed = {(e["gid"], e["prop"]) for e in response.json["not_saved"]}
+    # 位置之外只跟着出现它自己的轮廓。
+    moved_only = {("axes_0.xlabel", "pos_frac"), ("axes_0.xlabel", "geometry")}
+    assert ("axes_0.xlabel", "pos_frac") in missed <= moved_only, missed
 
-    saved = _copy(_save(client, body)[1])
+    saved = _copy(response)
     at = saved.find(STORED[8:]) - 8
     assert at > 0, "纵向的小数不改"
     moved = struct.unpack_from("<d", saved, at)[0]
@@ -81,18 +82,27 @@ def test_a_moved_title_reopens_where_it_was_saved(project, name, page, dy):
     move = {"gid": "axes_0.xlabel", "prop": "pos_frac", "value": [x + 0.1, y + dy]}
     body["patches"] = [*body["patches"], move]
     response = _save(client, body)[1]
-    # 纵向存不进：先给出保持原高度的位置，看过预览再存。
-    assert response.status_code == 409 or not dy
-    if response.status_code == 409:
+    if response.status_code == 409:  # 横向要按工程的步长取整，先看预览
+        assert not dy
         [offered] = response.json["params"]["patches"]
         assert offered["value"][1] == y
         body["patches"][-1] = offered
         response = _save(client, body)[1]
+    missed = {(e["gid"], e["prop"]) for e in response.json.get("not_saved", [])}
+    if dy:
+        assert ("axes_0.xlabel", "pos_frac") in missed
+        assert {gid for gid, _ in missed} == {"axes_0.xlabel"}
+    else:
+        assert not missed
     drawn = title(view(body))["anchor"]
-    assert drawn[0] == pytest.approx(x + 0.1, abs=0.01) and drawn[1] == pytest.approx(y, abs=1e-6)
+    assert drawn[0] == pytest.approx(x + 0.1, abs=0.01)
+    assert drawn[1] == pytest.approx(y + dy, abs=1e-6)
     copied = _copy(response)
     again = _import(client, copied, page)
-    assert title(view(again))["anchor"] == pytest.approx(drawn, abs=1e-6)
-    assert view(again)["svg"] == view(body)["svg"]
+    reopened = title(view(again))["anchor"]
+    # 重开后横向是想要的值，纵向是原值。
+    assert reopened == pytest.approx([drawn[0], y], abs=0.01)
+    if not dy:
+        assert view(again)["svg"] == view(body)["svg"]
     # 不改任何东西再存一次，得到同一份字节，位置不会逐次漂移。
     assert _copy(_save(client, again)[1]) == copied
