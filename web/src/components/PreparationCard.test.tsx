@@ -3247,6 +3247,18 @@ describe('Import Origin：来源事实决定准备卡说什么', () => {
     expect(primary()).toBeNull()
   })
 
+  it('只是查不清（环境里有看不懂的启动文件）：照常「运行」，不拦一步；还有别的原因时照旧说', async () => {
+    await mount()
+    await openWith(report({ checks: originChecks({ count: 2, by_reason: { unverified: 2 } }) }))
+    expect(panel().dataset.prepState).toBe('ready')
+    expect(primary()?.dataset.prepPrimary).toBe('run')
+    expect(primary()?.textContent).toBe('运行')
+    await openWith(
+      report({ checks: originChecks({ count: 2, by_reason: { unverified: 1, module_origin_ambiguous: 1 } }), observation_seq: 2 }),
+    )
+    expect(panel().dataset.prepState).toBe('origin_unknown')
+  })
+
   it('弹窗提示与可确认的来源并存：主按钮是「确认包名」（弹窗提示收进详情）；只有弹窗提示时照旧', async () => {
     await mount()
     await openWith(report({ ...STATES.dialogFile, ...STATES.originConfirm }))

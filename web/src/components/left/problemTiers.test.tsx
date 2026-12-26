@@ -140,7 +140,11 @@ describe('分级呈现', () => {
     await act(async () => runValidation())
     await mount(<ProblemPanel />)
     expect(issueTiers()).toEqual(['suggestion'])
-    expect(q('[data-problem-needs-none] [data-problem-evidence]')?.textContent).toContain('未发现需要处理的问题')
+    expect(q('[data-problem-needs-none]')?.textContent).toBe('未发现需要处理的问题')
+    // 与下面的摘要行同一张卡，不另起一张
+    expect(q('[data-problem-needs-none]')!.closest('[data-card]')).toBe(suggestRow().closest('[data-card]'))
+    // 只有建议时不画线稿
+    expect(q('[data-problem-evidence]')).toBeNull()
     expect(q('[data-problem-tier="needs"]')).toBeNull()
     const row = suggestRow()
     const btn = row.querySelector<HTMLButtonElement>(':scope > button')!
@@ -317,15 +321,20 @@ describe('检查依据', () => {
 })
 
 describe('抽屉外观与记号', () => {
+  /** 问题面板里的第一张结果卡 */
+  const resultCard = () => q('[data-left-drawer] [data-problem-tier] [data-card]') ?? q('[data-left-drawer] [data-problem-tier]')!.closest<HTMLElement>('[data-card]')!
+
   it('停靠式抽屉的分组卡片是 raised，覆盖式是 subtle（读 LeftPanel 给的模式，不比较颜色）', async () => {
     await mount(<LeftPanel />)
     expect(q('[data-left-drawer]')!.dataset.drawerMode).toBe('docked')
-    expect(q('[data-problem-basis] [data-card]')!.dataset.card).toBe('raised')
+    // 检查依据是「按什么查」，不装卡；没有需要处理的问题时，那一句是结果卡的第一行
+    expect(q('[data-problem-basis] [data-card]')).toBeNull()
+    expect(resultCard().dataset.card).toBe('raised')
     await act(async () => root.unmount())
     container.remove()
     await mount(<LeftPanel overlay />)
     expect(q('[data-left-drawer]')!.dataset.drawerMode).toBe('overlay')
-    expect(q('[data-problem-basis] [data-card]')!.dataset.card).toBe('subtle')
+    expect(resultCard().dataset.card).toBe('subtle')
   })
 
   it('摘要行与依据行的图标进 IconSlot（槽高 = 行高，不靠 margin 凑对齐）', async () => {

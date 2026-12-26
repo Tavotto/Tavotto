@@ -591,3 +591,16 @@ def test_nature_seed_records_helvetica_arial_as_recommended_font_family():
     assert rule["quote"] == rules["info.font_names_raw"]["quote"]
     assert rule["snapshot"] == rules["info.font_names_raw"]["snapshot"]
     assert "font_family" not in journals.journal_override("nature")
+
+
+def test_validating_the_catalog_reads_the_base_profile_only_once(monkeypatch):
+    """整份校验要折几千本刊：基准规范读一次就够，不能每本都重读磁盘（曾占掉约四分之三的耗时）。"""
+    from tavotto.engine import journals, profiles
+
+    catalog = journals.load_catalog()
+    assert len(catalog["journals"]) > 1
+    reads = []
+    real = profiles._load_document
+    monkeypatch.setattr(profiles, "_load_document", lambda: reads.append(1) or real())
+    journals.validate_catalog(catalog)
+    assert len(reads) == 1

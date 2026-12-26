@@ -613,7 +613,7 @@ def validate_catalog(catalog: object) -> dict:
             journal_id=jid,
         )
     for jid in journals:
-        override = _override_of(catalog, jid)
+        override = _override_of(catalog, jid, base)
         if override:
             try:
                 profiles_mod.validate_spec(
@@ -676,12 +676,14 @@ def _sans_advisory(catalog: dict, journal_id: str) -> dict | None:
     return None
 
 
-def _override_of(catalog: dict, journal_id: str) -> dict:
+def _override_of(catalog: dict, journal_id: str, base: dict | None = None) -> dict:
     """折成嵌套覆盖；再按 `SEVERITY_BUMP` 把期刊填了值的检查从 suggestion 抬到 warn。
 
     写了 `page_columns` 时以它为准：`widths_mm.single/double` 由它的 exact 栏位派生
     （最窄 = single、最宽 = double，只有一档时 double 为 null），保持现有求值器与
     `columnOf` 兼容。建议性提示（`advisories`）带期刊名与原话。
+
+    `base` 是调用方已读好的基准规范（只读）：整份校验要折几千本刊，不能每本都重读一遍规范文件。
     """
     out: dict = {}
     folded: list[str] = []
@@ -730,7 +732,7 @@ def _override_of(catalog: dict, journal_id: str) -> dict:
         widths["double"] = exact[-1] if len(exact) > 1 else None
     if advisories:
         out["advisories"] = advisories
-    base_sev = _base().get("severity") or {}
+    base_sev = (_base() if base is None else base).get("severity") or {}
     for path in folded:
         check = SEVERITY_BUMP.get(path)
         if check is None or check in (out.get("severity") or {}):
