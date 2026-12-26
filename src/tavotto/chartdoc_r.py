@@ -1,15 +1,393 @@
-"""统一图表文档的 R 脚本适配器（占位，待实现）。接口见 ``chartdoc`` 模块说明。"""
+"""R (ggplot2) source for chart documents: run the script, fill the draft, write the copy.
+
+The draft holds chart-model sections plus ``overrides``. Sizes and styles come from
+the theme and the gtable; where text and legend keys must land comes from R's own
+drawing of the same figure. ``calibrate`` turns those landing points into padding
+and offsets by rendering the draft, so no measured number is written down here.
+Figures this format cannot express are refused, never approximated.
+"""
 
 from __future__ import annotations
 
+import copy
+import hashlib
+import json
+import os
+import re
+import subprocess
+import tempfile
+from pathlib import Path
+from xml.etree import ElementTree as ET
 
-def open_source(path, engine):
-    raise NotImplementedError("尚未实现")
+from tavotto.engine import rlocate
+
+_R = Path(__file__).parent / "resources" / "chart_r"
+_SVG = "{http://www.w3.org/2000/svg}"
 
 
-def plan(document, view):
-    raise NotImplementedError("尚未实现")
+class Refusal(ValueError):
+    """The figure or the edit cannot be expressed; the message says why."""
 
 
-def write(document, records, out_path):
-    raise NotImplementedError("尚未实现")
+def _need(condition, reason):
+    if not condition:
+        raise Refusal(reason)
+
+
+def _run(script: Path, work: Path) -> dict:
+    rscript = rlocate.find_rscript()
+    _need(rscript, "没有找到 R")
+    done = subprocess.run(
+        [rscript, str(_R / "r_chart.R"), str(script), str(work)],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env=dict(os.environ, LANG="en_US.UTF-8"),
+    )
+    result = work / "r.json"
+    _need(done.returncode == 0 and result.exists(), "R 脚本没有运行成功：" + done.stderr[-600:])
+    facts = json.loads(result.read_text(encoding="utf-8"))
+    _need("refuse" not in facts, facts.get("refuse"))
+    return facts
+
+
+def _numbers(text):
+    return [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", text)]
+
+
+def landmarks(svg: str, legend_left: float, fills) -> dict:
+    """Where the texts and legend keys of one drawing sit (top-left origin, pt)."""
+    root = ET.fromstring(svg.encode("utf-8"))
+    texts, keys = [], {}
+    for node in root.iter():
+        if node.tag == _SVG + "text":
+            at = re.search(r"translate\(([-\d.]+)[ ,]+([-\d.]+)\)", node.get("transform", ""))
+            x, y = (node.get("x"), node.get("y")) if node.get("x") else at.groups()
+            family = re.search(r'font-family: *"?([^";]+)', node.get("style", ""))
+            texts.append(
+                dict(
+                    text="".join(node.itertext()).strip(),
+                    x=float(x),
+                    y=float(y),
+                    family=family[1] if family else None,
+                )
+            )
+        elif node.tag in (_SVG + "rect", _SVG + "path"):
+            fill = re.search(r"fill: *(#[0-9a-fA-F]{6})", node.get("style", ""))
+            if not fill or fill[1].upper() not in fills:
+                continue
+            if node.tag == _SVG + "rect":
+                x0, y0 = float(node.get("x")), float(node.get("y"))
+                x1, y1 = x0 + float(node.get("width")), y0 + float(node.get("height"))
+            else:
+                values = _numbers(node.get("d", ""))
+                x0, x1 = min(values[0::2]), max(values[0::2])
+                y0, y1 = min(values[1::2]), max(values[1::2])
+            if x0 >= legend_left:
+                keys[fill[1].upper()] = (x0, y0, x1, y1)
+    return dict(texts=texts, keys=keys)
+
+
+def _inside(mark, box):
+    return box and box["x0"] <= mark["x"] <= box["x1"] and box["y0"] <= mark["y"] <= box["y1"]
+
+
+def _find(marks, box, text):
+    found = [m for m in marks["texts"] if m["text"] == text and (box is None or _inside(m, box))]
+    _need(len(found) == 1, f"R 画的图里认不准文字“{text}”")
+    return found[0]
+
+
+def draft(script: Path) -> dict:
+    script = Path(script).resolve()
+    with tempfile.TemporaryDirectory() as tmp:
+        facts = _run(script, Path(tmp))
+        source = (Path(tmp) / "source.svg").read_text(encoding="utf-8")
+    return build(facts, source)
+
+
+def build(facts: dict, source: str) -> dict:
+    cells, panel = facts["cells"], facts["cells"]["panel"]
+    legend = cells.get("legend")
+    levels = facts["levels"]
+    marks = landmarks(source, legend["x0"] if legend else float("inf"), set(facts["fills"]))
+    family = next((m["family"] for m in marks["texts"] if m["family"]), None)
+    _need(len({m["family"] for m in marks["texts"]}) <= 1, "暂不支持一张图里混用字体")
+    rect = [panel["x0"], panel["y0"], panel["x1"] - panel["x0"], panel["y1"] - panel["y0"]]
+    positions, categories = facts["positions"], facts["categories"]
+
+    named = {"x": [{"value": v, "label": t} for v, t in zip(positions, categories)]}
+    named["y"] = [{"value": v, "label": t} for v, t in zip(facts["y_major"], facts["y_labels"])]
+    axes = dict(
+        id="panel",
+        rect=rect,
+        kind="numeric",
+        xlim=facts["xlim"],
+        ylim=facts["ylim"],
+        xscale="linear",
+        yscale="linear",
+        invert_x=False,
+        invert_y=False,
+        xlabel=facts["xlabel"],
+        ylabel=facts["ylabel"],
+        named_ticks=named,
+        data_on_top=True,
+        gridlines={k: v for k, v in facts["grid"].items() if v},
+        tick_marks={
+            f"{d}_major": dict(
+                direction="out", near=True, far=False, width=t["width"], color=t["color"]
+            )
+            for d, t in facts["ticks"].items()
+            if t
+        },
+    )
+    if facts["background"] not in (None, "none"):
+        axes["background"] = {"color": facts["background"], "alpha": 1}
+
+    overrides = []
+
+    def put(gid, **values):
+        overrides.extend(dict(gid=gid, prop=k, value=v) for k, v in values.items())
+
+    # Frame: ggplot draws none unless the theme has a border or axis lines.
+    for side, line in (
+        ("top", facts["border"]),
+        ("right", facts["border"]),
+        ("bottom", facts["border"] or facts["axis_line"]["x"]),
+        ("left", facts["border"] or facts["axis_line"]["y"]),
+    ):
+        put("axes_0", **{f"spine_{side}": bool(line)})
+        if line:
+            put(
+                "axes_0",
+                **{f"spine_{side}_color": line["color"], f"spine_{side}_linewidth": line["width"]},
+            )
+    for dim in ("x", "y"):
+        label, tick = facts["text"][f"tick_{dim}"], facts["ticks"][dim]
+        gid = f"axes_0.{dim}ticks"
+        put(gid, fontsize=label["size"], color=label["color"])
+        if tick:
+            put(gid, direction="out", length=tick["length"], width=tick["width"])
+            put(gid, mark_color=tick["color"])
+        else:
+            put(gid, length=0.0)
+        # Only the ticks R shows; the named labels alone would leave the automatic ones.
+        put(gid, major_mode="fixed", major_values=positions if dim == "x" else facts["y_major"])
+    for dim in ("x", "y"):
+        if facts[f"{dim}label"]:
+            title = facts["text"][f"title_{dim}"]
+            put(f"axes_0.{dim}label", fontsize=title["size"], color=title["color"])
+    minor = sorted(facts["y_minor"])
+    if "y_minor" in axes["gridlines"] and len(minor) > 1:
+        steps = [b - a for a, b in zip(minor, minor[1:])]
+        _need(max(steps) - min(steps) < 1e-9 * max(steps), "暂不支持不等距的次网格")
+        put("axes_0.yticks", minor_visible=True, minor_mode="step", minor_step=steps[0])
+        put("axes_0.yticks", minor_length=0.0)
+
+    columns, metadata, series = {}, {}, []
+    for index, color in enumerate(facts["fills"], 1):
+        bars = sorted((b for b in facts["bars"] if b["level"] == index), key=lambda b: b["x"])
+        _need(bars, "图例里有一组没有柱子")
+        _need(len({round(b["width"], 9) for b in bars}) == 1, "暂不支持同组里柱宽不一")
+        key = f"g{index}"
+        for at, bar in enumerate(bars):
+            gid = f"axes_0.barseries_{index - 1}.bar_{at}"
+            if bar.get("fill"):
+                put(gid, facecolor=bar["fill"])
+            if bar.get("edge"):
+                put(gid, edgecolor=bar["edge"], linewidth=bar["edge_width"])
+        columns[f"x_{key}"] = [b["x"] for b in bars]
+        columns[f"value_{key}"] = [b["value"] for b in bars]
+        metadata[f"value_{key}"] = {"label": facts["ylabel"] or "value", "result": True}
+        series.append(
+            dict(
+                id=key,
+                kind="bar",
+                axes="panel",
+                node=key,
+                x=f"x_{key}",
+                y=f"value_{key}",
+                style=dict(
+                    facecolor=color,
+                    edgecolor="none",
+                    linewidth=0,
+                    bar_width=bars[0]["width"],
+                    label=levels[index - 1] if levels else "",
+                ),
+            )
+        )
+
+    targets = {"tick_x": [], "tick_y": []}
+    for dim, labels in (("x", categories), ("y", facts["y_labels"])):
+        for text in labels:
+            targets[f"tick_{dim}"].append(_find(marks, cells[f"axis_{dim}"], text))
+    for dim, box in (("x", "xlab"), ("y", "ylab")):
+        if facts[f"{dim}label"]:
+            targets[f"title_{dim}"] = _find(marks, cells[box], facts[f"{dim}label"])
+
+    legends = []
+    if levels:
+        _need(legend and len(marks["keys"]) == len(levels), "图例认不出来")
+        keys = [marks["keys"][c] for c in facts["fills"]]
+        names = [_find(marks, legend, text) for text in levels]
+        size = facts["text"]["legend"]["size"]
+        x0, y0, x1, y1 = keys[0]
+        pitch = keys[1][1] - y0 if len(keys) > 1 else y1 - y0
+        height = y1 - y0
+        legends.append(
+            dict(
+                id="main",
+                axes="panel",
+                node="legend",
+                rect=[x0, y0, legend["x1"] - x0, pitch * len(levels)],
+                anchor="upper left",
+                # matplotlib: box = size * handle_height - 0.35 * size * (handle_height - 0.7)
+                handle_height=(height / size - 0.245) / 0.65,
+                entries=[
+                    dict(index=i, series=f"g{i + 1}", label=text) for i, text in enumerate(levels)
+                ],
+            )
+        )
+        title = facts["legend_title"]
+        put(
+            "axes_0.legend",
+            frameon=False,
+            fontsize=size,
+            borderpad=0.0,
+            handlelength=(x1 - x0) / size,
+            handletextpad=(names[0]["x"] - x1) / size,
+            labelspacing=(pitch - height) / size,
+        )
+        if title:
+            put(
+                "axes_0.legend",
+                title=title,
+                title_fontsize=facts["text"]["legend_title"]["size"],
+            )
+            targets["legend_title"] = _find(marks, legend, title)
+        targets["key"] = keys[0]
+
+    return dict(
+        page=facts["page"],
+        default_fontfamily=family,
+        axes=[axes],
+        series=series,
+        dataset={"columns": columns},
+        column_metadata=metadata,
+        legends=legends,
+        overrides=overrides,
+        targets=targets,
+    )
+
+
+def calibrate(found: dict, render, passes: int = 3) -> dict:
+    """``render(draft) -> svg``. Returns a copy whose text and keys land where R put them."""
+    result = copy.deepcopy(found)
+    targets, axes = result["targets"], result["axes"][0]
+    pad = axes.setdefault("tick_label_pad", {"x": 3.0, "y": 3.0})
+    titles = {"title_x": "xlabel_tick_clearance", "title_y": "left_ylabel_layout"}
+    for name, key in titles.items():
+        if name in targets:
+            axes[key] = {"outward": 1, "inward": 0, "offset_pt": [0.0, 0.0]}
+    for _ in range(passes):
+        marks = landmarks(
+            render(result),
+            result["legends"][0]["rect"][0] - 1 if result["legends"] else float("inf"),
+            {s["style"]["facecolor"] for s in result["series"]},
+        )
+
+        def ours(target):
+            same = [m for m in marks["texts"] if m["text"] == target["text"]]
+            _need(same, f"渲染结果里缺文字“{target['text']}”")
+            return min(same, key=lambda m: abs(m["x"] - target["x"]) + abs(m["y"] - target["y"]))
+
+        first_x, first_y = targets["tick_x"][0], targets["tick_y"][0]
+        pad["x"] += first_x["y"] - ours(first_x)["y"]
+        pad["y"] += ours(first_y)["x"] - first_y["x"]
+        for name, key in titles.items():
+            if name in targets:
+                got, want = ours(targets[name]), targets[name]
+                offset = axes[key]["offset_pt"]
+                index, axis = (1, "y") if name == "title_x" else (0, "x")
+                offset[index] += want[axis] - got[axis]
+        if "key" in targets:
+            _need(marks["keys"], "渲染结果里缺图例色块")
+            first = marks["keys"][result["series"][0]["style"]["facecolor"]]
+            result["legends"][0]["rect"][1] += targets["key"][1] - first[1]
+    return result
+
+
+def source_of(script: Path) -> dict:
+    script = Path(script).resolve()
+    return dict(path=str(script), sha256=hashlib.sha256(script.read_bytes()).hexdigest())
+
+
+_PRINT = re.compile(r"^\s*print\(\s*([A-Za-z.][A-Za-z0-9._]*)\s*\)\s*(#.*)?$")
+
+
+def write_copy(script: Path, edits: list[dict], out: Path) -> list[dict]:
+    """Write ``script`` plus single-bar colour calls to ``out``; all edits or nothing.
+
+    ``edits``: ``{"object": "axes_0.barseries_1.bar_1", "prop": "facecolor"|"edgecolor",
+    "value": "#RRGGBB"}``. Returns one record per edit; raises ``Refusal``.
+    """
+    script, out = Path(script).resolve(), Path(out).resolve()
+    _need(script != out, "不能写到原脚本上")
+    _need(edits, "没有要写回的修改")
+    source = source_of(script)
+    with tempfile.TemporaryDirectory() as tmp:
+        facts = _run(script, Path(tmp))
+    lines = script.read_text(encoding="utf-8").split("\n")
+    code = [i for i, t in enumerate(lines) if t.strip() and not t.lstrip().startswith("#")]
+    printed = _PRINT.match(lines[code[-1]]) if code else None
+    _need(printed, "脚本的最后一句需要是 print(图对象)")
+    name = printed[1]
+
+    calls, records = [], []
+    for edit in edits:
+        at = re.fullmatch(r"axes_0\.barseries_(\d+)\.bar_(\d+)", edit.get("object", ""))
+        _need(at, "本次只支持把单根柱的颜色写回 R 脚本")
+        _need(edit.get("prop") in ("facecolor", "edgecolor"), "本次只支持改填充色和描边色")
+        value = edit.get("value")
+        _need(isinstance(value, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", value), "颜色写法认不出来")
+        level, index = int(at[1]) + 1, int(at[2])
+        bars = sorted((b for b in facts["bars"] if b["level"] == level), key=lambda b: b["x"])
+        _need(index < len(bars), "找不到这根柱")
+        category = facts["categories"][bars[index]["category"] - 1]
+        group = facts["levels"][level - 1] if facts["levels"] else None
+        column = "fill" if edit["prop"] == "facecolor" else "colour"
+        quote = lambda s: "NULL" if s is None else json.dumps(s, ensure_ascii=False)
+        calls.append(
+            f"{name} <- tavotto_bar({name}, category = {quote(category)}, group = {quote(group)}, "
+            f'{column} = "{value}")'
+        )
+        records.append(
+            dict(
+                source=source,
+                object=edit["object"],
+                prop=edit["prop"],
+                before=bars[index].get("fill") or facts["fills"][level - 1]
+                if column == "fill"
+                else bars[index].get("edge") or "none",
+                after=value,
+                locators=[dict(category=category, group=group)],
+                affected=[edit["object"]],
+                writable=True,
+                reason="",
+            )
+        )
+
+    helper = (_R / "r_chart_helpers.R").read_text(encoding="utf-8").rstrip("\n").split("\n")
+    head, tail = lines[: code[-1]], lines[code[-1] :]
+    text = "\n".join([*head, *helper, *calls, *tail])
+    handle, temporary = tempfile.mkstemp(dir=out.parent, suffix=".R")
+    os.close(handle)
+    try:
+        Path(temporary).write_text(text, encoding="utf-8")
+        with tempfile.TemporaryDirectory() as tmp:
+            _run(Path(temporary), Path(tmp))  # the copy must still run and stay expressible
+        os.replace(temporary, out)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+    _need(source_of(script) == source, "原脚本在写回过程中被改动了")
+    return records
