@@ -6762,13 +6762,17 @@ def _read_layer(
                 line_options["marker_geometry"] += [m for m in profile if m["shape"] != "*"]
                 style["markeredgewidth"] = 0
             elif grouped_solid and typ == 202:
-                profile = originrowgroups.grouped_marker_profile(r)
+                profile = originrowgroups.grouped_marker_profile(
+                    r, pen_floor=reader.native_pen_floor
+                )
                 if asterisk := line_options.get("marker_geometry"):
                     profile = asterisk + [m for m in profile if m["shape"] != "*"]
                 line_options["marker_geometry"] = profile
             elif measured_symbol is not None and "marker_geometry" not in line_options:
                 line_options["marker_geometry"] = originrowgroups.marker_profile(
-                    measured_symbol, _star_code(reader, star_native)
+                    measured_symbol,
+                    _star_code(reader, star_native),
+                    pen_floor=reader.native_pen_floor,
                 )
             if (
                 style.get("marker") == "*"
@@ -6808,7 +6812,9 @@ def _read_layer(
                 continue
             if not reader.archived_scatter_defaults:
                 scatter["marker_geometry"] = originrowgroups.marker_profile(
-                    plot_header, _star_code(reader, star_codes[scatter["id"]])
+                    plot_header,
+                    _star_code(reader, star_codes[scatter["id"]]),
+                    pen_floor=reader.native_pen_floor,
                 )
             owner = "series:" + scatter["id"]
             for key, at in (("color", 306), ("markerfacecolor", 302), ("markeredgecolor", 306)):
