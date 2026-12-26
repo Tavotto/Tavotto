@@ -357,6 +357,77 @@ def test_snapshot_transform_parent_ids_follow_the_restored_figure():
     plt.close(fig)
 
 
+@pytest.mark.parametrize("kind", ["image", "mesh", "scatter", "contourf", "two_bars"])
+def test_a_restored_colorbar_still_follows_its_mappable(kind):
+    """还原出来的图改色阶范围 / 色图，与原图改同样的内容，画出来逐像素相同（色条刻度跟着走）。"""
+    mpl = pytest.importorskip("matplotlib")
+    mpl.use("Agg")
+    import matplotlib.pyplot as plt
+    import numpy as np
+
+    data = np.arange(16.0).reshape(4, 4) / 4
+    fig, ax = plt.subplots(figsize=(3, 2))
+    if kind in ("image", "two_bars"):
+        mappable = ax.imshow(data, vmin=1, vmax=4)
+    elif kind == "mesh":
+        mappable = ax.pcolormesh(data, vmin=1, vmax=4)
+    elif kind == "scatter":
+        mappable = ax.scatter([0, 1, 2], [0, 1, 2], c=[1, 2, 4], vmin=1, vmax=4)
+    else:
+        mappable = ax.contourf(data, vmin=1, vmax=4)
+    fig.colorbar(mappable, extend="both")
+    if kind == "two_bars":
+        fig.colorbar(mappable, orientation="horizontal")
+    ledger = figcapture.SaveMomentLedger()
+    ledger.take(fig, 1)
+    copy, reason = ledger.restore(fig)
+    assert reason is None
+
+    def pixels(target):
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+        canvas = FigureCanvasAgg(target)
+        canvas.draw()
+        return np.asarray(canvas.buffer_rgba()).copy()
+
+    first = pixels(copy)
+    assert np.array_equal(first, pixels(fig)), "还原本身不许改变画面"
+    for target in (fig, copy):
+        artist = (
+            target.axes[0].images[0] if target.axes[0].images else target.axes[0].collections[0]
+        )
+        artist.set_clim(1, 40)
+        artist.set_cmap("magma")
+    edited = pixels(copy)
+    assert not np.array_equal(first, edited)
+    assert np.array_equal(edited, pixels(fig))
+    plt.close("all")
+
+
+@needs_worker
+def test_clim_edit_after_a_late_change_moves_image_and_colorbar_together(tmp_path):
+    """整条路：脚本存完又改了标题，在界面里改色阶范围，结果与没有后续改动的脚本一样。"""
+    source = """\
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+
+def main():
+    fig, ax = plt.subplots(figsize=(2.4, 1.8))
+    im = ax.imshow([[1, 2], [3, 4]], vmin=1, vmax=4)
+    fig.colorbar(im)
+    fig.savefig("fig.png")
+"""
+    patch = [{"gid": "axes_0.images_0", "prop": "vmax", "value": 40}]
+    ref_man, ref_png = _run(tmp_path, source, "ref", patch)
+    _, plain_png = _run(tmp_path, source, "plain")
+    man, png = _run(tmp_path, source + '    ax.set_title("late")\n', "late", patch)
+    assert man.get("save_moment") == "restored", man.get("save_moment_unavailable")
+    assert not filecmp.cmp(ref_png, plain_png, shallow=False), "改动必须真的生效"
+    assert filecmp.cmp(ref_png, png, shallow=False)
+
+
 def test_snapshot_relink_rejects_an_unexpected_parent_without_calling_it():
     """A change to the private Matplotlib representation should fail closed."""
     pytest.importorskip("matplotlib")

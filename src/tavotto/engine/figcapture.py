@@ -4077,6 +4077,37 @@ class SaveMomentLedger:
             for parent in links:
                 TransformNode.set_children(parent, node)
 
+    @staticmethod
+    def _relink_colour_callbacks(nodes) -> None:
+        """接回「色阶 → 图像 → 色条」的变更通知。
+
+        matplotlib 序列化时会丢掉这些回调：还原后画面相同，但改了色阶范围只有图像变，
+        色条刻度停在旧值。这里按 matplotlib 构造时的接法重连；只登记，不触发重画。"""
+        from matplotlib.colorbar import Colorbar  # noqa: PLC0415
+
+        nodes = list({id(n): n for n in nodes}.values())
+        for node in nodes:
+            own = getattr(type(node), "__module__", "")
+            if type(own) is not str or own.partition(".")[0] not in ("matplotlib", "mpl_toolkits"):
+                continue
+            state = getattr(node, "__dict__", {})
+            # 3.10 起色阶挂在 Colorizer 上，图像再听 Colorizer；更早的版本图像直接听色阶
+            if "_id_norm" in state and getattr(node, "norm", None) is not None:
+                node._id_norm = node.norm.callbacks.connect("changed", node.changed)
+            if "_id_colorizer" in state and getattr(node, "_colorizer", None) is not None:
+                node._id_colorizer = node._colorizer.callbacks.connect("changed", node.changed)
+        for bar in nodes:
+            if not isinstance(bar, Colorbar):
+                continue
+            mappable = bar.mappable
+            if getattr(mappable, "colorbar_cid", None) is not None:
+                cid = mappable.callbacks.connect("changed", bar.update_normal)
+                if mappable.colorbar is bar:
+                    mappable.colorbar_cid = cid
+            if "_extend_cid1" in bar.__dict__:
+                bar._extend_cid1 = bar.ax.callbacks.connect("xlim_changed", bar._do_extends)
+                bar._extend_cid2 = bar.ax.callbacks.connect("ylim_changed", bar._do_extends)
+
     def _drop(self, key: int) -> None:
         row = self._rows.pop(key, None)
         if row is not None and row["blob"] is not None:
@@ -4188,7 +4219,9 @@ class SaveMomentLedger:
         try:
             reader = _RestrictedUnpickler(io.BytesIO(row["blob"]))
             restored = reader.load()
-            cls._relink_snapshot_transforms(reader.memo.copy().values())
+            nodes = list(reader.memo.copy().values())
+            cls._relink_snapshot_transforms(nodes)
+            cls._relink_colour_callbacks(nodes)
             if _structure_signature(restored) != row["signature"]:
                 return None, "structure_mismatch"
         except Exception:  # noqa: BLE001
