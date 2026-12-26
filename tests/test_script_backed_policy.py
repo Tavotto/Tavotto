@@ -258,6 +258,69 @@ def test_legend_figure_strict_refuses_artist_profile_script_backed_admits_exact(
 
 
 @needs_worker
+@pytest.mark.parametrize(
+    "body",
+    [
+        "im = ax.imshow([[1, 2], [3, 4]])\nfig.colorbar(im, ax=ax)\n",
+        "sc = ax.scatter([0, 1, 2], [1, 2, 1], c=[0.1, 0.5, 0.9])\nfig.colorbar(sc, ax=ax, extend='both')\n",
+        "fig, (ax, cax) = plt.subplots(1, 2, figsize=(4, 3), dpi=100, gridspec_kw={'width_ratios': [10, 1]})\nim = ax.imshow([[1, 2], [3, 4]])\nfig.colorbar(im, cax=cax)\n",
+    ],
+    ids=["imshow-ax", "scatter-extend", "imshow-cax"],
+)
+def test_standard_colorbar_strict_refuses_artist_profile_script_backed_admits(sb_env, body):
+    """Issue #3621 #1：标准 fig.colorbar() 按 ADR 0139 应走 artist_profile → 来源驱动准入，而非 409 unsupported_render_state。"""
+    source = (
+        "import matplotlib\nmatplotlib.use('Agg')\nimport matplotlib.pyplot as plt\n"
+        + ("" if "plt.subplots" in body else "fig, ax = plt.subplots(figsize=(4, 3), dpi=100)\n")
+        + body
+        + "ax.set_title('Colorbar figure')\n"
+        + "fig.savefig('same.png', dpi=100)\nplt.close('all')\n"
+    )
+    root = project(sb_env, source)
+    original = (root / "same.png").read_bytes()
+    assert reason_of(root, context(root, STRICT)) == "artist_profile"
+    ctx = context(root, SB)
+    worker, probe = build(root, ctx)
+    try:
+        verdict = ac.admit_reconstruction(root / "same.png", Path(probe["initialized"]), ctx)
+        assert verdict["status"] == ac.STATUS_EXACT and verdict["pixels_equal"]
+        result = worker.override(
+            "same",
+            [FRAME, {"gid": "axes_0.title", "prop": "text", "value": "Updated colorbar"}],
+            inline_svg=True,
+        )
+        assert not result["warnings"]
+    finally:
+        pool.discard(worker)
+    assert (root / "same.png").read_bytes() == original
+
+
+@needs_worker
+@pytest.mark.parametrize(
+    "tamper",
+    [
+        "cb.ax.callbacks.connect('xlim_changed', lambda a: None)",
+        "cb._do_extends = lambda *a, **k: None",
+        "ax.set_axes_locator(lambda a, r: a.get_position(original=True))",
+        "from matplotlib.colors import FuncNorm\nim.set_norm(FuncNorm((lambda x: x, lambda x: x)))",
+    ],
+    ids=["extra-cb-callback", "patched-do-extends", "custom-axes-locator", "func-norm"],
+)
+def test_tampered_colorbar_or_custom_locator_still_refuses_unsupported_render_state(sb_env, tamper):
+    source = (
+        "import matplotlib\nmatplotlib.use('Agg')\nimport matplotlib.pyplot as plt\n"
+        "fig, ax = plt.subplots(figsize=(4, 3), dpi=100)\n"
+        "im = ax.imshow([[1, 2], [3, 4]])\n"
+        "cb = fig.colorbar(im, ax=ax)\n"
+        f"{tamper}\n"
+        "fig.savefig('same.png', dpi=100)\nplt.close('all')\n"
+    )
+    root = project(sb_env, source)
+    assert reason_of(root, context(root, STRICT)) == "unsupported_render_state"
+    assert reason_of(root, context(root, SB)) == "unsupported_render_state"
+
+
+@needs_worker
 def test_plain_figure_still_admitted_by_strict_policy_unchanged(sb_env):
     root = project(sb_env, PLAIN)
     ctx = context(root, STRICT)

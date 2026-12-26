@@ -55,6 +55,7 @@ import sys
 import threading
 import time
 import types
+import weakref
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
@@ -64,6 +65,7 @@ from matplotlib import (
     _tight_bbox,
     artist as martist,
     backend_bases,
+    colorbar as mcolorbar,
     contour as mcontour,
     figure as mfigure,
     ticker,
@@ -206,6 +208,28 @@ _STATIC_TRANSFORMS = {
     )
 }
 _STALE_CALLBACKS = (None, martist._stale_axes_callback, mfigure._stale_figure_callback)
+_COLORBAR_LOCATOR_CLS = getattr(mcolorbar, "_ColorbarAxesLocator", None)
+_COLORBAR_LOCATOR_METHODS = ("__call__", "get_subplotspec")
+_STATIC_COLORBAR_LOCATORS = (
+    {
+        _COLORBAR_LOCATOR_CLS: tuple(
+            getattr(_COLORBAR_LOCATOR_CLS, name, None) for name in _COLORBAR_LOCATOR_METHODS
+        )
+    }
+    if _COLORBAR_LOCATOR_CLS is not None
+    else {}
+)
+_COLORBAR_METHODS = (
+    "_do_extends",
+    "_proportional_y",
+    "_extend_lower",
+    "_extend_upper",
+    "_update_dividers",
+)
+_STATIC_COLORBARS = {
+    mcolorbar.Colorbar: tuple(getattr(mcolorbar.Colorbar, name, None) for name in _COLORBAR_METHODS)
+}
+_COLORBAR_DO_EXTENDS = getattr(mcolorbar.Colorbar, "_do_extends", None)
 
 
 def _standard_methods(value, known, names):
@@ -239,6 +263,55 @@ def _standard_tick_item(item):
     return type(mapping) is dict and all(
         type(k) in _STATIC_TICK_KEY_TYPES and type(v) is str for k, v in mapping.items()
     )
+
+
+def _standard_colorbar_for_axes(ax):
+    """Return the verified standard Matplotlib Colorbar owning ``ax``, or ``None``."""
+    locator = ax.get_axes_locator()
+    if locator is None:
+        return None
+    if not _standard_methods(locator, _STATIC_COLORBAR_LOCATORS, _COLORBAR_LOCATOR_METHODS):
+        return False
+    if getattr(locator, "_orig_locator", None) is not None:
+        return False
+    cbar = getattr(locator, "_cbar", None)
+    if (
+        cbar is None
+        or getattr(cbar, "ax", None) is not ax
+        or not _standard_methods(cbar, _STATIC_COLORBARS, _COLORBAR_METHODS)
+    ):
+        return False
+    norm = getattr(cbar, "norm", None)
+    cmap = getattr(cbar, "cmap", None)
+    if (
+        type(norm).__module__ != "matplotlib.colors"
+        or type(norm).__name__ == "FuncNorm"
+        or type(cmap).__module__ != "matplotlib.colors"
+    ):
+        return False
+    return cbar
+
+
+def _standard_axes_callbacks(ax, cbar) -> bool:
+    """Allow only Matplotlib's built-in ``Colorbar._do_extends`` callbacks on a verified colorbar axis."""
+    callbacks = ax.callbacks.callbacks
+    if not callbacks:
+        return True
+    if cbar is None or _COLORBAR_DO_EXTENDS is None:
+        return False
+    for event, handlers in callbacks.items():
+        if not handlers:
+            continue
+        if event not in ("xlim_changed", "ylim_changed"):
+            return False
+        for ref in handlers.values():
+            fn = ref() if isinstance(ref, weakref.ReferenceType) else ref
+            if (
+                getattr(fn, "__self__", None) is not cbar
+                or getattr(fn, "__func__", None) is not _COLORBAR_DO_EXTENDS
+            ):
+                return False
+    return True
 
 
 @contextmanager
@@ -495,11 +568,15 @@ def _require_artifact_figure(fig, artist_profile, *, layout_only=False):
     axes, children, parasites = ordered_axes(fig)
     if children or parasites:
         raise ArtifactSourceUnavailable("unsupported_render_state")
+    outside_profile = False
     for ax in axes:
-        if type(ax) is not Axes or ax.name != "rectilinear" or ax.get_axes_locator() is not None:
+        if type(ax) is not Axes or ax.name != "rectilinear":
             raise ArtifactSourceUnavailable("unsupported_render_state")
-        if ax.callbacks.callbacks:
+        cbar = _standard_colorbar_for_axes(ax)
+        if cbar is False or not _standard_axes_callbacks(ax, cbar):
             raise ArtifactSourceUnavailable("unsupported_render_state")
+        if cbar is not None and artist_profile is _pixel_artist_profile:
+            outside_profile = True
         for axis in (ax.xaxis, ax.yaxis):
             if type(axis) not in (XAxis, YAxis):
                 raise ArtifactSourceUnavailable("unsupported_render_state")
@@ -520,7 +597,7 @@ def _require_artifact_figure(fig, artist_profile, *, layout_only=False):
     # labels share transform subgraphs. Hold ephemeral roots alive and inspect
     # their final contents once, discarding all identities before the draw.
     roots = []
-    pending, seen, outside_profile = [fig], set(), False
+    pending, seen = [fig], set()
     while pending:
         art = pending.pop()
         if id(art) in seen:
