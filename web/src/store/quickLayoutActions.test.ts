@@ -204,20 +204,20 @@ describe('收集', () => {
     })
   })
 
-  it('一张可排的图都没有：不发请求，胶囊说「至少要两张图」', async () => {
+  it('一张可排的图都没有：不发请求，胶囊说「需要至少两张可编辑的图，或一张包含多个子图的图。」', async () => {
     seed(panel('p1', { fileKind: 'raster' }), panel('p2', { fileKind: 'raster' }))
     expect(await runQuickLayout('double', 3)).toBe('too_few')
     expect(quickLayoutPlan).not.toHaveBeenCalled()
-    expect(statusText()).toBe('至少要两张图')
+    expect(statusText()).toBe('需要至少两张可编辑的图，或一张包含多个子图的图。')
     expect(useUiStore.getState().statusTone).toBe('info')
   })
 
-  it('只有一张可排的图：照样发（后端看图里有没有 ≥ 2 个坐标轴，ADR 0199 §十二）；后端说不够就是「至少要两张图」', async () => {
+  it('只有一张可排的图：照样发（后端看图里有没有 ≥ 2 个坐标轴，ADR 0199 §十二）；后端说不够就是「需要至少两张可编辑的图，或一张包含多个子图的图。」', async () => {
     seed(panel('p1'), panel('p2', { fileKind: 'raster' }))
     quickLayoutPlan.mockResolvedValue({ ok: false, code: 'too_few' })
     expect(await runQuickLayout('double', 3)).toBe('too_few')
     expect(lastRequest().panels.map((p: { key: string }) => p.key)).toEqual(['p1'])
-    expect(statusText()).toBe('至少要两张图')
+    expect(statusText()).toBe('需要至少两张可编辑的图，或一张包含多个子图的图。')
   })
 
   it('图内排版的两种失败各有一句话：组件太旧 / 图里有放不开的元素', async () => {
@@ -228,6 +228,8 @@ describe('收集', () => {
     quickLayoutPlan.mockResolvedValue({ ok: false, code: 'figure_obstacle' })
     expect(await runQuickLayout('double', 3)).toBe('failed')
     expect(statusText()).toBe('有元素放不下，未排版')
+    useUiStore.getState().statusAction!.run()
+    expect(useSelectionStore.getState().ids).toEqual(['p1'])
   })
 })
 
@@ -628,6 +630,35 @@ describe('等待期间与失败', () => {
     }
     expect(JSON.stringify(s().doc)).toBe(before)
     expect(s().past.length).toBe(depth)
+  })
+
+  it('一份组图和一张固定图，只点名实际参与求解的组图，删除后按钮失效', async () => {
+    seed(panel('p1', { fileId: 'out/response.pdf' }), panel('p2', { fileKind: 'raster' }))
+    quickLayoutPlan.mockResolvedValue({ ok: false, code: 'not_converged' })
+    const depth = s().past.length
+    expect(await runQuickLayout('double', 3)).toBe('failed')
+    expect(s().past.length).toBe(depth)
+    expect(statusText()).toBe('「response.pdf」中的子图未能排好。请尝试增大画布或调整标注位置。')
+    const show = useUiStore.getState().statusAction!
+    show.run()
+    expect(useSelectionStore.getState().ids).toEqual(['p1'])
+    useSelectionStore.getState().clear()
+    s().commit(literal('删掉原图'), (draft) => {
+      draft.objects = draft.objects.filter((o) => o.id !== 'p1')
+    })
+    show.run()
+    expect(useSelectionStore.getState().ids).toEqual([])
+  })
+
+  it('原画布返回失败时已经换了项目，不给新项目同名面板挂旧操作', async () => {
+    seed(panel('p1'))
+    quickLayoutPlan.mockImplementation(async () => {
+      await s().switchDocument(oldProject(), 'd_other')
+      seed(panel('p1'))
+      return { ok: false, code: 'figure_obstacle' }
+    })
+    expect(await runQuickLayout('double', 3)).toBe('stale')
+    expect(useUiStore.getState().statusAction).toBeFalsy()
   })
 
   it('后端点了名：说清是哪张图、为什么，「查看该图」选中它；点名的图已不在就说通用的一句', async () => {

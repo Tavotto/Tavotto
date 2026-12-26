@@ -629,7 +629,9 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
         void useLicenseStore.getState().load()
         return 'not_licensed'
       }
-      sayFailure(res, run)
+      // 操作按钮只能回到发请求的那张画布，即便新画布上正好也有同名对象。
+      if (!sameContext(ctx)) return 'stale'
+      sayFailure(res, run, solvable)
       return res.code === 'too_few' ? 'too_few' : 'failed'
     }
 
@@ -705,15 +707,21 @@ const NAME_CHARS = 24
  * 没排成：一句话说清原因，能替用户走下一步的带一个按钮（不许无声失败、也不许只说「再试一次」）。
  * `page_too_small` → 「自动调整画布」按内容重排；点得出是哪张图的 → 「查看该图」选中它（属性栏里有修复入口）。
  */
-function sayFailure(res: Extract<QuickLayoutResponse, { ok: false }>, run: PlanRun): void {
+function sayFailure(res: Extract<QuickLayoutResponse, { ok: false }>, run: PlanRun, solvable: PanelObject[]): void {
   const doc = useDocumentStore.getState().doc
-  const culprit = (res.refs ?? []).map((id) => doc.objects.find((o) => o.id === id)).find((o): o is PanelObject => o?.type === 'panel')
+  // 固定的位图也可能在选择里。只有一张图送去排版时，图内验收失败即能指回它。
+  const single = solvable.length === 1 && (res.code === 'figure_obstacle' || res.code === 'not_converged')
+  const refs = res.refs?.length ? res.refs : single ? [solvable[0].id] : []
+  const culprit = refs.map((id) => doc.objects.find((o) => o.id === id))
+    .find((o): o is PanelObject => o?.type === 'panel' && solvable.some((p) => p.id === o.id && p.fileId === o.fileId))
   const name = culprit ? ellipsizeName(culprit.fileId.split('/').pop() ?? culprit.fileId, (t) => t.length, NAME_CHARS) : ''
   const at = contextNow()
   const show: StatusAction | undefined = culprit && {
     label: note('quickLayoutShowFigure'),
     run: () => {
-      if (sameContext(at)) useSelectionStore.getState().set([culprit.id])
+      if (!sameContext(at)) return
+      const current = useDocumentStore.getState().doc.objects.find((o) => o.id === culprit.id)
+      if (current?.type === 'panel' && current.fileId === culprit.fileId) useSelectionStore.getState().set([culprit.id])
     },
   }
   if (res.code === 'page_too_small' && run.canvas === 'keep' && run.announce) {
@@ -731,7 +739,9 @@ function sayFailure(res: Extract<QuickLayoutResponse, { ok: false }>, run: PlanR
   if (culprit && res.code === 'render_failed') return say(note('quickLayoutRenderFailed', { name }), 'info', { action: show })
   if (culprit && res.code === 'not_converged' && res.why === 'legend_overlap')
     return say(note('quickLayoutLegendOverlap', { name }), 'info', { action: show })
+  if (culprit && res.code === 'not_converged' && single) return say(note('quickLayoutFigureCrowded', { name }), 'info', { action: show })
   if (culprit && res.code === 'not_converged') return say(note('quickLayoutCrowded', { name }), 'info', { action: show })
+  if (res.code === 'figure_obstacle') return say(note('quickLayoutFigureObstacle'), 'info', { action: show })
   const key =
     res.code === 'too_few'
       ? 'quickLayoutTooFew'
@@ -741,9 +751,7 @@ function sayFailure(res: Extract<QuickLayoutResponse, { ok: false }>, run: PlanR
           ? 'quickLayoutProOutdated'
           : res.code === 'unavailable'
             ? 'quickLayoutUnavailable'
-            : res.code === 'figure_obstacle'
-              ? 'quickLayoutFigureObstacle'
-              : 'quickLayoutFailed'
+            : 'quickLayoutFailed'
   say(note(key, { pro: PRO_NAME }), 'info')
 }
 
