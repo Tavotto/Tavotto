@@ -3,7 +3,7 @@
 样式刷那张卡用三张：`brush-source.svg`（被吸取样式的图）、`brush-before.svg`（目标图，matplotlib 默认外观）、
 `brush-after.svg`（同一份数据，换成源图的颜色、线宽、字体与坐标轴）。目标图两版只差样式，图幅与坐标范围相同，叠放时坐标框对得齐。
 「打开 Origin 图」用两张（`origin-before.svg` / `origin-after.svg`，Origin 常见外观，后一张只改了一条曲线的颜色与线宽），
-「先看效果」用四张（`preview-0..3.svg`，同一张图的原样与三套配色）。
+「回答能直接上手」用六张（`answer-5 / 6.5 / 7.svg` 同一张图的三档字号，`answer-a / b / c.svg` 7 pt 下的三套配色）。
 文字转成路径，不依赖本机字体；数据是固定的合成数据。
 
 图库那一页的「换成我的数据」（`gallery-mine.webp`）走产品自己的出图链路，要能 import tavotto：加 `--mine` 才重画。
@@ -70,7 +70,7 @@ BASE = {
     "font.family": ["Arial", "Helvetica", "DejaVu Sans"],
 }
 ORIGIN_COLORS = ("#000000", "#ff0000", "#0000ff")
-PREVIEW_COLORS = (
+ANSWER_COLORS = (
     ("#1f77b4", "#ff7f0e", "#2ca02c", "#d62728"),
     ("#264653", "#2a9d8f", "#e9c46a", "#e76f51"),
     ("#3b4992", "#7a7fb8", "#b3a6cf", "#e2a6b5"),
@@ -103,17 +103,23 @@ def _origin(name: str, edited: bool) -> None:
         _save(fig, name)
 
 
-def _preview(name: str, colors) -> None:
+def _answer(name: str, colors, pt: float) -> None:
     groups = ("pH 5", "pH 6", "pH 7", "pH 8")
     values = ((42, 55, 63, 48), (35, 47, 71, 60), (22, 39, 58, 66), (15, 24, 37, 44))
-    with plt.rc_context({**BASE, "font.size": 8, "axes.linewidth": 0.8}):
-        fig = plt.figure(figsize=(2.72, 2.04))
-        ax = fig.add_axes((0.15, 0.13, 0.82, 0.82))
+    with plt.rc_context({**BASE, "font.size": pt, "axes.linewidth": 0.8}):
+        fig = plt.figure(figsize=(2.4, 1.98))
+        ax = fig.add_axes((0.17, 0.13, 0.8, 0.82))
         for i, (row, color) in enumerate(zip(values, colors)):
-            ax.bar(np.arange(4) + (i - 1.5) * 0.2, row, 0.18, color=color, label=f"Cat. {i + 1}")
-        ax.set(xticks=range(4), xticklabels=groups, ylim=(0, 90), ylabel="Yield (%)")
+            ax.bar(np.arange(4) + (i - 1.5) * 0.2, row, 0.18, color=color, label=f"C{i + 1}")
+        ax.set(
+            xticks=range(4),
+            xticklabels=groups,
+            ylim=(0, 90),
+            yticks=range(0, 81, 20),
+            ylabel="Yield (%)",
+        )
         ax.legend(
-            ncol=4, frameon=False, loc="upper center", fontsize=6.5, handlelength=0.9,
+            ncol=4, frameon=False, loc="upper center", handlelength=0.9,
             handletextpad=0.35, columnspacing=0.9, borderpad=0.1,
         )  # fmt: skip
         ax.spines[["top", "right"]].set_visible(False)
@@ -169,8 +175,10 @@ def main() -> None:
         )
     _origin("origin-before", False)
     _origin("origin-after", True)
-    for i, colors in enumerate(PREVIEW_COLORS):
-        _preview(f"preview-{i}", colors)
+    for pt in (5, 6.5, 7):
+        _answer(f"answer-{pt}", ANSWER_COLORS[0], pt)
+    for key, colors in zip("abc", ANSWER_COLORS[1:]):
+        _answer(f"answer-{key}", colors, 7)
     if "--mine" in sys.argv[1:]:
         _gallery_mine()
 
