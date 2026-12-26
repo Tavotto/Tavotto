@@ -4086,8 +4086,6 @@ type OriginCopyReceipt = {
   nothing_written?: boolean
   /** 多页保存时，改动一项都没写进去的图页 */
   unwritten_pages?: string[]
-  /** 这些图页按没有在 Origin 里核对过的版式写回（整页说明，界面文案待定） */
-  unverified_layout?: string[]
 }
 
 function originPageEdits(panel: PanelObject, revision: string) {

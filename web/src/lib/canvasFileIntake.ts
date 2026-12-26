@@ -471,7 +471,8 @@ export function reportImageResult(res: PlaceResult, extra: readonly IntakeProble
   }
   if (reportProblems([...res.problems, ...extra], notice)) return
   if (notice) {
-    useUiStore.getState().setStatus(notice, 'done')
+    // 要用户核对的提示不配 ✓
+    useUiStore.getState().setStatus(notice, 'info')
     return
   }
   reportPlaced(res.placed)
