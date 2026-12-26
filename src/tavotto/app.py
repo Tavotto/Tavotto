@@ -1601,6 +1601,9 @@ class _OriginPagePlan:
     #: ``reopen(candidate)`` -> (worksheet, manifest, SVG, captions) as a fresh import reads them.
     reopen: Callable[[bytes], tuple[dict, dict, str, dict]]
     dataset: dict
+    #: The importer set ``layout["unverified_layout"]``: the whole page is written
+    #: by a layout rule that nothing has checked in Origin itself.
+    unverified_layout: bool = False
 
 
 def _plan_origin_page(body, project):
@@ -3151,6 +3154,7 @@ def _plan_origin_page(body, project):
         verify=verify,
         reopen=reopen,
         dataset=new_dataset,
+        unverified_layout=bool(layout.get("unverified_layout")),
     )
 
 
@@ -3567,6 +3571,8 @@ def api_origin_copy():
         candidate, plans, previews, sibling_previews, notes = soft
     first = pages[0]["origin_source"].get("page") if notes is not None else plans[0].name
     preview_status = previews[first]
+    if unverified := [plan.name for plan in plans if plan.unverified_layout]:
+        notes = {**(notes or {}), "unverified_layout": unverified}
     sibling_previews.update({k: v for k, v in previews.items() if k != first})
     widened = list(dict.fromkeys(column for plan in plans for column in plan.widened))
     # The export directory is the user's configured destination. Never overwrite an existing project.

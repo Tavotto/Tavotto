@@ -1,5 +1,6 @@
 """Saving an Origin copy writes what it can and names everything it could not."""
 
+import dataclasses
 import random
 from pathlib import Path
 
@@ -419,3 +420,18 @@ def test_a_style_without_a_sure_native_form_never_refuses_the_copy(project, gid,
     assert ink not in _missed(response.get_json())
     _, cold = _reopen(client, read_origin_copy(response.get_json()))
     assert _values(cold["manifest"])[ink] == "#985691"
+
+
+def test_a_page_wide_layout_note_travels_with_the_receipt(project, monkeypatch):
+    client, _ = project
+    page = _page(client, IRIS, "iris.opju")
+    plan = m._plan_origin_page
+    monkeypatch.setattr(
+        m,
+        "_plan_origin_page",
+        lambda body, pages: dataclasses.replace(plan(body, pages), unverified_layout=True),
+    )
+    body, _ = _shown(client, page, [_patch("axes_0.lines_1", "color", "#985691")])
+    result = _save(client, body)
+    assert len(result["unverified_layout"]) == 1
+    assert "not_saved" not in result
