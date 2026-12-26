@@ -350,3 +350,72 @@ def test_a_difference_that_no_change_explains_refuses_the_copy():
     assert originsoftsave.attributed([knock_on], True) == [{**knock_on, "reason": "mismatch"}]
     with pytest.raises(ValueError):
         originsoftsave.attributed([knock_on], False)
+
+
+# Real edits that refused the whole copy. Each is saved together with a colour
+# that has a native form, which must still be written.
+@pytest.mark.parametrize(
+    "name,page,gid,prop,change",
+    [
+        ("BoxNWidth", None, "axes_0.xlabel", "fontsize", 27.5),
+        ("YSharedDoubleX", "Graph1", "axes_1.xticks", "fontsize", 22.5),
+        ("2YsWaterfall3D", "Graph1", "axes_0.xticks", "fontsize", 22.5),
+        ("RadialBub", None, "axes_0.xticks", "length", None),
+    ],
+)
+def test_a_previously_refused_edit_keeps_the_other_change(project, name, page, gid, prop, change):
+    client, _ = project
+    raw = (FIXTURES / "originlab" / f"{name}.opju").read_bytes()
+    query = {"page": page} if page else {}
+    panel = _page(client, raw, f"{name}.opju", **query)
+    values = _values(_shown(client, panel)[1]["manifest"])
+    if change is None:
+        change = values[gid, prop] * 1.5 or 6
+    ink = next(key for key in values if key[1] == "color" and key[0] != gid)
+    edits = [_patch(gid, prop, change), _patch(*ink, "#985691")]
+    body, hot = _shown(client, panel, edits)
+    response = client.post("/api/assets/origin-copy", json=body)
+    if response.status_code == 409:  # A nearest native value is offered first.
+        edits = [*edits, *response.get_json()["params"]["patches"]]
+        body, hot = _shown(client, panel, edits)
+        response = client.post("/api/assets/origin-copy", json=body)
+    assert response.status_code == 201, response.get_json()
+    result = response.get_json()
+    assert not result.get("nothing_written")
+    assert ink not in _missed(result)
+    _, cold = _reopen(client, read_origin_copy(result), **query)
+    saved = _values(cold["manifest"])
+    assert saved[ink] == "#985691"
+    if (gid, prop) not in _missed(result):
+        assert saved[gid, prop] == pytest.approx(_values(hot["manifest"])[gid, prop])
+
+
+@pytest.mark.parametrize(
+    "gid,prop,value",
+    [
+        ("axes_0.xticks", "minor_visible", False),
+        ("axes_0.legend", "frameon", False),
+        ("axes_0.lines_0", "marker", "*"),
+        ("axes_0.lines_0", "marker", (8, 2, 0)),
+    ],
+)
+def test_a_style_without_a_sure_native_form_never_refuses_the_copy(project, gid, prop, value):
+    client, _ = project
+    panel = _page(client, IRIS, "iris.opju")
+    values = _values(_shown(client, panel)[1]["manifest"])
+    if (gid, prop) not in values:
+        pytest.skip("iris does not offer this property")
+    ink = ("axes_0.lines_1", "color")
+    body, _ = _shown(client, panel, [_patch(gid, prop, value), _patch(*ink, "#985691")])
+    response = client.post("/api/assets/origin-copy", json=body)
+    if response.status_code == 409:
+        edits = [
+            *body["patches"][len(panel["patches"]) :],
+            *response.get_json()["params"]["patches"],
+        ]
+        body, _ = _shown(client, panel, edits)
+        response = client.post("/api/assets/origin-copy", json=body)
+    assert response.status_code == 201, response.get_json()
+    assert ink not in _missed(response.get_json())
+    _, cold = _reopen(client, read_origin_copy(response.get_json()))
+    assert _values(cold["manifest"])[ink] == "#985691"
