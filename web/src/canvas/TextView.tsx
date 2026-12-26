@@ -89,6 +89,7 @@ export function TextView({
   const objRef = useRef(obj)
   objRef.current = obj
   // 本实例挂载（或换文档）时的版面输入。旧版整像素读数的容忍只给「自那以后没改过」的标注。
+  // 已知取舍：改过之后又重挂载、再撤销回旧尺寸时，基准是改后的输入，会静默按小数写一次（10.5 pt 约 0.13 mm 框高）。
   const loadSeq = useDocumentStore((s) => s.loadSeq)
   const mounted = useRef({ loadSeq, layout: layoutInputs(obj) })
   if (mounted.current.loadSeq !== loadSeq) mounted.current = { loadSeq, layout: layoutInputs(obj) }
@@ -153,12 +154,14 @@ export function TextView({
   /**
    * 贴着字的标注跟着字变宽变窄（ADR 0163 第 4 条的补充）：把「馏出液」改成「塔顶产品」不该折成两行压住旁边的字。
    * 只在选中时量（改它之前必先选中），改字 / 字号 / 粗斜 / 字体之后宽度不合才写回，并进触发它的那条历史。
-   * 宽度也变了的（拖柄、撤销）不跟：那是用户或历史定的框。
+   * 宽度也变了的（拖柄）不跟：那是用户定的框。撤销 / 重做 / 取消手势放回来的也不跟，即使宽度没变
+   * （框本来比字宽、放大后才贴字的标注，撤销只改回字号，再收就回不到原样了）。
    */
   const selected = useSelectionStore((s) => active && s.ids.includes(obj.id))
   const pageW = useDocumentStore((s) => s.doc.page.w)
   const [snug, setSnug] = useState(false)
-  const label = useRef<{ w: number; snug: boolean; look: string } | null>(null)
+  const label = useRef<{ w: number; snug: boolean; look: string; restored: number } | null>(null)
+  const restored = useDocumentStore((s) => s.restoreSeq)
   const look = lookOf(obj)
   const follows = (selected || editing) && active && !vertical
   // 贴字宽的记忆属于本次横排标注，不能带去同名的另一张图或竖排。
@@ -171,10 +174,15 @@ export function TextView({
     const el = ref.current
     const was = label.current
     // 点空白处收尾：先退出编辑、取消选中，文字随后才提交——上一次量的要留到那时用
-    if (!el || (!follows && (!was || was.look === look))) return
+    if (!el || (!follows && (!was || was.look === look))) {
+      if (was) was.restored = restored
+      return
+    }
+    // 撤销 / 重做放回来的框是历史定的：宽度没变也不跟，只按放回来的样子重记
+    const rewound = !!was && was.restored !== restored
     const now = measureLabel(obj, el, pageW)
-    if (was?.snug && was.look !== look && Math.abs(was.w - obj.w) < 0.01 && Math.abs(now.width - obj.w) > 0.05) {
-      label.current = { w: now.width, snug: true, look }
+    if (!rewound && was?.snug && was.look !== look && Math.abs(was.w - obj.w) < 0.01 && Math.abs(now.width - obj.w) > 0.05) {
+      label.current = { w: now.width, snug: true, look, restored }
       // look 的变更来自图层收到的新对象。与这一轮量到的高度一起写回。
       return recordMeasurement(layer, {
         id: obj.id,
@@ -184,10 +192,10 @@ export function TextView({
         },
       })
     }
-    label.current = { w: obj.w, snug: now.snug, look }
+    label.current = { w: obj.w, snug: now.snug, look, restored }
     setSnug(now.snug)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 位置变了不用重量
-  }, [active, vertical, layer, obj.id, follows, editing, look, obj.w, obj.align, pageW])
+  }, [active, vertical, layer, obj.id, follows, editing, look, obj.w, obj.align, pageW, restored])
   // 打字时就跟着变宽，不等提交：框按对齐锚住，最宽到页面边缘
   const growing = editing && snug && !vertical
 

@@ -78,6 +78,77 @@ test('贴字的标注：在属性页改大字号也不折行（转过的一样�
   }
 })
 
+test('框比字宽、放大后才贴字的标注：撤销与重做逐值回原，之后改字号照常判定', { tag: ['@feature:canvas.text-annotation'] }, async ({ app, page }) => {
+  const a = await app()
+  const h = 10.5 * 25.4 / 72 * 1.25
+  const wide = { text: 'HCN 甲', sizePt: 10.5, bold: false, w: 20, h }
+  const at = await open(page, a.baseURL, [
+    label('t', { ...wide, x: 40, y: 40, rotationDeg: 90 }),
+    label('flat', { ...wide, x: 10, y: 12 }),
+    label('middle', { ...wide, x: 45, y: 72, align: 'center', rotationDeg: 32 }),
+    label('end', { ...wide, x: 80, y: 14, align: 'right' }),
+  ])
+  const ids = ['t', 'flat', 'middle', 'end']
+  const size = page.locator('[data-inspector-panel] [data-prop="sizePt"] input').first()
+  const setSize = async (id: string, pt: number) => {
+    await size.fill(String(pt))
+    await size.press('Enter')
+    await expect.poll(() => (at(id) as Obj & { sizePt: number }).sizePt).toBe(pt)
+  }
+  const geometry = (id: string) => [at(id).x, at(id).y, at(id).w, at(id).h].map((v) => v.toFixed(3)).join()
+  const snapshot = () => ids.map(geometry)
+  const history = async (keys: string, want: string[]) => {
+    await page.keyboard.press(keys)
+    await expect.poll(snapshot).toEqual(want)
+    // 错的收框发生在撤销之后的布局里：再等一轮自动保存，确认没有被改走
+    await page.waitForTimeout(1500)
+    expect(snapshot()).toEqual(want)
+  }
+  const undo = 'ControlOrMeta+z'
+  const redo = 'ControlOrMeta+Shift+z'
+  // 打开后存一次盘，取到起点
+  await box(page, 'flat').click()
+  await setSize('flat', 11)
+  await page.keyboard.press(undo)
+  await expect.poll(() => (at('flat') as Obj & { sizePt: number }).sizePt).toBe(10.5)
+  const start = snapshot()
+
+  for (const id of ids) {
+    await box(page, id).click()
+    await setSize(id, 14)
+    await page.waitForTimeout(1500)
+    expect(at(id).w).toBe(20)
+    const big = snapshot()
+    await history(undo, start)
+    await history(redo, big)
+    await history(undo, start)
+  }
+
+  // 全选一起改
+  await page.keyboard.press('ControlOrMeta+a')
+  await setSize('t', 14)
+  await page.waitForTimeout(1500)
+  await history(undo, start)
+
+  // 连改三次（14 时贴字，16 时框跟着变宽并进同一条历史），连撤三次
+  await box(page, 't').click()
+  const steps = [start]
+  for (const pt of [12, 14, 16]) {
+    await setSize('t', pt)
+    await page.waitForTimeout(1500)
+    steps.push(snapshot())
+  }
+  expect(at('t').w).toBeGreaterThan(20.5)
+  await history(undo, steps[2])
+  await history(undo, steps[1])
+  await history(undo, steps[0])
+
+  // 撤销之后再改字号，按放回来的样子判：此时框比字宽，不跟
+  await setSize('t', 11)
+  await page.waitForTimeout(1500)
+  expect(at('t').w).toBe(20)
+})
+
 test('用户拉宽的文字框照旧折行；贴字的标注长到页边为止再折行', { tag: ['@feature:canvas.text-annotation'] }, async ({ app, page }) => {
   const a = await app()
   const at = await open(page, a.baseURL, [label('t', { w: 30 }), label('e', { x: 100, y: 50 })])

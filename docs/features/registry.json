@@ -610,6 +610,10 @@
         },
         {
           "spec": "label-follows-text.spec.ts",
+          "title": "框比字宽、放大后才贴字的标注：撤销与重做逐值回原，之后改字号照常判定"
+        },
+        {
+          "spec": "label-follows-text.spec.ts",
           "title": "机理图的单行标签保留毫米框高，缩放后不把整数像素写进原稿"
         },
         {
