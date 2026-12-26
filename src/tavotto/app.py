@@ -3262,7 +3262,7 @@ def _origin_copy_differences(hot, embedded, dataset, manifest, svg, captions) ->
     return differences
 
 
-# (project digest, page, code) -> the patches last suggested for it. Bounded: it
+# (project digest, page, code) -> what was last suggested for it, and for which chart. Bounded: it
 # only has to outlive the preview the user is looking at.
 _ORIGIN_PROMPTS: dict = {}
 
@@ -3270,18 +3270,28 @@ _ORIGIN_PROMPTS: dict = {}
 def _origin_prompt_repeats(digest, body, response) -> bool:
     """Whether an accepted preview suggestion came back with the same question.
 
-    Accepting it cannot help then, so the copy is saved with notes instead.
+    Accepting it cannot help then, so the copy is saved with notes instead. A
+    suggestion carried as patches is accepted when the panel shows them; one that
+    redraws the chart, when the same question comes back for another chart.
     """
+    from .engine import chartmodel
+
     reason = response.get_json()
-    patches = (reason.get("params") or {}).get("patches")
-    if not patches:
+    params = reason.get("params") or {}
+    if not params:
         return False
     key = digest, body["origin_source"].get("page"), reason["code"]
     previous = _ORIGIN_PROMPTS.pop(key, None)
-    shown = [(p["gid"], p["prop"], p["value"]) for p in body.get("patches", [])]
-    if previous and all(entry in shown for entry in previous):
-        return True
-    _ORIGIN_PROMPTS[key] = [(p["gid"], p["prop"], p["value"]) for p in patches]
+    chart = chartmodel.digest_of(body.get("chart"))
+    if previous:
+        asked, before = previous
+        if patches := asked.get("patches"):
+            shown = [(p["gid"], p["prop"], p["value"]) for p in body.get("patches", [])]
+            if all((p["gid"], p["prop"], p["value"]) in shown for p in patches):
+                return True
+        elif asked == params and before != chart:
+            return True
+    _ORIGIN_PROMPTS[key] = params, chart
     while len(_ORIGIN_PROMPTS) > 64:
         del _ORIGIN_PROMPTS[next(iter(_ORIGIN_PROMPTS))]
     return False
@@ -3472,6 +3482,7 @@ def api_origin_copy():
     pages = body["pages"] if batch else [body]
     if not isinstance(pages, list) or not pages or (batch and len(body) != 1):
         return _import_error("origin_copy_unavailable", 409, {"detail": "Invalid graph page list"})
+    failures = (ValueError, OverflowError, OSError, RuntimeError, RenderChildError)
     digest = None
     for item in pages:
         ref = item.get("origin_source") if isinstance(item, dict) else None
@@ -3547,7 +3558,8 @@ def api_origin_copy():
         for plan in plans:
             name = plan.name
             _assert_chart_source(plan.hot.path, plan.hot.source_sha256)
-    except (ValueError, OverflowError, OSError, RuntimeError, RenderChildError) as exc:
+    # An unforeseen state inside the writer must not refuse the whole save either.
+    except (*failures, KeyError, IndexError, TypeError) as exc:
         if isinstance(exc, originwrite.SharedRecordConflict):
             refusal = _import_error("origin_copy_shared_conflict", 409)
         elif isinstance(exc, originwrite.LayerScopeError):
@@ -3561,7 +3573,7 @@ def api_origin_copy():
             soft = _save_origin_with_notes(
                 pages, _read_origin_archive(_origin_archive(digest), digest)
             )
-        except (ValueError, OverflowError, OSError, RuntimeError, RenderChildError):
+        except (*failures, KeyError, IndexError, TypeError):
             LOG.warning("Origin copy could not be saved with notes", exc_info=True)
             return page_error(refusal)
         candidate, plans, previews, sibling_previews, notes = soft
