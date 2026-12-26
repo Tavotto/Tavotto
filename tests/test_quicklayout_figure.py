@@ -1248,7 +1248,7 @@ def test_only_a_named_unmoved_figure_legend_can_reserve_a_side(manifests, monkey
 
 
 @needs_worker
-@pytest.mark.parametrize("next_step", ["ok", "edge", "page_too_small", "same"])
+@pytest.mark.parametrize("next_step", ["ok", "edge", "gap", "page_too_small", "same"])
 def test_tick_width_feedback_is_bounded_and_keeps_a_valid_layout(manifests, monkeypatch, next_step):
     monkeypatch.setattr(quicklayout, "licensed", lambda: True)
     original = manifests["roomy"]
@@ -1263,6 +1263,9 @@ def test_tick_width_feedback_is_bounded_and_keeps_a_valid_layout(manifests, monk
 
     def render(patches):
         draws.append(patches)
+        # 放宽后自动刻度换档，新的文字外沿改变了第二轮的图间距。
+        if next_step == "gap" and len(calls) == 2:
+            return {"manifest": original, "warnings": []}
         return {"manifest": measured if patches else original, "warnings": []}
 
     def solver(payload):
@@ -1280,6 +1283,15 @@ def test_tick_width_feedback_is_bounded_and_keeps_a_valid_layout(manifests, monk
             ops.append(dict(op="label.place", ref="f", x=left, y=3))
         return {"ops": ops, "col_class": True, "label_grid": True}
 
+    if next_step == "gap":
+        real_check = quicklayoutfig.check
+
+        def check(a, **kw):
+            if len(calls) == 2:
+                return [{"metric": "gap", "delta_mm": -1.0}]
+            return real_check(a, **kw)
+
+        monkeypatch.setattr(quicklayoutfig, "check", check)
     panel.render = render
     result = quicklayout.plan_figure(
         panel,
@@ -1290,8 +1302,8 @@ def test_tick_width_feedback_is_bounded_and_keeps_a_valid_layout(manifests, monk
         fix_spec=False,
         solver=solver,
     )
-    assert len(calls) == (1 if next_step == "same" else 2)
-    chosen = calls[-1] if next_step == "ok" else calls[0]
+    assert len(calls) == {"same": 1, "gap": 3}.get(next_step, 2)
+    chosen = calls[-1] if next_step in ("ok", "gap") else calls[0]
     assert result["labels"][0]["x"] == pytest.approx(chosen["axes"][0]["ink"][0] * 80, abs=0.001)
     assert draws[-1] == result["panels"][0]["patches"]
 
@@ -1304,3 +1316,129 @@ def test_outer_pass_respects_the_existing_distance_to_a_shared_title(monkeypatch
     assert quicklayoutfig.edge_clearance(m, 1.5) == [12, 12, 0, 0]
     a.shared[0].rect = [30, 8, 60, 12]
     assert quicklayoutfig.edge_clearance(m, 1.5)[1] > 12
+
+
+@needs_worker
+def test_auto_tries_both_widths_from_one_clean_render(manifests, monkeypatch):
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    original = manifests["roomy"]
+    panel = _static_panel(original)
+    draws, widths = [], []
+
+    def render(patches):
+        draws.append(patches)
+        return {"manifest": original, "warnings": []}
+
+    def solver(payload):
+        widths.append(payload["target"]["width_mm"])
+        return {"ops": [], "error": "page_too_small"}
+
+    panel.render = render
+    with pytest.raises(quicklayout.QuickLayoutError) as exc:
+        quicklayout.plan_figure(panel, page={"w": 210, "h": 297}, label_pt=8, solver=solver, **AUTO)
+    assert exc.value.code == "page_too_small"
+    assert widths == [original["size_mm"][0], 150.0]
+    assert draws == [[]]
+
+
+def test_solo_ignores_rounding_but_does_not_undo_an_actual_edit():
+    original = [
+        {"gid": "figure", "prop": "size_mm", "value": [150, 84.013]},
+        {"gid": "axes_0", "prop": "position", "value": [0.0437, 0.0956, 0.9429, 0.8806]},
+    ]
+    proposal = [
+        {"gid": "figure", "prop": "size_mm", "value": [150, 84.01]},
+        {"gid": "axes_0", "prop": "position", "value": [0.0437, 0.0957, 0.9429, 0.8805]},
+    ]
+    assert quicklayout._same_solo_placement(original, proposal, (150, 84.01))
+    assert not quicklayout._same_solo_placement([], proposal, (150, 84.01))
+    assert not quicklayout._same_solo_placement(
+        original, [*proposal, {"gid": "axes_0", "prop": "fontsize", "value": 8}], (150, 84.01)
+    )
+    proposal[1]["value"][2] += 0.001
+    assert not quicklayout._same_solo_placement(original, proposal, (150, 84.01))
+
+
+@needs_worker
+def test_layout_engine_shrinks_but_the_reference_shape_comes_from_the_script(
+    manifests, monkeypatch
+):
+    """tight/constrained 会在改字号时重新布局，不能把中间稿的宽高比当作脚本原样。"""
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    original = manifests["roomy"]
+    panel = _static_panel(original)
+    shapes = []
+
+    def shrink(p, _width):
+        p.manifest = json.loads(json.dumps(original))
+        for e in p.manifest["elements"]:
+            if e.get("role") == "axes":
+                e["bbox"][3] *= 0.8
+        return {"fontsize"}
+
+    def solver(payload):
+        shapes.extend(ax["source_plot_mm"] for ax in payload["axes"])
+        return {"ops": [], "error": "page_too_small"}
+
+    monkeypatch.setattr(quicklayout, "_downscale", shrink)
+    with pytest.raises(quicklayout.QuickLayoutError, match="page_too_small"):
+        quicklayout.plan_figure(
+            panel, page={"w": 85, "h": 120}, target="page", profile={}, label_pt=8, solver=solver
+        )
+    for (w, h), m in zip(shapes, quicklayoutfig.analyze(original).mains, strict=True):
+        assert h / w == pytest.approx((m.plot[3] - m.plot[1]) / (m.plot[2] - m.plot[0]), abs=1e-4)
+
+
+def test_solo_projection_uses_new_tick_extents_before_shrinking(monkeypatch):
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    calls = []
+    panel = _static_panel({})
+
+    def render(patches):
+        # 投影放大后标签收进图框。首次换档有一对冲突，之后边缘再随轴宽挪动两次。
+        edge = min(0.24, 0.15 + len(calls) * 0.03)
+        m = {
+            "size_mm": [100, 70],
+            "elements": [
+                {
+                    "gid": "axes_0",
+                    "role": "axes3d",
+                    "bbox": [0.29, 0.2, 0.42, 0.6],
+                    "resizable": True,
+                },
+                {
+                    "gid": "axes_0.xticklabels_2",
+                    "role": "ticklabel",
+                    "bbox": [edge, 0.67, 0.1, 0.05],
+                },
+            ],
+        }
+        return {"manifest": m}
+
+    def solver(payload):
+        ax = payload["axes"][0]
+        calls.append(ax)
+        x, y, w, h = ax["bbox"]
+        return {
+            "ops": [
+                dict(op="figure.size", ref="f", w=100, h=70),
+                dict(op="axes.position", ref="f", element_ref=ax["ref"], x=x, y=y, w=w, h=h),
+            ],
+            "col_class": True,
+        }
+
+    panel.render = render
+    clash = {("text-overlap", ("axes_0.xticklabels_2", "axes_0.xticklabels_3")): 3}
+    monkeypatch.setattr(quicklayout, "_clashes", lambda _: clash if len(calls) == 1 else {})
+    quicklayout.plan_figure(
+        panel,
+        page={"w": 100, "h": 70},
+        target="page",
+        profile={},
+        label_pt=8,
+        fix_spec=False,
+        solver=solver,
+        pro_caps=frozenset({"layout_solo"}),
+    )
+    assert all("projection_max_mm" not in ax for ax in calls)
+    assert [ax["ink"][0] for ax in calls] == pytest.approx([0.15, 0.18, 0.21, 0.24])

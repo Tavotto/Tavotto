@@ -132,3 +132,13 @@ def test_projection_near_a_tick_threshold_uses_the_previous_readable_width():
     out = q.projection_widths(a, pairs, {}, readable={"p": 70.65})
     assert 70.55 <= out["p"] <= 70.65
     assert q.projection_widths(a, pairs, {}, readable={"p": 75}) == {"p": 58.22}
+
+
+def test_projection_retries_the_fitted_width_once_before_searching_again():
+    p = q.MainAxes("p", [1, 1, 72, 72], [1, 1, 72, 72], True)
+    p.projected = True
+    a = q.Analysis((85, 77), [p], [], [], [], [], "canvas")
+    pairs = [("p.xticklabels_0", "p.xticklabels_1")]
+    assert q.projection_widths(a, pairs, {}, fitted={"p": 53.64}) == {"p": 53.64}
+    assert q.projection_widths(a, pairs, {"p": 1}, fitted={"p": 53.64}) == {"p": 58.22}
+    assert q.projection_widths(a, pairs, {}, fitted={"p": 11}) == {"p": 58.22}

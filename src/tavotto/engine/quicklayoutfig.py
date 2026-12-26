@@ -933,7 +933,12 @@ def layout_of(mains: list[MainAxes]) -> list[list[list[MainAxes]]]:
 
 
 def projection_widths(
-    a: Analysis, pairs, tried: dict[str, int], *, readable: dict[str, float] | None = None
+    a: Analysis,
+    pairs,
+    tried: dict[str, int],
+    *,
+    readable: dict[str, float] | None = None,
+    fitted: dict[str, float] | None = None,
 ) -> dict[str, float]:
     """同一条投影轴上，相邻数字拥挤时尝试略窄的绘图区，让自动定位器有机会用更稀的刻度。
     不改相机、定位器与数据范围。至少留 15 mm，至多三档，真正通过与否仍以重画为准。
@@ -949,6 +954,11 @@ def projection_widths(
         previous = (readable or {}).get(m.gid)
         if previous and width < previous < now:
             width = round(previous - 0.05, 4)
+        # 画布未变，单幅图上一次的投影可能已经避开了换档点。复用一次实测宽度，
+        # 若仍有冲突，剩余轮数照常缩小。过小的手动图框不作为候选。
+        existing = (fitted or {}).get(m.gid)
+        if existing and not tried.get(m.gid) and now * 0.82**3 <= existing < now:
+            width = round(existing, 4)
         if width < 15:
             continue
         if any(

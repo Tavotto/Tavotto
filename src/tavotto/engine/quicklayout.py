@@ -2256,28 +2256,97 @@ def plan_figure(
             raise QuickLayoutError("pro_outdated")
     if a.locked:
         raise QuickLayoutError("figure_obstacle", "locked axes")
-    had = inside["had"] if inside else _clashes(panel.manifest)
     original = panel.manifest
+
+    def at_width(width):
+        return _arrange_figure(
+            panel, a, tw=width, padding=padding, page=page, profile=profile, label_pt=label_pt,
+            gap_mm=gap_mm, fix_spec=fix_spec, canvas=canvas, fixed=fixed, outer_gap_mm=outer_gap_mm,
+            solver=solver, inside=inside, started=t_all,
+        )  # fmt: skip
+
     own = a.size[0]
     if (
         target == "auto"
         and canvas == "fit"
         and _rule_width(profile, "double") is None
         and KEEP_WIDTH_MM[0] <= own <= KEEP_WIDTH_MM[1]
+        and own > 2 * padding + 10
     ):
-        # 用户没选期刊也没选过宽度：好好的 183 mm 不无故压到 150 mm（ADR 0199 2026-12-26 修订）
+        # 选择宽度无需重新绘制原图。先按原宽排，只有比双栏窄又确实排不下时才放宽。
         try:
-            return plan_figure(
-                panel, page={**page, "w": own}, target="page", profile=profile, label_pt=label_pt,
-                gap_mm=gap_mm, fix_spec=fix_spec, fixed=fixed, outer_gap_mm=outer_gap_mm, solver=solver,
-                pro_caps=pro_caps,
-            )  # fmt: skip
+            return at_width(own)
         except QuickLayoutError as exc:
-            # 比双栏窄的图在原宽里排不下：照旧放宽到双栏再排
             if own >= tw or exc.code not in ("page_too_small", "not_converged"):
                 raise
-            panel.patches = list(panel.base)
-            _render(panel, panel.patches)
+            if panel.manifest is not original or panel.patches != panel.base:
+                panel.patches = list(panel.base)
+                _render(panel, panel.patches)
+                a = quicklayoutfig.analyze(panel.manifest or {})
+    return at_width(tw)
+
+
+def _same_solo_placement(base: list, proposed: list, size) -> bool:
+    """图幅量到 0.01 mm，轴位置只写四位小数。让重复点击保留这一档以内的原值。"""
+    if not base or len(base) != len(proposed):
+        return False
+    previous = {(p.get("gid"), p.get("prop")): p.get("value") for p in base}
+    if len(previous) != len(base):
+        return False
+    for patch in proposed:
+        prop, value = patch["prop"], patch["value"]
+        key = patch["gid"], prop
+        if key not in previous:
+            return False
+        old = previous[key]
+        if old == value:
+            continue
+        if prop not in ("size_mm", "position") or not isinstance(old, list):
+            return False
+        scale = (1, 1) if prop == "size_mm" else (*size, *size)
+        if len(old) != len(scale) or len(value) != len(scale) or not _finite(*old):
+            return False
+        if prop == "size_mm" and value[0] != old[0]:
+            return False
+        if any(abs(a - b) * k > 0.015 for a, b, k in zip(old, value, scale, strict=True)):
+            return False
+    return True
+
+
+def _arrange_figure(
+    panel: Panel,
+    a: quicklayoutfig.Analysis,
+    *,
+    tw: float,
+    padding: float,
+    page: dict,
+    profile: dict,
+    label_pt: float,
+    gap_mm: float,
+    fix_spec: bool,
+    canvas: str,
+    fixed: list[dict] | None,
+    outer_gap_mm: float,
+    solver: Callable[[dict], dict] | None,
+    inside: dict | None,
+    started: float,
+) -> dict:
+    """从已经渲好的原图尝试指定宽度。首轮改图幅，后续轮按渲染验收。"""
+    solo = len(a.mains) == 1
+    had = inside["had"] if inside else _clashes(panel.manifest)
+    original = panel.manifest
+    # tight_layout / constrained_layout 会随字号重新布置主轴，参考比例应来自缩放前。
+    source_plots = _source_axes(panel, a, tw) if not inside else {}
+    fitted = {}
+    if (
+        solo
+        and a.mains[0].projected
+        and not had
+        and abs(tw - a.size[0]) <= WIDTH_TOL_MM
+        and (canvas == "fit" or abs(a.size[1] - page["h"]) <= WIDTH_TOL_MM)
+        and any(p.get("gid") == a.mains[0].gid and p.get("prop") == "position" for p in panel.base)
+    ):
+        fitted[a.mains[0].gid] = a.mains[0].plot[2] - a.mains[0].plot[0]
     downscaled = _downscale(panel, tw)
     if downscaled:
         a = quicklayoutfig.analyze(panel.manifest or {})
@@ -2285,7 +2354,6 @@ def plan_figure(
     # 列组按原图认一次、各轮不变；旧组件不认 `col_class`（没有回执）= 照旧列数相同就逐列对齐，验收也照旧
     classes = quicklayoutfig.column_classes(a)
     subrows = quicklayoutfig.find_subrows(a.mains)
-    source_plots = _source_axes(panel, a, tw) if not inside else {}
     min_width: dict[str, float] = {}
     min_height: dict[str, float] = {}
     projections: dict[str, float] = {}
@@ -2298,6 +2366,9 @@ def plan_figure(
     varied = False
     last_failure = None
     accepted = None
+    gap_retry = False
+    projection_growth = False
+    refinements = 0
     lh = label_pt * PT_MM * 1.2
     lw = label_pt * PT_MM * 0.6 * 3
     sent_mode = "none" if solo or (inside and label_mode == "canvas") else label_mode
@@ -2439,6 +2510,8 @@ def plan_figure(
                 "pos_frac",
                 quicklayoutfig.anchor_for(lab.rect, lab.anchor, a.size, r, (nw, nh)),
             )
+        if solo and _same_solo_placement(panel.base, patches, (nw, nh)):
+            patches = list(panel.base)
         panel.patches = patches
         _render(panel, panel.patches)
         a = quicklayoutfig.analyze(panel.manifest or {})
@@ -2493,34 +2566,60 @@ def plan_figure(
                 else {}
             )
             suggestions = quicklayoutfig.projection_widths(
-                a, pairs, projection_tries, readable=readable
+                a, pairs, projection_tries, readable=readable, fitted=fitted
             )
+            if (
+                suggestions
+                and solo
+                and not projection_growth
+                and not projection_tries
+                and accepted is None
+            ):
+                # 投影放大时数字可能收进坐标框，新的实际宽度已能多容下一个刻度。
+                # 先按新外沿试一次，再考虑往回缩。
+                m = a.mains[0]
+                old = by_main[m.gid]
+                before = old.ink[2] - old.ink[0] - (old.plot[2] - old.plot[0])
+                after = m.ink[2] - m.ink[0] - (m.plot[2] - m.plot[0])
+                if before - after > 0.2 and rnd < MAX_ROUNDS:
+                    projection_growth = True
+                    continue
             for gid, width in suggestions.items():
                 projections[gid] = width
                 projection_tries[gid] = 1 + projection_tries.get(gid, 0)
             if suggestions and readable and rnd < MAX_ROUNDS:
                 continue
+        shifted = (
+            not inside
+            and result.get("col_class") is True
+            and any(
+                abs((m.plot[i] - m.ink[i]) - (by_main[m.gid].plot[i] - by_main[m.gid].ink[i])) > 0.2
+                for m in a.mains
+                for i in range(4)
+            )
+        )
         if not bad:
             # 自动刻度换了精度时，轴仍可能通过验收，序号却按上一次量到的字宽落位。
             # 只在外沿确实发生变化时多核一轮。外层组合的图已有独立的整理循环。
-            if (
-                not inside
-                and not varied
-                and accepted is None
-                and rnd < MAX_ROUNDS
-                and result.get("col_class") is True
-                and any(
-                    abs((m.plot[i] - m.ink[i]) - (by_main[m.gid].plot[i] - by_main[m.gid].ink[i]))
-                    > 0.2
-                    for m in a.mains
-                    for i in range(4)
-                )
-            ):
+            # 三维投影的刻度外沿随绘图区大小而变，最多多核一轮。
+            limit = 2 if solo and a.mains[0].projected else 1
+            if shifted and not varied and refinements < limit and rnd < MAX_ROUNDS:
+                refinements += 1
                 accepted = (list(panel.patches), canvas_xy)
                 continue
             accepted = None
             break
         if accepted is not None:
+            # 复核时自动刻度换档，实测宽度变了才有必要用新外沿修正一次。
+            # 再失败仍回到已通过的候选，绝不放宽间距或越界验收。
+            if (
+                shifted
+                and not gap_retry
+                and rnd < MAX_ROUNDS
+                and any(b["metric"] == "gap" for b in bad)
+            ):
+                gap_retry = True
+                continue
             break
         # 连续两轮输入、计划、实际覆盖和验收反馈完全一样才停。仍有进展的慢收敛图跑满轮数。
         # 首轮会改图幅或规范，跟后续轮的职责不同。停在失败上仍按原判据报错。
@@ -2537,7 +2636,7 @@ def plan_figure(
             _render(panel, patches)
         a = quicklayoutfig.analyze(panel.manifest or {})
         bad, varied = [], False
-    LOG.info("图内排版 总 %.2fs：%s", time.perf_counter() - t_all, bad or "ok")
+    LOG.info("图内排版 总 %.2fs：%s", time.perf_counter() - started, bad or "ok")
     if bad:
         code = "figure_obstacle" if any(b["metric"] == "obstacle" for b in bad) else "not_converged"
         if [b["metric"] for b in bad] == ["clash"] and legend_issues(panel.manifest):
