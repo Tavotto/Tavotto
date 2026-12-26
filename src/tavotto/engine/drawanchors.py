@@ -55,7 +55,7 @@ def _straight(curve: Curve) -> bool:
     return math.dist(a, b) < _TINY and math.dist(c, d) < _TINY
 
 
-def _within(source: list[Curve], candidate: Curve, times: list[float]) -> bool:
+def _within(source: list[Curve], candidate: Curve, times: list[float], limit: float) -> bool:
     """用凸包给误差设上界。新曲线在每个参数小区间仍是三次，端点和导数确定四控制点。
 
     差曲线的控制点是对应控制点之差；范数的最大值界住整段偏移。区间无缝、参数单调，
@@ -64,7 +64,7 @@ def _within(source: list[Curve], candidate: Curve, times: list[float]) -> bool:
     if times[0] != 0 or times[-1] != 1 or any(not math.isfinite(v) for p in candidate for v in p):
         return False
     p, tangent = _value(candidate, 0)
-    if math.dist(p, source[0][0]) > MAX_ERROR_MM:
+    if math.dist(p, source[0][0]) > limit:
         return False
     for i, (a, b, c, d) in enumerate(source):
         span = times[i + 1] - times[i]
@@ -74,9 +74,9 @@ def _within(source: list[Curve], candidate: Curve, times: list[float]) -> bool:
         if _straight((a, b, c, d)):
             b, c = _lerp(a, d, 1 / 3), _lerp(a, d, 2 / 3)
         if (
-            math.dist(q, d) > MAX_ERROR_MM
-            or math.dist(_at(p, tangent, span), b) > MAX_ERROR_MM
-            or math.dist(_at(q, outgoing, -span), c) > MAX_ERROR_MM
+            math.dist(q, d) > limit
+            or math.dist(_at(p, tangent, span), b) > limit
+            or math.dist(_at(q, outgoing, -span), c) > limit
         ):
             return False
         p, tangent = q, outgoing
@@ -91,7 +91,7 @@ def _times(lengths: list[float]) -> list[float]:
     return [*out, 1.0]
 
 
-def _rejoin(curves: list[Curve]) -> Curve | None:
+def _rejoin(curves: list[Curve], limit: float) -> Curve | None:
     """同一三次曲线被切成了很多段。切点手柄的比值就是相邻参数跨度的比值。"""
     weights = [1.0]
     for left, right in zip(curves, curves[1:]):
@@ -108,7 +108,7 @@ def _rejoin(curves: list[Curve]) -> Curve | None:
     if not 0 < ts[1] or ts[-2] >= 1:
         return None
     candidate = (p, _lerp(p, a, 1 / ts[1]), _lerp(q, b, 1 / (1 - ts[-2])), q)
-    return candidate if _within(curves, candidate, ts) else None
+    return candidate if _within(curves, candidate, ts, limit) else None
 
 
 def _solve(pts: list[XY], u: XY, v: XY, ts: list[float]) -> Curve | None:
@@ -147,16 +147,16 @@ def _project(pts: list[XY], curve: Curve, ts: list[float]) -> list[float]:
     return [*out, 1.0]
 
 
-def _fit(curves: list[Curve], u: XY, v: XY) -> Curve | None:
+def _fit(curves: list[Curve], u: XY, v: XY, limit: float) -> Curve | None:
     if not _straight(curves[0]):
-        return _rejoin(curves)
+        return _rejoin(curves, limit)
     pts = [c[0] for c in curves] + [curves[-1][-1]]
     ts = _times([math.dist(c[0], c[-1]) for c in curves])
     a, b = pts[0], pts[-1]
     if math.dist(a, b) < pathquality.EPS_MM:
         return None
     # 直边不生手柄。位置用同一套分段界限检查，避免逐个删点累积漂移。
-    if _within(curves, (a, _lerp(a, b, 1 / 3), _lerp(a, b, 2 / 3), b), ts):
+    if _within(curves, (a, _lerp(a, b, 1 / 3), _lerp(a, b, 2 / 3), b), ts, limit):
         return (a, a, b, b)
     # 两端分别在水平和竖直极值的四分之一椭圆，先试画布的标准控制点。
     if abs(_dot(u, v)) < 1e-6 and abs(u[0] * u[1]) < 1e-6:
@@ -173,19 +173,19 @@ def _fit(curves: list[Curve], u: XY, v: XY) -> Curve | None:
             if all(x < y for x, y in zip(params, params[1:])):
                 for _ in range(3):
                     params = _project(pts, oval, params)
-                if _within(curves, oval, params):
+                if _within(curves, oval, params, limit):
                     return oval
     for _ in range(12):
         candidate = _solve(pts, u, v, ts)
         if candidate is None:
             return None
         ts = _project(pts, candidate, ts)
-        if _within(curves, candidate, ts):
+        if _within(curves, candidate, ts, limit):
             return candidate
     return None
 
 
-def _oval(curves: list[Curve]) -> list[Curve] | None:
+def _oval(curves: list[Curve], limit: float) -> list[Curve] | None:
     """不从轴端起笔的密采样椭圆。以真正的四个轴端分段，另保留原来的起笔点。
 
     用包围框猜半轴，不因为点列接近椭圆就替换。按极角把原折线切成同样的段，
@@ -200,7 +200,7 @@ def _oval(curves: list[Curve]) -> list[Curve] | None:
         return None
     cx, cy = min(xs) + rx, min(ys) + ry
     unit = [((x - cx) / rx, (y - cy) / ry) for x, y in pts]
-    if any(abs(math.hypot(x, y) - 1) * min(rx, ry) > MAX_ERROR_MM for x, y in unit):
+    if any(abs(math.hypot(x, y) - 1) * min(rx, ry) > limit for x, y in unit):
         return None
     for i, p in enumerate(pts):
         u = _unit(_diff(p, pts[i - 1]))
@@ -250,7 +250,7 @@ def _oval(curves: list[Curve]) -> list[Curve] | None:
         for _ in range(3):
             ts = _project(samples, arc, ts)
         edges = [(p, p, q, q) for p, q in zip(samples, samples[1:])]
-        if not _within(edges, arc, ts):
+        if not _within(edges, arc, ts, limit):
             return None
         result.append(arc)
     return result
@@ -317,7 +317,7 @@ def _split(curves: list[Curve], first: int, end: int) -> int:
     )
 
 
-def _pieces(curves: list[Curve], closed: bool) -> list[Curve]:
+def _pieces(curves: list[Curve], closed: bool, limit: float) -> list[Curve]:
     pivots, tangents = _boundaries(curves, closed)
     result = []
     # 同一层各区间互不重叠。每层用时至多线性，切分深度为对数级。
@@ -331,7 +331,7 @@ def _pieces(curves: list[Curve], closed: bool) -> list[Curve]:
         c, d = curves[end - 1][0], curves[end - 1][3]
         u = tangents.get(first) or _unit(_diff(b, a))
         v = tangents.get(end) or _unit(_diff(d, c))
-        made = _fit(curves[first:end], u, v)
+        made = _fit(curves[first:end], u, v, limit)
         if made is not None:
             result.append(made)
         else:
@@ -340,7 +340,22 @@ def _pieces(curves: list[Curve], closed: bool) -> list[Curve]:
     return result
 
 
-def compact(sub: dict) -> dict | None:
+def deviation_limit(sub: dict) -> float:
+    """密集闭合轮廓还要按自己的尺寸限误差。小颗粒的棱角不能因为能塞进 0.04 mm 就抹掉。
+
+    取包围框中心到最远锚点作为尺寸半径，最多允许半径的 0.3%。对圆与椭圆，转动图形时
+    这个半径比包围框长边稳定。未达到拟合门槛的短路径和开曲线沿用原有上界。
+    """
+    if not sub["closed"] or len(sub["nodes"]) <= pathquality.ANCHOR_BASE:
+        return MAX_ERROR_MM
+    pts = [n["p"] for n in sub["nodes"]]
+    xs, ys = zip(*pts)
+    center = ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
+    radius = max(math.dist(center, p) for p in pts)
+    return min(MAX_ERROR_MM, 0.003 * radius)
+
+
+def compact(sub: dict, limit: float) -> dict | None:
     """只有锚点确实减少才换。保留起笔位置、方向、开闭与复合路径的子路径边界。"""
     nodes, closed = sub["nodes"], sub["closed"]
     if len(nodes) <= pathquality.ANCHOR_BASE:
@@ -351,7 +366,7 @@ def compact(sub: dict) -> dict | None:
     ]
     if any(math.dist(c[0], c[3]) < pathquality.EPS_MM for c in curves):
         return None
-    pieces = (_oval(curves) if closed else None) or _pieces(curves, closed)
+    pieces = (_oval(curves, limit) if closed else None) or _pieces(curves, closed, limit)
     if len(pieces) >= len(curves) or (closed and len(pieces) < 3):
         return None
     out = [{"p": pieces[0][0], "in": nodes[0]["in"], "out": pieces[0][1]}]

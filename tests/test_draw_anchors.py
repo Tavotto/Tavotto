@@ -461,3 +461,42 @@ def test_rounded_frame_only_becomes_native_with_matching_dash_phase(
     assert len(nodes) == 8
     assert nodes[0]["p"] == pytest.approx(start, abs=0.001)
     assert nodes[1]["p"] == pytest.approx(next_point, abs=0.001)
+
+
+@pytest.mark.parametrize("vertices", [16, 19, 24, 32, 45])
+@pytest.mark.parametrize("radius", [0.5, 1, 2])
+def test_miniature_faceted_particles_do_not_become_round(vertices, radius):
+    # 直径 1 mm 的十六边形，每个角离圆不到 0.04 mm，但它和同形大颗粒应能一样编辑。
+    pts = ellipse(vertices, radius, radius)
+    obj = drawing(pts, closed=True, attrs="stroke='none' fill='#124'")
+    assert obj["type"] == "path"
+    nodes = subpath(obj)["nodes"]
+    assert len(nodes) == vertices
+    for p, n in zip(pts, nodes):
+        assert n["p"] == pytest.approx(p, abs=0.0001)
+        assert n["in"] == n["p"] == n["out"]
+
+
+@pytest.mark.parametrize("radius", [0.5, 1, 2, 5, 12])
+def test_miniature_sampled_discs_still_have_four_extrema(radius):
+    pts = ellipse(120, radius, radius)
+    obj = drawing(pts, closed=True, attrs="stroke='none' fill='#124'")
+    assert obj.get("shape") == "ellipse"
+    assert len(subpath(obj)["nodes"]) == 4
+
+
+@pytest.mark.parametrize("phase", [0.003, 0.006, 0.011])
+def test_a_dash_origin_close_to_an_axis_is_not_snapped_to_the_native_seam(phase):
+    # 起点距轴端小于锚点最小间距时，不补一对几乎重合的点，也不让第一笔换位置。
+    pts = points(
+        lambda u: (
+            60 + 1.6 * math.cos(math.tau * u + phase),
+            40 + 0.8 * math.sin(math.tau * u + phase),
+        ),
+        64,
+        closed=True,
+    )
+    obj = drawing(pts, closed=True, attrs="stroke='#347' stroke-dasharray='1 .4' fill='none'")
+    nodes = subpath(obj)["nodes"]
+    assert nodes[0]["p"] == pytest.approx(pts[0], abs=0.001)
+    assert min(math.dist(a["p"], b["p"]) for a, b in zip(nodes, [*nodes[1:], nodes[0]])) >= 0.01
