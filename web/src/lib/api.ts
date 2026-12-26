@@ -6487,7 +6487,7 @@ export interface DrawingLink {
   what: string
   /** 清单中明示的关系符号，省略时为单向箭头（兼容旧方案） */
   symbol?: '↔' | '⇌' | '⊣' | '—'
-  issue: 'missing' | 'headless' | 'reversed' | 'far' | 'terminal' | null
+  issue: 'missing' | 'headless' | 'overlap' | 'reversed' | 'far' | 'terminal' | null
   boxes: [number, number, number, number][]
 }
 

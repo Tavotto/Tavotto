@@ -100,6 +100,7 @@ def feedback(objects: list[dict]) -> list[str]:
     """只返回实际量到的数量和可选检查项。最多两句，扫描顺序与绘制顺序一致。"""
     pearls, stripes = 0, 0
     positions = Counter()
+    seen = set()
     circles = deque(maxlen=_WINDOW)
     for i, item in enumerate(objects):
         if not _visible(item):
@@ -121,7 +122,10 @@ def feedback(objects: list[dict]) -> list[str]:
                 if i - n > _WINDOW:
                     break
                 if parent == group and (key := _glint(base, item)):
-                    positions[key] += 1
+                    # 同一圆上的重复亮斑只计一个底图，不能把一次局部高光当成多次套用。
+                    if (n, key) not in seen:
+                        positions[key] += 1
+                        seen.add((n, key))
                     break
         elif _disc(item):
             circles.append((i, group, item))
@@ -136,5 +140,21 @@ def feedback(objects: list[dict]) -> list[str]:
         return []
     return [
         "画法复核。" + "，".join(cues) + "。如未承载数据、材料性质或用户指定的效果，"
-        "优先在共用定义里减去镜面装饰，保留轮廓、分组、物理界面和科学标记。"
+        "考虑去掉反复套用的镜面装饰。保留能解释材质的局部高光、轮廓、分组、物理界面和科学标记。"
     ]
+
+
+def changed_feedback(before: list[dict], after: list[dict]) -> list[str]:
+    """续改时只检查本轮新画、重新填色的部分。移动和重排不要求重画材质。"""
+    old = {o["id"]: o for o in before}
+    changed = []
+    for obj in after:
+        prior = old.get(obj["id"])
+        if prior is None:
+            changed.append(obj)
+        elif not prior.get("locked") and any(
+            prior.get(key) != obj.get(key)
+            for key in ("fill", "fillGradient", "fillOpacity", "opacity")
+        ):
+            changed.append(obj)
+    return ["仅检查本轮新增或重新填色的对象，保留原有画法。" + cue for cue in feedback(changed)]

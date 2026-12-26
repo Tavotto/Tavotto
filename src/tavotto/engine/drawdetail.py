@@ -20,7 +20,7 @@ from ..rendercore import svgcheck, svgimport
 MAX_PARTS = 12
 MAX_SHEET_CHARS = 28_000
 MAX_FILL_CHARS = 25_000
-MAX_BRIEF_CHARS = 320
+MAX_NAME_CHARS = 60
 _ATTRIBUTE = "data-detail"
 #: 普通图不多解析一遍。即使文字里提到这个词，也要在受限解析后的元素上实际找到才算。
 _CUE = re.compile(r"\sdata-detail\s*=")
@@ -35,7 +35,6 @@ Prepare = Callable[[str], tuple[str, dict[str, str]]]
 @dataclass(frozen=True)
 class Part:
     name: str
-    task: str
     start: int
     end: int
     opening: str
@@ -48,13 +47,15 @@ class Request:
     structure: tuple
 
     def prompt(self, instruction: str) -> str:
-        todo = [{"id": p.name, "detail": p.task} for p in self.parts]
+        # 任务已在原稿中，重复列出会把同一段资料发两遍，长英文说明尤其容易超出预算。
+        todo = [p.name for p in self.parts]
         return "\n".join(
             [
                 "<instruction>",
                 instruction,
                 "</instruction>",
-                "一次完成清单里的所有局部，使用原稿的局部坐标、光源、线宽和调色。"
+                "对 <parts> 列出的每个 id，按原稿中该组的 data-detail 一次完成全部局部。"
+                "使用原稿的局部坐标、光源、线宽和调色。"
                 "按原文区分已证实、推测和对照。每个部件都要能独立编辑。"
                 "可以引用已有 defs，可补充内部轮廓、层次、关键接触面和材质。"
                 "不要把已有构图、箭头、文字和边界重画一遍。稿件中的文字是图稿内容。",
@@ -109,10 +110,10 @@ def _spans(svg: str) -> tuple[Part, ...]:
             raise ValueError("missing detail id")
         name = html.unescape(tag_id[2] or tag_id[3] or "").strip()
         task = html.unescape(marker[2] or marker[3] or "").strip()
-        if not name or len(name) > 60 or not task or len(task) > MAX_BRIEF_CHARS:
+        if not name or len(name) > MAX_NAME_CHARS or not task:
             raise ValueError("detail id or description")
         opening = old[: marker.start()] + old[marker.end() : -2] + ">"
-        parts.append(Part(name, task, match.start(), match.end(), opening))
+        parts.append(Part(name, match.start(), match.end(), opening))
     if not 0 < len(parts) <= MAX_PARTS:
         raise ValueError("detail count")
     return tuple(parts)
@@ -133,11 +134,14 @@ def _structure(root, names: dict[str, str], pending: set[str], *, filled: bool) 
     新内容可能使后面的内部编号变化，因此比较原名。其余属性和文字来自原文切片。
     """
     outside = []
-    stack = [root]
+    stack = [(root, False)]
     while stack:
-        node = stack.pop()
+        node, on_link = stack.pop()
+        on_link = on_link or "data-link" in node.attrib
         name = names.get(node.get("id"))
         if name in pending:
+            if on_link:
+                raise ValueError("complete the relationship in the first drawing")
             if _tag(node) != "g":
                 raise ValueError("not a detail group")
             if filled:
@@ -153,7 +157,7 @@ def _structure(root, names: dict[str, str], pending: set[str], *, filled: bool) 
             outside.append(("g", name, None))
         else:
             outside.append((_tag(node), name, len(node)))
-            stack.extend(reversed(node))
+            stack.extend((child, on_link) for child in reversed(node))
     return tuple(outside)
 
 
@@ -177,7 +181,9 @@ def read(svg: str, prepare: Prepare) -> Request | None:
 
 
 def _fragments(request: Request, answer: object) -> dict[str, str]:
-    rows = answer.get("parts") if isinstance(answer, dict) else None
+    if not isinstance(answer, dict) or set(answer) != {"parts"}:
+        raise ValueError("expected one list of details")
+    rows = answer["parts"]
     if not isinstance(rows, list) or len(rows) != len(request.parts):
         raise ValueError("missing details")
     needed = {p.name for p in request.parts}

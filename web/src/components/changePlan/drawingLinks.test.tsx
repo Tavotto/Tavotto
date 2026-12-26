@@ -82,3 +82,23 @@ it('关系按作者的符号显示，符号有可读名称，键盘移到对应�
   expect(suspect.dataset.drawingLink).toBe('32')
   expect(suspect.textContent).toContain('连线端点与所列关系可能不符')
 })
+
+it('两端落在同一外框时提示检查重叠处，保留原说明和定位', () => {
+  const onActive = vi.fn()
+  const link: DrawingLink = {
+    n: 3,
+    from: '溶液',
+    to: '孔隙',
+    what: '沿孔道传质',
+    issue: 'overlap',
+    boxes: [[32, 50, 4, 8]],
+  }
+  show(<DrawingLinks links={[link]} active={null} onActive={onActive} />)
+  act(() => requireOne(host, '[data-drawing-links-open]').click())
+  const row = requireOne(document, '[data-issue="overlap"]')
+  expect(row.textContent).toContain('请核对重叠处的方向')
+  expect(row.textContent).not.toContain('连线方向可能相反')
+  expect(row.textContent).toContain('沿孔道传质')
+  act(() => row.focus())
+  expect(onActive).toHaveBeenLastCalledWith(3)
+})

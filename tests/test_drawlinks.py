@@ -166,3 +166,37 @@ def test_the_card_gets_a_code_and_where_the_arrow_is(desc, body, issue):
     (k,) = svgdraw.shown_links(_svg(desc, body), PAGE)
     assert k["issue"] == issue
     assert bool(k["boxes"]) == bool(body)
+
+
+@pytest.mark.parametrize(
+    ("relation", "direction", "uncertain"),
+    [
+        ("Bath -> Pore", (34, 44), False),
+        ("Pore -> Bath", (34, 44), True),
+        ("Bath -> Pore", (44, 34), True),
+        ("Pore -> Bath", (44, 34), False),
+        # 两个端点都紧贴孔口时没有足够的相反证据。
+        ("Bath -> Pore", (46, 52), False),
+    ],
+)
+def test_submerged_target_has_a_separate_direction_review(relation, direction, uncertain):
+    # 溶液横跨孔口，两个箭头端点都在溶液框里。只有孔口一侧能判断，不能断言一定反了。
+    bath = "<g id='Bath'><rect x='10' y='40' width='80' height='18' fill='#cde'/></g>"
+    pore = "<g id='Pore'><rect x='45' y='48' width='10' height='18' fill='#58a'/></g>"
+    svg = _svg(f"1 | {relation} | at the interface", bath, pore, _arrow(*direction))
+    (check,) = svgdraw.links(svg, PAGE)
+    (visible,) = svgdraw.shown_links(svg, PAGE)
+    if uncertain:
+        assert "重叠" in check["problem"] and "反了" not in check["problem"]
+        assert visible["issue"] == "overlap" and visible["boxes"]
+    else:
+        assert not check["problem"] and not visible["issue"]
+
+
+def test_separate_shapes_in_one_group_do_not_make_an_overlapping_body():
+    batch = (
+        "<g id='Batch'><rect x='22' y='48' width='15' height='5'/>"
+        "<rect x='40' y='48' width='5' height='5'/></g>"
+    )
+    pore = "<g id='Pore'><rect x='45' y='48' width='10' height='18' fill='#58a'/></g>"
+    assert _one("1 | Pore -> Batch | boundary", batch, pore, _arrow(34, 44)) is None

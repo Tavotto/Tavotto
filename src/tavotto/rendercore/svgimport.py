@@ -1504,6 +1504,22 @@ def _clip_mask(cid: str, ctm: Matrix, ctx: _Ctx, bbox_ctm: Matrix) -> list[dict]
     return subs or None
 
 
+def _painted_leaf(obj: dict) -> bool:
+    """细节组要有着色的叶子。透明填色与透明描边分开判断，保留开放线稿。"""
+    if obj["type"] == "text":
+        return bool(obj.get("text", "").strip())
+
+    def ink(part: str) -> bool:
+        if obj.get(part + "Opacity", 1) <= 0:
+            return False
+        stops = (obj.get(part + "Gradient") or {}).get("stops")
+        return not stops or any(stop.get("opacity", 1) > 0 for stop in stops)
+
+    if obj.get("fill") and ink("fill"):
+        return True
+    return obj.get("stroke", True) and ink("stroke")
+
+
 def _walk(el, st_parent: dict, ctm: Matrix, path: list[str], ctx: _Ctx, opacity: float) -> None:
     ctx.count += 1
     if ctx.count > IMPORT_BUDGET.max_expanded_elements:
@@ -1571,7 +1587,8 @@ def _walk(el, st_parent: dict, ctm: Matrix, path: list[str], ctx: _Ctx, opacity:
         # 每次 use 独立计一次，组中有数百个对象也只加一。无需在每个对象里记一串祖先。
         ctx.group_instances[name] = ctx.group_instances.get(name, 0) + 1
     elif len(ctx.objects) > count and (tag == "text" or tag in _GEOMETRY_TAGS):
-        ctx.painted += 1
+        if any(_painted_leaf(obj) for obj in ctx.objects[count:]):
+            ctx.painted += 1
 
 
 # --------------------------------------------------------------------- 线端标记 → 路径的端型（ADR 0208 第 5 期）

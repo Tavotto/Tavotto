@@ -200,6 +200,27 @@ def _mismatch(symbol: str, marks: drawterminals.Terminals) -> _Issue | None:
     return None
 
 
+def _one_sided(tail: tuple, tip: tuple, ends: dict) -> bool:
+    """两端落在同一个实物框内，另一端的距离却与清单相反。
+
+    液体包住孔口、局部画在大剖面里时经常如此。不能从大框证明方向错误，
+    但要把另一侧的相反证据留给审图。多个分散的对象不合成一个大框。
+    """
+    if len(ends) != 2:
+        return False
+
+    def inside(region, other, near, far):
+        return any(
+            x <= min(tail[0], tip[0])
+            and max(tail[0], tip[0]) <= right
+            and y <= min(tail[1], tip[1])
+            and max(tail[1], tip[1]) <= bottom
+            for x, y, right, bottom in ends[region]["body"]
+        ) and _gap(far, ends[other]["body"]) + SURE_MM < _gap(near, ends[other]["body"])
+
+    return inside("from", "to", tip, tail) or inside("to", "from", tail, tip)
+
+
 def _judge(link: dict, d: _Drawing) -> _Issue | None:
     symbol = link.get("symbol", "→")
     els = d.linked.get(link["n"])
@@ -229,6 +250,7 @@ def _judge(link: dict, d: _Drawing) -> _Issue | None:
 
         return nearer(tip, tail, "from") and nearer(tail, tip, "to")
 
+    uncertain = False
     if symbol in _BOTH or symbol == "—":
         if not marks.certain:
             return None
@@ -253,12 +275,16 @@ def _judge(link: dict, d: _Drawing) -> _Issue | None:
             return None
         if known and all(turned(*a) for a in arrows):
             return _Issue("reversed", "端横线画反了" if symbol == "⊣" else "箭头画反了")
+        if known and len(arrows) == 1:
+            uncertain = _one_sided(*arrows[0], ends)
         # 中间可能断开给文字让位，尾端只要有一段挨着就算。
         tip, tail = ("端横线", "连线的尾") if symbol == "⊣" else ("箭头的尖", "箭头的尾")
         checks = [("to", [a[1] for a in arrows], tip), ("from", marks.points, tail)]
     for k, at, said in checks:
         if k in ends and at and (far := min(_gap(p, ends[k]["all"]) for p in at)) > FAR_MM:
             return _Issue("far", f"{said}离「{link[k]}」还有 {far:.0f} mm")
+    if uncertain:
+        return _Issue("overlap", "两端都在同一外框里，另一对象更靠近相反的一端，请核对重叠处的方向")
     return None
 
 

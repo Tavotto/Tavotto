@@ -366,6 +366,7 @@
       "issue": {
         "missing": "Linea o oggetto corrispondente non trovato",
         "headless": "La direzione della freccia non è chiara",
+        "overlap": "Entrambe le estremità sono nello stesso riquadro. Verifica il verso nella zona di sovrapposizione.",
         "reversed": "La direzione della linea potrebbe essere invertita",
         "far": "La linea potrebbe non raggiungere l’oggetto",
         "terminal": "Le estremità della linea potrebbero non corrispondere alla relazione indicata"

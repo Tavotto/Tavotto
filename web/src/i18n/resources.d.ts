@@ -1399,6 +1399,7 @@ export default interface Resources {
           "far": "连线可能未接到对应对象",
           "headless": "箭头方向不明确",
           "missing": "图中未找到对应的连线或对象",
+          "overlap": "两端都在同一外框内，请核对重叠处的方向",
           "reversed": "连线方向可能相反",
           "terminal": "连线端点与所列关系可能不符"
         },
