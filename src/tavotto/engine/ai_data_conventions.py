@@ -648,6 +648,24 @@ def repeat_columns(cols: Sequence[str]) -> bool:
     )
 
 
+def diffraction_scans(xs: Sequence[str], ys: Sequence[str]) -> bool:
+    """各样品分别给出衍射角与强度。不能由一个角度列推出其余各列的测量类型。"""
+    angles, intensities = same_leaf(xs), same_leaf(ys)
+    return bool(
+        angles
+        and intensities
+        and angles[1] == intensities[1]
+        and re.fullmatch(
+            r"2\s*-?\s*(?:theta|θ)(?:\s*[(（\[]?(?:deg(?:rees?)?|°|度)[)）\]]?)?", angles[0], re.I
+        )
+        and re.fullmatch(
+            r"(?:intensity|counts?|强度|衍射强度|计数)(?:\s*[(（\[][^)）\]]+[)）\]])?",
+            intensities[0],
+            re.I,
+        )
+    )
+
+
 def difference_index(name: str) -> bool:
     """归一化差值型光谱指数。列名和取值都要核对，普通序号或任意无量纲量不算。"""
     return bool(

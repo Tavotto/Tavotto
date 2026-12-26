@@ -3172,6 +3172,21 @@ def _xy_pair_candidates(
             kept.append(replace(item, recipe=rec))
     if not kept:
         return None
+    # 衍射峰的整体斜率没有说明峰位。在同一组完整、有序的角度上另给逐样品分格，保留叠图作为首选。
+    if (
+        kept[0].code == "line_points"
+        and conventions.diffraction_scans(xs, cols)
+        and all(
+            _sorted_column(values, c) and len(set(_numbers(values, c))) == len(values.rows)
+            for c in xs
+        )
+        and all(values.per_column[c].numeric == len(values.rows) for c in cols)
+    ):
+        separate = replace(kept[0].recipe, group=None, facet=cname, why="trend_facets")
+        if separate.channel_panels and not validate_recipe(
+            profile, separate, confirmed=Confirmed(), values=values
+        ):
+            kept = [kept[0], Candidate("trend_facets", separate)]
     return replace(
         inner,
         items=tuple(kept),

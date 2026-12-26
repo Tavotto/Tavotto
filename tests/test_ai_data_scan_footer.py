@@ -74,3 +74,39 @@ def test_only_exact_closing_pairs_can_end_a_numeric_scan(tmp_path, change):
     # 仍能读回去的原表，末行必须在，不能静默截短。
     s = adf.inspect_data_source(p, "Raw", v2=True)
     assert s.region is None and s.row_numbers[-1] == len(rows)
+
+
+@pytest.mark.parametrize("angle", ["2θ", "2-Theta (deg)"])
+def test_overlay_and_panels_keep_all_angles_without_a_straight_fit(tmp_path, angle):
+    rows = scans()
+    rows[2][0] = rows[2][3] = angle
+    path = book(tmp_path, rows)
+    s = read(path)
+    out = recipe.default_candidates(
+        adf.profile_folder(tmp_path),
+        table=path.name,
+        sheet="Raw",
+        confirmed=recipe.Confirmed(),
+        values=s,
+    )
+    assert [item.code for item in out.items] == ["line_points", "trend_facets"]
+    trace, panel = [item.recipe for item in out.items]
+    assert panel.channel_panels and not trace.channel_panels
+    assert panel.stack_xs == trace.stack_xs == tuple(s.columns[::2])
+    assert panel.stack == trace.stack == tuple(s.columns[1::2])
+    assert panel.stack_labels == ("Reference", "Sample")
+    assert [l.mark for l in panel.layers] == ["points", "line"]
+    data = recipe.with_cells_applied(s, panel)
+    assert data.rows == [
+        [r[j], r[j + 1], g] for j, g in [(0, "Reference"), (2, "Sample")] for r in s.rows
+    ]
+    items = _proposed_items(tmp_path)
+    assert items[1]["values"]["panels"] == [0, 1]
+    assert all(i["facts"]["drawn"] == 24 for i in items)
+
+
+def test_a_pair_of_ordinary_measurements_is_not_a_diffraction_trace(tmp_path):
+    rows = scans()
+    rows[2] = ["Voltage", "Current", None, "Voltage", "Current"]
+    book(tmp_path, rows)
+    assert "scatter_fit" in [i["title_code"] for i in _proposed_items(tmp_path)]
