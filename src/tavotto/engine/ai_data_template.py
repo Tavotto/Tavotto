@@ -1893,7 +1893,7 @@ def place_legends(fig, floor=None, max_width=None):
 def ticks_touch(labels, gap=1 / 3, room=0.0):
     """相邻两个刻度文字是不是碰到了。横着摆的：两个框之间不足 `gap` 个行高（按单行算，2 行的文字不因为行数多而加大留白）就算碰。
     斜放 / 竖放的：外接框天然会相交，量的是相邻两行字之间垂直于字的距离（刻度步长 × sin 转角）够不够文字的高度——一行 = 字号
-    （与排序图当初的判法、`test_ai_data_rank` 的量法同一个口径），2 行的文字按 2 行算；`room` 是再要求的净空（0.5 = 半个字高）。"""
+    （沿用排序图的判据），斜排多行时另计实际行高和行距；`room` 是再要求的净空（0.5 = 半个字高）。"""
     for a, b in zip(labels, labels[1:]):
         turn = abs(math.sin(math.radians(a.get_rotation())))
         box, nxt = a.get_window_extent(), b.get_window_extent()
@@ -1908,7 +1908,16 @@ def ticks_touch(labels, gap=1 / 3, room=0.0):
             b.get_transform().transform(b.get_position())[0]
             - a.get_transform().transform(a.get_position())[0]
         )
-        if step * turn < a.get_fontsize() * a.figure.dpi / 72 * lines * (1 + room):
+        em = a.get_fontsize() * a.figure.dpi / 72
+        height = em * lines
+        if lines > 1 and turn < 1.0:
+            # 45° 时外接框的宽和高都混入了字串长度。只转副本，量出垂直于文字方向的实际厚度。
+            from copy import copy
+
+            flat = copy(a)
+            flat.set_rotation(0)
+            height = max(height, flat.get_window_extent().height)
+        if step * turn < height + em * room:
             return True
     return False
 
@@ -1916,7 +1925,7 @@ def ticks_touch(labels, gap=1 / 3, room=0.0):
 def fit_category_ticks(fig, floor=None):
     """横轴类别名（固定位置、写死文字的刻度）：先画、量相邻名字，**相碰才动**，不碰的图一个字不改。所有带类别刻度的子图一起判、一起动
     （分面时各格同一个转角、同一个字号、同样并不并 n）。相碰时依次：① 转——不多于 12 个斜放 45°（右对齐、绕锚点），更多的竖放并把字号收到
-    「一个类别的宽度放得下一行字」；② 带第二行 `(n = k)` 的把 n 并到名字同一行，并行后相邻名字的净空不足半个字高再退至多 1 pt；
+    「一个类别的宽度放得下一行字」；② 斜放的长名字先只并入末行样本量，仍相碰再并成一行。并行后相邻名字的净空不足半个字高再退至多 1 pt；
     ③ 还相碰就一次 0.5 pt 往下退字号，不低于 `floor`（没给 = 5 pt；给了期刊的字号下限就不低于它）；④ 斜放退到下限仍相碰才改竖放。
     转过之后：斜放的名字顶端离轴线至少 2.5 pt（调 `pad`，按量到的包围盒定）并向右挪 0.25 个字号让末端对准刻度线；坐标区高度不足图高 45%
     或旋转后文字出界时再退字号（不低于下限）。单图到了下限仍放不下，按量到的底部留白加高，保持图宽和标签全文。返回动没动过。"""
@@ -1990,9 +1999,28 @@ def fit_category_ticks(fig, floor=None):
         size(min(size(), max(lowest, 0.8 * room * 72 / fig.dpi)))
     if touching() and any("\n" in t.get_text() for labels in shown() for t in labels):
         deg = shown()[0][0].get_rotation()
-        for ax in axes:
-            ax.set_xticklabels([t.get_text().replace("\n", " ") for t in ax.get_xticklabels()])
-        turn(deg)
+
+        def join_lines(count_only):
+            for ax in axes:
+                labels = [t.get_text() for t in ax.get_xticklabels()]
+                ax.set_xticklabels(
+                    [
+                        s.replace("\n(n = ", " (n = ") if count_only else s.replace("\n", " ")
+                        for s in labels
+                    ]
+                )
+            turn(deg)
+
+        # 把已折行的长名称全铺平会把更多空间挤到轴下方，进而触发大幅缩字。
+        wrapped = not many and any(
+            t.get_text().count("\n") > 1 and "\n(n = " in t.get_text()
+            for labels in shown()
+            for t in labels
+        )
+        if wrapped:
+            join_lines(True)
+        if not wrapped or touching():
+            join_lines(False)
         start = size()
         while touching(0.5) and size() - 0.5 >= max(lowest, start - 1) - 1e-9:
             size(size() - 0.5)

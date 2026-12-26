@@ -445,6 +445,92 @@ def _fig(names, width=3.4, height=2.4, size=9.0):
     return fig, ax
 
 
+@pytest.mark.parametrize("lines", [2, 3])
+def test_slanted_tick_spacing_uses_the_rendered_lines_and_leaves_anchors_alone(lines):
+    """字号乘行数能放下，但字体和行距让实际文字相交。正反例只改变刻度间距。"""
+    import math
+
+    pytest.importorskip("matplotlib")
+    import matplotlib.pyplot as plt
+
+    names = ["\n".join([group, "(n = 23)", "sample"][:lines]) for group in ("Light", "Shade")]
+    fig, ax = _fig(names, width=4.0, size=9.0)
+    try:
+        labels = ax.get_xticklabels()
+        for tick in labels:
+            tick.set_linespacing(1.6)
+        fig.draw_without_rendering()
+        flat = max(t.get_window_extent().height for t in labels)
+        nominal = lines * labels[0].get_fontsize() * fig.dpi / 72
+        assert flat > nominal
+        for tick in labels:
+            tick.set_rotation(45)
+            tick.set_rotation_mode("anchor")
+            tick.set_ha("right")
+            tick.set_va("top")
+        # 额外净空按单个字的高度计算，不随行数增大。
+        em = nominal / lines
+        for spacing, room, expected in (
+            ((nominal + flat) / 2, 0, True),
+            (flat + nominal, 0, False),
+            (flat + 0.25 * em, 0.5, True),
+            (flat + 0.75 * em, 0.5, False),
+        ):
+            step = spacing / math.sin(math.radians(45))
+            ax.set_xlim(-1, ax.bbox.width / step - 1)
+            fig.draw_without_rendering()
+            assert bool(tpl.ticks_touch(labels, room=room)) is expected
+            assert [t.get_text() for t in labels] == names
+            assert all(t.get_rotation() == 45 and t.get_va() == "top" for t in labels)
+    finally:
+        plt.close(fig)
+
+
+def test_seven_treatments_and_sample_counts_clear_one_another(tmp_path):
+    names = ["Control", "Baseline", "No drug", "5 µM AB", "20 µM AB", "5 µM CD", "20 µM CD"]
+    rows = [
+        [group, round((j * (i + 1)) % 12 / 5, 1)]
+        for i, group in enumerate(names)
+        for j in range(20 + i)
+    ]
+    scripts = _scripts(
+        tmp_path,
+        ["Treatment", "Growth"],
+        rows,
+        answers={"y": "Growth", "x": "none", "group": "Treatment"},
+    )
+    m = _measure(scripts["points_mean"], tmp_path)
+    assert m["model_err"] < 3.0 and m["inside_ticks"] and not m["clash"], m
+    assert {" ".join(t.split()) for t in m["ticks"]} == {
+        f"{group} (n = {20 + i})" for i, group in enumerate(names)
+    }
+    assert min(m["tick_size"]) >= 5.0
+
+
+def test_joining_sample_size_keeps_wrapped_names_when_they_still_fit():
+    """多行的长名字只需并入样本量。并成一长行会逼着刻度降到小号字。"""
+    pytest.importorskip("matplotlib")
+    import matplotlib.pyplot as plt
+
+    names = [f"Label {i} positive\nCells in field\nCentre\n(n = 4/7)" for i in range(6)]
+    fig, ax = _fig(names, width=5.35, height=3.6)
+    try:
+        ax.set_xlim(-0.5, len(names) - 0.5)
+        assert tpl.fit_category_ticks(fig)
+        fig.draw_without_rendering()
+        ticks = ax.get_xticklabels()
+        assert not tpl.ticks_touch(ticks)
+        assert [t.get_text().replace("\n", " ") for t in ticks] == [
+            name.replace("\n", " ") for name in names
+        ]
+        assert all(t.get_text().count("\n") >= 2 and t.get_fontsize() >= 8 for t in ticks)
+        assert all(
+            fig.bbox.contains(*point) for t in ticks for point in t.get_window_extent().get_points()
+        )
+    finally:
+        plt.close(fig)
+
+
 def test_n_line_is_merged_into_the_name_when_turning_alone_is_not_enough():
     """旋转后相邻名字仍相碰、带第二行 `(n = k)` 时，把 n 并到名字同一行（不先缩字）。"""
     pytest.importorskip("matplotlib")
