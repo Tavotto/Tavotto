@@ -7546,6 +7546,33 @@ def _read_layer(
             # frame can differ from the box in the author's saved page preview.
             diagnostics.append("text_appearance")
             placement["axes"] = ax["id"]
+        bubble_keys = bool(
+            radial_bubbles
+            and anchor is None
+            and not placement
+            and len(items) > 1
+            and all("member" in item for item in items)
+            and 0 <= originrowgroups.bubble_key_spacing(legrect[3], size, len(items)) <= 10
+        )
+        if bubble_keys:
+            padding = originrowgroups.BUBBLE_KEY_PADDING
+            placement = dict(
+                anchor="upper left",
+                handle_height=(originrowgroups.BUBBLE_KEY_HEIGHT - 0.35 * 0.7) / 0.65,
+                row_padding=dict(clear=padding, painted=padding),
+            )
+        # Line samples of a grouped legend have their own box metrics.
+        line_keys = bool(
+            placement
+            and all("member" in item for item in items)
+            and {s["kind"] for s in series if s["id"] in {i.get("series") for i in items}}
+            == {"line"}
+            and not (row_profiles or bar_sample or paired_sample or arrow_sample or text_sample)
+            and not (image_key or inline or component_keys or font_scaled)
+        )
+        if line_keys:
+            headroom = [0, originrowgroups.LINE_KEY_HEADROOM, 0, 0]
+            placement["row_padding"] = dict(clear=headroom, painted=headroom)
         legends.append(dict(id="main", node="legend", rect=legrect, entries=items, **placement))
         if inline:
             patch("axes_0.legend", "ncol", len(items))
@@ -7661,6 +7688,8 @@ def _read_layer(
             # predate changes to both the font and the worksheet categories.
             remember("axes_0.legend", "fontsize", legend_payload, 4, "legend_size")
             spacing.update(originrowgroups.legend_style(border, marker_only=row_profiles))
+            if line_keys:
+                spacing.update(originrowgroups.LINE_KEY_STYLE)
         native_frame_paints = (
             scale_owners
             or paired_sample
@@ -7777,6 +7806,11 @@ def _read_layer(
             spacing["handletextpad"] = originlegend.SPACE_EM
             if layout is not None:
                 layout["legend"] = replace(layout["legend"], stale_scale=native_scale)
+        if bubble_keys:
+            spacing.update(originrowgroups.BUBBLE_KEY_STYLE)
+            spacing["labelspacing"] = originrowgroups.bubble_key_spacing(
+                legrect[3], size, len(items)
+            )
         # A box with neither brush nor a visible pen is no box.
         if not image_key:
             if (

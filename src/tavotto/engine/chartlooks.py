@@ -26,6 +26,7 @@ ORDER = (
     "bar_ramp",
     "bare_floor",
     "script_xheight",
+    "chord_labels",
 )
 
 _applied: set[str] = set()
