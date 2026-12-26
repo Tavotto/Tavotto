@@ -81,6 +81,8 @@ BOX_STABLE_MM = 0.05
 MAX_PAGE_H_MM = 240.0
 #: 为压低页高而加列时，本身含多个子图的图：里面任何一个子图的绘图区宽度不许缩到原来的这个比例以下（宁可高，也不把子图挤成一条）
 MIN_INNER_SHRINK = 0.5
+#: 绘图区还有这么宽（mm）就不算挤成一条，哪怕不到原来的一半：原图越宽，「一半」越容易误伤仍然清楚的两列
+READABLE_INNER_MM = 20.0
 #: 画布上的「(a)」离图框多近算这张图的（mm；前端 `SUB_LABEL_CLEAR_MM`）
 LABEL_NEAR_MM = 5.0
 OPS = frozenset({"panel.place", "figure.size", "axes.position", "label.place"})
@@ -1536,7 +1538,9 @@ def plan(
         """有没有哪张多子图的图，里面的子图被挤得太窄。"""
         for p in panels:
             now, was = _inner_widths(p.manifest), base_inner[p.key]
-            if len(was) >= 2 and any(now.get(g, w) < MIN_INNER_SHRINK * w for g, w in was.items()):
+            if len(was) >= 2 and any(
+                now.get(g, w) < min(MIN_INNER_SHRINK * w, READABLE_INNER_MM) for g, w in was.items()
+            ):
                 return True
         return False
 

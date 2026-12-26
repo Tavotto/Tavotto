@@ -741,8 +741,8 @@ def test_adding_a_column_never_crushes_the_subplots_inside_a_composed_figure(lic
     widths = {"n": 0}
 
     def inner(manifest):
-        # 两个子图；图被排窄（多列）时各自缩到原来的三分之一
-        w = 20.0 if manifest.get("size_mm", [0])[0] < 100 and widths["n"] else 60.0
+        # 两个子图；图被排窄（多列）时各自缩到原来的四分之一
+        w = 15.0 if manifest.get("size_mm", [0])[0] < 100 and widths["n"] else 60.0
         widths["n"] += 1
         return {"axes_0": w, "axes_1": w}
 
@@ -754,11 +754,12 @@ def test_adding_a_column_never_crushes_the_subplots_inside_a_composed_figure(lic
 @pytest.mark.parametrize(
     ("shrink", "h", "cols"),
     [
-        (0.6, 70, 2),  # 两列既不超期刊图高、也没把子图挤到不足一半：加列
-        (0.4, 70, 1),  # 两列会把子图挤窄：保留原来那份
+        (0.6, 70, 2),  # 两列既不超期刊图高、也没把子图挤窄：加列
+        (0.4, 70, 2),  # 不到原来一半，但还有 24 mm 宽、看得清：照样加列
+        (0.3, 70, 1),  # 只剩 18 mm：挤成一条，保留原来那份
         (0.6, 215, 1),  # 加到几列都超期刊图高：保留原来那份
     ],
-    ids=["both-hold", "would-crush", "still-too-tall"],
+    ids=["both-hold", "still-readable", "would-crush", "still-too-tall"],
 )
 def test_the_journal_height_cap_and_the_subplot_width_floor_hold_together(
     licensed, monkeypatch, shrink, h, cols
