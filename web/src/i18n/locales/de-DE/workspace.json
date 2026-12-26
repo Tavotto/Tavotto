@@ -1221,8 +1221,8 @@
     "quickLayoutDone": "Layout abgeschlossen",
     "quickLayoutUnchanged": "Das Layout ist bereits ordentlich. Es wurde nichts geändert.",
     "quickLayoutUndo": "Widerrufen",
-    "quickLayoutTooFew": "Verwenden Sie mindestens zwei bearbeitbare Abbildungen oder eine mit mehreren Teilgrafiken.",
-    "quickLayoutFigureCrowded": "Die Teilgrafiken in „{{name}}“ ließen sich nicht anordnen. Vergrößern Sie die Zeichenfläche oder verschieben Sie die Anmerkungen.",
+    "quickLayoutTooFew": "Fügen Sie mindestens eine bearbeitbare, per Skript erstellte Abbildung mit Achsen hinzu.",
+    "quickLayoutFigureCrowded": "„{{name}}“ passt nicht. Vergrößern Sie die Zeichenfläche oder verschieben Sie die Anmerkungen.",
     "quickLayoutStale": "Die Abbildungen haben sich geändert. Führen Sie das automatische Layout erneut aus.",
     "quickLayoutFailed": "Das Layout konnte nicht abgeschlossen werden; es wurde nichts geändert. Versuchen Sie es bitte später erneut.",
     "quickLayoutRenderFailed": "„{{name}}“ kann derzeit nicht erzeugt werden. Beheben Sie das Problem und führen Sie das Layout dann erneut aus.",
@@ -1247,7 +1247,7 @@
       "text_weight": "Schriftstärke",
       "other": "Sonstiges"
     },
-    "quickLayoutPageTooSmall": "Die Abbildungen passen nicht auf diese Zeichenfläche. Die Zeichenfläche kann an die Abbildungen angepasst werden.",
+    "quickLayoutPageTooSmall": "Zu wenig Platz. Wählen Sie ein breiteres Layout oder passen Sie die Zeichenfläche an den Inhalt an.",
     "quickLayoutProOutdated": "Aktualisieren Sie zuerst {{pro}}",
     "quickLayoutFigureObstacle": "Nicht alle Elemente fanden Platz, daher wurde nichts geändert",
     "quickLayoutNoteInFigure": "Die Teildiagramme innerhalb dieser Abbildung wurden angeordnet",
@@ -1388,7 +1388,7 @@
     "zoomSelection": "Auf Auswahl zoomen",
     "journalTitle": "Geprüft anhand von {{journal}} · Journalvorgaben öffnen",
     "quickLayout": "Automatisches Layout",
-    "quickLayoutTip": "Position, Größe und Kennbuchstaben dieser Abbildungen in einem Schritt festlegen",
+    "quickLayoutTip": "Größe und Ränder anpassen und Diagrammbereiche mehrerer Abbildungen ausrichten",
     "quickLayoutOptions": "Optionen für automatisches Layout"
   },
   "tutorialChip": {

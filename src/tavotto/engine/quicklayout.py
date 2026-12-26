@@ -2107,6 +2107,7 @@ def plan(
 # 图内排版（ADR 0199 §十二）：作用范围里只有一张可排的图、它有 ≥ 2 个主坐标轴
 # ---------------------------------------------------------------------------
 FIGURE_CMD = "quick_layout.plan_figure"
+CAP_SOLO = "layout_solo"
 #: 图内相邻两个坐标轴文字外沿之间的默认空隙（维护者 2026-11-26 定）
 INNER_GAP_MM = 1.5
 FIGURE_OPS = frozenset({"figure.size", "axes.position", "text.place", "label.place"})
@@ -2211,6 +2212,7 @@ def plan_figure(
     fixed: list[dict] | None = None,
     outer_gap_mm: float = 3.0,
     solver: Callable[[dict], dict] | None = None,
+    pro_caps: frozenset[str] | None = None,
     inside: dict | None = None,
 ) -> dict:
     """图内排版事务本体（ADR 0199 §十二）。**只算不写**，结果形状与 `plan()` 相同（`panels` 只有这一张）。
@@ -2240,8 +2242,18 @@ def plan_figure(
     if not inside or panel.manifest is None:
         _render(panel, panel.patches)
     a = quicklayoutfig.analyze(panel.manifest or {})
-    if len(a.mains) < 2:
+    solo = len(a.mains) == 1
+    if not a.mains or (inside and solo):
         raise QuickLayoutError("too_few")
+    if solo:
+        # 旧组件拒绝一个主轴，先看握手再发请求。开发用的本地求解器也要明确声明。
+        if pro_caps is None:
+            try:
+                pro_caps = frozenset() if solver is not None else prohost.caps(FEATURE)
+            except prohost.ProUnavailable as exc:
+                raise QuickLayoutError("unavailable", exc.code) from None
+        if CAP_SOLO not in pro_caps:
+            raise QuickLayoutError("pro_outdated")
     if a.locked:
         raise QuickLayoutError("figure_obstacle", "locked axes")
     had = inside["had"] if inside else _clashes(panel.manifest)
@@ -2258,6 +2270,7 @@ def plan_figure(
             return plan_figure(
                 panel, page={**page, "w": own}, target="page", profile=profile, label_pt=label_pt,
                 gap_mm=gap_mm, fix_spec=fix_spec, fixed=fixed, outer_gap_mm=outer_gap_mm, solver=solver,
+                pro_caps=pro_caps,
             )  # fmt: skip
         except QuickLayoutError as exc:
             # 比双栏窄的图在原宽里排不下：照旧放宽到双栏再排
@@ -2287,7 +2300,8 @@ def plan_figure(
     accepted = None
     lh = label_pt * PT_MM * 1.2
     lw = label_pt * PT_MM * 0.6 * 3
-    if inside and label_mode == "canvas":
+    sent_mode = "none" if solo or (inside and label_mode == "canvas") else label_mode
+    if sent_mode != "canvas":
         lh = 0.0
     for rnd in range(1, MAX_ROUNDS + 1):
         refs = {m.gid: f"e{i + 1}" for i, m in enumerate(a.mains)}
@@ -2300,6 +2314,8 @@ def plan_figure(
             if label_mode == "canvas"
             else max((lab.rect[3] - lab.rect[1] for lab in a.labels), default=0.0)
         )
+        if solo:
+            band = 0.0
         payload = {
             "round": rnd,
             "figure": {"size_mm": [round(w0, 4), round(h0, 4)]},
@@ -2309,9 +2325,13 @@ def plan_figure(
                 "padding_mm": padding,
                 **({"frame_mm": inside["frame"]} if inside else {}),
             },
-            "arrange": {"canvas": canvas, "page_h": float(page["h"])},
+            "arrange": {
+                "canvas": canvas,
+                "page_h": float(page["h"]),
+                **({"solo": True} if solo else {}),
+            },
             "label": {
-                "mode": "none" if inside and label_mode == "canvas" else label_mode,
+                "mode": sent_mode,
                 "pt": float(label_pt),
                 "items": [
                     {
@@ -2369,6 +2389,8 @@ def plan_figure(
             {v: k for k, v in refs.items()},
             {v: k for k, v in lab_refs.items()},
         )
+        if solo and (plan_ops["canvas"] or plan_ops["moves"]):
+            raise QuickLayoutError("invalid_plan", "unexpected label on a single plot")
         nw, nh = plan_ops["size"]
         patches = _upsert(list(panel.patches), "figure", "size_mm", [nw, nh])
         if rnd == 1 and fix_spec:
@@ -2435,7 +2457,7 @@ def plan_figure(
             if accepted is not None:
                 break
             raise QuickLayoutError("not_converged", "axes changed")
-        canvas_xy = plan_ops["canvas"] if label_mode == "canvas" else []
+        canvas_xy = plan_ops["canvas"] if sent_mode == "canvas" else []
         canvas_xy = quicklayoutfig.drop_labels_on(
             canvas_xy, a, quicklayoutfig.legend_only(panel.manifest or {}, a)
         )
@@ -2546,7 +2568,7 @@ def plan_figure(
     panel.box = box
     bx, by = box[0], box[1]
     # 等比例轴（示意图、imshow）只参与排位、不计轴线对齐：图内排版里常见（实例里上面那排示意图），不另说
-    notes = [{"code": "in_figure", "ref": panel.key}]
+    notes = [] if solo else [{"code": "in_figure", "ref": panel.key}]
     if varied:
         notes.append({"code": "label_offset_varied", "ref": panel.key})
     if panel.specfix_ok is False:

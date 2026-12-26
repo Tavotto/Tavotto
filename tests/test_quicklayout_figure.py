@@ -623,9 +623,59 @@ def test_3d_and_flat_axes_can_be_arranged_without_changing_the_view():
 
 
 @needs_worker
-def test_single_axes_figure_is_too_few():
-    got = _run("plan", IDENTITY_SOLVER, "twin_only")
-    assert got == {"ok": False, "code": "too_few"}
+def test_single_axes_figure_needs_a_component_that_accepts_it():
+    got = _run("plan", "def solver(_): raise AssertionError()", "twin_only")
+    assert got == {"ok": False, "code": "pro_outdated"}
+
+
+@needs_worker
+def test_single_axes_preserves_twin_and_never_adds_a_panel_letter():
+    solver = IDENTITY_SOLVER.replace(
+        "    w, h = payload",
+        '    assert payload["arrange"]["solo"] and payload["label"]["mode"] == "none"\n'
+        '    assert len(payload["axes"]) == 1\n'
+        "    w, h = payload",
+    ).replace('x, y, bw, bh = a["bbox"]', "x, y, bw, bh = 0.2, 0.15, 0.6, 0.65")
+    got = _run(
+        "plan",
+        solver,
+        "twin_only",
+        "[]",
+        json.dumps({"pro_caps": ["layout_solo"], "target": "auto"}),
+    )
+    assert got["ok"] and got["replay_same"] and not got["warnings"], got
+    out = got["out"]
+    assert out["mode"] == "figure" and not out["labels"] and not out["notes"]
+    positions = [p for p in out["panels"][0]["patches"] if p["prop"] == "position"]
+    assert len(positions) == 2 and positions[0]["value"] == positions[1]["value"]
+
+
+@needs_worker
+def test_single_axes_rejects_an_unrequested_label():
+    solver = IDENTITY_SOLVER.replace('if payload["label"]["mode"] == "canvas":', "if True:")
+    got = _run("plan", solver, "twin_only", "[]", json.dumps({"pro_caps": ["layout_solo"]}))
+    assert got == {"ok": False, "code": "invalid_plan"}
+
+
+@needs_worker
+def test_solo_checks_real_capabilities_only_for_licensed_figures(manifests, monkeypatch):
+    seen = []
+    monkeypatch.setattr(prohost, "caps", lambda feature: seen.append(feature) or frozenset())
+    monkeypatch.setattr(
+        prohost, "call", lambda *a, **k: pytest.fail("no request to an older component")
+    )
+    for entitled, expected in [(False, "not_licensed"), (True, "pro_outdated")]:
+        monkeypatch.setattr(quicklayout, "licensed", lambda: entitled)
+        with pytest.raises(quicklayout.QuickLayoutError) as exc:
+            quicklayout.plan_figure(
+                _static_panel(manifests["twin_only"]),
+                page={"w": 210, "h": 297},
+                target="auto",
+                profile={},
+                label_pt=8,
+            )
+        assert exc.value.code == expected
+    assert seen == ["quick-layout"]
 
 
 @needs_worker

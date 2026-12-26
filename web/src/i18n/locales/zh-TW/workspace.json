@@ -1173,8 +1173,8 @@
     "quickLayoutDone": "已完成排版",
     "quickLayoutUnchanged": "版面已經整齊，未作更動",
     "quickLayoutUndo": "復原",
-    "quickLayoutTooFew": "需要至少兩張可編輯的圖，或一張包含多個子圖的圖。",
-    "quickLayoutFigureCrowded": "「{{name}}」中的子圖未能排好。請嘗試加大畫布或調整標註位置。",
+    "quickLayoutTooFew": "請加入至少一張含有座標軸的可編輯指令碼圖。",
+    "quickLayoutFigureCrowded": "無法排好「{{name}}」。請嘗試加大畫布或調整標註位置。",
     "quickLayoutStale": "圖已有變更。請再次執行「自動排版」。",
     "quickLayoutFailed": "無法完成排版，未做任何變更。請稍後再試一次。",
     "quickLayoutRenderFailed": "目前無法產生「{{name}}」。請修正後再重新排版。",
@@ -1198,7 +1198,7 @@
       "text_weight": "字重",
       "other": "其他樣式"
     },
-    "quickLayoutPageTooSmall": "此畫布容納不下這些圖。可調整畫布大小以符合內容。",
+    "quickLayoutPageTooSmall": "目前的畫布空間不足，請嘗試更寬的版面或讓畫布隨內容調整。",
     "quickLayoutProOutdated": "請先更新 {{pro}}",
     "quickLayoutFigureObstacle": "有內容放不下，因此未做任何變更",
     "quickLayoutNoteInFigure": "已排列這張圖中的子圖",
@@ -1333,7 +1333,7 @@
     "zoomSelection": "縮放至所選項目",
     "journalTitle": "依「{{journal}}」檢查 · 開啟期刊規範",
     "quickLayout": "自動排版",
-    "quickLayoutTip": "一次排好這些圖的位置、大小與標籤",
+    "quickLayoutTip": "自動調整圖幅與留白，多張圖時對齊繪圖區",
     "quickLayoutOptions": "自動排版選項"
   },
   "tutorialChip": {

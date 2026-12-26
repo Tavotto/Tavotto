@@ -179,7 +179,7 @@ function involvedPanels(doc: FigureDocument): PanelObject[] {
 
 /**
  * 作用范围里只有一张可排的图（ADR 0199 §十二：按钮做「图内排版」，下拉里的列数不适用）。
- * 与 `runPlan` 用同一组判据（`involvedPanels` / `unlocked` / `resizable`）；图里有没有 ≥ 2 个主坐标轴只有后端渲出 B0 才知道，这里不猜。
+ * 与 `runPlan` 用同一组判据（`involvedPanels` / `unlocked` / `resizable`）；主坐标轴数量由后端渲染后确定。
  */
 export function inFigureScope(doc: FigureDocument): boolean {
   const involved = involvedPanels(doc)
@@ -550,7 +550,7 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
 
   const free = unlocked(involved)
   const solvable = involved.filter((p) => free.has(p.id) && resizable(p))
-  // 只有一张可排的图也发：后端渲出 B0 看它有没有 ≥ 2 个主坐标轴，有就做图内排版（ADR 0199 §十二），没有回 too_few
+  // 只有一张可排的图也发：后端渲出 B0 后区分单主轴与组图（ADR 0199 §十二）
   if (solvable.length < 1) {
     say(note('quickLayoutTooFew'), 'info')
     return 'too_few'

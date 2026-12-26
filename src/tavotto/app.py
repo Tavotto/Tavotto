@@ -18000,7 +18000,7 @@ def api_pro_quick_layout_plan():
     try:
         if len(panels) == 1:
             # 作用范围里只有一张可排的图：同一个按钮做「图内排版」（ADR 0199 §十二）。
-            # 它有没有 ≥ 2 个主坐标轴要先渲出 B0 才知道（前端此刻不一定有精确 manifest），不够就回 too_few
+            # 先渲出 B0 再区分单主轴与组图，没有可排的主轴才回 too_few。
             out = engine_quicklayout.plan_figure(
                 panels[0],
                 fixed=fixed,
