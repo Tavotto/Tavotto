@@ -1,0 +1,84 @@
+"""跨格组图 ABB / ACD 中，C 和 D 是左右相邻的子图。"""
+
+import pytest
+
+from tavotto.engine import quicklayoutfig as q
+
+BOXES = {
+    "a": [10, 10, 50, 110],
+    "b": [60, 10, 170, 50],
+    "c": [60, 60, 110, 110],
+    "d": [120, 60, 170, 110],
+}
+
+
+def _analysis(**changes):
+    boxes = BOXES | changes
+    mains = [q.MainAxes(g, list(p), list(p), False) for g, p in boxes.items()]
+    return q.Analysis((180, 120), mains, [], [], [], [], "move")
+
+
+def _bad(a):
+    return {
+        x["metric"] for x in q.check(a, gap=2, padding=2, subrows=[["c", "d"]], label_grid=True)
+    }
+
+
+def test_subrows_are_physical_neighbours_not_creation_order():
+    a = _analysis()
+    a.mains.reverse()
+    assert q.find_subrows(a.mains) == [["c", "d"]]
+    assert not _bad(a)
+    # 两个正常的堆叠列，或有重叠而归属不清的轴，都不下指令。
+    assert not q.find_subrows(_analysis(b=[60, 10, 110, 50]).mains)
+    assert not q.find_subrows(_analysis(c=[60, 60, 130, 110]).mains)
+
+
+@pytest.mark.parametrize(
+    "changes,metric",
+    [
+        ({"d": [111, 60, 170, 110]}, "gap"),
+        ({"d": [120, 63, 170, 110]}, "align_top"),
+        ({"d": [120, 60, 170, 109]}, "align_bottom"),
+        ({"d": BOXES["c"], "c": BOXES["d"]}, "gap"),
+        ({"c": [60, 55, 170, 80], "d": [60, 85, 170, 110]}, "gap"),
+        ({"b": [60, 10, 170, 59]}, "gap"),
+        ({"c": [60, 60, 121, 110]}, "overlap"),
+    ],
+)
+def test_verification_uses_the_redrawn_children(changes, metric):
+    assert metric in _bad(_analysis(**changes))
+
+
+def test_subrow_letters_share_a_baseline_but_not_a_left_edge():
+    a = _analysis()
+    a.labels = [
+        q.Label(g + ".letter", [x, y - 6, x + 2, y - 3], (0, 0), i, g)
+        for i, (g, (x, y, _, _)) in enumerate(BOXES.items())
+    ]
+    assert not _bad(a)
+    a.labels[-1].rect[1] -= 1
+    assert "label_offset" in _bad(a)
+
+
+def test_four_in_one_row_is_not_the_original_mosaic():
+    a = _analysis(
+        a=[10, 10, 40, 110], b=[50, 10, 80, 110], c=[90, 10, 120, 110], d=[130, 10, 170, 110]
+    )
+    assert "subrows" in _bad(a)
+
+
+def test_minimum_width_uses_only_the_colliding_tick_centres_on_the_same_axis():
+    a = _analysis()
+    labels = {
+        "c.xticklabels_0": [0.4, 0.93, 0.04, 0.02],
+        "c.xticklabels_1": [0.43, 0.93, 0.04, 0.02],
+        "c.xlabel": [0.41, 0.93, 0.04, 0.02],
+        "d.xticklabels_1": [0.43, 0.93, 0.04, 0.02],
+    }
+    m = {"elements": [{"gid": k, "bbox": v} for k, v in labels.items()]}
+    required = q.tick_widths(a, m, [("c.xticklabels_0", "c.xticklabels_1")])
+    assert required["c"] == pytest.approx(50 * (7.2 + 0.3) / 5.4, abs=0.001)
+    assert not q.tick_widths(
+        a, m, [("c.xticklabels_0", "d.xticklabels_1"), ("c.xlabel", "c.xticklabels_1")]
+    )

@@ -831,6 +831,40 @@ def layout_of(mains: list[MainAxes]) -> list[list[list[MainAxes]]]:
     ]
 
 
+def tick_widths(a: Analysis, manifest: dict, pairs) -> dict[str, float]:
+    """同一轴上的横向刻度相撞时，用实际中心距估算需要的绘图区宽度。建议值只用于下一轮，仍要重画验收。"""
+    bounds = {e.get("gid"): _rect(e.get("bbox"), a.size) for e in manifest.get("elements") or []}
+    widths = {m.gid: m.plot[2] - m.plot[0] for m in a.mains}
+    out = {}
+    for left, right in pairs:
+        g, sep, _ = left.partition(".xticklabels_")
+        if not sep or g not in widths or not right.startswith(g + sep):
+            continue
+        p, q = bounds.get(left), bounds.get(right)
+        if p and q:
+            dist = abs(p[0] + p[2] - q[0] - q[2]) / 2
+            need = (p[2] - p[0] + q[2] - q[0]) / 2 + 0.3
+            if 0 < dist < need:
+                out[g] = max(out.get(g, 0.0), round(widths[g] * need / dist, 4))
+    return out
+
+
+def find_subrows(mains: list[MainAxes]) -> list[list[str]]:
+    """跨格图 ABB / ACD 中，宽轴 B 会把 C、D 连成一列。记下列内原本左右并排的轴，顺序以原图为准。"""
+    out = []
+    for row in layout_of(mains):
+        for col in row:
+            if len(col) < 3:
+                continue
+            for band in _cluster(col, 1, 3):
+                if len(band) < 2:
+                    continue
+                band.sort(key=lambda m: m.plot[0])
+                if all(p.plot[2] <= q.plot[0] for p, q in zip(band, band[1:])):
+                    out.append([m.gid for m in band])
+    return out
+
+
 def check(
     a: Analysis,
     *,
@@ -840,6 +874,7 @@ def check(
     uniform_labels: bool = True,
     classes: dict[str, int] | None = None,
     label_grid: bool = False,
+    subrows: list[list[str]] | None = None,
 ) -> list[dict]:
     """ADR 0199 §十二 的验收（轴这一级），版式从**最终几何**认（`layout_of`），不信求解器的网格：
 
@@ -855,12 +890,33 @@ def check(
     `label_grid`（求解器回执认了才传）：标签改按「同一行同高、同一列左对齐」验，不再要求离各自文字外沿一样远。"""
     bad: list[dict] = []
     w, h = a.size
-    rows = layout_of(a.mains)
 
     def spread(vals: list[float], metric: str) -> None:
         if len(vals) >= 2 and max(vals) - min(vals) > ALIGN_TOL_MM:
             bad.append({"metric": metric, "delta_mm": round(max(vals) - min(vals), 4)})
 
+    def need(d: float, p: MainAxes, q: MainAxes) -> None:
+        if d < gap - GAP_TOL_MM:
+            bad.append({"metric": "gap", "refs": [p.gid, q.gid], "delta_mm": round(d - gap, 4)})
+
+    # 列内小行先逐个实测，左右顺序按原图，外层再按这一小行的并集验收。
+    # 后文的重叠、留白、插图仍看每一个真实的轴，不用代表框代替。
+    if subrows and find_subrows(a.mains) != subrows:
+        bad.append({"metric": "subrows"})
+    by_gid = {m.gid: m for m in a.mains}
+    for group in subrows or ():
+        children = [by_gid.pop(g) for g in group]
+        spread([m.plot[1] for m in children if not m.equal], "align_top")
+        spread([m.plot[3] for m in children if not m.equal], "align_bottom")
+        for p, q in zip(children, children[1:]):
+            need(q.ink[0] - p.ink[2], p, q)
+        by_gid[group[0]] = MainAxes(
+            group[0],
+            _union([m.plot for m in children]),
+            _union([m.ink for m in children]),
+            all(m.equal for m in children),
+        )
+    rows = layout_of(list(by_gid.values()))
     for r in rows:
         spread([c[0].plot[1] for c in r if not c[0].equal], "align_top")
         spread([c[-1].plot[3] for c in r if not c[-1].equal], "align_bottom")
@@ -872,10 +928,6 @@ def check(
         if k >= 2 and len(rs) >= 2:
             for i in range(1, k):
                 spread([m.plot[0] for r in rs for m in r[i] if not m.equal], "align_left")
-
-    def need(d: float, p: MainAxes, q: MainAxes) -> None:
-        if d < gap - GAP_TOL_MM:
-            bad.append({"metric": "gap", "refs": [p.gid, q.gid], "delta_mm": round(d - gap, 4)})
 
     for r in rows:
         for left, right in zip(r, r[1:]):
@@ -923,6 +975,7 @@ def check(
     if a.labels and uniform_labels and label_grid:
         rects = {lab.group: lab.rect for lab in a.labels}
         lines = [[rects[c[0].gid][1] for c in r if c[0].gid in rects] for r in rows]
+        lines += [[rects[g][1] for g in group if g in rects] for group in subrows or ()]
         lines += [
             [rects[m.gid][0] for r in rs for m in r[i] if m.gid in rects]
             for (k, _cls), rs in by_k.items()

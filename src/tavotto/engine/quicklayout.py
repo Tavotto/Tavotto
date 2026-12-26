@@ -1994,6 +1994,8 @@ def plan_figure(
     main_set = {m.gid for m in a.mains}
     # 列组按原图认一次、各轮不变；旧组件不认 `col_class`（没有回执）= 照旧列数相同就逐列对齐，验收也照旧
     classes = quicklayoutfig.column_classes(a)
+    subrows = quicklayoutfig.find_subrows(a.mains)
+    min_width: dict[str, float] = {}
     label_mode = a.label_mode
     spec_changed: set[str] = set()
     bad: list[dict] = []
@@ -2054,6 +2056,11 @@ def plan_figure(
                 for i, (_gid, r) in enumerate(a.obstacles)
             ],
         }
+        if subrows:
+            payload["subrows"] = [[refs[g] for g in group] for group in subrows]
+            for ax, m in zip(payload["axes"], a.mains, strict=True):
+                if m.gid in min_width:
+                    ax["min_width_mm"] = min_width[m.gid]
         result = _ask_figure(solver, payload)
         if inside and not result.get("error") and result.get("frame") is not True:
             # 旧组件不认「四边停在哪」：照它排会挪动外层已对齐的位置，反复点会越排越高
@@ -2145,6 +2152,7 @@ def plan_figure(
             uniform_labels=not varied,
             classes=classes if result.get("col_class") is True else None,
             label_grid=result.get("label_grid") is True,
+            subrows=subrows if result.get("subrows") is True else None,
         )
         # 图铺满页宽：图幅宽 = 目标宽度（保持画布时 = 画布宽），不信求解器自己的
         if abs(a.size[0] - tw) > WIDTH_TOL_MM:
@@ -2152,6 +2160,11 @@ def plan_figure(
         # 原图没有、排完才出现的重叠 = 排坏了（原图本来就有的不算在排版头上）
         if fresh:
             bad.append({"metric": "clash", "count": len(fresh)})
+            if subrows and result.get("subrows") is True:
+                pairs = [
+                    g for k, g in fresh if k == interference.CHECK_TEXT_OVERLAP and len(g) == 2
+                ]
+                min_width = quicklayoutfig.tick_widths(a, panel.manifest or {}, pairs)
         if not bad:
             break
     LOG.info("图内排版 总 %.2fs：%s", time.perf_counter() - t_all, bad or "ok")
