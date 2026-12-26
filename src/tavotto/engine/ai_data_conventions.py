@@ -648,6 +648,17 @@ def repeat_columns(cols: Sequence[str]) -> bool:
     )
 
 
+def difference_index(name: str) -> bool:
+    """归一化差值型光谱指数。列名和取值都要核对，普通序号或任意无量纲量不算。"""
+    return bool(
+        re.fullmatch(
+            r"ND(?:VI|WI|MI|RE|BI|SI)|normalized difference(?: [a-z ]+)? index|归一化差(?:值|异)?.*指数",
+            name,
+            re.I,
+        )
+    )
+
+
 def temperature_reference(axis: str, level: str) -> bool:
     """室温有自己的标签。只有横轴也明确写着温度，才把 RT 识别为室温。"""
     return bool(

@@ -7414,6 +7414,79 @@ def _layered_summary_pairs(s):
     return tuple(pairs)
 
 
+def _adjacent_measurements(s):
+    """编号后有两套同名、同单位的测量和指数，中间有整列间隔。每个指数只配本栏测量。
+    单位相同的多个量之间难以取舍，保留在角色选择器里。整列未报的量不借用另一栏的值。
+    """
+    if (
+        not s.header_layers
+        or not s.header_layers[2]
+        or not s.rows
+        or s.sections
+        or len(s.columns) % 2 == 0
+        or s.columns[0] not in s.id_like
+    ):
+        return ()
+    width = len(s.columns) // 2
+    gap = s.header_layers[2]
+    if not 3 <= width <= MAX_XY_PAIRS or tuple(gap) != tuple(
+        range(1 + width, 1 + width + len(gap))
+    ):
+        return ()
+    left, right = s.columns[1 : 1 + width], s.columns[1 + width :]
+    names = [_sheet_copies(pair, s) for pair in zip(left, right)]
+    if not all(names) or not conventions.difference_index(names[-1]) or error_columns(s):
+        return ()
+    units = [adf.column_unit(c) for c in names[:-1]]
+    if not all(units):
+        return ()
+    ids = {row[0].strip() for row in s.rows}
+    if "" in ids or len(ids) != len(s.rows):
+        return ()
+    pairs = []
+    for block in (left, right):
+        x = block[-1]
+        nums = _numbers(s, x)
+        if len(nums) != len(s.rows) or len(set(nums)) < 3 or min(nums) < -1 or max(nums) > 1:
+            return ()
+        same = []
+        for y, u in zip(block[:-1], units):
+            col = s.per_column[y]
+            if col.empty == len(s.rows):
+                continue
+            if col.numeric != len(s.rows):
+                return ()
+            if units.count(u) == 1 and len(set(_numbers(s, y))) >= 2:
+                same.append((x, y))
+        if not same:
+            return ()
+        pairs.extend(reversed(same))
+    return tuple(pairs) if len(pairs) <= MAX_CANDIDATES else ()
+
+
+def _adjacent_views(profile, entry, confirmed, s, pairs):
+    if not isinstance(entry, adf.TableEntry) or getattr(entry, "merge", None) is not None:
+        return None
+    recs = [
+        _recipe(entry, "scatter", "relationship", [("points", "none", "main")], [y], x=x)
+        for x, y in pairs
+    ]
+    kept = enforce_order(profile, recs, confirmed=confirmed, values=s).kept
+    if len(kept) != len(pairs):
+        return None
+    opts = [c for c in s.columns[1:] if s.per_column[c].numeric]
+    roles = {
+        "x": kept[0].x,
+        "y": list(kept[0].y),
+        "group": None,
+        "facet": None,
+        "unit": None,
+        "options": {"x": opts, "y": opts, "group": []},
+    }
+    items = tuple(Candidate("scatter", r, quantity=r.y[0]) for r in kept)
+    return Candidates(entry.path, entry.sheet, items, confirmed=confirmed, roles=roles)
+
+
 def _reference_views(profile, entry, confirmed, s):
     """让室温、对照状态也占一个位置。各自的误差跟着测量列，按不同方法得到的整组计数也彼此分开。"""
     if not isinstance(entry, adf.TableEntry) or getattr(entry, "merge", None) is not None:
@@ -7627,6 +7700,15 @@ def default_candidates(
     )
     named = adf._mentioned(hint or "", values.columns if values is not None else [])
     unasked = free_roles and not named
+    if (
+        unasked
+        and values
+        and confirmed.design is None
+        and (adjacent := _adjacent_measurements(values))
+    ):
+        entry = pick_table(profile, table, sheet, hint)
+        if compared := _adjacent_views(profile, entry, confirmed, values, adjacent):
+            return _with_identified_axes(compared)
     if unasked and values and values.reference_axis and confirmed.design is None:
         entry = pick_table(profile, table, sheet, hint)
         if compared := _reference_views(profile, entry, confirmed, values):
