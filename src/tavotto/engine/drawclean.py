@@ -523,6 +523,46 @@ def _rounded(o: dict) -> dict:
 
 
 # ------------------------------------------------------------------ 总入口
+def line_texture(obj: dict) -> bool:
+    """交叉的电荷短线或并排的刻纹。每一笔隐式闭合后都严格没有面积。
+
+    两锚点也能用手柄围出曲面。不用浮点容差，子路径里有一笔说不准就保留整个对象。
+    """
+    if obj.get("type") != "path" or len(obj.get("subpaths") or ()) < 2:
+        return False
+    for sub in obj["subpaths"]:
+        nodes = sub["nodes"]
+        if sub.get("closed") or len(nodes) != 2:
+            return False
+        a, b = nodes
+        if a["p"] == b["p"] or a.get("out", a["p"]) != a["p"] or b.get("in", b["p"]) != b["p"]:
+            return False
+    return True
+
+
+def fresh_stroke(obj: dict) -> dict:
+    """新画笔画只带描边。先做完箭头配对和纹理归组，避免把正号拆成两个对象。
+
+    SVG 缺省或继承的填充在直线组上看不出来，拖出手柄时却会多出一块黑色。
+    普通导入、原对象回读和作者手动设的颜色不经过这里。
+    """
+    if (
+        not obj.get("fill")
+        or obj.get("fillGradient")
+        or obj.get("clipMask")
+        or obj.get("stroke") is False
+        or obj.get("strokeOpacity") == 0
+        or obj.get("opacity") == 0
+        or not obj.get("color")
+        or not obj.get("strokePt")
+        or not line_texture(obj)
+    ):
+        return obj
+    clean = {**obj, "fill": None}  # 原生路径必填，可为空
+    clean.pop("fillOpacity", None)
+    return clean
+
+
 def _tidied(o: dict) -> dict:
     keep_start = mechcheck.is_dashed(o)
     subs = [_anchors(s, keep_start=keep_start) for s in vectorgeom.path_to_mm(o)]

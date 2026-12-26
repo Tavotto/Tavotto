@@ -2392,7 +2392,7 @@ def _op_draw_svg(s: _State, i: int, op: dict) -> None:
     if set(op) - {"op", "svg"}:
         raise EditError("bad_op", i)
     try:
-        objs = svgdraw.to_objects(op.get("svg"), s.page)
+        objs = svgdraw.drawn_objects(op.get("svg"), s.page)
     except svgdraw.SvgDrawError as exc:
         raise EditError("bad_item", i, "svg", {"detail": exc.detail}) from None
     taken = {o.get("id") for o in s.out if isinstance(o, dict)} | s.minted

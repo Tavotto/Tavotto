@@ -7,13 +7,22 @@
 from __future__ import annotations
 
 import math
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
 from functools import cached_property
 
 from .. import richtext
 from ..rendercore import svgimport
-from . import interference, palettecolor, scenecurves, vectorgeom
+from . import (
+    agentobjects,
+    drawindex,
+    drawsignals,
+    interference,
+    palettecolor,
+    scenecurves,
+    vectorgeom,
+)
 
 PT = svgimport.MM_PER_PT
 #: 只报基本看不清的同色字。属于审图提示，不是期刊的验收标准。
@@ -221,18 +230,43 @@ def _inside_shape(o: dict, point: Point) -> bool:
 class _Layer:
     index: int
     obj: dict
+    uncertain: bool = False
 
     @cached_property
-    def stroke(self) -> float:
+    def radius(self) -> float:
         o = self.obj
-        if o.get("stroke") is False or _alpha(o, "strokeOpacity") < FAINT:
+        if o.get("stroke") is False or _alpha(o, "strokeOpacity") <= 0:
             return 0
         return float(o.get("strokePt") or 0) * PT / 2
 
     @cached_property
+    def stroke(self) -> float:
+        return self.radius if _alpha(self.obj, "strokeOpacity") >= FAINT else 0
+
+    @cached_property
+    def line(self) -> drawsignals.Trace | None:
+        return None if self.uncertain else drawsignals.trace(self.obj)
+
+    @cached_property
     def bounds(self) -> Box:
         x, y, w, h = vectorgeom.rotated_box(self.obj)
-        return _grow((x, y, x + w, y + h), self.stroke)
+        a, b, c, d = _grow((x, y, x + w, y + h), self.radius)
+        if self.line:
+            for cap in self.line.caps:
+                t, u, v, z = cap.bounds
+                a, b, c, d = min(a, t), min(b, u), max(c, v), max(d, z)
+        return a, b, c, d
+
+    def crosses_sample(self, ink: _Ink) -> bool:
+        """底色取样需覆盖全框，含淡线、笔尖和边角。文字的容差不适用于这里。"""
+        if self.line and any(_near(cap.bounds, ink.bounds) for cap in self.line.caps):
+            return True
+        if not self.radius:
+            return False
+        box = _grow(ink.local, self.radius)
+        if self._clear_center(ink, box):
+            return False
+        return any(ink.sees(a, b, box) for a, b in self.segments)
 
     @cached_property
     def closed(self) -> bool:
@@ -244,13 +278,7 @@ class _Layer:
     @cached_property
     def segments(self) -> list[tuple[Point, Point]]:
         o = self.obj
-        if o["type"] == "arrow":
-            a, b = (
-                (o["x"] + o[k]["rx"] * o["w"], o["y"] + o[k]["ry"] * o["h"])
-                for k in ("start", "end")
-            )
-            mid, deg = _middle(o), vectorgeom.rotation_of(o)
-            return [(_rotate(a, mid, deg), _rotate(b, mid, deg))]
+        # 旧稿允许省掉箭头端点。统一沿用画布对缺省端点及旋转的处理。
         path = o if o["type"] == "path" else vectorgeom.to_path_object(o)
         out = []
         for s in vectorgeom.world_subpaths(path) if path else ():
@@ -380,7 +408,7 @@ def _faint(o: dict, grounds: tuple[str, ...], bg: tuple | None) -> bool:
     return True
 
 
-def _warnings(ink: _Ink, index: int, o: dict, layers: list[_Layer], paper: bool) -> set[str]:
+def _warnings(ink: _Ink, index: int, o: dict, layers: drawindex.Layers, paper: bool) -> set[str]:
     """从最上层往下找。盖住字的色块、衬在字下的色块和穿字的线是三件事。"""
     out = set()
     unknown = False
@@ -388,10 +416,13 @@ def _warnings(ink: _Ink, index: int, o: dict, layers: list[_Layer], paper: bool)
     solid = bg is not None and bg[1] * _alpha(o, "fillOpacity") >= 1
     grounds: tuple[str, ...] = ()
     kind = "contrast"
-    for layer in reversed(layers):
+    for layer in layers.front_to_back(ink.bounds):
         if solid and layer.index < index:
             break  # 不透明的文字底色把下面的线和色块都挡住了
-        if not _near(ink.bounds, layer.bounds):
+        if layer.uncertain:
+            # 文字相互覆盖按实际字形框另查。其他不确定内容可能改变局部底色。
+            if layer.obj.get("type") != "text":
+                unknown = True
             continue
         fill = layer.obj
         if layer.strikes(ink):
@@ -416,25 +447,48 @@ def _warnings(ink: _Ink, index: int, o: dict, layers: list[_Layer], paper: bool)
     return out
 
 
-def review(objects: list[dict], page: tuple[float, float], most: int, plain) -> list[str]:
-    if most <= 0:
-        return []
-    labels = []
-    layers = []
-    paper = True
-    for i, o in enumerate(objects):
-        if o.get("hidden") or o.get("opacity") == 0:
-            continue
-        if o.get("type") == "text" and str(o.get("text") or "").strip():
-            labels.append((i, o, plain(o), _ink(o)))
-        elif o.get("type") in {"shape", "path", "arrow"}:
-            layers.append(_Layer(i, o))
-        elif o.get("type") != "text":
-            paper = False  # 旧版面有论文图、位图等，下面不一定是白纸。
+def _backdrop(stack: drawindex.Layers, paper: bool) -> drawsignals.Backdrop:
+    """只信整个取样区同在的可知色底。混色、穿线、部分遮住时留给作者或看图复核。"""
+
+    def beneath(index: int, box: Box) -> tuple[str, ...] | None:
+        ink = _Ink(box, (0, 0), 0)
+        for layer in stack.front_to_back(box):
+            if layer.index == index:
+                continue
+            if layer.uncertain:
+                return ()
+            o = layer.obj
+            fill = o.get("fill") and _alpha(o, "fillOpacity") > 0
+            if fill and layer.covers(ink):
+                if layer.index > index:
+                    return None
+                if layer.crosses_sample(ink):
+                    return ()
+                return layer.contrast_bounds
+            if fill or layer.crosses_sample(ink):
+                return ()
+        return ("#ffffff",) if paper else ()
+
+    return beneath
+
+
+def _envelope(label) -> Box | None:
+    runs = label[3]
+    if not runs:
+        return None
+    if len(runs) == 1:
+        return runs[0].bounds
+    left, top, right, bottom = zip(*(run.bounds for run in runs))
+    return min(left), min(top), max(right), max(bottom)
+
+
+def _labels(labels, layers, paper, page, most) -> list[str]:
     pw, ph = page
     small_count = sum(float(obj["sizePt"]) < SMALL_PT for _, obj, _, _ in labels)
     out = []
-    for n, (index, obj, label, runs) in enumerate(labels):
+    boxes = drawindex.Layers(labels, _envelope)
+    for item in labels:
+        index, obj, label, runs = item
         if any(x < 0 or y < 0 or x > pw or y > ph for run in runs for x, y in run.corners):
             out.append(f"「{label}」超出页面")
         if float(obj["sizePt"]) < SMALL_PT:
@@ -447,7 +501,12 @@ def review(objects: list[dict], page: tuple[float, float], most: int, plain) -> 
                 )
                 small_count = 0
             out.append(note)
-        for _, _, other, rest in labels[n + 1 :]:
+        # 索引从后往前返回，反馈仍按绘图顺序。没有字形度量的标签不猜碰撞。
+        if len(out) >= most:
+            return out[:most]
+        bounds = _envelope(item)
+        near = boxes.front_to_back(bounds) if bounds else ()
+        for _, _, other, rest in reversed([row for row in near if row[0] > index]):
             if any(a.overlaps(b) for a in runs for b in rest):
                 out.append(f"「{label}」与「{other}」重叠")
             if len(out) >= most:
@@ -466,3 +525,82 @@ def review(objects: list[dict], page: tuple[float, float], most: int, plain) -> 
         if len(out) >= most:
             break
     return out[:most]
+
+
+@dataclass
+class Report:
+    """只限制展示的条数。看图修正按全部已发现的端型问题比较，不解析展示文案。"""
+
+    notes: list[str]
+    signals: list[drawsignals.Notice]
+
+    def worse(self, was: Report) -> bool:
+        if len(self.notes) > len(was.notes):
+            return True
+
+        # 同处的箭头从遮挡变为较淡可以保留。反过来，或者换另一条线出问题，不接受。
+        def counts(report, hidden_only):
+            return Counter(
+                (n.source, n.part) for n in report.signals if not hidden_only or n.hidden
+            )
+
+        return any(counts(self, only) - counts(was, only) for only in (False, True))
+
+
+def review(
+    objects: list[dict],
+    page: tuple[float, float],
+    most: int,
+    plain,
+    *,
+    behind: list[dict] | None = None,
+) -> Report:
+    """新图上屏时原画布在下面。底图用于判明背景，不能让模型顺手改动旧图。"""
+    if most <= 0:
+        return Report([], [])
+    labels = []
+    layers = []
+    paper = True
+    back = behind or []
+    all_items = [*back, *objects]
+    # 隐藏的蒙版仍能裁剪同组图元。按原生组链找到所有子组，不能把未裁剪的底色读成实色。
+    clipped = {
+        o["groupId"]
+        for o in all_items
+        if o.get("clipMask") and not o.get("clipOff") and o.get("groupId")
+    }
+    cutoff = -len(back)
+    for i, o in enumerate(all_items, start=-len(back)):
+        if o.get("hidden") or o.get("opacity") == 0 or o.get("clipMask"):
+            continue
+        masked = clipped and clipped.intersection(agentobjects._group_path_of(o))  # noqa: SLF001
+        if not masked and o.get("type") in {"shape", "path", "arrow"}:
+            layers.append(_Layer(i, o))
+            continue
+        if not masked and o.get("type") == "text":
+            if not str(o.get("text") or "").strip():
+                continue
+            if i >= 0:
+                labels.append((i, o, plain(o), _ink(o)))
+        # 局部有未知内容时，只放弃相交区域的判定。连范围都没有才放弃本层以下的背景。
+        if all(isinstance(o.get(k), (int, float)) for k in ("x", "y", "w", "h")):
+            layers.append(_Layer(i, o, uncertain=True))
+        else:
+            paper = False
+            layers.clear()
+            cutoff = i + 1
+    stack = drawindex.Layers(layers, lambda layer: layer.bounds)
+    text = _labels(labels, stack, paper, page, most)
+    shapes = (
+        (layer.index, layer.obj, line)
+        for layer in layers
+        if layer.index >= max(0, cutoff) and (line := layer.line)
+    )
+    signals = drawsignals.review(shapes, _backdrop(stack, paper), LOW_CONTRAST)
+    # 小字、重叠等可能占满清单。至少留一条给方向标记，每个对象只展示最重要的一项。
+    highlights = {}
+    for signal in signals:
+        highlights.setdefault(signal.index, signal.message)
+    if signals and len(text) >= most:
+        text = text[: most - 1]
+    return Report(text + list(highlights.values())[: most - len(text)], signals)

@@ -243,3 +243,24 @@ def test_mechanism_relation_preview_distinguishes_association_from_causation(pro
     assert len(objects) == 3
     assert all("data-link" not in item and "symbol" not in item for item in objects)
     assert objects[-1]["headEnd"] == "none"
+
+
+def test_plot_new_arrows_on_the_backdrop_the_preview_will_actually_use(pro, project):  # noqa: F811
+    backdrop = (
+        "<svg viewBox='0 0 180 120'><rect x='10' y='10' width='160' height='92' "
+        "fill='#344e57'/></svg>"
+    )
+    plan = _plan(project, svg=backdrop)["structuredContent"]
+    assert plan["ok"] and _apply(project, plan)["structuredContent"]["written"]
+    before = la.open_layout(project, "机理图").doc
+    body = (
+        "<svg viewBox='0 0 180 120'><g id='Counterion'>"
+        "<path d='M20 40H91' fill='none' stroke='#365e5b' stroke-width='.5'/>"
+        "<path d='M91 39.15L93 40L91 40.85Z' fill='#365e5b'/></g></svg>"
+    )
+    first = _plan(project, svg=body)["structuredContent"]
+    assert first["ok"] and first["objects_added"] == 1
+    assert any("Counterion" in s and "对比" in s for s in first["findings"])
+    fixed = _plan(project, svg=body.replace("#365e5b", "#dbebe4"))["structuredContent"]
+    assert fixed["ok"] and not fixed["findings"]
+    assert before == la.open_layout(project, "机理图").doc

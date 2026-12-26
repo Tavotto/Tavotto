@@ -331,7 +331,8 @@ def propose(
         "echo": plan["echo"],
         "objects_added": len(plan["changed"]),
         "parts": list(dict.fromkeys(names))[:40],
-        "findings": svgdraw.findings(plan["changed"], page) + drawlinks.problems(links),
+        "findings": svgdraw.findings(plan["changed"], page, behind=canvas.get("objects"))
+        + drawlinks.problems(links),
         "links": links,
         "edits_missed": missed,
         "preview": shot,
