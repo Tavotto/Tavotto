@@ -981,6 +981,7 @@ def _add_chart_axes(
     if stroke and "follow_spine" in stroke:
         linked_frame = _linked_frame(ax, stroke["follow_spine"], f"tv-frame-{ax_cfg['id']}")
         linked_frame.set_visible(stroke["visible"])
+        ax.tv_layer_frame = linked_frame
         ownership[f"axes:{ax_cfg['id']}"] = [ax, linked_frame]
     elif stroke:
         from matplotlib.patches import Rectangle
@@ -998,6 +999,7 @@ def _add_chart_axes(
             gid=f"tv-frame-{ax_cfg['id']}",
         )
         ax.add_patch(outline)
+        ax.tv_layer_frame = outline
         ownership[f"axes:{ax_cfg['id']}"] = [ax, outline]
     if "camera" in ax_cfg.get("depth_projection", {}):
         from . import chartspatial
@@ -1087,6 +1089,10 @@ def _layer_grid(ax, *, on_top=False):
 def _on_open_end(axis, tick):
     """网格线正落在坐标轴尽头、而那一侧没有框线：Origin 不画这一条。"""
     ax, name = axis.axes, axis.axis_name
+    # 图层框由单独的对象画出时，两端都有框线
+    frame = getattr(ax, "tv_layer_frame", None)
+    if frame is not None and frame.get_visible():
+        return False
     low, high = getattr(ax, f"get_{name}lim")()
     sides = ("left", "right") if name == "x" else ("bottom", "top")
     return any(
