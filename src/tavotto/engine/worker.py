@@ -983,7 +983,7 @@ def _set_replica_root(root) -> None:
     global _REPLICA_ROOT
     _REPLICA_ROOT = os.path.realpath(root) if root else None
     _PKG.deferredsave.begin(_REPLICA_ROOT)
-    _PKG.writejournal.begin(_REPLICA_ROOT)
+    _PKG.writejournal.begin(_REPLICA_ROOT, _REPLICA_ROOT and figcapture.copy_holder(_REPLICA_ROOT))
 
 
 def _saves_into_replica(fig, fname, kwargs) -> bool:
@@ -2726,7 +2726,9 @@ class Worker(wireproto.V1Handler):
         if retry and self.guard_root != self.figures_dir:
             # 副本已被上一次失败的运行改动过（ADR 0255）：排在它后面的请求也不许在这份上重跑，除非父进程刚把它恢复原样
             try:
-                (self.figures_dir.parent / figcapture.COPY_RESTORED_FILE).unlink()
+                Path(
+                    figcapture.copy_holder(self.figures_dir), figcapture.COPY_RESTORED_FILE
+                ).unlink()
             except OSError:
                 raise ProtocolError(
                     "session_dead", "The project copy was already used; start a new run"

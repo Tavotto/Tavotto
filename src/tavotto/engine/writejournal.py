@@ -4,7 +4,6 @@
 今天都不进项目。所以在写发生时记一笔，父进程（`replicaputback`）据此决定。
 
 边写边落盘成一行行 JSON：脚本被强杀时，已经写完的文件照样找得回来。C 库的写看不见，记不到；没记到的按「会落盘」算——它今天就直接写进项目。
-纯标准库。
 """
 
 from __future__ import annotations
@@ -15,7 +14,7 @@ import os
 import sys
 import threading
 
-#: 与 `replicaputback` 共用：都在副本目录旁边，不在副本里
+#: 与 `replicaputback` 共用：都在这次运行的目录里（`figcapture.copy_holder`），不在副本里
 RUN_FILE = "run.json"
 JOURNAL_FILE = "writes.jsonl"
 SETTLED_FILE = "settled"
@@ -33,14 +32,13 @@ _local = threading.local()
 _installed = False
 
 
-def begin(root) -> None:
-    """一次脚本执行开始；`root` 为空 = 不在副本里跑。"""
+def begin(root, holder) -> None:
+    """一次脚本执行开始；`root` 为空 = 不在副本里跑。`holder` 是这次运行的目录（`figcapture.copy_holder`）。"""
     global _root, _begun, _relative_lands, _out, _installed
     stop()
     _begun = None
     if not root:
         return
-    holder = os.path.dirname(os.path.abspath(root))
     try:
         with open(os.path.join(holder, RUN_FILE), encoding="utf-8") as fh:
             _relative_lands = bool(json.load(fh).get("relative_lands", True))

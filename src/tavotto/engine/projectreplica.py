@@ -121,15 +121,34 @@ def _is_link(entry: os.DirEntry) -> bool:
     return _leads_elsewhere(entry.stat(follow_symlinks=False))
 
 
+def is_plain_dir(path: Path) -> bool:
+    """真文件夹：不是链接，也不是目录联接。"""
+    try:
+        st = os.lstat(longpath.long(path))
+    except OSError:
+        return False
+    return stat.S_ISDIR(st.st_mode) and not _leads_elsewhere(st)
+
+
 def check_owned(replica: Replica) -> None:
-    """动手删改之前：真是我们建的那一份，而且根和它的上一级没被脚本换成链接。"""
-    holder = replica.root.parent
+    """动手删改之前：真是我们建的那一份，而且根和它上面直到这次运行的目录，没有一级被脚本换成链接。"""
+    holder, path = replica.holder, replica.root
     if holder.parent != replica.home:
         raise ValueError("Not a project replica")
-    for path in (holder, replica.root):
-        st = os.lstat(longpath.long(path))
-        if _leads_elsewhere(st) or not stat.S_ISDIR(st.st_mode):
+    while path != replica.home:
+        if not is_plain_dir(path):
             raise ReplicaUnavailable(REASON_LINK)
+        path = path.parent
+
+
+def root_name(project: Path) -> str:
+    """副本文件夹的名字，沿用项目的：脚本常拿它当标题或输出名。"""
+    return "project" if project.name in ("", figcapture.COPY_NEST) else project.name
+
+
+def uppers(project: Path) -> list[Path]:
+    """项目的各级上级，从近到远；项目就是一个盘的根时，再往上还是它自己。"""
+    return list(project.parents) or [project]
 
 
 def scan(root: str, *, everything: bool = False) -> tuple[list[str], dict[str, Identity]]:
@@ -221,14 +240,32 @@ class Replica:
     unread: list[str] = field(default_factory=list, init=False, repr=False)
 
     @property
+    def holder(self) -> Path:
+        """这次运行自己的目录：副本、记账、脚本写到项目外面的结果都在里面。"""
+        return Path(figcapture.copy_holder(self.root))
+
+    @property
     def unsure(self) -> bool:
         return bool(self.unread)
 
     def to_project(self, text: str) -> str:
         """把一段文字里的副本路径换回原项目路径（两种斜杠都认）。"""
-        root, project = str(self.root), str(self.project)
-        text = text.replace(root, project)
-        return text.replace(root.replace("\\", "/"), project.replace("\\", "/"))
+        if self.token not in text:
+            return text
+        # 副本上面垫的那几层也换回真实的上级，由长到短
+        above = uppers(self.project)
+        for here, there in (
+            (self.root, self.project),
+            *zip(self.root.parents, [*above, above[-1]]),
+        ):
+            if here == self.home:
+                break
+            for sep in {os.sep, "/"}:
+                old, new = (str(p).replace(os.sep, sep) for p in (here, there))
+                if new.endswith(sep):  # 盘的根自带一个斜杠
+                    text = text.replace(old + sep, new)
+                text = text.replace(old, new)
+        return text
 
     def map_back(self, value):
         """把一份 JSON 值里的副本路径换回原项目（键不动：协议的键不是路径）。"""
@@ -301,7 +338,7 @@ class Replica:
     @property
     def token(self) -> str:
         """这份副本独有的目录名：先在原文里找它，没有就不必逐项换路径。"""
-        return self.root.parent.name
+        return self.holder.name
 
     def execution_spec(self, spec):
         """`spec` 的执行版（安全运行与用户自己的 Python 共用）。原 `spec` 是身份（回执、监听、授权、缓存键），一字不动。
@@ -335,11 +372,11 @@ class Replica:
 
     def expect_child(self) -> None:
         """马上要起进程：从这一刻起，到记下进程号之前崩掉的，`sweep` 也不当成没人在用。"""
-        (self.root.parent / CHILD_FILE).write_text(CHILD_UNKNOWN, encoding="ascii")
+        (self.holder / CHILD_FILE).write_text(CHILD_UNKNOWN, encoding="ascii")
 
     def note_child(self, pid: int) -> None:
         """记下在里面跑的进程：Tavotto 崩了它可能还在跑，`sweep` 要等它结束。写不下就抛，调用方必须停掉那个进程。"""
-        (self.root.parent / CHILD_FILE).write_text(str(pid), encoding="ascii")
+        (self.holder / CHILD_FILE).write_text(str(pid), encoding="ascii")
 
     def is_current(self) -> bool:
         """原项目是否还和备好它时一样。"""
@@ -351,7 +388,7 @@ class Replica:
 
     def discard(self) -> None:
         """删掉这一份。删不掉就抛，由调用方留待下次 `sweep`。"""
-        holder = self.root.parent
+        holder = self.holder
         if holder.parent != self.home:
             raise ValueError("Not a project replica")
         shutil.rmtree(longpath.long(holder))
@@ -660,7 +697,7 @@ def release(replica: Replica) -> None:
             return
         replica.done = True
         with suppress(OSError):
-            (replica.root.parent / CHILD_FILE).unlink()  # 进程号以后会被别的程序用到
+            (replica.holder / CHILD_FILE).unlink()  # 进程号以后会被别的程序用到
         if replica.unsaved or replica.unsure:
             return
         if replica.project in _closed:
@@ -676,7 +713,7 @@ def _with_baseline(replica: Replica) -> Replica:
     """写下备好这一刻原项目每个文件的样子：运行进程据此认出后来变过的（`figcapture._CopiedProject`）。
 
     写不成就全当变过，读原文件；但上一次运行留下的那份必须先删掉，删不掉就抛——拿旧登记去比会读错数据。"""
-    path = replica.root.parent / figcapture.COPY_BASELINE_FILE
+    path = replica.holder / figcapture.COPY_BASELINE_FILE
     path.unlink(missing_ok=True)
     # 上次重跑没用掉的标记也不能留：下一次运行会一上来就不报存图的错
     (path.parent / figcapture.COPY_RESTORED_FILE).unlink(missing_ok=True)
@@ -696,7 +733,7 @@ def restore(replica: Replica) -> Replica:
     source = _look(src)
     synced = _sync(src, root, source, replica.synced)
     fresh = _with_baseline(replace(replica, synced=synced, dirs=frozenset(source[0])))
-    (root.parent / figcapture.COPY_RESTORED_FILE).touch()
+    (replica.holder / figcapture.COPY_RESTORED_FILE).touch()
     return fresh
 
 
@@ -738,8 +775,7 @@ def _create(src: Path, recover) -> Replica:
 
 def _create_full(src: Path, base: Path, source) -> Replica:
     holder = base / f"{os.getpid()}-{uuid.uuid4().hex[:12]}"
-    # 末级沿用项目文件夹的名字：脚本常拿它当标题或输出名
-    root = holder / (src.name or "project")
+    root = holder.joinpath(*[figcapture.COPY_NEST] * len(uppers(src)), root_name(src))
     try:
         root.mkdir(parents=True, mode=0o700)
         synced = _sync(src, root, source, {})

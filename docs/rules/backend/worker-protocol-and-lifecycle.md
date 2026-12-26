@@ -305,7 +305,7 @@ build 与之后的 render / export 同一收口；超时 / 取消保持各自的
 
 `TAVOTTO_PROJECT_COPY=0` 关掉。`pool._open_replica` 是两条控制面（Python 池、workerd）唯一的入口；建不起来（`ReplicaUnavailable`）就走原来的安全运行，守卫、覆盖层与回退原生因此仍是活路径：考它们的用例标 `@pytest.mark.no_project_copy`。
 
-- 会走到项目上一级的脚本不用副本：两处备副本之前都先问 `outsidereach.rules_out_copy`。副本旁边由我们写的文件都要登记进 `replicaputback._OURS`，漏了会被当成脚本的结果搬到用户那里。
+- 会走到项目上一级的脚本不用副本：两处备副本之前都先问 `outsidereach.rules_out_copy`。这次运行的目录（`Replica.holder` / `figcapture.copy_holder`，不是副本的上一级：中间垫着与项目上级同样多的 `=`）里由我们写的文件都要登记进 `replicaputback._OURS`，漏了会被当成脚本的结果搬到用户那里。遍历、搬、删副本内外的文件之前都用 `projectreplica.is_plain_dir` / `_is_link` 查，`Path.is_symlink()` 认不出 Windows 目录联接。
 - 起好会话、登记进池之前再核对一次原项目有没有变（`is_current`）；连着变两次就这次不用副本（`paused`）。
 - 打开项目时 `prepare` 在后台先备一份；`create` 遇到正在备的就等它，不另起一份。判断「用户改过」要比全四项身份，少比一项就会盖掉保留时间戳的改动。
 - 用完交还（`release`）留作下次增量同步，至多 2 份空闲；一份只能交还一次。旧进程是否退出说不清时只许删，不许交还。备副本前 2 秒内动过的文件下次一律重拷。

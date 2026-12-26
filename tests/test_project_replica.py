@@ -334,7 +334,7 @@ def test_closing_while_the_copy_is_still_being_made_leaves_nothing(project, monk
 def test_a_reused_copy_never_keeps_the_last_runs_file_list(project):
     """复用的副本要按这一次的原文件重写登记；沿用上次的，会把已经变过的文件当成没变。"""
     first = pr.create(project)
-    listed = first.root.parent / figcapture.COPY_BASELINE_FILE
+    listed = first.holder / figcapture.COPY_BASELINE_FILE
     before = json.loads(listed.read_text(encoding="utf-8"))
     pr.release(first)
     (project / "added.csv").write_text("x", encoding="utf-8")
@@ -432,7 +432,7 @@ def test_reusing_a_copy_never_follows_a_replaced_root(project, tmp_path):
 
 def test_an_unused_rerun_mark_does_not_reach_the_next_run(project):
     again = pr.restore(pr.create(project))
-    mark = again.root.parent / figcapture.COPY_RESTORED_FILE
+    mark = again.holder / figcapture.COPY_RESTORED_FILE
     assert mark.exists()
     pr.release(again)
     assert pr.create(project).root == again.root and not mark.exists()

@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -136,7 +137,8 @@ if not os.path.exists("fig.png"): raise SystemExit(3)""",
 fig.savefig("fig.png")
 subprocess.run([sys.executable, "-c", "from PIL import Image; Image.open('fig.png').load()"], check=True)""",
     "delete_old": """os.remove("fig.png"); assert not os.path.exists("fig.png"); fig.savefig("fig.png")""",
-    "write_text": """from pathlib import Path
+    "write_text": """from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 Path("note.txt").write_text("x"); assert Path("note.txt").read_text() == "x"; fig.savefig("fig.png")""",
     "absolute": """from pathlib import Path
 p = Path(__file__).parent / "fig.png"; p.unlink(); fig.savefig(p); assert p.stat().st_size > 100""",
@@ -231,6 +233,33 @@ def test_scripts_that_use_the_folder_above_work_and_lose_nothing(project, how):
     if how in written:
         name, text = written[how]
         assert (above / name).read_text(encoding="utf-8") == text
+
+
+@needs_worker
+def test_results_written_three_levels_up_through_a_helper_reach_the_user(project):
+    """路径经函数参数传递，看源码认不出来：两个脚本同时跑，结果都到真正的那一级，谁也不盖谁。"""
+    top = project.parent / "top"
+    deep = top / "mid" / "deep"
+    deep.mkdir(parents=True)
+    for n in ("1", "2"):
+        (deep / f"fig{n}.py").write_text(
+            "from pathlib import Path\nimport matplotlib.pyplot as plt\n"
+            "def destination(script):\n    return script.resolve().parent.parent.parent / 'results'\n"
+            "out = destination(Path(__file__))\nout.mkdir(exist_ok=True)\n"
+            f"(out / 'result.csv').write_text({n!r})\n"
+            f"fig, ax = plt.subplots()\nax.plot([1, 2])\nfig.savefig('fig{n}.png')\n",
+            encoding="utf-8",
+        )
+    with ThreadPoolExecutor(2) as threads:
+        built = list(
+            threads.map(
+                lambda n: pool.build(f"fig{n}.py", str(deep), "__main__"), ("1", "2"), timeout=120
+            )
+        )
+    assert all(w.replica is not None for w, _ in built), "这种写法认不出来，用的是副本"
+    texts = sorted(p.read_text(encoding="utf-8") for p in (top / "results").iterdir())
+    assert texts == ["1", "2"]
+    assert not (pr.base_dir() / "results").exists()
 
 
 @needs_worker

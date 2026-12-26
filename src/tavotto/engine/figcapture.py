@@ -5549,12 +5549,22 @@ def interpreter_dirs_within(root: str) -> tuple[str, ...]:
     return tuple(out)
 
 
-#: 副本备好那一刻原项目里每个文件的 `{相对路径: [大小, 修改时间]}`，放在副本目录旁边（ADR 0255）
+#: 副本备好那一刻原项目里每个文件的 `{相对路径: [大小, 修改时间]}`，放在这次运行的目录里（`copy_holder`，ADR 0255）
 COPY_BASELINE_FILE = "baseline.json"
 #: 同一处：父进程把用过的副本恢复原样后留下，运行进程凭它重跑一次（用掉即删）
 COPY_RESTORED_FILE = "restored"
 #: 失败信封里的事实：副本里存图失败，错误抛给过脚本
 SAVE_RAISED_IN_COPY = "save_raised_in_copy"
+#: 副本上面垫的空文件夹，项目真实有几级上级就垫几层：脚本往上走几级，都还在这次运行自己的目录里
+COPY_NEST = "="
+
+
+def copy_holder(root) -> str:
+    """副本根所在的这次运行的目录：去掉中间垫的那几层。记账、清单都放在这里。"""
+    here = os.path.dirname(os.path.abspath(root))
+    while os.path.basename(here) == COPY_NEST:
+        here = os.path.dirname(here)
+    return here
 
 
 class _CopiedProject:
@@ -5615,7 +5625,8 @@ class _CopiedProject:
         if self._baseline is None:
             try:
                 with _IO_OPEN(
-                    os.path.join(os.path.dirname(self._copy), COPY_BASELINE_FILE), encoding="utf-8"
+                    os.path.join(copy_holder(self._copy), COPY_BASELINE_FILE),
+                    encoding="utf-8",
                 ) as fh:
                     self._baseline = json.load(fh)
             except (OSError, ValueError):

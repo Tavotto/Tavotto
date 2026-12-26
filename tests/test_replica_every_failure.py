@@ -124,7 +124,7 @@ def restart(m, replica):
     """新进程：内存里的都没了，再清理一次。"""
     for table in (rp._ours, rp._kept, rp._late, pr._idle):
         table.clear()
-    holder = replica.root.parent
+    holder = replica.holder
     if holder.exists() and not holder.name.startswith("999999999"):
         left = holder.with_name("999999999-" + holder.name.partition("-")[2])
         holder.rename(left)
@@ -145,7 +145,7 @@ def cell(monkeypatch, project, reason, when, manifest, native):
     put(replica.root, "out/new.csv", NEW)
     put(replica.root, "old.csv", OLD)
     # 改写已有的那个有记账；新的那个是子进程写的，没有
-    (replica.root.parent / writejournal.JOURNAL_FILE).write_text(
+    (replica.holder / writejournal.JOURNAL_FILE).write_text(
         json.dumps(["w", "old.csv", True]) + "\n", encoding="utf-8"
     )
     if when == "放到一半崩溃":
@@ -285,7 +285,7 @@ def test_a_leftover_script_that_ends_later_is_kept_too(ready, monkeypatch):
         replica = pr.create(ready)
         rp.start(replica, relative_lands=True, native=False)
         put(replica.root, "out/new.csv", NEW)
-        holders.append(replica.root.parent)
+        holders.append(replica.holder)
     with monkeypatch.context() as m:
         _full(m, ready)
         pr._clear_when_done([*holders], rp.recover, [])
