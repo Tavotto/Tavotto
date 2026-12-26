@@ -2455,7 +2455,7 @@
     "fixSpec": "Ajustar também textos e linhas ao perfil",
     "columnsLabel": "Disposição",
     "columns": {
-      "auto": "Pela posição atual",
+      "auto": "Por conteúdo e posição",
       "1": "1 coluna",
       "2": "2 colunas",
       "3": "3 colunas"
@@ -2467,7 +2467,7 @@
       "fit": "Ajustar ao conteúdo"
     },
     "previewTitle": "Layout automático",
-    "previewBody": "Organiza as figuras, alinha os eixos e uniformiza os tamanhos de fonte.",
+    "previewBody": "Dá mais espaço aos gráficos detalhados, alinha os eixos e uniformiza os tamanhos das fontes.",
     "learnPro": "Saiba mais sobre o {{pro}}",
     "widthLockedTip": "Ao manter o tamanho da prancheta, a largura acompanha a prancheta",
     "gutterTip": "Arraste para ajustar as proporções"

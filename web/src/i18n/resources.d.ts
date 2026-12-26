@@ -10644,7 +10644,7 @@ export default interface Resources {
         "1": "1 列",
         "2": "2 列",
         "3": "3 列",
-        "auto": "按摆放位置"
+        "auto": "按内容和位置"
       },
       "columnsLabel": "排列",
       "fixSpec": "同时按规范修文字和线条",
@@ -10652,7 +10652,7 @@ export default interface Resources {
       "gapLabel": "图间距",
       "gutterTip": "拖动调整比例",
       "learnPro": "了解 {{pro}}",
-      "previewBody": "自动排列各图、对齐坐标轴并统一字号。",
+      "previewBody": "为细节较多的图留出更多空间，对齐坐标轴并统一字号。",
       "previewTitle": "一键排版",
       "target": {
         "auto": "自动",

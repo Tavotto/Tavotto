@@ -2408,7 +2408,7 @@
     "fixSpec": "同时按规范修文字和线条",
     "columnsLabel": "排列",
     "columns": {
-      "auto": "按摆放位置",
+      "auto": "按内容和位置",
       "1": "1 列",
       "2": "2 列",
       "3": "3 列"
@@ -2422,7 +2422,7 @@
     "widthLockedTip": "保持画布大小时用画布的宽度",
     "gutterTip": "拖动调整比例",
     "previewTitle": "一键排版",
-    "previewBody": "自动排列各图、对齐坐标轴并统一字号。",
+    "previewBody": "为细节较多的图留出更多空间，对齐坐标轴并统一字号。",
     "learnPro": "了解 {{pro}}"
   },
   "svgImport": {
