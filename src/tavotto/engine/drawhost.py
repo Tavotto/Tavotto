@@ -25,6 +25,7 @@ from . import (
     documents,
     drawlinks,
     drawstyle,
+    drawtone,
     layoutannotate as la,
     layoutdir,
     license as engine_license,
@@ -296,7 +297,8 @@ def propose(
         "parts": list(dict.fromkeys(names))[:40],
         "findings": svgdraw.findings(plan["changed"], page)
         + drawlinks.problems(links)
-        + drawstyle.feedback(plan["changed"]),
+        + drawstyle.feedback(plan["changed"])
+        + drawtone.notes(text),
         "links": links,
         "edits_missed": missed,
         "preview": shot,

@@ -1,4 +1,4 @@
-"""低饱和度约束只管机理图新绘的颜色，不能退回栅格或改动作者的原稿。"""
+"""收色只管从零画整张图时模型自己挑的颜色；点名的、约定俗成的、已有的和后续修改一律照给的值。"""
 
 from __future__ import annotations
 
@@ -9,7 +9,15 @@ import math
 
 import pytest
 
-from tavotto.engine import changeplan as cp, drawhost, svgdraw, svgrevise, vectorplan
+from tavotto.engine import (
+    changeplan as cp,
+    drawhost,
+    drawtone,
+    svgdraw,
+    svgrevise,
+    vectoredit,
+    vectorplan,
+)
 from tavotto.rendercore import svgimport
 
 PAGE = {"w": 180, "h": 128}
@@ -47,8 +55,10 @@ def rgb(value):
 
 def ok(color):
     red, green, blue = rgb(color)
+    saturation, spread = drawtone.LEVELS[0]
     return (
-        colorsys.rgb_to_hsv(red, green, blue)[1] <= 0.48 and max(rgb(color)) - min(rgb(color)) <= 80
+        colorsys.rgb_to_hsv(red, green, blue)[1] <= saturation / 100
+        and max(rgb(color)) - min(rgb(color)) <= spread
     )
 
 
@@ -69,28 +79,104 @@ def swatches(obj):
             yield stop["color"]
 
 
-def plan(svg=SAMPLE, canvas=CANVAS):
-    proposal = vectorplan.plan(canvas, [{"op": "draw_svg", "svg": svg}])
+def plan(svg=SAMPLE, canvas=CANVAS, instruction=None):
+    context = vectorplan.plan_context(instruction, None)
+    proposal = vectorplan.plan(canvas, [{"op": "draw_svg", "svg": svg}], context=context)
     assert proposal["ok"], proposal.get("errors")
     return proposal
 
 
-def test_every_new_object_and_stop_has_a_bounded_palette():
+def dots(*colours, keep=None):
+    attr = f" data-keep='{keep}'" if keep else ""
+    marks = "".join(
+        f"<circle cx='{10 + 12 * i}' cy='20' r='4' fill='{c}'/>" for i, c in enumerate(colours)
+    )
+    return f"<svg viewBox='0 0 180 128'{attr}>{marks}</svg>"
+
+
+def fills(proposal):
+    return [o["fill"] for o in proposal["objects"]]
+
+
+def test_colours_the_model_picked_for_a_new_figure_are_eased():
     result = plan()
     objects = result["objects"]
     assert {o["type"] for o in objects} >= {"text", "arrow", "path", "shape"}
-    assert all(ok(c) for o in objects for c in swatches(o))
     assert any(o.get("text") == "Feed #00ff00" for o in objects)
     assert any(o.get("color") == "#263a41" for o in objects)
-    assert any(o.get("color") == "#eed1c6" for o in objects)
-    assert svgdraw.links(SAMPLE, PAGE)[0]["problem"] is None
     assert result["echo_digest"] == plan()["echo_digest"]
+    (red,) = fills(plan(dots("#ff0000")))
+    assert red != "#ff0000" and ok(red)
+    assert svgdraw.links(SAMPLE, PAGE)[0]["problem"] is None
+
+
+@pytest.mark.parametrize(
+    ("instruction", "colour"),
+    [
+        ("品牌色用 #FF0000", "#ff0000"),
+        ("accent #0f0, please", "#00ff00"),
+        ("关键步骤用 rgb(0, 0, 255)", "#0000ff"),
+    ],
+)
+def test_a_colour_written_in_the_instruction_is_kept_by_the_program(instruction, colour):
+    other = "#ff00ff"
+    got = fills(plan(dots(colour, other), instruction=instruction))
+    assert got[0] == colour and got[1] != other
+    assert fills(plan(dots(colour, other)))[0] != colour
+
+
+@pytest.mark.parametrize(
+    "reason",
+    ["user", "reference", "canvas", "fluorescence", "indicator", "scale", "regulation", "standard"],
+)
+def test_declared_meaningful_colours_are_kept(reason):
+    keep = f"#00FF00:{reason}; #00f:{reason}"
+    got = fills(plan(dots("#00ff00", "#0000ff", "#ff0000", keep=keep)))
+    assert got[:2] == ["#00ff00", "#0000ff"] and got[2] != "#ff0000"
+
+
+@pytest.mark.parametrize("keep", ["#00ff00", "#00ff00:pretty", "green:user", "all:user"])
+def test_a_declaration_without_a_recognised_reason_is_ignored(keep):
+    assert fills(plan(dots("#00ff00", keep=keep))) != ["#00ff00"]
+
+
+def test_listing_everything_drops_the_whole_declaration_and_says_so():
+    many = ["#%02x0000" % (255 - 9 * i) for i in range(drawtone.MAX_KEEP + 1)]
+    listed = "; ".join(f"{c}:user" for c in many)
+    svg = dots(*many, keep=listed)
+    assert drawtone.declared(svg) == frozenset() and drawtone.notes(svg)
+    assert fills(plan(svg))[0] != many[0]
+    within = "; ".join(f"{c}:user" for c in many[: drawtone.MAX_KEEP])
+    assert fills(plan(dots(*many, keep=within)))[0] == many[0]
+    assert not drawtone.notes(dots(*many, keep=within))
+
+
+def test_a_colour_already_on_the_page_is_not_changed_in_the_new_figure():
+    old = plan(dots("#ff0000"), instruction="#ff0000")["objects"]
+    canvas = {"page": PAGE, "objects": old}
+    assert fills(plan(dots("#ff0000"), canvas)) == ["#ff0000"]
+    assert fills(plan(dots("#ff0000"))) != ["#ff0000"]
+
+
+TAB10 = "#1f77b4 #ff7f0e #2ca02c #d62728 #9467bd #8c564b #e377c2 #7f7f7f #bcbd22 #17becf".split()
+
+
+@pytest.mark.parametrize(
+    "colours",
+    [TAB10, ["#ff0000", "#0000ff", "#808080"], ["#d62728", "#8c564b"], ["#e60000", "#44525c"]],
+)
+def test_colours_that_could_be_told_apart_still_can(colours):
+    got = fills(plan(dots(*colours)))
+    for i, j in itertools.combinations(range(len(colours)), 2):
+        before = drawtone._apart(colours[i], colours[j])
+        if before >= drawtone.DISTINCT:
+            floor = min(before * drawtone.KEEP_RATIO, drawtone.ENOUGH)
+            assert drawtone._apart(got[i], got[j]) >= floor, (colours[i], colours[j])
 
 
 def test_colour_change_is_local_to_drawing_and_preserves_highlight_geometry():
     # SVG 原样导入与稿件精确修订仍保留原色。不能在渲染器、通用导入器或文件读取时改。
     exact = copy.deepcopy(svgimport.import_svg(SAMPLE)["objects"])
-    assert any(not ok(c) for o in exact for c in swatches(o))
     raw = svgdraw.to_objects(SAMPLE, PAGE)
     paper = plan()["objects"]
     assert [o["type"] for o in paper] == [o["type"] for o in raw]
@@ -125,46 +211,45 @@ def test_colour_change_is_local_to_drawing_and_preserves_highlight_geometry():
     assert svgimport.import_svg(SAMPLE)["objects"] == exact
 
 
-def test_data_labels_and_existing_palette_are_not_new_paint():
-    old = plan()["objects"]
-    title = next(o for o in old if o["type"] == "text")
-    title.update(color="#d000ff", name="Original", locked=True)
-    canvas = {"page": PAGE, "objects": old}
-    snapshot = copy.deepcopy(canvas)
-    result = plan("<svg><circle cx='140' cy='80' r='3' fill='#00ee44'/></svg>", canvas)
-    # vectorplan.plan 只返回变化项。旧画布、锁定字色和引入的对象应互相独立。
-    assert canvas == snapshot and len(result["objects"]) == 1
-    assert not {o["id"] for o in old} & {o["id"] for o in result["objects"]}
-    assert ok(result["objects"][-1]["fill"])
-
-
-def test_revision_limits_new_swatches_without_recolouring_a_moved_object():
+def test_later_edits_write_exactly_the_colour_asked_for():
     objects = plan()["objects"]
     title = next(o for o in objects if o.get("text") == "Interface")
-    title["color"] = "#ff0088"
     canvas = {"page": PAGE, "objects": objects}
-    new = "<g id='Cut'><circle cx='144' cy='61' r='4' fill='#f00'/><circle cx='152' cy='61' r='3' fill='#f00'/></g>"
-    edits = [{"old": ">Interface<", "new": ">Surface<"}, {"old": "</svg>", "new": new + "</svg>"}]
-    updated = vectorplan.plan(canvas, [{"op": "edit_drawing", "passes": [edits]}])
+    ctx = vectorplan.plan_context("改成纯绿", None)
+    changed = vectorplan.plan(
+        canvas, [{"op": "set", "id": title["id"], "set": {"color": "#00ff00"}}], context=ctx
+    )
+    assert changed["objects"][0]["color"] == "#00ff00"
+    mark = "<g id='Cut'><circle cx='144' cy='61' r='4' fill='#f00'/></g>"
+    edits = [
+        {"old": ">Interface<", "new": " fill='#ff00ff'>Surface<"},
+        {"old": "</svg>", "new": mark + "</svg>"},
+    ]
+    draft = svgrevise.write(objects, PAGE)
+    tag = next(line for line in draft.split("\n") if ">Interface<" in line)
+    recoloured = tag.replace(f"fill='{title['color']}'", "fill='#00ff00'")
+    assert recoloured != tag
+    edits[0] = {"old": tag, "new": recoloured}
+    updated = vectorplan.plan(canvas, [{"op": "edit_drawing", "passes": [edits]}], context=ctx)
     assert updated["ok"]
-    assert next(o for o in updated["objects"] if o.get("text") == "Surface")["color"] == "#ff0088"
-    added = [o for o in updated["objects"] if o["id"] not in {a["id"] for a in objects}]
-    assert len(added) == 2 and all(ok(o["fill"]) for o in added)
-    assert added[0]["fill"] == added[1]["fill"]
+    rows = updated["objects"]
+    assert next(o for o in rows if o.get("text") == "Interface")["color"] == "#00ff00"
+    assert next(o for o in rows if o.get("shape") == "ellipse" and o["w"] == 8)["fill"] == "#ff0000"
 
 
-def test_colour_and_texture_rule_reaches_every_generation_prompt():
+def test_guidance_reaches_every_generation_prompt():
     for text in [
         drawhost.guide(CANVAS)["writing_rules"],
         svgdraw.offer_block(PAGE),
         svgdraw.revise_system(PAGE),
         svgdraw.revise_parts_system(PAGE),
         svgrevise.system(PAGE),
-        vectorplan.system_prompt("zh"),
-        vectorplan.reference_block(),
     ]:
-        assert "低饱和" in text and "高光" in text
-    assert "低饱和" in svgdraw.revise_prompt(SAMPLE, "局部剖面", [], False)
+        assert "data-keep" in text and str(drawtone.MAX_KEEP) in text
+        assert "照原色" in text
+        assert all(word in text for word in ("渐变底", "玻璃高光", "球面反光", "外发光", "投影"))
+    for text in [vectorplan.system_prompt("zh"), svgdraw.revise_prompt(SAMPLE, "剖面", [], False)]:
+        assert "玻璃高光" in text and "照原" in text
 
 
 def test_actual_review_checks_colours_on_the_painted_preview(monkeypatch):
@@ -180,7 +265,7 @@ def test_actual_review_checks_colours_on_the_painted_preview(monkeypatch):
     monkeypatch.setattr(cp, "_structured", lambda *a, **kw: {"edits": []})
     first = {"ops": [{"op": "draw_svg", "svg": SAMPLE}], "drawing": {"svg": SAMPLE}}
     assert cp.revise_drawing(first["drawing"], first, "绘图", CANVAS) is first
-    assert seen == [expected] and all(ok(c) for row in expected for c in row)
+    assert seen == [expected]
 
 
 @pytest.mark.parametrize("step", [17])
@@ -238,50 +323,47 @@ def add_surface(tokens=None):
     "mapping",
     [None, {"roles.accent.fill": "#ff2400", "roles.accent.line": "#1653ff", "stroke.normal": 0.9}],
 )
-def test_draw_with_frame_palette_keeps_roles_and_explicit_text_distinct(mapping):
-    op = add_surface(mapping)
-    source = copy.deepcopy(op)
-    ordinary = vectorplan.plan(CANVAS, [op])
-    assert ordinary["ok"]
-    assert next(o["color"] for o in ordinary["objects"] if o.get("text") == "Contact") == "#0022ef"
-    ctx = vectorplan.plan_context("按参考图画完整示意图", None, draw=True)
-    drawing = vectorplan.plan(CANVAS, [op], context=ctx)
-    assert drawing["ok"] and source == op
-    rows = drawing["objects"]
-    assert [o["id"] for o in rows] == [o["id"] for o in ordinary["objects"]]
-    assert all(ok(c) for o in rows for c in swatches(o))
+def test_added_items_roles_and_frame_tokens_are_written_as_given(mapping):
+    result = vectorplan.plan(
+        CANVAS, [add_surface(mapping)], context=vectorplan.plan_context("按参考图画", None)
+    )
+    assert result["ok"]
+    rows = result["objects"]
+    assert next(o["color"] for o in rows if o.get("text") == "Contact") == "#0022ef"
     surface = next(o for o in rows if o.get("shape") == "ellipse")
-    for field in ("fill", "color"):
-        ref = surface["styleRefs"][field]
-        assert ref["v"] == surface[field]
-        if mapping:
-            frame = next(o for o in rows if o.get("frameBox"))
-            values = frame["styleTokens"]["values"]
-            assert values[ref["ref"]] == ref["v"]
-            assert values["stroke.normal"] == 0.9
-    # 之后手改样式变量仍能换色，且不必遵守生成图的自动约束。
+    if mapping:
+        assert (surface["fill"], surface["color"]) == ("#ff2400", "#1653ff")
+    # 同一角色先后两次添加，颜色必须一样。
+    again = vectorplan.plan({"page": PAGE, "objects": rows}, [add_surface(mapping)])
+    second = next(o for o in again["objects"] if o.get("shape") == "ellipse")
+    assert (second["fill"], second["color"]) == (surface["fill"], surface["color"])
     change = {"op": "set_tokens", "tokens": {"roles.accent.fill": "#0000ff"}}
     if mapping:
-        change["frame"] = frame["id"]
-    from tavotto.engine import vectoredit
-
+        change["frame"] = next(o for o in rows if o.get("frameBox"))["id"]
     new = vectoredit.apply_ops(rows, [change], {}, PAGE)
-    edited = next(o for o in new["objects"] if o["id"] == surface["id"])
-    assert edited["fill"] == "#0000ff"
-    assert edited["styleRefs"]["fill"]["v"] == edited["fill"]
+    assert next(o for o in new["objects"] if o["id"] == surface["id"])["fill"] == "#0000ff"
 
 
-def test_change_only_new_text_ink_in_drawing_and_preserve_normal_edit():
-    canvas = {"page": PAGE, "objects": plan()["objects"]}
-    title = next(o for o in canvas["objects"] if o.get("text") == "Interface")
-    title["color"] = "#ff3300"
-    op = {"op": "set", "id": title["id"], "set": {"color": "#f80509"}}
-    manual = vectorplan.plan(canvas, [op])["objects"][0]
-    assert manual["color"] == "#f80509"
-    ctx = vectorplan.plan_context("改标签颜色", None, draw=True)
-    p = vectorplan.plan(canvas, [op], context=ctx)
-    assert p["ok"] and ok(p["objects"][0]["color"])
-    assert p["changes"][0]["after"] == p["objects"][0]["color"]
-    move = {"op": "move", "id": title["id"], "by_mm": [2, 0]}
-    moved = vectorplan.plan(canvas, [move], context=ctx)["objects"][0]
-    assert moved["color"] == title["color"] == "#ff3300"
+def test_the_plan_route_does_not_recolour_adds_or_sets_after_a_drawing():
+    """续改批里常带 `draw: true`（前端记住了机理图入口）：同一角色两次添加、改色都得是给定值。"""
+    from tavotto import app
+
+    app.app.config["TESTING"] = True
+    client = app.app.test_client()
+    mapping = {"roles.accent.fill": "#ff2400", "roles.accent.line": "#1653ff"}
+
+    def post(canvas, ops, **extra):
+        r = client.post("/api/vector-edit/plan", json={"canvas": canvas, "ops": ops, **extra})
+        assert r.status_code == 200 and r.get_json()["ok"], r.get_json()
+        return r.get_json()["objects"]
+
+    def surface(rows):
+        return next(o for o in rows if o.get("shape") == "ellipse")
+
+    first = post(CANVAS, [add_surface(mapping)])
+    second = post(CANVAS, [add_surface(mapping)], draw=True)
+    assert surface(second)["fill"] == surface(first)["fill"] == "#ff2400"
+    title = next(o for o in first if o.get("text") == "Contact")
+    op = {"op": "set", "id": title["id"], "set": {"color": "#00ff00"}}
+    (changed,) = post({"page": PAGE, "objects": first}, [op], draw=True)
+    assert changed["color"] == "#00ff00"

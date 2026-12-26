@@ -48,6 +48,7 @@ from . import (
     drawhost,
     drawlinks,
     drawstyle,
+    drawtone,
     figure_facts as facts_mod,
     figureverify,
     interference,
@@ -4090,12 +4091,10 @@ def _validate_vector_ops(
     reference: bool = False,
     selected: list[str] | None = None,
     unlisted: list[str] | None = None,
-    *,
-    draw: bool = False,
 ) -> dict:
     vectormeasure.new_pass(measure)  # 模型答题期间数据可能变了：干跑重新取输入状态，不沿用答题前的
     return vectorplan.validate_ops(
-        obj, canvas, instruction, measure, locale, reference, selected, unlisted, draw=draw
+        obj, canvas, instruction, measure, locale, reference, selected, unlisted
     )
 
 
@@ -4160,7 +4159,7 @@ def ask_vector_edits(
         if whole and isinstance(obj, dict) and isinstance(obj.get("svg"), str):
             obj = {**obj, "ops": [*(obj.get("ops") or []), {"op": "draw_svg", "svg": obj["svg"]}]}
         return _validate_vector_ops(
-            obj, canvas, instruction, measure, locale, reference, selected, unlisted, draw=draw
+            obj, canvas, instruction, measure, locale, reference, selected, unlisted
         )
 
     def ask(said: str) -> dict:
@@ -4213,16 +4212,17 @@ def ask_vector_edits(
         ),
         None,
     )
+    request = None
     if whole and broken is not None and "data-detail" in str(broken["op"].get("svg") or ""):
+        # 读不出续画清单（写法含糊、超限、还夹带别的操作）就当普通的坏稿，走下面原有的修补轮
+        if not out["ops"] and not any(u is not broken and u.get("op") for u in out["unhandled"]):
+            try:
+                request = drawdetail.read(str(broken["op"]["svg"]), svgdraw.detail_source)
+            except ValueError as exc:
+                LOG.info("续画清单读不出来，改走修补: %s", exc)
+    if request is not None:
+        _stop_if(stopped)
         try:
-            request = drawdetail.read(str(broken["op"]["svg"]), svgdraw.detail_source)
-        except ValueError as exc:
-            raise PlanFailure("change_plan_model_failed", "incomplete detail groups") from exc
-        if request is not None:
-            # 只续一张整图。不让别的操作跟进来，也不让不完整的稿件进入方案。
-            if out["ops"] or any(u is not broken and u.get("op") for u in out["unhandled"]):
-                raise PlanFailure("change_plan_model_failed", "mixed detail drawing")
-            _stop_if(stopped)
             completed = _structured(
                 svgdraw.revise_parts_system(canvas.get("page")),
                 request.prompt(instruction),
@@ -4235,8 +4235,17 @@ def ask_vector_edits(
             final = validate({"ops": [{"op": "draw_svg", "svg": completed["svg"]}]})
             if _draw_op(final) is None:
                 raise PlanFailure("change_plan_model_failed", "incomplete drawing")
-            final["unhandled"].extend(u for u in out["unhandled"] if u is not broken)
-            return {**final, "drawing": completed}
+        except PlanFailure as exc:
+            _stop_if(stopped)
+            # 首稿用户已经付过费：画得成一张图就交首稿并说明缺哪几处，画不成才报失败（可重试）
+            draft = _first_draft(request, canvas, validate)
+            if draft is None:
+                raise
+            LOG.info("补画那次没有回来，用首稿: %s", exc.code)
+            draft["unhandled"].extend(u for u in out["unhandled"] if u is not broken)
+            return draft
+        final["unhandled"].extend(u for u in out["unhandled"] if u is not broken)
+        return {**final, "drawing": completed}
 
     if whole and broken is not None:
         # 整段 SVG 读不进来（多半是一处标签没写好）：只请它改那一处，不整张重画
@@ -4278,6 +4287,28 @@ def ask_vector_edits(
             ):
                 out = again
     return out
+
+
+def _first_draft(request, canvas: dict, validate: Callable[[dict], dict]) -> dict | None:
+    """补画没回来时，首稿能不能独立成图：有实物、关系两端不落在空组上。能则回方案（带缺哪几处），不能回 None。"""
+    svg = request.draft()
+    pending = [p.name for p in request.parts]
+    ends = {
+        drawdetail.same_name(link[k])
+        for link in svgdraw.links(svg, canvas.get("page"))
+        for k in ("from", "to")
+        if link[k]
+    }
+    # 关系的某一端是空的（它自己待画，或里面只引用了待画的部件）：箭头指向空处，首稿不能当成稿
+    if drawdetail.hollow(svg, ends, svgdraw.detail_source):
+        return None
+    final = validate({"ops": [{"op": "draw_svg", "svg": svg}]})
+    if _draw_op(final) is None:
+        return None
+    if all(o["type"] == "text" for o in svgdraw.to_objects(svg, canvas.get("page"))):
+        return None
+    final["unhandled"].append(drawdetail.missing_note(pending))
+    return {**final, "drawing": {"svg": svg}}
 
 
 def _draw_op(proposal: dict) -> dict | None:
@@ -4552,7 +4583,7 @@ def revise_drawing(
     page = canvas.get("page")
     objects = svgdraw.drawn_objects(drawing["svg"], page)
     geometry = svgdraw.findings(objects, page)
-    before = geometry + drawstyle.feedback(objects)
+    before = geometry + drawstyle.feedback(objects) + drawtone.notes(drawing["svg"])
     listed = svgdraw.links(drawing["svg"], page)
     svg, approved = _edited_svg(
         drawing["svg"], instruction, canvas, before, selection, images, images_sent, review=listed

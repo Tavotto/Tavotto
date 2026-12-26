@@ -63,7 +63,7 @@ def muted(color: str) -> bool:
     # 独立重算接受条件。原照、原文、对照色板不参与。
     channels = bytes.fromhex(color.removeprefix("#"))
     spread = max(channels) - min(channels)
-    return spread <= 80 and spread * 100 <= max(channels) * 48
+    return spread <= 150 and spread * 100 <= max(channels) * 65
 
 
 def report() -> dict:

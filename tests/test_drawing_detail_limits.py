@@ -88,14 +88,15 @@ def test_long_drawing_uses_one_detail_answer_and_retains_every_section_after_rev
 
 def test_length_limits_allow_the_last_character_and_reject_the_next():
     sheet, fill = sections(1)
-    sheet = sheet.ljust(drawdetail.MAX_SHEET_CHARS)
+    pad = drawdetail.MAX_SHEET_CHARS - len(sheet)
+    sheet = sheet.replace("</svg>", " " * pad + "</svg>")
     request = drawdetail.read(sheet, PREPARE)
     data = fill["parts"][0]
     data["svg"] = data["svg"].ljust(drawdetail.MAX_FILL_CHARS)
     ok = drawdetail.complete(request, fill, PREPARE)
     assert ok["instances"] == {"Inside_0": 1}
     with pytest.raises(ValueError, match="too long"):
-        drawdetail.read(sheet + " ", PREPARE)
+        drawdetail.read(sheet.replace("</svg>", " </svg>"), PREPARE)
     data["svg"] += " "
     with pytest.raises(ValueError, match="detail source"):
         drawdetail.complete(request, fill, PREPARE)

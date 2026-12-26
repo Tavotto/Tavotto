@@ -178,14 +178,15 @@ def test_duplicated_sparkles_on_a_single_disc_are_not_a_series():
 def test_reference_and_small_manual_artwork_share_the_default_without_forcing_a_restyle():
     prompt = vectorplan.system_prompt("zh")
     reference = vectorplan.reference_block()
-    assert "哑光" in prompt and "分组" in prompt and "高光" in prompt
-    assert "用户" in reference and "参考图" in reference and "光泽" in reference
+    assert "哑光" in prompt and "分组" in prompt and "玻璃高光" in prompt
+    assert "参考图" in reference and "照搬参考图配色" in reference
 
 
 def test_style_prompts_do_not_instruct_the_model_to_draw_highlights_by_default():
     prompt = svgdraw.writing_rules(PAGE)
-    assert "剖面和高光" not in prompt and "球面高光" in prompt
-    assert "已有" in prompt and "光源" in prompt
+    assert "剖面和高光" not in prompt and "局部高光" not in prompt
+    assert "玻璃高光" in prompt and "不要用大面积底色块" in prompt
+    assert "已有" in prompt and "明度分面" in prompt
 
 
 def test_revision_only_reviews_the_material_of_added_or_repainted_objects():

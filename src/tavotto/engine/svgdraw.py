@@ -2,7 +2,7 @@
 
 分工：**怎么画、画在哪、谁盖住谁全由模型定**，程序不挪位置、不改大小、不换前后顺序。程序负责
 把写法收干净（`tidy`）、换成画布对象（`to_objects`，解析走 `rendercore.svgimport` 的受限解析器）、
-对新绘颜色设定低饱和上限（`drawn_objects`），量出确定的毛病给看图修正那一轮参考（`findings`）。
+把整张新图里模型自选的过艳颜色收一收（`drawn_objects`），量出确定的毛病给看图修正那一轮参考（`findings`）。
 
 一个 SVG 单位 = 页面上 1 mm，原点 = 页面左上角。"""
 
@@ -13,7 +13,8 @@ import re
 
 from .. import richtext
 from ..rendercore import svgimport
-from . import agentobjects, drawclean, drawlinks, mechcheck, scenecurves, vectorgeom
+from . import agentobjects, drawclean, drawdetail, drawlinks, mechcheck, scenecurves, vectorgeom
+from .drawdetail import drop_comments as _drop_comments
 
 PT = svgimport.MM_PER_PT
 #: 组最多几层、一条虚线最多几段（与 `profiles/agent_objects.json` 的预算同一个数，超出的收拢，不为它退回整张图）
@@ -40,7 +41,7 @@ _WRITING = """## 先想清楚
 - 按证据选端点：`A -> B` 单向，`A ⊣ B` 抑制（在 B 端画垂直短横），`A ↔ B` 双向、`A ⇌ B` 可逆（相反的两箭头，分别标清条件），`A — B` 无向关联（无箭头）。清单和实图逐条一致，尾挨着来源，尖或端横线挨着目标。引线和局部放大框不列入关系。
 - 以指令和原文为准。保留可能、预测、间接、对照组及适用条件，写进关系说明，在图上用短标签或图例交代含义。不要把相关升级为因果，不把并列状态串成时间线。核对电荷符号、上下标、单位与各分图里的同一对象。
 - 构图：主体要大，阅读顺序一眼看得出，留白匀称，各块对齐。需要时才配局部放大，放大的内容要和原处对得上，用细线连到取样的位置。
-- 每张图按科研插画绘制，遵循所在学科的表达习惯。风格由你按题目选，可用线描、剖面线、平涂或灰阶配强调色。主色精简，同类同色，关键差异也用形状、线型或短标签表示。用户指定了风格或配色就照做。已有图稿按原图延续，不改无关部分。
+- 每张图按科研插画绘制，遵循所在学科的表达习惯。风格由你按题目选，可用线描、剖面线、平涂或灰阶配强调色。主色精简，同类同色，关键差异也用形状、线型或短标签表示。主轮廓、次轮廓、引线三档线宽。用户指定了风格或配色就照做。已有图稿按原图延续，不改无关部分。要耐看、克制、精致，像顶级期刊里的插图，不像演示文稿的模板；不要用大面积底色块和装饰性的外框来撑场面。
 - 把微观结构真的画出来：由许多小单元组成的东西就画出那一堆，挨着的真的挨着，形状和大小有自然的变化。
 - 科学关系要准：接触的真的接触，包在里面的真的在里面，谁盖住谁要对（后写的盖住先写的）；箭头的方向和指到的地方要对；同一样东西在各个阶段、放大图里长得一样。
 
@@ -71,8 +72,9 @@ _ILLUSTRATION = """## 每张图的画法（所有题材和复杂度）
 - 先沿原文理出主过程、并行分支、回路、对照和证据强弱。复杂题直接交付一张完整的科研插图。不要把各阶段缩成排成一行的方框，也别用成百个相同小点冒充结构。
 - 让读者能从总览追到真正起作用的界面。需要多个尺度时，以共享形态或取样线连接实物、剖面、局部放大。放大处保持接触侧、朝向、空隙和相邻物。并列状态共享视角。空间与对应关系优先于装饰。
 - 复杂度来自拓扑、尺度与材料界面。按人手绘制期刊插图的次序，先用轮廓交代主次、接触、包含与前后，再分色，最后只在需要解释结构的局部加纹理。留出沿主线阅读的空白。
-- 所有新画的部分使用低饱和配色，连同深色线条、强调色、渐变色标与图例。保持原文的类别对应，用明度、轮廓和线型区分，不能靠刺眼的纯色。落图时会收低过饱和的颜色，留足明暗差。
-- 优先清晰线描与成块的哑光底色。外轮廓清晰、内部结构细一档、引线更轻。按画面共用一个光源，允许细而短的高光沿折面、液面或曲面走向增强质感。用相邻明度区分切面，少量顺形排线解释断面。不要给每个对象套同样的球面高光、金属渐变、厚阴影或油画笔触。
+- 配色默认克制：自己挑的颜色饱和度适中偏低，像期刊插图，同时保证主次一眼分得开。用户点名的颜色（色值、颜色名、品牌色）、页面上和参考图里已有的颜色、学科约定俗成的颜色（荧光通道、酸碱指示色、定量色标、上调红下调蓝等）照原色。从零画整图时，过艳的颜色落图时会收低，要照原色的写在根标签上：`<svg data-keep='#RRGGBB:理由; #RRGGBB:理由'>`，理由取 user、reference、canvas、fluorescence、indicator、scale、regulation、standard 之一，最多 {keep} 个，超过则整份不认。漏写的会被收低。指令里写明的色值和页面上已有的颜色不写也会保留。
+- 优先清晰线描与成块的哑光底色。外轮廓清晰、内部结构细一档、引线更轻。体积感靠明度分面、轮廓粗细和少量顺形排线。
+- 不画装饰性效果：渐变底、玻璃高光条、球面反光、外发光、投影都不用。渐变只用在本身带信息的地方（浓度梯度、色标、场的分布）。用户点名要的效果照做。
 - 同类结构用相同的符号与线宽，天然轮廓可有几种相互呼应的形态。不要给几何边、定量数据或重复对照添加随机抖动，避免复制章印般的装饰。文字保持可编辑。
 - 用 `<defs><g id='部件'>…</g></defs>` 保存一套可编辑的轮廓、剖面和内部线条。`<use href='#部件' x='…' y='…'/>` 逐个放置。共享的细节只写一次，条件差异、文字和箭头单独画。必要时把一排再存为一个组复用。总计不要超过 2000 个可编辑对象。
 - 上面的篇幅建议针对起稿时的单次回答。审图时只改局部，不因成稿超过这个长度就删掉细节。
@@ -81,14 +83,17 @@ _ILLUSTRATION = """## 每张图的画法（所有题材和复杂度）
 
 def writing_rules(page: dict | None) -> str:
     w, h = _page(page)
-    return _WRITING.replace("{w}", f"{w:g}").replace("{h}", f"{h:g}") + "\n\n" + _ILLUSTRATION
+    from .drawtone import MAX_KEEP
+
+    illustration = _ILLUSTRATION.replace("{keep}", str(MAX_KEEP))
+    return _WRITING.replace("{w}", f"{w:g}").replace("{h}", f"{h:g}") + "\n\n" + illustration
 
 
 SURE = "用户点的是「绘制机理图」：这次就是要从零画一整张，一定回 `draw_svg`；指令只有一个题目时，由你决定讲清它需要画哪些东西。"
 
 
 _DETAIL = """优先在一个 SVG 内直接画完。仅在复杂轮廓确实一次写不下时，可以再用一次回答补充细节。
-第一份 SVG 仍须完整闭合，先画出全部分区、叠放、主轮廓、关键关系、图例和文字。把暂未画完的部件写成 `<g id='唯一组名' data-detail='要画什么、局部坐标与尺寸、光源、材质和接触侧'/>`。在它外面写好 transform，或在 defs 里定义并用 use 放好每个实例。只在要续画的空组上写这个属性，最多 12 处。每个 id 不超过 60 个字符，说明写在组内属性中，全部计入首稿篇幅。不要在 data-link 的连线里放待画组。不要留空标签、待定箭头或让程序替你布局。下一问会一次补完所有空组。"""
+第一份 SVG 仍须完整闭合，先画出全部分区、叠放、主轮廓、关键关系、图例和文字。把暂未画完的部件写成 `<g id='唯一组名' data-detail='要画什么、局部坐标与尺寸、光源、材质和接触侧'/>`。在它外面写好 transform，或在 defs 里定义并用 use 放好每个实例。只在要续画的空组上写这个属性，最多 12 处。每个 id 不超过 60 个字符，说明写在组内属性中。这一份总图（含这些说明）不超过 28000 个字符，下一问补进去的内容合计不超过 25000 个字符，超了会作废。不要在 data-link 的连线里放待画组。不要留空标签、待定箭头或让程序替你布局。下一问会一次补完所有空组。"""
 
 
 def offer_block(page: dict | None, sure: bool = False) -> str:
@@ -184,9 +189,9 @@ def revise_prompt(
             else "这次没有附图，请对照坐标检查。",
             "依次看：指令提到的有没有漏画、画错；该看见的东西有没有被盖住；接触、包含、相接的地方有没有错位或裂缝；箭头的方向和落点；"
             "文字有没有压住线、图形或别的字，有没有超出框；引线有没有指准、有没有穿过别的字；有没有认不出是什么又没标名字的东西；布局是否偏在一边、留白是否匀称。",
-            "所有新画的部分保持低饱和。保留解释曲面与厚度的局部高光。"
-            "检查是否有多余的球面高光、反复的镜面条带、重影或油画质感。除非正文、数据或用户需要，"
-            "用结构轮廓、色面和顺形细线交代层次。保留有科学含义的颜色、比例、材料、局部和限定词。",
+            "再看有没有装饰性效果：渐变底、玻璃高光条、球面反光、外发光、投影。有就在 `edits` 里改成平涂、明度分面、轮廓粗细和少量排线；"
+            "带信息的渐变（浓度梯度、色标）和用户点名要的效果保留。自己挑的颜色保持克制；点名的、参考的、约定俗成的颜色照原色，并写在根标签的 `data-keep` 上。"
+            "保留有科学含义的比例、材料、局部和限定词。",
             *_links_block(links or []),
             *(["程序量出来的问题：", *[f"- {line}" for line in found]] if found else []),
             "<svg_now>",
@@ -224,16 +229,6 @@ _ENTITY = re.compile(r"&([A-Za-z][A-Za-z0-9]*);")
 def _attr(attrs: str, name: str) -> str | None:
     m = re.search(rf"(?<![\w-]){name}\s*=\s*{_VALUE}", attrs)
     return m.group(m.lastindex) if m else None
-
-
-def _drop_comments(text: str) -> str:
-    """去掉 `<!-- … -->`。逐段往后找：正则在一串没闭合的 `<!--` 上是平方级。"""
-    out, i = [], 0
-    while (a := text.find("<!--", i)) >= 0 and (b := text.find("-->", a + 4)) >= 0:
-        out.append(text[i:a])
-        i = b + 3
-    out.append(text[i:])
-    return "".join(out)
 
 
 def _drop_elements(text: str) -> str:
@@ -356,8 +351,6 @@ def tidy(svg: object, page: dict | None) -> tuple[str, dict[str, str]]:
     cleaned = head + text[root.end() :]
     if "data-detail" in cleaned:
         # 只有声明了空组的整图才需要额外读结构。普通图及通用 SVG 粘贴保持原有开销。
-        from . import drawdetail
-
         try:
             missing = drawdetail.unfinished(cleaned, names)
         except ValueError as exc:
@@ -512,11 +505,12 @@ def _measure_region(objects: list[dict]) -> list[dict]:
     return drawclean.tidy_paths(rows, agentobjects.table()["budgets"]["max_objects"])
 
 
-def drawn_objects(svg: object, page: dict | None) -> list[dict]:
-    """预览、审图和应用都看同一套颜色。续改中还原单个对象仍用保真的 `to_objects`。"""
+def drawn_objects(svg: object, page: dict | None, kept: frozenset[str] = frozenset()) -> list[dict]:
+    """从零画的整张图落地后的对象：`kept` 与稿子里 `data-keep` 声明的颜色照原样，其余过艳的收低。
+    续改、逐项添加不走这里，给什么色写什么色。"""
     from . import drawtone
 
-    return [drawtone.ink(o) for o in to_objects(svg, page)]
+    return drawtone.tone(to_objects(svg, page), kept | drawtone.declared(svg))
 
 
 def links(svg: object, page: dict | None) -> list[dict]:

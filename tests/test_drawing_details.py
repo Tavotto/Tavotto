@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from tavotto.engine import changeplan as cp, svgdraw, vectorplan as vp
+from tavotto.engine import changeplan as cp, drawdetail, svgdraw, vectorplan as vp
 
 PAGE = {"w": 180, "h": 128}
 CANVAS = {"page": PAGE, "objects": []}
@@ -85,7 +85,7 @@ def test_one_pass_complex_art_has_no_extra_request(monkeypatch):
     out = cp.ask_vector_edits("画出完整的分区和剖面", CANVAS, draw=True)
     assert out["ops"] == [op(ART)] and len(calls) == 1
     assert "data-detail" in calls[0]["user"]
-    assert "光源" in calls[0]["user"] and "证据" in calls[0]["user"]
+    assert "明度分面" in calls[0]["user"] and "证据" in calls[0]["user"]
 
 
 def test_skeleton_cannot_be_planned_even_if_some_other_elements_are_visible():
@@ -201,7 +201,7 @@ def test_edits_cannot_erase_a_completed_detail(monkeypatch):
 def test_complexity_does_not_mean_gloss_on_everything():
     # 桌面和宿主的起稿、长稿、审图共用这段写法。保留模型和用户的风格选择权。
     rules = svgdraw.writing_rules(PAGE)
-    assert "哑光" in rules and "球面高光" in rules
+    assert "哑光" in rules and "球面反光" in rules
     assert "排线" in rules and "拓扑" in rules
     assert "用户" in rules and "分支" in rules
     assert all(
@@ -239,17 +239,19 @@ def test_placement_notes_have_the_sheet_budget_and_are_not_echoed_twice(monkeypa
     ],
 )
 def test_invalid_detail_source_stops_before_any_followup(monkeypatch, replacement):
-    calls = run(monkeypatch, answer(SHEET.replace(GRAIN, replacement)))
+    # 续画清单读不出来就走原有的修补轮，不去要局部。
+    calls = run(monkeypatch, answer(SHEET.replace(GRAIN, replacement)), {"edits": []})
     with pytest.raises(cp.PlanFailure):
         cp.ask_vector_edits("复杂图", CANVAS, draw=True)
-    assert len(calls) == 1
+    assert len(calls) == 2 and "<parts>" not in calls[1]["user"]
 
 
 def test_extra_ops_are_not_silently_lost(monkeypatch):
-    calls = run(monkeypatch, {"ops": [op(SHEET), op(ART)]})
-    with pytest.raises(cp.PlanFailure):
-        cp.ask_vector_edits("只画一张图", CANVAS, draw=True)
-    assert len(calls) == 1
+    calls = run(monkeypatch, {"ops": [op(SHEET), op(ART)]}, {"edits": []})
+    out = cp.ask_vector_edits("只画一张图", CANVAS, draw=True)
+    assert len(calls) == 2 and "<parts>" not in calls[1]["user"]
+    assert out["ops"] == [op(ART)]
+    assert [u["op"]["svg"] for u in out["unhandled"] if u.get("op")] == [SHEET]
 
 
 def test_no_result_on_cancel_after_supplying_parts(monkeypatch):
@@ -271,10 +273,10 @@ def test_detail_overview_cannot_put_an_arrow_at_the_mercy_of_the_next_turn(monke
     # data-link 的箭杆、端点应在首轮清单中画完，续画不得送入一个空的语义箭头。
     opening = "<g id='Flow' data-link='1'>"
     raw = SHEET.replace(WINDOW, "").replace(opening, opening + WINDOW)
-    calls = run(monkeypatch, answer(raw))
+    calls = run(monkeypatch, answer(raw), {"edits": []})
     with pytest.raises(cp.PlanFailure):
         cp.ask_vector_edits("画机制和放大图", CANVAS, draw=True)
-    assert len(calls) == 1
+    assert len(calls) == 2 and "<parts>" not in calls[1]["user"]
 
 
 @pytest.mark.parametrize("label", ["url(#Grain)", "row id='Contact'", 'state href="#phase"'])
@@ -295,3 +297,67 @@ def test_circle_invisible_in_every_copy_does_not_satisfy_the_assignment(monkeypa
     with pytest.raises(cp.PlanFailure):
         cp.ask_vector_edits("分区", CANVAS, draw=True)
     assert len(calls) == 2
+
+
+PLAIN_SHEET = ART.replace(f'<g id="剖面">{INSET}</g>', WINDOW)
+
+
+@pytest.mark.parametrize(
+    "second",
+    [cp.PlanFailure("change_plan_model_timeout", "t"), {"parts": []}, {"nonsense": 1}],
+)
+def test_a_usable_first_sheet_survives_a_failed_second_answer(monkeypatch, second):
+    calls = run(monkeypatch, answer(PLAIN_SHEET), second)
+    out = cp.ask_vector_edits("分区", CANVAS, draw=True)
+    assert len(calls) == 2
+    assert "data-detail" not in out["drawing"]["svg"]
+    assert out["ops"] == [op(out["drawing"]["svg"])]
+    assert vp.plan(CANVAS, out["ops"])["ok"]
+    (note,) = out["unhandled"]
+    assert note["code"] == "detail_missing" and note["count"] == 1 and "剖面" in note["reason"]
+
+
+@pytest.mark.parametrize(
+    "empty", ["<g id='剖面' data-detail='face'></g>", "<g id='剖面' data-detail='face' >\n </g>"]
+)
+def test_an_empty_pair_of_tags_is_a_pending_group(monkeypatch, empty):
+    calls = run(monkeypatch, answer(SHEET.replace(WINDOW, empty)), FILLS)
+    out = cp.ask_vector_edits("分区", CANVAS, draw=True)
+    expected = ART.replace(f'<g id="剖面">{INSET}</g>', f"<g id='剖面'>{INSET}</g>")
+    assert len(calls) == 2 and out["ops"] == [op(expected)]
+
+
+def test_comments_in_the_sheet_and_the_parts_are_just_dropped(monkeypatch):
+    noisy = SHEET.replace("<defs>", "<!-- left panel --><defs>")
+    fill = {"parts": [{**p, "svg": "<!-- part -->" + p["svg"]} for p in FILLS["parts"]]}
+    calls = run(monkeypatch, answer("<?xml version='1.0'?>" + noisy), fill)
+    out = cp.ask_vector_edits("分区", CANVAS, draw=True)
+    assert len(calls) == 2 and out["ops"] == [op(ART)]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        SHEET.replace("</svg>", " " * 28_000 + "</svg>"),
+        SHEET.replace(
+            "</svg>", "".join(f"<g id='x{i}' data-detail='d'/>" for i in range(12)) + "</svg>"
+        ),
+    ],
+)
+def test_a_sheet_over_the_limits_goes_to_the_existing_repair_round(monkeypatch, bad):
+    repaired = [
+        {"old": GRAIN, "new": f"<g id='Grain'>{BEAD}</g>"},
+        {"old": WINDOW, "new": f'<g id="剖面">{INSET}</g>'},
+    ]
+    if "id='x0'" in bad:
+        repaired += [{"old": f"<g id='x{i}' data-detail='d'/>", "new": ""} for i in range(12)]
+    calls = run(monkeypatch, answer(bad), {"edits": repaired})
+    out = cp.ask_vector_edits("分区", CANVAS, draw=True)
+    assert len(calls) == 2 and "<parts>" not in calls[1]["user"]
+    assert "data-detail=" not in out["drawing"]["svg"]
+
+
+def test_the_limits_are_told_to_the_model():
+    offer = svgdraw.offer_block(PAGE)
+    for number in (drawdetail.MAX_SHEET_CHARS, drawdetail.MAX_FILL_CHARS, drawdetail.MAX_PARTS):
+        assert str(number) in offer

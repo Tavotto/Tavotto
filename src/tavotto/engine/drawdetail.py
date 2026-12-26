@@ -2,7 +2,7 @@
 
 分区、坐标、叠放、组名和关系由第一份 SVG 决定。第二份回答只能提供空组的内部；
 不切画布、不设占位框、不替模型拉伸部件，也没有落地后再找组拼图的步骤。
-只用受限 SVG 解析器认结构。原文偏移仅用于保留其余字节、也让下一轮能逐字续改。
+只用受限 SVG 解析器认结构。原文偏移仅用于保留其余字节、也让下一轮能逐字续改。注释在解析前剥掉。
 """
 
 from __future__ import annotations
@@ -24,7 +24,8 @@ MAX_NAME_CHARS = 60
 _ATTRIBUTE = "data-detail"
 #: 普通图不多解析一遍。即使文字里提到这个词，也要在受限解析后的元素上实际找到才算。
 _CUE = re.compile(r"\sdata-detail\s*=")
-_EMPTY_GROUP = re.compile(r"""<g(?=\s)(?:[^<>"']|"[^"]*"|'[^']*')*/>""")
+#: 空组：自闭合或紧挨着的一对标签。第 1 组是属性原文。
+_EMPTY_GROUP = re.compile(r"""<g(?=\s)((?:[^<>"'/]|/(?!>)|"[^"]*"|'[^']*')*)(?:/>|>\s*</g\s*>)""")
 _ATTRIBUTE_PAIR = re.compile(r"""\s([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 _CONTENT = frozenset(
     "g rect circle ellipse line polyline polygon path text tspan defs linearGradient radialGradient stop use".split()
@@ -45,6 +46,14 @@ class Request:
     svg: str
     parts: tuple[Part, ...]
     structure: tuple
+
+    def draft(self) -> str:
+        """首稿本身：空组留空、去掉续画标记。补画没回来时用。"""
+        pieces, cursor = [], 0
+        for p in self.parts:
+            pieces.extend((self.svg[cursor : p.start], p.opening, "</g>"))
+            cursor = p.end
+        return "".join([*pieces, self.svg[cursor:]])
 
     def prompt(self, instruction: str) -> str:
         # 任务已在原稿中，重复列出会把同一段资料发两遍，长英文说明尤其容易超出预算。
@@ -89,6 +98,46 @@ def _tree(text: str):
         raise ValueError("invalid detail drawing") from exc
 
 
+def drop_comments(text: str) -> str:
+    """去掉 `<!-- … -->`。逐段往后找：正则在一串没闭合的 `<!--` 上是平方级。"""
+    out, i = [], 0
+    while (a := text.find("<!--", i)) >= 0 and (b := text.find("-->", a + 4)) >= 0:
+        out.append(text[i:a])
+        i = b + 3
+    out.append(text[i:])
+    return "".join(out)
+
+
+def same_name(name: str) -> str:
+    return re.sub(r"[_\s]+", " ", name).strip().casefold()
+
+
+def missing_note(names: list[str]) -> dict:
+    """首稿代替成稿时，方案里如实说缺了哪几处。文案是草稿，待维护者定。"""
+    said = "、".join(n.replace("_", " ") for n in names)
+    return {
+        "code": "detail_missing",
+        "count": len(names),
+        "reason": f"有 {len(names)} 处细节没有画出来：{said}",
+    }
+
+
+def hollow(svg: str, names_asked: set[str], prepare: Prepare) -> bool:
+    """这些名字里有没有一个组在图上什么都没画出来（`names_asked` 已过 `same_name`）。"""
+    text, names = prepare(svg)
+    try:
+        got = svgimport.import_svg(text, names=True)
+    except svgimport.SvgImportError:
+        return True
+    painted = set(got.get("group_instances", {}))
+    return any(
+        _tag(e) == "g"
+        and same_name(names.get(e.get("id"), "")) in names_asked
+        and e.get("id") not in painted
+        for e in _tree(text).iter()
+    )
+
+
 def unfinished(text: str, names: dict[str, str]) -> list[str]:
     """只认确实带属性的组。即使没给名字或给错了元素，也不能把未完成的图递给画布。"""
     if not _CUE.search(text):
@@ -112,7 +161,9 @@ def _spans(svg: str) -> tuple[Part, ...]:
         task = html.unescape(marker[2] or marker[3] or "").strip()
         if not name or len(name) > MAX_NAME_CHARS or not task:
             raise ValueError("detail id or description")
-        opening = old[: marker.start()] + old[marker.end() : -2] + ">"
+        kept = match[1]
+        at = marker.start() - (match.start(1) - match.start(0))
+        opening = "<g" + (kept[:at] + kept[at + len(marker[0]) :]).rstrip() + ">"
         parts.append(Part(name, match.start(), match.end(), opening))
     if not 0 < len(parts) <= MAX_PARTS:
         raise ValueError("detail count")
@@ -152,7 +203,7 @@ def _structure(root, names: dict[str, str], pending: set[str], *, filled: bool) 
                         continue
                     if _tag(child) not in _CONTENT or "data-link" in child.attrib:
                         raise ValueError("unexpected detail element")
-            elif len(node) or node.text:
+            elif len(node) or (node.text or "").strip():
                 raise ValueError("only empty groups can be filled")
             outside.append(("g", name, None))
         else:
@@ -165,6 +216,10 @@ def read(svg: str, prepare: Prepare) -> Request | None:
     """只在桌面模型明确表示要续画时调用。含歧义或不完整的定位信息一概不猜。"""
     if not _CUE.search(svg):
         return None
+    a, b = svg.find("<svg"), svg.rfind("</svg>")
+    if a < 0 or b < a:
+        raise ValueError("incomplete detail sheet")
+    svg = drop_comments(svg[a : b + 6])
     if len(svg) > MAX_SHEET_CHARS:
         raise ValueError("detail sheet too long")
     root, names = _read(svg, prepare)
@@ -200,6 +255,7 @@ def _fragments(request: Request, answer: object) -> dict[str, str]:
             or not fragment.strip()
         ):
             raise ValueError("ambiguous detail")
+        fragment = drop_comments(fragment)
         total += len(fragment)
         if total > MAX_FILL_CHARS or "<!" in fragment or "<?" in fragment:
             raise ValueError("detail source")
