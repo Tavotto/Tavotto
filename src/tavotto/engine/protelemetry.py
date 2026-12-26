@@ -63,6 +63,7 @@ METRIC_FOLD = {
     "align_left": "align",
     "align_top": "align",
     "align_bottom": "align",
+    "subrows": "align",  # 小行的左右关系未保留，仍归入同一个对齐标记
 }
 #: 引擎里确有、但不在上面七类里的指标（图内排版的专有项）：只点亮 `unmet_other`，不单列
 METRIC_OTHER = (

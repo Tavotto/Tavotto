@@ -201,6 +201,17 @@ def test_the_event_table_uses_exactly_these_vocabularies():
 
 
 # --------------------------------------------------------------------------- properties
+def test_nested_row_failures_use_only_the_existing_alignment_flag():
+    props = pt.properties(
+        feature="quick_layout_figure",
+        outcome="failed",
+        reason="not_converged",
+        error_text="not_converged: subrows",
+    )
+    assert telemetry.validate(EVENT, props) == props
+    assert {k for k, v in props.items() if v is True} == {"unmet_align"}
+
+
 def test_properties_pass_the_validator_and_fold_everything_unknown():
     props = pt.properties(
         feature="quick_layout_multi",
