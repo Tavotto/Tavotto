@@ -4670,11 +4670,14 @@ class TestProjectsOutsideHomeAreNamedByToken:
         roots = self._roots(monkeypatch, tmp_path, inside, "D:\\", "/")
         assert roots == ()
         s = diagdetail.Scrubber(roots=roots)
-        assert s.text(f"{inside}/a.py") == "~/Documents/proj/a.py"
+        kept = s.text(os.path.join(inside, "a.py"))
+        assert kept.replace("\\", "/") == "~/Documents/proj/a.py"
         assert s.text("ID: 3 D:\\x / y") == "ID: 3 D:\\x / y"
 
     def test_an_unplugged_drive_does_not_name_its_parent(self, monkeypatch, tmp_path):
         monkeypatch.setenv("HOME", str(tmp_path / "home"))
+        # Windows 的家目录看 USERPROFILE；临时文件夹默认就在它下面
+        monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
         gone = tmp_path / self.FOLDER / "a" / "b"
         gone.parent.parent.mkdir()
         got = diagdetail._disk(gone)
