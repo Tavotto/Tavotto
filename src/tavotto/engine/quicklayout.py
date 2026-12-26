@@ -1729,6 +1729,7 @@ def plan(
         best = None
         stalled = 0
         prev_geo: dict[str, list[float]] | None = None
+        verified: dict[str, list] = {}
         for rnd in range(1, MAX_ROUNDS + 1):
             payload = {
                 "round": rnd,
@@ -1797,6 +1798,10 @@ def plan(
                         if k not in before or before[k] != x.get("value"):
                             changed.add(SPEC_CATEGORY.get(str(x.get("prop"))) or "other")
 
+                # 只复用同一次试排中，上一轮整页已经通过且覆盖逐项相同的当前热态。
+                # 即使只差千分之一毫米也照常重画。盒子、序号和整页验收仍每轮重做。
+                if verified.get(p.key) == p.patches:
+                    return changed
                 if rnd == 1 and do_spec:
                     spec_fix()
                 else:
@@ -1857,6 +1862,7 @@ def plan(
                 stalled += 1
             if (not bad and stable) or stalled >= STALL_ROUNDS:
                 break
+            verified = {} if bad else {p.key: list(p.patches) for p in panels}
         # 最好的一轮不是最后一轮：热态要停在回给前端的那份列表上
         assert best is not None
         for p in panels:
@@ -2268,6 +2274,7 @@ def plan_figure(
     subrows = quicklayoutfig.find_subrows(a.mains)
     source_plots = _source_axes(panel, a, tw) if not inside else {}
     min_width: dict[str, float] = {}
+    min_height: dict[str, float] = {}
     projections: dict[str, float] = {}
     projection_tries: dict[str, int] = {}
     label_mode = a.label_mode
@@ -2333,18 +2340,17 @@ def plan_figure(
                 for i, (gid, r) in enumerate(a.obstacles)
             ],
         }
-        if source_plots:
-            for ax, m in zip(payload["axes"], a.mains, strict=True):
-                ax["source_plot_mm"] = source_plots[m.gid]
         if subrows:
             payload["subrows"] = [[refs[g] for g in group] for group in subrows]
-            for ax, m in zip(payload["axes"], a.mains, strict=True):
-                if m.gid in min_width:
-                    ax["min_width_mm"] = min_width[m.gid]
-        if projections:
-            for ax, m in zip(payload["axes"], a.mains, strict=True):
-                if m.gid in projections:
-                    ax["projection_max_mm"] = projections[m.gid]
+        for ax, m in zip(payload["axes"], a.mains, strict=True):
+            if m.gid in source_plots:
+                ax["source_plot_mm"] = source_plots[m.gid]
+            if m.gid in min_width:
+                ax["min_width_mm"] = min_width[m.gid]
+            if m.gid in min_height:
+                ax["min_height_mm"] = min_height[m.gid]
+            if m.gid in projections:
+                ax["projection_max_mm"] = projections[m.gid]
         result = _ask_figure(solver, payload)
         if inside and not result.get("error") and result.get("frame") is not True:
             # 旧组件不认「四边停在哪」：照它排会挪动外层已对齐的位置，反复点会越排越高
@@ -2451,11 +2457,27 @@ def plan_figure(
         if fresh:
             bad.append({"metric": "clash", "count": len(fresh)})
             pairs = [g for k, g in fresh if k == interference.CHECK_TEXT_OVERLAP and len(g) == 2]
-            if subrows and result.get("subrows") is True:
-                min_width = quicklayoutfig.tick_widths(a, panel.manifest or {}, pairs)
-            for gid, width in quicklayoutfig.projection_widths(a, pairs, projection_tries).items():
+            if pairs and result.get("col_class") is True:
+                for vertical, required in ((False, min_width), (True, min_height)):
+                    if vertical and canvas == "keep":
+                        continue
+                    for gid, length in quicklayoutfig.tick_minimums(
+                        a, panel.manifest or {}, pairs, vertical=vertical
+                    ).items():
+                        required[gid] = max(required.get(gid, 0.0), length)
+            readable = (
+                {g: m.plot[2] - m.plot[0] for g, m in by_main.items() if m.projected}
+                if accepted is not None and not projections
+                else {}
+            )
+            suggestions = quicklayoutfig.projection_widths(
+                a, pairs, projection_tries, readable=readable
+            )
+            for gid, width in suggestions.items():
                 projections[gid] = width
                 projection_tries[gid] = 1 + projection_tries.get(gid, 0)
+            if suggestions and readable and rnd < MAX_ROUNDS:
+                continue
         if not bad:
             # 自动刻度换了精度时，轴仍可能通过验收，序号却按上一次量到的字宽落位。
             # 只在外沿确实发生变化时多核一轮。外层组合的图已有独立的整理循环。

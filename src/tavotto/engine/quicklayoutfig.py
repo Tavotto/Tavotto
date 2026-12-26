@@ -932,7 +932,9 @@ def layout_of(mains: list[MainAxes]) -> list[list[list[MainAxes]]]:
     ]
 
 
-def projection_widths(a: Analysis, pairs, tried: dict[str, int]) -> dict[str, float]:
+def projection_widths(
+    a: Analysis, pairs, tried: dict[str, int], *, readable: dict[str, float] | None = None
+) -> dict[str, float]:
     """同一条投影轴上，相邻数字拥挤时尝试略窄的绘图区，让自动定位器有机会用更稀的刻度。
     不改相机、定位器与数据范围。至少留 15 mm，至多三档，真正通过与否仍以重画为准。
     """
@@ -940,7 +942,13 @@ def projection_widths(a: Analysis, pairs, tried: dict[str, int]) -> dict[str, fl
     for m in a.mains:
         if not m.projected or tried.get(m.gid, 0) >= 3:
             continue
-        width = round((m.plot[2] - m.plot[0]) * 0.82, 4)
+        now = m.plot[2] - m.plot[0]
+        width = round(now * 0.82, 4)
+        # 复核时多出的零点几毫米可能让定位器换档。上一轮已有清楚的宽度，
+        # 先回到那个宽度再让出舍入量，避免第二次点击把整列缩小近两成。
+        previous = (readable or {}).get(m.gid)
+        if previous and width < previous < now:
+            width = round(previous - 0.05, 4)
         if width < 15:
             continue
         if any(
@@ -952,21 +960,29 @@ def projection_widths(a: Analysis, pairs, tried: dict[str, int]) -> dict[str, fl
     return out
 
 
-def tick_widths(a: Analysis, manifest: dict, pairs) -> dict[str, float]:
-    """同一轴上的横向刻度相撞时，用实际中心距估算需要的绘图区宽度。建议值只用于下一轮，仍要重画验收。"""
+def tick_minimums(
+    a: Analysis, manifest: dict, pairs, *, vertical: bool = False
+) -> dict[str, float]:
+    """用相撞刻度的实际中心距估算所需宽度或高度。建议值只用于下一轮，仍要重画验收。"""
+    i = int(vertical)
+    key = ".yticklabels_" if vertical else ".xticklabels_"
     bounds = {e.get("gid"): _rect(e.get("bbox"), a.size) for e in manifest.get("elements") or []}
-    widths = {m.gid: m.plot[2] - m.plot[0] for m in a.mains}
+    lengths = {
+        m.gid: m.plot[i + 2] - m.plot[i]
+        for m in a.mains
+        if not m.projected and not (vertical and m.equal)
+    }
     out = {}
     for left, right in pairs:
-        g, sep, _ = left.partition(".xticklabels_")
-        if not sep or g not in widths or not right.startswith(g + sep):
+        g, sep, _ = left.partition(key)
+        if not sep or g not in lengths or not right.startswith(g + sep):
             continue
         p, q = bounds.get(left), bounds.get(right)
         if p and q:
-            dist = abs(p[0] + p[2] - q[0] - q[2]) / 2
-            need = (p[2] - p[0] + q[2] - q[0]) / 2 + 0.3
+            dist = abs(p[i] + p[i + 2] - q[i] - q[i + 2]) / 2
+            need = (p[i + 2] - p[i] + q[i + 2] - q[i]) / 2 + 0.3
             if 0 < dist < need:
-                out[g] = max(out.get(g, 0.0), round(widths[g] * need / dist, 4))
+                out[g] = max(out.get(g, 0.0), round(lengths[g] * need / dist, 4))
     return out
 
 

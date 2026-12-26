@@ -992,3 +992,56 @@ def test_inner_measurement_can_request_more_room_without_changing_the_valid_fram
     assert request["edge_clearance_mm"] == pytest.approx([15.3, 0, 0, 0])
     assert not tidy()  # 同一个缺口只重试一次
     assert "edge_clearance_mm" not in quicklayout._panel_input("p1", panel)
+
+
+def test_plain_grid_reports_minimum_width_after_measured_tick_overlap(licensed, monkeypatch):
+    p = _already_arranged()
+    labels = ("axes_0.xticklabels_1", "axes_0.xticklabels_2")
+    for i, gid in enumerate(labels):
+        p.manifest["elements"].append(
+            {"gid": gid, "role": "xticklabel", "bbox": [0.16 + i * 0.04, 0.91, 0.05, 0.02]}
+        )
+    seen = []
+    overlap = {(quicklayout.interference.CHECK_TEXT_OVERLAP, labels): 1.0}
+    monkeypatch.setattr(quicklayout, "_clashes", lambda _: overlap if seen else {})
+
+    def solver(payload):
+        seen.append(payload)
+        if len(seen) > 1:
+            return {"ops": [], "error": "page_too_small"}
+        ops = [{"op": "figure.size", "ref": "f", "w": 90, "h": 178}]
+        for ax in payload["axes"]:
+            x, y, w, h = ax["bbox"]
+            ops.append(dict(op="axes.position", ref="f", element_ref=ax["ref"], x=x, y=y, w=w, h=h))
+        return {"ops": ops, "col_class": True}
+
+    with pytest.raises(quicklayout.QuickLayoutError, match="page_too_small"):
+        quicklayout.plan_figure(
+            p,
+            page={"w": 90, "h": 178},
+            target="page",
+            canvas="keep",
+            profile={},
+            label_pt=8,
+            solver=solver,
+            fix_spec=False,
+        )
+    assert "min_width_mm" not in seen[0]["axes"][0]
+    assert seen[1]["axes"][0]["min_width_mm"] > 27
+    assert "min_width_mm" not in seen[1]["axes"][1]
+
+
+@pytest.mark.parametrize("delta,expected", [(0.0, 2), (0.002, 3)])
+def test_only_an_identical_accepted_panel_can_skip_the_next_render(licensed, delta, expected):
+    a, calls = _shrinking("a", lambda _n, _w: 0.0)
+    b, _ = _shrinking("b", lambda _n, _w: 0.0)
+    asked = []
+
+    def solve(payload):
+        asked.append(payload["round"])
+        return _stack_solver(50 + (delta if payload["round"] > 1 else 0))(payload)
+
+    result = _plan([a, b], columns=2, solver=solve)
+    assert asked == [1, 2]  # 仍然求解、检查第二轮的全部盒子
+    assert calls["n"] == expected
+    assert calls["patches"] == result["panels"][0]["patches"]

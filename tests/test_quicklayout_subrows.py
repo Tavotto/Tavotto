@@ -77,9 +77,9 @@ def test_minimum_width_uses_only_the_colliding_tick_centres_on_the_same_axis():
         "d.xticklabels_1": [0.43, 0.93, 0.04, 0.02],
     }
     m = {"elements": [{"gid": k, "bbox": v} for k, v in labels.items()]}
-    required = q.tick_widths(a, m, [("c.xticklabels_0", "c.xticklabels_1")])
+    required = q.tick_minimums(a, m, [("c.xticklabels_0", "c.xticklabels_1")])
     assert required["c"] == pytest.approx(50 * (7.2 + 0.3) / 5.4, abs=0.001)
-    assert not q.tick_widths(
+    assert not q.tick_minimums(
         a, m, [("c.xticklabels_0", "d.xticklabels_1"), ("c.xlabel", "c.xticklabels_1")]
     )
 
@@ -107,3 +107,28 @@ def test_projection_retries_only_on_same_axis_tick_clashes():
         ],
         {},
     )
+
+
+def test_vertical_tick_clearance_is_measured_in_mm_and_ignores_equal_axes():
+    a = _analysis()
+    labels = {
+        "c.yticklabels_0": [0.4, 0.65, 0.04, 0.04],
+        "c.yticklabels_1": [0.4, 0.68, 0.04, 0.04],
+    }
+    m = {"elements": [{"gid": g, "bbox": b} for g, b in labels.items()]}
+    pairs = [tuple(labels)]
+    proposed = q.tick_minimums(a, m, pairs, vertical=True)
+    assert proposed["c"] == pytest.approx(50 * (4.8 + 0.3) / 3.6, abs=0.001)
+    assert not q.tick_minimums(a, m, pairs, vertical=False)
+    a.mains[2].equal = True
+    assert not q.tick_minimums(a, m, pairs, vertical=True)
+
+
+def test_projection_near_a_tick_threshold_uses_the_previous_readable_width():
+    p = q.MainAxes("p", [1, 1, 72, 72], [1, 1, 72, 72], True)
+    p.projected = True
+    a = q.Analysis((180, 120), [p], [], [], [], [], "canvas")
+    pairs = [("p.xticklabels_0", "p.xticklabels_1")]
+    out = q.projection_widths(a, pairs, {}, readable={"p": 70.65})
+    assert 70.55 <= out["p"] <= 70.65
+    assert q.projection_widths(a, pairs, {}, readable={"p": 75}) == {"p": 58.22}
