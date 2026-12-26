@@ -1999,6 +1999,43 @@ def _mirrored_tables(table, numbers, merges):
     return f"{col_letter(left)}{top}:{col_letter(right)}{end}", header
 
 
+def _scan_footer(table, numbers, merges):
+    """RAS 导出的扫描曲线。每对列都有完整的结束记录，不能把它们算成缺测或让它们阻止识别数值列。
+    仅取原表中连续、完整的扫描区。各组角度的起点、步长甚至方向可以不同。
+    """
+    if len(table) < 7 or not any(c.strip() == "*RAS_DATA_END" for c in table[-1]):
+        return None
+    found = xlsx_layers(table, numbers, merges, start=numbers[0])
+    if not found:
+        return None
+    _, depth, names, drop = found
+    if depth != 2 or not conventions.named_pairs(names):
+        return None
+    if any(b != a + 1 for a, b in zip(numbers[depth - 1 :], numbers[depth:])):
+        return None
+    width = len(names) + len(drop)
+    keep = [j for j in range(width) if j not in drop]
+    for row, end in zip(table[-2:], ("*RAS_INT_END", "*RAS_DATA_END")):
+        if [c.strip() for j, c in enumerate(row) if j not in drop] != [end, "--"] * (
+            len(names) // 2
+        ):
+            return None
+    for x, y in zip(keep[::2], keep[1::2]):
+        prev = ascending = None
+        for row in table[depth:-2]:
+            if len(row) <= y or parse_cell(row[y])[0] != "numeric":
+                return None
+            kind, value = parse_cell(row[x])
+            if kind != "numeric":
+                return None
+            if prev is not None:
+                if value == prev or ascending not in (None, value > prev):
+                    return None
+                ascending = value > prev
+            prev = value
+    return f"A{numbers[0]}:{col_letter(width - 1)}{numbers[-3]}"
+
+
 def _comparison_footer(table, numbers):
     """数值矩形末尾另附的列间比较，如 A vs B、A vs C。列字母必须有效，只能在同一列各写一个概率。"""
     if (
@@ -5772,6 +5809,8 @@ def _summarize_book(
         and numbers
         and header_row in (None, numbers[0])
     ):
+        if area := _scan_footer(table, numbers, merges):
+            return read(*cut(area), area)
         raw = _comparison_footer(table, numbers)
         if raw:
             return read_observations(raw, True)
