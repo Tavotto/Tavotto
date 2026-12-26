@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from functools import cached_property
 
 from .. import richtext
-from ..rendercore import svgimport
+from ..rendercore import geometry, svgimport
 from . import (
     agentobjects,
     drawindex,
@@ -233,7 +233,7 @@ class _Layer:
     uncertain: bool = False
 
     @cached_property
-    def radius(self) -> float:
+    def half(self) -> float:
         o = self.obj
         if o.get("stroke") is False or _alpha(o, "strokeOpacity") <= 0:
             return 0
@@ -241,7 +241,33 @@ class _Layer:
 
     @cached_property
     def stroke(self) -> float:
-        return self.radius if _alpha(self.obj, "strokeOpacity") >= FAINT else 0
+        return self.half if _alpha(self.obj, "strokeOpacity") >= FAINT else 0
+
+    @cached_property
+    def painted(self) -> dict | None:
+        """描边沿着走的那条路径。形状的内外对齐由 `to_path_object` 算进几何里，不在这里另推。"""
+        o = self.obj
+        return o if o["type"] == "path" else vectorgeom.to_path_object({"id": "", **o})
+
+    @cached_property
+    def align(self) -> str | None:
+        """路径对象的内外对齐不改几何，描边整条落在轮廓一侧，宽是线宽而不是一半。"""
+        o = self.obj
+        if o["type"] != "path" or not o.get("strokeAlign"):
+            return None
+        return geometry.path_stroke_align(
+            {
+                "subpaths": o.get("subpaths"),
+                "stroke": o.get("stroke"),
+                "stroke_pt": o.get("strokePt"),
+                "stroke_align": o["strokeAlign"],
+            }
+        )
+
+    @cached_property
+    def radius(self) -> float:
+        """描边离 `painted` 最远能到多少。"""
+        return self.half * 2 if self.align else self.half
 
     @cached_property
     def line(self) -> drawsignals.Trace | None:
@@ -250,7 +276,12 @@ class _Layer:
     @cached_property
     def bounds(self) -> Box:
         x, y, w, h = vectorgeom.rotated_box(self.obj)
-        a, b, c, d = _grow((x, y, x + w, y + h), self.radius)
+        a, b, c, d = x, y, x + w, y + h
+        if self.radius and (path := self.painted):
+            x, y, w, h = vectorgeom.rotated_box(path)
+            # 内侧对齐的描边不出轮廓。
+            t, u, v, z = _grow((x, y, x + w, y + h), 0 if self.align == "inside" else self.radius)
+            a, b, c, d = min(a, t), min(b, u), max(c, v), max(d, z)
         if self.line:
             for cap in self.line.caps:
                 t, u, v, z = cap.bounds
@@ -277,9 +308,8 @@ class _Layer:
 
     @cached_property
     def segments(self) -> list[tuple[Point, Point]]:
-        o = self.obj
         # 旧稿允许省掉箭头端点。统一沿用画布对缺省端点及旋转的处理。
-        path = o if o["type"] == "path" else vectorgeom.to_path_object(o)
+        path = self.painted
         out = []
         for s in vectorgeom.world_subpaths(path) if path else ():
             points = scenecurves.flatten(s)
@@ -335,7 +365,7 @@ class _Layer:
         if o["type"] != "shape" or o.get("shape") not in ("ellipse", "rect"):
             return False
         # 以内描边的中线为界，居中和外描边也成立。不从填充色或文字中心推断。
-        rx, ry = o["w"] / 2 - self.stroke, o["h"] / 2 - self.stroke
+        rx, ry = o["w"] / 2 - self.half, o["h"] / 2 - self.half
         if rx <= 0 or ry <= 0:
             return False
         mid, deg = _middle(o), vectorgeom.rotation_of(o)

@@ -313,3 +313,70 @@ def test_existing_connection_with_implicit_endpoints_uses_native_canvas_defaults
     # 起点缺省为 (0,0)。终点为 (1,1) 的连接经过取样框，有线相交，不能确定纯白底。
     assert "终点" not in "\n".join(issues([line, one(directed("#ffffff"))]))
     assert "终点" in "\n".join(issues([{**line, "y": 2}, one(directed("#ffffff"))]))
+
+
+#: 4 mm 的描边
+THICK = 4 / 25.4 * 72
+BLACK = "#000000"
+
+
+def white_tip(x):
+    """尖朝右、占 x…x+0.8 mm 的白箭头头，线杆短到不取样。"""
+    return land(
+        f"<path d='M{x - 1} 40H{x}' stroke='#ffffff' stroke-width='.3' fill='none'/>",
+        f"<path d='M{x} 39.6L{x + 0.8} 40L{x} 40.4Z' fill='#ffffff'/>",
+    )
+
+
+def framed(kind, align, **extra):
+    """左界 94 mm 的白底黑边框：原生形状，或同样大小的闭合路径。"""
+    box = {"id": "frame", "x": 94, "y": 30, "w": 20, "h": 20}
+    look = {"color": BLACK, "fill": "#ffffff", "strokePt": THICK, **extra}
+    if align:
+        look["strokeAlign"] = align
+    if kind == "rect":
+        return {**box, "type": "shape", "shape": "rect", **look}
+    nodes = [{"p": [0, 0]}, {"p": [1, 0]}, {"p": [1, 1]}, {"p": [0, 1]}]
+    return {**box, "type": "path", "subpaths": [{"closed": True, "nodes": nodes}], **look}
+
+
+# 黑边在页面上占的横向范围：形状缺省画在框里，路径缺省骑在边上。
+@pytest.mark.parametrize(
+    "kind,align,band",
+    [
+        ("rect", "outside", (90, 94)),
+        ("rect", "center", (92, 96)),
+        ("rect", "inside", (94, 98)),
+        ("rect", None, (94, 98)),
+        ("path", "outside", (90, 94)),
+        ("path", None, (92, 96)),
+        ("path", "inside", (94, 98)),
+    ],
+)
+def test_a_thick_border_is_the_backdrop_wherever_it_is_actually_painted(kind, align, band):
+    frame = framed(kind, align)
+    for x in (band[0] + 0.2, band[1] - 1.0):
+        assert not issues([frame, *white_tip(x)]), (x, "白箭头落在黑边上，看得清")
+    # 阴性对照：黑边左侧的白纸上照报。
+    assert "对比度" in "".join(issues([frame, *white_tip(band[0] - 2)]))
+
+
+@pytest.mark.parametrize("clipped", [False, True])
+def test_an_outside_border_that_is_not_certain_is_not_read_as_paper(clipped):
+    """剪切组里的框说不准：它的外描边够到的地方也不能当白纸。"""
+    frame = framed("rect", "outside", groupId="g")
+    mask = {"id": "m", "type": "shape", "shape": "rect", "x": 0, "y": 0, "w": 120, "h": 80}
+    mask |= {"groupId": "g", "clipMask": True}
+    head = white_tip(90.2)
+    assert not issues([frame, *([mask] if clipped else []), *head])
+
+
+@pytest.mark.parametrize("turn", [0, 90, 180])
+def test_the_outside_border_follows_rotation(turn):
+    frame = framed("rect", "outside", rotationDeg=turn)
+    assert not issues([frame, *white_tip(90.2)])
+
+
+def test_a_stroke_scaled_by_the_source_is_the_backdrop_at_its_landed_width():
+    scaled = "<rect transform='scale(2)' x='47' y='15' width='10' height='10' fill='#ffffff' stroke='#000000' stroke-width='2'/>"
+    assert not issues([*land(scaled), *white_tip(92.2)])
