@@ -5,9 +5,9 @@ intro:
     Tavotto 1.1.0 plots many more kinds of charts straight from your data. You can also copy one figure’s style to others. Auto layout respects your
     existing design, and more journal requirements are checked. Please read the notes on upgrading
     first: what is sent to AI and in usage statistics has changed, as have some means and error bars and a
-    few defaults.
+    few defaults. If you have changed a figure’s color range, check its colorbar too.
   zh-CN: >-
-    Tavotto 1.1.0 可以从数据直接画出更多种类的图。你还可以把一张图的样式套用到其他图，「一键排版」更尊重原有布局，期刊检查项也更全。升级前请先阅读「升级前须知」：发给 AI 的内容、匿名统计的范围、部分数据图的均值与误差算法，以及几项默认行为有变化。
+    Tavotto 1.1.0 可以从数据直接画出更多种类的图。你还可以把一张图的样式套用到其他图，「一键排版」更尊重原有布局，期刊检查项也更全。升级前请先阅读「升级前须知」：发给 AI 的内容、匿名统计的范围、部分数据图的均值与误差算法，以及几项默认行为有变化；改过色阶范围的图，也请核对色条。
 highlights:
   - data-figure-new-charts
   - style-brush
@@ -20,6 +20,7 @@ item_order:
   - ai-table-look
   - deepseek-flash-vision
   - data-figure-repeated-means
+  - colorbar-check-after-upgrade
   - script-folder-no-prompt
   - journal-preferred-resolution
   - tick-size-includes-multiplier

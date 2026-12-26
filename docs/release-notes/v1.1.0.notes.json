@@ -3,8 +3,8 @@
   "version": "1.1.0",
   "date": "2026-12-27",
   "intro": {
-    "en": "Tavotto 1.1.0 plots many more kinds of charts straight from your data. You can also copy one figure’s style to others. Auto layout respects your existing design, and more journal requirements are checked. Please read the notes on upgrading first: what is sent to AI and in usage statistics has changed, as have some means and error bars and a few defaults.",
-    "zh-CN": "Tavotto 1.1.0 可以从数据直接画出更多种类的图。你还可以把一张图的样式套用到其他图，「一键排版」更尊重原有布局，期刊检查项也更全。升级前请先阅读「升级前须知」：发给 AI 的内容、匿名统计的范围、部分数据图的均值与误差算法，以及几项默认行为有变化。"
+    "en": "Tavotto 1.1.0 plots many more kinds of charts straight from your data. You can also copy one figure’s style to others. Auto layout respects your existing design, and more journal requirements are checked. Please read the notes on upgrading first: what is sent to AI and in usage statistics has changed, as have some means and error bars and a few defaults. If you have changed a figure’s color range, check its colorbar too.",
+    "zh-CN": "Tavotto 1.1.0 可以从数据直接画出更多种类的图。你还可以把一张图的样式套用到其他图，「一键排版」更尊重原有布局，期刊检查项也更全。升级前请先阅读「升级前须知」：发给 AI 的内容、匿名统计的范围、部分数据图的均值与误差算法，以及几项默认行为有变化；改过色阶范围的图，也请核对色条。"
   },
   "highlights": [
     "data-figure-new-charts",
@@ -76,6 +76,19 @@
       "body": {
         "en": "Before, once you confirmed repeated measurements, means and error bars still counted every reading separately. Error bars differ wherever an individual was measured more than once, and means differ too when some individuals had more readings than others. Now each individual counts once. If you made such figures with an earlier version, check them again.",
         "zh-CN": "以前确认重复测量后，均值与误差仍把每次测量分开计算。同一个体测了不止一次时，误差棒会与现在不同；各个体测量次数不等时，均值也不同。现在每个个体只算一次。用旧版本画过这类图时，请重新核对。"
+      }
+    },
+    {
+      "id": "colorbar-check-after-upgrade",
+      "level": "breaking",
+      "area": "other",
+      "title": {
+        "en": "Check the colorbar on figures whose color range you changed",
+        "zh-CN": "改过色阶范围的图，请核对色条"
+      },
+      "body": {
+        "en": "In 1.0.3, if a script kept changing a figure after saving it, changing that figure’s color range in Tavotto could update the image but leave the colorbar at its old scale. The two now change together. If you changed the color range of such a figure and saved it, check its colorbar after upgrading.",
+        "zh-CN": "在 1.0.3 中，如果脚本保存图片后又继续修改了这张图，你在 Tavotto 中调整它的色阶范围时，可能只有图像变化，色条仍停留在旧的刻度。现在两者会一同更新。改过这类图的色阶范围并保存过的话，升级后请核对色条。"
       }
     },
     {
@@ -334,8 +347,8 @@
         "zh-CN": "从零绘制完整的机理图（Pro 超前体验）"
       },
       "body": {
-        "en": "Click the **Draw a diagram** icon in the assistant’s input box and describe the topic. It uses your own AI subscription, so a more capable model is recommended; Tavotto Agent does not support it yet, and connected AI editors can use it too. Shapes, lines and text are editable objects grouped by name, and you can keep refining with a sentence. A review list tells one-way, two-way, reversible, inhibition and undirected connections apart and shows each in the preview; if an automatic revision drops a listed connection without saying why, the first draft is kept for you to check. Editing by hand and exporting do not need Pro.",
-        "zh-CN": "点击助手输入框中的「绘制机理图」图标并写下主题，即可画出整张机理图。此功能使用你的 AI 订阅，推荐智能程度较高的模型，Tavotto Agent 暂不支持；接入的 AI 编辑器也可使用。图形、线条与文字都是按名称分组的可编辑对象，可用一句话继续修改。核对清单区分单向、双向、可逆、抑制和无向关联，指向某一条即可在预览中看到对应连线；自动修正删去已列出的关系却未说明原因时，保留初稿供你核对。手动修改与导出不需要 Pro。"
+        "en": "Click the **Draw a diagram** icon in the assistant’s input box and describe the topic. It uses your own AI subscription, so a more capable model is recommended; Tavotto Agent does not support it yet, and connected AI editors can use it too. Shapes, lines and text are editable objects grouped by name, and you can keep refining with a sentence. A review list tells one-way, two-way, reversible, inhibition and undirected connections apart and shows each in the preview; if an automatic revision drops a listed connection without saying why, the first draft is kept for you to check. Editing by hand and exporting do not need Pro. Through an agent, you can set the page size of a new diagram once; later drafts and edits keep it.",
+        "zh-CN": "点击助手输入框中的「绘制机理图」图标并写下主题，即可画出整张机理图。此功能使用你的 AI 订阅，推荐智能程度较高的模型，Tavotto Agent 暂不支持；接入的 AI 编辑器也可使用。图形、线条与文字都是按名称分组的可编辑对象，可用一句话继续修改。核对清单区分单向、双向、可逆、抑制和无向关联，指向某一条即可在预览中看到对应连线；自动修正删去已列出的关系却未说明原因时，保留初稿供你核对。手动修改与导出不需要 Pro。用智能体新建机理图时，页面尺寸指定一次即可，后续出图和局部修改会沿用。"
       }
     },
     {
@@ -464,8 +477,8 @@
         "zh-CN": "样式刷：保存一张图的样式并套用到其他图（Pro）"
       },
       "body": {
-        "en": "Pick up a figure’s style, name and save it, then click other figures to apply it, or apply it to every visible figure on **The whole canvas** or the **Whole layout**. You can edit, remove or add settings. One undo per canvas restores it, and your scripts are not changed.",
-        "zh-CN": "吸取一张图的样式命名保存，点击其他图即可套用，或一次套到「整张画布」「整份排版」的全部可见图。各项设置可手动增删修改；每张画布撤销一次即可还原，脚本不会改动。"
+        "en": "Pick up a figure’s style, name and save it, then click other figures to apply it, or apply it to every visible figure on **The whole canvas** or the **Whole layout**. You can edit, remove or add settings. One undo per canvas restores it, and your scripts are not changed. If you already have Pro, you can use it.",
+        "zh-CN": "吸取一张图的样式命名保存，点击其他图即可套用，或一次套到「整张画布」「整份排版」的全部可见图。各项设置可手动增删修改；每张画布撤销一次即可还原，脚本不会改动。已开通 Pro 的用户可以直接使用。"
       }
     },
     {
@@ -516,8 +529,8 @@
         "zh-CN": "图多、元素多时更流畅"
       },
       "body": {
-        "en": "Layouts with many figures, plots with thousands of points or lines, many-panel figures and some large images now update faster, and one figure starting up no longer blocks the others. Figures with several scatter panels, each with thousands of markers of different sizes, are now drawn once instead of twice before the preview appears; some of their panels may be shown as images in the preview, stay editable, and export as vectors as before.",
-        "zh-CN": "多图排版、含数千个点或线条的图、刻度标签很多的子图和部分大尺寸图像刷新更快；某张图冷启动时，不再阻塞其他图的渲染与切换。含多个散点子图、且每个子图有数千个大小不一标记的图，预览前由绘制两遍改为一遍；部分子图在预览中可能以位图显示，仍可照常编辑，导出的矢量文件不受影响。"
+        "en": "Layouts with many figures, plots with thousands of points or lines, many-panel figures and some large images now update faster, and one figure starting up no longer blocks the others. Figures with several scatter panels, each with thousands of markers of different sizes, are now drawn once instead of twice before the preview appears; some of their panels may be shown as images in the preview, stay editable, and export as vectors as before. While you edit inside a figure, dense plots on logarithmic axes, such as colored scatter and mesh plots, also redraw faster.",
+        "zh-CN": "多图排版、含数千个点或线条的图、刻度标签很多的子图和部分大尺寸图像刷新更快；某张图冷启动时，不再阻塞其他图的渲染与切换。含多个散点子图、且每个子图有数千个大小不一标记的图，预览前由绘制两遍改为一遍；部分子图在预览中可能以位图显示，仍可照常编辑，导出的矢量文件不受影响。对数坐标轴上点很密的图（如着色散点图、热网格图），图内编辑时的重绘也更快。"
       }
     },
     {
@@ -1062,8 +1075,8 @@
         "zh-CN": "导出结果与画布一致"
       },
       "body": {
-        "en": "With `pdf.use14corefonts` on, exported PDFs now embed fonts (an unedited figure is redrawn from its script first). Layouts with gradients export, scripts can be exported after you move text in a figure, and tight-layout margins and hexbin cells now match. Exporting a layout built from several scripts no longer reports edits you did not make, and a reopened exported script lists the formula font actually used.",
-        "zh-CN": "开启 `pdf.use14corefonts` 的图，导出的 PDF 现在也嵌入字体（未做修改的图会先用脚本重画）；含渐变的排版可正常导出；移动过图中文字后可以导出修改后的脚本；紧凑排版边距与六边形分箱图不再出现偏差或缺格；导出由多个脚本组成的排版时不再误报「已修改」；重新打开导出的脚本后，属性栏显示实际使用的公式字体。"
+        "en": "With `pdf.use14corefonts` on, exported PDFs now embed fonts (an unedited figure is redrawn from its script first). Layouts with gradients export, scripts can be exported after you move text in a figure, and tight-layout margins and hexbin cells now match. Exporting a layout built from several scripts no longer reports edits you did not make, and a reopened exported script lists the formula font actually used. Figures you have edited no longer export to PDF with Type 3 fonts, which some journals reject.",
+        "zh-CN": "开启 `pdf.use14corefonts` 的图，导出的 PDF 现在也嵌入字体（未做修改的图会先用脚本重画）；含渐变的排版可正常导出；移动过图中文字后可以导出修改后的脚本；紧凑排版边距与六边形分箱图不再出现偏差或缺格；导出由多个脚本组成的排版时不再误报「已修改」；重新打开导出的脚本后，属性栏显示实际使用的公式字体。改过图内内容的图导出 PDF 时，不再嵌入部分期刊不接收的 Type 3 字体。"
       }
     },
     {
@@ -1088,8 +1101,8 @@
         "zh-CN": "界面显示的几处修复"
       },
       "body": {
-        "en": "Formatted replies in **My messages** no longer show blank on macOS, and shortcuts on Windows and Linux read Ctrl+C. In dark mode the selected figure in Data to figure has a clearer outline, an empty journal field is gray, and **Preparing figure** no longer stays on after a connection drop.",
-        "zh-CN": "macOS 上「我的来信」带排版的回信不再空白；Windows 与 Linux 的快捷键显示为「Ctrl+C」；深色模式下「从数据到图」选中的候选图描边更明显，未选期刊时「选择期刊」以灰色显示；连接中断后「正在准备图」不再一直停留。"
+        "en": "Formatted replies in **My messages** no longer show blank on macOS, and shortcuts on Windows and Linux read Ctrl+C. In dark mode the selected figure in Data to figure has a clearer outline, an empty journal field is gray, and **Preparing figure** no longer stays on after a connection drop. The **About this badge** button on a canvas panel now opens its explanation when clicked.",
+        "zh-CN": "macOS 上「我的来信」带排版的回信不再空白；Windows 与 Linux 的快捷键显示为「Ctrl+C」；深色模式下「从数据到图」选中的候选图描边更明显，未选期刊时「选择期刊」以灰色显示；连接中断后「正在准备图」不再一直停留。点击画布面板上的「角标说明」按钮，现在会弹出说明。"
       }
     },
     {
