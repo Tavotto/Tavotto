@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tavotto.engine import originchart
+from tavotto.engine import originchart, originsoftsave
 from test_chart_native_api import _render, project as native_project
 from test_origin_color_scale import _copy, _import, _save
 
@@ -41,9 +41,8 @@ def test_moving_the_title_rewrites_the_stored_position(project):
     _, response = _save(client, body)
     assert response.status_code == 201, response.json
     missed = {(e["gid"], e["prop"]) for e in response.json["not_saved"]}
-    # 位置之外只跟着出现它自己的轮廓。
-    moved_only = {("axes_0.xlabel", "pos_frac"), ("axes_0.xlabel", "geometry")}
-    assert ("axes_0.xlabel", "pos_frac") in missed <= moved_only, missed
+    # 只挪了位置：清单里只列位置，不再连带列它的轮廓。
+    assert missed == {("axes_0.xlabel", "pos_frac")}
 
     saved = _copy(response)
     at = saved.find(STORED[8:]) - 8
@@ -90,8 +89,7 @@ def test_a_moved_title_reopens_where_it_was_saved(project, name, page, dy):
         response = _save(client, body)[1]
     missed = {(e["gid"], e["prop"]) for e in response.json.get("not_saved", [])}
     if dy:
-        assert ("axes_0.xlabel", "pos_frac") in missed
-        assert {gid for gid, _ in missed} == {"axes_0.xlabel"}
+        assert missed == {("axes_0.xlabel", "pos_frac")}
     else:
         assert not missed
     drawn = title(view(body))["anchor"]
@@ -106,3 +104,16 @@ def test_a_moved_title_reopens_where_it_was_saved(project, name, page, dy):
         assert view(again)["svg"] == view(body)["svg"]
     # 不改任何东西再存一次，得到同一份字节，位置不会逐次漂移。
     assert _copy(_save(client, again)[1]) == copied
+
+
+def test_a_listed_position_takes_the_outline_with_it_only_when_nothing_else_changed():
+    moved = ("style", "axes_0.xlabel", "pos_frac")
+    outline = {**originsoftsave.appearance(), "gid": "axes_0.xlabel", "prop": "geometry"}
+
+    def listed(changed):
+        entries = originsoftsave.report("Graph1", [moved], [outline], changed=changed)
+        return [entry["prop"] for entry in entries]
+
+    assert listed({moved[1:]}) == ["pos_frac"]
+    # A new size redraws the outline too, and that is something else not saved.
+    assert sorted(listed({moved[1:], ("axes_0.xlabel", "fontsize")})) == ["geometry", "pos_frac"]

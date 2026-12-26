@@ -341,8 +341,14 @@ def report(page, dropped, differences, *, patches=(), reasons=None, changed=None
     listed = set()
     gone = {(item[1], item[2]) for item in dropped if item[0] == "style"}
     lost = [item[1] for item in dropped if item[0] == "data"]
+    # An object the user only moved, and whose position is listed, is drawn
+    # elsewhere for that reason alone: one entry, not the position and the outline.
+    moved = {gid for gid, prop in gone if prop == "pos_frac"}
+    moved -= {gid for gid, prop in changed or () if prop != "pos_frac"}
     for entry in differences:
         key = entry["gid"], entry["prop"]
+        if entry["prop"] == "geometry" and entry["gid"] in moved:
+            continue
         listed.add(key)
         if entry["kind"] == "data":
             item = next(
