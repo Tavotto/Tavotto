@@ -100,7 +100,7 @@ async function seedResult(skipB = false) {
   s().commit(literal('放入'), (d) => {
     d.page.w = 183
     d.page.h = 90
-    d.objects.push(panel('pb'))
+    d.objects.push({ ...panel('pb'), w: 183, h: 90, nativeW: 183, nativeH: 90 })
   })
   s().switchCanvas(a)
   openSubmitDialog()
@@ -273,6 +273,22 @@ describe('保存', () => {
     expect(body).toMatchObject({ folder: '/tmp/out', filename: '投稿核对报告', overwrite: 'ask' })
     expect(body.report.files.rows[0]).toEqual(['Figure 1.pdf', '89 × 60 mm', '尺寸已核验；其余没核到'])
     expect(body.report.items.every((i: { snapshot: unknown }) => i.snapshot === null)).toBe(true)
+  })
+
+  it('单图画布留着默认页面（150 × 100）：按图幅导出，报告写图幅', async () => {
+    await seedResult()
+    s().commit(literal('缩进页面'), (d) => {
+      d.page.w = 150
+      d.page.h = 100
+      Object.assign(d.objects[0], { x: 30, y: 20, w: 44.5, h: 30 })
+    })
+    submissionCheckExportStart.mockImplementation(async (_f: string, r: { filename: string }) => ({ ...job('running', r.filename), folder: '/tmp/out' }))
+    exportState.mockImplementation(async (id: string) => job('done', `${id.slice(2)}.pdf`))
+    await saveSubmission('/tmp/out')
+    const { canvas } = submissionCheckExportStart.mock.calls[0][1]
+    expect([canvas.page_w_mm, canvas.page_h_mm]).toEqual([89, 60])
+    expect(canvas.objects[0]).toMatchObject({ x_mm: 0, y_mm: 0, w_mm: 89, h_mm: 60 })
+    expect(s().doc.page.w).toBe(150) // 只是换算着看，不改文档
   })
 
   it('跳过的画布不导出，报告照实写', async () => {
