@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from tavotto.engine import pool, prohost, quicklayout, quicklayoutfig
+from tavotto.engine import pool, preflight, prohost, quicklayout, quicklayoutfig
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
@@ -95,11 +95,50 @@ def roomy_inset():
     fig.axes[0].inset_axes([0.5, 0.5, 0.4, 0.4]).plot([0, 1], [1, 0])
     return fig
 
+def oversize():
+    # AI 画图常见：图幅很大、二三十 pt 的字，轴标题另推远，最后一格只放图例
+    fig, axes = plt.subplots(1, 3, figsize=(14, 7))
+    for a in axes[:2]:
+        bars = a.bar(range(3), [3e2, 1e2, 2e2], yerr=8, capsize=12, color=["C0", "C1", "C2"])
+        a.set_ylabel("Distance", fontsize=36, labelpad=20)
+        a.tick_params(labelsize=24, length=8, width=3)
+        a.ticklabel_format(axis="y", style="sci", scilimits=(0, 0))
+        a.yaxis.offsetText.set_fontsize(24)
+    axes[2].set_axis_off()
+    axes[2].legend(bars, ["one", "two", "three"], fontsize=30, loc="center", frameon=False)
+    fig.subplots_adjust(left=0.12, right=0.98, top=0.7, bottom=0.2, wspace=0.6)
+    return fig
+
+def bubbles():
+    # 大图幅，气泡面积就是数据
+    fig, axes = plt.subplots(1, 2, figsize=(14, 7))
+    for a in axes:
+        a.scatter([1, 2, 3, 4], [1, 2, 3, 4], s=[100, 400, 900, 1600], linewidths=[1, 2, 3, 4])
+        a.tick_params(labelsize=24)
+    return fig
+
 def roomy():
     # 两个轴、四周留足了地方：假求解器原样摆回去也能过验收（用来测事务的管线，不测求解）
     fig = plt.figure(figsize=(80 / 25.4, 50 / 25.4))
     for x in (0.16, 0.64):
         ax = fig.add_axes([x, 0.2, 0.3, 0.55]); ax.plot([0, 1], [0, 1]); ax.set_xticks([0, 1]); ax.set_yticks([0, 1])
+    return fig
+
+def bar_labels():
+    # 左：数字紧贴误差棒；右：离得够远，另有一个写在柱子里、一个写在空白处
+    fig = plt.figure(figsize=(80 / 25.4, 50 / 25.4))
+    for x, gap in ((0.16, 0.3), (0.64, 14)):
+        ax = fig.add_axes([x, 0.2, 0.3, 0.55]); ax.set(ylim=(0, 100), yticks=[0, 100])
+        ax.bar([0, 1], [40, 55], yerr=[3, 4], capsize=2)
+        for i, (v, e) in enumerate(((40, 3), (55, 4))):
+            ax.text(i, v + e + gap, str(v), ha="center", va="bottom", fontsize=6)
+    ax.text(0, 10, "in", ha="center", fontsize=6); ax.text(0.5, 90, "note", ha="center", fontsize=6)
+    return fig
+
+def roomy_labelled():
+    fig = roomy()
+    for ax, t in zip(fig.axes, "ab"):
+        ax.text(-0.3, 1.15, t, transform=ax.transAxes, fontweight="bold")
     return fig
 """
 
@@ -124,6 +163,36 @@ mode = sys.argv[4]
 if mode == "manifests":
     out = {n: jsonable(render_of(globals()[n]())([])["manifest"]) for n in sys.argv[5].split(",")}
     print(json.dumps(out))
+elif mode == "multi":  # 两张多子图一起排：外层竖着摞，图内交给 inner(payload)
+    from tavotto.engine import quicklayout as ql
+    ql.licensed = lambda: True
+    exec(sys.argv[5])  # 定义 outer(payload) 与 inner(payload)
+    seen = []
+    def spy(payload):
+        seen.append(jsonable(payload)); return inner(payload)
+    rs = [render_of(globals()[n]()) for n in sys.argv[6].split(",")]
+    ps = [ql.Panel(key=f"k{i}", rel_id=f"{i}.py", base=[], box=[0, 60 * i, 80, 50], render=r) for i, r in enumerate(rs)]
+    try:
+        out = ql.plan(ps, [], page={"w": 210, "h": 297, "margin": 0}, target="single", gap_mm=3, label_pt=8,
+                      profile={"widths_mm": {"single": 80.0}, "severity": {}}, fix_spec=False, solver=outer,
+                      figure_solver=spy if sys.argv[7] == "inner" else None, pro_api=1)
+        print(json.dumps(jsonable({"ok": True, "out": out, "seen": seen})))
+    except ql.QuickLayoutError as e:
+        print(json.dumps({"ok": False, "code": e.code, "refs": list(e.refs)}))
+elif mode == "offset":  # 逐份补丁应用，回某个文字的锚点与外框（图幅比例）
+    r = render_of(bar_labels()); out = []
+    for patches in json.loads(sys.argv[5]):
+        e = next(e for e in r(patches)["manifest"]["elements"] if e["gid"] == "axes_0.texts_0")
+        out.append({k: e[k] for k in ("anchor", "bbox", "offset_pt")})
+    print(json.dumps(jsonable(out)))
+elif mode == "downscale":
+    from tavotto.engine import quicklayout as ql
+    fig = globals()[sys.argv[5]](); r = render_of(fig); sc = fig.axes[0].collections[0]
+    def look(): return [[float(v) for v in sc.get_sizes()], [float(v) for v in sc.get_linewidths()]]
+    p = ql.Panel(key="k", rel_id="s.py", base=[], box=[0, 0, 1, 1], render=r)
+    ql._render(p, []); out = [look()]; ql._downscale(p, 150); out.append(look())
+    r(p.patches); out.append(look()); size = [x for x in p.patches if x["prop"] == "size"]
+    r([]); out.append(look()); print(json.dumps({"looks": out, "size": size}))
 else:
     from tavotto.engine import quicklayout as ql
     ql.licensed = lambda: True
@@ -134,9 +203,8 @@ else:
     kw = {"page": {"w": 210, "h": 297, "margin": 0}, **(json.loads(sys.argv[8]) if len(sys.argv) > 8 else {})}
     p = ql.Panel(key="k", rel_id="s.py", base=base, box=[0, 0, 1, 1], render=r)
     try:
-        out = ql.plan_figure(p, target="single",
-                             profile={"widths_mm": {"single": 80.0}, "severity": {}},
-                             label_pt=8, fix_spec=False, solver=solver, **kw)
+        kw = {"target": "single", "profile": {"widths_mm": {"single": 80.0}, "severity": {}}, **kw}
+        out = ql.plan_figure(p, label_pt=8, fix_spec=False, solver=solver, **kw)
         cold = render_of(globals()[name]())(out["panels"][0]["patches"])
         hot = {e["gid"]: e.get("bbox") for e in p.manifest["elements"]}
         same = all(hot.get(e["gid"]) == e.get("bbox") for e in cold["manifest"]["elements"])
@@ -638,3 +706,265 @@ def test_figure_never_covers_a_fixed_box():
     assert y >= 23 - 1e-6  # 放到固定盒子下方、空一个图间距
     assert got["out"]["page"]["h"] >= y + h - 1e-6
     assert all(lab["y"] >= y for lab in got["out"]["labels"])  # 画布标签跟着图一起下移
+
+
+# ---------------------------------------------------------------------------
+# 大图幅先等比缩小；排完不许比原图多出重叠（ADR 0199 2026-12-25 修订）
+# ---------------------------------------------------------------------------
+@needs_worker
+def test_an_oversized_figure_shrinks_text_lines_and_padding_together():
+    keep = {"canvas": "keep", "page": {"w": 110, "h": 297, "margin": 0}}
+    r = _run("plan", IDENTITY_SOLVER, "oversize", "[]", json.dumps(keep))
+    assert r["ok"], r
+    got = {(p["gid"], p["prop"]): p["value"] for p in r["out"]["panels"][0]["patches"]}
+    assert got["axes_0.ylabel", "fontsize"] < 12 and got["axes_0.yticks", "fontsize"] >= 6
+    assert got["axes_0.ylabel", "labelpad"] < 8
+    assert got["axes_0", "spine_left_linewidth"] < 0.8
+    assert r["out"]["spec_changes"] == []  # 等比缩小不是「按规范改了字号」
+    assert r["replay_same"] and not r["warnings"]
+    # 只放图例的那一格不是子图：两个子图、两个序号
+    assert len(r["out"]["labels"]) == 2
+
+
+@needs_worker
+def test_a_normal_figure_keeps_its_own_font_sizes():
+    r = _run("plan", IDENTITY_SOLVER, "roomy")
+    if r["ok"]:
+        assert not [p for p in r["out"]["panels"][0]["patches"] if p["prop"] == "fontsize"]
+
+
+#: 没选期刊（规范不写栏宽）、也没选过宽度
+AUTO = {"target": "auto", "profile": {"widths_mm": {}, "severity": {}}}
+#: 比 100 mm 窄就说放不下
+NARROW_REFUSED = IDENTITY_SOLVER.replace(
+    "    ops = [", '    if tw < 100:\n        return {"error": "page_too_small"}\n    ops = [', 1
+)
+
+
+@needs_worker
+@pytest.mark.parametrize(
+    ("fixture", "solver", "kw", "width"),
+    [
+        ("roomy", IDENTITY_SOLVER, AUTO, None),  # 保持原宽
+        ("roomy", NARROW_REFUSED, AUTO, 150.0),  # 原宽排不下：退回双栏
+        ("oversize", IDENTITY_SOLVER, AUTO, 150.0),  # 大图幅照旧缩到双栏
+        ("roomy", IDENTITY_SOLVER, {**AUTO, "target": "double"}, 150.0),  # 自己选了双栏
+        ("roomy", IDENTITY_SOLVER, {**AUTO, "profile": {"widths_mm": {"double": 120.0}, "severity": {}}}, 120.0),
+    ],
+    ids=["keep", "too-narrow", "oversize", "chose-double", "journal"],
+)  # fmt: skip
+def test_width_is_kept_only_when_nobody_chose_one(manifests, fixture, solver, kw, width):
+    r = _run("plan", solver, fixture, "[]", json.dumps(kw))
+    assert r["ok"], r
+    want = width or manifests["roomy"]["size_mm"][0]
+    size = {p["prop"]: p["value"] for p in r["out"]["panels"][0]["patches"]}["size_mm"]
+    assert size[0] == pytest.approx(want, abs=0.05)
+
+
+@needs_worker
+def test_a_kept_width_over_the_journal_height_cap_is_reported(manifests):
+    """规范只写了最大图高、没写栏宽：照样保持原宽，不为压低图高把图改窄；超高由「图高超过上限」提示。"""
+    w, h = manifests["roomy"]["size_mm"]
+    profile = {"widths_mm": {}, "severity": {}, "max_height_mm": round(h * 0.7, 1)}
+    r = _run("plan", IDENTITY_SOLVER, "roomy", "[]", json.dumps({**AUTO, "profile": profile}))
+    assert r["ok"], r
+    page = r["out"]["page"]
+    assert page["w"] == pytest.approx(w, abs=0.05)
+    found = preflight.run({"page": {"w_mm": page["w"], "h_mm": page["h"]}}, profile)
+    assert any(x["id"] == "page-height" for x in found)
+
+
+@needs_worker
+def test_unchanged_is_reported_only_when_nothing_visibly_moved():
+    assert (
+        _run("plan", IDENTITY_SOLVER, "roomy", "[]", json.dumps(AUTO))["out"]["unchanged"] is True
+    )
+    # 图幅换了、绘图区挪了 1 mm 左右都算有变化
+    wider = json.dumps({**AUTO, "target": "double"})
+    assert _run("plan", IDENTITY_SOLVER, "roomy", "[]", wider)["out"]["unchanged"] is False
+    nudged = IDENTITY_SOLVER.replace('"y": y, "w": bw', '"y": y + 1.0 / h, "w": bw')
+    assert _run("plan", nudged, "roomy", "[]", json.dumps(AUTO))["out"]["unchanged"] is False
+
+
+#: 把轴排得极扁：原来不重叠的刻度文字会压到一起
+SQUASH_SOLVER = IDENTITY_SOLVER.replace('"h": bh})', '"h": bh * 0.03})')
+
+
+@needs_worker
+def test_a_layout_that_creates_new_overlaps_is_refused():
+    r = _run("plan", SQUASH_SOLVER, "roomy")
+    assert r == {"ok": False, "code": "not_converged"}
+
+
+# ---------------------------------------------------------------------------
+# 两张以上、每张本身又是多子图（ADR 0199 2026-12-25 修订）
+# ---------------------------------------------------------------------------
+#: 外层竖着摞、轴不动；图内原样摆回去并回执认得 `frame_mm`
+NESTED = (
+    IDENTITY_SOLVER.replace("def solver", "def inner").replace(
+        'return {"ops": ops}', 'return {"ops": ops, "frame": True}'
+    )
+    + r"""
+def outer(payload):
+    ops = []
+    for i, p in enumerate(payload["panels"]):
+        y = 1.5 + 53 * i
+        ops += [{"op": "panel.place", "ref": p["ref"], "x": 1.5, "y": y, "w": 77, "h": 50},
+                {"op": "figure.size", "ref": p["ref"], "w": 77, "h": 50},
+                {"op": "label.place", "ref": p["ref"], "x": 2.0, "y": y + 0.5}]
+    cells = {p["ref"]: [i, 0] for i, p in enumerate(payload["panels"])}
+    return {"ops": ops, "grid": {"rows": 2, "cols": 1, "cells": cells, "col_ratios": [1.0], "row_ratios": [0.5, 0.5]}}
+"""
+)
+SQUASH = '"h": bh})', '"h": bh * 0.03})'
+
+
+@needs_worker
+def test_each_composed_figure_is_tidied_inside_its_own_frame():
+    r = _run("multi", NESTED, "roomy,roomy", "inner")
+    assert r["ok"] is True
+    first = r["seen"][0]
+    assert first["target"]["width_mm"] == 77 and first["arrange"]["page_h"] == 50
+    assert first["label"]["mode"] == "none"  # 外层已经给这张图留了一个标签
+    # 绘图区整体的四边：左 0.16、上 1-0.75、右 1-0.94、下 0.2
+    assert first["target"]["frame_mm"] == pytest.approx([12.32, 12.5, 4.62, 10.0], abs=0.01)
+    assert [p["box"] for p in r["out"]["panels"]] == [[1.5, 1.5, 77, 50], [1.5, 54.5, 77, 50]]
+    assert all(any(x["prop"] == "position" for x in p["patches"]) for p in r["out"]["panels"])
+
+
+@needs_worker
+@pytest.mark.parametrize(
+    "inner",
+    [
+        NESTED.replace(', "frame": True', ""),  # 旧组件不认 `frame_mm`，没有回执
+        NESTED.replace(*SQUASH),  # 图内排出了新的重叠
+    ],
+    ids=["old-component", "new-overlap"],
+)
+def test_a_figure_that_cannot_be_tidied_keeps_the_outer_result(inner):
+    r = _run("multi", inner, "roomy,roomy", "inner")
+    assert r["ok"] is True and r["seen"]
+    assert r["out"] == _run("multi", inner, "roomy,roomy", "off")["out"]
+
+
+@needs_worker
+def test_figures_that_draw_their_own_letters_get_no_second_label():
+    r = _run("multi", NESTED, "roomy_labelled,roomy", "inner")
+    assert r["ok"] is True
+    assert [x["key"] for x in r["out"]["labels"]] == ["k1"]
+
+
+@needs_worker
+def test_new_overlaps_from_the_outer_layout_are_refused():
+    squash = NESTED.replace(
+        '"x": 2.0, "y": y + 0.5}]',
+        '"x": 2.0, "y": y + 0.5}]\n        if payload["round"] > 1:\n            ops += [{"op": "axes.position", "ref": p["ref"], "element_ref": a["ref"], "x": a["bbox"][0], "y": 0.4, "w": a["bbox"][2], "h": 0.016} for a in p["elements"] if a["role"] == "axes" and a["main"]]',
+    )
+    r = _run("multi", squash, "roomy,roomy", "off")
+    assert r == {"ok": False, "code": "not_converged", "refs": ["k0", "k1"]}
+
+
+def test_pinned_labels_follow_their_axes_when_the_outer_layout_moves_them(monkeypatch):
+    """上一次排版把 (a) 定在了图上的绝对位置：外层再挪轴，标签要保持与轴的 mm 距离；没定过的不写。"""
+    mains = [
+        quicklayoutfig.MainAxes(gid=f"axes_{i}", plot=r, ink=r, equal=False)
+        for i, r in enumerate(([20, 20, 45, 60], [70, 20, 95, 60]))
+    ]
+    labels = [
+        quicklayoutfig.Label(gid=f"axes_{i}.texts_0", rect=[x, 10, x + 3, 14], anchor=(x / 100, 0.14), letter=i, group=f"axes_{i}")
+        for i, x in enumerate((10, 60))
+    ]  # fmt: skip
+    a = quicklayoutfig.Analysis(
+        size=(100.0, 80.0), mains=mains, colorbars=[], shared=[], labels=labels, obstacles=[],
+        label_mode="move", group_of={m.gid: m.gid for m in mains},
+    )  # fmt: skip
+    monkeypatch.setattr(quicklayoutfig, "analyze", lambda _m: a)
+    p = quicklayout.Panel(key="k", rel_id="s.py", base=[], box=[0, 0, 100, 80], render=None)
+    p.patches = [{"gid": "axes_0.texts_0", "prop": "pos_frac", "value": [0.1, 0.14]}]
+    # 图幅 100×80 → 100×100；axes_0 的绘图区左上角 (20, 20) → (24, 30)
+    quicklayout._carry_texts(p, [100, 100], {"axes_0": [0.24, 0.3, 0.25, 0.4]})
+    got = {(x["gid"], x["prop"]): x["value"] for x in p.patches}
+    assert list(got) == [("axes_0.texts_0", "pos_frac")]
+    assert got["axes_0.texts_0", "pos_frac"] == pytest.approx([0.14, 0.212])  # 锚点同移 (4, 10) mm
+
+
+@needs_worker
+def test_shrinking_a_big_figure_keeps_bubble_areas_in_proportion():
+    """气泡大小常常就是数据：整组同乘一个倍数，不许被汇总值抹平；重放不累乘，撤销回到原样。"""
+    r = _run("downscale", "bubbles")
+    before, shrunk, replayed, undone = r["looks"]
+    ratio = [b / a for a, b in zip(before[0], shrunk[0])]
+    assert ratio[0] < 0.5 and ratio == pytest.approx([ratio[0]] * 4)
+    assert shrunk[1] == before[1]  # 逐点不同的描边不写汇总值
+    assert replayed == shrunk and undone == before
+    assert all(set(x["value"]) == {"scale"} for x in r["size"])
+
+
+# ---------------------------------------------------------------------------
+# 柱顶数字让开误差棒（ADR 0199 2026-12-26 修订）
+# ---------------------------------------------------------------------------
+def _offsets(r: dict) -> dict:
+    return {p["gid"]: p["value"] for p in r["out"]["panels"][0]["patches"] if p["prop"] == "offset_pt"}  # fmt: skip
+
+
+@needs_worker
+def test_numbers_touching_an_error_bar_are_lifted_and_clear_ones_stay():
+    r = _run("plan", IDENTITY_SOLVER, "bar_labels", "[]", json.dumps(AUTO))
+    assert r["ok"], r
+    off = _offsets(r)
+    assert set(off) == {"axes_0.texts_0", "axes_0.texts_1"}  # 离得够远的、柱子里的、空白处的都不动
+    assert all(dx == 0 and dy > 0 for dx, dy in off.values())
+    assert r["out"]["unchanged"] is False and r["replay_same"] and not r["warnings"]
+    els = {e["gid"]: e for e in r["manifest"]["elements"]}
+    h = r["manifest"]["size_mm"][1]
+    caps = [p["points"] for p in els["axes_0.errorbar_0"]["geometry"]["paths"]]
+    for gid in off:
+        x, y, w, bh = els[gid]["bbox"]
+        near = min(q[1] for pts in caps for q in pts if x <= q[0] <= x + w)
+        assert (near - y - bh) * h == pytest.approx(quicklayout.BAR_LABEL_GAP_MM, abs=0.06)
+    # 再点一次：已经让开了，不会越抬越高
+    again = _run("plan", IDENTITY_SOLVER, "bar_labels", json.dumps(r["out"]["panels"][0]["patches"]), json.dumps(AUTO))  # fmt: skip
+    assert _offsets(again) == off and again["out"]["unchanged"] is True
+
+
+@needs_worker
+def test_numbers_are_lifted_when_several_figures_are_arranged():
+    r = _run("multi", NESTED, "bar_labels,roomy", "off")
+    assert r["ok"], r
+    by = {p["key"]: [x for x in p["patches"] if x["prop"] == "offset_pt"] for p in r["out"]["panels"]}  # fmt: skip
+    assert {x["gid"] for x in by["k0"]} == {"axes_0.texts_0", "axes_0.texts_1"} and not by["k1"]
+
+
+@needs_worker
+def test_a_number_the_user_dragged_is_left_alone():
+    # 拖到的位置仍贴着误差棒（就是它原来的锚点）：那是用户自己选的，不许再抬
+    at = _run("offset", "[[]]")[0]["anchor"]
+    base = [{"gid": "axes_0.texts_0", "prop": "pos_frac", "value": at}]
+    r = _run("plan", IDENTITY_SOLVER, "bar_labels", json.dumps(base), json.dumps(AUTO))
+    assert r["ok"], r
+    assert set(_offsets(r)) == {"axes_0.texts_1"}
+
+
+@needs_worker
+def test_a_lift_that_would_leave_the_axes_is_dropped():
+    # 坐标轴上沿正好在数字头顶：抬上去就出框，保持原样
+    base = [{"gid": "axes_0", "prop": "ylim", "value": [0, 64.0]}]
+    r = _run("plan", IDENTITY_SOLVER, "bar_labels", json.dumps(base), json.dumps(AUTO))
+    assert r["ok"], r
+    assert not _offsets(r)
+
+
+@needs_worker
+def test_the_offset_follows_the_data_yields_to_a_drag_and_undoes_cleanly():
+    gid = "axes_0.texts_0"
+    off = {"gid": gid, "prop": "offset_pt", "value": [0, 7.2]}
+    lim = {"gid": "axes_0", "prop": "ylim", "value": [0, 50]}
+    drag = {"gid": gid, "prop": "pos_frac", "value": [0.3, 0.3]}
+    seq = [[], [off], [off], [off, lim], [lim], [drag, off], [off, drag], []]
+    plain, up, twice, both, scaled, d1, d2, undone = _run("offset", json.dumps(seq))
+    rise = 7.2 / 72 * 25.4 / 50  # 图高 50 mm
+    assert plain["anchor"][1] - up["anchor"][1] == pytest.approx(rise, abs=1e-4)
+    assert up == twice and up["offset_pt"] == [0, 7.2]
+    assert scaled["anchor"][1] - both["anchor"][1] == pytest.approx(rise, abs=1e-4)
+    assert d1["anchor"] == pytest.approx([0.3, 0.3], abs=1e-4) and d1["bbox"] == d2["bbox"]
+    assert undone == plain

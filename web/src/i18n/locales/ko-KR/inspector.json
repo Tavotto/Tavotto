@@ -915,6 +915,7 @@
     "minor_width": "보조 눈금 두께",
     "mutation_scale": "화살촉 배율",
     "ncol": "열 수",
+    "offset_pt": "위치 미세 조정",
     "orientation": "방향",
     "origin": "원점",
     "outline_visible": "윤곽선",

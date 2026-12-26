@@ -43,7 +43,7 @@ export default function GalleryScene({ theme }: { theme: 'light' | 'dark' }) {
       height={270}
       theme={theme}
       play={resting ? 'hover' : 'loop'}
-      className="hint-stage"
+      className={resting ? 'hint-stage sb-rest' : 'hint-stage'}
       initial={resting ? DONE : START}
       poster={DONE}
       script={async (a: Act<S>) => {

@@ -226,17 +226,28 @@ def mean_style(cfg, *, symbol=None):
     width = struct.unpack_from("<i", cfg, 332)[0]
     if width < -1:
         return None
+    shown = bool(cfg[352] & 4)
+
+    def ink(at):
+        try:
+            return opju.color(cfg, at)
+        except OriginFormatError:
+            if not shown:
+                raise
+            opju.note_unread("box_layout")
+            return "auto"
+
     try:
         return dict(
             marker=symbol or "s",
             **({"edge_width_ratio": 0.08} if width == -1 else {"markeredgewidth": width / 500}),
-            visible=bool(cfg[352] & 4),
+            visible=shown,
             markersize=opju.uint16(cfg, 108) / 500,
-            markeredgecolor="auto" if edge == opju.AUTO_COLOR else opju.color(cfg, 272),
-            markerfacecolor="none" if fill == bytes.fromhex("fcffffff") else opju.color(cfg, 276),
+            markeredgecolor="auto" if edge == opju.AUTO_COLOR else ink(272),
+            markerfacecolor="none" if fill == bytes.fromhex("fcffffff") else ink(276),
         )
     except OriginFormatError:
-        # Another native colour mode can accompany an otherwise readable box.
+        # A hidden mean symbol may keep another colour mode; nothing draws it.
         return None
 
 

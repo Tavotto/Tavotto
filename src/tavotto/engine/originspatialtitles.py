@@ -258,7 +258,8 @@ def _section_grid_axis(dimension, axis, native, slot, values):
     try:
         ink = opju.color(color.to_bytes(4, "little"), 0)
     except opju.OriginFormatError:
-        return None
+        # Reported only where the depth ruling is drawn.
+        return dict(depth_unreadable=True)
     return dict(
         depth_color=ink,
         local_color=dict(
@@ -688,7 +689,9 @@ def _tick_properties(slot, local, parent, edges):
             try:
                 props[prop] = opju.color(ink, 0)
             except opju.OriginFormatError:
-                continue  # Automatic or mapped inks have no single RGB control.
+                if ink != opju.AUTO_COLOR:
+                    opju.note_unread("axis_format")
+                continue  # Automatic inks have no single RGB control.
         elif slot.arms(prop) and value <= 65535:
             props[prop] = slot.total_length(prop)
     if "length" in props and not edges & _ARM_MASK:
@@ -1045,7 +1048,9 @@ def axis_settings(
         try:
             color = opju.color(grid_color.to_bytes(4, "little"), 0)
         except opju.OriginFormatError:
-            pass
+            drawn = local_visibility["flags"] if local_visibility else flags
+            if grid_color.to_bytes(4, "little") != opju.AUTO_COLOR and drawn & (1 << 18):
+                opju.note_unread("axis_format")
         else:
             if section_axes:
                 grid.update(section_axes["z"])

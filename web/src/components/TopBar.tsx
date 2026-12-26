@@ -244,12 +244,15 @@ function SaveOriginCopyItem() {
         subline = msg('topbar.originSiblingPreviewsRetained', { pages: retained.join(', ') }, 'workspace')
       }
       const notSaved = result.not_saved?.length ? result.not_saved : undefined
+      let list: string[] | undefined
       if (notSaved) {
         const panels = [panel, ...(all ? siblings : [])]
-        let listed = originNotSavedMessage(notSaved, page => {
+        const said = originNotSavedMessage(notSaved, page => {
           const owner = panels.find(p => p.originProject?.page === page) ?? panel
           return exactPanelRender(useRenderStore.getState(), owner)?.manifest ?? undefined
         }, panels.length, result.nothing_written)
+        list = said.list
+        let listed = said.message
         const joined = (first: typeof listed, second: typeof listed) =>
           msg('topbar.originTwoNotes', { first, second }, 'workspace')
         if (result.unwritten_pages?.length) {
@@ -265,6 +268,7 @@ function SaveOriginCopyItem() {
         : msg('topbar.originCopySaved', { file: result.file }, 'workspace')
       useUiStore.getState().setStatus(saved, result.nothing_written ? 'info' : 'done', {
         subline,
+        list,
         // 这几项要用户核对：不自己走
         sticky: !!notSaved,
         action: { label: msg('topbar.openOriginCopy', undefined, 'workspace'), run: async () => {
