@@ -2107,3 +2107,18 @@ def test_an_open_3d_floor_is_a_bare_fill(project, name, walled):
     _, elements = _rendered(client, name, "Graph1")
     floors = [e.get("style") for e in elements if "fill: #ebebeb" in (e.get("style") or "").lower()]
     assert floors and all(("stroke:" in style) == walled for style in floors)
+
+
+def test_y_title_clears_the_end_label_of_a_log_axis_stored_a_hair_past_it(project):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/LogLog.opju").read_bytes()
+    response = client.post("/api/assets/import?name=loglog.opju&page=Graph2", data=raw)
+    assert response.status_code == 201, response.get_json()
+    asset, imported = response.get_json()["id"], response.get_json()["imported_chart"]
+    chart = imported["chart"]
+    # The saved lower limit is 0.001000000000000001; the 0.001 label is still drawn.
+    assert chart["model"]["axes"][0]["ylim"][0] > 0.001
+    elements = _render(client, chart, imported["overrides"], file=asset)["manifest"]["elements"]
+    boxes = {e["gid"]: e.get("bbox") for e in elements}
+    title, labels = boxes["axes_0.ylabel"], boxes["axes_0.yticks"]
+    assert title[0] + title[2] < labels[0]

@@ -29,6 +29,7 @@ ORDER = (
     "chord_labels",
     "open_grid_ends",
     "title_perspective",
+    "edge_tick_room",
     "symbols_over_lines",
     "unedged_floor",
 )
