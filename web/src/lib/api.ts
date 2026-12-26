@@ -562,6 +562,8 @@ export interface PanelFontFacts {
   type3: boolean
   /** 有字形落到了占位字（LastResort / `.notdef`）：原件里那几个字是方框 */
   missing_glyphs: boolean
+  /** 用到的字体没嵌进文件（脚本开着 `pdf.use14corefonts` 等）：α、负号可能已存成「?」 */
+  not_embedded: boolean
 }
 
 export const fetchPanelFontFacts = (id: string, pj?: string | null) =>

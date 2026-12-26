@@ -127,7 +127,7 @@ import { gestureVersion, pendingElementTap, useInteractionStore } from './intera
 import { aliasClearPlan, sharedOverrideAddresses } from '@/lib/aliasOverrides'
 import { seriesRankWrites } from '@/lib/seriesRankWrites'
 import { fitContentCrop, isContentFit } from '@/lib/panelEdgeCrop'
-import { exactPanelManifest, rejectArtifactRenders, renderEpoch, renderKeyOf, structuralPanelManifest, tryPdfRedraw, useRenderStore } from './renderStore'
+import { exactPanelManifest, rejectArtifactRenders, renderEpoch, renderKeyOf, structuralPanelManifest, trackDirectRender, tryPdfRedraw, useRenderStore } from './renderStore'
 import { figureOriginFor } from '@/lib/figureSnapshot'
 import { canEditPanel } from '@/lib/panelEditability'
 import { sourceFrameOverride } from '@/lib/chartFrame'
@@ -2825,28 +2825,27 @@ async function admitPngEntry(panel: PanelObject, leftTab: 'elements' | 'keep', r
     if (engineTransport()) throw new ArtifactValidationError('unsupported_render_state')
     // 严格策略（精确）永远先试；只有它被拒、且原因是「像素证据拿不到」时才转来源驱动（ADR 0139 §四）
     let strictRefusal: unknown = null
-    let res: Awaited<ReturnType<typeof engineRender>>
-    if (adopted) {
-      res = await engineRender(panel.fileId, [], fields)
-    } else {
+    const res = await trackDirectRender(panel.fileId, async () => {
+      if (adopted) return engineRender(panel.fileId, [], fields)
       try {
-        res = await engineRender(panel.fileId, [], { source_policy: FIGSIZE_SOURCE_POLICY })
+        return await engineRender(panel.fileId, [], { source_policy: FIGSIZE_SOURCE_POLICY })
       } catch (refusal) {
         if (!(refusal instanceof EngineError) || refusal.code !== 'artifact_source_unavailable' ||
             !sourceBackedEligible(classifyArtifactFailure(refusal).reason)) throw refusal
         strictRefusal = refusal
         // 开关关着（默认）：不尝试新策略，原样走 PR1 的失败出路
         if (!(await fetchScriptBackedEnabled())) throw refusal
-        if (!current()) return false
+        if (!current()) return null
         try {
           // 开关刚被关掉的竞态：后端在执行任何东西之前就回 `policy_disabled`，同样当作没有这条路
-          res = await engineRender(panel.fileId, [], { source_policy: SCRIPT_BACKED_SOURCE_POLICY })
+          return await engineRender(panel.fileId, [], { source_policy: SCRIPT_BACKED_SOURCE_POLICY })
         } catch (second) {
           if (classifyArtifactFailure(second).reason === 'policy_disabled') throw refusal
           throw second
         }
       }
-    }
+    })
+    if (!res) return false
     if (!current()) return false
     if (!adopted && !eligible()) return false
     const [w, h] = res.manifest.size_mm
@@ -3072,7 +3071,10 @@ export async function reviewSourceBackedPanel(panelId: string): Promise<boolean>
   }
   try {
     // 零编辑的重画只为拿摘要与差异度量：patches [] 不需要确认摘要，也不会带着编辑跑
-    const res = await engineRender(panel.fileId, [], artifactRequestFields({ ...panel, overrides: [structuredClone(LEGACY_FRAME_OVERRIDE)] }))
+    const res = await trackDirectRender(
+      panel.fileId,
+      () => engineRender(panel.fileId, [], artifactRequestFields({ ...panel, overrides: [structuredClone(LEGACY_FRAME_OVERRIDE)] })),
+    )
     if (!still()) return false
     const guard = panel.sourceBackedFigure!
     const source = verifiedSource(res.artifact_source, panel.fileId, SCRIPT_BACKED_SOURCE_POLICY, guard)
@@ -3219,10 +3221,11 @@ export function redrawPdfOriginalsWithScript(
     return p?.type === 'panel' && pdfRedrawCandidate(p) && redrawOffered(p, pdfFontFactsOf(p.fileId))
   })
   if (ids.length === 0) return []
-  // 提示按原件的毛病说：全是缺字就说缺字，否则按 Type 3 说（与画布角标同一套文案）
+  // 提示按原件的毛病说：全是缺字 / 没嵌入就说补齐字体，否则按 Type 3 说
   const missing = ids.every((id) => {
     const p = findObject(id)
-    return p?.type === 'panel' && pdfFontProblem(pdfFontFactsOf(p.fileId)) === 'pdfMissingGlyphs'
+    const problem = p?.type === 'panel' ? pdfFontProblem(pdfFontFactsOf(p.fileId)) : null
+    return problem === 'pdfMissingGlyphs' || problem === 'pdfNotEmbedded'
   })
   const label = msg(missing ? 'artifact.showRedrawMissing' : 'artifact.showRedrawType3', undefined, 'errors')
   const recipe = (d: FigureDocument) => {
@@ -3387,7 +3390,7 @@ export async function prepareScriptedPdfOriginalsForRedraw(
           const patches = withProjectCentering(p, [{ ...REDRAW_FRAME_OVERRIDE }])
           const res = auto
             ? await tryPdfRedraw(p, patches, initial.loadSeq, current, resized, candidates.length === 1)
-            : await engineRender(p.fileId, patches)
+            : await trackDirectRender(p.fileId, () => engineRender(p.fileId, patches))
           if (!res) continue
           const tap = singleTap()
           if (tap && 'fresh' in res && res.fresh) {
@@ -3588,7 +3591,10 @@ async function adoptBitmapForRedraw(panel: PanelObject): Promise<BitmapRedrawOut
   if (!eligible()) return 'kept'
   let res: Awaited<ReturnType<typeof engineRender>>
   try {
-    res = await engineRender(panel.fileId, [], { source_policy: FIGSIZE_SOURCE_POLICY })
+    res = await trackDirectRender(
+      panel.fileId,
+      () => engineRender(panel.fileId, [], { source_policy: FIGSIZE_SOURCE_POLICY }),
+    )
   } catch (error) {
     if (renderEpoch() === epoch && currentProjectId() === pj && error instanceof EngineError &&
         error.code === 'artifact_source_unavailable') {

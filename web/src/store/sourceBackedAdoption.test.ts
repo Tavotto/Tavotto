@@ -499,3 +499,44 @@ describe('失败出口：红色提示带按钮（失败出口三种结局）', (
     expect(label()).toBe('发送问题反馈')
   })
 })
+
+describe('直调 engineRender 的文件级 building 兜底（#3621）', () => {
+  it('PNG 准入遇 409 且未收到 SSE render.failed 时，building 仍会被 settle 清掉', async () => {
+    world.strictReason = 'unsupported_render_state'
+    render.mockImplementationOnce(async () => {
+      // 模拟后端发出 SSE render.preparing / render.started，但在 409 回来前未收到 render.failed
+      useRenderStore.getState().noteBuilding('plot.png', { cold: true, cost: 'medium', phase: 'rendering' })
+      throw refused('unsupported_render_state')
+    })
+
+    expect(await enterElementEdit('p')).toBe(false)
+    expect(useRenderStore.getState().building['plot.png']).toBeUndefined()
+  })
+
+  it('PNG 准入成功但 SSE 漏掉 render.done 时，building 同样在请求结束后收敛', async () => {
+    world.strictReason = 'artist_profile'
+    world.status = 'exact'
+    render.mockImplementationOnce(async () => {
+      useRenderStore.getState().noteBuilding('plot.png', { cold: true, cost: 'medium', phase: 'rendering' })
+      throw refused('artist_profile')
+    })
+
+    expect(await enterElementEdit('p')).toBe(true)
+    expect(useRenderStore.getState().building['plot.png']).toBeUndefined()
+  })
+
+  it('PNG 准入在途期间切项目换代，旧请求结束后不误清掉新项目的 building', async () => {
+    let rejectFirst!: (err: unknown) => void
+    render.mockImplementationOnce(() => new Promise((_, reject) => { rejectFirst = reject }))
+
+    const pending = enterElementEdit('p')
+    await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(1))
+    useRenderStore.getState().clear()
+    useRenderStore.getState().noteBuilding('plot.png', { cold: true, cost: 'medium', phase: 'rendering' })
+
+    rejectFirst(refused('unsupported_render_state'))
+    expect(await pending).toBe(false)
+    expect(useRenderStore.getState().building['plot.png']).toBeDefined()
+  })
+})
+

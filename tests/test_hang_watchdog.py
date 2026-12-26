@@ -176,8 +176,8 @@ def test_ci_arms_the_watchdog_on_both_sharded_backend_lanes():
             and sessions
             and all(sess + 120 <= st * 60 <= sess + 600 for sess, st in zip(sessions, steps))
         ), (job_id, sessions, steps)
-        # 余量：不能比近 15 个成功合并组里该腿最慢的 pytest 步骤（42 / 46 / 63 分钟，2026-12-17 实测）更紧。
-        floor = {"backend-fast": [42], "backend-platforms": [63, 46]}[job_id]
+        # 余量：不能比近 15 个成功合并组里该腿最慢的 pytest 步骤（backend-fast 48，2026-12-26 实测；其余 46 / 63，2026-12-17 实测）更紧。
+        floor = {"backend-fast": [48], "backend-platforms": [63, 46]}[job_id]
         assert all(
             sess / 60 >= worst * 1.15
             for sess, worst in zip(sorted(sessions, reverse=True), sorted(floor, reverse=True))
