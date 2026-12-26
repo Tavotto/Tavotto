@@ -1126,6 +1126,7 @@
       "errColumn": "误差棒取自「{{column}}」列",
       "errMissing": "{{count}} 处只有 1 个数值，算不出误差棒",
       "errMissingOne": "「{{label}}」只有 1 个数值，算不出误差棒",
+      "unitMeans": "均值与误差按「{{column}}」的 {{n}} 个个体计算，每个个体权重相同",
       "bandMissing": "{{count}} 处只有 1 个数值，算不出误差带",
       "bandMissingOne": "「{{label}}」只有 1 个数值，算不出误差带",
       "listJoin": "、",

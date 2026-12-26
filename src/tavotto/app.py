@@ -1389,6 +1389,8 @@ def api_experiments():
             engine_artifactcontext.EXPERIMENT: engine_artifactcontext.script_backed_enabled(),
             # 提问回答用结构块（ADR 0245）：默认开（12-21），`ai.answer_blocks.enabled` 显式 false 才关
             "answer_blocks": engine_changeplan.answer_blocks_enabled(),
+            # 打开 Origin 工程：默认关，前端据此决定出不出入口
+            "origin_projects": engine_config.origin_projects_enabled(),
         }
     )
     resp.headers["Cache-Control"] = "no-store"
@@ -3143,6 +3145,8 @@ def _plan_origin_page(body, project):
 @app.get("/api/assets/origin-preview/<digest>")
 def api_origin_page_preview(digest):
     """Read the page thumbnail from the immutable project retained at import."""
+    if not engine_config.origin_projects_enabled():
+        abort(404)
     from .engine import originchart
 
     require_project()
@@ -3165,6 +3169,8 @@ def api_origin_page_preview(digest):
 @app.post("/api/assets/origin-copy")
 def api_origin_copy():
     """Verify every submitted panel against the same final native file, then publish one copy."""
+    if not engine_config.origin_projects_enabled():
+        abort(404)
     from .engine import originchart, originwrite
     from .rendercore.renderhost import RenderChildError
 
@@ -3344,7 +3350,10 @@ def api_assets_import():
         return _import_error("asset_import_empty", 400)
     if len(data) > limit:
         return _import_error("asset_import_too_large", 413, too_large)
+    origin_enabled = engine_config.origin_projects_enabled()
     archived_source = request.args.get("origin_sha256")
+    if archived_source is not None and not origin_enabled:
+        return _import_error("asset_import_unsupported_type", 415)
     if archived_source is not None:
         if (
             data
@@ -3365,7 +3374,7 @@ def api_assets_import():
     requested_name = request.args.get("name", "")
     imported_chart = None
     from_origin = False
-    if data.startswith(b"CPYUA "):
+    if origin_enabled and data.startswith(b"CPYUA "):
         from .engine import chartprofile, opju, originchart, originlayers
 
         selected = None
@@ -3794,7 +3803,7 @@ def api_panel_stem():
 
 @app.get("/api/panel-font-facts")
 def api_panel_font_facts():
-    """磁盘上的 PDF 素材原件用没用 Type 3 字体、有没有缺字方块（`artifactinspect.original_font_facts`）。
+    """磁盘上的 PDF 素材原件用没用 Type 3 字体、有没有缺字方块、字体嵌没嵌入（`artifactinspect.original_font_facts`）。
 
     给画布角标「用脚本重画」一个依据（ADR 0139 修订 2026-11-24 补充）：**只在用户单选一张有脚本、没动过的
     PDF 原件时**由前端来问，不在扫描素材时普查（打开项目不为每张图走一遍内容流）。只读文件、不执行脚本。
@@ -17878,6 +17887,24 @@ def _pro_recorded(kind: str):
     return decorate
 
 
+def _quick_layout_letters(item: dict) -> list[int]:
+    """一键排版里固定不动的那张图脚本自带的序号（按它此刻的样子渲一次，只读）。读不到 = 当它没有，不拦排版。"""
+    rel_id, patches = str(item.get("id") or ""), item.get("patches")
+    if not rel_id or not isinstance(patches, list):
+        return []
+    try:
+        if _specfix_profile(rel_id) == engine_enginesession.PROFILE_NATIVE:
+            return []
+        worker, stem = _engine_worker(rel_id, safe_only=True)
+        _wk, _st, resp = _engine_attempt(
+            rel_id, worker, stem, lambda w, s: w.override(s, patches, None), safe_only=True
+        )
+        return engine_quicklayout.own_letters(resp.get("manifest"))
+    except Exception:  # noqa: BLE001 — 见上
+        LOG.info("一键排版：读不到固定图自带的序号", exc_info=True)
+        return []
+
+
 @app.post("/api/pro/quick-layout/plan")
 @_pro_recorded("quick_layout")
 def api_pro_quick_layout_plan():
@@ -17885,6 +17912,8 @@ def api_pro_quick_layout_plan():
 
     请求：`{panels: [{key, id, patches, box}], fixed: [{key, box}], page: {w, h, margin}, target, gap_mm, profile, label_pt, fix_spec, columns?, canvas: keep|fit, ratios?: {cols, rows}, intent?: {order?, compare?, emphasis?}}`（`intent` = 多图排版助手的意图，面板用 key，ADR 0235；回包多一个 `intent: {applied, tier, reason?, dropped?}`）。成功时另回 `grid`（行列、每张图的格子、比例），前端画分隔线用。
     只有一张可排的图时做图内排版（`engine_quicklayout.plan_figure`，ADR 0199 §十二）：回的形状相同，另带 `mode: "figure"`、`grid: null`。
+    `fixed[]` 可带 `id` / `patches`（那张图可能自带序号，渲一次读出来，不改它），`page_labels: [{text, x, y}]` = 画布上的「(a)」形文字：
+    两样只用来知道哪些字母已被占用，新编的序号跳过它们。
     `patches` 是每张图此刻的全量 override 列表（B0），`box` 是画布上的摆放（mm）。
     成功回 `{ok: true, panels: [{key, patches, box}], labels: [{key, x, y}], notes}`，由前端一次 commit；
     失败回 `{ok: false, code}`，每张图的 worker 回到 B0（或作废），**文档一个字不改**。
@@ -17910,7 +17939,11 @@ def api_pro_quick_layout_plan():
     states: list[dict] = []
     panels: list = []
     fixed = [
-        {"key": str(f.get("key") or ""), "box": [float(v) for v in f.get("box")]}
+        {
+            "key": str(f.get("key") or ""),
+            "box": [float(v) for v in f.get("box")],
+            "letters": _quick_layout_letters(f),
+        }
         for f in body.get("fixed") or []
         if isinstance(f, dict) and isinstance(f.get("box"), list) and len(f["box"]) == 4
     ]
@@ -17923,7 +17956,13 @@ def api_pro_quick_layout_plan():
             return jsonify({"error": "box 形状不对", "code": "invalid_panels"}), 400
         # 同一张图摆了两次、native 图：只当固定盒子参与排位（ADR 0199 §一 / §二）
         if rel_id in seen or _specfix_profile(rel_id) == engine_enginesession.PROFILE_NATIVE:
-            fixed.append({"key": str(raw.get("key") or ""), "box": [float(v) for v in box]})
+            fixed.append(
+                {
+                    "key": str(raw.get("key") or ""),
+                    "box": [float(v) for v in box],
+                    "letters": _quick_layout_letters(raw),
+                }
+            )
             continue
         try:
             worker, stem = _engine_worker(rel_id, safe_only=True)
@@ -17992,6 +18031,15 @@ def api_pro_quick_layout_plan():
                 retired = _retire_hot_worker(st["worker"]) or retired
         return retired
 
+    used = engine_quicklayout.used_letters(
+        [list(p.box) for p in panels],
+        fixed,
+        [
+            {"text": str(t.get("text") or ""), "x": float(t["x"]), "y": float(t["y"])}
+            for t in body.get("page_labels") or []
+            if isinstance(t, dict) and all(isinstance(t.get(k), int | float) for k in ("x", "y"))
+        ],
+    )
     ql_ctx = _request_ctx()  # 并行渲染线程没有 request context，要钉在发起请求的项目上
     _pro_note(  # 匿名统计：实际排几张图、走哪条路（native / 重复摆放的只是固定盒子）
         feature="quick_layout_figure" if len(panels) == 1 else "quick_layout_multi",
@@ -18011,6 +18059,7 @@ def api_pro_quick_layout_plan():
                 label_pt=label_pt,
                 fix_spec=body.get("fix_spec") is not False,
                 canvas=str(body.get("canvas") or "fit"),
+                taken=used,
             )
         else:
             out = engine_quicklayout.plan(
@@ -18030,6 +18079,7 @@ def api_pro_quick_layout_plan():
                 ratios=body.get("ratios") if isinstance(body.get("ratios"), dict) else None,
                 bind=(lambda: bound_project(ql_ctx)) if ql_ctx is not None else None,
                 intent=body.get("intent") if isinstance(body.get("intent"), dict) else None,
+                taken=used,
             )
         for st in states:
             _require_route_unchanged(st["id"])

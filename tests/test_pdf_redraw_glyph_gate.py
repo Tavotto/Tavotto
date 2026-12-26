@@ -69,7 +69,12 @@ def _redraw_manifest(figs: Path) -> dict:
 
 def test_the_original_is_type3_without_missing_glyphs(library):
     facts = artifactinspect.original_font_facts(library / "Gate.pdf")
-    assert facts == {"readable": True, "type3": True, "missing_glyphs": False}
+    assert facts == {
+        "readable": True,
+        "type3": True,
+        "missing_glyphs": False,
+        "not_embedded": False,
+    }
 
 
 def test_redraw_without_any_cjk_face_reports_missing_glyphs(library, monkeypatch):

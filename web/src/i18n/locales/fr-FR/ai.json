@@ -1149,6 +1149,7 @@
       "errColumn": "barres d’erreur issues de la colonne « {{column}} »",
       "errMissing": "{{count}} positions ne comportent qu’une seule valeur ; aucune barre d’erreur ne peut y être calculée",
       "errMissingOne": "« {{label}} » ne comporte qu’une seule valeur ; aucune barre d’erreur ne peut être calculée",
+      "unitMeans": "les moyennes et les erreurs sont calculées à partir des sujets de « {{column}} » (n = {{n}}), tous de même poids",
       "bandMissing": "{{count}} positions ne comportent qu’une seule valeur ; aucune bande d’erreur ne peut y être calculée",
       "bandMissingOne": "« {{label}} » ne comporte qu’une seule valeur ; aucune bande d’erreur ne peut être calculée",
       "listJoin": ", ",

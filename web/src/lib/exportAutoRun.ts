@@ -104,7 +104,7 @@ async function runBeforeDeadline(
   if (ranThisSession(t)) return true
   const store = useScriptRunStore.getState()
   const epoch = scriptRunEpoch()
-  const started = store.run(t.script, t.runConfig).then(() => 'settled' as const)
+  const started = store.run(t.script, t.runConfig, 'passive').then(() => 'settled' as const)
   const res = await Promise.race([started, deadline])
   if (res === 'timeout' || isTimedOut()) {
     // 是我们发起的这一次：超时就取消它

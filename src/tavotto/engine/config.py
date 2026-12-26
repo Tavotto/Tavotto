@@ -306,6 +306,14 @@ def experiment_enabled(name: str) -> bool:
     return isinstance(experiments, dict) and experiments.get(name) is True
 
 
+def origin_projects_enabled() -> bool:
+    """能不能打开 Origin 工程：1.1.0 默认关（维护者 2026-12-26：下一版再发）。
+
+    关着时 `.opju` / `.opj` 与 1.0.3 一样当作不认识的文件，界面上没有任何 Origin 入口。
+    `TAVOTTO_ORIGIN_PROJECTS=1`（测试与内部构建）或 `config.experiments.origin_projects: true` 打开。"""
+    return os.environ.get("TAVOTTO_ORIGIN_PROJECTS") == "1" or experiment_enabled("origin_projects")
+
+
 def save(cfg: dict) -> None:
     """临时文件 + replace 原子落盘；目录不存在自动创建。
 

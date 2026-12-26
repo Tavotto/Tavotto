@@ -69,6 +69,7 @@ import { refreshStartupEnvironment } from '@/store/envStore'
 import { useTelemetryStore } from '@/store/telemetryStore'
 import { useDiagSendStore } from '@/store/diagSendStore'
 import { checkUpdateOnStartup } from '@/store/updateStore'
+import { loadOriginSwitch } from '@/lib/originSwitch'
 import { syncJournalCatalog } from '@/lib/journalCatalogSync'
 import { restoreSession, startAutosave } from '@/store/documentStore'
 import { startLayoutAutoReflow } from '@/store/actions'
@@ -148,6 +149,7 @@ export function App() {
     void checkStartupProject()
     // 静默取一次版本状态（有新版本才弹 UpdateNoticeDialog、点顶栏圆点）。
     // 桌面与浏览器是两条互斥的升级通道，由 checkUpdateOnStartup 决定查哪一条
+    void loadOriginSwitch()
     checkUpdateOnStartup()
     // 远程期刊索引：静默同步一次（入口关着时什么都不发；失败退回缓存 / 种子，不弹错）
     void syncJournalCatalog()

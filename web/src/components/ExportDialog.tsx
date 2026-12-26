@@ -1197,7 +1197,7 @@ export function ExportDialog() {
   const pendingRedraw = scriptedBitmaps.filter((p) => !redrawAttempted.has(p.id));
   /**
    * 有脚本、零编辑的 PDF 原件（画布 / 原图范围）：打开对话框就只读地问一次它们的字体事实（记忆、不跑脚本）；
-   * 事实说用了 Type 3 或有缺字的，导出前与上面的位图一起默认用脚本重画（`prepareScriptedPdfOriginalsForRedraw`，
+   * 事实说用了 Type 3、有缺字或字体没嵌入的，导出前与上面的位图一起默认用脚本重画（`prepareScriptedPdfOriginalsForRedraw`，
    * 一次可撤销的文档提交）；同一个勾选项取消 = 用原文件。「每张图单独导出」同样覆盖（画布上的全部面板）。
    */
   const pdfCandidates = useMemo(

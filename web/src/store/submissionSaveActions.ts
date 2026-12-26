@@ -50,7 +50,7 @@ import { canvasToDoc, type FigureDocument } from '@/types/document'
 import { useDocumentStore } from './documentStore'
 import { useJournalCatalogStore } from './journalCatalogStore'
 import { useRenderStore } from './renderStore'
-import { columnChoices, isJudged, useSubmitStore } from './submissionCheckActions'
+import { columnChoices, isJudged, submitView, useSubmitStore } from './submissionCheckActions'
 
 const st = (key: string, values?: Record<string, unknown>) =>
   translate(`submissionCheck.${key}`, { ns: 'dialogs', ...(values ?? {}) })
@@ -185,9 +185,9 @@ export function pendingColumnFigures(): number[] {
 /** 每块画布此刻的文档（激活画布取 `doc`，其余取快照） */
 function liveDoc(id: string): FigureDocument | null {
   const d = useDocumentStore.getState()
-  if (id === d.activeCanvasId) return d.doc
+  if (id === d.activeCanvasId) return submitView(d.doc)
   const c = d.canvases.find((x) => x.id === id)
-  return c ? canvasToDoc(c) : null
+  return c ? submitView(canvasToDoc(c)) : null
 }
 
 /** 按这次写出的文件给单个文件大小、字体嵌入、「只收 CMYK」这几行下结论；null = 撤掉上一次的结论 */

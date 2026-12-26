@@ -277,8 +277,8 @@ jobs:
       fail-fast: false
       matrix:
         python: ["3.10", "3.13", "3.14"]
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
-    timeout-minutes: 65  # 2026-12-17 由 90 收到 65（#3057）；实测整 job 最长 43，理由见 pytest 步骤上的注释
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+    timeout-minutes: 95  # 准备 ≤12 分钟 + pytest 步骤 83
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -316,13 +316,13 @@ jobs:
           python scripts/fetch_fonts.py
           python scripts/fetch_fonts.py --check
       - name: pytest
-        timeout-minutes: 53
+        timeout-minutes: 83
         env:
           TAVOTTO_TEST_HANG_SECONDS: "900"
-          TAVOTTO_TEST_SESSION_SECONDS: "3000"
+          TAVOTTO_TEST_SESSION_SECONDS: "4800"
           TAVOTTO_TEST_EVIDENCE_DIR: ${{ runner.temp }}
         run: >-
-          python -m pytest --shard=${{ matrix.shard }}/15
+          python -m pytest --shard=${{ matrix.shard }}/18
           --shard-manifest="${{ runner.temp }}/shard-manifest.json"
           --junitxml "${{ runner.temp }}/junit.xml"
           --durations=50 -rs

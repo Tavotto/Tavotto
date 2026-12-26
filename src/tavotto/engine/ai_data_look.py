@@ -328,6 +328,7 @@ def _redrawn(code: str, items, ok) -> recipe_mod.Candidate | None:
             order="as_given",
             orient="v",
             scale="linear" if family == "distribution" else rec.scale,
+            unit=rec.unit if recipe_mod.FAMILIES[family].unit != "no" else None,
         )
         if ok(changed):
             return replace(cand, code=code, recipe=changed)

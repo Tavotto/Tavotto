@@ -356,7 +356,7 @@ describe('屏障 → build → 图进画布', () => {
       state: 'failed', sequence: 3, figure_snapshot_invalidation: fact,
       script_error: { type: 'RuntimeError', message: 'failed' },
     }))
-    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(fact, 'p_a')
+    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(fact, 'p_a', 'user')
     expect(mockBuild).not.toHaveBeenCalled()
   })
 
@@ -386,7 +386,7 @@ describe('屏障 → build → 图进画布', () => {
       state: 'ended', sequence: 5, cancelled: true, figure_snapshot_invalidation: nextFact,
     })] })
     await store().refresh('/p/figures')
-    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(nextFact, 'p_a')
+    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(nextFact, 'p_a', 'user')
   })
 
   it('running/barrier transitions and successful descriptors cannot replace a missing execution fact', async () => {
@@ -404,7 +404,7 @@ describe('屏障 → build → 图进画布', () => {
     mockBuild.mockResolvedValue({ session: barrier, stems: {}, descriptors: [], figure_snapshot_invalidation: fact })
     store().applyEvent(session({ state: 'running_script', sequence: 3 }))
     store().applyEvent(barrier)
-    await vi.waitFor(() => expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(fact, 'p_a'))
+    await vi.waitFor(() => expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(fact, 'p_a', 'user'))
     expect(mockAddPanel).not.toHaveBeenCalled()
   })
 
@@ -419,7 +419,7 @@ describe('屏障 → build → 图进画布', () => {
     store().applyEvent(session({ state: 'running_script', sequence: 3 }))
     store().applyEvent(barrier)
     await vi.waitFor(() => expect(store().busy[`native-${ID}`]).toBe(false))
-    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(fact, 'p_a')
+    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(fact, 'p_a', 'user')
   })
 
   it('an HTTP build failure carries actual-start evidence independently of capture success', async () => {
@@ -431,7 +431,7 @@ describe('屏障 → build → 图进画布', () => {
     store().applyEvent(session({ state: 'running_script', sequence: 3 }))
     store().applyEvent(barrier)
     await vi.waitFor(() => expect(store().errors[`native-${ID}`]?.code).toBe('native_capture_failed'))
-    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(fact, 'p_a')
+    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(fact, 'p_a', 'user')
   })
 
   it('a failed build without a trusted fact preserves snapshots', async () => {
@@ -455,7 +455,7 @@ describe('屏障 → build → 图进画布', () => {
     store().applyEvent(session({ state: 'running_script', sequence: 3 }))
     store().applyEvent(barrier)
     await vi.waitFor(() => expect(store().busy[`native-${ID}`]).toBe(false))
-    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(expected, 'p_a')
+    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(expected, 'p_a', 'user')
   })
 
   it.each(['success', 'failure'] as const)('a late %s build cannot admit old receipt deltas after a newer session token', async (outcome) => {
@@ -488,20 +488,20 @@ describe('屏障 → build → 图进画布', () => {
     const delta = { ...expected, receipt_ids: ['late-archive-receipt'] }
     mockBuild.mockRejectedValueOnce(new ApiError('capture failed', 500, { figure_snapshot_invalidation: delta }))
     await store().build(`native-${ID}`)
-    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(delta, 'p_a')
+    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(delta, 'p_a', 'user')
   })
 
   it('unknown-config native execution keeps source scope and exact backend bindings', () => {
     const fact = executionFact({ source_ids: ['runtime:fig.py#Fig1@variant-a'], receipt_ids: ['receipt-a'] })
     store().applyEvent(session({ state: 'starting_python', sequence: 1 }))
     store().applyEvent(session({ state: 'running_script', sequence: 2, figure_snapshot_invalidation: fact }))
-    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(fact, 'p_a')
+    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(fact, 'p_a', 'user')
     store().applyEvent(session({ state: 'running_script', sequence: 2, figure_snapshot_invalidation: fact }))
     expect(acceptedExecution).toHaveBeenCalledTimes(1)
     // The same execution can gain bindings later; deduplication belongs to the coordinator.
     const enriched = { ...fact, source_ids: [...fact.source_ids, 'runtime:fig.py#Fig2@variant-a'] }
     store().applyEvent(session({ state: 'running_script', sequence: 3, figure_snapshot_invalidation: enriched }))
-    expect(acceptedExecution).toHaveBeenLastCalledWith(enriched, 'p_a')
+    expect(acceptedExecution).toHaveBeenLastCalledWith(enriched, 'p_a', 'user')
   })
 
   it('actual execution is admitted while placement waits for restoration', async () => {
@@ -515,7 +515,7 @@ describe('屏障 → build → 图进画布', () => {
     mockBuild.mockResolvedValue({ session: barrier, stems: {}, descriptors: [desc('Fig1')], figure_snapshot_invalidation: fact })
     store().applyEvent(session({ state: 'running_script', sequence: 3 }))
     store().applyEvent(barrier)
-    await vi.waitFor(() => expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(fact, 'p_a'))
+    await vi.waitFor(() => expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(fact, 'p_a', 'user'))
     expect(mockAddPanel).not.toHaveBeenCalled()
     settleRestore(beginRestore('p_a'), { state: 'ready', reason: 'empty' })
     await vi.waitFor(() => expect(mockAddPanel).toHaveBeenCalledTimes(1))
@@ -773,7 +773,7 @@ describe('动作互斥与代际', () => {
       if (outcome === 'success') call.mockResolvedValueOnce({ session: session({ state: 'ended', sequence: 5, figure_snapshot_invalidation: fact }) })
       else call.mockRejectedValueOnce(new ApiError('failed after start', 500, { figure_snapshot_invalidation: fact }))
       await store()[action](`native-${ID}`)
-      expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(fact, 'p_a')
+      expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(fact, 'p_a', 'user')
     })
 
     it.each(['cancelled', 'failed', 'pre-start-error'] as const)('does not infer execution from %s without a fact', async (outcome) => {
@@ -818,7 +818,7 @@ describe('动作互斥与代际', () => {
       const fact = executionFact({ execution_id: 'newest-token' })
       resolve({ session: session({ state: 'ended', sequence: 6, figure_snapshot_invalidation: fact }) })
       await pending
-      expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(fact, 'p_a')
+      expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(fact, 'p_a', 'user')
     })
 
     it.each(['equal-sequence-token-mismatch', 'dismissed'] as const)('rejects a response after %s', async (change) => {
@@ -906,7 +906,7 @@ describe('对账与收卡片', () => {
     const next = executionFact({ execution_id: 'new-after-filter' })
     mockContinue.mockResolvedValueOnce({ session: { ...initial, sequence: 6, figure_snapshot_invalidation: next } })
     await store().resume(initial.session_id)
-    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(next, 'p_a')
+    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(next, 'p_a', 'user')
   })
 
   it('an unfiltered first listing cannot authorize later actions; a filtered current-project listing can', async () => {
@@ -919,7 +919,7 @@ describe('对账与收卡片', () => {
     const current = { ...unknown, sequence: 6, figure_snapshot_invalidation: executionFact({ execution_id: 'filtered-new-token' }) }
     mockList.mockResolvedValueOnce({ sessions: [current] })
     await store().refresh('/p/figures')
-    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(current.figure_snapshot_invalidation, 'p_a')
+    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(current.figure_snapshot_invalidation, 'p_a', 'user')
   })
 
   it('a filtered listing cannot prove a returned session with a different project root', async () => {

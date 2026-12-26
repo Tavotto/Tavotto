@@ -18,6 +18,8 @@ describe('runScriptsForExport', () => {
     const t = { id: 'a.pdf', script: 'a.py' }
     const out = await runScriptsForExport([t, { ...t, id: 'runtime:a' }])
     expect(run).toHaveBeenCalledTimes(1)
+    // 自动运行不是「用户主动重跑」，不许让导出指纹变
+    expect(run).toHaveBeenCalledWith('a.py', undefined, 'passive')
     expect(out.ok).toHaveLength(2)
     expect(ranThisSession(t)).toBe(true)
   })
@@ -67,7 +69,7 @@ describe('runScriptsForExport', () => {
     const b = { id: 'b.svg', script: 'a.py', runConfig: 'cfg2' }
     const out = await runScriptsForExport([a, b])
     expect(run).toHaveBeenCalledTimes(2)
-    expect(run).toHaveBeenNthCalledWith(2, 'a.py', 'cfg2')
+    expect(run).toHaveBeenNthCalledWith(2, 'a.py', 'cfg2', 'passive')
     expect(out.ok).toHaveLength(2)
     expect(ranThisSession(b)).toBe(true)
     expect(ranThisSession({ script: 'a.py', runConfig: 'cfg3' })).toBe(false)
