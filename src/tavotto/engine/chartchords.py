@@ -172,12 +172,12 @@ def add(ax, series, columns, render_scale, palette, norm):
 
     step = tick_interval(sectors, spec["tick_step"])
     ticksize = spec["tick_fontsize"]
-    # Distances outward from the ring, measured on Origin 2027 with names of
-    # 16, 28 and 32 pt beside 12 pt ticks: a name's middle sits half a line of
-    # its own beyond a band fixed by the ticks.
+    # Distances outward from the ring, measured on Origin 2027 with ticks of 8,
+    # 12, 18 and 24 pt and names of 16, 28 and 32 pt. The ticks stand a fixed
+    # gap off the ring; a name stands beyond the line the ticks take.
     if chartlooks.applies("chord_labels"):
-        near = 0.87 * ticksize
-        far = 1.98 * ticksize + 0.15 * spec["label_fontsize"]
+        near = 4.8 + 0.47 * ticksize
+        far = 4.8 + 1.58 * ticksize + 0.14 * spec["label_fontsize"]
     else:
         near = 0.74 * ticksize
         far = 0.74 * ticksize + 0.72 * spec["label_fontsize"]
