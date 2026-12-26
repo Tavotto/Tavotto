@@ -2635,6 +2635,25 @@ def groups_reading(s: adf.DataSummary) -> bool:
     return cols is not None and _alike_groups(s, cols)
 
 
+def group_axes_fixed(s: adf.DataSummary, top: FigureRecipe) -> bool:
+    """首图已分清条件和重复时，不能为了给「另一种理解」把组间的第 i 个读数自动配成一对。
+    只限制规则主动提供的解读。只因量级相近而并列展示的测量、带对象编号的普通宽表仍可按列选。
+    """
+    if not top.stack:
+        return False
+    if top.stack_factors or len(set(top.stack_labels)) < len(top.stack_labels):
+        return True  # 条件 × 组别，或同一条件的重复
+    if conventions.all_conditions(top.stack) or conventions.zero_level(top.stack):
+        return True  # 每一列都是处理条件，数目恰好一样也不代表同一个对象
+    if s.id_like or s.row_index:
+        return False
+    # 只有列名也能证明是组时，样本数不等才有意义。一张普通的多变量表里也会有缺测。
+    return (
+        len({s.per_column[c].numeric for c in top.stack}) > 1
+        and named_groups(s, unnamed=False) == top.stack
+    )
+
+
 def _alike_groups(s: adf.DataSummary, cols) -> bool:
     """`groups_reading` 里只看数值的那一半：没有一列排好了序或带设计线索，没有一部分列是整数编码而另一部分不是，量级相近。"""
     if any(c in s.design or _sorted_column(s, c) for c in cols):
