@@ -877,8 +877,8 @@
     ],
     "replicates": true
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "B2:D6",
     "header_rows": [
@@ -4532,8 +4532,8 @@
      "bar_points"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:D5",
     "header_rows": [
@@ -4840,8 +4840,8 @@
      "bar_points"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A2:I11",
     "header_rows": [

@@ -1767,14 +1767,102 @@ def xlsx_blocks(table, numbers, merges=()):
     return out
 
 
+def _probability(cell):
+    kind, value = parse_cell(cell)
+    return kind == "numeric" and 0 <= value <= 1
+
+
+def _stat_appendix(data, rows):
+    """整张表读不成时，第二块里的数字确实是统计报告吗？只认与主表列对齐的汇总，或另带检验表头的多重比较。"""
+    if len(data) != 2:
+        return None
+    main, extra = sorted(data)
+    first, left, last, right, _ = main
+    top, start, end, stop, _ = extra
+    if top > last and left == start + 1 and right == stop:
+        body = [r[start : stop + 1] for n, r in rows.items() if first < n <= end]
+        if any(len(r) != stop - start + 1 for r in body):
+            return None
+        summary = _stat_rows(body)
+        expected = frozenset(range(len(body) - (end - top + 1), len(body)))
+        if summary == (0, expected) and all(
+            all(parse_cell(c)[0] == "numeric" for c in body[i][1:]) for i in expected
+        ):
+            return extra
+    if start <= right or top > last:
+        return None
+    # 空白行可能把报告的列名分到单独一块，按实际所在列核实。
+    report = [
+        r[start : stop + 1]
+        for n, r in rows.items()
+        if first <= n <= end and any(c.strip() for c in r[start : stop + 1])
+    ]
+    if not report:
+        return None
+    header = [" ".join(c.lower().split()) for c in report[0]]
+    if not header[0].endswith("multiple comparisons test") or header.count("adjusted p value") != 1:
+        return None
+    j = header.index("adjusted p value")
+    tests = [r for r in report[1:] if any(c.strip() for c in r[1:])]
+    if len(tests) >= 2 and all(len(r) > j and r[0].strip() and _probability(r[j]) for r in tests):
+        return extra
+    return None
+
+
+_PAIR_LABEL = re.compile(r"([A-Z])\s*vs\.?\s*([A-Z])")
+
+
+def _comparison_footer(table, numbers):
+    """数值矩形末尾另附的列间比较，如 A vs B、A vs C。列字母必须有效，只能在同一列各写一个概率。"""
+    if (
+        len(table) < STAT_ROWS_LEFT + 3
+        or not table[-1]
+        or not _PAIR_LABEL.fullmatch(table[-1][0].strip())
+    ):
+        return None
+    width = len(table[0])
+    if (
+        width < 3
+        or not all(c.strip() and not _numlike(c) for c in table[0])
+        or len(set(table[0])) != width
+    ):
+        return None
+    pairs = set()
+    result = None
+    for row in reversed(table[1:]):
+        match = _PAIR_LABEL.fullmatch(row[0].strip()) if row else None
+        if not match:
+            break
+        pair = frozenset(map(_col_index, match.groups()))
+        values = [(j, c) for j, c in enumerate(row) if j and c.strip()]
+        if len(pair) != 2 or max(pair) >= width or pair in pairs or len(values) != 1:
+            return None
+        j, v = values[0]
+        if result not in (None, j) or not _probability(v):
+            return None
+        result = j
+        pairs.add(pair)
+    count = len(table) - len(pairs)
+    if len(pairs) < 2 or count <= STAT_ROWS_LEFT:
+        return None
+    if any(
+        len(r) != width or not all(parse_cell(c)[0] == "numeric" for c in r) for r in table[1:count]
+    ):
+        return None
+    return f"A{numbers[0]}:{col_letter(width - 1)}{numbers[count - 1]}"
+
+
 def xlsx_region(table, numbers, merges=()) -> str | None:
     """整张工作表读不成时，是不是「只有一块是数据、旁边是标题 / 统计结论」：是 → 那一块的范围（`"B5:F11"`）；有几块数据（该问用户读哪块）、
     别的块里数不比字少（可能是表的一部分）、或那一块就是整张表 = None。"""
     blocks = xlsx_blocks(table, numbers, merges)
     data = [b for b in blocks if b[4]]
+    rows = dict(zip(numbers, table))
+    appendix = _stat_appendix(data, rows)
+    if appendix:
+        data.remove(appendix)
     if len(data) != 1 or len(blocks) < 2:
         return None
-    rows = dict(zip(numbers, table))
     for b0, b1, b2, b3, is_data in blocks:
         if is_data:
             continue
@@ -3708,6 +3796,16 @@ def _summarize_book(
             bounds[0],
             header_row,
         )
+    if (
+        v2
+        and kind == "xlsx"
+        and len(numbers) == len(table)
+        and numbers
+        and header_row in (None, numbers[0])
+    ):
+        raw = _comparison_footer(table, numbers)
+        if raw:
+            return read(*cut(raw), raw)
     if v2 and header_row is not None:
         region = region_of_failing_sheet()
         if region is not None:
