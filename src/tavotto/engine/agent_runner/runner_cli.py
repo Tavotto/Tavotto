@@ -398,14 +398,17 @@ def main(argv: list[str] | None = None) -> int:
             model=args.model,
             effort=args.effort,
             thinking=args.thinking,
-            # Conversion emits substantially more code than a figure edit.
-            # A 120s read timeout repeatedly discarded long generations; the
-            # overall deadline and cancellation still bound every request.
+            # Both tasks can spend minutes on one non-streaming reply (thinking
+            # counts as output; the hosted cap for figure edits is 50,000 tokens
+            # since 2026-12-26, about 200s at the measured speed). A 120s read
+            # timeout discarded such replies and retried them, and the gateway
+            # still charged for the discarded one. The overall deadline and
+            # cancellation still bound every request.
             request_timeout=(
                 args.request_timeout
                 if args.request_timeout is not None
                 else 300.0
-                if args.task == "convert_to_editable"
+                if args.task in ("figure_edit", "convert_to_editable")
                 else 120.0
             ),
             retry_base=args.retry_base,
