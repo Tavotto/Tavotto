@@ -4342,11 +4342,11 @@ def parallel_sections(table, numbers, merges, spans):
 
 def paired_curves(table, numbers, merges, spans):
     """并排的小图保留各自的完整横轴。只合并同一组量、同一套角色的表段；不同取样网格不按行配对。"""
-    if len(spans) != 2:
+    if len(spans) not in (1, 2):
         return None
     width = spans[0][1] - spans[0][0]
     head = table[1][slice(*spans[0])]
-    if head != table[1][slice(*spans[1])] or not all(c.strip() for c in head):
+    if not all(c.strip() for c in head) or (len(spans) == 2 and head != table[1][slice(*spans[1])]):
         return None
     x = head[0]
     if width == 3:
@@ -4359,8 +4359,8 @@ def paired_curves(table, numbers, merges, spans):
             return None
         labels = [table[0][a].strip() for a, b in spans if not any(table[0][a + 1 : b])]
         if (
-            len(labels) != 2
-            or len(set(labels)) != 2
+            len(labels) != len(spans)
+            or len(set(labels)) != len(spans)
             or any(parse_cell(c)[0] != "text" or not c.isprintable() for c in labels)
         ):
             return None
@@ -4369,7 +4369,7 @@ def paired_curves(table, numbers, merges, spans):
     else:
         # 每个面板有同一组通道的原值与归一化值；全表须共享常比例，且角色由标题明示。
         n = (width - 1) // 2
-        if merges or width != 2 * n + 1 or not 2 <= n <= 4:
+        if len(spans) != 2 or merges or width != 2 * n + 1 or not 2 <= n <= 4:
             return None
         y, d = head[1], head[-1]
         if head[1:] != [y] * n + [d] * n or not re.fullmatch(
@@ -4443,6 +4443,9 @@ def paired_curves(table, numbers, merges, spans):
                     return None
     if mode == "model" and scale is None:
         return None
+    if len(spans) == 1:
+        # 单独选中一个面板时没有分组变量，不引入取值恒定的 Series 列。
+        return mode, header[:3], [row[:3] for row in body], origins, tuple(labels)
     return mode, header, body, origins, tuple(labels)
 
 
@@ -5001,6 +5004,110 @@ def validation_runs(table, numbers, merges):
     return [x, y, error, "Series"], body, [*numbers[2:], *numbers[2:]], (observed, model)
 
 
+def captioned_groups(table, numbers):
+    """两列平行样本，下方仅有一个指标代号。左列为逐项归一到 1 的参照；不能把常数列当自变量，或用尾注凑一项观测。"""
+    if not 4 <= len(table) <= 102 or len(table[0]) not in (2, 3):
+        return None
+    if any(len(row) != len(table[0]) for row in table):
+        return None
+    start = 0
+    heading = [v.strip() for v in table[0] if v.strip()]
+    if len(heading) == 1 and re.fullmatch(r"(?i)fig(?:ure)?\.?\s*[a-z]?\d+\w*", heading[0]):
+        start = 1
+    if len(table[0]) == 3 and (
+        not re.fullmatch(r"[A-Z]", table[start][0].strip())
+        or any(r[0].strip() for r in table[start + 1 :])
+    ):
+        return None
+    names = [v.strip() for v in table[start][-2:]]
+    caption = table[-1][-1].strip()
+    if table[-1][-2].strip() or not re.fullmatch(
+        r"[A-Za-z][A-Za-z_-]{0,20}\d{1,4}[A-Za-z]?", caption
+    ):
+        return None
+    if (
+        len(set(names)) != 2
+        or caption in names
+        or not all(re.fullmatch(r"[A-Za-z][\w+-]{0,24}", v) for v in names)
+    ):
+        return None
+    if any(a + 1 != b for a, b in zip(numbers, numbers[1:])):
+        return None
+    body = [r[-2:] for r in table[start + 1 : -1]]
+    n = sum(bool(left.strip()) for left, _ in body)
+    if n < 2 or any(parse_cell(left) != ("numeric", 1) for left, _ in body[:n]):
+        return None
+    if any(parse_cell(right)[0] != "numeric" for _, right in body):
+        return None
+    return names, body, numbers[start + 1 : -1], (caption,)
+
+
+def kinetic_sections(table, numbers):
+    """固定初始浓度的动力学表，按各段自己的时间、平衡量和列出的三个变换核对。只画表中现有值，不反推缺测或动力学参数。"""
+    if not 5 <= len(table) <= 5000 or not 7 <= len(table[0]) <= 14:
+        return None
+    names = [v.strip() for v in table[0]]
+    if any(len(row) != len(names) for row in table) or not all(names) or "Series" in names:
+        return None
+    key = [re.sub(r"[ _]", "", v.casefold()).replace("−", "-").replace("₀", "0") for v in names]
+    if (
+        not re.fullmatch(r"(?:t|time)(?:\([a-z]+\))?", key[0])
+        or key[1] != "c0"
+        or len(set(key)) != len(key)
+    ):
+        return None
+    required = ["qt", "qe", "log(qe-qt)", "t/qt"]
+    roots = [i for i, v in enumerate(key) if v in {"sqrt(t)", "t^0.5", "√t"}]
+    if not all(v in key for v in required) or len(roots) != 1:
+        return None
+    indexes = [key.index(v) for v in required] + roots
+    qt, _, log, ratio, root = [names[i] for i in indexes]
+    starts = [i for i, row in enumerate(table) if row == table[0]]
+    if len(starts) > 6:
+        return None
+    body, origins, labels = [], [], []
+    limits = set()
+    for start, stop in zip(starts, [*starts[1:], len(table)]):
+        series = table[start + 1 : stop]
+        group = {r[1].strip() for r in series if r[1].strip()}
+        if len(series) < 4 or len(group) != 1:
+            return None
+        level = group.pop()
+        tag, limit = parse_cell(level)
+        if tag != "numeric" or limit <= 0 or limit in limits:
+            return None
+        limits.add(limit)
+        label = f"{names[1]} = {level}"
+        labels.append(label)
+        last = -1
+        equilibrium = None
+        for row in series:
+            kind, t = parse_cell(row[0])
+            if kind != "numeric" or not 0 <= t < 1e140 or t <= last:
+                return None
+            last = t
+            if t == 0 and not any(row[i].strip() for i in indexes):
+                continue
+            parsed = [parse_cell(row[i]) for i in indexes]
+            if not row[1].strip() or not all(k == "numeric" and abs(v) < 1e140 for k, v in parsed):
+                return None
+            q, e, log_value, ratio_value, root_value = [v for _, v in parsed]
+            if not 0 < q < e or equilibrium not in (None, e):
+                return None
+            equilibrium = e
+            expected = [math.log10(e - q), t / q, math.sqrt(t)]
+            if any(
+                not math.isclose(a, b, rel_tol=1e-6, abs_tol=1e-9)
+                for a, b in zip(expected, (log_value, ratio_value, root_value))
+            ):
+                return None
+        body.extend([*row, label] if len(starts) > 1 else row for row in series)
+        origins.extend(numbers[start + 1 : stop])
+    if len(starts) > 1:
+        names.append("Series")
+    return names, body, origins, (log, ratio, root, qt, *labels)
+
+
 def sample_profiles(table, numbers):
     """样品号、坐标和多对独立的量及其不确定度。单位行逐对一致，空行划开的每一段坐标各自递增。"""
     width = len(table[0])
@@ -5053,17 +5160,33 @@ def sample_profiles(table, numbers):
     return head, body, numbers[2:], tuple(units)
 
 
-def panel_reading(table, numbers, merges):
+def panel_reading(table, numbers, merges, *, selected=False):
     """已由用户确定的一个面板或一整页，共用同一套结构与数值检查。"""
     if not table or len(numbers) != len(table):
         return None
     if merges:
+        if (
+            selected
+            and len(table) >= 5
+            and 3 <= len(table[0]) <= 48
+            and all(len(r) == len(table[0]) for r in table)
+        ):
+            span = [(0, len(table[0]))]
+            if len(table[0]) == 3:
+                if found := paired_curves(table, numbers, merges, span):
+                    return found
+            elif found := parallel_sections(table, numbers, merges, span):
+                return ("factors", *found)
         if found := validation_runs(table, numbers, merges):
             return ("validation", *found)
         if found := bin_counts(table, numbers, merges):
             return ("bin_counts", *found)
         if found := interval_profiles(table, numbers, merges):
             return ("intervals", *found)
+    elif found := captioned_groups(table, numbers):
+        return ("captioned", *found)
+    elif found := kinetic_sections(table, numbers):
+        return ("kinetic", *found)
     elif found := sample_profiles(table, numbers):
         return ("profiles", *found)
     elif found := treatment_means(table, numbers):
@@ -5603,7 +5726,7 @@ def _summarize_book(
         rows, nums, mg = picked_cells(numbers, table, merges, region)
         if not rows:
             raise DataSourceError("data_header_invalid")
-        if kind == "xlsx" and (sections := panel_reading(rows, nums, mg)):
+        if kind == "xlsx" and (sections := panel_reading(rows, nums, mg, selected=True)):
             # 候选计算会带上预览中识别的表头行重读。仍是同一行时保留块内读法，用户另点一行时遵循指定。
             panel = section_summary(sections, region, nums)
             if header_row is None or header_row == panel.header_line:
@@ -5750,6 +5873,49 @@ def drop_stat_rows(table, j):
     return header, [r for r in rows if not r[j].strip()]
 
 
+def bin_center(c: str) -> bool:
+    """明确指分箱坐标的列名，不把测量值的 center / mean 单独当成横轴。"""
+    leaf = (layer_of(c) or ("", c))[1]
+    return bool(re.fullmatch(r"bin[\s_-]+cent(?:er|re)|组中值|分箱中心", leaf, re.I))
+
+
+def _binned_uncertainty(header, rows, per):
+    """选中一个面板后可能只剩底层列名。实测值和 SD / SEM 使用同一套分箱，右侧拟合使用另一套更密的坐标。
+    读表时逐行核对，精简摘要丢掉行之后仍知道是哪一列的误差。"""
+    if not 5 <= len(header) <= 16 or not bin_center(header[0]):
+        return ()
+    axis, value, error, independent, *curves = header
+    if not (
+        error.casefold() in ("sd", "sem", "标准差", "标准误")
+        and re.fullmatch(r"(?i)independent[ _-]+variable|自变量", independent)
+        and all(re.search(r"(?i)\bfit(?:ted)?\b|拟合", c) for c in curves)
+        and all(per[c].kind == "numeric" and layer_of(c) is None for c in header)
+        and error_kind(value, [c for c in header if c != value]) is None
+    ):
+        return ()
+    n = per[axis].numeric
+    if not (3 <= n < len(rows) and per[value].numeric == per[error].numeric == n):
+        return ()
+    if any(per[c].numeric != len(rows) for c in header[3:]):
+        return ()
+    last = grid = -math.inf
+    for row in rows:
+        kind, x_fit = parse_cell(row[3])
+        if kind != "numeric" or x_fit <= grid:
+            return ()
+        grid = x_fit
+        if not any(c.strip() for c in row[:3]):
+            continue
+        cells = [parse_cell(c) for c in row[:3]]
+        if not all(kind == "numeric" for kind, _ in cells):
+            return ()
+        x, _, width = [v for _, v in cells]
+        if width < 0 or x <= last:
+            return ()
+        last = x
+    return ((error, value),)
+
+
 def _summarize(
     table: list[list[str]],
     *,
@@ -5861,6 +6027,7 @@ def _summarize(
         sha256=sha256,
         size=size,
         columns=header,
+        stated_errors=_binned_uncertainty(header, rows, per) if parse is parse_cell else (),
         rows=rows if keep_rows else [],
         per_column=per,
         sheet=sheet,

@@ -214,6 +214,18 @@ def test_merged_measurements_keep_both_grouping_axes(project, tmp_path, monkeypa
     assert (
         commit(client, out["session"], out["items"][1]["id"]).get_json()["data_check"] == "verified"
     )
+    region = "F1:I5"
+    picked = read(path, region=region)
+    assert picked.sections == "factors" and picked.section_details == ("Height (mm)",)
+    selected = propose(
+        client, table=path.name, sheet="Raw", region=region, render="lazy", understand=False
+    ).get_json()
+    (item,) = selected["items"]
+    assert item["quantity"] == "Height (mm)" and item["facts"]["drawn"] == 8
+    assert item["facts"]["groups"] == 4 and item["title_code"] == "points_mean"
+    assert runtime(tmp_path, monkeypatch).read_sections_xlsx(
+        path, "Raw", "factors", picked.section_details, region
+    ) == (picked.columns, picked.rows)
     rows[2][-1] = "C"
     with pytest.raises(ValueError, match="data_header_invalid"):
         runtime(tmp_path, monkeypatch).read_sections_xlsx(book(d, rows, merges), "Raw", "factors")

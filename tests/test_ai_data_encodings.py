@@ -289,7 +289,7 @@ def test_the_common_module_did_not_change_so_its_hash_and_name_stay_put():
 #: 按处理名核对统计报告的均值、标准差、范围与重排的分组结果。
 #: 保留时间窗及其缺失项，观测差值只取自两个完整时点。
 #: 实测和仿真分别重读，单列误差只作标注假设的备选，不填到模型行。
-PINNED_RUNTIME_NAME = "tavotto_plot_5f37ca04.py"
+PINNED_RUNTIME_NAME = "tavotto_plot_094a2cc2.py"
 
 
 # =========================================================================== 接口

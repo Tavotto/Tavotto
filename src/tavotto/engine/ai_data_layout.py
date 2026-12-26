@@ -277,18 +277,24 @@ def _summary_ranges(rows, numbers):
 
 
 def _profile_ranges(found, rows):
-    """仅在坐标、双层表头与每一对误差都吻合时，一起提供上下两段。分段保留，绝不越过空行连线。"""
-    below = {(a, j, k): b for a, j, b, k, data in found if data}
-    ranges = []
+    """同列、多段记录需要相同的测量布局，保留段界。只在列名和各段数值都能相互印证时给出合读区域。"""
+    blocks = {}
     for a, j, b, k, data in found:
-        if not data or k - j + 1 not in (6, 8, 10, 12) or b - a < 5:
+        if data and 6 <= k - j + 1 <= 14:
+            blocks.setdefault((j, k), []).append((a, b))
+    ranges = []
+    for (j, k), spans in blocks.items():
+        if not 2 <= len(spans) <= 6:
             continue
-        end = below.get((b + 2, j, k))
-        if end is None or end - a > 10000 or any(rows.get(b + 1, [])[j : k + 1]):
+        if any(not 2 <= c - b <= 3 for (_, b), (c, _) in zip(spans, spans[1:])):
+            continue
+        a = spans[0][0]
+        end = spans[-1][1]
+        if end - a > 10000:
             continue
         ns = [n for n in range(a, end + 1) if any(rows.get(n, [])[j : k + 1])]
         table = [rows[n][j : k + 1] for n in ns]
-        if table and adf.sample_profiles(table, ns):
+        if table and (adf.sample_profiles(table, ns) or adf.kinetic_sections(table, ns)):
             ranges.append((a, j, end, k, True))
     return ranges
 

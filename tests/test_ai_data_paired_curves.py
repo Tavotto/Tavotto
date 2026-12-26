@@ -166,3 +166,39 @@ def test_validation_requires_paired_series_and_unsigned_width(i, j, v):
     assert adf.validation_runs(table, ns, [(1, 1, 3)])
     table[i][j] = v
     assert adf.validation_runs(table, ns, [(1, 1, 3)]) is None
+
+
+def test_one_selected_curve_keeps_its_coordinate_and_differential(project, tmp_path, monkeypatch):
+    _m, client, figs, _s = project
+    folder = figs / "data"
+    folder.mkdir(exist_ok=True)
+    rows = pair()
+    path = book(folder, rows, MERGES)
+    region = "E1:G9"
+    s = read(path, region=region)
+    assert s.sections == "curves" and s.columns == ["t (s)", "q(t)", "dq(t)"]
+    assert s.stated_errors == (("dq(t)", "q(t)"),) and len(s.rows) == 7
+    out = propose(
+        client, table=path.name, sheet="Raw", region=region, render="lazy", understand=False
+    ).get_json()
+    top = out["items"][0]
+    assert top["title_code"] == "line_err" and top["error"] == "unknown"
+    assert top["values"]["x"] == "t (s)" and top["values"]["y"] == ["q(t)"]
+    assert top["values"]["group"] is None and top["facts"]["drawn"] == 7
+    assert commit(client, out["session"], top["id"]).get_json()["data_check"] == "verified"
+    mod = runtime(tmp_path, monkeypatch)
+    assert mod.read_sections_xlsx(path, "Raw", "curves", s.section_details, region) == (
+        s.columns,
+        s.rows,
+    )
+    rows[3][-1] = -1
+    with pytest.raises(ValueError, match="data_header_invalid"):
+        mod.read_sections_xlsx(
+            book(folder, rows, MERGES), "Raw", "curves", s.section_details, region
+        )
+
+
+def test_an_ordinary_three_column_range_does_not_imply_an_error(tmp_path):
+    path = book(tmp_path, pair())
+    s = read(path, region="A1:C8")
+    assert not s.stated_errors and s.sections is None

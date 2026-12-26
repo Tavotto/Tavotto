@@ -69,6 +69,7 @@ from .ai_data_figure import (
     apply_stack,
     apply_tags,
     bin_counts,
+    captioned_groups,
     checked_stats,
     clip_merges,
     clock_table,
@@ -85,6 +86,7 @@ from .ai_data_figure import (
     iter_records,
     iter_table,
     jsonl_text,
+    kinetic_sections,
     km_curves,
     layered_table,
     measured_sections,
@@ -186,7 +188,9 @@ def read_sections_xlsx(path, sheet, mode, details=None, region=None):
     with XlsxBook(path) as book:  # noqa: F821 - 同源内嵌
         table = book.read(sheet, percent_cell=NumberCell)
         if region is not None:
-            result = panel_reading(*picked_cells(book.row_numbers, table, book.merges, region))
+            result = panel_reading(
+                *picked_cells(book.row_numbers, table, book.merges, region), selected=True
+            )
         else:
             result = measured_sections(table, book.row_numbers, book.merges)
     if not result or result[0] != mode or (details is not None and result[-1] != details):
@@ -2346,6 +2350,8 @@ RUNTIME_FUNCTIONS = (
     measured_sections,
     bin_counts,
     interval_profiles,
+    captioned_groups,
+    kinetic_sections,
     sample_profiles,
     panel_reading,
     picked_cells,
@@ -3849,7 +3855,7 @@ def _trend_xlabel(recipe, summary):
         if not adf._NAME_BRACKET.search(stem) and not adf.unit_key(stem):
             return f"{stem} ({summary.col_units[x]})"
     # 分箱坐标属于多组，图例已区分条件，横轴只写公共量名。
-    if len(recipe.y) > 1 and recipe_mod._bin_center(x) and (layer := adf.layer_of(x)):
+    if len(recipe.y) > 1 and adf.bin_center(x) and (layer := adf.layer_of(x)):
         heads = {e[0] for y in recipe.y if (e := adf.layer_of(y))}
         if layer[0] in heads and len(heads) == len(recipe.y):
             return adf.axis_label(x, summary).removeprefix(layer[0] + adf.LAYER_SEP)
@@ -4754,8 +4760,8 @@ def _value_label(recipe, summary) -> str:
     """单个数值列的轴标题；「把几列当分组」时值列是合成的（`value`），单位取这几列在单位行里共同的那一个。"""
     # 每两列是一组 x / y：值列是合成的。几个纵轴列去掉重复序号后同名（`stress_MPa_1..3` → `stress_MPa`）就按它写，否则按多条纵轴那一套；
     # 列名里没写单位、单位写在单位行里（几列共同的那一个）→ 补上，不丢（Codex #2843）
-    if summary and recipe.stack and summary.section_details:
-        if summary.sections in ("panels", "normalized"):
+    if recipe.stack and getattr(summary, "section_details", ()):
+        if summary.sections in ("panels", "normalized", "captioned"):
             return summary.section_details[0]
         if summary.sections in ("rows", "factors", "biological"):
             quantities = {c.rpartition(adf.LAYER_SEP)[0] for c in recipe.stack}

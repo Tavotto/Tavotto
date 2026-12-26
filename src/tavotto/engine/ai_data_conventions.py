@@ -688,8 +688,16 @@ def told_units(names: Sequence[str]) -> set[str]:
     return {m[1].strip() for m in found if m}
 
 
+def numbered_visits(a: str, b: str) -> bool:
+    """前后两个时点都写着数字，不能只凭编号或同为 PRE 就猜前后。"""
+    visits = [re.fullmatch(r"(pre|post)\d{1,5}", v, re.I) for v in (a, b)]
+    return {m[1].lower() for m in visits if m} == {"pre", "post"}
+
+
 def _condition_pair(a: str, b: str) -> bool:
     x, y = a.casefold().replace("-", ""), b.casefold().replace("-", "")
+    if numbered_visits(a, b):
+        return True
     if {x, y} == {"past", "current"}:
         return True
     if {x, y} & _FIRST_WORDS and {x, y} & _THEN_WORDS:
