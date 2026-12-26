@@ -982,17 +982,23 @@ def tick_minimums(
         for m in a.mains
         if not m.projected and not (vertical and m.equal)
     }
+    # twin 和色条没有独立排位。前者随主轴缩放，后者的长边跟着所有宿主的并集。
+    owners = {g: (m.gid,) for m in a.mains for g in [m.gid, *m.twins]}
+    owners.update({b.gid: tuple(b.hosts) for b in a.colorbars if b.vertical == vertical})
     out = {}
     for left, right in pairs:
         g, sep, _ = left.partition(key)
-        if not sep or g not in lengths or not right.startswith(g + sep):
+        if not sep or g not in owners or not right.startswith(g + sep):
             continue
         p, q = bounds.get(left), bounds.get(right)
         if p and q:
             dist = abs(p[i] + p[i + 2] - q[i] - q[i + 2]) / 2
             need = (p[i + 2] - p[i] + q[i + 2] - q[i]) / 2 + 0.3
             if 0 < dist < need:
-                out[g] = max(out.get(g, 0.0), round(lengths[g] * need / dist, 4))
+                for gid in owners[g]:
+                    if gid in lengths:
+                        length = round(lengths[gid] * need / dist, 4)
+                        out[gid] = max(out.get(gid, 0.0), length)
     return out
 
 

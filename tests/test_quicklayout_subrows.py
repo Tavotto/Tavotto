@@ -164,3 +164,25 @@ def test_spanning_projection_label_can_follow_its_own_top_but_not_float():
     assert "label_offset" in _bad(a)
     a.labels[0].rect = [10, 6.6, 12, 9.6]  # 旧组件与首行对齐也有效。
     assert not _bad(a)
+
+
+@pytest.mark.parametrize("vertical", [True, False])
+def test_tick_floor_for_attached_axes_uses_only_hosts_and_the_bar_long_dimension(vertical):
+    a = _analysis()
+    a.mains[0].twins = ["twin"]
+    a.colorbars = [q.Colorbar("bar", [], [], ["c", "d"], vertical)]
+    dim = "y" if vertical else "x"
+    labels = {
+        f"{g}.{dim}ticklabels_{i}": [0.4 + i * 0.02, 0.65 + i * 0.02, 0.04, 0.04]
+        for g in ["bar", "twin", "other"]
+        for i in [0, 1]
+    }
+    m = {"elements": [{"gid": g, "bbox": b} for g, b in labels.items()]}
+    pairs = [(f"{g}.{dim}ticklabels_0", f"{g}.{dim}ticklabels_1") for g in ["bar", "twin", "other"]]
+    proposed = q.tick_minimums(a, m, pairs, vertical=vertical)
+    assert set(proposed) == {"a", "c", "d"}
+    ratio = 2 + 0.3 / (2.4 if vertical else 3.6)
+    assert proposed["c"] == proposed["d"] == pytest.approx(50 * ratio, abs=0.001)
+    assert proposed["a"] == pytest.approx((100 if vertical else 40) * ratio, abs=0.001)
+    a.colorbars[0].vertical = not vertical
+    assert set(q.tick_minimums(a, m, pairs, vertical=vertical)) == {"a"}
