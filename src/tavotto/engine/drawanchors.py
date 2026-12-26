@@ -267,7 +267,12 @@ def _boundaries(curves: list[Curve], closed: bool) -> tuple[list[int], dict[int,
         following = right[1] if math.dist(p, right[1]) > _TINY else c
         u, v = _unit(_diff(p, previous)), _unit(_diff(following, p))
         corner = _dot(u, v) < _TURN or _straight(left) != _straight(right)
-        extremum = [(p[k] - a[k]) * (c[k] - p[k]) < 0 for k in (0, 1)]
+        # 折线看相邻锚点，三次曲线看真实切向。最近的采样点不一定是峰顶。
+        # 若拐点在两锚点之间，重接后由 with_extrema 在导数为零的位置补点。
+        extremum = [
+            u[k] * v[k] < 0 or (u[k] * v[k] == 0 and (p[k] - a[k]) * (c[k] - p[k]) < 0)
+            for k in (0, 1)
+        ]
         if i and (corner or any(extremum)):
             pivots.append(i)
         if not corner:
@@ -281,14 +286,45 @@ def _boundaries(curves: list[Curve], closed: bool) -> tuple[list[int], dict[int,
     return [*pivots, len(curves)], tangent
 
 
+def _seam(left: Curve, right: Curve) -> float:
+    """两段若是同一三次曲线的切片，用外端手柄还原后应能找回切点和内侧两只手柄。"""
+    a, b = math.dist(*left[2:]), math.dist(*right[:2])
+    if min(a, b) < _TINY:
+        return math.inf
+    t = a / (a + b)
+    if not 0 < t < 1:
+        return math.inf
+    start, end = left[0], right[3]
+    candidate = (start, _lerp(start, left[1], 1 / t), _lerp(end, right[2], 1 / (1 - t)), end)
+    p, v = _value(candidate, t)
+    return max(
+        math.dist(p, left[3]),
+        math.dist(_at(p, v, -t), left[2]),
+        math.dist(_at(p, v, 1 - t), right[1]),
+    )
+
+
+def _split(curves: list[Curve], first: int, end: int) -> int:
+    mid = (first + end) // 2
+    if _straight(curves[first]) or end - first <= 2:
+        return mid
+    # 失败时先在最不像同一条曲线的接缝处分开。两边各留至少 1/5，限制最坏深度。
+    # 这只决定在哪里再试，不用于接受拟合。每次仍由 _within 核对全部原始子段。
+    margin = (end - first + 4) // 5
+    return max(
+        range(first + margin, end - margin + 1),
+        key=lambda i: (_seam(curves[i - 1], curves[i]), -abs(i - mid)),
+    )
+
+
 def _pieces(curves: list[Curve], closed: bool) -> list[Curve]:
     pivots, tangents = _boundaries(curves, closed)
     result = []
-    # 失败时等分，最坏每一层只走一遍全部输入，深度至多为 log2(段数)。
+    # 同一层各区间互不重叠。每层用时至多线性，切分深度为对数级。
     todo = list(zip(pivots, pivots[1:]))[::-1]
     while todo:
         first, end = todo.pop()
-        if end - first < 3:
+        if end - first == 1 or (end - first == 2 and _straight(curves[first])):
             result.extend(curves[first:end])
             continue
         a, b = curves[first][0], curves[first][3]
@@ -299,7 +335,7 @@ def _pieces(curves: list[Curve], closed: bool) -> list[Curve]:
         if made is not None:
             result.append(made)
         else:
-            mid = (first + end) // 2
+            mid = _split(curves, first, end)
             todo.extend([(mid, end), (first, mid)])
     return result
 

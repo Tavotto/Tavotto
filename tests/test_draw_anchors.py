@@ -342,3 +342,64 @@ def test_dashed_oval_does_not_restart_the_dash_pattern_at_a_different_quadrant(o
     assert sub["nodes"][0]["p"] == pytest.approx(pts[0], abs=0.001)
     assert sub["nodes"][1]["p"] == pytest.approx(pts[30], abs=0.001)
     assert (obj.get("shape") == "ellipse") == (not offset and direction == 1)
+
+
+WALL = [
+    ((31, 32), (31, 21), (48, 20), (56, 26)),
+    ((56, 26), (66, 34), (66, 39), (77, 46)),
+    ((77, 46), (82, 49), (82, 53), (82, 59)),
+    ((82, 59), (82, 65), (81, 69), (76, 73)),
+    ((76, 73), (69, 79), (69, 90), (58, 93)),
+    ((58, 93), (43, 97), (31, 93), (31, 85)),
+]
+
+
+def split_profile(counts):
+    # 连续的六段曲线在不等距的参数处细分，模拟带许多短手柄的图稿。
+    def state(curve, t):
+        u = 1 - t
+        p, v = [], []
+        for a, b, c, d in zip(*curve):
+            p.append(a * u**3 + 3 * b * u**2 * t + 3 * c * u * t**2 + d * t**3)
+            v.append((b - a) * u**2 + 2 * (c - b) * u * t + (d - c) * t**2)
+        return complex(*p), complex(*v)
+
+    def xy(p):
+        return f"{p.real:.7f} {p.imag:.7f}"
+
+    pieces = ["M31 32"]
+    for curve, count in zip(WALL, counts, strict=True):
+        a, v = state(curve, 0)
+        prev = 0
+        for i in range(1, count + 1):
+            t = (i / count) ** 1.15
+            p, w = state(curve, t)
+            pieces.append(f"C{xy(a + (t - prev) * v)} {xy(p - (t - prev) * w)} {xy(p)}")
+            a, v, prev = p, w, t
+    doc = "<svg viewBox='0 0 180 120'><path fill='#abc' d='" + "".join(pieces) + "Z'/></svg>"
+    (profile,) = svgdraw.to_objects(doc, PAGE)
+    return profile
+
+
+@pytest.mark.parametrize("counts", [(16,) * 6, (9, 18, 12, 15, 17, 10), (14, 9, 14, 19, 11, 7)])
+def test_subdivided_wall_keeps_its_waist_without_extra_anchors_between_bends(counts):
+    imported = split_profile(counts)
+    sub = subpath(imported)
+    assert sub["closed"]
+    # 起点、六段的末端、上方和下方的两个极值。
+    assert len(sub["nodes"]) == 9
+    for peak in ((43.906, 22.351), (46.762, 94.569)):
+        assert min(math.dist(n["p"], peak) for n in sub["nodes"]) < 0.01
+    for segment in WALL:
+        assert min(math.dist(n["p"], segment[-1]) for n in sub["nodes"]) < 0.001
+    assert pathquality.check_path(imported)["verdict"] == "clean"
+    # 独立量原始曲线，不能用另一份也走过手柄对齐的导入结果当真值。
+    original = [
+        tuple(
+            a * (1 - t) ** 3 + 3 * b * t * (1 - t) ** 2 + 3 * c * t**2 * (1 - t) + d * t**3
+            for a, b, c, d in zip(*segment)
+        )
+        for segment in WALL
+        for t in (i / 72 for i in range(73))
+    ]
+    assert_follows(sub, original, tolerance=0.012)
