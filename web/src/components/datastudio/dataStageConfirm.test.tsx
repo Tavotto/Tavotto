@@ -308,9 +308,9 @@ describe('DataPanel：需要你确认', () => {
     const row = q('[data-data-confirm] [data-data-role="design"]')!
     expect(row.textContent).toContain('重复测量')
     expect(row.textContent).toContain('还不确定')
-    // 标签列统一 56px、放得下「重复测量」；选项放不下时截断并带 title，不撑高行
+    // 标签列统一 60px、放得下「重复测量」；选项放不下时截断并带 title，不撑高行
     expect(row.querySelector<HTMLElement>('[data-select-trigger]')!.title).toBe('还不确定')
-    expect(q('[data-data-role="design"] span[style]')!.getAttribute('style')).toContain('width: 56px')
+    expect(q('[data-data-role="design"] span[style]')!.getAttribute('style')).toContain('width: 60px')
     expect(row.querySelector('[title="重复测量"]')!.className).toContain('truncate')
     expect(q('[data-data-role="error"]')).toBeNull()
     await choose('design', '是，同一个样本测了多次')
