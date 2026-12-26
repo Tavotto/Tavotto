@@ -94,24 +94,64 @@ def test_a_source_that_changes_while_copying_means_no_replica(project, monkeypat
 
 @pytest.mark.parametrize("how", ["rewrite", "replace"])
 def test_the_user_can_save_a_file_while_it_is_being_copied(tmp_path, monkeypatch, how):
-    """编辑器保存有两种做法：直接改写、写好临时文件再换上去。备副本读着它时都不许失败（Windows 默认会拒绝）。"""
-    src, new = tmp_path / "fig.py", tmp_path / "fig.py.tmp"
-    src.write_bytes(b"old" * 1000)
+    """编辑器保存有两种做法：直接改写、写好临时文件再换上去。正在往副本里写时都不许失败（Windows 默认会拒绝）。"""
+    src, new, dst = tmp_path / "fig.py", tmp_path / "fig.py.tmp", tmp_path / "copy.py"
+    src.write_bytes(b"old")
     new.write_bytes(b"new")
-    real = pr.shutil.copyfileobj
-    saved = []
+    real, saved = open, []
 
-    def save_meanwhile(fsrc, fdst, length=0):
-        fsrc.read(1)
-        os.replace(new, src) if how == "replace" else src.write_bytes(b"new")
-        saved.append(how)
-        fsrc.seek(0)
+    def save_before_writing(path, mode="r", *a, **kw):
+        if str(path) == str(dst):
+            os.replace(new, src) if how == "replace" else src.write_bytes(b"new")
+            saved.append(how)
+        return real(path, mode, *a, **kw)
+
+    monkeypatch.setattr(pr, "open", save_before_writing, raising=False)
+    pr.copy_users_file(str(src), str(dst))
+    assert dst.read_bytes() == b"old"
+    # 别的平台走系统自带的复制，不经过这里：那里读着的文件本来就能改
+    assert src.read_bytes() == (b"new" if saved else b"old") and (saved or os.name != "nt")
+
+
+def test_a_large_file_can_be_rewritten_while_it_is_being_copied(tmp_path, monkeypatch):
+    """大文件边读边写，期间至少直接改写不许失败；内容前后不一由 `_sync` 收尾时的核对认出来。"""
+    src, dst = tmp_path / "data.csv", tmp_path / "copy.csv"
+    src.write_bytes(b"x" * 100)
+    monkeypatch.setattr(pr, "READ_WHOLE", 10)
+    real, seen = pr.shutil.copyfileobj, []
+
+    def rewrite_meanwhile(fsrc, fdst, length=0):
+        with open(src, "r+b") as f:
+            f.write(b"y")
+        seen.append(1)
         real(fsrc, fdst, length)
 
-    monkeypatch.setattr(pr.shutil, "copyfileobj", save_meanwhile)
-    pr.copy_users_file(str(src), str(tmp_path / "copy.py"))
-    assert src.read_bytes() == (b"new" if saved else b"old" * 1000)
-    assert saved or os.name != "nt"  # 别的平台不经过这里：那里读着的文件本来就能改
+    monkeypatch.setattr(pr.shutil, "copyfileobj", rewrite_meanwhile)
+    pr.copy_users_file(str(src), str(dst))
+    assert dst.stat().st_size == 100 and (seen or os.name != "nt")
+
+
+def test_closing_a_project_stops_the_copy_being_made_ahead(project, monkeypatch):
+    """关项目时还在提前备：立刻停手，`wait` 等到它真的停下——调用方接着要给项目文件夹改名（重置教程）。"""
+    monkeypatch.setenv(pr.ENV_SWITCH, "1")
+    monkeypatch.setattr(pr, "COPY_THREADS", 1)
+    started, go, real, copied = threading.Event(), threading.Event(), pr._copy_file, []
+
+    def slow(src, dst):
+        started.set()
+        go.wait(10)
+        copied.append(src)
+        real(src, dst)
+
+    monkeypatch.setattr(pr, "_copy_file", slow)
+    worker = pr.prepare(project)
+    assert started.wait(10)
+    threading.Timer(0.2, go.set).start()
+    pr.drop_idle(project, wait=True)
+    assert len(copied) == 1 and not pr._preparing  # 手上那个拷完就停，后面的不再碰
+    worker.join(10)
+    assert not pr._idle and not list(pr.base_dir().iterdir())
+    assert (pr.create(project).root / "fig.py").exists()  # 不影响之后真正的运行
 
 
 def test_a_data_folder_inside_the_project_means_no_replica(project, monkeypatch):

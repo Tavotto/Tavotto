@@ -11611,7 +11611,7 @@ def close_project(pid: str, wait: bool = False) -> bool:
             engine_watch.stop(str(ctx.path))
     if ctx is None:
         return False
-    engine_projectreplica.drop_idle(ctx.path)
+    engine_projectreplica.drop_idle(ctx.path, wait=wait)
     engine_projectroot.forget(ctx.path)
     # 导入即扫描：取消在跑的扫描并忘掉它的账（只此一件——没有执行 / 安装归它所有）
     engine_projscan.SCANS.drop(pid)

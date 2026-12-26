@@ -45,6 +45,8 @@ DIRNAME = "project_replicas"
 #: 副本之外至少还要留这么多空间
 FREE_MARGIN = 1024**3
 COPY_THREADS = 8
+#: 不超过这么大的文件先整份读完、放手，再写副本；`COPY_THREADS` 个线程合计至多占这么多倍的内存
+READ_WHOLE = 8 << 20
 #: 看之前这么久以内动过的文件，时间戳认不出紧接着的又一次改动（文件时间最粗的有 2 秒）：下次一律重拷
 FRESH_NS = 2 * 10**9
 #: 空闲副本至多留几份（ADR 0255 §七）
@@ -518,13 +520,23 @@ def _sweep_once(recover) -> None:
 
 
 def copy_users_file(src: str, dst: str) -> None:
-    """复制用户的文件，连同时间与属性；复制期间不妨碍用户保存它。"""
+    """复制用户的文件，连同时间与属性；复制期间尽量不妨碍用户保存它。
+
+    直接改写随时可以。Windows 上「写好临时文件再换上去」只要有人开着原文件就会被拒，所以小文件一次读完就关。"""
     shared = winchangetime.open_shared(src)
     if shared is None:
         shutil.copy2(src, dst, follow_symlinks=False)
         return
-    with shared, open(dst, "wb") as out:
-        shutil.copyfileobj(shared, out, 1 << 20)
+    with shared:
+        head = shared.read(READ_WHOLE + 1)
+        if len(head) > READ_WHOLE:
+            with open(dst, "wb") as out:
+                out.write(head)
+                shutil.copyfileobj(shared, out, 1 << 20)
+            head = None
+    if head is not None:
+        with open(dst, "wb") as out:
+            out.write(head)
     shutil.copystat(src, dst)
 
 
@@ -603,12 +615,15 @@ def _sync(src: Path, root: Path, source, known: dict[str, tuple[Identity, Identi
             os.rmdir(longpath.long(root / rel))
     for rel in dirs:
         os.makedirs(longpath.long(root / rel), exist_ok=True)
+    ahead = getattr(_local, "ahead", False)
+
+    def copy(rel: str) -> None:
+        if ahead and src in _closed:
+            raise ReplicaUnavailable(REASON_FAILED)  # 只是提前备的，项目已经关了：别再碰用户的文件
+        _copy_file(longpath.long(src / rel), longpath.long(root / rel))
+
     with ThreadPoolExecutor(COPY_THREADS) as threads:
-        list(
-            threads.map(
-                lambda rel: _copy_file(longpath.long(src / rel), longpath.long(root / rel)), todo
-            )
-        )
+        list(threads.map(copy, todo))
     now_dirs, now = scan(longpath.long(src))
     if set(now_dirs) != wanted or _content(now) != _content(files):
         raise ReplicaUnavailable(REASON_CHANGED)
@@ -656,17 +671,24 @@ def _drop(replicas) -> None:
 _closed: set[Path] = set()
 
 
-def drop_idle(project: str | os.PathLike | None = None) -> None:
-    """删掉空闲副本；给了项目 = 它关掉了，只删它的，之后交还的也不留，直到再打开（`prepare`）。"""
+def drop_idle(project: str | os.PathLike | None = None, *, wait: bool = False) -> None:
+    """删掉空闲副本；给了项目 = 它关掉了，只删它的，之后交还的也不留，直到再打开（`prepare`）。
+
+    `wait`：等后台正在备的那份停手。调用方接着要改名或删掉项目文件夹时用，Windows 上有人开着里面的文件就动不了。"""
     src = None if project is None else Path(os.path.realpath(project))
     with _idle_lock:
         if src is not None:
             _closed.add(src)
         olds = [r for r in _idle if src is None or r.project == src]
         _idle[:] = [r for r in _idle if r not in olds]
+        ready = _preparing.get(src) if wait and src is not None else None
     _drop(olds)
+    if ready is not None:
+        ready.wait(STOP_WAIT_S)
 
 
+#: 正在后台备的那份收到停手后至多等它这么久：手上最后几个大文件还要拷完
+STOP_WAIT_S = 10.0
 #: 正在后台备的 `{项目: 备完的信号}`
 _preparing: dict[Path, threading.Event] = {}
 
@@ -683,6 +705,7 @@ def prepare(project: str | os.PathLike, *, recover=None) -> threading.Thread | N
         ready = _preparing[src] = threading.Event()
 
     def work() -> None:
+        _local.ahead = True
         try:
             release(_create(src, recover))
         except ReplicaUnavailable as exc:
