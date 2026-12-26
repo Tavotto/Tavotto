@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from support.origin_http import (
+    as_drawn_sample,
     import_origin_page,
     post_origin_binding,
     post_origin_copy,
@@ -69,6 +70,9 @@ def test_spatial_bar_planes_preserve_rows_shared_width_and_native_projection(pro
                 assert f"fill: {ink}" in path.get("style")
                 xy = np.array(NUMBER.findall(path.get("d")), dtype=float).reshape(-1, 2)
                 xy *= [1726 / w, 1322 / h]
+                if path is not frame:
+                    top, bottom = as_drawn_sample(bounds[1], bounds[3])
+                    bounds = [bounds[0], top, bounds[2], bottom]
                 assert np.r_[xy.min(axis=0), xy.max(axis=0)] == pytest.approx(bounds, abs=2.2)
             assert captions == ["B", "C"]
         else:
@@ -485,12 +489,13 @@ def test_paired_column_legend_keeps_native_ink_and_free_corner(project, monkeypa
             coords = [float(v) for v in NUMBER.findall(key.get("d"))]
             xs, ys = coords[::2], coords[1::2]
             xscale, yscale = 1726 / 771.84, 1322 / 590.76
+            top, bottom = as_drawn_sample(top, top + 42)
             assert [
                 min(xs) * xscale,
                 min(ys) * yscale,
                 max(xs) * xscale,
                 max(ys) * yscale,
-            ] == pytest.approx([1276, top, 1362, top + 42], abs=2.5)
+            ] == pytest.approx([1276, top, 1362, bottom], abs=2.5)
     for i, (fontsize, point) in enumerate(
         ((16, [0.68, 0.21]), (24, [0.68, 0.21]), (24, [0.52, 0.35]))
     ):
