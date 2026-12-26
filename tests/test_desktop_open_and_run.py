@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from support import nativekit
 from tavotto.engine import figcapture
 from test_execution_fallback_e2e import (
@@ -32,6 +34,7 @@ from test_execution_fallback_e2e import (
 pytestmark = nativekit.needs_user_python
 
 
+@pytest.mark.no_project_copy
 def test_one_click_open_and_run_falls_back_in_the_same_session_with_one_stable_figure_identity(
     tmp_path,
 ):

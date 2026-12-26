@@ -6,6 +6,8 @@
 """
 
 import subprocess
+import threading
+import types
 
 import pytest
 
@@ -616,7 +618,9 @@ def queued_installs(monkeypatch):
         def start(self):
             pending.append(self.target)
 
-    monkeypatch.setattr(bootstrap.threading, "Thread", DelayedThread)
+    # 只换这一个模块看到的：改全局的 `threading.Thread` 会把前面用例留下的后台线程（备项目副本）也接走
+    seen = types.SimpleNamespace(**{**vars(threading), "Thread": DelayedThread})
+    monkeypatch.setattr(bootstrap, "threading", seen)
     return pending
 
 

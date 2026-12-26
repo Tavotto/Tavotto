@@ -368,6 +368,7 @@ def test_handoff_writes_a_record_only_when_it_really_ran_the_script(tmp_path):
 
 @needs_worker
 @posix_only
+@pytest.mark.no_project_copy  # 靠「安全运行的工作目录不是脚本目录」造出只在直接跑时失败
 def test_a_failed_run_never_leaves_a_record_even_if_it_rewrote_the_png(tmp_path):
     proj = tmp_path / "proj"
     proj.mkdir()

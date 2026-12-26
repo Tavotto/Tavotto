@@ -438,7 +438,7 @@ class _Backups:
             self.dir = self.root / f"{clock}_{stamp % 10**9:09d}"
         dest = self.dir / rel
         os.makedirs(longpath.long(dest.parent), mode=0o700, exist_ok=True)
-        shutil.copy2(longpath.long(project / rel), longpath.long(dest))
+        projectreplica.copy_users_file(longpath.long(project / rel), longpath.long(dest))
         atomicio.fsync_file(dest)
 
     def prune(self) -> None:

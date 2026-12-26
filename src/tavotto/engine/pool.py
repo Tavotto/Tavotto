@@ -4621,7 +4621,7 @@ class EngineWorker:
                 self.script_name,
             )
         if not resp.get("ok"):
-            raise self._error_of(resp)
+            raise _keep_save_raised(self._error_of(resp), resp.get("error"))
         if existing:
             _check_existing_reply(self, obj.get("expected_execution_id"), resp)
         _accept_captured_inputs(self, resp)
@@ -5122,6 +5122,13 @@ def _spawn_spec(
     }
 
 
+def _keep_save_raised(err: WorkerError, facts) -> WorkerError:
+    """错误换成更具体的码时 `extra` 会整个换掉；「存图的错误抛给过脚本」不能跟着丢，`_build_in_copy` 凭它重跑一次。"""
+    if isinstance(facts, dict) and facts.get(figcapture.SAVE_RAISED_IN_COPY):
+        err.extra = {**(err.extra or {}), figcapture.SAVE_RAISED_IN_COPY: True}
+    return err
+
+
 def _worker_error(
     message: str,
     code: str,
@@ -5470,13 +5477,16 @@ class WorkerdWorker:
             # workerd 只如实报退出状态（`ExitReport`），怎么解释、日志空不空要不要
             # 说，都归这边——与 Python 池的 EOF 路径同一句话（`session_dead_message`）。
             message = session_dead_message(exc.extra.get("exit"), tb, self.log_path)
-        err = _worker_error(
-            message,
-            code,
-            tb,
+        err = _keep_save_raised(
+            _worker_error(
+                message,
+                code,
+                tb,
+                exc.extra,
+                project=getattr(self, "figures_dir", ""),
+                python=getattr(self, "python", ""),
+            ),
             exc.extra,
-            project=getattr(self, "figures_dir", ""),
-            python=getattr(self, "python", ""),
         )
         # 两条控制面在「缺包时上层拿得到哪些事实」上必须给同一个答案
         err.script_name = self.script_name

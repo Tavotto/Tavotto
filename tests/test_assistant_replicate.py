@@ -215,6 +215,7 @@ def test_no_outline_means_no_delivery_note_but_still_a_plan(rig):
 # ------------------------------------------------------------------ 只在内存
 
 
+@pytest.mark.no_project_copy  # 考的是磁盘上不多东西；副本是另一回事
 def test_the_reference_never_touches_disk_and_is_dropped_when_the_task_ends(rig):
     _m, client, tmp, use = rig
     use(FIRST, SECOND)

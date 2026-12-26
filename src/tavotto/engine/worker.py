@@ -3671,7 +3671,7 @@ class Worker(wireproto.V1Handler):
                 str(self.figures_dir),
                 sys.modules,
                 getattr(self, "_path_baseline", ()),
-                (str(Path(__file__).resolve().parent),),
+                (str(Path(__file__).resolve().parent), str(self.guard_root)),
                 extra_files=frames,
             )
         except Exception:  # noqa: BLE001
@@ -3719,6 +3719,10 @@ class Worker(wireproto.V1Handler):
         """协议层（`wireproto`）的钩子：`unknown_stem` 之类「没出图」的错误也带上同一份事实。"""
         return self._probe_miss_facts()
 
+    def _own_roots(self) -> tuple[str, ...]:
+        """项目根与脚本目录；在项目副本里跑时连同原来的那两处——脚本可能写死了原项目的路径（ADR 0255）。"""
+        return figcapture.own_roots(self.figures_dir, self.script.parent, self.guard_root)
+
     def _unreadable_folder_fact(self, exc: BaseException) -> dict:
         """跳过之后仍失败、而失败是「脚本加进 `sys.path` 的项目外目录读不了」：`{"unreadable_folder": {"folder": 目录名}}`。
         判据与目录名清洗在 `bridgeboot.unreadable_folder_facts`（native 同一份）；公开事实只给目录名，不带路径；
@@ -3726,7 +3730,7 @@ class Worker(wireproto.V1Handler):
         fact, private = bridgeboot.unreadable_folder_facts(
             exc,
             getattr(self, "_path_baseline", ()),
-            (self.figures_dir, self.script.parent),
+            self._own_roots(),
             (sys.prefix, sys.base_prefix, sys.exec_prefix, *_INTERPRETER_PACKAGE_DIRS),
         )
         return {"unreadable_folder": fact, "unreadable_folder_private": private} if fact else {}
@@ -3739,8 +3743,8 @@ class Worker(wireproto.V1Handler):
             fact, private = bridgeboot.foreign_abi_facts(
                 exc,
                 (sys.prefix, sys.base_prefix, sys.exec_prefix, *_INTERPRETER_PACKAGE_DIRS),
-                (str(self.figures_dir), str(self.script.parent)),
-                (str(self.figures_dir),),
+                self._own_roots(),
+                (str(self.figures_dir), str(self.guard_root)),
             )
         except Exception:  # noqa: BLE001 — 绝不盖掉原来的脚本错误
             return {}
@@ -3765,7 +3769,7 @@ class Worker(wireproto.V1Handler):
         try:
             fact = bridgeboot.image_format_facts(
                 exc,
-                (str(self.figures_dir), str(self.script.parent)),
+                self._own_roots(),
                 self.script_argv if self.sensitive_argv else (),
                 # 只有沙盒 cwd 才有只读回退可镜像；「在脚本目录里运行」时相对路径本来就指向项目
                 sandbox_dir=str(self.sandbox) if self.workdir is None else None,

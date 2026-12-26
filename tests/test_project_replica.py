@@ -81,18 +81,37 @@ def test_a_full_disk_means_no_replica(project, monkeypatch):
 
 
 def test_a_source_that_changes_while_copying_means_no_replica(project, monkeypatch):
-    real = pr.shutil.copy2
+    real = pr.copy_users_file
     monkeypatch.setattr(pr, "_CLONE", None)
-    monkeypatch.setattr(pr, "COPY_THREADS", 1)  # 几个线程边拷边改同一个文件，Windows 上会先撞成占用
 
-    def copy_then_edit(src, dst, **kw):
-        real(src, dst, **kw)
-        # 只在它自己拷完之后改：别的线程还在拷它时，Windows 不让写
-        if os.path.basename(src) == "data.csv":
-            (project / "sub" / "data.csv").write_text("edited meanwhile", encoding="utf-8")
+    def copy_then_edit(src, dst):
+        real(src, dst)
+        (project / "sub" / "data.csv").write_text("edited meanwhile", encoding="utf-8")
 
-    monkeypatch.setattr(pr.shutil, "copy2", copy_then_edit)
+    monkeypatch.setattr(pr, "copy_users_file", copy_then_edit)
     _refused(project, pr.REASON_CHANGED)
+
+
+@pytest.mark.parametrize("how", ["rewrite", "replace"])
+def test_the_user_can_save_a_file_while_it_is_being_copied(tmp_path, monkeypatch, how):
+    """编辑器保存有两种做法：直接改写、写好临时文件再换上去。备副本读着它时都不许失败（Windows 默认会拒绝）。"""
+    src, new = tmp_path / "fig.py", tmp_path / "fig.py.tmp"
+    src.write_bytes(b"old" * 1000)
+    new.write_bytes(b"new")
+    real = pr.shutil.copyfileobj
+    saved = []
+
+    def save_meanwhile(fsrc, fdst, length=0):
+        fsrc.read(1)
+        os.replace(new, src) if how == "replace" else src.write_bytes(b"new")
+        saved.append(how)
+        fsrc.seek(0)
+        real(fsrc, fdst, length)
+
+    monkeypatch.setattr(pr.shutil, "copyfileobj", save_meanwhile)
+    pr.copy_users_file(str(src), str(tmp_path / "copy.py"))
+    assert src.read_bytes() == (b"new" if saved else b"old" * 1000)
+    assert saved or os.name != "nt"  # 别的平台不经过这里：那里读着的文件本来就能改
 
 
 def test_a_data_folder_inside_the_project_means_no_replica(project, monkeypatch):
@@ -103,6 +122,11 @@ def test_a_data_folder_inside_the_project_means_no_replica(project, monkeypatch)
 def test_paths_in_reports_point_back_to_the_project(project):
     r = pr.create(project)
     assert r.to_project(f'File "{r.root / "fig.py"}"') == f'File "{r.project / "fig.py"}"'
+    # 系统报错与 `repr` 里的写法：Windows 上每个反斜杠都写两遍
+    lost = FileNotFoundError(2, "No such file", str(r.root / "sub" / "d.csv"))
+    assert r.to_project(str(lost)) == str(
+        FileNotFoundError(2, "No such file", str(r.project / "sub" / "d.csv"))
+    )
 
 
 def test_discard_removes_only_its_own_replica(project, tmp_path):

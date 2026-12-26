@@ -1735,13 +1735,19 @@ def _derive_target_facts(args) -> None:
     args.rel_target = rel.replace("\\", "/")
 
 
+def _own_roots(args) -> tuple[str, ...]:
+    """与 worker 的 `_own_roots` 同一口径：在项目副本里跑时连同原来的那两处（ADR 0255）。"""
+    root, script_dir = args.project_root or os.getcwd(), os.path.dirname(args.source_path or "")
+    return figcapture.own_roots(root, script_dir, args.copied_from or None)
+
+
 def _unreadable_folder_extra(exc: BaseException, args) -> dict:
     """脚本失败是不是「它加进 `sys.path` 的项目外目录读不了」（ADR 0153）：是则 `{"unreadable_folder": {"folder": 名}}`。
     判据在 `bridgeboot.unreadable_folder_fact`（与 safe worker 同一份）；任何意外都当没有，绝不盖掉原来的脚本错误。"""
     try:
         import sysconfig
 
-        roots = [args.project_root or os.getcwd(), os.path.dirname(args.source_path or "")]
+        roots = _own_roots(args)
         interp = [
             sys.prefix,
             sys.base_prefix,
@@ -1752,7 +1758,7 @@ def _unreadable_folder_extra(exc: BaseException, args) -> dict:
             ),
         ]
         fact, private = bridgeboot.unreadable_folder_facts(
-            exc, _PATH_BASELINE, [r for r in roots if r], [p for p in interp if p]
+            exc, _PATH_BASELINE, roots, [p for p in interp if p]
         )
     except Exception:  # noqa: BLE001
         return {}
@@ -1774,8 +1780,7 @@ def _foreign_abi_extra(exc: BaseException, args) -> dict:
     try:
         import sysconfig
 
-        script_dir = os.path.dirname(args.source_path or "")
-        roots = [r for r in (args.project_root or os.getcwd(), script_dir) if r]
+        roots = _own_roots(args)
         interp = [
             sys.prefix,
             sys.base_prefix,
@@ -1786,7 +1791,10 @@ def _foreign_abi_extra(exc: BaseException, args) -> dict:
             ),
         ]
         fact, private = bridgeboot.foreign_abi_facts(
-            exc, [p for p in interp if p], roots, [args.project_root] if args.project_root else []
+            exc,
+            [p for p in interp if p],
+            roots,
+            [r for r in (args.project_root, args.copied_from) if r],
         )
     except Exception:  # noqa: BLE001
         return {}
@@ -1810,8 +1818,7 @@ def _image_format_extra(exc: BaseException, args) -> dict:
     """脚本失败是不是「图片内容与扩展名不符」（JPEG 存成 `.png`，TVD-3MWS）。判据在 `bridgeboot.image_format_facts`
     （与 safe worker 同一份）；带参数运行时文件名可能由 argv 变形而来，口径同 worker 的敏感运行；任何意外都当没有。"""
     try:
-        script_dir = os.path.dirname(args.source_path or "")
-        roots = [r for r in (args.project_root or os.getcwd(), script_dir) if r]
+        roots = _own_roots(args)
         fact = bridgeboot.image_format_facts(exc, roots, list(args.user_argv or ()))
     except Exception:  # noqa: BLE001
         return {}

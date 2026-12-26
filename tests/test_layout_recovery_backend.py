@@ -737,6 +737,7 @@ def test_a14_owners_this_without_last_is_listed_from_the_real_slot(client, tmp_p
     assert [i["doc_id"] for i in _candidates(client, a)["items"]] == ["d_mine"]
 
 
+@pytest.mark.no_project_copy  # 考的是磁盘上不多东西；副本是另一回事
 def test_a15_pure_runtime_document_is_discoverable_as_unknown_only(client, tmp_path):
     a = _project(client, tmp_path, "a", default=True)
     (Path(a["figures_dir"]) / "fig1.py").write_text("def Fig1_PRISMA_Flowchart(): ...\n")

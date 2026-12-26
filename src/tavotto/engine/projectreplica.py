@@ -249,7 +249,7 @@ class Replica:
         return bool(self.unread)
 
     def to_project(self, text: str) -> str:
-        """把一段文字里的副本路径换回原项目路径（两种斜杠都认）。"""
+        """把一段文字里的副本路径换回原项目路径（两种斜杠都认；Windows 报错里写成双反斜杠的也认）。"""
         if self.token not in text:
             return text
         # 副本上面垫的那几层也换回真实的上级，由长到短
@@ -260,7 +260,7 @@ class Replica:
         ):
             if here == self.home:
                 break
-            for sep in {os.sep, "/"}:
+            for sep in {os.sep, "/", repr(os.sep)[1:-1]}:
                 old, new = (str(p).replace(os.sep, sep) for p in (here, there))
                 if new.endswith(sep):  # 盘的根自带一个斜杠
                     text = text.replace(old + sep, new)
@@ -517,9 +517,20 @@ def _sweep_once(recover) -> None:
             ).start()
 
 
+def copy_users_file(src: str, dst: str) -> None:
+    """复制用户的文件，连同时间与属性；复制期间不妨碍用户保存它。"""
+    shared = winchangetime.open_shared(src)
+    if shared is None:
+        shutil.copy2(src, dst, follow_symlinks=False)
+        return
+    with shared, open(dst, "wb") as out:
+        shutil.copyfileobj(shared, out, 1 << 20)
+    shutil.copystat(src, dst)
+
+
 def _copy_file(src: str, dst: str) -> None:
     if _CLONE is None or _CLONE(os.fsencode(src), os.fsencode(dst), _CLONE_NOFOLLOW) != 0:
-        shutil.copy2(src, dst, follow_symlinks=False)  # 跨卷、文件系统不支持：照常复制
+        copy_users_file(src, dst)  # 跨卷、文件系统不支持：照常复制
     # 只读的原件拷过来也只读；脚本要能改写自己的副本
     os.chmod(dst, os.stat(dst).st_mode | stat.S_IWUSR)
 

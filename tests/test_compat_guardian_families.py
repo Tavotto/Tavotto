@@ -11,6 +11,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts/ci"))
 
 import compat_explore as ex  # noqa: E402
@@ -292,15 +294,18 @@ class RealRepro(unittest.TestCase):
         self.assertFalse(tavotto["workdir_hint"], tavotto)
         self.assertEqual(verdict["differences"], [], verdict)
 
-    def test_g5_with_the_sandbox_chosen_keeps_the_empty_figure_and_the_hint(self):
-        """用户选了沙盒：图仍是没数据的，产品给的是「在脚本目录里运行」入口（#1299）。显式可选档。"""
+    def test_g5_with_the_sandbox_chosen_draws_the_data_too(self):
+        """用户选了沙盒：在项目副本里跑（ADR 0255），相对路径读得到数据，与原生无差异，也不必再给入口。
+        不用副本时图仍是空的、给「在脚本目录里运行」入口（#1299），见下一条。"""
         verdict, native, tavotto = self.run_family(
             "G5-sandbox-empty-glob-empty-figure", workdir_mode="sandbox"
         )
         self.assertIsNone(tavotto.get("error"), tavotto)
         self.assertEqual(list(tavotto["stems"]), ["shape_custom_entry"])
-        self.assertTrue(tavotto["workdir_hint"], tavotto)
+        self.assertFalse(tavotto.get("workdir_hint"), tavotto)
+        self.assertEqual(verdict["outcome"], "no_difference", verdict)
 
+    @pytest.mark.no_project_copy
     def test_g5_sandbox_run_reports_the_empty_glob_and_the_script_dir_hint(self):
         """G5 的图为什么是空的：沙盒里 `data/cg_data_*.csv` 回空，而脚本目录里找得到——#1299 的运行时
         观察把它记下来，并给出「在脚本目录里运行」引导（推荐 project）。"""

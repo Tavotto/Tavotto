@@ -5567,6 +5567,18 @@ def copy_holder(root) -> str:
     return here
 
 
+def own_roots(root, script_dir, original=None) -> tuple[str, ...]:
+    """判「这个路径是不是项目自己的」用的几处：项目根、脚本目录；`root` 是副本时再加上原项目里对应的两处。"""
+    root = os.path.abspath(root)
+    out = [root, os.path.abspath(script_dir)] if script_dir else [root]
+    if original and os.path.abspath(original) != root:
+        original = os.path.abspath(original)
+        out.append(original)
+        if script_dir and _within(out[1], root):
+            out.append(os.path.normpath(os.path.join(original, os.path.relpath(out[1], root))))
+    return tuple(dict.fromkeys(out))
+
+
 class _CopiedProject:
     """在项目副本里跑时，把脚本**写死**的原项目路径的只读打开换到副本里的那一份（ADR 0255）。
 
