@@ -294,7 +294,10 @@ def test_a_near_black_fill_can_be_inserted_recoloured_and_moved_during_a_revisio
     assert rows["added"] == 1
     assert rows["rows"][0]["groupPath"] == ["Crystals"]
     original = land("<g id='Base'><circle cx='24' cy='42' r='9' fill='#010203'/></g>")
+    # 已落在画布上的手选颜色，独立于新图的配色策略。续画要保留它，不能把它当作缺省色。
+    original[0]["fill"] = "#010203"
     draft = svgrevise.write(original, PAGE)
+    assert "#010203" in draft
     now = svgrevise.read(draft, draft.replace("#010203", "#050505"), original, PAGE)
     assert now["changed"] == [original[0]["id"]] and now["added"] == 0
     assert now["rows"][0]["fill"] == "#050505"
@@ -302,7 +305,7 @@ def test_a_near_black_fill_can_be_inserted_recoloured_and_moved_during_a_revisio
     moved = draft.replace("<g ", "<g transform='translate(3 0)' ", 1)
     (o,) = svgrevise.read(draft, moved, original, PAGE)["rows"]
     assert o["x"] == pytest.approx(original[0]["x"] + 3, abs=1e-3)
-    assert groups(o) == ["Base"]
+    assert groups(o) == ["Base"] and o["fill"] == "#010203"
 
 
 def test_a_full_white_overlay_added_in_a_fragment_does_not_become_the_paper():
