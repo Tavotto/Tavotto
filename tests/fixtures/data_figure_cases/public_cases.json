@@ -2412,7 +2412,7 @@
     ]
    },
    "status": "wrong",
-   "cause": "wrong_method",
+   "cause": "wrong_layout",
    "structure": {
     "region": "A1:D28",
     "header_rows": [
@@ -3324,8 +3324,8 @@
      "line_points"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_layout",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:G1003",
     "header_rows": [

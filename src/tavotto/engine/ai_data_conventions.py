@@ -1119,6 +1119,8 @@ def shared_quantity(ys: Sequence[str]) -> tuple[str, list[str]] | None:
     short = [" ".join(b[:-k]) for b in bodies]
     if any(not n for n in short) or len({n.casefold() for n in short}) != len(short):
         short = list(ys)
+    if part[0] == "·":  # 分层表头分隔符不属于共同量名
+        part = part[1:]
     title = " ".join(part)
     return (f"{title} ({unit})" if unit else title), short
 

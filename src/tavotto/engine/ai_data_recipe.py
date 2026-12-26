@@ -5106,6 +5106,12 @@ def _layer_companions(s: adf.DataSummary) -> list[str]:
     return out
 
 
+def _bin_center(c: str) -> bool:
+    """明确指分箱坐标的列名，不把测量值的 center / mean 单独当成横轴。"""
+    leaf = (adf.layer_of(c) or ("", c))[1]
+    return bool(re.fullmatch(r"bin[\s_-]+cent(?:er|re)|组中值|分箱中心", leaf, re.I))
+
+
 def _owners(s: adf.DataSummary, skip: set[str]) -> dict[str, str | None]:
     """每个误差列 → 它修饰的测量列（认不准 = None）；测量列池 = 数值列去掉 `skip`。名字规则是 `adf.error_match`（与 `error_kind` 同一份）。"""
     errs = error_columns(s)
@@ -5119,7 +5125,9 @@ def _owners(s: adf.DataSummary, skip: set[str]) -> dict[str, str | None]:
         _kind, partners = adf.error_match(e, [o for o in s.columns if o != e])
         if len(partners) > 1 and adf.layer_of(e) is not None:
             # 同一组里还有计数列（「Class B、n、Plants、SE」）：去掉整数编码的列（`numcat`）后恰好剩一列，它就是测量值；否则照旧不猜
-            partners = [p for p in partners if p not in s.numcat] or partners
+            partners = [p for p in partners if not _bin_center(p)] or partners
+            if len(partners) > 1:
+                partners = [p for p in partners if p not in s.numcat] or partners
         if partners:
             out[e] = partners[0] if len(partners) == 1 and partners[0] in measures else None
         elif adf._cjk_error_core(e):
@@ -5833,6 +5841,69 @@ def _unordered_scatter(values: adf.DataSummary | None, roles: _Roles) -> str | N
         if turns < UNORDERED_MIN_TURNS * (len(steps) - 1):
             return None
     return method
+
+
+def repeated_axis_name(s: adf.DataSummary, x: str) -> str | None:
+    """name / unit 表里同名坐标带着原列号，列号不是单位。必须有其他同名同单位列且都对得上原列号。"""
+    if not s.header_layers or not s.col_units.get(x):
+        return None
+    letters = adf._sheet_letters(s)
+    if x not in letters:
+        return None
+    stem = x.removesuffix(f" ({letters[x]})")
+    if stem != x and any(
+        other != x and other == f"{stem} ({letter})" and s.col_units.get(other) == s.col_units[x]
+        for other, letter in letters.items()
+    ):
+        return stem
+    return None
+
+
+def _observed_curves(s: adf.DataSummary | None) -> dict | None:
+    """有独立横轴的几组数据，先画写明误差的观测。横轴相同的分箱观测可一起画。
+    只用原有列；所有坐标、测量、误差必须逐行齐全，不能借用相邻拟合曲线的网格。
+    """
+    if s is None or s.large or not s.rows or len(s.columns) < 5 or s.groups:
+        return None
+    x, y, _err, other = s.columns[:4]
+    bins = _bin_center(x)
+    if bins:
+        axes = [c for c in s.columns if _bin_center(c)]
+    elif (stem := repeated_axis_name(s, x)) and repeated_axis_name(s, other) == stem:
+        axes = [x]
+    else:
+        return None
+    v = _Values(s)
+    coords = v.nums(x)
+    present = [a for a in coords if a is not None]
+    if len(present) < 3 or not all(b > a for a, b in zip(present, present[1:])):
+        return None
+    if not bins and v.nums(other) == coords:
+        return None
+    owners = error_owners(s, tuple(axes))
+    ys = []
+    for axis in axes:
+        start = s.columns.index(axis)
+        if start + 2 >= len(s.columns) or v.nums(axis) != coords:
+            return None
+        value, err = s.columns[start + 1 : start + 3]
+        if owners.get(err) != value or any(
+            s.per_column[c].kind != "numeric" for c in (axis, value, err)
+        ):
+            return None
+        if (adf.layer_of(value) or ("", value))[1] != (adf.layer_of(y) or ("", y))[1]:
+            return None
+        for a, b, u in zip(coords, v.nums(value), v.nums(err)):
+            if (
+                (a is None) != (b is None)
+                or (a is None) != (u is None)
+                or (u is not None and u < 0)
+            ):
+                return None
+        ys.append(value)
+    if len(ys) > 1 and not multi_y_ok(s, ys):
+        return None
+    return {"x": x, "y": ys if len(ys) > 1 else y}
 
 
 def _logged_measurements(s: adf.DataSummary | None) -> dict | None:
@@ -6659,6 +6730,8 @@ def default_candidates(
         picks = {**(picks or {}), "x": "none", "group": coded}
     elif unasked and (comparison := _category_comparison(values)) is not None:
         picks = {**(picks or {}), **comparison}
+    elif unasked and (observed := _observed_curves(values)) is not None:
+        picks = {**(picks or {}), **observed}
     elif unasked and (observations := _logged_measurements(values)) is not None:
         picks = {**(picks or {}), **observations}
     elif unasked and (summed := _mean_with_error(values)) is not None:

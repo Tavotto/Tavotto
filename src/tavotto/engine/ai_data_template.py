@@ -3625,6 +3625,19 @@ def _series_palette(recipe) -> list[str]:
     return base
 
 
+def _trend_xlabel(recipe, summary):
+    x = recipe.x
+    if stem := recipe_mod.repeated_axis_name(summary, x):
+        if not adf._NAME_BRACKET.search(stem) and not adf.unit_key(stem):
+            return f"{stem} ({summary.col_units[x]})"
+    # 分箱坐标属于多组，图例已区分条件，横轴只写公共量名。
+    if len(recipe.y) > 1 and recipe_mod._bin_center(x) and (layer := adf.layer_of(x)):
+        heads = {e[0] for y in recipe.y if (e := adf.layer_of(y))}
+        if layer[0] in heads and len(heads) == len(recipe.y):
+            return adf.axis_label(x, summary).removeprefix(layer[0] + adf.LAYER_SEP)
+    return adf.axis_label(x, summary)
+
+
 def _render_trend(entry, recipe, data_rel, stem, style) -> str:
     is_xlsx = _is_xlsx(entry)
     x_is_date = entry.summary.per_column[recipe.x].kind == "date"
@@ -3670,7 +3683,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         f"UNIT = {recipe.unit!r}",
         *([f"ERR = {recipe.to_dict()['err']!r}"] if recipe.err is not None else []),
         f"X_IS_DATE = {x_is_date!r}",
-        f"XLABEL = {typeset_units(adf.axis_label(recipe.x, entry.summary))!r}",
+        f"XLABEL = {typeset_units(_trend_xlabel(recipe, entry.summary))!r}",
         f"YLABEL = {typeset_units(ylabel)!r}",
         f"YLABELS = {[typeset_units(n) for n in legend_names or [adf.axis_label(y, legend_units) for y in recipe.y]]!r}",
         f"PALETTE = {_series_palette(recipe)!r}",
