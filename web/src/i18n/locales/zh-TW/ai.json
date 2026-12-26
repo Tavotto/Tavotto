@@ -336,11 +336,19 @@
       "open": "檢視關係",
       "title": "請逐條核對圖中的關係",
       "outside": "圖外",
+      "symbol": {
+        "directed": "單向",
+        "bidirectional": "雙向",
+        "reversible": "可逆",
+        "inhibition": "抑制",
+        "association": "無向關聯"
+      },
       "issue": {
-        "missing": "圖上未找到對應的箭頭",
+        "missing": "圖中找不到對應的連線或物件",
         "headless": "箭頭方向不明確",
-        "reversed": "箭頭方向可能相反",
-        "far": "箭頭可能未指到位"
+        "reversed": "連線方向可能相反",
+        "far": "連線可能未連到對應物件",
+        "terminal": "連線端點與所列關係可能不符"
       }
     }
   },

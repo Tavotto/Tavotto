@@ -56,6 +56,23 @@ export function DrawingLinks({ links, active, onActive }: ListProps) {
   )
 }
 
+const meanings = {
+  '→': 'directed',
+  '↔': 'bidirectional',
+  '⇌': 'reversible',
+  '⊣': 'inhibition',
+  '—': 'association',
+} as const
+
+function RelationSymbol({ symbol: provided }: Pick<DrawingLink, 'symbol'>) {
+  const symbol = provided ?? '→'
+  return (
+    <span role="img" className="text-ink" aria-label={dt(`symbol.${meanings[symbol]}`)} data-drawing-link-symbol={symbol}>
+      {symbol}
+    </span>
+  )
+}
+
 function LinkList({ links, active, onActive }: ListProps) {
   const ref = useRef<HTMLUListElement>(null)
   const { fade } = useScrollFade(ref, 'y')
@@ -71,9 +88,9 @@ function LinkList({ links, active, onActive }: ListProps) {
           data-drawing-link={k.n}
           data-issue={k.issue ?? undefined}
         >
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5 wrap-anywhere">
             <span className="text-sm text-ink">
-              {k.from || dt('outside')} <span className="text-ink-faint">→</span> {k.to || dt('outside')}
+              {k.from || dt('outside')} <RelationSymbol symbol={k.symbol} /> {k.to || dt('outside')}
             </span>
             {k.what && <span className="type-meta text-pretty">{k.what}</span>}
             {k.issue && (

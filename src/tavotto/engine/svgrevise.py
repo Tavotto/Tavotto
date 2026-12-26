@@ -595,7 +595,7 @@ _HOW = """## 稿子
 - 要挪动一整组，在它的 `<g … data-g='…'>` 上加 `transform='translate(dx dy)'`，不用逐个改。
 - `unhandled`：**没做到**的，用用户的语言各说一句原因；都做到了就给空的。
 - `notes`：已经照做，但与科学常识不符、用户最好再核对的，用用户的语言说一句；没有就给空的，不要用它复述改了什么。
-- `links`：这次**新画或改了去向**的箭头，凡是表示流向、转化、作用、先后的，逐条列出，并在 `new` 里给那根箭头写上 `data-link='1'`（对应序号）。「谁」写它所在 `<g>` 的 id，图外的一端写 `-`。没有就给空的。"""
+- `links`：这次**新画或改了去向**的连线，按单向 ->、双向 ↔、可逆 ⇌、抑制 ⊣、无向关联 — 逐条列出。保留原文的证据强度和适用条件，并在 `new` 里给对应的线写上 `data-link='1'`（对应序号）。「谁」写它所在 `<g>` 的 id，图外的一端写 `-`。没有就给空的。"""
 
 _FRESH = '用户此刻打开的是「绘制机理图」。如果这句话要的是**另画一张新图**，而不是改这一张，就只回 `{"fresh": true}`。'
 
@@ -639,7 +639,7 @@ def prompt(
             *([_LOOK if with_image else _LOOK.replace("附图与 ", "")] if look else []),
             *(["程序量出来的问题：", *[f"- {line}" for line in found]] if found else []),
             *(
-                ["上一轮列的 `links`（有增改就回完整的一份，没有就给空的）：", *listed]
+                ["上一轮列的 `links`（有增改就保留原编号并回完整的一份，没有就给空的）：", *listed]
                 if listed
                 else []
             ),
@@ -666,7 +666,7 @@ def apply_edits(draft: str, edits: object) -> tuple[str, list[str]]:
 
 
 def shown_links(draft: str, listed: list[str], page: dict | None) -> list[dict]:
-    """这次新画、改了去向的箭头，逐条给界面核对（`drawlinks.shown`）。"""
+    """这次新画、改了去向的箭头，逐条给界面核对（`drawlinks.check`）。"""
     # 落到画布上的组名里没有下划线
     lines = [re.sub(r"[\n_]", " ", v) for v in listed if isinstance(v, str) and v.strip()]
     if not lines:
@@ -688,5 +688,4 @@ def shown_links(draft: str, listed: list[str], page: dict | None) -> list[dict]:
         except svgdraw.SvgDrawError:
             return []
 
-    got = drawlinks.check(text, names, land, svgdraw._arrows)  # noqa: SLF001
-    return drawlinks.shown(text, names, land, got) if got else []
+    return drawlinks.check(text, names, land, shown=True)

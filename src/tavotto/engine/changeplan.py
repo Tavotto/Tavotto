@@ -4279,20 +4279,29 @@ def _edited_svg(
     selection: dict | None,
     images: list | None = None,
     images_sent: list | None = None,
+    *,
+    review: list[dict] | None = None,
 ) -> str:
     """请模型逐处修改它写的那段 SVG（`svgdraw.revise_system`）→ 改后的整段；没有要改的就是原样。"""
+
+    listed = svgdraw.links(svg, canvas.get("page")) if review is None else review
 
     def validate(obj):
         if not isinstance(obj, dict) or not isinstance(obj.get("edits", []), list):
             raise ValueError("revise shape")
+        if (
+            review is not None
+            and obj.get("edits")
+            and not drawlinks.reviewed(listed, obj.get("links"))
+        ):
+            # 修正轮不完整时留在第一版，不为此多问一次模型。
+            return {"edits": []}
         return {"edits": obj.get("edits", [])}
 
     def ask() -> dict:
         return _structured(
             svgdraw.revise_system(canvas.get("page")),
-            svgdraw.revise_prompt(
-                svg, instruction, found, bool(images), svgdraw.links(svg, canvas.get("page"))
-            ),
+            svgdraw.revise_prompt(svg, instruction, found, bool(images), listed),
             validate,
             selection,
             max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
@@ -4441,8 +4450,9 @@ def look_again(
     only = set(op["ids"]) if op.get("ids") else None
     old = {o["id"] for o in canvas["objects"]}
     free = {o["id"] for o in now if o["id"] not in old or o["id"] in only} if only else None
+    draft = svgrevise.write(now, page, free, done["links"])
     user = svgrevise.prompt(
-        svgrevise.write(now, page, free, done["links"]),
+        draft,
         instruction,
         picked=bool(only),
         look=True,
@@ -4454,11 +4464,20 @@ def look_again(
     if not got.get("edits"):
         return first
     out = _revision(got, canvas, instruction, locale, only, op["passes"])
-    if not out["ops"] or len(svgdraw.findings(revised_canvas(canvas, out["ops"]), page)) > len(
-        found
-    ):
+    if not out["ops"]:
+        return first
+    revised = _revised(canvas, out["ops"])
+    if len(svgdraw.findings(revised["objects"], page)) > len(found):
         return first
     links = got["links"] or listed
+    if listed:
+        try:
+            was = svgrevise.shown_links(draft, listed, page)
+            after = svgrevise.write(revised["objects"], page, None, revised["links"])
+            if drawlinks.worse(was, svgrevise.shown_links(after, links, page)):
+                return first
+        except svgdraw.SvgDrawError:
+            return first
     return {**out, "unhandled": first["unhandled"], "revision": {"links": links}}
 
 
@@ -4474,11 +4493,9 @@ def revision_links(ops: list[dict], listed: list, canvas: dict) -> list[dict]:
         return []
 
 
-def _links_worse(old: str, new: str, page: dict | None) -> bool:
-    """改过以后，「谁作用于谁」对不上的反而多了，或清单被整份删掉。第一版没写清单的不比。"""
-    was = svgdraw.links(old, page)
-    now = svgdraw.links(new, page)
-    return bool(was) and (not now or len(drawlinks.problems(now)) > len(drawlinks.problems(was)))
+def _links_worse(was: list[dict], new: str, page: dict | None) -> bool:
+    """看图修正后有没有丢掉一条关系或让某一条变差。"""
+    return bool(was) and drawlinks.worse(was, svgdraw.links(new, page))
 
 
 def revise_drawing(
@@ -4496,7 +4513,10 @@ def revise_drawing(
     `first` 是第一版回包；没有要改的、改坏了、或量得出的毛病反而更多，原样还回 `first`。失败抛 `PlanFailure`（调用方用第一版）。"""
     page = canvas.get("page")
     before = svgdraw.findings(svgdraw.to_objects(drawing["svg"], page), page)
-    svg = _edited_svg(drawing["svg"], instruction, canvas, before, selection, images, images_sent)
+    listed = svgdraw.links(drawing["svg"], page)
+    svg = _edited_svg(
+        drawing["svg"], instruction, canvas, before, selection, images, images_sent, review=listed
+    )
     if svg == drawing["svg"]:
         return first
     ops = [{**op, "svg": svg} if op.get("op") == "draw_svg" else op for op in first["ops"]]
@@ -4504,7 +4524,7 @@ def revise_drawing(
     if len(new["ops"]) < len(ops):
         return first
     after = svgdraw.findings(svgdraw.to_objects(svg, page), page)
-    if len(after) > len(before) or _links_worse(drawing["svg"], svg, page):
+    if len(after) > len(before) or _links_worse(listed, svg, page):
         return first
     return {**new, "unhandled": first["unhandled"], "drawing": {"svg": svg}}
 

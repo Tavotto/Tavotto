@@ -354,11 +354,19 @@
       "open": "查看关系",
       "title": "请逐条核对图中的关系",
       "outside": "图外",
+      "symbol": {
+        "directed": "单向",
+        "bidirectional": "双向",
+        "reversible": "可逆",
+        "inhibition": "抑制",
+        "association": "无向关联"
+      },
       "issue": {
-        "missing": "图上未找到对应的箭头",
+        "missing": "图中未找到对应的连线或对象",
         "headless": "箭头方向不明确",
-        "reversed": "箭头方向可能相反",
-        "far": "箭头可能未指到位"
+        "reversed": "连线方向可能相反",
+        "far": "连线可能未接到对应对象",
+        "terminal": "连线端点与所列关系可能不符"
       }
     }
   },
