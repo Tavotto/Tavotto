@@ -1,6 +1,6 @@
 ---
 level: fix
-area: figure-editing
+area: canvas
 ---
 ## [en] PNG figures with custom tick labels can be edited
 
