@@ -1937,7 +1937,7 @@ def fit_category_ticks(fig, floor=None):
     「一个类别的宽度放得下一行字」；② 斜放的长名字先只并入末行样本量，仍相碰再并成一行。并行后相邻名字的净空不足半个字高再退至多 1 pt；
     ③ 还相碰就一次 0.5 pt 往下退字号，不低于 `floor`（没给 = 5 pt；给了期刊的字号下限就不低于它）；④ 斜放退到下限仍相碰才改竖放。
     转过之后：斜放的名字顶端离轴线至少 2.5 pt（调 `pad`，按量到的包围盒定）并向右挪 0.25 个字号让末端对准刻度线；坐标区高度不足图高 45%
-    或旋转后文字出界时再退字号（不低于下限）。单图到了下限仍放不下，按量到的底部留白加高，保持图宽和标签全文。返回动没动过。"""
+    或旋转后文字出界时再退字号（不低于下限）。单图并入样本量后仍太矮，缩字时复查分行能否放下。到了下限仍放不下，按量到的底部留白加高，保持图宽和标签全文。返回动没动过。"""
     lowest = 5.0 if floor is None else max(5.0, floor)
     axes = []
     for ax in fig.axes:
@@ -2006,6 +2006,7 @@ def fit_category_ticks(fig, floor=None):
     if many:
         room = min(ax.get_window_extent().width / len(labels) for ax, labels in zip(axes, shown()))
         size(min(size(), max(lowest, 0.8 * room * 72 / fig.dpi)))
+    separate_counts = None
     if touching() and any("\n" in t.get_text() for labels in shown() for t in labels):
         deg = shown()[0][0].get_rotation()
 
@@ -2026,6 +2027,11 @@ def fit_category_ticks(fig, floor=None):
             for labels in shown()
             for t in labels
         )
+        if not many and len(fig.axes) == 1:
+            # 记住原本独占一行的样本量。并入组名后有时会把绘图区挤得很矮。
+            names = [t.get_text() for t in axes[0].get_xticklabels()]
+            if all(name.count("\n") == 1 and "\n(n = " in name for name in names):
+                separate_counts = names
         if wrapped:
             join_lines(True)
         if not wrapped or touching():
@@ -2056,6 +2062,16 @@ def fit_category_ticks(fig, floor=None):
         bottom < 0 or sideways or min(ax.bbox.height for ax in axes) < 0.45 * fig.bbox.height
     ):
         size(size() - 0.5)
+        if separate_counts and axes[0].bbox.height < 0.45 * fig.bbox.height:
+            # 同行还要继续缩字时，再量一次这个字号下的两行。文字和数据都不变。
+            joined = [t.get_text() for t in axes[0].get_xticklabels()]
+            axes[0].set_xticklabels(separate_counts)
+            turn(45)
+            if touching() or axes[0].bbox.height < 0.45 * fig.bbox.height:
+                axes[0].set_xticklabels(joined)
+                turn(45)
+            else:
+                separate_counts = None
         bottom, sideways = measure()
     if len(fig.axes) == 1:
         # 单图到了字号下限，按实测底边留位，不改栏宽或截去文字。
