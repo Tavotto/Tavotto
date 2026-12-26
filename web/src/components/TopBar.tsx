@@ -245,6 +245,7 @@ function SaveOriginCopyItem() {
       }
       const notSaved = result.not_saved?.length ? result.not_saved : undefined
       let list: string[] | undefined
+      let unwrittenTotal: number | undefined
       if (notSaved) {
         const panels = [panel, ...(all ? siblings : [])]
         const said = originNotSavedMessage(notSaved, page => {
@@ -252,17 +253,22 @@ function SaveOriginCopyItem() {
           return exactPanelRender(useRenderStore.getState(), owner)?.manifest ?? undefined
         }, panels.length, result.nothing_written)
         list = said.list
-        let listed = said.message
-        const joined = (first: typeof listed, second: typeof listed) =>
-          msg('topbar.originTwoNotes', { first, second }, 'workspace')
-        if (result.unwritten_pages?.length) {
-          listed = joined(msg('topbar.originPagesUnwritten', { pages: result.unwritten_pages.join(', ') }, 'workspace'), listed)
-        }
-        // 缩略图沿用原样那一句照样要说；一项都没写进时缩略图本来就没变
-        subline = subline && !result.nothing_written ? joined(subline, listed) : listed
+        if (result.nothing_written) unwrittenTotal = said.total
+        // 一句一行：没写进 / 显示不完全的在前，缩略图那一句在后；一项都没写进时缩略图本来就没变
+        const lines = [
+          result.unwritten_pages?.length
+            ? msg('topbar.originPagesUnwritten', { pages: result.unwritten_pages.join(', ') }, 'workspace') : undefined,
+          said.message,
+          result.nothing_written ? undefined : subline,
+        ].filter(line => line !== undefined)
+        subline = lines.length
+          ? lines.reduce((first, second) => msg('topbar.originTwoNotes', { first, second }, 'workspace'))
+          : undefined
       }
       const saved = result.nothing_written
-        ? msg('topbar.originNothingWritten', { file: result.file }, 'workspace')
+        ? unwrittenTotal
+          ? msg('topbar.originNothingWrittenCount', { total: unwrittenTotal, file: result.file }, 'workspace')
+          : msg('topbar.originNothingWritten', { file: result.file }, 'workspace')
         : result.widened_columns?.length
         ? msg('topbar.originCopySavedWithDouble', { file: result.file, columns: result.widened_columns.join(', ') }, 'workspace')
         : msg('topbar.originCopySaved', { file: result.file }, 'workspace')

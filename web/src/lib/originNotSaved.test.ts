@@ -39,7 +39,7 @@ describe('originNotSavedMessage', () => {
     const text = say([...data, ...styles])
     expect(text.startsWith('数据列 Book2_D 的修改未能写入工程文件')).toBe(true)
     expect(text.match(/Book2_D/g)).toHaveLength(1)
-    expect(text).toContain('等 4 项')
+    expect(text).toContain('另有 4 项')
   })
 
   it('does not name values that only followed from a named change', () => {
@@ -54,11 +54,29 @@ describe('originNotSavedMessage', () => {
     expect(say([entry({ page: 'Graph2' })], 2)).toContain('on Graph2')
   })
 
-  it('hands the whole list to the details button only when the sentence cannot name it', () => {
+  it('counts instead of naming past three, and hands every name to the details button', () => {
     setLocale('zh-CN')
-    const styles = ['a', 'b', 'c', 'd'].map(prop => entry({ prop }))
-    expect(originNotSavedMessage(styles.slice(0, 3), () => manifest, 1).list).toBeUndefined()
-    expect(originNotSavedMessage(styles, () => manifest, 1).list).toHaveLength(4)
+    const styles = ['color', 'ha', 'va', 'linewidth'].map(prop => entry({ prop }))
+    const three = originNotSavedMessage(styles.slice(0, 3), () => manifest, 1)
+    expect(three.list).toBeUndefined()
+    expect(three.total).toBeUndefined()
+    const four = originNotSavedMessage(styles, () => manifest, 1)
+    expect(formatMessage(four.message)).toBe('4 项修改可能无法在工程文件中完美显示。')
+    expect(four.list).toHaveLength(4)
+    const none = originNotSavedMessage(styles, () => manifest, 1, true)
+    expect(none.message).toBeUndefined()
+    expect(none.total).toBe(4)
+  })
+
+  it('always names data beside a counted style, and lists data first as not written', () => {
+    setLocale('zh-CN')
+    const styles = ['color', 'ha', 'va', 'linewidth'].map(prop => entry({ prop }))
+    const column = entry({ gid: 'Book1_A', prop: 'cells', kind: 'data' })
+    const both = originNotSavedMessage([column, ...styles], () => manifest, 1)
+    expect(formatMessage(both.message)).toBe('数据列 Book1_A 的修改未能写入工程文件，另有 4 项可能无法完美显示。')
+    expect(both.list?.[0]).toBe('数据列 Book1_A（未写入）')
+    const columns = ['A', 'B', 'C', 'D'].map(key => entry({ gid: `Book1_${key}`, prop: 'cells', kind: 'data' }))
+    expect(formatMessage(originNotSavedMessage(columns, () => manifest, 1).message)).toContain('4 个数据列')
   })
 
   it('spaces digits from Chinese text and keeps names lower case inside an English sentence', () => {

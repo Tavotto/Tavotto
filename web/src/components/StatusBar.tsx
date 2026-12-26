@@ -200,6 +200,9 @@ function Toast({
   // 带第二行的错误提示（「怎么做」必须读得全）：两行都折行不截断，四个操作同一条中线，窄窗口整组落到下一行
   const tall = error && !plain && typeof subline === 'string'
   const listed = !!details?.open
+  // 一句一行的几句提示，或展开了清单：排成多行卡片，不做成大胶囊
+  const stacked = !error && typeof subline === 'string' && subline.includes('\n')
+  const card = listed || stacked
   return (
     <div
       {...rest}
@@ -225,9 +228,9 @@ function Toast({
         // 右侧留白按最后一件算，看上去与左边的 14 相等：文字 14；× 的图形在 20 的钮里已缩进 4；动作钮自带内边距
         onClose ? 'pr-2.5' : action ? 'pr-1' : 'pr-3.5',
         tall && 'max-w-[min(640px,100%)] flex-wrap justify-end gap-y-0.5 rounded-panel py-2',
-        // 展开清单后是一张多行卡片：圆角按卡片走，不做成大胶囊
-        // 图标与按钮钉在第一行的中线上，不随清单往下居中
-        listed &&
+        // 多行卡片：圆角按卡片走，图标与按钮钉在第一行的中线上（展开清单时它们不挪位）
+        stacked && 'max-w-[min(640px,100%)]',
+        card &&
           'items-start rounded-panel py-2 [&>[aria-label]]:mt-0.5 [&>[data-toast-action]]:-mt-0.5 [&>[data-toast-details]]:-mt-0.5 [&>span:first-child]:mt-1',
         'toast-stack',
         // 画布浮层玻璃（宪法第二十二节）；错误 toast 常驻到用户关掉、要完整读完，保持实底
@@ -258,12 +261,14 @@ function Toast({
         <ErrorBody text={text} copyDetail={copyDetail} />
       ) : (
         /* 同一条 toast 换文字时原位换（旧字退、新字进），不硬切 */
-        subline ? (
+        subline || details ? (
           <div className="flex min-w-0 flex-1 flex-col py-0.5">
             <SwapText className="min-w-0" text={text} />
-            <span data-toast-subline="" className={cn('min-w-0 text-xs leading-4 text-ink-2', details && 'text-pretty')}>
-              {typeof subline === 'string' ? subline : <PathSentence sentence={subline.sentence} path={subline.path} />}
-            </span>
+            {subline && (
+              <span data-toast-subline="" className={cn('min-w-0 whitespace-pre-line text-xs leading-4 text-ink-2', (details || stacked) && 'text-pretty')}>
+                {typeof subline === 'string' ? subline : <PathSentence sentence={subline.sentence} path={subline.path} />}
+              </span>
+            )}
             {listed && (
               <ul data-toast-list="" className="mt-2 max-h-40 overflow-y-auto border-t border-line pt-1.5 text-xs leading-5 text-ink-2">
                 {details!.items.map((item) => (
@@ -731,7 +736,7 @@ export function NotificationRail({
       details={
         entry.list
           ? {
-              label: translate('notice.details'),
+              label: openList === entry.list ? translate('dataFigureV2.draft.collapse', { ns: 'ai' }) : translate('notice.details'),
               items: entry.list,
               open: openList === entry.list,
               onToggle: () => setOpenList(openList === entry.list ? null : entry.list),

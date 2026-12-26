@@ -16,7 +16,7 @@ export type OriginNotSaved = {
   reason: string
 }
 
-/** 一句话里最多点名几项，其余只说总数（全部名字在「详情」里逐行给） */
+/** 一句话里最多点名几项；超过就只说总数，名字在「详情」里逐行给 */
 const NAMED = 3
 
 /** 中文里夹着字母数字时与汉字之间留一个空格；引号等全角标点旁不留 */
@@ -59,25 +59,32 @@ export function originNotSavedMessage(
   const names = (kind: OriginNotSaved['kind']) => [...new Set(said.filter(e => e.kind === kind).map(name))]
   const data = names('data')
   const style = names('style')
-  const sentence = (items: string[], opens: boolean) => {
-    const shown = items
-      .slice(0, NAMED)
-      .map((item, i) => (opens && i === 0 ? item : midSentence(item)))
-      .join(t('topbar.originListJoin', { ns: 'workspace' }))
-    return items.length > NAMED
-      ? t('topbar.originAndMore', { ns: 'workspace', items: spaceAfter(shown), total: items.length })
-      : shown
-  }
   const all = [...data, ...style]
-  // 超过一句话点得下的数目时，整张清单交给通知里的「详情」
-  const list = data.length > NAMED || style.length > NAMED || all.length > NAMED ? all : undefined
-  // 一项都没写进时不能说「可能无法完美显示」：它们根本不在副本里
-  const message = nothingWritten
-    ? msg('topbar.originNotSavedNone', { items: sentence(all, false) }, 'workspace')
-    : data.length && style.length
-      ? msg('topbar.originNotSavedBoth', { data: sentence(data, false), items: spaceAfter(sentence(style, false)) }, 'workspace')
-      : data.length
-        ? msg('topbar.originNotSavedData', { data: spaceAfter(sentence(data, false)) }, 'workspace')
-        : msg('topbar.originNotSavedStyle', { items: spaceAfter(sentence(style, true)) }, 'workspace')
-  return { message, list }
+  const join = (items: string[], opens: boolean) =>
+    items.map((item, i) => (opens && i === 0 ? item : midSentence(item))).join(t('topbar.originListJoin', { ns: 'workspace' }))
+  const manyData = data.length > NAMED
+  const manyStyle = style.length > NAMED
+  // 数据列与样式同时出现时数据照样点名；只有自己超过上限才数个数
+  const dataSaid = manyData ? t('topbar.originDataColumns', { ns: 'workspace', total: data.length }) : join(data, false)
+  const counted = (nothingWritten ? all.length > NAMED : manyData || manyStyle) ? all.length : undefined
+  const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+  // 清单：数据项排最前并标明没有写入
+  const list = counted
+    ? [...data.map(item => upper(t('topbar.originListDataRow', { ns: 'workspace', item }))), ...style.map(upper)]
+    : undefined
+  // 一项都没写进时不能说「可能无法完美显示」：它们根本不在副本里。超过上限的总数由主句说
+  if (nothingWritten) {
+    const message = counted ? undefined : msg('topbar.originNotSavedNone', { items: join(all, false) }, 'workspace')
+    return { message, list, total: counted }
+  }
+  const message = data.length && style.length
+    ? manyStyle
+      ? msg('topbar.originNotSavedBothCount', { data: spaceAfter(dataSaid), total: style.length }, 'workspace')
+      : msg('topbar.originNotSavedBoth', { data: spaceAfter(dataSaid), items: spaceAfter(join(style, false)) }, 'workspace')
+    : data.length
+      ? msg('topbar.originNotSavedData', { data: spaceAfter(dataSaid) }, 'workspace')
+      : manyStyle
+        ? msg('topbar.originNotSavedStyleCount', { total: style.length }, 'workspace')
+        : msg('topbar.originNotSavedStyle', { items: spaceAfter(join(style, true)) }, 'workspace')
+  return { message, list, total: counted }
 }
