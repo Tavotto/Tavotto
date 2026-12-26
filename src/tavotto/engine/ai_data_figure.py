@@ -4176,12 +4176,13 @@ def treatment_rows(table, numbers):
         return None
     j = next((i for i, c in enumerate(table[0]) if c.strip()), 0)
     head = table[0][j:]
+    axis_name = "Condition"
     if (
         any(any(r[:j]) for r in table)
         or len(head) < 6
         or not all(head)
         or len(set(head[1:])) != len(head) - 1
-        or "Condition" in head[1:]
+        or axis_name in head[1:]
         or head[-1].strip().lower() != "n"
     ):
         return None
@@ -4199,6 +4200,7 @@ def treatment_rows(table, numbers):
     body = []
     origins = []
     labels = set()
+    generic = (axis_name.lower(), "treatment")
     for i, stop in zip(sections, [*sections[1:], len(table)]):
         starts = [n for n in range(i + 1, stop) if table[n][j].strip()]
         if not starts or starts[0] != i + 1:
@@ -4211,17 +4213,15 @@ def treatment_rows(table, numbers):
             if any(any(r[-3:]) for r in table[a + 1 : b]):
                 return None
             key = table[i][j].strip()
-            condition = table[a][j].strip()
-            label = (
-                condition if key.lower() in ("condition", "treatment") else f"{key} = {condition}"
-            )
+            level = table[a][j].strip()
+            label = level if key.lower() in generic else f"{key} = {level}"
             if label in labels:
                 return None
             labels.add(label)
             for k in range(a, b):
                 body.append([label, *table[k][j + 1 : -4], measured[k - a], *table[k][-3:]])
                 origins.append(numbers[k])
-    return ["Condition", *head[1:]], body, origins, (head[-4],)
+    return [axis_name, *head[1:]], body, origins, (head[-4],)
 
 
 def same_spans(table):
@@ -4290,11 +4290,11 @@ def parallel_sections(table, numbers, merges, spans):
                 ):
                     return None
                 blocks[-1][1].append((n, [person], row[2:]))
-            subjects = [{p[0] for _, p, _ in group} for _, group in blocks]
+            person_ids = [{p[0] for _, p, _ in group} for _, group in blocks]
             if (
                 not 2 <= len(blocks) <= 6
-                or any(len(ids) != len(group) for ids, (_, group) in zip(subjects, blocks))
-                or not set.intersection(*subjects)
+                or any(len(ids) != len(group) for ids, (_, group) in zip(person_ids, blocks))
+                or not set.intersection(*person_ids)
             ):
                 return None
         axes = [name for name, _ in blocks], leaves
@@ -4324,7 +4324,7 @@ def parallel_sections(table, numbers, merges, spans):
                 for col in zip(*(cells for _, _, cells in group))
             ):
                 return None
-            for n, subject, cells in group:
+            for n, id_cells, cells in group:
                 if any(parse_cell(v)[0] == "text" for v in cells) or not any(
                     parse_cell(v)[0] == "numeric" for v in cells
                 ):
@@ -4332,7 +4332,7 @@ def parallel_sections(table, numbers, merges, spans):
                 k = len(titles) * len(leaves)
                 row = [""] * (len(spans) * len(leaves))
                 row[k : k + len(leaves)] = cells
-                body.append([name, *([] if merges else subject), *row])
+                body.append([name, *([] if merges else id_cells), *row])
                 origins.append(n)
         titles.append(title)
     if expected != set(merges):
@@ -5325,7 +5325,7 @@ def measured_sections(table, numbers, merges):
     if found := repeated_rows(table, numbers):
         return ("rows", *found)
     if found := treatment_rows(table, numbers):
-        return ("conditions", *found)
+        return ("treatment_rows", *found)
     return None
 
 

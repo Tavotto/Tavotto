@@ -65,7 +65,7 @@ def treatments():
     ]
 
 
-@pytest.mark.parametrize("kind", ["panels", "rows", "conditions"])
+@pytest.mark.parametrize("kind", ["panels", "rows", "treatment_rows"])
 def test_only_raw_observations_and_revalidated_spread(project, kind):
     _m, client, figs, _s = project
     data = figs / "data"
@@ -73,7 +73,7 @@ def test_only_raw_observations_and_revalidated_spread(project, kind):
     inputs = {
         "panels": (panels(), MERGES, 10, 4),
         "rows": (measurements(), (), 5, 2),
-        "conditions": (treatments(), (), 6, 3),
+        "treatment_rows": (treatments(), (), 6, 3),
     }
     table, merges, n, k = inputs[kind]
     p = book(data, table, merges)
@@ -82,9 +82,9 @@ def test_only_raw_observations_and_revalidated_spread(project, kind):
     out = propose(client, table=p.name, render="lazy", understand=False).get_json()
     top = out["items"][0]
     assert top["title_code"] == "points_mean"
-    assert top["error"] == ("sd" if kind == "conditions" else "sem")
+    assert top["error"] == ("sd" if kind == "treatment_rows" else "sem")
     assert top["facts"]["drawn"] == n and top["facts"]["groups"] == k
-    assert top["facts"]["skipped_missing"] == int(kind == "conditions")
+    assert top["facts"]["skipped_missing"] == int(kind == "treatment_rows")
     assert not any(item.get("reading") for item in out["items"])
     if kind == "rows":
         assert s.row_numbers == [3, 4, 7, 8]
@@ -96,7 +96,7 @@ def test_only_raw_observations_and_revalidated_spread(project, kind):
         assert s.row_numbers == [3, 4, 5] * 2
         assert s.rows[3] == ["inner layer", "2", "4"]
         assert top["values"]["y"] == ["A", "B"]
-    if kind == "conditions":
+    if kind == "treatment_rows":
         assert [r[0] for r in s.rows] == ["Control"] * 3 + ["Drug (mg) = 2"] * 2 + [
             "Drug (mg) = 4"
         ] * 2
@@ -104,6 +104,23 @@ def test_only_raw_observations_and_revalidated_spread(project, kind):
     result = commit(client, out["session"], top["id"]).get_json()
     assert result["task"]["outcome"] == "completed", result
     assert result["data_check"] != "mismatch"
+
+
+@pytest.mark.parametrize("heading", ["condition", "TREATMENT", "Treatment"])
+def test_treatment_rows_keep_axis_name_and_only_qualify_specific_levels(
+    tmp_path, monkeypatch, heading
+):
+    table = treatments()
+    table[0][0] = heading
+    path = book(tmp_path, table, ())
+    summary = read(path)
+    assert summary.sections == "treatment_rows"
+    assert summary.columns[0] == "Condition"
+    assert [r[0] for r in summary.rows] == ["Control"] * 3 + ["Drug (mg) = 2"] * 2 + [
+        "Drug (mg) = 4"
+    ] * 2
+    mod = runtime(tmp_path, monkeypatch)
+    assert mod.read_sections_xlsx(path, "Raw", summary.sections) == (summary.columns, summary.rows)
 
 
 def test_runtime_rechecks_each_panel_and_does_not_override_picks(tmp_path, monkeypatch):

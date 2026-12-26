@@ -7453,7 +7453,7 @@ def default_candidates(
         entry = pick_table(profile, table, sheet, hint)
         if compared := _summary_points(profile, entry, confirmed, values, pairs=pairs):
             return _with_identified_axes(compared)
-    if unasked and values is not None and values.sections == "conditions":
+    if unasked and values is not None and values.sections == "treatment_rows":
         picks = {
             **original_picks,
             "x": "none",
@@ -7580,7 +7580,7 @@ def default_candidates(
         if not cells:
             out = _with_map_points(profile, out, values)
         out = _with_conventions(out, values)
-        if unasked and values and values.sections in ("conditions", "normalized"):
+        if unasked and values and values.sections in ("treatment_rows", "normalized"):
             checked_items = tuple(
                 _checked_error(item, profile, out, values, "mean_sd") for item in out.items
             )
