@@ -38,7 +38,7 @@ import { msg } from '@/i18n'
 import { useSelectionStore } from '@/store/selectionStore'
 import { showOriginPageReference } from '@/store/originPageReference'
 import { originNotSavedMessage } from '@/lib/originNotSaved'
-import { exactPanelRender, useExactPanelRender, useRenderStore } from '@/store/renderStore'
+import { exactPanelRender, renderKeyOf, useExactPanelRender, useRenderStore } from '@/store/renderStore'
 import type { PanelObject } from '@/types/document'
 import { bindingForProject } from '@/lib/projectFile'
 import { useProjectStore } from '@/store/projectStore'
@@ -226,15 +226,23 @@ function SaveOriginCopyItem() {
       // 画不出来的图页不送：副本里保持原样，并在完成提示里点名
       const pages: { panel: PanelObject; revision: string }[] = []
       const skipped: string[] = []
+      // 跳过的第一页是画布那边还在画，还是画过一次没画成
+      let firstDrawing = false
       for (const page of all ? [panel, ...siblings] : [panel]) {
         const revision = page === panel && exact?.chartRevision ? exact.chartRevision : await revisionOf(page)
         if (currentProjectId() !== pj) return
         const name = page.originProject!.page ?? page.name ?? ''
         if (revision) pages.push({ panel: page, revision })
-        else skipped.push(name)
+        else {
+          if (!skipped.length) firstDrawing = useRenderStore.getState().byKey[renderKeyOf(page)]?.status === 'rendering'
+          skipped.push(name)
+        }
       }
       const [first, ...others] = pages
-      if (!first) throw new ApiError('', 409, { code: 'origin_copy_page_unready', params: { page: skipped[0] } })
+      if (!first) throw new ApiError('', 409, {
+        code: firstDrawing ? 'origin_copy_page_unready' : 'origin_copy_page_failed_render',
+        params: { page: skipped[0] },
+      })
       const current = useDocumentStore.getState()
       if (current.documentId !== snapshot.documentId || current.doc.objects !== snapshot.doc.objects || current.canvases !== snapshot.canvases)
         throw new ApiError('', 409, { code: 'origin_copy_document_changed' })
