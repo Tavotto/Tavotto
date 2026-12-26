@@ -25,10 +25,11 @@ colors:
   pro-ti-edge: "#3a3d42"
   accent: "#2c73de"
   accent-subtle: "#ebf2fc"
-  switch-on: "#2c73de"
+  switch-on: "#1c1b18"
   switch-off: "#e4e2dc"
   switch-edge: "#c4c1ba"
   switch-knob: "#fcfbf9"
+  switch-knob-on: "#ffffff"
   danger: "#c4442a"
   warn: "#b07400"
   ok: "#2b7649"
@@ -238,9 +239,10 @@ Dialog 页脚三槽——全文在 **宪法第二十六节**。
 | `pro-ti-edge` | `#a9aeb6` |
 | `accent` | `#5a92e5` |
 | `accent-subtle` | `#1d2a3d` |
-| `switch-on` | `#3478db` |
+| `switch-on` | `#efeee9` |
 | `switch-off` | `#585652` |
 | `switch-knob` | `#ededeb` |
+| `switch-knob-on` | `#23221f` |
 | `dim` | `#7db6f5` |
 | `danger` | `#ef6e55` |
 | `warn` | `#d9a23a` |

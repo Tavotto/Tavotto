@@ -834,8 +834,6 @@
     "unknown": "Sconosciuto",
     "restore": "Ripristina",
     "replaceAction": "Scegli…",
-    "cropRow": "Inquadratura",
-    "fitRow": "Adattamento",
     "frameLegacyTitle": "Diversa dalla figura salvata dallo script",
     "frameLegacyBody": "Questa figura è ancora mostrata con il suo figsize, mentre lo script l’ha salvata ritagliata a {{w}} × {{h}} mm. Passando alle dimensioni salvate la posizione non cambia: cambia solo il riquadro esterno.",
     "frameLegacyAdopt": "Usa le dimensioni della figura salvata",

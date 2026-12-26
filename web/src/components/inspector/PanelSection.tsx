@@ -484,6 +484,10 @@ function PanelMoreSection({ objs }: { objs: PanelObject[] }) {
 /*  图片（折叠）：裁剪 / 适配 / 替换素材                                          */
 /* -------------------------------------------------------------------------- */
 
+/** 三颗同级动作等宽排一行，左右与「位置与尺寸」的输入框同边；外语文字长时自动折行 */
+const ACTION_BAR = 'flex w-full min-w-0 flex-wrap gap-1.5'
+const ACTION_BAR_ITEM = 'grow basis-0'
+
 function ImageOpsSection({ objs }: { objs: PanelObject[] }) {
   useTranslation('inspector')
   const ids = objs.map((o) => o.id)
@@ -499,13 +503,13 @@ function ImageOpsSection({ objs }: { objs: PanelObject[] }) {
       已经跟着 W/H 搬到位置与尺寸那一组（审计 T26）。
     */
     <Section title={pn('image')}>
-      {/* 裁剪是进出的模式，完整放入 / 填满框是两个一次性的摆法命令——不是三颗同权重的
-          大钮排一行（2026-09-15 打磨批次 C，L3）：模式一行、命令一行，标签列与位置组对齐 */}
-      <Row label={pn('cropRow')} labelWidth={INSPECTOR_LABEL_W}>
+      {/* 裁剪 / 完整放入 / 填满框等宽一行（第十九批；取代 2026-09-15 的「取景 / 适配」两行） */}
+      <div role="toolbar" aria-label={pn('image')} className={ACTION_BAR}>
         <Tip label={pn('cropTip')}>
           <Button
             variant="secondary"
             size="sm"
+            className={ACTION_BAR_ITEM}
             disabled={!one}
             active={cropping}
             data-crop-toggle
@@ -519,24 +523,19 @@ function ImageOpsSection({ objs }: { objs: PanelObject[] }) {
             {pn(cropping ? 'cropDone' : 'crop')}
           </Button>
         </Tip>
-      </Row>
-      <Row className="mt-1.5" label={pn('fitRow')} labelWidth={INSPECTOR_LABEL_W} align="start">
-        {/* 两颗放得下就平分一行；外语文字长，放不下时换行，不让字溢出按钮 */}
-        <div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
         <Tip label={pn('fitTip')}>
-          <Button variant="secondary" size="sm" className="grow basis-[calc(50%-3px)]" onClick={() => fitPanels(ids)}>
+          <Button variant="secondary" size="sm" className={ACTION_BAR_ITEM} onClick={() => fitPanels(ids)}>
             <Minimize2 size={ICON_SIZE.sm} className="text-ink-2" />
             {pn('fit')}
           </Button>
         </Tip>
         <Tip label={pn('fillTip')}>
-          <Button variant="secondary" size="sm" className="grow basis-[calc(50%-3px)]" onClick={() => fillPanels(ids)}>
+          <Button variant="secondary" size="sm" className={ACTION_BAR_ITEM} onClick={() => fillPanels(ids)}>
             <Maximize2 size={ICON_SIZE.sm} className="text-ink-2" />
             {pn('fill')}
           </Button>
         </Tip>
-        </div>
-      </Row>
+      </div>
       {cropped && (
         <div className="mt-1 flex justify-end">
           <Tip label={pn('resetCropTip')}>

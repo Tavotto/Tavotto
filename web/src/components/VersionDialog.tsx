@@ -465,6 +465,8 @@ export function TimelinePanel() {
     [ctx, revealRow],
   )
 
+  /** 列表到了、而且一个版本都没有：命名入口交给空态 */
+  const blank = loaded && versions.length === 0
   return (
     <section
       ref={asideRef}
@@ -481,7 +483,8 @@ export function TimelinePanel() {
       }}
       className="flex min-h-0 flex-1 flex-col outline-none"
     >
-      <div className="flex shrink-0 items-center gap-1.5 px-3 pb-1.5 pt-2">
+      {/* 一个版本都没有时，命名入口就在下面空态的按钮上，这里不再摆第二份 */}
+      {(naming || !blank) && <div className="flex shrink-0 items-center gap-1.5 px-3 pb-1.5 pt-2">
         {naming ? (
           <>
             <TextInput
@@ -546,7 +549,7 @@ export function TimelinePanel() {
             )}
           </>
         )}
-      </div>
+      </div>}
       {scopeKind && (
         <div className="flex shrink-0 items-center gap-1.5 px-3 pb-1">
           {scopeKind && (
@@ -624,7 +627,11 @@ export function TimelinePanel() {
             </p>
           )
         ) : versions.length === 0 ? (
-          <EmptyState art="versions" title={vd('emptyTitle')} />
+          <EmptyState
+            art="versions"
+            title={vd('emptyTitle')}
+            action={naming ? undefined : { label: vd('nameNow'), onClick: () => setNaming(true), data: { 'data-timeline-name-open': '' } }}
+          />
         ) : scoped.length === 0 ? (
           <EmptyState
             art="versions"

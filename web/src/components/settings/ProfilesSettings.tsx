@@ -626,13 +626,7 @@ export function ProfilesSettings({
             {/* 按期刊选的绑定：底是不列出的中性底，名字就是下面「期刊」那一行，不再另起一行说 id */}
             {!(journalOn && doc.profile?.journalRef) && (
               <SettingRow
-                label={
-                  boundRecord
-                    ? profileName(boundRecord)
-                    : resolved.source === 'builtin'
-                      ? st('binding.builtinDefault')
-                      : (boundId ?? '')
-                }
+                label={translate('problems.basisLabel', { ns: 'errors' })}
                 status={
                   <>
                     {/* 内置默认：名字「通用可读性」已说明一切，不再写「没有指定过，按内置默认检查」（2026-12-17 维护者） */}
@@ -642,6 +636,13 @@ export function ProfilesSettings({
                   </>
                 }
               >
+                <span data-spec-basis className="min-w-0 truncate text-base text-ink-2">
+                  {boundRecord
+                    ? profileName(boundRecord)
+                    : resolved.source === 'builtin'
+                      ? st('binding.builtinDefault')
+                      : (boundId ?? '')}
+                </span>
                 {resolved.updateAvailable && (
                   <Button variant="secondary" size="sm" onClick={syncToGlobal}>
                     {st('binding.sync')}
@@ -807,12 +808,10 @@ export function ProfilesSettings({
                   aria-label={st('name')}
                 />
               ) : (
-                <>
-                  <span className="min-w-0 truncate text-base font-medium text-ink">{name}</span>
-                  <span className="shrink-0 text-sm text-ink-3" data-profile-readonly>
-                    {selected.built_in ? st('readOnlyBuiltinBadge') : st('readOnlyBadge')}
-                  </span>
-                </>
+                // 名字就在上一行的下拉里，这里只说它是什么状态
+                <span className="shrink-0 text-sm text-ink-3" data-profile-readonly>
+                  {selected.built_in ? st('readOnlyBuiltinBadge') : st('readOnlyBadge')}
+                </span>
               )}
               {/* 动作簇自己也折行：极窄（~350 CSS px）时「在用」+ 两颗按钮比组还宽，不折就越出组右缘被裁掉（Codex #828 P2 同族） */}
               <span className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1.5">
@@ -850,8 +849,7 @@ export function ProfilesSettings({
                   </Button>
                 )}
                 {!editable && (
-                  <Button variant="ghost" size="sm" onClick={duplicate} loading={busy} data-profile-duplicate>
-                    <Copy size={ICON_SIZE.sm} aria-hidden />
+                  <Button variant="secondary" size="sm" onClick={duplicate} loading={busy} data-profile-duplicate>
                     {st('duplicateToEdit')}
                   </Button>
                 )}

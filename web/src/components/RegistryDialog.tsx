@@ -169,6 +169,8 @@ function probeNoteOf(st: ScriptRunState | undefined): ProbeNote | undefined {
   return { text: parts.join(' '), descriptors: st.descriptors }
 }
 
+const figureKey = (script: string, stem: string) => JSON.stringify([script, stem])
+
 function ReadinessBody({ headerSlot }: { headerSlot: HTMLElement | null }) {
   useTranslation('dialogs')
   const report = useProjectReadinessStore((s) => s.report)
@@ -322,7 +324,12 @@ function ReadinessBody({ headerSlot }: { headerSlot: HTMLElement | null }) {
   ]
 
   const shownGroups = groups.filter((g) => g.panels.length > 0)
-  const placeable = new Set(report.panels.filter((p) => p.status === 'editable' && assetsById[p.id]).map((p) => p.stem))
+  const placeable = new Set(
+    report.panels.flatMap((p) => {
+      const script = p.status === 'editable' ? assetsById[p.id]?.script : undefined
+      return script ? [figureKey(script, p.stem)] : []
+    }),
+  )
   // 忙碌态由按钮自己说（`loading`：转圈换掉图标），不另做一个转动的图标。无底：一行里只有「下一步」那颗是实体按钮
   const rescan = (
     <Button
@@ -568,7 +575,7 @@ function PanelRow({
   busy: string | null
   focused: boolean
   probed: Record<string, ProbeNote>
-  /** 「可编辑」组里已经有「添加到画布」的那些图名 */
+  /** 「可编辑」组里已经有「添加到画布」的那些图（`figureKey`） */
   placeable: ReadonlySet<string>
   onProbe: (script: string) => void
   onLink: (script: string) => void
@@ -685,8 +692,15 @@ function PanelRow({
 
       {note && (
         <div className="pl-19">
-          {/* 在「可编辑」组里已经有「添加到画布」的图，结果里不再重复一颗；没有图文件的（show-only）照常给 */}
-          <ProbeNoteView note={note.descriptors ? { ...note, descriptors: note.descriptors.filter((d) => !placeable.has(d.stem)) } : note} />
+          {/* 「可编辑」组里那颗「添加到画布」给得出同一张图时，结果里不再重复一颗。带参数的结果不算同一张：
+              磁盘图不冻结这次的参数，按脚本最近一次的参数重跑 */}
+          <ProbeNoteView
+            note={
+              note.descriptors
+                ? { ...note, descriptors: note.descriptors.filter((d) => d.run_config || !placeable.has(figureKey(d.script, d.stem))) }
+                : note
+            }
+          />
         </div>
       )}
     </li>

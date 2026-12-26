@@ -62,7 +62,7 @@ import { Tip } from '../ui/Tooltip'
 import { DrawerHeaderActions, DrawerTitleMeta } from './DrawerHeader'
 import { runBatchFix, useBatchable } from './IssueFixButton'
 import { IssueItemRow } from './ProblemCards'
-import { BasisGroup, NeedsHeader, SummaryTierRow, TierCard } from './ProblemGroups'
+import { BasisGroup, NeedsHeader, NeedsNone, SummaryTierRow, TierCard } from './ProblemGroups'
 import { PassedRows } from './ProblemCards'
 import { PROBLEMS_SUGGEST_FOLD, useInspectorPrefs } from '@/store/inspectorPrefs'
 import { ProblemTreeContext, type ProblemTreeCtx } from './problemTree'
@@ -511,16 +511,12 @@ export function ProblemPanel() {
                   <ul>{itemRows(needsItems, 'needs')}</ul>
                 </TierCard>
               </li>
-            ) : (
-              /* 只有建议时版面不变：线稿和依据照旧，建议是下面那张卡里的一行（2026-12-25 维护者：叠两张卡不简洁） */
-              <li data-problem-needs-none>
-                <NoneEvidence title={pr('noneNeeds')} />
-              </li>
-            )}
-            {(suggestions.length > 0 || unverifiable.length > 0 || passedRow) && (
-              <li className="mt-5">
+            ) : null}
+            {(needs.length === 0 || suggestions.length > 0 || unverifiable.length > 0 || passedRow) && (
+              <li className={needs.length > 0 ? 'mt-5' : 'mt-2'}>
                 <TierCard>
                   <ul>
+                    {needs.length === 0 && <NeedsNone />}
                     {suggestions.length > 0 && (
                       <SummaryTierRow drill={suggestDrill} tier="suggest" title={pr('tierSuggest')} issues={suggestions}>
                         {itemRows(suggestItems, 'suggest')}
@@ -810,7 +806,7 @@ function useMinuteClock(since: number | null): number {
  * 规范时，只报当前画布那一套等于把它盖到别的画布的图上（Codex #832）。只算装着图的画布——
  * 证据说的是「这些图按什么查的」；一张图都没有时退回当前画布那一套。
  */
-function NoneEvidence({ title = pr('none') }: { title?: string }) {
+function NoneEvidence() {
   const checkedAt = useValidationStore((s) => s.checkedAt)
   const specs = useProfileStore((s) => s.specs)
   const canvases = useDocumentStore((s) => s.canvases)
@@ -849,7 +845,7 @@ function NoneEvidence({ title = pr('none') }: { title?: string }) {
       : pr('noneEvidenceMulti', { specs: listJoin(names), specCount: names.length, count: figures, when })
   // 一张图都没有时「未发现问题 · 检查了 0 张图」读起来像查过了（「没查过」≠「没问题」）：只说还没有可检查的图
   if (figures === 0) return <EmptyState art="canvas" title={pr('noneNoFigures')} data-problem-no-figures />
-  return <EmptyState art="ok" title={title} hint={hint} data-problem-evidence />
+  return <EmptyState art="ok" title={pr('none')} hint={hint} data-problem-evidence />
 }
 
 /* ------------------------------- 游标 ------------------------------------- */

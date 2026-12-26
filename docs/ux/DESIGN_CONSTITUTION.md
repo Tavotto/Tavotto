@@ -28,7 +28,7 @@
 | border | `border` | ink 12% | hairline。只给区域边界、次级按钮；浮层不再画边（环在投影里） |
 | border-strong | `border-strong` | ink 18% | hover 中的区域边界 |
 | border-control | `border-control` | `#848178` | 未选中的复选框 / 单选：边界就是控件的全部识别信息，≥3:1（2026-09-14 审计 S10）。开关关态轨道 2026-12-15 起改用 `switch-*`（见 Toggle） |
-| switch | `switch-on` / `switch-off` / `switch-edge` / `switch-knob` | `#2c73de` / `#e4e2dc` / `#c4c1ba` / `#fcfbf9` | 滑动开关专用（`ui/Toggle`）：开 = 主色实轨，关 = 暖灰实轨 + 柔边，钮 = 暖白胶囊；暗色 `#3478db` / `#585652` / 白 10% / `#ededeb` |
+| switch | `switch-on` / `switch-off` / `switch-edge` / `switch-knob` / `switch-knob-on` | `#1c1b18` / `#e4e2dc` / `#c4c1ba` / `#fcfbf9` / `#ffffff` | 滑动开关专用（`ui/Toggle`）：开 = 墨色实轨（2026-12-25 用户裁决，取代蓝色）+ 面色胶囊，关 = 暖灰实轨 + 柔边 + 暖白胶囊；暗色 `#efeee9` / `#585652` / 白 10% / `#ededeb` / `#23221f` |
 | field | `field` / `field-hover` | `#f3f3f5` / `#ececef` | 所有可编辑框的**底**（`ui/fieldBox.ts`）：清透冷瓷灰底 + 微细描边，聚焦 / 打开才是不透明 accent 边。**有框 = 能改**不变 |
 | canvas | `canvas` | `#f6f5f3` | 工作面板里画布那一块中性浅底，比桌面浅一档，纯白纸面浮在它上面 |
 | group | `group` | ink 3% | 设置页字段组（`FieldGroup`）的底，比 hover 还淡一档 |
@@ -133,10 +133,10 @@ Tavotto 是「紧凑工具」那一档：**控件一律 28px（`h-7`）**——�
   Select 同一副框；`aria-haspopup` 字面量不在页面里出现（`foundation.test` 守着）。
 - **Checkbox / Radio**：16px 方块 / 圆、xs 圆角、选中近黑 + 白勾（唯一允许加粗描边的图标）；hover 只加深
   （2026-09-15 全面打磨 B04 / A07：14 在 48px 的设置行里像角标，OpenAI 18 / Claude 16）。
-- **Toggle**：唯一的滑动开关，32×18、胶囊钮 19×14（`switch-*` 色 + `shadow-switch-*` 投影）；开 = 主色实轨 + 顶部 1px 高光，
+- **Toggle**：唯一的滑动开关，32×18、胶囊钮 19×14（`switch-*` 色 + `shadow-switch-*` 投影）；开 = 墨色实轨 + 顶部 1px 高光，
   关 = 暖灰实轨 + 柔边 + 顶部内阴影；滑动 `duration-base` + `ease-pop`、不过冲，按住时钮朝行进方向拉长 2px。
   2026-12-15 用户嫌原来的 28×16 黑轨 + 空心描边「不精致」，按参考视频做了三版原型、经 agy 审阅后**用户选定 A1（柔边）**：
-  关态柔边对白约 1.7:1，**有意不走 border-control 的 ≥3:1**——开 / 关靠整条轨道「蓝 / 灰」与钮在哪一头两条线索区分，不靠那圈边。
+  关态柔边对白约 1.7:1，**有意不走 border-control 的 ≥3:1**——开 / 关靠整条轨道「墨 / 灰」（2026-12-25 用户把开态由蓝改为墨色）与钮在哪一头两条线索区分，不靠那圈边。
   名字必填；滑块动 translate（二审 E4）。复选框的勾 / 单选的点
   与框同一个 `fast` 淡入（E5）。`CopyButton` 的「复制 → 已复制」两份内容叠同一格取宽者、图标淡换（E7）。
 - **Badge**：胶囊、16px 高、五种语义色。
@@ -174,8 +174,8 @@ Tavotto 是「紧凑工具」那一档：**控件一律 28px（`h-7`）**——�
 - **说明条 `Notice`**（2026-10-07 恢复为原语，第二十六节；2026-09-15 那次删除作废；**2026-10-16 改版为「一行中性提示」**）：`tone` neutral / info / ok /
   warn / danger，8 圆角、`surface-hover` 底、**无边框**、最小高 30，**文字永远 ink 一族**（`title` 之下的 `children` 是次要灰字 ink-2），图标 14px 单色 ink-3、
   **只有 danger 档图标染 danger 色**，图标按语气（阻断圆叹号 / 警告三角 / 信息圆 / 完成对勾），可选 `title`、**至多一个** `action`、折叠的 `detail`
-  （「详情 ›」+ 等宽灰底块 +「复制」）。对话框里放在页脚上方（加载错误放顶部）；设置组里作为组内最后一行。`InlineWarning` 已删除，全产品只用它。**单个动作不是条里再放一颗钮**（2026-12-22 用户裁决）：条的右侧一整段（`stacked` = 底部一整条）
-  就是按钮，底色深一档，不分主次 variant、不出现黑色实心钮。正文长、宽度窄的一律 `stacked`，不让动作把正文挤成细柱。
+  （「详情 ›」+ 等宽灰底块 +「复制」）。对话框里放在页脚上方（加载错误放顶部）；设置组里作为组内最后一行。`InlineWarning` 已删除，全产品只用它。**单个动作是条右端一颗纸面小按钮**（2026-12-25 用户裁决，取代 12-22 的整段深灰条）：
+  面色底 + 细边，不分主次 variant、不出现黑色实心钮；`stacked` 时放得下就在同一行，放不下换到下一行靠右。正文长、宽度窄的一律 `stacked`，不让动作把正文挤成细柱。
   细则与门禁见 `docs/rules/frontend/ui-visual-discipline.md`「说明条与不推挤」。
 - **记号与图标对首行**：复选框 / 单选 / 待办记号 / 批注编号与图标一样，行容器 `items-start`，记号包进 `IconSlot`（槽高 = 首行行高，
   行内文字带自己的字号档时给槽同一档，如 `className="text-sm"`）；不许写 `mt-*` 凑（门禁 `iconography.test.tsx`）。

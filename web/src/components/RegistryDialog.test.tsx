@@ -65,6 +65,7 @@ import { useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { PREPARATION_PANEL_KEY } from '@/lib/preparationFlag'
 import { setCurrentProjectId } from '@/lib/session'
 import { reasonText, statusLabel } from '@/lib/readinessText'
+import { requireOne } from '@/test/requireOne'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -320,8 +321,7 @@ describe('六个状态', () => {
     expect(dialog().querySelector('[data-registry-summary]')).toBeNull()
     // 需要处理 = auto_linkable + needs_probe + conflict + source_missing = 4
     expect([...dialog().querySelectorAll('section h3')].map((h) => h.textContent)).toEqual(['需要处理4', '可编辑1', '仅可排版1'])
-    const rescan = dialog().querySelector('[data-registry-rescan]')!
-    expect(rescan).not.toBeNull()
+    const rescan = requireOne(dialog(), '[data-registry-rescan]')
     expect(rescan.closest('[data-dialog-body]')).toBeNull()
   })
 
@@ -405,27 +405,33 @@ describe('绝不替用户决定', () => {
     useScriptArgvStore.getState().clear()
   })
 
-  it('试运行结果不为「可编辑」组里已有「添加到画布」的图再给一颗按钮；没有图文件的照常给', async () => {
+  it('试运行结果只在「添加到画布」那颗给得出同一张图时去重：同脚本、同图名、不带参数', async () => {
     legacyPath()
     mockProbe.mockResolvedValue({
-      script: 'dyn.py', entry: 'main', stems: ['Ok', 'ShowOnly'], error: null, tried: [],
+      script: 'dyn.py', entry: 'main', stems: ['Ok', 'Other', 'ShowOnly'], error: null, tried: [],
       descriptors: [
         { asset_id: 'rt-ok', stem: 'Ok', script: 'dyn.py' },
+        // 带参数的同名图：磁盘那张不冻结这次的参数
+        { asset_id: 'rt-ok-args', stem: 'Ok', script: 'dyn.py', run_config: 'rc_1' },
+        // 磁盘那张出自另一个脚本
+        { asset_id: 'rt-other', stem: 'Other', script: 'dyn.py' },
         { asset_id: 'rt-so', stem: 'ShowOnly', script: 'dyn.py' },
       ],
     } as never)
-    await open(reportOf(SIX))
+    const other = P({ id: 'Other.pdf', stem: 'Other', script: 'ok.py' })
+    await open(reportOf([...SIX, other]))
     await clickIn(rowOf('Mystery.pdf')!, '试运行并连接')
     await settle()
-    // 统一刷新会按（空的）模拟清单重写素材：刷新之后再放进这张图
+    // 统一刷新会按（空的）模拟清单重写素材：刷新之后再放进这两张图
+    const disk = (name: string, script: string) =>
+      ({ id: `${name}.pdf`, name, folder: '.', kind: 'pdf', native_w_mm: 80, native_h_mm: 60, mtime: 42, script })
     await act(async () => {
       useAssetStore.setState({
-        byId: { 'Ok.pdf': { id: 'Ok.pdf', name: 'Ok', folder: '.', kind: 'pdf', native_w_mm: 80, native_h_mm: 60, mtime: 42 } },
+        byId: { 'Ok.pdf': disk('Ok', 'dyn.py'), 'Other.pdf': disk('Other', 'ok.py') },
       } as never)
     })
     const adds = [...rowOf('Mystery.pdf')!.querySelectorAll('button')].map((b) => b.textContent ?? '').filter((x) => x.includes('添加到画布'))
-    expect(adds).toHaveLength(1)
-    expect(adds[0]).toContain('ShowOnly')
+    expect(adds.map((x) => x.replace(/^.*?(Ok|Other|ShowOnly).*$/, '$1'))).toEqual(['Ok', 'Other', 'ShowOnly'])
   })
 
   it('开关关闭：无参数运行替换掉的旧图名在那一行说清怎么恢复（T09b）', async () => {

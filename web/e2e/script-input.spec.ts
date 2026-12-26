@@ -118,7 +118,6 @@ test('input()：弹框作答 → 记住 → 重跑自动回填 → 改答案 →
   const otherMore = await box(otherRow.locator('[data-row-menu-trigger]'))
   expect(Math.abs(otherMore.x + otherMore.width - (moreBox.x + moreBox.width))).toBeLessThan(0.5)
   await row.hover()
-  if (process.env.SHOT_OUT) await page.screenshot({ path: path.join(process.env.SHOT_OUT, 'answers.png') })
   await answers.click()
   await expect(manager).toBeVisible()
   await expect(page.locator('[role="menu"]')).toHaveCount(0)

@@ -834,8 +834,6 @@
     "unknown": "Inconnu",
     "restore": "Rétablir",
     "replaceAction": "Choisir…",
-    "cropRow": "Cadrage",
-    "fitRow": "Ajustement",
     "frameLegacyTitle": "Différente de la figure enregistrée par le script",
     "frameLegacyBody": "Cette figure est toujours affichée selon son figsize ; le script l’a enregistrée rognée à {{w}} × {{h}} mm. Le changement conserve sa position ; seul le cadre extérieur est modifié.",
     "frameLegacyAdopt": "Utiliser la taille de la figure enregistrée",

@@ -802,8 +802,6 @@
     "unknown": "未知",
     "restore": "還原",
     "replaceAction": "選擇…",
-    "cropRow": "取景",
-    "fitRow": "置入方式",
     "frameLegacyTitle": "與指令碼儲存的圖不同",
     "frameLegacyBody": "這張圖仍以其 figsize 顯示；指令碼儲存時已裁切為 {{w}} × {{h}} mm。切換後位置不變，只有外框會改變。",
     "frameLegacyAdopt": "使用儲存的圖尺寸",

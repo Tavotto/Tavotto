@@ -834,8 +834,6 @@
     "unknown": "Desconocido",
     "restore": "Restaurar",
     "replaceAction": "Elegir…",
-    "cropRow": "Encuadre",
-    "fitRow": "Ajuste",
     "frameLegacyTitle": "Difiere de la figura que guardó el script",
     "frameLegacyBody": "Esta figura se sigue mostrando con su figsize; el script la guardó recortada a {{w}} × {{h}} mm. Al cambiar, se mantiene su posición; solo cambia el marco exterior.",
     "frameLegacyAdopt": "Usar el tamaño de la figura guardada",

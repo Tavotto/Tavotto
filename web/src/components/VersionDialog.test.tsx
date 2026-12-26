@@ -888,6 +888,17 @@ describe('命名与改名', () => {
     expect(document.querySelector('[data-timeline-panel]')?.textContent).not.toContain('不会被自动清理')
   })
 
+  it('一个版本都没有：命名入口只有空态里那一个，点开照样是命名输入', async () => {
+    await mount([], undefined, false)
+    const opens = document.querySelectorAll<HTMLButtonElement>('[data-timeline-name-open]')
+    expect(opens).toHaveLength(1)
+    expect(opens[0]!.closest('[data-empty-state]')).not.toBeNull()
+    await act(async () => opens[0]!.click())
+    await flush()
+    expect($('[data-timeline-name-input]')).not.toBeNull()
+    expect($('[data-timeline-name-open]')).toBeNull()
+  })
+
   it('Esc 只收起命名输入、不关抽屉', async () => {
     await mount([meta()])
     const input = $<HTMLInputElement>('[data-timeline-name-input]')!
