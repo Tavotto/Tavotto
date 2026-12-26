@@ -208,3 +208,90 @@ with patch.object(fs, '_standard_methods', check):
         check=True,
         timeout=60,
     )
+
+
+def test_disposable_layout_supports_standard_log_scale_without_relaxing_png_adoption(tmp_path):
+    """标准对数轴在 worker 布局阶段跳过一次性 Agg 像素写入，产物逐字节等价，且不放宽 PNG 准入限制。"""
+    script = r"""
+import os
+import sys
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, sys.argv[1])
+os.environ['SOURCE_DATE_EPOCH'] = '1650000000'
+import worker
+import matplotlib.pyplot as plt
+from matplotlib.backends.backend_agg import FigureCanvasAgg, RendererAgg
+from matplotlib.figure import Figure
+from matplotlib.scale import LogScale
+
+plt.rcParams['svg.hashsalt'] = 'log-layout-equivalence'
+fs = worker.figsession
+live = fs.LiveFigureSession
+
+def run(kind, session_type):
+    folder = Path(kind + session_type.__name__)
+    session = session_type(folder)
+    fig = Figure(figsize=(5, 3))
+    FigureCanvasAgg(fig)
+    ax = fig.subplots()
+    ax.plot([1, 10, 100], [1, 10, 100])
+    if kind == 'semi-log':
+        ax.set_xscale('log')
+    elif kind == 'log-log':
+        ax.set_xscale('log')
+        ax.set_yscale('log')
+    elif kind == 'log-scatter':
+        ax.scatter([1, 10, 100], [2, 20, 200])
+        ax.set_xscale('log')
+        ax.set_yscale('log')
+    elif kind == 'func-scale':
+        ax.set_xscale('function', functions=(lambda x: x, lambda x: x))
+    elif kind == 'custom-log-scale':
+        class CustomLogScale(LogScale):
+            name = 'custom_log'
+        ax.set_xscale(CustomLogScale(ax.xaxis))
+    elif kind == 'patched-log-formatter':
+        ax.set_xscale('log')
+        ax.xaxis.get_major_formatter()._num_to_string = lambda *a, **k: '0'
+    ax.set_title('Log title')
+    session.add_figure('f', fig, fs.figcapture.SOURCE_SAVEFIG)
+    session.instrument_all()
+    if kind in ('log-log', 'log-scatter') and session_type is worker.SafeSession:
+        # 严格保持作者既有的 PNG 准入合同：layout_only=False 仍拒绝 log 轴
+        for prove in (fs._require_static_artifact_figure, fs._require_editable_artifact_figure):
+            try:
+                prove(fig)
+            except fs.ArtifactSourceUnavailable as exc:
+                assert exc.reason == 'unsupported_render_state', exc.reason
+            else:
+                raise AssertionError('PNG adoption unexpectedly accepted log scale')
+    paints = []
+    draw = RendererAgg.draw_text
+    def record(renderer, *args, **kw):
+        if renderer is fig.canvas.get_renderer():
+            paints.append(1)
+        return draw(renderer, *args, **kw)
+    with patch.object(RendererAgg, 'draw_text', record):
+        res = session.do_render('f', [{'gid': 'axes_0.title', 'prop': 'fontsize', 'value': 14}], inline_svg=True)
+        preview = len(paints)
+        fig.canvas.draw()
+        assert len(paints) > preview, 'Agg drawing remained disabled after preview'
+    assert res['svg'] and res['manifest'] and not res.get('warnings')
+    return preview, (res['svg'], res['manifest'])
+
+for kind in ('semi-log', 'log-log', 'log-scatter', 'func-scale', 'custom-log-scale', 'patched-log-formatter'):
+    count, expected = run(kind, live)
+    observed, actual = run(kind, worker.SafeSession)
+    assert count > 0, (kind, 'live surface')
+    assert actual == expected, (kind, 'SVG or manifest changed')
+    assert (observed == 0) == (kind in ('semi-log', 'log-log', 'log-scatter')), (kind, observed)
+"""
+    engine = Path(__file__).resolve().parents[1] / "src" / "tavotto" / "engine"
+    subprocess.run(
+        [WORKER_PY, "-c", script, str(engine)],
+        cwd=tmp_path,
+        check=True,
+        timeout=60,
+    )
