@@ -3272,6 +3272,19 @@ def _record_changes(
                 fx, fy = struct.unpack_from("<2d", sparse(record, 0, 35), 19)
                 if legend_box is None:
                     raise OriginFormatError("Missing native legend rectangle")
+                # Store the box, not the painted inset: reading the copy adds it again.
+                page = legend_box.page_width, legend_box.page_height
+                was, now = (
+                    [
+                        legend_box.margin_em
+                        * values.get((gid, "fontsize"), 0)
+                        / (side * legend_box.unit_pt)
+                        for side in page
+                    ]
+                    for values in (canonical, requested)
+                )
+                value = [value[0] - now[0], value[1] - now[1]]
+                ox, nx = ox - was[0], nx - now[0]
                 target_corner = 8 if legend_box.bottom_left_drag else 0
                 if corner != target_corner:
                     legend_corners[style_span] = target_corner
