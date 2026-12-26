@@ -147,14 +147,31 @@ def _col_name(ref: str) -> str:
     return rest if sep and head.isalpha() and head.isupper() else ref
 
 
+def _bare(name: str) -> str:
+    """去掉列名开头的「#」（注释式表头，读表时本来就会去掉）；整名只有「#」的照旧。"""
+    return name.lstrip("#").strip() or name
+
+
+def _col_number(letters: str) -> int:
+    """表格列号 → 从 1 数的位置：A → 1，AB → 28。"""
+    n = 0
+    for ch in letters:
+        n = n * 26 + ord(ch) - ord("A") + 1
+    return n
+
+
 def _same(drawn: object, answer: str) -> bool:
     """画出来的列名对得上答案里的表头：整名相同，或多层表头拼成的名字（ADR 0246「组 · 子列」）最后一层相同，
-    或重名列按原表列号另起的名字（ADR 0247 P1「Value (C)」）——答案写了列号时，只认同一列。"""
-    d, a = _norm(drawn), _norm(_col_name(answer))
+    或重名列按原表列号另起的名字（ADR 0247 P1「Value (C)」）——答案写了列号时，只认同一列。
+    只差开头「#」的算同名；答案里没有名字的列（「A:」）按位置对应显示名「col1」（ADR 0247 修订 2026-12-26，维护者批准）。"""
+    d, a = _bare(_norm(drawn)), _bare(_norm(_col_name(answer)))
+    head, sep, _ = answer.partition(":")
+    lettered = bool(sep) and head.isascii() and head.isalpha() and head.isupper()
+    if lettered and not a:
+        return d == f"col{_col_number(head)}"
     if d == a or d.rsplit(" · ", 1)[-1] == a:
         return True
-    head, sep, _ = answer.partition(":")
-    return bool(sep and head.isalpha() and head.isupper()) and d == f"{a} ({head.casefold()})"
+    return lettered and d == f"{a} ({head.casefold()})"
 
 
 def structure_misses(case: dict, got: dict) -> list[str]:

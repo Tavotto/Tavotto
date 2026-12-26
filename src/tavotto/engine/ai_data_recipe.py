@@ -3418,8 +3418,12 @@ def _value_problems(
             P.append(Problem("composition_negative", "y"))
         totals: dict[tuple, float] = {}
         if len(r.y) > 1:
-            for i in range(len(v.s.rows)):
-                totals[(i,)] = sum((v.nums(c)[i] or 0.0) for c in r.y)
+            cols = [v.nums(c) for c in r.y]
+            if any(x is None for col in cols for x in col):
+                # 缺的那一格不是 0：画成没有高度的一段等于替用户填数（与 `composition_columns` 的「每一格都有数」同一口径，#2314）
+                P.append(Problem("roles_invalid", "y", "构成图的每一格都要有数"))
+            for i, row in enumerate(zip(*cols)):
+                totals[(i,)] = sum(x or 0.0 for x in row)
         else:
             for k, yv in zip(v.keys([r.x, r.facet]), v.nums(y0)):
                 totals[k] = totals.get(k, 0.0) + (yv or 0.0)
