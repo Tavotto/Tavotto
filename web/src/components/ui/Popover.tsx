@@ -1,5 +1,14 @@
 import * as RP from '@radix-ui/react-popover'
-import { createContext, useCallback, useContext, useState, type ReactElement, type ReactNode } from 'react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useState,
+  type MouseEventHandler,
+  type PointerEventHandler,
+  type ReactElement,
+  type ReactNode,
+} from 'react'
 import { cn } from '@/lib/utils'
 import { focusMovedOutside } from './focusOrigin'
 
@@ -37,6 +46,10 @@ interface PopoverProps {
   returnFocusTo?: () => HTMLElement | null
   /** 焦点落到层外时先问调用方：`preventDefault()` = 这次不因此收起（缺省照旧收起） */
   onFocusOutside?: (e: Event) => void
+  /** 挂在整块浮层外壳（含内边距与箭头）上的指针 / 点击 / 双击事件，用于隔离底层画布手势 */
+  onPointerDown?: PointerEventHandler<HTMLDivElement>
+  onClick?: MouseEventHandler<HTMLDivElement>
+  onDoubleClick?: MouseEventHandler<HTMLDivElement>
 }
 
 const PopoverCloseContext = createContext<(() => void) | null>(null)
@@ -73,6 +86,9 @@ export function Popover({
   className,
   returnFocusTo,
   onFocusOutside,
+  onPointerDown,
+  onClick,
+  onDoubleClick,
 }: PopoverProps) {
   // 自己也记着开合：不受控时内容才有办法让它收起（`usePopoverClose`）；受控时开合仍由调用方说了算
   const [inner, setInner] = useState(false)
@@ -108,6 +124,9 @@ export function Popover({
           }}
           aria-label={ariaLabel}
           onFocusOutside={onFocusOutside}
+          onPointerDown={onPointerDown}
+          onClick={onClick}
+          onDoubleClick={onDoubleClick}
           onOpenAutoFocus={keepFocus ? (e) => e.preventDefault() : undefined}
           onCloseAutoFocus={(e) => {
             // FocusScope 卸载后才延迟归还；此时用户可能已打开另一个浮层。
