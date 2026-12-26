@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import base64
 import io
+import json
+import logging
 import sys
 from pathlib import Path
 
@@ -14,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "codex-plugin" / "mcp"))
 
 from tavotto.engine import (  # noqa: E402
+    agentobjects,
     changeplan,
     documents,
     drawhost,
@@ -184,3 +187,27 @@ def test_the_preview_has_no_black_edge(pro, project):  # noqa: F811
     png = next(c["data"] for c in out["content"] if c["type"] == "image")
     img = Image.open(io.BytesIO(base64.b64decode(png))).convert("L")
     assert min(img.crop((0, img.height - 1, img.width, img.height)).tobytes()) > 200
+
+
+def test_the_unnamed_group_placeholder_never_reaches_the_host(pro, project, caplog):  # noqa: F811
+    """无名组在组链里的占位是控制字符（XML 里非法）：回包、写盘的排版、稿子、日志里都不许出现。"""
+    caplog.set_level(logging.DEBUG)
+    loose = (
+        '<svg viewBox="0 0 180 120"><g><circle cx="20" cy="20" r="4"/>'
+        '<circle cx="34" cy="20" r="4"/></g></svg>'
+    )
+    # 坐标越界走错误说明那条路，也要干净
+    bad = loose.replace('cx="34"', 'cx="1e9"')
+    replies = [_plan(project, page_mm=[180, 120], svg=bad)]
+    replies.append(_plan(project, page_mm=[180, 120], svg=loose))
+    replies.append(_apply(project, replies[-1]["structuredContent"]))
+    written = _file(project).read_text(encoding="utf-8")
+    assert not replies[0]["structuredContent"]["ok"]
+    objs = la.open_layout(project, "机理图").doc["canvases"][0]["objects"]
+    assert len(objs) == 2 and objs[0]["groupId"] == objs[1]["groupId"]
+    assert all("groupNames" not in o for o in objs)
+    draft = changeplan.svgrevise.write(objs, {"w": 180, "h": 120})
+    said = json.dumps(replies, ensure_ascii=False) + written + draft + caplog.text
+    mark = agentobjects.UNNAMED_GROUP
+    for form in (mark, json.dumps(mark)[1:-1], repr(mark)[1:-1]):
+        assert form not in said
