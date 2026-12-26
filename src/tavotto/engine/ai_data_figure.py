@@ -3802,6 +3802,28 @@ def _summarize_book(
             raise exc from None
 
 
+def clock_columns(rows, cycles):
+    """只有钟点的轮次表里，哪几列是条件、哪几列像测量值（都按列号）。条件列：每一轮里取值不变、轮与轮之间有别。
+    测量值：多数行取值互不相同，且不是等步长递增的序号 / 累计时间。别的（标记、重复使用的设定值）两样都不算。
+    """
+    steady, results = [], []
+    for j in range(1, len(rows[0])):
+        values = [parse_cell(r[j])[1] for r in rows]
+        within = {}
+        for cycle, value in zip(cycles, values):
+            within.setdefault(cycle, set()).add(value)
+        distinct = len(set(values))
+        if distinct > 1 and all(len(found) == 1 for found in within.values()):
+            steady.append(j)
+        elif distinct * 2 > len(values):
+            step = values[1] - values[0]
+            if step <= 0 or any(
+                not math.isclose(b - a, step, rel_tol=1e-8) for a, b in zip(values, values[1:])
+            ):
+                results.append(j)
+    return steady, results
+
+
 def clock_table(table, mode):
     """只按原行序读完整的等间隔日内网格。缺一行、日期倒退、钟点错位都不补。
     calendar：工作簿的日期与一天的小数部分。cycles：没有日期的 H:00 列，不虚构日期或实验分组。
@@ -3841,7 +3863,15 @@ def clock_table(table, mode):
         out.append([str(hour), *r[1:], f"#{i * step // 24 + 1}"])
     if len(rows) * step % 24 or not 2 <= len(rows) * step // 24 <= 8:
         raise ValueError("incomplete cycles")
-    return [*header, header[0] + " · #"], out
+    steady, results = clock_columns([r[:-1] for r in out], [r[-1] for r in out])
+    if not results:
+        raise ValueError("no measurement")
+    if not steady:
+        return [*header, header[0] + " · #"], out
+    # 有条件列：轮次就是这个条件，不另编号。多于一个、或不是整数编码时分不清按哪个分组，照原样读。
+    if len(steady) > 1 or any(not parse_cell(r[steady[0]])[1].is_integer() for r in out):
+        raise ValueError("cycle steady")
+    return header, [r[:-1] for r in out]
 
 
 def _clock_mode(header, *, workbook):

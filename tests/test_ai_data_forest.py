@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from tavotto.engine import ai_data_conventions as C
+from tavotto.engine import ai_data_conventions as C, ai_data_figure as adf, ai_data_recipe as recipe
 from tests.test_ai_data_propose import commit, project, propose  # noqa: F401
 
 
@@ -166,3 +166,36 @@ def test_standardized_difference_commits_all_bounds(project):
     assert codes(out)[0] == "forest"
     done = commit(client, out["session"], out["items"][0]["id"]).get_json()
     assert done["data_check"] == "verified"
+
+
+_EFFECTS = [
+    ("pain", -4.1, -0.5, -6.0, -2.2),
+    ("sleep", 2.0, 0.3, 0.5, 3.5),
+    ("mood", 5.5, 0.8, 3.1, 7.9),
+]
+
+
+@pytest.mark.parametrize(
+    "head,order",
+    [
+        (["Outcome", "Mean difference", "Cohen's d", "95% CI lower", "95% CI upper"], range(5)),
+        (["outcome", "ESTIMATE", "cohen's D", "95% ci Lower", "95% ci Upper"], range(5)),
+        (["结局", "效应估计值", "Cohen's d", "95% 置信下限", "95% 置信上限"], range(5)),
+        (["Outcome", "Odds ratio", "Hedges' g", "CI low", "CI high"], (0, 2, 4, 1, 3)),
+    ],
+)
+def test_the_plain_estimate_keeps_its_interval_beside_a_standardized_one(head, order):
+    names = [head[i] for i in order if i]
+    assert C.interval_names(names) == (head[1], head[3], head[4])
+
+
+def test_two_standardized_effects_and_one_interval_are_not_guessed():
+    assert C.interval_names(["Cohen's d", "Hedges' g", "CI low", "CI high"]) is None
+
+
+def test_an_unnamed_column_inside_the_interval_leaves_the_owner_open(tmp_path):
+    head = ["Study", "Mean change", "Cohen's d", "95% CI lower", "95% CI upper"]
+    rows = [["A", 0.6, 0.5, 0.2, 0.8], ["B", -0.1, -0.2, -0.6, 0.2], ["C", 1.0, 0.9, 0.4, 1.4]]
+    path = tmp_path / "t.csv"
+    path.write_text("\n".join(",".join(map(str, r)) for r in [head, *rows]), encoding="utf-8")
+    assert recipe.interval_columns(adf.inspect_data_source(path, v2=True)) is None

@@ -943,16 +943,19 @@ _INTERVAL_LEVEL = re.compile(r"(\d+(?:\.\d+)?)\s*[%％]")
 _CREDIBLE = re.compile(r"credible", re.I)
 
 
+def standardized_only(name: str) -> bool:
+    """这个列名只凭标准化效应量的名字才算估计值（没有写估计 / 效应 / 差值之类的词）。"""
+    return bool(_STANDARDIZED_DIFFERENCE.search(name)) and not _ESTIMATE.search(name)
+
+
 def interval_names(nums: Sequence[str]) -> tuple[str, str, str] | None:
     """`(估计值, 下限, 上限)` 三列的名字；认不准 = None。上下限要各恰好一列、名字里写明是置信区间（`CI Low`、`LCL`、`95% 置信下限`）：
     只写 `Lower` / `Upper` 不认（可能是范围、一致性界限）。估计值要恰好一列写着估计 / 效应 / 比值 / 差值。"""
     lo = [c for c in nums if _CI.search(c) and _LOW.search(c) and not _HIGH.search(c)]
     hi = [c for c in nums if _CI.search(c) and _HIGH.search(c) and not _LOW.search(c)]
-    est = [
-        c
-        for c in nums
-        if (_ESTIMATE.search(c) or _STANDARDIZED_DIFFERENCE.search(c)) and not _CI.search(c)
-    ]
+    est = [c for c in nums if _ESTIMATE.search(c) and not _CI.search(c)]
+    if not est:  # 标准化效应只在没有别的估计量时认，不和普通估计列抢同一组区间
+        est = [c for c in nums if _STANDARDIZED_DIFFERENCE.search(c) and not _CI.search(c)]
     if len(lo) != 1 or len(hi) != 1 or len(est) != 1:
         return None
     # 不能把不同置信水平，或后验可信区间与置信区间的两端拼在一起。

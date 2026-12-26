@@ -27,19 +27,40 @@ def _repropose(tmp_path, entry, values, picks):
     return after["values"]
 
 
+def test_a_position_set_by_the_groups_is_not_continuous_after_reading_data(tmp_path):
+    entry, values = _read(tmp_path, LABELS, SAMPLES)
+    top = _repropose(tmp_path, entry, values, {"group": "Treatment"})
+    assert (top["family"], top["x"], top["y"], top["group"]) == (
+        "comparison",
+        "Treatment",
+        ["Amount (mg)"],
+        "Analyte",
+    )
+
+
+def _alpha():
+    return [
+        ["Sample ID", "Chao1", "Shannon", "Simpson"],
+        *[[f"A{i * 7 % 61}", 70 + i * 9 % 61, 2.1 + i / 90, i / 52] for i in range(45)],
+    ]
+
+
 @pytest.mark.parametrize(
-    "head,rows,picks,x,y,group",
-    [
-        (LABELS, SAMPLES, {"group": "Treatment"}, "Treatment", "Amount (mg)", "Analyte"),
-        (CODES, RECORDS, {"y": ["Intensity"]}, "Severity grade", "Index", None),
-    ],
+    "rows,other",
+    [([CODES, *RECORDS], "Intensity"), (_alpha(), "Shannon"), (cycles(), "mass")],
 )
-def test_position_and_grade_are_not_continuous_after_reading_data(
-    tmp_path, head, rows, picks, x, y, group
-):
-    entry, values = _read(tmp_path, head, rows)
-    top = _repropose(tmp_path, entry, values, picks)
-    assert (top["family"], top["x"], top["y"], top["group"]) == ("comparison", x, [y], group)
+def test_guessed_defaults_yield_to_reading_data(tmp_path, rows, other):
+    """按相邻列、几个指数里挑第一个得到的默认图，不当成已定。"""
+    entry, values = _read(tmp_path, rows[0], rows[1:])
+    assert not recipe.named_figure(entry, values, None, {})
+    assert _answers(entry, values, {"y": [other]})["y"] == other
+
+
+def test_a_guessed_reading_pair_yields_to_reading_data(tmp_path):
+    values = _log(tmp_path)
+    entry = adf.profile_folder(tmp_path).tables[0]
+    assert not recipe.named_figure(entry, values, None, {})
+    assert _answers(entry, values, {"x": "Date", "y": ["temp (K)"]})["y"] == "temp (K)"
 
 
 def test_the_user_can_still_pick_the_position(tmp_path):
@@ -51,17 +72,10 @@ def test_the_user_can_still_pick_the_position(tmp_path):
     assert top["values"]["x"] == "pos_y"
 
 
-def test_log_date_does_not_replace_the_physical_pair(tmp_path):
-    values = _log(tmp_path)
-    entry = adf.profile_folder(tmp_path).tables[0]
-    top = _repropose(tmp_path, entry, values, {"x": "Date", "y": ["temp (K)"]})
-    assert (top["x"], top["y"]) == ("input (mm)", ["drain mm"])
-
-
 @pytest.mark.parametrize(
     "rows,other,ys",
     [
-        (cycles(), "mass", ["signal"]),
+        ([r[:2] for r in cycles()], "time", ["signal"]),
         ([SCORES, *_scores()], "其他指标", SCORES[2:4]),
         (
             [
@@ -70,14 +84,6 @@ def test_log_date_does_not_replace_the_physical_pair(tmp_path):
             ],
             "FDR",
             ["Fold enrichment"],
-        ),
-        (
-            [
-                ["Sample ID", "Chao1", "Shannon", "Simpson"],
-                *[[f"A{i * 7 % 61}", 70 + i * 9 % 61, 2.1 + i / 90, i / 52] for i in range(45)],
-            ],
-            "Shannon",
-            ["Chao1"],
         ),
         (
             [

@@ -2036,8 +2036,8 @@
     ],
     "x": "genotype"
    },
-   "status": "ok",
-   "cause": null,
+   "status": "wrong",
+   "cause": "wrong_method",
    "structure": {
     "region": "A1:E121",
     "header_rows": [

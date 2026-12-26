@@ -56,3 +56,23 @@ def test_uncertain_category_does_not_change_the_default(tmp_path, labels, rows):
 def test_explicit_x_is_not_overridden(tmp_path):
     top = _items(tmp_path, LABELS, SAMPLES, hint="x=pos_y, y=Amount (mg)")[0]["values"]
     assert top["x"] == "pos_y"
+
+
+@pytest.mark.parametrize(
+    "head",
+    [
+        ["condition", "pos x", "velocity"],
+        ["Treatment", "POS_X", "Signal"],
+        ["处理", "pos_x", "速度"],
+    ],
+)
+@pytest.mark.parametrize("order", [(0, 1, 2), (2, 1, 0)])
+def test_a_position_that_varies_within_a_group_stays_an_axis(tmp_path, head, order):
+    rows = [
+        [g, p, p * (20 - p) + i / 7 + k]
+        for k, g in enumerate(("flow", "static"))
+        for p in (0, 5, 10, 15, 20)
+        for i in range(4)
+    ]
+    top = _items(tmp_path, [head[i] for i in order], [[r[i] for i in order] for r in rows])
+    assert (top[0]["values"]["family"], top[0]["values"]["x"]) == ("trend", head[1])

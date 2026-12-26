@@ -6,6 +6,7 @@ from __future__ import annotations
 import pytest
 
 from tavotto.engine import ai_data_figure as adf
+from tests.test_ai_data_first_choice import _proposed_items
 from tests.test_ai_data_propose import commit, project, propose  # noqa: F401
 from tests.test_ai_data_xlsx_layers import book, read
 
@@ -24,7 +25,7 @@ def wind():
 def cycles():
     return [
         ["time", "signal", "mass"],
-        *[[f"{h}:00", 10 + h + i, 17 + i] for i in range(3) for h in range(0, 24, 4)],
+        *[[f"{h}:00", 10 + h + i, 17 + i + h / 100] for i in range(3) for h in range(0, 24, 4)],
     ]
 
 
@@ -107,3 +108,65 @@ def test_ambiguous_sweeps_do_not_invent_groups(tmp_path, row, col, cell):
 def test_no_time_inference_for_v1_or_numeric_fraction_in_csv(tmp_path):
     assert not adf.inspect_data_source(csv(tmp_path, cycles())).clock_mode
     assert not adf.inspect_data_source(csv(tmp_path, wind()), v2=True).clock_mode
+
+
+def treated(col="dose", settings=(10, 20, 40), head=("time", "response")):
+    """每一轮换一个条件：第二列是条件，不是测量值。"""
+    return [
+        [head[0], col, head[1]],
+        *[
+            [f"{h}:00", settings[i], 1.5 + h + 7 * i + h * i / 50]
+            for i in range(len(settings))
+            for h in range(0, 24, 3)
+        ],
+    ]
+
+
+@pytest.mark.parametrize(
+    "rows,x,y,group",
+    [
+        (treated(), "time", "response", "dose"),
+        (treated("replicate", (1, 2, 3)), "time", "response", "replicate"),
+        (treated("Plate", (1, 2), ("Time", "OD600")), "Time", "OD600", "Plate"),
+        (treated("剂量", (10, 20, 40), ("时间", "响应")), "时间", "响应", "剂量"),
+        ([[r[0], r[2], r[1]] for r in treated()], "time", "response", "dose"),
+    ],
+)
+def test_a_setting_that_holds_within_each_cycle_is_the_group(tmp_path, rows, x, y, group):
+    csv(tmp_path, rows)
+    s = adf.inspect_data_source(tmp_path / "c.csv", v2=True)
+    assert s.clock_mode == "cycles" and len(s.columns) == 3
+    top = _proposed_items(tmp_path)[0]["values"]
+    assert (top["x"], top["y"], top["group"]) == (x, [y], group)
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        treated(settings=("low", "mid", "high")),
+        treated(settings=(0.5, 1.5, 2.5)),
+        [["time", "dose", "plate", "response"]] + [[t, d, d // 10, v] for t, d, v in treated()[1:]],
+        [["time", "flag"]] + [[f"{h % 24}:00", int(6 <= h % 24 < 18)] for h in range(0, 48, 3)],
+    ],
+)
+def test_unclear_settings_or_no_measurement_keep_the_table_as_written(tmp_path, rows):
+    s = adf.inspect_data_source(csv(tmp_path, rows), v2=True)
+    assert not s.clock_mode and len(s.columns) == len(rows[0])
+
+
+@pytest.mark.parametrize(
+    "extra,values",
+    [("light", lambda h: int(6 <= h % 24 < 18)), ("elapsed_h", lambda h: h)],
+)
+def test_flags_and_elapsed_time_are_not_the_result(tmp_path, extra, values):
+    rows = [["time", extra, "activity"]] + [
+        [f"{h % 24}:00", values(h), 3 + (h * 7) % 53 + h / 100] for h in range(0, 48, 3)
+    ]
+    csv(tmp_path, rows)
+    assert _proposed_items(tmp_path)[0]["values"]["y"] == ["activity"]
+
+
+def test_picking_another_x_does_not_bring_the_cycle_number_along(tmp_path):
+    csv(tmp_path, cycles())
+    top = _proposed_items(tmp_path, answers={"x": "signal", "y": "mass"})[0]["values"]
+    assert (top["x"], top["y"], top["group"]) == ("signal", ["mass"], None)

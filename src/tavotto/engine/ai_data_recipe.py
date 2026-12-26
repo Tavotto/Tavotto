@@ -1532,6 +1532,39 @@ def _curves_only(values: adf.DataSummary | None, hint: str | None, picks: dict) 
     return {**picks, "y": [c for c in rest if c not in side][:MULTI_Y_MAX]}
 
 
+def _clock_roles(s: adf.DataSummary) -> tuple[str, str, list[str]] | None:
+    """只有钟点的轮次表 → `(时间列, 分组列, 像测量值的几列)`。分组列是补出来的轮次号，或表里写明的那一列条件。"""
+    if s.clock_mode != "cycles" or not s.rows:
+        return None
+    x = s.columns[0]
+    numbered = s.columns[-1] == x + " · #"
+    rows = [r[:-1] if numbered else list(r) for r in s.rows]
+    hours = [int(float(r[0])) for r in rows]
+    cycles, n = [], 0
+    for i, hour in enumerate(hours):
+        n += bool(i and hour <= hours[i - 1])
+        cycles.append(n)
+    conditions, results = adf.clock_columns(rows, cycles)
+    group = s.columns[-1] if numbered else s.columns[conditions[0]]
+    return x, group, [s.columns[j] for j in results]
+
+
+def _clock_picks(s: adf.DataSummary, picks: dict, unasked: bool) -> dict:
+    """轮次表的默认角色。用户另选了横轴时不套分组；横轴仍是时间、没说分组时保留按轮次（或条件）分开，连线才不跨轮。"""
+    if (found := _clock_roles(s)) is None:
+        return picks
+    x, group, results = found
+    if unasked:
+        return {**picks, "x": x, "group": group, **({"y": results[0]} if results else {})}
+    if picks.get("group") not in (None, "unsure"):
+        return picks
+    ys = picks.get("y")
+    ys = ys if isinstance(ys, list) else [ys]
+    if picks.get("x") not in (None, "unsure", x) or group in ys:
+        return {**picks, "group": "none"} if group == x + " · #" else picks
+    return {**picks, "group": group}
+
+
 def _wind_panels(s: adf.DataSummary):
     """在逐小时观测里，风速与风向用相同的时间轴，角度不连线、不取算术均值。"""
     if s.clock_mode != "calendar" or not s.rows:
@@ -1713,6 +1746,14 @@ def interval_columns(
     for e, lo, hi in zip(*(v.nums(c) for c in found)):
         if any(a is None or not math.isfinite(a) for a in (e, lo, hi)) or not lo <= e <= hi:
             return None
+    if conventions.standardized_only(found[0]):
+        # 另有一列也逐行落在区间里：分不清区间是谁的，不猜
+        lows, highs = v.nums(found[1]), v.nums(found[2])
+        for c in s.columns:
+            if c in found or s.per_column[c].kind != "numeric":
+                continue
+            if all(a is not None and lo <= a <= hi for a, lo, hi in zip(v.nums(c), lows, highs)):
+                return None
     return text[0], found
 
 
@@ -2383,9 +2424,14 @@ def _category_comparison(s: adf.DataSummary | None) -> dict | None:
         positions = [c for c in nums if conventions.plot_position(c)]
         if len(factors) != 1 or len(nums) != 2 or len(positions) != 1:
             return None
-        pos = _numbers(s, positions[0])
-        if not pos or len(set(pos)) * 2 > len(pos):
-            return None  # 大多不重复的位置可能是实际测量
+        v = _Values(s)
+        placed: dict[tuple, set] = {}
+        for key, at in zip(v.keys(list(s.groups)), v.nums(positions[0])):
+            placed.setdefault(key, set()).add(at)
+        if any(len(at) != 1 or None in at for at in placed.values()) or len(placed) * 2 > len(
+            s.rows
+        ):
+            return None  # 位置要能由分组推出；同一组里还在变的是实际坐标
         y = next(c for c in nums if c not in positions)
         pick = {"x": factors[0]}
     elif not s.groups:
@@ -6002,6 +6048,27 @@ def _observed_curves(s: adf.DataSummary | None) -> dict | None:
     return {"x": x, "y": ys if len(ys) > 1 else y}
 
 
+def _followed_objects(s: adf.DataSummary, days: list[str], date: str) -> bool:
+    """这张表像不像对同一批对象的随访：编号列有重复值；或按某一列分开后，每个对象内部日期都是顺着记的。"""
+    v = _Values(s)
+    for c in s.columns:
+        if c == date:
+            continue
+        cells = [t.strip() for t in v.cells(c)]
+        groups: dict[str, list[str]] = {}
+        for cell, day in zip(cells, days):
+            groups.setdefault(cell, []).append(day)
+        if c in s.id_like and len(groups) < len(cells):
+            return True
+        if (
+            len(groups) >= 2
+            and len(groups) * 2 <= len(cells)
+            and all(d == sorted(d) or d == sorted(d, reverse=True) for d in groups.values())
+        ):
+            return True
+    return False
+
+
 def _logged_measurements(s: adf.DataSummary | None) -> dict | None:
     """带编号的观测记录：登记日期反复且乱序，同单位的两列连续读数可直接逐行比较。
     有日期顺序、有分组、单位配对不唯一或读数像设计水平时，不改时间轴的默认选择。
@@ -6017,6 +6084,8 @@ def _logged_measurements(s: adf.DataSummary | None) -> dict | None:
         return None
     ordered = sorted(days)
     if days == ordered or days == ordered[::-1]:
+        return None
+    if _followed_objects(s, days, dates[0]):
         return None
     by_unit: dict[str, list[str]] = {}
     for c in s.columns[j + 1 :]:
@@ -6819,14 +6888,8 @@ def default_candidates(
         )
         and not adf._mentioned(hint or "", values.columns if values is not None else [])
     )
-    if unasked and values is not None and values.clock_mode == "cycles":
-        picks = {**(picks or {}), "x": values.columns[0], "group": values.columns[-1]}
-        excluded = set(values.id_like) | set(error_columns(values))
-        results = [
-            c for c in values.columns[1:-1] if c not in excluded and not single_valued(values, c)
-        ]
-        if results:
-            picks["y"] = results[0]
+    if values is not None and values.clock_mode == "cycles":
+        picks = _clock_picks(values, dict(picks or {}), unasked)
     elif unasked and named_xy_pairs(values):  # 表头写明每两列是一组 x / y
         picks = {**(picks or {}), "wide": "xy_pairs"}
     elif unasked and named_groups(values) is not None:
@@ -6939,15 +7002,15 @@ def _settled_axes(s: adf.DataSummary, top: FigureRecipe) -> bool:
     """只有已经通过校验、实际排在第一张的坐标组合，才不再接受逐列改派。
     「不设横轴，按等级分组」在比较图里会把等级写进 x，不能直接比 picks。
     """
-    if found := _category_comparison(s):
-        x = found.get("group", found["x"])
-        if top.family == "comparison" and top.x == x and top.y == (found["y"],):
+    # 只锁逐行或逐名核得出的几类。按相邻列、成对读数、几个指数里挑第一个得到的默认图，留给「读懂数据」改。
+    if (found := _category_comparison(s)) and "group" not in found:
+        if top.family == "comparison" and top.x == found["x"] and top.y == (found["y"],):
             return True
-    for pick in (_logged_measurements(s), _reported_quantity(s)):
-        if pick and top.x == (None if pick["x"] == "none" else pick["x"]) and top.y == (pick["y"],):
+    if (pick := _reported_quantity(s)) and pick["x"] != "none":
+        if top.x == pick["x"] and top.y == (pick["y"],):
             return True
     if top.x == s.columns[0]:
-        if s.clock_mode == "cycles" and top.group == s.columns[-1]:
+        if (clock := _clock_roles(s)) and top.group == clock[1] and top.y == tuple(clock[2]):
             return True
         if top.y == _wind_panels(s) or ((ratio := _normalized_signal(s)) and top.y == (ratio,)):
             return True
