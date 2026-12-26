@@ -150,3 +150,13 @@ def test_chord_page_and_native_copy(project, case):
     fid, reopened = load(saved)
     assert reopened["chart"]["model"]["dataset"]["columns"] == cols
     assert _render(c, reopened["chart"], reopened["overrides"], file=fid)["svg"] == hot["svg"]
+
+
+def test_chord_tick_numbers_take_the_size_origin_draws_them_at(project):
+    client, _ = project
+    raw = bytearray((FIXTURES / "originlab/CorrChord.opju").read_bytes())
+    assert raw[102611] == 12
+    raw[102611] = 24
+    _, page = import_origin_page(client, "ticks.opju", bytes(raw))
+    spec = next(s for s in page["chart"]["model"]["series"] if s["kind"] == "chord")["chord"]
+    assert (spec["tick_fontsize"], spec["label_fontsize"]) == (24, 16)
