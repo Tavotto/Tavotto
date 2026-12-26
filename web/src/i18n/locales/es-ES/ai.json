@@ -356,11 +356,19 @@
       "open": "revisar relaciones",
       "title": "Compruebe cada relación de la figura",
       "outside": "Exterior",
+      "symbol": {
+        "directed": "Un sentido",
+        "bidirectional": "Ambos sentidos",
+        "reversible": "Reversible",
+        "inhibition": "Inhibe",
+        "association": "Asociación sin dirección"
+      },
       "issue": {
-        "missing": "No se encontró la flecha correspondiente en la figura",
+        "missing": "No se encontró la línea o el objeto correspondiente",
         "headless": "La dirección de la flecha no está clara",
-        "reversed": "La flecha podría apuntar en sentido contrario",
-        "far": "La flecha podría no llegar a su destino"
+        "reversed": "Es posible que la dirección esté invertida",
+        "far": "La línea podría no llegar al objeto",
+        "terminal": "Los extremos de la línea podrían no coincidir con la relación indicada"
       }
     }
   },
