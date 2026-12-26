@@ -519,6 +519,7 @@ def test_end_to_end_lands_existing_keys_and_replays_identically():
     assert out["mode"] == "figure" and out["grid"] is None
     assert out["notes"][0]["code"] == "in_figure"
     assert len(out["labels"]) == 2  # 图里没有标签：在画布上加
+    assert not any("index" in x for x in out["labels"])
     props = {p["prop"] for p in out["panels"][0]["patches"]}
     assert props <= {"size_mm", "position"}  # 落成的全是现有键
     assert out["page"]["w"] == pytest.approx(80.0)
@@ -906,7 +907,7 @@ def test_letters_need_not_start_at_a_but_must_be_consecutive(letters, known):
     assert [chr(97 + lab.letter) for lab in got] == (list(letters) if known else [])
 
 
-def _numbered(monkeypatch, figures, outside, boxes=None):
+def _numbered(monkeypatch, figures, outside, boxes=None, used=None):
     """`figures`：{图: 自带的序号原文列表}；没有自带序号的给空列表。返回（每张图的第一个字母, 改写后的文字）。"""
 
     class Fake:
@@ -931,7 +932,7 @@ def _numbered(monkeypatch, figures, outside, boxes=None):
             ],
         }
         panels.append(p)
-    first = quicklayout._number_page(panels, [{"key": k} for k in outside], None)
+    first = quicklayout._number_page(panels, [{"key": k} for k in outside], None, used)
     return first, {p.key: [x["value"] for x in p.patches] for p in panels}
 
 
@@ -946,6 +947,22 @@ def test_the_page_is_numbered_in_reading_order_keeping_each_writing(monkeypatch)
         monkeypatch, {"p": [], "q": ["a", "b"]}, ["p"], {"p": [0, 50, 9, 9], "q": [0, 0, 9, 9]}
     )
     assert first == {"q": 0, "p": 2} and texts == {"p": [], "q": []}
+
+
+def test_letters_used_by_figures_left_alone_are_skipped(monkeypatch):
+    """锁定 / 没选中的图已占的字母跳过（维护者 2026-12-26 定）。自带序号的图要一段连着的，否则下次认不出。"""
+    first, texts = _numbered(
+        monkeypatch, {"p": [], "q": ["(a)", "(b)"], "r": []}, ["p", "r"], used={0, 2}
+    )
+    assert first == {"p": 1, "q": 3, "r": 5}
+    assert texts["q"] == ["(d)", "(e)"]
+    # 一张自带序号的都没有也要跳
+    first, _ = _numbered(monkeypatch, {"p": [], "r": []}, ["p", "r"], used={0, 1})
+    assert first == {"p": 2, "r": 3}
+    # 跳过之后超出上限：什么都不改
+    full = set(range(quicklayoutfig.MAX_LETTERS - 1))
+    first, texts = _numbered(monkeypatch, {"p": [], "q": ["a", "b"]}, ["p"], used=full)
+    assert first == {} and texts["q"] == []
 
 
 def test_figures_on_one_row_are_numbered_left_to_right_despite_a_hair_of_offset(monkeypatch):

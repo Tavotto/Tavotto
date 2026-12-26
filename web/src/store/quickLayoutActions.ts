@@ -542,6 +542,15 @@ interface PlanRun {
   onLanded?: (res: Extract<QuickLayoutResponse, { ok: true }>) => void
 }
 
+/** 固定的图可能自带 (a)(b)：带上文件与改动让后端读。已知图里没有单个字母的文字，就不让它多渲这一次 */
+function letterSource(doc: FigureDocument, id: string): { id?: string; patches?: unknown[] } {
+  const p = doc.objects.find((o): o is PanelObject => o.type === 'panel' && o.id === id)
+  if (!p?.fileId || !p.script || p.fileKind === 'raster') return {}
+  const known = exactPanelManifest(useRenderStore.getState(), p)
+  if (known && !known.elements.some((e) => e.editable?.some((f) => f.prop === 'text' && /^\(?[a-z]\)?\.?$/i.test(String(f.value).trim())))) return {}
+  return { id: p.fileId, patches: p.overrides }
+}
+
 /** 发请求、回来核对、一次 commit：一键排版与拖分隔线重排共用这一处 */
 async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
   const { involved, target, gapMm, columns, canvas: canvasMode, fixSpec } = run
@@ -585,7 +594,10 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
 
   const body: QuickLayoutRequest = {
     panels: solvable.map((p) => ({ key: p.id, id: p.fileId, patches: p.overrides, box: fullBoxOf(p) })),
-    fixed: [...fixed.map((p) => ({ key: p.id, box: boxOf(p) })), ...bystanders],
+    fixed: [...fixed.map((p) => ({ key: p.id, box: boxOf(p) })), ...bystanders].map((f) => ({ ...f, ...letterSource(docAtStart, f.key) })),
+    page_labels: docAtStart.objects
+      .filter((o): o is TextObject => o.type === 'text' && !o.hidden && isSubLabel(o))
+      .map((o) => ({ text: o.text.trim(), x: o.x, y: o.y })),
     page: { w: run.pageW ?? docAtStart.page.w, h: docAtStart.page.h, margin: docAtStart.page.margin ?? 0 },
     target,
     gap_mm: gapMm,
@@ -895,7 +907,13 @@ export function applyPlanToDoc(
   const before = d.objects
     .filter((o): o is PanelObject => o.type === 'panel' && labelled.has(o.id))
     .map(fullBoxOf)
+  // 落在没参与排版的图里的序号是那张图的，不因为挨得近就换掉
+  const placed = new Set(res.panels.map((p) => p.key))
+  const others = d.objects.filter((o): o is PanelObject => o.type === 'panel' && !o.hidden && !placed.has(o.id)).map(boxOf)
+  const within = (x: number, y: number, boxes: number[][]) =>
+    boxes.some(([bx, by, bw, bh]) => x >= bx && x <= bx + bw && y >= by && y <= by + bh)
   const near = (x: number, y: number) =>
+    !(within(x, y, others) && !within(x, y, before)) &&
     before.some(([bx, by, bw, bh]) => nearPanelBox(x, y, { x: bx, y: by, w: bw, h: bh }))
   d.objects = d.objects.filter((o) => !(o.type === 'text' && isSubLabel(o) && near(o.x, o.y)))
   // 参与排版的图离开它们原来的布局组：否则尺寸一变，自动重排（`startLayoutAutoReflow`）120 ms 后

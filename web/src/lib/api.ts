@@ -5477,7 +5477,10 @@ export interface QuickLayoutRequest {
   /** `key` = 画布上的面板对象 id；`id` = `panel.fileId`（与 engineSpecfix 同一个 id）；`patches` = 此刻的全量覆盖列表（B0） */
   panels: { key: string; id: string; patches: unknown[]; box: [number, number, number, number] }[]
   /** 不能改图幅的面板（非图、旋转 / 翻转、位图）：只当障碍物 / 固定盒子 */
-  fixed: { key: string; box: [number, number, number, number] }[]
+  /** `id` / `patches`：那张图可能自带 (a)(b)，后端渲一次读出占用的字母（不改它） */
+  fixed: { key: string; box: [number, number, number, number]; id?: string; patches?: unknown[] }[]
+  /** 画布上的「(a)」形文字：后端据此知道哪些字母已被不参与排版的图占用 */
+  page_labels?: { text: string; x: number; y: number }[]
   page: { w: number; h: number; margin: number }
   /** auto = 用户没选过宽度：按规范的双栏；规范没写栏宽时单张多子图保持原宽 */
   target: 'single' | 'double' | 'page' | 'auto'

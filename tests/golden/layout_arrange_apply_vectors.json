@@ -2868,6 +2868,164 @@
      }
     ]
    }
+  },
+  {
+   "name": "label_inside_an_unplaced_figure_survives_next_to_a_placed_one",
+   "canvas": {
+    "page": {
+     "w": 200,
+     "h": 150,
+     "margin": 5
+    },
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "x": 10,
+      "y": 10,
+      "w": 80,
+      "h": 60,
+      "fileId": "p1.pdf",
+      "fileKind": "pdf",
+      "nativeW": 80,
+      "nativeH": 60,
+      "script": "s.py",
+      "overrides": []
+     },
+     {
+      "id": "p2",
+      "type": "panel",
+      "x": 10,
+      "y": 73,
+      "w": 80,
+      "h": 60,
+      "fileId": "p2.pdf",
+      "fileKind": "pdf",
+      "nativeW": 80,
+      "nativeH": 60,
+      "script": "s.py",
+      "overrides": [],
+      "locked": true
+     },
+     {
+      "id": "l1",
+      "type": "text",
+      "text": "(b)",
+      "x": 11,
+      "y": 11,
+      "w": 10,
+      "h": 5
+     },
+     {
+      "id": "l2",
+      "type": "text",
+      "text": "(a)",
+      "x": 11,
+      "y": 74,
+      "w": 10,
+      "h": 5
+     },
+     {
+      "id": "l3",
+      "type": "text",
+      "text": "(c)",
+      "x": 11,
+      "y": 72,
+      "w": 10,
+      "h": 5
+     }
+    ]
+   },
+   "res": {
+    "ok": true,
+    "panels": [
+     {
+      "key": "p1",
+      "patches": [],
+      "box": [
+       10,
+       10,
+       80,
+       60
+      ]
+     }
+    ],
+    "labels": [
+     {
+      "key": "p1",
+      "x": 12,
+      "y": 11,
+      "index": 1
+     }
+    ],
+    "page": {
+     "w": 100,
+     "h": 80
+    },
+    "notes": [],
+    "grid": null,
+    "spec_changes": []
+   },
+   "expected": {
+    "page": {
+     "w": 100.0,
+     "h": 138.0,
+     "margin": 5
+    },
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "x": 10,
+      "y": 10,
+      "w": 80.0,
+      "h": 60.0,
+      "fileId": "p1.pdf",
+      "fileKind": "pdf",
+      "nativeW": 80,
+      "nativeH": 60,
+      "script": "s.py",
+      "overrides": []
+     },
+     {
+      "id": "p2",
+      "type": "panel",
+      "x": 10,
+      "y": 73,
+      "w": 80,
+      "h": 60,
+      "fileId": "p2.pdf",
+      "fileKind": "pdf",
+      "nativeW": 80,
+      "nativeH": 60,
+      "script": "s.py",
+      "overrides": [],
+      "locked": true
+     },
+     {
+      "id": "l2",
+      "type": "text",
+      "text": "(a)",
+      "x": 11,
+      "y": 74,
+      "w": 10,
+      "h": 5
+     },
+     {
+      "id": "t_new1",
+      "type": "text",
+      "text": "(b)",
+      "x": 12,
+      "y": 11,
+      "w": 10,
+      "h": 5,
+      "sizePt": 10,
+      "color": "#000000",
+      "align": "left",
+      "bold": true
+     }
+    ]
+   }
   }
  ]
 }

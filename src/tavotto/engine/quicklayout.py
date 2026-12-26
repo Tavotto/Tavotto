@@ -80,6 +80,8 @@ BOX_STABLE_MM = 0.05
 MAX_PAGE_H_MM = 240.0
 #: 为压低页高而加列时，本身含多个子图的图：里面任何一个子图的绘图区宽度不许缩到原来的这个比例以下（宁可高，也不把子图挤成一条）
 MIN_INNER_SHRINK = 0.5
+#: 画布上的「(a)」离图框多近算这张图的（mm；前端 `SUB_LABEL_CLEAR_MM`）
+LABEL_NEAR_MM = 5.0
 OPS = frozenset({"panel.place", "figure.size", "axes.position", "label.place"})
 MAX_PAGE_MM = 2000.0
 #: 图内重叠（ADR 0199 §六，2026-12-14 修订）：图例压住数据墨迹、压住刻度 / 轴标题 / 标题是硬条件，先自动挪图例、挪不开才整份作废
@@ -1354,9 +1356,12 @@ def plan(
     pro_api: int | None = None,
     pro_caps: frozenset[str] | None = None,
     figure_solver: Callable[[dict], dict] | None = None,
+    taken: set[int] | None = None,
 ) -> dict:
     """一键排版事务本体。成功返回 `{ok: True, panels: [{key, patches, box}], labels: [...], notes: [...]}`；
     失败抛 `QuickLayoutError`（调用方把每张图渲回 B0）。
+
+    `taken` = 不参与排版的图已用掉的字母（`used_letters`），新编的序号跳过它们。
 
     `intent`（多图排版助手，ADR 0235 第 3 期）= `{order?: [面板 key], compare?: [[key]], emphasis?: key | None}`：
     组件 `pro_api ≥ 2`（`pro_api` 没给就问组件）原样带 `order` / `groups` / `span`（档 2）；否则把意图翻成目标骨架再按位置排（档 1，
@@ -1794,7 +1799,7 @@ def plan(
         _each(panels, lambda p: _lift_bar_labels(p, had[p.key]), bind)
         # 编号也在验收之前：(a) 换成更宽的 (m) 可能撞上别的文字、伸出图外，页高也要按换过的量
         numbers = _number_page(
-            panels, [{"key": by_short[x["ref"]]} for x in labels], _grid_out(grid, by_short)
+            panels, [{"key": by_short[x["ref"]]} for x in labels], _grid_out(grid, by_short), taken
         )
         return [
             p
@@ -1887,20 +1892,58 @@ def _inner_widths(manifest: dict | None) -> dict[str, float]:
         return {}
 
 
-def _number_page(panels: list[Panel], labels: list[dict], grid: dict | None) -> dict[str, int]:
+def own_letters(manifest: dict | None) -> list[int]:
+    """这张图里脚本自己画的序号（0 = a）；认不出 = 空。"""
+    if not _has_own_labels(manifest):
+        return []
+    return sorted(x.letter for x in quicklayoutfig.analyze(manifest or {}).labels)
+
+
+def used_letters(boxes: list[list[float]], fixed: list[dict], marks: list[dict] | None) -> set[int]:
+    """不参与排版的图（锁定、没选中……）已经占用的字母（维护者 2026-12-26 定：其余的图跳过它们，这些图本身不动）。
+
+    `fixed[].letters` = 图里脚本自带的（调用方渲过才有）；`marks` = 画布上的「(a)」形文字 `{text, x, y}`，取排完仍会留着、
+    又在某张固定的图旁边的（留不留与 `layoutarrangeapply.apply_plan_to_canvas` 同一判据）。`boxes` = 参与排版的图的框。"""
+
+    def near(m: dict, b: list[float], pad: float) -> bool:
+        return (
+            b[0] - pad <= m["x"] <= b[0] + b[2] + pad and b[1] - pad <= m["y"] <= b[1] + b[3] + pad
+        )
+
+    out = {int(n) for f in fixed for n in f.get("letters") or []}
+    for m in marks or []:
+        found = quicklayoutfig.LABEL_RE.match(str(m.get("text") or "").strip())
+        if not found:
+            continue
+        inside = any(near(m, f["box"], 0) for f in fixed) and not any(near(m, b, 0) for b in boxes)
+        beside = any(near(m, f["box"], LABEL_NEAR_MM) for f in fixed)
+        if inside or (beside and not any(near(m, b, LABEL_NEAR_MM) for b in boxes)):
+            out.add(ord(found.group(1).lower()) - 97)
+    return out
+
+
+def _free_block(start: int, size: int, used: set[int]) -> int:
+    """从 `start` 起第一段连着 `size` 个都没被占用的字母。一张图自带的序号必须连着，否则下次排版认不出。"""
+    while any(n in used for n in range(start, start + size)):
+        start += 1
+    return start
+
+
+def _number_page(
+    panels: list[Panel], labels: list[dict], grid: dict | None, used: set[int] | None = None
+) -> dict[str, int]:
     """整页序号连续（维护者 2026-12-26 定）：按阅读顺序，画布上加序号的图占一个字母，自带序号的图有几个占几个。
 
     自带的写成 `text` 覆盖，括号、大小写照原来的写法；脚本不动。返回 `{图: 第一个字母的序号}`。一张自带序号的都没有、或者超过
-    `quicklayoutfig.MAX_LETTERS` 个 = 空，什么都不改。`labels` 的 `key` 已是画布对象 id。"""
+    `quicklayoutfig.MAX_LETTERS` 个 = 空，什么都不改。`labels` 的 `key` 已是画布对象 id。
+    `used` = 不参与排版的图已占的字母（`used_letters`），跳过。"""
+    used = used or set()
     own: dict[str, list] = {}
     for p in panels:
         if _has_own_labels(p.manifest):
             own[p.key] = sorted(quicklayoutfig.analyze(p.manifest or {}).labels, key=lambda x: x.letter)  # fmt: skip
     outside = {x["key"] for x in labels}
-    if (
-        not own
-        or sum(map(len, own.values())) + len(outside - own.keys()) > quicklayoutfig.MAX_LETTERS
-    ):
+    if not own and not used:
         return {}
     cells = (grid or {}).get("cells") or {}
     if all(p.key in cells for p in panels):
@@ -1912,10 +1955,15 @@ def _number_page(panels: list[Panel], labels: list[dict], grid: dict | None) -> 
     for p in order:
         if p.key not in own and p.key not in outside:
             continue
-        first[p.key] = n
+        size = len(own.get(p.key, [0]))
+        first[p.key] = _free_block(n, size, used)
+        n = first[p.key] + size
+    if n > quicklayoutfig.MAX_LETTERS:
+        return {}
+    for p in order:
         if p.key not in own:
-            n += 1
             continue
+        n = first[p.key]
         patches = p.patches
         texts = {e.get("gid"): e for e in (p.manifest or {}).get("elements") or []}
         for lab in own[p.key]:
@@ -2039,6 +2087,7 @@ def plan_figure(
     outer_gap_mm: float = 3.0,
     solver: Callable[[dict], dict] | None = None,
     inside: dict | None = None,
+    taken: set[int] | None = None,
 ) -> dict:
     """图内排版事务本体（ADR 0199 §十二）。**只算不写**，结果形状与 `plan()` 相同（`panels` 只有这一张）。
 
@@ -2084,6 +2133,7 @@ def plan_figure(
             return plan_figure(
                 panel, page={**page, "w": own}, target="page", profile=profile, label_pt=label_pt,
                 gap_mm=gap_mm, fix_spec=fix_spec, fixed=fixed, outer_gap_mm=outer_gap_mm, solver=solver,
+                taken=taken,
             )  # fmt: skip
         except QuickLayoutError as exc:
             # 比双栏窄的图在原宽里排不下：照旧放宽到双栏再排
@@ -2287,6 +2337,9 @@ def plan_figure(
         raise QuickLayoutError("page_too_small")
     panel.box = box
     bx, by = box[0], box[1]
+    # 画布上新加的序号跳过别的图已用的字母；脚本自带的不改（只整理这一张，不动它的编号）
+    first = _free_block(0, len(canvas_xy), taken) if taken and canvas_xy else 0
+    numbered = 0 < first <= quicklayoutfig.MAX_LETTERS - len(canvas_xy)
     # 等比例轴（示意图、imshow）只参与排位、不计轴线对齐：图内排版里常见（实例里上面那排示意图），不另说
     notes = [{"code": "in_figure", "ref": panel.key}]
     if varied:
@@ -2307,7 +2360,13 @@ def plan_figure(
             {"key": panel.key, "patches": panel.patches, "box": [round(v, 3) for v in panel.box]}
         ],
         "labels": [
-            {"key": panel.key, "x": round(bx + x, 3), "y": round(by + y, 3)} for x, y in canvas_xy
+            {
+                "key": panel.key,
+                "x": round(bx + x, 3),
+                "y": round(by + y, 3),
+                **({"index": first + i} if numbered else {}),
+            }
+            for i, (x, y) in enumerate(canvas_xy)
         ],
         "notes": notes,
         "grid": None,
