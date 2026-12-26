@@ -650,6 +650,14 @@ def _ordinary_caption_plots(curves):
     return bool(curves) and all(curve[0][76] in (200, 201, 202, 203, 207, 231) for curve in curves)
 
 
+def _unwrapped(text):
+    """A text's formula without the font runs that wrap the whole of it."""
+    try:
+        return origintext.parse(text).text
+    except OriginFormatError:
+        return text
+
+
 def _caption(
     text,
     curves,
@@ -3475,7 +3483,7 @@ def _read_layer(
         )
     sample_group = (
         originstrings.box_group_labels(raw, [records[c[2]] for c in curves])
-        if quartiles and texts.get("XB", ("",))[0] == "%(?Y,@LH0)"
+        if quartiles and _unwrapped(texts.get("XB", ("",))[0]) == "%(?Y,@LH0)"
         else None
     )
     category_edge = (

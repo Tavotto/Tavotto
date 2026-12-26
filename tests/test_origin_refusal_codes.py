@@ -14,6 +14,7 @@ from support.origin_http import read_origin_copy
 from tavotto import app as m
 from tavotto.engine import assetimport, originwrite
 from test_chart_native_api import _render
+from test_origin_annotations_http import _iris_with_note
 from test_origin_soft_save import (
     FIXTURES,
     IRIS,
@@ -22,6 +23,7 @@ from test_origin_soft_save import (
     _page,
     _patch,
     _reopen,
+    _save,
     _shown,
     _values,
     project,
@@ -289,3 +291,37 @@ def test_a_title_size_that_cannot_be_written_does_not_damage_the_copy(project): 
     response = client.post("/api/assets/origin-copy", json=body)
     assert response.status_code == 201, response.get_json()
     _assert_every_value_is_asked_for_or_original(client, raw, "box.opju", response.get_json(), hot)
+
+
+def test_a_title_with_a_fractional_size_reads_its_worksheet_name_back(project):  # noqa: F811
+    client, _ = project
+    raw = (FIXTURES / "originlab/BoxNWidth.opju").read_bytes()
+    page = _page(client, raw, "box.opju")
+    body, _ = _shown(client, page, [_patch("axes_0.xlabel", "fontsize", 27.5)])
+    result = _save(client, body)
+    _, cold = _reopen(client, read_origin_copy(result), name="copy.opju")
+    values = _values(cold["manifest"])
+    assert values["axes_0.xlabel", "text"] == "Product"
+    if ("axes_0.xlabel", "fontsize") not in _missed(result):
+        assert values["axes_0.xlabel", "fontsize"] == 27.5
+
+
+# Emptying the one enlarged line of a note used to refuse the whole copy.
+@pytest.mark.parametrize(
+    ("native", "words"),
+    [(r"\p150(alpha)|beta", "\nbeta"), (r"alpha|\p150(beta)|delta", "alpha\n\ndelta")],
+    ids=["first", "middle"],
+)
+def test_emptying_an_enlarged_note_line_saves_the_copy(project, native, words):  # noqa: F811
+    client, _ = project
+    raw = _iris_with_note(native.replace("|", "\r\n"))
+    page = _page(client, raw, "note.opju")
+    body, hot = _shown(client, page, [_patch("fig.texts_0", "text", words)])
+    response = client.post("/api/assets/origin-copy", json=body)
+    assert response.status_code == 201, response.get_json()
+    result = response.get_json()
+    _, cold = _reopen(client, read_origin_copy(result), name="copy.opju")
+    if ("fig.texts_0", "text") in _missed(result):
+        assert read_origin_copy(result) == raw
+    else:
+        assert _values(cold["manifest"])["fig.texts_0", "text"] == words
