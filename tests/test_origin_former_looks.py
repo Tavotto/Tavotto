@@ -13,7 +13,7 @@ SOURCES = Path(__file__).parent / "fixtures/origin/originlab"
 _EDIT = "#fafafb"
 
 
-@pytest.mark.parametrize("name", ["gradbars", "GL3DFloatBar", "2YsWaterfall3D"])
+@pytest.mark.parametrize("name", ["gradbars", "GL3DFloatBar", "2YsWaterfall3D", "RngLabelsHisto"])
 def test_a_panel_exported_before_a_refinement_opens_again(project, monkeypatch, name):
     client = project[0]
     data = (SOURCES / f"{name}.opju").read_bytes()

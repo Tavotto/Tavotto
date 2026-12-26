@@ -30,6 +30,7 @@ ORDER = (
     "open_grid_ends",
     "title_perspective",
     "edge_tick_room",
+    "diagonal_ticks",
 )
 
 _applied: set[str] = set()
