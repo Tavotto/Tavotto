@@ -73,7 +73,9 @@ export function geomDistMm(
   const radius = ((geom.marker_pt ?? 0) * 25.4) / 72 / 2
   const onMarker = (p: ElementGeometry['paths'][number]) =>
     p.closed
-      ? geomContains({ ...geom, fill: true, paths: [p] }, fx, fy)
+      ? // 轮廓起点离光标超过三个半径的标记不可能含住它：先筛掉，几百颗时省下逐颗求内部
+        Math.hypot(p.points[0][0] * size[0] - px, p.points[0][1] * size[1] - py) <= radius * 3
+        && geomContains({ ...geom, fill: true, paths: [p] }, fx, fy)
       : p.points.some((q) => Math.hypot(q[0] * size[0] - px, q[1] * size[1] - py) <= radius)
   let best = radius > 0 && geom.paths.some(onMarker) ? markerHitDistMm(geom) : Infinity
   for (const p of geom.paths) {

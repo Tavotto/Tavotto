@@ -38,3 +38,29 @@ describe('点在标记上', () => {
     expect(picked(0.52)).toBe('plain')
   })
 })
+
+describe('标记压在别的对象上', () => {
+  // 带标记的曲线画在最上层，标记盖住 (0.2, 0.5) 一带
+  const marked = line('marked', 0.5, 14.17, 9)
+  const pick = (elements: unknown[], fy: number) =>
+    pickElement({ size_mm: [100, 100], elements } as unknown as Manifest, 0.2, fy)?.gid
+
+  it.each(['legend', 'text'])('%s 仍然点得中', (role) => {
+    const label = { gid: role, role, label: role, bbox: [0.1, 0.47, 0.2, 0.025], editable: [], paint_order: 3 }
+    expect(pick([marked, label], 0.483)).toBe(role)
+    // 框外、标记内：选曲线
+    expect(pick([marked, label], 0.512)).toBe('marked')
+  })
+
+  it('两条曲线的标记重叠：正落在线上的那条优先', () => {
+    const other = line('other', 0.52, 14.17, 2)
+    expect(pick([marked, other], 0.5)).toBe('marked')
+    expect(pick([marked, other], 0.52)).toBe('other')
+  })
+
+  it('两条曲线的标记重叠、都不在线上：同样长短时选画在上层的那条', () => {
+    const under = line('under', 0.52, 14.17, 2)
+    expect(pick([under, marked], 0.51)).toBe('marked')
+    expect(pick([marked, under], 0.51)).toBe('marked')
+  })
+})

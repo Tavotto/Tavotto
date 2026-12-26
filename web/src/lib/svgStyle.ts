@@ -271,10 +271,6 @@ export function canStyleEditApply(
 }
 
 /**
- * 遍历这次预览要落到的叶子与对应属性/值；回调返回 `false` 时提前终止。
- * 一次也不触发回调 = 这次预览改不到任何东西。
- */
-/**
  * 曲线改色：连线照旧改描边；标记（`<use>`）只改跟着曲线色走的那几样，另设了面色 / 描边色的保持原样。
  * matplotlib 给实心标记写的是 `fill`，只改描边的话预览里连线变了、符号要等重画。
  *
@@ -309,6 +305,10 @@ function lineColorTargets(
   })
 }
 
+/**
+ * 遍历这次预览要落到的叶子与对应属性/值；回调返回 `false` 时提前终止。
+ * 一次也不触发回调 = 这次预览改不到任何东西。
+ */
 function visitStyleTargets(
   node: Element,
   kind: AdapterKind,

@@ -1666,6 +1666,9 @@ def element_geometry(
                 stroke_pt=float(artist.get_linewidth() or 0.0),
                 clip=_clip_rect(artist, W, H),
                 budget=budget,
+                # 画标记的曲线留着全部顶点：前端按顶点判「点在标记上」，抽稀会把直线段
+                # 中间的数据点删掉，那几颗的边缘就点不中了。点数多到超过标记上限时照旧抽稀
+                thinned=_draws_markers(artist) and sum(len(p) for p, _ in subs) <= MAX_MARKERS,
             )
             return _with_marker_size(geom, artist)
         if isinstance(artist, PolyCollection):

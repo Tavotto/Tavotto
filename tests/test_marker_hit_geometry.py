@@ -24,6 +24,7 @@ def main():
     ax.plot([1, 2], [3, 4], "-o", ms=10, mec="none", mew=2)
     ax.plot([1, 2], [4, 5], "-")
     ax.plot([1, 2], [5, 6], ",-")
+    ax.plot(range(1, 6), range(1, 6), "-o", ms=14)
     fig.savefig("Markers.pdf")
 """
 
@@ -39,3 +40,5 @@ def test_marker_lines_carry_the_drawn_marker_diameter(tmp_path):
     geometry = {e["gid"]: e.get("geometry", {}) for e in manifest["elements"]}
     sizes = [geometry[f"axes_0.lines_{i}"].get("marker_pt") for i in range(5)]
     assert sizes == [12, 11, 10, None, None]
+    # 共线的数据点不能被抽稀掉：前端按顶点判点在标记上
+    assert len(geometry["axes_0.lines_5"]["paths"][0]["points"]) == 5
