@@ -50,6 +50,7 @@ from . import (
     projectenv,
     projectreplica,
     registry,
+    replicaputback,
     rootenv,
     runenv,
     runtime,
@@ -895,6 +896,7 @@ ACQUIRE_SEGMENTS = (
     "probe_login_shell_ms",  # 问用户登录 shell 的 python（macOS / Linux）
     "probe_user_envs_ms",  # 用户环境发现整体（含 Conda / pyenv / Windows 注册表；登录 shell 命中预取缓存后只剩其余部分）
     "launcher_prewarm_ms",  # Conda 激活捕获（锁外）
+    "project_copy_ms",  # 备项目副本（锁外，ADR 0255；默认关时没有）
     "watch_sync_ms",  # 新会话前的项目监视同步（COLD_ACQUIRE_OBSERVER）
     "retire_wait_ms",  # 等旧会话确认关闭
     "pool_wait_ms",  # 等池锁（别的线程可能正持着它在起会话）
@@ -1711,6 +1713,16 @@ def locked_writes_of_build(worker) -> list[str] | None:
     只给本机界面那枚胶囊（`/api/engine/render` / 试运行的 `locked_writes`）：不进回执、遥测、诊断与日志。"""
     locked = getattr(worker, "last_build_locked_writes", None)
     return list(locked) if isinstance(locked, list) and locked else None
+
+
+def kept_aside_of_build(worker) -> list[dict] | None:
+    """上一次 build 里与用户同时改了的文件：`[{file, saved_as}]`，项目相对路径（ADR 0255）；没有 → None。只给本机界面。"""
+    return list(getattr(worker, "last_build_kept_aside", None) or []) or None
+
+
+def failed_writes_of_build(worker) -> list[str] | None:
+    """上一次 build 里没能存进项目的结果（盘满、建不出文件夹、换成了链接……），项目相对路径；没有 → None。只给本机界面。"""
+    return list(getattr(worker, "last_build_failed_writes", None) or []) or None
 
 
 def workdir_hint_of_build(worker, *, captured: bool = True) -> dict | None:
@@ -3724,7 +3736,7 @@ def _open_replica(worker) -> None:
     （影子脚本 / 改道区）有自己的写区，不叠副本。"""
     worker.replica = None
     if (
-        not projectreplica.enabled()
+        not projectreplica.wanted()
         or worker.task_kind
         or worker.spec.script_source
         or writetripwire.has_redirect(worker.write_roots)
@@ -3732,16 +3744,122 @@ def _open_replica(worker) -> None:
         return
     try:
         with _seg("project_copy_ms"):
-            worker.replica = projectreplica.create(worker.figures_dir)
+            worker.replica = projectreplica.create(
+                worker.figures_dir, recover=replicaputback.recover
+            )
     except projectreplica.ReplicaUnavailable as exc:
         LOG.info("本次运行不用项目副本: %s", exc.reason)
-
-
-def _discard_replica(worker) -> None:
-    """进程确认退出后删掉副本（幂等）。删不掉只记日志：关停不许因它失败，下次启动 `sweep` 再清。"""
-    replica = getattr(worker, "replica", None)
-    if replica is None or not replica.root.exists():
         return
+    try:
+        worker.replica.expect_child()
+        _note_run(worker)
+    except OSError:
+        # 记不下来就没法放回，用户的结果会丢：这次直接读原项目
+        LOG.warning("项目副本的说明没写成，本次不用副本")
+        discard_replica(worker)
+        worker.replica = None
+
+
+def _note_run(worker) -> None:
+    """跑脚本之前写下放回的说明，上一遍的写入记账随之作废。"""
+    if _isolated(worker):
+        # 写回校验的重放：绝不放回。副本可能是正常运行交还的，它的说明还在，下次启动会当成没放完
+        replicaputback.forget(worker.replica)
+        return
+    replicaputback.start(
+        worker.replica,
+        relative_lands=worker.spec.cwd_mode != execspec.CWD_SANDBOX,
+        native=False,
+        allowed=worker.write_roots,
+    )
+
+
+def _note_replica_child(worker) -> None:
+    """记下在副本里跑的进程：Tavotto 崩了它可能还在跑，下次启动的清理要等它结束。
+
+    记不下来就抛 `WorkerError`，调用方停掉刚起的进程：不能让一个谁也不知道的进程在副本里写。"""
+    pid = getattr(worker, "child_pid", None)
+    if worker.replica is None or not pid:
+        return
+    try:
+        worker.replica.note_child(pid)
+    except OSError as exc:
+        LOG.warning("副本里的进程号没记下来，不运行: %s", type(exc).__name__)
+        error = WorkerError(f"Failed to start Python worker: {exc}", code="spawn_failed")
+        error.extra = {"request_sent": False, "errno": exc.errno}
+        raise error from exc
+
+
+def _begin_settling(worker) -> None:
+    """又要跑一遍脚本：上一遍的放回结论作废。"""
+    worker.replica_settled = False
+    worker.last_build_kept_aside = None
+    worker.last_build_failed_writes = None
+    if (replica := getattr(worker, "replica", None)) is not None and not _isolated(worker):
+        try:
+            replicaputback.run_again(replica)
+        except (OSError, ValueError) as exc:
+            LOG.warning("上一遍的放回结论没能撤掉: %s", type(exc).__name__)
+
+
+def _isolated(worker) -> bool:
+    return writetripwire.split_isolation(worker.write_roots or ())[1] is not None
+
+
+def settle_replica(worker, *, completed: bool, final: bool = True, heard: bool = True) -> None:
+    """这次运行到头了：结果放回项目（ADR 0255 第三期）。进程还在写时不许调；`final` 同 `put_back`。绝不抛。
+
+    `heard` 为假 = 这一刻没有出图回包能把「没存进去」带给用户：记下来，同一个项目下一次出图时说。"""
+    replica = getattr(worker, "replica", None)
+    if replica is None or replica.done or _isolated(worker):
+        return
+    # 输入变了、正在被新会话取代的：旧结果不改写已有文件
+    stale = getattr(worker, "_retiring", False) and not getattr(worker, "_evicted", False)
+    report = replicaputback.put_back(
+        replica,
+        completed=completed and not stale,
+        allowed=worker.write_roots,
+        final=final,
+    )
+    worker.replica_settled = True
+    # 原生会话脚本结束与进程退出各放一次：接着记，不清掉前一次的
+    worker.last_build_kept_aside = [
+        *(getattr(worker, "last_build_kept_aside", None) or []),
+        *({"file": file, "saved_as": side} for file, side in report.kept_aside),
+    ]
+    if not heard:
+        replicaputback.tell_later(replica.project, [*report.locked, *report.failed])
+    earlier = replicaputback.take_late(replica.project) if heard and completed else []
+    # 第二次又没放成的不重复计数；第二次放成了的不再说没存进去
+    for name, rows in (
+        ("last_build_locked_writes", report.locked),
+        ("last_build_failed_writes", [*report.failed, *earlier]),
+    ):
+        before = getattr(worker, name, None) or []
+        merged = dict.fromkeys([*before, *rows])
+        setattr(worker, name, [f for f in merged if f not in report.written] or None)
+
+
+def release_replica(worker) -> None:
+    """进程**确认退出**后交还副本（幂等），留给下次运行增量同步。"""
+    replica = getattr(worker, "replica", None)
+    if replica is not None:
+        if not getattr(worker, "replica_settled", False):
+            settle_replica(worker, completed=False, heard=False)  # 跑到一半被停下的
+        replicaputback.keep_unsaved(replica)
+        projectreplica.release(replica)
+
+
+def discard_replica(worker) -> None:
+    """删掉副本（幂等）：起进程失败、或旧进程是不是真退了说不清时用，绝不留给别的运行。
+
+    删不掉只记日志：关停不许因它失败，下次启动 `sweep` 再清。"""
+    replica = getattr(worker, "replica", None)
+    if replica is None or replica.done:
+        return
+    replica.done = True
+    if replica.unsaved or replica.unsure:
+        return  # 还有结果没放回：留给下次启动的 `sweep`
     try:
         replica.discard()
     except (OSError, ValueError) as exc:
@@ -3760,6 +3878,7 @@ def _build_in_copy(worker, send):
             raise
         try:
             worker.replica = projectreplica.restore(worker.replica)
+            _note_run(worker)
         except (projectreplica.ReplicaUnavailable, OSError) as why:
             LOG.info("副本恢复不了，不重跑: %s", type(why).__name__)
             raise exc from None
@@ -3970,13 +4089,22 @@ class EngineWorker:
             )
         except OSError as exc:
             self._log.close()
-            _discard_replica(self)
+            discard_replica(self)
             error = WorkerError(f"Failed to start Python worker: {exc}", code="spawn_failed")
             error.extra = {"request_sent": False, "errno": exc.errno}
             raise error from exc
         except BaseException:
             self._log.close()
-            _discard_replica(self)
+            discard_replica(self)
+            raise
+        try:
+            _note_replica_child(self)
+        except WorkerError:
+            self._dead = True
+            self.proc.kill()
+            if self._wait_until_exited(_REAP_TIMEOUT):
+                discard_replica(self)
+            self._close_handles()
             raise
         cur = getattr(_TRACE, "cur", None)
         if cur is not None:
@@ -4493,6 +4621,7 @@ class EngineWorker:
     def ensure_built(self, *, input_declaration: dict | None = None) -> dict:
         # build 要跑用户整个脚本。传的是**兜底上限**——真正判死的是静默看门狗
         # （ADR 0050），所以这里不再需要先知道这个脚本有多慢。
+        _begin_settling(self)
         try:
             # 脚本里的 input()（ADR 0099）：build 期间父进程当它的答题方——两条控制面同一个 context manager
             answered: dict = {}
@@ -4516,6 +4645,10 @@ class EngineWorker:
         except BaseException:
             _clear_captured_inputs(self)
             self.build_failed = True
+            if (
+                getattr(self, "replica", None) and self.alive()
+            ):  # 脚本自己报错、进程还在：已经写完了
+                settle_replica(self, completed=False, heard=False)
             self.last_build_source_sha256 = None
             self.last_build_redirected_write_attempts = None
             self.last_build_locked_writes = None
@@ -4547,6 +4680,7 @@ class EngineWorker:
             raise
         self.last_patch_hash = _EMPTY_PATCH_HASH
         self.last_patch_hash_by_stem.clear()  # 每个 stem 都回到脚本原样
+        settle_replica(self, completed=True)
         return resp
 
     def override(
@@ -4785,7 +4919,7 @@ class EngineWorker:
         self._fenced = not confirmed
         if confirmed:
             self._close_handles()
-            _discard_replica(self)
+            release_replica(self)
         return confirmed
 
     def shutdown(self) -> bool:
@@ -5204,7 +5338,7 @@ class WorkerdWorker:
         try:
             self._open()
         except BaseException:
-            _discard_replica(self)
+            discard_replica(self)
             raise
 
     # ---------------------------------------------------------------- 会话
@@ -5282,6 +5416,11 @@ class WorkerdWorker:
         # 老 workerd 不报就是 None——那一维核不了，如实不核
         pid = resp.get("pid")
         self.child_pid = int(pid) if isinstance(pid, int) and pid > 0 else None
+        try:
+            _note_replica_child(self)
+        except WorkerError:
+            self.force_kill()
+            raise
         self.built = False
         self.last_build_descriptors = []
         self.last_build_pdf_pages = []
@@ -5472,7 +5611,7 @@ class WorkerdWorker:
                 if exc.code == "unknown_session" and attempt == 0:
                     LOG.warning("workerd 会话已失效，重开: %s", self.script_name)
                     used = getattr(self, "replica", None)
-                    _discard_replica(self)  # 旧进程用过的那份不能接着用
+                    discard_replica(self)  # 旧进程用过的那份不能接着用
                     _open_replica(self)
                     if used is not None and "input_declaration" in payload:
                         declared = used.map_back(payload["input_declaration"])
@@ -5561,6 +5700,7 @@ class WorkerdWorker:
     def ensure_built(self, *, input_declaration: dict | None = None) -> dict:
         # 与 Python 池同一条判据（ADR 0050）：兜底上限 + 静默看门狗，
         # 看门狗由 workerd 那侧执行（它 stat 的是同一个 worker.log）。
+        _begin_settling(self)
         try:
             answered: dict = {}
 
@@ -5587,6 +5727,8 @@ class WorkerdWorker:
         except BaseException:
             _clear_captured_inputs(self)
             self.build_failed = True  # 与 EngineWorker 同一个判据
+            if getattr(self, "replica", None) and self.alive():
+                settle_replica(self, completed=False, heard=False)
             self.last_build_source_sha256 = None
             self.last_build_redirected_write_attempts = None
             self.last_build_locked_writes = None
@@ -5618,6 +5760,7 @@ class WorkerdWorker:
             raise
         self.last_patch_hash = _EMPTY_PATCH_HASH
         self.last_patch_hash_by_stem.clear()  # 每个 stem 都回到脚本原样
+        settle_replica(self, completed=True)
         return resp
 
     def override(
@@ -5788,7 +5931,7 @@ class WorkerdWorker:
             # A released reference can leave the same spawn cached and alive.
             confirmed = _workerd_close_confirmed(response)
             if confirmed:
-                _discard_replica(self)
+                release_replica(self)
             return confirmed
         except workerd_client.WorkerdError:
             return False
@@ -5823,7 +5966,7 @@ class WorkerdWorker:
             confirmed = _workerd_close_confirmed(response)
             self._fenced = not confirmed
             if confirmed:
-                _discard_replica(self)
+                release_replica(self)
             return confirmed
         finally:
             self._dead = True
@@ -6945,6 +7088,7 @@ def _acquire(
     # a shared project record another script may have changed meanwhile.
     pin = pinned if pinned is not None and pinned.pinned else None
     background = current_purpose() != PURPOSE_FOREGROUND
+    stale_copies = 0
     while True:
         # 上限在池锁**外**取（macOS 读内存是子进程）；同一次取会话内每一圈重取，缓存让它几乎免费
         cap = max_alive(incoming=None if background else key)
@@ -7278,7 +7422,8 @@ def _acquire(
             # 不在起会话里跑捕获（最长 60s）——`no_capture` 让它抛 `CaptureDeferred`，退出占位重新预热再来；
             # 检查与使用是同一次查找，中间没有窗口
             try:
-                with launcher_mod.no_capture():
+                # 项目一直在变：这次直接读原项目
+                with launcher_mod.no_capture(), projectreplica.paused(stale_copies >= 2):
                     w = _new_worker(script_name, figures_dir, entry, pinned=pin, **context)
             except BaseException as exc:
                 # 构造途中的各道门（解释器解析、依赖门）会把激活失败转成各自的错误码；只要根因是“缓存
@@ -7342,6 +7487,16 @@ def _acquire(
                     "这个项目的解释器在检测之后变了，请重新准备再运行。",
                     code=ENVIRONMENT_CHANGED,
                 )
+            replica = getattr(w, "replica", None)
+            if replica is not None and not replica.is_current():
+                # 复制完到现在项目又变了；监视器的作废只认已知输入，头一次运行时还没有，所以这里自己核一遍
+                with _lock:
+                    _remember_retirements([(key, w)])
+                confirmed = _close_obsolete_worker(key, w, force=False)
+                with _lock:
+                    _finish_inflight_locked(key, pending, close_confirmed=confirmed)
+                stale_copies += 1
+                continue
             obsolete_reason: tuple[str, bool] | None = None
             with _pool_lock():
                 mutating_now = is_mutating(getattr(w, "python", want_python))

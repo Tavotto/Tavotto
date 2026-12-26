@@ -206,6 +206,7 @@ from .engine import (
     projecthistory as engine_projecthistory,
     projectmigrate as engine_projectmigrate,
     projectpackage as engine_projectpackage,
+    projectreplica as engine_projectreplica,
     projectroot as engine_projectroot,
     projscan as engine_projscan,
     protelemetry as engine_protelemetry,
@@ -218,6 +219,7 @@ from .engine import (
     referenceimage as engine_referenceimage,
     registry as engine_registry,
     reinstall_marker as engine_reinstall_marker,
+    replicaputback as engine_replicaputback,
     reviewinbox as engine_reviewinbox,
     reviewshare as engine_reviewshare,
     runcodes as engine_runcodes,
@@ -11403,7 +11405,9 @@ def open_project(path_str: str, make_default: bool = True) -> dict:
     path = Path(path_str).expanduser().resolve()
     engine_nativesession.REGISTRY.reopen_project(str(path))  # 关过又打开:桌面拥有的运行可以再启动
     with _tutorial_operation(path):
-        return _open_project(path, make_default)
+        opened = _open_project(path, make_default)
+    engine_projectreplica.prepare(path, recover=engine_replicaputback.recover)
+    return opened
 
 
 def _open_project(path: Path, make_default: bool) -> dict:
@@ -11579,6 +11583,7 @@ def close_project(pid: str, wait: bool = False) -> bool:
             engine_watch.stop(str(ctx.path))
     if ctx is None:
         return False
+    engine_projectreplica.drop_idle(ctx.path)
     engine_projectroot.forget(ctx.path)
     # 导入即扫描：取消在跑的扫描并忘掉它的账（只此一件——没有执行 / 安装归它所有）
     engine_projscan.SCANS.drop(pid)
@@ -17576,6 +17581,14 @@ def _api_engine_render_body(body, *, include_figure_execution=False):
     locked = engine_pool.locked_writes_of_build(worker)
     if locked:
         out["locked_writes"] = locked
+    # 运行期间用户也改了同一个文件：用户那份没动，脚本那份另存在旁边（同样只给本机界面）
+    kept = engine_pool.kept_aside_of_build(worker)
+    if kept:
+        out["kept_aside"] = kept
+    # 别的原因没能存进项目的结果（盘满、建不出文件夹……）
+    failed = engine_pool.failed_writes_of_build(worker)
+    if failed:
+        out["failed_writes"] = failed
     # 没要就不加这个字段（响应形状对老调用方一字不变）
     if inline_svg and "svg" in resp:
         out["svg"] = resp["svg"]
