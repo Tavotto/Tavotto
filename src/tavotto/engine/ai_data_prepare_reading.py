@@ -71,7 +71,13 @@ def build(path: str, reading: object, module: str) -> ReadingScript:
     script = _TEMPLATE.format(
         module=module,
         sheet=s.sheet,
-        names="fill_groups, read_xlsx" if s.fill_down else "read_xlsx",
+        names=", ".join(
+            [
+                *(["drop_stat_rows"] if s.stat_column is not None else []),
+                *(["fill_groups"] if s.fill_down else []),
+                "read_xlsx",
+            ]
+        ),
         reader=ai_data_template._xlsx_reader_expr(
             SimpleNamespace(summary=s), "sys.argv[1]", "SHEET"
         ),

@@ -70,11 +70,13 @@ def test_xy_pairs_draw_one_line_per_pair_and_verify(project):
 
 
 def test_each_column_is_a_group(project):
-    plain = run(project, GROUPS.replace("Vehicle", "Batch"))
+    # 第一列叫横轴的名字：只多一张备选，不自动改
+    plain = run(project, GROUPS.replace("Vehicle", "Time"))
     assert plain["roles"]["wide_options"] == ["groups"]
-    assert (
-        codes(plain)[0] != "points_mean" and "wide" not in plain["roles"]
-    )  # 只多一张备选，不自动改
+    assert codes(plain)[0] != "points_mean" and "wide" not in plain["roles"]
+    # 名字看不出横轴（维护者 2026-12-25 改判，此前只作备选）：按组比较
+    unnamed = run(project, GROUPS.replace("Vehicle", "Batch"))
+    assert codes(unnamed)[0] == "points_mean" and unnamed["roles"]["wide"] == "groups"
     # 第一列的名字说的就是一个组（ADR 0178 修订 2026-12-23）：直接按「每列是一组」画，右栏照实显示
     named = run(project, GROUPS)
     assert codes(named)[0] == "points_mean" and named["roles"]["wide"] == "groups"

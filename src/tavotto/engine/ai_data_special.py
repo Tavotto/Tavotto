@@ -1018,7 +1018,7 @@ def render(entry, recipe, data_rel, stem, style, *, tpl) -> str:
     L = tpl._header(entry, recipe, data_rel, _TITLES[kind], is_xlsx)
     if is_xlsx:
         L.append(f"SHEET = {recipe.sheet!r}")
-    L += [f"COLS = {cols!r}", f"PALETTE = {list(tpl.PALETTE)!r}", "", "", "def main():"]
+    L += [f"COLS = {cols!r}", f"PALETTE = {tpl.palette_of(recipe)!r}", "", "", "def main():"]
     main_at = len(L)
     if kind == "radar":
         L += ["    import math", "", "    from matplotlib.ticker import MaxNLocator", ""]
