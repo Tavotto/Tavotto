@@ -1283,6 +1283,19 @@
       "relationship": "Ver una relación",
       "distribution": "Ver la distribución"
     },
+    "signif": {
+      "label": "Significación",
+      "none": "Ninguna",
+      "count_one": "{{count}} comparación",
+      "count_many": "{{count}} comparaciones",
+      "count_other": "{{count}} comparaciones",
+      "add": "Añadir comparación",
+      "star": "Asteriscos",
+      "p": "Valor P",
+      "first": "Primer grupo",
+      "second": "Segundo grupo",
+      "remove": "Eliminar esta comparación"
+    },
     "glyphGap": "Parte del texto de la figura no tiene ninguna fuente disponible y se mostrará como recuadros.",
     "whyNot": {
       "summary_hides_spread": "Las barras y las barras de error suelen representar solo la media y la dispersión; no se muestran las observaciones individuales.",

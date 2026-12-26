@@ -31,6 +31,7 @@ from . import (
     ai_data_conventions as conventions,
     ai_data_figure as adf,
     ai_data_said as said_mod,
+    ai_data_signif as signif_mod,
     ai_data_special as special_mod,
 )
 
@@ -874,6 +875,9 @@ class FigureRecipe:
     peak_fit: str | None = None
     #: 趋势类按领域惯例的画法（`ai_data_conventions.CONVENTIONS`：横轴反向、阻抗谱、0–1 对角线、决策曲线）。只有规则写（`_with_conventions`），不改数据角色；空 = 与从前逐字相同
     convention: str | None = None
+    #: 显著性标注（`ai_data_signif`）：`(类别, 分组, 类别, 分组, P 值)`，P 值只来自用户填的；`signif_as` 是图上写星号还是 P 值。空 = 与从前逐字相同
+    signif: tuple[tuple[str, str, str, str, str], ...] = ()
+    signif_as: str | None = None
 
     @property
     def err_cols(self) -> tuple[str, ...]:
@@ -1008,6 +1012,11 @@ class FigureRecipe:
             ),
             **({"peak_fit": self.peak_fit} if self.peak_fit is not None else {}),
             **({"convention": self.convention} if self.convention is not None else {}),
+            **(
+                {"signif": [list(m) for m in self.signif], "signif_as": self.signif_as}
+                if self.signif
+                else {}
+            ),
         }
 
 
@@ -3458,6 +3467,17 @@ def _err_value_problems(
 
 
 # --------------------------------------------------------------------------- 夹着文字格的数值列：规则校验与套用
+def _has_rows(values: adf.DataSummary | None) -> bool:
+    return values is not None and values.large is None and bool(values.rows)
+
+
+def signif_positions(values: adf.DataSummary, recipe: FigureRecipe) -> list[tuple[str, str]]:
+    """这张图上能标显著性的位置（类别, 分组）；不能标 = 空。排序图每个类别只有一个数，不标。"""
+    if not _has_rows(values) or not signif_mod.drawable(recipe) or _is_ranked(recipe):
+        return []
+    return signif_mod.positions(with_cells_applied(values, recipe), recipe)
+
+
 def with_cells_applied(values: adf.DataSummary, recipe: FigureRecipe) -> adf.DataSummary:
     """套上配方的处理规则（夹着文字格的 `cells`、整数编码的 `numcat`、把列当分组的 `stack`）之后的带行数据摘要（取值规则、期望指纹都按「处理后的数据」算）；没有规则原样返回。
     `stack` 与前两者互斥（`validate_recipe` 判），转换后是只有 `[值, 类别]` 两列的长表摘要（`stack_view`）。
@@ -3782,6 +3802,10 @@ def validate_recipe(
         # 「整体」列只属于构成族的「类别列 + 一个部分列」写法（`share_default`），且是另一个数值列
         P.append(Problem("roles_invalid", "whole"))
         cols_ok = False
+    elif (recipe.signif or recipe.signif_as) and signif_mod.problems(
+        recipe, signif_positions(values, recipe) if _has_rows(values) else None
+    ):
+        P.append(Problem("roles_invalid", "signif"))
     elif recipe.convention is not None and (
         recipe.convention not in conventions.CONVENTIONS
         or (values is not None and recipe.convention != convention_of(recipe, values))

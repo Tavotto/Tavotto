@@ -12002,6 +12002,9 @@ def data_propose(
         raise BridgeError(
             "answers 必须是对象（上一次 ask 里选项的 answer 原样合并）。", code="bad_arguments"
         )
+    if answers and "signif" in answers:
+        # 显著性标注的 P 值只由用户在数据页填（ADR 0178 修订 2026-12-25）：Agent 带来的当没给
+        answers = {k: v for k, v in answers.items() if k != "signif"}
     extra: dict = {}
     if reading is not None:
         sheet, extra = _reading_args(reading, table, sheet)

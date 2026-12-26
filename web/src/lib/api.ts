@@ -18,6 +18,7 @@ import { currentReviewLine } from '@/lib/reviewLine'
 import type { ExportRoute } from '@/lib/exportRoute'
 import type { FontCatalog } from '@/lib/fontCatalog'
 import type { Remedy } from '@/lib/fixRemedy'
+import type { AiDataSignif } from '@/lib/signif'
 import type { FigureExecutionProof } from '@/lib/figureExecutionProof'
 import type { CanvasObject, ChartSourceRef, ColorKeyOwned, FigureDocument, FigureOrigin, FigureSnapshot, LayoutGroup, PanelChartState, PanelObject, PanelOverride, ProjectDocument, SourceFont, StyleTokens } from '@/types/document'
 import { SCHEMA_CURRENT } from '@/types/document'
@@ -8545,6 +8546,8 @@ export interface AiDataProposeItem {
   error_stated?: boolean
   /** 算出来的误差线 / 带里因为只有 1 个值而没有误差线的位置标签（最多 50 个；没有就没有这个键） */
   error_missing_for?: string[]
+  /** 比较几组的图才有：能标显著性的位置，与此刻标上了几处 */
+  signif?: AiDataSignif
   /** 拟合线（有才有；界面暂不用） */
   fits?: unknown[]
   /** 相对当前看图目的，为什么这张不是推荐（只给非推荐的、且有适用理由的）；`guidance` 是引用的准则编号，界面不显示 */
