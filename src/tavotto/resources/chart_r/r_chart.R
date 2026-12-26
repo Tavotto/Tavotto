@@ -58,6 +58,8 @@ if (length(levels_shown)) {
   need(!anyDuplicated(fills), "有两组取值用了同一种颜色，认不准柱子")
   level_of <- match(data$fill, fills)
   need(!anyNA(level_of), "有柱子的颜色不在图例里")
+  need(identical(as.character(fill_scale$get_breaks()), levels_shown),
+       "暂不支持只显示部分图例项或另排图例顺序")
 } else {
   need(length(unique(data$fill)) == 1L, "暂只支持单色或按图例分组的柱图")
   fills <- data$fill[1L]
@@ -161,6 +163,7 @@ finish(list(
   xlim = as.numeric(params$x$continuous_range %||% params$x.range),
   ylim = as.numeric(params$y$continuous_range %||% params$y.range),
   categories = as.list(categories),
+  category_labels = as.list(as.character(sx$get_labels(sx$get_breaks()))),
   positions = as.list(positions),
   y_major = as.list(as.numeric(na.omit(params$y$get_breaks()))),
   y_minor = as.list(as.numeric(na.omit(params$y$get_breaks_minor()))),
@@ -169,6 +172,7 @@ finish(list(
   ylabel = labels$y %||% "",
   legend_title = if (length(levels_shown)) (if (is.character(fill_scale$name)) fill_scale$name else labels$fill) %||% "" else "",
   levels = as.list(levels_shown),
+  level_labels = as.list(if (length(levels_shown)) as.character(fill_scale$get_labels(fill_scale$get_breaks())) else character(0)),
   fills = as.list(vapply(fills, hex, "", USE.NAMES = FALSE)),
   bars = lapply(seq_len(nrow(data)), function(i) list(
     category = category_of[i], level = level_of[i], x = (data$xmin[i] + data$xmax[i]) / 2,

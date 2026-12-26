@@ -1,4 +1,4 @@
-# Tavotto：单根柱改色。整段连同下面的调用删掉，图就回到原样。
+# Tavotto：柱子改色。整段连同下面的调用删掉，图就回到原样。
 # 按类别文字和图例取值认柱，命中不是恰好 1 根就报错。
 tavotto_bar <- function(plot, category, group, fill = NULL, colour = NULL) {
   force(category); force(group); force(fill); force(colour)
@@ -27,4 +27,18 @@ tavotto_bar <- function(plot, category, group, fill = NULL, colour = NULL) {
   }, envir = asNamespace("ggplot2"))
   class(plot) <- c("tavotto_bar", class(plot))
   plot
+}
+
+# 整组改填充色：只换这一组在填充色标里的颜色，图例色块跟着变；名称、顺序、标签不动。
+tavotto_group <- function(plot, group, fill) {
+  force(group); force(fill)
+  scale <- ggplot2::ggplot_build(plot)$plot$scales$get_scales("fill")
+  if (is.null(scale) || sum(as.character(scale$get_limits()) == group) != 1L)
+    stop("Tavotto：要改色的组认不准，请删掉这次修改", call. = FALSE)
+  recoloured <- ggplot2::ggproto(NULL, scale, map = function(self, x, limits = self$get_limits()) {
+    out <- ggplot2::ggproto_parent(scale, self)$map(x, limits)
+    out[as.character(x) %in% group] <- fill
+    out
+  })
+  suppressMessages(plot + recoloured)
 }

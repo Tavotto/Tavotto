@@ -143,7 +143,7 @@ def draft(script: Path) -> tuple[dict, dict]:
 def build(facts: dict, source: str) -> dict:
     cells, panel = facts["cells"], facts["cells"]["panel"]
     legend = cells.get("legend")
-    levels = facts["levels"]
+    levels = facts["level_labels"]
     legend_left = legend["x0"] if legend else float("inf")
     marks = landmarks(source, legend_left, set(facts["fills"]))
     colors = set(facts["fills"]) | {b["fill"] for b in facts["bars"] if b.get("fill")}
@@ -151,7 +151,7 @@ def build(facts: dict, source: str) -> dict:
     family = next((m["family"] for m in marks["texts"] if m["family"]), None)
     _need(len({m["family"] for m in marks["texts"]}) <= 1, "暂不支持一张图里混用字体")
     rect = [panel["x0"], panel["y0"], panel["x1"] - panel["x0"], panel["y1"] - panel["y0"]]
-    positions, categories = facts["positions"], facts["categories"]
+    positions, categories = facts["positions"], facts["category_labels"]
 
     named = {"x": [{"value": v, "label": t} for v, t in zip(positions, categories)]}
     named["y"] = [{"value": v, "label": t} for v, t in zip(facts["y_major"], facts["y_labels"])]
@@ -244,7 +244,7 @@ def build(facts: dict, source: str) -> dict:
                 put(gid, edgecolor=bar["edge"], linewidth=bar["edge_width"])
         columns[f"x_{key}"] = [b["x"] for b in bars]
         columns[f"value_{key}"] = [b["value"] for b in bars]
-        metadata[f"value_{key}"] = {"label": facts["ylabel"] or "value"}
+        metadata[f"value_{key}"] = {"label": facts["ylabel"] or "value", "result": True}
         series.append(
             dict(
                 id=key,
@@ -367,8 +367,8 @@ def calibrate(found: dict, render, passes: int = 3) -> dict:
                 index, axis = (1, "y") if name == "title_x" else (0, "x")
                 offset[index] += want[axis] - got[axis]
         if "key" in targets:
-            _need(marks["keys"], "渲染结果里缺图例色块")
-            first = marks["keys"][result["series"][0]["style"]["facecolor"]]
+            first = marks["keys"].get(result["series"][0]["style"]["facecolor"])
+            _need(first, "渲染结果里缺图例色块")
             result["legends"][0]["rect"][1] += targets["key"][1] - first[1]
     return result
 
@@ -480,7 +480,7 @@ def open_source(path: Path, engine: dict) -> dict:
 
 
 _PRINT = re.compile(r"^\s*print\(\s*([A-Za-z.][A-Za-z0-9._]*)\s*\)\s*(#.*)?$")
-_BAR = re.compile(r"axes_0\.barseries_(\d+)\.bar_(\d+)")
+_BAR = re.compile(r"axes_0\.barseries_(\d+)(?:\.bar_(\d+))?")
 
 
 def _facts(script: Path) -> dict:
@@ -527,23 +527,27 @@ def plan(document: dict, view: dict) -> list[dict]:
         records.append(record)
         at, value = _BAR.fullmatch(edit["gid"]), edit["value"]
         if not at or edit["prop"] not in ("facecolor", "edgecolor"):
-            record["reason"] = "本次只支持把单根柱的填充色和描边色写回 R 脚本"
+            record["reason"] = "本次只支持把柱的填充色和描边色写回 R 脚本"
             continue
         if not (isinstance(value, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", value)):
             record["reason"] = "颜色写法认不出来"
             continue
-        level, index = int(at[1]) + 1, int(at[2])
+        level = int(at[1]) + 1
         bars = sorted((b for b in facts["bars"] if b["level"] == level), key=lambda b: b["x"])
-        if index >= len(bars):
+        if at[2] is not None:  # one bar; without it, the whole group
+            bars = bars[int(at[2]) : int(at[2]) + 1]
+        if not bars:
             record["reason"] = "脚本里找不到这根柱"
             continue
-        bar = bars[index]
         record["locators"] = [
             dict(
                 category=facts["categories"][bar["category"] - 1],
                 group=facts["levels"][level - 1] if facts["levels"] else None,
             )
+            for bar in bars
         ]
+        if at[2] is None:
+            record["affected"] += [f"{edit['gid']}.bar_{i}" for i in range(len(bars))]
         record["writable"] = True
     return records
 
@@ -563,12 +567,20 @@ def write(document: dict, records: list[dict], out_path: Path) -> None:
     name = printed[1]
     calls = []
     for record in records:
-        where = record["locators"][0]
         column = "fill" if record["prop"] == "facecolor" else "colour"
-        calls.append(
+        group = record["locators"][0]["group"]
+        # A whole group's fill also recolours its legend key, so it changes the scale.
+        if ".bar_" not in record["object"] and column == "fill" and group is not None:
+            calls.append(
+                f"{name} <- tavotto_group({name}, group = {_literal(group)}, "
+                f'fill = "{record["after"]}")'
+            )
+            continue
+        calls += [
             f"{name} <- tavotto_bar({name}, category = {_literal(where['category'])}, "
             f'group = {_literal(where["group"])}, {column} = "{record["after"]}")'
-        )
+            for where in record["locators"]
+        ]
     helper = (_R / "r_chart_helpers.R").read_text(encoding="utf-8").rstrip("\n").split("\n")
     text = "\n".join([*lines[: code[-1]], *helper, *calls, *lines[code[-1] :]])
     with tempfile.TemporaryDirectory() as tmp:
