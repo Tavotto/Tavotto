@@ -597,3 +597,20 @@ def test_worksheet_values_reach_a_left_out_page_without_holding_back_the_save(pr
     assert "nothing_written" not in result
     cold, _ = _reopen(client, read_origin_copy(result), "copy.opju", page="Graph4")
     assert cold["chart"]["model"]["dataset"]["grids"]["grid1"]["values"][1][2] == 1050
+
+
+def test_a_waterfall_note_that_cannot_move_is_listed_and_the_rest_saved(project):
+    client, _ = project
+    raw = (FIXTURES / "originlab/waterfallcolorfill.opju").read_bytes()
+    page = _page(client, raw, "waterfallcolorfill.opju")
+    elements = {e["gid"]: e for e in _shown(client, page)[1]["manifest"]["elements"]}
+    x, y = elements["fig.texts_1"]["anchor"]
+    patches = [
+        _patch("fig.texts_1", "pos_frac", [x + 0.08, y - 0.06]),
+        _patch("axes_0.xlabel", "color", "#ff0000"),
+    ]
+    body, hot = _shown(client, page, patches)
+    result = _save(client, body)
+    assert ("fig.texts_1", "pos_frac") in _missed(result)
+    assert ("axes_0.xlabel", "color") not in _missed(result)
+    _assert_nothing_silent(client, result, hot, patches)
