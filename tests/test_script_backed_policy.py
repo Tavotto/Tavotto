@@ -264,8 +264,9 @@ def test_legend_figure_strict_refuses_artist_profile_script_backed_admits_exact(
         "im = ax.imshow([[1, 2], [3, 4]])\nfig.colorbar(im, ax=ax)\n",
         "sc = ax.scatter([0, 1, 2], [1, 2, 1], c=[0.1, 0.5, 0.9])\nfig.colorbar(sc, ax=ax, extend='both')\n",
         "fig, (ax, cax) = plt.subplots(1, 2, figsize=(4, 3), dpi=100, gridspec_kw={'width_ratios': [10, 1]})\nim = ax.imshow([[1, 2], [3, 4]])\nfig.colorbar(im, cax=cax)\n",
+        "from matplotlib.cm import ScalarMappable\nfrom matplotlib.colors import Normalize\nax.plot([0, 1], [0, 1])\nsm = ScalarMappable(norm=Normalize(0, 1), cmap='viridis')\nfig.colorbar(sm, ax=ax)\n",
     ],
-    ids=["imshow-ax", "scatter-extend", "imshow-cax"],
+    ids=["imshow-ax", "scatter-extend", "imshow-cax", "standalone-mappable"],
 )
 def test_standard_colorbar_strict_refuses_artist_profile_script_backed_admits(sb_env, body):
     """Issue #3621 #1：标准 fig.colorbar() 按 ADR 0139 应走 artist_profile → 来源驱动准入，而非 409 unsupported_render_state。"""
@@ -301,17 +302,36 @@ def test_standard_colorbar_strict_refuses_artist_profile_script_backed_admits(sb
     [
         "cb.ax.callbacks.connect('xlim_changed', lambda a: None)",
         "cb._do_extends = lambda *a, **k: None",
+        "orig = cb._get_extension_lengths\ncb._get_extension_lengths = lambda *a, **k: orig(*a, **k)",
+        "from matplotlib.colorbar import Colorbar\norig = Colorbar._get_extension_lengths\nColorbar._get_extension_lengths = lambda self, *a, **k: orig(self, *a, **k)",
         "ax.set_axes_locator(lambda a, r: a.get_position(original=True))",
         "from matplotlib.colors import FuncNorm\nim.set_norm(FuncNorm((lambda x: x, lambda x: x)))",
+        (
+            "from matplotlib.cm import ScalarMappable\n"
+            "from matplotlib.colors import FuncNorm, Normalize\n"
+            "cb.remove()\n"
+            "sm = ScalarMappable(norm=Normalize(0, 1), cmap='viridis')\n"
+            "cb = fig.colorbar(sm, ax=ax)\n"
+            "sm.callbacks.disconnect(sm.colorbar_cid)\n"
+            "sm.set_norm(FuncNorm((lambda x: x, lambda x: x), vmin=10, vmax=20))"
+        ),
     ],
-    ids=["extra-cb-callback", "patched-do-extends", "custom-axes-locator", "func-norm"],
+    ids=[
+        "extra-cb-callback",
+        "patched-do-extends",
+        "patched-extension-lengths-instance",
+        "patched-extension-lengths-class",
+        "custom-axes-locator",
+        "func-norm",
+        "detached-mappable-func-norm",
+    ],
 )
 def test_tampered_colorbar_or_custom_locator_still_refuses_unsupported_render_state(sb_env, tamper):
     source = (
         "import matplotlib\nmatplotlib.use('Agg')\nimport matplotlib.pyplot as plt\n"
         "fig, ax = plt.subplots(figsize=(4, 3), dpi=100)\n"
         "im = ax.imshow([[1, 2], [3, 4]])\n"
-        "cb = fig.colorbar(im, ax=ax)\n"
+        "cb = fig.colorbar(im, ax=ax, extend='both')\n"
         f"{tamper}\n"
         "fig.savefig('same.png', dpi=100)\nplt.close('all')\n"
     )

@@ -208,28 +208,34 @@ _STATIC_TRANSFORMS = {
     )
 }
 _STALE_CALLBACKS = (None, martist._stale_axes_callback, mfigure._stale_figure_callback)
-_COLORBAR_LOCATOR_CLS = getattr(mcolorbar, "_ColorbarAxesLocator", None)
-_COLORBAR_LOCATOR_METHODS = ("__call__", "get_subplotspec")
-_STATIC_COLORBAR_LOCATORS = (
-    {
-        _COLORBAR_LOCATOR_CLS: tuple(
-            getattr(_COLORBAR_LOCATOR_CLS, name, None) for name in _COLORBAR_LOCATOR_METHODS
-        )
+
+
+def _callable_method_names(cls):
+    names = set()
+    for base in cls.__mro__:
+        if base is object:
+            continue
+        for name, attr in base.__dict__.items():
+            if name == "__call__" or not (name.startswith("__") and name.endswith("__")):
+                if callable(attr) or isinstance(attr, (classmethod, staticmethod)):
+                    names.add(name)
+    return tuple(sorted(names))
+
+
+def _snapshot_all_methods(classes):
+    return {
+        cls: tuple((name, getattr(cls, name)) for name in _callable_method_names(cls))
+        for cls in classes
     }
-    if _COLORBAR_LOCATOR_CLS is not None
-    else {}
+
+
+_COLORBAR_LOCATOR_CLS = getattr(mcolorbar, "_ColorbarAxesLocator", None)
+_STATIC_COLORBAR_LOCATORS = (
+    _snapshot_all_methods((_COLORBAR_LOCATOR_CLS,)) if _COLORBAR_LOCATOR_CLS is not None else {}
 )
-_COLORBAR_METHODS = (
-    "_do_extends",
-    "_proportional_y",
-    "_extend_lower",
-    "_extend_upper",
-    "_update_dividers",
-)
-_STATIC_COLORBARS = {
-    mcolorbar.Colorbar: tuple(getattr(mcolorbar.Colorbar, name, None) for name in _COLORBAR_METHODS)
-}
+_STATIC_COLORBARS = _snapshot_all_methods((mcolorbar.Colorbar,))
 _COLORBAR_DO_EXTENDS = getattr(mcolorbar.Colorbar, "_do_extends", None)
+_FIGURE_DELAXES = getattr(Figure, "delaxes", None)
 
 
 def _standard_methods(value, known, names):
@@ -239,6 +245,38 @@ def _standard_methods(value, known, names):
         and not any(name in vars(value) for name in names)
         and all(method is getattr(cls, name, None) for method, name in zip(known[cls], names))
     )
+
+
+def _standard_all_methods(value, snapshots, *, allowed_callable_vars=()):
+    cls = type(value)
+    expected = snapshots.get(cls)
+    if expected is None:
+        return False
+    inst_vars = vars(value)
+    if any(k not in allowed_callable_vars and callable(v) for k, v in inst_vars.items()):
+        return False
+    return all(
+        name not in inst_vars and getattr(cls, name, None) is method for name, method in expected
+    )
+
+
+def _standard_color_object(obj, *, forbid_func_norm=False) -> bool:
+    cls = type(obj)
+    if cls.__module__ != "matplotlib.colors":
+        return False
+    if forbid_func_norm and cls.__name__ == "FuncNorm":
+        return False
+    if any(callable(v) for v in vars(obj).values()):
+        return False
+    for name in _callable_method_names(cls):
+        defined = next((c for c in cls.__mro__ if name in vars(c)), None)
+        if defined is None or not defined.__module__.startswith("matplotlib."):
+            return False
+        attr = vars(defined)[name]
+        fn = attr.__func__ if isinstance(attr, (classmethod, staticmethod)) else attr
+        if not _matplotlib_source_file(fn):
+            return False
+    return True
 
 
 def _standard_tick_item(item):
@@ -270,7 +308,7 @@ def _standard_colorbar_for_axes(ax):
     locator = ax.get_axes_locator()
     if locator is None:
         return None
-    if not _standard_methods(locator, _STATIC_COLORBAR_LOCATORS, _COLORBAR_LOCATOR_METHODS):
+    if not _standard_all_methods(locator, _STATIC_COLORBAR_LOCATORS):
         return False
     if getattr(locator, "_orig_locator", None) is not None:
         return False
@@ -278,16 +316,46 @@ def _standard_colorbar_for_axes(ax):
     if (
         cbar is None
         or getattr(cbar, "ax", None) is not ax
-        or not _standard_methods(cbar, _STATIC_COLORBARS, _COLORBAR_METHODS)
+        or not _standard_all_methods(
+            cbar,
+            _STATIC_COLORBARS,
+            allowed_callable_vars=(
+                "cmap",
+                "norm",
+                "_locator",
+                "_minorlocator",
+                "_formatter",
+                "_ax_remove",
+            ),
+        )
     ):
         return False
+    ax_remove = vars(cbar).get("_ax_remove")
+    if ax_remove is not None and (
+        getattr(ax_remove, "__self__", None) is not ax.figure
+        or getattr(ax_remove, "__func__", None) is not _FIGURE_DELAXES
+    ):
+        return False
+    for attr in ("_locator", "_minorlocator", "_formatter"):
+        item = vars(cbar).get(attr)
+        if item is not None and not _standard_tick_item(item):
+            return False
     norm = getattr(cbar, "norm", None)
     cmap = getattr(cbar, "cmap", None)
+    mappable = getattr(cbar, "mappable", None)
     if (
-        type(norm).__module__ != "matplotlib.colors"
-        or type(norm).__name__ == "FuncNorm"
-        or type(cmap).__module__ != "matplotlib.colors"
+        mappable is None
+        or not type(mappable).__module__.startswith("matplotlib.")
+        or getattr(mappable, "norm", None) is not norm
+        or getattr(mappable, "cmap", None) is not cmap
     ):
+        return False
+    if isinstance(mappable, martist.Artist):
+        if mappable.figure is not ax.figure:
+            return False
+    elif any(callable(v) and v is not norm and v is not cmap for v in vars(mappable).values()):
+        return False
+    if not _standard_color_object(norm, forbid_func_norm=True) or not _standard_color_object(cmap):
         return False
     return cbar
 
