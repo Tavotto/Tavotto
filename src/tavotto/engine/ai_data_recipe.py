@@ -2635,7 +2635,7 @@ def groups_reading(s: adf.DataSummary) -> bool:
     return cols is not None and _alike_groups(s, cols)
 
 
-def group_axes_fixed(s: adf.DataSummary, top: FigureRecipe) -> bool:
+def _group_axes_fixed(s: adf.DataSummary, top: FigureRecipe) -> bool:
     """首图已分清条件和重复时，不能为了给「另一种理解」把组间的第 i 个读数自动配成一对。
     只限制规则主动提供的解读。只因量级相近而并列展示的测量、带对象编号的普通宽表仍可按列选。
     """
@@ -7703,6 +7703,33 @@ def _settled_axes(s: adf.DataSummary, top: FigureRecipe) -> bool:
     return False
 
 
+def _identified_figure(item: Candidate) -> bool:
+    """已有确定角色的图。只认真正通过校验的配方，不凭可能的画法挡住选列。"""
+    return (
+        item.identified_axes
+        or item.recipe.special is not None
+        or item.code in EVIDENCE_FIGURES
+        or item.recipe.err is not None
+    )
+
+
+def reading_axes_fixed(s: adf.DataSummary, item: Candidate) -> bool:
+    """是否已有足够依据，不再猜第二套坐标。允许从界面明确改选任何一列。"""
+    top = item.recipe
+    if _identified_figure(item) or top.stack_xs:
+        return True
+    if top.stack:
+        # 有对象编号的两次测量仍可能有对应关系。不能仅因默认比较两组就取消用户看关系的入口。
+        return _group_axes_fixed(s, top)
+    if (
+        top.x
+        and len(top.y) == 1
+        and (axis_pair(top.x, top.y[0]) or conventions.map_points(top.x, top.y[0]))
+    ):
+        return True
+    return _settled_axes(s, top)
+
+
 def named_figure(
     entry: adf.TableEntry, values: adf.DataSummary | None, hint: str | None, picks: dict
 ) -> bool:
@@ -7753,13 +7780,7 @@ def named_figure(
     if not isinstance(out, Candidates) or not out.items:
         return False
     top = out.items[0].recipe
-    if (
-        out.items[0].identified_axes
-        or top.special is not None
-        or out.items[0].code in EVIDENCE_FIGURES
-    ):
-        return True
-    if top.err is not None:  # 配着现成的误差列
+    if _identified_figure(out.items[0]):
         return True
     return _settled_axes(values, top) or any(top.x == x and set(ys) <= set(top.y) for x, ys in want)
 

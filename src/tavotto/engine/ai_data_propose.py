@@ -1842,8 +1842,7 @@ def _with_other_reading(res, profile, chosen, values, confirmed, hint, picks, ru
     # 用户切换读法时保留换回默认的入口。只有自动猜测时，才按推荐本身的结构证据限制改派。
     automatic = not any(k in asked for k in ("x", "y", "group", "wide", "x_measure"))
     if automatic and (
-        recipe_mod.group_axes_fixed(values, top)
-        or top.err is not None
+        recipe_mod.reading_axes_fixed(values, res.items[0])
         or any(c.code == "scatter_identity" for c in res.items)
     ):
         return res

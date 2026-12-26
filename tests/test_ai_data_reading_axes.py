@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import pytest
 
+from tests.test_ai_data_category_axis import CODES, RECORDS
 from tests.test_ai_data_first_choice import _items, _proposed_items
+from tests.test_ai_data_independent_axes import fixed
+from tests.test_ai_data_special import genes, split_by_class
 from tests.test_ai_data_xlsx_layers import book
 
 
@@ -90,4 +93,61 @@ def test_two_groups_of_repeats_do_not_regress_one_repeat_on_another(tmp_path):
     items = _proposed_items(tmp_path)
     assert items[0]["values"]["x"] == "Gene"
     assert items[0]["values"]["replicates"]
+    assert not readings(items)
+
+
+def test_probability_classes_do_not_become_coordinates_for_log_fold_change(tmp_path):
+    header, rows = split_by_class(genes())
+    items = _items(tmp_path, header, rows)
+    assert items[0]["title_code"] == "volcano"
+    assert items[0]["values"]["x"] == "Log2 FC"
+    assert items[0]["values"]["y"] == header[2:]
+    assert not readings(items)
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        ["x", "y"],
+        ["经度 Longitude", "纬度 Latitude"],
+        ["Longitude", "Latitude", "Offset"],
+    ],
+)
+def test_explicit_coordinate_names_are_not_automatically_reversed(tmp_path, header):
+    rows = [[(i * 7 % 23) + 4.31, (i * 11 % 23) + 2.13, i / 37] for i in range(23)]
+    items = _items(tmp_path, header, [row[: len(header)] for row in rows])
+    assert items[0]["values"]["x"] == header[0]
+    assert items[0]["values"]["y"] == [header[1]]
+    if len(header) == 3:
+        assert items[0]["title_code"] == "field_map"
+        assert items[0]["values"]["color"] == "Offset"
+    assert not readings(items)
+    manual = _proposed_items(tmp_path, answers={"x": header[1], "y": header[0]})
+    assert manual[0]["values"]["x"] == header[1]
+    assert manual[0]["values"]["y"] == [header[0]]
+
+
+def test_a_pair_of_measurements_can_still_be_interpreted_both_ways(tmp_path):
+    rows = [[(i * 7 % 23) + 4.31, (i * 11 % 23) + 2.13] for i in range(23)]
+    items = _items(tmp_path, ["ext (mm)", "load (N)"], rows)
+    assert readings(items)["first_result"]["values"]["y"] == ["ext (mm)"]
+
+
+def test_category_comparison_does_not_offer_a_trend_of_the_record_number(tmp_path):
+    # 编号不是单调序列。仅凭取值不能排除，需看实际识别出的分级和指标。
+    rows = [[(i * 17) % 37 + 1, *r[1:]] for i, r in enumerate(RECORDS)]
+    items = _items(tmp_path, ["Numbering", *CODES[1:]], rows)
+    assert items[0]["values"]["x"] == "Severity grade"
+    assert items[0]["values"]["y"] == ["Index"]
+    assert not readings(items)
+
+
+def test_each_fixed_coordinate_keeps_its_own_responses(tmp_path):
+    table = fixed()
+    for i, row in enumerate(table[1:-1]):
+        row[1], row[3] = (i * 3 % 11) + 0.15, (i * 5 % 11) + 0.3
+    book(tmp_path, table)
+    items = _proposed_items(tmp_path)
+    assert items[0]["title_code"] == "scatter"
+    assert len(items[0]["values"]["y"]) == 2
     assert not readings(items)
