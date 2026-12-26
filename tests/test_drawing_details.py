@@ -188,3 +188,19 @@ def test_edits_cannot_erase_a_completed_detail(monkeypatch):
     out = cp.ask_vector_edits("复杂剖面", CANVAS, draw=True)
     revised = cp.revise_drawing(out["drawing"], out, "复杂剖面", CANVAS)
     assert revised is out and len(calls) == 3
+
+
+def test_complexity_does_not_mean_gloss_on_everything():
+    # 桌面和宿主的起稿、长稿、审图共用这段写法。保留模型和用户的风格选择权。
+    rules = svgdraw.writing_rules(PAGE)
+    assert "哑光" in rules and "球面高光" in rules
+    assert "排线" in rules and "拓扑" in rules
+    assert "用户" in rules and "分支" in rules
+    assert all(
+        rules in text
+        for text in (
+            svgdraw.offer_block(PAGE),
+            svgdraw.revise_system(PAGE),
+            svgdraw.revise_parts_system(PAGE),
+        )
+    )
