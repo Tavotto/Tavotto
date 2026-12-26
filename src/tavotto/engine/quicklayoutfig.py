@@ -98,6 +98,7 @@ class MainAxes:
     ink: Rect  # 自己的文字外沿：绘图区 + 刻度 / 轴标题 / 标题 / 轴里的文字 / 图例（mm）
     equal: bool  # 等比例轴：matplotlib 会在 position 框里再收缩，只参与排位、不计对齐
     twins: list[str] = field(default_factory=list)
+    projected: bool = False
     row_peers: tuple[str, ...] = ()  # 跨行等比例轴的投影会缩到两排之间，保留同网格的邻轴
 
 
@@ -346,6 +347,7 @@ def analyze(manifest: dict) -> Analysis:
             plot=_rect(e["bbox"], size),
             ink=_union(inks[e["gid"]]),
             equal=equal_aspect(e),
+            projected=e.get("role") == "axes3d",
             # 子轴的落位归父轴的 locator，不写它的 position
             twins=sorted(t for t, h in twin_of.items() if h == e["gid"] and t not in children),
         )
@@ -623,6 +625,9 @@ def deco_ink(a: Analysis, m: MainAxes, label_band: float = 0.0) -> Rect:
     `label_band`：子图标签那一条带的高度（mm，含间距）。总标题（top）摞在标签上面，不与标签挤在同一条带里——
     居中的总标题横跨两列时会正好压到右边那列的标签。"""
     ink = list(m.ink)
+    if m.projected:
+        # 投影后的刻度与轴标题在缩放时也会移动。给下一轮的实测外沿留少量余量。
+        ink = [v + (-0.15 if i < 2 else 0.15) for i, v in enumerate(ink)]
     by = {q.gid: q for q in a.mains}
     for cb in a.colorbars:
         if m.gid in cb.hosts:
@@ -878,6 +883,26 @@ def layout_of(mains: list[MainAxes]) -> list[list[list[MainAxes]]]:
         [sorted(c, key=lambda q: q.plot[1]) for c in _cluster(r, 0, 2)]
         for r in _cluster(mains, 1, 3)
     ]
+
+
+def projection_widths(a: Analysis, pairs, tried: dict[str, int]) -> dict[str, float]:
+    """同一条投影轴上，相邻数字拥挤时尝试略窄的绘图区，让自动定位器有机会用更稀的刻度。
+    不改相机、定位器与数据范围。至少留 15 mm，至多三档，真正通过与否仍以重画为准。
+    """
+    out = {}
+    for m in a.mains:
+        if not m.projected or tried.get(m.gid, 0) >= 3:
+            continue
+        width = round((m.plot[2] - m.plot[0]) * 0.82, 4)
+        if width < 15:
+            continue
+        if any(
+            left.startswith(prefix) and right.startswith(prefix)
+            for prefix in (f"{m.gid}.{dim}ticklabels_" for dim in "xyz")
+            for left, right in pairs
+        ):
+            out[m.gid] = width
+    return out
 
 
 def tick_widths(a: Analysis, manifest: dict, pairs) -> dict[str, float]:

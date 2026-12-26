@@ -82,3 +82,28 @@ def test_minimum_width_uses_only_the_colliding_tick_centres_on_the_same_axis():
     assert not q.tick_widths(
         a, m, [("c.xticklabels_0", "d.xticklabels_1"), ("c.xlabel", "c.xticklabels_1")]
     )
+
+
+def test_projection_retries_only_on_same_axis_tick_clashes():
+    a = q.MainAxes("a", [10, 10, 90, 90], [9, 10, 94, 92], True)
+    b = q.MainAxes("b", [120, 10, 200, 90], [115, 10, 202, 94], True)
+    a.projected = True
+    analysis = q.Analysis((225, 110), [a, b], [], [], [], [], "canvas")
+    assert q.deco_ink(analysis, b) == b.ink
+    assert q.deco_ink(analysis, a)[0] < a.ink[0]
+    pairs = [
+        ("a.xticklabels_0", "a.xticklabels_1"),
+        ("a.xticklabels_0", "a.xticklabels_2"),
+        ("b.xticklabels_0", "b.xticklabels_1"),
+    ]
+    assert q.projection_widths(analysis, pairs, {}) == {"a": 65.6}
+    assert not q.projection_widths(analysis, pairs, {"a": 3})
+    assert not q.projection_widths(
+        analysis,
+        [
+            ("a.xticklabels_0", "b.xticklabels_1"),
+            ("a.xticklabels_0", "a.yticklabels_1"),
+            ("a.zlabel", "a.zticklabels_1"),
+        ],
+        {},
+    )

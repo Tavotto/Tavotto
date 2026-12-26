@@ -2242,6 +2242,8 @@ def plan_figure(
     subrows = quicklayoutfig.find_subrows(a.mains)
     source_plots = _source_axes(panel, a, tw) if canvas == "keep" and not inside else {}
     min_width: dict[str, float] = {}
+    projections: dict[str, float] = {}
+    projection_tries: dict[str, int] = {}
     label_mode = a.label_mode
     spec_changed: set[str] = set()
     bad: list[dict] = []
@@ -2313,6 +2315,10 @@ def plan_figure(
             for ax, m in zip(payload["axes"], a.mains, strict=True):
                 if m.gid in min_width:
                     ax["min_width_mm"] = min_width[m.gid]
+        if projections:
+            for ax, m in zip(payload["axes"], a.mains, strict=True):
+                if m.gid in projections:
+                    ax["projection_max_mm"] = projections[m.gid]
         result = _ask_figure(solver, payload)
         if inside and not result.get("error") and result.get("frame") is not True:
             # 旧组件不认「四边停在哪」：照它排会挪动外层已对齐的位置，反复点会越排越高
@@ -2418,11 +2424,12 @@ def plan_figure(
         # 原图没有、排完才出现的重叠 = 排坏了（原图本来就有的不算在排版头上）
         if fresh:
             bad.append({"metric": "clash", "count": len(fresh)})
+            pairs = [g for k, g in fresh if k == interference.CHECK_TEXT_OVERLAP and len(g) == 2]
             if subrows and result.get("subrows") is True:
-                pairs = [
-                    g for k, g in fresh if k == interference.CHECK_TEXT_OVERLAP and len(g) == 2
-                ]
                 min_width = quicklayoutfig.tick_widths(a, panel.manifest or {}, pairs)
+            for gid, width in quicklayoutfig.projection_widths(a, pairs, projection_tries).items():
+                projections[gid] = width
+                projection_tries[gid] = 1 + projection_tries.get(gid, 0)
         if not bad:
             # 自动刻度换了精度时，轴仍可能通过验收，序号却按上一次量到的字宽落位。
             # 只在外沿确实发生变化时多核一轮。外层组合的图已有独立的整理循环。
