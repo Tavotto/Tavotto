@@ -133,7 +133,7 @@
     "originBarMapAppearance": "{{names}} 保留了地图坐标、堆叠数值和关联图例。柱段边线和图例色块尺寸为近似显示。",
     "originBoxLayout": "{{names}} 保留了原始观测值和工程中的箱线统计值。散点的横向抖动和部分线条样式为近似显示。",
     "originEstimatedBarWidth": "{{names}} 的柱宽由柱子中心间距估算。",
-    "combinedNotices": "{{first}} {{next}}",
+    "combinedNotices": "{{first}}\n{{next}}",
     "originCaptionDefaults": "「{{names}}」的部分自动标题按第一条曲线取列。若 Origin 页面为标题指定了另一条曲线，请核对这些文字。",
     "originUnresolvedCaptions": "「{{names}}」的部分轴标题或图例仍显示工作表引用表达式。可以直接编辑这些文字。",
     "originUnresolvedTables": "「{{names}}」中有工作表的单元格或报表引用尚未读出。",

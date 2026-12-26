@@ -8991,7 +8991,7 @@ export default interface Resources {
     "canvasDrop": {
       "browser": "浏览器无法获知「{{name}}」所在的文件夹，因此无法直接运行它。",
       "cannotRun": "「{{name}}」的文件名首尾有空格，暂时不能直接运行。",
-      "combinedNotices": "{{first}} {{next}}",
+      "combinedNotices": "{{first}}\n{{next}}",
       "importFailed": "「{{name}}」没能放进画布。{{reason}}",
       "importFailedMany_other": "有 {{count}} 个文件没能放进画布。",
       "noPath": "请在接下来的窗口里再选一次「{{name}}」。",

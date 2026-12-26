@@ -143,7 +143,7 @@
     "originUnresolvedTables": "Some worksheet cells or report references in {{names}} could not be read.",
     "originTableAppearance": "Reports in “{{names}}” keep their saved results and do not recalculate.",
     "originTextAppearance": "Check the text in {{names}}. Some labels use approximate styling or retain Origin formatting codes.",
-    "combinedNotices": "{{first}} {{next}}",
+    "combinedNotices": "{{first}}\n{{next}}",
     "originDrawingOverlays": "Some drawing objects in {{names}} remain in the Origin project and are missing from this canvas.",
     "originSymbolAppearance": "Check the symbols in {{names}}. Some are shown in a simplified style.",
     "originPlotOrder": "Check the stacking order of the plots in {{names}}. It may differ from Origin.",
