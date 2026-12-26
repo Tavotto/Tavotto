@@ -136,3 +136,6 @@ previewStyle`（只改 DOM）→ `pointerup → setOverride(…) + commitElement
 - 换一版 SVG 先解码它嵌的位图（`useDecodedSvg`）
 - 缩放预览只给图例和由引擎确认锚点不动的单行标题（`previewScale`）
 - 「渲染中」普通重渲染过 700ms 才亮、只有 `cold` 算冷启动
+- **曲线改色连标记一起预览**：实心标记写的是 `fill`，只改描边的话符号要等重画。跟不跟着变只认
+  引擎字段上的 `follows: "color"`（`markerfacecolor` / `markeredgecolor`），另设了颜色的保持原样；
+  别在前端按颜色相等去猜。

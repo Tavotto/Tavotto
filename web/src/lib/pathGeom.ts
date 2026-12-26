@@ -68,7 +68,13 @@ export function geomDistMm(
   if ((!geom.fill && !geom.stroke) || !inClip(geom, fx, fy)) return Infinity
   const px = fx * size[0]
   const py = fy * size[1]
-  let best = Infinity
+  // 点在画出来的标记上（中心由引擎给）也算点中这条曲线，但要排在正落在别的线上之后
+  // （记成离墨迹一档），密的标记不抢邻线的点击。
+  const radius = ((geom.marker_pt ?? 0) * 25.4) / 72 / 2
+  const onMarker = geom.marker_xy?.some(
+    ([x, y]) => Math.hypot(x * size[0] - px, y * size[1] - py) <= radius,
+  )
+  let best = onMarker ? markerHitDistMm(geom) : Infinity
   for (const p of geom.paths) {
     const pts = p.points
     for (let i = 1; i < pts.length; i++) {
@@ -224,7 +230,15 @@ export function geomHitsRect(geom: ElementGeometry, r: FracRect): boolean {
  */
 export function geomHitTolMm(geom: ElementGeometry, baseMm: number): number {
   const pt = geom.stroke ? (geom.stroke_pt ?? 0) : 0
-  return Math.max(baseMm, (pt * 25.4) / 72 / 2)
+  const tol = Math.max(baseMm, (pt * 25.4) / 72 / 2)
+  // 标记命中记的距离在容差之内
+  return geom.marker_pt ? Math.max(tol, markerHitDistMm(geom)) : tol
+}
+
+/** 点在标记上记多远：描边半宽再加一档，让正落在别的线上的点击排在前面 */
+function markerHitDistMm(geom: ElementGeometry): number {
+  const pt = geom.stroke ? (geom.stroke_pt ?? 0) : 0
+  return (pt * 25.4) / 72 / 2 + STROKE_DIST_BUCKET_MM
 }
 
 /**
@@ -313,6 +327,7 @@ export function translateGeom(
       closed: p.closed,
       points: p.points.map(([x, y]) => [x + dfx, y + dfy] as Frac),
     })),
+    marker_xy: geom.marker_xy?.map(([x, y]) => [x + dfx, y + dfy] as Frac),
     clip: geom.clip
       ? [geom.clip[0] + dfx, geom.clip[1] + dfy, geom.clip[2], geom.clip[3]]
       : undefined,

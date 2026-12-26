@@ -153,6 +153,111 @@ describe('line', () => {
   })
 })
 
+/* ------------------------------ 带标记的曲线 ------------------------------ */
+
+// matplotlib 的真实产物（`plot(x, y, "-o", color="#112233", mfc=...)`）：连线、标记模板、逐颗 `<use>`
+function markedLine(face: string | null, edge: string | null): Element {
+  const host = document.createElement('div')
+  const useStyle = [face && `fill: ${face}`, edge && `stroke: ${edge}`].filter(Boolean).join('; ')
+  host.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg"><g id="l">
+    <path d="M 0 0 L 9 9" style="fill: none; stroke: #112233; stroke-width: 1.5"/>
+    <defs><path id="m" d="M 0 3 L 3 0 z"${edge ? ` style="stroke: ${edge}"` : ''}/></defs>
+    <g><use href="#m" style="${useStyle}"/></g></g></svg>`
+  return host.querySelector('g')!
+}
+
+const paintOf = (root: Element) => {
+  const use = root.querySelector('use') as SVGElement
+  return {
+    line: (root.querySelector(':scope > path') as SVGElement).style.stroke,
+    face: use.style.fill,
+    edge: use.style.stroke,
+  }
+}
+
+const templateStroke = (root: Element) => (root.querySelector('defs path') as SVGElement).style.stroke
+
+describe('曲线改色时的标记', () => {
+  const recolor = (root: Element, markers: { face: boolean; edge: boolean }) =>
+    applyStyleEdit(root, 'stroke', '#ff0000', { ...ctx, markers })
+  const rgb = (hex: string) => {
+    const probe = document.createElement('div')
+    probe.style.color = hex
+    return probe.style.color
+  }
+  const red = rgb('#ff0000')
+  const own = rgb('#112233')
+  const orange = rgb('#ff8800')
+
+  it('跟着曲线色的面色与描边一起变，还原后逐字节回到原样', () => {
+    const root = markedLine('#112233', '#112233')
+    const before = root.outerHTML
+    const edits = recolor(root, { face: true, edge: true })
+    expect(paintOf(root)).toEqual({ line: red, face: red, edge: red })
+    restoreStyleEdits(edits)
+    expect(root.outerHTML).toBe(before)
+  })
+
+  it('只有面色（描边宽为 0）也跟着变', () => {
+    const root = markedLine('#112233', null)
+    recolor(root, { face: true, edge: false })
+    expect(paintOf(root)).toEqual({ line: red, face: red, edge: '' })
+  })
+
+  it('另设了面色的标记保持原样', () => {
+    const root = markedLine('#ff8800', '#112233')
+    recolor(root, { face: false, edge: true })
+    expect(paintOf(root)).toEqual({ line: red, face: orange, edge: red })
+  })
+
+  it('另设了描边色的标记保持原样', () => {
+    const root = markedLine('#112233', '#ff8800')
+    recolor(root, { face: true, edge: false })
+    expect(paintOf(root)).toEqual({ line: red, face: red, edge: orange })
+    expect(templateStroke(root)).toBe(orange)
+  })
+
+  it('只有标记、没有连线的曲线也能预览', () => {
+    const root = markedLine('#112233', '#112233')
+    root.querySelector(':scope > path')!.remove()
+    expect(canStyleEditApply(root, 'stroke', '#ff0000', { ...ctx, markers: { face: true, edge: true } })).toBe(true)
+    recolor(root, { face: true, edge: true })
+    expect((root.querySelector('use') as SVGElement).style.fill).toBe(red)
+  })
+
+  it('模板与图例、别的曲线合用时，只有这条曲线的标记变色', () => {
+    const root = markedLine('#112233', '#112233')
+    const svg = root.closest('svg')!
+    svg.insertAdjacentHTML('beforeend', '<g><use href="#m" style="fill: #112233; stroke: #112233"/></g>')
+    const before = svg.outerHTML
+    const edits = recolor(root, { face: true, edge: true })
+    // 模板让出描边色，颜色由各自的 <use> 决定
+    expect(templateStroke(root)).toBe('inherit')
+    const other = svg.lastElementChild!.firstElementChild as SVGElement
+    expect([other.style.fill, other.style.stroke]).toEqual([own, own])
+    expect(paintOf(root)).toEqual({ line: red, face: red, edge: red })
+    restoreStyleEdits(edits)
+    expect(svg.outerHTML).toBe(before)
+  })
+
+  it('模板在别的曲线那一组里时，这条曲线的描边照样能预览', () => {
+    const root = markedLine('#112233', '#112233')
+    const svg = root.closest('svg')!
+    svg.insertAdjacentHTML('beforeend', '<g id="second"><use href="#m" style="stroke: #112233"/></g>')
+    const second = svg.querySelector('#second')!
+    applyStyleEdit(second, 'stroke', '#ff0000', { ...ctx, markers: { face: true, edge: true } })
+    expect(templateStroke(root)).toBe('inherit')
+    expect((second.firstElementChild as SVGElement).style.stroke).toBe(red)
+    expect(paintOf(root).edge).toBe(own)
+  })
+
+  it('拿不到跟随事实时照旧只改描边', () => {
+    const root = markedLine('#112233', '#112233')
+    applyStyleEdit(root, 'stroke', '#ff0000', ctx)
+    expect(paintOf(root)).toEqual({ line: red, face: own, edge: red })
+  })
+})
+
 /* --------------------------------- 柱形 ----------------------------------- */
 
 describe('bar', () => {
