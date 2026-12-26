@@ -9,6 +9,11 @@ from pathlib import Path
 
 from tavotto.engine import pathquality, svgdraw, vectorgeom
 
+# Windows 上输出被重定向时会退回系统区域编码，中文与符号会丢失
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 PAGE = {"w": 180, "h": 128}
 SOURCE = Path(__file__).with_name("capacitive.svg")
 CLAIMS = [
