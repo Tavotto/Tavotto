@@ -123,3 +123,55 @@ def test_layered_headers_that_form_a_grid_are_two_factors():
 def test_layered_replicates_axes_and_statistics_are_not_factors(leaves):
     cols = [f"{g} · {c}" for g in ("Sham", "Injured") for c in leaves]
     assert conventions.two_factors(cols) is None
+
+
+def test_rounded_observations_keep_raw_pairs_by_group(tmp_path):
+    rows = [
+        [x, i * 2 + j, g]
+        for i, x in enumerate(SHUFFLED + [5, 1, 20, 1])
+        for j, g in enumerate(("A", "B"))
+    ]
+    items = _items(tmp_path, ["width", "mass", "species"], rows)
+    assert items[0]["title_code"] == "scatter"
+    assert items[0]["values"]["group"] == "species"
+    assert {"scatter_fit", "line_points"} <= {i["title_code"] for i in items}
+
+
+@pytest.mark.parametrize("other", [sorted(SHUFFLED), SHUFFLED[:7], [1, 2, 1, 3, 4, 5] * 3])
+def test_only_one_unordered_group_is_insufficient(tmp_path, other):
+    rows = [
+        [x, i + j, g]
+        for j, (g, xs) in enumerate([("A", SHUFFLED * 2 + [1]), ("B", other)])
+        for i, x in enumerate(xs)
+    ]
+    assert _items(tmp_path, ["width", "mass", "species"], rows)[0]["values"]["family"] == "trend"
+
+
+@pytest.mark.parametrize(
+    "axis,xs",
+    [
+        ("dose", SHUFFLED + [1, 5, 1]),
+        ("position", [1, 4, 3, 8, 5, 7, 2, 6, 3, 4, 3]),
+        ("width", SHUFFLED * 2),
+    ],
+)
+def test_ordered_or_balanced_levels_are_not_rounded_measurements(tmp_path, axis, xs):
+    assert (
+        _items(tmp_path, [axis, "mass"], [[x, i % 7] for i, x in enumerate(xs)])[0]["values"][
+            "family"
+        ]
+        == "trend"
+    )
+
+
+def test_rounded_pairs_are_verified_in_worker(tmp_path):
+    rows = SHUFFLED + [5, 1, 20, 1]
+    (tmp_path / "samples.csv").write_text(
+        "width,mass\n" + "".join(f"{x},{(i * 7) % 19}\n" for i, x in enumerate(rows)),
+        encoding="utf-8",
+    )
+    out = P.propose(tmp_path, project=str(tmp_path), folder=None, render="lazy", understand=False)
+    top = out["items"][0]
+    assert top["title_code"] == "scatter"
+    assert top["coverage"]["raw_checked"] and top["facts"]["drawn"] == len(rows)
+    assert P.ensure_thumbnail(str(tmp_path), out["session"], top["id"]).is_file()

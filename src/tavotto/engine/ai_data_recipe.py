@@ -5654,30 +5654,52 @@ UNORDERED_MIN_N = 8
 UNORDERED_MIN_TURNS = 0.4
 
 
-def _unordered_x(values: adf.DataSummary | None, roles: _Roles) -> bool:
-    """规则猜的横轴其实是**另一个测量值**吗（折线只用于有序横轴，G-018）。全部满足才算，拿不准 = False（照旧）：① 带行数据的小表，横轴、唯一的纵轴都是数值，
-    没有分组；② 横轴不叫时间 / 剂量 / 温度 / 波长这类有序的名字（`GRID_NAMES`），也没有日期 / 网格 / 顺序线索；③ 取值几乎不重复；
-    ④ 按行看忽大忽小：掉头的步数占 `UNORDERED_MIN_TURNS` 以上。"""
-    if values is None or values.large is not None or not values.rows or roles.x_ord is None:
-        return False
+def _unordered_scatter(values: adf.DataSummary | None, roles: _Roles) -> str | None:
+    """G-018：两种测量值没有插值依据。按组看有效的数值对，不能把组与组之间的跳变当作掉头。
+    原来几乎没有重复的单组保留拟合优先。分组或取整使横轴重复时只优先展示原始点。
+    每组都要有足够多的不同位置；重复次数完全相同或等距的水平可能来自实验设计。
+    """
     x = roles.x_ord
     if (
-        not roles.x_numeric
+        values is None
+        or values.large is not None
+        or not values.rows
+        or x is None
+        or not roles.x_numeric
         or roles.stack
-        or roles.cats
+        or len(roles.cats) > 1
         or len(roles.ys) != 1
         or roles.x_basis not in (None, "wide_first", "picked_user")
         or grid_named(x)
         or x in values.design
     ):
-        return False
+        return None
     v = _Values(values)
-    xs = [a for a, b in zip(v.nums(x), v.nums(roles.ys[0])) if a is not None and b is not None]
-    if len(xs) < UNORDERED_MIN_N or len(set(xs)) < 0.8 * len(xs):
-        return False
-    steps = [b - a for a, b in zip(xs, xs[1:]) if a != b]
-    turns = sum((a > 0) != (b > 0) for a, b in zip(steps, steps[1:]))
-    return turns >= UNORDERED_MIN_TURNS * (len(steps) - 1)
+    grouped: dict[tuple, list[float]] = {}
+    for key, a, b in zip(v.keys(list(roles.cats)), v.nums(x), v.nums(roles.ys[0])):
+        if a is not None and b is not None and math.isfinite(a) and math.isfinite(b):
+            grouped.setdefault(key, []).append(a)
+    if not grouped:
+        return None
+    for xs in grouped.values():
+        counts = Counter(xs)
+        if len(xs) < UNORDERED_MIN_N:
+            return None
+        if not roles.cats and len(counts) >= 0.8 * len(xs):
+            method = "scatter_fit"
+        else:
+            if (
+                len(counts) < UNORDERED_MIN_N
+                or adf.grid_values(sorted(counts))
+                or (len(counts) < len(xs) and len(set(counts.values())) == 1)
+            ):
+                return None
+            method = "scatter"
+        steps = [b > a for a, b in zip(xs, xs[1:]) if a != b]
+        turns = sum(a != b for a, b in zip(steps, steps[1:]))
+        if turns < UNORDERED_MIN_TURNS * (len(steps) - 1):
+            return None
+    return method
 
 
 def _is_sweep(values: adf.DataSummary | None, roles: _Roles, x: str) -> bool:
@@ -8125,51 +8147,42 @@ def _default_candidates_core(
                         ),
                     )
                 )
-            grp(
-                (
+            fit = (
+                "scatter_fit",
+                _recipe(
+                    entry,
                     "scatter_fit",
-                    _recipe(
-                        entry,
-                        "scatter_fit",
-                        "relationship",
-                        [("points", "none", "main"), ("fit_line", "none", "overlay")],
-                        [y],
-                        x=x,
-                        **({"group": cats[0]} if cats else {}),
-                    ),
-                ),
-                (
-                    "scatter",
-                    _recipe(
-                        entry,
-                        "scatter",
-                        "relationship",
-                        [("points", "none", "main")],
-                        [y],
-                        x=x,
-                        **({"group": cats[0]} if cats else {}),
-                    ),
+                    "relationship",
+                    [("points", "none", "main"), ("fit_line", "none", "overlay")],
+                    [y],
+                    x=x,
+                    **({"group": cats[0]} if cats else {}),
                 ),
             )
-            if x_independent and not identity:
-                # 趋势类拿掉之后关系图是主图：不带拟合线的散点单独再给一张（同一组里它只是拟合线不合格时的退路），备选才不少于两个
-                grp(
-                    (
-                        "scatter",
-                        _recipe(
-                            entry,
-                            "scatter",
-                            "relationship",
-                            [("points", "none", "main")],
-                            [y],
-                            x=x,
-                            **({"group": cats[0]} if cats else {}),
-                        ),
-                    )
-                )
-        if lines and len(groups) > before_lines + len(lines) and _unordered_x(values, roles):
-            # 横轴其实是另一个测量值：散点排在连线前面，连线仍留作备选（G-018）
-            groups[before_lines:] = [*groups[before_lines + len(lines) :], *lines]
+            points = (
+                "scatter",
+                _recipe(
+                    entry,
+                    "scatter",
+                    "relationship",
+                    [("points", "none", "main")],
+                    [y],
+                    x=x,
+                    **({"group": cats[0]} if cats else {}),
+                ),
+            )
+            method = None
+            if lines and unit is None and not sweep and not log_x and not log_y_on:
+                method = _unordered_scatter(values, roles)
+            if method == "scatter":
+                groups[before_lines:before_lines] = [[points], [fit]]
+            elif method == "scatter_fit":
+                groups.insert(before_lines, [fit, points])
+            else:
+                grp(fit, points)
+                if x_independent and not identity:
+                    # 没有趋势类时多给一张不带拟合线的散点。
+                    grp(points)
     if cats and eff.design == "paired" and eff.unit_col is not None and "paired" in ok_families:
         # 用户确认了「同一批对象在两个条件下各测一次」：每个对象一条连线 + 原始点 + 每个条件的均值线，排最前（ADR 0178 修订 2026-12-13）
         grp(
