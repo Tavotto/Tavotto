@@ -74,8 +74,8 @@ def parse_window(window: str | None, used: tuple[int, int, int, int]) -> tuple[i
         m = _RANGE.match(str(window).strip().upper())
         if m is None:
             raise LayoutError("layout_window_invalid", str(window)[:40])
-        r0, c0 = int(m[2]), adf._col_index(m[1])
-        r1, c1 = (int(m[4]), adf._col_index(m[3])) if m[3] else (ur1, uc1)
+        r0, c0 = int(m[2]), adf._region_column(m[1])
+        r1, c1 = (int(m[4]), adf._region_column(m[3])) if m[3] else (ur1, uc1)
         if r1 < r0 or c1 < c0:
             raise LayoutError("layout_window_invalid", str(window)[:40])
     r1 = min(r1, r0 + LAYOUT_ROWS - 1, max(ur1, r0))
@@ -134,7 +134,7 @@ def _titled_column(book, sheet: str, region: str) -> tuple[int, str] | None:
     m = _RANGE.match(region)
     if m is None or (m[3] or m[1]) != m[1]:
         return None
-    j, lo, hi = adf._col_index(m[1]), int(m[2]), int(m[4] or m[2])
+    j, lo, hi = adf._region_column(m[1]), int(m[2]), int(m[4] or m[2])
     rows = book.read(sheet)
     got = [
         (n, r[j])

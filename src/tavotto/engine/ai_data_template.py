@@ -59,6 +59,7 @@ from .ai_data_figure import (
     SurveyPart,
     UnscaledCell,
     _percent_tagged_columns,
+    _region_column,
     _tagged,
     _tagged_table,
     _trim_tail,
@@ -67,7 +68,9 @@ from .ai_data_figure import (
     apply_numcat,
     apply_stack,
     apply_tags,
+    bin_counts,
     checked_stats,
+    clip_merges,
     clock_table,
     cut_tail,
     date_number,
@@ -77,6 +80,7 @@ from .ai_data_figure import (
     fill_header,
     followup_intervals,
     frequency_table,
+    interval_profiles,
     iter_records,
     iter_table,
     jsonl_text,
@@ -84,8 +88,10 @@ from .ai_data_figure import (
     layered_table,
     measured_sections,
     nameless_tail,
+    nested_replicates,
     normalized_readings,
     paired_curves,
+    panel_reading,
     parallel_sections,
     parse_cell,
     parse_date,
@@ -93,10 +99,12 @@ from .ai_data_figure import (
     percent_mixed_columns,
     percent_named,
     percent_scale_mismatch,
+    picked_cells,
     recorded_runs,
     region_cells,
     repeated_panels,
     repeated_rows,
+    replicate_panels,
     resolve_header,
     same_spans,
     settle_percent_scale,
@@ -166,11 +174,14 @@ def read_xlsx(path, sheet, header_row=None, units_row=False, layers=None, region
     return grid_table(numbers, cells, header_row, units_row, layers, region)
 
 
-def read_sections_xlsx(path, sheet, mode, details=None):
+def read_sections_xlsx(path, sheet, mode, details=None, region=None):
     """按原行号重新核对重复的表段，表结构或数值关系变了就拒绝沿用旧图。"""
     with XlsxBook(path) as book:  # noqa: F821 - 同源内嵌
         table = book.read(sheet, percent_cell=NumberCell)
-        result = measured_sections(table, book.row_numbers, book.merges)
+        if region is not None:
+            result = panel_reading(*picked_cells(book.row_numbers, table, book.merges, region))
+        else:
+            result = measured_sections(table, book.row_numbers, book.merges)
     if not result or result[0] != mode or (details is not None and result[-1] != details):
         raise ValueError("data_header_invalid")
     return result[1:3]
@@ -2319,9 +2330,17 @@ RUNTIME_FUNCTIONS = (
     recorded_runs,
     checked_stats,
     repeated_rows,
+    replicate_panels,
     repeated_panels,
     treatment_rows,
     measured_sections,
+    bin_counts,
+    interval_profiles,
+    panel_reading,
+    picked_cells,
+    clip_merges,
+    _region_column,
+    nested_replicates,
     followup_intervals,
     same_spans,
     paired_curves,
@@ -3056,7 +3075,7 @@ def _read_lines(recipe, reader: str, *, sections=None) -> list[str]:
             if recipe.stack_xs
             else (", STACK_X, STACK_LABELS" if recipe.stack_labels else "")
         )
-        if sections in ("rows", "panels", "factors"):
+        if sections in adf.GROUP_SECTIONS:
             more += ", keep_gaps=False"
         if recipe.stack_err:
             more += ", errs=STACK_ERRS"
@@ -3255,6 +3274,7 @@ def _comparison_layer_lines(
     horizontal: bool = False,
     by_x: bool = False,
     on_bar: bool = False,
+    dense: bool = False,
 ) -> list[str]:
     """`by_x`：没有分组、每个类别一种颜色；`on_bar`：点与误差线叠在照参考图配色的柱上，改用白心黑边 / 深灰，不与柱同色。artist 的个数与次序不变。"""
     m, s = layer.mark, layer.summary
@@ -3275,16 +3295,17 @@ def _comparison_layer_lines(
             f"    ax.scatter(vals, pos, s=9, color=color, linewidths=0, label={lab})",
         ]
     if m in ("points", "jitter"):
+        size = "4, alpha=0.48" if dense else "9"
         return [
             f"xs, ys = comparison_points(cells, gi, ng, {m == 'jitter'})",
             "if ys:",
-            f"    ax.scatter(xs, ys, s=9, {dots}, label={lab})",
+            f"    ax.scatter(xs, ys, s={size}, {dots}, label={lab})",
         ]
     if m == "hline_summary":
         return [
             f"xs, ys = comparison_hlines(cells, gi, ng, {s!r})",
             "if ys:",
-            f"    ax.plot(xs, ys, color={repr(_INK) if by_x else 'color'}, linewidth={thick!r}, label={lab})",
+            f"    ax.plot(xs, ys, color={repr(_INK) if by_x or dense else 'color'}, linewidth={thick!r}, label={lab})",
         ]
     if m == "bar":
         return [
@@ -3413,7 +3434,9 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
     panels_as_categories = (
         entry.summary.sections == "panels" and recipe.x == entry.summary.columns[0]
     )
-    size = _figsize(style, "2" if panels_as_categories else "len(panels)")
+    # 同一条件中各次实验并排。半透明小点保留全部观测，深色短线逐次标均值。
+    repeated = entry.summary.sections == "replicates" and bool(recipe.group and recipe.stack_x)
+    size = _figsize(style, "2" if panels_as_categories or repeated else "len(panels)")
     L += [
         f"    fig, axes = plt.subplots(1, len(panels), sharey=True, figsize={size}, squeeze=False)",
         "    uneven = len(cell_counts(d)) > 1",
@@ -3427,7 +3450,9 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
     by_x = recipe.color_by_x and recipe.group is None and not horizontal and not multi
     on_bar = bool(recipe.palette) and any(layer.mark == "bar" for layer in recipe.layers)
     for layer, tag in zip(recipe.layers, _layer_tags(recipe)):
-        for line in _comparison_layer_lines(layer, tag, lw, horizontal, by_x, on_bar):
+        for line in _comparison_layer_lines(
+            layer, tag, lw, horizontal, by_x, on_bar, dense=repeated
+        ):
             if recipe.unit and layer.mark not in ("points", "jitter"):
                 line = re.sub(r"\bcells\b", "means", line)
             L.append("            " + line)
@@ -3533,7 +3558,7 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
             wide = 0.0
         rank_call = f"    fit_rank_rows(fig, {RANK_MAX_HEIGHT_MM / _MM!r}, {max(wide, style['width_single_mm']) / _MM!r})"
         L.append(rank_call)
-    if multi:
+    if multi or repeated:
         # 点沿一整列排开，图内没有哪个角是空的：图例一律放在坐标区正上方（一行；放不下才换行），不压点。排完版之后再摆（列数按真实的坐标区宽度取）
         L += ["    fig.tight_layout()", "    build_legend(axes[0][0], outside=True)"]
     L += _footer(recipe, style)
@@ -3854,6 +3879,17 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
     )
     extended_styles = bool(recipe.group) and len(recipe.y) > 3
     styles = LINESTYLES if extended_styles else LINESTYLES[:3]
+    binned = entry.summary.sections == "intervals" and recipe.x == entry.summary.columns[0]
+    xlabel = _trend_xlabel(recipe, entry.summary)
+    if binned:
+        xlabel = entry.summary.columns[1].replace("[um]", "[µm]")
+        quantities = {y.partition(adf.LAYER_SEP)[0] for y in recipe.y}
+        if len(quantities) == 1 and quantities.issubset(entry.summary.section_details):
+            title = next(iter(quantities))
+            ylabel = "Measured value" if title.startswith("Readings ") else title
+            legend_names = [y.partition(adf.LAYER_SEP)[2] for y in recipe.y]
+    elif entry.summary.sections == "bin_counts" and recipe.x == entry.summary.columns[0]:
+        ylabel = entry.summary.section_details[1]
     # 只延长扩展线型的图例示意，保证短图例也能展示虚线节奏。
     handle_length = ", handlelength=3.5" if extended_styles else ""
     L += [
@@ -3864,7 +3900,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         f"UNIT = {recipe.unit!r}",
         *([f"ERR = {recipe.to_dict()['err']!r}"] if recipe.err is not None else []),
         f"X_IS_DATE = {x_is_date!r}",
-        f"XLABEL = {typeset_units(_trend_xlabel(recipe, entry.summary))!r}",
+        f"XLABEL = {typeset_units(xlabel)!r}",
         f"YLABEL = {typeset_units(ylabel)!r}",
         f"YLABELS = {[typeset_units(n) for n in legend_names or [adf.axis_label(y, legend_units) for y in recipe.y]]!r}",
         f"PALETTE = {palette!r}",
@@ -3965,8 +4001,9 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
             "                color = PALETTE[yi % len(PALETTE)]",
         ]
     else:
+        size = _figsize(style, "2" if binned else "len(panels)")
         L += [
-            f"    fig, axes = plt.subplots(1, len(panels), sharey=True, figsize={_figsize(style, 'len(panels)')}, squeeze=False)",
+            f"    fig, axes = plt.subplots(1, len(panels), sharey=True, figsize={size}, squeeze=False)",
             "    pools = []",
             "    for pi, (p, ax) in enumerate(zip(panels, axes[0])):",
             "        for gi, g in enumerate(groups):",
@@ -4103,6 +4140,13 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
             "        if pi == 0:",
             "            ax.set_ylabel(YLABEL)",
         ]
+    if binned:
+        # 标出实际区间而非伪造中点、等宽直方柱或折算密度。
+        L += [
+            "        ax.yaxis.set_offset_position('right')",
+            "        ax.set_xticks([float(r[0]) for r in rows])",
+            "        ax.set_xticklabels([r[1] for r in rows], rotation=45, ha='right')",
+        ]
     if x_is_date:
         L += _date_ticks(entry.summary)
     if recipe.scale in ("log_y", "log_xy"):
@@ -4130,7 +4174,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         and recipe.scale in ("linear", "log_y")
     ):
         L.append("        ax.set_xticks(range(0, 24, 4))")
-    elif not x_is_date and not large and recipe.scale in ("linear", "log_y"):
+    elif not binned and not x_is_date and not large and recipe.scale in ("linear", "log_y"):
         L += [
             "        if all(float(x).is_integer() for xs, _vs in pools for x in xs):",
             "            ax.locator_params(axis='x', integer=True)  # 整数步（第几步、第几次）：不标半步",
@@ -4167,6 +4211,12 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         "    if handles:",
         f"        axes[0][0].legend(handles=handles, frameon={bool(style['legend_frame'])!r}{handle_length})",
     ]
+    if binned:
+        L += [
+            "    if handles:",
+            "        fig.tight_layout()",
+            "        build_legend(axes[0][0], outside=True)",
+        ]
     L += _footer(recipe, style)
     L += [
         f"    fig.savefig(Path(__file__).resolve().parent / {stem + '.pdf'!r})",
@@ -4660,7 +4710,7 @@ def _value_label(recipe, summary) -> str:
     if summary and recipe.stack and summary.section_details:
         if summary.sections == "panels":
             return summary.section_details[0]
-        if summary.sections in ("rows", "factors"):
+        if summary.sections in ("rows", "factors", "biological"):
             quantities = {c.rpartition(adf.LAYER_SEP)[0] for c in recipe.stack}
             if len(quantities) == 1 and quantities.issubset(summary.section_details):
                 return next(iter(quantities))
@@ -4725,7 +4775,8 @@ def _xlsx_table_expr(entry, data: str, sheet: str) -> str:
     """摘要记了「跳过标题行、表头在第几行」才多写这一项，其余（常态）与此前逐字相同。"""
     if entry.summary.sections:
         details = f", {entry.summary.section_details!r}" if entry.summary.section_details else ""
-        return f"read_sections_xlsx({data}, {sheet}, {entry.summary.sections!r}{details})"
+        area = f", region={entry.summary.region!r}" if entry.summary.region else ""
+        return f"read_sections_xlsx({data}, {sheet}, {entry.summary.sections!r}{details}{area})"
     if entry.summary.spatial_grid:
         return f"read_spatial_xlsx({data}, {sheet})"
     row = entry.summary.header_row

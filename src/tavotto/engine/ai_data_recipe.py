@@ -3138,7 +3138,7 @@ def stack_view(
                 else ([by if factors else x, list(labels)] if labels else [])
             ),
             **({"errs": list(errs)} if errs else {}),
-            keep_gaps=s.sections not in ("rows", "panels", "factors"),
+            keep_gaps=s.sections not in adf.GROUP_SECTIONS,
             **({"factors": list(factors), "x_name": STACK_FACTOR} if factors else {}),
         )
     return replace(
@@ -7020,6 +7020,37 @@ def _section_comparisons(profile, entry, confirmed, values, picks):
     ):
         return None
     label, *cols = values.columns
+    if values.sections == "replicates":
+        # 每一条均值短线仅使用同一次实验、同一条件下的测量，绝不跨试验合算误差或样本量。
+        vname, cname = stack_names(cols)
+        rec = _recipe(
+            entry,
+            "points_mean",
+            "comparison",
+            [("jitter", "none", "main"), ("hline_summary", "mean_sd", "overlay")],
+            [vname],
+            x=cname,
+            group=label,
+            stack_x=label,
+            stack=tuple(cols),
+            stack_labels=tuple(cols),
+        )
+        if enforce_order(profile, [rec], confirmed=confirmed, values=values).kept:
+            roles = {
+                "x": None,
+                "y": cols,
+                "group": label,
+                "facet": None,
+                "options": {"x": cols, "y": cols, "group": [label]},
+            }
+            return Candidates(
+                entry.path,
+                entry.sheet,
+                (Candidate("points_mean", rec),),
+                confirmed=confirmed,
+                roles=roles,
+            )
+        return None
     if values.sections == "panels":
         found = (label, tuple((c, c) for c in cols))
         out = _row_group_candidates(profile, entry, found, confirmed, values, picks)
@@ -7053,28 +7084,52 @@ def _section_comparisons(profile, entry, confirmed, values, picks):
     return None
 
 
-def _interval_views(profile, entry, confirmed, s):
-    """两组走势及组间差分开画。同一次随访的上下界只跟它自己的中心值。"""
+def _section_trends(profile, entry, confirmed, s):
+    """同一个横轴上按量分图。每次随访的上下界只跟对应中心值，原始分箱频数不再做分布统计。"""
     if not isinstance(entry, adf.TableEntry) or getattr(entry, "merge", None) is not None:
         return None
-    first, second, diff = s.section_details
-    x, facet = s.columns[:2]
+    x, facet = s.columns[0], None
     recs = []
-    for ys in ((first, second), (diff,)):
-        errors = tuple(y + " 95% CI" for y in ys)
-        recs.append(
-            _recipe(
-                entry,
-                "line_err",
-                "trend",
-                [("points", "none", "main"), ("line", "none", "overlay")],
-                ys,
-                x=x,
-                facet=facet,
-                err=errors if len(ys) > 1 else errors[0],
-                err_kind=("ci95",) * len(ys) if len(ys) > 1 else "ci95",
+    quantities = {}
+    if s.sections == "followup":
+        first, second, diff = s.section_details
+        facet = s.columns[1]
+        options = list(s.section_details)
+        for ys in ((first, second), (diff,)):
+            errors = tuple(y + " 95% CI" for y in ys)
+            quantities[ys] = " / ".join(ys)
+            recs.append(
+                _recipe(
+                    entry,
+                    "line_err",
+                    "trend",
+                    [("points", "none", "main"), ("line", "none", "overlay")],
+                    ys,
+                    x=x,
+                    facet=facet,
+                    err=errors if len(ys) > 1 else errors[0],
+                    err_kind=("ci95",) * len(ys) if len(ys) > 1 else "ci95",
+                )
             )
-        )
+    else:
+        if s.sections == "bin_counts":
+            options = list(s.columns[1:])
+            quantities[tuple(options)] = s.section_details[1]
+        else:
+            options = list(s.columns[2:])
+            for title in s.section_details:
+                quantities[tuple(c for c in options if c.startswith(title + adf.LAYER_SEP))] = title
+        for ys in quantities:
+            recs.append(
+                _recipe(
+                    entry,
+                    "line_points",
+                    "trend",
+                    [("points", "none", "main"), ("line", "none", "overlay")],
+                    ys,
+                    x=x,
+                )
+            )
     order = enforce_order(profile, recs, confirmed=confirmed, values=s)
     if order.kept:
         roles = {
@@ -7082,12 +7137,12 @@ def _interval_views(profile, entry, confirmed, s):
             "y": list(order.kept[0].y),
             "facet": facet,
             "group": None,
-            "options": {"x": [x], "y": list(s.section_details), "group": [facet]},
+            "options": {"x": [x], "y": options, "group": [facet] if facet else []},
         }
         return Candidates(
             entry.path,
             entry.sheet,
-            tuple(Candidate("line_err", r, quantity=" / ".join(r.y)) for r in order.kept),
+            tuple(Candidate(r.why, r, quantity=quantities[r.y]) for r in order.kept),
             confirmed=confirmed,
             roles=roles,
         )
@@ -7121,12 +7176,12 @@ def default_candidates(
         )
         and not adf._mentioned(hint or "", values.columns if values is not None else [])
     )
-    if unasked and values and values.sections == "followup":
-        if compared := _interval_views(
+    if unasked and values and values.sections in ("followup", "bin_counts", "intervals"):
+        if compared := _section_trends(
             profile, pick_table(profile, table, sheet, hint), confirmed, values
         ):
             return compared
-    if unasked and values is not None and values.sections in ("panels", "rows", "factors"):
+    if unasked and values is not None and values.sections in adf.GROUP_SECTIONS:
         entry = pick_table(profile, table, sheet, hint)
         if compared := _section_comparisons(profile, entry, confirmed, values, original_picks):
             return compared

@@ -2688,8 +2688,8 @@
      "points_mean"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A3:L31",
     "header_rows": [
@@ -4729,8 +4729,8 @@
      "bar_points"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:AC57",
     "header_rows": [
@@ -5438,8 +5438,8 @@
      "bar_points"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "B4:K9",
     "header_rows": [

@@ -881,13 +881,7 @@ def region_cells(numbers, cells, region):
     if m is None:
         raise ValueError("region")
 
-    def col(letters):
-        n = 0
-        for ch in letters:
-            n = n * 26 + ord(ch) - 64
-        return n - 1
-
-    c0, r0, c1, r1 = col(m[1]), int(m[2]), col(m[3]), int(m[4])
+    c0, r0, c1, r1 = _region_column(m[1]), int(m[2]), _region_column(m[3]), int(m[4])
     keep = [(n, r) for n, r in zip(numbers, cells) if r0 <= n <= r1]
     return [n for n, _ in keep], [
         [r[j] if j < len(r) else "" for j in range(c0, c1 + 1)] for _, r in keep
@@ -903,11 +897,11 @@ def region_bounds(region: object) -> tuple[int, int, int, int] | None:
     m = _REGION_RE.fullmatch(region) if isinstance(region, str) else None
     if m is None:
         return None
-    c0, r0, c1, r1 = _col_index(m[1]), int(m[2]), _col_index(m[3]), int(m[4])
+    c0, r0, c1, r1 = _region_column(m[1]), int(m[2]), _region_column(m[3]), int(m[4])
     return (c0, r0, c1, r1) if c0 <= c1 and r0 <= r1 else None
 
 
-def _col_index(letters: str) -> int:
+def _region_column(letters: str) -> int:
     """Excel 列号 → 0 起的下标（`A` → 0、`AB` → 27）。"""
     n = 0
     for ch in letters:
@@ -1593,6 +1587,9 @@ LAYERS_MAX = 3
 #: 几层表头拼列名的分隔（维护者 2026-12-17 定：`Sham · 1`）
 LAYER_SEP = " · "
 
+#: 各组长度不等留下的空格是占位，并非共同横轴上的缺测。配方校验与生成脚本共用这一份口径。
+GROUP_SECTIONS = ("rows", "panels", "factors", "biological", "replicates")
+
 
 def _counter_row(cells, below) -> bool:
     """组名下面那一行是不是各组的重复编号：有字的格子全是正整数、从 1 起逐个 +1、至少重新从 1 数过一次（`1 2 3 1 2 3`），且下一行（数据）在
@@ -2013,7 +2010,7 @@ def _comparison_footer(table, numbers):
         match = _PAIR_LABEL.fullmatch(row[0].strip()) if row else None
         if not match:
             break
-        pair = frozenset(map(_col_index, match.groups()))
+        pair = frozenset(map(_region_column, match.groups()))
         values = [(j, c) for j, c in enumerate(row) if j and c.strip()]
         if len(pair) != 2 or max(pair) >= width or pair in pairs or len(values) != 1:
             return None
@@ -2064,7 +2061,7 @@ def clip_merges(merges, region: str):
     """横向合并（`(行号, 首列, 末列)`）裁到 `region` 里、列号改成从这一块的第一列数。"""
     m = re.fullmatch(r"([A-Z]+)(\d+):([A-Z]+)(\d+)", region)
     assert m is not None
-    c0, c1 = _col_index(m[1]), _col_index(m[3])
+    c0, c1 = _region_column(m[1]), _region_column(m[3])
     r0, r1 = int(m[2]), int(m[4])
     return [
         (row, max(a, c0) - c0, min(b, c1) - c0)
@@ -4519,6 +4516,308 @@ def followup_intervals(table, numbers, merges):
     return header, body, origins, tuple(head)
 
 
+def replicate_panels(table, numbers, spans):
+    """并排的重复实验，各段同一组条件且各有唯一重复编号。长短不齐的条件不是配对记录。"""
+    a, b = spans[0]
+    header = [c.strip() for c in table[0][a:b]]
+    if (
+        not 3 <= len(header) <= 13
+        or not all(header)
+        or len(set(header)) != len(header)
+        or not re.fullmatch(
+            r"(?i)(?:replicate|repeat|重复)(?:[ _-]*(?:id|number|no\.?|#|编号))?", header[0]
+        )
+        or any(parse_cell(c)[0] != "text" for c in header[1:])
+    ):
+        return None
+    body, origins, ids = [], [], set()
+    for a, b in spans:
+        if [c.strip() for c in table[0][a:b]] != header:
+            return None
+        start = len(body)
+        ident = None
+        for n, row in zip(numbers[1:], table[1:]):
+            if not any(row[a:b]):
+                continue
+            value = row[a].strip()
+            if not re.fullmatch(r"[1-9]\d{0,4}", value) or (ident and value != ident):
+                return None
+            ident = value
+            cells = row[a + 1 : b]
+            if not any(cells) or any(c.strip() and parse_cell(c)[0] != "numeric" for c in cells):
+                return None
+            body.append([f"{header[0]} {value}", *cells])
+            origins.append(n)
+        if (
+            not ident
+            or ident in ids
+            or any(
+                sum(bool(row[j].strip()) for row in body[start:]) < 2 for j in range(1, len(header))
+            )
+        ):
+            return None
+        ids.add(ident)
+    return header, body, origins, ()
+
+
+def nested_replicates(table, numbers):
+    """两层明确标为生物学和技术重复的平衡设计。先在每次生物学重复内平均，不能把读数个数当样本量。"""
+    if not 5 <= len(table) <= 60 or not 5 <= len(table[0]) <= 96:
+        return None
+
+    def flags(row, kind):
+        result = {}
+        for j, cell in enumerate(row):
+            if not cell.strip():
+                continue
+            m = re.fullmatch(
+                kind + r"[\s_-]*(?:rp|rep(?:licate)?)[\s_#-]*(\d+)", cell.strip(), re.I
+            )
+            if not m:
+                return {}
+            result[j] = int(m[1])
+        return result
+
+    i = next((k for k, row in enumerate(table[:4]) if flags(row, r"bio(?:logical)?")), None)
+    if not i or i + 3 >= len(table):
+        return None
+    bios = flags(table[i], r"bio(?:logical)?")
+    tech = flags(table[i + 1], r"tech(?:nical)?")
+    left = min(bios) - 1
+    if left < 0 or not 2 <= len(bios) <= 12 or len(set(bios.values())) != len(bios):
+        return None
+    if not tech or min(tech) != left + 1 or not bios.keys() <= tech.keys():
+        return None
+
+    def caption(row):
+        return parse_cell(row[left])[0] == "text" and all(
+            j == left or not c.strip() for j, c in enumerate(row)
+        )
+
+    if not all(caption(row) for row in table[:i]):
+        return None
+    title = table[i - 1][left].strip()
+    if len(title) > 64 or " · " in title:
+        return None
+    end = len(table) - int(caption(table[-1]) and "rep" in table[-1][left].lower())
+    origins = numbers[i + 2 : end]
+    if len(origins) < 2 or numbers[end - 1] - numbers[i] != end - i - 1:
+        return None
+    rows = table[i + 2 : end]
+    names = [row[left].strip() for row in rows]
+    if len(set(names)) != len(names) or any(parse_cell(s)[0] != "text" for s in names):
+        return None
+    if any(any(c.strip() for c in r[:left]) for r in rows):
+        return None
+
+    body = [[name] for name in names]
+    quantity = title + " (mean per biological replicate)"
+    header = ["Group"]
+    pattern = None
+    for a, b in zip(bios, [*list(bios)[1:], len(table[0])]):
+        while b > a and all(not row[b - 1].strip() for row in rows):
+            b -= 1
+        marks = [j for j in tech if a <= j < b]
+        ids = [tech[j] for j in marks]
+        if len(marks) < 2 or len(set(ids)) != len(ids) or (b - a) % len(marks):
+            return None
+        width = (b - a) // len(marks)
+        if marks != list(range(a, b, width)) or (pattern and pattern != (ids, width)):
+            return None
+        pattern = (ids, width)
+        header.append(quantity + " · " + table[i][a].strip())
+        for row, dest in zip(rows, body):
+            cells = [parse_cell(c) for c in row[a:b]]
+            if any(tag != "numeric" or abs(x) > 1e140 for tag, x in cells):
+                return None
+            dest.append(str(math.fsum(x for _, x in cells) / len(cells)))
+    if len(tech) != len(bios) * len(pattern[0]):
+        return None
+    return header, body, origins, (quantity,)
+
+
+def bin_counts(table, numbers, merges):
+    """时间分箱已给频数。只有单位逐行一致、坐标递增，才拆开数字和单位。"""
+    if not 5 <= len(table) <= 1002 or not 3 <= len(table[0]) <= 9:
+        return None
+    title = table[0][1].strip()
+    head = [s.strip() for s in table[1]]
+    if (
+        not re.match(r"(?i)(?:no\.? of |number of |counts?\b|frequency\b|频数|数量)", title)
+        or any(table[0][:1] + table[0][2:])
+        or list(merges) != [(numbers[0], 1, len(head) - 1)]
+        or not re.fullmatch(r"(?i)(?:bin(?:ning)? time|time bin|时间分箱)", head[0])
+        or not all(head)
+        or len(set(head)) != len(head)
+    ):
+        return None
+    body = []
+    unit = None
+    previous = -math.inf
+    for x, *counts in table[2:]:
+        m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(ns|µs|μs|us|ms|s|min|h|d)", x.strip())
+        if not m or (unit and unit != m[2]) or not previous < float(m[1]) < math.inf:
+            return None
+        for cell in counts:
+            tag, value = parse_cell(cell)
+            if tag != "numeric" or value < 0 or not value.is_integer():
+                return None
+        previous, unit = float(m[1]), m[2]
+        body.append([m[1], *counts])
+    return head, body, numbers[2:], (unit, title)
+
+
+def interval_profiles(table, numbers, merges):
+    """不同宽度的分箱作有序标签。原值与降幅分图，其他段须能按分箱复核为相同降幅或其差值。"""
+    if not 5 <= len(table) <= 60 or not 4 <= len(table[0]) <= 49 or not 1 <= len(merges) <= 6:
+        return None
+    titles = [i for i, r in enumerate(table) if r[1].strip() and not any(r[:1] + r[2:])]
+    if (
+        not titles
+        or titles[0] > 1
+        or titles[0] == 1
+        and (any(table[0][1:]) or parse_cell(table[0][0])[0] != "text")
+    ):
+        return None
+    axis = table[titles[0]][1].strip()
+    size = next((b for n, a, b in merges if n == numbers[titles[0]] and a == 1), 0)
+    if not 3 <= size <= 24 or len(titles) != len(merges) or not re.search(r"[^\W\d_]", axis):
+        return None
+
+    def edges(cells):
+        out = []
+        for s in cells:
+            m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*[-–]\s*(\d+(?:\.\d+)?)", s.strip())
+            if (
+                not m
+                or not float(m[1]) < float(m[2]) < math.inf
+                or out
+                and out[-1][1] != float(m[1])
+            ):
+                return None
+            out.append((float(m[1]), float(m[2])))
+        return out
+
+    def same(x, y):
+        return all(math.isclose(a, b, rel_tol=1e-7, abs_tol=1e-9) for a, b in zip(x, y))
+
+    # 只有校验通过才用随后重复印出的降幅证明缺表头的原值段沿用同一套分箱。
+    labels = []
+    raw, reductions, changes, copies = [], [], [], []
+    missing = False
+    for i, end in zip(titles, [*titles[1:], len(table)]):
+        width = next((b for n, a, b in merges if n == numbers[i] and a == 1), 0)
+        if table[i][1].strip() != axis or width not in (size, 2 * size) or i + 1 >= end:
+            return None
+        stride = width // size
+        start = i + 1
+        if not table[start][0].strip():
+            bins = [c.strip() for c in table[start][1:] if c.strip()]
+            if (
+                len(bins) != size
+                or bins != [c.strip() for c in table[start][1 : width + 1 : stride]]
+                or not edges(bins)
+            ):
+                return None
+            if labels and edges(labels) != edges(bins):
+                return None
+            labels = labels or bins
+            start += 1
+        elif not labels or stride != 1:
+            return None
+        else:
+            missing = True
+        rows = []
+        for row in table[start:end]:
+            name = row[0].strip()
+            cells = [c for c in row[1 : width + 1] if c.strip()]
+            if not name or " · " in name or any(row[width + 1 :]) or len(cells) != size:
+                return None
+            if not any(row[1 + j : width + 1 : stride] == cells for j in range(stride)):
+                return None
+            parsed = [parse_cell(c) for c in cells]
+            if any(k != "numeric" or abs(x) > 1e120 for k, x in parsed):
+                return None
+            rows.append((name, cells, [x for _, x in parsed]))
+        if not rows:
+            return None
+        if stride == 1:
+            # 相邻的 before / after 必须除这两个词之外完全同名，且每一对都有唯一吻合的百分比降幅。
+            pairs = len(rows) // 3
+            if not 1 <= pairs <= 4 or len(rows) != 3 * pairs:
+                return None
+            pending = rows[2 * pairs :]
+            if not all(re.search(r"(?i)%\s*reduction\b", name) for name, _, _ in pending):
+                return None
+            for k in range(0, 2 * pairs, 2):
+                x, _, xs = rows[k]
+                y, _, ys = rows[k + 1]
+                if (
+                    x == y
+                    or re.sub(r"(?i)\bbefore\b", "after", x.casefold()) != y.casefold()
+                    or min(xs) <= 0
+                    or min(ys) < 0
+                ):
+                    return None
+                diff = [(a - b) / a * 100 for a, b in zip(xs, ys)]
+                found = [r for r in pending if same(r[2], diff)]
+                if len(found) != 1:
+                    return None
+                reductions.extend(found)
+                pending.remove(found[0])
+            raw.append(rows[: 2 * pairs])
+        else:
+            previous = None
+            for r in rows:
+                if re.search(r"(?i)incremental\s*%", r[0]):
+                    if previous is None or not any(
+                        same(v, [x + y for x, y in zip(r[2], previous)]) for _, _, v in reductions
+                    ):
+                        return None
+                    changes.append(r)
+                    previous = None
+                elif any(same(v, r[2]) for _, _, v in reductions):
+                    copies.append(r[2])
+                    previous = r[2]
+                else:
+                    return None
+    if not raw or missing and not all(any(same(v, w) for w in copies) for _, _, v in reductions):
+        return None
+    groups = [(f"Readings {i + 1}", g) for i, g in enumerate(raw)]
+    groups.append(("Reduction (%)", reductions))
+    if changes:
+        groups.append(("Change (percentage points)", changes))
+    if len(groups) > 4 or any(len(g) > 8 for _, g in groups):
+        return None
+    header = ["Bin", axis] + [title + " · " + name for title, g in groups for name, _, _ in g]
+    if len(set(header)) != len(header):
+        return None
+    body = [
+        [str(i + 1), s, *[v[i] for _, g in groups for _, v, _ in g]] for i, s in enumerate(labels)
+    ]
+    return header, body, [numbers[titles[0] + 1]] * size, tuple(title for title, _ in groups)
+
+
+def picked_cells(numbers, table, merges, region):
+    """空行留在区域外。父进程和脚本先按 Excel 坐标裁，再应用块内的表头。"""
+    kept = [
+        (n, r) for n, r in zip(*region_cells(numbers, table, region)) if any(c.strip() for c in r)
+    ]
+    return [r for _, r in kept], [n for n, _ in kept], clip_merges(merges, region)
+
+
+def panel_reading(table, numbers, merges):
+    """已由用户确定的一个面板或一整页，共用同一套结构与数值检查。"""
+    if not table or len(numbers) != len(table):
+        return None
+    if merges:
+        if found := bin_counts(table, numbers, merges):
+            return ("bin_counts", *found)
+        if found := interval_profiles(table, numbers, merges):
+            return ("intervals", *found)
+    return None
+
+
 def measured_sections(table, numbers, merges):
     """多段数据在整张表上取证；表头或区域已指定时不用。"""
     if (
@@ -4528,7 +4827,11 @@ def measured_sections(table, numbers, merges):
         or any(len(r) != len(table[0]) for r in table)
     ):
         return None
+    if found := panel_reading(table, numbers, merges):
+        return found
     if spans := same_spans(table):
+        if not merges and (found := replicate_panels(table, numbers, spans)):
+            return ("replicates", *found)
         if found := paired_curves(table, numbers, merges, spans):
             return found
         if found := parallel_sections(table, numbers, merges, spans):
@@ -4539,6 +4842,8 @@ def measured_sections(table, numbers, merges):
         if found := repeated_panels(table, numbers, merges):
             return ("panels", *found)
         return None
+    if found := nested_replicates(table, numbers):
+        return ("biological", *found)
     if found := recorded_runs(table, numbers):
         return ("runs", *found, ())
     if found := repeated_rows(table, numbers):
@@ -4659,7 +4964,7 @@ def _summarize_book(
 
     def down_merges(region, drop=()):
         # 竖着的合并，列号改成从读进来的第一列数（只读一块、删掉了左边的空列时）
-        c0 = _col_index(re.match(r"[A-Z]+", region)[0]) if region else 0
+        c0 = _region_column(re.match(r"[A-Z]+", region)[0]) if region else 0
         first = c0 + next(i for i in range(len(drop) + 1) if i not in drop)
         return tuple((a, b, c - first) for a, b, c in getattr(book, "down_merges", ()))
 
@@ -4893,6 +5198,36 @@ def _summarize_book(
             return region if exc.code == "data_header_invalid" else None
         return None
 
+    def section_summary(sections, region, nums):
+        mode, header, body, origins, details = sections
+        # 区域清单要取表头上方的标题。转置后首行的来源正是区间标签行。
+        line = (
+            origins[0]
+            if mode == "intervals"
+            else nums[1]
+            if mode == "bin_counts"
+            else origins[0] - 1
+        )
+        got = _summarize(
+            [header, *body],
+            row_numbers=[line, *origins],
+            header_line=line if region else None,
+            path_name=book.name,
+            sha256=book.raw_sha256,
+            size=book.size,
+            sheet=info.name,
+            keep_rows=keep_rows,
+            parse=parse_cell,
+            fill_once=False,
+        )
+        if mode == "followup":
+            got = replace(got, stated_errors=tuple((name + " 95% CI", name) for name in details))
+        if mode == "curves":
+            got = replace(got, stated_errors=((header[2], header[1]),))
+        if mode == "bin_counts":
+            got = replace(got, col_units={header[0]: details[0]})
+        return replace(got, kind=kind, sections=mode, section_details=details, region=region)
+
     if v2 and region is not None:
         # 调用方点名的一块（ADR 0249 第 3 期）：与自己认出的块同一套读法（裁块、合并单元格裁到块内、表头行在块里），只是范围不由 `xlsx_region` 定
         bounds = region_bounds(region)
@@ -4900,44 +5235,17 @@ def _summarize_book(
             raise DataSourceError("data_header_invalid")
         if header_row is not None and not bounds[1] <= header_row <= bounds[3]:
             raise DataSourceError("data_header_row_invalid")
-        kept = [
-            (n, r)
-            for n, r in zip(*region_cells(numbers, table, region))
-            if any(c.strip() for c in r)
-        ]
-        if not kept:
+        rows, nums, mg = picked_cells(numbers, table, merges, region)
+        if not rows:
             raise DataSourceError("data_header_invalid")
-        return read(
-            [r for _, r in kept],
-            [n for n, _ in kept],
-            clip_merges(merges, region),
-            region,
-            bounds[0],
-            header_row,
-        )
+        if kind == "xlsx" and header_row is None and (sections := panel_reading(rows, nums, mg)):
+            return section_summary(sections, region, nums)
+        return read(rows, nums, mg, region, bounds[0], header_row)
     if v2 and kind == "xlsx" and len(numbers) == len(table):
         if header_row is None and len(table) > 1:
             sections = measured_sections(table, numbers, merges)
             if sections and (sections[0] != "runs" or conventions.time_axis(sections[1][0])):
-                mode, header, body, origins, details = sections
-                got = _summarize(
-                    [header, *body],
-                    row_numbers=[origins[0] - 1, *origins],
-                    path_name=book.name,
-                    sha256=book.raw_sha256,
-                    size=book.size,
-                    sheet=info.name,
-                    keep_rows=keep_rows,
-                    parse=parse_cell,
-                    fill_once=False,
-                )
-                if mode == "followup":
-                    got = replace(
-                        got, stated_errors=tuple((name + " 95% CI", name) for name in details)
-                    )
-                if mode == "curves":
-                    got = replace(got, stated_errors=((header[2], header[1]),))
-                return replace(got, kind=kind, sections=mode, section_details=details)
+                return section_summary(sections, None, numbers)
         if header_row is None and len(table) > 1 and not merges:
             header = [h.strip() for h in table[0]]
             if category := _register_column(header, table[1:]):
@@ -4971,7 +5279,7 @@ def _summarize_book(
                     for n, r in zip(*region_cells(numbers, table, region))
                     if any(c.strip() for c in r)
                 ]
-                c0 = _col_index(re.match(r"[A-Z]+", region)[0])
+                c0 = _region_column(re.match(r"[A-Z]+", region)[0])
                 return read(
                     [r for _, r in kept],
                     [n for n, _ in kept],
@@ -4996,7 +5304,7 @@ def _summarize_book(
             if any(c.strip() for c in r)
         ]
         nums_r, cells_r = [n for n, _ in kept], [r for _, r in kept]
-        c0 = _col_index(re.match(r"[A-Z]+", region)[0])
+        c0 = _region_column(re.match(r"[A-Z]+", region)[0])
         try:
             return read(cells_r, nums_r, clip_merges(merges, region), region, c0)
         except LevelRowUnsure:
