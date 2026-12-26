@@ -72,6 +72,8 @@ AXES_KEYS = (
     "gridlines",
     "grid_dash_stroke",
     "data_on_top",
+    "clip_data",
+    "grid_on_top",
     "reference_dash_stroke",
     "polar",
     "inner_angular_axis",
@@ -285,6 +287,7 @@ GROUP_MARKER_KEYS = (
     "offset_y",
     "offset_x",
     "stroke_width",
+    "min_stroke",
     "interior",
     "stem_bounds",
 )
@@ -571,7 +574,9 @@ POLAR_INTERVALS_KEYS = (
     "radial_intervals",
     "label_angle_deg",
     "angular_rim",
+    "label_box",
 )
+POLAR_LABEL_BOX_KEYS = ("angle_gap", "radial_gap")
 INTERVAL_RIM_KEYS = ("color", "linewidth", "length", "minor_count", "major", "minor")
 
 # Page objects and worksheet references

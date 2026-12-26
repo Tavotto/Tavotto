@@ -41,7 +41,16 @@ const rDialogFixKey = (script: string) => `r-dialog:${script}`
  * 「用 R 运行」对话框（ADR 0224）。图形对象名可以留空：先让后端**只解析、不执行**地找脚本里的 ggplot 对象——
  * 只有一个就直接用；多个让用户选（名字 + 行号）；一个变量都没有但脚本 print / ggsave 过图就取 `last_plot()`；都没有给「一张都没找到」。
  */
-export function NativeGgplotDialog({ script, onClose }: { script: string; onClose: () => void }) {
+export function NativeGgplotDialog({
+  script,
+  onClose,
+  onStarted,
+}: {
+  script: string
+  onClose: () => void
+  /** 脚本真的跑起来了（不是取消）：之后由会话卡接着展示 */
+  onStarted?: () => void
+}) {
   useTranslation('workspace')
   const [object, setObject] = useState('')
   const [rscript, setRscript] = useState('')
@@ -108,7 +117,9 @@ export function NativeGgplotDialog({ script, onClose }: { script: string; onClos
       ...(rscript.trim() ? { rscript: rscript.trim() } : {}),
       ...(library.trim() ? { library: library.trim() } : {}),
     })
-    if (owner.still()) onClose()
+    if (!owner.still()) return
+    onStarted?.()
+    onClose()
   }
 
   const run = async () => {

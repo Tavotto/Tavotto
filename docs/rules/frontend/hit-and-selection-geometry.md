@@ -44,6 +44,11 @@ order: 190
   ShapeView 显示、透明命中层、覆盖层选中描示**三处唯一的一份轮廓**
   （椭圆/三角/菱形/多边形/大括号；矩形不在此列，直线走端点那套）。
   看护 `pathGeom.test.ts` / `elementPathSelection.test.tsx` / `shapeOutline.test.tsx`。
+- **第一下点击让版面挪了的双击（issue #3588）**：1280 以下第一下点中图内元素会换左右栏、重新
+  取景，第二下按到的已经是别处（另一个元素或盖上来的属性栏），只改 `onDoubleClick` 接不住。
+  `canvas/carriedDoubleClick` 在 window 捕获阶段认第二下：同一处、500ms 内、且取景变了或指针下不再是
+  舞台时，整下收掉，松手时做第一下那一点的双击动作；版面没挪一个事件都不拦。属性栏打开不延迟。
+  看护：`canvas/carriedDoubleClick.test.tsx`、`e2e/narrow-dblclick.spec.ts`。
 - **重叠候选之间的轮换**（2026-09-03，issue #216）：`pickElement` 只回答得了
   「点这儿选谁」，重叠到**评分逐位相同**时给不出第二个答案——twinx 的孪生轴
   与宿主 bbox 一模一样、role 同为 `axes`，先登记的宿主恒胜，twin 容器直选

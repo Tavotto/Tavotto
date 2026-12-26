@@ -108,6 +108,8 @@ COS 上传地址复用 `diagsend.validate_upload_url`（同一条 `_COS_HOST` �
   - **轮次预算按实际读到的字节扣**（不论类型 / 魔数是否通过），单次读取上限 `min(10 MiB, 剩余预算) + 1`，预算耗尽即停本轮——否则白名单服务对每个小图返回 10 MiB+1 的垃圾，80 次请求都读完又丢弃，绕过 64 MiB 边界。故障转移时首选线路被换掉的 5xx 错误体同样实际读了，`_failover(…, spent)` 累计每次尝试的读取量，附图循环按累计值扣。
   - **附图目录删除失败由有界扫尾重新发现**：`rmtree` 不再 `ignore_errors`；失败只记日志（编号与异常类型），**不再记“待删队列”**（队列要截断，截断就会丢凭据；旧 JSON 里的 `pending_asset_deletes` 容忍并忽略）。磁盘本身就是凭据：每次 `_load_pruned_locked`（含 `poll_once`）列出 `contact_assets/`，名字合规却不属于现存记录的 `<mid>`、以及现存记录里已不存在的回信 `<mid>/<rid>`，每次最多尝试删 20 个（起点逐次轮转，持续失败的不会饿死其余）；名字不合规的不碰。`forget` 的返回与界面不变。
 
+**修订（2026-12-26）：桌面壳放行 `about:srcdoc`。** macOS 的 WebKit 把 iframe 的导航也交给壳的 `on_navigation`，`navigation_allowed` 原先拒掉 `about:srcdoc`，HTML 回信在 macOS 桌面版里只剩一张 120 px 高的空白信纸（来信 TVM-TGKP）。现在只放行这一个完整地址；新窗口请求照旧拒。Windows 的 WebView2 只问主框架，不受影响。
+
 未验证（NOT_RUN）：真实服务器的附图端点与 Worker 放行；Tauri 真机里 srcdoc iframe 内 `target=_blank` 是否确实交给系统浏览器（macOS WKWebView / Windows WebView2）；真实 nh3 输出里 `asset:` 之外的写法。
 
 ## 修订（2026-11-02）：反馈包回信

@@ -93,7 +93,7 @@ describe('一行「期刊」', () => {
     seed()
     await mount()
     const order = [...document.querySelectorAll('[data-data-role]')].map((e) => e.getAttribute('data-data-role'))
-    expect(order).toEqual(['journal', 'x', 'y', 'group'])
+    expect(order).toEqual(['journal', 'reference', 'x', 'y', 'group'])
     const row = q('[data-data-role="journal"]')!
     expect(row.textContent).toContain('期刊')
     expect(row.querySelector('[data-draft-journal-picker]')!.textContent).toContain('选择期刊')
@@ -223,7 +223,7 @@ describe('控件下面一行灰字（按 … 出图）', () => {
     await mount()
     const row = q('[data-data-role="journal"]')!
     expect(row.lastElementChild).toBe(q('[data-data-spec]'))
-    expect(q('[data-data-spec]')!.className).toContain('pl-[calc(56px+1rem)]')
+    expect(q('[data-data-spec]')!.className).toContain('pl-[calc(60px+1rem)]')
     expect(row.className).toContain('mb-3')
   })
 

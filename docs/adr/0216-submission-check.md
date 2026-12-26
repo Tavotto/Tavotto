@@ -64,7 +64,7 @@
 - 一键改的按钮只在**有结构化数值**时出现；期刊库里只有原话的项（如只写了「preferably Helvetica or Arial」、没有字体名单）只能「看过了」，要先在期刊库补成结构化事实，按钮才出现。
 - 按钮的目标值取期刊库里**所有**带数值的条目，不只取预检判过的那些。不折进预检的数值（`affects: info`）也算，例如 Nature 的「最大 7 pt」：它早已存成数值，只是原文写的是 should，`qualifier` 记为 `recommended`，所以预检不判（同句的 5 pt 下限是 `advice`，只给建议，不进判据）。一键改只在这个对话框里读这些值，**不改预检的折叠规则**，免费预检的结论一条不变。
 - 同一份指南里互相牵制的条目不能各改各的：Nature 的 7 pt 上限原文是「all other text」，分图标签另有「8 pt bold」。「改成 7 pt」要跳过分图标签；期刊库里没有能区分它们的结构化事实时，这颗按钮不出现。
-- 不承诺做不到的：没有 CMYK 导出（只出 RGB，期刊要 CMYK 时进「需要你确认」）；文件命名只有原文一句话时，按用户选的命名起名并在报告里引原文，不说「已按要求命名」；产物核验没核到的项（`unknown`）报告里写「没核到」，不写「已核验」。
+- 不承诺做不到的：普通导出没有 CMYK（只出 RGB）；只收 CMYK 的刊由投稿核对保存时转换（ADR 0256），转不了的仍是 RGB 并照实写明；文件命名只有原文一句话时，按用户选的命名起名并在报告里引原文，不说「已按要求命名」；产物核验没核到的项（`unknown`）报告里写「没核到」，不写「已核验」。
 - 报告页脚一句：「这份报告只说明 Tavotto 量了什么、改了什么；以期刊最新的作者指南为准。」
 
 ### 五、失败与兜底（所有终态）
@@ -103,7 +103,7 @@
    - 一块画布导出一个文件（`scope=canvas`），名字按起步页的命名（Figure N / FigN / 画布名）、编号按画布顺序，跳过的画布照样占号；格式与 ppi 初值取 `journalExport` 的建议。
    - 出图走**同一个导出服务**：开源路由 `POST /api/pro/submission-check/export/start`（`{folder, request}`）判 `submission-pack` 后调 `/api/export/start` 的本体（`_start_export_job(spec, out_dir)`），落盘、原子性、核验（ADR 0068 manifest）、撞名问一次（`overwrite: ask`）全部照旧，进度仍走 `/api/export/state`。导出的 ADR 0031「五端点一服务」不变：这条路由只是换了目标目录的入口，不另写一套落盘。
    - 核对报告 `POST /api/pro/submission-check/report`（判 `submission-pack`）：前端按界面语言写好每一格文字（期刊、文件表、逐条要求、原话 / 截图、出处、页脚），`engine/submissionreport.py` 只排版不判断，用 RenderCore 的画布合成逐页排 A4（文字折行、中日韩落 Noto），原文截图由前端转成 PNG 送来（父进程不解 webp），逐页 `save_pdf` 后 `concat_pdf` 成一份。不引新的 PDF 库。
-   - 「核验」一栏只照 manifest 写：`verified` 的项写已核验，`unknown` / 没有 manifest 写「没核到」，`failed` 照实写；颜色模式不在核验项里，CMYK 照旧留在「需要你确认」。
+   - 「核验」一栏只照 manifest 写：`verified` 的项写已核验，`unknown` / 没有 manifest 写「没核到」，`failed` 照实写；颜色模式不在 manifest 里，按回执的 `color_space`（打开成品量出）下结论（ADR 0256）。
 
 ### 九、组件命令 `submission_check.plan`（0198 §三：只给数字与结构）
 

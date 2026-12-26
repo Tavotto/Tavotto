@@ -417,6 +417,7 @@
     "viewFiles": "Ver archivos",
     "viewResult": "Ver",
     "journalUnlisted": "{{journal}} no incluye {{format}} entre sus formatos",
+    "journalPartial": "{{journal}} recomienda {{format}} solo para algunas figuras",
     "journalDpi": "Requisitos de {{journal}} (dpi)\n{{detail}}",
     "runningScripts": "Ejecutando scripts…",
     "autoRunFailed": "No se pudieron ejecutar los scripts de {{files}}. Revise los scripts y vuelva a intentarlo."
@@ -2947,6 +2948,8 @@
     "panelHistoricalNotice": "Este origen histórico guardado se refiere a recomendaciones posteriores a la aceptación en principio. Los requisitos vigentes no se han verificado; consulte las directrices de la revista.",
     "unspecified": "No consta en esta instantánea",
     "hasRequirement": "Hay un requisito",
+    "fontEmbed": "Todas incrustadas",
+    "fontEmbedOrOutline": "Incrustadas o convertidas en trazados",
     "strengthRequired": "Obligatorio",
     "strengthRecommended": "Recomendado",
     "strengthExample": "Ejemplo",
@@ -2957,6 +2960,8 @@
     "quotaLater": "Se agotó por ahora la cuota de revistas; vuelva a intentarlo más tarde",
     "needsNetwork": "Esta revista requiere conexión para descargarse",
     "yes": "Sí",
+    "labelUpper": "Mayúsculas",
+    "labelLower": "Minúsculas",
     "no": "No",
     "noLimit": "Sin límite",
     "formatsPreferred": "Preferidos: {{list}}",
@@ -2996,7 +3001,11 @@
       "page_columns": "Anchos de columna",
       "v2_raster_dpi_dpi": "Mapa de bits",
       "v2_font_family": "Fuente",
+      "v2_font_embedding": "fuentes incrustadas",
       "v2_font_size_pt": "Tamaño de fuente",
+      "v2_figure_file_size_KB": "Tamaño por archivo",
+      "v2_figure_file_size_MB": "Tamaño por archivo",
+      "v2_figure_file_size_GB": "Tamaño por archivo",
       "v2_file_format": "Formato de archivo",
       "v2_color_mode": "Modo de color",
       "v2_min_line_width_pt": "Grosor de línea",
@@ -3021,6 +3030,14 @@
       "min_raster_dpi_line_art": "Resolución de dibujos lineales",
       "min_raster_dpi_photo": "Resolución de fotografías",
       "min_raster_dpi_combination": "Resolución de figuras combinadas",
+      "min_width_mm": "Ancho mínimo",
+      "panel_label_case": "Letra de las etiquetas de panel",
+      "panel_label_case_advised": "Letra de las etiquetas de panel",
+      "panel_label_bold": "Etiquetas de panel en negrita",
+      "panel_label_bold_advised": "Etiquetas de panel en negrita",
+      "max_height_mm": "Alto máximo",
+      "max_height_small_mm": "Alto máximo (revistas de formato pequeño)",
+      "max_height_large_mm": "Alto máximo (revistas de formato grande)",
       "min_line_width_pt": "Grosor de línea mínimo",
       "line_widths_pt": "Grosores de línea",
       "font_family_latin_accepted": "Fuentes",
@@ -3341,6 +3358,7 @@
     "ackAllTip": "Marcar como revisado",
     "fig": {
       "width": "{{w}} mm de ancho, sin cambios",
+      "widthOnly": "{{w}} mm de ancho",
       "widthChanged": "{{from}} → {{to}} mm de ancho",
       "chooseColumn": "{{w}} mm de ancho. Elija una columna:",
       "layoutTo": "{{value}} mm",
@@ -3362,6 +3380,9 @@
     },
     "name": {
       "width_final": "Ancho",
+      "width_min": "Ancho mínimo",
+      "height_max": "Alto máximo",
+      "file_size_max": "Tamaño por archivo",
       "font_size_min": "Tamaño de fuente mínimo",
       "font_size_max": "Tamaño de fuente máximo",
       "panelLabelSize": "Tamaño de las etiquetas de panel",
@@ -3371,6 +3392,7 @@
       "other": "Requisito"
     },
     "want": {
+      "printCmyk": "CMYK para impresión",
       "atMost": "como máximo {{value}}",
       "atLeast": "como mínimo {{value}}",
       "listSep": ", "
@@ -3382,6 +3404,10 @@
       "line": "Engrosar a {{value}} pt"
     },
     "result": {
+      "willConvert": "Irá en CMYK; el color varía algo",
+      "colorShift": "El color varía algo",
+      "stillRgb": "no se convirtió a CMYK",
+      "needsConversion": "Convertir a CMYK",
       "pass": "cumple",
       "fixed": "corregido",
       "acked": "Revisado",
@@ -3389,6 +3415,10 @@
       "fixable": "Se puede corregir según las directrices",
       "confirm": "Compruébelo con las directrices",
       "not_applicable": "No se aplica",
+      "over": "Por encima del límite",
+      "under": "Por debajo del mínimo",
+      "labelMismatch": "Estilo de etiquetas distinto",
+      "notEmbedded": "fuentes no incrustadas",
       "figs": "Figura {{figs}}: {{state}}",
       "partSep": "; "
     },
@@ -3406,6 +3436,7 @@
     "back": "Atrás",
     "close": "Cerrar",
     "files": {
+      "color": "Color",
       "vector": "Vectorial",
       "ppi": "{{ppi}} ppi",
       "naming": "Nombres",

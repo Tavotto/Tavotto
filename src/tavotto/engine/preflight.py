@@ -25,6 +25,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from .. import glyphplan
 from . import interference as interference_mod, profiles as profiles_mod
+from .check_catalog import SMALL_FORMAT_WIDTH_MM
 
 SPEC_DOC = """
 figure spec（两侧同源的规范化输入）：
@@ -200,6 +201,7 @@ class _Sink:
         gids=(),
         detail: dict | None = None,
         worse: float | None = None,
+        severity: str | None = None,
     ) -> None:
         """一条检查项一个条目，命中的对象累积进 object_ids/gids。
 
@@ -224,7 +226,7 @@ class _Sink:
         if item is None:
             item = {
                 "id": check_id,
-                "severity": profiles_mod.severity_of(self.profile, check_id),
+                "severity": severity or profiles_mod.severity_of(self.profile, check_id),
                 "text": text,
                 "message": {"key": message[0], "params": message[1]},
                 "object_ids": [],
@@ -267,12 +269,226 @@ def judged_page_columns(profile: dict) -> list[dict]:
     ]
 
 
+def page_height_cap(profile: dict, width_mm: float) -> tuple[str, float] | None:
+    """这块画布的高度上限 → (规则路径, mm)；没规定 = None（ADR 0218 第 4 期）。
+
+    期刊分大小开本时，数据里不知道它是哪种，按画布宽度认：等于小开本栏宽用小开本的上限，否则用大开本的；
+    几条都管得着时取最宽松的一条（宁可少报）。与前端 `pageHeightCap` 同一口径。"""
+    widths = profile.get("widths_mm") or {}
+    tol = _num_or(widths.get("tolerance_mm"), 0.5)
+    small = abs(width_mm - SMALL_FORMAT_WIDTH_MM) <= tol
+    best: tuple[str, float] | None = None
+    for path in ("max_height_mm", "max_height_small_mm" if small else "max_height_large_mm"):
+        cap = _num(profile.get(path))
+        if cap and cap > 0 and (best is None or cap > best[1]):
+            best = (path, cap)
+    return best
+
+
+def height_tolerance(profile: dict) -> float:
+    """高度上限的容差（mm），同页宽。"""
+    return _num_or((profile.get("widths_mm") or {}).get("tolerance_mm"), 0.5)
+
+
+def over_height_cap(cap: float, height_mm: float, profile: dict) -> bool:
+    """超过高度上限没有。预检、投稿核对与一键排版共用同一容差。"""
+    return height_mm > cap + height_tolerance(profile)
+
+
+def width_tolerance(profile: dict) -> float:
+    return _num_or((profile.get("widths_mm") or {}).get("tolerance_mm"), 0.5)
+
+
+def page_width_matches(profile: dict, width_mm: float) -> bool:
+    """页宽是否落在规范的栏位里（没写栏位 = 是）。不在就由 `page-width` 报。"""
+    tol = width_tolerance(profile)
+    columns = judged_page_columns(profile)
+    return not columns or any(
+        abs(width_mm - float(c["width_mm"])) <= tol
+        if c["qualifier"] == "exact"
+        else width_mm <= float(c["width_mm"]) + tol
+        for c in columns
+    )
+
+
+def width_floor(profile: dict) -> float | None:
+    """导出图的最小宽度（mm）；没规定 = None（ADR 0218 第 4 期）。"""
+    floor = _num(profile.get("min_width_mm"))
+    return floor if floor and floor > 0 else None
+
+
+def below_width_floor(profile: dict, width_mm: float) -> bool:
+    tol = width_tolerance(profile)
+    floor = width_floor(profile)
+    return floor is not None and width_mm < floor - tol
+
+
+def reports_width_floor(profile: dict, page_w_mm: float, width_mm: float) -> bool:
+    """该不该报「图宽小于下限」，预检与投稿核对同一口径：窄于下限，且页宽那条没报、
+    这个宽度也不是期刊任何一个栏宽（单栏图本来合规，不拿文件下限否掉它）。前端 `reportsWidthFloor`。"""
+    if not below_width_floor(profile, width_mm) or not page_width_matches(profile, page_w_mm):
+        return False
+    tol = width_tolerance(profile)
+    return not any(
+        _num(c.get("width_mm")) is not None and abs(width_mm - float(c["width_mm"])) <= tol
+        for c in profiles_mod.derive_page_columns(profile)
+    )
+
+
+#: 画布上 Tavotto 自己的子图编号（`(a)` 形，大小写都认）。与 `layoutarrangeapply._SUB_LABEL` / 前端 `isSubLabel` 同一判据
+SUB_LABEL_TEXT = re.compile(r"^\([a-z]\)$", re.I)
+#: 期刊没写时的编号写法（小写、加粗）
+_PANEL_LABEL_DEFAULT = {"case": "lower", "bold": True}
+
+
+def panel_label_rule(profile: dict, key: str) -> tuple[object, bool] | None:
+    """期刊对编号 `case` / `bold` 的要求 → `(值, 是否只是建议)`；没写 = None（ADR 0218 第 4 期）。"""
+    for suffix, advised in (("", False), ("_advised", True)):
+        value = profile.get(f"panel_label_{key}{suffix}")
+        if value in ("lower", "upper") if key == "case" else isinstance(value, bool):
+            return value, advised
+    return None
+
+
+def panel_label_writing(profile: dict) -> dict:
+    """新编号怎么写：`{case, bold}`。**写法的唯一出处**（生成、检查、一键改都读它；前端 `panelLabelWriting`）。"""
+    out = dict(_PANEL_LABEL_DEFAULT)
+    for key in out:
+        rule = panel_label_rule(profile, key)
+        if rule:
+            out[key] = rule[0]
+    return out
+
+
+def panel_label_text(index: int, profile: dict) -> str:
+    upper = panel_label_writing(profile)["case"] == "upper"
+    return f"({chr((65 if upper else 97) + index)})"
+
+
+def panel_label_mismatch(profile: dict, text: str, bold: bool) -> list[str]:
+    """这一个编号哪几样和期刊写的不一样（`case` / `bold`）；不是编号 / 期刊没写 = 空。"""
+    stripped = str(text or "").strip()
+    if not SUB_LABEL_TEXT.match(stripped):
+        return []
+    bad = []
+    case = panel_label_rule(profile, "case")
+    if case and stripped[1].isupper() != (case[0] == "upper"):
+        bad.append("case")
+    weight = panel_label_rule(profile, "bold")
+    if weight and bool(bold) != weight[0]:
+        bad.append("bold")
+    return bad
+
+
+#: 不一致的那几样 → 文案 key（键写全，不拼串：i18n 死键门禁按字面量认）
+_PANEL_LABEL_MESSAGES = {
+    ("upper", "", ""): "panelLabelUpper",
+    ("lower", "", ""): "panelLabelLower",
+    ("", "bold", ""): "panelLabelBold",
+    ("", "regular", ""): "panelLabelRegular",
+    ("upper", "bold", ""): "panelLabelUpperBold",
+    ("upper", "regular", ""): "panelLabelUpperRegular",
+    ("lower", "bold", ""): "panelLabelLowerBold",
+    ("lower", "regular", ""): "panelLabelLowerRegular",
+    ("upper", "", "advised"): "panelLabelUpperAdvised",
+    ("lower", "", "advised"): "panelLabelLowerAdvised",
+    ("", "bold", "advised"): "panelLabelBoldAdvised",
+    ("", "regular", "advised"): "panelLabelRegularAdvised",
+    ("upper", "bold", "advised"): "panelLabelUpperBoldAdvised",
+    ("upper", "regular", "advised"): "panelLabelUpperRegularAdvised",
+    ("lower", "bold", "advised"): "panelLabelLowerBoldAdvised",
+    ("lower", "regular", "advised"): "panelLabelLowerRegularAdvised",
+    # 一样是要求、一样是建议：不说「要求」也不说「建议」
+    ("upper", "bold", "mixed"): "panelLabelUpperBoldMixed",
+    ("upper", "regular", "mixed"): "panelLabelUpperRegularMixed",
+    ("lower", "bold", "mixed"): "panelLabelLowerBoldMixed",
+    ("lower", "regular", "mixed"): "panelLabelLowerRegularMixed",
+}
+
+
+def _check_panel_labels(spec: dict, profile: dict, sink: _Sink) -> None:
+    """整张画布的编号写法只出一条（挂在第一个不一致的编号上）；从不说「符合」。"""
+    hits = []
+    for t in spec.get("texts") or []:
+        if t.get("hidden"):
+            continue
+        bad = panel_label_mismatch(profile, t.get("text"), t.get("bold"))
+        if bad:
+            hits.append((t, bad))
+    if not hits:
+        return
+    keys = [k for k in ("case", "bold") if any(k in bad for _, bad in hits)]
+    rules = {k: panel_label_rule(profile, k) for k in keys}
+    advised = {rules[k][1] for k in keys}
+    mode = "mixed" if len(advised) > 1 else ("advised" if True in advised else "")
+    case = rules["case"][0] if "case" in rules else ""
+    weight = ("bold" if rules["bold"][0] else "regular") if "bold" in rules else ""
+    first = next((t for t, bad in hits if "case" in bad), hits[0][0])
+    current = want = ""
+    if case:
+        current = str(first.get("text")).strip()
+        want = current.upper() if case == "upper" else current.lower()
+    sink.add(
+        "panel-label-style",
+        "子图编号写法与期刊不一致",
+        message=(_PANEL_LABEL_MESSAGES[(case, weight, mode)], {"current": current, "want": want}),
+        object_ids=[first.get("id", "")],
+        detail={
+            "label_ids": [t.get("id", "") for t, _ in hits],
+            "rule_paths": [f"panel_label_{k}{'_advised' if rules[k][1] else ''}" for k in keys],
+        },
+        severity="suggestion" if mode == "advised" else None,
+    )
+
+
+def _check_width_floor(page: dict, profile: dict, sink: _Sink) -> None:
+    # 与最大图高同一口径：单图画布 / 原图导出按图本身的导出宽度，问题挂在它身上
+    figure = page.get("figure") or {}
+    w = _num_or((figure or page).get("w_mm"), 0.0)
+    if w <= 0 or not reports_width_floor(profile, _num_or(page.get("w_mm"), 0.0), w):
+        return
+    floor = width_floor(profile)
+    advised = profiles_mod.severity_of(profile, "page-width-min") == "suggestion"
+    sink.add(
+        "page-width-min",
+        f"图宽 {w:g}mm 小于{'期刊建议' if advised else '期刊要求'}的最小宽度 {floor:g}mm",
+        message=(
+            "pageWidthMinAdvised" if advised else "pageWidthMin",
+            {"actual": f"{w:g}", "min": f"{floor:g}"},
+        ),
+        object_ids=[figure["id"]] if figure.get("id") else [],
+        detail={"page_w_mm": _r2(w), "min_mm": floor, "rule_path": "min_width_mm"},
+    )
+
+
+def _check_page_height(page: dict, profile: dict, sink: _Sink) -> None:
+    # 单图画布 / 原图导出：导出的就是那张图，按它的导出尺寸判、挂在它身上（`page.figure`，前端给）
+    figure = page.get("figure") or {}
+    w = _num_or((figure or page).get("w_mm"), 0.0)
+    h = _num_or((figure or page).get("h_mm"), 0.0)
+    found = page_height_cap(profile, w)
+    if found is None or not over_height_cap(found[1], h, profile):
+        return
+    path, cap = found
+    # 期刊只是建议时不说「规范允许」
+    advised = profiles_mod.severity_of(profile, "page-height") == "suggestion"
+    sink.add(
+        "page-height",
+        f"图高 {h:g}mm 超过{'期刊建议' if advised else '规范允许'}的最大高度 {cap:g}mm",
+        message=(
+            "pageHeightAdvised" if advised else "pageHeightMax",
+            {"actual": f"{h:g}", "max": f"{cap:g}"},
+        ),
+        object_ids=[figure["id"]] if figure.get("id") else [],
+        detail={"page_h_mm": _r2(h), "max_mm": cap, "rule_path": path},
+    )
+
+
 def _check_page(spec: dict, profile: dict, sink: _Sink) -> None:
     page = spec.get("page") or {}
     w = _num_or(page.get("w_mm"), 0.0)
     h = _num_or(page.get("h_mm"), 0.0)
     widths = profile.get("widths_mm") or {}
-    tol = _num_or(widths.get("tolerance_mm"), 0.5)
     single, double = _num(widths.get("single")), _num(widths.get("double"))
 
     # 栏位只有一种读法：`page_columns`（期刊自有栏位），没写就由 widths_mm 派生单栏 / 双栏。
@@ -281,12 +497,8 @@ def _check_page(spec: dict, profile: dict, sink: _Sink) -> None:
 
     columns = judged_page_columns(profile)
     all_cols = columns
-    exact = [c for c in all_cols if _q(c) == "exact"]
     maxes = [c for c in all_cols if _q(c) == "max"]
-    matched = any(abs(w - float(c["width_mm"])) <= tol for c in exact) or any(
-        w <= float(c["width_mm"]) + tol for c in maxes
-    )
-    if columns and not matched:
+    if not page_width_matches(profile, w):
         # detail.columns 里 exact 栏位保持 {id, width_mm}（缺省即 exact），非 exact 的带 qualifier
         col_detail = [
             {"id": c["id"], "width_mm": float(c["width_mm"])}
@@ -318,6 +530,9 @@ def _check_page(spec: dict, profile: dict, sink: _Sink) -> None:
                 "columns": col_detail,
             },
         )
+
+    _check_width_floor(page, profile, sink)
+    _check_page_height(page, profile, sink)
 
     ratios = profile.get("allowed_aspect_ratios") or []
     if ratios and w > 0 and h > 0:
@@ -2406,6 +2621,7 @@ def run(spec: dict, profile: dict, *, with_interference: bool = False) -> list[d
             if with_interference:
                 _check_panel_interference(panel, profile, sink)
     _check_texts(spec, profile, sink)
+    _check_panel_labels(spec, profile, sink)
     _check_canvas_strokes(spec, profile, sink)
     _check_canvas_text_over_figure(spec, sink)
     _check_figure_font_consistency(spec, sink)

@@ -97,7 +97,7 @@ def test_named_columns_are_groups_first(project):
 @pytest.mark.parametrize(
     ("header", "cols"),
     [
-        (["Signal", "Treatment A", "Treatment B"], (0.8, 1.0, 1.2)),  # 第一列没说自己是组
+        (["Time", "Treatment A", "Treatment B"], (0.8, 1.0, 1.2)),  # 第一列叫横轴的名字
         (["Reference", "Method"], (0.8, 0.82)),  # 两列：同一批样品的两种测法
     ],
 )

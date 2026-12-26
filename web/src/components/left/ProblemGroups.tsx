@@ -85,8 +85,8 @@ export function BasisGroup({ blocked }: { blocked: boolean }) {
   const { name, journal } = useBasisName()
   if (!journalCatalogUi()) return null
   return (
-    <section data-issues-journal data-problem-basis className="shrink-0 pt-2">
-      <TierCard>
+    // 依据是这份清单的「按什么查」，不是一条结果：不装卡，一行平铺在卡片上方，左右与抽屉标题、卡片外缘同一条线
+    <section data-issues-journal data-problem-basis className="mx-3 shrink-0">
         <JournalPicker
           anchor="data-issues-journal-picker"
           disabled={blocked}
@@ -99,7 +99,7 @@ export function BasisGroup({ blocked }: { blocked: boolean }) {
               aria-label={pr('basisAria', { name: picked ?? name })}
               // 「按《…》投稿要求检查，每项均注明要求出处」不再在卡片下面单占一行（2026-12-17 维护者：排版杂乱），收进悬停提示
               title={journal ? pr('basisHintJournal', { journal }) : undefined}
-              className={SUMMARY_ROW}
+              className={cn(SUMMARY_ROW, 'rounded-md pl-0 pr-0 text-ink-2 hover:bg-transparent hover:text-ink active:bg-transparent')}
             >
               <IconSlot>
                 <ShieldCheck size={ICON_SIZE.sm} aria-hidden className="text-ink-3" />
@@ -119,7 +119,6 @@ export function BasisGroup({ blocked }: { blocked: boolean }) {
             </button>
           )}
         />
-      </TierCard>
     </section>
   )
 }
@@ -150,20 +149,18 @@ export function NeedsHeader({
 }
 
 /**
- * 「需要处理」里没有问题（只有建议 / 无法自动检查）时的一行：与上下两张卡同一种卡片行（图标槽 + 正文），
+ * 「需要处理」里没有问题（只有建议 / 无法自动检查）时的一行：结果卡的第一行，与下面的摘要行同一种行（图标槽 + 正文），
  * 不再是两张卡之间一行悬空的灰字（2026-12-17 维护者：问题页排版杂乱）。不可点，没有箭头。
  */
 export function NeedsNone() {
   return (
-    <li data-problem-needs-none className="mt-5">
-      <TierCard>
+    <li data-problem-needs-none>
         <p className={cn(SUMMARY_ROW, 'm-0 cursor-default text-ink-2 hover:bg-transparent active:bg-transparent')}>
           <IconSlot>
             <CircleCheck size={ICON_SIZE.sm} aria-hidden className="text-ink-3" />
           </IconSlot>
           <span className="min-w-0 flex-1 truncate">{pr('noneNeeds')}</span>
         </p>
-      </TierCard>
     </li>
   )
 }
@@ -202,8 +199,8 @@ export function SummaryTierRow({
       data-problem-card-key={drillKey(drill)}
       data-problem-card-count={count}
       data-problem-tier={tier}
-      // 摘要行之间的分隔线从文字起点 44 起（附录 C §3）
-      className={cn('relative', ROW_DIVIDER, 'before:left-11')}
+      // 摘要行之间的分隔线从文字起点 36 起（附录 C §3）
+      className={cn('relative', ROW_DIVIDER, 'before:left-9')}
     >
       <button
         type="button"

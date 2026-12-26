@@ -1350,6 +1350,15 @@ def _radial_and_xy_cases(binding):
             kind="polar", xlim=[0, math.tau], polar=policy | {"angular_rim": rim | changes}
         )
         yield case("polar-rim-" + name, model, verdict, binding)
+    for name, box, verdict in (
+        ("ok", dict(angle_gap=9, radial_gap=3.5), "ok"),
+        ("negative", dict(angle_gap=-1, radial_gap=3.5), "chart_model_invalid"),
+        ("missing", dict(angle_gap=9), "chart_model_invalid"),
+    ):
+        model = base_model()
+        policy = dict(angular_step_deg=30, radial_intervals=4, label_angle_deg=30, label_box=box)
+        model["axes"][0].update(kind="polar", xlim=[0, math.tau], polar=policy)
+        yield case("polar-label-box-" + name, model, verdict, binding)
     for name, count, verdict in (("ok", 1, "ok"), ("too-many", 256, "chart_model_invalid")):
         model = base_model()
         rim = dict(
@@ -2979,9 +2988,29 @@ def _colour_scales_cases(binding):
     raised = copy.deepcopy(radial)
     raised["axes"][0]["data_on_top"] = True
     yield case("polar-data-on-top", raised, "ok", binding)
+    for name, value, verdict in (("grid-on-top", True, "ok"), ("grid-under", False, None)):
+        model = base_model()
+        model["axes"][0]["gridlines"] = {
+            "x_minor": dict(color="#FFFFFF", linewidth=1.5, linestyle="-", visible=True)
+        }
+        model["axes"][0]["grid_on_top"] = value
+        yield case("axes-" + name, model, verdict or "chart_model_invalid", binding)
+    bare = base_model()
+    bare["axes"][0]["grid_on_top"] = True
+    yield case("axes-grid-on-top-without-grid", bare, "chart_model_invalid", binding)
     for name, value, verdict in (("data-on-top", True, "ok"), ("data-under", False, None)):
         model = base_model()
         model["axes"][0]["data_on_top"] = value
+        yield case("axes-" + name, model, verdict or "chart_model_invalid", binding)
+    for name, top, value, verdict in (
+        ("clip-data", True, True, "ok"),
+        ("clip-data-off", True, False, None),
+        ("clip-data-without-data-on-top", False, True, None),
+    ):
+        model = base_model()
+        if top:
+            model["axes"][0]["data_on_top"] = True
+        model["axes"][0]["clip_data"] = value
         yield case("axes-" + name, model, verdict or "chart_model_invalid", binding)
     for name, change, error in (
         ("unbound-spokes", ("angular_category", "missing"), "chart_data_invalid"),

@@ -15,6 +15,8 @@
 """
 
 import hashlib
+import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -91,6 +93,13 @@ def main():
     fig.canvas.draw()
     cb.ax.get_yticklabels()[2].set(color="red", fontsize=16)
     fig.savefig("OneCbarTick.pdf")
+
+    # 轴角上有「1e4」这条偏移文字：刻度字号要带着它一起变，撤销要回到它自己的原样
+    fig, ax = plt.subplots(figsize=(4, 3))
+    ax.plot([0, 1, 2], [10000, 30000, 20000])
+    ax.ticklabel_format(axis="y", style="sci", scilimits=(0, 0))
+    ax.yaxis.offsetText.set_fontsize(20)
+    fig.savefig("Offset.pdf")
 
     # 脚本自己藏了主刻度文字（tick_params 默认只动主刻度）
     fig, ax = plt.subplots(figsize=(4, 3))
@@ -250,6 +259,7 @@ SEQUENCES = {
             [],
         ],
     ),
+    "offset-text-size": ("Offset", [[_set("axes_0.yticks", "fontsize", 7.0)], []]),
     "one-cbar-tick-color": ("OneCbarTick", [[_set(CBAR, "tick_color", "#00aa00")], []]),
     "one-cbar-tick-size": ("OneCbarTick", [[_set(CBAR, "tick_fontsize", 7.0)], []]),
     # 先改刻度组、再改色条（写的是同一批刻度），一起撤
@@ -329,3 +339,35 @@ def test_exported_script_hides_and_shows_the_same_sides(tmp_path, stem, patches)
         assert _replays_identically(w, SCRIPT_NAME, tmp_path, stem, patches)
     finally:
         pool.discard(w)
+
+
+_OFFSET_CHECK = """
+import sys
+sys.path.insert(0, sys.argv[1])
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from tavotto.engine import tickmodel
+fig, ax = plt.subplots()
+ax.yaxis.offsetText.set_fontsize(20)
+ts = tickmodel.TickSet(ax, "y")
+snapshot, restore = tickmodel.LABEL_ORIGINALS["fontsize"]
+saved = snapshot(ts)
+tickmodel.set_label_size(ts, 7)
+assert ax.yaxis.offsetText.get_fontsize() == 7
+restore(ts, saved)
+assert ax.yaxis.offsetText.get_fontsize() == 20
+"""
+
+
+def test_tick_size_carries_the_offset_text():
+    """「1e4」与刻度文字同号；撤销回到脚本给它单独设的字号。"""
+    src = str(Path(pool.__file__).resolve().parents[2])
+    done = subprocess.run(
+        [str(WORKER_PY), "-c", _OFFSET_CHECK, src],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=120,
+    )
+    assert done.returncode == 0, done.stderr[-1500:]

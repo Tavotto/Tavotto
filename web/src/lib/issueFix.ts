@@ -20,7 +20,7 @@
  */
 import { FALLBACK_MIN_FONT_SIZE_PT, type PublicationProfile } from './profile'
 import { pickLabel } from './pageColumns'
-import { judgedPageColumns } from './preflight'
+import { judgedPageColumns, panelLabelMismatch, panelLabelWriting } from './preflight'
 import type { ValidationIssue } from './validation'
 import type { FigureDocument } from '@/types/document'
 
@@ -61,6 +61,8 @@ export interface FixBound {
 export type FixPlan =
   | { kind: 'textSize'; objectId: string; sizePt: number; bound?: FixBound }
   | { kind: 'pageWidth'; widthMm: number }
+  /** 子图编号改成期刊写法（ADR 0218）：这张画布上所有不一致的编号一次改完，一次 commit */
+  | { kind: 'panelLabels'; labels: { objectId: string; text: string; bold: boolean }[] }
   /** 图例项「让图例跟随曲线」（ADR 0219 §四 / 0034）：删 handle_*、写 / 清 `binding`，一次 commit */
   | { kind: 'legendFollow'; objectId: string; gid: string; bindingDefault: unknown }
 
@@ -185,6 +187,7 @@ export function planFix(
     }
   }
   if (obj?.type !== 'text') return null
+  if (issue.ruleCode === 'panel-label-style') return planPanelLabels(profile, doc)
   switch (issue.ruleCode) {
     case 'font-too-small':
     case 'font-below-absolute-floor':
@@ -194,6 +197,19 @@ export function planFix(
     default:
       return null
   }
+}
+
+/** 写法取自 `panelLabelWriting` 的同一份规则：只改字母大小写与粗细，期刊没写的那样原样不动。 */
+function planPanelLabels(profile: PublicationProfile, doc: FigureDocument): FixPlan | null {
+  const labels = doc.objects.flatMap((o) => {
+    if (o.type !== 'text' || o.hidden) return []
+    const bad = panelLabelMismatch(profile, o.text, o.bold)
+    if (!bad.length) return []
+    const writing = panelLabelWriting(profile)
+    const text = !bad.includes('case') ? o.text : writing.case === 'upper' ? o.text.toUpperCase() : o.text.toLowerCase()
+    return [{ objectId: o.id, text, bold: bad.includes('bold') ? writing.bold : o.bold }]
+  })
+  return labels.length ? { kind: 'panelLabels', labels } : null
 }
 
 /**

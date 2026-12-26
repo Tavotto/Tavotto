@@ -18,6 +18,10 @@ class Expression:
     line_height_em: float
 
 
+# DataPlot style 0x7C, which Origin 2027 writes when it re-saves a project.
+_RESAVED = (44, 616)
+
+
 def end_expression(raw, at, stop):
     return parse_end_expression(opju.plot_settings(raw, at, stop))
 
@@ -34,6 +38,7 @@ def parse_end_expression(packet):
     versions = {
         0x54: (25, 280),
         0x70: (36, 600),
+        0x7C: _RESAVED,
     }
     container = opju.settings_child(body, len(body), tuple(versions))
     if container is None or body[root : root + 8] != bytes.fromhex("3d111111 01000200"):
@@ -60,9 +65,14 @@ def parse_end_expression(packet):
             raise OriginFormatError("Truncated DataPlot label record")
         return body[pos - length : pos]
 
+    if version == _RESAVED:
+        # 10.4 rewrites both older layouts as the longer one, plus two ratios.
+        if body[style + 8 + word(style + 4) - 16 : pos] != struct.pack("<2d", 0.025, 0.025):
+            raise OriginFormatError("Unsupported DataPlot point labelling mode")
+        opju.note_resaved_layout("label settings")
     take(16)
     take(12)
-    if version == (36, 600):
+    if version != (25, 280):
         palette = take(word(pos))
         if (
             len(palette) < 16
@@ -90,7 +100,9 @@ def parse_end_expression(packet):
         (*lengths, child + 8),
         expr,
         x_position == b"X2\0",
-        1.32 if version == (36, 600) else 1.39,
+        # A re-saved record no longer says which older layout it came from;
+        # the two offsets differ by 7% of the font height.
+        1.39 if version == (25, 280) else 1.32,
     )
 
 

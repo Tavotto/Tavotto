@@ -69,6 +69,9 @@ from . import (
     nativeggplot,
     nativerelay,
     nativesession,
+    pool,
+    projectreplica,
+    replicaputback,
     runcodes,
     runenv,
     runtime,
@@ -380,8 +383,9 @@ def _scope_for(proc: subprocess.Popen, *, nt: bool | None = None, kernel32=None)
 class OutputTail:
     """一条流的有界尾部。**只增不阻塞**：写满就丢最老的，排空线程永远不会因为它停下。"""
 
-    def __init__(self, limit: int):
+    def __init__(self, limit: int, rewrite=None):
         self._limit = max(0, int(limit))
+        self._rewrite = rewrite  # 副本路径换回原项目（ADR 0255）
         self._buf = bytearray()
         self._lock = threading.Lock()
         self.total = 0  # 累计字节数（含被丢掉的）
@@ -396,7 +400,8 @@ class OutputTail:
 
     def text(self) -> str:
         with self._lock:
-            return bytes(self._buf).decode("utf-8", "replace")
+            text = bytes(self._buf).decode("utf-8", "replace")
+        return self._rewrite(text) if self._rewrite is not None else text
 
 
 # ---------------------------------------------------------------------------
@@ -418,13 +423,14 @@ class DesktopProcess:
         on_output=None,
         on_exit=None,
         gated: bool = False,
+        rewrite=None,
     ):
         self.proc = proc
         self.pid = proc.pid
         self.scope = scope
         self.policy = policy
-        self.stdout = OutputTail(policy.tail_bytes)
-        self.stderr = OutputTail(policy.tail_bytes)
+        self.stdout = OutputTail(policy.tail_bytes, rewrite)
+        self.stderr = OutputTail(policy.tail_bytes, rewrite)
         self.exit_code: int | None = None
         self.cancelled = False
         self._on_output = on_output
@@ -649,6 +655,7 @@ def own_process(
     on_output=None,
     on_exit=None,
     gated: bool = False,
+    rewrite=None,
 ) -> DesktopProcess:
     """Attach the existing owner to a child already spawned in its own scope.
 
@@ -662,7 +669,15 @@ def own_process(
         proc.kill()
         proc.wait()
         raise
-    return DesktopProcess(proc, scope, policy, on_output=on_output, on_exit=on_exit, gated=gated)
+    return DesktopProcess(
+        proc,
+        scope,
+        policy,
+        on_output=on_output,
+        on_exit=on_exit,
+        gated=gated,
+        rewrite=rewrite,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -773,6 +788,10 @@ def start(
                 # change, and refresh cannot fix it. The launch proceeds without a
                 # capture, exactly like the terminal and safe paths.
                 pass
+        run_spec = _enter_replica(session, launch)
+        replica = session.replica
+        if replica is not None and input_payload:
+            input_payload = {k: replica.input_declaration(v) for k, v in input_payload.items()}
         relay = nativerelay.NativeRelay()
         if launch.ggplot_target is not None:
             argv = launch.ggplot_target.command(
@@ -780,12 +799,13 @@ def start(
             )
         else:
             argv = execspec.bridge_argv(
-                spec,
+                run_spec,
                 runner_py=bridge.RUNNER_PY,
                 out_dir=out_dir,
                 preview_dpi=launch.preview_dpi,
                 control_host=relay.host,
                 control_port=relay.child_port,
+                copied_from=replica.project if replica is not None else None,
             )
         # 项目的运行环境变量（ADR 0221 修订 §九-2）：与 safe worker 同一个 `runenv.apply`，叠在 Conda 激活之后、token 之前
         # （`path_prepend` 对着激活后的 PATH 算）；token 这一层最后，设置盖不掉它。原生 R 会话同样吃这一层
@@ -794,11 +814,13 @@ def start(
             spec.env or {},
             {bridge.TOKEN_ENV: relay.child_token},
         )
+        if replica is not None:
+            env = replica.run_env(env, runenv.for_project(spec.project_root)["set"])
         registry.check_start(ticket)  # Popen 之前的最后检查点：关停已开始就不再 spawn
         try:
             proc = subprocess.Popen(  # noqa: S603 — argv 是列表，shell=False
                 argv,
-                cwd=spec.cwd,
+                cwd=run_spec.cwd,
                 env=env,
                 stdin=subprocess.PIPE if spec.stdin == execspec.STDIN_PIPE else subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
@@ -817,6 +839,7 @@ def start(
             on_output=on_output,
             on_exit=_exit_callback(session, registry, launch.launch_id, ticket),
             gated=True,
+            rewrite=replica.to_project if replica is not None else None,
         )
         session.owned = owner
         session.spec = spec
@@ -824,6 +847,10 @@ def start(
         session.start_seq = ticket.seq
         owner.start()
         registry.attach_owner(ticket, owner)  # 关停已开始则拒绝：下面的失败收尾会收掉这个子进程
+        if replica is not None:
+            replica.note_child(
+                proc.pid
+            )  # 写不成（盘满）就抛：下面的失败收尾停掉它。所有者已在等它，才放得掉租约
         try:
             sock, hello = relay.adopt_child(
                 pol.connect_timeout,
@@ -839,6 +866,7 @@ def start(
             sock,
             on_event=session._on_frame,  # noqa: SLF001
             on_close=session._on_transport_closed,  # noqa: SLF001
+            rewrite=replica.map_back if replica is not None else None,
         )
         session.transport = transport
         session._set_state(nativesession.STARTING_PYTHON)  # noqa: SLF001
@@ -851,7 +879,8 @@ def start(
         return session
     except BaseException:
         if owner is None:
-            # 进程根本没起来：没有谁会回调，租约在这里放
+            # 进程根本没起来：没有谁会回调，租约与副本在这里放
+            pool.discard_replica(session)
             envlease.release_native(spec.interpreter, session_id)
         else:
             # spawn 之后的任何失败（含登记被拒）：关传输、收进程；租约由所有者确认结束后放
@@ -869,6 +898,27 @@ def start(
             owner.arm()  # 任何路径都不许把闸门留着（否则等待线程永远不回调）
         if relay is not None:
             relay.close()
+
+
+def _enter_replica(session, launch: OwnedLaunch) -> execspec.ExecutionSpec:
+    """给这次运行备一份项目副本，回它的执行版；不用副本时原样回去（ADR 0255 第三期之二）。
+
+    `session.spec` 仍是原项目。R 会话有自己的启动器，暂不用副本。"""
+    spec = launch.spec
+    if launch.ggplot_target is not None or not projectreplica.wanted():
+        return spec
+    try:
+        session.replica = projectreplica.create(spec.project_root, recover=replicaputback.recover)
+        session.replica.expect_child()
+        replicaputback.start(session.replica, relative_lands=True, native=True)
+    except projectreplica.ReplicaUnavailable as exc:
+        pool.LOG.info("本次运行不用项目副本: %s", exc.reason)
+        return spec
+    except OSError:
+        pool.discard_replica(session)
+        session.replica = None
+        return spec
+    return session.replica.execution_spec(spec)
 
 
 def _exit_callback(session, registry, launch_id: str, ticket):

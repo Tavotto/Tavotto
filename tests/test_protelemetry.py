@@ -282,6 +282,7 @@ def test_every_pro_post_route_is_recorded_or_explicitly_exempt():
     exempt = {
         # 不是一次运行的终点：启动导出任务（终点在导出任务自己的 `export_result`）/ 只查撞名 / 写 PDF 报告（另属一项功能，未纳入）
         "api_pro_submission_check_export_start": "export job; its end is export_result",
+        "api_pro_submission_check_color_mode": "setup-page lookup of public journal facts, not a run",
         "api_pro_submission_check_folder": "name-clash query, not a run",
         "api_pro_submission_check_report": "report writing: not part of this event's feature list",
     }

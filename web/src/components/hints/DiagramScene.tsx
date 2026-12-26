@@ -34,7 +34,7 @@ export default function DiagramScene({ theme }: { theme: 'light' | 'dark' }) {
       height={270}
       theme={theme}
       play={resting ? 'hover' : 'loop'}
-      className="hint-stage"
+      className={resting ? 'hint-stage sb-rest' : 'hint-stage'}
       initial={resting ? done : START}
       poster={done}
       script={async (a: Act<S>) => {
@@ -59,7 +59,7 @@ export default function DiagramScene({ theme }: { theme: 'light' | 'dark' }) {
     >
       {(s) => (
         <div className="hint-work" data-dg-scene>
-          <div className="sb-sheet" style={{ left: 96, top: 12, width: 288, height: 192 }}>
+          <div className="sb-sheet" style={{ left: 108, top: 24, width: 264, height: 176 }}>
             <img src={figure} alt="" draggable={false} className="sb-after" data-show={s.drawn || undefined} />
             {/* 图里那支「Vapor」箭头：上色与选中框的位置取自原图（见 diagramScene.css） */}
             <i className="dg-tint" data-show={s.tinted || undefined} />

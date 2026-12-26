@@ -1275,6 +1275,7 @@
     "rotatePanelSkipped_one": "{{count}} figure was not rotated (figures rotate in 90° steps only)",
     "rotatePanelSkipped_other": "{{count}} figures were not rotated (figures rotate in 90° steps only)",
     "quickLayoutDone": "Layout complete",
+    "quickLayoutUnchanged": "The layout is already tidy. Nothing was changed.",
     "quickLayoutUndo": "Undo",
     "quickLayoutTooFew": "Need at least two figures",
     "quickLayoutStale": "The figures have changed. Run Auto layout again.",
@@ -1449,11 +1450,11 @@
     "saveProjectReadOnly": "Folder is read-only · changes kept on this computer",
     "saveProjectSaved": "Saved to project",
     "saveSaving": "Saving…",
-    "saveTitleLocalAlways": "Saved on this computer. {{mod}}S names this layout; ⇧{{mod}}S saves as a new layout",
-    "saveTitleLocalInProject": "This layout is only on this computer, not in the project yet. {{mod}}S saves it to the project",
-    "saveTitleProject": "Saved to project: {{file}}. {{mod}}S saves to this file; ⇧{{mod}}S saves as a new layout",
-    "saveTitleProjectAlways": "Saved to project: {{file}}. {{mod}}S names this layout; ⇧{{mod}}S saves as a new layout",
-    "saveTitleProjectPending": "{{file}} in the project has unsaved changes (they’re kept on this computer). {{mod}}S saves to this file",
+    "saveTitleLocalAlways": "Saved on this computer. {{save}} names this layout; {{saveAs}} saves as a new layout",
+    "saveTitleLocalInProject": "This layout is only on this computer, not in the project yet. {{save}} saves it to the project",
+    "saveTitleProject": "Saved to project: {{file}}. {{save}} saves to this file; {{saveAs}} saves as a new layout",
+    "saveTitleProjectAlways": "Saved to project: {{file}}. {{save}} names this layout; {{saveAs}} saves as a new layout",
+    "saveTitleProjectPending": "{{file}} in the project has unsaved changes (they’re kept on this computer). {{save}} saves to this file",
     "shortcutHelp": "Keyboard shortcuts",
     "subLabelsTip": "Add (a)(b)(c) labels in reading order",
     "tutorial": {
@@ -1977,6 +1978,7 @@
         "resume_error": "An error occurred while continuing. Please try again"
       },
       "foreign": {
+        "rRun": "Run this R script to edit its ggplot2 figure.",
         "r": "This is an R script; {{product}} can write a separate, directly editable Matplotlib version and leave the original untouched.",
         "matlab": "This is a MATLAB script; {{product}} can write a separate, directly editable Matplotlib version and leave the original untouched."
       },
@@ -2013,6 +2015,7 @@
       },
       "btn": {
         "start": "Make editable version",
+        "rewrite": "Rewrite in Matplotlib",
         "adopt": "Use the new version",
         "discard": "Discard",
         "retry": "Try again",
@@ -2492,6 +2495,7 @@
   "quickLayout": {
     "targetLabel": "Width",
     "target": {
+      "auto": "Auto",
       "double": "Double column",
       "page": "Full page",
       "single": "Single column"

@@ -21,6 +21,7 @@
  * 写在 ADR 里的，不是漂移。
  */
 import doc from '@profiles'
+import type { JournalFormats } from './journalFormats'
 import { JOURNAL_BASE_PROFILE_ID, type JournalFieldSource } from './journals'
 import {
   CHECK_PROFILE_ID,
@@ -42,13 +43,15 @@ export interface SpecBinding {
   journalRef?: JournalRef
   /** 生效字段出处的精简版（value / quote / link / retrieved / 两种 scope），出处卡离线也读得到它 */
   journalSources?: Record<string, JournalFieldSource>
+  /** 期刊列出的导出格式（`lib/journalFormats`）：只给导出提示用 */
+  journalFormats?: JournalFormats
   /** 选期刊之前的规范绑定与页宽：「不按期刊」据此退回；没有 = 退回默认规范 */
   journalPrev?: JournalPrev
 }
 
 /** 选期刊之前项目用的规范（`profile` 为 null = 那时没有绑定）与页宽（mm） */
 export interface JournalPrev {
-  profile: Omit<SpecBinding, 'journalPrev' | 'journalRef' | 'journalSources'> | null
+  profile: Omit<SpecBinding, 'journalPrev' | 'journalRef' | 'journalSources' | 'journalFormats'> | null
   pageW: number
   /** 选期刊那一刻期刊把页宽设成了多少：「不按期刊」只在页宽仍是它时才退回 pageW（用户手改过就保留） */
   setW?: number
@@ -280,6 +283,7 @@ export function bindingFor(
     journal?: Record<string, unknown>
     journalRef?: JournalRef
     journalSources?: Record<string, JournalFieldSource>
+    journalFormats?: JournalFormats
     journalPrev?: JournalPrev
     follow?: boolean
   },
@@ -291,6 +295,9 @@ export function bindingFor(
     ...(options?.journalRef ? { journalRef: structuredClone(options.journalRef) } : {}),
     ...(options?.journalRef && options.journalSources
       ? { journalSources: structuredClone(options.journalSources) }
+      : {}),
+    ...(options?.journalRef && options.journalFormats
+      ? { journalFormats: structuredClone(options.journalFormats) }
       : {}),
     ...(options?.journalRef && options.journalPrev
       ? { journalPrev: structuredClone(options.journalPrev) }
@@ -309,13 +316,14 @@ export function bindingFor(
 export function journalCarry(
   profile: SpecBinding | null | undefined,
   nextId: string,
-): Pick<NonNullable<Parameters<typeof bindingFor>[1]>, 'journal' | 'journalRef' | 'journalSources' | 'journalPrev'> {
+): Pick<NonNullable<Parameters<typeof bindingFor>[1]>, 'journal' | 'journalRef' | 'journalSources' | 'journalFormats' | 'journalPrev'> {
   if (!profile) return {}
   if (profile.journalRef && nextId !== JOURNAL_BASE_PROFILE_ID) return {}
   return {
     journal: profile.journal,
     journalRef: profile.journalRef,
     journalSources: profile.journalSources,
+    journalFormats: profile.journalFormats,
     journalPrev: profile.journalPrev,
   }
 }

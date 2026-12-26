@@ -1619,7 +1619,12 @@ def test_older_column_top_symbols_preview_their_ink_size_before_saving(project, 
     assert saved.status_code == 201, saved.get_json()
 
 
-def test_a_polar_panel_imported_without_outer_ticks_still_saves(project, monkeypatch):
+@pytest.mark.parametrize(
+    "missing", [(), ("angular_rim", "label_box"), ("angular_rim",), ("label_box",)]
+)
+def test_a_polar_panel_saves_whichever_refinements_it_was_imported_with(
+    project, monkeypatch, missing
+):
     client, _ = project
     raw = (Path(__file__).parent / "fixtures/origin/originlab/pColormapLine.opju").read_bytes()
     with monkeypatch.context() as mp:
@@ -1628,14 +1633,24 @@ def test_a_polar_panel_imported_without_outer_ticks_still_saves(project, monkeyp
         def older(*args, **kwargs):
             source, chart, *rest = read(*args, **kwargs)
             for ax in chart["model"]["axes"]:
-                ax.get("polar", {}).pop("angular_rim", None)
+                for field in missing:
+                    ax.get("polar", {}).pop(field, None)
             return source, chart, *rest
 
         mp.setattr(originchart, "import_view", older)
         asset, panel = import_origin_page(client, "Older.opju", raw)
     chart = panel["chart"]
-    edits = [*panel["overrides"], dict(gid="axes_0.xticks", prop="fontsize", value=20)]
+    edits = [
+        *panel["overrides"],
+        dict(gid="axes_0.xticks", prop="fontsize", value=20),
+        dict(gid="axes_0.yticks", prop="fontsize", value=24),
+    ]
     hot = _render(client, chart, edits, file=asset)
+    # 半径标签画在数据之上时改字号仍然生效
+    assert re.search(r"font-size: 24px[^>]*>32<", hot["svg"])
+    if "label_box" not in missing:
+        # 半径标签排在数据之后，画在曲线上面
+        assert hot["svg"].index('id="axes_0.collections_0"') < hot["svg"].index(">32<")
     saved = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
     assert saved.status_code == 201, saved.get_json()
 
@@ -1944,6 +1959,20 @@ def test_old_origin_line_group_still_saves_compatible_edits(project, monkeypatch
     ]
     assert current["chart"]["model"]["series"][1]["style_sources"]["linewidth"] == "plot1"
     assert current["chart"]["model"]["series"][1]["style"]["color"].upper() == "#81749D"
+
+
+@pytest.mark.parametrize("project_name", ["gLine", "gLineSymbol"])
+def test_grouped_line_legend_takes_the_native_box(project, project_name):
+    client, _ = project
+    raw = (
+        Path(__file__).parent / "fixtures/origin/originlab" / f"{project_name}.opju"
+    ).read_bytes()
+    source, page = import_origin_page(client, f"{project_name}.opju", raw, statuses=(200, 201))
+    render = _render(client, page["chart"], page["overrides"], file=source)
+    box = next(e for e in render["manifest"]["elements"] if e["gid"] == "axes_0.legend")["bbox"]
+    # Origin 2027 draws this legend 1761 x 676 units on a 6432 x 4923 page (Arial).
+    assert box[2] == pytest.approx(1761 / 6432, rel=0.015)
+    assert box[3] == pytest.approx(676 / 4923, rel=0.015)
 
 
 @pytest.mark.parametrize("project_name", ["gLine", "gLineSymbol"])

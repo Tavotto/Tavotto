@@ -1359,6 +1359,10 @@ def _validate_markers(markers, *, line=False):
             stroked and not 0 < _finite(marker["stroke_width"], "symbol pen") <= 1
         ):
             raise ChartModelError("chart_model_invalid", "invalid plot marker pen")
+        if "min_stroke" in marker and not (
+            stroked and 0 < _finite(marker["min_stroke"], "symbol pen floor") <= 1
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid plot marker pen")
         if (
             (not stroked and marker.get("shape") not in chartfields.FILLED_MARKER_SHAPE_VALUES)
             or any(not 0 < _finite(marker.get(k), k) <= 10 for k in ("width", "height"))
@@ -3049,6 +3053,10 @@ def _validate_axis_kind(ax, i):
         )
     if "data_on_top" in ax and ax["data_on_top"] is not True:
         raise ChartModelError("chart_model_invalid", "data_on_top")
+    if "clip_data" in ax and (ax["clip_data"] is not True or "data_on_top" not in ax):
+        raise ChartModelError("chart_model_invalid", "clip_data")
+    if "grid_on_top" in ax and (ax["grid_on_top"] is not True or "gridlines" not in ax):
+        raise ChartModelError("chart_model_invalid", "grid_on_top")
     if "grid_dash_stroke" in ax:
         if (
             not ax.get("gridlines")
@@ -3390,6 +3398,14 @@ def _validate_polar_axis(ax):
                 )
             ):
                 raise ChartModelError("chart_model_invalid", "invalid angular rim")
+        if "label_box" in spec:
+            box = spec["label_box"]
+            _keys(box, chartfields.POLAR_LABEL_BOX_KEYS, "polar label box")
+            if any(
+                not 0 <= _finite(box.get(key), "polar label gap") <= 200
+                for key in chartfields.POLAR_LABEL_BOX_KEYS
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid polar label box")
     angle = (
         0
         if categories or matrix or bars or "angle_scale" in spec

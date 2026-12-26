@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { ICON_SIZE } from '@/components/ui/Icon'
@@ -116,9 +116,12 @@ export function CandidateStage({
   wideAuto,
   ai,
   compact = false,
+  footerEnd,
 }: {
   /** 放在助手对话里（ADR 0236 §三）：主图与切换格缩小；其余与数据页逐字相同 */
   compact?: boolean
+  /** 对话里页脚那一行右端的次级入口（「在数据页调整」），与主按钮同一行 */
+  footerEnd?: ReactNode
   /**
    * AI 此刻在不在为这份数据出力（12-07 用户：先出规则图、几秒后才出 AI 参与的图，中间看不出 AI 在起作用）：
    * `thinking` = 「读懂数据」在跑；`scripting` = AI 正在写 / 跑整理脚本；`applied` / `confirmed` = 刚给出结论（停留几秒）。
@@ -164,6 +167,8 @@ export function CandidateStage({
   /** 「读懂数据」自动套用了数据排布：依据行里已有一句说明（在 `roleNotes`），这里给行内「改为手动选列」；没有 = null */
   wideAuto?: AiDataWide | null
 }) {
+  // 首选图照参考图来画时，标题旁不写「推荐」，写它的来处
+  const byReference = useDataFigureStore((st) => st.lookResult?.matched === true)
   const { t, i18n } = useTranslation('ai')
   // 「依据」一行默认收起，点说明末尾的「依据 ›」展开（内容不变，只是默认不占位）
   const [basisOpen, setBasisOpen] = useState(false)
@@ -181,8 +186,8 @@ export function CandidateStage({
   const title = (c: string) => (known(c) ? t(`dataFigureV2.candidate.${c}.title`) : t('dataFigureV2.candidate.other.title'))
   // 带误差线 / 误差带的画法：说明里写的是这张图**实际**画的那一种（用户在「需要你确认」里改过就跟着变），没有这一项的按默认的标准差说
   // 取自表里现成误差列的两种画法（`points_err` / `line_err`）说明里写列名（用户数据，只当文本），不写误差种类（`unknown` 时没法写）
-  const why = (c: string, error?: string | null, column?: string, multi = false) =>
-    known(c) ? t(`dataFigureV2.candidate.${c}.${multi && (c === 'ranking_dots' || c === 'ranking_points') ? 'why_multi' : 'why'}`, { error: t(`dataFigureV2.errorName.${error === 'sem' || error === 'ci95' ? error : 'sd'}`), column: column ?? '' }) : t('dataFigureV2.candidate.other.why')
+  const why = (c: string, error?: string | null, column?: string, multi = false, barPoints = false) =>
+    known(c) ? t(`dataFigureV2.candidate.${c}.${multi && (c === 'ranking_dots' || c === 'ranking_points') ? 'why_multi' : barPoints && c === 'bar_error' ? 'why_points' : 'why'}`, { error: t(`dataFigureV2.errorName.${error === 'sem' || error === 'ci95' ? error : 'sd'}`), column: column ?? '' }) : t('dataFigureV2.candidate.other.why')
   const variantText = (v: NonNullable<Candidate['variant']>) => (v.kind === 'split' ? t('dataFigureV2.variant.split', { column: v.column }) : t('dataFigureV2.variant.by_file'))
   // 换回去的那一张：纵轴只有一列就写出它（与「第一列是结果」同一种说法），多列才说「恢复初始选列」
   const readingText = (it: Candidate) => {
@@ -241,7 +246,7 @@ export function CandidateStage({
   const basisMustShow = !!(yNote || (xNotes?.length ?? 0) > 0 || scale || yScl || yNonPositive || replicates || wideAuto || omits || groupSentence || yDefaultShown)
 
   const createButton = (
-    <Button variant="primary" size={compact ? 'sm' : 'md'} data-candidate-create disabled={busy || !ready} className={cn('shrink-0', compact && 'self-start')} onClick={() => onCreate(sel.id)}>
+    <Button variant="primary" size="lg" data-candidate-create disabled={busy || !ready} className="shrink-0" onClick={() => onCreate(sel.id)}>
       {t('dataFigureV2.draft.create')}
     </Button>
   )
@@ -251,7 +256,7 @@ export function CandidateStage({
       <div>
         <div className="flex items-center gap-2">
           <span data-candidate-title className="min-w-0 text-base font-medium text-ink">{title(sel.title_code)}</span>
-          {sel.id === items[0]?.id && <span className="type-meta text-ink-2">{t('dataFigureV2.pick.recommended')}</span>}
+          {sel.id === items[0]?.id && <span className="type-meta text-ink-2">{t(byReference ? 'dataFigureV2.reference.tag' : 'dataFigureV2.pick.recommended')}</span>}
           <span className="flex-1" />
           {red && (
             <span data-candidate-reduced className="shrink-0 whitespace-nowrap text-xs tabular-nums text-ink-3" title={red.hint}>
@@ -270,7 +275,7 @@ export function CandidateStage({
       <div>
         <div className="flex items-baseline gap-3.5">
           <p className="min-w-0 flex-1 text-sm text-ink-2">
-            <span data-candidate-why>{why(sel.why_code, sel.error, sel.error_column, Array.isArray(sel.values?.y) && sel.values.y.length > 1)}</span>
+            <span data-candidate-why>{why(sel.why_code, sel.error, sel.error_column, Array.isArray(sel.values?.y) && sel.values.y.length > 1, sel.bar_points)}</span>
             {hasBasisLine && !basisMustShow && (
               <button
                 type="button"
@@ -379,14 +384,12 @@ export function CandidateStage({
           </p>
         )}
       </div>
-      {/* 对话里面板窄：按钮不挤在标题行，放在说明下面 */}
-      {compact && createButton}
       {items.length > 1 && (
         // 切换排 = 公共的 `OptionGrid`（选中浮成白底 + 阴影 + 600、方向键漫游即预览都是它自带的）。每格竖排：小缩略图 + 画法名 + （合画）variant 一行。
         // **永远一行**：候选多了（合画最多 8 张）就在这一排里横向滚动，不换行——换行会把这块区域撑高、把主图挤小（用户 2026-11-06：新控件不许撑大原有的区域）。
         // 单格宽 150px：外层限宽并横向滚动，内层按「候选数 × 150」定宽；候选少时这一排不撑满整行
-        <div data-candidate-switch className={cn('max-w-full self-start overflow-x-auto', busy && 'opacity-60')}>
-          <div style={{ width: items.length * (compact ? COMPACT_CELL_PX : SWITCH_CELL_PX) }}>
+        <div data-candidate-switch className={cn('max-w-full overflow-x-auto', compact ? 'w-full' : 'self-start', busy && 'opacity-60')}>
+          <div style={{ width: items.length * (compact ? COMPACT_CELL_PX : SWITCH_CELL_PX), minWidth: compact ? '100%' : undefined }}>
           <OptionGrid
             value={sel.id}
             ariaLabel={t('dataFigureV2.draft.switchLabel')}
@@ -424,6 +427,13 @@ export function CandidateStage({
             }))}
           />
           </div>
+        </div>
+      )}
+      {/* 对话里面板窄：先选画法，再到页脚动手——主按钮在左、次级入口在右 */}
+      {compact && (
+        <div data-candidate-footer className="flex flex-wrap items-center justify-between gap-2">
+          {createButton}
+          {footerEnd}
         </div>
       )}
     </div>

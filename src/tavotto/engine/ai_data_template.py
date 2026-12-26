@@ -45,6 +45,7 @@ from . import (
     ai_data_conventions as conventions,
     ai_data_figure as adf,
     ai_data_recipe as recipe_mod,
+    ai_data_signif as signif_mod,
     ai_data_special as special_mod,
     xlsxread,
 )
@@ -68,6 +69,7 @@ from .ai_data_figure import (
     cut_tail,
     date_number,
     delimited_records,
+    drop_stat_rows,
     fill_groups,
     fill_header,
     iter_records,
@@ -1429,6 +1431,132 @@ def pick_fonts(latin, cjk):
     ]
 
 
+def signif_marks(fig, ax, d, marks, size, width):
+    """显著性标注：`marks` 每一处是 `(类别, 分组, 类别, 分组, 文字)`，画成括号加文字。括号压在它跨过的数据之上，跨得近的在下、远的在上，
+    互相错开；纵轴只往上放宽，下限不动。间距按磅算（与图多高无关），数据区被挤到不足一半时把图加高（到 9 英寸为止）。
+    调用前图要先排过版；可以重复调用（先撤掉上一次画的），排版变了就再摆一次。"""
+    from matplotlib.collections import PathCollection
+    from matplotlib.patches import PathPatch
+    from matplotlib.path import Path
+
+    for old in getattr(ax, "_tavotto_signif", []):
+        old.remove()
+    scale = ax.transScale
+    lo, hi = (scale.transform((0.0, v))[1] for v in ax.get_ylim())
+    first = getattr(ax, "_tavotto_signif_top", None)
+    if first is None:
+        first = ax._tavotto_signif_top = hi
+    fig.draw_without_rendering()
+
+    # 画出来的东西各占哪一段横轴、多高（纵向换成刻度变换之后的值，之后改纵轴上限不影响它）
+    box = ax.bbox
+    x_lo, x_hi = ax.get_xlim()
+
+    def piece(points):
+        points = [(x, y) for x, y in points if x == x and y == y]
+        if points:
+            xs = [x_lo + (x - box.x0) / box.width * (x_hi - x_lo) for x, _ in points]
+            top = max(lo + (y - box.y0) / box.height * (hi - lo) for _, y in points)
+            pieces.append((min(xs), max(xs), top))
+
+    pieces = []
+    for line in ax.lines:
+        if line.get_transform() == ax.transData:
+            pts = ax.transData.transform(line.get_xydata())
+            for k in range(len(pts)):
+                piece(pts[k : k + 2])
+                piece(pts[k : k + 1])
+    for col in ax.collections:
+        if isinstance(col, PathCollection):
+            for xy in ax.transData.transform(col.get_offsets()):
+                piece([xy])
+        else:
+            for path in col.get_paths():
+                piece(col.get_transform().transform(path.vertices))
+    for patch in ax.patches:
+        ext = patch.get_window_extent()
+        piece([(ext.x0, ext.y0), (ext.x1, ext.y1)])
+
+    ng = len(d["groups"])
+    todo = []
+    for ca, ga, cb, gb, text in marks:
+        a, b = sorted(
+            cell_pos(d["cats"].index(c), d["groups"].index(g), ng) for c, g in ((ca, ga), (cb, gb))
+        )
+        art = ax.text((a + b) / 2, ax.get_ylim()[0], text, ha="center", va="bottom", fontsize=size)
+        art._tavotto_signif = True
+        ext = art.get_window_extent(fig.canvas.get_renderer())
+        half = ext.width / box.width * (x_hi - x_lo) / 2
+        pad = 0.4 / ng
+        left = min(a - pad, (a + b) / 2 - half)
+        right = max(b + pad, (a + b) / 2 + half)
+        todo.append((b - a, a, b, left, right, art, ext.height * 72 / fig.dpi))
+    todo.sort(key=lambda t: t[:2])
+    gap, tick, step = 4.0, 2.5, 2.0  # 磅：离数据多远、两端短线多长、上下两处之间留多少
+
+    def place(top):
+        """纵轴上限是 `top` 时每一处的高度，与装得下它们要的上限。"""
+        pt = (top - lo) / (ax.bbox.height * 72 / fig.dpi)
+        done, need = [], first
+        for _, _, _, left, right, _, tall in todo:
+            y = (
+                max([t for x0, x1, t in pieces if x1 >= left and x0 <= right], default=lo)
+                + gap * pt
+            )
+            for x0, x1, t in done:
+                if x1 > left and x0 < right:
+                    y = max(y, t + step * pt)
+            done.append((left, right, y + (tick + tall) * pt))
+            need = max(need, done[-1][2] + step * pt)
+        return [t - (tick + it[6]) * pt for (_, _, t), it in zip(done, todo)], need, pt
+
+    while True:
+        top, fits = first, False
+        for _ in range(80):
+            ys, need, pt = place(top)
+            if need <= top * (1 + 1e-9) + 1e-12 * abs(top - lo):
+                fits = True
+                break
+            if (first - lo) < 0.5 * (need - lo):
+                break
+            top = need + 1e-6 * (need - lo)
+        w, h = fig.get_size_inches()
+        if fits or h >= 9.0:
+            break
+        fig.set_size_inches(w, min(9.0, h + 0.2))
+        fig.tight_layout()
+        fig.draw_without_rendering()
+    if not fits:  # 图已经最高还放不下：照放，数据区让出来
+        for _ in range(400):
+            ys, need, pt = place(top)
+            if need <= top or (first - lo) < 0.2 * (need - lo):
+                break
+            top = need
+        top = max(top, need)
+    back = scale.inverted()
+
+    def value(v):
+        return back.transform((0.0, v))[1]
+
+    ax.set_ylim(top=value(top))
+    drawn = []
+    for (_, a, b, _, _, art, _), y in zip(todo, ys):
+        low, high = value(y), value(y + tick * pt)
+        # 形状而不是曲线：换配色、数系列时不会被当成一条数据
+        mark = PathPatch(
+            Path([(a, low), (a, high), (b, high), (b, low)]),
+            facecolor="none",
+            edgecolor="black",
+            linewidth=width,
+            joinstyle="miter",
+            clip_on=False,
+        )
+        ax.add_patch(mark)
+        art.set_position(((a + b) / 2, high))
+        drawn += [mark, art]
+    ax._tavotto_signif = drawn
+
+
 def legend_hits_data(ax, leg, pad=1.0):
     """图例有没有压到这个坐标区里画的数据（线、点、柱 / 箱、填充带）。图例一侧取**真正挡住数据的东西**（与预检同一口径：`docs/sciviz/validation-spec.md` V-011「图例一侧的取法（与数据出图摆放共用）」）：
     画了不透明底框的，整块框都算（图例画在数据上面，框里的空白也把线盖住了）；没有底框或底框全透明的，只算每条文字和每个色块
@@ -1488,6 +1616,11 @@ def legend_hits_data(ax, leg, pad=1.0):
     for patch in ax.patches:
         if patch.get_visible() and path_hits(patch.get_path(), patch.get_transform(), True):
             return True
+    for text in ax.texts:  # 显著性标注的星号 / P 值也不许压
+        if getattr(text, "_tavotto_signif", False):
+            t = text.get_window_extent()
+            if any(t.overlaps(b) for b in boxes):
+                return True
     return False
 
 
@@ -2062,6 +2195,7 @@ RUNTIME_FUNCTIONS = (
     fill_header,
     layered_table,
     fill_groups,
+    drop_stat_rows,
     text_grid,
     region_cells,
     split_interval_cells,
@@ -2168,6 +2302,7 @@ RUNTIME_FUNCTIONS = (
     fit_category_ticks,
     fit_ylabels,
     fit_fonts,
+    signif_marks,
     fit_rank_rows,
     rank_more_cells,
 )
@@ -2619,6 +2754,9 @@ def _source_comment(entry: adf.TableEntry, recipe: recipe_mod.FigureRecipe, data
         # 横向排序点图的名字最多 30 个、每个可到 `MAX_RANK_NAME` 个字符，ASCII 转义后会撑破来源注释的 4096 上限；名字清单在脚本顶部的 `KEEP` 字面量里，注释只留个数
         body.pop("keep_levels", None)
         body["keep_count"] = len(recipe.keep_levels)
+    # 标注可以有很多处、名字可以很长，会撑破注释上限；它们在脚本顶部的 `MARKS` 字面量里
+    body.pop("signif", None)
+    body.pop("signif_as", None)
     merge = _merge_of(entry)
     if merge is not None:
         body["tables"] = [s.data_rel for s in merge.sources]
@@ -2969,12 +3107,28 @@ MARKS_RENDERED = {
 }
 
 
+#: 叠在彩色柱上的误差线、点的边
+_INK = "#222222"
+
+
 def _comparison_layer_lines(
-    layer, tag: str, lw: list[float], horizontal: bool = False
+    layer,
+    tag: str,
+    lw: list[float],
+    horizontal: bool = False,
+    by_x: bool = False,
+    on_bar: bool = False,
 ) -> list[str]:
+    """`by_x`：没有分组、每个类别一种颜色；`on_bar`：点与误差线叠在照参考图配色的柱上，改用白心黑边 / 深灰，不与柱同色。artist 的个数与次序不变。"""
     m, s = layer.mark, layer.summary
     thin, mid, thick = lw[0], lw[min(1, len(lw) - 1)], lw[-1]
     lab = f"make_label({tag!r}, g, p)"
+    per_cat = "[PALETTE[ci % len(PALETTE)] for ci, _ in cells]"
+    dots = "color=color, linewidths=0"
+    if on_bar:
+        dots = f"facecolors='white', edgecolors={_INK!r}, linewidths={thin!r}, zorder=3"
+    elif by_x:
+        dots = "color=[PALETTE[ci % len(PALETTE)] for ci, vs in cells for _ in vs], linewidths=0"
     if (
         m == "points" and horizontal
     ):  # 横向排序点图：值在横轴、位置在纵轴（第 0 个类别在最上，见 `_render_comparison`）
@@ -2987,30 +3141,30 @@ def _comparison_layer_lines(
         return [
             f"xs, ys = comparison_points(cells, gi, ng, {m == 'jitter'})",
             "if ys:",
-            f"    ax.scatter(xs, ys, s=9, color=color, linewidths=0, label={lab})",
+            f"    ax.scatter(xs, ys, s=9, {dots}, label={lab})",
         ]
     if m == "hline_summary":
         return [
             f"xs, ys = comparison_hlines(cells, gi, ng, {s!r})",
             "if ys:",
-            f"    ax.plot(xs, ys, color=color, linewidth={thick!r}, label={lab})",
+            f"    ax.plot(xs, ys, color={repr(_INK) if by_x else 'color'}, linewidth={thick!r}, label={lab})",
         ]
     if m == "bar":
         return [
             f"pos, heights = comparison_bars(cells, gi, ng, {s!r})",
             "if heights:",
-            f"    ax.bar(pos, heights, width=(0.8 / ng) * 0.85, color=color, alpha=0.85, label={lab})",
+            f"    ax.bar(pos, heights, width=(0.8 / ng) * 0.85, color={per_cat if by_x else 'color'}, alpha=0.85, label={lab})",
         ]
     if m == "errorbar":
         return [
             f"pos, centers, lower, upper = comparison_errors(cells, gi, ng, {s!r})",
             "if pos:",
             "    ax.errorbar(",
-            f"        pos, centers, yerr=[lower, upper], fmt='none', ecolor=color, elinewidth={mid!r}, capsize=2, capthick={mid!r}, label={lab}",
+            f"        pos, centers, yerr=[lower, upper], fmt='none', ecolor={repr(_INK) if on_bar else 'color'}, elinewidth={mid!r}, capsize=2, capthick={mid!r}, label={lab}",
             "    )",
         ]
     if m == "box":
-        return [
+        lines = [
             "pos, stats = comparison_boxes(cells, gi, ng)",
             "if stats:",
             "    ax.bxp(",
@@ -3020,9 +3174,24 @@ def _comparison_layer_lines(
             f"        flierprops={{'marker': 'o', 'markersize': 2.5, 'markerfacecolor': 'none', 'markeredgecolor': color, 'markeredgewidth': {thin!r}}},",
             "    )",
         ]
+        if not by_x:
+            return lines
+        lines[2] = "    drawn = ax.bxp("
+        return [
+            *lines,
+            "    for i, at in enumerate(pos):",
+            "        c = PALETTE[round(at) % len(PALETTE)]",
+            "        for part in ('boxes', 'medians', 'fliers'):",
+            "            for art in drawn[part][i:i + 1]:",
+            "                (art.set_markeredgecolor if part == 'fliers' else art.set_color)(c)",
+            "        for part in ('whiskers', 'caps'):",
+            "            for art in drawn[part][2 * i:2 * i + 2]:",
+            "                art.set_color(c)",
+        ]
     if m == "violin":
         return [
             "for ci, pos, grid, dens in comparison_violins(cells, gi, ng):",
+            *(["    color = PALETTE[ci % len(PALETTE)]"] if by_x else []),
             "    half = (0.8 / ng) * 0.45",
             "    ax.fill_betweenx(",
             "        grid, [pos - half * v for v in dens], [pos + half * v for v in dens],",
@@ -3075,8 +3244,13 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         *([f"ERR = {recipe.err!r}"] if recipe.err is not None else []),
         f"XLABEL = {typeset_units(xlabel)!r}",
         f"YLABEL = {typeset_units(ylabel)!r}",
-        f"PALETTE = {list(PALETTE)!r}",
+        f"PALETTE = {palette_of(recipe)!r}",
     ]
+    if recipe.signif:
+        L.append("# 显著性标注（P 值由你填写，不是算出来的）：类别, 分组, 类别, 分组, 图上的文字")
+        L.append(
+            f"MARKS = {[(*m[:4], signif_mod.label(m[4], recipe.signif_as)) for m in recipe.signif]!r}"
+        )
     if is_xlsx:
         reader = _xlsx_reader_expr(entry, "DATA", "SHEET")
     else:
@@ -3101,8 +3275,10 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         "            cells = comparison_cells(d, p, g)",
     ]
     horizontal = recipe.orient == "h"
+    by_x = recipe.color_by_x and recipe.group is None and not horizontal and not multi
+    on_bar = bool(recipe.palette) and any(layer.mark == "bar" for layer in recipe.layers)
     for layer, tag in zip(recipe.layers, _layer_tags(recipe)):
-        for line in _comparison_layer_lines(layer, tag, lw, horizontal):
+        for line in _comparison_layer_lines(layer, tag, lw, horizontal, by_x, on_bar):
             L.append("            " + line)
     if multi:  # 第 2、3 个数值列：同一个位置上另一种颜色的点（位置按第一列排好的 `cats`）
         L += [
@@ -3117,11 +3293,12 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         recipe.err is not None
     ):  # 误差线取自现成的误差列（`FigureRecipe.err`）：与「均值 ± 误差」的误差线同一套线宽 / 帽 / 颜色
         mid = lw[min(1, len(lw) - 1)]
+        ecolor = repr(_INK) if on_bar or by_x else "color"
         L += [
             "            pos, centers, errs = comparison_error_points(d, p, g, gi, ng)",
             "            if pos:",
             "                ax.errorbar(",
-            f"                    {'centers, pos, xerr' if horizontal else 'pos, centers, yerr'}=errs, fmt='none', ecolor=color, elinewidth={mid!r}, capsize=2, capthick={mid!r}, label=make_label('errorbar', g, p)",
+            f"                    {'centers, pos, xerr' if horizontal else 'pos, centers, yerr'}=errs, fmt='none', ecolor={ecolor}, elinewidth={mid!r}, capsize=2, capthick={mid!r}, label=make_label('errorbar', g, p)",
             "                )",
         ]
     if recipe.convention == "zero_line":  # 有正有负：画出 0，正负一眼分得开
@@ -3204,6 +3381,10 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         # 图例摆定之后图的版面变了（挪到图外坐标区矮了 / 加宽后图内的位置不同）：行距再量一次，再让 `fit_fonts` 核一遍图例有没有压到点（都没变时这两步什么都不改）
         L.append(rank_call)
         L += _footer(recipe, style)
+    if recipe.signif:
+        # 先按排好的版摆一次，图例据此避开；图例、刻度定了之后坐标区可能变了，再摆一次
+        call = f"    signif_marks(fig, axes[0][0], d, MARKS, {style['min_font_pt']!r}, {lw[0]!r})"
+        L += [call, *_footer(recipe, style), call]
     L += [
         f"    fig.savefig(Path(__file__).resolve().parent / {stem + '.pdf'!r})",
         "",
@@ -3379,9 +3560,14 @@ def _reference_curves(recipe) -> dict[int, str]:
     return conventions.reference_curves(recipe.x, recipe.y)
 
 
+def palette_of(recipe) -> list[str]:
+    """脚本里的 `PALETTE`：照参考图来画时是那张图的配色，否则是缺省的分类色。"""
+    return list(recipe.palette or PALETTE)
+
+
 def _series_palette(recipe) -> list[str]:
     """趋势图的 `PALETTE`：成对的实测与拟合同色；同一个条件的几个水平（温度、浓度）按大小由深到浅；其余 = 缺省的分类色。"""
-    base = list(PALETTE)
+    base = palette_of(recipe)
     if recipe.group is not None or recipe.panels or len(recipe.y) < 2:
         return base
     if recipe.peak_fit:  # 原始数据与背景用灰、包络线用黑，颜色留给各个峰
@@ -3710,7 +3896,7 @@ def _render_events(entry, recipe, data_rel, stem, style) -> str:
         f"X = {recipe.x!r}",
         f"YS = {list(recipe.y)!r}  # 各组；每个非空格是一个个体：1 = 事件，0 = 删失",
         f"XLABEL = {typeset_units(adf.axis_label(recipe.x, entry.summary))!r}",
-        f"PALETTE = {list(PALETTE)!r}",
+        f"PALETTE = {palette_of(recipe)!r}",
         "",
         "",
         "def main():",
@@ -3940,7 +4126,7 @@ def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
         f"FACET = {recipe.facet!r}",
         f"XLABEL = {typeset_units(adf.axis_label(recipe.x, entry.summary))!r}",
         f"YLABEL = {typeset_units(_value_label(recipe, entry.summary))!r}",
-        f"PALETTE = {list(PALETTE)!r}",
+        f"PALETTE = {palette_of(recipe)!r}",
     ]
     reader = _large_reader_expr(entry) if large else _reader_expr(entry, is_xlsx)
     L += ["", "", "def main():"]
@@ -4051,7 +4237,7 @@ def _render_distribution(entry, recipe, data_rel, stem, style) -> str:
         f"FACET = {recipe.facet!r}",
         f"XLABEL = {typeset_units((_value_label(recipe, entry.summary) if recipe.stack else recipe_mod.field_value_label(recipe.y[0], entry.summary)))!r}",
         f"YLABEL = {typeset_units(ylabel)!r}",
-        f"PALETTE = {list(PALETTE)!r}",
+        f"PALETTE = {palette_of(recipe)!r}",
     ]
     reader = _reader_expr(entry, is_xlsx)
     L += ["", "", "def main():"]
@@ -4210,8 +4396,10 @@ def _value_label(recipe, summary) -> str:
 
 
 def _filled(expr: str, summary, prefix: str = "") -> str:
-    """组名只写在每组第一行的表（`fill_down`）才多包一层；其余逐字不变。"""
+    """组名只写在每组第一行（`fill_down`）、附着汇总行（`stat_column`）的表才多包一层；其余逐字不变。"""
     fill = summary.fill_down
+    if summary.stat_column is not None:
+        return f"{prefix}drop_stat_rows({expr}, {summary.stat_column!r})"
     return f"{prefix}fill_groups({expr}, {list(fill)!r})" if fill else expr
 
 
@@ -4338,7 +4526,7 @@ def _render_share(entry, recipe, data_rel, stem, style) -> str:
         f"XLABEL = {typeset_units(('' if recipe.one_whole else adf.axis_label(recipe.x, entry.summary)))!r}",
         # 纵轴是「占整体的百分比」：一根柱时整体就是计数列的合计，用计数列名；部分 + 整体时用整体列名
         f"YLABEL = {typeset_units((recipe.whole or recipe.y[0]) + ' (%)')!r}",
-        f"PALETTE = {list(PALETTE)!r}",
+        f"PALETTE = {palette_of(recipe)!r}",
     ]
     L += ["", "", "def main():"]
     main_at = len(L)
@@ -4395,7 +4583,7 @@ def _render_composition(entry, recipe, data_rel, stem, style) -> str:
         *([f"TOTAL_ERR = {recipe.total_err!r}"] if recipe.total_err is not None else []),
         f"XLABEL = {typeset_units(adf.axis_label(recipe.x, entry.summary))!r}",
         f"YLABEL = {typeset_units(ylabel)!r}",
-        f"PALETTE = {list(PALETTE)!r}",
+        f"PALETTE = {palette_of(recipe)!r}",
     ]
     legend_src = "PART_NAMES" if part_names != list(recipe.y) else "PARTS"
     L += ["", "", "def main():"]
@@ -4456,7 +4644,7 @@ def _render_paired(entry, recipe, data_rel, stem, style) -> str:
         f"UNIT = {recipe.unit!r}",
         f"XLABEL = {typeset_units(adf.axis_label(recipe.x, entry.summary))!r}",
         f"YLABEL = {typeset_units(_value_label(recipe, entry.summary))!r}",
-        f"PALETTE = {list(PALETTE)!r}",
+        f"PALETTE = {palette_of(recipe)!r}",
     ]
     L += ["", "", "def main():"]
     main_at = len(L)
@@ -4510,7 +4698,7 @@ def _render_interval(entry, recipe, data_rel, stem, style) -> str:
         f"X = {recipe.x!r}",
         f"Y = {list(recipe.y)!r}  # 估计值、下限、上限",
         f"XLABEL = {typeset_units(adf.axis_label(recipe.y[0], entry.summary))!r}",
-        f"PALETTE = {list(PALETTE)!r}",
+        f"PALETTE = {palette_of(recipe)!r}",
         "",
         "",
         "def main():",
