@@ -1373,6 +1373,18 @@ def _draws_markers(line: Line2D) -> bool:
     return bool(_line_marker_style(line)) and line.get_markersize() > 0
 
 
+def _with_marker_size(geom: dict | None, line: Line2D) -> dict | None:
+    """带上标记直径（pt，含画出来的描边）：前端点在标记上也算点中这条曲线，大标记的
+    边缘与空心标记的中心都在中心线容差之外。"""
+    if geom is None or not _draws_markers(line) or line.get_marker() == ",":
+        return geom
+    edge = float(line.get_markeredgewidth() or 0.0)
+    if not _has_paint(to_rgba(line.get_markeredgecolor(), line.get_alpha())):
+        edge = 0.0
+    geom["marker_pt"] = round(float(line.get_markersize()) + edge, 3)
+    return geom
+
+
 def _line_marker_subpaths(line: Line2D, budget: Budget) -> list[tuple] | None:
     """只有 marker、没有连线的 Line2D 每一颗 marker 的 display 空间轮廓。
 
@@ -1623,7 +1635,7 @@ def element_geometry(
                     return None
                 alpha = artist.get_alpha()
                 mew = float(artist.get_markeredgewidth() or 0.0)
-                return _pack(
+                geom = _pack(
                     subs,
                     W,
                     H,
@@ -1637,6 +1649,7 @@ def element_geometry(
                     budget=budget,
                     thinned=True,
                 )
+                return _with_marker_size(geom, artist)
             # 既有连线又有 marker（`plot(..., "-o")`）：**只描折线**，与从前一致。
             # 折线本来就穿过每颗 marker 的中心，命中容差之内每颗都点得中；再叠一层
             # marker 轮廓只是多几十条闭合子路径，而 geometry 的 `fill` 是整份一个
@@ -1644,7 +1657,7 @@ def element_geometry(
             # 会把那条折线一起变成多边形。两种语义要并存得先给 geometry 分层，
             # 不值得为这一档开先例。
             subs = _display_subpaths(artist.get_path(), artist.get_transform())
-            return _pack(
+            geom = _pack(
                 subs,
                 W,
                 H,
@@ -1654,6 +1667,7 @@ def element_geometry(
                 clip=_clip_rect(artist, W, H),
                 budget=budget,
             )
+            return _with_marker_size(geom, artist)
         if isinstance(artist, PolyCollection):
             # 渐变填充的惯用写法：一组铺满矩形的色带（逐条一个颜色）再 `set_clip_path`
             # 到峰形 / 曲线下方的多边形。画出来的只是那块多边形——按色带出几何，选中

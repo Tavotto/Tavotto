@@ -86,7 +86,9 @@ order: 90
   最边上的半颗 marker 伸在 bbox 外是正常的。**既有连线又有 marker 的 Line2D
   仍只描折线**：折线穿过每颗 marker 的中心、命中容差内每颗都点得中，而 geometry
   的 `fill` 是整份一个标志、前端把「闭合或 fill」的子路径都按面积算，实心 marker
-  混进来会把那条折线一起变成多边形——要并存得先给 geometry 分层。**箭头不给**
+  混进来会把那条折线一起变成多边形——要并存得先给 geometry 分层。画标记的曲线
+  另带 `marker_pt`（标记直径，含画出来的描边）：大标记的边缘、空心标记的中心都在
+  中心线容差之外，前端把标记半径内（只有标记时是轮廓内）也算点中。**箭头不给**
   （它有 `arrow_endpoints` 那套契约，两套并存只会打架）。
   `ax.fill()` 的 Polygon 与 PathPatch 现在登记成 `axes_i.patches_j`（role=patch）。
   **柱形系列（`ax.bar()` 的 BarContainer 伪元素）逐根描柱**（2026-09-13，用户反馈

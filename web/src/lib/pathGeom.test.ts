@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { ElementGeometry } from './api'
 import {
+  STROKE_DIST_BUCKET_MM,
   geomAreaFrac,
   geomContains,
   geomDistMm,
@@ -289,5 +290,36 @@ describe('geomHitTolMm：容差要盖住画出来的墨迹', () => {
     const noWidth = { ...thin }
     delete (noWidth as { stroke_pt?: number }).stroke_pt
     expect(geomHitTolMm(noWidth, 1.5)).toBeCloseTo(1.5, 6)
+  })
+})
+
+describe('曲线的标记也算这条曲线', () => {
+  const size: [number, number] = [100, 100]
+  const line: ElementGeometry = {
+    kind: 'polyline',
+    paths: [{ points: [[0.2, 0.5], [0.8, 0.5]], closed: false }],
+    fill: false,
+    stroke: true,
+  }
+  // 直径 14.17pt = 5mm，半径 2.5mm
+  const marked = { ...line, marker_pt: 14.17 }
+
+  it('数据点周围一个标记半径内记成离墨迹一档，半径外与没有标记时一样', () => {
+    expect(geomDistMm(line, size, 0.2, 0.52)).toBeCloseTo(2)
+    expect(geomDistMm(marked, size, 0.2, 0.52)).toBe(STROKE_DIST_BUCKET_MM)
+    expect(geomDistMm(marked, size, 0.2, 0.5)).toBe(0)
+    expect(geomDistMm(marked, size, 0.5, 0.52)).toBeCloseTo(2)
+    expect(geomDistMm(marked, size, 0.2, 0.53)).toBeCloseTo(3)
+  })
+
+  it('只有标记的曲线发的是逐颗轮廓：空心标记的中心也算', () => {
+    const ring: ElementGeometry = {
+      kind: 'path',
+      paths: [{ points: [[0.47, 0.47], [0.53, 0.47], [0.53, 0.53], [0.47, 0.53]], closed: true }],
+      fill: false,
+      stroke: true,
+    }
+    expect(geomDistMm(ring, size, 0.5, 0.5)).toBeCloseTo(3)
+    expect(geomDistMm({ ...ring, marker_pt: 17 }, size, 0.5, 0.5)).toBe(STROKE_DIST_BUCKET_MM)
   })
 })
