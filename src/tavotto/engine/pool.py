@@ -45,6 +45,7 @@ from . import (
     inputremap,
     launcher as launcher_mod,
     logsafe,
+    outsidereach,
     patchspec,
     pathignore,
     projectenv,
@@ -3742,6 +3743,9 @@ def _open_replica(worker) -> None:
         or writetripwire.has_redirect(worker.write_roots)
     ):
         return
+    if outsidereach.rules_out_copy(worker.figures_dir, worker.script_name):
+        LOG.info("本次运行不用项目副本: %s", "outside")
+        return
     try:
         with _seg("project_copy_ms"):
             worker.replica = projectreplica.create(
@@ -3874,6 +3878,12 @@ def _build_in_copy(worker, send):
         return send()
     except WorkerError as exc:
         raised = exc.extra.pop(figcapture.SAVE_RAISED_IN_COPY, False)
+        if exc.code in outsidereach.MISSING_CODES and not _isolated(worker):
+            # 缺的可能在项目上一级，副本里够不着：下一次不用副本；那样也缺，就是真的没有
+            if getattr(worker, "replica", None) is not None:
+                outsidereach.avoid_next(worker.figures_dir, worker.script_name)
+            else:
+                outsidereach.forget(worker.figures_dir, worker.script_name)
         if not raised or getattr(worker, "replica", None) is None or not worker.alive():
             raise
         try:

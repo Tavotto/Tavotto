@@ -84,6 +84,21 @@ def test_results_reach_the_project_before_editing_starts(tmp_path):
             session.cancel_owned()
 
 
+@pytest.mark.parametrize("seen", [True, False], ids=["seen-in-the-source", "not-seen"])
+def test_results_written_above_the_project_reach_the_user(tmp_path, seen):
+    up = "os.path.dirname(HERE)" if seen else "getattr(os.path, 'dir' + 'name')(HERE)"
+    root, go = start(tmp_path, f"open(os.path.join({up}, 'above.csv'), 'w').write('S')\n")
+    session = go()
+    try:
+        nativekit.wait_state(session, [nativesession.BARRIER])
+        assert (session.replica is None) is seen
+        desktopkit.finish(session)
+        assert (root.parent / "above.csv").read_text(encoding="utf-8") == "S"
+    finally:
+        if not session.owned.finished:
+            session.cancel_owned()
+
+
 def test_the_users_own_edit_is_kept(tmp_path):
     root, go = start(
         tmp_path,

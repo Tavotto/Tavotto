@@ -361,6 +361,51 @@ def test_old_backups_are_pruned(proj, tmp_path, monkeypatch):
     assert sorted(got(d, "old.csv") for d in root.iterdir()) == ["22", "333"]
 
 
+def _beside(replica, name, text):
+    """脚本经 `__file__` 的上一级写文件：在副本里写到了副本旁边。"""
+    path = replica.root.parent / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def test_files_written_beside_the_copy_land_beside_the_project(proj):
+    """没认出来的写法也不丢结果：搬到项目旁边；那里已有的不动，另存一份并说一声。"""
+    (proj.parent / "log.txt").write_text("user", encoding="utf-8")
+    replica = pr.create(proj)
+    rp.start(replica, relative_lands=True, native=False)
+    _beside(replica, "figs2/r.csv", "S")
+    _beside(replica, "log.txt", "S")
+    report = rp.put_back(replica, completed=True)
+    assert got(proj.parent, "figs2/r.csv") == "S" and got(proj.parent, "log.txt") == "user"
+    assert got(proj.parent, "log_script.txt") == "S"
+    assert report.kept_aside == [("../log.txt", "../log_script.txt")]
+    assert not report.failed and not replica.unsure
+    left = {p.name for p in replica.root.parent.iterdir()} - rp._OURS
+    assert left == {replica.root.name}
+
+
+def test_what_cannot_be_brought_out_is_reported_and_kept(proj):
+    replica = pr.create(proj)
+    rp.start(replica, relative_lands=True, native=False, allowed=[str(proj)])
+    _beside(replica, "figs2/r.csv", "S")
+    report = rp.put_back(replica, completed=True, allowed=[str(proj)])
+    assert report.locked == ["../figs2/r.csv"] and not (proj.parent / "figs2").exists()
+    assert replica.unsure and got(replica.root.parent, "figs2/r.csv") == "S"
+
+
+def test_recovery_finds_the_copy_among_folders_the_script_made(proj):
+    """崩溃后恢复：副本按名字认，不能把脚本在旁边建的文件夹当成副本。"""
+    replica = pr.create(proj)
+    rp.start(replica, relative_lands=True, native=False)
+    for name in ("aaa/r.csv", "zzz/r.csv"):
+        _beside(replica, name, "S")
+    put(replica.root, "new.csv", "N")
+    report = rp.recover(replica.root.parent)
+    assert not report.keep and got(proj, "new.csv") == "N"
+    assert got(proj.parent, "aaa/r.csv") == got(proj.parent, "zzz/r.csv") == "S"
+    assert not (proj / "r.csv").exists()
+
+
 def test_leftover_names_are_the_ones_the_reaper_knows(proj):
     assert atomicio.tmp_target(rp._stage(proj / "old.csv", proj / "x.csv").name) == "x.csv"
 
@@ -745,6 +790,7 @@ def _session(proj, roots=None):
     return SimpleNamespace(
         figures_dir=str(proj),
         task_kind=None,
+        script_name="fig.py",
         spec=SimpleNamespace(script_source=None, cwd_mode=execspec.CWD_PROJECT),
         write_roots=roots,
         replica=None,

@@ -69,6 +69,7 @@ from . import (
     nativeggplot,
     nativerelay,
     nativesession,
+    outsidereach,
     pool,
     projectreplica,
     replicaputback,
@@ -906,6 +907,11 @@ def _enter_replica(session, launch: OwnedLaunch) -> execspec.ExecutionSpec:
     `session.spec` 仍是原项目。R 会话有自己的启动器，暂不用副本。"""
     spec = launch.spec
     if launch.ggplot_target is not None or not projectreplica.wanted():
+        return spec
+    if spec.target_kind == execspec.TARGET_SCRIPT and outsidereach.rules_out_copy(
+        spec.project_root, spec.target
+    ):
+        pool.LOG.info("本次运行不用项目副本: %s", "outside")
         return spec
     try:
         session.replica = projectreplica.create(spec.project_root, recover=replicaputback.recover)

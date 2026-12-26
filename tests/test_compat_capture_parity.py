@@ -434,6 +434,7 @@ fig.savefig("ngz.pdf")
         assert list(built["stems"]) == ["ngz"]
         assert [f["path"] for f in built["runtime"]["inputs"]["files"]] == ["vals.gz"]
 
+    @pytest.mark.no_project_copy  # 沙盒与项目谁优先的规则；用副本时与直接用 Python 跑一样，读到 `vals`
     def test_a_compressed_copy_in_the_sandbox_wins_over_the_project(self, tmp_path):
         """沙盒里有脚本自己写出来的 `vals.gz`、项目里有未压缩的 `vals`：numpy 在 cwd 里先找到
         `vals.gz`，回退不能抢先把 `vals` 改道到项目里那份。"""

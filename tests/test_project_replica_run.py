@@ -198,6 +198,57 @@ def test_a_retry_after_a_failure_starts_from_the_project_again(project):
     assert "fig" in resp["stems"]
 
 
+REACHES_UP = {
+    "read": "ys = np.loadtxt(Path(__file__).resolve().parent.parent / 'data' / 'x.csv')",
+    "dots": "ys = np.loadtxt(os.path.join(os.path.dirname(__file__), '..', 'data', 'x.csv'))",
+    "import": "sys.path.insert(0, str(Path(__file__).resolve().parent.parent)); import up_sib; ys = [up_sib.V]",
+    "chdir": "os.chdir(Path(__file__).resolve().parent.parent); ys = np.loadtxt('data/x.csv')",
+    "write": "ys = [1]; (Path(__file__).resolve().parent.parent / 'data' / 'w.txt').write_text('S')",
+    "append": "ys = [1]; open(Path(__file__).resolve().parent.parent / 'data' / 'log.txt', 'a').write('S')",
+    # 看源码认不出来，靠兜底
+    "hidden-write": "ys = [1]; up = getattr(Path(__file__).resolve().parent, 'par' + 'ent') / 'data2'; "
+    "up.mkdir(); (up / 'w.txt').write_text('S')",
+}
+
+
+@needs_worker
+@pytest.mark.parametrize("how", REACHES_UP)
+def test_scripts_that_use_the_folder_above_work_and_lose_nothing(project, how):
+    above = project.parent
+    (above / "data").mkdir()
+    (above / "data" / "x.csv").write_text("7\n8\n", encoding="utf-8")
+    (above / "data" / "log.txt").write_text("U", encoding="utf-8")
+    (above / "up_sib.py").write_text("V = 5\n", encoding="utf-8")
+    (project / "fig.py").write_text(
+        "import os, sys\nfrom pathlib import Path\nimport numpy as np\nimport matplotlib.pyplot as plt\n"
+        f"{REACHES_UP[how]}\nfig, ax = plt.subplots()\nax.plot(ys)\nfig.savefig('fig.png')\n",
+        encoding="utf-8",
+    )
+    _w, resp = pool.build("fig.py", str(project), "__main__")
+    assert "fig" in resp["stems"]
+    written = {"write": ("data/w.txt", "S"), "append": ("data/log.txt", "US")}
+    written["hidden-write"] = ("data2/w.txt", "S")
+    if how in written:
+        name, text = written[how]
+        assert (above / name).read_text(encoding="utf-8") == text
+
+
+@needs_worker
+def test_a_file_only_reachable_from_the_project_works_the_next_time(project):
+    """看源码认不出来、又读不到：第一次失败，再运行就不用副本。"""
+    (project.parent / "x.csv").write_text("7\n", encoding="utf-8")
+    (project / "fig.py").write_text(
+        "from pathlib import Path\nimport matplotlib.pyplot as plt\n"
+        "up = getattr(Path(__file__).resolve().parent, 'par' + 'ent')\n"
+        "v = open(up / 'x.csv').read()\nfig, ax = plt.subplots()\nfig.savefig('fig.png')\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(pool.WorkerError):
+        pool.build("fig.py", str(project), "__main__")
+    _w, resp = pool.build("fig.py", str(project), "__main__")
+    assert "fig" in resp["stems"]
+
+
 @needs_worker
 def test_the_run_process_refuses_to_reuse_a_spent_copy(project, tmp_path):
     (project / "fig.py").write_text("raise RuntimeError('first')\n", encoding="utf-8")

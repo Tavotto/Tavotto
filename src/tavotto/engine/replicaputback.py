@@ -32,6 +32,7 @@ from pathlib import Path
 
 from . import atomicio, config, figcapture, longpath, winchangetime, writejournal
 from .projectreplica import (
+    CHILD_FILE,
     SKIP_DIRS,
     SKIP_FILES,
     Identity,
@@ -422,6 +423,73 @@ class _Backups:
             shutil.rmtree(longpath.long(old), ignore_errors=True)
 
 
+#: 副本旁边由我们自己写的
+_OURS = frozenset(
+    {
+        CHILD_FILE,
+        PENDING_FILE,
+        NOTHING_DUE_FILE,
+        writejournal.RUN_FILE,
+        writejournal.JOURNAL_FILE,
+        writejournal.SETTLED_FILE,
+        figcapture.COPY_BASELINE_FILE,
+        figcapture.COPY_RESTORED_FILE,
+    }
+)
+
+
+def _bring_out(root: Path, project: Path, allowed, report: Report) -> bool:
+    """脚本写到副本旁边的，本来是要写到项目旁边（`Path(__file__).parent.parent / "结果"`）：搬过去。
+
+    那里已有的一律不动，脚本那份另存；没搬成的点名，并回真：这份副本不许删。平常走不到这里：看得出要往外走的脚本不用副本。"""
+    holder, beside, stuck = root.parent, project.parent, False
+    roots = None if allowed is None else [os.path.realpath(a) for a in allowed]
+    extra = [
+        p
+        for p in holder.iterdir()
+        if p != root and p.name not in _OURS and atomicio.tmp_target(p.name) not in _OURS
+    ]
+    for top in extra:
+        try:
+            if top.is_symlink():
+                raise OSError(errno.ELOOP, "link")
+            if top.is_dir():
+                _, found, blind = _walk(top)
+                files = [os.path.join(top.name, rel) for rel in sorted(found)]
+                left = bool(blind)
+            else:
+                files, left = [top.name], False
+        except OSError:
+            files, left = [], True
+        for rel in files:
+            dst = beside / rel
+            shown = f"../{_shown(rel)}"
+            try:
+                parent = os.path.realpath(dst.parent)
+                if roots is not None and not any(Path(parent).is_relative_to(r) for r in roots):
+                    raise PermissionError(errno.EPERM, "outside the allowed roots")
+                if dst.exists() and _same(holder / rel, dst):
+                    pass
+                elif os.path.lexists(dst):
+                    side = _aside(holder / rel, dst)
+                    report.kept_aside.append((shown, f"../{_shown(str(side.relative_to(beside)))}"))
+                else:
+                    _create(holder / rel, dst)
+                    report.written.append(shown)
+                _remove_file(longpath.long(holder / rel))
+            except OSError as exc:
+                LOG.warning("写到项目旁边的结果没有搬过去: %s", type(exc).__name__)
+                (report.locked if isinstance(exc, PermissionError) else report.failed).append(shown)
+                left = True
+        if left:
+            if not files:
+                report.failed.append(f"../{top.name}")
+            stuck = True
+        elif top.is_dir():
+            shutil.rmtree(longpath.long(top), ignore_errors=True)
+    return stuck
+
+
 def put_back(replica: Replica, *, completed: bool, allowed=None, final: bool = True) -> Report:
     """放回一次运行的结果。`allowed` 是授权可写的目录（MCP）；None = 整个项目。
 
@@ -451,6 +519,8 @@ def put_back(replica: Replica, *, completed: bool, allowed=None, final: bool = T
             # 没跑完的不改写已有文件，另一次运行刚放的也算
             target = _Target(project, allowed, ours=completed)
             _put_back(replica, info, completed, target, seen, report)
+            if _bring_out(replica.root, project, allowed, report):
+                replica.unread = [*replica.unread, ""]
             _supersede(project, holder, info.get("started", 0), report.done)
         _note_result(replica, info, final)
     except (OSError, ValueError, ReplicaUnavailable) as exc:
@@ -899,10 +969,16 @@ def recover(holder: Path) -> Report | None:
     if info is None or (holder / writejournal.SETTLED_FILE).exists():
         return None
     project = Path(info["project"])
+    # 按名字认：脚本可能在旁边另建了文件夹。链接不认：跟过去会把别处的文件写进项目
     with os.scandir(longpath.long(holder)) as it:
-        # 链接不认：跟过去会把别处的文件写进项目
         root = next(
-            (holder / e.name for e in it if not _is_link(e) and e.is_dir(follow_symlinks=False)),
+            (
+                holder / e.name
+                for e in it
+                if e.name == (project.name or "project")
+                and not _is_link(e)
+                and e.is_dir(follow_symlinks=False)
+            ),
             None,
         )
     if root is None:
@@ -929,6 +1005,8 @@ def recover(holder: Path) -> Report | None:
             for rel, base in todo:
                 _place(target, root, rel, base, report)
             target.backups.prune()
+            if _bring_out(root, project, info.get("allowed", ()), report):
+                unread.append("")
             _supersede(project, holder, info.get("started", 0), report.done)
     lost = _outstanding(todo, report)
     if not lost and not unread:
@@ -936,7 +1014,7 @@ def recover(holder: Path) -> Report | None:
     report.keep = True
     _kept[holder] = _Unsaved(project, root, info.get("started", 0), lost, unread, released=True)
     if there and not told:
-        tell_later(project, [_shown(rel) for rel in (*lost, *unread)])
+        tell_later(project, [_shown(rel) for rel in (*lost, *unread) if rel] + report.failed)
     if unread:
         known = sorted({*(info.get("known") or ()), *report.done})
         _write_json(holder / writejournal.RUN_FILE, {**info, "known": known})
