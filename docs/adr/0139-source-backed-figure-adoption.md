@@ -446,6 +446,6 @@ Type 3）。点了提交一条 `figure.frame = "savefig"`（`lib/scriptedBitmaps
 ## 修订（2026-12-26）：快照还原后接回色阶通知
 
 matplotlib 序列化 Figure 时会丢掉回调登记，还原出的图改色阶范围只有图像变、色条停在旧刻度，且没有任何提示。
-`SaveMomentLedger._relink_colour_callbacks` 在还原时按 matplotlib 构造时的接法重连「色阶 → 图像 → 色条」；只登记回调、不触发重画，还原画面逐像素不变。
+拍摄时由 `_colour_links` 照实记下「色阶 → 图像 → 色条」当时存在的连接，还原时 `_relink_colour_callbacks` 只接回这些；脚本特意断开的色条仍不跟随，用户登记的函数不收。只登记回调、不触发重画，还原画面逐像素不变。
 
 看护：`tests/test_save_moment.py`（图像、网格、散点、填色等高线、一图两色条；另有一条完整改图路径）。

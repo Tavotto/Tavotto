@@ -3999,10 +3999,49 @@ class _SnapshotPickler(pickle.Pickler):
         return NotImplemented
 
 
-def _snapshot_dumps(fig) -> bytes:
+#: 还原后要接回的通知：色阶、图像、色条之间 matplotlib 自己登记的那几种
+_COLOUR_CALLBACKS = frozenset(
+    {
+        ("changed", "changed"),
+        ("changed", "update_normal"),
+        ("xlim_changed", "_do_extends"),
+        ("ylim_changed", "_do_extends"),
+    }
+)
+
+
+def _colour_links(memo: dict) -> tuple:
+    """保存这一刻真实存在的色阶通知：`(登记处, 信号, 编号, 接收者, 方法名)`，对象用它在 pickle 里的序号指代。
+
+    matplotlib 序列化时会丢掉这些登记：还原后画面相同，但改色阶范围只有图像变、色条停在旧刻度。
+    照实记，不从「有没有色条」去猜——脚本可能特意断开了某根色条。`memo` 里全是已过白名单的库对象；
+    方法只认 matplotlib 类上原样的那几个，用户登记的函数不收。"""
+    from matplotlib.cbook import CallbackRegistry  # noqa: PLC0415
+
+    links = []
+    for at, owner in memo.values():
+        inst = getattr(owner, "__dict__", None) if not _is_class_type(type(owner)) else None
+        registry = inst.get("callbacks") if type(inst) is dict else None
+        if type(registry) is not CallbackRegistry:
+            continue
+        for signal, table in registry.callbacks.items():
+            for cid, ref in table.items():
+                bound = ref() if type(ref) is weakref.WeakMethod else None
+                if type(bound) is not types.MethodType:
+                    continue
+                receiver, name = bound.__self__, bound.__func__.__name__
+                if (signal, name) not in _COLOUR_CALLBACKS or id(receiver) not in memo:
+                    continue
+                if getattr(type(receiver), name, None) is bound.__func__:
+                    links.append((at, signal, cid, memo[id(receiver)][0], name))
+    return tuple(links)
+
+
+def _snapshot_dumps(fig) -> tuple[bytes, tuple]:
     buf = io.BytesIO()
-    _SnapshotPickler(buf, protocol=pickle.HIGHEST_PROTOCOL).dump(fig)
-    return buf.getvalue()
+    pickler = _SnapshotPickler(buf, protocol=pickle.HIGHEST_PROTOCOL)
+    pickler.dump(fig)
+    return buf.getvalue(), _colour_links(pickler.memo.copy())
 
 
 def _structure_signature(fig) -> tuple:
@@ -4078,35 +4117,23 @@ class SaveMomentLedger:
                 TransformNode.set_children(parent, node)
 
     @staticmethod
-    def _relink_colour_callbacks(nodes) -> None:
-        """接回「色阶 → 图像 → 色条」的变更通知。
+    def _relink_colour_callbacks(nodes: dict, links: tuple) -> None:
+        """按保存时记下的 `links` 接回「色阶 → 图像 → 色条」的变更通知（`_colour_links`）。
 
-        matplotlib 序列化时会丢掉这些回调：还原后画面相同，但改了色阶范围只有图像变，
-        色条刻度停在旧值。这里按 matplotlib 构造时的接法重连；只登记，不触发重画。"""
-        from matplotlib.colorbar import Colorbar  # noqa: PLC0415
-
-        nodes = list({id(n): n for n in nodes}.values())
-        for node in nodes:
-            own = getattr(type(node), "__module__", "")
-            if type(own) is not str or own.partition(".")[0] not in ("matplotlib", "mpl_toolkits"):
-                continue
-            state = getattr(node, "__dict__", {})
-            # 3.10 起色阶挂在 Colorizer 上，图像再听 Colorizer；更早的版本图像直接听色阶
-            if "_id_norm" in state and getattr(node, "norm", None) is not None:
-                node._id_norm = node.norm.callbacks.connect("changed", node.changed)
-            if "_id_colorizer" in state and getattr(node, "_colorizer", None) is not None:
-                node._id_colorizer = node._colorizer.callbacks.connect("changed", node.changed)
-        for bar in nodes:
-            if not isinstance(bar, Colorbar):
-                continue
-            mappable = bar.mappable
-            if getattr(mappable, "colorbar_cid", None) is not None:
-                cid = mappable.callbacks.connect("changed", bar.update_normal)
-                if mappable.colorbar is bar:
-                    mappable.colorbar_cid = cid
-            if "_extend_cid1" in bar.__dict__:
-                bar._extend_cid1 = bar.ax.callbacks.connect("xlim_changed", bar._do_extends)
-                bar._extend_cid2 = bar.ax.callbacks.connect("ylim_changed", bar._do_extends)
+        只登记，不触发重画。matplotlib 靠对象上记着的编号断开连接，所以原来指着这条连接的编号一并换成新的。"""
+        for owner_at, signal, old, receiver_at, method in links:
+            owner, receiver = nodes[owner_at], nodes[receiver_at]
+            new = owner.callbacks.connect(signal, getattr(receiver, method))
+            holder, name = {
+                "update_normal": (owner, "colorbar_cid"),
+                "_do_extends": (receiver, f"_extend_cid{1 if signal == 'xlim_changed' else 2}"),
+                "changed": (
+                    receiver,
+                    "_id_norm" if "_id_norm" in receiver.__dict__ else "_id_colorizer",
+                ),
+            }[method]
+            if holder.__dict__.get(name) == old:
+                setattr(holder, name, new)
 
     def _drop(self, key: int) -> None:
         row = self._rows.pop(key, None)
@@ -4122,6 +4149,7 @@ class SaveMomentLedger:
         row = {
             "ref": weakref.ref(fig),
             "blob": None,
+            "links": (),
             "occurrence": occurrence,
             "signature": None,
             "reason": None,
@@ -4176,7 +4204,7 @@ class SaveMomentLedger:
             # 复制品不能带「还原时挂回 pyplot」：临时摘掉 canvas.manager（matplotlib 据此写 `_restore_to_pylab`），用完放回
             manager = getattr(canvas, "manager", None)
             canvas.manager = None
-            row["blob"] = _snapshot_dumps(fig)
+            row["blob"], row["links"] = _snapshot_dumps(fig)
             # 签名最后算：序列化通过 = 图里全是库类型，读 `ax.lines` 之类不会落到用户重写的属性上
             row["signature"] = _structure_signature(fig)
         except Exception:  # noqa: BLE001 —— 快照尽力而为：失败只是退回「告知」
@@ -4219,9 +4247,9 @@ class SaveMomentLedger:
         try:
             reader = _RestrictedUnpickler(io.BytesIO(row["blob"]))
             restored = reader.load()
-            nodes = list(reader.memo.copy().values())
-            cls._relink_snapshot_transforms(nodes)
-            cls._relink_colour_callbacks(nodes)
+            nodes = reader.memo.copy()
+            cls._relink_snapshot_transforms(nodes.values())
+            cls._relink_colour_callbacks(nodes, row["links"])
             if _structure_signature(restored) != row["signature"]:
                 return None, "structure_mismatch"
         except Exception:  # noqa: BLE001

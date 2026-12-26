@@ -404,6 +404,48 @@ def test_a_restored_colorbar_still_follows_its_mappable(kind):
     plt.close("all")
 
 
+def test_a_restored_colorbar_keeps_the_connections_it_had_when_saved():
+    """照保存时的连接还原：特意断开的色条仍然不跟；共用 Colorizer 时各自的编号都对，移除后不再收到通知。"""
+    mpl = pytest.importorskip("matplotlib")
+    mpl.use("Agg")
+    import matplotlib.pyplot as plt
+
+    def restored(fig):
+        ledger = figcapture.SaveMomentLedger()
+        ledger.take(fig, 1)
+        copy, reason = ledger.restore(fig)
+        assert reason is None
+        return copy
+
+    fig, ax = plt.subplots()
+    image = ax.imshow([[1, 2], [3, 4]], vmin=1, vmax=4)
+    fixed = fig.colorbar(image)
+    image.callbacks.disconnect(image.colorbar_cid)
+    copy = restored(fig)
+    copy.axes[0].images[0].set_clim(1, 40)
+    assert copy.axes[1].get_ylim() == fixed.ax.get_ylim() == (1, 4)
+
+    fig, axs = plt.subplots(1, 2)
+    first = axs[0].imshow([[1, 2], [3, 4]], vmin=1, vmax=4)
+    shared = getattr(first, "colorizer", None)
+    if shared is None:
+        pytest.skip("这一版 matplotlib 没有可共用的 Colorizer")
+    second = axs[1].imshow([[1, 2], [3, 4]], colorizer=shared)
+    fig.colorbar(first, ax=axs[0])
+    fig.colorbar(second, ax=axs[1])
+    # 编号错开：否则新旧编号碰巧相同，看不出漏换
+    spare = first.callbacks.connect("changed", lambda _: None)
+    first.callbacks.disconnect(spare)
+    copy = restored(fig)
+    a, b = copy.axes[0].images[0], copy.axes[1].images[0]
+    a.set_clim(1, 40)
+    assert [x.get_ylim() for x in copy.axes[2:]] == [(1, 40), (1, 40)]
+    copy.axes[2]._colorbar.remove()
+    assert not a.callbacks.callbacks.get("changed"), "移除后不许还连着"
+    assert b.callbacks.callbacks.get("changed")
+    plt.close("all")
+
+
 @needs_worker
 def test_clim_edit_after_a_late_change_moves_image_and_colorbar_together(tmp_path):
     """整条路：脚本存完又改了标题，在界面里改色阶范围，结果与没有后续改动的脚本一样。"""
