@@ -78,6 +78,24 @@ describe('位图原件角标', () => {
     expect(redraw).toHaveBeenCalledWith('p1')
   })
 
+  it('点说明钮（data-badge-hint）展开/收起说明气泡，不触发重新生成（#3621）', () => {
+    select('p1')
+    show(png())
+    const hintBtn = host.querySelector<HTMLButtonElement>('[data-badge-hint]')!
+    expect(hintBtn.getAttribute('aria-expanded')).toBe('false')
+    expect(document.querySelector('[data-badge-hint-popover]')).toBeNull()
+
+    act(() => hintBtn.click())
+    expect(hintBtn.getAttribute('aria-expanded')).toBe('true')
+    const pop = document.querySelector<HTMLElement>('[data-badge-hint-popover]')
+    expect(pop?.textContent).toBe(label('redrawHint'))
+    expect(redraw).not.toHaveBeenCalled()
+
+    act(() => hintBtn.click())
+    expect(hintBtn.getAttribute('aria-expanded')).toBe('false')
+    expect(document.querySelector('[data-badge-hint-popover]')).toBeNull()
+  })
+
   it('多选时不给', () => {
     select('p1', 'p2')
     show(png())
