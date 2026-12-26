@@ -486,7 +486,14 @@ def _texts(
             try:
                 color = opju.color(header, 51 if legacy_text else color_at)
             except OriginFormatError:
-                pass  # A whole-label colour escape can still own the displayed colour.
+                # A whole-label colour escape can still own the displayed colour.
+                # Automatic ink follows the label; any other unread colour may not.
+                if (
+                    header[color_at : color_at + 4] != opju.AUTO_COLOR
+                    and not hdr[40] & 16
+                    and "color" not in origintext.parse(text).style
+                ):
+                    opju.note_unread("text_appearance")
         font = opju.sparse(packet, 0, 8, minimum=6)
         if rotations is not None:
             rotations[name] = struct.unpack_from("<h", font, 2)[0] / 10 % 360
@@ -1135,7 +1142,8 @@ def _axis_format(
                 ink = opju.color(label, 362)
                 label_field("color", 362, "text_color")
             except OriginFormatError:
-                pass
+                if label[362:366] != opju.AUTO_COLOR and any(label_sides):
+                    opju.note_unread("text_appearance")
         result[axis] = (
             opju.uint16(label, 21),
             bool(near[38]),
@@ -1458,7 +1466,16 @@ def import_view(
         raise LayerSelectionRequired(name, readable, len(anchors), str(exc)) from exc
 
 
-def import_selected_page(
+def import_selected_page(raw: bytes, selected, engine: dict, **options):
+    """Open one page and report the appearance it could not read."""
+    with opju.track_unread() as unread:
+        source, chart, edits, omissions = _selected_page(raw, selected, engine, **options)
+    if added := [code for code in dict.fromkeys(unread) if code not in omissions]:
+        omissions = [*omissions, *added]
+    return source, chart, edits, omissions
+
+
+def _selected_page(
     raw: bytes,
     selected,
     engine: dict,
@@ -4188,7 +4205,7 @@ def _read_layer(
             except (OriginFormatError, UnicodeDecodeError):
                 # An optional worksheet caption can have an unknown encoding
                 # while the numeric column and its physical ID remain readable.
-                pass
+                diagnostics.append("unresolved_caption")
             else:
                 info = {k: v for k, v in (("label", long_name), ("unit", units)) if v}
                 if comment and (spatial or waterfall and waterfall.source == "comment"):

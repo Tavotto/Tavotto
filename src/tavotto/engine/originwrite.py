@@ -209,6 +209,10 @@ def legend_sizes(value, encoding, control):
     return origintext.page_points(size, scale), size
 
 
+# Bold, italic, underline, colour, font and size escapes.
+_STYLE_ESCAPE = re.compile(r"\\(?:[biu]|c\d+|color\([^)]*\)|f:[^(]*|p\d+)\(")
+
+
 def _text_layout(record):
     style_size, style = varint(record, 1)
     style_end = style + style_size
@@ -261,7 +265,11 @@ def _rewrite_text(
                 try:
                     preview = origintext.parse(caption)
                 except OriginFormatError:
-                    pass
+                    # Legends routinely fail here on their plot symbols. Refuse
+                    # only when plain words would drop styling that was not read.
+                    plain = not _STYLE_ESCAPE.search(value.decode())
+                    if not preview and plain and _STYLE_ESCAPE.search(caption):
+                        raise
             if preview and (preview.percentages or preview.style):
                 value = origintext.formatted(value.decode(), preview.style, preview.percentages)
         text[left:right] = value
