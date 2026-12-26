@@ -3313,10 +3313,11 @@ _ORIGIN_PROMPTS: dict = {}
 
 
 def _origin_prompt_repeats(digest, body, response) -> bool:
-    """Whether an accepted preview suggestion came back with the same question.
+    """Whether asking a preview suggestion again cannot help, so the copy is saved.
 
-    Accepting it cannot help then, so the copy is saved with notes instead. It is
-    accepted when the panel holds the suggested chart and patches.
+    That is so when the suggestion holds nothing to accept, or when it was already
+    accepted: the panel shows its patches, holds its chart, or holds another chart
+    than when the same question was last asked.
     """
     from .engine import chartmodel
 
@@ -3324,21 +3325,25 @@ def _origin_prompt_repeats(digest, body, response) -> bool:
     params = reason.get("params") or {}
     if not params:
         return False
-    key = digest, body["origin_source"].get("page"), reason["code"]
+    if not any(params.values()):
+        return True
+    ref = body["origin_source"]
+    # Scoped to the project: the same file opened elsewhere starts over.
+    key = str(project_layout_dir()), body.get("id"), digest, ref.get("page"), reason["code"]
     previous = _ORIGIN_PROMPTS.pop(key, None)
+    chart = chartmodel.digest_of(body.get("chart"))
     if previous:
-        suggested, patches = previous.get("chart"), previous.get("patches") or []
+        asked, before = previous
+        suggested, patches = asked.get("chart"), asked.get("patches") or []
         shown = [(p["gid"], p["prop"], p["value"]) for p in body.get("patches", [])]
-        if (
-            (suggested or patches)
-            and (
-                not suggested
-                or chartmodel.digest_of(suggested) == chartmodel.digest_of(body.get("chart"))
-            )
-            and all((p["gid"], p["prop"], p["value"]) in shown for p in patches)
-        ):
+        applied = all((p["gid"], p["prop"], p["value"]) in shown for p in patches)
+        if suggested:
+            accepted = chartmodel.digest_of(suggested) == chart and applied
+        else:
+            accepted = bool(patches) and applied
+        if accepted or (asked == params and before != chart):
             return True
-    _ORIGIN_PROMPTS[key] = params
+    _ORIGIN_PROMPTS[key] = params, chart
     while len(_ORIGIN_PROMPTS) > 64:
         del _ORIGIN_PROMPTS[next(iter(_ORIGIN_PROMPTS))]
     return False
