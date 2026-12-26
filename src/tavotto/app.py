@@ -3794,7 +3794,7 @@ def api_panel_stem():
 
 @app.get("/api/panel-font-facts")
 def api_panel_font_facts():
-    """磁盘上的 PDF 素材原件用没用 Type 3 字体、有没有缺字方块（`artifactinspect.original_font_facts`）。
+    """磁盘上的 PDF 素材原件用没用 Type 3 字体、有没有缺字方块、字体嵌没嵌入（`artifactinspect.original_font_facts`）。
 
     给画布角标「用脚本重画」一个依据（ADR 0139 修订 2026-11-24 补充）：**只在用户单选一张有脚本、没动过的
     PDF 原件时**由前端来问，不在扫描素材时普查（打开项目不为每张图走一遍内容流）。只读文件、不执行脚本。

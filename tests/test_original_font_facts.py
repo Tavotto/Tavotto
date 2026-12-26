@@ -3,6 +3,7 @@
 画布在用户单选一张有脚本、没动过的 PDF 原件时问这一句，据此给「用脚本重画」角标。尺子是 matplotlib 自己存的 PDF：
 
 * `pdf.fonttype=3`（matplotlib 默认）→ `type3`；`pdf.fonttype=42` → 不是；
+* `pdf.use14corefonts=True` → `not_embedded`（只写字体名，α 与负号还会存成「?」）；
 * 只有西文字体的图里写中文：matplotlib ≥ 3.11 退到 LastResort → `missing_glyphs`；
 * 读不出的文件不凭空给出「有问题」；同一份文件只走一遍内容流，文件一变就重新看。
 """
@@ -44,12 +45,56 @@ def test_type3_is_reported_and_type42_is_not(tmp_path):
         "readable": True,
         "type3": True,
         "missing_glyphs": False,
+        "not_embedded": False,
     }
     assert artifactinspect.original_font_facts(tmp_path / "t42.pdf") == {
         "readable": True,
         "type3": False,
         "missing_glyphs": False,
+        "not_embedded": False,
     }
+
+
+def test_core_fonts_are_reported_as_not_embedded(tmp_path):
+    """脚本开着 `pdf.use14corefonts`：原件里只有 Helvetica 的名字，α 已经存成「?」——照原件导出就是错的。"""
+    with matplotlib.rc_context({"pdf.use14corefonts": True}):
+        _figure_pdf(tmp_path / "core.pdf", fonttype=42, text="Signal α −1")
+    assert artifactinspect.original_font_facts(tmp_path / "core.pdf") == {
+        "readable": True,
+        "type3": False,
+        "missing_glyphs": False,
+        "not_embedded": True,
+    }
+
+
+def test_unembedded_fonts_from_another_program_are_not_reported(tmp_path):
+    """R 的 `pdf()` 默认不嵌入字体；同名 Python 脚本画的未必是同一张图，不据此重画。"""
+    import pikepdf
+
+    with matplotlib.rc_context({"pdf.use14corefonts": True}):
+        _figure_pdf(tmp_path / "core.pdf", fonttype=42)
+    with pikepdf.open(tmp_path / "core.pdf") as pdf:
+        pdf.docinfo["/Producer"] = "R 4.5.2"
+        pdf.save(tmp_path / "r.pdf")
+    facts = artifactinspect.original_font_facts(tmp_path / "r.pdf")
+    assert facts["readable"] and not facts["not_embedded"]
+
+
+def test_an_unembedded_font_that_never_paints_is_not_reported(tmp_path, monkeypatch):
+    """只进隐藏文字层（扫描件的 OCR 层）的字体没嵌入，看不出差别，不为它重画。"""
+    from tavotto.rendercore import inspector
+
+    pdf = tmp_path / "fig.pdf"
+    _figure_pdf(pdf, fonttype=42)
+    for painted in (True, False):
+        artifactinspect._FONT_FACTS.clear()
+        font = {"name": "Helvetica", "embedded": inspector.FAILED, "painted": painted}
+        monkeypatch.setattr(
+            inspector,
+            "observe_pdf",
+            lambda p, f=font: {"integrity": inspector.VERIFIED, "fonts_used": [f]},
+        )
+        assert artifactinspect.original_font_facts(pdf)["not_embedded"] is painted
 
 
 def test_chinese_without_a_cjk_face_is_reported_as_missing_glyphs(tmp_path):
@@ -82,6 +127,7 @@ def test_unreadable_files_are_not_called_problematic(tmp_path):
         "readable": False,
         "type3": False,
         "missing_glyphs": False,
+        "not_embedded": False,
     }
     assert artifactinspect.original_font_facts(tmp_path / "gone.pdf")["readable"] is False
 
@@ -129,7 +175,13 @@ def test_endpoint_reports_the_pdf_and_refuses_other_kinds(client):
     resp = client.get("/api/panel-font-facts?id=Fig1.pdf")
     assert resp.status_code == 200, resp.get_json()
     body = resp.get_json()
-    assert body == {"id": "Fig1.pdf", "readable": True, "type3": True, "missing_glyphs": False}
+    assert body == {
+        "id": "Fig1.pdf",
+        "readable": True,
+        "type3": True,
+        "missing_glyphs": False,
+        "not_embedded": False,
+    }
     assert resp.headers["Cache-Control"] == "no-store"
     png = client.get("/api/panel-font-facts?id=Fig1.png")
     assert png.status_code == 400 and png.get_json()["code"] == "not_pdf"

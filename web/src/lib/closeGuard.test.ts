@@ -386,7 +386,7 @@ describe.each([
       usePdfFontFacts.getState().clear()
       useAssetStore.setState({ byId: { [fileId]: { id: fileId, kind: 'pdf', mtime: 1, script: 'figure.py' } as PanelInfo } })
       const key = pdfFactsKey(fileId)!
-      usePdfFontFacts.setState({ byKey: { [key]: { id: fileId, readable: true, type3: true, missing_glyphs: false } } })
+      usePdfFontFacts.setState({ byKey: { [key]: { id: fileId, readable: true, type3: true, missing_glyphs: false, not_embedded: false } } })
       const stop = startAutosave()
       const payloads: PanelObject[] = []
       const edit = () => s().commit(literal('edit'), d => { d.name = 'later user edit' })
@@ -457,7 +457,7 @@ describe.each([
       }
       useAssetStore.setState({ byId: { [fileId]: { id: fileId, kind: 'pdf', mtime: 1, script: 'figure.py' } as PanelInfo } })
       const key = pdfFactsKey(fileId)!
-      usePdfFontFacts.setState({ byKey: { [key]: { id: fileId, readable: true, type3: true, missing_glyphs: false } } })
+      usePdfFontFacts.setState({ byKey: { [key]: { id: fileId, readable: true, type3: true, missing_glyphs: false, not_embedded: false } } })
       const stop = startAutosave()
       const payloads: PanelObject[] = []
       const name = s().doc.name

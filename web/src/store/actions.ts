@@ -3219,10 +3219,11 @@ export function redrawPdfOriginalsWithScript(
     return p?.type === 'panel' && pdfRedrawCandidate(p) && redrawOffered(p, pdfFontFactsOf(p.fileId))
   })
   if (ids.length === 0) return []
-  // 提示按原件的毛病说：全是缺字就说缺字，否则按 Type 3 说（与画布角标同一套文案）
+  // 提示按原件的毛病说：全是缺字 / 没嵌入就说补齐字体，否则按 Type 3 说
   const missing = ids.every((id) => {
     const p = findObject(id)
-    return p?.type === 'panel' && pdfFontProblem(pdfFontFactsOf(p.fileId)) === 'pdfMissingGlyphs'
+    const problem = p?.type === 'panel' ? pdfFontProblem(pdfFontFactsOf(p.fileId)) : null
+    return problem === 'pdfMissingGlyphs' || problem === 'pdfNotEmbedded'
   })
   const label = msg(missing ? 'artifact.showRedrawMissing' : 'artifact.showRedrawType3', undefined, 'errors')
   const recipe = (d: FigureDocument) => {
