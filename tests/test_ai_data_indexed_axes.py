@@ -334,3 +334,56 @@ def test_nonpositive_value_in_overlay_keeps_the_whole_shared_axis_linear(tmp_pat
     out, _, _ = infer(tmp_path, rows)
     r = out.items[0].recipe
     assert r.group and r.scale == "linear" and not r.panel_scales
+
+
+@pytest.mark.parametrize(
+    "lead, expected",
+    [
+        (
+            [["#Name", "Fig. 1: amplitude A against delay t (plotted data)"]],
+            ("delay t", "amplitude A"),
+        ),
+        ([["#title", "index p vs. time t: 5 groups"]], ("time t", "index p")),
+        ([["# x label", "radius (m)"], ["# y label", "gain (%)"]], ("radius (m)", "gain (%)")),
+        ([["#Name", "pressure and speed against time"]], ()),
+        ([["#Name", "ratio against distance"], ["#title", "size against time"]], ()),
+        ([["#name", "cost against amount; average"]], ()),
+        ([["#Author", "A against B"]], ()),
+        ([["#xlabel", "n"], ["#ylabel", "a@b.example"]], ()),
+        ([["#Name", "amplitude against height"], ["#xlabel", "time"]], ()),
+    ],
+)
+def test_only_a_clear_axis_declaration_can_name_the_coordinates(tmp_path, lead, expected):
+    from tavotto.engine import ai_data_template as T
+
+    rows = vectors(["k=1", "k=3"])
+    out, data, prof = infer(tmp_path, [["#publisher", "Private Person"]] + lead + rows)
+    assert data.coordinate_labels == expected == prof.tables[0].summary.coordinate_labels
+    (item,) = out.items
+    rendered = T.render_recipe_script(
+        prof.tables[0], item.recipe, data_rel="points.csv", stem="fig"
+    )
+    assert "Private Person" not in rendered.script
+    assert "a@b.example" not in rendered.script
+    if expected:
+        assert f"XLABEL = {T.typeset_units(expected[0])!r}" in rendered.script
+        assert f"YLABEL = {T.typeset_units(expected[1])!r}" in rendered.script
+    assert axes(out) == actual(rows[0])
+
+
+@needs_worker
+def test_declared_axis_labels_in_independent_panels_do_not_change_the_source(tmp_path):
+    from tavotto.engine import ai_data_template as T
+
+    lead = [["#Name", "gain against frequency"], ["#Note", "ignore against text"]]
+    rows = vectors(["first", "second"])
+    out, _, prof = infer(tmp_path, lead + rows)
+    r = out.items[0].recipe
+    rendered = T.render_recipe_script(prof.tables[0], r, data_rel="points.csv", stem="fig")
+    xys = probe(
+        tmp_path,
+        rendered,
+        "result = [[a.get_xlabel(),a.get_ylabel(),a.get_title()] for a in fig.axes]",
+    )
+    assert xys == [["frequency", "gain", "[0] first"], ["frequency", "gain", "[1] second"]]
+    assert axes(out) == actual(rows[0])

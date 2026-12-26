@@ -460,6 +460,8 @@ class DataSummary:
     header_layers: tuple | None = None
     #: 表头上方的标题 / 说明行（原文，只看文字；点名了一块时只取这一块那几列上方的）：判断这张表在记什么时与列名、工作表名一起看。不进 `to_dict`、不外发
     titles: tuple[str, ...] = ()
+    #: 文本原表给编号坐标对声明的两个量名。只用于轴标题，不改变列名或数值。
+    coordinate_labels: tuple[str, ...] = ()
     #: 组名只写在每组第一行、下面空着（合并单元格也是这样）时要往下补的列下标（`_groups_once`）；读法的一部分，脚本多包一层 `fill_groups(…)`。空 = 读法不变
     fill_down: tuple[int, ...] = ()
     #: 组名那一列有合并单元格时，落在合并范围之外的空行（数据行下标，0 起）：归哪一组不知道，不补（ADR 0247 修订 2026-12-26）
@@ -2637,6 +2639,51 @@ def _lead(lines: list[str], header_line: int) -> tuple[tuple[int, str], ...]:
     return tuple(out)
 
 
+def _declared_axes(lead, delimiter):
+    """编号的 x/y 本身没有量名。只读明确的两轴标签或一条 Y against X 标题，不采用其余说明。"""
+    if delimiter not in (",", ";", "\t"):
+        return ()
+    fields = {}
+    for _, text in lead:
+        if not text.startswith("#") or text.endswith("…"):
+            continue
+        try:
+            parts = next(csv.reader([text[1:]], delimiter=delimiter, strict=True))
+        except csv.Error:
+            continue
+        if len(parts) < 2:
+            continue
+        field = parts[0].strip().lower().replace(" ", "")
+        if field not in ("xlabel", "ylabel", "name", "title"):
+            continue
+        if field in fields or any(s.strip() for s in parts[2:]):
+            return ()
+        fields[field] = parts[1].strip()
+    if "xlabel" in fields or "ylabel" in fields:
+        x, y = fields.get("xlabel", ""), fields.get("ylabel", "")
+    else:
+        if len(fields) != 1:
+            return ()
+        title = next(iter(fields.values()))
+        pair = re.split(r"\s+(?:against|vs\.?|versus)\s+", title, flags=re.I)
+        if len(pair) != 2:
+            return ()
+        y = pair[0].rpartition(":")[2].strip()
+        x = pair[1].partition(":")[0].strip()
+        x = re.sub(r"\s+\((?:plotted|source) data\)$", "", x, flags=re.I)
+        x = re.sub(r",\s*\w+\s*=\s*[-+.\d ]+$", "", x)
+    for name in (x, y):
+        if (
+            not re.fullmatch(r"[\w ().^+\-*/,%°µ\[\]]{1,48}", name)
+            or not any(c.isalpha() for c in name)
+            or re.search(r"\b(?:and|or|vs|versus|against)\b", name, flags=re.I)
+            or any(name.count(a) != name.count(b) for a, b in ("()", "[]"))
+            or "," in re.sub(r"\([^()]*\)", "", name)
+        ):
+            return ()
+    return x, y
+
+
 def _titles(book, sheet, s: DataSummary) -> tuple[str, ...]:
     """工作簿里表头上方的文字（标题、说明）；点名了一块时只看这一块那几列，免得把旁边那张表的标题算进来。"""
     if s.header_line is None:
@@ -2922,6 +2969,14 @@ def _read_small_text_table(
                 preview=_preview(text, line),
             )  # fmt: skip
         return _unreadable(exc.code)
+    lead = _lead(lines, line)
+    if (
+        lead
+        and len(summ.columns) >= 4
+        and summ.columns[0].lower().startswith("x[")
+        and not any(column_unit(c, summ) for c in summ.columns)
+    ):
+        summ = replace(summ, coordinate_labels=_declared_axes(lead, delim))
     return _tt(
         "unsure" if guessed else "ok",
         delimiter=delim,
@@ -2930,7 +2985,7 @@ def _read_small_text_table(
         rows=summ.row_count if summ.row_count is not None else len(summ.rows),
         preview=_preview(text, line) if guessed else (),
         summary=summ,
-        lead=_lead(lines, line),
+        lead=lead,
     )
 
 

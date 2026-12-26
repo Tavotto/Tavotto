@@ -4082,6 +4082,8 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
     styles = LINESTYLES if extended_styles else LINESTYLES[:3]
     binned = entry.summary.sections == "intervals" and recipe.x == entry.summary.columns[0]
     xlabel = _trend_xlabel(recipe, entry.summary)
+    if recipe.indexed_pairs and entry.summary.coordinate_labels:
+        xlabel, ylabel = entry.summary.coordinate_labels
     if binned:
         xlabel = entry.summary.columns[1].replace("[um]", "[µm]")
         quantities = {y.partition(adf.LAYER_SEP)[0] for y in recipe.y}
@@ -4731,13 +4733,17 @@ def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
     large = entry.summary.large is not None
     if large:
         L.append(f"REDUCE = {large_spec(entry.summary, recipe)!r}")
+    xlabel = adf.axis_label(recipe.x, entry.summary)
+    ylabel = _value_label(recipe, entry.summary)
+    if recipe.indexed_pairs and entry.summary.coordinate_labels:
+        xlabel, ylabel = entry.summary.coordinate_labels
     L += [
         f"X = {recipe.x!r}",
         f"Y = {recipe.y[0]!r}",
         f"GROUP = {recipe.group!r}",
         f"FACET = {recipe.facet!r}",
-        f"XLABEL = {typeset_units(adf.axis_label(recipe.x, entry.summary))!r}",
-        f"YLABEL = {typeset_units(_value_label(recipe, entry.summary))!r}",
+        f"XLABEL = {typeset_units(xlabel)!r}",
+        f"YLABEL = {typeset_units(ylabel)!r}",
         f"PALETTE = {palette_of(recipe)!r}",
     ]
     reader = _large_reader_expr(entry) if large else _reader_expr(entry, is_xlsx)
