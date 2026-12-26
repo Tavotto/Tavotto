@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
 
 import pytest
@@ -734,6 +735,99 @@ def test_plan_asks_the_solver_to_fill_rows_only_when_columns_are_not_user_chosen
     seen.clear()
     _plan([a, b], columns=2, solver=spy)
     assert seen and all("fill_rows" not in x for x in seen)
+
+
+def _roomy_solver(asked):
+    """三张图：上面一行两张、下面一张（或一列）；认 `rows_mm`（真组件同），记下每次收到的行高。"""
+
+    def solve(payload):
+        want = payload["arrange"]["ratios"].get("rows_mm")
+        asked.append((payload["arrange"]["columns"], want))
+        cols = payload["arrange"]["columns"] or 2
+        cells = {p["ref"]: list(divmod(i, cols)) for i, p in enumerate(payload["panels"])}
+        rows = 1 + max(r for r, _c in cells.values())
+        hs = want or [50.0] * rows
+        w = (147.0 - 2 * (cols - 1)) / cols
+        ops = []
+        for ref, (r, c) in cells.items():
+            x, y = 1.5 + (w + 2) * c, 1.5 + sum(hs[:r]) + 2 * r
+            ops += [
+                {"op": "panel.place", "ref": ref, "x": x, "y": y, "w": w, "h": hs[r]},
+                {"op": "figure.size", "ref": ref, "w": w, "h": hs[r]},
+                {"op": "label.place", "ref": ref, "x": x + 0.5, "y": y + 0.5},
+            ]
+        grid = {
+            "rows": rows,
+            "cols": cols,
+            "cells": cells,
+            "col_ratios": [1 / cols] * cols,
+            "row_ratios": [1 / rows] * rows,
+        }
+        return {"ops": ops, "grid": grid}
+
+    return solve
+
+
+def _legend_needs(monkeypatch, height):
+    """图 a 的图例要图高到 `height` mm 才不压数据（别的图没有图例）。"""
+
+    def issues(manifest):
+        w, h = manifest["size_mm"]
+        crowded = manifest.get("tag") == "a" and h < height
+        return [{"legend": "axes_0.legend", "kind": "data"}] if crowded else []
+
+    monkeypatch.setattr(quicklayout, "legend_issues", issues)
+
+
+def _three():
+    panels = [_shrinking(k, lambda _n, _w: 0.0)[0] for k in "abc"]
+    raw = panels[0].render
+
+    def tagged(patches):
+        out = raw(patches)
+        out["manifest"]["tag"] = "a"
+        return out
+
+    panels[0].render = tagged
+    return panels
+
+
+def test_a_legend_that_almost_fits_gets_a_taller_row_not_a_refusal(licensed, monkeypatch):
+    """带图例的组图 + 单图：图例差一两毫米就压到曲线、哪儿都放不下，1.0.3 能排的整页被拒绝。只加高它那一行，列数不变。"""
+    _legend_needs(monkeypatch, 55.0)
+    asked = []
+    out = _plan(_three(), solver=_roomy_solver(asked))
+    heights = {p["key"]: p["box"][3] for p in out["panels"]}
+    assert out["grid"]["cols"] == 2 and not [n for n in out["notes"] if "columns" in n["code"]]
+    assert heights["a"] == heights["b"] == 60.0  # 先试 1.08 倍（54，还压着），再 1.2 倍
+    assert heights["c"] == 50.0  # 别的行不动
+    assert [rows for _c, rows in asked if rows][0] == [54.0, 50.0]
+
+
+@pytest.mark.parametrize("kw", [{"columns": 2}, {}], ids=["user-columns", "auto"])
+def test_a_legend_that_never_fits_is_still_refused_by_name(licensed, monkeypatch, kw):
+    _legend_needs(monkeypatch, 900.0)
+    with pytest.raises(quicklayout.QuickLayoutError) as exc:
+        _plan(_three(), solver=_roomy_solver([]), **kw)
+    assert exc.value.why == "legend_overlap" and exc.value.refs == ("a",)
+
+
+@pytest.mark.parametrize("why", ["ratios", "crushed"])
+def test_rows_are_not_grown_over_the_users_choice_or_for_crushed_subplots(
+    licensed, monkeypatch, why
+):
+    _legend_needs(monkeypatch, 55.0)
+    kw = {"ratios": {"rows_mm": [50.0, 50.0]}} if why == "ratios" else {}
+    if why == "crushed":  # 子图已经挤成一条：加高救不了，照旧减列
+        monkeypatch.setattr(
+            quicklayout,
+            "_inner_widths",
+            lambda m: dict.fromkeys(("axes_0", "axes_1"), 2.0 if m["size_mm"][0] == 72.5 else 60.0),
+        )
+    asked = []
+    with contextlib.suppress(quicklayout.QuickLayoutError):
+        _plan(_three(), solver=_roomy_solver(asked), columns=2, **kw)
+    assert asked and all(rows in (None, [50.0, 50.0]) for _c, rows in asked)
 
 
 def test_adding_a_column_never_crushes_the_subplots_inside_a_composed_figure(licensed, monkeypatch):
