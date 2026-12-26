@@ -36,7 +36,11 @@ def _session(path: Path):
             os.environ[name] = str(Path(folder) / name.lower())
         try:
             client = _APP.test_client()
-            _expect(client.post("/api/projects/open", json={"path": str(root)}), 200)
+            # 不改默认项目：同一进程里别处打开着的项目不受影响。
+            opened = _expect(
+                client.post("/api/projects/open", json={"path": str(root), "default": False}), 200
+            )
+            client.environ_base["HTTP_X_TAVOTTO_PROJECT"] = opened["id"]
             asset = _expect(
                 client.post(
                     f"/api/assets/import?name={path.stem}{path.suffix}", data=path.read_bytes()
