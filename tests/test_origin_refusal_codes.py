@@ -457,3 +457,30 @@ def test_a_copy_holds_only_asked_for_or_original_values(project, name, gid, size
     _assert_every_value_is_asked_for_or_original(
         client, raw, Path(name).name, response.get_json(), hot
     )
+
+
+# A project stores how many parts a major interval is cut into, never "automatic". So
+# automatic minor ticks are written as the count the preview draws: the copy reopens
+# as that fixed interval, drawn exactly like the preview.
+@pytest.mark.parametrize(
+    ("name", "query", "step"),
+    [
+        ("markup/multiline-markup.opju", {"page": "Nest"}, 5),
+        ("originlab/Notch.opju", {}, 0.05),
+        ("originlab/gStackedLines.opju", {}, 200),
+    ],
+    ids=["nest", "notch", "stacked-lines"],
+)
+def test_automatic_minor_ticks_are_stored_as_the_ticks_shown(project, name, query, step):  # noqa: F811
+    client, _ = project
+    raw = (FIXTURES / name).read_bytes()
+    page = _page(client, raw, "auto.opju", **query)
+    body, hot = _shown(client, page, [_patch("axes_0.yticks", "minor_mode", "auto")])
+    result = _save(client, body)
+    assert "not_saved" not in result
+    _, cold = _reopen(client, read_origin_copy(result), name="copy.opju", **query)
+    values = _values(cold["manifest"])
+    assert values["axes_0.yticks", "minor_mode"] == "step"
+    assert values["axes_0.yticks", "minor_step"] == pytest.approx(step)
+    strip = re.compile(r"tvsrc_\w+")
+    assert strip.sub("", cold["svg"]) == strip.sub("", hot["svg"])
