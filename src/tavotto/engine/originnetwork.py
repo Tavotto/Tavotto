@@ -20,6 +20,7 @@ def add_network(
     read_colorbar,
     bind_scale,
     remember,
+    notes,
 ):
     record, _, end = plot
     bound = opju.plot_column_bindings(
@@ -39,6 +40,10 @@ def add_network(
         or first < 0
     ):
         raise OriginFormatError("Unresolved network node or edge references")
+    # Shape 2 is the flat ringed circle drawn below, checked against Origin 2027;
+    # other node symbols are drawn as that circle too.
+    if record[23] != 2:
+        notes.append("symbol_appearance")
     tag = bytes.fromhex("8f111111 03000100")
     at = settings.find(tag)
     if (

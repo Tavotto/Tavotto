@@ -1,0 +1,93 @@
+"""A waterfall draws the borders of its enabled planes and leaves the front corner unmarked."""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+from matplotlib.figure import Figure
+from matplotlib.text import Text
+
+from support.origin_http import post_origin_copy
+from tavotto.engine import chartdepth, chartlooks, originchart
+from test_chart_native_api import _render, project as _native_project
+
+project = _native_project
+
+FIXTURES = Path(__file__).parent / "fixtures" / "origin" / "originlab"
+ENGINE = dict(tavotto="test", matplotlib="test", numpy="test")
+
+
+def _guides(name):
+    raw = (FIXTURES / f"{name}.opju").read_bytes()
+    _, chart, _, _ = originchart.import_page(raw, ENGINE)
+    spec = next(a["depth_projection"] for a in chart["model"]["axes"] if "depth_projection" in a)
+    ax = Figure().add_axes((0, 0, 1, 1))
+    walls = chartdepth.DepthWalls(ax, spec, 1)
+    edges = chartdepth.DepthEdges(ax, spec, 1)
+    segments = walls.line.get_xydata().reshape(-1, 3, 2)[:, :2]
+    labels = [part.get_text() for part in edges.parts if isinstance(part, Text)]
+    return spec, segments, labels
+
+
+# Back wall alone has the right border; the inset project enables only the side and floor.
+@pytest.mark.parametrize(("name", "count"), [("waterfallcolorfill", 4), ("waterfallinset", 3)])
+def test_each_enabled_plane_draws_its_borders(name, count):
+    spec, segments, _ = _guides(name)
+    x, y = (-v for v in spec["offset"])
+    assert len(segments) == count
+    right = np.array([(x + 1, y), (x + 1, y + 1)])
+    assert any(np.allclose(s, right) for s in segments) == (name == "waterfallcolorfill")
+
+
+def test_the_front_corner_of_the_depth_axis_is_unmarked():
+    spec, _, labels = _guides("waterfallcolorfill")
+    assert spec["limits"] == [600, 604]
+    assert sorted(labels) == ["600", "601", "602", "603"]
+
+
+def test_the_floor_takes_the_colour_of_the_saved_plane():
+    _, chart, _, _ = originchart.import_page(
+        (FIXTURES / "waterfallinset.opju").read_bytes(), ENGINE, page="Graph2"
+    )
+    axis = next(ax for ax in chart["model"]["axes"] if "depth_projection" in ax)
+    assert axis["depth_projection"]["floor_fill"] == "#EBEBEB"
+    _, chart, _, _ = originchart.import_page(
+        (FIXTURES / "waterfallcolorfill.opju").read_bytes(), ENGINE
+    )
+    assert not any("floor_fill" in ax.get("depth_projection", {}) for ax in chart["model"]["axes"])
+
+
+def test_a_waterfall_panel_imported_without_floor_still_saves(project, monkeypatch):
+    client, _ = project
+    raw = (FIXTURES / "waterfallinset.opju").read_bytes()
+    url = "/api/assets/import?name={}.opju&page=Graph2"
+    with monkeypatch.context() as mp:
+        read = originchart.import_view
+
+        def older(*args, **kwargs):
+            source, chart, *rest = read(*args, **kwargs)
+            for ax in chart["model"]["axes"]:
+                if "depth_projection" in ax:
+                    ax["depth_projection"].pop("floor_fill", None)
+            return source, chart, *rest
+
+        mp.setattr(originchart, "import_view", older)
+        response = client.post(url.format("older"), data=raw)
+    assert response.status_code == 201, response.get_json()
+    asset, imported = response.get_json()["id"], response.get_json()["imported_chart"]
+    chart = imported["chart"]
+    gid = "axes_0.xticks"
+    edits = [p for p in imported["overrides"] if (p["gid"], p["prop"]) != (gid, "fontsize")]
+    edits.append(dict(gid=gid, prop="fontsize", value=20))
+    hot = _render(client, chart, edits, file=asset)
+    saved = post_origin_copy(client, asset, imported, chart=chart, patches=edits, render=hot)
+    assert saved.status_code == 201, saved.get_json()
+
+
+def test_older_panels_replay_without_plane_borders():
+    spec, _, _ = _guides("waterfallcolorfill")
+    with chartlooks.without(["waterfall_planes"]):
+        ax = Figure().add_axes((0, 0, 1, 1))
+        edges = chartdepth.DepthEdges(ax, spec, 1)
+    assert not edges.marks_planes
+    assert "604" in [part.get_text() for part in edges.parts if isinstance(part, Text)]

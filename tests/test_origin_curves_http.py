@@ -2077,6 +2077,8 @@ def test_before_after_bars_keep_scores_names_and_native_group_style(project):
             assert [min(xs), min(ys), max(xs), max(ys)] == pytest.approx(expected, abs=0.12)
         captions = [t.text for t in root.iter(NS + "text")]
         assert len(captions) == 82
+        # Origin 画了左右两个轴标题
+        assert captions.count("Pre-module Score") == 1
         assert captions.count("Amy-L" if changed else "Amy") == 2
         assert element("fig.texts_1", "text").text == ("13.5" if changed else "12")
         assert element("fig.texts_22", "text").text == ("19" if changed else "15")
@@ -2303,7 +2305,8 @@ def test_measurement_profiles_bind_rows_and_roundtrip_native_pens(project):
     asset, page = upload("Schoeller", raw)
     chart = page["chart"]
     model = chart["model"]
-    (series,) = model["series"]
+    series, means = model["series"]
+    assert means["id"] == "profile_means"
     group = series["row_groups"]
     names = group["profile_columns"]
     assert names == [f"Book1_{key}" for key in "BCDEFGH"]
@@ -2333,7 +2336,7 @@ def test_measurement_profiles_bind_rows_and_roundtrip_native_pens(project):
     receipt = response.get_json()
     fresh, cold = upload("Reopen", read_origin_copy(receipt))
     reopened = cold["chart"]["model"]
-    (series,) = reopened["series"]
+    series, _means = reopened["series"]
     group = series["row_groups"]
     for key, values in table.items():
         assert reopened["dataset"]["columns"][key] == values
@@ -2683,3 +2686,25 @@ def test_origin_copy_writes_sizes_that_round_to_the_stored_unit(project, gid, pr
     hot = _render(client, page["chart"], edits, file=file)
     response = post_origin_copy(client, file, page, chart=page["chart"], patches=edits, render=hot)
     assert response.status_code == 201, response.get_json()
+
+
+def test_a_panel_imported_with_axes_over_its_data_still_saves(project, monkeypatch):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/xrdpdf.opju").read_bytes()
+    with monkeypatch.context() as mp:
+        read = originchart.import_view
+
+        # 先前版本导入的面板没有这个开关，仍按框线在上画
+        def older(*args, **kwargs):
+            source, chart, *rest = read(*args, **kwargs)
+            for ax in chart["model"]["axes"]:
+                ax.pop("data_on_top", None)
+            return source, chart, *rest
+
+        mp.setattr(originchart, "import_view", older)
+        asset, panel = import_origin_page(client, "Older.opju", raw)
+    chart = panel["chart"]
+    edits = [*panel["overrides"], dict(gid="axes_0.xticks", prop="fontsize", value=20)]
+    hot = _render(client, chart, edits, file=asset)
+    saved = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
+    assert saved.status_code == 201, saved.get_json()

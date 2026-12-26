@@ -17,6 +17,7 @@ class Projection:
     y_fraction: float
     source: str
     grid_planes: tuple[str, ...]
+    floor_fill: str | None
 
     def plane_offset(self, z):
         """Axis fractions relative to the back plane, positive to the right and up."""
@@ -32,17 +33,25 @@ def _grid_planes(raw, start, stop):
         raise opju.OriginFormatError("Unsupported waterfall plane settings")
     data = data[4:]
     planes = {346: "xy", 348: "yz", 350: "xz"}
-    fields = set()
+    fields = {}
     i = 0
     while i < len(data) and data[i]:
         key, i = opju.varint(data, i)
         if key not in (*planes, 352) or key in fields or data[i : i + 1] != b"\x01":
             raise opju.OriginFormatError("Unresolved waterfall plane setting")
-        _, i = opju.varint(data, i + 1)
-        fields.add(key)
+        fields[key], i = opju.varint(data, i + 1)
     if data[i : i + 3] != bytes(3):
         raise opju.OriginFormatError("Invalid waterfall plane settings")
-    return source, tuple(plane for key, plane in planes.items() if key in fields)
+    fills = {}
+    for key, plane in planes.items():
+        if key in fields:
+            # 平面颜色是带符号整数（zigzag）；直接 RGB 时整面填色，-4 与 0 不填
+            value = (fields[key] >> 1) ^ -(fields[key] & 1)
+            if value >> 24 == 1:
+                fills[plane] = opju.color(struct.pack("<i", value), 0)
+    enabled = tuple(plane for key, plane in planes.items() if key in fields)
+    # 只有底面画得出填色；瀑布图页面本来就带坐标轴外观的提示
+    return source, enabled, fills.get("xz")
 
 
 def read(raw, start, stop, *, prefixes=opju.framed_prefixes):
@@ -175,6 +184,8 @@ def add_series(
     )
     if set(projection.grid_planes) != {"xz", "yz"}:
         spec["grid_planes"] = list(projection.grid_planes)
+    if projection.floor_fill:
+        spec["floor_fill"] = projection.floor_fill
     _, a, b = depth_frames[1]
     grid = grid_pen(memoryview(raw)[a:b], layer_scale)
     if grid and grid["visible"]:

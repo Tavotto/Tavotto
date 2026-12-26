@@ -81,6 +81,7 @@ class ReadOptions(_Standalone):
     native_numeric_scales: bool = True
     native_axis_breaks: bool = True
     native_cartesian_scale: bool = True
+    native_polar_scale: bool = True
     native_column_widths: bool = True
     native_row_positions: bool = True
     saved_column_pens: dict[str, tuple[bool, bool]] | None = None
@@ -102,6 +103,12 @@ class ReadOptions(_Standalone):
     archived_scatter_defaults: bool = False
     native_column_bodies: bool = True
     native_far_axes: bool = True
+    # Each of these changed what an archived page looks like; see drawing_options.
+    native_opposite_lines: bool = True
+    native_density_fill: bool = True
+    native_box_labels: bool = True
+    native_report_outliers: bool = True
+    native_shaded_symbols: bool = True
     # None for a fresh import. A replay names the axes its archived chart split
     # into two tick groups, and adds no refusal: that chart opened already.
     saved_split_ticks: frozenset[str] | None = None
@@ -134,7 +141,10 @@ class ReadOptions(_Standalone):
     archived_report_labels: bool = False
     native_angular_ticks: bool = True
     native_angular_rim: bool = True
+    native_data_on_top: bool = True
     native_radial_grid: bool = True
+    native_profile_means: bool = True
+    native_waterfall_planes: bool = True
     legacy_caption_mode: str | None = None
 
     def for_composite(self):
@@ -157,6 +167,36 @@ def column_controls(saved, sid, layer):
     return layer_control(saved, sid, layer) or (False, False)
 
 
+def _archived_features(model):
+    series = model["series"]
+    return dict(
+        native_opposite_lines=any("mirrored_axis_pens" in ax for ax in model["axes"]),
+        native_density_fill=any(
+            "region" in s and s.get("style", {}).get("facecolor") != "none" for s in series
+        ),
+        native_box_labels=any(
+            "plot1_percentile_" in t["id"] and "decimal_places" in t.get("data_anchor", {})
+            for t in model.get("texts", ())
+        ),
+        native_report_outliers=any(
+            s.get("quartile_box", {}).get("part") in ("inner_outliers", "extreme_outliers")
+            for s in series
+        ),
+        native_shaded_symbols=any("marker_shading" in s.get("style", {}) for s in series),
+    )
+
+
+def drawing_options(displayed, today):
+    """Read an archived chart the way it was drawn.
+
+    A drawing change is left out only when the archive lacks it and today's
+    reading of the same page (``None`` if it no longer opens) would add it.
+    """
+    old = _archived_features(displayed)
+    new = _archived_features(today) if today else dict.fromkeys(old, True)
+    return {k: old[k] or not new[k] for k in old}
+
+
 def annotation_options(model):
     """The fresh verification render keeps only the archived annotation bindings."""
     polar = [ax["polar"] for ax in model["axes"] if "polar" in ax]
@@ -174,6 +214,8 @@ def annotation_options(model):
         native_angular_ticks=any("angular_ticks" in p for p in polar),
         native_angular_rim=any("rim" in p.get("angular_ticks", {}) or "rulers" in p for p in polar),
         native_radial_grid=any("radial_grid" in p for p in polar),
+        native_profile_means=any(s["id"] == "profile_means" for s in model.get("series", ())),
+        native_data_on_top=any("data_on_top" in ax for ax in model["axes"]),
     )
 
 
@@ -396,6 +438,12 @@ def _axis_options(axes, texts):
         native_top_title_spacing="top_xlabel_layout" in keys,
         native_title_spacing="xlabel_tick_clearance" in keys,
         native_plot_order="series_order" in keys,
+        # 没存底面填色的瀑布图面板按原样重读
+        native_waterfall_planes=not any(
+            "camera" not in ax["depth_projection"] and "floor_fill" not in ax["depth_projection"]
+            for ax in axes
+            if "depth_projection" in ax
+        ),
         native_axis_breaks=any(
             "linear_break" in tick for ax in axes for tick in ax.get("log_ticks", {}).values()
         ),
@@ -413,6 +461,10 @@ def archive_options(embedded, displayed):
         **_source_options(embedded),
         **_axis_options(displayed["axes"], texts),
         native_cartesian_scale=True,
+        # 更早导入的分类极坐标层没有套用层缩放，重读时照旧。
+        native_polar_scale=any(
+            {"layer_scale", "category_rim"} & a.get("polar", {}).keys() for a in displayed["axes"]
+        ),
         saved_note_positions={
             t["id"]: (t["x"], t["y"])
             for t in texts
