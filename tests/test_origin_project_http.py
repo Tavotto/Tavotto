@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from support.origin_http import (
+    assert_saved_or_listed,
     import_origin_page,
     post_origin_binding,
     post_origin_copy,
@@ -1264,7 +1265,22 @@ def test_named_legend_corner_on_a_later_layer_and_outside_anchor(project):
     _, refused = save([*edits, dict(gid=gid, prop="loc_anchor", value=[1.02, 1.0])])
     assert refused.status_code == 201, refused.get_json()
     result = refused.get_json()
-    assert (gid, "loc_anchor") in {(e["gid"], e["prop"]) for e in result["not_saved"]}
     partial_id, partial = import_origin_page(client, "partial.opju", read_origin_copy(result))
     kept = _render(client, partial["chart"], partial["overrides"], file=partial_id)
+    hot = _render(
+        client,
+        panel["chart"],
+        [*edits, dict(gid=gid, prop="loc_anchor", value=[1.02, 1.0])],
+        file=file,
+    )
+    base = _render(client, panel["chart"], panel["overrides"], file=file)
+    # A project stores the corner as a point on the page, read back as "custom" with no
+    # anchor: the new corner over the original anchor, where the partial copy sits.
+    spelled = [(gid, "loc"), (gid, "loc_anchor")]
+    stored = _values(_element(kept, gid))
+    assert (stored["loc"], stored["loc_anchor"]) == ("custom", None)
+    assert assert_saved_or_listed(hot, base, kept, result["not_saved"], spelled) == [
+        (gid, "loc", "mismatch"),
+        (gid, "loc_anchor", "unsupported"),
+    ]
     assert _element(kept, gid)["bbox"] == pytest.approx(moved, abs=1e-9)

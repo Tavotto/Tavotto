@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from support.origin_http import post_origin_copy, read_origin_copy
+from support.origin_http import assert_saved_or_listed, post_origin_copy, read_origin_copy
 from tavotto.engine import originchart, origintext, originwrite
 from tavotto.engine.opju import OriginFormatError
 from test_chart_native_api import _render, project as _native_project
@@ -279,9 +279,10 @@ def test_a_new_size_on_a_mixed_note_reopens_or_is_refused(project, sample, page,
         file=again["id"],
     )
     if status is None:
-        assert [(e["gid"], e["prop"]) for e in saved.get_json()["not_saved"]] == [
-            (None, "appearance")
-        ]
+        # The list names the note that is drawn differently, and only that.
+        base = _render(client, opened["chart"], opened["overrides"], file=file)
+        listed = assert_saved_or_listed(hot, base, cold, saved.get_json()["not_saved"])
+        assert listed == [(gid, "geometry", "mismatch")]
         element = next(e for e in cold["manifest"]["elements"] if e["gid"] == gid)
         size = {e["prop"]: e.get("value") for e in element["editable"]}
         assert size["fontsize"] == 40

@@ -3303,7 +3303,9 @@ def _origin_copy_differences(hot, embedded, dataset, manifest, svg, captions) ->
         + originsoftsave.object_differences(hot.manifest, manifest)
     )
     if not differences and not _origin_pixels_match(hot.svg, svg):
-        differences = [originsoftsave.appearance()]
+        differences = originsoftsave.redrawn(hot.manifest, hot.svg, svg) or [
+            originsoftsave.appearance()
+        ]
     return differences
 
 

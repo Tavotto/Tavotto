@@ -1873,7 +1873,17 @@ def test_hidden_minor_interval_set_by_the_user_is_not_dropped_silently(project):
         "/api/assets/origin-copy", json={**hidden, "chart_revision": view["chart_revision"]}
     )
     assert response.status_code == 201, response.json
-    assert (gid, "minor_step") in {(e["gid"], e["prop"]) for e in response.json["not_saved"]}
+    listed = sorted((e["gid"], e["prop"], e["reason"]) for e in response.json["not_saved"])
+    assert listed == [(gid, "minor_mode", "follows"), (gid, "minor_step", "unsupported")]
+    # Hidden ticks are stored as none at all, so the copy holds no interval: the two
+    # listed settings, and nothing else, differ from the preview.
+    copy = _open(client, read_origin_copy(response.json), "copy")
+    before, saved = _values_of(view), _values_of(_view(client, copy))
+    assert {key for key in before if saved[key] != before[key]} == {
+        (gid, "minor_mode"),
+        (gid, "minor_step"),
+    }
+    assert saved[gid, "minor_visible"] is False
 
 
 @pytest.mark.parametrize("name", ["clusterellipse", "ColumnLine"])
@@ -2006,3 +2016,12 @@ def test_a_faded_box_with_a_border_asks_before_saving(project):
     shown = _view(client, accepted)
     cold = _view(client, _open(client, _save(client, accepted, shown), "copy"))
     assert cold["svg"] == shown["svg"]
+
+
+def _values_of(view):
+    return {
+        (element["gid"], field["prop"]): field["value"]
+        for element in view["manifest"]["elements"]
+        for field in element["editable"]
+        if "value" in field
+    }

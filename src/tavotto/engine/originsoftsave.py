@@ -9,7 +9,9 @@ Nothing here writes bytes: each attempt runs the ordinary planner again.
 from __future__ import annotations
 
 import copy
+import re
 import time
+import xml.etree.ElementTree as ET
 
 from . import chartmodel, originwrite
 
@@ -293,6 +295,25 @@ def written_wrongly(saved, allowed) -> list[tuple]:
         ):
             wrong.append(key)
     return wrong
+
+
+def redrawn(manifest, before: str, after: str) -> list[dict]:
+    """The innermost objects drawn differently, so the list can name them."""
+    gids = {element["gid"] for element in manifest.get("elements", ())}
+    groups = []
+    for svg in (before, after):
+        # Source identifiers name the file, which every copy changes.
+        text = svg.decode("utf-8") if isinstance(svg, bytes) else svg
+        root = ET.fromstring(re.sub(r"tvsrc_\w+", "", text).encode("utf-8"))
+        groups.append({node.get("id"): node for node in root.iter() if node.get("id") in gids})
+    old, new = groups
+    differ = {
+        gid for gid in old.keys() & new.keys() if ET.tostring(old[gid]) != ET.tostring(new[gid])
+    }
+    outer = {
+        gid for gid in differ if any(node.get("id") in differ - {gid} for node in old[gid].iter())
+    }
+    return [{**appearance(), "gid": gid, "prop": "geometry"} for gid in sorted(differ - outer)]
 
 
 def appearance() -> dict:

@@ -16,6 +16,7 @@ from matplotlib.lines import Line2D
 from matplotlib.markers import MarkerStyle
 
 from support.origin_http import (
+    assert_saved_or_listed,
     import_origin_page,
     noted_origin_copy,
     post_origin_binding,
@@ -2953,11 +2954,20 @@ def test_origin_copy_snapping_a_line_width_does_not_excuse_another_wrong_value(
     response = post_origin_copy(client, file, page, chart=page["chart"], patches=edits, render=hot)
     assert response.status_code == 201, response.get_json()
     result = response.get_json()
-    assert ("axes_0", "spine_color") in {(e["gid"], e["prop"]) for e in result["not_saved"]}
     monkeypatch.setattr(originwrite, "_encode", encode)
     copy, reopened = import_origin_page(client, "copy.opju", read_origin_copy(result))
     cold = _render(client, reopened["chart"], reopened["overrides"], file=copy)
     before = _render(client, page["chart"], page["overrides"], file=file)
+    # The wrong colour is listed, with the three curves whose stored width is one
+    # thousandth off the preview's; every other value is the previewed one.
+    assert assert_saved_or_listed(hot, before, cold, result["not_saved"]) == [
+        ("axes_0", "spine_color", "unsupported"),
+        ("axes_0.collections_1", "geometry", "follows"),
+        ("axes_0.collections_3", "geometry", "follows"),
+        ("axes_0.collections_5", "geometry", "follows"),
+    ]
+    for n in (1, 3, 5):
+        assert _values(_element(cold, f"axes_0.collections_{n}"))["linewidth"] == 2.0
     spine = _values(_element(cold, "axes_0"))["spine_color"]
     assert spine == _values(_element(before, "axes_0"))["spine_color"] != "#993366"
 
