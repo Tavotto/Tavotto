@@ -14,8 +14,10 @@ SAMPLES = [
     for j, group in enumerate(("CTRL", "Drug"))
     for i in range(6)
 ]
-CODES = ["Subject No", "Visits", "Severity grade", "Index", "Intensity"]
-RECORDS = [[i + 1, i % 4, i % 2, 1.7 / (i + 2), (i * 2.8) % 9] for i in range(36)]
+CODES = ["Subject No", "Visits", "Severity grade", "Index"]
+RECORDS = [[i + 1, i % 4, i % 2, 1.7 / (i + 2)] for i in range(36)]
+TWO = [*CODES, "Intensity"]
+TWO_RECORDS = [[*r, (i * 2.8) % 9] for i, r in enumerate(RECORDS)]
 
 
 @pytest.mark.parametrize(
@@ -36,15 +38,24 @@ def test_explicit_category_precedes_incidental_coordinates(tmp_path, labels, row
     [
         (["Analyte", "Treatment", "Distance", "Amount"], SAMPLES),
         (LABELS, [[a, g, i, v] for i, (a, g, _, v) in enumerate(SAMPLES)]),
-        (["ID", "Visits", "Severity grade", "Time (h)", "Intensity"], RECORDS),
-        (["ID", "Visits", "Severity grade", "P value", "Intensity"], RECORDS),
+        (["ID", "Visits", "Severity grade", "Time (h)", "Intensity"], TWO_RECORDS),
+        (["ID", "Visits", "Severity grade", "P value", "Intensity"], TWO_RECORDS),
         (["Analyte", "Treatment", "pos_x", "pos_y"], SAMPLES),
         (["Genotype", "Treatment", "pos_y", "Amount"], SAMPLES),
         (["Analyte", "Treatment", "pos_y", "Amount", "Mass"], [[*r, r[-1] + 1] for r in SAMPLES]),
-        (["ID", "Visits", "Severity score", "Index", "Intensity"], RECORDS),
-        (["ID", "Clinical grade", "Severity grade", "Index", "Intensity"], RECORDS),
-        (CODES, [[i, visits, code * 5, v, w] for i, visits, code, v, w in RECORDS]),
-        (CODES, [[i, visits, code / 2, v, w] for i, visits, code, v, w in RECORDS]),
+        (["ID", "Visits", "Severity score", "Index"], RECORDS),
+        (["ID", "Clinical grade", "Severity grade", "Index"], RECORDS),
+        (CODES, [[i, visits, code * 5, v] for i, visits, code, v in RECORDS]),
+        (CODES, [[i, visits, code / 2, v] for i, visits, code, v in RECORDS]),
+        (TWO, TWO_RECORDS),
+        (
+            ["patient", "grade", "Ki67 (%)", "age"],
+            [[f"P{i}", i % 3 + 1, i * 1.7, 40 + i] for i in range(30)],
+        ),
+        (
+            ["编号", "分级", "评分", "长度"],
+            [[f"P{i}", i % 3 + 1, i * 1.7, 40 + i / 3] for i in range(30)],
+        ),
     ],
 )
 def test_uncertain_category_does_not_change_the_default(tmp_path, labels, rows):

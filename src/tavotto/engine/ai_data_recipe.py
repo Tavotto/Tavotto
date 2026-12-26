@@ -2446,6 +2446,15 @@ def _category_comparison(s: adf.DataSummary | None) -> dict | None:
         if j >= len(s.columns) or s.columns[j] not in nums:
             return None
         y = s.columns[j]
+        # 还有别的测量列：只画紧邻的那一列会把它们从首图里丢掉，照原推荐
+        if any(
+            c not in (grade, y)
+            and c not in s.numcat
+            and not conventions.count_or_p(c)
+            and not single_valued(s, c)
+            for c in nums
+        ):
+            return None
         pick = {"x": "none", "group": grade}
     else:
         return None

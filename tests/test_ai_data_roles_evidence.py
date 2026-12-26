@@ -7,7 +7,7 @@ import math
 import pytest
 
 from tavotto.engine import ai_data_figure as adf, ai_data_recipe as recipe, ai_data_roles as R
-from tests.test_ai_data_category_axis import CODES, LABELS, RECORDS, SAMPLES
+from tests.test_ai_data_category_axis import LABELS, SAMPLES
 from tests.test_ai_data_clock_series import cycles, wind
 from tests.test_ai_data_conditions import SCORES, _scores
 from tests.test_ai_data_first_choice import SHUFFLED, _proposed_items
@@ -47,10 +47,10 @@ def _alpha():
 
 @pytest.mark.parametrize(
     "rows,other",
-    [([CODES, *RECORDS], "Intensity"), (_alpha(), "Shannon"), (cycles(), "mass")],
+    [(_alpha(), "Shannon"), (cycles(), "mass")],
 )
 def test_guessed_defaults_yield_to_reading_data(tmp_path, rows, other):
-    """按相邻列、几个指数里挑第一个得到的默认图，不当成已定。"""
+    """几个指数、两列读数里挑第一个得到的默认图，不当成已定。"""
     entry, values = _read(tmp_path, rows[0], rows[1:])
     assert not recipe.named_figure(entry, values, None, {})
     assert _answers(entry, values, {"y": [other]})["y"] == other
