@@ -184,3 +184,35 @@ def test_the_preview_has_no_black_edge(pro, project):  # noqa: F811
     png = next(c["data"] for c in out["content"] if c["type"] == "image")
     img = Image.open(io.BytesIO(base64.b64decode(png))).convert("L")
     assert min(img.crop((0, img.height - 1, img.width, img.height)).tobytes()) > 200
+
+
+def test_mechanism_relation_preview_distinguishes_association_from_causation(pro, project):  # noqa: F811
+    """宿主拿到的结构化与纯文字提示、修正后的结果，以及重新打开的原生对象。"""
+    guide = _plan(project)["structuredContent"]["guide"]
+    assert "无向" in guide["writing_rules"] and "图例" in guide["writing_rules"]
+    triangle = "<path d='M106 53.3L110 55L106 56.7Z' fill='#333'/>"
+    text = (
+        "<svg viewBox='0 0 180 120'><desc>1 | Sample — Signal | 仅有关联</desc>"
+        "<g id='Sample'><circle cx='40' cy='55' r='6'/></g>"
+        "<g id='Signal'><circle cx='118' cy='55' r='6'/></g>"
+        "<g id='Association' data-link='1'>"
+        "<path d='M48 55H106' stroke-width='1' stroke='#333' fill='none'/>"
+        f"{triangle}</g></svg>"
+    )
+    result = _plan(project, svg=text)
+    before = result["structuredContent"]
+    assert before["ok"] and not _file(project).exists()
+    (link,) = before["links"]
+    assert link["symbol"] == "—" and link["problem"]
+    assert any("Sample — Signal" in item and "仅有关联" in item for item in before["findings"])
+    assert "仅有关联" in result["content"][0]["text"]
+    after = _plan(project, edits=[{"old": triangle, "new": ""}])["structuredContent"]
+    assert after["links"] == [{**link, "problem": None}]
+    assert not after["findings"]
+    assert _apply(project, after)["structuredContent"]["written"]
+    doc = la.open_layout(project, "机理图").doc
+    documents.validate_document(doc)
+    objects = doc["canvases"][0]["objects"]
+    assert len(objects) == 3
+    assert all("data-link" not in item and "symbol" not in item for item in objects)
+    assert objects[-1]["headEnd"] == "none"
