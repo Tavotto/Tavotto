@@ -7708,6 +7708,8 @@ def _read_layer(
             spacing.update(originrowgroups.legend_style(border, marker_only=row_profiles))
             if line_keys:
                 spacing.update(originrowgroups.LINE_KEY_STYLE)
+            if row_profiles and reader.native_key_margins and _key_margins(raw, legend_payload):
+                legends[-1]["frame_outset"] = 0.125
         native_frame_paints = (
             scale_owners
             or paired_sample

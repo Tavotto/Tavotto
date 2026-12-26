@@ -28,7 +28,6 @@ ORDER = (
     "script_xheight",
     "chord_labels",
     "open_grid_ends",
-    "row_key_edge",
 )
 
 _applied: set[str] = set()
