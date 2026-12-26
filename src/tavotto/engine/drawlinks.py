@@ -38,7 +38,8 @@ def _tag(el) -> str:
 
 
 def _same(name: str) -> str:
-    return re.sub(r"[_\s]+", " ", name).strip().casefold()
+    # 画布会把下划线显示成空格。保留大小写，Co 和 CO 可能是两个实体。
+    return re.sub(r"[_\s]+", " ", name).strip()
 
 
 def _numbers(value: str):
@@ -74,14 +75,16 @@ def _listed(root) -> list[dict]:
         return []
     seen: set[int] = set()
     out: list[dict] = []
-    for line in re.split(r"[\n;；]", "".join(desc.itertext())):
-        parts = [p.strip() for p in re.split(r"[|｜]", line)]
+    # 只有接着另一条编号记录时分号才分行。「研究中相关；未证明因果」是一整句。
+    for line in re.split(r"[\r\n]|[;；](?=[ \t]*\d+[ \t]*[|｜])", "".join(desc.itertext())):
+        parts = [p.strip() for p in re.split(r"[|｜]", line, maxsplit=2)]
         if len(parts) < 2 or (n := next(_numbers(parts[0]), None)) is None or n in seen:
             continue
         if (relation := _relation(parts[1])) is None:
             continue
         left, right, symbol = relation
-        what = " | ".join(p for p in parts[2:] if p)[:80]
+        # 条件、否定和出处经常在句末，不在说明中间截断。
+        what = parts[2] if len(parts) == 3 else ""
         link = {"n": n, "from": left, "to": right, "what": what}
         if symbol != "→":  # 旧的单向清单保持原来的回包
             link["symbol"] = symbol
@@ -321,10 +324,33 @@ def reviewed(links: list[dict], answers: object) -> bool:
     return not remaining
 
 
-def worse(was: list[dict], now: list[dict]) -> bool:
-    """看图修正要保住列过的每一条，不能靠删行或拿另一条抵账。只比较程序确定的矛盾。"""
+def _claim(link: dict) -> tuple[str, str, str, str]:
+    return (
+        _same(link["from"]),
+        link.get("symbol", "→"),
+        _same(link["to"]),
+        " ".join(link["what"].split()),
+    )
+
+
+def worse(was: list[dict], now: list[dict], approved: frozenset[int] = frozenset()) -> bool:
+    """只用于自动看图修正，不限制作者手动续改。
+
+    各编号不能消失或新增确定的图形矛盾。模型刚判定正确的关系还要保留两端、语义和说明。
+    需要根据原文修改科学表述时，在该条答复中指出为何不对，再同步改图和清单。
+    """
     if not was:
         return False
-    old = {k["n"]: bool(k.get("problem") or k.get("issue")) for k in was}
-    new = {k["n"]: bool(k.get("problem") or k.get("issue")) for k in now}
-    return not old.keys() <= new.keys() or any(bad and not old.get(n) for n, bad in new.items())
+    old = {k["n"]: k for k in was}
+    new = {k["n"]: k for k in now}
+    if not old.keys() <= new.keys():
+        return True
+    for n, link in new.items():
+        original = old.get(n, {})
+        if (link.get("problem") or link.get("issue")) and not (
+            original.get("problem") or original.get("issue")
+        ):
+            return True
+        if n in approved and original and _claim(original) != _claim(link):
+            return True
+    return False

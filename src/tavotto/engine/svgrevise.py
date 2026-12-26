@@ -667,8 +667,8 @@ def apply_edits(draft: str, edits: object) -> tuple[str, list[str]]:
 
 def shown_links(draft: str, listed: list[str], page: dict | None) -> list[dict]:
     """这次新画、改了去向的箭头，逐条给界面核对（`drawlinks.check`）。"""
-    # 落到画布上的组名里没有下划线
-    lines = [re.sub(r"[\n_]", " ", v) for v in listed if isinstance(v, str) and v.strip()]
+    # drawlinks 只在端点名字中处理下划线。公式、下标和文献标识中的下划线照原文保留。
+    lines = [v.replace("\n", " ") for v in listed if isinstance(v, str) and v.strip()]
     if not lines:
         return []
     at = draft.index(">") + 1

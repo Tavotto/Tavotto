@@ -412,5 +412,71 @@ def test_an_unusable_first_draft_can_be_repaired_without_a_review_vote(monkeypat
 
     monkeypatch.setattr(cp, "_structured", answer)
     original = paired().replace("dark", "old_fault")
-    result = cp._edited_svg(original, "修正写法", {"page": PAGE}, ["写法有误"], None)
+    result, approved = cp._edited_svg(original, "修正写法", {"page": PAGE}, ["写法有误"], None)
+    assert not approved
     assert result == original.replace("old_fault", "fixed")
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        "功能关联；没有直接靶向的证据",
+        "Predicted association; not proof of causality",
+        "Estimated from the configurations shown for the calculated energy surfaces, not observed experimentally",
+        "ATP | ADP; pH = 7 only",
+    ],
+)
+def test_evidence_and_limitations_are_not_split_at_a_semicolon_or_column_80(note):
+    draft = sample("—").replace(LABEL, note)
+    reported, shown = inspect(draft)
+    assert reported["what"] == shown["what"] == note
+    assert note in drawlinks.said(reported)
+
+
+def test_a_numbered_row_after_a_qualification_still_begins_another_relation():
+    draft = paired().replace("photo\n2 |", "photo; in the model only； 2｜")
+    a, b = svgdraw.links(draft, PAGE)
+    assert a["what"] == "photo; in the model only"
+    assert b["n"] == 2 and b["what"] == "dark"
+
+
+def test_distinct_chemical_labels_are_not_folded_into_the_same_object():
+    # 元素 Co 和分子 CO 只差一个字母的大写，两端必须能独立定位。
+    for body, expected in ((arrow(), None), (arrow(97, 23), "reversed")):
+        text = sample("→", body).replace("Reduced", "Co").replace("Oxidized", "CO")
+        assert inspect(text)[1]["issue"] == expected
+
+
+def test_revision_lists_do_not_turn_subscripts_into_spaces():
+    draft = (
+        "<svg viewBox='0 0 120 70'>"
+        + NODES.replace("Reduced", "Reduced form")
+        + mark(PLAIN)
+        + "</svg>"
+    )
+    (link,) = svgrevise.shown_links(
+        draft, ["1 | Reduced_form — Oxidized | E_gap; at T_ref only"], PAGE
+    )
+    assert link["issue"] is None
+    assert link["from"] == "Reduced form"
+    assert link["what"] == "E_gap; at T_ref only"
+
+
+@pytest.mark.parametrize(
+    ("old", "replacement"),
+    [
+        ("| photo", "| proven under all conditions"),
+        ("| photo", "|"),
+        ("1 | Reduced → Oxidized | photo", "1 | Oxidized → Reduced | photo"),
+        ("1 | Reduced → Oxidized | photo", "1 | Reduced → Reduced | photo"),
+    ],
+)
+def test_an_automatic_rewrite_must_respect_what_it_just_approved(monkeypatch, old, replacement):
+    first, after = revise(monkeypatch, [PHOTO, DARK], [*QUALIFY, {"old": old, "new": replacement}])
+    assert after is first
+
+
+def test_the_same_claim_in_an_equivalent_notation_is_allowed(monkeypatch):
+    edit = {"old": "1 | Reduced → Oxidized", "new": "1|Reduced -> Oxidized"}
+    first, after = revise(monkeypatch, [PHOTO, DARK], [*QUALIFY, edit])
+    assert after is not first and "dark (proposed)" in after["drawing"]["svg"]
