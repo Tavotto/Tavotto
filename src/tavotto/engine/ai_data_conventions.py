@@ -1331,6 +1331,18 @@ def shared_quantity(ys: Sequence[str]) -> tuple[str, list[str]] | None:
     return (f"{title} ({unit})" if unit else title), short
 
 
+def different_quantity(title: str, other: str) -> bool:
+    """另一个指标必须写明量名。编号、不同单位、不同分隔符都不能单独证明是另一种量。"""
+
+    def quantity(name):
+        words = re.findall(r"[^\W_]+", _folded(_BRACKET_TAIL.sub("", name)))
+        return words[-1] if words else ""
+
+    a, b = quantity(title), quantity(other)
+    known = _QUANTITY | {"selectivity", "conversion", "efficiency", "选择性", "转化率", "效率"}
+    return a in known and b in known and a != b
+
+
 __all__ = [
     "CONVENTIONS",
     "calibration",
@@ -1344,5 +1356,6 @@ __all__ = [
     "ramp",
     "reversed_x",
     "shared_quantity",
+    "different_quantity",
     "unit_diagonal",
 ]

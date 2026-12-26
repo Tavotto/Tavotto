@@ -7545,6 +7545,58 @@ def _block_quantity(block) -> str:
     return " · ".join(shared) or block[0].rpartition(" · ")[0]
 
 
+def _curves_with_other_quantity(s, core) -> Candidates | None:
+    """同一个量的多条曲线各有误差，另报一个不同的量。分两张图，各自沿用普通趋势图的校验。"""
+    if (
+        not _has_rows(s)
+        or s.layout != "wide"
+        or not 6 <= len(s.columns) <= 2 * MULTI_Y_MAX + 2
+        or s.sections
+        or s.groups
+        or s.id_like
+        or s.row_index
+    ):
+        return None
+    x, *cols = s.columns
+    if not conventions.pair_axis(x) or not _sorted_column(s, x):
+        return None
+    if any(s.per_column[c].numeric != len(s.rows) for c in s.columns):
+        return None
+    owners = error_owners(s, (x,))
+    ys = [c for c in cols if c in owners.values()]
+    rest = [c for c in cols if c not in owners and c not in ys]
+    if len(rest) != 1 or len(ys) != len(owners) or not multi_y_ok(s, ys):
+        return None
+    shared = conventions.shared_quantity(ys)
+    other = rest[0]
+    if (
+        not shared
+        or not conventions.different_quantity(shared[0], other)
+        or other in sample_size_columns(s)
+        or conventions.count_or_p(other)
+        or conventions.count_of(other)
+        or other in s.constant
+        or other in s.design
+    ):
+        return None
+    # 只指定要复核的纵轴，横轴仍须由规则独自认出。误差有歧义、负值或横坐标重复时，第一张不会是 line_err。
+    measured = core({"y": ys})
+    if not isinstance(measured, Candidates) or not measured.items:
+        return None
+    curves = measured.items[0]
+    if curves.code != "line_err" or curves.recipe.x != x or curves.recipe.y != tuple(ys):
+        return None
+    second = core({"y": other})
+    if not isinstance(second, Candidates) or not second.items:
+        return None
+    plain = second.items[0]
+    if plain.code != "line_points" or plain.recipe.x != x or plain.recipe.y != (other,):
+        return None
+    return replace(
+        measured, items=(replace(curves, quantity=shared[0]), replace(plain, quantity=other))
+    )
+
+
 def _each_quantity(blocks, picks: dict | None, core, *, by=None) -> Candidates | NeedsChoice | None:
     """每个指标各出自己的分组比较，轮流排（第一张是第一个指标）。指定分组列时一个指标占一列，仍保留是否配对的提问。"""
     each = []
@@ -8333,15 +8385,21 @@ def default_candidates(
             cells=rules,
         )
 
-    if (
+    automatic = (
         unasked
-        and values
+        and values is not None
         and not (hint or "").strip()
         and confirmed.design is None
         and confirmed.unit_col is None
         and all(v in (None, "unsure") for v in original_picks.values())
-        and _measured_pair(values)
+    )
+    if (
+        automatic
+        and (picks or {}) == original_picks
+        and (curves := _curves_with_other_quantity(values, core))
     ):
+        return _with_identified_axes(curves)
+    if automatic and _measured_pair(values):
         x, y = values.columns
         pair = core({"x": x, "y": y, "x_measure": x})
         if (
