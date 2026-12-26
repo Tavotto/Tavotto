@@ -2239,6 +2239,7 @@ def plan_figure(
     canvas_xy: list[list[float]] = []
     varied = False
     last_failure = None
+    accepted = None
     lh = label_pt * PT_MM * 1.2
     lw = label_pt * PT_MM * 0.6 * 3
     if inside and label_mode == "canvas":
@@ -2307,6 +2308,8 @@ def plan_figure(
             # 旧组件不认「四边停在哪」：照它排会挪动外层已对齐的位置，反复点会越排越高
             raise QuickLayoutError("unavailable", "frame_unsupported")
         if result.get("error") in ("page_too_small", "figure_obstacle"):
+            if accepted is not None:
+                break
             raise QuickLayoutError(result["error"])
         # 求解器说个别标签为了绕开障碍物偏移不同：只放宽「标签偏移一致」这一条，重叠照样判
         varied = any(
@@ -2381,6 +2384,8 @@ def plan_figure(
             a = quicklayoutfig.analyze(panel.manifest or {})
             fresh = _fresh(_clashes(panel.manifest), had)
         if {m.gid for m in a.mains} != main_set or a.label_mode != label_mode:
+            if accepted is not None:
+                break
             raise QuickLayoutError("not_converged", "axes changed")
         canvas_xy = plan_ops["canvas"] if label_mode == "canvas" else []
         canvas_xy = quicklayoutfig.drop_labels_on(
@@ -2409,6 +2414,26 @@ def plan_figure(
                 ]
                 min_width = quicklayoutfig.tick_widths(a, panel.manifest or {}, pairs)
         if not bad:
+            # 自动刻度换了精度时，轴仍可能通过验收，序号却按上一次量到的字宽落位。
+            # 只在外沿确实发生变化时多核一轮。外层组合的图已有独立的整理循环。
+            if (
+                not inside
+                and not varied
+                and accepted is None
+                and rnd < MAX_ROUNDS
+                and result.get("col_class") is True
+                and any(
+                    abs((m.plot[i] - m.ink[i]) - (by_main[m.gid].plot[i] - by_main[m.gid].ink[i]))
+                    > 0.2
+                    for m in a.mains
+                    for i in range(4)
+                )
+            ):
+                accepted = (list(panel.patches), canvas_xy)
+                continue
+            accepted = None
+            break
+        if accepted is not None:
             break
         # 连续两轮输入、计划、实际覆盖和验收反馈完全一样才停。仍有进展的慢收敛图跑满轮数。
         # 首轮会改图幅或规范，跟后续轮的职责不同。停在失败上仍按原判据报错。
@@ -2417,6 +2442,14 @@ def plan_figure(
             if failure == last_failure:
                 break
             last_failure = failure
+    if accepted is not None:
+        # 复核没得到更好的可用解，保留已验收的图、画布序号以及对应的热态。
+        patches, canvas_xy = accepted
+        if patches != panel.patches:
+            panel.patches = patches
+            _render(panel, patches)
+        a = quicklayoutfig.analyze(panel.manifest or {})
+        bad, varied = [], False
     LOG.info("图内排版 总 %.2fs：%s", time.perf_counter() - t_all, bad or "ok")
     if bad:
         code = "figure_obstacle" if any(b["metric"] == "obstacle" for b in bad) else "not_converged"

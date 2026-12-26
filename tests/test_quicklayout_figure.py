@@ -1184,3 +1184,52 @@ def test_only_a_named_unmoved_figure_legend_can_reserve_a_side(manifests, monkey
     assert set(data) <= {"ref", "bbox", "side"}
     legend["editable"][1]["value"] = [0.9, 0.5]
     assert "side" not in obstacle()
+
+
+@needs_worker
+@pytest.mark.parametrize("next_step", ["ok", "edge", "page_too_small", "same"])
+def test_tick_width_feedback_is_bounded_and_keeps_a_valid_layout(manifests, monkeypatch, next_step):
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    original = manifests["roomy"]
+    measured = json.loads(json.dumps(original))
+    if next_step != "same":
+        for e in measured["elements"]:
+            if e["gid"].startswith("axes_0.yticklabels_"):
+                e["bbox"][0] -= 0.018
+    panel = _static_panel(original)
+    calls = []
+    draws = []
+
+    def render(patches):
+        draws.append(patches)
+        return {"manifest": measured if patches else original, "warnings": []}
+
+    def solver(payload):
+        calls.append(payload)
+        if len(calls) == 2 and next_step == "page_too_small":
+            return {"ops": [], "error": "page_too_small"}
+        w, h = payload["figure"]["size_mm"]
+        ops = [{"op": "figure.size", "ref": "f", "w": w, "h": h}]
+        for ax in payload["axes"]:
+            x, y, dx, dy = ax["bbox"]
+            ops.append(
+                dict(op="axes.position", ref="f", element_ref=ax["ref"], x=x, y=y, w=dx, h=dy)
+            )
+            left = 0.1 if len(calls) == 2 and next_step == "edge" else ax["ink"][0] * w
+            ops.append(dict(op="label.place", ref="f", x=left, y=3))
+        return {"ops": ops, "col_class": True, "label_grid": True}
+
+    panel.render = render
+    result = quicklayout.plan_figure(
+        panel,
+        page={"w": 80, "h": 50},
+        target="page",
+        profile={},
+        label_pt=8,
+        fix_spec=False,
+        solver=solver,
+    )
+    assert len(calls) == (1 if next_step == "same" else 2)
+    chosen = calls[-1] if next_step == "ok" else calls[0]
+    assert result["labels"][0]["x"] == pytest.approx(chosen["axes"][0]["ink"][0] * 80, abs=0.001)
+    assert draws[-1] == result["panels"][0]["patches"]
