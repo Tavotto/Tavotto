@@ -1204,6 +1204,16 @@ if __name__ == "__main__":
         ),
         (
             """
+            fig, ax = plt.subplots(figsize=(4, 2), layout="constrained")
+            ax.plot([2, 3, 2])
+            ax.secondary_xaxis("top")
+            inset = ax.inset_axes([0.4, 0.14, 0.25, 0.32])
+            inset.plot([7, 1, 5])
+            """,
+            [[0.13, 0.18, 0.8, 0.63]],
+        ),
+        (
+            """
             fig = plt.figure(figsize=(4, 2))
             ax = fig.add_subplot(projection="3d")
             ax.plot([0, 1, 2], [0, 2, 1], [3, 2, 1])
@@ -1212,7 +1222,7 @@ if __name__ == "__main__":
             [[0.18, 0.15, 0.6, 0.78]],
         ),
     ],
-    ids=["subfigures", "image-colorbar", "inset", "three-dimensional"],
+    ids=["subfigures", "image-colorbar", "inset", "linked-children", "three-dimensional"],
 )
 def test_layout_preserves_native_axis_semantics(tmp_path, monkeypatch, body, positions):
     script = (

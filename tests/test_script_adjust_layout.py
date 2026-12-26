@@ -385,7 +385,7 @@ print(json.dumps([plt.rcParams["pdf.fonttype"], plt.rcParams["savefig.dpi"]]))
         env={k: v for k, v in os.environ.items() if k != "PYTHONPATH"},
         check=True,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
     )
     assert json.loads(proc.stdout) == [3, 80]
     with (

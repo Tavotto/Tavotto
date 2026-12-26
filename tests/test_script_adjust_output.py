@@ -195,7 +195,7 @@ print(json.dumps([ax.get_title(), ax.title.get_color(), bx.get_title(), bx.title
         cwd=tmp_path,
         env={k: v for k, v in os.environ.items() if k != "PYTHONPATH"},
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         check=True,
     )
     assert json.loads(out.stdout) == ["Changed", "#123456", "Control", "black"]

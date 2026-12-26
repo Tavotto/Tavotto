@@ -7343,8 +7343,10 @@ def _script_layout(state: FigState) -> dict | None:
         if automatic:
             # 常驻 tight / constrained 会在下一次 savefig 改回去。只有所有主轴
             # 都已有明确落点时才能停下排版，不能顺带冻结没有编辑的轴。
+            # 插图、次坐标轴与寄生轴由宿主轴带动，不需要独立指定位置。
+            all_axes, children, parasites = ordered_axes(fig)
             pinned = {id(state.index[gid]) for gid in axes}
-            if any(id(ax) not in pinned for ax in fig.axes):
+            if {id(ax) for ax in all_axes} - children - parasites - pinned:
                 return None
         size = pathgeom.figsize_inches(fig)
         if not all(math.isfinite(v) and v > 0 for v in size):
