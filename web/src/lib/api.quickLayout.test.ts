@@ -45,6 +45,22 @@ describe('quickLayoutPlan 形状核对', () => {
     await expect(quickLayoutPlan(req)).rejects.toMatchObject({ code: 'bad_shape' })
   })
 
+  it('整页编号 index：缺席或 0–25 的整数通过，其余整份当形状不对', async () => {
+    const body = (index?: unknown) =>
+      okBody({
+        panels: [{ key: 'p', patches: [], box: [0, 0, 10, 10], index }],
+        labels: [{ key: 'p', x: 1, y: 1, index }],
+      })
+    for (const good of [undefined, 0, 25]) {
+      serve(body(good))
+      expect((await quickLayoutPlan(req)).ok).toBe(true)
+    }
+    for (const bad of [-1, 26, 1.5, 'a']) {
+      serve(body(bad))
+      await expect(quickLayoutPlan(req)).rejects.toMatchObject({ code: 'bad_shape' })
+    }
+  })
+
   it('缺 spec_changes / 不是数组：形状不对', async () => {
     const { spec_changes: _drop, ...rest } = okBody()
     serve(rest)

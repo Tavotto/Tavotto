@@ -124,6 +124,34 @@ def test_intent_by_id_checks_and_translates_refs():
         assert e.value.code == "bad_intent"
 
 
+def test_solve_skips_letters_of_figures_out_of_scope_or_locked(monkeypatch, licensed):
+    """插件路径与界面同一条规矩：锁定的图自带的 (a)(b)、范围外的图旁边画布上的 (c) 都算已占用；读不了的不拦排版。"""
+    monkeypatch.setattr(
+        quicklayout, "own_letters", lambda m: [0, 1] if (m or {}).get("own") else []
+    )
+    seen: list = []
+    monkeypatch.setattr(quicklayout, "plan", _fake_plan_factory(seen))
+    mark = {"id": "t1", "type": "text", "text": "(c)", "x": 101, "y": 81, "w": 10, "h": 5}
+    canvas = {
+        "page": {"w": 200, "h": 300},
+        "objects": [
+            _panel(1, 10, 10), _panel(2, 10, 80), _panel(3, 100, 10, locked=True),
+            _panel(4, 100, 80), _panel(5, 10, 150, locked=True), mark,
+        ],
+    }  # fmt: skip
+
+    def render_for(panel):
+        def render(_patches):
+            if panel["id"] == "o_p5":
+                raise RuntimeError("boom")
+            return {"manifest": {"own": panel["id"] == "o_p3"}}
+
+        return panel["fileId"], render
+
+    aa.solve(canvas, ["o_p1", "o_p2", "o_p3", "o_p5"], None, render_for=render_for)
+    assert seen[0]["taken"] == {0, 1, 2}
+
+
 def test_propose_writes_nothing_and_commit_needs_the_echo_digest(tmp_path, monkeypatch, licensed):
     project = _layout(tmp_path)
     seen: list = []

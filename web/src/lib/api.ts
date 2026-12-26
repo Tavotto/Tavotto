@@ -5479,7 +5479,10 @@ export interface QuickLayoutRequest {
   /** `key` = 画布上的面板对象 id；`id` = `panel.fileId`（与 engineSpecfix 同一个 id）；`patches` = 此刻的全量覆盖列表（B0） */
   panels: { key: string; id: string; patches: unknown[]; box: [number, number, number, number] }[]
   /** 不能改图幅的面板（非图、旋转 / 翻转、位图）：只当障碍物 / 固定盒子 */
-  fixed: { key: string; box: [number, number, number, number] }[]
+  /** `id` / `patches`：那张图可能自带 (a)(b)，后端渲一次读出占用的字母（不改它） */
+  fixed: { key: string; box: [number, number, number, number]; id?: string; patches?: unknown[] }[]
+  /** 画布上的「(a)」形文字：后端据此知道哪些字母已被不参与排版的图占用 */
+  page_labels?: { text: string; x: number; y: number }[]
   page: { w: number; h: number; margin: number }
   /** auto = 用户没选过宽度：按规范的双栏；规范没写栏宽时单张多子图保持原宽 */
   target: 'single' | 'double' | 'page' | 'auto'
@@ -5577,8 +5580,9 @@ export type QuickLayoutSpecChange =
 export type QuickLayoutResponse =
   | {
       ok: true
-      panels: { key: string; patches: { gid: string; prop: string; value: unknown }[]; box: [number, number, number, number] }[]
-      labels: { key: string; x: number; y: number }[]
+      panels: { key: string; patches: { gid: string; prop: string; value: unknown }[]; box: [number, number, number, number]; index?: number }[]
+      /** `index`：整页连续编号时这个标签是第几个字母（0 = a）；缺席 = 按数组顺序。`panels[].index` = 这张图的第一个字母 */
+      labels: { key: string; x: number; y: number; index?: number }[]
       notes: { code: QuickLayoutNoteCode; ref: string; count?: number }[]
       spec_changes: QuickLayoutSpecChange[]
       /** 页面收紧到「内容外框 + 页边距」：一键排版的结果就是最终那张图（ADR 0199 §五） */
@@ -5654,6 +5658,8 @@ function isQuickLayoutGrid(g: unknown): boolean {
   )
 }
 
+const isLetterIndex = (v: unknown): boolean => v === undefined || (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < 26)
+
 /** 成功体 / 失败体的形状核对：形状不对 = 没拿到，不是「排好了」 */
 function isQuickLayoutResponse(body: Record<string, unknown>): boolean {
   if (body.replay_required !== undefined && typeof body.replay_required !== 'boolean') return false
@@ -5676,12 +5682,13 @@ function isQuickLayoutResponse(body: Record<string, unknown>): boolean {
         isRec(p) &&
         isStr(p.key) &&
         isBox(p.box) &&
+        isLetterIndex(p.index) &&
         Array.isArray(p.patches) &&
         p.patches.every((x) => isRec(x) && isStr(x.gid) && isStr(x.prop) && 'value' in x),
     ) &&
     Array.isArray(body.labels) &&
     body.labels.every(
-      (l) => isRec(l) && isStr(l.key) && typeof l.x === 'number' && Number.isFinite(l.x) && typeof l.y === 'number' && Number.isFinite(l.y),
+      (l) => isRec(l) && isStr(l.key) && isLetterIndex(l.index) && typeof l.x === 'number' && Number.isFinite(l.x) && typeof l.y === 'number' && Number.isFinite(l.y),
     ) &&
     isRec(body.page) &&
     typeof body.page.w === 'number' && Number.isFinite(body.page.w) && body.page.w > 0 &&
