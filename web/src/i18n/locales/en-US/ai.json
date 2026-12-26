@@ -801,6 +801,7 @@
         "why": "Each subject's measurements under the two conditions are joined by a line, showing how each subject changed."
       },
       "trend_facets": {
+        "why_pairs": "Each panel pairs x and y columns by index. Scales may differ across panels.",
         "title": "Stacked trend panels",
         "why": "Each group or measure has its own panel. All panels use the same horizontal scale to make trends easier to compare."
       },

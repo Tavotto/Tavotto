@@ -32,7 +32,7 @@ export function candidateIdentity(c: Pick<AiDataProposeItem, 'title_code' | 'var
  * 数值跟着数据变本来就是脚本的事（脚本每次都现读数据）。
  */
 export function sameDrawing(a: AiDataProposeItem, b: AiDataProposeItem): boolean {
-  const of = (c: AiDataProposeItem) => JSON.stringify([candidateIdentity(c), c.values, c.error ?? null, c.error_source ?? null, c.error_column ?? null, c.error_columns ?? null])
+  const of = (c: AiDataProposeItem) => JSON.stringify([candidateIdentity(c), c.values, c.error ?? null, c.error_source ?? null, c.error_column ?? null, c.error_lower_column ?? null, c.error_columns ?? null])
   return of(a) === of(b)
 }
 

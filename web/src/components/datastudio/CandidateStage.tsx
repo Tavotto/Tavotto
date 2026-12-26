@@ -184,6 +184,9 @@ export function CandidateStage({
           : b.values,
     )
   const title = (c: string) => (known(c) ? t(`dataFigureV2.candidate.${c}.title`) : t('dataFigureV2.candidate.other.title'))
+  // 对成对的正负误差和独立坐标，各张标题相同。附上原表的误差来源或编号范围。
+  const detail = (it: Candidate) => (it.error_lower_column || Array.isArray(it.values?.pairs)) ? it.quantity : undefined
+  const optionName = (it: Candidate) => [title(it.title_code), detail(it)].filter(Boolean).join(' · ')
   // 带误差线 / 误差带的画法：说明里写的是这张图**实际**画的那一种（用户在「需要你确认」里改过就跟着变），没有这一项的按默认的标准差说
   // 取自表里现成误差列的两种画法（`points_err` / `line_err`）说明里写列名（用户数据，只当文本），不写误差种类（`unknown` 时没法写）
   const why = (c: string, error?: string | null, column?: string, multi = false, barPoints = false) =>
@@ -255,7 +258,7 @@ export function CandidateStage({
     <div data-candidate-stage className="mx-auto flex w-full min-w-0 max-w-[860px] flex-col gap-3">
       <div>
         <div className="flex items-center gap-2">
-          <span data-candidate-title className="min-w-0 text-base font-medium text-ink">{title(sel.title_code)}</span>
+          <span data-candidate-title className="min-w-0 truncate text-base font-medium text-ink" title={optionName(sel)}>{optionName(sel)}</span>
           {sel.id === items[0]?.id && <span className="type-meta text-ink-2">{t(byReference ? 'dataFigureV2.reference.tag' : 'dataFigureV2.pick.recommended')}</span>}
           <span className="flex-1" />
           {red && (
@@ -275,7 +278,9 @@ export function CandidateStage({
       <div>
         <div className="flex items-baseline gap-3.5">
           <p className="min-w-0 flex-1 text-sm text-ink-2">
-            <span data-candidate-why>{why(sel.why_code, sel.error, sel.error_column, Array.isArray(sel.values?.y) && sel.values.y.length > 1, sel.bar_points)}</span>
+            <span data-candidate-why>{sel.why_code === 'trend_facets' && Array.isArray(sel.values?.pairs) && sel.values.pairs.length > 1
+              ? t('dataFigureV2.candidate.trend_facets.why_pairs')
+              : why(sel.why_code, sel.error, sel.error_column, Array.isArray(sel.values?.y) && sel.values.y.length > 1, sel.bar_points)}</span>
             {hasBasisLine && !basisMustShow && (
               <button
                 type="button"
@@ -405,13 +410,14 @@ export function CandidateStage({
             }}
             options={items.map((it) => ({
               value: it.id,
-              label: title(it.title_code),
+              label: optionName(it),
               // 图没到的项不可选：选了也没有东西可看；出图期间整排不可选
               disabled: busy || thumbs[it.id] !== 'ready',
               preview: (
                 <>
                   <FigureThumb src={it.thumb} alt="" onSettled={(ok) => onThumb(it.id, ok)} className="aspect-16/10" />
                   <span className="truncate">{title(it.title_code)}</span>
+                  {detail(it) && <span data-candidate-quantity className="truncate text-xs font-normal text-ink-3">{detail(it)}</span>}
                   {it.reading && (
                     <span data-candidate-reading={it.reading.code} className="truncate text-xs font-normal text-ink-3" title={readingText(it)}>
                       {readingText(it)}

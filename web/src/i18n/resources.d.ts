@@ -992,7 +992,8 @@ export default interface Resources {
         },
         "trend_facets": {
           "title": "上下分格趋势图",
-          "why": "各组或各指标分格显示，横轴刻度相同，便于比较趋势。"
+          "why": "各组或各指标分格显示，横轴刻度相同，便于比较趋势。",
+          "why_pairs": "每格按编号配对横、纵坐标。各格的刻度可能不同。"
         },
         "violin_points": {
           "title": "小提琴 + 原始点",

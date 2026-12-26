@@ -798,6 +798,7 @@
         "why": "Le misure di ciascun soggetto nelle due condizioni sono unite da una linea, per mostrare come è cambiato ogni soggetto."
       },
       "trend_facets": {
+        "why_pairs": "Ogni pannello abbina le colonne x e y con lo stesso indice. Le scale possono variare tra i pannelli.",
         "title": "Andamenti in pannelli sovrapposti",
         "why": "Ogni gruppo o misura ha un proprio pannello. I pannelli usano la stessa scala orizzontale per facilitare il confronto degli andamenti."
       },
