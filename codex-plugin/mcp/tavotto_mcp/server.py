@@ -143,6 +143,12 @@ HANDLE_ONLY_KEYS = frozenset(
         "layout_written",  # 绑定会话写回排版：{layout, panel, undo_token, revision}（定长）
         "applied",
         "canonical_patch_count",
+        # 替调用方补上的刻度模式 / 给了值但模式指到别处、不会生效的：各最多 8 条、字段截短，
+        # 没列全时 `*_truncated` 带总数与取全的去处（`bridge._bounded_patch_notes`）
+        "added_patches",
+        "added_patches_truncated",
+        "ineffective_patches",
+        "ineffective_patches_truncated",
         "contract_released",
         "warning_count",
         "rejected_count",
@@ -3125,6 +3131,11 @@ def _shrink_content_to_fit(result: dict, budget: int) -> None:
 RESTORED_NOTE = "会话已在新的 server 进程里按落盘记录恢复（上一进程已退出），已提交的修改都在。"
 
 
+def _notes_total(out: dict, key: str) -> str:
+    more = out.get(f"{key}_truncated")
+    return f"（共 {more['total']} 条，全部见 tavotto_session_state 的 patches）" if more else ""
+
+
 def _call_apply(args: dict) -> dict:
     summary = args.get("summary", False)
     if not isinstance(summary, bool):
@@ -3151,6 +3162,21 @@ def _call_apply(args: dict) -> dict:
         )
     if out["warnings"]:
         lines.append("worker 警告: " + "; ".join(out["warnings"][:5]))
+    if out.get("added_patches"):
+        lines.append(
+            "刻度间隔 / 位置要配对应模式才生效，已一并加上（之后的全量列表请带着）: "
+            + "; ".join(f"{p['gid']} {p['prop']}={p['value']}" for p in out["added_patches"][:5])
+            + _notes_total(out, "added_patches")
+        )
+    if out.get("ineffective_patches"):
+        lines.append(
+            "以下值不会生效（同一列表里的模式与它矛盾）: "
+            + "; ".join(
+                f"{p['gid']} {p['prop']}（模式 {p['mode'] or 'step 与 fixed 同时给了'}）"
+                for p in out["ineffective_patches"][:5]
+            )
+            + _notes_total(out, "ineffective_patches")
+        )
     if summary:
         fields = [k for k in bridge.RENDER_PAYLOAD_KEYS if k in out]
         out = {k: v for k, v in out.items() if k not in bridge.RENDER_PAYLOAD_KEYS}
