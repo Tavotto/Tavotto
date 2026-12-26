@@ -1,7 +1,7 @@
 # 从以 print(p) 结尾的 ggplot2 脚本读出柱图：theme 与 gtable 给尺寸和样式，层数据给柱。
 # 用法：Rscript r_chart.R <脚本> <输出目录> [宽in 高in]
 # 输出 r.json 与 source.svg（R 自己画的那张，文字与图例色块的落点从它读）。
-# 表达不了的图只写 {"refuse": 原因}，不近似画。
+# 表达不了的图只写 {"refuse": {code, params}}，不近似画。
 suppressPackageStartupMessages({library(ggplot2); library(grid); library(svglite); library(jsonlite)})
 args <- commandArgs(trailingOnly = TRUE)
 script <- normalizePath(args[1])
@@ -12,8 +12,8 @@ finish <- function(value) {
   writeLines(toJSON(value, auto_unbox = TRUE, digits = NA, null = "null"), file.path(out, "r.json"), useBytes = TRUE)
   quit(save = "no", status = 0)
 }
-refuse <- function(...) finish(list(refuse = paste0(...)))
-need <- function(ok, ...) if (!isTRUE(ok)) refuse(...)
+refuse <- function(code, ...) finish(list(refuse = list(code = code, params = list(...))))
+need <- function(ok, code, ...) if (!isTRUE(ok)) refuse(code, ...)
 
 shown <- list()
 user <- new.env(parent = globalenv())
@@ -23,83 +23,83 @@ pdf(NULL)
 home <- Sys.getenv("TAVOTTO_SCRIPT_DIR")
 if (nzchar(home)) setwd(home)
 sys.source(script, user, chdir = !nzchar(home))
-need(length(shown) == 1L, "脚本需要恰好 print 一张 ggplot 图，实际 ", length(shown), " 张")
+need(length(shown) == 1L, "r_print_count", count = length(shown))
 p <- shown[[1L]]
 
 # ---- 能表达的范围 ------------------------------------------------------------
-need(length(p$layers) == 1L, "暂只支持单层柱图")
+need(length(p$layers) == 1L, "r_layer_count")
 layer <- p$layers[[1L]]
-need(inherits(layer$geom, "GeomCol") || inherits(layer$geom, "GeomBar"), "暂只支持柱图")
-need(class(layer$position)[1L] %in% c("PositionDodge", "PositionDodge2", "PositionIdentity", "PositionStack"), "暂不支持这种柱位置调整")
-need(inherits(p$facet, "FacetNull"), "暂不支持分面图")
-need(identical(class(p$coordinates)[1L], "CoordCartesian"), "暂不支持这种坐标系")
+need(inherits(layer$geom, "GeomCol") || inherits(layer$geom, "GeomBar"), "r_not_bar")
+need(class(layer$position)[1L] %in% c("PositionDodge", "PositionDodge2", "PositionIdentity", "PositionStack"), "r_bar_position")
+need(inherits(p$facet, "FacetNull"), "r_facet")
+need(identical(class(p$coordinates)[1L], "CoordCartesian"), "r_coordinates")
 # 本工具写过单根改色的脚本：分组和能力判断按改色前的图，改过的颜色逐根报出来
 bare <- p
 class(bare) <- setdiff(class(bare), "tavotto_bar")
 built <- ggplot_build(bare)
 data <- built$data[[1L]]
 painted <- if (inherits(p, "tavotto_bar")) ggplot_build(p)$data[[1L]] else data
-need(nrow(data) > 0L && !anyNA(data[c("xmin", "xmax", "ymin", "ymax", "fill")]), "数据里有缺失值")
+need(nrow(data) > 0L && !anyNA(data[c("xmin", "xmax", "ymin", "ymax", "fill")]), "r_missing_values")
 sx <- built$layout$panel_scales_x[[1L]]
 sy <- built$layout$panel_scales_y[[1L]]
-need(sx$is_discrete(), "暂只支持类别横轴")
-need(!sy$is_discrete() && identical(sy$get_transformation()$name, "identity"), "纵轴只支持线性刻度")
-need(is.null(sx$secondary.axis) || inherits(sx$secondary.axis, "waiver"), "暂不支持副坐标轴")
-need(is.null(sy$secondary.axis) || inherits(sy$secondary.axis, "waiver"), "暂不支持副坐标轴")
-need(all(data$ymin == 0 | data$ymax == 0), "暂不支持堆叠柱")
-need(all(is.na(data$alpha) | data$alpha == 1), "暂不支持半透明柱")
-need(all(is.na(data$colour)), "暂不支持带描边的柱")
+need(sx$is_discrete(), "r_x_not_categorical")
+need(!sy$is_discrete() && identical(sy$get_transformation()$name, "identity"), "r_y_not_linear")
+need(is.null(sx$secondary.axis) || inherits(sx$secondary.axis, "waiver"), "r_secondary_axis")
+need(is.null(sy$secondary.axis) || inherits(sy$secondary.axis, "waiver"), "r_secondary_axis")
+need(all(data$ymin == 0 | data$ymax == 0), "r_stacked_bars")
+need(all(is.na(data$alpha) | data$alpha == 1), "r_translucent_bars")
+need(all(is.na(data$colour)), "r_outlined_bars")
 
 fill_scale <- built$plot$scales$get_scales("fill")
 levels_shown <- if (is.null(fill_scale)) character(0) else as.character(fill_scale$get_limits())
 if (length(levels_shown)) {
-  need(fill_scale$is_discrete(), "暂不支持连续色条")
+  need(fill_scale$is_discrete(), "r_continuous_fill")
   fills <- fill_scale$map(fill_scale$get_limits())
-  need(!anyDuplicated(fills), "有两组取值用了同一种颜色，认不准柱子")
+  need(!anyDuplicated(fills), "r_shared_group_colour")
   level_of <- match(data$fill, fills)
-  need(!anyNA(level_of), "有柱子的颜色不在图例里")
+  need(!anyNA(level_of), "r_bar_colour_not_in_legend")
   need(identical(as.character(fill_scale$get_breaks()), levels_shown),
-       "暂不支持只显示部分图例项或另排图例顺序")
+       "r_legend_subset")
 } else {
-  need(length(unique(data$fill)) == 1L, "暂只支持单色或按图例分组的柱图")
+  need(length(unique(data$fill)) == 1L, "r_fill_without_legend")
   fills <- data$fill[1L]
   level_of <- rep(1L, nrow(data))
 }
 others <- setdiff(names(Filter(function(s) !is.null(s), list(colour = built$plot$scales$get_scales("colour"),
   alpha = built$plot$scales$get_scales("alpha"), linetype = built$plot$scales$get_scales("linetype"),
   linewidth = built$plot$scales$get_scales("linewidth")))), character(0))
-need(!length(others), "暂不支持多个图例")
+need(!length(others), "r_multiple_legends")
 
 theme <- ggplot2:::complete_theme(p$theme)
 el <- function(name) calc_element(name, theme)
 blank <- function(e) is.null(e) || inherits(e, "element_blank") || inherits(e, "ggplot2::element_blank")
 prop <- function(e, name) if (isS4(e) || inherits(e, "S7_object")) S7::prop(e, name) else e[[name]]
 labels <- built$plot$labels
-for (name in c("title", "subtitle", "caption", "tag")) need(is.null(labels[[name]]), "暂不支持图标题、说明和编号")
-for (name in c("x", "y")) need(is.null(labels[[name]]) || is.character(labels[[name]]), "暂不支持公式文字")
-need(is.character(sx$get_labels()), "暂不支持公式刻度字")
+for (name in c("title", "subtitle", "caption", "tag")) need(is.null(labels[[name]]), "r_figure_titles")
+for (name in c("x", "y")) need(is.null(labels[[name]]) || is.character(labels[[name]]), "r_formula_text")
+need(is.character(sx$get_labels()), "r_formula_ticks")
 for (name in c("axis.text.x.bottom", "axis.text.y.left")) {
   e <- el(name)
-  need(!blank(e), "暂不支持隐藏刻度字")
-  need((prop(e, "angle") %||% 0) == 0, "暂不支持旋转的刻度字")
-  need((prop(e, "face") %||% "plain") == "plain", "暂不支持粗体或斜体刻度字")
+  need(!blank(e), "r_hidden_ticks")
+  need((prop(e, "angle") %||% 0) == 0, "r_rotated_ticks")
+  need((prop(e, "face") %||% "plain") == "plain", "r_styled_ticks")
 }
 if (length(levels_shown)) {
-  need((el("legend.position") %||% "right") == "right", "暂只支持右侧图例")
+  need((el("legend.position") %||% "right") == "right", "r_legend_position")
   shown_labels <- fill_scale$get_labels(fill_scale$get_breaks())
-  need(!is.language(shown_labels) && !any(vapply(shown_labels, is.language, TRUE)), "暂不支持公式图例文字")
+  need(!is.language(shown_labels) && !any(vapply(shown_labels, is.language, TRUE)), "r_legend_formula_text")
   need(!any(vapply(list(fill_scale$name, labels$fill, p$guides$guides$fill$params$title), is.language, TRUE)),
-       "暂不支持公式图例标题")
+       "r_legend_formula_title")
   title_text <- el("legend.title")
-  need(blank(title_text) || (prop(title_text, "hjust") %||% 0) == 0, "暂只支持左对齐的图例标题")
+  need(blank(title_text) || (prop(title_text, "hjust") %||% 0) == 0, "r_legend_title_align")
   need((el("legend.title.position") %||% "top") == "top" && (p$guides$guides$fill$params$title.position %||% "top") == "top",
-       "暂只支持放在图例上方的图例标题")
+       "r_legend_title_position")
 }
 
 hex <- function(colour) {
   if (is.null(colour) || is.na(colour)) return("none")
   rgb <- col2rgb(colour, alpha = TRUE)
-  need(rgb[4L] %in% c(0L, 255L), "暂不支持半透明颜色")
+  need(rgb[4L] %in% c(0L, 255L), "r_translucent_colour")
   if (rgb[4L] == 0L) "none" else sprintf("#%02X%02X%02X", rgb[1L], rgb[2L], rgb[3L])
 }
 stroke <- function(linewidth) linewidth * ggplot2::.pt * 0.75 # mm -> bigpts
@@ -111,7 +111,7 @@ H <- size[2L] * 72
 svg_file <- file.path(out, "source.svg")
 svglite(svg_file, width = size[1L], height = size[2L])
 gt <- ggplotGrob(p)
-need(!isTRUE(gt$respect), "暂不支持固定纵横比")
+need(!isTRUE(gt$respect), "r_fixed_aspect")
 spans <- function(units, total, convert) {
   null <- unitType(units) == "null"
   fixed <- vapply(seq_along(units), function(i) if (null[i]) 0 else convert(units[i], "bigpts", valueOnly = TRUE), 0)
@@ -132,19 +132,19 @@ cell <- function(pattern) {
 }
 cells <- list(panel = cell("^panel"), xlab = cell("^xlab-b"), ylab = cell("^ylab-l"), axis_x = cell("^axis-b"),
               axis_y = cell("^axis-l"), legend = cell("^guide-box-right|^guide-box$"))
-need(!is.null(cells$panel) && !is.null(cells$axis_x) && !is.null(cells$axis_y), "图的版面认不出来")
+need(!is.null(cells$panel) && !is.null(cells$axis_x) && !is.null(cells$axis_y), "r_layout_unrecognised")
 
 params <- built$layout$panel_params[[1L]]
 positions <- as.numeric(sx$map(sx$get_limits()))
 categories <- as.character(sx$get_limits())
 category_of <- match(round((data$xmin + data$xmax) / 2), positions)
-need(!anyNA(category_of), "有柱子对不上类别")
-need(!anyDuplicated(paste(category_of, level_of)), "同一类别同一组有多根柱，认不准")
+need(!anyNA(category_of), "r_bar_without_category")
+need(!anyDuplicated(paste(category_of, level_of)), "r_duplicate_bar")
 
 grid_line <- function(name) {
   e <- el(name)
   if (blank(e)) return(NULL)
-  need(prop(e, "linetype") %in% list(1, "solid"), "暂不支持虚线网格")
+  need(prop(e, "linetype") %in% list(1, "solid"), "r_dashed_grid")
   list(visible = TRUE, color = hex(prop(e, "colour")), linestyle = "-", linewidth = stroke(prop(e, "linewidth")))
 }
 ticks <- function(dim, side) {
@@ -165,7 +165,7 @@ edge <- function(name) {
 }
 background <- el("panel.background")
 page <- el("plot.background")
-need(blank(page) || hex(prop(page, "fill")) %in% c("#FFFFFF", "none"), "暂不支持有底色的页面")
+need(blank(page) || hex(prop(page, "fill")) %in% c("#FFFFFF", "none"), "r_page_background")
 
 finish(list(
   page = list(width_pt = W, height_pt = H),
@@ -195,6 +195,7 @@ finish(list(
               x_minor = grid_line("panel.grid.minor.x"), y_minor = grid_line("panel.grid.minor.y")),
   ticks = list(x = ticks("x", "bottom"), y = ticks("y", "left")),
   border = edge("panel.border"),
+  clip = !identical(bare$coordinates$clip, "off"),
   axis_line = list(x = edge("axis.line.x.bottom"), y = edge("axis.line.y.left")),
   text = list(tick_x = text("axis.text.x.bottom"), tick_y = text("axis.text.y.left"), title_x = text("axis.title.x.bottom"),
               title_y = text("axis.title.y.left"), legend = text("legend.text"), legend_title = text("legend.title")),

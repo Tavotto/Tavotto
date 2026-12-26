@@ -2557,6 +2557,14 @@ def _validate_axis_frame(ax):
                         )
             else:
                 _finite(pad, "tick label padding")
+    if "clipped_spines" in ax:
+        sides = ax["clipped_spines"]
+        if (
+            not isinstance(sides, list)
+            or len(set(map(str, sides))) != len(sides)
+            or any(side not in chartfields.SPINE_SIDE_VALUES for side in sides)
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid clipped spines")
     if "tick_label_shift" in ax:
         shifts = ax["tick_label_shift"]
         _keys(shifts, chartfields.XY_KEYS, "tick label shift")

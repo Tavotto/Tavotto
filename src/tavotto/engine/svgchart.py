@@ -895,6 +895,10 @@ def _add_chart_axes(
         else:
             ax.grid(visible=grid["visible"], axis=dimension, which=which)
 
+    # Some sources draw a frame inside the plot's clip, so only its inner half shows.
+    for side in ax_cfg.get("clipped_spines", ()):
+        ax.spines[side].set_clip_path(ax.patch)
+
     ownership[f"axes:{ax_cfg['id']}"] = ax
     stroke = ax_cfg.get("frame_stroke")
     linked_frame = None

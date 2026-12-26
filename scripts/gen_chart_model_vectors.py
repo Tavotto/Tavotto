@@ -1524,6 +1524,17 @@ def _radial_and_xy_cases(binding):
         verdict = "ok" if name == "ok" else "chart_model_invalid"
         yield case("tick-label-shift-" + name, model, verdict, binding)
 
+    for name, sides, verdict in (
+        ("ok", ["left", "right", "top", "bottom"], "ok"),
+        ("none", [], "ok"),
+        ("repeated", ["left", "left"], "chart_model_invalid"),
+        ("unknown", ["middle"], "chart_model_invalid"),
+        ("not-a-list", "left", "chart_model_invalid"),
+    ):
+        model = base_model()
+        model["axes"][0]["clipped_spines"] = sides
+        yield case("clipped-spines-" + name, model, verdict, binding)
+
     for name, kind, axis, length, verdict in (
         ("vertical", "line", "y", 0.4, "ok"),
         ("horizontal", "line", "x", 1, "ok"),

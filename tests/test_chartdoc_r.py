@@ -51,6 +51,11 @@ def _script(folder, extra="", name="plot.R"):
     return path
 
 
+def _said(result):
+    """The code and every parameter of a refusal, as one string to search."""
+    return json.dumps([result.get("code"), result.get("params")], ensure_ascii=False)
+
+
 def _ok(result):
     assert result["ok"], result["reason"]
     return result
@@ -93,16 +98,16 @@ def test_written_copy_looks_like_the_edited_figure(tmp_path, steps):
 @pytest.mark.parametrize(
     ("extra", "reason"),
     [
-        (" + facet_wrap(~group)", "分面"),
-        (" + coord_flip()", "坐标系"),
-        (' + scale_fill_manual(values = c("red", "red"))', "同一种颜色"),
-        (' + scale_fill_discrete(breaks = c("treat", "ctrl"))', "图例"),
-        (" + theme_void()", "刻度字"),
+        (" + facet_wrap(~group)", "r_facet"),
+        (" + coord_flip()", "r_coordinates"),
+        (' + scale_fill_manual(values = c("red", "red"))', "r_shared_group_colour"),
+        (' + scale_fill_discrete(breaks = c("treat", "ctrl"))', "r_legend_subset"),
+        (" + theme_void()", "r_hidden_ticks"),
     ],
 )
 def test_refuses_what_it_cannot_express(tmp_path, extra, reason):
     result = chartdoc.open_source(_script(tmp_path, extra), tmp_path / "d.json")
-    assert not result["ok"] and reason in result["reason"]
+    assert not result["ok"] and reason in _said(result)
     assert not (tmp_path / "d.json").exists()
 
 
@@ -136,10 +141,10 @@ def _wrong_paper(found):
 @pytest.mark.parametrize(
     ("spoil", "said"),
     [
-        (_drop_minor_step, "网格线"),
-        (_taller_bar, "柱子"),
-        (_extra_frame, "边框"),
-        (_wrong_paper, "底色"),
+        (_drop_minor_step, "strokes_"),
+        (_taller_bar, '"bars"'),
+        (_extra_frame, "strokes_extra"),
+        (_wrong_paper, '"background"'),
     ],
 )
 def test_opening_check_catches_a_wrong_drawing(tmp_path, spoil, said):
@@ -158,7 +163,8 @@ def test_opening_check_catches_a_wrong_drawing(tmp_path, spoil, said):
     assert chartdoc_r.verify(fitted, render(fitted)) == []
     spoiled = copy.deepcopy(fitted)
     spoil(spoiled)
-    assert any(said in line for line in chartdoc_r.verify(fitted, render(spoiled)))
+    wrong = chartdoc_r.verify(fitted, render(spoiled))
+    assert said in json.dumps(wrong), wrong
 
 
 @pytest.mark.parametrize("gid", [_SERIES, _BAR])
@@ -169,7 +175,7 @@ def test_outline_colour_without_an_outline_is_refused_at_edit_time(tmp_path, gid
         chartdoc.edit(document, [dict(object=gid, prop="edgecolor", value="#000000")], document)
     )
     record = said["records"][0]
-    assert not record["writable"] and "没有描边" in record["reason"]
+    assert not record["writable"] and record["reason"] == "r_edge_not_drawn"
     assert not chartdoc.write_copy(document, tmp_path / "copy.R")["ok"]
     assert not (tmp_path / "copy.R").exists()
 
@@ -180,7 +186,7 @@ def test_results_without_samples_are_marked_and_refused_at_edit_time(tmp_path):
     series = [o for o in chartdoc.objects(document) if o["type"] == "series"]
     assert series and not any(o["recomputable"] for o in series)
     said = chartdoc.set_data(document, "value_g1", 0, 9.0, tmp_path / "out.json")
-    assert not said["ok"] and "without their samples" in said["reason"]
+    assert not said["ok"] and said["code"] == "chart_data_results_only"
     assert not (tmp_path / "out.json").exists()
 
 
@@ -218,19 +224,19 @@ def test_legend_is_drawn_where_r_draws_it(tmp_path, extra, labels, title):
 @pytest.mark.parametrize(
     ("extra", "reason"),
     [
-        (' + scale_fill_discrete(labels = c("a\\nb", "c"))', "多行图例文字"),
-        (' + labs(fill = "a\\nb")', "多行图例标题"),
-        (" + scale_fill_discrete(labels = expression(alpha, beta))", "公式图例文字"),
-        (" + guides(fill = guide_legend(ncol = 2))", "多列图例"),
-        (" + theme(legend.title = element_text(hjust = 0.5))", "左对齐"),
-        (' + theme(legend.title.position = "bottom")', "图例上方"),
-        (' + theme(legend.background = element_rect(fill = "#FFEEAA"))', "图例的底色"),
-        (' + guides(fill = guide_legend(override.aes = list(colour = "black")))', "图例的底色"),
+        (' + scale_fill_discrete(labels = c("a\\nb", "c"))', "r_legend_text_multiline"),
+        (' + labs(fill = "a\\nb")', "r_legend_title_multiline"),
+        (" + scale_fill_discrete(labels = expression(alpha, beta))", "r_legend_formula_text"),
+        (" + guides(fill = guide_legend(ncol = 2))", "r_legend_columns"),
+        (" + theme(legend.title = element_text(hjust = 0.5))", "r_legend_title_align"),
+        (' + theme(legend.title.position = "bottom")', "r_legend_title_position"),
+        (' + theme(legend.background = element_rect(fill = "#FFEEAA"))', "legend_paint"),
+        (' + guides(fill = guide_legend(override.aes = list(colour = "black")))', "legend_paint"),
     ],
 )
 def test_names_the_legend_feature_it_does_not_support(tmp_path, extra, reason):
     result = chartdoc.open_source(_script(tmp_path, extra), tmp_path / "d.json")
-    assert not result["ok"] and reason in result["reason"], result["reason"]
+    assert not result["ok"] and reason in _said(result), result
 
 
 def test_says_when_the_scripts_font_cannot_be_drawn_here(tmp_path):
@@ -247,9 +253,69 @@ def test_says_when_the_scripts_font_cannot_be_drawn_here(tmp_path):
     register = f'systemfonts::register_font("TavottoTestOnly", plain = "{font.as_posix()}")\n'
     script.write_text(register + script.read_text(encoding="utf-8"), encoding="utf-8")
     said = _ok(chartdoc.open_source(script, tmp_path / "d.json"))
-    assert len(said["notices"]) == 1 and "TavottoTestOnly" in said["notices"][0]
+    assert said["notices"] == [
+        {"code": "r_font_unavailable", "params": {"family": "TavottoTestOnly"}}
+    ]
 
 
 def test_an_ordinary_figure_has_no_notice(tmp_path):
     said = _ok(chartdoc.open_source(_script(tmp_path), tmp_path / "d.json"))
     assert said["notices"] == []
+
+
+@pytest.mark.parametrize("family", ["sans", "serif", "mono", ""])
+def test_r_generic_font_names_are_not_reported_missing(tmp_path, family):
+    extra = f' + theme(text = element_text(family = "{family}"))'
+    said = _ok(chartdoc.open_source(_script(tmp_path, extra), tmp_path / "d.json"))
+    assert said["notices"] == []
+
+
+@pytest.mark.parametrize(
+    "theme",
+    [
+        "theme_grey()",
+        "theme_bw()",
+        "theme_bw(base_size = 26)",
+        "theme_classic()",
+        "theme_minimal()",
+        "theme_light()",
+        "theme_linedraw()",
+        'theme_bw() + theme(axis.line = element_line(colour = "red"))',
+    ],
+)
+def test_frame_and_grid_of_common_themes_show_as_wide_as_r_draws_them(tmp_path, theme):
+    # Opening compares every stroke as it shows, after clipping, to 0.1 pt of width.
+    _ok(chartdoc.open_source(_script(tmp_path, f" + {theme}"), tmp_path / "d.json"))
+
+
+def test_a_frame_drawn_at_full_width_is_refused(tmp_path, monkeypatch):
+    real = chartdoc_r._parts
+
+    def unclipped(found, engine):
+        for axes in found["axes"]:
+            axes.pop("clipped_spines", None)
+        return real(found, engine)
+
+    monkeypatch.setattr(chartdoc_r, "_parts", unclipped)
+    result = chartdoc.open_source(_script(tmp_path, " + theme_bw()"), tmp_path / "d.json")
+    assert not result["ok"] and "strokes_" in _said(result), result
+
+
+@pytest.mark.parametrize("family", ["Courier", "Times", "serif", "mono"])
+def test_y_tick_labels_sit_where_r_centres_them(tmp_path, family):
+    extra = f' + theme(text = element_text(family = "{family}"))'
+    seen = []
+    real = chartdoc_r.verify
+
+    def spy(found, svg):
+        seen.append((found, svg))
+        return real(found, svg)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(chartdoc_r, "verify", spy)
+        _ok(chartdoc.open_source(_script(tmp_path, extra), tmp_path / "d.json"))
+    found, svg = seen[-1]
+    drawn = chartdoc_r.landmarks(svg, float("inf"), set())["texts"]
+    for want in found["targets"]["tick_y"]:
+        gap = min(abs(t["y"] - want["y"]) for t in drawn if t["text"] == want["text"])
+        assert gap < 0.1, (want["text"], gap)

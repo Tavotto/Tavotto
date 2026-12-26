@@ -84,6 +84,7 @@ AXES_KEYS = (
     "right_y_of",
     "bar_frame",
     "line_frame",
+    "clipped_spines",
     "x_axis_at_y_min",
     "y_axis_at_x_min",
     "tick_label_pad",

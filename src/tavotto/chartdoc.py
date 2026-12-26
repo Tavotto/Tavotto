@@ -58,7 +58,9 @@ _GATED = {
 
 
 class ChartDocError(ValueError):
-    pass
+    def __init__(self, message: str, reason_code: str = "", **params):
+        super().__init__(message)
+        self.reason_code, self.params = reason_code, params
 
 
 def _adapter(kind: str):
@@ -306,6 +308,8 @@ def _answer(action) -> dict:
     try:
         extra = action() or {}
     except Exception as exc:  # noqa: BLE001 —— 试验入口：任何失败都回原因，不许吞成成功
+        if code := getattr(exc, "reason_code", ""):
+            return {"ok": False, "reason": code, "code": code, "params": exc.params}
         return {"ok": False, "reason": f"{type(exc).__name__}: {exc}"}
     return {"ok": True, "reason": "", **extra}
 
@@ -470,6 +474,13 @@ def set_data(doc_path, column, row, value, doc_out) -> dict:
         columns = {name: list(cells) for name, cells in dataset["columns"].items()}
         if column not in columns or not 0 <= row < len(columns[column]):
             raise ChartDocError(f"没有这个单元格：{column}[{row}]")
+        info = document["chart"]["model"].get("column_metadata", {}).get(column, {})
+        if info.get("result") and columns[column][row] != value:
+            raise ChartDocError(
+                "This column holds results without their samples",
+                reason_code="chart_data_results_only",
+                column=column,
+            )
         columns[column][row] = value
         rows = itertools.zip_longest(*columns.values(), fillvalue="")
         table = [list(columns), *rows]

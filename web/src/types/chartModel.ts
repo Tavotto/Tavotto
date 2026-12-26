@@ -192,6 +192,8 @@ export interface ChartAxes {
   y_axis_at_x_min?: ChartAxes['x_axis_at_y_min']
   rotation?: number
   y_axis_side?: 'right'
+  /** Frame sides drawn clipped to the plot area, so only their inner half shows. */
+  clipped_spines?: ('left' | 'right' | 'top' | 'bottom')[]
   right_y_of?: string
   component_layout?: 'cyclic'
   direction_arrows?: { start: [number, number]; end: [number, number]; head_pt: [number, number]; pen: ChartGridPen; tick_axis?: 'x' | 'y' | 'z'; space?: 'data' | 'figure' | 'axes'; dash_stroke?: ChartDashStroke & { unit_pt?: number } }[]
@@ -1061,6 +1063,11 @@ export function validateChartModel(model: unknown): ChartVerdict {
       const frame = ax[key] as Partial<NonNullable<ChartAxes['bar_frame']>> | null
       if (!keysAllowed(frame, contract.PLOT_FRAME_KEYS)
         || typeof frame.clip_to_frame !== 'boolean' || typeof frame.above_axes !== 'boolean') return invalid()
+    }
+    if ('clipped_spines' in ax) {
+      const sides = ax.clipped_spines
+      if (!Array.isArray(sides) || new Set(sides).size !== sides.length
+        || !sides.every(side => oneOf(contract.SPINE_SIDE_VALUES, side))) return invalid()
     }
     if ('tick_label_shift' in ax) {
       const shifts = ax.tick_label_shift
