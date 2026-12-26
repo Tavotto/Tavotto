@@ -144,10 +144,15 @@ def test_a_legend_spread_out_by_its_author_keeps_its_rows_apart(project):
     height_pt = 4923 * 72 / 600
     tops = sorted(e["bbox"][1] * height_pt for e in rows)
     assert len(tops) == 8
-    # Origin 2027 sets the rows 1.945 of their text size apart.
+    # Origin 2027 sets the rows 1.945 of their text size apart: measured on its
+    # exports of this legend at 12, 18, 24 and 32 pt with 4, 8 and 12 rows.
     assert [(b - a) / size for a, b in zip(tops, tops[1:], strict=False)] == pytest.approx(
-        [1.945] * 7, abs=0.03
+        [1.945] * 7, abs=0.01
     )
+    # The same exports put the text 0.235 (margin) + 1.79 (swatch) + 0.51 (gap)
+    # of the text size from the left edge of the box.
+    left = (rows[0]["bbox"][0] - elements["axes_0.legend"]["bbox"][0]) * 6432 * 72 / 600
+    assert left / size == pytest.approx(2.535, abs=0.03)
 
 
 def test_a_box_outgrown_by_a_resaved_layer_scale_does_not_stretch_the_legend(project, monkeypatch):

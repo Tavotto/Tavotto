@@ -83,9 +83,11 @@ def _compare_page(svg, reference):
     assert Counter(t.text for t in text) == Counter(w for w, *_ in reference["labels"])
     # Compare angles and baseline distances from the centre. The native origin
     # is the first glyph; SVG uses a centred text anchor on the same tangent.
-    # The Viewer draws the labels nearer the ring than Origin 2027 does, so their
-    # distance from the centre comes from 2027's own export: a tick number and a
-    # name each stand at one distance above the centre and one below.
+    # Origin Viewer 10.4 draws the labels nearer the ring than Origin 2027 does:
+    # about 1.6 pt for the tick numbers and 5.9 pt for the node names. Their
+    # distance from the centre therefore comes from 2027's own PDF export of this
+    # project, where a tick number and a name each stand at one distance above the
+    # centre and one below. Ribbons, sectors and label angles stay with the Viewer.
     exported = json.loads((FIXTURES / "corr-chord-2027-labels.json").read_text("utf-8"))
     cx, cy = (v * UNIT for v in exported["centre"])
 
