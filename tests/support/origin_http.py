@@ -4,6 +4,23 @@ from itertools import zip_longest
 from pathlib import Path
 
 
+def as_drawn_sample(top, bottom, *, family="Arial"):
+    """A Viewer key height restated for the face the legend is drawn in.
+
+    The official Viewer exports these keys in its default Segoe UI (1.33 em
+    line), and a key follows that line. Origin 2027 drawing the same pages in
+    Arial makes it shorter about the same centre, as we do.
+    """
+    from matplotlib import font_manager
+
+    from tavotto.engine import chartmanifest
+
+    face = font_manager.findfont(font_manager.FontProperties(family=family))
+    scale = sum(chartmanifest.line_metrics((str(face), 0))) / 1.33
+    centre, half = (top + bottom) / 2, (bottom - top) / 2 * scale
+    return centre - half, centre + half
+
+
 def import_origin_page(client, name, data, *, statuses=(201,)):
     response = client.post(f"/api/assets/import?name={name}", data=data)
     assert response.status_code in statuses, response.get_json()

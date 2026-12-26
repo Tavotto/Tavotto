@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from support.origin_http import (
+    as_drawn_sample,
     import_origin_page,
     post_origin_binding,
     post_origin_copy,
@@ -561,6 +562,8 @@ def test_origin_grouped_quarters_keep_literal_rows_and_independent_brushes(proje
         coords = list(map(float, NUMBER.findall(path.get("d"))))
         xs, ys = coords[::2], coords[1::2]
         left, top, right, bottom = box
+        if index:
+            top, bottom = as_drawn_sample(top, bottom)
         assert [min(xs), min(ys), max(ys)] == pytest.approx(
             [v * 0.12 for v in (left, top, bottom)], abs=1.2
         )
@@ -1261,7 +1264,11 @@ def test_horizontal_bars_keep_the_worksheet_and_one_gradient_for_bars_and_legend
                 corners = list(map(float, NUMBER.findall(path.get("d"))))
                 box = [min(corners[::2]), min(corners[1::2]), max(corners[::2]), max(corners[1::2])]
                 # Centre lines in the EMF exported by the official Viewer, in 600-dpi page units.
-                assert box == pytest.approx([v * 0.12 for v in native_swatch], abs=0.45)
+                left, top, right, bottom = native_swatch
+                top, bottom = as_drawn_sample(top, bottom)
+                assert box == pytest.approx(
+                    [v * 0.12 for v in (left, top, right, bottom)], abs=0.45
+                )
             gradient_id = re.search(r"fill: url\(#([^)]+)\)", path.get("style"))[1]
             g = root.find(f".//*[@id='{gradient_id}']")
             dx = float(g.get("x2")) - float(g.get("x1"))
@@ -1558,12 +1565,13 @@ def test_double_y_stacks_keep_native_ordinates_legends_and_worksheet_links(proje
     native_boxes = [(5370, 5722, 390, 564), (5370, 5722, 635, 809)]
     for swatch, box in zip(swatches, native_boxes, strict=True):
         coords = list(map(float, NUMBER.findall(swatch.get("d"))))
+        native = (*box[:2], *as_drawn_sample(*box[2:]))
         assert [
             min(coords[::2]),
             max(coords[::2]),
             min(coords[1::2]),
             max(coords[1::2]),
-        ] == pytest.approx([value * 0.12 for value in box], abs=0.75)
+        ] == pytest.approx([value * 0.12 for value in native], abs=0.75)
     painted = post_origin_copy(
         client, again, cold, chart=cold["chart"], patches=patches, render=hot
     )
