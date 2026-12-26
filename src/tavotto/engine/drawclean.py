@@ -246,6 +246,34 @@ def _size(o: dict, long: float, wide: float) -> str | None:
     return name if near and HEAD_ASPECT[0] <= 1 / aspect <= HEAD_ASPECT[1] else None
 
 
+# 与原来逐个细算的 141 个参数同序。权重只用于粗筛，不参与接纳或写回。
+_TIP_SPANS = tuple(
+    (t, (1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t**2 * (1 - t), t**3)
+    for t in (0.8 + k / 200 for k in range(141))
+)
+
+
+def _tip_candidates(curve: tuple, tip, trim: float):
+    """曲线上试探点到尖端的距离，必须落在以回缩量为半径的薄环内。
+
+    推出的向量长度是 trim，剩下误差不超过 _ON_CURVE_MM。由反三角不等式可排除环外的点。
+    粗筛用多项式直接求值，细算保留原来的逐次插值。参数最远到 1.5，权重绝对值和 ≤ 8，
+    按坐标量级留出浮点余量。接近边界的点仍走细算。
+    """
+    (ax, ay), (bx, by), (cx, cy), (dx, dy) = curve
+    x, y = tip
+    scale = max(1.0, abs(trim), abs(x), abs(y), *(abs(v) for p in curve for v in p))
+    tol = _ON_CURVE_MM + 1e-9 * scale
+    lo = max(0.0, abs(trim) - tol)
+    hi = abs(trim) + tol
+    lo2, hi2 = lo * lo, hi * hi
+    for t, a, b, c, d in _TIP_SPANS:
+        u = a * ax + b * bx + c * cx + d * dx - x
+        v = a * ay + b * by + c * cy + d * dy - y
+        if lo2 <= u * u + v * v <= hi2:
+            yield t
+
+
 def _run_on(curve: tuple, tip, trim: float) -> tuple | None:
     """一段弯的箭杆 + 尖端 `tip` → 新的两个手柄，尖端就是新的端点。到不了回 None。
 
@@ -256,8 +284,7 @@ def _run_on(curve: tuple, tip, trim: float) -> tuple | None:
         return (p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t)
 
     best = None
-    for k in range(141):
-        t = 0.8 + k / 200
+    for t in _tip_candidates(curve, tip, trim):
         a, b, c = (at(curve[i], curve[i + 1], t) for i in range(3))
         d, e = at(a, b, t), at(b, c, t)
         end = at(d, e, t)
