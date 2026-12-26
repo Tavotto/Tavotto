@@ -2222,6 +2222,14 @@ def _validate_depth_projection(ax, *, has_volume):
             raise ChartModelError("chart_model_invalid", "invalid depth grid planes")
     if "floor_fill" in projection and not _is_rgb(_str(projection["floor_fill"], "floor colour")):
         raise ChartModelError("chart_model_invalid", "invalid depth floor colour")
+    titles = projection.get("plane_titles", {})
+    if projection.get("labels_in_plane", True) is not True or not isinstance(titles, dict):
+        raise ChartModelError("chart_model_invalid", "invalid depth plane labels")
+    for centre in titles.values():
+        if not isinstance(centre, list) or len(centre) != 2:
+            raise ChartModelError("chart_model_invalid", "expected a title centre pair")
+        for v in centre:
+            _finite(v, "title centre")
     if "camera" in projection:
         _validate_camera(projection, has_volume)
     for field in ("limits",) if "camera" in projection else ("limits", "offset"):
@@ -6795,6 +6803,25 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
             and not 0 < _finite(item["handle_height"], "legend handle height") <= 10
         ):
             raise ChartModelError("chart_model_invalid", "invalid legend handle height")
+        if "sample_ink" in item and not 0 < _finite(item["sample_ink"], "legend sample ink") <= 1:
+            raise ChartModelError("chart_model_invalid", "invalid legend sample ink")
+        if "row_offset" in item:
+            offset = item["row_offset"]
+            if not (
+                isinstance(offset, list)
+                and len(offset) == 2
+                and all(0 <= _finite(v, "legend row offset") <= 1 for v in offset)
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid legend row offset")
+        if "sample_box" in item:
+            box = item["sample_box"]
+            if not (
+                isinstance(box, list)
+                and len(box) == 3
+                and abs(_finite(box[0], "legend sample shift")) <= 1
+                and all(0 < _finite(v, "legend sample size") <= 3 for v in box[1:])
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid legend sample box")
         if (
             "frame_outset" in item
             and not 0 <= _finite(item["frame_outset"], "legend frame outset") <= 10

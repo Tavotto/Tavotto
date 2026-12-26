@@ -2542,3 +2542,25 @@ def test_screen_facing_3d_titles_print_at_the_size_the_camera_gives_them(project
         client, asset, imported, chart=chart, patches=imported["overrides"], render=hot
     )
     assert saved.status_code == 201, saved.get_json()
+
+
+def test_floor_band_names_paint_from_far_to_near():
+    """Each name whites out what is behind it, so the nearest one must print last."""
+    source, chart, patches, _ = originchart.import_page(
+        (FIXTURES / "3DXRD.opju").read_bytes(), ENGINE
+    )
+    view = list(map(float, ET.fromstring(source).get("viewBox").split()))
+
+    def printed(former_looks=()):
+        fragment = svgchart.scaffold_fragment(
+            chart["model"],
+            dict(view_box=view, w_pt=view[2], h_pt=view[3]),
+            patches=patches,
+            render_profile=chartprofile.NATIVE_PROFILE,
+            former_looks=former_looks,
+        )["fragment"]
+        names = [t.text for t in ET.fromstring(fragment).findall(".//{*}text")]
+        return [name for name in names if name in ("B", "O", "P", "U")]
+
+    assert printed() == ["U", "P", "O", "B"]
+    assert printed(("band_whiteout",)) == ["B", "O", "P", "U"]

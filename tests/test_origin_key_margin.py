@@ -5,9 +5,10 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 import pytest
+from matplotlib import font_manager
 
 from tavotto import app, svgscene
-from tavotto.engine import chartprofile, originchart, originreplay, svgchart
+from tavotto.engine import chartmanifest, chartprofile, originchart, originreplay, svgchart
 
 FIXTURES = Path(__file__).parent / "fixtures/origin/originlab"
 ENGINE = dict(tavotto="test", matplotlib="test", numpy="test")
@@ -105,3 +106,90 @@ def test_an_attached_key_keeps_its_margin_inside_the_attached_corner():
     xs, ys = zip(*((float(x), float(y)) for x, y in re.findall(r"([-\d.]+) ([-\d.]+)", frame)))
     left, top, width, _ = legend[0]["rect"]
     assert (max(xs), min(ys)) == pytest.approx((left + width, top), abs=0.1)
+
+
+@pytest.mark.parametrize(
+    ("name", "page", "drop", "ink"),
+    [
+        # A line or symbol row sits on the font's whole line.
+        ("ErrorRectangle.opju", "Graph2", True, None),
+        ("Tripartite.opju", "Graph1", True, None),
+        # Rectangles already fill their rows.
+        ("ColumnLine.opju", "Graph1", False, None),
+        ("StackedBarMap.opju", "Graph1", True, None),
+        # A sample beside a name is as high as the font's line, not the row.
+        ("StackedColMultiP.opju", "Graph1", False, originchart._SAMPLE_INK),
+    ],
+)
+def test_row_keys_sit_and_fill_as_origin_draws_them(name, page, drop, ink):
+    legend = _legend(name, page)[0]
+    assert legend.get("row_offset") == (list(originchart._ROW_BOX_OFFSET) if drop else None)
+    assert legend.get("sample_ink") == ink
+
+
+def test_a_shorter_sample_keeps_its_centre():
+    source, chart, edits, _ = originchart.import_page(
+        (FIXTURES / "StackedColMultiP.opju").read_bytes(), ENGINE, page="Graph1"
+    )
+
+    def sample(legend):
+        drawn = svgchart.scaffold_fragment(
+            chart["model"],
+            app._chart_source_frame(source, svgscene.scene_inventory(source)),
+            patches=edits,
+            render_profile=chartprofile.NATIVE_PROFILE,
+            legend=legend,
+        )
+        group = ElementTree.fromstring(drawn["fragment"]).find(".//*[@id='axes_0.legend']")
+        path = group.findall(".//{*}path")[1].get("d")
+        ys = [float(y) for _, y in re.findall(r"([-\d.]+) ([-\d.]+)", path)]
+        return max(ys) - min(ys), (max(ys) + min(ys)) / 2
+
+    [legend] = chart["binding"]["legend"]
+    drawn = sample([legend])
+    full = sample([{k: v for k, v in legend.items() if k != "sample_ink"}])
+    assert drawn == pytest.approx((full[0] * originchart._SAMPLE_INK, full[1]), abs=0.01)
+
+
+@pytest.mark.parametrize(
+    ("name", "page", "boxed"),
+    [
+        ("Tripartite.opju", "Graph1", True),
+        ("StackedBarMap.opju", "Graph1", True),
+        # A region key keeps its symbol size; columns beside a line are not measured.
+        ("ErrorRectangle.opju", "Graph2", False),
+        ("ColumnLine.opju", "Graph1", False),
+    ],
+)
+def test_row_box_samples_are_drawn_at_the_native_size(name, page, boxed):
+    box = _legend(name, page)[0].get("sample_box")
+    assert box == (list(originchart._ROW_BOX_SAMPLE_BOX) if boxed else None)
+
+
+def test_a_sample_follows_the_line_of_the_face_its_name_is_set_in():
+    source, chart, edits, _ = originchart.import_page(
+        (FIXTURES / "StackedColMultiP.opju").read_bytes(), ENGINE, page="Graph1"
+    )
+
+    def height(family):
+        patches = [e for e in edits if e["prop"] != "fontfamily"] + [
+            dict(gid=f"axes_0.legend.texts_{i}", prop="fontfamily", value=family) for i in range(3)
+        ]
+        drawn = svgchart.scaffold_fragment(
+            chart["model"],
+            app._chart_source_frame(source, svgscene.scene_inventory(source)),
+            patches=patches,
+            render_profile=chartprofile.NATIVE_PROFILE,
+            legend=chart["binding"]["legend"],
+        )
+        group = ElementTree.fromstring(drawn["fragment"]).find(".//*[@id='axes_0.legend']")
+        path = group.findall(".//{*}path")[1].get("d")
+        ys = [float(y) for _, y in re.findall(r"([-\d.]+) ([-\d.]+)", path)]
+        return max(ys) - min(ys)
+
+    # DejaVu Sans ships with the plot library: its line is 1.164 em.
+    face = Path(font_manager.findfont("DejaVu Sans", fallback_to_default=False))
+    line = sum(chartmanifest.line_metrics((str(face), 0)))
+    assert line == pytest.approx(1.164, abs=0.001)
+    em = 22
+    assert height("DejaVu Sans") == pytest.approx(1.09 * line / 1.33 * em, abs=0.2)

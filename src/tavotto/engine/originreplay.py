@@ -187,6 +187,7 @@ class ReadOptions(_Standalone):
     native_flat_ramps: bool = True
     native_profile_means: bool = True
     native_waterfall_planes: bool = True
+    native_depth_plane: bool = True
     legacy_caption_mode: str | None = None
 
     def for_composite(self):
@@ -453,6 +454,8 @@ def _axis_options(axes, texts):
             for ax in axes
             for edge in ax.get("depth_projection", {}).get("edges", {}).values()
         ),
+        # 只有开着该项的页面才写这个键；没有它的存档按正放的字重读。
+        native_depth_plane=any("labels_in_plane" in ax.get("depth_projection", {}) for ax in axes),
         native_front_ticks=any("front_ticks" in camera for camera in cameras),
         # Earlier layouts omitted dormant grids; visible native lines still have to agree.
         hidden_grids="gridlines" in first,
@@ -784,6 +787,9 @@ class ArchivedPage:
                 restored[field] = old[field]
             else:
                 restored.pop(field, None)
+        for added in ("sample_ink", "row_offset", "sample_box"):
+            if added not in old and added not in self.displayed.get(key, {}):
+                restored.pop(added, None)
         if key in self.metric_ids:
             restored.pop("label_metrics", None)
         return restored

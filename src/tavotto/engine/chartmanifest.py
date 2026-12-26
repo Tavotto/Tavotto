@@ -488,6 +488,21 @@ def font_box(text):
 
 
 @lru_cache(maxsize=128)
+def line_metrics(face_key):
+    """The face's Windows text line in em: ascent, descent and line gap."""
+    from fontTools.ttLib import TTFont, TTLibError
+
+    try:
+        with TTFont(face_key[0], fontNumber=face_key[-1], lazy=True) as font:
+            em = font["head"].unitsPerEm
+            line = font["hhea"]
+            if em > 0 and line.ascent > 0 >= line.descent:
+                return line.ascent / em, -line.descent / em, max(line.lineGap, 0) / em
+    except (OSError, TTLibError, KeyError, IndexError, struct.error):
+        pass
+    return None
+
+
 def typographic_extents(face_key):
     """The legend's exact OS/2 line box, including on FreeType bindings that omit it."""
     from fontTools.ttLib import TTFont, TTLibError
@@ -745,6 +760,10 @@ def _anchor_bottom_ticks(axis, clearance, *, ticks=None, gap=None):
         else:
             rise = ascent if cosine >= 0 else -descent
             inset = 0
+            # 斜向（±22.5°~±67.5°）的锚点离基线 1.055 字高，不随字体上伸部变：真 Origin 2027
+            # 在 ±30/45/60°、18~36 pt、Arial / Times New Roman / Courier New 上量得。
+            if cosine >= 0 and chartlooks.applies("diagonal_ticks"):
+                rise = 1.055 * label.get_fontsize()
         reach = _arm_clearance(tick, tick.tick1line, clearance) if gap is None else gap
         shift = ScaledTranslation(
             rise * sine / 72,

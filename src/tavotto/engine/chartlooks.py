@@ -30,6 +30,8 @@ ORDER = (
     "open_grid_ends",
     "title_perspective",
     "edge_tick_room",
+    "diagonal_ticks",
+    "band_whiteout",
     "symbols_over_lines",
     "unedged_floor",
 )

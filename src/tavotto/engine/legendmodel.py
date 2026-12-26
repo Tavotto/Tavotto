@@ -32,7 +32,7 @@ from matplotlib.legend import Legend
 from matplotlib.legend_handler import HandlerBase
 from matplotlib.lines import Line2D
 from matplotlib.offsetbox import HPacker, TextArea, VPacker
-from matplotlib.patches import BoxStyle, Patch
+from matplotlib.patches import BoxStyle, Patch, Rectangle
 from matplotlib.text import Text
 from matplotlib.transforms import Affine2D, Bbox
 
@@ -1862,16 +1862,18 @@ def _sync_row_padding(leg: Legend) -> None:
 class _TypographicLegendRow(HPacker):
     """Reserve the selected font's vertical metrics while keeping larger labels and keys."""
 
-    def __init__(self, row, label, tabbed, measure):
+    def __init__(self, leg, row, label, tabbed, measure):
         super().__init__(
             children=row.get_children(), pad=row.pad, sep=row.sep, align=row.align, mode=row.mode
         )
+        self.leg = leg
         self.measure = measure
         self.label_area = label
         self.tabbed = tabbed
         self.set_figure(_owning_figure(row))
 
     def _get_bbox_and_child_offsets(self, renderer):
+        _fit_row(self.leg, self)
         bbox, offsets = super()._get_bbox_and_child_offsets(renderer)
         label = self.label_area.get_children()[0]
         prop = label.get_fontproperties()
@@ -1969,6 +1971,94 @@ class _LegendHeading(HPacker):
         ), offsets
 
 
+#: The line of the face the native sample sizes were measured with (Arial): up, down, gap.
+_MEASURED_LINE = (0.905, 0.212, 0.033)
+
+
+def _label_line(leg: Legend, row):
+    """The row's label font and its Windows line, when the face states one."""
+    label = next((c for c in row.get_children() if isinstance(c, TextArea)), None)
+    measure = getattr(leg, "_tavotto_line", None)
+    if label is None or measure is None:
+        return None, None
+    prop = label.get_children()[0].get_fontproperties()
+    return prop, measure(prop)
+
+
+class _Offset(HPacker):
+    """A row, or all rows, drawn aside inside the box as it was packed."""
+
+    def __init__(self, leg, children, like, moves, *, lower=False):
+        super().__init__(
+            children=children,
+            pad=like.pad if like else 0,
+            sep=like.sep if like else 0,
+            align=like.align if like else "baseline",
+        )
+        self.set_figure(_owning_figure(leg))
+        self.leg = leg
+        self.moves = moves
+        self.lower = lower
+
+    def _drop_change(self, renderer):
+        """How much further down this face sits than the one the drop states."""
+        columns = self.leg._legend_handle_box.get_children()
+        row = next((r for column in columns for r in column.get_children()), None)
+        prop, line = _label_line(self.leg, row) if row else (None, None)
+        if line is None:
+            return 0
+        _, height, descent = renderer.get_text_width_height_descent("lp", prop, ismath=False)
+        em = renderer.points_to_pixels(prop.get_size_in_points())
+        ascent, below, _ = _MEASURED_LINE
+        return ((line[0] - line[1]) - (ascent - below) - (height - 2 * descent) / em + 0.509) / 2
+
+    def _get_bbox_and_child_offsets(self, renderer):
+        if not self.lower:
+            _fit_row(self.leg, self)
+        bbox, offsets = super()._get_bbox_and_child_offsets(renderer)
+        unit = renderer.points_to_pixels(self.leg._fontsize)
+        offsets = list(offsets)
+        for index, (dx, dy) in self.moves.items():
+            x, y = offsets[index]
+            if self.lower:
+                dy -= self._drop_change(renderer)
+            offsets[index] = (x + dx * unit, y + dy * unit)
+        return bbox, offsets
+
+
+def _fit_row(leg: Legend, row) -> None:
+    """Draw the row's key at the source's sample size for the label's own face."""
+    ink = getattr(leg, "_tavotto_sample_ink", None)
+    spec = getattr(leg, "_tavotto_sample_box", None)
+    if not (ink or spec):
+        return
+    _, line = _label_line(leg, row)
+    face = sum(line) / sum(_MEASURED_LINE) if line else 1
+    shift, stretch, high = spec or (0, 1, 0)
+    shift *= leg._fontsize
+    for box in row.get_children():
+        for artist in getattr(box, "get_children", list)():
+            _fit_sample(leg, box, artist, shift, stretch, high * face, ink and ink * face)
+
+
+def _fit_sample(leg, box, artist, shift, stretch, high, ink) -> None:
+    """Resize one key artist from its packed geometry, without moving rows or names."""
+
+    def across(x):
+        return box.width / 2 + shift + (x - box.width / 2) * stretch
+
+    if type(artist) is Rectangle:
+        if not hasattr(artist, "_tavotto_full"):
+            artist._tavotto_full = artist.get_bbox().bounds
+        left, bottom, width, height = artist._tavotto_full
+        new = high * leg._fontsize if high else height * (ink or 1)
+        artist.set_bounds(across(left), bottom + (height - new) / 2, width * stretch, new)
+    elif stretch != 1 and isinstance(artist, Line2D):
+        if not hasattr(artist, "_tavotto_full"):
+            artist._tavotto_full = list(artist.get_xdata())
+        artist.set_xdata([across(x) for x in artist._tavotto_full])
+
+
 def build_row_layout(leg: Legend) -> None:
     """Apply the declared line boxes and outer insets to a freshly constructed legend."""
     tabbed = hasattr(leg, "_tavotto_tab_rows")
@@ -1977,7 +2067,7 @@ def build_row_layout(leg: Legend) -> None:
             rows = column.get_children()
             for index, row in enumerate(rows):
                 label = next(child for child in row.get_children() if isinstance(child, TextArea))
-                rows[index] = _TypographicLegendRow(row, label, tabbed, leg._tavotto_measure)
+                rows[index] = _TypographicLegendRow(leg, row, label, tabbed, leg._tavotto_measure)
 
     if getattr(leg, "_tavotto_stacked_keys", False):
         for column in leg._legend_handle_box.get_children():
@@ -1998,6 +2088,18 @@ def build_row_layout(leg: Legend) -> None:
         contents = VPacker(
             children=[_LegendHeading(leg), contents], align="left", pad=0, sep=leg._legend_box.sep
         )
+    offset = getattr(leg, "_tavotto_row_offset", None)
+    sampled = getattr(leg, "_tavotto_sample_ink", None) or getattr(leg, "_tavotto_sample_box", None)
+    if offset or sampled:
+        for column in leg._legend_handle_box.get_children():
+            rows = column.get_children()
+            for index, row in enumerate(rows):
+                if type(row) is HPacker:
+                    moves = {1: (offset[0], 0)} if offset else {}
+                    rows[index] = _Offset(leg, row.get_children(), row, moves)
+    if offset:
+        contents = _Offset(leg, [contents], None, {0: (0, -offset[1])}, lower=True)
+
     if hasattr(leg, "_tavotto_row_padding"):
         from matplotlib.offsetbox import DrawingArea
 

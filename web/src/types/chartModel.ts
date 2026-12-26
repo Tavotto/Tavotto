@@ -138,6 +138,8 @@ export interface ChartAxes {
     offset?: [number, number]
     source?: 'label' | 'unit' | 'comment' | 'parameter'
     secondary_z?: { limits: [number, number]; step: number; minor_count?: number; sides: ['front' | 'back', 'front' | 'back'] }
+    labels_in_plane?: true
+    plane_titles?: Record<string, [number, number]>
     camera?: {
       base_xy_axes?: true
       spatial_ticks?: { edges?: ['both' | 'line', 'none' | 'line'][]; length: number; inward: boolean; outward: boolean; marks_in_plane: boolean; labels_in_plane: boolean; minor?: { length: number; inward: boolean; outward: boolean; depth_count: number }; labels: 'numeric' | 'worksheet' | 'degrees_minutes' | 'auto_numeric' }
@@ -623,6 +625,9 @@ export interface ChartLegendBinding {
   row_padding?: Record<'clear' | 'painted', [number, number, number, number]>
   /** Distance the frame extends beyond the anchored content box, in font units. */
   frame_outset?: number
+  sample_ink?: number
+  row_offset?: [number, number]
+  sample_box?: [number, number, number]
   follow_visibility?: boolean
   frame_over_keys?: boolean
   anchor?: 'upper left' | 'upper right' | 'lower left' | 'lower right'
@@ -796,7 +801,7 @@ function reject(code: ChartErrorCode): ChartVerdict {
   return { ok: false, code }
 }
 
-type ChartMarker = { shape: string; width: number; height: number; offset_y: number; offset_x?: number; stem_bounds?: [number, number]; stroke_width?: number; interior?: 'open' | 'cross' | 'dot' }
+type ChartMarker = { shape: string; width: number; height: number; offset_y: number; offset_x?: number; stem_bounds?: [number, number]; stroke_width?: number; min_stroke?: number; interior?: 'open' | 'cross' | 'dot' }
 
 function isFiniteNumber(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v)
@@ -843,6 +848,7 @@ function validMarkers(value: unknown, line = false): value is ChartMarker[] {
       : 'stroke_width' in m ? m.shape === '*' || oneOf(contract.STROKED_MARKER_SHAPE_VALUES, m.shape)
         : oneOf(contract.FILLED_MARKER_SHAPE_VALUES, m.shape))
     && (!('stroke_width' in m) || (isFiniteNumber(m.stroke_width) && m.stroke_width > 0 && m.stroke_width <= 1))
+    && (!('min_stroke' in m) || ('stroke_width' in m && isFiniteNumber(m.min_stroke) && m.min_stroke > 0 && m.min_stroke <= 1))
     && [m.width, m.height].every(v => isFiniteNumber(v) && v > 0 && v <= 10)
     && (!('offset_x' in m) || (isFiniteNumber(m.offset_x) && Math.abs(m.offset_x) <= 10))
     && (!('stem_bounds' in m) || (Array.isArray(m.stem_bounds) && m.stem_bounds.length === 2 &&
@@ -962,6 +968,9 @@ export function validateChartModel(model: unknown): ChartVerdict {
         || p.limits[0] >= p.limits[1] || !Number.isFinite(p.limits[1] - p.limits[0])
         || !isFiniteNumber(p.step) || p.step <= 0 || (p.limits[1] - p.limits[0]) / p.step > 1000
         || !p.limits.every(v => Number.isFinite(v / p.step)) || (('source' in p || !p.camera) && !oneOf(contract.WORKSHEET_HEADER_VALUES, p.source as string))
+        || ('labels_in_plane' in p && p.labels_in_plane !== true)
+        || ('plane_titles' in p && !(typeof p.plane_titles === 'object' && p.plane_titles !== null && !Array.isArray(p.plane_titles)
+          && Object.values(p.plane_titles).every(c => Array.isArray(c) && c.length === 2 && c.every(isFiniteNumber))))
         || ((ax.kind ?? 'numeric') !== 'numeric' && !(ax.kind === 'categorical' && p.camera && volumeAxes.has(ax.id))) || 'y_stack' in ax || 'right_y_of' in ax) return invalid()
       if ('secondary_z' in p) {
         const z = p.secondary_z
@@ -3287,6 +3296,16 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
     for (const rawItem of legend) {
       const item = rawItem as Record<string, unknown>
       if (!keysAllowed(item, contract.LEGEND_KEYS)) return invalid()
+      if ('sample_ink' in item && (!isFiniteNumber(item.sample_ink) || item.sample_ink <= 0 || item.sample_ink > 1)) return invalid()
+      if ('row_offset' in item) {
+        const offset = item.row_offset
+        if (!Array.isArray(offset) || offset.length !== 2 || !offset.every(v => isFiniteNumber(v) && v >= 0 && v <= 1)) return invalid()
+      }
+      if ('sample_box' in item) {
+        const box = item.sample_box
+        if (!Array.isArray(box) || box.length !== 3 || !isFiniteNumber(box[0]) || Math.abs(box[0]) > 1
+          || !box.slice(1).every(v => isFiniteNumber(v) && v > 0 && v <= 3)) return invalid()
+      }
       if ('frame_outset' in item && (!isFiniteNumber(item.frame_outset) || item.frame_outset < 0 || item.frame_outset > 10)) return invalid()
       if ('column_layout' in item && !oneOf(contract.LEGEND_COLUMN_LAYOUT_VALUES, item.column_layout)) return invalid()
       if ('label_metrics' in item && !oneOf(contract.LEGEND_LABEL_METRICS_VALUES, item.label_metrics)) return invalid()

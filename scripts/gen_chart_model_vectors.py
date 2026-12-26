@@ -1553,6 +1553,14 @@ def _radial_and_xy_cases(binding):
         style_sources={"marker": "head"},
     )
     yield case("row-arrows-group-marker", linked, "ok", binding)
+    floored = copy.deepcopy(linked)
+    floored["series"][1]["marker_geometry"][0].update(
+        shape="o", interior="open", stroke_width=0.08, min_stroke=0.24
+    )
+    yield case("group-marker-pen-floor", floored, "ok", binding)
+    unstroked = copy.deepcopy(linked)
+    unstroked["series"][1]["marker_geometry"][0]["min_stroke"] = 0.24
+    yield case("group-marker-pen-floor-without-a-pen", unstroked, "chart_model_invalid", binding)
     symbols = copy.deepcopy(endpoint)
     head = symbols["series"][0]
     head["style"]["marker"] = "s"
@@ -4029,6 +4037,19 @@ def _legend_cases(good, binding):
             ],
             verdict,
         )
+    for name, keys, verdict in (
+        (
+            "drawn",
+            dict(sample_ink=0.864, row_offset=[0.08, 0.092], sample_box=[0.045, 1.1, 0.94]),
+            "ok",
+        ),
+        ("without-sample-box", dict(sample_box=[0, 0, 1]), "binding:chart_model_invalid"),
+        ("without-sample-height", dict(sample_ink=0), "binding:chart_model_invalid"),
+        ("without-row-offset", dict(row_offset=[0.1]), "binding:chart_model_invalid"),
+    ):
+        yield legend_case(
+            f"legend-sample-{name}", good, [legend_item(follow_custom, **keys)], verdict
+        )
     yield legend_case(
         "negative-legend-row-side-inset",
         good,
@@ -4912,6 +4933,17 @@ def _spatial_cases(binding):
             "far": {**edge, "label_shift_em": shift},
         }
         yield case("depth-label-shift-" + name, candidate, verdict, binding)
+    for name, fields, verdict in (
+        ("ok", {"labels_in_plane": True, "plane_titles": {"t1": [0.04, -0.03]}}, "ok"),
+        ("switched-off", {"labels_in_plane": False}, "chart_model_invalid"),
+        ("number", {"labels_in_plane": 1}, "chart_model_invalid"),
+        ("titles-list", {"plane_titles": ["t1"]}, "chart_model_invalid"),
+        ("centre-short", {"plane_titles": {"t1": [0]}}, "chart_model_invalid"),
+        ("centre-text", {"plane_titles": {"t1": [0, "low"]}}, "chart_model_invalid"),
+    ):
+        candidate = copy.deepcopy(projected)
+        candidate["axes"][0]["depth_projection"].update(fields)
+        yield case("depth-plane-labels-" + name, candidate, verdict, binding)
     camera = dict(
         basis=[[1, 0, 0], [0, 1, 0], [0, 0, -1]],
         anchor=[0.5, 0.5],

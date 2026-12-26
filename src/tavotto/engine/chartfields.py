@@ -212,6 +212,9 @@ LEGEND_KEYS = (
     "frame_over_keys",
     "label_metrics",
     "column_layout",
+    "sample_ink",
+    "row_offset",
+    "sample_box",
 )
 LEGEND_ITEM_KEYS = (
     "index",
@@ -398,6 +401,8 @@ DEPTH_PROJECTION_KEYS = (
     "edges",
     "grid_planes",
     "floor_fill",
+    "labels_in_plane",
+    "plane_titles",
     "camera",
     "secondary_z",
 )

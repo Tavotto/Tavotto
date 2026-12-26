@@ -150,8 +150,10 @@ def test_quarter_tick_anchor_tracks_rotation_size_and_arm_after_legacy_preview(
     # distinct alignments across the transition, even after changing font size.
     for angle, size, anchor, point in (
         (22, 18, "middle", (1403, 4473, 750)),
-        (23, 18, "end", (1063, 4643, 750)),
-        (-25, 18, "start", (1643, 4348, 750)),
+        # 斜向两组取自 Origin 2027 的 SVG 导出（本用例写回的同一份工程），
+        # 比原来 Viewer 10.4 的值 (1063, 4643)、(1643, 4348) 差 (+5, +23)、(-11, +22)。
+        (23, 18, "end", (1068, 4666, 750)),
+        (-25, 18, "start", (1632, 4370, 750)),
         (70, 10, "end", (1583, 4626, 420)),
     ):
         hot, edits = render(angle, size)
@@ -506,8 +508,10 @@ def test_iris_bottom_title_follows_rotated_tick_labels_and_saves(project):
     # half-sector boundaries the sign changes which alignment wins the tie.
     for angle, anchor, x, y in (
         (22.5, "middle", 1432, 4417),
-        (-22.5, "start", 1422, 4387),
-        (67.5, "end", 1552, 4546),
+        # 这两组落在斜向扇区，取自 Origin 2027 的 SVG 导出；Viewer 10.4 原值
+        # (1422, 4387)、(1552, 4546)，差 (-12, +29)、(+28, +14)。
+        (-22.5, "start", 1410, 4416),
+        (67.5, "end", 1580, 4560),
         (-67.5, "start", 1426, 4238),
         (180, "middle", 1630, 4258),
     ):
@@ -528,9 +532,12 @@ def test_iris_bottom_title_follows_rotated_tick_labels_and_saves(project):
         auto_y = _element(automatic, title)["anchor"][1]
         svg = ET.fromstring(automatic["svg"])
         label = svg.find(f".//*[@id='{title}']/{NS}text")
-        tick = {45: ("end", 1422, 4545), -45: ("start", 1363, 4348), 90: ("end", 1561, 4489)}
+        # ±45° 取自 Origin 2027 的 SVG 导出：刻度字 Viewer 10.4 原值 (1422, 4545)、
+        # (1363, 4348)，差 (+22, +23)、(-21, +22)。
+        tick = {45: ("end", 1444, 4568), -45: ("start", 1342, 4370), 90: ("end", 1561, 4489)}
         _assert_bottom_tick_baseline(svg, "4.5", angle, *tick[angle], 278)
-        # These are the vector baselines from Viewer 10.4 at 600 dpi.
+        # Vector baselines from Viewer 10.4 at 600 dpi. Origin 2027 puts the ±45 title
+        # 48 units lower; this renderer still follows the Viewer there.
         assert float(label.get("y")) == pytest.approx(baseline * 0.12, abs=0.75)
         if position is not None:
             edits.append(dict(gid=title, prop="pos_frac", value=position))
