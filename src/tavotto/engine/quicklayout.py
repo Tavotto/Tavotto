@@ -1550,6 +1550,23 @@ def _tidy_insides(
     return done
 
 
+def _tick_floor(p: Panel, had: dict) -> list[float]:
+    """只反馈原来没有或排后明显加重的数字相撞。不给求解端传刻度文字。"""
+    now = p.manifest or {}
+    pairs = [
+        g
+        for k, g in _fresh(_clashes(now), had)
+        if k == interference.CHECK_TEXT_OVERLAP and len(g) == 2
+    ]
+    if not pairs:
+        return [0.0, 0.0]
+    a = quicklayoutfig.analyze(now)
+    return [
+        max(quicklayoutfig.tick_minimums(a, now, pairs, vertical=vertical).values(), default=0.0)
+        for vertical in (False, True)
+    ]
+
+
 def _page_height_limit(profile: dict, width_mm: float) -> float:
     """这一页排多高就算太高：`MAX_PAGE_H_MM` 与期刊最大图高里较小的。判法与容差同预检 `page-height`，
     免得刚排完就提示「图高超过上限」，也免得预检不报的页高白加一列。"""
@@ -1730,6 +1747,8 @@ def plan(
         stalled = 0
         prev_geo: dict[str, list[float]] | None = None
         verified: dict[str, list] = {}
+        tick_floors: dict[str, list] = {}
+        tick_retry = 0
         for rnd in range(1, MAX_ROUNDS + 1):
             payload = {
                 "round": rnd,
@@ -1752,6 +1771,7 @@ def plan(
                         **_panel_input(ref, p, clearance.get(p.key)),
                         **({"source_plot_mm": source_plots[p.key]} if source_plots else {}),
                         **({"own_labels": True} if p.key in own_labels else {}),
+                        **({"tick_min_mm": tick_floors[p.key]} if p.key in tick_floors else {}),
                     }
                     for ref, p in refs.items()
                 ],
@@ -1844,6 +1864,28 @@ def plan(
                 else math.inf
             )
             prev_geo = geo
+            if (
+                not bad
+                and source_plots
+                and canvas == "fit"
+                and not increasing
+                and tick_retry < 2
+                and rnd < MAX_ROUNDS
+            ):
+                # 单张图的刻度放不下，先给这一排多一点空间。重画后仍有冲突，
+                # check_singles 会照旧拒绝或整版减列。旧组件不认提示时也有轮数上限。
+                before = tick_floors.copy()
+                for p in panels:
+                    if len(base_inner[p.key]) != 1 or p.equal_aspect:
+                        continue
+                    limits = _tick_floor(p, had[p.key])
+                    if max(limits) > 0:
+                        old = tick_floors.get(p.key, [0.0, 0.0])
+                        tick_floors[p.key] = [max(x, y) for x, y in zip(limits, old, strict=True)]
+                if before != tick_floors:
+                    tick_retry += 1
+                    verified = {p.key: list(p.patches) for p in panels}
+                    continue
             stable = move <= BOX_STABLE_MM
             # 先看合不合格、再看稳不稳、再看差多少：合格线按指标各有容差（间距差 0.2 mm 合格、对齐差 0.04 mm 不合格），只比总分会把合格的一轮扔掉；
             # 合格但还在漂的一轮比不上合格且稳的（再点一次一键排版会再变）；都在漂时「漂得少」算有进展，不被当成停滞

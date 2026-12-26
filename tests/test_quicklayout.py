@@ -1045,3 +1045,42 @@ def test_only_an_identical_accepted_panel_can_skip_the_next_render(licensed, del
     assert asked == [1, 2]  # 仍然求解、检查第二轮的全部盒子
     assert calls["n"] == expected
     assert calls["patches"] == result["panels"][0]["patches"]
+
+
+@pytest.mark.parametrize("manual", [False, True])
+def test_outer_tick_feedback_is_measured_and_excludes_manual_grids(licensed, monkeypatch, manual):
+    a, _ = _shrinking("a", lambda _n, _w: 0.0)
+    b, _ = _shrinking("b", lambda _n, _w: 0.0)
+    labels = ("axes_0.yticklabels_1", "axes_0.yticklabels_2")
+    draw = a.render
+
+    def render(patches):
+        out = draw(patches)
+        m = out["manifest"]
+        if m["size_mm"][1] == 50:
+            m["tight"] = True
+            for i, gid in enumerate(labels):
+                m["elements"].append(
+                    {"gid": gid, "role": "ticklabel", "bbox": [0.1, 0.21 + i * 0.04, 0.05, 0.05]}
+                )
+        return out
+
+    a.render = render
+    conflict = {(quicklayout.interference.CHECK_TEXT_OVERLAP, labels): 1.0}
+    monkeypatch.setattr(quicklayout, "_clashes", lambda m: conflict if m.get("tight") else {})
+    seen = []
+
+    def solve(payload):
+        pa, pb = payload["panels"]
+        assert "tick_min_mm" not in pb
+        seen.append(pa.get("tick_min_mm"))
+        return _stack_solver(60 if seen[-1] else 50)(payload)
+
+    if manual:
+        with pytest.raises(quicklayout.QuickLayoutError, match="clash"):
+            _plan([a, b], columns=1, solver=solve)
+        assert all(x is None for x in seen)
+    else:
+        out = _plan([a, b], solver=solve)
+        assert seen[0] is None and seen[1] == pytest.approx([0.0, 49.0])
+        assert out["panels"][0]["box"][3] == 60
