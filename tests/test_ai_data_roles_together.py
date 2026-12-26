@@ -105,7 +105,8 @@ ERRORS = (
 )
 DEATHS = (
     ["Days elapsed", "WT", "KO"],
-    [(3 + i * 4, 1 if i % 2 else "", "" if i % 2 else 1) for i in range(24)],
+    # 死亡时间不等距：处处等距的 0 / 1 记录和设备逐日状态分不开（`event_table_sure`）
+    [(3 + i * 4 + i % 3, 1 if i % 2 else "", "" if i % 2 else 1) for i in range(24)],
 )
 
 

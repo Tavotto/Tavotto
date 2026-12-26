@@ -8589,6 +8589,9 @@ export interface AiDataFacts {
   /** 没画的行里因缺值没画的行数 / 因那一格不是数没画的行数（两者之和 = `unplotted.count`）；旧响应没有 */
   skipped_missing?: number
   skipped_other?: number
+  /** 重复测量的汇总图：均值与误差按哪一列的几个个体算；别的图没有 */
+  units?: number
+  unit_column?: string
 }
 
 /** 多个 y 的趋势图每条线各自按什么数画的（`series_facts`）：`rows_any` = 至少一条线有值的行数，`rows_all` = 每条线都有值的行数；`series` 与配方的 y 同序，
@@ -8601,6 +8604,8 @@ export interface AiDataSeriesFacts {
   skipped_missing?: number
   skipped_other?: number
   series: { y: string; n: number; x_values: number; err_drawn?: number; err_missing?: number }[]
+  units?: number
+  unit_column?: string
 }
 
 /** 分组列的水平很多时的说明（`group_levels`，ADR 0178 修订 2026-12-03）：`subset` = 按子集画（默认峰值最高的前 8 个，用户可改选）；`rejected` = 点名的分组列没法按分组也没法按子集画。

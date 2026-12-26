@@ -240,7 +240,7 @@ def test_repeated_header_rows_are_reported_and_the_figure_lands(project):  # noq
 RECORDS = [
     ["Days elapsed", "WT", "KO"],
     *[
-        [str(3 + 2 * i), *(("1", "") if i % 2 else ("", "0" if i % 6 == 0 else "1"))]
+        [str(3 + 2 * i + i % 3), *(("1", "") if i % 2 else ("", "0" if i % 6 == 0 else "1"))]
         for i in range(24)
     ],
 ]
@@ -268,3 +268,37 @@ def test_a_column_the_user_picked_still_replaces_it(tmp_path):
     entry = adf.profile_folder(tmp_path).tables[0]
     assert recipe_mod.named_figure(entry, values, None, {})
     assert not recipe_mod.named_figure(entry, values, None, {"y": "WT"})
+
+
+MONITOR = [["Days elapsed", "Alarm active"], *[[str(d), str((d + 1) % 2)] for d in range(1, 7)]]
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        MONITOR,
+        # 两台设备分开写、各自逐日记录
+        records({"Pump A": [(d, d % 2) for d in range(6)], "Pump B": [(d, 1) for d in range(6)]}),
+    ],
+    ids=["one-device", "two-devices"],
+)
+def test_a_daily_status_log_is_not_opened_as_survival(tmp_path, rows):
+    """只有 `Days elapsed` 和 0 / 1，说明不了每行是一个个体：首选不是生存曲线，但仍可以选。"""
+    res, _ = _candidates(tmp_path, rows)
+    codes = [item.code for item in res.items]
+    assert codes[0] != "km_curve" and codes[1] == "km_curve"
+
+
+def test_the_same_numbers_named_survival_open_as_survival(tmp_path):
+    res, _ = _candidates(tmp_path, [["Days elapsed", "Survival event"], *MONITOR[1:]])
+    assert res.items[0].code == "km_curve"
+
+
+def test_a_group_with_only_censored_subjects_stays_at_one(tmp_path):
+    rows = records({"Survival A": [(1, 0), (3, 1), (5, 1)], "Survival B": [(2, 0), (4, 0), (6, 0)]})
+    res, values = _candidates(tmp_path, rows)
+    assert res.items[0].code == "km_curve"
+    _a, (times, surv, censor_t, _cs, n) = adf.km_curves(
+        values.columns, values.rows, "Days elapsed", ["Survival A", "Survival B"]
+    )
+    assert (times, surv, censor_t, n) == ([0.0, 2, 4, 6], [1.0] * 4, [2, 4, 6], 3)
