@@ -1678,7 +1678,7 @@ def validate_proposal(
         out["reply"] = reply
     if todos:
         out["todos"] = todos
-    return out
+    return complete_tick_modes(out, manifest)
 
 
 def preset_proposal(
@@ -2074,6 +2074,42 @@ def require_log_lower_limits(proposal: dict, manifest: object) -> dict:
     return {**proposal, "groups": groups, "unhandled": unhandled}
 
 
+def complete_tick_modes(proposal: dict, manifest: object) -> dict:
+    """模型只给了刻度间隔 / 位置时，把对应的模式补进同一组（`patchspec.complete_tick_modes`）。
+
+    补上的那一条带 `switch`：脚本自己用定间隔刻度器时元素表读到的模式已经是 `step`，改前改后一样，
+    但没有这条 override 引擎仍按没开处理，不能当「没生效」丢掉。模型同时给了矛盾的模式时，那个值记
+    `no_effect`，不冒充改好了。"""
+    by_gid = _by_gid(manifest)
+    given = [c for g in proposal["groups"] for c in g["changes"]]
+    _, added, conflicts = patchspec.complete_tick_modes(
+        given, lambda gid: _fields(by_gid.get(gid) or {}).keys()
+    )
+    if not added and not conflicts:
+        return proposal
+    dead = {(c["gid"], c["prop"]) for c in conflicts}
+    unhandled = list(proposal["unhandled"])
+    groups = []
+    for g in proposal["groups"]:
+        changes = []
+        for c in g["changes"]:
+            key = c["gid"], c["prop"]
+            if key in dead:
+                item = {"comment_id": g["comment_id"], "reason": "no_effect"}
+                if item not in unhandled:
+                    unhandled.append(item)
+                continue
+            changes.append(c)
+            changes += [
+                {"gid": a["gid"], "prop": a["prop"], "value": a["value"], "switch": True}
+                for a in added
+                if a["gid"] == c["gid"] and patchspec.tick_switch(c["prop"]) == a["prop"]
+            ]
+        if changes:
+            groups.append({**g, "changes": changes})
+    return {**proposal, "groups": groups, "unhandled": unhandled}
+
+
 # --------------------------------------------------------------------------- 改图联动（ADR 0219 §五）
 #: 改了这几个属性的系列，按关系把联动项列进同一组：系列属性 → (图例示意的属性, 误差线的属性)
 _LINK_PROPS = {
@@ -2398,10 +2434,12 @@ def effective_changes(
                 after = ch["value"]  # 元素没了（隐藏 / 清空文字）：这是唯一的事实
             else:
                 has_a, after = _value_of(a_el, prop)
-                if not has_a or same_value(before, after):
+                if not has_a or (same_value(before, after) and not ch.get("switch")):
                     dead = dead or link is None
                     continue
             row = {"target_gid": gid, "prop": prop, "before": before, "after": after}
+            if ch.get("switch"):
+                row["switch"] = True
             if link is not None:
                 row["link"] = dict(link)
                 linked.append((row, ch))
@@ -3325,6 +3363,7 @@ def carried_groups(plan: dict, proposal: dict) -> list[dict]:
                 "prop": c["prop"],
                 "value": c["patch"]["value"],
                 **({"auto": c["auto"]} if c.get("auto") else {}),
+                **({"switch": True} if c.get("switch") else {}),
                 # 联动行（ADR 0219 §五）带着 link 过去：新一版里仍是可取消的子行，默认勾选照旧
                 **({"link": dict(c["link"])} if isinstance(c.get("link"), dict) else {}),
             }
