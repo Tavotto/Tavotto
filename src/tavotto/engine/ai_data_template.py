@@ -1918,8 +1918,8 @@ def fit_category_ticks(fig, floor=None):
     （分面时各格同一个转角、同一个字号、同样并不并 n）。相碰时依次：① 转——不多于 12 个斜放 45°（右对齐、绕锚点），更多的竖放并把字号收到
     「一个类别的宽度放得下一行字」；② 带第二行 `(n = k)` 的把 n 并到名字同一行，并行后相邻名字的净空不足半个字高再退至多 1 pt；
     ③ 还相碰就一次 0.5 pt 往下退字号，不低于 `floor`（没给 = 5 pt；给了期刊的字号下限就不低于它）；④ 斜放退到下限仍相碰才改竖放。
-    转过之后：斜放的名字顶端离轴线至少 2.5 pt（调 `pad`，按量到的包围盒定）并向右挪 0.25 个字号让末端对准刻度线；坐标区高度不足图高 45% 时
-    再退字号（不低于下限）。没有「转了就顺手缩字号」的路径：缩字号只在相碰（或坐标区被压得太矮）时才发生。返回动没动过。"""
+    转过之后：斜放的名字顶端离轴线至少 2.5 pt（调 `pad`，按量到的包围盒定）并向右挪 0.25 个字号让末端对准刻度线；坐标区高度不足图高 45%
+    或旋转后文字出界时再退字号（不低于下限）。单图到了下限仍放不下，按量到的底部留白加高，保持图宽和标签全文。返回动没动过。"""
     lowest = 5.0 if floor is None else max(5.0, floor)
     axes = []
     for ax in fig.axes:
@@ -2000,13 +2000,43 @@ def fit_category_ticks(fig, floor=None):
         size(size() - 0.5)
     if not many and touching():
         turn(90)
-    settle()
-    while (
-        min(ax.get_window_extent().height for ax in axes) < 0.45 * fig.bbox.height
-        and size() - 0.5 >= lowest - 1e-9
+
+    def measure():
+        # tight_layout 放不下时保留了旋转前的坐标区，须直接量类别名和横轴标题的边界。
+        settle()
+        boxes = [
+            t.get_window_extent()
+            for ax, labels in zip(axes, shown())
+            for t in [*labels, ax.xaxis.label]
+            if t.get_text()
+        ]
+        bottom = min(b.y0 for b in boxes)
+        sideways = any(b.x0 < 0 or b.x1 > fig.bbox.width for b in boxes)
+        return bottom, sideways
+
+    bottom, sideways = measure()
+    while size() - 0.5 >= lowest - 1e-9 and (
+        bottom < 0 or sideways or min(ax.bbox.height for ax in axes) < 0.45 * fig.bbox.height
     ):
         size(size() - 0.5)
-        settle()
+        bottom, sideways = measure()
+    if len(fig.axes) == 1:
+        # 单图到了字号下限，按实测底边留位，不改栏宽或截去文字。
+        if sideways or (bottom < 0 and touching()):
+            turn(90)
+            bottom, _ = measure()
+        for _ in range(3):
+            occupied = fig.bbox.height - axes[0].bbox.height
+            if bottom >= 0 and occupied <= 0.55 * fig.bbox.height:
+                break
+            padding = max(0, size() * fig.dpi / 72 - bottom)
+            # 重排后字框可能略变，给 45% 的绘图区另留 1% 余量。
+            height = min(_LABEL_HEIGHT_INCHES, (occupied + padding) / (0.54 * fig.dpi))
+            if height <= fig.get_figheight():
+                break
+            fig.set_size_inches(fig.get_figwidth(), height)
+            fig.tight_layout()
+            bottom, _ = measure()
     return True
 
 
@@ -2658,6 +2688,7 @@ _MM = 25.4
 #: 横向排序点图的图高上限（毫米）：`journals.json` 里写了图高上限的期刊最小约 210 mm（`info.max_height_mm` 是展示项、不进 `style`），缺省 20 行 / 最多 30 行在缺省字号下远低于它；
 #: 取这个最小值当一律的上限，字号很大时宁可行挤也不超出任何一家期刊的图高
 RANK_MAX_HEIGHT_MM = 210.0
+_LABEL_HEIGHT_INCHES = RANK_MAX_HEIGHT_MM / _MM
 
 
 # =========================================================================== 渲染
@@ -3059,6 +3090,7 @@ def _runtime_source() -> str:
         "import math",
         "import re",
         "",
+        f"_LABEL_HEIGHT_INCHES = {_LABEL_HEIGHT_INCHES!r}",
         _ISO_DATE_PREAMBLE.rstrip("\n"),
         "",
         "",

@@ -75,8 +75,10 @@ for t, p in zip(ticks, polys):
     model_err = max(model_err, abs(min(xs) - b.x0), abs(max(xs) - b.x1), abs(min(ys) - b.y0), abs(max(ys) - b.y1))
 inside_ticks = all(t.get_window_extent().x0 >= -1 and t.get_window_extent().x1 <= W + 1 and t.get_window_extent().y0 >= -1 and t.get_window_extent().y1 <= H + 1 for t in ticks)
 lab = ax.yaxis.label; lb = lab.get_window_extent()
+xb = ax.xaxis.label.get_window_extent()
 clear = min([(ax.bbox.y0 - t.get_window_extent().y1) * 72 / fig.dpi for t in ticks] or [99.0])
 print(json.dumps({
+    "xlabel_inside": bool(xb.x0 >= -1 and xb.y0 >= -1 and xb.x1 <= W + 1 and xb.y1 <= H + 1),
     "axes_h": ax.bbox.height, "ylabel_spacing": getattr(lab, "get_linespacing", lambda: lab._linespacing)(), "clear_pt": clear,
     "ylabel": lab.get_text(), "ylabel_size": lab.get_fontsize(), "ylabel_box": [lb.x0, lb.y0, lb.x1, lb.y1], "canvas": [W, H],
     "ticks": [t.get_text() for t in ticks], "rotation": sorted({t.get_rotation() for t in ticks}), "tick_size": sorted({t.get_fontsize() for t in ticks}),
@@ -324,6 +326,47 @@ def test_twelve_uneven_categories_never_overlap_in_any_comparison_chart(tmp_path
         assert m["rotation"] != [0.0], (code, m["rotation"])  # 12 个这么长的名字横着摆一定相碰
         checked += 1
     assert checked >= (2 if lo_hi[0] >= 5 else 1)  # n ≥ 5 时 points_mean 与 box_points 都在
+
+
+def test_long_ranked_bar_labels_leave_room_for_the_axis_title(tmp_path):
+    """长名字转过后即使相互不碰，也要量底边和横轴标题。"""
+    names = [
+        "Coastal regions including offshore stations",
+        "High elevation mountain environments",
+        "Continental lowland monitoring stations (north)",
+        "Seasonally flooded grassland sites",
+        "Inland catchment reference observations",
+    ]
+    names = [f"{text} (station {i:04d})" for i, text in enumerate(names)]
+    rows = [[label, v] for label, v in zip(names, (52, 36, 24, 17, 8))]
+    scripts = _scripts(tmp_path, ["Sampling locations by region", "Count"], rows)
+    m = _measure(scripts["ranking_bar"], tmp_path)
+    assert m["inside_ticks"] and m["xlabel_inside"] and not m["clash"], m
+    assert [" ".join(name.split()) for name in m["ticks"]] == names
+    assert min(m["tick_size"]) >= 5.0
+    assert m["axes_h"] >= 0.44 * m["canvas"][1]
+
+
+@pytest.mark.filterwarnings("ignore:Tight layout not applied")
+def test_rotated_names_at_journal_floor_do_not_fall_off_the_canvas():
+    names = [f"Instrument measurements from the reference site {i}" for i in range(5)]
+    fig, ax = _fig(names, width=2.8, height=2.1, size=9)
+    import matplotlib.pyplot as plt
+
+    try:
+        ax.set_xlabel("Measurement location")
+        tpl.fit_fonts(fig, floor=8, max_width=2.8)
+        fig.draw_without_rendering()
+        labels = ax.get_xticklabels()
+        assert [" ".join(t.get_text().split()) for t in labels] == names
+        assert all(t.get_fontsize() >= 8 for t in labels)
+        assert fig.get_figwidth() <= 2.8
+        assert not tpl.ticks_touch(labels)
+        for t in [*labels, ax.xaxis.label]:
+            b = t.get_window_extent()
+            assert b.y0 >= 0 and b.x0 >= 0 and b.x1 <= fig.bbox.width
+    finally:
+        plt.close(fig)
 
 
 def test_twelve_uneven_categories_turn_and_keep_every_name(tmp_path):
