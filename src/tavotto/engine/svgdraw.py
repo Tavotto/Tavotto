@@ -55,7 +55,7 @@ _WRITING = """## 先想清楚
 - 不用：filter、mask、clipPath、pattern、marker、image、foreignObject、style 标签、脚本、外部链接。边上被切掉一半的东西直接画成切好的形状；箭头的头自己画成小三角形（长是箭杆线宽的 4 倍、宽 3.4 倍，颜色相同），与箭杆放在同一个 g 里，箭杆只画到三角形的底边；一根箭杆配一个头，各写各的。
 - **方便别人接着改**：说得出名字的每样东西是一个 `<g id='它的名字'>`（名字用图上文字的语言，字词之间用下划线，不重复），它的标签和引线也放在里面；步骤或区域再包一层，最多三层。
 - 轮廓用尽量少的点：曲线的点落在最凸、最凹和转折的地方，中间交给曲线，不用一串短折线去凑；不相连的两样东西分开写，不塞进同一个 path。
-- 重复很多次的小东西先在 defs 里定义一次，再用 `<use>`（defs 里的 id 会成为组名，同样写成看得懂的名字，不写缩写代号）；坐标最多两位小数。起稿时每次回答里的 SVG 控制在 25000 个字符以内。审图时只改局部，不因长稿超过这个长度就删掉细节。
+- 重复很多次的小东西先在 defs 里定义一次，再用 `<use>`（defs 里的 id 会成为组名，同样写成看得懂的名字，不写缩写代号）；坐标最多两位小数。整段控制在 25000 个字符以内。
 - 字体写在最外层：font-family='Arial, Helvetica, sans-serif'（适合衬线体的题目写 'Times New Roman, serif'）。文字的换行用带 x 和 dy 的 tspan。
 - 属性一律用单引号。"""
 
@@ -75,6 +75,7 @@ _ILLUSTRATION = """## 每张图的画法（所有题材和复杂度）
 - 优先清晰线描与成块的哑光底色。外轮廓清晰、内部结构细一档、引线更轻。按画面共用一个光源，允许细而短的高光沿折面、液面或曲面走向增强质感。用相邻明度区分切面，少量顺形排线解释断面。不要给每个对象套同样的球面高光、金属渐变、厚阴影或油画笔触。
 - 同类结构用相同的符号与线宽，天然轮廓可有几种相互呼应的形态。不要给几何边、定量数据或重复对照添加随机抖动，避免复制章印般的装饰。文字保持可编辑。
 - 用 `<defs><g id='部件'>…</g></defs>` 保存一套可编辑的轮廓、剖面和内部线条。`<use href='#部件' x='…' y='…'/>` 逐个放置。共享的细节只写一次，条件差异、文字和箭头单独画。必要时把一排再存为一个组复用。总计不要超过 2000 个可编辑对象。
+- 上面的篇幅建议针对起稿时的单次回答。审图时只改局部，不因成稿超过这个长度就删掉细节。
 - 重要的箭头在主稿逐支画明白，关系、图例和条件不要省。为每组留下短而稳定的名字。最后按目标栏宽检查，隐藏颜色也能读出关键差别。"""
 
 
@@ -470,13 +471,6 @@ def to_objects(svg: object, page: dict | None) -> list[dict]:
     return _landed(*tidy(svg, page), page)
 
 
-def drawn_objects(svg: object, page: dict | None) -> list[dict]:
-    """预览、审图和应用都看同一套颜色。续改中还原单个对象仍用保真的 `to_objects`。"""
-    from . import drawtone
-
-    return [drawtone.ink(o) for o in to_objects(svg, page)]
-
-
 def _landed(text: str, ids: dict[str, str], page: dict | None) -> list[dict]:
     try:
         got = svgimport.import_svg(text, names=True)
@@ -506,6 +500,13 @@ def _land_part(page: dict | None):
             return []
 
     return land
+
+
+def drawn_objects(svg: object, page: dict | None) -> list[dict]:
+    """预览、审图和应用都看同一套颜色。续改中还原单个对象仍用保真的 `to_objects`。"""
+    from . import drawtone
+
+    return [drawtone.ink(o) for o in to_objects(svg, page)]
 
 
 def links(svg: object, page: dict | None) -> list[dict]:
