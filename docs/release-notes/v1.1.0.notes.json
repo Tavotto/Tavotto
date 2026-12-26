@@ -48,8 +48,8 @@
         "zh-CN": "「让 AI 整理数据」会把表格版式和部分单元格发给 AI"
       },
       "body": {
-        "en": "Before, the assistant could not look at a table’s layout before writing a tidy-up script. Now **Prepare data with AI** can view the structure and some cells first, including merged headers, side-by-side blocks and notes, and what it views is sent to the AI. Complex tables are less likely to be misread.",
-        "zh-CN": "以前，助手在编写整理脚本前看不到表格的版式。现在「让 AI 整理数据」可以先查看表格结构和一部分单元格（合并表头、并排数据块、备注），查看到的内容会发送给 AI，复杂表格更不易读错。"
+        "en": "Before, the assistant had no direct way to view the layout of an Excel sheet before writing a tidy-up script. Now **Prepare data with AI** can view the structure and some cells first, including merged headers, side-by-side blocks and notes, and what it views is sent to the AI. Complex tables are less likely to be misread.",
+        "zh-CN": "以前，助手在编写整理脚本前无法直接查看 Excel 表的版式。现在「让 AI 整理数据」可以先查看表格结构和一部分单元格（合并表头、并排数据块、备注），查看到的内容会发送给 AI，复杂表格更不易读错。"
       }
     },
     {
@@ -84,11 +84,11 @@
       "area": "other",
       "title": {
         "en": "Scripts now run from their own folder without asking",
-        "zh-CN": "两处都有匹配数据时，默认在脚本目录运行"
+        "zh-CN": "按通配符找数据且两处不同时，默认在脚本目录运行"
       },
       "body": {
-        "en": "Before, when the project folder and the script’s folder held different matching data files, you were asked where to run. Now the script runs in its own folder, as Python would, and the run record says so, which may change which data is used. To use the project root instead, change the run folder in the render environment settings. Other unclear cases still ask.",
-        "zh-CN": "以前，项目文件夹与脚本文件夹都有匹配但内容不同的数据文件时，会询问在哪里运行。现在直接在脚本文件夹运行（与 Python 一致）并记入运行记录，使用的数据可能因此不同。想换成项目根目录，可在渲染环境里改运行目录。其他不明确的情况仍会询问。"
+        "en": "Before, when a script searched for data with a wildcard such as `*.csv` and the project folder and the script’s folder matched different files, you were asked where to run. Now the script runs in its own folder, as Python would, and the run record says so, which may change which data is used. To use the project root instead, change the run folder in the render environment settings. Other unclear cases still ask.",
+        "zh-CN": "以前，脚本用通配符（例如 `*.csv`）查找数据，而项目文件夹与脚本文件夹匹配到不同的文件时，会询问在哪里运行。现在直接在脚本文件夹运行（与 Python 一致）并记入运行记录，使用的数据可能因此不同。想换成项目根目录，可在渲染环境里改运行目录。其他不明确的情况仍会询问。"
       }
     },
     {
@@ -594,8 +594,8 @@
         "zh-CN": "更多表格可以直接读取"
       },
       "body": {
-        "en": "Tavotto now handles headers below experiment-condition rows, merged group names, error columns under group headers, estimate-with-interval cells, unlabeled row headers and unit rows. Column names from text files exported by R no longer carry quotation marks, error columns written in pairs such as \"C2 yield\" and \"C2-Error\" are drawn as error bars, and rows that are names, such as strains or materials, are compared side by side instead of joined by a line. Large Excel files are limited by your computer’s memory rather than fixed caps; beyond that you are asked to save as CSV, up to 500 MB.",
-        "zh-CN": "现可识别实验条件行下的表头、合并组名、分组表头下的误差列、置信区间写法、无列名的行首标签及单位行。R 导出的文本表列名不再带引号；成对书写的误差列（如「C2 yield」与「C2-Error」）画成误差棒；每行是一个名称（如菌株、材料）的表改为并排比较，不再连成折线。大型 Excel 按电脑内存读取，超出时提示另存为 CSV（最大 500 MB）。"
+        "en": "Tavotto now handles headers below experiment-condition rows, merged group names, a row of time points or doses under group names, error columns under group headers, estimate-with-interval cells, unlabeled row headers and unit rows. Column names from text files exported by R no longer carry quotation marks, error columns written in pairs such as \"C2 yield\" and \"C2-Error\" are drawn as error bars, and rows that are names, such as strains or materials, are compared side by side instead of joined by a line. Large Excel files are limited by your computer’s memory rather than fixed caps; beyond that you are asked to save as CSV, up to 500 MB.",
+        "zh-CN": "现可识别实验条件行下的表头、合并组名、组名下的时间点或剂量行、分组表头下的误差列、置信区间写法、无列名的行首标签及单位行。R 导出的文本表列名不再带引号；成对书写的误差列（如「C2 yield」与「C2-Error」）画成误差棒；每行是一个名称（如菌株、材料）的表改为并排比较，不再连成折线。大型 Excel 按电脑内存读取，超出时提示另存为 CSV（最大 500 MB）。"
       }
     },
     {
@@ -984,8 +984,8 @@
         "zh-CN": "数据出图不再误读列和行"
       },
       "body": {
-        "en": "Error columns pair with their values. Summary rows such as Mean, SEM and n, time points under group names and repeated x columns are no longer plotted as data, groups named once stay separate and different units get separate axes. Cyclic curves follow measurement order, long legends move right, and a column like Sample can be the x axis when it has few, well-repeated values. An AI-suggested stacked bar chart, which could treat a missing value as 0, is now offered only when every part has a value.",
-        "zh-CN": "误差列正确配对成误差棒；Mean、SEM、n 等汇总行、组名下的时间点和重复的横轴列不再当作数据；只写一次的组名按组分开；不同单位不再同轴；循环曲线按测量顺序连线，长图例移到右侧。「Sample」这类列在取值少且重复足够时可作横轴。AI 推荐的堆叠柱形图此前可能把缺失值按 0 绘制，现在各部分数值齐全时才给出。"
+        "en": "Error columns pair with their values. Summary rows such as Mean, SEM and n and repeated x columns are no longer plotted as data, groups named once stay separate and different units get separate axes. Cyclic curves follow measurement order, long legends move right, and a column like Sample can be the x axis when it has few, well-repeated values. An AI-suggested stacked bar chart, which could treat a missing value as 0, is now offered only when every part has a value.",
+        "zh-CN": "误差列正确配对成误差棒；Mean、SEM、n 等汇总行、重复的横轴列不再当作数据；只写一次的组名按组分开；不同单位不再同轴；循环曲线按测量顺序连线，长图例移到右侧。「Sample」这类列在取值少且重复足够时可作横轴。AI 推荐的堆叠柱形图此前可能把缺失值按 0 绘制，现在各部分数值齐全时才给出。"
       }
     },
     {
