@@ -233,6 +233,68 @@ describe('落地', () => {
     expect(useSubmitStore.getState().phase).toBe('result')
   })
 
+  describe('单图画布按图本身的尺寸交（文档里的页面只是默认值）', () => {
+    /** 177.8 × 243.8 的图缩进默认的 150 × 100 页面，旁边一条 4 pt 的文字标注 */
+    async function seedShrunk(withText = false): Promise<string> {
+      await s().switchDocument(oldProject(), 'd_single')
+      s().commit(literal('放入'), (d) => {
+        delete d.pageView
+        d.page.w = 150
+        d.page.h = 100
+        d.objects = [panel('pt', { x: 20, y: 0, w: 71.12, h: 97.52, nativeW: 177.8, nativeH: 243.8 })]
+        if (withText) d.objects.push({ ...text('tt', 'n = 5'), x: 30, y: 10, sizePt: 4 })
+      })
+      openSubmitDialog()
+      setSubmitJournal(JOURNAL)
+      return s().activeCanvasId
+    }
+    const reply = (key: string, page: { w: number; h: number }, box: [number, number, number, number], patches: { gid: string; prop: string; value: unknown }[] = []) =>
+      ({ ok: true, canvases: [{ key, page, figures: [{ key: 'pt', box, patches }] }], requirements: [], skipped: [] }) as unknown as SubmissionCheckResponse
+
+    it('发出去的页面 = 图幅、缩放 = 1；没改动就不动文档、不记历史', async () => {
+      const id = await seedShrunk()
+      const before = structuredClone(s().doc)
+      const depth = s().past.length
+      submissionCheckPlan.mockResolvedValue(reply(id, { w: 177.8, h: 243.8 }, [0, 0, 177.8, 243.8]))
+      expect(await runSubmitCheck()).toBeNull()
+      const sent = submissionCheckPlan.mock.calls[0][0].canvases[0]
+      expect(sent.page.w).toBeCloseTo(177.8)
+      expect(sent.page.h).toBeCloseTo(243.8)
+      expect(sent.panels[0].box.map((v: number) => Math.round(v * 10) / 10)).toEqual([0, 0, 177.8, 243.8])
+      expect(s().doc).toEqual(before)
+      expect(s().past.length).toBe(depth)
+      expect(useSubmitStore.getState().canvases[0].fromW).toBeCloseTo(177.8)
+    })
+
+    it('改了图宽：文档落成图幅大小，标注跟着图等比换算；一步撤销回原样', async () => {
+      const id = await seedShrunk(true)
+      const before = structuredClone(s().doc)
+      submissionCheckPlan.mockResolvedValue(
+        reply(id, { w: 140, h: 192 }, [0, 0, 140, 192], [{ gid: 'figure', prop: 'size_mm', value: [140, 192] }]),
+      )
+      expect(await runSubmitCheck()).toBeNull()
+      expect(submissionCheckPlan.mock.calls[0][0].canvases[0].canvas_texts[0].size_pt).toBeCloseTo(10)
+      expect(s().doc.page).toMatchObject({ w: 140, h: 192 })
+      const [p, t] = s().doc.objects as [PanelObject, TextObject]
+      expect([p.x, p.y, p.w, p.h].map((v) => Math.round(v))).toEqual([0, 0, 140, 192])
+      expect(t.x).toBeCloseTo(25)
+      expect(t.sizePt).toBeCloseTo(10)
+      s().undo()
+      expect(s().doc.objects).toEqual(before.objects)
+      expect(s().doc.page).toEqual(before.page)
+    })
+
+    it('标记了按页面显示、或有两张图的画布：照旧按页面', async () => {
+      const id = await seedShrunk()
+      submissionCheckPlan.mockResolvedValue(reply(id, { w: 150, h: 100 }, [20, 0, 71.12, 97.52]))
+      s().commit(literal('按页面'), (d) => {
+        d.pageView = true
+      })
+      await runSubmitCheck()
+      expect(submissionCheckPlan.mock.calls[0][0].canvases[0].page).toEqual({ w: 150, h: 100 })
+    })
+  })
+
   it('没改动的画布不记历史', async () => {
     const ids = await seedTwo()
     openSubmitDialog()

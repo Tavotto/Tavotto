@@ -5947,8 +5947,8 @@
      "trend_facets"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_layout",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:C16",
     "header_rows": [

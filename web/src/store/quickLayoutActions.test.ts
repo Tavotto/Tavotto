@@ -671,7 +671,7 @@ describe('等待期间与失败', () => {
     useUiStore.getState().statusAction!.run()
     await vi.waitFor(() => expect(statusText()).toBe('已完成排版'))
     expect(lastRequest().canvas).toBe('fit')
-    expect(formatMessage(useUiStore.getState().statusSubline)).toContain('文字较多，已改为 1 列排版')
+    expect(formatMessage(useUiStore.getState().statusSubline)).toContain('为避免内容重叠，已改为 1 列排版')
   })
 
   it('请求抛了（不知道服务端走到哪）：不 commit，所有发出去的图重放', async () => {

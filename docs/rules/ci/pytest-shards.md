@@ -75,6 +75,9 @@ order: 50
   取 8 个成功合并组的 junit（Windows 8 次、Ubuntu 24 次），留一法模拟最慢片的 pytest 时间：backend-fast 15 片最坏
   42 → 36 分钟，Windows 16 片最坏 49 → 42，macOS 10 片最坏 55 → 48。样本只含成功的组，更慢的 runner 不在其中。
   若仍有片撞上限，再加片：同一张新表模拟 backend-fast 18 片最坏 31 分钟。
+  **2026-12-26 `backend-fast` 改为 18 片，会话上限 50 → 80 分钟**（维护者批准）：近 23 个合并组 940 个成功分片最长 48 分钟；
+  run 51915568850 的 `(3.10, 3)` 分到慢 runner，50 分钟只跑完 1743/3089 条、没有失败，#3609 被踢出队列。按同一速度跑完约需
+  90 分钟，18 片后约 75，故上限取 80。权重表没动，Origin 测试合入后再重算。
   改任一个 job 的片数
   要同步改：`tests/test_merge_queue_workflows.py::test_pytest_shards_agree_between_the_matrix_and_the_command`
   按 job_id 各自的期望片数、`tests/test_ci_baseline.py` 里对 `live_workflow[...]["matrix"]`
@@ -120,11 +123,11 @@ order: 50
   的结论评论）：所以 900 秒只管真挂死，慢的那类由 `[slow-test]` 时间线和权重重算处理。
 - **整片会话上限与落盘证据（#3057，2026-12-17）**：用例级看门狗管不到「整片慢」——2026-12-17 Windows 第 7 片
   没有一条用例超过 102 秒、整片却慢到 2.4 倍，跑满 90 分钟被取消，日志里看不出停在哪。三条腿的 pytest 步骤另设
-  `TAVOTTO_TEST_SESSION_SECONDS`（backend-fast 50 / Windows 60 / macOS 75 分钟，约为近 40 个合并组成功分片最大值的
+  `TAVOTTO_TEST_SESSION_SECONDS`（backend-fast 80 / Windows 60 / macOS 75 分钟，约为近 40 个合并组成功分片最大值的
   +19%～+30%）：到点由同一套机制点名在跑的用例、已开始 / 已结束条数、线程栈与子进程树后退出 1。证据同时写进
   `TAVOTTO_TEST_EVIDENCE_DIR` 下的 `pytest-progress.txt`（每条用例开始时覆写）与 `hang-report.txt`，由
   `if: always()` 的「分片证据」artifact 带走——取消 / 超时后这一步实测照跑，日志流取不回时证据仍在。step 超时 =
-  会话上限 + 3 分钟，只兜计时线程失灵；backend-fast job 超时 90 → 65（整 job 最长 43 分钟）。**runner 失联**
+  会话上限 + 3 分钟，只兜计时线程失灵；backend-fast job 超时 = 准备 12 分钟 + step 超时。**runner 失联**
   （job 注释 "lost communication with the server"、后续步骤无结论）机器已不在，这些都救不了，只能事后按形状识别。
   合同在 `tests/test_hang_watchdog.py`（会话 + 2～10 分钟 ≤ step < job，会话上限 ≥ 实测最大值 × 1.15）；套件变长或加片要回头量。
 - **用例结束时不许留下 render child（#1285，2026-10-22）**：同一个 pytest 进程里，某条用例经应用 / facade 用了进程级共享的

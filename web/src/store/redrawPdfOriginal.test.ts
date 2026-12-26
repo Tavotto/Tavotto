@@ -22,7 +22,7 @@ vi.mock('@/lib/api', async (original) => ({
 vi.mock('./styleWork', () => ({ hasPendingStyleWork: () => false }))
 
 const facts = (extra: Partial<PanelFontFacts> = {}): PanelFontFacts =>
-  ({ id: 'plot.pdf', readable: true, type3: false, missing_glyphs: false, ...extra })
+  ({ id: 'plot.pdf', readable: true, type3: false, missing_glyphs: false, not_embedded: false, ...extra })
 const pdf = (extra: Partial<PanelObject> = {}): PanelObject => ({
   id: 'p', type: 'panel', fileId: 'plot.pdf', fileKind: 'pdf', script: 'figure.py', figureFrame: 1,
   nativeW: 120, nativeH: 80, x: 10, y: 10, w: 60, h: 40, overrides: [], ...extra,
@@ -51,6 +51,8 @@ describe('pdfFontProblem / redrawOffered（PDF）', () => {
   it('缺字压过 Type 3；读不出 / 没问题 / 还没问都不给', () => {
     expect(pdfFontProblem(facts({ type3: true, missing_glyphs: true }))).toBe('pdfMissingGlyphs')
     expect(pdfFontProblem(facts({ type3: true }))).toBe('pdfType3')
+    expect(pdfFontProblem(facts({ type3: true, not_embedded: true }))).toBe('pdfNotEmbedded')
+    expect(pdfFontProblem(facts({ missing_glyphs: true, not_embedded: true }))).toBe('pdfMissingGlyphs')
     expect(pdfFontProblem(facts())).toBeNull()
     expect(pdfFontProblem(facts({ readable: false, type3: true }))).toBeNull()
     expect(pdfFontProblem(undefined)).toBeNull()

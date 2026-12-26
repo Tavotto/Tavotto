@@ -40,7 +40,7 @@ name: CI
 # 真实合并组的实测（资格中位 56.9 → 26.4 分钟）也在那里。
 #
 # pytest 分片（CI03a，2026-09-16）：backend-fast / backend-platforms 的 matrix 各加一根
-# `shard` 轴，目前 backend-fast 是 `[1..15]`（`--shard=K/15`）、backend-platforms 按系统分（Windows 16、macOS 10），
+# `shard` 轴，目前 backend-fast 是 `[1..18]`（`--shard=K/18`）、backend-platforms 按系统分（Windows 16、macOS 10），
 # 每档全量 pytest 拆成并行 job（按文件分、不拆文件、
 # 每个进程先算全部各片并自验并集 == 全集）。**覆盖一条没减**：漏片在进程里
 # 就是 rc 4；任一片不 success，`needs.backend-fast.result` 就不是 success，Gate
@@ -1335,7 +1335,7 @@ jobs:
       # os 固定 ubuntu-24.04，写在 runs-on 上，不再是 matrix 的一维。
       matrix:
         python: ["3.10", "3.13", "3.14"]
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
     # 分片后每片实测 10–20 分钟（合入后三个真实合并组 35061049078 / 35069266028 /
     # 35073686963 的 18 片：610–1201s）；分片前整档中位 29–35 分钟、max 36。
     # 2026-09-25 用例增长后分片 1 在 hosted runner 上实测 35–40 分钟，两个合并组
@@ -1359,7 +1359,8 @@ jobs:
     # 最坏 55 → 28 分钟；runner 排队实测 ≈ 0（公开仓库 + Enterprise 500 并发），只多耗 runner 分钟。合并组里仍被
     # backend-platforms 的 Windows 腿盖住，那条另开 PR 按系统拆片数。
     # #3156 的 12 片连续两轮触及 50 分钟，补权重后仍有 4 片超时。改为 15 片，实测见 docs/rules/ci/pytest-shards.md。
-    timeout-minutes: 65  # 2026-12-17 由 90 收到 65（#3057）；实测整 job 最长 43，理由见 pytest 步骤上的注释
+    # 2026-12-26 由 15 片加到 18 片、会话上限 50 → 80 分钟（维护者批准）：依据见 pytest 步骤上的注释。
+    timeout-minutes: 95  # 准备 ≤12 分钟 + pytest 步骤 83
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -1422,16 +1423,19 @@ jobs:
       # 处 runner 失联；Windows 一片 90 分钟只跑到 65%），用例级 900 秒看不见。数据：最近 15 个成功合并组 1331 个
       # backend-fast 分片 pytest 步骤 p50 29 / p95 37 / p99 40 / 最大 42 分钟（job 最长 43）。
       # 会话上限 50 分钟（比最大值多 8 分钟、+19%）：到点点名在跑的用例、打所有线程栈、写 `hang-report.txt`、
-      # 退出码 1——步骤变成点名的红灯，而不是整个 job 被取消；step 超时 53 分钟是会话上限失灵（C 层死锁）时的兜底；
-      # job 超时 90 → 65（准备 ≤12 分钟 + 53）。证据（进度 / 报告）进下面 `if: always()` 的「分片证据」artifact。
+      # 退出码 1——步骤变成点名的红灯，而不是整个 job 被取消；step 超时（会话上限 + 3 分钟）是会话上限失灵（C 层死锁）时的兜底。
+      # 证据（进度 / 报告）进下面 `if: always()` 的「分片证据」artifact。
+      # 2026-12-26 会话上限 50 → 80 分钟：近 23 个合并组 940 个成功分片 p50 33 / p95 43 / p99 46 / 最长 48 分钟（整 job），
+      # 余量只剩 2 分钟；run 51915568850 的 `backend-fast (3.10, 3)` 分到慢 runner，50 分钟只跑完 1743/3089 条、没有失败，
+      # #3609 因此被踢出队列。真卡死的单条用例仍由上面的 900 秒点名。
       - name: pytest
-        timeout-minutes: 53
+        timeout-minutes: 83
         env:
           TAVOTTO_TEST_HANG_SECONDS: "900"
-          TAVOTTO_TEST_SESSION_SECONDS: "3000"
+          TAVOTTO_TEST_SESSION_SECONDS: "4800"
           TAVOTTO_TEST_EVIDENCE_DIR: ${{ runner.temp }}
         run: >-
-          python -m pytest --shard=${{ matrix.shard }}/15
+          python -m pytest --shard=${{ matrix.shard }}/18
           --shard-manifest="${{ runner.temp }}/shard-manifest.json"
           --junitxml "${{ runner.temp }}/junit.xml"
           --durations=50 -rs

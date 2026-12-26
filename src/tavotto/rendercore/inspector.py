@@ -868,6 +868,10 @@ def observe_pdf(path: Path, *, budget: Budget | None = None) -> dict:
         if issues:
             out["problems"].extend(f"qpdf:{str(i)[:120]}" for i in issues[:5])
             return out
+        try:
+            out["producer"] = str(pdf.docinfo.get("/Producer", ""))
+        except Exception:  # noqa: BLE001 — 文档信息坏了不影响观测；读不出 = 空
+            out["producer"] = ""
         out["pages"] = len(pdf.pages)
         if not pdf.pages:
             out["problems"].append("no_pages")
