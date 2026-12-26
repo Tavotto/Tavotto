@@ -3,6 +3,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { requireOne } from '@/test/requireOne'
 import type { DrawingLink } from '@/lib/api'
 import { DrawingLinkMarks, DrawingLinks, drawingLinks } from './DrawingLinks'
 
@@ -33,7 +34,7 @@ it('点开逐条列出；图外写明；有疑点的那条说一句，链接旁�
   expect(document.querySelectorAll('[data-drawing-link]')).toHaveLength(2)
   expect(q('[data-drawing-link="1"]')!.textContent).toContain('图外 → 阳极')
   expect(q('[data-drawing-link="1"]')!.dataset.issue).toBeUndefined()
-  expect(q('[data-drawing-link="2"]')!.textContent).toContain('箭头方向可能相反')
+  expect(q('[data-drawing-link="2"]')!.textContent).toContain('连线方向可能相反')
   act(() => q('[data-drawing-link="2"]')!.focus())
   expect(onActive).toHaveBeenLastCalledWith(2)
 })
@@ -47,4 +48,37 @@ it('框按取景换算；没有疑点时链接旁不提醒；后端没给清单�
   const vector = { result: { links: LINKS } } as never
   expect(drawingLinks({ vector })).toHaveLength(2)
   expect(drawingLinks({ vector: { result: {} } as never })).toEqual([])
+})
+
+it('关系按作者的符号显示，符号有可读名称，键盘移到对应连线才切换高亮', () => {
+  const onActive = vi.fn()
+  const entries = [
+    ['→', '单向'],
+    ['↔', '双向'],
+    ['⇌', '可逆'],
+    ['⊣', '抑制'],
+    ['—', '无向关联'],
+  ] as const
+  const links: DrawingLink[] = entries.map(([symbol], i) => ({
+    n: 30 + i,
+    from: 'A',
+    to: 'B',
+    symbol: symbol === '→' ? undefined : symbol,
+    issue: symbol === '⇌' ? 'terminal' : null,
+    what: '作者推测 · 待验证',
+    boxes: [],
+  }))
+  show(<DrawingLinks links={links} active={null} onActive={onActive} />)
+  act(() => requireOne(host, '[data-drawing-links-open]').click())
+  entries.forEach(([symbol, label], i) => {
+    const row = requireOne(document, `[data-drawing-link="${30 + i}"]`)
+    expect(row.textContent).toContain(`A ${symbol} B`)
+    expect(row.textContent).toContain('作者推测 · 待验证')
+    expect(requireOne(row, '[data-drawing-link-symbol]').getAttribute('aria-label')).toBe(label)
+    act(() => row.focus())
+    expect(onActive).toHaveBeenLastCalledWith(30 + i)
+  })
+  const suspect = requireOne(document, '[data-drawing-link][data-issue]')
+  expect(suspect.dataset.drawingLink).toBe('32')
+  expect(suspect.textContent).toContain('连线端点与所列关系可能不符')
 })

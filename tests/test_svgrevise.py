@@ -336,3 +336,36 @@ def test_a_draft_with_a_dtd_is_refused_before_parsing(canvas, monkeypatch, dtd):
     with pytest.raises(svgdraw.SvgDrawError, match="DOCTYPE"):
         sr.read(draft, dtd + draft, canvas["objects"], PAGE)
     assert not any("<!" in text for text in parsed)
+
+
+@pytest.mark.parametrize("what", ["drop_row", "drop_mark", "change_terminal", "change_label"])
+def test_second_look_checks_each_relation_on_the_replayed_objects(canvas, model, what):
+    """看图后改一处，第一版清单和真实对象上的标记都不能各丢一条。"""
+    _, answers = model
+    original = _tag(sr.write(canvas["objects"], PAGE), "<line")
+    sent = original.replace("<line ", "<line data-link='1' ")
+    paired = (
+        "<line data-link='2' x1='106' y1='62' x2='42' y2='62' stroke='#255788' stroke-width='.4'/>"
+    )
+    listed = ["1 | 泵 -> 储罐 | 送水", "2 | 储罐 — 泵 | 关联"]
+    answers.append({"edits": [{"old": original, "new": sent + paired}], "links": listed})
+    first = cp.ask_vector_edits("补两条连接", canvas)
+    before = cp.revision_links(first["ops"], listed, canvas)
+    assert len(before) == 2 and all(not k["issue"] and k["boxes"] for k in before)
+    reply = {"edits": [{"old": ">Tank<", "new": ">Reservoir<"}]}
+    if what == "drop_row":
+        reply["links"] = listed[:1]
+    elif what == "drop_mark":
+        reply["edits"].append({"old": " data-link='2'", "new": ""})
+    elif what == "change_terminal":
+        reply["edits"].append(
+            {"old": " data-link='2'", "new": " data-link='2' data-head-end='triangle'"}
+        )
+    answers.append(reply)
+    after = cp.look_again(first, "补两条连接", canvas)
+    if what == "change_label":
+        assert after is not first
+        assert any(o.get("text") == "Reservoir" for o in cp.revised_canvas(canvas, after["ops"]))
+        assert cp.revision_links(after["ops"], listed, canvas) == before
+    else:
+        assert after is first

@@ -1,0 +1,482 @@
+"""关系清单看的是落地后线的两端。端点未知时保留清单，几何不能证明科学结论。"""
+
+from __future__ import annotations
+
+import pytest
+
+from tavotto.engine import changeplan as cp, drawlinks, svgdraw, svgrevise, vectorplan
+
+PAGE = {"w": 120, "h": 70}
+NODES = (
+    "<g id='Reduced'><circle cx='15' cy='30' r='6'/></g>"
+    "<g id='Oxidized'><circle cx='105' cy='30' r='6'/></g>"
+)
+LABEL = "作者推测，暗态下未验证"
+
+
+def svg(*parts, desc="1 | Reduced → Oxidized | " + LABEL, nodes=NODES):
+    return f"<svg viewBox='0 0 120 70'><desc>{desc}</desc>{nodes}{''.join(parts)}</svg>"
+
+
+def line(d, attrs=""):
+    return f"<path d='{d}' stroke='#245' stroke-width='.5' fill='none' {attrs}/>"
+
+
+def mark(*parts, n=1):
+    return f"<g data-link='{n}'>{''.join(parts)}</g>"
+
+
+def arrow(x1=23, x2=97, y=30, *, both=False):
+    sign = 1 if x2 > x1 else -1
+    base = x2 - 2 * sign
+    end = f"<path d='M{base} {y - 0.85}L{x2} {y}L{base} {y + 0.85}Z' fill='#245'/>"
+    start = ""
+    if both:
+        at = x1 + 2 * sign
+        start = f"<path d='M{at} {y - 0.85}L{x1} {y}L{at} {y + 0.85}Z' fill='#245'/>"
+        x1 = at
+    return line(f"M{x1} {y}H{base}") + end + start
+
+
+PLAIN = line("M23 30H97")
+STOP = PLAIN + line("M97 28V32")
+BACK_STOP = PLAIN + line("M23 28V32")
+TWO = arrow(23, 97, 28) + arrow(97, 23, 32)
+
+
+def sample(symbol, body=PLAIN):
+    return svg(mark(body), desc=f"1 | Reduced {symbol} Oxidized | {LABEL}")
+
+
+def inspect(text):
+    (reported,) = svgdraw.links(text, PAGE)
+    (shown,) = svgdraw.shown_links(text, PAGE)
+    assert bool(reported["problem"]) == bool(shown["issue"])
+    assert shown.get("symbol") == reported.get("symbol")
+    return reported, shown
+
+
+@pytest.mark.parametrize(
+    ("symbol", "drawn", "expected"),
+    [
+        ("→", arrow(), None),
+        ("⟶", arrow(), None),
+        ("=>", arrow(), None),
+        ("->", arrow(), None),
+        ("⊣", STOP, None),
+        ("⊣", BACK_STOP, "reversed"),
+        ("⊣", arrow(), "terminal"),
+        ("⊣", PLAIN, "terminal"),
+        ("→", STOP, "terminal"),
+        ("→", arrow(both=True), "terminal"),
+        ("↔", TWO, None),
+        ("⇌", TWO, None),
+        ("↔", arrow(both=True), None),
+        ("⇌", arrow(), "terminal"),
+        ("↔", arrow(97, 23), "terminal"),
+        ("⇌", PLAIN, "terminal"),
+        ("↔", arrow(y=28) + arrow(y=32), "terminal"),
+        ("↔", STOP, "terminal"),
+        ("—", PLAIN, None),
+        ("—", arrow(), "terminal"),
+        ("—", arrow(both=True), "terminal"),
+        ("—", STOP, "terminal"),
+        ("—", line("M97 30H23", "stroke-dasharray='2 2'"), None),
+        ("—", line("M23 30H78"), "far"),
+        ("—", line("M80 30H97"), "far"),
+        ("↔", arrow(23, 74, 28) + arrow(74, 23, 32), "far"),
+        ("⊣", line("M23 30H70") + line("M70 28V32"), "far"),
+    ],
+)
+def test_ends_match_the_written_symbol(symbol, drawn, expected):
+    reported, shown = inspect(sample(symbol, drawn))
+    assert shown["issue"] == expected
+    assert shown["boxes"]
+    rendered = symbol if symbol in ("⊣", "—", "↔", "⇌") else "→"
+    assert shown.get("symbol", "→") == rendered
+    assert f"Reduced {rendered} Oxidized" in drawlinks.said(reported)
+    assert shown["what"] == LABEL
+    if expected is None:
+        assert not drawlinks.problems([reported])
+    else:
+        assert LABEL in drawlinks.problems([reported])[0]
+
+
+@pytest.mark.parametrize("symbol", ["&lt;-&gt;", "&lt;=&gt;", "⇄", "⇆"])
+def test_long_tokens_are_not_read_as_a_forward_arrow_from_a_name_ending_in_lt(symbol):
+    link, shown = inspect(sample(symbol, TWO))
+    assert (link["from"], link["to"], link["symbol"]) == ("Reduced", "Oxidized", "↔")
+    assert shown["issue"] is None
+
+
+@pytest.mark.parametrize(
+    "desc",
+    [
+        "1 | Reduced → Oxidized → Reduced",
+        "1 | Reduced ⇌ Oxidized → Reduced",
+        "1 | x | Reduced ⊣ Oxidized",
+        "1 | A-B",
+        "1 | C–H",
+        "1 | 2.5 eV",
+        "9" * 4500 + " | Reduced — Oxidized",
+    ],
+)
+def test_free_text_and_unbounded_numbers_do_not_create_edges(desc):
+    for read in (svgdraw.links, svgdraw.shown_links):
+        assert read(svg(mark(PLAIN), desc=desc), PAGE) == []
+
+
+@pytest.mark.parametrize("symbol", ["→", "⊣", "↔", "—"])
+def test_nonstandard_heads_are_not_mistaken_for_known_endings(symbol):
+    for unknown in (
+        line("M93 28L97 30L93 32"),
+        line("M93 28L97 30M93 32L97 30"),
+        line("M92 30H93"),
+        line("M97 28V30"),
+        line("M97 28L96 32"),
+        "<circle cx='97' cy='30' r='1'/>",
+    ):
+        assert inspect(sample(symbol, PLAIN + unknown))[1]["issue"] is None
+
+
+@pytest.mark.parametrize("symbol", ["⊣", "↔", "⇌", "—"])
+def test_checks_are_advisory_and_never_modify_the_illustration(symbol):
+    tagged = sample(symbol, STOP)
+    untagged = svg(f"<g>{STOP}</g>", desc="")
+    assert svgdraw.to_objects(tagged, PAGE) == svgdraw.to_objects(untagged, PAGE)
+    assert inspect(sample(symbol, ""))[1]["issue"] == "missing"
+    assert inspect(tagged.replace("id='Reduced'", "id='Dark'"))[1]["issue"] == "missing"
+
+
+def test_unrecognised_decorations_do_not_hide_positive_information():
+    # 自画的端点无法量出，仍要核对清单和图上名称。
+    desc = "1 | Outside ⊣ Oxidized"
+    assert inspect(svg(mark(line("M25 30H28")), desc=desc))[1]["issue"] == "missing"
+
+
+def test_outside_dash_and_an_association_are_distinct():
+    text = svg(
+        mark(arrow(97, 23)),
+        mark(line("M23 30H97"), n=2),
+        desc="1 | — → Reduced | 来自外部；2｜- — Oxidized｜概念关系",
+    )
+    directed, plain = svgdraw.shown_links(text, PAGE)
+    assert (directed["from"], plain["from"]) == ("", "")
+    assert "symbol" not in directed and plain["symbol"] == "—"
+    assert directed["issue"] is plain["issue"] is None
+
+
+def test_group_name_cannot_choose_a_diagnostic_code():
+    name = "方向反了"
+    text = svg(mark(arrow(23, 62))).replace("Oxidized", name)
+    reported, shown = inspect(text)
+    assert "还有" in reported["problem"]
+    assert shown["issue"] == "far"
+
+
+def test_repeated_use_has_page_coordinates_and_one_highlight_per_instance():
+    text = svg(
+        "<defs><g id='Pair'><circle r='2'/><circle r='1' fill='#fff'/></g></defs>",
+        "<use href='#Pair' x='23' y='20'/><use href='#Pair' x='23' y='50'/>",
+        "<g transform='translate(0 -10)'>" + mark(arrow()) + "</g>",
+        "<g transform='translate(0 20)'>" + mark(arrow(97, 23)) + "</g>",
+        desc="1 | Pair ⇌ Pool | 储放",
+        nodes="<g id='Pool'><rect x='98' y='18' width='10' height='35'/></g>",
+    )
+    reported, shown = inspect(text)
+    assert reported["problem"] is None
+    assert len(shown["boxes"]) == 2
+    assert [b[1] for b in shown["boxes"]] == pytest.approx([20, 50], abs=0.02)
+
+
+def test_angled_stop_in_a_transformed_group():
+    text = sample("⊣", STOP)
+    at = text.index("</desc>") + len("</desc>")
+    text = (
+        text[:at] + "<g transform='rotate(14 60 30)'>" + text[at:].replace("</svg>", "</g></svg>")
+    )
+    assert inspect(text)[1]["issue"] is None
+    assert inspect(text.replace("M97 28", "M23 28"))[1]["issue"] == "reversed"
+
+
+def test_off_center_line_or_a_curve_is_not_a_stop():
+    for part in [line("M97 29V33"), line("M97 28Q92 30 97 32"), line("M97 26V28")]:
+        assert inspect(sample("⊣", PLAIN + part))[1]["issue"] is None
+
+
+def test_unreadable_or_ambiguous_geometry_is_not_a_missing_head():
+    for part in ("<text x='12' y='3'>e</text>", line("M3 4H6"), "<circle r='1'/>"):
+        assert inspect(sample("→", part))[1]["issue"] is None
+
+
+def test_number_limit_is_shared_between_description_and_per_element_markers():
+    bad = "4" * 4500
+    text = svg(mark(arrow(), n=f"{bad}, 7"), desc=f"{bad} | A → B\n7 | Reduced → Oxidized")
+    reported, shown = inspect(text)
+    assert reported["n"] == 7 and shown["issue"] is None
+
+
+@pytest.mark.parametrize("read", [svgdraw.shown_links, svgdraw.links])
+def test_shared_endpoints_and_marks_land_once_per_drawing(monkeypatch, read):
+    landed = svgdraw._landed
+    calls = []
+
+    def measure(*args, **kwargs):
+        calls.append(args[0])
+        return landed(*args, **kwargs)
+
+    monkeypatch.setattr(svgdraw, "_landed", measure)
+    ids = range(1, drawlinks.MAX_LINKS + 1)
+    text = svg(
+        *[mark(arrow(), n=i) for i in ids],
+        desc="\n".join([f"{i} | Reduced -> Oxidized | path" for i in ids]),
+    )
+    got = read(text, PAGE)
+    assert len(got) == drawlinks.MAX_LINKS
+    assert not any(k.get("problem") or k.get("issue") for k in got)
+    assert len(calls) == drawlinks.MAX_LINKS + 2
+    calls.clear()
+    read(text, {"w": 60, "h": 35})
+    assert len(calls) == drawlinks.MAX_LINKS + 2
+
+
+def test_a_group_with_several_ids_is_neither_landed_nor_highlighted_twice(monkeypatch):
+    text = svg(mark(PLAIN, n="2,2 3"), desc="2 | Reduced — Oxidized\n3 | Reduced — Oxidized")
+    landed = svgdraw._landed
+    calls = []
+
+    def measure(*args, **kwargs):
+        calls.append(args[0])
+        return landed(*args, **kwargs)
+
+    monkeypatch.setattr(svgdraw, "_landed", measure)
+    links = svgdraw.shown_links(text, PAGE)
+    assert len(links) == 2 and len(calls) == 3
+    assert links[0]["boxes"] == links[1]["boxes"] and len(links[0]["boxes"]) == 1
+
+
+def test_nothing_is_landed_for_an_unlisted_drawing(monkeypatch):
+    def unexpected(*_args):
+        pytest.fail("无清单不应重新落图")
+
+    monkeypatch.setattr(svgdraw, "_landed", unexpected)
+    assert svgdraw.shown_links(svg(mark(PLAIN), desc=""), PAGE) == []
+
+
+def test_names_are_not_interpreted_as_relation_types():
+    text = svg(mark(arrow()), desc="1 | Reduced → Oxidized | reversible? ⊣? 不能确定")
+    assert inspect(text)[1]["issue"] is None
+
+
+def paired():
+    return svg(
+        mark(arrow(y=28)),
+        mark(arrow(97, 23, 32), n=2),
+        desc="1 | Reduced → Oxidized | photo\n2 | Oxidized → Reduced | dark",
+    )
+
+
+def worse(first, next_draft, page):
+    return cp._links_worse(svgdraw.links(first, page), next_draft, page)
+
+
+def test_a_revision_cannot_drop_part_of_the_evidence_or_trade_one_defect_for_another():
+    before = paired()
+    missing = before.replace("\n2 | Oxidized → Reduced | dark", "")
+    assert worse(before, missing, PAGE)
+    assert worse(before, before.replace("2 |", "3 |"), PAGE)
+    assert not worse(missing, before, PAGE)
+    first = before.replace("1 | Reduced → Oxidized", "1 | Oxidized → Reduced")
+    second = before.replace("2 | Oxidized → Reduced", "2 | Reduced → Oxidized")
+    assert worse(first, second, PAGE)
+    assert not worse(first, before, PAGE)
+    assert not worse(before, before.replace("dark", "dark (proposed)"), PAGE)
+    assert not worse(svg(PLAIN, desc=""), first, PAGE)
+
+
+def test_revision_does_not_replace_a_relation_with_a_renumbered_unrelated_one():
+    before = paired()
+    after = before.replace("2 |", "12 |").replace("data-link='2'", "data-link='12'")
+    assert worse(before, after, PAGE)
+
+
+def revise(monkeypatch, votes, edits):
+    def answer(_system, prompt, validate, *_args, **_kw):
+        assert "photo" in prompt and "dark" in prompt
+        return validate({"links": votes, "edits": edits})
+
+    monkeypatch.setattr(cp, "_structured", answer)
+    monkeypatch.setattr(cp.drawhost, "licensed", lambda: True)
+    text = paired()
+    first = {"ops": [{"op": "draw_svg", "svg": text}], "unhandled": [], "drawing": {"svg": text}}
+    after = cp.revise_drawing(
+        first["drawing"], first, "画出两条路径", {"page": PAGE, "objects": []}
+    )
+    return first, after
+
+
+PHOTO = {"n": 1, "ok": True, "why": "两个端点与指令一致"}
+DARK = {"n": 2, "ok": False, "why": "暗态需注明是假设"}
+QUALIFY = [{"old": "| dark", "new": "| dark (proposed)"}]
+
+
+@pytest.mark.parametrize(
+    "votes",
+    [
+        [],
+        None,
+        [PHOTO],
+        [PHOTO, PHOTO],
+        [PHOTO, {**DARK, "n": 3}],
+        [PHOTO, "2"],
+        [PHOTO, {**DARK, "why": ""}],
+        [PHOTO, {**DARK, "ok": "false"}],
+        [{**PHOTO, "n": True}, DARK],
+        [PHOTO, {**DARK, "n": [2]}],
+    ],
+)
+def test_do_not_accept_an_unreviewed_rewrite(monkeypatch, votes):
+    first, after = revise(monkeypatch, votes, QUALIFY)
+    assert after is first
+
+
+def test_keep_a_complete_review_and_a_scientific_qualification(monkeypatch):
+    first, after = revise(monkeypatch, [DARK, PHOTO], QUALIFY)
+    assert after is not first
+    assert "dark (proposed)" in after["drawing"]["svg"]
+
+
+def test_the_review_cannot_hide_a_relation_by_deleting_its_list_entry(monkeypatch):
+    edits = [{"old": "\n2 | Oxidized → Reduced | dark", "new": ""}]
+    first, after = revise(monkeypatch, [PHOTO, DARK], edits)
+    assert after is first
+
+
+def test_reference_qualifications_are_present_in_both_passes():
+    system = svgdraw.writing_rules(PAGE)
+    assert all(x in system for x in ["⊣", "↔", "⇌", "—", "相关", "因果", "图例"])
+    text = sample("⇌", TWO)
+    prompt = svgdraw.revise_prompt(text, "还原反应", [], True, svgdraw.links(text, PAGE))
+    assert "1. Reduced ⇌ Oxidized" in prompt
+    assert LABEL in prompt and "证据" in prompt
+    assert "⊣" in svgrevise.system(PAGE)
+
+
+@pytest.mark.parametrize(
+    ("token", "body", "issue"),
+    [("⊣", STOP, None), ("—", PLAIN, None), ("↔", TWO, None), ("—", arrow(), "terminal")],
+)
+def test_edit_drawing_uses_the_same_relations_as_first_draw(token, body, issue):
+    # 实际原生稿的箭头头是 data-head-end，不是合并前的三角形。
+    text = sample(token, body)
+    for x, name in ((15, "Reduced"), (105, "Oxidized")):
+        text = text.replace(
+            f"cx='{x}' cy='30' r='6'/>",
+            f"cx='{x}' cy='30' r='6'/><text x='{x}' y='44' font-size='3'>{name}</text>",
+        )
+    canvas = {"page": PAGE, "objects": []}
+    objects = vectorplan.plan(canvas, [{"op": "draw_svg", "svg": text}])["objects"]
+    tag = {o["id"]: "1" for o in objects if o["type"] in {"arrow", "path"}}
+    draft = svgrevise.write(objects, PAGE, None, tag)
+    listed = [f"1 | Reduced {token} Oxidized | {LABEL}"]
+    (row,) = svgrevise.shown_links(draft, listed, PAGE)
+    assert (row["symbol"], row["issue"]) == (token, issue)
+    assert row["boxes"]
+
+
+@pytest.mark.parametrize(
+    ("mark", "kind", "issue"),
+    [
+        ("data-head-start='bar'", "⊣", "reversed"),
+        ("data-head-end='bar'", "⊣", None),
+        ("data-head-end='bar'", "→", "terminal"),
+        ("data-head-end='open'", "—", "terminal"),
+        ("data-head-end='diamond'", "—", None),
+        ("data-head-start='dot'", "→", None),
+        ("data-head-start='open' data-head-end='triangle'", "↔", None),
+    ],
+)
+def test_revised_native_markers_survive_in_the_checklist(mark, kind, issue):
+    draft = svg(
+        f"<line x1='23' y1='30' x2='97' y2='30' stroke='#345' stroke-width='.5' data-link='6' {mark}/>",
+        desc="",
+    )
+    (link,) = svgrevise.shown_links(draft, [f"6 | Reduced {kind} Oxidized"], PAGE)
+    assert link["issue"] == issue
+
+
+def test_an_unusable_first_draft_can_be_repaired_without_a_review_vote(monkeypatch):
+    # 这次在修格式，尚无可看的第一版。只有看图修正阶段才要求逐项审查。
+    def answer(_system, _prompt, validate, *_args, **_kw):
+        return validate({"edits": [{"old": "old_fault", "new": "fixed"}]})
+
+    monkeypatch.setattr(cp, "_structured", answer)
+    original = paired().replace("dark", "old_fault")
+    result, approved = cp._edited_svg(original, "修正写法", {"page": PAGE}, ["写法有误"], None)
+    assert not approved
+    assert result == original.replace("old_fault", "fixed")
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        "功能关联；没有直接靶向的证据",
+        "Predicted association; not proof of causality",
+        "Estimated from the configurations shown for the calculated energy surfaces, not observed experimentally",
+        "ATP | ADP; pH = 7 only",
+    ],
+)
+def test_evidence_and_limitations_are_not_split_at_a_semicolon_or_column_80(note):
+    draft = sample("—").replace(LABEL, note)
+    reported, shown = inspect(draft)
+    assert reported["what"] == shown["what"] == note
+    assert note in drawlinks.said(reported)
+
+
+def test_a_numbered_row_after_a_qualification_still_begins_another_relation():
+    draft = paired().replace("photo\n2 |", "photo; in the model only； 2｜")
+    a, b = svgdraw.links(draft, PAGE)
+    assert a["what"] == "photo; in the model only"
+    assert b["n"] == 2 and b["what"] == "dark"
+
+
+def test_distinct_chemical_labels_are_not_folded_into_the_same_object():
+    # 元素 Co 和分子 CO 只差一个字母的大写，两端必须能独立定位。
+    for body, expected in ((arrow(), None), (arrow(97, 23), "reversed")):
+        text = sample("→", body).replace("Reduced", "Co").replace("Oxidized", "CO")
+        assert inspect(text)[1]["issue"] == expected
+
+
+def test_revision_lists_do_not_turn_subscripts_into_spaces():
+    draft = (
+        "<svg viewBox='0 0 120 70'>"
+        + NODES.replace("Reduced", "Reduced form")
+        + mark(PLAIN)
+        + "</svg>"
+    )
+    (link,) = svgrevise.shown_links(
+        draft, ["1 | Reduced_form — Oxidized | E_gap; at T_ref only"], PAGE
+    )
+    assert link["issue"] is None
+    assert link["from"] == "Reduced form"
+    assert link["what"] == "E_gap; at T_ref only"
+
+
+@pytest.mark.parametrize(
+    ("old", "replacement"),
+    [
+        ("| photo", "| proven under all conditions"),
+        ("| photo", "|"),
+        ("1 | Reduced → Oxidized | photo", "1 | Oxidized → Reduced | photo"),
+        ("1 | Reduced → Oxidized | photo", "1 | Reduced → Reduced | photo"),
+    ],
+)
+def test_an_automatic_rewrite_must_respect_what_it_just_approved(monkeypatch, old, replacement):
+    first, after = revise(monkeypatch, [PHOTO, DARK], [*QUALIFY, {"old": old, "new": replacement}])
+    assert after is first
+
+
+def test_the_same_claim_in_an_equivalent_notation_is_allowed(monkeypatch):
+    edit = {"old": "1 | Reduced → Oxidized", "new": "1|Reduced -> Oxidized"}
+    first, after = revise(monkeypatch, [PHOTO, DARK], [*QUALIFY, edit])
+    assert after is not first and "dark (proposed)" in after["drawing"]["svg"]

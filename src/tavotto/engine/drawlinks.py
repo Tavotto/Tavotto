@@ -1,27 +1,36 @@
-"""从零画的整张图：「谁作用于谁」逐条对照（ADR 0223 修订 2026-12-24）。
+"""关系清单与落在画布上的连线逐条对照（ADR 0223）。
 
-模型动笔前把要讲的关系写在 SVG 开头的 `<desc>` 里，一行一条 `1 | 从 -> 到 | 是什么`，画那条关系的箭头带 `data-link='1'`。
-这里按**落到画布后的位置**逐条量：有没有画、有没有箭头头、方向反没反、指没指到。关系本身对不对由模型在看图修正时逐条答，
-程序不判断；量不准的不说。纯函数，坐标是页面毫米。"""
+`<desc>` 里的 `1 | 从 -> 到 | 是什么` 对应 `data-link='1'`。没有指定其它关系时仍用原来的单向语义。
+只报告能从毫米坐标、组名和端点量出的矛盾。证据是否支持这条关系由作者和审图模型判断。
+"""
 
 from __future__ import annotations
 
 import math
 import re
+from typing import NamedTuple
 from xml.etree import ElementTree as ET
 
-#: 一份清单最多看多少条
+from . import drawterminals
+
 MAX_LINKS = 40
-#: 箭头的尖 / 尾离它该挨着的东西超过这么多才说
+#: 连线的端点离它该挨着的东西超过这么多才说
 FAR_MM = 12.0
 #: 方向反了：两端都要差出这么多才算
 SURE_MM = 1.0
-#: 从图外来、到图外去
 OUTSIDE = ("", "-", "—", "–")
 
 SVG_NS = "http://www.w3.org/2000/svg"
 _NUMBER = re.compile(r"\d+")
-_ARROW = re.compile(r"\s*(?:->|→|⟶|=>)\s*")
+# 长记号优先。半角连字符、短横线常出现在化合物名中，不能认成关系。
+_OPERATOR = re.compile(r"<->|<=>|->|=>|→|⟶|⇌|↔|⇄|⇆|⊣")
+_BOTH = ("↔", "⇌")
+_SYMBOL = {"<->": "↔", "<=>": "↔", "⇌": "⇌", "↔": "↔", "⇄": "↔", "⇆": "↔", "⊣": "⊣", "—": "—"}
+
+
+class _Issue(NamedTuple):
+    code: str
+    message: str
 
 
 def _tag(el) -> str:
@@ -29,45 +38,85 @@ def _tag(el) -> str:
 
 
 def _same(name: str) -> str:
-    return re.sub(r"[_\s]+", " ", name).strip().casefold()
+    # 画布会把下划线显示成空格。保留大小写，Co 和 CO 可能是两个实体。
+    return re.sub(r"[_\s]+", " ", name).strip()
+
+
+def _numbers(value: str):
+    for match in _NUMBER.finditer(value):
+        # 清单和标注用同一范围。超长数字不截断成另一个编号，也不交给 int。
+        if len(match.group()) <= 9:
+            yield int(match.group())
+
+
+def _relation(pair: str) -> tuple[str, str, str] | None:
+    parts = _OPERATOR.findall(pair)
+    if len(parts) > 1:
+        return None
+    if parts:
+        op = parts[0]
+    elif pair.count("—") == 1:
+        op = "—"
+    else:
+        return None
+    left, _, right = pair.partition(op)
+    left, right = left.strip(), right.strip()
+    # `— → A` 的第一个长横是图外；`A — B → C` 列了两条，不猜。
+    if any("—" in name and name not in OUTSIDE for name in (left, right)):
+        return None
+    if left in OUTSIDE and right in OUTSIDE:
+        return None
+    return left, right, _SYMBOL.get(op, "→")
 
 
 def _listed(root) -> list[dict]:
-    """`<desc>` 里的清单；写得不成样子的行跳过。"""
     desc = next((c for c in root if _tag(c) == "desc"), None)
+    if desc is None:
+        return []
+    seen: set[int] = set()
     out: list[dict] = []
-    for line in re.split(r"[\n;；]", "".join(desc.itertext()) if desc is not None else ""):
-        parts = [p.strip() for p in re.split(r"[|｜]", line)]
-        if len(parts) < 2 or not (n := _NUMBER.search(parts[0])):
+    # 只有接着另一条编号记录时分号才分行。「研究中相关；未证明因果」是一整句。
+    for line in re.split(r"[\r\n]|[;；](?=[ \t]*\d+[ \t]*[|｜])", "".join(desc.itertext())):
+        parts = [p.strip() for p in re.split(r"[|｜]", line, maxsplit=2)]
+        if len(parts) < 2 or (n := next(_numbers(parts[0]), None)) is None or n in seen:
             continue
-        ends = _ARROW.split(parts[1])
-        if len(ends) != 2 or any(k["n"] == int(n.group()) for k in out):
+        if (relation := _relation(parts[1])) is None:
             continue
-        said = " | ".join(p for p in parts[2:] if p)[:80]
-        out.append({"n": int(n.group()), "from": ends[0].strip(), "to": ends[1].strip(), "what": said})  # fmt: skip
-    return out[:MAX_LINKS]
+        left, right, symbol = relation
+        # 条件、否定和出处经常在句末，不在说明中间截断。
+        what = parts[2] if len(parts) == 3 else ""
+        link = {"n": n, "from": left, "to": right, "what": what}
+        if symbol != "→":  # 旧的单向清单保持原来的回包
+            link["symbol"] = symbol
+        out.append(link)
+        seen.add(n)
+        if len(out) == MAX_LINKS:
+            break
+    return out
 
 
 class _Drawing:
-    """按名字、按 `data-link` 单独取出一部分，换成画布对象（位置与整张图里相同）。"""
+    """按名字、按 `data-link` 单独落图。只在这一次量图期间复用，不跨图、页面或编辑轮次。"""
 
-    def __init__(self, text: str, names: dict[str, str], land):
-        self.root = ET.fromstring(text)
-        for e in self.root.iter():  # 去掉命名空间，写回去时才是 `<svg>` 而不是 `<ns0:svg>`
+    def __init__(self, root: ET.Element, names: dict[str, str], land):
+        self.root = root
+        for e in root.iter():
             e.tag = _tag(e) or e.tag
-        self.up = {c: p for p in self.root.iter() for c in p}
-        self.defs = [e for e in self.root.iter() if _tag(e) == "defs"]
+        self.up = {c: p for p in root.iter() for c in p}
+        self.defs = [e for e in root.iter() if _tag(e) == "defs"]
         self.land = land
         hidden = {e for d in self.defs for e in d.iter()}
         self.named: dict[str, list] = {}
         self.linked: dict[int, list] = {}
-        for e in self.root.iter():
+        self._objects: dict[ET.Element, list[dict]] = {}
+        self._boxes: dict[str, dict | None] = {}
+        for e in root.iter():
             if e in hidden:
                 continue
             for i in {e.get("id"), self._target(e)} - {None}:
                 self.named.setdefault(_same(names.get(i, i)), []).append(e)
-            for n in _NUMBER.findall(e.get("data-link") or ""):
-                self.linked.setdefault(int(n), []).append(e)
+            for n in set(_numbers(e.get("data-link") or "")):
+                self.linked.setdefault(n, []).append(e)
 
     @staticmethod
     def _target(e) -> str | None:
@@ -76,21 +125,34 @@ class _Drawing:
         ref = next((v for k, v in e.attrib.items() if k.rpartition("}")[2] == "href"), "")
         return ref.lstrip("#") or None
 
-    def objects(self, els: list) -> list[dict]:
-        out: list[dict] = []
-        for e in els:
-            chain, at = [], e
+    def objects(self, el: ET.Element) -> list[dict]:
+        if el not in self._objects:
+            inner = at = el
             while (at := self.up.get(at)) is not None:
-                chain.append(at)
-            inner = e
-            for parent in chain:
-                shell = ET.Element(parent.tag, parent.attrib)
-                if parent is self.root:
+                shell = ET.Element(at.tag, at.attrib)
+                if at is self.root:
                     shell.set("xmlns", SVG_NS)
                     shell.extend(self.defs)
                 shell.append(inner)
                 inner = shell
-            out += self.land(ET.tostring(inner, encoding="unicode"))
+            self._objects[el] = self.land(ET.tostring(inner, encoding="unicode"))
+        return self._objects[el]
+
+    def bounds(self, key: str) -> dict | None:
+        if key not in self._boxes:
+            self._boxes[key] = _boxes([o for el in self.named[key] for o in self.objects(el)])
+        return self._boxes[key]
+
+    def highlights(self, n: int) -> list[list[float]]:
+        out = []
+        for el in self.linked.get(n, ()):
+            objs = [o for o in self.objects(el) if o.get("type") != "text"]
+            if not objs:
+                continue
+            x, y = min(o["x"] for o in objs), min(o["y"] for o in objs)
+            w = max(o["x"] + o["w"] for o in objs) - x
+            h = max(o["y"] + o["h"] for o in objs) - y
+            out.append([round(v, 2) for v in (x, y, w, h)])
         return out
 
 
@@ -102,9 +164,7 @@ def _gap(p: tuple, boxes: list[tuple]) -> float:
 
 
 def _boxes(objs: list[dict]) -> dict | None:
-    """一样东西占的地方：`all` 连名字一起（箭头常从名字旁边出发），`body` 只有实物。
-
-    只有名字加括线、引线的（给一段区域起的名字）说不准它在哪，回 None。"""
+    """`all` 连名字一起，`body` 只有实物。只有名字加括线、引线时说不准，回 None。"""
 
     def solid(o: dict) -> bool:
         closed = o.get("type") == "path" and all(s.get("closed") for s in o["subpaths"])
@@ -120,26 +180,47 @@ def _boxes(objs: list[dict]) -> dict | None:
     }
 
 
-def _judge(link: dict, d: _Drawing, arrows_of) -> str | None:
-    """这一条有什么量得准的毛病；没有 = None。"""
+def _mismatch(symbol: str, marks: drawterminals.Terminals) -> _Issue | None:
+    """先核对端点的种类，方向、远近另量。分段画的光杆不算额外的箭头。"""
+    if not marks.certain:
+        return None
+    if symbol == "—":
+        if marks.double or marks.stopped or marks.directed:
+            return _Issue("terminal", "清单列的是无向关系，连线却有方向标记")
+    elif symbol == "⊣":
+        if not marks.stopped or marks.directed or marks.double:
+            return _Issue("terminal", "清单列的是 ⊣，请核对受作用一端的横线")
+    elif symbol in _BOTH:
+        if marks.stopped or (not marks.double and len(marks.directed) < 2):
+            return _Issue("terminal", "清单列的是双向关系，请核对有没有两个相反的箭头")
+    elif marks.double or marks.stopped:
+        return _Issue("terminal", "清单列的是单向箭头，图上的端点标记不同")
+    elif not marks.directed:
+        return _Issue("headless", "这条线没有箭头头，看不出方向")
+    return None
+
+
+def _judge(link: dict, d: _Drawing) -> _Issue | None:
+    symbol = link.get("symbol", "→")
     els = d.linked.get(link["n"])
-    if not els:
-        return f"图上没有对应的箭头（没有哪个箭头写了 data-link='{link['n']}'）"
-    ends, known = {}, True  # `known`：两头的位置都说得准（图外的那头不算）
+    if not els or not any(_tag(c) not in ("g", "title", "desc") for el in els for c in el.iter()):
+        noun = "箭头" if symbol == "→" else "连线"
+        return _Issue("missing", f"图上没有对应的{noun}（没有哪条线写了 data-link='{link['n']}'）")
+    ends, known = {}, True
     for k in ("from", "to"):
         if link[k] in OUTSIDE:
             continue
-        found = d.named.get(_same(link[k]))
-        if not found:
-            return f"图上没有叫「{link[k]}」的东西（要和 g 的 id 一致）"
-        if (boxes := _boxes(d.objects(found))) is None:
+        key = _same(link[k])
+        if key not in d.named:
+            return _Issue("missing", f"图上没有叫「{link[k]}」的东西（要和 g 的 id 一致）")
+        if (boxes := d.bounds(key)) is None:
             known = False
         else:
             ends[k] = boxes
-    arrows, ends_of_lines, sure = arrows_of(d.objects(els))
-    if not arrows:
-        return "这条线没有箭头头，看不出方向" if sure else None
-    if link["from"] == link["to"] or not ends:
+    marks = drawterminals.measure([o for el in els for o in d.objects(el)])
+    if issue := _mismatch(symbol, marks):
+        return issue
+    if _same(link["from"]) == _same(link["to"]) or not ends:
         return None
 
     def turned(tail, tip) -> bool:
@@ -148,70 +229,128 @@ def _judge(link: dict, d: _Drawing, arrows_of) -> str | None:
 
         return nearer(tip, tail, "from") and nearer(tail, tip, "to")
 
-    if known and all(turned(*a) for a in arrows):
-        return "箭头画反了"
-    # 尾：一条线可以断成几段画（中间让开标签），哪一段的端点挨着都算
-    for k, at, said in (("to", [a[1] for a in arrows], "箭头的尖"), ("from", ends_of_lines, "箭头的尾")):  # fmt: skip
-        if k in ends and (far := min(_gap(p, ends[k]["all"]) for p in at)) > FAR_MM:
-            return f"{said}离「{link[k]}」还有 {far:.0f} mm"
+    if symbol in _BOTH or symbol == "—":
+        if not marks.certain:
+            return None
+        arrows = marks.directed
+        if (
+            symbol in _BOTH
+            and known
+            and not marks.double
+            and arrows
+            and (all(turned(t, p) for t, p in arrows) or all(turned(p, t) for t, p in arrows))
+        ):
+            return _Issue("terminal", "清单列的是双向关系，箭头却指向同一端")
+        points = (
+            marks.points
+            if symbol == "—"
+            else ([p for pair in marks.double for p in pair] + [p for _, p in arrows])
+        )
+        checks = [("to", points, "连线端点"), ("from", points, "连线端点")]
+    else:
+        arrows = marks.stopped if symbol == "⊣" else marks.directed
+        if not arrows:
+            return None
+        if known and all(turned(*a) for a in arrows):
+            return _Issue("reversed", "端横线画反了" if symbol == "⊣" else "箭头画反了")
+        # 中间可能断开给文字让位，尾端只要有一段挨着就算。
+        tip, tail = ("端横线", "连线的尾") if symbol == "⊣" else ("箭头的尖", "箭头的尾")
+        checks = [("to", [a[1] for a in arrows], tip), ("from", marks.points, tail)]
+    for k, at, said in checks:
+        if k in ends and at and (far := min(_gap(p, ends[k]["all"]) for p in at)) > FAR_MM:
+            return _Issue("far", f"{said}离「{link[k]}」还有 {far:.0f} mm")
     return None
 
 
-def check(text: str, names: dict[str, str], land, arrows_of) -> list[dict]:
-    """→ 每条关系 `{n, from, to, what, problem}`（`problem` 为 None = 量不出毛病）；没有清单 = 空。
-
-    `text` / `names` 是 `svgdraw.tidy` 的回值；`land(一段 SVG)` → 画布对象；
-    `arrows_of(对象)` → `([(尾, 尖), …], 所有线的端点, 确定没有箭头头)`，两头都有头的不分方向、不列。"""
+def check(text: str, names: dict[str, str], land, *, shown: bool = False) -> list[dict]:
+    """一次读取、一次落图。模型看具体的偏差，界面拿稳定码和毫米框，两者同源。"""
     try:
-        d = _Drawing(text, names, land)
+        root = ET.fromstring(text)
     except ET.ParseError:
         return []
-    return [{**k, "problem": _judge(k, d, arrows_of)} for k in _listed(d.root)]
-
-
-#: 毛病的话 → 界面用的稳定码（界面按码翻译，不显示给模型看的原文）
-_ISSUES = (("没有叫", "missing"), ("没有对应", "missing"), ("没有箭头头", "headless"), ("反了", "reversed"), ("还有", "far"))  # fmt: skip
-
-
-def shown(text: str, names: dict[str, str], land, links: list[dict]) -> list[dict]:
-    """给界面逐条核对用：`{n, from, to, what, issue, boxes}`。图外的那一头是空串；`boxes` 是箭头占的地方（页面毫米 `[x, y, w, h]`）。"""
-    d = _Drawing(text, names, land)
-
-    def box(el) -> list[float] | None:
-        objs = [o for o in d.objects([el]) if o.get("type") != "text"]
-        if not objs:
-            return None
-        x, y = min(o["x"] for o in objs), min(o["y"] for o in objs)
-        return [
-            round(v, 2)
-            for v in (
-                x,
-                y,
-                max(o["x"] + o["w"] for o in objs) - x,
-                max(o["y"] + o["h"] for o in objs) - y,
-            )
-        ]
+    links = _listed(root)
+    if not links:
+        return []
+    d = _Drawing(root, names, land)
 
     def end(name: str) -> str:
         return "" if name in OUTSIDE else re.sub(r"_+", " ", name).strip()
 
-    return [
-        {
-            "n": k["n"],
-            "from": end(k["from"]),
-            "to": end(k["to"]),
-            "what": k["what"],
-            "issue": next((c for w, c in _ISSUES if w in (k["problem"] or "")), None),
-            "boxes": [b for el in d.linked.get(k["n"], []) if (b := box(el))],
-        }
-        for k in links
-    ]
+    out = []
+    for link in links:
+        issue = _judge(link, d)
+        if shown:
+            out.append(
+                {
+                    **link,
+                    "from": end(link["from"]),
+                    "to": end(link["to"]),
+                    "issue": issue.code if issue else None,
+                    "boxes": d.highlights(link["n"]),
+                }
+            )
+        else:
+            out.append({**link, "problem": issue.message if issue else None})
+    return out
 
 
 def said(link: dict) -> str:
     ends = [link[k] if link[k] not in OUTSIDE else "图外" for k in ("from", "to")]
-    return f"{link['n']}. {ends[0]} → {ends[1]}" + (f"：{link['what']}" if link["what"] else "")
+    return f"{link['n']}. {ends[0]} {link.get('symbol', '→')} {ends[1]}" + (
+        f"：{link['what']}" if link["what"] else ""
+    )
 
 
 def problems(links: list[dict]) -> list[str]:
     return [f"关系 {said(k)}——{k['problem']}" for k in links if k["problem"]]
+
+
+def reviewed(links: list[dict], answers: object) -> bool:
+    """有改动才要求模型把清单逐条答全。不认识的编号或重复回答都不能代替漏答的一条。"""
+    remaining = {k["n"] for k in links}
+    if not remaining:
+        return True
+    if not isinstance(answers, list):
+        return False
+    for item in answers:
+        if not isinstance(item, dict):
+            return False
+        n, why = item.get("n"), item.get("why")
+        if type(n) is not int or n not in remaining or not isinstance(item.get("ok"), bool):
+            return False
+        if not isinstance(why, str) or not why.strip():
+            return False
+        remaining.remove(n)
+    return not remaining
+
+
+def _claim(link: dict) -> tuple[str, str, str, str]:
+    return (
+        _same(link["from"]),
+        link.get("symbol", "→"),
+        _same(link["to"]),
+        " ".join(link["what"].split()),
+    )
+
+
+def worse(was: list[dict], now: list[dict], approved: frozenset[int] = frozenset()) -> bool:
+    """只用于自动看图修正，不限制作者手动续改。
+
+    各编号不能消失或新增确定的图形矛盾。模型刚判定正确的关系还要保留两端、语义和说明。
+    需要根据原文修改科学表述时，在该条答复中指出为何不对，再同步改图和清单。
+    """
+    if not was:
+        return False
+    old = {k["n"]: k for k in was}
+    new = {k["n"]: k for k in now}
+    if not old.keys() <= new.keys():
+        return True
+    for n, link in new.items():
+        original = old.get(n, {})
+        if (link.get("problem") or link.get("issue")) and not (
+            original.get("problem") or original.get("issue")
+        ):
+            return True
+        if n in approved and original and _claim(original) != _claim(link):
+            return True
+    return False

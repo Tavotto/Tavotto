@@ -346,11 +346,19 @@
       "open": "Beziehungen prüfen",
       "title": "Bitte prüfen Sie jede Beziehung in der Abbildung",
       "outside": "Außerhalb",
+      "symbol": {
+        "directed": "Eine Richtung",
+        "bidirectional": "Beide Richtungen",
+        "reversible": "Umkehrbar",
+        "inhibition": "Hemmt",
+        "association": "Ungerichteter Zusammenhang"
+      },
       "issue": {
-        "missing": "Kein passender Pfeil in der Abbildung gefunden",
+        "missing": "Keine passende Linie oder kein passendes Objekt gefunden",
         "headless": "Die Pfeilrichtung ist unklar",
-        "reversed": "Der Pfeil zeigt möglicherweise in die falsche Richtung",
-        "far": "Der Pfeil erreicht sein Ziel möglicherweise nicht"
+        "reversed": "Die Richtung der Linie ist möglicherweise vertauscht",
+        "far": "Die Linie erreicht das Objekt möglicherweise nicht",
+        "terminal": "Die Linienenden passen möglicherweise nicht zur angegebenen Beziehung"
       }
     }
   },
