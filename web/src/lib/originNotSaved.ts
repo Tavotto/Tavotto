@@ -72,7 +72,7 @@ export function originNotSavedMessage(
   const list = counted
     ? [...data.map(item => upper(t('topbar.originListDataRow', { ns: 'workspace', item }))), ...style.map(upper)]
     : undefined
-  // 一项都没写进时不能说「可能无法完美显示」：它们根本不在副本里。超过上限的总数由主句说
+  // 一项都没写进时不能说「可能无法准确显示」：它们根本不在副本里。超过上限的总数由主句说
   if (nothingWritten) {
     const message = counted ? undefined : msg('topbar.originNotSavedNone', { items: join(all, false) }, 'workspace')
     return { message, list, total: counted }

@@ -29,7 +29,7 @@ describe('originNotSavedMessage', () => {
     setLocale('zh-CN')
     const text = formatMessage(originNotSavedMessage([entry({}), entry({ gid: 'Book1_A', prop: 'cells', kind: 'data' })], () => manifest, 1, true).message)
     expect(text).toContain('未写入：')
-    expect(text).not.toContain('完美')
+    expect(text).not.toContain('准确显示')
   })
 
   it('puts data first, merges row ranges of a column, and counts what it does not name', () => {
@@ -61,7 +61,7 @@ describe('originNotSavedMessage', () => {
     expect(three.list).toBeUndefined()
     expect(three.total).toBeUndefined()
     const four = originNotSavedMessage(styles, () => manifest, 1)
-    expect(formatMessage(four.message)).toBe('4 项修改可能无法在工程文件中完美显示。')
+    expect(formatMessage(four.message)).toBe('4 项修改可能无法在工程文件中准确显示。')
     expect(four.list).toHaveLength(4)
     const none = originNotSavedMessage(styles, () => manifest, 1, true)
     expect(none.message).toBeUndefined()
@@ -73,7 +73,7 @@ describe('originNotSavedMessage', () => {
     const styles = ['color', 'ha', 'va', 'linewidth'].map(prop => entry({ prop }))
     const column = entry({ gid: 'Book1_A', prop: 'cells', kind: 'data' })
     const both = originNotSavedMessage([column, ...styles], () => manifest, 1)
-    expect(formatMessage(both.message)).toBe('数据列 Book1_A 的修改未能写入工程文件，另有 4 项可能无法完美显示。')
+    expect(formatMessage(both.message)).toBe('数据列 Book1_A 的修改未能写入工程文件，另有 4 项可能无法准确显示。')
     expect(both.list?.[0]).toBe('数据列 Book1_A（未写入）')
     const columns = ['A', 'B', 'C', 'D'].map(key => entry({ gid: `Book1_${key}`, prop: 'cells', kind: 'data' }))
     expect(formatMessage(originNotSavedMessage(columns, () => manifest, 1).message)).toContain('4 个数据列')
