@@ -2509,6 +2509,70 @@ def named_rows(s: adf.DataSummary | None, top: FigureRecipe) -> dict | None:
     return {"x": found[0], "y": next((c for c in cols if c in owned), cols[0])}
 
 
+def _reported_quantity(s: adf.DataSummary | None) -> dict | None:
+    """一行一个条目或样本的结果表。富集量按条目比较，多种多样性指数按样本展示分布。"""
+    if s is None or s.large is not None or len(s.rows) < MIN_POINTS or s.groups:
+        return None
+    label = s.columns[0]
+    if s.per_column[label].kind != "text":
+        return None
+    names = [r[0].strip() for r in s.rows]
+    if not all(names) or len(set(names)) != len(names):
+        return None
+    fields = {c: re.sub(r"[\s._-]+", "", c.casefold()) for c in s.columns[1:]}
+    nums = [c for c in fields if s.per_column[c].kind == "numeric"]
+    enriched = [c for c in nums if fields[c] in {"foldenrichment", "enrichmentratio", "富集倍数"}]
+    coded = coded_names(label, names)
+    if len(enriched) == 1 and not coded:
+        y = enriched[0]
+        probs = [
+            c for c in nums if fields[c] in {"fdr", "padj", "pvalue", "qvalue", "adjustedpvalue"}
+        ]
+        if (
+            probs
+            and not single_valued(s, y)
+            and all(
+                len(v := _numbers(s, c)) == len(s.rows) and all(0 <= x <= 1 for x in v)
+                for c in probs
+            )
+            and len(ratios := _numbers(s, y)) == len(s.rows)
+            and all(0 < x < math.inf for x in ratios)
+        ):
+            return {"x": label, "y": y, "group": "none"}
+    if len(nums) != len(fields) or not coded:
+        return None
+    indices = [
+        c
+        for c in nums
+        if fields[c]
+        in {
+            "chao",
+            "chao1",
+            "ace",
+            "shannon",
+            "shannonindex",
+            "simpson",
+            "invsimpson",
+            "sobs",
+        }
+    ]
+    if (
+        len(indices) >= 2
+        and len(indices) >= len(nums) - 1
+        and all(not conventions.pair_axis(c) for c in nums)
+        and not single_valued(s, indices[0])
+        and len(_numbers(s, indices[0])) == len(s.rows)
+    ):
+        return {"x": "none", "y": indices[0], "group": "none"}
+    return None
+
+
+def _distribution_first(out: Candidates) -> Candidates:
+    """样本编号本身没有排序意义，先展示全部样本的分布，排序图仍可选。"""
+    items = sorted(out.items, key=lambda item: item.recipe.family != "distribution")
+    return replace(out, items=tuple(items))
+
+
 def _with_named_rows(out, values, picks: dict, hint: str | None, redo):
     """`named_rows` 成立：照它重算一遍排在前面，原来的备选跟在后面；名字只是编号、又多到要挑着画的排序图让到分布图后面。用户点过列、话里点了列名 = 原样返回。"""
     if (
@@ -2524,13 +2588,14 @@ def _with_named_rows(out, values, picks: dict, hint: str | None, redo):
     top = out.items[0].recipe
     names = row_names(values)
     if out.items[0].code == "ranking_dots" and names and coded_names(*names):
-        spread = [c for c in out.items if c.recipe.family == "distribution"]
-        rest = [c for c in out.items if c.recipe.family != "distribution"]
-        return replace(out, items=(*spread, *rest)) if spread else out
-    use = named_rows(values, top)
+        return _distribution_first(out)
+    reported = _reported_quantity(values) if top.family in ("trend", "relationship") else None
+    use = reported or named_rows(values, top)
     again = redo({**picks, **use}) if use else None
     if not isinstance(again, Candidates) or not again.items:
         return out
+    if reported and reported["x"] == "none":
+        again = _distribution_first(again)
     seen = {c.code for c in again.items}
     # 原来那张连线图把没有先后的对象连了起来，不留；散点留着
     kept = [c for c in out.items if c.code not in seen and c.recipe.family == "relationship"]

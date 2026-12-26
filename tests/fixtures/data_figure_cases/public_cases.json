@@ -1528,8 +1528,8 @@
      "ranking_points"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:G62",
     "header_rows": [
@@ -4680,8 +4680,8 @@
      "ranking_bar"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A7:H12",
     "header_rows": [
