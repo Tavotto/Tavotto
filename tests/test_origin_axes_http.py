@@ -2091,6 +2091,31 @@ def test_edge_symbols_are_cut_at_the_frame_only_where_the_layer_clips_data(proje
     assert (False in clipped) == any(False in found for found in cut.values())
 
 
+def test_a_grouped_line_plot_paints_every_symbol_after_every_line(project):
+    # 一个数据绘图按分组拆成几条线：Origin 里后一组的连线不压前一组的方块。
+    client, _ = project
+    _, elements = _rendered(client, "originlab/gLineSymbol.opju", "Graph1")
+    order = [e.get("id") or "" for e in elements]
+    lines = [i for i, g in enumerate(order) if re.fullmatch(r"axes_0\.lines_\d+", g)]
+    symbols = [i for i, g in enumerate(order) if re.fullmatch(r"axes_0\.lines_\d+\.symbols", g)]
+    assert len(lines) == len(symbols) == 4 and max(lines) < min(symbols)
+    # 连线那一遍不带符号，免得半透明的符号叠两层
+    for i in lines:
+        assert not [e for e in elements[i].iter() if e.tag.endswith("}use")]
+
+
+@pytest.mark.parametrize(
+    ("name", "walled"),
+    [("originlab/3DXRDBW.opju", False), ("originlab/glStackedLineSymb.opju", True)],
+)
+def test_an_open_3d_floor_is_a_bare_fill(project, name, walled):
+    # 轴线由来源指定的开口底面，Origin 只铺色；有墙的盒子照画交线。
+    client, _ = project
+    _, elements = _rendered(client, name, "Graph1")
+    floors = [e.get("style") for e in elements if "fill: #ebebeb" in (e.get("style") or "").lower()]
+    assert floors and all(("stroke:" in style) == walled for style in floors)
+
+
 def test_y_title_clears_the_end_label_of_a_log_axis_stored_a_hair_past_it(project):
     client, _ = project
     raw = (Path(__file__).parent / "fixtures/origin/originlab/LogLog.opju").read_bytes()
@@ -2104,3 +2129,13 @@ def test_y_title_clears_the_end_label_of_a_log_axis_stored_a_hair_past_it(projec
     boxes = {e["gid"]: e.get("bbox") for e in elements}
     title, labels = boxes["axes_0.ylabel"], boxes["axes_0.yticks"]
     assert title[0] + title[2] < labels[0]
+
+
+def test_grouped_profile_symbols_stay_over_the_lines_after_composing(project):
+    # 合成时数据组按角色搬位置，补画的符号组要跟着走。
+    client, _ = project
+    _, elements = _rendered(client, "originlab/Schoeller.opju", "Graph3")
+    order = [e.get("id") or "" for e in elements]
+    lines = [i for i, g in enumerate(order) if re.fullmatch(r"axes_0\.lines_\d+", g)]
+    symbols = [i for i, g in enumerate(order) if re.fullmatch(r"axes_0\.lines_\d+\.symbols", g)]
+    assert len(symbols) == 9 and max(lines) < min(symbols)

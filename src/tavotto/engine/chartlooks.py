@@ -32,6 +32,8 @@ ORDER = (
     "edge_tick_room",
     "diagonal_ticks",
     "band_whiteout",
+    "symbols_over_lines",
+    "unedged_floor",
 )
 
 _applied: set[str] = set()

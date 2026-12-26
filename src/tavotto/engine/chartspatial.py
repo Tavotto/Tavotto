@@ -864,10 +864,21 @@ class SpatialGuides(Artist):
             elif camera["floor"] != "none" or not chartlooks.applies("bare_floor"):
                 # The floor under two ordinates is a bare fill: its grid stops
                 # short of the ends of the scale and no outline closes them.
+                if right:
+                    unedged = chartlooks.applies("bare_floor")
+                else:
+                    # 坐标轴边线由来源指定时，底面自身不描边，框线只有那几条轴线。
+                    # 有侧墙或背景面的盒子，Origin 照画底面与墙的交线。
+                    unedged = (
+                        camera["floor"] != "none"
+                        and "axis_edges" in camera
+                        and not (camera.get("side_wall") or camera.get("planes"))
+                        and chartlooks.applies("unedged_floor")
+                    )
                 face(
                     [(0, floor, front), (1, floor, front), (1, floor, back), (0, floor, back)],
                     camera["floor"],
-                    **({"edge": "none"} if right and chartlooks.applies("bare_floor") else {}),
+                    **({"edge": "none"} if unedged else {}),
                 )
             elif camera.get("floor_axes", {}).get("frame"):
                 # An enabled plane keeps its border with no fill, in the same

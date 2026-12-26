@@ -1096,6 +1096,12 @@ def compose_native_scene(
                 break
     # Native ids survive isolation unchanged. Index newly inserted groups as we go.
     fragment_by_id = {node.get("id"): node for node in fragment.iter() if node.get("id")}
+    # 分组连线把符号另画一遍（svgchart），那一组跟着所属的线一起搬，层序才不乱。
+    for info in roles.values():
+        owned = [info.get("primary_gid"), *info.get("svg_ids", [])]
+        extra = [f"{gid}.symbols" for gid in owned if f"{gid}.symbols" in fragment_by_id]
+        if extra:
+            info["svg_ids"] = [*info.get("svg_ids", []), *extra]
     hidden_axes, alternate = _hidden_native_containers(
         fragment, fragment_by_id, roles, scaffold["manifest"], role_axes, model, key_order
     )
