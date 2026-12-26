@@ -3998,6 +3998,7 @@ def api_assets_import():
                 "overrides": edits,
                 "omissions": omissions,
                 **({"hidden_layers": hidden} if hidden else {}),
+                "from_origin": True,
             }
             from_origin = True
             # Without this reference the page offers no write-back: copies of
@@ -4504,6 +4505,46 @@ def api_file():
     resp = send_file(path, conditional=True)
     resp.headers["Cache-Control"] = "no-cache"
     return resp
+
+
+@app.post("/api/svg/chart/source-styles")
+def api_svg_chart_source_styles():
+    """旧排版里的 Origin 面板补来源样式（只读，不渲染）。
+
+    只认面板自己引用的冻结输入（按内容哈希存下，同一路径后来换成别的文件也拿不到它）；
+    Origin 面板的冻结输入是导入时写的那份包；带画布呈现（`presentation`）的是导出包、含用户修改，不认。
+    model / binding 与面板一致才给；任何一项对不上回 `overrides: null`，面板保持现状。
+    """
+    from . import chartbundle
+    from .engine import chartprofile, documentassets
+
+    body = request.get_json(silent=True)
+    body = body if isinstance(body, dict) else {}
+    file_id, chart = body.get("id"), body.get("chart")
+    overrides = None
+    try:
+        saved = documentassets.load_source(
+            project_layout_dir(),
+            body.get("chart_source"),
+            source_id=file_id,
+            scene_digest=chart["model"]["scene_digest"],
+        )
+        bundle = chartbundle.extract_chart(saved.input_svg)
+    except (
+        documentassets.DocumentAssetError,
+        chartbundle.ChartBundleError,
+        KeyError,
+        TypeError,
+    ):
+        bundle = None
+    if (
+        bundle is not None
+        and bundle.presentation is None
+        and bundle.render_profile == chartprofile.NATIVE_PROFILE
+        and bundle.chart == chart
+    ):
+        overrides = bundle.overrides
+    return jsonify({"overrides": overrides})
 
 
 @app.get("/api/svg/chart/inspect")

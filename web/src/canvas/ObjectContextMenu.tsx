@@ -300,7 +300,7 @@ function EditablePanelItems({
   runAsync: (fn: () => Promise<unknown>) => () => void
 }) {
   const rotated = panelRotation(panel) !== 0
-  const edits = userEditCount(panel.overrides)
+  const edits = userEditCount(panel.overrides, panel.sourceOverrides)
   const redraw = needsPngAdmission(panel)
   const hasSiblings = useHasSyncSiblings(panel)
   return (

@@ -1,3 +1,4 @@
+import { isEdited } from '@/lib/overrideCounts'
 import { fieldVisible } from './presentation/registry'
 import { useCallback, useEffect, useRef } from 'react'
 import { beginElementPreview, commitElementPreview } from '@/canvas/elementPreview'
@@ -181,7 +182,7 @@ export function useElementWriter(panel: PanelObject, element: ManifestElement): 
       !!rawField(prop) &&
       fieldVisible(role, prop, {
         read,
-        isOverridden: (p) => !!readPanelOverride(panel, gid, p),
+        isOverridden: (p) => isEdited(panel, gid, p),
         field: rawField,
       }),
     write,

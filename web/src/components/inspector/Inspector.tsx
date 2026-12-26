@@ -361,7 +361,7 @@ function DocumentSummary() {
     : docPage
   const title = single ? (single.name ?? single.fileId) : t('docSummary.title')
   const figures = objects.filter((o): o is PanelObject => o.type === 'panel')
-  const changes = figures.reduce((n, p) => n + userEditCount(p.overrides), 0)
+  const changes = figures.reduce((n, p) => n + userEditCount(p.overrides, p.sourceOverrides), 0)
   const extra = [
     ...(objects.length > figures.length
       ? [t('docSummary.annotations', { count: objects.length - figures.length })]

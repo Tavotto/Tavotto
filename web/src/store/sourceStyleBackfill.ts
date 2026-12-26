@@ -1,0 +1,41 @@
+import { useEffect } from 'react'
+import { chartSourceStyles } from '@/lib/chartApi'
+import { currentProjectId } from '@/lib/session'
+import { useDocumentStore } from '@/store/documentStore'
+import type { PanelObject, PanelOverride } from '@/types/document'
+
+/** 问过的请求与结果：同一张旧排版重新打开时直接用上次的回答，不再请求 */
+const asked = new Map<string, Promise<PanelOverride[] | null>>()
+
+/**
+ * 给没有 `sourceOverrides` 的旧 Origin 面板补来源样式。读的是面板引用的冻结输入（导入时那一份），
+ * 拿不到就保持现状。由文件内容反推、不是用户的修改，走 `silent` 不进历史。
+ */
+export function backfillSourceStyles(panel: PanelObject): void {
+  const { chart, chartSource } = panel
+  if (panel.sourceOverrides || !panel.originProject || !chart || !chartSource) return
+  const pj = currentProjectId()
+  const key = JSON.stringify([pj, panel.fileId, chartSource.bytesSha256, chart])
+  let styles = asked.get(key)
+  if (!styles) asked.set(key, (styles = chartSourceStyles(panel.fileId, chart, chartSource)))
+  void styles.then(
+    (overrides) => {
+      if (!overrides || currentProjectId() !== pj) return
+      useDocumentStore.getState().silent((d) => {
+        const target = d.objects.find((o) => o.id === panel.id)
+        if (target?.type !== 'panel' || target.sourceOverrides ||
+          target.chartSource?.bytesSha256 !== chartSource.bytesSha256) return
+        target.sourceOverrides = structuredClone(overrides)
+      })
+    },
+    // 一次没取到（断网、后端重启）不记成「没有」，下次文档变动再问
+    () => { asked.delete(key) },
+  )
+}
+
+export function useSourceStyleBackfill(): void {
+  const objects = useDocumentStore((s) => s.doc.objects)
+  useEffect(() => {
+    for (const o of objects) if (o.type === 'panel') backfillSourceStyles(o)
+  }, [objects])
+}

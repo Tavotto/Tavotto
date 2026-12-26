@@ -1,3 +1,4 @@
+import { isEdited, isFontPartEdited } from '@/lib/overrideCounts'
 import { Dialog } from '../ui/Dialog'
 import { GradientStopsField, gradientPayload, readGradientWithFact } from './controls/GradientStopsField'
 import { EmptyState } from '../ui/EmptyState'
@@ -388,7 +389,7 @@ export function ElementInspector({ panel }: { panel: PanelObject }) {
           ),
           {
             isOverridden: (prop) =>
-              panel.overrides.some((o) => o.gid === element.gid && o.prop === prop),
+              isEdited(panel, element.gid, prop),
             read: (prop) => {
               const f = element.editable.find((x) => x.prop === prop)
               return f ? currentValue(panel, element.gid, f) : undefined
@@ -629,6 +630,7 @@ function OrphanOverrides({ panel, manifest }: { panel: PanelObject; manifest?: M
             panel.id,
             elMsg('clearOrphans'),
             orphans.map((o) => ({ gid: o.gid, prop: o.prop })),
+            'discard',
           )
         }
       >
@@ -957,7 +959,7 @@ function PairRow({
   const w = useElementWriter(panel, element)
   const text = PAIR_TEXT[pairKey(a.prop, b.prop)]
   const overridden = (prop: string) =>
-    panel.overrides.some((o) => o.gid === element.gid && o.prop === prop)
+    isEdited(panel, element.gid, prop)
   const byProp = (prop: string) => (a.prop === prop ? a : b)
   const cell = (field: EditableField, prefix: string) => {
     const label = field.prop === 'fontfamily' && field.font_fallback_selection
@@ -1147,7 +1149,7 @@ function FieldList({
       const f = element.editable.find((x) => x.prop === prop)
       return f ? currentValue(panel, element.gid, f) : undefined
     },
-    isOverridden: (prop) => panel.overrides.some((o) => o.gid === element.gid && o.prop === prop),
+    isOverridden: (prop) => isEdited(panel, element.gid, prop),
     isMixed: (prop) => fieldMixed(panel, element, prop),
   }
 
@@ -1205,7 +1207,7 @@ function FieldList({
   )
 
   const modifiedInMore = buckets.more.filter((pf) =>
-    panel.overrides.some((o) => o.gid === element.gid && o.prop === pf.field.prop),
+    isEdited(panel, element.gid, pf.field.prop),
   ).length
 
   // 有文字工具条时，首屏顺序是「内容 → 字体行 → 其余首屏字段（背景等）」：
@@ -1334,14 +1336,14 @@ function TickControl({
   const applyPlan = (plan: SidePlan) => applyTickSidePlan(panel.id, plan)
 
   const diagramProps = TICK_SPINE_PROPS.filter(
-    (p) => w.has(p) && panel.overrides.some((o) => o.gid === host.gid && o.prop === p),
+    (p) => w.has(p) && isEdited(panel, host.gid, p),
   )
   const adapter: TickSpineAdapter = {
     has: (p) => w.has(p),
     read: (p) => w.read(p),
     toggle: (p, next) => w.writeOnce(p, next),
     labelOf: (p) => propLabel(p, host.role),
-    isOverridden: (p) => panel.overrides.some((o) => o.gid === host.gid && o.prop === p),
+    isOverridden: (p) => isEdited(panel, host.gid, p),
     // 一次恢复示意图承接的全部修改（一条历史）——恢复动作统一，不逐边出 chip
     resetAll: () =>
       clearOverrides(
@@ -1406,7 +1408,7 @@ function AxesRangeCard({
   const scale = AXES_SCALE_PROPS.map(fieldOf).filter((f): f is EditableField => !!f)
   const invert = AXES_INVERT_PROPS.filter((p) => !!fieldOf(p))
   const aspect = fieldOf('aspect')
-  const overridden = (p: string) => !!readPanelOverride(panel, element.gid, p)
+  const overridden = (p: string) => isEdited(panel, element.gid, p)
   const foldOpen = useInspectorPrefs((s) => s.foldOpen)
   const setFoldOpen = useInspectorPrefs((s) => s.setFoldOpen)
   useLocateReveal(
@@ -1972,7 +1974,7 @@ function BatchFieldRow({
     gesture.end()
   }
   const overridden = elements.filter((el) =>
-    panel.overrides.some((o) => o.gid === el.gid && o.prop === field.prop),
+    isEdited(panel, el.gid, field.prop),
   )
 
   const control = () => {
@@ -2017,7 +2019,7 @@ function BatchFieldRow({
             return hatchColorReading(
               currentValue(panel, item.gid, own),
               own,
-              panel.overrides.some((o) => o.gid === item.gid && o.prop === field.prop),
+              isEdited(panel, item.gid, field.prop),
             )
           })
           return (
@@ -2383,8 +2385,8 @@ function FieldRow({
       : null
   const groupMode = !!barGroups && barGroups.length >= 2
   const overridden = groupMode
-    ? barGroups.flat().some((gid) => !!readPanelOverride(panel, gid, 'facecolor'))
-    : ownedProps.some((prop) => !!readPanelOverride(panel, element.gid, prop))
+    ? barGroups.flat().some((gid) => isEdited(panel, gid, 'facecolor'))
+    : ownedProps.some((prop) => isEdited(panel, element.gid, prop))
   /** 恢复到脚本：这个控件拥有的**全部** override 进同一次修改（一条历史、一次渲染） */
   const resettable = !(element.gid === 'figure' && field.prop === 'transparent' &&
     backgroundOriginal !== undefined && value === backgroundOriginal)
@@ -2660,11 +2662,10 @@ function FieldRow({
         : selection ? fontFamilyOptionLabel(selection.fallback, merged?.option_labels, fallbackNames) : translate('textBar.cjkFallbackAuto', { ns: 'inspector' })
       // 两格各自可恢复（注册表「并成一行的两条字段仍各自可恢复」）：状态槽放 ResetPairChip，
       // 只清自己那一项；两项都改了给小菜单，「两项都恢复」清整条 override、一条历史
-      const rawFont = effectiveOverride(panel.overrides, element.gid, 'fontfamily')?.value
       const latinLabel = translate('textBar.latinFont', { ns: 'inspector' })
       const dirtyFonts = [
-        ...(rawFont !== undefined && (selection ? selection.primary !== null : true) ? [{ prop: 'primary', label: latinLabel }] : []),
-        ...(selection ? [{ prop: 'fallback', label: cjkLabel }] : []),
+        ...(isFontPartEdited(panel, element.gid, 'primary') ? [{ prop: 'primary', label: latinLabel }] : []),
+        ...(isFontPartEdited(panel, element.gid, 'fallback') ? [{ prop: 'fallback', label: cjkLabel }] : []),
       ]
       return <Row
         label={labelNode}
@@ -2676,7 +2677,7 @@ function FieldRow({
             fields={dirtyFonts}
             onReset={(props, resetLabel) => {
               if (props.length > 1) return clearOverride(panel.id, element.gid, 'fontfamily')
-              setFigureFontChoice(panel.id, [element.gid], props[0] === 'primary' ? 'primary' : 'fallback', null, elMsg('resetProp', { label: resetLabel }))
+              setFigureFontChoice(panel.id, [element.gid], props[0] === 'primary' ? 'primary' : 'fallback', undefined, elMsg('resetProp', { label: resetLabel }))
             }}
           />
         }

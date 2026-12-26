@@ -1,3 +1,4 @@
+import { isEdited } from '@/lib/overrideCounts'
 import type { Manifest, ManifestElement } from '@/lib/api'
 import { msg, t as translate } from '@/i18n'
 import { pagePtLens } from '@/lib/stylePresets'
@@ -86,7 +87,7 @@ export function useTickAxisAdapter(
     setOverride(panel.id, gid, prop, value, previewed ? 'none' : immediate)
     gesture.touch()
   }
-  const isOverridden = (prop: string) => panel.overrides.some((o) => o.gid === gid && o.prop === prop)
+  const isOverridden = (prop: string) => isEdited(panel, gid, prop)
   return {
     axis,
     gid,

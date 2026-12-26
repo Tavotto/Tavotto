@@ -1,3 +1,4 @@
+import { figureFontChoice, figureFontPart } from '@/lib/figureFontChoice'
 import { COPY_PROP, isCopyGid } from '@/lib/figureElementCopy'
 import { isRedrawFrameOverride } from '@/lib/scriptedBitmaps'
 import { isProjectCenteringOverride } from '@/lib/textBoxCentering'
@@ -21,18 +22,115 @@ export interface OverrideCounts {
 /** 不是用户改的那几条记号：「用脚本重画」（`isRedrawFrameOverride`）、项目默认的文字居中（`isProjectCenteringOverride`） */
 const isMarker = (o: PanelOverride): boolean => isRedrawFrameOverride(o) || isProjectCenteringOverride(o)
 
-/** 用户改了几项（不数记号，见 `isMarker`） */
-export function userEditCount(overrides: readonly PanelOverride[]): number {
-  return overrides.filter((o) => !isMarker(o)).length
+type Sourced = readonly PanelOverride[] | undefined
+
+const keyOf = (o: { gid: string; prop: string }) => JSON.stringify([o.gid, o.prop])
+/** 同一 (gid, prop) 取最后一条（`effectiveOverride` 同一口径） */
+const effectiveByKey = (list: readonly PanelOverride[]) => new Map(list.map((o) => [keyOf(o), o]))
+const sameValue = (a: PanelOverride | undefined, b: PanelOverride | undefined) =>
+  !!a === !!b && JSON.stringify(a?.value) === JSON.stringify(b?.value)
+
+/**
+ * 用户改过的那几条（不数记号，见 `isMarker`）。有来源样式时只数与来源的差别，两个方向都算：
+ * 改了值、新增的，以及来源里有、此刻列表里没有的（给出来源那一条）。
+ */
+export function userEdits(overrides: readonly PanelOverride[], source?: Sourced): PanelOverride[] {
+  if (!source) return overrides.filter((o) => !isMarker(o))
+  const now = effectiveByKey(overrides)
+  const from = effectiveByKey(source)
+  return [
+    ...overrides.filter((o) => !isMarker(o) && !sameValue(o, from.get(keyOf(o)))),
+    ...source.filter((o) => !isMarker(o) && !now.has(keyOf(o))),
+  ]
+}
+
+export function userEditCount(overrides: readonly PanelOverride[], source?: Sourced): number {
+  return userEdits(overrides, source).length
+}
+
+/** 这个属性是不是用户改过（属性行的状态点与恢复按钮用） */
+export function isEdited(
+  panel: { overrides: readonly PanelOverride[]; sourceOverrides?: Sourced },
+  gid: string,
+  prop: string,
+): boolean {
+  const at = (o: PanelOverride) => o.gid === gid && o.prop === prop
+  if (!panel.sourceOverrides) return panel.overrides.some(at)
+  return !sameValue(panel.overrides.findLast(at), panel.sourceOverrides.findLast(at))
+}
+
+/**
+ * 把 `targets` 这几个地址放回来源样式：来源里有值就换回那个值，没有才删。
+ * 结果与来源只差顺序时直接用来源那份，「全部恢复」之后与刚导入逐字相同。
+ */
+export function restoredOverrides(
+  overrides: readonly PanelOverride[],
+  source: Sourced,
+  targets: readonly { gid: string; prop: string }[],
+): PanelOverride[] {
+  const hit = new Set(targets.map(keyOf))
+  const from = effectiveByKey(source ?? [])
+  const placed = new Set<string>()
+  const out: PanelOverride[] = []
+  for (const o of overrides) {
+    const key = keyOf(o)
+    if (!hit.has(key)) out.push(o)
+    else if (from.has(key) && !placed.has(key)) {
+      out.push(structuredClone(from.get(key)!))
+      placed.add(key)
+    }
+  }
+  for (const [key, o] of from) if (hit.has(key) && !placed.has(key)) out.push(structuredClone(o))
+  if (source && out.length === source.length && userEdits(out, source).length === 0)
+    return structuredClone([...source])
+  return out
 }
 
 export function overrideCounts(
   overrides: readonly PanelOverride[],
   gid: string | null | undefined,
+  source?: Sourced,
 ): OverrideCounts {
-  const figure = userEditCount(overrides)
+  const edits = userEdits(overrides, source)
   const element = gid
-    ? overrides.filter((o) => o.gid === gid && !(o.prop === COPY_PROP && isCopyGid(gid)) && !isMarker(o)).length
+    ? edits.filter((o) => o.gid === gid && !(o.prop === COPY_PROP && isCopyGid(gid))).length
     : 0
-  return { element, figure }
+  return { element, figure: edits.length }
+}
+
+/**
+ * 字体的一半（英文 / 中文）是不是用户改过。两半共用一条 `fontfamily`，原图只给了英文那半时
+ * 不能因为整条在列表里就说两半都改过。
+ */
+export function isFontPartEdited(
+  panel: { overrides: readonly PanelOverride[]; sourceOverrides?: Sourced },
+  gid: string,
+  part: 'primary' | 'fallback',
+): boolean {
+  const at = (o: PanelOverride) => o.gid === gid && o.prop === 'fontfamily'
+  const value = panel.overrides.findLast(at)?.value
+  if (panel.sourceOverrides)
+    return JSON.stringify(figureFontPart(value, part)) !==
+      JSON.stringify(figureFontPart(panel.sourceOverrides.findLast(at)?.value, part))
+  const choice = figureFontChoice(value)
+  return part === 'fallback' ? !!choice : choice ? choice.primary !== null : value !== undefined
+}
+
+/**
+ * 版面更新提示（原图版面算法更新后带来的新值）改了哪些地址，来源样式就跟到新值：
+ * 这是「原图现在长这样」，不是用户的修改。
+ */
+export function followedSource(
+  source: readonly PanelOverride[],
+  before: readonly PanelOverride[],
+  after: readonly PanelOverride[],
+): PanelOverride[] {
+  const was = effectiveByKey(before)
+  const is = effectiveByKey(after)
+  const changed = [...new Map([...was, ...is])].filter(([key]) => !sameValue(was.get(key), is.get(key)))
+  const hit = new Set(changed.map(([key]) => key))
+  return [
+    ...source.filter((o) => !hit.has(keyOf(o))),
+    ...changed.flatMap(([key]) => (is.has(key) ? [{ ...is.get(key)! }] : [])),
+  ]
 }

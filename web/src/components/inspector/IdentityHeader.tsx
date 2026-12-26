@@ -220,8 +220,8 @@ function ElementIdentity({ panel }: { panel: PanelObject }) {
   const modified = selGroup || multi
     ? 0
     : el
-      ? overrideCounts(panel.overrides, el.gid).element
-      : overrideCounts(panel.overrides, null).figure
+      ? overrideCounts(panel.overrides, el.gid, panel.sourceOverrides).element
+      : overrideCounts(panel.overrides, null, panel.sourceOverrides).figure
   const RoleIcon = multi ? Layers : roleIcon(el?.role ?? (selGroup ? 'group' : 'figure'))
   // 混选了画布标注：数的是「对象」（元素 + 标注）
   const name = multi && annotations > 0

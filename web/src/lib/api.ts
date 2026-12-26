@@ -3266,6 +3266,8 @@ export interface ImportedChart {
   presentation?: ChartPresentation
   chart_source?: ChartSourceRef
   origin_source?: PanelObject['originProject']
+  /** `overrides` 是原图自带的样式（Origin 导入），不是用户改的 */
+  from_origin?: boolean
   chart: PanelChartState
   overrides: PanelOverride[]
   omissions: string[]

@@ -445,7 +445,10 @@ export function materializeRelink(resolved: MissingAsset[], { keepEdits = false 
       o.script = info.script ?? null
       o.cost = info.cost
       o.name = info.name
-      if (!keepEdits) o.overrides = info.baked_overrides ? structuredClone(info.baked_overrides) : []
+      if (!keepEdits) {
+        o.overrides = info.baked_overrides ? structuredClone(info.baked_overrides) : []
+        delete o.sourceOverrides
+      }
     }
     // 新素材的写回基线原样放进来（身份不按旧素材的 manifest 重抄，ADR 0083）
   }, { overrides: 'restored' })

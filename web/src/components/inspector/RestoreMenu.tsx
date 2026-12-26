@@ -39,7 +39,7 @@ export function RestoreMenu({
 }) {
   useTranslation('inspector')
   if (count <= 0 && !isAdoptedPanel(panel)) return null
-  const counts = overrideCounts(panel.overrides, gid)
+  const counts = overrideCounts(panel.overrides, gid, panel.sourceOverrides)
 
   return (
     <Menu width={196} align="end" trigger={<ModifiedBadge count={count} />}>

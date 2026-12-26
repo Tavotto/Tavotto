@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { userEdits } from '@/lib/overrideCounts'
 import { useTranslation } from 'react-i18next'
 import {
   ArrowDown,
@@ -1134,7 +1135,8 @@ function AssistantPanelBody() {
         label: ctx.label,
         scope: ctx.scope,
         target: ctx.target,
-        overrides: panel.overrides,
+        // 原图自带的样式不是用户的修改，不随提示词说成「已修改」
+        overrides: panel.sourceOverrides ? userEdits(panel.overrides, panel.sourceOverrides).filter((o) => panel.overrides.includes(o)) : panel.overrides,
         canvas: useDocumentStore.getState().activeCanvasId,
         script: panel.script ?? null,
         draftStamp: snap.stamp,
