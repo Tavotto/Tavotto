@@ -89,7 +89,7 @@ test('框比字宽、放大后才贴字的标注：撤销与重做逐值回原�
     label('end', { ...wide, x: 80, y: 14, align: 'right' }),
   ])
   const ids = ['t', 'flat', 'middle', 'end']
-  const size = page.locator('[data-inspector-panel] [data-prop="sizePt"] input').first()
+  const size = page.locator('[data-inspector-panel] [data-prop="sizePt"] input')
   const setSize = async (id: string, pt: number) => {
     await size.fill(String(pt))
     await size.press('Enter')

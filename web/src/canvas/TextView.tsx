@@ -122,14 +122,16 @@ export function TextView({
       const pixels = blockPixels(el, vertical, entry)
       // 空竖排仍留出一列。横排没有内容高度时不写。
       const mm = worldToMm(vertical ? Math.max(pixels, columnPx) : pixels)
-      // 1.0.3 及以前按整像素量（offsetWidth / offsetHeight）。没改过的标注，存着的值与它仍相符就不改写：
-      // 否则只是打开旧项目（含字体 / 公式晚到），框和转过的标签就会挪动、项目文件被重写。
-      // 改过版面输入的只按小数读数判（12 → 12.2 pt 整像素高同为 20，不能因此停在旧值）。
-      const legacy = worldToMm(vertical ? Math.max(el.offsetWidth, columnPx) : el.offsetHeight)
+      // 没改过版面输入的标注完全照 1.0.3 及以前的写法：整像素读数（offsetWidth / offsetHeight），只改量出的那一边，
+      // 不补对齐点。否则只是打开旧项目（含字体 / 公式晚到），框和转过的标签就会相对旧版挪动。
+      // 改过的按小数读数判、保持对齐点（12 → 12.2 pt 整像素高同为 20，不能因此停在旧值）。
+      const offset = vertical ? el.offsetWidth : el.offsetHeight
+      const legacy = offset > 0 ? worldToMm(vertical ? Math.max(offset, columnPx) : offset) : 0
+      const untouched = (o: TextObject) => layoutInputs(o) === mounted.current.layout
       const settled = (o: TextObject) => {
         const size = vertical ? o.w : o.h
         if (Math.abs(mm - size) <= 0.05) return true
-        return Math.abs(legacy - size) <= 0.05 && layoutInputs(o) === mounted.current.layout
+        return Math.abs(legacy - size) <= 0.05 && untouched(o)
       }
       if (!(mm > 0) || settled(objRef.current)) return null
       return {
@@ -137,7 +139,14 @@ export function TextView({
         apply(o) {
           if (o.type !== 'text' || (o.writingMode === WRITING_MODE_VERTICAL) !== vertical) return
           if (settled(o)) return
-          Object.assign(o, measuredTextRect(o, vertical ? mm : o.w, vertical ? o.h : mm))
+          if (!legacy || !untouched(o)) {
+            Object.assign(o, measuredTextRect(o, vertical ? mm : o.w, vertical ? o.h : mm))
+          } else if (vertical) {
+            o.x += o.w - legacy
+            o.w = legacy
+          } else {
+            o.h = legacy
+          }
         },
       }
     }

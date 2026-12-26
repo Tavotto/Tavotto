@@ -104,6 +104,17 @@ async function mount(o: TextObject, preview = false) {
 }
 
 const mm = (pixels: number) => pixels * 25.4 / 96
+const px = (millimetres: number) => millimetres * 96 / 25.4
+
+/** 用户改了字（版面输入变了）之后，新版面是 `next` px */
+async function editThenMeasure(next: number) {
+  await act(async () => {
+    state().commit(literal('改字'), (d) => { (d.objects[0] as TextObject).text += '′' })
+    root.render(<TextView obj={current()} />)
+  })
+  block = reported = next
+  await act(async () => late!())
+}
 
 describe('先在页面毫米下确定不动的锚点，再按实际版面写回', () => {
   it.each([0, 90, -90, -37.2, 179.9])('单行 %s 度，原高度准确就不要产生派生写入', async (rotationDeg) => {
@@ -212,29 +223,44 @@ describe('先在页面毫米下确定不动的锚点，再按实际版面写回'
     block = 36.375
     await mount(source({ text: '$y$', textFormat: 'latex', h: 4.65 }))
     await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
-    expect(current().h).toBeCloseTo(mm(block), 7)
+    expect(current().h).toBeCloseTo(mm(36), 7) // 挂载后没改过：整像素写法
   })
 
   it.each([0, 90, -135, 29.2, 180])('分数像素行高，保留 %s 度引线的实际落点', async (rotationDeg) => {
-    block = 36.375
     const o = source({ rotationDeg, h: 4.65, align: 'right' })
+    block = px(o.h)
     await mount(o)
+    await editThenMeasure(36.375)
     expect(current().h).toBeCloseTo(mm(block), 7)
     expect(current().w).toBe(o.w)
     stayed(current(), o)
-    expect(state().past).toHaveLength(0)
+    expect(state().past).toHaveLength(1)
   })
 
   it.each([0, 90, -90, 47.1])('竖排 %s 度按右边缘增长，行长不变', async (rotationDeg) => {
-    block = 51.625
-    const o = source({ rotationDeg, writingMode: 'vertical', w: 4, h: 23, align: 'center' })
+    const o = source({ rotationDeg, writingMode: 'vertical', w: mm(20), h: 23, align: 'center' })
+    block = 20 // 宽于单列下限 columnPx（17.5）
     await mount(o)
+    await editThenMeasure(51.625)
     expect(current().w).toBeCloseTo(mm(block), 7)
     expect(current().h).toBe(o.h)
     stayed(current(), o)
   })
 
-  it('第一次测量后，晚到的字体只触发一次新的写入且沿用当前文档的位置', async () => {
+  it.each([
+    [undefined, 90], [undefined, -32], ['vertical', 90],
+  ] as const)('没改过的标注框大于文字（%s，%s 度）：照旧版写法只改量出的边，不补对齐点', async (writingMode, rotationDeg) => {
+    block = 17.375
+    const o = source({ writingMode, rotationDeg, ...(writingMode ? { w: 8, h: 23 } : { h: 8 }) })
+    await mount(o)
+    const size = mm(writingMode ? 17.5 : 17) // 竖排下限是一列宽
+    expect(current()).toEqual(writingMode
+      ? { ...o, x: o.x + o.w - size, w: size }
+      : { ...o, h: size })
+    expect(state().past).toHaveLength(0)
+  })
+
+  it('没改过的标注收到晚到的字体：按整像素写一次，位置不动', async () => {
     const o = source({ rotationDeg: 28, h: mm(block) })
     await mount(o)
     const move = { ...current(), x: 51, y: 17 }
@@ -242,11 +268,11 @@ describe('先在页面毫米下确定不动的锚点，再按实际版面写回'
     block = reported = 31.875
     expect(late).toBeTypeOf('function')
     await act(async () => late!())
-    expect(current().h).toBeCloseTo(mm(block), 7)
-    stayed(current(), move)
+    const written = { ...move, h: expect.closeTo(mm(32), 7) }
+    expect(current()).toEqual(written)
     expect(state().past).toHaveLength(1)
     await act(async () => late!())
-    stayed(current(), move)
+    expect(current()).toEqual(written)
     expect(state().past).toHaveLength(1)
   })
 
@@ -261,10 +287,15 @@ describe('先在页面毫米下确定不动的锚点，再按实际版面写回'
     const o = source({ rotationDeg: -43.8, h: mm(block) })
     await mount(o)
     state().beginTxn(literal('拉动宽度'))
+    await act(async () => {
+      state().txnUpdate((d) => { d.objects[0].w += 5 })
+      root.render(<TextView obj={current()} />)
+    })
+    const dragged = current()
     block = reported = 43.5
     await act(async () => late!())
     expect(current().h).toBeCloseTo(mm(block), 7)
-    stayed(current(), o)
+    stayed(current(), dragged)
     state().endTxn({ discard: true })
     expect(current()).toEqual(o)
     expect(state().past).toHaveLength(0)
