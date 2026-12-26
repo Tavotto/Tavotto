@@ -34,6 +34,7 @@ ORDER = (
     "band_whiteout",
     "symbols_over_lines",
     "unedged_floor",
+    "unmarked_arms",
 )
 
 _applied: set[str] = set()
