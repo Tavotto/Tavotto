@@ -15,6 +15,7 @@ import re
 import secrets
 import threading
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 from . import (
@@ -44,8 +45,24 @@ NEW_REVISION = "new"
 MAX_KEYS, MAX_DRAFTS = 16, 8
 PREVIEW_PX = 1600
 
+
+@dataclass(frozen=True)
+class _Draft:
+    svg: str
+    digest: str
+    revision: str
+    size: tuple[float, float]
+
+
+@dataclass(frozen=True)
+class _History:
+    # 尺寸可以在索取写法时给出。仅索取写法不能成为一次可提交或可修改的绘制。
+    size: tuple[float, float] | None = None
+    drafts: tuple[_Draft, ...] = ()
+
+
 _LOCK = threading.Lock()
-_DRAFTS: dict[tuple, list[dict]] = {}
+_DRAFTS: dict[tuple, _History] = {}
 
 
 class DrawError(Exception):
@@ -165,22 +182,37 @@ def _create(project: str | Path, name: str, page: dict) -> str:
 
 # ------------------------------------------------------------------ 草稿（只在内存里）
 def _key(project: str | Path, name: str, revision: str, canvas: dict) -> tuple:
-    return (str(project), name, NEW_REVISION if revision == NEW_REVISION else canvas.get("id"))
+    # 新排版每次准备的空白页 id 都不同。已有页面按自己的 id 找稿，即使名字恰好叫 new。
+    return (str(project), name, None if revision == NEW_REVISION else canvas["id"])
 
 
-def _keep(key: tuple, draft: dict) -> None:
+def _history(key: tuple) -> _History:
+    # 续改所用的 SVG 与页面必须取自同一份快照。不带锁测量、渲染或写盘。
     with _LOCK:
-        rows = _DRAFTS.pop(key, [])
-        rows.append(draft)
-        _DRAFTS[key] = rows[-MAX_DRAFTS:]
+        return _DRAFTS.get(key, _History())
+
+
+def _remember(key: tuple, size: tuple[float, float], draft: _Draft | None = None) -> None:
+    with _LOCK:
+        rows = _DRAFTS.pop(key, _History()).drafts
+        if draft is not None:
+            rows = (*rows, draft)[-MAX_DRAFTS:]
+        _DRAFTS[key] = _History(size, rows)
         while len(_DRAFTS) > MAX_KEYS:
             _DRAFTS.pop(next(iter(_DRAFTS)))
 
 
-def _last(key: tuple, digest: str | None = None) -> dict | None:
-    with _LOCK:
-        rows = _DRAFTS.get(key) or []
-        return next((d for d in reversed(rows) if digest is None or d["digest"] == digest), None)
+def _selected(key: tuple, digest: str, revision: str) -> _Draft:
+    # 错误稿可续改但不能写。选旧预览时使用当时的尺寸，不能套用当前页。
+    if digest:
+        matches = [d for d in _history(key).drafts if d.digest == digest]
+        for d in reversed(matches):
+            if d.revision == revision:
+                return d
+        if matches:
+            # 不能拿新取的修订号配旧预览。已写入的 SVG 仍可续改，必须重新看方案。
+            raise la.LayoutError("layout_changed", revision=revision)
+    raise DrawError("draft_missing", "这一版已经不在了，请用 svg 重新出一次方案再写入。")
 
 
 def reset_for_tests() -> None:
@@ -212,7 +244,7 @@ def guide(canvas: dict) -> dict:
 
 
 # ------------------------------------------------------------------ 两步
-def _svg_of(key: tuple, svg: object, edits: object) -> tuple[str, list[int]]:
+def _svg_of(history: _History, svg: object, edits: object) -> tuple[str, list[int]]:
     """这一版的 SVG + 没对上的 `edits` 序号。"""
     if svg is not None:
         if not isinstance(svg, str):
@@ -222,10 +254,9 @@ def _svg_of(key: tuple, svg: object, edits: object) -> tuple[str, list[int]]:
         return svg, []
     if not isinstance(edits, list) or not edits:
         raise DrawError("bad_edits", "edits 写成 [{old, new}, …]。")
-    last = _last(key)
-    if last is None:
+    if not history.drafts:
         raise DrawError("draft_missing", "没有可以修改的上一版，请用 svg 传完整的一段。")
-    text, missed = last["svg"], []
+    text, missed = history.drafts[-1].svg, []
     for n, e in enumerate(edits):
         now = svgdraw.apply_edits(text, [e])
         same = isinstance(e, dict) and e.get("old") == e.get("new")
@@ -255,25 +286,32 @@ def propose(
     if not licensed():
         return pro_required_result()
     said, revision, canvas = _open(project, name, canvas_id, page_mm)
+    key = _key(project, said, revision, canvas)
+    history = _history(key)
+    if revision == NEW_REVISION and page_mm is None and history.size is not None:
+        canvas = {**canvas, "page": _page_of(history.size)}
+    page = la._page(canvas)  # noqa: SLF001
+    size = page["w"], page["h"]
     head = {
+        "page_mm": list(size),
         "layout": said,
         "canvas_id": canvas.get("id") if revision != NEW_REVISION else None,
         "new_layout": revision == NEW_REVISION,
         "base_revision": revision,
     }
     if svg is None and edits is None:
+        if revision == NEW_REVISION and page_mm is not None:
+            _remember(key, size)
         return {"ok": True, **head, "guide": guide(canvas)}
-    key = _key(project, said, revision, canvas)
-    text, missed = _svg_of(key, svg, edits)
+    text, missed = _svg_of(history, svg, edits)
     ops = [{"op": "draw_svg", "svg": text}]
     plan = vectoredit.propose_drawing(canvas, ops, measure)
     if not plan["ok"]:
         # 坏的那一版也留着：多半只差一处标签，下一轮用 `edits` 改就行
-        _keep(key, {"digest": "", "svg": text, "page": la._page(canvas)})  # noqa: SLF001
+        _remember(key, size, _Draft(text, "", revision, size))
         why = next((e.get("detail") for e in plan["errors"] if e.get("detail")), None)
         return {**head, "ok": False, "errors": plan["errors"], "why": why, "edits_missed": missed}
-    page = la._page(canvas)  # noqa: SLF001
-    _keep(key, {"digest": plan["echo_digest"], "svg": text, "page": page})
+    _remember(key, size, _Draft(text, plan["echo_digest"], revision, size))
     if canvas.get("objects"):  # 预览里要看得见页面上已有的子图：量一次就有它们的 PDF
         la.measure_panels(canvas, None, measure)
     after = {**canvas, "objects": plan["objects"]}
@@ -316,19 +354,17 @@ def commit(
     said = name
     if base_revision == NEW_REVISION:
         said = layout_name(name)
-        key = (str(project), said, NEW_REVISION)
+        key = _key(project, said, NEW_REVISION, {})
     else:
         lay = la.open_layout(project, name if isinstance(name, str) else "")
         key = _key(project, lay.name, lay.revision, la._canvas(lay.doc, canvas_id))  # noqa: SLF001
-    draft = _last(key, echo_digest) if echo_digest else None
-    if draft is None:
-        raise DrawError("draft_missing", "这一版已经不在了，请用 svg 重新出一次方案再写入。")
+    draft = _selected(key, echo_digest, base_revision)
     if base_revision == NEW_REVISION:
-        base_revision, canvas_id = _create(project, said, draft["page"]), None
+        base_revision, canvas_id = _create(project, said, _page_of(draft.size)), None
     out = vectoredit.commit(
         project,
         said,
-        [{"op": "draw_svg", "svg": draft["svg"]}],
+        [{"op": "draw_svg", "svg": draft.svg}],
         measure,
         base_revision=base_revision,
         echo_digest_seen=echo_digest,
@@ -337,7 +373,8 @@ def commit(
     )
     if out.get("written"):
         lay = la.open_layout(project, said)  # 写进去以后还能接着用 `edits` 改这一版（先撤销再写）
-        _keep(_key(project, said, lay.revision, la._canvas(lay.doc, canvas_id)), draft)  # noqa: SLF001
+        key = _key(project, said, lay.revision, la._canvas(lay.doc, canvas_id))  # noqa: SLF001
+        _remember(key, draft.size, draft)
         prousage.note(
             "mechanism_diagram", ok=True, seconds=time.monotonic() - t0, project=str(project)
         )
