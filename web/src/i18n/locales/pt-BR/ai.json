@@ -799,7 +799,7 @@
       },
       "trend_facets": {
         "title": "Painéis de tendências empilhados",
-        "why": "As colunas têm unidades ou escalas diferentes, por isso cada uma tem o próprio subgráfico e eixo y, com um eixo x compartilhado."
+        "why": "As séries aparecem uma abaixo da outra com um eixo horizontal comum para comparar tendências nos mesmos pontos."
       },
       "stacked_bar": {
         "title": "Barras empilhadas",

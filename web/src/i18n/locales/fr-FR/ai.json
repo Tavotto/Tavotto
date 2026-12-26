@@ -799,7 +799,7 @@
       },
       "trend_facets": {
         "title": "Tendances en panneaux superposés",
-        "why": "Les colonnes ont des unités ou des ordres de grandeur différents : chacune dispose de son propre panneau et de son propre axe des y, avec un axe des x commun."
+        "why": "Les séries sont disposées les unes sous les autres sur un axe horizontal commun pour comparer leurs évolutions aux mêmes positions."
       },
       "stacked_bar": {
         "title": "Barres empilées",

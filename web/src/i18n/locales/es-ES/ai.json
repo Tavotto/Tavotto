@@ -799,7 +799,7 @@
       },
       "trend_facets": {
         "title": "Paneles de tendencias apilados",
-        "why": "Las columnas tienen unidades o escalas distintas, por lo que cada una tiene su propio panel y eje y, con un eje x común."
+        "why": "Las series se muestran una debajo de otra con un eje horizontal común para comparar sus tendencias en los mismos puntos."
       },
       "stacked_bar": {
         "title": "Barras apiladas",

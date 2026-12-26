@@ -67,6 +67,7 @@ from .ai_data_figure import (
     apply_numcat,
     apply_stack,
     apply_tags,
+    checked_stats,
     clock_table,
     cut_tail,
     date_number,
@@ -80,20 +81,26 @@ from .ai_data_figure import (
     jsonl_text,
     km_curves,
     layered_table,
+    measured_sections,
     nameless_tail,
+    normalized_readings,
     parse_cell,
     parse_date,
     parse_when,
     percent_mixed_columns,
     percent_named,
     percent_scale_mismatch,
+    recorded_runs,
     region_cells,
+    repeated_panels,
+    repeated_rows,
     resolve_header,
     settle_percent_scale,
     split_interval_cells,
     table_from_text,
     tag_columns,
     text_grid,
+    treatment_rows,
     ws_cells,
     xvg_label,
     xvg_text,
@@ -153,6 +160,16 @@ def read_xlsx(path, sheet, header_row=None, units_row=False, layers=None, region
         cells = book.read(sheet, percent_cell=NumberCell)
         numbers = book.row_numbers  # 与 `cells` 逐项对应的工作表行号（全空行已丢掉）
     return grid_table(numbers, cells, header_row, units_row, layers, region)
+
+
+def read_sections_xlsx(path, sheet, mode):
+    """按原行号重新核对重复的表段，表结构或数值关系变了就拒绝沿用旧图。"""
+    with XlsxBook(path) as book:  # noqa: F821 - 同源内嵌
+        table = book.read(sheet, percent_cell=NumberCell)
+        result = measured_sections(table, book.row_numbers, book.merges)
+    if not result or result[0] != mode:
+        raise ValueError("data_header_invalid")
+    return result[1:3]
 
 
 def read_spatial_xlsx(path, sheet):
@@ -497,16 +514,21 @@ def cell_counts(d):
     return sorted({len(v) for v in d.get("unit_cells", d["cells"]).values()})
 
 
-def category_labels(d, p, with_n):
+def category_labels(d, p, with_n, *, wrap=0):
     """横轴刻度文字：类别名；各格 n 不一样时再加一行 n（有分组时按组的顺序用 / 隔开）。确认过个体的表，n 是个体数。"""
     cells = d.get("unit_cells", d["cells"])
     out = []
     for c in d["cats"]:
+        label = c
+        if wrap:
+            import textwrap
+
+            label = textwrap.fill(c, wrap, break_long_words=False, break_on_hyphens=False)
         if with_n:
             n = "/".join(str(len(cells.get((p, c, g), []))) for g in d["groups"])
-            out.append(f"{c}\n(n = {n})")
+            out.append(f"{label}\n(n = {n})")
         else:
-            out.append(c)
+            out.append(label)
     return out
 
 
@@ -2270,6 +2292,13 @@ RUNTIME_FUNCTIONS = (
     drop_stat_rows,
     SurveyPart,
     frequency_table,
+    normalized_readings,
+    recorded_runs,
+    checked_stats,
+    repeated_rows,
+    repeated_panels,
+    treatment_rows,
+    measured_sections,
     text_grid,
     region_cells,
     split_interval_cells,
@@ -2286,6 +2315,7 @@ RUNTIME_FUNCTIONS = (
     grid_table,
     read_xlsx,
     read_spatial_xlsx,
+    read_sections_xlsx,
     read_grid,
     apply_cells,
     apply_numcat,
@@ -2984,7 +3014,7 @@ def runtime_module() -> tuple[str, bytes]:
     return f"{RUNTIME_PREFIX}{hashlib.sha256(data).hexdigest()[:8]}.py", data
 
 
-def _read_lines(recipe, reader: str) -> list[str]:
+def _read_lines(recipe, reader: str, *, sections=None) -> list[str]:
     """`main()` 里读表那几行。配方带了「夹着文字格的数值列」的处理规则时，读完紧接着套规则（内存里的副本；文件不改）；图里不写说明（2026-11-17）。"""
     out = [f"    header, rows = {reader}"]
     if recipe.cells:
@@ -2999,6 +3029,8 @@ def _read_lines(recipe, reader: str) -> list[str]:
             if recipe.stack_xs
             else (", STACK_X, STACK_LABELS" if recipe.stack_labels else "")
         )
+        if sections in ("rows", "panels"):
+            more += ", keep_gaps=False"
         if recipe.stack_err:
             more += ", errs=STACK_ERRS"
         if recipe.stack_factors:
@@ -3340,7 +3372,7 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         reader = _reader_expr(entry, False)
     L += ["", "", "def main():"]
     main_at = len(L)
-    L += _read_lines(recipe, reader)
+    L += _read_lines(recipe, reader, sections=entry.summary.sections)
     L += [
         "    d = comparison_data(header, rows, X, Y, GROUP, FACET, ORDER"
         + (", ERR" if recipe.err is not None else "")
@@ -3350,8 +3382,13 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         *(["    more = rank_more_cells(header, rows, X, YS[1:], cats)"] if multi else []),
     ]
     L += _rc_lines(style, True)
+    # 并排表段的完整标题需要容纳量名和位置。用期刊双栏宽度，不裁切或省掉同名的部分。
+    panels_as_categories = (
+        entry.summary.sections == "panels" and recipe.x == entry.summary.columns[0]
+    )
+    size = _figsize(style, "2" if panels_as_categories else "len(panels)")
     L += [
-        f"    fig, axes = plt.subplots(1, len(panels), sharey=True, figsize={_figsize(style, 'len(panels)')}, squeeze=False)",
+        f"    fig, axes = plt.subplots(1, len(panels), sharey=True, figsize={size}, squeeze=False)",
         "    uneven = len(cell_counts(d)) > 1",
         "    for pi, (p, ax) in enumerate(zip(panels, axes[0])):",
         "        for gi, g in enumerate(groups):",
@@ -3410,7 +3447,8 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
     elif recipe.x is None:
         L.append("        ax.set_xticks([])  # 没有类别轴：只有一个位置，组在其中并排")
     else:
-        labels = f"category_labels(d, p, uneven and {with_n!r})"
+        wrap = ", wrap=max(9, 90 // len(cats))" if panels_as_categories else ""
+        labels = f"category_labels(d, p, uneven and {with_n!r}{wrap})"
         if (
             recipe_mod._is_ranked(recipe)
             and entry.summary.frequency[:1] == ("counts",)
@@ -3800,7 +3838,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         reader = _reader_expr(entry, False)
     L += ["", "", "def main():"]
     main_at = len(L)
-    L += _read_lines(recipe, reader)
+    L += _read_lines(recipe, reader, sections=entry.summary.sections)
     if x_is_date:
         L += [
             "    import matplotlib.dates",
@@ -3819,12 +3857,17 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         "    groups, panels = d['groups'], d['panels']",
     ]
     L += _rc_lines(style, True)
-    channels = recipe.channel_panels
+    runs = (
+        entry.summary.sections == "runs"
+        and recipe.facet == entry.summary.columns[-1]
+        and not recipe.group
+        and len(recipe.y) == 1
+    )
+    channels = recipe.channel_panels or runs
     if channels:
         width = style["width_single_mm"] / _MM
-        height = (
-            width * style["ratio_single"] * (1 + PANEL_EXTRA_HEIGHT * (len(recipe.stack_xs) - 1))
-        )
+        count = entry.summary.groups[recipe.facet] if runs else len(recipe.stack_xs)
+        height = width * style["ratio_single"] * (1 + PANEL_EXTRA_HEIGHT * (count - 1))
         L += [
             f"    fig, axes = plt.subplots(len(panels), 1, sharex=True, sharey=True, figsize=({width!r}, {height!r}), squeeze=False)",
             "    pools = []",
@@ -4071,7 +4114,7 @@ def _render_events(entry, recipe, data_rel, stem, style) -> str:
         "def main():",
     ]
     main_at = len(L)
-    L += _read_lines(recipe, reader)
+    L += _read_lines(recipe, reader, sections=entry.summary.sections)
     L += _rc_lines(style, False)
     L += [
         f"    fig, ax = plt.subplots(figsize={_figsize(style, '1')})",
@@ -4302,7 +4345,7 @@ def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
     main_at = len(L)
     if recipe.convention == "phasor":
         L += ["    import math", ""]
-    L += _read_lines(recipe, reader)
+    L += _read_lines(recipe, reader, sections=entry.summary.sections)
     L += [
         "    d = relationship_data(header, rows, X, Y, GROUP, FACET)",
         "    groups, panels = d['groups'], d['panels']",
@@ -4411,7 +4454,7 @@ def _render_distribution(entry, recipe, data_rel, stem, style) -> str:
     reader = _reader_expr(entry, is_xlsx)
     L += ["", "", "def main():"]
     main_at = len(L)
-    L += _read_lines(recipe, reader)
+    L += _read_lines(recipe, reader, sections=entry.summary.sections)
     L += [
         "    d = comparison_data(header, rows, None, Y, GROUP, FACET, 'as_given')",
         "    groups, panels = d['groups'], d['panels']",
@@ -4525,6 +4568,13 @@ def _value_label(recipe, summary) -> str:
     """单个数值列的轴标题；「把几列当分组」时值列是合成的（`value`），单位取这几列在单位行里共同的那一个。"""
     # 每两列是一组 x / y：值列是合成的。几个纵轴列去掉重复序号后同名（`stress_MPa_1..3` → `stress_MPa`）就按它写，否则按多条纵轴那一套；
     # 列名里没写单位、单位写在单位行里（几列共同的那一个）→ 补上，不丢（Codex #2843）
+    if summary and recipe.stack and summary.section_details:
+        if summary.sections == "panels":
+            return summary.section_details[0]
+        if summary.sections == "rows":
+            quantities = {c.rpartition(adf.LAYER_SEP)[0] for c in recipe.stack}
+            if len(quantities) == 1 and quantities.issubset(summary.section_details):
+                return next(iter(quantities))
     if recipe.stack and (layered := conventions.common_leaf(recipe.stack)) is not None:
         # 两层表头的下层就是量名；下层没写单位、单位写在单位行里（几列共同的那一个）→ 补上
         unit = adf.unit_key(layered) is None and not adf._NAME_BRACKET.search(layered)
@@ -4584,6 +4634,8 @@ def _xlsx_reader_expr(entry, data: str, sheet: str, prefix: str = "") -> str:
 
 def _xlsx_table_expr(entry, data: str, sheet: str) -> str:
     """摘要记了「跳过标题行、表头在第几行」才多写这一项，其余（常态）与此前逐字相同。"""
+    if entry.summary.sections:
+        return f"read_sections_xlsx({data}, {sheet}, {entry.summary.sections!r})"
     if entry.summary.spatial_grid:
         return f"read_spatial_xlsx({data}, {sheet})"
     row = entry.summary.header_row

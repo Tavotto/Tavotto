@@ -784,7 +784,7 @@
       },
       "trend_facets": {
         "title": "Übereinander angeordnete Verlaufsdiagramme",
-        "why": "Die Spalten haben unterschiedliche Einheiten oder Größenordnungen; daher erhält jede ein eigenes Teildiagramm mit eigener y-Achse bei gemeinsamer x-Achse."
+        "why": "Die Reihen stehen untereinander und teilen sich die horizontale Achse. So lassen sich die Verläufe an denselben Stellen vergleichen."
       },
       "stacked_bar": {
         "title": "Gestapelte Säulen",

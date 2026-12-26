@@ -802,7 +802,7 @@
       },
       "trend_facets": {
         "title": "Stacked trend panels",
-        "why": "The columns have different units or scales, so each gets its own panel and y-axis, sharing one x-axis."
+        "why": "Stack the series on a shared horizontal axis to compare their trends at the same positions."
       },
       "stacked_bar": {
         "title": "Stacked bars",

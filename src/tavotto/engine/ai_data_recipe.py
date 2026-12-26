@@ -1502,28 +1502,32 @@ def panel_columns(s: adf.DataSummary, ys: list[str] | tuple[str, ...]) -> tuple[
 
 def _normalized_signal(s: adf.DataSummary) -> str | None:
     """时间、原信号、与初值的比、比值的自然对数。逐行验证三种表示确实等价，只选已给出的比值。"""
-    if len(s.columns) != 4 or len(s.rows) < 3 or not conventions.time_axis(s.columns[0]):
-        return None
-    x, raw, ratio, logged = s.columns
-    norm, log = (re.sub(r"[\s_]", "", c).casefold() for c in (ratio, logged))
-    if not re.fullmatch(r"([a-z])t?/\1[0₀]", norm) or log != f"ln({norm})":
-        return None
-    if any(s.per_column[c].kind != "numeric" for c in s.columns):
-        return None
-    v = _Values(s)
-    initial = v.nums(raw)[0]
-    if not initial or initial < 0 or v.nums(x)[0] != 0:
-        return None
-    last = -1.0
-    for when, signal, rel, ln in zip(*(v.nums(c) for c in s.columns)):
-        if when is None or when <= last or signal is None or rel is None or rel <= 0 or ln is None:
-            return None
-        if not math.isclose(signal / initial, rel, rel_tol=1e-6) or not math.isclose(
-            math.log(rel), ln, rel_tol=1e-6, abs_tol=1e-8
-        ):
-            return None
-        last = when
-    return ratio
+    if (
+        len(s.columns) == 4
+        and conventions.time_axis(s.columns[0])
+        and adf.normalized_readings(s.columns, s.rows)
+    ):
+        return s.columns[2]
+    return None
+
+
+def _run_views(profile, out, s):
+    """同一组时间序列给出叠图、分格、对数比及原信号。不同时间点不能当成一组独立重复。"""
+    x, signal, ratio, logged, group = s.columns
+    main = out.items[0].recipe
+    if main.family != "trend" or main.x != x or main.y != (ratio,) or main.group != group:
+        return out
+    others = [
+        replace(main, group=None, facet=group, why="trend_facets"),
+        replace(main, y=(logged,)),
+        replace(main, y=(signal,)),
+    ]
+    order = enforce_order(profile, [main, *others], confirmed=out.confirmed, values=s)
+    return (
+        replace(out, items=tuple(Candidate(r.why, r, quantity=r.y[0]) for r in order.kept))
+        if order.kept
+        else out
+    )
 
 
 def _curves_only(values: adf.DataSummary | None, hint: str | None, picks: dict) -> dict:
@@ -3095,7 +3099,7 @@ def stack_view(
             if s.rows
             else list(s.per_column[x].text)
         )
-        n_names = len(names) if s.rows else s.per_column[x].text_count
+        n_names = len(names) if s.rows else s.groups.get(x, s.per_column[x].text_count)
         xcol = adf.ColumnSummary(x, text_count=n, text=names[: adf.TEXT_SAMPLES])
     levels = list(dict.fromkeys(factors))
     by = x if factors else None  # 组别取自表里的这一列
@@ -3134,6 +3138,7 @@ def stack_view(
                 else ([by if factors else x, list(labels)] if labels else [])
             ),
             **({"errs": list(errs)} if errs else {}),
+            keep_gaps=s.sections not in ("rows", "panels"),
             **({"factors": list(factors), "x_name": STACK_FACTOR} if factors else {}),
         )
     return replace(
@@ -6984,6 +6989,59 @@ def _each_quantity(blocks, picks: dict | None, core) -> Candidates | None:
     return replace(each[0], items=tuple(turns[:MAX_CANDIDATES]))
 
 
+def _checked_error(item, profile, out, values, summary):
+    """只给原始点叠加已和原表逐组核对过的误差类型，误差棒始终从同组原值重新算。"""
+    if item.code != "points_mean":
+        return item
+    rec = replace(
+        item.recipe,
+        layers=(
+            Layer("jitter"),
+            Layer("hline_summary", summary, "overlay"),
+            Layer("errorbar", summary, "overlay"),
+        ),
+    )
+    if validate_recipe(profile, rec, confirmed=out.confirmed, values=values):
+        return item
+    return replace(item, recipe=rec)
+
+
+def _section_comparisons(profile, entry, confirmed, values, picks):
+    """并排面板按面板和组名分开。重复值表的每个量单独给一张点图，不跨量配对。"""
+    if (
+        not isinstance(entry, adf.TableEntry)
+        or getattr(entry, "merge", None) is not None
+        or picks.get("replicates") == "off"
+        or picks.get("design")
+    ):
+        return None
+    label, *cols = values.columns
+    if values.sections == "panels":
+        found = (label, tuple((c, c) for c in cols))
+        out = _row_group_candidates(profile, entry, found, confirmed, values, picks)
+        if out:
+            return replace(
+                out,
+                items=tuple(
+                    _checked_error(item, profile, out, values, "mean_sem") for item in out.items
+                ),
+            )
+        return None
+    items = []
+    for title in values.section_details:
+        members = tuple((c, STACK_VALUE) for c in cols if c.rpartition(adf.LAYER_SEP)[0] == title)
+        out = _row_group_candidates(profile, entry, (label, members), confirmed, values, picks)
+        if not out or out.items[0].code != "points_mean":
+            return None
+        item = _checked_error(out.items[0], profile, out, values, "mean_sem")
+        items.append(replace(item, quantity=title))
+        if len(items) == 1:
+            first = out
+    if items:
+        return replace(first, items=tuple(items))
+    return None
+
+
 def default_candidates(
     profile: adf.FolderProfile,
     *,
@@ -7011,7 +7069,25 @@ def default_candidates(
         )
         and not adf._mentioned(hint or "", values.columns if values is not None else [])
     )
-    if unasked and values is not None and values.clock_mode == "cycles":
+    if unasked and values is not None and values.sections in ("panels", "rows"):
+        entry = pick_table(profile, table, sheet, hint)
+        if compared := _section_comparisons(profile, entry, confirmed, values, original_picks):
+            return compared
+    if unasked and values is not None and values.sections == "conditions":
+        picks = {
+            **original_picks,
+            "x": "none",
+            "y": values.section_details[0],
+            "group": values.columns[0],
+        }
+    elif unasked and values is not None and values.sections == "runs":
+        picks = {
+            **(picks or {}),
+            "x": values.columns[0],
+            "y": values.columns[2],
+            "group": values.columns[-1],
+        }
+    elif unasked and values is not None and values.clock_mode == "cycles":
         picks = {**(picks or {}), "x": values.columns[0], "group": values.columns[-1]}
         excluded = set(values.id_like) | set(error_columns(values))
         results = [
@@ -7089,6 +7165,15 @@ def default_candidates(
         if not cells:
             out = _with_map_points(profile, out, values)
         out = _with_conventions(out, values)
+        if unasked and values and values.sections == "conditions":
+            return replace(
+                out,
+                items=tuple(
+                    _checked_error(item, profile, out, values, "mean_sd") for item in out.items
+                ),
+            )
+        if unasked and values and values.sections == "runs":
+            return _run_views(profile, out, values)
         if unasked and values and values.frequency[:1] == ("counts",):
             # 每类记录数是非负计数，首选有零基线的排序柱。点图仍可选。
             out = replace(

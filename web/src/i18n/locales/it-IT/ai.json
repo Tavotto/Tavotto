@@ -799,7 +799,7 @@
       },
       "trend_facets": {
         "title": "Andamenti in pannelli sovrapposti",
-        "why": "Le colonne hanno unità o scale diverse, quindi ognuna ha il proprio riquadro e il proprio asse y, con un unico asse x condiviso."
+        "why": "Le serie sono disposte una sotto l’altra con un asse orizzontale comune per confrontare gli andamenti negli stessi punti."
       },
       "stacked_bar": {
         "title": "Barre in pila",

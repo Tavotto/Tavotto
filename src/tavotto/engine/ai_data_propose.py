@@ -1829,6 +1829,9 @@ def _as_asked(res: recipe_mod.Candidates, ans: dict, hint: str, profile, values)
 def _with_other_reading(res, profile, chosen, values, confirmed, hint, picks, rules, asked, ans):
     """横轴 / 纵轴是规则猜的（`asked` = 调用方原本给的回答里没有 x / y / 分组 / 排布）时，把别的说得通的理解各画一张首选图，紧跟在推荐后面，
     `reading` 标明是哪一种（`READINGS`）与点它时该换成的回答。已经换成其中一种时反过来给一张规则默认的，好换回去。推荐的那一张不变。"""
+    if values.sections in ("rows", "panels", "conditions"):
+        # 原值和统计量逐组核对过。首列是单次重复或记录编号，不能拿来当跨组结果或公共横轴。
+        return res
     if values.large is not None or not values.rows or rules:
         return res
     top = res.items[0].recipe
