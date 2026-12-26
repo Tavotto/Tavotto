@@ -139,6 +139,8 @@ export interface UnhandledView {
   elsewhere?: boolean
   /** 已经照做、提醒用户核对的一句：整句显示，不截断 */
   note?: boolean
+  /** 这一行要看得到名字（补画没回来的部件）：换行，最多三行，完整内容在悬停里 */
+  wrap?: boolean
 }
 
 /** 一条意见在界面上的编号：审阅页签给的（与页签一致）优先，没有就按这批意见里的位置 */
@@ -418,7 +420,7 @@ function vectorUnhandledViews(e: PlanEntry): UnhandledView[] {
         ...(u.code === 'needs_confirmation' && u.field && u.op ? { action: { kind: 'confirm' as const, item: u.field, op: u.op } } : {}),
       }
     }
-    const said1 = (VECTOR_CODES as readonly string[]).includes(u.code ?? '') ? cp(`unhandled.vector.${u.code}`, { count: u.count ?? 0, max: u.max ?? 0, names: clip(listJoin(u.names ?? []), 200) }) : clip(u.reason, 80) || cp('unhandled.vector.no_reason')
+    const said1 = (VECTOR_CODES as readonly string[]).includes(u.code ?? '') ? cp(`unhandled.vector.${u.code}`, { count: u.count ?? 0, max: u.max ?? 0, names: listJoin(u.names ?? []) }) : clip(u.reason, 80) || cp('unhandled.vector.no_reason')
     // 点名了对象的写上是谁（与改动清单同一个叫法、同一句式「对象：说明」）
     const who = subjects[i]
     return {
@@ -426,6 +428,7 @@ function vectorUnhandledViews(e: PlanEntry): UnhandledView[] {
       text: who ? cp('vector.lineOf', { subject: who, label: said1 }) : said1,
       reviewer: '',
       reason: '',
+      ...(u.code === 'detail_missing' ? { wrap: true } : {}),
     }
   })
 }

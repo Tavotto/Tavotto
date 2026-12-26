@@ -1249,3 +1249,20 @@ it('补画没回来：清单里一行说缺几处和名字，悬停能看到整�
   expect(row.textContent).toContain('有 2 处细节未能画出：')
   for (const name of names) expect(row.getAttribute('title')).toContain(name)
 })
+
+it('补画没回来的那一行换行显示（最多三行），悬停里名字一个不少；别的行照旧一行', async () => {
+  const names = Array.from({ length: 12 }, (_, i) => `第${i + 1}层电极与电解质接触界面放大`)
+  const key = await runToReady({ ...RESULT, unhandled: [{ reason: '', code: 'detail_missing', count: 12, names }, { reason: '另一件没改的事' }] })
+  render(
+    <>
+      <Live k={key} />
+      <ChangePlanDialog />
+    </>,
+  )
+  act(() => useChangePlanStore.getState().openDialog(key))
+  const [row, other] = qa('[data-change-plan-unhandled]')
+  expect(row.querySelector('.line-clamp-3')).not.toBeNull()
+  expect(row.querySelector('.truncate')).toBeNull()
+  for (const name of names) expect(row.getAttribute('title')).toContain(name)
+  expect(other.querySelector('.truncate')).not.toBeNull()
+})
