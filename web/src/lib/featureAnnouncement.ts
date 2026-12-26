@@ -42,9 +42,9 @@ const canDraw = () => {
 const always = () => true
 
 export const CURRENT: readonly Announcement[] = [
+  { id: 'preview', available: always },
   { id: 'gallery', available: always },
   { id: 'origin', badge: 'experimental', available: originEnabled },
-  { id: 'preview', available: always },
   {
     id: 'styleBrush',
     badge: 'pro',

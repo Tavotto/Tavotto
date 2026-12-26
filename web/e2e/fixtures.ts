@@ -334,7 +334,7 @@ const CARDS_LEARNED = Object.fromEntries(CARD_HINTS.map((k) => [k, { shows: 0, l
  * （`src/lib/onboarding/e2eFlowVersion.test.ts` 看护）。它是一张居中的模态卡，用过两天以上的老用户一进工作台就会出、挡住画布，
  * 所以夹具替每个用例记成看过；要测它的用例自己清掉那一格。没有要介绍的写空数组。
  */
-export const CURRENT_ANNOUNCEMENTS = ['gallery', 'origin', 'preview', 'styleBrush', 'diagram'] as const
+export const CURRENT_ANNOUNCEMENTS = ['preview', 'gallery', 'origin', 'styleBrush', 'diagram'] as const
 
 /**
  * 老手的一格：新手引导走完过（`completed`），主页是老手版、不会自动出现引导。要「老手版主页」的用例直接用它，
