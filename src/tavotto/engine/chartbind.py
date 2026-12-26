@@ -550,6 +550,11 @@ def edit_bound_data(
                 raise BindError("bind_evidence_invalid", "This grid has no cell label binding")
             grid["labels"] = _grid_labels(grid_labels)
         dataset["grids"] = {**grids, grid_id: grid}
+    for name, info in model.get("column_metadata", {}).items():
+        if info.get("result") and dataset["columns"].get(name) != model["dataset"]["columns"][name]:
+            raise BindError(
+                "bind_evidence_invalid", "This column holds results without their samples"
+            )
     updated = {**model, "dataset": dataset, "data_digest": chartmodel.digest_of(dataset)}
     if depth_headers is not None:
         metadata = chartmodel.edited_depth_headers(model, depth_headers, binding)

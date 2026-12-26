@@ -1791,6 +1791,9 @@ def _ternary_cases(binding):
         ("empty", {"x": {}}, "chart_model_invalid"),
         ("non-text", {"x": {"unit": 3}}, "chart_model_invalid"),
         ("unknown-key", {"x": {"formula": "A+B"}}, "chart_model_invalid"),
+        ("result", {"y1": {"result": True}}, "ok"),
+        ("result-false", {"y1": {"result": False}}, "chart_model_invalid"),
+        ("result-text", {"y1": {"result": "true"}}, "chart_model_invalid"),
     ):
         model = base_model()
         model["column_metadata"] = metadata

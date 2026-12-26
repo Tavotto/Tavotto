@@ -582,7 +582,7 @@ export interface ChartModel {
   dataset: ChartDataset
   column_views?: Record<string, { column: string, start: number }>
   column_differences?: Record<string, [string, string]>
-  column_metadata?: Record<string, { label?: string, unit?: string, comment?: string, parameter?: string }>
+  column_metadata?: Record<string, { label?: string, unit?: string, comment?: string, parameter?: string, result?: true }>
   scene_digest: string
   data_digest: string
   engine: { matplotlib: string, numpy: string, tavotto: string }
@@ -1714,7 +1714,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
     for (const [key, info] of Object.entries(metadata)) {
       if (!hasColumn(key) || !info || typeof info !== 'object' || Array.isArray(info) ||
         !Object.keys(info).length || !keysAllowed(info, contract.COLUMN_METADATA_KEYS) ||
-        !Object.values(info).every(v => typeof v === 'string' && v.length > 0)) return invalid()
+        !Object.entries(info).every(([k, v]) => k === 'result' ? v === true : typeof v === 'string' && v.length > 0)) return invalid()
     }
   }
 
