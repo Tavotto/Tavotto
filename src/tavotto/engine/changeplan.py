@@ -4090,10 +4090,12 @@ def _validate_vector_ops(
     reference: bool = False,
     selected: list[str] | None = None,
     unlisted: list[str] | None = None,
+    *,
+    draw: bool = False,
 ) -> dict:
     vectormeasure.new_pass(measure)  # 模型答题期间数据可能变了：干跑重新取输入状态，不沿用答题前的
     return vectorplan.validate_ops(
-        obj, canvas, instruction, measure, locale, reference, selected, unlisted
+        obj, canvas, instruction, measure, locale, reference, selected, unlisted, draw=draw
     )
 
 
@@ -4158,7 +4160,7 @@ def ask_vector_edits(
         if whole and isinstance(obj, dict) and isinstance(obj.get("svg"), str):
             obj = {**obj, "ops": [*(obj.get("ops") or []), {"op": "draw_svg", "svg": obj["svg"]}]}
         return _validate_vector_ops(
-            obj, canvas, instruction, measure, locale, reference, selected, unlisted
+            obj, canvas, instruction, measure, locale, reference, selected, unlisted, draw=draw
         )
 
     def ask(said: str) -> dict:
@@ -4566,7 +4568,8 @@ def revise_drawing(
     after = svgdraw.findings(svgdraw.drawn_objects(svg, page), page)
     if len(after) > len(geometry) or _links_worse(listed, svg, page, approved):
         return first
-    return {**new, "unhandled": first["unhandled"], "drawing": {"svg": svg}}
+    # 首次审图修正后仍需保留每个部件的最低可见实例数，供后续复核使用。
+    return {**new, "unhandled": first["unhandled"], "drawing": {**drawing, "svg": svg}}
 
 
 def ask_layout_arrange(

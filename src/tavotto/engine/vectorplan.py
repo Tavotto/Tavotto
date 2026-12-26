@@ -76,10 +76,13 @@ MAX_CONFIRMED = 12
 MAX_INSTRUCTION_TEXT = 4000
 
 
-def plan_context(instruction: object, confirmed: object, locale: object = None) -> dict:
+def plan_context(
+    instruction: object, confirmed: object, locale: object = None, *, draw: bool = False
+) -> dict:
     """`add` 核统计标注来源要的上下文：用户原话（可缺省 = 核不到，只认 `confirmed`）+ 用户在卡上点「按我说的加」确认过的条目名。
     形状不对抛 `PlanInputError`。**`confirmed` 只来自请求体，模型输出里的一概不看。**
-    `locale`（可缺省）= 界面语言：机理图条目（示意图框标题、块名）的文字按它固化，方案与干跑同一份。"""
+    `locale`（可缺省）= 界面语言：机理图条目（示意图框标题、块名）的文字按它固化，方案与干跑同一份。
+    `draw` 来自发起请求的界面，在参考图、逐项绘制及其重算时保留机理图的新绘配色。"""
     if instruction is not None and not (
         isinstance(instruction, str) and len(instruction) <= MAX_INSTRUCTION_TEXT
     ):
@@ -95,6 +98,7 @@ def plan_context(instruction: object, confirmed: object, locale: object = None) 
     return {
         "instruction": instruction,
         "confirmed": tuple(confirmed),
+        **({"draw": True} if draw is True else {}),
         **({"locale": locale} if isinstance(locale, str) and 0 < len(locale) <= 16 else {}),
     }
 
@@ -481,6 +485,8 @@ def validate_ops(
     reference: bool = False,
     selection: list[str] | None = None,
     unlisted: list[str] | None = None,
+    *,
+    draw: bool = False,
 ) -> dict:
     """模型的 JSON → `{ops: 过了干跑的操作, unhandled: [{reason, code?, op?}]}`。
 
@@ -514,7 +520,7 @@ def validate_ops(
                 [*kept, op],
                 panels,
                 page,
-                context=plan_context(instruction, None, locale),
+                context=plan_context(instruction, None, locale, draw=draw or reference),
                 tokens=canvas.get("styleTokens"),
             )
         except ve.EditError as exc:

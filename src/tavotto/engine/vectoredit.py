@@ -2180,6 +2180,12 @@ def _op_add(s: _State, i: int, op: dict) -> None:
             raise EditError(
                 exc.code if exc.code in ERROR_CODES else "bad_value", i, exc.field
             ) from None
+    illustration = (s.context or {}).get("draw") is True
+    if illustration and frame_over and frame_over.get("values"):
+        frame_over["values"] = {
+            path: drawtone.swatch(v) if styletokens.kind_of(path) == "color" else v
+            for path, v in frame_over["values"].items()
+        }
     frame_eff = styletokens.effective(s.tokens, frame_over) if frame_over else None
     for n, it in enumerate(items):
         in_frame = frame_name is not None and (
@@ -2330,6 +2336,14 @@ def _op_add(s: _State, i: int, op: dict) -> None:
             **(made.get("styleRefs") or {}),
             **s.refmap.get(member_of.get(local, local), {}),
         }
+        if illustration:
+            # 字面色、缺省角色和旧画布样式都已经解析为本次新增对象。保留引用，使用户以后
+            # 还能通过角色统一换色；记下实际写入值，避免下次换色时误判为手改过。
+            toned = drawtone.ink(made)
+            for field, record in refs_here.items():
+                if made.get(field) != toned.get(field) and made.get(field) == record.get("v"):
+                    refs_here[field] = {**record, "v": toned[field]}
+            made = toned
         if refs_here:
             made["styleRefs"] = refs_here  # 校验之后才挂：字段表里没有它，Agent 不能直接写
         minted.append((local, made))
@@ -3110,6 +3124,15 @@ def apply_ops(
                 if err is not None:
                     raise EditError("out_of_range" if err == "out_of_range" else "bad_value", i, k)
                 before = o.get(k)
+                if (
+                    (s.context or {}).get("draw") is True
+                    and v != before
+                    and k in ("color", "fill")
+                    and isinstance(v, str)
+                ):
+                    v = drawtone.swatch(v)
+                    if bound is not None:
+                        bound = {**bound, "v": v}
                 refs = o.get("styleRefs")
                 if bound is not None:
                     o["styleRefs"] = {**(refs if isinstance(refs, dict) else {}), k: bound}
