@@ -7103,7 +7103,7 @@ def measure_data_points(state: FigState, requests: list) -> list[dict]:
 
 
 def _spanning_peers(
-    ax, state: FigState, registered: dict[int, str], slots: dict
+    ax, state: FigState, registered: dict[int, str], axes: list, slots: dict
 ) -> dict[str, list[str]]:
     """按脚本分配的格子认邻轴。绘图区可能因等比例而远小于格子本身。"""
 
@@ -7136,8 +7136,6 @@ def _spanning_peers(
         return slots[id(a)]
 
     out = {}
-    # 只比较同一张图内的原始格子，子图以及定位器跟随的插图另行处理。
-    axes = getattr(getattr(ax, "figure", None), "axes", ())
     if len(axes) < 3:
         return out
     grid, rect = slot(ax)
@@ -7149,7 +7147,7 @@ def _spanning_peers(
         j = 1 - i
         peers = {}
         for other in axes:
-            if other is ax or id(other) not in registered:
+            if other is ax or id(other) not in registered or other.figure is not ax.figure:
                 continue
             other_grid, r = slot(other)
             if r is None or other_grid is not grid:
@@ -7393,6 +7391,7 @@ def _measure_manifest(
     #: 正确（从界面拿到的那张表反查），不是靠一条断言。改动这里的人别指望
     #: 测试会拦你。
     slots: dict = {}
+    slot_axes = None
     gid_by_artist_id: dict[int, str] = {}
     element_by_gid: dict[str, dict] = {}
     for el in state.elements:
@@ -7554,7 +7553,14 @@ def _measure_manifest(
                 f.get("prop") == "aspect" and f.get("value") not in (None, "auto")
                 for f in entry["editable"]
             ):
-                entry.update(_spanning_peers(artist, state, gid_by_artist_id, slots))
+                if slot_axes is None:
+                    axes, children, parasites = ordered_axes(fig)
+                    # 归属父图的轴不单独参与分格。
+                    slot_axes = [
+                        a for a in axes if id(a) not in children and id(a) not in parasites
+                    ]
+                if artist in slot_axes:
+                    entry.update(_spanning_peers(artist, state, gid_by_artist_id, slot_axes, slots))
             # 能力被挡掉时**说得出为什么**（`detect → guard → reason → issue → 修`）。
             # 没有这一环，用户看到的就是「位置那一栏凭空没有了」，而拖动、对齐、
             # 成组缩放也一起静默失灵——比不支持更难排查。渲染出口在

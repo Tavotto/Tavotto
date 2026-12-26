@@ -237,7 +237,10 @@ class FigState:
             self.tight_start = (
                 engine,
                 {k: getattr(fig.subplotpars, k) for k in params},
-                [(weakref.ref(a), a.get_position(original=True).bounds) for a in fig.axes],
+                [
+                    (weakref.ref(a), a.get_position(original=True).bounds)
+                    for a in ordered_axes(fig)[0]
+                ],
             )
 
     def restore_tight_inputs(self) -> None:
