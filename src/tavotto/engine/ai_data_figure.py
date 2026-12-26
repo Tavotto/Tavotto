@@ -4007,6 +4007,11 @@ def _summarize(
                     s.percent_numeric += 1
     layout, groups, id_like, repeats = _structure(header, rows, per, levels, parse)
     row_index = row_index_columns(header, rows, parse, id_like)
+    numcat = numcat_levels(header, rows, per, id_like) if parse is parse_cell else {}
+    # 轮次表的钟点改写成整数后，仍要像原来的文字时间一样能作分组（用户另选横轴时按时间分开）
+    # 8 = 配方侧分组上限（`ai_data_recipe.MAX_GROUP_LEVELS`）：更密的钟点本来就当不了分组
+    if clock == "cycles" and (hours := len({r[0] for r in rows})) <= 8:
+        numcat = {**numcat, header[0]: hours}
     return DataSummary(
         path_name=path_name,
         sha256=sha256,
@@ -4017,7 +4022,7 @@ def _summarize(
         sheet=sheet,
         layout=layout,
         groups=groups,
-        numcat=numcat_levels(header, rows, per, id_like) if parse is parse_cell else {},
+        numcat=numcat,
         many=many_levels(header, rows, per, levels) if parse is parse_cell else {},
         labels=label_levels(header, rows, per) if parse is parse_cell else {},
         id_like=id_like,

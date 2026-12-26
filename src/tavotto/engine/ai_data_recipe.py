@@ -1550,19 +1550,19 @@ def _clock_roles(s: adf.DataSummary) -> tuple[str, str, list[str]] | None:
 
 
 def _clock_picks(s: adf.DataSummary, picks: dict, unasked: bool) -> dict:
-    """轮次表的默认角色。用户另选了横轴时不套分组；横轴仍是时间、没说分组时保留按轮次（或条件）分开，连线才不跨轮。"""
+    """轮次表的默认角色。用户另选了横轴时不套轮次号，按时间分组（与不认轮次时一样）；横轴仍是时间、没说分组时按轮次分开，连线才不跨轮。"""
     if (found := _clock_roles(s)) is None:
         return picks
-    x, group, results = found
+    x, number, results = found
     if unasked:
-        return {**picks, "x": x, "group": group, **({"y": results[0]} if results else {})}
+        return {**picks, "x": x, "group": number, **({"y": results[0]} if results else {})}
     if picks.get("group") not in (None, "unsure"):
         return picks
-    ys = picks.get("y")
-    ys = ys if isinstance(ys, list) else [ys]
-    if picks.get("x") not in (None, "unsure", x) or group in ys:
-        return {**picks, "group": "none"} if group == x + " · #" else picks
-    return {**picks, "group": group}
+    if picks.get("x") not in (None, "unsure", x):
+        ys = picks.get("y")
+        taken = ys if isinstance(ys, list) else [ys]
+        return {**picks, "group": x if x not in taken and numcat_pick_ok(s, x) else "none"}
+    return {**picks, "group": number}
 
 
 def _wind_panels(s: adf.DataSummary):
@@ -8563,6 +8563,7 @@ def _default_candidates_core(
     if roles.x_ord is not None:
         x = roles.x_ord
         before_lines = len(groups)
+        sweep = False
         if "trend" in ok_families and not x_independent:
             alts = []
             if unit:
@@ -8692,8 +8693,10 @@ def _default_candidates_core(
                 ),
             )
             method = None
-            if lines and unit is None and not sweep and not log_x and not log_y_on:
+            if unit is None and not sweep and not log_x and not log_y_on:
                 method = _unordered_scatter(values, roles)
+                if not lines and method != "scatter":
+                    method = None  # 横轴已说明是测量值：只有分组或重复取值的散点仍不加拟合线
             if unit and _measured_again(view_values, unit, x, [y]):
                 # 同一个体在同一位置测了几次，按行拟合会给测得更多的个体加权。
                 grp(points)

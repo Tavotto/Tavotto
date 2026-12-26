@@ -6,6 +6,7 @@ from __future__ import annotations
 import pytest
 
 from tavotto.engine import ai_data_conventions as C, ai_data_figure as adf, ai_data_recipe as recipe
+from tests.test_ai_data_first_choice import _proposed_items
 from tests.test_ai_data_propose import commit, project, propose  # noqa: F401
 
 
@@ -199,3 +200,13 @@ def test_an_unnamed_column_inside_the_interval_leaves_the_owner_open(tmp_path):
     path = tmp_path / "t.csv"
     path.write_text("\n".join(",".join(map(str, r)) for r in [head, *rows]), encoding="utf-8")
     assert recipe.interval_columns(adf.inspect_data_source(path, v2=True)) is None
+
+
+def test_picking_the_plain_estimate_keeps_its_interval(tmp_path):
+    head = ["Outcome", "Mean difference", "Cohen's d", "95% CI lower", "95% CI upper"]
+    rows = [head, *_EFFECTS]
+    path = tmp_path / "t.csv"
+    path.write_text("\n".join(",".join(map(str, r)) for r in rows), encoding="utf-8")
+    top = _proposed_items(tmp_path, answers={"x": "Outcome", "y": "Mean difference"})[0]
+    assert top["title_code"] == "forest"
+    assert top["values"]["y"] == ["Mean difference", "95% CI lower", "95% CI upper"]

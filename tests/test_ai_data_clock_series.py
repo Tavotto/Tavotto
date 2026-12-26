@@ -155,6 +155,23 @@ def test_unclear_settings_or_no_measurement_keep_the_table_as_written(tmp_path, 
 
 
 @pytest.mark.parametrize(
+    "rows,x,y,group",
+    [
+        (treated(), "time", "response", "dose"),
+        (treated("replicate", (1, 2, 3)), "time", "response", "replicate"),
+        (treated("剂量", (10, 20, 40), ("时间", "响应")), "时间", "响应", "剂量"),
+    ],
+)
+def test_picking_the_setting_as_x_keeps_time_as_the_group(tmp_path, rows, x, y, group):
+    csv(tmp_path, rows)
+    for answers in ({"x": group, "y": y}, {"x": group}):
+        picked = _proposed_items(tmp_path, answers=answers)[0]
+        values = picked["values"]
+        assert (values["x"], values["y"], values["group"]) == (group, [y], x)
+        assert picked["title_code"] == "line_points"
+
+
+@pytest.mark.parametrize(
     "extra,values",
     [("light", lambda h: int(6 <= h % 24 < 18)), ("elapsed_h", lambda h: h)],
 )
@@ -168,5 +185,7 @@ def test_flags_and_elapsed_time_are_not_the_result(tmp_path, extra, values):
 
 def test_picking_another_x_does_not_bring_the_cycle_number_along(tmp_path):
     csv(tmp_path, cycles())
-    top = _proposed_items(tmp_path, answers={"x": "signal", "y": "mass"})[0]["values"]
-    assert (top["x"], top["y"], top["group"]) == ("signal", ["mass"], None)
+    top = _proposed_items(tmp_path, answers={"x": "signal", "y": "mass"})[0]
+    values = top["values"]
+    assert (values["x"], values["y"], values["group"]) == ("signal", ["mass"], "time")
+    assert top["title_code"] == "scatter"
