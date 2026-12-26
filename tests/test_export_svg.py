@@ -2201,3 +2201,68 @@ def test_svg_outline_text_option_writes_no_text_elements(project, scope, formats
         assert outputs["svg"]["manifest"]["text_outlined"] is True
     if "pdf" in formats:
         assert outputs["pdf"]["status"] == "done"
+
+
+@pytest.mark.parametrize("edited", [False, True])
+@pytest.mark.parametrize("respawn_via", ["preview_png", "pdf_export"])
+def test_runtime_panel_persists_archive_snapshot_after_lru_respawn(
+    project, monkeypatch, edited, respawn_via
+):
+    """Issue #3621 #2：runtime 图在 worker 被 LRU 淘汰并经预览/导出冷重拉后，
+    磁盘 sources/ 仍停在旧回执；此时自动保存应走 archive_only 持久化 figureSnapshot
+    （不篡改 sources 活跃标记、不抛 ValueError），重启后凭该快照可直接导 SVG 而无需重跑脚本。
+    """
+    client, root = project
+    source = run_script(client)
+    store = m._svg_storage_root(root)
+    marker = next((store / "sources").glob("*.json"))
+    before_marker = marker.read_bytes()
+
+    patches = []
+    if edited:
+        gid = _title_gid(client, source)
+        patches = [{"gid": gid, "prop": "text", "value": "After LRU respawn"}]
+
+    # 模拟多脚本触发 LRU 淘汰：旧 worker 关闭，但磁盘 sources/ 标记仍停在旧回执
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+
+    # 随后的预览 / PDF 导出冷启动新 safe worker（新回执），但不会调 _materialize_runtime 推进 sources/
+    if respawn_via == "preview_png":
+        preview = client.post(
+            "/api/engine/preview_png", json={"id": source, "patches": patches, "max_px": 256}
+        )
+        assert preview.status_code == 200, preview.data
+    else:
+        pdf_body, _ = output(
+            client, spec(source, scope="original", patches=patches, formats=("pdf",))
+        )
+        assert pdf_body["status"] == "done", pdf_body
+
+    # 确认磁盘 sources/ 确实仍停在旧回执
+    assert marker.read_bytes() == before_marker
+
+    # 自动保存必须归档并落盘 figureSnapshot，而不是因回执不匹配 sources/ 而抛 ValueError
+    saved = client.put("/api/autosave/d_lru", json=document(source, patches))
+    assert saved.status_code == 200, saved.get_json()
+    body = saved.get_json()
+    assert not body.get("svg_snapshot_warnings"), body
+    ref = body["figure_snapshots"]["panel"]
+    assert ref["sourceId"] == source and ref["snapshotId"]
+    disk_panel = client.get("/api/autosave/d_lru").get_json()["canvases"][0]["objects"][0]
+    assert disk_panel["figureSnapshot"] == ref
+    # archive_only 不改写显式运行落下的 sources/ 当前标记
+    assert marker.read_bytes() == before_marker
+
+    # 重启进程后凭落盘的 figureSnapshot 直接导出 SVG，不得再起 worker 重跑脚本
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    m.reset_projects()
+    m.open_project(str(root))
+    monkeypatch.setattr(
+        pool, "get", lambda *a, **k: pytest.fail("archived runtime snapshot reran script")
+    )
+    export_body, outputs = output(
+        client,
+        spec(source, scope="original", patches=patches, formats=("pdf", "svg"), reference=ref),
+    )
+    assert export_body["status"] == "done", export_body
+    assert_svg(export_body, outputs["svg"], scope="original")
