@@ -70,3 +70,14 @@ def test_a_saved_panel_is_reread_with_the_margin_it_was_saved_with(margins):
     chart = next(part for part in result if isinstance(part, dict) and "model" in part)
     options = originreplay.archive_options(chart, chart["model"])
     assert options["native_key_margins"] is margins
+
+
+@pytest.mark.parametrize("margins", [True, False])
+def test_a_saved_marker_only_group_key_is_reread_with_the_margin_it_was_saved_with(margins):
+    raw = (FIXTURES / "Schoeller.opju").read_bytes()
+    result = originchart.import_page(raw, ENGINE, page="Graph3", native_key_margins=margins)
+    chart = next(part for part in result if isinstance(part, dict) and "model" in part)
+    [legend] = chart["binding"]["legend"]
+    assert legend.get("frame_outset") == (0.125 if margins else None)
+    options = originreplay.archive_options(chart, chart["model"])
+    assert options["native_key_margins"] is margins

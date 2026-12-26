@@ -1057,20 +1057,19 @@ def _add_chart_axes(
     return ax, linked_frame
 
 
-def _trim_row_key_frame(leg):
-    """纯符号的行分组图例，Origin 的右边距只有约 0.17 字号，其余三边是左内边距那一套。
+def _trim_row_key_frame(leg, margin):
+    """纯符号的行分组图例，Origin 的右边距就是图例记录存的那份留白。
 
-    matplotlib 的内边距左右对称，所以只把画出来的框右边收回来；文字、符号、图例盒
-    （选中框、拖动、存回读到的位置）都不动。按原生读法的两个尺寸认这类图例。
+    它其余三边是左内边距那一套，而 matplotlib 的内边距左右对称，所以只把画出来的框
+    右边收回来；文字、符号、图例盒（选中框、拖动、存回读到的位置）都不动。
     """
     frame = leg.get_frame()
     set_bounds = frame.set_bounds
 
     def trimmed(*bounds):
         x, y, width, height = bounds[0] if len(bounds) == 1 else bounds
-        if leg.borderpad == 0.34 and leg.handlelength == 1.82:
-            width -= 0.17 * leg._fontsize * leg.figure.dpi / 72
-        set_bounds(x, y, width, height)
+        excess = max(leg.borderpad - margin, 0)
+        set_bounds(x, y, width - excess * leg._fontsize * leg.figure.dpi / 72, height)
 
     frame.set_bounds = trimmed
 
@@ -3953,13 +3952,13 @@ def _scaffold_legends(
             if use_axes
             else fig.legend(handles, labels, **kwargs)
         )
-        if "frame_outset" in item:
+        if "frame_outset" in item and all("member" in e for e in item["entries"]):
+            _trim_row_key_frame(leg, item["frame_outset"])
+        elif "frame_outset" in item:
             leg._tavotto_frame_outset = item["frame_outset"]
             leg.get_frame().get_boxstyle().pad = leg._tavotto_frame_outset
         if padding := item.get("row_padding"):
             leg._tavotto_row_padding = padding
-        if all("member" in e for e in item["entries"]) and chartlooks.applies("row_key_edge"):
-            _trim_row_key_frame(leg)
         leg._tavotto_measure = measure
         leg._tavotto_label_metrics = item.get("label_metrics")
         # A key whose name is written under its sample instead of beside it.

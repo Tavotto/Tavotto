@@ -7672,6 +7672,8 @@ def _read_layer(
             # predate changes to both the font and the worksheet categories.
             remember("axes_0.legend", "fontsize", legend_payload, 4, "legend_size")
             spacing.update(originrowgroups.legend_style(border, marker_only=row_profiles))
+            if row_profiles and reader.native_key_margins and _key_margins(raw, legend_payload):
+                legends[-1]["frame_outset"] = 0.125
         native_frame_paints = (
             scale_owners
             or paired_sample

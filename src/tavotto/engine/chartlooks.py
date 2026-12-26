@@ -26,7 +26,6 @@ ORDER = (
     "bar_ramp",
     "bare_floor",
     "open_grid_ends",
-    "row_key_edge",
 )
 
 _applied: set[str] = set()
