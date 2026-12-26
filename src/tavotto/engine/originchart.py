@@ -3079,7 +3079,7 @@ def _read_layer(
         # Origin measures grid dashes on the page grid, not in pen widths.
         planar = not waterfall and (radial_bubbles or not (polar or spatial))
         # 图层开关“网格线画在数据之上”（Grid on Top of Data）：置位 0x04。
-        on_top = planar and not coordinate_system and layer[104] & 4
+        on_top = planar and not radial_bubbles and not coordinate_system and layer[104] & 4
         if on_top and reader.native_grid_on_top:
             ax["grid_on_top"] = True
         # A waterfall floor takes the page pen only where a dashed grid is actually drawn.
