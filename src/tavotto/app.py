@@ -5621,6 +5621,10 @@ def _archive_with_live_text(saved, rel_id, overrides, dpi, out_dir, reference, a
     from .rendercore import sources as rc_sources
 
     try:
+        outline = saved.svg_representation()
+        archived = rc_sources.read_frozen(outline) if outline is not None else None
+        if archived is None or b"<text" in archived:
+            return saved  # R 图的存档本来就是可编辑文字，不用再画一遍
         rendered = _serialize_figure_with_worker(
             rel_id,
             overrides,
@@ -5638,12 +5642,9 @@ def _archive_with_live_text(saved, rel_id, overrides, dpi, out_dir, reference, a
             return saved
         redrawn = Path(rendered[0]).with_suffix(".svg")
         text_path = Path(rendered[0]).with_suffix(".text.svg")
-        archived = saved.svg_representation()
-        if archived is None or not redrawn.is_file() or not text_path.is_file():
+        if not redrawn.is_file() or not text_path.is_file():
             return saved
-        if not engine_artifactinspect.same_worker_svg(
-            redrawn.read_bytes(), rc_sources.read_frozen(archived)
-        ):
+        if not engine_artifactinspect.same_worker_svg(redrawn.read_bytes(), archived):
             LOG.info("The live Figure no longer draws its saved snapshot; keeping outlines")
             return saved
         data = text_path.read_bytes()

@@ -2328,6 +2328,26 @@ def test_an_unreadable_text_variant_falls_back_to_the_archive(project, monkeypat
     assert denied and not _source_title_kept(body, outputs["svg"])
 
 
+def test_an_archive_that_already_has_text_is_not_drawn_again(tmp_path, monkeypatch):
+    """R 图存档的 SVG 本来就是 `<text>`：不为补文字版再画一遍。"""
+    from types import SimpleNamespace
+
+    from tavotto import app as tavotto_app
+    from tavotto.rendercore import sources
+
+    drawn = []
+    monkeypatch.setattr(
+        tavotto_app, "_serialize_figure_with_worker", lambda *a, **k: drawn.append(a)
+    )
+    archive = {"data": b"<svg><text>Dose</text></svg>"}
+    monkeypatch.setattr(sources, "read_frozen", lambda _source: archive["data"])
+    saved = SimpleNamespace(svg_representation=lambda: object())
+    call = (saved, "plot.pdf", [], 300, tmp_path, {"receiptId": "r"}, None)
+    assert tavotto_app._archive_with_live_text(*call) is saved and not drawn
+    archive["data"] = b"<svg><path/></svg>"
+    assert tavotto_app._archive_with_live_text(*call) is saved and len(drawn) == 1
+
+
 def test_svg_picture_comparison_ignores_only_the_date_and_random_ids():
     from tavotto.engine.artifactinspect import same_worker_svg
 
