@@ -614,3 +614,71 @@ def test_a_waterfall_note_that_cannot_move_is_listed_and_the_rest_saved(project)
     assert ("fig.texts_1", "pos_frac") in _missed(result)
     assert ("axes_0.xlabel", "color") not in _missed(result)
     _assert_nothing_silent(client, result, hot, patches)
+
+
+def _moved_histogram(client):
+    """Save BoxHist with its layer moved, accepting the native grid if asked."""
+    raw = (FIXTURES / "originlab/BoxHist.opju").read_bytes()
+    page = _page(client, raw, "BoxHist.opju", page="Graph2")
+    move = [_patch("axes_0", "position", [0.0838, 0.1149, 0.8287, 0.6867])]
+    body, hot = _shown(client, page, move)
+    response = client.post("/api/assets/origin-copy", json=body)
+    if response.status_code == 409:
+        assert response.get_json()["code"] == "origin_copy_viewport", response.get_json()
+        suggested = {p["gid"]: p for p in response.get_json()["params"]["patches"]}
+        page = {**page, "patches": [p for p in body["patches"] if p["gid"] not in suggested]}
+        body, hot = _shown(client, page, suggested.values())
+        response = client.post("/api/assets/origin-copy", json=body)
+    assert response.status_code == 201, response.get_json()
+    return response.get_json(), hot
+
+
+def _places(manifest):
+    return {e["gid"]: e["bbox"] for e in manifest["elements"] if e["gid"].startswith("fig.texts_")}
+
+
+def test_notes_on_the_scale_follow_a_moved_layer(project):
+    """百分位标签随图层走：副本里在画布所在处，清单为空。"""
+    client, _ = project
+    result, hot = _moved_histogram(client)
+    assert "not_saved" not in result, result["not_saved"]
+    _, cold = _reopen(client, read_origin_copy(result), page="Graph2")
+    shown, saved = _places(hot["manifest"]), _places(cold["manifest"])
+    for gid in shown:
+        assert saved[gid] == pytest.approx(shown[gid], abs=1e-4), gid
+
+
+def test_a_note_left_behind_is_the_only_object_listed(project, monkeypatch):
+    """反例：人为让一个标签不跟着走，清单恰好列它一项。"""
+    client, _ = project
+    follow, left_behind = originwrite._follow_layer, []
+
+    def all_but_one(record, *args, **kwargs):
+        box = bytes(originwrite.sparse(record, 0, 11)[3:11])
+        left_behind[1:] = []
+        if not left_behind:
+            left_behind.append(box)
+        if box != left_behind[0]:
+            follow(record, *args, **kwargs)
+
+    monkeypatch.setattr(originwrite, "_follow_layer", all_but_one)
+    result, _ = _moved_histogram(client)
+    assert left_behind
+    missed = _missed(result)
+    assert len(missed) == 1, missed
+    ((gid, prop),) = missed
+    assert gid.startswith("fig.texts_") and prop == "geometry"
+
+
+@pytest.mark.parametrize("moved", [False, True])
+def test_clip_names_alone_do_not_make_an_object_look_redrawn(moved):
+    def svg(name, width):
+        return (
+            f'<svg xmlns="http://www.w3.org/2000/svg"><clipPath id="{name}">'
+            f'<rect x="0" width="{width}"/></clipPath>'
+            f'<g id="bar"><path d="M0 0" clip-path="url(#{name})"/></g></svg>'
+        )
+
+    manifest = {"elements": [{"gid": "bar"}]}
+    found = originsoftsave.redrawn(manifest, svg("p01", 5), svg("p02", 6 if moved else 5))
+    assert [entry["gid"] for entry in found] == (["bar"] if moved else [])
