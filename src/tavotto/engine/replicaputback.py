@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import calendar
 import errno
 import filecmp
 import json
@@ -394,9 +395,26 @@ class _Backups:
         self.root = Path(config.data_dir()) / BACKUP_DIRNAME / key
         self.dir: Path | None = None
 
+    def _stamped(self) -> list[tuple[int, Path]]:
+        """已有的备份，从旧到新：（名字里的时刻，目录）。名字不是我们起的不算，也就不会被清理。"""
+        found = []
+        for path in self.root.iterdir() if self.root.is_dir() else ():
+            clock, _, nanos = path.name.rpartition("_")
+            if len(nanos) != 9 or not nanos.isdecimal() or not path.is_dir():
+                continue
+            try:
+                seconds = calendar.timegm(time.strptime(clock, "%Y%m%d_%H%M%S"))
+            except ValueError:
+                continue
+            found.append((seconds * 10**9 + int(nanos), path))
+        return sorted(found)
+
     def keep(self, project: Path, rel: str) -> None:
         if self.dir is None:
-            self.dir = self.root / f"{time.strftime('%Y%m%d_%H%M%S')}_{time.time_ns() % 10**9:09d}"
+            # 总排在已有的后面：时钟往回拨、换时区，或旧版按本地时间起的名字，都不能让新备份被当成最旧的删掉
+            stamp = max([time.time_ns(), *(old + 1 for old, _ in self._stamped())])
+            clock = time.strftime("%Y%m%d_%H%M%S", time.gmtime(stamp // 10**9))
+            self.dir = self.root / f"{clock}_{stamp % 10**9:09d}"
         dest = self.dir / rel
         os.makedirs(longpath.long(dest.parent), mode=0o700, exist_ok=True)
         shutil.copy2(longpath.long(project / rel), longpath.long(dest))
@@ -406,10 +424,10 @@ class _Backups:
         if self.dir is None:
             return
         try:
-            olds = sorted(p for p in self.root.iterdir() if p.is_dir())[:-KEEP_BACKUPS]
+            olds = self._stamped()[:-KEEP_BACKUPS]
         except OSError:
             return
-        for old in olds:
+        for _, old in olds:
             shutil.rmtree(longpath.long(old), ignore_errors=True)
 
 
