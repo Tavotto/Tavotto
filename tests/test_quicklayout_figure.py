@@ -194,6 +194,36 @@ elif mode == "offset":  # 逐份补丁应用，回某个文字的锚点与外框
         e = next(e for e in r(patches)["manifest"]["elements"] if e["gid"] == "axes_0.texts_0")
         out.append({k: e[k] for k in ("anchor", "bbox", "offset_pt")})
     print(json.dumps(jsonable(out)))
+elif mode == "corners":
+    from tavotto.engine import quicklayout as ql
+    def make():
+        fig, ax = plt.subplots(figsize=(4, 3))
+        ax.set(xticks=[0, 1], yticks=[0, 1], xlim=(0, 1), ylim=(0, 1))
+        ax.set_xticklabels(["0.00", "1.00"]); ax.set_yticklabels(["0.00", "1.00"])
+        ax.tick_params(axis="both", labelsize=13, pad=2, length=2)
+        if sys.argv[5] == "top":
+            ax.xaxis.tick_top()
+        if sys.argv[5] == "mixed":
+            ax.xaxis.get_major_ticks()[1]._apply_params(pad=4)
+        return fig, ax
+    fig, ax = make()
+    r = render_of(fig)
+    p = ql.Panel(key="k", rel_id="s.py", base=[], box=[0, 0, 1, 1], render=r)
+    ql._render(p, [])
+    original = p.manifest
+    now = ql._clashes(original)
+    had = now if sys.argv[5] == "old" else {}
+    saved = (ax.xaxis.get_major_locator(), ax.xaxis.get_major_formatter())
+    changed = ql._clear_tick_corners(p, ql._fresh(now, had))
+    cold = render_of(make()[0])(p.patches)
+    def boxes(m):
+        return {e["gid"]: e.get("bbox") for e in m["elements"]}
+    out = {"was": len(now), "changed": changed, "left": len(ql._clashes(p.manifest)),
+           "patches": p.patches, "warnings": cold["warnings"],
+           "same": boxes(p.manifest) == boxes(cold["manifest"]),
+           "kept": saved == (ax.xaxis.get_major_locator(), ax.xaxis.get_major_formatter()),
+           "undo": boxes(r([])["manifest"]) == boxes(original)}
+    print(json.dumps(jsonable(out)))
 elif mode == "downscale":
     from tavotto.engine import quicklayout as ql
     fig = globals()[sys.argv[5]](); r = render_of(fig); sc = fig.axes[0].collections[0]
@@ -995,3 +1025,18 @@ def test_the_offset_follows_the_data_yields_to_a_drag_and_undoes_cleanly():
     assert scaled["anchor"][1] - both["anchor"][1] == pytest.approx(rise, abs=1e-4)
     assert d1["anchor"] == pytest.approx([0.3, 0.3], abs=1e-4) and d1["bbox"] == d2["bbox"]
     assert undone == plain
+
+
+@needs_worker
+@pytest.mark.parametrize("side", ["top", "bottom", "old", "mixed"])
+def test_corner_tick_spacing_moves_only_uniform_new_clashes(side):
+    result = _run("corners", side)
+    assert result["was"] == 1
+    assert result["same"] and result["undo"] and result["kept"] and not result["warnings"]
+    if side in {"old", "mixed"}:
+        assert not result["changed"] and not result["patches"]
+        return
+    assert result["changed"] and not result["left"]
+    (patch,) = result["patches"]
+    assert (patch["gid"], patch["prop"]) == ("axes_0.xticks", "tick_label_pad")
+    assert 2 < patch["value"] < 8

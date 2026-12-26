@@ -239,6 +239,7 @@ from tickmodel import (
     tick_minor_visible,
     tick_side_visible,
     ticklabel_memo,
+    uniform_tick_pad,
 )
 
 _SKIP_LABELS = ("_child", "_nolegend_")
@@ -7595,6 +7596,8 @@ def _measure_manifest(
                     "axes_gid": host,
                     "axis": getattr(axis, "_tavotto_tick_dimension", artist.which),
                 }
+            if (pad := uniform_tick_pad(artist)) is not None:
+                entry["tick_pad_pt"] = pad
             projected = artist.projected_labels
             boxes = []
             for t in () if projected else artist.labels:

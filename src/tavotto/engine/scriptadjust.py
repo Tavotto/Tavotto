@@ -281,6 +281,7 @@ WRITES: dict[tuple[str, str], str | None] = {
     ("ticks", "color"): "{o}.params(labelcolor={v})",
     ("ticks", "rotation"): "{o}.params(labelrotation={v})",
     ("ticks", "direction"): "{o}.params(direction={v})",
+    ("ticks", "tick_label_pad"): "{o}.params(which='major', pad={v})",
     ("ticks", "length"): "{o}.params(which='major', length={v})",
     ("ticks", "width"): "{o}.params(which='major', width={v})",
     ("ticks", "minor_length"): "{o}.params(which='minor', length={v})",

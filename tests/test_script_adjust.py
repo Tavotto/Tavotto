@@ -1958,6 +1958,11 @@ _XT = "axes_0.xticks"
             {"gid": _XT, "prop": "minor_visible", "value": True},
             {"gid": _XT, "prop": "minor_format", "value": "%.2f"},
         ],
+        # 主刻度文字避开另一根轴的数字，导出的脚本仍有同样的距离。
+        [
+            {"gid": _XT, "prop": "tick_label_pad", "value": 6.75},
+            {"gid": _XT, "prop": "length", "value": 3.0},
+        ],
         # 次刻度：长度、线宽与步长一起
         [
             {"gid": _XT, "prop": "minor_visible", "value": True},
@@ -1978,6 +1983,7 @@ _XT = "axes_0.xticks"
         "format-on-log",
         "fixed-then-text",
         "sci-and-minor-labels",
+        "tick-label-pad",
         "minor-ticks",
     ],
 )

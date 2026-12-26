@@ -684,6 +684,52 @@ def _fresh(now: dict[tuple, float], had: dict[tuple, float]) -> set[tuple]:
     }  # fmt: skip
 
 
+def _clear_tick_corners(p: Panel, fresh: set[tuple]) -> bool:
+    """同一主轴角上 X、Y 数字挤在一起，按实测框给横轴多留一点间距。只动新碰撞。
+
+    只处理数字已经在轴外且最多相压 2 mm 的情形。密排刻度或脚本自己放进图里的留给验收。
+    改完会重新量整幅图的边距、间距和干涉，不改 Locator、Formatter 和文字。
+    """
+    if not fresh:
+        return False
+    m = p.manifest or {}
+    elements = {e["gid"]: e for e in m.get("elements") or []}
+    pads: dict[str, float] = {}
+    for kind, pair in fresh:
+        if kind != interference.CHECK_TEXT_OVERLAP or len(pair) != 2:
+            continue
+        x, y = sorted(pair)
+        match = re.fullmatch(r"(axes_\d+)\.xticklabels_\d+", x)
+        if not match or not y.startswith(match[1] + ".yticklabels_"):
+            continue
+        ax = elements.get(match[1], {})
+        gid = match[1] + ".xticks"
+        pad = elements.get(gid, {}).get("tick_pad_pt")
+        if not _finite(pad) or ax.get("role") != "axes" or ax.get("is_colorbar"):
+            continue
+        boxes = [elements.get(k, {}).get("bbox") or [] for k in (x, y, match[1])]
+        if any(len(b) != 4 for b in boxes):
+            continue
+        a, b, plot = boxes
+        if a[1] >= plot[1] + plot[3]:
+            overlap = b[1] + b[3] - a[1]
+        elif a[1] + a[3] <= plot[1]:
+            overlap = a[1] + a[3] - b[1]
+        else:
+            continue
+        mm = overlap * p.size_mm[1]
+        if 0 < mm <= 2.0:
+            new = round(pad + (mm + 0.15) / PT_MM, 3)
+            if new <= 12:
+                pads[gid] = max(pads.get(gid, 0.0), new)
+    if not pads:
+        return False
+    for gid in sorted(pads):
+        p.patches = _upsert(p.patches, gid, "tick_label_pad", pads[gid])
+    _render(p, p.patches)
+    return True
+
+
 #: 柱顶数字与下面的误差棒 / 柱顶至少留这么多（mm，按文字外框量；数字的字形离外框底边还有约 0.5 mm）
 BAR_LABEL_GAP_MM = 0.3
 
@@ -1068,7 +1114,7 @@ def target_width(profile: dict, target: str, page: dict) -> float:
 #: 「和现在几乎一样」的上限（mm）：每个元素的外框四边、图幅都不超过它，肉眼看不出
 SAME_MM = 0.3
 #: 只管摆放的覆盖：它们变了没有，看渲染出来的外框，不看数值
-_PLACE_PROPS = frozenset({"size_mm", "position", "pos_frac", "labelpad", "loc", "loc_anchor", "loc_frac"})  # fmt: skip
+_PLACE_PROPS = frozenset({"size_mm", "position", "pos_frac", "labelpad", "tick_label_pad", "loc", "loc_anchor", "loc_frac"})  # fmt: skip
 
 
 def _looks_same(p: Panel, before: dict | None) -> bool:
@@ -2157,6 +2203,9 @@ def plan_figure(
             a = quicklayoutfig.analyze(panel.manifest or {})
             fresh = _fresh(_clashes(panel.manifest), had)
         if _lift_bar_labels(panel, had):
+            a = quicklayoutfig.analyze(panel.manifest or {})
+            fresh = _fresh(_clashes(panel.manifest), had)
+        if _clear_tick_corners(panel, fresh):
             a = quicklayoutfig.analyze(panel.manifest or {})
             fresh = _fresh(_clashes(panel.manifest), had)
         if {m.gid for m in a.mains} != main_set or a.label_mode != label_mode:
