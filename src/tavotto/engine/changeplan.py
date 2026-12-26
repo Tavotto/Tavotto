@@ -4491,7 +4491,7 @@ def look_again(
         picked=bool(only),
         look=True,
         with_image=bool(images),
-        found=found,
+        found=found + drawstyle.changed_feedback(canvas["objects"], now),
         listed=listed,
     )
     got = _ask_edits(svgrevise.system(page), user, selection, images, images_sent)
@@ -4548,7 +4548,7 @@ def revise_drawing(
 
     `first` 是第一版回包；没有要改的、改坏了、或量得出的毛病反而更多，原样还回 `first`。失败抛 `PlanFailure`（调用方用第一版）。"""
     page = canvas.get("page")
-    objects = svgdraw.to_objects(drawing["svg"], page)
+    objects = svgdraw.drawn_objects(drawing["svg"], page)
     geometry = svgdraw.findings(objects, page)
     before = geometry + drawstyle.feedback(objects)
     listed = svgdraw.links(drawing["svg"], page)
@@ -4563,7 +4563,7 @@ def revise_drawing(
     new = _validate_vector_ops({"ops": ops}, canvas, instruction, None, locale)
     if len(new["ops"]) < len(ops):
         return first
-    after = svgdraw.findings(svgdraw.to_objects(svg, page), page)
+    after = svgdraw.findings(svgdraw.drawn_objects(svg, page), page)
     if len(after) > len(geometry) or _links_worse(listed, svg, page, approved):
         return first
     return {**new, "unhandled": first["unhandled"], "drawing": {"svg": svg}}

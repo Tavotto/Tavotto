@@ -374,6 +374,7 @@
       "issue": {
         "missing": "No matching line or object found in the figure",
         "headless": "The arrow’s direction is unclear",
+        "overlap": "Both ends lie inside the same bounds. Check the direction where the objects overlap.",
         "reversed": "The line may point the wrong way",
         "far": "The line may stop short of an endpoint",
         "terminal": "The ends of the line may not match the stated relationship"

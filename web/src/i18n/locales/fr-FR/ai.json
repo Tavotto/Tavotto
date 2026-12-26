@@ -366,6 +366,7 @@
       "issue": {
         "missing": "Ligne ou objet correspondant introuvable",
         "headless": "Le sens de la flèche n’est pas clair",
+        "overlap": "Les deux extrémités sont dans le même cadre. Vérifiez le sens dans la zone de chevauchement.",
         "reversed": "Le sens de la ligne est peut-être inversé",
         "far": "La ligne risque de ne pas atteindre l’objet",
         "terminal": "Les extrémités de la ligne ne correspondent peut-être pas à la relation indiquée"
