@@ -4615,6 +4615,7 @@ def validate_recipe(
     elif recipe.convention is not None and (
         recipe.convention not in conventions.CONVENTIONS
         or (recipe.convention == "binned_errors" and not _binned_error_shape(recipe, s.columns))
+        or (recipe.convention == "qualified_errors" and not _qualified_shape(recipe, s.columns))
         or (values is not None and recipe.convention != convention_of(recipe, values))
     ):
         P.append(Problem("roles_invalid", "convention"))
@@ -7306,8 +7307,30 @@ def _binned_error_shape(recipe: FigureRecipe, columns) -> bool:
     )
 
 
+def _qualified_shape(recipe: FigureRecipe, columns) -> bool:
+    return bool(
+        _horizontal_ok(recipe)
+        and recipe.scale == "linear"
+        and recipe.order == "as_given"
+        and recipe.orient == "h"
+        and not (recipe.cells or recipe.keep_column or recipe.panels)
+        and recipe.err in columns[3::2]
+        and recipe.x == columns[0]
+        and recipe.y == (columns[2],)
+        and adf.qualified_sources(columns)
+    )
+
+
 def convention_of(recipe: FigureRecipe, values: adf.DataSummary | None) -> str | None:
     """这份配方该按哪条领域惯例画（`ai_data_conventions`）；没有 = None。横轴、纵轴已经定下，这里只看它们的名字与取值。"""
+    if values is not None and _qualified_shape(recipe, values.columns):
+        try:
+            adf.qualified_error_geometry(
+                values.columns, values.rows, recipe.x, recipe.y[0], recipe.err
+            )
+        except ValueError:
+            return None
+        return "qualified_errors"
     if values is not None and _binned_error_shape(recipe, values.columns):
         try:
             adf.bin_error_geometry(values.columns, values.rows, recipe.x, recipe.y[0], recipe.err)
@@ -7556,11 +7579,12 @@ def _section_comparisons(profile, entry, confirmed, values, picks):
     return None
 
 
-def _binned_measurements(profile, entry, confirmed, s, sources):
-    """每个来源单独给一张。列名对得上但区间或偏差不能互证时，只展示原始中心点。"""
+def _signed_measurements(profile, entry, confirmed, s, sources, *, by_category=False):
+    """每个来源单独给一张。分箱区间或偏差不能互证时，只展示原始中心点。"""
     if not isinstance(entry, adf.TableEntry) or getattr(entry, "merge", None) is not None:
         return None
-    x, _, _, y = s.columns[:4]
+    index = 2 if by_category else 3
+    x, y = s.columns[0], s.columns[index]
     choices = {"x": list(s.columns), "y": list(s.columns), "group": []}
     roles = {"x": x, "y": [y], "group": None, "facet": None, "options": choices}
     points = [("points", "none", "main")]
@@ -7569,20 +7593,25 @@ def _binned_measurements(profile, entry, confirmed, s, sources):
             _recipe(
                 entry,
                 "points_err",
-                "trend",
+                "comparison" if by_category else "trend",
                 points,
                 [y],
                 x=x,
                 err=upper,
                 err_kind="unknown",
-                convention="binned_errors",
+                orient="h" if by_category else "v",
+                convention="qualified_errors" if by_category else "binned_errors",
             )
-            for upper in s.columns[4::2]
+            for upper in s.columns[index + 1 :: 2]
         ]
         checked = enforce_order(profile, recipes, confirmed=confirmed, values=s)
         if len(checked.kept) == len(sources):
             items = tuple(Candidate("points_err", r, quantity=r.err[:-2]) for r in checked.kept)
             return Candidates(entry.path, entry.sheet, items, confirmed=confirmed, roles=roles)
+    if by_category:
+        return Candidates(
+            entry.path, entry.sheet, (), reasons=("all_candidates_rejected",), confirmed=confirmed
+        )
     raw = _recipe(entry, "scatter", "relationship", points, [y], x=x)
     checked = enforce_order(profile, [raw], confirmed=confirmed, values=s)
     items = tuple(Candidate("scatter", r) for r in checked.kept)
@@ -8098,7 +8127,6 @@ def default_candidates(
     ):
         if (
             _has_rows(values)
-            and len(values.rows) >= MIN_POINTS
             and values.layout != "matrix"
             and not values.sections
             and not _hint_picks(values, hint, {})
@@ -8106,11 +8134,31 @@ def default_candidates(
                 original_picks.get(k) in (None, "unsure")
                 for k in ("x_scale", "color", "replicates", "design")
             )
-            and (sources := adf.bin_error_columns(values.columns))
         ):
-            entry = pick_table(profile, table, sheet, hint)
-            if parts := _binned_measurements(profile, entry, confirmed, values, sources):
-                return _with_identified_axes(parts)
+            qualified = adf.qualified_sources(values.columns)
+            sources = qualified or adf.bin_error_columns(values.columns)
+            if sources:
+                entry = pick_table(profile, table, sheet, hint)
+                enough = len(values.rows) >= MIN_POINTS
+                if (
+                    qualified
+                    and not enough
+                    and original_picks.get("few_points") != "draw"
+                    and isinstance(entry, adf.TableEntry)
+                ):
+                    return Candidates(
+                        entry.path,
+                        entry.sheet,
+                        (),
+                        reasons=("too_few_points",),
+                        params={"n": len(values.rows)},
+                        confirmed=confirmed,
+                    )
+                if enough or qualified:
+                    if parts := _signed_measurements(
+                        profile, entry, confirmed, values, sources, by_category=bool(qualified)
+                    ):
+                        return _with_identified_axes(parts)
         repeated = _cycle_measures(values)
         if measures := repeated or _adjacent_measurements(values):
             entry = pick_table(profile, table, sheet, hint)

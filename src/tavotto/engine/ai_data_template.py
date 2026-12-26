@@ -109,6 +109,9 @@ from .ai_data_figure import (
     percent_named,
     percent_scale_mismatch,
     picked_cells,
+    qualified_error_geometry,
+    qualified_records,
+    qualified_sources,
     recorded_runs,
     referenced_percentages,
     region_cells,
@@ -120,6 +123,7 @@ from .ai_data_figure import (
     same_spans,
     sample_profiles,
     settle_percent_scale,
+    signed_error_sources,
     split_interval_cells,
     table_from_text,
     tag_columns,
@@ -2471,6 +2475,10 @@ RUNTIME_FUNCTIONS = (
     bin_error_columns,
     bin_error_geometry,
     bin_error_names,
+    qualified_sources,
+    qualified_records,
+    qualified_error_geometry,
+    signed_error_sources,
     invalid_log_axis,
     channel_table,
     clock_table,
@@ -3204,6 +3212,7 @@ def _runtime_source() -> str:
         "import re",
         "",
         f"_LABEL_HEIGHT_INCHES = {_LABEL_HEIGHT_INCHES!r}",
+        f"MAX_COLUMNS = {adf.MAX_COLUMNS!r}",
         _ISO_DATE_PREAMBLE.rstrip("\n"),
         "",
         "",
@@ -3657,7 +3666,9 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         mid = lw[min(1, len(lw) - 1)]
         ecolor = repr(_INK) if on_bar or by_x else "color"
         L += [
-            "            pos, centers, errs = comparison_error_points(d, p, g, gi, ng)",
+            "            pos, centers, errs = qualified_error_geometry(header, rows, X, Y, ERR, cats)"
+            if recipe.convention == "qualified_errors"
+            else "            pos, centers, errs = comparison_error_points(d, p, g, gi, ng)",
             "            if pos:",
             "                ax.errorbar(",
             f"                    {'centers, pos, xerr' if horizontal else 'pos, centers, yerr'}=errs, fmt='none', ecolor={ecolor}, elinewidth={mid!r}, capsize=2, capthick={mid!r}, label=make_label('errorbar', g, p)",

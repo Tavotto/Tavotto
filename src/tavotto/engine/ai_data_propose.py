@@ -1972,6 +1972,8 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
     bounds, lower = (
         adf.bin_error_names(r.x, r.err) if r.convention == "binned_errors" else (None, None)
     )
+    if r.convention == "qualified_errors":
+        lower = r.err.removesuffix(" +") + " -"
     # 逐通道分格时，group 是转长表的内部列，界面只显示原始测量列及对应的格号。
     panels = list(range(len(r.stack))) if r.channel_panels else list(r.panels)
     pairs = r.indexed_pairs

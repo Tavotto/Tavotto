@@ -838,13 +838,20 @@ def bin_error_columns(header):
     x, low, high, y = header[:4]
     if not x or not y or (low, high) != bin_error_names(x, header[4])[0]:
         return ()
+    return signed_error_sources(header[4:])
+
+
+def signed_error_sources(columns):
+    """各来源只准出现一次，正负列相邻同名，不能把百分数当绝对值。"""
+    if not columns or len(columns) % 2:
+        return ()
     sources = []
     seen = set()
-    for upper, lower in zip(header[4::2], header[5::2]):
+    for upper, lower in zip(columns[::2], columns[1::2]):
         stem = upper.removesuffix(" +")
         if (
             upper != stem + " +"
-            or lower != bin_error_names(x, upper)[1]
+            or lower != stem + " -"
             or not re.fullmatch(
                 r"(?:stat(?:istical)?|sys(?:t(?:ematic)?)?)(?:,\s*[^,%％\r\n]+)?", stem, re.I
             )
@@ -855,6 +862,114 @@ def bin_error_columns(header):
         seen.add(stem.casefold())
         sources.append(stem)
     return tuple(sources)
+
+
+def qualified_sources(header):
+    """同一实验条件下各带一行读数，类别名中带有共同的条件、数值及单位。"""
+    if len(header) < 5 or len(set(header)) != len(header):
+        return ()
+    name, sep, level = header[0].partition(f" ({header[1]} = ")
+    if not sep or not level.endswith(")") or parse_cell(level[:-1])[0] != "numeric":
+        return ()
+    if name.casefold() not in ("re", "reaction", "channel", "condition", "series"):
+        return ()
+    return signed_error_sources(header[3:])
+
+
+def qualified_error_geometry(header, rows, x, y, upper, categories=None):
+    """每个类别只有一个测量，中心、两个方向的绝对偏差与文件中的类别同序。"""
+    if (
+        not rows
+        or len(rows[0]) != len(header)
+        or not qualified_sources(header)
+        or upper not in header[3::2]
+        or (x, y) != (header[0], header[2])
+    ):
+        raise ValueError("invalid qualified measurements")
+    fixed = rows[0][1]
+    if not x.endswith(f" ({header[1]} = {fixed})"):
+        raise ValueError("measurement condition changed")
+    column = header.index(upper)
+    names, centers, down, up = [], [], [], []
+    for row in rows:
+        if len(row) != len(header) or not row[0] or row[1] != fixed:
+            raise ValueError("inconsistent measurement conditions")
+        values = []
+        for j in (2, column, column + 1):
+            kind, v = parse_cell(row[j])
+            if kind != "numeric" or not math.isfinite(v):
+                raise ValueError("missing measurement or uncertainty")
+            values.append(v)
+        center, plus, minus = values
+        if not (
+            minus <= 0 <= plus and math.isfinite(center + plus) and math.isfinite(center + minus)
+        ):
+            raise ValueError("invalid signed uncertainties")
+        names.append(row[0])
+        centers.append(center)
+        down.append(-minus)
+        up.append(plus)
+    if len(set(names)) != len(names) or (categories is not None and names != list(categories)):
+        raise ValueError("measurement categories changed")
+    return list(range(len(rows))), centers, [down, up]
+
+
+def qualified_records(text, header_row, header, pairs):
+    """逐段读取「#: 条件,名称」+ 相同列名 + 一行观测。限定项各自属于紧随其后的表段。"""
+    if (
+        not header_row
+        or header_row < 2
+        or len(pairs) % 2 != 1
+        or not 4 <= len(header) < MAX_COLUMNS
+        or not signed_error_sources(header[2:])
+        or any(h != header for _, h in pairs[1::2])
+    ):
+        return None
+    lines = list(
+        io.StringIO(text, newline="")
+    )  # 同 iter_records 的物理行，单元格里的 Unicode 行分隔符不计
+    rows, numbers = [], []
+    names = None
+    previous = None
+    for i in range(0, len(pairs), 2):
+        line, values = pairs[i]
+        start = header_row if not i else pairs[i - 1][0]
+        if line != start + 1 or line > len(lines) or len(values) != len(header):
+            return None
+        if previous is not None and (
+            start <= previous + 1 or any(s.strip() for s in lines[previous : start - 2])
+        ):
+            return None
+        comment = lines[start - 2].strip()
+        if not comment.startswith("#:"):
+            return None
+        try:
+            qualifier = next(csv.reader([comment[2:]], strict=True))
+        except csv.Error:
+            return None
+        if len(qualifier) != 2:
+            return None
+        key, label = (v.strip() for v in qualifier)
+        if (
+            not label
+            or len(label) > 180
+            or not label.isprintable()
+            or parse_cell(label)[0] in ("numeric", "nan")
+        ):
+            return None
+        columns = [f"{key} ({header[0]} = {values[0]})", *header]
+        if names is not None and columns != names:
+            return None
+        names = columns
+        rows.append([label, *values])
+        numbers.append(line)
+        previous = line
+    try:
+        for upper in names[3::2]:
+            qualified_error_geometry(names, rows, names[0], names[2], upper)
+    except ValueError:
+        return None
+    return names, rows, numbers
 
 
 def bin_error_geometry(header, rows, x, y, upper):
@@ -1268,6 +1383,9 @@ def table_from_text(text, delimiter, header_row=None, units_row=False, no_header
         io.StringIO(text, newline=""), delimiter, header_row, units_row, no_header
     )
     pairs = list(body)
+    if delimiter == "," and header_row and not units_row and not no_header:
+        if measured := qualified_records(text, header_row, header, pairs):
+            return measured
     return header, tag_columns(header, [c for _, c in pairs], delimiter), [n for n, _ in pairs]
 
 
