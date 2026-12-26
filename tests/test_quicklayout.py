@@ -830,6 +830,26 @@ def test_rows_are_not_grown_over_the_users_choice_or_for_crushed_subplots(
     assert asked and all(rows in (None, [50.0, 50.0]) for _c, rows in asked)
 
 
+def test_a_taller_row_never_pushes_the_page_over_the_height_limit(licensed, monkeypatch):
+    """不加高时没超上限的页，加高后超了 = 不要那个结果（照旧如实拒绝）；热态退回不加高的那一份。"""
+    _legend_needs(monkeypatch, 55.0)
+    monkeypatch.setattr(quicklayout, "_page_height_limit", lambda *_a: 108.0)
+    panels = _three()
+    with pytest.raises(quicklayout.QuickLayoutError) as exc:
+        _plan(panels, solver=_roomy_solver([]), columns=2)
+    assert exc.value.why == "legend_overlap"
+    size = next(x["value"] for x in panels[0].patches if x["prop"] == "size_mm")
+    assert size[1] == 50.0
+
+
+def test_a_page_already_over_the_limit_may_still_get_a_taller_row(licensed, monkeypatch):
+    """一列叠很多张本来就超上限（1.0.3 也照排）：不拿上限当理由把它拒绝。"""
+    _legend_needs(monkeypatch, 55.0)
+    monkeypatch.setattr(quicklayout, "_page_height_limit", lambda *_a: 90.0)
+    out = _plan(_three(), solver=_roomy_solver([]), columns=2)
+    assert {p["key"]: p["box"][3] for p in out["panels"]}["a"] == 60.0
+
+
 def test_adding_a_column_never_crushes_the_subplots_inside_a_composed_figure(licensed, monkeypatch):
     """多子图的图被塞进窄列，里面的子图会缩成一条：这种加列方案不要，保留原来那份（宁可高）。"""
     widths = {"n": 0}
