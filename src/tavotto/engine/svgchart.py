@@ -3836,10 +3836,13 @@ def _scaffold_legends(
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.lines import Line2D
 
-    from .chartmanifest import typographic_extents
+    from .chartmanifest import line_metrics, typographic_extents
 
     def measure(prop):
         return typographic_extents(runtime.overrides.font_file_key(font_manager.findfont(prop)))
+
+    def measure_line(prop):
+        return line_metrics(runtime.overrides.font_file_key(font_manager.findfont(prop)))
 
     legendmodel = runtime.legendmodel
     renderer = FigureCanvasAgg(fig).get_renderer()
@@ -3994,6 +3997,7 @@ def _scaffold_legends(
         if padding := item.get("row_padding"):
             leg._tavotto_row_padding = padding
         leg._tavotto_measure = measure
+        leg._tavotto_line = measure_line
         leg._tavotto_label_metrics = item.get("label_metrics")
         leg._tavotto_sample_ink = item.get("sample_ink")
         leg._tavotto_row_offset = item.get("row_offset")

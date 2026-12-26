@@ -5,9 +5,10 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 import pytest
+from matplotlib import font_manager
 
 from tavotto import app, svgscene
-from tavotto.engine import chartprofile, originchart, originreplay, svgchart
+from tavotto.engine import chartmanifest, chartprofile, originchart, originreplay, svgchart
 
 FIXTURES = Path(__file__).parent / "fixtures/origin/originlab"
 ENGINE = dict(tavotto="test", matplotlib="test", numpy="test")
@@ -163,3 +164,32 @@ def test_a_shorter_sample_keeps_its_centre():
 def test_row_box_samples_are_drawn_at_the_native_size(name, page, boxed):
     box = _legend(name, page)[0].get("sample_box")
     assert box == (list(originchart._ROW_BOX_SAMPLE_BOX) if boxed else None)
+
+
+def test_a_sample_follows_the_line_of_the_face_its_name_is_set_in():
+    source, chart, edits, _ = originchart.import_page(
+        (FIXTURES / "StackedColMultiP.opju").read_bytes(), ENGINE, page="Graph1"
+    )
+
+    def height(family):
+        patches = [e for e in edits if e["prop"] != "fontfamily"] + [
+            dict(gid=f"axes_0.legend.texts_{i}", prop="fontfamily", value=family) for i in range(3)
+        ]
+        drawn = svgchart.scaffold_fragment(
+            chart["model"],
+            app._chart_source_frame(source, svgscene.scene_inventory(source)),
+            patches=patches,
+            render_profile=chartprofile.NATIVE_PROFILE,
+            legend=chart["binding"]["legend"],
+        )
+        group = ElementTree.fromstring(drawn["fragment"]).find(".//*[@id='axes_0.legend']")
+        path = group.findall(".//{*}path")[1].get("d")
+        ys = [float(y) for _, y in re.findall(r"([-\d.]+) ([-\d.]+)", path)]
+        return max(ys) - min(ys)
+
+    # DejaVu Sans ships with the plot library: its line is 1.164 em.
+    face = Path(font_manager.findfont("DejaVu Sans", fallback_to_default=False))
+    line = sum(chartmanifest.line_metrics((str(face), 0)))
+    assert line == pytest.approx(1.164, abs=0.001)
+    em = 22
+    assert height("DejaVu Sans") == pytest.approx(1.09 * line / 1.33 * em, abs=0.2)

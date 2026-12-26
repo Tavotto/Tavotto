@@ -488,6 +488,21 @@ def font_box(text):
 
 
 @lru_cache(maxsize=128)
+def line_metrics(face_key):
+    """The face's Windows text line in em: ascent, descent and line gap."""
+    from fontTools.ttLib import TTFont, TTLibError
+
+    try:
+        with TTFont(face_key[0], fontNumber=face_key[-1], lazy=True) as font:
+            em = font["head"].unitsPerEm
+            line = font["hhea"]
+            if em > 0 and line.ascent > 0 >= line.descent:
+                return line.ascent / em, -line.descent / em, max(line.lineGap, 0) / em
+    except (OSError, TTLibError, KeyError, IndexError, struct.error):
+        pass
+    return None
+
+
 def typographic_extents(face_key):
     """The legend's exact OS/2 line box, including on FreeType bindings that omit it."""
     from fontTools.ttLib import TTFont, TTLibError
