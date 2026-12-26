@@ -47,6 +47,8 @@ _DOCUMENT_KEYS = {
 }
 _SOURCE_KEYS = {"kind", "path", "sha256", "page"}
 _SUFFIX_KINDS = {".r": "r-script", ".opju": "opju", ".opj": "opju"}
+# 数据单位的属性清单里保留六位小数，按原值核；其余长度类只保留两位，按同样的舍入核。
+_DATA_UNITS = {"minor_step", "major_step", "major_values", "xlim", "ylim", "pos_data"}
 # 只有开关打开时才生效的属性：回读得到请求值也不算生效，要连开关一起核。
 _GATED = {
     "major_step": ("major_mode", "step"),
@@ -150,13 +152,15 @@ def _fields(manifest: dict) -> dict:
     }
 
 
-def _same(got, wanted) -> bool:
+def _same(got, wanted, prop="") -> bool:
     if isinstance(wanted, bool) or isinstance(got, bool):
         return got is wanted
     if isinstance(wanted, (int, float)) and isinstance(got, (int, float)):
-        return math.isclose(got, wanted, rel_tol=1e-6, abs_tol=5.001e-3)  # 清单里保留两位小数
+        if math.isclose(got, wanted, rel_tol=1e-6, abs_tol=5e-7):
+            return True
+        return prop not in _DATA_UNITS and got != 0 and got == round(wanted, 2)
     if isinstance(wanted, list) and isinstance(got, list):
-        return len(got) == len(wanted) and all(map(_same, got, wanted))
+        return len(got) == len(wanted) and all(_same(g, w, prop) for g, w in zip(got, wanted))
     if isinstance(wanted, str) and isinstance(got, str) and got != wanted:
         from matplotlib import colors
 
@@ -169,19 +173,68 @@ def _related(a: str, b: str) -> bool:
     return a.startswith(b + ".") or b.startswith(a + ".")
 
 
-def _spaced(ticks, step) -> bool:
-    """画面上实际的主刻度是否按这个间隔排（对数轴按数量级排）。间隔回读值不作数。"""
-    if not ticks or len(ticks) < 2 or not step:
+def _drawn_ticks(edit: dict, result: dict):
+    """这根轴在画面上实际画出的 (主刻度, 次刻度) 位置；轴上没画刻度时返回 None。"""
+    axes_gid, _, part = edit["gid"].partition(".")
+    if not part.endswith("ticks"):
+        return None
+    facts = result.get("facts", {})
+    role = result.get("gid_roles", {}).get(axes_gid, "")
+    facts = facts.get("axes", {}).get(role.removeprefix("axes:"), facts)
+    drawn = facts.get("ticks", {}).get(part[0], {})
+    minor = sorted(drawn.get("minor", ()))
+    major = sorted(
+        t["value"]
+        for t in drawn.get("ticks", ())
+        if not any(math.isclose(t["value"], m, rel_tol=1e-9, abs_tol=1e-12) for m in minor)
+    )
+    return (major, minor) if major else None
+
+
+def _tick_fault(edit: dict, fields: dict, result: dict) -> str:
+    """刻度类覆盖按画面上的位置与个数核；属性回读值不作数。空串 = 没问题。"""
+    prop, wanted = edit["prop"], edit["value"]
+    axes = fields.get(edit["gid"].partition(".")[0], {})
+    if prop == "minor_step" and wanted == 0:
+        if fields.get(edit["gid"], {}).get("minor_mode") == "step":
+            return "次刻度间隔是 0，画出来的会是另一套自动次刻度"
+        return ""
+    if prop not in ("major_step", "minor_step", "major_values") or not wanted:
+        return ""
+    drawn = _drawn_ticks(edit, result)
+    dim = edit["gid"].partition(".")[2][:1]
+    if drawn is None or axes.get(dim + "scale", "linear") != "linear":
+        return ""
+    major, minor = drawn
+    if prop == "major_values":
+        low, high = sorted(axes.get(dim + "lim", (-math.inf, math.inf)))
+        expected = sorted(v for v in wanted if low <= v <= high)
+        return "" if _same(major, expected, prop) else "画面上的刻度位置或个数和给定值不一致"
+    if prop == "major_step":
+        fine = all(_same(b - a, wanted, prop) for a, b in zip(major, major[1:], strict=False))
+    else:
+        fine = _on_lattice(minor, major, wanted)
+    return "" if fine else "画面上的刻度位置或个数和这个间隔对不上"
+
+
+def _on_lattice(minor: list, major: list, step: float) -> bool:
+    """次刻度是否正好铺满这个间隔的格点（落在主刻度上的格点由主刻度占着）。"""
+    if not minor:
         return True
-    pairs = list(zip(ticks, ticks[1:], strict=False))
-    return all(_same(b - a, step) for a, b in pairs) or all(
-        a > 0 and b > 0 and _same(math.log10(b / a), step) for a, b in pairs
+    drawn = sorted([*minor, *major])
+    close = step * 1e-6
+    return all(
+        math.isclose((m - minor[0]) / step, round((m - minor[0]) / step), abs_tol=1e-6)
+        for m in minor
+    ) and all(
+        any(abs(minor[0] + k * step - d) <= close for d in drawn)
+        for k in range(round((minor[-1] - minor[0]) / step) + 1)
     )
 
 
-def _unapplied(edits: list[dict], manifest: dict) -> list[str]:
+def _unapplied(edits: list[dict], result: dict) -> list[str]:
     """回读核对：没有生效的覆盖项逐条列出来。"""
-    fields, failed = _fields(manifest), []
+    fields, failed = _fields(result["manifest"]), []
     # 整组关掉的对象不进清单：清单里确实没有它，就是关掉生效了，它的其它样式无从回读。
     hidden = {e["gid"] for e in edits if e["prop"] == "visible" and e["value"] is False}
     hidden -= set(fields)
@@ -197,12 +250,12 @@ def _unapplied(edits: list[dict], manifest: dict) -> list[str]:
             continue
         have = fields.get(gid, {})
         gate = _GATED.get(prop)
-        if prop not in have or not _same(have[prop], edit["value"]):
+        if prop not in have or not _same(have[prop], edit["value"], prop):
             failed.append(f"{gid}.{prop}")
         elif gate and have.get(gate[0]) != gate[1]:
             failed.append(f"{gid}.{prop}（需要 {gate[0]}={gate[1]}）")
-        elif prop == "major_step" and not _spaced(have.get("major_values"), edit["value"]):
-            failed.append(f"{gid}.{prop}（画面上的刻度间隔不是这个值）")
+        elif fault := _tick_fault(edit, fields, result):
+            failed.append(f"{gid}.{prop}（{fault}）")
     return failed
 
 
@@ -230,7 +283,7 @@ def _checked(document: dict):
         chartbundle.validate_render_state(chart, chartprofile.NATIVE_PROFILE, document[key])
     edits = effective_overrides(document)
     svg, result = _draw(document, edits)
-    if failed := _unapplied(edits, result["manifest"]):
+    if failed := _unapplied(edits, result):
         raise ChartDocError("这些样式没有生效：" + "、".join(failed))
     return svg, result
 
