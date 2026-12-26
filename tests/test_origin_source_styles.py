@@ -76,3 +76,54 @@ def test_a_package_written_by_export_is_not_a_source(project):  # noqa: F811
         scene_digest=panel["chart"]["model"]["scene_digest"],
     )
     assert _styles(client, asset, chart_source=ref) is None
+
+
+def _refused_save(client, asset: dict, patches: list) -> dict:
+    from test_chart_native_api import _render
+    from test_origin_project_http import post_origin_copy
+
+    panel = asset["imported_chart"]
+    hot = _render(client, panel["chart"], patches, file=asset["id"])
+    reply = post_origin_copy(
+        client, asset["id"], panel, chart=panel["chart"], patches=patches, render=hot
+    )
+    assert reply.status_code == 409, reply.get_json()
+    return reply.get_json()
+
+
+def test_a_value_derived_from_an_edit_is_not_listed_as_the_projects_own(project):  # noqa: F811
+    client, _root = project
+    asset = _import(client, "iris.opju", (ORIGIN / "iris.opju").read_bytes())
+    edit = dict(gid="axes_0.legend", prop="fontsize", value=13.7)
+    refused = _refused_save(client, asset, [*asset["imported_chart"]["overrides"], edit])
+    assert refused["code"] == "origin_copy_legend_size"
+    assert refused["params"]["patches"] and "original" not in refused["params"]
+
+
+def test_values_an_older_panel_lacks_are_listed_as_the_projects_own(project, monkeypatch):  # noqa: F811
+    from tavotto import app as m
+    from tavotto.engine import originchart, origintext, originwrite
+    from test_origin_curves_http import _line_drawing, _with_drawings
+
+    client, _root = project
+    raw = _with_drawings(_line_drawing(2, [7, 5], [0, 215], tip=(2500, 5000)))
+    (_, _, (layer,), end), *_ = originchart.select_page(raw, None)
+    locations: dict = {}
+    label = originchart._texts(raw, layer, end, locations, {})["Legend"][0].encode()
+    a, z = locations["Legend"][0]
+    caption = label.replace(rb"\l(1) %(1)", rb"\l(1)  \g(\(a176))")
+    body = originwrite._rewrite_text(raw[a:z], {(0, len(label)): caption})
+    raw = originwrite._assemble(raw, {(a, z): body})
+    with monkeypatch.context() as old:
+        read = m._origin_render
+        old.setattr(
+            m, "_origin_render", lambda *a, **kw: read(*a, **kw, saved_segments={"axis": 0})
+        )
+        old.setattr(origintext, "inline_caption", lambda *_: None)
+        asset = _import(client, "archive.opju", raw)
+    color = dict(gid="axes_0.lines_0", prop="color", value="#7D29AB")
+    refused = _refused_save(client, asset, [*asset["imported_chart"]["overrides"], color])
+    params = refused["params"]
+    listed = {(p["gid"], p["prop"]) for p in params["original"]}
+    assert ("axes_0.legend", "handletextpad") in listed
+    assert (color["gid"], color["prop"]) not in listed

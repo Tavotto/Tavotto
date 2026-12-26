@@ -35,7 +35,7 @@ import { keyOf } from '@/lib/keymap'
 import { foreignProjectLabel } from '@/lib/projectLabel'
 import { apiUrlFor, currentProjectId } from '@/lib/session'
 import { focusLayoutPanel } from '@/store/workspace'
-import { ApiError, EngineError, backendErrorMsg, engineRender, originCopyPageError, originAxesLayoutEdit, originGuideRotationResets, originSourceLayoutEdit, originSpatialLayoutEdit, originLayerCaptionEdits, originSolidTextEdits, originSectorLabelsEdit, originSectorSizeEdits, originLegendLayoutEdits, originLegendMetricEdit, originPositionEdits, originAxisStyleEdits, saveOriginCopy } from '@/lib/api'
+import { ApiError, EngineError, backendErrorMsg, engineRender, originCopyPageError, originAxesLayoutEdit, originGuideRotationResets, originSourceLayoutEdit, originSpatialLayoutEdit, originLayerCaptionEdits, originSolidTextEdits, originSectorLabelsEdit, originSectorSizeEdits, originLegendLayoutEdits, originLegendMetricEdit, originPositionEdits, originAxisStyleEdits, originPreviewOriginals, saveOriginCopy } from '@/lib/api'
 import { msg } from '@/i18n'
 import { useSelectionStore } from '@/store/selectionStore'
 import { showOriginPageReference } from '@/store/originPageReference'
@@ -359,8 +359,7 @@ function SaveOriginCopyItem() {
           }
           if (!useDocumentStore.getState().doc.objects.includes(owner)) return
           if (patches && !chart) {
-            // 只有补齐旧面板缺的原图值才算来源样式；其余预览是按用户改过的值算出来的
-            setOverrides(owner.id, label, patches, true, cause instanceof ApiError && cause.body.code === 'origin_copy_column_styles')
+            setOverrides(owner.id, label, patches, true, originPreviewOriginals(cause))
             return
           }
           store.commit(label, d => {
@@ -380,7 +379,7 @@ function SaveOriginCopyItem() {
                 target.overrides = target.overrides.filter(p => p.prop !== 'loc_frac' || !reset.has(p.gid))
               }
               if (patches) upsertOverrides(target, patches)
-              if (before) target.sourceOverrides = followedSource(current(target.sourceOverrides!), before, target.overrides)
+              if (before) target.sourceOverrides = followedSource(current(target.sourceOverrides!), before, target.overrides, originPreviewOriginals(cause))
             }
           })
         } } : feedbackAction(),

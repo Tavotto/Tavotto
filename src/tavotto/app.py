@@ -1693,9 +1693,15 @@ def _plan_origin_page(body, project):
         _render_chart_snapshot, file_id, render_profile=hot.render_profile, **source_ref
     )
 
-    def preview_required(code, params):
+    def preview_required(code, params, native=()):
         # A proposed edit is only valid for the exact file the user saw.
         _assert_chart_source(hot.path, hot.source_sha256)
+        patches = params.get("patches") or params.get("floor_layout", {}).get("patches") or ()
+        # Values the project itself reads as, as opposed to ones derived from the
+        # user's edits: the page counts only the latter as modifications.
+        read = [*defaults, *native]
+        if original := [{"gid": p["gid"], "prop": p["prop"]} for p in patches if p in read]:
+            params = {**params, "original": original}
         return _import_error(code, 409, params)
 
     def layout_model():
@@ -2040,7 +2046,9 @@ def _plan_origin_page(body, project):
             overrides=[*retained, *extra],
         )
         return preview_required(
-            code, {"chart": chart, "source": chart_source, "patches": extra, **context}
+            code,
+            {"chart": chart, "source": chart_source, "patches": extra, **context},
+            native=new_defaults,
         )
 
     if archived_scatter:

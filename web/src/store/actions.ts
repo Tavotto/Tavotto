@@ -2549,8 +2549,8 @@ export function setOverrides(
   label: UiMessage,
   patches: { gid: string; prop: string; value: unknown }[],
   render: boolean | RenderPolicy = true,
-  /** 这批值来自原图版面更新提示：来源样式一起跟到新值（`followedSource`） */
-  followSource = false,
+  /** 这批值来自存工程副本前的预览时给：其中哪些地址是原图读出来的值（`followedSource`） */
+  original?: readonly { gid: string; prop: string }[],
 ): boolean {
   if (!patches.length) return true
   // /2 写入侧适配（同 setOverride：先换算再落盘；缺配对帧整批拒绝）
@@ -2562,9 +2562,9 @@ export function setOverrides(
     write = adapted
   }
   updateObject<PanelObject>(panelId, label, (o) => {
-    const before = followSource && o.sourceOverrides ? [...current(o.overrides)] : null
+    const before = original && o.sourceOverrides ? [...current(o.overrides)] : null
     upsertOverrides(o, write)
-    if (before) o.sourceOverrides = followedSource(current(o.sourceOverrides!), before, o.overrides)
+    if (before) o.sourceOverrides = followedSource(current(o.sourceOverrides!), before, o.overrides, original!)
   })
   const panel = findObject(panelId)
   if (panel?.type === 'panel') requestRender(panel, render)

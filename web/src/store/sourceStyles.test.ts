@@ -36,21 +36,51 @@ describe('来源样式与用户修改', () => {
     expect(JSON.stringify(restoredOverrides(now, SOURCE, [...now, ...SOURCE]))).toBe(JSON.stringify(SOURCE))
   })
 
-  it('版面更新提示改过的地址，来源跟着走；用户自己改的别处不动', () => {
+  const keys = (...list: PanelOverride[]) => list.map(({ gid, prop }) => ({ gid, prop }))
+
+  it('预览给的原图值来源跟着走；用户自己改的别处不动，撤掉的没改项也跟着撤', () => {
     const before = [...SOURCE.slice(0, 2), o('b', 'fontsize', 20)]
     const after = [o('a', 'color', '#222222'), before[2]]
-    const next = followedSource(SOURCE, before, after)
+    const next = followedSource(SOURCE, before, after, keys(after[0]))
     expect(userEdits(after, next)).toEqual([before[2]])
   })
 
-  it('预览把用户改过的值取了近似：来源不动，仍算用户修改，恢复回到原图值', () => {
-    const before = [...SOURCE.slice(0, 2), o('b', 'fontsize', 13.7)]
-    const after = [...SOURCE.slice(0, 2), o('b', 'fontsize', 14)]
-    const next = followedSource(SOURCE, before, after)
+  it('同一次预览里改过的项与没改过的项分开算', () => {
+    const before = [SOURCE[0], SOURCE[1], o('b', 'fontsize', 13.7)]
+    const after = [o('a', 'color', '#222222'), SOURCE[1], o('b', 'fontsize', 14)]
+    const next = followedSource(SOURCE, before, after, keys(after[0], after[2]))
+    expect(next).toContainEqual(o('a', 'color', '#222222'))
+    expect(next).toContainEqual(SOURCE[2])
+    expect(userEdits(after, next)).toEqual([after[2]])
+    expect(restoredOverrides(after, next, [after[2]])).toContainEqual(SOURCE[2])
+  })
+
+  it('用户改过的值取近似后正好等于原图值：不再算修改', () => {
+    const before = [...SOURCE.slice(0, 2), o('b', 'fontsize', 9.2)]
+    const after = structuredClone(SOURCE)
+    const next = followedSource(SOURCE, before, after, keys(SOURCE[2]))
+    expect(next).toEqual(SOURCE)
+    expect(userEdits(after, next)).toEqual([])
+  })
+
+  it('由用户修改推算出的值（不在原图值名单里）仍算修改，恢复时一起撤掉', () => {
+    const before = [o('a', 'color', '#111111'), o('a', 'linewidth', 2), o('b', 'fontsize', 20)]
+    const after = [before[0], o('a', 'linewidth', 3), before[2]]
+    const next = followedSource(SOURCE, before, after, [])
+    expect(userEdits(after, next)).toEqual([after[1], after[2]])
+    expect(restoredOverrides(after, next, [...after])).toEqual(SOURCE)
+  })
+
+  it.each([
+    ['删掉', SOURCE.slice(0, 2)],
+    ['清空', [...SOURCE.slice(0, 2), o('b', 'fontsize', null)]],
+  ])('用户%s了来源样式的那一项：预览补回别的值，来源不动', (_, before) => {
+    const after = [...SOURCE.slice(0, 2), o('b', 'fontsize', 11)]
+    const next = followedSource(SOURCE, before, after, keys(after[2]))
     expect(next).toEqual(SOURCE)
     expect(userEdits(after, next)).toEqual([after[2]])
-    expect(restoredOverrides(after, next, [after[2]])).toEqual(SOURCE)
   })
+
 })
 
 globalThis.fetch = (async () => new Response('{}', { status: 200 })) as typeof fetch
@@ -90,6 +120,22 @@ describe('带来源样式的面板：恢复与撤销', () => {
     expect(state()).toBe(before)
   })
 
+  it('预览后撤销、重做，修改与来源样式一起回到对应状态；「恢复」回到刚导入', async () => {
+    await boot()
+    const imported = state()
+    setOverrides('p1', { key: 'x' } as never, [{ gid: 'b', prop: 'fontsize', value: 13.7 }], false)
+    const edited = state()
+    setOverrides('p1', { key: 'y' } as never, [{ gid: 'b', prop: 'fontsize', value: 14 }], false, [])
+    const previewed = state()
+    expect(userEdits(panel().overrides, panel().sourceOverrides)).toEqual([o('b', 'fontsize', 14)])
+    undo()
+    expect(state()).toBe(edited)
+    useDocumentStore.getState().redo()
+    expect(state()).toBe(previewed)
+    resetOverrides('p1')
+    expect(state()).toBe(imported)
+  })
+
   it('刚导入没有可恢复的：不记历史、不改文档', async () => {
     await boot()
     const before = state()
@@ -108,7 +154,7 @@ describe('带来源样式的面板：恢复与撤销', () => {
   it('版面更新提示的值算来源：计数不变，一步撤销两份一起回去', async () => {
     await boot()
     const before = state()
-    setOverrides('p1', { key: 'x' } as never, [{ gid: 'b', prop: 'fontsize', value: 11 }], false, true)
+    setOverrides('p1', { key: 'x' } as never, [{ gid: 'b', prop: 'fontsize', value: 11 }], false, [{ gid: 'b', prop: 'fontsize' }])
     expect(panel().sourceOverrides).toContainEqual(o('b', 'fontsize', 11))
     expect(userEdits(panel().overrides, panel().sourceOverrides)).toEqual([])
     undo()

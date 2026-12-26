@@ -3414,6 +3414,12 @@ function originAxisLegends({ model, binding }: PanelChartState) {
   return result
 }
 
+/** 预览补丁里哪些地址给的是原图自己读出来的值（其余是按用户修改算出来的） */
+export function originPreviewOriginals(err: unknown): { gid: string; prop: string }[] {
+  const list = err instanceof ApiError ? (err.body.params as { original?: unknown } | null)?.original : null
+  return Array.isArray(list) ? list.filter((p) => typeof p?.gid === 'string' && typeof p.prop === 'string') : []
+}
+
 export function originSourceLayoutEdit(err: unknown, fileId: string, previous?: PanelChartState): {
   chart: PanelChartState
   source: ChartSourceRef
