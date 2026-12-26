@@ -142,3 +142,25 @@ def test_projection_retries_the_fitted_width_once_before_searching_again():
     assert q.projection_widths(a, pairs, {}, fitted={"p": 53.64}) == {"p": 53.64}
     assert q.projection_widths(a, pairs, {"p": 1}, fitted={"p": 53.64}) == {"p": 58.22}
     assert q.projection_widths(a, pairs, {}, fitted={"p": 11}) == {"p": 58.22}
+
+
+def test_spanning_projection_label_can_follow_its_own_top_but_not_float():
+    a = _analysis(a=[10, 40, 50, 80])
+    projected = a.mains[0]
+    projected.equal = True
+    projected.row_peers = ("b", "c", "d")
+    a.labels = [
+        q.Label(
+            m.gid + ".letter",
+            [m.plot[0], m.plot[1] - 3.4, m.plot[0] + 2, m.plot[1] - 0.4],
+            (0, 0),
+            i,
+            m.gid,
+        )
+        for i, m in enumerate(a.mains)
+    ]
+    assert not _bad(a)
+    a.labels[0].rect = [10, 25, 12, 28]
+    assert "label_offset" in _bad(a)
+    a.labels[0].rect = [10, 6.6, 12, 9.6]  # 旧组件与首行对齐也有效。
+    assert not _bad(a)

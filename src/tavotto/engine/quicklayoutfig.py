@@ -1121,7 +1121,19 @@ def check(
                 bad.append({"metric": metric, "refs": [ga, gb]})
     if a.labels and uniform_labels and label_grid:
         rects = {lab.group: lab.rect for lab in a.labels}
-        lines = [[rects[c[0].gid][1] for c in r if c[0].gid in rects] for r in rows]
+        lines = []
+        for row in rows:
+            tops = []
+            for col in row:
+                m = col[0]
+                label = rects.get(m.gid)
+                if label is None:
+                    continue
+                # 跨行等比例图可以居中。它的序号要么贴着本图，要么仍与第一排共线。
+                if m.row_peers and abs(m.ink[1] - label[3] - LABEL_PAD_MM) <= LABEL_TOL_MM:
+                    continue
+                tops.append(label[1])
+            lines.append(tops)
         lines += [[rects[g][1] for g in group if g in rects] for group in subrows or ()]
         lines += [
             [rects[m.gid][0] for r in rs for m in r[i] if m.gid in rects]
