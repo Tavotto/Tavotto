@@ -392,14 +392,18 @@ _PT_PROPS: dict[str, tuple[str, ...]] = {
 _AREA_PROPS = frozenset({("scatter", "size")})
 
 
-def _downscale_factor(manifest: dict, width_mm: float, target_mm: float) -> float:
+def _downscale_factor(
+    manifest: dict, width_mm: float, target_mm: float, *, original: bool = False
+) -> float:
     """整张图该缩到几倍：缩到目标宽度，但正文字号不缩到 `DOWNSCALE_FONT_PT` 以下。1.0 = 不用缩。"""
     sizes = sorted(
-        float(f["value"])
+        float(v)
         for e in manifest.get("elements") or []
         if e.get("role") in (*_TEXT_ROLES, "ticks", "legend")
         for f in e.get("editable") or []
-        if f.get("prop") == "fontsize" and _finite(f.get("value"))
+        if f.get("prop") == "fontsize"
+        and _finite(v := f.get("value_original", f.get("value")) if original else f.get("value"))
+        and v > 0
     )
     if not sizes or width_mm <= target_mm:
         return 1.0
@@ -1063,10 +1067,60 @@ def _better(a: tuple, b: tuple) -> bool:
     return abs(a[2] - b[2]) <= 1e-3 and a[3] < b[3] - 1e-3
 
 
-def _source_plot(p: Panel) -> list[float]:
-    """首次渲染的绘图区宽高。整张等比缩放的图按图幅计。后续轮次不能用已经拉伸的框作基准。"""
+def _original(e: dict, prop: str, length: int) -> list[float] | None:
+    for f in e.get("editable") or []:
+        if f.get("prop") != prop:
+            continue
+        v = f.get("value_original")
+        if isinstance(v, list) and len(v) == length and _finite(*v) and min(v[-2:]) > 0:
+            return v
+    return None
+
+
+def _script_boxes(p: Panel, target: float) -> dict[str, list[float]]:
+    """反复点击时只把脚本原样用作形变的参考，行列与相对位置仍按眼前的图认。
+
+    已有图幅覆盖时，当前图可能刚被上一次排版拉高了一倍。旧清单缺原值就按首次渲染量。
+    position 是图幅分数，原宽高也要来自同一份原样。这里只用宽高与并集尺寸，无须翻转 Y。
+    """
+    if not any(x.get("gid") == "figure" and x.get("prop") == "size_mm" for x in p.base):
+        return {}
+    m = p.manifest or {}
+    size = _original(_figure(m), "size_mm", 2)
+    if not size:
+        return {}
+    k = _downscale_factor(m, size[0], target, original=True)
+    w, h = size[0] * k, size[1] * k
+    boxes = {"figure": [0.0, 0.0, w, h]}
+    for ax in _main_axes(m):
+        pos = _original(ax, "position", 4)
+        if pos:
+            boxes[ax["gid"]] = [pos[0] * w, pos[1] * h, pos[2] * w, pos[3] * h]
+    return boxes
+
+
+def _source_plot(p: Panel, target: float) -> list[float]:
+    """首次渲染的绘图区宽高。整张等比缩放的图按图幅计。"""
+    boxes = _script_boxes(p, target)
+    if boxes:
+        keys = ["figure"] if p.equal_aspect else [e["gid"] for e in _main_axes(p.manifest or {})]
+        if keys and all(k in boxes for k in keys):
+            left, bottom, right, top = _union([boxes[k] for k in keys])
+            return [round(right - left, 4), round(top - bottom, 4)]
     x0, y0, x1, y1 = [0, 0, 1, 1] if p.equal_aspect else _box_rect(p)
     return [round((x1 - x0) * p.size_mm[0], 4), round((y1 - y0) * p.size_mm[1], 4)]
+
+
+def _source_axes(p: Panel, a: quicklayoutfig.Analysis, target: float) -> dict[str, list[float]]:
+    boxes = _script_boxes(p, target)
+    sizes = {}
+    for m in a.mains:
+        if m.gid in boxes:
+            w, h = boxes[m.gid][2:]
+        else:
+            w, h = m.plot[2] - m.plot[0], m.plot[3] - m.plot[1]
+        sizes[m.gid] = [round(w, 4), round(h, 4)]
+    return sizes
 
 
 def _box_rect(p: Panel) -> list[float]:
@@ -1338,7 +1392,17 @@ def _tidy_insides(
         before = list(p.patches)
         u = _box_rect(p)
         w, h = p.box[2], p.box[3]
-        q = Panel(key=p.key, rel_id=p.rel_id, base=before, box=list(p.box), render=p.render)
+        # 同一张图、同一份覆盖和同一个热态 worker。复用已验收的渲染，避免每张图首尾各多画一次。
+        q = Panel(
+            key=p.key,
+            rel_id=p.rel_id,
+            base=before,
+            box=list(p.box),
+            render=p.render,
+            manifest=p.manifest,
+            size_mm=list(p.size_mm),
+            equal_aspect=p.equal_aspect,
+        )
         try:
             plan_figure(
                 q,
@@ -1354,8 +1418,8 @@ def _tidy_insides(
                     "had": had[p.key],
                 },
             )  # fmt: skip
-            p.patches = q.patches
-            _render(p, p.patches)
+            p.patches, p.manifest = q.patches, q.manifest
+            p.size_mm, p.equal_aspect = q.size_mm, q.equal_aspect
             bad = check(panels, tw, gap_mm, padding, labels, label_pt, page_h=page_h)
             if bad and not _negligible(bad):
                 raise QuickLayoutError(
@@ -1528,7 +1592,7 @@ def plan(
     base_box = {p.key: list(p.box) for p in panels}
     base_inner = {p.key: _inner_widths(p.manifest) for p in panels}
     source_plots = (
-        {p.key: _source_plot(p) for p in panels}
+        {p.key: _source_plot(p, tw) for p in panels}
         if columns is None and not ratios and not intent
         else {}
     )
@@ -1701,11 +1765,27 @@ def plan(
         p.legend_cols.clear()
         _render(p, p.patches)
 
+    def clashes(p: Panel) -> bool:
+        return bool(_fresh(_clashes(p.manifest), had[p.key]))
+
+    def check_singles(result):
+        # 多子图的序号可以在后面的图内整理时挪开，单轴图到这里已定型。
+        # 柱顶数字还能抬起来，先试这一招。若仍压着，按既有规则自动少排一列。
+        bad = result[1]
+        if not bad or _negligible(bad):
+            for p in panels:
+                if len(base_inner[p.key]) != 1 or not clashes(p):
+                    continue
+                if _lift_bar_labels(p, had[p.key]) and not clashes(p):
+                    continue
+                bad.append({"metric": "clash", "ref": p.key})
+        return result
+
     first_error: QuickLayoutError | None = None
     best = None
     tried = columns
     try:
-        best = attempt(columns, fix_spec)
+        best = check_singles(attempt(columns, fix_spec))
     except QuickLayoutError as exc:
         if exc.code not in ("invalid_plan", "page_too_small"):
             raise
@@ -1719,7 +1799,7 @@ def plan(
         for cols in range(tried - 1, 0, -1):
             _each(panels, rewind, bind)
             try:
-                got = attempt(cols, fix_spec and len(spec_done) < len(panels), True)
+                got = check_singles(attempt(cols, fix_spec and len(spec_done) < len(panels), True))
             except QuickLayoutError as exc:
                 if exc.code not in ("invalid_plan", "page_too_small"):
                     raise
@@ -1753,7 +1833,7 @@ def plan(
         for cols in range(cur_cols + 1, min(MAX_COLUMNS, len(panels)) + 1):
             _each(panels, rewind, bind)
             try:
-                got = attempt(cols, fix_spec and len(spec_done) < len(panels), True)
+                got = check_singles(attempt(cols, fix_spec and len(spec_done) < len(panels), True))
             except QuickLayoutError as exc:
                 if exc.code not in ("invalid_plan", "page_too_small"):
                     raise
@@ -1821,6 +1901,7 @@ def plan(
             if not tidy_all():
                 break
             kept_state = {p.key: (list(p.patches), list(p.box)) for p in panels}
+            was_clear = not any(clashes(p) for p in panels)
             got = None
             try:
                 got = attempt(used[0], False, used[1])
@@ -1830,8 +1911,14 @@ def plan(
             moved = max(
                 abs(x - y) for p in panels for x, y in zip(p.box, kept_state[p.key][1], strict=True)
             )
-            if got is None or (got[1] and not _negligible(got[1])) or moved <= BOX_STABLE_MM:
-                for p in panels:  # 没有更好，或本来就稳了：回到整理好的那份
+            if (
+                got is None
+                or (got[1] and not _negligible(got[1]))
+                or moved <= BOX_STABLE_MM
+                or (was_clear and any(clashes(p) for p in panels))
+            ):
+                # 内部已经排清楚，外层再对齐却挤到了序号或共享标题，也保留上一份合格的结果。
+                for p in panels:
                     patches, box = kept_state[p.key]
                     p.patches, p.box = list(patches), list(box)
                     _render(p, p.patches)
@@ -1841,11 +1928,7 @@ def plan(
             tidy_all()
     # 图框都定了再抬柱顶数字：只在子图里面挪，不影响外层的占位
     _each(panels, lambda p: _lift_bar_labels(p, had[p.key]), bind)
-    worse = [
-        p
-        for p in panels
-        if len(base_inner[p.key]) >= 2 and _fresh(_clashes(p.manifest), had[p.key])
-    ]
+    worse = [p for p in panels if clashes(p)]
     if worse:  # 原图没有、排完才出现的重叠：不当成功交出去
         raise QuickLayoutError("not_converged", "clash", tuple(p.key for p in worse))
     # 固定不动的东西（锁定 / 旋转 / 位图，以及没选中的图）不许被盖住：整版一起往下让，图与图的相对位置不变
@@ -2021,7 +2104,8 @@ def plan_figure(
         raise QuickLayoutError("invalid_plan", "page too narrow")
     t_all = time.perf_counter()
     panel.patches = list(panel.base)
-    _render(panel, panel.patches)
+    if not inside or panel.manifest is None:
+        _render(panel, panel.patches)
     a = quicklayoutfig.analyze(panel.manifest or {})
     if len(a.mains) < 2:
         raise QuickLayoutError("too_few")
@@ -2055,11 +2139,7 @@ def plan_figure(
     # 列组按原图认一次、各轮不变；旧组件不认 `col_class`（没有回执）= 照旧列数相同就逐列对齐，验收也照旧
     classes = quicklayoutfig.column_classes(a)
     subrows = quicklayoutfig.find_subrows(a.mains)
-    source_plots = (
-        {m.gid: [round(m.plot[2] - m.plot[0], 4), round(m.plot[3] - m.plot[1], 4)] for m in a.mains}
-        if canvas == "keep" and not inside
-        else {}
-    )
+    source_plots = _source_axes(panel, a, tw) if canvas == "keep" and not inside else {}
     min_width: dict[str, float] = {}
     label_mode = a.label_mode
     spec_changed: set[str] = set()
@@ -2067,6 +2147,7 @@ def plan_figure(
     canvas_rects: list[list[float]] = []
     canvas_xy: list[list[float]] = []
     varied = False
+    last_failure = None
     lh = label_pt * PT_MM * 1.2
     lw = label_pt * PT_MM * 0.6 * 3
     if inside and label_mode == "canvas":
@@ -2238,6 +2319,13 @@ def plan_figure(
                 min_width = quicklayoutfig.tick_widths(a, panel.manifest or {}, pairs)
         if not bad:
             break
+        # 连续两轮输入、计划、实际覆盖和验收反馈完全一样才停。仍有进展的慢收敛图跑满轮数。
+        # 首轮会改图幅或规范，跟后续轮的职责不同。停在失败上仍按原判据报错。
+        if rnd > 1:
+            failure = (payload | {"round": 0}, plan_ops, panel.patches, bad, fresh)
+            if failure == last_failure:
+                break
+            last_failure = failure
     LOG.info("图内排版 总 %.2fs：%s", time.perf_counter() - t_all, bad or "ok")
     if bad:
         code = "figure_obstacle" if any(b["metric"] == "obstacle" for b in bad) else "not_converged"

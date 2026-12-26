@@ -717,3 +717,152 @@ def test_auto_layout_keeps_original_plot_shape_across_rounds(licensed):
     seen.clear()
     _plan([a, b], solver=spy, columns=2)
     assert all("source_plot_mm" not in r for r in seen)
+
+
+def _mark_clash_at_size(monkeypatch, predicate):
+    # 第一张图的一对文字在指定几何下才相挤，原图没有。用合成检测结果隔离排版事务。
+    issue = ("text-overlap", ("axes_0.ylabel", "axes_0.title"))
+    monkeypatch.setattr(
+        quicklayout, "_clashes", lambda m: {issue: 0.75} if m and predicate(*m["size_mm"]) else {}
+    )
+
+
+def test_tidy_restores_a_clean_pass_when_later_round_squeezes_the_title(licensed, monkeypatch):
+    _mark_clash_at_size(monkeypatch, lambda w, h: h > 50)
+    monkeypatch.setattr(quicklayout, "_inner_widths", lambda m: {"a": 25, "b": 25})
+    monkeypatch.setattr(quicklayout, "_tidy_insides", lambda *args, **kw: True)
+    attempts = 0
+
+    def solver(payload):
+        nonlocal attempts
+        attempts += payload["round"] == 1
+        out = _grid_solver(payload)
+        if attempts > 1:
+            for op in out["ops"]:
+                if "h" in op:
+                    op["h"] = 52
+        return out
+
+    ps = [_shrinking(k, lambda *_: 0)[0] for k in "ab"]
+    out = _plan(ps, solver=solver, figure_solver=lambda _: {})
+    assert attempts == 2
+    assert all(p["box"][3] == 50 for p in out["panels"])
+    assert all(p.manifest["size_mm"][1] == 50 for p in ps)
+
+
+def test_two_single_figures_with_new_clashes_retry_one_column(licensed, monkeypatch):
+    _mark_clash_at_size(monkeypatch, lambda w, h: 60 < w < 100)
+    ps = [_shrinking(k, lambda *_: 0)[0] for k in "ab"]
+    out = _plan(ps)
+    assert out["grid"]["cols"] == 1
+    assert {"code": "columns_reduced", "ref": "", "count": 1} in out["notes"]
+    assert all(p.manifest["size_mm"][0] == 147 for p in ps)
+
+
+@pytest.mark.parametrize("options", [{"columns": 2}, {"canvas": "keep"}])
+def test_unavoidable_new_clash_not_reported_as_success(licensed, monkeypatch, options):
+    _mark_clash_at_size(monkeypatch, lambda w, h: w > 60)
+    ps = [_shrinking(k, lambda *_: 0)[0] for k in "ab"]
+    with pytest.raises(quicklayout.QuickLayoutError, match="clash") as raised:
+        _plan(ps, **options)
+    assert raised.value.refs == ("a", "b")
+
+
+def test_identical_inner_plan_and_feedback_stop_before_ten_rounds(licensed, monkeypatch):
+    seen = []
+
+    def render(patches):
+        man = _manifest([100, 60], [0.16, 0.2, 0.3, 0.5])
+        man["elements"].append(
+            {**man["elements"][1], "gid": "axes_1", "bbox": [0.6, 0.2, 0.3, 0.5]}
+        )
+        return {"manifest": man}
+
+    def solver(payload):
+        seen.append(payload["round"])
+        ops = [{"op": "figure.size", "ref": "f", "w": 100, "h": 60}]
+        for ax in payload["axes"]:
+            x, y, w, h = ax["bbox"]
+            ops.append(
+                {
+                    "op": "axes.position",
+                    "ref": "f",
+                    "element_ref": ax["ref"],
+                    "x": x,
+                    "y": y,
+                    "w": w,
+                    "h": h,
+                }
+            )
+        return {"ops": ops}
+
+    p = quicklayout.Panel(key="k", rel_id="f.py", base=[], box=[0, 0, 100, 60], render=render)
+    monkeypatch.setattr(
+        quicklayout.quicklayoutfig, "check", lambda *args, **kw: [{"metric": "edge"}]
+    )
+    with pytest.raises(quicklayout.QuickLayoutError, match="edge"):
+        quicklayout.plan_figure(
+            p,
+            page={"w": 100, "h": 60},
+            target="page",
+            profile={},
+            label_pt=8,
+            solver=solver,
+            fix_spec=False,
+        )
+    assert 2 <= len(seen) <= 4
+
+
+def _already_arranged():
+    m = _manifest([90, 178], [0.12, 0.1, 0.3, 0.8])
+    fig, first = m["elements"]
+    second = {**first, "gid": "axes_1", "bbox": [0.62, 0.1, 0.3, 0.8]}
+    m["elements"].append(second)
+    fig["editable"] = [{"prop": "size_mm", "value": [90, 178], "value_original": [180, 120]}]
+    for e, x in ((first, 0.1), (second, 0.5)):
+        e["editable"] = [
+            {"prop": "position", "value_original": [x, 0.2, 0.35, 0.6]},
+            {"prop": "aspect", "value": "auto"},
+        ]
+    base = [{"gid": "figure", "prop": "size_mm", "value": [90, 178]}]
+    base.extend({"gid": e["gid"], "prop": "position", "value": e["bbox"]} for e in (first, second))
+    return quicklayout.Panel(
+        key="k",
+        rel_id="plot.py",
+        base=base,
+        box=[0, 0, 90, 178],
+        render=lambda _: {"manifest": m},
+        manifest=m,
+        size_mm=m["size_mm"],
+    )
+
+
+def test_repeated_click_uses_the_script_plot_for_the_height_limit(licensed):
+    p = _already_arranged()
+    seen = []
+
+    def solver(payload):
+        seen.extend(ax["source_plot_mm"] for ax in payload["axes"])
+        return {"error": "page_too_small"}
+
+    with pytest.raises(quicklayout.QuickLayoutError, match="page_too_small"):
+        quicklayout.plan_figure(
+            p,
+            page={"w": 90, "h": 178},
+            target="page",
+            canvas="keep",
+            profile={},
+            label_pt=8,
+            solver=solver,
+            fix_spec=False,
+        )
+    assert seen == [[63, 72], [63, 72]]
+    assert quicklayout._source_plot(p, 90) == [135, 72]
+
+
+def test_missing_original_position_falls_back_to_the_measured_frame():
+    p = _already_arranged()
+    p.manifest["elements"][1]["editable"][0]["value_original"] = [1, 2, 0, 3]
+    assert quicklayout._source_plot(p, 90) == [72, 142.4]
+    p.equal_aspect = True
+    assert quicklayout._source_plot(p, 90) == [180, 120]
