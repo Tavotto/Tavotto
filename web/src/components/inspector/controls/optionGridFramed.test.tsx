@@ -37,7 +37,7 @@ describe('OptionGrid framed', () => {
     }
   })
 
-  it('framed：只有选中的那一格带 1px 内描边（inset-ring-thumb-frame），其它格没有；选中态仍是浮起 + 字重（不只靠颜色）', async () => {
+  it('framed：只有选中的那一格带 1.5px 内描边（inset-ring-thumb-frame），其它格没有；选中态仍是浮起 + 字重（不只靠颜色）', async () => {
     const { host, done } = await render(true)
     expect(cell(host, 'a').className).toContain('inset-ring')
     expect(cell(host, 'a').className).toContain('inset-ring-thumb-frame')
@@ -51,7 +51,7 @@ describe('index.css：--color-thumb-frame 浅色透明、暗色（两段逐字�
   const css = readFileSync(`${process.cwd()}/src/index.css`, 'utf8')
   it('一处透明、两处暗色表里同值', () => {
     expect(css.match(/--color-thumb-frame: transparent;/g)).toHaveLength(1)
-    const dark = css.match(/--color-thumb-frame: color-mix\(in srgb, var\(--color-ink\) 38%, transparent\);/g)
+    const dark = css.match(/--color-thumb-frame: color-mix\(in srgb, var\(--color-ink\) 64%, transparent\);/g)
     expect(dark).toHaveLength(2)
   })
 })

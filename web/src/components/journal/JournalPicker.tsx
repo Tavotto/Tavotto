@@ -234,7 +234,7 @@ export function JournalPicker({
           {...triggerAnchor}
           className={cn('w-65 min-w-0 shrink justify-between', triggerClassName)}
         >
-          <span className={cn('min-w-0 truncate', pending && 'text-ink-3')}>{pending?.label ?? ref?.label ?? jt('pick')}</span>
+          <span className={cn('min-w-0 truncate', (pending || !ref) && 'text-ink-3')}>{pending?.label ?? ref?.label ?? jt('pick')}</span>
           {pending ? (
             <Spinner size={ICON_SIZE.xs} aria-hidden className="shrink-0 text-ink-3" />
           ) : (
