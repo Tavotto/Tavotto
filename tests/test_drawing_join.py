@@ -275,3 +275,53 @@ def test_bench_compare_refuses_to_claim_speedups_for_unmatched_measurements(fiel
         other[field] = 11
     with pytest.raises(ValueError):
         compare([before], [other])
+
+
+def test_extending_a_curved_shaft_only_solves_nearby_tangents(monkeypatch):
+    # 刚到 t=1 时正好与尖端相差 2 mm。不能为远处的试探点计算 141 次手柄。
+    measured = 0
+    distance = drawclean._d
+
+    def count(*args):
+        nonlocal measured
+        measured += 1
+        return distance(*args)
+
+    monkeypatch.setattr(drawclean, "_d", count)
+    curve = ((5.0, 3.0), (20.0, 2.0), (38.0, 18.0), (50.0, 18.0))
+    assert drawclean._run_on(curve, (52.0, 18.0), 2.0) == (curve[1], (40.0, 18.0))
+    assert 0 < measured < 12
+    measured = 0
+    assert drawclean._run_on(curve, (52.0, 11.0), 2.0) is None
+    assert not measured
+
+
+def test_tip_candidate_filter_matches_every_parameter_without_shortcuts(monkeypatch):
+    # 比较被接纳的两侧手柄本身，不能只比是否匹配。覆盖截短、向外延长和误差边界两侧。
+    rng = random.Random(973)
+    cases = []
+    for i in range(160):
+        x, y = rng.choice([0, 20, -100, 1e6]), rng.choice([0, -25, 900])
+        curve = [(x + rng.uniform(-30, 30), y + rng.uniform(-20, 20)) for _ in range(4)]
+        if i % 7 == 0:
+            curve[1] = curve[0]
+        if i % 9 == 0:
+            curve[2] = curve[3]
+        t = (0.8, 1.0, 1.5, 0.8 + rng.randrange(141) / 200)[i % 4]
+        u = 1 - t
+        trim = rng.choice([0.0, 0.05, 0.4, 1.75, 8.0])
+        pos, tangent = [], []
+        for a, b, c, d in zip(*curve):
+            pos.append(a * u**3 + 3 * b * u**2 * t + 3 * c * u * t**2 + d * t**3)
+            tangent.append((b - a) * u**2 + 2 * (c - b) * u * t + (d - c) * t**2)
+        length = math.hypot(*tangent) or 1.0
+        extra = rng.choice([0, 0.1 - 1e-12, 0.1 + 1e-12, 2.5])
+        tip = tuple(p + (trim + extra) * v / length for p, v in zip(pos, tangent))
+        cases.append((tuple(curve), tip, trim))
+    cases.append((((0, 0),) * 4, (0, 0), 0.1))
+    actual = [drawclean._run_on(*case) for case in cases]
+    assert any(v is None for v in actual) and any(v is not None for v in actual)
+    monkeypatch.setattr(
+        drawclean, "_tip_candidates", lambda *_: (0.8 + k / 200 for k in range(141))
+    )
+    assert actual == [drawclean._run_on(*case) for case in cases]
