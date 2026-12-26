@@ -11,6 +11,10 @@ _DEPTH_STEP = _DEPTH_RANGE + 16
 _DEPTH_MINOR = _DEPTH_RANGE + 40
 
 
+# Shown, Origin's default grey, half a point.
+_PLANE_BORDER = bytes.fromhex("00001700000000 00fa00")
+
+
 def _roll_origin(elev, azim):
     # The native camera switches its upright direction from world Z to world Y
     # near either pole. The directional cosine used by this switch is a float32.
@@ -98,6 +102,7 @@ def camera(
     tick_styles=None,
     tick_marks=None,
     secondary_z=None,
+    undrawn=None,
 ):
     matches = [
         end
@@ -517,6 +522,19 @@ def camera(
         source, _ = opju.depth_settings(
             raw, start, stop, user_parameter=True, plot_index=plot_index
         )
+    if any("value" in plane for plane in planes):
+        # The plane border pen is shared by the user's sections and the walls.
+        # Only the shown, default pen and an unfilled side wall are verified;
+        # otherwise the borders are left out and the page says so.
+        wall = lengths_offset - 48
+        walled = b[wall + 2] & 1
+        if b[lengths_offset + 74 : lengths_offset + 84] != _PLANE_BORDER or (
+            walled and opju.optional_color(b, wall + 16) != "none"
+        ):
+            if undrawn is not None:
+                undrawn.append("wall_border")
+        elif walled:
+            view["side_wall"] = True
     projection = dict(
         limits=[low, high],
         step=step,
@@ -891,7 +909,17 @@ def add_plane_bars(raw, curves, locations, records, use, add, remember, *, index
 
 
 def add_series(
-    raw, curves, locations, stop, use_bound_column, add, remember, camera, *, ordinates=None
+    raw,
+    curves,
+    locations,
+    stop,
+    use_bound_column,
+    add,
+    remember,
+    camera,
+    *,
+    ordinates=None,
+    shaded,
 ):
     if not origingroupstyle.sequential_group(curves):
         raise opju.OriginFormatError("Unsupported 3D group binding")
@@ -940,6 +968,9 @@ def add_series(
             yerr=e,
         )
         style = dict(marker="o", markeredgewidth=0)
+        if shaded:
+            # Origin lights every 3D symbol; shape 2, the one read here, is a sphere.
+            style["marker_shading"] = "sphere"
         links = {}
         if i == 0:
             style.update(

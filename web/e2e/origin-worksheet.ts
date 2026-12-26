@@ -1080,7 +1080,7 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
       if (scaledLegend) expect(originalLegendSize).toBe(18.26)
       if (symbolLegend) {
         expect(originalLegendSize).toBe(19.36)
-        expect(original.patches).toContainEqual({ gid: 'axes_0.legend', prop: 'edgecolor', value: 'none' })
+        expect(original.patches).toContainEqual({ gid: 'axes_0.legend', prop: 'frameon', value: false })
       }
       const rail = page.locator('[data-rail="style"]')
       if (await rail.getAttribute('aria-expanded') !== 'true') await rail.click()

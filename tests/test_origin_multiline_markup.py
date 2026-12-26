@@ -1,5 +1,6 @@
 """Origin 2027 ends an inline run with its line: styled multiline labels repeat it per line."""
 
+import re
 from pathlib import Path
 
 import pytest
@@ -8,7 +9,6 @@ from support.origin_http import post_origin_copy, read_origin_copy
 from tavotto.engine import originchart, origintext, originwrite
 from tavotto.engine.opju import OriginFormatError
 from test_chart_native_api import _render, project as _native_project
-from test_origin_sunburst import _open
 
 project = _native_project
 PIE = Path(__file__).parent / "fixtures/origin/originlab/PieCat.opju"
@@ -103,28 +103,196 @@ def test_new_wording_keeps_a_font_set_on_the_whole_caption(newline):
     assert expected in record
 
 
+MARKUP = Path(__file__).parent / "fixtures/origin/markup/multiline-markup.opju"
+
+
+def _note(client, page, text="alpha\nbeta)", sample=MARKUP):
+    response = client.post(
+        f"/api/assets/import?name=markup.opju&page={page}", data=sample.read_bytes()
+    )
+    assert response.status_code == 201, response.get_json()
+    imported = response.get_json()["imported_chart"]
+    items = imported["chart"]["model"]["texts"]
+    gid = next(
+        e["gid"] for e in imported["overrides"] if e["prop"] == "text" and e["value"] == text
+    )
+    return response.get_json()["id"], imported, gid, items[int(gid.rpartition("_")[2])]
+
+
 @pytest.mark.parametrize(
-    ("page", "prop", "value"),
-    [("Italic", "style", "italic"), ("Bold", "weight", "bold"), ("Color", "color", "#00ff00")],
+    ("page", "run"),
+    [
+        ("Italic", {"style": "italic"}),
+        ("Bold", {"weight": "bold"}),
+        ("Color", {"color": "#00FF00"}),
+        ("Size", {"scale": 1.5}),
+        ("Font", {"family": "Courier New"}),
+        ("Nest", {"weight": "bold", "style": "italic"}),
+    ],
 )
-def test_runs_that_origin_applied_to_both_lines_are_read_from_its_own_file(
-    project, page, prop, value
-):
+def test_the_styled_first_line_is_drawn_in_its_own_style(project, page, run):
+    text = "alpha\nbeta))" if page == "Nest" else "alpha\nbeta)"
+    *_, item = _note(project[0], page, text)
+    assert item["runs"]["lines"] == [[{"text": "alpha", **run}], [{"text": text[6:]}]]
+
+
+@pytest.mark.parametrize("page", "Italic Bold Color Size Font Nest Under Paren".split())
+def test_no_page_reports_formatting_that_was_left_out(page):
+    _, _, _, diagnostics = originchart.import_page(
+        MARKUP.read_bytes(), {"tavotto": "t", "matplotlib": "t", "numpy": "t"}, page=page
+    )
+    assert "text_appearance" not in diagnostics
+
+
+@pytest.mark.parametrize(("text", "italic"), [("gamma\ndelta)", True), ("gamma", False)])
+def test_new_words_keep_the_line_styles_only_while_the_lines_match(project, text, italic):
     client = project[0]
-    data = (PIE.parents[1] / "markup/multiline-markup.opju").read_bytes()
-    opened = _open(client, data, "multiline.opju", page)
-    notes = {}
-    for element in _render(client, opened[1]["chart"], opened[1]["overrides"], file=opened[0])[
-        "manifest"
-    ]["elements"]:
-        values = {f["prop"]: f["value"] for f in element.get("editable", [])}
-        if "alpha" in str(values.get("text")):
-            notes[values["text"].replace("\r", "")] = values[prop]
-    # Origin drew the second line of the other label plain, with a stray parenthesis.
-    assert notes.pop("alpha\nbeta") == value
-    assert [(text.endswith("beta)"), styled != value) for text, styled in notes.items()] == [
-        (True, True)
+    file, opened, gid, _ = _note(client, "Italic")
+    patches = [e for e in opened["overrides"] if (e["gid"], e["prop"]) != (gid, "text")]
+    patches.append({"gid": gid, "prop": "text", "value": text})
+    svg = _render(client, opened["chart"], patches, file=file)["svg"]
+    element = re.search(r"<text [^>]*>gamma</text>", svg)[0]
+    assert ("italic" in element) is italic
+
+
+def test_a_new_weight_on_a_mixed_note_is_refused_at_save(project):
+    client = project[0]
+    file, opened, gid, _ = _note(client, "Italic")
+    patches = [*opened["overrides"], {"gid": gid, "prop": "weight", "value": "bold"}]
+    hot = _render(client, opened["chart"], patches, file=file)
+    saved = post_origin_copy(
+        client, file, opened, chart=opened["chart"], patches=patches, render=hot
+    )
+    assert saved.status_code >= 400
+
+
+@pytest.mark.parametrize(
+    ("native", "runs"),
+    [
+        (
+            "\\g(a)-\\b(Fe)\\-(2)O\\-(3)",
+            [{"text": "α-"}, {"text": "Fe", "weight": "bold"}, {"text": "₂O₃"}],
+        ),
+        ("10\\+(3) \\i(k)", [{"text": "10³ "}, {"text": "k", "style": "italic"}]),
+        ("\\i(\\g(m)m)", [{"text": "μm", "style": "italic"}]),
+    ],
+)
+def test_scripts_and_greek_keep_their_run_styles(native, runs):
+    assert origintext.inline_runs(native, 0) == ([runs], 100)
+
+
+def test_an_unverified_command_is_not_shown_as_text():
+    assert not origintext.has_commands("\\l(1) %(1) \\(40)")
+    assert origintext.has_commands("\\ad(x)")
+    assert origintext.inline_caption("\\ad(x)", 0) is None
+
+
+RICH = MARKUP.with_name("rich-notes.opju")
+ENGINE = {"tavotto": "t", "matplotlib": "t", "numpy": "t"}
+
+
+@pytest.mark.parametrize(
+    ("page", "drawn"),
+    [
+        (
+            "Words",
+            [
+                [("Sample", "bold"), (" ", None), ("n", "italic"), (" = 5", None)],
+                [("an ", None), ("under", "underline"), (" word", None)],
+            ],
+        ),
+        (
+            "Inks",
+            [
+                [("red", "#FF0000"), (" and ", None), ("blue", "#0000FF")],
+                [("Big", 1.5), (" small", None)],
+            ],
+        ),
+    ],
+)
+def test_common_mixed_notes_keep_each_run(page, drawn):
+    _, chart, _, diagnostics = originchart.import_page(RICH.read_bytes(), ENGINE, page=page)
+    found = [
+        [
+            (
+                run["text"],
+                run.get("weight")
+                or run.get("style")
+                or ("underline" if run.get("underline") else None)
+                or run.get("color")
+                or run.get("scale"),
+            )
+            for run in item["runs"]["lines"][0]
+        ]
+        for item in chart["model"]["texts"]
+        if "runs" in item
     ]
+    assert sorted(found, key=str) == sorted(drawn, key=str)
+    assert "text_appearance" not in diagnostics
+
+
+@pytest.mark.parametrize(
+    ("source", "advances"),
+    [
+        # Measured on Origin 2027 at 36 pt and 300 dpi (150 px an em).
+        ("X\r\na\\-(1)\r\nX", [165, 203]),
+        ("X\r\na\\+(1)\r\nX", [187, 165]),
+        ("a\\-(1)\r\nX\r\nX", [203, 165]),
+        ("X\r\na\\-(1)b\\+(2)\r\nX", [187, 203]),
+        ("a\\-(1)\r\na\\-(2)\r\nX", [203, 203]),
+    ],
+)
+def test_a_script_opens_its_line_as_origin_does(source, advances):
+    lines = [[{"text": "x"}]] * 3
+    scripts = origintext.line_scripts(source)
+    measured = origintext.line_pitch(lines, 150, scripts=scripts)
+    assert measured == pytest.approx(advances, abs=1.5)
+
+
+def test_the_editable_text_of_a_mixed_note_is_drawn_run_by_run(project):
+    client = project[0]
+    response = client.post("/api/assets/import?name=rich.opju&page=Words", data=RICH.read_bytes())
+    assert response.status_code == 201, response.get_json()
+    imported = response.get_json()["imported_chart"]
+    svg = _render(client, imported["chart"], imported["overrides"], file=response.get_json()["id"])[
+        "svg"
+    ]
+    element = re.search(r"<text [^>]*>Sample</text>", svg)[0]
+    assert "font-weight: 700" in element
+
+
+@pytest.mark.parametrize(
+    ("sample", "page", "text", "status"),
+    [
+        (MARKUP, "Size", "alpha\nbeta)", 201),
+        # Lines around a script follow the saved size, which the kept box cannot
+        # confirm after replay: refused rather than saved somewhere else.
+        (RICH, "Lines", "A\nα$_{1}$\nnote", 409),
+    ],
+)
+def test_a_new_size_on_a_mixed_note_reopens_or_is_refused(project, sample, page, text, status):
+    client = project[0]
+    file, opened, gid, _ = _note(client, page, text, sample)
+    patches = [e for e in opened["overrides"] if (e["gid"], e["prop"]) != (gid, "fontsize")]
+    patches.append({"gid": gid, "prop": "fontsize", "value": 40})
+    hot = _render(client, opened["chart"], patches, file=file)
+    saved = post_origin_copy(
+        client, file, opened, chart=opened["chart"], patches=patches, render=hot
+    )
+    assert saved.status_code == status, saved.get_json()
+    if status != 201:
+        return
+    again = client.post(
+        f"/api/assets/import?name=again.opju&page={page}", data=read_origin_copy(saved.get_json())
+    ).get_json()
+    cold = _render(
+        client,
+        again["imported_chart"]["chart"],
+        again["imported_chart"]["overrides"],
+        file=again["id"],
+    )
+    # The source identifiers name the file, which the copy changed.
+    assert re.sub(r"tvsrc_\w+", "", hot["svg"]) == re.sub(r"tvsrc_\w+", "", cold["svg"])
 
 
 @pytest.mark.parametrize(
@@ -167,3 +335,74 @@ def test_bold_then_not_bold_returns_the_original_bytes(native):
     bold, size = origintext.edited(native, 20, {"weight": "bold"})
     assert bold != native
     assert origintext.edited(bold, size, {"weight": "normal"}) == (native, size)
+
+
+def _reopen(client, saved, page="Paren"):
+    copy = read_origin_copy(saved.get_json())
+    response = client.post(f"/api/assets/import?name=again.opju&page={page}", data=copy)
+    assert response.status_code == 201, response.get_json()
+    return copy, response.get_json()["imported_chart"]
+
+
+@pytest.mark.parametrize(
+    "typed", [r"mass \b(before) x", r"\ad(x) kept", r"\f:Nope Face(z) y", r"\i(a) \b(b)"]
+)
+@pytest.mark.parametrize(
+    "gid", ["fig.texts_0", "axes_0.xlabel", "axes_0.ylabel", "axes_0.legend.texts_0"]
+)
+def test_a_copy_with_typed_commands_is_never_left_unopenable(project, gid, typed):
+    client = project[0]
+    file, opened, *_ = _note(client, "Paren", "1 first)")
+    patches = [e for e in opened["overrides"] if (e["gid"], e["prop"]) != (gid, "text")]
+    patches.append({"gid": gid, "prop": "text", "value": typed})
+    hot = _render(client, opened["chart"], patches, file=file)
+    saved = post_origin_copy(
+        client, file, opened, chart=opened["chart"], patches=patches, render=hot
+    )
+    # The preview draws typed commands as written while Origin would read them,
+    # so a save may be refused. A copy that is handed out has to open.
+    if saved.status_code == 201:
+        _reopen(client, saved)
+
+
+@pytest.mark.parametrize("new", ["plain words", "gamma\ndelta", "a\nb\nc"])
+def test_a_note_given_another_number_of_lines_saves_and_reopens(project, new):
+    client = project[0]
+    file, opened, gid, _ = _note(client, "Italic")
+    patches = [e for e in opened["overrides"] if (e["gid"], e["prop"]) != (gid, "text")]
+    patches.append({"gid": gid, "prop": "text", "value": new})
+    hot = _render(client, opened["chart"], patches, file=file)
+    saved = post_origin_copy(
+        client, file, opened, chart=opened["chart"], patches=patches, render=hot
+    )
+    assert saved.status_code == 201, saved.get_json()
+    _, again = _reopen(client, saved, "Italic")
+    cold = _render(client, again["chart"], again["overrides"], file="again - Italic.svg")
+    assert re.sub(r"tvsrc_\w+", "", hot["svg"]) == re.sub(r"tvsrc_\w+", "", cold["svg"])
+
+
+def test_an_unreadable_command_opens_as_its_words_and_stays_in_the_file():
+    raw = MARKUP.read_bytes()
+    fields = {}
+    _, _, edits, _ = originchart.import_page(raw, ENGINE, fields=fields, page="Paren")
+    edit = dict(gid="fig.texts_0", prop="text", value=r"\ad(x) \i(kept)")
+    scaffold = {
+        "gid_roles": {"fig.texts_0": "text:note1"},
+        "roles": {"text:note1": {"primary_gid": "fig.texts_0"}},
+    }
+    project = originwrite.prepare(raw, fields, scaffold, edits, [*edits, edit])
+    _, chart, edits, notices = originchart.import_page(project, ENGINE, page="Paren")
+    shown = {e["gid"]: e["value"] for e in edits if e["prop"] == "text"}
+    assert shown["fig.texts_0"] == "x kept"
+    assert "text_appearance" in notices
+    assert rb"\ad(x) \i(kept)" in project
+
+
+def test_line_spacing_that_cannot_be_worked_out_is_ordinary(monkeypatch):
+    def unknown(source):
+        raise OriginFormatError("Unresolved line positions around stacked scripts")
+
+    monkeypatch.setattr(origintext, "line_scripts", unknown)
+    _, chart, _, notices = originchart.import_page(MARKUP.read_bytes(), ENGINE, page="Italic")
+    assert "text_appearance" in notices
+    assert all(item["runs"]["pitch"] == pytest.approx([1.233]) for item in chart["model"]["texts"])

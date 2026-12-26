@@ -20,7 +20,14 @@ from contextlib import ExitStack, contextmanager
 from decimal import Decimal
 from functools import partial
 
-from tavotto.engine import chartbars, chartlooks, chartmodel, chartprofile, chartstacks
+from tavotto.engine import (
+    chartbars,
+    chartlooks,
+    chartmodel,
+    chartprofile,
+    chartstacks,
+    mixedtext,
+)
 from tavotto.engine.chartprofile import LEGACY_PROFILE
 from tavotto.svgcoord import apply, viewbox_to_pt
 
@@ -78,7 +85,7 @@ def _tick_clearances(model, configs, axes, label_tables, row_tables):
                 continue
             if isinstance(pad, dict):
                 # 旋转坐标轴的间距只沿边的法线走，不能换成屏幕竖直方向的摆法。
-                if "rotation" in cfg:
+                if "rotation" in cfg and "anchor" in pad and chartlooks.applies("rotated_layers"):
                     pad = {k: v for k, v in pad.items() if k != "anchor"}
                 result.append((axis, pad))
             # 不按刻度臂长摆的轴（无刻度线的热图、类目行）偏移照样生效。
@@ -176,6 +183,40 @@ def _svg_renderer(archive_order, *, metric_compatible_fonts=False):
 
             stack.enter_context(cbook._setattr_cm(backend_svg, RendererSVG=StableClips))
         yield orders
+
+
+def _draw_data_on_top(ax):
+    """坐标轴垫到数据下面，中心在框内的符号整枚画出（Origin 的“数据画在坐标轴之上”）。"""
+    import numpy as np
+    from matplotlib.collections import PathCollection
+
+    ax.set_axisbelow(True)
+    for spine in ax.spines.values():
+        spine.set_zorder(0.6)
+
+    def unclip(artist, points):
+        paint = artist.draw
+        # 本来就不裁剪的（画在框外的气泡大小图例）保持原样
+        clipped = artist.get_clip_on()
+
+        def draw(renderer):
+            # 画的时候才看范围：改过坐标范围后，框外的点仍要裁掉
+            xy = np.asarray(points(), float)
+            xy = xy[np.isfinite(xy).all(axis=1)]
+            (left, right), (bottom, top) = sorted(ax.get_xlim()), sorted(ax.get_ylim())
+            inside = ((xy >= (left, bottom)) & (xy <= (right, top))).all()
+            artist.set_clip_on(clipped and not inside)
+            paint(renderer)
+
+        artist.draw = draw
+
+    for line in ax.lines:
+        # 带符号的线：点全在框内时线段也在框内，放开裁剪只影响贴边的符号
+        if line.get_marker() not in ("None", "", None):
+            unclip(line, line.get_xydata)
+    for collection in ax.collections:
+        if isinstance(collection, PathCollection):
+            unclip(collection, collection.get_offsets)
 
 
 def scaffold_fragment(
@@ -904,6 +945,11 @@ def _add_chart_axes(
     elif depth := ax_cfg.get("depth_projection"):
         ax.depth_projection = depth
         ax.position_guides()
+        if "floor_fill" in depth:
+            floor = chartdepth.DepthFloor(ax, depth)
+            floor.set_gid("tv-depth-floor-" + ax_cfg["id"])
+            floor.set_zorder(0.6)
+            ax.add_artist(floor)
         z_grid = ax_cfg.get("gridlines", {}).get("z_major")
         if z_grid and z_grid["visible"]:
             grid = chartdepth.DepthGrid(ax, depth, z_grid, render_scale)
@@ -918,6 +964,12 @@ def _add_chart_axes(
             role = "axes:" + ax_cfg["id"]
             current = ownership[role]
             ownership[role] = [*(current if isinstance(current, list) else [current]), guide]
+            if guide.marks_planes:
+                walls = chartdepth.DepthWalls(ax, depth, render_scale)
+                walls.set_gid("tv-depth-walls-" + ax_cfg["id"])
+                walls.set_zorder(1.45)
+                ax.add_artist(walls)
+                ownership[role].append(walls)
     if "direction_arrows" in ax_cfg:
         _direction_arrows(ax, ax_cfg, ownership, render_scale, overlays=False)
     return ax, linked_frame
@@ -1196,6 +1248,18 @@ def _scaffold_fragment(
                 )
             if anchor and anchor.get("space") != "axes":
                 artist._tavotto_data_axes = ax
+            runs, step = item.get("runs"), item.get("line_step")
+            if runs or step:
+                runs = runs or dict(lines=[], color=item["color"], follow=False)
+                mixedtext.set_runs(
+                    artist,
+                    runs["lines"],
+                    plain="\n".join("".join(r["text"] for r in line) for line in runs["lines"]),
+                    color=runs["color"],
+                    follow=runs["follow"],
+                    pitch=runs.get("pitch"),
+                    step=step,
+                )
             artist.set_gid("tv-text-" + item["id"])
             ownership["text:" + item["id"]] = artist
         for item in model.get("tables", []):
@@ -2349,6 +2413,25 @@ def _scaffold_fragment(
             for spine in ax.spines.values():
                 spine.set_linewidth(width)
             ax.tick_params(axis="x", which="both", width=width)
+        if rim := ax_cfg.get("polar", {}).get("category_rim"):
+            width = rim["linewidth"] / render_scale
+            spine = ax.spines["polar"]
+            spine.set_linewidth(width)
+            spine.set_edgecolor(rim["color"])
+            spine.set_visible(rim["visible"])
+            for level, share in (("major", 1), ("minor", 0.5)):
+                direction = rim[level]
+                # 角度轴的外侧刻度是 tick2；次刻度长度是主刻度的一半。
+                ax.tick_params(
+                    axis="x",
+                    which=level,
+                    bottom=False,
+                    top=rim["visible"] and direction is not None,
+                    direction=direction or "in",
+                    length=rim["length"] * share / render_scale,
+                    width=width,
+                    color=rim["color"],
+                )
         if "rulers" in ax_cfg.get("polar", {}):
             for dim, side in (("x", "top"), ("y", "left")):
                 marks = ax_cfg["tick_marks"][dim + "_major"]
@@ -2408,6 +2491,9 @@ def _scaffold_fragment(
     if not native:
         for key, panel in panel_groups.items():
             chartbars.panel_ticks(axes[key], category_ticks[key], panel[0])
+    for key, cfg in configs.items():
+        if cfg.get("data_on_top"):
+            _draw_data_on_top(axes[key])
     grid_strokes = [
         (axes[key], stroke, stroke.get("unit_pt", 0) / render_scale)
         for key, cfg in configs.items()
@@ -2478,7 +2564,8 @@ def _scaffold_fragment(
                 bar_value_labels.append((note, bar))
         # 边缘直方图那层盖在主图上面，Origin 里主图的对角线仍压在柱子上。
         # 多个旋转图层时挪到最后画的那一层。
-        if rotated := [key for key, cfg in configs.items() if "rotation" in cfg]:
+        rotated = [key for key, cfg in configs.items() if "rotation" in cfg]
+        if rotated and identity_artists and chartlooks.applies("rotated_layers"):
             for line in identity_artists.values():
                 _draw_above(axes[rotated[-1]], line)
         paired = render_scaffold(
@@ -2520,7 +2607,11 @@ def _scaffold_fragment(
             },
             inherited_tick_inks=inherited_tick_inks,
             axis_inks=axis_inks,
-            gradient_bars=[sr["id"] for sr in model["series"] if "bar_gradient" in sr],
+            gradient_bars=[
+                sr["id"]
+                for sr in model["series"]
+                if "bar_gradient" in sr or sr.get("style", {}).get("marker_shading")
+            ],
             grouped_lines=grouped_lines,
             row_tables={axes[key]: table for key, table in grouped_row_ticks.items()},
             panel_ticks={

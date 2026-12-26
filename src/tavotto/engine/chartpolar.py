@@ -431,10 +431,12 @@ class WorksheetPolarAxes(PolarAxes):
                 tick.set_pad(0.75 * tick.tick2line.get_markersize() - 7)
                 continue
             if self._worksheet_categories:
-                tick._set_labelrotation(math.degrees(loc))
+                # 新读法左半圆转过 180° 正读，并像来源一样按基线居中；旧图照原样画。
+                left = self._category_rim and abs((math.degrees(loc) + 180) % 360 - 180) > 90 + 1e-6
+                tick._set_labelrotation(math.degrees(loc) + (180 if left else 0))
                 tick.label1.set_rotation_mode("anchor")
-                tick.label1.set_ha("left")
-                tick.label1.set_va("center")
+                tick.label1.set_ha("right" if left else "left")
+                tick.label1.set_va("center_baseline" if self._category_rim else "center")
                 continue
             x, y = math.cos(loc), math.sin(loc)
             tick.label1.set_ha("center" if abs(x) < 1e-8 else "left" if x > 0 else "right")
@@ -469,6 +471,7 @@ def configure(ax, policy, columns, inner_axis=None):
     ax._worksheet_spokes = "spoke_column" in policy
     ax._worksheet_categories = "angular_category" in policy
     ax._matrix_sectors = "sector_column" in policy
+    ax._category_rim = "category_rim" in policy
     ax._angular_ticks = policy.get("angular_ticks")
     ax._angular_clip = None
     ax._foreground_labels = None
@@ -597,7 +600,8 @@ def configure(ax, policy, columns, inner_axis=None):
         names = list(dict.fromkeys(columns[policy["angular_category"]]))
         locs = spoke_angles(policy["angular_period"])[: len(names)]
         ax.set_xticks(locs, labels=names[: len(locs)])
-        ax.tick_params(axis="x", pad=2, length=0)
+        # 有来源外圈时刻度朝里，标签紧贴外圈。
+        ax.tick_params(axis="x", pad=0 if ax._category_rim else 2, length=0)
         ax.xaxis.set_minor_locator(
             FixedLocator(
                 [(angle - math.pi / policy["angular_period"]) % math.tau for angle in locs]
@@ -607,6 +611,9 @@ def configure(ax, policy, columns, inner_axis=None):
         ax.yaxis.set_major_locator(_IncludeOrigin(_CategoryRings(step)))
         ax.yaxis.set_minor_locator(_CategoryRings(step, minor=True))
         ax.spines["inner"].set_visible(False)
+        if ax._category_rim:
+            # PolarAxes.draw 会按半径下限重新显示内圈，只能让它不上色。
+            ax.spines["inner"].set_edgecolor("none")
         ax.tick_params(axis="y", labelleft=False, labelright=False, length=0)
 
         def follow_range(owner):

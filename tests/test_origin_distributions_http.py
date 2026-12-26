@@ -766,7 +766,8 @@ def test_marginal_histogram_edits_rebuild_the_box_bins_and_statistical_guides(pr
     assert labels[100]["data_anchor"]["decimal_places"] == 2
     for state in (hot, replay):
         assert _values(_element(state, "fig.texts_1"))["text"] == "5450.13"
-        assert _values(_element(state, "fig.texts_11"))["text"] == "5450.125"
+        # Origin 2027 rounds the box's own labels to two places as well.
+        assert _values(_element(state, "fig.texts_11"))["text"] == "5450.13"
         assert _values(_element(state, "axes_0.barseries_0"))["facecolor"].lower() == "#c1dcc2"
     # A second save through the other owner removes the brush from both objects.
     clear = [*cold["overrides"], dict(gid="axes_0.barseries_0", prop="facecolor", value="none")]
@@ -1226,3 +1227,79 @@ def test_notched_box_mean_symbol_edits_survive_a_native_copy(project):
     values = _values(_element(state, gid))
     assert values["markersize"] == 9
     assert values["markerfacecolor"].upper() == "#C81E3A"
+
+
+def test_density_profiles_are_filled_with_their_group_colors_and_written_back(project):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/DistBoxData.opju").read_bytes()
+    asset, panel = import_origin_page(client, "Dist.opju", raw)
+
+    def fills(page):
+        # Origin 2027 draws all four densities solid, in the colors of their groups.
+        return [
+            (s["style"]["facecolor"], s["style"]["edgecolor"])
+            for s in page["chart"]["model"]["series"]
+            if s.get("region", {}).get("shape") == "half_violin"
+        ]
+
+    drawn = fills(panel)
+    assert [face for face, _ in drawn] == ["#5698C4", "#0A827C", "#AB827C", "#FA482E"]
+    assert all(face == edge for face, edge in drawn)
+    edits = [
+        *panel["overrides"],
+        dict(gid="axes_1.fill_1", prop="facecolor", value="#00AA00"),
+        dict(gid="axes_1.fill_2", prop="edgecolor", value="#FF00FF"),
+    ]
+    chart = copy.deepcopy(panel["chart"])
+    for _ in range(2):
+        hot = _render(client, chart, edits, file=asset)
+        reply = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
+        if reply.status_code != 409:
+            break
+        for axis in chart["model"]["axes"]:
+            axis.update(reply.get_json()["params"]["axes"].get(axis["id"], {}))
+    assert reply.status_code == 201, reply.get_json()
+    _, cold = import_origin_page(client, "Edited.opju", read_origin_copy(reply.get_json()))
+    saved = fills(cold)
+    assert saved[1] == ("#00AA00", "#0A827C") and saved[2] == ("#AB827C", "#FF00FF")
+
+
+def test_sectioned_3d_frame_keeps_the_wall_border_through_a_copy(project):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/glStackedLineSymb.opju").read_bytes()
+    upload = partial(import_origin_page, client, "glStackedLineSymb.opju")
+    asset, page = upload(raw)
+    chart = page["chart"]
+    assert chart["model"]["axes"][0]["depth_projection"]["camera"]["side_wall"] is True
+    scene = _render(client, chart, page["overrides"], file=asset)
+    # Three sections, the floor and the wall are each outlined once.
+    assert scene["svg"].count("stroke: #666666") == 5
+    (gid,) = [e["gid"] for e in scene["manifest"]["elements"] if e["gid"] == "axes_0.lines_1"]
+    edits = [*page["overrides"], dict(gid=gid, prop="linewidth", value=3)]
+    hot = _render(client, chart, edits, file=asset)
+    response = post_origin_copy(client, asset, page, chart=chart, patches=edits, render=hot)
+    assert response.status_code == 201, response.get_json()
+    new_asset, cold = upload(read_origin_copy(response.get_json()))
+    state = _render(client, cold["chart"], cold["overrides"], file=new_asset)
+    assert hot["svg"] == state["svg"]
+
+
+def test_sectioned_3d_frame_leaves_out_an_unverified_plane_border_and_says_so(monkeypatch):
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/glStackedLineSymb.opju").read_bytes()
+    read = opju.lz4_object
+
+    def hidden(*args, **kwargs):
+        record = read(*args, **kwargs)
+        if record[:4] == bytes.fromhex("52111111"):
+            record = bytearray(record)
+            record[444 + 74] = 1
+            record = bytes(record)
+        return record
+
+    monkeypatch.setattr(opju, "lz4_object", hidden)
+    pages = originchart.ProjectPages(raw)
+    _, chart, _, omissions = originchart.import_view(
+        raw, pages.select("Graph1"), dict(tavotto="t", matplotlib="m", numpy="n")
+    )
+    camera = chart["model"]["axes"][0]["depth_projection"]["camera"]
+    assert "side_wall" not in camera and "drawing_overlay" in omissions

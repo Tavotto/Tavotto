@@ -472,7 +472,8 @@ def scale_tick_marks(geometries):
                 for line in (tick.tick1line, tick.tick2line):
                     marker = MarkerStyle(line.get_marker()).scaled(scale)
                     # get_marker 只给回符号名，旋转坐标轴的刻度线要重新转到边的法线上。
-                    if turn := getattr(axis.axes, "frame_rotation", 0):
+                    turn = getattr(axis.axes, "frame_rotation", 0)
+                    if turn and chartlooks.applies("rotated_layers"):
                         marker = marker.rotated(rad=turn)
                     line.set_marker(marker)
 

@@ -1719,6 +1719,8 @@ def _plan_origin_page(body, project):
         today, opens_today = None, False
     if today and _split_ticks(today["model"]) == _split_ticks(hot.chart["model"]):
         replay_options.update(saved_split_ticks=None, saved_tick_pad=False)
+    drawing = originreplay.drawing_options(hot.chart["model"], today and today["model"])
+    replay_options.update(drawing)
     baseline = read_base()
     # Static palette strips live in the source SVG, not in editable series.
     # Match the old source exactly before offering to refresh those drawings.
@@ -2435,7 +2437,6 @@ def _plan_origin_page(body, project):
     )
     sizes, positions, tick_lengths, tick_widths, sector_sizes = [], [], [], [], []
     size_context = originwrite.legend_size_context(fields)
-    legend_scales = size_context.get("legend_scales", {})
     viewports = {}
     title_offsets = {}
     requested = {(e["gid"], e["prop"]): e["value"] for e in native_edits}
@@ -2520,13 +2521,11 @@ def _plan_origin_page(body, project):
             )
             if nearest is not None:
                 tick_lengths.append(dict(gid=gid, prop="length", value=nearest))
-        if field and (
-            field[2] in originwrite.LEGEND_SIZE_STEPS
-            or (field[2] == "legend_pen_width" and gid in legend_scales)
-        ):
+        if field and field[2] in originwrite.LEGEND_SIZE_STEPS:
             native_size, _ = originwrite.legend_sizes(value, field[2], field[1])
             if value != native_size:
                 sizes.append(dict(gid=gid, prop=prop, value=native_size))
+    sizes.extend(originwrite.legend_pen_preview(fields, defaults, requested))
     if axis_fonts:
         return preview_required("origin_copy_axis_font", {"patches": axis_fonts})
     if sector_sizes:
@@ -2701,6 +2700,7 @@ def _plan_origin_page(body, project):
         tick_mark_frames=layout.get("tick_mark_frames"),
         cartesian=layout.get("cartesian"),
         unshared_tick_styles=layout.get("unshared_tick_styles", ()),
+        axis_line_edges=layout.get("axis_line_edges"),
         auto_minor_ticks=hot.chart["model"]["axes"][0].get("minor_tick_length_ratio", {}),
         hot_tick_marks=hot.facts.get("tick_marks"),
         major_intervals=major_intervals,
@@ -2717,14 +2717,24 @@ def _plan_origin_page(body, project):
     if sheet_graph := layout.get("worksheet_graph"):
         edits = edits.from_sheet(original, record_source, sheet_graph)
 
-    tick_reading = {k: replay_options[k] for k in ("saved_split_ticks", "saved_tick_pad")}
+    # 旧瀑布图面板保持原样、旧的分类极坐标页没有层缩放：像素比对、缩略图与复核都按当时的读法重读。
+    archived_reading = {
+        k: replay_options[k]
+        for k in (
+            "saved_split_ticks",
+            "saved_tick_pad",
+            "native_waterfall_planes",
+            "native_polar_scale",
+            *drawing,
+        )
+    }
 
     def refresh_preview(candidate):
         # Showing a previously hidden object can expose an unsupported native
         # layout. Preserve its stored thumbnail when the edited scene is partial.
         current = candidate.select(name)
         _, _, _, edited_omissions = originchart.import_view(
-            candidate.raw, current, engine, view=view, **tick_reading
+            candidate.raw, current, engine, view=view, **archived_reading
         )
         if view:
             edited_omissions = [*edited_omissions, "other_layers"]
@@ -2740,7 +2750,7 @@ def _plan_origin_page(body, project):
             ),
         )
 
-    def replayed(candidate):
+    def reread(candidate):
         candidate_fields = {} if omitted else None
         cold_layout = {}
         _, cold, _, _, svg, replay = _origin_render(
@@ -2751,7 +2761,7 @@ def _plan_origin_page(body, project):
             layout=cold_layout,
             like=hot.chart["model"],
             **originreplay.annotation_options(embedded.model),
-            **tick_reading,
+            **archived_reading,
         )
         dataset = originibox.archived_positions(cold["model"], hot.chart["model"])["dataset"]
         first = replay
@@ -2783,24 +2793,26 @@ def _plan_origin_page(body, project):
                 native_spatial_view=replay_options["native_spatial_view"],
                 native_worksheet_titles=not archived_titles,
                 native_plot_order=not archived_plot_order,
-                **tick_reading,
+                **archived_reading,
             )
 
         return dataset, cold, cold_layout, candidate_fields, svg, (first, replay)
 
     def reopen(candidate):
-        dataset, cold, _, _, svg, (_, replay) = replayed(candidate)
+        dataset, cold, _, _, svg, (_, replay) = reread(candidate)
         captions = cold["model"].get("column_metadata", {})
         return dataset, replay["manifest"], svg, captions
 
     def verify(candidate):
-        dataset, cold, cold_layout, candidate_fields, svg, both = replayed(candidate)
+        dataset, cold, cold_layout, candidate_fields, svg, both = reread(candidate)
         first, replay = both
         if dataset != new_dataset:
             raise ValueError("Source data differs after replay")
-        if opens_today and tick_reading["saved_split_ticks"] is not None:
-            # The older reading tolerates tick settings that today's refuses. A
-            # copy must not be harder to open than the project it was made from.
+        if opens_today and (
+            archived_reading["saved_split_ticks"] is not None or not all(drawing.values())
+        ):
+            # An older reading tolerates settings that today's refuses. A copy
+            # must not be harder to open than the project it was made from.
             _origin_render(
                 candidate, engine, page, **originreplay.annotation_options(embedded.model)
             )
@@ -2829,7 +2841,9 @@ def _plan_origin_page(body, project):
                 (
                     el["gid"],
                     el.get("geometry"),
-                    {f["prop"]: f["value"] for f in el["editable"] if "value" in f},
+                    originwrite.compared_values(
+                        el["gid"], {f["prop"]: f["value"] for f in el["editable"] if "value" in f}
+                    ),
                 )
                 for el in manifest["elements"]
             ]
@@ -2862,6 +2876,19 @@ def _plan_origin_page(body, project):
                     preview = render_preview(chart, overrides=overrides)
                     return mismatch(preview, Path(temp)) is None
 
+                # 工程文件按整数单位存绘图区边界和线宽。先拿对齐到这一格的预览做
+                # 同样严格的比对，看不出的舍入不必让人确认，也不必拒绝
+                replayed = {
+                    gid: props["position"]
+                    for gid, _, props in replay_objects
+                    if "position" in props
+                }
+                snapped = originwrite.snapped_to_native(
+                    fields, scaffold.get("gid_roles", {}), replayed, hot.overrides
+                )
+                if snapped and matches_preview(hot.chart, overrides=snapped):
+                    failure = None
+            if failure:
                 displayed_objects = editable_objects(hot.manifest)
                 if viewports:
                     displayed = {

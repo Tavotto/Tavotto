@@ -6,7 +6,21 @@ import struct
 from . import boxstats, opju, originbox, originboxstorage, origintext
 
 
-def add_layer(raw, curves, locations, stop, data, use, add, remember, layout, *, check_bins):
+def add_layer(
+    raw,
+    curves,
+    locations,
+    stop,
+    data,
+    use,
+    add,
+    remember,
+    layout,
+    *,
+    check_bins,
+    styled_labels,
+    notes,
+):
     if len(curves) != 1:
         raise opju.OriginFormatError("Unresolved placement of multiple marginal histograms")
     ((header, xkey, key, first, last),) = curves
@@ -105,6 +119,15 @@ def add_layer(raw, curves, locations, stop, data, use, add, remember, layout, *,
     if family is None:
         raise opju.OriginFormatError("Unresolved marginal box label font")
     ink = opju.color(header, 134)
+    # 8 is bold and 32 the white backing that interrupts the guide behind a label.
+    if header[131] & ~40 and "text_appearance" not in notes:
+        notes.append("text_appearance")
+    appearance = {"ha": "left", "fontfamily": family or origintext.INHERITED_FAMILY}
+    if styled_labels and header[131] & 8:
+        appearance["weight"] = "bold"
+    if styled_labels and header[131] & 32:
+        appearance.update(bbox_visible=True, bbox_pad=0)
+    places = dict(decimal_places=2) if styled_labels else {}
     dx, dy = struct.unpack_from("<hh", header, 126)
     # The percentage offsets use a Windows text line, relative to the text's
     # left edge and a baseline inset from the statistic marker.
@@ -123,9 +146,10 @@ def add_layer(raw, curves, locations, stop, data, use, add, remember, layout, *,
                     text="",
                     fontsize=fontsize,
                     color=ink,
-                    data_anchor=dict(axes="axis", sample=sample, percentile=number, y=y),
+                    # Origin 2027 prints these statistics to two places, zeros trimmed.
+                    data_anchor=dict(axes="axis", sample=sample, percentile=number, y=y, **places),
                 ),
-                {"ha": "left", "fontfamily": family or origintext.INHERITED_FAMILY},
+                appearance,
             )
         )
     return labels

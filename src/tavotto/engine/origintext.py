@@ -235,7 +235,7 @@ _MIXED_SUBSCRIPT = {v: k for k, v in richtext.SUBSCRIPT_BASE.items()} | dict(
     zip("ijruv", "ᵢⱼᵣᵤᵥ", strict=True)
 )
 _LOWERED = {c: g for c, g in _MIXED_SUBSCRIPT.items() if c in "0123456789+-x"}
-_INLINE = re.compile(r"\\(?:([g+=-])\(|\((40|41|a176)\)|l\(([1-9]\d{0,4})\))")
+_INLINE = re.compile(r"\\(?:([gu+=-])\(|\((40|41|a176)\)|l\(([1-9]\d{0,4})\))")
 
 
 def _script(op, value, *, stacked=False):
@@ -273,10 +273,9 @@ def inline_caption(text, plots, script=None):
         if char == "(":
             parentheses.append(escaped)
         elif char == ")":
+            # Origin prints a closing parenthesis that ends no run.
             if parentheses:
                 parentheses.pop()
-            elif not escaped:
-                raise ValueError
         return char
 
     def read(pos, depth, symbol, percentages, ink=None, stacked=False, faces=""):
@@ -309,7 +308,14 @@ def inline_caption(text, plots, script=None):
                 face = match[1]
                 if face:
                     face = face.removeprefix("Default: ").removeprefix("默认: ")
-                    if face not in (*FONT_FAMILIES.values(), "宋体", "SimSun", "Symbol", "g"):
+                    if face not in (
+                        *FONT_FAMILIES.values(),
+                        "Courier New",
+                        "宋体",
+                        "SimSun",
+                        "Symbol",
+                        "g",
+                    ):
                         raise ValueError
                 size = percentages + (int(match[3]),) if match[3] else percentages
                 inner, pos = read(
@@ -348,7 +354,7 @@ def inline_caption(text, plots, script=None):
                     if op == "=":
                         lower, upper = inner.split(",")
                         inner = _script("-", lower, stacked=True) + _script("+", upper)
-                    elif op != "g":
+                    elif op not in "gu":  # An underline is not drawn.
                         inner = script(op, inner, glyphs[start:]) if script else _script(op, inner)
                     out.append(inner)
             else:
@@ -381,6 +387,253 @@ def inline_caption(text, plots, script=None):
             scales.pop() if len(scales) == 1 else (),
         )
     return None
+
+
+# Legend samples (\l) and code points (\(40)) are not text formatting.
+_SHELL = re.compile(r"\\(?:f:[^()\\]+|(?!l\()[^()\\\s]+)\(")
+
+
+# Line advance on an Origin 2027 page, in ems: the descent of the line above and
+# the ascent plus leading of the line below, measured on its 300 dpi exports.
+# The third figure is the height one line takes in the saved text box.
+# The default page font and the named faces differ; each was read off its own exports.
+_LINE_EMS = {"Courier New": (0.300, 0.986, 1.222), "Arial": (0.212, 1.021, 1.053)}
+_PAGE_LINE_EMS = (0.141, 0.966, 1.053)
+_FIRST_BASELINE_EM = 0.85
+_FACE_FIRST_BASELINE_EM = 0.93  # The named faces above.
+
+
+def _line_rows(lines, family):
+    for line in lines:
+        scale = max((run.get("scale", 1) for run in line), default=1)
+        face = next((run["family"] for run in line if "family" in run), family)
+        yield scale, _LINE_EMS.get(face, _PAGE_LINE_EMS)
+
+
+# Measured on Origin 2027 exports of multiline notes, in ems of the line: a
+# superscript opens its line above the baseline, a subscript below it.
+_SUPERSCRIPT_EM, _SUBSCRIPT_EM = 0.142, 0.248
+
+
+def line_scripts(source):
+    """Which native lines hold a superscript and which a subscript."""
+    rows = _LINE_BREAK.split(source)[::2]
+    if any("\\=(" in row for row in rows):
+        raise OriginFormatError("Unresolved line positions around stacked scripts")
+    return [("\\+(" in row, "\\-(" in row) for row in rows]
+
+
+def line_pitch(lines, size, family=None, scripts=()):
+    """Baseline distances of the lines, in the unit of ``size``."""
+    rows = [(size * scale, ems) for scale, ems in _line_rows(lines, family)]
+    marks = list(scripts) or [(False, False)] * len(rows)
+    # The script offsets were not measured with the monospaced face.
+    if len(marks) != len(rows) or (family == "Courier New" and any(map(any, marks))):
+        raise OriginFormatError("Unresolved line positions around a text script")
+    return [
+        upper * (upper_ems[0] + _SUBSCRIPT_EM * marks[i][1])
+        + lower * (lower_ems[1] + _SUPERSCRIPT_EM * marks[i + 1][0])
+        for i, ((upper, upper_ems), (lower, lower_ems)) in enumerate(
+            zip(rows, rows[1:], strict=False)
+        )
+    ]
+
+
+def last_baseline(lines, height, family=None, *, scripts=(), size=0):
+    """The last baseline below the top of the saved box, which holds every line.
+
+    Plain lines follow the box alone, so a new font size keeps the text's anchor.
+    Scripts change the box by no simple rule, so their lines follow the font size.
+    """
+    rows = list(_line_rows(lines, family))
+    em, raised = height / sum(scale * ems[2] for scale, ems in rows), 0
+    if any(map(any, scripts)):
+        em = size
+        raised = _SUPERSCRIPT_EM * scripts[0][0]
+    first = _FACE_FIRST_BASELINE_EM if family in _LINE_EMS else _FIRST_BASELINE_EM
+    return em * rows[0][0] * (first + raised) + sum(line_pitch(lines, em, family, scripts))
+
+
+def line_count(source):
+    return len(_LINE_BREAK.split(source)[::2])
+
+
+def plain_box(count, height, family=None):
+    """Baseline drop, box height and advance per em for a box of ``count`` plain lines.
+
+    ``height`` is the saved box of one line.
+    """
+    lines = [[]] * count
+    step = line_pitch([[], []], 1, family)[0]
+    drop = height * 0.8 if count == 1 else last_baseline(lines, height * count, family)
+    return drop, height * count, step
+
+
+def has_commands(text):
+    return _SHELL.search(text) is not None
+
+
+def _unwrap(text, match):
+    """Drop one command and its closing parenthesis, keeping what it encloses."""
+    depth, pos = 0, match.end()
+    while pos < len(text):
+        if text.startswith(("\\(40)", "\\(41)"), pos):
+            pos += 5
+            continue
+        if text[pos] == ")" and not depth:
+            return text[: match.start()] + text[match.end() : pos] + text[pos + 1 :]
+        depth += (text[pos] == "(") - (text[pos] == ")")
+        pos += 1
+    return text[: match.start()] + text[match.end() :]
+
+
+def readable(text, plots):
+    """``text`` without the commands the preview cannot read; their words stay."""
+    pos = 0
+    while match := _SHELL.search(text, pos):
+        sample = match[0] + ("1,2)" if match[0] == "\\=(" else "x)")
+        if inline_caption(sample, plots) is None:
+            text = _unwrap(text, match)
+        else:
+            pos = match.end()
+    if inline_caption(text, plots) is None:
+        while match := _SHELL.search(text):
+            text = _unwrap(text, match)
+    return text
+
+
+def readable_preview(text, plots):
+    """The readable words of a note with unknown commands, and their preview."""
+    source = readable(text, plots)
+    preview = inline_caption(source, plots)
+    return source, Label(
+        preview.text if preview else source.replace("\r\n", "\n"),
+        (0, len(text.encode())),
+        preview.style if preview else {},
+        preview.percentages if preview else (),
+    )
+
+
+def has_styles(text):
+    return _WRAPPER.search(text) is not None or "\\u(" in text
+
+
+def needs_runs(lines, common):
+    """Whether any run differs from the style the whole text object can carry."""
+    keys = ("weight", "style", "color", "family", "underline")
+    return any(
+        "scale" in run or any(run.get(key) != common.get(key) for key in keys)
+        for line in lines
+        for run in line
+    )
+
+
+def inline_runs(text, plots, *, scripted=False):
+    """Split each line of a mixed label into the runs that Origin styles separately.
+
+    Return ``(lines, common_percent)`` whose joined text equals the preview of
+    ``inline_caption``. Return None for anything this walk does not fully cover.
+    """
+    rows = _LINE_BREAK.split(text)[::2]
+    percents, lines = set(), []
+
+    def close(line, pos):
+        depth = 0
+        while pos < len(line):
+            if line[pos] == "\\" and line.startswith(("\\(40)", "\\(41)"), pos):
+                pos += 5
+                continue
+            depth += (line[pos] == "(") - (line[pos] == ")")
+            if depth < 0:
+                return pos
+            pos += 1
+        raise ValueError
+
+    def walk(line, attrs, percent, symbol, out, depth):
+        if depth > 32:
+            raise ValueError
+
+        def emit(value, raw=False):
+            if not raw and symbol:
+                value = "".join(_GREEK.get(c, c) for c in value)
+            if not value:
+                return
+            run = dict(attrs, percent=percent)
+            if out and {k: v for k, v in out[-1].items() if k != "text"} == run:
+                out[-1]["text"] += value
+            else:
+                out.append({"text": value, **run})
+
+        pos = 0
+        while pos < len(line):
+            if line[pos] != "\\":
+                emit(line[pos])
+                pos += 1
+            elif match := _WRAPPER.match(line, pos):
+                end = close(line, match.end())
+                inner, size, greek = dict(attrs), percent, symbol
+                if face := match[1]:
+                    face = face.removeprefix("Default: ").removeprefix("默认: ")
+                    greek = face == "Symbol"
+                    if face not in ("g", "Symbol"):
+                        inner["family"] = face
+                    elif face == "g":
+                        greek = symbol
+                elif match[2] == "b":
+                    inner["weight"] = "bold"
+                elif match[2] == "i":
+                    inner["style"] = "italic"
+                elif match[3]:
+                    size = percent * int(match[3]) / 100
+                else:
+                    inner["color"] = _run_color(int(match[4]))
+                walk(line[match.end() : end], inner, size, greek, out, depth + 1)
+                pos = end + 1
+            elif line.startswith("\\u(", pos):
+                end = close(line, pos + 3)
+                walk(
+                    line[pos + 3 : end],
+                    dict(attrs, underline=True),
+                    percent,
+                    symbol,
+                    out,
+                    depth + 1,
+                )
+                pos = end + 1
+            elif (match := _INLINE.match(line, pos)) and match[2] in ("40", "41"):
+                emit(chr(int(match[2])), raw=True)
+                pos = match.end()
+            elif match and match[1] in ("g", "+", "-", "="):
+                end = close(line, match.end())
+                piece = line[pos : end + 1]
+                inner = line[match.end() : end]
+                styled = _WRAPPER.search(inner) or "\\u(" in inner
+                preview = None
+                if not styled:
+                    preview = scripted and scripted_caption(piece)
+                    preview = preview or inline_caption(piece, plots)
+                if not preview:
+                    raise ValueError
+                emit(preview.text, raw=True)
+                pos = end + 1
+            else:
+                raise ValueError
+
+    try:
+        for row in rows:
+            out = []
+            walk(row, {}, 100, False, out, 0)
+            percents.update(run["percent"] for run in out)
+            lines.append(out)
+    except (ValueError, KeyError, OriginFormatError):
+        return None
+    common = percents.pop() if len(percents) == 1 else 100
+    for line in lines:
+        for run in line:
+            percent = run.pop("percent")
+            if percent != common:
+                run["scale"] = percent / common
+    return lines, common
 
 
 # The editor uses these MathText faces for both letter and numeric scripts.
@@ -645,6 +898,11 @@ def edited(text, base, changes):
         # Only a shared explicit ink can be changed without flattening
         # independent runs. Keep the scripts and font escapes byte for byte.
         preview = inline_caption(source, 0)
+        if preview and changes.keys() == {"fontsize"}:
+            # Each run's percentage scales the nominal size, so only that changes.
+            size = changes["fontsize"] / preview.fontsize(1)
+            if size == int(size) and 0 < size <= 32767:
+                return text, int(size)
         if changes.keys() != {"color"} or not preview or "color" not in preview.style:
             raise
         prefix = _color_prefix(changes["color"])
@@ -687,10 +945,19 @@ def rewrapped(caption, text):
         return None
     parts = _LINE_BREAK.split(text)
     if len(parts[::2]) != len(old):
-        # Which format belongs to which new line is unknown.
-        raise OriginFormatError("Mixed native text formatting")
+        # Which format belongs to which new line is unknown; the preview draws
+        # the new lines in the style of the whole label.
+        return None
+    # A line that was empty has no run of its own. Words typed there take the style
+    # of the whole note, read the way the canvas reads it: a face that every line
+    # names for itself is not part of it.
+    note = scripted_caption(caption) or inline_caption(caption, 0)
+    note = note or readable_preview(caption, 0)[1]
+    blank = note.style, note.percentages
     parts[::2] = [
-        native if new == line.text else _formatted_line(new, line.style, line.percentages)
+        native
+        if new == line.text
+        else _formatted_line(new, *((line.style, line.percentages) if line.text else blank))
         for new, native, line in zip(parts[::2], old, lines, strict=True)
     ]
     return "".join(parts).encode()

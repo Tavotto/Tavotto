@@ -11,7 +11,7 @@ from __future__ import annotations
 import copy
 import time
 
-from . import chartmodel
+from . import chartmodel, originwrite
 
 # One probe replays the page, so both bounds keep a bad page from stalling a save.
 PROBE_LIMIT = 40
@@ -221,7 +221,9 @@ def _objects(manifest: dict) -> dict:
     return {
         element["gid"]: (
             _outline(element.get("geometry")),
-            {f["prop"]: f["value"] for f in element["editable"] if "value" in f},
+            originwrite.compared_values(
+                element["gid"], {f["prop"]: f["value"] for f in element["editable"] if "value" in f}
+            ),
         )
         for element in manifest["elements"]
     }

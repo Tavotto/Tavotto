@@ -20,6 +20,7 @@ from support.origin_http import (
 )
 from tavotto import app as m
 from tavotto.engine import (
+    chartmodel,
     chartprofile,
     opju,
     originchart,
@@ -861,9 +862,16 @@ def test_archived_mixed_caption_offers_only_missing_whole_label_emphasis(project
             preview.style.pop("weight", None)
         return preview
 
+    page = originchart.import_selected_page
+
+    def historical(*args, **kwargs):
+        return page(*args, **{**kwargs, "native_note_lines": False})
+
     with monkeypatch.context() as old:
         old.setattr(origintext, "inline_caption", legacy)
+        old.setattr(originchart, "import_selected_page", historical)
         file, panel = import_origin_page(client, "old.opju", raw)
+    assert not {"runs", "line_step"} & panel["chart"]["model"]["texts"][0].keys()
     edits = [*panel["overrides"], dict(gid="axes_0.ylabel", prop="color", value="#187865")]
     before, reply = _save_note(client, file, panel, edits)
     assert reply.status_code == 409 and reply.json["code"] == "origin_copy_layer_captions"
@@ -876,7 +884,87 @@ def test_archived_mixed_caption_offers_only_missing_whole_label_emphasis(project
     saved = read_origin_copy(reply.json)
     assert native.encode() in saved
     file, panel = import_origin_page(client, "copy.opju", saved)
-    assert _render(client, panel["chart"], panel["overrides"], file=file)["svg"] == hot["svg"]
+    # A new import also draws the italic word that the old preview left upright.
+    (note,) = panel["chart"]["model"]["texts"]
+    assert note["runs"]["lines"][0][0] == {"text": "First", "style": "italic"}
+    weight = [
+        p["value"]
+        for p in panel["overrides"]
+        if p["gid"] == "fig.texts_0" and p["prop"] == "weight"
+    ]
+    assert weight == ["bold"]
+
+
+def test_emphasis_shared_by_every_run_follows_an_edit_of_the_note(project):
+    client, _ = project
+    raw = _iris_with_note(r"\b(\i(First) (part))" + "\r\n" + r"\b(Second)")
+    file, panel = import_origin_page(client, "note.opju", raw)
+    (note,) = panel["chart"]["model"]["texts"]
+    assert not any("weight" in run for line in note["runs"]["lines"] for run in line)
+    edits = [e for e in panel["overrides"] if (e["gid"], e["prop"]) != ("fig.texts_0", "weight")]
+    edits.append(dict(gid="fig.texts_0", prop="weight", value="normal"))
+    before = _render(client, panel["chart"], panel["overrides"], file=file)["svg"]
+    assert _render(client, panel["chart"], edits, file=file)["svg"] != before
+
+
+@pytest.mark.parametrize(
+    ("native", "words", "saved_note"),
+    [
+        (r"\i(alpha)|| beta", "alpha\ngamma\n beta", r"\i(alpha)|gamma| beta"),
+        (r"|\i(alpha)|beta", "gamma\nalpha\nbeta", r"gamma|\i(alpha)|beta"),
+        (r"\i(alpha)|beta|", "alpha\nbeta\ngamma", r"\i(alpha)|beta|gamma"),
+        (r"\i(alpha)|beta|\b(delta)", "alpha\n\ndelta", r"\i(alpha)||\b(delta)"),
+        (r"\b(\i(alpha))||\b(beta)", "alpha\ngamma\nbeta", r"\b(\i(alpha))|\b(gamma)|\b(beta)"),
+        (
+            r"\p150(\i(alpha))||\p150(beta)",
+            "alpha\ngamma\nbeta",
+            r"\p150(\i(alpha))|\p150(gamma)|\p150(beta)",
+        ),
+        (
+            r"\f:Times New Roman(\i(alpha))||\f:Times New Roman(beta)",
+            "alpha\ngamma\nbeta",
+            r"\f:Times New Roman(\i(alpha))|gamma|\f:Times New Roman(beta)",
+        ),
+        (
+            r"\f:Times New Roman(\p150(\i(alpha)))||\f:Times New Roman(\p150(beta))",
+            "alpha\ngamma\nbeta",
+            r"\f:Times New Roman(\p150(\i(alpha)))|\p150(gamma)|\f:Times New Roman(\p150(beta))",
+        ),
+        (
+            r"\c2(\i(alpha))||\c2(\b(beta))",
+            "alpha\ngamma\nbeta",
+            r"\c2(\i(alpha))|\c2(gamma)|\c2(\b(beta))",
+        ),
+    ],
+    ids=[
+        "middle",
+        "first",
+        "last",
+        "emptied",
+        "shared-bold",
+        "shared-size",
+        "shared-font",
+        "shared-font-and-size",
+        "shared-colour",
+    ],
+)
+def test_a_note_line_filled_or_emptied_is_saved_and_reopens_the_same(
+    project, native, words, saved_note
+):
+    client, _ = project
+    file, panel = import_origin_page(
+        client, "note.opju", _iris_with_note(native.replace("|", "\r\n"))
+    )
+    edits = [*panel["overrides"], dict(gid="fig.texts_0", prop="text", value=words)]
+    hot, reply = _save_note(client, file, panel, edits)
+    assert reply.status_code == 201, reply.json
+    saved = read_origin_copy(reply.json)
+    assert saved_note.replace("|", "\r\n").encode() in saved
+    file, panel = import_origin_page(client, "copy.opju", saved)
+    cold = _render(client, panel["chart"], panel["overrides"], file=file)
+    assert _values(_element(cold, "fig.texts_0"))["text"] == words
+    if "gamma" in words:
+        assert "gamma" in "".join(ET.fromstring(hot["svg"]).itertext())
 
 
 def test_native_note_scripts_survive_an_archived_colour_edit_and_a_rename(project, monkeypatch):
@@ -1196,3 +1284,43 @@ def test_worksheet_report_saves_plotted_observations_and_keeps_graph_inside_work
                 _values(_element(state, f"axes_{axis}.xticklabels_{i}"))["text"]
                 for i in range(len(texts))
             ] == texts
+
+
+def test_report_box_outliers_are_drawn_hollow_and_written_back(project):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/BoxNWidth.opju").read_bytes()
+    asset, panel = import_origin_page(client, "Outliers.opju", raw)
+
+    def outliers(chart):
+        return [s for s in chart["model"]["series"] if s["id"].endswith("_inner_outliers")]
+
+    # Origin 2027 draws 1, 9 and 4 of them above three of the five boxes.
+    values = panel["chart"]["model"]["dataset"]["columns"]
+    counts = [len(chartmodel.series_coordinates(s, values)[0]) for s in outliers(panel["chart"])]
+    assert len(counts) == 5 and counts[0] == counts[1] == 0 and min(counts[2:]) > 0
+
+    hot = _render(client, panel["chart"], panel["overrides"], file=asset)
+    ring = _values(_element(hot, "axes_0.lines_6"))
+    assert (ring["marker"], ring["markerfacecolor"], ring["markeredgecolor"]) == (
+        "o",
+        "#ffffff",
+        "#000000",
+    )
+
+    # Origin takes a report box's outlier size from elsewhere, so it is not written.
+    edits = [*panel["overrides"], dict(gid="axes_0.lines_6", prop="markersize", value=9)]
+    hot = _render(client, panel["chart"], edits, file=asset)
+    reply = post_origin_copy(client, asset, panel, chart=panel["chart"], patches=edits, render=hot)
+    assert reply.status_code == 409, reply.get_json()
+    assert "markersize" in reply.get_json()["params"]["detail"]
+
+    # The outlier takes its group's color, which the box, whiskers and mean share.
+    edits = [*panel["overrides"], dict(gid="axes_0.lines_6", prop="color", value="#FF0000")]
+    hot = _render(client, panel["chart"], edits, file=asset)
+    reply = post_origin_copy(client, asset, panel, chart=panel["chart"], patches=edits, render=hot)
+    assert reply.status_code == 201, reply.get_json()
+    saved, cold = import_origin_page(client, "Red.opju", read_origin_copy(reply.get_json()))
+    replay = _render(client, cold["chart"], cold["overrides"], file=saved)
+    for state in (hot, replay):
+        assert _values(_element(state, "axes_0.fill_0"))["edgecolor"] == "#ff0000"
+        assert _values(_element(state, "axes_0.fill_1"))["edgecolor"] == "#000000"

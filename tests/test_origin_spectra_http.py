@@ -10,6 +10,7 @@ from functools import partial
 from pathlib import Path
 
 import pytest
+from originspheres import base_layer
 
 from support.origin_http import (
     import_origin_page,
@@ -139,7 +140,7 @@ def test_spatial_group_pen_and_marker_follow_their_owner_after_native_save(
         reopened_camera = reopened["chart"]["model"]["axes"][0]["depth_projection"]["camera"]
         assert reopened_camera["view"] == pytest.approx(new_view)
     for result in (hot, _render(client, reopened["chart"], reopened["overrides"], file=other)):
-        svg = ET.fromstring(result["svg"])
+        svg = base_layer(ET.fromstring(result["svg"]))
         for index in range(6):
             line = svg.find(f".//*[@id='axes_0.lines_{2 * index + 1}']")
             assert "stroke-width: 3;" in line.find(NS + "path").get("style")
@@ -148,7 +149,8 @@ def test_spatial_group_pen_and_marker_follow_their_owner_after_native_save(
             for symbol in symbols:
                 target = symbol.get("{http://www.w3.org/1999/xlink}href")[1:]
                 marker = svg.find(f".//*[@id='{target}']")
-                assert [float(v) for v in NUMBER.findall(marker.get("d"))[:2]] == [0, 8]
+                # 最底层圆盘半径即 8 pt，从正右方起笔
+                assert [float(v) for v in NUMBER.findall(marker.get("d"))[:2]] == [8, 0]
             errors = svg.find(f".//*[@id='axes_0.errorbar_{index}.members_1']")
             assert len(errors) == 10
             assert all("stroke-width: 1.5;" in p.get("style") + ";" for p in errors)
@@ -202,7 +204,7 @@ def test_spatial_markers_share_the_line_edit_target_across_depth_runs(project):
     view = dict(elev=8, azim=40, roll=15)
     edits = [*panel["overrides"], *(dict(gid="axes_0", prop=k, value=v) for k, v in view.items())]
     hot = _render(client, panel["chart"], edits, file=asset["id"])
-    root = ET.fromstring(hot["svg"])
+    root = base_layer(ET.fromstring(hot["svg"]))
     targets = json.loads(root.get("data-tavotto-svg-targets"))
     for index in range(6):
         gid = f"axes_0.lines_{2 * index + 1}"

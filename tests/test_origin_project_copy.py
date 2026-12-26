@@ -413,11 +413,12 @@ def test_scaled_native_pens_preview_together_and_survive_a_second_save(
     assert (style["linewidth"], style["markersize"]) == (2.25104, 10.01264)
     legend = "axes_0.legend"
     assert dict(gid=legend, prop="fontsize", value=19.36) in panel["patches"]
-    assert dict(gid=legend, prop="edgecolor", value="none") in panel["patches"]
+    assert dict(gid=legend, prop="frameon", value=False) in panel["patches"]
     panel["patches"].extend(
         [
             dict(gid=gid, prop="mark_color", value="#A92345"),
             dict(gid=legend, prop="fontsize", value=17.15),
+            dict(gid=legend, prop="frameon", value=True),
             dict(gid=legend, prop="edgecolor", value="#316EAA"),
             dict(gid=legend, prop="frame_linewidth", value=1.2),
             dict(gid=legend, prop="loc_frac", value=[0.25, 0.43]),
@@ -1491,6 +1492,8 @@ def test_connected_column_legend_recovers_native_keys_and_keeps_a_caption_edit(
     panel["patches"].extend(
         [
             dict(gid=gid, prop="fontsize", value=20.5),
+            dict(gid=gid, prop="frameon", value=True),
+            dict(gid=gid, prop="facecolor", value="none"),
             dict(gid=gid, prop="edgecolor", value="#176073"),
             dict(gid=gid, prop="frame_linewidth", value=1),
         ]
@@ -1544,3 +1547,36 @@ def test_shared_column_views_may_only_be_absent_on_an_older_asset(project, monke
     else:
         noted_origin_copy(response, ("axes_0.lines_0", "color", "unsupported"))
         assert list(root.rglob("*.opju")) == [source]
+
+
+@pytest.mark.parametrize("scale", [(1, 1), (0.8, 0.8), (0.9, 0.7)])
+def test_moved_ternary_layer_takes_its_frame_lines_with_it(project, scale):
+    client, _ = project
+    raw = (FIXTURES / "Ternary0at1node.opju").read_bytes()
+    panel = _page(client, raw, "Ternary.opju", "Graph1")
+
+    def frame(result):
+        root = ET.fromstring(result["svg"])
+        (group,) = (g for g in root.iter() if g.get("id", "").endswith("ternary_guides"))
+        return [[float(line.get(key)) for key in ("x1", "y1", "x2", "y2")] for line in group]
+
+    before = _render(client, panel["chart"], panel["patches"], file=panel["id"])
+    x, y, w, h = _values(_element(before, "axes_0"))["position"]
+    moved = [x + 0.03, y + 0.02, w * scale[0], h * scale[1]]
+    patches = [p for p in panel["patches"] if p["prop"] != "position"]
+    patches.append(dict(gid="axes_0", prop="position", value=moved))
+    for _ in range(2):
+        page = _display(client, {**panel, "patches": patches})
+        saved = client.post("/api/assets/origin-copy", json=page)
+        if saved.status_code == 201:
+            break
+        # Origin stores the layer rectangle in page units.
+        (rounded,) = saved.json["params"]["patches"]
+        patches = [*patches[:-1], rounded]
+    assert saved.status_code == 201, saved.json
+    shown = _render(client, panel["chart"], patches, file=panel["id"])
+    reopened = _page(client, read_origin_copy(saved.json), "Reopened.opju", "Graph1")
+    native = _render(client, reopened["chart"], reopened["patches"], file=reopened["id"])
+    assert frame(shown) != frame(before)
+    for actual, expected in zip(frame(shown), frame(native), strict=True):
+        assert actual == pytest.approx(expected, abs=1e-6)
