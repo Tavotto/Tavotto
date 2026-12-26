@@ -54,6 +54,8 @@ vi.mock('@/lib/sourceFontCache', () => ({
 }))
 
 vi.mock('@/lib/mathtext', () => ({
+  subscribeMath: () => () => {},
+  mathVersion: () => 0,
   useMathBox: () => ({ ok: true, width: 2, ascent: 0.8, descent: 0.2, segments: [] }),
   mathPathData: () => 'M0 0',
 }))
