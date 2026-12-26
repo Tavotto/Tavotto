@@ -1147,7 +1147,14 @@ def test_gridspec_keeps_the_short_3d_projection_next_to_both_rows():
 
 @needs_worker
 @pytest.mark.parametrize(
-    "loc,side", [("center right", "right"), ("center left", "left"), ("center", None)]
+    "loc,side",
+    [
+        ("center right", "right"),
+        ("center left", "left"),
+        ("upper center", "top"),
+        ("lower center", "bottom"),
+        ("center", None),
+    ],
 )
 def test_only_a_named_unmoved_figure_legend_can_reserve_a_side(manifests, monkeypatch, loc, side):
     monkeypatch.setattr(quicklayout, "licensed", lambda: True)
@@ -1155,7 +1162,11 @@ def test_only_a_named_unmoved_figure_legend_can_reserve_a_side(manifests, monkey
     legend = {
         "gid": "fig.legend_0",
         "role": "legend",
-        "bbox": [0.81 if side == "right" else 0.01, 0.36, 0.18, 0.28],
+        "bbox": (
+            [0.35, 0.01 if side == "top" else 0.91, 0.30, 0.08]
+            if side in ("top", "bottom")
+            else [0.81 if side == "right" else 0.01, 0.36, 0.18, 0.28]
+        ),
         "editable": [{"prop": "loc", "value": loc}, {"prop": "loc_anchor", "value": None}],
     }
     manifest = dict(m, elements=[*m["elements"], legend])
@@ -1233,3 +1244,13 @@ def test_tick_width_feedback_is_bounded_and_keeps_a_valid_layout(manifests, monk
     chosen = calls[-1] if next_step == "ok" else calls[0]
     assert result["labels"][0]["x"] == pytest.approx(chosen["axes"][0]["ink"][0] * 80, abs=0.001)
     assert draws[-1] == result["panels"][0]["patches"]
+
+
+def test_outer_pass_respects_the_existing_distance_to_a_shared_title(monkeypatch):
+    a = _grid_with_shared_titles()
+    monkeypatch.setattr(quicklayoutfig, "analyze", lambda _: a)
+    m = {"elements": [{"gid": "fig.texts_0", "role": "text"}]}
+    # 原来两侧都有 12 mm。共享标题会跟着轴走，每轮只加最小留白会让图越排越挤。
+    assert quicklayoutfig.edge_clearance(m, 1.5) == [12, 12, 0, 0]
+    a.shared[0].rect = [30, 8, 60, 12]
+    assert quicklayoutfig.edge_clearance(m, 1.5)[1] > 12

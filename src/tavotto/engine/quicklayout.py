@@ -218,21 +218,16 @@ def _ink(manifest: dict) -> list[float]:
 # ---------------------------------------------------------------------------
 # 与求解器之间的输入输出
 # ---------------------------------------------------------------------------
-def _panel_input(ref: str, p: Panel) -> dict:
+def _panel_input(ref: str, p: Panel, minimum: list[float] | None = None) -> dict:
     m = p.manifest or {}
     elements = []
     p.gid_of = {}
     mains = {id(e) for e in _main_axes(m)}
-    reserve = [0.0, 0.0]
+    reserve = quicklayoutfig.edge_clearance(m, INNER_GAP_MM)
+    if minimum:
+        reserve = [max(a, b) for a, b in zip(reserve or [0.0] * 4, minimum, strict=True)]
     n = 0
     for e in m.get("elements") or []:
-        if e.get("role") == "legend" and (side := quicklayoutfig.legend_side(e)):
-            box = e.get("bbox") or []
-            if len(box) == 4 and _finite(*box) and 0 <= box[0] < box[0] + box[2] <= 1:
-                i = 0 if side == "left" else 1
-                span = box[0] + box[2] if i == 0 else 1 - box[0]
-                reserve[i] = max(reserve[i], round(span * p.size_mm[0], 4))
-            continue
         if e.get("role") not in quicklayoutfig.AXES_ROLES or len(e.get("bbox") or []) != 4:
             continue
         n += 1
@@ -251,7 +246,7 @@ def _panel_input(ref: str, p: Panel) -> dict:
         "aspect_locked": True,
         "equal_aspect": p.equal_aspect,
         "ink_bbox": [round(v, 6) for v in _ink(m)],
-        **({"edge_legend_mm": reserve} if any(reserve) else {}),
+        **({"edge_clearance_mm": reserve} if reserve else {}),
         "elements": elements,
     }
 
@@ -1466,6 +1461,12 @@ FRAME_PAD_MM = 0.5
 TIDY_ROUNDS = 3
 
 
+def _frame_mm(p: Panel) -> list[float]:
+    x0, y0, x1, y1 = _box_rect(p)
+    w, h = p.box[2:]
+    return [round(v, 4) for v in (x0 * w, y0 * h, (1 - x1) * w, (1 - y1) * h)]
+
+
 def _tidy_insides(
     panels: list[Panel],
     labels: list[dict],
@@ -1479,18 +1480,20 @@ def _tidy_insides(
     page_h: float | None,
     solver: Callable[[dict], dict] | None,
     bind: Callable[[], AbstractContextManager] | None,
+    clearance: dict[str, list[float]],
 ) -> bool:
     """外层排好之后，把本身含多个子图的图各自在**自己的框里**整理一遍（外层只把里面整体平移缩放）。
 
     框与绘图区整体的四边都不动，所以外层的对齐、图间距与标签照旧成立。
-    整理不成（组件太旧、放不下、验收不过）的那张退回外层的结果，不影响别的图。返回有没有哪张整理成了。"""
+    整理不成（组件太旧、放不下、验收不过）的那张退回外层的结果，不影响别的图。返回是否有布局变化或量到了需要外层预留的空间。"""
 
     def tidy(p: Panel) -> bool:
         if len(_inner_widths(p.manifest)) < 2:
             return False
         before = list(p.patches)
-        u = _box_rect(p)
+        frame = _frame_mm(p)
         w, h = p.box[2], p.box[3]
+        reflow = False
         # 同一张图、同一份覆盖和同一个热态 worker。复用已验收的渲染，避免每张图首尾各多画一次。
         q = Panel(
             key=p.key,
@@ -1512,15 +1515,23 @@ def _tidy_insides(
                 label_pt=label_pt,
                 fix_spec=False,
                 solver=solver,
-                inside={
-                    "frame": [round(v, 4) for v in (u[0] * w, u[1] * h, (1 - u[2]) * w, (1 - u[3]) * h)],
-                    "had": had[p.key],
-                },
-            )  # fmt: skip
+                inside={"frame": frame, "had": had[p.key]},
+            )
             p.patches, p.manifest = q.patches, q.manifest
             p.size_mm, p.equal_aspect = q.size_mm, q.equal_aspect
             bad = check(panels, tw, gap_mm, padding, labels, label_pt, page_h=page_h)
             if bad and not _negligible(bad):
+                # 刻度换了精度、外侧的共享标题多占了空间。内部可放下，外面却失去了
+                # 对齐时，仅把新增的物理边距带到下一轮。失败的候选仍原样撤回。
+                if any(b["metric"].startswith("align_") for b in bad):
+                    previous = clearance.get(p.key, [0.0] * 4)
+                    current = [
+                        max(limit, new) if new > old + BOX_STABLE_MM else limit
+                        for limit, old, new in zip(previous, frame, _frame_mm(p), strict=True)
+                    ]
+                    if current != previous:
+                        clearance[p.key] = current
+                        reflow = True
                 raise QuickLayoutError(
                     "not_converged", ",".join(sorted({b["metric"] for b in bad}))
                 )
@@ -1528,7 +1539,7 @@ def _tidy_insides(
             LOG.info("一键排版：%s 的内部没有整理成（%s），保留整体摆放", p.key, exc)
             p.patches = before
             _render(p, before)
-            return False
+            return reflow
         return True
 
     # 逐张来：每张整理完都要拿全部图一起验收，并行会量到别的图的中间状态
@@ -1708,6 +1719,7 @@ def plan(
     spec_done: dict[str, list] = {}
     max_h = _page_height_limit(profile, tw)
 
+    clearance: dict[str, list[float]] = {}
     rewound = False
 
     def attempt(cols: int | None, do_spec: bool, auto: bool = False, *, increasing=False):
@@ -1736,7 +1748,7 @@ def plan(
                 },
                 "panels": [
                     {
-                        **_panel_input(ref, p),
+                        **_panel_input(ref, p, clearance.get(p.key)),
                         **({"source_plot_mm": source_plots[p.key]} if source_plots else {}),
                         **({"own_labels": True} if p.key in own_labels else {}),
                     }
@@ -2008,7 +2020,7 @@ def plan(
         def tidy_all() -> bool:
             return _tidy_insides(
                 panels, labels, had, tw=tw, gap_mm=float(gap_mm), padding=padding, profile=profile,
-                label_pt=label_pt, page_h=float(page["h"]) if canvas == "keep" else None, solver=figure_solver, bind=bind,
+                label_pt=label_pt, page_h=float(page["h"]) if canvas == "keep" else None, solver=figure_solver, bind=bind, clearance=clearance,
             )  # fmt: skip
 
         # 图内动过，占位就变了：外层再核一遍，直到框不再动——否则用户再点一次，版面会变

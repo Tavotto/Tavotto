@@ -279,13 +279,60 @@ def legend_side(e: dict) -> str | None:
     if e.get("role") != "legend" or not str(e.get("gid")).startswith("fig."):
         return None
     loc = _editable(e, "loc")
-    if loc not in ("center left", "center right"):
+    if not isinstance(loc, str):
         return None
     if not any(
         f.get("prop") == "loc_anchor" and f.get("value") is None for f in e.get("editable") or []
     ):
         return None
-    return "left" if loc == "center left" else "right"
+    return {
+        "center left": "left",
+        "center right": "right",
+        "upper center": "top",
+        "lower center": "bottom",
+    }.get(loc)
+
+
+def edge_clearance(manifest: dict, gap: float) -> list[float] | None:
+    """多图混排时，整图标题和贴边图例到绘图区之间还要放下刻度、轴标题和原有序号。
+
+    文字位置由整张图的边缘决定。只用墨迹并集到轴线的距离反复回推，会每轮吃掉一点页边距，
+    直到标题与刻度压在一起。这里只传四个最小距离，验收仍量真实墨迹。
+    """
+    if not any(
+        e.get("role") in ("legend", "text") and str(e.get("gid")).startswith("fig.")
+        for e in manifest.get("elements") or []
+    ):
+        return None
+    a = analyze(manifest)
+    if not a.mains or not (a.edge_legends or a.shared):
+        return None
+    width, height = a.size
+    plot = _union([m.plot for m in a.mains])
+    ink = _union([m.ink for m in a.mains])
+    deco = [max(0.0, (i - p) * sign) for p, i, sign in zip(plot, ink, (-1, -1, 1, 1), strict=True)]
+    if a.labels:
+        band = LABEL_PAD_MM + max(lab.rect[3] - lab.rect[1] for lab in a.labels)
+        deco[1] = max(deco[1] + band, plot[1] - min(lab.rect[1] for lab in a.labels))
+    reserve = [0.0] * 4
+
+    def add(side, rect, space):
+        i = ("left", "top", "right", "bottom").index(side)
+        distance = (rect[2], rect[3], width - rect[0], height - rect[1])[i]
+        reserve[i] = max(reserve[i], round(distance + space + deco[i], 4))
+
+    for gid, rect in a.obstacles:
+        if gid in a.edge_legends:
+            add(a.edge_legends[gid], rect, gap)
+    for shared in a.shared:
+        if len(shared.covers) == len(a.mains):
+            # follow 会让共享标题跟着轴移动并保留原有间距。当下已经留好的空白
+            # 也要保留，否则内外两轮会轮流拉近标题和其他图。
+            i = ("left", "top", "right", "bottom").index(shared.side)
+            old = (plot[0], plot[1], width - plot[2], height - plot[3])[i]
+            add(shared.side, shared.rect, SHARED_PAD_MM)
+            reserve[i] = max(reserve[i], round(old, 4))
+    return reserve if any(reserve) else None
 
 
 def analyze(manifest: dict) -> Analysis:
@@ -447,7 +494,7 @@ def analyze(manifest: dict) -> Analysis:
         r = _rect(e["bbox"], size)
         if e.get("role") == "legend":
             side = legend_side(e)
-            if side and r[0] >= 0 and r[2] <= size[0]:
+            if side and r[0] >= 0 and r[2] <= size[0] and r[1] >= 0 and r[3] <= size[1]:
                 edge_legends[e["gid"]] = side
             obstacles.append((e["gid"], r))
             continue

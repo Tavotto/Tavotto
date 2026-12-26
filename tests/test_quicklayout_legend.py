@@ -474,10 +474,14 @@ def test_outer_panel_carries_only_mm_for_the_unmoved_side_legend(monkeypatch):
         size_mm=m["size_mm"],
     )
     request = quicklayout._panel_input("p1", p)
-    assert request["edge_legend_mm"] == [0, 18]
+    assert request["edge_clearance_mm"] == [0, 0, 19.5, 0]
     assert "fig.legend" not in json.dumps(request)
     figure_key["editable"][1]["value"] = [0.6, 0.2]
-    assert "edge_legend_mm" not in quicklayout._panel_input("p1", p)
+    assert "edge_clearance_mm" not in quicklayout._panel_input("p1", p)
+    figure_key["editable"][1]["value"] = None
+    figure_key["editable"][0]["value"] = "upper center"
+    figure_key["bbox"] = [0.4, 0.02, 0.2, 0.1]
+    assert quicklayout._panel_input("p1", p)["edge_clearance_mm"] == [0, 7.5, 0, 0]
     monkeypatch.setattr(
         quicklayout, "legend_issues", lambda _: [{"legend": "fig.legend_0", "kind": "axes"}]
     )

@@ -950,3 +950,45 @@ def test_spec_render_does_not_cache_a_warning_or_cross_panel_boundary(monkeypatc
         quicklayout._spec_fix(p, {})
         assert calls == [i, i]
         assert p.manifest["tag"] == i
+
+
+def test_inner_measurement_can_request_more_room_without_changing_the_valid_frame(monkeypatch):
+    """图内验收已过，但刻度变宽让左边缘失去对齐。保留有效版本，下一次外层求解要知道缺口。"""
+    panel = _already_arranged()
+    original = panel.manifest
+    original_box = list(panel.box)
+
+    def wider_ticks(candidate, **kw):
+        changed = [dict(e) for e in candidate.manifest["elements"]]
+        changed[1]["bbox"] = [0.17, 0.1, 0.25, 0.8]
+        candidate.manifest = {**original, "elements": changed}
+        candidate.patches = [{"prop": "position", "gid": "axes_0", "value": [0.17, 0.1, 0.25, 0.8]}]
+
+    monkeypatch.setattr(quicklayout, "plan_figure", wider_ticks)
+    monkeypatch.setattr(
+        quicklayout, "check", lambda *a, **kw: [{"metric": "align_left", "delta_mm": 4.5}]
+    )
+    clearance = {}
+
+    def tidy():
+        return quicklayout._tidy_insides(
+            [panel],
+            [],
+            {"k": {}},
+            tw=100,
+            gap_mm=3,
+            padding=2,
+            profile={},
+            label_pt=8,
+            page_h=None,
+            solver=None,
+            bind=None,
+            clearance=clearance,
+        )
+
+    assert tidy()
+    assert panel.manifest is original and panel.box == original_box and not panel.patches
+    request = quicklayout._panel_input("p1", panel, clearance["k"])
+    assert request["edge_clearance_mm"] == pytest.approx([15.3, 0, 0, 0])
+    assert not tidy()  # 同一个缺口只重试一次
+    assert "edge_clearance_mm" not in quicklayout._panel_input("p1", panel)
