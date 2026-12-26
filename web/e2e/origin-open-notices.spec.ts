@@ -47,7 +47,7 @@ for (const c of cases) for (const locale of ['zh-CN', 'en-US']) {
       const imported = page.waitForResponse(r => new URL(r.url()).pathname === '/api/assets/import', { timeout: 120_000 })
       const drawn = await chooseOriginFile(page, file)
       await expect.poll(async () => (await imported).status(), { timeout: 120_000 }).toBeLessThan(500)
-      const sentence = new RegExp(c.said[locale].replace(/[.]/g, '\\.').replace('{name}', '\\S+?'))
+      const sentence = new RegExp(c.said[locale].split('{name}').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\S+?'))
       const toast = page.locator('[data-toast-layout][data-state="open"]', { hasText: sentence })
       await expect(toast).toBeVisible({ timeout: 120_000 })
       await drawn()

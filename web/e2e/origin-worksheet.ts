@@ -121,7 +121,7 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
       expect(response.status()).toBe(201)
       if (storedCounts && file === source) {
         await expect(page.locator('[data-status-live]')).toHaveAttribute('data-status-key', 'canvasDrop.originStoredHistogramCounts')
-        await expect(page.locator('[data-status-tone="done"]').filter({ hasText: path.basename(file) })).toBeVisible()
+        await expect(page.locator('[data-status-tone="info"]').filter({ hasText: path.basename(file) })).toBeVisible()
       }
       const rendered = await waitForPanel()
       const chart = rendered.request().postDataJSON()
