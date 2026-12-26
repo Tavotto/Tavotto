@@ -29,6 +29,7 @@ import { perfSpan } from '@/perf/core'
 import {
   adapterFor,
   applyStyleEditInto,
+  type MarkerFollows,
   canStyleEditApply,
   restoreStyleEdits,
   type StyleEdit,
@@ -97,7 +98,7 @@ interface PanelPreview {
   /** 与 edits 同步维护的元素集合，跨帧 O(1) 去重，避免高密度节点上的 O(N^2) 合并 */
   editedEls: Set<Element>
   /** `gid|prop` → 当前预览值，供重新挂载时重放 */
-  styles: Map<string, PreviewPatch & { role: string }>
+  styles: Map<string, PreviewPatch & { role: string; markers?: MarkerFollows }>
   /**
    * gid → 覆盖层上的预览线（figure 分数、y 向下）：拖形状时只有一端跟随的箭头
    * 形状变了、SVG 平移会骗人，改画一条虚线。它是**预览平面的一部分**，与这一版
@@ -513,7 +514,7 @@ type PendingOp =
       dfy: number
       scale?: PreviewScale
     }
-  | { kind: 'style'; panelId: string; gid: string; role: string; prop: string; value: unknown }
+  | { kind: 'style'; panelId: string; gid: string; role: string; prop: string; value: unknown; markers?: MarkerFollows }
 
 const pending = new Map<string, PendingOp>()
 let rafId: number | null = null
@@ -729,14 +730,14 @@ function writeStyle(op: Extract<PendingOp, { kind: 'style' }>): void {
   if (!kind) return
   const styleKey = `${op.gid}|${op.prop}`
   p.styles.delete(styleKey)
-  p.styles.set(styleKey, { gid: op.gid, prop: op.prop, value: op.value, role: op.role })
+  p.styles.set(styleKey, { gid: op.gid, prop: op.prop, value: op.value, role: op.role, markers: op.markers })
   const bases = targets.nodes.map(node => svgPreviewCoordinates(svg, node, p.sizeMm))
   if (bases.some(basis => !basis)) return
   p.styleTargets.set(styleKey, targets.nodes)
   // 每个元素的 base（整条 style 原文）只记最早那一次：同一条属性被拖着改
   // 十次，账本里仍然只有 matplotlib 给的那份原文（editedEls 保证 O(1) 去重）
   for (let i = 0; i < targets.nodes.length; i++) {
-    applyStyleEditInto(targets.nodes[i], kind, op.value, bases[i]!, p.edits, p.editedEls)
+    applyStyleEditInto(targets.nodes[i], kind, op.value, { ...bases[i]!, markers: op.markers }, p.edits, p.editedEls)
   }
 }
 
@@ -838,7 +839,14 @@ export function previewScale(gid: string, s: number, ox: number, oy: number, dxP
  * 降成 `'none'`，于是用户拖着改颜色**整轮什么都不会发生**——比改动前
  * （每次都发后端）还糟。
  */
-export function previewStyle(gid: string, role: string, prop: string, value: unknown): boolean {
+export function previewStyle(
+  gid: string,
+  role: string,
+  prop: string,
+  value: unknown,
+  /** 改曲线颜色时哪些标记颜色跟着走（`lib/markerFollows`） */
+  follows?: MarkerFollows,
+): boolean {
   const kind = adapterFor(role, prop)
   if (!kind) return false
   if (!session || session.settled) return false
@@ -853,8 +861,9 @@ export function previewStyle(gid: string, role: string, prop: string, value: unk
   const sizeMm = panels.get(session.panelId)?.sizeMm
   const bases = targets.nodes.map(node => svgPreviewCoordinates(svg, node, sizeMm))
   if (bases.some(basis => !basis)) return false
-  if (!targets.nodes.some((node, i) => canStyleEditApply(node, targetKind, value, bases[i]!))) return false
-  schedule(`s:${gid}|${prop}`, { kind: 'style', panelId: session.panelId, gid, role, prop, value })
+  const markers = prop === 'color' ? follows : undefined
+  if (!targets.nodes.some((node, i) => canStyleEditApply(node, targetKind, value, { ...bases[i]!, markers }))) return false
+  schedule(`s:${gid}|${prop}`, { kind: 'style', panelId: session.panelId, gid, role, prop, value, markers })
   return true
 }
 
@@ -919,7 +928,7 @@ export function reattachPreview(panelId: string, renderKey: string): void {
     writeTransform({ kind: 'transform', panelId, gid, dfx, dfy, scale: p.scales.get(gid) })
   }
   for (const st of [...p.styles.values()]) {
-    writeStyle({ kind: 'style', panelId, gid: st.gid, role: st.role, prop: st.prop, value: st.value })
+    writeStyle({ kind: 'style', panelId, gid: st.gid, role: st.role, prop: st.prop, value: st.value, markers: st.markers })
   }
 }
 

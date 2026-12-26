@@ -198,6 +198,13 @@ function visitSubtree(root: Element, visit: (el: Styled) => boolean | void): voi
 export interface StyleContext {
   /** SVG user unit 与 matplotlib pt 的比值（linewidth 换算，见 unitsPerPt） */
   unitsPerPt: number
+  /** 改曲线颜色时，标记的面色 / 描边是否跟着曲线色走（引擎的 `follows`）；缺省 = 不知道 */
+  markers?: MarkerFollows
+}
+
+export interface MarkerFollows {
+  face: boolean
+  edge: boolean
 }
 
 /**
@@ -267,6 +274,41 @@ export function canStyleEditApply(
  * 遍历这次预览要落到的叶子与对应属性/值；回调返回 `false` 时提前终止。
  * 一次也不触发回调 = 这次预览改不到任何东西。
  */
+/**
+ * 曲线改色：连线照旧改描边；标记（`<use>`）只改跟着曲线色走的那几样，另设了面色 / 描边色的保持原样。
+ * matplotlib 给实心标记写的是 `fill`，只改描边的话预览里连线变了、符号要等重画。
+ *
+ * 标记的模板（`<defs>` 里的 path）自己带着描边色，盖过 `<use>` 上的；形状与描边色相同的标记又合用一份
+ * （图例、别的曲线）。所以模板的描边改成 `inherit`，颜色只写在这条曲线自己的 `<use>` 上。
+ */
+function lineColorTargets(
+  node: Element,
+  value: unknown,
+  follows: MarkerFollows,
+  visit: (el: Styled, prop: string, value: string) => boolean | void,
+): void {
+  const color = colorOf(value)
+  if (color == null) return
+  const root = node.closest('svg') ?? node
+  const templates = new Set<Styled>()
+  visitSubtree(node, (el) => {
+    if (el.closest('defs')) return
+    if (el.localName !== 'use') {
+      return paints(el, 'stroke') ? visit(el, 'stroke', color) : undefined
+    }
+    if (follows.edge && paints(el, 'stroke')) {
+      const id = (el.getAttribute('href') ?? el.getAttribute('xlink:href'))?.slice(1)
+      const template = id ? root.querySelector<SVGElement>(`[id="${id}"]`) : null
+      if (template && paints(template, 'stroke') && !templates.has(template)) {
+        templates.add(template)
+        if (visit(template, 'stroke', 'inherit') === false) return false
+      }
+      if (visit(el, 'stroke', color) === false) return false
+    }
+    if (follows.face && paints(el, 'fill')) return visit(el, 'fill', color)
+  })
+}
+
 function visitStyleTargets(
   node: Element,
   kind: AdapterKind,
@@ -276,6 +318,11 @@ function visitStyleTargets(
 ): void {
   if (kind === 'display') {
     visit(node as Styled, 'display', value ? '' : 'none')
+    return
+  }
+
+  if (kind === 'stroke' && ctx.markers) {
+    lineColorTargets(node, value, ctx.markers, visit)
     return
   }
 
