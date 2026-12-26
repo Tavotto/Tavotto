@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from tavotto import richtext
 from tavotto.rendercore import geometry, svgimport
 
 ROOT = Path(__file__).resolve().parent
@@ -650,6 +651,54 @@ def _sub(ch: str, size: str = "2.3", dy: float = 0.5) -> str:
 )  # fmt: skip
 def test_scripts_written_with_dy_are_recognised(body, want):
     assert _script_text(body) == want
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        'A<tspan dy="4">word</tspan><tspan dy="-4">B</tspan>',
+        'A<tspan dy="6" font-size="11">next</tspan>',
+        'A<tspan dy="4" font-size="11">max</tspan><tspan dy="-4">B</tspan>',  # 带字母的要确实缩了字号
+        'A<tspan dy="4">ab</tspan><tspan dy="-4">B</tspan>',
+        '第<tspan dy="4">12</tspan><tspan dy="-4">章</tspan>',
+        'Fig <tspan dy="4">12</tspan><tspan dy="-4">. 结果</tspan>',
+        '编号<tspan dy="-4" font-size="11.9">3</tspan>',
+    ],
+)
+def test_staggered_words_are_not_turned_into_scripts(body):
+    got = imp(f'<text x="5" y="20" font-size="12">{body}</text>')
+    assert got["unsupported"] == {"text_layout": 1}
+    assert all("textFormat" not in o for o in got["objects"])
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        '<text rotate="10">Start<tspan x="5"/>Hello</text>',
+        '<text><tspan/>Hello</text>',
+        '<text x="5" y="20">Start<tspan x="5"/>Hello</text>',  # 严格路径
+        '<text x="5" y="20">a<tspan x="5"> </tspan>b</text>',
+        '<text><tspan x="5" dy="9"></tspan>尾<tspan y="30"/>巴</text>',
+        '<text x="5" y="20"><title>t</title>标题后<desc>d</desc>面</text>',
+        '<text x="5" y="20">外<tspan>内<title>t</title>尾<tspan/>又<tspan>深</tspan>浅</tspan>末</text>',
+        '<text x="5" y="20" rotate="1">外<tspan dx="1 2">内<tspan x="3"/>尾<tspan y="9">深</tspan>浅</tspan>末</text>',
+        '<path id="p" d="M0 9H90"/><text>前<textPath href="#p">沿<tspan/>线</textPath>后</text>',
+        '<text x="1 2 3" dy="1 2">逐<tspan dy="1 2">字</tspan>定<tspan x="4 5">位</tspan>尾</text>',
+    ],
+)  # fmt: skip
+def test_no_visible_character_is_lost_from_odd_text(body):
+    from xml.etree import ElementTree
+
+    def visible(el):
+        if el.tag in ("title", "desc"):
+            return ""
+        return (el.text or "") + "".join(visible(c) + (c.tail or "") for c in el)
+
+    root = ElementTree.fromstring(f"<svg>{body}</svg>")
+    want = "".join("".join(visible(t).split()) for t in root.iter("text"))
+    objs = [o for o in imp(body)["objects"] if o["type"] == "text"]
+    got = "".join(r.text for o in objs for r in richtext.parse_runs(o["text"], o.get("textFormat")))
+    assert "".join(got.split()) == want
 
 
 def test_lines_with_scripts_stay_separate_lines():
