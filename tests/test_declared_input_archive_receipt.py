@@ -18,6 +18,7 @@ from tavotto.engine import (
     execspec,
     executionfact,
     inputdeclaration,
+    longpath,
     nativesession,
     receipt,
 )
@@ -147,7 +148,7 @@ def test_unavailable_archive_does_not_revoke_valid_historical_graph(tmp_path, ch
     worker, _ = _frozen(tmp_path)
     descriptor = worker.last_captured_input_archive
     directory = worker.out_dir / inputdeclaration.ARCHIVE_DIRNAME / descriptor["key"]
-    blob = directory / hashlib.sha256(DATA).hexdigest()
+    blob = longpath.long(directory / hashlib.sha256(DATA).hexdigest())  # 临时目录长时超过 260
     if change == "key":
         descriptor["key"] = "../outside"
     elif change == "revision":
