@@ -1071,7 +1071,8 @@ import matplotlib.pyplot as plt
 def main():
     fig, axes = plt.subplots(1, 2, figsize=(3.6, 2.3), layout=LAYOUT)
     for i, ax in enumerate(axes):
-        ax.set_title(("(a) Signal", "(b) Control")[i], loc="left")
+        ax.set_title(("(a)", "(b)")[i], loc="left")
+        ax.set_title(("Signal", "Control")[i])
         ax.plot([0, 1, 2], [0, i + 1, 0.5])
         ax.set(xlabel="Time (s)", ylabel="Power (W)", xticks=[0, 1, 2], yticks=[0, 1, 2])
     fig.savefig(Path(__file__).with_suffix(".pdf"), bbox_inches=CROP)
@@ -1084,9 +1085,9 @@ if __name__ == "__main__":
 def _layout_patches():
     # 故意把图幅排在最后，和前端多次操作累积的覆盖一样。引擎先定图幅、再落子图。
     return [
-        {"gid": "axes_0.title_left", "prop": "text", "value": "(e) Signal"},
+        {"gid": "axes_0.title", "prop": "text", "value": "Intensity"},
         {"gid": "axes_1", "prop": "position", "value": [0.59, 0.22, 0.35, 0.61]},
-        {"gid": "axes_1.title_left", "prop": "text", "value": "(f) Control"},
+        {"gid": "axes_1.title", "prop": "text", "value": "Reference"},
         {"gid": "axes_0", "prop": "position", "value": [0.09, 0.22, 0.35, 0.61]},
         {"gid": "figure", "prop": "size_mm", "value": [146.3, 75.1]},
     ]

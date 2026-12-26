@@ -463,8 +463,6 @@ def _selector(gid: str, el: dict | None, *, allow_collection_width: bool = False
         return f"{ax}.title"
     if rest in ("xticks", "yticks"):
         return f"_TickSet({ax}, {rest[0]!r})"
-    if rest == "zticks" and (el or {}).get("role") == "ticks":
-        return f"_TickSet({ax}, 'z')"
     if mm := re.fullmatch(r"([xy])ticklabels_(\d+)", rest):
         return f"_TickSet({ax}, {mm.group(1)!r})"
     if rest == "legend":
@@ -1026,6 +1024,8 @@ def _statement(
         # 三维轴的宽度、单条刻度和定位模型不能沿用二维的写法。这里只写可复现的组样式。
         if prop not in ("fontsize", "length", "color") or not _is_3d(manifest, int(z[1])):
             raise _Unsupported(prop)
+        obj = f"_TickSet(_ax(fig, {int(z[1])}), 'z')"
+        return _tick_statement(gid, prop, value, patches, manifest, encoding, obj)
     if gid.startswith("fig.legend_"):
         # 只开放一键排版涉及的组样式。重建按原图例里的示意线取材，不能从多个轴按名字猜源。
         if not shared_legend or type(value) not in (int, float) or not 0 < value < math.inf:
