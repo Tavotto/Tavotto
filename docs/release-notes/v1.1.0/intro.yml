@@ -2,14 +2,12 @@
 date: 2026-12-31
 intro:
   en: >-
-    Tavotto 1.1.0 can open graphs from Origin projects and plot many more kinds of charts straight
-    from your data. You can also copy one figure’s style to others. Auto layout respects your
+    Tavotto 1.1.0 plots many more kinds of charts straight from your data. You can also copy one figure’s style to others. Auto layout respects your
     existing design, and more journal requirements are checked. Please read the notes on upgrading
     first: what is sent to AI and in usage statistics has changed, as have a few defaults.
   zh-CN: >-
-    Tavotto 1.1.0 可以打开 Origin 工程中的图，从数据也能直接画出更多种类的图。你还可以把一张图的样式套用到其他图，「一键排版」更尊重原有布局，期刊检查项也更全。升级前请先阅读「升级前须知」：发给 AI 的内容、匿名统计的范围和几项默认行为有变化。
+    Tavotto 1.1.0 可以从数据直接画出更多种类的图。你还可以把一张图的样式套用到其他图，「一键排版」更尊重原有布局，期刊检查项也更全。升级前请先阅读「升级前须知」：发给 AI 的内容、匿名统计的范围和几项默认行为有变化。
 highlights:
-  - origin-open
   - data-figure-new-charts
   - style-brush
   - quick-layout-better
@@ -27,10 +25,6 @@ item_order:
   - quick-layout-auto-width
   - answer-lists-on-by-default
   - no-prebuilt-shapes
-  - origin-open
-  - origin-graph-types
-  - origin-2027
-  - origin-save-copy
   - custom-palettes
   - palette-copy-colors
   - axes3d-limits

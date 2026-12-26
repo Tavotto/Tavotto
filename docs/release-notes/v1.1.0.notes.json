@@ -3,11 +3,10 @@
   "version": "1.1.0",
   "date": "2026-12-31",
   "intro": {
-    "en": "Tavotto 1.1.0 can open graphs from Origin projects and plot many more kinds of charts straight from your data. You can also copy one figure’s style to others. Auto layout respects your existing design, and more journal requirements are checked. Please read the notes on upgrading first: what is sent to AI and in usage statistics has changed, as have a few defaults.",
-    "zh-CN": "Tavotto 1.1.0 可以打开 Origin 工程中的图，从数据也能直接画出更多种类的图。你还可以把一张图的样式套用到其他图，「一键排版」更尊重原有布局，期刊检查项也更全。升级前请先阅读「升级前须知」：发给 AI 的内容、匿名统计的范围和几项默认行为有变化。"
+    "en": "Tavotto 1.1.0 plots many more kinds of charts straight from your data. You can also copy one figure’s style to others. Auto layout respects your existing design, and more journal requirements are checked. Please read the notes on upgrading first: what is sent to AI and in usage statistics has changed, as have a few defaults.",
+    "zh-CN": "Tavotto 1.1.0 可以从数据直接画出更多种类的图。你还可以把一张图的样式套用到其他图，「一键排版」更尊重原有布局，期刊检查项也更全。升级前请先阅读「升级前须知」：发给 AI 的内容、匿名统计的范围和几项默认行为有变化。"
   },
   "highlights": [
-    "origin-open",
     "data-figure-new-charts",
     "style-brush",
     "quick-layout-better",
@@ -155,58 +154,6 @@
       "body": {
         "en": "The assistant and agents no longer draw the ready-made biology shapes introduced in 1.0.0, such as membranes, receptors and organelles. Schematics are now built from frames, shapes, arrows and text, all free, with every object editable on its own. Prebuilt shapes already in your layouts stay as they are and can still be edited and exported.",
         "zh-CN": "助手和 Agent 不再绘制 1.0.0 引入的预制生物图形（膜、受体、细胞器等）。示意图改由外框、形状、箭头和文字组成，全部免费，每个对象都可以单独编辑。排版中已有的预制图形原样保留，仍可编辑和导出。"
-      }
-    },
-    {
-      "id": "origin-open",
-      "level": "feature",
-      "area": "canvas",
-      "title": {
-        "en": "Open graphs from Origin projects (experimental)",
-        "zh-CN": "打开 Origin 工程中的图（实验性）"
-      },
-      "body": {
-        "en": "**Open Origin graph…** in the document menu reads OriginPro `.opju` projects. Pick a graph page or a layer, or open all pages at once. Each page becomes an editable chart linked to its worksheet data, where you can change styles, text, legends and data, and the project file is left unchanged. **Compare with Origin page** shows your result beside the page thumbnail stored in the project, or a PNG you choose. The older `.opj` format is not supported.\n\nNot every Origin graph is supported. A page either opens in full, opens with notes on what to check, or does not open and says why. When only some layers of a page can be opened, Tavotto says why the others cannot yet.\n\nCases that cannot be opened yet include axes drawn inside the graph (for example an x axis at zero), rotated legends, ternary plots colored by point density (the picture stored in the project is still available), histograms and raincloud plots with automatic binning (set a bin width in Origin, save and try again), and some histograms with changed bins or data outside the bin range.",
-        "zh-CN": "文档菜单中的「打开 Origin 图…」可读取 OriginPro 的 `.opju` 工程，选一张图页或一个图层，也可一次打开全部图页。每张图页在画布上成为关联工作表数据的可编辑图表，可以修改样式、文字、图例与数据，原工程文件保持不变。「对照 Origin 图页」可与工程内的整页缩略图或你提供的 PNG 并排查看。暂不支持旧版 `.opj` 文件。\n\n并非所有 Origin 图都受支持，打开结果分三种：完整打开；打开并提示需要核对的地方；打不开并说明原因。图页中只有部分图层能打开时，会说明其余图层暂时无法打开的原因。\n\n暂时无法打开的情况包括：坐标轴画在图内部（例如横轴位于零处）；图例设了旋转角度；点颜色按密度生成的三元图（仍可使用工程里保存的图片）；使用自动分箱的直方图与雨云图（在 Origin 中指定箱宽并保存后可再试）；部分改过分箱或有数据超出分箱范围的直方图。"
-      }
-    },
-    {
-      "id": "origin-graph-types",
-      "level": "feature",
-      "area": "canvas",
-      "title": {
-        "en": "Supported Origin graph types",
-        "zh-CN": "支持的 Origin 图类型"
-      },
-      "body": {
-        "en": "Common forms of these graph types can be opened:\n\n- line and symbol plots, including log10 axes and series grouped by a worksheet column, smoothed connections and gradient area fills;\n- column and bar charts: grouped, stacked, percent, positive and negative, floating and column-line combinations;\n- heatmaps, contour plots, vector fields, image plots and scatter matrices;\n- box charts, violin plots and histograms with a set bin width;\n- polar, radar, pie, donut and sunburst charts;\n- 3D surfaces and scatter, ternary, bubble, chord, network, waterfall, map, density and Gantt charts;\n- annotations such as confidence ellipses, shaded regions, arrows and reference lines.\n\nGraphs linked to worksheet data update when you edit the data. Where stored box statistics or histogram counts differ from the worksheet, the stored values are kept and a note says so.",
-        "zh-CN": "以下类型中的常见画法可以打开：\n\n- 线条、符号图（含以 10 为底的对数坐标轴、按工作表分类分组的系列）及平滑连线、渐变面积图；\n- 柱形图与条形图（分组、堆叠、百分比、正负、浮动、柱线组合等）；\n- 热图、等高线图、矢量场、图像图与散点矩阵；\n- 箱线图、小提琴图与直方图（需在 Origin 中指定箱宽）；\n- 极坐标图、雷达图、饼图、环形图与旭日图；\n- 三维曲面与散点、三元图、气泡图、弦图、网络图、瀑布图、地图、密度图与甘特图；\n- 误差椭圆、阴影区域、箭头与参考线等标注。\n\n与工作表关联的图，修改数据后随之更新。工程中保存的箱线统计值或直方图计数与工作表不一致时，沿用保存的值并给出说明。"
-      }
-    },
-    {
-      "id": "origin-2027",
-      "level": "feature",
-      "area": "canvas",
-      "title": {
-        "en": "Origin 2027 projects: what works today",
-        "zh-CN": "Origin 2027 工程的支持范围"
-      },
-      "body": {
-        "en": "Default grouped line-and-symbol, line, scatter and column graphs, default heatmaps and image plots with their default legend from Origin 2027 (10.4) can be opened and edited, and saved to a project copy.\n\nSome pages in projects made in an earlier version and re-saved in Origin 2027 can be opened and edited, but not yet saved to a project copy.\n\nOrigin 2027 is not fully supported yet. Some heatmaps and image plots (value labels, split or irregular cells, significance marks, transparency), network and pie graphs, point-by-point styled columns, area, pattern-filled column, matrix contour graphs and histograms may not open. Neither do grouped plots with separately set symbol colors, image legends that wrap, are rotated or have a fill or frame, or legends with a shadow. Tavotto says why.",
-        "zh-CN": "Origin 2027（10.4）默认设置的分组点线图、折线图、散点图、柱状图，默认设置的热图，以及图像图（含默认图例），可以打开、修改并存入工程副本。\n\n由早期版本创建、又在 Origin 2027 中另存过的工程，部分图页可以打开和修改，但暂时不能存回工程副本。\n\nOrigin 2027 尚未全部支持：部分热图与图像图（带数值标签、分割或异形单元格、显著性标记、透明度等）、网络图、饼图、逐点设置样式的柱状图、面积图、图案填充柱状图、矩阵等高线图和直方图仍可能无法打开；分组点线图单独设过符号颜色，图像图图例分多行、旋转、带底色或边框，以及带阴影底的图例，同样无法打开。此时会说明原因。"
-      }
-    },
-    {
-      "id": "origin-save-copy",
-      "level": "feature",
-      "area": "canvas",
-      "title": {
-        "en": "Save your edits as a copy of the Origin project",
-        "zh-CN": "将修改保存为 Origin 工程副本"
-      },
-      "body": {
-        "en": "After editing an imported graph, choose **Save edited Origin project copy** under **Origin integration** to write a new `.opju` to the export folder. Several pages from one project can be saved together.\n\nChanges that can be written go into the copy, and any that cannot are listed one by one. The original project file is not changed.",
-        "zh-CN": "编辑导入的 Origin 图后，可在「Origin 集成」中选择「保存为 Origin 工程副本」，在导出文件夹生成新的 `.opju`；同一工程的多个图页可一并保存。\n\n能写入的修改都会写进副本，未能写入的会逐项列出，原工程文件不会改动。"
       }
     },
     {
@@ -1050,8 +997,8 @@
         "zh-CN": "改图助手与 Agent 的几处修复"
       },
       "body": {
-        "en": "Answers no longer lose text, restored drafts are always announced, drawing a diagram no longer stops halfway, more than 150 selected or layout objects can all be handled, and change plans no longer expire when nothing changed.",
-        "zh-CN": "回答不再丢正文；恢复草稿时总会说明；从零画示意图不再中途截断；超过 150 个选中或排版对象可全部处理；图未改动时方案不再误报失效。"
+        "en": "Answers no longer lose text, restored drafts are always announced, drawing a diagram from scratch gets more room and time, so it is less likely to stop halfway, more than 150 selected or layout objects can all be handled, and change plans no longer expire when nothing changed.",
+        "zh-CN": "回答不再丢正文；恢复草稿时总会说明；从零画示意图时放宽了篇幅与时限，减少中途截断；超过 150 个选中或排版对象可全部处理；图未改动时方案不再误报失效。"
       }
     },
     {
@@ -1102,8 +1049,8 @@
         "zh-CN": "导出结果与画布一致"
       },
       "body": {
-        "en": "Fonts are embedded even with `pdf.use14corefonts`, layouts with gradients and hatched curved shapes export, scripts export after you move text, and tight-layout margins and hexbin cells now match.",
-        "zh-CN": "开启 `pdf.use14corefonts` 的图也嵌入字体；含渐变的排版、带纹理的曲线轮廓图形可正常导出；移动过文字后可导出脚本；紧凑排版边距与六边形分箱图不再有偏差或缺格。"
+        "en": "Fonts are embedded even with `pdf.use14corefonts`, layouts with gradients export, scripts export after you move text, and tight-layout margins and hexbin cells now match.",
+        "zh-CN": "开启 `pdf.use14corefonts` 的图也嵌入字体；含渐变的排版可正常导出；移动过文字后可导出脚本；紧凑排版边距与六边形分箱图不再有偏差或缺格。"
       }
     },
     {
