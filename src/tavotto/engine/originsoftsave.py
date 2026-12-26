@@ -261,6 +261,40 @@ def object_differences(wanted: dict, actual: dict) -> list[dict]:
     return found
 
 
+def _facts(reading) -> dict:
+    """Everything one ``(manifest, dataset, captions)`` reading holds, value by value."""
+    manifest, dataset, captions = reading
+    facts = {}
+    for gid, (shape, values) in _objects(manifest).items():
+        facts["object", gid] = True
+        facts["shape", gid] = shape
+        facts.update({("value", gid, prop): value for prop, value in values.items()})
+    for section in ("columns", "grids"):
+        for key, cells in dataset.get(section, {}).items():
+            facts.update({("data", section, key, at): cell for at, cell in _leaves(cells)})
+    facts.update({("caption", key): value for key, value in captions.items()})
+    return facts
+
+
+def written_wrongly(saved, allowed) -> list[tuple]:
+    """What a reopened copy holds that none of the ``allowed`` readings does.
+
+    The allowed readings are the previews and the untouched original: a copy may
+    miss a change, never turn anything into a third value.
+    """
+    saved, allowed = _facts(saved), [_facts(reading) for reading in allowed]
+    absent = object()
+    wrong = []
+    for key in dict.fromkeys((*saved, *(key for facts in allowed for key in facts))):
+        value = saved.get(key, absent)
+        if not any(
+            value is other or (value is not absent and other is not absent and _same(value, other))
+            for other in (facts.get(key, absent) for facts in allowed)
+        ):
+            wrong.append(key)
+    return wrong
+
+
 def appearance() -> dict:
     """The page looks different although no single value does."""
     return {"gid": None, "prop": "appearance", "wanted": None, "actual": None, "kind": "style"}

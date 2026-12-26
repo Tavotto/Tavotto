@@ -258,3 +258,34 @@ def test_one_change_never_refuses_the_copy_or_differs_silently(project, case):  
     assert response.status_code == 201, response.get_json()
     result = response.get_json()
     _assert_nothing_silent(client, result, hot, body["patches"])
+
+
+def _assert_every_value_is_asked_for_or_original(client, raw, name, result, hot, listed_only=True):
+    """A copy may miss a change. It never holds a value nobody asked for."""
+    _, cold = _reopen(client, read_origin_copy(result), name="copy-" + name)
+    _, untouched = _reopen(client, raw, name="untouched-" + name)
+    shown, saved, base = (_values(s["manifest"]) for s in (hot, cold, untouched))
+    third = {
+        key: (base.get(key), shown.get(key), saved.get(key))
+        for key in shown.keys() | saved.keys() | base.keys()
+        if saved.get(key) not in (shown.get(key), base.get(key))
+    }
+    assert not third
+    lost = {key for key in shown if saved.get(key) != shown[key]}
+    assert lost <= _missed(result)
+
+
+# A fraction puts a percentage run around a title Origin fills from the worksheet; the
+# run is not read back, so every title and the tick sizes used to come out changed.
+def test_a_title_size_that_cannot_be_written_does_not_damage_the_copy(project):  # noqa: F811
+    client, _ = project
+    raw = (FIXTURES / "originlab/BoxNWidth.opju").read_bytes()
+    page = _page(client, raw, "box.opju")
+    edits = [
+        _patch("axes_0.xlabel", "fontsize", 27.5),
+        _patch("axes_0.xlabel", "color", "#985691"),
+    ]
+    body, hot = _shown(client, page, edits)
+    response = client.post("/api/assets/origin-copy", json=body)
+    assert response.status_code == 201, response.get_json()
+    _assert_every_value_is_asked_for_or_original(client, raw, "box.opju", response.get_json(), hot)

@@ -3310,7 +3310,14 @@ def _save_origin_with_notes(pages, original):
     import of the final bytes, so it does not depend on knowing what was dropped.
     """
     from . import chartbundle
-    from .engine import chartprofile, originchart, originreplay, originsoftsave, originwrite
+    from .engine import (
+        chartprofile,
+        originchart,
+        originreplay,
+        originsoftsave,
+        originworksheet,
+        originwrite,
+    )
     from .rendercore.renderhost import RenderChildError
 
     failures = (ValueError, OverflowError, OSError, RuntimeError, RenderChildError)
@@ -3326,6 +3333,29 @@ def _save_origin_with_notes(pages, original):
             overrides=body.get("patches", []),
             **source,
         )
+
+    def read_page(data, body, hot, embedded, plan):
+        """``(dataset, manifest, svg, captions)`` of one page of ``data``."""
+        if plan is not None:
+            return plan.reopen(data)
+        ref = body["origin_source"]
+        view = ref.get("page")
+        if "layer" in ref:
+            from .engine import originlayers
+
+            view = originlayers.LayerView(view, ref["layer"])
+        _, state, _, _, svg, replay = _origin_render(
+            data,
+            hot.chart["model"]["engine"],
+            view,
+            **originreplay.annotation_options(embedded.model),
+        )
+        dataset = state["model"]["dataset"]
+        return dataset, replay["manifest"], svg, state["model"].get("column_metadata", {})
+
+    def preview(hot, like):
+        dataset = originworksheet.native_dataset(like, hot.chart["model"]["dataset"])
+        return hot.manifest, dataset, hot.chart["model"].get("column_metadata", {})
 
     project = originchart.ProjectPages(original)
     # The displayed panels must be exactly what the user saw; a bad request still fails.
@@ -3346,7 +3376,17 @@ def _save_origin_with_notes(pages, original):
         name = body["origin_source"].get("page")
         hints, declared = [], {}
 
-        def attempt(dropped, body=body, hot=hot, embedded=embedded, hints=hints, declared=declared):
+        accepted = {}
+
+        def attempt(
+            dropped,
+            body=body,
+            hot=hot,
+            embedded=embedded,
+            hints=hints,
+            declared=declared,
+            accepted=accepted,
+        ):
             try:
                 reduced = originsoftsave.without(body, embedded, dropped)
                 if dropped:
@@ -3370,10 +3410,23 @@ def _save_origin_with_notes(pages, original):
                     return None, "unsupported"
                 except probing:
                     refused = True
-                if refused and not _origin_copy_differences(
-                    plan.hot, embedded, dataset, manifest, svg, captions
-                ):
-                    return None, "unsupported"
+                if refused:
+                    if not _origin_copy_differences(
+                        plan.hot, embedded, dataset, manifest, svg, captions
+                    ):
+                        return None, "unsupported"
+                    # Differences can be listed only when each value is either the
+                    # one asked for or the original's. Anything else is damage.
+                    base_data, base_manifest, _, base_captions = plan.reopen(original)
+                    if originsoftsave.written_wrongly(
+                        (manifest, dataset, captions),
+                        [
+                            preview(plan.hot, dataset),
+                            preview(hot, dataset),
+                            (base_manifest, base_data, base_captions),
+                        ],
+                    ):
+                        return None, "unsupported"
                 kept = [i for i in originsoftsave.changes(body, embedded) if i not in dropped]
                 if originsoftsave.vanished(hot.manifest, manifest, kept):
                     return None, "unsupported"
@@ -3387,6 +3440,7 @@ def _save_origin_with_notes(pages, original):
                 hints.extend(named)
                 declared.update(dict.fromkeys(named, getattr(exc, "reason", "unsupported")))
                 return None, "unsupported"
+            accepted[tuple(dropped)] = (manifest, dataset, captions)
             return (plan, trial), None
 
         items = originsoftsave.changes(body, embedded)
@@ -3400,11 +3454,12 @@ def _save_origin_with_notes(pages, original):
             dropped = items
         if result is None:
             reasons = {item: reasons.get(item, "page") for item in dropped}
-            plan = None
+            plan, reading = None, None
         else:
             plan, combined = result
             plans.append(plan)
-        outcomes.append((name, body, hot, embedded, plan, dropped, reasons))
+            reading = next(v for k, v in accepted.items() if set(k) == set(dropped))
+        outcomes.append((name, body, hot, embedded, plan, dropped, reasons, reading))
 
     candidate = combined.apply(original)
     previews, sibling_previews = dict.fromkeys((p.name for p in plans), "unchanged"), {}
@@ -3420,30 +3475,41 @@ def _save_origin_with_notes(pages, original):
             LOG.warning("Origin copy keeps its stored thumbnails", exc_info=True)
             candidate = combined.apply(original)
             previews = dict.fromkeys((p.name for p in plans), "retained")
+
+    def damaged(name, body, hot, embedded, plan, dropped, reasons, reading):
+        """Whether the final bytes hold something no accepted page or original does."""
+        try:
+            dataset, manifest, _, captions = read_page(candidate, body, hot, embedded, plan)
+            base_data, base_manifest, _, base_captions = read_page(
+                original, body, hot, embedded, plan
+            )
+            allowed = [(base_manifest, base_data, base_captions), preview(hot, dataset)]
+            return bool(
+                originsoftsave.written_wrongly(
+                    (manifest, dataset, captions), [*allowed, *([reading] if reading else [])]
+                )
+            )
+        except probing:
+            LOG.warning("Origin copy page cannot be compared", exc_info=True)
+            return True
+
+    # One page's records can reach another. Then nothing is written at all.
+    if candidate != original and any(damaged(*outcome) for outcome in outcomes):
+        LOG.warning("Origin copy keeps the original bytes: a page would be damaged")
+        candidate, plans, sibling_previews = original, [], {}
+        previews = {}
+        outcomes = [
+            (name, body, hot, embedded, None, originsoftsave.changes(body, embedded), {}, None)
+            for name, body, hot, embedded, *_ in outcomes
+        ]
     for body, *_ in displayed:
         previews.setdefault(body["origin_source"].get("page"), "unchanged")
 
     not_saved, unwritten = [], []
-    for name, body, hot, embedded, plan, dropped, reasons in outcomes:
+    for name, body, hot, embedded, plan, dropped, reasons, _ in outcomes:
         differences = []
         try:
-            if plan is not None:
-                dataset, manifest, svg, captions = plan.reopen(candidate)
-            else:
-                ref = body["origin_source"]
-                view = ref.get("page")
-                if "layer" in ref:
-                    from .engine import originlayers
-
-                    view = originlayers.LayerView(view, ref["layer"])
-                _, state, _, _, svg, replay = _origin_render(
-                    candidate,
-                    hot.chart["model"]["engine"],
-                    view,
-                    **originreplay.annotation_options(embedded.model),
-                )
-                dataset, manifest = state["model"]["dataset"], replay["manifest"]
-                captions = state["model"].get("column_metadata", {})
+            dataset, manifest, svg, captions = read_page(candidate, body, hot, embedded, plan)
             differences = _origin_copy_differences(hot, embedded, dataset, manifest, svg, captions)
         except probing:
             # The page itself cannot be reread: every change of it is unsaved.
