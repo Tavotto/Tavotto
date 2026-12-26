@@ -517,3 +517,29 @@ def test_a_moved_depth_axis_title_is_listed_and_the_rest_is_saved(project):  # n
         ("fig.texts_1", "pos_frac", "unsupported")
     ]
     assert _values(cold["manifest"])["axes_0.xlabel", "fontsize"] == 33
+
+
+# Hiding a curve and restacking it have no form in this project: both are listed, and
+# the other change on the page is still written.
+def test_a_hidden_and_a_restacked_curve_are_listed_and_the_rest_is_saved(project):  # noqa: F811
+    client, _ = project
+    raw = (FIXTURES / "originlab/gLineSymbol.opju").read_bytes()
+    page = _page(client, raw, "symbols.opju", page="Graph1")
+    base = _shown(client, page)[1]
+    zorder = _values(base["manifest"])["axes_0.lines_0", "zorder"]
+    body, hot = _shown(
+        client,
+        page,
+        [
+            _patch("axes_0.lines_1", "visible", False),
+            _patch("axes_0.lines_0", "zorder", zorder + 5),
+            _patch("axes_0.xlabel", "color", "#ff0000"),
+        ],
+    )
+    result = _save(client, body)
+    _, cold = _reopen(client, read_origin_copy(result), name="copy.opju", page="Graph1")
+    assert assert_saved_or_listed(hot, base, cold, result["not_saved"]) == [
+        ("axes_0.lines_0", "zorder", "unsupported"),
+        ("axes_0.lines_1", "visible", "unsupported"),
+    ]
+    assert _values(cold["manifest"])["axes_0.xlabel", "color"] == "#ff0000"
