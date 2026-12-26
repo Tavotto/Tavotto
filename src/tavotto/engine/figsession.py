@@ -694,7 +694,10 @@ def export_font_context(fmt: str, svg_fonttype: str = "path"):
     """临时导出字体策略：PDF / PS / EPS 嵌入字体，SVG 默认用自包含字形路径。
 
     EPS 走 matplotlib 的 PostScript 后端：**它不支持透明度**（半透明元素按不透明
-    画，matplotlib 自己会打一条日志），文字按 Type 42 嵌入。ADR 0046。"""
+    画，matplotlib 自己会打一条日志），文字按 Type 42 嵌入。ADR 0046。
+
+    `pdf.use14corefonts` / `ps.useafm` 也一并关掉：脚本开着它们时 matplotlib 改用不嵌入的 Helvetica / Times，
+    期刊拒收，WinAnsi 之外的字（α、负号）还会写成「?」，与画布不是同一张图。"""
     import contextlib
 
     fmt = str(fmt).lower()
@@ -704,7 +707,14 @@ def export_font_context(fmt: str, svg_fonttype: str = "path"):
     if fmt not in ("pdf", "ps", "eps"):
         return contextlib.nullcontext()
 
-    return matplotlib.rc_context({"pdf.fonttype": EXPORT_FONTTYPE, "ps.fonttype": EXPORT_FONTTYPE})
+    return matplotlib.rc_context(
+        {
+            "pdf.fonttype": EXPORT_FONTTYPE,
+            "ps.fonttype": EXPORT_FONTTYPE,
+            "pdf.use14corefonts": False,
+            "ps.useafm": False,
+        }
+    )
 
 
 #: TIFF 由 matplotlib 经 Pillow 写。Pillow 的缺省是**不压缩**（一张 600 ppi 的整页
