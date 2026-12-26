@@ -1173,9 +1173,9 @@ _SCRIPT_KEYWORD_SHIFT = 0.4
 _SCRIPT_MAX_SHIFT = 1.0
 #: `dy` 写的上下标另看内容，免得把错开排的普通词改成下标：
 #: * 数字 / 正负号短记号：字号没缩到「小字号」也认（模型常写 `CO<tspan dy="0.45">2</tspan><tspan dy="-0.45">…`），但要
-#:   紧跟在西文字母、数字或右括号后面，偏移更小也算、上限更紧，而且后面回到基线（或字号略缩）；
+#:   紧跟在西文字母、数字或右括号后面，偏移更小也算、上限更紧，而且后面回到基线（或字号略缩、或是带正负号的电荷）；
 #: * 带字母或汉字的：只认小字号、且不超过 3 个字（V_max、T_m）。
-_SCRIPT_TOKEN_SHIFT = 0.1
+_SCRIPT_TOKEN_SHIFT = 0.08
 _SCRIPT_TOKEN_MAX_SHIFT = 0.6
 _SCRIPT_NUMBER_RE = re.compile(r"[0-9+\-−–*·.,′″]{1,4}")
 _SCRIPT_WORD_LEN = 3
@@ -1253,7 +1253,10 @@ def _classify_script(
     small = (keyword or fs <= _SCRIPT_MAX_SIZE * base_fs) and (
         explicit or len(word) <= _SCRIPT_WORD_LEN or bool(_SCRIPT_NUMBER_RE.fullmatch(word))
     )
-    plain = number and shift <= _SCRIPT_TOKEN_MAX_SHIFT and (returns or fs < 0.99 * base_fs)
+    charge = word[-1] in "+-−–"  # `Li<tspan dy="-1">+</tspan>`：行尾的电荷常常不回基线
+    plain = (
+        number and shift <= _SCRIPT_TOKEN_MAX_SHIFT and (returns or charge or fs < 0.99 * base_fs)
+    )
     if shift > _SCRIPT_MAX_SHIFT or not (small or plain):
         # 偏了但看不出是上下标、或偏得太远；不够 `_SCRIPT_MIN_SHIFT` 的照旧当没偏
         return "" if shift < _SCRIPT_MIN_SHIFT else None

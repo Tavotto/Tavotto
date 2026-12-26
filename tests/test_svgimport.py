@@ -646,8 +646,11 @@ def _sub(ch: str, size: str = "2.3", dy: float = 0.5) -> str:
         ('C<tspan dy="0.5" font-size="1.7">6</tspan><tspan font-size="1.7">12</tspan>', [("C", ""), ("612", "sub")]),
         ('CO<tspan baseline-shift="-0.5">2</tspan> 气体', [("CO", ""), ("2", "sub"), (" 气体", "")]),
         ('CO<tspan dx="0.1" dy="0.5" font-size="1.7">2</tspan>', [("CO", ""), ("2", "sub")]),
+        ('Li<tspan dy="-1">+</tspan>', [("Li", ""), ("+", "sup")]),
+        ('Ca<tspan dy="-1">2+</tspan>', [("Ca", ""), ("2+", "sup")]),
+        (f"CO{_sub('2', '2.5', 0.21)} 气体</tspan>", [("CO", ""), ("2", "sub"), (" 气体", "")]),
     ],
-    ids=["co2", "h2o", "ch4", "same-size", "li+", "so4", "mixed-cjk", "adjacent", "two-sub-tspans", "baseline-shift", "dx-nudge"],
+    ids=["co2", "h2o", "ch4", "same-size", "li+", "so4", "mixed-cjk", "adjacent", "two-sub-tspans", "baseline-shift", "dx-nudge", "same-size-li+", "same-size-charge", "tiny-shift"],
 )  # fmt: skip
 def test_scripts_written_with_dy_are_recognised(body, want):
     assert _script_text(body) == want
