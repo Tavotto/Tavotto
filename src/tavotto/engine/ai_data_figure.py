@@ -834,10 +834,11 @@ def fill_groups(table, cols, blank=()):
     （`_groups_once`），脚本照抄结果。`blank` 是不许补的数据行（下标）：表里有合并单元格、这几行在范围之外。只改读进来的表，不碰用户的文件。"""
     header, rows = table[:2]
     out = [list(r) for r in rows]
+    skip = set(blank)  # 脚本里写成元组；大表里几乎每行都可能在内，逐行查元组是平方时间
     for j in cols:
         last = ""
         for i, r in enumerate(out):
-            if i in blank:
+            if i in skip:
                 continue
             last = r[j] = r[j] if r[j].strip() else last
     return header, out
