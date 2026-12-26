@@ -450,6 +450,9 @@ def test_target_version_and_state_key_per_channel(tmp_path):
         ("Tavotto Beta", "writes", [False, False, False]),
         # 回了 beta_channel 却还是改了配置
         ("Tavotto Beta", "refuses-but-touches", [False, False, False]),
+        # 中文 Windows 上说明文字解码后乱码、吃掉了收尾引号：错误码照样要读出来（2026-12-26 Lab 真机）
+        ("Tavotto Beta", "refuses-garbled", [True, True, True]),
+        ("Tavotto Beta", "refuses-otherwise", [False, True, True]),
     ],
 )
 def test_editor_steps_per_channel(tmp_path, channel, behaviour, want):
@@ -469,6 +472,9 @@ def test_editor_steps_per_channel(tmp_path, channel, behaviour, want):
         "writes": write,
         "refuses": refuse,
         "refuses-but-touches": f"echo >> {cfg}\n" + refuse,
+        "refuses-garbled": 'echo \'{"ok": false, "steps": [{"detail": "Tavotto Beta 涓嶆帴鍏?, '
+        '"error_code": "beta_channel"}], "error_code": "beta_channel"}\'\nexit 1\n',
+        "refuses-otherwise": refuse.replace("beta_channel", "write_failed"),
     }[behaviour]
     script(side / "tavotto-cli.exe", cli)
     # 手动升级：旧卸载器跑过 = 按通道的目录里出现记号
