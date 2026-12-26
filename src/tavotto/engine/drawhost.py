@@ -24,6 +24,7 @@ from . import (
     doclock,
     documents,
     drawlinks,
+    drawstyle,
     layoutannotate as la,
     layoutdir,
     license as engine_license,
@@ -293,7 +294,9 @@ def propose(
         "echo": plan["echo"],
         "objects_added": len(plan["changed"]),
         "parts": list(dict.fromkeys(names))[:40],
-        "findings": svgdraw.findings(plan["changed"], page) + drawlinks.problems(links),
+        "findings": svgdraw.findings(plan["changed"], page)
+        + drawlinks.problems(links)
+        + drawstyle.feedback(plan["changed"]),
         "links": links,
         "edits_missed": missed,
         "preview": shot,
