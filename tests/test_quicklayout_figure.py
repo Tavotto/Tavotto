@@ -124,6 +124,14 @@ def roomy():
         ax = fig.add_axes([x, 0.2, 0.3, 0.55]); ax.plot([0, 1], [0, 1]); ax.set_xticks([0, 1]); ax.set_yticks([0, 1])
     return fig
 
+def projected_stacked():
+    fig = plt.figure(figsize=(4, 5))
+    grid = fig.add_gridspec(2, 3, wspace=.8, hspace=1)
+    fig.add_subplot(grid[:, 0], projection="3d")
+    for spec in [grid[0, 1:], grid[1, 1], grid[1, 2]]:
+        fig.add_subplot(spec).plot([1, 2])
+    return fig
+
 def projected_pair():
     fig = plt.figure(figsize=(80 / 25.4, 50 / 25.4))
     ax = fig.add_axes([.12, .25, .25, .4], projection="3d")
@@ -1117,3 +1125,62 @@ def test_projection_recovery_is_bounded_and_rejects_new_overlap(monkeypatch):
     m["elements"][1]["resizable"] = False
     quicklayout._fit_projection(p, {}, 4)
     assert not seen
+
+
+@needs_worker
+def test_gridspec_keeps_the_short_3d_projection_next_to_both_rows():
+    manifest = _run("manifests", "projected_stacked")["projected_stacked"]
+    a = quicklayoutfig.analyze(manifest)
+    m, b, c, d = a.mains
+    assert m.plot[1] > b.plot[3] and m.plot[3] < c.plot[1]
+    assert quicklayoutfig.find_subrows(a.mains) == [[c.gid, d.gid]]
+    refs = {m.gid: f"e{i}" for i, m in enumerate(a.mains)}
+    payload = quicklayoutfig.solver_input(a, refs)
+    assert payload[0]["row_peers"] == ["e1", "e2", "e3"]
+    assert all("row_peers" not in ax for ax in payload[1:])
+    # 用户把轴另拖到下方，原 GridSpec 不再支配它。
+    for el in manifest["elements"]:
+        if el["gid"] == m.gid:
+            el["bbox"][1] = 0.92
+    assert not quicklayoutfig.analyze(manifest).mains[0].row_peers
+
+
+@needs_worker
+@pytest.mark.parametrize(
+    "loc,side", [("center right", "right"), ("center left", "left"), ("center", None)]
+)
+def test_only_a_named_unmoved_figure_legend_can_reserve_a_side(manifests, monkeypatch, loc, side):
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    m = manifests["roomy"]
+    legend = {
+        "gid": "fig.legend_0",
+        "role": "legend",
+        "bbox": [0.81 if side == "right" else 0.01, 0.36, 0.18, 0.28],
+        "editable": [{"prop": "loc", "value": loc}, {"prop": "loc_anchor", "value": None}],
+    }
+    manifest = dict(m, elements=[*m["elements"], legend])
+
+    def obstacle():
+        seen = []
+
+        def solver(payload):
+            seen.append(payload)
+            return {"ops": [], "error": "page_too_small"}
+
+        with pytest.raises(quicklayout.QuickLayoutError):
+            quicklayout.plan_figure(
+                _static_panel(manifest),
+                page={"w": 100, "h": 100},
+                target="page",
+                profile={},
+                label_pt=8,
+                fix_spec=False,
+                solver=solver,
+            )
+        return seen[0]["obstacles"][0]
+
+    data = obstacle()
+    assert data.get("side") == side
+    assert set(data) <= {"ref", "bbox", "side"}
+    legend["editable"][1]["value"] = [0.9, 0.5]
+    assert "side" not in obstacle()

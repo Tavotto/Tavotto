@@ -2283,6 +2283,7 @@ def plan_figure(
             "obstacles": [
                 {
                     "ref": f"o{i + 1}",
+                    **({"side": a.edge_legends[gid]} if gid in a.edge_legends else {}),
                     "bbox": [
                         round(r[0] / w0, 6),
                         round(r[1] / h0, 6),
@@ -2290,7 +2291,7 @@ def plan_figure(
                         round((r[3] - r[1]) / h0, 6),
                     ],
                 }
-                for i, (_gid, r) in enumerate(a.obstacles)
+                for i, (gid, r) in enumerate(a.obstacles)
             ],
         }
         if source_plots:

@@ -98,6 +98,7 @@ class MainAxes:
     ink: Rect  # 自己的文字外沿：绘图区 + 刻度 / 轴标题 / 标题 / 轴里的文字 / 图例（mm）
     equal: bool  # 等比例轴：matplotlib 会在 position 框里再收缩，只参与排位、不计对齐
     twins: list[str] = field(default_factory=list)
+    row_peers: tuple[str, ...] = ()  # 跨行等比例轴的投影会缩到两排之间，保留同网格的邻轴
 
 
 @dataclass
@@ -145,6 +146,7 @@ class Analysis:
     #: inset（插图轴）：(gid, 外框 mm, 宿主主轴 gid)。没被拖过的由 locator 跟着宿主走；拖过的（有 position 覆盖、
     #: locator 已脱开）由 `plan_figure` 按宿主的同一仿射写新 position。验收也量它们
     insets: list[tuple[str, Rect, str]] = field(default_factory=list)
+    edge_legends: dict[str, str] = field(default_factory=dict)
 
 
 def _main_axes(elements: list[dict], size) -> tuple[list[dict], dict[str, str], bool, set[str]]:
@@ -336,6 +338,19 @@ def analyze(manifest: dict) -> Analysis:
         for e in main_els
     ]
     by_gid = {m.gid: m for m in mains}
+    for m, el in zip(mains, main_els, strict=True):
+        if not m.equal or not el.get("row_peers"):
+            continue
+        # 只补回左右分离且仍在邻轴纵向覆盖区内的跨行关系，拖到别处的图以实测位置为准。
+        peers = [
+            by_gid[g]
+            for g in el["row_peers"]
+            if g in by_gid and (plots[g][2] <= m.plot[0] or plots[g][0] >= m.plot[2])
+        ]
+        if len(peers) > 1:
+            span = _union([q.plot for q in peers])
+            if _span_overlap(span[1], span[3], m.plot[1], m.plot[3]) >= COVER_RATIO:
+                m.row_peers = tuple(q.gid for q in peers)
 
     colorbars: list[Colorbar] = []
     obstacles: list[tuple[str, list[float]]] = list(suspect_obstacles)
@@ -411,16 +426,27 @@ def analyze(manifest: dict) -> Analysis:
                 group_of[m.gid] = best[1]
 
     shared: list[SharedText] = []
+    edge_legends = {}
     for e in figure_level:
         r = _rect(e["bbox"], size)
+        # 只有明确靠边且未自定锚点的整图图例，大小和到页边的距离才都按毫米保持。
+        if e.get("role") == "legend":
+            side = {"center left": "left", "center right": "right"}.get(_editable(e, "loc"))
+            native = any(
+                f.get("prop") == "loc_anchor" and f.get("value") is None
+                for f in e.get("editable") or []
+            )
+            if side and native and r[0] >= 0 and r[2] <= size[0]:
+                edge_legends[e["gid"]] = side
+            obstacles.append((e["gid"], r))
+            continue
         anchor = e.get("anchor")
         side, covers = _side_of(r, mains)
         whole = _whole_figure_side(e, r, mains, size)
         if whole and not _only_some(whole, r, covers if whole == side else [], mains, elements):
             side, covers = whole, sorted(m.gid for m in mains)
         if (
-            e.get("role") != "text"
-            or e.get("drag_prop") != "pos_frac"
+            e.get("drag_prop") != "pos_frac"
             or not (isinstance(anchor, list) and len(anchor) == 2)
             or side is None
         ):
@@ -446,6 +472,7 @@ def analyze(manifest: dict) -> Analysis:
         group_of=group_of,
         locked=locked,
         insets=insets,
+        edge_legends=edge_legends,
     )
 
 
@@ -688,6 +715,7 @@ def solver_input(
                 "deco_ink": [round(v, 6) for v in (d[0] / w, d[1] / h, d[2] / w, d[3] / h)],
                 "group": groups[a.group_of[m.gid]],
                 "equal_aspect": m.equal,
+                **({"row_peers": [refs[g] for g in m.row_peers]} if m.row_peers else {}),
                 **({"col_class": classes[m.gid]} if classes is not None else {}),
             }
         )
@@ -822,6 +850,7 @@ def _cluster(items: list[MainAxes], lo: int, hi: int) -> list[list[MainAxes]]:
             for g in groups
             if any(
                 _span_overlap(m.plot[lo], m.plot[hi], o.plot[lo], o.plot[hi]) >= COVER_RATIO
+                or (lo == 1 and (m.gid in o.row_peers or o.gid in m.row_peers))
                 for o in g
             )
         ]

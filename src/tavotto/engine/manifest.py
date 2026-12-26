@@ -7102,6 +7102,26 @@ def measure_data_points(state: FigState, requests: list) -> list[dict]:
     return out
 
 
+def _spanning_peers(ax, registered: dict[int, str]) -> list[str]:
+    """同一个 GridSpec 里与跨行轴同排的其他轴。只读网格关系，不拿分配框替代实际绘图区。"""
+    try:
+        spec = ax.get_subplotspec()
+        if spec is None or len(spec.rowspan) < 2:
+            return []
+        peers = []
+        for other in ax.figure.axes:
+            if other is ax or id(other) not in registered:
+                continue
+            slot = other.get_subplotspec()
+            if slot is None or slot.get_gridspec() is not spec.get_gridspec():
+                continue
+            if slot.rowspan.stop > spec.rowspan.start and slot.rowspan.start < spec.rowspan.stop:
+                peers.append(registered[id(other)])
+        return peers if len(peers) > 1 else []
+    except Exception:  # noqa: BLE001 — 第三方投影或老版本可能没有网格信息，退回实测框
+        return []
+
+
 def build_manifest(state: FigState, stem: str, *, timings: dict | None = None) -> dict:
     """准备布局并测量一份 manifest（`overrides.ticklabel_memo` 只包本次测量）。
 
@@ -7485,6 +7505,8 @@ def _measure_manifest(
             # 同步不出 `position` 字段，两处必须一致，否则前端会拿着一个
             # 后端根本不认的 prop 发 override。
             entry["resizable"] = not el.get("position_locked", False)
+            if row_peers := _spanning_peers(artist, gid_by_artist_id):
+                entry["row_peers"] = row_peers
             # 能力被挡掉时**说得出为什么**（`detect → guard → reason → issue → 修`）。
             # 没有这一环，用户看到的就是「位置那一栏凭空没有了」，而拖动、对齐、
             # 成组缩放也一起静默失灵——比不支持更难排查。渲染出口在
