@@ -193,16 +193,18 @@ def test_an_accepted_chart_suggestion_that_is_asked_again_ends_in_a_noted_copy(
     client, _ = project
     page = _page(client, IRIS, "iris.opju")
     body, _ = _shown(client, page, EDITS)
-    _ask_first(monkeypatch, code, MODEL_SUGGESTIONS[code])
+    model = body["chart"]["model"]
+    axes = [{**model["axes"][0], "xlabel": "Sepal"}, *model["axes"][1:]]
+    suggested = {**body["chart"], "model": {**model, "axes": axes}}
+    # Every chart suggestion carries the redrawn chart it asks the panel to adopt.
+    _ask_first(monkeypatch, code, {**MODEL_SUGGESTIONS[code], "chart": suggested, "patches": []})
     first = client.post("/api/assets/origin-copy", json=body)
     assert (first.status_code, first.get_json()["code"]) == (409, code)
     # Saving again without accepting asks again.
     again = client.post("/api/assets/origin-copy", json=body)
     assert (again.status_code, again.get_json()["code"]) == (409, code)
     # Accepting redraws the panel with another chart.
-    model = body["chart"]["model"]
-    axes = [{**model["axes"][0], "xlabel": "Sepal"}, *model["axes"][1:]]
-    accepted = {**body, "chart": {**body["chart"], "model": {**model, "axes": axes}}}
+    accepted = {**body, "chart": suggested}
     hot = _render(client, accepted["chart"], accepted["patches"], file=page["id"])
     accepted["chart_revision"] = hot["chart_revision"]
     response = client.post("/api/assets/origin-copy", json=accepted)
