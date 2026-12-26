@@ -1483,6 +1483,68 @@ def _frame_mm(p: Panel) -> list[float]:
     return [round(v, 4) for v in (x0 * w, y0 * h, (1 - x1) * w, (1 - y1) * h)]
 
 
+def _layout_inside(
+    p: Panel, had: dict, profile: dict, label_pt: float, solver, *, frame: list[float] | None
+) -> None:
+    """在同一个热态 worker 上试排组图。无固定轴框时，按当前宽度量自然高度。失败由调用方回滚。"""
+    q = Panel(
+        key=p.key,
+        rel_id=p.rel_id,
+        base=list(p.patches),
+        box=list(p.box),
+        render=p.render,
+        manifest=p.manifest,
+        size_mm=list(p.size_mm),
+        equal_aspect=p.equal_aspect,
+    )
+    plan_figure(
+        q,
+        page={"w": p.box[2], "h": p.box[3], "margin": FRAME_PAD_MM},
+        target="page",
+        canvas="keep" if frame is not None else "fit",
+        profile=profile,
+        label_pt=label_pt,
+        fix_spec=False,
+        solver=solver,
+        inside={"frame": frame or [FRAME_PAD_MM] * 4, "had": had},
+    )
+    p.patches, p.manifest = q.patches, q.manifest
+    p.size_mm, p.equal_aspect = q.size_mm, q.equal_aspect
+
+
+def _refit_compound(p: Panel, had: dict, profile: dict, label_pt: float, solver) -> bool:
+    """等比图不参与外层的轴对齐。占满一行仍然出框或挤到文字时，量一次图内需要的高度。"""
+    x, y, right, bottom = _ink(p.manifest or {})
+    w, h = p.size_mm
+    edge = min(x * w, y * h, (1 - right) * w, (1 - bottom) * h)
+    if edge >= EDGE_MIN_MM and not _fresh(_clashes(p.manifest), had):
+        return False
+    before = p.patches
+    try:
+        _layout_inside(p, had, profile, label_pt, solver, frame=None)
+        return True
+    except QuickLayoutError:
+        p.patches = before
+        _render(p, before)
+        return False
+
+
+def _pinned_compound(p: Panel, patches: list) -> bool:
+    """组图自己画的标签和轴都有明确位置，且当前尺寸下图内验收通过。"""
+    try:
+        a = quicklayoutfig.analyze(p.manifest or {})
+    except ValueError:
+        return False
+    return a.label_mode == "move" and _pinned_figure(
+        a,
+        patches,
+        gap=INNER_GAP_MM,
+        padding=FRAME_PAD_MM,
+        classes=quicklayoutfig.column_classes(a),
+        subrows=quicklayoutfig.find_subrows(a.mains),
+    )
+
+
 def _tidy_insides(
     panels: list[Panel],
     labels: list[dict],
@@ -1506,35 +1568,14 @@ def _tidy_insides(
     def tidy(p: Panel) -> bool:
         if len(_inner_widths(p.manifest)) < 2:
             return False
+        # 等比组图不用对齐外部轴。已在当前图幅排好时，避免在更紧的内框中重复挪动。
+        if p.equal_aspect and _pinned_compound(p, p.patches) and not _clashes(p.manifest):
+            return False
         before = list(p.patches)
-        frame = _frame_mm(p)
-        w, h = p.box[2], p.box[3]
         reflow = False
-        # 同一张图、同一份覆盖和同一个热态 worker。复用已验收的渲染，避免每张图首尾各多画一次。
-        q = Panel(
-            key=p.key,
-            rel_id=p.rel_id,
-            base=before,
-            box=list(p.box),
-            render=p.render,
-            manifest=p.manifest,
-            size_mm=list(p.size_mm),
-            equal_aspect=p.equal_aspect,
-        )
+        frame = _frame_mm(p)
         try:
-            plan_figure(
-                q,
-                page={"w": w, "h": h, "margin": FRAME_PAD_MM},
-                target="page",
-                canvas="keep",
-                profile=profile,
-                label_pt=label_pt,
-                fix_spec=False,
-                solver=solver,
-                inside={"frame": frame, "had": had[p.key]},
-            )
-            p.patches, p.manifest = q.patches, q.manifest
-            p.size_mm, p.equal_aspect = q.size_mm, q.equal_aspect
+            _layout_inside(p, had[p.key], profile, label_pt, solver, frame=frame)
             bad = check(panels, tw, gap_mm, padding, labels, label_pt, page_h=page_h)
             if bad and not _negligible(bad):
                 # 刻度换了精度、外侧的共享标题多占了空间。内部可放下，外面却失去了
@@ -1752,6 +1793,23 @@ def plan(
     )
     own_labels = {p.key for p in panels if _has_own_labels(p.manifest)}
 
+    # 一张含等比例轴的组图占了整行时，外层只会按原始宽高比缩放，可能挤掉
+    # 多排坐标轴之间的刻度和序号。只在自动适应内容时允许它按需回报高度。
+    whole_width = tw - 2 * padding + 2 * FRAME_PAD_MM
+    compounds = set()
+    if source_plots and canvas == "fit" and (solver is None or figure_solver is not None):
+        for p in panels:
+            if not p.equal_aspect or p.key not in own_labels:
+                continue
+            compounds.add(p.key)
+            if (
+                p.base
+                and not had[p.key]
+                and abs(p.size_mm[0] - whole_width) <= WIDTH_TOL_MM
+                and _pinned_compound(p, p.base)
+            ):
+                source_plots[p.key] = list(p.size_mm)
+
     def squeezed() -> bool:
         """有没有哪张多子图的图，里面的子图被挤得太窄。"""
         for p in panels:
@@ -1867,6 +1925,14 @@ def plan(
                         _fix_legends(p, force=parked, grow=True)
                 if p.equal_aspect:
                     _fit_projection(p, had[p.key], label_pt * PT_MM * 1.2)
+                    if (
+                        rnd == 1
+                        and p.key in compounds
+                        and abs(p.size_mm[0] - whole_width) <= WIDTH_TOL_MM
+                        and _refit_compound(p, had[p.key], profile, label_pt, figure_solver)
+                    ):
+                        # panel.box 保持原计划。下一轮重新给所有行分配空间，仍由整页验收兜底。
+                        source_plots[p.key] = list(p.size_mm)
                 if rnd == 1:
                     spec_done[p.key] = list(p.patches)
                 return changed
@@ -2571,7 +2637,7 @@ def _arrange_figure(
     had = inside["had"] if inside else _clashes(panel.manifest)
     original = panel.manifest
     # tight_layout / constrained_layout 会随字号重新布置主轴，参考比例应来自缩放前。
-    source_plots = _source_axes(panel, a, tw) if not inside else {}
+    source_plots = _source_axes(panel, a, tw) if not inside or canvas == "fit" else {}
     fitted = {}
     if (
         solo

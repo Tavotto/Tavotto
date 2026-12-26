@@ -1708,7 +1708,8 @@ def test_initial_tick_overlap_only_suggests_a_width_to_the_solver(monkeypatch, m
     assert all("min_width_mm" not in ax for ax in seen[1:])
 
 
-def test_keep_complete_layout_only_if_the_current_gaps_and_labels_are_valid():
+@pytest.fixture
+def labelled_target():
     q = quicklayoutfig
     mains = [
         q.MainAxes(gid, [x, 10, x + 30, 36], [x, 10, x + 30, 36], False)
@@ -1728,9 +1729,15 @@ def test_keep_complete_layout_only_if_the_current_gaps_and_labels_are_valid():
         *[{"gid": t.gid, "prop": "pos_frac", "value": list(t.anchor)} for t in labels],
     ]
 
+    return a, base
+
+
+def test_keep_complete_layout_only_if_the_current_gaps_and_labels_are_valid(labelled_target):
+    a, base = labelled_target
+
     def valid(patches, gap=1.5):
         return quicklayout._pinned_figure(
-            a, patches, gap=gap, padding=2, classes=q.column_classes(a), subrows=[]
+            a, patches, gap=gap, padding=2, classes=quicklayoutfig.column_classes(a), subrows=[]
         )
 
     assert valid(base)
@@ -1738,5 +1745,114 @@ def test_keep_complete_layout_only_if_the_current_gaps_and_labels_are_valid():
     assert not valid(base[:-1])
     assert not valid(base[:2] + base[3:])
     assert not valid(base, gap=14)
-    labels[0].rect = [1, 4, 4, 8]
+    a.labels[0].rect = [1, 4, 4, 8]
     assert not valid(base)
+
+
+def test_tidy_skips_only_valid_pinned_lettered_equal_figures(monkeypatch, labelled_target):
+    a, base = labelled_target
+    q = quicklayout
+    monkeypatch.setattr(quicklayoutfig, "analyze", lambda _: a)
+    clashes = {}
+    monkeypatch.setattr(q, "_clashes", lambda _: clashes)
+    monkeypatch.setattr(q, "_frame_mm", lambda _: [1] * 4)
+    monkeypatch.setattr(q, "check", lambda *args, **kwargs: [])
+    calls = []
+    monkeypatch.setattr(q, "_layout_inside", lambda *args, **kwargs: calls.append(kwargs["frame"]))
+    p = q.Panel("k", "x.py", [], [0, 0, 80, 40], None, patches=base, equal_aspect=True)
+
+    def tidy():
+        return q._tidy_insides(
+            [p],
+            [],
+            {"k": {}},
+            tw=80,
+            gap_mm=3,
+            padding=2,
+            profile={},
+            label_pt=8,
+            page_h=None,
+            solver=None,
+            bind=None,
+            clearance={},
+        )
+
+    assert not tidy() and not calls
+    clashes["overlap"] = 1
+    assert tidy()
+    clashes.clear()
+    p.equal_aspect = False
+    assert tidy()
+    p.equal_aspect = True
+    p.patches = base[:-1]
+    assert tidy()
+    p.patches = base
+    a.label_mode = "add"
+    assert tidy() and len(calls) == 4
+
+
+def test_failed_height_measurement_restores_the_worker(monkeypatch):
+    q = quicklayout
+    base = [{"gid": "figure", "prop": "size_mm", "value": [80, 42]}]
+    rendered = []
+
+    def render(patches):
+        rendered.append(patches)
+        return {"manifest": {"size_mm": patches[0]["value"], "elements": [{"role": "figure"}]}}
+
+    def fail(p, *args, frame):
+        assert frame is None
+        q._render(p, [{"value": [80, 200]}])
+        raise q.QuickLayoutError("not_converged")
+
+    p = q.Panel("k", "x.py", [], [1, 1, 80, 42], render, patches=base, size_mm=[80, 42])
+    p.manifest = {"size_mm": p.size_mm, "elements": [{"role": "figure"}]}
+    monkeypatch.setattr(q, "_layout_inside", fail)
+    assert not q._refit_compound(p, {}, {}, 8, None)
+    assert len(rendered) == 2 and rendered[-1] == p.patches == base
+    assert p.size_mm == [80, 42] and p.box == [1, 1, 80, 42]
+
+
+@needs_worker
+def test_mixed_lettered_whole_row_can_request_its_measured_height():
+    # 只缩图幅时，左侧长刻度伸出图框；右图等比例，外层不替它们安排轴位置。
+    solver = (
+        NESTED
+        + r"""
+def labelled_square():
+    fig = roomy_labelled()
+    fig.axes[0].set_yticklabels(["1234567", "1234568"])
+    fig.axes[1].set_aspect("equal")
+    return fig
+
+place = outer
+def outer(payload):
+    plan = place(payload)
+    width, height = payload["panels"][0]["source_plot_mm"]
+    if width == 77 and height == 58:
+        for op in plan["ops"]:
+            if op["ref"] == "p1" and "h" in op:
+                op["h"] = height
+            if op["ref"] == "p2" and "y" in op:
+                op["y"] += 8
+    return plan
+
+reflow = inner
+def inner(payload):
+    plan = reflow(payload)
+    if payload["arrange"]["canvas"] == "fit":
+        plan["ops"][0]["h"] = 58
+        plan["ops"][1].update(x=0.30, w=0.21)
+    plan["label_grid"] = True
+    for item, x in zip(payload["label"]["items"], [4, 45]):
+        plan["ops"].append(dict(op="text.place", ref="f", element_ref=item["ref"], x=x, y=3))
+    return plan
+"""
+    )
+    r = _run("multi", solver, "labelled_square,roomy", "inner")
+    assert r["ok"], r
+    refits = [q for q in r["seen"] if q["arrange"]["canvas"] == "fit"]
+    assert len(refits) == 1 and refits[0]["label"]["mode"] == "move"
+    assert r["out"]["panels"][0]["box"] == [1.5, 1.5, 77, 58]
+    assert r["out"]["panels"][1]["box"] == [1.5, 62.5, 77, 50]
+    assert [x["key"] for x in r["out"]["labels"]] == ["k1"]
