@@ -66,6 +66,7 @@ from matplotlib import (
     artist as martist,
     backend_bases,
     colorbar as mcolorbar,
+    colors as mcolors,
     contour as mcontour,
     figure as mfigure,
     ticker,
@@ -224,7 +225,9 @@ def _callable_method_names(cls):
 
 def _snapshot_all_methods(classes):
     return {
-        cls: tuple((name, getattr(cls, name)) for name in _callable_method_names(cls))
+        cls: tuple(
+            (name, inspect.getattr_static(cls, name)) for name in _callable_method_names(cls)
+        )
         for cls in classes
     }
 
@@ -234,6 +237,25 @@ _STATIC_COLORBAR_LOCATORS = (
     _snapshot_all_methods((_COLORBAR_LOCATOR_CLS,)) if _COLORBAR_LOCATOR_CLS is not None else {}
 )
 _STATIC_COLORBARS = _snapshot_all_methods((mcolorbar.Colorbar,))
+_STATIC_NORMS = _snapshot_all_methods(
+    tuple(
+        cls
+        for cls in vars(mcolors).values()
+        if isinstance(cls, type)
+        and issubclass(cls, mcolors.Normalize)
+        and cls.__module__ == "matplotlib.colors"
+        and cls.__name__ != "FuncNorm"
+    )
+)
+_STATIC_COLORMAPS = _snapshot_all_methods(
+    tuple(
+        cls
+        for cls in vars(mcolors).values()
+        if isinstance(cls, type)
+        and issubclass(cls, mcolors.Colormap)
+        and cls.__module__ == "matplotlib.colors"
+    )
+)
 _COLORBAR_DO_EXTENDS = getattr(mcolorbar.Colorbar, "_do_extends", None)
 _FIGURE_DELAXES = getattr(Figure, "delaxes", None)
 
@@ -256,27 +278,9 @@ def _standard_all_methods(value, snapshots, *, allowed_callable_vars=()):
     if any(k not in allowed_callable_vars and callable(v) for k, v in inst_vars.items()):
         return False
     return all(
-        name not in inst_vars and getattr(cls, name, None) is method for name, method in expected
+        name not in inst_vars and inspect.getattr_static(cls, name, None) is method
+        for name, method in expected
     )
-
-
-def _standard_color_object(obj, *, forbid_func_norm=False) -> bool:
-    cls = type(obj)
-    if cls.__module__ != "matplotlib.colors":
-        return False
-    if forbid_func_norm and cls.__name__ == "FuncNorm":
-        return False
-    if any(callable(v) for v in vars(obj).values()):
-        return False
-    for name in _callable_method_names(cls):
-        defined = next((c for c in cls.__mro__ if name in vars(c)), None)
-        if defined is None or not defined.__module__.startswith("matplotlib."):
-            return False
-        attr = vars(defined)[name]
-        fn = attr.__func__ if isinstance(attr, (classmethod, staticmethod)) else attr
-        if not _matplotlib_source_file(fn):
-            return False
-    return True
 
 
 def _standard_tick_item(item):
@@ -355,7 +359,9 @@ def _standard_colorbar_for_axes(ax):
             return False
     elif any(callable(v) and v is not norm and v is not cmap for v in vars(mappable).values()):
         return False
-    if not _standard_color_object(norm, forbid_func_norm=True) or not _standard_color_object(cmap):
+    if not _standard_all_methods(norm, _STATIC_NORMS) or not _standard_all_methods(
+        cmap, _STATIC_COLORMAPS
+    ):
         return False
     return cbar
 

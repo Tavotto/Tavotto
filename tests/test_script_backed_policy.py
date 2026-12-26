@@ -315,6 +315,18 @@ def test_standard_colorbar_strict_refuses_artist_profile_script_backed_admits(sb
             "sm.callbacks.disconnect(sm.colorbar_cid)\n"
             "sm.set_norm(FuncNorm((lambda x: x, lambda x: x), vmin=10, vmax=20))"
         ),
+        (
+            "import functools\n"
+            "from matplotlib.colors import Normalize\n"
+            "orig = Normalize.inverse\n"
+            "Normalize.inverse = functools.wraps(orig)(lambda self, val: orig(self, val))"
+        ),
+        (
+            "import functools\n"
+            "from matplotlib.colors import ListedColormap\n"
+            "orig = ListedColormap.__call__\n"
+            "ListedColormap.__call__ = functools.wraps(orig)(lambda self, *a, **k: orig(self, *a, **k))"
+        ),
     ],
     ids=[
         "extra-cb-callback",
@@ -324,6 +336,8 @@ def test_standard_colorbar_strict_refuses_artist_profile_script_backed_admits(sb
         "custom-axes-locator",
         "func-norm",
         "detached-mappable-func-norm",
+        "wrapped-norm-inverse",
+        "wrapped-cmap-call",
     ],
 )
 def test_tampered_colorbar_or_custom_locator_still_refuses_unsupported_render_state(sb_env, tamper):
