@@ -1172,40 +1172,46 @@ def _grid_layer(axis, zorder, *, open_ends):
 def _symbols_over_lines(lines):
     """同一个数据绘图按分组拆成多条线时，Origin 先画完全部连线，再画全部符号。
 
-    分开绘制的数据绘图（成组与否）仍是一个盖一个。由最后一条线在画完自己之后补画各条
-    的符号，不另加 artist；层级被改过的那条照旧自己画。
+    分开绘制的数据绘图（成组与否）仍是一个盖一个。同层最先画到的那条线把这一层
+    的连线画进各自的 ``.links`` 组，之后每条线只在自己的组里画符号；层级被改到
+    单独一层的那条照旧自己画。
     """
     from matplotlib.lines import Line2D
     from matplotlib.markers import MarkerStyle
 
-    last = lines[-1]
+    seen, split = set(), {}
 
-    def held(line):
-        return line.get_zorder() == last.get_zorder() and chartlooks.applies("symbols_over_lines")
-
-    def symbols(renderer, line):
-        stroke, gid = line._linestyle, line.get_gid()
-        line._linestyle, line._gid = "None", f"{gid}.symbols" if gid else None
+    def links(renderer, line):
+        marker, gid = line._marker, line.get_gid()
+        line._marker, line._gid = MarkerStyle("none"), f"{gid}.links" if gid else None
         try:
             Line2D.draw(line, renderer)
         finally:
-            line._linestyle, line._gid = stroke, gid
+            line._marker, line._gid = marker, gid
 
     for line in lines:
 
         def draw(renderer, line=line, paint=line.draw):
-            if held(line):
-                marker, line._marker = line._marker, MarkerStyle("none")
-                try:
-                    paint(renderer)
-                finally:
-                    line._marker = marker
-            else:
+            # 同一条线再次被画到，说明开始了新的一遍。
+            if line in seen:
+                seen.clear()
+                split.clear()
+            seen.add(line)
+            order = line.get_zorder()
+            if order not in split:
+                layer = [other for other in lines if other.get_zorder() == order]
+                split[order] = len(layer) > 1 and chartlooks.applies("symbols_over_lines")
+                if split[order]:
+                    for other in layer:
+                        links(renderer, other)
+            if not split[order]:
                 paint(renderer)
-            if line is last:
-                for other in lines:
-                    if held(other):
-                        symbols(renderer, other)
+                return
+            stroke, line._linestyle = line._linestyle, "None"
+            try:
+                paint(renderer)
+            finally:
+                line._linestyle = stroke
 
         line.draw = draw
 

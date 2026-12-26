@@ -1977,6 +1977,12 @@ def test_grouped_line_legend_takes_the_native_box(project, project_name):
     assert box[3] == pytest.approx(676 / 4923, rel=0.015)
 
 
+def _stroke_group(root, gid):
+    """按分组拆开的连线画在 ``<gid>.links``；其余曲线的连线就在自己的组里。"""
+    links = root.find(f".//*[@id='{gid}.links']")
+    return root.find(f".//*[@id='{gid}']") if links is None else links
+
+
 @pytest.mark.parametrize("project_name", ["gLine", "gLineSymbol"])
 def test_origin_lines_follow_noncontiguous_categories_and_keep_native_legend_references(
     project, project_name
@@ -1995,7 +2001,7 @@ def test_origin_lines_follow_noncontiguous_categories_and_keep_native_legend_ref
         for node in root.iter():
             gid = node.get("id", "")
             if re.fullmatch(r"axes_0\.lines_\d+", gid):
-                path = node.find(f"{NS}path")
+                path = _stroke_group(root, gid).find(f"{NS}path")
                 marks = node.findall(f".//{NS}use")
                 count = (
                     len(marks)
@@ -2058,7 +2064,8 @@ def test_origin_lines_follow_noncontiguous_categories_and_keep_native_legend_ref
         line = root.find(".//*[@id='axes_0.lines_0']")
         sq = line.find(f"{NS}defs/{NS}path")
         assert max(abs(float(v)) for v in NUMBER.findall(sq.get("d"))) == pytest.approx(6.12)
-        ends = [float(v) for v in NUMBER.findall(line.find(f"{NS}path").get("d"))]
+        stroke = _stroke_group(root, "axes_0.lines_0").find(f"{NS}path")
+        ends = [float(v) for v in NUMBER.findall(stroke.get("d"))]
         points = [(float(n.get("x")), float(n.get("y"))) for n in line.findall(f".//{NS}use")]
         assert min(math.dist(ends[:2], centre) for centre in points) == pytest.approx(
             0.82 * 12, abs=1e-5
@@ -2530,7 +2537,7 @@ def test_paired_observations_keep_each_ordinate_through_native_copy(project):
         svg = ET.fromstring(render["svg"])
         rows = [svg.find(f".//*[@id='axes_0.lines_{i}']") for i in range(7)]
         assert all(row is not None and len(list(row.iter(NS + "use"))) == 2 for row in rows)
-        path = rows[2].find(NS + "path")
+        path = _stroke_group(svg, "axes_0.lines_2").find(NS + "path")
         assert "stroke: " + ink in path.get("style").lower()
         xy = [float(v) for v in path.get("d").split() if v not in ("M", "L")]
         # Independent coordinates measured from the free Viewer's vector page, in points.
@@ -2656,9 +2663,10 @@ def test_repeated_well_name_has_two_disconnected_profiles_and_one_legend_key(pro
     asset = response.get_json()
     page = asset["imported_chart"]
     replay = _render(client, page["chart"], page["overrides"], file=asset["id"])
-    group = ET.fromstring(replay["svg"]).find(".//*[@id='axes_0.lines_0']")
+    svg = ET.fromstring(replay["svg"])
+    group = svg.find(".//*[@id='axes_0.lines_0']")
     assert group is not None
-    path = group.find(NS + "path").get("d").split()
+    path = _stroke_group(svg, "axes_0.lines_0").find(NS + "path").get("d").split()
     assert path.count("M") == 2 and path.count("L") == 12
     assert len(list(group.iter(NS + "use"))) == 14
     assert [_values(_element(replay, f"axes_0.legend.texts_{i}"))["text"] for i in (0, 4, 8)] == [
@@ -3013,7 +3021,6 @@ def test_a_panel_imported_with_axes_over_its_data_still_saves(project, monkeypat
             source, chart, *rest = read(*args, **kwargs)
             for ax in chart["model"]["axes"]:
                 ax.pop("data_on_top", None)
-                ax.pop("clip_data", None)
             return source, chart, *rest
 
         mp.setattr(originchart, "import_view", older)

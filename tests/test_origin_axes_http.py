@@ -2096,12 +2096,13 @@ def test_a_grouped_line_plot_paints_every_symbol_after_every_line(project):
     client, _ = project
     _, elements = _rendered(client, "originlab/gLineSymbol.opju", "Graph1")
     order = [e.get("id") or "" for e in elements]
+    links = [i for i, g in enumerate(order) if re.fullmatch(r"axes_0\.lines_\d+\.links", g)]
     lines = [i for i, g in enumerate(order) if re.fullmatch(r"axes_0\.lines_\d+", g)]
-    symbols = [i for i, g in enumerate(order) if re.fullmatch(r"axes_0\.lines_\d+\.symbols", g)]
-    assert len(lines) == len(symbols) == 4 and max(lines) < min(symbols)
-    # 连线那一遍不带符号，免得半透明的符号叠两层
-    for i in lines:
-        assert not [e for e in elements[i].iter() if e.tag.endswith("}use")]
+    assert len(lines) == len(links) == 4 and max(links) < min(lines)
+    # 符号留在线自己的组里，连线那一组不带符号
+    for found, group in ((False, links), (True, lines)):
+        for i in group:
+            assert any(e.tag.endswith("}use") for e in elements[i].iter()) is found
 
 
 @pytest.mark.parametrize(
@@ -2132,10 +2133,50 @@ def test_y_title_clears_the_end_label_of_a_log_axis_stored_a_hair_past_it(projec
 
 
 def test_grouped_profile_symbols_stay_over_the_lines_after_composing(project):
-    # 合成时数据组按角色搬位置，补画的符号组要跟着走。
+    # 合成时数据组按角色搬位置，另画的连线组要跟着走。
     client, _ = project
     _, elements = _rendered(client, "originlab/Schoeller.opju", "Graph3")
     order = [e.get("id") or "" for e in elements]
     lines = [i for i, g in enumerate(order) if re.fullmatch(r"axes_0\.lines_\d+", g)]
-    symbols = [i for i, g in enumerate(order) if re.fullmatch(r"axes_0\.lines_\d+\.symbols", g)]
-    assert len(symbols) == 9 and max(lines) < min(symbols)
+    links = [i for i, g in enumerate(order) if re.fullmatch(r"axes_0\.lines_\d+\.links", g)]
+    # lines_9 是另一个数据绘图（均值符号），排在这组之前
+    assert len(links) == 9 and max(links) < min(i for i in lines if i > min(links))
+
+
+@pytest.mark.parametrize("hidden", [0, 3])
+def test_hiding_one_grouped_line_takes_only_its_own_line_and_symbols(project, hidden):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/gLineSymbol.opju").read_bytes()
+    asset = client.post("/api/assets/import?name=x.opju&page=Graph1", data=raw).get_json()
+    panel = asset["imported_chart"]
+    edits = [*panel["overrides"], dict(gid=f"axes_0.lines_{hidden}", prop="visible", value=False)]
+    svg = ET.fromstring(_render(client, panel["chart"], edits, file=asset["id"])["svg"])
+    drawn = {}
+    for group in svg.iter():
+        if found := re.fullmatch(r"axes_0\.lines_(\d+)(\.links)?", group.get("id") or ""):
+            tag = "path" if found[2] else "use"
+            if any(e.tag.endswith("}" + tag) for e in group.iter()):
+                drawn.setdefault(int(found[1]), set()).add(tag)
+    assert drawn == {i: {"path", "use"} for i in range(4) if i != hidden}
+
+
+def test_a_grouped_line_carries_its_links_group_wherever_the_line_is_addressed(project):
+    # 画布即时预览按 svg_targets 改节点；导出的 SVG 里每个数据点只有一个符号。
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/gLineSymbol.opju").read_bytes()
+    asset = client.post("/api/assets/import?name=x.opju&page=Graph1", data=raw).get_json()
+    panel = asset["imported_chart"]
+    hot = _render(client, panel["chart"], panel["overrides"], file=asset["id"])
+    for i in range(4):
+        gid = f"axes_0.lines_{i}"
+        wanted = [f"{gid}.links", gid]
+        assert hot["manifest"]["svg_targets"][gid] == {"transform": wanted, "style": wanted}
+    svg = ET.fromstring(hot["svg"])
+    counts = [
+        sum(e.tag.endswith("}use") for e in group.iter())
+        for i in range(4)
+        for group in [svg.find(f".//*[@id='axes_0.lines_{i}']")]
+    ]
+    assert counts == [10, 10, 9, 9]
+    lines = [e for e in svg.iter() if re.fullmatch(r"axes_0\.lines_\d+(\.links)?", e.get("id", ""))]
+    assert sum(e.tag.endswith("}use") for group in lines for e in group.iter()) == sum(counts)
