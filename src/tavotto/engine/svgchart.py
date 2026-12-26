@@ -1049,35 +1049,53 @@ def _add_chart_axes(
     return ax, linked_frame
 
 
-def _grid_below(ax):
-    """Origin 把网格线画在数据下面，刻度仍压在数据上。
+def _layer_grid(ax, *, on_top=False):
+    """Origin 默认把网格线画在数据下面，刻度仍压在数据上；图层开了“网格线画在
+    数据之上”（热图的格线）时反过来，压住数据但仍在坐标轴线之下。
 
-    matplotlib 的网格线与刻度同属一个 Axis、只有一个层级，整轴下移会让柱子
-    盖住内向刻度，所以只把网格线单独提到下层画。
+    matplotlib 的网格线与刻度同属一个 Axis、只有一个层级，整轴移动会让柱子
+    盖住内向刻度，所以只把网格线单独拿出来换层画。
     """
     for axis in (ax.xaxis, ax.yaxis):
-        ax.add_artist(_grid_layer(axis))
+        ax.add_artist(_grid_layer(axis, 2.4 if on_top else 0.5, open_ends=not on_top))
 
 
-def _grid_layer(axis):
+def _on_open_end(axis, tick):
+    """网格线正落在坐标轴尽头、而那一侧没有框线：Origin 不画这一条。"""
+    ax, name = axis.axes, axis.axis_name
+    low, high = getattr(ax, f"get_{name}lim")()
+    sides = ("left", "right") if name == "x" else ("bottom", "top")
+    return any(
+        abs(tick.get_loc() - end) <= 1e-9 * abs(high - low) and not ax.spines[side].get_visible()
+        for end, side in zip((low, high), sides, strict=True)
+    )
+
+
+def _grid_layer(axis, zorder, *, open_ends):
     from matplotlib.artist import Artist
 
     class _Grid(Artist):
         moved = ()
 
         def draw(self, renderer):
-            lines = [tick.gridline for tick in axis._update_ticks()]
-            lines = [line for line in lines if line.get_visible()]
+            ticks = [tick for tick in axis._update_ticks() if tick.gridline.get_visible()]
+            lines = [tick.gridline for tick in ticks]
+            ended = set()
+            if open_ends:
+                ended = {t.gridline for t in ticks if _on_open_end(axis, t)}
+                if ended and not chartlooks.applies("open_grid_ends"):
+                    ended = set()
             self.moved = lines if lines and chartlooks.applies("grid_below") else ()
             if not self.moved:
                 return
             renderer.open_group(f"tv-grid-{axis.axis_name}")
             for line in self.moved:
-                line.draw(renderer)
+                if line not in ended:
+                    line.draw(renderer)
             renderer.close_group(f"tv-grid-{axis.axis_name}")
 
     layer = _Grid()
-    layer.set_zorder(0.5)
+    layer.set_zorder(zorder)
     draw = axis.draw
 
     def without_grid(renderer):
@@ -1245,7 +1263,7 @@ def _scaffold_fragment(
             and "depth_projection" not in cfg
             and "spatial_major_grid" not in cfg
         ):
-            _grid_below(axes[key])
+            _layer_grid(axes[key], on_top=cfg.get("grid_on_top", False))
         if "floor_axes" in cfg.get("depth_projection", {}).get("camera", {}):
             axes[key].spatial_metadata = model.get("column_metadata", {})
         for dim, binding in cfg.get("tick_columns", {}).items():

@@ -2004,3 +2004,39 @@ def test_a_faded_box_with_a_border_asks_before_saving(project):
     shown = _view(client, accepted)
     cold = _view(client, _open(client, _save(client, accepted, shown), "copy"))
     assert cold["svg"] == shown["svg"]
+
+
+def _rendered(client, name, page):
+    raw = (Path(__file__).parent / "fixtures/origin" / name).read_bytes()
+    asset = client.post(f"/api/assets/import?name=x.opju&page={page}", data=raw).get_json()
+    panel = asset["imported_chart"]
+    hot = _render(client, panel["chart"], panel["overrides"], file=asset["id"])
+    return panel["chart"]["model"], list(ET.fromstring(hot["svg"]).iter())
+
+
+def test_heatmap_grid_set_above_the_data_is_not_covered_by_its_cells(project):
+    client, _ = project
+    model, elements = _rendered(client, "originlab/HeatmapLabel.opju", "Graph2")
+    assert any(ax.get("grid_on_top") for ax in model["axes"])
+    grids = [i for i, e in enumerate(elements) if (e.get("id") or "").startswith("tv-grid-")]
+    fills = [
+        max(i for i, e in enumerate(elements) if e in set(group.iter()))
+        for group in elements
+        if re.fullmatch(r"axes_\d+\.fill_\d+", group.get("id") or "")
+    ]
+    assert grids and fills and min(grids) > max(fills)
+
+
+def test_no_grid_line_is_ruled_along_an_axis_end_that_has_no_frame(project):
+    client, _ = project
+    model, elements = _rendered(client, "originlab/gradbars.opju", "Graph1")
+    assert not any(ax.get("grid_on_top") for ax in model["axes"])
+    lines = [
+        float(path.get("d").split()[2])
+        for group in elements
+        if (group.get("id") or "").startswith("tv-grid-y")
+        for path in group.iter(f"{NS}path")
+    ]
+    # 四行之间三条，加上被 X 轴线盖住的底端一条；没有框线的顶端那条 Origin 不画。
+    top = model["axes"][0]["rect"][1]
+    assert len(lines) == 4 and min(lines) > top + 1

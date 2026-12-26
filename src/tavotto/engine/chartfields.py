@@ -72,6 +72,7 @@ AXES_KEYS = (
     "gridlines",
     "grid_dash_stroke",
     "data_on_top",
+    "grid_on_top",
     "reference_dash_stroke",
     "polar",
     "inner_angular_axis",
@@ -524,6 +525,7 @@ POLAR_AXES_KEYS = (
     "gridlines",
     "grid_dash_stroke",
     "data_on_top",
+    "grid_on_top",
     "tick_marks",
     "tick_label_spines",
 )
