@@ -177,7 +177,13 @@ def _key_margins(raw, record):
 _SAMPLE_INK = 1.149 / 1.33
 # Origin centres a row on the font's whole line (Arial .905 up, .212 down). The plot
 # library centres it on the extent of "lp" (.716, .207): this far higher, in em.
-_ROW_BOX_DROP = ((0.905 - 0.212) - (0.716 - 0.207)) / 2
+# Names also start a little further from their keys than the fitted gap puts them.
+# Values: names to the right, rows downwards, both in em.
+_ROW_BOX_OFFSET = (0.08, ((0.905 - 0.212) - (0.716 - 0.207)) / 2)
+# A row box pads its keys less across than down: Origin's samples are a tenth longer
+# than the editable length, centred a little right, and rectangles as high as beside
+# any other name. Values: shift in em, length factor, rectangle height in em.
+_ROW_BOX_SAMPLE_BOX = (0.045, 1.1, 1.09 * _SAMPLE_INK)
 _SECTOR_KEY_HEIGHT = 1.09
 _SECTOR_BORDER_PAD = 0.025
 
@@ -7823,10 +7829,14 @@ def _read_layer(
             and spacing.get("handletextpad") == spacing.get("borderpad") == 0
         ):
             spacing["handlelength"] = ROW_BOX_SAMPLE
-            # A rectangle fills its row; only lines, symbols and names sit high.
             kinds = {s["id"]: s["kind"] for s in series}
-            if all(kinds.get(item.get("series")) != "bar" for item in items):
-                legends[-1]["row_drop"] = _ROW_BOX_DROP
+            keys = {kinds.get(item.get("series")) for item in items}
+            # Columns sharing a layer with another plot type draw a smaller key,
+            # by a rule not read from the record: leave their rows as they were.
+            if "bar" not in keys or len(plot_types) == 1:
+                legends[-1]["row_offset"] = list(_ROW_BOX_OFFSET)
+                if keys <= {"line", "scatter"} or keys == {"bar"}:
+                    legends[-1]["sample_box"] = list(_ROW_BOX_SAMPLE_BOX)
             if frame_on and reader.native_key_margins and _key_margins(raw, legend_payload):
                 legends[-1]["frame_outset"] = 0.125
         # Such a layer's saved box keeps the scaled size even though Origin draws

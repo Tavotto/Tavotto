@@ -4038,9 +4038,14 @@ def _legend_cases(good, binding):
             verdict,
         )
     for name, keys, verdict in (
-        ("drawn", dict(sample_ink=0.864, row_drop=0.092), "ok"),
+        (
+            "drawn",
+            dict(sample_ink=0.864, row_offset=[0.08, 0.092], sample_box=[0.045, 1.1, 0.94]),
+            "ok",
+        ),
+        ("without-sample-box", dict(sample_box=[0, 0, 1]), "binding:chart_model_invalid"),
         ("without-sample-height", dict(sample_ink=0), "binding:chart_model_invalid"),
-        ("without-row-drop", dict(row_drop=0), "binding:chart_model_invalid"),
+        ("without-row-offset", dict(row_offset=[0.1]), "binding:chart_model_invalid"),
     ):
         yield legend_case(
             f"legend-sample-{name}", good, [legend_item(follow_custom, **keys)], verdict

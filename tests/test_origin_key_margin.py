@@ -115,13 +115,14 @@ def test_an_attached_key_keeps_its_margin_inside_the_attached_corner():
         ("Tripartite.opju", "Graph1", True, None),
         # Rectangles already fill their rows.
         ("ColumnLine.opju", "Graph1", False, None),
+        ("StackedBarMap.opju", "Graph1", True, None),
         # A sample beside a name is as high as the font's line, not the row.
         ("StackedColMultiP.opju", "Graph1", False, originchart._SAMPLE_INK),
     ],
 )
 def test_row_keys_sit_and_fill_as_origin_draws_them(name, page, drop, ink):
     legend = _legend(name, page)[0]
-    assert legend.get("row_drop") == (originchart._ROW_BOX_DROP if drop else None)
+    assert legend.get("row_offset") == (list(originchart._ROW_BOX_OFFSET) if drop else None)
     assert legend.get("sample_ink") == ink
 
 
@@ -147,3 +148,18 @@ def test_a_shorter_sample_keeps_its_centre():
     drawn = sample([legend])
     full = sample([{k: v for k, v in legend.items() if k != "sample_ink"}])
     assert drawn == pytest.approx((full[0] * originchart._SAMPLE_INK, full[1]), abs=0.01)
+
+
+@pytest.mark.parametrize(
+    ("name", "page", "boxed"),
+    [
+        ("Tripartite.opju", "Graph1", True),
+        ("StackedBarMap.opju", "Graph1", True),
+        # A region key keeps its symbol size; columns beside a line are not measured.
+        ("ErrorRectangle.opju", "Graph2", False),
+        ("ColumnLine.opju", "Graph1", False),
+    ],
+)
+def test_row_box_samples_are_drawn_at_the_native_size(name, page, boxed):
+    box = _legend(name, page)[0].get("sample_box")
+    assert box == (list(originchart._ROW_BOX_SAMPLE_BOX) if boxed else None)
