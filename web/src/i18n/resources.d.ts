@@ -748,6 +748,7 @@ export default interface Resources {
         "skippedOther_other": "另有 {{count}} 行因不是数值未计入",
         "then": "，",
         "toggle": "依据",
+        "unitMeans": "均值与误差按「{{column}}」的 {{n}} 个个体计算，每个个体权重相同",
         "wideAuto": {
           "groups": "已由 AI 识别为每列一组。",
           "xy_pairs": "已由 AI 识别为每两列一组 x / y。"

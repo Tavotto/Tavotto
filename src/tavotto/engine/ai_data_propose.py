@@ -756,10 +756,12 @@ def error_missing_for(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) 
             recipe.group,
             recipe.facet,
             recipe.order,
+            unit=recipe.unit,
         )
         for p in d["panels"]:
             for g in d["groups"]:
-                for ci, vals in tpl.comparison_cells(d, p, g):
+                cells = tpl.comparison_unit_cells if recipe.unit else tpl.comparison_cells
+                for ci, vals in cells(d, p, g):
                     _c, lo, hi = tpl.summarize(vals, summary)
                     if not (lo == lo and hi == hi):
                         out.append(label(d["cats"][ci], g, p if recipe.facet else ""))
@@ -778,7 +780,8 @@ def error_missing_for(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) 
         for p in d["panels"]:
             for g in d["groups"]:
                 for y in recipe.y:
-                    cx, cc, lo, hi = tpl.trend_centers(tpl.trend_pool(d, p, g, y), summary)
+                    pool = tpl.trend_unit_pool if recipe.unit else tpl.trend_pool
+                    cx, cc, lo, hi = tpl.trend_centers(pool(d, p, g, y), summary)
                     for x, c, a, b in zip(cx, cc, lo, hi):
                         if c == c and not (a == a and b == b):
                             out.append(
@@ -880,11 +883,19 @@ def candidate_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) ->
         if cells:
             out["groups"] = len(cells)
             out["n_min"], out["n_max"] = min(cells.values()), max(cells.values())
+    out.update(_unit_facts(recipe, (r[idx[recipe.unit]] for r in usable) if recipe.unit else ()))
     if recipe.family in ("trend", "relationship") and recipe.x:
         out["x_values"] = len(
             {r[idx[recipe.x]].strip() for r in usable if r[idx[recipe.x]].strip()}
         )
     return out
+
+
+def _unit_facts(recipe: recipe_mod.FigureRecipe, cells) -> dict:
+    """均值与误差按个体算的图：是哪一列的几个个体（`units` / `unit_column`）。个体数与测量值个数是两回事，分开报（ADR 0178 修订 2026-12-26 二）；别的图没有这两项。"""
+    if not recipe.unit or all(layer.summary == "none" for layer in recipe.layers):
+        return {}
+    return {"units": len({c.strip() for c in cells if c.strip()}), "unit_column": recipe.unit}
 
 
 def _multi_y_trend(recipe: recipe_mod.FigureRecipe) -> bool:
@@ -933,6 +944,7 @@ def series_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) -> di
     drawn = dict.fromkeys(ys, 0)
     gap = dict.fromkeys(ys, 0)
     eligible = any_ = all_ = 0
+    units: set[str] = set()
     for row in applied.rows:
         d = tpl.trend_data(
             applied.columns,
@@ -949,8 +961,9 @@ def series_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) -> di
             continue
         eligible += 1
         ok = 0
-        for (_p, _g, y, _u), (xs, vals) in d["series"].items():
+        for (_p, _g, y, u), (xs, vals) in d["series"].items():
             if vals[0] == vals[0]:
+                units.add(u)
                 ok += 1
                 n_valid[y] += 1
                 xs_of[y].add(xs[0])
@@ -982,6 +995,7 @@ def series_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) -> di
         "skipped_other": other_n,
         **({"skipped_unselected": len(skipped_all) - len(skipped)} if recipe.keep_levels else {}),
         "series": series,
+        **_unit_facts(recipe, units),
     }
 
 
@@ -1249,7 +1263,7 @@ def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
         (recipe.group, "group_empty"),
         (recipe.facet, "facet_empty"),
     ]
-    if recipe.family in ("trend", "paired"):
+    if recipe.family in ("comparison", "trend", "paired"):
         keys.append((recipe.unit, "unit_empty"))
     keys = [(c, why) for c, why in keys if c and c in idx]
     # 比较 / 分布（都走 `comparison_data`）与散点：一行一个点，纵轴没有数就没有这个点；折线的缺失是断开，不在此列
