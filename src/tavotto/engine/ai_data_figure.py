@@ -3871,6 +3871,9 @@ def clock_table(table, mode):
     # 有条件列：轮次就是这个条件，不另编号。多于一个、或不是整数编码时分不清按哪个分组，照原样读。
     if len(steady) > 1 or any(not parse_cell(r[steady[0]])[1].is_integer() for r in out):
         raise ValueError("cycle steady")
+    # 钟点超过分组上限（8）时时间当不了分组，用户另选横轴就会把各时刻悄悄并成均值：照原样读
+    if len({r[0] for r in out}) > 8:
+        raise ValueError("cycle hours")
     return header, [r[:-1] for r in out]
 
 

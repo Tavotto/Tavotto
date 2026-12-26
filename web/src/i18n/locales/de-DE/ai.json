@@ -791,7 +791,7 @@
         "why": "Die Messwerte jedes Messobjekts unter beiden Bedingungen werden durch eine Linie verbunden; so wird die Veränderung jedes einzelnen sichtbar."
       },
       "trend_facets": {
-        "title": "Übereinander angeordnete Verlaufsdiagramme",
+        "title": "Übereinander angeordnete Liniendiagramme",
         "why": "Die Spalten haben unterschiedliche Einheiten oder Größenordnungen; daher erhält jede ein eigenes Teildiagramm mit eigener y-Achse bei gemeinsamer x-Achse."
       },
       "stacked_bar": {

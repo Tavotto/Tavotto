@@ -809,7 +809,7 @@
         "why": "Each subject's measurements under the two conditions are joined by a line, showing how each subject changed."
       },
       "trend_facets": {
-        "title": "Stacked trend panels",
+        "title": "Stacked line panels",
         "why": "The columns have different units or scales, so each gets its own panel and y-axis, sharing one x-axis."
       },
       "stacked_bar": {

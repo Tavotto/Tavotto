@@ -189,3 +189,17 @@ def test_picking_another_x_does_not_bring_the_cycle_number_along(tmp_path):
     values = top["values"]
     assert (values["x"], values["y"], values["group"]) == ("signal", ["mass"], "time")
     assert top["title_code"] == "scatter"
+
+
+@pytest.mark.parametrize(
+    "col,settings,step",
+    [("dose", (10, 20, 40), 2), ("dose", (10, 20, 40), 1), ("剂量", (1, 2, 3), 2)],
+)
+def test_too_many_hours_to_group_keep_the_table_as_written(tmp_path, col, settings, step):
+    rows = [["time", col, "response"]] + [
+        [f"{h}:00", value, 1.5 + h + 7 * i + h * i / 50]
+        for i, value in enumerate(settings)
+        for h in range(0, 24, step)
+    ]
+    s = adf.inspect_data_source(csv(tmp_path, rows), v2=True)
+    assert not s.clock_mode and s.rows[1][0] == f"{step}:00"
