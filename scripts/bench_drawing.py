@@ -261,4 +261,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    # Windows 的管道与文件重定向可能使用本地代码页。测试导入时保留宿主的输出设置。
+    for _stream in (sys.stdout, sys.stderr):
+        if hasattr(_stream, "reconfigure"):
+            _stream.reconfigure(encoding="utf-8", errors="replace")
     raise SystemExit(main())
