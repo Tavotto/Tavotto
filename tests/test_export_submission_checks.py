@@ -35,16 +35,14 @@ PLAN = {"page_pt": [144.0, 72.0], "vector": True}
 def _mpl_pdf(path: Path, text: str, *, fonttype: int) -> Path:
     """用户机器上 matplotlib 直出的 PDF（`pdf.fonttype` 3 是 matplotlib 的默认）。"""
     import matplotlib
+    from matplotlib.figure import Figure
 
-    matplotlib.use("pdf", force=True)
-    import matplotlib.pyplot as plt
-
+    # 不经 pyplot：切全局后端会留给同一进程里后面的用例
     with matplotlib.rc_context({"pdf.fonttype": fonttype}), warnings.catch_warnings():
         warnings.simplefilter("ignore")  # 缺字时 matplotlib 会警告，这正是要造的情形
-        fig = plt.figure(figsize=(2, 1))
+        fig = Figure(figsize=(2, 1))
         fig.text(0.1, 0.5, text, family="DejaVu Sans")
         fig.savefig(path)
-        plt.close(fig)
     return path
 
 
