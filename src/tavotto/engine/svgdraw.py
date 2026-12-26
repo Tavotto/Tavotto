@@ -435,6 +435,11 @@ def links(svg: object, page: dict | None) -> list[dict]:
         return []
 
 
+def link_traces(svg: object, page: dict | None) -> tuple[list, dict[int, list]]:
+    """整张图与各编号的线落在哪（`drawlinks.traces`），改稿前后对照用。"""
+    return drawlinks.traces(tidy(svg, page)[0], _land_part(page))
+
+
 def shown_links(svg: object, page: dict | None) -> list[dict]:
     """同一份清单，给界面逐条核对用（`drawlinks.check`）；没有清单 = 空。"""
     try:

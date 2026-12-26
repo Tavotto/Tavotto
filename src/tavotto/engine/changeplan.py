@@ -4500,8 +4500,15 @@ def _links_worse(
     now = svgdraw.shown_links(new, page)
     if drawlinks.worse(was, now, votes):
         return True
-    gone = {k["n"] for k in was} - {k["n"] for k in now}
-    return bool(gone) and drawlinks.still_drawn(svgdraw.tidy(new, page)[0], gone)
+    listed = {k["n"] for k in now}
+    gone = {k["n"] for k in was} - listed
+    if gone and drawlinks.still_drawn(svgdraw.tidy(new, page)[0], gone):
+        return True
+    if not votes or all(votes.values()):
+        return False
+    return drawlinks.rejected_line_hidden(
+        svgdraw.link_traces(old, page), svgdraw.link_traces(new, page), listed, votes
+    )
 
 
 def revise_drawing(

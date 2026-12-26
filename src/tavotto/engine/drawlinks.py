@@ -187,20 +187,23 @@ def _boxes(objs: list[dict]) -> dict | None:
 
 
 def _mismatch(symbol: str, marks: drawterminals.Terminals) -> _Issue | None:
-    """先核对端点的种类，方向、远近另量。分段画的光杆不算额外的箭头。"""
-    if not marks.certain:
+    """先核对端点的种类，方向、远近另量。分段画的光杆不算额外的箭头。
+
+    认出来的多余标记是确定的矛盾，旁边有认不准的东西也照报；只有「缺了什么」要全部认得准才说。"""
+    if symbol == "—" and (marks.double or marks.stopped or marks.directed):
+        return _Issue("terminal", "清单列的是无向关系，连线却有方向标记")
+    if symbol == "⊣" and (marks.directed or marks.double):
+        return _Issue("terminal", "清单列的是 ⊣，请核对受作用一端的横线")
+    if symbol == "→" and (marks.double or marks.stopped):
+        return _Issue("terminal", "清单列的是单向箭头，图上的端点标记不同")
+    if not marks.certain or symbol == "—":
         return None
-    if symbol == "—":
-        if marks.double or marks.stopped or marks.directed:
-            return _Issue("terminal", "清单列的是无向关系，连线却有方向标记")
-    elif symbol == "⊣":
-        if not marks.stopped or marks.directed or marks.double:
+    if symbol == "⊣":
+        if not marks.stopped:
             return _Issue("terminal", "清单列的是 ⊣，请核对受作用一端的横线")
     elif symbol in _BOTH:
         if marks.stopped or (not marks.double and len(marks.directed) < 2):
             return _Issue("terminal", "清单列的是双向关系，请核对有没有两个相反的箭头")
-    elif marks.double or marks.stopped:
-        return _Issue("terminal", "清单列的是单向箭头，图上的端点标记不同")
     elif not marks.directed:
         return _Issue("headless", "这条线没有箭头头，看不出方向")
     return None
@@ -235,6 +238,15 @@ def _judge(link: dict, d: _Drawing) -> _Issue | None:
 
         return nearer(tip, tail, "from") and nearer(tail, tip, "to")
 
+    def against(tail, tip) -> bool:
+        """这一支确定是反着画的（旁边另有画对的也算）：尖顶着来源，整支的起点在目标那边。"""
+        tails = drawterminals.origins(tail, tip, marks.plain)
+        if not all(turned(t, tip) for t in tails):
+            return False
+        if "from" in ends and _gap(tip, ends["from"]["all"]) > FAR_MM:
+            return False
+        return "to" not in ends or any(_gap(t, ends["to"]["all"]) <= FAR_MM for t in tails)
+
     if symbol in _BOTH or symbol == "—":
         if not marks.certain:
             return None
@@ -257,7 +269,7 @@ def _judge(link: dict, d: _Drawing) -> _Issue | None:
         arrows = marks.stopped if symbol == "⊣" else marks.directed
         if not arrows:
             return None
-        if known and all(turned(*a) for a in arrows):
+        if known and (all(turned(*a) for a in arrows) or any(against(*a) for a in arrows)):
             return _Issue("reversed", "端横线画反了" if symbol == "⊣" else "箭头画反了")
         # 中间可能断开给文字让位，尾端只要有一段挨着就算。
         tip, tail = ("端横线", "连线的尾") if symbol == "⊣" else ("箭头的尖", "箭头的尾")
@@ -305,6 +317,36 @@ def still_drawn(text: str, numbers: set[int]) -> bool:
     return any(
         numbers & set(_numbers(e.get("data-link") or "")) for e in ET.fromstring(text).iter()
     )
+
+
+def traces(text: str, land) -> tuple[list[drawterminals.Trace], dict[int, list]]:
+    """整张图上看得见的东西，以及各编号的线上都有哪些。按落地后的几何认，不看写法。"""
+    whole = [t for o in land(text) if (t := drawterminals.trace(o))]
+    d = _Drawing(ET.fromstring(text), {}, land)
+    by_number = {
+        n: [t for el in els for o in d.objects(el) if (t := drawterminals.trace(o))]
+        for n, els in d.linked.items()
+    }
+    return whole, by_number
+
+
+def rejected_line_hidden(before, after, listed: set[int], votes: dict[int, bool]) -> bool:
+    """被判不对的那一条，它原来的线还画在图上，却没人再核它，或并进了判为正确的编号。
+
+    `before` / `after` 是改稿前后的 `traces`，`listed` 是改后清单里的编号。线删掉重画的不算。
+    """
+    whole, now = after
+    for n, ok in votes.items():
+        if ok:
+            continue
+        for line in before[1].get(n, ()):
+            if not any(line.same(t) for t in whole):
+                continue
+            owners = {k for k in listed if any(line.same(t) for t in now.get(k, ()))}
+            had = {k for k, some in before[1].items() if any(line.same(t) for t in some)}
+            if not owners or any(votes.get(k) is True for k in owners - had):
+                return True
+    return False
 
 
 def said(link: dict) -> str:

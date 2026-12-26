@@ -587,3 +587,98 @@ def harpoons(upper="M23 28H97L93 26", lower="M97 32H23L27 34"):
 )
 def test_half_arrows_drawn_into_the_line(symbol, body, issue):
     assert inspect(sample(symbol, body))[1]["issue"] == issue
+
+
+# ---- 被否掉的线不能换个挂法留在图上
+ROW_2 = {"old": "\n2 | Oxidized → Reduced | dark", "new": ""}
+BACK = arrow(97, 23, 32)
+
+
+@pytest.mark.parametrize(
+    "moved",
+    [
+        [{"old": mark(BACK, n=2), "new": mark(BACK, n=1)}],
+        [{"old": mark(BACK, n=2), "new": f"<g>{BACK}</g>"}],
+        [{"old": mark(BACK, n=2), "new": mark(BACK, n="2 1")}],
+        [{"old": mark(BACK, n=2), "new": mark(BACK, n=41)}],
+        [{"old": mark(BACK, n=2), "new": f"<defs><g id='Old'>{BACK}</g></defs><use href='#Old'/>"}],
+        [
+            {
+                "old": mark(BACK, n=2),
+                "new": f"<defs><g id='Old'>{BACK}</g></defs>" + mark("<use href='#Old'/>", n=1),
+            }
+        ],
+        # 挪一点点再并进去，还是那一根
+        [{"old": mark(BACK, n=2), "new": mark(arrow(96.4, 23.5, 32.3), n=1)}],
+    ],
+)
+def test_a_rejected_line_cannot_stay_under_another_disguise(monkeypatch, moved):
+    first, after = revise(monkeypatch, [PHOTO, WRONG], [ROW_2, *moved])
+    assert after is first
+
+
+def test_position_is_compared_even_when_the_direction_agrees():
+    """两支同向的箭头：否掉第二支、把它并进第一支，只有按位置认线才看得出来。"""
+    two = svg(
+        mark(arrow(y=28)),
+        mark(arrow(y=36), n=2),
+        desc="1 | Reduced → Oxidized | photo\n2 | Reduced → Oxidized | dark",
+    )
+    merged = two.replace("\n2 | Reduced → Oxidized | dark", "").replace(
+        "data-link='2'", "data-link='1'"
+    )
+    votes = {1: True, 2: False}
+    assert not svgdraw.shown_links(merged, PAGE)[0]["issue"]
+    assert cp._links_worse(two, merged, PAGE, votes)
+    assert not cp._links_worse(two, merged, PAGE, {1: False, 2: False})
+    nudged = merged.replace(arrow(y=36), arrow(23.5, 96.4, 36.6))
+    assert cp._links_worse(two, nudged, PAGE, votes)
+    redrawn = merged.replace(arrow(y=36), arrow(y=44))
+    assert not cp._links_worse(two, redrawn, PAGE, votes)
+
+
+@pytest.mark.parametrize(
+    "new_line",
+    [mark(arrow(y=40), n=1), mark(arrow(23, 97, 32), n=1), ""],
+)
+def test_removing_the_old_line_and_drawing_a_new_one_is_a_normal_repair(monkeypatch, new_line):
+    edits = [ROW_2, {"old": mark(BACK, n=2), "new": new_line}]
+    first, after = revise(monkeypatch, [PHOTO, WRONG], edits)
+    assert after is not first
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        arrow(97, 23, 32),
+        line("M97 40H60") + arrow(60, 23, 40),
+        line("M23 32L27 34", "") + line("M97 32H23L27 34"),
+    ],
+)
+def test_one_backward_arrow_beside_a_forward_one_is_reported(extra):
+    text = svg(mark(arrow(y=28), extra))
+    assert inspect(text)[1]["issue"] == "reversed"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        # 分几段绕行的一支：最后一段是往回走的，整支仍从来源到目标
+        line("M15 36V50H112") + line("M112 50V30") + arrow(112, 111, 30),
+        line("M23 30H60") + line("M60 30V55H105") + arrow(105, 104, 37),
+        # 一根主干分叉到几个目标，其中一支折回来源附近
+        line("M23 30H60") + arrow(60, 97, 30) + line("M60 30V45") + arrow(60, 24, 45),
+        line("M23 30H50") + arrow(50, 97, 30) + arrow(50, 30, 30),
+        # 回程只画到一半（尖没顶到来源），不当成反着画的一支
+        arrow(y=28) + arrow(99, 45, 40),
+    ],
+)
+def test_a_routed_or_forked_arrow_is_not_called_backward(body):
+    assert inspect(svg(mark(body)))[1]["issue"] in (None, "far")
+
+
+@pytest.mark.parametrize("symbol", ["⊣", "—"])
+@pytest.mark.parametrize("extra", ["", "<circle cx='60' cy='10' r='1'/>"])
+def test_an_arrowhead_under_a_blunt_or_undirected_relation_is_reported(symbol, extra):
+    body = (STOP if symbol == "⊣" else PLAIN) + arrow(97, 23, 40) + extra
+    assert inspect(sample(symbol, body))[1]["issue"] == "terminal"

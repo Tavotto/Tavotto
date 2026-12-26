@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 from . import drawclean, vectorgeom
 
@@ -27,6 +28,7 @@ class Terminals:
     double: list[Line] = field(default_factory=list)
     stopped: list[Line] = field(default_factory=list)
     points: list[Point] = field(default_factory=list)
+    plain: list[Line] = field(default_factory=list)
     certain: bool = True
 
 
@@ -149,8 +151,68 @@ def measure(objects: list[dict]) -> Terminals:
 
     if not seen.points:
         seen.certain = False
+    seen.plain = [pair for _, pair in plain]
     if stop := _hand_drawn(plain):
         seen.stopped.append(stop)
     elif any(math.dist(*pair) <= HEAD_MM for _, pair in plain):
         seen.certain = False
     return seen
+
+
+#: 两段线的端点挨到这么近，算接在一起（一支箭头分几段画）
+_JOINED_MM = 0.5
+#: 改稿前后两根线的两端各差不到这么多，算同一根
+_SAME_LINE_MM = 1.5
+
+
+def origins(tail: Point, tip: Point, plain: list[Line]) -> list[Point]:
+    """带头那一段顺着接在一起的光杆往回走，得到这支箭头真正的起点（分叉时可能不止一个）。"""
+    rest = [s for s in plain if min(math.dist(p, tip) for p in s) > _JOINED_MM]
+    chain: list[Line] = []
+    todo = [tail]
+    while todo:
+        at = todo.pop()
+        for seg in [s for s in rest if min(math.dist(p, at) for p in s) <= _JOINED_MM]:
+            rest.remove(seg)
+            chain.append(seg)
+            todo.extend(seg)
+    ends = [p for seg in chain for p in seg]
+    free = [
+        p
+        for p in ends
+        if math.dist(p, tail) > _JOINED_MM and sum(math.dist(p, q) <= _JOINED_MM for q in ends) == 1
+    ]
+    return free or [tail]
+
+
+class Trace(NamedTuple):
+    """画在图上的一样东西，改稿前后按位置认它。`directed` 时 `a` 是尾、`b` 是有标记的一端。"""
+
+    directed: bool
+    a: Point
+    b: Point
+
+    def same(self, other: Trace) -> bool:
+        def near(p: Point, q: Point) -> bool:
+            return math.dist(p, q) <= _SAME_LINE_MM
+
+        if near(self.a, other.a) and near(self.b, other.b):
+            return True
+        # 调了个头的是另一根线；有一边看不出方向时不分先后
+        return (
+            not (self.directed and other.directed)
+            and near(self.a, other.b)
+            and near(self.b, other.a)
+        )
+
+
+def trace(obj: dict) -> Trace | None:
+    """文字之外的对象 → `Trace`；闭合、填色的东西按外框认。"""
+    if obj.get("type") == "text":
+        return None
+    marks = measure([obj])
+    if pair := (marks.directed or marks.stopped):
+        return Trace(True, *pair[0])
+    if ends := drawclean.line_ends(obj):
+        return Trace(False, *ends)
+    return Trace(False, (obj["x"], obj["y"]), (obj["x"] + obj["w"], obj["y"] + obj["h"]))
