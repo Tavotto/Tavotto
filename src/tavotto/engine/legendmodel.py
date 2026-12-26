@@ -32,7 +32,7 @@ from matplotlib.legend import Legend
 from matplotlib.legend_handler import HandlerBase
 from matplotlib.lines import Line2D
 from matplotlib.offsetbox import HPacker, TextArea, VPacker
-from matplotlib.patches import BoxStyle, Patch
+from matplotlib.patches import BoxStyle, Patch, Rectangle
 from matplotlib.text import Text
 from matplotlib.transforms import Affine2D, Bbox
 
@@ -1379,6 +1379,7 @@ def _legend_replace_handle(leg: Legend, k: int, orig, copy_of=None) -> bool:
     if fresh is None:
         box._children.extend(old)  # noqa: SLF001 — handler 造不出来就保留原样
         return False
+    _shrink_sample(leg, box)
     if copy_of is not None and isinstance(fresh, Line2D) and isinstance(copy_of, Line2D):
         fresh.set_markersize(copy_of.get_markersize())
     idx = [i for i, h in enumerate(leg.legend_handles) if h is not None]
@@ -1969,6 +1970,31 @@ class _LegendHeading(HPacker):
         ), offsets
 
 
+class _LoweredRows(HPacker):
+    """Set the rows lower inside their unchanged box."""
+
+    def __init__(self, leg, rows, drop):
+        super().__init__(children=[rows], pad=0, sep=0, align="baseline")
+        self.set_figure(_owning_figure(leg))
+        self.leg = leg
+        self.drop = drop
+
+    def _get_bbox_and_child_offsets(self, renderer):
+        bbox, offsets = super()._get_bbox_and_child_offsets(renderer)
+        down = renderer.points_to_pixels(self.drop * self.leg._fontsize)
+        return bbox, [(x, y - down) for x, y in offsets]
+
+
+def _shrink_sample(leg: Legend, box) -> None:
+    """Draw a rectangular key lower than its line, without moving the rows."""
+    if ink := getattr(leg, "_tavotto_sample_ink", None):
+        for artist in getattr(box, "get_children", list)():
+            if type(artist) is Rectangle:
+                height = artist.get_height()
+                artist.set_y(artist.get_y() + height * (1 - ink) / 2)
+                artist.set_height(height * ink)
+
+
 def build_row_layout(leg: Legend) -> None:
     """Apply the declared line boxes and outer insets to a freshly constructed legend."""
     tabbed = hasattr(leg, "_tavotto_tab_rows")
@@ -1988,6 +2014,11 @@ def build_row_layout(leg: Legend) -> None:
                 )
                 rows[index].set_figure(leg.figure)
 
+    for column in leg._legend_handle_box.get_children():
+        for row in column.get_children():
+            for child in row.get_children():
+                _shrink_sample(leg, child)
+
     contents = leg._legend_handle_box
     if tabbed:
         if leg._ncols > 1:
@@ -1998,6 +2029,9 @@ def build_row_layout(leg: Legend) -> None:
         contents = VPacker(
             children=[_LegendHeading(leg), contents], align="left", pad=0, sep=leg._legend_box.sep
         )
+    if drop := getattr(leg, "_tavotto_row_drop", None):
+        contents = _LoweredRows(leg, contents, drop)
+
     if hasattr(leg, "_tavotto_row_padding"):
         from matplotlib.offsetbox import DrawingArea
 

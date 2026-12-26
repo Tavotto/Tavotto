@@ -1086,18 +1086,18 @@ def _add_chart_axes(
 
 
 def _trim_row_key_frame(leg, margin):
-    """纯符号的行分组图例，Origin 的右边距就是图例记录存的那份留白。
+    """纯符号的行分组图例，Origin 的右边和底边距就是图例记录存的那份留白。
 
-    它其余三边是左内边距那一套，而 matplotlib 的内边距左右对称，所以只把画出来的框
-    右边收回来；文字、符号、图例盒（选中框、拖动、存回读到的位置）都不动。
+    它左边和顶边是内边距那一套，而 matplotlib 的内边距对称，所以只把画出来的框
+    右边和底边收回来；文字、符号、图例盒（选中框、拖动、存回读到的位置）都不动。
     """
     frame = leg.get_frame()
     set_bounds = frame.set_bounds
 
     def trimmed(*bounds):
         x, y, width, height = bounds[0] if len(bounds) == 1 else bounds
-        excess = max(leg.borderpad - margin, 0)
-        set_bounds(x, y, width - excess * leg._fontsize * leg.figure.dpi / 72, height)
+        excess = max(leg.borderpad - margin, 0) * leg._fontsize * leg.figure.dpi / 72
+        set_bounds(x, y + excess, width - excess, height - excess)
 
     frame.set_bounds = trimmed
 
@@ -3976,7 +3976,9 @@ def _scaffold_legends(
             anchor = parent.inverted().transform(fig.transFigure.transform(point))
             # A key with only its saved rectangle keeps the margin inside the
             # attached corner: the corner is the painted frame's, not the text's.
-            row_box = not {"handle_height", "row_padding"} & item.keys()
+            row_box = not {"handle_height", "row_padding"} & item.keys() and not all(
+                "member" in e for e in item["entries"]
+            )
             inward = item.get("frame_outset", 0) if row_box else 0
             kwargs.update(loc=corner, bbox_to_anchor=tuple(anchor), borderaxespad=inward)
         leg = (
@@ -3993,6 +3995,8 @@ def _scaffold_legends(
             leg._tavotto_row_padding = padding
         leg._tavotto_measure = measure
         leg._tavotto_label_metrics = item.get("label_metrics")
+        leg._tavotto_sample_ink = item.get("sample_ink")
+        leg._tavotto_row_drop = item.get("row_drop")
         # A key whose name is written under its sample instead of beside it.
         leg._tavotto_stacked_keys = item.get("column_layout") == "stacked"
         if item.get("column_layout") == "tabs":
