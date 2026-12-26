@@ -432,6 +432,28 @@ def group_heading(col: str) -> bool:
     return _GROUP_HEADING.match(col.strip()) is not None
 
 
+def comparison_factor(col: str) -> bool:
+    """写明组别、处理或基因型的类别名。"""
+    return group_heading(col) or col.strip().casefold() in {
+        "genotype",
+        "treatment",
+        "condition",
+        "基因型",
+        "处理",
+        "实验条件",
+    }
+
+
+def plot_position(col: str) -> bool:
+    """作图位置的简写。带物理单位的位置列不在内。"""
+    return bool(re.fullmatch(r"(?:pos[_ ]?[xy]|[xy][ _]?pos)", col.strip(), re.I))
+
+
+def grade_heading(col: str) -> bool:
+    """列名明说是等级。连续的分数（score）不算。"""
+    return re.search(r"(?:^|[\s_])(?:grade|grading)$|(?:分级|等级)$", col.strip(), re.I) is not None
+
+
 def compared_pair(cols: Sequence[str]) -> bool:
     """只有两列，第一列明说是对照（`WT | KO`、`Control | Drug`），两列都没写单位：两组观测，不是一列随另一列变。"""
     return (

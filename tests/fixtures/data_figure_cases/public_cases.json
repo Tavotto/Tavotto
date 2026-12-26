@@ -2036,8 +2036,8 @@
     ],
     "x": "genotype"
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:E121",
     "header_rows": [
@@ -4790,8 +4790,8 @@
      "points_mean"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:Y247",
     "header_rows": [
