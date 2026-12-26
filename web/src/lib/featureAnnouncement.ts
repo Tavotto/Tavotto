@@ -10,6 +10,7 @@
  */
 import { useStyleScopeStore } from '@/components/left/styleScope'
 import { changePlanEnabled } from '@/lib/changePlanSwitch'
+import { originEnabled } from '@/lib/originSwitch'
 import { useAiStore } from '@/store/aiStore'
 import { licenseHas, licenseVisible, useLicenseStore } from '@/store/licenseStore'
 import { MECHANISM_FEATURE, mechanismAccess, openMechanismDraw } from '@/store/mechanismDrawStore'
@@ -42,7 +43,7 @@ const always = () => true
 
 export const CURRENT: readonly Announcement[] = [
   { id: 'gallery', available: always },
-  { id: 'origin', badge: 'experimental', available: always },
+  { id: 'origin', badge: 'experimental', available: originEnabled },
   { id: 'preview', available: always },
   {
     id: 'styleBrush',

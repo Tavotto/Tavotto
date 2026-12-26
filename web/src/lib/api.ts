@@ -9597,6 +9597,16 @@ export async function fetchAnswerBlocksEnabled(): Promise<boolean> {
   }
 }
 
+/** 能不能打开 Origin 工程；没问到 = null */
+export async function fetchOriginProjectsEnabled(): Promise<boolean | null> {
+  try {
+    const v = await jsonFetch<{ origin_projects?: unknown }>('/api/experiments')
+    return v.origin_projects === true
+  } catch {
+    return null
+  }
+}
+
 export async function fetchScriptBackedEnabled(): Promise<boolean> {
   try {
     const v = await jsonFetch<{ script_backed_figure?: unknown }>('/api/experiments')

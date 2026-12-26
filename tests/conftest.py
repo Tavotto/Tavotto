@@ -79,6 +79,9 @@ os.environ["TAVOTTO_NO_DIAG_UPLOAD"] = "1"
 # 开关并指向回环模拟端，生产主机由下面的会话级探针兜底。
 os.environ["TAVOTTO_NO_CONTACT"] = "1"
 
+# 打开 Origin 工程默认关（1.1.0）；它的用例照跑，关着时的样子由 test_origin_switch.py 看护。
+os.environ["TAVOTTO_ORIGIN_PROJECTS"] = "1"
+
 # 「外部审阅」（ADR 0187）同理：内置端点是生产主机 review.tavotto.cn，测试进程里硬关；它的用例（tests/test_review*.py）自己摘掉
 # 开关并指向回环模拟端，生产主机由下面的会话级探针兜底。
 os.environ["TAVOTTO_NO_REVIEW_SHARE"] = "1"
