@@ -153,8 +153,8 @@
         "zh-CN": "打开 Origin 工程中的图（实验性）"
       },
       "body": {
-        "en": "**Open Origin graph…** in the document menu reads OriginPro `.opju` projects (CPYUA format). Pick a graph page or a layer, or open all pages at once. Each page becomes an editable chart linked to its worksheet data, where you can change styles, text, legends and data, and the project file is left unchanged. **Compare with Origin page** shows your result beside the page thumbnail stored in the project, or a PNG you choose. The older `.opj` format is not supported.\n\nNot every Origin graph is supported. A page either opens in full, opens with notes on what to check, or does not open and says why.",
-        "zh-CN": "文档菜单中的「打开 Origin 图…」可读取 OriginPro 的 `.opju` 工程（CPYUA 格式），选一张图页或一个图层，也可一次打开全部图页。每张图页在画布上成为关联工作表数据的可编辑图表，可以修改样式、文字、图例与数据，原工程文件保持不变。「对照 Origin 图页」可与工程内的整页缩略图或你提供的 PNG 并排查看。暂不支持旧版 `.opj` 文件。\n\n并非所有 Origin 图都受支持，打开结果分三种：完整打开；打开并提示需要核对的地方；打不开并说明原因。"
+        "en": "**Open Origin graph…** in the document menu reads OriginPro `.opju` projects. Pick a graph page or a layer, or open all pages at once. Each page becomes an editable chart linked to its worksheet data, where you can change styles, text, legends and data, and the project file is left unchanged. **Compare with Origin page** shows your result beside the page thumbnail stored in the project, or a PNG you choose. The older `.opj` format is not supported.\n\nNot every Origin graph is supported. A page either opens in full, opens with notes on what to check, or does not open and says why. When only some layers of a page can be opened, Tavotto says why the others cannot yet.\n\nCases that cannot be opened yet include axes drawn inside the graph (for example an x axis at zero), rotated legends, ternary plots colored by point density (the picture stored in the project is still available), histograms and raincloud plots with automatic binning (set a bin width in Origin, save and try again), and some histograms with changed bins or data outside the bin range.",
+        "zh-CN": "文档菜单中的「打开 Origin 图…」可读取 OriginPro 的 `.opju` 工程，选一张图页或一个图层，也可一次打开全部图页。每张图页在画布上成为关联工作表数据的可编辑图表，可以修改样式、文字、图例与数据，原工程文件保持不变。「对照 Origin 图页」可与工程内的整页缩略图或你提供的 PNG 并排查看。暂不支持旧版 `.opj` 文件。\n\n并非所有 Origin 图都受支持，打开结果分三种：完整打开；打开并提示需要核对的地方；打不开并说明原因。图页中只有部分图层能打开时，会说明其余图层暂时无法打开的原因。\n\n暂时无法打开的情况包括：坐标轴画在图内部（例如横轴位于零处）；图例设了旋转角度；点颜色按密度生成的三元图（仍可使用工程里保存的图片）；使用自动分箱的直方图与雨云图（在 Origin 中指定箱宽并保存后可再试）；部分改过分箱或有数据超出分箱范围的直方图。"
       }
     },
     {
@@ -166,8 +166,8 @@
         "zh-CN": "支持的 Origin 图类型"
       },
       "body": {
-        "en": "You can open:\n\n- line and symbol plots, including log10 axes and series grouped by a worksheet column, smoothed connections and gradient area fills;\n- column and bar charts: grouped, stacked, percent, positive and negative, floating and column-line combinations;\n- heatmaps, contour plots, vector fields, image plots and scatter matrices;\n- box charts, violin plots and histograms;\n- polar, radar, pie, donut and sunburst charts;\n- 3D surfaces and scatter, ternary, bubble, chord, network, waterfall, map, density and Gantt charts;\n- annotations such as confidence ellipses, shaded regions, arrows and reference lines.\n\nMost stay linked to the worksheet, so editing data updates the graph. Where stored box statistics or histogram counts differ from the worksheet, the stored values are kept and a note says so.",
-        "zh-CN": "可打开的图包括：\n\n- 线条、符号图（含以 10 为底的对数坐标轴、按工作表分类分组的系列）及平滑连线、渐变面积图；\n- 柱形图与条形图（分组、堆叠、百分比、正负、浮动、柱线组合等）；\n- 热图、等高线图、矢量场、图像图与散点矩阵；\n- 箱线图、小提琴图与直方图；\n- 极坐标图、雷达图、饼图、环形图与旭日图；\n- 三维曲面与散点、三元图、气泡图、弦图、网络图、瀑布图、地图、密度图与甘特图；\n- 误差椭圆、阴影区域、箭头与参考线等标注。\n\n多数图仍与工作表关联，修改数据后图随之更新。工程中保存的箱线统计值或直方图计数与工作表不一致时，沿用保存的值并给出说明。"
+        "en": "Common forms of these graph types can be opened:\n\n- line and symbol plots, including log10 axes and series grouped by a worksheet column, smoothed connections and gradient area fills;\n- column and bar charts: grouped, stacked, percent, positive and negative, floating and column-line combinations;\n- heatmaps, contour plots, vector fields, image plots and scatter matrices;\n- box charts, violin plots and histograms with a set bin width;\n- polar, radar, pie, donut and sunburst charts;\n- 3D surfaces and scatter, ternary, bubble, chord, network, waterfall, map, density and Gantt charts;\n- annotations such as confidence ellipses, shaded regions, arrows and reference lines.\n\nGraphs linked to worksheet data update when you edit the data. Where stored box statistics or histogram counts differ from the worksheet, the stored values are kept and a note says so.",
+        "zh-CN": "以下类型中的常见画法可以打开：\n\n- 线条、符号图（含以 10 为底的对数坐标轴、按工作表分类分组的系列）及平滑连线、渐变面积图；\n- 柱形图与条形图（分组、堆叠、百分比、正负、浮动、柱线组合等）；\n- 热图、等高线图、矢量场、图像图与散点矩阵；\n- 箱线图、小提琴图与直方图（需在 Origin 中指定箱宽）；\n- 极坐标图、雷达图、饼图、环形图与旭日图；\n- 三维曲面与散点、三元图、气泡图、弦图、网络图、瀑布图、地图、密度图与甘特图；\n- 误差椭圆、阴影区域、箭头与参考线等标注。\n\n与工作表关联的图，修改数据后随之更新。工程中保存的箱线统计值或直方图计数与工作表不一致时，沿用保存的值并给出说明。"
       }
     },
     {
@@ -179,21 +179,8 @@
         "zh-CN": "Origin 2027 工程的支持范围"
       },
       "body": {
-        "en": "Default grouped line-and-symbol, line, scatter and column graphs, default heatmaps and image plots with their default legend from Origin 2027 (10.4) can be opened and edited, and saved to a project copy.\n\nProjects that were re-saved in Origin 2027 cannot be saved back yet.\n\nOrigin 2027 is not fully supported yet. Some heatmaps and image plots (value labels, split or irregular cells, significance marks, transparency), network and pie graphs, point-by-point styled columns, area, pattern-filled column, matrix contour graphs and histograms may not open. Neither do grouped plots with separately set symbol colors, image legends that wrap, are rotated or have a fill or frame, or legends with a shadow. Tavotto says so instead of showing something that differs from Origin.",
-        "zh-CN": "Origin 2027（10.4）默认设置的分组点线图、折线图、散点图、柱状图，默认设置的热图，以及图像图（含默认图例），可以打开、修改并存入工程副本。\n\n在 Origin 2027 里另存过的工程暂不能存回。\n\nOrigin 2027 尚未全部支持：部分热图与图像图（带数值标签、分割或异形单元格、显著性标记、透明度等）、网络图、饼图、逐点设置样式的柱状图、面积图、图案填充柱状图、矩阵等高线图和直方图仍可能无法打开；分组点线图单独设过符号颜色，图像图图例分多行、旋转、带底色或边框，以及带阴影底的图例，同样无法打开。此时会明确提示，不会显示与 Origin 不一致的图。"
-      }
-    },
-    {
-      "id": "origin-unsupported",
-      "level": "feature",
-      "area": "canvas",
-      "title": {
-        "en": "Origin graphs that cannot be opened yet",
-        "zh-CN": "暂时无法打开的 Origin 图"
-      },
-      "body": {
-        "en": "Tavotto says why it cannot open a page, and your file is not changed. This applies to axes drawn inside the graph (for example an x axis at zero), rotated legends, ternary plots colored by point density (the picture stored in the project is still available), histograms and raincloud plots with automatic binning (set a bin width in Origin, save and try again), and some histograms with changed bins or data outside the bin range.",
-        "zh-CN": "以下图页暂时无法打开，Tavotto 会说明原因，原文件不会改动：坐标轴画在图内部（例如横轴位于零处）；图例设了旋转角度；点颜色按密度生成的三元图（仍可使用工程里保存的图片）；使用自动分箱的直方图与雨云图（在 Origin 中指定箱宽并保存后可再试）；部分改过分箱或有数据超出分箱范围的直方图。"
+        "en": "Default grouped line-and-symbol, line, scatter and column graphs, default heatmaps and image plots with their default legend from Origin 2027 (10.4) can be opened and edited, and saved to a project copy.\n\nSome pages in projects made in an earlier version and re-saved in Origin 2027 can be opened and edited, but not yet saved to a project copy.\n\nOrigin 2027 is not fully supported yet. Some heatmaps and image plots (value labels, split or irregular cells, significance marks, transparency), network and pie graphs, point-by-point styled columns, area, pattern-filled column, matrix contour graphs and histograms may not open. Neither do grouped plots with separately set symbol colors, image legends that wrap, are rotated or have a fill or frame, or legends with a shadow. Tavotto says why.",
+        "zh-CN": "Origin 2027（10.4）默认设置的分组点线图、折线图、散点图、柱状图，默认设置的热图，以及图像图（含默认图例），可以打开、修改并存入工程副本。\n\n由早期版本创建、又在 Origin 2027 中另存过的工程，部分图页可以打开和修改，但暂时不能存回工程副本。\n\nOrigin 2027 尚未全部支持：部分热图与图像图（带数值标签、分割或异形单元格、显著性标记、透明度等）、网络图、饼图、逐点设置样式的柱状图、面积图、图案填充柱状图、矩阵等高线图和直方图仍可能无法打开；分组点线图单独设过符号颜色，图像图图例分多行、旋转、带底色或边框，以及带阴影底的图例，同样无法打开。此时会说明原因。"
       }
     },
     {
@@ -205,8 +192,8 @@
         "zh-CN": "将修改保存为 Origin 工程副本"
       },
       "body": {
-        "en": "After editing an imported graph, choose **Save edited Origin project copy** under **Origin integration** to write a new `.opju` to the export folder. Several pages from one project can be saved together.\n\nEverything that can be written goes into the copy, anything that cannot is listed item by item, and the original project file is not changed.",
-        "zh-CN": "编辑导入的 Origin 图后，可在「Origin 集成」中选择「保存为 Origin 工程副本」，在导出文件夹生成新的 `.opju`；同一工程的多个图页可一并保存。\n\n能写的都写进副本，写不进的逐项列出，原工程文件不改动。"
+        "en": "After editing an imported graph, choose **Save edited Origin project copy** under **Origin integration** to write a new `.opju` to the export folder. Several pages from one project can be saved together.\n\nChanges that can be written go into the copy, and any that cannot are listed one by one. The original project file is not changed.",
+        "zh-CN": "编辑导入的 Origin 图后，可在「Origin 集成」中选择「保存为 Origin 工程副本」，在导出文件夹生成新的 `.opju`；同一工程的多个图页可一并保存。\n\n能写入的修改都会写进副本，未能写入的会逐项列出，原工程文件不会改动。"
       }
     },
     {

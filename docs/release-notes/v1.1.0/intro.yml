@@ -29,7 +29,6 @@ item_order:
   - origin-open
   - origin-graph-types
   - origin-2027
-  - origin-unsupported
   - origin-save-copy
   - custom-palettes
   - palette-copy-colors
