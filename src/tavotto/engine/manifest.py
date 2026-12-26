@@ -7266,6 +7266,32 @@ def _text_data_coordinates(text, axes, width, height):
     return result
 
 
+def _projected_tick_widths(state: FigState, axes: dict) -> dict:
+    """只记录已生效的三维主刻度线宽。不调用 locator，不改变已绘制的刻度。"""
+    widths = {}
+    for gid, prop in state.applied:
+        if prop != "width" or gid.partition(".")[0] not in axes:
+            continue
+        ticks = state.index.get(gid)
+        if not isinstance(ticks, TickSet) or ticks.ax.name != "3d":
+            continue
+        try:
+            axis = getattr(ticks.ax, ticks.which + "axis")
+            width = float(axis.get_tick_params(which="major").get("width"))
+            if not 0 < width < math.inf or not axis.majorTicks:
+                continue
+            if any(
+                not getattr(effect, "_tavotto_tick_width", False)
+                for tick in axis.majorTicks
+                for effect in tick.tick1line.get_path_effects()
+            ):
+                continue
+        except Exception:  # noqa: BLE001 -- 自定义轴读不到线宽时只留下这一条，不牵连整套排版。
+            continue
+        widths[gid] = width
+    return widths
+
+
 def _script_layout(state: FigState) -> dict | None:
     """已同时调整图幅和子图的图，记录重画所需的原生坐标（ADR 0171 / 0098）。
 
@@ -7295,17 +7321,21 @@ def _script_layout(state: FigState) -> dict | None:
             return None
         axes = {}
         bars = []
+        extended = []
         for gid in positions:
             ax = state.index.get(gid)
             if not isinstance(ax, Axes) or (automatic and ax.figure is not fig):
                 return None
             cb = state.index.get(gid + ".colorbar")
             if isinstance(cb, ColorbarProxy):
-                # 带延伸端的色条可能在 draw 时重置 box_aspect；嵌套色条还要解开
-                # 专属定位器里的原定位器。这两种都没有公开的写法，整组留作重放。
-                if cb.cb.extend != "neither" or "_mm_locator0" in vars(ax):
+                # 嵌套色条还要解开专属定位器里的原定位器，没有公开的写法。
+                if "_mm_locator0" in vars(ax):
                     return None
                 bars.append(gid)
+                if cb.cb.extend != "neither":
+                    if ax.get_axes_locator() is None:
+                        return None
+                    extended.append(gid)
             bounds = [float(v) for v in ax.get_position(original=True).bounds]
             if not all(map(math.isfinite, bounds)) or min(bounds[2:]) <= 0:
                 return None
@@ -7319,7 +7349,12 @@ def _script_layout(state: FigState) -> dict | None:
         size = pathgeom.figsize_inches(fig)
         if not all(math.isfinite(v) and v > 0 for v in size):
             return None
-        return {"figsize_in": list(size), "axes": axes, "colorbars": bars, "freeze": automatic}
+        layout = {"figsize_in": list(size), "axes": axes, "colorbars": bars, "freeze": automatic}
+        if extended:
+            layout["extended_colorbars"] = extended
+        if widths := _projected_tick_widths(state, axes):
+            layout["projected_widths"] = widths
+        return layout
     except Exception:  # noqa: BLE001 -- 自定义轴缺少原框也不能拖垮预览；此时不向脚本写出几何。
         return None
 

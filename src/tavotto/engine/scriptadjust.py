@@ -422,9 +422,6 @@ COPY_PROP = "copy_of"
 _COPY_GID = re.compile(r"^(axes_\d+|fig)\.copy_[a-z0-9]{8}$")
 #: 第一期能当副本源的 gid 形状（`overrides._copy_source_supported` 的镜像）
 _COPY_SRC_AX = r"\.(?:title|title_left|title_right|xlabel|ylabel|texts_\d+)"
-#: 色条的 mappable 还可能是 QuadMesh / 等值线这类通用集合（`collections_N`，N 是 `ax.collections` 的下标）；
-#: 这一族自己的字段不写，所以只有认 mappable 时才用这个前缀（`_mappable`）。
-_MAPPABLE_ONLY = {"collections": "{ax}.collections"}
 _INDEXED = {
     "texts": "{ax}.texts",
     "images": "{ax}.images",
@@ -432,6 +429,7 @@ _INDEXED = {
     "scatter": "{ax}.collections",
     "fill": "{ax}.collections",
     "collection": "{ax}.collections",
+    "collections": "{ax}.collections",
     "linecoll": "{ax}.collections",
     "arrows": "{ax}.patches",  # 独立箭头（`ax.add_patch(FancyArrowPatch)`）
     "artists": "{ax}.artists",
@@ -448,7 +446,7 @@ def _script_label(el: dict | None) -> str | None:
     return None
 
 
-def _selector(gid: str, el: dict | None) -> str:
+def _selector(gid: str, el: dict | None, *, allow_collection_width: bool = False) -> str:
     if gid == "figure":
         return "fig"
     if _COPY_GID.match(gid):  # 副本：创建语句（`_copy_of`）把它存在图上，后续修改按 gid 取回
@@ -465,6 +463,8 @@ def _selector(gid: str, el: dict | None) -> str:
         return f"{ax}.title"
     if rest in ("xticks", "yticks"):
         return f"_TickSet({ax}, {rest[0]!r})"
+    if rest == "zticks" and (el or {}).get("role") == "ticks":
+        return f"_TickSet({ax}, 'z')"
     if mm := re.fullmatch(r"([xy])ticklabels_(\d+)", rest):
         return f"_TickSet({ax}, {mm.group(1)!r})"
     if rest == "legend":
@@ -486,6 +486,9 @@ def _selector(gid: str, el: dict | None) -> str:
     if mm := re.fullmatch(r"stemseries_(\d+)", rest):
         return f"_Stem({ax}, _at({ax}.containers, {int(mm.group(1))}))"
     if (mm := re.fullmatch(r"([a-z]+)_(\d+)", rest)) and mm.group(1) in _INDEXED:
+        # QuadMesh / 等值线这一族的颜色可能来自共用色阶，不能放开通用的样式语句。
+        if mm[1] == "collections" and not allow_collection_width:
+            raise _Unsupported(gid)
         return f"_at({_INDEXED[mm.group(1)].format(ax=ax)}, {int(mm.group(2))})"
     raise _Unsupported(gid)
 
@@ -503,7 +506,6 @@ def _mappable(els: dict, gid: str, prop: str) -> str:
         raise _Unsupported(gid)
     rest = mm.group(2)
     kind = re.fullmatch(r"([a-z]+)_(\d+)", rest)
-    table = {**_INDEXED, **_MAPPABLE_ONLY}
     if kind is None or kind.group(1) not in ("images", "scatter", "fill", "collections"):
         raise _Unsupported(gid)
     target = els.get(m)
@@ -514,7 +516,7 @@ def _mappable(els: dict, gid: str, prop: str) -> str:
     ):
         raise _Unsupported(gid)
     ax = f"_ax(fig, {int(mm.group(1))})"
-    return f"_at({table[kind.group(1)].format(ax=ax)}, {int(kind.group(2))})"
+    return f"_at({_INDEXED[kind.group(1)].format(ax=ax)}, {int(kind.group(2))})"
 
 
 def _literal(value, encoding: str) -> str:
@@ -580,25 +582,47 @@ def _font(cls: str, obj: str, value, manifest: dict, encoding: str) -> str:
     return f"{fn}({obj}, {_literal(chain, encoding)}, {_literal(family, encoding)})"
 
 
-_LEGEND_TEXT = re.compile(r"^axes_(\d+)\.legend\.texts_(\d+)$")
+_LEGEND_TEXT = re.compile(r"^(?:axes_(\d+)\.legend|fig\.legend_0)\.texts_(\d+)$")
 
 
-def _rebuild(gid: str, patches, manifest: dict, encoding: str) -> str:
+def _legend_host(m: re.Match) -> str:
+    return "fig" if m[1] is None else f"_ax(fig, {int(m[1])})"
+
+
+def _shared_line_legend(els: dict) -> bool:
+    """只重建根图上唯一的折线图例。多图例重建会改变序号，自绘示意不能从一条线还原。"""
+    if [gid for gid in els if re.fullmatch(r"fig\.legend_\d+", gid)] != ["fig.legend_0"]:
+        return False
+    entries = [el for gid, el in els.items() if gid.startswith("fig.legend_0.texts_")]
+    for el in entries:
+        source = str((el.get("legend_entry") or {}).get("source_gid") or "")
+        if re.search(r"\.(errorbar|stemseries)_\d+$", source):
+            return False
+        if not any(f.get("prop") == "handle_linewidth" for f in el.get("editable") or ()):
+            return False
+    return bool(entries)
+
+
+def _rebuild(gid: str, patches, manifest: dict, encoding: str, *, shared=False) -> str:
     """同一个图例上所有构建期参数合成**一条** `_legend_rebuild`（`_translate` 按语句去重）。
 
     素材是脚本原样的图例（这一档排在所有普通属性之前），位置用热态的 loc / 锚点：重建之后
     loc / 锚点 / 拖动这几条各自的语句照常再落一遍，与引擎的位置模型同一个结果。
     """
-    m = re.match(r"^(axes_(\d+)\.legend)", gid)
-    if m is None:
-        raise _Unsupported(gid)
-    leg_gid, i = m.group(1), int(m.group(2))
     els = {e["gid"]: e for e in manifest.get("elements", [])}
-    fields = {f["prop"]: f.get("value") for f in (els.get(leg_gid) or {}).get("editable", [])}
+    if m := re.fullmatch(r"axes_(\d+)\.legend", gid):
+        host = f"_ax(fig, {int(m[1])})"
+    elif gid == "fig.legend_0" and shared:
+        host = "fig"
+    else:
+        raise _Unsupported(gid)
+    fields = {f["prop"]: f.get("value") for f in (els.get(gid) or {}).get("editable", [])}
     # 锚点表达不出来（4 元组锚框、别的参照系）时 manifest 不发这条：重建会把它弄丢，不写
     if "loc_anchor" not in fields or "loc" not in fields:
         raise _Unsupported("loc_anchor")
-    edited = {p["prop"]: p["value"] for p in patches if p["gid"] == leg_gid}
+    edited = {p["prop"]: p["value"] for p in patches if p["gid"] == gid}
+    if shared and any(k in _LEGEND_REBUILD and k != "fontsize" for k in edited):
+        raise _Unsupported(gid)
     loc = fields["loc"]
     if not isinstance(loc, str) or loc == "custom":
         if "loc_frac" not in edited:  # 脚本自己给的坐标 loc：重建摆不回去
@@ -609,7 +633,7 @@ def _rebuild(gid: str, patches, manifest: dict, encoding: str) -> str:
     spec.setdefault("ncol", int(fields.get("ncol") or 1))
     anchor = fields["loc_anchor"]
     return (
-        f"_legend_rebuild(_ax(fig, {i}), {_literal(loc, encoding)}, "
+        f"_legend_rebuild({host}, {_literal(loc, encoding)}, "
         f"{_literal(anchor, encoding)}, {_literal(spec, encoding)})"
     )
 
@@ -632,8 +656,8 @@ def _is_3d(manifest: dict, i: int) -> bool:
 def _tick_statement(
     gid: str, prop: str, value, patches, manifest: dict, encoding: str, obj: str
 ) -> str:
-    """刻度组（`axes_i.xticks` / `yticks`）上的几条：显隐、线宽按档、定位与格式合成一次。"""
-    m = re.fullmatch(r"axes_(\d+)\.([xy])ticks", gid)
+    """刻度组的显隐、线宽按档，定位与格式合成一次。Z 轴只接收已验证的样式。"""
+    m = re.fullmatch(r"axes_(\d+)\.([xyz])ticks", gid)
     if m is None:
         raise _Unsupported(gid)
     i, which = int(m.group(1)), m.group(2)
@@ -780,7 +804,7 @@ def _cls_of(gid: str, el: dict | None) -> str | None:
     它是坐标轴的固有部分。`_statement`、档位（`_kind`）、去重、色阶分组都问这一处，不各自从 role 推。
     """
     role = (el or {}).get("role") or ("figure" if gid == "figure" else "")
-    if not role and re.fullmatch(r"axes_\d+\.[xy]ticks", gid):
+    if not role and re.fullmatch(r"axes_\d+\.[xyz]ticks", gid):
         role = "ticks"
     return _ROLE_CLS.get(role)
 
@@ -915,14 +939,16 @@ def _layout_statement(patches, manifest: dict, els: dict, pdf_dpi: int | None) -
     try:
         positions = layout["axes"]
         bars = layout["colorbars"]
+        extended = layout.get("extended_colorbars", [])
         freeze = layout["freeze"]
         if (
             not isinstance(positions, dict)
             or not isinstance(bars, list)
+            or not isinstance(extended, list)
             or type(freeze) is not bool
         ):
             return None
-        if not positions or not set(bars).issubset(positions):
+        if not positions or not set(extended) <= set(bars) <= set(positions):
             return None
         if manifest.get("frame_unavailable") or (
             manifest.get("frame") and _frame_inches(manifest) is None
@@ -932,6 +958,7 @@ def _layout_statement(patches, manifest: dict, els: dict, pdf_dpi: int | None) -
         actual = vector(manifest["size_mm"], 2)
         has_size = False
         axes = []
+        ends = []
         for patch in patches:
             gid, prop = patch["gid"], patch["prop"]
             if prop not in _RESHAPES_AXES:
@@ -945,12 +972,17 @@ def _layout_statement(patches, manifest: dict, els: dict, pdf_dpi: int | None) -
             elif (cls, prop) == ("axes", "position") and (m := re.fullmatch(r"axes_(\d+)", gid)):
                 vector(patch["value"], 4)
                 axes.append((int(m[1]), vector(positions[gid], 4), gid in bars))
+                if gid in extended:
+                    ends.append(int(m[1]))
             else:
                 return None
         if not has_size or len(axes) != len(positions):
             return None
         pdf = None if pdf_dpi is None else (int(pdf_dpi), printpolicy.font_rc())
-        return f"_page_layout(fig, {size!r}, {axes!r}, {freeze!r}, {pdf!r})"
+        args = f"fig, {size!r}, {axes!r}, {freeze!r}, {pdf!r}"
+        if ends:
+            return f"_layout_with_extensions({args}, {ends!r})"
+        return f"_page_layout({args})"
     except (_Unsupported, ValueError, IndexError, KeyError, TypeError, OverflowError):
         return None
 
@@ -965,6 +997,7 @@ def _statement(
     manifest: dict,
     *,
     layout=None,
+    shared_legend=False,
 ) -> str:
     cls = _cls_of(gid, el)
     if cls is None or (cls, prop) not in WRITES:
@@ -975,7 +1008,48 @@ def _statement(
         return layout
     if (cls, prop) == ("text", COPY_PROP):
         return _copy_statement(gid, value, manifest, encoding)
-    obj = _selector(gid, el)
+    if cls == "ticks" and prop == "width" and layout is not None:
+        # 仅写入已量过、没有外部路径效果的三维主刻度。其他情况仍按原有重放规则处理。
+        widths = manifest["script_layout"].get("projected_widths")
+        if (
+            isinstance(widths, dict)
+            and (tick := re.fullmatch(r"axes_(\d+)\.([xyz])ticks", gid))
+            and type(value) in (int, float)
+            and 0 < value < math.inf
+            and type(widths.get(gid)) in (int, float)
+            and widths.get(gid) == value
+            and gid.partition(".")[0] in manifest["script_layout"]["axes"]
+            and _is_3d(manifest, int(tick[1]))
+        ):
+            return f"_projected_width(_ax(fig, {int(tick[1])}), {tick[2]!r}, {value!r})"
+    if cls == "ticks" and (z := re.fullmatch(r"axes_(\d+)\.zticks", gid)):
+        # 三维轴的宽度、单条刻度和定位模型不能沿用二维的写法。这里只写可复现的组样式。
+        if prop not in ("fontsize", "length", "color") or not _is_3d(manifest, int(z[1])):
+            raise _Unsupported(prop)
+    if gid.startswith("fig.legend_"):
+        # 只开放一键排版涉及的组样式。重建按原图例里的示意线取材，不能从多个轴按名字猜源。
+        if not shared_legend or type(value) not in (int, float) or not 0 < value < math.inf:
+            raise _Unsupported(gid)
+        if cls == "legend" and gid == "fig.legend_0":
+            if prop == "fontsize":
+                return _rebuild(gid, patches, manifest, encoding, shared=True)
+            if prop in ("frame_linewidth", "title_fontsize"):
+                return WRITES[cls, prop].format(o="_legend(fig)", v=_literal(value, encoding))
+        if cls == "legend_text" and prop in ("handle_linewidth", "handle_markersize"):
+            if (entry := _LEGEND_TEXT.match(gid)) and entry[1] is None:
+                return f"_legend_handle_set(fig, {int(entry[2])}, {prop[7:]!r}, {value!r})"
+        raise _Unsupported(gid)
+    # 等值线等随版面缩放的是正标量线宽。零宽虚线要靠引擎修正，向量值也留给重放。
+    obj = _selector(
+        gid,
+        el,
+        allow_collection_width=(
+            cls == "collection"
+            and prop == "linewidth"
+            and type(value) in (int, float)
+            and 0 < value < math.inf
+        ),
+    )
     if prop == "hatch":  # 引擎：空串 / none 都是「不用花纹」
         value = None if value in (None, "", "none") else str(value)
     if (cls, prop) == ("collection", "marker") and value in ("original", ""):
@@ -988,7 +1062,7 @@ def _statement(
         return f"_legend_to({obj}, fig, {float(value[0])!r}, {float(value[1])!r})"
     if cls == "legend" and prop in _LEGEND_REBUILD:
         return _rebuild(gid, patches, manifest, encoding)
-    if cls == "legend" and prop in ("title", "title_fontsize"):
+    if cls == "legend" and (prop == "title" or (prop == "title_fontsize" and layout is None)):
         # 脚本原样没有标题时图例里没有标题这个元素，凭空加一个，验证逐元素比对就多出一项
         if not any(e["gid"] == gid + ".title" for e in manifest.get("elements", [])):
             raise _Unsupported(prop)
@@ -1240,6 +1314,54 @@ def _page_layout(fig, size, positions, freeze, pdf):
         fig._tavotto_layout_pdf = (fig._tavotto_adjusted, pdf)
 
 
+def _projected_width(ax, which, value):
+    # Axes3D fixes widths again on every draw. Apply the major tick's public
+    # width once to the projected line, without changing the artist's path.
+    from matplotlib import patheffects
+
+    axis = getattr(ax, which + "axis")
+
+    class FollowWidth(patheffects.AbstractPathEffect):
+        _tavotto_tick_width = True
+
+        def draw_path(self, renderer, gc, tpath, affine, rgbFace=None):
+            width = axis.get_tick_params(which="major").get("width", gc.get_linewidth())
+            effect = patheffects.Stroke(linewidth=width)
+            effect.draw_path(renderer, gc, tpath, affine, rgbFace)
+
+    lines = [tick.tick1line for tick in axis.get_major_ticks()]
+    if not lines or any(not getattr(p, "_tavotto_tick_width", False)
+                        for line in lines for p in line.get_path_effects()):
+        raise _Skip("non-default 3D tick styling")
+    ax.tick_params(axis=which, which="major", width=value)
+    effect = FollowWidth()
+    for line in lines:
+        line.set_path_effects([effect])
+
+
+def _layout_with_extensions(fig, size, positions, freeze, pdf, ends):
+    # Let the original locator place the extension triangles or rectangles.
+    # It can also reset the thickness every draw. Keep the allocated width.
+    def free_thickness(locator):
+        def place(ax, renderer):
+            box = locator(ax, renderer)
+            if ax.get_box_aspect() is not None:
+                ax.set_box_aspect(None)
+            return box
+
+        place._tavotto_free_thickness = True
+        return place
+
+    axes = _axes_in_order(fig)
+    locators = [(axes[i], axes[i].get_axes_locator()) for i in ends]
+    if any(not callable(loc) for ax, loc in locators):
+        raise _Skip("colorbar locator no longer present")
+    _page_layout(fig, size, positions, freeze, pdf)
+    for ax, loc in locators:
+        if not getattr(loc, "_tavotto_free_thickness", False):
+            ax.set_axes_locator(free_thickness(loc))
+
+
 def _at(items, j):
     items = list(items)
     if j >= len(items):
@@ -1279,6 +1401,10 @@ def _with_legend(item, setter):
 
 
 def _legend(ax):
+    if hasattr(ax, "legends"):
+        if len(ax.legends) != 1:
+            raise _Skip("expected one shared legend")
+        return ax.legends[0]
     leg = ax.get_legend()
     if leg is None:
         raise _Skip("no legend on this axes")
@@ -1826,8 +1952,10 @@ def _legend_rebuild(ax, loc, anchor, spec):
     old_handles = list(old.legend_handles)
     labels = [t.get_text() for t in old_texts]
     found = {}
-    for h, lab in zip(*ax.get_legend_handles_labels()):
-        found.setdefault(lab, []).append(h)
+    shared = old.axes is None
+    if not shared:
+        for h, lab in zip(*ax.get_legend_handles_labels()):
+            found.setdefault(lab, []).append(h)
     shown = range(min(len(labels), len(old_handles)))
 
     fallback = set()
@@ -1864,6 +1992,10 @@ def _legend_rebuild(ax, loc, anchor, spec):
     if anchor is not None:
         kw["bbox_to_anchor"] = tuple(anchor)
     new = ax.legend([source(j) for j in shown], [labels[j] for j in shown], **kw)
+    if shared:
+        # Figure.legend appends instead of replacing. Keep the original keys
+        # in their displayed order, even with duplicate labels across axes.
+        old.remove()
     for h, j in zip(new.legend_handles, shown):
         # A key drawn from the old legend's own key was already scaled by
         # markerscale once: keep its size instead of scaling it again.
@@ -2515,6 +2647,8 @@ def _translate(
     tags: dict[int, str | None] = {}
     made = {str(p["gid"]) for p in patches if p["prop"] == COPY_PROP}
     layout = _layout_statement(patches, manifest, els, pdf_dpi)
+    # 图例项逐项缩放，整张图是否只有这一份可重建的共用图例只需判断一次。
+    shared_legend = layout is not None and "fig.legend_0" in els and _shared_line_legend(els)
     for p in patches:
         if _default_centering_is_noop(p, els):
             continue  # 写不写画面都一样：不为它给脚本加一段块，也不留作重放
@@ -2525,7 +2659,15 @@ def _translate(
                     p["gid"]
                 )  # 没有创建记录的副本修改：引擎里是「元素不存在」，留作重放照报
             stmt = _statement(
-                el, p["gid"], p["prop"], p["value"], patches, encoding, manifest, layout=layout
+                el,
+                p["gid"],
+                p["prop"],
+                p["value"],
+                patches,
+                encoding,
+                manifest,
+                layout=layout,
+                shared_legend=shared_legend,
             )
             cls = _cls_of(p["gid"], el) or ""
             tags[id(p)] = _kind(cls, p["prop"])
@@ -2675,7 +2817,7 @@ def _translate(
     # 示意线样式要先脱开跟随（第 2 档）：引擎里第一条 handle_* 落下的那一刻就脱开
     for p, _stmt in list(kept):
         if p["prop"] in _HANDLE_PROPS and (m := _LEGEND_TEXT.match(p["gid"])):
-            d = f"_legend_detach(_ax(fig, {int(m.group(1))}), {int(m.group(2))})"
+            d = f"_legend_detach({_legend_host(m)}, {int(m.group(2))})"
             syn = {"gid": p["gid"], "prop": "binding"}
             tags[id(syn)] = "detach"
             kept.append((syn, d))

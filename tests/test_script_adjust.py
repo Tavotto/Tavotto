@@ -1236,7 +1236,141 @@ def test_explicit_crop_uses_the_new_page_without_moving_its_origin(tmp_path, mon
 
 
 @real_worker
-@pytest.mark.parametrize("scenario", ["partial-tight", "extended-colorbar"])
+@pytest.mark.parametrize("loc,title", [("upper center", ""), ("lower center", "Samples")])
+def test_shared_legend_layout_keeps_keys_and_spacing(tmp_path, monkeypatch, loc, title):
+    """同名曲线配上不同图例文字，不能靠顺序或文字猜源。框、标题和示意线也随排版缩放。"""
+    script = f"""\
+from pathlib import Path
+import matplotlib.pyplot as plt
+
+def main():
+    fig, (ax, bx) = plt.subplots(1, 2, figsize=(5, 3.5))
+    first, = ax.plot([0, 3], [2, 1], "o-", color="navy", label="mean")
+    second, = bx.plot([0, 3], [3, 1], "v--", color="teal", label="mean")
+    fig.legend([second, first], ["Exposed", "Control"], loc={loc!r},
+               title={title!r}, ncols=2, markerscale=1.3, frameon=True)
+    fig.savefig(Path(__file__).with_suffix(".pdf"))
+
+if __name__ == "__main__":
+    main()
+"""
+    edits = [
+        {"gid": "fig.legend_0", "prop": "fontsize", "value": 7.41},
+        {"gid": "fig.legend_0", "prop": "title_fontsize", "value": 8.25},
+        {"gid": "fig.legend_0", "prop": "frame_linewidth", "value": 0.52},
+        {"gid": "fig.legend_0.texts_0", "prop": "handle_linewidth", "value": 0.84},
+        {"gid": "fig.legend_0.texts_0", "prop": "handle_markersize", "value": 4.6},
+        {"gid": "fig.legend_0.texts_1", "prop": "handle_linewidth", "value": 0.95},
+        *(p for p in _layout_patches() if p["prop"] in ("position", "size_mm")),
+    ]
+    _assert_layout_pdf(tmp_path, monkeypatch, script, edits)
+
+
+@real_worker
+def test_contour_layout_keeps_the_scaled_line_width_and_color_mapping(tmp_path, monkeypatch):
+    script = """\
+from pathlib import Path
+import matplotlib.pyplot as plt
+import numpy as np
+
+def main():
+    fig, axes = plt.subplots(1, 2, figsize=(5.0, 3.8))
+    xx, yy = np.meshgrid(np.linspace(-2, 2, 21), np.linspace(-2, 2, 21))
+    z = np.exp(-xx**2) * np.cos(yy)
+    axes[0].contour(z, cmap="plasma", levels=6, linewidths=3)
+    axes[1].contourf(z, cmap="viridis", levels=8)
+    fig.savefig(Path(__file__).with_suffix(".pdf"))
+
+if __name__ == "__main__":
+    main()
+"""
+    edits = [
+        {"gid": "axes_0.collections_0", "prop": "linewidth", "value": 0.72},
+        {"gid": "axes_1.collections_0", "prop": "linewidth", "value": 0.95},
+        *(p for p in _layout_patches() if p["prop"] in ("position", "size_mm")),
+    ]
+    _assert_layout_pdf(tmp_path, monkeypatch, script, edits)
+
+
+@real_worker
+def test_trajectory_layout_keeps_z_tick_style_and_camera(tmp_path, monkeypatch):
+    """三维轨迹是等比例轴。Z 轴文字也要使用排版后的字号，视角要保留。"""
+    script = """\
+from pathlib import Path
+import numpy as np
+import matplotlib.pyplot as plt
+
+def main():
+    fig = plt.figure(figsize=(6.5, 5))
+    ax = fig.add_subplot(projection="3d")
+    t = np.linspace(0, 6, 64)
+    ax.plot(t, np.sin(t), np.cos(t))
+    ax.view_init(elev=20, azim=42)
+    ax.set(xticks=[0, 5], yticks=[-1, 1], zticks=[-1, 1])
+    fig.savefig(Path(__file__).with_suffix(".pdf"))
+
+if __name__ == "__main__":
+    main()
+"""
+    edits = [
+        {"gid": "axes_0.zticks", "prop": "fontsize", "value": 13},
+        {"gid": "axes_0.zticks", "prop": "length", "value": 2.5},
+        {"gid": "axes_0.zticks", "prop": "color", "value": "#125566"},
+        {"gid": "axes_0.xticks", "prop": "width", "value": 0.561},
+        {"gid": "axes_0.yticks", "prop": "width", "value": 0.561},
+        {"gid": "axes_0.zticks", "prop": "width", "value": 0.561},
+        {"gid": "figure", "prop": "size_mm", "value": [146.3, 75.1]},
+        {"gid": "axes_0", "prop": "position", "value": [0.13, 0.12, 0.79, 0.78]},
+    ]
+    _assert_layout_pdf(tmp_path, monkeypatch, script, edits)
+
+
+@real_worker
+@pytest.mark.parametrize(
+    "side, extend, shape, crop",
+    [
+        ("right", "both", False, None),
+        ("left", "max", True, "tight"),
+        ("bottom", "min", False, "tight"),
+        ("top", "both", True, None),
+    ],
+)
+def test_colorbar_extensions_accept_an_independent_thickness(
+    tmp_path, monkeypatch, side, extend, shape, crop
+):
+    """三角或方形延伸端仍由原色条绘制；厚度和间隔要以用户排好的轴为准。"""
+    script = f"""\
+from pathlib import Path
+import matplotlib.pyplot as plt
+import numpy as np
+
+def main():
+    fig, ax = plt.subplots(figsize=(4.5, 2.9))
+    field = ax.imshow(np.arange(12).reshape(3, 4), vmin=1, vmax=10)
+    cb = fig.colorbar(field, ax=ax, location={side!r}, extend={extend!r}, aspect=16,
+                      extendrect={shape!r}, extendfrac=(0.08, 0.15))
+    cb.set_label("Flux (W)")
+    fig.savefig(Path(__file__).with_suffix(".pdf"), bbox_inches={crop!r})
+
+if __name__ == "__main__":
+    main()
+"""
+    bar = {
+        "left": [0.13, 0.12, 0.068, 0.74],
+        "right": [0.82, 0.12, 0.068, 0.74],
+        "bottom": [0.15, 0.15, 0.7, 0.082],
+        "top": [0.15, 0.76, 0.7, 0.082],
+    }[side]
+    edits = [
+        {"gid": "figure", "prop": "size_mm", "value": [146.3, 75.1]},
+        {"gid": "axes_0", "prop": "position", "value": [0.25, 0.32, 0.5, 0.36]},
+        {"gid": "axes_1", "prop": "position", "value": bar},
+    ]
+    _assert_layout_pdf(tmp_path, monkeypatch, script, edits)
+
+
+@real_worker
+@pytest.mark.parametrize("scenario", ["partial-tight", "nested-colorbar"])
 def test_unsafe_layout_stays_in_the_project_and_is_reported(tmp_path, monkeypatch, scenario):
     if scenario == "partial-tight":
         script = _COMPOSED.replace("LAYOUT", "'tight'").replace("CROP", "None")
@@ -1250,7 +1384,9 @@ import matplotlib.pyplot as plt
 def main():
     fig, ax = plt.subplots(figsize=(3, 2))
     image = ax.imshow([[1, 2], [3, 4]])
-    fig.colorbar(image, ax=ax, extend="both")
+    from mpl_toolkits.axes_grid1 import make_axes_locatable
+    cax = make_axes_locatable(ax).append_axes("right", size="5%", pad=0.1)
+    fig.colorbar(image, cax=cax, extend="both")
     ax.set_title("Original")
     fig.savefig(Path(__file__).with_suffix(".pdf"))
 

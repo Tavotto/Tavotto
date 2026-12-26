@@ -22,9 +22,10 @@ writes to that name. Run it in a separate folder to keep previous output files.
 
 Tavotto can write the figure size and subplot positions together. Check the
 export summary for changes that remain in the project. These can include a
-partly repositioned grid with automatic spacing or a colorbar with extended
-ends. Each script draws its own figure. Export the canvas as a PDF for the
-complete page containing several scripts.
+partly repositioned grid with automatic spacing, a colorbar positioned by a
+second locator or a change to the ends of a colorbar. Existing colorbar
+extensions can stay in place. Each script draws its own figure. Export the
+canvas as a PDF for the complete page containing several scripts.
 
 Before anything is written, Tavotto checks the figure against a publication profile
 and tells you what a reviewer would have told you three weeks later:

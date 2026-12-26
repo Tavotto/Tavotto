@@ -57,6 +57,8 @@ def _calls(data):
         lambda m: m.update(size_mm=[76, 51]),
         lambda m: m["script_layout"].update(axes={}),
         lambda m: m["script_layout"].update(colorbars=["axes_9"]),
+        lambda m: m["script_layout"].update(extended_colorbars=["axes_0"]),
+        lambda m: m["script_layout"].update(extended_colorbars="axes_0"),
         lambda m: m["script_layout"].update(freeze=1),
         lambda m: m["script_layout"].update(figsize_in=[2, 0]),
         lambda m: m["script_layout"].update(figsize_in=[float("nan"), 1]),
@@ -138,8 +140,15 @@ def test_cropped_layout_uses_the_engine_local_coordinates_not_the_displayed_box(
     assert positions[1][:2] == (0, tuple(layout["axes"]["axes_0"]))
 
 
-def test_exported_layout_runtime_uses_public_matplotlib_methods():
-    data = _build(MAN, dpi=150).data
+@pytest.mark.parametrize("extensions", [False, True])
+def test_exported_layout_runtime_uses_public_matplotlib_methods(extensions):
+    man = copy.deepcopy(MAN)
+    if extensions:
+        man["script_layout"].update(colorbars=["axes_1"], extended_colorbars=["axes_1"])
+    result = _build(man, dpi=150)
+    assert result.written == len(ALL)
+    data = result.data
+    assert (b"def _layout_with_extensions" in data) is extensions
     private = {
         node.attr
         for node in ast.walk(ast.parse(data))
@@ -149,6 +158,201 @@ def test_exported_layout_runtime_uses_public_matplotlib_methods():
         and not node.attr.startswith("__")
     }
     assert not private
+
+
+def _shared_layout():
+    man = copy.deepcopy(MAN)
+    man["elements"].extend(
+        [
+            {
+                "gid": "fig.legend_0",
+                "role": "legend",
+                "editable": [
+                    {"prop": "loc", "value": "upper center"},
+                    {"prop": "loc_anchor", "value": None},
+                    {"prop": "ncol", "value": 2},
+                ],
+            },
+            {
+                "gid": "fig.legend_0.texts_0",
+                "role": "legend_text",
+                "editable": [{"prop": "handle_linewidth", "value": 0.8}],
+            },
+        ]
+    )
+    return man
+
+
+def test_shared_legend_layout_keeps_the_line_keys_and_rebuilds_once():
+    man = _shared_layout()
+    size = {"gid": "fig.legend_0", "prop": "fontsize", "value": 7.8}
+    key = {"gid": "fig.legend_0.texts_0", "prop": "handle_linewidth", "value": 0.8}
+    out = _build(man, [key, *ALL, size])
+    assert out.written == len(ALL) + 2 and not out.residual
+    assert out.data.count(b"_legend_rebuild(fig,") == 1
+    assert out.data.index(b"_legend_rebuild(fig,") < out.data.index(b"_legend_detach(fig, 0)")
+    assert out.data.index(b"_legend_detach(fig, 0)") < out.data.index(b"_legend_handle_set(fig,")
+    assert _build(man, [key, size]).residual == [key, size]
+    for bad in (0, -1, float("nan"), [4, 9], False):
+        invalid = {**size, "value": bad}
+        assert _build(man, [invalid, *ALL]).residual == [invalid]
+
+
+def test_shared_legend_does_not_reorder_other_legends_or_guess_custom_handles():
+    size = {"gid": "fig.legend_0", "prop": "fontsize", "value": 7.8}
+    ncols = {**size, "prop": "ncol", "value": 1}
+    man = _shared_layout()
+    assert _build(man, [size, ncols, *ALL]).residual == [size, ncols]
+    man["elements"].append({"gid": "fig.legend_1", "role": "legend"})
+    assert _build(man, [size, *ALL]).residual == [size]
+    man = _shared_layout()
+    man["elements"][-1]["editable"] = [{"prop": "handle_color", "value": "red"}]
+    assert _build(man, [size, *ALL]).residual == [size]
+    man = _shared_layout()
+    man["elements"][-1]["legend_entry"] = {"source_gid": "axes_1.stemseries_0"}
+    assert _build(man, [size, *ALL]).residual == [size]
+    man = _shared_layout()
+    del man["elements"][-2]["editable"][1]  # 四元组锚框没有 loc_anchor
+    assert _build(man, [size, *ALL]).residual == [size]
+
+
+def test_resizing_an_empty_legend_title_never_creates_one():
+    man = copy.deepcopy(MAN)
+    man["elements"].append({"gid": "axes_0.legend", "role": "legend"})
+    size = {"gid": "axes_0.legend", "prop": "title_fontsize", "value": 7.65}
+    title = {**size, "prop": "title", "value": "NEW"}
+    out = _build(man, [size, title, *ALL])
+    assert out.residual == [title]
+    assert b".get_title().set_fontsize(7.65)" in out.data
+    assert _build(man, [size]).residual == [size]
+
+
+def test_contour_width_does_not_unlock_a_shared_scale_or_unvalidated_styles():
+    man = copy.deepcopy(MAN)
+    gid = "axes_1.collections_2"
+    man["elements"].append(
+        {
+            "gid": gid,
+            "role": "collection",
+            "editable": [{"prop": "linewidth", "value": 0.65}],
+            "scale_gids": [gid, "axes_0.collections_0"],
+        }
+    )
+    key = {"gid": gid, "prop": "linewidth", "value": 0.65}
+    residual = [
+        {**key, "prop": "cmap", "value": "viridis"},
+        {**key, "prop": "facecolor", "value": "red"},
+        {**key, "prop": "label", "value": "new"},
+    ]
+    result = _build(man, [*ALL, key, *residual])
+    assert result.written == len(ALL) + 1
+    assert result.residual == residual
+    assert b"_at(_ax(fig, 1).collections, 2)" in result.data
+    for v in (0, -1, float("nan"), [0.25, 0.75], True):
+        item = {**key, "value": v}
+        assert _build(man, [item]).residual == [item]
+
+
+def test_projected_tick_styles_keep_unreliable_properties_for_replay():
+    man = copy.deepcopy(MAN)
+    man["elements"][0]["role"] = "axes3d"
+    z = "axes_0.zticks"
+    widths = [{"gid": f"axes_0.{axis}ticks", "prop": "width", "value": 0.56} for axis in "xyz"]
+    not_z = {"gid": "axes_1.zticks", "prop": "fontsize", "value": 9.0}
+    unsupported = [
+        *widths,
+        not_z,
+        {"gid": z, "prop": "major_step", "value": 0.5},
+        {"gid": z, "prop": "visible", "value": False},
+        {"gid": z, "prop": "fontfamily", "value": "serif"},
+    ]
+    edits = [
+        {"gid": z, "prop": "fontsize", "value": 12.0},
+        {"gid": z, "prop": "length", "value": 2.5},
+        {"gid": z, "prop": "color", "value": "#125566"},
+    ]
+    adjusted = _build(man, [*unsupported, *edits, *ALL])
+    assert adjusted.written == len(ALL) + len(edits)
+    assert adjusted.residual == unsupported
+    assert b"_axinfo" not in adjusted.data
+
+
+def test_projected_width_needs_the_matching_live_axis_and_the_whole_layout():
+    man = copy.deepcopy(MAN)
+    man["elements"][0]["role"] = "axes3d"
+    gid = "axes_0.zticks"
+    width = {"gid": gid, "prop": "width", "value": 0.561}
+    man["script_layout"]["projected_widths"] = {gid: 0.561}
+    result = _build(man, [width, *ALL])
+    assert result.written == len(ALL) + 1 and not result.residual
+    assert b"_axinfo" not in result.data
+    assert b"_projected_width(" in result.data
+    assert _build(man, [width]).residual == [width]
+    for value in [float("nan"), 0.62, -1, True, 0]:
+        patch = {**width, "value": value}
+        assert _build(man, [patch, *ALL]).residual == [patch]
+    man["script_layout"]["projected_widths"] = [gid]
+    assert _build(man, [width, *ALL]).residual == [width]
+    man["script_layout"]["projected_widths"] = {gid: True}
+    one = {**width, "value": 1}
+    assert _build(man, [one, *ALL]).residual == [one]
+
+
+@real_worker
+def test_projected_width_follows_new_ticks_and_a_second_edit_without_replacing_user_effects(
+    tmp_path,
+):
+    man = copy.deepcopy(MAN)
+    man["elements"][0]["role"] = "axes3d"
+    man["script_layout"]["projected_widths"] = {"axes_0.xticks": 0.51, "axes_0.zticks": 1.72}
+    source = b"""\
+import matplotlib.pyplot as plt
+from matplotlib import patheffects
+fig = plt.figure(figsize=(5, 2))
+ax = fig.add_subplot(1, 2, 1, projection='3d')
+other = fig.add_subplot(1, 2, 2)
+ax.set_xticks([0, 1])
+ax.set_zticks([0, 1])
+ax.view_init(elev=25, azim=37)
+fig.savefig("sheet.pdf")
+assert ax.elev == 25 and ax.azim == 37
+ax.tick_params(axis='x', which='major', width=1.33)
+ax.view_init(elev=15, azim=55)
+ax.set_xticks([0, 0.25, 0.5, 0.75, 1])
+fig.savefig("sheet.pdf")
+assert ax.elev == 15 and ax.azim == 55
+"""
+    widths = [
+        {"gid": "axes_0.xticks", "prop": "width", "value": 0.51},
+        {"gid": "axes_0.zticks", "prop": "width", "value": 1.72},
+    ]
+    result = _build(man, [*widths, SIZE, LEFT, RIGHT], source=source, dpi=300)
+    assert result.written == 5
+
+    def run(data):
+        (tmp_path / "width.py").write_bytes(data)
+        return subprocess.run(
+            [WORKER_PY, "width.py"],
+            cwd=tmp_path,
+            check=True,
+            capture_output=True,
+            env={k: v for k, v in os.environ.items() if k != "PYTHONPATH"},
+        )
+
+    run(result.data)
+    with pymupdf.open(tmp_path / "sheet.pdf") as doc:
+        lines = [round(item["width"], 3) for item in doc[0].get_drawings() if item["type"] == "s"]
+        assert lines.count(1.33) == 5 and lines.count(1.72) == 2
+
+    # 交付后又手动加了描边，导出块必须让它继续生效。
+    custom = result.data.replace(
+        b"ax.view_init(elev=25, azim=37)",
+        b"line = ax.xaxis.get_major_ticks()[0].tick1line\n"
+        b"stroke = patheffects.Stroke(linewidth=3.3)\n"
+        b"line.set_path_effects([stroke])\nax.view_init(elev=25, azim=37)",
+    )
+    rerun = run(custom + b"\nassert line.get_path_effects() == [stroke]\n")
+    assert b"adjustment skipped" in rerun.stderr
 
 
 @real_worker
