@@ -3349,6 +3349,27 @@ def _origin_prompt_repeats(digest, body, response) -> bool:
     return False
 
 
+def _origin_redraw_failed(exc) -> bool:
+    """The redraw used for checking broke down: retrying may work, the change is not at fault."""
+    from .rendercore.fonts import FontsUnavailable
+    from .rendercore.renderhost import RenderChildError
+
+    if isinstance(exc, RenderChildError):
+        return exc.code in {
+            "render_child_died",
+            "render_child_timeout",
+            "render_child_unavailable",
+            "render_child_protocol",
+        }
+    return isinstance(exc, (FontsUnavailable, OSError, MemoryError))
+
+
+def _raise_origin_redraw_failure(exc, page) -> None:
+    if _origin_redraw_failed(exc):
+        exc.origin_page = page
+        raise exc
+
+
 def _save_origin_with_notes(pages, original):
     """Write every change that has a native form and report every other one.
 
@@ -3439,6 +3460,7 @@ def _save_origin_with_notes(pages, original):
             hints=hints,
             declared=declared,
             accepted=accepted,
+            name=name,
         ):
             try:
                 reduced = originsoftsave.without(body, embedded, dropped)
@@ -3461,7 +3483,8 @@ def _save_origin_with_notes(pages, original):
                     refused = plan.verify(candidate) is not None
                 except originsoftsave.UnseenMismatch:
                     return None, "unsupported"
-                except probing:
+                except probing as exc:
+                    _raise_origin_redraw_failure(exc, name)
                     refused = True
                 if refused:
                     if not _origin_copy_differences(
@@ -3489,6 +3512,7 @@ def _save_origin_with_notes(pages, original):
             except originwrite.LayerScopeError:
                 return None, "layer_scope"
             except probing as exc:
+                _raise_origin_redraw_failure(exc, name)
                 LOG.info("Origin copy attempt refused: %s", type(exc).__name__, exc_info=True)
                 named = [("style", gid, prop) for gid, prop in getattr(exc, "items", ())]
                 hints.extend(named)
@@ -3544,7 +3568,8 @@ def _save_origin_with_notes(pages, original):
                     (manifest, dataset, captions), [*allowed, *([reading] if reading else [])]
                 )
             )
-        except probing:
+        except probing as exc:
+            _raise_origin_redraw_failure(exc, name)
             LOG.warning("Origin copy page cannot be compared", exc_info=True)
             return True
 
@@ -3566,7 +3591,8 @@ def _save_origin_with_notes(pages, original):
         try:
             dataset, manifest, svg, captions = read_page(candidate, body, hot, embedded, plan)
             differences = _origin_copy_differences(hot, embedded, dataset, manifest, svg, captions)
-        except probing:
+        except probing as exc:
+            _raise_origin_redraw_failure(exc, name)
             # The page itself cannot be reread: every change of it is unsaved.
             LOG.warning("Origin copy page cannot be compared", exc_info=True)
             dropped = originsoftsave.changes(body, embedded)
@@ -3703,8 +3729,16 @@ def api_origin_copy():
             soft = _save_origin_with_notes(
                 pages, _read_origin_archive(_origin_archive(digest), digest)
             )
-        except (*failures, KeyError, IndexError, TypeError):
+        except (*failures, KeyError, IndexError, TypeError, MemoryError) as broke:
             LOG.warning("Origin copy could not be saved with notes", exc_info=True)
+            if _origin_redraw_failed(broke):
+                ref = pages[0]["origin_source"]
+                page = getattr(broke, "origin_page", None) or ref.get("page")
+                return _import_error(
+                    "origin_copy_page_failed_render",
+                    409,
+                    {"page": page or Path(pages[0]["id"]).stem},
+                )
             return page_error(refusal)
         candidate, plans, previews, sibling_previews, notes = soft
     first = pages[0]["origin_source"].get("page") if notes is not None else plans[0].name

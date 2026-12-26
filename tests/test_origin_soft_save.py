@@ -14,6 +14,8 @@ from support.origin_http import (
 from tavotto import app as m
 from tavotto.engine import originsoftsave, originwrite
 from tavotto.engine.opju import not_written
+from tavotto.rendercore.fonts import FontsUnavailable
+from tavotto.rendercore.renderhost import RenderChildError
 from test_chart_native_api import _render, project as _native_project
 
 project = _native_project
@@ -453,3 +455,30 @@ def test_an_unmatched_older_panel_only_reports_what_the_user_changed(project, mo
     assert result["nothing_written"] is True
     assert ("axes_0.lines_1", "color") in _missed(result)
     assert read_origin_copy(result) == IRIS
+
+
+@pytest.mark.parametrize(
+    "broke",
+    [
+        FontsUnavailable("fonts_dir_missing", "no fonts"),
+        RenderChildError("render_child_died", "child closed its stdout"),
+        RenderChildError("render_child_timeout", "no response"),
+    ],
+    ids=["fonts", "child-died", "child-timeout"],
+)
+def test_a_redraw_that_breaks_down_asks_to_retry(project, monkeypatch, broke):
+    """核对用的重画自己出错，不许说成 Origin 不支持这项改动。"""
+    client, root = project
+    page = _page(client, IRIS, "iris.opju")
+    body, _ = _shown(client, page, [_patch("axes_0.lines_1", "color", "#985691")])
+
+    def fail(*args, **kwargs):
+        raise broke
+
+    monkeypatch.setattr(m._OriginPagePlan, "reopen", fail)
+    response = client.post("/api/assets/origin-copy", json=body)
+    assert response.status_code == 409, response.get_json()
+    said = response.get_json()
+    assert said["code"] == "origin_copy_page_failed_render"
+    assert said["params"]["page"]
+    assert not list(Path(root).rglob("*-edited*.opju"))

@@ -5963,7 +5963,7 @@ export default interface Resources {
       "origin_copy_legend_title": "部分设置只能近似保存，请先预览。",
       "origin_copy_minor_step": "部分设置只能近似保存，请先预览。",
       "origin_copy_page_failed": "图页 {{page}} 未能保存。",
-      "origin_copy_page_failed_render": "图页 {{page}} 还在绘制，请稍后再保存。",
+      "origin_copy_page_failed_render": "图页 {{page}} 无法渲染，请重试后再保存。",
       "origin_copy_page_unready": "图页 {{page}} 还在绘制，请稍后再保存。",
       "origin_copy_scale_tick_length": "部分设置只能近似保存，请先预览。",
       "origin_copy_scale_tick_width": "部分设置只能近似保存，请先预览。",
