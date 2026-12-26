@@ -117,6 +117,7 @@ import { canvasPanelCrop, pageToContentVec, panelContentLayout, panelContentTran
 import { Info, RefreshCw, Square } from '@/components/ui/icons'
 import { useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { ICON_SIZE } from '@/components/ui/Icon'
+import { Popover } from '@/components/ui/Popover'
 import { Spinner } from '@/components/ui/Spinner'
 import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 
@@ -1756,6 +1757,10 @@ function RenderStatusBadge({ obj, owner, runtimeState, tunePreview = false, appr
   useEffect(() => {
     if (info) last.current = info
   }, [info])
+  const [hintOpen, setHintOpen] = useState(false)
+  useEffect(() => {
+    if (!info?.hint) setHintOpen(false)
+  }, [info?.hint])
   const { mounted, state } = usePresence(!!info, DURATION.exit)
   const shown = info ?? last.current
   const { wrapRef, chipRef, compact } = useCompactBadge(shown, zoom, obj.w, mounted, locale)
@@ -1895,16 +1900,37 @@ function RenderStatusBadge({ obj, owner, runtimeState, tunePreview = false, appr
           <Info size={ICON_SIZE.xs} aria-label={shown.text} className="opacity-80" />
         )}
         {shown.hint && (
-          <button
-            type="button"
-            data-badge-hint
-            title={shown.hint}
-            aria-label={badge('hintLabel')}
-            onPointerDown={(e) => e.stopPropagation()}
-            className="pointer-events-auto -my-0.5 flex size-4 shrink-0 items-center justify-center rounded-full opacity-80 outline-none hover:opacity-100 focus-visible:focus-ring"
+          <Popover
+            open={hintOpen}
+            onOpenChange={setHintOpen}
+            side="bottom"
+            align="start"
+            width={260}
+            keepFocus
+            ariaLabel={badge('hintLabel')}
+            trigger={
+              <button
+                type="button"
+                data-badge-hint
+                title={shown.hint}
+                aria-label={badge('hintLabel')}
+                aria-expanded={hintOpen}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => e.stopPropagation()}
+                className="pointer-events-auto -my-0.5 flex size-4 shrink-0 items-center justify-center rounded-full opacity-80 outline-none hover:opacity-100 focus-visible:focus-ring"
+              >
+                <Info size={ICON_SIZE.xs} aria-hidden />
+              </button>
+            }
           >
-            <Info size={ICON_SIZE.xs} aria-hidden />
-          </button>
+            <div
+              data-badge-hint-popover
+              onPointerDown={(e) => e.stopPropagation()}
+              className="text-xs leading-relaxed text-ink-2"
+            >
+              {shown.hint}
+            </div>
+          </Popover>
         )}
       </span>
     </div>
