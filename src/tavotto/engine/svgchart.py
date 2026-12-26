@@ -185,37 +185,6 @@ def _svg_renderer(archive_order, *, metric_compatible_fonts=False):
         yield orders
 
 
-def _outer_angle_ticks(ax, rim, step, render_scale) -> None:
-    """圆周上的角度刻度：主刻度在每条辐线处，次刻度均分相邻两条。"""
-    import math
-
-    from matplotlib.ticker import FixedLocator
-
-    parts = rim["minor_count"] + 1
-    ax.xaxis.set_minor_locator(
-        FixedLocator(
-            [
-                math.radians(i * step / parts)
-                for i in range(math.ceil(360 * parts / step))
-                if i % parts
-            ]
-        )
-    )
-    for level, factor in (("major", 1), ("minor", 0.5)):
-        direction = rim[level]
-        # 满圆的圆周是 theta 轴的 "top" 一侧
-        ax.tick_params(
-            axis="x",
-            which=level,
-            bottom=False,
-            top=direction is not None,
-            direction=direction or "in",
-            length=rim["length"] * factor * (2 if direction == "inout" else 1) / render_scale,
-            width=rim["linewidth"] / render_scale,
-            color=rim["color"],
-        )
-
-
 def _draw_data_on_top(ax):
     """坐标轴垫到数据下面，中心在框内的符号整枚画出（Origin 的“数据画在坐标轴之上”）。"""
     import numpy as np
@@ -2545,8 +2514,6 @@ def _scaffold_fragment(
             for spine in ax.spines.values():
                 spine.set_linewidth(width)
             ax.tick_params(axis="x", which="both", width=width)
-        if rim := ax_cfg.get("polar", {}).get("angular_rim"):
-            _outer_angle_ticks(ax, rim, ax_cfg["polar"]["angular_step_deg"], render_scale)
         if rim := ax_cfg.get("polar", {}).get("category_rim"):
             width = rim["linewidth"] / render_scale
             spine = ax.spines["polar"]
