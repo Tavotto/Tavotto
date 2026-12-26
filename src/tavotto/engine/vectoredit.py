@@ -45,6 +45,7 @@ from . import (
     agentobjects,
     anchorfollow,
     doclock,
+    drawtone,
     labelavoid,
     layoutannotate as la,
     mechanism,
@@ -2392,7 +2393,7 @@ def _op_draw_svg(s: _State, i: int, op: dict) -> None:
     if set(op) - {"op", "svg"}:
         raise EditError("bad_op", i)
     try:
-        objs = svgdraw.to_objects(op.get("svg"), s.page)
+        objs = svgdraw.drawn_objects(op.get("svg"), s.page)
     except svgdraw.SvgDrawError as exc:
         raise EditError("bad_item", i, "svg", {"detail": exc.detail}) from None
     taken = {o.get("id") for o in s.out if isinstance(o, dict)} | s.minted
@@ -2479,7 +2480,10 @@ def _land_revision(s: _State, i: int, k: int, live: list[dict], got: dict) -> No
     for o in s.out:
         if isinstance(o, dict):
             taken |= set(_gid_path(o))
-    fresh = [{**o, "id": f"n{n}"} for n, o in enumerate(r for r in got["rows"] if "id" not in r)]
+    fresh = [
+        {**drawtone.ink(o), "id": f"n{n}"}
+        for n, o in enumerate(r for r in got["rows"] if "id" not in r)
+    ]
     # 已有的组写成 `=组 id`；空的组链不写
     fresh = [
         o if o.get("groupPath") else {f: v for f, v in o.items() if f != "groupPath"} for o in fresh
@@ -2526,6 +2530,7 @@ def _land_revision(s: _State, i: int, k: int, live: list[dict], got: dict) -> No
         if o["id"] not in changed:
             continue
         s.drawn.add(o["id"])
+        row = drawtone.ink(row, prior=o)
         for f in sorted(row.keys() | o.keys()):
             v = row.get(f)
             if o.get(f) == v:

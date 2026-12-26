@@ -1,8 +1,8 @@
-"""整张示意图：模型直接写 SVG，程序照原样落成画布上可编辑的对象（ADR 0223 修订 2026-12-23）。
+"""整张示意图：模型直接写 SVG，程序落成画布上可编辑的对象（ADR 0223 修订 2026-12-23）。
 
-分工：**怎么画、画在哪、谁盖住谁全由模型定**，程序不挪位置、不改大小、不换前后顺序。程序只做三件事：
+分工：**怎么画、画在哪、谁盖住谁全由模型定**，程序不挪位置、不改大小、不换前后顺序。程序负责
 把写法收干净（`tidy`）、换成画布对象（`to_objects`，解析走 `rendercore.svgimport` 的受限解析器）、
-量出确定的毛病给看图修正那一轮参考（`findings`）。
+对新绘颜色设定低饱和上限（`drawn_objects`），量出确定的毛病给看图修正那一轮参考（`findings`）。
 
 一个 SVG 单位 = 页面上 1 mm，原点 = 页面左上角。"""
 
@@ -55,7 +55,7 @@ _WRITING = """## 先想清楚
 - 不用：filter、mask、clipPath、pattern、marker、image、foreignObject、style 标签、脚本、外部链接。边上被切掉一半的东西直接画成切好的形状；箭头的头自己画成小三角形（长是箭杆线宽的 4 倍、宽 3.4 倍，颜色相同），与箭杆放在同一个 g 里，箭杆只画到三角形的底边；一根箭杆配一个头，各写各的。
 - **方便别人接着改**：说得出名字的每样东西是一个 `<g id='它的名字'>`（名字用图上文字的语言，字词之间用下划线，不重复），它的标签和引线也放在里面；步骤或区域再包一层，最多三层。
 - 轮廓用尽量少的点：曲线的点落在最凸、最凹和转折的地方，中间交给曲线，不用一串短折线去凑；不相连的两样东西分开写，不塞进同一个 path。
-- 重复很多次的小东西先在 defs 里定义一次，再用 `<use>`（defs 里的 id 会成为组名，同样写成看得懂的名字，不写缩写代号）；坐标最多两位小数。整段控制在 25000 个字符以内。
+- 重复很多次的小东西先在 defs 里定义一次，再用 `<use>`（defs 里的 id 会成为组名，同样写成看得懂的名字，不写缩写代号）；坐标最多两位小数。起稿时每次回答里的 SVG 控制在 25000 个字符以内。审图时只改局部，不因长稿超过这个长度就删掉细节。
 - 字体写在最外层：font-family='Arial, Helvetica, sans-serif'（适合衬线体的题目写 'Times New Roman, serif'）。文字的换行用带 x 和 dy 的 tspan。
 - 属性一律用单引号。"""
 
@@ -71,9 +71,10 @@ _ILLUSTRATION = """## 每张图的画法（所有题材和复杂度）
 - 先沿原文理出主过程、并行分支、回路、对照和证据强弱。复杂题直接交付一张完整的科研插图。不要把各阶段缩成排成一行的方框，也别用成百个相同小点冒充结构。
 - 让读者能从总览追到真正起作用的界面。需要多个尺度时，以共享形态或取样线连接实物、剖面、局部放大。放大处保持接触侧、朝向、空隙和相邻物。并列状态共享视角。空间与对应关系优先于装饰。
 - 复杂度来自拓扑、尺度与材料界面。按人手绘制期刊插图的次序，先用轮廓交代主次、接触、包含与前后，再分色，最后只在需要解释结构的局部加纹理。留出沿主线阅读的空白。
-- 用户没有指定画法时，优先哑光平涂或干净线描。外轮廓清晰、内部结构细一档、引线更轻。需要表现厚度时共用一个光源，用相邻明度区分切面；少量顺形排线或疏密变化解释断面。不要给每个对象套球面高光、金属渐变、厚阴影或油画笔触。用户指定风格或科学内容需要时才强化特定材质。
+- 所有新画的部分使用低饱和配色，连同深色线条、强调色、渐变色标与图例。保持原文的类别对应，用明度、轮廓和线型区分，不能靠刺眼的纯色。落图时会收低过饱和的颜色，留足明暗差。
+- 优先清晰线描与成块的哑光底色。外轮廓清晰、内部结构细一档、引线更轻。按画面共用一个光源，允许细而短的高光沿折面、液面或曲面走向增强质感。用相邻明度区分切面，少量顺形排线解释断面。不要给每个对象套同样的球面高光、金属渐变、厚阴影或油画笔触。
 - 同类结构用相同的符号与线宽，天然轮廓可有几种相互呼应的形态。不要给几何边、定量数据或重复对照添加随机抖动，避免复制章印般的装饰。文字保持可编辑。
-- 用 `<defs><g id='部件'>…</g></defs>` 保存一套可编辑的轮廓、剖面和高光。`<use href='#部件' x='…' y='…'/>` 逐个放置。共享的细节只写一次，条件差异、文字和箭头单独画。必要时把一排再存为一个组复用。总计不要超过 2000 个可编辑对象。
+- 用 `<defs><g id='部件'>…</g></defs>` 保存一套可编辑的轮廓、剖面和内部线条。`<use href='#部件' x='…' y='…'/>` 逐个放置。共享的细节只写一次，条件差异、文字和箭头单独画。必要时把一排再存为一个组复用。总计不要超过 2000 个可编辑对象。
 - 重要的箭头在主稿逐支画明白，关系、图例和条件不要省。为每组留下短而稳定的名字。最后按目标栏宽检查，隐藏颜色也能读出关键差别。"""
 
 
@@ -86,7 +87,7 @@ SURE = "用户点的是「绘制机理图」：这次就是要从零画一整张
 
 
 _DETAIL = """优先在一个 SVG 内直接画完。仅在复杂轮廓确实一次写不下时，可以再用一次回答补充细节。
-第一份 SVG 仍须完整闭合，先画出全部分区、叠放、主轮廓、关键关系、图例和文字。把暂未画完的部件写成 `<g id='唯一组名' data-detail='要画什么、局部坐标与尺寸、光源、材质和接触侧'/>`。在它外面写好 transform，或在 defs 里定义并用 use 放好每个实例。只在要续画的空组上写这个属性，最多 12 处。不要留空标签、待定箭头或让程序替你布局。下一问会一次补完所有空组。"""
+第一份 SVG 仍须完整闭合，先画出全部分区、叠放、主轮廓、关键关系、图例和文字。把暂未画完的部件写成 `<g id='唯一组名' data-detail='要画什么、局部坐标与尺寸、光源、材质和接触侧'/>`。在它外面写好 transform，或在 defs 里定义并用 use 放好每个实例。只在要续画的空组上写这个属性，最多 12 处。每个 id 不超过 60 个字符，说明写在组内属性中，全部计入首稿篇幅。不要在 data-link 的连线里放待画组。不要留空标签、待定箭头或让程序替你布局。下一问会一次补完所有空组。"""
 
 
 def offer_block(page: dict | None, sure: bool = False) -> str:
@@ -182,6 +183,7 @@ def revise_prompt(
             else "这次没有附图，请对照坐标检查。",
             "依次看：指令提到的有没有漏画、画错；该看见的东西有没有被盖住；接触、包含、相接的地方有没有错位或裂缝；箭头的方向和落点；"
             "文字有没有压住线、图形或别的字，有没有超出框；引线有没有指准、有没有穿过别的字；有没有认不出是什么又没标名字的东西；布局是否偏在一边、留白是否匀称。",
+            "所有新画的部分保持低饱和。保留解释曲面与厚度的局部高光。"
             "检查是否有多余的球面高光、反复的镜面条带、重影或油画质感。除非正文、数据或用户需要，"
             "用结构轮廓、色面和顺形细线交代层次。保留有科学含义的颜色、比例、材料、局部和限定词。",
             *_links_block(links or []),
@@ -206,12 +208,14 @@ def apply_edits(svg: str, edits: object) -> str:
 _DROP = "filter|mask|pattern|image|foreignObject|script|style|animate|animateTransform|animateMotion|set|metadata"
 _DROP_OPEN = re.compile(rf"<({_DROP})\b")
 _DROP_CLOSE = {name: re.compile(rf"</{name}\s*>") for name in _DROP.split("|")}
-_DROP_ATTR = re.compile(r"""\s(?:filter|mask|clip-path|class|on\w+)\s*=\s*(?:"[^"]*"|'[^']*')""")
+_DROP_ATTR = re.compile(r"(?:filter|mask|clip-path|class|on\w+)")
 _ROOT = re.compile(r"<svg\b([^>]*)>", re.S)
 # 引号里的值写成「不含本引号」而不是 `.*?`：后者遇到没闭合的写法会平方级回溯
 _VALUE = r"""(?:"([^"]*)"|'([^']*)')"""
-_ID = re.compile(rf"(\sid\s*=\s*){_VALUE}")
-_REF = re.compile(r"""(url\(\s*["']?#)([^)"']+)|(\s(?:xlink:)?href\s*=\s*["']#)([^"']+)""")
+# 在原文中定位起始标签和带引号的属性，不重排图稿。不要把正文、id 或局部绘画说明当成链接。
+_START_TAG = re.compile(r"""<[A-Za-z](?:[^<>"']|"[^"<]*"|'[^'<]*')*>""")
+_ATTRIBUTE = re.compile(rf"\s([\w:.-]+)\s*=\s*{_VALUE}")
+_PAINT_REF = re.compile(r"""(url\(\s*["']?#)([^)"']+)""")
 _AMP = re.compile(r"&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9A-Fa-f]+);)")
 _ENTITY = re.compile(r"&([A-Za-z][A-Za-z0-9]*);")
 
@@ -270,27 +274,50 @@ def _entities(text: str) -> str:
     return _AMP.sub("&amp;", _ENTITY.sub(one, text))
 
 
-def _safe_ids(text: str) -> tuple[str, dict[str, str]]:
-    """每个 id 换成 `n1`、`n2`…（名字里有空格、重名都不要紧），引用跟着换。→ `(文本, 新 id → 原来的名字)`。"""
+def _safe_ids(text: str, *, drop: bool = False) -> tuple[str, dict[str, str]]:
+    """只换真正的属性，保持画布文字与科学声明原样。允许先引用、后定义。"""
     names: dict[str, str] = {}
     first: dict[str, str] = {}
-
-    def define(m: re.Match) -> str:
-        new = f"n{len(names) + 1}"
-        old = m.group(m.lastindex)
-        names[new] = html.unescape(old).strip()
-        first.setdefault(old, new)
-        quote = m.group(0)[len(m.group(1))]  # 原来用哪种引号照旧
-        return f"{m.group(1)}{quote}{new}{quote}"
-
-    text = _ID.sub(define, text)
-
-    def point(m: re.Match) -> str:
-        head, old = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
-        # 一个不存在的 #n1 不能碰巧指向整理后刚叫 n1 的第一个对象。
-        return head + first.get(old.strip(), "unknown_ref")
-
-    return _REF.sub(point, text), names
+    changes: list[tuple[int, int, str | None]] = []
+    for tag in _START_TAG.finditer(text):
+        for attr in _ATTRIBUTE.finditer(text, tag.start(), tag.end()):
+            name = attr[1]
+            value = attr[2] if attr[2] is not None else attr[3]
+            start, end = attr.span(2 if attr[2] is not None else 3)
+            if name == "id":
+                new = f"n{len(names) + 1}"
+                original = html.unescape(value).strip()
+                names[new] = original
+                first.setdefault(original, new)
+                changes.append((start, end, new))
+            elif drop and _DROP_ATTR.fullmatch(name):
+                changes.append((attr.start(), attr.end(), ""))
+            elif name in ("href", "xlink:href") and value.startswith("#"):
+                changes.append((start + 1, end, None))
+            elif name in (
+                "fill",
+                "stroke",
+                "style",
+                "clip-path",
+                "mask",
+                "filter",
+            ) or name.startswith("marker"):
+                changes.extend(
+                    (p.start(2), p.end(2), None) for p in _PAINT_REF.finditer(text, start, end)
+                )
+    if not changes:
+        return text, names
+    pieces: list[str] = []
+    cursor = 0
+    for start, end, replacement in changes:
+        if replacement is None:
+            # 一个不存在的 #n1 不能碰巧指向整理后刚叫 n1 的第一个对象。
+            original = html.unescape(text[start:end]).strip()
+            replacement = first.get(original, "unknown_ref")
+        pieces.extend((text[cursor:start], replacement))
+        cursor = end
+    pieces.append(text[cursor:])
+    return "".join(pieces), names
 
 
 def detail_source(svg: str) -> tuple[str, dict[str, str]]:
@@ -305,8 +332,8 @@ def tidy(svg: object, page: dict | None) -> tuple[str, dict[str, str]]:
     a, b = svg.find("<svg"), svg.rfind("</svg>")
     if a < 0 or b < a:
         raise SvgDrawError("没有完整的 <svg>…</svg>")
-    text = _DROP_ATTR.sub("", _drop_elements(_drop_comments(svg[a : b + 6])))
-    text, names = _safe_ids(_entities(text))
+    text = _drop_elements(_drop_comments(svg[a : b + 6]))
+    text, names = _safe_ids(_entities(text), drop=True)
     root = _ROOT.match(text)
     if root is None:
         raise SvgDrawError("<svg> 标签写得不完整")
@@ -441,6 +468,13 @@ def _within(o: dict) -> dict:
 def to_objects(svg: object, page: dict | None) -> list[dict]:
     """→ 画布对象（`agentobjects.validate_new_objects` 的形状：局部 id、组名链）。用不了抛 `SvgDrawError`。"""
     return _landed(*tidy(svg, page), page)
+
+
+def drawn_objects(svg: object, page: dict | None) -> list[dict]:
+    """预览、审图和应用都看同一套颜色。续改中还原单个对象仍用保真的 `to_objects`。"""
+    from . import drawtone
+
+    return [drawtone.ink(o) for o in to_objects(svg, page)]
 
 
 def _landed(text: str, ids: dict[str, str], page: dict | None) -> list[dict]:

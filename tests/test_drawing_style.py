@@ -167,3 +167,75 @@ def test_intentional_material_style_can_be_accepted_without_a_forced_repaint(mon
     assert "保留作者的光泽示意" in calls[0]
     plan = vectorplan.plan(CANVAS, result["ops"])
     assert sum(bool(o.get("fillGradient")) for o in plan["objects"]) == 8
+
+
+def test_duplicated_sparkles_on_a_single_disc_are_not_a_series():
+    assert not feedback(art(WARMDOT + GLINT * 4, "", 1))
+    hints = feedback(art(WARMDOT + GLINT * 2, "", 5))
+    assert len(hints) == 1 and "5 处" in hints[0]
+
+
+def test_reference_and_small_manual_artwork_share_the_default_without_forcing_a_restyle():
+    prompt = vectorplan.system_prompt("zh")
+    reference = vectorplan.reference_block()
+    assert "哑光" in prompt and "分组" in prompt and "高光" in prompt
+    assert "用户" in reference and "参考图" in reference and "光泽" in reference
+
+
+def test_style_prompts_do_not_instruct_the_model_to_draw_highlights_by_default():
+    prompt = svgdraw.writing_rules(PAGE)
+    assert "剖面和高光" not in prompt and "球面高光" in prompt
+    assert "已有" in prompt and "光源" in prompt
+
+
+def test_revision_only_reviews_the_material_of_added_or_repainted_objects():
+    from tavotto.engine import drawstyle
+
+    objects = svgdraw.to_objects(art(), PAGE)
+    shifted = [{**o, "x": o["x"] + 4} for o in objects]
+    assert drawstyle.changed_feedback(objects, shifted) == []
+    assert drawstyle.changed_feedback(objects[3:], objects) == []
+    cues = drawstyle.changed_feedback(objects[4:], objects)
+    assert "4 个圆形" in cues[0] and "本轮" in cues[0]
+    locked = [{**o, "locked": True} for o in objects]
+    assert drawstyle.changed_feedback([], locked) == []
+
+
+def test_revision_of_one_part_leaves_existing_highlights_alone(monkeypatch):
+    monkeypatch.setattr(drawhost, "licensed", lambda: True)
+    plan = vectorplan.plan(CANVAS, [{"op": "draw_svg", "svg": art()}])
+    canvas = {**CANVAS, "objects": plan["objects"]}
+    original = copy.deepcopy(canvas)
+    answers = [{"edits": [{"old": ">Control<", "new": ">Reference<"}]}, {"edits": []}]
+    asked = []
+
+    def ask(system, user, validate, selection, **kw):
+        asked.append(user)
+        return validate(answers.pop(0))
+
+    monkeypatch.setattr(cp, "_structured", ask)
+    first = cp.ask_vector_edits("只改对照标题", canvas, draw=True)
+    assert cp.look_again(first, "只改对照标题", canvas) is first
+    assert "画法复核" not in asked[1]
+    assert original == canvas
+
+
+def test_visible_new_material_is_reviewed_without_losing_the_revision(monkeypatch):
+    monkeypatch.setattr(drawhost, "licensed", lambda: True)
+    plan = vectorplan.plan(CANVAS, [{"op": "draw_svg", "svg": art()}])
+    canvas = {**CANVAS, "objects": plan["objects"]}
+    asked = []
+
+    def ask(system, user, validate, selection, **kw):
+        asked.append(user)
+        if len(asked) == 1:
+            draft = user.split("<svg_now>")[1]
+            old = canvas["objects"][0]["fillGradient"]["stops"][-1]["color"]
+            assert old in draft and old != "#112233"
+            return validate({"edits": [{"old": old, "new": "#112233"}]})
+        return validate({"edits": []})
+
+    monkeypatch.setattr(cp, "_structured", ask)
+    first = cp.ask_vector_edits("调整阴影颜色", canvas, draw=True)
+    assert cp.look_again(first, "调整阴影颜色", canvas) is first
+    assert len(asked) == 2 and "画法复核" in asked[1] and "8 个圆形" in asked[1]

@@ -184,7 +184,15 @@ def test_shorter_does_not_erase_the_scientific_request():
 
 
 def test_edits_cannot_erase_a_completed_detail(monkeypatch):
-    calls = run(monkeypatch, answer(SHEET), FILLS, {"edits": [{"old": INSET, "new": ""}]})
+    calls = run(
+        monkeypatch,
+        answer(SHEET),
+        FILLS,
+        {
+            "links": [{"n": 1, "ok": True, "why": "proposed transfer only"}],
+            "edits": [{"old": INSET, "new": ""}],
+        },
+    )
     out = cp.ask_vector_edits("复杂剖面", CANVAS, draw=True)
     revised = cp.revise_drawing(out["drawing"], out, "复杂剖面", CANVAS)
     assert revised is out and len(calls) == 3
@@ -204,3 +212,86 @@ def test_complexity_does_not_mean_gloss_on_everything():
             svgdraw.revise_parts_system(PAGE),
         )
     )
+
+
+def test_placement_notes_have_the_sheet_budget_and_are_not_echoed_twice(monkeypatch):
+    # 多个长英文任务曾在 320 个字符处拒绝整张图。局部说明已在 SVG 里，不需抄进第二份清单。
+    note = "anatomical contour and labelled section, use adjacent fill values " * 9
+    replacement = f"<g id='Grain' data-detail='{note}'/>"
+    full = SHEET.replace(GRAIN, replacement)
+    calls = run(monkeypatch, answer(full), FILLS)
+    result = cp.ask_vector_edits("英文版分区", CANVAS, draw=True)
+    assert result["ops"] == [op(ART)]
+    assert calls[1]["user"].count(note.strip()) == 1
+    assert full in calls[1]["user"]
+    assert "<parts>" in calls[1]["user"]
+    assert len(calls[1]["system"]) + len(calls[1]["user"]) < cp.MODEL_MAX_INPUT_CHARS
+
+
+@pytest.mark.parametrize(
+    "replacement",
+    [
+        "<g id='Grain' data-detail='   '/>",
+        "<g data-detail='grain'/>",
+        "<g id='Grain' data-detail='grain'><circle r='2'/></g>",
+        "<circle id='Grain' data-detail='particle'/>",
+        "<g id='Grain' data-detail='grain'/><g id='Grain'/>",
+    ],
+)
+def test_invalid_detail_source_stops_before_any_followup(monkeypatch, replacement):
+    calls = run(monkeypatch, answer(SHEET.replace(GRAIN, replacement)))
+    with pytest.raises(cp.PlanFailure):
+        cp.ask_vector_edits("复杂图", CANVAS, draw=True)
+    assert len(calls) == 1
+
+
+def test_extra_ops_are_not_silently_lost(monkeypatch):
+    calls = run(monkeypatch, {"ops": [op(SHEET), op(ART)]})
+    with pytest.raises(cp.PlanFailure):
+        cp.ask_vector_edits("只画一张图", CANVAS, draw=True)
+    assert len(calls) == 1
+
+
+def test_no_result_on_cancel_after_supplying_parts(monkeypatch):
+    calls = run(monkeypatch, answer(SHEET), FILLS)
+    with pytest.raises(cp.PlanFailure):
+        cp.ask_vector_edits("分区", CANVAS, draw=True, stopped=lambda: len(calls) == 2)
+    assert len(calls) == 2
+    assert CANVAS["objects"] == []
+
+
+def test_supplement_cannot_insert_an_extra_operation(monkeypatch):
+    calls = run(monkeypatch, answer(SHEET), {**FILLS, "ops": [op(ART)]})
+    with pytest.raises(cp.PlanFailure):
+        cp.ask_vector_edits("分区", CANVAS, draw=True)
+    assert len(calls) == 2
+
+
+def test_detail_overview_cannot_put_an_arrow_at_the_mercy_of_the_next_turn(monkeypatch):
+    # data-link 的箭杆、端点应在首轮清单中画完，续画不得送入一个空的语义箭头。
+    opening = "<g id='Flow' data-link='1'>"
+    raw = SHEET.replace(WINDOW, "").replace(opening, opening + WINDOW)
+    calls = run(monkeypatch, answer(raw))
+    with pytest.raises(cp.PlanFailure):
+        cp.ask_vector_edits("画机制和放大图", CANVAS, draw=True)
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("label", ["url(#Grain)", "row id='Contact'", 'state href="#phase"'])
+def test_local_reference_rewriting_preserves_visible_text_and_claims(label):
+    raw = ART.replace("Proposed mechanism", label).replace("proposed transfer", label)
+    objects = svgdraw.to_objects(raw, PAGE)
+    assert next(o["text"] for o in objects if o["type"] == "text") == label
+    assert svgdraw.links(raw, PAGE)[0]["what"].startswith(label)
+
+
+def test_circle_invisible_in_every_copy_does_not_satisfy_the_assignment(monkeypatch):
+    invisible = "<circle r='4' fill='#308070' fill-opacity='0'/>"
+    calls = run(
+        monkeypatch,
+        answer(SHEET),
+        {"parts": [FILLS["parts"][0], {"id": "Grain", "svg": invisible}]},
+    )
+    with pytest.raises(cp.PlanFailure):
+        cp.ask_vector_edits("分区", CANVAS, draw=True)
+    assert len(calls) == 2
