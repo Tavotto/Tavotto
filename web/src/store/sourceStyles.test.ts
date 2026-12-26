@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { followedSource, isEdited, isFontPartEdited, overrideCounts, restoredOverrides, userEdits } from '@/lib/overrideCounts'
 import { clearOverrides, resetOverrides, setFigureFontChoice, restoreElementEdits, setOverrides, unhideElement } from '@/store/actions'
 import { useDocumentStore } from '@/store/documentStore'
+import { renderKeyOf, useRenderStore } from '@/store/renderStore'
+import { restorableTargets, restoreCanvasStyle } from '@/store/styleBinding'
 import { emptyProject, type PanelObject, type PanelOverride } from '@/types/document'
 
 const o = (gid: string, prop: string, value: unknown): PanelOverride => ({ gid, prop, value })
@@ -94,6 +96,36 @@ describe('带来源样式的面板：恢复与撤销', () => {
     setOverrides('p1', { key: 'x' } as never, [{ gid: 'b', prop: 'fontsize', value: 11 }], false, true)
     expect(panel().sourceOverrides).toContainEqual(o('b', 'fontsize', 11))
     expect(userEdits(panel().overrides, panel().sourceOverrides)).toEqual([])
+    undo()
+    expect(state()).toBe(before)
+  })
+})
+
+describe('样式面板的「恢复原样」', () => {
+  const ROW = { gid: 'b', prop: 'fontsize' }
+  const manifest = { elements: [{ gid: 'b', role: 'ticks', editable: [{ prop: 'fontsize', value: 9 }] }] } as never
+
+  it('只管与原图的差别：刚导入没有；改过、删掉的都算', async () => {
+    await boot()
+    expect(restorableTargets(panel(), manifest)).toEqual([])
+    await boot([...FROM.slice(0, 2), o('b', 'fontsize', 20)])
+    expect(restorableTargets(panel(), manifest)).toEqual([ROW])
+    await boot(FROM.slice(0, 2))
+    expect(restorableTargets(panel(), manifest)).toEqual([ROW])
+  })
+
+  it('点了回到原图值，撤销逐字相同', async () => {
+    await boot([...FROM.slice(0, 2), o('b', 'fontsize', 20)])
+    useRenderStore.getState().clear()
+    useRenderStore.setState({ render: vi.fn() })
+    const drawn = JSON.stringify(panel().overrides)
+    useRenderStore.getState().patch(renderKeyOf(panel()), {
+      fileId: 'iris.svg', rev: 1, manifest, svg: '<svg/>', status: 'ready', stale: false, lastPatches: drawn, wantPatches: drawn,
+    })
+    useRenderStore.setState((s) => ({ latest: { ...s.latest, 'iris.svg': renderKeyOf(panel()) } }))
+    const before = state()
+    expect(restoreCanvasStyle()).toBe(true)
+    expect(panel().overrides.filter((x) => x.gid !== 'figure')).toEqual(FROM)
     undo()
     expect(state()).toBe(before)
   })
