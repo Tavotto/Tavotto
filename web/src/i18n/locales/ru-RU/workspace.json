@@ -1369,6 +1369,7 @@
     "quickLayoutUnavailable": "Компонент {{pro}} не отвечает. Повторите попытку позже.",
     "quickLayoutShowFigure": "Показать рисунок",
     "quickLayoutRefit": "Подогнать холст",
+    "quickLayoutTryWidth": "Повторить при ширине {{width}} мм",
     "quickLayoutNoteColumns_one": "Чтобы избежать наложений, рисунки расставлены в {{count}} колонку",
     "quickLayoutNoteColumns_few": "Чтобы избежать наложений, рисунки расставлены в {{count}} колонки",
     "quickLayoutNoteColumns_many": "Чтобы избежать наложений, рисунки расставлены в {{count}} колонок",

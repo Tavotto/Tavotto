@@ -1231,6 +1231,7 @@
     "quickLayoutUnavailable": "Die Komponente {{pro}} reagiert nicht. Versuchen Sie es bitte später erneut.",
     "quickLayoutShowFigure": "Abbildung anzeigen",
     "quickLayoutRefit": "Zeichenfläche an Inhalt anpassen",
+    "quickLayoutTryWidth": "Mit {{width}} mm neu anordnen",
     "quickLayoutNoteColumns_one": "Um Überlappungen zu vermeiden, in {{count}} Spalte angeordnet",
     "quickLayoutNoteColumns_other": "Um Überlappungen zu vermeiden, in {{count}} Spalten angeordnet",
     "quickLayoutNoteEqualAspect": "Abbildung {{label}} hat Achsen mit gleicher Skalierung; ihre Achsen wurden daher nicht mit ausgerichtet",

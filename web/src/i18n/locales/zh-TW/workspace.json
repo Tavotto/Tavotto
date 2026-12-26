@@ -1183,6 +1183,7 @@
     "quickLayoutUnavailable": "{{pro}} 元件沒有回應。請稍後再試一次。",
     "quickLayoutShowFigure": "顯示圖",
     "quickLayoutRefit": "調整畫布以符合內容",
+    "quickLayoutTryWidth": "以 {{width}} mm 重新排版",
     "quickLayoutNoteColumns_other": "為避免內容重疊，已改為 {{count}} 欄排版",
     "quickLayoutNoteEqualAspect": "圖 {{label}} 的座標軸為等比例，因此未對齊其座標軸",
     "quickLayoutNoteSpecNotFixed": "圖 {{label}} 仍有部分字型大小低於規範，請參閱「問題」",

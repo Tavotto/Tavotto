@@ -1162,6 +1162,7 @@
     "quickLayoutUnavailable": "{{pro}} コンポーネントが応答していません。しばらくしてからもう一度お試しください。",
     "quickLayoutShowFigure": "図を表示",
     "quickLayoutRefit": "キャンバスのサイズを合わせる",
+    "quickLayoutTryWidth": "{{width}} mm で再配置",
     "quickLayoutNoteColumns_other": "内容の重なりを避けるため、 {{count}} 列で配置しました",
     "quickLayoutNoteEqualAspect": "図 {{label}} は縦横比が等しいサブプロットのため、軸の位置は揃えていません",
     "quickLayoutNoteSpecNotFixed": "図 {{label}} には、規定に満たないフォントサイズがまだあります。「問題」で確認してください",

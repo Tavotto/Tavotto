@@ -14,6 +14,7 @@
  *   权威在后端，ADR 0199 §九）。
  * * 标签对象与免费的「添加序号标签」同一个构造（`actions.makeSubLabel`）。
  */
+import { current, isDraft } from 'immer'
 import { create } from 'zustand'
 import { emitActivity } from '@/lib/activity'
 import { effectiveOverride } from '@/lib/effectiveOverride'
@@ -22,6 +23,7 @@ import { literal, msg, t as translate, type UiMessage } from '@/i18n'
 import { quickLayoutPlan, type LayoutPlacement, type QuickLayoutRequest, type QuickLayoutResponse } from '@/lib/api'
 import { ArtifactValidationError, refuseArtifactOperation } from '@/lib/artifactValidation'
 import { ellipsizeName } from '@/lib/middleEllipsis'
+import { pageColumnsOf } from '@/lib/pageColumns'
 import { engineTransport } from '@/lib/engineTransport'
 import { takeCheckpoint } from '@/lib/timelineCheckpoint'
 import { isSubLabel } from '@/lib/stylePresets'
@@ -559,13 +561,24 @@ interface PlanRun {
   onLanded?: (res: Extract<QuickLayoutResponse, { ok: true }>) => void
 }
 
-/** 固定的图可能自带 (a)(b)：带上文件与改动让后端读。已知图里没有单个字母的文字，就不让它多渲这一次 */
-function letterSource(doc: FigureDocument, id: string): { id?: string; patches?: unknown[] } {
-  const p = doc.objects.find((o): o is PanelObject => o.type === 'panel' && o.id === id)
-  if (!p?.fileId || !p.script || p.fileKind === 'raster') return {}
+/** 只用来跳过肯定没有编号的图。完整性、实际位置、是否是数据标注均由后端用真实渲染核对。 */
+function mayHavePanelLetter(value: unknown): boolean {
+  const text = String(value).trim()
+  return /^\(?[a-z]\)?\.?$/i.test(text) || /^\([a-z]\)[ \t]+\S/i.test(text) || /^\$\\mathbf\{[a-zA-Z]\}\$$/.test(text)
+}
+
+/** 固定的图可能自带 (a)(b)，带上文件与改动让后端读。 */
+function letterSource(p: PanelObject): { id?: string; patches?: unknown[] } {
+  if (!p.fileId || !p.script || p.fileKind === 'raster') return {}
   const known = exactPanelManifest(useRenderStore.getState(), p)
-  if (known && !known.elements.some((e) => e.editable?.some((f) => f.prop === 'text' && /^\(?[a-z]\)?\.?$/i.test(String(f.value).trim())))) return {}
+  if (known && !known.elements.some((e) => e.editable?.some((f) => f.prop === 'text' && mayHavePanelLetter(f.value)))) return {}
   return { id: p.fileId, patches: p.overrides }
+}
+
+function pageLetters(objects: CanvasObject[]) {
+  return objects
+    .filter((o): o is TextObject => o.type === 'text' && !o.hidden && isSubLabel(o))
+    .map((o) => ({ text: o.text.trim(), x: o.x, y: o.y }))
 }
 
 /** 发请求、回来核对、一次 commit：一键排版与拖分隔线重排共用这一处 */
@@ -590,20 +603,32 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
   }
   const solvableIds = new Set(solvable.map((p) => p.id))
   const fixed = involved.filter((p) => !solvableIds.has(p.id))
+  // 组里一段普通文字被锁定，也会让未改动的图变成固定图。位置和覆盖相同仍须复核。
+  const eligibilityChanged = () => {
+    const movable = unlocked(involved)
+    return involved.some((p) => solvableIds.has(p.id) !== (movable.has(p.id) && resizable(p)))
+  }
 
   // 只排选中的几张时，没选中的图原地不动：也要避开，不许盖住
   const involvedIds = new Set(involved.map((p) => p.id))
   const bystandersIn = (objects: CanvasObject[]) =>
-    objects
-      .filter((o): o is PanelObject => o.type === 'panel' && !o.hidden && !involvedIds.has(o.id))
-      .map((p) => ({ key: p.id, box: boxOf(p) }))
-  const bystanders = bystandersIn(docAtStart.objects)
+    objects.filter((o): o is PanelObject => o.type === 'panel' && !o.hidden && !involvedIds.has(o.id))
+  const obstacles = [...fixed, ...bystandersIn(docAtStart.objects)].map((p) => ({
+    key: p.id, box: boxOf(p), ...letterSource(p),
+  }))
+  const checkedLetters = new Set(obstacles.filter((f) => f.id).map((f) => f.key))
+  const pageLabels = pageLetters(docAtStart.objects)
+  const labelsAtStart = same(pageLabels)
 
   // B0：整个对象（含覆盖与摆放）。回来按它比
   const b0 = new Map(involved.map((p) => [p.id, sameObject(p)]))
-  // 障碍物只比有哪几张、各在哪里：改它们的样式、调换层次不影响这次结果
+  // 参与占号的固定图还要比发出去的改动。已知未带序号时只关心换图和文字变动，
+  // 改无关样式、调换层次不应拦截。按发出时读了哪些图比较，避免渲染缓存更新误报。
   const bystandersKey = (objects: CanvasObject[]) =>
-    same(bystandersIn(objects).sort((a, b) => (a.key < b.key ? -1 : 1)))
+    same(bystandersIn(objects).sort((a, b) => (a.id < b.id ? -1 : 1)).map((p) => [
+      p.id, boxOf(p), p.fileId, p.fileKind, p.script,
+      checkedLetters.has(p.id) ? p.overrides : p.overrides.filter((o) => o.prop === 'text' || o.prop === 'visible'),
+    ]))
   const bystandersAtStart = bystandersKey(docAtStart.objects)
   const pageAtStart = same(docAtStart.page)
   const specAtStart = same(currentSpec())
@@ -611,10 +636,8 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
 
   const body: QuickLayoutRequest = {
     panels: solvable.map((p) => ({ key: p.id, id: p.fileId, patches: p.overrides, box: fullBoxOf(p) })),
-    fixed: [...fixed.map((p) => ({ key: p.id, box: boxOf(p) })), ...bystanders].map((f) => ({ ...f, ...letterSource(docAtStart, f.key) })),
-    page_labels: docAtStart.objects
-      .filter((o): o is TextObject => o.type === 'text' && !o.hidden && isSubLabel(o))
-      .map((o) => ({ text: o.text.trim(), x: o.x, y: o.y })),
+    fixed: obstacles,
+    page_labels: pageLabels,
     page: { w: run.pageW ?? docAtStart.page.w, h: docAtStart.page.h, margin: docAtStart.page.margin ?? 0 },
     target,
     gap_mm: gapMm,
@@ -653,26 +676,6 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
       say(note('quickLayoutFailed'), 'info')
       return 'failed'
     }
-    if (!res.ok) {
-      if (res.replay_required) replay(sentKeys)
-      if (res.code === 'not_licensed') {
-        // 置灰只是画法；这里只悄悄刷新授权状态，不多说一句
-        void useLicenseStore.getState().load()
-        return 'not_licensed'
-      }
-      // 操作按钮只能回到发请求的那张画布，即便新画布上正好也有同名对象。
-      if (!sameContext(ctx)) return 'stale'
-      sayFailure(res, run, solvable)
-      return res.code === 'too_few' ? 'too_few' : 'failed'
-    }
-
-    // 返回里出现没发过的图 = 方案不合规，整份作废（不做部分应用）
-    if (res.panels.some((p) => !sentKeys.has(p.key)) || res.labels.some((l) => !sentKeys.has(l.key))) {
-      replay(sentKeys)
-      say(note('quickLayoutFailed'), 'info')
-      return 'failed'
-    }
-
     // ---- 回来之后：这次用到的每一样输入都还是出发时那一份，才写 ----
     const isMoved = (): boolean => {
       const cur = useDocumentStore.getState()
@@ -684,13 +687,35 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
         cur.txn != null ||
         same(cur.doc.page) !== pageAtStart ||
         same(currentSpec()) !== specAtStart ||
+        same(pageLetters(cur.doc.objects)) !== labelsAtStart ||
         bystandersKey(cur.doc.objects) !== bystandersAtStart ||
         [...b0].some(([id, before]) => {
           const o = cur.doc.objects.find((x) => x.id === id)
           return !o || sameObject(o) !== before
-        })
+        }) ||
+        eligibilityChanged()
       )
     }
+    if (!res.ok) {
+      if (res.replay_required) replay(sentKeys)
+      if (res.code === 'not_licensed') {
+        // 置灰只是画法；这里只悄悄刷新授权状态，不多说一句
+        void useLicenseStore.getState().load()
+        return 'not_licensed'
+      }
+      // 操作按钮只能回到发请求的那张画布，即便新画布上正好也有同名对象。
+      if (!sameContext(ctx)) return 'stale'
+      sayFailure(res, run, solvable, isMoved)
+      return res.code === 'too_few' ? 'too_few' : 'failed'
+    }
+
+    // 返回里出现没发过的图 = 方案不合规，整份作废（不做部分应用）
+    if (res.panels.some((p) => !sentKeys.has(p.key)) || res.labels.some((l) => !sentKeys.has(l.key))) {
+      replay(sentKeys)
+      say(note('quickLayoutFailed'), 'info')
+      return 'failed'
+    }
+
     if (isMoved()) {
       replay(sentKeys)
       say(note('quickLayoutStale'), 'info')
@@ -735,11 +760,30 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
 /** 点名时文件名最多这么多字（中间省略，保头保尾） */
 const NAME_CHARS = 24
 
+/** 只建议尚未试过的下一档栏宽。明确指定的投稿宽度、助手或分隔线请求都不改目标。 */
+function nextLayoutWidth(run: PlanRun, pageWidth: number): number | undefined {
+  if (run.pageW != null || run.intent || run.ratios || run.onLanded) return
+  if (run.target !== 'single' && run.target !== 'page') return
+  const profile = currentSpec()
+  const widths = pageColumnsOf(profile).map((c) => c.w).sort((a, b) => a - b)
+  // 与引擎 target_width 一致：单栏优先读规范的 single，缺省时取最窄的有效栏位。
+  const single = profile.widths_mm?.single
+  const current = run.target === 'page' ? pageWidth
+    : typeof single === 'number' && Number.isFinite(single) && single > 0 ? single : widths[0]
+  return widths.find((w) => w > current + 0.1)
+}
+
 /**
  * 没排成：一句话说清原因，能替用户走下一步的带一个按钮（不许无声失败、也不许只说「再试一次」）。
- * `page_too_small` → 「自动调整画布」按内容重排；点得出是哪张图的 → 「查看该图」选中它（属性栏里有修复入口）。
+ * 固定画布放不下时允许按内容重排，已按内容排时允许试下一档宽度。都由用户点击才发请求。
+ * 点得出是哪张图的 → 「查看该图」选中它（属性栏里有修复入口）。
  */
-function sayFailure(res: Extract<QuickLayoutResponse, { ok: false }>, run: PlanRun, solvable: PanelObject[]): void {
+function sayFailure(
+  res: Extract<QuickLayoutResponse, { ok: false }>,
+  run: PlanRun,
+  solvable: PanelObject[],
+  isMoved: () => boolean,
+): void {
   const doc = useDocumentStore.getState().doc
   // 固定的位图也可能在选择里。只有一张图送去排版时，图内验收失败即能指回它。
   const single = solvable.length === 1 && (res.code === 'figure_obstacle' || res.code === 'not_converged')
@@ -756,14 +800,21 @@ function sayFailure(res: Extract<QuickLayoutResponse, { ok: false }>, run: PlanR
       if (current?.type === 'panel' && current.fileId === culprit.fileId) useSelectionStore.getState().set([culprit.id])
     },
   }
-  if (res.code === 'page_too_small' && run.canvas === 'keep' && run.announce) {
+  if (res.code === 'page_too_small' && run.announce && !isMoved()) {
+    const width = run.canvas === 'fit' ? nextLayoutWidth(run, doc.page.w) : undefined
+    if (run.canvas === 'fit' && width == null) return say(note('quickLayoutPageTooSmall'), 'info', { action: show })
     const refit: StatusAction = {
-      label: note('quickLayoutRefit'),
+      label: width == null ? note('quickLayoutRefit') : note('quickLayoutTryWidth', { width }),
       run: () => {
-        if (!sameContext(at) || useQuickLayoutStore.getState().busy) return
+        if (isMoved() || useQuickLayoutStore.getState().busy) return
         const ids = new Set(run.involved.map((p) => p.id))
         const involved = useDocumentStore.getState().doc.objects.filter((o): o is PanelObject => o.type === 'panel' && ids.has(o.id))
-        void runPlan({ ...run, involved, canvas: 'fit', ctx: at })
+        const next: PlanRun = { ...run, involved, canvas: 'fit', ctx: at }
+        if (width != null) {
+          next.target = 'page'
+          next.pageW = width
+        }
+        void runPlan(next)
       },
     }
     return say(note('quickLayoutPageTooSmall'), 'info', { action: refit })
@@ -964,8 +1015,10 @@ export function applyPlanToDoc(
     const obj = d.objects.find((o) => o.id === p.key)
     if (obj?.type === 'panel') landPanelResult(d, obj, p.patches, p.box)
   }
+  // 预演传普通文档，提交传 Immer 草稿。合并期刊要求时要克隆规范快照，不能传代理。
+  const binding = d.profile && isDraft(d.profile) ? current(d.profile) : d.profile
   res.labels.forEach((l, i) => {
-    d.objects.push(makeSubLabel(l.index ?? i, l.x, l.y, d.profile))
+    d.objects.push(makeSubLabel(l.index ?? i, l.x, l.y, binding))
   })
   // 页面跟着内容收紧（同一条历史，⌘Z 一次撤回）
   // 注意：这里**不**置 `page.userSized`——那是「用户自己定过画布大小」的记号，排版自己写的不算

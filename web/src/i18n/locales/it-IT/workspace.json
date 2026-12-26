@@ -1300,6 +1300,7 @@
     "quickLayoutUnavailable": "Il componente {{pro}} non risponde. Riprova più tardi.",
     "quickLayoutShowFigure": "Mostra figura",
     "quickLayoutRefit": "Adatta tela al contenuto",
+    "quickLayoutTryWidth": "Riprova a {{width}} mm",
     "quickLayoutNoteColumns_one": "Figure disposte su {{count}} colonna per evitare sovrapposizioni",
     "quickLayoutNoteColumns_many": "Figure disposte su {{count}} colonne per evitare sovrapposizioni",
     "quickLayoutNoteColumns_other": "Figure disposte su {{count}} colonne per evitare sovrapposizioni",

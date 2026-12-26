@@ -11116,6 +11116,7 @@ export default interface Resources {
       "quickLayoutSpecSep": "、",
       "quickLayoutStale": "图形已发生变化，请重新执行一键排版。",
       "quickLayoutTooFew": "请添加至少一张含有坐标轴的可编辑脚本图。",
+      "quickLayoutTryWidth": "按 {{width}} mm 重排",
       "quickLayoutUnavailable": "{{pro}} 组件暂时没有响应，请稍后重试。",
       "quickLayoutUnchanged": "版面已经整齐，未作改动",
       "quickLayoutUndo": "撤销",

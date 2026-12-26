@@ -1300,6 +1300,7 @@
     "quickLayoutUnavailable": "El componente {{pro}} no responde. Vuelva a intentarlo más tarde.",
     "quickLayoutShowFigure": "Mostrar figura",
     "quickLayoutRefit": "Ajustar el lienzo al contenido",
+    "quickLayoutTryWidth": "Reintentar con {{width}} mm",
     "quickLayoutNoteColumns_one": "Se organizó en {{count}} columna para evitar solapamientos",
     "quickLayoutNoteColumns_many": "Se organizó en {{count}} columnas para evitar solapamientos",
     "quickLayoutNoteColumns_other": "Se organizó en {{count}} columnas para evitar solapamientos",
