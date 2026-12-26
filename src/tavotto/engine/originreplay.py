@@ -64,14 +64,17 @@ def drawn_like(chart, like):
     for axis in model["axes"]:
         stored = stored_axes.get(axis["id"], {}).get("tick_marks", {})
         marks = axis.get("tick_marks", {})
+        # 有轴对象的层，至少一组刻度线带颜色；只看单组会错认没记颜色的那一组。
         thin = {
             k
             for k, v in marks.items()
-            if "width" in v and "color" not in v and "width" not in stored.get(k, v)
+            if "width" in v
+            and "width" not in stored.get(k, v)
+            and not any("color" in m for m in marks.values())
         }
         if thin:
             # 早先没给无轴对象的刻度线读线宽的归档，仍按默认线宽重读；来自轴对象
-            # 的刻度线带颜色，它们的线宽要照实读回（可能是刚写进副本的新值）。
+            # 的线宽要照实读回（可能是刚写进副本的新值）。
             axis["tick_marks"] = {
                 k: {n: x for n, x in v.items() if n != "width" or k not in thin}
                 for k, v in marks.items()
