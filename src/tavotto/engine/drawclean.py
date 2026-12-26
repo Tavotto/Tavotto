@@ -58,11 +58,12 @@ def _coalesced(sub: dict) -> dict:
     return {"closed": closed, "nodes": nodes}
 
 
-def _trim_straight(sub: dict) -> dict:
+def _trim_straight(sub: dict, *, keep_start: bool = False) -> dict:
     """去掉直线中间多余的点。只处理 _coalesced 返回的副本。"""
     nodes, closed = sub["nodes"], sub["closed"]
     least = 3 if closed else 2
-    i = 0
+    # 即使首点位于一条直边中间，也可能标记虚线的起笔位置。
+    i = 1 if keep_start else 0
     while len(nodes) > least and i < len(nodes):
         if not closed and i in (0, len(nodes) - 1):
             i += 1
@@ -131,12 +132,14 @@ def _turned(p: tuple, v: tuple, t: float) -> tuple[float, float]:
     return (p[0] + v[0] * c - v[1] * s, p[1] + v[0] * s + v[1] * c)
 
 
-def _anchors(sub: dict) -> dict:
+def _anchors(sub: dict, *, keep_start: bool = False) -> dict:
     sub = _coalesced(sub)
     if compacted := drawanchors.compact(sub):
         # 已逐段核对过误差，不能再移动手柄。
         return _mark_smooth(scenecurves.with_extrema(compacted))
-    return _mark_smooth(scenecurves.with_extrema(_line_up(_trim_straight(sub))))
+    return _mark_smooth(
+        scenecurves.with_extrema(_line_up(_trim_straight(sub, keep_start=keep_start)))
+    )
 
 
 # ------------------------------------------------------------------ 拆开
@@ -395,6 +398,11 @@ def _rounded(o: dict) -> dict:
         return o
     first = 0 if _straight(n[0], n[1]) else 1
     x0, y0, x1, y1 = o["x"], o["y"], o["x"] + o["w"], o["y"] + o["h"]
+    if mechcheck.is_dashed(o):
+        # geometry.rounded_rect_segments 的第一段是上边，从左上圆角的切点向右。
+        start, following = n[0]["p"], n[1]["p"]
+        if first or abs(start[1] - y0) > FLAT_MM or following[0] <= start[0]:
+            return o
     radii = []
     for k in range(4):
         a, b, c = n[(first + 2 * k) % 8], n[(first + 2 * k + 1) % 8], n[(first + 2 * k + 2) % 8]
@@ -424,7 +432,9 @@ def _rounded(o: dict) -> dict:
 
 # ------------------------------------------------------------------ 总入口
 def _tidied(o: dict) -> dict:
-    return vectorgeom.path_from_mm(o, [_anchors(s) for s in vectorgeom.path_to_mm(o)]) or o
+    keep_start = mechcheck.is_dashed(o)
+    subs = [_anchors(s, keep_start=keep_start) for s in vectorgeom.path_to_mm(o)]
+    return vectorgeom.path_from_mm(o, subs) or o
 
 
 def tidy_paths(objs: list[dict], budget: int) -> list[dict]:
