@@ -7464,13 +7464,62 @@ def _adjacent_measurements(s):
     return tuple(pairs) if len(pairs) <= MAX_CANDIDATES else ()
 
 
-def _adjacent_views(profile, entry, confirmed, s, pairs):
+def _cycle_measures(s):
+    """多次走过同一套时间点。不同刻度的指标各自汇总，不能把 pH 与浓度放在一根轴上。
+    只有时间序列里每一轮都有相同坐标才成立。不假定一轮代表一个受试者，也不据此补编号。
+    """
+    if (
+        not s.rows
+        or s.sections
+        or s.clock_mode
+        or s.groups
+        or s.id_like
+        or not 3 <= len(s.columns) <= MAX_CANDIDATES + 2
+    ):
+        return ()
+    x, *cols = s.columns
+    if (
+        s.design.get(x) != "block"
+        or not conventions.time_axis(x)
+        or error_columns(s)
+        or any(s.per_column[c].kind != "numeric" for c in cols)
+    ):
+        return ()
+    scales = {c: ("pH" if c == "pH" else _unit_of(c, s)) for c in cols}
+    ys = [c for c in cols if scales[c]]
+    if (
+        len({scales[y] for y in ys}) < 2
+        or len(ys) > MAX_CANDIDATES
+        or len(cols) - len(ys) > 1
+        or cols[: len(ys)] != ys
+    ):
+        return ()
+    xs = _numbers(s, x)
+    grid = sorted(set(xs))
+    if (
+        len(xs) != len(s.rows)
+        or len(grid) < adf.DESIGN_BLOCK_MIN_DISTINCT
+        or xs != grid * (len(xs) // len(grid))
+    ):
+        return ()
+    return tuple((x, y) for y in ys)
+
+
+def _measurement_views(profile, entry, confirmed, s, pairs, *, cycles):
+    """每一组坐标独自成图，经原有的列角色、样本数、误差和重复横坐标校验。"""
     if not isinstance(entry, adf.TableEntry) or getattr(entry, "merge", None) is not None:
         return None
-    recs = [
-        _recipe(entry, "scatter", "relationship", [("points", "none", "main")], [y], x=x)
-        for x, y in pairs
-    ]
+    if cycles:
+        code, family = "line_band", "trend"
+        layers = [
+            ("line", "mean_sd", "main"),
+            ("band", "mean_sd", "overlay"),
+            ("points", "none", "overlay"),
+        ]
+    else:
+        code, family = "scatter", "relationship"
+        layers = [("points", "none", "main")]
+    recs = [_recipe(entry, code, family, layers, [y], x=x) for x, y in pairs]
     kept = enforce_order(profile, recs, confirmed=confirmed, values=s).kept
     if len(kept) != len(pairs):
         return None
@@ -7481,9 +7530,9 @@ def _adjacent_views(profile, entry, confirmed, s, pairs):
         "group": None,
         "facet": None,
         "unit": None,
-        "options": {"x": opts, "y": opts, "group": []},
+        "options": {"x": [kept[0].x] if cycles else opts, "y": opts, "group": []},
     }
-    items = tuple(Candidate("scatter", r, quantity=r.y[0]) for r in kept)
+    items = tuple(Candidate(code, r, quantity=r.y[0]) for r in kept)
     return Candidates(entry.path, entry.sheet, items, confirmed=confirmed, roles=roles)
 
 
@@ -7704,15 +7753,22 @@ def default_candidates(
         unasked
         and values
         and confirmed.design is None
-        and (adjacent := _adjacent_measurements(values))
+        and confirmed.unit_col is None
+        and not any(
+            original_picks.get(k) not in (None, "unsure") for k in ("facet", "merge", "y_scale")
+        )
     ):
-        entry = pick_table(profile, table, sheet, hint)
-        if compared := _adjacent_views(profile, entry, confirmed, values, adjacent):
-            return _with_identified_axes(compared)
-    if unasked and values and values.reference_axis and confirmed.design is None:
-        entry = pick_table(profile, table, sheet, hint)
-        if compared := _reference_views(profile, entry, confirmed, values):
-            return _with_identified_axes(compared)
+        repeated = _cycle_measures(values)
+        if measures := repeated or _adjacent_measurements(values):
+            entry = pick_table(profile, table, sheet, hint)
+            if compared := _measurement_views(
+                profile, entry, confirmed, values, measures, cycles=bool(repeated)
+            ):
+                return _with_identified_axes(compared)
+        if values.reference_axis:
+            entry = pick_table(profile, table, sheet, hint)
+            if compared := _reference_views(profile, entry, confirmed, values):
+                return _with_identified_axes(compared)
     if free_roles and values and values.sections:
         entry = pick_table(profile, table, sheet, hint)
         if compared := _section_views(

@@ -7776,6 +7776,9 @@ def _bracket_unit(column: str, summary: DataSummary | None = None) -> str | None
     其余照单位算（`Duration (s)` 与 `Duration (h)`）。"""
     m = _NAME_BRACKET.search(column)
     inner = m.group(1).strip() if m else ""
+    # 升有 L、l 两种符号。只在质量或物质的量浓度的分母里认小写，单独的列号不算单位。
+    if re.fullmatch(r"(?:[kmunµμ]?g|[munµμ]?mol)/l", inner):
+        inner = inner[:-1] + "L"
     if inner in _WRITTEN_UNIT:
         return _unit_id(_WRITTEN_UNIT[inner])
     if inner.startswith(("万", "亿")) and inner[1:] in _WRITTEN_UNIT:
