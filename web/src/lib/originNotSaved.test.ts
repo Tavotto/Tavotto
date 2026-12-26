@@ -25,6 +25,13 @@ describe('originNotSavedMessage', () => {
     expect(text).not.toMatch(/axes_|fig\./)
   })
 
+  it('says plainly what is missing when nothing at all was written', () => {
+    setLocale('zh-CN')
+    const text = formatMessage(originNotSavedMessage([entry({}), entry({ gid: 'Book1_A', prop: 'cells', kind: 'data' })], () => manifest, 1, true))
+    expect(text).toContain('没有写入')
+    expect(text).not.toContain('完美')
+  })
+
   it('puts data first, merges row ranges of a column, and counts what it does not name', () => {
     setLocale('zh-CN')
     const data = ['Book2_D', 'Book2_D[0:8]'].map(gid => entry({ gid, prop: 'cells', kind: 'data' }))

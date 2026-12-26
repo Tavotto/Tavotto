@@ -1385,6 +1385,7 @@
     "originNothingWritten": "None of these changes were written. {{file}} matches the original project.",
     "originPagesUnwritten": "No changes to {{pages}} were written.",
     "originTwoNotes": "{{first}} {{second}}",
+    "originNotSavedNone": "Not written: {{items}}.",
     "originNotSavedBoth": "Changes to {{data}} were not written to the project file, and {{items}} may not display exactly.",
     "originDataColumn": "data column {{column}}",
     "originWorksheet": "worksheet data",

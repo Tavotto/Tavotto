@@ -11312,6 +11312,7 @@ export default interface Resources {
       "originListJoin": "、",
       "originNotSavedBoth": "{{data}} 的修改未能写入工程文件，{{items}}可能无法完美显示。",
       "originNotSavedData": "{{data}} 的修改未能写入工程文件。",
+      "originNotSavedNone": "{{items}}没有写入。",
       "originNotSavedStyle": "{{items}}可能无法在工程文件中完美显示。",
       "originNothingWritten": "这次的改动都没有写入，{{file}} 与原工程一致。",
       "originObjectProp": "{{object}}的{{prop}}",

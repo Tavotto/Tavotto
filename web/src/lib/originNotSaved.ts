@@ -23,6 +23,7 @@ export function originNotSavedMessage(
   entries: OriginNotSaved[],
   manifestOf: (page: string | null) => Manifest | undefined,
   pageCount: number,
+  nothingWritten = false,
 ) {
   const name = (entry: OriginNotSaved) => {
     let item: string
@@ -49,6 +50,11 @@ export function originNotSavedMessage(
   }
   const data = list('data')
   const style = list('style')
+  // 一项都没写进时不能说「可能无法完美显示」：它们根本不在副本里
+  if (nothingWritten) {
+    const items = [data, style].filter(Boolean).join(t('topbar.originListJoin', { ns: 'workspace' }))
+    return msg('topbar.originNotSavedNone', { items }, 'workspace')
+  }
   if (data && style) return msg('topbar.originNotSavedBoth', { data, items: style }, 'workspace')
   return data
     ? msg('topbar.originNotSavedData', { data }, 'workspace')

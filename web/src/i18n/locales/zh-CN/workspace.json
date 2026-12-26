@@ -1305,6 +1305,7 @@
     "originNothingWritten": "这次的改动都没有写入，{{file}} 与原工程一致。",
     "originPagesUnwritten": "{{pages}} 的改动都没有写入。",
     "originTwoNotes": "{{first}}{{second}}",
+    "originNotSavedNone": "{{items}}没有写入。",
     "originNotSavedBoth": "{{data}} 的修改未能写入工程文件，{{items}}可能无法完美显示。",
     "originDataColumn": "数据列 {{column}}",
     "originWorksheet": "工作表数据",

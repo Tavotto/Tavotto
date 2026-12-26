@@ -249,7 +249,7 @@ function SaveOriginCopyItem() {
         let listed = originNotSavedMessage(notSaved, page => {
           const owner = panels.find(p => p.originProject?.page === page) ?? panel
           return exactPanelRender(useRenderStore.getState(), owner)?.manifest ?? undefined
-        }, panels.length)
+        }, panels.length, result.nothing_written)
         const joined = (first: typeof listed, second: typeof listed) =>
           msg('topbar.originTwoNotes', { first, second }, 'workspace')
         if (result.unwritten_pages?.length) {
