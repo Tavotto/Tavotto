@@ -725,6 +725,20 @@ def test_the_journal_height_cap_and_the_subplot_width_floor_hold_together(
     assert (page["h"] <= 210.5) is (cols == 2)
     found = preflight.run({"page": {"w_mm": page["w"], "h_mm": page["h"]}}, profile)
     assert any(x["id"] == "page-height" for x in found) is (cols == 1)
+    assert out.get("height_advice_mm") == (210 if cols == 1 else None)
+
+
+def test_tall_page_advice_respects_journal_tolerance_and_the_canvas_choice(licensed):
+    def run(**kw):
+        return _plan(_four(), columns=1, solver=_stack_solver(75), **kw)
+
+    assert run()["height_advice_mm"] == 240
+    assert "height_advice_mm" not in run(canvas="keep", page={"w": 150, "h": 360})
+    profile = {"max_height_mm": 210}
+    assert not quicklayout._height_advice({"w": 174, "h": 210.4}, profile, "fit")
+    assert quicklayout._height_advice({"w": 174, "h": 210.6}, profile, "fit") == {
+        "height_advice_mm": 210
+    }
 
 
 def test_auto_layout_keeps_original_plot_shape_across_rounds(licensed):

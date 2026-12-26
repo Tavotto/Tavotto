@@ -1180,6 +1180,7 @@
     "quickLayoutPageTooSmall": "공간이 부족합니다. 더 넓은 레이아웃을 사용하거나 내용에 맞게 캔버스를 조정하세요.",
     "quickLayoutProOutdated": "먼저 {{pro}}를 업데이트하세요",
     "quickLayoutFigureObstacle": "일부 요소가 들어가지 않아 아무것도 변경하지 않았습니다",
+    "quickLayoutNoteHeight": "그림 높이는 {{height}} mm입니다. 권장 최대 높이는 {{limit}} mm입니다. 단 너비를 조정해 보세요.",
     "quickLayoutNoteInFigure": "이 그림 안의 서브플롯을 배열했습니다",
     "quickLayoutIntentGroup": "비교할 그림을 같은 행이나 열에 배치할 수 없어 위치 순서대로 배열했습니다",
     "quickLayoutIntentSpan": "주 그림을 여러 칸에 걸쳐 배치할 수 없어 일반 격자로 배열했습니다",

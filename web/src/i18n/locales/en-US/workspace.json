@@ -1306,6 +1306,7 @@
     "quickLayoutPageTooSmall": "There is too little space. Try a wider layout or fit the canvas to the content.",
     "quickLayoutProOutdated": "Update {{pro}} first",
     "quickLayoutFigureObstacle": "Something didn't fit, so nothing was changed",
+    "quickLayoutNoteHeight": "Figure height is {{height}} mm. The recommended maximum is {{limit}} mm. Try a different column width.",
     "quickLayoutNoteInFigure": "Arranged the panels inside this figure",
     "quickLayoutIntentGroup": "The figures to compare could not share a row or column, so they were arranged by position",
     "quickLayoutIntentSpan": "The main figure could not span several cells, so a plain grid was used",

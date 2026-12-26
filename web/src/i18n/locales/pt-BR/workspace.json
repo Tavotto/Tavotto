@@ -1320,6 +1320,7 @@
     "quickLayoutPageTooSmall": "Espaço insuficiente. Tente um layout mais largo ou ajuste a tela ao conteúdo.",
     "quickLayoutProOutdated": "Atualize o {{pro}} primeiro",
     "quickLayoutFigureObstacle": "Algo não coube, por isso nada foi alterado",
+    "quickLayoutNoteHeight": "A figura tem {{height}} mm de altura. O máximo recomendado é {{limit}} mm. Tente outra largura de coluna.",
     "quickLayoutNoteInFigure": "Os subgráficos desta figura foram organizados",
     "quickLayoutIntentGroup": "Não foi possível colocar as figuras a comparar na mesma linha ou coluna, por isso elas foram organizadas por posição",
     "quickLayoutIntentSpan": "Não foi possível estender a figura principal por várias células, por isso foi usada uma grade simples",

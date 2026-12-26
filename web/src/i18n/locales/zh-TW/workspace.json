@@ -1201,6 +1201,7 @@
     "quickLayoutPageTooSmall": "目前的畫布空間不足，請嘗試更寬的版面或讓畫布隨內容調整。",
     "quickLayoutProOutdated": "請先更新 {{pro}}",
     "quickLayoutFigureObstacle": "有內容放不下，因此未做任何變更",
+    "quickLayoutNoteHeight": "圖高 {{height}} mm，建議不超過 {{limit}} mm。可調整欄寬後重新排版。",
     "quickLayoutNoteInFigure": "已排列這張圖中的子圖",
     "quickLayoutIntentGroup": "要比較的圖無法排在同一列或同一欄，因此已依位置排列",
     "quickLayoutIntentSpan": "主圖無法跨越多個儲存格，因此已改用一般格狀排列",

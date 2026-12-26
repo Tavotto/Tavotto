@@ -1320,6 +1320,7 @@
     "quickLayoutPageTooSmall": "Espace insuffisant. Essayez une mise en page plus large ou adaptez le canevas au contenu.",
     "quickLayoutProOutdated": "Mettez d’abord {{pro}} à jour",
     "quickLayoutFigureObstacle": "Un élément ne tenait pas ; aucune modification n’a été apportée",
+    "quickLayoutNoteHeight": "La figure mesure {{height}} mm de haut. Le maximum conseillé est de {{limit}} mm. Essayez une autre largeur de colonne.",
     "quickLayoutNoteInFigure": "Disposition des panneaux à l’intérieur de cette figure",
     "quickLayoutIntentGroup": "Les figures à comparer n’ont pas pu partager une ligne ou une colonne ; elles ont été disposées selon leur position",
     "quickLayoutIntentSpan": "La figure principale n’a pas pu s’étendre sur plusieurs cellules ; une grille simple a été utilisée",

@@ -716,6 +716,17 @@ describe('等待期间与失败', () => {
     expect(useSelectionStore.getState().ids).toEqual(['p2'])
   })
 
+  it('排成了但页高超过建议值时仍有撤销，并给出实际高度和建议值', async () => {
+    seed(panel('p1'), panel('p2'))
+    const plan = okPlan() as Extract<QuickLayoutResponse, { ok: true }>
+    quickLayoutPlan.mockResolvedValueOnce({ ...plan, page: { w: 150, h: 252.671 }, height_advice_mm: 240 })
+    expect(await runQuickLayout('double', 3)).toBe('applied')
+    expect(statusText()).toBe('已完成排版')
+    expect(formatMessage(useUiStore.getState().statusSubline)).toContain('252.7 mm')
+    expect(formatMessage(useUiStore.getState().statusSubline)).toContain('240 mm')
+    expect(formatMessage(useUiStore.getState().statusAction!.label)).toBe('撤销')
+  })
+
   it('画布放不下：「自动调整画布」按内容重排一次；自动减了列数会说一句', async () => {
     seed(panel('p1'), panel('p2'))
     setPageSize(150, 90)

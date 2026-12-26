@@ -260,6 +260,17 @@ export function arrangedLayoutOf(res: Extract<QuickLayoutResponse, { ok: true }>
   }
 }
 
+function heightAdvice(res: Extract<QuickLayoutResponse, { ok: true }>): string | undefined {
+  const limit = res.height_advice_mm
+  if (!limit || res.page.h <= limit) return undefined
+  const rounded = Math.round(res.page.h * 10) / 10
+  return translate('status.quickLayoutNoteHeight', {
+    ns: 'workspace',
+    height: rounded > limit ? rounded : res.page.h,
+    limit,
+  })
+}
+
 function noteLine(res: Extract<QuickLayoutResponse, { ok: true }>, specName: string): UiMessage | undefined {
   const seen = new Set<string>()
   const lines: string[] = []
@@ -292,6 +303,8 @@ function noteLine(res: Extract<QuickLayoutResponse, { ok: true }>, specName: str
           : 'status.quickLayoutNoteSpecNotFixed'
     lines.push(translate(key, { ns: 'workspace', label: letterOf(n.ref, res) }))
   }
+  const advice = heightAdvice(res)
+  if (advice) lines.unshift(advice)
   // 多条也只占一行：用「；」连成一句。成文那一刻的语言（胶囊几秒就走，不跟着切语言重翻）
   return lines.length ? literal(lines.join('；')) : undefined
 }
@@ -676,7 +689,8 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
       if (run.announce && landsUnchanged(useDocumentStore.getState().doc, okRes, memo)) {
         // 已经整齐：不写文档、不留历史与检查点；worker 停在候选上，重放回原来那份
         replay(sentKeys)
-        say(note('quickLayoutUnchanged'), 'info')
+        const advice = heightAdvice(okRes)
+        say(note('quickLayoutUnchanged'), 'info', { subline: advice ? literal(advice) : undefined })
         return 'unchanged'
       }
       // 排版时间线的自动检查点（ADR 0101 / 0199 §七）：快照同步取，落地之前；没排成、没改动就不留。失败不打扰

@@ -1230,6 +1230,7 @@
     "quickLayoutPageTooSmall": "当前画布空间不足，请尝试更宽的版面或让画布随内容调整。",
     "quickLayoutProOutdated": "请先更新 {{pro}}",
     "quickLayoutFigureObstacle": "有元素放不下，未排版",
+    "quickLayoutNoteHeight": "图高 {{height}} mm，建议不超过 {{limit}} mm。可调整栏宽后重排。",
     "quickLayoutNoteInFigure": "这次排的是图内子图",
     "quickLayoutIntentGroup": "要比较的几张图排不到同一行或同一列，已按位置顺序排好",
     "quickLayoutIntentSpan": "主图放不下跨格，已按普通网格排好",

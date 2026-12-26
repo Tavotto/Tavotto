@@ -5581,12 +5581,14 @@ export type QuickLayoutResponse =
       spec_changes: QuickLayoutSpecChange[]
       /** 页面收紧到「内容外框 + 页边距」：一键排版的结果就是最终那张图（ADR 0199 §五） */
       page: { w: number; h: number }
+      /** 自动适应内容后仍超过建议页高时，给出建议值，单位 mm */
+      height_advice_mm?: number
       /** 网格（拖分隔线重排用）；后端说不出 = null（图内排版没有网格） */
       grid: QuickLayoutGrid | null
       replay_required: boolean
       /** 每张图里面排完都与原来看不出差别（各处 ≤ 0.3 mm、样式没改）；摆放与序号由前端自己比 */
       unchanged?: boolean
-      /** `figure` = 图内排版（只有一张可排的图、图里有好几个坐标轴）；多图排版不带 */
+      /** `figure` = 图内排版（只有一张可排的图，含单主轴）；多图排版不带 */
       mode?: 'figure'
       /** 请求带了 `intent` 才有 */
       intent?: QuickLayoutIntentResult
@@ -5667,6 +5669,8 @@ function isQuickLayoutResponse(body: Record<string, unknown>): boolean {
     (body.mode === undefined || body.mode === 'figure') &&
     (body.unchanged === undefined || typeof body.unchanged === 'boolean') &&
     (body.intent === undefined || (isRec(body.intent) && typeof body.intent.applied === 'boolean')) &&
+    (body.height_advice_mm === undefined ||
+      (typeof body.height_advice_mm === 'number' && Number.isFinite(body.height_advice_mm) && body.height_advice_mm > 0)) &&
     isQuickLayoutGrid(body.grid) &&
     Array.isArray(body.panels) &&
     body.panels.every(

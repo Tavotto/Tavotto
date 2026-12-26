@@ -1250,6 +1250,7 @@
     "quickLayoutPageTooSmall": "Zu wenig Platz. Wählen Sie ein breiteres Layout oder passen Sie die Zeichenfläche an den Inhalt an.",
     "quickLayoutProOutdated": "Aktualisieren Sie zuerst {{pro}}",
     "quickLayoutFigureObstacle": "Nicht alle Elemente fanden Platz, daher wurde nichts geändert",
+    "quickLayoutNoteHeight": "Die Abbildung ist {{height}} mm hoch. Empfohlen sind höchstens {{limit}} mm. Versuchen Sie eine andere Spaltenbreite.",
     "quickLayoutNoteInFigure": "Die Teildiagramme innerhalb dieser Abbildung wurden angeordnet",
     "quickLayoutIntentGroup": "Die zu vergleichenden Abbildungen ließen sich nicht in dieselbe Zeile oder Spalte setzen; sie wurden daher nach Position angeordnet",
     "quickLayoutIntentSpan": "Die Hauptabbildung konnte sich nicht über mehrere Zellen erstrecken, daher wurde ein einfaches Raster verwendet",

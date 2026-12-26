@@ -1180,6 +1180,7 @@
     "quickLayoutPageTooSmall": "スペースが足りません。幅を広げるか、内容に合わせてキャンバスを調整してください。",
     "quickLayoutProOutdated": "先に {{pro}} をアップデートしてください",
     "quickLayoutFigureObstacle": "収まらない要素があるため、変更していません",
+    "quickLayoutNoteHeight": "図の高さは {{height}} mm です。推奨上限は {{limit}} mm です。段幅を変えてみてください。",
     "quickLayoutNoteInFigure": "この図内のパネルを配置しました",
     "quickLayoutIntentGroup": "比較する図を同じ行または列に配置できなかったため、位置順に配置しました",
     "quickLayoutIntentSpan": "メインの図を複数のセルにまたがって配置できなかったため、通常のグリッドで配置しました",

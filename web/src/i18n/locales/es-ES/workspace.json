@@ -1320,6 +1320,7 @@
     "quickLayoutPageTooSmall": "Falta espacio. Prueba un diseño más ancho o ajusta el lienzo al contenido.",
     "quickLayoutProOutdated": "Actualice primero {{pro}}",
     "quickLayoutFigureObstacle": "Algún elemento no cabía, por lo que no se cambió nada",
+    "quickLayoutNoteHeight": "La figura mide {{height}} mm de alto. El máximo recomendado es de {{limit}} mm. Prueba otro ancho de columna.",
     "quickLayoutNoteInFigure": "Se organizaron los subgráficos dentro de esta figura",
     "quickLayoutIntentGroup": "Las figuras que se van a comparar no podían compartir una fila o una columna, por lo que se organizaron según su posición",
     "quickLayoutIntentSpan": "La figura principal no podía ocupar varias celdas, por lo que se usó una cuadrícula simple",

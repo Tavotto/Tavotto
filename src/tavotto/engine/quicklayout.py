@@ -1576,6 +1576,14 @@ def _page_height_limit(profile: dict, width_mm: float) -> float:
     return min(MAX_PAGE_H_MM, found[1] + preflight_mod.height_tolerance(profile))
 
 
+def _height_advice(page: dict, profile: dict, canvas: str) -> dict:
+    """适应内容时优先保留可读的图。仍然过高，给出建议值；预检容差不算进文案。"""
+    if canvas != "fit" or page["h"] <= _page_height_limit(profile, page["w"]):
+        return {}
+    found = preflight_mod.page_height_cap(profile, page["w"])
+    return {"height_advice_mm": min(MAX_PAGE_H_MM, found[1]) if found else MAX_PAGE_H_MM}
+
+
 def plan(
     panels: list[Panel],
     fixed: list[dict],
@@ -2131,6 +2139,7 @@ def plan(
     return {
         "ok": True,
         "page": page_out,
+        **_height_advice(page_out, profile, canvas),
         "panels": [
             {"key": p.key, "patches": p.patches, "box": [round(v, 3) for v in p.box]}
             for p in panels
@@ -2714,16 +2723,20 @@ def _arrange_figure(
         notes.append({"code": "label_offset_varied", "ref": panel.key})
     if panel.specfix_ok is False:
         notes.append({"code": "spec_not_fixed", "ref": panel.key})
+    # 页面跟着内容：包住排好的图与固定盒子。
+    page_out = (
+        {"w": round(float(page["w"]), 3), "h": round(float(page["h"]), 3)}
+        if canvas == "keep"
+        else {
+            "w": round(max([w] + [f[0] + f[2] for f in boxes]), 3),
+            "h": round(max([by + h] + [f[1] + f[3] for f in boxes]), 3),
+        }
+    )
     return {
         "ok": True,
         "mode": "figure",
-        "page": {"w": round(float(page["w"]), 3), "h": round(float(page["h"]), 3)}
-        if canvas == "keep"
-        else {
-            # 页面跟着内容：包住排好的图与固定盒子
-            "w": round(max([w] + [f[0] + f[2] for f in boxes]), 3),
-            "h": round(max([by + h] + [f[1] + f[3] for f in boxes]), 3),
-        },
+        "page": page_out,
+        **_height_advice(page_out, profile, canvas),
         "panels": [
             {"key": panel.key, "patches": panel.patches, "box": [round(v, 3) for v in panel.box]}
         ],
