@@ -477,8 +477,8 @@
         "zh-CN": "更新后简要介绍新功能"
       },
       "body": {
-        "en": "The first time you open a project after an update, short animations introduce what is new, free features first and Pro features after. It appears once and does not interrupt what you are doing.",
-        "zh-CN": "更新后首次打开项目时，会用简短的动画介绍新功能，先介绍人人可用的，再介绍 Pro 功能。只出现一次，不打断你正在进行的操作。"
+        "en": "The first time you open a project after an update, short animations introduce what is new, free features first and Pro features after. The first page, “Ask, adjust, and see it on your figure”, shows how to click and adjust the figure assistant’s answers and watch the figure change, followed by the chart gallery. It appears once and does not interrupt what you are doing.",
+        "zh-CN": "更新后首次打开项目时，会用简短的动画介绍新功能，先介绍人人可用的，再介绍 Pro 功能。首页「边问边改，图随之变化」演示在改图助手的回答上点选、调整，图随之变化，之后是图库。只出现一次，不打断你正在进行的操作。"
       }
     },
     {
@@ -828,8 +828,8 @@
         "zh-CN": "「一键排版」更尊重原有布局"
       },
       "body": {
-        "en": "Multi-panel figures keep their relative row widths, with panel labels aligned, and tidy ones are left alone. Numbers above bars move clear of error bars, and several figures can use more columns to stay within a journal’s maximum height. It no longer reports that figures changed when they had not.",
-        "zh-CN": "多子图保留原有宽窄比例并对齐序号与轴标题，整齐时不改动；柱顶数字避开误差棒；多图时可按期刊最大图高增加列数。同时修复了没改过却提示「图形已发生变化」的问题。"
+        "en": "Multi-panel figures keep their relative row widths, with panel labels aligned, and tidy ones are left alone. Numbers above bars move clear of error bars, and several figures can use more columns to stay within a journal’s maximum height. It no longer reports that figures changed when they had not. When a legend covers the data and there is no room above the axes, it moves the legend up and makes the figure taller to keep the columns, and plots are no longer stretched when the column count is adjusted.",
+        "zh-CN": "多子图保留原有宽窄比例并对齐序号与轴标题，整齐时不改动；柱顶数字避开误差棒；多图时可按期刊最大图高增加列数。同时修复了没改过却提示「图形已发生变化」的问题。图例压住数据且上方没有空余时，把图例移到坐标轴上方并加高图片，保留多列排版；自动调整列数时图不再被拉变形。"
       }
     },
     {
@@ -958,8 +958,8 @@
         "zh-CN": "画布操作的几处修复"
       },
       "body": {
-        "en": "Dragging an edge while an image loads no longer crops it, double-clicking text works in narrow windows, recovery drafts keep updating during continuous editing, imported SVGs keep corners, line caps and line breaks, and recompute errors appear in your language.",
-        "zh-CN": "图片载入中拖边不再变成裁剪；窄窗口双击图内文字可打开快捷编辑；持续编辑时恢复稿及时更新；导入 SVG 保持圆角、线端与换行；重算失败用界面语言说明原因。"
+        "en": "Dragging an edge while an image loads no longer crops it, double-clicking text works in narrow windows, recovery drafts keep updating during continuous editing, imported SVGs keep corners, line caps and line breaks, and recompute errors appear in your language. PNG figures whose script sets tick labels with `ax.set_xticks(ticks, labels)`, common in bar and box plots, can now be edited.",
+        "zh-CN": "图片载入中拖边不再变成裁剪；窄窗口双击图内文字可打开快捷编辑；持续编辑时恢复稿及时更新；导入 SVG 保持圆角、线端与换行；重算失败用界面语言说明原因；脚本用 `ax.set_xticks(ticks, labels)` 写刻度文字的 PNG 图（柱形图、箱线图常见）可以进入图内编辑。"
       }
     },
     {
@@ -971,8 +971,8 @@
         "zh-CN": "数据出图不再误读列和行"
       },
       "body": {
-        "en": "Error columns pair with their values. Summary rows such as Mean, SEM and n, time points under group names and repeated x columns are no longer plotted as data, groups named once stay separate and different units get separate axes. Cyclic curves follow measurement order, long legends move right, and a column like Sample can be the x axis when it has few, well-repeated values.",
-        "zh-CN": "误差列正确配对成误差棒；Mean、SEM、n 等汇总行、组名下的时间点和重复的横轴列不再当作数据；只写一次的组名按组分开；不同单位不再同轴；循环曲线按测量顺序连线，长图例移到右侧。「Sample」这类列在取值少且重复足够时可作横轴。"
+        "en": "Error columns pair with their values. Summary rows such as Mean, SEM and n, time points under group names and repeated x columns are no longer plotted as data, groups named once stay separate and different units get separate axes. Cyclic curves follow measurement order, long legends move right, and a column like Sample can be the x axis when it has few, well-repeated values. An AI-suggested stacked bar chart, which could treat a missing value as 0, is now offered only when every part has a value.",
+        "zh-CN": "误差列正确配对成误差棒；Mean、SEM、n 等汇总行、组名下的时间点和重复的横轴列不再当作数据；只写一次的组名按组分开；不同单位不再同轴；循环曲线按测量顺序连线，长图例移到右侧。「Sample」这类列在取值少且重复足够时可作横轴。AI 推荐的堆叠柱形图此前可能把缺失值按 0 绘制，现在各部分数值齐全时才给出。"
       }
     },
     {
@@ -1032,12 +1032,12 @@
       "level": "fix",
       "area": "journals",
       "title": {
-        "en": "Full journal list, and hidden text is not checked",
-        "zh-CN": "期刊列表完整，体检忽略隐藏文字"
+        "en": "Fixes for journals and the submission check",
+        "zh-CN": "期刊选择与投稿核对的几处修复"
       },
       "body": {
-        "en": "Recently added journals can be searched and selected again, and hidden titles and tick labels are no longer checked.",
-        "zh-CN": "较新收录的期刊重新可以搜索和选择；已隐藏的标题和刻度标签不再参与检查。"
+        "en": "Recently added journals can be searched and selected again, and hidden titles and tick labels are no longer checked. Choosing a journal keeps the page width when narrowing it would cut off figures already laid out, and the submission check now checks and saves a single opened figure at its own size instead of placing it on the default page.",
+        "zh-CN": "较新收录的期刊重新可以搜索和选择；已隐藏的标题和刻度标签不再参与检查。选择期刊时，页面变窄会裁掉已排好的图就保持原宽；投稿核对对单张打开的图按自身尺寸核对和保存，不再放进默认页面。"
       }
     },
     {
@@ -1049,8 +1049,8 @@
         "zh-CN": "导出结果与画布一致"
       },
       "body": {
-        "en": "Fonts are embedded even with `pdf.use14corefonts`, layouts with gradients export, scripts export after you move text, and tight-layout margins and hexbin cells now match.",
-        "zh-CN": "开启 `pdf.use14corefonts` 的图也嵌入字体；含渐变的排版可正常导出；移动过文字后可导出脚本；紧凑排版边距与六边形分箱图不再有偏差或缺格。"
+        "en": "Fonts are embedded even with `pdf.use14corefonts`, layouts with gradients export, scripts export after you move text, and tight-layout margins and hexbin cells now match. Figures saved with that setting and exported without edits are redrawn from the script first, and exporting a layout built from several scripts no longer reports edits you did not make.",
+        "zh-CN": "开启 `pdf.use14corefonts` 的图也嵌入字体；含渐变的排版可正常导出；移动过文字后可导出脚本；紧凑排版边距与六边形分箱图不再有偏差或缺格。开启该设置、未经修改就导出的图，先用脚本重画再导出；导出由多个脚本组成的排版时不再误报「已修改」。"
       }
     },
     {
@@ -1071,12 +1071,12 @@
       "level": "fix",
       "area": "interface",
       "title": {
-        "en": "Replies and shortcut labels",
-        "zh-CN": "回信显示与快捷键写法"
+        "en": "Interface display fixes",
+        "zh-CN": "界面显示的几处修复"
       },
       "body": {
-        "en": "Formatted replies in **My messages** no longer show blank on macOS, and shortcuts on Windows and Linux read Ctrl+C.",
-        "zh-CN": "macOS 上「我的来信」带排版的回信不再空白；Windows 与 Linux 的快捷键显示为「Ctrl+C」。"
+        "en": "Formatted replies in **My messages** no longer show blank on macOS, and shortcuts on Windows and Linux read Ctrl+C. In dark mode the selected figure in Data to figure has a clearer outline, an empty journal field is gray, and **Preparing figure** no longer stays on after a connection drop.",
+        "zh-CN": "macOS 上「我的来信」带排版的回信不再空白；Windows 与 Linux 的快捷键显示为「Ctrl+C」；深色模式下「从数据到图」选中的候选图描边更明显，未选期刊时「选择期刊」以灰色显示；连接中断后「正在准备图」不再一直停留。"
       }
     },
     {
