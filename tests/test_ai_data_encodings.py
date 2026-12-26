@@ -295,7 +295,8 @@ def test_the_common_module_did_not_change_so_its_hash_and_name_stay_put():
 #: 通道原值与合计逐行核对后重建观测序号，tavotto_plot_0ba2eb70.py → 下列。
 #: 横轴标题越界时按实际字框换行，tavotto_plot_32b7690e.py → 下列。
 #: 分箱、独立刻度及带限定项的测量共用读取校验，tavotto_plot_a5661e14.py → 下列。
-PINNED_RUNTIME_NAME = "tavotto_plot_354bab64.py"
+#: 斜排的单图组名缩字前复查样本量分行，tavotto_plot_354bab64.py → 下列。
+PINNED_RUNTIME_NAME = "tavotto_plot_cb20dec4.py"
 
 
 # =========================================================================== 接口
