@@ -2171,7 +2171,14 @@ def _read_layer(
             ax["polar"]["layer_scale"] = polar_scale
     elif polar:
         ax.update(
-            originpolar.projection(raw, start, stop, layer, outer_ticks=reader.native_outer_ticks)
+            originpolar.projection(
+                raw,
+                start,
+                stop,
+                layer,
+                outer_ticks=reader.native_outer_ticks,
+                label_box=reader.native_label_box,
+            )
         )
     if ternary:
         if cyclic:

@@ -1350,6 +1350,15 @@ def _radial_and_xy_cases(binding):
             kind="polar", xlim=[0, math.tau], polar=policy | {"angular_rim": rim | changes}
         )
         yield case("polar-rim-" + name, model, verdict, binding)
+    for name, box, verdict in (
+        ("ok", dict(angle_gap=9, radial_gap=3.5), "ok"),
+        ("negative", dict(angle_gap=-1, radial_gap=3.5), "chart_model_invalid"),
+        ("missing", dict(angle_gap=9), "chart_model_invalid"),
+    ):
+        model = base_model()
+        policy = dict(angular_step_deg=30, radial_intervals=4, label_angle_deg=30, label_box=box)
+        model["axes"][0].update(kind="polar", xlim=[0, math.tau], polar=policy)
+        yield case("polar-label-box-" + name, model, verdict, binding)
     for name, count, verdict in (("ok", 1, "ok"), ("too-many", 256, "chart_model_invalid")):
         model = base_model()
         rim = dict(

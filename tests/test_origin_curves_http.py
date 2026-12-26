@@ -1619,7 +1619,12 @@ def test_older_column_top_symbols_preview_their_ink_size_before_saving(project, 
     assert saved.status_code == 201, saved.get_json()
 
 
-def test_a_polar_panel_imported_without_outer_ticks_still_saves(project, monkeypatch):
+@pytest.mark.parametrize(
+    "missing", [(), ("angular_rim", "label_box"), ("angular_rim",), ("label_box",)]
+)
+def test_a_polar_panel_saves_whichever_refinements_it_was_imported_with(
+    project, monkeypatch, missing
+):
     client, _ = project
     raw = (Path(__file__).parent / "fixtures/origin/originlab/pColormapLine.opju").read_bytes()
     with monkeypatch.context() as mp:
@@ -1628,14 +1633,24 @@ def test_a_polar_panel_imported_without_outer_ticks_still_saves(project, monkeyp
         def older(*args, **kwargs):
             source, chart, *rest = read(*args, **kwargs)
             for ax in chart["model"]["axes"]:
-                ax.get("polar", {}).pop("angular_rim", None)
+                for field in missing:
+                    ax.get("polar", {}).pop(field, None)
             return source, chart, *rest
 
         mp.setattr(originchart, "import_view", older)
         asset, panel = import_origin_page(client, "Older.opju", raw)
     chart = panel["chart"]
-    edits = [*panel["overrides"], dict(gid="axes_0.xticks", prop="fontsize", value=20)]
+    edits = [
+        *panel["overrides"],
+        dict(gid="axes_0.xticks", prop="fontsize", value=20),
+        dict(gid="axes_0.yticks", prop="fontsize", value=24),
+    ]
     hot = _render(client, chart, edits, file=asset)
+    # 半径标签画在数据之上时改字号仍然生效
+    assert re.search(r"font-size: 24px[^>]*>32<", hot["svg"])
+    if "label_box" not in missing:
+        # 半径标签排在数据之后，画在曲线上面
+        assert hot["svg"].index('id="axes_0.collections_0"') < hot["svg"].index(">32<")
     saved = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
     assert saved.status_code == 201, saved.get_json()
 
