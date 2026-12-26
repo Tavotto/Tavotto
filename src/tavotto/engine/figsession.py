@@ -59,6 +59,7 @@ from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 import matplotlib
+import numpy as np
 from matplotlib import (
     _tight_bbox,
     artist as martist,
@@ -155,6 +156,33 @@ _TICK_METHODS = ("__call__", "tick_values", "format_ticks", "set_locs", "get_off
 _STATIC_TICKS = {
     cls: tuple(getattr(cls, name, None) for name in _TICK_METHODS) for cls in _TICK_TYPES
 }
+_FORMAT_WITH_DICT = getattr(Axis, "_format_with_dict", None)
+_FUNC_FORMATTER_STATIC = {
+    ticker.FuncFormatter: tuple(getattr(ticker.FuncFormatter, name, None) for name in _TICK_METHODS)
+}
+_STATIC_TICK_KEY_TYPES = (
+    int,
+    float,
+    str,
+    *(
+        getattr(np, name)
+        for name in (
+            "int8",
+            "int16",
+            "int32",
+            "int64",
+            "uint8",
+            "uint16",
+            "uint32",
+            "uint64",
+            "float16",
+            "float32",
+            "float64",
+            "longdouble",
+        )
+        if hasattr(np, name)
+    ),
+)
 _SCALE_METHODS = ("get_transform", "limit_range_for_scale", "set_default_locators_and_formatters")
 _STATIC_SCALES = {LinearScale: tuple(getattr(LinearScale, name) for name in _SCALE_METHODS)}
 _TRANSFORM_METHODS = ("transform", "transform_non_affine", "get_affine", "inverted", "get_points")
@@ -186,6 +214,30 @@ def _standard_methods(value, known, names):
         cls in known
         and not any(name in vars(value) for name in names)
         and all(method is getattr(cls, name, None) for method, name in zip(known[cls], names))
+    )
+
+
+def _standard_tick_item(item):
+    if _standard_methods(item, _STATIC_TICKS, _TICK_METHODS):
+        return not (isinstance(item, ScalarFormatter) and item.get_useLocale())
+    # Matplotlib 3.10+ implements ax.set_xticks(ticks, labels) via
+    # FuncFormatter(functools.partial(Axis._format_with_dict, dict)).
+    # Admit only that exact unmodified static lookup; keep rejecting user callbacks.
+    if _FORMAT_WITH_DICT is None or not _standard_methods(
+        item, _FUNC_FORMATTER_STATIC, _TICK_METHODS
+    ):
+        return False
+    func = getattr(item, "func", None)
+    if (
+        type(func) is not functools.partial
+        or func.func is not _FORMAT_WITH_DICT
+        or func.keywords
+        or len(func.args) != 1
+    ):
+        return False
+    mapping = func.args[0]
+    return type(mapping) is dict and all(
+        type(k) in _STATIC_TICK_KEY_TYPES and type(v) is str for k, v in mapping.items()
     )
 
 
@@ -462,9 +514,7 @@ def _require_artifact_figure(fig, artist_profile, *, layout_only=False):
                 axis.get_major_locator(),
                 axis.get_minor_locator(),
             ):
-                if not _standard_methods(item, _STATIC_TICKS, _TICK_METHODS) or (
-                    isinstance(item, ScalarFormatter) and item.get_useLocale()
-                ):
+                if not _standard_tick_item(item):
                     raise ArtifactSourceUnavailable("unsupported_render_state")
     # Only the preliminary layout paint may batch this walk. Axes, ticks and
     # labels share transform subgraphs. Hold ephemeral roots alive and inspect
