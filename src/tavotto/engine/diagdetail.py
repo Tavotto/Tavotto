@@ -39,10 +39,12 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 import zlib
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import quote
 
 from . import (
     config,
@@ -713,11 +715,50 @@ def _norm_variants(raw: str) -> set[str]:
     return {v for v in out if len(v) >= 3}
 
 
-class Scrubber:
-    """发送包所有新文件都过它。构造时取一次家目录 / 用户名，之后纯字符串处理。"""
+def _in_home(path: str) -> bool:
+    """在家目录里吗（家目录那一段由 `Scrubber` 换成 `~`）。"""
+    real = os.path.normcase(os.path.realpath(path))
+    for home in {os.path.expanduser("~"), os.environ.get("HOME", "")} - {"", "/", "~"}:
+        base = os.path.normcase(os.path.realpath(home)).rstrip("/\\")
+        if real == base or real.startswith(base + os.sep):
+            return True
+    return False
 
-    def __init__(self, *, source_mode: bool = False) -> None:
+
+def outside_roots(project: dict | None) -> tuple[tuple[str, str], ...]:
+    """家目录以外的项目根（当前的与最近打开过的）→ `((写法, 记号), …)`，长的在前。
+
+    项目放在外置盘、D 盘或网络盘时，路径里没有家目录也没有用户名，文件夹名（课题名、人名）会原样出门
+    （维护者 2026-12-26：隐去）。项目的记号与出门版同一个（`diagnostics.project_roots`），两份包对得上。
+    """
+    out: dict[str, str] = {}
+    for raw, token in diagnostics.project_roots(project):
+        raw = raw.rstrip("/\\")
+        # 只有盘符（`D:`）或根目录时没有文件夹名可隐去，换掉反而会误伤别处的 `D:`
+        if len([p for p in re.split(r"[\\/]+", raw) if p]) < 2 or _in_home(raw):
+            continue
+        for form in ("NFC", "NFD"):  # macOS 的文件名可能是分解形式
+            text = unicodedata.normalize(form, raw)
+            for v in _norm_variants(text) | {json.dumps(text)[1:-1], quote(text, safe="/:")}:
+                out.setdefault(v, token)
+    return tuple(sorted(out.items(), key=lambda kv: len(kv[0]), reverse=True))
+
+
+class Scrubber:
+    """发送包所有新文件都过它。构造时取一次家目录 / 用户名，之后纯字符串处理。`roots` 见 `outside_roots`。"""
+
+    def __init__(
+        self, *, source_mode: bool = False, roots: tuple[tuple[str, str], ...] = ()
+    ) -> None:
         self.source_mode = source_mode
+        folded = os.name == "nt"
+        self._root_tokens = {(k.lower() if folded else k): v for k, v in roots}
+        # 后面不设边界：`…/课题已打开` 这样紧跟着文字的也要换
+        self._roots = (
+            re.compile("|".join(re.escape(k) for k, _ in roots), re.IGNORECASE if folded else 0)
+            if roots
+            else None
+        )
         homes: set[str] = set()
         candidates = []
         try:
@@ -846,8 +887,15 @@ class Scrubber:
             return end
         return None
 
+    def _root_token(self, m: re.Match[str]) -> str:
+        raw = m.group(0)
+        return self._root_tokens.get(raw.lower() if os.name == "nt" else raw, "<path>")
+
     def text(self, text: str) -> str:
-        text = self._kv_all(_nl(text))
+        text = _nl(text)
+        if self._roots is not None:  # 最先换：后面换用户名会把路径改得对不上
+            text = self._roots.sub(self._root_token, text)
+        text = self._kv_all(text)
         text = _BEARER.sub(lambda m: f"{m.group(1)} {_REDACTED}", text)
         text = _redact_userinfo(text)
         text = _JWT.sub(_REDACTED, text)
@@ -2484,14 +2532,31 @@ def sync_providers(path: str) -> list[str]:
 
 
 def _disk(path: Path) -> dict:
-    probe = path
+    probe, up = path, 0
     while not probe.exists() and probe != probe.parent:
-        probe = probe.parent
+        probe, up = probe.parent, up + 1
+    # 文件夹不在了就量上级所在的盘；上级的名字在家目录外时同样不写，只写往上走了几级
+    checked = str(probe) if not up or _in_home(str(probe)) else f"<parent:{up}>"
     try:
         u = shutil.disk_usage(probe)
-        return {"free_bytes": u.free, "total_bytes": u.total, "checked": str(probe)}
+        return {"free_bytes": u.free, "total_bytes": u.total, "checked": checked}
     except OSError as exc:
         return {"error": type(exc).__name__}
+
+
+def _location(path: Path) -> str:
+    """在哪一类位置（闭集）：文件夹名隐去之后，排查「外置盘拔掉了」「网络盘慢」仍要看得出来。"""
+    raw = os.path.realpath(path)
+    if _in_home(raw):
+        return "home"
+    if raw.startswith(("\\\\", "//")):
+        return "network"
+    if raw.startswith(("/Volumes/", "/media/", "/run/media/", "/mnt/")):
+        return "mounted_volume"
+    drive = os.path.splitdrive(raw)[0].lower()
+    if drive and drive != os.environ.get("SystemDrive", "C:").lower():
+        return "other_drive"
+    return "system_disk"
 
 
 def _long_paths_enabled() -> int | str | None:
@@ -2527,6 +2592,7 @@ def collect_storage(src: Sources, opts: DetailOptions, scrub: Scrubber) -> list[
         doc["project_dir"] = {
             "path": str(p),
             "path_length": len(str(p)),
+            "location": _location(p),
             "exists": p.is_dir(),
             "writable": os.access(p, os.W_OK) if p.exists() else False,
             "disk": _disk(p),
@@ -3201,8 +3267,9 @@ def _declare_utf8(text: str) -> str:
 
 def collect_source(src: Sources, opts: DetailOptions, scrub: Scrubber) -> list[Item]:
     items: list[Item] = []
-    code_scrub = Scrubber(source_mode=True)
-    full_scrub = Scrubber()
+    roots = outside_roots(src.project)
+    code_scrub = Scrubber(source_mode=True, roots=roots)
+    full_scrub = Scrubber(roots=roots)
     index = []
     stat_failed: list[str] = []
     ids: dict[str, FileId] = {}
@@ -3562,7 +3629,7 @@ DEFAULT_COLLECTORS: list[tuple[str, str, Callable]] = [
 
 def collect(src: Sources, opts: DetailOptions) -> list[Item]:
     """全部 detail 文件。某一类采集失败只让那一类变成一份 `collection_error`。"""
-    scrub = Scrubber()
+    scrub = Scrubber(roots=outside_roots(src.project))
     plan = list(DEFAULT_COLLECTORS)
     if opts.source:
         plan.append(("source", "optional-source.zip", collect_source))
