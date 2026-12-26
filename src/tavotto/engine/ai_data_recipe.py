@@ -2600,21 +2600,16 @@ def _time_name(c: str) -> bool:
 def _nth_rows(s: adf.DataSummary, c: str) -> bool:
     """这一列每格写着第几个样本（`n = 1`、`axon = 2`）。"""
     j = s.columns.index(c)
-    return bool(s.rows) and conventions.nth_rows([r[j] for r in s.rows])
+    return conventions.nth_rows(r[j] for r in s.rows)
 
 
 def _unnamed_serials(s: adf.DataSummary, c: str) -> bool:
     """没有列名的标签列，写的是编号（`sub01`、`sub02`…）：是个体，不是一组数。"""
+    if not re.fullmatch(r"col\d+", c) or s.per_column[c].kind != "text" or len(s.rows) < 2:
+        return False
     j = s.columns.index(c)
     names = [r[j].strip() for r in s.rows]
-    return (
-        bool(re.fullmatch(r"col\d+", c))
-        and s.per_column[c].kind == "text"
-        and len(names) >= 2
-        and all(names)
-        and len(set(names)) == len(names)
-        and adf.serial_like(names)
-    )
+    return all(names) and len(set(names)) == len(names) and adf.serial_like(names)
 
 
 def _only_counts(s: adf.DataSummary, c: str) -> bool:
@@ -3044,8 +3039,7 @@ def _channel_candidates(profile, entry, values, confirmed, pairs):
         stack_xs=xs,
         stack_labels=labels,
     )
-    if validate_recipe(profile, rec, confirmed=confirmed, values=values):
-        return None
+    # enforce_order 已按原值校验配方。提前再验一次会把同一张多通道表展开两遍。
     kept = enforce_order(profile, [rec], confirmed=confirmed, values=values).kept
     if not kept:
         return None

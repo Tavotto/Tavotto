@@ -5,7 +5,11 @@ from __future__ import annotations
 
 import pytest
 
-from tavotto.engine import ai_data_figure as adf, ai_data_recipe as recipe
+from tavotto.engine import (
+    ai_data_conventions as conventions,
+    ai_data_figure as adf,
+    ai_data_recipe as recipe,
+)
 from tests.test_ai_data_propose import commit, project, propose  # noqa: F401
 from tests.test_ai_data_xlsx_layers import book, read
 
@@ -92,3 +96,45 @@ def test_explicit_choice_can_use_the_normalised_series(tmp_path):
         picks={"x": s.columns[0], "y": s.columns[2]},
     )
     assert out.items[0].recipe.y == (s.columns[2],) and not out.items[0].recipe.stack_xs
+
+
+def test_one_candidate_only_expands_independent_clocks_once(tmp_path, monkeypatch):
+    """一个通道配方就够时，只展开一次整表，仍让 enforce_order 做取值校验。"""
+    path = book(tmp_path, traces())
+    source = read(path)
+    profile = adf.profile_folder(tmp_path)
+    expanded = []
+    apply_stack = adf.apply_stack
+
+    def track(*args, **kwargs):
+        header, rows = apply_stack(*args, **kwargs)
+        expanded.append(len(rows))
+        return header, rows
+
+    monkeypatch.setattr(adf, "apply_stack", track)
+    out = recipe.default_candidates(
+        profile, table=path.name, sheet="Raw", confirmed=recipe.Confirmed(), values=source
+    )
+    assert len(out.items) == 1 and out.items[0].recipe.channel_panels
+    assert expanded == [19]
+
+
+@pytest.mark.parametrize(
+    "mismatch",
+    ["3.2", "n = 7", "axon = 2", "n = " + "1" * 5000],
+    ids=["signal", "gap", "other", "out_of_range"],
+)
+def test_a_counter_stops_at_the_first_contradicting_value(mismatch):
+    def samples():
+        yield "n = 1"
+        yield mismatch
+        pytest.fail("已经遇到不连续的值，不应再遍历整列")
+
+    assert not conventions.nth_rows(samples())
+
+
+def test_a_counter_requires_at_least_two_labels_and_checks_the_final_one():
+    assert not conventions.nth_rows(iter(()))
+    assert not conventions.nth_rows(iter(["重复 1"]))
+    assert conventions.nth_rows(iter(["Rep 01", "REP 02", "rep 03"]))
+    assert not conventions.nth_rows(iter(["重复 1", "重复 2", "重复 4"]))

@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 import statistics
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 #: `FigureRecipe.convention` 的闭集
 CONVENTIONS = (
@@ -392,15 +392,26 @@ _COMPARED_TO = re.compile(
 )
 
 
-def nth_rows(cells: Sequence[str]) -> bool:
+def nth_rows(cells: Iterable[str]) -> bool:
     """这一列每格都写着第几个样本（`n = 1`、`n = 2`…，`axon = 1`…，`Replicate 1`、`重复 2`…，从 1 起连着编号，至少两行）：行只是样本，不是横轴。"""
-    found = [_NTH_ROW.match(c.strip()) or _NTH_REPLICATE.match(c.strip()) for c in cells]
-    return (
-        len(found) >= 2
-        and all(found)
-        and len({m["word"].casefold() for m in found}) == 1
-        and [int(m["n"]) for m in found] == list(range(1, len(found) + 1))
-    )
+    # 数值通道常有上万行。只要遇到一个反例，这一列就不可能是连续样本编号。
+    word = None
+    count = 0
+    for count, cell in enumerate(cells, 1):
+        text = cell.strip()
+        match = _NTH_ROW.match(text) or _NTH_REPLICATE.match(text)
+        if not match:
+            return False
+        tag = match["word"].casefold()
+        if word is not None and tag != word:
+            return False
+        word = tag
+        try:
+            if int(match["n"]) != count:
+                return False
+        except ValueError:  # 过长的数字串不是样本编号。
+            return False
+    return count >= 2
 
 
 def _bare(names: Sequence[str]) -> bool:
