@@ -5575,8 +5575,9 @@ export type QuickLayoutSpecChange =
 export type QuickLayoutResponse =
   | {
       ok: true
-      panels: { key: string; patches: { gid: string; prop: string; value: unknown }[]; box: [number, number, number, number] }[]
-      labels: { key: string; x: number; y: number }[]
+      panels: { key: string; patches: { gid: string; prop: string; value: unknown }[]; box: [number, number, number, number]; index?: number }[]
+      /** `index`：整页连续编号时这个标签是第几个字母（0 = a）；缺席 = 按数组顺序。`panels[].index` = 这张图的第一个字母 */
+      labels: { key: string; x: number; y: number; index?: number }[]
       notes: { code: QuickLayoutNoteCode; ref: string; count?: number }[]
       spec_changes: QuickLayoutSpecChange[]
       /** 页面收紧到「内容外框 + 页边距」：一键排版的结果就是最终那张图（ADR 0199 §五） */
@@ -5652,6 +5653,8 @@ function isQuickLayoutGrid(g: unknown): boolean {
   )
 }
 
+const isLetterIndex = (v: unknown): boolean => v === undefined || (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < 26)
+
 /** 成功体 / 失败体的形状核对：形状不对 = 没拿到，不是「排好了」 */
 function isQuickLayoutResponse(body: Record<string, unknown>): boolean {
   if (body.replay_required !== undefined && typeof body.replay_required !== 'boolean') return false
@@ -5674,12 +5677,13 @@ function isQuickLayoutResponse(body: Record<string, unknown>): boolean {
         isRec(p) &&
         isStr(p.key) &&
         isBox(p.box) &&
+        isLetterIndex(p.index) &&
         Array.isArray(p.patches) &&
         p.patches.every((x) => isRec(x) && isStr(x.gid) && isStr(x.prop) && 'value' in x),
     ) &&
     Array.isArray(body.labels) &&
     body.labels.every(
-      (l) => isRec(l) && isStr(l.key) && typeof l.x === 'number' && Number.isFinite(l.x) && typeof l.y === 'number' && Number.isFinite(l.y),
+      (l) => isRec(l) && isStr(l.key) && isLetterIndex(l.index) && typeof l.x === 'number' && Number.isFinite(l.x) && typeof l.y === 'number' && Number.isFinite(l.y),
     ) &&
     isRec(body.page) &&
     typeof body.page.w === 'number' && Number.isFinite(body.page.w) && body.page.w > 0 &&

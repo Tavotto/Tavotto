@@ -1836,16 +1836,25 @@ def plan(
         else {"w": round(tw, 3), "h": round(page_height(), 3)}
     )
     grid_out = _grid_out(grid, by_ref)
+    labels = [{"key": by_ref[lab["ref"]], "x": lab["x"], "y": lab["y"]} for lab in labels]
+    numbers = _number_page(panels, labels, grid_out)
+    # 前端按返回的顺序落标签；带了 `index` 就按它取字母（没带 = 从前那样按顺序）
+    labels = [{**lab, **({"index": numbers[lab["key"]]} if numbers else {})} for lab in labels]
     if intent_info is not None and clean_intent is not None:
         intent_info = _with_layout(intent_info, clean_intent, grid_out, by_ref)
     return {
         "ok": True,
         "page": page_out,
         "panels": [
-            {"key": p.key, "patches": p.patches, "box": [round(v, 3) for v in p.box]}
+            {
+                "key": p.key,
+                "patches": p.patches,
+                "box": [round(v, 3) for v in p.box],
+                **({"index": numbers[p.key]} if p.key in numbers else {}),
+            }
             for p in panels
         ],
-        "labels": [{"key": by_ref[lab["ref"]], "x": lab["x"], "y": lab["y"]} for lab in labels],
+        "labels": labels,
         "notes": notes,
         "grid": grid_out,
         # 按规范修了哪几类（`fix_spec` 关着时为空）
@@ -1870,6 +1879,49 @@ def _inner_widths(manifest: dict | None) -> dict[str, float]:
         return {m.gid: m.plot[2] - m.plot[0] for m in quicklayoutfig.analyze(manifest or {}).mains}
     except ValueError:
         return {}
+
+
+def _number_page(panels: list[Panel], labels: list[dict], grid: dict | None) -> dict[str, int]:
+    """整页序号连续（维护者 2026-12-26 定）：按阅读顺序，画布上加序号的图占一个字母，自带序号的图有几个占几个。
+
+    自带的写成 `text` 覆盖，括号、大小写照原来的写法；脚本不动。返回 `{图: 第一个字母的序号}`。一张自带序号的都没有、或者超过
+    `quicklayoutfig.MAX_LETTERS` 个 = 空，什么都不改。`labels` 的 `key` 已是画布对象 id。"""
+    own: dict[str, list] = {}
+    for p in panels:
+        if _has_own_labels(p.manifest):
+            own[p.key] = sorted(quicklayoutfig.analyze(p.manifest or {}).labels, key=lambda x: x.letter)  # fmt: skip
+    outside = {x["key"] for x in labels}
+    if (
+        not own
+        or sum(map(len, own.values())) + len(outside - own.keys()) > quicklayoutfig.MAX_LETTERS
+    ):
+        return {}
+    cells = (grid or {}).get("cells") or {}
+    first: dict[str, int] = {}
+    n = 0
+    for p in sorted(panels, key=lambda q: cells.get(q.key) or [q.box[1], q.box[0]]):
+        if p.key not in own and p.key not in outside:
+            continue
+        first[p.key] = n
+        if p.key not in own:
+            n += 1
+            continue
+        patches = p.patches
+        texts = {e.get("gid"): e for e in (p.manifest or {}).get("elements") or []}
+        for lab in own[p.key]:
+            was = next(
+                str(f["value"]) for f in texts[lab.gid]["editable"] if f.get("prop") == "text"
+            )
+            old = chr(97 + lab.letter)
+            new = chr(97 + n)
+            text = was.replace(old, new) if old in was else was.replace(old.upper(), new.upper())
+            if text != was:
+                patches = _upsert(patches, lab.gid, "text", text)
+            n += 1
+        if patches is not p.patches:
+            p.patches = patches
+            _render(p, patches)
+    return first
 
 
 def _has_own_labels(manifest: dict | None) -> bool:

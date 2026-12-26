@@ -189,6 +189,8 @@ export function inFigureScope(doc: FigureDocument): boolean {
 
 /** 子图标签字母：优先按返回的标签顺序（(a)(b)…），退到面板顺序 */
 function letterOf(ref: string, res: Extract<QuickLayoutResponse, { ok: true }>): string {
+  const numbered = res.panels.find((p) => p.key === ref)?.index
+  if (numbered !== undefined) return String.fromCharCode(97 + numbered)
   let i = res.labels.findIndex((l) => l.key === ref)
   if (i < 0) i = res.panels.findIndex((p) => p.key === ref)
   return String.fromCharCode(97 + Math.max(0, i))
@@ -919,7 +921,7 @@ export function applyPlanToDoc(
     if (obj?.type === 'panel') landPanelResult(d, obj, p.patches, p.box)
   }
   res.labels.forEach((l, i) => {
-    d.objects.push(makeSubLabel(i, l.x, l.y, d.profile))
+    d.objects.push(makeSubLabel(l.index ?? i, l.x, l.y, d.profile))
   })
   // 页面跟着内容收紧（同一条历史，⌘Z 一次撤回）
   // 注意：这里**不**置 `page.userSized`——那是「用户自己定过画布大小」的记号，排版自己写的不算

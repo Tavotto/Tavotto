@@ -22,6 +22,8 @@ from dataclasses import dataclass, field
 PT_MM = 25.4 / 72.0
 #: 认作「脚本画的子图标签」的文字：`(a)`、`a`、`A)`、`a.`——一个字母，可带括号 / 右括号 / 句点
 LABEL_RE = re.compile(r"^\(?([A-Za-z])\)?\.?$")
+#: 整页连续编号最多编到第几个字母（a–t）；也是不从 a 起的序号认到哪为止
+MAX_LETTERS = 20
 #: 标签左上角到它那组轴文字外沿左上角之间的竖向空隙（mm）
 LABEL_PAD_MM = 0.4
 #: 两行的列分界相差不超过图宽的这个比例 = 本来就想对齐（手摆歪了一点），归同一列组
@@ -240,9 +242,14 @@ def _label_candidates(elements: list[dict], size) -> list[tuple[dict, int, Rect]
 
 
 def _assign_labels(cands: list[tuple[dict, int, Rect]], plots: dict[str, Rect]) -> list[Label]:
-    """认得出的脚本标签：字母从 a 起连续、至少两个，每个都在某个主轴的左上方、各管各的轴。任何一条不满足 = 空（认不出）。"""
+    """认得出的脚本标签：字母连续、至少两个，每个都在某个主轴的左上方、各管各的轴。任何一条不满足 = 空（认不出）。
+
+    不要求从 a 起：几张图排成一页时序号按整页连续编（`quicklayout._number_page`），再点一次要照样认得。不从 a 起的只认到
+    `MAX_LETTERS`，后面的 u v w、x y z 多半是变量名。"""
     letters = sorted(c[1] for c in cands)
-    if len(cands) < 2 or letters != list(range(len(cands))):
+    if len(cands) < 2 or letters != list(range(letters[0], letters[0] + len(cands))):
+        return []
+    if letters[0] > 0 and letters[-1] >= MAX_LETTERS:
         return []
     out: list[Label] = []
     for e, letter, r in cands:

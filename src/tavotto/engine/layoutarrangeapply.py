@@ -321,7 +321,9 @@ def apply_plan_to_canvas(
     family = sub_label_family(canvas) if res.get("labels") else None
     spec = _spec_of_binding(canvas.get("profile")) if res.get("labels") else None
     for i, lab in enumerate(res.get("labels") or []):
-        objects.append(make_sub_label(i, lab["x"], lab["y"], make_id(taken), family, spec))
+        objects.append(
+            make_sub_label(lab.get("index", i), lab["x"], lab["y"], make_id(taken), family, spec)
+        )
     page = canvas.setdefault("page", {})
     margin = page.get("margin") or 0
     need_w, need_h = float(res["page"]["w"]), float(res["page"]["h"])

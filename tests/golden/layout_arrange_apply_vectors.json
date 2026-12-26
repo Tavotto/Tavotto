@@ -2619,6 +2619,255 @@
      }
     }
    }
+  },
+  {
+   "name": "labels_with_index_are_numbered_across_the_page",
+   "canvas": {
+    "page": {
+     "w": 200,
+     "h": 150,
+     "margin": 5
+    },
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "x": 10,
+      "y": 10,
+      "w": 80,
+      "h": 60,
+      "fileId": "f1.pdf",
+      "fileKind": "pdf",
+      "nativeW": 80,
+      "nativeH": 60,
+      "script": "s.py",
+      "overrides": [
+       {
+        "gid": "axes_0.title",
+        "prop": "fontsize",
+        "value": 9
+       }
+      ]
+     },
+     {
+      "id": "p2",
+      "type": "panel",
+      "x": 10,
+      "y": 80,
+      "w": 80,
+      "h": 60,
+      "fileId": "f2.pdf",
+      "fileKind": "pdf",
+      "nativeW": 80,
+      "nativeH": 60,
+      "script": "s.py",
+      "overrides": [
+       {
+        "gid": "axes_0.title",
+        "prop": "fontsize",
+        "value": 9
+       }
+      ]
+     },
+     {
+      "id": "l1",
+      "type": "text",
+      "text": "(a)",
+      "x": 11,
+      "y": 11,
+      "w": 10,
+      "h": 5
+     },
+     {
+      "id": "l2",
+      "type": "text",
+      "text": " (b) ",
+      "x": 11,
+      "y": 81,
+      "w": 10,
+      "h": 5
+     },
+     {
+      "id": "l3",
+      "type": "text",
+      "text": "free text",
+      "x": 11,
+      "y": 11,
+      "w": 10,
+      "h": 5
+     },
+     {
+      "id": "s1",
+      "type": "shape",
+      "x": 150,
+      "y": 100,
+      "w": 30,
+      "h": 20
+     }
+    ]
+   },
+   "res": {
+    "ok": true,
+    "panels": [
+     {
+      "key": "p1",
+      "patches": [
+       {
+        "gid": "figure",
+        "prop": "size_mm",
+        "value": [
+         85,
+         60
+        ]
+       }
+      ],
+      "box": [
+       10,
+       10,
+       85,
+       60
+      ]
+     },
+     {
+      "key": "p2",
+      "patches": [
+       {
+        "gid": "figure",
+        "prop": "size_mm",
+        "value": [
+         85,
+         60
+        ]
+       }
+      ],
+      "box": [
+       98,
+       10,
+       85,
+       60
+      ]
+     }
+    ],
+    "labels": [
+     {
+      "key": "p1",
+      "x": 11,
+      "y": 11,
+      "index": 0
+     },
+     {
+      "key": "p2",
+      "x": 99,
+      "y": 11,
+      "index": 3
+     }
+    ],
+    "page": {
+     "w": 193,
+     "h": 80
+    },
+    "notes": [],
+    "grid": null,
+    "spec_changes": []
+   },
+   "expected": {
+    "page": {
+     "w": 193.0,
+     "h": 125.0,
+     "margin": 5
+    },
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "x": 10,
+      "y": 10,
+      "w": 80.0,
+      "h": 60.0,
+      "fileId": "f1.pdf",
+      "fileKind": "pdf",
+      "nativeW": 80,
+      "nativeH": 60,
+      "script": "s.py",
+      "overrides": [
+       {
+        "gid": "figure",
+        "prop": "size_mm",
+        "value": [
+         85,
+         60
+        ]
+       }
+      ]
+     },
+     {
+      "id": "p2",
+      "type": "panel",
+      "x": 98,
+      "y": 10,
+      "w": 80.0,
+      "h": 60.0,
+      "fileId": "f2.pdf",
+      "fileKind": "pdf",
+      "nativeW": 80,
+      "nativeH": 60,
+      "script": "s.py",
+      "overrides": [
+       {
+        "gid": "figure",
+        "prop": "size_mm",
+        "value": [
+         85,
+         60
+        ]
+       }
+      ]
+     },
+     {
+      "id": "l3",
+      "type": "text",
+      "text": "free text",
+      "x": 11,
+      "y": 11,
+      "w": 10,
+      "h": 5
+     },
+     {
+      "id": "s1",
+      "type": "shape",
+      "x": 150,
+      "y": 100,
+      "w": 30,
+      "h": 20
+     },
+     {
+      "id": "t_new1",
+      "type": "text",
+      "text": "(a)",
+      "x": 11,
+      "y": 11,
+      "w": 10,
+      "h": 5,
+      "sizePt": 10,
+      "color": "#000000",
+      "align": "left",
+      "bold": true
+     },
+     {
+      "id": "t_new2",
+      "type": "text",
+      "text": "(d)",
+      "x": 99,
+      "y": 11,
+      "w": 10,
+      "h": 5,
+      "sizePt": 10,
+      "color": "#000000",
+      "align": "left",
+      "bold": true
+     }
+    ]
+   }
   }
  ]
 }
