@@ -11,7 +11,8 @@
   渲染环境、运行记录、桌面壳与安装信息、存储坑、前端 console 环、显示环境、网络概况；
 * 勾选才收（`DetailOptions`，默认全 false、不记忆）：A 脚本源码、B 系统崩溃报告、C 会话损坏副本的内容；
 * **始终处理**（`Scrubber`，发送包所有新文件）：家目录 → `~`、系统用户名 → `<user>`，秘密
-  （凭证 / cookie / nonce / API key / token / 代理 userinfo）一律去掉。项目文件夹名、文件名、图里的文字保留。
+  （凭证 / cookie / nonce / API key / token / 代理 userinfo）一律去掉。文件名、图里的文字与家目录内的项目文件夹名保留；
+  家目录以外的项目文件夹路径换成代号（`outside_roots`）。
 
 体积：每类一个份额；总量超限时 `fit` 按优先级从低往高截断（勾选项最低：C < B < A，之后才是默认项
 的末尾几类），截断写进 manifest 的 `truncated`。核心文件（report.json 等）不截。
