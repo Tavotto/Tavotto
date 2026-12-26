@@ -181,3 +181,16 @@ def test_the_error_bars_lie_along_the_value_axis(tmp_path):
     assert R.FigureRecipe.from_dict(top.to_dict()) == top
     script = T.render_recipe_script(entry, top, data_rel="t.csv", stem="t").script
     assert "centers, pos, xerr=errs" in script and "yerr=" not in script
+
+
+def test_single_treatments_and_mixtures_are_separate_groups(tmp_path):
+    cols = ["DrugA-1", "DrugA-2", "DrugB", "DrugC", "DrugA + DrugB", "DrugA + DrugC"]
+    rows = [[i + 1, *[(i + j) % 7 for j in range(len(cols))]] for i in range(7)]
+    top = _items(tmp_path, ["Replicates", *cols], rows)[0]
+    assert top["values"]["family"] == "comparison"
+    assert top["values"]["y"] == cols
+
+
+@pytest.mark.parametrize("extra", ["Time", "A + D", "A + A", "20", "mean", "A + "])
+def test_combination_evidence_must_cover_every_column(extra):
+    assert not C.all_conditions(["A", "B", "C", "A + B", "B + C", extra])

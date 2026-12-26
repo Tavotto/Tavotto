@@ -140,8 +140,8 @@
      "bar_points"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A3:U11",
     "header_rows": [

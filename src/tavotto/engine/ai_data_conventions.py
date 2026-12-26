@@ -172,9 +172,34 @@ _UNTREATED = re.compile(
 )
 
 
+def _combination_groups(cols: Sequence[str]) -> bool:
+    """单独处理和组合同时出现。每个组合成分都要有单独列，每个单独列也要出现在组合中。
+    例如 A-1、A-2、B、C、A + B、A + C。后缀只在核对名字时略过，列不合并。
+    """
+    if sum("+" in c for c in cols) < 2 or not unnamed_axis_free(cols):
+        return False
+    singles = set()
+    mixtures = set()
+    for col in cols:
+        parts = tuple(part.strip() for part in col.split("+"))
+        if not all(
+            re.fullmatch(r"[\w.-]+", token) and any(ch.isalpha() for ch in token) for token in parts
+        ):
+            return False
+        if len(parts) == 1:
+            singles.add(re.sub(r"[-_]\d+$", "", parts[0]))
+        elif len(set(parts)) != len(parts):
+            return False
+        else:
+            mixtures.add(frozenset(parts))
+    return len(mixtures) >= 2 and singles == set().union(*mixtures)
+
+
 def all_conditions(cols: Sequence[str]) -> bool:
     """至少三列，而且**每一个**列名都在说一种处理条件，其中至少两个写明加了什么（`-drug, uninfected, 5 µM EFV, 20 µM EFV`）：
     一列横轴都没有，各列是各条件的一组观测。只要有一列说的不是条件（时间、波长、编号）就不算。"""
+    if _combination_groups(cols):
+        return True
     treated = [bool(_SIGNED.match(c.strip()) or _DOSED.match(c.strip())) for c in cols]
     return (
         len(cols) >= 3
