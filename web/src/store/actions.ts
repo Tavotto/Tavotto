@@ -38,7 +38,7 @@ import { CHECK_PROFILE_ID } from '@/lib/profile'
 import { useJournalCatalogStore } from './journalCatalogStore'
 import { applyCanvasVersion } from './canvasVersionRecipe'
 import { fitInCell, rectsOverlap, type Cell } from '@/lib/batchGrid'
-import { markPageView } from '@/lib/figuresOf'
+import { markPageView, singleFigureOf } from '@/lib/figuresOf'
 import { announceAutoFit, applyMoves, planFigureAdd, type AutoFitPlan } from '@/lib/figureAutoFit'
 import {
   FIGURE_FRAME_VERSION,
@@ -1374,7 +1374,7 @@ export function setPageSize(w: number, h: number) {
 
 /**
  * 选一本期刊（ADR 0155）：**一次提交**写绑定（中性底 + 该期刊的覆盖 + 出处）并把页宽跟到该期刊最近的一栏——
- * 撤销一步全回去。期刊没规定栏宽就只写绑定，页宽不动。确认只用胶囊 toast（不推挤版面）。
+ * 撤销一步全回去。期刊没规定栏宽、或变窄会裁到已排好的内容，就只写绑定，页宽不动。确认只用胶囊 toast（不推挤版面）。
  */
 export function selectJournal(journalId: string, v2: V2Patch | null = null): void {
   const d0 = doc()
@@ -1414,8 +1414,21 @@ function journalPrevOf(d0: ReturnType<typeof doc>): JournalPrev | undefined {
       }
 }
 
-function commitJournalPick(pick: { binding: SpecBinding; pageW: number | null; label: string }): void {
+/** 页面变窄到 `w` 会不会裁掉现在完整在页面里的东西。单图编辑没有页面（导出是图本身），不会裁；原来就越界的不算这次裁的 */
+function narrowingClips(d: ReturnType<typeof doc>, w: number): boolean {
+  if (w >= d.page.w || singleFigureOf(d)) return false
+  const eps = 0.05
+  return d.objects.some((o) => {
+    if (o.hidden) return false
+    const right = Math.max(o.x, o.x + o.w)
+    return right <= d.page.w + eps && right > w + eps
+  })
+}
+
+function commitJournalPick(picked: { binding: SpecBinding; pageW: number | null; label: string }): void {
   const d0 = doc()
+  // 会裁到已排好的内容就不动页宽（维护者 2026-12-26 定）：宽度不合栏宽由「问题」栏照常提示
+  const pick = picked.pageW != null && narrowingClips(d0, picked.pageW) ? { ...picked, pageW: null } : picked
   const p0 = d0.profile
   // 期刊把页宽设成了多少：「不按期刊」只在页宽仍是它时才退回原页宽
   // 新期刊没给页宽（pageW = null）时沿用已记的 setW：当前页宽可能是用户手改的，不能把它当成「期刊设的」

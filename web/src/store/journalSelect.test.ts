@@ -55,6 +55,38 @@ describe('选期刊', () => {
     expect(depth()).toBe(before)
   })
 
+  describe('页面变窄会裁到已排好的内容时，页宽不动', () => {
+    const put = (...boxes: [x: number, w: number][]) =>
+      s().commit(literal('放入'), (d) => {
+        d.page = { ...d.page, w: 130 }
+        d.objects = boxes.map(([x, w], i) => ({
+          id: `p${i}`, type: 'panel', x, y: i * 40, w, h: 30, fileId: `p${i}.pdf`, fileKind: 'pdf', nativeW: w, nativeH: 30, overrides: [],
+        })) as never
+      })
+
+    it('原来在页面里、换栏宽后会越界：绑定照写，页宽留着，提示不说改了页宽', () => {
+      put([1.5, 127], [1.5, 60])
+      selectJournal('fx-cols-inherit') // 130 → 121 会裁掉第一张
+      expect(s().doc.profile?.journalRef?.id).toBe('fx-cols-inherit')
+      expect(s().doc.page.w).toBe(130)
+      expect(useUiStore.getState().status).toMatchObject({ key: 'journal.picked' })
+      clearJournal()
+      expect(s().doc.page.w).toBe(130)
+    })
+
+    it('裁不到（含原来就越界的那张）：照旧换成栏宽', () => {
+      put([1.5, 119], [20, 200])
+      selectJournal('fx-cols-inherit')
+      expect(s().doc.page.w).toBe(121)
+    })
+
+    it('单图编辑没有页面，不会裁：照旧换成栏宽', () => {
+      put([1.5, 127])
+      selectJournal('fx-cols-inherit')
+      expect(s().doc.page.w).toBe(121)
+    })
+  })
+
   it('期刊没规定栏宽：只写绑定，页宽不动', () => {
     selectJournal('fx-delta')
     expect(s().doc.profile?.journalRef?.id).toBe('fx-delta')
