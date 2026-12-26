@@ -221,6 +221,9 @@ def test_model_matches_what_the_svg_backend_actually_emits(probe):
 _NODE_BAND = (0.85, 1.15)
 
 
+_ZERO_EMISSION_CASES = frozenset({"mesh_hidden", "mesh_hidden_axes", "scatter_sized_all_masked"})
+
+
 def test_node_model_matches_what_the_svg_backend_actually_emits(probe):
     """`node_count` 与后端**真的吐出来的元素数**对一次。
 
@@ -241,12 +244,11 @@ def test_node_model_matches_what_the_svg_backend_actually_emits(probe):
             + row["svg_delta_image"]
             + row["svg_delta_g"]
         )
-        if actual <= 0:
-            # **后端没为这个 artist 写任何数据层节点的那几格**（不可见 artist：
-            # `_iter_artists` 过滤掉它，后端也一个都不写）。带宽判据在这里问的
-            # 是另一个问题——0/0 会除零，而隐藏整个 axes 那一格差分还会是
-            # **-1**（带 artist 的图比对照图少一个容器 `<g>`）。两种都表示
-            # 「没有数据层节点」，判据要说的话是「模型也不该记账」。
+        if row["case"] in _ZERO_EMISSION_CASES:
+            # 后端没画出任何数据层元素（不可见 artist 为 0/-1；全 mask 或无色散点
+            # 只留一个空的 `<g>` 容器），模型也必须报 0。
+            assert row["svg_delta_path"] == 0 and row["svg_delta_use"] == 0
+            assert actual <= 1, f"{row['case']}: 后端竟然写出了 {actual} 个元素"
             assert model == 0, f"{row['case']}: 后端写出 {actual} 个，模型却记了 {model} 个"
             continue
         ratio = model / actual
@@ -383,8 +385,8 @@ def test_vertex_model_tracks_what_the_backend_writes(probe):
             # 已经是位图：两侧都该是 0 个顶点，比值没有意义
             assert (model, real) == (0, 0), f"{row['case']}: {(model, real)}"
             continue
-        if row["case"].startswith("mesh_hidden"):
-            # 不可见那两格：后端一个顶点都不写，模型也必须报 0。这里比的是
+        if row["case"] in _ZERO_EMISSION_CASES:
+            # 不可见 / 全 mask / 无色空绘：后端一个顶点都不写，模型也必须报 0。这里比的是
             # 「两侧都是 0」，不是比值——0/0 没有意义，而**恒等成立的判据挡不住
             # 任何东西**，所以它必须走一条自己的断言，不能混进带宽那条里。
             assert (model, real) == (0, 0), f"{row['case']}: {(model, real)}"
@@ -393,6 +395,166 @@ def test_vertex_model_tracks_what_the_backend_writes(probe):
         assert lo <= model / real <= hi, (
             f"{row['case']}: 模型 {model} vs 后端实际 {real}（比 {model / real:.3f}）"
         )
+
+
+#: 非共享集合内联字节估算允许偏离后端 `svg_delta_bytes` 的带宽。
+#: 实测覆盖 scatter_sized (0.99–1.01)、masked scatter (1.00)、contour (0.95)、
+#: polycollection (1.13)、linecoll (0.87)、mesh (1.29，小格均匀坐标较短)。
+_INLINE_BYTE_BAND = (0.80, 1.35)
+
+
+def test_inline_byte_model_tracks_what_the_backend_writes(probe):
+    """非共享集合的 `inline_bytes` 必须贴近后端真实写出的 SVG 字节；共享与空绘为 0。"""
+    lo, hi = _INLINE_BYTE_BAND
+    for row in probe["crosscheck"]:
+        model_b = row["model_inline_bytes"]
+        real_b = row["svg_delta_bytes"]
+        # 共享几何（`<use>`）、已是位图（`<image>`）、普通曲线与零绘制都不累计内联字节
+        if (
+            row["svg_delta_use"] > 0
+            or row["svg_delta_image"] > 0
+            or row["case"] == "lines"
+            or row["case"] in _ZERO_EMISSION_CASES
+        ):
+            assert model_b == 0, f"{row['case']}: 不该累计 inline_bytes，实得 {model_b}"
+            continue
+        assert real_b > 0, row
+        ratio = model_b / real_b
+        assert lo <= ratio <= hi, (
+            f"{row['case']}: 模型 {model_b:,} B vs 后端实际 {real_b:,} B（比 {ratio:.3f}）"
+        )
+
+
+def test_masked_scatter_crosscheck_matches_real_backend(probe):
+    """mask / NaN / 全 mask / 无色散点：模型与后端跳过的必须是同一批点。"""
+    rows = {r["case"]: r for r in probe["crosscheck"]}
+    full = rows["scatter_sized"]
+    assert full["model_primitives"] == full["svg_delta_path"] == 500
+    for name in ("scatter_sized_masked_x", "scatter_sized_nan_x", "scatter_sized_masked_s"):
+        row = rows[name]
+        assert row["svg_delta_path"] == 250, row
+        assert row["model_primitives"] == 250, row
+        assert row["model_vertices"] == 250 * 26, row
+        assert row["model_inline_bytes"] < full["model_inline_bytes"] * 0.55
+    all_masked = rows["scatter_sized_all_masked"]
+    assert all_masked["svg_delta_path"] == 0 and all_masked["model_primitives"] == 0, all_masked
+    assert all_masked["model_inline_bytes"] == 0, all_masked
+    for name in ("scatter_uniform_masked", "scatter_mapped_masked"):
+        row = rows[name]
+        assert row["svg_delta_use"] == 250 and row["model_primitives"] == 250, row
+        assert row["model_inline_bytes"] == 0, row
+
+
+def test_multi_panel_variable_size_scatter_is_caught_before_first_savefig(cases, probe):
+    """issue #3517 主场景：6 × 3 000 变大小散点必须在第一遍之前被判成 hybrid。"""
+    assert (
+        probe["budgets"]["TOTAL_VECTOR_INLINE_BYTES_BUDGET"] == pb.TOTAL_VECTOR_INLINE_BYTES_BUDGET
+    )
+    assert (
+        probe["budgets"]["TOTAL_VECTOR_INLINE_BYTES_TRIGGER"]
+        == pb.TOTAL_VECTOR_INLINE_BYTES_TRIGGER
+    )
+    plan = cases["multi_panel_sized_scatter"]
+    # 用例前提：逐族与 primitive / node 预算全都不越，只有图级内联字节触发线响
+    per_artist = plan["costs"]
+    assert len(per_artist) == 6
+    assert max(c["primitive_count"] for c in per_artist) <= pb.SCATTER_INSTANCE_BUDGET
+    assert max(c["vertex_count"] for c in per_artist) <= pb.COLLECTION_VERTEX_BUDGET
+    assert plan["estimated_primitives"] <= pb.TOTAL_VECTOR_PRIMITIVE_BUDGET
+    assert plan["estimated_nodes"] <= pb.TOTAL_VECTOR_NODE_BUDGET
+    assert plan["estimated_inline_bytes"] > pb.TOTAL_VECTOR_INLINE_BYTES_TRIGGER
+    assert plan["mode"] == pb.MODE_HYBRID, plan["detail"]
+    assert plan["reason"] == pb.REASON_COMPLEXITY_BUDGET
+    assert plan["rasterized_families"] == ["scatter"]
+    assert plan["vector_inline_bytes"] <= pb.TOTAL_VECTOR_INLINE_BYTES_BUDGET
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["three_panel_sized_scatter_plain", "three_panel_sized_scatter_styled"],
+)
+def test_three_panel_sized_scatter_stays_vector_below_trigger(cases, case):
+    """滞回带验证（PR #3580）：3 × 3 000 变大小散点估算 5.60 MiB，落在
+    `(5 MiB 收拢目标, 7 MiB 触发线]` 之间，plain 与 styled 都必须保持全矢量。"""
+    plan = cases[case]
+    assert (
+        pb.TOTAL_VECTOR_INLINE_BYTES_BUDGET
+        < plan["estimated_inline_bytes"]
+        <= pb.TOTAL_VECTOR_INLINE_BYTES_TRIGGER
+    ), plan
+    assert plan["mode"] == pb.MODE_VECTOR, f"{case}: {plan['detail']}"
+    assert plan["reason"] == pb.REASON_NORMAL
+    assert plan["rasterized_artist_count"] == 0
+
+
+def test_four_panel_styled_sized_scatter_triggers_hybrid_and_reduces_to_budget(cases):
+    """滞回带另一侧（PR #3580）：4 × 3 000 带样式变大小散点估算 7.46 MiB > 7 MiB
+    触发线，必须进 hybrid 并收拢到 5 MiB 目标以内。"""
+    plan = cases["four_panel_sized_scatter_styled"]
+    assert plan["estimated_inline_bytes"] > pb.TOTAL_VECTOR_INLINE_BYTES_TRIGGER, plan
+    assert plan["mode"] == pb.MODE_HYBRID, plan["detail"]
+    assert plan["reason"] == pb.REASON_COMPLEXITY_BUDGET
+    assert plan["rasterized_families"] == ["scatter"]
+    assert plan["vector_inline_bytes"] <= pb.TOTAL_VECTOR_INLINE_BYTES_BUDGET
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "small_sized_scatter",
+        "multi_panel_square_sized_scatter",
+        "multi_panel_uniform_scatter",
+        "multi_panel_mapped_scatter_small",
+        "multi_panel_masked_sized_scatter",
+        "multi_panel_nan_sized_scatter",
+        "multi_panel_all_masked_sized_scatter",
+    ],
+)
+def test_small_shared_and_masked_scatters_are_never_falsely_rasterized(cases, case):
+    """小图、共享 marker、轻量方形 marker 与大比例 mask/NaN 散点不得被误 rasterize。"""
+    plan = cases[case]
+    assert plan["mode"] == pb.MODE_VECTOR, f"{case}: {plan['detail']}"
+    assert plan["reason"] == pb.REASON_NORMAL
+    assert plan["rasterized_artist_count"] == 0
+    assert plan["vector_inline_bytes"] <= pb.TOTAL_VECTOR_INLINE_BYTES_TRIGGER
+
+
+def test_inline_byte_budget_only_collects_nonshared_layers_leaving_shared_scatter_vector(cases):
+    """混排图（4 格变大小 + 1 格共享 marker）：只收变大小层，绝不把共享散点也拉进来糊掉。"""
+    plan = cases["mixed_sized_and_shared_scatter"]
+    assert plan["mode"] == pb.MODE_HYBRID, plan["detail"]
+    assert plan["vector_inline_bytes"] <= pb.TOTAL_VECTOR_INLINE_BYTES_BUDGET
+    shared = [c for c in plan["costs"] if c["inline_bytes"] == 0 and c["family"] == "scatter"]
+    assert len(shared) == 1 and not shared[0]["should_rasterize"], plan["costs"]
+
+
+def test_long_smooth_unfilled_line_collection_stays_vector(cases):
+    """PR #3580 评审反例 1：6 × 60 000 点无填充平滑 `LineCollection` 在 SVG 后端会走
+    `path.should_simplify` 压缩到几十 KB，不得按未简化顶点计 7.55 MiB 而误转 hybrid；
+    对照：同等 6 × 60 000 点带填充（`facecolor` 非空，后端关闭简化）仍需被拦进 hybrid。"""
+    smooth = cases["long_smooth_line_collection"]
+    assert smooth["mode"] == pb.MODE_VECTOR, smooth["detail"]
+    assert smooth["reason"] == pb.REASON_NORMAL
+    assert smooth["rasterized_artist_count"] == 0
+    assert smooth["estimated_inline_bytes"] == 0
+
+    filled = cases["long_filled_line_collection"]
+    assert filled["estimated_inline_bytes"] > pb.TOTAL_VECTOR_INLINE_BYTES_TRIGGER
+    assert filled["mode"] == pb.MODE_HYBRID, filled["detail"]
+    assert filled["reason"] == pb.REASON_COMPLEXITY_BUDGET
+    assert filled["vector_inline_bytes"] <= pb.TOTAL_VECTOR_INLINE_BYTES_BUDGET
+
+
+def test_masked_heterogeneous_collection_preserves_large_surviving_polygon(cases):
+    """PR #3580 评审反例 2：100 条多边形里唯一有限偏移对应 500 000 顶点巨型多边形、其余
+    99 条 5 顶点被 NaN 遮掉——不得按均值缩减成 ~5 005 顶点而漏判。"""
+    plan = cases["masked_heterogeneous_polycollection"]
+    assert plan["estimated_primitives"] == 1
+    assert plan["estimated_vertices"] >= 500_000, plan
+    assert plan["estimated_inline_bytes"] > pb.TOTAL_VECTOR_INLINE_BYTES_TRIGGER, plan
+    assert plan["mode"] == pb.MODE_HYBRID, plan["detail"]
+    assert plan["reason"] == pb.REASON_COMPLEXITY_BUDGET
+    assert plan["rasterized_families"] == ["poly"]
 
 
 def test_vertex_sampling_covers_the_whole_collection_not_just_one_end(probe):

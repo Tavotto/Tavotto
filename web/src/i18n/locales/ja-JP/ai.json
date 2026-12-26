@@ -1107,6 +1107,7 @@
       "errColumn": "エラーバーは“{{column}}”列から取得",
       "errMissing": "{{count}} か所は値が 1 つのみのため、エラーバーを算出できません",
       "errMissingOne": "“{{label}}”は値が 1 つのみのため、エラーバーを算出できません",
+      "unitMeans": "平均値と誤差は「{{column}}」の {{n}} 個の対象から、各対象を同じ重みで算出",
       "bandMissing": "{{count}} か所は値が 1 つのみのため、誤差帯を算出できません",
       "bandMissingOne": "“{{label}}”は値が 1 つのみのため、誤差帯を算出できません",
       "listJoin": "、",

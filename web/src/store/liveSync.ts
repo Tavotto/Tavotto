@@ -278,6 +278,8 @@ export function recoverAfterReconnect(): void {
   const now = Date.now()
   if (now - lastRecovery < RECONNECT_THROTTLE_MS) return
   lastRecovery = now
+  const render = useRenderStore.getState()
+  for (const fileId of Object.keys(render.building)) render.settleBuilding(fileId)
   void refreshAssetsAndSync()
 }
 

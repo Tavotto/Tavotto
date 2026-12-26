@@ -1,4 +1,42 @@
 {
+  "announcement": {
+    "badge": {
+      "pro": "{{pro}}",
+      "early": "Accesso anticipato {{pro}}",
+      "experimental": "Sperimentale"
+    },
+    "diagram": {
+      "title": "Disegna uno schema completo da zero",
+      "body": "Descrivi l’argomento: il tuo abbonamento IA disegna l’intera figura in formato vettoriale, e puoi continuare a modificarla.",
+      "action": "Disegna uno schema",
+      "sample": "Principio del tubo di calore"
+    },
+    "dismiss": "Non ora",
+    "done": "Fine",
+    "gallery": {
+      "title": "Una galleria di grafici professionali",
+      "body": "Scegli un grafico dalla galleria e sostituisci i dati con i tuoi. Ci sono tredici nuovi tipi specialistici."
+    },
+    "learnPro": "Scopri {{pro}}",
+    "next": "Avanti",
+    "origin": {
+      "title": "Apri e modifica i grafici di Origin",
+      "body": "Apri direttamente un progetto .opju e modificane curve e dati. Il file originale resta invariato."
+    },
+    "page": "{{index}} di {{count}}",
+    "preview": {
+      "title": "Chiedi, regola e guarda il risultato sulla figura",
+      "body": "Collega un’IA: puoi selezionare e regolare le risposte dell’assistente, e il risultato appare subito sulla figura.",
+      "sample": "Pronta per l’invio?",
+      "minFont": "Corpo minimo"
+    },
+    "styleBrush": {
+      "title": "Riutilizza lo stile di una figura con un clic",
+      "body": "Il pennello di stile salva colori, linee e caratteri di una figura e li applica a qualsiasi altra figura su cui fai clic.",
+      "action": "Apri il pennello di stile",
+      "sample": "Stile articolo"
+    }
+  },
   "closeGuard": {
     "body": "Vuoi salvare prima di chiudere? Se non salvi, la bozza locale viene conservata e potrai ripristinarla la prossima volta.",
     "discard": "Non salvare",
@@ -3258,7 +3296,10 @@
         "name": "Revisione da commenti",
         "line": "Commenta la figura per ottenerne una versione rivista"
       },
-      "diagram": { "name": "Disegno di schemi", "line": "Uno schema completo da zero, accesso anticipato" },
+      "diagram": {
+        "name": "Disegno di schemi",
+        "line": "Uno schema completo da zero, accesso anticipato"
+      },
       "submission": {
         "name": "Verifica pre-invio",
         "line": "Confronto con le norme della rivista"

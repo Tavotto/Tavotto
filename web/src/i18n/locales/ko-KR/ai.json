@@ -1107,6 +1107,7 @@
       "errColumn": "오차 막대는 “{{column}}” 열의 값 사용",
       "errMissing": "값이 하나뿐인 위치 {{count}}곳은 오차 막대를 계산할 수 없음",
       "errMissingOne": "“{{label}}” 항목은 값이 하나뿐이라 오차 막대를 계산할 수 없음",
+      "unitMeans": "평균과 오차는 ‘{{column}}’의 대상 {{n}}개로 계산하며 각 대상의 가중치는 같음",
       "bandMissing": "값이 하나뿐인 위치 {{count}}곳은 오차 범위 띠를 계산할 수 없음",
       "bandMissingOne": "“{{label}}” 항목은 값이 하나뿐이라 오차 범위 띠를 계산할 수 없음",
       "listJoin": ", ",

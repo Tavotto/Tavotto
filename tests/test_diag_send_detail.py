@@ -4608,3 +4608,91 @@ class TestIssue1012BackendItems:
         assert net["proxy"]["no_proxy_entries"] == 5
         assert "NO_PROXY" not in net["proxy"]["env"] and "no_proxy" not in net["proxy"]["env"]
         assert net["proxy"]["env"]["HTTPS_PROXY"] == "http://proxy.example:8080"
+
+
+# ---------------------------------------------------------------------------
+# 家目录以外的项目（外置盘、D 盘、网络盘）：文件夹名不出门
+# ---------------------------------------------------------------------------
+class TestProjectsOutsideHomeAreNamedByToken:
+    FOLDER = "课题 Étude-张三"
+
+    def _roots(self, monkeypatch, tmp_path, *paths):
+        monkeypatch.setenv("HOME", str(tmp_path / "home"))
+        monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
+        monkeypatch.setattr(
+            diagnostics,
+            "project_roots",
+            lambda project=None: [(p, f"<project:{i}>") for i, p in enumerate(paths)],
+        )
+        return diagdetail.outside_roots(None)
+
+    def test_the_bundle_never_carries_the_folder(self, client, world, tmp_path):
+        base = tmp_path / self.FOLDER
+        base.mkdir()
+        proj = _project(client, base)
+        (tmp_path / "worker.log").write_text(
+            f'Traceback (most recent call last):\n  File "{proj}/fig_one.py", line 7, in main\nOSError: 打不开{proj}已停止\n',
+            encoding="utf-8",
+        )
+        _prep, z = _prepare(client, source=True)
+        blob = _blob(z)
+        assert self.FOLDER not in blob and "张三" not in blob
+        doc = json.loads(z.read("detail-storage.json"))["project_dir"]
+        assert doc["path"].startswith("<project:") and doc["disk"]["checked"] == doc["path"]
+        assert doc["disk"]["free_bytes"] > 0 and doc["writable"] is True
+        assert f'File "{doc["path"]}/fig_one.py", line 7' in blob  # 脚本相对项目的位置还在
+
+    def test_every_spelling_is_replaced(self, monkeypatch, tmp_path):
+        import unicodedata
+        from urllib.parse import quote
+
+        raw = f"/Volumes/DISK_X/{self.FOLDER}/proj"
+        s = diagdetail.Scrubber(roots=self._roots(monkeypatch, tmp_path, raw))
+        for form in ("NFC", "NFD"):
+            text = unicodedata.normalize(form, raw)
+            for v in (text, text.replace("/", "\\"), json.dumps(text)[1:-1], quote(text)):
+                assert s.text(f"at {v}/a.py") == "at <project:0>/a.py"
+        assert s.obj({raw: [f"{raw}/a.py"]}) == {"<project:0>": ["<project:0>/a.py"]}
+
+    def test_the_longest_root_wins(self, monkeypatch, tmp_path):
+        roots = self._roots(monkeypatch, tmp_path, "/Volumes/D/a", "/Volumes/D/a/b")
+        s = diagdetail.Scrubber(roots=roots)
+        assert s.text("/Volumes/D/a/b/x /Volumes/D/a/x") == "<project:1>/x <project:0>/x"
+
+    def test_a_project_directly_under_the_filesystem_root(self, monkeypatch, tmp_path):
+        roots = self._roots(monkeypatch, tmp_path, "/ConfidentialStudy")
+        s = diagdetail.Scrubber(roots=roots)
+        assert s.text('File "/ConfidentialStudy/a.py"') == 'File "<project:0>/a.py"'
+        assert s.obj({"path": "/ConfidentialStudy"}) == {"path": "<project:0>"}
+
+    def test_home_projects_and_bare_drives_stay_as_before(self, monkeypatch, tmp_path):
+        inside = str(tmp_path / "home" / "Documents" / "proj")
+        roots = self._roots(monkeypatch, tmp_path, inside, "D:\\", "/")
+        assert roots == ()
+        s = diagdetail.Scrubber(roots=roots)
+        kept = s.text(os.path.join(inside, "a.py"))
+        assert kept.replace("\\", "/") == "~/Documents/proj/a.py"
+        assert s.text("ID: 3 D:\\x / y") == "ID: 3 D:\\x / y"
+
+    def test_an_unplugged_drive_does_not_name_its_parent(self, monkeypatch, tmp_path):
+        monkeypatch.setenv("HOME", str(tmp_path / "home"))
+        # Windows 的家目录看 USERPROFILE；临时文件夹默认就在它下面
+        monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
+        gone = tmp_path / self.FOLDER / "a" / "b"
+        gone.parent.parent.mkdir()
+        got = diagdetail._disk(gone)
+        assert got["checked"] == "<parent:2>" and got["free_bytes"] > 0
+
+    @pytest.mark.skipif(os.name == "nt", reason="POSIX 的挂载点写法")
+    @pytest.mark.parametrize(
+        "path,kind",
+        [
+            ("/Volumes/D/p", "mounted_volume"),
+            ("/mnt/d/p", "mounted_volume"),
+            ("/opt/p", "system_disk"),
+        ],
+    )
+    def test_the_kind_of_place_is_still_known(self, monkeypatch, tmp_path, path, kind):
+        monkeypatch.setenv("HOME", str(tmp_path / "home"))
+        assert diagdetail._location(Path(path)) == kind
+        assert diagdetail._location(tmp_path / "home" / "p") == "home"

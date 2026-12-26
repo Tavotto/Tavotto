@@ -51,7 +51,7 @@ import { useProjectStore } from '@/store/projectStore'
 import { useAiStore } from '@/store/aiStore'
 import { useAgentConfirmStore } from '@/store/agentConfirmStore'
 import { useEnvStore } from '@/store/envStore'
-import { useRenderStore } from '@/store/renderStore'
+import { trackDirectRender, useRenderStore } from '@/store/renderStore'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
@@ -838,6 +838,25 @@ describe('SSE 重连恢复', () => {
     recoverAfterReconnect()
     await tick()
     expect(mockPanels).not.toHaveBeenCalled()
+  })
+
+  it('重连时清掉无在途请求的残留 building，但保留仍在途的直调渲染（#3621）', async () => {
+    mockPanels.mockResolvedValue(panels([]))
+    useRenderStore.getState().noteBuilding('orphan.png', { cold: true, cost: 'medium', phase: 'rendering' })
+    useRenderStore.getState().noteBuilding('active.png', { cold: true, cost: 'medium', phase: 'rendering' })
+
+    let release!: () => void
+    const inflight = trackDirectRender('active.png', () => new Promise<void>((r) => { release = r }))
+
+    recoverAfterReconnect()
+    await tick()
+
+    expect(useRenderStore.getState().building['orphan.png']).toBeUndefined()
+    expect(useRenderStore.getState().building['active.png']).toBeDefined()
+
+    release()
+    await inflight
+    expect(useRenderStore.getState().building['active.png']).toBeUndefined()
   })
 })
 

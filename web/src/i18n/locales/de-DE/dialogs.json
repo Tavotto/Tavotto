@@ -1,4 +1,42 @@
 {
+  "announcement": {
+    "badge": {
+      "pro": "{{pro}}",
+      "early": "{{pro}} Vorabzugang",
+      "experimental": "Experimentell"
+    },
+    "diagram": {
+      "title": "Ein ganzes Schema von Grund auf zeichnen",
+      "body": "Nennen Sie das Thema: Ihr eigenes KI-Abo zeichnet die gesamte Abbildung als Vektorgrafik, die Sie weiter bearbeiten können.",
+      "action": "Schema zeichnen",
+      "sample": "Wärmetransport im Wärmerohr"
+    },
+    "dismiss": "Nicht jetzt",
+    "done": "Fertig",
+    "gallery": {
+      "title": "Eine Galerie professioneller Diagramme",
+      "body": "Wählen Sie ein Diagramm aus der Galerie und setzen Sie Ihre eigenen Daten ein. Dreizehn Fachdiagramme sind neu."
+    },
+    "learnPro": "Mehr über {{pro}}",
+    "next": "Weiter",
+    "origin": {
+      "title": "Origin-Diagramme öffnen und bearbeiten",
+      "body": "Öffnen Sie ein .opju-Projekt direkt und bearbeiten Sie Kurven und Daten. Die Originaldatei bleibt unverändert."
+    },
+    "page": "{{index}} von {{count}}",
+    "preview": {
+      "title": "Fragen, anpassen und direkt in der Abbildung sehen",
+      "body": "Verbinden Sie eine KI: Die Antworten des Abbildungsassistenten lassen sich anklicken und anpassen, das Ergebnis erscheint sofort in der Abbildung.",
+      "sample": "Bereit zum Einreichen?",
+      "minFont": "Mindestschriftgröße"
+    },
+    "styleBrush": {
+      "title": "Einen Abbildungsstil mit einem Klick übernehmen",
+      "body": "Der Stilpinsel speichert Farben, Linien und Schriften einer Abbildung und überträgt sie auf jede andere, die Sie anklicken.",
+      "action": "Stilpinsel öffnen",
+      "sample": "Artikelstil"
+    }
+  },
   "closeGuard": {
     "body": "Vor dem Schließen speichern? Andernfalls bleibt der lokale Entwurf erhalten und kann beim nächsten Mal wiederhergestellt werden.",
     "discard": "Nicht speichern",
@@ -3221,7 +3259,10 @@
         "name": "Per Kommentar überarbeiten",
         "line": "Abbildung kommentieren – sie wird überarbeitet"
       },
-      "diagram": { "name": "Schemazeichnung", "line": "Ein ganzes Schema von Grund auf, Vorabzugang" },
+      "diagram": {
+        "name": "Schemazeichnung",
+        "line": "Ein ganzes Schema von Grund auf, Vorabzugang"
+      },
       "submission": {
         "name": "Einreichungsprüfung",
         "line": "Abgleich mit den Journalvorgaben"

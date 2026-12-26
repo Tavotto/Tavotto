@@ -2,8 +2,8 @@
 
 用例在 `tests/fixtures/data_figure_cases/public_cases.json`，原始文件原样放在同目录 `public/`，出处与许可逐条记在 `public/SOURCES.md`。
 维护者 2026-12-17 在 Desk 上批的方案：只收 CC0 / CC BY；**答案先写定再跑**（作者原图的画法默认算对，违反 firm 级准则的除外）；
-开发集（`split = dev`，可以据它改规则：PX-01～PX-85）与留出集（`holdout`，只量不调：PX-86～PX-114，2026-12-24 收；**查看它们的内容——表、答案、判卷明细——要维护者批准**）。
-PX-16～PX-60 原是留出集，2026-12-24 经维护者批准转为开发题：此后它们的分数不再代表没见过的表。与另两套的分工：`recommend_cases` 是自建的整洁表、带标准角色；
+现在全部是开发题（`split = dev`，可以据它改规则）。PX-16～PX-60 与 PX-86～PX-114 原是留出题，分别于 2026-12-24、2026-12-26 经维护者批准打开：此后它们的分数不再代表没见过的表。
+再收留出题（`holdout`，只量不调）时，查看其内容——表、答案、判卷明细——要维护者批准。与另两套的分工：`recommend_cases` 是自建的整洁表、带标准角色；
 `layout_cases` 是评审合成的版式；这里是**真实文件**——多级表头、标题行、空列分隔、一个 sheet 里几块、多 sheet……
 
 **用例字段**：`id`（`PX-`）/ `title` / `source`（`{doi, article, figure, file_url, license}`）/ `file`（`public/` 下的文件名）/
@@ -147,14 +147,31 @@ def _col_name(ref: str) -> str:
     return rest if sep and head.isalpha() and head.isupper() else ref
 
 
+def _bare(name: str) -> str:
+    """去掉列名开头的「#」（注释式表头，读表时本来就会去掉）；整名只有「#」的照旧。"""
+    return name.lstrip("#").strip() or name
+
+
+def _col_number(letters: str) -> int:
+    """表格列号 → 从 1 数的位置：A → 1，AB → 28。"""
+    n = 0
+    for ch in letters:
+        n = n * 26 + ord(ch) - ord("A") + 1
+    return n
+
+
 def _same(drawn: object, answer: str) -> bool:
     """画出来的列名对得上答案里的表头：整名相同，或多层表头拼成的名字（ADR 0246「组 · 子列」）最后一层相同，
-    或重名列按原表列号另起的名字（ADR 0247 P1「Value (C)」）——答案写了列号时，只认同一列。"""
-    d, a = _norm(drawn), _norm(_col_name(answer))
+    或重名列按原表列号另起的名字（ADR 0247 P1「Value (C)」）——答案写了列号时，只认同一列。
+    只差开头「#」的算同名；答案里没有名字的列（「A:」）按位置对应显示名「col1」（ADR 0247 修订 2026-12-26，维护者批准）。"""
+    d, a = _bare(_norm(drawn)), _bare(_norm(_col_name(answer)))
+    head, sep, _ = answer.partition(":")
+    lettered = bool(sep) and head.isascii() and head.isalpha() and head.isupper()
+    if lettered and not a:
+        return d == f"col{_col_number(head)}"
     if d == a or d.rsplit(" · ", 1)[-1] == a:
         return True
-    head, sep, _ = answer.partition(":")
-    return bool(sep and head.isalpha() and head.isupper()) and d == f"{a} ({head.casefold()})"
+    return lettered and d == f"{a} ({head.casefold()})"
 
 
 def structure_misses(case: dict, got: dict) -> list[str]:

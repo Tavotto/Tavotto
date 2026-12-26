@@ -484,6 +484,41 @@ describe('快照指纹', () => {
     )
     expect(original).not.toBe(canvas)
   })
+
+  it('仅 figureSnapshot 被摘除或轮换 receiptId 时指纹不变，且线上请求仍原样携带它（#3621）', () => {
+    const baseDoc = useDocumentStore.getState().doc as FigureDocument
+    const snapA = {
+      version: 1 as const,
+      snapshotId: 'a'.repeat(64),
+      sourceId: 'Fig1.pdf',
+      patchHash: `sha256:${'1'.repeat(64)}`,
+      receiptId: `sha256:${'2'.repeat(64)}`,
+    }
+    const snapB = {
+      ...snapA,
+      snapshotId: 'b'.repeat(64),
+      receiptId: `sha256:${'3'.repeat(64)}`,
+    }
+    const withSnap = (snap: typeof snapA | undefined): FigureDocument => ({
+      ...baseDoc,
+      objects: baseDoc.objects.map((o) => (o.type === 'panel' ? { ...o, figureSnapshot: snap } : o)),
+    })
+
+    const builtA = buildExportRequest(inputOf({ doc: withSnap(snapA) }))
+    const builtB = buildExportRequest(inputOf({ doc: withSnap(snapB) }))
+    const builtNone = buildExportRequest(inputOf({ doc: withSnap(undefined) }))
+    expect(builtA.revision).toBe(builtB.revision)
+    expect(builtA.revision).toBe(builtNone.revision)
+    const firstPanel = builtA.request.canvas?.objects[0]
+    expect(firstPanel?.type === 'panel' ? firstPanel.figure_snapshot : undefined).toEqual(snapA)
+
+    const panelA = withSnap(snapA).objects[0] as PanelObject
+    const panelNone = withSnap(undefined).objects[0] as PanelObject
+    const origA = buildExportRequest(inputOf({ doc: withSnap(snapA), scope: 'original', figureId: 'Fig1.pdf', panel: panelA }))
+    const origNone = buildExportRequest(inputOf({ doc: withSnap(undefined), scope: 'original', figureId: 'Fig1.pdf', panel: panelNone }))
+    expect(origA.revision).toBe(origNone.revision)
+    expect(origA.request.original?.figure_snapshot).toEqual(snapA)
+  })
 })
 
 describe('像素预览：照抄源文件才报源像素网格', () => {

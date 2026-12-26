@@ -150,3 +150,13 @@
 - **收集时重新校验。** 渲染进程自报的路径一个都不信：常规文件、路径无符号链接、不在项目内、不在 `readscope` 敏感目录、不直接放在主目录根 / 盘符根下、同一文件只收一次、沿用 SOURCE 的单文件与总条数上限；内容走 `scrub_script` 与现有脱敏；成员名虚拟写法 `external/<父目录短哈希>/<名>`（内层 zip 里拍平成 `ext-NN-external__<哈希>__<名>`），`index.json` 条目 `reason: imported_external` + `imported_by`。
 - **不变。** 登记 / 尝试过但解析到项目外的**脚本本身**仍不收；没勾 = 零字节；native 执行配置（`bridge_runner`）本次未接这条记录。
 - **未验证（NOT_RUN）。** 服务端（infra）对 `index.json` 条目 `reason` 取值是否有闭集校验；真机 Windows 路径（盘符 / 大小写）。
+
+## 修订（2026-12-26）：隐去家目录以外的项目文件夹路径
+
+项目放在外置盘、D 盘或网络盘时，路径里没有家目录也没有用户名，文件夹名（课题名、人名）会原样进入发送包。维护者裁决隐去：
+
+- 当前的与最近打开过的项目根，凡在家目录以外的，发送包里一律换成 `<project:哈希>`，与出门版同一个记号。家目录以内的不变，仍写作 `~/…`，文件夹名保留。
+- 排查仍要用的事实另写：`detail-storage.json` 的 `project_dir.location` 说明在哪一类位置（家目录 / 网络盘 / 外置卷 / 其他盘 / 系统盘），剩余空间与是否可写照旧。
+- Tavotto 自己的数据目录与配置目录不在此列。
+
+上文「项目文件夹名……保留」以本节为准。看护：`tests/test_diag_send_detail.py::TestProjectsOutsideHomeAreNamedByToken`。
