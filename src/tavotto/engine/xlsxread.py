@@ -473,6 +473,7 @@ class XlsxBook:
         last_no = 0
         next_col = 0
         merges: list[tuple[int, int, int]] = []
+        down: list[tuple[int, int, int]] = []
         budget = max_cells()
         width = 0
         for ev, el in _iter_xml(data):
@@ -483,6 +484,8 @@ class XlsxBook:
                 r1, r2, c1, c2 = _row_index(a), _row_index(b), _col_index(a), _col_index(b)
                 if None not in (r1, c1, c2) and r1 == r2 and c1 < c2:
                     merges.append((r1, c1, c2))
+                elif None not in (r1, r2, c1, c2) and r1 < r2 and c1 == c2:
+                    down.append((r1, r2, c1))  # 竖着合并的一列：组名管到哪一行
                 el.clear()
                 continue
             if ev == "start":
@@ -518,6 +521,8 @@ class XlsxBook:
         self.row_numbers = numbers
         #: 这张表里同一行横向合并的单元格 `(工作表行号, 起列, 止列)`：只给「表头有两层」的判读用（`ai_data_figure.xlsx_layers`）
         self.merges = merges
+        #: 同一列里竖着合并的单元格 `(起行, 止行, 列)`：组名补到哪一行为止（`ai_data_figure._outside_merges`）
+        self.down_merges = down
         return [[r.get(c, "") for c in range(width)] for r in rows]
 
     def _cell_text(

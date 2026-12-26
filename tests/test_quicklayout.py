@@ -311,6 +311,55 @@ def test_plan_accepts_an_invisible_leftover_but_not_clipped_text(licensed):
     assert exc.value.code == "not_converged" and "a" in exc.value.refs
 
 
+def test_new_overlaps_inside_narrow_figures_also_cost_a_column(licensed, monkeypatch):
+    """外层对齐都合格、但子图被压矮后轴标题顶到了序号：自动列数时减一列再排，用户指定了列数就照实说排不成。"""
+    monkeypatch.setattr(quicklayout, "_inner_widths", lambda _m: {"axes_0": 1.0, "axes_1": 1.0})
+    squashed = lambda m: {("text-overlap", "x"): 1.0} if 65 < m["size_mm"][0] < 100 else {}  # noqa: E731
+    monkeypatch.setattr(quicklayout, "_clashes", squashed)
+    two = lambda: [_shrinking(k, lambda _n, _w: 0.0)[0] for k in "ab"]  # noqa: E731
+    out = _plan(two())
+    assert out["grid"]["cols"] == 1
+    assert {"code": "columns_reduced", "ref": "", "count": 1} in out["notes"]
+    with pytest.raises(quicklayout.QuickLayoutError) as exc:
+        _plan(two(), columns=2)
+    assert exc.value.code == "not_converged" and exc.value.refs == ("a", "b")
+
+
+def test_plan_skips_letters_taken_by_figures_left_alone(licensed):
+    """走完整的 `plan()`：占用的字母真的传到了编号那一步（曾被同名局部变量盖掉）。"""
+    two = [_shrinking(k, lambda _n, _w: 0.0)[0] for k in "ab"]
+    assert [x["index"] for x in _plan(two, taken={0, 2})["labels"]] == [1, 3]
+    two = [_shrinking(k, lambda _n, _w: 0.0)[0] for k in "ab"]
+    assert not any("index" in x for x in _plan(two)["labels"])
+
+
+@pytest.mark.parametrize("how", ["clash", "outside"])
+def test_wider_letters_from_page_numbering_are_checked_before_success(licensed, monkeypatch, how):
+    """(a) 换成更宽的 (m) 之后才撞上别的文字、或伸出图外：编号在最终验收之前做，照样减一列；指定了列数的说明排不成。"""
+    monkeypatch.setattr(quicklayout, "_inner_widths", lambda _m: {"axes_0": 1.0, "axes_1": 1.0})
+
+    def number(panels, _labels, _grid, _used=None):
+        for p in panels:
+            p.manifest["renumbered"] = True
+        return {p.key: 12 + i for i, p in enumerate(panels)}
+
+    bad = lambda m: bool(m.get("renumbered")) and 65 < m["size_mm"][0] < 100  # noqa: E731
+    monkeypatch.setattr(quicklayout, "_number_page", number)
+    monkeypatch.setattr(
+        quicklayout, "_clashes", lambda m: {("text-overlap", "x"): 1.0} if how == "clash" and bad(m) else {}
+    )  # fmt: skip
+    monkeypatch.setattr(
+        quicklayout, "_letters_inside", lambda m: not (how == "outside" and bad(m)), raising=False
+    )
+    two = lambda: [_shrinking(k, lambda _n, _w: 0.0)[0] for k in "ab"]  # noqa: E731
+    out = _plan(two())
+    assert out["grid"]["cols"] == 1
+    assert [x["index"] for x in out["labels"]] == [12, 13]
+    with pytest.raises(quicklayout.QuickLayoutError) as exc:
+        _plan(two(), columns=2)
+    assert exc.value.code == "not_converged"
+
+
 def test_plan_falls_back_to_fewer_columns_and_says_so(licensed):
     wide_only = lambda _n, w: 0.0 if w > 100 else 6.0  # noqa: E731 — 两列怎么都放不下
     a, calls = _shrinking("a", wide_only)
@@ -576,7 +625,7 @@ def test_journal_columns_win_over_the_default_spec():
 # ---------------------------------------------------------------------------
 # 路由：失败要点得出是哪张图；渲染被同图的新请求顶掉不算失败（2026-12-11 用户实例）
 # ---------------------------------------------------------------------------
-def _route(monkeypatch, *, start=None, attempt=None):
+def _route(monkeypatch, *, start=None, attempt=None, extra=None, seen=None):
     from types import SimpleNamespace
 
     from tavotto import app as m
@@ -590,7 +639,9 @@ def _route(monkeypatch, *, start=None, attempt=None):
     )
     monkeypatch.setattr(m, "_engine_attempt", lambda rel, wk, st, _do, **_k: (wk, st, attempt(rel)))
 
-    def plan(panels, _fixed, **_k):
+    def plan(panels, _fixed, **k):
+        if seen is not None:
+            seen.append(k.get("taken"))
         for p in panels:
             p.render(p.base)
         return {"ok": True, "panels": [], "labels": [], "notes": [], "spec_changes": []}
@@ -602,6 +653,7 @@ def _route(monkeypatch, *, start=None, attempt=None):
         ],
         "page": PAGE,
         "profile": {"severity": {}},
+        **(extra or {}),
     }
     return m.app.test_client().post("/api/pro/quick-layout/plan", json=body)
 
@@ -617,6 +669,34 @@ def test_route_retries_a_superseded_render(monkeypatch):
 
     assert _route(monkeypatch, attempt=attempt).get_json()["ok"] is True
     assert left["a.pdf"] == 0
+
+
+def test_route_collects_the_letters_figures_left_alone_already_use(monkeypatch):
+    """锁定 / 没选中的图：画布上的 (c)、脚本自带的 (a)(b) 都算已占用；读不了的那张当它没有，不拦排版。"""
+    monkeypatch.setattr(
+        quicklayout, "own_letters", lambda m: [0, 1] if (m or {}).get("own") else []
+    )
+
+    def attempt(rel):
+        if rel == "broken.pdf":
+            raise pool.WorkerError("boom", code="script_error")
+        return {"manifest": {"own": rel == "own.pdf"}}
+
+    seen: list = []
+    extra = {
+        "fixed": [
+            {"key": "x", "box": [0, 50, 10, 10], "id": "own.pdf", "patches": []},
+            {"key": "y", "box": [0, 70, 10, 10], "id": "broken.pdf", "patches": []},
+            {"key": "z", "box": [0, 90, 10, 10]},
+        ],
+        "page_labels": [
+            {"text": "(c)", "x": 1, "y": 91},  # 固定图里的：占用
+            {"text": "(d)", "x": 1, "y": 1},  # 参与排版的图的旧序号：会换掉，不算
+            {"text": "(e)", "x": 300, "y": 300},  # 谁也不挨着
+        ],
+    }
+    assert _route(monkeypatch, attempt=attempt, extra=extra, seen=seen).get_json()["ok"] is True
+    assert seen == [{0, 1, 2}]
 
 
 def test_route_names_the_figure_that_cannot_render(monkeypatch):

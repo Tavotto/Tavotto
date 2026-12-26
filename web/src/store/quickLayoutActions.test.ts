@@ -154,6 +154,21 @@ describe('收集', () => {
     expect((s().doc.objects.find((o) => o.id === 'p3') as PanelObject).locked).toBe(true)
   })
 
+  it('锁定的图：把文件、改动和画布上的「(a)」一起发给后端，让新序号跳过已用的字母', async () => {
+    const mark = (id: string, text: string, y: number) => ({ id, type: 'text', text, x: 201, y, w: 10, h: 5 }) as TextObject
+    seed(panel('p1'), panel('p2'), panel('p3', { x: 200, locked: true }))
+    s().commit(literal('t'), (d) => void d.objects.push(mark('t1', '(a)', 11), mark('t2', 'note', 20)))
+    exact.delete('p3') // 前端还没有它的元素表：不知道图里有没有自带序号，请后端读
+    quickLayoutPlan.mockResolvedValue({ ok: false, code: 'not_converged' })
+    await runQuickLayout('double', 3)
+    expect(lastRequest().fixed[0]).toMatchObject({ key: 'p3', id: 'f_p3', patches: expect.any(Array) })
+    expect(lastRequest().page_labels).toEqual([{ text: '(a)', x: 201, y: 11 }])
+    // 元素表里已知没有单个字母的文字：不多渲一次
+    exact.add('p3')
+    await runQuickLayout('double', 3)
+    expect(lastRequest().fixed[0]).not.toHaveProperty('id')
+  })
+
   it('选中 ≥ 2 张就只排选中的；只选了 1 张还是排全部', async () => {
     seed(panel('p1'), panel('p2'), panel('p3'))
     quickLayoutPlan.mockResolvedValue({ ok: false, code: 'not_converged' })
