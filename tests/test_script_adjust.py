@@ -1399,6 +1399,7 @@ def test_colorbar_edits_combine_like_the_editor(cbar_project, patches, residual)
             {"gid": _STEMS, "prop": "markersize", "value": 10.0},
             {"gid": _DOTS, "prop": "size", "value": 90.0},
         ],
+        [{"gid": _DOTS, "prop": "size", "value": {"scale": 0.25}}],
         [
             {"gid": _DOTS, "prop": "marker", "value": "s"},
             {"gid": _STEMS, "prop": "linestyle", "value": "--"},
@@ -1426,6 +1427,7 @@ def test_colorbar_edits_combine_like_the_editor(cbar_project, patches, residual)
         "legend-then-errorbar",
         "errorbar-own-color-over-series",
         "stem-and-scatter-legend-follow",
+        "scatter-sizes-scaled-as-a-group",
         "scatter-marker-stem-style",
         "rename-last",
         "stem-rename-with-restyle",
@@ -1470,6 +1472,39 @@ def main():
 if __name__ == "__main__":
     main()
 """
+    m, figs = _open_project(tmp_path, monkeypatch, script)
+    try:
+        body = _export(m.app.test_client(), patches, formats=[])
+        assert body["status"] == "done", body
+        assert _script_output(body)["script_report"]["written"] == len(patches)
+    finally:
+        _close_project(m, figs)
+
+
+@real_worker
+@pytest.mark.parametrize(
+    "props",
+    [["offset_pt"], ["pos_frac"], ["pos_frac", "offset_pt"]],
+    ids=["lifted", "dragged", "lifted-then-dragged"],
+)
+def test_a_moved_bar_number_is_written_to_the_script(tmp_path, monkeypatch, props):
+    """坐标范围由 matplotlib 自动算的图：换算拖动位置之前要先让范围算好，否则整份脚本过不了核对。"""
+    script = """\
+import matplotlib.pyplot as plt
+
+def main():
+    fig, ax = plt.subplots()
+    ax.bar([0, 1], [3, 6], yerr=0.4, capsize=3)
+    ax.text(0, 3.45, "3", ha="center")
+    fig.savefig("Fig1.pdf")
+
+if __name__ == "__main__":
+    main()
+"""
+    gid = "axes_0.texts_0"
+    values = {"offset_pt": [0.0, 2.5], "pos_frac": [0.4, 0.3]}
+    # 列表里拖动在前：两边都先平移、再落到松手的地方
+    patches = [{"gid": gid, "prop": p, "value": values[p]} for p in props]
     m, figs = _open_project(tmp_path, monkeypatch, script)
     try:
         body = _export(m.app.test_client(), patches, formats=[])

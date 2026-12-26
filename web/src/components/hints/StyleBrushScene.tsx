@@ -49,7 +49,7 @@ export default function StyleBrushScene({ theme }: { theme: 'light' | 'dark' }) 
       height={270}
       theme={theme}
       play={resting ? 'hover' : 'loop'}
-      className="hint-stage"
+      className={resting ? 'hint-stage sb-rest' : 'hint-stage'}
       initial={resting ? { ...START, applied: true } : START}
       poster={{ ...START, applied: true }}
       script={async (a) => {

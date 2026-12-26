@@ -160,9 +160,48 @@ describe('收集', () => {
     useSelectionStore.getState().set(['p1', 'p3'])
     await runQuickLayout('single', 2)
     expect(lastRequest().panels.map((p: { key: string }) => p.key)).toEqual(['p1', 'p3'])
+    // 没选中的那张原地不动，但要告诉后端避开它
+    expect(lastRequest().fixed.map((p: { key: string }) => p.key)).toEqual(['p2'])
     useSelectionStore.getState().set(['p2'])
     await runQuickLayout('single', 2)
     expect(lastRequest().panels.map((p: { key: string }) => p.key)).toEqual(['p1', 'p2', 'p3'])
+  })
+
+  describe('只排选中的图，等结果时没选中的图变了', () => {
+    const patch = (id: string, partial: Partial<PanelObject>) =>
+      s().commit(literal('改'), (d) => {
+        Object.assign(d.objects.find((o) => o.id === id)!, partial)
+      })
+    const run = async (during: () => void) => {
+      seed(panel('p1'), panel('p2'), panel('p3', { y: 200 }), panel('p4', { y: 200, x: 200, hidden: true }))
+      useSelectionStore.getState().set(['p1', 'p2'])
+      let after = ''
+      quickLayoutPlan.mockImplementation(async () => {
+        during()
+        after = JSON.stringify(s().doc.objects)
+        return okPlan()
+      })
+      const outcome = await runQuickLayout('double', 3)
+      return { outcome, untouched: JSON.stringify(s().doc.objects) === after }
+    }
+
+    it.each([
+      ['挪动', () => patch('p3', { y: 40 })],
+      ['缩放', () => patch('p3', { w: 160 })],
+      ['新增', () => seed(panel('p5', { x: 100 }))],
+      ['重新显示', () => patch('p4', { hidden: false })],
+    ])('%s：结果作废，图不动', async (_name, during) => {
+      expect(await run(during)).toEqual({ outcome: 'stale', untouched: true })
+      expect(requestRender).toHaveBeenCalled() // worker 停在候选上，重放回来
+    })
+
+    it.each([
+      ['什么都没变', () => undefined],
+      ['只改了样式', () => patch('p3', { overrides: [] })],
+      ['隐藏着的图挪了位置', () => patch('p4', { x: 0 })],
+    ])('%s：照常应用', async (_name, during) => {
+      expect((await run(during)).outcome).toBe('applied')
+    })
   })
 
   it('一张可排的图都没有：不发请求，胶囊说「至少要两张图」', async () => {
@@ -218,6 +257,57 @@ describe('应用', () => {
     // 开关开着（beforeEach）也不出修改方案卡
     expect(useChangePlanStore.getState().order).toEqual([])
     expect(useChangePlanStore.getState().dialogKey).toBeNull()
+  })
+
+  it('已经整齐：文档、历史、检查点都不动，只说一句；序号或图里有变化就照常落地', async () => {
+    seed(panel('p1', { nativeW: 85 }), panel('p2', { nativeW: 85 }))
+    quickLayoutPlan.mockResolvedValue(okPlan())
+    expect(await runQuickLayout('double', 3)).toBe('applied')
+    const before = JSON.stringify(s().doc)
+    const depth = s().past.length
+    takeCheckpoint.mockClear()
+    requestRender.mockClear()
+    // 0.2 mm 的出入看不出来
+    const close = okPlan() as Extract<QuickLayoutResponse, { ok: true }>
+    close.panels[1].box = [98.2, 10, 85, 60]
+    quickLayoutPlan.mockResolvedValue({ ...close, unchanged: true })
+    expect(await runQuickLayout('double', 3)).toBe('unchanged')
+    expect(JSON.stringify(s().doc)).toBe(before)
+    expect(s().past.length).toBe(depth)
+    expect(takeCheckpoint).not.toHaveBeenCalled()
+    expect(statusText()).toBe('版面已经整齐，未作改动')
+    expect(useUiStore.getState().statusAction).toBeFalsy()
+    // worker 停在候选上：两张都按文档重放
+    expect(requestRender.mock.calls.map((c) => (c[0] as PanelObject).id).sort()).toEqual(['p1', 'p2'])
+
+    // 图里面有变化（后端没说 unchanged）
+    quickLayoutPlan.mockResolvedValue({ ...okPlan(), unchanged: false } as QuickLayoutResponse)
+    expect(await runQuickLayout('double', 3)).toBe('applied')
+    // 摆放挪了 2 mm
+    const moved = okPlan() as Extract<QuickLayoutResponse, { ok: true }>
+    moved.panels[1].box = [100, 10, 85, 60]
+    quickLayoutPlan.mockResolvedValue({ ...moved, unchanged: true })
+    expect(await runQuickLayout('double', 3)).toBe('applied')
+  })
+
+  it('排版途中后台补记了渲染凭据：图没变，照常落地；真挪过才作废', async () => {
+    seed(panel('p1'), panel('p2'))
+    const during = (change: (p: PanelObject) => void) =>
+      quickLayoutPlan.mockImplementationOnce(async () => {
+        s().commit(literal('后台'), (d) => change(d.objects.find((o) => o.id === 'p1') as PanelObject))
+        return okPlan()
+      })
+    during((p) => { p.figureSnapshot = { version: 1, snapshotId: 'x' } as never })
+    expect(await runQuickLayout('double', 3)).toBe('applied')
+    during((p) => { p.x += 5 })
+    expect(await runQuickLayout('double', 3)).toBe('stale')
+  })
+
+  it('图没动但要补上子图序号：照常落地', async () => {
+    seed(panel('p1', { w: 85, nativeW: 85 }), panel('p2', { x: 98, w: 85, nativeW: 85 }))
+    quickLayoutPlan.mockResolvedValue({ ...okPlan(), unchanged: true } as QuickLayoutResponse)
+    expect(await runQuickLayout('double', 3)).toBe('applied')
+    expect(texts().map((l) => l.text)).toEqual(['(a)', '(b)'])
   })
 
   it('刚放上、还没出过图的图：先等它出第一张图（画布样式随之落上）再发请求', async () => {
