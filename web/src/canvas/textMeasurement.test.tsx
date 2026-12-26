@@ -6,10 +6,12 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
+import { __resetMathForTests } from '@/lib/mathtext'
 import { useDocumentStore } from '@/store/documentStore'
 import { useViewportStore } from '@/store/viewportStore'
 import { useUiStore } from '@/store/uiStore'
 import { emptyProject, type TextObject } from '@/types/document'
+import { LayerObjects } from './CanvasStage'
 import { TextView } from './TextView'
 import { blockPixels, borderPixels, measuredTextRect } from './textMeasurement'
 import { fitWidthMm, measureLabel } from './textFit'
@@ -129,6 +131,88 @@ describe('先在页面毫米下确定不动的锚点，再按实际版面写回'
     await act(async () => late!())
     expect(current()).toEqual(o)
     expect(state().past).toHaveLength(0)
+  })
+
+  it.each([
+    ['字号', (o: TextObject) => { o.sizePt = 12.2 }],
+    ['行距', (o: TextObject) => { o.lineHeight = 1.27 }],
+    ['行长', (o: TextObject) => { o.w += 3 }],
+    ['文字', (o: TextObject) => { o.text = 'RuO₃' }],
+  ])('旧尺寸的标注改了%s：整像素读数没变也按小数写回，撤销后不再改写', async (_, edit) => {
+    block = 20.333 // 改后的版面；offset* 与改前同为 20
+    const o = source({ sizePt: 12, h: mm(20), rotationDeg: 30 })
+    block = 20
+    await mount(o)
+    expect(current()).toEqual(o)
+    await act(async () => {
+      state().commit(literal('改'), (d) => edit(d.objects[0] as TextObject))
+      root.render(<TextView obj={current()} />)
+    })
+    block = reported = 20.333
+    await act(async () => late!())
+    expect(current().h).toBeCloseTo(mm(20.333), 7)
+    expect(state().past).toHaveLength(1)
+    await act(async () => {
+      state().undo()
+      root.render(<TextView obj={current()} />)
+    })
+    block = reported = 20
+    await act(async () => late!())
+    expect(current()).toEqual(o)
+  })
+
+  it('图层里同一实例换了文档：按新文档重记版面输入，旧尺寸照样不改写', async () => {
+    block = 36.375
+    // 与画布一样从 store 取对象：新文档与 loadSeq 在同一次渲染里到达
+    const Live = () => <LayerObjects objects={useDocumentStore((s) => s.doc.objects)} isolation={null} />
+    const show = () => act(async () => root.render(<Live />))
+    state().silent((d) => { d.objects.push(source({ h: mm(36) })) })
+    await show()
+    const next = source({ text: '另一份', h: mm(36), rotationDeg: 90 })
+    await act(async () => {
+      const project = emptyProject() // 真实的载入：文档与 loadSeq 同一次落地
+      project.canvases[0].objects = [next]
+      await state().switchDocument(project, 'd_other')
+    })
+    reported = block
+    expect(late).toBeTypeOf('function')
+    await act(async () => late!())
+    expect(current()).toEqual(next)
+  })
+
+  it.each([
+    ['成品更高', 30, 36],
+    ['成品与源码同高', 20, 20],
+  ])('公式晚到（%s）：旧尺寸不被源码版面顶掉', async (_, finalPx, storedPx) => {
+    __resetMathForTests()
+    let arrive!: () => void
+    const gate = new Promise<void>((r) => (arrive = r))
+    vi.stubGlobal('fetch', async () => {
+      await gate
+      return new Response(JSON.stringify({ ok: true, results: [{ ok: true, width: 1, ascent: 0.8, descent: 0.2, segments: [] }] }))
+    })
+    block = 20.333 // 源码版面
+    const o = source({ text: '$x$', textFormat: 'latex', h: mm(storedPx), rotationDeg: 20 })
+    await mount(o)
+    expect(container.querySelector('[data-math-state="pending"]')).not.toBeNull()
+    expect(current()).toEqual(o)
+    block = finalPx === 30 ? 36.375 : 20.333
+    await act(async () => {
+      arrive()
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(container.querySelector('[data-math-state="ok"]')).not.toBeNull()
+    expect(current()).toEqual(o)
+  })
+
+  it('新标注的公式晚到且与源码同高：到达后照样量到', async () => {
+    __resetMathForTests()
+    vi.stubGlobal('fetch', async () =>
+      new Response(JSON.stringify({ ok: true, results: [{ ok: true, width: 1, ascent: 0.8, descent: 0.2, segments: [] }] })))
+    block = 36.375
+    await mount(source({ text: '$y$', textFormat: 'latex', h: 4.65 }))
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+    expect(current().h).toBeCloseTo(mm(block), 7)
   })
 
   it.each([0, 90, -135, 29.2, 180])('分数像素行高，保留 %s 度引线的实际落点', async (rotationDeg) => {

@@ -1,4 +1,5 @@
-import { useContext, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
+import { mathVersion, subscribeMath } from '@/lib/mathtext'
 import { msg, t as translate } from '@/i18n'
 import { useLocale } from '@/i18n/react'
 import { cn } from '@/lib/utils'
@@ -49,6 +50,16 @@ const PLACEHOLDER_CLASS: Record<SelectionInk, string> = {
   paper: '[&_.ProseMirror[data-empty]]:before:text-paper/65',
 }
 
+/** 决定字形与换行的内容：变了之后贴字的框要重量 */
+const lookOf = (o: TextObject): string =>
+  JSON.stringify([o.text, o.textFormat, o.interpretation, o.sizePt, o.bold, o.italic, o.fontFamily, o.sourceFont])
+
+/** 撑开框的全部版面输入：`lookOf` 加排向、行距、内边距与用户定的行长 */
+function layoutInputs(o: TextObject): string {
+  const vertical = o.writingMode === WRITING_MODE_VERTICAL
+  return JSON.stringify([lookOf(o), vertical, o.lineHeight ?? null, textFrameInsets(o).insetMm, vertical ? o.h : o.w])
+}
+
 /**
  * 文字对象：字体族由对象自己选（`CANVAS_TEXT_FAMILIES` 三选一），没设过就是
  * 文档默认族（衬线 = `--font-doc`），与 UI 字体分离。
@@ -75,54 +86,69 @@ export function TextView({
   const placeholderClass = PLACEHOLDER_CLASS[groundInkFor(obj.bg, ground)]
   const setEditingText = useUiStore((s) => s.setEditingText)
   const ref = useRef<HTMLDivElement>(null)
-  const heightRef = useRef(obj.h)
-  heightRef.current = obj.h
-  const widthRef = useRef(obj.w)
-  widthRef.current = obj.w
+  const objRef = useRef(obj)
+  objRef.current = obj
+  // 本实例挂载（或换文档）时的版面输入。旧版整像素读数的容忍只给「自那以后没改过」的标注。
+  const loadSeq = useDocumentStore((s) => s.loadSeq)
+  const mounted = useRef({ loadSeq, layout: layoutInputs(obj) })
+  if (mounted.current.loadSeq !== loadSeq) mounted.current = { loadSeq, layout: layoutInputs(obj) }
   const sizePx = mmToWorld(obj.sizePt * MM_PER_PT)
   const { borderMm, insetMm } = textFrameInsets(obj)
   // 竖排（ADR 0163）：框高是行长（用户定），框宽由列数撑开——与横排「宽用户定、高由内容撑」对称
   const vertical = obj.writingMode === WRITING_MODE_VERTICAL
   const columnPx = sizePx * (obj.lineHeight ?? 1.25)
 
+  // 公式结果到达时重量一次：成品与源码同高时 ResizeObserver 不会响
+  const mathTick = useSyncExternalStore(subscribeMath, () => (obj.text.includes('$') ? mathVersion() : 0))
+  const lastTick = useRef(mathTick)
+
   useLayoutEffect(() => {
     // 缩略图的 ID 由 buildPreset 临时生成，不在用户文档中。
     // 之前每个 ResizeObserver 回调都会对整份 doc 做一次无效查找与 Immer produce。
     // 跳过仅文档持久化所需的高度回写，文字渲染本身完全不变。
-    const editorChanged = wasEditing.current !== editing
+    // 只有本节点自己重渲染时（切编辑态、公式到达），图层不会替它交付，就地写
+    const alone = wasEditing.current !== editing || lastTick.current !== mathTick
     wasEditing.current = editing
+    lastTick.current = mathTick
     if (!active) return
     const el = ref.current
     if (!el) return
     const measure = (entry?: ResizeObserverEntry): MeasuredChange | null => {
       if (el !== ref.current) return null
+      // 公式还没排好时画的是源码。没改过的标注不按这个过渡版面写回，否则旧尺寸先被它顶掉、回不来。
+      if (el.querySelector('[data-math-state="pending"]') &&
+          layoutInputs(objRef.current) === mounted.current.layout) return null
       const pixels = blockPixels(el, vertical, entry)
       // 空竖排仍留出一列。横排没有内容高度时不写。
       const mm = worldToMm(vertical ? Math.max(pixels, columnPx) : pixels)
-      const last = vertical ? widthRef.current : heightRef.current
-      // 1.0.3 及以前按整像素量（offsetWidth / offsetHeight）。存着的值与它仍相符 = 版面没变，
-      // 不改写：否则只是打开旧项目，框和转过的标签就会挪动、项目文件被重写。
+      // 1.0.3 及以前按整像素量（offsetWidth / offsetHeight）。没改过的标注，存着的值与它仍相符就不改写：
+      // 否则只是打开旧项目（含字体 / 公式晚到），框和转过的标签就会挪动、项目文件被重写。
+      // 改过版面输入的只按小数读数判（12 → 12.2 pt 整像素高同为 20，不能因此停在旧值）。
       const legacy = worldToMm(vertical ? Math.max(el.offsetWidth, columnPx) : el.offsetHeight)
-      const settled = (size: number) => Math.abs(mm - size) <= 0.05 || Math.abs(legacy - size) <= 0.05
-      if (!(mm > 0) || settled(last)) return null
+      const settled = (o: TextObject) => {
+        const size = vertical ? o.w : o.h
+        if (Math.abs(mm - size) <= 0.05) return true
+        return Math.abs(legacy - size) <= 0.05 && layoutInputs(o) === mounted.current.layout
+      }
+      if (!(mm > 0) || settled(objRef.current)) return null
       return {
         id: obj.id,
         apply(o) {
           if (o.type !== 'text' || (o.writingMode === WRITING_MODE_VERTICAL) !== vertical) return
-          if (settled(vertical ? o.w : o.h)) return
+          if (settled(o)) return
           Object.assign(o, measuredTextRect(o, vertical ? mm : o.w, vertical ? o.h : mm))
         },
       }
     }
     const initial = measure()
-    const cancel = initial && recordMeasurement(editorChanged ? null : layer, initial)
+    const cancel = initial && recordMeasurement(alone ? null : layer, initial)
     const stop = observeTextBlock(el, measure)
     return () => {
       stop()
       cancel?.()
     }
     // editing 在依赖里：div 带着 key 随编辑态重建（见下），必须重新 observe 新节点
-  }, [obj.id, editing, active, vertical, columnPx, layer])
+  }, [obj.id, editing, active, vertical, columnPx, layer, mathTick])
 
   /**
    * 贴着字的标注跟着字变宽变窄（ADR 0163 第 4 条的补充）：把「馏出液」改成「塔顶产品」不该折成两行压住旁边的字。
@@ -133,7 +159,7 @@ export function TextView({
   const pageW = useDocumentStore((s) => s.doc.page.w)
   const [snug, setSnug] = useState(false)
   const label = useRef<{ w: number; snug: boolean; look: string } | null>(null)
-  const look = JSON.stringify([obj.text, obj.textFormat, obj.interpretation, obj.sizePt, obj.bold, obj.italic, obj.fontFamily, obj.sourceFont])
+  const look = lookOf(obj)
   const follows = (selected || editing) && active && !vertical
   // 贴字宽的记忆属于本次横排标注，不能带去同名的另一张图或竖排。
   useLayoutEffect(() => {
