@@ -5,37 +5,68 @@ import { Dialog } from '@/components/ui/Dialog'
 import { cn } from '@/lib/utils'
 import { useChartGalleryStore } from '@/store/chartGalleryStore'
 import { useDataFigureStore } from '@/store/dataFigureStore'
+import beeswarmUrl from './chartGallery/beeswarm.webp'
 import blandAltmanUrl from './chartGallery/bland_altman.webp'
 import boxPointsUrl from './chartGallery/box_points.webp'
+import bubbleUrl from './chartGallery/bubble.webp'
+import curves3DUrl from './chartGallery/curves_3d.webp'
 import densityUrl from './chartGallery/density.webp'
 import ecdfUrl from './chartGallery/ecdf.webp'
+import eventRasterUrl from './chartGallery/event_raster.webp'
 import forestUrl from './chartGallery/forest.webp'
 import heatmapUrl from './chartGallery/heatmap.webp'
 import histUrl from './chartGallery/hist.webp'
 import lineBandUrl from './chartGallery/line_band.webp'
 import lineErrUrl from './chartGallery/line_err.webp'
+import networkUrl from './chartGallery/network.webp'
+import offsetLinesUrl from './chartGallery/offset_lines.webp'
 import peakFitUrl from './chartGallery/peak_fit.webp'
+import pieUrl from './chartGallery/pie.webp'
 import pointsErrUrl from './chartGallery/points_err.webp'
 import pointsMeanUrl from './chartGallery/points_mean.webp'
+import radarUrl from './chartGallery/radar.webp'
+import ridgelineUrl from './chartGallery/ridgeline.webp'
+import ridges3DUrl from './chartGallery/ridges_3d.webp'
+import sankeyUrl from './chartGallery/sankey.webp'
 import scatterFitUrl from './chartGallery/scatter_fit.webp'
+import shapDashboardUrl from './chartGallery/shap_dashboard.webp'
+import signalStackUrl from './chartGallery/signal_stack.webp'
+import taucUrl from './chartGallery/tauc.webp'
+import volcanoUrl from './chartGallery/volcano.webp'
 import gallery from './chartGallery/gallery.json'
 
 type GalleryItem = (typeof gallery)[number]
 
+/** 样张逐个 import（换算守卫不许 `import.meta.glob`）；漏登记由 chartGallery.test.tsx 拦 */
 const IMAGES: Record<string, string> = {
+  beeswarm: beeswarmUrl,
   bland_altman: blandAltmanUrl,
   box_points: boxPointsUrl,
+  bubble: bubbleUrl,
+  curves_3d: curves3DUrl,
   density: densityUrl,
   ecdf: ecdfUrl,
+  event_raster: eventRasterUrl,
   forest: forestUrl,
   heatmap: heatmapUrl,
   hist: histUrl,
   line_band: lineBandUrl,
   line_err: lineErrUrl,
+  network: networkUrl,
+  offset_lines: offsetLinesUrl,
   peak_fit: peakFitUrl,
+  pie: pieUrl,
   points_err: pointsErrUrl,
   points_mean: pointsMeanUrl,
+  radar: radarUrl,
+  ridgeline: ridgelineUrl,
+  ridges_3d: ridges3DUrl,
+  sankey: sankeyUrl,
   scatter_fit: scatterFitUrl,
+  shap_dashboard: shapDashboardUrl,
+  signal_stack: signalStackUrl,
+  tauc: taucUrl,
+  volcano: volcanoUrl,
 }
 const imageOf = (id: string) => IMAGES[id]
 const PURPOSES = ['compare_groups', 'trend', 'relationship', 'distribution'] as const

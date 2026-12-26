@@ -364,6 +364,7 @@ with _macos_font_probe():
     import matplotlib.backends.backend_agg as backend_agg
 import matplotlib.figure as mfigure  # noqa: E402
 import matplotlib.legend as mlegend  # noqa: E402
+from matplotlib.colors import is_color_like  # noqa: E402
 
 
 def _repair_incomplete_font_registry() -> bool:
@@ -489,6 +490,8 @@ _ENGINE_MODULES = (
     "scriptinput",
     "runtime",
     "writetripwire",
+    "deferredsave",
+    "writejournal",
     "texdiag",
     "cmddiag",
 )
@@ -867,6 +870,11 @@ def _install_show_capture() -> None:
 
 
 def _patched_savefig(self, fname, *args, **kwargs):
+    with _PKG.deferredsave.quiet():
+        return _intercepted_savefig(self, fname, args, kwargs)
+
+
+def _intercepted_savefig(self, fname, args, kwargs):
     """通用兜底：raw fig.savefig 的脚本也被捕获；同 stem 的 pdf/png 只记一次。
 
     写进文件对象（BytesIO 等）的不拦：那不是一份图产物，脚本接着要读它
@@ -880,19 +888,9 @@ def _patched_savefig(self, fname, *args, **kwargs):
         self
     )  # 存盘这一刻的 font.<通用族>（#2396）；之后在 instrument 前钉进 Text
     to_path = figcapture.savefig_targets_path(fname)
-    if to_path and BLOCKED_OPS is not None:
-        # 拦截不落盘：脚本若随后读这个路径（`Image.open('stage.png')`），读到的不是它刚存的（P01a，EX02）
-        try:
-            from matplotlib.backend_bases import FigureCanvasBase  # noqa: PLC0415
-
-            supported = {str(k).lower() for k in FigureCanvasBase.filetypes}
-        except Exception:  # noqa: BLE001
-            supported = None
-        BLOCKED_OPS.blocked_savefig(
-            figcapture.savefig_effective_names(fname, kwargs, getattr(self, "canvas", None)),
-            kwargs.get("format"),
-            supported,
-        )
+    in_replica = to_path and _saves_into_replica(self, fname, kwargs)
+    if to_path and not in_replica:
+        _note_unsaved(self, fname, kwargs)
     stem = _SAVE_AS or figcapture.savefig_stem(fname)  # 不是路径时 savefig_stem 是空串
     if SESSION is not None:
         call = figcapture.savefig_call(fname, kwargs) if stem else None
@@ -918,8 +916,24 @@ def _patched_savefig(self, fname, *args, **kwargs):
             verify=figcapture.savefig_verifier(_REAL_SAVEFIG, self, fname, args, kwargs),
             observation=observation,
         )
+    # 放在最后：上面记的是脚本存盘那一刻的图，真渲染一遍会推进自动布局
+    if in_replica:
+        if _defer_save(self, fname, args, kwargs):
+            return None
+        try:
+            return _save_for_real(self, fname, args, kwargs)
+        except Exception as exc:  # noqa: BLE001
+            # 真存才会遇到的错（文件夹不存在、新版 matplotlib 删掉的参数、不支持的格式）：先照样抛，脚本接得住就能换个存法。
+            # 整次运行因此失败的，父进程换一份干净的副本重跑（`pool._build_in_copy`），那一遍只登记不抛，与不用副本时一样出图；
+            # 脚本若回头读这个文件，照旧由账本判定
+            global _SAVE_RAISED
+            if not _QUIET_SAVES:
+                _SAVE_RAISED = True
+                raise
+            print(f"[replica] savefig 没有存成: {type(exc).__name__}: {exc}", file=sys.stderr)
+            _note_unsaved(self, fname, kwargs)
+            return None
     if to_path:
-        # 放在最后：上面记的是脚本存盘那一刻的图，真渲染一遍会推进自动布局
         _save_into_overlay(self, fname, args, kwargs)
     if not to_path:
         if SESSION is not None:
@@ -939,6 +953,205 @@ def _patched_savefig(self, fname, *args, **kwargs):
             _PDF_PAGES.note(fname, self)
         return result
     return None
+
+
+def _note_unsaved(fig, fname, kwargs) -> None:
+    """这次存图没有落盘：脚本若随后读这个路径（`Image.open('stage.png')`），读到的不是它刚存的（P01a，EX02）。"""
+    if BLOCKED_OPS is None:
+        return
+    try:
+        from matplotlib.backend_bases import FigureCanvasBase  # noqa: PLC0415
+
+        supported = {str(k).lower() for k in FigureCanvasBase.filetypes}
+    except Exception:  # noqa: BLE001
+        supported = None
+    BLOCKED_OPS.blocked_savefig(
+        figcapture.savefig_effective_names(fname, kwargs, getattr(fig, "canvas", None)),
+        kwargs.get("format"),
+        supported,
+    )
+
+
+#: 在项目副本里跑时副本的根（ADR 0255）；None = 直接在项目上跑
+_REPLICA_ROOT: str | None = None
+#: 这一遍有没有把存图的错误抛给过脚本；这一遍是不是「只登记不抛」的重跑
+_SAVE_RAISED = False
+_QUIET_SAVES = False
+
+
+def _set_replica_root(root) -> None:
+    global _REPLICA_ROOT
+    _REPLICA_ROOT = os.path.realpath(root) if root else None
+    _PKG.deferredsave.begin(_REPLICA_ROOT)
+    _PKG.writejournal.begin(_REPLICA_ROOT)
+
+
+def _saves_into_replica(fig, fname, kwargs) -> bool:
+    """这次 savefig 的落点是不是都在项目副本里（那里照实写，不拦）。"""
+    if _REPLICA_ROOT is None:
+        return False
+    names = figcapture.savefig_effective_names(fname, kwargs, getattr(fig, "canvas", None))
+    return bool(names) and all(
+        Path(os.path.realpath(os.fsdecode(n))).is_relative_to(_REPLICA_ROOT) for n in names
+    )
+
+
+def _defer_save(fig, fname, args, kwargs) -> bool:
+    """这次存图能不能推迟到有人要看那个文件时再画（`deferredsave`）。只推迟确定会成功、且留住了此刻快照的。"""
+    ledger = getattr(SESSION, "_save_moments", None)
+    held = ledger.held(fig) if ledger is not None else None
+    if held is None or args or not isinstance(fname, (str, os.PathLike)):
+        return False
+    if not all(k in _SAFE_KWARGS and _SAFE_KWARGS[k](v) for k, v in kwargs.items()):
+        return False  # 参数写错的存不成：当场就要登记
+    if matplotlib.rcParams["text.usetex"]:
+        return False  # 要跑外部 LaTeX，成不成说不准
+    if _user_sources_mention_lxml():
+        return False
+    mark, size, restore = held
+    target = os.path.abspath(os.fsdecode(fname))
+    ext = str(kwargs.get("format") or os.path.splitext(target)[1].lstrip(".")).lower()
+    if ext not in _DEFERRABLE or not _writable(target):
+        return False
+    if not _PKG.deferredsave.allows(target, size) or _runs_user_code(fig):
+        return False  # 要当场存的不试画：画两遍，用户的回调也会跑两遍
+    if not _draws(fig, kwargs):
+        return False  # 画不出来：当场存一遍，存不成就登记
+    params = dict(dict.items(matplotlib.rcParams))
+
+    def render() -> None:
+        restored, reason = restore()
+        if restored is None:
+            raise RuntimeError(reason)
+        with matplotlib.rc_context():
+            dict.update(matplotlib.rcParams, params)
+            with _PKG.writejournal.not_landing():
+                _REAL_SAVEFIG(restored, target, **kwargs)
+
+    return _PKG.deferredsave.defer(render, target, mark, size)
+
+
+def _writable(target: str) -> bool:
+    folder = os.path.dirname(target)
+    if not os.path.isdir(folder) or not os.access(folder, os.W_OK):
+        return False
+    if not os.path.lexists(target):
+        return True
+    return os.path.isfile(target) and os.access(target, os.W_OK)
+
+
+def _runs_user_code(fig) -> bool:
+    """画这张图时会不会跑到 matplotlib 之外的代码（画图回调、自定义图元 / 刻度函数）：它们可能改图、记次数，只能画一遍。"""
+    own = getattr(fig, figcapture._DRAW_HOOK, None)  # noqa: SLF001
+    if any(cid != own for cid in fig.canvas.callbacks.callbacks.get("draw_event", ())):
+        return True
+
+    def foreign(obj) -> bool:
+        return type(obj).__module__.partition(".")[0] not in ("matplotlib", "mpl_toolkits")
+
+    stack = [fig]
+    while stack:
+        art = stack.pop()
+        if foreign(art) or art.get_agg_filter() or any(map(foreign, art.get_path_effects() or ())):
+            return True
+        if isinstance(art, matplotlib.axis.Axis):  # 不展开刻度：取一次就会把它们造出来
+            parts = [
+                getattr(t, k) for t in (art.major, art.minor) for k in ("formatter", "locator")
+            ]
+            if any(foreign(p) or isinstance(p, matplotlib.ticker.FuncFormatter) for p in parts):
+                return True
+            stack.append(art.label)
+            continue
+        stack.extend(art.get_children())
+    return False
+
+
+#: 超过它就不敢说一定存得成（matplotlib 与各图片格式自己的上限都在它之上）
+_MAX_DEFERRED_PIXELS = 1 << 15
+
+
+def _draws(fig, kwargs) -> bool:
+    """不出像素地画一遍，看这张图画不画得出来（数学式写错、自定义刻度或图元抛错，只有画了才知道）。实测约为真存一次的一成。"""
+    dirty = getattr(fig, figcapture.DIRTY_SINCE_SAVE, None)
+    try:
+        with _PKG.pathgeom.keep_layout(fig, _PKG.axestraversal.ordered_axes(fig)[0]):
+            fig.draw_without_rendering()
+            size = fig.get_size_inches()
+            if kwargs.get("bbox_inches") == "tight" or matplotlib.rcParams["savefig.bbox"]:
+                box = fig.get_tightbbox()
+                size = (box.width + 2, box.height + 2)
+        dpi = kwargs.get("dpi") or matplotlib.rcParams["savefig.dpi"]
+        dpi = fig.dpi if dpi == "figure" else float(dpi)
+        return all(0 < side * dpi < _MAX_DEFERRED_PIXELS for side in size)
+    except Exception:  # noqa: BLE001 —— 交给当场存，那里照原样抛给脚本
+        return False
+    finally:
+        if dirty is False:
+            setattr(fig, figcapture.DIRTY_SINCE_SAVE, False)
+
+
+_LXML_MENTIONS: dict[str, bool] = {}
+
+
+def _user_sources_mention_lxml() -> bool:
+    """脚本、或已载入的用户本地模块的源码里提到 `lxml`：它可能在函数里才 import，模块表看不出来。"""
+    files = {getattr(m, "__dict__", {}).get("__file__") for m in list(sys.modules.values())}
+    files.add(SCRIPT_SOURCE)
+    for file in files:
+        if not isinstance(file, str):
+            continue
+        if file not in _LXML_MENTIONS:
+            hit = False
+            if file == SCRIPT_SOURCE or figcapture.is_user_source(file):
+                try:
+                    hit = b"lxml" in Path(file).read_bytes()
+                except OSError:
+                    hit = True
+            _LXML_MENTIONS[file] = hit
+        if _LXML_MENTIONS[file]:
+            return True
+    return False
+
+
+def _positive(v) -> bool:
+    return type(v) in (int, float) and 0 < v < 1e5
+
+
+def _colour(v) -> bool:
+    return v is None or (isinstance(v, str) and (v == "auto" or is_color_like(v)))
+
+
+#: 推迟得起的参数，以及它的值怎样才算一定合法
+_SAFE_KWARGS = {
+    "dpi": lambda v: v is None or v == "figure" or _positive(v),
+    "format": lambda v: v is None or isinstance(v, str),
+    "bbox_inches": lambda v: v is None or v == "tight",
+    "pad_inches": lambda v: v is None or v == 0 or _positive(v),
+    "transparent": lambda v: v is None or type(v) is bool,
+    "facecolor": _colour,
+    "edgecolor": _colour,
+}
+
+#: 推迟得起的格式：matplotlib 自己就能写成；别的（pgf 要 LaTeX）可能当场失败，脚本要看得见
+_DEFERRABLE = frozenset({"png", "pdf", "svg", "svgz", "eps", "ps", "jpg", "jpeg", "tif", "tiff"})
+
+
+def _save_for_real(fig, fname, args, kwargs):
+    """照原样存盘；失败照原样抛给调用方。渲染自己的置脏不算「脚本存后又改」（`mark_saved`）。
+
+    自动布局在存盘时算出的位置存完即还原：编辑基础与不用副本时一样是没画过的图，否则导出会多排一遍（实测偏 0.1 mm）。"""
+    _PKG.deferredsave.flush(force=True)  # 先补齐前面推迟的：可能是同一个文件
+    dirty = getattr(fig, figcapture.DIRTY_SINCE_SAVE, None)
+    try:
+        with (
+            _PKG.pathgeom.keep_layout(fig, _PKG.axestraversal.ordered_axes(fig)[0]),
+            _PKG.writejournal.not_landing(),
+            _PKG.deferredsave.saving(),
+        ):
+            return _REAL_SAVEFIG(fig, fname, *args, **kwargs)
+    finally:
+        if dirty is False:
+            setattr(fig, figcapture.DIRTY_SINCE_SAVE, False)
 
 
 def _save_into_overlay(fig, fname, args, kwargs) -> None:
@@ -985,6 +1198,7 @@ def _reset_saved_readers(script_source) -> None:
     global SCRIPT_SOURCE
     SCRIPT_SOURCE = str(script_source)
     _SAVED_READERS.clear()
+    _LXML_MENTIONS.clear()
 
 
 def _reads_saved_files(target: str) -> bool:
@@ -1946,6 +2160,9 @@ class Worker(wireproto.V1Handler):
         source = getattr(args, "script_source", None)
         self.script_source = Path(source).resolve() if source else self.script
         self.figures_dir = Path(args.figures_dir).resolve()
+        guard_root = getattr(args, "guard_root", None)
+        #: 守卫不许碰的项目：在副本里跑（ADR 0255）时是原项目，否则就是 `figures_dir`
+        self.guard_root = Path(guard_root).resolve() if guard_root else self.figures_dir
         self.out_dir = Path(args.out_dir).resolve()
         self.sandbox = Path(args.sandbox).resolve()
         #: 脚本的工作目录（ADR 0047）：默认就是沙盒；`--cwd` 给了就是脚本
@@ -2283,6 +2500,8 @@ class Worker(wireproto.V1Handler):
             )
             return
         extra = [self.sandbox, self.out_dir.parent]
+        if self.guard_root != self.figures_dir:
+            extra.append(self.figures_dir)  # 本次运行独占的项目副本（ADR 0255）
         for getter in ("get_cachedir", "get_configdir"):
             try:
                 extra.append(getattr(matplotlib, getter)())
@@ -2308,7 +2527,7 @@ class Worker(wireproto.V1Handler):
         global BLOCKED_OPS
         # 删除守卫：fig6 用绝对路径删“过期输出”（ROOT/figures/...），沙盒 cwd
         # 挡不住，这里直接拒绝任何指向真实图库目录的删除（渲染用不到删除）
-        real_figs = self.figures_dir
+        real_figs = self.guard_root
         real_unlink = Path.unlink
 
         # 守卫拦下的关键操作记一本账（P01a）：守卫本身一字不动，账只多回答一件事——
@@ -2363,6 +2582,17 @@ class Worker(wireproto.V1Handler):
             except (OSError, TypeError, ValueError):
                 return False
 
+        copy = self.figures_dir if self.figures_dir != real_figs else None
+
+        def _leaves_the_copy(src, dst) -> bool:
+            """从项目副本里往外搬：不用副本时源在项目里、整个动作被拦，这里不能反而盖掉外面的文件。"""
+            try:
+                return _real_path(src).is_relative_to(copy) and not _real_path(dst).is_relative_to(
+                    copy
+                )
+            except (OSError, TypeError, ValueError):
+                return False
+
         def _guard_delete(name, real_fn, op, kind):
             # 改名 / 移动影响源与目的两条路径（目的地读到的是旧内容或没有），删除只影响自己
             moves = kind == ledger.KIND_RENAME
@@ -2371,7 +2601,9 @@ class Worker(wireproto.V1Handler):
             def guarded(*a, **kw):
                 # 按签名取参：源与目的各自可能是位置参数也可能是关键字（`dst=`、`src=` / `path=`）
                 path = a[0] if a else kw.get(src_key)
-                if path is not None and "dir_fd" not in kw and _inside_real(path):
+                target = (a[1] if len(a) > 1 else kw.get("dst")) if moves and copy else None
+                leaves = path is not None and target is not None and _leaves_the_copy(path, target)
+                if path is not None and "dir_fd" not in kw and (leaves or _inside_real(path)):
                     print(f"[guard] 跳过 {name} 真实图库文件: {path}", file=sys.stderr)
                     dst = a[1] if len(a) > 1 else kw.get("dst")
                     affected = ()
@@ -2417,7 +2649,8 @@ class Worker(wireproto.V1Handler):
                     return 0
             except OSError:
                 pass
-            return real_write_text(p, *a, **kw)
+            with _PKG.writejournal.not_landing():  # 副本里照写，但今天不进项目
+                return real_write_text(p, *a, **kw)
 
         Path.write_text = _guarded_write_text
 
@@ -2488,6 +2721,17 @@ class Worker(wireproto.V1Handler):
         if self.built:
             return self._stems_summary()
         retry = self._begin_script_attempt()
+        global _SAVE_RAISED, _QUIET_SAVES
+        _SAVE_RAISED = _QUIET_SAVES = False
+        if retry and self.guard_root != self.figures_dir:
+            # 副本已被上一次失败的运行改动过（ADR 0255）：排在它后面的请求也不许在这份上重跑，除非父进程刚把它恢复原样
+            try:
+                (self.figures_dir.parent / figcapture.COPY_RESTORED_FILE).unlink()
+            except OSError:
+                raise ProtocolError(
+                    "session_dead", "The project copy was already used; start a new run"
+                ) from None
+            _QUIET_SAVES = True
         self._captured_inputs = None
         self._captured_build = None
         self._captured_input_archive = None
@@ -2526,7 +2770,10 @@ class Worker(wireproto.V1Handler):
                     remap_rules=self.input_remap,
                     actual_cwd=str(self.workdir or self.sandbox),
                     project_root=str(self.figures_dir),
-                    sandbox=str(self.sandbox),
+                    # 副本里没有沙盒目录这一档：批准过「沙盒」的，实际在脚本目录里跑（ADR 0255）
+                    sandbox=str(
+                        self.script.parent if self.guard_root != self.figures_dir else self.sandbox
+                    ),
                 )
         # 与 `python 脚本.py` 同一个顺序：脚本自己所在目录在 `sys.path[0]`（面板脚本放 panels/ 子目录时，
         # 只加图库根会让 import_module(stem) 直接 ModuleNotFoundError）；项目根（图库根）**追加到末尾**，排在
@@ -2560,7 +2807,10 @@ class Worker(wireproto.V1Handler):
             # 输入观察（U09，ADR 0070）：脚本经 Python `open` / numpy `DataSource.open` 只读打开的项目内文件记进回执（数据身份）。
             # **先于**只读回退装——回退换出来的那条路径经它记下，正是脚本实际读到的那份。装了就不卸：
             # 卸会把叠在外层的回退一起摘掉；观察器只记不改，留着也只是多几条项目外的忽略。
-            self._input_observer = figcapture.InputObserver(str(self.figures_dir))
+            self._input_observer = figcapture.InputObserver(
+                str(self.figures_dir),
+                copied_from=str(self.guard_root) if self.guard_root != self.figures_dir else None,
+            )
             self._input_observer.install()
             # 数据改指（ADR 0106）装在观察器**外**、只读回退**内**：回退先找脚本目录，找不到才轮到
             # 用户指认的改指表；改道来的读经观察器记下。没有规则也装——落空的读要记账。
@@ -2616,7 +2866,7 @@ class Worker(wireproto.V1Handler):
                 ledger.blocked(op, kind, *paths, dests=dests, overlay=True)
 
             writetripwire.install_overlay(
-                str(self.figures_dir),
+                str(self.guard_root),
                 str(overlay_dir),
                 on_handled=_overlay_handled,
                 # 脚本自己写打开存过的图、内容已落到项目里：与 `open('w')` 成功后一样清掉账本的嫌疑
@@ -2627,6 +2877,7 @@ class Worker(wireproto.V1Handler):
         self._file_hooks = _installed_file_hooks()
 
         # 拦截必须发生在 import 脚本之前（多数脚本 from paper_style import save）
+        _set_replica_root(self.figures_dir if self.guard_root != self.figures_dir else None)
         mfigure.Figure.savefig = _patched_savefig
         _reset_saved_readers(self.script_source)
         figcapture.install_colorbar_capture(mfigure)
@@ -2883,6 +3134,8 @@ class Worker(wireproto.V1Handler):
                 _distrust_saved_copies(ledger, failed=False)
             finally:
                 t_capture = time.perf_counter()
+                _PKG.deferredsave.finish()  # 最先收：下面引擎自己也会碰项目路径，那不算有人要看图
+                _PKG.writejournal.stop()  # 在补画之后：补画的也要记成「只是图」
                 # 诊断包「脚本源码」要的：脚本自己加进 sys.path 的项目外目录里、实际加载过的本地模块（成功与失败都记）
                 self._external_modules = self._observe_external_modules(sys.exc_info()[1])
                 # 脚本跑完了：之后再有谁读 stdin 一律 EOF，绝不再发问（也绝不再碰协议管道）
@@ -3004,6 +3257,7 @@ class Worker(wireproto.V1Handler):
                 captured = self._input_capture.finish(
                     self._source_sha256,
                     archive_root=self.out_dir / inputdeclaration.ARCHIVE_DIRNAME,
+                    not_read=self._input_observer.bypassed_copies,
                 )
             if captured is not None:
                 self._captured_input_archive = self._input_capture.archive_descriptor()
@@ -3297,6 +3551,15 @@ class Worker(wireproto.V1Handler):
 
     # ---------------- 协议 v1 ----------------
     def ensure_built(self, timings: dict | None = None) -> None:
+        """`_ensure_built`，失败时另带一条事实：这一遍有没有把存图的错误抛给过脚本（父进程据此决定重跑）。"""
+        try:
+            self._ensure_built(timings)
+        except ProtocolError as exc:
+            if _SAVE_RAISED:
+                exc.extra[figcapture.SAVE_RAISED_IN_COPY] = True
+            raise
+
+    def _ensure_built(self, timings: dict | None = None) -> None:
         """按需 build；用户脚本炸了报 script_error（重试没有意义）。
 
         `timings` 一路传下去：冷启动的 render 里 `script_build_ms` 才是那几十秒
@@ -3751,6 +4014,8 @@ def main() -> None:
     # 影子脚本：字节读自这里、`__file__` 仍是 --script（校验运行不往用户项目写文件；没给 = 旧行为）
     ap.add_argument("--script-source", default=None)
     ap.add_argument("--figures-dir", required=True)
+    # ADR 0255：在项目副本里跑时给出原项目——`--figures-dir` 是副本，守卫与覆盖层只护原项目，副本里的读写照实执行
+    ap.add_argument("--guard-root", default=None)
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--sandbox", required=True)
     # ADR 0047：给了就把 cwd 切到这里（脚本目录）而不是沙盒；沙盒仍是写入边界的参照

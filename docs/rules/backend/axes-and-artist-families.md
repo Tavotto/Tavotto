@@ -230,6 +230,8 @@ order: 80
     的口径（hex）。**Collection（`fill_between` / 散点）第一版不做**（它们的 alpha 钉住照旧）。看护 `tests/test_hatchcolor_editing.py`、
     `tests/test_hatch_mode_restored.py`（撤空后模式回到「未设」）。
     Collection（`fill_between` / 散点）的 `hatch` 不变，没有线宽项。
+    **散点标记只有线条（`|` / `x`…）时不发 `hatch`（2026-12-25）**：按标记路径有没有面积判（`manifest._paths_have_area`），不用
+    `is_filled()`；已带花纹的照发，好清掉。看护 `tests/test_scatter_hatch_offered.py`。
   * **颜色字段不把「没有颜色」显示成一个实色（2026-09-19，#427）**：`overrides.to_hex`
     见到 alpha 为 0 的颜色报 `NO_COLOR`（`"none"`）——没设边色的 patch、`'none'`、空心
     marker 都是；半透明照报 RGB（alpha 另有字段）。之前 `mcolors.to_hex` 默认丢 alpha，

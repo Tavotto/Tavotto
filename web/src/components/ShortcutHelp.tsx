@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { t as translate } from '@/i18n'
-import { ALT, cn, MOD } from '@/lib/utils'
+import { ALT, cn, combo, MOD } from '@/lib/utils'
 import { keysOf, type KeyId } from '@/lib/keymap'
 import { useUiStore } from '@/store/uiStore'
 import { Dialog } from './ui/Dialog'
@@ -72,7 +72,7 @@ export const GROUPS: { id: string; rows: Row[] }[] = [
       row('delete', 'delete'),
       { comboKey: 'arrowKeys', comboValues: { alt: ALT }, desc: 'nudge' },
       { comboKey: 'rightClick', desc: 'quickEdit' },
-      { keys: `${MOD}↑ / ${MOD}↓`, desc: 'script' },
+      { keys: `${combo(MOD, '↑')} / ${combo(MOD, '↓')}`, desc: 'script' },
       { comboKey: 'newline', comboValues: { alt: ALT, mod: MOD }, desc: 'newline' },
     ],
   },

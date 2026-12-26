@@ -389,6 +389,7 @@
     "viewFiles": "파일 보기",
     "viewResult": "보기",
     "journalUnlisted": "{{journal}}의 허용 목록에 {{format}} 형식이 없음",
+    "journalPartial": "{{journal}}은(는) 일부 그림에만 {{format}} 형식을 권장합니다",
     "journalDpi": "{{journal}} 요구 사항(dpi)\n{{detail}}",
     "runningScripts": "스크립트 실행 중…",
     "autoRunFailed": "{{files}}의 스크립트를 실행할 수 없습니다. 스크립트를 확인한 후 다시 시도하세요."
@@ -1080,7 +1081,6 @@
   },
   "readiness": {
     "addToCanvas": "캔버스에 추가",
-    "allEditable_other": "그림 {{count}}개 준비됨",
     "allScriptsHint": "프로젝트의 모든 .py 파일이 표시됩니다. 스크립트를 실행하면 실제로 그리는 그림을 기준으로 연결됩니다.",
     "allScriptsTitle": "모든 스크립트",
     "autoLink": "자동으로 연결",
@@ -1134,11 +1134,6 @@
     },
     "sourcePrefix": "저장 위치: ",
     "staleReport": "마지막으로 로드한 상태를 표시합니다. 최신 상태가 아닐 수 있습니다.",
-    "summary": {
-      "editable": "편집 가능",
-      "layoutOnly": "배치만 가능",
-      "pending": "스크립트 연결 안 됨"
-    },
     "title": "프로젝트 준비 상태",
     "useScript": "{{script}} 사용",
     "write": "쓰기",
@@ -2883,6 +2878,8 @@
     "panelHistoricalNotice": "저장된 이 과거 출처는 원칙적 게재 승인 이후의 지침을 다룹니다. 현행 요구 사항은 확인되지 않았으므로 학술지 지침을 확인하세요.",
     "unspecified": "이 스냅샷에 기록되지 않음",
     "hasRequirement": "요구 사항 있음",
+    "fontEmbed": "모두 포함",
+    "fontEmbedOrOutline": "포함 또는 윤곽선 처리",
     "strengthRequired": "필수",
     "strengthRecommended": "권장",
     "strengthExample": "예시",
@@ -2893,6 +2890,8 @@
     "quotaLater": "현재 학술지 사용 한도에 도달했습니다. 나중에 다시 시도하세요",
     "needsNetwork": "이 학술지를 다운로드하려면 인터넷 연결이 필요합니다",
     "yes": "예",
+    "labelUpper": "대문자",
+    "labelLower": "소문자",
     "no": "아니요",
     "noLimit": "제한 없음",
     "formatsPreferred": "권장: {{list}}",
@@ -2932,7 +2931,11 @@
       "page_columns": "단 너비",
       "v2_raster_dpi_dpi": "비트맵",
       "v2_font_family": "글꼴",
+      "v2_font_embedding": "글꼴 포함",
       "v2_font_size_pt": "글꼴 크기",
+      "v2_figure_file_size_KB": "파일당 크기",
+      "v2_figure_file_size_MB": "파일당 크기",
+      "v2_figure_file_size_GB": "파일당 크기",
       "v2_file_format": "파일 형식",
       "v2_color_mode": "색상 모드",
       "v2_min_line_width_pt": "선 두께",
@@ -2957,6 +2960,14 @@
       "min_raster_dpi_line_art": "선화 해상도",
       "min_raster_dpi_photo": "사진 해상도",
       "min_raster_dpi_combination": "복합 그림 해상도",
+      "min_width_mm": "최소 너비",
+      "panel_label_case": "패널 레이블 대소문자",
+      "panel_label_case_advised": "패널 레이블 대소문자",
+      "panel_label_bold": "패널 레이블 굵게",
+      "panel_label_bold_advised": "패널 레이블 굵게",
+      "max_height_mm": "최대 높이",
+      "max_height_small_mm": "최대 높이(소형 판형 학술지)",
+      "max_height_large_mm": "최대 높이(대형 판형 학술지)",
       "min_line_width_pt": "최소 선 두께",
       "line_widths_pt": "선 두께",
       "font_family_latin_accepted": "글꼴",
@@ -3265,6 +3276,7 @@
     "ackAllTip": "확인함으로 표시",
     "fig": {
       "width": "너비 {{w}} mm, 변경 필요 없음",
+      "widthOnly": "너비 {{w}} mm",
       "widthChanged": "너비 {{from}} → {{to}} mm",
       "chooseColumn": "너비 {{w}} mm. 단을 선택하세요:",
       "layoutTo": "{{value}} mm",
@@ -3284,6 +3296,9 @@
     },
     "name": {
       "width_final": "너비",
+      "width_min": "최소 너비",
+      "height_max": "최대 높이",
+      "file_size_max": "파일당 크기",
       "font_size_min": "최소 글꼴 크기",
       "font_size_max": "최대 글꼴 크기",
       "panelLabelSize": "패널 레이블 크기",
@@ -3293,6 +3308,7 @@
       "other": "지침"
     },
     "want": {
+      "printCmyk": "인쇄판 CMYK",
       "atMost": "{{value}} 이하",
       "atLeast": "{{value}} 이상",
       "listSep": ", "
@@ -3304,6 +3320,10 @@
       "line": "{{value}} pt로 두껍게"
     },
     "result": {
+      "willConvert": "저장 시 변환, 색이 약간 달라짐",
+      "colorShift": "색이 약간 달라집니다",
+      "stillRgb": "CMYK로 변환하지 못함",
+      "needsConversion": "CMYK로 별도 변환 필요",
       "pass": "충족",
       "fixed": "수정됨",
       "acked": "확인함",
@@ -3311,6 +3331,10 @@
       "fixable": "지침에 따라 수정 가능",
       "confirm": "지침과 대조하여 확인",
       "not_applicable": "해당 없음",
+      "over": "상한 초과",
+      "under": "하한 미만",
+      "labelMismatch": "패널 레이블 표기가 다릅니다",
+      "notEmbedded": "글꼴 미포함",
       "figs": "그림 {{figs}}: {{state}}",
       "partSep": "; "
     },
@@ -3328,6 +3352,7 @@
     "back": "뒤로",
     "close": "닫기",
     "files": {
+      "color": "색상",
       "vector": "벡터",
       "ppi": "{{ppi}} ppi",
       "naming": "이름",

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { CircleCheck, CircleDashed, CircleMinus, Ellipsis, Folder, Play, Plus, RefreshCw, TriangleAlert } from '@/components/ui/icons'
-import { CountChip } from '@/components/ui/CountChip'
 import { Details, Summary } from '@/components/ui/Details'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { RetryImg } from '@/components/ui/RetryImg'
@@ -23,8 +23,6 @@ import {
 } from '@/lib/api'
 import {
   PENDING_STATUSES,
-  allEditable,
-  pendingCount,
   statusLabel,
 } from '@/lib/readinessText'
 import { cn } from '@/lib/utils'
@@ -85,7 +83,7 @@ import { MiddleEllipsis } from './ui/MiddleEllipsis'
  * 一张图一行：`[缩略图] 文件名 / ✓ 状态 · 脚本名   [主动作] ⋯`。一行只有**一个**
  * 主动作（这个状态下最可能对的那一个）；重新试运行、改绑脚本这类低频动作收进
  * 行尾的 ⋯ 菜单——三张可编辑的图各摆四颗按钮，看起来像一页运维面板，而它们其实
- * 都已经好了。顶部全部就绪时只说一句「N 张图已就绪」。
+ * 都已经好了。顶部不另摆总计：组标题自己带数；「重新扫描」在标题行右端（2026-12-25）。
  *
  * 文件名与导出名保留为 `RegistryDialog`：`uiStore.registryOpen` 是这个对话框
  * 唯一的开关，项目菜单与设置页都在用它。再造一个同义标志等于给同一件事两个
@@ -108,6 +106,8 @@ export function RegistryDialog() {
   const epoch = useScriptRunStore((s) => s.epoch)
   const [openGen, setOpenGen] = useState(0)
   const [wasOpen, setWasOpen] = useState(open)
+  // 「重新扫描」管的是整个窗口：画在标题行右端（× 左边）；忙碌态与结果仍归正文，由它 portal 进来
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null)
   if (open !== wasOpen) {
     setWasOpen(open)
     if (open) setOpenGen((g) => g + 1)
@@ -124,8 +124,10 @@ export function RegistryDialog() {
       title={rd('title')}
       size="lg"
       anchor="readiness"
+      // -my-1：28px 的钮不撑高标题行，中线与 × 对齐
+      headerEnd={<span ref={setHeaderSlot} className="-my-1 flex h-7 items-center" />}
     >
-      <ReadinessBody key={`${epoch}:${openGen}`} />
+      <ReadinessBody key={`${epoch}:${openGen}`} headerSlot={headerSlot} />
     </Dialog>
   )
 }
@@ -167,11 +169,12 @@ function probeNoteOf(st: ScriptRunState | undefined): ProbeNote | undefined {
   return { text: parts.join(' '), descriptors: st.descriptors }
 }
 
-function ReadinessBody() {
+function ReadinessBody({ headerSlot }: { headerSlot: HTMLElement | null }) {
   useTranslation('dialogs')
   const report = useProjectReadinessStore((s) => s.report)
   const loading = useProjectReadinessStore((s) => s.loading)
   const loadError = useProjectReadinessStore((s) => s.error)
+  const assetsById = useAssetStore((s) => s.byId)
   const focusId = useProjectReadinessStore((s) => s.focusId)
   // 运行时捕获的图不在磁盘清单（readiness.summary.total）里：只有它们时不能说「项目里还没有图」（QA-WIN-11）
   const runtimeCount = useRuntimeAssetStore((s) => s.assets?.length ?? 0)
@@ -318,24 +321,28 @@ function ReadinessBody() {
     { key: 'layout_only', panels: report.panels.filter((p) => p.status === 'layout_only') },
   ]
 
+  const shownGroups = groups.filter((g) => g.panels.length > 0)
+  const placeable = new Set(report.panels.filter((p) => p.status === 'editable' && assetsById[p.id]).map((p) => p.stem))
+  // 忙碌态由按钮自己说（`loading`：转圈换掉图标），不另做一个转动的图标。无底：一行里只有「下一步」那颗是实体按钮
+  const rescan = (
+    <Button
+      variant="ghost"
+      size="sm"
+      className="shrink-0 text-ink-2 hover:text-ink"
+      data-registry-rescan
+      loading={busy === 'scan'}
+      disabled={busy !== null || !report.project.can_rescan}
+      onClick={() => void scan()}
+    >
+      {busy !== 'scan' && <RefreshCw size={ICON_SIZE.sm} />}
+      {rd('rescan')}
+    </Button>
+  )
+
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex min-h-7 items-center justify-between gap-3">
-        <SummaryStrip report={report} />
-        {/* 忙碌态由按钮自己说（`loading`：转圈换掉图标），不另做一个转动的图标 */}
-        <Button
-          variant="secondary"
-          size="sm"
-          className="shrink-0"
-          data-registry-rescan
-          loading={busy === 'scan'}
-          disabled={busy !== null || !report.project.can_rescan}
-          onClick={() => void scan()}
-        >
-          {busy !== 'scan' && <RefreshCw size={ICON_SIZE.sm} />}
-          {rd('rescan')}
-        </Button>
-      </div>
+      {/* 不再另摆一行总计：每组标题自己带数 */}
+      {headerSlot && createPortal(rescan, headerSlot)}
 
       <ProjectNotices report={report} staleError={loadError} refreshing={loading} />
 
@@ -351,9 +358,8 @@ function ReadinessBody() {
           <EmptyState art="select" title={rd('emptyTitle')} hint={rd('emptyHint')} />
         )
       ) : (
-        groups.map(
-          ({ key, panels }) =>
-            panels.length > 0 && (
+        shownGroups.map(
+          ({ key, panels }) => (
               <section key={key}>
                 {/* 计数格式只有一种：名字 + meta 数字，不用「名字（N）」
                     （批次 E～G 的规矩，全面打磨 D15） */}
@@ -371,6 +377,7 @@ function ReadinessBody() {
                       busy={busy}
                       focused={focusId === p.id}
                       probed={probed}
+                      placeable={placeable}
                       onProbe={(script) => void probe(script)}
                       onLink={(script) => void link(p, script)}
                       onRescan={() => void scan()}
@@ -398,44 +405,6 @@ function ReadinessBody() {
           source={view.source}
         />
       )}
-    </div>
-  )
-}
-
-/* -------------------------------------------------------------------------- */
-/*  顶部：总计 / 可编辑 / 待连接 / 仅排版                                        */
-/* -------------------------------------------------------------------------- */
-
-function SummaryStrip({ report }: { report: ReadinessReport }) {
-  useTranslation('dialogs')
-  const s = report.summary
-  // 与横幅**同一个加法**（`lib/readinessText.ts`）：两处各展开写一遍的话，
-  // 将来多一个状态时总有一处会漏掉，而用户看到的是两个界面报出不同的数
-  const pending = pendingCount(s)
-  // 全都能编辑时说一句话，不摆四个格子（审计 T10：正常项目也像故障排查页）。
-  // 判据与横幅共用一份（`lib/readinessText.allEditable`）。
-  if (allEditable(s)) {
-    return (
-      <p className="flex min-w-0 flex-1 items-center gap-1.5 text-ink">
-        <CircleCheck size={ICON_SIZE.sm} className="shrink-0 text-ink-2" aria-hidden />
-        <span className="tabular-nums">{rd('allEditable', { count: s.total })}</span>
-      </p>
-    )
-  }
-  // 计数芯片（2026-10-16 精修 03，与导出检查 / 问题面板同一个 ui/CountChip）：顶部一行说完「几张可编辑 / 几张待连接 /
-  // 几张仅版面」，行内就只标异常项。颜色只在圆点上：待连接 = warn，其余灰；0 的档不画。
-  const cells: { key: string; value: number; tone: 'warn' | 'quiet' }[] = [
-    { key: 'editable', value: s.editable, tone: 'quiet' },
-    { key: 'pending', value: pending, tone: 'warn' },
-    { key: 'layoutOnly', value: s.layout_only, tone: 'quiet' },
-  ]
-  return (
-    <div data-registry-summary className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">
-      {cells
-        .filter((c) => c.value > 0)
-        .map((c) => (
-          <CountChip key={c.key} tone={c.tone} count={c.value} label={rd(`summary.${c.key}`)} data-registry-summary-chip={c.key} />
-        ))}
     </div>
   )
 }
@@ -588,6 +557,7 @@ function PanelRow({
   busy,
   focused,
   probed,
+  placeable,
   onProbe,
   onLink,
   onRescan,
@@ -598,6 +568,8 @@ function PanelRow({
   busy: string | null
   focused: boolean
   probed: Record<string, ProbeNote>
+  /** 「可编辑」组里已经有「添加到画布」的那些图名 */
+  placeable: ReadonlySet<string>
   onProbe: (script: string) => void
   onLink: (script: string) => void
   onRescan: () => void
@@ -646,18 +618,22 @@ function PanelRow({
           <p className="text-ink" title={panel.id}>
             <MiddleEllipsis text={fileName(panel.id)} title={false} />
           </p>
+          {/* 需试运行：按钮已经写着「试运行」，这一行只说点下去会发生什么，不再另画一枚记号 */}
+          {panel.status === 'needs_probe' && <p className="type-caption mt-0.5">{rd('probeWarning')}</p>}
+          {(panel.status !== 'needs_probe' || panel.script) && (
           <p className="type-meta mt-0.5 flex min-w-0 items-center gap-1">
             {/* 状态只标异常项：可编辑是分组名与顶部芯片已经说过的，每行再画一遍绿勾 +「可编辑」是噪声 */}
-            {panel.status !== 'editable' && <StatusMark status={panel.status} />}
+            {panel.status !== 'editable' && panel.status !== 'needs_probe' && <StatusMark status={panel.status} />}
             {panel.script && (
               <>
-                {panel.status !== 'editable' && <span aria-hidden>·</span>}
+                {panel.status !== 'editable' && panel.status !== 'needs_probe' && <span aria-hidden>·</span>}
                 <span className="min-w-0 flex-1 font-mono" title={panel.script}>
                   <MiddleEllipsis text={panel.script} kind="path" title={false} />
                 </span>
               </>
             )}
           </p>
+          )}
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <PrimaryAction
@@ -705,15 +681,12 @@ function PanelRow({
       )}
 
       {/* 每张图的原因句不再逐条列出（2026-09-11 设计包）：状态在记号与分组标题里，
-          原因仍由预检横幅与素材卡（`reasonText`）在别处说。试运行的那句提醒例外——
-          它说的是「点下去会发生什么」 */}
-      {panel.status === 'needs_probe' && (
-        <p className="type-caption mt-1 pl-19">{rd('probeWarning')}</p>
-      )}
+          原因仍由预检横幅与素材卡（`reasonText`）在别处说。试运行的那句提醒例外，在文件名下面 */}
 
       {note && (
         <div className="pl-19">
-          <ProbeNoteView note={note} />
+          {/* 在「可编辑」组里已经有「添加到画布」的图，结果里不再重复一颗；没有图文件的（show-only）照常给 */}
+          <ProbeNoteView note={note.descriptors ? { ...note, descriptors: note.descriptors.filter((d) => !placeable.has(d.stem)) } : note} />
         </div>
       )}
     </li>
@@ -834,7 +807,7 @@ function MoreMenu({
           iconSize="sm"
           label={rd('moreAria', { name: fileName(panel.id) })}
           disabled={disabled}
-          className="text-ink-3 hover:text-ink"
+          className="-mr-1.5 text-ink-3 hover:text-ink"
         >
           <Ellipsis size={ICON_SIZE.sm} />
         </IconButton>
@@ -966,13 +939,15 @@ function AllScriptsSection({
   useTranslation('dialogs')
   return (
     <Details className="border-t border-border pt-2">
-      <Summary className="type-section h-7 gap-1 rounded-md px-1 hover:text-ink-2">
-        {rd('allScriptsTitle')}
-        <span className="type-meta tabular-nums">{scripts.length}</span>
+      <Summary className="type-section -ml-0.5 h-7 gap-1 rounded-md hover:text-ink-2">
+        <span className="flex items-baseline gap-1.5">
+          {rd('allScriptsTitle')}
+          <span className="type-meta tabular-nums">{scripts.length}</span>
+        </span>
       </Summary>
       <ul className="max-h-52 overflow-y-auto">
         {scripts.map((s) => (
-          <li key={s.script} className="flex flex-col gap-0.5 border-t border-border px-1 py-1.5">
+          <li key={s.script} className="flex flex-col gap-0.5 border-t border-border py-1.5">
             <div className="flex items-center gap-2">
               <span className="min-w-0 flex-1 font-mono text-sm text-ink" title={s.script}>
                 <MiddleEllipsis text={s.script} kind="path" title={false} />
@@ -1015,7 +990,7 @@ function AllScriptsSection({
           </li>
         ))}
       </ul>
-      <p className="type-meta border-t border-border px-1 py-1.5">
+      <p className="type-meta border-t border-border py-1.5">
         {rd('sourcePrefix')}
         <span className="font-mono">{source || rd('none')}</span>
       </p>

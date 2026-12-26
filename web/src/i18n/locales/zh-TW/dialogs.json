@@ -389,6 +389,7 @@
     "viewFiles": "檢視檔案",
     "viewResult": "檢視",
     "journalUnlisted": "{{journal}} 未列出 {{format}}",
+    "journalPartial": "{{journal}} 僅建議部分圖用 {{format}} 格式",
     "journalDpi": "{{journal}} 要求（dpi）\n{{detail}}",
     "runningScripts": "正在執行指令碼…",
     "autoRunFailed": "無法執行 {{files}} 的指令碼。請檢查指令碼後再試一次。"
@@ -1080,7 +1081,6 @@
   },
   "readiness": {
     "addToCanvas": "加入畫布",
-    "allEditable_other": "{{count}} 張圖已就緒",
     "allScriptsHint": "此處列出專案中的所有 .py 檔案。執行其中一個，即可依其實際繪製的圖建立連結。",
     "allScriptsTitle": "所有指令碼",
     "autoLink": "自動連結",
@@ -1134,11 +1134,6 @@
     },
     "sourcePrefix": "儲存於 ",
     "staleReport": "目前顯示上次成功載入的狀態，可能已過時。",
-    "summary": {
-      "editable": "可編輯",
-      "layoutOnly": "僅限排版",
-      "pending": "未連結指令碼"
-    },
     "title": "專案就緒狀態",
     "useScript": "使用 {{script}}",
     "write": "寫入",
@@ -2883,6 +2878,8 @@
     "panelHistoricalNotice": "此已儲存的歷史來源涉及原則上接受後的指引。現行要求尚未核實，請核對期刊指南。",
     "unspecified": "此快照中未記錄",
     "hasRequirement": "有要求",
+    "fontEmbed": "全部內嵌",
+    "fontEmbedOrOutline": "嵌入或轉外框皆可",
     "strengthRequired": "必要",
     "strengthRecommended": "建議",
     "strengthExample": "範例",
@@ -2893,6 +2890,8 @@
     "quotaLater": "期刊額度暫時已用完，請稍後再試",
     "needsNetwork": "此期刊需要連線才能下載",
     "yes": "是",
+    "labelUpper": "大寫",
+    "labelLower": "小寫",
     "no": "否",
     "noLimit": "無限制",
     "formatsPreferred": "建議：{{list}}",
@@ -2932,7 +2931,11 @@
       "page_columns": "欄寬",
       "v2_raster_dpi_dpi": "點陣圖",
       "v2_font_family": "字型",
+      "v2_font_embedding": "字型內嵌",
       "v2_font_size_pt": "字型大小",
+      "v2_figure_file_size_KB": "單一檔案大小",
+      "v2_figure_file_size_MB": "單一檔案大小",
+      "v2_figure_file_size_GB": "單一檔案大小",
       "v2_file_format": "檔案格式",
       "v2_color_mode": "色彩模式",
       "v2_min_line_width_pt": "線寬",
@@ -2957,6 +2960,14 @@
       "min_raster_dpi_line_art": "線條圖解析度",
       "min_raster_dpi_photo": "照片解析度",
       "min_raster_dpi_combination": "組合圖解析度",
+      "min_width_mm": "最小寬度",
+      "panel_label_case": "子圖編號字母",
+      "panel_label_case_advised": "子圖編號字母",
+      "panel_label_bold": "子圖編號加粗",
+      "panel_label_bold_advised": "子圖編號加粗",
+      "max_height_mm": "最大高度",
+      "max_height_small_mm": "最大高度（小開本期刊）",
+      "max_height_large_mm": "最大高度（大開本期刊）",
       "min_line_width_pt": "最小線寬",
       "line_widths_pt": "線寬",
       "font_family_latin_accepted": "字型",
@@ -3265,6 +3276,7 @@
     "ackAllTip": "標示為已檢視",
     "fig": {
       "width": "寬 {{w}} mm，無須變更",
+      "widthOnly": "寬 {{w}} mm",
       "widthChanged": "寬 {{from}} → {{to}} mm",
       "chooseColumn": "寬 {{w}} mm。請選擇欄寬：",
       "layoutTo": "{{value}} mm",
@@ -3284,6 +3296,9 @@
     },
     "name": {
       "width_final": "寬度",
+      "width_min": "最小寬度",
+      "height_max": "最大高度",
+      "file_size_max": "單一檔案大小",
       "font_size_min": "最小字型大小",
       "font_size_max": "最大字型大小",
       "panelLabelSize": "編號標籤大小",
@@ -3293,6 +3308,7 @@
       "other": "指南要求"
     },
     "want": {
+      "printCmyk": "印刷版 CMYK",
       "atMost": "最多 {{value}}",
       "atLeast": "至少 {{value}}",
       "listSep": "、"
@@ -3304,6 +3320,10 @@
       "line": "加粗至 {{value}} pt"
     },
     "result": {
+      "willConvert": "儲存時自動轉換，顏色略有變化",
+      "colorShift": "顏色略有變化",
+      "stillRgb": "未能轉為 CMYK",
+      "needsConversion": "需另行轉為 CMYK",
       "pass": "符合",
       "fixed": "已修正",
       "acked": "已檢視",
@@ -3311,6 +3331,10 @@
       "fixable": "可依指南修正",
       "confirm": "請對照指南核對",
       "not_applicable": "不適用",
+      "over": "超過上限",
+      "under": "小於下限",
+      "labelMismatch": "子圖編號寫法不一致",
+      "notEmbedded": "字型未嵌入",
       "figs": "圖 {{figs}}：{{state}}",
       "partSep": "；"
     },
@@ -3328,6 +3352,7 @@
     "back": "返回",
     "close": "關閉",
     "files": {
+      "color": "色彩",
       "vector": "向量",
       "ppi": "{{ppi}} ppi",
       "naming": "名稱",

@@ -6,7 +6,14 @@ from pathlib import Path
 
 import pytest
 
-from tavotto.engine import license as engine_license, pool, profiles, prohost, quicklayout
+from tavotto.engine import (
+    license as engine_license,
+    pool,
+    preflight,
+    profiles,
+    prohost,
+    quicklayout,
+)
 
 ECHO = Path(__file__).parent / "fixtures" / "pro_echo"
 
@@ -412,6 +419,21 @@ def test_plan_adds_a_column_when_one_column_makes_the_page_too_tall(licensed):
     assert short["grid"]["cols"] == 1
 
 
+def test_plan_uses_the_journal_height_cap_when_it_is_lower(licensed):
+    """三张图一列约 218 mm：默认的 240 不超；期刊上限 210 就加一列。期刊上限更高不放宽 240；预检容差内不加列。"""
+
+    def run(h=70, **caps):
+        return _plan(_four()[:3], solver=_stack_solver(h), profile=caps)
+
+    base = run()
+    tall = base["page"]["h"]
+    assert base["grid"]["cols"] == 1 and 210.5 < tall < quicklayout.MAX_PAGE_H_MM
+    out = run(max_height_mm=210.0)
+    assert out["grid"]["cols"] == 2 and out["page"]["h"] <= 210.5
+    assert run(max_height_mm=tall - 0.2)["grid"]["cols"] == 1
+    assert run(h=100, max_height_mm=400.0)["grid"]["cols"] == 2
+
+
 def test_plan_keeps_the_tall_result_when_no_column_count_fits(licensed):
     """每张图本身就高过上限：加多少列都不行，保留原来那份（宁可高，也不排坏），热态停在它上面。"""
     panels = _four()
@@ -633,3 +655,47 @@ def test_plan_asks_the_solver_to_fill_rows_only_when_columns_are_not_user_chosen
     seen.clear()
     _plan([a, b], columns=2, solver=spy)
     assert seen and all("fill_rows" not in x for x in seen)
+
+
+def test_adding_a_column_never_crushes_the_subplots_inside_a_composed_figure(licensed, monkeypatch):
+    """多子图的图被塞进窄列，里面的子图会缩成一条：这种加列方案不要，保留原来那份（宁可高）。"""
+    widths = {"n": 0}
+
+    def inner(manifest):
+        # 两个子图；图被排窄（多列）时各自缩到原来的三分之一
+        w = 20.0 if manifest.get("size_mm", [0])[0] < 100 and widths["n"] else 60.0
+        widths["n"] += 1
+        return {"axes_0": w, "axes_1": w}
+
+    monkeypatch.setattr(quicklayout, "_inner_widths", inner)
+    out = _plan(_four(), solver=_stack_solver(70))
+    assert out["grid"]["cols"] == 1 and out["page"]["h"] > quicklayout.MAX_PAGE_H_MM
+
+
+@pytest.mark.parametrize(
+    ("shrink", "h", "cols"),
+    [
+        (0.6, 70, 2),  # 两列既不超期刊图高、也没把子图挤到不足一半：加列
+        (0.4, 70, 1),  # 两列会把子图挤窄：保留原来那份
+        (0.6, 215, 1),  # 加到几列都超期刊图高：保留原来那份
+    ],
+    ids=["both-hold", "would-crush", "still-too-tall"],
+)
+def test_the_journal_height_cap_and_the_subplot_width_floor_hold_together(
+    licensed, monkeypatch, shrink, h, cols
+):
+    """期刊最大图高与「不把子图挤窄」一起管加列（ADR 0199、0218）；做不到就保留高的那份，由「图高超过上限」照实提示。"""
+    profile = {"max_height_mm": 210.0, "severity": {}}
+
+    def inner(manifest):
+        w = manifest["size_mm"][0]
+        # 60 = 原图幅，145 以上 = 一列；其余是排成多列后的窄图
+        return dict.fromkeys(("axes_0", "axes_1"), 60.0 if w == 60 or w > 100 else 60.0 * shrink)
+
+    monkeypatch.setattr(quicklayout, "_inner_widths", inner)
+    out = _plan(_four()[:3], solver=_stack_solver(h), profile=profile)
+    page = out["page"]
+    assert out["grid"]["cols"] == cols
+    assert (page["h"] <= 210.5) is (cols == 2)
+    found = preflight.run({"page": {"w_mm": page["w"], "h_mm": page["h"]}}, profile)
+    assert any(x["id"] == "page-height" for x in found) is (cols == 1)

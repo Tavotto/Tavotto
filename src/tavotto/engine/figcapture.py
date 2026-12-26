@@ -4169,10 +4169,26 @@ class SaveMomentLedger:
                 return None, "matplotlib_patched"
         except Exception:  # noqa: BLE001 —— 比对本身出意外 = 不可信
             return None, "matplotlib_patched"
+        return self._restore_row(row)
+
+    def held(self, fig):
+        """留住 `fig` 最近一次保存的快照（脚本再存同一张图也不会动到它）；没拍成回 None。
+
+        回 `(去重标识, 字节数, 还原函数)`：字节本身不交出去（ADR 0139 §九）。标识在还原函数活着时不会被别的快照重用。"""
+        row = self._rows.get(id(fig))
+        if row is None or row["ref"]() is not fig or row["blob"] is None:
+            return None
+        kept = dict(row)
+        mark, size = id(kept["blob"]), len(kept["blob"])
+        return mark, size, lambda: self._restore_row(kept)
+
+    @classmethod
+    def _restore_row(cls, row):
+        """把一份快照还原成 Figure；返回形状同 `restore`。绝不抛。"""
         try:
             reader = _RestrictedUnpickler(io.BytesIO(row["blob"]))
             restored = reader.load()
-            self._relink_snapshot_transforms(reader.memo.copy().values())
+            cls._relink_snapshot_transforms(reader.memo.copy().values())
             if _structure_signature(restored) != row["signature"]:
                 return None, "structure_mismatch"
         except Exception:  # noqa: BLE001
@@ -5533,6 +5549,102 @@ def interpreter_dirs_within(root: str) -> tuple[str, ...]:
     return tuple(out)
 
 
+#: 副本备好那一刻原项目里每个文件的 `{相对路径: [大小, 修改时间]}`，放在副本目录旁边（ADR 0255）
+COPY_BASELINE_FILE = "baseline.json"
+#: 同一处：父进程把用过的副本恢复原样后留下，运行进程凭它重跑一次（用掉即删）
+COPY_RESTORED_FILE = "restored"
+#: 失败信封里的事实：副本里存图失败，错误抛给过脚本
+SAVE_RAISED_IN_COPY = "save_raised_in_copy"
+
+
+class _CopiedProject:
+    """在项目副本里跑时，把脚本**写死**的原项目路径的只读打开换到副本里的那一份（ADR 0255）。
+
+    不换就有两份真相：脚本读到的是此刻的原文件，记录与留证的却是副本里那份，数据改了图也不知道要刷新。
+    只换**和备副本那一刻一样**的文件。之后变过的——脚本自己写的（C / Rust 库写的也算，它们不经过 Python）、
+    子进程写的、用户改的——照读原文件，并把它记成输入。判不准一律读原文件：读到的与记下的仍是同一份。
+    """
+
+    def __init__(self, original: str, copy: str) -> None:
+        self.original, self._copy = os.path.realpath(original), os.path.realpath(copy)
+        self._baseline: dict | None = None
+        self._changed: set[str] = set()
+        #: 读了原文件、而副本里另有一份的：`{副本里的路径}`。拿副本留的证据对它们不成立
+        self.bypassed: set[str] = set()
+        self._busy = threading.local()
+        sys.addaudithook(self._watch)
+
+    def reset(self) -> None:
+        """同一个进程重跑：副本刚按此刻的原项目恢复过，上一遍的记录都不算。"""
+        self._baseline = None
+        self._changed.clear()
+        self.bypassed.clear()
+
+    def inside(self, file) -> str | None:
+        """原项目之内的真实路径；不是就 None。"""
+        name = os.fspath(file) if isinstance(file, (str, os.PathLike)) else None
+        if not isinstance(name, str) or not name:
+            return None
+        real = os.path.realpath(name)
+        return real if _within(real, self.original) else None
+
+    def _watch(self, event, args) -> None:
+        """脚本经 Python 改过、删过的。比文件信息已经够用，这里补两种看不出的：删掉的、改完又把时间改回去的。"""
+        if event == "open":
+            flags = args[2] if len(args) > 2 and isinstance(args[2], int) else 0
+            if not flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC):
+                return
+            touched = args[:1]
+        elif event in ("os.rename", "os.link", "os.symlink"):
+            touched = args[:2]
+        elif event in ("os.remove", "os.truncate", "os.utime"):
+            touched = args[:1]
+        else:
+            return
+        if getattr(self._busy, "on", False):
+            return
+        self._busy.on = True
+        try:
+            self._changed.update(p for p in map(self.inside, touched) if p)
+        except (OSError, ValueError):
+            pass
+        finally:
+            self._busy.on = False
+
+    def _then(self, rel: str):
+        if self._baseline is None:
+            try:
+                with _IO_OPEN(
+                    os.path.join(os.path.dirname(self._copy), COPY_BASELINE_FILE), encoding="utf-8"
+                ) as fh:
+                    self._baseline = json.load(fh)
+            except (OSError, ValueError):
+                self._baseline = {}
+        return self._baseline.get(rel)
+
+    def twin(self, file):
+        """副本里对应的那一份；不该换的原样回。绝不抛。"""
+        try:
+            real = self.inside(file)
+            if real is None:
+                return file
+            rel = os.path.relpath(real, self.original)
+            copied = os.path.join(self._copy, rel)
+            then = self._then(rel)
+            if real not in self._changed:
+                try:
+                    now = _FS_STAT(real)
+                except FileNotFoundError:
+                    return copied if _fs_isfile(copied) else file
+                if then == [now.st_size, now.st_mtime_ns]:
+                    return copied
+            if then is not None:
+                self.bypassed.add(copied)
+            return file
+        except (OSError, ValueError):
+            return file
+
+
 class InputObserver:
     """记下脚本执行期间经 `builtins.open` / `io.open` / `Path.open` / numpy 的 `DataSource.open` **以只读模式成功打开**的、落在项目根之内的
     文件（ExecutionReceipt 的「已观察的数据身份」，ADR 0070）。
@@ -5547,8 +5659,15 @@ class InputObserver:
     回退换出来的路径经内层的观察器记下，正是脚本实际读到的那份。
     """
 
-    def __init__(self, project_root: str, *, observe_failed_reads: bool = False) -> None:
+    def __init__(
+        self,
+        project_root: str,
+        *,
+        observe_failed_reads: bool = False,
+        copied_from: str | None = None,
+    ) -> None:
         self.project_root = os.path.abspath(project_root)
+        self._copied = _CopiedProject(copied_from, self.project_root) if copied_from else None
         self._observe_failed_reads = observe_failed_reads
         self._failed_read_codes = ()
         self._seen: dict[str, str] = {}  # realpath → 项目相对 POSIX 路径
@@ -5572,6 +5691,8 @@ class InputObserver:
         """Keep installed readers and thread-local pause scopes, discard the previous run's inputs."""
         self._seen = {}
         self.truncated = False
+        if self._copied is not None:
+            self._copied.reset()
 
     # ---- 记账 ----
     def _note(self, file) -> None:
@@ -5588,7 +5709,9 @@ class InputObserver:
                 return
             root = os.path.realpath(self.project_root)
             if not _within(real, root):
-                return
+                if self._copied is None or not _within(real, self._copied.original):
+                    return
+                root = self._copied.original  # 读的是原文件：按原项目的相对路径记
             if any(_within(real, d) for d in self._interpreter_dirs):
                 return
             if not os.path.isfile(real):
@@ -5665,6 +5788,8 @@ class InputObserver:
 
         def _wrap(original):
             def observed_open(file, mode="r", *args, **kwargs):
+                if observer._copied is not None and _readonly_mode(mode):
+                    file = observer._copied.twin(file)
                 try:
                     fh = original(file, mode, *args, **kwargs)
                 except FileNotFoundError:
@@ -5677,6 +5802,8 @@ class InputObserver:
             return observed_open
 
         def observed_path_open(self_path, mode="r", *args, **kwargs):
+            if observer._copied is not None and _readonly_mode(mode):
+                self_path = pathlib.Path(observer._copied.twin(self_path))
             try:
                 fh = real_path_open(self_path, mode, *args, **kwargs)
             except FileNotFoundError:
@@ -5723,6 +5850,8 @@ class InputObserver:
         observer = self
 
         def observed_datasource_open(self_ds, path, mode="r", *args, **kwargs):
+            if observer._copied is not None and _readonly_mode(mode):
+                path = observer._copied.twin(path)
             fh = real_ds_open(self_ds, path, mode, *args, **kwargs)
             if _readonly_mode(mode):
                 observer._note(getattr(fh, "name", None))
@@ -5741,6 +5870,11 @@ class InputObserver:
             self._uninstall()
             self._uninstall = None
 
+    @property
+    def bypassed_copies(self) -> frozenset[str]:
+        """脚本读了原文件、没读副本的那些（副本里的路径）。"""
+        return frozenset(self._copied.bypassed) if self._copied is not None else frozenset()
+
     @contextlib.contextmanager
     def paused(self):
         """这一段里的打开不记账：引擎自己读文件（不是脚本的输入）。可嵌套；只影响记账，open 照常。
@@ -5755,12 +5889,34 @@ class InputObserver:
     # ---- 报告 ----
     def report(self, *, local_modules: list[dict] | None = None) -> dict:
         """回执的 `inputs` 段：观察到的文件（相对路径 + 大小 + sha256）、本地模块、观察的完备性。"""
-        files = []
-        for real, rel in sorted(self._seen.items(), key=lambda kv: kv[1]):
+        files, listed = [], set()
+        if self._copied is not None:
+            # 写死项目路径 import 的模块从原项目加载，副本那一侧的清单里没有
+            known = {m["path"] for m in local_modules or ()}
+            local_modules = [
+                *(local_modules or ()),
+                *(
+                    m
+                    for m in observed_local_modules(
+                        self._copied.original,
+                        dict(sys.modules),
+                        exclude_dir=os.path.dirname(os.path.abspath(__file__)),
+                    )
+                    if m["path"] not in known
+                ),
+            ]
+        copy = os.path.realpath(self.project_root)
+        # 同一个文件两边都读过：记副本那份，它与此刻的原文件不同，图会被认出该刷新
+        for real, rel in sorted(
+            self._seen.items(), key=lambda kv: (kv[1], not _within(kv[0], copy))
+        ):
+            if rel in listed:
+                continue
             # 源码文件不是数据：脚本本身是 `source_revision`，import 到的模块在 `local_modules`——
             # 同一份事实不记两遍
             if rel.rsplit(".", 1)[-1].lower() in CODE_SUFFIXES:
                 continue
+            listed.add(rel)
             entry: dict = {"path": rel, "size": None, "sha256": None}
             try:
                 size = os.path.getsize(real)
@@ -7224,6 +7380,7 @@ def observed_external_modules(
 #: 文件系统。改指层（`install_input_remap`，装在回退之内）会让 stat / isfile 按用户规则作答——回退若经它问，
 #: 规则目标就冒充了「沙盒里已经有」，脚本旁边的原件被跳过（Codex #1821 P1）。顺序永远是 原路径 → 脚本目录 → 规则。
 _FS_STAT = os.stat
+_IO_OPEN = io.open
 
 
 def _fs_isfile(path) -> bool:

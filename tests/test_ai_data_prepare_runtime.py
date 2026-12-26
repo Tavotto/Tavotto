@@ -84,7 +84,8 @@ def xproj(tmp_path, monkeypatch) -> Proj:
 
 
 def turns(code: str = SCRIPT) -> list[dict]:
-    return [turn(call("create_file", content=code)), turn(call("finish", summary="done"))]
+    # 画不成图的表先退回一次，原样再交就收（ADR 0215 修订 2026-12-25）
+    return [turn(call("create_file", content=code)), *([turn(call("finish", summary="done"))] * 2)]
 
 
 EXPECTED = ["group,dose,value"] + [

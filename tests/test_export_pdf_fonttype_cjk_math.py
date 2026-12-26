@@ -147,3 +147,45 @@ def test_exported_pdf_of_a_cjk_mathtext_figure_has_no_type3(project, variant, sc
     with pymupdf.open(pdf) as doc:
         text = doc[0].get_text()
     assert "α" in text and ("μ" in text or "µ" in text) and "动力学" in text, text
+
+
+@pytest.mark.parametrize("scope", ["original", "canvas"])
+def test_a_script_that_opts_out_of_embedding_still_exports_embedded_fonts(project, scope):
+    """`pdf.use14corefonts`：不接管时导出的是不嵌入的 Helvetica，α 与负号写成「?」。"""
+    (project / "plot.py").write_text(
+        "import matplotlib.pyplot as plt\n"
+        "plt.rcParams.update({'pdf.use14corefonts': True, 'ps.useafm': True})\n\ndef main():\n"
+        "    fig, ax = plt.subplots(figsize=(3, 2))\n    ax.plot([-1, 0, 1])\n"
+        "    ax.set_title('α Conversion')\n    fig.savefig('F.pdf')\n",
+        encoding="utf-8",
+    )
+    m.open_project(str(project))
+    exportjob.reset_for_tests()
+    client = m.app.test_client()
+    r = client.post("/api/registry/probe", json={"script": "plot.py"})
+    assert r.status_code == 200, r.get_json()
+    figure = figcapture.runtime_asset_id("plot.py", "F")
+    spec = {
+        "scope": scope,
+        "filename": "result",
+        "formats": ["pdf"],
+        "ppi": 100,
+        "background": "white",
+        "overwrite": "replace",
+    }
+    if scope == "original":
+        spec["original"] = {"figure_id": figure, "overrides": [], "source_kind": "vector"}
+    else:
+        box = {"x_mm": 5, "y_mm": 5, "w_mm": 76.2, "h_mm": 50.8}
+        spec["canvas"] = {
+            "page_w_mm": 120,
+            "page_h_mm": 90,
+            "objects": [{"type": "panel", "id": figure, "overrides": [], **box}],
+        }
+    body = client.post("/api/export", json=spec).get_json()
+    assert body["status"] == "done", body
+    with pymupdf.open(Path(body["export_dir"]) / body["outputs"][0]["name"]) as doc:
+        text = doc[0].get_text()
+        embedded = [bool(doc.extract_font(f[0])[3]) for f in doc[0].get_fonts()]
+    assert embedded and all(embedded)
+    assert "α Conversion" in text and "?" not in text, text

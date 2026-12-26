@@ -1150,6 +1150,7 @@
     "rotatePanelUnsupported": "図は 90° 単位でのみ回転できます",
     "rotatePanelSkipped_other": "{{count}} 枚の図は回転されませんでした（図は 90° 単位でのみ回転できます）",
     "quickLayoutDone": "レイアウトが完了しました",
+    "quickLayoutUnchanged": "レイアウトはすでに整っています。変更はありません。",
     "quickLayoutUndo": "取り消す",
     "quickLayoutTooFew": "2 枚以上の図が必要です",
     "quickLayoutStale": "図が変更されました。自動レイアウトをもう一度実行してください。",
@@ -1281,11 +1282,11 @@
     "saveProjectReadOnly": "フォルダーは読み取り専用 · 変更はこのコンピューターに保持",
     "saveProjectSaved": "プロジェクトに保存済み",
     "saveSaving": "保存中…",
-    "saveTitleLocalAlways": "このコンピューターに保存済みです。{{mod}}S で現在のレイアウトに名前を付け、⇧{{mod}}S で新しいレイアウトとして保存します。",
-    "saveTitleLocalInProject": "このレイアウトはこのコンピューターにのみ保存されていて、まだプロジェクトにはありません。{{mod}}S でプロジェクトに保存します。",
-    "saveTitleProject": "プロジェクトに保存済み：{{file}}。{{mod}}S でこのファイルに保存し、⇧{{mod}}S で新しいレイアウトとして保存します。",
-    "saveTitleProjectAlways": "プロジェクトに保存済み：{{file}}。{{mod}}S で現在のレイアウトに名前を付け、⇧{{mod}}S で新しいレイアウトとして保存します。",
-    "saveTitleProjectPending": "プロジェクト内の {{file}} に未保存の変更があります（変更はこのコンピューターに保持されています）。{{mod}}S でこのファイルに保存します。",
+    "saveTitleLocalAlways": "このコンピューターに保存済みです。{{save}} で現在のレイアウトに名前を付け、{{saveAs}} で新しいレイアウトとして保存します。",
+    "saveTitleLocalInProject": "このレイアウトはこのコンピューターにのみ保存されていて、まだプロジェクトにはありません。{{save}} でプロジェクトに保存します。",
+    "saveTitleProject": "プロジェクトに保存済み：{{file}}。{{save}} でこのファイルに保存し、{{saveAs}} で新しいレイアウトとして保存します。",
+    "saveTitleProjectAlways": "プロジェクトに保存済み：{{file}}。{{save}} で現在のレイアウトに名前を付け、{{saveAs}} で新しいレイアウトとして保存します。",
+    "saveTitleProjectPending": "プロジェクト内の {{file}} に未保存の変更があります（変更はこのコンピューターに保持されています）。{{save}} でこのファイルに保存します。",
     "shortcutHelp": "キーボードショートカット",
     "subLabelsTip": "読む順に (a)(b)(c) のラベルを追加",
     "tutorial": {
@@ -1787,6 +1788,7 @@
         "resume_error": "続行中にエラーが発生しました。もう一度お試しください"
       },
       "foreign": {
+        "rRun": "この R スクリプトを実行すると、ggplot2 の図を編集できます。",
         "r": "これは R スクリプトです。{{product}} で、直接編集できる Matplotlib 版を別に作成できます。元のスクリプトは変更されません。",
         "matlab": "これは MATLAB スクリプトです。{{product}} で、直接編集できる Matplotlib 版を別に作成できます。元のスクリプトは変更されません。"
       },
@@ -1822,6 +1824,7 @@
       },
       "btn": {
         "start": "編集可能なバージョンを作成",
+        "rewrite": "Matplotlib に書き換え",
         "adopt": "新しいバージョンを使用",
         "discard": "破棄",
         "retry": "もう一度試す",
@@ -2250,6 +2253,7 @@
   "quickLayout": {
     "targetLabel": "幅",
     "target": {
+      "auto": "自動",
       "double": "2 段幅",
       "page": "ページ全体",
       "single": "1 段幅"

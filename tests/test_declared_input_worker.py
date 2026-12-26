@@ -417,3 +417,37 @@ def test_only_current_workerd_supervisor_metadata_can_update_the_trusted_pid(pro
     pool._accept_captured_inputs(worker, response)
     assert worker.child_pid == (123 if via == "supervisor" else 42)
     assert worker.last_captured_inputs is None
+
+
+def test_reopening_in_a_new_copy_points_the_declaration_at_that_copy(project, monkeypatch):
+    """ADR 0255：workerd 丢了会话后换一份新副本重开，重发的声明不能还指着已删掉的旧副本。"""
+    from tavotto.engine import workerd_client
+
+    monkeypatch.setenv("TAVOTTO_PROJECT_COPY", "1")
+    root, make = project
+    approve(root)
+    candidate = declaredinputs.payload_for(make())["input_declaration"]
+    identity = executionfact.new_id()
+    monkeypatch.setattr(
+        declaredinputs, "payload_for", lambda _worker: {"input_declaration": candidate}
+    )
+    worker, client = workerd_worker(
+        monkeypatch,
+        root,
+        [
+            {"session_id": "old"},
+            workerd_client.WorkerdError("lost", code="unknown_session"),
+            {"session_id": "new"},
+            parent_capture(root, candidate, identity),
+        ],
+    )
+    first = worker.replica
+    worker.built = True
+    worker.override("F", [])
+    old, new = (kw["payload"]["input_declaration"] for op, kw in client.calls if op == "render")
+    assert worker.replica.root != first.root and not first.root.exists()
+    for sent, replica in ((old, first), (new, worker.replica)):
+        paths = [sent["script_path"], *(row["path"] for row in sent["files"])]
+        assert all(p.startswith(str(replica.root)) for p in paths)
+        assert replica.map_back(sent) == candidate
+    pool.discard_replica(worker)

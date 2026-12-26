@@ -170,6 +170,12 @@ jobs:
         run: |
           python scripts/fetch_fonts.py
           python scripts/fetch_fonts.py --check
+      - name: 断言 1.0.3 导出的图表仍能打开（不许跳过）
+        timeout-minutes: 6
+        run: |
+          python -m pytest tests/test_chart_bundle_first_release.py -p no:cacheprovider -q -rs \
+            --basetemp="$RUNNER_TEMP/chart-103" --junitxml "$RUNNER_TEMP/chart-103.xml"
+          python scripts/ci/require_no_skips.py "$RUNNER_TEMP/chart-103.xml"
       - name: 结构性不变式
         run: |
           set -uo pipefail
@@ -1502,13 +1508,13 @@ jobs:
           retention-days: 7
 
   posix-e2e:
-    name: posix-e2e (${{ matrix.shard }}/7)
+    name: posix-e2e (${{ matrix.shard }}/9)
     if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
     needs: [plan, frontend]
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     permissions:
       contents: read
     runs-on: ubuntu-24.04
@@ -1595,9 +1601,9 @@ jobs:
           TAVOTTO_E2E_JSON= pnpm exec playwright test --list --reporter=json \
             --project=chromium --project=chromium-en > "$RUNNER_TEMP/e2e-planned-all.json"
           TAVOTTO_E2E_JSON= pnpm exec playwright test --list --reporter=json \
-            --project=chromium --project=chromium-en --shard=${{ matrix.shard }}/7 \
+            --project=chromium --project=chromium-en --shard=${{ matrix.shard }}/9 \
             > "$RUNNER_TEMP/e2e-planned.json"
-          pnpm e2e --project=chromium --project=chromium-en --shard=${{ matrix.shard }}/7
+          pnpm e2e --project=chromium --project=chromium-en --shard=${{ matrix.shard }}/9
 
       - name: 功能登记表：登记的用例在合并态真的执行并通过
         env:

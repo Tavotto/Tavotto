@@ -12,7 +12,9 @@ import {
   type Advisory,
   type PublicationProfile,
   type Severity,
+  MAX_HEIGHT_KEYS,
 } from './profile'
+import { SMALL_FORMAT_WIDTH_MM } from './checkCatalog'
 import { effectiveCanvasFamily } from './typography'
 import { textDiagnostics } from './glyphPlan'
 import { mathBoxOf } from './mathtext'
@@ -254,7 +256,13 @@ export interface PreflightTextSpec {
 }
 
 export interface PreflightSpec {
-  page: { w_mm: number; h_mm: number; margin_mm: number }
+  page: {
+    w_mm: number
+    h_mm: number
+    margin_mm: number
+    /** 导出的就是这一张图（单图画布 / 原图导出）时：它的 id 与导出尺寸。最大图高按它判、挂在它身上；缺席 = 按页面判 */
+    figure?: { id: string; w_mm: number; h_mm: number }
+  }
   panels: PreflightPanelSpec[]
   texts: PreflightTextSpec[]
   objects: {
@@ -310,6 +318,8 @@ class Sink {
       worse?: number
       /** 命中的属性名（`fontsize` / `linewidth`…）——问题面板据此定位字段 */
       prop?: string
+      /** 这一条比规范登记的等级低（后端 `_Sink.add` 的 `severity`） */
+      severity?: Severity
     } = {},
   ): void {
     let item = this.items.get(id)
@@ -317,7 +327,7 @@ class Sink {
     if (!item) {
       item = {
         id,
-        severity: severityOf(this.profile, id),
+        severity: opts.severity ?? severityOf(this.profile, id),
         message,
         objectIds: [],
         gids: [],
@@ -403,21 +413,173 @@ export function judgedPageColumns(profile: PublicationProfile) {
   )
 }
 
+/**
+ * 这块画布的高度上限 → [规则路径, mm]；没规定 = null（ADR 0218 第 4 期）。
+ * 期刊分大小开本时按画布宽度认：等于小开本栏宽用小开本的，否则用大开本的；几条都管得着取最宽松的。
+ * 与后端 `page_height_cap` 同一口径。
+ */
+export function pageHeightCap(
+  profile: PublicationProfile,
+  widthMm: number,
+): [(typeof MAX_HEIGHT_KEYS)[number], number] | null {
+  const small = Math.abs(widthMm - SMALL_FORMAT_WIDTH_MM) <= (num(profile.widths_mm.tolerance_mm) ?? 0.5)
+  let best: [(typeof MAX_HEIGHT_KEYS)[number], number] | null = null
+  for (const path of ['max_height_mm', small ? 'max_height_small_mm' : 'max_height_large_mm'] as const) {
+    const cap = num(profile[path])
+    if (cap != null && cap > 0 && (best == null || cap > best[1])) best = [path, cap]
+  }
+  return best
+}
+
+/** 画布上 Tavotto 自己的子图编号（`(a)` 形，大小写都认）。后端 `SUB_LABEL_TEXT`，与 `isSubLabel` 同一判据。 */
+const SUB_LABEL_TEXT = /^\([a-z]\)$/i
+
+type PanelLabelKey = 'case' | 'bold'
+
+/** 期刊对编号 `case` / `bold` 的要求 → 值与是否只是建议；没写 = null（ADR 0218 第 4 期）。后端 `panel_label_rule`。 */
+export function panelLabelRule(
+  profile: PublicationProfile,
+  key: PanelLabelKey,
+): { value: 'lower' | 'upper' | boolean; advised: boolean } | null {
+  for (const [suffix, advised] of [['', false], ['_advised', true]] as const) {
+    const value = profile[`panel_label_${key}${suffix}`]
+    if (key === 'case' ? value === 'lower' || value === 'upper' : typeof value === 'boolean') {
+      return { value: value as 'lower' | 'upper' | boolean, advised }
+    }
+  }
+  return null
+}
+
+/** 新编号怎么写（期刊没写 = 小写、加粗）。**写法的唯一出处**：生成、检查、一键改都读它。后端 `panel_label_writing`。 */
+export function panelLabelWriting(profile: PublicationProfile): { case: 'lower' | 'upper'; bold: boolean } {
+  return {
+    case: (panelLabelRule(profile, 'case')?.value ?? 'lower') as 'lower' | 'upper',
+    bold: (panelLabelRule(profile, 'bold')?.value ?? true) as boolean,
+  }
+}
+
+export const panelLabelText = (index: number, profile: PublicationProfile): string =>
+  `(${String.fromCharCode((panelLabelWriting(profile).case === 'upper' ? 65 : 97) + index)})`
+
+/** 这一个编号哪几样和期刊写的不一样；不是编号 / 期刊没写 = 空。后端 `panel_label_mismatch`。 */
+export function panelLabelMismatch(profile: PublicationProfile, text: string, bold: boolean): PanelLabelKey[] {
+  const stripped = String(text ?? '').trim()
+  if (!SUB_LABEL_TEXT.test(stripped)) return []
+  const bad: PanelLabelKey[] = []
+  const letterCase = panelLabelRule(profile, 'case')
+  if (letterCase && (stripped[1] === stripped[1].toUpperCase()) !== (letterCase.value === 'upper')) bad.push('case')
+  const weight = panelLabelRule(profile, 'bold')
+  if (weight && !!bold !== weight.value) bad.push('bold')
+  return bad
+}
+
+/** 不一致的那几样（大小写|粗细|语气）→ 文案 key。后端 `_PANEL_LABEL_MESSAGES`。 */
+const PANEL_LABEL_MESSAGES: Readonly<Record<string, string>> = {
+  'upper||': 'panelLabelUpper',
+  'lower||': 'panelLabelLower',
+  '|bold|': 'panelLabelBold',
+  '|regular|': 'panelLabelRegular',
+  'upper|bold|': 'panelLabelUpperBold',
+  'upper|regular|': 'panelLabelUpperRegular',
+  'lower|bold|': 'panelLabelLowerBold',
+  'lower|regular|': 'panelLabelLowerRegular',
+  'upper||advised': 'panelLabelUpperAdvised',
+  'lower||advised': 'panelLabelLowerAdvised',
+  '|bold|advised': 'panelLabelBoldAdvised',
+  '|regular|advised': 'panelLabelRegularAdvised',
+  'upper|bold|advised': 'panelLabelUpperBoldAdvised',
+  'upper|regular|advised': 'panelLabelUpperRegularAdvised',
+  'lower|bold|advised': 'panelLabelLowerBoldAdvised',
+  'lower|regular|advised': 'panelLabelLowerRegularAdvised',
+  'upper|bold|mixed': 'panelLabelUpperBoldMixed',
+  'upper|regular|mixed': 'panelLabelUpperRegularMixed',
+  'lower|bold|mixed': 'panelLabelLowerBoldMixed',
+  'lower|regular|mixed': 'panelLabelLowerRegularMixed',
+}
+
+/** 整张画布的编号写法只出一条（挂在第一个不一致的编号上）；从不说「符合」。后端 `_check_panel_labels`。 */
+function checkPanelLabels(spec: PreflightSpec, profile: PublicationProfile, sink: Sink): void {
+  const hits = spec.texts
+    .filter((t) => !t.hidden)
+    .map((t) => ({ t, bad: panelLabelMismatch(profile, t.text, t.bold) }))
+    .filter((h) => h.bad.length)
+  if (!hits.length) return
+  const keys = (['case', 'bold'] as const).filter((k) => hits.some((h) => h.bad.includes(k)))
+  const rules = keys.map((k) => ({ key: k, ...panelLabelRule(profile, k)! }))
+  const advised = new Set(rules.map((r) => r.advised))
+  const mode = advised.size > 1 ? 'mixed' : advised.has(true) ? 'advised' : ''
+  const letterCase = rules.find((r) => r.key === 'case')
+  const weight = rules.find((r) => r.key === 'bold')
+  const first = (hits.find((h) => h.bad.includes('case')) ?? hits[0]).t
+  const current = letterCase ? first.text.trim() : ''
+  const want = letterCase?.value === 'upper' ? current.toUpperCase() : current.toLowerCase()
+  const key = PANEL_LABEL_MESSAGES[`${letterCase?.value ?? ''}|${weight ? (weight.value ? 'bold' : 'regular') : ''}|${mode}`]
+  sink.add('panel-label-style', pf(key, { current, want }), {
+    objectIds: [first.id],
+    detail: {
+      label_ids: hits.map((h) => h.t.id),
+      rule_paths: rules.map((r) => `panel_label_${r.key}${r.advised ? '_advised' : ''}`),
+    },
+    ...(mode === 'advised' ? { severity: 'suggestion' as const } : {}),
+  })
+}
+
+/** 页宽是否落在规范的栏位里（没写栏位 = 是）。后端 `page_width_matches`。 */
+export function pageWidthMatches(profile: PublicationProfile, widthMm: number): boolean {
+  const tol = num(profile.widths_mm.tolerance_mm) ?? 0.5
+  const columns = judgedPageColumns(profile)
+  return (
+    !columns.length ||
+    columns.some((c) => (c.qualifier === 'exact' ? Math.abs(widthMm - c.width_mm) <= tol : widthMm <= c.width_mm + tol))
+  )
+}
+
+/** 该不该报「图宽小于下限」（ADR 0218 第 4 期）：返回下限（mm），不报 = null。与后端 `reports_width_floor` 同一口径。 */
+export function reportsWidthFloor(profile: PublicationProfile, pageWidthMm: number, widthMm: number): number | null {
+  const floor = num(profile.min_width_mm)
+  const tol = num(profile.widths_mm.tolerance_mm) ?? 0.5
+  if (floor == null || floor <= 0 || widthMm >= floor - tol || !pageWidthMatches(profile, pageWidthMm)) return null
+  return derivePageColumns(profile).some((c) => Math.abs(widthMm - c.width_mm) <= tol) ? null : floor
+}
+
+function checkWidthFloor(page: PreflightSpec['page'], profile: PublicationProfile, sink: Sink): void {
+  const w = num((page.figure ?? page).w_mm) ?? 0
+  const floor = w > 0 ? reportsWidthFloor(profile, num(page.w_mm) ?? 0, w) : null
+  if (floor == null) return
+  const key = severityOf(profile, 'page-width-min') === 'suggestion' ? 'pageWidthMinAdvised' : 'pageWidthMin'
+  sink.add('page-width-min', pf(key, { actual: g(w), min: g(floor) }), {
+    objectIds: page.figure ? [page.figure.id] : [],
+    detail: { page_w_mm: r2(w), min_mm: floor, rule_path: 'min_width_mm' },
+    prop: 'page.w',
+  })
+}
+
+function checkPageHeight(page: PreflightSpec['page'], profile: PublicationProfile, sink: Sink): void {
+  const w = num((page.figure ?? page).w_mm) ?? 0
+  const h = num((page.figure ?? page).h_mm) ?? 0
+  const found = pageHeightCap(profile, w)
+  if (!found || h <= found[1] + (num(profile.widths_mm.tolerance_mm) ?? 0.5)) return
+  const [path, cap] = found
+  // 期刊只是建议时不说「规范允许」
+  const key = severityOf(profile, 'page-height') === 'suggestion' ? 'pageHeightAdvised' : 'pageHeightMax'
+  sink.add('page-height', pf(key, { actual: g(h), max: g(cap) }), {
+    objectIds: page.figure ? [page.figure.id] : [],
+    detail: { page_h_mm: r2(h), max_mm: cap, rule_path: path },
+    prop: 'page.h',
+  })
+}
+
 function checkPage(spec: PreflightSpec, profile: PublicationProfile, sink: Sink): void {
   const w = num(spec.page.w_mm) ?? 0
   const h = num(spec.page.h_mm) ?? 0
-  const { single, double, tolerance_mm: tol } = profile.widths_mm
+  const { single, double } = profile.widths_mm
   // 栏位只有一种读法：`page_columns`（期刊自有栏位），没写就由 widths_mm 派生单栏 / 双栏。
   // 参与判据的栏位：exact（页宽须与之相差 ≤ 容差）与 max（页宽不得超过它 + 容差）；
   // typical / range 的宽度不是「等于」也不是上限，不参与。
   const columns = judgedPageColumns(profile)
   const q = (c: { qualifier?: string }) => c.qualifier ?? 'exact'
-  const exact = columns.filter((c) => q(c) === 'exact')
   const maxes = columns.filter((c) => q(c) === 'max')
-  const matched =
-    exact.some((c) => Math.abs(w - c.width_mm) <= tol) ||
-    maxes.some((c) => w <= c.width_mm + tol)
-  if (columns.length && !matched) {
+  if (!pageWidthMatches(profile, w)) {
     // detail.columns：exact 栏位保持 {id, width_mm}（缺省即 exact），非 exact 的带 qualifier
     const colDetail = columns.map((c) =>
       q(c) === 'exact'
@@ -444,6 +606,9 @@ function checkPage(spec: PreflightSpec, profile: PublicationProfile, sink: Sink)
       prop: 'page.w',
     })
   }
+
+  checkWidthFloor(spec.page, profile, sink)
+  checkPageHeight(spec.page, profile, sink)
 
   const ratios = profile.allowed_aspect_ratios ?? []
   if (ratios.length && w > 0 && h > 0) {
@@ -2141,6 +2306,7 @@ export function runSpec(spec: PreflightSpec, profile: PublicationProfile): Prefl
     }
   }
   checkTexts(spec, profile, sink)
+  checkPanelLabels(spec, profile, sink)
   checkCanvasStrokes(spec, profile, sink)
   checkCanvasTextOverFigure(spec, sink)
   checkFigureFontConsistency(spec, sink)
@@ -2444,7 +2610,12 @@ export function buildOriginalSpec(
   const rect_mm: [number, number, number, number] = [p.l, p.t, box.w, box.h]
   const placed: PanelObject = { ...panel, x: p.l, y: p.t, w: box.w, h: box.h }
   return {
-    page: { w_mm: box.w + p.l + p.r, h_mm: box.h + p.t + p.b, margin_mm: 0 },
+    page: {
+      w_mm: box.w + p.l + p.r,
+      h_mm: box.h + p.t + p.b,
+      margin_mm: 0,
+      figure: { id: panel.id, w_mm: box.w + p.l + p.r, h_mm: box.h + p.t + p.b },
+    },
     panels: [panelSpec(placed, assets, render, rect_mm, 1, 'original', formats, route, sources)],
     texts: [],
     objects: [{ id: panel.id, type: panel.type, rect_mm, hidden: !!panel.hidden }],

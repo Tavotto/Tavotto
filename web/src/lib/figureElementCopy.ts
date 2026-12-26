@@ -107,8 +107,8 @@ export function isDuplicableElement(
   return !!hostEl && hostEl.role === 'axes' && !hostEl.is_colorbar
 }
 
-/** 源上不抄给副本的 prop：文字（副本自带快照）、位置（副本的位置归 `at`）、可见性（副本一出来总是可见） */
-const NOT_CARRIED_PROPS: ReadonlySet<string> = new Set(['text', 'pos_frac', 'visible', COPY_PROP])
+/** 源上不抄给副本的 prop：文字（副本自带快照）、位置与平移（副本的位置归 `at`）、可见性（副本一出来总是可见） */
+const NOT_CARRIED_PROPS: ReadonlySet<string> = new Set(['text', 'pos_frac', 'offset_pt', 'visible', COPY_PROP])
 
 /** 源上已有的样式类 override（字体、字号、粗斜、颜色、转角、底框、描边……），原样抄给副本 gid；不带 `identity` */
 export function carriedStyleOverrides(

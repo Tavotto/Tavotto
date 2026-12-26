@@ -1033,6 +1033,8 @@ class BridgeRun:
         self._capture_source_sha256: str | None = None
         self._captured_inputs: dict | None = None
         self._captured_input_archive: dict | None = None
+        #: 观察器卸掉时留下的：脚本读了原文件、没读副本的那些（ADR 0255）
+        self._bypassed_copies: frozenset[str] = frozenset()
 
     def begin_input_capture(self) -> None:
         """Freeze the one approved lineage before the script's actual source read."""
@@ -1094,6 +1096,7 @@ class BridgeRun:
         fact = self._input_capture.finish(
             self._capture_source_sha256,
             archive_root=os.path.join(self.args.out_dir, _PKG.inputdeclaration.ARCHIVE_DIRNAME),
+            not_read=self._bypassed_copies if _INPUTS is None else _INPUTS.bypassed_copies,
         )
         fact = _PKG.inputdeclaration.validate_fact(fact, execution_id=self.execution_id)
         if fact is None or fact["declaration"]["scope"]["script"] != self.execution_script:
@@ -1539,6 +1542,7 @@ class BridgeRun:
         except Exception:  # noqa: BLE001 — 观察器绝不影响脚本：算不出就是「没观察」
             self.inputs_report = None
         finally:
+            self._bypassed_copies = observer.bypassed_copies
             observer.uninstall()
             _INPUTS = None
 
@@ -1668,6 +1672,7 @@ def _parse_args(argv: list):
     ap.add_argument("--control-port", type=int, default=0)
     ap.add_argument("--report", default="")
     ap.add_argument("--project-root", default="")
+    ap.add_argument("--copied-from", default="")  # 在项目副本里跑时，原项目的位置（ADR 0255）
     ap.add_argument(
         "--run-config", default=""
     )  # 桌面拥有的启动：运行配置的不透明引用（与 safe 同名同义）
@@ -1859,7 +1864,11 @@ def main(argv: list | None = None) -> int:
     }
     if args.observe_inputs and args.project_root:
         # 输入观察装在用户代码之前；numpy 那条通道等用户 import numpy 时补（观察器自己不 import 任何东西）
-        _INPUTS = figcapture.InputObserver(args.project_root, observe_failed_reads=True)
+        _INPUTS = figcapture.InputObserver(
+            args.project_root,
+            observe_failed_reads=True,
+            copied_from=args.copied_from or None,
+        )
         _INPUTS.install()
         callbacks["numpy.lib._datasource"] = _INPUTS.observe_numpy_datasource
     # 钩子：**自己不 import matplotlib**，只在用户 import 到的那一刻挂上去。

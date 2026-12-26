@@ -45,6 +45,7 @@ from . import (
     ai_data_conventions as conventions,
     ai_data_figure as adf,
     ai_data_recipe as recipe_mod,
+    ai_data_signif as signif_mod,
     ai_data_special as special_mod,
     xlsxread,
 )
@@ -1429,6 +1430,132 @@ def pick_fonts(latin, cjk):
     ]
 
 
+def signif_marks(fig, ax, d, marks, size, width):
+    """显著性标注：`marks` 每一处是 `(类别, 分组, 类别, 分组, 文字)`，画成括号加文字。括号压在它跨过的数据之上，跨得近的在下、远的在上，
+    互相错开；纵轴只往上放宽，下限不动。间距按磅算（与图多高无关），数据区被挤到不足一半时把图加高（到 9 英寸为止）。
+    调用前图要先排过版；可以重复调用（先撤掉上一次画的），排版变了就再摆一次。"""
+    from matplotlib.collections import PathCollection
+    from matplotlib.patches import PathPatch
+    from matplotlib.path import Path
+
+    for old in getattr(ax, "_tavotto_signif", []):
+        old.remove()
+    scale = ax.transScale
+    lo, hi = (scale.transform((0.0, v))[1] for v in ax.get_ylim())
+    first = getattr(ax, "_tavotto_signif_top", None)
+    if first is None:
+        first = ax._tavotto_signif_top = hi
+    fig.draw_without_rendering()
+
+    # 画出来的东西各占哪一段横轴、多高（纵向换成刻度变换之后的值，之后改纵轴上限不影响它）
+    box = ax.bbox
+    x_lo, x_hi = ax.get_xlim()
+
+    def piece(points):
+        points = [(x, y) for x, y in points if x == x and y == y]
+        if points:
+            xs = [x_lo + (x - box.x0) / box.width * (x_hi - x_lo) for x, _ in points]
+            top = max(lo + (y - box.y0) / box.height * (hi - lo) for _, y in points)
+            pieces.append((min(xs), max(xs), top))
+
+    pieces = []
+    for line in ax.lines:
+        if line.get_transform() == ax.transData:
+            pts = ax.transData.transform(line.get_xydata())
+            for k in range(len(pts)):
+                piece(pts[k : k + 2])
+                piece(pts[k : k + 1])
+    for col in ax.collections:
+        if isinstance(col, PathCollection):
+            for xy in ax.transData.transform(col.get_offsets()):
+                piece([xy])
+        else:
+            for path in col.get_paths():
+                piece(col.get_transform().transform(path.vertices))
+    for patch in ax.patches:
+        ext = patch.get_window_extent()
+        piece([(ext.x0, ext.y0), (ext.x1, ext.y1)])
+
+    ng = len(d["groups"])
+    todo = []
+    for ca, ga, cb, gb, text in marks:
+        a, b = sorted(
+            cell_pos(d["cats"].index(c), d["groups"].index(g), ng) for c, g in ((ca, ga), (cb, gb))
+        )
+        art = ax.text((a + b) / 2, ax.get_ylim()[0], text, ha="center", va="bottom", fontsize=size)
+        art._tavotto_signif = True
+        ext = art.get_window_extent(fig.canvas.get_renderer())
+        half = ext.width / box.width * (x_hi - x_lo) / 2
+        pad = 0.4 / ng
+        left = min(a - pad, (a + b) / 2 - half)
+        right = max(b + pad, (a + b) / 2 + half)
+        todo.append((b - a, a, b, left, right, art, ext.height * 72 / fig.dpi))
+    todo.sort(key=lambda t: t[:2])
+    gap, tick, step = 4.0, 2.5, 2.0  # 磅：离数据多远、两端短线多长、上下两处之间留多少
+
+    def place(top):
+        """纵轴上限是 `top` 时每一处的高度，与装得下它们要的上限。"""
+        pt = (top - lo) / (ax.bbox.height * 72 / fig.dpi)
+        done, need = [], first
+        for _, _, _, left, right, _, tall in todo:
+            y = (
+                max([t for x0, x1, t in pieces if x1 >= left and x0 <= right], default=lo)
+                + gap * pt
+            )
+            for x0, x1, t in done:
+                if x1 > left and x0 < right:
+                    y = max(y, t + step * pt)
+            done.append((left, right, y + (tick + tall) * pt))
+            need = max(need, done[-1][2] + step * pt)
+        return [t - (tick + it[6]) * pt for (_, _, t), it in zip(done, todo)], need, pt
+
+    while True:
+        top, fits = first, False
+        for _ in range(80):
+            ys, need, pt = place(top)
+            if need <= top * (1 + 1e-9) + 1e-12 * abs(top - lo):
+                fits = True
+                break
+            if (first - lo) < 0.5 * (need - lo):
+                break
+            top = need + 1e-6 * (need - lo)
+        w, h = fig.get_size_inches()
+        if fits or h >= 9.0:
+            break
+        fig.set_size_inches(w, min(9.0, h + 0.2))
+        fig.tight_layout()
+        fig.draw_without_rendering()
+    if not fits:  # 图已经最高还放不下：照放，数据区让出来
+        for _ in range(400):
+            ys, need, pt = place(top)
+            if need <= top or (first - lo) < 0.2 * (need - lo):
+                break
+            top = need
+        top = max(top, need)
+    back = scale.inverted()
+
+    def value(v):
+        return back.transform((0.0, v))[1]
+
+    ax.set_ylim(top=value(top))
+    drawn = []
+    for (_, a, b, _, _, art, _), y in zip(todo, ys):
+        low, high = value(y), value(y + tick * pt)
+        # 形状而不是曲线：换配色、数系列时不会被当成一条数据
+        mark = PathPatch(
+            Path([(a, low), (a, high), (b, high), (b, low)]),
+            facecolor="none",
+            edgecolor="black",
+            linewidth=width,
+            joinstyle="miter",
+            clip_on=False,
+        )
+        ax.add_patch(mark)
+        art.set_position(((a + b) / 2, high))
+        drawn += [mark, art]
+    ax._tavotto_signif = drawn
+
+
 def legend_hits_data(ax, leg, pad=1.0):
     """图例有没有压到这个坐标区里画的数据（线、点、柱 / 箱、填充带）。图例一侧取**真正挡住数据的东西**（与预检同一口径：`docs/sciviz/validation-spec.md` V-011「图例一侧的取法（与数据出图摆放共用）」）：
     画了不透明底框的，整块框都算（图例画在数据上面，框里的空白也把线盖住了）；没有底框或底框全透明的，只算每条文字和每个色块
@@ -1488,6 +1615,11 @@ def legend_hits_data(ax, leg, pad=1.0):
     for patch in ax.patches:
         if patch.get_visible() and path_hits(patch.get_path(), patch.get_transform(), True):
             return True
+    for text in ax.texts:  # 显著性标注的星号 / P 值也不许压
+        if getattr(text, "_tavotto_signif", False):
+            t = text.get_window_extent()
+            if any(t.overlaps(b) for b in boxes):
+                return True
     return False
 
 
@@ -2168,6 +2300,7 @@ RUNTIME_FUNCTIONS = (
     fit_category_ticks,
     fit_ylabels,
     fit_fonts,
+    signif_marks,
     fit_rank_rows,
     rank_more_cells,
 )
@@ -2619,6 +2752,9 @@ def _source_comment(entry: adf.TableEntry, recipe: recipe_mod.FigureRecipe, data
         # 横向排序点图的名字最多 30 个、每个可到 `MAX_RANK_NAME` 个字符，ASCII 转义后会撑破来源注释的 4096 上限；名字清单在脚本顶部的 `KEEP` 字面量里，注释只留个数
         body.pop("keep_levels", None)
         body["keep_count"] = len(recipe.keep_levels)
+    # 标注可以有很多处、名字可以很长，会撑破注释上限；它们在脚本顶部的 `MARKS` 字面量里
+    body.pop("signif", None)
+    body.pop("signif_as", None)
     merge = _merge_of(entry)
     if merge is not None:
         body["tables"] = [s.data_rel for s in merge.sources]
@@ -3077,6 +3213,11 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         f"YLABEL = {typeset_units(ylabel)!r}",
         f"PALETTE = {list(PALETTE)!r}",
     ]
+    if recipe.signif:
+        L.append("# 显著性标注（P 值由你填写，不是算出来的）：类别, 分组, 类别, 分组, 图上的文字")
+        L.append(
+            f"MARKS = {[(*m[:4], signif_mod.label(m[4], recipe.signif_as)) for m in recipe.signif]!r}"
+        )
     if is_xlsx:
         reader = _xlsx_reader_expr(entry, "DATA", "SHEET")
     else:
@@ -3204,6 +3345,10 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         # 图例摆定之后图的版面变了（挪到图外坐标区矮了 / 加宽后图内的位置不同）：行距再量一次，再让 `fit_fonts` 核一遍图例有没有压到点（都没变时这两步什么都不改）
         L.append(rank_call)
         L += _footer(recipe, style)
+    if recipe.signif:
+        # 先按排好的版摆一次，图例据此避开；图例、刻度定了之后坐标区可能变了，再摆一次
+        call = f"    signif_marks(fig, axes[0][0], d, MARKS, {style['min_font_pt']!r}, {lw[0]!r})"
+        L += [call, *_footer(recipe, style), call]
     L += [
         f"    fig.savefig(Path(__file__).resolve().parent / {stem + '.pdf'!r})",
         "",

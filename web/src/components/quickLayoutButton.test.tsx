@@ -18,7 +18,7 @@ vi.mock('@/store/quickLayoutActions', async (importOriginal) => ({
 
 import { CanvasToolbar } from '@/components/CanvasToolbar'
 import { TooltipProvider } from '@/components/ui/Tooltip'
-import { readQuickLayoutPrefs } from '@/lib/quickLayoutPrefs'
+import { readQuickLayoutPrefs, writeQuickLayoutPrefs } from '@/lib/quickLayoutPrefs'
 import { useDocumentStore } from '@/store/documentStore'
 import { useLicenseStore } from '@/store/licenseStore'
 import { useQuickLayoutStore } from '@/store/quickLayoutActions'
@@ -165,7 +165,7 @@ describe('一键排版按钮', () => {
     })
   })
 
-  it('解锁：紧跟在「序号」之后，点了按默认「双栏 / 3 mm」发起', async () => {
+  it('解锁：紧跟在「序号」之后，点了按默认「自动 / 3 mm」发起', async () => {
     useLicenseStore.setState({ status: licensed(['quick-layout']) })
     await mount()
     expect(q('[data-premium-lock]')).toBeNull()
@@ -175,7 +175,7 @@ describe('一键排版按钮', () => {
     expect(items[items.indexOf(run) - 1].textContent).toBe('序号')
     expect(items.at(-1)!.hasAttribute('data-fit-canvas')).toBe(true)
     await act(async () => run.click())
-    expect(runQuickLayout).toHaveBeenCalledWith('double', 3)
+    expect(runQuickLayout).toHaveBeenCalledWith('auto', 3)
   })
 
   it('忙碌时按钮是忙碌态且不可再点', async () => {
@@ -308,11 +308,23 @@ describe('一键排版按钮', () => {
     expect(document.querySelector('[data-quick-layout-columns="2"]')!.hasAttribute('data-disabled')).toBe(false)
   })
 
+  it('旧记录里的双栏只是当时的默认，读成自动；选过的单栏、整页与升级后选的双栏都留着', () => {
+    const at = (raw: object) => {
+      localStorage.setItem('tavotto.quickLayout', JSON.stringify(raw))
+      return readQuickLayoutPrefs()
+    }
+    expect(at({ target: 'double', gapMm: 4 })).toMatchObject({ target: 'auto', gapMm: 4 })
+    expect(at({ target: 'single' }).target).toBe('single')
+    expect(at({ target: 'page' }).target).toBe('page')
+    writeQuickLayoutPrefs({ ...readQuickLayoutPrefs(), target: 'double' })
+    expect(readQuickLayoutPrefs().target).toBe('double')
+  })
+
   it('本机存储坏了 / 不可用：退回默认值，不抛', () => {
     localStorage.setItem('tavotto.quickLayout', '{坏的')
-    expect(readQuickLayoutPrefs()).toEqual({ target: 'double', gapMm: 3, fixSpec: true, columns: null, canvas: 'auto' })
+    expect(readQuickLayoutPrefs()).toEqual({ target: 'auto', gapMm: 3, fixSpec: true, columns: null, canvas: 'auto' })
     localStorage.setItem('tavotto.quickLayout', JSON.stringify({ target: 'x', gapMm: 9, columns: 7, canvas: 'wide' }))
-    expect(readQuickLayoutPrefs()).toEqual({ target: 'double', gapMm: 3, fixSpec: true, columns: null, canvas: 'auto' })
+    expect(readQuickLayoutPrefs()).toEqual({ target: 'auto', gapMm: 3, fixSpec: true, columns: null, canvas: 'auto' })
     localStorage.setItem('tavotto.quickLayout', JSON.stringify({ columns: 2, canvas: 'keep' }))
     expect(readQuickLayoutPrefs()).toMatchObject({ columns: 2, canvas: 'keep' })
     localStorage.setItem('tavotto.quickLayout', JSON.stringify({ target: 'single', gapMm: 2, fixSpec: 'no' }))
