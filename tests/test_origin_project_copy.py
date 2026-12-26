@@ -615,16 +615,18 @@ def test_save_shared_native_column_only_when_every_displayed_page_agrees(project
     unrelated = _display(client, unrelated)
     directory = root / "tavottofile/export"
 
-    # A conflicting write fails on its record. A stale, unedited view supplies no
-    # record to conflict with: only replaying the merged project can catch it.
-    for other, reason in [
-        (_grid_value(client, b, 1001), "shared_conflict"),
-        (_display(client, b), "mismatch"),
-    ]:
-        saved = client.post("/api/assets/origin-copy", json={"pages": [a, other]})
-        entries = noted_origin_copy(saved, ("grid1", "cells", reason))["not_saved"]
-        assert {e["page"] for e in entries if e["kind"] == "data"} == {"Graph2"}
-        assert not list(directory.glob("*.opju"))
+    # Two different values for one record: the second page's change is listed.
+    saved = client.post(
+        "/api/assets/origin-copy", json={"pages": [a, _grid_value(client, b, 1001)]}
+    )
+    entries = noted_origin_copy(saved, ("grid1", "cells", "shared_conflict"))["not_saved"]
+    assert {e["page"] for e in entries if e["kind"] == "data"} == {"Graph2"}
+    # A stale view the user did not edit only looks different: nothing went unwritten.
+    saved = client.post("/api/assets/origin-copy", json={"pages": [a, _display(client, b)]})
+    assert saved.status_code == 201, saved.get_json()
+    assert "not_saved" not in saved.get_json(), saved.get_json()["not_saved"]
+    Path(saved.get_json()["export_dir"], saved.get_json()["file"]).unlink()
+    assert not list(directory.glob("*.opju"))
 
     b = _grid_value(client, b, 1050)
     # Share the archive index only within this save. Every displayed panel,

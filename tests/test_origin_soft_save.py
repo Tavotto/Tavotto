@@ -1,12 +1,16 @@
 """Saving an Origin copy writes what it can and names everything it could not."""
 
-import dataclasses
 import random
 from pathlib import Path
 
 import pytest
 
-from support.origin_http import post_origin_binding, read_origin_copy, worksheet_tsv
+from support.origin_http import (
+    post_origin_binding,
+    read_origin_copy,
+    untouched_origin_copy,
+    worksheet_tsv,
+)
 from tavotto import app as m
 from tavotto.engine import originsoftsave, originwrite
 from tavotto.engine.opju import not_written
@@ -422,23 +426,9 @@ def test_a_style_without_a_sure_native_form_never_refuses_the_copy(project, gid,
     assert _values(cold["manifest"])[ink] == "#985691"
 
 
-def test_a_page_wide_layout_note_travels_with_the_receipt(project, monkeypatch):
-    client, _ = project
-    page = _page(client, IRIS, "iris.opju")
-    plan = m._plan_origin_page
-    monkeypatch.setattr(
-        m,
-        "_plan_origin_page",
-        lambda body, pages: dataclasses.replace(plan(body, pages), unverified_layout=True),
-    )
-    body, _ = _shown(client, page, [_patch("axes_0.lines_1", "color", "#985691")])
-    result = _save(client, body)
-    assert len(result["unverified_layout"]) == 1
-    assert "not_saved" not in result
-
-
-def test_a_page_left_as_the_original_is_listed_even_without_changes(project, monkeypatch):
-    """An older panel the planner cannot match, saved unedited."""
+@pytest.mark.parametrize("edited", [False, True], ids=["unedited", "edited"])
+def test_an_unmatched_older_panel_only_reports_what_the_user_changed(project, monkeypatch, edited):
+    """The planner cannot match the panel, and reading it again looks different."""
     client, _ = project
     page = _page(client, IRIS, "iris.opju")
     real = originsoftsave.object_differences
@@ -450,9 +440,16 @@ def test_a_page_left_as_the_original_is_listed_even_without_changes(project, mon
     def refuse(*args, **kwargs):
         raise originwrite.OriginFormatError("unmatched panel")
 
-    body, _ = _shown(client, page)
+    ink = [_patch("axes_0.lines_1", "color", "#985691")] if edited else []
+    body, _ = _shown(client, page, ink)
     monkeypatch.setattr(originsoftsave, "object_differences", differing)
     monkeypatch.setattr(originwrite, "plan_records", refuse)
-    result = _save(client, body)
+    response = client.post("/api/assets/origin-copy", json=body)
+    if not edited:
+        assert "nothing_written" not in response.get_json()
+        untouched_origin_copy(response, IRIS)
+        return
+    result = response.get_json()
     assert result["nothing_written"] is True
+    assert ("axes_0.lines_1", "color") in _missed(result)
     assert read_origin_copy(result) == IRIS

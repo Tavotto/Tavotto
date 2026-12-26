@@ -11327,6 +11327,8 @@ export default interface Resources {
       "originObjectProp": "{{object}}的{{prop}}",
       "originPageAppearance": "页面外观",
       "originPageItem": "{{page}} 中的{{item}}",
+      "originPagesNotUpdatedCount_other": "{{count}} 个图页未能更新，在工程文件中保持原样。",
+      "originPagesNotUpdated_other": "{{pages}} 未能更新，在工程文件中保持原样。",
       "originPagesUnwritten": "{{pages}} 的修改均未能写入。",
       "originPreviewRetained": "已保留原缩略图，打开图页即可查看修改。",
       "originReferencePngFailed": "请选择有效的 PNG 原图。",
