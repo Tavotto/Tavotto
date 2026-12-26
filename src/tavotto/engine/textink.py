@@ -4,8 +4,9 @@
 这里读**同一次渲染**的画布 SVG（`svg.fonttype = path`，文字就是字形轮廓），按轮廓比。只用标准库，Flask 进程直接用。
 
 只能否决、不能新增，而且只在认得准时否决。下面任何一条都回 None，调用方照布局框那个结论：
-SVG 读不到 / 解析不了；文字留成 `<text>`；找不到这段文字的字形，或同一处有不止一段；字形不在 manifest 的框里
-（SVG 与 manifest 不是同一次渲染）。文字自带的底框、分式线、根号线算进墨迹。
+SVG 读不到 / 解析不了；文字留成 `<text>`；组里有量不全的墨迹（描边、阴影这类 path effects，图片，没有定义的字形）；
+找不到这段文字自己的字形；字形不在 manifest 的框里（SVG 与 manifest 不是同一次渲染）。
+文字自带的无边底框、分式线、根号线算进墨迹。
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ _SVG = "{http://www.w3.org/2000/svg}"
 _HREF = "{http://www.w3.org/1999/xlink}href"
 _TOKEN = re.compile(r"[MLQCZz]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
 _TRANSFORM = re.compile(r"(\w+)\(([^)]*)\)")
+_STROKE = re.compile(r"(?:^|;)\s*stroke\s*:\s*(?!none)")
 _IDENTITY = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
 
 Affine = tuple[float, float, float, float, float, float]
@@ -107,13 +109,16 @@ class PageText:
     """一张画布 SVG 里的全部文字字形（mm，y 向下）。"""
 
     def __init__(self, svg: str, size_mm: list):
-        root = ElementTree.fromstring(svg)
+        keep = ElementTree.TreeBuilder(insert_comments=True)  # matplotlib 把原文写在字形前的注释里
+        root = ElementTree.fromstring(svg, parser=ElementTree.XMLParser(target=keep))
         view = [float(v) for v in root.get("viewBox", "").split()]
         self.size = (float(size_mm[0]), float(size_mm[1]))
         page = (self.size[0] / view[2], 0.0, 0.0, self.size[1] / view[3], 0.0, 0.0)
         self._defs = {p.get("id"): p for p in root.iter(f"{_SVG}path") if p.get("id")}
-        #: id → 字形环。刻度文字在 SVG 里没有自己的 gid（matplotlib 编成 `text_7`），按位置认
-        self.by_id: dict[str, list[Loop]] = {}
+        #: 编号 → 字形环；量不全、或同一个编号出现两次的是 None
+        self.by_id: dict[str, list[Loop] | None] = {}
+        #: 没有自己编号的文字（刻度等，matplotlib 编成 `text_7`）：(原文, 外沿, 字形环或 None)
+        self.anonymous: list[tuple[str, tuple | None, list[Loop] | None]] = []
         self._walk(root, page)
 
     def _walk(self, el, m: Affine) -> None:
@@ -121,10 +126,20 @@ class PageText:
             if child.tag != f"{_SVG}g":
                 continue
             inner = _mul(m, _affine(child.get("transform")))
-            if (name := child.get("id")) and self._has_glyphs(child):
-                loops = self._ink(child, inner)
-                if loops:
-                    self.by_id[name] = loops
+            name = child.get("id") or ""
+            if name.startswith("text_"):
+                loops, sure = self._ink(child, inner)
+                said = [c.text or "" for c in child.iter(ElementTree.Comment)]
+                self.anonymous.append(
+                    (
+                        said[0].strip() if len(said) == 1 else "",
+                        _bounds(loops) if loops else None,
+                        loops if sure else None,
+                    )  # fmt: skip
+                )
+            elif name and self._has_glyphs(child):
+                loops, sure = self._ink(child, inner)
+                self.by_id[name] = loops if sure and name not in self.by_id else None
             self._walk(child, inner)
 
     def _has_glyphs(self, group) -> bool:
@@ -136,35 +151,52 @@ class PageText:
                 return True
         return False
 
-    def _ink(self, group, m: Affine) -> list[Loop]:
+    def _ink(self, group, m: Affine) -> tuple[list[Loop], bool]:
+        """(字形环, 量全了没有)。描边的线宽不在轮廓里，按没量全算。"""
         out: list[Loop] = []
+        sure = True
         for child in group:
+            if child.tag in (ElementTree.Comment, f"{_SVG}defs"):
+                continue
             here = _mul(m, _affine(child.get("transform")))
             if child.tag == f"{_SVG}path":  # 底框、分式线、根号线
                 out += _loops(child.get("d", ""), here)
-            elif child.tag == f"{_SVG}use":
-                glyph = self._defs.get(child.get(_HREF, "")[1:])
-                if glyph is not None:
-                    out += _loops(glyph.get("d", ""), _mul(here, _affine(glyph.get("transform"))))
+                sure = sure and not _STROKE.search(child.get("style", ""))
+            elif child.tag == f"{_SVG}use" and child.get(_HREF, "")[1:] in self._defs:
+                glyph = self._defs[child.get(_HREF, "")[1:]]
+                out += _loops(glyph.get("d", ""), _mul(here, _affine(glyph.get("transform"))))
             elif child.tag == f"{_SVG}g":
-                out += self._ink(child, here)
-        return out
+                loops, whole = self._ink(child, here)
+                out += loops
+                sure = sure and whole
+            else:
+                sure = False
+        return out, sure and bool(out)
 
     def ink(self, el: dict) -> list[Loop] | None:
-        """manifest 里这段文字的字形；认不准回 None。"""
+        """manifest 里这段文字的字形；认不准回 None。
+
+        只有刻度文字没有自己的编号，才按「原文相同、落在框里」去认；别的文字找不到自己的编号就是量不了
+        （比如带描边），不许拿恰好落在它框里的刻度顶替。
+        """
         x, y, w, h = (float(v) for v in el["bbox"])
         W, H = self.size
         box = (x * W - SLACK_MM, y * H - SLACK_MM, (x + w) * W + SLACK_MM, (y + h) * H + SLACK_MM)
 
-        def fits(loops):
-            b = _bounds(loops)
+        def fits(b):
             return b[0] >= box[0] and b[1] >= box[1] and b[2] <= box[2] and b[3] <= box[3]
 
-        if el["gid"] in self.by_id:
-            found = [self.by_id[el["gid"]]]
-        else:
-            found = [v for k, v in self.by_id.items() if k.startswith("text_")]
-        found = [v for v in found if fits(v)]
+        if el["gid"] in self.by_id or el.get("role") != "ticklabel":
+            loops = self.by_id.get(el["gid"])
+            return loops if loops and fits(_bounds(loops)) else None
+        near = [
+            t for t in self.anonymous
+            if t[1] is None or (t[1][0] < box[2] and t[1][2] > box[0] and t[1][1] < box[3] and t[1][3] > box[1])
+        ]  # fmt: skip
+        if any(loops is None for _said, _b, loops in near):
+            return None  # 框边上有一段量不了的，说不定就是它
+        text = next(str(e["value"]) for e in el["editable"] if e["prop"] == "text").strip()
+        found = [loops for said, b, loops in near if said == text and fits(b)]
         return found[0] if len(found) == 1 else None
 
 
@@ -232,5 +264,13 @@ def clear_pairs(manifest: dict, svg_path: str | None, pairs: list[tuple]) -> set
             if a and b and a is not b and not touching(a, b):
                 out.add(pair)
         return out
-    except (OSError, ValueError, KeyError, IndexError, TypeError, ElementTree.ParseError):
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        IndexError,
+        TypeError,
+        StopIteration,
+        ElementTree.ParseError,
+    ):
         return set()

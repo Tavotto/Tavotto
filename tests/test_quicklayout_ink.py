@@ -28,6 +28,7 @@ sys.path[:0] = [sys.argv[1], sys.argv[2]]
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib import patheffects
 import manifest, overrides
 out, mode, cases = Path(sys.argv[3]), sys.argv[4], json.loads(sys.argv[5])
 
@@ -37,12 +38,18 @@ def figure(spec):
     fig, axs = plt.subplots(2, 2, figsize=(w, w * 0.8), constrained_layout=True, squeeze=False)
     for letter, ax in zip("abcd", axs.flat):
         ax.plot([0, 1], [0, 1])
-        ax.set_yticks([0, 1])
+        ax.set_yticks([0, 1], spec.get("ticks"))
         ax.tick_params(labelsize=7)
         ax.set_xlabel("x$^2$", fontsize=8)
         ax.set_ylabel(spec.get("ylabel", "y"), fontsize=8)
-        ax.text(*spec["at"], f"({letter})", transform=ax.transAxes, fontsize=8,
-                fontweight=spec.get("weight", "normal"), bbox=spec.get("box"))
+        t = ax.text(*spec["at"], f"({letter})", transform=ax.transAxes, fontsize=8,
+                    fontweight=spec.get("weight", "normal"), bbox=spec.get("box"))
+        halo = [patheffects.Stroke(linewidth=2, foreground="white"), patheffects.Normal()]
+        if spec.get("halo") == "letter":
+            t.set_path_effects(halo)
+        if spec.get("halo") == "ticks":
+            for tick in ax.get_yticklabels():
+                tick.set_path_effects(halo)
     return fig
 
 def render_of(fig, name, with_svg=True):
@@ -91,6 +98,7 @@ SPELLINGS = {
     "low": {"at": [-0.15, 1.02], "width": 66},
     "low_wider": {"at": [-0.15, 1.02], "width": 80},  # 笔画擦到一丝：与上一条肉眼看不出差别
     "high": {"at": [-0.12, 1.04], "width": 70},
+    "math_tick": {"at": [-0.15, 1.02], "width": 66, "ticks": ["0", "$10^{-1}$"]},
     "bold": {"at": [-0.18, 1.05], "weight": "bold", "width": 60},
 }
 #: 真的压在一起：序号落在刻度上；竖排轴标题顶进序号；带底框的序号盖住刻度
@@ -128,7 +136,8 @@ def _drive(tmp_path, mode: str, cases: list[dict]):
 
 @pytest.fixture(scope="module")
 def drawn(tmp_path_factory):
-    specs = {**SPELLINGS, **COLLIDING, "as_text": {**SPELLINGS["low"], "fonttype": "none"}}
+    halo = {f"halo_{who}": {**SPELLINGS["low"], "halo": who} for who in ("letter", "ticks")}
+    specs = {**SPELLINGS, **COLLIDING, **halo, "as_text": {**SPELLINGS["low"], "fonttype": "none"}}
     got = _drive(tmp_path_factory.mktemp("ink"), "render", list(specs.values()))
     return dict(zip(specs, got, strict=True))
 
@@ -185,3 +194,66 @@ def test_a_figure_alone_on_the_page_is_not_refused_over_a_grazing_box(tmp_path):
     )  # 130 → 66 mm
     assert with_glyphs == "ok"
     assert boxes_only.startswith("not_converged") and "clash" in boxes_only
+
+
+@pytest.mark.parametrize("name", ["halo_letter", "halo_ticks"])
+def test_text_with_path_effects_keeps_the_box_verdict(drawn, name):
+    """描边文字在 SVG 里是带线宽的直接路径，量不全。"""
+    p = _panel(drawn[name])
+    assert _boxes(p)
+    assert quicklayout._new_overlaps(p, {}) == _boxes(p)
+
+
+def _glyph(gid: str, x: float, y: float, said: str = "", *, inner: str = "") -> str:
+    """一段文字：(x, y) 起 4×4 mm 的实心方块当字形，前面是 matplotlib 写的原文注释。"""
+    body = inner or f'<use xlink:href="#g" transform="translate({x} {y})"/>'
+    return f'<g id="{gid}"><!-- {said} --><g>{body}</g></g>'
+
+
+def _cleared(tmp_path, groups: list[str], *els: tuple) -> bool:
+    path = tmp_path / "page.svg"
+    path.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
+        'viewBox="0 0 100 100"><defs><path id="g" d="M 0 0 L 4 0 L 4 4 L 0 4 z"/></defs>'
+        + "".join(groups)
+        + "</svg>",
+        encoding="utf-8",
+    )
+    elements = [
+        {
+            "gid": g,
+            "role": role,
+            "editable": [{"prop": "text", "value": text}],
+            "bbox": [v / 100 for v in box],
+        }
+        for g, role, text, box in els
+    ]
+    pair = tuple(e["gid"] for e in elements)
+    man = {"size_mm": [100, 100], "elements": elements}
+    return textink.clear_pairs(man, str(path), [pair]) == {pair}
+
+
+STROKED = '<path d="M 10 10 L 30 10 L 30 14 L 10 14 z" style="stroke: #fff; stroke-width: 2"/>'
+LETTER = ("t", "text", "(a)", [10, 10, 20, 6])
+TICK = ("tick", "ticklabel", "1", [28, 10, 6, 6])
+
+
+def test_glyphs_of_another_text_never_stand_in(tmp_path):
+    mine, tick = _glyph("t", 11, 11, "(a)"), _glyph("text_1", 29.5, 11, "1")
+    assert _cleared(tmp_path, [mine, tick], LETTER, TICK)  # 两边都认得：没碰到
+    # 自己量不了的文字（描边），框里恰好有一段刻度：不许拿刻度顶替
+    inside = _glyph("text_2", 12, 11, "0")
+    assert not _cleared(tmp_path, [_glyph("t", 0, 0, inner=STROKED), inside, tick], LETTER, TICK)
+    assert not _cleared(tmp_path, [inside, tick], LETTER, TICK)
+    # 一部分是字形、一部分是描边路径：墨迹不全
+    mixed = _glyph(
+        "t", 0, 0, inner='<use xlink:href="#g" x="0" transform="translate(11 11)"/>' + STROKED
+    )
+    assert not _cleared(tmp_path, [mixed, tick], LETTER, TICK)
+    # 刻度自己描边，框里另有一段无名文字；或同样的原文有两段；或原文对不上
+    halo = '<path d="M 28 10 L 33 10 L 33 14 L 28 14 z" style="stroke: #fff"/>'
+    assert not _cleared(tmp_path, [mine, _glyph("text_1", 0, 0, inner=halo), _glyph("text_2", 29.5, 11, "1")], LETTER, TICK)  # fmt: skip
+    assert not _cleared(tmp_path, [mine, tick, _glyph("text_2", 29.4, 11, "1")], LETTER, TICK)
+    assert not _cleared(tmp_path, [mine, _glyph("text_1", 29.5, 11, "7")], LETTER, TICK)
+    # 同一个编号出现两次
+    assert not _cleared(tmp_path, [mine, _glyph("t", 25, 11, "(a)"), tick], LETTER, TICK)
