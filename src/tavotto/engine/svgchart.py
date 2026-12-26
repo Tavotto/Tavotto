@@ -36,40 +36,60 @@ _MAX_LABEL_PT = 72.0
 
 
 @contextmanager
-def _measured_xheight():
-    """上下标按字形实测的 x 高摆放，与 matplotlib 3.11 一致。
+def _measured_xheight(model):
+    """画 Origin 图时，上下标按字形实测的 x 高摆放，与 matplotlib 3.11 一致。
 
-    3.11 之前的 ``get_xheight`` 把 PCLT 表里的 xHeight 换算错（Arial 带这张表）：上标抬得过高、
-    下标压得过低。只在画这一张图期间替换；公式与文字量度的缓存前后都清掉，两种结果不串用。
+    3.11 之前的 ``TruetypeFonts.get_xheight`` 把 PCLT 表里的 xHeight 换算错（Arial 带这张表）：
+    上标抬得过高、下标压得过低。上游在 matplotlib 3.11.0 改好；最低版本升到 3.11 后整段可删。
+    只在画这一张图期间替换，公式与文字量度的缓存前后都清掉，两种结果不串用。``default_fontfamily``
+    只有来源工程的图带；版本、内部方法或签名对不上时保持原样。
     """
+    import inspect
+
     import matplotlib
 
-    if matplotlib.__version_info__[:2] >= (3, 11):
+    original = None
+    if model.get("default_fontfamily") and matplotlib.__version_info__[:2] < (3, 11):
+        from matplotlib import _mathtext, mathtext, text as mtext
+
+        owner = getattr(_mathtext, "TruetypeFonts", None)
+        original = getattr(owner, "get_xheight", None)
+        if original and list(inspect.signature(original).parameters) != [
+            "self",
+            "fontname",
+            "fontsize",
+            "dpi",
+        ]:
+            original = None
+    if original is None:
         yield
         return
-    from matplotlib import _mathtext, mathtext, text as mtext
-
-    original = _mathtext.TruetypeFonts.get_xheight
 
     def measured(self, fontname, fontsize, dpi):
-        font = self._get_font(fontname)
-        if font.get_sfnt_table("pclt") is None or not chartlooks.applies("script_xheight"):
-            return original(self, fontname, fontsize, dpi)
-        return self.get_metrics(
-            fontname, matplotlib.rcParams["mathtext.default"], "x", fontsize, dpi
-        ).iceberg
+        try:
+            if self._get_font(fontname).get_sfnt_table("pclt") is not None:
+                em = matplotlib.rcParams["mathtext.default"]
+                height = self.get_metrics(fontname, em, "x", fontsize, dpi).iceberg
+                if chartlooks.applies("script_xheight"):
+                    return height
+        except (AttributeError, KeyError, TypeError, ValueError):
+            pass
+        return original(self, fontname, fontsize, dpi)
 
     def forget():
-        mathtext.MathTextParser._parse_cached.cache_clear()
-        if cached := getattr(mtext, "_get_text_metrics_with_cache_impl", None):
-            cached.cache_clear()
+        for cached in (
+            getattr(getattr(mathtext, "MathTextParser", None), "_parse_cached", None),
+            getattr(mtext, "_get_text_metrics_with_cache_impl", None),
+        ):
+            if clear := getattr(cached, "cache_clear", None):
+                clear()
 
     forget()
-    _mathtext.TruetypeFonts.get_xheight = measured
+    owner.get_xheight = measured
     try:
         yield
     finally:
-        _mathtext.TruetypeFonts.get_xheight = original
+        owner.get_xheight = original
         forget()
 
 
@@ -374,7 +394,7 @@ def scaffold_fragment(
         ) as orders,
         matplotlib.rc_context(drawing),
         chartlooks.without(former_looks) as looks,
-        _measured_xheight(),
+        _measured_xheight(model),
     ):
         _apply_source_text_defaults(model)
         result = _scaffold_fragment(
