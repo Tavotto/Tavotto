@@ -1,10 +1,13 @@
 """Origin paints an eighth of the text size around a legend box whose record asks for it."""
 
+import re
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 
-from tavotto.engine import originchart, originreplay
+from tavotto import app, svgscene
+from tavotto.engine import chartprofile, originchart, originreplay, svgchart
 
 FIXTURES = Path(__file__).parent / "fixtures/origin/originlab"
 ENGINE = dict(tavotto="test", matplotlib="test", numpy="test")
@@ -81,3 +84,24 @@ def test_a_saved_marker_only_group_key_is_reread_with_the_margin_it_was_saved_wi
     assert legend.get("frame_outset") == (0.125 if margins else None)
     options = originreplay.archive_options(chart, chart["model"])
     assert options["native_key_margins"] is margins
+
+
+def test_an_attached_key_keeps_its_margin_inside_the_attached_corner():
+    # Origin's painted frame, not the text box, meets the corner the key hangs from.
+    source, chart, edits, _ = originchart.import_page(
+        (FIXTURES / "Tripartite.opju").read_bytes(), ENGINE, page="Graph1"
+    )
+    legend = chart["binding"]["legend"]
+    assert legend[0]["anchor"] == "upper right"
+    drawn = svgchart.scaffold_fragment(
+        chart["model"],
+        app._chart_source_frame(source, svgscene.scene_inventory(source)),
+        patches=edits,
+        render_profile=chartprofile.NATIVE_PROFILE,
+        legend=legend,
+    )
+    group = ElementTree.fromstring(drawn["fragment"]).find(".//*[@id='axes_0.legend']")
+    frame = group.find(".//{*}path").get("d")
+    xs, ys = zip(*((float(x), float(y)) for x, y in re.findall(r"([-\d.]+) ([-\d.]+)", frame)))
+    left, top, width, _ = legend[0]["rect"]
+    assert (max(xs), min(ys)) == pytest.approx((left + width, top), abs=0.1)

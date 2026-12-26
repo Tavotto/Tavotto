@@ -3974,7 +3974,11 @@ def _scaffold_legends(
             # Store the anchor in its parent's units so moving the axes carries its legend.
             parent = ax.transAxes if use_axes else fig.transFigure
             anchor = parent.inverted().transform(fig.transFigure.transform(point))
-            kwargs.update(loc=corner, bbox_to_anchor=tuple(anchor), borderaxespad=0)
+            # A key with only its saved rectangle keeps the margin inside the
+            # attached corner: the corner is the painted frame's, not the text's.
+            row_box = not {"handle_height", "row_padding"} & item.keys()
+            inward = item.get("frame_outset", 0) if row_box else 0
+            kwargs.update(loc=corner, bbox_to_anchor=tuple(anchor), borderaxespad=inward)
         leg = (
             ax.legend(handles, labels, **kwargs)
             if use_axes
