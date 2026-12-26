@@ -2405,17 +2405,45 @@ def _read_layer(
         for prop in ("fontsize", "weight", "style", "fontfamily", "rotation"):
             remember(owner, prop, payload, None, "text_format")
 
+    text_runs = {}
+
     def preview_caption(native, gid):
         # Preserve the original UTF-8 span and use an ordinary editable text override.
-        diagnostics.append("text_appearance")
-        preview = gid.startswith("fig.texts_") and origintext.scripted_caption(native)
+        note = gid.startswith("fig.texts_")
+        preview = note and origintext.scripted_caption(native)
         preview = preview or origintext.inline_caption(native, len(curves))
-        if preview:
-            patch(gid, "text", preview.text)
-            return preview
-        return None
+        source = native
+        if not preview:
+            diagnostics.append("text_appearance")
+            if not (note and reader.native_note_lines and origintext.has_commands(native)):
+                return None
+            # A note opens with the words of the commands it cannot read, never
+            # with the commands. The native string stays as saved.
+            source, preview = origintext.readable_preview(native, len(curves))
+        runs = None
+        if reader.native_note_lines:
+            runs = origintext.inline_runs(source, len(curves), scripted=note)
+        if runs and "\n".join("".join(r["text"] for r in line) for line in runs[0]) != preview.text:
+            runs = None
+        mixed = origintext.has_styles(source) and (
+            runs is None or origintext.needs_runs(runs[0], preview.style)
+        )
+        if mixed and note and runs:
+            # Emphasis that every run shares belongs to the whole note, so an edit
+            # of the note's weight or style shows.
+            shared = {k: v for k, v in preview.style.items() if k in ("weight", "style")}
+            lines = [
+                [{k: v for k, v in run.items() if shared.get(k) != v} for run in line]
+                for line in runs[0]
+            ]
+            text_runs[gid] = dict(lines=lines, follow=all(len(line) <= 1 for line in lines))
+        elif mixed or runs is None:
+            # Titles are not drawn run by run; the notice says the styles are incomplete.
+            diagnostics.append("text_appearance")
+        patch(gid, "text", preview.text)
+        return preview
 
-    def read_label(native, gid, nominal=None, fixed_box=None):
+    def read_label(native, gid, nominal=None):
         try:
             return origintext.parse(native)
         except OriginFormatError:
@@ -2426,12 +2454,6 @@ def _read_layer(
                     return origintext.Label(
                         native, preview.span, preview.style, preview.percentages
                     )
-                if fixed_box and "\n" in preview.text:
-                    left, top, height = fixed_box
-                    # The stored box covers all rows. The baseline belongs
-                    # to the last row, so reserve descent only once.
-                    count = preview.text.count("\n") + 1
-                    patch(gid, "pos_frac", [left / w, (top + height * (1 - 0.2 / count)) / h])
                 if preview.percentages:
                     try:
                         patch(gid, "fontsize", preview.fontsize(nominal))
@@ -3138,6 +3160,13 @@ def _read_layer(
         mirror_pens = (
             triangular_contour or horizontal_distributions or matrix_image or matrix_heatmap
         )
+
+        def copies_opposite(edge, off):
+            """Whether an edge without an axis of its own is drawn as the other edge's mirror."""
+            # Without a layer frame the mirrored axis is the only thing that draws the far edge.
+            return mirror_pens or (edge == "far" and layer[off + 30] & 64 and not layer[138] & 8)
+
+        x_scale, y_scale = (58, 15) if exchange_axes else (15, 58)
         # Origin's Reverse switch mirrors the whole layer, so the other axis
         # crosses to the opposite edge. These pages draw it where it was saved:
         # open them only when both edges would look alike.
@@ -3154,13 +3183,18 @@ def _read_layer(
                     continue
                 if (near[38] != far[38]) or (near_label[38] ^ far_label[38]) & 64:
                     raise OriginFormatError("Unresolved axis placement on a reversed layer")
-        for side, index in (("bottom", 3), ("top", 5), ("left", 9), ("right", 11)):
+        for side, index, edge, off in (
+            ("bottom", 3, "near", x_scale),
+            ("top", 5, "far", x_scale),
+            ("left", 9, "near", y_scale),
+            ("right", 11, "far", y_scale),
+        ):
             _, begin, end = axis_frames[index]
             record = memoryview(raw)[begin:end]
             pen = opju.sparse(record, 0, 76)
             prop = "spine_" + side
             remember("axes_0", prop, (begin, end), 38, "axis_edge_visible")
-            if mirror_pens and not pen[38]:
+            if not pen[38] and copies_opposite(edge, off):
                 opposite = {3: 5, 5: 3, 9: 11, 11: 9}[index]
                 mirror = originmarks.read_frame(raw, axis_frames[opposite])
                 if mirror[38]:
@@ -3988,6 +4022,7 @@ def _read_layer(
                         ax.setdefault("mirrored_tick_labels", []).append(axis)
                     else:
                         diagnostics.append("axis_format")
+                mirrored_sides = set()
                 for side, edge, enabled in ((near, "near", show_near), (far, "far", show_far)):
                     control = (axis, edge)
                     stroke = independent_edges.get(control) if reader.native_axis_lines else None
@@ -4000,7 +4035,11 @@ def _read_layer(
                             "edge_stroke",
                         )
                         enabled = stroke.visible
-                    elif mirror_pens and not enabled and (show_near if edge == "far" else show_far):
+                    elif (
+                        copies_opposite(edge, off)
+                        and not enabled
+                        and (show_near if edge == "far" else show_far)
+                    ):
                         # This edge shares the opposite axis line; its tick marks remain independent.
                         enabled = bool(layer[off + 30] & 64)
                         source = "near" if edge == "far" else "far"
@@ -4017,6 +4056,24 @@ def _read_layer(
                             ],
                         }
                         remember("axes_0", "spine_" + side, layer_record, off + 30, "mirror_axis")
+                        mirrored_sides.add(side)
+                    line_edge = cartesian.edges.get(control) if cartesian else None
+                    if not isinstance(line_edge, originaxisstyle.Edge):
+                        line_edge = None
+                    if line_edge and line_edge.line_editable and not stroke and layout is not None:
+                        layout.setdefault("axis_line_edges", {})["spine_" + side] = control
+                    if side in mirrored_sides:
+                        # Origin draws a mirrored edge with the line of the axis it copies.
+                        line_edge = native_pen
+                    if not isinstance(line_edge, originaxisstyle.Edge):
+                        line_edge = None
+                    if enabled and line_edge:
+                        if line_edge.line_unknown:
+                            # Whatever the archive's reader, the notice is the same.
+                            diagnostics.append("axis_format")
+                        elif reader.hidden_axis_lines and line_edge.line_hidden:
+                            enabled = False
+                            ax.setdefault("hidden_axis_lines", []).append(side)
                     patch("axes_0", "spine_" + side, enabled)
                 if not reader.native_frame and axis not in anchored:
                     patch("axes_0", "spine_" + near + "_linewidth", thick)
@@ -4037,7 +4094,11 @@ def _read_layer(
                     # separate frame controls the position of the tick text.
                     if (
                         exchange_axes
-                        or (not matrix_heatmap and axis in ax.get("mirrored_axis_pens", {}))
+                        or (
+                            mirror_pens
+                            and not matrix_heatmap
+                            and axis in ax.get("mirrored_axis_pens", {})
+                        )
                         or axis in anchored
                     ):
                         bind_tick_inks(ax, axis, gid)
@@ -6668,7 +6729,7 @@ def _read_layer(
     if (
         legend_name
         and legend_name != "Legend"
-        and texts[legend_name][0] in reader.saved_sample_notes
+        and texts[legend_name][0].replace("\r\n", "\n") in reader.saved_sample_notes
     ):
         if layout is not None:
             layout["archived_annotations"] = True
@@ -7271,7 +7332,6 @@ def _read_layer(
                 spacing.update(origintext.LEGEND_FRAME_DEFAULTS)
             for prop in ("frameon", "facecolor", "edgecolor", "frame_linewidth"):
                 remember("axes_0.legend", prop, payload, None, "legend_frame")
-        patch("axes_0.legend", "frameon", frame_on)
         if image_key:
             brush = _title_style(raw, legend_payload)
             if len(brush) < 46 or (
@@ -7396,20 +7456,36 @@ def _read_layer(
                 (4, layer_scale) if layer_scale != 1 else 4,
                 "legend_half_size" if half_points else "legend_size",
             )
+        # Without a column table there is no frame switch: the record's pen and
+        # brush are all that paints. Read them once for both questions below.
+        paint = None
+        if not font_scaled and not image_key:
+            brush = _title_style(raw, legend_payload)
+            if len(brush) >= 46:
+                paint = dict(
+                    frame_linewidth=opju.uint16(brush, 40) / 500,
+                    facecolor=opju.optional_color(brush, 26),
+                    edgecolor=opju.optional_color(brush, 42),
+                )
+                # Hiding also resets the dormant paints, so they need a field.
+                # A scaled legend shows its pen in page points: keep that scale.
+                pen = (fields or {}).get(("axes_0.legend", "frame_linewidth"), (None, 40))[1]
+                for prop in ("frameon", *origintext.LEGEND_FRAME_DEFAULTS):
+                    control = pen if isinstance(pen, tuple) else None
+                    remember("axes_0.legend", prop, legend_payload, control, "legend_frame")
+            # Branches that only know the frame's shape take its paints from here.
+            if frame_on and paint and "frame_linewidth" in spacing and "facecolor" not in spacing:
+                spacing.update(paint)
         # A frame no branch above described still has its pen and brush in the
         # record. Left unset, the plotting library drew its own grey rounded box.
-        # Preview only: writing this paint back has not been verified in Origin.
         if frame_on and not {"frame_rounded", "frame_linewidth"} & spacing.keys():
-            brush = _title_style(raw, legend_payload)
-            if len(brush) < 46:
+            if paint is None:
                 raise OriginFormatError("Missing independent legend pen and brush")
-            spacing.update(
-                frame_rounded=False,
-                framealpha=1,
-                frame_linewidth=opju.uint16(brush, 40) / 500,
-                facecolor=opju.optional_color(brush, 26),
-                edgecolor=opju.optional_color(brush, 42),
-            )
+            spacing.update(paint, frame_rounded=False, framealpha=1)
+            # These are read from the record, so an edit can be written back to it.
+            for prop, at in (("facecolor", 26), ("edgecolor", 42)):
+                remember("axes_0.legend", prop, legend_payload, at, "legend_paint")
+            remember("axes_0.legend", "frame_linewidth", legend_payload, 40, "legend_pen_width")
             # The saved box width holds the space between a sample and its
             # label, measured in the project font. The plot default is wider
             # and leaves none of it.
@@ -7443,6 +7519,16 @@ def _read_layer(
             spacing["handletextpad"] = originlegend.SPACE_EM
             if layout is not None:
                 layout["legend"] = replace(layout["legend"], stale_scale=native_scale)
+        # A box with neither brush nor a visible pen is no box.
+        if not image_key:
+            if (
+                paint is not None
+                and paint["facecolor"] == "none"
+                and (paint["edgecolor"] == "none" or not paint["frame_linewidth"])
+            ):
+                frame_on = False
+                spacing.update(origintext.LEGEND_FRAME_DEFAULTS)
+            patch("axes_0.legend", "frameon", frame_on)
         patch("axes_0.legend", "fontsize", size)
         for prop, value in spacing.items():
             patch("axes_0.legend", prop, value)
@@ -7473,11 +7559,12 @@ def _read_layer(
             gid = f"fig.texts_{len(annotations)}"
             size = point_size(size)
             span = (0, len(text.encode()))
-            style = {}
+            style, source = {}, text
             if not reader.legacy_text:
-                fixed = key not in anchors_by_name and not rotations[key] and not far_title
-                label = read_label(text, gid, size, (left, top, height) if fixed else None)
+                label = read_label(text, gid, size)
                 text, span, size = label.text, label.span, label.fontsize(size)
+                if reader.native_note_lines:
+                    text = text.replace("\r\n", "\n").replace("\r", "\n")
                 style = label.style.copy()
                 # The empty native slot inherits the Viewer font. A label escape takes precedence.
                 family = font_families.get(key)
@@ -7563,7 +7650,31 @@ def _read_layer(
                 remember("text:" + sid, "visible", header_span, 40, "object_visible")
             if suppressed or note_header[40] & 16:
                 patch(gid, "visible", False)
-            y = top + height * 0.8
+            # A single line sits 80% down its box. Lines below one another follow
+            # Origin's advance, and the last one carries the text's baseline.
+            drop = height * 0.8
+            runs = text_runs.pop(gid, None)
+            face, step = style.get("fontfamily"), None
+            by_line = reader.native_note_lines and not reader.legacy_text and caption_parts is None
+            if by_line:
+                # Origin's advance for lines typed into the note later.
+                step = origintext.plain_box(1, height, face)[2]
+            if by_line and "\n" in text:
+                runs = runs or dict(
+                    lines=[[{"text": row}] if row else [] for row in text.split("\n")]
+                )
+                runs.setdefault("follow", True)
+                try:
+                    scripts = origintext.line_scripts(source)
+                    runs["pitch"] = origintext.line_pitch(runs["lines"], 1, face, scripts)
+                except OriginFormatError:
+                    diagnostics.append("text_appearance")
+                    scripts = ()  # Ordinary line spacing.
+                    runs["pitch"] = origintext.line_pitch(runs["lines"], 1, face)
+                drop = origintext.last_baseline(
+                    runs["lines"], height, face, scripts=scripts, size=size
+                )
+            y = top + drop
             placement = {}
             if vertex_title:
                 record = opju.sparse(memoryview(raw)[slice(*header_span)], 0, 114)
@@ -7622,19 +7733,17 @@ def _read_layer(
                 # the top of the layer. Its cached bounding box may contain a formula.
                 fx, fy = anchor[1]
                 left = frame_rect[0] + fx * frame_rect[2]
-                y = frame_rect[1] + fy * frame_rect[3] - height * 0.2
+                y = frame_rect[1] + fy * frame_rect[3] - (height - drop)
                 placement = dict(
                     x=0.0,
-                    y=height * 0.2,
+                    y=(height - drop),
                     data_anchor=dict(axes=ax["id"], x=fx, y=1 - fy, space="axes"),
                 )
                 patch(gid, "ha", "center")
                 remember("text:" + sid, "pos_frac", header_span, sid, "layer_note_anchor")
             elif anchor and anchor[2] == 2:
                 fx, fy = anchor[1]
-                placement = dict(
-                    x=0.0, y=-height * 0.8, data_anchor=dict(axes=ax["id"], x=fx, y=fy)
-                )
+                placement = dict(x=0.0, y=-drop, data_anchor=dict(axes=ax["id"], x=fx, y=fy))
                 if (reader.saved_note_positions or {}).get(sid) == (left, y):
                     if layout is not None:
                         layout.setdefault("cached_data_notes", {})[sid] = (gid, placement)
@@ -7654,12 +7763,18 @@ def _read_layer(
                         if layout is not None:
                             layout.setdefault("cached_note_positions", {})[gid] = [left / w, y / h]
                     else:
-                        left, y = px, py + height * 0.8
+                        left, y = px, py + drop
+                line_box = None
+                if step is not None:
+                    # One line of the saved box, so that the writer can give an
+                    # edited note the box its new number of lines takes.
+                    rows = text.count("\n") + 1
+                    line_box = (left / w, y / h, height / rows, unit, face)
                 remember(
                     "text:" + sid,
                     "pos_frac",
                     header_span,
-                    (w, h, reference, height * 0.8),
+                    (w, h, reference, drop, line_box),
                     "note_anchor",
                 )
             ET.SubElement(
@@ -7672,6 +7787,10 @@ def _read_layer(
                 item.update(
                     text=chartmodel.page_caption(caption_parts, {}), caption_parts=caption_parts
                 )
+            if runs:
+                item["runs"] = {**runs, "color": color}
+            if step is not None:
+                item["line_step"] = step
             annotations.append({**item, **placement})
             if layout is not None:
                 layout.setdefault("named_texts", {})[key] = sid

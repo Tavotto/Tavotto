@@ -94,6 +94,7 @@ AXES_KEYS = (
     "named_ticks",
     "hidden_bound_labels",
     "zero_lines",
+    "hidden_axis_lines",
     "identity_line",
     "power_guides",
     "bound_guides",
@@ -549,6 +550,7 @@ POLAR_RULERS_KEYS = ("length_scale", "unit_pt", "inward", "outward", "x_offset_e
 POLAR_INTERVALS_KEYS = ("angular_step_deg", "radial_intervals", "label_angle_deg")
 
 # Page objects and worksheet references
+TEXT_RUN_KEYS = ("text", "weight", "style", "family", "color", "scale", "underline")
 PAGE_TEXT_KEYS = (
     "id",
     "node",
@@ -557,6 +559,8 @@ PAGE_TEXT_KEYS = (
     "text",
     "fontsize",
     "color",
+    "runs",
+    "line_step",
     "series_end",
     "end_at_right",
     "font_cell_edge",
@@ -702,7 +706,7 @@ HEIGHT_SURFACE_KEYS = ("walls",)
 COLUMN_TOP_SERIES_KEYS = (*LINKED_SERIES_KEYS, "bar_anchor", "connection")
 COLUMN_TOP_ANCHOR_KEYS = ("series", "color")
 LINE_ALPHA_STYLE_KEYS = ("alpha", "linewidth")
-EVENT_SERIES_KEYS = (*BASE_SERIES_KEYS, "marker_geometry", "event_span", "missing_rows")
+EVENT_SERIES_KEYS = (*BASE_SERIES_KEYS, "marker_geometry", "event_span")
 EVENT_SPAN_KEYS = ("axis", "length", "baseline", "end_column", "head_pt", "filled_head")
 BAND_GRADIENT_KEYS = ("vector", "end_color", "blend")
 PIE_SECTORS_KEYS = (
@@ -881,3 +885,95 @@ AXIS_TITLE_SOURCE_KEYS = ("series", "fallback")
 ENGINE_KEYS = ("matplotlib", "numpy", "tavotto")
 LEGEND_ROW_PADDING_KEYS = ("clear", "painted")
 WORKSHEET_LEGEND_CAPTION_KEYS = ("column", "include_unit", "prefer_comment", "comment_separator")
+
+# Closed string values of individual fields. The web validator reads the same
+# tuples from the generated contract; a value added here reaches both sides.
+NUMBER_FORMAT_MODE_VALUES = ("auto", "fixed", "significant")
+DASH_CAPSTYLE_VALUES = ("butt", "round", "projecting")
+GRID_LINESTYLE_VALUES = ("-", "--", ":", "-.")
+PROJECTED_GRID_FACE_VALUES = ("floor", "side", "opposite", "sections")
+STROKED_MARKER_SHAPE_VALUES = ("+", "x", "asterisk", "_", "|")
+MARKER_INTERIOR_VALUES = ("open", "cross", "dot")
+SIMPLE_MARKER_SHAPE_VALUES = ("s", "o", "^", "v", "D")
+INTERIOR_MARKER_SHAPE_VALUES = ("s", "o", "^", "v", "D", "<", ">", "h", "p")
+FILLED_MARKER_SHAPE_VALUES = ("s", "o", "^", "v", "D", "*", "<", ">", "h", "p")
+SQUARE_CELL_FILL_VALUES = ("none", "scale")
+SQUARE_LABEL_ANCHOR_VALUES = ("center", "right")
+FONT_WEIGHT_VALUES = ("normal", "bold")
+FONT_STYLE_VALUES = ("normal", "italic")
+MINUS_SIGN_VALUES = ("-", "−")
+SCALE_TITLE_SIDE_VALUES = ("bottom",)
+SCALE_EDGE_DIRECTION_VALUES = ("none", "in", "out", "inout")
+COLORBAR_EXTEND_VALUES = ("neither", "min", "max", "both")
+CELL_TRIANGLE_VALUES = ("lower", "upper")
+Y_AXIS_SIDE_VALUES = ("right",)
+SPATIAL_TITLE_AXIS_VALUES = ("x", "y", "z")
+SPATIAL_TITLE_ORIENTATION_VALUES = ("axis_plane", "screen")
+CAMERA_SIDE_VALUES = ("front", "back")
+WORKSHEET_HEADER_VALUES = ("label", "unit", "comment", "parameter")
+GRID_PLANE_VALUES = ("xy", "yz", "xz")
+Z_GRID_FACE_VALUES = ("xz", "yz")
+FLOOR_PLANE_VALUES = ("xy",)
+FLOOR_X_LABELS_VALUES = ("numeric", "worksheet")
+FLOOR_SIDE_CONTENT_VALUES = ("none", "line", "labels", "both")
+FLOOR_GRID_VALUES = ("x", "z")
+CAMERA_GROUP_SOURCE_VALUES = ("comment", "unit", "label")
+AXIS_EDGE_LINE_VALUES = ("both", "line")
+AXIS_EDGE_PARTNER_VALUES = ("none", "line")
+TICK_LABEL_ANCHOR_VALUES = ("auto",)
+ARROW_SPACE_VALUES = ("data", "figure", "axes")
+COMPONENT_LAYOUT_VALUES = ("cyclic",)
+LOG_LABEL_FROM_VALUES = ("lower", "upper")
+TITLE_ALIGN_HA_VALUES = ("left", "center", "right")
+TITLE_ALIGN_VA_VALUES = ("top", "center", "bottom")
+MIRRORED_PEN_SOURCE_VALUES = ("near", "far")
+TICK_LEVEL_VALUES = ("major", "minor")
+TICK_DIMENSION_VALUES = ("x", "y")
+TICK_MARK_DIRECTION_VALUES = ("in", "out", "inout")
+SPINE_SIDE_VALUES = ("left", "right", "top", "bottom")
+POLAR_RING_UNITS_VALUES = ("percent", "radius")
+FONT_CELL_EDGE_VALUES = ("top", "bottom")
+TEXT_ANCHOR_SPACE_VALUES = ("axes",)
+TRANSLATED_DIMENSION_VALUES = ("x", "y")
+MISSING_ROWS_VALUES = ("break", "connect", "close")
+DEPTH_AXIS_VALUES = ("secondary",)
+STACK_BY_VALUES = ("comment", "all")
+BAR_PLANE_AXES_VALUES = ("xy", "xz")
+SERIES_ORIENTATION_VALUES = ("horizontal",)
+BAR_ANCHOR_ORDER_VALUES = ("x",)
+STACK_X_MODE_VALUES = ("row", "data")
+STACK_PAINT_ORDER_VALUES = ("row",)
+EVENT_SPAN_AXIS_VALUES = ("x", "y")
+SECTOR_LABEL_CONTENT_VALUES = ("category", "category_value")
+TERNARY_VERTEX_VALUES = ("left", "right")
+BOX_CACHED_PART_VALUES = (
+    "mean",
+    "percentile_interval",
+    "sd_interval",
+    "body",
+    "median",
+    "lower",
+    "upper",
+)
+BOX_MARKER_PART_VALUES = ("mean", "inner_outliers", "extreme_outliers", "binned_points")
+BOX_WIDTH_PART_VALUES = ("body", "median", "low_cap", "high_cap")
+DOT_BIN_PLACEMENT_VALUES = ("sample",)
+BOX_WHISKERS_VALUES = ("min_max",)
+BOX_ORIENTATION_VALUES = ("horizontal",)
+QUANTILE_METHOD_VALUES = ("averaged_inverted_cdf",)
+SPOKE_CENTER_VALUES = ("mean",)
+SCATTER_DENSITY_VALUES = ("simplex_kde",)
+ERROR_DIRECTION_VALUES = ("both", "plus", "minus")
+REGION_SHAPE_VALUES = (
+    "rectangle",
+    "ellipse",
+    "polygon",
+    "polygon_exterior",
+    "prediction_ellipses",
+    "half_violin",
+)
+VIOLIN_SIDE_VALUES = ("left", "right", "bottom", "top")
+LEGEND_ANCHOR_VALUES = ("upper left", "upper right", "lower left", "lower right")
+LEGEND_COLUMN_LAYOUT_VALUES = ("tabs", "stacked")
+LEGEND_LABEL_METRICS_VALUES = ("typographic",)
+LEGEND_SAMPLE_VALUES = ("none", "colormap")

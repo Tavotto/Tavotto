@@ -1526,8 +1526,12 @@
       "entries": [],
       "checks": [
         "tests/golden/chart_model_vectors.json",
+        "tests/golden/chart_model_seeds.json",
+        "tests/golden/chart_model_mutations.json",
         "scripts/gen_chart_model_vectors.py",
         "tests/test_chart_model_vectors.py",
+        "tests/test_chart_model_coverage.py",
+        "web/src/types/chartModel.mutations.test.ts",
         "web/src/types/chartModel.golden.test.ts",
         "tests/test_chart_model.py"
       ],

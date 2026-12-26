@@ -839,6 +839,7 @@ def plan_edits(
             original_manifest=manifest(original_manifest),
             hot_manifest=manifest(hot_manifest),
             source_spine_styles=layout.get("source_spine_styles"),
+            axis_line_edges=layout.get("axis_line_edges"),
         )
         for mapping, additions in ((changes, part), (slots, group_slots)):
             if any(key in mapping and mapping[key] != value for key, value in additions.items()):

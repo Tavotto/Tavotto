@@ -2435,7 +2435,6 @@ def _plan_origin_page(body, project):
     )
     sizes, positions, tick_lengths, tick_widths, sector_sizes = [], [], [], [], []
     size_context = originwrite.legend_size_context(fields)
-    legend_scales = size_context.get("legend_scales", {})
     viewports = {}
     title_offsets = {}
     requested = {(e["gid"], e["prop"]): e["value"] for e in native_edits}
@@ -2520,13 +2519,11 @@ def _plan_origin_page(body, project):
             )
             if nearest is not None:
                 tick_lengths.append(dict(gid=gid, prop="length", value=nearest))
-        if field and (
-            field[2] in originwrite.LEGEND_SIZE_STEPS
-            or (field[2] == "legend_pen_width" and gid in legend_scales)
-        ):
+        if field and field[2] in originwrite.LEGEND_SIZE_STEPS:
             native_size, _ = originwrite.legend_sizes(value, field[2], field[1])
             if value != native_size:
                 sizes.append(dict(gid=gid, prop=prop, value=native_size))
+    sizes.extend(originwrite.legend_pen_preview(fields, defaults, requested))
     if axis_fonts:
         return preview_required("origin_copy_axis_font", {"patches": axis_fonts})
     if sector_sizes:
@@ -2701,6 +2698,7 @@ def _plan_origin_page(body, project):
         tick_mark_frames=layout.get("tick_mark_frames"),
         cartesian=layout.get("cartesian"),
         unshared_tick_styles=layout.get("unshared_tick_styles", ()),
+        axis_line_edges=layout.get("axis_line_edges"),
         auto_minor_ticks=hot.chart["model"]["axes"][0].get("minor_tick_length_ratio", {}),
         hot_tick_marks=hot.facts.get("tick_marks"),
         major_intervals=major_intervals,
@@ -2817,7 +2815,9 @@ def _plan_origin_page(body, project):
                 (
                     el["gid"],
                     el.get("geometry"),
-                    {f["prop"]: f["value"] for f in el["editable"] if "value" in f},
+                    originwrite.compared_values(
+                        el["gid"], {f["prop"]: f["value"] for f in el["editable"] if "value" in f}
+                    ),
                 )
                 for el in manifest["elements"]
             ]
@@ -2850,6 +2850,19 @@ def _plan_origin_page(body, project):
                     preview = render_preview(chart, overrides=overrides)
                     return mismatch(preview, Path(temp)) is None
 
+                # 工程文件按整数单位存绘图区边界和线宽。先拿对齐到这一格的预览做
+                # 同样严格的比对，看不出的舍入不必让人确认，也不必拒绝
+                replayed = {
+                    gid: props["position"]
+                    for gid, _, props in replay_objects
+                    if "position" in props
+                }
+                snapped = originwrite.snapped_to_native(
+                    fields, scaffold.get("gid_roles", {}), replayed, hot.overrides
+                )
+                if snapped and matches_preview(hot.chart, overrides=snapped):
+                    failure = None
+            if failure:
                 displayed_objects = editable_objects(hot.manifest)
                 if viewports:
                     displayed = {
