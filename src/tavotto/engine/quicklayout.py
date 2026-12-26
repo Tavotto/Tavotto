@@ -2936,7 +2936,7 @@ def _arrange_figure(
                 shifted
                 and refinements < 2
                 and rnd < MAX_ROUNDS
-                and any(b["metric"] == "gap" for b in bad)
+                and any(b["metric"] in ("gap", "edge") for b in bad)
             ):
                 refinements += 1
                 continue

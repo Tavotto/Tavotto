@@ -1396,7 +1396,9 @@ def test_only_a_named_unmoved_figure_legend_can_reserve_a_side(manifests, monkey
 
 
 @needs_worker
-@pytest.mark.parametrize("next_step", ["ok", "edge", "gap", "page_too_small", "same", "twice"])
+@pytest.mark.parametrize(
+    "next_step", ["ok", "edge", "shifted_edge", "gap", "page_too_small", "same", "twice"]
+)
 def test_tick_width_feedback_is_bounded_and_keeps_a_valid_layout(manifests, monkeypatch, next_step):
     monkeypatch.setattr(quicklayout, "licensed", lambda: True)
     original = manifests["roomy"]
@@ -1411,8 +1413,8 @@ def test_tick_width_feedback_is_bounded_and_keeps_a_valid_layout(manifests, monk
 
     def render(patches):
         draws.append(patches)
-        # 放宽后自动刻度换档，新的文字外沿改变了第二轮的图间距。
-        if len(calls) == 2 and next_step in ("gap", "twice"):
+        # 放宽后自动刻度换档，新的文字外沿改变了第二轮的图间距或留白。
+        if len(calls) == 2 and next_step in ("gap", "shifted_edge", "twice"):
             return {"manifest": original, "warnings": []}
         return {"manifest": measured if patches else original, "warnings": []}
 
@@ -1427,7 +1429,8 @@ def test_tick_width_feedback_is_bounded_and_keeps_a_valid_layout(manifests, monk
             ops.append(
                 dict(op="axes.position", ref="f", element_ref=ax["ref"], x=x, y=y, w=dx, h=dy)
             )
-            left = 0.1 if len(calls) == 2 and next_step == "edge" else ax["ink"][0] * w
+            short = len(calls) == 2 and next_step in ("edge", "shifted_edge")
+            left = 0.1 if short else ax["ink"][0] * w
             ops.append(dict(op="label.place", ref="f", x=left, y=3))
         return {"ops": ops, "col_class": True, "label_grid": True}
 
@@ -1450,8 +1453,8 @@ def test_tick_width_feedback_is_bounded_and_keeps_a_valid_layout(manifests, monk
         fix_spec=False,
         solver=solver,
     )
-    assert len(calls) == {"same": 1, "gap": 3, "twice": 3}.get(next_step, 2)
-    chosen = calls[-1] if next_step in ("ok", "gap", "twice") else calls[0]
+    assert len(calls) == {"same": 1, "gap": 3, "twice": 3, "shifted_edge": 3}.get(next_step, 2)
+    chosen = calls[-1] if next_step in ("ok", "gap", "twice", "shifted_edge") else calls[0]
     assert result["labels"][0]["x"] == pytest.approx(chosen["axes"][0]["ink"][0] * 80, abs=0.001)
     assert draws[-1] == result["panels"][0]["patches"]
 
