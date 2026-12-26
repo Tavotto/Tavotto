@@ -1489,6 +1489,32 @@ def panel_columns(s: adf.DataSummary, ys: list[str] | tuple[str, ...]) -> tuple[
     return tuple(order.index(k) for k in keys)
 
 
+def _normalized_signal(s: adf.DataSummary) -> str | None:
+    """时间、原信号、与初值的比、比值的自然对数。逐行验证三种表示确实等价，只选已给出的比值。"""
+    if len(s.columns) != 4 or len(s.rows) < 3 or not conventions.time_axis(s.columns[0]):
+        return None
+    x, raw, ratio, logged = s.columns
+    norm, log = (re.sub(r"[\s_]", "", c).casefold() for c in (ratio, logged))
+    if not re.fullmatch(r"([a-z])t?/\1[0₀]", norm) or log != f"ln({norm})":
+        return None
+    if any(s.per_column[c].kind != "numeric" for c in s.columns):
+        return None
+    v = _Values(s)
+    initial = v.nums(raw)[0]
+    if not initial or initial < 0 or v.nums(x)[0] != 0:
+        return None
+    last = -1.0
+    for when, signal, rel, ln in zip(*(v.nums(c) for c in s.columns)):
+        if when is None or when <= last or signal is None or rel is None or rel <= 0 or ln is None:
+            return None
+        if not math.isclose(signal / initial, rel, rel_tol=1e-6) or not math.isclose(
+            math.log(rel), ln, rel_tol=1e-6, abs_tol=1e-8
+        ):
+            return None
+        last = when
+    return ratio
+
+
 def _curves_only(values: adf.DataSummary | None, hint: str | None, picks: dict) -> dict:
     """宽表里有几列不是对着第一列画的曲线（`conventions.not_curves`：Tauc 图的数据、校准分箱的样本数）→ 纵轴只取其余几列。
     用户点过纵轴 / 横轴 / 分组、或话里点名了其中一列 = 照他说的，不动。"""
@@ -1498,6 +1524,8 @@ def _curves_only(values: adf.DataSummary | None, hint: str | None, picks: dict) 
     if any(picks.get(k) not in (None, "unsure") for k in ("x", "y", "group", "unit")):
         return picks
     x, rest = s.columns[0], s.columns[1:]
+    if (ratio := _normalized_signal(s)) and not adf._mentioned(hint or "", s.columns):
+        return {**picks, "y": ratio}
     side = conventions.not_curves(x, rest)
     if not side or set(side) & set(adf._mentioned(hint or "", s.columns)):
         return picks

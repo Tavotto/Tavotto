@@ -1087,6 +1087,26 @@ _QUANTITY = frozenset(
 )
 
 
+_SETTING = re.compile(r"\[\s*([A-Za-zα-ωΑ-Ω]\w*)\s*=\s*([-+]?\d+(?:\.\d+)?)\s*\]$")
+
+
+def _parameter_series(ys: Sequence[str]) -> tuple[str, list[str]] | None:
+    """如 Power (mW) [d=0.2]、[d=0.5]、[d=1]。只有第一列有量名，参数同名且水平互异。"""
+    if len(ys) < 3 or not (first := _SETTING.search(ys[0])):
+        return None
+    title = ys[0][: first.start()].strip()
+    if not title or not _BRACKET_TAIL.search(title) or "[" in title:
+        return None
+    levels = {float(first[2])}
+    for col in ys[1:]:
+        if not (m := _SETTING.fullmatch(col)) or m[1] != first[1]:
+            return None
+        levels.add(float(m[2]))
+    if len(levels) != len(ys):
+        return None
+    return title, [first[0], *ys[1:]]
+
+
 def shared_quantity(ys: Sequence[str]) -> tuple[str, list[str]] | None:
     """几条曲线的共同量名 → `(纵轴标题, 每条在图例里的短名)`；没有 = None。
 
@@ -1095,6 +1115,8 @@ def shared_quantity(ys: Sequence[str]) -> tuple[str, list[str]] | None:
     短名会变空或重名时图例保留原名。"""
     if len(ys) < 2:
         return None
+    if series := _parameter_series(ys):
+        return series
     tails = [_BRACKET_TAIL.search(y) for y in ys]
     units = {m[1].strip() if m else None for m in tails}
     if len(units) != 1:
