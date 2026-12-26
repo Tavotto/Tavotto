@@ -306,3 +306,37 @@ def test_badge_shortcut_preserves_the_actual_stroke_check(kind, align):
                         top = bottom = (top + bottom) / 2
                     box = drawink._grow((left, top, right, bottom), layer.stroke)
                     assert layer.strikes(ink) == any(ink.sees(p, q, box) for p, q in layer.segments)
+
+
+def test_unreadable_print_labels_are_counted_even_when_the_feedback_is_capped():
+    labels = objects(
+        *(
+            text(f"Tag{i}", x=12 + i * 13).replace("font-size='3'", "font-size='1.7'")
+            for i in range(6)
+        )
+    )
+    labels[2]["hidden"] = True
+    labels[4]["opacity"] = 0
+    before = copy.deepcopy(labels)
+    found = svgdraw.findings(labels, PAGE, most=2)
+    assert len(found) == 2
+    assert "90 × 60 mm" in found[0] and "4 处" in found[0] and "5.5 pt" in found[0]
+    assert "Tag0" in found[0] and "Tag1" in found[1] and "4 处" not in found[1]
+    assert len(svgdraw.findings(labels, PAGE)) == 4
+    assert labels == before
+
+
+def test_same_artwork_reduced_to_one_column_needs_a_new_type_layout():
+    doc = (
+        "<svg viewBox='0 0 180 120'><text x='10' y='50' font-size='3.2'>Charge</text>"
+        "<text x='90' y='50' font-size='3.2'>Transport</text></svg>"
+    )
+    wide = {"w": 180, "h": 120}
+    narrow = {"w": 85, "h": 85 * 2 / 3}
+    assert not svgdraw.findings(svgdraw.to_objects(doc, wide), wide)
+    found = svgdraw.findings(svgdraw.to_objects(doc, narrow), narrow)
+    assert "85 ×" in found[0] and "2 处" in found[0]
+    single = svgdraw.findings(svgdraw.to_objects(doc, narrow)[:1], narrow)
+    assert len(single) == 1 and "只有" in single[0] and "处" not in single[0]
+    rules = svgdraw.writing_rules(narrow)
+    assert "最终栏宽" in rules and "85 mm" in rules and "单位" in rules and "限定" in rules

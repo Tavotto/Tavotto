@@ -18,6 +18,8 @@ from . import interference, palettecolor, scenecurves, vectorgeom
 PT = svgimport.MM_PER_PT
 #: 只报基本看不清的同色字。属于审图提示，不是期刊的验收标准。
 LOW_CONTRAST = 2.0
+#: 产品的审阅提示线，不代表某一家期刊的投稿要求。
+SMALL_PT = 5.5
 #: 字框左右各给两套排字的细微差别留出的距离
 INSET_MM = 0.3
 #: 淡线当底纹
@@ -370,12 +372,21 @@ def review(objects: list[dict], page: tuple[float, float], most: int, plain) -> 
         elif o.get("type") != "text":
             paper = False  # 旧版面有论文图、位图等，下面不一定是白纸。
     pw, ph = page
+    small_count = sum(float(obj["sizePt"]) < SMALL_PT for _, obj, _, _ in labels)
     out = []
     for n, (index, obj, label, runs) in enumerate(labels):
         if any(x < 0 or y < 0 or x > pw or y > ph for run in runs for x, y in run.corners):
             out.append(f"「{label}」超出页面")
-        if float(obj["sizePt"]) < 5.5:
-            out.append(f"「{label}」只有 {obj['sizePt'] * PT:.1f} mm，印出来看不清")
+        if float(obj["sizePt"]) < SMALL_PT:
+            note = f"「{label}」只有 {obj['sizePt'] * PT:.1f} mm，印出来看不清"
+            # 反馈可能截断。第一次给出整页数量，也保留逐项诊断与原有的复核计数。
+            if small_count > 1:
+                note = (
+                    f"按 {pw:g} × {ph:g} mm 排版时有 {small_count} 处文字小于 {SMALL_PT:g} pt，"
+                    f"请按最终栏宽分行或分区。{note}"
+                )
+                small_count = 0
+            out.append(note)
         for _, _, other, rest in labels[n + 1 :]:
             if any(a.overlaps(b) for a in runs for b in rest):
                 out.append(f"「{label}」与「{other}」重叠")
