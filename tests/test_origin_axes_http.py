@@ -2092,9 +2092,10 @@ def test_a_grouped_line_plot_paints_every_symbol_after_every_line(project):
     lines = [i for i, g in enumerate(order) if re.fullmatch(r"axes_0\.lines_\d+", g)]
     symbols = [i for i, g in enumerate(order) if re.fullmatch(r"axes_0\.lines_\d+\.symbols", g)]
     assert len(lines) == len(symbols) == 4 and max(lines) < min(symbols)
-    # 连线那一遍不带符号，免得半透明的符号叠两层
+    # 线自己的组照旧带连线和符号
     for i in lines:
-        assert not [e for e in elements[i].iter() if e.tag.endswith("}use")]
+        tags = {e.tag.rsplit("}", 1)[-1] for e in elements[i].iter()}
+        assert {"path", "use"} <= tags
 
 
 @pytest.mark.parametrize(

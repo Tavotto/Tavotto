@@ -1171,16 +1171,16 @@ def _grid_layer(axis, zorder, *, open_ends):
 def _symbols_over_lines(lines):
     """同一个数据绘图按分组拆成多条线时，Origin 先画完全部连线，再画全部符号。
 
-    分开绘制的数据绘图（成组与否）仍是一个盖一个。由最后一条线在画完自己之后补画各条
-    的符号，不另加 artist；层级被改过的那条照旧自己画。
+    分开绘制的数据绘图（成组与否）仍是一个盖一个。各条线照旧画自己的连线和符号，
+    同层最后一条画完后把这一层的符号再盖一遍（``.symbols`` 组）。半透明的符号
+    画两遍会变深，不盖。
     """
+    from matplotlib.colors import to_rgba
     from matplotlib.lines import Line2D
-    from matplotlib.markers import MarkerStyle
 
-    last = lines[-1]
-
-    def held(line):
-        return line.get_zorder() == last.get_zorder() and chartlooks.applies("symbols_over_lines")
+    def opaque(line):
+        inks = (line.get_markerfacecolor(), line.get_markeredgecolor())
+        return all(to_rgba(ink, line.get_alpha())[3] in (0.0, 1.0) for ink in inks)
 
     def symbols(renderer, line):
         stroke, gid = line._linestyle, line.get_gid()
@@ -1193,17 +1193,11 @@ def _symbols_over_lines(lines):
     for line in lines:
 
         def draw(renderer, line=line, paint=line.draw):
-            if held(line):
-                marker, line._marker = line._marker, MarkerStyle("none")
-                try:
-                    paint(renderer)
-                finally:
-                    line._marker = marker
-            else:
-                paint(renderer)
-            if line is last:
-                for other in lines:
-                    if held(other):
+            paint(renderer)
+            layer = [other for other in lines if other.get_zorder() == line.get_zorder()]
+            if line is layer[-1] and chartlooks.applies("symbols_over_lines"):
+                for other in layer:
+                    if opaque(other):
                         symbols(renderer, other)
 
         line.draw = draw
