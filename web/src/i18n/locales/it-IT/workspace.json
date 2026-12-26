@@ -1290,7 +1290,8 @@
     "quickLayoutDone": "Layout completato",
     "quickLayoutUnchanged": "Il layout è già ordinato. Non è stato modificato nulla.",
     "quickLayoutUndo": "Annulla",
-    "quickLayoutTooFew": "Servono almeno due figure",
+    "quickLayoutTooFew": "Aggiungi almeno una figura modificabile con assi generata da uno script.",
+    "quickLayoutFigureCrowded": "Impossibile disporre «{{name}}». Ingrandisci la tela o sposta le annotazioni.",
     "quickLayoutStale": "Le figure sono cambiate. Esegui di nuovo “Layout automatico”.",
     "quickLayoutFailed": "Impossibile completare il layout. Non è stato modificato nulla. Riprova più tardi.",
     "quickLayoutRenderFailed": "Al momento non è possibile generare “{{name}}”. Correggi la figura, poi esegui di nuovo il layout.",
@@ -1316,9 +1317,10 @@
       "text_weight": "peso del font",
       "other": "altri stili"
     },
-    "quickLayoutPageTooSmall": "Le figure non entrano in questa tela. Puoi ridimensionare la tela per contenerle.",
+    "quickLayoutPageTooSmall": "Spazio insufficiente. Prova un layout più largo o adatta la tela al contenuto.",
     "quickLayoutProOutdated": "Aggiorna prima {{pro}}",
     "quickLayoutFigureObstacle": "Un elemento non entrava, quindi non è stato modificato nulla",
+    "quickLayoutNoteHeight": "La figura è alta {{height}} mm. Il massimo consigliato è {{limit}} mm. Prova una colonna di larghezza diversa.",
     "quickLayoutNoteInFigure": "Sono stati disposti i sottografici all’interno di questa figura",
     "quickLayoutIntentGroup": "Le figure da confrontare non potevano stare sulla stessa riga o colonna, quindi sono state disposte in base alla posizione",
     "quickLayoutIntentSpan": "La figura principale non poteva occupare più celle, quindi è stata usata una griglia semplice",
@@ -1463,7 +1465,7 @@
     "zoomSelection": "Adatta alla selezione",
     "journalTitle": "Verificato secondo {{journal}} · apri il profilo della rivista",
     "quickLayout": "Layout automatico",
-    "quickLayoutTip": "Disponi in un solo passaggio queste figure, con dimensioni ed etichette",
+    "quickLayoutTip": "Regola dimensioni e margini e allinea le aree dei grafici tra le figure",
     "quickLayoutOptions": "Opzioni del layout automatico"
   },
   "tutorialChip": {

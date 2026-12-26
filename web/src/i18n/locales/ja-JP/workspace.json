@@ -1152,7 +1152,8 @@
     "quickLayoutDone": "レイアウトが完了しました",
     "quickLayoutUnchanged": "レイアウトはすでに整っています。変更はありません。",
     "quickLayoutUndo": "取り消す",
-    "quickLayoutTooFew": "2 枚以上の図が必要です",
+    "quickLayoutTooFew": "軸があり、スクリプトで作成された編集可能な図を 1 つ以上追加してください。",
+    "quickLayoutFigureCrowded": "「{{name}}」を配置できません。キャンバスを広げるか、注釈を移動してください。",
     "quickLayoutStale": "図が変更されました。自動レイアウトをもう一度実行してください。",
     "quickLayoutFailed": "レイアウトを完了できませんでした。図は変更されていません。しばらくしてからもう一度お試しください。",
     "quickLayoutRenderFailed": "“{{name}}”を現在生成できません。修正してから、もう一度レイアウトを実行してください。",
@@ -1176,9 +1177,10 @@
       "text_weight": "フォントの太さ",
       "other": "その他のスタイル"
     },
-    "quickLayoutPageTooSmall": "図がこのキャンバスに収まりません。図に合わせてキャンバスのサイズを変更できます。",
+    "quickLayoutPageTooSmall": "スペースが足りません。幅を広げるか、内容に合わせてキャンバスを調整してください。",
     "quickLayoutProOutdated": "先に {{pro}} をアップデートしてください",
     "quickLayoutFigureObstacle": "収まらない要素があるため、変更していません",
+    "quickLayoutNoteHeight": "図の高さは {{height}} mm です。推奨上限は {{limit}} mm です。段幅を変えてみてください。",
     "quickLayoutNoteInFigure": "この図内のパネルを配置しました",
     "quickLayoutIntentGroup": "比較する図を同じ行または列に配置できなかったため、位置順に配置しました",
     "quickLayoutIntentSpan": "メインの図を複数のセルにまたがって配置できなかったため、通常のグリッドで配置しました",
@@ -1311,7 +1313,7 @@
     "zoomSelection": "選択項目を画面に合わせる",
     "journalTitle": "チェック基準：{{journal}} · ジャーナル規定を開く",
     "quickLayout": "自動レイアウト",
-    "quickLayoutTip": "これらの図の配置、サイズ、ラベルを一度に整えます",
+    "quickLayoutTip": "図のサイズと余白を調整し、複数の図のプロット領域を揃えます",
     "quickLayoutOptions": "自動レイアウトのオプション"
   },
   "tutorialChip": {

@@ -124,6 +124,23 @@ def roomy():
         ax = fig.add_axes([x, 0.2, 0.3, 0.55]); ax.plot([0, 1], [0, 1]); ax.set_xticks([0, 1]); ax.set_yticks([0, 1])
     return fig
 
+def projected_stacked():
+    fig = plt.figure(figsize=(4, 5))
+    grid = fig.add_gridspec(2, 3, wspace=.8, hspace=1)
+    fig.add_subplot(grid[:, 0], projection="3d")
+    for spec in [grid[0, 1:], grid[1, 1], grid[1, 2]]:
+        fig.add_subplot(spec).plot([1, 2])
+    return fig
+
+def projected_pair():
+    fig = plt.figure(figsize=(80 / 25.4, 50 / 25.4))
+    ax = fig.add_axes([.12, .25, .25, .4], projection="3d")
+    ax.set(xticks=[], yticks=[], zticks=[])
+    ax.view_init(elev=22, azim=38)
+    ax.plot([0, 1], [1, 2], [3, 1])
+    fig.add_axes([.64, .25, .25, .4]).plot([0, 1], [1, 2])
+    return fig
+
 def bar_labels():
     # 左：数字紧贴误差棒；右：离得够远，另有一个写在柱子里、一个写在空白处
     fig = plt.figure(figsize=(80 / 25.4, 50 / 25.4))
@@ -163,6 +180,51 @@ mode = sys.argv[4]
 if mode == "manifests":
     out = {n: jsonable(render_of(globals()[n]())([])["manifest"]) for n in sys.argv[5].split(",")}
     print(json.dumps(out))
+elif mode == "slots":
+    from tavotto.engine import quicklayoutfig as q
+    def check(manual):
+        fig = plt.figure(figsize=(4, 4))
+        grid = fig.add_gridspec(2, 3, left=.08, right=.92, bottom=.08, top=.92,
+                                wspace=.65, hspace=.9)
+        def add(cell):
+            return fig.add_axes(cell.get_position(fig).bounds) if manual else fig.add_subplot(cell)
+        a = add(grid[:, 0])
+        b = add(grid[0, 1:])
+        a.imshow([[1, 2]], extent=[0, 1, 0, .33])
+        b.imshow([[1, 2]], extent=[0, 1, 0, 3])
+        for cell in (grid[1, 1], grid[1, 2]):
+            add(cell).plot([1, 2])
+        render = render_of(fig)
+        def bands(patches):
+            res = render(patches)
+            assert not res["warnings"], res["warnings"]
+            return q.find_subrows(q.analyze(res["manifest"]).mains)
+        initial = bands([])
+        positions = [dict(gid=f"axes_{i}", prop="position", value=list(ax.get_position().bounds))
+                     for i, ax in enumerate(fig.axes)]
+        moved = dict(positions[0], value=[.04, .01, .12, .04])
+        return [initial, bands(positions), bands([moved]), bands([])]
+    print(json.dumps([check(True), check(False)]))
+elif mode == "twin_undo":
+    def sequence(factory):
+        render = render_of(factory())
+        def positions(patches):
+            out = render(patches)
+            assert not out["warnings"], out["warnings"]
+            return [[round(x, 7) for x in e["bbox"]]
+                    for e in out["manifest"]["elements"] if e["role"] == "axes"]
+        a = dict(gid="axes_0", prop="position", value=[.2, .15, .55, .7])
+        b = dict(gid="axes_1", prop="position", value=[.2, .15, .55, .7])
+        drag = dict(b, value=[.25, .2, .6, .5])
+        return [positions(x) for x in ([], [a, b], [], [b, a], [b], [], [a], [a, drag],
+                                       [drag, a], [a], [])]
+    def upper():
+        fig, a = plt.subplots()
+        a.twiny()
+        return fig
+    def shared():
+        return plt.subplots(2, 1, sharex=True)[0]
+    print(json.dumps([sequence(fn) for fn in (twin_only, upper, shared)]))
 elif mode == "multi":  # 两张多子图一起排：外层竖着摞，图内交给 inner(payload)
     from tavotto.engine import quicklayout as ql
     ql.licensed = lambda: True
@@ -184,6 +246,68 @@ elif mode == "offset":  # 逐份补丁应用，回某个文字的锚点与外框
     for patches in json.loads(sys.argv[5]):
         e = next(e for e in r(patches)["manifest"]["elements"] if e["gid"] == "axes_0.texts_0")
         out.append({k: e[k] for k in ("anchor", "bbox", "offset_pt")})
+    print(json.dumps(jsonable(out)))
+elif mode == "projection":
+    from tavotto.engine import quicklayout as ql
+    def figure():
+        fig = plt.figure(figsize=(72/25.4, 50/25.4))
+        ax = fig.add_axes([0.5, .02, .48, .82],projection="3d")
+        ax.view_init(elev=30, azim=-60)
+        ax.set(xticks=[-1,0,1], yticks=[-1,0,1], zticks=[0,2,4,6], zlabel="Height")
+        ax.tick_params(labelsize=7)
+        t = np.linspace(0,6,60)
+        ax.plot(np.sin(t),np.cos(t),t)
+        return fig
+    def view(ax):
+        return [ax.azim,ax.elev,ax.roll,ax.get_xlim(),ax.get_ylim(),ax.get_zlim()]
+    fig = figure()
+    r = render_of(fig)
+    p = ql.Panel(key="k", rel_id="s.py", base=[], box=[0,0,72,50], render=r)
+    ql._render(p,[])
+    before = view(fig.axes[0])
+    had = ql._clashes(p.manifest)
+    ink0 = ql._ink(p.manifest)
+    ql._fit_projection(p, had, 4)
+    after = view(fig.axes[0])
+    ink1 = ql._ink(p.manifest)
+    cold = render_of(figure())(p.patches)
+    def boxes(m):
+        return {e["gid"]:e.get("bbox") for e in m["elements"]}
+    saved = list(p.patches)
+    ql._fit_projection(p, had, 4)
+    print(json.dumps(jsonable({"before":ink0, "after":ink1, "patches":saved,
+            "same":before==after,"stable":saved==p.patches, "warnings":cold["warnings"],
+            "fresh":len(ql._fresh(ql._clashes(p.manifest),had)),
+            "replay":boxes(p.manifest)==boxes(cold["manifest"])})))
+elif mode == "corners":
+    from tavotto.engine import quicklayout as ql
+    def make():
+        fig, ax = plt.subplots(figsize=(4, 3))
+        ax.set(xticks=[0, 1], yticks=[0, 1], xlim=(0, 1), ylim=(0, 1))
+        ax.set_xticklabels(["0.00", "1.00"]); ax.set_yticklabels(["0.00", "1.00"])
+        ax.tick_params(axis="both", labelsize=13, pad=2, length=2)
+        if sys.argv[5] == "top":
+            ax.xaxis.tick_top()
+        if sys.argv[5] == "mixed":
+            ax.xaxis.get_major_ticks()[1]._apply_params(pad=4)
+        return fig, ax
+    fig, ax = make()
+    r = render_of(fig)
+    p = ql.Panel(key="k", rel_id="s.py", base=[], box=[0, 0, 1, 1], render=r)
+    ql._render(p, [])
+    original = p.manifest
+    now = ql._clashes(original)
+    had = now if sys.argv[5] == "old" else {}
+    saved = (ax.xaxis.get_major_locator(), ax.xaxis.get_major_formatter())
+    changed = ql._clear_tick_corners(p, ql._fresh(now, had))
+    cold = render_of(make()[0])(p.patches)
+    def boxes(m):
+        return {e["gid"]: e.get("bbox") for e in m["elements"]}
+    out = {"was": len(now), "changed": changed, "left": len(ql._clashes(p.manifest)),
+           "patches": p.patches, "warnings": cold["warnings"],
+           "same": boxes(p.manifest) == boxes(cold["manifest"]),
+           "kept": saved == (ax.xaxis.get_major_locator(), ax.xaxis.get_major_formatter()),
+           "undo": boxes(r([])["manifest"]) == boxes(original)}
     print(json.dumps(jsonable(out)))
 elif mode == "downscale":
     from tavotto.engine import quicklayout as ql
@@ -527,9 +651,77 @@ def test_end_to_end_lands_existing_keys_and_replays_identically():
 
 
 @needs_worker
-def test_single_axes_figure_is_too_few():
-    got = _run("plan", IDENTITY_SOLVER, "twin_only")
-    assert got == {"ok": False, "code": "too_few"}
+def test_3d_and_flat_axes_can_be_arranged_without_changing_the_view():
+    got = _run("plan", IDENTITY_SOLVER, "projected_pair")
+    assert got["ok"], got
+    assert got["replay_same"] and not got["warnings"]
+    out = got["out"]
+    assert len(out["labels"]) == 2
+    patches = out["panels"][0]["patches"]
+    assert {x["prop"] for x in patches} == {"size_mm", "position"}
+    assert {x["gid"] for x in patches if x["prop"] == "position"} == {"axes_0", "axes_1"}
+    m = got["manifest"]
+    assert quicklayout.figure_main_axes(m) == 2
+    assert [v.equal for v in quicklayoutfig.analyze(m).mains] == [True, False]
+    axis = next(e for e in m["elements"] if e["role"] == "axes3d")
+    values = {f["prop"]: f.get("value") for f in axis["editable"]}
+    assert (values["elev"], values["azim"]) == (22, 38)
+
+
+@needs_worker
+def test_single_axes_figure_needs_a_component_that_accepts_it():
+    got = _run("plan", "def solver(_): raise AssertionError()", "twin_only")
+    assert got == {"ok": False, "code": "pro_outdated"}
+
+
+@needs_worker
+def test_single_axes_preserves_twin_and_never_adds_a_panel_letter():
+    solver = IDENTITY_SOLVER.replace(
+        "    w, h = payload",
+        '    assert payload["arrange"]["solo"] and payload["label"]["mode"] == "none"\n'
+        '    assert len(payload["axes"]) == 1\n'
+        "    w, h = payload",
+    ).replace('x, y, bw, bh = a["bbox"]', "x, y, bw, bh = 0.2, 0.15, 0.6, 0.65")
+    got = _run(
+        "plan",
+        solver,
+        "twin_only",
+        "[]",
+        json.dumps({"pro_caps": ["layout_solo"], "target": "auto"}),
+    )
+    assert got["ok"] and got["replay_same"] and not got["warnings"], got
+    out = got["out"]
+    assert out["mode"] == "figure" and not out["labels"] and not out["notes"]
+    positions = [p for p in out["panels"][0]["patches"] if p["prop"] == "position"]
+    assert len(positions) == 2 and positions[0]["value"] == positions[1]["value"]
+
+
+@needs_worker
+def test_single_axes_rejects_an_unrequested_label():
+    solver = IDENTITY_SOLVER.replace('if payload["label"]["mode"] == "canvas":', "if True:")
+    got = _run("plan", solver, "twin_only", "[]", json.dumps({"pro_caps": ["layout_solo"]}))
+    assert got == {"ok": False, "code": "invalid_plan"}
+
+
+@needs_worker
+def test_solo_checks_real_capabilities_only_for_licensed_figures(manifests, monkeypatch):
+    seen = []
+    monkeypatch.setattr(prohost, "caps", lambda feature: seen.append(feature) or frozenset())
+    monkeypatch.setattr(
+        prohost, "call", lambda *a, **k: pytest.fail("no request to an older component")
+    )
+    for entitled, expected in [(False, "not_licensed"), (True, "pro_outdated")]:
+        monkeypatch.setattr(quicklayout, "licensed", lambda: entitled)
+        with pytest.raises(quicklayout.QuickLayoutError) as exc:
+            quicklayout.plan_figure(
+                _static_panel(manifests["twin_only"]),
+                page={"w": 210, "h": 297},
+                target="auto",
+                profile={},
+                label_pt=8,
+            )
+        assert exc.value.code == expected
+    assert seen == ["quick-layout"]
 
 
 @needs_worker
@@ -1096,3 +1288,606 @@ def test_the_offset_follows_the_data_yields_to_a_drag_and_undoes_cleanly():
     assert scaled["anchor"][1] - both["anchor"][1] == pytest.approx(rise, abs=1e-4)
     assert d1["anchor"] == pytest.approx([0.3, 0.3], abs=1e-4) and d1["bbox"] == d2["bbox"]
     assert undone == plain
+
+
+@needs_worker
+@pytest.mark.parametrize("side", ["top", "bottom", "old", "mixed"])
+def test_corner_tick_spacing_moves_only_uniform_new_clashes(side):
+    result = _run("corners", side)
+    assert result["was"] == 1
+    assert result["same"] and result["undo"] and result["kept"] and not result["warnings"]
+    if side in {"old", "mixed"}:
+        assert not result["changed"] and not result["patches"]
+        return
+    assert result["changed"] and not result["left"]
+    (patch,) = result["patches"]
+    assert (patch["gid"], patch["prop"]) == ("axes_0.xticks", "tick_label_pad")
+    assert 2 < patch["value"] < 8
+
+
+@needs_worker
+def test_single_projection_fits_labels_in_the_frame_and_keeps_the_view():
+    r = _run("projection")
+    assert max(r["before"][2:]) > 1
+    x0, y0, x1, y1 = r["after"]
+    assert x0 > 0 and y0 * 50 >= 4 and max(x1, y1) < 1
+    assert r["same"] and r["replay"] and r["stable"]
+    assert not r["warnings"] and not r["fresh"]
+    (patch,) = r["patches"]
+    assert (patch["gid"], patch["prop"]) == ("axes_0", "position")
+
+
+def test_projection_recovery_is_bounded_and_rejects_new_overlap(monkeypatch):
+    m = {
+        "size_mm": [100, 70],
+        "elements": [
+            {"gid": "figure", "role": "figure", "ink_bbox": [0.1, 0.1, 0.9, 0.9]},
+            {"gid": "axes_0", "role": "axes3d", "bbox": [0.29, 0.2, 0.42, 0.6], "resizable": True},
+        ],
+    }
+    seen = []
+
+    def render(patches):
+        seen.append(list(patches))
+        return {"manifest": m}
+
+    p = quicklayout.Panel(key="k", rel_id="q.py", base=[], box=[0, 0, 100, 70], render=render)
+    quicklayout._render(p, [])
+    seen.clear()
+    monkeypatch.setattr(
+        quicklayout,
+        "_clashes",
+        lambda _: {("text-overlap", ("axes_0.xticklabels_2", "axes_0.xticklabels_3")): 3},
+    )
+    quicklayout._fit_projection(p, {}, 4)
+    assert 1 < len(seen) <= 4
+    assert p.patches == seen[-1] == []
+    quicklayout._fit_projection(p, {}, 4)
+    assert len(seen) <= 4
+    seen.clear()
+    m["elements"][1]["resizable"] = False
+    quicklayout._fit_projection(p, {}, 4)
+    assert not seen
+
+
+@needs_worker
+def test_manual_axes_and_grid_keep_the_same_spans_when_both_images_shrink():
+    # 左图跨两行却落在行缝，右上图跨两列却落在列缝。钉住实测框不能丢原来的分组。
+    before = [["axes_2", "axes_3"]]
+    assert _run("slots") == [[before, before, [], before]] * 2
+
+
+@needs_worker
+def test_gridspec_keeps_the_short_3d_projection_next_to_both_rows():
+    manifest = _run("manifests", "projected_stacked")["projected_stacked"]
+    a = quicklayoutfig.analyze(manifest)
+    m, b, c, d = a.mains
+    assert m.plot[1] > b.plot[3] and m.plot[3] < c.plot[1]
+    assert quicklayoutfig.find_subrows(a.mains) == [[c.gid, d.gid]]
+    refs = {m.gid: f"e{i}" for i, m in enumerate(a.mains)}
+    payload = quicklayoutfig.solver_input(a, refs)
+    assert payload[0]["row_peers"] == ["e1", "e2", "e3"]
+    assert all("row_peers" not in ax for ax in payload[1:])
+    # 用户把轴另拖到下方，原 GridSpec 不再支配它。
+    for el in manifest["elements"]:
+        if el["gid"] == m.gid:
+            el["bbox"][1] = 0.92
+    assert not quicklayoutfig.analyze(manifest).mains[0].row_peers
+
+
+@needs_worker
+@pytest.mark.parametrize(
+    "loc,side",
+    [
+        ("center right", "right"),
+        ("center left", "left"),
+        ("upper center", "top"),
+        ("lower center", "bottom"),
+        ("center", None),
+    ],
+)
+def test_only_a_named_unmoved_figure_legend_can_reserve_a_side(manifests, monkeypatch, loc, side):
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    m = manifests["roomy"]
+    legend = {
+        "gid": "fig.legend_0",
+        "role": "legend",
+        "bbox": (
+            [0.35, 0.01 if side == "top" else 0.91, 0.30, 0.08]
+            if side in ("top", "bottom")
+            else [0.81 if side == "right" else 0.01, 0.36, 0.18, 0.28]
+        ),
+        "editable": [{"prop": "loc", "value": loc}, {"prop": "loc_anchor", "value": None}],
+    }
+    manifest = dict(m, elements=[*m["elements"], legend])
+
+    def obstacle():
+        seen = []
+
+        def solver(payload):
+            seen.append(payload)
+            return {"ops": [], "error": "page_too_small"}
+
+        with pytest.raises(quicklayout.QuickLayoutError):
+            quicklayout.plan_figure(
+                _static_panel(manifest),
+                page={"w": 100, "h": 100},
+                target="page",
+                profile={},
+                label_pt=8,
+                fix_spec=False,
+                solver=solver,
+            )
+        return seen[0]["obstacles"][0]
+
+    data = obstacle()
+    assert data.get("side") == side
+    assert set(data) <= {"ref", "bbox", "side"}
+    legend["editable"][1]["value"] = [0.9, 0.5]
+    assert "side" not in obstacle()
+
+
+@needs_worker
+@pytest.mark.parametrize(
+    "next_step", ["ok", "edge", "shifted_edge", "gap", "page_too_small", "same", "twice"]
+)
+def test_tick_width_feedback_is_bounded_and_keeps_a_valid_layout(manifests, monkeypatch, next_step):
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    original = manifests["roomy"]
+    measured = json.loads(json.dumps(original))
+    if next_step != "same":
+        for e in measured["elements"]:
+            if e["gid"].startswith("axes_0.yticklabels_"):
+                e["bbox"][0] -= 0.018
+    panel = _static_panel(original)
+    calls = []
+    draws = []
+
+    def render(patches):
+        draws.append(patches)
+        # 放宽后自动刻度换档，新的文字外沿改变了第二轮的图间距或留白。
+        if len(calls) == 2 and next_step in ("gap", "shifted_edge", "twice"):
+            return {"manifest": original, "warnings": []}
+        return {"manifest": measured if patches else original, "warnings": []}
+
+    def solver(payload):
+        calls.append(payload)
+        if len(calls) == 2 and next_step == "page_too_small":
+            return {"ops": [], "error": "page_too_small"}
+        w, h = payload["figure"]["size_mm"]
+        ops = [{"op": "figure.size", "ref": "f", "w": w, "h": h}]
+        for ax in payload["axes"]:
+            x, y, dx, dy = ax["bbox"]
+            ops.append(
+                dict(op="axes.position", ref="f", element_ref=ax["ref"], x=x, y=y, w=dx, h=dy)
+            )
+            short = len(calls) == 2 and next_step in ("edge", "shifted_edge")
+            left = 0.1 if short else ax["ink"][0] * w
+            ops.append(dict(op="label.place", ref="f", x=left, y=3))
+        return {"ops": ops, "col_class": True, "label_grid": True}
+
+    if next_step == "gap":
+        real_check = quicklayoutfig.check
+
+        def check(a, **kw):
+            if len(calls) == 2:
+                return [{"metric": "gap", "delta_mm": -1.0}]
+            return real_check(a, **kw)
+
+        monkeypatch.setattr(quicklayoutfig, "check", check)
+    panel.render = render
+    result = quicklayout.plan_figure(
+        panel,
+        page={"w": 80, "h": 50},
+        target="page",
+        profile={},
+        label_pt=8,
+        fix_spec=False,
+        solver=solver,
+    )
+    assert len(calls) == {"same": 1, "gap": 3, "twice": 3, "shifted_edge": 3}.get(next_step, 2)
+    chosen = calls[-1] if next_step in ("ok", "gap", "twice", "shifted_edge") else calls[0]
+    assert result["labels"][0]["x"] == pytest.approx(chosen["axes"][0]["ink"][0] * 80, abs=0.001)
+    assert draws[-1] == result["panels"][0]["patches"]
+
+
+def test_outer_pass_respects_the_existing_distance_to_a_shared_title(monkeypatch):
+    a = _grid_with_shared_titles()
+    monkeypatch.setattr(quicklayoutfig, "analyze", lambda _: a)
+    m = {"elements": [{"gid": "fig.texts_0", "role": "text"}]}
+    # 原来两侧都有 12 mm。共享标题会跟着轴走，每轮只加最小留白会让图越排越挤。
+    assert quicklayoutfig.edge_clearance(m, 1.5) == [12, 12, 0, 0]
+    a.shared[0].rect = [30, 8, 60, 12]
+    assert quicklayoutfig.edge_clearance(m, 1.5)[1] > 12
+
+
+@needs_worker
+def test_auto_tries_both_widths_from_one_clean_render(manifests, monkeypatch):
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    original = manifests["roomy"]
+    panel = _static_panel(original)
+    draws, widths = [], []
+
+    def render(patches):
+        draws.append(patches)
+        return {"manifest": original, "warnings": []}
+
+    def solver(payload):
+        widths.append(payload["target"]["width_mm"])
+        return {"ops": [], "error": "page_too_small"}
+
+    panel.render = render
+    with pytest.raises(quicklayout.QuickLayoutError) as exc:
+        quicklayout.plan_figure(panel, page={"w": 210, "h": 297}, label_pt=8, solver=solver, **AUTO)
+    assert exc.value.code == "page_too_small"
+    assert widths == [original["size_mm"][0], 150.0]
+    assert draws == [[]]
+
+
+def test_solo_ignores_rounding_but_does_not_undo_an_actual_edit():
+    original = [
+        {"gid": "figure", "prop": "size_mm", "value": [150, 84.013]},
+        {"gid": "axes_0", "prop": "position", "value": [0.0437, 0.0956, 0.9429, 0.8806]},
+    ]
+    proposal = [
+        {"gid": "figure", "prop": "size_mm", "value": [150, 84.01]},
+        {"gid": "axes_0", "prop": "position", "value": [0.0437, 0.0957, 0.9429, 0.8805]},
+    ]
+    assert quicklayout._same_solo_placement(original, proposal, (150, 84.01))
+    assert not quicklayout._same_solo_placement([], proposal, (150, 84.01))
+    assert not quicklayout._same_solo_placement(
+        original, [*proposal, {"gid": "axes_0", "prop": "fontsize", "value": 8}], (150, 84.01)
+    )
+    proposal[1]["value"][2] += 0.001
+    assert not quicklayout._same_solo_placement(original, proposal, (150, 84.01))
+
+
+@needs_worker
+def test_layout_engine_shrinks_but_the_reference_shape_comes_from_the_script(
+    manifests, monkeypatch
+):
+    """tight/constrained 会在改字号时重新布局，不能把中间稿的宽高比当作脚本原样。"""
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    original = manifests["roomy"]
+    panel = _static_panel(original)
+    shapes = []
+
+    def shrink(p, _width):
+        p.manifest = json.loads(json.dumps(original))
+        for e in p.manifest["elements"]:
+            if e.get("role") == "axes":
+                e["bbox"][3] *= 0.8
+        return {"fontsize"}
+
+    def solver(payload):
+        shapes.extend(ax["source_plot_mm"] for ax in payload["axes"])
+        return {"ops": [], "error": "page_too_small"}
+
+    monkeypatch.setattr(quicklayout, "_downscale", shrink)
+    with pytest.raises(quicklayout.QuickLayoutError, match="page_too_small"):
+        quicklayout.plan_figure(
+            panel, page={"w": 85, "h": 120}, target="page", profile={}, label_pt=8, solver=solver
+        )
+    for (w, h), m in zip(shapes, quicklayoutfig.analyze(original).mains, strict=True):
+        assert h / w == pytest.approx((m.plot[3] - m.plot[1]) / (m.plot[2] - m.plot[0]), abs=1e-4)
+
+
+def test_solo_projection_uses_new_tick_extents_before_shrinking(monkeypatch):
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    calls = []
+    panel = _static_panel({})
+
+    def render(patches):
+        # 投影放大后标签收进图框。首次换档有一对冲突，之后边缘再随轴宽挪动两次。
+        edge = min(0.24, 0.15 + len(calls) * 0.03)
+        m = {
+            "size_mm": [100, 70],
+            "elements": [
+                {
+                    "gid": "axes_0",
+                    "role": "axes3d",
+                    "bbox": [0.29, 0.2, 0.42, 0.6],
+                    "resizable": True,
+                },
+                {
+                    "gid": "axes_0.xticklabels_2",
+                    "role": "ticklabel",
+                    "bbox": [edge, 0.67, 0.1, 0.05],
+                },
+            ],
+        }
+        return {"manifest": m}
+
+    def solver(payload):
+        ax = payload["axes"][0]
+        calls.append(ax)
+        x, y, w, h = ax["bbox"]
+        return {
+            "ops": [
+                dict(op="figure.size", ref="f", w=100, h=70),
+                dict(op="axes.position", ref="f", element_ref=ax["ref"], x=x, y=y, w=w, h=h),
+            ],
+            "col_class": True,
+        }
+
+    panel.render = render
+    clash = {("text-overlap", ("axes_0.xticklabels_2", "axes_0.xticklabels_3")): 3}
+    monkeypatch.setattr(quicklayout, "_clashes", lambda _: clash if len(calls) == 1 else {})
+    quicklayout.plan_figure(
+        panel,
+        page={"w": 100, "h": 70},
+        target="page",
+        profile={},
+        label_pt=8,
+        fix_spec=False,
+        solver=solver,
+        pro_caps=frozenset({"layout_solo"}),
+    )
+    assert all("projection_max_mm" not in ax for ax in calls)
+    assert [ax["ink"][0] for ax in calls] == pytest.approx([0.15, 0.18, 0.21, 0.24])
+
+
+@needs_worker
+def test_undo_positions_after_twin_layout_and_partial_replay():
+    right, upper, shared = _run("twin_undo")
+    for steps in (right, upper):
+        start, placed, undo, reverse, partial, undo2, single, drag, swap, again, end = steps
+        assert start != placed and placed[0] == placed[1]
+        assert undo == undo2 == end == start
+        assert drag != placed and drag[0] == drag[1]
+        assert reverse == partial == single == swap == again == placed
+    # 只共享数据范围的两个子图仍能独立移动。
+    assert shared[6][0] != shared[0][0] and shared[6][1] == shared[0][1]
+
+
+@needs_worker
+def test_spec_safety_checks_measure_the_proposed_axes_in_the_target_frame(manifests, monkeypatch):
+    """只缩图幅就修规范会让原来各有位置的刻度挤在一起，逐项试字号也修不动。"""
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    seen = []
+
+    def record(panel, _profile):
+        seen.append({p["gid"] for p in panel.patches if p["prop"] == "position"})
+        quicklayout._render(panel, panel.patches)
+
+    monkeypatch.setattr(quicklayout, "_spec_fix", record)
+    panel = _static_panel(manifests["roomy"])
+    scope = {}
+    exec(IDENTITY_SOLVER, scope)
+    out = quicklayout.plan_figure(
+        panel,
+        page={"w": 80, "h": 50},
+        target="page",
+        profile={},
+        label_pt=8,
+        fix_spec=True,
+        solver=scope["solver"],
+    )
+    final = {p["gid"] for p in out["panels"][0]["patches"] if p["prop"] == "position"}
+    assert final
+    assert seen == [final]
+
+
+def test_shared_titles_stay_inside_when_the_whole_figure_shrinks(monkeypatch):
+    a = _grid_with_shared_titles()
+    monkeypatch.setattr(quicklayoutfig, "analyze", lambda _: a)
+    p = _static_panel({})
+    quicklayout._carry_texts(p, [60, 54], {})
+    moved = {x["gid"]: x["value"] for x in p.patches}
+    assert set(moved) == {"fig.texts_0", "fig.texts_1"}
+    for text in a.shared:
+        for i, size in enumerate((60, 54)):
+            start = text.rect[i]
+            start += moved[text.gid][i] * size - text.anchor[i] * a.size[i]
+            assert start >= 0.49
+            assert start + text.rect[i + 2] - text.rect[i] <= size - 0.49
+
+
+@needs_worker
+def test_auto_tries_a_larger_default_for_a_cramped_subrow_only(monkeypatch, manifests):
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    monkeypatch.setattr(quicklayoutfig, "crowded_subrow", lambda a, gap: True)
+    seen = []
+
+    def solver(payload):
+        seen.append(payload["target"]["width_mm"])
+        return {"ops": [], "error": "page_too_small"}
+
+    panel = _static_panel(manifests["roomy"])
+    with pytest.raises(quicklayout.QuickLayoutError, match="page_too_small"):
+        quicklayout.plan_figure(panel, page={"w": 210, "h": 297}, label_pt=8, solver=solver, **AUTO)
+    assert seen == [150, 80]
+    seen.clear()
+    with pytest.raises(quicklayout.QuickLayoutError, match="page_too_small"):
+        quicklayout.plan_figure(
+            panel,
+            page={"w": 80, "h": 86},
+            label_pt=8,
+            profile={},
+            target="page",
+            fix_spec=False,
+            solver=solver,
+        )
+    assert seen == [80]
+
+
+@needs_worker
+def test_initial_tick_overlap_only_suggests_a_width_to_the_solver(monkeypatch, manifests):
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    crossing = ("axes_0.xticklabels_0", "axes_0.xticklabels_1")
+    issue = quicklayout.interference.CHECK_TEXT_OVERLAP
+    monkeypatch.setattr(quicklayout, "_clashes", lambda _: {(issue, crossing): 2.0})
+    seen = []
+
+    def measured(a, manifest, conflicts):
+        assert conflicts == [crossing]
+        return {a.mains[0].gid: 34.75}
+
+    monkeypatch.setattr(quicklayoutfig, "tick_minimums", measured)
+
+    def solver(payload):
+        seen.extend(payload["axes"])
+        return {"ops": [], "error": "page_too_small"}
+
+    with pytest.raises(quicklayout.QuickLayoutError, match="page_too_small"):
+        quicklayout.plan_figure(
+            _static_panel(manifests["roomy"]),
+            page={"w": 80, "h": 50},
+            label_pt=8,
+            profile={},
+            target="page",
+            fix_spec=False,
+            solver=solver,
+        )
+    assert seen[0]["min_width_mm"] == 34.75
+    assert all("min_width_mm" not in ax for ax in seen[1:])
+
+
+@pytest.fixture
+def labelled_target():
+    q = quicklayoutfig
+    mains = [
+        q.MainAxes(gid, [x, 10, x + 30, 36], [x, 10, x + 30, 36], False)
+        for gid, x in (("a", 5), ("b", 45))
+    ]
+    labels = [
+        q.Label("fig.texts_" + str(i), [x, 4, x + 3, 8], (x / 80, 0.1), i, gid)
+        for i, (gid, x) in enumerate((("a", 5), ("b", 45)))
+    ]
+    a = q.Analysis((80, 40), mains, [], [], labels, [], "move", group_of={"a": "a", "b": "b"})
+    base = [
+        {"gid": "figure", "prop": "size_mm", "value": [80, 40]},
+        *[
+            {"gid": m.gid, "prop": "position", "value": q.position_value(m.plot, a.size)}
+            for m in mains
+        ],
+        *[{"gid": t.gid, "prop": "pos_frac", "value": list(t.anchor)} for t in labels],
+    ]
+
+    return a, base
+
+
+def test_keep_complete_layout_only_if_the_current_gaps_and_labels_are_valid(labelled_target):
+    a, base = labelled_target
+
+    def valid(patches, gap=1.5):
+        return quicklayout._pinned_figure(
+            a, patches, gap=gap, padding=2, classes=quicklayoutfig.column_classes(a), subrows=[]
+        )
+
+    assert valid(base)
+    assert not valid(base[1:])
+    assert not valid(base[:-1])
+    assert not valid(base[:2] + base[3:])
+    assert not valid(base, gap=14)
+    a.labels[0].rect = [1, 4, 4, 8]
+    assert not valid(base)
+
+
+def test_tidy_skips_only_valid_pinned_lettered_equal_figures(monkeypatch, labelled_target):
+    a, base = labelled_target
+    q = quicklayout
+    monkeypatch.setattr(quicklayoutfig, "analyze", lambda _: a)
+    clashes = {}
+    monkeypatch.setattr(q, "_clashes", lambda _: clashes)
+    monkeypatch.setattr(q, "_frame_mm", lambda _: [1] * 4)
+    monkeypatch.setattr(q, "check", lambda *args, **kwargs: [])
+    calls = []
+    monkeypatch.setattr(q, "_layout_inside", lambda *args, **kwargs: calls.append(kwargs["frame"]))
+    p = q.Panel("k", "x.py", [], [0, 0, 80, 40], None, patches=base, equal_aspect=True)
+
+    def tidy():
+        return q._tidy_insides(
+            [p],
+            [],
+            {"k": {}},
+            tw=80,
+            gap_mm=3,
+            padding=2,
+            profile={},
+            label_pt=8,
+            page_h=None,
+            solver=None,
+            bind=None,
+            clearance={},
+        )
+
+    assert not tidy() and not calls
+    clashes["overlap"] = 1
+    assert tidy()
+    clashes.clear()
+    p.equal_aspect = False
+    assert tidy()
+    p.equal_aspect = True
+    p.patches = base[:-1]
+    assert tidy()
+    p.patches = base
+    a.label_mode = "add"
+    assert tidy() and len(calls) == 4
+
+
+def test_failed_height_measurement_restores_the_worker(monkeypatch):
+    q = quicklayout
+    base = [{"gid": "figure", "prop": "size_mm", "value": [80, 42]}]
+    rendered = []
+
+    def render(patches):
+        rendered.append(patches)
+        return {"manifest": {"size_mm": patches[0]["value"], "elements": [{"role": "figure"}]}}
+
+    def fail(p, *args, frame):
+        assert frame is None
+        q._render(p, [{"value": [80, 200]}])
+        raise q.QuickLayoutError("not_converged")
+
+    p = q.Panel("k", "x.py", [], [1, 1, 80, 42], render, patches=base, size_mm=[80, 42])
+    p.manifest = {"size_mm": p.size_mm, "elements": [{"role": "figure"}]}
+    monkeypatch.setattr(q, "_layout_inside", fail)
+    assert not q._refit_compound(p, {}, {}, 8, None)
+    assert len(rendered) == 2 and rendered[-1] == p.patches == base
+    assert p.size_mm == [80, 42] and p.box == [1, 1, 80, 42]
+
+
+@needs_worker
+def test_mixed_lettered_whole_row_can_request_its_measured_height():
+    # 只缩图幅时，左侧长刻度伸出图框；右图等比例，外层不替它们安排轴位置。
+    solver = (
+        NESTED
+        + r"""
+def labelled_square():
+    fig = roomy_labelled()
+    fig.axes[0].set_yticklabels(["1234567", "1234568"])
+    fig.axes[1].set_aspect("equal")
+    return fig
+
+place = outer
+def outer(payload):
+    plan = place(payload)
+    width, height = payload["panels"][0]["source_plot_mm"]
+    if width == 77 and height == 58:
+        for op in plan["ops"]:
+            if op["ref"] == "p1" and "h" in op:
+                op["h"] = height
+            if op["ref"] == "p2" and "y" in op:
+                op["y"] += 8
+    return plan
+
+reflow = inner
+def inner(payload):
+    plan = reflow(payload)
+    if payload["arrange"]["canvas"] == "fit":
+        plan["ops"][0]["h"] = 58
+        plan["ops"][1].update(x=0.30, w=0.21)
+    plan["label_grid"] = True
+    for item, x in zip(payload["label"]["items"], [4, 45]):
+        plan["ops"].append(dict(op="text.place", ref="f", element_ref=item["ref"], x=x, y=3))
+    return plan
+"""
+    )
+    r = _run("multi", solver, "labelled_square,roomy", "inner")
+    assert r["ok"], r
+    refits = [q for q in r["seen"] if q["arrange"]["canvas"] == "fit"]
+    assert len(refits) == 1 and refits[0]["label"]["mode"] == "move"
+    assert r["out"]["panels"][0]["box"] == [1.5, 1.5, 77, 58]
+    assert r["out"]["panels"][1]["box"] == [1.5, 62.5, 77, 50]
+    assert [x["key"] for x in r["out"]["labels"]] == ["k1"]

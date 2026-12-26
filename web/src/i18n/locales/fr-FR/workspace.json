@@ -1290,7 +1290,8 @@
     "quickLayoutDone": "Mise en page terminée",
     "quickLayoutUnchanged": "La mise en page est déjà soignée. Rien n’a été modifié.",
     "quickLayoutUndo": "Annuler",
-    "quickLayoutTooFew": "Au moins deux figures sont nécessaires",
+    "quickLayoutTooFew": "Ajoutez au moins une figure modifiable avec des axes, créée par un script.",
+    "quickLayoutFigureCrowded": "Impossible de placer « {{name}} ». Agrandissez le canevas ou déplacez les annotations.",
     "quickLayoutStale": "Les figures ont changé. Relancez « Mise en page auto ».",
     "quickLayoutFailed": "Impossible de terminer la mise en page. Aucune modification n’a été apportée. Réessayez plus tard.",
     "quickLayoutRenderFailed": "Impossible de générer « {{name}} » pour le moment. Corrigez la figure, puis relancez la mise en page.",
@@ -1316,9 +1317,10 @@
       "text_weight": "graisse de police",
       "other": "autres styles"
     },
-    "quickLayoutPageTooSmall": "Les figures ne tiennent pas sur ce canevas. Le canevas peut être redimensionné pour les contenir.",
+    "quickLayoutPageTooSmall": "Espace insuffisant. Essayez une mise en page plus large ou adaptez le canevas au contenu.",
     "quickLayoutProOutdated": "Mettez d’abord {{pro}} à jour",
     "quickLayoutFigureObstacle": "Un élément ne tenait pas ; aucune modification n’a été apportée",
+    "quickLayoutNoteHeight": "La figure mesure {{height}} mm de haut. Le maximum conseillé est de {{limit}} mm. Essayez une autre largeur de colonne.",
     "quickLayoutNoteInFigure": "Disposition des panneaux à l’intérieur de cette figure",
     "quickLayoutIntentGroup": "Les figures à comparer n’ont pas pu partager une ligne ou une colonne ; elles ont été disposées selon leur position",
     "quickLayoutIntentSpan": "La figure principale n’a pas pu s’étendre sur plusieurs cellules ; une grille simple a été utilisée",
@@ -1463,7 +1465,7 @@
     "zoomSelection": "Zoomer sur la sélection",
     "journalTitle": "Contrôlée selon {{journal}} · afficher le profil de revue",
     "quickLayout": "Mise en page auto",
-    "quickLayoutTip": "Disposer ces figures et ajuster leurs tailles et leurs étiquettes en une seule fois",
+    "quickLayoutTip": "Ajuster la taille et les marges et aligner les zones de tracé des figures",
     "quickLayoutOptions": "Options de mise en page auto"
   },
   "tutorialChip": {

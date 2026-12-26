@@ -219,20 +219,20 @@ describe('收集', () => {
     })
   })
 
-  it('一张可排的图都没有：不发请求，胶囊说「至少要两张图」', async () => {
+  it('一张可排的图都没有：不发请求，胶囊说「请添加至少一张含有坐标轴的可编辑脚本图。」', async () => {
     seed(panel('p1', { fileKind: 'raster' }), panel('p2', { fileKind: 'raster' }))
     expect(await runQuickLayout('double', 3)).toBe('too_few')
     expect(quickLayoutPlan).not.toHaveBeenCalled()
-    expect(statusText()).toBe('至少要两张图')
+    expect(statusText()).toBe('请添加至少一张含有坐标轴的可编辑脚本图。')
     expect(useUiStore.getState().statusTone).toBe('info')
   })
 
-  it('只有一张可排的图：照样发（后端看图里有没有 ≥ 2 个坐标轴，ADR 0199 §十二）；后端说不够就是「至少要两张图」', async () => {
+  it('只有一张可排的图也发给后端，找不到主轴时提示「请添加至少一张含有坐标轴的可编辑脚本图。」', async () => {
     seed(panel('p1'), panel('p2', { fileKind: 'raster' }))
     quickLayoutPlan.mockResolvedValue({ ok: false, code: 'too_few' })
     expect(await runQuickLayout('double', 3)).toBe('too_few')
     expect(lastRequest().panels.map((p: { key: string }) => p.key)).toEqual(['p1'])
-    expect(statusText()).toBe('至少要两张图')
+    expect(statusText()).toBe('请添加至少一张含有坐标轴的可编辑脚本图。')
   })
 
   it('图内排版的两种失败各有一句话：组件太旧 / 图里有放不开的元素', async () => {
@@ -243,6 +243,8 @@ describe('收集', () => {
     quickLayoutPlan.mockResolvedValue({ ok: false, code: 'figure_obstacle' })
     expect(await runQuickLayout('double', 3)).toBe('failed')
     expect(statusText()).toBe('有元素放不下，未排版')
+    useUiStore.getState().statusAction!.run()
+    expect(useSelectionStore.getState().ids).toEqual(['p1'])
   })
 })
 
@@ -480,6 +482,31 @@ describe('应用', () => {
     expect(sub).toBe(`已按「${label}」改了字体、字号、图例边框、其他样式；图 b 是等比例坐标，没参与轴线对齐`)
   })
 
+  it('单图调整尺寸和留白，保留手加的文字，不生成序号，一步撤销', async () => {
+    seed(panel('p1'))
+    s().commit(literal('加注释'), (draft) => {
+      draft.objects.push({ ...makeSubLabel(0, 12, 14), id: 'annotation', text: 'note' })
+    })
+    const original = JSON.stringify(s().doc)
+    const depth = s().past.length
+    quickLayoutPlan.mockResolvedValue({
+      ...okPlan(),
+      mode: 'figure',
+      panels: [{ key: 'p1', patches: [{ gid: 'figure', prop: 'size_mm', value: [85, 64] }], box: [0, 0, 85, 64] }],
+      labels: [],
+      page: { w: 85, h: 64 },
+      grid: null,
+      notes: [],
+    })
+    expect(await runQuickLayout('single', 3)).toBe('applied')
+    expect(s().past.length).toBe(depth + 1)
+    expect(s().doc.page).toMatchObject({ w: 85, h: 64 })
+    expect(texts().map((t) => t.text)).toEqual(['note'])
+    expect(s().doc.quickLayout).toBeUndefined()
+    s().undo()
+    expect(JSON.stringify(s().doc)).toEqual(original)
+  })
+
   it('图内排版：先说排的是图里面，再说规范；修不到的不按「图 a」点名；不留网格记忆', async () => {
     seed(panel('p1'))
     quickLayoutPlan.mockResolvedValue({
@@ -645,6 +672,35 @@ describe('等待期间与失败', () => {
     expect(s().past.length).toBe(depth)
   })
 
+  it('一份组图和一张固定图，只点名实际参与求解的组图，删除后按钮失效', async () => {
+    seed(panel('p1', { fileId: 'out/response.pdf' }), panel('p2', { fileKind: 'raster' }))
+    quickLayoutPlan.mockResolvedValue({ ok: false, code: 'not_converged' })
+    const depth = s().past.length
+    expect(await runQuickLayout('double', 3)).toBe('failed')
+    expect(s().past.length).toBe(depth)
+    expect(statusText()).toBe('「response.pdf」排不开。请尝试增大画布或调整标注位置。')
+    const show = useUiStore.getState().statusAction!
+    show.run()
+    expect(useSelectionStore.getState().ids).toEqual(['p1'])
+    useSelectionStore.getState().clear()
+    s().commit(literal('删掉原图'), (draft) => {
+      draft.objects = draft.objects.filter((o) => o.id !== 'p1')
+    })
+    show.run()
+    expect(useSelectionStore.getState().ids).toEqual([])
+  })
+
+  it('原画布返回失败时已经换了项目，不给新项目同名面板挂旧操作', async () => {
+    seed(panel('p1'))
+    quickLayoutPlan.mockImplementation(async () => {
+      await s().switchDocument(oldProject(), 'd_other')
+      seed(panel('p1'))
+      return { ok: false, code: 'figure_obstacle' }
+    })
+    expect(await runQuickLayout('double', 3)).toBe('stale')
+    expect(useUiStore.getState().statusAction).toBeFalsy()
+  })
+
   it('后端点了名：说清是哪张图、为什么，「查看该图」选中它；点名的图已不在就说通用的一句', async () => {
     seed(panel('p1'), panel('p2', { fileId: 'out/a_very_long_figure_name_for_route_comparison.pdf' }))
     for (const [code, want] of [
@@ -673,6 +729,17 @@ describe('等待期间与失败', () => {
     expect(useUiStore.getState().statusTone).toBe('info')
     useUiStore.getState().statusAction!.run()
     expect(useSelectionStore.getState().ids).toEqual(['p2'])
+  })
+
+  it('排成了但页高超过建议值时仍有撤销，并给出实际高度和建议值', async () => {
+    seed(panel('p1'), panel('p2'))
+    const plan = okPlan() as Extract<QuickLayoutResponse, { ok: true }>
+    quickLayoutPlan.mockResolvedValueOnce({ ...plan, page: { w: 150, h: 252.671 }, height_advice_mm: 240 })
+    expect(await runQuickLayout('double', 3)).toBe('applied')
+    expect(statusText()).toBe('已完成排版')
+    expect(formatMessage(useUiStore.getState().statusSubline)).toContain('252.7 mm')
+    expect(formatMessage(useUiStore.getState().statusSubline)).toContain('240 mm')
+    expect(formatMessage(useUiStore.getState().statusAction!.label)).toBe('撤销')
   })
 
   it('画布放不下：「自动调整画布」按内容重排一次；自动减了列数会说一句', async () => {
@@ -827,7 +894,7 @@ describe('排列 / 画布 / 网格记忆（ADR 0199 修订）', () => {
     const depth = s().past.length
     quickLayoutPlan.mockResolvedValue({ ok: false, code: 'page_too_small' })
     expect(await run()).toBe('failed')
-    expect(statusText()).toBe('当前画布放不下这几张图，可让画布随内容调整。')
+    expect(statusText()).toBe('当前画布空间不足，请尝试更宽的版面或让画布随内容调整。')
     expect(useUiStore.getState().statusTone).toBe('info')
     expect(s().past.length).toBe(depth)
     expect(s().doc.quickLayout).toBeUndefined()
@@ -966,7 +1033,7 @@ describe('拖分隔线重排（runQuickLayoutRatios）', () => {
     await laidOut()
     quickLayoutPlan.mockResolvedValue({ ok: false, code: 'page_too_small' })
     await runQuickLayoutRatios({ cols: [1, 2], rows: [1] })
-    expect(statusText()).toBe('当前画布放不下这几张图，可让画布随内容调整。')
+    expect(statusText()).toBe('当前画布空间不足，请尝试更宽的版面或让画布随内容调整。')
   })
 
   it('等待期间文档变了：丢弃、不 commit', async () => {

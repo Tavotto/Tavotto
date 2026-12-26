@@ -40,6 +40,7 @@ COVER_MIN_MM = 1.0
 #: 共享轴标题到它覆盖的那几个轴文字外沿的最小空隙（mm）：脚本原样里压着刻度文字的，排完至少空出这么多
 SHARED_PAD_MM = 0.8
 #: 计入一个轴文字外沿的角色（gid 以该轴 gid 为前缀的元素）
+AXES_ROLES = frozenset({"axes", "axes3d"})
 INK_ROLES = frozenset({"ticks", "ticklabel", "axis_label", "title", "text", "legend"})
 
 
@@ -99,6 +100,9 @@ class MainAxes:
     ink: Rect  # 自己的文字外沿：绘图区 + 刻度 / 轴标题 / 标题 / 轴里的文字 / 图例（mm）
     equal: bool  # 等比例轴：matplotlib 会在 position 框里再收缩，只参与排位、不计对齐
     twins: list[str] = field(default_factory=list)
+    projected: bool = False
+    row_peers: tuple[str, ...] = ()  # 跨行等比例轴的投影会缩到两排之间，保留同网格的邻轴
+    col_peers: tuple[str, ...] = ()  # 跨列图与上下相邻的轴
 
 
 @dataclass
@@ -146,6 +150,7 @@ class Analysis:
     #: inset（插图轴）：(gid, 外框 mm, 宿主主轴 gid)。没被拖过的由 locator 跟着宿主走；拖过的（有 position 覆盖、
     #: locator 已脱开）由 `plan_figure` 按宿主的同一仿射写新 position。验收也量它们
     insets: list[tuple[str, Rect, str]] = field(default_factory=list)
+    edge_legends: dict[str, str] = field(default_factory=dict)
 
 
 def _main_axes(elements: list[dict], size) -> tuple[list[dict], dict[str, str], bool, set[str]]:
@@ -155,7 +160,7 @@ def _main_axes(elements: list[dict], size) -> tuple[list[dict], dict[str, str], 
     axes = [
         e
         for e in elements
-        if e.get("role") == "axes" and not e.get("is_colorbar") and _rect(e.get("bbox"), size)
+        if e.get("role") in AXES_ROLES and not e.get("is_colorbar") and _rect(e.get("bbox"), size)
     ]
 
     def inside(a: dict, b: dict) -> bool:
@@ -221,9 +226,9 @@ def _adjacent_host(r: Rect, mains: list[dict], size) -> str | None:
     return None
 
 
-def _equal_aspect(e: dict) -> bool:
-    v = _editable(e, "aspect")
-    return v not in (None, "auto")
+def equal_aspect(e: dict) -> bool:
+    """3D 投影按实际绘图区的宽高比整体排位，不更改视角、投影或坐标范围。"""
+    return e.get("role") == "axes3d" or _editable(e, "aspect") not in (None, "auto")
 
 
 def _label_candidates(elements: list[dict], size) -> list[tuple[dict, int, Rect]]:
@@ -277,6 +282,67 @@ def _assign_labels(cands: list[tuple[dict, int, Rect]], plots: dict[str, Rect]) 
     return out
 
 
+def legend_side(e: dict) -> str | None:
+    """只认整图上明确靠边且没有自定锚点的图例，它的大小和到页边的距离才都按毫米保持。"""
+    if e.get("role") != "legend" or not str(e.get("gid")).startswith("fig."):
+        return None
+    loc = _editable(e, "loc")
+    if not isinstance(loc, str):
+        return None
+    if not any(
+        f.get("prop") == "loc_anchor" and f.get("value") is None for f in e.get("editable") or []
+    ):
+        return None
+    return {
+        "center left": "left",
+        "center right": "right",
+        "upper center": "top",
+        "lower center": "bottom",
+    }.get(loc)
+
+
+def edge_clearance(manifest: dict, gap: float) -> list[float] | None:
+    """多图混排时，整图标题和贴边图例到绘图区之间还要放下刻度、轴标题和原有序号。
+
+    文字位置由整张图的边缘决定。只用墨迹并集到轴线的距离反复回推，会每轮吃掉一点页边距，
+    直到标题与刻度压在一起。这里只传四个最小距离，验收仍量真实墨迹。
+    """
+    if not any(
+        e.get("role") in ("legend", "text") and str(e.get("gid")).startswith("fig.")
+        for e in manifest.get("elements") or []
+    ):
+        return None
+    a = analyze(manifest)
+    if not a.mains or not (a.edge_legends or a.shared):
+        return None
+    width, height = a.size
+    plot = _union([m.plot for m in a.mains])
+    ink = _union([m.ink for m in a.mains])
+    deco = [max(0.0, (i - p) * sign) for p, i, sign in zip(plot, ink, (-1, -1, 1, 1), strict=True)]
+    if a.labels:
+        band = LABEL_PAD_MM + max(lab.rect[3] - lab.rect[1] for lab in a.labels)
+        deco[1] = max(deco[1] + band, plot[1] - min(lab.rect[1] for lab in a.labels))
+    reserve = [0.0] * 4
+
+    def add(side, rect, space):
+        i = ("left", "top", "right", "bottom").index(side)
+        distance = (rect[2], rect[3], width - rect[0], height - rect[1])[i]
+        reserve[i] = max(reserve[i], round(distance + space + deco[i], 4))
+
+    for gid, rect in a.obstacles:
+        if gid in a.edge_legends:
+            add(a.edge_legends[gid], rect, gap)
+    for shared in a.shared:
+        if len(shared.covers) == len(a.mains):
+            # follow 会让共享标题跟着轴移动并保留原有间距。当下已经留好的空白
+            # 也要保留，否则内外两轮会轮流拉近标题和其他图。
+            i = ("left", "top", "right", "bottom").index(shared.side)
+            old = (plot[0], plot[1], width - plot[2], height - plot[3])[i]
+            add(shared.side, shared.rect, SHARED_PAD_MM)
+            reserve[i] = max(reserve[i], round(old, 4))
+    return reserve if any(reserve) else None
+
+
 def analyze(manifest: dict) -> Analysis:
     size_raw = manifest.get("size_mm")
     if not (isinstance(size_raw, list) and len(size_raw) == 2 and _finite(*size_raw)):
@@ -290,7 +356,7 @@ def analyze(manifest: dict) -> Analysis:
     inset_gids = {
         e["gid"]
         for e in elements
-        if e.get("role") == "axes" and not e.get("is_colorbar") and e["gid"] not in main_of
+        if e.get("role") in AXES_ROLES and not e.get("is_colorbar") and e["gid"] not in main_of
     }
 
     # 子图标签：一个字母、可拖（pos_frac）；字母从 a 起连续、不重复、至少两个，且每个都认得出管哪个轴，才挪它们。
@@ -335,13 +401,32 @@ def analyze(manifest: dict) -> Analysis:
             gid=e["gid"],
             plot=_rect(e["bbox"], size),
             ink=_union(inks[e["gid"]]),
-            equal=_equal_aspect(e),
+            equal=equal_aspect(e),
+            projected=e.get("role") == "axes3d",
             # 子轴的落位归父轴的 locator，不写它的 position
             twins=sorted(t for t, h in twin_of.items() if h == e["gid"] and t not in children),
         )
         for e in main_els
     ]
     by_gid = {m.gid: m for m in mains}
+    for m, el in zip(mains, main_els, strict=True):
+        if not m.equal:
+            continue
+        # 轴仍在分配给它的方向上且与邻轴分离才认跨度；用户拖到别处时看实测位置。
+        for i, key in enumerate(("col_peers", "row_peers")):
+            j = 1 - i
+            peers = [
+                by_gid[g]
+                for g in el.get(key) or ()
+                if g in by_gid and (plots[g][j + 2] <= m.plot[j] or plots[g][j] >= m.plot[j + 2])
+            ]
+            if len(peers) > 1:
+                span = _union([q.plot for q in peers])
+                if _span_overlap(span[i], span[i + 2], m.plot[i], m.plot[i + 2]) >= COVER_RATIO:
+                    if i == 0:
+                        m.col_peers = tuple(q.gid for q in peers)
+                    else:
+                        m.row_peers = tuple(q.gid for q in peers)
 
     colorbars: list[Colorbar] = []
     obstacles: list[tuple[str, list[float]]] = list(suspect_obstacles)
@@ -368,7 +453,7 @@ def analyze(manifest: dict) -> Analysis:
         )
     insets: list[tuple[str, Rect, str]] = []
     for e in elements:
-        if e["gid"] not in inset_gids or e.get("role") != "axes":
+        if e["gid"] not in inset_gids or e.get("role") not in AXES_ROLES:
             continue
         r = _rect(e["bbox"], size)
         host = main_of.get(e.get("inset_of") or "")
@@ -417,16 +502,22 @@ def analyze(manifest: dict) -> Analysis:
                 group_of[m.gid] = best[1]
 
     shared: list[SharedText] = []
+    edge_legends = {}
     for e in figure_level:
         r = _rect(e["bbox"], size)
+        if e.get("role") == "legend":
+            side = legend_side(e)
+            if side and r[0] >= 0 and r[2] <= size[0] and r[1] >= 0 and r[3] <= size[1]:
+                edge_legends[e["gid"]] = side
+            obstacles.append((e["gid"], r))
+            continue
         anchor = e.get("anchor")
         side, covers = _side_of(r, mains)
         whole = _whole_figure_side(e, r, mains, size)
         if whole and not _only_some(whole, r, covers if whole == side else [], mains, elements):
             side, covers = whole, sorted(m.gid for m in mains)
         if (
-            e.get("role") != "text"
-            or e.get("drag_prop") != "pos_frac"
+            e.get("drag_prop") != "pos_frac"
             or not (isinstance(anchor, list) and len(anchor) == 2)
             or side is None
         ):
@@ -452,6 +543,7 @@ def analyze(manifest: dict) -> Analysis:
         group_of=group_of,
         locked=locked,
         insets=insets,
+        edge_legends=edge_legends,
     )
 
 
@@ -549,20 +641,58 @@ def _on_shared_edge(m: MainAxes, cov: list[MainAxes], side: str) -> bool:
     return _span_overlap(m.plot[0], m.plot[2], edge.plot[0], edge.plot[2]) > 0
 
 
+def _bar_after(cb: Colorbar, union: Rect) -> bool:
+    """同 follow：色条在宿主并集的右边（竖色条）或下边（横色条）。"""
+    i = 0 if cb.vertical else 1
+    return cb.rect[i] >= union[i + 2]
+
+
+def _bar_lift(cb: Colorbar, cov: list[MainAxes], u: Rect, band: float) -> float:
+    """顶上的横色条整体上移，给同一排自己的标题和子图标签留位置。预留与落位用同一个差值。"""
+    if cb.vertical or _bar_after(cb, u) or not band:
+        return 0.0
+    top = min(q.ink[1] for q in cov)
+    return max(0.0, cb.ink[3] + SHARED_PAD_MM + band - top)
+
+
+def _reserve_bar(ink: Rect, m: MainAxes, cb: Colorbar, cov: list[MainAxes], band: float) -> None:
+    """只给这一行（列）靠色条的宿主加并集之外的毫米数。跨格时不能只看全图最靠外的一个轴。"""
+    i = 0 if cb.vertical else 1
+    u = _union([q.plot for q in cov])
+    after = _bar_after(cb, u)
+    j = 1 - i
+    p = m.plot
+    # 共用色条的长边跟着并集伸缩，只有碰到两端的轴要给刻度文字的悬出部分让位。
+    if p[j] == u[j]:
+        ink[j] = min(ink[j], cb.ink[j])
+    if p[j + 2] == u[j + 2]:
+        ink[j + 2] = max(ink[j + 2], cb.ink[j + 2])
+    for other in cov:
+        r = other.plot
+        if _span_overlap(p[j], p[j + 2], r[j], r[j + 2]) >= COVER_RATIO:
+            between = r[i] >= p[i + 2] if after else r[i + 2] <= p[i]
+            if between:
+                return
+    if after:
+        ink[i + 2] = max(ink[i + 2], p[i + 2] + (cb.ink[i + 2] - u[i + 2]))
+    else:
+        ink[i] = min(ink[i], p[i] - (u[i] - cb.ink[i]) - _bar_lift(cb, cov, u, band))
+
+
 def deco_ink(a: Analysis, m: MainAxes, label_band: float = 0.0) -> Rect:
-    """排版时这个轴四周要让出的外沿：自己的文字 + 挂在它侧边的色条与共享轴标题（只计垂直于长边的那一维）。
+    """排版时这个轴四周要让出的外沿：自己的文字 + 挂在它侧边的色条（含两端刻度）与共享轴标题。
 
     `label_band`：子图标签那一条带的高度（mm，含间距）。总标题（top）摞在标签上面，不与标签挤在同一条带里——
     居中的总标题横跨两列时会正好压到右边那列的标签。"""
-    x0, y0, x1, y1 = m.ink
-    for cb in a.colorbars:
-        if m.gid not in cb.hosts:
-            continue
-        if cb.vertical:
-            x0, x1 = min(x0, cb.ink[0]), max(x1, cb.ink[2])
-        else:
-            y0, y1 = min(y0, cb.ink[1]), max(y1, cb.ink[3])
+    ink = list(m.ink)
+    if m.projected:
+        # 投影后的刻度与轴标题在缩放时也会移动。给下一轮的实测外沿留少量余量。
+        ink = [v + (-0.15 if i < 2 else 0.15) for i, v in enumerate(ink)]
     by = {q.gid: q for q in a.mains}
+    for cb in a.colorbars:
+        if m.gid in cb.hosts:
+            _reserve_bar(ink, m, cb, [by[g] for g in cb.hosts], label_band)
+    x0, y0, x1, y1 = ink
     for s in a.shared:
         if m.gid not in s.covers or not _on_shared_edge(m, [by[g] for g in s.covers], s.side):
             continue
@@ -629,11 +759,31 @@ def column_classes(a: Analysis) -> dict[str, int]:
     return out
 
 
+def ink_shifted(
+    a: Analysis, previous: dict[str, MainAxes], clearance: dict[str, Rect] | None = None
+) -> bool:
+    """刻度换档时记录外沿变化。连续放不下才给两档中更宽的那档留空间。"""
+    changed = False
+    for m in a.mains:
+        old = previous[m.gid]
+        for i, sign in enumerate((-1, -1, 1, 1)):
+            before = sign * (old.ink[i] - old.plot[i])
+            now = sign * (m.ink[i] - m.plot[i])
+            if abs(now - before) > 0.2:
+                if clearance is None:
+                    return True
+                changed = True
+                bounds = clearance.setdefault(m.gid, [0.0] * 4)
+                bounds[i] = max(bounds[i], before, now)
+    return changed
+
+
 def solver_input(
     a: Analysis,
     refs: dict[str, str],
     label_band: float = 0.0,
     classes: dict[str, int] | None = None,
+    clearance: dict[str, Rect] | None = None,
 ) -> list[dict]:
     """主轴组（ADR 0199 §十二）：短号、外框、文字外沿（比例，x0,y0,x1,y1）、组号、是否等比例。不给文字。"""
     w, h = a.size
@@ -641,6 +791,14 @@ def solver_input(
     out = []
     for m in a.mains:
         d = deco_ink(a, m, label_band)
+        if clearance and m.gid in clearance:
+            left, top, right, bottom = clearance[m.gid]
+            d = [
+                min(d[0], m.plot[0] - left),
+                min(d[1], m.plot[1] - top),
+                max(d[2], m.plot[2] + right),
+                max(d[3], m.plot[3] + bottom),
+            ]
         out.append(
             {
                 "ref": refs[m.gid],
@@ -659,6 +817,7 @@ def solver_input(
                 "deco_ink": [round(v, 6) for v in (d[0] / w, d[1] / h, d[2] / w, d[3] / h)],
                 "group": groups[a.group_of[m.gid]],
                 "equal_aspect": m.equal,
+                **({"row_peers": [refs[g] for g in m.row_peers]} if m.row_peers else {}),
                 **({"col_class": classes[m.gid]} if classes is not None else {}),
             }
         )
@@ -679,7 +838,7 @@ def follow(
     """主轴的新绘图区（mm，新图幅下）已定：算 twin / 色条轴的新外框，以及共享文字的新外框。
 
     * twin：与宿主同框。
-    * 色条：长边方向跟着宿主并集按比例伸缩；短边方向与宿主并集的间距、自身粗细（mm）不变。
+    * 色条：长边方向跟着宿主并集按比例伸缩；保持自身粗细（mm）和间距，顶上的色条必要时让出标签带。
     * 共享轴标题：沿长边居中到它覆盖的那几个轴的并集；到这些轴自己文字外沿的 mm 距离不变
       （总标题至少让出 `label_band`，摞在子图标签上面，见 `deco_ink`）。
     返回 `({轴 gid: 新外框}, [(文字 gid, 新外框)])`。"""
@@ -689,22 +848,23 @@ def follow(
         for t in m.twins:
             axes[t] = list(new_plot[m.gid])
     for cb in a.colorbars:
-        old_u = _union([by[h].plot for h in cb.hosts])
+        hosts = [by[h] for h in cb.hosts]
+        old_u = _union([m.plot for m in hosts])
         new_u = _union([new_plot[h] for h in cb.hosts])
         r = cb.rect
         if cb.vertical:
             y0, y1 = _map_span(r[1], r[3], old_u[1], old_u[3], new_u[1], new_u[3])
-            if r[0] >= old_u[2]:
+            if _bar_after(cb, old_u):
                 x0 = new_u[2] + (r[0] - old_u[2])
             else:
                 x0 = new_u[0] - (old_u[0] - r[0])
             axes[cb.gid] = [x0, y0, x0 + (r[2] - r[0]), y1]
         else:
             x0, x1 = _map_span(r[0], r[2], old_u[0], old_u[2], new_u[0], new_u[2])
-            if r[1] >= old_u[3]:
+            if _bar_after(cb, old_u):
                 y0 = new_u[3] + (r[1] - old_u[3])
             else:
-                y0 = new_u[1] - (old_u[1] - r[1])
+                y0 = new_u[1] - (old_u[1] - r[1]) - _bar_lift(cb, hosts, old_u, label_band)
             axes[cb.gid] = [x0, y0, x1, y0 + (r[3] - r[1])]
     texts: list[tuple[str, Rect]] = []
     for s in a.shared:
@@ -792,6 +952,8 @@ def _cluster(items: list[MainAxes], lo: int, hi: int) -> list[list[MainAxes]]:
             for g in groups
             if any(
                 _span_overlap(m.plot[lo], m.plot[hi], o.plot[lo], o.plot[hi]) >= COVER_RATIO
+                or (lo == 0 and (m.gid in o.col_peers or o.gid in m.col_peers))
+                or (lo == 1 and (m.gid in o.row_peers or o.gid in m.row_peers))
                 for o in g
             )
         ]
@@ -812,6 +974,105 @@ def layout_of(mains: list[MainAxes]) -> list[list[list[MainAxes]]]:
     ]
 
 
+def projection_widths(
+    a: Analysis,
+    pairs,
+    tried: dict[str, int],
+    *,
+    readable: dict[str, float] | None = None,
+    fitted: dict[str, float] | None = None,
+) -> dict[str, float]:
+    """同一条投影轴上，相邻数字拥挤时尝试略窄的绘图区，让自动定位器有机会用更稀的刻度。
+    不改相机、定位器与数据范围。至少留 15 mm，至多三档，真正通过与否仍以重画为准。
+    """
+    out = {}
+    for m in a.mains:
+        if not m.projected or tried.get(m.gid, 0) >= 3:
+            continue
+        now = m.plot[2] - m.plot[0]
+        width = round(now * 0.82, 4)
+        # 复核时多出的零点几毫米可能让定位器换档。上一轮已有清楚的宽度，
+        # 先回到那个宽度再让出舍入量，避免第二次点击把整列缩小近两成。
+        previous = (readable or {}).get(m.gid)
+        if previous and width < previous < now:
+            width = round(previous - 0.05, 4)
+        # 画布未变，单幅图上一次的投影可能已经避开了换档点。复用一次实测宽度，
+        # 若仍有冲突，剩余轮数照常缩小。过小的手动图框不作为候选。
+        existing = (fitted or {}).get(m.gid)
+        if existing and not tried.get(m.gid) and now * 0.82**3 <= existing < now:
+            width = round(existing, 4)
+        if width < 15:
+            continue
+        if any(
+            left.startswith(prefix) and right.startswith(prefix)
+            for prefix in (f"{m.gid}.{dim}ticklabels_" for dim in "xyz")
+            for left, right in pairs
+        ):
+            out[m.gid] = width
+    return out
+
+
+def tick_minimums(
+    a: Analysis, manifest: dict, pairs, *, vertical: bool = False
+) -> dict[str, float]:
+    """用相撞刻度的实际中心距估算所需宽度或高度。建议值只用于下一轮，仍要重画验收。"""
+    i = int(vertical)
+    key = ".yticklabels_" if vertical else ".xticklabels_"
+    bounds = {e.get("gid"): _rect(e.get("bbox"), a.size) for e in manifest.get("elements") or []}
+    lengths = {
+        m.gid: m.plot[i + 2] - m.plot[i]
+        for m in a.mains
+        if not m.projected and not (vertical and m.equal)
+    }
+    # twin 和色条没有独立排位。前者随主轴缩放，后者的长边跟着所有宿主的并集。
+    owners = {g: (m.gid,) for m in a.mains for g in [m.gid, *m.twins]}
+    owners.update({b.gid: tuple(b.hosts) for b in a.colorbars if b.vertical == vertical})
+    out = {}
+    for left, right in pairs:
+        g, sep, _ = left.partition(key)
+        if not sep or g not in owners or not right.startswith(g + sep):
+            continue
+        p, q = bounds.get(left), bounds.get(right)
+        if p and q:
+            dist = abs(p[i] + p[i + 2] - q[i] - q[i + 2]) / 2
+            need = (p[i + 2] - p[i] + q[i + 2] - q[i]) / 2 + 0.3
+            if 0 < dist < need:
+                for gid in owners[g]:
+                    if gid in lengths:
+                        length = round(lengths[gid] * need / dist, 4)
+                        out[gid] = max(out.get(gid, 0.0), length)
+    return out
+
+
+def crowded_subrow(a: Analysis, gap: float) -> bool:
+    """列内还有并排子图时，扣掉文字与必要间距，每幅平均不到 10 mm 就优先试宽版。"""
+    by_gid = {m.gid: m for m in a.mains}
+    for group in find_subrows(a.mains):
+        row = [by_gid[g] for g in group]
+        space = row[-1].plot[2] - row[0].plot[0]
+        for left, right in zip(row, row[1:]):
+            space -= left.ink[2] - left.plot[2] + gap + right.plot[0] - right.ink[0]
+        if space < 10 * len(row):
+            return True
+    return False
+
+
+def find_subrows(mains: list[MainAxes]) -> list[list[str]]:
+    """跨格图 ABB / ACD 中，宽轴 B 会把 C、D 连成一列。记下列内原本左右并排的轴，顺序以原图为准。"""
+    out = []
+    for row in layout_of(mains):
+        for col in row:
+            if len(col) < 3:
+                continue
+            for band in _cluster(col, 1, 3):
+                if len(band) < 2:
+                    continue
+                band.sort(key=lambda m: m.plot[0])
+                if all(p.plot[2] <= q.plot[0] for p, q in zip(band, band[1:])):
+                    out.append([m.gid for m in band])
+    return out
+
+
 def check(
     a: Analysis,
     *,
@@ -821,6 +1082,7 @@ def check(
     uniform_labels: bool = True,
     classes: dict[str, int] | None = None,
     label_grid: bool = False,
+    subrows: list[list[str]] | None = None,
 ) -> list[dict]:
     """ADR 0199 §十二 的验收（轴这一级），版式从**最终几何**认（`layout_of`），不信求解器的网格：
 
@@ -836,12 +1098,33 @@ def check(
     `label_grid`（求解器回执认了才传）：标签改按「同一行同高、同一列左对齐」验，不再要求离各自文字外沿一样远。"""
     bad: list[dict] = []
     w, h = a.size
-    rows = layout_of(a.mains)
 
     def spread(vals: list[float], metric: str) -> None:
         if len(vals) >= 2 and max(vals) - min(vals) > ALIGN_TOL_MM:
             bad.append({"metric": metric, "delta_mm": round(max(vals) - min(vals), 4)})
 
+    def need(d: float, p: MainAxes, q: MainAxes) -> None:
+        if d < gap - GAP_TOL_MM:
+            bad.append({"metric": "gap", "refs": [p.gid, q.gid], "delta_mm": round(d - gap, 4)})
+
+    # 列内小行先逐个实测，左右顺序按原图，外层再按这一小行的并集验收。
+    # 后文的重叠、留白、插图仍看每一个真实的轴，不用代表框代替。
+    if subrows and find_subrows(a.mains) != subrows:
+        bad.append({"metric": "subrows"})
+    by_gid = {m.gid: m for m in a.mains}
+    for group in subrows or ():
+        children = [by_gid.pop(g) for g in group]
+        spread([m.plot[1] for m in children if not m.equal], "align_top")
+        spread([m.plot[3] for m in children if not m.equal], "align_bottom")
+        for p, q in zip(children, children[1:]):
+            need(q.ink[0] - p.ink[2], p, q)
+        by_gid[group[0]] = MainAxes(
+            group[0],
+            _union([m.plot for m in children]),
+            _union([m.ink for m in children]),
+            all(m.equal for m in children),
+        )
+    rows = layout_of(list(by_gid.values()))
     for r in rows:
         spread([c[0].plot[1] for c in r if not c[0].equal], "align_top")
         spread([c[-1].plot[3] for c in r if not c[-1].equal], "align_bottom")
@@ -853,10 +1136,6 @@ def check(
         if k >= 2 and len(rs) >= 2:
             for i in range(1, k):
                 spread([m.plot[0] for r in rs for m in r[i] if not m.equal], "align_left")
-
-    def need(d: float, p: MainAxes, q: MainAxes) -> None:
-        if d < gap - GAP_TOL_MM:
-            bad.append({"metric": "gap", "refs": [p.gid, q.gid], "delta_mm": round(d - gap, 4)})
 
     for r in rows:
         for left, right in zip(r, r[1:]):
@@ -903,7 +1182,20 @@ def check(
                 bad.append({"metric": metric, "refs": [ga, gb]})
     if a.labels and uniform_labels and label_grid:
         rects = {lab.group: lab.rect for lab in a.labels}
-        lines = [[rects[c[0].gid][1] for c in r if c[0].gid in rects] for r in rows]
+        lines = []
+        for row in rows:
+            tops = []
+            for col in row:
+                m = col[0]
+                label = rects.get(m.gid)
+                if label is None:
+                    continue
+                # 跨行等比例图可以居中。它的序号要么贴着本图，要么仍与第一排共线。
+                if m.row_peers and abs(m.ink[1] - label[3] - LABEL_PAD_MM) <= LABEL_TOL_MM:
+                    continue
+                tops.append(label[1])
+            lines.append(tops)
+        lines += [[rects[g][1] for g in group if g in rects] for group in subrows or ()]
         lines += [
             [rects[m.gid][0] for r in rs for m in r[i] if m.gid in rects]
             for (k, _cls), rs in by_k.items()

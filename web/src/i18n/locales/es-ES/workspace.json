@@ -1290,7 +1290,8 @@
     "quickLayoutDone": "Disposición completada",
     "quickLayoutUnchanged": "La disposición ya está ordenada. No se ha cambiado nada.",
     "quickLayoutUndo": "Deshacer",
-    "quickLayoutTooFew": "Se necesitan al menos dos figuras",
+    "quickLayoutTooFew": "Añade al menos una figura editable con ejes generada por un script.",
+    "quickLayoutFigureCrowded": "No se pudo ajustar «{{name}}». Amplía el lienzo o mueve las anotaciones.",
     "quickLayoutStale": "Las figuras cambiaron. Vuelva a ejecutar la disposición automática.",
     "quickLayoutFailed": "No se pudo completar la disposición y no se cambió nada. Vuelva a intentarlo más tarde.",
     "quickLayoutRenderFailed": "Ahora no se puede generar “{{name}}”. Corríjalo y vuelva a ejecutar la disposición.",
@@ -1316,9 +1317,10 @@
       "text_weight": "grosor de fuente",
       "other": "otros estilos"
     },
-    "quickLayoutPageTooSmall": "Las figuras no caben en este lienzo. Puede ajustarse el tamaño del lienzo para que quepan.",
+    "quickLayoutPageTooSmall": "Falta espacio. Prueba un diseño más ancho o ajusta el lienzo al contenido.",
     "quickLayoutProOutdated": "Actualice primero {{pro}}",
     "quickLayoutFigureObstacle": "Algún elemento no cabía, por lo que no se cambió nada",
+    "quickLayoutNoteHeight": "La figura mide {{height}} mm de alto. El máximo recomendado es de {{limit}} mm. Prueba otro ancho de columna.",
     "quickLayoutNoteInFigure": "Se organizaron los subgráficos dentro de esta figura",
     "quickLayoutIntentGroup": "Las figuras que se van a comparar no podían compartir una fila o una columna, por lo que se organizaron según su posición",
     "quickLayoutIntentSpan": "La figura principal no podía ocupar varias celdas, por lo que se usó una cuadrícula simple",
@@ -1463,7 +1465,7 @@
     "zoomSelection": "Ajustar el zoom a la selección",
     "journalTitle": "Revisado según {{journal}} · abrir las normas de la revista",
     "quickLayout": "Disposición automática",
-    "quickLayoutTip": "Colocar estas figuras y ajustar sus tamaños y etiquetas de una sola vez",
+    "quickLayoutTip": "Ajusta el tamaño y los márgenes y alinea las áreas de trazado de varias figuras",
     "quickLayoutOptions": "Opciones de disposición automática"
   },
   "tutorialChip": {

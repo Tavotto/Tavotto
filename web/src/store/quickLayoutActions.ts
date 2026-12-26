@@ -179,7 +179,7 @@ function involvedPanels(doc: FigureDocument): PanelObject[] {
 
 /**
  * 作用范围里只有一张可排的图（ADR 0199 §十二：按钮做「图内排版」，下拉里的列数不适用）。
- * 与 `runPlan` 用同一组判据（`involvedPanels` / `unlocked` / `resizable`）；图里有没有 ≥ 2 个主坐标轴只有后端渲出 B0 才知道，这里不猜。
+ * 与 `runPlan` 用同一组判据（`involvedPanels` / `unlocked` / `resizable`）；主坐标轴数量由后端渲染后确定。
  */
 export function inFigureScope(doc: FigureDocument): boolean {
   const involved = involvedPanels(doc)
@@ -262,6 +262,17 @@ export function arrangedLayoutOf(res: Extract<QuickLayoutResponse, { ok: true }>
   }
 }
 
+function heightAdvice(res: Extract<QuickLayoutResponse, { ok: true }>): string | undefined {
+  const limit = res.height_advice_mm
+  if (!limit || res.page.h <= limit) return undefined
+  const rounded = Math.round(res.page.h * 10) / 10
+  return translate('status.quickLayoutNoteHeight', {
+    ns: 'workspace',
+    height: rounded > limit ? rounded : res.page.h,
+    limit,
+  })
+}
+
 function noteLine(res: Extract<QuickLayoutResponse, { ok: true }>, specName: string): UiMessage | undefined {
   const seen = new Set<string>()
   const lines: string[] = []
@@ -294,6 +305,8 @@ function noteLine(res: Extract<QuickLayoutResponse, { ok: true }>, specName: str
           : 'status.quickLayoutNoteSpecNotFixed'
     lines.push(translate(key, { ns: 'workspace', label: letterOf(n.ref, res) }))
   }
+  const advice = heightAdvice(res)
+  if (advice) lines.unshift(advice)
   // 多条也只占一行：用「；」连成一句。成文那一刻的语言（胶囊几秒就走，不跟着切语言重翻）
   return lines.length ? literal(lines.join('；')) : undefined
 }
@@ -561,7 +574,7 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
 
   const free = unlocked(involved)
   const solvable = involved.filter((p) => free.has(p.id) && resizable(p))
-  // 只有一张可排的图也发：后端渲出 B0 看它有没有 ≥ 2 个主坐标轴，有就做图内排版（ADR 0199 §十二），没有回 too_few
+  // 只有一张可排的图也发：后端渲出 B0 后区分单主轴与组图（ADR 0199 §十二）
   if (solvable.length < 1) {
     say(note('quickLayoutTooFew'), 'info')
     return 'too_few'
@@ -643,7 +656,9 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
         void useLicenseStore.getState().load()
         return 'not_licensed'
       }
-      sayFailure(res, run)
+      // 操作按钮只能回到发请求的那张画布，即便新画布上正好也有同名对象。
+      if (!sameContext(ctx)) return 'stale'
+      sayFailure(res, run, solvable)
       return res.code === 'too_few' ? 'too_few' : 'failed'
     }
 
@@ -688,7 +703,8 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
       if (run.announce && landsUnchanged(useDocumentStore.getState().doc, okRes, memo)) {
         // 已经整齐：不写文档、不留历史与检查点；worker 停在候选上，重放回原来那份
         replay(sentKeys)
-        say(note('quickLayoutUnchanged'), 'info')
+        const advice = heightAdvice(okRes)
+        say(note('quickLayoutUnchanged'), 'info', { subline: advice ? literal(advice) : undefined })
         return 'unchanged'
       }
       // 排版时间线的自动检查点（ADR 0101 / 0199 §七）：快照同步取，落地之前；没排成、没改动就不留。失败不打扰
@@ -719,15 +735,21 @@ const NAME_CHARS = 24
  * 没排成：一句话说清原因，能替用户走下一步的带一个按钮（不许无声失败、也不许只说「再试一次」）。
  * `page_too_small` → 「自动调整画布」按内容重排；点得出是哪张图的 → 「查看该图」选中它（属性栏里有修复入口）。
  */
-function sayFailure(res: Extract<QuickLayoutResponse, { ok: false }>, run: PlanRun): void {
+function sayFailure(res: Extract<QuickLayoutResponse, { ok: false }>, run: PlanRun, solvable: PanelObject[]): void {
   const doc = useDocumentStore.getState().doc
-  const culprit = (res.refs ?? []).map((id) => doc.objects.find((o) => o.id === id)).find((o): o is PanelObject => o?.type === 'panel')
+  // 固定的位图也可能在选择里。只有一张图送去排版时，图内验收失败即能指回它。
+  const single = solvable.length === 1 && (res.code === 'figure_obstacle' || res.code === 'not_converged')
+  const refs = res.refs?.length ? res.refs : single ? [solvable[0].id] : []
+  const culprit = refs.map((id) => doc.objects.find((o) => o.id === id))
+    .find((o): o is PanelObject => o?.type === 'panel' && solvable.some((p) => p.id === o.id && p.fileId === o.fileId))
   const name = culprit ? ellipsizeName(culprit.fileId.split('/').pop() ?? culprit.fileId, (t) => t.length, NAME_CHARS) : ''
   const at = contextNow()
   const show: StatusAction | undefined = culprit && {
     label: note('quickLayoutShowFigure'),
     run: () => {
-      if (sameContext(at)) useSelectionStore.getState().set([culprit.id])
+      if (!sameContext(at)) return
+      const current = useDocumentStore.getState().doc.objects.find((o) => o.id === culprit.id)
+      if (current?.type === 'panel' && current.fileId === culprit.fileId) useSelectionStore.getState().set([culprit.id])
     },
   }
   if (res.code === 'page_too_small' && run.canvas === 'keep' && run.announce) {
@@ -745,7 +767,9 @@ function sayFailure(res: Extract<QuickLayoutResponse, { ok: false }>, run: PlanR
   if (culprit && res.code === 'render_failed') return say(note('quickLayoutRenderFailed', { name }), 'info', { action: show })
   if (culprit && res.code === 'not_converged' && res.why === 'legend_overlap')
     return say(note('quickLayoutLegendOverlap', { name }), 'info', { action: show })
+  if (culprit && res.code === 'not_converged' && single) return say(note('quickLayoutFigureCrowded', { name }), 'info', { action: show })
   if (culprit && res.code === 'not_converged') return say(note('quickLayoutCrowded', { name }), 'info', { action: show })
+  if (res.code === 'figure_obstacle') return say(note('quickLayoutFigureObstacle'), 'info', { action: show })
   const key =
     res.code === 'too_few'
       ? 'quickLayoutTooFew'
@@ -755,9 +779,7 @@ function sayFailure(res: Extract<QuickLayoutResponse, { ok: false }>, run: PlanR
           ? 'quickLayoutProOutdated'
           : res.code === 'unavailable'
             ? 'quickLayoutUnavailable'
-            : res.code === 'figure_obstacle'
-              ? 'quickLayoutFigureObstacle'
-              : 'quickLayoutFailed'
+            : 'quickLayoutFailed'
   say(note(key, { pro: PRO_NAME }), 'info')
 }
 

@@ -1290,7 +1290,8 @@
     "quickLayoutDone": "Layout concluído",
     "quickLayoutUnchanged": "O layout já está organizado. Nada foi alterado.",
     "quickLayoutUndo": "Desfazer",
-    "quickLayoutTooFew": "São necessárias pelo menos duas figuras",
+    "quickLayoutTooFew": "Adicione pelo menos uma figura editável com eixos gerada por um script.",
+    "quickLayoutFigureCrowded": "Não foi possível ajustar “{{name}}”. Aumente a tela ou mova as anotações.",
     "quickLayoutStale": "As figuras mudaram. Execute o Layout automático novamente.",
     "quickLayoutFailed": "Não foi possível concluir o layout. Nada foi alterado. Tente novamente mais tarde.",
     "quickLayoutRenderFailed": "No momento, não é possível gerar “{{name}}”. Corrija o problema e execute o layout novamente.",
@@ -1316,9 +1317,10 @@
       "text_weight": "peso da fonte",
       "other": "outros estilos"
     },
-    "quickLayoutPageTooSmall": "As figuras não cabem nesta prancheta. É possível redimensionar a prancheta para que caibam.",
+    "quickLayoutPageTooSmall": "Espaço insuficiente. Tente um layout mais largo ou ajuste a tela ao conteúdo.",
     "quickLayoutProOutdated": "Atualize o {{pro}} primeiro",
     "quickLayoutFigureObstacle": "Algo não coube, por isso nada foi alterado",
+    "quickLayoutNoteHeight": "A figura tem {{height}} mm de altura. O máximo recomendado é {{limit}} mm. Tente outra largura de coluna.",
     "quickLayoutNoteInFigure": "Os subgráficos desta figura foram organizados",
     "quickLayoutIntentGroup": "Não foi possível colocar as figuras a comparar na mesma linha ou coluna, por isso elas foram organizadas por posição",
     "quickLayoutIntentSpan": "Não foi possível estender a figura principal por várias células, por isso foi usada uma grade simples",
@@ -1463,7 +1465,7 @@
     "zoomSelection": "Aplicar zoom na seleção",
     "journalTitle": "Verificado conforme {{journal}} · abrir perfil do periódico",
     "quickLayout": "Layout automático",
-    "quickLayoutTip": "Organizar a posição, o tamanho e os rótulos destas figuras de uma só vez",
+    "quickLayoutTip": "Ajustar o tamanho e as margens e alinhar as áreas de plotagem das figuras",
     "quickLayoutOptions": "Opções de layout automático"
   },
   "tutorialChip": {

@@ -1202,7 +1202,8 @@
     "quickLayoutDone": "已完成排版",
     "quickLayoutUnchanged": "版面已经整齐，未作改动",
     "quickLayoutUndo": "撤销",
-    "quickLayoutTooFew": "至少要两张图",
+    "quickLayoutTooFew": "请添加至少一张含有坐标轴的可编辑脚本图。",
+    "quickLayoutFigureCrowded": "「{{name}}」排不开。请尝试增大画布或调整标注位置。",
     "quickLayoutStale": "图形已发生变化，请重新执行一键排版。",
     "quickLayoutFailed": "本次排版未能完成，图形未作改动，请稍后重试。",
     "quickLayoutRenderFailed": "「{{name}}」暂时无法生成，修复后即可排版。",
@@ -1226,9 +1227,10 @@
       "text_weight": "字重",
       "other": "其他样式"
     },
-    "quickLayoutPageTooSmall": "当前画布放不下这几张图，可让画布随内容调整。",
+    "quickLayoutPageTooSmall": "当前画布空间不足，请尝试更宽的版面或让画布随内容调整。",
     "quickLayoutProOutdated": "请先更新 {{pro}}",
     "quickLayoutFigureObstacle": "有元素放不下，未排版",
+    "quickLayoutNoteHeight": "图高 {{height}} mm，建议不超过 {{limit}} mm。可调整栏宽后重排。",
     "quickLayoutNoteInFigure": "这次排的是图内子图",
     "quickLayoutIntentGroup": "要比较的几张图排不到同一行或同一列，已按位置顺序排好",
     "quickLayoutIntentSpan": "主图放不下跨格，已按普通网格排好",
@@ -1397,7 +1399,7 @@
     "zoomSelection": "缩放到选中对象",
     "journalTitle": "按「{{journal}}」检查 · 点开期刊规范",
     "quickLayout": "一键排版",
-    "quickLayoutTip": "一次排好这几张图的位置、大小和标签",
+    "quickLayoutTip": "自动调整图幅和留白，多张图时对齐绘图区",
     "quickLayoutOptions": "一键排版选项"
   },
   "tutorialChip": {
