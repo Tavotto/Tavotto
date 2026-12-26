@@ -201,7 +201,7 @@ function Toast({
   const tall = error && !plain && typeof subline === 'string'
   const listed = !!details?.open
   // 一句一行的几句提示，或展开了清单：排成多行卡片，不做成大胶囊
-  const stacked = !error && typeof subline === 'string' && subline.includes('\n')
+  const stacked = !error && (text.includes('\n') || (typeof subline === 'string' && subline.includes('\n')))
   const card = listed || stacked
   return (
     <div
@@ -230,6 +230,7 @@ function Toast({
         tall && 'max-w-[min(640px,100%)] flex-wrap justify-end gap-y-0.5 rounded-panel py-2',
         // 多行卡片：圆角按卡片走，图标与按钮钉在第一行的中线上（展开清单时它们不挪位）
         stacked && 'max-w-[min(640px,100%)]',
+        listed && 'flex-wrap gap-y-0',
         card &&
           'items-start rounded-panel py-2 [&>[aria-label]]:mt-0.5 [&>[data-toast-action]]:-mt-0.5 [&>[data-toast-details]]:-mt-0.5 [&>span:first-child]:mt-1',
         'toast-stack',
@@ -268,15 +269,6 @@ function Toast({
               <span data-toast-subline="" className={cn('min-w-0 whitespace-pre-line text-xs leading-4 text-ink-2', (details || stacked) && 'text-pretty')}>
                 {typeof subline === 'string' ? subline : <PathSentence sentence={subline.sentence} path={subline.path} />}
               </span>
-            )}
-            {listed && (
-              <ul data-toast-list="" className="mt-2 max-h-40 overflow-y-auto border-t border-line pt-1.5 text-xs leading-5 text-ink-2">
-                {details!.items.map((item) => (
-                  <li key={item} className="flex min-w-0">
-                    <MiddleEllipsis text={item} className="flex-1" />
-                  </li>
-                ))}
-              </ul>
             )}
           </div>
         ) : (
@@ -328,6 +320,16 @@ function Toast({
         >
           <X size={ICON_SIZE.sm} />
         </Button>
+      )}
+      {listed && (
+        // 清单另起一行占满卡片内容宽度（左缘与正文对齐）；contain 让长名字不撑宽卡片
+        <ul data-toast-list="" className="order-last mt-2 mr-1 ml-6 max-h-40 basis-full overflow-y-auto border-t border-line pt-1.5 text-xs leading-5 text-ink-2 [contain:inline-size]">
+          {details!.items.map((item) => (
+            <li key={item} className="flex min-w-0">
+              <MiddleEllipsis text={item} className="flex-1" />
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   )

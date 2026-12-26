@@ -285,7 +285,7 @@ function SaveOriginCopyItem() {
         : result.widened_columns?.length
         ? msg('topbar.originCopySavedWithDouble', { file: result.file, columns: result.widened_columns.join(', ') }, 'workspace')
         : msg('topbar.originCopySaved', { file: result.file }, 'workspace')
-      useUiStore.getState().setStatus(saved, result.nothing_written ? 'info' : 'done', {
+      useUiStore.getState().setStatus(saved, result.nothing_written || notSaved || skipped.length ? 'info' : 'done', {
         subline,
         list,
         // 这几项要用户核对：不自己走
