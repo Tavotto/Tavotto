@@ -2147,6 +2147,74 @@ def fit_ylabels(fig, floor=None):
     return moved
 
 
+def fit_xlabels(fig, floor=None):
+    """横轴标题越过画布左右边界时才折行。纵轴标题较宽时中心偏右，即使总宽小于图宽也可能被裁掉。
+    优先保留单词和单位。按实际字框判定，不假设英文字母和汉字等宽。
+    """
+    changed = False
+    for ax in fig.axes:
+        label = ax.xaxis.label
+        text = label.get_text()
+        if not text or not label.get_visible() or label.get_rotation() % 180:
+            continue
+
+        box = label.get_window_extent()
+        if box.x0 >= fig.bbox.x0 + 1 and box.x1 <= fig.bbox.x1 - 1:
+            continue
+
+        def fits():
+            # 折行会改变坐标区高度，纵轴标题可能随之再折一行并将中心推向右侧。
+            # 用当前坐标区的宽度限制新行，同时给重排和不同导出分辨率留一个字的余量。
+            box = label.get_window_extent()
+            pad = label.get_fontsize() * fig.dpi / 72
+            return (
+                box.width <= ax.bbox.width
+                and box.x0 >= fig.bbox.x0 + pad
+                and box.x1 <= fig.bbox.x1 - pad
+            )
+
+        changed = True
+        # 同一行内的空格和下划线不丢。原有的换行照旧，数学片段和括号里的单位不拆。
+        parts = text.split("\n")
+        choices = []
+        for part in parts:
+            protected = set()
+            for match in re.finditer(r"\$[^$]*\$|[(（][^()（）]*[)）]", part):
+                protected.update(range(match.start() + 1, match.end()))
+            valid = [i for i in range(1, len(part)) if i not in protected]
+            natural = [i for i in valid if part[i - 1] in " _" and part[i] not in " (（"]
+            choices.append((natural, valid))
+
+        best = (label.get_window_extent().width, text)
+        for mode in (0, 1):
+            for lines in range(2, 5):
+                rows = []
+                for part, cuts in zip(parts, choices):
+                    places = cuts[mode]
+                    # 取距等分点最近的词界，限制在四行内，避免枚举长列名的所有断法。
+                    selected = {
+                        min(places, key=lambda pos: abs(pos * lines - k * len(part)))
+                        for k in range(1, lines)
+                        if places
+                    }
+                    edges = [0, *sorted(selected), len(part)]
+                    rows.extend(part[i:j].rstrip() for i, j in zip(edges, edges[1:]))
+                proposed = "\n".join(rows)
+                label.set_text(proposed)
+                width = label.get_window_extent().width
+                if width < best[0]:
+                    best = (width, proposed)
+                if fits():
+                    break
+            if fits():
+                break
+        if not fits():
+            label.set_text(best[1])
+            while not fits() and label.get_fontsize() - 0.5 >= (floor or 6.0):
+                label.set_fontsize(label.get_fontsize() - 0.5)
+    return changed
+
+
 def fit_vertical_labels(fig, max_width=None):
     """竖排到字号下限仍有相邻标签重叠时，量实际字框再加宽。受期刊图宽限制，未指定时至多两倍。"""
     width, height = fig.get_size_inches()
@@ -2191,6 +2259,10 @@ def fit_fonts(fig, floor=None, step=0.5, max_width=None):
         if fit_ylabels(fig, floor):  # 刻度转了、坐标区矮了：标题按新的高度再量一次
             fig.tight_layout()
         fit_vertical_labels(fig, max_width)
+    if fit_xlabels(fig, floor):
+        fig.tight_layout()
+        if fit_ylabels(fig, floor):
+            fig.tight_layout()
     if floor is None:
         return
 
@@ -2534,6 +2606,7 @@ RUNTIME_FUNCTIONS = (
     ticks_touch,
     fit_category_ticks,
     fit_ylabels,
+    fit_xlabels,
     fit_vertical_labels,
     fit_fonts,
     signif_marks,
