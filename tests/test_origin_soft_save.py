@@ -1,5 +1,6 @@
 """Saving an Origin copy writes what it can and names everything it could not."""
 
+import dataclasses
 import random
 from pathlib import Path
 
@@ -475,7 +476,12 @@ def test_a_redraw_that_breaks_down_asks_to_retry(project, monkeypatch, broke):
     def fail(*args, **kwargs):
         raise broke
 
-    monkeypatch.setattr(m._OriginPagePlan, "reopen", fail)
+    plan = m._plan_origin_page
+    monkeypatch.setattr(
+        m,
+        "_plan_origin_page",
+        lambda *args: dataclasses.replace(plan(*args), reopen=fail),
+    )
     response = client.post("/api/assets/origin-copy", json=body)
     assert response.status_code == 409, response.get_json()
     said = response.get_json()
