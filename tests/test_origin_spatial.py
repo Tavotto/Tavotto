@@ -2476,3 +2476,35 @@ def test_saved_floor_band_names_with_one_literal_colour_replay_unchanged():
         if field["prop"] == "color" and element["gid"].startswith("axes_0.texts_")
     ]
     assert colours.count("#ff0000") == len(group["items"])
+
+
+@pytest.mark.parametrize("name, page", [("3DConLine", "Graph2"), ("3DBar2Plane", "Graph1")])
+def test_every_unfilled_floor_edge_is_drawn_in_frame_ink(name, page):
+    source, chart, patches, _ = originchart.import_page(
+        (FIXTURES / f"{name}.opju").read_bytes(), ENGINE, page=page
+    )
+    box = list(map(float, ET.fromstring(source).get("viewBox").split()))
+
+    def strokes(former_looks=()):
+        fragment = svgchart.scaffold_fragment(
+            chart["model"],
+            dict(view_box=box, w_pt=box[2], h_pt=box[3]),
+            patches=patches,
+            legend=chart["binding"]["legend"],
+            render_profile=chartprofile.NATIVE_PROFILE,
+            former_looks=former_looks,
+        )["fragment"]
+        guides = ET.fromstring(fragment).find(".//*[@id='axes_0.artists_0']")
+        for path in guides.iter():
+            style = path.get("style", "").replace(" ", "")
+            if path.get("d") and "stroke:#" in style:
+                xy = np.array(re.findall(r"[-.0-9]+", path.get("d")), float).reshape(-1, 2)
+                yield re.search(r"stroke:(#\w+)", style)[1], "fill:none" in style, xy
+
+    # The earlier drawing closed the floor with one grey quadrilateral.
+    ((_, _, floor),) = [s for s in strokes(["bare_floor"]) if s[0] == "#666666" and s[1]]
+    frame = [xy for ink, _, xy in strokes() if ink == "#000000"]
+    for edge in zip(floor[:4], np.roll(floor[:4], -1, axis=0), strict=True):
+        assert any(
+            all(np.linalg.norm(xy - end, axis=1).min() < 0.5 for end in edge) for xy in frame
+        ), edge
