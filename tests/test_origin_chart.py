@@ -5247,7 +5247,7 @@ def test_full_circle_outer_ticks_follow_the_far_angular_axis_and_older_panels_st
             patches=patches,
             render_profile=chartprofile.NATIVE_PROFILE,
         )["fragment"]
-        return ElementTree.tostring(ElementTree.fromstring(fragment)).count(b"<ns0:use ")
+        return sum(e.tag.endswith("}use") for e in ElementTree.fromstring(fragment).iter())
 
     older = {k: v for k, v in polar.items() if k != "angular_rim"}
     model = chart["model"]
@@ -5362,7 +5362,7 @@ def test_overcrowded_outer_minor_ticks_are_left_out_without_stalling():
             patches=patches,
             render_profile=chartprofile.NATIVE_PROFILE,
         )["fragment"]
-        return ElementTree.tostring(ElementTree.fromstring(fragment)).count(b"<ns0:use ")
+        return sum(e.tag.endswith("}use") for e in ElementTree.fromstring(fragment).iter())
 
     started = time.perf_counter()
     # 1 度一根辐线、每格 255 个次刻度约 9.2 万根：只画主刻度

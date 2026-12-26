@@ -29,6 +29,7 @@ ORDER = (
     "chord_labels",
     "open_grid_ends",
     "title_perspective",
+    "edge_tick_room",
 )
 
 _applied: set[str] = set()
