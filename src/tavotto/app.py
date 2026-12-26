@@ -3305,9 +3305,9 @@ def _save_origin_with_notes(pages, original):
     plans, outcomes = [], []
     for body, hot, embedded in displayed:
         name = body["origin_source"].get("page")
-        hints = []
+        hints, declared = [], {}
 
-        def attempt(dropped, body=body, hot=hot, embedded=embedded, hints=hints):
+        def attempt(dropped, body=body, hot=hot, embedded=embedded, hints=hints, declared=declared):
             try:
                 reduced = originsoftsave.without(body, embedded, dropped)
                 if dropped:
@@ -3344,7 +3344,9 @@ def _save_origin_with_notes(pages, original):
                 return None, "layer_scope"
             except probing as exc:
                 LOG.info("Origin copy attempt refused: %s", type(exc).__name__, exc_info=True)
-                hints.extend(("style", gid, prop) for gid, prop in getattr(exc, "items", ()))
+                named = [("style", gid, prop) for gid, prop in getattr(exc, "items", ())]
+                hints.extend(named)
+                declared.update(dict.fromkeys(named, getattr(exc, "reason", "unsupported")))
                 return None, "unsupported"
             return (plan, trial), None
 
@@ -3354,7 +3356,7 @@ def _save_origin_with_notes(pages, original):
         if result is None and items:
             isolation = originsoftsave.Isolation(items, attempt)
             result, dropped = isolation.run(hints)
-            reasons = isolation.reasons
+            reasons = {**isolation.reasons, **{k: v for k, v in declared.items() if k in dropped}}
         elif result is None:
             dropped = items
         if result is None:

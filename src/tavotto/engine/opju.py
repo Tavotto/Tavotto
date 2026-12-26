@@ -36,6 +36,18 @@ class OriginFormatError(ValueError):
         self.code = self.codes[0] if self.codes else None
 
 
+def not_written(message: str, *items: tuple[str, str], reason: str = "unsupported"):
+    """The error to raise when these ``(gid, prop)`` changes have no native form.
+
+    Saving a copy then leaves out only them and lists each one with ``reason``.
+    Raising any other ``ValueError`` is safe too: the copy isolates the change by
+    probing, which is slower and reports the reason ``unsupported``.
+    """
+    error = OriginFormatError(message)
+    error.items, error.reason = tuple(items), reason
+    return error
+
+
 class LinePen(NamedTuple):
     style: str
     grouped: list[float]  # Centre-line lengths used by row groups and floating plots.

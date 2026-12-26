@@ -34,6 +34,7 @@ from .opju import (
     encode_varint as _varbytes,
     graph_preview_spans,
     indexed_text_frame,
+    not_written,
     preview_directory as _preview_directory,
     record_frame,
     sparse,
@@ -1304,9 +1305,7 @@ def _edit_fields(requested, canonical, fields, scaffold, grid_frames, grid_scale
             yield gid, prop, value, field
     if unavailable:
         gid, prop = unavailable[0]
-        error = OriginFormatError(f"Native save is not available for {gid}.{prop}")
-        error.items = tuple(unavailable)
-        raise error
+        raise not_written(f"Native save is not available for {gid}.{prop}", *unavailable)
 
 
 @dataclasses.dataclass

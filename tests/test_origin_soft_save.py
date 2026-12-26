@@ -6,6 +6,7 @@ from pathlib import Path
 from support.origin_http import post_origin_binding, read_origin_copy, worksheet_tsv
 from tavotto import app as m
 from tavotto.engine import originsoftsave, originwrite
+from tavotto.engine.opju import not_written
 from test_chart_native_api import _render, project as _native_project
 
 project = _native_project
@@ -263,3 +264,25 @@ def test_a_changed_grid_cell_is_reported_by_its_position():
         {"grids": {"grid1": grid}}, {"grids": {"grid1": other}}
     )
     assert entry["wanted"] == {"values.0.1": 5.0} and entry["actual"] == {"values.0.1": 6.0}
+
+
+def test_a_declared_refusal_drops_only_that_change_and_keeps_its_reason(project, monkeypatch):
+    client, _ = project
+    page = _page(client, IRIS, "iris.opju")
+    refused = ("axes_0.lines_1", "color")
+    plan = originwrite.plan_records
+
+    def declaring(*args, **kwargs):
+        patches = args[4]
+        if any((p["gid"], p["prop"]) == refused and p["value"] == "#985691" for p in patches):
+            raise not_written("declared by a test", refused, reason="too_large")
+        return plan(*args, **kwargs)
+
+    monkeypatch.setattr(originwrite, "plan_records", declaring)
+    body, _ = _shown(client, page, [_patch(*refused, "#985691"), _patch("axes_0", "xlim", [4, 9])])
+    result = _save(client, body)
+    entries = {(e["gid"], e["prop"]): e["reason"] for e in result["not_saved"]}
+    assert entries[refused] == "too_large"
+    assert ("axes_0", "xlim") not in entries
+    _, cold = _reopen(client, read_origin_copy(result))
+    assert _values(cold["manifest"])["axes_0", "xlim"] == [4, 9]
