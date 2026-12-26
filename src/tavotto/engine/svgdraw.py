@@ -308,17 +308,7 @@ def _fit_text(o: dict) -> dict:
     """导入器按估的字宽定框；换成量出来的宽度，不让它折行。对齐的那一边不动。"""
     out = dict(o)
     out["sizePt"] = min(max(float(o["sizePt"]), MIN_TEXT_PT), MAX_TEXT_PT)
-    w = drawink.width(out)
-    shift = {"left": 0.0, "center": 0.5, "right": 1.0}[o["align"]]
-    if not o.get("rotationDeg"):
-        out["x"] = o["x"] + (o["w"] - w) * shift
-    else:  # 绕中心转：沿文字的方向挪
-        d = (o["w"] - w) * (shift - 0.5)
-        t = math.radians(float(o["rotationDeg"]))
-        cx = o["x"] + o["w"] / 2 + d * math.cos(t)
-        out["x"], out["y"] = cx - w / 2, o["y"] + d * math.sin(t)
-    out["w"] = w
-    return out
+    return drawink.fit(out)
 
 
 def _is_backdrop(o: dict, page: dict | None) -> bool:
