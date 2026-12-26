@@ -528,6 +528,35 @@ def test_inline_byte_budget_only_collects_nonshared_layers_leaving_shared_scatte
     assert len(shared) == 1 and not shared[0]["should_rasterize"], plan["costs"]
 
 
+def test_long_smooth_unfilled_line_collection_stays_vector(cases):
+    """PR #3580 评审反例 1：6 × 60 000 点无填充平滑 `LineCollection` 在 SVG 后端会走
+    `path.should_simplify` 压缩到几十 KB，不得按未简化顶点计 7.55 MiB 而误转 hybrid；
+    对照：同等 6 × 60 000 点带填充（`facecolor` 非空，后端关闭简化）仍需被拦进 hybrid。"""
+    smooth = cases["long_smooth_line_collection"]
+    assert smooth["mode"] == pb.MODE_VECTOR, smooth["detail"]
+    assert smooth["reason"] == pb.REASON_NORMAL
+    assert smooth["rasterized_artist_count"] == 0
+    assert smooth["estimated_inline_bytes"] == 0
+
+    filled = cases["long_filled_line_collection"]
+    assert filled["estimated_inline_bytes"] > pb.TOTAL_VECTOR_INLINE_BYTES_TRIGGER
+    assert filled["mode"] == pb.MODE_HYBRID, filled["detail"]
+    assert filled["reason"] == pb.REASON_COMPLEXITY_BUDGET
+    assert filled["vector_inline_bytes"] <= pb.TOTAL_VECTOR_INLINE_BYTES_BUDGET
+
+
+def test_masked_heterogeneous_collection_preserves_large_surviving_polygon(cases):
+    """PR #3580 评审反例 2：100 条多边形里唯一有限偏移对应 500 000 顶点巨型多边形、其余
+    99 条 5 顶点被 NaN 遮掉——不得按均值缩减成 ~5 005 顶点而漏判。"""
+    plan = cases["masked_heterogeneous_polycollection"]
+    assert plan["estimated_primitives"] == 1
+    assert plan["estimated_vertices"] >= 500_000, plan
+    assert plan["estimated_inline_bytes"] > pb.TOTAL_VECTOR_INLINE_BYTES_TRIGGER, plan
+    assert plan["mode"] == pb.MODE_HYBRID, plan["detail"]
+    assert plan["reason"] == pb.REASON_COMPLEXITY_BUDGET
+    assert plan["rasterized_families"] == ["poly"]
+
+
 def test_vertex_sampling_covers_the_whole_collection_not_just_one_end(probe):
     """**异构 collection 上的顶点抽样不许只看一端——两端都不许。**
 

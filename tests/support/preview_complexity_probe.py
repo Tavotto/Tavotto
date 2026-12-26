@@ -333,6 +333,44 @@ def _fig_mixed_sized_and_shared_scatter():
     return fig
 
 
+def _fig_long_line_collection(*, filled: bool = False):
+    """6 子图 × 60 000 点平滑 `LineCollection`（PR #3580 评审反例）：
+    无填充时 SVG 后端走 `path.should_simplify`，实际仅 ~0.07 MiB 应保持 vector；
+    有填充时后端关闭简化（两段各 30 000 点走 `draw_path_collection`），实际 ~9 MiB 应被拦进 hybrid。"""
+    from matplotlib.collections import LineCollection
+
+    fig, axes = plt.subplots(2, 3, figsize=(12.0, 7.2))
+    x = np.linspace(0.0, 10.0, 60_000)
+    seg = np.column_stack([x, np.sin(x)])
+    segs = [seg[:30_000], seg[30_000:]] if filled else [seg]
+    for ax in axes.flat:
+        kw = {"facecolor": "C0"} if filled else {}
+        lc = LineCollection(segs, **kw)
+        ax.add_collection(lc)
+        ax.autoscale()
+    return fig
+
+
+def _fig_masked_heterogeneous_polycollection():
+    """异构多边形集合带 NaN 偏移（PR #3580 评审反例）：100 个多边形里唯一有限偏移
+    对应 500 000 顶点的巨型多边形，其余 99 个 5 顶点小多边形被 NaN 遮掉——不得按均值
+    缩减成 ~5 005 顶点而漏判。"""
+    rng = np.random.default_rng(3580)
+    fig, ax = plt.subplots(figsize=(4.0, 3.0))
+    theta = np.linspace(0.0, 2.0 * np.pi, 500_000, endpoint=False)
+    big_poly = np.column_stack([np.cos(theta), np.sin(theta)])
+    small_poly = np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0], [0.0, 0.0]])
+    verts = [big_poly] + [small_poly for _ in range(99)]
+    offsets = np.full((100, 2), np.nan)
+    offsets[0] = (0.0, 0.0)
+    poly = PolyCollection(verts, offsets=offsets, offset_transform=ax.transData)
+    poly.set_facecolor(rng.random((100, 3)))
+    ax.add_collection(poly)
+    ax.set_xlim(-2, 2)
+    ax.set_ylim(-2, 2)
+    return fig
+
+
 def _fig_issue181(n: int):
     import issue_181_large_pcolormesh as fx
 
@@ -377,6 +415,9 @@ def _cases(issue181_n: int) -> dict:
             panels=6, points=3000, mask_kind="all_masked"
         ),
         "mixed_sized_and_shared_scatter": _fig_mixed_sized_and_shared_scatter,
+        "long_smooth_line_collection": lambda: _fig_long_line_collection(filled=False),
+        "long_filled_line_collection": lambda: _fig_long_line_collection(filled=True),
+        "masked_heterogeneous_polycollection": _fig_masked_heterogeneous_polycollection,
         "small_polycollection": _fig_small_polycollection,
         "large_polycollection": _fig_large_polycollection,
         "small_contour": _fig_small_contour,

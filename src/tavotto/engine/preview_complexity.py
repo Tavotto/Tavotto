@@ -386,6 +386,76 @@ def _materialised_paths(coll):
         return None
 
 
+def _collection_may_simplify(coll) -> bool:
+    """`RendererSVG.draw_path` 里的简化前置：`rgbFace is None and gc.get_hatch_path() is None`。
+
+    无填充且无 hatch 的集合（默认 `LineCollection`、含 `array` 边色的 `LineCollection`、
+    `facecolor='none'` 的 `PolyCollection`）在 SVG 后端会对 `path.should_simplify` 为真的长
+    路径做简化（实测 6 × 60 000 点折线实际仅 0.04–0.81 MiB，按原始顶点算却高达 7.55 MiB）。
+    有填充（含透明 `facecolor=(1,0,0,0)` 或 `PolyCollection(array=...)`）或带 hatch 时后端
+    跳过简化（实测 1.45–1.52 MiB/条），此时返回 `False` 照常按原始顶点计内联字节。
+    """
+    try:
+        return _len0(coll.get_facecolor()) == 0 and coll.get_hatch() is None
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _inspect_paths(paths, *, skip_simplifiable: bool) -> tuple[int, bool, bool, int, int]:
+    """单遍抽样扫描 `paths`，返回 `(total_verts, exact, uniform_verts, unsimp_paths, unsimp_verts)`。
+
+    * `uniform_verts`：仅当逐条数完（`exact=True`）且全部 path 顶点数完全一致时为 `True`
+      （单 path 散点与等长线段/多边形均成立；抽样或任一条顶点数不同时为 `False`）。
+      带 mask/NaN 偏移的异构集合（如 1 条 500 000 顶点多边形存活 + 99 条 5 顶点被 mask）
+      不能按 `n_drawn / n_paths` 均价缩减，必须保守保留全量（PR #3580）。
+    * `unsimp_paths` / `unsimp_verts`：当 `skip_simplifiable=True` 时剔除
+      `path.should_simplify` 为真的可简化长路径；短线段（如 2 顶点）`should_simplify`
+      本身为 `False`，仍按全价计内联字节。
+    """
+    n = len(paths)
+    if n == 0:
+        return 0, True, True, 0, 0
+    exact = n <= _VERTEX_SAMPLE_PATHS
+    if exact:
+        sample = paths
+    else:
+        # **等距跨全序列**，不是前缀（见 `_VERTEX_SAMPLE_PATHS`）。用浮点步长
+        # 取整而不是 `paths[::step]`：整数步长在 n 不是整倍数时取样条数会飘，
+        # 而条数一飘，下面那个 `total / len(sample) * n` 的放大系数就跟着飘。
+        step = n / _VERTEX_SAMPLE_PATHS
+        sample = [paths[min(n - 1, int(i * step))] for i in range(_VERTEX_SAMPLE_PATHS)]
+    total = 0
+    first_v: int | None = None
+    uniform = exact
+    unsimp_paths = 0
+    unsimp_verts = 0
+    for p in sample:
+        try:
+            v = len(p.vertices)
+        except Exception:  # noqa: BLE001
+            uniform = False
+            continue
+        total += v
+        if first_v is None:
+            first_v = v
+        elif v != first_v:
+            uniform = False
+        if skip_simplifiable and bool(getattr(p, "should_simplify", False)):
+            continue
+        unsimp_paths += 1
+        unsimp_verts += v
+    if exact:
+        return total, True, uniform, unsimp_paths, unsimp_verts
+    scale = n / len(sample)
+    return (
+        round(total * scale),
+        False,
+        False,
+        round(unsimp_paths * scale),
+        round(unsimp_verts * scale),
+    )
+
+
 def _vertices_in_paths(paths) -> tuple[int, bool]:
     """(这些 path 的顶点总数, 是不是逐条数出来的)。见 `_VERTEX_SAMPLE_PATHS`。
 
@@ -412,26 +482,8 @@ def _vertices_in_paths(paths) -> tuple[int, bool]:
     在**——空的那两个照样是 DOM 节点。第一版按「非空」算，对拍当场把它抓成
     模型比后端**少** 2 个，那是错的那个方向。
     """
-    n = len(paths)
-    if n == 0:
-        return 0, True
-    if n <= _VERTEX_SAMPLE_PATHS:
-        sample = paths
-    else:
-        # **等距跨全序列**，不是前缀（见 `_VERTEX_SAMPLE_PATHS`）。用浮点步长
-        # 取整而不是 `paths[::step]`：整数步长在 n 不是整倍数时取样条数会飘，
-        # 而条数一飘，下面那个 `total / len(sample) * n` 的放大系数就跟着飘。
-        step = n / _VERTEX_SAMPLE_PATHS
-        sample = [paths[min(n - 1, int(i * step))] for i in range(_VERTEX_SAMPLE_PATHS)]
-    total = 0
-    for p in sample:
-        try:
-            total += len(p.vertices)
-        except Exception:  # noqa: BLE001
-            continue
-    if n <= _VERTEX_SAMPLE_PATHS:
-        return total, True
-    return round(total / len(sample) * n), False
+    total, exact, _, _, _ = _inspect_paths(paths, skip_simplifiable=False)
+    return total, exact
 
 
 def _single_shape_blit(coll, paths) -> bool:
@@ -651,7 +703,10 @@ def _cost_collection(coll, family: str, paths) -> ArtistPreviewCost:
         n_transforms = _len0(coll.get_transforms())
     except Exception:  # noqa: BLE001
         n_transforms = 0
-    verts_in_paths, exact = _vertices_in_paths(paths)
+    may_simplify = _collection_may_simplify(coll)
+    verts_in_paths, exact, uniform_verts, unsimp_paths, unsimp_verts = _inspect_paths(
+        paths, skip_simplifiable=may_simplify
+    )
     # `RendererBase._iter_collection` 循环的次数：
     #     Npath_ids = max(len(paths), len(all_transforms))
     #     N         = max(Npath_ids, len(offsets))
@@ -681,10 +736,33 @@ def _cost_collection(coll, family: str, paths) -> ArtistPreviewCost:
         vertices = 0 if (single_blit and n_offsets == 0) else verts_in_paths
         inline_bytes = 0
     elif n_paths and n_drawn:
-        # 逐个内联：每个真会画出的实例各摊一遍平均顶点数（n_drawn == n_paths 时
-        # 正好回到「逐条数出来的那个和」）。
-        vertices = round(verts_in_paths / n_paths * n_drawn)
-        inline_bytes = _inline_path_bytes(n_drawn, vertices)
+        scaled_verts = round(verts_in_paths / n_paths * n_drawn)
+        # 逐个内联：仅当全部 path 顶点数一致（如单 marker 散点或等长线段）或没有偏移被
+        # mask 掉时，按 `n_drawn / n_paths` 缩放才准确；异构集合带 mask 时存活的可能是
+        # 那条 500 000 顶点的巨型多边形，必须保守保留全量（PR #3580）。
+        if uniform_verts or n_drawn == n_raw_instances:
+            vertices = scaled_verts
+        else:
+            vertices = max(verts_in_paths, scaled_verts)
+        if unsimp_paths <= 0:
+            # 全部路径均无填充、无 hatch 且 `path.should_simplify` 为真（如长平滑
+            # `LineCollection`）：SVG 后端会显著简化，按 `Line2D` 同口径不计内联字节。
+            inline_bytes = 0
+        else:
+            uniform_inline = uniform_verts and unsimp_paths == n_paths
+            if uniform_inline or n_drawn == n_raw_instances:
+                inline_prims = (
+                    n_drawn if unsimp_paths == n_paths else round(unsimp_paths / n_paths * n_drawn)
+                )
+                inline_verts = (
+                    vertices if unsimp_paths == n_paths else round(unsimp_verts / n_paths * n_drawn)
+                )
+            else:
+                inline_prims = max(
+                    min(unsimp_paths, n_drawn), round(unsimp_paths / n_paths * n_drawn)
+                )
+                inline_verts = max(unsimp_verts, round(unsimp_verts / n_paths * n_drawn))
+            inline_bytes = _inline_path_bytes(inline_prims, inline_verts)
     else:
         vertices = 0
         inline_bytes = 0
