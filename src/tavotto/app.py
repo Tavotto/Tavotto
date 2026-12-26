@@ -9405,6 +9405,11 @@ def _produce_edited_script(job, tmp_dir: Path):
             version=engine_updater.current_version(),
             shown_index=shown_index,
             source_stem=script_path.stem,
+            pdf_dpi=(
+                job.request.ppi or engine_exportreq.PPI_DEFAULT
+                if engine_exportreq.FORMAT_PDF in job.request.formats
+                else None
+            ),
         )
         target = tmp_dir / "edited-script.py"
         target.write_bytes(adjusted.data)

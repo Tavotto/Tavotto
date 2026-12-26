@@ -20,6 +20,7 @@ import io
 import json
 import os
 import subprocess
+import textwrap
 from pathlib import Path
 
 import pymupdf
@@ -1059,6 +1060,218 @@ def test_savefig_named_after_the_file_works_under_the_delivered_name(
             actual = (folder / name).with_suffix(".pdf")
             assert actual.is_file() and not (folder / "Fig1.pdf").exists()
             assert _largest_channel_diff(actual, exported / "Fig1.pdf") <= _SNAP_NOISE
+    finally:
+        _close_project(m, figs)
+
+
+_COMPOSED = """\
+from pathlib import Path
+import matplotlib.pyplot as plt
+
+def main():
+    fig, axes = plt.subplots(1, 2, figsize=(3.6, 2.3), layout=LAYOUT)
+    for i, ax in enumerate(axes):
+        ax.set_title(("(a) Signal", "(b) Control")[i], loc="left")
+        ax.plot([0, 1, 2], [0, i + 1, 0.5])
+        ax.set(xlabel="Time (s)", ylabel="Power (W)", xticks=[0, 1, 2], yticks=[0, 1, 2])
+    fig.savefig(Path(__file__).with_suffix(".pdf"), bbox_inches=CROP)
+
+if __name__ == "__main__":
+    main()
+"""
+
+
+def _layout_patches():
+    # 故意把图幅排在最后，和前端多次操作累积的覆盖一样。引擎先定图幅、再落子图。
+    return [
+        {"gid": "axes_0.title_left", "prop": "text", "value": "(e) Signal"},
+        {"gid": "axes_1", "prop": "position", "value": [0.59, 0.22, 0.35, 0.61]},
+        {"gid": "axes_1.title_left", "prop": "text", "value": "(f) Control"},
+        {"gid": "axes_0", "prop": "position", "value": [0.09, 0.22, 0.35, 0.61]},
+        {"gid": "figure", "prop": "size_mm", "value": [146.3, 75.1]},
+    ]
+
+
+def _assert_layout_pdf(tmp_path, monkeypatch, script, edits):
+    m, figs = _open_project(tmp_path, monkeypatch, script, script_name="Fig1.py")
+    try:
+        before = {p: _sha(figs / p) for p in _tree(figs)}
+        body = _export(m.app.test_client(), edits)
+        assert body["status"] == "done", body
+        item = _script_output(body)
+        assert item["script_report"] == {"written": len(edits), "skipped": []}
+        assert before == {p: _sha(figs / p) for p in _tree(figs)}
+        exported = Path(body["export_dir"])
+        folder = tmp_path / "outside-project"
+        folder.mkdir()
+        name = item["name"]
+        data = (exported / name).read_bytes()
+        (folder / name).write_bytes(data)
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        subprocess.run([WORKER_PY, name], cwd=folder, check=True, env=env)
+        actual = (folder / name).with_suffix(".pdf")
+        with pymupdf.open(actual) as pdf, pymupdf.open(figs / "Fig1.pdf") as old:
+            page = pdf[0]
+            assert page.rect.width * 25.4 / 72 == pytest.approx(146.3, abs=0.01)
+            assert page.rect.height * 25.4 / 72 == pytest.approx(75.1, abs=0.01)
+            assert abs(page.rect.width - old[0].rect.width) > 20
+            with pymupdf.open(exported / "Fig1.pdf") as expected:
+                # 字体嵌入类型、热图的像素数分别核对。页面一样大也可能丢文字层或降分辨率。
+                def embedding(p):
+                    return sorted((f[1], f[2]) for f in p.get_fonts())
+
+                def resolution(p):
+                    return sorted((im[2], im[3]) for im in p.get_images())
+
+                assert embedding(page) == embedding(expected[0])
+                assert resolution(page) == resolution(expected[0])
+        assert _largest_channel_diff(actual, exported / "Fig1.pdf") <= _SNAP_NOISE
+    finally:
+        _close_project(m, figs)
+
+
+@real_worker
+@pytest.mark.parametrize(
+    "layout, crop",
+    [
+        (None, None),
+        (None, "tight"),
+        ("tight", None),
+        ("constrained", None),
+        ("constrained", "tight"),
+    ],
+)
+def test_composed_axes_and_size_survive_plain_python_export(tmp_path, monkeypatch, layout, crop):
+    """用户拿到的文件在空目录单独跑，页面毫米数、实际轴线和标题必须与图片导出一致。"""
+    script = _COMPOSED.replace("LAYOUT", repr(layout)).replace("CROP", repr(crop))
+    _assert_layout_pdf(tmp_path, monkeypatch, script, _layout_patches())
+
+
+@real_worker
+def test_embedded_heatmap_stays_at_the_export_resolution(tmp_path, monkeypatch):
+    """独立执行时 PDF 的位图层不能默默从导出分辨率退回脚本环境的 figure.dpi。"""
+    script = """\
+from pathlib import Path
+import numpy as np
+import matplotlib.pyplot as plt
+
+def main():
+    fig, ax = plt.subplots(dpi=96, figsize=(3.5, 2.7))
+    ax.imshow(np.arange(72).reshape(6, 12), cmap="magma")
+    ax.set(xticks=[], yticks=[])
+    fig.savefig(Path(__file__).with_suffix(".pdf"))
+
+if __name__ == "__main__":
+    main()
+"""
+    edits = [
+        {"gid": "axes_0", "prop": "position", "value": [0.05, 0.09, 0.9, 0.82]},
+        {"gid": "figure", "prop": "size_mm", "value": [146.3, 75.1]},
+    ]
+    _assert_layout_pdf(tmp_path, monkeypatch, script, edits)
+
+
+@real_worker
+@pytest.mark.parametrize(
+    "body, positions",
+    [
+        (
+            """
+            fig = plt.figure(figsize=(4, 2))
+            left, right = fig.subfigures(1, 2)
+            left.subplots().plot([2, 3])
+            right.subplots().plot([5, 2])
+            """,
+            [[0.08, 0.21, 0.35, 0.67], [0.62, 0.21, 0.34, 0.67]],
+        ),
+        (
+            """
+            fig, ax = plt.subplots(figsize=(4, 2))
+            im = ax.imshow([[2, 6, 3], [3, 7, 3]])
+            fig.colorbar(im, ax=ax)
+            """,
+            [[0.09, 0.19, 0.65, 0.71], [0.82, 0.19, 0.04, 0.71]],
+        ),
+        (
+            """
+            fig, ax = plt.subplots(figsize=(4, 2))
+            ax.plot([2, 3, 2])
+            inset = ax.inset_axes([0.64, 0.2, 0.25, 0.6])
+            inset.plot([7, 1, 5])
+            """,
+            [[0.1, 0.12, 0.8, 0.78], [0.21, 0.52, 0.17, 0.25]],
+        ),
+        (
+            """
+            fig = plt.figure(figsize=(4, 2))
+            ax = fig.add_subplot(projection="3d")
+            ax.plot([0, 1, 2], [0, 2, 1], [3, 2, 1])
+            ax.view_init(elev=38, azim=43)
+            """,
+            [[0.18, 0.15, 0.6, 0.78]],
+        ),
+    ],
+    ids=["subfigures", "image-colorbar", "inset", "three-dimensional"],
+)
+def test_layout_preserves_native_axis_semantics(tmp_path, monkeypatch, body, positions):
+    script = (
+        "from pathlib import Path\nimport matplotlib.pyplot as plt\n\ndef main():\n"
+        + textwrap.indent(textwrap.dedent(body), "    ")
+        + '    fig.savefig(Path(__file__).with_suffix(".pdf"))\n'
+        + '\nif __name__ == "__main__":\n    main()\n'
+    )
+    edits = [
+        {"gid": f"axes_{i}", "prop": "position", "value": pos} for i, pos in enumerate(positions)
+    ]
+    edits.append({"gid": "figure", "prop": "size_mm", "value": [146.3, 75.1]})
+    _assert_layout_pdf(tmp_path, monkeypatch, script, edits)
+
+
+@real_worker
+def test_explicit_crop_uses_the_new_page_without_moving_its_origin(tmp_path, monkeypatch):
+    script = "from matplotlib.transforms import Bbox\n" + _COMPOSED.replace(
+        "LAYOUT", "None"
+    ).replace("CROP", "Bbox.from_bounds(-0.12, 0.1, 3.8, 2.2)")
+    _assert_layout_pdf(tmp_path, monkeypatch, script, _layout_patches())
+
+
+@real_worker
+@pytest.mark.parametrize("scenario", ["partial-tight", "extended-colorbar"])
+def test_unsafe_layout_stays_in_the_project_and_is_reported(tmp_path, monkeypatch, scenario):
+    if scenario == "partial-tight":
+        script = _COMPOSED.replace("LAYOUT", "'tight'").replace("CROP", "None")
+        edits = [p for p in _layout_patches() if p["gid"] != "axes_1" and p["prop"] != "text"]
+        title = _layout_patches()[0]
+    else:
+        script = """\
+from pathlib import Path
+import matplotlib.pyplot as plt
+
+def main():
+    fig, ax = plt.subplots(figsize=(3, 2))
+    image = ax.imshow([[1, 2], [3, 4]])
+    fig.colorbar(image, ax=ax, extend="both")
+    ax.set_title("Original")
+    fig.savefig(Path(__file__).with_suffix(".pdf"))
+
+if __name__ == "__main__":
+    main()
+"""
+        title = {"gid": "axes_0.title", "prop": "text", "value": "Changed"}
+        edits = [
+            {"gid": "figure", "prop": "size_mm", "value": [130, 72]},
+            {"gid": "axes_0", "prop": "position", "value": [0.1, 0.1, 0.6, 0.8]},
+            {"gid": "axes_1", "prop": "position", "value": [0.8, 0.1, 0.05, 0.8]},
+        ]
+    m, figs = _open_project(tmp_path, monkeypatch, script, script_name="Fig1.py")
+    try:
+        body = _export(m.app.test_client(), [title, *edits])
+        assert body["status"] == "done", body
+        report = _script_output(body)["script_report"]
+        assert report["written"] == 1
+        assert [(p["gid"], p["prop"]) for p in report["skipped"]] == [
+            (p["gid"], p["prop"]) for p in edits
+        ]
     finally:
         _close_project(m, figs)
 

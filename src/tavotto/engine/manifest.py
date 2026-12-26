@@ -7266,6 +7266,64 @@ def _text_data_coordinates(text, axes, width, height):
     return result
 
 
+def _script_layout(state: FigState) -> dict | None:
+    """已同时调整图幅和子图的图，记录重画所需的原生坐标（ADR 0171 / 0098）。
+
+    这次 draw 之后，图幅里的分数已经换算成每个轴所属的 Figure / SubFigure 里的
+    数字。拿 set_position 接受的原框，不取等比例轴在框内缩过一次的可见范围。
+    不再画一遍，不根据四舍五入后的屏幕框反推，脚本端也不复刻引擎的坐标换算。
+    """
+    applied = state.applied
+    if ("figure", "size_mm") not in applied:
+        return None
+    positions = [gid for gid, prop in applied if prop == "position"]
+    if not positions or any(prop in ("frame", "orientation", "extend") for _, prop in applied):
+        return None
+    fig = state.fig
+    if pathgeom.frame_suppressed(fig) or pathgeom.frame_unavailable(fig):
+        return None
+    try:
+        from matplotlib.layout_engine import (
+            ConstrainedLayoutEngine,
+            PlaceHolderLayoutEngine,
+            TightLayoutEngine,
+        )
+
+        engine = fig.get_layout_engine()
+        automatic = engine is not None and not isinstance(engine, PlaceHolderLayoutEngine)
+        if automatic and not isinstance(engine, (ConstrainedLayoutEngine, TightLayoutEngine)):
+            return None
+        axes = {}
+        bars = []
+        for gid in positions:
+            ax = state.index.get(gid)
+            if not isinstance(ax, Axes) or (automatic and ax.figure is not fig):
+                return None
+            cb = state.index.get(gid + ".colorbar")
+            if isinstance(cb, ColorbarProxy):
+                # 带延伸端的色条可能在 draw 时重置 box_aspect；嵌套色条还要解开
+                # 专属定位器里的原定位器。这两种都没有公开的写法，整组留作重放。
+                if cb.cb.extend != "neither" or "_mm_locator0" in vars(ax):
+                    return None
+                bars.append(gid)
+            bounds = [float(v) for v in ax.get_position(original=True).bounds]
+            if not all(map(math.isfinite, bounds)) or min(bounds[2:]) <= 0:
+                return None
+            axes[gid] = bounds
+        if automatic:
+            # 常驻 tight / constrained 会在下一次 savefig 改回去。只有所有主轴
+            # 都已有明确落点时才能停下排版，不能顺带冻结没有编辑的轴。
+            pinned = {id(state.index[gid]) for gid in axes}
+            if any(id(ax) not in pinned for ax in fig.axes):
+                return None
+        size = pathgeom.figsize_inches(fig)
+        if not all(math.isfinite(v) and v > 0 for v in size):
+            return None
+        return {"figsize_in": list(size), "axes": axes, "colorbars": bars, "freeze": automatic}
+    except Exception:  # noqa: BLE001 -- 自定义轴缺少原框也不能拖垮预览；此时不向脚本写出几何。
+        return None
+
+
 @_measure_font_cache()
 def _measure_manifest(
     state: FigState, stem: str, arm, fig, renderer, min_hit=_MIN_HIT_PX, vector_metrics=True
@@ -8185,6 +8243,9 @@ def _measure_manifest(
         "font_fallback_tail": list(fallback_tail()),
     }
     frame = pathgeom.frame_report(fig)
+    layout = _script_layout(state)
+    if layout is not None:
+        out["script_layout"] = layout
     if frame is not None:
         # 加字段协议：老前端原样忽略；没有 frame 的图不出现这个键（ADR 0098）
         out["frame"] = frame

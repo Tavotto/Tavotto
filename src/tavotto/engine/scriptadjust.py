@@ -22,7 +22,7 @@ import re
 import tokenize
 from dataclasses import dataclass, field
 
-from . import brand, colorscale, scriptoutput
+from . import brand, colorscale, printpolicy, scriptoutput
 
 BEGIN = f"# >>> {brand.PRODUCT_NAME} adjustments >>>"
 END = f"# <<< {brand.PRODUCT_NAME} adjustments <<<"
@@ -251,6 +251,7 @@ WRITES: dict[tuple[str, str], str | None] = {
     ("axes", "invert_x"): "{o}.xaxis.set_inverted({v})",
     ("axes", "invert_y"): "{o}.yaxis.set_inverted({v})",
     ("axes", "facecolor"): "{o}.set_facecolor({v})",
+    ("axes", "position"): None,  # 与图幅成组写出，见 _layout_statement
     ("axes", "grid_x"): "{o}.grid(visible={v}, axis='x')",
     ("axes", "grid_y"): "{o}.grid(visible={v}, axis='y')",
     # 网格样式：引擎同样是 `tick_params(axis="both", which="both", grid_*=...)`，网格没开时也先存着，
@@ -290,6 +291,7 @@ WRITES: dict[tuple[str, str], str | None] = {
     ("ticks", "visible"): None,
     **{("ticks", p): None for p in _TICK_MODEL},
     ("ticklabel", "text"): None,
+    ("figure", "size_mm"): None,
     ("figure", "facecolor"): "{o}.set_facecolor({v})",
     # 项目级「文字上下居中」（ADR 0241 分期 3）：块末尾一句 `_bbox_default(fig)`，见 `_statement` / `_translate`
     ("figure", "text_box_centering"): None,
@@ -395,12 +397,12 @@ NOT_WRITABLE: dict[str, str] = {
     # Their edit requests have no counterpart in the original matplotlib script.
     "bar_series": "bar_shape",
     "ticks": "bbox_visible axline_color axline_width",
-    "axes": "visible position aspect elev azim roll "
+    "axes": "visible aspect elev azim roll "
     "proj_type axis_arrows arrow_color arrow_width arrow_head axline_color "
     "axline_width pane_visible pane_color angular_axis_position",
     # `pos_frac`（transAxes 位图的平移）与线 / 形状同一结论：落位要改 transform，不写
     "image": "gradient_color origin pos_frac",
-    "figure": "size_mm frame transparent",
+    "figure": "frame transparent",
     # 方向 / 延伸三角只能靠私有 API（`cb._draw_all()`、`_inside`、重算落位），永远不写（ADR 0094 Q10）：
     # 留作 override，由 Tavotto 在重放时作用。
     "colorbar": "orientation extend",
@@ -887,12 +889,90 @@ def _ordered_limits(el: dict | None, prop: str, value) -> list:
     return [hi, lo]
 
 
+_LAYOUT_KEYS = {("figure", "size_mm"), ("axes", "position")}
+
+
+def _layout_statement(patches, manifest: dict, els: dict, pdf_dpi: int | None) -> str | None:
+    """热态已经判定可写的整套布局。一次构造、一次落笔；缺一条就整组留给重放。
+
+    只用 _hot_manifest 按当前图和同一组覆盖量到的值。不能把轴框的文档分数直接
+    喂给 set_position：裁切过的图和 SubFigure 上，那是另一套坐标。
+    """
+    layout = manifest.get("script_layout")
+    if not isinstance(layout, dict) or not _LAYOUT_KEYS.issubset(WRITES):
+        return None
+
+    def vector(value, n):
+        if not isinstance(value, (list, tuple)) or len(value) != n:
+            raise _Unsupported("layout")
+        if (
+            not all(type(v) in (int, float) and math.isfinite(v) for v in value)
+            or min(value[-2:]) <= 0
+        ):
+            raise _Unsupported("layout")
+        return tuple(float(v) for v in value)
+
+    try:
+        positions = layout["axes"]
+        bars = layout["colorbars"]
+        freeze = layout["freeze"]
+        if (
+            not isinstance(positions, dict)
+            or not isinstance(bars, list)
+            or type(freeze) is not bool
+        ):
+            return None
+        if not positions or not set(bars).issubset(positions):
+            return None
+        if manifest.get("frame_unavailable") or (
+            manifest.get("frame") and _frame_inches(manifest) is None
+        ):
+            return None
+        size = vector(layout["figsize_in"], 2)
+        actual = vector(manifest["size_mm"], 2)
+        has_size = False
+        axes = []
+        for patch in patches:
+            gid, prop = patch["gid"], patch["prop"]
+            if prop not in _RESHAPES_AXES:
+                continue
+            cls = _cls_of(gid, els.get(gid))
+            if (cls, prop) == ("figure", "size_mm") and gid == "figure":
+                req = vector(patch["value"], 2)
+                if any(abs(a - b) > 0.006 for a, b in zip(req, actual)):
+                    return None
+                has_size = True
+            elif (cls, prop) == ("axes", "position") and (m := re.fullmatch(r"axes_(\d+)", gid)):
+                vector(patch["value"], 4)
+                axes.append((int(m[1]), vector(positions[gid], 4), gid in bars))
+            else:
+                return None
+        if not has_size or len(axes) != len(positions):
+            return None
+        pdf = None if pdf_dpi is None else (int(pdf_dpi), printpolicy.font_rc())
+        return f"_page_layout(fig, {size!r}, {axes!r}, {freeze!r}, {pdf!r})"
+    except (_Unsupported, ValueError, IndexError, KeyError, TypeError, OverflowError):
+        return None
+
+
 def _statement(
-    el: dict | None, gid: str, prop: str, value, patches, encoding: str, manifest: dict
+    el: dict | None,
+    gid: str,
+    prop: str,
+    value,
+    patches,
+    encoding: str,
+    manifest: dict,
+    *,
+    layout=None,
 ) -> str:
     cls = _cls_of(gid, el)
     if cls is None or (cls, prop) not in WRITES:
         raise _Unsupported(prop)
+    if (cls, prop) in _LAYOUT_KEYS:
+        if layout is None:
+            raise _Unsupported(prop)
+        return layout
     if (cls, prop) == ("text", COPY_PROP):
         return _copy_statement(gid, value, manifest, encoding)
     obj = _selector(gid, el)
@@ -1011,8 +1091,8 @@ def _rank(prop: str, kind: str | None) -> float:
     """步骤顺序（`kind` 是生成语句时按 (cls, prop) 定的标记 `_kind`，**不看语句文本**：用户的文字写进语句里，
     标题 / 图例文字 / 刻度文字里带着 `_legend_rebuild(` 之类的子串不能影响排序）：与 `overrides._apply_rank` 同序的那几档（对账见 `tests/test_script_adjust*.py`）。
 
-    引擎的函数要看 artist 类型、父进程 import 不了，而写得进脚本的键里只有坐标轴刻度类型这一档
-    排在普通属性之前。其余几档是脚本这一侧自己的先后：
+    引擎的函数要看 artist 类型、父进程 import 不了。整套布局（图幅和子图，档位 -2）先于副本、
+    坐标轴刻度类型与普通属性。其余几档是脚本这一侧自己的先后：
 
     0.5 图例里有跟着它走的示意线的误差棒 / 茎叶 / 散点大小与形状（`_refresh`，`_translate` 直接给这一档）：示意线靠整份
         重排重新派生，源要先改好。没有跟随项的（示意线已脱开、或根本没有图例）照普通属性排在重排之后：
@@ -1028,17 +1108,18 @@ def _rank(prop: str, kind: str | None) -> float:
     8. 改名（`label`）：最后落。
     9. 项目级文字上下居中（`_bbox_default`）：在一切之后，按此刻的图现算（图例重建、副本、现建的框都已落定）。
 
-    图内副本（`copy_of`，ADR 0207）的创建语句排在**全部**属性语句之前（档位 -1，`kind == "copy"`）：先建出对象，
-    后面的修改才有地方落，副本也才拿得到脚本原样的源。引擎的 `_RANK_COPY` 在几何组之后、其余之前；脚本侧写得进的
-    几何组键只有 `xscale` / `yscale`，副本落在宿主的 transAxes / transFigure 上、与刻度类型无关，所以「副本先于
-    每一条写进脚本的属性语句」两边等价（`tests/test_script_adjust_copy.py::test_copy_rank_agrees_with_the_engine`）。
+    图内副本（档位 -1，`kind == "copy"`）在布局之后、样式之前。创建时几何已定，副本也才
+    拿得到脚本原样的源。副本落在 transAxes / transFigure 上，与刻度类型无关，故可先于
+    `xscale` / `yscale` 创建（`tests/test_script_adjust_copy.py::test_copy_rank_agrees_with_the_engine`）。
 
     箭头端点**不单列一档**：figure 分数换成数据坐标用的是落那一刻的坐标范围，引擎也是这样（端点排在 `ylim` 前，
     箭头钉在数据位置、随后范围一改就跟着数据走；排在后面才钉在屏幕上），同档按列表顺序，两边一致
     （`test_arrow_edits_combine_like_the_editor` 的两种顺序）。
     """
+    if kind == "layout":
+        return -2
     if kind == "copy":
-        # 图内副本的创建语句：先于一切属性语句（含它自己的源上的修改），副本才拿到脚本原样的样式
+        # 图内副本先于源的样式修改，才拿到脚本原样的样式
         return -1
     if kind == "default_centering":
         # 项目级居中（ADR 0241 分期 3）：引擎在整轮落定之后才带上（`overrides._default_centering_apply`），
@@ -1067,6 +1148,8 @@ def _rank(prop: str, kind: str | None) -> float:
 
 def _kind(cls: str, prop: str) -> str | None:
     """这条 override 的语句属于哪一档（按 (cls, prop) 定，见 `_rank`）。"""
+    if (cls, prop) in _LAYOUT_KEYS:
+        return "layout"
     if cls == "text" and prop == COPY_PROP:
         return "copy"
     if (cls, prop) == ("figure", "text_box_centering"):
@@ -1135,6 +1218,26 @@ def _ax(fig, i):
     if i >= len(axes):
         raise _Skip("axes %d not found" % i)
     return axes[i]
+
+
+def _page_layout(fig, size, positions, freeze, pdf):
+    # Resolve every axis before changing the page. Bounds are in each axis's
+    # own figure, before equal aspect shrinks the plot inside its allotted box.
+    axes = _axes_in_order(fig)
+    plan = [(axes[i], bounds, bar) for i, bounds, bar in positions]
+    if freeze:
+        if not set(fig.axes).issubset({ax for ax, _, _ in plan}):
+            raise _Skip("layout no longer covers all subplots")
+        fig.set_layout_engine("none")
+    fig.set_size_inches(*size, forward=False)
+    for ax, bounds, bar in plan:
+        ax.set_position(bounds)
+        if bar:
+            ax.set_box_aspect(None)
+        elif ax.get_axes_locator() is not None:
+            ax.set_axes_locator(None)
+    if pdf is not None:
+        fig._tavotto_layout_pdf = (fig._tavotto_adjusted, pdf)
 
 
 def _at(items, j):
@@ -2210,7 +2313,8 @@ def _run(fig, stem, steps):
 
 def _crop(kwargs, frame):
     # bbox_inches="tight" would re-crop around the edits; keep the page the editor showed.
-    if frame is None or kwargs.get("bbox_inches", _mpl.rcParams["savefig.bbox"]) != "tight":
+    bbox = kwargs.get("bbox_inches", _mpl.rcParams["savefig.bbox"])
+    if frame is None or (not isinstance(bbox, _Bbox) and bbox != "tight"):
         return kwargs
     return dict(kwargs, bbox_inches=_Bbox.from_extents(*frame))
 
@@ -2254,6 +2358,17 @@ def _install(table, block, frames):
                         _run(self, stem, registry[key][stem])
                     self._tavotto_frame = None
                 kwargs = _crop(kwargs, frame_of[hits[-1]].get(stem))
+                paper = getattr(self, "_tavotto_layout_pdf", None)
+                if paper is not None and paper[0] == stem:
+                    fmt = (kwargs.get("format") or _os.path.splitext(_os.fsdecode(fname))[1][1:]
+                           or _mpl.rcParams["savefig.format"])
+                    if str(fmt).lower() == "pdf":
+                        # Match embedded fonts and images in the companion PDF.
+                        # Keep an explicit savefig dpi and leave other files alone.
+                        dpi, rc = paper[1]
+                        kwargs.setdefault("dpi", dpi)
+                        with _mpl.rc_context(rc):
+                            return real(self, fname, *args, **kwargs)
             return real(self, fname, *args, **kwargs)
 
         _mfig.Figure._tavotto_adjust_registry = registry
@@ -2390,7 +2505,7 @@ def _default_centering_is_noop(p: dict, els: dict) -> bool:
 
 
 def _translate(
-    patches: list[dict], manifest: dict, encoding: str
+    patches: list[dict], manifest: dict, encoding: str, *, pdf_dpi: int | None = None
 ) -> tuple[list[tuple[str, str]], list[dict]]:
     """(写得进的 `[(gid.prop, 语句)]`, 写不进的 patch)。"""
     els = {e["gid"]: e for e in manifest.get("elements", [])}
@@ -2399,6 +2514,7 @@ def _translate(
     refresh: dict[int, str] = {}
     tags: dict[int, str | None] = {}
     made = {str(p["gid"]) for p in patches if p["prop"] == COPY_PROP}
+    layout = _layout_statement(patches, manifest, els, pdf_dpi)
     for p in patches:
         if _default_centering_is_noop(p, els):
             continue  # 写不写画面都一样：不为它给脚本加一段块，也不留作重放
@@ -2408,7 +2524,9 @@ def _translate(
                 raise _Unsupported(
                     p["gid"]
                 )  # 没有创建记录的副本修改：引擎里是「元素不存在」，留作重放照报
-            stmt = _statement(el, p["gid"], p["prop"], p["value"], patches, encoding, manifest)
+            stmt = _statement(
+                el, p["gid"], p["prop"], p["value"], patches, encoding, manifest, layout=layout
+            )
             cls = _cls_of(p["gid"], el) or ""
             tags[id(p)] = _kind(cls, p["prop"])
             if extra := _refresh(el, p["gid"], cls, p["prop"], patches, manifest, encoding):
@@ -2573,7 +2691,7 @@ def _translate(
     first: dict[str, int] = {}
     for p, stmt in kept:
         what = f"{p['gid']}.{p['prop']}"
-        dedup = tags.get(id(p)) in ("rebuild", "detach", "tick_model", "stroke")
+        dedup = tags.get(id(p)) in ("layout", "rebuild", "detach", "tick_model", "stroke")
         # 同一条重建 / 同一次脱开 / 同一轴的刻度模型 / 同一段文字的描边：只落一回，名字记在一起（别的语句不合并：色条的 cmap 与图像的 cmap 写出
         # 同一句，中间隔着另一个值时合并会让后一句落空）
         if dedup and stmt in first:
@@ -2755,6 +2873,7 @@ def build(
     version: str,
     shown_index: int | None = None,
     source_stem: str | None = None,
+    pdf_dpi: int | None = None,
 ) -> Adjusted:
     """`src` 是脚本原字节，`manifest` 是这张图此刻的 manifest（要用元素的 role / label / 图例参数）。
 
@@ -2762,7 +2881,7 @@ def build(
     """
     encoding, newline, indent = _detect(src)
     patches = _effective([p for p in patches if isinstance(p, dict)])
-    steps, residual = _translate(patches, manifest, encoding)
+    steps, residual = _translate(patches, manifest, encoding, pdf_dpi=pdf_dpi)
     steps = _first_bar_steps(steps, patches)
     labels = {e["gid"]: e.get("label") or "" for e in manifest.get("elements", [])}
     skipped = [
