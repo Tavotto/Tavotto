@@ -338,6 +338,15 @@ def report(page, dropped, differences, *, patches=(), reasons=None, changed=None
     return [{"page": page, **entry} for entry in entries]
 
 
-def unattributed(entries: list[dict]) -> bool:
-    """Differences that no change of the user explains: the copy was written wrongly."""
-    return bool(entries) and all(entry["reason"] == "follows" for entry in entries)
+def attributed(entries: list[dict], changed: bool) -> list[dict]:
+    """Give every list something to name.
+
+    When only knock-on values differ, they are what the user's changes came out
+    as. On a page without changes nothing explains them: the copy was written
+    wrongly.
+    """
+    if not entries or any(entry["reason"] != "follows" for entry in entries):
+        return entries
+    if not changed:
+        raise ValueError("The reopened copy differs and no change explains it")
+    return [{**entry, "reason": "mismatch"} for entry in entries]

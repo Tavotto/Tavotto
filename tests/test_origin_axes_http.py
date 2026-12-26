@@ -1512,7 +1512,7 @@ def test_legacy_log_ticks_save_the_powers_visible_in_the_old_panel(project, monk
     if widen:
         # The old worker omitted whole decade marks and grids. A native label
         # stride still draws them, so a normal native reopen cannot match.
-        noted_origin_copy(response, ("axes_0.xticks", "major_values", "follows"))
+        noted_origin_copy(response, ("axes_0.xticks", "major_values", "mismatch"))
         return
     assert response.status_code == 201, response.get_json()
     obj = response.get_json()

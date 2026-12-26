@@ -1,6 +1,5 @@
 """Saving an Origin copy writes what it can and names everything it could not."""
 
-import dataclasses
 import random
 from pathlib import Path
 
@@ -346,25 +345,8 @@ def test_an_accepted_suggestion_that_is_asked_again_falls_to_the_noted_save(proj
     assert "nothing_written" not in result
 
 
-def test_a_difference_that_no_change_explains_refuses_the_copy(project, monkeypatch):
-    client, _ = project
-    page = _page(client, IRIS, "iris.opju")
-    real = originsoftsave.object_differences
-
-    def phantom(wanted, actual):
-        stray = dict(gid="axes_0.lines_3", prop="color", wanted=1, actual=2, kind="style")
-        return [*real(wanted, actual), stray]
-
-    body, _ = _shown(client, page, [_patch("axes_0.lines_1", "color", "#985691")])
-    monkeypatch.setattr(originsoftsave, "object_differences", phantom)
-    plan = m._plan_origin_page
-
-    def rejecting(body, pages):
-        return dataclasses.replace(
-            plan(body, pages),
-            verify=lambda candidate: m._import_error("origin_copy_preview", 409),
-        )
-
-    monkeypatch.setattr(m, "_plan_origin_page", rejecting)
-    response = client.post("/api/assets/origin-copy", json=body)
-    assert response.status_code == 409, response.get_json()
+def test_a_difference_that_no_change_explains_refuses_the_copy():
+    knock_on = dict(page=None, gid="axes_0.lines_3", prop="color", reason="follows")
+    assert originsoftsave.attributed([knock_on], True) == [{**knock_on, "reason": "mismatch"}]
+    with pytest.raises(ValueError):
+        originsoftsave.attributed([knock_on], False)

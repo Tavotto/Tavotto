@@ -3447,9 +3447,9 @@ def _save_origin_with_notes(pages, original):
             reasons=reasons,
             changed={(item[1], item[2]) for item in asked if item[0] == "style"},
         )
-        if originsoftsave.unattributed(entries):
-            raise ValueError("The reopened copy differs and no change explains it")
-        not_saved += entries
+        # A setting of the chart itself (ring hole, bin width) is a change too.
+        model = (body.get("chart") or {}).get("model", embedded.model)
+        not_saved += originsoftsave.attributed(entries, bool(asked) or model != embedded.model)
     for _, hot, _ in displayed:
         _assert_chart_source(hot.path, hot.source_sha256)
     notes = {"not_saved": not_saved} if not_saved else {}
