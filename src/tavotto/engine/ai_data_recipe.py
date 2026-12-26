@@ -2294,6 +2294,56 @@ def coded_group(s: adf.DataSummary | None) -> str | None:
     return found[0] if len(found) == 1 else None
 
 
+def _category_comparison(s: adf.DataSummary | None) -> dict | None:
+    """作图辅助坐标旁唯一的量，或明确的分级编码紧邻的测量值。只用于没有指定角色的初选。"""
+    if s is None or not s.rows or s.large is not None:
+        return None
+    if any(
+        s.per_column[c].kind == "date" or (c in s.design and conventions.pair_axis(c))
+        for c in s.columns
+    ):
+        return None
+    nums = [
+        c
+        for c in s.columns
+        if s.per_column[c].kind == "numeric" and c not in s.id_like and c not in s.row_index
+    ]
+    if 1 <= len(s.groups) <= 2:
+        factors = [c for c in s.groups if conventions.comparison_factor(c)]
+        positions = [c for c in nums if conventions.plot_position(c)]
+        if len(factors) != 1 or len(nums) != 2 or len(positions) != 1:
+            return None
+        pos = _numbers(s, positions[0])
+        if not pos or len(set(pos)) * 2 > len(pos):
+            return None  # 大多不重复的位置可能是实际测量
+        y = next(c for c in nums if c not in positions)
+        pick = {"x": factors[0]}
+    elif not s.groups:
+        grades = [c for c in nums if conventions.grade_heading(c)]
+        if len(grades) != 1 or not numcat_pick_ok(s, grades[0]):
+            return None
+        grade = grades[0]
+        codes = {int(v) for v in _numbers(s, grade)}
+        if codes not in (set(range(len(codes))), set(range(1, len(codes) + 1))):
+            return None
+        j = s.columns.index(grade) + 1
+        if j >= len(s.columns) or s.columns[j] not in nums:
+            return None
+        y = s.columns[j]
+        pick = {"x": "none", "group": grade}
+    else:
+        return None
+    if (
+        y in error_columns(s)
+        or conventions.pair_axis(y)
+        or conventions.count_or_p(y)
+        or y in s.numcat
+        or single_valued(s, y)
+    ):
+        return None
+    return {**pick, "y": y}
+
+
 def _pair_heads(xs, ys) -> tuple[str, ...] | None:
     """各组的两列上层同名、下层各是一个名字（`smooth · s, smooth · fMT, rough · s, rough · fMT`）→ 各组的名字；否则 None。"""
     a, b = conventions.same_leaf(xs), conventions.same_leaf(ys)
@@ -6464,6 +6514,8 @@ def default_candidates(
         picks = {**(picks or {}), "wide": "groups"}
     elif unasked and (coded := coded_group(values)) is not None:
         picks = {**(picks or {}), "x": "none", "group": coded}
+    elif unasked and (comparison := _category_comparison(values)) is not None:
+        picks = {**(picks or {}), **comparison}
     elif unasked and (summed := _mean_with_error(values)) is not None:
         picks = {**(picks or {}), "x": summed[0], "y": summed[1]}
 
