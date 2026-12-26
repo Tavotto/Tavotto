@@ -4086,6 +4086,8 @@ type OriginCopyReceipt = {
   nothing_written?: boolean
   /** 多页保存时，改动一项都没写进去的图页 */
   unwritten_pages?: string[]
+  /** 核对用的重画一直出错、保持原样没写的图页 */
+  pages_not_updated?: string[]
 }
 
 function originPageEdits(panel: PanelObject, revision: string) {

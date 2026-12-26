@@ -18,6 +18,7 @@ from tavotto.engine.opju import not_written
 from tavotto.rendercore.fonts import FontsUnavailable
 from tavotto.rendercore.renderhost import RenderChildError
 from test_chart_native_api import _render, project as _native_project
+from test_origin_project_copy import _grid_value
 
 project = _native_project
 FIXTURES = Path(__file__).parent / "fixtures/origin"
@@ -464,8 +465,9 @@ def test_an_unmatched_older_panel_only_reports_what_the_user_changed(project, mo
         FontsUnavailable("fonts_dir_missing", "no fonts"),
         RenderChildError("render_child_died", "child closed its stdout"),
         RenderChildError("render_child_timeout", "no response"),
+        MemoryError(),
     ],
-    ids=["fonts", "child-died", "child-timeout"],
+    ids=["fonts", "child-died", "child-timeout", "memory"],
 )
 def test_a_redraw_that_breaks_down_asks_to_retry(project, monkeypatch, broke):
     """核对用的重画自己出错，不许说成 Origin 不支持这项改动。"""
@@ -488,3 +490,110 @@ def test_a_redraw_that_breaks_down_asks_to_retry(project, monkeypatch, broke):
     assert said["code"] == "origin_copy_page_failed_render"
     assert said["params"]["page"]
     assert not list(Path(root).rglob("*-edited*.opju"))
+
+
+def _break_redraw(monkeypatch, broke, graph=None, *, times=None, stage="check"):
+    """Make the redraw of ``graph`` (all pages when None) raise, ``times`` times or for good."""
+    calls = []
+
+    def fail():
+        calls.append(None)
+        if times is None or len(calls) <= times:
+            raise broke
+
+    def hit(file_id):
+        return graph is None or graph in file_id
+
+    if stage == "snapshot":
+        draw = m._render_chart_snapshot
+
+        def snapshot(file_id, *args, **kwargs):
+            if hit(file_id):
+                fail()
+            return draw(file_id, *args, **kwargs)
+
+        monkeypatch.setattr(m, "_render_chart_snapshot", snapshot)
+        return calls
+    plan = m._plan_origin_page
+
+    def planned(body, project):
+        result = plan(body, project)
+        if not hit(body["id"]) or not isinstance(result, m._OriginPagePlan):
+            return result
+
+        def checked(run):
+            return lambda candidate: (fail(), run(candidate))[1]
+
+        return dataclasses.replace(
+            result, reopen=checked(result.reopen), verify=checked(result.verify)
+        )
+
+    monkeypatch.setattr(m, "_plan_origin_page", planned)
+    return calls
+
+
+def _two_pages(client):
+    raw = (FIXTURES / "originlab/HeatmapGroup_Preview.opju").read_bytes()
+    return [_page(client, raw, "Heat.opju", page=name) for name in ("Graph4", "Graph2")]
+
+
+@pytest.mark.parametrize("stage", ["check", "snapshot"])
+def test_a_page_that_cannot_be_checked_is_left_as_it_was(project, monkeypatch, stage):
+    client, _ = project
+    a, b = _two_pages(client)
+    good, _ = _shown(client, a, [_patch("axes_0", "xlim", [-1, 4])])
+    bad, _ = _shown(client, b, [_patch("axes_0", "xlim", [0, 3])])
+    _break_redraw(monkeypatch, FontsUnavailable("face_missing", "no face"), "Graph2", stage=stage)
+    result = _save(client, {"pages": [good, bad]})
+    monkeypatch.undo()
+    assert result["pages_not_updated"] == ["Graph2"]
+    assert not [e for e in result.get("not_saved", []) if e["page"] == "Graph2"]
+    assert "nothing_written" not in result
+    copy = read_origin_copy(result)
+    written, _ = _reopen(client, copy, "copy.opju", page="Graph4")
+    assert _values(_shown(client, written)[1]["manifest"])["axes_0", "xlim"] == [-1, 4]
+    kept, _ = _reopen(client, copy, "copy.opju", page="Graph2")
+    assert kept["chart"]["model"] == b["chart"]["model"]
+    assert kept["patches"] == b["patches"]
+
+
+def test_a_redraw_that_works_the_second_time_leaves_nothing_out(project, monkeypatch):
+    client, _ = project
+    a, b = _two_pages(client)
+    good, _ = _shown(client, a, [_patch("axes_0", "xlim", [-1, 4])])
+    other, _ = _shown(client, b, [_patch("axes_0", "xlim", [0, 3])])
+    calls = _break_redraw(
+        monkeypatch, RenderChildError("render_child_died", "gone"), "Graph2", times=1
+    )
+    result = _save(client, {"pages": [good, other]})
+    monkeypatch.undo()
+    assert len(calls) > 1
+    assert "pages_not_updated" not in result and "not_saved" not in result, result
+    written, _ = _reopen(client, read_origin_copy(result), "copy.opju", page="Graph2")
+    assert _values(_shown(client, written)[1]["manifest"])["axes_0", "xlim"] == [0, 3]
+
+
+def test_no_page_can_be_checked_asks_to_retry(project, monkeypatch):
+    client, root = project
+    a, b = _two_pages(client)
+    bodies = [_shown(client, page, [_patch("axes_0", "xlim", [-1, 4])])[0] for page in (a, b)]
+    _break_redraw(monkeypatch, FontsUnavailable("fonts_dir_missing", "no fonts"))
+    response = client.post("/api/assets/origin-copy", json={"pages": bodies})
+    assert response.status_code == 409, response.get_json()
+    assert response.get_json()["code"] == "origin_copy_page_failed_render"
+    assert not list(Path(root).rglob("*-edited*.opju"))
+
+
+def test_worksheet_values_reach_a_left_out_page_without_holding_back_the_save(project, monkeypatch):
+    """两页共用数据：留下没写的那页只跟着看到另一页要改的单元格。"""
+    client, _ = project
+    a, b = _two_pages(client)
+    edited = _grid_value(client, a, 1050)
+    shown, _ = _shown(client, b)
+    _break_redraw(monkeypatch, FontsUnavailable("face_missing", "no face"), "Graph2")
+    result = _save(client, {"pages": [edited, shown]})
+    monkeypatch.undo()
+    assert result["pages_not_updated"] == ["Graph2"]
+    assert "nothing_written" not in result
+    cold, _ = _reopen(client, read_origin_copy(result), "copy.opju", page="Graph4")
+    assert cold["chart"]["model"]["dataset"]["grids"]["grid1"]["values"][1][2] == 1050

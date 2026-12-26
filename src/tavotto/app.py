@@ -3373,6 +3373,24 @@ def _raise_origin_redraw_failure(exc, page) -> None:
 
 
 def _save_origin_with_notes(pages, original):
+    """Save every page that can be checked; leave out one whose redraw keeps breaking down.
+
+    A page left out keeps the original bytes and is named in ``pages_not_updated``.
+    Only when no page at all can be checked does the failure reach the caller.
+    """
+    left_out: set[int] = set()
+    while True:
+        try:
+            return _save_origin_pages(pages, original, frozenset(left_out))
+        except Exception as exc:
+            index = getattr(exc, "origin_index", None)
+            if index is None or index in left_out or len(left_out) + 1 == len(pages):
+                raise
+            LOG.warning("Origin copy leaves out a page it cannot redraw", exc_info=True)
+            left_out.add(index)
+
+
+def _save_origin_pages(pages, original, left_out):
     """Write every change that has a native form and report every other one.
 
     Each page keeps the largest set of its changes that plans, merges with the
@@ -3405,6 +3423,21 @@ def _save_origin_with_notes(pages, original):
             **source,
         )
 
+    def twice(index, body, run):
+        """Run a step that redraws; try once more, then say which page broke down."""
+        try:
+            return run()
+        except (*failures, MemoryError) as exc:
+            if not _origin_redraw_failed(exc):
+                raise
+        try:
+            return run()
+        except (*failures, MemoryError) as exc:
+            if _origin_redraw_failed(exc):
+                exc.origin_index = index
+                exc.origin_page = body["origin_source"].get("page")
+            raise
+
     def read_page(data, body, hot, embedded, plan):
         """``(dataset, manifest, svg, captions)`` of one page of ``data``."""
         if plan is not None:
@@ -3431,24 +3464,26 @@ def _save_origin_with_notes(pages, original):
     def shared_data(base, like):
         """A worksheet is shared: a cell may hold what any displayed page asked for."""
         manifest, _, captions = base
-        return [(manifest, preview(hot, like)[1], captions) for _, hot, _ in displayed]
+        return [(manifest, preview(hot, like)[1], captions) for _, _, hot, _ in displayed]
 
     project = originchart.ProjectPages(original)
     # The displayed panels must be exactly what the user saw; a bad request still fails.
     displayed = []
-    for body in pages:
-        hot = snapshot(body)
+    for index, body in enumerate(pages):
+        if index in left_out:
+            continue
+        hot = twice(index, body, functools.partial(snapshot, body))
         if hot.render_revision != body.get("chart_revision"):
             raise ValueError("The displayed chart revision has changed")
         embedded = chartbundle.extract_chart(hot.input_svg)
         if embedded is None:
             raise ValueError("Missing original worksheet binding")
         _assert_origin_of_panel(project, body, embedded)
-        displayed.append((body, hot, embedded))
+        displayed.append((index, body, hot, embedded))
 
     combined = originwrite.ProjectEdits()
     plans, outcomes = [], []
-    for body, hot, embedded in displayed:
+    for index, body, hot, embedded in displayed:
         name = body["origin_source"].get("page")
         hints, declared = [], {}
 
@@ -3523,11 +3558,14 @@ def _save_origin_with_notes(pages, original):
             accepted[tuple(dropped)] = (manifest, dataset, captions)
             return (plan, trial), None
 
+        def probe(dropped, index=index, body=body, attempt=attempt):
+            return twice(index, body, functools.partial(attempt, dropped))
+
         items = originsoftsave.changes(body, embedded)
-        result, _ = attempt([])
+        result, _ = probe([])
         dropped, reasons = [], {}
         if result is None and items:
-            isolation = originsoftsave.Isolation(items, attempt)
+            isolation = originsoftsave.Isolation(items, probe)
             result, dropped = isolation.run(hints)
             reasons = {**isolation.reasons, **{k: v for k, v in declared.items() if k in dropped}}
         elif result is None:
@@ -3539,7 +3577,7 @@ def _save_origin_with_notes(pages, original):
             plan, combined = result
             plans.append(plan)
             reading = next(v for k, v in accepted.items() if set(k) == set(dropped))
-        outcomes.append((name, body, hot, embedded, plan, dropped, reasons, reading))
+        outcomes.append((index, name, body, hot, embedded, plan, dropped, reasons, reading))
 
     candidate = combined.apply(original)
     previews, sibling_previews = dict.fromkeys((p.name for p in plans), "unchanged"), {}
@@ -3556,12 +3594,18 @@ def _save_origin_with_notes(pages, original):
             candidate = combined.apply(original)
             previews = dict.fromkeys((p.name for p in plans), "retained")
 
-    def damaged(name, body, hot, embedded, plan, dropped, reasons, reading):
+    def damaged(index, name, body, hot, embedded, plan, dropped, reasons, reading):
         """Whether the final bytes hold something no accepted page or original does."""
         try:
-            dataset, manifest, _, captions = read_page(candidate, body, hot, embedded, plan)
-            base_data, base_manifest, _, base_captions = read_page(
-                original, body, hot, embedded, plan
+            dataset, manifest, _, captions = twice(
+                index,
+                body,
+                functools.partial(read_page, candidate, body, hot, embedded, plan),
+            )
+            base_data, base_manifest, _, base_captions = twice(
+                index,
+                body,
+                functools.partial(read_page, original, body, hot, embedded, plan),
             )
             base = base_manifest, base_data, base_captions
             allowed = [base, preview(hot, dataset), *shared_data(base, dataset)]
@@ -3575,23 +3619,58 @@ def _save_origin_with_notes(pages, original):
             LOG.warning("Origin copy page cannot be compared", exc_info=True)
             return True
 
+    def reached(index):
+        """Whether a page left out now holds anything but worksheet values another page asked for.
+
+        It cannot be redrawn, so it is only read back: nothing else of it may differ.
+        """
+        body = pages[index]
+        ref = body["origin_source"]
+        view = ref.get("page")
+        if "layer" in ref:
+            from .engine import originlayers
+
+            view = originlayers.LayerView(view, ref["layer"])
+        try:
+            (_, before, *rest), (_, after, *now) = (
+                originchart.import_page(data, body["chart"]["model"]["engine"], page=view)
+                for data in (original, candidate)
+            )
+            was, held = before["model"].pop("dataset"), after["model"].pop("dataset")
+            del before["model"]["data_digest"], after["model"]["data_digest"]  # follows the data
+            if (before, rest) != (after, now):
+                return True
+            empty = {"elements": []}
+            allowed = [(empty, was, {})]
+            allowed += [(empty, preview(hot, held)[1], {}) for _, _, hot, _ in displayed]
+            return bool(originsoftsave.written_wrongly((empty, held, {}), allowed))
+        except probing:
+            LOG.warning("Origin copy page cannot be compared", exc_info=True)
+            return True
+
     # One page's records can reach another. Then nothing is written at all.
-    if candidate != original and any(damaged(*outcome) for outcome in outcomes):
+    if candidate != original and (
+        any(damaged(*outcome) for outcome in outcomes) or any(map(reached, left_out))
+    ):
         LOG.warning("Origin copy keeps the original bytes: a page would be damaged")
         candidate, plans, sibling_previews = original, [], {}
         previews = {}
         outcomes = [
-            (name, body, hot, embedded, None, originsoftsave.changes(body, embedded), {}, None)
-            for name, body, hot, embedded, *_ in outcomes
+            (i, name, body, hot, emb, None, originsoftsave.changes(body, emb), {}, None)
+            for i, name, body, hot, emb, *_ in outcomes
         ]
-    for body, *_ in displayed:
+    for body in pages:
         previews.setdefault(body["origin_source"].get("page"), "unchanged")
 
     not_saved, unwritten = [], []
-    for name, body, hot, embedded, plan, dropped, reasons, _ in outcomes:
+    for index, name, body, hot, embedded, plan, dropped, reasons, _ in outcomes:
         differences = []
         try:
-            dataset, manifest, svg, captions = read_page(candidate, body, hot, embedded, plan)
+            dataset, manifest, svg, captions = twice(
+                index,
+                body,
+                functools.partial(read_page, candidate, body, hot, embedded, plan),
+            )
             differences = _origin_copy_differences(hot, embedded, dataset, manifest, svg, captions)
         except probing as exc:
             _raise_origin_redraw_failure(exc, name)
@@ -3618,10 +3697,15 @@ def _save_origin_with_notes(pages, original):
         if not changed and (plan is None or not (plan.edits.records or plan.edits.slots)):
             continue
         not_saved += originsoftsave.attributed(entries, changed)
-    for _, hot, _ in displayed:
+    for _, _, hot, _ in displayed:
         _assert_chart_source(hot.path, hot.source_sha256)
     notes = {"not_saved": not_saved} if not_saved else {}
-    if not_saved and candidate == original:
+    if left_out:
+        notes["pages_not_updated"] = [
+            pages[i]["origin_source"].get("page") or Path(pages[i]["id"]).stem
+            for i in sorted(left_out)
+        ]
+    if (not_saved or left_out) and candidate == original:
         notes["nothing_written"] = True
     elif unwritten and len(pages) > 1:
         notes["unwritten_pages"] = unwritten
@@ -3717,7 +3801,7 @@ def api_origin_copy():
             name = plan.name
             _assert_chart_source(plan.hot.path, plan.hot.source_sha256)
     # An unforeseen state inside the writer must not refuse the whole save either.
-    except (*failures, KeyError, IndexError, TypeError) as exc:
+    except (*failures, KeyError, IndexError, TypeError, MemoryError) as exc:
         if isinstance(exc, originwrite.SharedRecordConflict):
             refusal = _import_error("origin_copy_shared_conflict", 409)
         elif isinstance(exc, originwrite.LayerScopeError):
