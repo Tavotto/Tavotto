@@ -3508,7 +3508,7 @@ def test_a_task_that_leaves_the_install_behind_says_so(tmp_path, monkeypatch, cl
     lab = A.Lab(tmp_path)
     py = lab.venv_python()
     py.parent.mkdir(parents=True)
-    py.write_text("")
+    py.write_text("", encoding="utf-8")
     monkeypatch.setattr(A, "package_path", lambda lab, name: (tmp_path / "s.exe", None))
     monkeypatch.setattr(A, "ensure_msedgedriver", lambda lab, env: (tmp_path / "d.exe", "1.2.3.4"))
     monkeypatch.setattr(A, "uninstall_all", lambda: clean)
