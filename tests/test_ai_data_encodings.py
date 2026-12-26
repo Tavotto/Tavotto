@@ -276,7 +276,8 @@ def test_the_common_module_did_not_change_so_its_hash_and_name_stay_put():
 #: 2026-12-25 附着的汇总行（Mean / SEM / n）不是观测：公共模块多了 `drop_stat_rows`（只有这种表的脚本才写）
 #: 2026-12-25 新增运行时函数 `signif_marks`（用户填写的显著性标注）；不标注的图一个像素不变
 #: 竖排类别名按实际字框检查相邻遮挡，字号已到下限时在期刊宽度内让出空间。
-PINNED_RUNTIME_NAME = "tavotto_plot_27111523.py"
+#: 有日期的整点与无日期的完整日内轮次按原行序解读，脚本与父进程共用 clock_table。
+PINNED_RUNTIME_NAME = "tavotto_plot_49ee0994.py"
 
 
 # =========================================================================== 接口

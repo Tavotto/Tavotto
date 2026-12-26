@@ -798,7 +798,7 @@
         "why": "Le misure di ciascun soggetto nelle due condizioni sono unite da una linea, per mostrare come è cambiato ogni soggetto."
       },
       "trend_facets": {
-        "title": "Linee in riquadri sovrapposti",
+        "title": "Andamenti in pannelli sovrapposti",
         "why": "Le colonne hanno unità o scale diverse, quindi ognuna ha il proprio riquadro e il proprio asse y, con un unico asse x condiviso."
       },
       "stacked_bar": {

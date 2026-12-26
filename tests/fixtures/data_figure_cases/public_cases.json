@@ -1571,8 +1571,8 @@
     ],
     "x": "time"
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:K118",
     "header_rows": [
@@ -5858,8 +5858,8 @@
      "line_points"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A8:I248",
     "header_rows": [

@@ -73,6 +73,7 @@ def build(path: str, reading: object, module: str) -> ReadingScript:
         sheet=s.sheet,
         names=", ".join(
             [
+                *(["clock_table"] if s.clock_mode else []),
                 *(["drop_stat_rows"] if s.stat_column is not None else []),
                 *(["fill_groups"] if s.fill_down else []),
                 "read_xlsx",

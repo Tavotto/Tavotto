@@ -1532,6 +1532,30 @@ def _curves_only(values: adf.DataSummary | None, hint: str | None, picks: dict) 
     return {**picks, "y": [c for c in rest if c not in side][:MULTI_Y_MAX]}
 
 
+def _wind_panels(s: adf.DataSummary):
+    """在逐小时观测里，风速与风向用相同的时间轴，角度不连线、不取算术均值。"""
+    if s.clock_mode != "calendar" or not s.rows:
+        return None
+    speed = [
+        c
+        for c in s.columns
+        if re.fullmatch(r"(?:地面)?风速\s*[（(]?m/s[）)]?|wind speed\s*\(m/s\)", c, re.I)
+    ]
+    angle = [
+        c
+        for c in s.columns
+        if re.fullmatch(r"(?:风向|wind direction)\s*[（(]?(?:°|deg|degrees?)[）)]?", c, re.I)
+    ]
+    if len(speed) != 1 or len(angle) != 1:
+        return None
+    v = _Values(s)
+    if not all(a is not None and a >= 0 for a in v.nums(speed[0])) or not all(
+        a is not None and 0 <= a <= 360 for a in v.nums(angle[0])
+    ):
+        return None
+    return (speed[0], angle[0])
+
+
 def panels_default(
     values: adf.DataSummary | None, hint: str | None, picks: dict
 ) -> tuple[str, tuple[str, ...], tuple[int, ...]] | None:
@@ -1541,6 +1565,15 @@ def panels_default(
     if s is None or s.large is not None or not s.rows or s.layout != "wide" or len(s.rows) < 2:
         return None
     x, rest = s.columns[0], list(s.columns[1:])
+    wind = _wind_panels(s)
+    if (
+        wind
+        and not adf._mentioned(hint or "", s.columns)
+        and picks.get("x") in (None, "unsure", x)
+        and picks.get("y") in (None, "unsure", list(wind))
+        and all(picks.get(k) in (None, "none", "unsure") for k in ("group", "unit", "facet"))
+    ):
+        return x, wind, (0, 1)
     if any(c in s.id_like or s.per_column[c].kind != "numeric" for c in rest):
         return None
     # 已汇总的表（均值 + 误差 / 样本量列）：误差列不是另一个量，交给现成误差列那条路
@@ -6543,7 +6576,9 @@ def _panel_candidates(
             entry,
             "trend_facets",
             "trend",
-            [("points", "none", "main"), ("line", "none", "overlay")],
+            [("points", "none", "main")]
+            if _wind_panels(values) == ys
+            else [("points", "none", "main"), ("line", "none", "overlay")],
             list(ys),
             x=x,
         ),
@@ -6753,7 +6788,15 @@ def default_candidates(
         )
         and not adf._mentioned(hint or "", values.columns if values is not None else [])
     )
-    if unasked and named_xy_pairs(values):  # 表头写明每两列是一组 x / y
+    if unasked and values is not None and values.clock_mode == "cycles":
+        picks = {**(picks or {}), "x": values.columns[0], "group": values.columns[-1]}
+        excluded = set(values.id_like) | set(error_columns(values))
+        results = [
+            c for c in values.columns[1:-1] if c not in excluded and not single_valued(values, c)
+        ]
+        if results:
+            picks["y"] = results[0]
+    elif unasked and named_xy_pairs(values):  # 表头写明每两列是一组 x / y
         picks = {**(picks or {}), "wide": "xy_pairs"}
     elif unasked and named_groups(values) is not None:
         # 列名说自己是一个组：等于替用户点了「每列是一组」

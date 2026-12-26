@@ -66,6 +66,7 @@ from .ai_data_figure import (
     apply_numcat,
     apply_stack,
     apply_tags,
+    clock_table,
     cut_tail,
     date_number,
     delimited_records,
@@ -2225,6 +2226,7 @@ RUNTIME_FUNCTIONS = (
     fill_header,
     layered_table,
     fill_groups,
+    clock_table,
     drop_stat_rows,
     text_grid,
     region_cells,
@@ -3627,6 +3629,10 @@ def _series_palette(recipe) -> list[str]:
 
 def _trend_xlabel(recipe, summary):
     x = recipe.x
+    if summary.clock_mode and x == summary.columns[0]:
+        if summary.clock_mode == "calendar":
+            return adf.LAYER_SEP.join(summary.columns[:2])
+        return f"{x} (h)"
     if stem := recipe_mod.repeated_axis_name(summary, x):
         if not adf._NAME_BRACKET.search(stem) and not adf.unit_key(stem):
             return f"{stem} ({summary.col_units[x]})"
@@ -3636,6 +3642,21 @@ def _trend_xlabel(recipe, summary):
         if layer[0] in heads and len(heads) == len(recipe.y):
             return adf.axis_label(x, summary).removeprefix(layer[0] + adf.LAYER_SEP)
     return adf.axis_label(x, summary)
+
+
+def _date_ticks(summary):
+    lines = ["        ax.xaxis_date()"]
+    if summary.clock_mode == "calendar":
+        lines += [
+            "        import matplotlib.dates as mdates",
+            "        locator = mdates.AutoDateLocator(minticks=3, maxticks=5)",
+            "        ax.xaxis.set_major_locator(locator)",
+            "        dates = mdates.ConciseDateFormatter(locator)",
+            "        dates.formats[2] = dates.zero_formats[2] = '%m-%d'",
+            "        dates.offset_formats[2] = '%Y'",
+            "        ax.xaxis.set_major_formatter(dates)",
+        ]
+    return lines
 
 
 def _render_trend(entry, recipe, data_rel, stem, style) -> str:
@@ -3820,7 +3841,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
             L.append("        if k == 0:")
             L.append("            ax.invert_xaxis()")
         if x_is_date:
-            L.append("        ax.xaxis_date()")
+            L += _date_ticks(entry.summary)
         if recipe.scale in ("log_x", "log_xy"):
             L.append('        ax.set_xscale("log")')
         if recipe.scale in ("log_y", "log_xy"):
@@ -3853,7 +3874,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         "            ax.set_ylabel(YLABEL)",
     ]
     if x_is_date:
-        L.append("        ax.xaxis_date()")
+        L += _date_ticks(entry.summary)
     if recipe.scale in ("log_y", "log_xy"):
         L.append('        ax.set_yscale("log")')
     if recipe.scale in ("log_x", "log_xy"):
@@ -3873,7 +3894,13 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
             "        if top > 0:",
             "            ax.set_ylim(-0.25 * top, 1.1 * top)",
         ]
-    if not x_is_date and not large and recipe.scale in ("linear", "log_y"):
+    if (
+        entry.summary.clock_mode == "cycles"
+        and recipe.x == entry.summary.columns[0]
+        and recipe.scale in ("linear", "log_y")
+    ):
+        L.append("        ax.set_xticks(range(0, 24, 4))")
+    elif not x_is_date and not large and recipe.scale in ("linear", "log_y"):
         L += [
             "        if all(float(x).is_integer() for xs, _vs in pools for x in xs):",
             "            ax.locator_params(axis='x', integer=True)  # 整数步（第几步、第几次）：不标半步",
@@ -4441,6 +4468,8 @@ def _value_label(recipe, summary) -> str:
 
 def _filled(expr: str, summary, prefix: str = "") -> str:
     """组名只写在每组第一行（`fill_down`）、附着汇总行（`stat_column`）的表才多包一层；其余逐字不变。"""
+    if summary.clock_mode:
+        return f"{prefix}clock_table({expr}, {summary.clock_mode!r})"
     fill = summary.fill_down
     if summary.stat_column is not None:
         return f"{prefix}drop_stat_rows({expr}, {summary.stat_column!r})"
