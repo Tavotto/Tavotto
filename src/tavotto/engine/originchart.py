@@ -155,6 +155,9 @@ class LegendBox:
     layer_rect: tuple[float, ...] | None = None
     #: The layer scale the saved box was measured at though Origin does not apply it.
     stale_scale: float | None = None
+    #: The margin painted outside a row box, in em. ``fit_legend`` draws that far
+    #: inside the saved top left corner, so the writer takes it off again.
+    margin_em: float = 0.0
 
     def height_units(self, element):
         # The rectangle stores all authored rows, even while some collapse
@@ -7841,6 +7844,9 @@ def _read_layer(
                     legends[-1]["sample_box"] = list(_ROW_BOX_SAMPLE_BOX)
             if frame_on and reader.native_key_margins and _key_margins(raw, legend_payload):
                 legends[-1]["frame_outset"] = 0.125
+            if layout is not None:
+                margin = legends[-1].get("frame_outset", 0)
+                layout["legend"] = replace(layout["legend"], margin_em=margin)
         # Such a layer's saved box keeps the scaled size even though Origin draws
         # the legend unscaled, so a visible frame must not be stretched to it: the
         # saved text's one space is all that separates sample and label.

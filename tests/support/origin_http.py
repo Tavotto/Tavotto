@@ -21,6 +21,26 @@ def as_drawn_sample(top, bottom, *, family="Arial"):
     return centre - half, centre + half
 
 
+def read_without_sample_drawing(monkeypatch):
+    """Make the importer read like releases before it stated how keys are painted.
+
+    A test that stores a panel "as an older release did" runs today's reader, so
+    the panel would otherwise carry fields that no older panel has.
+    """
+    from tavotto.engine import originchart
+
+    read = originchart.import_selected_page
+
+    def former(*args, **kwargs):
+        result = read(*args, **kwargs)
+        for legend in result[1]["binding"].get("legend", ()):
+            for field in ("sample_ink", "row_offset", "sample_box"):
+                legend.pop(field, None)
+        return result
+
+    monkeypatch.setattr(originchart, "import_selected_page", former)
+
+
 def import_origin_page(client, name, data, *, statuses=(201,)):
     response = client.post(f"/api/assets/import?name={name}", data=data)
     assert response.status_code in statuses, response.get_json()
