@@ -195,6 +195,8 @@ manifest / overrides / 撤销重做不分叉）。
   `_RestrictedUnpickler` / `_SnapshotPickler` / `_snapshot_dumps` / `SaveMomentLedger._take_into`），并用 AST 断言字节流向。
 - **存放**：只在**本进程内存**（`SaveMomentLedger`，每张图只留最近一次保存的字节串，会话结束或判定完即释放）。
   **不写 `data_dir()`、不写包目录、不写项目、不发给别的进程。**
+- **推迟存图时快照多留一会儿**（ADR 0255 第二期，只在项目副本里跑时）：为补画留住的快照到补画完或脚本跑完（`deferredsave.finish`）才释放，
+  另有累计 128 MiB 的上限，超出就先补画。字节仍只在账本的方法里：`SaveMomentLedger.held` 只交出去重标识、字节数和还原函数。
 - **账的生命周期绑「一次脚本执行」，不绑会话**（Codex #1314 P1-a）：`Worker.build` 在跑脚本之前调 `begin_save_moments()`
   换一份新账（旧账先释放）；`adopt_save_moments` 采用或放弃之后调 `release_save_moments()` 清空字节，账对象留着、不置 None。
   pool 会在同一个 worker 里重跑脚本（`instrument_all` / 预览发布临时失败后重试），重试因此从新账开始——否则存后改图的脚本会

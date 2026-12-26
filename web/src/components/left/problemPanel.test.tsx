@@ -4,7 +4,6 @@
  * 三条硬规矩逐条量：普通界面**不出现内部标识**、「查不了」与「没问题」
  * **是两个答案**、修复**可撤销**。外加筛选、空态、键盘与轨道角标。
  */
-import { requireOne } from '@/test/requireOne'
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
@@ -996,19 +995,9 @@ describe('范围：当前图 / 整份排版（审计 T09）', () => {
     expect(metas.length).toBe(2)
     expect(metas[0]).toContain('整张画布 · Figure 1')
     expect(metas[1]).toContain('整张画布 · 第二页')
-    // 建议档：标题右侧一枚中性徽章（page-aspect 属图片规范），不收缩、不进 meta 文本
-    const tags = [...container.querySelectorAll<HTMLElement>('[data-problem-card-key="tier:suggest"] [data-issue-group="page-aspect"] [data-problem-domain]')]
-    expect(tags.map((e) => e.textContent)).toEqual(['图片规范', '图片规范'])
-    expect(tags[0].className).toContain('shrink-0')
-    // 悬停按钮在第二行右侧（不压徽章），渐隐只给第二行
-    const li = tags[0].closest('li')!
-    expect(requireOne(li, '[data-problem-trail]').className).toContain('bottom-0')
-    expect(requireOne(li, '[data-problem-item-meta]').parentElement!.style.maskImage).toBe('')
-    // 读屏：行按钮的 aria-label 里也带标注
-    expect(tags[0].closest('button')?.getAttribute('aria-label')).toContain('图片规范')
-    expect(metas[0]).not.toContain('图片规范')
-    // 需要处理档不带
-    expect(container.querySelector('[data-problem-card-key="tier:needs"] [data-problem-domain]')).toBeNull()
+    // 类型（page-aspect 属图片规范）只进可达名，行上不摆标签（2026-12-25 维护者）
+    expect(rowsOfPage[0].getAttribute('aria-label')).toContain('图片规范')
+    expect(rowsOfPage[0].textContent).not.toContain('图片规范')
   })
 
   it('快速编辑中的那张图也算「当前图」（没有进图内编辑也一样）', async () => {

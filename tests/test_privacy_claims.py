@@ -175,6 +175,7 @@ NOT_OUTBOUND: dict[str, str] = {
     "www.w3.org": "XML 命名空间",
     "purl.org": "XML 命名空间",
     "creativecommons.org": "SVG 元数据命名空间",
+    "www.color.org": "PDF 输出意图里登记处的名字（`RegistryName`，规范写法），只写进文件，程序不连",
     # 用户在「连接 AI」里自己选 / 自己填的服务商（隐私文案按「服务商的 API 地址」整体描述）
     "account.minimax.io": "用户选的 MiniMax 账号登录",
     "account.minimaxi.com": "用户选的 MiniMax 账号登录",

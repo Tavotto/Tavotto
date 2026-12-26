@@ -37,7 +37,7 @@ import {
   type ProblemView,
 } from '@/lib/problemList'
 import { resolveCheckSpec } from '@/lib/specBinding'
-import { cn } from '@/lib/utils'
+import { cn, combo } from '@/lib/utils'
 import { subjectName } from '@/lib/validationText'
 import type { ValidationIssue } from '@/lib/validation'
 import { useDocumentStore } from '@/store/documentStore'
@@ -62,7 +62,7 @@ import { Tip } from '../ui/Tooltip'
 import { DrawerHeaderActions, DrawerTitleMeta } from './DrawerHeader'
 import { runBatchFix, useBatchable } from './IssueFixButton'
 import { IssueItemRow } from './ProblemCards'
-import { BasisGroup, NeedsHeader, NeedsNone, SummaryTierRow, TierCard } from './ProblemGroups'
+import { BasisGroup, NeedsHeader, SummaryTierRow, TierCard } from './ProblemGroups'
 import { PassedRows } from './ProblemCards'
 import { PROBLEMS_SUGGEST_FOLD, useInspectorPrefs } from '@/store/inspectorPrefs'
 import { ProblemTreeContext, type ProblemTreeCtx } from './problemTree'
@@ -361,8 +361,11 @@ export function ProblemPanel() {
     },
   }
 
+  // 只看着一张图时，建议行不重复写图名；画布上的文字（子图编号、标注）不算又一张图
+  const manyFigures =
+    new Set(shown.filter((i) => i.subject.objectType === 'panel').map((i) => i.objectRef.objectId).filter(Boolean)).size > 1
   const itemRows = (items: readonly IssueItem[], level: 'needs' | 'suggest') =>
-    items.map((it) => <IssueItemRow key={it.key} item={it} level={level} />)
+    items.map((it) => <IssueItemRow key={it.key} item={it} level={level} showFigure={level === 'needs' || manyFigures} />)
 
   // 范围胶囊的两个数（审计 B55：两个数得同时看得见，用户才知道切过去会多出几条）
   // 数字只计「需要处理」（附录 C §2）；建议与无法自动检查在各自的行里有自己的数
@@ -509,7 +512,10 @@ export function ProblemPanel() {
                 </TierCard>
               </li>
             ) : (
-              <NeedsNone />
+              /* 只有建议时版面不变：线稿和依据照旧，建议是下面那张卡里的一行（2026-12-25 维护者：叠两张卡不简洁） */
+              <li data-problem-needs-none>
+                <NoneEvidence title={pr('noneNeeds')} />
+              </li>
             )}
             {(suggestions.length > 0 || unverifiable.length > 0 || passedRow) && (
               <li className="mt-5">
@@ -804,7 +810,7 @@ function useMinuteClock(since: number | null): number {
  * 规范时，只报当前画布那一套等于把它盖到别的画布的图上（Codex #832）。只算装着图的画布——
  * 证据说的是「这些图按什么查的」；一张图都没有时退回当前画布那一套。
  */
-function NoneEvidence() {
+function NoneEvidence({ title = pr('none') }: { title?: string }) {
   const checkedAt = useValidationStore((s) => s.checkedAt)
   const specs = useProfileStore((s) => s.specs)
   const canvases = useDocumentStore((s) => s.canvases)
@@ -843,7 +849,7 @@ function NoneEvidence() {
       : pr('noneEvidenceMulti', { specs: listJoin(names), specCount: names.length, count: figures, when })
   // 一张图都没有时「未发现问题 · 检查了 0 张图」读起来像查过了（「没查过」≠「没问题」）：只说还没有可检查的图
   if (figures === 0) return <EmptyState art="canvas" title={pr('noneNoFigures')} data-problem-no-figures />
-  return <EmptyState art="ok" title={pr('none')} hint={hint} data-problem-evidence />
+  return <EmptyState art="ok" title={title} hint={hint} data-problem-evidence />
 }
 
 /* ------------------------------- 游标 ------------------------------------- */
@@ -866,7 +872,7 @@ function CursorBar({ view, onStep }: { view: ReturnType<typeof cursorView>; onSt
           : pr('cursorDone', { count: view.total })}
       </span>
       {/* 「上一项 / 下一项」是一对方向相反的同一个动作，两颗同形（左栏审计 L26） */}
-      <IconButton iconSize="sm" side="top" label={pr('prev')} shortcut="⇧F8" onClick={() => onStep(-1)}>
+      <IconButton iconSize="sm" side="top" label={pr('prev')} shortcut={combo('⇧', 'F8')} onClick={() => onStep(-1)}>
         <ChevronUp size={ICON_SIZE.sm} />
       </IconButton>
       <IconButton iconSize="sm" side="top" label={pr('next')} shortcut="F8" onClick={() => onStep(1)}>

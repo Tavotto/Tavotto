@@ -179,7 +179,7 @@ _SNAPSHOT_PICKLE_SCOPES = {
 _SNAPSHOT_REFERENCES = {
     "_snapshot_dumps": {"SaveMomentLedger._take_into"},
     "_SnapshotPickler": {"_snapshot_dumps"},
-    "_RestrictedUnpickler": {"SaveMomentLedger.restore"},
+    "_RestrictedUnpickler": {"SaveMomentLedger._restore_row"},
 }
 _DYNAMIC_NAME_CALLS = {"globals", "vars", "locals", "eval", "exec", "__import__"}
 _IO_CALLS = {"open", "print"}

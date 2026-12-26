@@ -72,6 +72,7 @@ from .engine import (
     ai_data_figure as engine_ai_data_figure,
     ai_data_gate as engine_ai_data_gate,
     ai_data_layout as engine_ai_data_layout,
+    ai_data_look as engine_ai_data_look,
     ai_data_overview as engine_ai_data_overview,
     ai_data_prepare as engine_ai_data_prepare,
     ai_data_prepare_cli as engine_ai_data_prepare_cli,
@@ -102,6 +103,7 @@ from .engine import (
     capabilities as engine_capabilities,
     changeplan as engine_changeplan,
     cli as engine_cli,
+    cmykexport as engine_cmykexport,
     config as engine_config,
     contactinbox as engine_contactinbox,
     contactsend as engine_contactsend,
@@ -205,6 +207,7 @@ from .engine import (
     projecthistory as engine_projecthistory,
     projectmigrate as engine_projectmigrate,
     projectpackage as engine_projectpackage,
+    projectreplica as engine_projectreplica,
     projectroot as engine_projectroot,
     projscan as engine_projscan,
     protelemetry as engine_protelemetry,
@@ -217,6 +220,7 @@ from .engine import (
     referenceimage as engine_referenceimage,
     registry as engine_registry,
     reinstall_marker as engine_reinstall_marker,
+    replicaputback as engine_replicaputback,
     reviewinbox as engine_reviewinbox,
     reviewshare as engine_reviewshare,
     runcodes as engine_runcodes,
@@ -9976,11 +9980,12 @@ def api_export_start():
     return _start_export_job(request.get_json(force=True))
 
 
-def _start_export_job(spec: dict, out_dir: Path | None = None):
+def _start_export_job(spec: dict, out_dir: Path | None = None, *, cmyk: bool = False):
     """`/api/export/start` 的本体：开后台作业、回 `job_id`。投稿核对的导出（`out_dir` = 投稿文件夹）也走这里。"""
     job, err = _prepare_export_job(spec, out_dir)
     if job is None:
         return err
+    job.cmyk = cmyk
     artifact_sources = _export_artifact_sources(job.request)
     report = _style_check_report(spec)
     # 项目 id 在**请求上下文里**取好带走：后台线程没有 request context，
@@ -10001,9 +10006,11 @@ def _start_export_job(spec: dict, out_dir: Path | None = None):
         # 后台线程把自己钉在**起这次导出的那个项目**上：不钉的话
         # `_resolve_panel_source` 会落到默认项目，出来的是另一个图库的图
         with bound_project(ctx):
-            return _export_produce(
+            produced = _export_produce(
                 j, tmp_dir, **({"artifact_sources": artifact_sources} if artifact_sources else {})
             )
+            # 在检查与发布之前：检查器核的、用户拿到的都是转换后的那份字节
+            return engine_cmykexport.apply(j, produced) if j.cmyk else produced
 
     def inspect(j, produced):
         with bound_project(ctx):
@@ -11468,7 +11475,9 @@ def open_project(path_str: str, make_default: bool = True) -> dict:
     path = Path(path_str).expanduser().resolve()
     engine_nativesession.REGISTRY.reopen_project(str(path))  # 关过又打开:桌面拥有的运行可以再启动
     with _tutorial_operation(path):
-        return _open_project(path, make_default)
+        opened = _open_project(path, make_default)
+    engine_projectreplica.prepare(path, recover=engine_replicaputback.recover)
+    return opened
 
 
 def _open_project(path: Path, make_default: bool) -> dict:
@@ -11644,6 +11653,7 @@ def close_project(pid: str, wait: bool = False) -> bool:
             engine_watch.stop(str(ctx.path))
     if ctx is None:
         return False
+    engine_projectreplica.drop_idle(ctx.path)
     engine_projectroot.forget(ctx.path)
     # 导入即扫描：取消在跑的扫描并忘掉它的账（只此一件——没有执行 / 安装归它所有）
     engine_projscan.SCANS.drop(pid)
@@ -17641,6 +17651,14 @@ def _api_engine_render_body(body, *, include_figure_execution=False):
     locked = engine_pool.locked_writes_of_build(worker)
     if locked:
         out["locked_writes"] = locked
+    # 运行期间用户也改了同一个文件：用户那份没动，脚本那份另存在旁边（同样只给本机界面）
+    kept = engine_pool.kept_aside_of_build(worker)
+    if kept:
+        out["kept_aside"] = kept
+    # 别的原因没能存进项目的结果（盘满、建不出文件夹……）
+    failed = engine_pool.failed_writes_of_build(worker)
+    if failed:
+        out["failed_writes"] = failed
     # 没要就不加这个字段（响应形状对老调用方一字不变）
     if inline_svg and "svg" in resp:
         out["svg"] = resp["svg"]
@@ -18092,7 +18110,8 @@ def api_pro_quick_layout_plan():
 def api_pro_submission_check_export_start():
     """投稿核对的「保存到文件夹」（ADR 0216 §八.5，高级功能 `submission-pack`）：一块画布 = 一张 Figure。
 
-    请求：`{folder, request}`。`request` 是一份普通的 `ExportRequest`（`scope=canvas`），由**同一个导出服务**
+    请求：`{folder, request, cmyk?}`。`cmyk: true` = 这本刊只收 CMYK，PDF / TIFF 转成 CMYK 再落盘（ADR 0256）；
+    只有这个端点认它，转不了的那一份交付 RGB，回执 `outputs[].color_space` 照成品说。`request` 是一份普通的 `ExportRequest`（`scope=canvas`），由**同一个导出服务**
     （`_start_export_job`）出图、核验、原子落盘，只是目标目录换成用户选的投稿文件夹；进度照旧经
     `/api/export/state` / SSE 拿。回执与 `/api/export/start` 同形，另带 `folder`（实际写进的绝对路径）。
     没授权回 `{ok: false, code: "not_licensed"}`，什么都不写。
@@ -18103,18 +18122,40 @@ def api_pro_submission_check_export_start():
         return jsonify(
             {"error": "request 必须是 scope=canvas 的导出请求", "code": "invalid_request"}
         ), 400
+    cmyk = body.get("cmyk", False)
+    if type(cmyk) is not bool:
+        return jsonify({"error": "cmyk 只能是布尔值", "code": "invalid_request"}), 400
     if not engine_submissioncheck.licensed():
         return jsonify({"ok": False, "code": "not_licensed"})
     try:
         folder = engine_submissionreport.target_folder(body.get("folder"))
     except engine_submissionreport.ReportError as exc:
         return jsonify({"ok": False, "code": exc.code, "error": str(exc)})
-    resp = _start_export_job(spec, folder)
+    resp = _start_export_job(spec, folder, cmyk=cmyk)
     if isinstance(resp, tuple):
         return resp
     payload = resp.get_json()
     payload["folder"] = str(folder)
     return jsonify(payload)
+
+
+@app.post("/api/pro/submission-check/color-mode")
+def api_pro_submission_check_color_mode():
+    """起步页问一次这本刊的色彩模式归类（`journalfacts_fold.color_modes`）：`{journal_id}` → `{color_mode}`。
+
+    只读期刊库的公开事实，决定起步页要不要给「色彩」那一行；权益判断仍只在核对与保存的端点上。
+    """
+    body = request.get_json(force=True) or {}
+    journal_id = body.get("journal_id")
+    if not isinstance(journal_id, str) or not journal_id:
+        return jsonify({"error": "journal_id 不合规", "code": "invalid_request"}), 400
+    from .engine import journals as engine_journals
+
+    try:
+        mode = engine_submissioncheck.cached_color_category(journal_id)
+    except engine_journals.JournalCatalogError:
+        mode = None
+    return jsonify({"color_mode": mode})
 
 
 @app.post("/api/pro/submission-check/folder")
@@ -29207,6 +29248,34 @@ def _propose_error(exc: "engine_ai_data_propose.ProposeError"):
     if exc.params:
         body["params"] = exc.params
     return jsonify(body), _PROPOSE_STATUS.get(exc.code, 400)
+
+
+_LOOK_STATUS = {"no_connection": 409, "no_vision": 409, "failed": 502}
+
+
+@app.post("/api/ai/data-figure/look")
+def api_ai_data_figure_look():
+    """照着论文图来画：读一张参考图是怎么画的（调一次用户连接的 AI）。body：`{data_base64}`（PNG / JPEG / WebP，≤ 10 MB）。
+
+    回 `{look}`：闭集画法（`ai_data_look.Look`），前端原样放进下一次 propose 的 `answers.look`。只发这一张图（去掉元数据、缩小后），不发表名、
+    列名与数据；图只在这次请求的内存里，不落盘、不进日志。失败回稳定码：`no_connection` / `no_vision` / `failed`，或参考图读不了的 `reference_*`（400）。"""
+    if not engine_ai_data_gate.enabled():
+        return jsonify({"error": "实验功能未开启", "code": "taf_disabled"}), 404
+    current_ctx()
+    body = request.get_json(force=True, silent=True)
+    if not isinstance(body, dict):
+        abort(400)
+    try:
+        look = engine_ai_data_look.read(
+            engine_referenceimage.decode_base64(body.get("data_base64"))
+        )
+    except engine_referenceimage.ReferenceImageError as exc:
+        return jsonify({"error": str(exc), "code": exc.code}), 400
+    except engine_ai_data_look.LookError as exc:
+        return jsonify({"error": exc.code, "code": exc.code}), _LOOK_STATUS[exc.code]
+    resp = jsonify({"look": look})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @app.post("/api/ai/data-figure/propose")

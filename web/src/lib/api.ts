@@ -18,6 +18,7 @@ import { currentReviewLine } from '@/lib/reviewLine'
 import type { ExportRoute } from '@/lib/exportRoute'
 import type { FontCatalog } from '@/lib/fontCatalog'
 import type { Remedy } from '@/lib/fixRemedy'
+import type { AiDataSignif } from '@/lib/signif'
 import type { FigureExecutionProof } from '@/lib/figureExecutionProof'
 import type { CanvasObject, ChartSourceRef, ColorKeyOwned, FigureDocument, FigureOrigin, FigureSnapshot, LayoutGroup, PanelChartState, PanelObject, PanelOverride, ProjectDocument, SourceFont, StyleTokens } from '@/types/document'
 import { SCHEMA_CURRENT } from '@/types/document'
@@ -2972,6 +2973,8 @@ export interface ExportOutput {
    * 界面按「未核验」画，不按通过画；`verified` 之外的任何值都不许画成绿。
    */
   manifest?: ArtifactManifestSummary | null
+  /** 打开成品量出来的色彩模式；只有要求转 CMYK 的作业带（ADR 0256） */
+  color_space?: 'cmyk' | 'rgb'
   /** 修改后的 .py（`format: 'script'`）写进去了什么；别的产物没有这个键（ADR 0171） */
   script_report?: ExportScriptReport
 }
@@ -5052,6 +5055,10 @@ export interface EngineRenderResponse {
   workdir_hint?: WorkdirConfirmation
   /** 写已有文件被系统拒绝（别的程序占着 / 只读）、这次改写进暂存区的项目相对路径（图照常出；通知轨一枚胶囊）；没有就不出现 */
   locked_writes?: string[]
+  /** 运行期间用户也改了的文件：用户那份没动，脚本那份另存（ADR 0255）；没有就不出现 */
+  kept_aside?: { file: string; saved_as: string }[]
+  /** 别的原因（磁盘满、建不出文件夹……）没能存进项目的结果，项目相对路径（ADR 0255）；没有就不出现 */
+  failed_writes?: string[]
   figure_snapshot_invalidation?: FigureSnapshotInvalidation
   artifact_source?: unknown
   /** 来源驱动策略（`script-backed-figure-v1`）的准入结论：状态、重画摘要、差异度量（ADR 0139） */
@@ -5475,7 +5482,8 @@ export interface QuickLayoutRequest {
   /** 不能改图幅的面板（非图、旋转 / 翻转、位图）：只当障碍物 / 固定盒子 */
   fixed: { key: string; box: [number, number, number, number] }[]
   page: { w: number; h: number; margin: number }
-  target: 'single' | 'double' | 'page'
+  /** auto = 用户没选过宽度：按规范的双栏；规范没写栏宽时单张多子图保持原宽 */
+  target: 'single' | 'double' | 'page' | 'auto'
   gap_mm: number
   profile: unknown
   label_pt: number
@@ -5579,6 +5587,8 @@ export type QuickLayoutResponse =
       /** 网格（拖分隔线重排用）；后端说不出 = null（图内排版没有网格） */
       grid: QuickLayoutGrid | null
       replay_required: boolean
+      /** 每张图里面排完都与原来看不出差别（各处 ≤ 0.3 mm、样式没改）；摆放与序号由前端自己比 */
+      unchanged?: boolean
       /** `figure` = 图内排版（只有一张可排的图、图里有好几个坐标轴）；多图排版不带 */
       mode?: 'figure'
       /** 请求带了 `intent` 才有 */
@@ -5658,6 +5668,7 @@ function isQuickLayoutResponse(body: Record<string, unknown>): boolean {
   return (
     body.ok === true &&
     (body.mode === undefined || body.mode === 'figure') &&
+    (body.unchanged === undefined || typeof body.unchanged === 'boolean') &&
     (body.intent === undefined || (isRec(body.intent) && typeof body.intent.applied === 'boolean')) &&
     isQuickLayoutGrid(body.grid) &&
     Array.isArray(body.panels) &&
@@ -5722,6 +5733,9 @@ export interface SubmissionCheckCanvasText {
   /** 字体名；只有泛称（serif / sans-serif）时不给，后端按「没量到」处理 */
   family: string | null
   panel_label: boolean
+  /** 只有 Tavotto 自己的子图编号带：它写成什么、是否加粗（ADR 0218，编号写法只在本机比） */
+  label?: string
+  bold?: boolean
 }
 
 export interface SubmissionCheckRequest {
@@ -5766,8 +5780,20 @@ export interface SubmissionCheckRequirement {
   conditions: Record<string, unknown>
   /** 出处：v1 带 `path`，v2 带 `fact_id`；原文、截图、链接只在本机 */
   origin: Record<string, unknown>
+  /** 文件格式的名单（不带条件的）里本应用导得出的几种；其余要求是空数组 */
+  formats?: string[]
+  /** 保存时转为 CMYK（前端按这次的保存选择写，ADR 0256） */
+  will_convert?: boolean
+  /** 保存后按成品量出来的结论：全部是 CMYK / 有图仍为 RGB（前端写） */
+  saved_color?: 'cmyk' | 'rgb'
+  /** 色彩模式要求的归类（后端 `color_modes`）；判不了、不是色彩模式 = null */
+  color_mode?: 'rgb' | 'cmyk' | 'print_cmyk' | null
+  /** 单个图文件大小上限的两条字节线（后端 `file_size_cap`）；别的行 = null */
+  file_size?: { pass_max: number; over_above: number } | null
+  /** 前端按这次保存下的结论：期刊要 CMYK，导出的是 RGB */
+  needs_conversion?: boolean
   state: SubmissionCheckState
-  per_canvas: { canvas: string; state: SubmissionCheckState; target?: SubmissionCheckTarget }[]
+  per_canvas: { canvas: string; state: SubmissionCheckState; target?: SubmissionCheckTarget; /** 量到的值超过了这条上限（最大高度） */ over?: boolean; /** 量到的值小于这条下限（最小宽度） */ under?: boolean; /** 写出的 PDF 里有字体没嵌入（字体嵌入） */ unembedded?: boolean; /** 子图编号写法与这条不一致 */ mismatch?: boolean; /** 成品量出来仍是 RGB（色彩模式） */ rgb?: boolean }[]
 }
 
 export type SubmissionCheckFailure =
@@ -5877,14 +5903,33 @@ export async function submissionCheckPlan(body: SubmissionCheckRequest): Promise
 /** 投稿核对「保存到文件夹」（ADR 0216 §八.5）：同一个导出服务，目标目录换成投稿文件夹。没授权 / 文件夹不对回 `{ok: false, code}` */
 export type SubmissionExportStart = (ExportJob & { folder: string }) | { ok: false; code: string }
 
-export async function submissionCheckExportStart(folder: string, req: ExportRequest): Promise<SubmissionExportStart> {
+export async function submissionCheckExportStart(
+  folder: string,
+  req: ExportRequest,
+  /** 成品转成 CMYK 再落盘（ADR 0256）；不传 = 请求与从前相同 */
+  cmyk = false,
+): Promise<SubmissionExportStart> {
   const pj = currentProjectId()
   await requireExportArtifactAck(req, pj)
   return jsonFetch<SubmissionExportStart>(
     '/api/pro/submission-check/export/start',
-    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folder, request: req }) },
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ folder, request: req, ...(cmyk ? { cmyk: true } : {}) }),
+    },
     pj,
   )
+}
+
+/** 起步页问一次这本刊的色彩模式归类（与结果页那一行同一处算出来） */
+export async function submissionCheckColorMode(journalId: string): Promise<SubmissionCheckRequirement['color_mode']> {
+  const res = await jsonFetch<{ color_mode: SubmissionCheckRequirement['color_mode'] }>(
+    '/api/pro/submission-check/color-mode',
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ journal_id: journalId }) },
+    currentProjectId(),
+  )
+  return res.color_mode ?? null
 }
 
 /** 保存前问一次投稿文件夹：这几个文件名里哪些已经在了（撞名一次问全，不写到一半才停） */
@@ -8406,6 +8451,8 @@ export interface AiDataOverview {
     id_like: boolean
   }[]
   preview_rows: { line: number; cells: string[] }[]
+  /** 附着在测量值上下、读表时去掉的汇总行（均值 / 标准误 / 样本量……）；行号不知道时为 0；没有就没有这一项 */
+  stat_rows?: { name: string; line: number }[]
   /** 大表（流式读 + 缩减）；小表没有这一项 */
   large?: boolean
   truncated: boolean
@@ -8510,8 +8557,12 @@ export interface AiDataProposeItem {
   error_columns?: { y: string; column: string; kind: AiDataErrorKind; stated: boolean }[]
   /** 误差线的种类是列名自己说明的（如列名叫 sd） */
   error_stated?: boolean
+  /** 柱上叠了每个原始点（照参考图来画才会有） */
+  bar_points?: boolean
   /** 算出来的误差线 / 带里因为只有 1 个值而没有误差线的位置标签（最多 50 个；没有就没有这个键） */
   error_missing_for?: string[]
+  /** 比较几组的图才有：能标显著性的位置，与此刻标上了几处 */
+  signif?: AiDataSignif
   /** 拟合线（有才有；界面暂不用） */
   fits?: unknown[]
   /** 相对当前看图目的，为什么这张不是推荐（只给非推荐的、且有适用理由的）；`guidance` 是引用的准则编号，界面不显示 */
@@ -8652,6 +8703,8 @@ export interface AiDataLazyInfo {
   data_sha256?: string
   /** 文本表是实际用的物理行号，XLSX 为 null */
   header_row?: number | null
+  /** 照参考图来画（请求带了 `answers.look` 才有）：首选是不是同一种图、哪几处没做到 */
+  look?: AiDataLookResult
   /** 合画：每份文件一项（后端合同 `sources`）：显示名 `label`（文件名去扩展名）与各自实际用的表头行 / 单位行 */
   sources?: { path: string; sheet: string | null; label: string; header_row: number | null; units_row: boolean }[]
   /** 真 = 表头后紧跟的单位行（`header_row + 1` 那一行）不是数据、已被切掉；缺失按 false */
@@ -8761,6 +8814,25 @@ export interface AiDataProposeBody {
   /** `false` = 不起「读懂数据」的后台任务（不是用户在看数据的重出用，如点选误差线换类型：免得悄悄多发一次模型出站）；候选不变。不给 = 照旧 */
   understand?: boolean
 }
+
+/** 没做到的几处（后端 `ai_data_look.UNMET`） */
+export type AiDataLookUnmet = 'chart' | 'raw_points' | 'error' | 'fit_line' | 'horizontal' | 'log_x' | 'log_y' | 'sorted'
+export interface AiDataLookResult {
+  matched: boolean
+  unmet: AiDataLookUnmet[]
+  /** 认得参考图是哪种图（照片、示意图 = false） */
+  known: boolean
+  /** 用了它的配色 */
+  colors: boolean
+}
+
+/** 读一张参考图是怎么画的（调一次用户连接的 AI；只发这张图）。`look` 是后端的闭集画法，前端不解释，原样放进 `answers.look` */
+export const aiDataFigureLook = (b64: string, pj?: string | null) =>
+  jsonFetch<{ look: Record<string, unknown> & { panels?: number } }>(
+    '/api/ai/data-figure/look',
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data_base64: b64 }) },
+    pj,
+  )
 
 export const aiDataFigurePropose = (body: AiDataProposeBody, pj?: string | null, signal?: AbortSignal) =>
   jsonFetch<AiDataProposeResponse>(
@@ -11742,6 +11814,10 @@ export interface ProbeResult {
   workdir_hint?: WorkdirConfirmation
   /** 写已有文件被系统拒绝（别的程序占着 / 只读）、这次改写进暂存区的项目相对路径（图照常出；通知轨一枚胶囊）；没有就不出现 */
   locked_writes?: string[]
+  /** 运行期间用户也改了的文件：用户那份没动，脚本那份另存（ADR 0255）；没有就不出现 */
+  kept_aside?: { file: string; saved_as: string }[]
+  /** 别的原因（磁盘满、建不出文件夹……）没能存进项目的结果，项目相对路径（ADR 0255）；没有就不出现 */
+  failed_writes?: string[]
   script: string
   entry: string | null
   stems: string[]

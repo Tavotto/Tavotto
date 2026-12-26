@@ -164,6 +164,8 @@ export function CandidateStage({
   /** 「读懂数据」自动套用了数据排布：依据行里已有一句说明（在 `roleNotes`），这里给行内「改为手动选列」；没有 = null */
   wideAuto?: AiDataWide | null
 }) {
+  // 首选图照参考图来画时，标题旁不写「推荐」，写它的来处
+  const byReference = useDataFigureStore((st) => st.lookResult?.matched === true)
   const { t, i18n } = useTranslation('ai')
   // 「依据」一行默认收起，点说明末尾的「依据 ›」展开（内容不变，只是默认不占位）
   const [basisOpen, setBasisOpen] = useState(false)
@@ -181,8 +183,8 @@ export function CandidateStage({
   const title = (c: string) => (known(c) ? t(`dataFigureV2.candidate.${c}.title`) : t('dataFigureV2.candidate.other.title'))
   // 带误差线 / 误差带的画法：说明里写的是这张图**实际**画的那一种（用户在「需要你确认」里改过就跟着变），没有这一项的按默认的标准差说
   // 取自表里现成误差列的两种画法（`points_err` / `line_err`）说明里写列名（用户数据，只当文本），不写误差种类（`unknown` 时没法写）
-  const why = (c: string, error?: string | null, column?: string, multi = false) =>
-    known(c) ? t(`dataFigureV2.candidate.${c}.${multi && (c === 'ranking_dots' || c === 'ranking_points') ? 'why_multi' : 'why'}`, { error: t(`dataFigureV2.errorName.${error === 'sem' || error === 'ci95' ? error : 'sd'}`), column: column ?? '' }) : t('dataFigureV2.candidate.other.why')
+  const why = (c: string, error?: string | null, column?: string, multi = false, barPoints = false) =>
+    known(c) ? t(`dataFigureV2.candidate.${c}.${multi && (c === 'ranking_dots' || c === 'ranking_points') ? 'why_multi' : barPoints && c === 'bar_error' ? 'why_points' : 'why'}`, { error: t(`dataFigureV2.errorName.${error === 'sem' || error === 'ci95' ? error : 'sd'}`), column: column ?? '' }) : t('dataFigureV2.candidate.other.why')
   const variantText = (v: NonNullable<Candidate['variant']>) => (v.kind === 'split' ? t('dataFigureV2.variant.split', { column: v.column }) : t('dataFigureV2.variant.by_file'))
   // 换回去的那一张：纵轴只有一列就写出它（与「第一列是结果」同一种说法），多列才说「恢复初始选列」
   const readingText = (it: Candidate) => {
@@ -251,7 +253,7 @@ export function CandidateStage({
       <div>
         <div className="flex items-center gap-2">
           <span data-candidate-title className="min-w-0 text-base font-medium text-ink">{title(sel.title_code)}</span>
-          {sel.id === items[0]?.id && <span className="type-meta text-ink-2">{t('dataFigureV2.pick.recommended')}</span>}
+          {sel.id === items[0]?.id && <span className="type-meta text-ink-2">{t(byReference ? 'dataFigureV2.reference.tag' : 'dataFigureV2.pick.recommended')}</span>}
           <span className="flex-1" />
           {red && (
             <span data-candidate-reduced className="shrink-0 whitespace-nowrap text-xs tabular-nums text-ink-3" title={red.hint}>
@@ -270,7 +272,7 @@ export function CandidateStage({
       <div>
         <div className="flex items-baseline gap-3.5">
           <p className="min-w-0 flex-1 text-sm text-ink-2">
-            <span data-candidate-why>{why(sel.why_code, sel.error, sel.error_column, Array.isArray(sel.values?.y) && sel.values.y.length > 1)}</span>
+            <span data-candidate-why>{why(sel.why_code, sel.error, sel.error_column, Array.isArray(sel.values?.y) && sel.values.y.length > 1, sel.bar_points)}</span>
             {hasBasisLine && !basisMustShow && (
               <button
                 type="button"

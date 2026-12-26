@@ -15,7 +15,7 @@ order: 70
 
 - **导出 PDF / PS 一律 fonttype 42**（`figsession.export_font_context`，T-122）：matplotlib 默认的
   Type 3 把 U+00FF 之外的字符画成 XObject，像素对、文本层没有它们（`⁵ μ α ≤`……），
-  期刊也拒收。改回 3 的前提是先让 `tests/test_scientific_text_matrix.py` 有别的办法绿。
+  期刊也拒收。脚本开着的 `pdf.use14corefonts` / `ps.useafm` 同处关掉：它们不嵌入字体，α 与负号还会变成「?」。改回 3 的前提是先让 `tests/test_scientific_text_matrix.py` 有别的办法绿。
 - override 是**全量列表**语义：worker 维护 applied/originals 两表，缺失的 key 自动
   恢复原值（undo 的基础）。前端永远发完整 `o.overrides`。
 - **坐标范围的原样 = 模式 + 当时的范围 + 当时的 scale（2026-11-19，`_AutoscaleAt`）**：自动缩放开着时

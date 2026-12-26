@@ -1150,6 +1150,7 @@
     "rotatePanelUnsupported": "그림은 90° 단위로만 회전할 수 있습니다",
     "rotatePanelSkipped_other": "그림 {{count}}개를 회전하지 않음(그림은 90° 단위로만 회전 가능)",
     "quickLayoutDone": "레이아웃 완료",
+    "quickLayoutUnchanged": "레이아웃이 이미 정돈되어 있어 변경하지 않았습니다.",
     "quickLayoutUndo": "실행 취소",
     "quickLayoutTooFew": "그림이 2개 이상 필요합니다",
     "quickLayoutStale": "그림이 변경되었습니다. ‘자동 레이아웃’을 다시 적용하세요.",
@@ -1281,11 +1282,11 @@
     "saveProjectReadOnly": "읽기 전용 폴더 · 변경 사항은 이 컴퓨터에 보관됨",
     "saveProjectSaved": "프로젝트에 저장됨",
     "saveSaving": "저장 중…",
-    "saveTitleLocalAlways": "이 컴퓨터에 저장되었습니다. {{mod}}S를 누르면 현재 레이아웃에 이름을 붙이고, ⇧{{mod}}S를 누르면 새 레이아웃으로 저장합니다",
-    "saveTitleLocalInProject": "이 레이아웃은 이 컴퓨터에만 있으며 아직 프로젝트에 저장되지 않았습니다. {{mod}}S를 누르면 프로젝트에 저장합니다",
-    "saveTitleProject": "프로젝트에 저장됨: {{file}}. {{mod}}S를 누르면 이 파일에 저장하고, ⇧{{mod}}S를 누르면 새 레이아웃으로 저장합니다",
-    "saveTitleProjectAlways": "프로젝트에 저장됨: {{file}}. {{mod}}S를 누르면 현재 레이아웃에 이름을 붙이고, ⇧{{mod}}S를 누르면 새 레이아웃으로 저장합니다",
-    "saveTitleProjectPending": "프로젝트의 {{file}} 파일에 저장되지 않은 변경 사항이 있습니다(변경 사항은 이 컴퓨터에 보관됨). {{mod}}S를 누르면 이 파일에 저장합니다",
+    "saveTitleLocalAlways": "이 컴퓨터에 저장되었습니다. {{save}}를 누르면 현재 레이아웃에 이름을 붙이고, {{saveAs}}를 누르면 새 레이아웃으로 저장합니다",
+    "saveTitleLocalInProject": "이 레이아웃은 이 컴퓨터에만 있으며 아직 프로젝트에 저장되지 않았습니다. {{save}}를 누르면 프로젝트에 저장합니다",
+    "saveTitleProject": "프로젝트에 저장됨: {{file}}. {{save}}를 누르면 이 파일에 저장하고, {{saveAs}}를 누르면 새 레이아웃으로 저장합니다",
+    "saveTitleProjectAlways": "프로젝트에 저장됨: {{file}}. {{save}}를 누르면 현재 레이아웃에 이름을 붙이고, {{saveAs}}를 누르면 새 레이아웃으로 저장합니다",
+    "saveTitleProjectPending": "프로젝트의 {{file}} 파일에 저장되지 않은 변경 사항이 있습니다(변경 사항은 이 컴퓨터에 보관됨). {{save}}를 누르면 이 파일에 저장합니다",
     "shortcutHelp": "키보드 단축키",
     "subLabelsTip": "읽는 순서대로 (a)(b)(c) 레이블 추가",
     "tutorial": {
@@ -1787,6 +1788,7 @@
         "resume_error": "계속하는 중 오류가 발생했습니다. 다시 시도하세요"
       },
       "foreign": {
+        "rRun": "이 R 스크립트를 실행하면 ggplot2 그림을 편집할 수 있습니다.",
         "r": "R 스크립트입니다. {{product}}가 직접 편집할 수 있는 Matplotlib 버전을 따로 작성하며 원본 스크립트는 변경하지 않습니다.",
         "matlab": "MATLAB 스크립트입니다. {{product}}가 직접 편집할 수 있는 Matplotlib 버전을 따로 작성하며 원본 스크립트는 변경하지 않습니다."
       },
@@ -1822,6 +1824,7 @@
       },
       "btn": {
         "start": "편집 가능한 버전 만들기",
+        "rewrite": "Matplotlib로 다시 작성",
         "adopt": "새 버전 적용",
         "discard": "버리기",
         "retry": "다시 시도",
@@ -2250,6 +2253,7 @@
   "quickLayout": {
     "targetLabel": "너비",
     "target": {
+      "auto": "자동",
       "double": "2단",
       "page": "전체 페이지",
       "single": "1단"

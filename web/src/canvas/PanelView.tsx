@@ -109,6 +109,7 @@ import {
   resumeDeferredInFigureDrag,
   trackPointer,
 } from './interactions'
+import { armCarriedDoubleClick } from './carriedDoubleClick'
 import { openQuickEdit } from './quickEditStore'
 import { useTunePreviewImage } from './useTunePreviewImage'
 import { useTunePreviewStore } from '@/store/tunePreviewStore'
@@ -1079,6 +1080,11 @@ function ElementHitLayer({
       ui.setSelectedGid(zone.gid)
       return
     }
+    // 这一下可能是双击的前半：选中会换左右栏、挪画面，第二下仍要算给这里（`carriedDoubleClick`）
+    if (!e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && hit && hit.gid !== 'figure') {
+      disarmDoubleClick.current()
+      disarmDoubleClick.current = armCarriedDoubleClick(e, (up) => carriedDoubleClick.current(fx, fy, up))
+    }
     // shift 加选放开到任何具体元素（曲线、柱形系列、误差棒都要能多选，
     // 批量改颜色/线宽靠它）。figure 除外——它是兜底命中，混进多选没有意义。
     // 加选不挑几何能力：对齐与整组平移那边由 alignEntries 自行过滤，
@@ -1146,6 +1152,28 @@ function ElementHitLayer({
     }
     if (hit) startInFigureDrag(e, obj, manifest, hit, layout)
   })
+
+  /** 双击落在这一点上要做的事：引线加拐点 / 带文字的元素快速改字 */
+  const doubleClickAt = (fx: number, fy: number, at: { clientX: number; clientY: number }) => {
+    const hit = pickElement(manifest, fx, fy, obj.lockedGids)
+    // 双击引线的一段 = 在那里加一个拐点（拐点上的双击归覆盖层的手柄：删掉它）
+    if (hit?.draggable && hit.line_points) {
+      useUiStore.getState().setSelectedGid(hit.gid)
+      insertLineBend(obj, hit, fx, fy, layout)
+      return
+    }
+    // 双击带文字内容的元素 = 快速改字：弹层聚焦内容输入框
+    if (!hit?.editable.some((f) => f.prop === 'text' && f.type === 'text')) return
+    useUiStore.getState().setSelectedGid(hit.gid)
+    openQuickEdit({ kind: 'element', panelId: obj.id, gid: hit.gid, focusText: true }, at)
+    emitActivity({ kind: 'figure.text_quick_edit' })
+  }
+  // 版面挪过的那次双击在第二下松手时才落地：认那一刻最新的一份对象与清单
+  const carriedDoubleClick = useRef<(fx: number, fy: number, up: PointerEvent) => void>(() => {})
+  carriedDoubleClick.current = (fx, fy, up) =>
+    guardStale(obj, (e: PointerEvent) => doubleClickAt(fx, fy, e))(up)
+  const disarmDoubleClick = useRef<() => void>(() => {})
+  useEffect(() => () => disarmDoubleClick.current(), [])
 
   // 权威没就位的这段（换图源 / 自动重画后那一次渲染在飞，约 100–500 ms）里落下的单击：记下点的位置，权威一到就按新几何补做一次选中（#2736）。
   // 只补做**没有修饰键的单击**；期间用户自己改了选区、或超过 `PENDING_CLICK_TTL_MS` 都不补，不替他做过期的决定
@@ -1240,18 +1268,7 @@ function ElementHitLayer({
         // 与刚刚轮换到的那一个根本不是同一个元素。「⌥ 只换选中」不给双击破例。
         if (e.altKey && !e.shiftKey) return
         const { fx, fy } = frac(e)
-        const hit = pickElement(manifest, fx, fy, obj.lockedGids)
-        // 双击引线的一段 = 在那里加一个拐点（拐点上的双击归覆盖层的手柄：删掉它）
-        if (hit?.draggable && hit.line_points) {
-          useUiStore.getState().setSelectedGid(hit.gid)
-          insertLineBend(obj, hit, fx, fy, layout)
-          return
-        }
-        // 双击带文字内容的元素 = 快速改字：弹层聚焦内容输入框
-        if (!hit?.editable.some((f) => f.prop === 'text' && f.type === 'text')) return
-        useUiStore.getState().setSelectedGid(hit.gid)
-        openQuickEdit({ kind: 'element', panelId: obj.id, gid: hit.gid, focusText: true }, e)
-        emitActivity({ kind: 'figure.text_quick_edit' })
+        doubleClickAt(fx, fy, e)
       })}
     >
       {band && (

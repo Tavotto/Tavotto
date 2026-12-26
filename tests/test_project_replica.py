@@ -3,19 +3,23 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import os
 import shutil
 import stat
+import threading
+import time
 from types import SimpleNamespace
 
 import pytest
 
-from tavotto.engine import projectcopy, projectreplica as pr
+from tavotto.engine import figcapture, projectcopy, projectreplica as pr
 
 
 @pytest.fixture
 def project(tmp_path, monkeypatch):
     monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(pr, "_idle", [])
     root = tmp_path / "我的项目"
     (root / "sub" / "empty").mkdir(parents=True)
     (root / "fig.py").write_text("print(1)", encoding="utf-8")
@@ -41,7 +45,7 @@ def test_a_replica_is_complete_and_two_runs_never_share_one(project):
     (a.root / "sub" / "data.csv").write_text("changed", encoding="utf-8")
     assert (b.root / "sub" / "data.csv").read_text(encoding="utf-8") == "1,2"
     assert (project / "sub" / "data.csv").read_text(encoding="utf-8") == "1,2"
-    assert set(a.baseline) == {"fig.py", os.path.join("sub", "data.csv")}
+    assert set(a.synced) == {"fig.py", os.path.join("sub", "data.csv")}
 
 
 def test_environments_and_caches_stay_out(project):
@@ -78,6 +82,8 @@ def test_a_full_disk_means_no_replica(project, monkeypatch):
 
 def test_a_source_that_changes_while_copying_means_no_replica(project, monkeypatch):
     real = pr.shutil.copy2
+    monkeypatch.setattr(pr, "_CLONE", None)
+    monkeypatch.setattr(pr, "COPY_THREADS", 1)  # 几个线程边拷边改同一个文件，Windows 上会先撞成占用
 
     def copy_then_edit(src, dst, **kw):
         real(src, dst, **kw)
@@ -104,7 +110,7 @@ def test_discard_removes_only_its_own_replica(project, tmp_path):
     a.discard()
     assert not a.root.exists() and b.root.exists() and project.exists()
     with pytest.raises(ValueError):
-        pr.Replica(project, project, {}, pr.base_dir()).discard()
+        pr.Replica(project, project, {}, pr.base_dir(), frozenset()).discard()
     assert project.exists()
 
 
@@ -137,6 +143,207 @@ def test_a_copy_is_removed_even_if_the_data_folder_changed_meanwhile(tmp_path, m
     monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "two"))
     replica.discard()
     assert not replica.root.exists() and project.exists()
+
+
+def _tree(root):
+    return {
+        str(p.relative_to(root)): p.read_bytes() if p.is_file() else None for p in root.rglob("*")
+    }
+
+
+def test_a_returned_copy_is_reused_and_only_differences_are_copied(project, monkeypatch):
+    """上一个脚本在副本里改、删、加的东西都要复原，用户在项目里的改动要跟上，没动过的不重拷。"""
+    monkeypatch.setattr(pr, "FRESH_NS", 0)  # 这里的文件都是刚建的；「刚动过就重拷」另有用例
+    for name in ("same.csv", "edited.csv", "deleted.csv", "user.csv"):
+        (project / name).write_text("1234", encoding="utf-8")
+    first = pr.create(project)
+    (first.root / "edited.csv").write_text("9999", encoding="utf-8")
+    (first.root / "deleted.csv").unlink()
+    (first.root / "extra").mkdir()
+    (first.root / "extra" / "out.png").write_text("x", encoding="utf-8")
+    (first.root / "__pycache__").mkdir()
+    (first.root / "__pycache__" / "m.pyc").write_text("x", encoding="utf-8")
+    pr.release(first)
+    (project / "user.csv").write_text("changed by the user", encoding="utf-8")
+
+    copied = []
+    real = pr._copy_file
+    monkeypatch.setattr(
+        pr, "_copy_file", lambda s, d: (copied.append(os.path.basename(s)), real(s, d))
+    )
+    second = pr.create(project)
+    assert second.root == first.root
+    assert sorted(copied) == ["deleted.csv", "edited.csv", "user.csv"]
+    assert _tree(second.root) == _tree(project)
+
+
+def test_an_edit_that_restores_the_timestamp_is_still_undone(project):
+    first = pr.create(project)
+    target = first.root / "sub" / "data.csv"
+    st = target.stat()
+    time.sleep(0.05)  # Linux 的文件时间只精确到几毫秒；真实脚本启动远不止这么久
+    target.write_text("9,9", encoding="utf-8")
+    os.utime(target, ns=(st.st_atime_ns, st.st_mtime_ns))
+    pr.release(first)
+    assert (pr.create(project).root / "sub" / "data.csv").read_text(encoding="utf-8") == "1,2"
+
+
+def test_a_file_saved_twice_within_one_clock_tick_is_not_missed(project, monkeypatch):
+    """用户存完就运行、紧接着又存一份同样大小的：两次的时间戳可能完全相同，只看时间会漏掉第二次。"""
+    data, real = project / "sub" / "data.csv", pr._identity
+    pr.release(pr.create(project))
+    data.write_text("9,9", encoding="utf-8")
+    fresh = {data.stat().st_ino: None}
+
+    def coarse(st, *rest):  # 两次保存落在同一刻
+        if st.st_ino in fresh:
+            fresh[st.st_ino] = fresh[st.st_ino] or real(st, *rest)
+            return fresh[st.st_ino]
+        return real(st, *rest)
+
+    monkeypatch.setattr(pr, "_identity", coarse)
+    pr.release(pr.create(project))
+    data.write_text("7,7", encoding="utf-8")
+    assert (pr.create(project).root / "sub" / "data.csv").read_text(encoding="utf-8") == "7,7"
+
+
+def test_returning_a_copy_twice_never_lends_it_to_two_runs(project):
+    """关停会被调用不止一次；第二次交还时那份可能已经借给别的运行了。"""
+    first = pr.create(project)
+    pr.release(first)
+    second = pr.create(project)
+    assert second.root == first.root
+    pr.release(first)
+    assert pr.create(project).root != second.root
+
+
+def test_only_a_few_idle_copies_are_kept(project):
+    copies = [pr.create(project) for _ in range(pr.MAX_IDLE + 2)]
+    for c in copies:
+        pr.release(c)
+    assert len(_holders()) == pr.MAX_IDLE
+    assert [c.root.exists() for c in copies] == [False, False, True, True]
+
+
+def test_a_link_left_behind_by_a_script_means_a_fresh_copy(project, tmp_path):
+    first = pr.create(project)
+    try:
+        (first.root / "out").symlink_to(tmp_path)
+    except OSError:
+        pytest.skip("这台机器不许建链接")
+    pr.release(first)
+    second = pr.create(project)
+    assert second.root != first.root and not first.root.exists() and tmp_path.exists()
+    assert _tree(second.root) == _tree(project)
+
+
+def test_a_full_disk_gives_up_idle_copies_first(project, monkeypatch):
+    other = project.parent / "other"
+    other.mkdir()
+    (other / "a.py").write_text("1", encoding="utf-8")
+    idle = pr.create(other)
+    pr.release(idle)
+    usage = pr.shutil.disk_usage(project)
+    monkeypatch.setattr(
+        pr.shutil,
+        "disk_usage",
+        lambda _p: usage._replace(free=0 if idle.root.exists() else 1 << 50),
+    )
+    assert pr.create(project).root.exists() and not idle.root.exists()
+
+
+def test_change_times_are_read_from_a_directory_listing():
+    """按 Windows 文档的结构拼两条目录项：偏移写错会静默读成别的时间。"""
+    import struct
+
+    from tavotto.engine import winchangetime
+
+    def row(name, changed, step):
+        raw = name.encode("utf-16-le")
+        head = struct.pack("<IIqqqqqqIII", step, 0, 1, 2, 3, changed, 5, 6, 0x20, len(raw), 0)
+        return (head.ljust(104, b"\0") + raw).ljust(step or 0, b"\0")
+
+    epoch = 116444736000000000
+    raw = row("数据.csv", epoch + 77, 128) + row("b", epoch + 88, 0)
+    assert winchangetime.parse(raw + b"\0" * 50) == {"数据.csv": 7700, "b": 8800}
+
+
+def test_a_run_waits_for_the_copy_being_prepared_instead_of_starting_another(project, monkeypatch):
+    monkeypatch.setenv(pr.ENV_SWITCH, "1")
+    go, made, real = threading.Event(), [], pr._create_full
+
+    def slow(*a):
+        go.wait(10)
+        made.append(1)
+        return real(*a)
+
+    monkeypatch.setattr(pr, "_create_full", slow)
+    worker = pr.prepare(project)
+    assert pr.prepare(project) is None  # 已在备
+    threading.Timer(0.2, go.set).start()
+    replica = pr.create(project)
+    worker.join(10)
+    assert made == [1] and (replica.root / "fig.py").exists()
+
+
+def test_a_failed_preparation_never_blocks_the_run(project, monkeypatch):
+    monkeypatch.setenv(pr.ENV_SWITCH, "1")
+    real = pr._create_full
+
+    def broken(*a):
+        raise RuntimeError("disk")
+
+    monkeypatch.setattr(pr, "_create_full", broken)
+    pr.prepare(project).join(10)
+    monkeypatch.setattr(pr, "_create_full", real)
+    assert pr.create(project).root.exists()
+
+
+def test_nothing_is_prepared_while_the_switch_is_off(project, monkeypatch):
+    monkeypatch.setenv(pr.ENV_SWITCH, "0")
+    assert pr.prepare(project) is None
+
+
+def test_closing_a_project_drops_only_its_idle_copy(project, tmp_path):
+    other = tmp_path / "other"
+    other.mkdir()
+    mine, theirs = pr.create(project), pr.create(other)
+    pr.release(mine)
+    pr.release(theirs)
+    pr.drop_idle(project)
+    assert not mine.root.exists() and theirs.root.exists()
+
+
+@pytest.mark.parametrize("reopened", [False, True])
+def test_closing_while_the_copy_is_still_being_made_leaves_nothing(project, monkeypatch, reopened):
+    """副本还没备好、或运行还在收尾时就关了项目：之后交还的也要删，不白占一份项目大小的磁盘；又打开了就照常留。"""
+    monkeypatch.setenv(pr.ENV_SWITCH, "1")
+    running, go, real = pr.create(project), threading.Event(), pr._create_full
+    monkeypatch.setattr(pr, "_create_full", lambda *a: (go.wait(10), real(*a))[1])
+    worker = pr.prepare(project)
+    pr.drop_idle(project)
+    if reopened:
+        pr.prepare(project)
+    go.set()
+    worker.join(10)
+    pr.release(running)
+    assert bool(pr._idle) is reopened and running.root.exists() is reopened
+    assert bool(list(pr.base_dir().iterdir())) is reopened
+
+
+def test_a_reused_copy_never_keeps_the_last_runs_file_list(project):
+    """复用的副本要按这一次的原文件重写登记；沿用上次的，会把已经变过的文件当成没变。"""
+    first = pr.create(project)
+    listed = first.root.parent / figcapture.COPY_BASELINE_FILE
+    before = json.loads(listed.read_text(encoding="utf-8"))
+    pr.release(first)
+    (project / "added.csv").write_text("x", encoding="utf-8")
+    again = pr.create(project)
+    assert again.root == first.root
+    after = json.loads(listed.read_text(encoding="utf-8"))
+    assert "added.csv" not in before and "added.csv" in after
+    st = os.stat(project / "added.csv")
+    assert after["added.csv"] == [st.st_size, st.st_mtime_ns]
 
 
 def test_restoring_a_used_copy_brings_back_the_project_and_never_follows_links(project, tmp_path):
@@ -207,3 +414,46 @@ def test_a_folder_junction_counts_as_a_link_on_every_python():
 
     assert pr._is_link(Entry(0xA0000003))
     assert not pr._is_link(Entry(0x9000001A)) and not pr._is_link(Entry(0))
+
+
+def test_reusing_a_copy_never_follows_a_replaced_root(project, tmp_path):
+    """脚本把副本根换成了链接：交还后再备，不能跟过去删，也不能把那里当副本用。"""
+    first = pr.create(project)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep.txt").write_text("mine", encoding="utf-8")
+    shutil.move(first.root, tmp_path / "moved")
+    _link_folder(first.root, outside)
+    pr.release(first)
+    second = pr.create(project)
+    assert (outside / "keep.txt").read_text(encoding="utf-8") == "mine"
+    assert second.root != first.root and _tree(second.root) == _tree(project)
+
+
+def test_an_unused_rerun_mark_does_not_reach_the_next_run(project):
+    again = pr.restore(pr.create(project))
+    mark = again.root.parent / figcapture.COPY_RESTORED_FILE
+    assert mark.exists()
+    pr.release(again)
+    assert pr.create(project).root == again.root and not mark.exists()
+
+
+def test_windows_change_time_uses_the_same_clock_as_the_other_times():
+    """它从 1601 年起、每格 100 纳秒；不换算就和别的时间比不了，「刚动过就重拷」不起作用。"""
+    from tavotto.engine import winchangetime
+
+    assert winchangetime.to_unix_ns(116444736000000000 + 10_000_000) == 1_000_000_000
+    assert winchangetime.to_unix_ns(0) == 0
+
+
+@pytest.mark.skipif(os.name != "nt", reason="只有 Windows 有这个时间")
+def test_a_file_just_written_has_a_change_time_near_now(tmp_path):
+    from tavotto.engine import winchangetime
+
+    (tmp_path / "a.csv").write_text("1", encoding="utf-8")
+    now = time.time_ns()
+    for changed in (
+        winchangetime.of_file(tmp_path / "a.csv"),
+        winchangetime.of_directory(tmp_path)["a.csv"],
+    ):
+        assert abs(now - changed) < 60 * 10**9

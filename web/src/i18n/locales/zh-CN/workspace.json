@@ -1200,6 +1200,7 @@
     "rotatePanelUnsupported": "图只能按 90° 旋转",
     "rotatePanelSkipped_other": "有 {{count}} 张图没有旋转（图只能按 90° 旋转）",
     "quickLayoutDone": "已完成排版",
+    "quickLayoutUnchanged": "版面已经整齐，未作改动",
     "quickLayoutUndo": "撤销",
     "quickLayoutTooFew": "至少要两张图",
     "quickLayoutStale": "图形已发生变化，请重新执行一键排版。",
@@ -1367,11 +1368,11 @@
     "saveProjectReadOnly": "这个文件夹只读 · 修改存在本机",
     "saveProjectSaved": "已保存到项目",
     "saveSaving": "正在保存…",
-    "saveTitleLocalAlways": "已保存在本机。{{mod}}S 命名当前排版；⇧{{mod}}S 另存为新排版",
-    "saveTitleLocalInProject": "这份排版只存在本机，还没有存进项目。{{mod}}S 存进项目",
-    "saveTitleProject": "已保存到项目：{{file}}。{{mod}}S 保存到这个文件；⇧{{mod}}S 另存为新排版",
-    "saveTitleProjectAlways": "已保存到项目：{{file}}。{{mod}}S 命名当前排版；⇧{{mod}}S 另存为新排版",
-    "saveTitleProjectPending": "项目里的 {{file}} 有未保存的改动（改动已暂存在本机）。{{mod}}S 保存到这个文件",
+    "saveTitleLocalAlways": "已保存在本机。{{save}} 命名当前排版；{{saveAs}} 另存为新排版",
+    "saveTitleLocalInProject": "这份排版只存在本机，还没有存进项目。{{save}} 存进项目",
+    "saveTitleProject": "已保存到项目：{{file}}。{{save}} 保存到这个文件；{{saveAs}} 另存为新排版",
+    "saveTitleProjectAlways": "已保存到项目：{{file}}。{{save}} 命名当前排版；{{saveAs}} 另存为新排版",
+    "saveTitleProjectPending": "项目里的 {{file}} 有未保存的改动（改动已暂存在本机）。{{save}} 保存到这个文件",
     "shortcutHelp": "快捷键帮助",
     "subLabelsTip": "按阅读顺序添加 (a)(b)(c) 标签",
     "tutorial": {
@@ -1878,6 +1879,7 @@
         "resume_error": "继续生成时发生错误，请重试"
       },
       "foreign": {
+        "rRun": "运行这份 R 脚本，即可编辑 ggplot2 图形。",
         "r": "这是 R 脚本，{{product}} 可以另写一份能直接编辑的 Matplotlib 版本，原脚本不动。",
         "matlab": "这是 MATLAB 脚本，{{product}} 可以另写一份能直接编辑的 Matplotlib 版本，原脚本不动。"
       },
@@ -1913,6 +1915,7 @@
       },
       "btn": {
         "start": "生成可编辑版本",
+        "rewrite": "改写为 Matplotlib",
         "adopt": "采用新版本",
         "discard": "放弃",
         "retry": "重试",
@@ -2391,6 +2394,7 @@
   "quickLayout": {
     "targetLabel": "宽度",
     "target": {
+      "auto": "自动",
       "double": "双栏",
       "page": "整页",
       "single": "单栏"

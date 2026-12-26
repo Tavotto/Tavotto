@@ -73,6 +73,10 @@
 .sb-brush span {
   margin-right: 4px;
 }
+/* 演完停在结果上时不留一个不动的指针；移上来重演才出现 */
+.sb-rest:not(:hover) .ss-cursor {
+  opacity: 0;
+}
 @media (prefers-reduced-motion: reduce) {
   .sb-after[data-show] {
     transition: none;

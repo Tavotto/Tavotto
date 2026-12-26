@@ -138,7 +138,8 @@ def text_facts(t: Text) -> dict | None:
             font_manager.fontManager._find_fonts_by_props(t.get_fontproperties())
         )
         faces, bold, italic = [], [], []
-        for item in _text_helpers.layout(s, font):
+        # 逐行排：matplotlib 画的时候也逐行；整段一起排，换行符会被当成缺字
+        for item in (i for row in s.split("\n") for i in _text_helpers.layout(row, font)):
             ft = getattr(item, "ft_object", font)
             if not str(getattr(item, "char", "x")).strip():
                 continue

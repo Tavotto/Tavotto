@@ -111,6 +111,7 @@ import { FailureMenu, errorTextOf } from './PreparationFailureMenu'
 import { CopyButton } from './settings/CopyButton'
 import { Button, IconButton } from './ui/Button'
 import { Details, Summary } from './ui/Details'
+import { NativeGgplotDialog } from './left/NativeGgplotDialog'
 import { TextArea, TextInput } from './ui/Input'
 import { Menu, MenuItem } from './ui/Menu'
 import { ProgressBar } from './ui/ProgressBar'
@@ -1571,8 +1572,10 @@ function useConvertFlow(
 
 /**
  * R / MATLAB 脚本的入口卡（ADR 0143 修订）：项目里 / 拖入 / 打开的是 `.R` / `.r` / `.m` 时，一句话 + 一个主按钮。
+ * 桌面版的 R 脚本能直接「用 R 运行」（ADR 0224，与脚本库那一行同一个对话框），主按钮就是它，次按钮「改写为 Matplotlib」走原来的转换；
+ * MATLAB 与非桌面环境只有「生成可编辑版本」。
  * 点「生成可编辑版本」后同一张卡接着走既有的生成 / 对照 / 采用流水（`convertFlow`）；原脚本不动。
- * 它不是准备会话的一部分（Tavotto 不运行 R / MATLAB，没有报告可读），所以单独摆在画布右下，并在它出现时让开别的引导卡。
+ * 它不是准备会话的一部分（没有准备报告可读），所以单独摆在画布右下，并在它出现时让开别的引导卡。
  */
 export function ForeignScriptCard() {
   useTranslation('workspace')
@@ -1589,6 +1592,8 @@ export function ForeignScriptCard() {
    * 只记一个「用户要关」，等 store 条目因对账而消失（候选已删）这一处才清提议；回到「继续」等卡则撤销这个意图。
    */
   const [closing, setClosing] = useState(false)
+  // 「用 R 运行」对话框绑定点开它的那个脚本：提议换了，旧对话框不跟着换目标
+  const [runScript, setRunScript] = useState<string | null>(null)
   useEffect(() => {
     if (!closing) return
     if (!convert) {
@@ -1600,7 +1605,21 @@ export function ForeignScriptCard() {
   const flow = useConvertFlow(convert, p, undefined, offer)
   if (!offer || hidden) return null
   const language = offer.language
-  const title = flow?.title ?? pt(`convert.foreign.${language}`, { product: PRODUCT_NAME })
+  const canRunR = language === 'r' && isDesktop()
+  const title = flow?.title ?? pt(canRunR ? 'convert.foreign.rRun' : `convert.foreign.${language}`, { product: PRODUCT_NAME })
+  const startButton = (variant: 'primary' | 'ghost') => (
+    <Button
+      variant={variant}
+      size="md"
+      data-foreign-start
+      className={variant === 'ghost' ? 'text-ink-2' : undefined}
+      {...(variant === 'primary' ? { 'data-prep-primary': 'convert' } : {})}
+      onClick={() => void useConvertStore.getState().start(offer.script, null, null, language)}
+    >
+      {/* 旁边已有「用 R 运行」也能编辑：次按钮写明它做的是改写，不再叫「可编辑版本」 */}
+      {pt(variant === 'ghost' ? 'convert.btn.rewrite' : 'convert.btn.start')}
+    </Button>
+  )
   return (
     <div
       data-guide-anchor
@@ -1617,19 +1636,15 @@ export function ForeignScriptCard() {
         attrs={{ 'data-foreign-card': language, 'data-convert-phase': convert?.phase ?? 'offer' }}
         slot={flow?.slot}
         details={flow?.details}
-        ghost={flow?.ghost}
+        ghost={flow ? flow.ghost : canRunR ? startButton('ghost') : undefined}
         // 流水已经开始就只听它的：没有主按钮的相位（生成中 / 停止中）不许退回「生成可编辑版本」
         primary={
-          flow ? flow.primary : (
-            <Button
-              variant="primary"
-              size="md"
-              data-foreign-start
-              data-prep-primary="convert"
-              onClick={() => void useConvertStore.getState().start(offer.script, null, null, language)}
-            >
-              {pt('convert.btn.start')}
+          flow ? flow.primary : canRunR ? (
+            <Button variant="primary" size="md" data-foreign-run data-prep-primary="run-r" onClick={() => setRunScript(offer.script)}>
+              {translate('scripts.nativeGgplot.open', { ns: 'workspace' })}
             </Button>
+          ) : (
+            startButton('primary')
           )
         }
         onClose={() => {
@@ -1651,6 +1666,13 @@ export function ForeignScriptCard() {
           useForeignScriptStore.getState().clear()
         }}
       />
+      {runScript === offer.script && (
+        <NativeGgplotDialog
+          script={runScript}
+          onClose={() => setRunScript(null)}
+          onStarted={() => useForeignScriptStore.getState().clear()}
+        />
+      )}
     </div>
   )
 }

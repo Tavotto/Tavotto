@@ -38,7 +38,7 @@ export default function OriginScene({ theme }: { theme: 'light' | 'dark' }) {
       height={270}
       theme={theme}
       play={resting ? 'hover' : 'loop'}
-      className="hint-stage"
+      className={resting ? 'hint-stage sb-rest' : 'hint-stage'}
       initial={resting ? DONE : START}
       poster={DONE}
       script={async (a: Act<S>) => {
@@ -61,13 +61,13 @@ export default function OriginScene({ theme }: { theme: 'light' | 'dark' }) {
     >
       {(s) => (
         <div className="hint-work" data-or-scene>
-          <div className="sb-sheet" style={{ left: 96, top: 12, width: 288, height: 192 }}>
+          <div className="sb-sheet" style={{ left: 108, top: 24, width: 264, height: 176 }}>
             <img src={before} alt="" draggable={false} className="sb-after" data-show={s.opened || undefined} />
             <img src={after} alt="" draggable={false} className="or-edited" data-show={s.edited || undefined} />
             {s.selected && HANDLES.map(([x, y]) => <i key={x} className="or-handle" style={{ left: `${x}%`, top: `${y}%` }} />)}
             <i className="or-curve" data-target="or-curve" />
           </div>
-          <div className="sb-brush" data-target="or-file" data-armed={s.opened || undefined}>
+          <div className="sb-brush" data-target="or-file">
             <File size={ICON_SIZE.sm} />
             <span>{FILE_NAME}</span>
           </div>

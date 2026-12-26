@@ -93,7 +93,7 @@ describe('一行「期刊」', () => {
     seed()
     await mount()
     const order = [...document.querySelectorAll('[data-data-role]')].map((e) => e.getAttribute('data-data-role'))
-    expect(order).toEqual(['journal', 'x', 'y', 'group'])
+    expect(order).toEqual(['journal', 'reference', 'x', 'y', 'group'])
     const row = q('[data-data-role="journal"]')!
     expect(row.textContent).toContain('期刊')
     expect(row.querySelector('[data-draft-journal-picker]')!.textContent).toContain('选择期刊')
