@@ -828,6 +828,34 @@ def test_closing_editor_connections_asks_first_and_always_ends():
     assert not re.search(r"\$(R?[0-9])\b", macro)
 
 
+def test_installs_without_pages_still_record_the_installer_language():
+    """MUI 只在进度页的 LEAVE 里记安装语言，`/S` 没有页面；值为空时手动卸载与 `/P` 重装会停在语言框上。
+
+    两处都要补：安装段（本次装的卸载器），以及调用旧卸载器之前（已经静默装好的旧版本改不了它）。
+    """
+    call = "!insertmacro SaveInstallerLanguageIfUnset"
+    assert CODE.count(call) == 2
+    macro = CODE[CODE.index("!macro SaveInstallerLanguageIfUnset") :]
+    macro = macro[: macro.index("!macroend")]
+    # 键名只认 MUI_LANGDLL_REGISTRY_* 三个定义（卸载器读的就是它们），不手抄第二份
+    key = " ".join(f'"${{MUI_LANGDLL_REGISTRY_{part}}}"' for part in ("ROOT", "KEY", "VALUENAME"))
+    read = macro.index(f"ReadRegStr $SavedLanguage {key}")
+    guard = macro.index('${If} $SavedLanguage == ""', read)
+    write = macro.index(f"WriteRegStr {key} $LANGUAGE", guard)
+    assert write < macro.index("${EndIf}", guard), "只在值为空时写，不覆盖用户以前选过的语言"
+    assert not re.search(r"\$(R?[0-9])\b", macro)  # 调用处的寄存器不许碰
+
+    install = CODE.split("Section Install\n")[1].split("SectionEnd")[0]
+    assert call in install
+
+    leave = CODE[CODE.index("Function PageLeaveReinstall") :]
+    leave = leave[: leave.index("FunctionEnd")]
+    # ReadRegStr 读不到会置错误标志：要排在 ClearErrors 之前，别让它冒充「旧卸载器没跑起来」
+    uninstall = leave.index("reinst_uninstall:")
+    assert uninstall < leave.index(call) < leave.index("ClearErrors", uninstall)
+    assert leave.index("ClearErrors", uninstall) < leave.index("ExecWait", uninstall)
+
+
 def test_the_installer_tells_the_old_uninstaller_to_keep_the_editors():
     leave = CODE[CODE.index("Function PageLeaveReinstall") :]
     leave = leave[: leave.index("FunctionEnd")]
