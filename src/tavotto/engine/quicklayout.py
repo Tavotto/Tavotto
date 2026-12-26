@@ -1708,9 +1708,11 @@ def plan(
     spec_done: dict[str, list] = {}
     max_h = _page_height_limit(profile, tw)
 
-    def attempt(cols: int | None, do_spec: bool, auto: bool = False):
+    rewound = False
+
+    def attempt(cols: int | None, do_spec: bool, auto: bool = False, *, increasing=False):
         """按给定列数跑到收敛 / 停滞，返回最好的一轮 `((不合格?, 差多少), 没过的条目, 标签, 网格, {key: (覆盖, 摆放)})`。"""
-        nonlocal intent_info, spec_changed
+        nonlocal intent_info, spec_changed, rewound
         labels: list[dict] = []
         best = None
         stalled = 0
@@ -1723,6 +1725,8 @@ def plan(
                 "label": {"pt": float(label_pt)},
                 "arrange": {
                     "columns": cols,
+                    # 加列时只试尚未量过的列数，防止把同一个超高的版面反复交给宿主。
+                    **({"min_columns": cols} if increasing else {}),
                     "canvas": canvas,
                     "ratios": _clean_ratios(ratios),
                     **({"height_limit_mm": max_h} if source_plots and canvas == "fit" else {}),
@@ -1764,6 +1768,7 @@ def plan(
                         "tier": 2,
                         "reason": reason if isinstance(reason, str) else "bad_shape",
                     }
+            rewound = False
             out = _apply_ops(result.get("ops"), refs, page)
             # 脚本里已经画了 a / b / c 的多子图：外面不再加一个标签（会与图里的重复，还会压在一起）
             labels = [x for x in out["labels"] if by_short[x["ref"]] not in own_labels] or labels
@@ -1866,6 +1871,13 @@ def plan(
         p.legend_cols.clear()
         _render(p, p.patches)
 
+    def rewind_all() -> None:
+        # 还未落下任何操作就被判定放不下，面板已经在起点，避免按每个列数再画一遍。
+        nonlocal rewound
+        if not rewound:
+            _each(panels, rewind, bind)
+            rewound = True
+
     def clashes(p: Panel) -> bool:
         return bool(_fresh(_clashes(p.manifest), had[p.key]))
 
@@ -1898,7 +1910,7 @@ def plan(
     if may_reduce and (best is None or (best[1] and not _negligible(best[1]))):
         tried = layoutintent.grid_columns(best[3]) if best else math.ceil(math.sqrt(len(panels)))
         for cols in range(tried - 1, 0, -1):
-            _each(panels, rewind, bind)
+            rewind_all()
             try:
                 got = check_singles(attempt(cols, fix_spec and len(spec_done) < len(panels), True))
             except QuickLayoutError as exc:
@@ -1932,9 +1944,11 @@ def plan(
     ):
         kept = best
         for cols in range(cur_cols + 1, min(MAX_COLUMNS, len(panels)) + 1):
-            _each(panels, rewind, bind)
+            rewind_all()
             try:
-                got = check_singles(attempt(cols, fix_spec and len(spec_done) < len(panels), True))
+                got = check_singles(
+                    attempt(cols, fix_spec and len(spec_done) < len(panels), True, increasing=True)
+                )
             except QuickLayoutError as exc:
                 if exc.code not in ("invalid_plan", "page_too_small"):
                     raise
@@ -2005,7 +2019,7 @@ def plan(
             was_clear = not any(clashes(p) for p in panels)
             got = None
             try:
-                got = attempt(used[0], False, used[1])
+                got = attempt(used[0], False, used[1], increasing=used[1] and reduced is None)
             except QuickLayoutError as exc:
                 if exc.code not in ("invalid_plan", "page_too_small"):
                     raise
@@ -2240,7 +2254,7 @@ def plan_figure(
     # 列组按原图认一次、各轮不变；旧组件不认 `col_class`（没有回执）= 照旧列数相同就逐列对齐，验收也照旧
     classes = quicklayoutfig.column_classes(a)
     subrows = quicklayoutfig.find_subrows(a.mains)
-    source_plots = _source_axes(panel, a, tw) if canvas == "keep" and not inside else {}
+    source_plots = _source_axes(panel, a, tw) if not inside else {}
     min_width: dict[str, float] = {}
     projections: dict[str, float] = {}
     projection_tries: dict[str, int] = {}

@@ -408,7 +408,15 @@ def _four():
 
 
 def test_plan_adds_a_column_when_one_column_makes_the_page_too_tall(licensed):
-    out = _plan(_four(), solver=_stack_solver(70))
+    attempts = []
+
+    def solve(payload):
+        how = payload["arrange"]
+        attempts.append((how["columns"], how.get("min_columns")))
+        return _stack_solver(70)(payload)
+
+    out = _plan(_four(), solver=solve)
+    assert set(attempts) == {(None, None), (2, 2)}
     assert out["grid"]["cols"] == 2
     assert out["page"]["h"] <= quicklayout.MAX_PAGE_H_MM
     # 用户自己指定了列数就不替他改
@@ -417,6 +425,23 @@ def test_plan_adds_a_column_when_one_column_makes_the_page_too_tall(licensed):
     # 没超限就不动（两张图一列）
     short = _plan(_four()[:2], solver=_stack_solver(70))
     assert short["grid"]["cols"] == 1
+
+
+def test_rejected_column_counts_do_not_redraw_the_same_starting_point(licensed):
+    """加列尚未落下任何操作就放不下时，下一次试排可以复用上一次的起点。"""
+    a, calls = _shrinking("a", lambda _n, _w: 0.0)
+    tried = {}
+
+    def solve(payload):
+        cols = payload["arrange"]["columns"]
+        if cols is None:
+            return _stack_solver(250)(payload)
+        tried[cols] = calls["n"]
+        return {"ops": [], "error": "page_too_small"}
+
+    out = _plan([a, *_four()[1:]], solver=solve)
+    assert out["grid"]["cols"] == 1 and set(tried) == {2, 3, 4}
+    assert len(set(tried.values())) == 1
 
 
 def test_plan_uses_the_journal_height_cap_when_it_is_lower(licensed):
@@ -837,7 +862,8 @@ def _already_arranged():
     )
 
 
-def test_repeated_click_uses_the_script_plot_for_the_height_limit(licensed):
+@pytest.mark.parametrize("canvas", ["keep", "fit"])
+def test_repeated_click_uses_the_script_plot_for_the_height_limit(licensed, canvas):
     p = _already_arranged()
     seen = []
 
@@ -850,7 +876,7 @@ def test_repeated_click_uses_the_script_plot_for_the_height_limit(licensed):
             p,
             page={"w": 90, "h": 178},
             target="page",
-            canvas="keep",
+            canvas=canvas,
             profile={},
             label_pt=8,
             solver=solver,
