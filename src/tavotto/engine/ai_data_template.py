@@ -4472,6 +4472,10 @@ def _render_matrix(entry, recipe, data_rel, stem, style) -> str:
                 "    top = max(abs(v) for v in vals) or 1.0",
                 "    need = 2 - math.floor(math.log10(top))  # 最大值留三位有效数字要几位小数",
                 "    nd = min(3, max(0, need))",
+                # 测量值有较大的共同基数时，差异的量级由整条色阶决定。仍限制在三位小数内。
+                "    span = max(vals) - min(vals)",
+                "    if 0 < span < top / 10:",
+                "        nd = min(3, max(nd, 2 - math.floor(math.log10(span))))",
                 "    nd = next((k for k in range(nd) if all(round(v, k) == v for v in vals)), nd)  # 不补多余的 0",
             ]
         ),
@@ -4498,14 +4502,27 @@ def _render_matrix(entry, recipe, data_rel, stem, style) -> str:
         f"                                 fontsize={style['min_font_pt']!r}))",
     ]
     L += _footer(recipe, style)
+    if not recipe.matrix_kind:
+        # 共同基数很大时，保留有意义的小数可能比原来的格子略宽。只在规范允许时改用双栏。
+        wide = min(style["width_double_mm"], style.get("max_width_mm", style["width_double_mm"]))
+        if wide > style["width_single_mm"]:
+            L += [
+                "    if marks and nd > max(0, need):",
+                "        fig.draw_without_rendering()",
+                "        w = ax.get_window_extent().width / len(d['cols'])",
+                "        if any(t.get_window_extent().width > 0.9 * w for t in marks):",
+                f"            fig.set_figwidth({wide / _MM!r})",
+                "            fig.tight_layout()",
+            ]
+    L += _matrix_row_names(recipe, style["min_font_pt"])
     L += [
         "    fig.draw_without_rendering()",
         "    w = ax.get_window_extent().width / max(1, len(d['cols']))",
-        "    if any(t.get_window_extent().width > 0.9 * w for t in marks):",
+        "    h = ax.get_window_extent().height / max(1, len(d['names']))",
+        "    if any(t.get_window_extent().width > 0.9 * w or t.get_window_extent().height > h for t in marks):",
         "        for t in marks:",
         "            t.remove()",
     ]
-    L += _matrix_row_names(recipe, style["min_font_pt"])
     L += _tail(stem)
     return "\n".join(L[:main_at] + _via_runtime(L[main_at:]))
 

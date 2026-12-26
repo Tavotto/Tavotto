@@ -1836,6 +1836,9 @@ def _with_other_reading(res, profile, chosen, values, confirmed, hint, picks, ru
     if values.large is not None or not values.rows or rules:
         return res
     top = res.items[0].recipe
+    if top.family == "matrix" and res.items[0].quantity is not None:
+        # 各指标已分别成图。按第一列另猜一张会把同一组的两个指标挑出来做回归。
+        return res
     keep = {k: v for k, v in picks.items() if k not in _ROLE_KEYS}
     found: list[tuple[str, dict, dict]] = []  # (哪一种, 点它时的回答, 出图用的 picks)
     first = recipe_mod.first_as_result(values, ())

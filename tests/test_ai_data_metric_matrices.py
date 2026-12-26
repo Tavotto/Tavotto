@@ -83,3 +83,31 @@ def test_metric_heatmaps_keep_their_original_cells_and_one_scale_each(project):
     assert commit(client, out["session"], top["id"]).get_json()["data_check"] == "verified"
     (path,) = (data / "tavotto_figures").glob("*_figure*.py")
     assert "A1:I11" in path.read_text("utf-8")
+
+
+def test_unordered_metrics_do_not_create_an_automatic_fit_and_still_allow_picks(project):
+    """打乱行序后第一项指标也不是另一项的横轴。明确点过两列仍按点选画。"""
+    _m, client, figs, _s = project
+    data = figs / "data"
+    data.mkdir(exist_ok=True)
+    rows, merges = _comparison()
+    rows[3], rows[6] = rows[6], rows[3]
+    for row in rows[3:11]:
+        row[1] += 0.125
+    book(data, rows[:11], merges[:5])
+
+    def choices(**answers):
+        reply = propose(
+            client, table="t.xlsx", sheet="Raw", render="lazy", understand=False, answers=answers
+        ).get_json()
+        return reply["items"]
+
+    default = choices()
+    assert [(item["title_code"], item.get("quantity")) for item in default] == [
+        ("heatmap", "accuracy"),
+        ("heatmap", "cost"),
+    ]
+    assert not any(item.get("reading") for item in default)
+    x, y = "Alpha · cost", "Alpha · accuracy"
+    own = choices(x=x, y=y)[0]["values"]
+    assert own["x"] == x and own["y"] == [y]

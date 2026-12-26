@@ -7,7 +7,7 @@ import random
 import pytest
 
 from tavotto.engine import ai_data_figure as adf, ai_data_recipe as R
-from tests.test_ai_data_first_choice import _items
+from tests.test_ai_data_first_choice import _items, _proposed_items
 
 SALTS = ["Na2SO4", "MgSO4", "MgCl2", "CaCl2", "NaCl", "LiCl", "KCl", "K2SO4", "ZnCl2", "CuSO4"]
 SPECIES = ["maple", "oak", "pine", "birch", "elm", "ash", "beech", "larch", "yew", "fir"]
@@ -125,9 +125,34 @@ def test_what_counts_as_a_code(name, cells, coded):
 def test_enrichment_is_the_quantity_not_the_reference_count_or_fdr(tmp_path):
     rows = [[term, 20 + i, "+", 3.5 - i / 4, 0.003 * i] for i, term in enumerate(SPECIES)]
     head = ["Term", "Reference count", "Direction", "Fold enrichment", "FDR"]
-    assert _top(_items(tmp_path, head, rows)) == ("ranking_points", "Term", ["Fold enrichment"])
+    items = _items(tmp_path, head, rows)
+    assert _top(items) == ("ranking_points", "Term", ["Fold enrichment"])
+    assert all(item["values"]["y"] == ["Fold enrichment"] for item in items)
     explicit = _items(tmp_path, head, rows, hint="plot FDR against Reference count")
     assert _top(explicit)[1:] == ("Reference count", ["FDR"])
+
+
+def test_different_indices_do_not_share_a_color_scale_or_imply_a_fit(tmp_path):
+    head = ["Sample ID", "Chao1", "Shannon", "Simpson", "InvSimpson"]
+    rows = []
+    for i in range(45):
+        fraction = 0.1 + (i * 3 % 47) / 55
+        rows.append([f"A{i * 7 % 61}", 70 + i * 9 % 61, 2.1 + i / 90, fraction, 1 / fraction])
+    items = _items(tmp_path, head, rows)
+    assert items[0]["values"]["family"] == "distribution"
+    assert all(item["values"]["y"] == ["Chao1"] for item in items)
+    assert all(item["values"]["x"] in (None, head[0]) for item in items)
+    assert "ranking_dots" in [item["title_code"] for item in items]
+
+    # 数值差异本身不作判据。同一组数换成多个样本，或用户明说要热图，都仍可选。
+    generic = _items(tmp_path, ["Sample ID", "X1", "X2", "X3", "X4"], rows)
+    assert "heatmap" in [item["title_code"] for item in generic]
+    assert _top(_items(tmp_path, head, rows, hint="heatmap")) == ("heatmap", head[0], head[1:])
+    again = _proposed_items(tmp_path, answers={"x": head[0], "y": head[1:], "group": "none"})
+    assert _top(again)[1:] == (head[0], ["Chao1"])
+    assert _top(again[-1:]) == ("heatmap", head[0], head[1:])
+    explicit = _items(tmp_path, head, rows, hint="plot Simpson against Chao1")
+    assert _top(explicit)[1:] == ("Chao1", ["Simpson"])
 
 
 def test_diversity_estimators_show_every_sample_before_a_shortlist(tmp_path):

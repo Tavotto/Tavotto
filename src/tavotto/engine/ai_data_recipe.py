@@ -2821,8 +2821,9 @@ def _with_named_rows(out, values, picks: dict, hint: str | None, redo):
     again = redo({**picks, **use}) if use else None
     if not isinstance(again, Candidates) or not again.items:
         return out
-    if reported and reported["x"] == "none":
-        again = _distribution_first(again)
+    if reported:
+        # 已识别结果列。不能再把参考计数与校正 P 值或不同的估计量自动配成一对坐标。
+        return _distribution_first(again) if reported["x"] == "none" else again
     seen = {c.code for c in again.items}
     # 原来那张连线图把没有先后的对象连了起来，不留；散点留着
     kept = [c for c in out.items if c.code not in seen and c.recipe.family == "relationship"]
@@ -7522,6 +7523,21 @@ def default_candidates(
     blocks = quantity_blocks(values) if unasked and not (picks or {}).get("wide") else None
     out = _each_quantity(blocks, picks, core) or core(picks)
     if (
+        isinstance(out, NeedsChoice)
+        and out.question_code == "pick_value"
+        and not cells
+        and not laid_out
+        and confirmed.design not in ("paired", "repeated")
+        and isinstance(selected := original_picks.get("y"), list)
+        and (grid := heatmap_columns(values))
+        and original_picks.get("x") == grid[0]
+        and _heatmap_picks_ok(original_picks, *grid)
+        and _reported_quantity(values)
+    ):
+        # 回传了整张指标矩阵。排序图同轴放不下这些列，若自动答「拿不准」会丢掉整套选择。
+        # 单指标用用户所选第一列，下面的 _with_heatmap 仍按全部列提供矩阵。
+        out = core({**original_picks, "y": selected[0]})
+    if (
         unasked
         and values is not None
         and isinstance(out, Candidates)
@@ -8619,6 +8635,10 @@ def _with_heatmap(
         or not _heatmap_picks_ok(picks, *found)
     ):
         return cands
+    # 各列是不同的报告指标，不是共用色阶的同一量。保留明说的热图和整套矩阵坐标回传。
+    requested = said_mod.said_heatmap(hint)
+    if not requested and not isinstance(picks.get("y"), list) and _reported_quantity(values):
+        return cands
     entry = next(
         (
             t
@@ -8642,13 +8662,15 @@ def _with_heatmap(
             if validate_recipe(profile, grid, confirmed=confirmed, values=values):
                 return cands
             maps.append(Candidate("heatmap", grid, quantity=quantity))
-        return replace(cands, items=tuple([*maps, *cands.items][:MAX_CANDIDATES]))
+        # 一组内的不同指标并非已知的横纵轴。列名和数值已确认每套矩阵，不能再把临近两列的
+        # 默认拟合、连线混进来。明确点选的坐标和话里点名的列由上面的分支保留。
+        return replace(cands, items=tuple(maps))
     rec = _recipe(entry, "heatmap", "matrix", [("heatmap", "none", "main")], list(cols), x=name)
     if validate_recipe(profile, rec, confirmed=confirmed, values=values):
         return cands
     heat = Candidate("heatmap", rec)
     rest = list(cands.items)
-    if said_mod.said_heatmap(hint) or _matrix_first(values, cols):
+    if requested or _matrix_first(values, cols):
         items = [heat, *rest][:MAX_CANDIDATES]
     else:
         items = [*rest[: MAX_CANDIDATES - 1], heat]
