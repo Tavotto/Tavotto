@@ -656,12 +656,20 @@ def test_scripts_written_with_dy_are_recognised(body, want):
     assert _script_text(body) == want
 
 
+@pytest.mark.parametrize("word", ["total", "crit", "cell", "环境温度"])
+def test_small_font_subscripts_of_any_length_are_kept(word):
+    t = one_text(
+        f'<text x="5" y="20" font-size="12">k<tspan dy="3" font-size="70%">{word}</tspan></text>'
+    )
+    assert [r[:2] for r in runs_of(t)] == [("k", ""), (word, "sub")]
+
+
 @pytest.mark.parametrize(
     "body",
     [
         'A<tspan dy="4">word</tspan><tspan dy="-4">B</tspan>',
         'A<tspan dy="6" font-size="11">next</tspan>',
-        'A<tspan dy="4" font-size="11">max</tspan><tspan dy="-4">B</tspan>',  # 带字母的要确实缩了字号
+        'A<tspan dy="4" font-size="11">max</tspan><tspan dy="-4">B</tspan>',  # 带字母的要确实缩了字号（12 里的 11 不算）
         'A<tspan dy="4">ab</tspan><tspan dy="-4">B</tspan>',
         '第<tspan dy="4">12</tspan><tspan dy="-4">章</tspan>',
         'Fig <tspan dy="4">12</tspan><tspan dy="-4">. 结果</tspan>',
