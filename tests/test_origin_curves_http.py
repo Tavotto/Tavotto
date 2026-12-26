@@ -1947,6 +1947,20 @@ def test_old_origin_line_group_still_saves_compatible_edits(project, monkeypatch
 
 
 @pytest.mark.parametrize("project_name", ["gLine", "gLineSymbol"])
+def test_grouped_line_legend_takes_the_native_box(project, project_name):
+    client, _ = project
+    raw = (
+        Path(__file__).parent / "fixtures/origin/originlab" / f"{project_name}.opju"
+    ).read_bytes()
+    source, page = import_origin_page(client, f"{project_name}.opju", raw, statuses=(200, 201))
+    render = _render(client, page["chart"], page["overrides"], file=source)
+    box = next(e for e in render["manifest"]["elements"] if e["gid"] == "axes_0.legend")["bbox"]
+    # Origin 2027 draws this legend 1761 x 676 units on a 6432 x 4923 page (Arial).
+    assert box[2] == pytest.approx(1761 / 6432, rel=0.015)
+    assert box[3] == pytest.approx(676 / 4923, rel=0.015)
+
+
+@pytest.mark.parametrize("project_name", ["gLine", "gLineSymbol"])
 def test_origin_lines_follow_noncontiguous_categories_and_keep_native_legend_references(
     project, project_name
 ):

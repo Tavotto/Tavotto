@@ -281,6 +281,13 @@ def legend_entry(row, columns, *, profile=False, indexed_symbols=(), category_fi
     return int(plot), int(ordinal) - 1, linked, native, prefix
 
 
+# Line samples, measured on Origin 2027 exports of one Arial grouped legend at
+# 12, 16, 24 and 32 pt with 1, 2, 4 and 8 rows: the box grows 1.227 em a row and
+# the first row sits lower than in the categorical legend below.
+LINE_KEY_STYLE = dict(handlelength=2.23, handletextpad=0.26, labelspacing=0.293)
+LINE_KEY_HEADROOM = 0.162
+
+
 def legend_style(border, *, marker_only=False):
     # Centre-line widths, adjacent text gaps and baseline pitch were measured
     # on native 12, 16 and 24 pt pages of the same categorical legend.
