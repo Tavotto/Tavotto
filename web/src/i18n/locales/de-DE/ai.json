@@ -746,11 +746,11 @@
       },
       "line_err": {
         "title": "Punkte + Linie + Fehlerbalken",
-        "why": "Die Tabelle enthält bereits die Mittelwerte an jeder Position; die Punkte werden der Reihe nach verbunden."
+        "why": "Die Linie verbindet die Tabellenwerte. Die Fehlerbalken stammen aus den zugehörigen Spalten."
       },
       "bar_err": {
         "title": "Säulen + Fehlerbalken",
-        "why": "Die Tabelle enthält bereits die Mittelwerte der Gruppen; sie werden als Säulenhöhe dargestellt."
+        "why": "Die Säulenhöhen zeigen die Tabellenwerte. Die Fehlerbalken stammen aus den zugehörigen Spalten."
       },
       "ranking_dots": {
         "title": "Sortierte Punkte, horizontal",
@@ -784,7 +784,7 @@
       },
       "trend_facets": {
         "title": "Übereinander angeordnete Verlaufsdiagramme",
-        "why": "Die Reihen stehen untereinander und teilen sich die horizontale Achse. So lassen sich die Verläufe an denselben Stellen vergleichen."
+        "why": "Jede Gruppe oder Messgröße hat ein eigenes Diagramm. Die gleiche Skalierung der horizontalen Achsen erleichtert den Vergleich der Verläufe."
       },
       "stacked_bar": {
         "title": "Gestapelte Säulen",

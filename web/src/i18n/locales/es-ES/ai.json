@@ -761,11 +761,11 @@
       },
       "line_err": {
         "title": "Puntos + línea + barras de error",
-        "why": "La tabla ya contiene la media de cada posición, por lo que los puntos se unen en orden."
+        "why": "La línea une los valores de la tabla. Las barras de error se obtienen de las columnas correspondientes."
       },
       "bar_err": {
         "title": "Barras + barras de error",
-        "why": "La tabla ya contiene la media de cada grupo, representada como la altura de la barra."
+        "why": "La altura de las barras representa los valores de la tabla. Las barras de error se obtienen de las columnas correspondientes."
       },
       "ranking_dots": {
         "title": "Puntos ordenados en horizontal",
@@ -799,7 +799,7 @@
       },
       "trend_facets": {
         "title": "Paneles de tendencias apilados",
-        "why": "Las series se muestran una debajo de otra con un eje horizontal común para comparar sus tendencias en los mismos puntos."
+        "why": "Cada grupo o variable tiene su propio panel. Todos los paneles usan la misma escala horizontal para facilitar la comparación de tendencias."
       },
       "stacked_bar": {
         "title": "Barras apiladas",

@@ -761,11 +761,11 @@
       },
       "line_err": {
         "title": "Punti + linea + barre di errore",
-        "why": "La tabella contiene già la media in ogni posizione, quindi i punti sono uniti in ordine."
+        "why": "La linea unisce i valori della tabella. Le barre di errore derivano dalle colonne corrispondenti."
       },
       "bar_err": {
         "title": "Barre + barre di errore",
-        "why": "La tabella contiene già la media di ciascun gruppo, rappresentata dall’altezza delle barre."
+        "why": "L’altezza delle barre rappresenta i valori della tabella. Le barre di errore derivano dalle colonne corrispondenti."
       },
       "ranking_dots": {
         "title": "Punti ordinati orizzontali",
@@ -799,7 +799,7 @@
       },
       "trend_facets": {
         "title": "Andamenti in pannelli sovrapposti",
-        "why": "Le serie sono disposte una sotto l’altra con un asse orizzontale comune per confrontare gli andamenti negli stessi punti."
+        "why": "Ogni gruppo o misura ha un proprio pannello. I pannelli usano la stessa scala orizzontale per facilitare il confronto degli andamenti."
       },
       "stacked_bar": {
         "title": "Barre in pila",

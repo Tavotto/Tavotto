@@ -761,11 +761,11 @@
       },
       "line_err": {
         "title": "Points + courbe + barres d’erreur",
-        "why": "Le tableau contient déjà la moyenne à chaque position ; les points sont reliés dans l’ordre."
+        "why": "La courbe relie les valeurs du tableau. Les barres d’erreur proviennent des colonnes correspondantes."
       },
       "bar_err": {
         "title": "Barres + barres d’erreur",
-        "why": "Le tableau contient déjà la moyenne de chaque groupe ; elle est représentée par la hauteur des barres."
+        "why": "La hauteur des barres représente les valeurs du tableau. Les barres d’erreur proviennent des colonnes correspondantes."
       },
       "ranking_dots": {
         "title": "Points classés à l’horizontale",
@@ -799,7 +799,7 @@
       },
       "trend_facets": {
         "title": "Tendances en panneaux superposés",
-        "why": "Les séries sont disposées les unes sous les autres sur un axe horizontal commun pour comparer leurs évolutions aux mêmes positions."
+        "why": "Chaque groupe ou mesure a son propre panneau. Les axes horizontaux ont la même échelle pour faciliter la comparaison des tendances."
       },
       "stacked_bar": {
         "title": "Barres empilées",

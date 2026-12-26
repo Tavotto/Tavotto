@@ -801,7 +801,7 @@ export default interface Resources {
       "candidate": {
         "bar_err": {
           "title": "柱 + 误差棒",
-          "why": "表里已经是各组的均值，用柱高表示。"
+          "why": "柱高表示表中的数值，误差棒取自对应的列。"
         },
         "bar_error": {
           "title": "柱 + 误差棒",
@@ -882,7 +882,7 @@ export default interface Resources {
         },
         "line_err": {
           "title": "点 + 折线 + 误差棒",
-          "why": "表里已经是每个位置的均值，按顺序连起来。"
+          "why": "折线连接表中的数值，误差棒取自对应的列。"
         },
         "line_points": {
           "title": "点 + 折线",
@@ -992,7 +992,7 @@ export default interface Resources {
         },
         "trend_facets": {
           "title": "上下分格趋势图",
-          "why": "把各组或各指标上下分开画，共用横轴，便于比较同一位置的变化。"
+          "why": "各组或各指标分格显示，横轴刻度相同，便于比较趋势。"
         },
         "violin_points": {
           "title": "小提琴 + 原始点",
