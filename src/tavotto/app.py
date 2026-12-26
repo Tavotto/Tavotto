@@ -3274,9 +3274,8 @@ _ORIGIN_PROMPTS: dict = {}
 def _origin_prompt_repeats(digest, body, response) -> bool:
     """Whether an accepted preview suggestion came back with the same question.
 
-    Accepting it cannot help then, so the copy is saved with notes instead. A
-    suggestion carried as patches is accepted when the panel shows them; one that
-    redraws the chart, when the same question comes back for another chart.
+    Accepting it cannot help then, so the copy is saved with notes instead. It is
+    accepted when the panel holds the suggested chart and patches.
     """
     from .engine import chartmodel
 
@@ -3286,16 +3285,19 @@ def _origin_prompt_repeats(digest, body, response) -> bool:
         return False
     key = digest, body["origin_source"].get("page"), reason["code"]
     previous = _ORIGIN_PROMPTS.pop(key, None)
-    chart = chartmodel.digest_of(body.get("chart"))
     if previous:
-        asked, before = previous
-        if patches := asked.get("patches"):
-            shown = [(p["gid"], p["prop"], p["value"]) for p in body.get("patches", [])]
-            if all((p["gid"], p["prop"], p["value"]) in shown for p in patches):
-                return True
-        elif asked == params and before != chart:
+        suggested, patches = previous.get("chart"), previous.get("patches") or []
+        shown = [(p["gid"], p["prop"], p["value"]) for p in body.get("patches", [])]
+        if (
+            (suggested or patches)
+            and (
+                not suggested
+                or chartmodel.digest_of(suggested) == chartmodel.digest_of(body.get("chart"))
+            )
+            and all((p["gid"], p["prop"], p["value"]) in shown for p in patches)
+        ):
             return True
-    _ORIGIN_PROMPTS[key] = params, chart
+    _ORIGIN_PROMPTS[key] = params
     while len(_ORIGIN_PROMPTS) > 64:
         del _ORIGIN_PROMPTS[next(iter(_ORIGIN_PROMPTS))]
     return False
@@ -3356,6 +3358,11 @@ def _save_origin_with_notes(pages, original):
     def preview(hot, like):
         dataset = originworksheet.native_dataset(like, hot.chart["model"]["dataset"])
         return hot.manifest, dataset, hot.chart["model"].get("column_metadata", {})
+
+    def shared_data(base, like):
+        """A worksheet is shared: a cell may hold what any displayed page asked for."""
+        manifest, _, captions = base
+        return [(manifest, preview(hot, like)[1], captions) for _, hot, _ in displayed]
 
     project = originchart.ProjectPages(original)
     # The displayed panels must be exactly what the user saw; a bad request still fails.
@@ -3424,6 +3431,7 @@ def _save_origin_with_notes(pages, original):
                             preview(plan.hot, dataset),
                             preview(hot, dataset),
                             (base_manifest, base_data, base_captions),
+                            *shared_data((base_manifest, base_data, base_captions), dataset),
                         ],
                     ):
                         return None, "unsupported"
@@ -3483,7 +3491,8 @@ def _save_origin_with_notes(pages, original):
             base_data, base_manifest, _, base_captions = read_page(
                 original, body, hot, embedded, plan
             )
-            allowed = [(base_manifest, base_data, base_captions), preview(hot, dataset)]
+            base = base_manifest, base_data, base_captions
+            allowed = [base, preview(hot, dataset), *shared_data(base, dataset)]
             return bool(
                 originsoftsave.written_wrongly(
                     (manifest, dataset, captions), [*allowed, *([reading] if reading else [])]
