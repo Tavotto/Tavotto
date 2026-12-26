@@ -217,6 +217,29 @@ def _axis_style_patches(render, size):
     ]
 
 
+def _comparable_svg_pixels(app, doc, files, r_panel):
+    """混排页的 SVG，可在「图开着」与「重开后」两次导出之间逐像素比的形式：`(R 那一格, matplotlib 那一格)`。
+
+    matplotlib 图开着时文字可编辑、重开后是轮廓（ADR 0144），整页直接比会把字体光栅化的差别当成错。R 图两边都是
+    同一份存档，照页面上那一格比；matplotlib 图单独按轮廓版再导一份比。"""
+    request = _canvas_export_request(doc, files["svg"].stem + " outlines")
+    r = request["canvas"]["objects"].pop(r_panel)
+    request.update(formats=["svg"], svg_outline_text=True)
+    assert request["canvas"]["objects"]
+    outlines = _export_files(app, request)
+    assert not _svg_texts(outlines)
+    with pymupdf.open(files["svg"]) as mixed, pymupdf.open(outlines["svg"]) as mpl:
+        k = mixed[0].rect.width / request["canvas"]["page_w_mm"]
+        x, y = r["x_mm"] * k, r["y_mm"] * k
+        cell = pymupdf.Rect(x, y, x + r["w_mm"] * k, y + r["h_mm"] * k)
+        return mixed[0].get_pixmap(clip=cell).samples, mpl[0].get_pixmap().samples
+
+
+def _svg_texts(files):
+    ns = "{http://www.w3.org/2000/svg}text"
+    return {"".join(node.itertext()).strip() for node in ElementTree.parse(files["svg"]).iter(ns)}
+
+
 def _canvas_export_request(doc, filename):
     (canvas,) = doc["canvases"]
     return {
@@ -476,8 +499,7 @@ def _format_pixels(files):
     with pymupdf.open(files["svg"]) as svg:
         assert len(svg) == 1
         _assert_canvas_size(svg[0])
-        svg_pixels = svg[0].get_pixmap().samples
-    return _pdf_pixels(files["pdf"]), svg_pixels, _png_pixels(files["png"])
+    return _pdf_pixels(files["pdf"]), _png_pixels(files["png"])
 
 
 def _png_pixels(path):
@@ -1002,9 +1024,10 @@ def test_mixed_native_project_survives_portable_install(tmp_path):
         assert set(saved["figure_snapshots"]) == {"mpl", "r"}
         _, confirmed = app.call(LAYOUT)
         expected_previews = _archived_previews(app, confirmed)
-        expected = _format_pixels(
-            _export_files(app, _canvas_export_request(confirmed, "Before transfer"))
-        )
+        warm = _export_files(app, _canvas_export_request(confirmed, "Before transfer"))
+        expected = _format_pixels(warm)
+        expected_svg = _comparable_svg_pixels(app, confirmed, warm, r_panel=1)
+        assert MPL_EDIT in _svg_texts(warm)  # 图还开着：matplotlib 那一格的文字可编辑
         canvas_ids = [canvas["id"] for canvas in confirmed["canvases"]]
         _, packed = app.call("/api/package", {"doc": confirmed, "canvas_ids": canvas_ids})
         assert packed["document_format"] == "v4", packed
@@ -1032,6 +1055,10 @@ def test_mixed_native_project_survives_portable_install(tmp_path):
         assert _archived_previews(app, reopened) == expected_previews
         exported = _export_files(app, _canvas_export_request(reopened, "After transfer"))
         assert _format_pixels(exported) == expected
+        assert _comparable_svg_pixels(app, reopened, exported, r_panel=1) == expected_svg
+        # 换了机器、没有打开过图：matplotlib 那一格如实是轮廓，R 的存档本来就是文字
+        cold_texts = _svg_texts(exported)
+        assert MPL_EDIT not in cold_texts and "Fuel economy" in cold_texts
         _assert_structured_pdf_export(app, reopened)
         _assert_partial_svg_export(app, reopened, receiver)
         query = urllib.parse.urlencode({"project_root": str(receiver.resolve())})
@@ -1233,7 +1260,7 @@ def test_mcp_and_desktop_share_a_saved_r_panel(tmp_path):
     work = tmp_path / "desktop"
 
     def pixels(files):
-        with pymupdf.open(files["pdf"]) as pdf, pymupdf.open(files["svg"]) as svg:
+        with pymupdf.open(files["pdf"]) as pdf:
             (page,) = pdf
             assert "Original signal" in page.get_text() and "From R" in page.get_text()
             lines = [
@@ -1246,7 +1273,7 @@ def test_mcp_and_desktop_share_a_saved_r_panel(tmp_path):
             ]
             assert {span["color"] for span in title} == {0xD32354}
             with Image.open(files["png"]) as png:
-                return page.get_pixmap().samples, svg[0].get_pixmap().samples, png.tobytes()
+                return page.get_pixmap().samples, png.tobytes()
 
     with sidecar_app(project, work, executable=bundle) as app:
         r_asset = _run_ggplot(app, script.name, rscript)
@@ -1353,7 +1380,9 @@ def test_mcp_and_desktop_share_a_saved_r_panel(tmp_path):
             assert status == 409 and missing["code"] == "layout_not_found"
             assert app.call(path)[1] == updated
 
-            hot = pixels(_export_files(app, _canvas_export_request(updated, "Warm")))
+            warm = _export_files(app, _canvas_export_request(updated, "Warm"))
+            hot = pixels(warm), _comparable_svg_pixels(app, updated, warm, r_panel=1)
+            assert {"Original signal", "From R"} <= _svg_texts(warm)
             client.tool(
                 "tavotto_layout_annotate_undo",
                 {"project_path": str(project), "layout": name, "undo_token": written["undo_token"]},
@@ -1382,4 +1411,6 @@ def test_mcp_and_desktop_share_a_saved_r_panel(tmp_path):
         _, reopened = app.call(path)
         assert reopened == updated
         exported = _export_files(app, _canvas_export_request(reopened, "Cold"))
-        assert pixels(exported) == hot
+        assert (pixels(exported), _comparable_svg_pixels(app, reopened, exported, r_panel=1)) == hot
+        cold_texts = _svg_texts(exported)
+        assert "From R" in cold_texts and "Original signal" not in cold_texts

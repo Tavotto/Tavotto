@@ -20,10 +20,12 @@ from test_core_v02_release_candidate import (
     R_FRAME_PT,
     _archived_previews,
     _canvas_export_request,
+    _comparable_svg_pixels,
     _export_files,
     _panel,
     _render,
     _run_ggplot,
+    _svg_texts,
     _title,
 )
 from test_native_ggplot_capture import _rscript_with_capture_packages, _write_native_figure_style
@@ -1355,6 +1357,8 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y)) +
         assert app.call(route + "?target=project", doc)[1]["ok"]
         saved = app.call(route)[1]
         first = _export_files(app, _canvas_export_request(saved, "Warm separate guides"))
+        warm_svg = _comparable_svg_pixels(app, saved, first, r_panel=0)
+        assert {"Dose", "Signal", "Matplotlib reference"} <= _svg_texts(first)
         archived = _archived_previews(app, saved)
 
     with sidecar_app(project, tmp_path / "cold") as app:
@@ -1365,8 +1369,9 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y)) +
         with pymupdf.open(first["pdf"]) as warm, pymupdf.open(cold["pdf"]) as reopened:
             assert "Dose" in reopened[0].get_text() and "Signal" in reopened[0].get_text()
             assert warm[0].get_pixmap().samples == reopened[0].get_pixmap().samples
-        with pymupdf.open(first["svg"]) as warm, pymupdf.open(cold["svg"]) as reopened:
-            assert warm[0].get_pixmap().samples == reopened[0].get_pixmap().samples
+        assert _comparable_svg_pixels(app, saved, cold, r_panel=0) == warm_svg
+        cold_texts = _svg_texts(cold)
+        assert {"Dose", "Signal"} <= cold_texts and "Matplotlib reference" not in cold_texts
         assert cold["png"].read_bytes() == first["png"].read_bytes()
 
 
