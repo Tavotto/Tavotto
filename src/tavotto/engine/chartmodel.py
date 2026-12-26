@@ -3390,6 +3390,14 @@ def _validate_polar_axis(ax):
                 )
             ):
                 raise ChartModelError("chart_model_invalid", "invalid angular rim")
+        if "label_box" in spec:
+            box = spec["label_box"]
+            _keys(box, chartfields.POLAR_LABEL_BOX_KEYS, "polar label box")
+            if any(
+                not 0 <= _finite(box.get(key), "polar label gap") <= 200
+                for key in chartfields.POLAR_LABEL_BOX_KEYS
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid polar label box")
     angle = (
         0
         if categories or matrix or bars or "angle_scale" in spec

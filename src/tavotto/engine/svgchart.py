@@ -2535,6 +2535,8 @@ def _scaffold_fragment(
                 )
         if rim := ax_cfg.get("polar", {}).get("angular_rim"):
             _outer_angle_ticks(ax, rim, ax_cfg["polar"]["angular_step_deg"], render_scale)
+        if box := ax_cfg.get("polar", {}).get("label_box"):
+            ax._label_box = {key: value / render_scale for key, value in box.items()}
         if "rulers" in ax_cfg.get("polar", {}):
             for dim, side in (("x", "top"), ("y", "left")):
                 marks = ax_cfg["tick_marks"][dim + "_major"]

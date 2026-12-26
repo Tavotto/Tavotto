@@ -1619,7 +1619,12 @@ def test_older_column_top_symbols_preview_their_ink_size_before_saving(project, 
     assert saved.status_code == 201, saved.get_json()
 
 
-def test_a_polar_panel_imported_without_outer_ticks_still_saves(project, monkeypatch):
+@pytest.mark.parametrize(
+    "missing", [("angular_rim", "label_box"), ("angular_rim",), ("label_box",)]
+)
+def test_a_polar_panel_imported_before_a_polar_refinement_still_saves(
+    project, monkeypatch, missing
+):
     client, _ = project
     raw = (Path(__file__).parent / "fixtures/origin/originlab/pColormapLine.opju").read_bytes()
     with monkeypatch.context() as mp:
@@ -1628,7 +1633,8 @@ def test_a_polar_panel_imported_without_outer_ticks_still_saves(project, monkeyp
         def older(*args, **kwargs):
             source, chart, *rest = read(*args, **kwargs)
             for ax in chart["model"]["axes"]:
-                ax.get("polar", {}).pop("angular_rim", None)
+                for field in missing:
+                    ax.get("polar", {}).pop(field, None)
             return source, chart, *rest
 
         mp.setattr(originchart, "import_view", older)

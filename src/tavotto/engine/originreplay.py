@@ -176,6 +176,7 @@ class ReadOptions(_Standalone):
     native_data_on_top: bool = True
     native_radial_grid: bool = True
     native_outer_ticks: bool = True
+    native_label_box: bool = True
     native_stroked_heads: bool = True
     native_cell_strokes: bool = True
     native_interval_pens: bool = True
@@ -253,6 +254,7 @@ def annotation_options(model):
         native_angular_rim=any("rim" in p.get("angular_ticks", {}) or "rulers" in p for p in polar),
         native_radial_grid=any("radial_grid" in p for p in polar),
         native_outer_ticks=any("angular_rim" in p for p in polar),
+        native_label_box=any("label_box" in p for p in polar),
         native_stroked_heads=any("filled_head" in s.get("event_span", {}) for s in series),
         native_interval_pens=not any(
             {"baseline_column", "bar_volume"} <= s.keys()

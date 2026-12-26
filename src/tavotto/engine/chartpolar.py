@@ -326,6 +326,64 @@ def _ruler_label(ax, tick, angle=None):
     )
 
 
+def _box_label(label, transform, anchor, shift, size_above):
+    """Stand a label's box against its anchor on the side the unit vector ``shift`` points to.
+
+    ``size_above`` is the box height over the baseline in points. The anchor is the
+    box corner, or the middle of its side where ``shift`` is horizontal or vertical.
+    """
+    from matplotlib.transforms import ScaledTranslation
+
+    (tx, ty), (x, y) = anchor, shift
+    below = _ARIAL_DESCENT_EM * label.get_fontsize()
+    label.set_ha("center" if abs(x) < 1e-8 else "left" if x > 0 else "right")
+    label.set_va("baseline")
+    if y > 1e-8:
+        ty += below
+    elif y < -1e-8:
+        ty -= size_above
+    else:
+        ty -= (size_above - below) / 2
+    dpi = label.get_figure().dpi_scale_trans
+    label.set_transform(transform + ScaledTranslation(tx / 72, ty / 72, dpi))
+
+
+_ARIAL_ASCENT_EM, _ARIAL_DESCENT_EM = 1854 / 2048, 434 / 2048
+# Origin's angle labels carry a raised degree mark that tops the digits: its raise
+# (0.41 em) plus the ascent of the 0.68 em superscript.
+_ANGLE_LABEL_ABOVE_EM = 1.03
+# The last radius label steps this far along the axis, clear of the circle.
+_RADIUS_END_SHIFT_EM = 0.6
+
+
+def _angle_label(ax, tick, angle):
+    x, y = math.cos(angle), math.sin(angle)
+    gap = ax._label_box["angle_gap"]
+    _box_label(
+        tick.label1,
+        ax.get_xaxis_text1_transform(0)[0],
+        (gap * x, gap * y),
+        (x, y),
+        _ANGLE_LABEL_ABOVE_EM * tick.label1.get_fontsize(),
+    )
+
+
+def _radius_label(ax, tick, radius):
+    angle = math.radians(ax.get_rlabel_position())
+    x, y = math.cos(angle), math.sin(angle)
+    size = tick.label1.get_fontsize()
+    gap = ax._label_box["radial_gap"]
+    # The labels sit clockwise of the radius axis; the end one also moves outwards.
+    end = _RADIUS_END_SHIFT_EM * size if math.isclose(radius, ax.get_ylim()[1]) else 0
+    _box_label(
+        tick.label1,
+        ax.get_yaxis_text1_transform(0)[0],
+        (gap * y + end * x, -gap * x + end * y),
+        (y, -x),
+        _ARIAL_ASCENT_EM * size,
+    )
+
+
 class _AngularLabels(Formatter):
     def __init__(self, regular, values, digits):
         self.regular, self.values, self.digits = regular, values, digits
@@ -438,6 +496,9 @@ class WorksheetPolarAxes(PolarAxes):
                 tick.label1.set_ha("right" if left else "left")
                 tick.label1.set_va("center_baseline" if self._category_rim else "center")
                 continue
+            if self._label_box:
+                _angle_label(self, tick, loc)
+                continue
             x, y = math.cos(loc), math.sin(loc)
             tick.label1.set_ha("center" if abs(x) < 1e-8 else "left" if x > 0 else "right")
             tick.label1.set_va("center" if abs(y) < 1e-8 else "bottom" if y > 0 else "top")
@@ -456,6 +517,9 @@ class WorksheetPolarAxes(PolarAxes):
             if self._rulers:
                 _ruler_label(self, tick)
                 continue
+            if self._label_box:
+                _radius_label(self, tick, tick.get_loc())
+                continue
             tick.label1.set_va("top")
             if self._worksheet_spokes:
                 tick.label1.set_ha("right")
@@ -468,6 +532,7 @@ def configure(ax, policy, columns, inner_axis=None):
     from .chartmodel import spoke_angles
 
     ax._rulers = policy.get("rulers")
+    ax._label_box = None
     ax._worksheet_spokes = "spoke_column" in policy
     ax._worksheet_categories = "angular_category" in policy
     ax._matrix_sectors = "sector_column" in policy
