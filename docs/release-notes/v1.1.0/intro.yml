@@ -18,6 +18,7 @@ item_order:
   - ai-repair-read-scope
   - ai-table-look
   - deepseek-flash-vision
+  - data-figure-repeated-means
   - script-folder-no-prompt
   - journal-preferred-resolution
   - tick-size-includes-multiplier
