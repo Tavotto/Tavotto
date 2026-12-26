@@ -2770,3 +2770,40 @@ def test_a_live_figure_of_another_run_lends_no_text(project, monkeypatch):
     body, outputs = output(client, value)
     assert seen == [reference["receiptId"]]
     assert not _source_title_kept(body, outputs["svg"])
+
+
+@pytest.fixture
+def show_only_project(monkeypatch, request):
+    """只 `plt.show()`、没有任何 savefig 原件的脚本。"""
+    show = SCRIPT.replace('fig.savefig("F.pdf")', "plt.show()")
+    monkeypatch.setitem(globals(), "SCRIPT", show)
+    return request.getfixturevalue("project")
+
+
+@pytest.mark.parametrize("respawn_via", [None, "preview_png", "pdf_export"])
+def test_runtime_panel_archive_exports_without_type3_fonts(show_only_project, respawn_via):
+    """没有 savefig 原件的运行图：存档就是导出成品，字体须按导出口径嵌入（Type 42），回收重拉前后一致。"""
+    from test_export_pdf_fonttype_cjk_math import pdf_font_types
+
+    client, root = show_only_project
+    probe = client.post("/api/registry/probe", json={"script": "plot.py"}).get_json()
+    assert probe["descriptors"][0]["capture_source"] == "pyplot", probe
+    source = probe["descriptors"][0]["asset_id"]
+    if respawn_via is not None:
+        pool.shutdown_all(figures_dir=str(root), wait=True)
+    if respawn_via == "preview_png":
+        preview = client.post(
+            "/api/engine/preview_png", json={"id": source, "patches": [], "max_px": 256}
+        )
+        assert preview.status_code == 200, preview.data
+    elif respawn_via == "pdf_export":
+        body, _ = output(client, spec(source, scope="original", formats=("pdf",)))
+        assert body["status"] == "done", body
+    saved = client.put("/api/autosave/d_fonts", json=document(source, []))
+    assert saved.status_code == 200, saved.get_json()
+    ref = saved.get_json()["figure_snapshots"]["panel"]
+    for scope in ("original", "canvas"):
+        body, outputs = output(client, spec(source, scope=scope, formats=("pdf",), reference=ref))
+        assert outputs["pdf"]["status"] == "done", body
+        subtypes = pdf_font_types(Path(body["export_dir"]) / outputs["pdf"]["name"])
+        assert subtypes and "Type3" not in subtypes, (scope, subtypes)

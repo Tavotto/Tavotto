@@ -2664,10 +2664,16 @@ class LiveFigureSession:
             with self.real_output():
                 # Automatic capture witnesses the script's original output policy;
                 # forcing PDF Type 42 here would change a saved Type 3 source's pixels.
-                # An edited archive has no original to match, and exports deliver it as is.
+                # An edited archive has no original to match, and exports deliver it as is;
+                # neither does a figure the script only showed (no savefig).
+                matches_original = (
+                    snapshot_only
+                    and not patches
+                    and self.capture_source.get(stem) != figcapture.SOURCE_PYPLOT
+                )
                 with (
                     _NULL_CTX
-                    if snapshot_only and not patches
+                    if matches_original
                     else export_font_context(fmt, svg_fonttype or "path"),
                     manifest_mod.output_layers(state, fmt),
                 ):
