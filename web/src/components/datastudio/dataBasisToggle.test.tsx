@@ -17,14 +17,14 @@ Element.prototype.scrollIntoView ??= function scrollIntoView() {}
 let root: Root
 let host: HTMLDivElement
 const q = (sel: string) => document.querySelector<HTMLElement>(sel)
-const item = (facts: AiDataFacts | null) => ({
-  id: 'a', title_code: 'ranking_points', why_code: 'ranking_points', recommended: false, unplotted: { count: 0, code: null }, thumbnail_url: '/t/a', thumbnail_status: 'pending' as const, ...(facts ? { facts } : {}),
+const item = (facts: AiDataFacts | null, code = 'ranking_points') => ({
+  id: 'a', title_code: code, why_code: code, recommended: false, unplotted: { count: 0, code: null }, thumbnail_url: '/t/a', thumbnail_status: 'pending' as const, ...(facts ? { facts } : {}),
 })
-const show = async (facts: AiDataFacts | null, extra: { replicates?: 'merged' | 'split' | null; yDefaultShown?: boolean; roleNotes?: string[] } = {}) => {
+const show = async (facts: AiDataFacts | null, extra: { replicates?: 'merged' | 'split' | null; yDefaultShown?: boolean; roleNotes?: string[] } = {}, code?: string) => {
   host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
-  const items = candidatesFromResponse([item(facts)], 'pa')
+  const items = candidatesFromResponse([item(facts, code)], 'pa')
   await act(async () => root.render(<TooltipProvider><CandidateStage items={items} thumbs={{ a: 'ready' }} drawingId={null} previewKey={null} onPreview={() => {}} onCreate={() => {}} onThumb={() => {}} {...extra} /></TooltipProvider>))
 }
 afterEach(async () => {
@@ -67,6 +67,11 @@ describe('依据默认收起', () => {
     await show({ rows: 6, drawn: 6, groups: null, n_min: null, n_max: null, x_values: null }, { yDefaultShown: true, roleNotes: ['共 5 列数值，先画了前 3 列。'] })
     expect(q('[data-candidate-basis-toggle]')).toBeNull()
     expect(q('[data-candidate-basis]')!.hidden).toBe(false)
+  })
+
+  it('重复测量的汇总图：测量值个数后面写明均值与误差按几个个体算（文案维护者 2026-12-26 批准，逐字）', async () => {
+    await show({ rows: 29, drawn: 29, groups: null, n_min: null, n_max: null, x_values: 3, skipped_missing: 0, skipped_other: 0, units: 3, unit_column: 'Sample_ID' }, {}, 'line_band')
+    expect(q('[data-candidate-basis]')!.textContent).toBe('依据：按 29 个数值绘制，横轴有 3 个不同取值；均值与误差按「Sample_ID」的 3 个个体计算，每个个体权重相同。')
   })
 
   it('没有依据（没有 facts）：不出「依据」按钮', async () => {
