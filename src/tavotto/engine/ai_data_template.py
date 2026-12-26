@@ -87,6 +87,7 @@ from .ai_data_figure import (
     frequency_table,
     interval_cell_patterns,
     interval_profiles,
+    invalid_log_axis,
     iter_records,
     iter_table,
     jsonl_text,
@@ -2470,6 +2471,7 @@ RUNTIME_FUNCTIONS = (
     bin_error_columns,
     bin_error_geometry,
     bin_error_names,
+    invalid_log_axis,
     channel_table,
     clock_table,
     drop_stat_rows,
@@ -2813,6 +2815,8 @@ def _check(entry: adf.TableEntry, recipe: recipe_mod.FigureRecipe) -> None:
             "template_option_unsupported", "large"
         )  # 大表只有趋势的缩减实现（见 `recipe_mod.LARGE_MARKS`）
     cols = entry.summary.per_column
+    if not recipe_mod.valid_panel_scales(recipe):
+        raise TemplateError("template_option_unsupported", "panel_scales")
     if recipe.stack:  # 把列当分组：被转的列在原表里，作图用的列在转换后的长表里（`stack_view`）
         if (
             (
@@ -3242,6 +3246,11 @@ def _read_lines(recipe, reader: str, *, sections=None) -> list[str]:
             more += ", errs=STACK_ERRS"
         if recipe.stack_factors:
             more += ", factors=STACK_FACTORS, x_name=X"
+        if recipe.indexed_pairs and (recipe.panel_scales or recipe.scale != "linear"):
+            out += [
+                "    if invalid_log_axis(header, rows, STACK_XS, STACK, STACK_SCALES):",
+                '        raise ValueError("nonpositive value on logarithmic axis")',
+            ]
         out.append(f"    header, rows = apply_stack(header, rows, STACK, *STACK_NAMES{more})")
     return out
 
@@ -3294,6 +3303,9 @@ def _header(entry, recipe, data_rel, title, is_xlsx):
             cells.append(f"STACK_XS = {list(recipe.stack_xs)!r}")
             cells.append(f"STACK_LABELS = {list(recipe.stack_labels)!r}")
             cells.append(f"STACK_X_NAME = {recipe.x!r}")
+            if recipe.indexed_pairs and (recipe.panel_scales or recipe.scale != "linear"):
+                scales = recipe.panel_scales or (recipe.scale,) * len(recipe.stack)
+                cells.append(f"STACK_SCALES = {list(scales)!r}")
         elif recipe.stack_labels:  # 几列是重复测量：每列属于哪个条件，以及一起带过去的横轴列
             cells.append(f"STACK_X = {recipe.stack_x!r}")
             cells.append(f"STACK_LABELS = {list(recipe.stack_labels)!r}")
@@ -4358,6 +4370,14 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         ]
     if x_is_date:
         L += _date_ticks(entry.summary)
+    if recipe.panel_scales:
+        L += [
+            "        scale = STACK_SCALES[STACK_LABELS.index(p)]",
+            '        if scale in ("log_y", "log_xy"):',
+            '            ax.set_yscale("log")',
+            '        if scale in ("log_x", "log_xy"):',
+            '            ax.set_xscale("log")',
+        ]
     if recipe.scale in ("log_y", "log_xy"):
         L.append('        ax.set_yscale("log")')
     if recipe.scale in ("log_x", "log_xy"):
@@ -4383,7 +4403,13 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         and recipe.scale in ("linear", "log_y")
     ):
         L.append("        ax.set_xticks(range(0, 24, 4))")
-    elif not binned and not x_is_date and not large and recipe.scale in ("linear", "log_y"):
+    elif (
+        not binned
+        and not x_is_date
+        and not large
+        and not recipe.panel_scales
+        and recipe.scale in ("linear", "log_y")
+    ):
         L += [
             "        if all(float(x).is_integer() for xs, _vs in pools for x in xs):",
             "            ax.locator_params(axis='x', integer=True)  # 整数步（第几步、第几次）：不标半步",

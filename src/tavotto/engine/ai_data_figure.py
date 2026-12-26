@@ -810,6 +810,20 @@ def layered_table(rows, depth, names, drop):
     return list(names), settle_percent_scale(body, said)
 
 
+def invalid_log_axis(header, rows, xs, ys, scales):
+    """逐对检查实际用对数刻度的列。存下的脚本换过数据也不能悄悄裁掉非正值。"""
+    for x, y, scale in zip(xs, ys, scales, strict=True):
+        for axis, name in (("x", x), ("y", y)):
+            if scale not in ("log_" + axis, "log_xy"):
+                continue
+            index = header.index(name)
+            for row in rows:
+                kind, v = parse_cell(row[index])
+                if kind == "numeric" and v <= 0:
+                    return axis
+    return None
+
+
 def bin_error_names(x, upper):
     """正偏差列以空格及加号结尾。按同一规则核对并向界面返回原始列名。"""
     return (x + " LOW", x + " HIGH"), upper.removesuffix(" +") + " -"

@@ -882,6 +882,8 @@ class FigureRecipe:
     #: 显著性标注（`ai_data_signif`）：`(类别, 分组, 类别, 分组, P 值)`，P 值只来自用户填的；`signif_as` 是图上写星号还是 P 值。空 = 与从前逐字相同
     signif: tuple[tuple[str, str, str, str, str], ...] = ()
     signif_as: str | None = None
+    #: 编号坐标的独立小图可以选择不同刻度。仅在刻度不一致时由规则写入，与 stack_xs 一一对应。
+    panel_scales: tuple[str, ...] = ()
 
     @property
     def channel_panels(self) -> bool:
@@ -1014,6 +1016,7 @@ class FigureRecipe:
             **({"stack_labels": list(self.stack_labels)} if self.stack_labels else {}),
             **({"stack_x": self.stack_x} if self.stack_x is not None else {}),
             **({"stack_xs": list(self.stack_xs)} if self.stack_xs else {}),
+            **({"panel_scales": list(self.panel_scales)} if self.panel_scales else {}),
             **({"stack_err": list(self.stack_err)} if self.stack_err else {}),
             **({"stack_factors": list(self.stack_factors)} if self.stack_factors else {}),
             **({"err": _listed(self.err)} if self.err is not None else {}),
@@ -3195,6 +3198,29 @@ def _indexed_trace(s, xi, yi):
     return ordered, (min(xs), max(xs)), (min(ys), max(ys))
 
 
+def _indexed_scale(x_range, y_range, picks):
+    def logarithmic(side, bounds, threshold):
+        lo, hi = bounds
+        choice = picks.get(side)
+        return lo > 0 and choice != "linear" and (choice == "log" or hi / lo >= threshold)
+
+    logx = logarithmic("x_scale", x_range, LOG_X_MIN_RATIO)
+    if logarithmic("y_scale", y_range, RANKING_LOG_RATIO):
+        return "log_xy" if logx else "log_y"
+    return "log_x" if logx else "linear"
+
+
+def valid_panel_scales(r: FigureRecipe) -> bool:
+    """这些刻度只能属于一一对应、坐标独立的分格图，不能覆盖整张图的刻度。"""
+    return not r.panel_scales or (
+        r.channel_panels
+        and r.scale == "linear"
+        and len(r.indexed_pairs) == len(r.panel_scales)
+        and all(v in SCALES for v in r.panel_scales)
+        and all(layer.mark in ("points", "line") and layer.summary == "none" for layer in r.layers)
+    )
+
+
 def _indexed_item(entry, s, positions, pairs, overlay, picks):
     xs, cols = zip(*pairs)
     if not _one_unit_each(s, pairs):
@@ -3208,18 +3234,19 @@ def _indexed_item(entry, s, positions, pairs, overlay, picks):
             return None
         info.append(series)
 
-    def logarithmic(side, ranges, threshold):
-        choice = picks.get(side)
-        if choice == "linear" or any(lo <= 0 for lo, _ in ranges):
-            return False
-        return choice == "log" or all(hi / lo >= threshold for lo, hi in ranges)
+    def extent(ranges):
+        return min(lo for lo, _ in ranges), max(hi for _, hi in ranges)
 
     connected, x_ranges, y_ranges = zip(*info)
-    logx = logarithmic("x_scale", x_ranges, LOG_X_MIN_RATIO)
-    logy = logarithmic("y_scale", y_ranges, RANKING_LOG_RATIO)
-    scale = "log_x" if logx else "linear"
-    if logy:
-        scale = "log_xy" if logx else "log_y"
+    scales = ()
+    if overlay:
+        # 共用的轴只能选一次。只要有一组包含零或负值，就不能用对数。
+        scale = _indexed_scale(extent(x_ranges), extent(y_ranges), picks)
+    else:
+        scales = tuple(_indexed_scale(xr, yr, picks) for _, xr, yr in info)
+        scale = "linear"
+        if len(set(scales)) == 1:
+            scale, scales = scales[0], ()
     labels = xy_pair_labels(xs, cols, s)
     value, channel = stack_names(cols)
     ordered = all(connected)
@@ -3240,6 +3267,7 @@ def _indexed_item(entry, s, positions, pairs, overlay, picks):
         group=channel if overlay else None,
         facet=None if overlay else channel,
         scale=scale,
+        panel_scales=scales,
     )
 
 
@@ -4506,10 +4534,17 @@ def validate_recipe(
                     s.columns, kept_rows, s.per_column, adf.parse_cell, adf.parse_when
                 ),
             )
+    if not valid_panel_scales(recipe):
+        return [Problem("roles_invalid", "panel_scales")]
     if recipe.stack:
         bad = _stack_problems(recipe, s)
         if bad:
             return bad
+        if recipe.panel_scales and _has_rows(values) and values.columns == s.columns:
+            if axis := adf.invalid_log_axis(
+                values.columns, values.rows, recipe.stack_xs, recipe.stack, recipe.panel_scales
+            ):
+                return [Problem("log_nonpositive", "scale", axis)]
         s = stack_view(
             s,
             recipe.stack,

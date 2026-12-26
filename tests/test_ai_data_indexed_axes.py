@@ -276,3 +276,61 @@ def test_log_panel_checks_the_synthesized_coordinate_then_draws_both_scales(tmp_
           for a in fig.axes]""",
     )
     assert data == [["log", "log", [row[i : i + 2] for row in rows[1:]]] for i in [0, 2]]
+
+
+def different_ranges():
+    rows = vectors(["simulated", "difference", "observed"])
+    for i, row in enumerate(rows[1:]):
+        row[:] = [10**i, 10 ** (6 - i), i - 2, 0.1 * i - 0.3, i + 1, 10**i]
+    return rows
+
+
+def test_each_independent_panel_can_keep_its_own_range_without_losing_a_zero(tmp_path):
+    rows = different_ranges()
+    out, s, prof = infer(tmp_path, rows)
+    (item,) = out.items
+    r = item.recipe
+    assert r.channel_panels and r.panel_scales == ("log_xy", "linear", "log_y")
+    assert r.to_dict()["panel_scales"] == ["log_xy", "linear", "log_y"]
+    assert not R.validate_recipe(prof, r, values=s, confirmed=R.Confirmed())
+    for scales in (
+        ("log_xy", "log_y", "linear"),
+        ("log_xy", "log_x", "linear"),
+        ("linear", "bad", "log_y"),
+        ("log_xy",),
+    ):
+        bad = replace(r, panel_scales=scales)
+        assert R.validate_recipe(prof, bad, values=s, confirmed=R.Confirmed())
+    manual, _, _ = infer(tmp_path, rows, picks={"x_scale": "linear", "y_scale": "linear"})
+    assert not manual.items[0].recipe.panel_scales
+    assert manual.items[0].recipe.scale == "linear"
+
+
+@needs_worker
+def test_log_choice_is_retained_per_panel_and_rechecked_on_reread(tmp_path):
+    import subprocess
+
+    rows = different_ranges()
+    out, _, _ = infer(tmp_path, rows)
+    rendered, _ = _render_in(tmp_path, "points.csv", out.items[0].recipe)
+    states = probe(
+        tmp_path,
+        rendered,
+        """result = [[a.get_xscale(), a.get_yscale(), a.collections[0].get_offsets().tolist()]
+          for a in fig.axes]""",
+    )
+    assert [e[:2] for e in states] == [["log", "log"], ["linear", "linear"], ["linear", "log"]]
+    assert [e[-1] for e in states] == [[r[i : i + 2] for r in rows[1:]] for i in [0, 2, 4]]
+    rows[3][1] = 0
+    put(tmp_path, "points.csv", rows)
+    with pytest.raises(subprocess.CalledProcessError) as bad:
+        probe(tmp_path, rendered, "result = None")
+    assert "nonpositive" in bad.value.stderr
+
+
+def test_nonpositive_value_in_overlay_keeps_the_whole_shared_axis_linear(tmp_path):
+    rows = different_ranges()
+    rows[0] = vectors(["a=1", "a=2", "a=3"])[0]
+    out, _, _ = infer(tmp_path, rows)
+    r = out.items[0].recipe
+    assert r.group and r.scale == "linear" and not r.panel_scales
