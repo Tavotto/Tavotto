@@ -5529,8 +5529,9 @@ def _serialize_figure_with_worker(
         try:
             if "svg_text_path" not in companion_args or info.get("path") != str(text_svg):
                 raise ValueError("no text variant acknowledged")
-            _normalize_worker_svg(text_svg, info)
-            _extend_text_svg_families(text_svg)
+            # 只为存档的那一次（保存排版）不在这里过闸：大图解析要几百毫秒，旁存件取用时才处理
+            if not snapshot_only:
+                _finish_text_svg(text_svg, info)
         except (ValueError, OSError, engine_exportreq.ExportRequestError):
             # 成品的文字版是可选的：缺了就用 path 版如实交（text_policy=outlines）
             text_svg.unlink(missing_ok=True)
@@ -5559,6 +5560,12 @@ def _supported_export_kwargs(worker, **wanted) -> dict:
     if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
         return dict(wanted)
     return {k: v for k, v in wanted.items() if k in params}
+
+
+def _finish_text_svg(path: Path, expected: dict | None = None) -> None:
+    """文字版进成品前的处理：与别的 worker SVG 同一道闸（svgcheck），再补字体回退链。"""
+    _normalize_worker_svg(path, expected)
+    _extend_text_svg_families(path)
 
 
 def _extend_text_svg_families(path: Path) -> None:
@@ -5614,17 +5621,42 @@ def _execution_receipt(worker, script: str):
 
 
 def _archive_with_live_text(saved, rel_id, overrides, dpi, out_dir, reference, artifact_source):
-    """存档只有轮廓版 SVG：活 Figure 仍是存档那一次执行时，由它补一份可编辑文字的成品（ADR 0144）。
+    """存档只有轮廓版 SVG：给它补一份可编辑文字的成品（ADR 0144）。
 
-    PDF 与轮廓版仍用存档。回执相同只说明是同一次执行：带状态的刻度函数每画一遍都会变，所以还要求同批画出的
-    轮廓版与存档那份是同一幅画，才附上文字版。补不成就原样退回存档，绝不为此重跑脚本或让导出失败。"""
+    先取存档时旁存的那一份（按轮廓版字节认，不需要活 Figure）；没有，才看活 Figure 是不是存档那一次
+    执行。PDF 与轮廓版仍用存档。回执相同只说明是同一次执行：带状态的刻度函数每画一遍都会变，所以补画时
+    还要求同批画出的轮廓版与存档那份是同一幅画，才附上文字版。补不成就原样退回存档，绝不为此重跑脚本或
+    让导出失败。"""
+    from .engine import svgtextstore
     from .rendercore import sources as rc_sources
+
+    def with_text(data: bytes, path: Path):
+        text = rc_sources.FrozenSource(
+            dataclasses.replace(
+                saved.artifact,
+                kind="svg",
+                bytes_sha256=hashlib.sha256(data).hexdigest(),
+                size_bytes=len(data),
+            ),
+            path,
+            saved.receipt,
+        )
+        return dataclasses.replace(saved, svg_text=text)
 
     try:
         outline = saved.svg_representation()
         archived = rc_sources.read_frozen(outline) if outline is not None else None
         if archived is None or b"<text" in archived:
             return saved  # R 图的存档本来就是可编辑文字，不用再画一遍
+        kept = svgtextstore.get(lambda: _svg_storage_root(require_project()), archived)
+        if kept is not None and out_dir is not None:
+            path = Path(out_dir) / f"kept-{uuid.uuid4().hex[:8]}.text.svg"
+            try:
+                path.write_bytes(kept)
+                _finish_text_svg(path)
+                return with_text(path.read_bytes(), path)
+            except (ValueError, OSError):  # 过不了成品那道闸 = 当没有
+                LOG.info("Kept text SVG of a Figure snapshot is unusable", exc_info=True)
         rendered = _serialize_figure_with_worker(
             rel_id,
             overrides,
@@ -5647,18 +5679,7 @@ def _archive_with_live_text(saved, rel_id, overrides, dpi, out_dir, reference, a
         if not engine_artifactinspect.same_worker_svg(redrawn.read_bytes(), archived):
             LOG.info("The live Figure no longer draws its saved snapshot; keeping outlines")
             return saved
-        data = text_path.read_bytes()
-        text = rc_sources.FrozenSource(
-            dataclasses.replace(
-                saved.artifact,
-                kind="svg",
-                bytes_sha256=hashlib.sha256(data).hexdigest(),
-                size_bytes=len(data),
-            ),
-            text_path,
-            saved.receipt,
-        )
-        return dataclasses.replace(saved, svg_text=text)
+        return with_text(text_path.read_bytes(), text_path)
     except Exception:  # noqa: BLE001 — 存档本身已能交付；补文字版不成（含登记已不在、文件读不到）绝不连累这次导出
         LOG.info("No live text SVG for the saved Figure snapshot", exc_info=True)
         return saved
@@ -5968,13 +5989,28 @@ def _save_svg_snapshot(
         )
 
     try:
-        return save()
+        saved = save()
     except svgstore.SnapshotBudgetExceeded:
         # 项目里的导出快照满了：回收没有任何文档 / 版本引用的旧变体再试一次；
         # 引用扫不全就一个都不删，照旧报满（细则「项目配对存储与不可变 archive」）。
         if not _reclaim_svg_snapshots(root, incoming_bytes=len(pdf) + len(svg)):
             raise
-        return save()
+        saved = save()
+    _keep_svg_text(frozen, root, svg)
+    return saved
+
+
+def _keep_svg_text(frozen, root, outline: bytes) -> None:
+    """同一次绘制的文字版旁存一份（`engine/svgtextstore`）；存不下不影响存档。"""
+    from .engine import svgtextstore
+    from .rendercore.sources import read_frozen
+
+    try:
+        text = frozen.svg_text_representation()
+        if text is not None:
+            svgtextstore.put(_svg_storage_root(root), outline, read_frozen(text))
+    except Exception:  # noqa: BLE001 — 文字版是附带品
+        LOG.info("Cannot keep the editable-text SVG of a Figure snapshot", exc_info=True)
 
 
 #: 正在冻结、尚未落盘的文档正文：同一次保存里前一个面板刚写下的引用还不在磁盘上，
@@ -7040,6 +7076,7 @@ def _freeze_document_svg_sources_best_effort(document: dict) -> list[str]:
                         [],
                         Path(temporary),
                         include_svg=True,
+                        with_text_svg=True,
                         snapshot_only=True,
                     )
                     saved = svgstore.load(
@@ -7124,6 +7161,7 @@ def _freeze_document_svg_sources_best_effort(document: dict) -> list[str]:
                         [],
                         Path(temporary),
                         include_svg=True,
+                        with_text_svg=True,
                         snapshot_only=True,
                         document_ref=document_ref,
                         **_artifact_kwargs(context),

@@ -35,7 +35,15 @@ import threading
 import time
 from pathlib import Path, PurePosixPath
 
-from . import atomicio, config, figcapture, patchspec, projectroot, svgstore_inputs
+from . import (
+    atomicio,
+    config,
+    figcapture,
+    patchspec,
+    projectroot,
+    svgstore_inputs,
+    svgtextstore,
+)
 from .inputdeclaration import InputArchive, validate_public_fact
 
 VERSION = 1
@@ -855,6 +863,8 @@ def _durable_cleanup(
     for path in _entries(root / "blobs"):
         if _BLOB.fullmatch(path.name) and path.name not in referenced:
             path.unlink(missing_ok=True)
+    with contextlib.suppress(OSError):  # 旁存的文字版跟着轮廓版走；清不掉不算清理失败
+        svgtextstore.prune(root)
     for directory in (root / "entries", root / "blobs", root / "sources", root / "snapshots"):
         if archive_only and directory.name in {"entries", "sources"}:
             continue

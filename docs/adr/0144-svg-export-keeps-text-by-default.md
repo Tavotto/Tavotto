@@ -39,7 +39,7 @@
 * **`scope=original` 的 matplotlib 图也默认保留文字（用户 2026-10-21 追加裁决）**：
   worker 协议加两个可选字段，走**独立的一路** `svg.fonttype='none'`，只写成品，**不碰**画布预览的 `path` 与 #1185「SVG 素材 ↔ 活 Figure 等价证人」用的 path 基准字节（两份字节各管各的，text 版从不当比对基准）：
   * `svg_fonttype: "none" | "path"`（`export`，仅 `format=svg`）：单格式原样 SVG（活 Figure 直出）用它。
-  * `svg_text_path: str`（`export`，要带 `svg_path`、不与 `snapshot_only` 同用）：PDF + SVG 配对导出时，同一次 owner-thread 命令、同一份布局（引擎钉成 none）里，
+  * `svg_text_path: str`（`export`，要带 `svg_path`；2026-12-27 起可与 `snapshot_only` 同用，见末节）：PDF + SVG 配对导出时，同一次 owner-thread 命令、同一份布局（引擎钉成 none）里，
     在 path 伴随件之后再写一份文字版，应答多一个 `svg_text: {path, sha256, size_bytes}`（失败只记 `svg_text_error`，不牵连 PDF 与伴随件）。
   * 加字段协议：未知键被旧 worker 静默忽略，应答里就没有 `svg_text`；父进程只对 `export` 签名里**有**这两个参数的 worker 才带上（`_supported_export_kwargs`），否则整体回退为 path 版，
     `_original_svg_result` 按文件里实际有无 `<text>` 记 `text_policy`，不预设。
@@ -76,3 +76,12 @@
 现在带存档引用且要文字版时，若活 Figure 仍是存档那一次执行（回执相同），由它按存档那份编辑补写一份文字版；PDF 与 path 基准仍是存档原字节，存储格式不变。
 回执相同只说明是同一次执行（带状态的刻度函数每画一遍都会变），所以同批画出的 path 版还要与存档那份是同一幅画：除写出时间与 matplotlib 随机编号外逐字节相同（`artifactinspect.same_worker_svg`），才附上文字版。
 活 Figure 不在、换过执行或画得不一样，照旧交 path 版并如实说明，不为此重跑脚本。
+
+## 修订 2026-12-27（二）：存档旁存一份文字版，没有活图时也给可编辑文字
+
+上一节靠活 Figure 补文字版。带存档引用的图重开后只显示存档、不跑脚本，常驻进程也会把图挤掉，这时没有活 Figure，导出仍是轮廓（1.0.3 的排版多半没有引用，重开时画布会重跑脚本，所以是可编辑的）。
+
+1. 保存排版与导出时，同一次绘制本来就能多写一份文字版：旁存到项目存储里 `figure_snapshots` 的**兄弟目录** `figure_snapshot_text/<轮廓版 SVG 的 sha256>.svg`（`engine/svgtextstore`）。为此 `snapshot_only` 放开 `svg_text_path`。
+2. 导出先按存档轮廓版的字节取旁存件，没有再走上一节的活 Figure 路径。PDF / PNG 仍是存档原字节，不因此多跑任何脚本。
+3. 存档记录的格式与字节闭集不动，旧版本读同一项目时看不见这个目录。旁存件不进项目包；换机安装项目包、或本修订之前存下的引用，没有旁存件，仍交轮廓版。
+4. 旁存件是尽力而为：写不下、读不到都不影响存档与导出。存档里的轮廓版被回收后，下一次写入顺手清掉对应旁存件。
