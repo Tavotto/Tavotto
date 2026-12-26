@@ -11,7 +11,10 @@ C. 只收到部分成功步骤也能判通过：现在必需步骤集合 + `fini
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -195,7 +198,7 @@ def test_powershell_only_uninstalls_owned_entries_and_gates_on_identity_first():
     body = PS[PS.index("New-Item -ItemType Directory -Force $Evidence") :]
     assert body.index("Test-Identity") < body.index("Uninstall-All 'before' $true")
     # 安装器记住的注册表位置也是「改动」：必须排在身份核对之后
-    assert body.index("Test-Identity") < body.index("HKCU:\\Software\\tavotto\\Tavotto")
+    assert body.index("Test-Identity") < body.index("foreach ($mem in $Channels.Values.stateKey)")
     assert "if ($onlyOwned -and ($owned -notcontains $h.PSChildName)) { continue }" in PS
 
 
@@ -282,7 +285,8 @@ def test_expected_version_comes_from_the_checked_out_conf(tmp_path, monkeypatch)
 
 def test_powershell_checks_target_version_and_marker_hash_and_cleans_up():
     for needle in (
-        "'target-version' ($new.reg.DisplayVersion -eq $ExpectVersion)",
+        "'target-version' (Test-TargetVersion $new.reg.DisplayVersion $ExpectVersion $channel.id)",
+        "return $registry -eq $expected",
         "Get-FileHash $st.file -Algorithm SHA256",
         '"user-data-kept:$($st.name)"',
         '"cleanup:marker:$($st.name)"',
@@ -358,6 +362,148 @@ def test_old_package_rejecting_new_smoke_arguments_is_not_an_upgrade_failure():
     assert judge(new_bad, True)["result"] == "failed"
 
 
+# --------------------------------------------------------------------------- 按通道取名字（ADR 0234）
+def _channel_harness(tmp_path: Path, body: str) -> list[dict]:
+    """从脚本里按 AST 取出通道表与被测函数，原样执行；回它发出的步骤记录。"""
+    pwsh = shutil.which("pwsh")
+    if not pwsh:
+        pytest.skip("pwsh not installed")
+    harness = tmp_path / "harness.ps1"
+    harness.write_text(
+        "$ErrorActionPreference = 'Stop'\n"
+        "$e=$null;$t=$null\n"
+        f"$ast=[System.Management.Automation.Language.Parser]::ParseFile('{WINLAB / 'installer-check.ps1'}',[ref]$t,[ref]$e)\n"
+        "$ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and "
+        "$n.Left.Extent.Text -eq '$Channels' }, $true) | ForEach-Object { . ([scriptblock]::Create($_.Extent.Text)) }\n"
+        "$ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and "
+        "$n.Name -in 'Emit','Resolve-Channel','Test-TargetVersion','Check-Hosts' }, $true) | "
+        "ForEach-Object { . ([scriptblock]::Create($_.Extent.Text)) }\n"
+        "$script:EmitCount = 0\n" + body,
+        encoding="utf-8",
+    )
+    home = tmp_path / "home"
+    home.mkdir()
+    out = subprocess.run(
+        [pwsh, "-NoProfile", "-NonInteractive", "-File", str(harness)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=120,
+        env={**os.environ, "HOME": str(home), "USERPROFILE": str(home)},
+    )
+    assert out.returncode == 0, out.stdout + out.stderr
+    return A.parse_installer_output(out.stdout)[0]
+
+
+@pytest.mark.parametrize(
+    ("display", "package", "ok", "channel"),
+    [
+        ("Tavotto", "Tavotto-1.0.3-Windows-Setup.exe", True, "stable"),
+        ("Tavotto Beta", "Tavotto-Beta-1.0.3-beta.152-Windows-Setup.exe", True, "beta"),
+        ("Tavotto Beta", "renamed.exe", True, "beta"),
+        # 正式版的包名装出了测试版：红，不许因此改按测试版的判据过关
+        ("Tavotto Beta", "Tavotto-1.0.3-Windows-Setup.exe", False, "beta"),
+        ("Tavotto", "Tavotto-Beta-1.0.3-Windows-Setup.exe", False, "stable"),
+    ],
+)
+def test_channel_comes_from_the_installed_package_and_the_file_name_must_agree(
+    tmp_path, display, package, ok, channel
+):
+    (step,) = _channel_harness(
+        tmp_path,
+        f"$null = Resolve-Channel @{{ reg = @{{ DisplayName = '{display}' }} }} '{package}' 'new'\n",
+    )
+    assert step["step"] == "channel:new" and step["ok"] is ok, step
+    assert step["detail"].startswith(f"channel={channel} ")
+
+
+def test_target_version_and_state_key_per_channel(tmp_path):
+    cases = [
+        ("1.0.3", "stable", True),
+        ("1.0.3-beta.152", "stable", False),
+        ("1.0.3-beta.152", "beta", True),
+        ("1.0.3", "beta", True),
+        ("1.0.4-beta.152", "beta", False),
+        ("1.0.3-rc.1", "beta", False),
+    ]
+    body = "".join(
+        f"Emit 'v{i}' (Test-TargetVersion '{reg}' '1.0.3' '{ch}') ''\n"
+        for i, (reg, ch, _) in enumerate(cases)
+    )
+    body += "foreach ($n in 'Tavotto','Tavotto Beta') { Emit \"key:$n\" $true $Channels[$n].stateKey }\n"
+    body += "Emit 'keys' $true ((@($Channels.Values.stateKey) | Sort-Object) -join ';')\n"
+    got = {s["step"]: s for s in _channel_harness(tmp_path, body)}
+    assert [got[f"v{i}"]["ok"] for i in range(len(cases))] == [c[2] for c in cases]
+    stable, beta = r"HKCU:\Software\Tavotto\Tavotto", r"HKCU:\Software\Tavotto\Tavotto Beta"
+    assert got["key:Tavotto"]["detail"] == stable and got["key:Tavotto Beta"]["detail"] == beta
+    assert got["keys"]["detail"] == f"{stable};{beta}"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="假的安装器 / CLI 是 POSIX 脚本")
+@pytest.mark.parametrize(
+    ("channel", "behaviour", "want"),
+    [
+        ("Tavotto", "writes", [True, True, True]),
+        ("Tavotto", "refuses", [False, False, True]),
+        ("Tavotto Beta", "refuses", [True, True, True]),
+        ("Tavotto Beta", "writes", [False, False, False]),
+        # 回了 beta_channel 却还是改了配置
+        ("Tavotto Beta", "refuses-but-touches", [False, False, False]),
+    ],
+)
+def test_editor_steps_per_channel(tmp_path, channel, behaviour, want):
+    """测试版那一步是断言「回 beta_channel 且配置一个字节没动」，不是跳过。"""
+    inst = tmp_path / "inst"
+    side = inst / "sidecar" / "Tavotto"
+    side.mkdir(parents=True)
+
+    def script(path: Path, body: str) -> None:
+        path.write_text("#!/bin/sh\n" + body, encoding="utf-8")
+        path.chmod(0o755)
+
+    cfg = '"$USERPROFILE/.cursor/mcp.json"'
+    write = f'f={cfg}; printf \'{{"mcpServers":{{"other":{{}},"tavotto":{{}}}}}}\' > "$f"\n'
+    refuse = 'echo \'{"ok": false, "error_code": "beta_channel"}\'\nexit 1\n'
+    cli = {
+        "writes": write,
+        "refuses": refuse,
+        "refuses-but-touches": f"echo >> {cfg}\n" + refuse,
+    }[behaviour]
+    script(side / "tavotto-cli.exe", cli)
+    # 手动升级：旧卸载器跑过 = 按通道的目录里出现记号
+    marker_dir = f'"$USERPROFILE/AppData/Roaming/{channel}"'
+    script(
+        tmp_path / "setup.exe", f"mkdir -p {marker_dir}; echo x > {marker_dir}/reinstall-marker\n"
+    )
+    drop = f'f={cfg}; printf \'{{"mcpServers":{{"other":{{}}}}}}\' > "$f"\n'
+    script(inst / "uninstall.exe", (drop if behaviour == "writes" else "") + 'rm -- "$0"\n')
+    steps = _channel_harness(
+        tmp_path,
+        f"$Evidence = '{tmp_path}'\n$Setup = '{tmp_path / 'setup.exe'}'\n"
+        f"Check-Hosts '{side / 'Tavotto.exe'}' '{inst}' $Channels['{channel}']\n",
+    )
+    assert [s["step"] for s in steps] == [
+        "hosts-connected",
+        "hosts-kept:manual-upgrade",
+        "hosts-removed:uninstall",
+    ]
+    assert [s["ok"] for s in steps] == want, steps
+
+
+def test_agent_hands_both_channels_dirs_to_the_script():
+    env = {"APPDATA": r"C:\R", "LOCALAPPDATA": r"C:\L"}
+    got = A.resolve_installer_user_dirs(
+        env, listdir=lambda root: ["Tavotto", "Tavotto Beta"], expected="Tavotto Beta"
+    )
+    assert got["config"][0] == r"C:\R\Tavotto Beta" and got["data"][0] == r"C:\L\Tavotto Beta"
+    assert "channel:new" in A.installer_required_steps(False)
+    assert "channel:from" in A.installer_required_steps(True)
+    for name in ("-BetaConfigDir", "-BetaDataDir"):
+        assert f'"{name}"' in (WINLAB / "agent.py").read_text(encoding="utf-8")
+        assert f"${name[1:]}" in PS
+
+
 # --------------------------------------------------------------------------- PowerShell ↔ Python 对拍
 def _emitted_prefixes() -> set[str]:
     """PS 里所有 Emit 的步骤名，把 `$label` / `${rel}` 之类的插值记成占位。"""
@@ -381,9 +527,6 @@ def test_every_required_step_is_emitted_by_the_script():
 
 def test_script_is_ascii_and_parses_when_powershell_is_available():
     assert all(b < 128 for b in PS.encode("utf-8"))
-    import shutil
-    import subprocess
-
     pwsh = shutil.which("pwsh")
     if not pwsh:
         pytest.skip("pwsh not installed: syntax check runs where it is")
