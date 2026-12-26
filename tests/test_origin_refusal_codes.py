@@ -65,10 +65,16 @@ CONFIRM = {
 NOTED = {f"origin_copy_{name}" for name in ("shared_conflict", "layer_scope", "axis_reverse")}
 # Still an error: the request or the original file is unusable ("unavailable" also
 # covers a change that cannot be written, which is noted), another page is being
-# drawn or edited, or the wrapper around a page's own code.
+# drawn or edited, no page could be redrawn (retry), or the wrapper around a page's own code.
 ALLOWED = {
     f"origin_copy_{name}"
-    for name in ("unavailable", "page_failed", "page_unready", "document_changed")
+    for name in (
+        "unavailable",
+        "page_failed",
+        "page_unready",
+        "page_failed_render",
+        "document_changed",
+    )
 }
 
 
@@ -83,7 +89,8 @@ def _codes_in_source() -> set:
     }
     codes |= {code for code in assetimport.ERRORS if code.startswith("origin_copy_")}
     top_bar = SOURCE.parents[2] / "web/src/components/TopBar.tsx"
-    codes |= set(re.findall(r"code: '(origin_copy_[a-z_]+)'", top_bar.read_text(encoding="utf-8")))
+    # Every quoted code: the client also picks one with a conditional expression.
+    codes |= set(re.findall(r"'(origin_copy_[a-z_]+)'", top_bar.read_text(encoding="utf-8")))
     return codes
 
 
