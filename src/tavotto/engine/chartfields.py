@@ -401,6 +401,8 @@ DEPTH_PROJECTION_KEYS = (
     "edges",
     "grid_planes",
     "floor_fill",
+    "labels_in_plane",
+    "plane_titles",
     "camera",
     "secondary_z",
 )
