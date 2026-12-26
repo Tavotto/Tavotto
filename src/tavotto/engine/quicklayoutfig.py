@@ -22,6 +22,8 @@ from dataclasses import dataclass, field
 PT_MM = 25.4 / 72.0
 #: 认作「脚本画的子图标签」的文字：`(a)`、`a`、`A)`、`a.`——一个字母，可带括号 / 右括号 / 句点
 LABEL_RE = re.compile(r"^\(?([A-Za-z])\)?\.?$")
+_BOLD_LETTER = re.compile(r"^\$\\mathbf\{([A-Za-z])\}\$$")
+_TITLE_LETTER = re.compile(r"^\(([A-Za-z])\)[ \t]+\S")
 #: 整页连续编号最多编到第几个字母（a–t）；也是不从 a 起的序号认到哪为止
 MAX_LETTERS = 20
 #: 标签左上角到它那组轴文字外沿左上角之间的竖向空隙（mm）
@@ -141,8 +143,7 @@ class Analysis:
     labels: list[Label]
     #: 认不出归属的图级元素：原地不动（按图幅比例跟着走），排完与谁重叠就整份作废
     obstacles: list[tuple[str, list[float]]]
-    #: 标签：认得出脚本画的就挪（move），否则在画布上加（canvas，维护者 2026-11-26 定）
-    label_mode: str  # move（挪脚本画的）/ canvas（在画布上加：图里没有或认不出）
+    label_mode: str  # move（可独立挪动）/ attached（标题随轴走）/ canvas（在画布上加）
     #: 各主轴属于哪组（组 = 一个子图标签管的那几个轴；没有标签时每个轴自成一组）
     group_of: dict[str, str] = field(default_factory=dict)
     #: 一张图里有锁定的主轴（子轴的落位归父级 locator 管）：不排
@@ -151,6 +152,14 @@ class Analysis:
     #: locator 已脱开）由 `plan_figure` 按宿主的同一仿射写新 position。验收也量它们
     insets: list[tuple[str, Rect, str]] = field(default_factory=list)
     edge_legends: dict[str, str] = field(default_factory=dict)
+    attached: list[Label] = field(default_factory=list)
+
+    @property
+    def numbering(self) -> list[Label]:
+        """整页连续编号时，轴标题里的字母也占号。只有 labels 里的序号单独落位。"""
+        if self.label_mode == "attached":
+            return self.attached
+        return self.labels if self.label_mode == "move" else []
 
 
 def _main_axes(elements: list[dict], size) -> tuple[list[dict], dict[str, str], bool, set[str]]:
@@ -231,13 +240,33 @@ def equal_aspect(e: dict) -> bool:
     return e.get("role") == "axes3d" or _editable(e, "aspect") not in (None, "auto")
 
 
+def _letter(text):
+    return LABEL_RE.match(text) or _BOLD_LETTER.match(text)
+
+
+def renumber(value: str, index: int) -> str:
+    """只替换识别出的单个字符，保留标题正文、数学命令、括号、大小写和所有空白。"""
+    text = value.strip()
+    match = _letter(text) or _TITLE_LETTER.match(text)
+    if not match:
+        return value
+    pos = len(value) - len(value.lstrip()) + match.start(1)
+    first = "A" if match.group(1).isupper() else "a"
+    return value[:pos] + chr(ord(first) + index) + value[pos + 1 :]
+
+
+def _nondata_text(e):
+    # ax.text 写在数据点旁的文字也可以拖动。不能把显著性字母当成子图序号。
+    return e.get("drag_prop") == "pos_frac" and "offset_pt" not in e and not e.get("is_callout")
+
+
 def _label_candidates(elements: list[dict], size) -> list[tuple[dict, int, Rect]]:
     out = []
     for e in elements:
-        if e.get("role") != "text" or e.get("drag_prop") != "pos_frac":
+        if e.get("role") != "text" or not _nondata_text(e):
             continue
         text = str(_editable(e, "text") or "").strip()
-        m = LABEL_RE.match(text)
+        m = _letter(text)
         r = _rect(e.get("bbox"), size)
         anchor = e.get("anchor")
         if not m or r is None or not (isinstance(anchor, list) and len(anchor) == 2):
@@ -246,15 +275,73 @@ def _label_candidates(elements: list[dict], size) -> list[tuple[dict, int, Rect]
     return out
 
 
+def _series(letters: list[int]) -> bool:
+    """整页其他图可能已占去前几个字母。从中途开始的只认到 t，排除 x、y 等变量。"""
+    if len(letters) < 2:
+        return False
+    first = min(letters)
+    return (first == 0 or max(letters) < MAX_LETTERS) and sorted(letters) == list(
+        range(first, first + len(letters))
+    )
+
+
+def _attached_labels(elements, size, plots) -> list[Label]:
+    """认完整的一组左上角标题。文字外沿随主轴测量，位置由脚本原来的变换控制。"""
+    if len(plots) < 2:
+        return []
+    out = {}
+    styles = set()
+    for e in elements:
+        gid = e["gid"]
+        owner = _owner(gid)
+        if owner not in plots or not _nondata_text(e):
+            continue
+        native = e.get("role") == "title" and gid.endswith(".title_left")
+        if not native and e.get("role") != "text":
+            continue
+        text = str(_editable(e, "text") or "").strip()
+        prefix = _TITLE_LETTER.match(text)
+        # 裸大写 A / B 可能是实验组名。普通文本只有明确的「(a) 标题」格式才算。
+        if not prefix and (not native or (len(text) == 1 and text.isupper())):
+            continue
+        match = prefix or _letter(text)
+        r = _rect(e.get("bbox"), size)
+        anchor = e.get("anchor")
+        if (
+            not match
+            or not r
+            or not isinstance(anchor, list)
+            or len(anchor) != 2
+            or not _finite(*anchor)
+        ):
+            continue
+        x, y, right, bottom = plots[owner]
+        if right <= x or bottom <= y or r[2] <= r[0] or r[3] <= r[1]:
+            continue
+        if r[3] > y + 0.5 or y - r[3] > max(5.0, (bottom - y) * 0.3):
+            continue
+        if not -0.3 <= (r[0] - x) / (right - x) <= 0.15:
+            continue
+        if owner in out:
+            return []
+        styles.add((native, bool(prefix)))
+        letter = ord(match.group(1).lower()) - 97
+        out[owner] = Label(gid, r, (float(anchor[0]), float(anchor[1])), letter, owner)
+    if (
+        len(styles) != 1
+        or len(out) != len(plots)
+        or not _series([lab.letter for lab in out.values()])
+    ):
+        return []
+    return list(out.values())
+
+
 def _assign_labels(cands: list[tuple[dict, int, Rect]], plots: dict[str, Rect]) -> list[Label]:
     """认得出的脚本标签：字母连续、至少两个，每个都在某个主轴的左上方、各管各的轴。任何一条不满足 = 空（认不出）。
 
     不要求从 a 起：几张图排成一页时序号按整页连续编（`quicklayout._number_page`），再点一次要照样认得。不从 a 起的只认到
     `MAX_LETTERS`，后面的 u v w、x y z 多半是变量名。"""
-    letters = sorted(c[1] for c in cands)
-    if len(cands) < 2 or letters != list(range(letters[0], letters[0] + len(cands))):
-        return []
-    if letters[0] > 0 and letters[-1] >= MAX_LETTERS:
+    if not _series([c[1] for c in cands]):
         return []
     out: list[Label] = []
     for e, letter, r in cands:
@@ -359,13 +446,18 @@ def analyze(manifest: dict) -> Analysis:
         if e.get("role") in AXES_ROLES and not e.get("is_colorbar") and e["gid"] not in main_of
     }
 
-    # 子图标签：一个字母、可拖（pos_frac）；字母从 a 起连续、不重复、至少两个，且每个都认得出管哪个轴，才挪它们。
+    # 可独立移动的标签须为连续、互异、至少两个的单字母，各能归到一个主轴。
+    # 没有独立标签时才认随轴的左标题。这些也占整页编号，但不拆分、不单独移动。
     # 认不出（或图里根本没有）就照 §二 的约定在画布上加（维护者 2026-11-26 定）；认不出的那些「疑似标签」原地不动，
     # 图级的当障碍物（新加的画布标签与它们重叠 = 验收不过、整份作废），轴里的跟着它的轴走、计进那个轴的文字外沿
     cands = _label_candidates(elements, size)
     plots = {e["gid"]: _rect(e["bbox"], size) for e in main_els}
     labels = _assign_labels(cands, plots)
-    label_mode = "move" if labels else "canvas"
+    # 轴里的 x、y 等变量不会单独构成编号，也不应挡住标题自带的完整编号。
+    # 仍有别的疑似标签时不动标题，避免混淆两个系列。
+    has_candidate = any(n < MAX_LETTERS or _owner(e["gid"]) not in plots for e, n, _ in cands)
+    attached = [] if has_candidate else _attached_labels(elements, size, plots)
+    label_mode = "move" if labels else "attached" if attached else "canvas"
     label_gids = {lab.gid for lab in labels}
     suspects = set() if labels else {c[0]["gid"] for c in cands}
 
@@ -538,6 +630,7 @@ def analyze(manifest: dict) -> Analysis:
         colorbars=colorbars,
         shared=shared,
         labels=labels,
+        attached=attached,
         obstacles=obstacles,
         label_mode=label_mode,
         group_of=group_of,
@@ -759,23 +852,55 @@ def column_classes(a: Analysis) -> dict[str, int]:
     return out
 
 
+def has_spare_clearance(a: Analysis, clearance: dict[str, Rect], band: float) -> bool:
+    """上一档刻度留下的保底间距比当前图实际用到的多出 0.2 mm。"""
+    for m in a.mains:
+        if not (saved := clearance.get(m.gid)):
+            continue
+        ink = deco_ink(a, m, band)
+        for i, sign in enumerate((-1, -1, 1, 1)):
+            if saved[i] > max(0.0, sign * (ink[i] - m.plot[i])) + 0.2:
+                return True
+    return False
+
+
 def ink_shifted(
     a: Analysis, previous: dict[str, MainAxes], clearance: dict[str, Rect] | None = None
 ) -> bool:
     """刻度换档时记录外沿变化。连续放不下才给两档中更宽的那档留空间。"""
     changed = False
+    total = [0.0, 0.0]
     for m in a.mains:
         old = previous[m.gid]
         for i, sign in enumerate((-1, -1, 1, 1)):
             before = sign * (old.ink[i] - old.plot[i])
             now = sign * (m.ink[i] - m.plot[i])
+            total[i % 2] += abs(now - before)
             if abs(now - before) > 0.2:
                 if clearance is None:
                     return True
                 changed = True
                 bounds = clearance.setdefault(m.gid, [0.0] * 4)
                 bounds[i] = max(bounds[i], before, now)
-    return changed
+    if clearance is not None:
+        return changed
+
+    # 单侧的变化很小时也要看整页。两行各多占 0.15 mm，复点时页高就会变
+    # 0.3 mm。同一行的多个轴只算最高的，以免并列多图触发无用的重画。
+    for dim, upper in enumerate(total):
+        if upper <= 0.2:
+            continue
+        delta = 0.0
+        for group in _cluster(a.mains, dim, dim + 2):
+            for i, sign in ((dim, -1), (dim + 2, 1)):
+                old_edge = max(
+                    sign * (previous[m.gid].ink[i] - previous[m.gid].plot[i]) for m in group
+                )
+                edge = max(sign * (m.ink[i] - m.plot[i]) for m in group)
+                delta += edge - old_edge
+                if abs(delta) > 0.2:
+                    return True
+    return False
 
 
 def solver_input(
