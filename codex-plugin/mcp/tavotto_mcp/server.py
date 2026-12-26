@@ -2045,7 +2045,7 @@ def _layout_draw_tools() -> list[dict]:
                             "items": {"type": "number"},
                             "minItems": 2,
                             "maxItems": 2,
-                            "description": "新建排版时的页面 [宽, 高]，缺省 [180, 120]；已有的排版用它自己的页面。",
+                            "description": "新排版的页面 [宽, 高]，单位 mm。初始为 [180, 120]，后续绘图和修改沿用上次指定的大小。已有排版用它自己的页面。",
                         },
                     ),
                 ),
@@ -3932,6 +3932,10 @@ def _call_layout_draw_plan(args: dict) -> dict:
         lines += [] if why else _edit_error_lines(out["errors"])
         lines.append("只差一处时用 edits 改那一处，不用整段重写。")
         return {"content": _text(*lines), "structuredContent": out}
+    # 旧版宿主引擎没有回页面，插件仍可显示它给的预览。
+    if out.get("page_mm"):
+        w, h = out["page_mm"]
+        lines.append(f"预览页面 {w:g} × {h:g} mm。")
     lines.append(
         f"排版{where}：这一版有 {out['objects_added']} 个对象，还没写入。先看预览图逐处检查。"
     )
