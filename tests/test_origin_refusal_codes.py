@@ -296,6 +296,15 @@ def test_one_change_never_refuses_the_copy_or_differs_silently(project, case):  
     page = _page(client, (FIXTURES / name).read_bytes(), Path(name).name)
     body, hot = _shown(client, page, [_patch(gid, prop, value)])
     response = client.post("/api/assets/origin-copy", json=body)
+    if case == "fractional-tick-size":
+        # A size Origin cannot hold is shown to the user before anything is written.
+        assert response.status_code == 409, response.get_json()
+        assert response.get_json()["code"] == "origin_copy_axis_font"
+        offered = response.get_json()["params"]["patches"]
+        (rounded,) = [p["value"] for p in offered if (p["gid"], p["prop"]) == (gid, prop)]
+        assert rounded != value
+        body, hot = _shown(client, page, offered)
+        response = client.post("/api/assets/origin-copy", json=body)
     assert response.status_code == 201, response.get_json()
     result = response.get_json()
     _assert_nothing_silent(client, result, hot, body["patches"])
