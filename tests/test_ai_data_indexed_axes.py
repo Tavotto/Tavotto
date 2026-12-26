@@ -258,3 +258,21 @@ def test_chart_types_and_scale_choice_are_separate(tmp_path):
     rows[1][0] = 0
     roles, _, _ = infer(tmp_path, rows, picks={"x_scale": "log", "y_scale": "log"})
     assert roles.items[0].recipe.scale == "log_y"
+
+
+@needs_worker
+def test_log_panel_checks_the_synthesized_coordinate_then_draws_both_scales(tmp_path):
+    rows = vectors(["model", "observed"])
+    for i, row in enumerate(rows[1:]):
+        row[:] = [10**i, 20**i, 2 * 10**i, 3 * 20**i]
+    result, _, _ = infer(tmp_path, rows)
+    (item,) = result.items
+    assert item.recipe.channel_panels and item.recipe.scale == "log_xy"
+    rendered, _ = _render_in(tmp_path, "points.csv", item.recipe)
+    data = probe(
+        tmp_path,
+        rendered,
+        """result = [[a.get_xscale(), a.get_yscale(), a.collections[0].get_offsets().tolist()]
+          for a in fig.axes]""",
+    )
+    assert data == [["log", "log", [row[i : i + 2] for row in rows[1:]]] for i in [0, 2]]

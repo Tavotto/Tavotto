@@ -2825,7 +2825,7 @@ def _check(entry: adf.TableEntry, recipe: recipe_mod.FigureRecipe) -> None:
             or recipe.unit is not None
             or entry.summary.large is not None
             or _merge_of(entry) is not None
-            or any(c not in cols for c in recipe.stack)
+            or any(c not in cols for c in (*recipe.stack, *recipe.stack_xs))
         ):
             raise TemplateError("template_option_unsupported", "stack")
         cols = recipe_mod.stack_view(
@@ -3008,7 +3008,7 @@ def _check(entry: adf.TableEntry, recipe: recipe_mod.FigureRecipe) -> None:
     if (
         recipe.family == "trend"
         and recipe.scale in ("log_x", "log_xy")
-        and entry.summary.per_column[recipe.x].kind == "date"
+        and cols[recipe.x].kind == "date"  # 成对坐标的横轴在转换后的长表里
     ):
         raise TemplateError("template_option_unsupported", "scale")
 
