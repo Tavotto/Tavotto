@@ -6,8 +6,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from functools import cache
 
-from tavotto.engine import chartmodel, opju, originaxisstyle, originrangeview, origintext
-from tavotto.svgscene import scene_inventory
+from tavotto.engine import chartpage, opju, originaxisstyle, originrangeview, origintext
 
 from .patchspec import make_patch
 
@@ -696,24 +695,21 @@ def read_page(
 def bound_page(
     root, engine, axes, series, dataset, entries, edits, diagnostics, *, legends=(), **sections
 ):
-    """Bind both individual layers and composite pages to the SVG we actually emit."""
-    source = ET.tostring(root, encoding="utf-8")
-    digest = scene_inventory(source)["scene_digest"]
-    model = chartmodel.create_model(
+    """An Origin page: the shared binding, with the project's text defaults written into it."""
+    return chartpage.bound_page(
+        root,
+        engine,
+        axes,
+        series,
+        dataset,
+        entries,
+        edits,
+        diagnostics,
+        legends=legends,
         metric_compatible_fonts=True,
         default_fontfamily=origintext.INHERITED_FAMILY,
-        axes=axes,
-        series=series,
-        dataset=dataset,
-        scene_digest=digest,
-        engine=engine,
-        **{name: value for name, value in sections.items() if value},
+        **sections,
     )
-    binding = dict(model_rev=model["rev"], scene_digest=digest, entries=entries)
-    if legends:
-        binding["legend"] = legends
-    chartmodel.validate_binding(binding, model)
-    return source, {"model": model, "binding": binding}, edits, sorted(set(diagnostics))
 
 
 def plan_edits(
