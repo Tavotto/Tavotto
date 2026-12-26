@@ -194,6 +194,38 @@ elif mode == "offset":  # 逐份补丁应用，回某个文字的锚点与外框
         e = next(e for e in r(patches)["manifest"]["elements"] if e["gid"] == "axes_0.texts_0")
         out.append({k: e[k] for k in ("anchor", "bbox", "offset_pt")})
     print(json.dumps(jsonable(out)))
+elif mode == "projection":
+    from tavotto.engine import quicklayout as ql
+    def figure():
+        fig = plt.figure(figsize=(72/25.4, 50/25.4))
+        ax = fig.add_axes([0.5, .02, .48, .82],projection="3d")
+        ax.view_init(elev=30, azim=-60)
+        ax.set(xticks=[-1,0,1], yticks=[-1,0,1], zticks=[0,2,4,6], zlabel="Height")
+        ax.tick_params(labelsize=7)
+        t = np.linspace(0,6,60)
+        ax.plot(np.sin(t),np.cos(t),t)
+        return fig
+    def view(ax):
+        return [ax.azim,ax.elev,ax.roll,ax.get_xlim(),ax.get_ylim(),ax.get_zlim()]
+    fig = figure()
+    r = render_of(fig)
+    p = ql.Panel(key="k", rel_id="s.py", base=[], box=[0,0,72,50], render=r)
+    ql._render(p,[])
+    before = view(fig.axes[0])
+    had = ql._clashes(p.manifest)
+    ink0 = ql._ink(p.manifest)
+    ql._fit_projection(p, had, 4)
+    after = view(fig.axes[0])
+    ink1 = ql._ink(p.manifest)
+    cold = render_of(figure())(p.patches)
+    def boxes(m):
+        return {e["gid"]:e.get("bbox") for e in m["elements"]}
+    saved = list(p.patches)
+    ql._fit_projection(p, had, 4)
+    print(json.dumps(jsonable({"before":ink0, "after":ink1, "patches":saved,
+            "same":before==after,"stable":saved==p.patches, "warnings":cold["warnings"],
+            "fresh":len(ql._fresh(ql._clashes(p.manifest),had)),
+            "replay":boxes(p.manifest)==boxes(cold["manifest"])})))
 elif mode == "corners":
     from tavotto.engine import quicklayout as ql
     def make():
@@ -1040,3 +1072,48 @@ def test_corner_tick_spacing_moves_only_uniform_new_clashes(side):
     (patch,) = result["patches"]
     assert (patch["gid"], patch["prop"]) == ("axes_0.xticks", "tick_label_pad")
     assert 2 < patch["value"] < 8
+
+
+@needs_worker
+def test_single_projection_fits_labels_in_the_frame_and_keeps_the_view():
+    r = _run("projection")
+    assert max(r["before"][2:]) > 1
+    x0, y0, x1, y1 = r["after"]
+    assert x0 > 0 and y0 * 50 >= 4 and max(x1, y1) < 1
+    assert r["same"] and r["replay"] and r["stable"]
+    assert not r["warnings"] and not r["fresh"]
+    (patch,) = r["patches"]
+    assert (patch["gid"], patch["prop"]) == ("axes_0", "position")
+
+
+def test_projection_recovery_is_bounded_and_rejects_new_overlap(monkeypatch):
+    m = {
+        "size_mm": [100, 70],
+        "elements": [
+            {"gid": "figure", "role": "figure", "ink_bbox": [0.1, 0.1, 0.9, 0.9]},
+            {"gid": "axes_0", "role": "axes3d", "bbox": [0.29, 0.2, 0.42, 0.6], "resizable": True},
+        ],
+    }
+    seen = []
+
+    def render(patches):
+        seen.append(list(patches))
+        return {"manifest": m}
+
+    p = quicklayout.Panel(key="k", rel_id="q.py", base=[], box=[0, 0, 100, 70], render=render)
+    quicklayout._render(p, [])
+    seen.clear()
+    monkeypatch.setattr(
+        quicklayout,
+        "_clashes",
+        lambda _: {("text-overlap", ("axes_0.xticklabels_2", "axes_0.xticklabels_3")): 3},
+    )
+    quicklayout._fit_projection(p, {}, 4)
+    assert 1 < len(seen) <= 4
+    assert p.patches == seen[-1] == []
+    quicklayout._fit_projection(p, {}, 4)
+    assert len(seen) <= 4
+    seen.clear()
+    m["elements"][1]["resizable"] = False
+    quicklayout._fit_projection(p, {}, 4)
+    assert not seen

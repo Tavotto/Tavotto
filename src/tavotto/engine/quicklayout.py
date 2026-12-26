@@ -138,6 +138,7 @@ class Panel:
     legend_over: set = field(default_factory=set)
     #: 这次排版改成横排的图例（原来都没有列数覆盖）：换别的摆法时去掉
     legend_cols: set = field(default_factory=set)
+    projection_failed: set = field(default_factory=set)
 
 
 def licensed() -> bool:
@@ -686,6 +687,65 @@ def _fresh(now: dict[tuple, float], had: dict[tuple, float]) -> set[tuple]:
         if k not in had
         or (k[0] == interference.CHECK_TEXT_OVERLAP and v > max(had[k] * 1.5, had[k] + CLASH_WORSE_MM2))
     }  # fmt: skip
+
+
+def _fit_projection(p: Panel, had: dict[tuple, float], band: float) -> None:
+    """单个三维轴缩放后，轴标题可能出框，自动刻度也可能挤在一起。
+
+    只有合格线以外的图才重试。保持投影视角和绘图区比例，把图移到实测留白的中间。
+    轴大小会影响自动刻度数量，最多再试两档，绝不改刻度值或坐标范围。
+    """
+    m = p.manifest or {}
+    axes = [e for e in m.get("elements") or [] if e.get("role") in quicklayoutfig.AXES_ROLES]
+    if len(axes) != 1 or axes[0].get("role") != "axes3d" or axes[0].get("resizable") is not True:
+        return
+    axis = axes[0]
+    bbox = axis.get("bbox") or []
+    if len(bbox) != 4 or not _finite(*bbox) or min(bbox[2:]) <= 0:
+        return
+    w, h = p.size_mm
+
+    def margins():
+        x0, y0, x1, y1 = _ink(p.manifest or {})
+        return (x0 * w, y0 * h - band, (1 - x1) * w, (1 - y1) * h)
+
+    def clear():
+        return min(margins()) >= EDGE_MIN_MM and not _fresh(_clashes(p.manifest), had)
+
+    if clear():
+        return
+    key = (w, h, band, *bbox, *margins())
+    if key in p.projection_failed:
+        return
+    x, y, pw, ph = bbox[0] * w, bbox[1] * h, bbox[2] * w, bbox[3] * h
+    left, top, right, bottom = margins()
+    # 脚本给 Z 轴标题、刻度等留的物理距离，缩放时不会跟绘图区同比例变化。
+    x0 = FRAME_PAD_MM + max(0, x - left)
+    x1 = w - FRAME_PAD_MM - max(0, w - x - pw - right)
+    y0 = FRAME_PAD_MM + band + max(0, y - top - band)
+    y1 = h - FRAME_PAD_MM - max(0, h - y - ph - bottom)
+    limit = min((x1 - x0) / pw, (y1 - y0) / ph)
+    if limit <= 0:
+        return
+    original = p.patches
+    seen = set()
+    for scale in (limit, min(1, limit) * 0.82, min(1, limit) * 0.65):
+        if min(pw, ph) * scale < 10:
+            continue
+        dx, dy = pw * scale, ph * scale
+        nx, ny = (x0 + x1 - dx) / 2, (y0 + y1 - dy) / 2
+        pos = quicklayoutfig.position_value([nx, ny, nx + dx, ny + dy], p.size_mm)
+        if tuple(pos) in seen:
+            continue
+        seen.add(tuple(pos))
+        p.patches = _upsert(original, axis["gid"], "position", pos)
+        _render(p, p.patches)
+        if clear():
+            return
+    p.projection_failed.add(key)
+    if seen:
+        p.patches = original
+        _render(p, original)
 
 
 def _clear_tick_corners(p: Panel, fresh: set[tuple]) -> bool:
@@ -1697,6 +1757,8 @@ def plan(
                         spec_fix()
                         _render(p, p.patches)
                         _fix_legends(p, force=parked, grow=True)
+                if p.equal_aspect:
+                    _fit_projection(p, had[p.key], label_pt * PT_MM * 1.2)
                 if rnd == 1:
                     spec_done[p.key] = list(p.patches)
                 return changed
