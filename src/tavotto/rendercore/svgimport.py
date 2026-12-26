@@ -1171,6 +1171,15 @@ _SCRIPT_MAX_SIZE = 0.85
 _SCRIPT_KEYWORD_SHIFT = 0.4
 #: 上下标偏移的上限（正文字号的倍数）：再大的不是上下标，是错开的另一行
 _SCRIPT_MAX_SHIFT = 1.0
+#: 小字号的上下标不看内容。字号没缩到「小字号」的另看内容，免得把错开排的普通词改成下标：
+#: * 只认数字 / 正负号短记号（模型常写 `CO<tspan dy="0.45">2</tspan><tspan dy="-0.45">…`），要紧跟在西文字母、数字
+#:   或右括号后面，偏移更小也算、上限更紧，而且后面回到基线（或字号略缩、或是带正负号的电荷）；
+#: * 带字母或汉字的一律不认。
+_SCRIPT_TOKEN_SHIFT = 0.08
+_SCRIPT_TOKEN_MAX_SHIFT = 0.6
+_SCRIPT_NUMBER_RE = re.compile(r"[0-9+\-−–*·.,′″]{1,4}")
+#: `dx` 在这个范围内（正文字号的倍数）只是字距微调：照顺排
+_DX_NUDGE = 0.5
 _DY_RE = re.compile(r"\s*(" + _NUM + r")(px|em)?\s*")
 
 
@@ -1220,19 +1229,40 @@ def _shift_up(nst: dict, fs: float, base_fs: float) -> tuple[float, bool]:
     return _length(v, fs, 0.0), False
 
 
-def _classify_script(off_up: float, fs: float, base_fs: float, keyword: bool) -> str:
-    if abs(off_up) < _SCRIPT_MIN_SHIFT * base_fs:
+def _classify_script(
+    off_up: float,
+    fs: float,
+    base_fs: float,
+    keyword: bool,
+    text: str,
+    before: str,
+    returns: bool,
+) -> str | None:
+    """一段文字相对基线的偏移 → "" / "sup" / "sub"；None = 认不出是什么位置关系。
+    `before`：紧挨着它前面的那个字；`returns`：后面回到了基线。"""
+    word = text.strip()
+    shift = abs(off_up) / base_fs if base_fs else 0.0
+    # 数字记号紧跟在西文字母 / 数字 / 右括号后面（化学式、指数）；「第12章」这类错开排的编号不算
+    number = bool(_SCRIPT_NUMBER_RE.fullmatch(word)) and (
+        before in (")", "]", "）") or (before.isalnum() and ord(before) < 0x2E80)
+    )
+    if not word or shift < (_SCRIPT_TOKEN_SHIFT if number else _SCRIPT_MIN_SHIFT):
         return ""
-    if abs(off_up) > _SCRIPT_MAX_SHIFT * base_fs or not (
-        keyword or fs <= _SCRIPT_MAX_SIZE * base_fs
-    ):
-        raise _TextLayout  # 偏了但字号没缩小（不是上下标）、或偏得太远
+    small = keyword or fs <= _SCRIPT_MAX_SIZE * base_fs
+    charge = word[-1] in "+-−–"  # `Li<tspan dy="-1">+</tspan>`：行尾的电荷常常不回基线
+    plain = (
+        number and shift <= _SCRIPT_TOKEN_MAX_SHIFT and (returns or charge or fs < 0.99 * base_fs)
+    )
+    if shift > _SCRIPT_MAX_SHIFT or not (small or plain):
+        # 偏了但看不出是上下标、或偏得太远；不够 `_SCRIPT_MIN_SHIFT` 的照旧当没偏
+        return "" if shift < _SCRIPT_MIN_SHIFT else None
     return "sup" if off_up > 0 else "sub"
 
 
 @dataclass
 class _Chunk:
-    """一个 `<text>` 里连续排的一段文字（有自己的 x / y）。片段 = [文字, 粗体, 斜体, 上下标]"""
+    """一个 `<text>` 里连续排的一段文字（有自己的 x / y）。片段 = [文字, 粗体, 斜体, 向上的偏移, 字号, 是不是关键字]，
+    收完由 `_resolve_scripts` 换成 [文字, 粗体, 斜体, 上下标]"""
 
     x: float
     y: float
@@ -1243,41 +1273,80 @@ class _Chunk:
 
 
 def _collect(
-    node, nst: dict, parent_fs: float, bs_up: float, chunk: _Chunk, ctx: _Ctx, placed: bool = False
+    node,
+    nst: dict,
+    parent_fs: float,
+    bs_up: float,
+    chunk: _Chunk,
+    ctx: _Ctx,
+    placed: bool = False,
+    lenient: bool = False,
 ) -> None:
-    """一个 tspan（含嵌套）的文字按顺序收进 `chunk.segs`，每一段带自己的粗斜与上下标。做不准抛 `_TextLayout`。
-    `placed`：这个 tspan 自己的 dy 已经算进了 `chunk.y`（新起一行）。"""
+    """一个 tspan（含嵌套）的文字按顺序收进 `chunk.segs`，每一段带自己的粗斜与偏移。做不准抛 `_TextLayout`。
+    `placed`：这个 tspan 自己的 dy 已经算进了 `chunk.y`（新起一行）。`lenient`：做不准的定位一律略过，只保住文字。"""
     _check_clock(ctx)
-    if any(node.get(a) for a in ("dx", "rotate", "textLength")):
-        raise _TextLayout
     fs = _rel_size(nst.get("font-size"), parent_fs)
+    if not lenient and (
+        any(node.get(a) for a in ("rotate", "textLength")) or not _nudge(node, fs, chunk.fs)
+    ):
+        raise _TextLayout
     if node.get("dy") and not placed:
         m = _DY_RE.fullmatch(node.get("dy"))
-        if not m or len(m.group(1)) > MAX_NUM_CHARS:
+        if m and len(m.group(1)) <= MAX_NUM_CHARS:
+            chunk.dy += float(m.group(1)) * (fs if m.group(2) == "em" else 1.0)
+        elif not lenient:
             raise _TextLayout  # 多值 dy（逐字下移）
-        chunk.dy += float(m.group(1)) * (fs if m.group(2) == "em" else 1.0)
-    shift, kw = _shift_up(nst, fs, chunk.fs)
+    try:
+        shift, kw = _shift_up(nst, fs, chunk.fs)
+    except _TextLayout:
+        if not lenient:
+            raise
+        shift, kw = 0.0, False
     bs = bs_up + shift
     bold, italic = _style_flags(nst)
     if node.text:
-        chunk.segs.append(
-            [node.text, bold, italic, _classify_script(bs - chunk.dy, fs, chunk.fs, kw)]
-        )
+        chunk.segs.append([node.text, bold, italic, bs - chunk.dy, fs, kw])
     for child in node:
         if not isinstance(child.tag, str):
             continue
         t = _local(child.tag)
-        if t == "textPath":
+        if t == "textPath" and not lenient:
             raise _TextLayout("text_path")
-        if t != "tspan":
-            continue
-        if child.get("x") or child.get("y"):
-            raise _TextLayout  # 嵌套里的绝对定位
-        _collect(child, _computed(child, nst, ctx), fs, bs, chunk, ctx)
-        if child.tail:  # 子 tspan 的 dy 会一直延续：尾巴按此刻的累计偏移判
-            chunk.segs.append(
-                [child.tail, bold, italic, _classify_script(bs - chunk.dy, fs, chunk.fs, kw)]
-            )
+        if t in ("tspan", "textPath"):
+            if not lenient and (child.get("x") or child.get("y")):
+                raise _TextLayout  # 嵌套里的绝对定位
+            _collect(child, _computed(child, nst, ctx), fs, bs, chunk, ctx, lenient=lenient)
+        if (
+            child.tail
+        ):  # 别的子元素后面的字也是正文；子 tspan 的 dy 会一直延续：尾巴按此刻的累计偏移判
+            chunk.segs.append([child.tail, bold, italic, bs - chunk.dy, fs, kw])
+
+
+def _nudge(node, fs: float, base_fs: float) -> bool:
+    """没有 `dx`，或只是一个很小的字距微调"""
+    v = node.get("dx")
+    if not v:
+        return True
+    m = _DY_RE.fullmatch(v)
+    if not m or len(m.group(1)) > MAX_NUM_CHARS:
+        return False
+    return abs(float(m.group(1))) * (fs if m.group(2) == "em" else 1.0) <= _DX_NUDGE * base_fs
+
+
+def _resolve_scripts(chunk: _Chunk, lenient: bool) -> None:
+    """片段的偏移换成上下标（要看后面回没回到基线，所以整段收完才判）。认不出的：抛 `_TextLayout`，`lenient` 下当普通字。"""
+    level = _SCRIPT_TOKEN_SHIFT * chunk.fs
+    returns = abs(chunk.dy) < level
+    for i in range(len(chunk.segs) - 1, -1, -1):
+        text, bold, italic, off_up, fs, kw = chunk.segs[i]
+        before = text[: len(text) - len(text.lstrip())]  # 自己带前导空白 = 不是紧挨着
+        if not before and i:
+            before = chunk.segs[i - 1][0]
+        script = _classify_script(off_up, fs, chunk.fs, kw, text, before[-1:], returns)
+        if script is None and not lenient:
+            raise _TextLayout
+        chunk.segs[i] = [text, bold, italic, script or ""]
+        returns = returns or (bool(text.strip()) and abs(off_up) < level)
 
 
 def _chunk_segments(chunk: _Chunk) -> list[list]:
@@ -1328,74 +1397,105 @@ def _text_width_em(segs: list[list]) -> float:
     )
 
 
-def _emit_text(el, st, ctm, ctx: _Ctx, path: list[str], opacity: float) -> None:
-    """`<text>` → 文字对象：每个有自己 x / y 的 tspan 各成一个；tspan 里的上下标（baseline-shift / dy 配小字号）与局部粗斜
-    保留成文字对象的局部样式；dx / rotate / 逐字 dy / textPath 做不准 → 记不支持。"""
+def _text_chunks(el, st, ctx: _Ctx, lenient: bool) -> list[_Chunk]:
+    """`<text>` → 若干段（每个有自己 x / y 的 tspan 各成一段）。做不准抛 `_TextLayout`；`lenient` 下不抛，定位取得到多少算多少。"""
     x0 = _nums(el.get("x") or "0")
     y0 = _nums(el.get("y") or "0")
     cx, cy = (x0[0] if x0 else 0.0), (y0[0] if y0 else 0.0)
-    if any(el.get(a) for a in ("dx", "dy", "rotate", "textLength")) or len(x0) > 1 or len(y0) > 1:
-        ctx.note("text_layout")
-        return
     base_fs = _length(st.get("font-size", "16"), 16, 16)
+    if any(el.get(a) for a in ("dx", "dy", "rotate", "textLength")) or len(x0) > 1 or len(y0) > 1:
+        if not lenient:
+            raise _TextLayout
+        dx, dy = (_DY_RE.match(el.get(a) or "0") for a in ("dx", "dy"))
+        cx += float(dx.group(1)) * (base_fs if dx.group(2) == "em" else 1.0) if dx else 0.0
+        cy += float(dy.group(1)) * (base_fs if dy.group(2) == "em" else 1.0) if dy else 0.0
     bold0, italic0 = _style_flags(st)
     chunks: list[_Chunk] = []
     line_y = cy
-    try:
-        if el.text and el.text.strip():
-            c0 = _Chunk(cx, cy, st, base_fs)
-            c0.segs.append([el.text, bold0, italic0, ""])
-            chunks.append(c0)
-        for child in el:
-            _check_clock(ctx)  # 每个 tspan 都要走一遍样式级联，子节点数 × 规则数
-            t = _local(child.tag)
-            if t == "textPath":
-                ctx.note("text_path")
-                return
-            if t != "tspan":
-                continue
-            cst = _computed(child, st, ctx)
-            if any(child.get(a) for a in ("dx", "rotate", "textLength")):
+    if el.text and el.text.strip():
+        c0 = _Chunk(cx, cy, st, base_fs)
+        c0.segs.append([el.text, bold0, italic0, 0.0, base_fs, False])
+        chunks.append(c0)
+    for child in el:
+        _check_clock(ctx)  # 每个 tspan 都要走一遍样式级联，子节点数 × 规则数
+        t = _local(child.tag)
+        if t == "textPath":
+            if not lenient:
+                raise _TextLayout("text_path")
+            if not (el.get("x") or el.get("y")):
+                cx, cy = _path_start(child, ctx) or (cx, cy)
+                line_y = cy
+        elif t != "tspan":
+            # `<a>`、`<title>` 这类不展开，但后面的字是正文
+            if child.tail and child.tail.strip() and not chunks:
+                chunks.append(_Chunk(cx, line_y, st, base_fs))
+            if child.tail and chunks:
+                off = -chunks[-1].dy
+                chunks[-1].segs.append([child.tail, bold0, italic0, off, base_fs, False])
+            continue
+        cst = _computed(child, st, ctx)
+        if not lenient and any(child.get(a) for a in ("rotate", "textLength")):
+            raise _TextLayout
+        xs, ys = _nums(child.get("x") or ""), _nums(child.get("y") or "")
+        if not lenient and (len(xs) > 1 or len(ys) > 1):
+            raise _TextLayout
+        tx, ty = (xs[0] if xs else None), (ys[0] if ys else None)
+        if tx is None and ty is None and chunks:
+            # 同一行接着写：并到上一段（上下标等按上一段的正文字号判）
+            was = chunks[-1].dy
+            _collect(child, cst, base_fs, 0.0, chunks[-1], ctx, lenient=lenient)
+            line_y += chunks[-1].dy - was
+            tail_chunk = chunks[-1]
+        else:
+            fs = _rel_size(cst.get("font-size"), base_fs)
+            if not lenient and not _nudge(child, fs, fs):
                 raise _TextLayout
-            xs, ys = _nums(child.get("x") or ""), _nums(child.get("y") or "")
-            if len(xs) > 1 or len(ys) > 1:
-                raise _TextLayout
-            tx, ty = (xs[0] if xs else None), (ys[0] if ys else None)
-            if tx is None and ty is None and chunks:
-                # 同一行接着写：并到上一段（上下标等按上一段的正文字号判）
-                was = chunks[-1].dy
-                _collect(child, cst, base_fs, 0.0, chunks[-1], ctx)
-                line_y += chunks[-1].dy - was
-                tail_chunk = chunks[-1]
-            else:
-                fs = _rel_size(cst.get("font-size"), base_fs)
-                # 没写 y：接着当前所在的高度（前面的 dy 一直算数）；dy 从那里再往下挪（SVG 里分行的常见写法）
-                down = line_y if ty is None else ty
-                if child.get("dy"):
-                    m = _DY_RE.fullmatch(child.get("dy"))
-                    if not m or len(m.group(1)) > MAX_NUM_CHARS:
-                        raise _TextLayout
+            # 没写 y：接着当前所在的高度（前面的 dy 一直算数）；dy 从那里再往下挪（SVG 里分行的常见写法）
+            down = line_y if ty is None else ty
+            if child.get("dy"):
+                m = _DY_RE.fullmatch(child.get("dy"))
+                if m and len(m.group(1)) <= MAX_NUM_CHARS:
                     down += float(m.group(1)) * (fs if m.group(2) == "em" else 1.0)
-                cc = _Chunk(tx if tx is not None else cx, down, cst, fs)
-                line_y = down
-                _collect(child, cst, base_fs, 0.0, cc, ctx, placed=True)
-                line_y += cc.dy
-                if not any(s[0].strip() for s in cc.segs):
-                    continue  # 空的 tspan 不成对象（与以前相同）
+                elif not lenient:
+                    raise _TextLayout
+            cc = _Chunk(tx if tx is not None else cx, down, cst, fs)
+            line_y = down
+            _collect(child, cst, base_fs, 0.0, cc, ctx, placed=True, lenient=lenient)
+            line_y += cc.dy
+            if any(s[0].strip() for s in cc.segs):
                 chunks.append(cc)
                 tail_chunk = cc
-            if child.tail:  # 只有空白的尾巴也留（`a <tspan>b</tspan> <tspan>c</tspan>` 中间的空格）；首尾空白最后统一去
-                tail_chunk.segs.append(
-                    [
-                        child.tail,
-                        bold0,
-                        italic0,
-                        _classify_script(-tail_chunk.dy, base_fs, tail_chunk.fs, False),
-                    ]
-                )
+            elif chunks:  # 空的 tspan 不成对象，它后面的字接着上一段
+                chunks[-1].segs.extend(cc.segs)
+                tail_chunk = chunks[-1]
+            elif child.tail and child.tail.strip():
+                chunks.append(cc)
+                tail_chunk = cc
+            else:
+                continue
+        if child.tail:  # 只有空白的尾巴也留（`a <tspan>b</tspan> <tspan>c</tspan>` 中间的空格）；首尾空白最后统一去
+            tail_chunk.segs.append([child.tail, bold0, italic0, -tail_chunk.dy, base_fs, False])
+    for ck in chunks:
+        _resolve_scripts(ck, lenient)
+    return chunks
+
+
+def _path_start(text_path, ctx: _Ctx) -> tuple[float, float] | None:
+    """`textPath` 引用的那条路径的起点（退回纯文字时放在这里）"""
+    target = ctx.ids.get((_href(text_path) or "").removeprefix("#"))
+    geom = _geometry(target, "path", ctx) if target is not None else None
+    return geom[0]["nodes"][0]["p"] if geom and geom[0]["nodes"] else None
+
+
+def _emit_text(el, st, ctm, ctx: _Ctx, path: list[str], opacity: float) -> None:
+    """`<text>` → 文字对象：每个有自己 x / y 的 tspan 各成一个；tspan 里的上下标（baseline-shift，或 dy 偏移）与局部粗斜
+    保留成文字对象的局部样式。逐字定位 / rotate / textPath / 认不出的偏移做不准 → 记不支持，同时照样给出纯文字对象：
+    收下对象的调用方（整张示意图）不丢字，看 `unsupported` 的调用方（外部导入）整个当图片放。"""
+    try:
+        chunks = _text_chunks(el, st, ctx, False)
     except _TextLayout as e:
         ctx.note(str(e) or "text_layout")
-        return
+        chunks = _text_chunks(el, st, ctx, True)
     a, b, c, d = ctm[:4]
     sx = math.hypot(a, b)
     sy = math.hypot(c, d)
@@ -1403,7 +1503,11 @@ def _emit_text(el, st, ctm, ctx: _Ctx, path: list[str], opacity: float) -> None:
     if det <= 0 or abs(a * c + b * d) > 1e-6 * sx * sy or abs(sx - sy) > 1e-6 * max(sx, sy):
         # 斜切 / 非等比 / 镜像的文字：文字对象表达不了
         ctx.note("skew_text")
-        return
+        if not sx * sy:
+            return
+        sx = sy = math.sqrt(sx * sy)  # 按等比、不镜像放下纯文字
+        if det < 0 and a < 0:
+            a, b = -a, -b
     rot = math.degrees(math.atan2(b, a))
     for ck in chunks:
         _check_clock(ctx)
