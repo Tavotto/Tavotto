@@ -502,6 +502,16 @@ def _land_part(page: dict | None):
     return land
 
 
+def _measure_region(objects: list[dict]) -> list[dict]:
+    """沿用整图的文字度量、形状识别和箭头配对。只在本组内配对，邻线不能借走本组的头。"""
+    rows = [
+        _fit_text(o) if o["type"] == "text" else _within(mechcheck.as_native(o))
+        for o in objects
+        if not o.get("clipMask")
+    ]
+    return drawclean.tidy_paths(rows, agentobjects.table()["budgets"]["max_objects"])
+
+
 def drawn_objects(svg: object, page: dict | None) -> list[dict]:
     """预览、审图和应用都看同一套颜色。续改中还原单个对象仍用保真的 `to_objects`。"""
     from . import drawtone
@@ -512,7 +522,7 @@ def drawn_objects(svg: object, page: dict | None) -> list[dict]:
 def links(svg: object, page: dict | None) -> list[dict]:
     """模型写在图里的「谁作用于谁」，逐条对照图上的箭头（`drawlinks.check`）。读不进来的图 = 空。"""
     try:
-        return drawlinks.check(*tidy(svg, page), _land_part(page))
+        return drawlinks.check(*tidy(svg, page), _land_part(page), measure=_measure_region)
     except SvgDrawError:
         return []
 
@@ -520,7 +530,9 @@ def links(svg: object, page: dict | None) -> list[dict]:
 def shown_links(svg: object, page: dict | None) -> list[dict]:
     """同一份清单，给界面逐条核对用（`drawlinks.check`）；没有清单 = 空。"""
     try:
-        return drawlinks.check(*tidy(svg, page), _land_part(page), shown=True)
+        return drawlinks.check(
+            *tidy(svg, page), _land_part(page), shown=True, measure=_measure_region
+        )
     except SvgDrawError:
         return []
 

@@ -11,6 +11,7 @@ import re
 from typing import NamedTuple
 from xml.etree import ElementTree as ET
 
+from ..rendercore import svgimport
 from . import drawterminals
 
 MAX_LINKS = 40
@@ -98,10 +99,11 @@ def _listed(root) -> list[dict]:
 class _Drawing:
     """按名字、按 `data-link` 单独落图。只在这一次量图期间复用，不跨图、页面或编辑轮次。"""
 
-    def __init__(self, root: ET.Element, names: dict[str, str], land):
+    def __init__(self, root: ET.Element, names: dict[str, str], land, *, fragments=True):
         self.root = root
-        for e in root.iter():
-            e.tag = _tag(e) or e.tag
+        if fragments:
+            for e in root.iter():
+                e.tag = _tag(e) or e.tag
         self.up = {c: p for p in root.iter() for c in p}
         self.defs = [e for e in root.iter() if _tag(e) == "defs"]
         self.land = land
@@ -117,6 +119,18 @@ class _Drawing:
                 self.named.setdefault(_same(names.get(i, i)), []).append(e)
             for n in set(_numbers(e.get("data-link") or "")):
                 self.linked.setdefault(n, []).append(e)
+
+    def selected(self, links):
+        """只取清单涉及的实体和连线。共享端点、多个序号、嵌套元素都用同一次转换。"""
+        for link in links:
+            yield from self.linked.get(link["n"], ())
+            for k in ("from", "to"):
+                if link[k] not in OUTSIDE:
+                    yield from self.named.get(_same(link[k]), ())
+
+    def collect(self, got: dict, measure) -> None:
+        for element, (start, end) in got["spans"].items():
+            self._objects[element] = measure(got["objects"][start:end]) if start < end else []
 
     @staticmethod
     def _target(e) -> str | None:
@@ -238,7 +252,10 @@ def _judge(link: dict, d: _Drawing) -> _Issue | None:
             known = False
         else:
             ends[k] = boxes
-    marks = drawterminals.measure([o for el in els for o in d.objects(el)])
+    parts = [o for el in els for o in d.objects(el)]
+    if not parts:
+        return _Issue("missing", f"标着 data-link='{link['n']}' 的元素没有画出连线")
+    marks = drawterminals.measure(parts)
     if issue := _mismatch(symbol, marks):
         return issue
     if _same(link["from"]) == _same(link["to"]) or not ends:
@@ -288,8 +305,10 @@ def _judge(link: dict, d: _Drawing) -> _Issue | None:
     return None
 
 
-def check(text: str, names: dict[str, str], land, *, shown: bool = False) -> list[dict]:
-    """一次读取、一次落图。模型看具体的偏差，界面拿稳定码和毫米框，两者同源。"""
+def check(
+    text: str, names: dict[str, str], land, *, shown: bool = False, measure=None
+) -> list[dict]:
+    """整稿一次读取、一次按范围落图。续画带原生箭头的内部写法，仍由续画入口逐条读回。"""
     try:
         root = ET.fromstring(text)
     except ET.ParseError:
@@ -297,7 +316,22 @@ def check(text: str, names: dict[str, str], land, *, shown: bool = False) -> lis
     links = _listed(root)
     if not links:
         return []
-    d = _Drawing(root, names, land)
+    if measure is None:
+        d = _Drawing(root, names, land)
+    else:
+
+        def choose(tree):
+            nonlocal d
+            d = _Drawing(tree, names, land, fragments=False)
+            return d.selected(links)
+
+        try:
+            got = svgimport.import_svg(text, select=choose)
+        except svgimport.SvgImportError:
+            return []
+        if "spans" not in got:
+            return []
+        d.collect(got, measure)
 
     def end(name: str) -> str:
         return "" if name in OUTSIDE else re.sub(r"_+", " ", name).strip()

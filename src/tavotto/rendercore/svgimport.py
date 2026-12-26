@@ -25,6 +25,7 @@ import math
 import re
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from .. import richtext
@@ -760,6 +761,9 @@ class _Ctx:
     # names=True 才计。只读本次转换结果，不改变组的保留、裁剪或命名规则。
     group_instances: dict[str, int] | None = None
     painted: int = 0
+    # 仅局部测量时填写。键就是这次受限解析树上的元素，区间指向本次 objects。
+    spans: dict | None = None
+    needed: set | None = None
     use_depth: int = 0
     anchors: int = 0
     deadline: float = math.inf
@@ -1521,6 +1525,8 @@ def _painted_leaf(obj: dict) -> bool:
 
 
 def _walk(el, st_parent: dict, ctm: Matrix, path: list[str], ctx: _Ctx, opacity: float) -> None:
+    if ctx.needed is not None and not ctx.use_depth and el not in ctx.needed:
+        return
     ctx.count += 1
     if ctx.count > IMPORT_BUDGET.max_expanded_elements:
         raise SvgImportError("too_many_elements", "展开后的元素超出上限")
@@ -1578,9 +1584,13 @@ def _walk(el, st_parent: dict, ctm: Matrix, path: list[str], ctx: _Ctx, opacity:
                     if len(inner) >= 2:
                         mask["groupPath"] = list(inner)
                     ctx.objects.append(mask)
+            if ctx.spans is not None and not ctx.use_depth and el in ctx.spans:
+                ctx.spans[el] = (start, len(ctx.objects)) if op > 0 else (0, 0)
             return
     before, count = ctx.painted, len(ctx.objects)
     _walk_inner(el, tag, st, m, path, ctx, op)
+    if ctx.spans is not None and not ctx.use_depth and el in ctx.spans:
+        ctx.spans[el] = (count, len(ctx.objects)) if op > 0 else (0, 0)
     if ctx.group_instances is None or op <= 0:
         return
     if tag == "g" and (name := el.get("id")) and ctx.painted > before:
@@ -2136,9 +2146,27 @@ class _Rejected(Exception):
         self.code = code
 
 
-def import_svg(svg_text: str, *, names: bool = False) -> dict:
+def _select(ctx: _Ctx, root, select: Callable) -> None:
+    """只走选中子树、祖先和实际引用。保留父级变换和层叠顺序，嵌套选区也只展开一次。
+
+    选择器从本次已校验的根节点选元素。不要按名字匹配，多个 use 可以有相同的来源。
+    跳过的元素仍可被 use、渐变和剪切引用。隐藏、缺失或空的子树保留空区间。
+    """
+    ctx.spans = dict.fromkeys(select(root), (0, 0))
+    inside = set(ctx.spans)
+    for el in root.iter():
+        if el in inside:
+            inside.update(el)
+    ctx.needed = inside
+    for el in ctx.spans:
+        while (el := ctx.parents.get(el)) is not None and el not in inside:
+            inside.add(el)
+
+
+def import_svg(svg_text: str, *, names: bool = False, select: Callable | None = None) -> dict:
     """SVG 文本 → `{objects, size_mm: [w, h], unsupported: {code: count}}`。
 
+    `select` 仅供内部局部测量，返回 `spans`（所选源元素 → 对象起止下标，左闭右开），不传时导入整张。
     `unsupported` 非空 = 有做不准的东西，调用方应把整个 SVG 当图片放进来（`objects` 仍给出，只供诊断）。
     `names`：另回 `group_names`（组 id → 源里那个 `<g>` 的 id）。"""
     # 墙钟从入口起算：XML 解析、受限校验、CSS 清理与解析、换算共用这一份预算（Codex 线程 4656678188）
@@ -2190,6 +2218,8 @@ def import_svg(svg_text: str, *, names: bool = False) -> dict:
         m = (k, 0, 0, k, tx, ty)
     if names:
         ctx.group_instances = {}
+    if select is not None:
+        _select(ctx, root, select)
     st_root = _computed(root, {}, ctx)
     for c in root:
         if isinstance(c.tag, str):
@@ -2201,6 +2231,8 @@ def import_svg(svg_text: str, *, names: bool = False) -> dict:
         "size_mm": [_r(w * MM_PER_PX), _r(h * MM_PER_PX)],
         "unsupported": dict(sorted(ctx.notes.items())),
     }
+    if select is not None:
+        out["spans"] = ctx.spans
     if names:
         out["group_instances"] = ctx.group_instances
         out["group_names"] = dict(ctx.group_names)
