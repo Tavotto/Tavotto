@@ -674,6 +674,36 @@ def _condition_pair(a: str, b: str) -> bool:
     return p is not None and q is not None and p[1].lower() == q[1].lower()
 
 
+def condition_levels(cols: Sequence[str]) -> tuple[tuple[str, ...], str] | None:
+    """可分开比较的条件。编号系列须明说负荷、访视或时点，条件按原列的递增顺序。"""
+    if len(cols) == 2:
+        before, after = cols
+        if (
+            before.startswith("前")
+            and after.startswith("后")
+            and before[1:] == after[1:]
+            and before[1:].strip()
+        ):
+            return ("前", "后"), before[1:].strip()
+        return two_conditions(cols)
+    found = [
+        re.fullmatch(r"(load|visit|session|day|week|负荷|访视|时点)[ _-]*(\d+)", c.strip(), re.I)
+        for c in cols
+    ]
+    if len(cols) < 3 or not all(found) or len({m[1].casefold() for m in found}) != 1:
+        return None
+    if any(len(m[2]) > 6 for m in found):
+        return None
+    levels = [int(m[2]) for m in found]
+    return (tuple(cols), "") if levels == sorted(set(levels)) else None
+
+
+def change_heading(name: str, metric: str) -> bool:
+    """变化量明确点名同一指标。"""
+    found = re.fullmatch(r"(?:[△Δ∆]|delta|change)[ _-]*(.+)", name.strip(), re.I)
+    return bool(found and found[1].strip().casefold() == metric.strip().casefold())
+
+
 def two_conditions(cols: Sequence[str]) -> tuple[tuple[str, str], str] | None:
     """两列是同一个量的两个条件吗 → `((条件一, 条件二), 量名)`；名字证明不了 = None。只认两种写法：
     ① 两层表头，上一层是同一个带单位的量（`Movement (cm) · CD`、`Movement (cm) · TD`），下一层是条件名（不是数字、不是带单位的另一个量）；

@@ -5901,8 +5901,8 @@
      "paired_lines"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:AA67",
     "header_rows": [

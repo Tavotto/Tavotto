@@ -4403,7 +4403,7 @@ def _value_label(recipe, summary) -> str:
     if (
         recipe.stack_factors and recipe.stack_x is not None
     ):  # 同一个量的两个条件：量名就是两列共同的那一截
-        found = conventions.two_conditions(recipe.stack)
+        found = conventions.condition_levels(recipe.stack)
         if not found or not found[1]:  # 没有共同的量名：轴标题不能只写一个单位（#2944）
             return ""
         label = adf.axis_label(found[1])

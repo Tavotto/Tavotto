@@ -2901,7 +2901,11 @@ def stack_view(
         layout="long",
         groups={
             **({x: n_names} if row_groups else {}),
-            **({cname: s.groups.get(by, len(cats)) if by else len(cats)} if split else {}),
+            **(
+                {cname: s.groups.get(by, s.numcat.get(by, len(cats))) if by else len(cats)}
+                if split
+                else {}
+            ),
         },
         numcat={},
         design={},
@@ -2977,8 +2981,11 @@ def _stack_problems(recipe: FigureRecipe, s: adf.DataSummary) -> list[Problem]:
             conventions.two_factors(recipe.stack)
             != tuple(zip(recipe.stack_factors, recipe.stack_labels))
             if recipe.stack_x is None
-            else recipe.stack_x not in s.groups
-            or (conventions.two_conditions(recipe.stack) or (None,))[0] != recipe.stack_factors
+            else (
+                recipe.stack_x not in s.groups
+                and not (recipe.stack_x in s.numcat and conventions.group_heading(recipe.stack_x))
+            )
+            or (conventions.condition_levels(recipe.stack) or (None,))[0] != recipe.stack_factors
         )
     ):  # 列名「条件 | 组别」，或两个条件 + 表里的分组列：逐列与名字拆出来的对得上
         P.append(Problem("roles_invalid", "stack_factors"))
@@ -6592,6 +6599,7 @@ def default_candidates(
 ) -> Candidates | NeedsChoice | MixedCells:
     """见 `_default_candidates_core`；数值矩阵（`heatmap_columns`）在常规备选之后多给一张热图（`_with_heatmap`）。"""
     # 用户在右栏点了「数据排布」且形状成立（不成立当没点，与 `_default_candidates_core` 一致）：按名字 / 形状换首选图的几条都让路
+    original_picks = dict(picks or {})
     asked = (picks or {}).get("wide")
     laid_out = values is not None and (
         (asked == "groups" and wide_groups(values) is not None)
@@ -6659,7 +6667,7 @@ def default_candidates(
             out = _with_phasor(profile, out, confirmed, values, dict(picks or {}))
             out = _with_subjects(profile, out, confirmed, values, dict(picks or {}))
             out = _with_total_error(profile, out, confirmed, values, dict(picks or {}))
-            out = _with_conditions(profile, out, confirmed, hint, values, dict(picks or {}))
+            out = _with_conditions(profile, out, confirmed, hint, values, original_picks)
             if unasked:  # 用户点过列、话里点了列名：不改首选
                 out = _with_survival(profile, out, confirmed, values, dict(picks or {}))
         if not cells and (picks or {}).get("wide") == "groups":
@@ -7229,19 +7237,53 @@ def _with_events(
     return replace(cands, items=items, reasons=(), roles=roles)
 
 
+def _measured_change(s: adf.DataSummary, group: str):
+    """按表序找有逐行证据的前后两列。变化量只用来核实角色，既不替换原值也不当成第三次测量。"""
+    for j, delta in enumerate(s.columns[2:]):
+        pair = tuple(s.columns[j : j + 2])
+        found = conventions.condition_levels(pair)
+        if (
+            not found
+            or not found[1]
+            or not conventions.change_heading(delta, found[1])
+            or group in (*pair, delta)
+            or not stack_ok(s, pair)
+            or s.per_column[delta].kind != "numeric"
+        ):
+            continue
+        before, after, change = (_numbers(s, c) for c in (*pair, delta))
+        if all(len(v) == len(s.rows) for v in (before, after, change)) and all(
+            math.isfinite(d) and math.isclose(b - a, d, rel_tol=1e-8, abs_tol=1e-10)
+            for a, b, d in zip(before, after, change)
+        ):
+            return pair, group, found[0]
+    return None
+
+
 def condition_columns(
     s: adf.DataSummary | None,
-) -> tuple[tuple[str, str], str, tuple[str, str]] | None:
-    """每行一个对象、同一个量在两个条件下各测一次、另有一列分组（`Subject, Treatment, 前, 后`）→ `(两列, 分组列, 两个条件)`；不是 = None。
-    两列得由名字证明是同一个量的两个条件（`conventions.two_conditions`）、量级相近；除分组列外的文字列只能是对象的名字 / 编号。"""
-    if s is None or s.large is not None or not s.rows or len(s.groups) != 1:
+) -> tuple[tuple[str, ...], str, tuple[str, ...]] | None:
+    """每行一个对象、同一个量在不同条件下各测一次、另有一列分组（`Subject, Treatment, 前, 后`）→ `(两列, 分组列, 两个条件)`；不是 = None。
+    前后变化量逐行对得上，或各条件由名字和相近的量级共同确认。后一种读法里除分组列外的文字列只能是对象的名字 / 编号。"""
+    if s is None or s.large is not None or not s.rows:
+        return None
+    if not s.groups:
+        group = coded_group(s)
+        if group and conventions.group_heading(group):
+            keys = [v.strip() for v in _Values(s).cells(group)]
+            if all(keys) and len(set(keys)) == s.numcat[group]:
+                return _measured_change(s, group)
+        return None
+    if len(s.groups) != 1:
         return None
     by = next(iter(s.groups))
     if not 2 <= s.groups[by] <= MAX_GROUP_LEVELS or s.per_column[by].kind != "text":
         return None
+    if change := _measured_change(s, by):
+        return change
     rest = [c for c in s.columns if c != by]
     cols = tuple(c for c in rest if s.per_column[c].kind == "numeric" and not _only_counts(s, c))
-    if len(cols) != 2 or not stack_ok(s, cols) or error_columns(s) or sample_size_columns(s):
+    if not stack_ok(s, cols) or error_columns(s) or sample_size_columns(s):
         return None
     for c in rest:
         if c in cols or _only_counts(s, c):
@@ -7249,7 +7291,9 @@ def condition_columns(
         names = [t for t in _Values(s).cells(c) if t]
         if s.per_column[c].kind != "text" or len(set(names)) != len(names):
             return None
-    found = conventions.two_conditions(cols)
+    found = (
+        conventions.condition_levels(cols) if len(cols) > 2 else conventions.two_conditions(cols)
+    )
     if found is None:
         return None
     mags = [statistics.median(map(abs, _numbers(s, c))) for c in cols]
@@ -7266,7 +7310,7 @@ def _with_conditions(
     values: adf.DataSummary | None,
     picks: dict,
 ) -> Candidates:
-    """`condition_columns` 成立：横轴是两个条件、颜色是组别，排第一；把一个条件当另一个的横轴连成的线不留（散点照旧作备选）。
+    """`condition_columns` 成立：横轴是各个条件、颜色是组别，排第一；把一个条件当另一个的横轴连成的线不留（散点照旧作备选）。
     对象之间不连线——是不是配对由用户说。用户点过列、话里点了列名、过不了校验 = 原样返回。"""
     found = condition_columns(values)
     if found is None or confirmed.design in ("paired", "repeated"):
@@ -7304,6 +7348,9 @@ def _with_conditions(
             items.append(Candidate(code, rec))
     if not items:
         return cands
+    if len(cols) == 2 and _measured_change(values, by):
+        # 有变化量的前后观测，优先看各次分布，保留所有原始点。样本量不足时只有点图。
+        items.sort(key=lambda item: item.code != "box_points")
     done = {i.code for i in items}
     rest = [c for c in cands.items if c.code not in done and c.recipe.family != "trend"]
     roles = cands.roles and {**cands.roles, "x": None, "y": list(cols), "group": by}
