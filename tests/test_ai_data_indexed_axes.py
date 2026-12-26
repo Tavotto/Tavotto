@@ -1,0 +1,260 @@
+# ruff: noqa: F811 - project 是测试夹具
+"""每条曲线在原文件都有自己的坐标，标签可重复。"""
+
+from dataclasses import replace
+
+import pytest
+
+from tavotto.engine import ai_data_figure as A, ai_data_recipe as R
+from tests.test_ai_data_propose import commit, project, propose, put  # noqa: F401
+from tests.test_ai_data_template import _render_in, needs_worker, probe
+
+
+def vectors(labels, n=7):
+    names = [f"{axis}[{i}] {label}" for i, label in enumerate(labels) for axis in "xy"]
+    return [names] + [
+        [v for i in range(len(labels)) for v in (j + 1 + i * 10, (j + 1) ** 2 - i)]
+        for j in range(n)
+    ]
+
+
+def infer(folder, rows, **opts):
+    path = put(folder, "points.csv", rows)
+    values = A.inspect_data_source(path, None, v2=True)
+    profile = A.profile_folder(folder)
+    out = R.default_candidates(profile, values=values, confirmed=R.Confirmed(), **opts)
+    return out, values, profile
+
+
+def axes(result):
+    return [
+        (x, y)
+        for item in result.items
+        for x, y in zip(item.recipe.stack_xs, item.recipe.stack, strict=True)
+    ]
+
+
+def actual(header):
+    return list(zip(header[::2], header[1::2], strict=True))
+
+
+def test_finite_points_stay_with_their_own_axis_and_duplicate_titles_survive(tmp_path):
+    rows = vectors(["Reading", "Reading", "Residual"])
+    rows[-2][2:4] = ["NaN", "NaN"]
+    rows[-1][2:4] = ["", ""]
+    out, s, prof = infer(tmp_path, rows)
+    assert axes(out) == actual(rows[0])
+    (item,) = out.items
+    r = item.recipe
+    assert r.channel_panels and r.group is None
+    assert r.stack_labels == ("[0] Reading", "[1] Reading", "[2] Residual")
+    assert [layer.mark for layer in r.layers] == ["points"]
+    long = R.stack_view(s, r.stack, None, r.stack_labels, r.stack_xs)
+    assert len(long.rows) == 19
+    assert [float(t[0]) for t in long.rows[7:12]] == [11, 12, 13, 14, 15]
+    assert not R.validate_recipe(prof, r, values=s, confirmed=R.Confirmed())
+    wrong = replace(r, stack_xs=tuple(reversed(r.stack_xs)))
+    assert R.validate_recipe(prof, wrong, values=s, confirmed=R.Confirmed())
+
+
+@pytest.mark.parametrize(
+    "labels",
+    [
+        ["one", "two"],
+        ["sample A", "sample B", "sample A", "sample B", "contrast A", "contrast B", "background"],
+        [f"a={i}" for i in range(7)],
+        ["reference"] + [f"level=10^{{{k / 2}}} unit" for k in range(12)] * 2,
+        [f"channel {k}" for k in range(24)],
+    ],
+)
+def test_bounded_views_account_for_every_pair_exactly_once(tmp_path, labels):
+    rows = vectors(labels)
+    result, _, _ = infer(tmp_path, rows)
+    assert axes(result) == actual(rows[0])
+    assert len(result.items) <= R.MAX_CANDIDATES
+    assert len({t.quantity for t in result.items}) == len(result.items)
+    for item in result.items:
+        r = item.recipe
+        assert 2 <= len(r.stack) <= (R.MAX_FACETS if r.facet else R.MAX_GROUP_LEVELS)
+        if not r.facet:
+            labels = [s.split("] ", 1)[1] for s in r.stack]
+            assert all("=" in s for s in labels) and len(set(labels)) == len(labels)
+        assert not any(t.mark == "fit_line" for t in r.layers)
+
+
+def test_parameter_values_are_series_labels_and_can_share_a_plot(tmp_path):
+    rows = vectors([f"k={k}" for k in range(7)])
+    result, _, _ = infer(tmp_path, rows)
+    (c,) = result.items
+    assert c.code == "scatter" and c.recipe.group == R.STACK_CAT
+    assert axes(result) == actual(rows[0])
+    assert len(c.recipe.stack_labels) == 7
+
+
+def test_incomplete_series_or_overflow_cannot_turn_coordinates_into_values(tmp_path):
+    with pytest.raises(A.DataSourceError) as too_wide:
+        infer(tmp_path, vectors([f"level={i}" for i in range(33)]))
+    assert too_wide.value.code == "data_too_wide"
+    for k in (25, 32):
+        out, _, _ = infer(tmp_path, vectors([f"channel {n}" for n in range(k)]))
+        assert not out.items and out.reasons
+    rows = vectors(["A", "B"])
+    for row in rows[2:]:
+        row[3] = "NaN"
+    out, _, _ = infer(tmp_path, rows)
+    assert not out.items
+
+
+@pytest.mark.parametrize("name", ["y[7] A", "y[0] C", "x[0] A", "y[1] B"])
+def test_bad_index_or_mismatched_labels_cannot_create_crossed_series(tmp_path, name):
+    rows = vectors(["A", "B"])
+    rows[0][1] = name
+    assert not R.indexed_axes(rows[0])
+
+
+def test_ordinary_square_bracket_units_are_not_series_identifiers():
+    assert not R.indexed_axes(["x [m]", "y [m]", "x [mm]", "y [mm]"])
+    assert not R.indexed_axes(["X[1] A", "Y[1] A", "X[1] B", "Y[1] B"])
+    assert not R.indexed_axes(["x[1] A", "y[1] A", "x[2] B"])
+
+
+def test_log_only_when_the_drawn_values_are_positive(tmp_path):
+    rows = vectors(["level=0", "level=1"])
+    for j, row in enumerate(rows[1:]):
+        row[:] = [10**j, 10 ** (j + 1), 2 * 10**j, 2 * 10 ** (j + 1)]
+    out, _, _ = infer(tmp_path, rows)
+    assert out.items[0].recipe.scale == "log_xy"
+    rows[1][3] = 0
+    out, _, _ = infer(tmp_path, rows)
+    assert out.items[0].recipe.scale == "log_x"
+    rows[1][0] = -1
+    out, _, _ = infer(tmp_path, rows)
+    assert out.items[0].recipe.scale == "linear"
+    assert axes(out) == actual(rows[0])
+
+
+def test_explicit_column_selection_wins(tmp_path):
+    rows = vectors(["one", "two", "three"])
+    out, _, _ = infer(tmp_path, rows, picks={"x": rows[0][3], "y": rows[0][2]})
+    main = out.items[0].recipe
+    assert (main.x, main.y) == (rows[0][3], (rows[0][2],)) and not main.stack_xs
+
+
+@needs_worker
+def test_separate_axes_have_independent_limits_and_source_coordinates(tmp_path):
+    rows = vectors(["density", "residual"])
+    rows[2][2:4] = ["NaN", "NaN"]
+    rows[4][3] = -7
+    out, _, _ = infer(tmp_path, rows)
+    rendered, _ = _render_in(tmp_path, "points.csv", out.items[0].recipe)
+    coords = probe(
+        tmp_path,
+        rendered,
+        """
+a,b = fig.axes
+result = [a.get_shared_x_axes().joined(a,b), a.get_shared_y_axes().joined(a,b),
+          [ax.get_title() for ax in (a,b)],
+          [ax.collections[0].get_offsets().tolist() for ax in (a,b)]]
+""",
+    )
+    assert coords[:3] == [False, False, ["[0] density", "[1] residual"]]
+    assert coords[3][0] == [r[:2] for r in rows[1:]]
+    assert coords[3][1] == [r[2:] for r in rows[1:] if r[2] != "NaN"]
+
+
+def test_no_new_fit_in_the_real_recommendation_or_commit(project):
+    _, client, figs, _ = project
+    rows = vectors(["C=10", "C=20", "C=30"])
+    rows[-1][0:2] = ["NaN", "NaN"]
+    put(figs, "data/raw.csv", rows)
+    reply = propose(client, table="raw.csv", render="lazy", understand=False).get_json()
+    (item,) = reply["items"]
+    assert item["title_code"] == "scatter"
+    assert reply["roles"]["pairs"] == [list(p) for p in actual(rows[0])]
+    assert item["values"]["y"] == rows[0][1::2]
+    assert not item["values"].get("replicates")
+    assert item["values"]["pairs"] == reply["roles"]["pairs"]
+    assert item["facts"]["drawn"] == 20 and not item.get("fits")
+    assert commit(client, reply["session"], item["id"]).get_json()["data_check"] == "verified"
+
+
+def test_ordered_dense_series_use_lines_but_an_internal_gap_prevents_interpolation(tmp_path):
+    rows = vectors(["first", "second"], n=80)
+    out, _, _ = infer(tmp_path, rows)
+    assert [layer.mark for layer in out.items[0].recipe.layers] == ["points", "line"]
+    rows[31][0:2] = ["NaN", "NaN"]
+    out, _, _ = infer(tmp_path, rows)
+    assert [layer.mark for layer in out.items[0].recipe.layers] == ["points"]
+    rows[31][1] = 9
+    out, _, _ = infer(tmp_path, rows)
+    assert not out.items
+
+
+def test_disagreeing_labels_and_repeated_indices_need_a_choice_of_columns(tmp_path):
+    rows = vectors(["one", "two"])
+    rows[0][1] = "y[0] three"
+    out, _, _ = infer(tmp_path, rows)
+    assert not out.items
+    rows[0] = ["x[0] one", "y[0] one", "x[0] two", "y[0] two"]
+    out, _, _ = infer(tmp_path, rows)
+    assert not out.items
+
+
+def test_signed_coordinates_are_not_transformed_and_distinct_quantities_have_their_own_panels(
+    tmp_path,
+):
+    rows = vectors(["offset=0", "offset=1", "pressure=1", "pressure=2"])
+    for row in rows[1:]:
+        row[2] = -row[2]
+    result, _, _ = infer(tmp_path, rows)
+    (item,) = result.items
+    assert item.recipe.channel_panels and item.recipe.scale == "linear"
+    assert axes(result) == actual(rows[0])
+
+
+def test_wide_proposals_and_explicit_reselection_keep_each_views_source_pairs(project):
+    _, client, figs, _ = project
+    rows = vectors([f"tube {i}" for i in range(14)])
+    put(figs, "data/plots.csv", rows)
+    for answers in ({}, {"wide": "xy_pairs"}):
+        reply = propose(
+            client, table="plots.csv", answers=answers, render="lazy", understand=False
+        ).get_json()
+        assert reply["roles"]["wide"] == "xy_pairs"
+        assert "xy_pairs" in reply["roles"]["wide_options"]
+        assert len(reply["items"]) == 3
+        pairs = []
+        for item in reply["items"]:
+            values = item["values"]
+            assert not values.get("replicates")
+            assert [p[1] for p in values["pairs"]] == values["y"]
+            assert item["facts"]["drawn"] == 7 * len(values["pairs"])
+            pairs.extend(values["pairs"])
+        assert pairs == [list(p) for p in actual(rows[0])]
+
+
+def test_choice_of_table_precedes_inference_of_numbered_axes(tmp_path):
+    rows = vectors(["one", "two"])
+    put(tmp_path, "another.csv", rows)
+    result, _, _ = infer(tmp_path, rows)
+    assert isinstance(result, R.NeedsChoice)
+    assert result.question_code == "pick_table"
+
+
+def test_a_missing_or_malformed_coordinate_does_not_make_other_x_columns_values(tmp_path):
+    rows = vectors(["one", "two", "three"])
+    rows[0][3] = "?"
+    result, _, _ = infer(tmp_path, rows)
+    assert isinstance(result, R.NeedsChoice) or not result.items
+
+
+def test_chart_types_and_scale_choice_are_separate(tmp_path):
+    rows = vectors(["d=1", "d=2"])
+    for j, row in enumerate(rows[1:]):
+        row[:] = [10**j, 10**j, 10**j, 10**j]
+    explicit, _, _ = infer(tmp_path, rows, picks={"x_scale": "linear", "y_scale": "linear"})
+    assert axes(explicit) == actual(rows[0])
+    assert explicit.items[0].recipe.scale == "linear"
+    rows[1][0] = 0
+    roles, _, _ = infer(tmp_path, rows, picks={"x_scale": "log", "y_scale": "log"})
+    assert roles.items[0].recipe.scale == "log_y"

@@ -895,6 +895,13 @@ class FigureRecipe:
         )
 
     @property
+    def indexed_pairs(self) -> tuple[tuple[str, str], ...]:
+        """当前这张图用到的带序号的坐标对。多张图可以分别取用原表中不同的组。"""
+        if not self.stack_xs or len(self.stack_xs) != len(self.stack):
+            return ()
+        return indexed_axes([c for pair in zip(self.stack_xs, self.stack) for c in pair])
+
+    @property
     def err_cols(self) -> tuple[str, ...]:
         """误差列名（单 y 一个、多 y 与 `y` 等长；没有 = 空）。"""
         return () if self.err is None else ((self.err,) if isinstance(self.err, str) else self.err)
@@ -2359,6 +2366,8 @@ def _sheet_copies(cols, summary):
 def stack_x_name(xs, summary=None) -> str:
     """每两列是一组 x / y 转成长表后横轴列的名字：几个横轴列去掉重复序号后同名（`strain_1`、`strain_2` → `strain`）就用它，结尾的几个词相同
     （`WT · Time (s)`、`KO · Time (s)` → `Time (s)`）就用那几个词，否则 `x`。"""
+    if xs and all(_INDEXED_AXIS.fullmatch(c) for c in xs):
+        return xs[0][0].lower()
     if (layered := conventions.common_leaf(xs)) is not None:
         return layered
     if (repeated := conventions.repeated_axis(xs)) is not None:
@@ -2984,11 +2993,12 @@ def pairs_default(
 
 def wide_options(s: adf.DataSummary) -> list[str]:
     """右栏「数据排布」此刻能选哪几种（`WIDE_ANSWERS` 的子集，顺序固定）。"""
-    return [
-        k
-        for k, ok in (("groups", wide_groups(s) is not None), ("xy_pairs", xy_pairs(s) is not None))
-        if ok
-    ]
+    paired = xy_pairs(s) is not None
+    if _has_rows(s) and _looks_indexed(s.columns):
+        paired = bool(_indexed_pages(indexed_axes(s.columns))) and all(
+            s.per_column[c].kind == "numeric" for c in s.columns
+        )
+    return [k for k, ok in (("groups", wide_groups(s) is not None), ("xy_pairs", paired)) if ok]
 
 
 def xy_pair_labels(xs, cols, summary=None) -> tuple[str, ...]:
@@ -2999,6 +3009,8 @@ def xy_pair_labels(xs, cols, summary=None) -> tuple[str, ...]:
         heads = dict(zip(names, found[1] if found else names))
         return tuple(heads[x] for x in xs)
     names = [c for pair in zip(xs, cols) for c in pair]
+    if indexed_axes(names):
+        return tuple(c[1:] for c in cols)
     if _sheet_copies(xs, summary) and _sheet_copies(cols, summary):
         letters = adf._sheet_letters(summary)
         return tuple(f"{letters[x]}–{letters[y]}" for x, y in zip(xs, cols))
@@ -3084,6 +3096,187 @@ def _fixed_pair_axes(s):
             return ()
         found.update(loc)
     return pairs
+
+
+_INDEXED_AXIS = re.compile(r"([xy])\[([0-9]{1,6})\](?:\s+(.+))?", re.I)
+
+
+def _looks_indexed(columns) -> bool:
+    # 成套表头有一处残缺时也要停下来，不能把剩下的横轴当成数值列。
+    if len(columns) < 4 or not any(c.lower().startswith("x[") for c in columns):
+        return False
+    axes = [m[1].lower() for c in columns if (m := _INDEXED_AXIS.fullmatch(c))]
+    return len(axes) >= len(columns) - 1 and set(axes) == {"x", "y"}
+
+
+def indexed_axes(columns) -> tuple[tuple[str, str], ...]:
+    """成套的 x[i] / y[i]。组名来自同一编号后的说明，说明相同也不能合并坐标。"""
+    if len(columns) < 4 or len(columns) % 2:
+        return ()
+    ids = set()
+    pairs = []
+    for x, y in zip(columns[::2], columns[1::2]):
+        a, b = _INDEXED_AXIS.fullmatch(x), _INDEXED_AXIS.fullmatch(y)
+        if not a or not b or a[1].lower() != "x" or b[1].lower() != "y":
+            return ()
+        i = int(a[2])
+        if i in ids or a.groups()[1:] != b.groups()[1:]:
+            return ()
+        ids.add(i)
+        pairs.append((x, y))
+    return tuple(pairs)
+
+
+def _indexed_conditions(pairs):
+    """只有一组参数的不同水平能叠在一起。同名条件再出现时另起一组，以免将模型与观测混为一条。"""
+    counts = Counter()
+    keys = []
+    for _, y in pairs:
+        name = y.partition("]")[2].strip()
+        term = re.fullmatch(r"([^\W\d]\w*)\s*=\s*([^=,;]+)", name)
+        if term:
+            pattern, n = re.subn(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?", "#", term[2])
+            if n:
+                keys.append((term[1], pattern, counts[name]))
+                counts[name] += 1
+                continue
+        keys.append(None)
+    return keys
+
+
+def _indexed_pages(pairs):
+    """按原列顺序覆盖所有完整坐标对。在分格、分组和备选数上限内，先少分图，再尽量保留同参数组。
+    一段必须至少有两对。只保留前几列可能漏掉重要读数，排不下时，不给出残缺的自动解读。
+    """
+    width = max(MAX_FACETS, MAX_GROUP_LEVELS)
+    if not pairs or len(pairs) > width * MAX_CANDIDATES:
+        return ()
+    keys = _indexed_conditions(pairs)
+    # 每个前缀只保留最优拆法；最后一项使相同条件下每张图的格数尽量接近。
+    best = {0: ((0, 0, 0), ())}
+    for end in range(2, len(pairs) + 1):
+        for start in range(max(0, end - width), end - 1):
+            if start not in best:
+                continue
+            (count, solo, weight), plan = best[start]
+            group = keys[start] is not None and len(set(keys[start:end])) == 1
+            size = end - start
+            if count >= MAX_CANDIDATES or size > (MAX_GROUP_LEVELS if group else MAX_FACETS):
+                continue
+            score = count + 1, solo + (0 if group else size), weight + size**2
+            if end not in best or score < best[end][0]:
+                best[end] = (score, plan + ((pairs[start:end], group),))
+    return best[len(pairs)][1] if len(pairs) in best else ()
+
+
+def _indexed_trace(s, xi, yi):
+    """横纵轴同时有效才算一个点。留空的尾行是另一对的数据，中间缺口不能跨过去连线。"""
+    xs, ys = [], []
+    gap = False
+    last = -1
+    for i, row in enumerate(s.rows):
+        xk, x = adf.parse_cell(row[xi])
+        yk, y = adf.parse_cell(row[yi])
+        if xk == yk == "numeric":
+            if last >= 0 and last + 1 != i:
+                gap = True
+            xs.append(x)
+            ys.append(y)
+            last = i
+        elif xk not in ("empty", "nan") or yk not in ("empty", "nan"):
+            return None
+    if len(xs) < MIN_POINTS or len(set(xs)) < MIN_X_TREND:
+        return None
+    ordered = (
+        not gap
+        and len(xs) >= LOGGED_MIN_X
+        and (all(a < b for a, b in zip(xs, xs[1:])) or all(a > b for a, b in zip(xs, xs[1:])))
+    )
+    return ordered, (min(xs), max(xs)), (min(ys), max(ys))
+
+
+def _indexed_item(entry, s, positions, pairs, overlay, picks):
+    xs, cols = zip(*pairs)
+    if not _one_unit_each(s, pairs):
+        return None
+    info = []
+    for x, y in pairs:
+        if s.per_column[x].kind != "numeric" or s.per_column[y].kind != "numeric":
+            return None
+        series = _indexed_trace(s, positions[x], positions[y])
+        if series is None:
+            return None
+        info.append(series)
+
+    def logarithmic(side, ranges, threshold):
+        choice = picks.get(side)
+        if choice == "linear" or any(lo <= 0 for lo, _ in ranges):
+            return False
+        return choice == "log" or all(hi / lo >= threshold for lo, hi in ranges)
+
+    connected, x_ranges, y_ranges = zip(*info)
+    logx = logarithmic("x_scale", x_ranges, LOG_X_MIN_RATIO)
+    logy = logarithmic("y_scale", y_ranges, RANKING_LOG_RATIO)
+    scale = "log_x" if logx else "linear"
+    if logy:
+        scale = "log_xy" if logx else "log_y"
+    labels = xy_pair_labels(xs, cols, s)
+    value, channel = stack_names(cols)
+    ordered = all(connected)
+    marks = [("points", "none", "main")]
+    if ordered:
+        marks.append(("line", "none", "overlay"))
+    kind = ("line_points" if ordered else "scatter") if overlay else "trend_facets"
+    return _recipe(
+        entry,
+        kind,
+        "relationship" if overlay and not ordered else "trend",
+        marks,
+        [value],
+        x=stack_x_name(xs, s),
+        stack=cols,
+        stack_xs=xs,
+        stack_labels=labels,
+        group=channel if overlay else None,
+        facet=None if overlay else channel,
+        scale=scale,
+    )
+
+
+def _indexed_views(profile, entry, s, confirmed, picks):
+    """显式编号是坐标关系，不代表所有序列可以共用纵轴，也不意味着可以做拟合。"""
+    if not isinstance(entry, adf.TableEntry) or getattr(entry, "merge", None) is not None:
+        return None
+    pairs = indexed_axes(s.columns)
+    pages = _indexed_pages(pairs)
+    positions = {c: i for i, c in enumerate(s.columns)}
+    recipes = [_indexed_item(entry, s, positions, part, overlay, picks) for part, overlay in pages]
+    if recipes and all(recipes):
+        checked = enforce_order(profile, recipes, confirmed=confirmed, values=s)
+        if len(checked.kept) == len(recipes):
+            items = []
+            for r in checked.kept:
+                first, last = (
+                    name.partition("]")[0] + "]" for name in (r.stack_labels[0], r.stack_labels[-1])
+                )
+                items.append(
+                    Candidate(r.why, r, quantity=f"{first} … {last}" if len(pages) > 1 else None)
+                )
+            roles = {
+                "x": None,
+                "y": [y for _, y in pairs],
+                "group": None,
+                "facet": None,
+                "wide": "xy_pairs",
+                "pairs": [list(pair) for pair in pairs],
+                "options": {"x": list(s.columns), "y": list(s.columns), "group": []},
+            }
+            return Candidates(
+                entry.path, entry.sheet, tuple(items), confirmed=confirmed, roles=roles
+            )
+    return Candidates(
+        entry.path, entry.sheet, (), reasons=("all_candidates_rejected",), confirmed=confirmed
+    )
 
 
 def _channel_candidates(profile, entry, values, confirmed, pairs):
@@ -3318,9 +3511,11 @@ def _stack_problems(recipe: FigureRecipe, s: adf.DataSummary) -> list[Problem]:
     ):
         P.append(Problem("roles_invalid", "stack", "family"))
     if recipe.stack_xs:  # 每两列是一组 x / y：横轴列与被转的列一一对应、都在原表里、都是纯数值列、不与被转的列重叠；只给趋势 / 散点
+        declared = indexed_axes(s.columns)
         if (
             recipe.stack_x is not None
             or len(recipe.stack_xs) != len(recipe.stack)
+            or (declared and not set(zip(recipe.stack_xs, recipe.stack)) <= set(declared))
             or recipe.stack_labels != xy_pair_labels(recipe.stack_xs, recipe.stack, s)
             or recipe.family not in ("trend", "relationship")
             or recipe.x != stack_x_name(recipe.stack_xs, s)
@@ -7838,6 +8033,25 @@ def default_candidates(
     )
     named = adf._mentioned(hint or "", values.columns if values is not None else [])
     unasked = free_roles and not named
+    if (
+        _has_rows(values)
+        and not cells
+        and not named
+        and not values.sections
+        and values.layout != "matrix"
+        and confirmed.design is None
+        and confirmed.unit_col is None
+        and asked in (None, "unsure", "xy_pairs")
+        and all(
+            original_picks.get(k) in (None, "unsure")
+            for k in ("x", "y", "group", "unit", "facet", "color", "merge", "design", "replicates")
+        )
+        and _looks_indexed(values.columns)
+        and not _hint_picks(values, hint, {})
+    ):
+        entry = pick_table(profile, table, sheet, hint)
+        if views := _indexed_views(profile, entry, values, confirmed, original_picks):
+            return _with_identified_axes(views)
     if (
         unasked
         and values

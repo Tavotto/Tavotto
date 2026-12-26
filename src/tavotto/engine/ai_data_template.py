@@ -4145,6 +4145,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         and not recipe.group
         and len(recipe.y) == 1
     )
+    individual = bool(recipe.channel_panels and recipe.indexed_pairs)
     channels = recipe.channel_panels or runs
     if followup:
         width = style["width_double_mm"] / _MM
@@ -4166,7 +4167,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         count = entry.summary.groups[recipe.facet] if runs else len(recipe.stack_xs)
         height = width * style["ratio_single"] * (1 + PANEL_EXTRA_HEIGHT * (count - 1))
         L += [
-            f"    fig, axes = plt.subplots(len(panels), 1, sharex=True, sharey=True, figsize=({width!r}, {height!r}), squeeze=False)",
+            f"    fig, axes = plt.subplots(len(panels), 1, sharex={not individual}, sharey={not individual}, figsize=({width!r}, {height!r}), squeeze=False)",
             "    pools = []",
             "    for pi, p in enumerate(panels):",
             "        ax = axes[pi][0]",
@@ -4325,6 +4326,12 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
             "            ax.set_xlabel(XLABEL)",
             "        if pi%2==0:",
             f"            ax.set_ylabel({(title + ' (95% CI)')!r})",
+        ]
+    elif individual:
+        L += [
+            "        ax.set_title(p)",
+            "        ax.set_xlabel(XLABEL)",
+            "        ax.set_ylabel(YLABEL)",
         ]
     elif channels:
         L += [
