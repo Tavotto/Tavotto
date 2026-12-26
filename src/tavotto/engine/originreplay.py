@@ -61,6 +61,21 @@ def drawn_like(chart, like):
             axis["id"], {}
         ).get(title, {}):
             axis[title] = {k: v for k, v in axis[title].items() if k != "lift_em"}
+    for axis in model["axes"]:
+        stored = stored_axes.get(axis["id"], {}).get("tick_marks", {})
+        marks = axis.get("tick_marks", {})
+        thin = {
+            k
+            for k, v in marks.items()
+            if "width" in v and "color" not in v and "width" not in stored.get(k, v)
+        }
+        if thin:
+            # 早先没给无轴对象的刻度线读线宽的归档，仍按默认线宽重读；来自轴对象
+            # 的刻度线带颜色，它们的线宽要照实读回（可能是刚写进副本的新值）。
+            axis["tick_marks"] = {
+                k: {n: x for n, x in v.items() if n != "width" or k not in thin}
+                for k, v in marks.items()
+            }
     if "long_minus" not in like:
         # 那时曲面、环形色标的负号不跟页面开关走：按归档自己存的写法。
         model["series"] = copy.deepcopy(model["series"])

@@ -858,7 +858,9 @@ def _ylabel_anchor(ax, policy, renderer):
     axis = ax.yaxis
     title = axis.label
     right = axis.get_label_position() == "right"
-    if title.get_rotation() != (270 if right else 90) or not title.get_text():
+    # 右边标题多是顶朝外（270°），个别页面与左边同向（90°），那时靠轴的是字顶。
+    upright = right and title.get_rotation() == 90 and chartlooks.applies("upright_right_title")
+    if not (upright or title.get_rotation() == (270 if right else 90)) or not title.get_text():
         return None
     major = axis.get_major_ticks(1)[0]
     labels = [
@@ -871,7 +873,7 @@ def _ylabel_anchor(ax, policy, renderer):
     # the figure's preview DPI does not change the font box.
     width = max((label.get_window_extent(renderer).width for label in labels), default=0)
     gap = (
-        font_box(title)[1]
+        font_box(title)[0 if upright else 1]
         + width
         + _title_arm_clearance(major, major.tick2line if right else major.tick1line, policy)
     )

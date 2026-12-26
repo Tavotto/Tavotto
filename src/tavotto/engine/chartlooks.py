@@ -35,6 +35,7 @@ ORDER = (
     "symbols_over_lines",
     "unedged_floor",
     "unmarked_arms",
+    "upright_right_title",
 )
 
 _applied: set[str] = set()
