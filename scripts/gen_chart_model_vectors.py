@@ -4037,6 +4037,14 @@ def _legend_cases(good, binding):
             ],
             verdict,
         )
+    for name, keys, verdict in (
+        ("drawn", dict(sample_ink=0.864, row_drop=0.092), "ok"),
+        ("without-sample-height", dict(sample_ink=0), "binding:chart_model_invalid"),
+        ("without-row-drop", dict(row_drop=0), "binding:chart_model_invalid"),
+    ):
+        yield legend_case(
+            f"legend-sample-{name}", good, [legend_item(follow_custom, **keys)], verdict
+        )
     yield legend_case(
         "negative-legend-row-side-inset",
         good,

@@ -172,6 +172,12 @@ def _key_margins(raw, record):
     return _title_style(raw, record)[86:94] == _KEY_MARGINS
 
 
+# Rectangular samples follow the legend font's line. The row heights were measured
+# with Segoe UI (1.33 em); the sample itself is drawn for Arial (1.149 em).
+_SAMPLE_INK = 1.149 / 1.33
+# Origin centres a row on the font's whole line (Arial .905 up, .212 down). The plot
+# library centres it on the extent of "lp" (.716, .207): this far higher, in em.
+_ROW_BOX_DROP = ((0.905 - 0.212) - (0.716 - 0.207)) / 2
 _SECTOR_KEY_HEIGHT = 1.09
 _SECTOR_BORDER_PAD = 0.025
 
@@ -271,6 +277,7 @@ def _sector_legend(raw, notes, series, columns, *, unit, page, frame_rect, scale
         anchor=placement,
         handle_height=(_SECTOR_KEY_HEIGHT - 0.35 * 0.7) / 0.65,
         label_metrics="typographic",
+        sample_ink=_SAMPLE_INK,
     )
     style = dict(
         fontsize=size * scale,
@@ -7546,11 +7553,14 @@ def _read_layer(
             # Arial samples saved by 10.4 show a key 1.01 em high.
             line = 0.95 if style_104 and column_keys else 1.09
             placement["handle_height"] = (line - 0.35 * 0.7) / 0.65
+            if line != 0.95:
+                placement["sample_ink"] = _SAMPLE_INK
             if boxed_keys:
-                margins = reader.native_key_margins and _key_margins(raw, legend_payload)
-                placement["frame_outset"] = 0.125 if plane_rows or margins else 0.0
+                # Flat column keys pad their own box up to the saved margin.
+                placement["frame_outset"] = 0.125 if plane_rows else 0.0
         elif paired_sample:
             placement["handle_height"] = (0.87 - 0.35 * 0.7) / 0.65
+            placement["sample_ink"] = _SAMPLE_INK
             # The frame on connected columns expands outside the anchor.
             # Adding ink does not shift the keys or their captions.
             painted = [0.25, 0.125, 0, 0]
@@ -7813,6 +7823,10 @@ def _read_layer(
             and spacing.get("handletextpad") == spacing.get("borderpad") == 0
         ):
             spacing["handlelength"] = ROW_BOX_SAMPLE
+            # A rectangle fills its row; only lines, symbols and names sit high.
+            kinds = {s["id"]: s["kind"] for s in series}
+            if all(kinds.get(item.get("series")) != "bar" for item in items):
+                legends[-1]["row_drop"] = _ROW_BOX_DROP
             if frame_on and reader.native_key_margins and _key_margins(raw, legend_payload):
                 legends[-1]["frame_outset"] = 0.125
         # Such a layer's saved box keeps the scaled size even though Origin draws
