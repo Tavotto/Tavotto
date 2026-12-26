@@ -9,6 +9,7 @@ import { msg, t, type UiMessage } from '@/i18n'
 import { readPanelOverride, setOverride } from '@/store/actions'
 import { useDocumentStore } from '@/store/documentStore'
 import { registerGesture } from '@/store/gestureCoordinator'
+import { markerFollows } from '@/lib/markerFollows'
 import { getHistoryMode, previewStyle } from '@/store/svgPreviewStore'
 import type { PanelObject } from '@/types/document'
 import { propLabel } from './roles/registry'
@@ -162,7 +163,8 @@ export function useElementWriter(panel: PanelObject, element: ManifestElement): 
     if (previewable && !gesture.isOpen()) {
       gesture.start(t('element.editProp', { ns: 'inspector', label: propLabel(prop, role) }))
     }
-    const previewed = previewable && previewStyle(gid, role, prop, value)
+    const follows = gid === element.gid ? markerFollows(element, panel.overrides) : undefined
+    const previewed = previewable && previewStyle(gid, role, prop, value, follows)
     setOverride(panel.id, gid, prop, value, previewed ? 'none' : immediate)
     gesture.touch()
   }
