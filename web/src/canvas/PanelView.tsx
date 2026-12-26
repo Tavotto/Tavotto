@@ -1908,6 +1908,9 @@ function RenderStatusBadge({ obj, owner, runtimeState, tunePreview = false, appr
             width={260}
             keepFocus
             ariaLabel={badge('hintLabel')}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
             trigger={
               <button
                 type="button"
@@ -1917,17 +1920,26 @@ function RenderStatusBadge({ obj, owner, runtimeState, tunePreview = false, appr
                 aria-expanded={hintOpen}
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => e.stopPropagation()}
+                onDoubleClick={(e) => e.stopPropagation()}
+                onKeyDown={(e) => {
+                  if (e.code === 'Space' || e.key === ' ') {
+                    e.stopPropagation()
+                    e.nativeEvent.stopPropagation()
+                  }
+                }}
+                onKeyUp={(e) => {
+                  if (e.code === 'Space' || e.key === ' ') {
+                    e.stopPropagation()
+                    e.nativeEvent.stopPropagation()
+                  }
+                }}
                 className="pointer-events-auto -my-0.5 flex size-4 shrink-0 items-center justify-center rounded-full opacity-80 outline-none hover:opacity-100 focus-visible:focus-ring"
               >
                 <Info size={ICON_SIZE.xs} aria-hidden />
               </button>
             }
           >
-            <div
-              data-badge-hint-popover
-              onPointerDown={(e) => e.stopPropagation()}
-              className="text-xs leading-relaxed text-ink-2"
-            >
+            <div data-badge-hint-popover className="text-xs leading-relaxed text-ink-2">
               {shown.hint}
             </div>
           </Popover>

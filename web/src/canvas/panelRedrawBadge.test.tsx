@@ -20,12 +20,15 @@ vi.mock('@/store/actions', async (orig) => ({
 import { t } from '@/i18n'
 import { engineRender } from '@/lib/api'
 import { PanelView } from '@/canvas/PanelView'
+import { useKeyboard } from '@/hooks/useKeyboard'
 import { useRenderStore } from '@/store/renderStore'
 import { useAssetStore } from '@/store/assetStore'
 import { usePdfFontFacts } from '@/store/pdfFontFacts'
+import { useViewportStore } from '@/store/viewportStore'
 import { setCurrentProjectId } from '@/lib/session'
 import type { PanelInfo } from '@/lib/api'
 import { useSelectionStore } from '@/store/selectionStore'
+import { requireOne } from '@/test/requireOne'
 import type { PanelObject } from '@/types/document'
 
 declare global {
@@ -45,6 +48,7 @@ let root: Root
 beforeEach(() => {
   useRenderStore.getState().clear()
   useSelectionStore.getState().clear()
+  useViewportStore.getState().setSpaceDown(false)
   redraw.mockClear()
   host = document.createElement('div')
   document.body.appendChild(host)
@@ -78,22 +82,68 @@ describe('位图原件角标', () => {
     expect(redraw).toHaveBeenCalledWith('p1')
   })
 
-  it('点说明钮（data-badge-hint）展开/收起说明气泡，不触发重新生成（#3621）', () => {
+  it('点说明钮（data-badge-hint）展开/收起唯一说明气泡，整层隔离画布手势且不触发重新生成（#3621）', () => {
+    const parentPointerDown = vi.fn()
+    const parentClick = vi.fn()
+    const parentDoubleClick = vi.fn()
     select('p1')
-    show(png())
-    const hintBtn = host.querySelector<HTMLButtonElement>('[data-badge-hint]')!
+    act(() =>
+      root.render(
+        <div
+          onPointerDown={parentPointerDown}
+          onClick={parentClick}
+          onDoubleClick={parentDoubleClick}
+        >
+          <PanelView obj={png()} />
+        </div>,
+      ),
+    )
+
+    const hintBtn = requireOne<HTMLButtonElement>(host, '[data-badge-hint]')
     expect(hintBtn.getAttribute('aria-expanded')).toBe('false')
-    expect(document.querySelector('[data-badge-hint-popover]')).toBeNull()
+    expect(document.querySelectorAll('[data-badge-hint-popover]')).toHaveLength(0)
 
     act(() => hintBtn.click())
     expect(hintBtn.getAttribute('aria-expanded')).toBe('true')
-    const pop = document.querySelector<HTMLElement>('[data-badge-hint-popover]')
-    expect(pop?.textContent).toBe(label('redrawHint'))
+    const pop = requireOne<HTMLElement>(document, '[data-badge-hint-popover]')
+    const shell = requireOne<HTMLElement>(document, '[data-popover]')
+    expect(pop.textContent).toBe(label('redrawHint'))
     expect(redraw).not.toHaveBeenCalled()
+    expect(parentClick).not.toHaveBeenCalled()
+
+    // 整块浮层外壳（含 padding）与正文上的 pointerdown / click / dblclick 都不得冒泡到画布面板手势
+    act(() => {
+      shell.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, cancelable: true }))
+      shell.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+      shell.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }))
+      pop.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }))
+      hintBtn.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }))
+    })
+    expect(parentPointerDown).not.toHaveBeenCalled()
+    expect(parentClick).not.toHaveBeenCalled()
+    expect(parentDoubleClick).not.toHaveBeenCalled()
 
     act(() => hintBtn.click())
     expect(hintBtn.getAttribute('aria-expanded')).toBe('false')
-    expect(document.querySelector('[data-badge-hint-popover]')).toBeNull()
+    expect(document.querySelectorAll('[data-badge-hint-popover]')).toHaveLength(0)
+  })
+
+  it('聚焦说明钮（data-badge-hint）按 Space 不被画布平移快捷键截走（#3621）', () => {
+    function Harness() {
+      useKeyboard()
+      return <PanelView obj={png()} />
+    }
+    select('p1')
+    act(() => root.render(<Harness />))
+    const hintBtn = requireOne<HTMLButtonElement>(host, '[data-badge-hint]')
+    hintBtn.focus()
+
+    const down = new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true })
+    act(() => {
+      hintBtn.dispatchEvent(down)
+    })
+    expect(down.defaultPrevented).toBe(false)
+    expect(useViewportStore.getState().spaceDown).toBe(false)
   })
 
   it('多选时不给', () => {
