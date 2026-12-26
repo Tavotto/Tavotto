@@ -4659,6 +4659,12 @@ class TestProjectsOutsideHomeAreNamedByToken:
         s = diagdetail.Scrubber(roots=roots)
         assert s.text("/Volumes/D/a/b/x /Volumes/D/a/x") == "<project:1>/x <project:0>/x"
 
+    def test_a_project_directly_under_the_filesystem_root(self, monkeypatch, tmp_path):
+        roots = self._roots(monkeypatch, tmp_path, "/ConfidentialStudy")
+        s = diagdetail.Scrubber(roots=roots)
+        assert s.text('File "/ConfidentialStudy/a.py"') == 'File "<project:0>/a.py"'
+        assert s.obj({"path": "/ConfidentialStudy"}) == {"path": "<project:0>"}
+
     def test_home_projects_and_bare_drives_stay_as_before(self, monkeypatch, tmp_path):
         inside = str(tmp_path / "home" / "Documents" / "proj")
         roots = self._roots(monkeypatch, tmp_path, inside, "D:\\", "/")

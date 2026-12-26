@@ -735,8 +735,9 @@ def outside_roots(project: dict | None) -> tuple[tuple[str, str], ...]:
     out: dict[str, str] = {}
     for raw, token in diagnostics.project_roots(project):
         raw = raw.rstrip("/\\")
-        # 只有盘符（`D:`）或根目录时没有文件夹名可隐去，换掉反而会误伤别处的 `D:`
-        if len([p for p in re.split(r"[\\/]+", raw) if p]) < 2 or _in_home(raw):
+        # 只有盘符（`D:`）或根目录（剥掉分隔符后是空串）时没有文件夹名可隐去，换掉反而会误伤别处的
+        # `D:`；直接放在根下的 `/课题` 只有一段，但那一段就是文件夹名，照换
+        if not raw or re.fullmatch(r"[A-Za-z]:", raw) or _in_home(raw):
             continue
         for form in ("NFC", "NFD"):  # macOS 的文件名可能是分解形式
             text = unicodedata.normalize(form, raw)
