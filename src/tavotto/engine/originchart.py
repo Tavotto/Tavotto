@@ -7886,6 +7886,12 @@ def _read_layer(
             spacing["labelspacing"] = originrowgroups.bubble_key_spacing(
                 legrect[3], size, len(items)
             )
+            if layout is not None:
+                # The row pitch is read from the box height, as in a row box, and
+                # the rows hang from the saved top left corner.
+                layout["legend"] = replace(
+                    layout["legend"], rows_fill=True, anchor_corner="upper left"
+                )
         # A box with neither brush nor a visible pen is no box.
         if not image_key:
             if (
