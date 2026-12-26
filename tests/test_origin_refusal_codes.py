@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from support.origin_http import read_origin_copy
+from support.origin_http import assert_saved_or_listed, read_origin_copy
 from tavotto import app as m
 from tavotto.engine import assetimport, originchart, origintext, originwrite
 from test_chart_native_api import _render
@@ -484,3 +484,28 @@ def test_automatic_minor_ticks_are_stored_as_the_ticks_shown(project, name, quer
     assert values["axes_0.yticks", "minor_step"] == pytest.approx(step)
     strip = re.compile(r"tvsrc_\w+")
     assert strip.sub("", cold["svg"]) == strip.sub("", hot["svg"])
+
+
+# Moving a depth axis title is not something the project can take. It is listed, and
+# the other change on the page is still written.
+def test_a_moved_depth_axis_title_is_listed_and_the_rest_is_saved(project):  # noqa: F811
+    client, _ = project
+    raw = (FIXTURES / "originlab/waterfallinset.opju").read_bytes()
+    page = _page(client, raw, "fall.opju")
+    base = _shown(client, page)[1]
+    title = next(e for e in base["manifest"]["elements"] if e["gid"] == "fig.texts_1")
+    x, y = title["bbox"][:2]
+    body, hot = _shown(
+        client,
+        page,
+        [
+            _patch("fig.texts_1", "pos_frac", [x + 0.03, y + 0.02]),
+            _patch("axes_0.xlabel", "fontsize", 33),
+        ],
+    )
+    result = _save(client, body)
+    _, cold = _reopen(client, read_origin_copy(result), name="copy.opju")
+    assert assert_saved_or_listed(hot, base, cold, result["not_saved"]) == [
+        ("fig.texts_1", "pos_frac", "unsupported")
+    ]
+    assert _values(cold["manifest"])["axes_0.xlabel", "fontsize"] == 33
