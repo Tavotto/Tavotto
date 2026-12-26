@@ -2040,3 +2040,21 @@ def test_no_grid_line_is_ruled_along_an_axis_end_that_has_no_frame(project):
     # 四行之间三条，加上被 X 轴线盖住的底端一条；没有框线的顶端那条 Origin 不画。
     top = model["axes"][0]["rect"][1]
     assert len(lines) == 4 and min(lines) > top + 1
+
+
+def test_marker_only_group_legend_frame_ends_inside_the_page_without_moving_the_legend(project):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/Schoeller.opju").read_bytes()
+    asset = client.post("/api/assets/import?name=x.opju&page=Graph3", data=raw).get_json()
+    panel = asset["imported_chart"]
+    hot = _render(client, panel["chart"], panel["overrides"], file=asset["id"])
+    svg = ET.fromstring(hot["svg"])
+    [group] = [g for g in svg.iter() if g.get("id") == "axes_0.legend"]
+    frame = next(group.iter(f"{NS}path"))
+    right = max(float(v) for v in re.findall(r"[-\d.]+", frame.get("d"))[::2])
+    page = float(svg.get("viewBox").split()[2])
+    legend = next(e for e in hot["manifest"]["elements"] if e["gid"] == "axes_0.legend")
+    # 图例盒（选中框、拖动、存回读到的位置）仍是对称内边距的那一个；只有画出的框收回右边。
+    box_right = (legend["bbox"][0] + legend["bbox"][2]) * page
+    assert box_right - right == pytest.approx(0.17 * 18, abs=0.05)
+    assert right < page < box_right
