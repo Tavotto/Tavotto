@@ -120,3 +120,39 @@ def test_many_coded_names_show_the_distribution_first(tmp_path):
 )
 def test_what_counts_as_a_code(name, cells, coded):
     assert R.coded_names(name, cells) is coded
+
+
+def test_enrichment_is_the_quantity_not_the_reference_count_or_fdr(tmp_path):
+    rows = [[term, 20 + i, "+", 3.5 - i / 4, 0.003 * i] for i, term in enumerate(SPECIES)]
+    head = ["Term", "Reference count", "Direction", "Fold enrichment", "FDR"]
+    assert _top(_items(tmp_path, head, rows)) == ("ranking_points", "Term", ["Fold enrichment"])
+    explicit = _items(tmp_path, head, rows, hint="plot FDR against Reference count")
+    assert _top(explicit)[1:] == ("Reference count", ["FDR"])
+
+
+def test_diversity_estimators_show_every_sample_before_a_shortlist(tmp_path):
+    head = ["Sample ID", "Chao1", "Shannon", "Simpson"]
+    rows = [[f"A{i * 7 % 61}", 70 + i * 9 % 61, 2.1 + i / 90, i / 52] for i in range(45)]
+    top = _items(tmp_path, head, rows)[0]
+    assert top["values"]["family"] == "distribution"
+    assert top["values"]["y"] == ["Chao1"]
+    assert top["facts"]["drawn"] == len(rows)
+
+
+@pytest.mark.parametrize(
+    "labels,entries",
+    [
+        (["Name", "Fold enrichment", "FDR"], [[s, 2 + i, 2.3] for i, s in enumerate(SPECIES)]),
+        (["Name", "Fold enrichment", "FDR"], [["same", 2 + i, 0.1] for i in range(6)]),
+        (
+            ["Name", "Fold enrichment", "Fold_enrichment", "FDR"],
+            [[s, 3, 2 + i, 0.2] for i, s in enumerate(SPECIES)],
+        ),
+        (["Sample", "Chao1", "Time"], [[f"Z{i}", v, i] for i, v in enumerate(_mess(9, 1, 9))]),
+        (["Sample", "Height", "Weight"], [[f"Z{i}", v, i] for i, v in enumerate(_mess(9, 1, 9))]),
+    ],
+)
+def test_no_summary_preference_for_ambiguous_results(tmp_path, labels, entries):
+    _items(tmp_path, labels, entries)
+    s = adf.inspect_data_source(tmp_path / "t.csv", v2=True)
+    assert R._reported_quantity(s) is None
