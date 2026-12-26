@@ -20,6 +20,8 @@ interface AcceptedExecution {
   receipts: Set<string>
   /** 这次执行已经给哪些源记过「主动重跑」 */
   rerun: Set<string>
+  /** 回执在面板上还挂着时对出来的源：被动那次先到会把存档摘掉，后到的主动那次靠它认图 */
+  bound: Set<string>
   consumed?: { documentId: string; loadSeq: number }
 }
 const acceptedExecutions = new Map<string, AcceptedExecution>()
@@ -103,7 +105,7 @@ export function invalidateFigureExecution(
   if (currentProjectId() !== pj) return
   const key = JSON.stringify([pj, execution.execution_id])
   let accepted = acceptedExecutions.get(key)
-  if (!accepted) acceptedExecutions.set(key, (accepted = { owner: false, sources: new Set(), receipts: new Set(), rerun: new Set() }))
+  if (!accepted) acceptedExecutions.set(key, (accepted = { owner: false, sources: new Set(), receipts: new Set(), rerun: new Set(), bound: new Set() }))
   const known = (useRuntimeAssetStore.getState().assets ?? []).flatMap((a) => a.descriptor ? [a.descriptor] : [])
   const sources = execution.scope === 'owner' && !accepted.owner
     ? executedFigureSources(execution, [], known) : execution.source_ids
@@ -123,8 +125,18 @@ export function invalidateFigureExecution(
     facts.push({ receiptId })
   }
   // 放在 recordFacts 之前：它会摘掉面板上的存档，回执就对不回源了
+  bindReceiptSources(execution, accepted)
   if (origin === 'user') recordUserReruns(execution, pj, accepted, known)
   recordFacts(facts, pj, accepted)
+}
+
+/** 带参数的 native 会话只给回执、不给源（`source_ids` 为空）：趁存档还在，把回执对回源记下来。 */
+function bindReceiptSources(execution: FigureSnapshotInvalidation, accepted: AcceptedExecution): void {
+  if (!execution.receipt_ids?.length) return
+  const receipts = new Set(execution.receipt_ids)
+  for (const o of useDocumentStore.getState().buildProject().canvases.flatMap((c) => c.objects)) {
+    if (o.type === 'panel' && o.figureSnapshot && receipts.has(o.figureSnapshot.receiptId)) accepted.bound.add(o.fileId)
+  }
 }
 
 /**
@@ -142,10 +154,7 @@ function recordUserReruns(
   const sources = new Set(execution.scope === 'owner'
     ? executedFigureSources({ ...execution, source_ids: ids }, objects, known)
     : capturedFigureSources([], objects, ids))
-  const receipts = new Set(execution.receipt_ids ?? [])
-  for (const o of objects) {
-    if (o.type === 'panel' && o.figureSnapshot && receipts.has(o.figureSnapshot.receiptId)) sources.add(o.fileId)
-  }
+  for (const source of accepted.bound) sources.add(source)
   for (const source of sources) if (!accepted.rerun.has(source)) {
     accepted.rerun.add(source)
     recordUserRerun(pj, source)

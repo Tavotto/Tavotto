@@ -294,6 +294,19 @@ describe('导出期间主动重跑了脚本（源 ID / 尺寸 / overrides 都不
     })
     expect(await editedWhile(() =>
       observeFigureExecution(fact([], { receipt_ids: ['rc-old'] }), null, 'user'))).toBe(true)
+    // 带参数的 native 会话：SSE 先带着同一份回执到、把存档摘掉，主动那次随后才到
+    useDocumentStore.getState().commit(literal('再挂快照'), (d) => {
+      const p = d.objects[0]
+      if (p?.type === 'panel') p.figureSnapshot = {
+        version: 1, snapshotId: 's2', sourceId: 'Fig1.pdf', patchHash: 'h', receiptId: 'rc-native',
+      }
+    })
+    const native = fact([], { receipt_ids: ['rc-native'] })
+    expect(await editedWhile(() => {
+      observeFigureExecution(native, null)
+      expect((useDocumentStore.getState().doc.objects[0] as PanelObject).figureSnapshot).toBeUndefined()
+      observeFigureExecution(native, null, 'user')
+    })).toBe(true)
   })
 
   it('SSE 先到、响应后到的同一次执行仍要报；同一次执行重复到达只计一次', async () => {
