@@ -1177,6 +1177,24 @@ def _direction_arrows(ax, ax_cfg, ownership, render_scale, *, overlays):
             ownership[role].append(shaft)
 
 
+def _page_pen_floors(model, render_scale):
+    """Express page-point symbol pen floors in the units the artists use."""
+
+    def scaled(markers):
+        return [
+            {**m, "min_stroke": m["min_stroke"] / render_scale} if "min_stroke" in m else m
+            for m in markers
+        ]
+
+    if render_scale == 1 or not any("marker_geometry" in sr for sr in model["series"]):
+        return model
+    series = [
+        {**sr, "marker_geometry": scaled(sr["marker_geometry"])} if "marker_geometry" in sr else sr
+        for sr in model["series"]
+    ]
+    return {**model, "series": series}
+
+
 def _scaffold_fragment(
     model: dict,
     frame: dict,
@@ -1217,6 +1235,7 @@ def _scaffold_fragment(
     u2pt = viewbox_to_pt(view_box, w_pt, h_pt, frame.get("preserve"))
     scale_x, scale_y = u2pt[0], u2pt[3]
     render_scale = 1.0 if native else (scale_x * scale_y) ** 0.5
+    model = _page_pen_floors(model, render_scale)
 
     import matplotlib
 

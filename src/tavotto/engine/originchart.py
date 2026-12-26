@@ -107,6 +107,9 @@ _WATERFALL_TITLE_LIFT_EM = 0.49
 
 #: The plot library's own sample length, stated where the saved box sizes the rows.
 ROW_BOX_SAMPLE = 2.0
+#: Four thousandths of the font size at 86 in the paint record hold the space
+#: Origin paints around the saved box; 124 is one eighth of the text size.
+_KEY_MARGINS = bytes.fromhex("7c007c007c007c00")
 #: Origin saves a legend box one text line high per row and as wide as its text:
 #: up to 1.21 times the font size and the text width in every verified project.
 #: Saving an old project again can reset the layer scale to 1 yet leave the box
@@ -163,6 +166,10 @@ class LegendBox:
 def _title_style(raw, record):
     size, start = opju.varint(raw, record[0] + 1)
     return opju.sparse(memoryview(raw)[start : start + size], 0, 103, minimum=6)
+
+
+def _key_margins(raw, record):
+    return _title_style(raw, record)[86:94] == _KEY_MARGINS
 
 
 _SECTOR_KEY_HEIGHT = 1.09
@@ -6769,13 +6776,17 @@ def _read_layer(
                 line_options["marker_geometry"] += [m for m in profile if m["shape"] != "*"]
                 style["markeredgewidth"] = 0
             elif grouped_solid and typ == 202:
-                profile = originrowgroups.grouped_marker_profile(r)
+                profile = originrowgroups.grouped_marker_profile(
+                    r, pen_floor=reader.native_pen_floor
+                )
                 if asterisk := line_options.get("marker_geometry"):
                     profile = asterisk + [m for m in profile if m["shape"] != "*"]
                 line_options["marker_geometry"] = profile
             elif measured_symbol is not None and "marker_geometry" not in line_options:
                 line_options["marker_geometry"] = originrowgroups.marker_profile(
-                    measured_symbol, _star_code(reader, star_native)
+                    measured_symbol,
+                    _star_code(reader, star_native),
+                    pen_floor=reader.native_pen_floor,
                 )
             if (
                 style.get("marker") == "*"
@@ -6815,7 +6826,9 @@ def _read_layer(
                 continue
             if not reader.archived_scatter_defaults:
                 scatter["marker_geometry"] = originrowgroups.marker_profile(
-                    plot_header, _star_code(reader, star_codes[scatter["id"]])
+                    plot_header,
+                    _star_code(reader, star_codes[scatter["id"]]),
+                    pen_floor=reader.native_pen_floor,
                 )
             owner = "series:" + scatter["id"]
             for key, at in (("color", 306), ("markerfacecolor", 302), ("markeredgecolor", 306)):
@@ -7530,7 +7543,8 @@ def _read_layer(
             line = 0.95 if style_104 and column_keys else 1.09
             placement["handle_height"] = (line - 0.35 * 0.7) / 0.65
             if boxed_keys:
-                placement["frame_outset"] = 0.125 if plane_rows else 0.0
+                margins = reader.native_key_margins and _key_margins(raw, legend_payload)
+                placement["frame_outset"] = 0.125 if plane_rows or margins else 0.0
         elif paired_sample:
             placement["handle_height"] = (0.87 - 0.35 * 0.7) / 0.65
             # The frame on connected columns expands outside the anchor.
@@ -7793,6 +7807,8 @@ def _read_layer(
             and spacing.get("handletextpad") == spacing.get("borderpad") == 0
         ):
             spacing["handlelength"] = ROW_BOX_SAMPLE
+            if frame_on and reader.native_key_margins and _key_margins(raw, legend_payload):
+                legends[-1]["frame_outset"] = 0.125
         # Such a layer's saved box keeps the scaled size even though Origin draws
         # the legend unscaled, so a visible frame must not be stretched to it: the
         # saved text's one space is all that separates sample and label.
@@ -8634,10 +8650,34 @@ def _data_frame(layer):
 
 
 def fit_legend(legend, edits, measure_legends, frame, legend_box, gid):
+    """Fit the shared legend, keeping a painted margin inside the saved top left corner."""
+    fitted = _fit_legend_box(legend, edits, measure_legends, frame, legend_box, gid)
+    own = {e["prop"]: e["value"] for e in edits if e["gid"] == gid}
+    margin = legend.get("frame_outset", 0) * own.get("fontsize", 0)
+    if not margin or not _row_box(own):
+        return fitted
+    return [
+        with_patch_value(
+            e, [e["value"][0] + margin / frame["w_pt"], e["value"][1] + margin / frame["h_pt"]]
+        )
+        if e["gid"] == gid and e["prop"] == "loc_frac"
+        else e
+        for e in fitted
+    ]
+
+
+def _row_box(own):
+    return own.get("handlelength") == ROW_BOX_SAMPLE and own.get("borderpad") == 0
+
+
+def _fit_legend_box(legend, edits, measure_legends, frame, legend_box, gid):
     """Place the shared legend using its native anchor, spacing and rendered text metrics."""
+    own = {e["prop"]: e["value"] for e in edits if e["gid"] == gid}
+    row_box = _row_box(own)
     if legend.get("anchor") and (
         "handle_height" in legend
-        or "frame_outset" in legend
+        # A row box keeps its saved rectangle; its margin only moves the paint.
+        or ("frame_outset" in legend and not row_box)
         or all("member" in entry for entry in legend["entries"])
     ):
         return edits
@@ -8645,9 +8685,7 @@ def fit_legend(legend, edits, measure_legends, frame, legend_box, gid):
     measured = element["bbox"]
     w, h = frame["w_pt"], frame["h_pt"]
     left, top, width, height = legend["rect"]
-    own = {e["prop"]: e["value"] for e in edits if e["gid"] == gid}
     font = own["fontsize"]
-    row_box = own.get("handlelength") == ROW_BOX_SAMPLE and own.get("borderpad") == 0
     outgrown = (
         row_box
         and height > OUTGROWN_BOX * font * len(legend["entries"])

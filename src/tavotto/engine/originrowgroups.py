@@ -93,7 +93,7 @@ def stroke_markers(shapes, pen=0.08):
     return markers
 
 
-def marker_profile(header, star_code):
+def marker_profile(header, star_code, *, pen_floor=False):
     """Keep the stroke independent of a solid symbol's switch to a separate fill."""
     code = header[24]
     pen = opju.symbol_thickness(header)
@@ -107,16 +107,17 @@ def marker_profile(header, star_code):
             "height": m["height"] - pen,
             "interior": interior,
             "stroke_width": pen,
+            **({"min_stroke": opju.MIN_SYMBOL_PEN} if pen_floor else {}),
         }
         for m in closed
     ] + stroke_markers(rays, pen)
 
 
-def grouped_marker_profile(header):
+def grouped_marker_profile(header, *, pen_floor=False):
     """成组实心符号带连线：组内第 9 号是实心五角星，不是单独曲线的星号线。"""
     pen = opju.symbol_thickness(header)
     star = next(m for m in solid_markers() if m["shape"] == "*")
-    return [m for m in marker_profile(header, None) if m["shape"] != "*"] + [
+    return [m for m in marker_profile(header, None, pen_floor=pen_floor) if m["shape"] != "*"] + [
         {**star, "width": star["width"] - pen, "height": star["height"] - pen}
     ]
 
