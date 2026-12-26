@@ -3691,6 +3691,8 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
             "        ax.set_xlabel(YLABEL)",
             "        ax.set_ylabel(XLABEL)",
         ]
+        if recipe.convention == "qualified_errors":
+            L.append("        ax.set_title(ERR[:-2])")
         if recipe.scale == "log_y":
             L.append('        ax.set_xscale("log")')
     elif recipe.x is None:

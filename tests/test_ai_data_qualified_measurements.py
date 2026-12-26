@@ -106,12 +106,13 @@ from matplotlib.container import ErrorbarContainer
 ax,=fig.axes
 err,=[e for e in ax.containers if isinstance(e,ErrorbarContainer)]
 result=[[t.get_text() for t in ax.get_yticklabels()],ax.collections[0].get_offsets().tolist(),
-        [s.tolist() for s in err.lines[2][0].get_segments()]]
+        [s.tolist() for s in err.lines[2][0].get_segments()], ax.get_title()]
 """,
     )
     assert result[0] == [v[0] for v in ENTRIES]
     assert result[1] == [[40, 0], [20, 1], [10, 2]]
     assert result[2] == [[[38, 0], [44, 0]], [[15, 1], [23, 1]], [[7, 2], [14, 2]]]
+    assert result[3] == "stat"
     broken = records()
     broken[7][3] = 5
     put(tmp_path, "data.csv", broken)
