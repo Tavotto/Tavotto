@@ -347,6 +347,14 @@ class Budget:
     def __init__(self, total: int = TOTAL_BUDGET):
         self.left = int(total)
         self.skipped = 0
+        # 标记中心单独记账：它们只帮着点选，不该挤掉后面元素的轮廓
+        self.markers_left = int(total)
+
+    def take_markers(self, n: int) -> bool:
+        if n > self.markers_left:
+            return False
+        self.markers_left -= n
+        return True
 
     def take(self, n: int) -> bool:
         if n > self.left:
@@ -1373,15 +1381,44 @@ def _draws_markers(line: Line2D) -> bool:
     return bool(_line_marker_style(line)) and line.get_markersize() > 0
 
 
-def _with_marker_size(geom: dict | None, line: Line2D) -> dict | None:
-    """带上标记直径（pt，含画出来的描边）：前端点在标记上也算点中这条曲线，大标记的
-    边缘与空心标记的中心都在中心线容差之外。"""
+def _line_marker_points(line: Line2D) -> np.ndarray:
+    """matplotlib 实际画出标记的那些中心（display 像素）：`get_xydata()` 经 `get_transform()`
+    （非仿射段照旧先作用在路径上），按 `markevery` 挑过，去掉画不出来的 NaN 点。"""
+    xy = np.asarray(line.get_xydata(), dtype=float).reshape(-1, 2)
+    if len(xy) == 0:
+        return xy
+    trans = line.get_transform()
+    tpath = Path(xy)
+    if not trans.is_affine:
+        # Matplotlib draws markers from transformed observations. The path
+        # transform may insert vertices for the connecting stroke.
+        tpath = Path(trans.transform_non_affine(xy))
+        trans = trans.get_affine()
+    markevery = line.get_markevery()
+    if markevery is not None:
+        tpath = _mark_every_path(markevery, tpath, trans, line.axes)
+    pts = trans.transform(np.asarray(tpath.vertices, dtype=float).reshape(-1, 2))
+    return pts[np.all(np.isfinite(pts), axis=1)]
+
+
+def _with_markers(
+    geom: dict | None, line: Line2D, W: float, H: float, budget: Budget
+) -> dict | None:
+    """带上画出来的标记：`marker_xy`（各颗中心）与 `marker_pt`（直径，含画出来的描边）。
+    前端据此让点在标记上也算点中这条曲线。两项同有同无：超过 `MAX_MARKERS` 或点数预算
+    用完就都不给，前端按没有标记处理，不从路径顶点猜。"""
     if geom is None or not _draws_markers(line) or line.get_marker() == ",":
+        return geom
+    if line.get_markevery() is None and len(line.get_xydata()) > MAX_MARKERS:
+        return geom
+    pts = _line_marker_points(line)
+    if not 0 < len(pts) <= MAX_MARKERS or not budget.take_markers(len(pts)):
         return geom
     edge = float(line.get_markeredgewidth() or 0.0)
     if not _has_paint(to_rgba(line.get_markeredgecolor(), line.get_alpha())):
         edge = 0.0
     geom["marker_pt"] = round(float(line.get_markersize()) + edge, 3)
+    geom["marker_xy"] = _to_frac(pts, W, H)
     return geom
 
 
@@ -1408,21 +1445,7 @@ def _line_marker_subpaths(line: Line2D, budget: Budget) -> list[tuple] | None:
     if not _draws_markers(line):
         return []
     marker = _line_marker_style(line)
-    xy = np.asarray(line.get_xydata(), dtype=float).reshape(-1, 2)
-    if len(xy) == 0:
-        return []
-    trans = line.get_transform()
-    tpath = Path(xy)
-    if not trans.is_affine:
-        # Matplotlib draws markers from transformed observations. The path
-        # transform may insert vertices for the connecting stroke.
-        tpath = Path(trans.transform_non_affine(xy))
-        trans = trans.get_affine()
-    markevery = line.get_markevery()
-    if markevery is not None:
-        tpath = _mark_every_path(markevery, tpath, trans, line.axes)
-    pts = trans.transform(np.asarray(tpath.vertices, dtype=float).reshape(-1, 2))
-    pts = pts[np.all(np.isfinite(pts), axis=1)]
+    pts = _line_marker_points(line)
     if len(pts) == 0:
         return []
 
@@ -1649,7 +1672,7 @@ def element_geometry(
                     budget=budget,
                     thinned=True,
                 )
-                return _with_marker_size(geom, artist)
+                return _with_markers(geom, artist, W, H, budget)
             # 既有连线又有 marker（`plot(..., "-o")`）：**只描折线**，与从前一致。
             # 折线本来就穿过每颗 marker 的中心，命中容差之内每颗都点得中；再叠一层
             # marker 轮廓只是多几十条闭合子路径，而 geometry 的 `fill` 是整份一个
@@ -1666,11 +1689,8 @@ def element_geometry(
                 stroke_pt=float(artist.get_linewidth() or 0.0),
                 clip=_clip_rect(artist, W, H),
                 budget=budget,
-                # 画标记的曲线留着全部顶点：前端按顶点判「点在标记上」，抽稀会把直线段
-                # 中间的数据点删掉，那几颗的边缘就点不中了。点数多到超过标记上限时照旧抽稀
-                thinned=_draws_markers(artist) and sum(len(p) for p, _ in subs) <= MAX_MARKERS,
             )
-            return _with_marker_size(geom, artist)
+            return _with_markers(geom, artist, W, H, budget)
         if isinstance(artist, PolyCollection):
             # 渐变填充的惯用写法：一组铺满矩形的色带（逐条一个颜色）再 `set_clip_path`
             # 到峰形 / 曲线下方的多边形。画出来的只是那块多边形——按色带出几何，选中

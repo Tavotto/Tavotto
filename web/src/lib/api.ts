@@ -4457,8 +4457,10 @@ export interface ElementGeometry {
   stroke: boolean
   /** 描边宽度（pt）。命中容差要把可见墨迹的半宽算进去，宽度只有引擎知道 */
   stroke_pt?: number
-  /** 曲线标记的直径（pt）；只有画标记的曲线有。点在标记上算点中曲线 */
+  /** 曲线标记的直径（pt）；与 `marker_xy` 同有同无。点在标记上算点中曲线 */
   marker_pt?: number
+  /** 实际画出的标记中心（figure 分数、y 向下，已按 markevery 挑过）；标记太多时不给 */
+  marker_xy?: [number, number][]
   /** 裁剪框（figure 分数、y 向下）；只有矩形裁剪才给，非矩形裁剪不给 */
   clip?: [number, number, number, number]
   /**

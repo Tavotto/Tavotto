@@ -68,16 +68,13 @@ export function geomDistMm(
   if ((!geom.fill && !geom.stroke) || !inClip(geom, fx, fy)) return Infinity
   const px = fx * size[0]
   const py = fy * size[1]
-  // 点在曲线的标记上也算点中这条曲线：只有标记的曲线发的是逐颗轮廓（在轮廓内算），带连线的发的是折线
-  // （离数据点不超过标记半径算）。但要排在正落在别的线上之后（记成离墨迹一档），密的标记不抢邻线的点击。
+  // 点在画出来的标记上（中心由引擎给）也算点中这条曲线，但要排在正落在别的线上之后
+  // （记成离墨迹一档），密的标记不抢邻线的点击。
   const radius = ((geom.marker_pt ?? 0) * 25.4) / 72 / 2
-  const onMarker = (p: ElementGeometry['paths'][number]) =>
-    p.closed
-      ? // 轮廓起点离光标超过三个半径的标记不可能含住它：先筛掉，几百颗时省下逐颗求内部
-        Math.hypot(p.points[0][0] * size[0] - px, p.points[0][1] * size[1] - py) <= radius * 3
-        && geomContains({ ...geom, fill: true, paths: [p] }, fx, fy)
-      : p.points.some((q) => Math.hypot(q[0] * size[0] - px, q[1] * size[1] - py) <= radius)
-  let best = radius > 0 && geom.paths.some(onMarker) ? markerHitDistMm(geom) : Infinity
+  const onMarker = geom.marker_xy?.some(
+    ([x, y]) => Math.hypot(x * size[0] - px, y * size[1] - py) <= radius,
+  )
+  let best = onMarker ? markerHitDistMm(geom) : Infinity
   for (const p of geom.paths) {
     const pts = p.points
     for (let i = 1; i < pts.length; i++) {
@@ -330,6 +327,7 @@ export function translateGeom(
       closed: p.closed,
       points: p.points.map(([x, y]) => [x + dfx, y + dfy] as Frac),
     })),
+    marker_xy: geom.marker_xy?.map(([x, y]) => [x + dfx, y + dfy] as Frac),
     clip: geom.clip
       ? [geom.clip[0] + dfx, geom.clip[1] + dfy, geom.clip[2], geom.clip[3]]
       : undefined,

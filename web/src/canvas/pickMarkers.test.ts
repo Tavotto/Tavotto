@@ -16,7 +16,7 @@ const line = (gid: string, y: number, marker_pt?: number, paint_order = 1) => ({
     fill: false,
     stroke: true,
     paint_order,
-    ...(marker_pt ? { marker_pt } : {}),
+    ...(marker_pt ? { marker_pt, marker_xy: [[0.2, y], [0.8, y]] as [number, number][] } : {}),
   } satisfies ElementGeometry,
 })
 
