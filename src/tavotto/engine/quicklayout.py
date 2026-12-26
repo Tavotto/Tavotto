@@ -134,6 +134,8 @@ class Panel:
     specfix_ok: bool | None = None
     #: 试过、图例挪不开的 (图例, 几何) ——同样的几何不再重试（每轮每图 9 次真渲染）
     legend_failed: set = field(default_factory=set)
+    #: 这次排版放到标题上方的图例：锚点按轴高的倍数写，轴高变了要重新对准（`_retune_over_title`）
+    legend_over: set = field(default_factory=set)
 
 
 def licensed() -> bool:
@@ -529,7 +531,76 @@ def _legend_candidates(manifest: dict, gid: str) -> list[list[dict]]:
                 {"gid": gid, "prop": "loc_anchor", "value": list(LEGEND_OUTSIDE_ANCHOR)},
             ]
         )
+        over = _above_title(manifest, gid)
+        if over is not None:
+            out.append(
+                [
+                    {"gid": gid, "prop": "loc", "value": "lower left"},
+                    {"gid": gid, "prop": "loc_anchor", "value": [LEGEND_OUTSIDE_ANCHOR[0], over]},
+                ]
+            )
     return out
+
+
+#: 图例放到轴外上方时与同一子图标题的最小间距（mm）：贴着也算没让开
+LEGEND_TITLE_GAP_MM = 0.8
+
+
+def _title_box(manifest: dict, gid: str) -> list[float] | None:
+    """这个图例所在子图的标题外框 `[x, y, w, h]`（图幅分数）；没有标题 = None。"""
+    ax = gid.split(".")[0]
+    for e in manifest.get("elements") or []:
+        b = e.get("bbox") or []
+        if e.get("role") == "title" and str(e.get("gid")).split(".")[0] == ax and len(b) == 4:
+            return b if b[2] > 0 and b[3] > 0 else None
+    return None
+
+
+def _above_title(manifest: dict, gid: str) -> float | None:
+    """图例放到标题上方要用的锚点高度（轴高的倍数，1 = 轴上沿）；没有标题 = None。"""
+    title, ax = _title_box(manifest, gid), _legend_el(manifest, gid.split(".")[0])
+    b = (ax or {}).get("bbox") or []
+    if title is None or len(b) != 4 or b[3] <= 0:
+        return None
+    gap = LEGEND_TITLE_GAP_MM * 1.5 / float(manifest["size_mm"][1])
+    return round(1 + (b[1] - title[1] + gap) / b[3], 4) if title[1] < b[1] else None
+
+
+def _retune_over_title(p: Panel) -> bool:
+    """放到标题上方的图例：上一轮之后轴高变了，按现在的轴高重写锚点，离标题的距离才不会忽大忽小。返回有没有动。"""
+    patches = p.patches
+    for gid in sorted(p.legend_over):
+        now = next((x["value"] for x in patches if x["gid"] == gid and x["prop"] == "loc_anchor"), None)  # fmt: skip
+        over = _above_title(p.manifest or {}, gid)
+        ax = _legend_el(p.manifest, gid.split(".")[0])
+        if not now or over is None or ax is None:
+            continue
+        if abs(over - now[1]) * ax["bbox"][3] * p.size_mm[1] > 0.02:
+            patches = _upsert(patches, gid, "loc_anchor", [now[0], over])
+    if patches is p.patches:
+        return False
+    p.patches = patches
+    _render(p, patches)
+    return True
+
+
+def _legend_hugs_title(manifest: dict | None, gid: str) -> bool:
+    """轴外上方的图例贴着（不到 `LEGEND_TITLE_GAP_MM`）或压着自己子图的标题。轴内的图例不算：那是脚本原来的样子。"""
+    man = manifest or {}
+    lg, ax = _legend_el(man, gid), _legend_el(man, gid.split(".")[0])
+    title = _title_box(man, gid)
+    if lg is None or ax is None or title is None or len(lg.get("bbox") or []) != 4:
+        return False
+    x, y, w, h = lg["bbox"]
+    if y + h > ax["bbox"][1]:
+        return False
+    gx, gy = (LEGEND_TITLE_GAP_MM / float(v) for v in man["size_mm"])
+    return (
+        x < title[0] + title[2] + gx
+        and title[0] < x + w + gx
+        and y < title[1] + title[3] + gy
+        and title[1] < y + h + gy
+    )
 
 
 def _clashes(manifest: dict | None) -> dict[tuple, float]:
@@ -626,16 +697,20 @@ def _lift_bar_labels(p: Panel, had: dict[tuple, float]) -> bool:
     return True
 
 
-def _legend_inside_figure(manifest: dict | None, gid: str) -> bool:
-    """图例外框完整落在图幅里：放到轴外上方时不许飞出图幅（出了图幅就不「压住」任何东西，那是假的通过）。"""
+def _legend_inside_figure(manifest: dict | None, gid: str, *, above_ok: bool = False) -> bool:
+    """图例外框完整落在图幅里：放到轴外上方时不许飞出图幅（出了图幅就不「压住」任何东西，那是假的通过）。
+
+    `above_ok`：允许高出图幅上沿（其余三边照样不许），见 `_fix_legends(grow=True)`。"""
     bbox = (_legend_el(manifest, gid) or {}).get("bbox")
     if not (isinstance(bbox, list) and len(bbox) == 4 and _finite(*bbox)):
         return True
     x, y, w, h = bbox
-    return x >= -0.001 and y >= -0.001 and x + w <= 1.001 and y + h <= 1.001
+    return x >= -0.001 and (above_ok or y >= -0.001) and x + w <= 1.001 and y + h <= 1.001
 
 
-def _fix_legends(p: Panel, force: dict[str, list[dict]] | None = None) -> bool:
+def _fix_legends(
+    p: Panel, force: dict[str, list[dict]] | None = None, *, grow: bool = False
+) -> bool:
     """这张图里压住数据 / 刻度 / 轴标题的图例，逐个换位置：轴内空白处优先，不行放到轴外上方。返回有没有挪动过。
 
     每个候选都真渲染、真量（同一个 `legend_issues`，并要求外框在图幅里），第一个这个图例不再压东西的就用。挪不开的原样留着，
@@ -643,14 +718,28 @@ def _fix_legends(p: Panel, force: dict[str, list[dict]] | None = None) -> bool:
     （前端选预设时同样）。结束时热态一定与 `p.patches` 一致：试过没成的候选渲回当前列表。
 
     `force`：`{图例 gid: 原来的位置覆盖}`——规范修正前被临时停到轴外上方的图例（`_park_legends`）：就算没压东西也要重新找位置，
-    先试放回原位，再按上面的顺序。同一张图、同样的几何（图幅与非图例覆盖）下试过没成的图例不再重试（`Panel.legend_failed`）。"""
+    先试放回原位，再按上面的顺序。同一张图、同样的几何（图幅与非图例覆盖）下试过没成的图例不再重试（`Panel.legend_failed`）。
+
+    `grow`：后面还有一轮会按真实占位重新留白（多图排版的循环）时传真：图例放到轴外上方可以暂时高出图幅上沿。脚本没开自动留白
+    （matplotlib 默认）的图上方本来就没有余地，要求当场放得下就永远挪不出去。下一轮求解器按它的占位把图加高；
+    到头来仍在图幅外的由 `check` 的 `edge` 拦下，不会当成合格。"""
     force = force or {}
-    moved = False
-    for gid in sorted({b["legend"] for b in legend_issues(p.manifest)} | set(force)):
+    moved = grow and _retune_over_title(p)
+    hugging = set()
+    if grow:
+        hugging = {
+            e["gid"]
+            for e in (p.manifest or {}).get("elements") or []
+            if e.get("role") == "legend"
+            and any(x.get("gid") == e["gid"] and x.get("prop") == "loc_anchor" for x in p.patches)
+            and _legend_hugs_title(p.manifest, e["gid"])
+        }
+    for gid in sorted({b["legend"] for b in legend_issues(p.manifest)} | set(force) | hugging):
 
         def clear(gid: str = gid) -> bool:
             return not any(b["legend"] == gid for b in legend_issues(p.manifest)) and (
-                _legend_inside_figure(p.manifest, gid)
+                _legend_inside_figure(p.manifest, gid, above_ok=grow)
+                and not (grow and _legend_hugs_title(p.manifest, gid))
             )
 
         if gid not in force and clear():
@@ -680,6 +769,9 @@ def _fix_legends(p: Panel, force: dict[str, list[dict]] | None = None) -> bool:
             if clear():
                 moved = moved or trial != p.patches
                 p.patches = trial
+                at = next((x["value"] for x in cand if x["prop"] == "loc_anchor"), None)
+                over = bool(at) and gid not in force and at[1] > LEGEND_OUTSIDE_ANCHOR[1]
+                (p.legend_over.add if over else p.legend_over.discard)(gid)
                 placed = True
                 break
         if not placed:
@@ -1413,7 +1505,7 @@ def plan(
                 # 字号修到规范后图例变宽、被挤出轴外压住刻度，或本来就压着数据：先给图例换位置，挪不开留给 `check` 判（ADR 0199 §六）。
                 # 放在每一轮渲染之后：换到轴外上方会多占一条装饰，下一轮求解器按真实占位重排
                 phase_of[id(p)] = f"legend{rnd}"
-                _fix_legends(p)
+                _fix_legends(p, grow=True)
                 if rnd == 1 and do_spec and p.specfix_ok is False:
                     # 规范修正没修成：多半是「字号提上去图例会压住数据」被它自己的核对拦下。图例先停到轴外上方（不压数据）、
                     # 让规范修正放开手脚，修完再给图例找位置（先试放回原位）
@@ -1421,7 +1513,7 @@ def plan(
                     if parked:
                         spec_fix()
                         _render(p, p.patches)
-                        _fix_legends(p, force=parked)
+                        _fix_legends(p, force=parked, grow=True)
                 if rnd == 1:
                     spec_done[p.key] = list(p.patches)
                 return changed
@@ -1565,7 +1657,23 @@ def plan(
         # 等比例轴的图本来就不计对齐（`check` 已排除），所以这里任何一条没过都是真没排好
         refs_bad: list[str] = []
         # 图例挪不开（图内重叠是硬条件）：只点名这几张图，界面换一句「图例压住了……」（`why`）
-        legend_refs = tuple(dict.fromkeys(b["ref"] for b in bad if b["metric"] == "legend_overlap"))
+        # 停在轴外上方、最后还是没腾出地方（出图框）的，根子同样是图例放不下
+        stuck = {
+            p.key
+            for p in panels
+            if any(
+                not _legend_inside_figure(p.manifest, x["gid"])
+                for x in p.patches
+                if x.get("prop") == "loc_anchor" and x.get("value")
+            )
+        }
+        legend_refs = tuple(
+            dict.fromkeys(
+                b["ref"]
+                for b in bad
+                if b["metric"] == "legend_overlap" or (b["metric"] == "edge" and b["ref"] in stuck)
+            )
+        )
         if legend_refs:
             raise QuickLayoutError(
                 "not_converged", "legend_overlap", legend_refs, why="legend_overlap"

@@ -11087,7 +11087,7 @@ export default interface Resources {
       "quickLayoutIntentShape": "没能按所说的顺序排版，已按图的位置排好",
       "quickLayoutIntentSpan": "主图放不下跨格，已按普通网格排好",
       "quickLayoutLegendOverlap": "「{{name}}」的图例压住了图中的数据或刻度，自动避让后仍有重叠，本次未作改动。",
-      "quickLayoutNoteColumns_other": "文字较多，已改为 {{count}} 列排版",
+      "quickLayoutNoteColumns_other": "为避免内容重叠，已改为 {{count}} 列排版",
       "quickLayoutNoteEqualAspect": "图 {{label}} 是等比例坐标，没参与轴线对齐",
       "quickLayoutNoteInFigure": "这次排的是图内子图",
       "quickLayoutNoteSpecNotFixed": "图 {{label}} 还有几处字号没修到规范，可在「问题」里看",

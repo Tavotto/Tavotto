@@ -1211,7 +1211,7 @@
     "quickLayoutUnavailable": "{{pro}} 组件暂时没有响应，请稍后重试。",
     "quickLayoutShowFigure": "查看该图",
     "quickLayoutRefit": "自动调整画布",
-    "quickLayoutNoteColumns_other": "文字较多，已改为 {{count}} 列排版",
+    "quickLayoutNoteColumns_other": "为避免内容重叠，已改为 {{count}} 列排版",
     "quickLayoutNoteEqualAspect": "图 {{label}} 是等比例坐标，没参与轴线对齐",
     "quickLayoutNoteSpecNotFixed": "图 {{label}} 还有几处字号没修到规范，可在「问题」里看",
     "quickLayoutSpecDone": "已按「{{spec}}」改了{{what}}",
