@@ -1827,6 +1827,7 @@
       "unclearAssistant": "指示が具体的でないため",
       "log_limit_declined": "対数軸の下限は元のままです",
       "vector": {
+        "detail_missing_other": "{{count}} 個の細部を描画できませんでした：{{names}}",
         "bad_op": "この項目の記述が正しくないため",
         "no_reason": "この項目は現在実行できません。キャンバスは変更されていません。",
         "unknown_object": "該当するオブジェクトが見つからないため",

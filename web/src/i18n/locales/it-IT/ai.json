@@ -1947,6 +1947,9 @@
       "unclearAssistant": "La richiesta non era abbastanza precisa",
       "log_limit_declined": "Limite inferiore dell’asse logaritmico invariato",
       "vector": {
+        "detail_missing_one": "Non è stato possibile disegnare {{count}} dettaglio: {{names}}",
+        "detail_missing_many": "Non è stato possibile disegnare {{count}} dettagli: {{names}}",
+        "detail_missing_other": "Non è stato possibile disegnare {{count}} dettagli: {{names}}",
         "bad_op": "Questa voce non è formulata correttamente",
         "no_reason": "Al momento non è possibile completare questa voce; la tela non è stata modificata.",
         "unknown_object": "Oggetto non trovato",

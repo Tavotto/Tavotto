@@ -1947,6 +1947,9 @@
       "unclearAssistant": "O pedido não é específico o suficiente",
       "log_limit_declined": "O limite inferior do eixo logarítmico foi mantido",
       "vector": {
+        "detail_missing_one": "Não foi possível desenhar {{count}} detalhe: {{names}}",
+        "detail_missing_many": "Não foi possível desenhar {{count}} detalhes: {{names}}",
+        "detail_missing_other": "Não foi possível desenhar {{count}} detalhes: {{names}}",
         "bad_op": "Este item não está em um formato válido",
         "no_reason": "Não é possível concluir este item no momento; a prancheta não foi alterada.",
         "unknown_object": "Não foi possível encontrar o objeto",

@@ -1234,3 +1234,18 @@ it('一句话改整张机理图：预览画整页，提醒不算「没改」且�
   expect(row.textContent).toContain(note)
   expect(row.querySelector('.truncate')).toBeNull()
 })
+
+it('补画没回来：清单里一行说缺几处和名字，悬停能看到整句', async () => {
+  const names = ['孔道剖面', '电极界面放大']
+  const key = await runToReady({ ...RESULT, unhandled: [{ reason: '', code: 'detail_missing', count: 2, names }] })
+  render(
+    <>
+      <Live k={key} />
+      <ChangePlanDialog />
+    </>,
+  )
+  act(() => useChangePlanStore.getState().openDialog(key))
+  const [row] = qa('[data-change-plan-unhandled]')
+  expect(row.textContent).toContain('有 2 处细节未能画出：')
+  for (const name of names) expect(row.getAttribute('title')).toContain(name)
+})

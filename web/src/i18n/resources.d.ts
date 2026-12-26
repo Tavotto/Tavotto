@@ -435,6 +435,7 @@ export default interface Resources {
           "bad_op": "这条改动的写法有误",
           "bad_point": "标注的方位写法有误",
           "bad_value": "给出的值不可用",
+          "detail_missing_other": "有 {{count}} 处细节未能画出：{{names}}",
           "duplicate_name": "同一批标注里有两个同名的",
           "duplicate_target": "同一个对象被改了两次",
           "kernel_unavailable": "本机缺少所需组件，无法进行这类改动",

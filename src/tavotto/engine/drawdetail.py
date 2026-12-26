@@ -113,13 +113,29 @@ def same_name(name: str) -> str:
 
 
 def missing_note(names: list[str]) -> dict:
-    """首稿代替成稿时，方案里如实说缺了哪几处。文案是草稿，待维护者定。"""
-    said = "、".join(n.replace("_", " ") for n in names)
+    """首稿代替成稿时，方案里如实说缺了哪几处。话由界面按 `code` 说（多语言），这里只给名字。"""
     return {
         "code": "detail_missing",
+        "reason": "",
         "count": len(names),
-        "reason": f"有 {len(names)} 处细节没有画出来：{said}",
+        "names": [n.replace("_", " ") for n in names],
     }
+
+
+def unpainted(svg: str, names_asked: list[str], prepare: Prepare) -> list[str]:
+    """这些部件里图上仍然没画出来的（组不在了，或在但什么都没画）。"""
+    text, names = prepare(svg)
+    try:
+        got = svgimport.import_svg(text, names=True)
+    except svgimport.SvgImportError:
+        return list(names_asked)
+    painted = set(got.get("group_instances", {}))
+    drawn = {
+        same_name(names.get(e.get("id"), ""))
+        for e in _tree(text).iter()
+        if _tag(e) == "g" and e.get("id") in painted
+    }
+    return [n for n in names_asked if same_name(n) not in drawn]
 
 
 def hollow(svg: str, names_asked: set[str], prepare: Prepare) -> bool:

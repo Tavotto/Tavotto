@@ -140,14 +140,16 @@ def test_a_declaration_without_a_recognised_reason_is_ignored(keep):
     assert fills(plan(dots("#00ff00", keep=keep))) != ["#00ff00"]
 
 
-def test_listing_everything_drops_the_whole_declaration_and_says_so():
-    many = ["#%02x0000" % (255 - 9 * i) for i in range(drawtone.MAX_KEEP + 1)]
-    listed = "; ".join(f"{c}:user" for c in many)
+def test_listing_too_much_keeps_the_first_ones_as_written_and_says_so():
+    many = ["#%02x0000" % (255 - 5 * i) for i in range(drawtone.MAX_KEEP + 3)]
+    listed = "; ".join(f"{c}:user" for c in reversed(many))
     svg = dots(*many, keep=listed)
-    assert drawtone.declared(svg) == frozenset() and drawtone.notes(svg)
-    assert fills(plan(svg))[0] != many[0]
-    within = "; ".join(f"{c}:user" for c in many[: drawtone.MAX_KEEP])
-    assert fills(plan(dots(*many, keep=within)))[0] == many[0]
+    assert drawtone.MAX_KEEP == 24
+    assert drawtone.declared(svg) == frozenset(list(reversed(many))[:24])
+    assert "前 24 种" in drawtone.notes(svg)[0]
+    got = fills(plan(svg))
+    assert got[3:] == many[3:] and got[0] != many[0]
+    within = "; ".join(f"{c}:user" for c in many[:24])
     assert not drawtone.notes(dots(*many, keep=within))
 
 

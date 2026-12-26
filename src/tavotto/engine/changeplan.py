@@ -4606,8 +4606,15 @@ def revise_drawing(
     after = svgdraw.findings(svgdraw.drawn_objects(svg, page), page)
     if len(after) > len(geometry) or _links_worse(drawing["svg"], svg, page, votes):
         return first
+    unhandled = []
+    for u in first["unhandled"]:
+        if u.get("code") != "detail_missing":
+            unhandled.append(u)
+        # 复核时模型可能把缺的部件补上了：只留下仍然没画出来的
+        elif still := drawdetail.unpainted(svg, u["names"], svgdraw.detail_source):
+            unhandled.append(drawdetail.missing_note(still))
     # 首次审图修正后仍需保留每个部件的最低可见实例数，供后续复核使用。
-    return {**new, "unhandled": first["unhandled"], "drawing": {**drawing, "svg": svg}}
+    return {**new, "unhandled": unhandled, "drawing": {**drawing, "svg": svg}}
 
 
 def ask_layout_arrange(

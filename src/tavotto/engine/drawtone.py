@@ -22,8 +22,8 @@ LEVELS = ((65, 150), (75, 185), (85, 220))
 DISTINCT = 10.0
 KEEP_RATIO = 0.7
 ENOUGH = 18.0
-#: `data-keep` 最多认几种颜色。超过就整份不认，防止把所有颜色都列进去。
-MAX_KEEP = 12
+#: `data-keep` 最多认几种颜色：超出的按书写顺序舍掉后面的，防止把所有颜色都列进去。
+MAX_KEEP = 24
 REASONS = frozenset(
     "user reference canvas fluorescence indicator scale regulation standard".split()
 )
@@ -56,30 +56,30 @@ def said(instruction: object) -> frozenset[str]:
     return frozenset(found)
 
 
-def _declaration(svg: object) -> set[str]:
+def _declaration(svg: object) -> list[str]:
+    """根标签 `data-keep` 里认得的颜色，按书写顺序、去重。"""
     root = _ROOT.search(svg) if isinstance(svg, str) else None
     attr = _KEEP.search(root[0]) if root else None
-    listed = set()
+    listed = {}
     for entry in (attr[1] or attr[2] or "").split(";") if attr else ():
         colour, _, reason = entry.strip().partition(":")
         if _HEX.fullmatch(colour.strip()) and reason.strip().lower() in REASONS:
-            listed.add(_hex6(colour.strip()))
-    return listed
+            listed[_hex6(colour.strip())] = None
+    return list(listed)
 
 
 def declared(svg: object) -> frozenset[str]:
-    listed = _declaration(svg)
-    return frozenset(listed) if len(listed) <= MAX_KEEP else frozenset()
+    return frozenset(_declaration(svg)[:MAX_KEEP])
 
 
 def notes(svg: object) -> list[str]:
-    """给看图复核 / 宿主的提示：声明超限被整份弃用时说一声。"""
+    """给看图复核 / 宿主的提示：声明超限、后面的没采用时说一声。"""
     n = len(_declaration(svg))
     if n <= MAX_KEEP:
         return []
     return [
-        f"`data-keep` 列了 {n} 种颜色，超过 {MAX_KEEP} 种，整份没有采用。"
-        "只列用户点名的和本身有含义的颜色。"
+        f"`data-keep` 列了 {n} 种颜色，只采用了前 {MAX_KEEP} 种。"
+        "只列用户点名的和本身有含义的颜色，要紧的写在前面。"
     ]
 
 

@@ -1827,6 +1827,7 @@
       "unclearAssistant": "요청이 충분히 구체적이지 않아 변경하지 않았습니다",
       "log_limit_declined": "로그 축 하한을 그대로 두어 이 항목은 변경하지 않았습니다",
       "vector": {
+        "detail_missing_other": "세부 {{count}}곳을 그리지 못했습니다: {{names}}",
         "bad_op": "이 항목의 형식이 올바르지 않아 변경하지 않았습니다",
         "no_reason": "지금은 이 항목을 완료할 수 없어 캔버스를 변경하지 않았습니다.",
         "unknown_object": "해당 객체를 찾을 수 없어 변경하지 않았습니다",

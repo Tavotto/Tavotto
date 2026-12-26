@@ -314,7 +314,7 @@ def test_a_usable_first_sheet_survives_a_failed_second_answer(monkeypatch, secon
     assert out["ops"] == [op(out["drawing"]["svg"])]
     assert vp.plan(CANVAS, out["ops"])["ok"]
     (note,) = out["unhandled"]
-    assert note["code"] == "detail_missing" and note["count"] == 1 and "剖面" in note["reason"]
+    assert note == {"code": "detail_missing", "reason": "", "count": 1, "names": ["剖面"]}
 
 
 @pytest.mark.parametrize(
@@ -361,3 +361,22 @@ def test_the_limits_are_told_to_the_model():
     offer = svgdraw.offer_block(PAGE)
     for number in (drawdetail.MAX_SHEET_CHARS, drawdetail.MAX_FILL_CHARS, drawdetail.MAX_PARTS):
         assert str(number) in offer
+
+
+@pytest.mark.parametrize("filled", [True, False])
+def test_the_review_drops_the_missing_note_only_for_parts_it_drew(monkeypatch, filled):
+    edit = (
+        {"old": '<g id="剖面"></g>', "new": f'<g id="剖面">{INSET}</g>'}
+        if filled
+        else {"old": ">Proposed mechanism<", "new": ">Mechanism<"}
+    )
+    calls = run(
+        monkeypatch,
+        answer(PLAIN_SHEET),
+        cp.PlanFailure("change_plan_model_timeout", "t"),
+        {"links": [{"n": 1, "ok": True, "why": "ok"}], "edits": [edit]},
+    )
+    out = cp.ask_vector_edits("分区", CANVAS, draw=True)
+    revised = cp.revise_drawing(out["drawing"], out, "分区", CANVAS)
+    assert len(calls) == 3 and revised is not out
+    assert [u["names"] for u in revised["unhandled"]] == ([] if filled else [["剖面"]])

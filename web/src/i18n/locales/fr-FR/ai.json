@@ -1947,6 +1947,9 @@
       "unclearAssistant": "La demande était trop imprécise",
       "log_limit_declined": "La limite de l’axe logarithmique a été conservée",
       "vector": {
+        "detail_missing_one": "{{count}} détail n’a pas pu être dessiné : {{names}}",
+        "detail_missing_many": "{{count}} détails n’ont pas pu être dessinés : {{names}}",
+        "detail_missing_other": "{{count}} détails n’ont pas pu être dessinés : {{names}}",
         "bad_op": "Cet élément est mal formulé",
         "no_reason": "Cet élément ne peut pas être traité pour le moment ; le canevas n’a pas été modifié.",
         "unknown_object": "Objet introuvable",
