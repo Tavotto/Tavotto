@@ -3599,6 +3599,14 @@ def _record_changes(
             if canonical.get(("axes_0.legend", "labelspacing")) == 0:
                 height = initial_height
             height += dy
+            if legend_box.pitch_from_height:
+                size = ("axes_0.legend", "fontsize")
+                saved = legend_box.bottom - legend_box.top
+                target_height += round(
+                    (saved - initial_height)
+                    * requested.get(size, canonical[size])
+                    / canonical[size]
+                )
             if legend_box.font_scaled or legend_box.font_relative_keys or legend_box.rows_fill:
                 # A linked worksheet label can outgrow its cached rectangle. Keep
                 # the live anchor displacement and store the new measured height.
