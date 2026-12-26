@@ -35,6 +35,44 @@ from tavotto.svgcoord import apply, viewbox_to_pt
 _MAX_LABEL_PT = 72.0
 
 
+@contextmanager
+def _measured_xheight():
+    """上下标按字形实测的 x 高摆放，与 matplotlib 3.11 一致。
+
+    3.11 之前的 ``get_xheight`` 把 PCLT 表里的 xHeight 换算错（Arial 带这张表）：上标抬得过高、
+    下标压得过低。只在画这一张图期间替换；公式与文字量度的缓存前后都清掉，两种结果不串用。
+    """
+    import matplotlib
+
+    if matplotlib.__version_info__[:2] >= (3, 11):
+        yield
+        return
+    from matplotlib import _mathtext, mathtext, text as mtext
+
+    original = _mathtext.TruetypeFonts.get_xheight
+
+    def measured(self, fontname, fontsize, dpi):
+        font = self._get_font(fontname)
+        if font.get_sfnt_table("pclt") is None or not chartlooks.applies("script_xheight"):
+            return original(self, fontname, fontsize, dpi)
+        return self.get_metrics(
+            fontname, matplotlib.rcParams["mathtext.default"], "x", fontsize, dpi
+        ).iceberg
+
+    def forget():
+        mathtext.MathTextParser._parse_cached.cache_clear()
+        if cached := getattr(mtext, "_get_text_metrics_with_cache_impl", None):
+            cached.cache_clear()
+
+    forget()
+    _mathtext.TruetypeFonts.get_xheight = measured
+    try:
+        yield
+    finally:
+        _mathtext.TruetypeFonts.get_xheight = original
+        forget()
+
+
 def _apply_source_text_defaults(model):
     """来源工程没写字体的文字按它自己的程序默认排版，否则落到绘图库的字体，字宽和位置都跟着偏。
 
@@ -336,6 +374,7 @@ def scaffold_fragment(
         ) as orders,
         matplotlib.rc_context(drawing),
         chartlooks.without(former_looks) as looks,
+        _measured_xheight(),
     ):
         _apply_source_text_defaults(model)
         result = _scaffold_fragment(

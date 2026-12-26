@@ -413,3 +413,26 @@ def test_line_spacing_that_cannot_be_worked_out_is_ordinary(monkeypatch):
     _, chart, _, notices = originchart.import_page(MARKUP.read_bytes(), ENGINE, page="Italic")
     assert "text_appearance" in notices
     assert all(item["runs"]["pitch"] == pytest.approx([1.233]) for item in chart["model"]["texts"])
+
+
+def _script_baselines(svg, text):
+    """逐字排的上下标行的基线纵坐标：外层平移加上 ``tspan`` 自己的偏移。"""
+    groups = re.findall(
+        r'<g transform="translate\([\d.]+ ([\d.]+)\)"[^>]*>\s*<text[^>]*>(.*?)</text>', svg, re.S
+    )
+    return [
+        float(y) + float(re.search(r'\by="(-?[\d.]+)"', body)[1])
+        for y, body in groups
+        if "".join(re.findall(r">([^<]*)</tspan>", body)) == text
+    ]
+
+
+def test_a_superscript_line_sits_where_it_does_on_every_matplotlib(project):
+    # Under 页右侧：第一行是上标 alpha。3.11 之前的 matplotlib 按 Arial 的 PCLT 表把它多抬约 12 pt。
+    client = project[0]
+    file, imported, _, item = _note(client, "Under", "$^{\\mathrm{alpha}}$\nbeta)")
+    svg = _render(client, imported["chart"], imported["overrides"], file=file)["svg"]
+    size, (pitch,) = item["fontsize"], item["runs"]["pitch"]
+    (raised,) = _script_baselines(svg, "alpha")
+    # 两行基线相距一个行距，上标再抬 0.388 em；3.8 到 3.11 画出来应当相同。
+    assert item["y"] - raised == pytest.approx((pitch + 0.388) * size, abs=0.5)

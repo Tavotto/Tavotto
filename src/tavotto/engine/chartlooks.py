@@ -25,6 +25,7 @@ ORDER = (
     "box_ink",
     "bar_ramp",
     "bare_floor",
+    "script_xheight",
 )
 
 _applied: set[str] = set()
