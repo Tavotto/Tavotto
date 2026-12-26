@@ -873,13 +873,34 @@ _DIFFERENCE = re.compile(
 )
 
 
+# 名字中要有完整的统计量，不能只凭 d、g、delta 猜。
+_STANDARDIZED_DIFFERENCE = re.compile(
+    r"(?<![a-z])(?:cohen(?:['’]?s)?[ _-]+d|hedges(?:['’]s?)?[ _-]+g|glass(?:['’]s?)?[ _-]+(?:delta|Δ))(?![a-z])",
+    re.I,
+)
+_INTERVAL_LEVEL = re.compile(r"(\d+(?:\.\d+)?)\s*[%％]")
+_CREDIBLE = re.compile(r"credible", re.I)
+
+
 def interval_names(nums: Sequence[str]) -> tuple[str, str, str] | None:
     """`(估计值, 下限, 上限)` 三列的名字；认不准 = None。上下限要各恰好一列、名字里写明是置信区间（`CI Low`、`LCL`、`95% 置信下限`）：
     只写 `Lower` / `Upper` 不认（可能是范围、一致性界限）。估计值要恰好一列写着估计 / 效应 / 比值 / 差值。"""
     lo = [c for c in nums if _CI.search(c) and _LOW.search(c) and not _HIGH.search(c)]
     hi = [c for c in nums if _CI.search(c) and _HIGH.search(c) and not _LOW.search(c)]
-    est = [c for c in nums if _ESTIMATE.search(c) and not _CI.search(c)]
-    return (est[0], lo[0], hi[0]) if len(lo) == len(hi) == len(est) == 1 else None
+    est = [
+        c
+        for c in nums
+        if (_ESTIMATE.search(c) or _STANDARDIZED_DIFFERENCE.search(c)) and not _CI.search(c)
+    ]
+    if len(lo) != 1 or len(hi) != 1 or len(est) != 1:
+        return None
+    # 不能把不同置信水平，或后验可信区间与置信区间的两端拼在一起。
+    if bool(_CREDIBLE.search(lo[0])) != bool(_CREDIBLE.search(hi[0])):
+        return None
+    levels = {float(level) for c in (lo[0], hi[0]) for level in _INTERVAL_LEVEL.findall(c)}
+    if len(levels) > 1:
+        return None
+    return est[0], lo[0], hi[0]
 
 
 _NULL_COLUMN = re.compile(
@@ -905,7 +926,7 @@ def null_value(est: str, lows: Sequence[float | None]) -> str | None:
         if _LOGGED.search(est):
             return "null_zero"
         return "null_one" if lows and all(v is not None and v > 0 for v in lows) else None
-    return "null_zero" if _DIFFERENCE.search(est) else None
+    return "null_zero" if _DIFFERENCE.search(est) or _STANDARDIZED_DIFFERENCE.search(est) else None
 
 
 # --------------------------------------------------------------------------- Bland-Altman（两种方法的差值对均值）
