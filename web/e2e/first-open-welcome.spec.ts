@@ -188,8 +188,10 @@ test(
         async () => {
           if ((await objects(page).count()) === 9) return true
           if (await card(page).count()) {
-            const label = ((await primary(page).textContent().catch(() => '')) ?? '').trim()
-            if (['复制修复说明', '重新检查', '重新运行', '打开并运行'].includes(label)) await primary(page).click().catch(() => undefined)
+            // 重跑成功时卡会在任意两步之间自己收起：`textContent()` / `click()` 会一直等那个已经没了的按钮，
+            // 把整个 poll 卡到用例超时（图早就到了画布上）。所以先用不等待的 `count()` 认按钮，点击另限时，点空了下一轮重看
+            const action = primary(page).filter({ hasText: /^\s*(复制修复说明|重新检查|重新运行|打开并运行)\s*$/ })
+            if (await action.count()) await action.click({ timeout: 5_000 }).catch(() => undefined)
           }
           return false
         },
