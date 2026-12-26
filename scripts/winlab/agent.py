@@ -17,6 +17,7 @@ import argparse
 import base64
 import contextlib
 import datetime as _dt
+import functools
 import hashlib
 import json
 import os
@@ -3278,9 +3279,9 @@ def installer_required_steps(upgrade: bool) -> list[str]:
 
     req = ["preflight:identity"]
     if upgrade:
-        req += ["install:from", "registry:from", *layout("from"), "smoke:from"]
+        req += ["install:from", "registry:from", "channel:from", *layout("from"), "smoke:from"]
         req += ["user-data-before-upgrade"]
-    req += ["install:new", "registry:new", *layout("new")]
+    req += ["install:new", "registry:new", "channel:new", *layout("new")]
     if upgrade:
         req += ["version-changed", "target-version", "uninstall-entry-single", "state-key-kept"]
         req += ["user-data-dir:config"]
@@ -3541,7 +3542,7 @@ def pick_user_data_dir(
     return str(PureWindowsPath(root) / expected), "absent (the product creates it on first run)"
 
 
-def resolve_installer_user_dirs(env: dict, listdir=os.listdir) -> dict:
+def resolve_installer_user_dirs(env: dict, listdir=os.listdir, expected: str = "Tavotto") -> dict:
     out: dict = {}
     for key, var in (("config", "APPDATA"), ("data", "LOCALAPPDATA")):
         root = env.get(var) or ""
@@ -3552,7 +3553,7 @@ def resolve_installer_user_dirs(env: dict, listdir=os.listdir) -> dict:
             names = [n for n in listdir(root)]
         except OSError:
             names = []
-        out[key] = pick_user_data_dir(names, root)
+        out[key] = pick_user_data_dir(names, root, expected)
     return out
 
 
@@ -3694,7 +3695,9 @@ def run_installer_task(lab: Lab, run_dir: Path, env: dict, package: str, frm: st
             "packages": packages,
             "unverified_steps": ["every installer step (nothing was run)"],
         }
+    # 两个通道的目录都交给脚本：用哪一套由装出来的那一份决定（ADR 0234），不靠包名猜
     dirs = resolve_installer_user_dirs(env)
+    beta_dirs = resolve_installer_user_dirs(env, expected="Tavotto Beta")
     target = expected_target_version(lab)
     pwsh = r"C:\Program Files\PowerShell\7\pwsh.exe"
     script = Path(__file__).resolve().parent / "installer-check.ps1"
@@ -3721,6 +3724,10 @@ def run_installer_task(lab: Lab, run_dir: Path, env: dict, package: str, frm: st
         dirs["config"][0] or "",
         "-DataDir",
         dirs["data"][0] or "",
+        "-BetaConfigDir",
+        beta_dirs["config"][0] or "",
+        "-BetaDataDir",
+        beta_dirs["data"][0] or "",
     ]
     if target and frm:
         argv += ["-ExpectVersion", target]
@@ -3741,6 +3748,11 @@ def run_installer_task(lab: Lab, run_dir: Path, env: dict, package: str, frm: st
         exit_code=step.get("exit_code"),
         timed_out=bool(step.get("timed_out")),
     )
+    if any(
+        s.get("step") == "channel:new" and str(s.get("detail", "")).startswith("channel=beta ")
+        for s in steps
+    ):
+        dirs = beta_dirs
     for label in ("from", "new"):
         v = _version_from_steps(steps, f"registry:{label}")
         if v and label in packages:
@@ -4080,8 +4092,9 @@ def _hkcu_installs() -> list[dict]:
             except OSError:
                 break
             i += 1
-            with winreg.OpenKey(root, name) as k:
-                vals = {}
+            vals = {}
+            # 卸载器正在跑时，项可能在枚举到打开之间就没了
+            with contextlib.suppress(OSError), winreg.OpenKey(root, name) as k:
                 for v in ("DisplayName", "DisplayVersion", "InstallLocation"):
                     with contextlib.suppress(OSError):
                         vals[v] = winreg.QueryValueEx(k, v)[0]
@@ -4108,16 +4121,41 @@ def install_package(setup: Path) -> dict:
     }
 
 
+#: 等一次静默卸载收尾的轮询次数（每次 0.5 s）
+UNINSTALL_WAIT_POLLS = 240
+
+
 def uninstall_all() -> bool:
     for ent in _hkcu_installs():
-        u = Path(ent["InstallLocation"]) / "uninstall.exe"
+        loc = ent["InstallLocation"]
+        u = Path(loc) / "uninstall.exe"
         if u.exists():
             subprocess.run([str(u), "/S"], capture_output=True, timeout=600)
-            for _ in range(120):  # NSIS 卸载器会从 %TEMP% 重新拉起自己：等目录真的没了
-                if not u.exists():
+            # NSIS 卸载器会从 %TEMP% 重新拉起自己。卸载段先删 uninstall.exe，之后才删快捷方式、最后删卸载登记：
+            # 只等文件消失就收场，任务结束时会把还在跑的卸载器一起结束掉，留下登记与快捷方式
+            for _ in range(UNINSTALL_WAIT_POLLS):
+                if not u.exists() and all(e["InstallLocation"] != loc for e in _hkcu_installs()):
                     break
                 time.sleep(0.5)
     return not _hkcu_installs()
+
+
+def _reports_unclean_uninstall(task):
+    """任务收尾那次 `uninstall_all()` 没卸干净时写进结论（不改 result）。被包的任务把它的返回值放进 `cleanup`。"""
+
+    @functools.wraps(task)
+    def run(*args, **kwargs):
+        cleanup: list[bool] = []
+        out = task(*args, cleanup=cleanup, **kwargs)
+        if not all(cleanup):
+            left: list[str] = []
+            with contextlib.suppress(ImportError, OSError):
+                left = sorted(str(e.get("DisplayName")) for e in _hkcu_installs())
+            out["uninstall_left"] = left
+            out["summary"] = f"{out.get('summary', '')}；清理失败：最终卸载未卸干净 {left}"
+        return out
+
+    return run
 
 
 def webview2_policy_ok(shell: Path) -> bool:
@@ -4176,7 +4214,10 @@ def ensure_msedgedriver(lab: Lab, env: dict) -> tuple[Path | None, str]:
     return drv, rt
 
 
-def run_desktop_window_task(lab: Lab, run_id: str, run_dir: Path, env: dict, package: str) -> dict:
+@_reports_unclean_uninstall
+def run_desktop_window_task(
+    lab: Lab, run_id: str, run_dir: Path, env: dict, package: str, *, cleanup: list[bool]
+) -> dict:
     setup, err = package_path(lab, package)
     if err:
         return {"result": "environment_unavailable", "summary": err}
@@ -4235,7 +4276,7 @@ def run_desktop_window_task(lab: Lab, run_id: str, run_dir: Path, env: dict, pac
         ]
         step = run_in_gui(lab, run_id, argv, lab.repo, genv, run_dir / "evidence" / "pytest", 1800)
     finally:
-        uninstall_all()
+        cleanup.append(uninstall_all())
     if step.get("gui") == "no_interactive_session":
         return {
             "result": "environment_unavailable",
@@ -7216,7 +7257,10 @@ def matrix_leg_argv(
     ]
 
 
-def run_env_matrix_task(lab: Lab, run_dir: Path, env: dict, package: str) -> dict:
+@_reports_unclean_uninstall
+def run_env_matrix_task(
+    lab: Lab, run_dir: Path, env: dict, package: str, *, cleanup: list[bool]
+) -> dict:
     setup, err = package_path(lab, package)
     if err:
         return {"result": "environment_unavailable", "summary": err}
@@ -7274,7 +7318,7 @@ def run_env_matrix_task(lab: Lab, run_dir: Path, env: dict, package: str) -> dic
                 }
             )
     finally:
-        uninstall_all()
+        cleanup.append(uninstall_all())
     for name, why in sorted(broken.items()):
         legs.append({"leg": name, "result": "environment_unavailable", "reason": why})
     overall = av.aggregate([leg["result"] for leg in legs])
@@ -7430,7 +7474,10 @@ def stage_pro_license(lab: Lab, dest: Path, mode: str, environ: dict | None = No
     return {"ok": True, "source": label, "candidates": facts}
 
 
-def run_pro_license_task(lab: Lab, run_dir: Path, env: dict, package: str, mode: str) -> dict:
+@_reports_unclean_uninstall
+def run_pro_license_task(
+    lab: Lab, run_dir: Path, env: dict, package: str, mode: str, *, cleanup: list[bool]
+) -> dict:
     if mode not in PRO_LICENSE_MODES:
         return {"result": "error", "summary": f"bad mode {mode!r}"}
     setup, err = package_path(lab, package)
@@ -7485,7 +7532,7 @@ def run_pro_license_task(lab: Lab, run_dir: Path, env: dict, package: str, mode:
         # 授权副本一律删：驱动里的数据目录自己也删一遍，这里再核对一次
         shutil.rmtree(staged, ignore_errors=True)
         shutil.rmtree(run_dir / "work" / "pro-license", ignore_errors=True)
-        uninstall_all()
+        cleanup.append(uninstall_all())
     residual = staged.exists() or (run_dir / "work" / "pro-license").exists()
     try:
         got = json.loads(out.read_text(encoding="utf-8"))

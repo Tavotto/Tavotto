@@ -19,6 +19,9 @@ param(
   # Resolved by the agent (agent.pick_user_data_dir), never by wildcard: exact %APPDATA%\Tavotto and %LOCALAPPDATA%\Tavotto.
   [string]$ConfigDir = '',
   [string]$DataDir = '',
+  # Same two dirs for the beta channel (ADR 0234: %APPDATA% / %LOCALAPPDATA% "Tavotto Beta").
+  [string]$BetaConfigDir = '',
+  [string]$BetaDataDir = '',
   # Version the new package must report (agent reads it from the checked-out tauri.conf.json); empty = not checked.
   [string]$ExpectVersion = '',
   [string]$RunId = 'norun',
@@ -26,6 +29,11 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $Uninst = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+# Per-channel names (ADR 0234), keyed by the DisplayName the installed package registered.
+$Channels = @{
+  'Tavotto'      = @{ id = 'stable'; stateKey = 'HKCU:\Software\Tavotto\Tavotto'; marker = 'Tavotto\reinstall-marker' }
+  'Tavotto Beta' = @{ id = 'beta'; stateKey = 'HKCU:\Software\Tavotto\Tavotto Beta'; marker = 'Tavotto Beta\reinstall-marker' }
+}
 
 # Write straight to the console stream: functions below also return values, and anything
 # put on the pipeline inside them would be swallowed into those return values.
@@ -94,6 +102,24 @@ function Test-LicenseLayout([string]$loc, [string]$label) {
   $oldOk = $oldFile -and [bool](Select-String -LiteralPath $old -Pattern 'GNU AFFERO' -Quiet)
   if ($label -eq 'from') { $ok = $txtOk -or $oldOk } else { $ok = $txtOk -and -not $oldFile }
   return [pscustomobject]@{ ok = [bool]$ok; detail = "LICENSE.txt AGPL=$txtOk; old LICENSE file present=$oldFile" }
+}
+
+# The channel is what the installed package says it is. A release file name (Tavotto-<ver>-... / Tavotto-Beta-...) has
+# to agree with it, so a stable-named package that installs as the beta is red instead of being judged as a beta.
+function Resolve-Channel($inst, [string]$package, [string]$label) {
+  $name = "$($inst.reg.DisplayName)"
+  $leaf = Split-Path $package -Leaf
+  $named = if ($leaf -match '^Tavotto-Beta-') { 'beta' } elseif ($leaf -match '^Tavotto-\d') { 'stable' } else { '' }
+  $ch = $Channels[$name]
+  if (-not $ch) { Emit "channel:$label" $false "unknown DisplayName=$name package=$leaf"; throw 'unknown product channel' }
+  Emit "channel:$label" ((-not $named) -or $named -eq $ch.id) "channel=$($ch.id) DisplayName=$name package=$leaf"
+  return $ch
+}
+
+# A beta package is the source version, stamped -beta.N by the release run (ADR 0234). Stable must match exactly.
+function Test-TargetVersion([string]$registry, [string]$expected, [string]$channelId) {
+  if ($channelId -eq 'beta') { return $registry -match ('^' + [regex]::Escape($expected) + '(-beta\.[0-9]+)?$') }
+  return $registry -eq $expected
 }
 
 function Check-Layout($inst, [string]$label) {
@@ -170,19 +196,32 @@ function Uninstall-All([string]$label, [bool]$onlyOwned = $false) {
 # ADR 0237: a real uninstall disconnects the AI editors, an in-place upgrade does not. /P (passive) takes the same
 # path as a manual upgrade: the installer runs the old uninstaller first, without /UPDATE. The user profile is
 # redirected so no real editor config on this machine is touched.
-function Check-Hosts([string]$side, [string]$loc) {
+# The beta never writes an editor config (ADR 0234): connect answers error_code=beta_channel and every later step
+# expects the file byte for byte as it was.
+function Check-Hosts([string]$side, [string]$loc, $channel) {
   $cli = Join-Path (Split-Path $side -Parent) 'tavotto-cli.exe'
   $fake = Join-Path ([IO.Path]::GetTempPath()) "winlab-hosts-$PID"; $cfg = Join-Path $fake '.cursor\mcp.json'
   # NSIS resolves $APPDATA through the redirected profile, so the marker normally lands under $fake
-  $ran = @((Join-Path $fake 'AppData\Roaming'), [Environment]::GetFolderPath('ApplicationData')) | ForEach-Object { Join-Path $_ 'Tavotto\reinstall-marker' }
+  $ran = @((Join-Path $fake 'AppData\Roaming'), [Environment]::GetFolderPath('ApplicationData')) | ForEach-Object { Join-Path $_ $channel.marker }
   New-Item -ItemType Directory -Force (Split-Path $cfg -Parent) | Out-Null
   Set-Content $cfg '{"mcpServers":{"other":{"command":"x"}}}' -Encoding ascii
   $real = $env:USERPROFILE
+  $beta = $channel.id -eq 'beta'
+  $seeded = (Get-FileHash $cfg -Algorithm SHA256).Hash
+  $untouched = { (Get-FileHash $cfg -Algorithm SHA256).Hash -eq $seeded }
+  $want = if ($beta) { 'other' } else { 'other,tavotto' }
   $servers = { (Get-Content $cfg -Raw | ConvertFrom-Json).mcpServers.PSObject.Properties.Name -join ',' }
   try {
     $env:USERPROFILE = $fake
     & $cli hosts connect cursor --json *> (Join-Path $Evidence 'hosts-connect.log')
-    Emit 'hosts-connected' ((& $servers) -eq 'other,tavotto') "servers=$(& $servers)"
+    if ($beta) {
+      $said = Get-Content (Join-Path $Evidence 'hosts-connect.log') -EA SilentlyContinue | Where-Object { $_ -like '{*' } | Select-Object -Last 1
+      $code = ''
+      try { $code = "$(($said | ConvertFrom-Json).error_code)" } catch { $code = 'unreadable' }
+      Emit 'hosts-connected' (($code -eq 'beta_channel') -and (& $untouched)) "beta: error_code=$code config_untouched=$(& $untouched)"
+    } else {
+      Emit 'hosts-connected' ((& $servers) -eq 'other,tavotto') "servers=$(& $servers)"
+    }
     Remove-Item $ran -Force -EA SilentlyContinue
     $p = Start-Process -PassThru $Setup -ArgumentList '/P'
     $done = $p.WaitForExit(600000)
@@ -191,11 +230,11 @@ function Check-Hosts([string]$side, [string]$loc) {
       Get-Process uninstall -EA SilentlyContinue | Where-Object { $_.Path -eq (Join-Path $loc 'uninstall.exe') } | Stop-Process -Force -EA SilentlyContinue
     }
     # the marker is written by the uninstaller: without it this step proves nothing
-    Emit 'hosts-kept:manual-upgrade' ($done -and ((Test-Path $ran) -contains $true) -and ((& $servers) -eq 'other,tavotto')) "finished=$done old_uninstaller_ran=$((Test-Path $ran) -contains $true) servers=$(& $servers)"
+    Emit 'hosts-kept:manual-upgrade' ($done -and ((Test-Path $ran) -contains $true) -and ((& $servers) -eq $want) -and ((-not $beta) -or (& $untouched))) "finished=$done old_uninstaller_ran=$((Test-Path $ran) -contains $true) servers=$(& $servers)"
     $u = Join-Path $loc 'uninstall.exe'
     Start-Process -Wait $u -ArgumentList '/S'
     foreach ($i in 1..240) { if (-not (Test-Path $u)) { break }; Start-Sleep -Milliseconds 500 }
-    Emit 'hosts-removed:uninstall' ((-not (Test-Path $u)) -and ((& $servers) -eq 'other')) "servers=$(& $servers)"
+    Emit 'hosts-removed:uninstall' ((-not (Test-Path $u)) -and ((& $servers) -eq 'other') -and ((-not $beta) -or (& $untouched))) "servers=$(& $servers)"
   } finally {
     $env:USERPROFILE = $real
     Remove-Item $ran -Force -EA SilentlyContinue
@@ -240,28 +279,32 @@ try {
   Uninstall-All 'before' $true
   # the installer remembers the last directory even after an uninstall: a test's deep temp directory would push
   # files past MAX_PATH, which a windowed install reports in a dialog nobody can see here
-  $mem = 'HKCU:\Software\tavotto\Tavotto'
-  if (-not (Test-Path $mem)) { New-Item $mem -Force | Out-Null }
-  Set-Item $mem ''
   # a windowed install stores its language; without it the old uninstaller asks for one and /P never finishes
-  Set-ItemProperty $mem 'Installer Language' '2052'
+  foreach ($mem in $Channels.Values.stateKey) {
+    if (-not (Test-Path $mem)) { New-Item $mem -Force | Out-Null }
+    Set-Item $mem ''
+    Set-ItemProperty $mem 'Installer Language' '2052'
+  }
   $pkgs = 'numpy,pandas,scipy,seaborn,PIL,matplotlib'
   if ($From) {
     $old = Install-Package $From 'from'
+    $oldChannel = Resolve-Channel $old $From 'from'
     $oldPaths = Check-Layout $old 'from'
     Smoke $oldPaths 'from' @('--expect-packages', $pkgs)
     # Two synthetic states (file-level): one in the config dir, one in the data dir (each only if it is outside the install dir).
-    foreach ($pair in @(@('config', $ConfigDir), @('data', $DataDir))) {
+    $userDirs = if ($oldChannel.id -eq 'beta') { @($BetaConfigDir, $BetaDataDir) } else { @($ConfigDir, $DataDir) }
+    foreach ($pair in @(@('config', $userDirs[0]), @('data', $userDirs[1]))) {
       $st = Place-State $pair[1] $pair[0] $old.loc
       if ($st) { $states += ,$st }
     }
     Emit 'user-data-before-upgrade' ($states.Count -gt 0) "$($states.Count) marker(s) placed"
   }
   $new = Install-Package $Setup 'new'
+  $channel = Resolve-Channel $new $Setup 'new'
   $paths = Check-Layout $new 'new'
   if ($From) {
     Emit 'version-changed' ($new.reg.DisplayVersion -ne $old.reg.DisplayVersion) "$($old.reg.DisplayVersion) -> $($new.reg.DisplayVersion)"
-    if ($ExpectVersion) { Emit 'target-version' ($new.reg.DisplayVersion -eq $ExpectVersion) "expected=$ExpectVersion registry=$($new.reg.DisplayVersion)" }
+    if ($ExpectVersion) { Emit 'target-version' (Test-TargetVersion $new.reg.DisplayVersion $ExpectVersion $channel.id) "expected=$ExpectVersion channel=$($channel.id) registry=$($new.reg.DisplayVersion)" }
     else { Emit 'target-version' $false 'no expected version supplied: target version NOT verified' 'unverified' }
     # The upgrade must take over the old install, not sit beside it: exactly one Tavotto* uninstall entry.
     $entries = @(Get-Installs)
@@ -270,7 +313,7 @@ try {
     # The installer state key HKCU\Software\<publisher>\<product> keeps working across a publisher change
     # (bundle.publisher was unset = 'tavotto' before 1.0, 'Tavotto' after; registry keys ignore case).
     # Its default value is the install folder (installer.nsi: WriteRegStr SHCTX MANUPRODUCTKEY "" INSTDIR).
-    $stateKey = 'HKCU:\Software\Tavotto\Tavotto'
+    $stateKey = $channel.stateKey
     $stateLoc = $null
     if (Test-Path $stateKey) { $stateLoc = (Get-Item $stateKey).GetValue('') }
     $stateOk = $stateLoc -and ((($stateLoc -replace '^"|"$', '').TrimEnd('\')) -ieq ($new.loc.TrimEnd('\')))
@@ -288,7 +331,7 @@ try {
   Emit 'reinstall' ($p.ExitCode -eq 0) "exit=$($p.ExitCode)"
   $paths = Check-Layout (Find-Install (Split-Path $paths.shell -Leaf)) 'reinstall'
   Smoke $paths 'reinstall' @()
-  if (-not $KeepInstalled) { Check-Hosts $paths.side (Split-Path $paths.shell -Parent); Uninstall-All 'after' }
+  if (-not $KeepInstalled) { Check-Hosts $paths.side (Split-Path $paths.shell -Parent) $channel; Uninstall-All 'after' }
 } catch {
   Emit 'aborted' $false $_.Exception.Message
 }

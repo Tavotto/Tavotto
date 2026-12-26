@@ -255,8 +255,10 @@ STATE_NAME = ".window-state.json"
 
 
 def _state_file() -> Path:
-    # Tauri 的 app_config_dir（identifier = com.tavotto.tavotto），window-state 插件存在这里
-    return Path(os.environ["APPDATA"]) / "com.tavotto.tavotto" / STATE_NAME
+    # Tauri 的 app_config_dir（按应用标识），window-state 插件存在这里
+    from _identity import bundle_id
+
+    return Path(os.environ["APPDATA"]) / bundle_id() / STATE_NAME
 
 
 @pytest.fixture
