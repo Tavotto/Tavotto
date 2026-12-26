@@ -169,7 +169,6 @@ export function ContactDialog() {
           disabled={!editable}
           onChange={(e) => s.setDraft({ body: e.target.value })}
           data-contact-text
-          className="px-3 py-2"
         />
         {draft.body.length > bodyMax * 0.9 && (
           <p className="flex justify-end type-caption tabular-nums" data-contact-body-count>
@@ -178,105 +177,101 @@ export function ContactDialog() {
         )}
       </div>
 
-      <AttachmentField editable={editable} dragging={dragging} pickLabel={cs('attachPick')} />
+      {/* 附件与诊断信息是同一件事（随信带上什么）：并成一行，列与下面「主题 / 回信邮箱」同边；勾选诊断信息后，说明与可选内容才在下面展开成一块 */}
+      <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
+        <AttachmentField editable={editable} dragging={dragging} pickLabel={cs('attachPick')} />
+        <label className="flex h-7 items-center gap-2 text-sm text-ink">
+          <Checkbox
+            checked={draft.attachDiag}
+            disabled={!editable}
+            onChange={(e) => s.setAttachDiag(e.target.checked)}
+            data-contact-diag
+          />
+          <span>{cs('diagLabel')}</span>
+        </label>
+      </div>
 
-      <FieldGroup>
+      {draft.attachDiag && <FieldGroup>
         <div className="flex flex-col gap-1 px-3 py-2">
-          <label className="flex items-start gap-2 text-sm text-ink">
-            <IconSlot>
-              <Checkbox
-                checked={draft.attachDiag}
-                disabled={!editable}
-                onChange={(e) => s.setAttachDiag(e.target.checked)}
-                data-contact-diag
-              />
-            </IconSlot>
-            <span>{cs('diagLabel')}</span>
-          </label>
-          {draft.attachDiag && (
-            <p data-contact-diag-hint className="type-caption pl-6">
-              {cs(DIAG_EXTRA_KEYS.some((k) => draft.diagOptions[k]) ? 'diagHintExtras' : 'diagHint')}
-            </p>
-          )}
+          <p data-contact-diag-hint className="type-caption">
+            {cs(DIAG_EXTRA_KEYS.some((k) => draft.diagOptions[k]) ? 'diagHintExtras' : 'diagHint')}
+          </p>
           {/* 额外内容（同「发送问题反馈」确认框的三项）：勾了诊断信息才展开；默认全不勾；勾上崩溃报告 / 损坏会话才在下面出隐私提示；
               脚本源码不出提示（用户 2026-11-04 裁决）。勾选变化 = 换包（store 里防抖）。 */}
-          {draft.attachDiag && (
-            <section aria-label={cs('diagExtrasTitle')} className="flex flex-col gap-1.5 pl-6" data-contact-diag-extras>
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="type-section">{cs('diagExtrasTitle')}</h3>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={!editable}
-                  onClick={() => {
-                    const on = !DIAG_EXTRA_KEYS.every((k) => draft.diagOptions[k])
-                    for (const k of DIAG_EXTRA_KEYS) if (draft.diagOptions[k] !== on) s.setDiagOption(k, on)
-                  }}
-                  data-contact-diag-extras-all
-                >
-                  {DIAG_EXTRA_KEYS.every((k) => draft.diagOptions[k])
-                    ? translate('settings.diagnostics.send.extrasSelectNone', { ns: 'dialogs' })
-                    : translate('settings.diagnostics.send.extrasSelectAll', { ns: 'dialogs' })}
-                </Button>
-              </div>
-              <p className="type-caption" data-contact-diag-extras-prompt>
-                {cs('diagExtrasPrompt')}
-              </p>
-              {DIAG_EXTRA_KEYS.map((key) => (
-                <label key={key} className="flex items-start gap-2 text-sm text-ink">
-                  <IconSlot>
-                    <Checkbox
-                      checked={draft.diagOptions[key]}
-                      disabled={!editable}
-                      onChange={(e) => s.setDiagOption(key, e.target.checked)}
-                      data-contact-diag-extra={key}
-                    />
-                  </IconSlot>
-                  <span className="flex min-w-0 flex-col">
-                    <span>{translate(`settings.diagnostics.send.extra.${key}`, { ns: 'dialogs' })}</span>
-                    {key !== 'source' && draft.diagOptions[key] && (
-                      <span className="type-caption" data-contact-diag-extra-hint={key}>
-                        {translate(`settings.diagnostics.send.extraHint.${key}`, { ns: 'dialogs' })}
-                      </span>
-                    )}
-                  </span>
-                </label>
-              ))}
-            </section>
-          )}
-          {draft.attachDiag && (
-            <Details data-contact-diag-details className="pl-6 text-sm">
-              <Summary className="h-8 text-ink-2 hover:text-ink">
-                <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                  <span data-contact-diag-state={s.diag.state}>
-                    {s.diag.state === 'preparing' && cs('diagPreparing')}
-                    {s.diag.state === 'ready' && cs('diagReady', { size: formatBytes(s.diag.prepared?.size ?? 0) })}
-                    {s.diag.state === 'failed' && cs('diagFailedPrepare')}
-                    {s.diag.state === 'tooLarge' && cs('diagTooLarge')}
-                  </span>
-                  <span className="ml-auto text-xs text-ink-3">{cs('diagContents')}</span>
+          <section aria-label={cs('diagExtrasTitle')} className="flex flex-col gap-1.5" data-contact-diag-extras>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="type-section">{cs('diagExtrasTitle')}</h3>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="-mr-2.5"
+                disabled={!editable}
+                onClick={() => {
+                  const on = !DIAG_EXTRA_KEYS.every((k) => draft.diagOptions[k])
+                  for (const k of DIAG_EXTRA_KEYS) if (draft.diagOptions[k] !== on) s.setDiagOption(k, on)
+                }}
+                data-contact-diag-extras-all
+              >
+                {DIAG_EXTRA_KEYS.every((k) => draft.diagOptions[k])
+                  ? translate('settings.diagnostics.send.extrasSelectNone', { ns: 'dialogs' })
+                  : translate('settings.diagnostics.send.extrasSelectAll', { ns: 'dialogs' })}
+              </Button>
+            </div>
+            <p className="type-caption" data-contact-diag-extras-prompt>
+              {cs('diagExtrasPrompt')}
+            </p>
+            {DIAG_EXTRA_KEYS.map((key) => (
+              <label key={key} className="flex items-start gap-2 text-sm text-ink">
+                <IconSlot>
+                  <Checkbox
+                    checked={draft.diagOptions[key]}
+                    disabled={!editable}
+                    onChange={(e) => s.setDiagOption(key, e.target.checked)}
+                    data-contact-diag-extra={key}
+                  />
+                </IconSlot>
+                <span className="flex min-w-0 flex-col">
+                  <span>{translate(`settings.diagnostics.send.extra.${key}`, { ns: 'dialogs' })}</span>
+                  {key !== 'source' && draft.diagOptions[key] && (
+                    <span className="type-caption" data-contact-diag-extra-hint={key}>
+                      {translate(`settings.diagnostics.send.extraHint.${key}`, { ns: 'dialogs' })}
+                    </span>
+                  )}
                 </span>
-              </Summary>
-              <div className="flex flex-col gap-1.5 pb-2 pt-1">
-                <h3 className="type-section">{cs('diagKindsTitle')}</h3>
-                <ul
-                  className="flex flex-col divide-y divide-border/70 rounded-md border border-border bg-surface px-3 text-xs leading-5 text-ink-2"
-                  data-contact-diag-kinds
-                >
-                  {kinds.map((k) => (
-                    <li key={k} data-diag-kind={k} className="py-1.5">
-                      {translate(`settings.diagnostics.send.kind.${k}`, {
-                        ns: 'dialogs',
-                        defaultValue: translate('settings.diagnostics.send.kind.other', { ns: 'dialogs' }),
-                      })}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </Details>
-          )}
+              </label>
+            ))}
+          </section>
+          <Details data-contact-diag-details className="text-sm">
+            <Summary className="h-8 text-ink-2 hover:text-ink">
+              <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                <span data-contact-diag-state={s.diag.state}>
+                  {s.diag.state === 'preparing' && cs('diagPreparing')}
+                  {s.diag.state === 'ready' && cs('diagReady', { size: formatBytes(s.diag.prepared?.size ?? 0) })}
+                  {s.diag.state === 'failed' && cs('diagFailedPrepare')}
+                  {s.diag.state === 'tooLarge' && cs('diagTooLarge')}
+                </span>
+                <span className="ml-auto text-xs text-ink-3">{cs('diagContents')}</span>
+              </span>
+            </Summary>
+            <div className="flex flex-col gap-1.5 pb-2 pt-1">
+              <h3 className="type-section">{cs('diagKindsTitle')}</h3>
+              <ul
+                className="flex flex-col divide-y divide-border/70 rounded-md border border-border bg-surface px-3 text-xs leading-5 text-ink-2"
+                data-contact-diag-kinds
+              >
+                {kinds.map((k) => (
+                  <li key={k} data-diag-kind={k} className="py-1.5">
+                    {translate(`settings.diagnostics.send.kind.${k}`, {
+                      ns: 'dialogs',
+                      defaultValue: translate('settings.diagnostics.send.kind.other', { ns: 'dialogs' }),
+                    })}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </Details>
         </div>
-      </FieldGroup>
+      </FieldGroup>}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" data-contact-secondary>
       <div className="flex flex-col gap-1.5">
@@ -466,7 +461,7 @@ export function ContactDialog() {
             {cs('sentAnother')}
           </Button>
         ) : view === 'letters' ? null : ( // 「我的来信」只有主按钮「关闭」，不再并排两个「关闭」
-          <Button variant="ghost" size="lg" onClick={() => s.setOpen(false)} data-contact-dismiss>
+          <Button variant="secondary" size="lg" onClick={() => s.setOpen(false)} data-contact-dismiss>
             {cs('close')}
           </Button>
         ),

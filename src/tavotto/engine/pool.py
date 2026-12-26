@@ -45,6 +45,7 @@ from . import (
     inputremap,
     launcher as launcher_mod,
     logsafe,
+    longpath,
     outsidereach,
     patchspec,
     pathignore,
@@ -6506,7 +6507,7 @@ def _remove_oneshot_tree(path: Path, *, script_name: str = "") -> bool:
         if delay:
             time.sleep(delay)
         try:
-            shutil.rmtree(path)
+            shutil.rmtree(longpath.long(path))
             return True
         except FileNotFoundError:
             return True  # 已经不在了 = 目标达成
@@ -6609,7 +6610,7 @@ def prune_engine_cache(
         if total <= max_bytes and count <= keep:
             break
         try:
-            shutil.rmtree(path)
+            shutil.rmtree(longpath.long(path))
         except OSError:  # Windows 上被占用/无权限：跳过这一个，别中断整体
             LOG.warning("引擎缓存目录删除失败，跳过: %s", path)
             continue

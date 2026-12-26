@@ -5391,3 +5391,22 @@ def test_install_layout_licence_checks_enforce_the_shipped_name(tmp_path):
             want[(name, "new")] = new_ok
             want[(name, "from")] = from_ok
         assert got == want, (src_name, out.stdout, out.stderr)
+
+
+def test_session_dirs_deeper_than_260_chars_are_deleted(tmp_path, monkeypatch):
+    """会话目录里放原始数据副本的那层很深，整条路径会超过 260：一次性目录与缓存清理都要删得掉。"""
+    from tavotto.engine import longpath, pool
+
+    def deep(top):
+        folder = top / ("a" * 90) / ("b" * 90) / ("c" * 90)
+        longpath.long(folder).mkdir(parents=True)
+        longpath.long(folder / "f.bin").write_bytes(b"x")
+        return top
+
+    assert pool._remove_oneshot_tree(deep(tmp_path / "one")) is True
+    assert not (tmp_path / "one").exists()
+
+    monkeypatch.setattr(pool, "ENGINE_CACHE", tmp_path / "cache")
+    deep(tmp_path / "cache" / "old")
+    assert pool.prune_engine_cache(max_bytes=0, keep=0) == 1
+    assert not (tmp_path / "cache" / "old").exists()

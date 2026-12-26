@@ -24,7 +24,9 @@ def is_profile_layer(config):
         and len(config) >= 356
         and config[:16] == bytes.fromhex("07070109090303030303011202060200")
         and config[64:68] == bytes.fromhex("02284000")
-        and config[352:356] in (bytes.fromhex("1f120300"), bytes.fromhex("00120300"))
+        # 1b is 1f without the mean; Origin 2027 draws it like 00.
+        and config[352:356]
+        in (bytes.fromhex("1f120300"), bytes.fromhex("1b120300"), bytes.fromhex("00120300"))
     )
 
 
@@ -476,3 +478,31 @@ def add_horizontal(raw, curves, locations, stop, settings, data, use, add, remem
         remember("series:" + sid, "color", record, 306, "shared_color")
         remember("series:" + sid, "linewidth", record, 208, "shared_points")
     return {"column": "group_positions", "include_min": False, "unlabelled_step": 1.0}
+
+
+def outliers_missing(series, columns):
+    """Whether a box leaves observations beyond its whiskers undrawn.
+
+    A layout whose outlier settings are not read still has to say so, so this
+    looks at what was built rather than at settings.
+    """
+    boxes = {}
+    for item in series:
+        if spec := item.get("quartile_box") or item.get("notched_box"):
+            boxes.setdefault((item["axes"], item["y"]), {})[spec["part"]] = (item, spec)
+    for (_, sample), parts in boxes.items():
+        if parts.keys() & {"outliers", "inner_outliers", "extreme_outliers", "binned_points"}:
+            continue
+        drawn = [parts[part] for part in ("body", "lower", "upper") if part in parts]
+        if not parts.keys() & {"lower", "upper"}:
+            continue
+        axis = 0 if drawn[0][1].get("orientation") == "horizontal" else 1
+        ends = [v for item, _ in drawn for v in chartmodel.series_coordinates(item, columns)[axis]]
+        low, high = min(ends), max(ends)
+        slack = (high - low) * 1e-9
+        if any(
+            isinstance(v, (int, float)) and (v < low - slack or v > high + slack)
+            for v in columns[sample]
+        ):
+            return True
+    return False

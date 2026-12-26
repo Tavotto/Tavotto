@@ -953,6 +953,77 @@ def _order_empty_series_slots(targets, parents, role_axes, sequence, ordered):
         parent[:] = children
 
 
+def _follow_ternary_guides(source_index, model: dict, roles: dict, manifest: dict, vb) -> None:
+    """Move an Origin ternary layer's unbound guide lines with the layer.
+
+    ``ternary_guides`` keeps the source page coordinates of the frame the chart
+    scaffold does not draw. An unmoved layer is left byte for byte as imported.
+    Grid and frame lines end on the triangle, so they follow its rectangle;
+    tick arms and labels keep their offset from it.
+    """
+    positions = {
+        element["gid"]: field["value"]
+        for element in manifest["elements"]
+        for field in element.get("editable", ())
+        if field["prop"] == "position"
+    }
+    for axis in model["axes"]:
+        layer = axis["id"].removesuffix("axis")
+        guides = source_index.get(layer + "ternary_guides")
+        if guides is None or axis.get("kind") != "ternary":
+            continue
+        position = positions.get(roles[f"axes:{axis['id']}"]["primary_gid"])
+        if position is None:
+            continue
+        x, y, w, h = axis["rect"]
+        left, bottom, width, height = position
+        nx, ny = vb[0] + left * vb[2], vb[1] + (1 - bottom - height) * vb[3]
+        nw, nh = width * vb[2], height * vb[3]
+        if all(math.isclose(a, b, abs_tol=1e-6) for a, b in zip((x, y, w, h), (nx, ny, nw, nh))):
+            continue
+        corners = [(x, y + h), (x + w / 2, y), (x + w, y + h)]
+
+        def nearest(p):
+            found = []
+            for a, b in zip(corners, corners[1:] + corners[:1]):
+                dx, dy = b[0] - a[0], b[1] - a[1]
+                t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy)
+                t = min(1.0, max(0.0, t))
+                q = a[0] + dx * t, a[1] + dy * t
+                found.append((math.dist(p, q), q))
+            return min(found)
+
+        def shift(anchor):
+            return (
+                nx + (anchor[0] - x) * nw / w - anchor[0],
+                ny + (anchor[1] - y) * nh / h - anchor[1],
+            )
+
+        def place(node, keys, delta):
+            for key, step in zip(keys, delta):
+                node.set(key, str(float(node.get(key)) + step))
+
+        for node in guides:
+            if node.tag == f"{{{SVG_NS}}}line":
+                ends = [
+                    (float(node.get("x1")), float(node.get("y1"))),
+                    (float(node.get("x2")), float(node.get("y2"))),
+                ]
+                on = [nearest(p)[0] < 1e-6 for p in ends]
+                if all(on):
+                    place(node, ("x1", "y1"), shift(ends[0]))
+                    place(node, ("x2", "y2"), shift(ends[1]))
+                    continue
+                middle = tuple((a + b) / 2 for a, b in zip(*ends))
+                anchor = ends[on.index(True)] if any(on) else nearest(middle)[1]
+                delta = shift(anchor)
+                place(node, ("x1", "y1"), delta)
+                place(node, ("x2", "y2"), delta)
+            elif node.tag == f"{{{SVG_NS}}}text":
+                anchor = nearest((float(node.get("x")), float(node.get("y"))))[1]
+                place(node, ("x", "y"), shift(anchor))
+
+
 def compose_native_scene(
     source_svg: bytes,
     binding: dict,
@@ -1430,6 +1501,7 @@ def compose_native_scene(
             paint_members=painted,
         )
     manifest["svg_targets"] = svg_targets
+    _follow_ternary_guides(source_index, model, roles, manifest, vb)
     # An inert mirror serves mounted-SVG-only temporary preview consumers. The
     # manifest remains the only mapping authority and all geometry stays native.
     scene.set(_NATIVE_TARGETS_ATTR, json.dumps(svg_targets, sort_keys=True, separators=(",", ":")))

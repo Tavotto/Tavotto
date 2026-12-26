@@ -44,7 +44,7 @@ def read(raw, record, end, stop, ids, records):
         or body.find(_MAP_SIZE, size + 1) >= 0
         or size + 72 > len(body)
         or struct.unpack_from("<I", body, size - 4)[0] != 72
-        or opju.settings_child(body, size, 0x74) is None
+        or opju.plot_settings_child(body, size, 0x74) is None
         or struct.unpack_from("<3I", body, size + 8) != (56, 6, 0)
         or any(body[size + 20 : size + 28])
         or body[size + 60 : size + 62] != b"\1\0"

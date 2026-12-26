@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react'
+import { cn } from '@/lib/utils'
 import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
@@ -89,6 +90,12 @@ export function ChatCandidates({ item, chatKey, active, fallback }: { item: Hand
     </Button>
   )
 
+  const adjust = (
+    <Button variant="ghost" size="sm" data-chat-cards-adjust className={cn('text-ink-2', ready ? '-mr-2.5' : '-ml-2.5 self-start')} disabled={busy} onClick={() => st().showChatDraft()}>
+      {t('dataChat.cards.adjust')}
+    </Button>
+  )
+
   return (
     <div data-ai-data-chat-item="handoff" data-ai-data-chat-cards className="flex flex-col gap-2.5 rounded-lg border border-border bg-surface p-2.5 text-base">
       <p className="min-w-0 text-sm text-ink-3" title={item.file.path}>
@@ -108,6 +115,7 @@ export function ChatCandidates({ item, chatKey, active, fallback }: { item: Hand
           onCreate={(id) => void create(id)}
           onThumb={(id, ok) => session && st().thumbSettled(session, id, ok)}
           {...notes}
+          footerEnd={adjust}
         />
       ) : (
         <p data-chat-cards-elsewhere={phase} className="text-ink-2">
@@ -140,9 +148,7 @@ export function ChatCandidates({ item, chatKey, active, fallback }: { item: Hand
           )}
         </div>
       )}
-      <button type="button" data-chat-cards-adjust className="self-start text-sm text-ink-3 hover:underline disabled:opacity-40" disabled={busy} onClick={() => st().showChatDraft()}>
-        {t('dataChat.cards.adjust')}
-      </button>
+      {!ready && adjust}
     </div>
   )
 }

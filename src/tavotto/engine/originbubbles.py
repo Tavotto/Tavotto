@@ -5,6 +5,8 @@ import struct
 
 from . import opju, originmatrix, originrowgroups, origintext
 
+_RESAVED_MANUAL = bytes.fromhex("0d0405030000389c")
+
 
 def _size_key(raw, headers, stop, rect):
     matches = [
@@ -26,7 +28,10 @@ def _size_key(raw, headers, stop, rect):
     # Version 6 nests a counted range-properties packet inside its settings block.
     length = struct.unpack_from("<I", obj, 24)[0]
     block = obj[28 : 28 + length]
-    if len(block) == length and block[:3] == bytes.fromhex("0c0d04"):
+    # 10.4 re-saves the manual range with the newer record version and the same
+    # fields, at the same places.
+    resaved = block[:3] == bytes.fromhex("0c0d04") and _RESAVED_MANUAL in block
+    if len(block) == length and block[:3] == bytes.fromhex("0c0d04") and not resaved:
         # Two counted layout packets precede the automatic range. The stored
         # increment is a cache; editing either extreme changes all guide labels.
         at = 1 + block[0] + 2
@@ -48,7 +53,8 @@ def _size_key(raw, headers, stop, rect):
             fontfamily=origintext.INHERITED_FAMILY,
             visible=not bool(h[40] & 16),
         )
-    if len(block) != length or block[:3] != bytes.fromhex("0c0a04"):
+    version = bytes.fromhex("0d04" if resaved else "0a04")
+    if len(block) != length or block[:3] != b"\x0c" + version:
         raise opju.OriginFormatError("Unsupported bubble legend settings")
     # Skip the counted layout packet and the fixed flags preceding the range.
     at = 1 + block[0] + 10
@@ -56,12 +62,10 @@ def _size_key(raw, headers, stop, rect):
         raise opju.OriginFormatError("Incomplete bubble legend properties")
     n, at = opju.varint(block, at)
     record = block[at : at + n]
-    if (
-        len(record) != n
-        or record[:3] != bytes.fromhex("0a0405")
-        or record[3:8] != bytes.fromhex("030000389c")
-    ):
+    if len(record) != n or record[:8] != version + bytes.fromhex("05030000389c"):
         raise opju.OriginFormatError("Unsupported bubble legend range mode")
+    if resaved:
+        opju.note_resaved_layout("bubble legend range")
     vals = []
     pos = 8
     for _ in range(3):
