@@ -90,7 +90,7 @@ def parse_end_expression(packet):
         (*lengths, child + 8),
         expr,
         x_position == b"X2\0",
-        1.32 if version == (36, 600) else 1.39,
+        1.375 if version == (36, 600) else 1.39,
     )
 
 

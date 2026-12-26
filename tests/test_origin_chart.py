@@ -4435,6 +4435,16 @@ def test_xrd_page_keeps_both_layers_and_all_source_observations():
     ]
 
 
+def test_xrd_end_labels_use_the_percentage_offsets_measured_in_origin():
+    raw = (FIXTURES / "originlab/xrdpdf.opju").read_bytes()
+    _, page, _, _ = originchart.import_page(raw, ENGINE)
+    note = page["model"]["texts"][0]
+    # 工程里存的是字高百分比 (-537, 77)、16 pt。真 Origin 里把横向值改成 -200、-800
+    # 重出图，量得每 100 走 0.22 pt/pt 字号的 1.375 倍。
+    assert note["x"] == pytest.approx(-537 * 16 * 1.375 / 100)
+    assert note["y"] == pytest.approx(77 * 16 * 1.375 / 100 - 0.345 * 16)
+
+
 def test_stacked_panel_with_custom_x_formula_needs_its_own_scale_mapping():
     raw = (FIXTURES / "originlab/xrdpdf.opju").read_bytes()
     (_, _, (_, child), stop), *_ = originchart.select_page(raw, None)
