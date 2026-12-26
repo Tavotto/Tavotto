@@ -8,10 +8,10 @@ describe('execution evidence relay', () => {
     observeFigureExecution(fact, 'A')
     const consume = vi.fn()
     registerFigureExecutionConsumer(consume)
-    expect(consume).toHaveBeenCalledExactlyOnceWith(fact, 'A')
+    expect(consume).toHaveBeenCalledExactlyOnceWith(fact, 'A', 'passive')
     const delta = { ...fact, receipt_ids: ['old-receipt'] }
     observeFigureExecution(delta, 'A')
-    expect(consume).toHaveBeenLastCalledWith(delta, 'A')
+    expect(consume).toHaveBeenLastCalledWith(delta, 'A', 'passive')
   })
   it.each([undefined, {}, { ...fact, scope: undefined }, { ...fact, scope: 'guessed' },
     { ...fact, run_config: undefined }, { ...fact, source_ids: [''] },

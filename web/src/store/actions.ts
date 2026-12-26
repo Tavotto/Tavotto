@@ -38,7 +38,7 @@ import { CHECK_PROFILE_ID } from '@/lib/profile'
 import { useJournalCatalogStore } from './journalCatalogStore'
 import { applyCanvasVersion } from './canvasVersionRecipe'
 import { fitInCell, rectsOverlap, type Cell } from '@/lib/batchGrid'
-import { markPageView } from '@/lib/figuresOf'
+import { markPageView, singleFigureOf } from '@/lib/figuresOf'
 import { announceAutoFit, applyMoves, planFigureAdd, type AutoFitPlan } from '@/lib/figureAutoFit'
 import {
   FIGURE_FRAME_VERSION,
@@ -127,7 +127,7 @@ import { gestureVersion, pendingElementTap, useInteractionStore } from './intera
 import { aliasClearPlan, sharedOverrideAddresses } from '@/lib/aliasOverrides'
 import { seriesRankWrites } from '@/lib/seriesRankWrites'
 import { fitContentCrop, isContentFit } from '@/lib/panelEdgeCrop'
-import { exactPanelManifest, rejectArtifactRenders, renderEpoch, renderKeyOf, structuralPanelManifest, tryPdfRedraw, useRenderStore } from './renderStore'
+import { exactPanelManifest, rejectArtifactRenders, renderEpoch, renderKeyOf, structuralPanelManifest, trackDirectRender, tryPdfRedraw, useRenderStore } from './renderStore'
 import { figureOriginFor } from '@/lib/figureSnapshot'
 import { canEditPanel } from '@/lib/panelEditability'
 import { sourceFrameOverride } from '@/lib/chartFrame'
@@ -1374,7 +1374,7 @@ export function setPageSize(w: number, h: number) {
 
 /**
  * 选一本期刊（ADR 0155）：**一次提交**写绑定（中性底 + 该期刊的覆盖 + 出处）并把页宽跟到该期刊最近的一栏——
- * 撤销一步全回去。期刊没规定栏宽就只写绑定，页宽不动。确认只用胶囊 toast（不推挤版面）。
+ * 撤销一步全回去。期刊没规定栏宽、或变窄会裁到已排好的内容，就只写绑定，页宽不动。确认只用胶囊 toast（不推挤版面）。
  */
 export function selectJournal(journalId: string, v2: V2Patch | null = null): void {
   const d0 = doc()
@@ -1414,8 +1414,23 @@ function journalPrevOf(d0: ReturnType<typeof doc>): JournalPrev | undefined {
       }
 }
 
-function commitJournalPick(pick: { binding: SpecBinding; pageW: number | null; label: string }): void {
+/** 页面变窄到 `w` 会不会裁掉现在完整在页面里的东西。单图编辑没有页面（导出是图本身），不会裁；原来就越界的不算这次裁的 */
+function narrowingClips(d: ReturnType<typeof doc>, w: number): boolean {
+  if (w >= d.page.w || singleFigureOf(d)) return false
+  const eps = 0.05
+  return d.objects.some((o) => {
+    if (o.hidden) return false
+    // 转过的标注看它实际占的外框，不看没转的那个框
+    const box = visualBounds(o)
+    const right = Math.max(box.x, box.x + box.w)
+    return right <= d.page.w + eps && right > w + eps
+  })
+}
+
+function commitJournalPick(picked: { binding: SpecBinding; pageW: number | null; label: string }): void {
   const d0 = doc()
+  // 会裁到已排好的内容就不动页宽（维护者 2026-12-26 定）：宽度不合栏宽由「问题」栏照常提示
+  const pick = picked.pageW != null && narrowingClips(d0, picked.pageW) ? { ...picked, pageW: null } : picked
   const p0 = d0.profile
   // 期刊把页宽设成了多少：「不按期刊」只在页宽仍是它时才退回原页宽
   // 新期刊没给页宽（pageW = null）时沿用已记的 setW：当前页宽可能是用户手改的，不能把它当成「期刊设的」
@@ -2825,28 +2840,27 @@ async function admitPngEntry(panel: PanelObject, leftTab: 'elements' | 'keep', r
     if (engineTransport()) throw new ArtifactValidationError('unsupported_render_state')
     // 严格策略（精确）永远先试；只有它被拒、且原因是「像素证据拿不到」时才转来源驱动（ADR 0139 §四）
     let strictRefusal: unknown = null
-    let res: Awaited<ReturnType<typeof engineRender>>
-    if (adopted) {
-      res = await engineRender(panel.fileId, [], fields)
-    } else {
+    const res = await trackDirectRender(panel.fileId, async () => {
+      if (adopted) return engineRender(panel.fileId, [], fields)
       try {
-        res = await engineRender(panel.fileId, [], { source_policy: FIGSIZE_SOURCE_POLICY })
+        return await engineRender(panel.fileId, [], { source_policy: FIGSIZE_SOURCE_POLICY })
       } catch (refusal) {
         if (!(refusal instanceof EngineError) || refusal.code !== 'artifact_source_unavailable' ||
             !sourceBackedEligible(classifyArtifactFailure(refusal).reason)) throw refusal
         strictRefusal = refusal
         // 开关关着（默认）：不尝试新策略，原样走 PR1 的失败出路
         if (!(await fetchScriptBackedEnabled())) throw refusal
-        if (!current()) return false
+        if (!current()) return null
         try {
           // 开关刚被关掉的竞态：后端在执行任何东西之前就回 `policy_disabled`，同样当作没有这条路
-          res = await engineRender(panel.fileId, [], { source_policy: SCRIPT_BACKED_SOURCE_POLICY })
+          return await engineRender(panel.fileId, [], { source_policy: SCRIPT_BACKED_SOURCE_POLICY })
         } catch (second) {
           if (classifyArtifactFailure(second).reason === 'policy_disabled') throw refusal
           throw second
         }
       }
-    }
+    })
+    if (!res) return false
     if (!current()) return false
     if (!adopted && !eligible()) return false
     const [w, h] = res.manifest.size_mm
@@ -3072,7 +3086,10 @@ export async function reviewSourceBackedPanel(panelId: string): Promise<boolean>
   }
   try {
     // 零编辑的重画只为拿摘要与差异度量：patches [] 不需要确认摘要，也不会带着编辑跑
-    const res = await engineRender(panel.fileId, [], artifactRequestFields({ ...panel, overrides: [structuredClone(LEGACY_FRAME_OVERRIDE)] }))
+    const res = await trackDirectRender(
+      panel.fileId,
+      () => engineRender(panel.fileId, [], artifactRequestFields({ ...panel, overrides: [structuredClone(LEGACY_FRAME_OVERRIDE)] })),
+    )
     if (!still()) return false
     const guard = panel.sourceBackedFigure!
     const source = verifiedSource(res.artifact_source, panel.fileId, SCRIPT_BACKED_SOURCE_POLICY, guard)
@@ -3219,10 +3236,11 @@ export function redrawPdfOriginalsWithScript(
     return p?.type === 'panel' && pdfRedrawCandidate(p) && redrawOffered(p, pdfFontFactsOf(p.fileId))
   })
   if (ids.length === 0) return []
-  // 提示按原件的毛病说：全是缺字就说缺字，否则按 Type 3 说（与画布角标同一套文案）
+  // 提示按原件的毛病说：全是缺字 / 没嵌入就说补齐字体，否则按 Type 3 说
   const missing = ids.every((id) => {
     const p = findObject(id)
-    return p?.type === 'panel' && pdfFontProblem(pdfFontFactsOf(p.fileId)) === 'pdfMissingGlyphs'
+    const problem = p?.type === 'panel' ? pdfFontProblem(pdfFontFactsOf(p.fileId)) : null
+    return problem === 'pdfMissingGlyphs' || problem === 'pdfNotEmbedded'
   })
   const label = msg(missing ? 'artifact.showRedrawMissing' : 'artifact.showRedrawType3', undefined, 'errors')
   const recipe = (d: FigureDocument) => {
@@ -3387,7 +3405,7 @@ export async function prepareScriptedPdfOriginalsForRedraw(
           const patches = withProjectCentering(p, [{ ...REDRAW_FRAME_OVERRIDE }])
           const res = auto
             ? await tryPdfRedraw(p, patches, initial.loadSeq, current, resized, candidates.length === 1)
-            : await engineRender(p.fileId, patches)
+            : await trackDirectRender(p.fileId, () => engineRender(p.fileId, patches))
           if (!res) continue
           const tap = singleTap()
           if (tap && 'fresh' in res && res.fresh) {
@@ -3588,7 +3606,10 @@ async function adoptBitmapForRedraw(panel: PanelObject): Promise<BitmapRedrawOut
   if (!eligible()) return 'kept'
   let res: Awaited<ReturnType<typeof engineRender>>
   try {
-    res = await engineRender(panel.fileId, [], { source_policy: FIGSIZE_SOURCE_POLICY })
+    res = await trackDirectRender(
+      panel.fileId,
+      () => engineRender(panel.fileId, [], { source_policy: FIGSIZE_SOURCE_POLICY }),
+    )
   } catch (error) {
     if (renderEpoch() === epoch && currentProjectId() === pj && error instanceof EngineError &&
         error.code === 'artifact_source_unavailable') {
