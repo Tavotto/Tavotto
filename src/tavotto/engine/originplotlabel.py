@@ -100,9 +100,10 @@ def parse_end_expression(packet):
         (*lengths, child + 8),
         expr,
         x_position == b"X2\0",
-        # A re-saved record no longer says which older layout it came from;
-        # the two offsets differ by 7% of the font height.
-        1.39 if version == (25, 280) else 1.32,
+        # 1.375 is measured in Origin 2027 (Arial). A re-saved record no longer
+        # says which older layout it came from; the two differ by 1.5% of the
+        # font height.
+        1.39 if version == (25, 280) else 1.375,
     )
 
 
