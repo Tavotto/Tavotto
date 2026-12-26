@@ -41,6 +41,14 @@ COVER_MIN_MM = 1.0
 SHARED_PAD_MM = 0.8
 #: 计入一个轴文字外沿的角色（gid 以该轴 gid 为前缀的元素）
 AXES_ROLES = frozenset({"axes", "axes3d"})
+#: manifest 带这个键 = 装着的是旧版排版组件：认轴与让位一律照原来的做法（不认 3D 轴、跨行邻轴、靠边图例与共用色条让位）
+LEGACY = "ql_legacy"
+
+
+def axes_roles(manifest: dict) -> frozenset[str]:
+    return frozenset({"axes"}) if manifest.get(LEGACY) else AXES_ROLES
+
+
 INK_ROLES = frozenset({"ticks", "ticklabel", "axis_label", "title", "text", "legend"})
 
 
@@ -151,16 +159,19 @@ class Analysis:
     #: locator 已脱开）由 `plan_figure` 按宿主的同一仿射写新 position。验收也量它们
     insets: list[tuple[str, Rect, str]] = field(default_factory=list)
     edge_legends: dict[str, str] = field(default_factory=dict)
+    legacy: bool = False
 
 
-def _main_axes(elements: list[dict], size) -> tuple[list[dict], dict[str, str], bool, set[str]]:
+def _main_axes(
+    elements: list[dict], size, roles=AXES_ROLES
+) -> tuple[list[dict], dict[str, str], bool, set[str]]:
     """主轴：去色条轴、去 inset（`inset_of` 或外框完全落在另一个轴里）、twin 去重（与宿主外框相同、互为随行）。
 
     返回 `(主轴元素, twin / 子轴 gid → 主轴 gid, 有没有认不出归属的锁定轴, 锁定子轴的 gid)`。"""
     axes = [
         e
         for e in elements
-        if e.get("role") in AXES_ROLES and not e.get("is_colorbar") and _rect(e.get("bbox"), size)
+        if e.get("role") in roles and not e.get("is_colorbar") and _rect(e.get("bbox"), size)
     ]
 
     def inside(a: dict, b: dict) -> bool:
@@ -307,7 +318,7 @@ def edge_clearance(manifest: dict, gap: float) -> list[float] | None:
     文字位置由整张图的边缘决定。只用墨迹并集到轴线的距离反复回推，会每轮吃掉一点页边距，
     直到标题与刻度压在一起。这里只传四个最小距离，验收仍量真实墨迹。
     """
-    if not any(
+    if manifest.get(LEGACY) or not any(
         e.get("role") in ("legend", "text") and str(e.get("gid")).startswith("fig.")
         for e in manifest.get("elements") or []
     ):
@@ -348,15 +359,17 @@ def analyze(manifest: dict) -> Analysis:
     if not (isinstance(size_raw, list) and len(size_raw) == 2 and _finite(*size_raw)):
         raise ValueError("no size")
     size = (float(size_raw[0]), float(size_raw[1]))
+    legacy = bool(manifest.get(LEGACY))
+    roles = axes_roles(manifest)
     elements = [e for e in manifest.get("elements") or [] if isinstance(e, dict) and e.get("gid")]
-    main_els, twin_of, locked, children = _main_axes(elements, size)
+    main_els, twin_of, locked, children = _main_axes(elements, size, roles)
     main_gids = {e["gid"] for e in main_els}
     main_of = {g: g for g in main_gids} | twin_of  # 轴 gid（含 twin）→ 主轴 gid
     cbar_axes = {e["gid"]: e for e in elements if e.get("role") == "axes" and e.get("is_colorbar")}
     inset_gids = {
         e["gid"]
         for e in elements
-        if e.get("role") in AXES_ROLES and not e.get("is_colorbar") and e["gid"] not in main_of
+        if e.get("role") in roles and not e.get("is_colorbar") and e["gid"] not in main_of
     }
 
     # 子图标签：一个字母、可拖（pos_frac）；字母从 a 起连续、不重复、至少两个，且每个都认得出管哪个轴，才挪它们。
@@ -410,7 +423,7 @@ def analyze(manifest: dict) -> Analysis:
     ]
     by_gid = {m.gid: m for m in mains}
     for m, el in zip(mains, main_els, strict=True):
-        if not m.equal:
+        if legacy or not m.equal:
             continue
         # 轴仍在分配给它的方向上且与邻轴分离才认跨度；用户拖到别处时看实测位置。
         for i, key in enumerate(("col_peers", "row_peers")):
@@ -453,7 +466,7 @@ def analyze(manifest: dict) -> Analysis:
         )
     insets: list[tuple[str, Rect, str]] = []
     for e in elements:
-        if e["gid"] not in inset_gids or e.get("role") not in AXES_ROLES:
+        if e["gid"] not in inset_gids or e.get("role") not in roles:
             continue
         r = _rect(e["bbox"], size)
         host = main_of.get(e.get("inset_of") or "")
@@ -505,7 +518,7 @@ def analyze(manifest: dict) -> Analysis:
     edge_legends = {}
     for e in figure_level:
         r = _rect(e["bbox"], size)
-        if e.get("role") == "legend":
+        if not legacy and e.get("role") == "legend":
             side = legend_side(e)
             if side and r[0] >= 0 and r[2] <= size[0] and r[1] >= 0 and r[3] <= size[1]:
                 edge_legends[e["gid"]] = side
@@ -517,7 +530,8 @@ def analyze(manifest: dict) -> Analysis:
         if whole and not _only_some(whole, r, covers if whole == side else [], mains, elements):
             side, covers = whole, sorted(m.gid for m in mains)
         if (
-            e.get("drag_prop") != "pos_frac"
+            (legacy and e.get("role") != "text")
+            or e.get("drag_prop") != "pos_frac"
             or not (isinstance(anchor, list) and len(anchor) == 2)
             or side is None
         ):
@@ -544,6 +558,7 @@ def analyze(manifest: dict) -> Analysis:
         locked=locked,
         insets=insets,
         edge_legends=edge_legends,
+        legacy=legacy,
     )
 
 
@@ -690,8 +705,14 @@ def deco_ink(a: Analysis, m: MainAxes, label_band: float = 0.0) -> Rect:
         ink = [v + (-0.15 if i < 2 else 0.15) for i, v in enumerate(ink)]
     by = {q.gid: q for q in a.mains}
     for cb in a.colorbars:
-        if m.gid in cb.hosts:
+        if m.gid not in cb.hosts:
+            continue
+        if not a.legacy:
             _reserve_bar(ink, m, cb, [by[g] for g in cb.hosts], label_band)
+        elif cb.vertical:
+            ink[0], ink[2] = min(ink[0], cb.ink[0]), max(ink[2], cb.ink[2])
+        else:
+            ink[1], ink[3] = min(ink[1], cb.ink[1]), max(ink[3], cb.ink[3])
     x0, y0, x1, y1 = ink
     for s in a.shared:
         if m.gid not in s.covers or not _on_shared_edge(m, [by[g] for g in s.covers], s.side):
@@ -864,7 +885,8 @@ def follow(
             if _bar_after(cb, old_u):
                 y0 = new_u[3] + (r[1] - old_u[3])
             else:
-                y0 = new_u[1] - (old_u[1] - r[1]) - _bar_lift(cb, hosts, old_u, label_band)
+                lift = 0.0 if a.legacy else _bar_lift(cb, hosts, old_u, label_band)
+                y0 = new_u[1] - (old_u[1] - r[1]) - lift
             axes[cb.gid] = [x0, y0, x1, y0 + (r[3] - r[1])]
     texts: list[tuple[str, Rect]] = []
     for s in a.shared:

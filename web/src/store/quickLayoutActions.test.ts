@@ -227,12 +227,15 @@ describe('收集', () => {
     expect(useUiStore.getState().statusTone).toBe('info')
   })
 
-  it('只有一张可排的图也发给后端，找不到主轴时提示「请添加至少一张含有坐标轴的可编辑脚本图。」', async () => {
+  it.each([
+    [undefined, '至少要两张图'], // 旧版组件：单张图照原来的提示
+    ['no_axes', '请添加至少一张含有坐标轴的可编辑脚本图。'],
+  ] as const)('只有一张可排的图也发给后端，too_few 按原因说话（%s）', async (why, text) => {
     seed(panel('p1'), panel('p2', { fileKind: 'raster' }))
-    quickLayoutPlan.mockResolvedValue({ ok: false, code: 'too_few' })
+    quickLayoutPlan.mockResolvedValue({ ok: false, code: 'too_few', why })
     expect(await runQuickLayout('double', 3)).toBe('too_few')
     expect(lastRequest().panels.map((p: { key: string }) => p.key)).toEqual(['p1'])
-    expect(statusText()).toBe('请添加至少一张含有坐标轴的可编辑脚本图。')
+    expect(statusText()).toBe(text)
   })
 
   it('图内排版的两种失败各有一句话：组件太旧 / 图里有放不开的元素', async () => {
@@ -740,6 +743,14 @@ describe('等待期间与失败', () => {
     expect(formatMessage(useUiStore.getState().statusSubline)).toContain('252.7 mm')
     expect(formatMessage(useUiStore.getState().statusSubline)).toContain('240 mm')
     expect(formatMessage(useUiStore.getState().statusAction!.label)).toBe('撤销')
+  })
+
+  it('排成了但某张图里的字还挤着：点名说一句', async () => {
+    seed(panel('p1'), panel('p2'))
+    const plan = okPlan() as Extract<QuickLayoutResponse, { ok: true }>
+    quickLayoutPlan.mockResolvedValueOnce({ ...plan, notes: [{ code: 'crowded', ref: 'p2' }] })
+    expect(await runQuickLayout('double', 3)).toBe('applied')
+    expect(formatMessage(useUiStore.getState().statusSubline)).toContain('「f_p2」的文字较多')
   })
 
   it('画布放不下：「自动调整画布」按内容重排一次；自动减了列数会说一句', async () => {
