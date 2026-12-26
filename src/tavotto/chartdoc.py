@@ -173,7 +173,8 @@ def _spaced(ticks, step) -> bool:
     """画面上实际的主刻度是否按这个间隔排（对数轴按数量级排）。间隔回读值不作数。"""
     if not ticks or len(ticks) < 2 or not step:
         return True
-    pairs = list(zip(ticks, ticks[1:], strict=False))
+    ordered = sorted(ticks)
+    pairs = list(zip(ordered, ordered[1:], strict=False))
     return all(_same(b - a, step) for a, b in pairs) or all(
         a > 0 and b > 0 and _same(math.log10(b / a), step) for a, b in pairs
     )
