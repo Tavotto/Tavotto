@@ -65,7 +65,8 @@ def test_waterfall_titles_without_a_stored_position_get_one():
 @pytest.mark.parametrize(
     "name,page", [("waterfallinset", "Graph2"), ("waterfallcolorfill", "Graph1")]
 )
-def test_a_moved_title_reopens_where_it_was_saved(project, name, page):
+@pytest.mark.parametrize("dy", [0, -0.07])
+def test_a_moved_title_reopens_where_it_was_saved(project, name, page, dy):
     # 自动位置带抬高量；存回的横向位置不能因此在重开后走样。
     client, _ = project
     body = _import(client, (FIXTURE.parent / f"{name}.opju").read_bytes(), page)
@@ -77,9 +78,11 @@ def test_a_moved_title_reopens_where_it_was_saved(project, name, page):
         return next(e for e in rendered["manifest"]["elements"] if e["gid"] == "axes_0.xlabel")
 
     x, y = title(view(body))["anchor"]
-    move = {"gid": "axes_0.xlabel", "prop": "pos_frac", "value": [x + 0.1, y]}
+    move = {"gid": "axes_0.xlabel", "prop": "pos_frac", "value": [x + 0.1, y + dy]}
     body["patches"] = [*body["patches"], move]
     response = _save(client, body)[1]
+    # 纵向存不进：先给出保持原高度的位置，看过预览再存。
+    assert response.status_code == 409 or not dy
     if response.status_code == 409:
         [offered] = response.json["params"]["patches"]
         assert offered["value"][1] == y

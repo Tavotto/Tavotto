@@ -488,3 +488,20 @@ def test_a_redraw_that_breaks_down_asks_to_retry(project, monkeypatch, broke):
     assert said["code"] == "origin_copy_page_failed_render"
     assert said["params"]["page"]
     assert not list(Path(root).rglob("*-edited*.opju"))
+
+
+def test_a_waterfall_note_that_cannot_move_is_listed_and_the_rest_saved(project):
+    client, _ = project
+    raw = (FIXTURES / "originlab/waterfallcolorfill.opju").read_bytes()
+    page = _page(client, raw, "waterfallcolorfill.opju")
+    elements = {e["gid"]: e for e in _shown(client, page)[1]["manifest"]["elements"]}
+    x, y = elements["fig.texts_1"]["anchor"]
+    patches = [
+        _patch("fig.texts_1", "pos_frac", [x + 0.08, y - 0.06]),
+        _patch("axes_0.xlabel", "color", "#ff0000"),
+    ]
+    body, hot = _shown(client, page, patches)
+    result = _save(client, body)
+    assert ("fig.texts_1", "pos_frac") in _missed(result)
+    assert ("axes_0.xlabel", "color") not in _missed(result)
+    _assert_nothing_silent(client, result, hot, patches)
