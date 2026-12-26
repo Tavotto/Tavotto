@@ -507,6 +507,8 @@ class DataSummary:
     group_report: bool = False
     #: 逐行核实了各通道及合计后增加的观测顺序。第一列是从 1 开始的序号，不对应原文件列。
     indexed_traces: bool = False
+    #: 经原值核对，首列的文字是一个对照水平。只允许比较图作为标签用，不改原表类型和数值读法。
+    reference_axis: str | None = None
 
     def preview(self, limit: int) -> tuple[list[tuple[int, list[str]]], bool]:
         """前 `limit` 行（文件行号, 单元格）与「后面还有」：小表取 `rows`，大表取扫描时留下的前几行。"""
@@ -5945,6 +5947,39 @@ def bin_center(c: str) -> bool:
     return bool(re.fullmatch(r"bin[\s_-]+cent(?:er|re)|组中值|分箱中心", leaf, re.I))
 
 
+def _reference_axis(header, rows, per):
+    """首尾的文字与其余数值水平并列。其余行须严格有序，不能把检测限、缺测码或重复观测当成新水平。"""
+    if not 4 <= len(rows) <= 24 or len(header) < 5:
+        return None
+    x, *cols = header
+    axis = per[x]
+    if axis.numeric != len(rows) - 1 or axis.text_count != 1 or axis.unscaled:
+        return None
+    level = axis.text[0]
+    if level not in (rows[0][0].strip(), rows[-1][0].strip()):
+        return None
+    if any(per[c].numeric != len(rows) for c in cols):
+        return None
+    coords = [parse_cell(row[0])[1] for row in rows if row[0].strip() != level]
+    if not (
+        all(a < b for a, b in zip(coords, coords[1:]))
+        or all(a > b for a, b in zip(coords, coords[1:]))
+    ):
+        return None
+    if conventions.temperature_reference(x, level):
+        return "temperature"
+    if not conventions.prediction_pairs(cols, level):
+        return None
+    for row in rows:
+        vals = [parse_cell(v)[1] for v in row[1:]]
+        if any(v < 0 or v > 2**52 or not v.is_integer() for v in vals):
+            return None
+        totals = [a + b for a, b in zip(vals[::2], vals[1::2])]
+        if totals[0] <= 0 or len(set(totals)) != 1:
+            return None
+    return "partitions"
+
+
 def _binned_uncertainty(header, rows, per):
     """选中一个面板后可能只剩底层列名。实测值和 SD / SEM 使用同一套分箱，右侧拟合使用另一套更密的坐标。
     读表时逐行核对，精简摘要丢掉行之后仍知道是哪一列的误差。"""
@@ -6133,6 +6168,7 @@ def _summarize(
         stat_column=stat_column,
         clock_mode=clock,
         indexed_traces=indexed,
+        reference_axis=_reference_axis(header, rows, per) if v2 and parse is parse_cell else None,
         stat_rows=stat_rows,
     )
 

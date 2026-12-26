@@ -1126,6 +1126,8 @@ def _type_ok(token: str, s: adf.DataSummary, col: str, mixed_ok: bool = False) -
         return kind in ("numeric", "date") or (mixed_ok and numeric_like(s.per_column[col]))
     if token == "cat":
         return col in s.groups
+    if token == "reference":
+        return bool(s.reference_axis and col == s.columns[0])
     if token == "label":
         return kind == "text"
     raise ValueError(token)
@@ -4452,6 +4454,13 @@ def validate_recipe(
         if spec.key == "comparison" and (recipe.err is not None or _is_ranked(recipe))
         else ()
     )
+    # 仅在明确用类别标签的画法中接受带对照水平的首列。数值横轴仍要处理混入的文字。
+    if (
+        s.reference_axis
+        and "label" in x_tokens
+        and (spec.key == "composition" or (spec.key == "comparison" and recipe.err is not None))
+    ):
+        x_tokens += ("reference",)
     cols_ok &= need(recipe.x, "x", x_tokens) if recipe.x is not None and spec.x_types else True
     for i, c in enumerate(recipe.y):
         cols_ok &= need(c, f"y[{i}]", spec.y_types)
@@ -7405,6 +7414,58 @@ def _layered_summary_pairs(s):
     return tuple(pairs)
 
 
+def _reference_views(profile, entry, confirmed, s):
+    """让室温、对照状态也占一个位置。各自的误差跟着测量列，按不同方法得到的整组计数也彼此分开。"""
+    if not isinstance(entry, adf.TableEntry) or getattr(entry, "merge", None) is not None:
+        return None
+    x, *cols = s.columns
+    points = None
+    blocks = []
+    if s.reference_axis == "temperature":
+        owners = error_owners(s, (x,))
+        ys = tuple(c for c in cols if c in owners.values())
+        if not 2 <= len(ys) <= MAX_CANDIDATES or not (pairs := _y_pairs(s, s, ys, (x,))):
+            return None
+        points = _summary_points(
+            profile, entry, confirmed, s, pairs=tuple((e, y) for y, e in pairs)
+        )
+        if not points or len(points.items) != len(ys):
+            return None
+        # 还报了同一量的其他测量，但没给误差：另附一张只用原值的并排柱，绝不把缺的误差填成零。
+        shared = conventions.shared_quantity(ys)
+        if shared and len(ys) < MAX_CANDIDATES:
+            same = [
+                c
+                for c in cols
+                if c not in owners and c.casefold().endswith(" " + shared[0].casefold())
+            ]
+            if len(same) > len(ys) and conventions.shared_quantity(same):
+                blocks.append(same)
+    else:
+        blocks = [cols[i : i + 2] for i in range(0, len(cols), 2)]
+    if not blocks:
+        return points
+    bars = [
+        _recipe(entry, "grouped_bar", "composition", [("bar", "none", "main")], ys, x=x)
+        for ys in blocks
+    ]
+    kept = enforce_order(profile, bars, confirmed=confirmed, values=s).kept
+    if len(kept) != len(bars):
+        return points
+    items = tuple(Candidate("grouped_bar", r, quantity=" / ".join(r.y)) for r in kept)
+    if points:
+        return replace(points, items=points.items + items)
+    roles = {
+        "x": x,
+        "y": list(kept[0].y),
+        "group": None,
+        "facet": None,
+        "unit": None,
+        "options": {"x": [x], "y": cols, "group": []},
+    }
+    return Candidates(entry.path, entry.sheet, items, confirmed=confirmed, roles=roles)
+
+
 def _summary_points(profile, entry, confirmed, s, named=(), *, pairs=()):
     """每种指标各自的点和原表误差。不从汇总行伪造观测、配对或显著性。"""
     if not isinstance(entry, adf.TableEntry) or getattr(entry, "merge", None) is not None:
@@ -7566,6 +7627,10 @@ def default_candidates(
     )
     named = adf._mentioned(hint or "", values.columns if values is not None else [])
     unasked = free_roles and not named
+    if unasked and values and values.reference_axis and confirmed.design is None:
+        entry = pick_table(profile, table, sheet, hint)
+        if compared := _reference_views(profile, entry, confirmed, values):
+            return _with_identified_axes(compared)
     if free_roles and values and values.sections:
         entry = pick_table(profile, table, sheet, hint)
         if compared := _section_views(

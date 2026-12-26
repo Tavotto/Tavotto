@@ -648,6 +648,33 @@ def repeat_columns(cols: Sequence[str]) -> bool:
     )
 
 
+def temperature_reference(axis: str, level: str) -> bool:
+    """室温有自己的标签。只有横轴也明确写着温度，才把 RT 识别为室温。"""
+    return bool(
+        re.fullmatch(r"rt|room temperature|ambient(?: temperature)?|常温|室温", level, re.I)
+        and re.search(r"(?:\btemp(?:erature)?\b|温度|\b(?:pre)?treatment\s+t\b)", axis, re.I)
+    )
+
+
+def prediction_pairs(cols: Sequence[str], level: str) -> bool:
+    """先写两种实际去向，再按同样顺序写出几对预测。文字水平要能对应到其中一种去向。"""
+    if len(cols) not in (4, 6, 8) or any(not c.strip() for c in cols[:2]):
+        return False
+    targets = [c.split()[-1].casefold() for c in cols[:2]]
+    if level.casefold() not in targets or len(set(targets)) != 2:
+        return False
+    pattern = re.compile(
+        r"(?:(.+)[ _-])?([a-z]+)[ _-](?:prediction|predicted|forecast)(?:_\d+)?", re.I
+    )
+    for a, b in zip(cols[2::2], cols[3::2]):
+        left, right = pattern.fullmatch(a), pattern.fullmatch(b)
+        if not left or not right or left[1] != right[1]:
+            return False
+        if [left[2].casefold(), right[2].casefold()] != targets:
+            return False
+    return True
+
+
 def response_counts(cols: Sequence[str]) -> bool:
     """每列各是一种反应的次数，不能只因为列名里有一个 n 就当成计数。"""
     return all(
@@ -658,6 +685,8 @@ def response_counts(cols: Sequence[str]) -> bool:
 
 def numbered_measures(cols: Sequence[str]) -> bool:
     """同名的一系列参数，从 1 起连续编号。不能据此把它们当成同一个量的重复测量。"""
+    if len(cols) < 2:
+        return False
     first = re.fullmatch(r"([^\W\d_][^\d]*)1", cols[0])
     return bool(first and all(c == f"{first[1]}{i}" for i, c in enumerate(cols, 1)))
 
@@ -1205,7 +1234,7 @@ def ramp(n: int) -> list[str]:
 
 #: 列名里没写单位时，只有这些词当纵轴标题（量的名字）；`Imaging model` / `Clinical model` 的共同词 `model` 不是量
 _QUANTITY = frozenset(
-    """counts count intensity absorbance transmittance reflectance signal current voltage potential
+    """counts count yield intensity absorbance transmittance reflectance signal current voltage potential
     conductivity capacitance concentration temperature pressure strain stress accuracy loss
     强度 计数 吸光度 透过率 透射率 反射率 电流 电压 温度 浓度 应力 应变 准确率 损失""".split()
 )
