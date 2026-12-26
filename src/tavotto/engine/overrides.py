@@ -403,6 +403,18 @@ class SeriesGroup:
         return list(self.artists)
 
 
+def annotation_fraction(t: Annotation, coords) -> bool:
+    """脚本可以直接把本轴或本图的分数变换交给 annotate。只认同一个对象。
+
+    轴范围是 0 到 1 时 transData 的数值可能与 transAxes 一样，缩放后就不一样了。
+    """
+    if isinstance(coords, str):
+        return coords in ("axes fraction", "figure fraction", "subfigure fraction")
+    return (t.axes is not None and coords is t.axes.transAxes) or (
+        t.figure is not None and coords is t.figure.transFigure
+    )
+
+
 def annotation_text_draggable(t) -> bool:
     """这段文字的 `pos_frac` 能不能**可靠地**落到写下的 figure 分数上。
 
@@ -417,11 +429,15 @@ def annotation_text_draggable(t) -> bool:
     """
     if not isinstance(t, Annotation):
         return True
-    if not _ann_coords_invertible(t.anncoords, text_end=True):
+    if not (
+        annotation_fraction(t, t.anncoords) or _ann_coords_invertible(t.anncoords, text_end=True)
+    ):
         return False
     coords = t.anncoords if isinstance(t.anncoords, tuple) else (t.anncoords,)
     if any(isinstance(c, str) and c.startswith("offset") for c in coords):
-        return _ann_coords_invertible(t.xycoords, text_end=False)
+        return annotation_fraction(t, t.xycoords) or _ann_coords_invertible(
+            t.xycoords, text_end=False
+        )
     return True
 
 

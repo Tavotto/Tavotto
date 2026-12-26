@@ -49,7 +49,7 @@ from matplotlib.offsetbox import AnchoredOffsetbox, AnnotationBbox, OffsetBox, T
 from matplotlib.patches import ConnectionPatch, FancyArrowPatch, Patch
 from matplotlib.path import Path
 from matplotlib.table import Table
-from matplotlib.text import Text
+from matplotlib.text import Annotation, Text
 from matplotlib.textpath import text_to_path
 from matplotlib.transforms import Bbox, IdentityTransform
 
@@ -164,6 +164,7 @@ from overrides import (
     alias_pure,
     annotation_arrow_display,
     annotation_arrow_owner,
+    annotation_fraction,
     annotation_text_draggable,
     artist_identity,
     aspect_text,
@@ -402,6 +403,18 @@ def _register_figure_level(state: FigState, owner, prefix: str, counts: dict[str
             _register(state, gid, art, "artist", f"{type(art).__name__} {j + 1}")
     for k, sub in enumerate(getattr(owner, "subfigs", []) or []):
         _register_figure_level(state, sub, f"{prefix}.subfigs_{k}", counts)
+
+
+def _annotation_is_callout(text: Annotation) -> bool:
+    """有箭头、依赖数据或不能确认定位方式的注释不作可挪动的子图序号。"""
+    if text.arrow_patch is not None:
+        return True
+
+    target = text.anncoords
+    offset = isinstance(target, str) and target == "offset points"
+    return not (
+        annotation_fraction(text, text.xycoords) and (offset or annotation_fraction(text, target))
+    )
 
 
 def _depends_on(t, node) -> bool:
@@ -6052,7 +6065,6 @@ def _text_ink_extent(t: Text, bb, renderer, *, pdf_text=False):
     `bb` 是 artist 自己量的那一个：注释在 `annotation_clip` 下不画时它回 `Bbox.unit()`
     等不可用的框，这种情况原样交回，不另作主张。
     """
-    from matplotlib.text import Annotation
     from matplotlib.transforms import Bbox
 
     if isinstance(t, Annotation):
@@ -8110,6 +8122,9 @@ def _measure_manifest(
                     if data_axes is not None:
                         entry["data_coordinates"] = _text_data_coordinates(artist, data_axes, W, H)
                         drag_prop = "pos_data"
+                    elif isinstance(artist, Annotation):
+                        if _annotation_is_callout(artist):
+                            entry["is_callout"] = True
                     elif (
                         el["role"] == "text"
                         and type(artist) is Text

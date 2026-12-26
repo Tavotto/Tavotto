@@ -450,6 +450,9 @@ def _script_label(el: dict | None) -> str | None:
 def _selector(gid: str, el: dict | None) -> str:
     if gid == "figure":
         return "fig"
+    if (el or {}).get("role") == "text" and (match := re.fullmatch(r"fig\.texts_(\d+)", gid)):
+        # 与清单用同一套下标。图文字的副本在 fig.artists，不占用这里的序号。
+        return f"_at(fig.texts, {int(match.group(1))})"
     if _COPY_GID.match(gid):  # 副本：创建语句（`_copy_of`）把它存在图上，后续修改按 gid 取回
         return f"_copy_ref(fig, {gid!r})"
     m = _AX.match(gid)
@@ -462,6 +465,9 @@ def _selector(gid: str, el: dict | None) -> str:
         return f"_AxisLabel({ax}, {rest[0]!r})"
     if rest == "title":
         return f"{ax}.title"
+    if rest in ("title_left", "title_right") and (el or {}).get("role") == "title":
+        # ax.set_title 默认会重新设置样式。直接修改现有对象，保留脚本的字号和颜色。
+        return f"{ax}._left_title" if rest == "title_left" else f"{ax}._right_title"
     if rest in ("xticks", "yticks"):
         return f"_TickSet({ax}, {rest[0]!r})"
     if mm := re.fullmatch(r"([xy])ticklabels_(\d+)", rest):
@@ -1563,8 +1569,18 @@ def _disp(fig, fx, fy):
 
 
 def _text_to(t, fig, fx, fy):
+    from matplotlib.text import Annotation
+
     if getattr(t, "axes", None) is not None:
         t.axes.get_xlim()  # the view limits are only brought up to date on demand
+    if isinstance(t, Annotation):
+        # get_transform() describes the previous draw, or is still the identity before savefig.
+        coords = t.anncoords if isinstance(t.anncoords, tuple) else (t.anncoords,)
+        offset = any(isinstance(c, str) and c.startswith("offset") for c in coords)
+        origin = _ann_xy(t, t.xy, t.xycoords) if offset else None
+        tr = _ann_tr(t, t.anncoords, origin)
+        t.xyann = tuple(tr.inverted().transform(_disp(fig, fx, fy)))
+        return
     t.set_position(tuple(t.get_transform().inverted().transform(_disp(fig, fx, fy))))
 
 
@@ -2151,7 +2167,10 @@ def _arrow_to(a, fig, f):
 
 def _ann_tr(ann, coords, origin):
     # An annotation coordinate system -> display, for the systems the editor can invert.
-    from matplotlib.transforms import Affine2D, blended_transform_factory
+    from matplotlib.transforms import Affine2D, Transform, blended_transform_factory
+
+    if isinstance(coords, Transform):
+        return coords
 
     if isinstance(coords, tuple):
         return blended_transform_factory(
@@ -2164,7 +2183,10 @@ def _ann_tr(ann, coords, origin):
         host = ann.get_figure(root=False)
     except TypeError:
         host = ann.get_figure()
-    box = {"figure": host.figbbox, "subfigure": host.bbox, "axes": ann.axes.bbox}.get(base)
+    # An annotation registered on the figure has no owning axes.
+    box = {"figure": host.figbbox, "subfigure": host.bbox}.get(base)
+    if base == "axes":
+        box = ann.axes.bbox
     x0, y0 = (box.p0 if box is not None else origin)
     if unit == "points":
         tr = Affine2D().scale(host.dpi / 72)
