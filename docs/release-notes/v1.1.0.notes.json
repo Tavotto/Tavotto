@@ -70,12 +70,12 @@
       "level": "breaking",
       "area": "other",
       "title": {
-        "en": "Data to figure can give different means than before",
-        "zh-CN": "数据出图的均值可能与以前不同"
+        "en": "Data to figure can give different means and error bars than before",
+        "zh-CN": "数据出图的均值与误差棒可能与以前不同"
       },
       "body": {
-        "en": "Before, when you confirmed repeated measurements, an individual with more readings weighed more in means and error bars; now each individual counts once. In Excel, a group name was carried past its merged cells; those rows are now left out and counted. If you made such figures with an earlier version, check them again.",
-        "zh-CN": "以前确认重复测量后，测量次数多的个体在均值与误差中占更大权重；现在按个体计算。以前 Excel 中的组名会延伸到合并单元格之外；现在范围外的行不计入并注明行数。用旧版本画过这类图时，请重新核对。"
+        "en": "Before, once you confirmed repeated measurements, means and error bars still counted every reading separately. Error bars differ wherever an individual was measured more than once, and means differ too when some individuals had more readings than others. Now each individual counts once. If you made such figures with an earlier version, check them again.",
+        "zh-CN": "以前确认重复测量后，均值与误差仍把每次测量分开计算。同一个体测了不止一次时，误差棒会与现在不同；各个体测量次数不等时，均值也不同。现在每个个体只算一次。用旧版本画过这类图时，请重新核对。"
       }
     },
     {
@@ -984,8 +984,8 @@
         "zh-CN": "数据出图不再误读列和行"
       },
       "body": {
-        "en": "Error columns pair with their values. Summary rows such as Mean, SEM and n, time points under group names and repeated x columns are no longer plotted as data, groups named once stay separate and different units get separate axes. Cyclic curves follow measurement order, long legends move right, and a column like Sample can be the x axis when it has few, well-repeated values. An AI-suggested stacked bar chart, which could treat a missing value as 0, is now offered only when every part has a value. A survival curve is suggested first only when a column, sheet, file or title says survival or lifespan, so daily on/off logs are no longer opened as one, and groups in which every subject is censored are drawn.",
-        "zh-CN": "误差列正确配对成误差棒；Mean、SEM、n 等汇总行、组名下的时间点和重复的横轴列不再当作数据；只写一次的组名按组分开；不同单位不再同轴；循环曲线按测量顺序连线，长图例移到右侧。「Sample」这类列在取值少且重复足够时可作横轴。AI 推荐的堆叠柱形图此前可能把缺失值按 0 绘制，现在各部分数值齐全时才给出。仅当列名、工作表名、文件名或标题写明生存或寿命时，才默认画生存曲线，逐日的开关状态不再误画；全部删失的组可以正常绘制。"
+        "en": "Error columns pair with their values. Summary rows such as Mean, SEM and n, time points under group names and repeated x columns are no longer plotted as data, groups named once stay separate and different units get separate axes. Cyclic curves follow measurement order, long legends move right, and a column like Sample can be the x axis when it has few, well-repeated values. An AI-suggested stacked bar chart, which could treat a missing value as 0, is now offered only when every part has a value.",
+        "zh-CN": "误差列正确配对成误差棒；Mean、SEM、n 等汇总行、组名下的时间点和重复的横轴列不再当作数据；只写一次的组名按组分开；不同单位不再同轴；循环曲线按测量顺序连线，长图例移到右侧。「Sample」这类列在取值少且重复足够时可作横轴。AI 推荐的堆叠柱形图此前可能把缺失值按 0 绘制，现在各部分数值齐全时才给出。"
       }
     },
     {
