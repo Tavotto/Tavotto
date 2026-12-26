@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "version": "1.1.0",
-  "date": "2026-12-31",
+  "date": "2026-12-27",
   "intro": {
-    "en": "Tavotto 1.1.0 plots many more kinds of charts straight from your data. You can also copy one figure’s style to others. Auto layout respects your existing design, and more journal requirements are checked. Please read the notes on upgrading first: what is sent to AI and in usage statistics has changed, as have a few defaults.",
-    "zh-CN": "Tavotto 1.1.0 可以从数据直接画出更多种类的图。你还可以把一张图的样式套用到其他图，「一键排版」更尊重原有布局，期刊检查项也更全。升级前请先阅读「升级前须知」：发给 AI 的内容、匿名统计的范围和几项默认行为有变化。"
+    "en": "Tavotto 1.1.0 plots many more kinds of charts straight from your data. You can also copy one figure’s style to others. Auto layout respects your existing design, and more journal requirements are checked. Please read the notes on upgrading first: what is sent to AI and in usage statistics has changed, as have some means and error bars and a few defaults.",
+    "zh-CN": "Tavotto 1.1.0 可以从数据直接画出更多种类的图。你还可以把一张图的样式套用到其他图，「一键排版」更尊重原有布局，期刊检查项也更全。升级前请先阅读「升级前须知」：发给 AI 的内容、匿名统计的范围、部分数据图的均值与误差算法，以及几项默认行为有变化。"
   },
   "highlights": [
     "data-figure-new-charts",
@@ -84,7 +84,7 @@
       "area": "other",
       "title": {
         "en": "Scripts now run from their own folder without asking",
-        "zh-CN": "按通配符找数据且两处不同时，默认在脚本目录运行"
+        "zh-CN": "脚本按通配符找数据时，默认在脚本目录运行"
       },
       "body": {
         "en": "Before, when a script searched for data with a wildcard such as `*.csv` and the project folder and the script’s folder matched different files, you were asked where to run. Now the script runs in its own folder, as Python would, and the run record says so, which may change which data is used. To use the project root instead, change the run folder in the render environment settings. Other unclear cases still ask.",
@@ -101,7 +101,7 @@
       },
       "body": {
         "en": "Before, export settings followed the journal’s minimum resolution. Now, if a journal accepts 300 dpi but prefers 600, export selects 600 and lists it as **Recommended resolution**, so exported files change. To keep the old value, choose it in the export dialog. Checks still use the minimum, and a higher default of your own is kept.",
-        "zh-CN": "以前，导出设置按期刊的最低分辨率要求。现在，期刊最低接受 300 dpi 但更希望 600 dpi 时，导出窗口默认选 600，并列出「建议分辨率」，导出的文件会随之不同。想用原来的值，在导出窗口改选即可。检查仍以最低要求为准，你设的默认值更高时不变。"
+        "zh-CN": "以前，导出分辨率按期刊的最低要求设定。现在，期刊最低接受 300 dpi 但更希望 600 dpi 时，导出窗口默认选 600，并列出「建议分辨率」，导出的文件会随之不同。想用原来的值，在导出窗口改选即可。检查仍以最低要求为准，你设的默认值更高时不变。"
       }
     },
     {
@@ -334,8 +334,8 @@
         "zh-CN": "从零绘制完整的机理图（Pro 超前体验）"
       },
       "body": {
-        "en": "Click the **Draw a diagram** icon in the assistant’s input box and describe the topic. It uses your own AI subscription, so a more capable model is recommended; Tavotto Agent does not support it yet, and connected AI editors can use it too. Shapes, lines and text are editable objects grouped by name, and you can keep refining with a sentence. Editing by hand and exporting do not need Pro.",
-        "zh-CN": "点击助手输入框中的绘制图标并写下主题，即可画出整张机理图。此功能使用你的 AI 订阅，推荐智能程度较高的模型，Tavotto Agent 暂不支持；接入的 AI 编辑器也可使用。图形、线条与文字都是按名称分组的可编辑对象，可用一句话继续修改。手动修改与导出不需要 Pro。"
+        "en": "Click the **Draw a diagram** icon in the assistant’s input box and describe the topic. It uses your own AI subscription, so a more capable model is recommended; Tavotto Agent does not support it yet, and connected AI editors can use it too. Shapes, lines and text are editable objects grouped by name, and you can keep refining with a sentence. A review list tells one-way, two-way, reversible, inhibition and undirected connections apart and shows each in the preview; if an automatic revision drops a listed connection without saying why, the first draft is kept for you to check. Editing by hand and exporting do not need Pro.",
+        "zh-CN": "点击助手输入框中的「绘制机理图」图标并写下主题，即可画出整张机理图。此功能使用你的 AI 订阅，推荐智能程度较高的模型，Tavotto Agent 暂不支持；接入的 AI 编辑器也可使用。图形、线条与文字都是按名称分组的可编辑对象，可用一句话继续修改。核对清单区分单向、双向、可逆、抑制和无向关联，指向某一条即可在预览中看到对应连线；自动修正删去已列出的关系却未说明原因时，保留初稿供你核对。手动修改与导出不需要 Pro。"
       }
     },
     {
@@ -971,8 +971,8 @@
         "zh-CN": "画布操作的几处修复"
       },
       "body": {
-        "en": "Dragging an edge while an image loads no longer crops it, double-clicking text works in narrow windows, recovery drafts keep updating during continuous editing, imported SVGs keep corners, line caps and line breaks, and recompute errors appear in your language. PNG figures whose script sets tick labels with `ax.set_xticks(ticks, labels)`, common in bar and box plots, can now be edited.",
-        "zh-CN": "图片载入中拖边不再变成裁剪；窄窗口双击图内文字可打开快捷编辑；持续编辑时恢复稿及时更新；导入 SVG 保持圆角、线端与换行；重算失败用界面语言说明原因；脚本用 `ax.set_xticks(ticks, labels)` 写刻度文字的 PNG 图（柱形图、箱线图常见）可以进入图内编辑。"
+        "en": "Dragging an edge while an image loads no longer crops it, double-clicking text works in narrow windows, recovery drafts keep updating during continuous editing, imported SVGs keep corners, line caps and line breaks, and recompute errors appear in your language. PNG figures whose script sets tick labels with `ax.set_xticks(ticks, labels)`, common in bar and box plots, can now be edited. Large or hollow data points select their line when clicked, and points that follow the line color change with it.",
+        "zh-CN": "图片载入中拖边不再变成裁剪；窄窗口双击图内文字可打开快捷编辑；持续编辑时恢复稿及时更新；导入 SVG 保持圆角、线端与换行；重算失败用界面语言说明原因；脚本用 `ax.set_xticks(ticks, labels)` 写刻度文字的 PNG 图（柱形图、箱线图常见）可以进入图内编辑；点击较大或空心的数据点可选中所在曲线，改曲线颜色时跟随该颜色的数据点同步变化。"
       }
     },
     {
@@ -1010,8 +1010,8 @@
         "zh-CN": "改图助手与 Agent 的几处修复"
       },
       "body": {
-        "en": "Answers no longer lose text, restored drafts are always announced, drawing a diagram from scratch gets more room and time, so it is less likely to stop halfway, more than 150 selected or layout objects can all be handled, and change plans no longer expire when nothing changed.",
-        "zh-CN": "回答不再丢正文；恢复草稿时总会说明；从零画示意图时放宽了篇幅与时限，减少中途截断；超过 150 个选中或排版对象可全部处理；图未改动时方案不再误报失效。"
+        "en": "Restored drafts are always announced, drawing a diagram from scratch gets more room and time, so it is less likely to stop halfway, long figure edits can take up to five minutes instead of being restarted after two, a change to only the tick spacing or positions now takes effect, more than 150 selected or layout objects can all be handled, and change plans no longer expire when nothing changed.",
+        "zh-CN": "恢复草稿时总会说明；从零画示意图时放宽了篇幅与时限，减少中途截断；改图需要较长回答时最多等待五分钟，不再两分钟就放弃重来；只请 AI 调整刻度间隔或位置时现在会生效；超过 150 个选中或排版对象可全部处理；图未改动时方案不再误报失效。"
       }
     },
     {
@@ -1050,7 +1050,7 @@
       },
       "body": {
         "en": "Recently added journals can be searched and selected again, and hidden titles and tick labels are no longer checked. Choosing a journal keeps the page width when narrowing it would cut off figures already laid out, and the submission check now checks and saves a single opened figure at its own size instead of placing it on the default page.",
-        "zh-CN": "较新收录的期刊重新可以搜索和选择；已隐藏的标题和刻度标签不再参与检查。选择期刊时，页面变窄会裁掉已排好的图就保持原宽；投稿核对对单张打开的图按自身尺寸核对和保存，不再放进默认页面。"
+        "zh-CN": "较新收录的期刊重新可以搜索和选择；已隐藏的标题和刻度标签不再参与检查。选择期刊时，如果收窄页面会裁掉已排好的图，现在保持原页宽；投稿核对对单张打开的图按自身尺寸核对和保存，不再放进默认页面。"
       }
     },
     {
@@ -1062,8 +1062,8 @@
         "zh-CN": "导出结果与画布一致"
       },
       "body": {
-        "en": "Fonts are embedded even with `pdf.use14corefonts`, layouts with gradients export, scripts export after you move text, and tight-layout margins and hexbin cells now match. Figures saved with that setting and exported without edits are redrawn from the script first, and exporting a layout built from several scripts no longer reports edits you did not make.",
-        "zh-CN": "开启 `pdf.use14corefonts` 的图也嵌入字体；含渐变的排版可正常导出；移动过文字后可导出脚本；紧凑排版边距与六边形分箱图不再有偏差或缺格。开启该设置、未经修改就导出的图，先用脚本重画再导出；导出由多个脚本组成的排版时不再误报「已修改」。"
+        "en": "With `pdf.use14corefonts` on, exported PDFs now embed fonts (an unedited figure is redrawn from its script first). Layouts with gradients export, scripts can be exported after you move text in a figure, and tight-layout margins and hexbin cells now match. Exporting a layout built from several scripts no longer reports edits you did not make, and a reopened exported script lists the formula font actually used.",
+        "zh-CN": "开启 `pdf.use14corefonts` 的图，导出的 PDF 现在也嵌入字体（未做修改的图会先用脚本重画）；含渐变的排版可正常导出；移动过图中文字后可以导出修改后的脚本；紧凑排版边距与六边形分箱图不再出现偏差或缺格；导出由多个脚本组成的排版时不再误报「已修改」；重新打开导出的脚本后，属性栏显示实际使用的公式字体。"
       }
     },
     {
