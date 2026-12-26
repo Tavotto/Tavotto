@@ -127,7 +127,8 @@ def _tick_clearances(model, configs, axes, label_tables, row_tables):
             if (
                 arms
                 and plain
-                and cfg.get("tick_marks")
+                # 不画刻度线的轴（分组热图）在 Origin 里照样留出刻度臂的位置。
+                and (cfg.get("tick_marks") or chartlooks.applies("unmarked_arms"))
                 # 表格标签和日期行有自己的排法；写死的间距照旧。
                 and not (dim == "x" and ("date_tick_unit_pt" in cfg or axes[key] in label_tables))
                 and (pad is None or isinstance(pad, dict))
