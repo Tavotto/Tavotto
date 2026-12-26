@@ -2095,3 +2095,15 @@ def test_a_grouped_line_plot_paints_every_symbol_after_every_line(project):
     # 连线那一遍不带符号，免得半透明的符号叠两层
     for i in lines:
         assert not [e for e in elements[i].iter() if e.tag.endswith("}use")]
+
+
+@pytest.mark.parametrize(
+    ("name", "walled"),
+    [("originlab/3DXRDBW.opju", False), ("originlab/glStackedLineSymb.opju", True)],
+)
+def test_an_open_3d_floor_is_a_bare_fill(project, name, walled):
+    # 轴线由来源指定的开口底面，Origin 只铺色；有墙的盒子照画交线。
+    client, _ = project
+    _, elements = _rendered(client, name, "Graph1")
+    floors = [e.get("style") for e in elements if "fill: #ebebeb" in (e.get("style") or "").lower()]
+    assert floors and all(("stroke:" in style) == walled for style in floors)

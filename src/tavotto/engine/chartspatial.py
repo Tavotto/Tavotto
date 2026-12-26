@@ -846,6 +846,8 @@ class SpatialGuides(Artist):
                         if right
                         and chartlooks.applies("bare_floor")
                         or "axis_edges" in camera
+                        # 有侧墙或背景面的盒子，Origin 照画底面与墙的交线。
+                        and not (camera.get("side_wall") or camera.get("planes"))
                         and chartlooks.applies("unedged_floor")
                         else {}
                     ),
