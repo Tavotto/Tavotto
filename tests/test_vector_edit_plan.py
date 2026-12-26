@@ -951,3 +951,30 @@ def test_ids_may_replace_id_for_set_move_and_delete():
     ):
         with pytest.raises(ve.EditError):
             ve.apply_ops(canvas["objects"], [bad])
+
+
+@pytest.mark.parametrize("options", [{"draw": True}, {"reference": {"data_base64": "unreadable"}}])
+def test_diagram_retry_and_recompute_keep_the_same_new_paint(env, options):
+    # 回退到逐项绘制、参考图无法读取也有相同的颜色约束。文字和已有数据不参与配色。
+    _, client, _, model, _ = env
+    from tavotto.engine import drawtone
+
+    canvas = _canvas()
+    op = {"op": "set", "id": "t_user0001", "set": {"color": "#2200ff"}}
+    model.result = {"ops": [op]}
+    url = "/api/vector-edit/plan"
+    response = client.post(
+        url, json={"canvas": canvas, "instruction": "画机制并修改文字颜色", **options}
+    )
+    assert response.status_code == 202
+    reply = _poll(client, response.get_json()["plan_id"])
+    assert reply["state"] == "ready"
+    original = reply["plan"]
+    assert original["objects"][0]["color"] == drawtone.swatch("#2200ff") != "#2200ff"
+    body = {"canvas": canvas, "ops": original["ops"]}
+    rerun = client.post(url, json={**body, "draw": True}).get_json()
+    assert rerun["objects"] == original["objects"]
+    assert rerun["changes"] == original["changes"]
+    # 同一条手动编辑不会被助手修改。
+    edited = client.post(url, json=body).get_json()
+    assert edited["objects"][0]["color"] == "#2200ff"

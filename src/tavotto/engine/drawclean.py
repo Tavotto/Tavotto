@@ -14,7 +14,7 @@ from __future__ import annotations
 import math
 
 from ..rendercore import geometry
-from . import mechcheck, pathquality, scenecurves, vectorgeom
+from . import drawanchors, mechcheck, pathquality, scenecurves, vectorgeom
 
 PT = 25.4 / 72
 #: 偏离直线多少 mm 以内的锚点算多余
@@ -41,43 +41,49 @@ def _speck(a: dict, b: dict) -> bool:
     return all(_d(a["p"], q) < pathquality.EPS_MM for q in (a["out"], b["in"], b["p"]))
 
 
-def _drop_spare(sub: dict) -> dict:
-    """重合的锚点并成一个；直线中间的锚点去掉。"""
-    nodes = [dict(n) for n in sub["nodes"]]
-    closed = sub["closed"]
-    if not closed and len(nodes) > 3 and _d(nodes[0]["p"], nodes[-1]["p"]) < pathquality.EPS_MM:
-        closed = True  # 首尾重合：本来就是闭合的
-    i = 0
-    while len(nodes) > 2 and i < len(nodes):
-        j = (i + 1) % len(nodes)
-        # 两个锚点重合、中间也没有绕出去的弧（花瓣、水滴的起点与终点也重合，那是画出来的东西）
-        if (j or closed) and _speck(nodes[i], nodes[j]):
-            nodes[i]["out"] = nodes[j]["out"]
-            nodes.pop(j)
-            continue
-        i += 1
+def _coalesced(sub: dict) -> dict:
+    """先清掉重复的采样点，首尾重合仍从原来的位置起笔。带手柄的花瓣保留。"""
+    source = sub["nodes"]
+    closed = sub["closed"] or (
+        len(source) > 3 and _d(source[0]["p"], source[-1]["p"]) < pathquality.EPS_MM
+    )
+    nodes: list[dict] = []
+    for i, n in enumerate(source):
+        if nodes and len(nodes) + len(source) - i > 2 and _speck(nodes[-1], n):
+            nodes[-1]["out"] = n["out"]
+        else:
+            nodes.append(dict(n))
+    while closed and len(nodes) > 2 and _speck(nodes[-1], nodes[0]):
+        nodes[0]["in"] = nodes.pop()["in"]
+    return {"closed": closed, "nodes": nodes}
+
+
+def _trim_straight(sub: dict, *, keep_start: bool = False, tol: float = FLAT_MM) -> dict:
+    """去掉直线中间多余的点。只处理 _coalesced 返回的副本。"""
+    nodes, closed = sub["nodes"], sub["closed"]
     least = 3 if closed else 2
-    i = 0
+    # 即使首点位于一条直边中间，也可能标记虚线的起笔位置。
+    i = 1 if keep_start else 0
     while len(nodes) > least and i < len(nodes):
         if not closed and i in (0, len(nodes) - 1):
             i += 1
             continue
         a, n, b = nodes[i - 1], nodes[i], nodes[(i + 1) % len(nodes)]
-        if _straight(a, n) and _straight(n, b) and _between(a["p"], n["p"], b["p"]):
+        if _straight(a, n) and _straight(n, b) and _between(a["p"], n["p"], b["p"], tol):
             nodes.pop(i)
             continue
         i += 1
     return {"closed": closed, "nodes": nodes}
 
 
-def _between(a, p, b) -> bool:
+def _between(a, p, b, tol: float) -> bool:
     ab = _d(a, b)
     if ab < pathquality.EPS_MM:
         return False
     ux, uy = (b[0] - a[0]) / ab, (b[1] - a[1]) / ab
     along = (p[0] - a[0]) * ux + (p[1] - a[1]) * uy
     off = abs((p[0] - a[0]) * uy - (p[1] - a[1]) * ux)
-    return off <= FLAT_MM and 0 <= along <= ab
+    return off <= tol and 0 <= along <= ab
 
 
 #: 两侧手柄差不到这么多（弧度，10°）= 想画平滑；对齐后曲线挪动不超过 `_UNSEEN_MM` 才对齐
@@ -126,8 +132,15 @@ def _turned(p: tuple, v: tuple, t: float) -> tuple[float, float]:
     return (p[0] + v[0] * c - v[1] * s, p[1] + v[0] * s + v[1] * c)
 
 
-def _anchors(sub: dict) -> dict:
-    return _mark_smooth(scenecurves.with_extrema(_line_up(_drop_spare(sub))))
+def _anchors(sub: dict, *, keep_start: bool = False) -> dict:
+    sub = _coalesced(sub)
+    limit = drawanchors.deviation_limit(sub)
+    if compacted := drawanchors.compact(sub, limit):
+        # 已逐段核对过误差，不能再移动手柄。
+        return _mark_smooth(scenecurves.with_extrema(compacted))
+    # 拒绝拟合后，去多余直线节点也不能用比刚才更宽的容差。
+    sub = _trim_straight(sub, keep_start=keep_start, tol=min(FLAT_MM, limit))
+    return _mark_smooth(scenecurves.with_extrema(_line_up(sub)))
 
 
 # ------------------------------------------------------------------ 拆开
@@ -145,25 +158,35 @@ def _apart(boxes: list[tuple], gap: float) -> bool:
     )
 
 
-def _separable(o: dict, subs: list[dict]) -> bool:
-    """拆开后画面不变：没有渐变；半透明的、有填充的（可能是孔）要各在各处。"""
-    if len(subs) < 2 or o.get("fillGradient") or o.get("strokeGradient"):
-        return False
-    solid = all(o.get(k) in (None, 1) for k in ("opacity", "strokeOpacity", "fillOpacity"))
-    if not o.get("fill") and solid:
-        return True
-    gap = 0.0 if o.get("stroke") is False else float(o["strokePt"]) * PT
-    return _apart([_box(s) for s in subs], gap)
-
-
-def _pieces(o: dict, always: bool) -> list[dict]:
+def _pieces(o: dict) -> tuple[list[dict], bool]:
+    """暂时分开认箭头，顺便记录是否为多个小笔画组成的纹理。只换算一次。"""
+    if (
+        o.get("type") != "path"
+        or len(o["subpaths"]) < 2
+        or o.get("fillGradient")
+        or o.get("strokeGradient")
+    ):
+        return [o], False
     subs = [s for s in vectorgeom.path_to_mm(o) if len(s["nodes"]) >= 2]
-    if not _separable(o, subs):
-        return [o]
-    if not always and all(max(b[2] - b[0], b[3] - b[1]) < MARK_MM for b in map(_box, subs)):
-        return [o]
-    made = [vectorgeom.path_from_mm({**o, "id": f"{o['id']}_{k}"}, [s]) for k, s in enumerate(subs)]
-    return [o] if any(m is None for m in made) else made
+    if len(subs) < 2:
+        return [o], False
+    # 半透明的、有填充的可能围出孔。接触处不能拆。
+    solid = all(o.get(k) in (None, 1) for k in ("opacity", "strokeOpacity", "fillOpacity"))
+    boxes = [_box(s) for s in subs]
+    if o.get("fill") or not solid:
+        gap = 0.0 if o.get("stroke") is False else float(o["strokePt"]) * PT
+        if not _apart(boxes, gap):
+            return [o], False
+    made = []
+    for k, sub in enumerate(subs):
+        part = vectorgeom.path_from_mm({**o, "id": f"{o['id']}_{k}"}, [sub])
+        if part is None:
+            return [o], False
+        made.append(part)
+    tiny = len(made) == len(o["subpaths"]) and all(
+        max(b[2] - b[0], b[3] - b[1]) < MARK_MM for b in boxes
+    )
+    return made, tiny
 
 
 # ------------------------------------------------------------------ 箭头
@@ -176,7 +199,7 @@ def _head(o: dict) -> tuple | None:
     subs = vectorgeom.path_to_mm(o)
     if len(subs) != 1:
         return None
-    sub = _drop_spare({**subs[0], "closed": True})
+    sub = _trim_straight(_coalesced({**subs[0], "closed": True}))
     n = sub["nodes"]
     if len(n) != 3 or not all(_straight(n[k], n[(k + 1) % 3]) for k in range(3)):
         return None
@@ -236,6 +259,34 @@ def _size(o: dict, long: float, wide: float) -> str | None:
     return name if near and HEAD_ASPECT[0] <= 1 / aspect <= HEAD_ASPECT[1] else None
 
 
+# 与原来逐个细算的 141 个参数同序。权重只用于粗筛，不参与接纳或写回。
+_TIP_SPANS = tuple(
+    (t, (1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t**2 * (1 - t), t**3)
+    for t in (0.8 + k / 200 for k in range(141))
+)
+
+
+def _tip_candidates(curve: tuple, tip, trim: float):
+    """曲线上试探点到尖端的距离，必须落在以回缩量为半径的薄环内。
+
+    推出的向量长度是 trim，剩下误差不超过 _ON_CURVE_MM。由反三角不等式可排除环外的点。
+    粗筛用多项式直接求值，细算保留原来的逐次插值。参数最远到 1.5，权重绝对值和 ≤ 8，
+    按坐标量级留出浮点余量。接近边界的点仍走细算。
+    """
+    (ax, ay), (bx, by), (cx, cy), (dx, dy) = curve
+    x, y = tip
+    scale = max(1.0, abs(trim), abs(x), abs(y), *(abs(v) for p in curve for v in p))
+    tol = _ON_CURVE_MM + 1e-9 * scale
+    lo = max(0.0, abs(trim) - tol)
+    hi = abs(trim) + tol
+    lo2, hi2 = lo * lo, hi * hi
+    for t, a, b, c, d in _TIP_SPANS:
+        u = a * ax + b * bx + c * cx + d * dx - x
+        v = a * ay + b * by + c * cy + d * dy - y
+        if lo2 <= u * u + v * v <= hi2:
+            yield t
+
+
 def _run_on(curve: tuple, tip, trim: float) -> tuple | None:
     """一段弯的箭杆 + 尖端 `tip` → 新的两个手柄，尖端就是新的端点。到不了回 None。
 
@@ -246,8 +297,7 @@ def _run_on(curve: tuple, tip, trim: float) -> tuple | None:
         return (p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t)
 
     best = None
-    for k in range(141):
-        t = 0.8 + k / 200
+    for t in _tip_candidates(curve, tip, trim):
         a, b, c = (at(curve[i], curve[i + 1], t) for i in range(3))
         d, e = at(a, b, t), at(b, c, t)
         end = at(d, e, t)
@@ -310,43 +360,84 @@ def _extent(o: dict) -> tuple[float, float, float, float]:
     return o["x"] - pad, o["y"] - pad, o["x"] + o["w"] + pad, o["y"] + o["h"] + pad
 
 
-def _covers(between: list[dict], head: dict) -> bool:
-    """中间画的东西有没有和三角叠在一起：叠着的话，把三角挪到线那一层会换掉谁盖住谁。"""
-    box = _extent(head)
-    return any(not _apart([box, _extent(o)], -0.01) for o in between)
+def _owner(o: dict) -> tuple:
+    # 单层组在导入器里只写 groupId。多层组由整条祖先链决定。
+    return tuple(o.get("groupPath") or ([o["groupId"]] if o.get("groupId") else []))
+
+
+def _edged(heads: dict) -> set[int]:
+    if len(heads) < 2:
+        return set()
+    from .drawindex import Points
+
+    # 两个三角叠在一起是给箭头镶边：换成三档大小就对不齐了，两层都不动
+    # 各从自己的半径找一次，任一侧足够大就把两者同时留下。
+    centers = Points((i, h[0]) for i, h in heads.items())
+    edged: set[int] = set()
+    for i, a in heads.items():
+        radius = 0.6 * a[1]
+        for j in centers.near(a[0], radius):
+            if i == j:
+                continue
+            b = heads[j]
+            if _d(a[0], b[0]) < radius and a[3][0] * b[3][0] + a[3][1] * b[3][1] > 0.9:
+                edged.update((i, j))
+    return edged
 
 
 def _join_heads(objs: list[dict]) -> list[dict]:
-    """线端 + 实心三角 → 带箭头头的线。只在同一个组里、颜色相同、方向一致、紧挨着、合并不换遮挡时。"""
-    lines: dict[tuple, list[int]] = {}
-    for i, o in enumerate(objs):
-        if o.get("strokeOpacity") in (None, 1) and _line_ends(o):
-            lines.setdefault((tuple(o.get("groupPath") or ()), o["color"]), []).append(i)
+    """线端 + 实心三角 → 带箭头头的线。空间索引只筛候选，不改变最终的几何与图层判据。"""
     heads = {i: h for i, o in enumerate(objs) if (h := _head(o)) is not None}
-    # 两个三角叠在一起是给箭头镶边：换成三档大小就对不齐了，两层都不动
-    edged = {
-        i
-        for i, a in heads.items()
-        for j, b in heads.items()
-        if i != j
-        and _d(a[0], b[0]) < 0.6 * max(a[1], b[1])
-        and a[3][0] * b[3][0] + a[3][1] * b[3][1] > 0.9
+    if not heads:
+        return objs
+    from .drawindex import Layers, Points
+
+    rows: dict[tuple, list] = {}
+    ends = {}
+    for i, o in enumerate(objs):
+        if (
+            i in heads
+            or o.get("strokeOpacity") not in (None, 1)
+            or o.get("strokeGradient")
+            or o.get("stroke") is False
+            or not o.get("strokePt")
+        ):
+            continue
+        if at := _line_ends(o):
+            ends[i] = at
+            candidates = rows.setdefault((_owner(o), o["color"]), [])
+            candidates.extend((i, p) for _, p, _ in at)
+    if not rows:
+        return objs
+    # 小图和每组只有一两根杆的图保留原排列直接核对，避免给单个对象维护索引。
+    lines = {
+        key: Points(points) for key, points in rows.items() if len(points) > 8 and len(heads) > 1
     }
+    layers = Layers(objs, _extent)
+    edged = _edged(heads)
+    last = next(reversed(heads))
     gone: set[int] = set()
     for i, head in heads.items():
         o = objs[i]
         if i in edged or o.get("fillOpacity") not in (None, 1):
             continue
         mid, long, wide, u, color, tip = head
+        key = _owner(o), color
+        if key not in rows or not wide or o.get("strokeGradient"):
+            continue
+        index = lines.get(key)
+        if index is None:
+            candidates = dict.fromkeys(k for k, _ in rows[key])
+        else:
+            # 从底边中心到所有合法位置的上界，覆盖倾斜的头和侧向容差。
+            radius = math.hypot(1.02 * long, 0.12 * wide) + 1e-8
+            candidates = index.near(mid, radius)
         best = None
-        for k in lines.get((tuple(o.get("groupPath") or ()), color), ()):
+        for k in candidates:
             line = objs[k]
-            size = _size(line, long, wide)
-            if size is None or line.get("opacity") != o.get("opacity"):
+            if line.get("opacity") != o.get("opacity"):
                 continue
-            if _covers(objs[min(i, k) + 1 : max(i, k)], o):
-                continue
-            for which, at, out in _line_ends(line):
+            for which, at, out in ends[k]:
                 if (line.get(f"head{which}") or "none") != "none":
                     continue
                 dx, dy = at[0] - mid[0], at[1] - mid[1]
@@ -356,8 +447,12 @@ def _join_heads(objs: list[dict]) -> list[dict]:
                     continue
                 if out[0] * u[0] + out[1] * u[1] < 0.966:
                     continue
-                if best is None or off + abs(along) < best[0]:
-                    best = (off + abs(along), k, which, size)
+                distance = off + abs(along)
+                if best is not None and distance >= best[0]:
+                    continue
+                size = _size(line, long, wide)
+                if size is not None and not layers.blocked(i, k):
+                    best = (distance, k, which, size)
         if best is None:
             continue
         _far, k, which, size = best
@@ -372,6 +467,15 @@ def _join_heads(objs: list[dict]) -> list[dict]:
             made.setdefault("headStart", "none")
         objs[k] = made
         gone.add(i)
+        if i == last:
+            break
+        # 一根杆可能两头都有箭头。接过一次以后，另一端的位置、切线和遮挡仍按当前图算。
+        after = _line_ends(made)
+        if index is not None:
+            for (_, was, _), (_, now, _) in zip(ends[k], after):
+                index.move(k, was, now)
+        ends[k] = after
+        layers.changed(k)
     return [o for i, o in enumerate(objs) if i not in gone]
 
 
@@ -386,6 +490,11 @@ def _rounded(o: dict) -> dict:
         return o
     first = 0 if _straight(n[0], n[1]) else 1
     x0, y0, x1, y1 = o["x"], o["y"], o["x"] + o["w"], o["y"] + o["h"]
+    if mechcheck.is_dashed(o):
+        # geometry.rounded_rect_segments 的第一段是上边，从左上圆角的切点向右。
+        start, following = n[0]["p"], n[1]["p"]
+        if first or abs(start[1] - y0) > FLAT_MM or following[0] <= start[0]:
+            return o
     radii = []
     for k in range(4):
         a, b, c = n[(first + 2 * k) % 8], n[(first + 2 * k + 1) % 8], n[(first + 2 * k + 2) % 8]
@@ -415,49 +524,49 @@ def _rounded(o: dict) -> dict:
 
 # ------------------------------------------------------------------ 总入口
 def _tidied(o: dict) -> dict:
-    return vectorgeom.path_from_mm(o, [_anchors(s) for s in vectorgeom.path_to_mm(o)]) or o
+    keep_start = mechcheck.is_dashed(o)
+    subs = [_anchors(s, keep_start=keep_start) for s in vectorgeom.path_to_mm(o)]
+    return vectorgeom.path_from_mm(o, subs) or o
 
 
 def tidy_paths(objs: list[dict], budget: int) -> list[dict]:
     """→ 整理后的对象。`budget` = 一次最多落多少个对象：拆开会超出就不拆。"""
 
-    def split(always: bool) -> list[dict]:
-        out = []
-        for o in objs:
-            parts = _pieces(o, always) if o.get("type") == "path" else [o]
-            out += [mechcheck.as_native(p) for p in parts]
-        return out
-
-    # 锚点先整理好：接上箭头头以后再切曲线，画的时候缩回去的那一段就对不上原来的弯了
+    # 锚点先整理好：接上箭头头以后再切曲线，画的时候缩回去的那一段就对不上原来的弯了。
     objs = [_tidied(o) if o.get("type") == "path" else o for o in objs]
-    # 先全拆开认箭头；认完以后，没变成箭头的纹理短线按原样放回一条
-    done = _join_heads(split(True))
-    done = _regroup(objs, done)
+    split = []
+    textures = {}
+    for o in objs:
+        parts, tiny = _pieces(o)
+        if tiny:
+            textures[o["id"]] = o
+        split.extend(mechcheck.as_native(p) for p in parts)
+    done = _regroup(textures, _join_heads(split))
     if len(done) > budget:
         done = list(objs)
     return [_rounded(mechcheck.as_native(o)) if o.get("type") == "path" else o for o in done]
 
 
-def _regroup(before: list[dict], after: list[dict]) -> list[dict]:
-    """拆开的一条路径若全是细小的短线、又一段都没用上（没成为箭头），还用原来那一条。"""
-    keep: dict[str, dict] = {}
-    for o in before:
-        if o.get("type") == "path" and len(o["subpaths"]) > 1 and len(_pieces(o, False)) == 1:
-            keep[o["id"]] = o
-    made: dict[str, list[dict]] = {}
+def _regroup(textures: dict[str, dict], after: list[dict]) -> list[dict]:
+    """只还原所有笔画尚在、而且没当箭杆的纹理。每组只统计一次。"""
+    if not textures:
+        return after
+    counts: dict[str, int] = {}
+    headed: set[str] = set()
     for o in after:
-        made.setdefault(o["id"].rpartition("_")[0], []).append(o)
+        root = o["id"].rpartition("_")[0]
+        if root not in textures or o["id"] in textures:
+            continue
+        counts[root] = counts.get(root, 0) + 1
+        if any((o.get(f"head{w}") or "none") != "none" for w in ("Start", "End")):
+            headed.add(root)
+    keep = {k for k, n in counts.items() if k not in headed and n == len(textures[k]["subpaths"])}
     out, put = [], set()
     for o in after:
         root = o["id"].rpartition("_")[0]
-        whole = keep.get(root)
-        if whole is None or o["id"] in keep:
-            out.append(o)
-        elif len(made[root]) < len(whole["subpaths"]) or any(
-            (m.get(f"head{w}") or "none") != "none" for m in made[root] for w in ("Start", "End")
-        ):
+        if root not in keep or o["id"] in textures:
             out.append(o)
         elif root not in put:
             put.add(root)
-            out.append(whole)
+            out.append(textures[root])
     return out

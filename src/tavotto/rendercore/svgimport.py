@@ -25,6 +25,7 @@ import math
 import re
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from .. import richtext
@@ -757,6 +758,12 @@ class _Ctx:
     seq: int = 0
     gseq: int = 0
     count: int = 0
+    # names=True 才计。只读本次转换结果，不改变组的保留、裁剪或命名规则。
+    group_instances: dict[str, int] | None = None
+    painted: int = 0
+    # 仅局部测量时填写。键就是这次受限解析树上的元素，区间指向本次 objects。
+    spans: dict | None = None
+    needed: set | None = None
     use_depth: int = 0
     anchors: int = 0
     deadline: float = math.inf
@@ -766,6 +773,9 @@ class _Ctx:
     parents: dict = field(default_factory=dict)
     #: 组 id → 源里 `<g id>` 的名字（只给要名字的调用方）
     group_names: dict[str, str] = field(default_factory=dict)
+    # 作者在绘图稿里给出的名字是后续编辑的定位符。普通粘贴依旧清理单层包装。
+    keep_names: bool = False
+    item_names: dict[str, str] = field(default_factory=dict)
 
     def note(self, code: str, hint: str | None = None) -> None:
         self.notes[code] = self.notes.get(code, 0) + 1
@@ -1501,7 +1511,25 @@ def _clip_mask(cid: str, ctm: Matrix, ctx: _Ctx, bbox_ctm: Matrix) -> list[dict]
     return subs or None
 
 
+def _painted_leaf(obj: dict) -> bool:
+    """细节组要有着色的叶子。透明填色与透明描边分开判断，保留开放线稿。"""
+    if obj["type"] == "text":
+        return bool(obj.get("text", "").strip())
+
+    def ink(part: str) -> bool:
+        if obj.get(part + "Opacity", 1) <= 0:
+            return False
+        stops = (obj.get(part + "Gradient") or {}).get("stops")
+        return not stops or any(stop.get("opacity", 1) > 0 for stop in stops)
+
+    if obj.get("fill") and ink("fill"):
+        return True
+    return obj.get("stroke", True) and ink("stroke")
+
+
 def _walk(el, st_parent: dict, ctm: Matrix, path: list[str], ctx: _Ctx, opacity: float) -> None:
+    if ctx.needed is not None and not ctx.use_depth and el not in ctx.needed:
+        return
     ctx.count += 1
     if ctx.count > IMPORT_BUDGET.max_expanded_elements:
         raise SvgImportError("too_many_elements", "展开后的元素超出上限")
@@ -1559,8 +1587,21 @@ def _walk(el, st_parent: dict, ctm: Matrix, path: list[str], ctx: _Ctx, opacity:
                     if len(inner) >= 2:
                         mask["groupPath"] = list(inner)
                     ctx.objects.append(mask)
+            if ctx.spans is not None and not ctx.use_depth and el in ctx.spans:
+                ctx.spans[el] = (start, len(ctx.objects)) if op > 0 else (0, 0)
             return
+    before, count = ctx.painted, len(ctx.objects)
     _walk_inner(el, tag, st, m, path, ctx, op)
+    if ctx.spans is not None and not ctx.use_depth and el in ctx.spans:
+        ctx.spans[el] = (count, len(ctx.objects)) if op > 0 else (0, 0)
+    if ctx.group_instances is None or op <= 0:
+        return
+    if tag == "g" and (name := el.get("id")) and ctx.painted > before:
+        # 每次 use 独立计一次，组中有数百个对象也只加一。无需在每个对象里记一串祖先。
+        ctx.group_instances[name] = ctx.group_instances.get(name, 0) + 1
+    elif len(ctx.objects) > count and (tag == "text" or tag in _GEOMETRY_TAGS):
+        if any(_painted_leaf(obj) for obj in ctx.objects[count:]):
+            ctx.painted += 1
 
 
 # --------------------------------------------------------------------- 线端标记 → 路径的端型（ADR 0208 第 5 期）
@@ -1984,8 +2025,23 @@ def _walk_inner(el, tag: str, st: dict, m: Matrix, path: list[str], ctx: _Ctx, o
         drawable = [
             c for c in kids if _local(c.tag) not in ("title", "desc", "metadata", "defs", "style")
         ]
-        # 只有一个子对象的组不成组（Illustrator 的「图层」包装一层很常见），两个以上才成组
-        inner = [*path, _new_gid(ctx, el)] if len(drawable) >= 2 and path is not None else path
+        # 粘贴时去掉 Illustrator 的单成员图层包装。绘图稿中明确命名的组保留给续改和导出。
+        named = ctx.keep_names and el.get("id") and drawable
+        inner = (
+            [*path, _new_gid(ctx, el)]
+            if path is not None and (len(drawable) >= 2 or named)
+            else path
+        )
+        # 作者把多个基本部件明确放在一组（如杆、尖和注释），即使忘了取名也一起选。
+        # 外层仅作坐标变换的包装不再套一层，不依赖审图标记。
+        if (
+            ctx.keep_names
+            and inner is not path
+            and not named
+            and (not path or len(ctx.parents.get(el, ())) > 1)
+            and all(_local(c.tag) != "g" for c in drawable)
+        ):
+            ctx.group_names[inner[-1]] = f"Group_{ctx.gseq}"
         for c in kids:
             _walk(c, st, m, inner, ctx, op)
         return
@@ -2019,12 +2075,26 @@ def _walk_inner(el, tag: str, st: dict, m: Matrix, path: list[str], ctx: _Ctx, o
                     ctx.note("symbol_viewbox")
                     return
                 kids = [c for c in target if isinstance(c.tag, str)]
-                inner = [*path, _new_gid(ctx)] if len(kids) >= 2 else path
+                owner = el if el.get("id") else target
+                named = ctx.keep_names and owner.get("id")
+                inner = (
+                    [*path, _new_gid(ctx, owner if named else None)]
+                    if path is not None and (len(kids) >= 2 or named)
+                    else path
+                )
                 sst = _computed(target, st, ctx)
                 for c in kids:
                     _walk(c, sst, um, inner, ctx, op)
             else:
-                _walk(target, st, um, path, ctx, op)
+                start = len(ctx.objects)
+                # 重复使用多部件图形时保留实例名，里面仍然可以选中定义里的子组。
+                instance = ctx.keep_names and el.get("id") and path is not None
+                parent = instance and _local(target.tag) in ("g", "use")
+                inner = [*path, _new_gid(ctx, el)] if parent else path
+                _walk(target, st, um, inner, ctx, op)
+                # 单一图形优先用自己的名字。不能改到前一实例。
+                if instance and not parent and len(ctx.objects) == start + 1:
+                    ctx.item_names[ctx.objects[start]["id"]] = el.get("id")
         finally:
             ctx.use_depth -= 1
         return
@@ -2038,6 +2108,8 @@ def _walk_inner(el, tag: str, st: dict, m: Matrix, path: list[str], ctx: _Ctx, o
     obj = _emit_shape(geom, st, to_mm, ctx, path, op)
     if obj is not None:
         obj.update(heads)
+        if ctx.keep_names and el.get("id"):
+            ctx.item_names[obj["id"]] = el.get("id")
         ctx.objects.append(obj)
 
 
@@ -2086,7 +2158,7 @@ def _parse(svg_text: str, deadline: float = math.inf):
     if not re.search(rb"<svg[\s>]", data[:65536]):
         raise SvgImportError("not_svg", "没有 <svg> 元素")
     try:
-        # `unicode_ids`：Tavotto 自己导出的 SVG 把对象 / 组的名字原样写进 `id`（中文也行，ADR 0208 §七之三），
+        # `unicode_ids`：Tavotto 自己导出的 SVG 把对象 / 组的名字原样写进 `id`（中文也行，ADR 0208 `七之三），
         # 导回来不能被拒；id 只是个不被任何引用指到的标记，其余安全规则一条不放
         return svgcheck.parse_svg(
             data, budget=IMPORT_BUDGET, tolerant=True, deadline=deadline, unicode_ids=True
@@ -2108,11 +2180,29 @@ class _Rejected(Exception):
         self.code = code
 
 
-def import_svg(svg_text: str, *, names: bool = False) -> dict:
+def _select(ctx: _Ctx, root, select: Callable) -> None:
+    """只走选中子树、祖先和实际引用。保留父级变换和层叠顺序，嵌套选区也只展开一次。
+
+    选择器从本次已校验的根节点选元素。不要按名字匹配，多个 use 可以有相同的来源。
+    跳过的元素仍可被 use、渐变和剪切引用。隐藏、缺失或空的子树保留空区间。
+    """
+    ctx.spans = dict.fromkeys(select(root), (0, 0))
+    inside = set(ctx.spans)
+    for el in root.iter():
+        if el in inside:
+            inside.update(el)
+    ctx.needed = inside
+    for el in ctx.spans:
+        while (el := ctx.parents.get(el)) is not None and el not in inside:
+            inside.add(el)
+
+
+def import_svg(svg_text: str, *, names: bool = False, select: Callable | None = None) -> dict:
     """SVG 文本 → `{objects, size_mm: [w, h], unsupported: {code: count}}`。
 
+    `select` 仅供内部局部测量，返回 `spans`（所选源元素 → 对象起止下标，左闭右开），不传时导入整张。
     `unsupported` 非空 = 有做不准的东西，调用方应把整个 SVG 当图片放进来（`objects` 仍给出，只供诊断）。
-    `names`：另回 `group_names`（组 id → 源里那个 `<g>` 的 id）。"""
+    `names`：保留显式命名的组，另回 `group_names` 和 `item_names`（内部 id → 源里的 id）。"""
     # 墙钟从入口起算：XML 解析、受限校验、CSS 清理与解析、换算共用这一份预算（Codex 线程 4656678188）
     deadline = time.monotonic() + DEADLINE_S
     try:
@@ -2138,7 +2228,9 @@ def import_svg(svg_text: str, *, names: bool = False) -> dict:
     for c in css:
         rules += parse_css(c, notes, len(rules), deadline)
     rules.sort(key=lambda r: (r.spec, r.order))  # 一次排好，级联时按序取用
-    ctx = _Ctx(ids=ids, rules=rules, notes=notes, deadline=deadline, parents=parents)
+    ctx = _Ctx(
+        ids=ids, rules=rules, notes=notes, deadline=deadline, parents=parents, keep_names=names
+    )
     # 视口：width / height（缺省按 viewBox，单位 px = 1/96 in）；viewBox 等比放进视口（preserveAspectRatio 缺省 xMidYMid meet）
     vb = _nums(root.get("viewBox") or "")
     vbw, vbh = (vb[2], vb[3]) if len(vb) == 4 and vb[2] > 0 and vb[3] > 0 else (None, None)
@@ -2160,25 +2252,35 @@ def import_svg(svg_text: str, *, names: bool = False) -> dict:
         tx = (w - vbw * k) / 2 - vb[0] * k
         ty = (h - vbh * k) / 2 - vb[1] * k
         m = (k, 0, 0, k, tx, ty)
+    if names:
+        ctx.group_instances = {}
+    if select is not None:
+        _select(ctx, root, select)
     st_root = _computed(root, {}, ctx)
     for c in root:
         if isinstance(c.tag, str):
             _walk(c, st_root, mul(m, IDENTITY), [], ctx, float(st_root.get("opacity", "1") or 1))
     # 只剩一个成员的组（子对象被跳过了）不算组：拿掉这一层
-    _prune_groups(ctx.objects, deadline)
+    _prune_groups(ctx.objects, deadline, keep=frozenset(ctx.group_names) if names else frozenset())
     out = {
         "objects": ctx.objects,
         "size_mm": [_r(w * MM_PER_PX), _r(h * MM_PER_PX)],
         "unsupported": dict(sorted(ctx.notes.items())),
     }
+    if select is not None:
+        out["spans"] = ctx.spans
     if names:
+        out["group_instances"] = ctx.group_instances
         out["group_names"] = dict(ctx.group_names)
+        out["item_names"] = dict(ctx.item_names)
     if ctx.hints:
         out["hints"] = dict(sorted(ctx.hints.items()))
     return out
 
 
-def _prune_groups(objs: list[dict], deadline: float = math.inf) -> None:
+def _prune_groups(
+    objs: list[dict], deadline: float = math.inf, *, keep: frozenset[str] = frozenset()
+) -> None:
     from collections import Counter
 
     def chain(o):
@@ -2195,6 +2297,7 @@ def _prune_groups(objs: list[dict], deadline: float = math.inf) -> None:
         clip_groups = {chain(o)[-1] for o in objs if o.get("clipMask") and chain(o)}
         if top and counts.get(top[0]) == len(objs) and top[0] not in clip_groups:
             lonely.add(top[0])
+        lonely.difference_update(keep)
         if not lonely:
             return
         for tick, o in enumerate(objs):

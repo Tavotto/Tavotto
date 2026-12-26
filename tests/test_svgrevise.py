@@ -148,7 +148,10 @@ def test_new_things_join_the_group_and_new_arrows_have_heads(canvas):
 
 
 def test_a_gradient_change_reaches_its_users(canvas):
-    out = _run(canvas, [{"old": "#cc8844", "new": "#111111", "all": True}])
+    original = next(o["fillGradient"] for o in canvas["objects"] if o.get("fillGradient"))
+    stop = original["stops"][-1]["color"]
+    assert stop != "#111111" and stop in sr.write(canvas["objects"], PAGE)
+    out = _run(canvas, [{"old": stop, "new": "#111111", "all": True}])
     (o,) = out["changed"]
     assert o["fillGradient"]["stops"][-1]["color"] == "#111111"
 
@@ -172,12 +175,14 @@ def test_deleting_and_changing_kind(canvas):
 def test_picked_and_locked_objects_fence_the_rest(canvas):
     draft = sr.write(canvas["objects"], PAGE)
     tank = _by(canvas["objects"], name="Tank")
-    out = _run(canvas, [{"old": "#224466", "new": "#000000", "all": True}], ids=[tank["id"]])
+    color = _by(canvas["objects"], shape="ellipse")["color"]
+    assert color != "#000000" and color in draft
+    out = _run(canvas, [{"old": color, "new": "#000000", "all": True}], ids=[tank["id"]])
     assert not out["changed"]
     assert "data-pick" not in draft
     for o in canvas["objects"]:
         o["locked"] = True
-    assert not _run(canvas, [{"old": "#224466", "new": "#000000", "all": True}])["changed"]
+    assert not _run(canvas, [{"old": color, "new": "#000000", "all": True}])["changed"]
 
 
 def test_a_passage_that_is_not_there_is_refused_not_guessed(canvas):
@@ -336,3 +341,36 @@ def test_a_draft_with_a_dtd_is_refused_before_parsing(canvas, monkeypatch, dtd):
     with pytest.raises(svgdraw.SvgDrawError, match="DOCTYPE"):
         sr.read(draft, dtd + draft, canvas["objects"], PAGE)
     assert not any("<!" in text for text in parsed)
+
+
+@pytest.mark.parametrize("what", ["drop_row", "drop_mark", "change_terminal", "change_label"])
+def test_second_look_checks_each_relation_on_the_replayed_objects(canvas, model, what):
+    """看图后改一处，第一版清单和真实对象上的标记都不能各丢一条。"""
+    _, answers = model
+    original = _tag(sr.write(canvas["objects"], PAGE), "<line")
+    sent = original.replace("<line ", "<line data-link='1' ")
+    paired = (
+        "<line data-link='2' x1='106' y1='62' x2='42' y2='62' stroke='#255788' stroke-width='.4'/>"
+    )
+    listed = ["1 | 泵 -> 储罐 | 送水", "2 | 储罐 — 泵 | 关联"]
+    answers.append({"edits": [{"old": original, "new": sent + paired}], "links": listed})
+    first = cp.ask_vector_edits("补两条连接", canvas)
+    before = cp.revision_links(first["ops"], listed, canvas)
+    assert len(before) == 2 and all(not k["issue"] and k["boxes"] for k in before)
+    reply = {"edits": [{"old": ">Tank<", "new": ">Reservoir<"}]}
+    if what == "drop_row":
+        reply["links"] = listed[:1]
+    elif what == "drop_mark":
+        reply["edits"].append({"old": " data-link='2'", "new": ""})
+    elif what == "change_terminal":
+        reply["edits"].append(
+            {"old": " data-link='2'", "new": " data-link='2' data-head-end='triangle'"}
+        )
+    answers.append(reply)
+    after = cp.look_again(first, "补两条连接", canvas)
+    if what == "change_label":
+        assert after is not first
+        assert any(o.get("text") == "Reservoir" for o in cp.revised_canvas(canvas, after["ops"]))
+        assert cp.revision_links(after["ops"], listed, canvas) == before
+    else:
+        assert after is first
