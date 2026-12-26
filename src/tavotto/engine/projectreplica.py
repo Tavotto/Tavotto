@@ -29,6 +29,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import (
+    atomicio,
     config,
     execspec,
     figcapture,
@@ -520,6 +521,12 @@ def _sweep_once(recover) -> None:
 
 
 def copy_users_file(src: str, dst: str) -> None:
+    # Tavotto 自己这时要替换它（刷新登记、导出），就等读完再换
+    with atomicio.reading(src):
+        _copy_shared(src, dst)
+
+
+def _copy_shared(src: str, dst: str) -> None:
     """复制用户的文件，连同时间与属性；复制期间尽量不妨碍用户保存它。
 
     直接改写随时可以。Windows 上「写好临时文件再换上去」只要有人开着原文件就会被拒，所以小文件一次读完就关。"""

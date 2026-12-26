@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tavotto.engine import figcapture, projectcopy, projectreplica as pr
+from tavotto.engine import atomicio, figcapture, projectcopy, projectreplica as pr
 
 
 @pytest.fixture
@@ -129,6 +129,48 @@ def test_a_large_file_can_be_rewritten_while_it_is_being_copied(tmp_path, monkey
     monkeypatch.setattr(pr.shutil, "copyfileobj", rewrite_meanwhile)
     pr.copy_users_file(str(src), str(dst))
     assert dst.stat().st_size == 100 and (seen or os.name != "nt")
+
+
+@pytest.mark.parametrize("how", ["write_bytes", "publish_file"])
+def test_our_own_replace_waits_for_the_copy_to_let_go(tmp_path, monkeypatch, how):
+    """刚打开项目就刷新登记 / 导出：Tavotto 自己要替换的文件正在被拷，就等它读完再换。Windows 上不等会被拒。"""
+    src, staged, order = tmp_path / "Fig1.pdf", tmp_path / "staged", []
+    src.write_bytes(b"old")
+    staged.write_bytes(b"new")
+    started, go = threading.Event(), threading.Event()
+    real_copy, real_replace = pr._copy_shared, os.replace
+
+    def slow(a, b):
+        started.set()
+        go.wait(10)
+        real_copy(a, b)
+        order.append("copied")
+
+    def replace(a, b):
+        order.append("replaced")
+        real_replace(a, b)
+
+    monkeypatch.setattr(pr, "_copy_shared", slow)
+    monkeypatch.setattr(atomicio.os, "replace", replace)
+    worker = threading.Thread(target=pr.copy_users_file, args=(str(src), str(tmp_path / "copy")))
+    worker.start()
+    assert started.wait(10)
+    threading.Timer(0.2, go.set).start()
+    if how == "write_bytes":
+        atomicio.write_bytes(src, b"new")
+    else:
+        atomicio.publish_file(staged, src)
+    worker.join(10)
+    assert order == ["copied", "replaced"]
+    assert src.read_bytes() == b"new" and (tmp_path / "copy").read_bytes() == b"old"
+
+
+def test_a_copy_that_never_ends_does_not_block_our_writes_forever(tmp_path, monkeypatch):
+    monkeypatch.setattr(atomicio._Gate, "WAIT_S", 0.05)
+    with atomicio.reading(tmp_path / "a.json"):
+        atomicio.write_bytes(tmp_path / "a.json", b"new")
+    assert (tmp_path / "a.json").read_bytes() == b"new"
+    assert not atomicio._GATE._readers and not atomicio._GATE._writers
 
 
 def test_closing_a_project_stops_the_copy_being_made_ahead(project, monkeypatch):
