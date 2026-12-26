@@ -1420,7 +1420,9 @@ function narrowingClips(d: ReturnType<typeof doc>, w: number): boolean {
   const eps = 0.05
   return d.objects.some((o) => {
     if (o.hidden) return false
-    const right = Math.max(o.x, o.x + o.w)
+    // 转过的标注看它实际占的外框，不看没转的那个框
+    const box = visualBounds(o)
+    const right = Math.max(box.x, box.x + box.w)
     return right <= d.page.w + eps && right > w + eps
   })
 }

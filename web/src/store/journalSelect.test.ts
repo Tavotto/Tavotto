@@ -80,6 +80,25 @@ describe('选期刊', () => {
       expect(s().doc.page.w).toBe(121)
     })
 
+    it('转过的标注按实际占的外框算：会裁到就不动，裁不到就照换', () => {
+      const shape = (x: number, w: number, h: number) =>
+        s().commit(literal('放入'), (d) => {
+          d.page = { ...d.page, w: 130 }
+          d.objects = [
+            { id: 'p0', type: 'panel', x: 1, y: 0, w: 50, h: 30, fileId: 'p0.pdf', fileKind: 'pdf', nativeW: 50, nativeH: 30, overrides: [] },
+            { id: 'p1', type: 'panel', x: 1, y: 80, w: 50, h: 30, fileId: 'p1.pdf', fileKind: 'pdf', nativeW: 50, nativeH: 30, overrides: [] },
+            { id: 's', type: 'shape', shape: 'rect', x, y: 40, w, h, rotationDeg: 90 },
+          ] as never
+        })
+      shape(110, 8, 30) // 没转的框到 118，转后到 129
+      selectJournal('fx-cols-inherit')
+      expect(s().doc.page.w).toBe(130)
+      clearJournal()
+      shape(95, 30, 8) // 没转的框到 125，转后只到 114
+      selectJournal('fx-cols-inherit')
+      expect(s().doc.page.w).toBe(121)
+    })
+
     it('单图编辑没有页面，不会裁：照旧换成栏宽', () => {
       put([1.5, 127])
       selectJournal('fx-cols-inherit')
