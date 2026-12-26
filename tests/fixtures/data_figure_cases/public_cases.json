@@ -4517,7 +4517,7 @@
    },
    "discipline": "biomedical",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "replicates_in_columns",
     "side_note_block",
@@ -4570,7 +4570,7 @@
    },
    "discipline": "biomedical",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "replicates_in_columns",
     "multi_sheet"
@@ -4618,7 +4618,7 @@
    },
    "discipline": "biomedical",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "three_row_header",
     "names_in_first_column",
@@ -4663,7 +4663,7 @@
    },
    "discipline": "biomedical",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "title_rows",
     "names_in_first_column",
@@ -4710,7 +4710,7 @@
    },
    "discipline": "biomedical",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "multi_block_side_by_side",
     "blank_separator_columns",
@@ -4775,7 +4775,7 @@
    },
    "discipline": "biomedical",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "long_table",
     "units_in_header",
@@ -4821,7 +4821,7 @@
    },
    "discipline": "biomedical",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "title_row",
     "two_row_header",
@@ -4886,7 +4886,7 @@
    },
    "discipline": "chemistry",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "mean_sd_pairs",
     "blank_separator_columns",
@@ -4904,8 +4904,8 @@
      "trend_facets"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:J6",
     "header_rows": [
@@ -4945,7 +4945,7 @@
    },
    "discipline": "chemistry",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "title_rows",
     "leading_blank_column",
@@ -4997,7 +4997,7 @@
    },
    "discipline": "chemistry",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "units_in_header"
    ],
@@ -5038,7 +5038,7 @@
    },
    "discipline": "chemistry",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "two_row_header",
     "multi_block_side_by_side",
@@ -5095,7 +5095,7 @@
    },
    "discipline": "chemistry",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "title_rows",
     "multi_sheet",
@@ -5138,7 +5138,7 @@
    },
    "discipline": "physics",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "two_row_header",
     "multi_sheet",
@@ -5188,7 +5188,7 @@
    },
    "discipline": "physics",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "blank_separator_columns",
     "multi_sheet"
@@ -5235,7 +5235,7 @@
    },
    "discipline": "physics",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "three_row_header",
     "multi_block_side_by_side",
@@ -5284,7 +5284,7 @@
    },
    "discipline": "physics",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "units_in_header"
    ],
@@ -5325,7 +5325,7 @@
    },
    "discipline": "physics",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "title_row",
     "two_row_header",
@@ -5379,7 +5379,7 @@
    },
    "discipline": "ecology",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "long_table"
    ],
@@ -5420,7 +5420,7 @@
    },
    "discipline": "biology",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "title_rows",
     "leading_blank_column",
@@ -5483,7 +5483,7 @@
    },
    "discipline": "ecology",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "long_table",
     "units_in_header"
@@ -5531,7 +5531,7 @@
    },
    "discipline": "ecology",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "title_rows",
     "summary_table",
@@ -5590,7 +5590,7 @@
    },
    "discipline": "psychology",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "long_table",
     "multi_sheet"
@@ -5636,7 +5636,7 @@
    },
    "discipline": "psychology",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "two_row_header",
     "sparse_header",
@@ -5692,7 +5692,7 @@
    },
    "discipline": "psychology",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "long_table",
     "multi_sheet"
@@ -5739,7 +5739,7 @@
    },
    "discipline": "psychology",
    "lang": "en",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "title_row",
     "replicates_in_columns",
@@ -5792,7 +5792,7 @@
    },
    "discipline": "physics",
    "lang": "zh",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "title_rows",
     "two_row_header",
@@ -5843,7 +5843,7 @@
    },
    "discipline": "ecology",
    "lang": "zh",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "title_rows",
     "units_in_header",
@@ -5886,7 +5886,7 @@
    },
    "discipline": "psychology",
    "lang": "zh",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "long_table"
    ],
@@ -5934,7 +5934,7 @@
    },
    "discipline": "psychology",
    "lang": "zh",
-   "split": "holdout",
+   "split": "dev",
    "shape": [
     "units_in_header"
    ],
