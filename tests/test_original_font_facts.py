@@ -92,7 +92,11 @@ def test_an_unembedded_font_that_never_paints_is_not_reported(tmp_path, monkeypa
         monkeypatch.setattr(
             inspector,
             "observe_pdf",
-            lambda p, f=font: {"integrity": inspector.VERIFIED, "fonts_used": [f]},
+            lambda p, f=font: {
+                "integrity": inspector.VERIFIED,
+                "fonts_used": [f],
+                "producer": "Matplotlib pdf backend",
+            },
         )
         assert artifactinspect.original_font_facts(pdf)["not_embedded"] is painted
 

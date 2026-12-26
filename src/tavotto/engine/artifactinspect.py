@@ -358,17 +358,6 @@ _NO_FONT_FACTS = {
 }
 
 
-def _saved_by_matplotlib(path: Path) -> bool:
-    """这份 PDF 是不是 matplotlib 自己存的（文档信息里的 `/Producer`）。读不出 = 不是。"""
-    import pikepdf
-
-    try:
-        with pikepdf.open(str(path)) as pdf:
-            return str(pdf.docinfo.get("/Producer", "")).startswith("Matplotlib")
-    except Exception:  # noqa: BLE001 — 文档信息坏了：不据此判「有问题」
-        return False
-
-
 def original_font_facts(path: Path) -> dict:
     """磁盘上的 PDF 原件（脚本自己存的那份）有没有「投稿会被挑」的字体问题（ADR 0139 修订 2026-11-24 补充）。
 
@@ -417,7 +406,7 @@ def original_font_facts(path: Path) -> dict:
             "not_embedded": any(
                 f.get("embedded") == inspector.FAILED and f.get("painted", True) for f in used
             )
-            and _saved_by_matplotlib(p),
+            and str(observed.get("producer") or "").startswith("Matplotlib"),
         }
     if len(_FONT_FACTS) >= _FONT_FACTS_MAX:
         _FONT_FACTS.clear()
