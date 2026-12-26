@@ -1014,6 +1014,9 @@
     },
     "list": {
       "heading": "Данные",
+      "rawRecords": "Исходная таблица",
+      "countRecords": "Подсчитать записи",
+      "frequency": "Исходные данные · {{rows}} строк × {{columns}} столбцов · Подсчёт записей без весов",
       "fileMeta": "Строк: {{rows}} · столбцов: {{columns}}",
       "statRow": "{{name}} (строка {{line}})",
       "statRows_one": "Исключена {{count}} итоговая строка",

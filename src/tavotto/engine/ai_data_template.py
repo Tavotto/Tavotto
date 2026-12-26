@@ -56,6 +56,7 @@ from .ai_data_figure import (
     NumberCell,
     NumCat,
     SemicolonCell,
+    SurveyPart,
     UnscaledCell,
     _percent_tagged_columns,
     _tagged,
@@ -73,6 +74,7 @@ from .ai_data_figure import (
     drop_stat_rows,
     fill_groups,
     fill_header,
+    frequency_table,
     iter_records,
     iter_table,
     jsonl_text,
@@ -146,7 +148,7 @@ def read_xlsx(path, sheet, header_row=None, units_row=False, layers=None, region
     那一行是单位（`min | a.u.`），不是数据、切掉。`layers` = `(层数, 列名, 删掉的列下标)`：表头有两三层 / 夹着整列为空的分隔列（ADR 0246），
     照 Tavotto 定下的读（`layered_table`），只在这种表上写进脚本。`region`（`"B5:F11"`）= 只读工作表里的这一块（ADR 0247 P1：旁边是标题 /
     统计结论），先裁再找表头；只在这种表上写进脚本。"""
-    # 列数放到 `WIDE_COLUMNS`：整理脚本要从宽表里挑列；直接出图的脚本只会从 Tavotto 按 `MAX_COLUMNS` 读成的表生成
+    # 列数放到 `WIDE_COLUMNS`：整理脚本可能挑列，问卷脚本要重算分类比例。整张宽表不直接用于出图。
     with XlsxBook(path, WIDE_COLUMNS) as book:  # noqa: F821 - 由内嵌的 xlsxread 源码提供
         cells = book.read(sheet, percent_cell=NumberCell)
         numbers = book.row_numbers  # 与 `cells` 逐项对应的工作表行号（全空行已丢掉）
@@ -2260,6 +2262,8 @@ RUNTIME_FUNCTIONS = (
     fill_groups,
     clock_table,
     drop_stat_rows,
+    SurveyPart,
+    frequency_table,
     text_grid,
     region_cells,
     split_interval_cells,
@@ -3399,9 +3403,17 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
     elif recipe.x is None:
         L.append("        ax.set_xticks([])  # 没有类别轴：只有一个位置，组在其中并排")
     else:
+        labels = f"category_labels(d, p, uneven and {with_n!r})"
+        if (
+            recipe_mod._is_ranked(recipe)
+            and entry.summary.frequency[:1] == ("counts",)
+            and any(layer.mark == "bar" for layer in recipe.layers)
+        ):
+            # 排序频数表每类恰有一条记录。把精确条数写在类别旁，跨数量级的小项仍能逐个读出。
+            labels = '[f"{name} ({n:.0f})" for name, n in zip(cats, heights)]'
         L += [
             "        ax.set_xticks(range(len(cats)))",
-            f"        ax.set_xticklabels(category_labels(d, p, uneven and {with_n!r}))",
+            f"        ax.set_xticklabels({labels})",
         ]
         if recipe_mod._is_ranked(recipe):
             # 一个类别一个值的排序图：类别可以到 30 个、名字可以很长。名字相碰时才转 / 缩字的那一段与别的比较图共用，在收尾的 `fit_fonts` 里
@@ -4520,6 +4532,8 @@ def _value_label(recipe, summary) -> str:
 
 def _filled(expr: str, summary, prefix: str = "") -> str:
     """组名只写在每组第一行（`fill_down`）、附着汇总行（`stat_column`）的表才多包一层；其余逐字不变。"""
+    if summary.frequency:
+        return f"{prefix}frequency_table({expr}, {summary.frequency!r})"
     if summary.clock_mode:
         return f"{prefix}clock_table({expr}, {summary.clock_mode!r})"
     fill = summary.fill_down
@@ -4699,7 +4713,11 @@ def _render_composition(entry, recipe, data_rel, stem, style) -> str:
     mark = recipe.layers[0].mark
     L = _header(entry, recipe, data_rel, "看整体由哪几部分组成", is_xlsx)
     ylabel = _composition_label(recipe.y, entry.summary)
+    if entry.summary.frequency:
+        ylabel = "Records (%)"
     part_names = _legend_names(recipe.y, entry.summary, ylabel)
+    if entry.summary.frequency and entry.summary.frequency[0] == "codes":
+        part_names = [p.removesuffix(" (%)") for p in recipe.y]
     if is_xlsx:
         L.append(f"SHEET = {recipe.sheet!r}")
     L += [
@@ -4712,6 +4730,8 @@ def _render_composition(entry, recipe, data_rel, stem, style) -> str:
         f"PALETTE = {palette_of(recipe)!r}",
     ]
     legend_src = "PART_NAMES" if part_names != list(recipe.y) else "PARTS"
+    if entry.summary.frequency and entry.summary.frequency[0] == "cross":
+        legend_src = "[header[header.index(part)].option for part in PARTS]"
     L += ["", "", "def main():"]
     main_at = len(L)
     L += _read_lines(recipe, _reader_expr(entry, is_xlsx))

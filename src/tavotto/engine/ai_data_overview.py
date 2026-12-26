@@ -114,6 +114,10 @@ def _fill(out: dict, summ: adf.DataSummary, *, xlsx: bool = False) -> None:
         }
         for name in summ.columns
     ]
+    if summ.frequency and summ.source_shape:
+        out["frequency"] = {"rows": summ.source_shape[0], "columns": summ.source_shape[1]}
+        if summ.source_region:
+            out["frequency"]["region"] = summ.source_region
     if summ.stat_rows:  # 附着的汇总行（`Mean` / `SEM` / `n`）不绘制：说清是哪几行；没有就没有这一项
         out["stat_rows"] = [
             {"name": _clip(name, NAME_CHARS), "line": line} for name, line in summ.stat_rows

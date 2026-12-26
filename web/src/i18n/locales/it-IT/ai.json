@@ -999,6 +999,9 @@
     },
     "list": {
       "heading": "Dati",
+      "rawRecords": "Vedi tabella originale",
+      "countRecords": "Conta record",
+      "frequency": "Origine di {{rows}} righe e {{columns}} colonne · Conteggio non ponderato",
       "fileMeta": "{{rows}} righe · {{columns}} colonne",
       "statRow": "{{name}} (riga {{line}})",
       "statRows_one": "{{count}} riga di riepilogo esclusa",

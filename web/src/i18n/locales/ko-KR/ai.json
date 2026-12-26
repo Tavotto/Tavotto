@@ -969,6 +969,9 @@
     },
     "list": {
       "heading": "데이터",
+      "rawRecords": "원본 표 보기",
+      "countRecords": "레코드 집계",
+      "frequency": "원본 {{rows}}행 · {{columns}}열 · 가중치 없이 레코드 집계",
       "fileMeta": "{{rows}}행 · {{columns}}열",
       "statRow": "{{name}}({{line}}행)",
       "statRows_other": "요약 행 {{count}}개 제외됨",

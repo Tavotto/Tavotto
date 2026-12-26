@@ -6104,7 +6104,7 @@ def _ranking_shape(
     """表是不是「一个类别一个值」的排序形状（`ranking_points` / `ranking_bar`）：调用方保证这张表**没有**配上对的现成误差列（`_summarised_shape` 为 None）。
     **全部满足才是**：①要有行数据的小表、不是大表、不是「把列当分组」、没有个体编号；②恰好一个画的数值列、没有有序横轴；③类别列恰好一个——`cats` 只有一列就是它，
     没有分组列时是表里恰好一个「每行一个名字」的文字列（`_label_columns`）；④每个类别恰好一行（`_one_row_per_cell`，与已汇总的表同一份判据）、画出来的行是
-    2–`MAX_RANKING_ITEMS` 个。返回 `{"x": 类别列, "bar": 能不能给柱, "log": 点图用不用对数纵轴}`（柱只在画的每个值 ≥ 0、且不跨 `RANKING_LOG_RATIO` 时给：线性轴、从 0 起才诚实），不是 = None。"""
+    2–`MAX_RANKING_ITEMS` 个。返回 `{"x": 类别列, "bar": 能不能给柱, "log": 点图用不用对数纵轴}`（柱只在画的每个值 ≥ 0、且不跨 `RANKING_LOG_RATIO` 或为明示精确计数的频数表时给：线性轴、从 0 起），不是 = None。"""
     s = entry.summary
     if (
         values is None
@@ -6144,11 +6144,13 @@ def _ranking_shape(
         yv for c in roles.ys for k, yv in zip(v.keys([x]), v.nums(c)) if yv is not None and all(k)
     ]
     # 全是正数、最大值是最小值的 `RANKING_LOG_RATIO` 倍以上（电导率、浓度这类跨数量级的量）：线性轴上只剩最大的那一个看得见，点图改对数纵轴；
-    # 柱从 0 起、不能配对数轴，这种表不给柱
+    # 柱从 0 起、不能配对数轴。唯一例外是逐个标上精确计数的分类频数柱，极小数仍可读；保留对数点图。
     wide = min(ys) > 0 and max(ys) / min(ys) >= RANKING_LOG_RATIO
     return {
         "x": x,
-        "bar": len(roles.ys) == 1 and not wide and all(yv >= 0 for yv in ys),
+        "bar": len(roles.ys) == 1
+        and (not wide or values.frequency[:1] == ("counts",))
+        and all(yv >= 0 for yv in ys),
         "log": wide,
     }
 
@@ -6897,6 +6899,11 @@ def default_candidates(
         if not cells:
             out = _with_map_points(profile, out, values)
         out = _with_conventions(out, values)
+        if unasked and values and values.frequency[:1] == ("counts",):
+            # 每类记录数是非负计数，首选有零基线的排序柱。点图仍可选。
+            out = replace(
+                out, items=tuple(sorted(out.items, key=lambda c: c.code != "ranking_bar"))
+            )
         if not cells:
             out = _with_long_names_sideways(out, profile, values)
     if isinstance(out, Candidates) and out.items and not cells:

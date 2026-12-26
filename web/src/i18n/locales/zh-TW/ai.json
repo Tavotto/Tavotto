@@ -969,6 +969,9 @@
     },
     "list": {
       "heading": "資料",
+      "rawRecords": "查看原表",
+      "countRecords": "按記錄彙總",
+      "frequency": "原表 {{rows}} 列 · {{columns}} 欄 · 按記錄彙總，未加權",
       "fileMeta": "{{rows}} 列 · {{columns}} 欄",
       "statRow": "{{name}}（第 {{line}} 列）",
       "statRows_other": "已排除 {{count}} 列彙總",

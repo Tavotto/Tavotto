@@ -999,6 +999,9 @@
     },
     "list": {
       "heading": "Données",
+      "rawRecords": "Voir la table source",
+      "countRecords": "Compter les enregistrements",
+      "frequency": "Source de {{rows}} lignes et {{columns}} colonnes · Décompte non pondéré",
       "fileMeta": "{{rows}} lignes · {{columns}} colonnes",
       "statRow": "{{name}} (ligne {{line}})",
       "statRows_one": "{{count}} ligne de synthèse exclue",

@@ -999,6 +999,9 @@
     },
     "list": {
       "heading": "Dados",
+      "rawRecords": "Ver tabela original",
+      "countRecords": "Contar registros",
+      "frequency": "Fonte com {{rows}} linhas e {{columns}} colunas · Contagem sem ponderação",
       "fileMeta": "{{rows}} linhas · {{columns}} colunas",
       "statRow": "{{name}} (linha {{line}})",
       "statRows_one": "{{count}} linha de resumo excluída",

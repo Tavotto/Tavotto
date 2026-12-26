@@ -1002,6 +1002,9 @@
     },
     "list": {
       "heading": "Data",
+      "rawRecords": "View source table",
+      "countRecords": "Count records",
+      "frequency": "Source {{rows}} rows · {{columns}} columns · Unweighted summary of records",
       "fileMeta": "{{rows}} rows · {{columns}} columns",
       "statRow": "{{name}} (row {{line}})",
       "statRows_one": "{{count}} summary row excluded",

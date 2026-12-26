@@ -984,6 +984,9 @@
     },
     "list": {
       "heading": "Daten",
+      "rawRecords": "Originaltabelle anzeigen",
+      "countRecords": "Datensätze zählen",
+      "frequency": "Quelle mit {{rows}} Zeilen und {{columns}} Spalten · Ungewichtete Auszählung",
       "fileMeta": "{{rows}} Zeilen · {{columns}} Spalten",
       "statRow": "{{name}} (Zeile {{line}})",
       "statRows_one": "{{count}} Zusammenfassungszeile ausgeschlossen",

@@ -1104,8 +1104,10 @@ export default interface Resources {
       "list": {
         "blocks_other": "{{count}} 块数据",
         "connect": "连接数据文件夹",
+        "countRecords": "按记录汇总",
         "empty": "项目里还没有数据文件",
         "fileMeta": "{{rows}} 行 · {{columns}} 列",
+        "frequency": "原表 {{rows}} 行 · {{columns}} 列 · 按记录汇总，未加权",
         "heading": "数据",
         "loadFailed": "没能读取这个文件夹的内容。",
         "menu": {
@@ -1115,6 +1117,7 @@ export default interface Resources {
           "open": "打开",
           "remove": "移出选择"
         },
+        "rawRecords": "查看原表",
         "rows": "{{rows}} 行",
         "select": "待框选",
         "sheets_other": "{{count}} 张工作表",

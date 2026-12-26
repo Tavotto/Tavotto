@@ -3017,8 +3017,8 @@
      "hist"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:BP475",
     "header_rows": [
@@ -3059,8 +3059,8 @@
      "ranking_bar"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:J3282",
     "header_rows": [
@@ -5604,8 +5604,8 @@
      "hist"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:BS1031",
     "header_rows": [

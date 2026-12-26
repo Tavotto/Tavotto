@@ -34,6 +34,7 @@ import struct
 import threading
 import unicodedata
 from collections import Counter
+from copy import copy
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -467,6 +468,11 @@ class DataSummary:
     stat_column: int | None = None
     #: 有日期的小时网格合成时间戳，只有钟点的完整轮次用原行序编号。脚本照同一条规则重读。
     clock_mode: str | None = None
+    #: 摘要是分类汇总时，记下计算方法、来源列和原表尺寸。重读原表重算，不把回答文本塞进列名。
+    frequency: tuple[str, ...] = ()
+    source_shape: tuple[int, int] | None = None
+    #: 可原样查看的编码表，保留从分类汇总切回原始数据的整表范围。
+    source_region: str | None = None
     stat_rows: tuple[tuple[str, int], ...] = ()
     #: 读的是工作表里的哪一块（ADR 0247 P1，`"B5:F11"`）：整张表读不成、表里只有这一块是数据时才有；其余（常态）None，脚本逐字不变
     region: str | None = None
@@ -3625,6 +3631,203 @@ def _as_sheet(p: Path, *, header_row: int | None, keep_rows: bool) -> TextTable 
     )
 
 
+def _survey_columns(header, rows):
+    """只从超过列上限、按常规读不进来的问卷提取一项明确的分类统计。不要截断，也不要把数值题项自动当量表分值。"""
+    clean = [re.sub(r"[ _-]", "", h).casefold() for h in header]
+    if not all(clean) or any(
+        h in {"weight", "sampleweight", "surveyweight", "权重"} for h in clean
+    ):
+        return ()
+    severity = [h for h, key in zip(header, clean) if key.endswith(("severity", "严重程度"))]
+    group = [
+        h
+        for h, key in zip(header, clean)
+        if key in {"participanttype", "respondenttype", "受访者类型"}
+    ]
+    if severity and not group and 2 <= len(severity) <= 8:
+        return ("codes", *severity)
+    if severity or len(group) != 1:
+        return ()
+    # 二选一的**文字**结局。年龄段、收入档等编码列不算。好几个题目均符合时不代用户挑。
+    outcomes = [
+        h
+        for j, (h, key) in enumerate(zip(header, clean))
+        if key.endswith(("cat", "category", "类别"))
+        and h != group[0]
+        and len({r[j].strip() for r in rows}) == 2
+        and all(parse_cell(r[j])[0] == "text" for r in rows)
+    ]
+    return ("cross", group[0], outcomes[0]) if len(outcomes) == 1 else ()
+
+
+class SurveyPart(str):
+    """表头只放固定角色。原回答是单元格内容，不能借列名外发，只在运行时读原表生成图例。"""
+
+    option: str
+
+
+def frequency_table(table, spec):
+    """分类名录 → 记录数；问卷 → 各列 / 各组内的记录百分比。不去重、不补缺、不加权。父进程与脚本共用。"""
+    header, rows = table[:2]
+    mode, *fields = spec
+    if any(header.count(c) != 1 for c in fields) or len(set(fields)) != len(fields):
+        raise ValueError("ambiguous fields")
+    cols = [[r[j].strip() for r in rows] for j in map(header.index, fields)]
+    if not rows or any(not x or len(x) > 48 for col in cols for x in col):
+        raise ValueError("incomplete responses")
+
+    def percentages(name, values, levels):
+        n = len(values)
+        return [f"{name}\n({n} records)", *(str(100 * values.count(v) / n) for v in levels)]
+
+    if mode == "counts":
+        (values,) = cols
+        names = list(dict.fromkeys(values))
+        if (
+            not 3 <= len(names) <= 30
+            or len(names) * 2 > len(values)
+            or any(
+                parse_cell(name)[0] != "text"
+                or name.casefold() in {"na", "n/a", "missing", "未填", "缺失"}
+                for name in names
+            )
+        ):
+            raise ValueError("not a repeated class")
+        label = "记录数" if re.search(r"[一-龥]", fields[0]) else "Records"
+        return [fields[0], label], [[name, str(values.count(name))] for name in names]
+    if mode == "codes":
+        levels = sorted(set(cols[0]))
+        if not 2 <= len(levels) <= 8 or levels[0] not in ("0", "1"):
+            raise ValueError("not a scale")
+        start = int(levels[0])
+        if levels != [str(i + start) for i in range(len(levels))] or any(
+            set(col) != set(levels) or len(col) <= len(levels) for col in cols
+        ):
+            raise ValueError("inconsistent codes")
+        names = [re.sub(r"[ _-]*(?:severity|严重程度)$", "", c, flags=re.I).strip() for c in fields]
+        if not all(names) or len({n.casefold() for n in names}) != len(names):
+            raise ValueError("ambiguous scales")
+        return ["Severity", *(f"Code {v} (%)" for v in levels)], [
+            percentages(name, col, levels) for name, col in zip(names, cols)
+        ]
+
+    groups, answers = cols
+    names = list(dict.fromkeys(groups))
+    levels = sorted(set(answers))
+    if (
+        not 2 <= len(names) <= 8
+        or any(
+            parse_cell(g)[0] != "text"
+            or g.casefold() in {"na", "n/a", "unknown", "missing", "未知", "缺失"}
+            for g in names
+        )
+        or len(levels) != 2
+    ):
+        raise ValueError("not a binary response by group")
+    # 只有明确的肯定 / 否定搭档才认，绝不从自由文本推断态度。
+    responses = {v.casefold(): v for v in levels}
+    for yes, no, positive, negative in (
+        ("yes", "no", "Yes", "No"),
+        ("是", "否", "是", "否"),
+        ("support", "do not support", "Support", "Do not support"),
+        ("agree", "disagree", "Agree", "Disagree"),
+        ("支持", "不支持", "支持", "不支持"),
+    ):
+        key = next((k for k in responses if k == yes or k.startswith(yes + " ")), None)
+        if key and (other := no + key[len(yes) :]) in responses:
+            levels = [responses[key], responses[other]]
+            break
+    else:
+        raise ValueError("unknown response pair")
+    parts = []
+    for label, role in zip(levels, (positive, negative)):
+        part = SurveyPart(f"{fields[1]} · {role} (%)")
+        part.option = label
+        parts.append(part)
+    body = []
+    for name in names:
+        values = [v for g, v in zip(groups, answers) if g == name]
+        if len(values) < 2:
+            raise ValueError("not a group")
+        body.append(percentages(name, values, levels))
+    return [fields[0], *parts], body
+
+
+def _register_column(header, rows):
+    """编码名、地名成对出现，余下只有分类名称。只数明确标注的顶层分类，不猜代码层级、人口权重或实际地区数。"""
+    if len(header) < 5 or not all(header) or len(set(header)) != len(header):
+        return None
+    j = 0
+    while j + 1 < len(header):
+        m = re.fullmatch(r"(.+?)[ _-]*(?:编码|代码|code)", header[j], re.I)
+        if not m or m[1].casefold() != header[j + 1].casefold():
+            break
+        j += 2
+    if j < 4 or j == len(header):
+        return None
+    candidates = [
+        c
+        for c in header[j:]
+        if re.fullmatch(
+            r".+(?:大区|大类|主类|一级分类)|(?:major|primary|top)[ _-](?:class|category|region)",
+            c,
+            re.I,
+        )
+    ]
+    if len(candidates) != 1:
+        return None
+    for k in range(0, j, 2):
+        if not all(r[k].strip() and parse_cell(r[k + 1])[0] == "text" for r in rows):
+            return None
+        if sum(r[k].strip().isdecimal() for r in rows) < 0.9 * len(rows):
+            return None
+    if any(cell.strip() and parse_cell(cell)[0] != "text" for r in rows for cell in r[j:]):
+        return None
+    return candidates[0]
+
+
+def _wide_survey(book, info, keep_rows):
+    """只借整理宽表的读取额度。原表摘要、v1、指定读法和工作簿中其它页的列数上限都不变。"""
+    # 借用已经检查过的同一个 ZIP，只让自己的读法看到更多列。格子数、解压预算等限制仍由 read 在补齐前核对。
+    wide = copy(book)
+    wide.max_columns = xlsxread.WIDE_COLUMNS
+    raw = wide.read(info.index, percent_cell=NumberCell)
+    if not raw or wide.merges:
+        return None
+    header = [h.strip() for h in raw[0]]
+    rows = raw[1:]
+    if not (spec := _survey_columns(header, rows)):
+        return None
+    return _frequency_summary(book, info, keep_rows, header, rows, spec)
+
+
+def _frequency_summary(book, info, keep_rows, header, rows, spec, source_region=None):
+    try:
+        h, body = frequency_table((header, rows), spec)
+    except ValueError:
+        return None
+    out = _summarize(
+        [h, *body],
+        path_name=book.name,
+        sha256=book.raw_sha256,
+        size=book.size,
+        sheet=info.name,
+        keep_rows=keep_rows,
+        parse=parse_cell,
+        fill_once=False,
+    )
+    # 本地预览使用 rows。文件夹 / 模型摘要只需要类型与计数，不带回答、组名或各组分母。
+    for column in out.per_column.values():
+        column.text.clear()
+    return replace(
+        out,
+        kind="xlsx",
+        frequency=spec,
+        source_shape=(len(rows), len(header)),
+        source_region=source_region,
+    )
+
+
 def _summarize_book(
     book: xlsxread.XlsxBook,
     sheet: str | int | None,
@@ -3639,7 +3842,20 @@ def _summarize_book(
     **真的跳过了行**才把行号记进摘要（`header_row` / `header_line`），其余（常态）两者都是 None，生成的脚本与此前逐字相同。v1（`parse` 没给）逐字不变。"""
     info = book.resolve(sheet)
     v2 = parse is not None
-    table = book.read(info.index, percent_cell=NumberCell if v2 else None)
+    try:
+        table = book.read(info.index, percent_cell=NumberCell if v2 else None)
+    except xlsxread.XlsxError as exc:
+        if (
+            exc.code == "data_too_wide"
+            and v2
+            and header_row is None
+            and region is None
+            and isinstance(book, xlsxread.XlsxBook)
+            and book.max_columns == MAX_COLUMNS
+            and (survey := _wide_survey(book, info, keep_rows)) is not None
+        ):
+            return survey
+        raise
     kind = getattr(book, "kind", "xlsx")
     numbers = getattr(book, "row_numbers", [])
     if kind == "xlsx":
@@ -3903,6 +4119,15 @@ def _summarize_book(
             header_row,
         )
     if v2 and kind == "xlsx" and len(numbers) == len(table):
+        if header_row is None and len(table) > 1 and not merges:
+            header = [h.strip() for h in table[0]]
+            if category := _register_column(header, table[1:]):
+                area = f"A{numbers[0]}:{col_letter(len(header) - 1)}{numbers[-1]}"
+                result = _frequency_summary(
+                    book, info, keep_rows, header, table[1:], ("counts", category), area
+                )
+                if result is not None:
+                    return result
         same = _mirrored_tables(table, numbers, merges)
         if same and header_row in (None, same[1]):
             area = same[0]

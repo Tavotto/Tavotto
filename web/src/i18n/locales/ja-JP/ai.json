@@ -969,6 +969,9 @@
     },
     "list": {
       "heading": "データ",
+      "rawRecords": "元の表を表示",
+      "countRecords": "レコードを集計",
+      "frequency": "元データ {{rows}} 行 · {{columns}} 列 · 重み付けなしでレコードを集計",
       "fileMeta": "{{rows}} 行 · {{columns}} 列",
       "statRow": "{{name}}（{{line}} 行目）",
       "statRows_other": "集計行 {{count}} 行を除外済み",
