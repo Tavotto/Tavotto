@@ -186,3 +186,32 @@ def test_tick_floor_for_attached_axes_uses_only_hosts_and_the_bar_long_dimension
     assert proposed["a"] == pytest.approx((100 if vertical else 40) * ratio, abs=0.001)
     a.colorbars[0].vertical = not vertical
     assert set(q.tick_minimums(a, m, pairs, vertical=vertical)) == {"a"}
+
+
+def test_only_the_free_space_between_real_tick_labels_counts_for_subrows():
+    a = _analysis(b=[60, 10, 90, 50], c=[60, 60, 72, 110], d=[78, 60, 90, 110])
+    assert not q.crowded_subrow(a, 2)
+    a.mains[-1].ink[0] -= 9
+    assert q.crowded_subrow(a, 2)
+    a.mains.reverse()
+    assert q.crowded_subrow(a, 2)
+    assert not q.crowded_subrow(_analysis(b=[60, 10, 110, 50]), 100)
+
+
+def test_tick_reserve_uses_maximum_mm_of_both_rounds_and_only_changed_sides():
+    a = _analysis()
+    a.group_of = {m.gid: m.gid for m in a.mains}
+    prev = {m.gid: m for m in _analysis().mains}
+    prev["b"].ink[0] -= 12
+    prev["b"].ink[3] += 2
+    a.mains[1].ink[0] -= 7
+    a.mains[1].ink[1] -= 0.07
+    a.mains[1].ink[3] += 4
+    reserve = {}
+    assert q.ink_shifted(a, prev, reserve)
+    assert reserve == {"b": [12, 0, 0, 4]}
+    b = q.solver_input(a, a.group_of, clearance=reserve)[1]
+    assert b["deco_ink"] == pytest.approx([48 / 180, 9.93 / 120, 170 / 180, 54 / 120], abs=1e-6)
+    assert b["ink"][0] == pytest.approx(53 / 180, abs=1e-6)
+    assert not q.ink_shifted(a, {m.gid: m for m in a.mains}, reserve)
+    assert reserve == {"b": [12, 0, 0, 4]}

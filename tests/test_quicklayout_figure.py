@@ -1631,3 +1631,112 @@ def test_spec_safety_checks_measure_the_proposed_axes_in_the_target_frame(manife
     final = {p["gid"] for p in out["panels"][0]["patches"] if p["prop"] == "position"}
     assert final
     assert seen == [final]
+
+
+def test_shared_titles_stay_inside_when_the_whole_figure_shrinks(monkeypatch):
+    a = _grid_with_shared_titles()
+    monkeypatch.setattr(quicklayoutfig, "analyze", lambda _: a)
+    p = _static_panel({})
+    quicklayout._carry_texts(p, [60, 54], {})
+    moved = {x["gid"]: x["value"] for x in p.patches}
+    assert set(moved) == {"fig.texts_0", "fig.texts_1"}
+    for text in a.shared:
+        for i, size in enumerate((60, 54)):
+            start = text.rect[i]
+            start += moved[text.gid][i] * size - text.anchor[i] * a.size[i]
+            assert start >= 0.49
+            assert start + text.rect[i + 2] - text.rect[i] <= size - 0.49
+
+
+@needs_worker
+def test_auto_tries_a_larger_default_for_a_cramped_subrow_only(monkeypatch, manifests):
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    monkeypatch.setattr(quicklayoutfig, "crowded_subrow", lambda a, gap: True)
+    seen = []
+
+    def solver(payload):
+        seen.append(payload["target"]["width_mm"])
+        return {"ops": [], "error": "page_too_small"}
+
+    panel = _static_panel(manifests["roomy"])
+    with pytest.raises(quicklayout.QuickLayoutError, match="page_too_small"):
+        quicklayout.plan_figure(panel, page={"w": 210, "h": 297}, label_pt=8, solver=solver, **AUTO)
+    assert seen == [150, 80]
+    seen.clear()
+    with pytest.raises(quicklayout.QuickLayoutError, match="page_too_small"):
+        quicklayout.plan_figure(
+            panel,
+            page={"w": 80, "h": 86},
+            label_pt=8,
+            profile={},
+            target="page",
+            fix_spec=False,
+            solver=solver,
+        )
+    assert seen == [80]
+
+
+@needs_worker
+def test_initial_tick_overlap_only_suggests_a_width_to_the_solver(monkeypatch, manifests):
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    crossing = ("axes_0.xticklabels_0", "axes_0.xticklabels_1")
+    issue = quicklayout.interference.CHECK_TEXT_OVERLAP
+    monkeypatch.setattr(quicklayout, "_clashes", lambda _: {(issue, crossing): 2.0})
+    seen = []
+
+    def measured(a, manifest, conflicts):
+        assert conflicts == [crossing]
+        return {a.mains[0].gid: 34.75}
+
+    monkeypatch.setattr(quicklayoutfig, "tick_minimums", measured)
+
+    def solver(payload):
+        seen.extend(payload["axes"])
+        return {"ops": [], "error": "page_too_small"}
+
+    with pytest.raises(quicklayout.QuickLayoutError, match="page_too_small"):
+        quicklayout.plan_figure(
+            _static_panel(manifests["roomy"]),
+            page={"w": 80, "h": 50},
+            label_pt=8,
+            profile={},
+            target="page",
+            fix_spec=False,
+            solver=solver,
+        )
+    assert seen[0]["min_width_mm"] == 34.75
+    assert all("min_width_mm" not in ax for ax in seen[1:])
+
+
+def test_keep_complete_layout_only_if_the_current_gaps_and_labels_are_valid():
+    q = quicklayoutfig
+    mains = [
+        q.MainAxes(gid, [x, 10, x + 30, 36], [x, 10, x + 30, 36], False)
+        for gid, x in (("a", 5), ("b", 45))
+    ]
+    labels = [
+        q.Label("fig.texts_" + str(i), [x, 4, x + 3, 8], (x / 80, 0.1), i, gid)
+        for i, (gid, x) in enumerate((("a", 5), ("b", 45)))
+    ]
+    a = q.Analysis((80, 40), mains, [], [], labels, [], "move", group_of={"a": "a", "b": "b"})
+    base = [
+        {"gid": "figure", "prop": "size_mm", "value": [80, 40]},
+        *[
+            {"gid": m.gid, "prop": "position", "value": q.position_value(m.plot, a.size)}
+            for m in mains
+        ],
+        *[{"gid": t.gid, "prop": "pos_frac", "value": list(t.anchor)} for t in labels],
+    ]
+
+    def valid(patches, gap=1.5):
+        return quicklayout._pinned_figure(
+            a, patches, gap=gap, padding=2, classes=q.column_classes(a), subrows=[]
+        )
+
+    assert valid(base)
+    assert not valid(base[1:])
+    assert not valid(base[:-1])
+    assert not valid(base[:2] + base[3:])
+    assert not valid(base, gap=14)
+    labels[0].rect = [1, 4, 4, 8]
+    assert not valid(base)

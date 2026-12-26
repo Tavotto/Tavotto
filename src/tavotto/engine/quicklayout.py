@@ -274,7 +274,18 @@ def _carry_texts(p: Panel, size: list[float], pos: dict[str, list[float]]) -> No
     for g, (x, y, pw, ph) in pos.items():  # position 是 y 向上的比例
         if g in new:
             new[g] = [x * w, (1 - y - ph) * h, (x + pw) * w, (1 - y) * h]
-    moved = [(t.gid, t.rect, t.anchor, r) for t in a.shared for g, r in quicklayoutfig.follow(a, new)[1] if g == t.gid]  # fmt: skip
+    moved = []
+    if a.shared:
+        targets = dict(quicklayoutfig.follow(a, new)[1])
+        for t in a.shared:
+            # 首轮只缩图幅时，保留原始毫米间距有时会把共享标题移出图外。
+            # 先把它推回图框内。和刻度的间距仍按实际重绘结果验收。
+            to = targets[t.gid]
+            for i, limit in enumerate((w, h)):
+                shift = max(0.5 - to[i], min(0.0, limit - 0.5 - to[i + 2]))
+                to[i] += shift
+                to[i + 2] += shift
+            moved.append((t.gid, t.rect, t.anchor, to))
     for lab in a.labels:
         dx, dy = new[lab.group][0] - old[lab.group][0], new[lab.group][1] - old[lab.group][1]
         r = lab.rect
@@ -2481,9 +2492,12 @@ def plan_figure(
         and KEEP_WIDTH_MM[0] <= own <= KEEP_WIDTH_MM[1]
         and own > 2 * padding + 10
     ):
-        # 选择宽度无需重新绘制原图。先按原宽排，只有比双栏窄又确实排不下时才放宽。
+        # 列内再分成几个小图，原宽可能只够每幅画几毫米。仅在无栏宽要求的自动模式优先试宽版。
+        first, second = own, tw
+        if own < tw and quicklayoutfig.crowded_subrow(a, gap_mm):
+            first, second = tw, own
         try:
-            return at_width(own)
+            return at_width(first)
         except QuickLayoutError as exc:
             if own >= tw or exc.code not in ("page_too_small", "not_converged"):
                 raise
@@ -2491,6 +2505,7 @@ def plan_figure(
                 panel.patches = list(panel.base)
                 _render(panel, panel.patches)
                 a = quicklayoutfig.analyze(panel.manifest or {})
+        return at_width(second)
     return at_width(tw)
 
 
@@ -2519,6 +2534,17 @@ def _same_solo_placement(base: list, proposed: list, size) -> bool:
         if any(abs(a - b) * k > 0.015 for a, b, k in zip(old, value, scale, strict=True)):
             return False
     return True
+
+
+def _pinned_figure(a, base, **checks) -> bool:
+    """再点一次时，位置已全写在图内的合格版面也可作为复核失败时的备选。"""
+    keys = {(p.get("gid"), p.get("prop")) for p in base}
+    return (
+        ("figure", "size_mm") in keys
+        and all((m.gid, "position") in keys for m in a.mains)
+        and all((lab.gid, "pos_frac") in keys for lab in a.labels)
+        and not quicklayoutfig.check(a, label_grid=True, **checks)
+    )
 
 
 def _arrange_figure(
@@ -2565,6 +2591,11 @@ def _arrange_figure(
     subrows = quicklayoutfig.find_subrows(a.mains)
     min_width: dict[str, float] = {}
     min_height: dict[str, float] = {}
+    if had and not inside and not solo:
+        # 原图已撞上的横刻度不触发 fresh。仍可用实测宽度帮助首轮分列。
+        conflicts = [g for k, g in had if k == interference.CHECK_TEXT_OVERLAP and len(g) == 2]
+        if conflicts:
+            min_width.update(quicklayoutfig.tick_minimums(a, panel.manifest or {}, conflicts))
     projections: dict[str, float] = {}
     projection_tries: dict[str, int] = {}
     label_mode = a.label_mode
@@ -2576,10 +2607,22 @@ def _arrange_figure(
     last_failure = None
     accepted = None
     projection_growth = False
+    clearance: dict[str, list[float]] = {}
     refinements = 0
     lh = label_pt * PT_MM * 1.2
     lw = label_pt * PT_MM * 0.6 * 3
     sent_mode = "none" if solo or (inside and label_mode == "canvas") else label_mode
+    if (
+        sent_mode == "move"
+        and panel.base
+        and not (inside or had or fix_spec or downscaled)
+        and abs(a.size[0] - tw) <= WIDTH_TOL_MM
+        and (canvas == "fit" or abs(a.size[1] - page["h"]) <= WIDTH_TOL_MM)
+        and _pinned_figure(
+            a, panel.base, gap=gap_mm, padding=padding, classes=classes, subrows=subrows
+        )
+    ):
+        accepted = (list(panel.base), [])
     if sent_mode != "canvas":
         lh = 0.0
     for rnd in range(1, MAX_ROUNDS + 1):
@@ -2622,7 +2665,7 @@ def _arrange_figure(
                     for lab in a.labels
                 ],
             },
-            "axes": quicklayoutfig.solver_input(a, refs, band, classes),
+            "axes": quicklayoutfig.solver_input(a, refs, band, classes, clearance),
             # 认不出归属的图级元素（含认不出的疑似标签）：只给外框比例与短号，不给文字（ADR 0198 §三）；
             # 旧组件不认这个字段 = 不绕，结果照样由下面的验收判
             "obstacles": [
@@ -2798,14 +2841,17 @@ def _arrange_figure(
                 projection_tries[gid] = 1 + projection_tries.get(gid, 0)
             if suggestions and readable and rnd < MAX_ROUNDS:
                 continue
+        # 至少两轮未通过才合并文字外沿，避免保留缩放前过大的原始边距。
+        reserve = (
+            not solo
+            and accepted is None
+            and last_failure is not None
+            and any(b["metric"] in ("gap", "edge") for b in bad)
+        )
         shifted = (
             not inside
             and result.get("col_class") is True
-            and any(
-                abs((m.plot[i] - m.ink[i]) - (by_main[m.gid].plot[i] - by_main[m.gid].ink[i])) > 0.2
-                for m in a.mains
-                for i in range(4)
-            )
+            and quicklayoutfig.ink_shifted(a, by_main, clearance if reserve else None)
         )
         if not bad:
             # 自动刻度换了精度时，轴仍可能通过验收，序号却按上一次量到的字宽落位。

@@ -753,11 +753,31 @@ def column_classes(a: Analysis) -> dict[str, int]:
     return out
 
 
+def ink_shifted(
+    a: Analysis, previous: dict[str, MainAxes], clearance: dict[str, Rect] | None = None
+) -> bool:
+    """刻度换档时记录外沿变化。连续放不下才给两档中更宽的那档留空间。"""
+    changed = False
+    for m in a.mains:
+        old = previous[m.gid]
+        for i, sign in enumerate((-1, -1, 1, 1)):
+            before = sign * (old.ink[i] - old.plot[i])
+            now = sign * (m.ink[i] - m.plot[i])
+            if abs(now - before) > 0.2:
+                if clearance is None:
+                    return True
+                changed = True
+                bounds = clearance.setdefault(m.gid, [0.0] * 4)
+                bounds[i] = max(bounds[i], before, now)
+    return changed
+
+
 def solver_input(
     a: Analysis,
     refs: dict[str, str],
     label_band: float = 0.0,
     classes: dict[str, int] | None = None,
+    clearance: dict[str, Rect] | None = None,
 ) -> list[dict]:
     """主轴组（ADR 0199 §十二）：短号、外框、文字外沿（比例，x0,y0,x1,y1）、组号、是否等比例。不给文字。"""
     w, h = a.size
@@ -765,6 +785,14 @@ def solver_input(
     out = []
     for m in a.mains:
         d = deco_ink(a, m, label_band)
+        if clearance and m.gid in clearance:
+            left, top, right, bottom = clearance[m.gid]
+            d = [
+                min(d[0], m.plot[0] - left),
+                min(d[1], m.plot[1] - top),
+                max(d[2], m.plot[2] + right),
+                max(d[3], m.plot[3] + bottom),
+            ]
         out.append(
             {
                 "ref": refs[m.gid],
@@ -1007,6 +1035,19 @@ def tick_minimums(
                         length = round(lengths[gid] * need / dist, 4)
                         out[gid] = max(out.get(gid, 0.0), length)
     return out
+
+
+def crowded_subrow(a: Analysis, gap: float) -> bool:
+    """列内还有并排子图时，扣掉文字与必要间距，每幅平均不到 10 mm 就优先试宽版。"""
+    by_gid = {m.gid: m for m in a.mains}
+    for group in find_subrows(a.mains):
+        row = [by_gid[g] for g in group]
+        space = row[-1].plot[2] - row[0].plot[0]
+        for left, right in zip(row, row[1:]):
+            space -= left.ink[2] - left.plot[2] + gap + right.plot[0] - right.ink[0]
+        if space < 10 * len(row):
+            return True
+    return False
 
 
 def find_subrows(mains: list[MainAxes]) -> list[list[str]]:
