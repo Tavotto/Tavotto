@@ -4,6 +4,7 @@ import copy
 import json
 import subprocess
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 import pytest
 
@@ -230,3 +231,25 @@ def test_legend_is_drawn_where_r_draws_it(tmp_path, extra, labels, title):
 def test_names_the_legend_feature_it_does_not_support(tmp_path, extra, reason):
     result = chartdoc.open_source(_script(tmp_path, extra), tmp_path / "d.json")
     assert not result["ok"] and reason in result["reason"], result["reason"]
+
+
+def test_says_when_the_scripts_font_cannot_be_drawn_here(tmp_path):
+    import matplotlib
+    from fontTools.ttLib import TTFont
+
+    face = TTFont(Path(matplotlib.get_data_path()) / "fonts/ttf/DejaVuSerif.ttf")
+    for name in face["name"].names:
+        if name.nameID in (1, 3, 4, 6, 16):
+            name.string = "TavottoTestOnly"
+    font = tmp_path / "only-r-has-it.ttf"
+    face.save(font)
+    script = _script(tmp_path, ' + theme(text = element_text(family = "TavottoTestOnly"))')
+    register = f'systemfonts::register_font("TavottoTestOnly", plain = "{font.as_posix()}")\n'
+    script.write_text(register + script.read_text(encoding="utf-8"), encoding="utf-8")
+    said = _ok(chartdoc.open_source(script, tmp_path / "d.json"))
+    assert len(said["notices"]) == 1 and "TavottoTestOnly" in said["notices"][0]
+
+
+def test_an_ordinary_figure_has_no_notice(tmp_path):
+    said = _ok(chartdoc.open_source(_script(tmp_path), tmp_path / "d.json"))
+    assert said["notices"] == []

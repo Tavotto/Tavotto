@@ -317,6 +317,7 @@ def open_source(source_path, doc_out) -> dict:
         document = new_document(kind, source_path, parts)
         _checked(document)
         _save(document, doc_out)
+        return {"notices": parts.get("notices", [])}
 
     return _answer(action)
 

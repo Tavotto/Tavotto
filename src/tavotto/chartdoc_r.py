@@ -675,6 +675,25 @@ def _render(folder: Path, parts: dict) -> str:
     return svg.decode("utf-8")
 
 
+def _notices(texts: list) -> list[str]:
+    """What the user should know about a picture that did open."""
+    from matplotlib import font_manager
+
+    missing = []
+    for family in sorted({t["family"] for t in texts if t["family"]}):
+        try:
+            font_manager.findfont(
+                font_manager.FontProperties(family=[family]), fallback_to_default=False
+            )
+        except ValueError:
+            missing.append(family)
+    # Positions still follow R's anchors, which do not depend on the glyph widths.
+    return [
+        f"本机画图找不到字体“{family}”，文字改用其他字体显示，字形和宽度可能与原图略有差别"
+        for family in missing
+    ]
+
+
 def open_source(path: Path, engine: dict) -> dict:
     """The parts of a chart document for one script; refuses what does not match R."""
     _, found = draft(Path(path))
@@ -683,7 +702,7 @@ def open_source(path: Path, engine: dict) -> dict:
         fitted = calibrate(found, render)
         wrong = verify(fitted, render(fitted))
     _need(not wrong, "画出来和 R 原图对不上：" + "；".join(wrong))
-    return _parts(fitted, engine)
+    return {**_parts(fitted, engine), "notices": _notices(found["source_texts"])}
 
 
 _PRINT = re.compile(r"^\s*print\(\s*([A-Za-z.][A-Za-z0-9._]*)\s*\)\s*(#.*)?$")
