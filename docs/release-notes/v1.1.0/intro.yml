@@ -18,7 +18,6 @@ item_order:
   - ai-repair-read-scope
   - ai-table-look
   - deepseek-flash-vision
-  - diagnostic-external-project-folder
   - script-folder-no-prompt
   - journal-preferred-resolution
   - tick-size-includes-multiplier

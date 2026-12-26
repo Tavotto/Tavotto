@@ -66,19 +66,6 @@
       }
     },
     {
-      "id": "diagnostic-external-project-folder",
-      "level": "breaking",
-      "area": "other",
-      "title": {
-        "en": "Diagnostic bundles you send no longer include project folder paths outside your home folder",
-        "zh-CN": "发送的诊断包不再包含主目录以外的项目文件夹路径"
-      },
-      "body": {
-        "en": "Before, a diagnostic bundle could contain the path of a project folder outside your home folder, for example on an external drive. The bundle you send no longer includes it.",
-        "zh-CN": "以前，项目位于外置盘等主目录以外的位置时，诊断包可能带有该项目文件夹的路径。现在发送的诊断包不再包含它。"
-      }
-    },
-    {
       "id": "script-folder-no-prompt",
       "level": "breaking",
       "area": "other",
@@ -856,6 +843,19 @@
       "body": {
         "en": "It shows when your Tavotto Agent allowance refills or how long it lasts, and when a daily limit resets.",
         "zh-CN": "写明 Tavotto Agent 额度何时补充或可用到何时，达到今日上限时告知几点恢复。"
+      }
+    },
+    {
+      "id": "diagnostic-external-project-folder",
+      "level": "improvement",
+      "area": "other",
+      "title": {
+        "en": "Diagnostic bundles you send no longer include project folder paths outside your home folder",
+        "zh-CN": "发送的诊断包不再包含主目录以外的项目文件夹路径"
+      },
+      "body": {
+        "en": "Before, a diagnostic bundle could contain the path of a project folder outside your home folder, for example on an external drive. The bundle you send no longer includes it.",
+        "zh-CN": "以前，项目位于外置盘等主目录以外的位置时，诊断包可能带有该项目文件夹的路径。现在发送的诊断包不再包含它。"
       }
     },
     {

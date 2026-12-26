@@ -1,5 +1,5 @@
 ---
-level: breaking
+level: improvement
 area: other
 ---
 ## [en] Diagnostic bundles you send no longer include project folder paths outside your home folder
