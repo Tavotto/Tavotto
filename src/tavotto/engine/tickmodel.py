@@ -504,20 +504,21 @@ _LINE_KEYS = ("size", "width", "tickdir", "pad")
 
 
 def uniform_tick_pad(ts: TickSet) -> float | None:
-    """一键排版只调矩形轴的普通横轴主刻度。保留脚本单独挪过的数字。"""
-    if ts.which != "x" or ts.ax.name != "rectilinear" or ts.projected_labels:
+    """只量矩形轴的普通主刻度。保留脚本单独挪过的数字。"""
+    if ts.which not in ("x", "y") or ts.ax.name != "rectilinear" or ts.projected_labels:
         return None
-    ticks = ts.ax.xaxis.majorTicks
+    ticks = _tick_axis(ts).majorTicks
     if not ticks:
         return None
     pad = ticks[0].get_pad()
     if not 0 <= pad < 12 or any(t.get_pad() != pad for t in ticks):
         return None
+    first = getattr(ts.ax, f"get_{ts.which}axis_text1_transform")
+    second = getattr(ts.ax, f"get_{ts.which}axis_text2_transform")
     for t in ticks:
-        for label, transform in (
-            (t.label1, ts.ax.get_xaxis_text1_transform),
-            (t.label2, ts.ax.get_xaxis_text2_transform),
-        ):
+        for label, transform in ((t.label1, first), (t.label2, second)):
+            if ts.which == "y" and label.get_position()[0] != int(label is t.label2):
+                return None
             if (
                 label.get_visible()
                 and label.get_transform() != transform(t.get_pad() + t.get_tick_padding())[0]

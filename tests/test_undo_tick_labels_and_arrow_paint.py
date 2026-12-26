@@ -237,6 +237,19 @@ SEQUENCES = {
             "direction": "in",
         }.items()
     },
+    "tick-lines-vertical-pad": (
+        "TickLines",
+        [
+            [_set("axes_0.yticks", "tick_label_pad", 1.5)],
+            [],
+            [_set("axes_0.yticks", "tick_label_pad", 1.5)],
+            [
+                _set("axes_0.yticks", "tick_label_pad", 1.5),
+                _set("axes_0.xticks", "direction", "in"),
+            ],
+            [],
+        ],
+    ),
     "tick-lines-mixed": (
         "TickLines",
         [
