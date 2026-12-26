@@ -18,7 +18,7 @@ from xml.sax.saxutils import escape, quoteattr
 
 from .. import richtext
 from ..rendercore import svgimport
-from . import drawlinks, svgdraw, vectorgeom
+from . import agentobjects, drawlinks, svgdraw, vectorgeom
 from .svgdraw import PT
 
 #: 能写进稿子让模型改的；其余（子图、图片……）只留一个占位框，告诉模型那里有东西
@@ -160,6 +160,20 @@ def _run(r, size: float) -> str:
     return f"<tspan{attrs}>{escape(r.text)}</tspan>" if attrs else escape(r.text)
 
 
+#: 文字底色在稿子里画成一个只读的矩形：模型看到的要与画布一致，才不会把浅色字改深
+_GROUND = "data-bg"
+
+
+def _ground(o: dict) -> str:
+    if o.get("type") != "text" or not o.get("bg"):
+        return ""
+    return (
+        f"<rect {_GROUND}='下一段文字的底色，改这一行不生效' x='{_n(o['x'])}' y='{_n(o['y'])}' "
+        f"width='{_n(o['w'])}' height='{_n(o['h'])}' fill={quoteattr(str(o['bg']))}"
+        f"{_alpha(o, 'opacity')}{_turn(o)}/>\n"
+    )
+
+
 def _tag(o: dict, defs: _Defs) -> str:
     """一个对象 → 一个标签；`{}` 留给编号。"""
     if o.get("type") not in EDITABLE:
@@ -224,7 +238,7 @@ def write(
         )
         if links and o.get("id") in links:
             mark += f" data-link='{links[o['id']]}'"
-        rows.append(_tag(o, defs).replace("{}", mark, 1))
+        rows.append(_ground(o) + _tag(o, defs).replace("{}", mark, 1))
     rows += ["</g>"] * len(opened)
     return (
         f"<svg viewBox='0 0 {w:g} {h:g}' font-family='Arial, Helvetica, sans-serif'>\n"
@@ -291,7 +305,7 @@ def _parse(svg: str) -> tuple[ET.Element, list[_Leaf], dict[str, str]]:
         for c in el:
             if c.tag == "g":
                 walk(c, [*outer, c], (*styles, _g_attrs(c)))
-            elif c.tag not in ("defs", "desc", "title", "metadata"):
+            elif c.tag not in ("defs", "desc", "title", "metadata") and c.get(_GROUND) is None:
                 leaves.append(_Leaf(c, outer, styles))
 
     walk(root, [], ())
@@ -301,11 +315,6 @@ def _parse(svg: str) -> tuple[ET.Element, list[_Leaf], dict[str, str]]:
         for c in d
     }
     return root, leaves, defs
-
-
-#: 垫在每个组里的占位块：导入器会去掉只有一个成员的组、包住全部内容的组，而这里一次只落几个标签，那些组不能丢。落完就去掉
-_PROP_FILL = "#010203"
-_PROP = f"<rect width='1' height='1' fill='{_PROP_FILL}'/>"
 
 
 def _import(leaves: list[_Leaf], root: ET.Element, defs: dict[str, str], page) -> list[dict]:
@@ -318,17 +327,18 @@ def _import(leaves: list[_Leaf], root: ET.Element, defs: dict[str, str], page) -
         rows += ["</g>"] * (len(opened) - same)
         for g in leaf.outer[same:]:
             name = f"={g.get('data-g')}" if g.get("data-g") else g.get("id")
-            rows.append(f"<g{f' id={quoteattr(name)}' if name else ''}{_g_attrs(g)}>{_PROP * 2}")
+            rows.append(f"<g{f' id={quoteattr(name)}' if name else ''}{_g_attrs(g)}>")
         opened = leaf.outer
         rows.append(leaf.bare())
     rows += ["</g>"] * len(opened)
     box, fam = root.get("viewBox") or "", root.get("font-family") or "Arial, sans-serif"
-    got = svgdraw.to_objects(
+    # 导入器直接保留单成员具名组。片段可能位于任意层级，不能把里面的白色遮挡当整页纸。
+    return svgdraw.to_objects(
         f"<svg viewBox={quoteattr(box)} font-family={quoteattr(fam)}><defs>{''.join(defs.values())}</defs>"
-        f"{_PROP}{''.join(rows)}</svg>",
+        f"{''.join(rows)}</svg>",
         page,
+        fragment=True,
     )
-    return [o for o in got if o.get("fill") != _PROP_FILL]
 
 
 def _lines(leaf: _Leaf) -> list[_Leaf]:
@@ -551,18 +561,25 @@ def read(
     }
     rows: list[dict] = []
     links: list[str | None] = []
+    batch = 0
     seen: set[str] = set()
     changed, kept_out, added = [], [], 0
     run: list[_Leaf] = []
 
     def flush() -> None:
-        nonlocal added
+        nonlocal added, batch
         if run:
+            batch += 1
             alone = run[0] if len(run) == 1 and any(run[0].heads.values()) else None
             one = _one(alone, root, defs, page) if alone else None
             for o in [one] if one else _import(run, root, defs, page):
+                # 无名组的占位按各次导入的序号编，分开导入的两组不能认成一个
                 path = [
-                    f"={gids[g[1:]]}" if g.startswith("=") and g[1:] in gids else g
+                    f"={gids[g[1:]]}"
+                    if g.startswith("=") and g[1:] in gids
+                    else f"{g}.{batch}"
+                    if g.startswith(agentobjects.UNNAMED_GROUP)
+                    else g
                     for g in o.pop("groupPath", None) or []
                 ]
                 rows.append({**{k: v for k, v in o.items() if k != "id"}, "groupPath": path})
