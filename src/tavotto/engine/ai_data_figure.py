@@ -7712,12 +7712,39 @@ def _sheet_letters(summary: DataSummary) -> dict[str, str]:
     return {name: col_letter(col0 + k) for name, k in zip(names, kept)}
 
 
+#: 列名末尾整对括号中写全的单位。只作为同轴比较的凭据，不会把数据行里的「米」「升」认成单位行。
+_WRITTEN_UNIT = {
+    "微米": "um",
+    "毫米": "mm",
+    "厘米": "cm",
+    "米": "m",
+    "千米": "km",
+    "公里": "km",
+    "平方米": "m2",
+    "平方千米": "km2",
+    "立方米": "m3",
+    "毫升": "mL",
+    "升": "L",
+    "毫克": "mg",
+    "克": "g",
+    "千克": "kg",
+    "公斤": "kg",
+    "摄氏度": "°C",
+    "华氏度": "°F",
+}
+
+
 def _bracket_unit(column: str, summary: DataSummary | None = None) -> str | None:
     """列名末尾括号里的单位（规范写法）；括号里不是单位 = None。同一个名字的几列，括号里写的是下面几种时不是单位：各自在原表里的列号
     （重名列由 `_unique_names` 加上的，`Signal (A)`、`Signal (C)`）；各一个字母、其中有一个不是单位（`A` / `B`）；恰好是 `M` 与 `F`（性别）。
     其余照单位算（`Duration (s)` 与 `Duration (h)`）。"""
     m = _NAME_BRACKET.search(column)
     inner = m.group(1).strip() if m else ""
+    if inner in _WRITTEN_UNIT:
+        return _unit_id(_WRITTEN_UNIT[inner])
+    if inner.startswith(("万", "亿")) and inner[1:] in _WRITTEN_UNIT:
+        # 只认原量级。万、亿、无倍率是三种刻度，不能直接共用一根轴。
+        return inner[0] + _unit_id(_WRITTEN_UNIT[inner[1:]])
     if not inner or not _unit_cell(inner):
         return None
     if summary is not None and len(inner) == 1:
