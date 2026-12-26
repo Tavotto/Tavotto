@@ -156,7 +156,7 @@ describe('收集', () => {
     expect(ca).toMatchObject({ key: ids.a, only_figure: true, canvas_texts: [], canvas_labels_known: true })
     expect(ca.panels).toEqual([{ key: 'pa', id: 'f_pa.pdf', patches: [], box: [0, 0, 81.3, 60] }])
     expect(cb).toMatchObject({ key: ids.b, only_figure: false, canvas_labels_known: true })
-    expect(cb.canvas_texts).toEqual([{ size_pt: 8, family: null, panel_label: true }])
+    expect(cb.canvas_texts).toEqual([{ size_pt: 8, family: null, panel_label: true, label: '(a)', bold: true }])
   })
 
   it('一个字母却不是 (a) 写法的文字 = 认不全子图标签；位图 / 锁住的图那块画布先不带', async () => {

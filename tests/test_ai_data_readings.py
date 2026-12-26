@@ -49,21 +49,24 @@ def test_replicates_side_by_side_are_also_drawn_as_groups(project):
     )
 
 
-def test_replicates_whose_names_say_nothing_keep_the_recommendation(project):
-    """列名没说自己是组：几组比较只作备选，推荐仍是原来那张。"""
+def test_replicates_whose_names_say_nothing_are_groups_too(project):
+    """三列以上、看不出横轴（维护者 2026-12-25）：推荐是几组比较，按列选与「第一列是结果」的两张仍紧跟在后面，点了就换过去、也换得回来。"""
     plain = (
         MICE.replace("WT ctrl", "C").replace("Mut ctrl", "D").replace("WT", "A").replace("Mut", "B")
     )
     out = run(project, plain)
-    alt = out["items"][1]
-    assert alt["reading"] == {"code": "groups", "answers": {"wide": "groups"}}
-    taken = run(project, plain, **alt["reading"]["answers"])
-    assert same_top(
-        alt | {"recommended": True, "reading": None}, taken["items"][0] | {"reading": None}
-    )
-    back = readings(taken)["columns"]
+    top, alt, first = out["items"][:3]
+    assert top["recommended"] and top["values"]["stack"] == ["A", "B", "C", "D"]
+    assert alt["reading"] == {"code": "columns", "answers": {"x": "A", "y": ["B", "C", "D"]}}
+    assert first["reading"] == {"code": "first_result", "answers": {"y": "A"}}
+    for other in (alt, first):
+        taken = run(project, plain, **other["reading"]["answers"])
+        assert same_top(
+            other | {"recommended": True, "reading": None}, taken["items"][0] | {"reading": None}
+        )
+    back = readings(taken)["groups"]
     assert back["reading"]["answers"] == {}
-    assert back["values"] == out["items"][0]["values"]
+    assert back["values"] == top["values"]
 
 
 DOSE = "dose,value\n" + "".join(f"{d},{d * 2 + i * 0.7}\n" for d in (1, 2, 3, 4) for i in range(5))
@@ -96,7 +99,7 @@ def test_the_first_column_is_offered_as_the_result(project):
     assert alt["reading"]["answers"] == {"y": "rating"} and alt["values"]["y"] == ["rating"]
     taken = run(project, RATING, **alt["reading"]["answers"])
     assert taken["items"][0]["values"]["y"] == ["rating"]
-    assert readings(taken)["columns"]["values"] == out["items"][0]["values"]
+    assert readings(taken)["groups"]["values"] == out["items"][0]["values"]
 
 
 def test_an_ordered_first_column_is_an_axis_and_gets_no_other_reading(project):

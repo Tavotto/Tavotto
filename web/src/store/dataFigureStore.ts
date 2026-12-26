@@ -1,11 +1,14 @@
 import { create } from 'zustand'
+import { blobToBase64, prepareAttachment } from '@/lib/aiAttachments'
 import {
   ApiError,
   aiDataFigureCommit,
   aiDataFigureDiscard,
   aiDataThumbnailFacts,
   aiDataProgressCancel,
+  aiDataFigureLook,
   aiDataFigurePropose,
+  type AiDataLookResult,
   type AiDataDropped,
   type AiDataPreparedInfo,
   aiDataChoiceGet,
@@ -41,6 +44,7 @@ import { SUGGEST_KEYS, diffSuggestion, patchOf, suggestionFrom, type Suggestion,
 import { fontRangeOf, sameDraftBinding } from '@/lib/dataFigureSpec'
 import { makeOrigin } from '@/lib/dataFigureOrigin'
 import { useFigureOriginStore } from '@/store/figureOriginStore'
+import type { SignifAnswer } from '@/lib/signif'
 import type { DocumentProfile } from '@/types/document'
 import { msg, type UiMessage } from '@/i18n'
 
@@ -107,6 +111,13 @@ export interface MixedInfo {
 export type RoleKey = 'x' | 'y' | 'group' | 'color'
 
 /** 「需要你确认」两项对应的 `answers` 键：只有用户点击才写；模型的建议（`SUGGEST_KEYS`）不含它们 */
+/** 照着画的参考图：只留名字、小缩略图与图里的子图数，图本身用完就丢 */
+export interface ReferenceImage {
+  name: string
+  image: string
+  panels: number
+}
+export type ReferenceState = 'reading' | 'no_connection' | 'no_vision' | 'unreadable' | 'failed'
 export type ConfirmKey = 'error' | 'design' | 'purpose'
 
 /** 刚画出来的那张图：画布上的「换个画法」胶囊认它（只在这一次会话里，不持久化） */
@@ -341,8 +352,20 @@ interface DataFigureStore {
   applyPrepared: (sid: string, round: number) => boolean
   /** 放下整理好的表，回到读原始文件 */
   clearPrepared: () => void
+  /** 照着画的那张参考图（图本身不留，只留名字与小缩略图）；`answers.look` 是它的画法 */
+  reference: ReferenceImage | null
+  /** 参考图此刻的状态：在读 / 没读成的原因；没事 = null */
+  referenceState: ReferenceState | null
+  /** 照参考图做到了什么（响应的 `look`） */
+  lookResult: AiDataLookResult | null
+  /** 加一张参考图（选文件或粘贴）：读出画法后重出候选 */
+  setReference: (file: File) => Promise<void>
+  /** 去掉参考图：回到没有它时的首选 */
+  clearReference: () => void
   /** 「需要你确认」里用户点了某一项：只由右栏那几行调用（建议 / autoPicks 永远不写这两个键）。带着新答案重新出候选，不算动了列角色下拉，不重起「读懂数据」 */
   setConfirm: (key: ConfirmKey, value: string) => void
+  /** 显著性标注（用户自己填的 P 值；null = 不标注）：与 `setConfirm` 同一条路重出候选 */
+  setSignif: (value: SignifAnswer | null) => void
   /** 草稿自己的规范绑定（`DocumentProfile` 形状；null = 默认规范）：第一次出候选时取自激活画布，之后只由右栏「期刊」一行改，不写任何画布 */
   specBinding: DocumentProfile | null
   /** `specBinding` 已经取过了（取一次，换项目 / 重新进入才重取） */
@@ -474,6 +497,9 @@ const initial = {
   /** 这批候选读的数据文件原始字节的 sha256（响应的 `data_sha256`；合画 / 旧后端没有 = null）：画成后记进图的来历 */
   dataSha256: null as string | null,
   purpose: null as AiDataPurpose | null,
+  reference: null as ReferenceImage | null,
+  referenceState: null as ReferenceState | null,
+  lookResult: null as AiDataLookResult | null,
   designAsked: false as boolean | 'paired',
   userText: null as string | null,
   // 草稿自己的规范绑定只在 `initial`：换文件 / 关标签（`idleDraft`）不清它，项目代际（`clear()`）与重新进入（`enter()`）才清
@@ -516,6 +542,9 @@ const idleDraft = {
   errorConfirmed: false,
   dataSha256: null as string | null,
   purpose: null as AiDataPurpose | null,
+  reference: null as ReferenceImage | null,
+  referenceState: null as ReferenceState | null,
+  lookResult: null as AiDataLookResult | null,
   designAsked: false as boolean | 'paired',
   userText: null as string | null,
   figureStyle: null as AiDataFigureStyle | null,
@@ -561,7 +590,7 @@ export function effectiveGroupOf(answers: Record<string, unknown>, roles: { grou
   return typeof g === 'string' && g !== 'none' && g !== 'unsure' ? g : null
 }
 
-const KEEP_FIELDS = ['answers', 'mixed', 'roles', 'groupLevels', 'headerRowUsed', 'unitsRow', 'thumbs', 'glyphGaps', 'phase', 'session', 'candidates', 'nothingReasons', 'nothingN', 'nothingMax', 'xNotes', 'previewKey', 'errorConfirmed', 'dataSha256', 'purpose', 'designAsked', 'userText', 'figureStyle', 'specFallback', 'suggestion', 'autoPicks', 'sources', 'prepared', 'preparedKey', 'preparedInfo'] as const
+const KEEP_FIELDS = ['answers', 'mixed', 'roles', 'groupLevels', 'headerRowUsed', 'unitsRow', 'thumbs', 'glyphGaps', 'phase', 'session', 'candidates', 'nothingReasons', 'nothingN', 'nothingMax', 'xNotes', 'previewKey', 'errorConfirmed', 'dataSha256', 'purpose', 'reference', 'lookResult', 'designAsked', 'userText', 'figureStyle', 'specFallback', 'suggestion', 'autoPicks', 'sources', 'prepared', 'preparedKey', 'preparedInfo'] as const
 type KeepSnap = Pick<typeof initial, (typeof KEEP_FIELDS)[number]>
 interface Kept {
   key: string
@@ -588,6 +617,10 @@ let kept: Kept[] = []
  *  - `pendingChoiceRerun`：换 AI 时当前正有候选请求在途，等它落定后补跑一次。
  */
 let choiceGen = 0
+/** 加参考图的先后：途中又加一张 / 去掉 / 换了文件，先发的那次回来就丢 */
+let referenceSeq = 0
+/** 正在读一张新的参考图时，此刻的 `answers.look` 出自哪一张（没有 = null）：没读成、草稿被留存时退回它，界面与画法不会对不上 */
+let settledReference: ReferenceImage | null = null
 let writeSeq = 0
 let readSeq = 0
 let choiceStamp = 0
@@ -739,7 +772,8 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       key,
       refs: [...refs],
       group: s.group ? [...s.group] : null,
-      snap: Object.fromEntries(KEEP_FIELDS.map((k) => [k, s[k]])) as KeepSnap,
+      // 参考图还没读完就切走：那次结果不会再套用，留原来那一张
+      snap: { ...(Object.fromEntries(KEEP_FIELDS.map((k) => [k, s[k]])) as KeepSnap), ...(s.referenceState === 'reading' ? { reference: settledReference } : {}) },
       binding: s.specBinding ? structuredClone(s.specBinding) : null,
       sizes: { ...sessionSizes },
       liveAt: sessionLiveAt,
@@ -762,11 +796,12 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
   }
   /** 放回去：不读表、不出候选；旧的在飞响应靠序号作废 */
   const restoreKept = (e: Kept) => {
+    referenceSeq += 1
     runSeq += 1
     proposeSeq += 1
     stopUnderstanding()
     commitRid = null
-    set({ selected: e.refs[0]!, group: e.group, draftOpen: true, draftActive: true, fresh: null, chatKey: null, ...e.snap, drawingId: null, problem: null, error: null, understanding: false, aiOutcome: null, readRid: null })
+    set({ selected: e.refs[0]!, group: e.group, draftOpen: true, draftActive: true, fresh: null, chatKey: null, ...e.snap, referenceState: null, drawingId: null, problem: null, error: null, understanding: false, aiOutcome: null, readRid: null })
     restoredSession = e.snap.session
     sessionLiveAt = e.liveAt
     sessionSizes = { ...e.sizes }
@@ -1057,6 +1092,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       dataSha256: res.data_sha256 ?? null,
       preparedInfo: prepared && 'prepared' in res ? (res.prepared ?? null) : null,
       purpose: res.purpose && res.purpose.code ? res.purpose : null,
+      lookResult: res.look ?? null,
       designAsked:
         ((res.defaults ?? []).some((d) => d.question_code === 'pick_pairing') ? 'paired' : (res.defaults ?? []).some((d) => d.question_code === 'pick_design')) ||
         get().designAsked,
@@ -1158,7 +1194,8 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     proposeSeq += 1
     stopUnderstanding()
     const { pj, still } = capture(seq)
-    const kept = opts.keepChoices ? { answers: get().answers, autoPicks: get().autoPicks, mixed: get().mixed, roles: get().roles } : { answers: {} as Record<string, unknown> }
+    const kept = opts.keepChoices ? { answers: get().answers, autoPicks: get().autoPicks, mixed: get().mixed, roles: get().roles, reference: get().reference, referenceState: get().referenceState } : { answers: {} as Record<string, unknown> }
+    if (!opts.keepChoices) referenceSeq += 1 // 换了表：还在读的参考图不套到这一份上
     const ctl = new AbortController()
     readCtl = ctl
     set({ ...idleDraft, ...kept, phase: 'reading' })
@@ -1295,7 +1332,8 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     const stashed = stashCurrent()
     if (!stashed) discardSession()
     commitRid = null
-    set({ selected: ref, group: null, sources: null, fresh: null, answers: seeded, autoPicks: {}, mixed: null, roles: null, ...extra })
+    set({ selected: ref, group: null, sources: null, fresh: null, answers: seeded, autoPicks: {}, mixed: null, roles: null, reference: null, referenceState: null, ...extra })
+    referenceSeq += 1 // 换了表：还在读的参考图不套到这一份上
     void run({ keepChoices: true })
   }
 
@@ -1877,7 +1915,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       if (get().preparedKey === key) return true
       stopUnderstanding() // 整理好的表不起「读懂数据」；原始文件上还没回来的结果不再套用
       // 换了一张表：旧的列选择 / 建议都不再适用（建议的画法由后端按这张表给）
-      reask(() => ({}), { prepared: sid, preparedKey: key, preparedInfo: null, autoPicks: {}, suggestion: null, understanding: false, previewKey: null, mixed: null, errorConfirmed: false }, true)
+      reask((a) => (a.look ? { look: a.look } : {}), { prepared: sid, preparedKey: key, preparedInfo: null, autoPicks: {}, suggestion: null, understanding: false, previewKey: null, mixed: null, errorConfirmed: false }, true)
       return true
     },
 
@@ -1894,6 +1932,54 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       if (get().phase === 'ready' && get().designAsked === 'paired' && get().answers.design === undefined && !get().drawingId) reask((a) => a, {}, true)
     },
 
+    setReference: async (file) => {
+      if (!get().selected || get().drawingId) return
+      referenceSeq += 1
+      const seq = { current: () => referenceSeq }
+      const { pj, still: current } = capture(seq)
+      const { selected, group } = get()
+      // 读图途中换了文件：迟到的画法不套到另一份数据上
+      const still = () => current() && get().selected === selected && get().group === group
+      if (get().referenceState !== 'reading') settledReference = 'look' in get().answers ? get().reference : null
+      set({ reference: null, referenceState: 'reading' })
+      /** 读图期间点了出图（或已经画完、草稿收起了）：那一份会话不动，这张参考图不套用 */
+      const drawn = () => {
+        const { drawingId, draftOpen } = get()
+        if (!drawingId && draftOpen) return false
+        set({ reference: settledReference, referenceState: drawingId ? 'failed' : null })
+        return true
+      }
+      try {
+        const got = await prepareAttachment(file)
+        if (!got.ok || got.item.kind !== 'image') throw new Error('reference_unreadable')
+        const { name, blob } = got.item
+        const b64 = await blobToBase64(blob)
+        const image = `data:${blob.type};base64,${b64}` // 框里要看得清，不用附件那种小缩略图
+        if (!still() || drawn()) return
+        set({ reference: { name, image, panels: 1 } })
+        const { look } = await aiDataFigureLook(b64, pj)
+        if (!still() || drawn()) return
+        // 参考图比之前点的「目的」晚：以它为准；预览放回新的第一名
+        reask(({ purpose: _was, ...a }) => ({ ...a, look }), { previewKey: null, referenceState: null, reference: { name, image, panels: look.panels ?? 1 } }, true)
+      } catch (e) {
+        if (!still() || drawn()) return
+        const code = e instanceof ApiError ? codeOf(e) : 'reference_unreadable'
+        const state = code === 'no_connection' || code === 'no_vision' ? code : code?.startsWith('reference_') ? 'unreadable' : 'failed'
+        set({ reference: null, referenceState: state })
+        // 原来有一张、换的这张没读成：旧画法也去掉，界面上没有参考图就不照它画
+        if ('look' in get().answers) get().clearReference()
+        set({ referenceState: state })
+      }
+    },
+
+    clearReference: () => {
+      if (get().drawingId) return
+      referenceSeq += 1
+      const had = 'look' in get().answers
+      set({ reference: null, referenceState: null, lookResult: null })
+      if (had) reask(({ look: _look, ...a }) => a, { previewKey: null }, true)
+    },
+
     setConfirm: (key, value) => {
       if (get().drawingId) return
       const was = get().answers[key]
@@ -1905,6 +1991,15 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       // 与换规范同一条路：重出候选、不动 `autoPicks`、这一轮「读懂数据」已起过就不再起（模型读的是数据，不是这两个答案）
       // 只有换「目的」才把预览放回新的第一名（用户就是想看「按这个目的该先看哪张」）；换误差类型等别的确认项，预览仍跟着同一张候选走
       reask((a) => ({ ...a, [key]: value }), key === 'purpose' ? { previewKey: null } : {}, true)
+    },
+
+    setSignif: (value) => {
+      if (get().drawingId || JSON.stringify(get().answers.signif ?? null) === JSON.stringify(value)) return
+      // 与误差类型同一条路：只重画，预览仍跟着同一张候选，不再起「读懂数据」
+      reask((a) => {
+        const { signif: _old, ...rest } = a
+        return value ? { ...rest, signif: value } : rest
+      }, {}, true)
     },
 
     setSpecBinding: (binding) => {

@@ -1,6 +1,6 @@
 # Privacy policy
 
-Last updated: 2026-12-12
+Last updated: 2026-12-25
 
 Tavotto is a local-first scientific-figure editor. Rendering, composition and
 project writes happen on the machine running the engine: the user's computer by
@@ -864,6 +864,7 @@ the plan step has said so.
 
 * **Drawing.** While drawing, a screenshot of this part of the canvas after each round is sent to the AI you connected, so it can look and revise. The screenshot is used only in this session; Tavotto does not save or upload it anywhere else.
 * **Reference replication.** “Reference replication” sends the reference image you pick, what you ask for, and a screenshot of this part of the canvas after each round to the AI you connected, so it can look at the image and draw to match. These images are used only in this session; Tavotto does not save or upload them anywhere else.
+* **Reference figure on the data page.** When you add a reference figure on the data page, that image and a fixed question about its chart type and colors are sent to the same AI that *Understand data* uses. Your data table is not sent with it. Image metadata is removed before sending, and Tavotto does not save the image.
 
 ## License activation and Pro account
 

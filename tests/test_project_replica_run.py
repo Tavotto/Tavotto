@@ -41,6 +41,7 @@ fig.savefig(os.path.join(HERE, "fig.png"))
 @pytest.fixture(params=["python", "workerd"])
 def project(tmp_path, monkeypatch, request):
     """同一批用例在两条控制面上各跑一遍。"""
+    monkeypatch.setattr(pr, "_idle", [])
     if request.param == "workerd":
         if not workerd_client.find_workerd():
             pytest.skip("没有 workerd 可执行文件")
@@ -79,9 +80,8 @@ def test_the_run_uses_a_copy_but_reports_the_project(project, tmp_path):
         assert "data.csv" in text, "输入照旧认得出"
         assert (project / "fig.png").read_bytes() == b"old"
     finally:
-        holder = w.replica.root.parent
         w.shutdown()
-    assert not holder.exists(), "进程退出后副本删掉"
+    assert [r.root for r in pr._idle] == [w.replica.root], "进程退出后交还，等下次增量同步"
 
 
 @needs_worker
@@ -196,7 +196,6 @@ def test_a_retry_after_a_failure_starts_from_the_project_again(project):
     (project / "data.csv").write_text("ok", encoding="utf-8")
     _w, resp = pool.build("fig.py", str(project), "__main__")
     assert "fig" in resp["stems"]
-    assert len(list(pr.base_dir().iterdir())) == 1, "失败那次的副本已经删掉"
 
 
 @needs_worker
@@ -238,7 +237,7 @@ def test_a_write_back_replay_leaves_the_original_alone(project):
     finally:
         pool.discard(w)
     assert _tree(project) == before
-    assert list(pr.base_dir().iterdir()) == []
+    assert len(list(pr.base_dir().iterdir())) == len(pr._idle) == 1, "退出后交还，等下次增量同步"
 
 
 @needs_worker
@@ -287,7 +286,7 @@ def test_reopening_a_lost_session_takes_a_new_copy(project, tmp_path):
         assert w.replica.root != first and not first.exists()
     finally:
         w.shutdown()
-    assert list(pr.base_dir().iterdir()) == []
+    assert len(list(pr.base_dir().iterdir())) == len(pr._idle) == 1, "退出后交还，等下次增量同步"
 
 
 TIGHT = """
@@ -323,6 +322,288 @@ def test_really_saving_does_not_move_the_axes_of_the_editable_figure(
     direct, none = boxes("off")
     assert replica is not None and none is None
     assert len(direct) == 2 and copied == direct
+
+
+@needs_worker
+def test_copying_never_holds_the_pool_lock(project, monkeypatch):
+    """复制可能要几秒；占着池锁做，别的图的渲染和关停全都得等。"""
+    free = []
+    real = pr.create
+
+    def create(root, **kw):
+        def probe():
+            got = pool._lock.acquire(timeout=5)
+            free.append(got)
+            if got:
+                pool._lock.release()
+
+        t = threading.Thread(target=probe)
+        t.start()
+        t.join()
+        return real(root, **kw)
+
+    monkeypatch.setattr(pr, "create", create)
+    w, resp = pool.build("fig.py", str(project), "__main__")
+    assert resp["stems"] and w.replica is not None
+    assert free == [True]
+
+
+@needs_worker
+@pytest.mark.parametrize("edits", [1, 5])
+def test_an_edit_between_copying_and_starting_is_not_lost(project, monkeypatch, edits):
+    """那一刻会话还没登记，文件变更的作废通知找不到它。一直在变就直接读原项目，不无限重来。"""
+    real, made = pr.create, []
+
+    def create(root, **kw):
+        replica = real(root, **kw)
+        made.append(replica)
+        if len(made) <= edits:
+            (project / "data.csv").write_text(f"{len(made)}0\n5\n", encoding="utf-8")
+        return replica
+
+    monkeypatch.setattr(pr, "create", create)
+    w, resp = pool.build("fig.py", str(project), "__main__")
+    assert resp["stems"]
+    if edits == 1:
+        assert len(made) == 2
+        assert (w.replica.root / "data.csv").read_text(encoding="utf-8") == "10\n5\n"
+    else:
+        assert len(made) == 2 and w.replica is None
+
+
+DEFERRED = """\
+import os, shutil, subprocess, sys
+import matplotlib.pyplot as plt
+fig, ax = plt.subplots(figsize=(2, 2))
+ax.plot([0, 1], [0, 1])
+fig.savefig("a.png", dpi=50)
+fig.savefig("a.pdf")
+READ
+fig2, ax2 = plt.subplots()
+assert repr(v) == EXPECTED, v
+fig2.savefig("out.png")
+"""
+
+LOOKS = {
+    "open": "v = open('a.png', 'rb').read(4)",
+    "pil": "from PIL import Image\nv = Image.open('a.png').size",
+    "exists": "v = os.path.exists('a.png') and os.path.exists('a.pdf')",
+    "size": "v = os.stat('a.pdf').st_size > 100",
+    "list": "v = sorted(n for n in os.listdir('.') if n.startswith('a.'))",
+    "glob": "import glob\nv = sorted(glob.glob('a.*'))",
+    "pathlib": "from pathlib import Path\nv = sorted(p.name for p in Path().glob('a.*'))",
+    "path_exists": "from pathlib import Path\nv = Path('a.png').exists() and Path('a.pdf').is_file()",
+    "path_size": "from pathlib import Path\nv = Path('a.pdf').stat().st_size > 100",
+    "path_lstat": "from pathlib import Path\nv = Path('a.pdf').lstat().st_size > 100",
+    "copy": "shutil.copy('a.png', 'b.png'); v = os.path.getsize('b.png') > 100",
+    "rename": "os.replace('a.png', 'c.png'); v = os.path.isfile('c.png')",
+    "child": "v = subprocess.run([sys.executable, '-c', 'import os; print(os.path.getsize(\"a.png\") > 100)'],"
+    " capture_output=True, text=True).stdout.strip()",
+}
+
+
+@needs_worker
+@pytest.mark.parametrize("look", LOOKS)
+def test_whoever_looks_at_a_saved_figure_finds_it(project, tmp_path, look):
+    """存图推迟了，但脚本用任何方式去看，看到的都和直接运行一样。"""
+    expected = {
+        "open": repr(b"\x89PNG"),
+        "pil": "(100, 100)",
+        "list": "['a.pdf', 'a.png']",
+        "glob": "['a.pdf', 'a.png']",
+        "pathlib": "['a.pdf', 'a.png']",
+        "child": "'True'",
+    }.get(look, "True")
+    code = DEFERRED.replace("READ", LOOKS[look])
+    (project / "fig.py").write_text(f"EXPECTED = {expected!r}\n" + code, encoding="utf-8")
+    w = _worker(project, tmp_path, "d")
+    try:
+        assert "out" in w.ensure_built()["stems"]
+    finally:
+        w.shutdown()
+
+
+@needs_worker
+def test_a_late_look_sees_the_figure_as_it_was_saved(project, tmp_path):
+    """存完又改图、再回头读：读到的必须是存的那一刻，不是改过之后的。"""
+    (project / "fig.py").write_text(
+        "import matplotlib.pyplot as plt\nfrom PIL import Image\n"
+        "fig, ax = plt.subplots(figsize=(2, 2), facecolor='red')\n"
+        "fig.savefig('a.png', dpi=50)\n"
+        "fig.set_facecolor('blue')\n"
+        "v = Image.open('a.png').convert('RGB').getpixel((1, 1))\n"
+        "assert v == (255, 0, 0), v\n"
+        "fig.savefig('a.png', dpi=50)\n"
+        "assert Image.open('a.png').convert('RGB').getpixel((1, 1)) == (0, 0, 255)\n",
+        encoding="utf-8",
+    )
+    w = _worker(project, tmp_path, "d")
+    try:
+        assert "a" in w.ensure_built()["stems"]
+    finally:
+        w.shutdown()
+
+
+@needs_worker
+@pytest.mark.parametrize("save", ["'a.png', dpi='x'", "'no/such/a.png'", "'a.nope'"])
+def test_a_save_that_fails_still_fails_in_the_script(project, tmp_path, save):
+    (project / "fig.py").write_text(
+        "import matplotlib.pyplot as plt\nfig, ax = plt.subplots()\n"
+        f"try: fig.savefig({save}); ok = True\nexcept Exception: ok = False\n"
+        "assert not ok\nfig.savefig('b.png')\n",
+        encoding="utf-8",
+    )
+    w = _worker(project, tmp_path, "d")
+    try:
+        assert "b" in w.ensure_built()["stems"]
+    finally:
+        w.shutdown()
+
+
+@needs_worker
+def test_a_figure_nobody_looks_at_is_never_rendered(project, tmp_path):
+    """连着存几种格式、再存下一张图，都不算「有人看」。"""
+    (project / "fig.py").write_text(
+        SCRIPT + "for e in ('pdf', 'svg'): fig.savefig(os.path.join(HERE, 'fig.' + e), dpi=600)\n"
+        "fig2, ax2 = plt.subplots()\nfig2.savefig('two.png')\n",
+        encoding="utf-8",
+    )
+    w = _worker(project, tmp_path, "d")
+    try:
+        w.ensure_built()
+        assert (w.replica.root / "fig.png").read_bytes() == b"old"
+        assert not [n for n in ("fig.pdf", "fig.svg", "two.png") if (w.replica.root / n).exists()]
+    finally:
+        w.shutdown()
+
+
+@needs_worker
+@pytest.mark.parametrize("where", ["top", "in_function"])
+def test_a_library_that_reads_files_without_python_finds_the_figure(project, tmp_path, where):
+    """`lxml` 按路径解析 SVG 时由 C 库自己打开文件，Python 层什么都看不见。"""
+    pytest.importorskip("lxml")
+    top, inner = (
+        ("from lxml import etree\n", "") if where == "top" else ("", "    from lxml import etree\n")
+    )
+    (project / "fig.py").write_text(
+        f"import matplotlib.pyplot as plt\n{top}"
+        f"def root():\n{inner}    return etree.parse('a.svg').getroot().tag\n"
+        "fig, ax = plt.subplots()\nfig.savefig('a.svg')\nassert root().endswith('svg')\n",
+        encoding="utf-8",
+    )
+    w = _worker(project, tmp_path, "d")
+    try:
+        assert "a" in w.ensure_built()["stems"]
+    finally:
+        w.shutdown()
+
+
+@needs_worker
+def test_saving_for_real_does_not_move_an_inset(project, tmp_path):
+    """真存一遍会推进自动布局；嵌入图不在 `fig.axes` 里，也要还原。"""
+    (project / "fig.py").write_text(
+        "import matplotlib.pyplot as plt\n"
+        "fig, ax = plt.subplots(layout='constrained')\nax.set_ylabel('long label')\n"
+        "inset = ax.inset_axes([0.5, 0.5, 0.4, 0.4])\n"
+        "where = lambda: [tuple(a._originalPosition.bounds) for a in (ax, inset)]\n"
+        "before = where()\nfig.savefig('a.png')\nopen('a.png', 'rb').close()\n"
+        "fig.savefig('b.png', metadata={'k': 'v'})\nassert where() == before\n",
+        encoding="utf-8",
+    )
+    w = _worker(project, tmp_path, "d")
+    try:
+        assert w.ensure_built()["stems"]
+    finally:
+        w.shutdown()
+
+
+def _run_script(project, tmp_path, code):
+    head = "import os\nimport matplotlib.pyplot as plt\nfig, ax = plt.subplots(figsize=(2, 2))\n"
+    (project / "fig.py").write_text(head + code + "fig.savefig('end.png')\n", encoding="utf-8")
+    w = _worker(project, tmp_path, "d")
+    try:
+        assert "end" in w.ensure_built()["stems"]
+    finally:
+        w.shutdown()
+
+
+@needs_worker
+@pytest.mark.parametrize("name", ["a.png", "link.png"])
+def test_a_handle_opened_before_the_save_reads_the_new_figure(project, tmp_path, name):
+    """先打开旧图拿着句柄，再存图覆盖：从旧句柄里读不经过任何路径操作，读到的也得是新图。"""
+    _run_script(
+        project,
+        tmp_path,
+        "open('a.png', 'wb').write(b'stale picture')\nos.link('a.png', 'link.png')\n"
+        f"fh = open({name!r}, 'rb', buffering=0)\n"
+        "fig.savefig('a.png', dpi=50)\n"
+        "head = fh.read(4)\nassert head == b'\\x89PNG', head\n",
+    )
+
+
+@needs_worker
+@pytest.mark.parametrize(
+    "setup, target",
+    [
+        ("os.mkdir('a.png')", "a.png"),
+        ("ax.set_title(r'$\\frac{1$')", "b.png"),
+        ("ax.xaxis.set_major_formatter(lambda v, p: 1 / 0)", "c.png"),
+        ("ax.text(1e6, 0, 'far away')", "d.png"),
+    ],
+    ids=["target_is_a_folder", "bad_mathtext", "formatter_raises", "too_large"],
+)
+def test_a_save_that_cannot_be_drawn_fails_where_the_script_can_catch_it(
+    project, tmp_path, setup, target
+):
+    _run_script(
+        project,
+        tmp_path,
+        f"{setup}\n"
+        f"try: fig.savefig({target!r}, bbox_inches='tight', dpi=300); ok = True\n"
+        "except Exception: ok = False\n"
+        "assert not ok\nfig, ax = plt.subplots()\n",
+    )
+
+
+@needs_worker
+@pytest.mark.parametrize("name", ["'old.png'", "'a.png'"], ids=["must_save_now", "could_wait"])
+@pytest.mark.parametrize("hook", ["callback", "artist"])
+def test_user_code_in_a_draw_runs_once_per_save(project, tmp_path, name, hook):
+    """画图回调、自定义图元可能改图或记次数：存一次就只跑一次，和直接运行一样。"""
+    setup = {
+        "callback": "fig.canvas.mpl_connect('draw_event', lambda e: seen.append(1))\n",
+        "artist": "from matplotlib.lines import Line2D\n"
+        "class Mine(Line2D):\n    def draw(self, r):\n        seen.append(1); super().draw(r)\n"
+        "ax.add_line(Mine([0, 1], [0, 1]))\n",
+    }[hook]
+    _run_script(
+        project,
+        tmp_path,
+        "open('old.png', 'wb').write(b'x')\nseen = []\n"
+        f"{setup}fig.savefig({name})\nassert len(seen) == 1, seen\n"
+        "fig, ax = plt.subplots()\n",
+    )
+
+
+def test_pending_snapshots_stay_within_the_memory_budget(tmp_path, monkeypatch):
+    """同一张图反复存：每份待补画的快照都算进上限，超出就先补齐。"""
+    from tavotto.engine import deferredsave as ds
+
+    drawn = []
+    monkeypatch.setattr(ds, "MAX_HELD_BYTES", 250)
+    monkeypatch.setattr(ds, "_modules_trusted", lambda: True)
+    monkeypatch.setattr(ds, "_install", lambda: None)
+    ds.begin(tmp_path)
+    try:
+        for i in range(5):
+            assert ds.defer(lambda i=i: drawn.append(i), tmp_path / "a.png", i, 100)
+            assert sum(ds._held.values()) <= 250
+        assert drawn == [0, 1, 2, 3]
+        assert all(ds.defer(lambda: None, tmp_path / "a.png", 9, 100) for _ in range(9))
+        assert drawn == [0, 1, 2, 3], "同一份快照存几种格式只算一次"
+        assert not ds.defer(lambda: None, tmp_path / "a.png", 10, 300)
+    finally:
+        ds.finish()
 
 
 def test_every_field_of_the_run_spec_says_what_a_copy_does_with_it():
@@ -552,6 +833,19 @@ def test_a_hard_coded_file_the_script_just_wrote_is_read_back_as_written(project
         assert "fig" in w.ensure_built()["stems"]
     finally:
         w.shutdown()
+
+
+@needs_worker
+def test_a_figure_saved_here_is_found_under_its_hard_coded_path_too(project, tmp_path):
+    """存图推迟着没画，脚本换成写死的项目路径去读：也得是刚存的那张。"""
+    old = str(project / "fig.png")
+    _run_script(
+        project,
+        tmp_path,
+        "here = os.path.dirname(os.path.abspath(__file__))\n"
+        "fig.savefig(os.path.join(here, 'fig.png'))\n"
+        f"head = open({old!r}, 'rb').read(4)\nassert head == b'\\x89PNG', head\n",
+    )
 
 
 #: 不经过 Python 的写：polars、h5py 这类库都是这样写文件的

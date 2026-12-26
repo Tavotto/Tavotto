@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { JournalPicker, type JournalPickTarget } from '@/components/journal/JournalPicker'
 import { Row } from '@/components/ui/Field'
@@ -18,8 +18,11 @@ import { useJournalV2Store } from '@/store/journalV2Store'
 import { blockName, headerKey, sheetRefOf, type CellMode } from '@/lib/dataFigure'
 import type { AiDataWide } from '@/lib/api'
 import { diffSuggestion } from '@/lib/dataUnderstanding'
+import type { SignifEnd } from '@/lib/signif'
 import { GroupSubsetSelect, groupSubsetOf } from './GroupSubsetSelect'
 import { PrepareThread } from './PrepareThread'
+import { ReferenceRow } from './ReferenceRow'
+import { SignifSelect } from './SignifSelect'
 import { UnderstandingNotice } from './UnderstandingNotice'
 
 /**
@@ -92,6 +95,8 @@ export function DataPanel() {
   const designAsked = useDataFigureStore((s) => s.designAsked)
   const purpose = useDataFigureStore((s) => s.purpose)
   // 点选即显示所选：等新一批候选回来之前下拉先显示用户点的，回来（`purpose` 换成新响应）就以响应为准
+  // 显著性标注能标的位置：重出期间没有候选时沿用上一次的，正开着的浮层不会被收掉
+  const lastSignif = useRef<SignifEnd[] | null>(null)
   const [pendingPurpose, setPendingPurpose] = useState<string | null>(null)
   useEffect(() => setPendingPurpose(null), [purpose])
   const answers = useDataFigureStore((s) => s.answers)
@@ -103,6 +108,8 @@ export function DataPanel() {
   // 合画：概览只有第一份的，行列数不代表整组，不显示
   const rows = !group && ov?.status === 'ok' ? ov.rows : null
   const cols = !group && ov?.status === 'ok' ? ov.columns : null
+  // 附着的汇总行（均值 / 标准误 / 样本量）不绘制：接在行列数后面说一句，悬停列出是哪几行
+  const statRows = rows != null ? (ov?.stat_rows ?? []) : []
   const count = mixed ? mixed.columns.reduce((n, c) => n + c.nonNumeric, 0) : 0
   const pick = (key: RoleKey) => (v: string) => useDataFigureStore.getState().setRole(key, v === NONE ? 'none' : v)
   // 模型的建议和此刻不同、但用户已经动过下拉：标题行右侧一枚胶囊，点了才套用（建议与此刻相同时 diff 为空，什么都不显示）
@@ -119,6 +126,8 @@ export function DataPanel() {
   // 「需要你确认」：事实在后端（候选带 `error`、响应带 `error_confirmed`、`defaults` 里有 `pick_design`），这里只翻译成行。
   // 误差线看的是**此刻预览的那一张**；重复测量一旦问过就留着（确认后后端不再问，但那一行要能再改）
   const shownCand = previewOf(candidates, thumbs, previewKey)
+  const signifAt = shownCand ? (shownCand.signif?.at ?? null) : loading ? lastSignif.current : null
+  lastSignif.current = signifAt
   // 横向排序点图（`ranking_dots`）与森林图（`forest`）把数值画在横轴上：此刻预览的是它时，数值列那一行写「数值」（已批准的 `groupLevels.value`），别的图仍是「纵轴」；切换预览的备选标签跟着变
   // 请求在途时先显示用户刚选的纵轴（回来后以响应的 `roles.y` 为准）：`answers.y` 是字符串（单列）或数组（多列）
   const askedY = typeof answers.y === 'string' ? [answers.y] : Array.isArray(answers.y) ? (answers.y as string[]) : []
@@ -193,6 +202,15 @@ export function DataPanel() {
         {rows != null && cols != null && (
           <p data-data-panel-meta className="text-sm text-ink-2 tabular-nums">
             {t('dataFigureV2.list.fileMeta', { rows, columns: cols })}
+            {statRows.length > 0 && (
+              <span
+                data-data-stat-rows
+                title={statRows.map((r) => (r.line > 0 ? t('dataFigureV2.list.statRow', { name: r.name, line: r.line }) : r.name)).join(t('dataFigureV2.confirm.join'))}
+              >
+                {' · '}
+                {t('dataFigureV2.list.statRows', { count: statRows.length })}
+              </span>
+            )}
           </p>
         )}
       </header>
@@ -227,6 +245,7 @@ export function DataPanel() {
           )}
         </div>
       )}
+      {roles && <ReferenceRow label={rowLabel(t('dataFigureV2.reference.label'))} labelWidth={LABEL_W} disabled={busy} />}
       {roles && (
         <div data-data-roles className="flex flex-col gap-1">
           {!heatmapShown && (roles.options.x.length > 0 || (roles.wideOptions?.length ?? 0) > 0) && (
@@ -331,6 +350,13 @@ export function DataPanel() {
                   }}
                   options={purposeOptions.map((c) => ({ value: c, label: t(`dataFigureV2.purpose.${c}`) }))}
                 />
+              </Row>
+            </div>
+          )}
+          {signifAt && (
+            <div data-data-role="signif" className="contents">
+              <Row label={rowLabel(t('dataFigureV2.signif.label'))} labelWidth={LABEL_W}>
+                <SignifSelect at={signifAt} busy={busy} />
               </Row>
             </div>
           )}

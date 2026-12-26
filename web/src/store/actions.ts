@@ -28,6 +28,8 @@ import { changeFigureFont, figureFontChoice } from '@/lib/figureFontChoice'
 import { applyAlign, boundsOf, readingOrder, type AlignMode } from '@/lib/geometry'
 import { clamp, DUPLICATE_OFFSET_MM } from '@/lib/units'
 import { isSubLabel } from '@/lib/stylePresets'
+import { panelLabelText, panelLabelWriting } from '@/lib/preflight'
+import type { PublicationProfile } from '@/lib/profile'
 import { nearAnyPanel, placeSubLabels } from '@/lib/subLabelPlacement'
 import { PAGE_MM_MAX, PAGE_MM_MIN } from '@/lib/pageRange'
 import { pickJournal } from '@/lib/journalPick'
@@ -434,16 +436,18 @@ export function addShape(shape: ShapeObject['shape'], partial: Partial<ShapeObje
 }
 
 /**
- * 一个子图标签（小写字母 + 括号，无衬线加粗，字号 / 颜色 / 对齐取画布文字默认值，10 × 5 mm）。
+ * 一个子图标签（字母 + 括号，无衬线，字号 / 颜色 / 对齐取画布文字默认值，10 × 5 mm；大小写与粗体按期刊写法，
+ * 期刊没写 = 小写加粗，见 `preflight.panelLabelWriting`）。
  * `addSubLabels` 与一键排版（ADR 0199 §二，`quickLayoutActions`）共用这一处，两条路出来的标签长得一样；
  * 位置由调用方给（`addSubLabels` 按图的内容外框落位，见 `lib/subLabelPlacement`）。**免费能力的模块，不放任何权益判断。**
  */
 export function makeSubLabel(index: number, x: number, y: number, binding: DocumentProfile | undefined = doc().profile): TextObject {
   const def = canvasTextDefaults()
+  const spec = labelSpec(binding)
   return {
     id: newId('t'),
     type: 'text',
-    text: `(${String.fromCharCode(97 + index)})`,
+    text: panelLabelText(index, spec),
     x,
     y,
     w: 10,
@@ -454,8 +458,8 @@ export function makeSubLabel(index: number, x: number, y: number, binding: Docum
     // 子图序号约定是无衬线加粗的（Nature / Cell / Science 都这么要求，matplotlib 图里的字默认也是无衬线）——
     // 这是这一个入口自己的取舍，不是另一套默认值，所以它叠在共用默认值**之上**；别的画布文字仍跟文档默认族。
     // 但当前规范限定了拉丁字体且不收无衬线（课题组规范只收衬线族）时，跟规范走，别一建出来就被预检判「字体被替换」
-    ...subLabelFamily(binding),
-    bold: true,
+    ...subLabelFamily(spec),
+    bold: panelLabelWriting(spec).bold,
   }
 }
 
@@ -464,9 +468,11 @@ export function makeSubLabel(index: number, x: number, y: number, binding: Docum
  * 只收衬线 = 不写 `fontFamily`（跟文档默认族，即 `serif`，预检视为已批准）；两者都不收（只收具体字体名）= 仍无衬线，
  * 画布族里没有对得上的，留给预检提示。规范库没载入时 `resolveStyleSpec` 退到内置清单，与预检一致。
  */
-function subLabelFamily(binding: DocumentProfile | undefined): { fontFamily?: 'sans-serif' } {
-  const ps = useProfileStore.getState()
-  const fam = resolveStyleSpec(binding, toCatalog(ps.specs)).profile.font_family
+const labelSpec = (binding: DocumentProfile | undefined) =>
+  resolveStyleSpec(binding, toCatalog(useProfileStore.getState().specs)).profile
+
+function subLabelFamily(spec: PublicationProfile): { fontFamily?: 'sans-serif' } {
+  const fam = spec.font_family
   const accepted = new Set((fam?.latin_accepted ?? []).map((s) => s.toLowerCase()))
   if (!accepted.size || accepted.has('sans-serif')) return { fontFamily: 'sans-serif' }
   if (accepted.has(CANVAS_TEXT_DEFAULT_FAMILY)) return {}

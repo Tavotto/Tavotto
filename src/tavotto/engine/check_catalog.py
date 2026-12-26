@@ -64,7 +64,7 @@ CHECK_ITEMS: dict[str, dict] = {
         "tier": "B",
         "unit": "mm",
         "input_units": ("mm", "cm", "in", "px"),
-        "relations": ("gte",),
+        "relations": ("gte", "interval"),
         "dimensions": ("column", "image_kind", "image_representation"),
     },
     "file_format": {
@@ -92,7 +92,7 @@ CHECK_ITEMS: dict[str, dict] = {
         "tier": "B",
         "unit": "none",
         "input_units": (),
-        "relations": ("eq",),
+        "relations": ("in",),
         "dimensions": ("image_representation",),
     },
     "panel_label_style": {
@@ -196,6 +196,14 @@ V2_FOLDABLE_CHECK_ITEM: dict[str, str] = {
     "widths_mm.single": "width_final",
     "widths_mm.double": "width_final",
     "min_effective_font_size_pt": "font_size_min",
+    "max_height_mm": "height_max",
+    "max_height_small_mm": "height_max",
+    "max_height_large_mm": "height_max",
+    "min_width_mm": "width_min",
+    "panel_label_case": "panel_label_style",
+    "panel_label_case_advised": "panel_label_style",
+    "panel_label_bold": "panel_label_style",
+    "panel_label_bold_advised": "panel_label_style",
 }
 
 #: 带图类条件的分辨率下限（ADR 0227 §五）：事实的（主语, 单位, 条件键, 比较）与折成的标量路径。
@@ -229,6 +237,53 @@ V2_COLUMN_FOLD_PATHS: dict[str, str] = {
 #: 字号区间的下界作建议（维护者 2026-12-16）：事实的（主语, 比较, 单位）→（规则路径, qualifier）。
 V2_FONT_INTERVAL_FOLD = ("font_size", "interval", "pt")
 V2_FONT_INTERVAL_TARGET = ("min_effective_font_size_pt", "recommended")
+
+#: 成图最大高度（ADR 0218 第 4 期）：认哪些事实、换算到 mm 的倍数、开本 → 规则路径；小开本栏宽；只给建议的语气。
+V2_HEIGHT_FOLD_SUBJECTS = ("figure_height", "figure_depth")
+V2_HEIGHT_FOLD_RELATIONS = ("lte", "lt")
+V2_HEIGHT_FOLD_UNITS: dict[str, float] = {
+    "mm": 1.0,
+    "cm": 10.0,
+    "in": 25.4,
+    "pt": 0.3527777777777778,
+}
+V2_HEIGHT_FOLD_CONDITION_KEY = "journal_size"
+V2_HEIGHT_FOLD_QUALIFIER = "max"
+V2_HEIGHT_FOLD_PATH = "max_height_mm"
+V2_HEIGHT_FOLD_PATHS: dict[str, str] = {
+    "small": "max_height_small_mm",
+    "large": "max_height_large_mm",
+}
+SMALL_FORMAT_WIDTH_MM = 119.0
+HEIGHT_ADVISED_STRENGTHS = ("recommended", "preferred")
+
+#: 图文件最小宽度（ADR 0218 第 4 期）：认哪些事实、换算到 mm 的倍数、许带的条件、下限的合理上限。
+V2_WIDTH_MIN_FOLD_SUBJECTS = ("width", "figure_width")
+V2_WIDTH_MIN_FOLD_RELATIONS = ("gte", "gt", "interval")
+V2_WIDTH_MIN_FOLD_UNITS: dict[str, float] = {
+    "mm": 1.0,
+    "cm": 10.0,
+    "in": 25.4,
+}
+V2_WIDTH_MIN_FOLD_CONDITION_KEY = "figure_size"
+V2_WIDTH_MIN_FOLD_CONDITION_VALUES = ("small", "large")
+V2_WIDTH_MIN_FOLD_QUALIFIER = "min"
+V2_WIDTH_MIN_FOLD_PATH = "min_width_mm"
+V2_WIDTH_MIN_FOLD_MAX_MM = 200.0
+
+#: 子图编号写法（ADR 0218 第 4 期）：看哪些主语、大小写与粗体各按语气折到哪条规则路径。
+V2_PANEL_LABEL_SUBJECTS = ("figure_guidance_text", "font_size", "font_family")
+V2_PANEL_LABEL_QUALIFIER = "exact"
+V2_PANEL_LABEL_PATHS: dict[str, dict[str, str]] = {
+    "case": {
+        "required": "panel_label_case",
+        "advised": "panel_label_case_advised",
+    },
+    "bold": {
+        "required": "panel_label_bold",
+        "advised": "panel_label_bold_advised",
+    },
+}
 
 V2_CONFIRM_UNITS: dict[str, tuple[str, ...]] = {
     "raster_dpi": ("dpi",),

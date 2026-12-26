@@ -98,6 +98,15 @@ const openPill = async () => {
   return document.querySelector<HTMLElement>('[data-doc-status-popover]')
 }
 
+describe('保存状态芯片的悬停说明里的快捷键', () => {
+  // jsdom 的 navigator.platform 是空串 = 非 Mac
+  it('Windows / Linux 写成 Ctrl+S，不是 CtrlS', () => {
+    const title = chip().getAttribute('title') ?? ''
+    expect(title).toContain('Ctrl+S')
+    expect(title).not.toContain('CtrlS')
+  })
+})
+
 describe('落定：图标 + 一句短字，整枚芯片是按钮', () => {
   it('短字常驻（窄于 900 才退进读屏）；图标在；点击等同 ⌘S', () => {
     expect(chip().dataset.saveShown).toBe('settled')

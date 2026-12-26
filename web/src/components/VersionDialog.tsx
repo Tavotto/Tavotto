@@ -18,7 +18,7 @@ import {
   type LayoutVersionMeta,
   type TimelineBudget,
 } from '@/lib/api'
-import { modKey, cn, ALT, MOD } from '@/lib/utils'
+import { modKey, cn, ALT, combo, MOD } from '@/lib/utils'
 import { currentProjectId } from '@/lib/session'
 import {
   afterAwait,
@@ -519,7 +519,7 @@ export function TimelinePanel() {
           </>
         ) : (
           <>
-            <Tip label={vd('nameNow')} shortcut={`${ALT}${MOD}S`}>
+            <Tip label={vd('nameNow')} shortcut={combo(ALT, MOD, 'S')}>
               <Button
                 variant="secondary"
                 size="sm"

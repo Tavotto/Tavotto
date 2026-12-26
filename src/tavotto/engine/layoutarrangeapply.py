@@ -27,6 +27,7 @@ from . import (
     layoutannotate as la,
     layoutdigest,
     layoutintent,
+    preflight,
     profiles as profiles_mod,
     profilestore,
     quicklayout,
@@ -235,12 +236,20 @@ def sub_label_family(canvas: dict) -> dict:
     return {"fontFamily": "sans-serif"}
 
 
-def make_sub_label(index: int, x: float, y: float, ident: str, family: dict | None = None) -> dict:
-    """新的序号标签对象（`makeSubLabel`：画布文字默认值 + 无衬线加粗；族跟当前规范，见 `sub_label_family`）。"""
+def make_sub_label(
+    index: int,
+    x: float,
+    y: float,
+    ident: str,
+    family: dict | None = None,
+    spec: dict | None = None,
+) -> dict:
+    """新的序号标签对象（`makeSubLabel`：画布文字默认值 + 无衬线；族跟当前规范，见 `sub_label_family`；
+    大小写与粗体按期刊写法，期刊没写 = 小写加粗，见 `preflight.panel_label_writing`）。"""
     return {
         "id": ident,
         "type": "text",
-        "text": f"({chr(97 + index)})",
+        "text": preflight.panel_label_text(index, spec or {}),
         "x": x,
         "y": y,
         "w": 10,
@@ -249,7 +258,7 @@ def make_sub_label(index: int, x: float, y: float, ident: str, family: dict | No
         "color": "#000000",
         "align": "left",
         **(family if family is not None else {"fontFamily": "sans-serif"}),
-        "bold": True,
+        "bold": preflight.panel_label_writing(spec or {})["bold"],
     }
 
 
@@ -310,8 +319,9 @@ def apply_plan_to_canvas(
     taken = {str(o.get("id")) for o in objects if isinstance(o, dict)}
     make_id = id_for or (lambda t: new_id("t", t))
     family = sub_label_family(canvas) if res.get("labels") else None
+    spec = _spec_of_binding(canvas.get("profile")) if res.get("labels") else None
     for i, lab in enumerate(res.get("labels") or []):
-        objects.append(make_sub_label(i, lab["x"], lab["y"], make_id(taken), family))
+        objects.append(make_sub_label(i, lab["x"], lab["y"], make_id(taken), family, spec))
     page = canvas.setdefault("page", {})
     margin = page.get("margin") or 0
     need_w, need_h = float(res["page"]["w"]), float(res["page"]["h"])

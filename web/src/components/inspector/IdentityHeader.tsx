@@ -22,7 +22,7 @@ import { msg, t as translate } from '@/i18n'
 import { isCopyGid } from '@/lib/figureElementCopy'
 import { overrideCounts } from '@/lib/overrideCounts'
 import { switchKindOf, switchTargets } from '@/lib/shapeSwitch'
-import { MOD } from '@/lib/utils'
+import { combo, MOD } from '@/lib/utils'
 import { deleteSelected, duplicateSelected, hideElement, selectedUnits, updateObjects } from '@/store/actions'
 import { gidOfKey, groupNameOf, isGroupKey } from '@/lib/groupTree'
 import { useDocumentStore } from '@/store/documentStore'
@@ -357,7 +357,7 @@ function ObjectIdentity({ objs }: { objs: CanvasObject[] }) {
       name={title != null ? <NameHeading>{title}</NameHeading> : <ObjectKindSwitch objs={objs} asTitle />}
       menu={
         <MoreMenu label={t('objectActions')}>
-          <MenuItem shortcut={`${MOD}D`} onSelect={duplicateSelected} icon={Copy}>
+          <MenuItem shortcut={combo(MOD, 'D')} onSelect={duplicateSelected} icon={Copy}>
             {translate('actions.copy')}
           </MenuItem>
           <MenuItem icon={hidden ? Eye : EyeOff} onSelect={() => setHidden(!hidden)}>
