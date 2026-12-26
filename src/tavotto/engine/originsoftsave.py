@@ -86,6 +86,10 @@ def without(body: dict, embedded, dropped) -> dict:
     return reduced
 
 
+class UnseenMismatch(ValueError):
+    """The copy replays differently in a way no picture shows: never written."""
+
+
 class Isolation:
     """Keep the largest set of changes that ``attempt`` accepts, within a budget.
 

@@ -2811,7 +2811,9 @@ def _plan_origin_page(body, project):
             or fields.get((p["gid"], p["prop"]), (None, None, None))[2] == "scale_ticks"
             for p in hot.overrides
         ) and hot.facts.get("image_palettes") != first["facts"].get("image_palettes"):
-            raise ValueError("Colour intervals differ after replay")
+            from .engine import originsoftsave
+
+            raise originsoftsave.UnseenMismatch("Colour intervals differ after replay")
         if depth_cells and cold["model"].get("column_metadata", {}) != new_metadata:
             raise ValueError("Worksheet depth headers differ after replay")
         if omitted:
@@ -3296,8 +3298,14 @@ def _save_origin_with_notes(pages, original):
                     return None, "data_differs"
                 # A check the pictures cannot explain (colour intervals, a setting
                 # that draws nothing) is not a mismatch that could be listed.
-                if plan.verify(candidate) is not None and not _origin_copy_differences(
-                    hot, embedded, dataset, manifest, svg, captions
+                try:
+                    refused = plan.verify(candidate) is not None
+                except originsoftsave.UnseenMismatch:
+                    return None, "unsupported"
+                except probing:
+                    refused = True
+                if refused and not _origin_copy_differences(
+                    plan.hot, embedded, dataset, manifest, svg, captions
                 ):
                     return None, "unsupported"
                 kept = [i for i in originsoftsave.changes(body, embedded) if i not in dropped]
