@@ -353,7 +353,7 @@ export interface PanelObject extends ObjectBase {
   /**
    * 导入图自带的来源样式（Origin 原图的样子）。`overrides` 仍是完整的生效列表；这一份只用来区分
    * 「原图本来如此」与「用户改过」：计数只数两者的差别，「恢复」回到这里（`lib/overrideCounts`）。
-   * 放图时抄一份；更早的面板由 `store/sourceStyles` 从导入时冻结的素材补上，补不到就没有。
+   * 放图时抄一份；更早的面板由 `store/sourceStyleBackfill` 从导入时冻结的素材补上，补不到就没有。
    */
   sourceOverrides?: PanelOverride[]
   chartSource?: ChartSourceRef

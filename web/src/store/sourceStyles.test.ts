@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { followedSource, isEdited, isFontPartEdited, overrideCounts, restoredOverrides, userEdits } from '@/lib/overrideCounts'
+import { editsToCarry, followedSource, isEdited, isFontPartEdited, overrideCounts, restoredOverrides, userEdits } from '@/lib/overrideCounts'
 import { clearOverrides, resetOverrides, setFigureFontChoice, restoreElementEdits, setOverrides, unhideElement } from '@/store/actions'
 import { useDocumentStore } from '@/store/documentStore'
 import { renderKeyOf, useRenderStore } from '@/store/renderStore'
@@ -16,6 +16,12 @@ describe('来源样式与用户修改', () => {
     expect(userEdits(now, SOURCE)).toEqual([now[0], now[2], SOURCE[1]])
     expect(isEdited({ overrides: now, sourceOverrides: SOURCE }, 'a', 'linewidth')).toBe(true)
     expect(isEdited({ overrides: now, sourceOverrides: SOURCE }, 'b', 'fontsize')).toBe(false)
+  })
+
+  it('带出去的修改（发给 AI、同步到别的图）不含原图样式；没有来源样式时是原来那份列表', () => {
+    const now = [o('a', 'color', '#ff0000'), SOURCE[2]]
+    expect(editsToCarry({ overrides: now, sourceOverrides: SOURCE })).toEqual([now[0]])
+    expect(editsToCarry({ overrides: now })).toBe(now)
   })
 
   it('没有来源样式时与从前一样：列表里有就是改过', () => {

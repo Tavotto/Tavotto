@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { chartSourceStyles } from '@/lib/chartApi'
 import { useDocumentStore } from '@/store/documentStore'
-import { backfillSourceStyles } from '@/store/sourceStyleBackfill'
+import { BACKFILL_RETRY_MS, backfillSourceStyles } from '@/store/sourceStyleBackfill'
 import { emptyProject, type PanelObject } from '@/types/document'
 
 vi.mock('@/lib/chartApi', async (original) => ({
@@ -45,6 +45,21 @@ describe('旧 Origin 面板补来源样式', () => {
     vi.mocked(chartSourceStyles).mockClear()
     await open(old('three', { originProject: undefined }))
     expect(chartSourceStyles).not.toHaveBeenCalled()
+  })
+
+  it('请求失败：间隔之内的文档变动不再发，过了间隔再问一次', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000)
+    vi.mocked(chartSourceStyles).mockRejectedValueOnce(new Error('offline'))
+    await open(old('six'))
+    for (let i = 0; i < 3; i++) backfillSourceStyles(panel())
+    expect(chartSourceStyles).toHaveBeenCalledTimes(1)
+    expect('sourceOverrides' in panel()).toBe(false)
+    now.mockReturnValue(1_000_000 + BACKFILL_RETRY_MS)
+    backfillSourceStyles(panel())
+    await Promise.resolve()
+    expect(chartSourceStyles).toHaveBeenCalledTimes(2)
+    expect(panel().sourceOverrides).toEqual(SOURCE)
+    now.mockRestore()
   })
 
   it('回答晚到、面板已换了来源：不写', async () => {

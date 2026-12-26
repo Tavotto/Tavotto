@@ -6,6 +6,9 @@ import type { PanelObject, PanelOverride } from '@/types/document'
 
 /** 问过的请求与结果：同一张旧排版重新打开时直接用上次的回答，不再请求 */
 const asked = new Map<string, Promise<PanelOverride[] | null>>()
+/** 没取到（断网、后端重启）的时刻：隔这么久才再问，拖动时连续的文档变动不会连发请求 */
+const failedAt = new Map<string, number>()
+export const BACKFILL_RETRY_MS = 30_000
 
 /**
  * 给没有 `sourceOverrides` 的旧 Origin 面板补来源样式。读的是面板引用的冻结输入（导入时那一份），
@@ -16,6 +19,7 @@ export function backfillSourceStyles(panel: PanelObject): void {
   if (panel.sourceOverrides || !panel.originProject || !chart || !chartSource) return
   const pj = currentProjectId()
   const key = JSON.stringify([pj, panel.fileId, chartSource.bytesSha256, chart])
+  if (Date.now() - (failedAt.get(key) ?? -Infinity) < BACKFILL_RETRY_MS) return
   let styles = asked.get(key)
   if (!styles) asked.set(key, (styles = chartSourceStyles(panel.fileId, chart, chartSource)))
   void styles.then(
@@ -28,8 +32,11 @@ export function backfillSourceStyles(panel: PanelObject): void {
         target.sourceOverrides = structuredClone(overrides)
       })
     },
-    // 一次没取到（断网、后端重启）不记成「没有」，下次文档变动再问
-    () => { asked.delete(key) },
+    // 不记成「没有」，也不提示：过了间隔，下一次文档变动（或下次打开）再问
+    () => {
+      asked.delete(key)
+      failedAt.set(key, Date.now())
+    },
   )
 }
 

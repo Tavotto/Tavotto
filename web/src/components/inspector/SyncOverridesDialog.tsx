@@ -1,5 +1,5 @@
 import { refuseArtifactOperation } from '@/lib/artifactValidation'
-import { userEdits } from '@/lib/overrideCounts'
+import { editsToCarry } from '@/lib/overrideCounts'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TriangleAlert } from '@/components/ui/icons'
@@ -121,11 +121,7 @@ function SyncOverridesDialog({ panel, onClose }: { panel: PanelObject; onClose: 
       for (const targetPanel of useDocumentStore.getState().doc.objects) {
         if (targetPanel.type === 'panel' && targetPanel.fileId === info.id) refuseArtifactOperation(targetPanel)
       }
-      // 原图自带的样式不是「这张图做过的修改」，不往别的图上带
-      const edited = panel.sourceOverrides
-        ? userEdits(panel.overrides, panel.sourceOverrides).filter((o) => panel.overrides.includes(o))
-        : panel.overrides
-      const data = await syncOverrides(panel.fileId, info.id, edited)
+      const data = await syncOverrides(panel.fileId, info.id, editsToCarry(panel))
       if (seq === reqSeq.current) setResultOf({ id: info.id, data })
     } catch (e) {
       if (seq === reqSeq.current) setError(backendErrorText(e))

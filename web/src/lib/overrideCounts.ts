@@ -44,6 +44,16 @@ export function userEdits(overrides: readonly PanelOverride[], source?: Sourced)
   ]
 }
 
+/**
+ * 这张图上要带出去的修改（发给 AI 的上下文、同步到别的图）：原图自带的样式不是用户做的，不带。
+ * 没有来源样式的面板原样返回整份列表。
+ */
+export function editsToCarry(panel: { overrides: PanelOverride[]; sourceOverrides?: Sourced }): PanelOverride[] {
+  const { overrides, sourceOverrides } = panel
+  if (!sourceOverrides) return overrides
+  return userEdits(overrides, sourceOverrides).filter((o) => overrides.includes(o))
+}
+
 export function userEditCount(overrides: readonly PanelOverride[], source?: Sourced): number {
   return userEdits(overrides, source).length
 }
