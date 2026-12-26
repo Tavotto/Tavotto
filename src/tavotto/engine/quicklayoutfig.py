@@ -273,6 +273,20 @@ def _assign_labels(cands: list[tuple[dict, int, Rect]], plots: dict[str, Rect]) 
     return out
 
 
+def legend_side(e: dict) -> str | None:
+    """只认整图上明确靠边且没有自定锚点的图例，它的大小和到页边的距离才都按毫米保持。"""
+    if e.get("role") != "legend" or not str(e.get("gid")).startswith("fig."):
+        return None
+    loc = _editable(e, "loc")
+    if loc not in ("center left", "center right"):
+        return None
+    if not any(
+        f.get("prop") == "loc_anchor" and f.get("value") is None for f in e.get("editable") or []
+    ):
+        return None
+    return "left" if loc == "center left" else "right"
+
+
 def analyze(manifest: dict) -> Analysis:
     size_raw = manifest.get("size_mm")
     if not (isinstance(size_raw, list) and len(size_raw) == 2 and _finite(*size_raw)):
@@ -429,14 +443,9 @@ def analyze(manifest: dict) -> Analysis:
     edge_legends = {}
     for e in figure_level:
         r = _rect(e["bbox"], size)
-        # 只有明确靠边且未自定锚点的整图图例，大小和到页边的距离才都按毫米保持。
         if e.get("role") == "legend":
-            side = {"center left": "left", "center right": "right"}.get(_editable(e, "loc"))
-            native = any(
-                f.get("prop") == "loc_anchor" and f.get("value") is None
-                for f in e.get("editable") or []
-            )
-            if side and native and r[0] >= 0 and r[2] <= size[0]:
+            side = legend_side(e)
+            if side and r[0] >= 0 and r[2] <= size[0]:
                 edge_legends[e["gid"]] = side
             obstacles.append((e["gid"], r))
             continue

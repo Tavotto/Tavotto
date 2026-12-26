@@ -223,8 +223,16 @@ def _panel_input(ref: str, p: Panel) -> dict:
     elements = []
     p.gid_of = {}
     mains = {id(e) for e in _main_axes(m)}
+    reserve = [0.0, 0.0]
     n = 0
     for e in m.get("elements") or []:
+        if e.get("role") == "legend" and (side := quicklayoutfig.legend_side(e)):
+            box = e.get("bbox") or []
+            if len(box) == 4 and _finite(*box) and 0 <= box[0] < box[0] + box[2] <= 1:
+                i = 0 if side == "left" else 1
+                span = box[0] + box[2] if i == 0 else 1 - box[0]
+                reserve[i] = max(reserve[i], round(span * p.size_mm[0], 4))
+            continue
         if e.get("role") not in quicklayoutfig.AXES_ROLES or len(e.get("bbox") or []) != 4:
             continue
         n += 1
@@ -243,6 +251,7 @@ def _panel_input(ref: str, p: Panel) -> dict:
         "aspect_locked": True,
         "equal_aspect": p.equal_aspect,
         "ink_bbox": [round(v, 6) for v in _ink(m)],
+        **({"edge_legend_mm": reserve} if any(reserve) else {}),
         "elements": elements,
     }
 
@@ -954,7 +963,8 @@ def _fix_legends(
                 placed = True
                 break
         if not placed:
-            _render(p, p.patches)  # 热态与列表一致
+            if cands:
+                _render(p, p.patches)  # 试过候选才有热态要恢复
             if gid not in force:
                 p.legend_failed.add(key)
     return moved
