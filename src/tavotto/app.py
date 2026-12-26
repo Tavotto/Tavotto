@@ -2786,7 +2786,7 @@ def _plan_origin_page(body, project):
     def verify(candidate):
         candidate_fields = {} if omitted else None
         cold_layout = {}
-        _, cold, _, _, svg, replay = _origin_render(
+        _, cold, replay_edits, _, svg, replay = _origin_render(
             candidate,
             engine,
             page,
@@ -2843,7 +2843,7 @@ def _plan_origin_page(body, project):
             or not replay_options["native_spatial_view"]
             or archived_titles
         ):
-            _, _, _, _, _, replay = _origin_render(
+            _, _, replay_edits, _, _, replay = _origin_render(
                 candidate,
                 engine,
                 page,
@@ -2916,6 +2916,12 @@ def _plan_origin_page(body, project):
                     fields, scaffold.get("gid_roles", {}), replayed, hot.overrides
                 )
                 if snapped and matches_preview(hot.chart, overrides=snapped):
+                    failure = None
+            if failure and (box := layout.get("legend")) is not None and box.rows_fill:
+                # A row box is stored in whole units and its rows fill it, so a
+                # new font size moves them by less than one unit.
+                rounded = originwrite.rounded_row_box(hot.overrides, replay_edits, box)
+                if rounded and matches_preview(hot.chart, overrides=rounded):
                     failure = None
             if failure:
                 displayed_objects = editable_objects(hot.manifest)
