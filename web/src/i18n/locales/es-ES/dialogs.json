@@ -1,4 +1,42 @@
 {
+  "announcement": {
+    "badge": {
+      "pro": "{{pro}}",
+      "early": "Acceso anticipado {{pro}}",
+      "experimental": "Experimental"
+    },
+    "diagram": {
+      "title": "Dibuje un esquema completo desde cero",
+      "body": "Describa el tema y su propia suscripción de IA dibujará toda la figura en formato vectorial, que podrá seguir editando.",
+      "action": "Dibujar un esquema",
+      "sample": "Principio del tubo de calor"
+    },
+    "dismiss": "Ahora no",
+    "done": "Listo",
+    "gallery": {
+      "title": "Una galería de gráficos profesionales",
+      "body": "Elija un gráfico de la galería y sustituya los datos por los suyos. Hay trece tipos especializados nuevos."
+    },
+    "learnPro": "Más información sobre {{pro}}",
+    "next": "Siguiente",
+    "origin": {
+      "title": "Abra y edite gráficos de Origin",
+      "body": "Abra directamente un proyecto .opju y edite sus curvas y datos. El archivo original no se modifica."
+    },
+    "page": "{{index}} de {{count}}",
+    "preview": {
+      "title": "Pregunte, ajuste y véalo en la figura",
+      "body": "Conecte una IA y podrá seleccionar y ajustar las respuestas del asistente de figuras; el resultado aparece al momento en la figura.",
+      "sample": "¿Lista para enviar?",
+      "minFont": "Tamaño mínimo"
+    },
+    "styleBrush": {
+      "title": "Reutilice el estilo de una figura con un clic",
+      "body": "El pincel de estilo guarda los colores, las líneas y las fuentes de una figura y los aplica a cualquier otra en la que haga clic.",
+      "action": "Abrir el pincel de estilo",
+      "sample": "Estilo de artículo"
+    }
+  },
   "closeGuard": {
     "body": "¿Desea guardar antes de cerrar? Si no lo hace, se conservará el borrador local y podrá restaurarlo la próxima vez.",
     "discard": "No guardar",
@@ -3258,7 +3296,10 @@
         "name": "Revisar con notas",
         "line": "Añada notas a la figura y se revisará"
       },
-      "diagram": { "name": "Dibujo de esquemas", "line": "Un esquema completo desde cero, acceso anticipado" },
+      "diagram": {
+        "name": "Dibujo de esquemas",
+        "line": "Un esquema completo desde cero, acceso anticipado"
+      },
       "submission": {
         "name": "Revisión previa al envío",
         "line": "Comprobación según las normas de la revista"

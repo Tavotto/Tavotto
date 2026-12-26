@@ -94,6 +94,7 @@ import { useWindowFullscreen } from '@/hooks/useWindowChrome'
 import { SQUEEZE, TopBarSqueezeContext, useTopBarSqueeze, useTopBarSqueezeLevel } from './topBarSqueeze'
 import { cn } from '@/lib/utils'
 import { journalCatalogUi } from '@/lib/journalUi'
+import { useOriginSwitch } from '@/lib/originSwitch'
 import { formatMessage, t as translate } from '@/i18n'
 import { formatTime } from '@/i18n/format'
 import { useFormatMessage } from '@/i18n/react'
@@ -1117,6 +1118,7 @@ export function DocumentMenu() {
   const documentId = useDocumentStore((s) => s.documentId)
   const recentDocs = useDocumentStore((s) => s.recentDocs)
   const hasMultipleCanvases = useDocumentStore((s) => s.canvases.length > 1)
+  const originOn = useOriginSwitch((s) => s.on)
   const hasOriginProject = useDocumentStore((s) => s.canvases.some(canvas => {
     const objects = canvas.id === s.activeCanvasId ? s.doc.objects : canvas.objects
     return objects.some(o => o.type === 'panel' && !!o.originProject)
@@ -1232,15 +1234,17 @@ export function DocumentMenu() {
       <MenuItem data-open-document onSelect={() => useUiStore.getState().setLayoutOpen(true, 'load')}>
         {t('topbar.openDocument')}
       </MenuItem>
-      <MenuSub label={t('topbar.originIntegration')} width={264} data-origin-menu>
-        <MenuItem onSelect={openOriginGraph}>{t('topbar.openOriginGraph')}</MenuItem>
-        <SaveOriginCopyItem />
-        {hasOriginProject && (
-          <MenuItem data-export-origin-package onSelect={() => void exportPackage('origin-project')}>
-            {t('topbar.exportOriginPackage')}
-          </MenuItem>
-        )}
-      </MenuSub>
+      {originOn && (
+        <MenuSub label={t('topbar.originIntegration')} width={264} data-origin-menu>
+          <MenuItem onSelect={openOriginGraph}>{t('topbar.openOriginGraph')}</MenuItem>
+          <SaveOriginCopyItem />
+          {hasOriginProject && (
+            <MenuItem data-export-origin-package onSelect={() => void exportPackage('origin-project')}>
+              {t('topbar.exportOriginPackage')}
+            </MenuItem>
+          )}
+        </MenuSub>
+      )}
       <MenuItem onSelect={() => void exportPackage()}>{t('topbar.exportPackage')}</MenuItem>
       {hasMultipleCanvases && (
         <>

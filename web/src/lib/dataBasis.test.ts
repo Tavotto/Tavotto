@@ -28,6 +28,13 @@ describe('basisOf：主句', () => {
     expect(basisOf({ title_code: 'points_err', values: { y: ['A'] }, error_column: 'A_SD', facts: facts({ rows: 5, drawn: 5 }) })!.main).toEqual([{ key: 'rowsErr', values: { drawn: 5 } }])
   })
 
+  it('重复测量：均值与误差按几个个体算，测量值个数照旧写在主句里', () => {
+    const b = basisOf({ title_code: 'line_band', facts: facts({ drawn: 29, x_values: 3, units: 3, unit_column: 'Sample_ID' }) })!
+    expect(b.main).toEqual([{ key: 'xOnly', values: { drawn: 29, x: 3 } }])
+    expect(b.unitMeans).toEqual({ key: 'unitMeans', values: { n: 3, column: 'Sample_ID' } })
+    expect(basisOf({ title_code: 'line_band', facts: facts() })!.unitMeans).toBeNull()
+  })
+
   it('热图：不给依据行', () => {
     expect(basisOf({ title_code: 'heatmap', values: { y: ['s1', 's2', 's3', 's4'] }, facts: facts({ rows: 7, drawn: 7 }) })).toBeNull()
     for (const code of ['heatmap_corr', 'heatmap_square']) expect(basisOf({ title_code: code, values: { y: ['a', 'b', 'c'] }, facts: facts({ rows: 3, drawn: 3 }) })).toBeNull()

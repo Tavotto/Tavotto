@@ -1,4 +1,42 @@
 {
+  "announcement": {
+    "badge": {
+      "pro": "{{pro}}",
+      "early": "Acesso antecipado {{pro}}",
+      "experimental": "Experimental"
+    },
+    "diagram": {
+      "title": "Desenhe um esquema completo do zero",
+      "body": "Descreva o tema, e sua própria assinatura de IA desenha a figura inteira em formato vetorial, que você pode continuar editando.",
+      "action": "Desenhar um esquema",
+      "sample": "Princípio do tubo de calor"
+    },
+    "dismiss": "Agora não",
+    "done": "Concluído",
+    "gallery": {
+      "title": "Uma galeria de gráficos profissionais",
+      "body": "Escolha um gráfico na galeria e troque os dados pelos seus. São treze novos tipos especializados."
+    },
+    "learnPro": "Saiba mais sobre o {{pro}}",
+    "next": "Próximo",
+    "origin": {
+      "title": "Abra e edite gráficos do Origin",
+      "body": "Abra um projeto .opju diretamente e edite as curvas e os dados. O arquivo original não é alterado."
+    },
+    "page": "{{index}} de {{count}}",
+    "preview": {
+      "title": "Pergunte, ajuste e veja na figura",
+      "body": "Conecte uma IA para selecionar e ajustar as respostas do assistente, com o resultado exibido na hora na figura.",
+      "sample": "Pronta para submeter?",
+      "minFont": "Tamanho mínimo"
+    },
+    "styleBrush": {
+      "title": "Reutilize o estilo de uma figura com um clique",
+      "body": "O pincel de estilo salva as cores, as linhas e as fontes de uma figura e as aplica a qualquer outra em que você clicar.",
+      "action": "Abrir o pincel de estilo",
+      "sample": "Estilo de artigo"
+    }
+  },
   "closeGuard": {
     "body": "Deseja salvar antes de fechar? Se não salvar, o rascunho local será mantido e poderá ser restaurado na próxima vez.",
     "discard": "Não salvar",
@@ -3258,7 +3296,10 @@
         "name": "Revisão por comentários",
         "line": "Comente na figura e ela será revisada"
       },
-      "diagram": { "name": "Desenho de esquemas", "line": "Um esquema completo do zero, acesso antecipado" },
+      "diagram": {
+        "name": "Desenho de esquemas",
+        "line": "Um esquema completo do zero, acesso antecipado"
+      },
       "submission": {
         "name": "Verificação pré-submissão",
         "line": "Item por item, conforme o periódico"

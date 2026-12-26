@@ -431,3 +431,14 @@ Type 3）。点了提交一条 `figure.frame = "savefig"`（`lib/scriptedBitmaps
 这里的等待不推迟首图，选中标题仍在按下时发生。
 
 看护：`web/src/store/pdfRedrawOnEditEntry.test.ts`（「静默转换的守则」一组）、`pdfRedrawPrep.test.ts`、`redrawPdfOriginal.test.ts`、`web/src/canvas/panelRedrawBadge.test.tsx`、`web/e2e/single-figure-font-redraw.spec.ts`。
+
+## 修订（2026-12-26）：字体没嵌入的 PDF 原件也算「字体有问题」
+
+`original_font_facts` 多回一项 `not_embedded`：首页真正落了笔的字体没有（正确）嵌进文件（检查器的 `embedded == failed`，只进隐藏文字层的不算）。
+只认 `/Producer` 是 Matplotlib 的 PDF：R 的 `pdf()` 默认也不嵌入字体，同名 Python 脚本画的未必是同一张图，不能拿重画顶替原件。
+典型来源是脚本开着 `pdf.use14corefonts`：matplotlib 只写 Helvetica 的名字，α 与负号存盘时已经变成「?」。#3560 只接管了由引擎重画的导出；
+项目里已有这份 PDF、又没改过图时，导出照抄原件，成品是「?」而画布显示的是「α」（2026-12-26 在 Windows Lab 的测试版上走查发现）。
+
+处置与 Type 3 / 缺字完全相同：进图内编辑时静默重画、导出前默认重画，缺字闸、撤销、「照原文件导出」都不变。没有新文案，手动重画时用「补齐字体」那一套。
+
+看护：`tests/test_original_font_facts.py`、`web/src/store/redrawPdfOriginal.test.ts`、`web/src/store/pdfRedrawPrep.test.ts`。

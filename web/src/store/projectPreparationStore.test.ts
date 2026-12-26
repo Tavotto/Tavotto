@@ -129,7 +129,7 @@ describe('preparation admits actual execution rather than successful descriptors
       facts: { execution_finished: null, figure_captured: null }, captured: [],
     }) })
     await useProjectPreparationStore.getState().act(KEY, 'run')
-    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(executionFact(), 'pj-a')
+    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(executionFact(), 'pj-a', 'user')
   })
 
   it('replayed accepted facts are forwarded for downstream deduplication and later bindings', async () => {
@@ -137,12 +137,12 @@ describe('preparation admits actual execution rather than successful descriptors
     await useProjectPreparationStore.getState().open(scriptTarget('plot.py'))
     mockAct.mockResolvedValueOnce({ claimed: true, report: executed() })
     await useProjectPreparationStore.getState().act(KEY, 'run')
-    expect(acceptedExecution).toHaveBeenCalledWith(executionFact(), 'pj-a')
+    expect(acceptedExecution).toHaveBeenCalledWith(executionFact(), 'pj-a', 'user')
     acceptedExecution.mockClear()
     const enriched = { ...executionFact(), source_ids: ['runtime:plot.py#previous', 'runtime:plot.py#a'] }
     mockGet.mockResolvedValueOnce(executed('execution-1', 3, { figure_snapshot_invalidation: enriched }))
     await useProjectPreparationStore.getState().refresh(KEY)
-    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(enriched, 'pj-a')
+    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(enriched, 'pj-a', 'user')
   })
 
   it('the first report token stays a passive baseline even after reports omit and replay it', async () => {
@@ -156,7 +156,7 @@ describe('preparation admits actual execution rather than successful descriptors
     // A new execution in the same observed session is real even if its result failed.
     mockGet.mockResolvedValueOnce(executed('execution-2', 5, { outcome: { kind: 'failed' }, captured: [] }))
     await useProjectPreparationStore.getState().refresh(KEY)
-    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(executionFact('execution-2'), 'pj-a')
+    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(executionFact('execution-2'), 'pj-a', 'user')
   })
 
   it.each([
@@ -170,7 +170,7 @@ describe('preparation admits actual execution rather than successful descriptors
     await useProjectPreparationStore.getState().open(scriptTarget('plot.py'))
     mockGet.mockResolvedValueOnce(executed('execution-1', 2, over))
     await useProjectPreparationStore.getState().refresh(KEY)
-    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(executionFact(), 'pj-a')
+    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(executionFact(), 'pj-a', 'user')
   })
 
   it.each(['succeeded', 'failed', 'cancelled'] as const)(
@@ -193,7 +193,7 @@ describe('preparation admits actual execution rather than successful descriptors
     }))
     mockGet.mockResolvedValueOnce(prepReport({ observation_seq: 2 }))
     await useProjectPreparationStore.getState().act(KEY, 'run')
-    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(executionFact(), 'pj-a')
+    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(executionFact(), 'pj-a', 'user')
   })
 
   it('a before-start action rejection preserves snapshots', async () => {
@@ -623,7 +623,7 @@ describe('同一目标再次打开不抹掉飞行中的动作', () => {
     await first
     expect(entry().pending).toBeNull()
     // 同目标重开没有把真实执行降成被动初读，也不靠成功 / 捕获结果来猜是否执行过。
-    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(executionFact(), 'pj-a')
+    expect(acceptedExecution).toHaveBeenCalledExactlyOnceWith(executionFact(), 'pj-a', 'user')
   })
 
   it('首次检查在飞时同一目标又 open(run)：只建一个会话、只认领一次（#1137）', async () => {

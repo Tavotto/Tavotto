@@ -1128,6 +1128,7 @@
       "errColumn": "Fehlerbalken aus der Spalte „{{column}}“",
       "errMissing": "an {{count}} Stellen liegt nur ein Wert vor, daher lässt sich dort kein Fehlerbalken berechnen",
       "errMissingOne": "„{{label}}“ hat nur einen Wert, daher lässt sich kein Fehlerbalken berechnen",
+      "unitMeans": "Mittelwerte und Fehler werden aus den Messobjekten in „{{column}}“ berechnet (n = {{n}}), jeweils gleich gewichtet",
       "bandMissing": "an {{count}} Stellen liegt nur ein Wert vor, daher lässt sich dort kein Fehlerband berechnen",
       "bandMissingOne": "„{{label}}“ hat nur einen Wert, daher lässt sich kein Fehlerband berechnen",
       "listJoin": ", ",
