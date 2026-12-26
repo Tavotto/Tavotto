@@ -1350,6 +1350,18 @@ def _retain_page_anchor(record, old, new, *, resize):
     _replace_sparse(record, 19, struct.pack("<2d", *position), allow_resize=resize)
 
 
+def _follow_layer(record, old, new, *, resize):
+    """Move a cached box with its layer: along x with its centre, along y with the foot."""
+    left, top, right, bottom = struct.unpack_from("<4h", sparse(record, 0, 11), 3)
+    across = ((left + right) / 2 - old[0]) / (old[2] - old[0])
+    dx = round(new[0] + across * (new[2] - new[0]) - (left + right) / 2)
+    dy = new[3] - old[3]
+    box = left + dx, top + dy, right + dx, bottom + dy
+    if not all(-32768 <= edge <= 32767 for edge in box):
+        raise OriginFormatError("Object rectangle exceeds its device coordinates")
+    _replace_sparse(record, 3, struct.pack("<4h", *box), allow_resize=resize, prefix_size=3)
+
+
 def _write_span_bounds(raw, changes, style_span, geometry, bounds):
     header_span, page_w, page_h, (x0, y0, x1, y1) = geometry
     if bounds is None or x1 <= x0:
@@ -2424,6 +2436,7 @@ def _record_changes(
                 "note_anchor",
                 "data_note_anchor",
                 "layer_note_anchor",
+                "layer_follow",
                 "label_visible",
                 "axis_reverse",
                 "numeric_scale",
@@ -3671,6 +3684,9 @@ def _record_changes(
                 # both fractions and lengths unless it has an explicit edit.
                 if not control.page_anchor and not control.follows_layer:
                     scale_positions.setdefault(span, (control, None))
+                continue
+            if encoding == "layer_follow":
+                _follow_layer(edit_record(span), *viewport, resize=span in native_frames)
                 continue
             if encoding not in ("legend_anchor", "note_anchor"):
                 continue

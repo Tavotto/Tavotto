@@ -8162,6 +8162,8 @@ def _read_layer(
                     x=0.0, y=frame_rect[1] + frame_rect[3] - y, data_anchor=percentile_notes[key]
                 )
                 patch(gid, "ha", "center")
+                # The offset below the plot is read from the cached box.
+                remember("text:" + sid, "layer_follow", header_span, sid, "layer_follow")
             elif anchor and anchor[0] == 14:
                 # Origin's layer title is centred on a bottom anchor measured from
                 # the top of the layer. Its cached bounding box may contain a formula.

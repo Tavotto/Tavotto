@@ -313,6 +313,7 @@ def redrawn(manifest, before: str, after: str) -> list[dict]:
         # Source identifiers name the file, which every copy changes.
         text = svg.decode("utf-8") if isinstance(svg, bytes) else svg
         root = ET.fromstring(re.sub(r"tvsrc_\w+", "", text).encode("utf-8"))
+        _name_clips_by_shape(root)
         groups.append({node.get("id"): node for node in root.iter() if node.get("id") in gids})
     old, new = groups
     differ = {
@@ -322,6 +323,19 @@ def redrawn(manifest, before: str, after: str) -> list[dict]:
         gid for gid in differ if any(node.get("id") in differ - {gid} for node in old[gid].iter())
     }
     return [{**appearance(), "gid": gid, "prop": "geometry"} for gid in sorted(differ - outer)]
+
+
+def _name_clips_by_shape(root) -> None:
+    """Clip names differ between two drawings of one region; compare the regions."""
+    shapes = {
+        f"url(#{clip.get('id')})": "".join(ET.tostring(part, encoding="unicode") for part in clip)
+        for clip in root.iter()
+        if clip.tag.rpartition("}")[2] == "clipPath"
+    }
+    for node in root.iter():
+        for name, value in node.attrib.items():
+            if value in shapes:
+                node.set(name, shapes[value])
 
 
 def appearance() -> dict:
