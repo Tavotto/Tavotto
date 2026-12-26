@@ -1,0 +1,219 @@
+"""用落地后的方向、实际文字和前后遮挡核对，测不准的背景不报对比度。"""
+
+from __future__ import annotations
+
+import copy
+
+import pytest
+
+from tavotto.engine import scenecurves, svgdraw
+
+PAGE = {"w": 90, "h": 60}
+LINE = "<path d='M20 29H70' stroke='#012' stroke-width='.5' fill='none'/>"
+CIRCLE = "<circle cx='45' cy='29' r='8' fill='#25334f'/>"
+PAPER = "<rect x='20' y='18' width='50' height='24' fill='#fff'/>"
+
+
+def text(label="Ion", x=45, y=30, deg=0, color="#000", align="middle"):
+    return (
+        f"<text x='{x}' y='{y}' font-size='3' text-anchor='{align}' fill='{color}'"
+        f" transform='rotate({deg} {x} {y})'>{label}</text>"
+    )
+
+
+def objects(*body):
+    doc = f"<svg viewBox='0 0 90 60' font-family='Arial'>{''.join(body)}</svg>"
+    return svgdraw.to_objects(doc, PAGE)
+
+
+def issues(*body):
+    return "\n".join(svgdraw.findings(objects(*body), PAGE))
+
+
+@pytest.mark.parametrize("a,b", [(-90, 0), (90, -90), (20, -23), (-135, 146), (32, 32)])
+def test_rotated_words_overlapping_in_their_own_directions(a, b):
+    second_x = 47 if (a, b) == (90, -90) else 45
+    assert "「carrier」与「charge」重叠" in issues(
+        text("carrier", deg=a), text("charge", x=second_x, deg=b)
+    )
+
+
+@pytest.mark.parametrize("angle", [45, -45, 90, -90, 180])
+def test_text_crossing_the_page_edge_is_not_ignored_when_turned(angle):
+    assert "超出页面" in issues(text("Mitochondrion", x=2, y=2, deg=angle))
+    assert "超出页面" not in issues(text("Mitochondrion", deg=angle))
+
+
+def test_close_parallel_rotated_labels_have_overlapping_aabbs_but_separate_ink():
+    assert not issues(text("fast capture", deg=45), text("slow capture", y=36, deg=45))
+
+
+def test_a_vertical_word_can_fit_the_page_where_its_unrotated_box_does_not():
+    assert not issues(text("Polymer", x=4, y=12, deg=90))
+
+
+def test_a_wide_box_from_an_existing_canvas_is_not_a_wide_word():
+    label, other = objects(text("A", x=5, align="start"), text("B", x=40))
+    label["w"] = 60
+    assert svgdraw.findings([label, other], PAGE) == []
+
+
+def test_findings_include_shifted_script_ink_and_do_not_change_the_text():
+    formula = "Ca<tspan baseline-shift='super' font-size='2'>2+</tspan>"
+    (obj,) = objects(text(formula, x=50, align="start"))
+    assert obj["textFormat"] == "latex"
+    obj["y"] = -0.15
+    assert svgdraw.findings([obj], PAGE) == []
+    obj["y"] = -0.5
+    before = copy.deepcopy(obj)
+    assert "超出页面" in "".join(svgdraw.findings([obj], PAGE))
+    assert obj == before
+
+
+def test_subscript_clears_a_line_under_the_rest_of_a_word():
+    formula = "O<tspan baseline-shift='sub' font-size='2'>2</tspan>"
+    label = text(formula, x=45, align="start")
+    assert "穿过" in issues(label, LINE.replace("M20 29H70", "M47.6 30.35H52"))
+    assert "穿过" not in issues(label, LINE.replace("M20 29H70", "M42 30.65H45.9"))
+
+
+def test_multiline_text_on_an_existing_canvas_uses_the_second_baseline():
+    a, b = objects(text("Dark", x=8, align="start"), text("Light", x=8, y=33.75, align="start"))
+    a.update(text="Dark\nFast", h=7.5, w=12)
+    assert "重叠" in "".join(svgdraw.findings([a, b], PAGE))
+
+
+@pytest.mark.parametrize(
+    "tag",
+    [
+        "<line x1='20' y1='29' x2='70' y2='29' stroke='#456' opacity='.15'/>",
+        "<path d='M20 29H70' fill='none' stroke='#012' stroke-opacity='.25'/>",
+        "<path d='M20 29Q45 28 70 29' fill='none' stroke='#012' opacity='.4' stroke-opacity='.4'/>",
+    ],
+)
+def test_faint_straight_and_curved_lines_are_treated_alike(tag):
+    assert not issues(tag, text())
+
+
+def test_a_thick_stroke_counts_even_when_its_centerline_misses_the_object_box():
+    near = LINE.replace(" 29H", " 26.8H")
+    assert "穿过" not in issues(near, text())
+    assert "穿过" in issues(near.replace("'.5'", "'3.2'"), text())
+
+
+def test_rotated_ink_uses_world_coordinates_for_occlusion():
+    assert not issues(LINE, CIRCLE, text(deg=90, color="#fff"))
+    assert "穿过" in issues(LINE, CIRCLE.replace("r='8'", "r='8' opacity='.2'"), text(deg=90))
+
+
+def test_shield_follows_the_actual_disc_not_its_enclosing_square():
+    near = "<circle cx='39' cy='23' r='6.1' fill='#fff'/>"
+    assert "穿过" in issues(LINE, near, text())
+
+
+def test_translucent_and_partial_shields_cannot_hide_an_entire_stroke():
+    assert "穿过" in issues(LINE, PAPER.replace("fill=", "opacity='.2' fill="), text())
+    assert "穿过" in issues(
+        LINE, "<rect x='44.7' y='25' width='.6' height='8' fill='#fff'/>", text("Charge")
+    )
+
+
+def test_collisions_inside_an_even_odd_hole_are_not_suppressed():
+    ring = "<path d='M25 14H65V42H25Z M35 20H55V37H35Z' fill='#fdfdfd' fill-rule='evenodd'/>"
+    assert "穿过" in issues(LINE, ring, text())
+    assert not issues(LINE, ring.replace("evenodd", "nonzero"), text())
+
+
+@pytest.mark.parametrize("background,fg", [(PAPER, "#f2f2f2"), (CIRCLE, "#374358")])
+def test_severe_contrast_loss_only_on_a_known_uniform_fill(background, fg):
+    assert "对比度" in issues(background, text(color=fg))
+    assert "对比度" not in issues(background, text(color="#000" if background == PAPER else "#fff"))
+
+
+def test_gradient_or_mixed_background_requires_human_review():
+    gradient = (
+        "<defs><linearGradient id='g'><stop stop-color='#fff'/>"
+        "<stop offset='1' stop-color='#000'/></linearGradient></defs>"
+    )
+    for unknown in (
+        gradient + PAPER.replace("#fff", "url(#g)"),
+        PAPER.replace("width='50'", "width='24'"),
+        PAPER.replace("<rect ", "<rect opacity='.5' "),
+    ):
+        assert "对比度" not in issues(PAPER, unknown, text(color="#fff"))
+
+
+def test_an_opaque_object_painted_later_can_erase_the_label():
+    assert "遮住" in issues(text(), PAPER)
+    assert "遮住" not in issues(PAPER, text())
+    assert "遮住" not in issues(text(), PAPER.replace("fill=", "fill-opacity='.5' fill="))
+
+
+def test_empty_hidden_or_offstage_objects_do_not_generate_extra_review_items():
+    a, b = objects(text("first"), text("hidden"))
+    b["hidden"] = True
+    assert svgdraw.findings([a, b], PAGE) == []
+    assert svgdraw.findings([], PAGE) == []
+    assert svgdraw.findings([a, a, a], PAGE, most=0) == []
+
+
+def test_distant_texture_curves_are_not_sampled_for_each_label(monkeypatch):
+    far = "<path d='M10 8Q20 12 32 8' stroke='#123' fill='none'/>"
+    stuff = objects(far, text(), text("Another", x=60))
+
+    def unexpected(*_args, **_kwargs):
+        pytest.fail("不经过任何字的曲线不应拍平")
+
+    monkeypatch.setattr(scenecurves, "flatten", unexpected)
+    assert not svgdraw.findings(stuff, PAGE)
+
+
+def test_drawing_rules_describe_editable_components_and_print_legibility():
+    rules = svgdraw.writing_rules(PAGE)
+    assert all(s in rules for s in ("Illustrator", "锚点", "文字", "灰度", "渐变"))
+
+
+def test_opposite_baselines_share_only_the_line_spacing():
+    assert not issues(text("carrier", deg=90), text("charge", deg=-90))
+
+
+def test_path_warning_obeys_the_cap_and_names_the_object():
+    # 取一条外部画布中尚未整理的折线，检查反馈而不改它。
+    obj = {
+        "type": "path",
+        "id": "k",
+        "x": 4,
+        "y": 4,
+        "w": 51,
+        "h": 4,
+        "name": "Membrane",
+        "strokePt": 1,
+        "subpaths": [
+            {"closed": False, "nodes": [{"p": [i / 39, (i / 39) ** 2]} for i in range(40)]}
+        ],
+    }
+    before = copy.deepcopy(obj)
+    rows = svgdraw.findings([obj], PAGE)
+    assert len(rows) == 1 and "Membrane" in rows[0] and "锚点" in rows[0]
+    assert svgdraw.findings([obj], PAGE, most=0) == []
+    assert svgdraw.findings([{**obj, "hidden": True}], PAGE) == []
+    assert obj == before
+
+
+def test_white_paper_under_a_label_counts_even_if_the_blank_background_was_removed():
+    full = "<rect width='90' height='60' fill='#fff'/>"
+    assert "白纸" in issues(full, text(color="#fafafa"))
+    assert "白纸" not in issues(full, CIRCLE, text(color="#fafafa"))
+    assert "白纸" not in issues(text(color="#335577"))
+
+
+def test_do_not_infer_paper_when_the_layout_contains_a_source_panel():
+    panel = {"type": "panel", "x": 0, "y": 0, "w": 90, "h": 60}
+    assert svgdraw.findings([panel, *objects(text(color="#fff"))], PAGE) == []
+
+
+def test_mathtext_source_code_does_not_stand_in_for_the_printed_formula():
+    (formula,) = objects(text(x=45))
+    formula.update(w=90, x=0, textFormat="latex", text=r"$\frac{1}{T_1}$")
+    (line,) = objects(LINE)
+    assert svgdraw.findings([line, formula], PAGE) == []

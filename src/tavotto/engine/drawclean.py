@@ -14,7 +14,7 @@ from __future__ import annotations
 import math
 
 from ..rendercore import geometry
-from . import mechcheck, pathquality, scenecurves, vectorgeom
+from . import drawanchors, mechcheck, pathquality, scenecurves, vectorgeom
 
 PT = 25.4 / 72
 #: 偏离直线多少 mm 以内的锚点算多余
@@ -41,21 +41,26 @@ def _speck(a: dict, b: dict) -> bool:
     return all(_d(a["p"], q) < pathquality.EPS_MM for q in (a["out"], b["in"], b["p"]))
 
 
-def _drop_spare(sub: dict) -> dict:
-    """重合的锚点并成一个；直线中间的锚点去掉。"""
-    nodes = [dict(n) for n in sub["nodes"]]
-    closed = sub["closed"]
-    if not closed and len(nodes) > 3 and _d(nodes[0]["p"], nodes[-1]["p"]) < pathquality.EPS_MM:
-        closed = True  # 首尾重合：本来就是闭合的
-    i = 0
-    while len(nodes) > 2 and i < len(nodes):
-        j = (i + 1) % len(nodes)
-        # 两个锚点重合、中间也没有绕出去的弧（花瓣、水滴的起点与终点也重合，那是画出来的东西）
-        if (j or closed) and _speck(nodes[i], nodes[j]):
-            nodes[i]["out"] = nodes[j]["out"]
-            nodes.pop(j)
-            continue
-        i += 1
+def _coalesced(sub: dict) -> dict:
+    """先清掉重复的采样点，首尾重合仍从原来的位置起笔。带手柄的花瓣保留。"""
+    source = sub["nodes"]
+    closed = sub["closed"] or (
+        len(source) > 3 and _d(source[0]["p"], source[-1]["p"]) < pathquality.EPS_MM
+    )
+    nodes: list[dict] = []
+    for i, n in enumerate(source):
+        if nodes and len(nodes) + len(source) - i > 2 and _speck(nodes[-1], n):
+            nodes[-1]["out"] = n["out"]
+        else:
+            nodes.append(dict(n))
+    while closed and len(nodes) > 2 and _speck(nodes[-1], nodes[0]):
+        nodes[0]["in"] = nodes.pop()["in"]
+    return {"closed": closed, "nodes": nodes}
+
+
+def _trim_straight(sub: dict) -> dict:
+    """去掉直线中间多余的点。只处理 _coalesced 返回的副本。"""
+    nodes, closed = sub["nodes"], sub["closed"]
     least = 3 if closed else 2
     i = 0
     while len(nodes) > least and i < len(nodes):
@@ -127,7 +132,11 @@ def _turned(p: tuple, v: tuple, t: float) -> tuple[float, float]:
 
 
 def _anchors(sub: dict) -> dict:
-    return _mark_smooth(scenecurves.with_extrema(_line_up(_drop_spare(sub))))
+    sub = _coalesced(sub)
+    if compacted := drawanchors.compact(sub):
+        # 已逐段核对过误差，不能再移动手柄。
+        return _mark_smooth(scenecurves.with_extrema(compacted))
+    return _mark_smooth(scenecurves.with_extrema(_line_up(_trim_straight(sub))))
 
 
 # ------------------------------------------------------------------ 拆开
@@ -176,7 +185,7 @@ def _head(o: dict) -> tuple | None:
     subs = vectorgeom.path_to_mm(o)
     if len(subs) != 1:
         return None
-    sub = _drop_spare({**subs[0], "closed": True})
+    sub = _trim_straight(_coalesced({**subs[0], "closed": True}))
     n = sub["nodes"]
     if len(n) != 3 or not all(_straight(n[k], n[(k + 1) % 3]) for k in range(3)):
         return None
