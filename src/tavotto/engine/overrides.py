@@ -228,6 +228,31 @@ class FigState:
         self.source_format: str | None = None  # defining savefig, before overrides (ADR 0098)
         self.title_metrics: tuple[tuple, dict[int, tuple[float, float]]] | None = None
         self.table_inputs: list[_TableLayout] = []
+        # 持久 tight 会把每次试排的边距写回 subplotpars。全量撤销时恢复下一次
+        # draw 的输入，不能让上一次缩图的刻度和边距决定脚本的第一帧。
+        self.tight_start = None
+        engine = fig.get_layout_engine() if isinstance(fig, Figure) else None
+        if type(engine) is TightLayoutEngine:
+            params = ("left", "right", "top", "bottom", "wspace", "hspace")
+            self.tight_start = (
+                engine,
+                {k: getattr(fig.subplotpars, k) for k in params},
+                [(weakref.ref(a), a.get_position(original=True).bounds) for a in fig.axes],
+            )
+
+    def restore_tight_inputs(self) -> None:
+        original, params, boxes = self.tight_start
+        engine = self.fig.get_layout_engine()
+        if isinstance(engine, PinnedTightLayoutEngine):
+            engine = engine._inner  # noqa: SLF001
+        if engine is not original:
+            return
+        self.fig.subplotpars.update(**params)
+        for ref, bounds in boxes:
+            ax = ref()
+            if ax is not None and ax.get_figure() is not None:
+                # 与 subplots_adjust 同一写法，不能把轴踢出自动排版。
+                ax._set_position(bounds)  # noqa: SLF001
 
     def remember_table(self, table: Table) -> None:
         if type(table) is Table and all(type(c) is Cell for c in table.get_celld().values()):
@@ -7596,8 +7621,13 @@ def apply(state: FigState, patches: list[dict]) -> list[str]:
     if state.table_inputs:
         state.restore_table_inputs()
     _adopt_external_hatch_colors(state)
+    # 仅整张图幅还原才回放脚本的第一帧。单独拖轴仍按布局引擎原来的迭代顺序走。
+    undo_layout = state.tight_start and not patches and ("figure", "size_mm") in state.applied
     try:
-        return _apply(state, patches)
+        warnings = _apply(state, patches)
+        if undo_layout and not state.applied and not warnings:
+            state.restore_tight_inputs()
+        return warnings
     finally:
         _stamp_hatch_colors(state)
 
