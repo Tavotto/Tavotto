@@ -14,6 +14,7 @@ import pytest
 from support.origin_http import (
     as_drawn_sample,
     import_origin_page,
+    on_reference_page,
     post_origin_binding,
     post_origin_copy,
     read_origin_copy,
@@ -551,7 +552,11 @@ def test_origin_grouped_quarters_keep_literal_rows_and_independent_brushes(proje
     assert texts[:4] == ["1st Quarter", "2nd Quarter", "3rd Quarter", "4th Quarter"]
     # Independent 600 dpi Viewer Copy Page coordinates for the frame, the
     # two EMF+ swatches and the baselines of the linked worksheet captions.
-    legend = ET.fromstring(baseline["svg"]).find(".//*[@id='axes_0.legend']")
+    page = ET.fromstring(baseline["svg"])
+    legend = page.find(".//*[@id='axes_0.legend']")
+    # Outline centres of the two swatches in Origin 2027's Arial export: its
+    # 6 px outlines span 57-108 and 113-164.
+    drawn = [(60, 105), (116, 161)]
     for index, (path, box) in enumerate(
         zip(
             legend.findall(f".//{NS}path"),
@@ -562,11 +567,13 @@ def test_origin_grouped_quarters_keep_literal_rows_and_independent_brushes(proje
         coords = list(map(float, NUMBER.findall(path.get("d"))))
         xs, ys = coords[::2], coords[1::2]
         left, top, right, bottom = box
+        assert min(xs) == pytest.approx(left * 0.12, abs=1.2)
         if index:
-            top, bottom = as_drawn_sample(top, bottom)
-        assert [min(xs), min(ys), max(ys)] == pytest.approx(
-            [v * 0.12 for v in (left, top, bottom)], abs=1.2
-        )
+            assert on_reference_page(page, min(ys), max(ys)) == pytest.approx(
+                drawn[index - 1], abs=2
+            )
+        else:
+            assert [min(ys), max(ys)] == pytest.approx([top * 0.12, bottom * 0.12], abs=1.2)
         # A substituted font can change the right edge of the text frame.
         if index:
             assert max(xs) == pytest.approx(right * 0.12, abs=0.2)
@@ -1240,7 +1247,7 @@ def test_horizontal_bars_keep_the_worksheet_and_one_gradient_for_bars_and_legend
 
     open_page = partial(import_origin_page, client, "bars.opju")
 
-    def measure(file, chart, patches, native_swatch):
+    def measure(file, chart, patches, native_swatch, drawn=None):
         result = _render(client, chart, patches, file=file)
         root = ET.fromstring(result["svg"])
         model = chart["model"]
@@ -1265,10 +1272,13 @@ def test_horizontal_bars_keep_the_worksheet_and_one_gradient_for_bars_and_legend
                 box = [min(corners[::2]), min(corners[1::2]), max(corners[::2]), max(corners[1::2])]
                 # Centre lines in the EMF exported by the official Viewer, in 600-dpi page units.
                 left, top, right, bottom = native_swatch
-                top, bottom = as_drawn_sample(top, bottom)
-                assert box == pytest.approx(
-                    [v * 0.12 for v in (left, top, right, bottom)], abs=0.45
-                )
+                assert box[::2] == pytest.approx([left * 0.12, right * 0.12], abs=0.45)
+                if drawn:  # Origin 2027's own Arial export of the page.
+                    assert on_reference_page(root, *box[1::2]) == pytest.approx(drawn, abs=1.5)
+                else:
+                    assert box[1::2] == pytest.approx(
+                        [v * 0.12 for v in as_drawn_sample(top, bottom)], abs=0.45
+                    )
             gradient_id = re.search(r"fill: url\(#([^)]+)\)", path.get("style"))[1]
             g = root.find(f".//*[@id='{gradient_id}']")
             dx = float(g.get("x2")) - float(g.get("x1"))
@@ -1283,7 +1293,7 @@ def test_horizontal_bars_keep_the_worksheet_and_one_gradient_for_bars_and_legend
 
     file, panel = open_page(raw)
     chart = panel["chart"]
-    _, original = measure(file, chart, panel["overrides"], (4786, 230, 5192, 430))
+    _, original = measure(file, chart, panel["overrides"], (4786, 230, 5192, 430), drawn=(60, 104))
     assert len(original) == 256 and original[0] == "#fde724" and original[-1] == "#440154"
     cols = copy.deepcopy(chart["model"]["dataset"]["columns"])
     cols["Book1_A"][0] = "FY 2001"

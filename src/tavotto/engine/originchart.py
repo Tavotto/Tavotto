@@ -183,7 +183,8 @@ def _key_margins(raw, record):
 
 
 # Rectangular samples follow the legend font's line. The row heights were measured
-# with Segoe UI (1.33 em); the sample itself is drawn for Arial (1.149 em).
+# on Viewer exports, which fit a 1.33 em line (Segoe UI, inferred from the ratio);
+# the sample itself is drawn for Arial (1.149 em).
 _SAMPLE_INK = 1.149 / 1.33
 # Origin centres a row on the font's whole line (Arial .905 up, .212 down). The plot
 # library centres it on the extent of "lp" (.716, .207): this far higher, in em.
