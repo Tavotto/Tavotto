@@ -103,7 +103,12 @@ def test_complexity_budgets_are_positive_and_ordered():
     per_family = (pb.MESH_CELL_BUDGET, pb.SCATTER_INSTANCE_BUDGET)
     assert all(b > 0 for b in (*per_family, pb.COLLECTION_VERTEX_BUDGET))
     assert pb.TOTAL_VECTOR_PRIMITIVE_BUDGET > 0
-    assert 0 < pb.TOTAL_VECTOR_INLINE_BYTES_BUDGET < pb.EDITOR_SVG_SOFT_LIMIT_BYTES
+    assert (
+        0
+        < pb.TOTAL_VECTOR_INLINE_BYTES_BUDGET
+        < pb.TOTAL_VECTOR_INLINE_BYTES_TRIGGER
+        < pb.EDITOR_SVG_SOFT_LIMIT_BYTES
+    )
     for b in per_family:
         assert b <= pb.TOTAL_VECTOR_PRIMITIVE_BUDGET, (
             f"逐族预算 {b} 高过图级预算 {pb.TOTAL_VECTOR_PRIMITIVE_BUDGET}"
@@ -247,6 +252,7 @@ def test_complexity_budgets_are_deliberately_not_mirrored():
         "TOTAL_VECTOR_PRIMITIVE_BUDGET",
         "TOTAL_VECTOR_NODE_BUDGET",
         "TOTAL_VECTOR_INLINE_BYTES_BUDGET",
+        "TOTAL_VECTOR_INLINE_BYTES_TRIGGER",
     ):
         assert name not in src, f"{name} 出现在前端镜像里——要么删掉，要么给它建同源看护"
 

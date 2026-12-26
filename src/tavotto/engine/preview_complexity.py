@@ -851,15 +851,19 @@ def analyze_preview_complexity(fig, *, skip_axes=frozenset()) -> PreviewPlan:
             cost.should_rasterize = True
 
     # **三条图级预算一起收敛**：primitive 那条按网格单价校准、node 那条按浏览器
-    # 校准、inline_bytes 那条按非共享内联 `<path>` 的估算字节校准，谁没满足都要
-    # 继续收。只看 primitive 与 node 的话，6 × 3 000 个变大小散点（18 000 节点，
-    # 每点 26 顶点 ≈ 652 B）单格与全图都看似合规，实际会先吐出 ~12 MB 的矢量
-    # SVG、撞上 8 MiB 软闸后再重画一遍（issue #3517）。
+    # 校准、inline_bytes 那条按非共享内联 `<path>` 的估算字节校准。其中内联字节
+    # 用**双阈值滞回**（`TOTAL_VECTOR_INLINE_BYTES_TRIGGER` = 7 MiB 触发，收拢到
+    # `TOTAL_VECTOR_INLINE_BYTES_BUDGET` = 5 MiB 停手）：原本能一遍画完、不撞 8 MiB
+    # 软闸的中等图（如 3 × 3 000 变大小散点，估算 5.60 MiB、实际 5.65–6.17 MiB）
+    # 保持纯矢量，不白丢矢量细节；而 4 × 3 000 带样式（7.46 → 8.26 MiB）与
+    # 6 × 3 000 变大小散点（11.2 → ~12 MiB）超过触发线后，直接收到 5 MiB 以内，
+    # 给样式属性与色条留出余量、第一遍即过软闸（issue #3517）。
     residual = sum(c.primitive_count for c in costs if not c.should_rasterize)
     residual_nodes = sum(c.node_count for c in costs if not c.should_rasterize) + sum(
         1 for c in costs if c.should_rasterize
     )
     residual_bytes = sum(c.inline_bytes for c in costs if not c.should_rasterize)
+    inline_bytes_active = residual_bytes > previewbudget.TOTAL_VECTOR_INLINE_BYTES_TRIGGER
     # 候选每轮重挑，**不排一个静态序**。
     #
     # 上一版按 `(primitive, vertex, 树序)` 排好就照着走，于是「只有节点预算
@@ -872,7 +876,11 @@ def analyze_preview_complexity(fig, *, skip_axes=frozenset()) -> PreviewPlan:
     while candidates:
         over_p = residual - previewbudget.TOTAL_VECTOR_PRIMITIVE_BUDGET
         over_n = residual_nodes - previewbudget.TOTAL_VECTOR_NODE_BUDGET
-        over_b = residual_bytes - previewbudget.TOTAL_VECTOR_INLINE_BYTES_BUDGET
+        over_b = (
+            residual_bytes - previewbudget.TOTAL_VECTOR_INLINE_BYTES_BUDGET
+            if inline_bytes_active
+            else 0
+        )
         if over_p <= 0 and over_n <= 0 and over_b <= 0:
             break
         i = max(candidates, key=lambda i: _rasterize_priority(costs[i], over_p, over_n, over_b, i))

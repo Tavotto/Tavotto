@@ -20,6 +20,7 @@ artist 图——所以判据留在 `tests/test_preview_complexity.py`，这里�
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import os
 import sys
@@ -264,10 +265,11 @@ def _fig_multi_panel_sized_scatter(
     marker: str = "o",
     mask_kind: str | None = None,
     keep: int = 300,
+    styled: bool = False,
 ):
     """多子图变大小散点（issue #3517）：每格 3 000 点在逐族预算内，但全图内联 `<path>` 约 12 MB。"""
     rng = np.random.default_rng(3517)
-    rows = 2 if panels > 1 else 1
+    rows = 2 if panels > 3 else 1
     cols = (panels + rows - 1) // rows
     fig, axes = plt.subplots(rows, cols, figsize=(4.0 * cols, 3.6 * rows))
     ax_list = list(np.ravel(axes))[:panels]
@@ -281,7 +283,20 @@ def _fig_multi_panel_sized_scatter(
             x = np.where(np.arange(points) >= keep, np.nan, x)
         elif mask_kind == "all_masked":
             x = np.ma.masked_array(x, mask=np.ones(points, dtype=bool))
-        ax.scatter(x, y, s=s, marker=marker)
+        if styled:
+            sc = ax.scatter(
+                x,
+                y,
+                s=s,
+                c=rng.random(points),
+                alpha=0.7,
+                edgecolors="black",
+                linewidths=0.3,
+                marker=marker,
+            )
+            fig.colorbar(sc, ax=ax)
+        else:
+            ax.scatter(x, y, s=s, marker=marker)
     return fig
 
 
@@ -302,7 +317,7 @@ def _fig_multi_panel_shared_scatter(
 
 
 def _fig_mixed_sized_and_shared_scatter():
-    """四格变大小散点（~7.8 MB 内联）+ 一格共享 marker 散点（0 B 内联）：只应收变大小那几格。"""
+    """四格变大小散点（~7.46 MiB 内联 > 7 MiB 触发线）+ 一格共享 marker 散点（0 B 内联）：只应收变大小那几格。"""
     rng = np.random.default_rng(3519)
     fig, axes = plt.subplots(2, 3, figsize=(12.0, 7.2))
     flat = list(axes.flat)
@@ -333,6 +348,15 @@ def _cases(issue181_n: int) -> dict:
         "small_scatter": _fig_small_scatter,
         "huge_scatter": _fig_huge_scatter,
         "small_sized_scatter": lambda: _fig_multi_panel_sized_scatter(panels=1, points=3000),
+        "three_panel_sized_scatter_plain": lambda: _fig_multi_panel_sized_scatter(
+            panels=3, points=3000, styled=False
+        ),
+        "three_panel_sized_scatter_styled": lambda: _fig_multi_panel_sized_scatter(
+            panels=3, points=3000, styled=True
+        ),
+        "four_panel_sized_scatter_styled": lambda: _fig_multi_panel_sized_scatter(
+            panels=4, points=3000, styled=True
+        ),
         "multi_panel_sized_scatter": lambda: _fig_multi_panel_sized_scatter(panels=6, points=3000),
         "multi_panel_square_sized_scatter": lambda: _fig_multi_panel_sized_scatter(
             panels=6, points=3000, marker="s"
@@ -451,6 +475,9 @@ def _run_case(name: str, build) -> dict:
         getattr(a, "_paths", None) is not None for a in artists if isinstance(a, QuadMesh)
     ]
     plt.close(fig)
+    # 立即回收刚关掉的 Figure / Colorbar 循环引用，避免 Gen-2 GC 在后续 4-artist 小用例的
+    # `analyze_preview_complexity` 计时窗口里突然触发并污染 `analyze_ms`
+    gc.collect()
     return row
 
 
@@ -880,6 +907,7 @@ def main(argv: list[str] | None = None) -> int:
             "COLLECTION_VERTEX_BUDGET": pc.previewbudget.COLLECTION_VERTEX_BUDGET,
             "TOTAL_VECTOR_PRIMITIVE_BUDGET": pc.previewbudget.TOTAL_VECTOR_PRIMITIVE_BUDGET,
             "TOTAL_VECTOR_INLINE_BYTES_BUDGET": pc.previewbudget.TOTAL_VECTOR_INLINE_BYTES_BUDGET,
+            "TOTAL_VECTOR_INLINE_BYTES_TRIGGER": pc.previewbudget.TOTAL_VECTOR_INLINE_BYTES_TRIGGER,
         },
         "cases": {n: _run_case(n, b) for n, b in _cases(args.issue181_n).items()},
         "state_case": _run_state_case(args.issue181_n),

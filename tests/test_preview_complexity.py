@@ -450,15 +450,48 @@ def test_multi_panel_variable_size_scatter_is_caught_before_first_savefig(cases,
     assert (
         probe["budgets"]["TOTAL_VECTOR_INLINE_BYTES_BUDGET"] == pb.TOTAL_VECTOR_INLINE_BYTES_BUDGET
     )
+    assert (
+        probe["budgets"]["TOTAL_VECTOR_INLINE_BYTES_TRIGGER"]
+        == pb.TOTAL_VECTOR_INLINE_BYTES_TRIGGER
+    )
     plan = cases["multi_panel_sized_scatter"]
-    # 用例前提：逐族与 primitive / node 预算全都不越，只有图级内联字节预算响
+    # 用例前提：逐族与 primitive / node 预算全都不越，只有图级内联字节触发线响
     per_artist = plan["costs"]
     assert len(per_artist) == 6
     assert max(c["primitive_count"] for c in per_artist) <= pb.SCATTER_INSTANCE_BUDGET
     assert max(c["vertex_count"] for c in per_artist) <= pb.COLLECTION_VERTEX_BUDGET
     assert plan["estimated_primitives"] <= pb.TOTAL_VECTOR_PRIMITIVE_BUDGET
     assert plan["estimated_nodes"] <= pb.TOTAL_VECTOR_NODE_BUDGET
-    assert plan["estimated_inline_bytes"] > pb.TOTAL_VECTOR_INLINE_BYTES_BUDGET
+    assert plan["estimated_inline_bytes"] > pb.TOTAL_VECTOR_INLINE_BYTES_TRIGGER
+    assert plan["mode"] == pb.MODE_HYBRID, plan["detail"]
+    assert plan["reason"] == pb.REASON_COMPLEXITY_BUDGET
+    assert plan["rasterized_families"] == ["scatter"]
+    assert plan["vector_inline_bytes"] <= pb.TOTAL_VECTOR_INLINE_BYTES_BUDGET
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["three_panel_sized_scatter_plain", "three_panel_sized_scatter_styled"],
+)
+def test_three_panel_sized_scatter_stays_vector_below_trigger(cases, case):
+    """滞回带验证（PR #3580）：3 × 3 000 变大小散点估算 5.60 MiB，落在
+    `(5 MiB 收拢目标, 7 MiB 触发线]` 之间，plain 与 styled 都必须保持全矢量。"""
+    plan = cases[case]
+    assert (
+        pb.TOTAL_VECTOR_INLINE_BYTES_BUDGET
+        < plan["estimated_inline_bytes"]
+        <= pb.TOTAL_VECTOR_INLINE_BYTES_TRIGGER
+    ), plan
+    assert plan["mode"] == pb.MODE_VECTOR, f"{case}: {plan['detail']}"
+    assert plan["reason"] == pb.REASON_NORMAL
+    assert plan["rasterized_artist_count"] == 0
+
+
+def test_four_panel_styled_sized_scatter_triggers_hybrid_and_reduces_to_budget(cases):
+    """滞回带另一侧（PR #3580）：4 × 3 000 带样式变大小散点估算 7.46 MiB > 7 MiB
+    触发线，必须进 hybrid 并收拢到 5 MiB 目标以内。"""
+    plan = cases["four_panel_sized_scatter_styled"]
+    assert plan["estimated_inline_bytes"] > pb.TOTAL_VECTOR_INLINE_BYTES_TRIGGER, plan
     assert plan["mode"] == pb.MODE_HYBRID, plan["detail"]
     assert plan["reason"] == pb.REASON_COMPLEXITY_BUDGET
     assert plan["rasterized_families"] == ["scatter"]
@@ -483,7 +516,7 @@ def test_small_shared_and_masked_scatters_are_never_falsely_rasterized(cases, ca
     assert plan["mode"] == pb.MODE_VECTOR, f"{case}: {plan['detail']}"
     assert plan["reason"] == pb.REASON_NORMAL
     assert plan["rasterized_artist_count"] == 0
-    assert plan["vector_inline_bytes"] <= pb.TOTAL_VECTOR_INLINE_BYTES_BUDGET
+    assert plan["vector_inline_bytes"] <= pb.TOTAL_VECTOR_INLINE_BYTES_TRIGGER
 
 
 def test_inline_byte_budget_only_collects_nonshared_layers_leaving_shared_scatter_vector(cases):

@@ -434,3 +434,23 @@ def test_masked_multi_panel_sized_scatter_stays_vector_in_single_pass(probe):
     assert m["preview"]["rasterized_artist_count"] == 0
     assert m["svg"]["images"] == 0
     assert m["svg"]["bytes"] < 2_000_000
+
+
+def test_hysteresis_keeps_three_panel_styled_vector_and_catches_four_panel_styled(probe):
+    """PR #3580 滞回端到端验收：3×3 000 带样式保持 vector 单遍完成，4×3 000 带样式
+    （纯矢量 > 8 MiB 软闸）在第一遍即进 hybrid、只调一次 `savefig`。"""
+    three = probe["multi_panel_sized_scatter"]["three_panel_styled"]
+    assert three["cold_savefig_calls"] == 1
+    assert three["hot_savefig_calls"] == 1
+    assert three["preview"]["mode"] == pb.MODE_VECTOR
+    assert three["preview"]["reason"] == pb.REASON_NORMAL
+    assert three["preview"]["rasterized_artist_count"] == 0
+    assert three["svg"]["bytes"] < pb.EDITOR_SVG_SOFT_LIMIT_BYTES
+
+    four = probe["multi_panel_sized_scatter"]["four_panel_styled"]
+    assert four["vector_svg"]["bytes"] > pb.EDITOR_SVG_SOFT_LIMIT_BYTES
+    assert four["cold_savefig_calls"] == 1
+    assert four["hot_savefig_calls"] == 1
+    assert four["preview"]["mode"] == pb.MODE_HYBRID
+    assert four["preview"]["reason"] == pb.REASON_COMPLEXITY_BUDGET
+    assert four["svg"]["bytes"] < pb.EDITOR_SVG_SOFT_LIMIT_BYTES

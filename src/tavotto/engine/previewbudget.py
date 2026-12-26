@@ -47,6 +47,7 @@ __all__ = [
     "REASON_SVG_HARD_LIMIT",
     "SCATTER_INSTANCE_BUDGET",
     "TOTAL_VECTOR_INLINE_BYTES_BUDGET",
+    "TOTAL_VECTOR_INLINE_BYTES_TRIGGER",
     "TOTAL_VECTOR_NODE_BUDGET",
     "TOTAL_VECTOR_PRIMITIVE_BUDGET",
     "metadata",
@@ -156,7 +157,24 @@ TOTAL_VECTOR_PRIMITIVE_BUDGET = 50_000
 #: **818** 个），低两个数量级，一张都碰不到。
 TOTAL_VECTOR_NODE_BUDGET = 24_000
 
-#: 整张图**留在矢量层**的非共享集合内联 SVG 字节估算上限（5 MiB）。
+#: 触发非共享内联字节收拢的起点（7 MiB）：只有全图剩余非共享内联字节估算**超过**
+#: 这条线时，分析器才开始按字节维转 hybrid（配合下面的 5 MiB 目标形成滞回）。
+#:
+#: 为什么要把「何时介入」与「收到多少」拆成两个数（PR #3580 评审实测，每格 3 000 点
+#: 变大小圆散点，styled 加 `c` / `alpha` / 边框色 / 色条）：
+#:
+#:     图                   模型估算    实际 SVG    原 main 行为
+#:     3 子图 plain         5.60 MiB    5.65 MiB    1 遍、全矢量
+#:     3 子图 styled        5.60 MiB    6.17 MiB    1 遍、全矢量
+#:     4 子图 plain         7.46 MiB    7.57 MiB    1 遍、全矢量
+#:     4 子图 styled        7.46 MiB    8.26 MiB    超 8 MiB 软闸、画两遍
+#:
+#: 单用 5 MiB 兼做触发线会把原本一遍就能画完的 3 子图提前转成 hybrid、白丢矢量细节；
+#: 触发线放到 7 MiB（给 8 MiB 软闸留出约 14% 样式膨胀余量）既让 3 子图保持全矢量，
+#: 又在第一遍前拦住 4 子图 styled 与 6 子图（11.2 MiB）。
+TOTAL_VECTOR_INLINE_BYTES_TRIGGER = 7 * 1024 * 1024
+
+#: 触发上述 7 MiB 起点后，整张图**留在矢量层**的非共享集合内联 SVG 字节目标上限（5 MiB）。
 #:
 #: **它补的是 `TOTAL_VECTOR_PRIMITIVE_BUDGET` 与 `TOTAL_VECTOR_NODE_BUDGET` 都看不见
 #: 的那一维**：前两条的锚点分别是「每个 primitive ~190 B（5 顶点网格 cell）」与
@@ -165,13 +183,11 @@ TOTAL_VECTOR_NODE_BUDGET = 24_000
 #: 预算之内，全图 18 000 primitive / 18 000 节点也在图级节点预算之内，实际 SVG 却有
 #: **11.4–12.4 MiB**，超过 8 MiB 软闸后被迫重画第二遍（issue #3517）。
 #:
-#: 选 5 MiB（`EDITOR_SVG_SOFT_LIMIT_BYTES` 的 62.5%）而不是紧贴 8 MiB，是刻意留出约
-#: 3 MiB 余量给半透明/描边样式属性、hybrid 收掉的面板产生的嵌入 PNG、坐标轴/刻度/
-#: 色条/文字以及 Windows 的 `\r\n` 换行——实测带 `alpha` + 描边 + 色条的 6 × 3 000
-#: 变大小散点在 6 MiB 阈值下只收 3 格、产物仍有 8.11 MiB 触发二次 `savefig`，收紧到
-#: 5 MiB 收 4 格后稳定落到 6.65 MiB，第一遍就过线；同时 1–2 格 3 000 点变大小散点
-#: （1.9–3.8 MiB）、6 × 3 000 方形 marker（3.3 MiB）、6 × 3 000 共享 marker 与
-#: 60–90% mask/NaN 散点都稳稳留在矢量层。
+#: 收拢目标保持 5 MiB（`EDITOR_SVG_SOFT_LIMIT_BYTES` 的 62.5%）而不是紧贴 8 MiB，是刻意
+#: 留出约 3 MiB 余量给半透明/描边样式属性、hybrid 收掉的面板产生的嵌入 PNG、坐标轴/
+#: 刻度/色条/文字以及 Windows 的 `\r\n` 换行——实测带 `alpha` + 描边 + 色条的 6 × 3 000
+#: 变大小散点在 6 MiB 目标下只收 3 格、产物仍有 8.11 MiB 触发二次 `savefig`，收到
+#: 5 MiB 收 4 格后稳定落到 6.65 MiB，第一遍就过线。
 TOTAL_VECTOR_INLINE_BYTES_BUDGET = 5 * 1024 * 1024
 
 
