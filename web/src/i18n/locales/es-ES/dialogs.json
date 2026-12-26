@@ -1118,9 +1118,6 @@
   },
   "readiness": {
     "addToCanvas": "Añadir al lienzo",
-    "allEditable_one": "{{count}} figura lista",
-    "allEditable_many": "{{count}} figuras listas",
-    "allEditable_other": "{{count}} figuras listas",
     "allScriptsHint": "Aquí aparecen todos los archivos .py del proyecto. Ejecute uno para vincularlo según lo que dibuja realmente.",
     "allScriptsTitle": "Todos los scripts",
     "autoLink": "Conectar automáticamente",
@@ -1180,11 +1177,6 @@
     },
     "sourcePrefix": "Registrado en: ",
     "staleReport": "Se muestra el último estado que se pudo cargar. Puede estar desactualizado.",
-    "summary": {
-      "editable": "Editables",
-      "layoutOnly": "Solo disposición",
-      "pending": "Script sin vincular"
-    },
     "title": "Preparación del proyecto",
     "useScript": "Usar {{script}}",
     "write": "Escribir",

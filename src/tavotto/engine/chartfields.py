@@ -72,6 +72,7 @@ AXES_KEYS = (
     "gridlines",
     "grid_dash_stroke",
     "data_on_top",
+    "reference_dash_stroke",
     "polar",
     "inner_angular_axis",
     "tick_marks",
@@ -411,6 +412,7 @@ ORTHOGRAPHIC_CAMERA_KEYS = (
     "clip_margin",
     "marker_scale",
     "depth_labels",
+    "front_ticks",
     "axis_edges",
     "z_grid_faces",
     "floor_axes",
@@ -441,7 +443,15 @@ ORTHOGRAPHIC_VIEW_KEYS = ("elev", "azim", "roll")
 CAMERA_PLANE_KEYS = ("value", "fraction", "color")
 SECONDARY_DEPTH_AXIS_KEYS = ("limits", "step", "sides", "minor_count")
 DEPTH_EDGES_KEYS = ("near", "far")
-DEPTH_EDGE_KEYS = ("visible", "color", "linewidth", "length", "label_size", "label_color")
+DEPTH_EDGE_KEYS = (
+    "visible",
+    "color",
+    "linewidth",
+    "length",
+    "label_size",
+    "label_color",
+    "label_shift_em",
+)
 PLOT_FRAME_KEYS = ("clip_to_frame", "above_axes")
 TITLE_CLEARANCE_KEYS = ("outward", "inward", "offset_pt")
 ALIGNED_TITLE_CLEARANCE_KEYS = (
@@ -449,6 +459,7 @@ ALIGNED_TITLE_CLEARANCE_KEYS = (
     "fontfamily",
     "tick_fontfamily",
     "arm_gap_pt",
+    "lift_em",
     "alignment",
 )
 TICK_LABEL_CLEARANCE_KEYS = ("outward", "inward", "anchor")
@@ -724,7 +735,6 @@ EVENT_SERIES_KEYS = (
     *BASE_SERIES_KEYS,
     "marker_geometry",
     "event_span",
-    "missing_rows",
     "style_sources",
 )
 EVENT_SPAN_KEYS = ("axis", "length", "baseline", "end_column", "head_pt", "filled_head")
@@ -923,7 +933,7 @@ PROJECTED_GRID_FACE_VALUES = ("floor", "side", "opposite", "sections")
 STROKED_MARKER_SHAPE_VALUES = ("+", "x", "asterisk", "_", "|")
 MARKER_INTERIOR_VALUES = ("open", "cross", "dot")
 SIMPLE_MARKER_SHAPE_VALUES = ("s", "o", "^", "v", "D")
-INTERIOR_MARKER_SHAPE_VALUES = ("s", "o", "^", "v", "D", "<", ">", "h", "p")
+INTERIOR_MARKER_SHAPE_VALUES = ("s", "o", "^", "v", "D", "*", "<", ">", "h", "p")
 FILLED_MARKER_SHAPE_VALUES = ("s", "o", "^", "v", "D", "*", "<", ">", "h", "p")
 SQUARE_CELL_FILL_VALUES = ("none", "scale")
 SQUARE_LABEL_ANCHOR_VALUES = ("center", "right")

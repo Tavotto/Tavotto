@@ -13,7 +13,9 @@ import { Button } from './ui/Button'
 import { Details, Summary } from './ui/Details'
 import { Dialog } from './ui/Dialog'
 import { TextInput } from './ui/Input'
+import { ICON_SIZE } from './ui/Icon'
 import { Notice } from './ui/Notice'
+import { Spinner } from './ui/Spinner'
 
 /** Resource publication and the original document writer have separate receipts. */
 export function ProjectPackageInstallDialog() {
@@ -82,9 +84,13 @@ export function ProjectPackageInstallDialog() {
         status={
           <div className="flex flex-col gap-2">
             {error != null && <Notice tone="danger">{backendErrorText(error)}</Notice>}
-            {flow.phase === 'inspecting' && <Notice>{t('packageInstall.inspecting')}</Notice>}
-            {flow.phase === 'installing' && <Notice>{t('packageInstall.installing')}</Notice>}
-            {flow.phase === 'opening' && <Notice>{t('packageInstall.opening')}</Notice>}
+            {/* 正在做什么只说一处：转圈 + 一句话；页脚的按钮只变灰、字还在，不再各转各的 */}
+            {busy && (
+              <p className="flex items-center gap-2 text-sm text-ink-2" role="status" data-project-package-progress={flow.phase}>
+                <Spinner size={ICON_SIZE.sm} />
+                {flow.phase === 'inspecting' ? t('packageInstall.inspecting') : flow.phase === 'installing' ? t('packageInstall.installing') : t('packageInstall.opening')}
+              </p>
+            )}
             {flow.phase === 'saved' && flow.saved && <Notice tone="ok">{t('packageInstall.saved')}</Notice>}
             {unknown && <Notice tone={received ? 'ok' : 'warn'}>{t(received ? 'packageInstall.receivedResult' : 'packageInstall.completionUnknown')}</Notice>}
             {published && published.state !== 'resources_installed' && (
@@ -102,14 +108,14 @@ export function ProjectPackageInstallDialog() {
           start: <Button size="lg" disabled={busy} data-project-package-choose-another onClick={() => pickPackageFile(file => void openPackageWithRetry(file, 0))}>{t('packageInstall.chooseAnother')}</Button>,
           secondary: <Button variant="secondary" size="lg" data-project-package-close onClick={flow.cancel}>{t('packageInstall.close')}</Button>,
           primary: flow.saved
-            ? <Button variant="primary" size="lg" data-project-package-continue loading={flow.phase === 'opening'} disabled={busy} onClick={() => void flow.continueEditing()}>{t('packageInstall.continueEditing')}</Button>
+            ? <Button variant="primary" size="lg" data-project-package-continue disabled={busy} onClick={() => void flow.continueEditing()}>{t('packageInstall.continueEditing')}</Button>
             : published
-              ? <Button variant="primary" size="lg" data-project-package-open loading={flow.phase === 'opening'} disabled={busy} onClick={() => void flow.openInstalled()}>{t('packageInstall.openInstalled')}</Button>
+              ? <Button variant="primary" size="lg" data-project-package-open disabled={busy} onClick={() => void flow.openInstalled()}>{t('packageInstall.openInstalled')}</Button>
               : received
                 ? <Button variant="primary" size="lg" data-project-package-view-result onClick={() => flow.reopen(received.attemptId)}>{t('packageInstall.viewResult')}</Button>
               : flow.phase === 'unconfirmed'
                 ? null
-              : <Button variant="primary" size="lg" data-project-package-install loading={flow.phase === 'installing'} disabled={busy || !inspection || !destination.trim()} onClick={() => void flow.install({ destination: destination.trim() })}>{t('packageInstall.install')}</Button>,
+              : <Button variant="primary" size="lg" data-project-package-install disabled={busy || !inspection || !destination.trim()} onClick={() => void flow.install({ destination: destination.trim() })}>{t('packageInstall.install')}</Button>,
         }}
       >
         <div className="flex flex-col gap-4" aria-busy={busy || undefined}>

@@ -229,6 +229,27 @@ def test_free_legend_can_be_framed_recoloured_and_cleared(project, name):
     assert source.read_bytes() == raw
 
 
+@pytest.mark.parametrize("name", ["ColumnLine", "gStackedCol"])
+def test_named_legend_corner_is_saved_where_it_is_drawn(project, name):
+    client, _ = project
+    panel = _open(client, (IRIS.parent / "originlab" / f"{name}.opju").read_bytes(), name)
+    before = _view(client, panel)
+    # The inspector drops the dragged point when a named corner is chosen.
+    panel = {
+        **panel,
+        "patches": [p for p in panel["patches"] if (p["gid"], p["prop"]) != (LEGEND, "loc_frac")],
+    }
+    patched = {
+        **panel,
+        "patches": [*panel["patches"], dict(gid=LEGEND, prop="loc", value="lower left")],
+    }
+    view = _view(client, patched)
+    moved = _element(view, LEGEND)["bbox"]
+    assert moved != pytest.approx(_element(before, LEGEND)["bbox"], abs=1e-3)
+    restored = _open(client, _save(client, patched, view), "copy")
+    assert _element(_view(client, restored), LEGEND)["bbox"] == pytest.approx(moved, abs=1e-9)
+
+
 def _sample(name):
     if name == "CornerHist":  # Its automatic bins are refused; these are set by hand.
         return manual_bins(name)

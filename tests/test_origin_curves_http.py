@@ -12,6 +12,8 @@ from functools import partial
 from pathlib import Path
 
 import pytest
+from matplotlib.lines import Line2D
+from matplotlib.markers import MarkerStyle
 
 from support.origin_http import (
     import_origin_page,
@@ -22,11 +24,13 @@ from support.origin_http import (
 )
 from tavotto import app as m
 from tavotto.engine import (
+    chartconnections,
     chartmodel,
     opju,
     originchart,
     origingroupstyle,
     originpack,
+    originreplay,
     originrowgroups,
     originwrite,
 )
@@ -584,6 +588,123 @@ def test_origin_stroke_marker_shape_survives_a_symbol_change(project, grouped):
             assert "stroke-width: 5.25" in path.get("style")
 
 
+def _outline_points(spec):
+    """Count what is really drawn: eight rays are four bare strokes, a filled star is a polygon."""
+    line = Line2D([0], [0], marker="*")
+    chartconnections.set_group_shape(line, spec, native_stroke=True)
+    return len(MarkerStyle(line.get_marker()).get_path().vertices)
+
+
+def _star_source(name, code):
+    """A page whose first series stores symbol ``code``, on its plot or in the group list."""
+    grouped = name != "iris.opju"
+    raw = (Path(__file__).parent / "fixtures/origin" / name).read_bytes()
+    if not grouped:
+        records = {}
+        (_, _, [layer], stop), *_ = originchart.select_page(raw, None)
+        head, at, _ = next(opju.plot_headers(raw, layer, stop))
+        originpack.replace_header_fields(
+            raw, records, opju.record_frame(raw, at), [(23, head[23:24], bytes([code]))]
+        )
+        return originpack.assemble(raw, records)
+    slot = _symbol_slot(raw)
+    listed = struct.pack("<I", {18: 9, 8: 14}.get(code, code))
+    return originwrite.ProjectEdits(slots={slot: listed}).apply(raw)
+
+
+def _symbol_slot(raw):
+    fields = {}
+    originchart.import_page(raw, m._chart_engine_identity(), fields=fields)
+    return fields["series:plot1", "marker"][1][1]
+
+
+def _stored_symbol(name, raw):
+    if name != "iris.opju":
+        return {9: 18, 14: 8}.get(struct.unpack("<I", _symbol_slot(raw).original(raw))[0])
+    (_, _, [layer], stop), *_ = originchart.select_page(raw, None)
+    return next(opju.plot_headers(raw, layer, stop))[0][23]
+
+
+@pytest.mark.parametrize("name", ["iris.opju", "originlab/ScaSmoLines.opju"])
+@pytest.mark.parametrize("code", [8, 18])
+def test_origin_star_and_asterisk_stay_apart(project, name, code):
+    client, _ = project
+    source = _star_source(name, code)
+    file, page = import_origin_page(client, "star.opju", source)
+    series = page["chart"]["model"]["series"][0]
+    assert series["style"]["marker"] == "*"
+    # 只有 8 号带八线星号的描边几何；18 号要么是实心星的实测尺寸，要么直接用星形
+    drawn = [g for g in series.get("marker_geometry", ()) if g["shape"] == "*"]
+    rays = any("stroke_width" in g and "interior" not in g for g in drawn)
+    assert rays == (code == 8)
+    hot = _render(client, page["chart"], page["overrides"], file=file)
+    response = post_origin_copy(
+        client, file, page, chart=page["chart"], patches=page["overrides"], render=hot
+    )
+    assert response.status_code == 201, response.get_json()
+    assert _stored_symbol(name, read_origin_copy(response.get_json())) == code
+
+
+@pytest.mark.parametrize("name", ["iris.opju", "originlab/ScaSmoLines.opju"])
+def test_origin_newly_picked_star_is_the_filled_one(project, name):
+    client, _ = project
+    file, page = import_origin_page(client, "round.opju", _star_source(name, 2))
+    chart, gid = page["chart"], "axes_0.lines_0"
+    edits = [*page["overrides"], dict(gid=gid, prop="marker", value="*")]
+    hot = _render(client, chart, edits, file=file)
+    response = post_origin_copy(client, file, page, chart=chart, patches=edits, render=hot)
+    assert response.status_code == 201, response.get_json()
+    saved = read_origin_copy(response.get_json())
+    assert _stored_symbol(name, saved) == 18
+    other, panel = import_origin_page(client, "picked.opju", saved)
+    cold = _render(client, panel["chart"], panel["overrides"], file=other)
+    assert hot["svg"] == cold["svg"]
+
+
+@pytest.mark.parametrize(
+    ("symbol", "code"), [("<", 15), (">", 16), ("h", 17), ("*", 18), ("p", 19)]
+)
+def test_origin_copy_writes_a_plot_symbol_outside_the_basic_eight(project, symbol, code):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/iris.opju").read_bytes()
+    file, page = import_origin_page(client, "iris.opju", raw)
+    chart, gid = page["chart"], "axes_0.lines_0"
+    edits = [*page["overrides"], dict(gid=gid, prop="marker", value=symbol)]
+    hot = _render(client, chart, edits, file=file)
+    response = post_origin_copy(client, file, page, chart=chart, patches=edits, render=hot)
+    assert response.status_code == 201, response.get_json()
+    saved = read_origin_copy(response.get_json())
+    (_, _, [layer], stop), *_ = originchart.select_page(saved, None)
+    head, *_ = next(opju.plot_headers(saved, layer, stop))
+    assert head[23] == code
+    other, panel = import_origin_page(client, "copy.opju", saved)
+    cold = _render(client, panel["chart"], panel["overrides"], file=other)
+    assert hot["svg"] == cold["svg"]
+    if symbol == "*":
+        # 18 号是实心星，不能画成八线星号；后者只属于 8 号
+        series = panel["chart"]["model"]["series"][0]
+        (star,) = [g for g in series["marker_geometry"] if g["shape"] == "*"]
+        assert star["width"] != star["height"]
+        assert _outline_points(star) > 8
+        records = {}
+        (_, _, [layer], stop), *_ = originchart.select_page(saved, None)
+        head, at, _ = next(opju.plot_headers(saved, layer, stop))
+        originpack.replace_header_fields(
+            saved, records, opju.record_frame(saved, at), [(23, head[23:24], bytes([8]))]
+        )
+        _, panel = import_origin_page(client, "rays.opju", originpack.assemble(saved, records))
+        series = panel["chart"]["model"]["series"][0]
+        (rays,) = [g for g in series["marker_geometry"] if g["shape"] == "*"]
+        assert rays["width"] == rays["height"]
+        assert _outline_points(rays) == 8
+        # 按旧几何存档的图重放时仍是八线星号的画法
+        model = panel["chart"]["model"]
+        old = dict(model={**model, "series": [series]}, binding={})
+        assert originreplay._source_options(old)["archived_star_rays"]
+        fresh = dict(model=model, binding={})
+        assert not originreplay._source_options(fresh)["archived_star_rays"]
+
+
 def test_archived_group_shape_repreviews_before_recoloring(
     project, monkeypatch, grouped_worksheet_scatter
 ):
@@ -737,7 +858,7 @@ def test_archived_scatter_page_owns_caption_mode_and_group_head_owns_pens(
     ]
     hot = _render(client, chart, edits, file=file)
     reply = post_origin_copy(client, file, panel, chart=chart, patches=edits, render=hot)
-    # 旧面板没有按形状记录的墨迹尺寸，两种画法都先请用户预览符号
+    # 成组实心符号现在按形状取墨迹尺寸，旧面板两种分组都要先预览标记样式；图题一并带上
     assert reply.status_code == 409 and reply.get_json()["code"] == "origin_copy_symbol_layout", (
         reply.get_json()
     )
@@ -1411,6 +1532,91 @@ def test_line_replay_keeps_the_stroke_distinct_from_a_cached_symbol_ink(project,
         assert path.get("d").count("L") == 2
     else:
         assert path.get("d").count("M") == (1 if independent else 3)
+
+
+@pytest.mark.parametrize(
+    "name,gid,plots",
+    [
+        ("XXXYPlots", "axes_0.lines_1", ["plot1", "plot2", "plot3"]),
+        # 带垂线的符号（event_span）走另一条读取路径
+        ("xrdpdf", "axes_1.lines_1", ["layer2_plot1", "layer2_plot2", "layer2_plot3"]),
+    ],
+)
+def test_solid_symbols_take_shape_sized_ink_and_older_panels_still_save(
+    project, monkeypatch, name, gid, plots
+):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab" / f"{name}.opju").read_bytes()
+    _, today = import_origin_page(client, "Symbols.opju", raw)
+    for sr in today["chart"]["model"]["series"]:
+        if sr["id"] not in plots:
+            continue
+        widths = {
+            m["shape"]: round(m["width"] + m.get("stroke_width", 0), 2)
+            for m in sr["marker_geometry"]
+        }
+        assert [widths[shape] for shape in "so^"] == [1.02, 1.16, 1.36]
+    # 先前版本导入的面板没有按形状记录的墨迹尺寸
+    with monkeypatch.context() as mp:
+        read = originchart.import_view
+
+        def older(*args, **kwargs):
+            source, chart, *rest = read(*args, **kwargs)
+            for sr in chart["model"]["series"]:
+                sr.pop("marker_geometry", None)
+            return source, chart, *rest
+
+        mp.setattr(originchart, "import_view", older)
+        asset, panel = import_origin_page(client, "Older.opju", raw)
+    chart = panel["chart"]
+    assert all("marker_geometry" not in sr for sr in chart["model"]["series"])
+    edits = [*panel["overrides"], dict(gid=gid, prop="color", value="#bc168a")]
+    hot = _render(client, chart, edits, file=asset)
+    blocked = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
+    assert blocked.status_code == 409, blocked.get_json()
+    assert blocked.get_json()["code"] == "origin_copy_symbol_layout"
+    updates = blocked.get_json()["params"]["symbols"]
+    assert sorted(updates) == plots
+    for sr in chart["model"]["series"]:
+        sr.update(updates.get(sr["id"], {}))
+    hot = _render(client, chart, edits, file=asset)
+    saved = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
+    assert saved.status_code == 201, saved.get_json()
+    _, reopened = import_origin_page(client, "Copy.opju", read_origin_copy(saved.get_json()))
+    series = {sr["id"]: sr for sr in reopened["chart"]["model"]["series"]}
+    assert series[plots[1]]["style"]["color"] == "#BC168A"
+
+
+def test_older_column_top_symbols_preview_their_ink_size_before_saving(project, monkeypatch):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/2Ys_StackColLine.opju").read_bytes()
+    with monkeypatch.context() as mp:
+        read = originchart.import_view
+
+        def older(*args, **kwargs):
+            source, chart, *rest = read(*args, **kwargs)
+            for sr in chart["model"]["series"]:
+                anchor = sr.get("bar_anchor", {})
+                if "markers" in anchor:
+                    anchor["stem_profiles"] = anchor.pop("markers")
+            return source, chart, *rest
+
+        mp.setattr(originchart, "import_view", older)
+        asset, panel = import_origin_page(client, "Older.opju", raw)
+    chart = panel["chart"]
+    gid = "axes_1.lines_0"
+    edits = [*panel["overrides"], dict(gid=gid, prop="color", value="#bc168a")]
+    hot = _render(client, chart, edits, file=asset)
+    blocked = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
+    assert blocked.status_code == 409, blocked.get_json()
+    assert blocked.get_json()["code"] == "origin_copy_symbol_layout"
+    updates = blocked.get_json()["params"]["symbols"]
+    assert len(updates) == 3
+    for sr in chart["model"]["series"]:
+        sr.update(updates.get(sr["id"], {}))
+    hot = _render(client, chart, edits, file=asset)
+    saved = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
+    assert saved.status_code == 201, saved.get_json()
 
 
 def test_a_polar_panel_imported_without_outer_ticks_still_saves(project, monkeypatch):
@@ -2556,89 +2762,29 @@ def test_grouped_open_line_symbols_save_a_newly_picked_shape(project, shape):
     assert _render(client, cold["chart"], cold["overrides"], file=other)["svg"] == hot["svg"]
 
 
-def test_older_column_top_symbols_preview_their_ink_size_before_saving(project, monkeypatch):
+def test_grouped_hollow_star_opens_as_a_star_and_stays_one_after_saving(project):
     client, _ = project
-    raw = (Path(__file__).parent / "fixtures/origin/originlab/2Ys_StackColLine.opju").read_bytes()
-    with monkeypatch.context() as mp:
-        read = originchart.import_view
-
-        def older(*args, **kwargs):
-            source, chart, *rest = read(*args, **kwargs)
-            for sr in chart["model"]["series"]:
-                anchor = sr.get("bar_anchor", {})
-                if "markers" in anchor:
-                    anchor["stem_profiles"] = anchor.pop("markers")
-            return source, chart, *rest
-
-        mp.setattr(originchart, "import_view", older)
-        asset, panel = import_origin_page(client, "Older.opju", raw)
-    chart = panel["chart"]
-    gid = "axes_1.lines_0"
-    edits = [*panel["overrides"], dict(gid=gid, prop="color", value="#bc168a")]
-    hot = _render(client, chart, edits, file=asset)
-    blocked = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
-    assert blocked.status_code == 409, blocked.get_json()
-    assert blocked.get_json()["code"] == "origin_copy_symbol_layout"
-    updates = blocked.get_json()["params"]["symbols"]
-    assert len(updates) == 3
-    for sr in chart["model"]["series"]:
-        sr.update(updates.get(sr["id"], {}))
-    hot = _render(client, chart, edits, file=asset)
-    saved = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/MeanRef.opju").read_bytes()
+    file, panel = import_origin_page(client, "marks.opju&page=Graph2", raw)
+    edits = [*panel["overrides"], dict(gid="axes_0.lines_0", prop="marker", value="*")]
+    hot = _render(client, panel["chart"], edits, file=file)
+    saved = post_origin_copy(client, file, panel, chart=panel["chart"], patches=edits, render=hot)
     assert saved.status_code == 201, saved.get_json()
-
-
-@pytest.mark.parametrize(
-    "name,gid,plots",
-    [
-        ("XXXYPlots", "axes_0.lines_1", ["plot1", "plot2", "plot3"]),
-        # 带垂线的符号（event_span）走另一条读取路径
-        ("xrdpdf", "axes_1.lines_1", ["layer2_plot1", "layer2_plot2", "layer2_plot3"]),
-    ],
-)
-def test_solid_symbols_take_shape_sized_ink_and_older_panels_still_save(
-    project, monkeypatch, name, gid, plots
-):
-    client, _ = project
-    raw = (Path(__file__).parent / "fixtures/origin/originlab" / f"{name}.opju").read_bytes()
-    _, today = import_origin_page(client, "Symbols.opju", raw)
-    for sr in today["chart"]["model"]["series"]:
-        if sr["id"] not in plots:
-            continue
-        widths = {
-            m["shape"]: round(m["width"] + m.get("stroke_width", 0), 2)
-            for m in sr["marker_geometry"]
-        }
-        assert [widths[shape] for shape in "so^"] == [1.02, 1.16, 1.36]
-    # 先前版本导入的面板没有按形状记录的墨迹尺寸
-    with monkeypatch.context() as mp:
-        read = originchart.import_view
-
-        def older(*args, **kwargs):
-            source, chart, *rest = read(*args, **kwargs)
-            for sr in chart["model"]["series"]:
-                sr.pop("marker_geometry", None)
-            return source, chart, *rest
-
-        mp.setattr(originchart, "import_view", older)
-        asset, panel = import_origin_page(client, "Older.opju", raw)
-    chart = panel["chart"]
-    assert all("marker_geometry" not in sr for sr in chart["model"]["series"])
-    edits = [*panel["overrides"], dict(gid=gid, prop="color", value="#bc168a")]
-    hot = _render(client, chart, edits, file=asset)
-    blocked = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
-    assert blocked.status_code == 409, blocked.get_json()
-    assert blocked.get_json()["code"] == "origin_copy_symbol_layout"
-    updates = blocked.get_json()["params"]["symbols"]
-    assert sorted(updates) == plots
-    for sr in chart["model"]["series"]:
-        sr.update(updates.get(sr["id"], {}))
-    hot = _render(client, chart, edits, file=asset)
-    saved = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
-    assert saved.status_code == 201, saved.get_json()
-    _, reopened = import_origin_page(client, "Copy.opju", read_origin_copy(saved.get_json()))
-    series = {sr["id"]: sr for sr in reopened["chart"]["model"]["series"]}
-    assert series[plots[1]]["style"]["color"] == "#BC168A"
+    data = read_origin_copy(saved.get_json())
+    # 打开工程副本就是空心五角星；不改任何东西再存一次，重开仍是
+    for name in ("star", "again"):
+        other, page = import_origin_page(client, f"{name}.opju&page=Graph2", data)
+        series = page["chart"]["model"]["series"][0]
+        assert series["style"]["marker"] == "*"
+        (star,) = [g for g in series["marker_geometry"] if g["shape"] == "*"]
+        assert star["interior"] == "open" and _outline_points(star) > 8
+        cold = _render(client, page["chart"], page["overrides"], file=other)
+        assert cold["svg"] == hot["svg"]
+        saved = post_origin_copy(
+            client, other, page, chart=page["chart"], patches=page["overrides"], render=cold
+        )
+        assert saved.status_code == 201, saved.get_json()
+        data = read_origin_copy(saved.get_json())
 
 
 @pytest.mark.parametrize(

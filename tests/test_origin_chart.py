@@ -31,6 +31,7 @@ from tavotto.engine import (
     originmatrix,
     originpack,
     originpolygon,
+    originprofiles,
     originreplay,
     originstrings,
     origintext,
@@ -5245,6 +5246,63 @@ def test_full_circle_outer_ticks_follow_the_far_angular_axis_and_older_panels_st
     assert strokes(model) - strokes(bare) == 24
 
 
+def test_overcrowded_outer_minor_ticks_are_left_out_without_stalling():
+    import time
+    from xml.etree import ElementTree
+
+    from tavotto.engine import chartprofile, svgchart
+
+    source = (FIXTURES / "originlab/pColormapLine.opju").read_bytes()
+    _, chart, patches, _ = originchart.import_page(source, ENGINE)
+    model = chart["model"]
+    polar = model["axes"][0]["polar"]
+
+    def strokes(step, minor_count):
+        rim = {**polar["angular_rim"], "minor_count": minor_count}
+        axis = {
+            **model["axes"][0],
+            "polar": {**polar, "angular_step_deg": step, "angular_rim": rim},
+        }
+        fragment = svgchart.scaffold_fragment(
+            {**model, "axes": [axis, *model["axes"][1:]]},
+            {"w_pt": 772, "h_pt": 591, "view_box": [0, 0, 772, 591]},
+            patches=patches,
+            render_profile=chartprofile.NATIVE_PROFILE,
+        )["fragment"]
+        return ElementTree.tostring(ElementTree.fromstring(fragment)).count(b"<ns0:use ")
+
+    started = time.perf_counter()
+    # 1 度一根辐线、每格 255 个次刻度约 9.2 万根：只画主刻度
+    assert strokes(1, 255) == strokes(1, 0)
+    # wallclock-ok: 本机实测整条用例 9 s，满载的 pc 33 s；上限 = 90 s；反证 = 画出约 9.2 万根次刻度时要几分钟以上
+    assert time.perf_counter() - started < 90
+
+
+def test_archived_marker_sizes_update_only_when_nothing_else_differs():
+    geometry = [{"shape": "o", "width": 1.16, "height": 1.16, "offset_y": 0}]
+
+    def update(new, old):
+        return originprofiles.archived_marker_updates([{"id": "s", **new}], [{"id": "s", **old}])
+
+    anchor = {"series": "p", "order": "x"}
+    column = {"kind": "line", "style": {"marker": "o"}}
+    sized = {**column, "bar_anchor": {**anchor, "markers": geometry}}
+    for before in (anchor, {**anchor, "stem_profiles": geometry}):
+        old = {**column, "bar_anchor": before}
+        assert update(sized, old) == {"s": {"bar_anchor": sized["bar_anchor"]}}
+        assert update(sized, {**old, "style": {"marker": "s"}}) == {}
+        assert update(sized, {**column, "bar_anchor": {**before, "order": "y"}}) == {}
+
+    style = {"marker": "o", "markeredgewidth": 0}
+    drawn = {"kind": "scatter", "style": style, "marker_geometry": geometry}
+    expected = {"s": {"marker_geometry": geometry, "style": style}}
+    for before in (style, {"marker": "o"}):
+        old = {"kind": "scatter", "style": before}
+        assert update(drawn, old) == expected
+        assert update(drawn, {**old, "x": "other"}) == {}
+        assert update(drawn, {**old, "style": {**before, "color": "#ff0000"}}) == {}
+
+
 def test_next_plot_arrow_heads_are_stroked():
     source = (FIXTURES / "originlab/arrow.opju").read_bytes()
     _, chart, _, _ = originchart.import_page(source, ENGINE)
@@ -6087,6 +6145,29 @@ def test_grouped_cell_and_frame_widths_survive_a_save_and_reopen(value):
     assert widths == pytest.approx([value] * 4, abs=0.0013)
 
 
+def test_grouped_solid_scatter_is_sized_by_shape_without_an_extra_outline():
+    source = (FIXTURES / "origin104/default-groups.opju").read_bytes()
+    _, chart, _, _ = originchart.import_page(source, ENGINE, page="GS")
+    series = chart["model"]["series"]
+    assert [sr["kind"] for sr in series] == ["scatter"] * 3
+    # 组员的形状跟随组长，墨迹尺寸与描边仍逐条记录
+    assert "marker" in series[1]["style_sources"]
+    for sr in series:
+        assert sr["style"]["markeredgewidth"] == 0
+        assert next(m for m in sr["marker_geometry"] if m["shape"] == "s")["width"] == 1.02
+
+
+def test_solid_column_top_symbols_are_sized_by_shape_whatever_supplies_their_ink():
+    source = (FIXTURES / "originlab/2Ys_StackColLine.opju").read_bytes()
+    _, chart, _, _ = originchart.import_page(source, ENGINE)
+    tops = [sr for sr in chart["model"]["series"] if "bar_anchor" in sr and sr["kind"] == "line"]
+    assert [sr["style"]["marker"] for sr in tops] == ["s", "o", "^"]
+    for sr in tops:
+        widths = {m["shape"]: m["width"] for m in sr["bar_anchor"]["markers"]}
+        assert [widths[shape] for shape in "so^"] == [1.02, 1.16, 1.36]
+        assert "stem_profiles" not in sr["bar_anchor"]
+
+
 def test_i_shape_spine_uses_its_own_pen_and_is_absent_when_that_width_is_zero():
     """Origin 2027's own export of this page has no vertical stroke on any group."""
     _, chart, _, _ = originchart.import_page(
@@ -6159,29 +6240,6 @@ def test_three_dimensional_box_edges_use_black_page_ink():
     assert styles and all("stroke: #000000" in s for s in styles)
 
 
-def test_grouped_solid_scatter_is_sized_by_shape_without_an_extra_outline():
-    source = (FIXTURES / "origin104/default-groups.opju").read_bytes()
-    _, chart, _, _ = originchart.import_page(source, ENGINE, page="GS")
-    series = chart["model"]["series"]
-    assert [sr["kind"] for sr in series] == ["scatter"] * 3
-    # 组员的形状跟随组长，墨迹尺寸与描边仍逐条记录
-    assert "marker" in series[1]["style_sources"]
-    for sr in series:
-        assert sr["style"]["markeredgewidth"] == 0
-        assert next(m for m in sr["marker_geometry"] if m["shape"] == "s")["width"] == 1.02
-
-
-def test_solid_column_top_symbols_are_sized_by_shape_whatever_supplies_their_ink():
-    source = (FIXTURES / "originlab/2Ys_StackColLine.opju").read_bytes()
-    _, chart, _, _ = originchart.import_page(source, ENGINE)
-    tops = [sr for sr in chart["model"]["series"] if "bar_anchor" in sr and sr["kind"] == "line"]
-    assert [sr["style"]["marker"] for sr in tops] == ["s", "o", "^"]
-    for sr in tops:
-        widths = {m["shape"]: m["width"] for m in sr["bar_anchor"]["markers"]}
-        assert [widths[shape] for shape in "so^"] == [1.02, 1.16, 1.36]
-        assert "stem_profiles" not in sr["bar_anchor"]
-
-
 def test_profile_page_draws_the_column_means_of_its_hidden_boxes_under_the_data():
     raw = (FIXTURES / "originlab/Schoeller.opju").read_bytes()
     _, chart, _, omissions = originchart.import_page(raw, ENGINE, page="Graph3")
@@ -6242,3 +6300,33 @@ def test_data_drawn_on_top_of_axes_follows_the_layer_switch():
     ax.set_ylim(0.2, 1)
     ax.figure.canvas.draw()
     assert edge.get_clip_on()
+
+
+def test_origin_gridlines_paint_under_the_bars_and_older_panels_keep_their_drawing():
+    from xml.etree import ElementTree
+
+    from tavotto.engine import chartprofile, svgchart
+
+    raw = (FIXTURES / "originlab/PosNegBar.opju").read_bytes()
+    _, chart, _, _ = originchart.import_page(raw, ENGINE, page="Graph1")
+    frame = {"w_pt": 600, "h_pt": 328, "view_box": [0, 0, 600, 328]}
+
+    def drawn(**options):
+        return svgchart.scaffold_fragment(
+            chart["model"], frame, render_profile=chartprofile.NATIVE_PROFILE, **options
+        )
+
+    def grid_and_bar(result):
+        root = ElementTree.fromstring(result["fragment"])
+        styles = [(p.get("style") or "").lower() for p in root.iter() if p.tag.endswith("path")]
+        return (
+            next(i for i, style in enumerate(styles) if "stroke: #c0c0c0" in style),
+            next(i for i, style in enumerate(styles) if "fill: #cb181d" in style),
+        )
+
+    current = drawn()
+    grid, bar = grid_and_bar(current)
+    assert grid < bar
+    assert ["grid_below"] in current["archive_looks"]
+    grid, bar = grid_and_bar(drawn(former_looks=["grid_below"]))
+    assert grid > bar

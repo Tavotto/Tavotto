@@ -884,6 +884,19 @@ def _layout_cases(good, binding):
         reference = base_model()
         reference["axes"][0]["identity_line"] = dict(color="#404040", linewidth=2, linestyle=style)
         yield case("identity-line-" + verdict, reference, verdict, binding)
+    for name, line, unit, verdict in (
+        ("page-units", True, 0.12, "ok"),
+        ("zero-page-unit", True, 0, "chart_model_invalid"),
+        ("without-lines", False, 0.12, "chart_model_invalid"),
+    ):
+        reference = base_model()
+        axis = reference["axes"][0]
+        if line:
+            axis["identity_line"] = dict(color="#404040", linewidth=2, linestyle="--")
+        axis["reference_dash_stroke"] = dict(
+            patterns={"--": [5.5, 5]}, capstyle="butt", unit_pt=unit
+        )
+        yield case("reference-dash-" + name, reference, verdict, binding)
     for name, change, verdict in (
         ("proportional", {}, "ok"),
         ("reciprocal", {"exponent": -1}, "ok"),
@@ -1337,6 +1350,14 @@ def _radial_and_xy_cases(binding):
             kind="polar", xlim=[0, math.tau], polar=policy | {"angular_rim": rim | changes}
         )
         yield case("polar-rim-" + name, model, verdict, binding)
+    for name, count, verdict in (("ok", 1, "ok"), ("too-many", 256, "chart_model_invalid")):
+        model = base_model()
+        rim = dict(
+            color="#000000", linewidth=1, length=4, minor_count=count, major="out", minor=None
+        )
+        policy = dict(angular_step_deg=30, radial_intervals=4, label_angle_deg=30, angular_rim=rim)
+        model["axes"][0].update(kind="polar", xlim=[0, math.tau], polar=policy)
+        yield case("polar-angle-rim-" + name, model, verdict, binding)
     for name, labels, radii, step, result in (
         ("worksheet", ["a", "b", "c"], [4, 5, 6], 1, "ok"),
         ("duplicate-labels", ["a", "a", "c"], [-1, 4, 9], 1, "ok"),
@@ -1468,6 +1489,8 @@ def _radial_and_xy_cases(binding):
         ("horizontal", "xlabel_tick_clearance", title, "ok"),
         ("vertical", "left_ylabel_layout", dict(title, fontfamily="Arial"), "ok"),
         ("hidden-arm", "left_ylabel_layout", dict(title, arm_gap_pt=15), "ok"),
+        ("lifted", "xlabel_tick_clearance", dict(title, lift_em=0.49), "ok"),
+        ("negative-lift", "xlabel_tick_clearance", dict(title, lift_em=-1), "chart_model_invalid"),
         ("null-layout", "left_ylabel_layout", None, "chart_model_invalid"),
         ("negative-arm", "left_ylabel_layout", dict(title, arm_gap_pt=-1), "chart_model_invalid"),
         (
@@ -1521,6 +1544,18 @@ def _radial_and_xy_cases(binding):
         style_sources={"marker": "head"},
     )
     yield case("row-arrows-group-marker", linked, "ok", binding)
+    symbols = copy.deepcopy(endpoint)
+    head = symbols["series"][0]
+    head["style"]["marker"] = "s"
+    head["marker_geometry"] = [dict(shape="s", width=1.02, height=1.02, offset_y=0)]
+    member = copy.deepcopy(head)
+    del member["style"]["marker"]
+    member.update(id="member", node="series:member", style_sources={"marker": head["id"]})
+    symbols["series"].append(member)
+    yield case("row-arrows-with-linked-symbols", symbols, "ok", binding)
+    symbols = copy.deepcopy(symbols)
+    symbols["series"][1]["missing_rows"] = "break"
+    yield case("row-arrows-refuse-missing-rows", symbols, "chart_model_invalid", binding)
     for name, change, verdict in (
         ("missing-column", {"end_column": "absent"}, "chart_data_invalid"),
         ("bad-head", {"head_pt": [4, -1]}, "chart_model_invalid"),
@@ -2318,13 +2353,22 @@ def _grouped_series_cases(binding):
         glyph.update(interior=interior, stroke_width=0.08)
         expected = "chart_model_invalid" if interior == "unknown" else "ok"
         yield case("marker-interior-" + interior, detailed, expected, binding)
-    for name, shape in (("left", "<"), ("right", ">"), ("hexagon", "h"), ("pentagon", "p")):
+    for name, shape in (
+        ("left", "<"),
+        ("right", ">"),
+        ("hexagon", "h"),
+        ("pentagon", "p"),
+        ("star", "*"),
+    ):
         outlined = copy.deepcopy(calibrated)
         outlined["series"][0]["style"]["marker"] = shape
         outlined["series"][0]["marker_geometry"][0].update(
             shape=shape, interior="open", stroke_width=0.08
         )
         yield case("marker-interior-open-" + name, outlined, "ok", binding)
+    crossed = copy.deepcopy(calibrated)
+    crossed["series"][0]["marker_geometry"][0].update(shape="+", interior="open", stroke_width=0.08)
+    yield case("marker-interior-on-stroke-only-shape", crossed, "chart_model_invalid", binding)
     grouped = copy.deepcopy(calibrated)
     member = copy.deepcopy(grouped["series"][0])
     member.update(id="member", node="member", style={}, style_sources={"marker": marks["id"]})
@@ -2918,6 +2962,14 @@ def _colour_scales_cases(binding):
     scaled = copy.deepcopy(radial)
     scaled["axes"][0]["polar"]["layer_scale"] = 0.77
     yield case("categorical-polar-bubbles-with-layer-scale", scaled, "ok", binding)
+    dashed = copy.deepcopy(radial)
+    dashed["axes"][0]["gridlines"] = {
+        "x_major": dict(color="#808080", linewidth=1, linestyle="--", visible=True)
+    }
+    dashed["axes"][0]["grid_dash_stroke"] = dict(
+        patterns={"--": [5.5, 5]}, capstyle="butt", unit_pt=0.12
+    )
+    yield case("categorical-polar-page-dashes", dashed, "ok", binding)
     ringed = copy.deepcopy(scaled)
     ringed["axes"][0]["polar"]["category_rim"] = dict(
         visible=True, color="#808080", linewidth=0.5, length=4, major="out", minor=None
@@ -4812,6 +4864,25 @@ def _spatial_cases(binding):
     projected["column_metadata"] = {"y1": {"label": "2.2e-2"}}
     projection = {"limits": [0.005, 0.05], "offset": [-0.3, -0.9], "source": "label", "step": 0.02}
     projected["axes"][0]["depth_projection"] = projection
+    edge = dict(
+        visible=True,
+        color="#000000",
+        linewidth=1,
+        length=5,
+        label_size=18,
+        label_color="#000000",
+    )
+    for name, shift, verdict in (
+        ("ok", [0.3, -0.15], "ok"),
+        ("short", [0.3], "chart_model_invalid"),
+        ("text", [0.3, "low"], "chart_model_invalid"),
+    ):
+        candidate = copy.deepcopy(projected)
+        candidate["axes"][0]["depth_projection"]["edges"] = {
+            "near": edge,
+            "far": {**edge, "label_shift_em": shift},
+        }
+        yield case("depth-label-shift-" + name, candidate, verdict, binding)
     camera = dict(
         basis=[[1, 0, 0], [0, 1, 0], [0, 0, -1]],
         anchor=[0.5, 0.5],
@@ -5316,6 +5387,21 @@ def _projected_axes_cases(binding, bars, projected, camera):
         candidate["dataset"]["columns"]["y1"][1] = height
         candidate["data_digest"] = cm.digest_of(candidate["dataset"])
         yield _bind_on_success("spatial-independent-ordinate-" + name, candidate, verdict, binding)
+    front_cases = (
+        ("ok", False, {"length": 8, "clearance": 14}, "ok"),
+        ("zero", False, {"length": 0, "clearance": 14}, "chart_model_invalid"),
+        ("missing", False, {"length": 8}, "chart_model_invalid"),
+        ("unknown", False, {"length": 8, "clearance": 14, "x": 1}, "chart_model_invalid"),
+        ("labelled-depth", True, {"length": 8, "clearance": 14}, "chart_model_invalid"),
+    )
+    for name, depth_labels, front, verdict in front_cases:
+        candidate = copy.deepcopy(spatial)
+        candidate["axes"][0]["depth_projection"]["camera"] = {
+            **camera,
+            "depth_labels": depth_labels,
+            "front_ticks": front,
+        }
+        yield case("spatial-front-ticks-" + name, candidate, verdict, binding)
     spatial_title = dict(
         axis="y",
         sides=[0, 1],
@@ -5436,6 +5522,11 @@ def _projected_axes_cases(binding, bars, projected, camera):
     floored = copy.deepcopy(projected)
     floored["axes"][0]["depth_projection"]["floor_fill"] = "#ebebeb"
     yield case("depth-floor-fill", floored, "ok", binding)
+    dashed = copy.deepcopy(mapped)
+    dashed["axes"][0]["grid_dash_stroke"] = dict(
+        capstyle="butt", unit_pt=0.5, patterns={"--": [5.5, 5]}
+    )
+    yield case("depth-grid-dash-stroke", dashed, "ok", binding)
     for name, owner in [("missing", "absent"), ("self", area["id"])]:
         invalid = copy.deepcopy(mapped)
         invalid["series"][0]["interval_scale_source"] = owner

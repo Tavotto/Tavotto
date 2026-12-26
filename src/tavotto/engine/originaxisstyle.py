@@ -78,6 +78,13 @@ def grid_dash_pen(unit):
     )
 
 
+def mean_line_dash_pen(unit):
+    """Mean reference lines repeat a shorter dash than curves and grids do."""
+    pen = grid_dash_pen(unit)
+    pen["patterns"]["--"] = [4.5, 4.5]
+    return pen
+
+
 def scaled_font_preview(fields, defaults, archived, edits):
     """Restore unedited nominal defaults and snap new edits in native units."""
 
@@ -125,11 +132,19 @@ def scaled_font_preview(fields, defaults, archived, edits):
             scale, units = control[1], 1
         elif encoding == "text_format" and control is not None:
             scale, units = control, 100
+        elif encoding == "integer_points":
+            scale, units = 1, 1  # 工程里只存整数磅，小数写进去重读就对不上。
         else:
             continue
-        if scale == 1:
+        if scale == 1 and encoding != "integer_points":
             continue
-        if gid.endswith((".xticks", ".yticks")) and gid in inherited and gid not in families:
+        # 补绑默认字体只为缩放过的图层；1 倍图层不补，只改别的项时不该冒出预览。
+        if (
+            encoding != "integer_points"
+            and gid.endswith((".xticks", ".yticks"))
+            and gid in inherited
+            and gid not in families
+        ):
             updates.append(inherited[gid])
         if value == native[gid]:
             continue

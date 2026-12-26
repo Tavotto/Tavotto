@@ -851,6 +851,10 @@ class Checker:
         #: 漏数检查（ADR 0249 修订 2026-12-23）：一次任务只退回一次
         self._omission = ai_data_prepare_omission.Watch(cand.source.path)
         self._told_missing = False
+        #: 建议的画法画不全（`review_plot`）：一次任务同样只退回一次
+        self._told_plot = False
+        #: 最近一次检查里全量那一遍的实测秒数：退回改画法前按它留出再核一遍的时间
+        self._run_s = 0.0
         #: 与 `PrepareHooks.extras` 同一个（`make_hooks`）：告诉工具这一次检查不占次数
         self.extras: dict = {}
 
@@ -979,6 +983,7 @@ class Checker:
             return False, "check failed (no_time): No time is left for a full run."
         cand.checked = None  # 重新核：之前通过的那一份事实作废（out.csv 会被这次的输出替换）
         first = run_trial(cand, timeout=room, hash_seed=1, keep_output=True, cancel=self.cancel)
+        self._run_s = first.seconds
         code, detail, facts = judge_run(first, first.out_copy)
         if code:
             return False, self._fail(code, detail, first)
@@ -1076,6 +1081,45 @@ class Checker:
         )
         return True, msg
 
+    def review_plot(self, plot: dict) -> str | None:
+        """表已通过检查、正要交卷：建议的画法画不全就回一段话让模型改一次表或改建议（ADR 0215 修订 2026-12-25），否则 None。
+        只退回一次；剩下的时间不够改完再核一遍就不退回——宁可照旧交出。"""
+        facts = self.cand.checked
+        if self._told_plot or facts is None:
+            return None
+        if self.remaining() <= MISSING_RETRY_S + 3 * self._run_s:
+            return None  # 再核一遍要重跑两三遍：不够就别让一次可选的改进丢掉已经通过的结果
+        numeric = set(self.cand.extras.get("numeric_names") or ())
+        raw = plot.get("y")
+        asked = [raw] if isinstance(raw, str) else (raw if isinstance(raw, list) else [])
+        asked = [c for c in asked if isinstance(c, str)]
+        absent = [c for c in asked if c not in facts["columns"]]
+        texts = [c for c in asked if c in facts["columns"] and c not in numeric]
+        said = None
+        if absent:
+            said = f"`plot.y` names {', '.join(map(repr, absent))}, which is not a column of the output table."
+        elif texts:
+            said = (
+                f"Column(s) {', '.join(map(repr, texts))} are not numeric, so they cannot be drawn. Write plain numbers with a dot "
+                "as decimal separator; split a cell that holds two numbers (a value and its error or share) into two columns."
+            )
+        else:
+            self.suggest(plot)
+            roles = self.cand.extras.pop("suggested", None) or {}
+            try:
+                from . import ai_data_prepare_plot  # 延后 import：出图规则只有交卷时才用得到
+
+                said = ai_data_prepare_plot.review(self.cand.out, roles)
+            except Exception:  # noqa: BLE001 - 试画只是提醒，自己出错不挡交卷
+                said = None
+        if said is None:
+            return None
+        self._told_plot = True
+        return (
+            f"{said} The table itself passed the check. Change prepare.py or `plot` and call finish again; if this is what the "
+            "request needs, call finish again as it is. This check did not count."
+        )
+
     def suggest(self, plot: dict) -> None:
         """模型在 `finish` 里给的默认画法 → 按**这次通过检查的输出表**核一遍，留下合法的（`cand.extras["suggested"]`）。
         `y`：数值列，去重、至多 `SUGGEST_MAX_Y` 个；`x` / `group`：表里的列、不与 `y` 相同、彼此不同；`color`（平面分布图的数值量）：数值列、与 `x`（也得是数值列）/ `y`（只有一列）都不同。`y` 一个都不合法 = 整份不收
@@ -1123,6 +1167,16 @@ class Checker:
         ):
             out["color"] = c
             out.pop("x_kind", None)  # 场图的横坐标是位置，不是有序序列或「每个个体量到的值」
+        # 误差列（`finish(plot.error)`）：与 `y` 逐项对应，得是输出表里别处没用到的数值列；数目对不上或有一项不合法就整项丢掉，不错配
+        e = plot.get("error")
+        errs = [e] if isinstance(e, str) else (e if isinstance(e, list) else [])
+        used = {*ys, out.get("x"), out.get("group"), out.get("color")}
+        if (
+            len(errs) == len(raw_y) == len(ys)
+            and all(isinstance(c, str) and c in numeric and c not in used for c in errs)
+            and len(set(errs)) == len(errs)
+        ):
+            out["error"] = errs
         if (
             plot.get("y_scale") == "log"
         ):  # 闭集 `log`（缺省线性不用说）；真不真画由配方层按取值判（`ai_data_recipe._ys_positive`）
@@ -1156,6 +1210,7 @@ def make_hooks(
         run_script=checker.run_script,
         check=checker.check,
         suggest=checker.suggest,
+        review_plot=checker.review_plot,
         script_from_reading=checker.script_from_reading,
         environment_note=probe_environment(cand.python, cand.project_root),
         runtime_module=runtime_module()[0].removesuffix(".py"),

@@ -1117,7 +1117,6 @@
   },
   "readiness": {
     "addToCanvas": "添加到画布",
-    "allEditable_other": "{{count}} 张图已就绪",
     "allScriptsHint": "这里列出全部 .py。试运行一次，按实际画出的图建立关联。",
     "allScriptsTitle": "全部脚本",
     "autoLink": "自动连接",
@@ -1171,11 +1170,6 @@
     },
     "sourcePrefix": "记录位置：",
     "staleReport": "显示上次成功取回的状态，可能已过期。",
-    "summary": {
-      "editable": "可编辑",
-      "layoutOnly": "仅可排版",
-      "pending": "待关联脚本"
-    },
     "title": "项目接入状态",
     "useScript": "用 {{script}}",
     "write": "写入",

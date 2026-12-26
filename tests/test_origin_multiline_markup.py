@@ -155,17 +155,6 @@ def test_new_words_keep_the_line_styles_only_while_the_lines_match(project, text
     assert ("italic" in element) is italic
 
 
-def test_a_new_weight_on_a_mixed_note_is_refused_at_save(project):
-    client = project[0]
-    file, opened, gid, _ = _note(client, "Italic")
-    patches = [*opened["overrides"], {"gid": gid, "prop": "weight", "value": "bold"}]
-    hot = _render(client, opened["chart"], patches, file=file)
-    saved = post_origin_copy(
-        client, file, opened, chart=opened["chart"], patches=patches, render=hot
-    )
-    assert saved.status_code >= 400
-
-
 @pytest.mark.parametrize(
     ("native", "runs"),
     [
@@ -379,6 +368,24 @@ def test_a_note_given_another_number_of_lines_saves_and_reopens(project, new):
     _, again = _reopen(client, saved, "Italic")
     cold = _render(client, again["chart"], again["overrides"], file="again - Italic.svg")
     assert re.sub(r"tvsrc_\w+", "", hot["svg"]) == re.sub(r"tvsrc_\w+", "", cold["svg"])
+
+
+@pytest.mark.parametrize("page", ["Italic", "Color", "Size", "Font", "Nest", "Under"])
+@pytest.mark.parametrize(
+    "prop,value", [("color", "#ff0000"), ("weight", "bold"), ("style", "italic")]
+)
+def test_a_whole_style_on_a_mixed_note_saves_and_reopens(project, page, prop, value):
+    client = project[0]
+    text = "alpha\nbeta))" if page == "Nest" else "alpha\nbeta)"
+    file, opened, gid, _ = _note(client, page, text)
+    patches = [e for e in opened["overrides"] if (e["gid"], e["prop"]) != (gid, prop)]
+    patches.append({"gid": gid, "prop": prop, "value": value})
+    hot = _render(client, opened["chart"], patches, file=file)
+    saved = post_origin_copy(
+        client, file, opened, chart=opened["chart"], patches=patches, render=hot
+    )
+    assert saved.status_code == 201, saved.get_json()
+    _reopen(client, saved, page)
 
 
 def test_an_unreadable_command_opens_as_its_words_and_stays_in_the_file():

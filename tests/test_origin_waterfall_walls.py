@@ -51,10 +51,14 @@ def test_the_floor_takes_the_colour_of_the_saved_plane():
     )
     axis = next(ax for ax in chart["model"]["axes"] if "depth_projection" in ax)
     assert axis["depth_projection"]["floor_fill"] == "#EBEBEB"
+    # Dash lengths are measured on the saved page, not in pen widths.
+    assert axis["grid_dash_stroke"]["patterns"]["--"] == [5.5, 5]
     _, chart, _, _ = originchart.import_page(
         (FIXTURES / "waterfallcolorfill.opju").read_bytes(), ENGINE
     )
     assert not any("floor_fill" in ax.get("depth_projection", {}) for ax in chart["model"]["axes"])
+    # Hidden dashed grids leave the solid ones on their saved coordinates.
+    assert not any("grid_dash_stroke" in ax for ax in chart["model"]["axes"])
 
 
 def test_a_waterfall_panel_imported_without_floor_still_saves(project, monkeypatch):
@@ -68,6 +72,7 @@ def test_a_waterfall_panel_imported_without_floor_still_saves(project, monkeypat
             source, chart, *rest = read(*args, **kwargs)
             for ax in chart["model"]["axes"]:
                 if "depth_projection" in ax:
+                    ax.pop("grid_dash_stroke", None)
                     ax["depth_projection"].pop("floor_fill", None)
             return source, chart, *rest
 

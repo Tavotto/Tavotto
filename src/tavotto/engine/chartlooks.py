@@ -19,6 +19,8 @@ ORDER = (
     "bar_legend_group",
     "rotated_layers",
     "waterfall_planes",
+    "grid_below",
+    "interval_rows",
     "volume_seams",
     "box_ink",
     "bar_ramp",

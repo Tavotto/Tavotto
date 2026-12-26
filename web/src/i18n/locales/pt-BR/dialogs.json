@@ -1118,9 +1118,6 @@
   },
   "readiness": {
     "addToCanvas": "Adicionar à prancheta",
-    "allEditable_one": "{{count}} figura pronta",
-    "allEditable_many": "{{count}} figuras prontas",
-    "allEditable_other": "{{count}} figuras prontas",
     "allScriptsHint": "Todos os arquivos .py do projeto estão listados. Execute um deles para vinculá-lo com base no que ele realmente desenha.",
     "allScriptsTitle": "Todos os scripts",
     "autoLink": "Vincular automaticamente",
@@ -1180,11 +1177,6 @@
     },
     "sourcePrefix": "Registrado em: ",
     "staleReport": "Exibindo o último status que foi possível carregar. Ele pode estar desatualizado.",
-    "summary": {
-      "editable": "Editável",
-      "layoutOnly": "Somente layout",
-      "pending": "Ainda sem script vinculado"
-    },
     "title": "Status do projeto",
     "useScript": "Usar {{script}}",
     "write": "Gravar",

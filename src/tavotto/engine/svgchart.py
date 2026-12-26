@@ -250,6 +250,42 @@ def _draw_data_on_top(ax):
             unclip(collection, collection.get_offsets)
 
 
+def _outer_angle_ticks(ax, rim, step, render_scale) -> None:
+    """圆周上的角度刻度：主刻度在每条辐线处，次刻度均分相邻两条。"""
+    import math
+
+    from matplotlib.ticker import FixedLocator
+
+    parts = rim["minor_count"] + 1
+    box = ax.get_position()
+    width, height = ax.figure.get_size_inches()
+    # 次刻度挤得比线宽（至少 1 磅）还密就连成一圈黑边，数量又能上万拖死绘制
+    spacing = math.pi * min(box.width * width, box.height * height) * 72 * step / 360 / parts
+    visible = spacing * render_scale >= max(rim["linewidth"], 1)
+    ax.xaxis.set_minor_locator(
+        FixedLocator(
+            [
+                math.radians(i * step / parts)
+                for i in range(math.ceil(360 * parts / step) if visible else 0)
+                if i % parts
+            ]
+        )
+    )
+    for level, factor in (("major", 1), ("minor", 0.5)):
+        direction = rim[level]
+        # 满圆的圆周是 theta 轴的 "top" 一侧
+        ax.tick_params(
+            axis="x",
+            which=level,
+            bottom=False,
+            top=direction is not None,
+            direction=direction or "in",
+            length=rim["length"] * factor * (2 if direction == "inout" else 1) / render_scale,
+            width=rim["linewidth"] / render_scale,
+            color=rim["color"],
+        )
+
+
 def scaffold_fragment(
     model: dict,
     frame: dict,
@@ -468,6 +504,13 @@ def _place_guide_caption(line, label, guide, applied):
         .inverted()
         .transform((x - gap * math.sin(angle), y + gap * math.cos(angle)))
     )
+
+
+def _reference_dashes(line, ax_cfg, render_scale):
+    from .chartconnections import apply_dash_stroke
+
+    if stroke := ax_cfg.get("reference_dash_stroke"):
+        apply_dash_stroke(line, stroke, unit=stroke["unit_pt"] / render_scale)
 
 
 def _reference_line(ax, style, render_scale, *, power=None):
@@ -1006,6 +1049,50 @@ def _add_chart_axes(
     return ax, linked_frame
 
 
+def _grid_below(ax):
+    """Origin 把网格线画在数据下面，刻度仍压在数据上。
+
+    matplotlib 的网格线与刻度同属一个 Axis、只有一个层级，整轴下移会让柱子
+    盖住内向刻度，所以只把网格线单独提到下层画。
+    """
+    for axis in (ax.xaxis, ax.yaxis):
+        ax.add_artist(_grid_layer(axis))
+
+
+def _grid_layer(axis):
+    from matplotlib.artist import Artist
+
+    class _Grid(Artist):
+        moved = ()
+
+        def draw(self, renderer):
+            lines = [tick.gridline for tick in axis._update_ticks()]
+            lines = [line for line in lines if line.get_visible()]
+            self.moved = lines if lines and chartlooks.applies("grid_below") else ()
+            if not self.moved:
+                return
+            renderer.open_group(f"tv-grid-{axis.axis_name}")
+            for line in self.moved:
+                line.draw(renderer)
+            renderer.close_group(f"tv-grid-{axis.axis_name}")
+
+    layer = _Grid()
+    layer.set_zorder(0.5)
+    draw = axis.draw
+
+    def without_grid(renderer):
+        for line in layer.moved:
+            line.set_visible(False)
+        try:
+            draw(renderer)
+        finally:
+            for line in layer.moved:
+                line.set_visible(True)
+
+    axis.draw = without_grid
+    return layer
+
+
 def _direction_arrows(ax, ax_cfg, ownership, render_scale, *, overlays):
     arrows = [spec for spec in ax_cfg["direction_arrows"] if ("space" in spec) == overlays]
     if arrows:
@@ -1151,6 +1238,14 @@ def _scaffold_fragment(
             host=axes.get(cfg.get("right_y_of")),
             ternary_vertex=vertices.get(key),
         )
+        if (
+            native
+            and "tick_label_arms" in model
+            and cfg.get("kind") not in ("ternary", "polar")
+            and "depth_projection" not in cfg
+            and "spatial_major_grid" not in cfg
+        ):
+            _grid_below(axes[key])
         if "floor_axes" in cfg.get("depth_projection", {}).get("camera", {}):
             axes[key].spatial_metadata = model.get("column_metadata", {})
         for dim, binding in cfg.get("tick_columns", {}).items():
@@ -2271,6 +2366,7 @@ def _scaffold_fragment(
         if guide := ax_cfg.get("identity_line"):
             line = _reference_line(ax, guide, render_scale)
             line.set_gid("tv-identity-" + key)
+            _reference_dashes(line, ax_cfg, render_scale)
             role = "axes:" + key
             members = ownership[role]
             ownership[role] = [*members, line] if isinstance(members, list) else [members, line]
@@ -2301,6 +2397,7 @@ def _scaffold_fragment(
                 zorder=1.9,
             )
             artist.set_gid(f"tv-mean-{key}-{dim}")
+            _reference_dashes(artist, ax_cfg, render_scale)
             role = "axes:" + key
             members = ownership[role]
             ownership[role] = [*members, artist] if isinstance(members, list) else [members, artist]
@@ -2380,6 +2477,10 @@ def _scaffold_fragment(
         for dim in ax_cfg.get("mirrored_tick_labels", ()):
             side = "labelright" if dim == "y" else "labeltop"
             ax.tick_params(axis=dim, which="major", **{side: True})
+        owner = configs[ax_cfg.get("right_y_of", key)]
+        if front := owner.get("depth_projection", {}).get("camera", {}).get("front_ticks"):
+            # 次刻度长是主刻度的一半。写在刻度本身上，用户改过后画的就是用户的值。
+            ax.tick_params(axis="both", which="minor", length=front["length"] / 2 / render_scale)
         if (
             spatial_ticks := ax_cfg.get("depth_projection", {})
             .get("camera", {})
@@ -2465,6 +2566,8 @@ def _scaffold_fragment(
                     width=width,
                     color=rim["color"],
                 )
+        if rim := ax_cfg.get("polar", {}).get("angular_rim"):
+            _outer_angle_ticks(ax, rim, ax_cfg["polar"]["angular_step_deg"], render_scale)
         if "rulers" in ax_cfg.get("polar", {}):
             for dim, side in (("x", "top"), ("y", "left")):
                 marks = ax_cfg["tick_marks"][dim + "_major"]
@@ -2588,11 +2691,21 @@ def _scaffold_fragment(
             else None
         )
         bar_value_labels = []
+        interval_series = {s["id"] for s in model["series"] if "grouped_intervals" in s}
         for note in model.get("texts", []):
             if value := note.get("bar_value"):
                 bar = ownership["series:" + value["series"]].patches[value["row"]]
                 label = ownership["text:" + note["id"]]
                 label._tavotto_data_axes = bar.axes
+                # Task names beside floating bars mask the grid behind them.
+                if (
+                    "end_label_column" in value
+                    and value["series"] in interval_series
+                    and chartlooks.applies("interval_rows")
+                ):
+                    label.set_bbox(
+                        dict(facecolor="white", edgecolor="none", boxstyle="square,pad=0.2")
+                    )
                 chartbars.position_value_label(label, note, bar, ())
                 bar_value_labels.append((note, bar))
         # 边缘直方图那层盖在主图上面，Origin 里主图的对角线仍压在柱子上。
@@ -2647,6 +2760,12 @@ def _scaffold_fragment(
             ],
             grouped_lines=grouped_lines,
             row_tables={axes[key]: table for key, table in grouped_row_ticks.items()},
+            open_edges=[
+                axes[s["axes"]]
+                for s in model["series"]
+                if "group_column" in s.get("grouped_intervals", {})
+                and chartlooks.applies("interval_rows")
+            ],
             panel_ticks={
                 axes[key]: (category_ticks[key], panel[0], panel_strips.get(key))
                 for key, panel in panel_groups.items()

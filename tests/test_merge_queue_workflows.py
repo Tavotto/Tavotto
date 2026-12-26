@@ -2075,12 +2075,12 @@ class TestPlaywrightShards:
         assert self.JOB in _needs_of(gate) and self.JOB in _required_of(gate)
 
     def test_posix_e2e_shard_matrix_checks_all_planned_registered_cases(self):
-        """Issue #768：七台真 Runner、计划对拍、防漏测、不改变原 Gate 闭集。"""
+        """Issue #768：九台真 Runner、计划对拍、防漏测、不改变原 Gate 闭集。"""
         block = _job(CI, "posix-e2e")
         code = _code(block)
-        assert "name: posix-e2e (${{ matrix.shard }}/7)" in code
+        assert "name: posix-e2e (${{ matrix.shard }}/9)" in code
         assert re.search(
-            r"(?m)^    strategy:\n      fail-fast: false\n      matrix:\n        shard: \[1, 2, 3, 4, 5, 6, 7\]",
+            r"(?m)^    strategy:\n      fail-fast: false\n      matrix:\n        shard: \[1, 2, 3, 4, 5, 6, 7, 8, 9\]",
             code,
         )
         e2e = re.findall(r"(?m)^\s+pnpm e2e(.*)$", code)
@@ -2088,9 +2088,9 @@ class TestPlaywrightShards:
         # _project_flags 只解析 --project 参数；先分离 --shard，避免把 matrix 表达式当作 project。
         project_args, shard_args = e2e[0].split(" --shard=", 1)
         assert _project_flags(project_args, "posix-e2e") == {"chromium", "chromium-en"}
-        assert shard_args.strip() == "${{ matrix.shard }}/7"
+        assert shard_args.strip() == "${{ matrix.shard }}/9"
         # 实跑与预列必须使用相同的 project 和片号。
-        assert "--shard=${{ matrix.shard }}/7" in e2e[0]
+        assert "--shard=${{ matrix.shard }}/9" in e2e[0]
         planned = code.split("e2e-planned-all.json", 1)[1].split("e2e-planned.json", 1)[0]
         assert e2e[0].strip() in planned
         assert "playwright test --list --reporter=json" in code

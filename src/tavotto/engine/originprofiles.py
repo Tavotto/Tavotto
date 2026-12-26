@@ -190,6 +190,7 @@ def archived_marker_updates(current, archived):
             continue
         anchor = sr.get("bar_anchor", {})
         if "markers" in anchor and "markers" not in old.get("bar_anchor", {}):
+            # 改判为实心符号的旧面板记的是 stem_profiles，两者在同一面板里只有其一
             previous = {k: v for k, v in anchor.items() if k != "markers"}
             stems = old.get("bar_anchor", {}).get("stem_profiles")
             if stems:
@@ -311,7 +312,8 @@ def add_labeled_pairs(
         )
         remember("series:" + name, "color", locations[index], (306, slot), "group_color")
         remember("series:" + name, "markersize", locations[0], 25, "shared_points")
-        remember("series:" + name, "marker", locations[0], 23, "shared_marker")
+        # 这组符号里的 "*" 画的是八线星号，写回同一个形状
+        remember("series:" + name, "marker", locations[0], 23, "shared_ray_marker")
     captions = []
     for index in (2, 3):
         end = locations[index][1]

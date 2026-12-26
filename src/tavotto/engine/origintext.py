@@ -43,7 +43,30 @@ def page_points(nominal, scale):
 # The low and high words of an Origin font DWORD straddle rotation and size.
 # These two identities were checked against the generating project and a
 # Windows Viewer control switching only the two words on the same title.
-FONT_FAMILIES = {bytes.fromhex("e96c2022"): "Arial", bytes.fromhex("696eb345"): "Times New Roman"}
+# The four ID bytes Origin 2027 stores for a tick or legend font, measured by
+# saving one graph per face.
+FONT_FAMILIES = {
+    bytes.fromhex(code): name
+    for code, name in (
+        ("e96c2022", "Arial"),
+        ("696eb345", "Times New Roman"),
+        ("b669022c", "Calibri"),
+        ("af610230", "Cambria"),
+        ("2377c235", "Courier New"),
+        ("b1499250", "Segoe UI"),
+        ("c1619544", "Verdana"),
+        ("be618638", "Georgia"),
+        ("5a61131c", "Tahoma"),
+        ("4273c235", "Consolas"),
+        ("528b4415", "SimSun"),
+        ("7e8745a6", "NSimSun"),
+        ("698be82e", "SimHei"),
+        ("e38144a3", "Microsoft YaHei"),
+        ("768b25c4", "KaiTi"),
+        ("7c83e3e6", "FangSong"),
+        ("7db7260d", "DengXian"),
+    )
+}
 
 
 # The nine native values attach a horizontal/vertical point on the unrotated
@@ -309,7 +332,8 @@ def inline_caption(text, plots, script=None):
                 if face:
                     face = face.removeprefix("Default: ").removeprefix("默认: ")
                     if face not in (
-                        *FONT_FAMILIES.values(),
+                        "Arial",
+                        "Times New Roman",
                         "Courier New",
                         "宋体",
                         "SimSun",
@@ -898,15 +922,24 @@ def edited(text, base, changes):
         # Only a shared explicit ink can be changed without flattening
         # independent runs. Keep the scripts and font escapes byte for byte.
         preview = inline_caption(source, 0)
-        if preview and changes.keys() == {"fontsize"}:
+        inks = dict(changes)
+        if preview and "fontsize" in inks:
             # Each run's percentage scales the nominal size, so only that changes.
-            size = changes["fontsize"] / preview.fontsize(1)
-            if size == int(size) and 0 < size <= 32767:
-                return text, int(size)
-        if changes.keys() != {"color"} or not preview or "color" not in preview.style:
-            raise
-        prefix = _color_prefix(changes["color"])
-        return _WRAPPER.sub(lambda m: prefix if m[4] else m[0], source).encode(), base
+            size = inks.pop("fontsize") / preview.fontsize(1)
+            if size != int(size) or not 0 < size <= 32767:
+                raise
+            base = int(size)
+            if not inks:
+                return text, base
+        if preview and inks.keys() == {"color"} and "color" in preview.style:
+            prefix = _color_prefix(inks["color"])
+            return _WRAPPER.sub(lambda m: prefix if m[4] else m[0], source).encode(), base
+        if inks and all(
+            prop == "color" or _WHOLE_RUNS.get(prop, ("",))[0] == value
+            for prop, value in inks.items()
+        ):
+            return _restyled(source, inks), base
+        raise
     percentages = label.percentages
     if (
         "fontsize" in changes
@@ -927,6 +960,54 @@ def edited(text, base, changes):
     if style.get("weight", "bold") != "bold" or style.get("style", "italic") != "italic":
         raise OriginFormatError("Unsupported native font weight or style")
     return formatted(label.text, style, percentages), base
+
+
+# The one value each property can add over every run, and the command it replaces.
+_WHOLE_RUNS = {
+    "weight": ("bold", re.compile(r"\\b\(")),
+    "style": ("italic", re.compile(r"\\i\(")),
+    "color": (None, re.compile(r"\\c[1-9][0-9]{0,7}\(")),
+}
+
+
+def _restyled(source, changes):
+    """Give every line of a mixed label one new ink, weight or slant; keep the rest."""
+    for prop in changes:
+        while match := _WHOLE_RUNS[prop][1].search(source):
+            source = _unwrap(source, match)
+    parts = _LINE_BREAK.split(source)
+    for i in range(0, len(parts), 2):
+        line = _escaped(parts[i])
+        if not line:
+            continue
+        if "weight" in changes:
+            line = "\\b(" + line + ")"
+        if "style" in changes:
+            line = "\\i(" + line + ")"
+        if "color" in changes:
+            line = _color_prefix(changes["color"]) + line + ")"
+        parts[i] = line
+    return "".join(parts).encode()
+
+
+def _escaped(line):
+    """Spell unpaired parentheses as symbols so a run cannot close at one."""
+    opened, unpaired, pos = [], [], 0
+    while pos < len(line):
+        if line.startswith(("\\(40)", "\\(41)"), pos):
+            pos += 5
+            continue
+        if line[pos] == "(":
+            opened.append(pos)
+        elif line[pos] == ")":
+            if opened:
+                opened.pop()
+            else:
+                unpaired.append(pos)
+        pos += 1
+    for pos in sorted(opened + unpaired, reverse=True):
+        line = line[:pos] + ("\\(40)" if line[pos] == "(" else "\\(41)") + line[pos + 1 :]
+    return line
 
 
 def rewrapped(caption, text):
