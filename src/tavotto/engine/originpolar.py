@@ -391,7 +391,7 @@ def _label_angle(body):
     return struct.unpack_from("<d", edge, 4)[0]
 
 
-def projection(raw, start, stop, layer, *, outer_ticks=True):
+def projection(raw, start, stop, layer, *, outer_ticks=True, label_box=True):
     obj = opju.layer_axis_object(raw, start, stop, b"\x19_polar_object\x05\x01")
     if obj is None:
         raise opju.OriginFormatError("Missing polar axis properties")
@@ -429,6 +429,7 @@ def projection(raw, start, stop, layer, *, outer_ticks=True):
             label_angle_deg=angle,
             # 旧面板没有外圈刻度，重读时保持原样
             **(_outer_ticks(raw, start, stop, layer) if outer_ticks else {}),
+            **(_label_box(raw, start, stop) if label_box else {}),
         ),
     )
 
@@ -453,6 +454,29 @@ def _outer_ticks(raw, start, stop, layer):
             length=opju.uint16(marks, 74) / 10 * originmarks.LENGTH_SCALE,
             minor_count=layer[55],
             **directions,
+        )
+    )
+
+
+def _label_box(raw, start, stop):
+    """How far Origin's tick label boxes stand off the circle and the radius axis."""
+    from . import originmarks
+
+    frames = opju.axis_format_frames(raw, start, stop)
+    if len(frames) != 12:
+        return {}
+    angular, radial = (opju.sparse(raw[slice(*frames[i][1:])], 0, 366, minimum=80) for i in (5, 9))
+    if min(len(angular), len(radial)) < 366:
+        return {}
+    angle_arm, radial_arm = (
+        opju.uint16(marks, 74) / 10 * originmarks.LENGTH_SCALE for marks in (angular, radial)
+    )
+    # Measured in Origin 2027: the angular gap follows the tick length alone. Beside
+    # the radius axis the gap narrows once the major strokes are saved as reaching out.
+    narrow = originmarks.directions(radial)["major"] in ("out", "inout")
+    return dict(
+        label_box=dict(
+            angle_gap=1.125 * angle_arm, radial_gap=(0.7 if narrow else 1.125) * radial_arm
         )
     )
 

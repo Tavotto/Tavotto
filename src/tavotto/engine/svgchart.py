@@ -35,6 +35,64 @@ from tavotto.svgcoord import apply, viewbox_to_pt
 _MAX_LABEL_PT = 72.0
 
 
+@contextmanager
+def _measured_xheight(model):
+    """画 Origin 图时，上下标按字形实测的 x 高摆放，与 matplotlib 3.11 一致。
+
+    3.11 之前的 ``TruetypeFonts.get_xheight`` 把 PCLT 表里的 xHeight 换算错（Arial 带这张表）：
+    上标抬得过高、下标压得过低。上游在 matplotlib 3.11.0 改好；最低版本升到 3.11 后整段可删。
+    只在画这一张图期间替换，公式与文字量度的缓存前后都清掉，两种结果不串用。``default_fontfamily``
+    只有来源工程的图带；版本、内部方法或签名对不上时保持原样。
+    """
+    import inspect
+
+    import matplotlib
+
+    original = None
+    if model.get("default_fontfamily") and matplotlib.__version_info__[:2] < (3, 11):
+        from matplotlib import _mathtext, mathtext, text as mtext
+
+        owner = getattr(_mathtext, "TruetypeFonts", None)
+        original = getattr(owner, "get_xheight", None)
+        if original and list(inspect.signature(original).parameters) != [
+            "self",
+            "fontname",
+            "fontsize",
+            "dpi",
+        ]:
+            original = None
+    if original is None:
+        yield
+        return
+
+    def measured(self, fontname, fontsize, dpi):
+        try:
+            if self._get_font(fontname).get_sfnt_table("pclt") is not None:
+                em = matplotlib.rcParams["mathtext.default"]
+                height = self.get_metrics(fontname, em, "x", fontsize, dpi).iceberg
+                if chartlooks.applies("script_xheight"):
+                    return height
+        except (AttributeError, KeyError, TypeError, ValueError):
+            pass
+        return original(self, fontname, fontsize, dpi)
+
+    def forget():
+        for cached in (
+            getattr(getattr(mathtext, "MathTextParser", None), "_parse_cached", None),
+            getattr(mtext, "_get_text_metrics_with_cache_impl", None),
+        ):
+            if clear := getattr(cached, "cache_clear", None):
+                clear()
+
+    forget()
+    owner.get_xheight = measured
+    try:
+        yield
+    finally:
+        owner.get_xheight = original
+        forget()
+
+
 def _apply_source_text_defaults(model):
     """来源工程没写字体的文字按它自己的程序默认排版，否则落到绘图库的字体，字宽和位置都跟着偏。
 
@@ -69,7 +127,8 @@ def _tick_clearances(model, configs, axes, label_tables, row_tables):
             if (
                 arms
                 and plain
-                and cfg.get("tick_marks")
+                # 不画刻度线的轴（分组热图）在 Origin 里照样留出刻度臂的位置。
+                and (cfg.get("tick_marks") or chartlooks.applies("unmarked_arms"))
                 # 表格标签和日期行有自己的排法；写死的间距照旧。
                 and not (dim == "x" and ("date_tick_unit_pt" in cfg or axes[key] in label_tables))
                 and (pad is None or isinstance(pad, dict))
@@ -185,45 +244,20 @@ def _svg_renderer(archive_order, *, metric_compatible_fonts=False):
         yield orders
 
 
-def _outer_angle_ticks(ax, rim, step, render_scale) -> None:
-    """圆周上的角度刻度：主刻度在每条辐线处，次刻度均分相邻两条。"""
-    import math
+def _draw_data_on_top(ax, *, clip=False):
+    """坐标轴垫到数据下面（Origin 的“数据画在坐标轴之上”）。
 
-    from matplotlib.ticker import FixedLocator
-
-    parts = rim["minor_count"] + 1
-    ax.xaxis.set_minor_locator(
-        FixedLocator(
-            [
-                math.radians(i * step / parts)
-                for i in range(math.ceil(360 * parts / step))
-                if i % parts
-            ]
-        )
-    )
-    for level, factor in (("major", 1), ("minor", 0.5)):
-        direction = rim[level]
-        # 满圆的圆周是 theta 轴的 "top" 一侧
-        ax.tick_params(
-            axis="x",
-            which=level,
-            bottom=False,
-            top=direction is not None,
-            direction=direction or "in",
-            length=rim["length"] * factor * (2 if direction == "inout" else 1) / render_scale,
-            width=rim["linewidth"] / render_scale,
-            color=rim["color"],
-        )
-
-
-def _draw_data_on_top(ax):
-    """坐标轴垫到数据下面，中心在框内的符号整枚画出（Origin 的“数据画在坐标轴之上”）。"""
+    图层同时开着“数据裁剪到图框”时符号仍在框线处裁掉；没开时中心在框内的整枚画出。
+    """
     import numpy as np
     from matplotlib.collections import PathCollection
 
     ax.set_axisbelow(True)
     for spine in ax.spines.values():
         spine.set_zorder(0.6)
+
+    if clip:
+        return
 
     def unclip(artist, points):
         paint = artist.draw
@@ -336,6 +370,7 @@ def scaffold_fragment(
         ) as orders,
         matplotlib.rc_context(drawing),
         chartlooks.without(former_looks) as looks,
+        _measured_xheight(model),
     ):
         _apply_source_text_defaults(model)
         result = _scaffold_fragment(
@@ -975,6 +1010,7 @@ def _add_chart_axes(
     if stroke and "follow_spine" in stroke:
         linked_frame = _linked_frame(ax, stroke["follow_spine"], f"tv-frame-{ax_cfg['id']}")
         linked_frame.set_visible(stroke["visible"])
+        ax.tv_layer_frame = linked_frame
         ownership[f"axes:{ax_cfg['id']}"] = [ax, linked_frame]
     elif stroke:
         from matplotlib.patches import Rectangle
@@ -992,6 +1028,7 @@ def _add_chart_axes(
             gid=f"tv-frame-{ax_cfg['id']}",
         )
         ax.add_patch(outline)
+        ax.tv_layer_frame = outline
         ownership[f"axes:{ax_cfg['id']}"] = [ax, outline]
     if "camera" in ax_cfg.get("depth_projection", {}):
         from . import chartspatial
@@ -1049,35 +1086,74 @@ def _add_chart_axes(
     return ax, linked_frame
 
 
-def _grid_below(ax):
-    """Origin 把网格线画在数据下面，刻度仍压在数据上。
+def _trim_row_key_frame(leg, margin):
+    """纯符号的行分组图例，Origin 的右边和底边距就是图例记录存的那份留白。
 
-    matplotlib 的网格线与刻度同属一个 Axis、只有一个层级，整轴下移会让柱子
-    盖住内向刻度，所以只把网格线单独提到下层画。
+    它左边和顶边是内边距那一套，而 matplotlib 的内边距对称，所以只把画出来的框
+    右边和底边收回来；文字、符号、图例盒（选中框、拖动、存回读到的位置）都不动。
+    """
+    frame = leg.get_frame()
+    set_bounds = frame.set_bounds
+
+    def trimmed(*bounds):
+        x, y, width, height = bounds[0] if len(bounds) == 1 else bounds
+        excess = max(leg.borderpad - margin, 0) * leg._fontsize * leg.figure.dpi / 72
+        set_bounds(x, y + excess, width - excess, height - excess)
+
+    frame.set_bounds = trimmed
+
+
+def _layer_grid(ax, *, on_top=False):
+    """Origin 默认把网格线画在数据下面，刻度仍压在数据上；图层开了“网格线画在
+    数据之上”（热图的格线）时反过来，压住数据但仍在坐标轴线之下。
+
+    matplotlib 的网格线与刻度同属一个 Axis、只有一个层级，整轴移动会让柱子
+    盖住内向刻度，所以只把网格线单独拿出来换层画。
     """
     for axis in (ax.xaxis, ax.yaxis):
-        ax.add_artist(_grid_layer(axis))
+        ax.add_artist(_grid_layer(axis, 2.4 if on_top else 0.5, open_ends=not on_top))
 
 
-def _grid_layer(axis):
+def _on_open_end(axis, tick):
+    """网格线正落在坐标轴尽头、而那一侧没有框线：Origin 不画这一条。"""
+    ax, name = axis.axes, axis.axis_name
+    # 图层框由单独的对象画出时，两端都有框线
+    frame = getattr(ax, "tv_layer_frame", None)
+    if frame is not None and frame.get_visible():
+        return False
+    low, high = getattr(ax, f"get_{name}lim")()
+    sides = ("left", "right") if name == "x" else ("bottom", "top")
+    return any(
+        abs(tick.get_loc() - end) <= 1e-9 * abs(high - low) and not ax.spines[side].get_visible()
+        for end, side in zip((low, high), sides, strict=True)
+    )
+
+
+def _grid_layer(axis, zorder, *, open_ends):
     from matplotlib.artist import Artist
 
     class _Grid(Artist):
         moved = ()
 
         def draw(self, renderer):
-            lines = [tick.gridline for tick in axis._update_ticks()]
-            lines = [line for line in lines if line.get_visible()]
+            ticks = [tick for tick in axis._update_ticks() if tick.gridline.get_visible()]
+            lines = [tick.gridline for tick in ticks]
+            ended = set()
+            if open_ends:
+                ended = {t.gridline for t in ticks if _on_open_end(axis, t)}
+                if ended and not chartlooks.applies("open_grid_ends"):
+                    ended = set()
             self.moved = lines if lines and chartlooks.applies("grid_below") else ()
             if not self.moved:
                 return
             renderer.open_group(f"tv-grid-{axis.axis_name}")
             for line in self.moved:
-                line.draw(renderer)
+                if line not in ended:
+                    line.draw(renderer)
             renderer.close_group(f"tv-grid-{axis.axis_name}")
 
     layer = _Grid()
-    layer.set_zorder(0.5)
+    layer.set_zorder(zorder)
     draw = axis.draw
 
     def without_grid(renderer):
@@ -1091,6 +1167,53 @@ def _grid_layer(axis):
 
     axis.draw = without_grid
     return layer
+
+
+def _symbols_over_lines(lines):
+    """同一个数据绘图按分组拆成多条线时，Origin 先画完全部连线，再画全部符号。
+
+    分开绘制的数据绘图（成组与否）仍是一个盖一个。同层最先画到的那条线把这一层
+    的连线画进各自的 ``.links`` 组，之后每条线只在自己的组里画符号；层级被改到
+    单独一层的那条照旧自己画。
+    """
+    from matplotlib.lines import Line2D
+    from matplotlib.markers import MarkerStyle
+
+    seen, split = set(), {}
+
+    def links(renderer, line):
+        marker, gid = line._marker, line.get_gid()
+        line._marker, line._gid = MarkerStyle("none"), f"{gid}.links" if gid else None
+        try:
+            Line2D.draw(line, renderer)
+        finally:
+            line._marker, line._gid = marker, gid
+
+    for line in lines:
+
+        def draw(renderer, line=line, paint=line.draw):
+            # 同一条线再次被画到，说明开始了新的一遍。
+            if line in seen:
+                seen.clear()
+                split.clear()
+            seen.add(line)
+            order = line.get_zorder()
+            if order not in split:
+                layer = [other for other in lines if other.get_zorder() == order]
+                split[order] = len(layer) > 1 and chartlooks.applies("symbols_over_lines")
+                if split[order]:
+                    for other in layer:
+                        links(renderer, other)
+            if not split[order]:
+                paint(renderer)
+                return
+            stroke, line._linestyle = line._linestyle, "None"
+            try:
+                paint(renderer)
+            finally:
+                line._linestyle = stroke
+
+        line.draw = draw
 
 
 def _direction_arrows(ax, ax_cfg, ownership, render_scale, *, overlays):
@@ -1149,6 +1272,24 @@ def _direction_arrows(ax, ax_cfg, ownership, render_scale, *, overlays):
             ownership[role].append(shaft)
 
 
+def _page_pen_floors(model, render_scale):
+    """Express page-point symbol pen floors in the units the artists use."""
+
+    def scaled(markers):
+        return [
+            {**m, "min_stroke": m["min_stroke"] / render_scale} if "min_stroke" in m else m
+            for m in markers
+        ]
+
+    if render_scale == 1 or not any("marker_geometry" in sr for sr in model["series"]):
+        return model
+    series = [
+        {**sr, "marker_geometry": scaled(sr["marker_geometry"])} if "marker_geometry" in sr else sr
+        for sr in model["series"]
+    ]
+    return {**model, "series": series}
+
+
 def _scaffold_fragment(
     model: dict,
     frame: dict,
@@ -1189,6 +1330,7 @@ def _scaffold_fragment(
     u2pt = viewbox_to_pt(view_box, w_pt, h_pt, frame.get("preserve"))
     scale_x, scale_y = u2pt[0], u2pt[3]
     render_scale = 1.0 if native else (scale_x * scale_y) ** 0.5
+    model = _page_pen_floors(model, render_scale)
 
     import matplotlib
 
@@ -1245,7 +1387,7 @@ def _scaffold_fragment(
             and "depth_projection" not in cfg
             and "spatial_major_grid" not in cfg
         ):
-            _grid_below(axes[key])
+            _layer_grid(axes[key], on_top=cfg.get("grid_on_top", False))
         if "floor_axes" in cfg.get("depth_projection", {}).get("camera", {}):
             axes[key].spatial_metadata = model.get("column_metadata", {})
         for dim, binding in cfg.get("tick_columns", {}).items():
@@ -1374,6 +1516,14 @@ def _scaffold_fragment(
                 )
             if anchor and anchor.get("space") != "axes":
                 artist._tavotto_data_axes = ax
+            # Before the text runs: their wrapper keeps whatever draws the line now.
+            for axis_id, ax in axes.items():
+                projection = configs[axis_id].get("depth_projection", {})
+                if centre := projection.get("plane_titles", {}).get(item["id"]):
+                    from . import chartdepth
+
+                    artist.__class__ = chartdepth.FloorText
+                    artist.lay_on(ax, projection, centre=centre)
             runs, step = item.get("runs"), item.get("line_step")
             if runs or step:
                 runs = runs or dict(lines=[], color=item["color"], follow=False)
@@ -1835,6 +1985,8 @@ def _scaffold_fragment(
                     else:
                         chartconnections.group_symbol(line, markers[j], size, symbols["gap"])
                 artists.append(line)
+            if kind == "line" and group.get("symbols") and len(artists) > 1:
+                _symbols_over_lines(artists)
         elif kind == "bar":
             kwargs = _safe_style(
                 {
@@ -2545,8 +2697,6 @@ def _scaffold_fragment(
             for spine in ax.spines.values():
                 spine.set_linewidth(width)
             ax.tick_params(axis="x", which="both", width=width)
-        if rim := ax_cfg.get("polar", {}).get("angular_rim"):
-            _outer_angle_ticks(ax, rim, ax_cfg["polar"]["angular_step_deg"], render_scale)
         if rim := ax_cfg.get("polar", {}).get("category_rim"):
             width = rim["linewidth"] / render_scale
             spine = ax.spines["polar"]
@@ -2568,6 +2718,8 @@ def _scaffold_fragment(
                 )
         if rim := ax_cfg.get("polar", {}).get("angular_rim"):
             _outer_angle_ticks(ax, rim, ax_cfg["polar"]["angular_step_deg"], render_scale)
+        if box := ax_cfg.get("polar", {}).get("label_box"):
+            ax._label_box = {key: value / render_scale for key, value in box.items()}
         if "rulers" in ax_cfg.get("polar", {}):
             for dim, side in (("x", "top"), ("y", "left")):
                 marks = ax_cfg["tick_marks"][dim + "_major"]
@@ -2629,7 +2781,7 @@ def _scaffold_fragment(
             chartbars.panel_ticks(axes[key], category_ticks[key], panel[0])
     for key, cfg in configs.items():
         if cfg.get("data_on_top"):
-            _draw_data_on_top(axes[key])
+            _draw_data_on_top(axes[key], clip=cfg.get("clip_data", False))
     grid_strokes = [
         (axes[key], stroke, stroke.get("unit_pt", 0) / render_scale)
         for key, cfg in configs.items()
@@ -3742,10 +3894,13 @@ def _scaffold_legends(
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.lines import Line2D
 
-    from .chartmanifest import typographic_extents
+    from .chartmanifest import line_metrics, typographic_extents
 
     def measure(prop):
         return typographic_extents(runtime.overrides.font_file_key(font_manager.findfont(prop)))
+
+    def measure_line(prop):
+        return line_metrics(runtime.overrides.font_file_key(font_manager.findfont(prop)))
 
     legendmodel = runtime.legendmodel
     renderer = FigureCanvasAgg(fig).get_renderer()
@@ -3880,19 +4035,31 @@ def _scaffold_legends(
             # Store the anchor in its parent's units so moving the axes carries its legend.
             parent = ax.transAxes if use_axes else fig.transFigure
             anchor = parent.inverted().transform(fig.transFigure.transform(point))
-            kwargs.update(loc=corner, bbox_to_anchor=tuple(anchor), borderaxespad=0)
+            # A key with only its saved rectangle keeps the margin inside the
+            # attached corner: the corner is the painted frame's, not the text's.
+            row_box = not {"handle_height", "row_padding"} & item.keys() and not all(
+                "member" in e for e in item["entries"]
+            )
+            inward = item.get("frame_outset", 0) if row_box else 0
+            kwargs.update(loc=corner, bbox_to_anchor=tuple(anchor), borderaxespad=inward)
         leg = (
             ax.legend(handles, labels, **kwargs)
             if use_axes
             else fig.legend(handles, labels, **kwargs)
         )
-        if "frame_outset" in item:
+        if "frame_outset" in item and all("member" in e for e in item["entries"]):
+            _trim_row_key_frame(leg, item["frame_outset"])
+        elif "frame_outset" in item:
             leg._tavotto_frame_outset = item["frame_outset"]
             leg.get_frame().get_boxstyle().pad = leg._tavotto_frame_outset
         if padding := item.get("row_padding"):
             leg._tavotto_row_padding = padding
         leg._tavotto_measure = measure
+        leg._tavotto_line = measure_line
         leg._tavotto_label_metrics = item.get("label_metrics")
+        leg._tavotto_sample_ink = item.get("sample_ink")
+        leg._tavotto_row_offset = item.get("row_offset")
+        leg._tavotto_sample_box = item.get("sample_box")
         # A key whose name is written under its sample instead of beside it.
         leg._tavotto_stacked_keys = item.get("column_layout") == "stacked"
         if item.get("column_layout") == "tabs":

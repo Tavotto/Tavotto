@@ -3,23 +3,25 @@
 import math
 
 import numpy as np
+from matplotlib import cbook
 from matplotlib.artist import Artist
 from matplotlib.axes import Axes
 from matplotlib.collections import LineCollection, PolyCollection
 from matplotlib.lines import Line2D
-from matplotlib.patches import Polygon
+from matplotlib.patches import PathPatch, Polygon
 from matplotlib.path import Path
 from matplotlib.text import Text
 from matplotlib.transforms import (
     Affine2D,
     Bbox,
+    IdentityTransform,
     ScaledTranslation,
     Transform,
     TransformedBbox,
     offset_copy,
 )
 
-from . import chartlooks, chartmodel
+from . import chartlooks, chartmodel, chartplanetext, pathgeom
 
 
 def place(artist, ax, projection, level, *, ordinate=None):
@@ -258,6 +260,87 @@ class DepthWalls(Artist):
             renderer.close_group("depth_walls")
 
 
+class FloorText(Text):
+    """A label lying in the waterfall floor, spanned by the horizontal and the depth axis.
+
+    Tick labels read horizontally with their upright strokes along the depth axis.
+    The title reads along the depth axis with its upright strokes horizontal. It stays
+    one editable Text; printing and picking use the sheared glyph outlines.
+    """
+
+    def lay_on(self, ax, projection, *, centre=None):
+        """``centre`` marks a title and places its middle from the anchor, in page fractions."""
+        self._floor = ax, projection["offset"], centre
+        if centre:
+            self.set_ha("center")
+            self.set_va("center")
+
+    def _outline(self, renderer):
+        ax, (dx, dy), centre = self._floor
+        here, there = ax.transAxes.transform(((0, 0), (-dx, -dy)))
+        run, rise = (there - here) / np.hypot(*(there - here))
+        turn = math.radians(self.get_rotation())
+        pt = 1 / renderer.points_to_pixels(1)
+        upright = Affine2D().rotate(-turn)
+        # Columns are the images of the glyph's own right and up unit vectors.
+        if centre:
+            theta = math.atan2(rise, run)
+            floor = Affine2D.from_values(run, rise, -1, 0, 0, 0).rotate(turn - theta)
+        else:
+            floor = Affine2D.from_values(1, 0, run, rise, 0, 0)
+        anchor = self.get_transform().transform(self.get_unitless_position())
+        if centre:
+            anchor = anchor + np.multiply(centre, self.figure.bbox.size) * (1, -1)
+        paths = []
+        _, lines, _ = self._get_layout(renderer)
+        for text, _, *start in lines:
+            # 3.10 stores x and y separately. 3.11 groups the baseline pair.
+            x, y = start[0] if len(start) == 1 else start
+            glyphs, _ = chartplanetext._line(text, self.get_fontproperties().copy())
+            if len(glyphs.vertices):
+                x0, y0 = upright.transform((x, y)) * pt
+                placed = (
+                    Affine2D().translate(x0, y0)
+                    + floor
+                    + Affine2D().scale(1 / pt).translate(*anchor)
+                )
+                paths.append(placed.transform_path(glyphs))
+        return Path.make_compound_path(*paths)
+
+    def draw(self, renderer):
+        if not self.get_visible():
+            return
+        self._renderer = renderer
+        path = self._outline(renderer)
+        renderer.open_group("text", gid=self.get_gid())
+        if len(path.vertices):
+            ink = PathPatch(
+                path,
+                transform=IdentityTransform(),
+                linewidth=0,
+                facecolor=self.get_color(),
+                alpha=self.get_alpha(),
+                path_effects=self.get_path_effects(),
+            )
+            ink.set_figure(self.figure)
+            ink.set_clip_on(False)
+            ink.draw(renderer)
+        renderer.close_group("text")
+        self.stale = False
+
+    def get_window_extent(self, renderer=None, dpi=None):
+        if not self.get_visible():
+            return Bbox.unit()
+        fig = pathgeom.root_figure(self.figure)
+        with cbook._setattr_cm(fig, dpi=fig.dpi if dpi is None else dpi):
+            renderer = renderer or self._renderer or fig._get_renderer()
+            path = self._outline(renderer)
+            if len(path.vertices):
+                return path.get_extents()
+            x, y = self.get_transform().transform(self.get_unitless_position())
+            return Bbox.from_bounds(x, y, 0, 0)
+
+
 class DepthEdges(Artist):
     """Projected axis edges and tick labels, attached to the same live XY frame."""
 
@@ -295,7 +378,7 @@ class DepthEdges(Artist):
                     )
                     self.parts.append(line)
                 if size := edge["label_size"]:
-                    label = Text(
+                    label = (FloorText if spec.get("labels_in_plane") else Text)(
                         tx,
                         ty,
                         format(value, ".12g"),
@@ -313,6 +396,8 @@ class DepthEdges(Artist):
                     label.set_transform(
                         offset_copy(ax.transAxes, fig=ax.figure, x=right, y=up, units="points")
                     )
+                    if spec.get("labels_in_plane"):
+                        label.lay_on(ax, spec)
                     self.parts.append(label)
         for part in self.parts:
             part.set_figure(ax.figure)

@@ -18,6 +18,7 @@ class Projection:
     source: str
     grid_planes: tuple[str, ...]
     floor_fill: str | None
+    labels_in_plane: bool
 
     def plane_offset(self, z):
         """Axis fractions relative to the back plane, positive to the right and up."""
@@ -50,8 +51,11 @@ def _grid_planes(raw, start, stop):
             if value >> 24 == 1:
                 fills[plane] = opju.color(struct.pack("<i", value), 0)
     enabled = tuple(plane for key, plane in planes.items() if key in fields)
+    # 键 352 是瀑布图页的“In Plane Z Axis Title”（Origin 2027 切换实测：开 4、关 0）。
+    # 名字只提标题，深度轴的刻度字也一起躺进底面。
+    in_plane = fields.get(352) == 4
     # 只有底面画得出填色；瀑布图页面本来就带坐标轴外观的提示
-    return source, enabled, fills.get("xz")
+    return source, enabled, fills.get("xz"), in_plane
 
 
 def read(raw, start, stop, *, prefixes=opju.framed_prefixes):
@@ -186,6 +190,8 @@ def add_series(
         spec["grid_planes"] = list(projection.grid_planes)
     if projection.floor_fill:
         spec["floor_fill"] = projection.floor_fill
+    if projection.labels_in_plane:
+        spec["labels_in_plane"] = True
     _, a, b = depth_frames[1]
     grid = grid_pen(memoryview(raw)[a:b], layer_scale)
     if grid and grid["visible"]:

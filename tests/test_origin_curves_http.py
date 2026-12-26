@@ -22,6 +22,7 @@ from support.origin_http import (
     post_origin_binding,
     post_origin_copy,
     read_origin_copy,
+    read_without_sample_drawing,
     worksheet_tsv,
 )
 from tavotto import app as m
@@ -764,6 +765,7 @@ def test_archived_scatter_group_keeps_live_cells_and_pens(
     with monkeypatch.context() as old:
         read = m._origin_render
         old.setattr(m, "_origin_render", lambda *a, **kw: read(*a, **kw, native_group_pens=False))
+        read_without_sample_drawing(old)
         file, panel = import_origin_page(client, "old.opju", grouped_worksheet_scatter)
     assert "style_sources" not in panel["chart"]["model"]["series"][1]
     chart = _change_scatter_cell(client, file, panel)
@@ -1621,7 +1623,12 @@ def test_older_column_top_symbols_preview_their_ink_size_before_saving(project, 
     assert saved.status_code == 201, saved.get_json()
 
 
-def test_a_polar_panel_imported_without_outer_ticks_still_saves(project, monkeypatch):
+@pytest.mark.parametrize(
+    "missing", [(), ("angular_rim", "label_box"), ("angular_rim",), ("label_box",)]
+)
+def test_a_polar_panel_saves_whichever_refinements_it_was_imported_with(
+    project, monkeypatch, missing
+):
     client, _ = project
     raw = (Path(__file__).parent / "fixtures/origin/originlab/pColormapLine.opju").read_bytes()
     with monkeypatch.context() as mp:
@@ -1630,14 +1637,24 @@ def test_a_polar_panel_imported_without_outer_ticks_still_saves(project, monkeyp
         def older(*args, **kwargs):
             source, chart, *rest = read(*args, **kwargs)
             for ax in chart["model"]["axes"]:
-                ax.get("polar", {}).pop("angular_rim", None)
+                for field in missing:
+                    ax.get("polar", {}).pop(field, None)
             return source, chart, *rest
 
         mp.setattr(originchart, "import_view", older)
         asset, panel = import_origin_page(client, "Older.opju", raw)
     chart = panel["chart"]
-    edits = [*panel["overrides"], dict(gid="axes_0.xticks", prop="fontsize", value=20)]
+    edits = [
+        *panel["overrides"],
+        dict(gid="axes_0.xticks", prop="fontsize", value=20),
+        dict(gid="axes_0.yticks", prop="fontsize", value=24),
+    ]
     hot = _render(client, chart, edits, file=asset)
+    # 半径标签画在数据之上时改字号仍然生效
+    assert re.search(r"font-size: 24px[^>]*>32<", hot["svg"])
+    if "label_box" not in missing:
+        # 半径标签排在数据之后，画在曲线上面
+        assert hot["svg"].index('id="axes_0.collections_0"') < hot["svg"].index(">32<")
     saved = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
     assert saved.status_code == 201, saved.get_json()
 
@@ -1949,6 +1966,26 @@ def test_old_origin_line_group_still_saves_compatible_edits(project, monkeypatch
 
 
 @pytest.mark.parametrize("project_name", ["gLine", "gLineSymbol"])
+def test_grouped_line_legend_takes_the_native_box(project, project_name):
+    client, _ = project
+    raw = (
+        Path(__file__).parent / "fixtures/origin/originlab" / f"{project_name}.opju"
+    ).read_bytes()
+    source, page = import_origin_page(client, f"{project_name}.opju", raw, statuses=(200, 201))
+    render = _render(client, page["chart"], page["overrides"], file=source)
+    box = next(e for e in render["manifest"]["elements"] if e["gid"] == "axes_0.legend")["bbox"]
+    # Origin 2027 draws this legend 1761 x 676 units on a 6432 x 4923 page (Arial).
+    assert box[2] == pytest.approx(1761 / 6432, rel=0.015)
+    assert box[3] == pytest.approx(676 / 4923, rel=0.015)
+
+
+def _stroke_group(root, gid):
+    """按分组拆开的连线画在 ``<gid>.links``；其余曲线的连线就在自己的组里。"""
+    links = root.find(f".//*[@id='{gid}.links']")
+    return root.find(f".//*[@id='{gid}']") if links is None else links
+
+
+@pytest.mark.parametrize("project_name", ["gLine", "gLineSymbol"])
 def test_origin_lines_follow_noncontiguous_categories_and_keep_native_legend_references(
     project, project_name
 ):
@@ -1966,7 +2003,7 @@ def test_origin_lines_follow_noncontiguous_categories_and_keep_native_legend_ref
         for node in root.iter():
             gid = node.get("id", "")
             if re.fullmatch(r"axes_0\.lines_\d+", gid):
-                path = node.find(f"{NS}path")
+                path = _stroke_group(root, gid).find(f"{NS}path")
                 marks = node.findall(f".//{NS}use")
                 count = (
                     len(marks)
@@ -2029,7 +2066,8 @@ def test_origin_lines_follow_noncontiguous_categories_and_keep_native_legend_ref
         line = root.find(".//*[@id='axes_0.lines_0']")
         sq = line.find(f"{NS}defs/{NS}path")
         assert max(abs(float(v)) for v in NUMBER.findall(sq.get("d"))) == pytest.approx(6.12)
-        ends = [float(v) for v in NUMBER.findall(line.find(f"{NS}path").get("d"))]
+        stroke = _stroke_group(root, "axes_0.lines_0").find(f"{NS}path")
+        ends = [float(v) for v in NUMBER.findall(stroke.get("d"))]
         points = [(float(n.get("x")), float(n.get("y"))) for n in line.findall(f".//{NS}use")]
         assert min(math.dist(ends[:2], centre) for centre in points) == pytest.approx(
             0.82 * 12, abs=1e-5
@@ -2501,7 +2539,7 @@ def test_paired_observations_keep_each_ordinate_through_native_copy(project):
         svg = ET.fromstring(render["svg"])
         rows = [svg.find(f".//*[@id='axes_0.lines_{i}']") for i in range(7)]
         assert all(row is not None and len(list(row.iter(NS + "use"))) == 2 for row in rows)
-        path = rows[2].find(NS + "path")
+        path = _stroke_group(svg, "axes_0.lines_2").find(NS + "path")
         assert "stroke: " + ink in path.get("style").lower()
         xy = [float(v) for v in path.get("d").split() if v not in ("M", "L")]
         # Independent coordinates measured from the free Viewer's vector page, in points.
@@ -2627,9 +2665,10 @@ def test_repeated_well_name_has_two_disconnected_profiles_and_one_legend_key(pro
     asset = response.get_json()
     page = asset["imported_chart"]
     replay = _render(client, page["chart"], page["overrides"], file=asset["id"])
-    group = ET.fromstring(replay["svg"]).find(".//*[@id='axes_0.lines_0']")
+    svg = ET.fromstring(replay["svg"])
+    group = svg.find(".//*[@id='axes_0.lines_0']")
     assert group is not None
-    path = group.find(NS + "path").get("d").split()
+    path = _stroke_group(svg, "axes_0.lines_0").find(NS + "path").get("d").split()
     assert path.count("M") == 2 and path.count("L") == 12
     assert len(list(group.iter(NS + "use"))) == 14
     assert [_values(_element(replay, f"axes_0.legend.texts_{i}"))["text"] for i in (0, 4, 8)] == [
@@ -3001,11 +3040,36 @@ def test_a_panel_imported_with_axes_over_its_data_still_saves(project, monkeypat
             source, chart, *rest = read(*args, **kwargs)
             for ax in chart["model"]["axes"]:
                 ax.pop("data_on_top", None)
+                ax.pop("clip_data", None)
             return source, chart, *rest
 
         mp.setattr(originchart, "import_view", older)
         asset, panel = import_origin_page(client, "Older.opju", raw)
     chart = panel["chart"]
+    edits = [*panel["overrides"], dict(gid="axes_0.xticks", prop="fontsize", value=20)]
+    hot = _render(client, chart, edits, file=asset)
+    saved = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
+    assert saved.status_code == 201, saved.get_json()
+
+
+def test_a_panel_saved_before_the_clip_field_still_saves(project, monkeypatch):
+    """主线时代的面板已经带 data_on_top，只缺裁剪开关。"""
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/xrdpdf.opju").read_bytes()
+    with monkeypatch.context() as mp:
+        read = originchart.import_view
+
+        def older(*args, **kwargs):
+            source, chart, *rest = read(*args, **kwargs)
+            for ax in chart["model"]["axes"]:
+                ax.pop("clip_data", None)
+            return source, chart, *rest
+
+        mp.setattr(originchart, "import_view", older)
+        asset, panel = import_origin_page(client, "Older.opju", raw)
+    chart = panel["chart"]
+    axes = chart["model"]["axes"]
+    assert any("data_on_top" in ax for ax in axes) and not any("clip_data" in ax for ax in axes)
     edits = [*panel["overrides"], dict(gid="axes_0.xticks", prop="fontsize", value=20)]
     hot = _render(client, chart, edits, file=asset)
     saved = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)

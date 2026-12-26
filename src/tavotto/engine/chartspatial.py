@@ -1,6 +1,7 @@
 """Projected worksheet planes for the shared chart renderer."""
 
 import math
+from contextlib import contextmanager
 from functools import cached_property
 
 import numpy as np
@@ -423,6 +424,8 @@ def place(artist, ax, camera, level, *, ordinate=None):
 class _BandEndLabel(Annotation):
     """An upright annotation on the middle of the final vertical edge of a floor fill."""
 
+    white_cell = False
+
     def __init__(self, band, frame, group, item, scale, line=None):
         self.band, self.frame = band, frame
         self.ink_line = line  # set when the project leaves the colour automatic
@@ -451,6 +454,18 @@ class _BandEndLabel(Annotation):
     def set_fontsize(self, value):
         super().set_fontsize(value)
         self.nominal = super().get_fontsize()
+
+    def draw(self, renderer):
+        # Only the ink grows to the font cell; the hit box stays on the letters.
+        patch = self.get_bbox_patch()
+        if not self.white_cell or patch is None:
+            return super().draw(renderer)
+        former = patch.get_boxstyle()
+        patch.set_boxstyle(_font_cell)
+        try:
+            super().draw(renderer)
+        finally:
+            patch.set_boxstyle(former)
 
     def get_fontsize(self):
         # The inspector always edits nominal points, independently of the camera.
@@ -509,6 +524,13 @@ class _BandEndLabel(Annotation):
         return Affine2D.from_values(*(horizontal * unit), *(vertical * unit), *origin)
 
 
+def _font_cell(x0, y0, width, height, mutation_size):
+    """The text's layout box, raised from the letters to the font's ascent."""
+    return Path.unit_rectangle().transformed(
+        Affine2D().scale(width, height + 0.1 * mutation_size).translate(x0, y0)
+    )
+
+
 def add_band_labels(ax, group, ownership, scale):
     frames = dict(ax.projected_artists)
     artists = []
@@ -522,6 +544,12 @@ def add_band_labels(ax, group, ownership, scale):
         label.set_clip_on(False)
         ax.add_artist(label)
         artists.append(label)
+    if artists and chartlooks.applies("band_whiteout"):
+        # As Origin paints them: each name whites out its whole font cell, up to
+        # the ascent, and nearer bands print after the farther ones they cover.
+        for label in artists:
+            label.white_cell = True
+            label.set_zorder(label.get_zorder() + label.band.get_zorder() / 1000)
     return artists
 
 
@@ -836,10 +864,21 @@ class SpatialGuides(Artist):
             elif camera["floor"] != "none" or not chartlooks.applies("bare_floor"):
                 # The floor under two ordinates is a bare fill: its grid stops
                 # short of the ends of the scale and no outline closes them.
+                if right:
+                    unedged = chartlooks.applies("bare_floor")
+                else:
+                    # 坐标轴边线由来源指定时，底面自身不描边，框线只有那几条轴线。
+                    # 有侧墙或背景面的盒子，Origin 照画底面与墙的交线。
+                    unedged = (
+                        camera["floor"] != "none"
+                        and "axis_edges" in camera
+                        and not (camera.get("side_wall") or camera.get("planes"))
+                        and chartlooks.applies("unedged_floor")
+                    )
                 face(
                     [(0, floor, front), (1, floor, front), (1, floor, back), (0, floor, back)],
                     camera["floor"],
-                    **({"edge": "none"} if right and chartlooks.applies("bare_floor") else {}),
+                    **({"edge": "none"} if unedged else {}),
                 )
             elif camera.get("floor_axes", {}).get("frame"):
                 # An enabled plane keeps its border with no fill, in the same
@@ -1194,6 +1233,40 @@ class SpatialGuides(Artist):
             draw_part(collection)
 
 
+class _ScreenTitle(Text):
+    """A screen-facing title whose glyphs follow the camera like all other 3D lettering.
+
+    Origin prints it at its point size times the perspective magnification, which
+    already sets the gap and the offsets. The stored size stays the edited one.
+    """
+
+    nominal_size = None
+
+    @contextmanager
+    def _printed(self):
+        coords = self.get_transform()
+        factor = coords.magnification()
+        if factor == 1 or not chartlooks.applies("title_perspective"):
+            yield
+            return
+        font = self.get_fontproperties()
+        self.nominal_size = font.get_size()
+        font.set_size(self.nominal_size * factor)
+        try:
+            yield
+        finally:
+            font.set_size(self.nominal_size)
+            self.nominal_size = None
+
+    def draw(self, renderer):
+        with self._printed():
+            super().draw(renderer)
+
+    def get_window_extent(self, renderer=None, dpi=None):
+        with self._printed():
+            return super().get_window_extent(renderer, dpi)
+
+
 class _TitlePosition(Affine2DBase):
     """Place ordinary Text at the world midpoint of its own projected axis edge."""
 
@@ -1202,7 +1275,11 @@ class _TitlePosition(Affine2DBase):
         self.ax, self.camera, self.title, self.spec, self.scale = ax, camera, title, spec, scale
         self.set_children(ax.bbox)
 
-    def _frame(self):
+    def magnification(self):
+        """How much the camera enlarges lettering at this title's axis."""
+        return self._frame(sizing=True)
+
+    def _frame(self, *, sizing=False):
         spec = self.spec
         axis = "xyz".index(spec["axis"])
         basis = self.ax.spatial_basis
@@ -1233,6 +1310,8 @@ class _TitlePosition(Affine2DBase):
             if perspective["clip"][0] <= depth <= perspective["clip"][1]:
                 magnification = (distance - 0.5) / depth
                 along_axis = tangent[:2] + eye[:2] * tangent[2] / depth
+        if sizing:
+            return magnification
         gap = spec["tick_gap"] / self.scale
         edges = self.camera.get("spatial_ticks", {}).get("edges")
         # Use the stored spacing until the worksheet's scale is installed.
@@ -1263,7 +1342,7 @@ class _TitlePosition(Affine2DBase):
             # Approximate printed numeric tick widths in em. The axis-format omission
             # remains until native tick formatting and font metrics are both available.
             gap += max((len(f"{v:g}") for v in ticks), default=0) * 0.556 * size / self.scale
-        em = self.title.get_fontsize()
+        em = getattr(self.title, "nominal_size", None) or self.title.get_fontsize()
         scale = magnification * self.ax.figure.dpi / 72
         origin = mid + normal * (gap + em / 2) * scale
         basis = np.column_stack((normal, along_axis)) * (em * scale)
@@ -1464,5 +1543,7 @@ def add_titles(ax, camera, titles, metadata, scale):
             parse_math=False,
         )
         title.set_transform(_TitlePosition(ax, camera, title, spec, scale))
+        if "perspective" in camera:
+            title.__class__ = _ScreenTitle
         artists.append(title)
     return artists

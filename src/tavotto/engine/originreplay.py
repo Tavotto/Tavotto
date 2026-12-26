@@ -61,6 +61,21 @@ def drawn_like(chart, like):
             axis["id"], {}
         ).get(title, {}):
             axis[title] = {k: v for k, v in axis[title].items() if k != "lift_em"}
+    for axis in model["axes"]:
+        stored = stored_axes.get(axis["id"], {}).get("tick_marks", {})
+        marks = axis.get("tick_marks", {})
+        thin = {
+            k
+            for k, v in marks.items()
+            if "width" in v and "color" not in v and "width" not in stored.get(k, v)
+        }
+        if thin:
+            # 早先没给无轴对象的刻度线读线宽的归档，仍按默认线宽重读；来自轴对象
+            # 的刻度线带颜色，它们的线宽要照实读回（可能是刚写进副本的新值）。
+            axis["tick_marks"] = {
+                k: {n: x for n, x in v.items() if n != "width" or k not in thin}
+                for k, v in marks.items()
+            }
     if "long_minus" not in like:
         # 那时曲面、环形色标的负号不跟页面开关走：按归档自己存的写法。
         model["series"] = copy.deepcopy(model["series"])
@@ -93,6 +108,8 @@ class _Standalone:
     native_band_opacity: bool = True
     native_plot_order: bool = True
     native_symbols: bool = True
+    native_pen_floor: bool = True
+    native_key_margins: bool = True
     native_frame: bool = True
     native_vertex_titles: bool = True
 
@@ -174,14 +191,18 @@ class ReadOptions(_Standalone):
     native_angular_ticks: bool = True
     native_angular_rim: bool = True
     native_data_on_top: bool = True
+    native_clip_data: bool = True
+    native_grid_on_top: bool = True
     native_radial_grid: bool = True
     native_outer_ticks: bool = True
+    native_label_box: bool = True
     native_stroked_heads: bool = True
     native_cell_strokes: bool = True
     native_interval_pens: bool = True
     native_flat_ramps: bool = True
     native_profile_means: bool = True
     native_waterfall_planes: bool = True
+    native_depth_plane: bool = True
     legacy_caption_mode: str | None = None
 
     def for_composite(self):
@@ -253,6 +274,7 @@ def annotation_options(model):
         native_angular_rim=any("rim" in p.get("angular_ticks", {}) or "rulers" in p for p in polar),
         native_radial_grid=any("radial_grid" in p for p in polar),
         native_outer_ticks=any("angular_rim" in p for p in polar),
+        native_label_box=any("label_box" in p for p in polar),
         native_stroked_heads=any("filled_head" in s.get("event_span", {}) for s in series),
         native_interval_pens=not any(
             {"baseline_column", "bar_volume"} <= s.keys()
@@ -266,6 +288,8 @@ def annotation_options(model):
         ),
         native_profile_means=any(s["id"] == "profile_means" for s in series),
         native_data_on_top=any("data_on_top" in ax for ax in model["axes"]),
+        native_clip_data=any("clip_data" in ax for ax in model["axes"]),
+        native_grid_on_top=any("grid_on_top" in ax for ax in model["axes"]),
     )
 
 
@@ -445,6 +469,8 @@ def _axis_options(axes, texts):
             for ax in axes
             for edge in ax.get("depth_projection", {}).get("edges", {}).values()
         ),
+        # 只有开着该项的页面才写这个键；没有它的存档按正放的字重读。
+        native_depth_plane=any("labels_in_plane" in ax.get("depth_projection", {}) for ax in axes),
         native_front_ticks=any("front_ticks" in camera for camera in cameras),
         # Earlier layouts omitted dormant grids; visible native lines still have to agree.
         hidden_grids="gridlines" in first,
@@ -534,6 +560,11 @@ def archive_options(embedded, displayed):
         **_source_options(embedded),
         **_axis_options(displayed["axes"], texts),
         native_cartesian_scale=True,
+        # Text legends always had their margin; other keys gained it later.
+        native_key_margins=any(
+            leg.get("frame_outset") and "label_metrics" not in leg
+            for leg in embedded["binding"].get("legend", ())
+        ),
         # 更早导入的分类极坐标层没有套用层缩放，重读时照旧。
         native_polar_scale=any(
             {"layer_scale", "category_rim"} & a.get("polar", {}).keys() for a in displayed["axes"]
@@ -550,6 +581,9 @@ def archive_options(embedded, displayed):
             if (spec := s.get("image_spec"))
         ),
         native_row_positions=any("row_x_start" in s for s in series),
+        native_pen_floor=any(
+            "min_stroke" in mark for s in series for mark in s.get("marker_geometry", ())
+        ),
         native_column_widths=any("bar_width_fraction" in s.get("style", {}) for s in series),
         native_column_bodies=any(
             s["kind"] == "bar" and "visible" in s.get("style", {}) for s in series
@@ -677,6 +711,12 @@ def _legend_layout(leg, previous, displayed, boxes):
         and previous.get("handle_height") == displayed.get("handle_height") == _TEXT_LINE_KEY
     ):
         updates["handle_height"] = height
+    # How a key is painted follows the panel: offer it where the saved one predates it.
+    updates.update(
+        (k, leg[k])
+        for k in ("sample_ink", "row_offset", "sample_box")
+        if k in leg and k not in previous and k not in displayed
+    )
     return updates
 
 
@@ -768,6 +808,9 @@ class ArchivedPage:
                 restored[field] = old[field]
             else:
                 restored.pop(field, None)
+        for added in ("sample_ink", "row_offset", "sample_box"):
+            if added not in old and added not in self.displayed.get(key, {}):
+                restored.pop(added, None)
         if key in self.metric_ids:
             restored.pop("label_metrics", None)
         return restored

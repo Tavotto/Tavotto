@@ -107,6 +107,9 @@ _WATERFALL_TITLE_LIFT_EM = 0.49
 
 #: The plot library's own sample length, stated where the saved box sizes the rows.
 ROW_BOX_SAMPLE = 2.0
+#: Four thousandths of the font size at 86 in the paint record hold the space
+#: Origin paints around the saved box; 124 is one eighth of the text size.
+_KEY_MARGINS = bytes.fromhex("7c007c007c007c00")
 #: Origin saves a legend box one text line high per row and as wide as its text:
 #: up to 1.21 times the font size and the text width in every verified project.
 #: Saving an old project again can reset the layer scale to 1 yet leave the box
@@ -152,6 +155,16 @@ class LegendBox:
     layer_rect: tuple[float, ...] | None = None
     #: The layer scale the saved box was measured at though Origin does not apply it.
     stale_scale: float | None = None
+    #: The margin painted outside a row box, in em. ``fit_legend`` draws that far
+    #: inside the saved top left corner, so the writer takes it off again.
+    margin_em: float = 0.0
+    #: A row box: its rows fill the saved rectangle, so the writer resizes it
+    #: with the font. Reading it back is unaffected.
+    rows_fill: bool = False
+
+    @property
+    def page(self):
+        return self.page_width, self.page_height
 
     def height_units(self, element):
         # The rectangle stores all authored rows, even while some collapse
@@ -165,6 +178,23 @@ def _title_style(raw, record):
     return opju.sparse(memoryview(raw)[start : start + size], 0, 103, minimum=6)
 
 
+def _key_margins(raw, record):
+    return _title_style(raw, record)[86:94] == _KEY_MARGINS
+
+
+# Rectangular samples follow the legend font's line. The row heights were measured
+# on Viewer exports, which fit a 1.33 em line (Segoe UI, inferred from the ratio);
+# the sample itself is drawn for Arial (1.149 em).
+_SAMPLE_INK = 1.149 / 1.33
+# Origin centres a row on the font's whole line (Arial .905 up, .212 down). The plot
+# library centres it on the extent of "lp" (.716, .207): this far higher, in em.
+# Names also start a little further from their keys than the fitted gap puts them.
+# Values: names to the right, rows downwards, both in em.
+_ROW_BOX_OFFSET = (0.08, ((0.905 - 0.212) - (0.716 - 0.207)) / 2)
+# A row box pads its keys less across than down: Origin's samples are a tenth longer
+# than the editable length, centred a little right, and rectangles as high as beside
+# any other name. Values: shift in em, length factor, rectangle height in em.
+_ROW_BOX_SAMPLE_BOX = (0.045, 1.1, 1.09 * _SAMPLE_INK)
 _SECTOR_KEY_HEIGHT = 1.09
 _SECTOR_BORDER_PAD = 0.025
 
@@ -264,6 +294,7 @@ def _sector_legend(raw, notes, series, columns, *, unit, page, frame_rect, scale
         anchor=placement,
         handle_height=(_SECTOR_KEY_HEIGHT - 0.35 * 0.7) / 0.65,
         label_metrics="typographic",
+        sample_ink=_SAMPLE_INK,
     )
     style = dict(
         fontsize=size * scale,
@@ -2210,7 +2241,14 @@ def _read_layer(
             ax["polar"]["layer_scale"] = polar_scale
     elif polar:
         ax.update(
-            originpolar.projection(raw, start, stop, layer, outer_ticks=reader.native_outer_ticks)
+            originpolar.projection(
+                raw,
+                start,
+                stop,
+                layer,
+                outer_ticks=reader.native_outer_ticks,
+                label_box=reader.native_label_box,
+            )
         )
     if ternary:
         if cyclic:
@@ -3124,6 +3162,10 @@ def _read_layer(
         ax["gridlines"] = gridlines
         # Origin measures grid dashes on the page grid, not in pen widths.
         planar = not waterfall and (radial_bubbles or not (polar or spatial))
+        # 图层开关“网格线画在数据之上”（Grid on Top of Data）：置位 0x04。
+        on_top = planar and not radial_bubbles and not coordinate_system and layer[104] & 4
+        if on_top and reader.native_grid_on_top:
+            ax["grid_on_top"] = True
         # A waterfall floor takes the page pen only where a dashed grid is actually drawn.
         floor_dashes = (
             waterfall
@@ -3540,6 +3582,16 @@ def _read_layer(
                     layout.setdefault("unshared_tick_styles", set()).update(
                         (dimension, prop) for prop in conflicts
                     )
+            if cartesian is None or not cartesian.edges:
+                # 没有轴对象的图层（多见于右轴），刻度线与轴线同用边框记录里的笔宽。
+                for level, group in marks.items():
+                    pens = {
+                        opju.uint16(frame, 21) / 500
+                        for side, frame in (("near", near), ("far", far))
+                        if group[side]
+                    }
+                    if len(pens) == 1 and 0 not in pens:
+                        widths[level] = pens.pop()
             if reader.native_tick_marks:
                 mark_lengths[dimension] = arm_length
                 if reader.native_tick_styles:
@@ -5505,6 +5557,8 @@ def _read_layer(
             unit,
             projection_scale,
         )
+        if not reader.native_depth_plane:
+            ax["depth_projection"].pop("labels_in_plane", None)
         if not reader.native_depth_label_shift:
             for edge in ax["depth_projection"].get("edges", {}).values():
                 edge.pop("label_shift_em", None)
@@ -6808,13 +6862,17 @@ def _read_layer(
                 line_options["marker_geometry"] += [m for m in profile if m["shape"] != "*"]
                 style["markeredgewidth"] = 0
             elif grouped_solid and typ == 202:
-                profile = originrowgroups.grouped_marker_profile(r)
+                profile = originrowgroups.grouped_marker_profile(
+                    r, pen_floor=reader.native_pen_floor
+                )
                 if asterisk := line_options.get("marker_geometry"):
                     profile = asterisk + [m for m in profile if m["shape"] != "*"]
                 line_options["marker_geometry"] = profile
             elif measured_symbol is not None and "marker_geometry" not in line_options:
                 line_options["marker_geometry"] = originrowgroups.marker_profile(
-                    measured_symbol, _star_code(reader, star_native)
+                    measured_symbol,
+                    _star_code(reader, star_native),
+                    pen_floor=reader.native_pen_floor,
                 )
             if (
                 style.get("marker") == "*"
@@ -6854,7 +6912,9 @@ def _read_layer(
                 continue
             if not reader.archived_scatter_defaults:
                 scatter["marker_geometry"] = originrowgroups.marker_profile(
-                    plot_header, _star_code(reader, star_codes[scatter["id"]])
+                    plot_header,
+                    _star_code(reader, star_codes[scatter["id"]]),
+                    pen_floor=reader.native_pen_floor,
                 )
             owner = "series:" + scatter["id"]
             for key, at in (("color", 306), ("markerfacecolor", 302), ("markeredgecolor", 306)):
@@ -7568,10 +7628,14 @@ def _read_layer(
             # Arial samples saved by 10.4 show a key 1.01 em high.
             line = 0.95 if style_104 and column_keys else 1.09
             placement["handle_height"] = (line - 0.35 * 0.7) / 0.65
+            if line != 0.95:
+                placement["sample_ink"] = _SAMPLE_INK
             if boxed_keys:
+                # Flat column keys pad their own box up to the saved margin.
                 placement["frame_outset"] = 0.125 if plane_rows else 0.0
         elif paired_sample:
             placement["handle_height"] = (0.87 - 0.35 * 0.7) / 0.65
+            placement["sample_ink"] = _SAMPLE_INK
             # The frame on connected columns expands outside the anchor.
             # Adding ink does not shift the keys or their captions.
             painted = [0.25, 0.125, 0, 0]
@@ -7585,6 +7649,33 @@ def _read_layer(
             # frame can differ from the box in the author's saved page preview.
             diagnostics.append("text_appearance")
             placement["axes"] = ax["id"]
+        bubble_keys = bool(
+            radial_bubbles
+            and anchor is None
+            and not placement
+            and len(items) > 1
+            and all("member" in item for item in items)
+            and 0 <= originrowgroups.bubble_key_spacing(legrect[3], size, len(items)) <= 10
+        )
+        if bubble_keys:
+            padding = originrowgroups.BUBBLE_KEY_PADDING
+            placement = dict(
+                anchor="upper left",
+                handle_height=(originrowgroups.BUBBLE_KEY_HEIGHT - 0.35 * 0.7) / 0.65,
+                row_padding=dict(clear=padding, painted=padding),
+            )
+        # Line samples of a grouped legend have their own box metrics.
+        line_keys = bool(
+            placement
+            and all("member" in item for item in items)
+            and {s["kind"] for s in series if s["id"] in {i.get("series") for i in items}}
+            == {"line"}
+            and not (row_profiles or bar_sample or paired_sample or arrow_sample or text_sample)
+            and not (image_key or inline or component_keys or font_scaled)
+        )
+        if line_keys:
+            headroom = [0, originrowgroups.LINE_KEY_HEADROOM, 0, 0]
+            placement["row_padding"] = dict(clear=headroom, painted=headroom)
         legends.append(dict(id="main", node="legend", rect=legrect, entries=items, **placement))
         if inline:
             patch("axes_0.legend", "ncol", len(items))
@@ -7700,6 +7791,10 @@ def _read_layer(
             # predate changes to both the font and the worksheet categories.
             remember("axes_0.legend", "fontsize", legend_payload, 4, "legend_size")
             spacing.update(originrowgroups.legend_style(border, marker_only=row_profiles))
+            if line_keys:
+                spacing.update(originrowgroups.LINE_KEY_STYLE)
+            if row_profiles and reader.native_key_margins and _key_margins(raw, legend_payload):
+                legends[-1]["frame_outset"] = 0.125
         native_frame_paints = (
             scale_owners
             or paired_sample
@@ -7803,6 +7898,22 @@ def _read_layer(
             and spacing.get("handletextpad") == spacing.get("borderpad") == 0
         ):
             spacing["handlelength"] = ROW_BOX_SAMPLE
+            if fields is not None and ("axes_0.legend", "fontsize") not in fields:
+                remember("axes_0.legend", "fontsize", legend_payload, 4, "legend_size")
+            kinds = {s["id"]: s["kind"] for s in series}
+            keys = {kinds.get(item.get("series")) for item in items}
+            # Columns sharing a layer with another plot type draw a smaller key,
+            # by a rule not read from the record: leave their rows as they were.
+            if "bar" not in keys or len(plot_types) == 1:
+                legends[-1]["row_offset"] = list(_ROW_BOX_OFFSET)
+                if keys <= {"line", "scatter"} or keys == {"bar"}:
+                    legends[-1]["sample_box"] = list(_ROW_BOX_SAMPLE_BOX)
+            if frame_on and reader.native_key_margins and _key_margins(raw, legend_payload):
+                legends[-1]["frame_outset"] = 0.125
+            if layout is not None:
+                margin = legends[-1].get("frame_outset", 0)
+                # The box sizes the rows, so a new font size needs a new box.
+                layout["legend"] = replace(layout["legend"], margin_em=margin, rows_fill=True)
         # Such a layer's saved box keeps the scaled size even though Origin draws
         # the legend unscaled, so a visible frame must not be stretched to it: the
         # saved text's one space is all that separates sample and label.
@@ -7816,6 +7927,17 @@ def _read_layer(
             spacing["handletextpad"] = originlegend.SPACE_EM
             if layout is not None:
                 layout["legend"] = replace(layout["legend"], stale_scale=native_scale)
+        if bubble_keys:
+            spacing.update(originrowgroups.BUBBLE_KEY_STYLE)
+            spacing["labelspacing"] = originrowgroups.bubble_key_spacing(
+                legrect[3], size, len(items)
+            )
+            if layout is not None:
+                # The row pitch is read from the box height, as in a row box, and
+                # the rows hang from the saved top left corner.
+                layout["legend"] = replace(
+                    layout["legend"], rows_fill=True, anchor_corner="upper left"
+                )
         # A box with neither brush nor a visible pen is no box.
         if not image_key:
             if (
@@ -8079,6 +8201,11 @@ def _read_layer(
                 "text",
                 {"id": sid, "x": str(left), "y": str(y), "font-size": str(size), "fill": color},
             ).text = text
+            if depth_title and ax["depth_projection"].get("labels_in_plane"):
+                # Origin centres the turned title on its saved box. Keep that centre
+                # as a page fraction from the anchor, which the reader can move.
+                centre = [width / 2 / w, (height / 2 - drop) / h]
+                ax["depth_projection"].setdefault("plane_titles", {})[sid] = centre
             item = dict(id=sid, node=sid, x=left, y=y, text=text, fontsize=size, color=color)
             if caption_parts is not None:
                 item.update(
@@ -8439,6 +8566,10 @@ def _read_layer(
     if not coordinate_system and not layer[104] & 8 and reader.native_data_on_top:
         for axis in axes:
             axis["data_on_top"] = True
+            # “数据裁剪到图框”开着（置位 0x20）：贴边符号照 Origin 在框线处裁掉。
+            # 只置 0x01 的图层仍整枚画出。
+            if layer[138] & 0x20 and not radial_bubbles and reader.native_clip_data:
+                axis["clip_data"] = True
     return originlayers.bound_page(
         root,
         engine,
@@ -8639,10 +8770,34 @@ def _data_frame(layer):
 
 
 def fit_legend(legend, edits, measure_legends, frame, legend_box, gid):
+    """Fit the shared legend, keeping a painted margin inside the saved top left corner."""
+    fitted = _fit_legend_box(legend, edits, measure_legends, frame, legend_box, gid)
+    own = {e["prop"]: e["value"] for e in edits if e["gid"] == gid}
+    margin = legend.get("frame_outset", 0) * own.get("fontsize", 0)
+    if not margin or not _row_box(own):
+        return fitted
+    return [
+        with_patch_value(
+            e, [e["value"][0] + margin / frame["w_pt"], e["value"][1] + margin / frame["h_pt"]]
+        )
+        if e["gid"] == gid and e["prop"] == "loc_frac"
+        else e
+        for e in fitted
+    ]
+
+
+def _row_box(own):
+    return own.get("handlelength") == ROW_BOX_SAMPLE and own.get("borderpad") == 0
+
+
+def _fit_legend_box(legend, edits, measure_legends, frame, legend_box, gid):
     """Place the shared legend using its native anchor, spacing and rendered text metrics."""
+    own = {e["prop"]: e["value"] for e in edits if e["gid"] == gid}
+    row_box = _row_box(own)
     if legend.get("anchor") and (
         "handle_height" in legend
-        or "frame_outset" in legend
+        # A row box keeps its saved rectangle; its margin only moves the paint.
+        or ("frame_outset" in legend and not row_box)
         or all("member" in entry for entry in legend["entries"])
     ):
         return edits
@@ -8650,9 +8805,7 @@ def fit_legend(legend, edits, measure_legends, frame, legend_box, gid):
     measured = element["bbox"]
     w, h = frame["w_pt"], frame["h_pt"]
     left, top, width, height = legend["rect"]
-    own = {e["prop"]: e["value"] for e in edits if e["gid"] == gid}
     font = own["fontsize"]
-    row_box = own.get("handlelength") == ROW_BOX_SAMPLE and own.get("borderpad") == 0
     outgrown = (
         row_box
         and height > OUTGROWN_BOX * font * len(legend["entries"])

@@ -212,6 +212,11 @@ def symbol_thickness(header):
     return code / 200
 
 
+# Origin draws no symbol outline thinner than one unit of its page pen, 1/300 inch
+# (measured on vector exports of symbols from 2 to 25 pt).
+MIN_SYMBOL_PEN = 72 / 300
+
+
 def independent_symbol(r):
     return r[24] in (0, 1) and not (r[6] & 48) and not any(r[386:390])
 

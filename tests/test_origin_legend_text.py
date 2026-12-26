@@ -335,3 +335,29 @@ def test_one_paint_of_a_visible_frame_can_be_changed_alone(project, name):
                 assert after[other].lower() == wanted.lower(), (prop, other)
             else:
                 assert after[other] == pytest.approx(wanted, abs=2e-3), (prop, other)
+
+
+@pytest.mark.parametrize(
+    ("name", "page"),
+    [
+        ("BarStyle", "Graph1"),
+        ("PStackedBarMap", "Graph1"),
+        ("StackedBarMap", "Graph1"),
+        ("Tripartite", "Graph1"),
+        ("RadialBub", "Graph1"),
+    ],
+)
+def test_a_row_box_legend_still_saves_after_its_font_size_changes(project, name, page):
+    client, _ = project
+    raw = (IRIS.parent / "originlab" / f"{name}.opju").read_bytes()
+    panel = _open(client, raw, name, page)
+    size = _values(_element(_view(client, panel), LEGEND))["fontsize"]
+    patched = {
+        **panel,
+        "patches": [*panel["patches"], dict(gid=LEGEND, prop="fontsize", value=size + 3)],
+    }
+    view = _view(client, patched)
+    restored = _open(client, _save(client, patched, view), "copy", page)
+    reopened = _element(_view(client, restored), LEGEND)
+    assert _values(reopened)["fontsize"] == pytest.approx(size + 3, abs=0.06)
+    assert reopened["bbox"] == pytest.approx(_element(view, LEGEND)["bbox"], abs=2e-3)

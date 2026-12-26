@@ -151,8 +151,10 @@ def test_quarter_tick_anchor_tracks_rotation_size_and_arm_after_legacy_preview(
     # distinct alignments across the transition, even after changing font size.
     for angle, size, anchor, point in (
         (22, 18, "middle", (1403, 4473, 750)),
-        (23, 18, "end", (1063, 4643, 750)),
-        (-25, 18, "start", (1643, 4348, 750)),
+        # 斜向两组取自 Origin 2027 的 SVG 导出（本用例写回的同一份工程），
+        # 比原来 Viewer 10.4 的值 (1063, 4643)、(1643, 4348) 差 (+5, +23)、(-11, +22)。
+        (23, 18, "end", (1068, 4666, 750)),
+        (-25, 18, "start", (1632, 4370, 750)),
         (70, 10, "end", (1583, 4626, 420)),
     ):
         hot, edits = render(angle, size)
@@ -507,8 +509,10 @@ def test_iris_bottom_title_follows_rotated_tick_labels_and_saves(project):
     # half-sector boundaries the sign changes which alignment wins the tie.
     for angle, anchor, x, y in (
         (22.5, "middle", 1432, 4417),
-        (-22.5, "start", 1422, 4387),
-        (67.5, "end", 1552, 4546),
+        # 这两组落在斜向扇区，取自 Origin 2027 的 SVG 导出；Viewer 10.4 原值
+        # (1422, 4387)、(1552, 4546)，差 (-12, +29)、(+28, +14)。
+        (-22.5, "start", 1410, 4416),
+        (67.5, "end", 1580, 4560),
         (-67.5, "start", 1426, 4238),
         (180, "middle", 1630, 4258),
     ):
@@ -529,9 +533,12 @@ def test_iris_bottom_title_follows_rotated_tick_labels_and_saves(project):
         auto_y = _element(automatic, title)["anchor"][1]
         svg = ET.fromstring(automatic["svg"])
         label = svg.find(f".//*[@id='{title}']/{NS}text")
-        tick = {45: ("end", 1422, 4545), -45: ("start", 1363, 4348), 90: ("end", 1561, 4489)}
+        # ±45° 取自 Origin 2027 的 SVG 导出：刻度字 Viewer 10.4 原值 (1422, 4545)、
+        # (1363, 4348)，差 (+22, +23)、(-21, +22)。
+        tick = {45: ("end", 1444, 4568), -45: ("start", 1342, 4370), 90: ("end", 1561, 4489)}
         _assert_bottom_tick_baseline(svg, "4.5", angle, *tick[angle], 278)
-        # These are the vector baselines from Viewer 10.4 at 600 dpi.
+        # Vector baselines from Viewer 10.4 at 600 dpi. Origin 2027 puts the ±45 title
+        # 48 units lower; this renderer still follows the Viewer there.
         assert float(label.get("y")) == pytest.approx(baseline * 0.12, abs=0.75)
         if position is not None:
             edits.append(dict(gid=title, prop="pos_frac", value=position))
@@ -2016,6 +2023,175 @@ def test_a_faded_box_with_a_border_asks_before_saving(project):
     shown = _view(client, accepted)
     cold = _view(client, _open(client, _save(client, accepted, shown), "copy"))
     assert cold["svg"] == shown["svg"]
+
+
+def _rendered(client, name, page):
+    raw = (Path(__file__).parent / "fixtures/origin" / name).read_bytes()
+    asset = client.post(f"/api/assets/import?name=x.opju&page={page}", data=raw).get_json()
+    panel = asset["imported_chart"]
+    hot = _render(client, panel["chart"], panel["overrides"], file=asset["id"])
+    return panel["chart"]["model"], list(ET.fromstring(hot["svg"]).iter())
+
+
+def test_heatmap_grid_set_above_the_data_is_not_covered_by_its_cells(project):
+    client, _ = project
+    model, elements = _rendered(client, "originlab/HeatmapLabel.opju", "Graph2")
+    assert any(ax.get("grid_on_top") for ax in model["axes"])
+    grids = [i for i, e in enumerate(elements) if (e.get("id") or "").startswith("tv-grid-")]
+    fills = [
+        max(i for i, e in enumerate(elements) if e in set(group.iter()))
+        for group in elements
+        if re.fullmatch(r"axes_\d+\.fill_\d+", group.get("id") or "")
+    ]
+    assert grids and fills and min(grids) > max(fills)
+
+
+def test_no_grid_line_is_ruled_along_an_axis_end_that_has_no_frame(project):
+    client, _ = project
+    model, elements = _rendered(client, "originlab/gradbars.opju", "Graph1")
+    assert not any(ax.get("grid_on_top") for ax in model["axes"])
+    lines = [
+        float(path.get("d").split()[2])
+        for group in elements
+        if (group.get("id") or "").startswith("tv-grid-y")
+        for path in group.iter(f"{NS}path")
+    ]
+    # 四行之间三条，加上被 X 轴线盖住的底端一条；没有框线的顶端那条 Origin 不画。
+    top = model["axes"][0]["rect"][1]
+    assert len(lines) == 4 and min(lines) > top + 1
+
+
+def test_marker_only_group_legend_frame_ends_inside_the_page_without_moving_the_legend(project):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/Schoeller.opju").read_bytes()
+    asset = client.post("/api/assets/import?name=x.opju&page=Graph3", data=raw).get_json()
+    panel = asset["imported_chart"]
+    hot = _render(client, panel["chart"], panel["overrides"], file=asset["id"])
+    svg = ET.fromstring(hot["svg"])
+    [group] = [g for g in svg.iter() if g.get("id") == "axes_0.legend"]
+    frame = next(group.iter(f"{NS}path"))
+    right = max(float(v) for v in re.findall(r"[-\d.]+", frame.get("d"))[::2])
+    page = float(svg.get("viewBox").split()[2])
+    legend = next(e for e in hot["manifest"]["elements"] if e["gid"] == "axes_0.legend")
+    # 图例盒（选中框、拖动、存回读到的位置）仍是对称内边距的那一个；只有画出的框收回右边。
+    box_right = (legend["bbox"][0] + legend["bbox"][2]) * page
+    assert box_right - right == pytest.approx((0.34 - 0.125) * 18, abs=0.05)
+    assert right < page < box_right
+
+
+@pytest.mark.parametrize(
+    ("name", "clipped"),
+    [("originlab/clusterellipse.opju", [True]), ("originlab/xrdpdf.opju", [True, False])],
+)
+def test_edge_symbols_are_cut_at_the_frame_only_where_the_layer_clips_data(project, name, clipped):
+    # Origin 里实测：“数据裁剪到图框”开着时，压在坐标范围端点上的符号被框线切掉一半；
+    # xrdpdf 下层没开，基线上的三角整枚伸到框外。
+    client, _ = project
+    model, elements = _rendered(client, name, "Graph1")
+    assert [ax.get("clip_data", False) for ax in model["axes"]] == clipped
+    parents = {child: parent for parent in elements for child in parent}
+    cut = {}
+    for use in (e for e in elements if e.tag.endswith("}use")):
+        node, clip, owner = use, bool(use.get("clip-path")), None
+        while node in parents:
+            node = parents[node]
+            clip |= bool(node.get("clip-path"))
+            owner = owner or re.match(r"axes_(\d+)\.lines_", node.get("id") or "")
+        if owner:
+            cut.setdefault(int(owner[1]), set()).add(clip)
+    assert cut and all(found == {clipped[axis]} for axis, found in cut.items())
+    assert (False in clipped) == any(False in found for found in cut.values())
+
+
+def test_a_grouped_line_plot_paints_every_symbol_after_every_line(project):
+    # 一个数据绘图按分组拆成几条线：Origin 里后一组的连线不压前一组的方块。
+    client, _ = project
+    _, elements = _rendered(client, "originlab/gLineSymbol.opju", "Graph1")
+    order = [e.get("id") or "" for e in elements]
+    links = [i for i, g in enumerate(order) if re.fullmatch(r"axes_0\.lines_\d+\.links", g)]
+    lines = [i for i, g in enumerate(order) if re.fullmatch(r"axes_0\.lines_\d+", g)]
+    assert len(lines) == len(links) == 4 and max(links) < min(lines)
+    # 符号留在线自己的组里，连线那一组不带符号
+    for found, group in ((False, links), (True, lines)):
+        for i in group:
+            assert any(e.tag.endswith("}use") for e in elements[i].iter()) is found
+
+
+@pytest.mark.parametrize(
+    ("name", "walled"),
+    [("originlab/3DXRDBW.opju", False), ("originlab/glStackedLineSymb.opju", True)],
+)
+def test_an_open_3d_floor_is_a_bare_fill(project, name, walled):
+    # 轴线由来源指定的开口底面，Origin 只铺色；有墙的盒子照画交线。
+    client, _ = project
+    _, elements = _rendered(client, name, "Graph1")
+    floors = [e.get("style") for e in elements if "fill: #ebebeb" in (e.get("style") or "").lower()]
+    assert floors and all(("stroke:" in style) == walled for style in floors)
+
+
+def test_y_title_clears_the_end_label_of_a_log_axis_stored_a_hair_past_it(project):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/LogLog.opju").read_bytes()
+    response = client.post("/api/assets/import?name=loglog.opju&page=Graph2", data=raw)
+    assert response.status_code == 201, response.get_json()
+    asset, imported = response.get_json()["id"], response.get_json()["imported_chart"]
+    chart = imported["chart"]
+    # The saved lower limit is 0.001000000000000001; the 0.001 label is still drawn.
+    assert chart["model"]["axes"][0]["ylim"][0] > 0.001
+    elements = _render(client, chart, imported["overrides"], file=asset)["manifest"]["elements"]
+    boxes = {e["gid"]: e.get("bbox") for e in elements}
+    title, labels = boxes["axes_0.ylabel"], boxes["axes_0.yticks"]
+    assert title[0] + title[2] < labels[0]
+
+
+def test_grouped_profile_symbols_stay_over_the_lines_after_composing(project):
+    # 合成时数据组按角色搬位置，另画的连线组要跟着走。
+    client, _ = project
+    _, elements = _rendered(client, "originlab/Schoeller.opju", "Graph3")
+    order = [e.get("id") or "" for e in elements]
+    lines = [i for i, g in enumerate(order) if re.fullmatch(r"axes_0\.lines_\d+", g)]
+    links = [i for i, g in enumerate(order) if re.fullmatch(r"axes_0\.lines_\d+\.links", g)]
+    # lines_9 是另一个数据绘图（均值符号），排在这组之前
+    assert len(links) == 9 and max(links) < min(i for i in lines if i > min(links))
+
+
+@pytest.mark.parametrize("hidden", [0, 3])
+def test_hiding_one_grouped_line_takes_only_its_own_line_and_symbols(project, hidden):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/gLineSymbol.opju").read_bytes()
+    asset = client.post("/api/assets/import?name=x.opju&page=Graph1", data=raw).get_json()
+    panel = asset["imported_chart"]
+    edits = [*panel["overrides"], dict(gid=f"axes_0.lines_{hidden}", prop="visible", value=False)]
+    svg = ET.fromstring(_render(client, panel["chart"], edits, file=asset["id"])["svg"])
+    drawn = {}
+    for group in svg.iter():
+        if found := re.fullmatch(r"axes_0\.lines_(\d+)(\.links)?", group.get("id") or ""):
+            tag = "path" if found[2] else "use"
+            if any(e.tag.endswith("}" + tag) for e in group.iter()):
+                drawn.setdefault(int(found[1]), set()).add(tag)
+    assert drawn == {i: {"path", "use"} for i in range(4) if i != hidden}
+
+
+def test_a_grouped_line_carries_its_links_group_wherever_the_line_is_addressed(project):
+    # 画布即时预览按 svg_targets 改节点；导出的 SVG 里每个数据点只有一个符号。
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/gLineSymbol.opju").read_bytes()
+    asset = client.post("/api/assets/import?name=x.opju&page=Graph1", data=raw).get_json()
+    panel = asset["imported_chart"]
+    hot = _render(client, panel["chart"], panel["overrides"], file=asset["id"])
+    for i in range(4):
+        gid = f"axes_0.lines_{i}"
+        wanted = [f"{gid}.links", gid]
+        assert hot["manifest"]["svg_targets"][gid] == {"transform": wanted, "style": wanted}
+    svg = ET.fromstring(hot["svg"])
+    counts = [
+        sum(e.tag.endswith("}use") for e in group.iter())
+        for i in range(4)
+        for group in [svg.find(f".//*[@id='axes_0.lines_{i}']")]
+    ]
+    assert counts == [10, 10, 9, 9]
+    lines = [e for e in svg.iter() if re.fullmatch(r"axes_0\.lines_\d+(\.links)?", e.get("id", ""))]
+    assert sum(e.tag.endswith("}use") for group in lines for e in group.iter()) == sum(counts)
 
 
 def _values_of(view):

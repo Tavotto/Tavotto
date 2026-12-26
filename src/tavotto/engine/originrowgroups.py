@@ -93,7 +93,7 @@ def stroke_markers(shapes, pen=0.08):
     return markers
 
 
-def marker_profile(header, star_code):
+def marker_profile(header, star_code, *, pen_floor=False):
     """Keep the stroke independent of a solid symbol's switch to a separate fill."""
     code = header[24]
     pen = opju.symbol_thickness(header)
@@ -107,16 +107,17 @@ def marker_profile(header, star_code):
             "height": m["height"] - pen,
             "interior": interior,
             "stroke_width": pen,
+            **({"min_stroke": opju.MIN_SYMBOL_PEN} if pen_floor else {}),
         }
         for m in closed
     ] + stroke_markers(rays, pen)
 
 
-def grouped_marker_profile(header):
+def grouped_marker_profile(header, *, pen_floor=False):
     """成组实心符号带连线：组内第 9 号是实心五角星，不是单独曲线的星号线。"""
     pen = opju.symbol_thickness(header)
     star = next(m for m in solid_markers() if m["shape"] == "*")
-    return [m for m in marker_profile(header, None) if m["shape"] != "*"] + [
+    return [m for m in marker_profile(header, None, pen_floor=pen_floor) if m["shape"] != "*"] + [
         {**star, "width": star["width"] - pen, "height": star["height"] - pen}
     ]
 
@@ -279,6 +280,29 @@ def legend_entry(row, columns, *, profile=False, indexed_symbols=(), category_fi
     if int(plot) not in columns or not 1 <= int(ordinal) <= 1024 or ("%(" in native and not linked):
         raise opju.OriginFormatError("Unresolved grouped line legend reference")
     return int(plot), int(ordinal) - 1, linked, native, prefix
+
+
+# Line samples, measured on Origin 2027 exports of one Arial grouped legend at
+# 12, 16, 24 and 32 pt with 1, 2, 4 and 8 rows: the box grows 1.227 em a row and
+# the first row sits lower than in the categorical legend below.
+LINE_KEY_STYLE = dict(handlelength=2.23, handletextpad=0.26, labelspacing=0.293)
+LINE_KEY_HEADROOM = 0.162
+
+
+# The colour key of a radial bubble plot, measured on Origin 2027 (Arial) at
+# 12, 18, 24 and 32 pt with 4, 8 and 12 rows. The saved box is the painted one:
+# (rows - 1) rows plus 1.14 em, with swatches 0.8 em high and 1.79 em wide.
+BUBBLE_KEY_STYLE = dict(borderpad=0.0, handlelength=1.79, handletextpad=0.51)
+BUBBLE_KEY_PADDING = [0.235, 0.174, 0, 0]
+BUBBLE_KEY_HEIGHT = 0.8
+_BUBBLE_EDGES = 1.14
+# The line the text itself takes in one row.
+_BUBBLE_TEXT_LINE = 0.957
+
+
+def bubble_key_spacing(height, fontsize, rows):
+    """The labelspacing which puts the rows of the saved box where Origin does."""
+    return (height / fontsize - _BUBBLE_EDGES) / max(1, rows - 1) - _BUBBLE_TEXT_LINE
 
 
 def legend_style(border, *, marker_only=False):

@@ -4435,6 +4435,16 @@ def test_xrd_page_keeps_both_layers_and_all_source_observations():
     ]
 
 
+def test_xrd_end_labels_use_the_percentage_offsets_measured_in_origin():
+    raw = (FIXTURES / "originlab/xrdpdf.opju").read_bytes()
+    _, page, _, _ = originchart.import_page(raw, ENGINE)
+    note = page["model"]["texts"][0]
+    # 工程里存的是字高百分比 (-537, 77)、16 pt。真 Origin 里把横向值改成 -200、-800
+    # 重出图，量得每 100 走 0.22 pt/pt 字号的 1.375 倍。
+    assert note["x"] == pytest.approx(-537 * 16 * 1.375 / 100)
+    assert note["y"] == pytest.approx(77 * 16 * 1.375 / 100 - 0.345 * 16)
+
+
 def test_stacked_panel_with_custom_x_formula_needs_its_own_scale_mapping():
     raw = (FIXTURES / "originlab/xrdpdf.opju").read_bytes()
     (_, _, (_, child), stop), *_ = originchart.select_page(raw, None)
@@ -5237,13 +5247,96 @@ def test_full_circle_outer_ticks_follow_the_far_angular_axis_and_older_panels_st
             patches=patches,
             render_profile=chartprofile.NATIVE_PROFILE,
         )["fragment"]
-        return ElementTree.tostring(ElementTree.fromstring(fragment)).count(b"<ns0:use ")
+        return sum(e.tag.endswith("}use") for e in ElementTree.fromstring(fragment).iter())
 
     older = {k: v for k, v in polar.items() if k != "angular_rim"}
     model = chart["model"]
     bare = {**model, "axes": [{**model["axes"][0], "polar": older}, *model["axes"][1:]]}
     # 十二个主刻度、十二个次刻度，每个一笔
     assert strokes(model) - strokes(bare) == 24
+
+
+def test_full_circle_tick_labels_stand_where_origin_puts_them():
+    from xml.etree import ElementTree
+
+    from tavotto.engine import chartprofile, svgchart
+
+    source = (FIXTURES / "originlab/pColormapLine.opju").read_bytes()
+    _, chart, patches, _ = originchart.import_page(source, ENGINE)
+    model = chart["model"]
+    polar = model["axes"][0]["polar"]
+    # 外圈 8 磅刻度、半径轴 5 磅刻度：角度标签让开 1.125 倍臂长，半径标签让开 0.7 倍
+    assert polar["label_box"] == {
+        "angle_gap": pytest.approx(1.125 * 8 * 72 / 70),
+        "radial_gap": pytest.approx(0.7 * 5 * 72 / 70),
+    }
+
+    def anchors(model):
+        fragment = svgchart.scaffold_fragment(
+            model,
+            {"w_pt": 771.84, "h_pt": 590.76, "view_box": [0, 0, 771.84, 590.76]},
+            patches=patches,
+            render_profile=chartprofile.NATIVE_PROFILE,
+        )["fragment"]
+        return {
+            node.text: (float(node.get("x")), float(node.get("y")))
+            for node in ElementTree.fromstring(fragment).iter()
+            if node.tag.endswith("text") and node.get("x")
+        }
+
+    # Origin 2027 导出的 PDF 里同一页各标签的基线锚点（磅）：
+    # 右半圈取左端，左半圈取右端，正上下方取中点
+    expected = {
+        "0°": (568.8, 293.0),
+        "30°": (538.3, 165.6),
+        "60°": (455.0, 82.1),
+        "90°": (340.9, 51.6),
+        "120°": (227.0, 82.1),
+        "150°": (143.5, 165.6),
+        "180°": (113.0, 293.0),
+        "210°": (143.5, 420.7),
+        "240°": (226.7, 504.0),
+        "270°": (341.0, 534.5),
+        "300°": (455.0, 504.0),
+        "330°": (538.3, 420.7),
+        # 半径标签在轴线顺时针一侧，末端那个沿轴向外让开外圈
+        "0": (342.7, 303.4),
+        "16": (390.7, 275.5),
+        "32": (438.7, 247.9),
+        "48": (487.0, 220.1),
+        "63": (541.4, 188.9),
+    }
+    drawn = anchors(model)
+    for text, point in expected.items():
+        assert drawn[text] == pytest.approx(point, abs=0.7), text
+
+    # 离正上下、正左右不到 22.5 度的标签按边的中点摆，其余按角摆
+    step20 = {**model["axes"][0], "polar": {**polar, "angular_step_deg": 20}}
+    fine = anchors({**model, "axes": [step20, *model["axes"][1:]]})
+    # 圆心与半径取自 Origin 的 PDF（磅）；20 度：左端在圆上，高度与 0 度一样按文字框居中
+    ring = 911 * 0.24 + polar["label_box"]["angle_gap"]
+    assert drawn["0°"][1] - fine["20°"][1] == pytest.approx(
+        ring * math.sin(math.radians(20)), abs=0.7
+    )
+    # 80 度：水平居中在圆上那一点
+    assert fine["80°"][0] == pytest.approx(
+        drawn["90°"][0] + ring * math.cos(math.radians(80)), abs=0.7
+    )
+
+    # 半径轴转到别处时，标签仍在顺时针一侧：90 度在右、250 度在左，末端沿轴向外
+    for angle, expected in (
+        (90, {"16": (344.6, 224.9), "63": (344.6, 50.9)}),
+        (250, {"16": (318.6, 331.2), "63": (259.1, 494.6)}),
+    ):
+        turned = {**model["axes"][0], "polar": {**polar, "label_angle_deg": angle}}
+        moved = anchors({**model, "axes": [turned, *model["axes"][1:]]})
+        for text, point in expected.items():
+            assert moved[text] == pytest.approx(point, abs=0.7), (angle, text)
+
+    older = {k: v for k, v in polar.items() if k != "label_box"}
+    before = anchors({**model, "axes": [{**model["axes"][0], "polar": older}, *model["axes"][1:]]})
+    # 旧面板没记录这项，仍按原来的位置画
+    assert abs(before["210°"][1] - drawn["210°"][1]) > 2
 
 
 def test_overcrowded_outer_minor_ticks_are_left_out_without_stalling():
@@ -5269,7 +5362,7 @@ def test_overcrowded_outer_minor_ticks_are_left_out_without_stalling():
             patches=patches,
             render_profile=chartprofile.NATIVE_PROFILE,
         )["fragment"]
-        return ElementTree.tostring(ElementTree.fromstring(fragment)).count(b"<ns0:use ")
+        return sum(e.tag.endswith("}use") for e in ElementTree.fromstring(fragment).iter())
 
     started = time.perf_counter()
     # 1 度一根辐线、每格 255 个次刻度约 9.2 万根：只画主刻度

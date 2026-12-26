@@ -445,7 +445,8 @@ def apply_marker_geometry(line, markers, *, column_top=False, keep_pen=False):
     )
     set_group_shape(line, marker, native_stroke=pen)
     if pen and not keep_pen:
-        line.set_markeredgewidth(line.get_markersize() * marker.get("stroke_width", 0))
+        width = line.get_markersize() * marker.get("stroke_width", 0)
+        line.set_markeredgewidth(max(width, marker.get("min_stroke", 0)))
 
 
 def set_group_marker(line, marker, size):

@@ -1359,6 +1359,10 @@ def _validate_markers(markers, *, line=False):
             stroked and not 0 < _finite(marker["stroke_width"], "symbol pen") <= 1
         ):
             raise ChartModelError("chart_model_invalid", "invalid plot marker pen")
+        if "min_stroke" in marker and not (
+            stroked and 0 < _finite(marker["min_stroke"], "symbol pen floor") <= 1
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid plot marker pen")
         if (
             (not stroked and marker.get("shape") not in chartfields.FILLED_MARKER_SHAPE_VALUES)
             or any(not 0 < _finite(marker.get(k), k) <= 10 for k in ("width", "height"))
@@ -2218,6 +2222,14 @@ def _validate_depth_projection(ax, *, has_volume):
             raise ChartModelError("chart_model_invalid", "invalid depth grid planes")
     if "floor_fill" in projection and not _is_rgb(_str(projection["floor_fill"], "floor colour")):
         raise ChartModelError("chart_model_invalid", "invalid depth floor colour")
+    titles = projection.get("plane_titles", {})
+    if projection.get("labels_in_plane", True) is not True or not isinstance(titles, dict):
+        raise ChartModelError("chart_model_invalid", "invalid depth plane labels")
+    for centre in titles.values():
+        if not isinstance(centre, list) or len(centre) != 2:
+            raise ChartModelError("chart_model_invalid", "expected a title centre pair")
+        for v in centre:
+            _finite(v, "title centre")
     if "camera" in projection:
         _validate_camera(projection, has_volume)
     for field in ("limits",) if "camera" in projection else ("limits", "offset"):
@@ -3049,6 +3061,10 @@ def _validate_axis_kind(ax, i):
         )
     if "data_on_top" in ax and ax["data_on_top"] is not True:
         raise ChartModelError("chart_model_invalid", "data_on_top")
+    if "clip_data" in ax and (ax["clip_data"] is not True or "data_on_top" not in ax):
+        raise ChartModelError("chart_model_invalid", "clip_data")
+    if "grid_on_top" in ax and (ax["grid_on_top"] is not True or "gridlines" not in ax):
+        raise ChartModelError("chart_model_invalid", "grid_on_top")
     if "grid_dash_stroke" in ax:
         if (
             not ax.get("gridlines")
@@ -3390,6 +3406,14 @@ def _validate_polar_axis(ax):
                 )
             ):
                 raise ChartModelError("chart_model_invalid", "invalid angular rim")
+        if "label_box" in spec:
+            box = spec["label_box"]
+            _keys(box, chartfields.POLAR_LABEL_BOX_KEYS, "polar label box")
+            if any(
+                not 0 <= _finite(box.get(key), "polar label gap") <= 200
+                for key in chartfields.POLAR_LABEL_BOX_KEYS
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid polar label box")
     angle = (
         0
         if categories or matrix or bars or "angle_scale" in spec
@@ -6779,6 +6803,25 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
             and not 0 < _finite(item["handle_height"], "legend handle height") <= 10
         ):
             raise ChartModelError("chart_model_invalid", "invalid legend handle height")
+        if "sample_ink" in item and not 0 < _finite(item["sample_ink"], "legend sample ink") <= 1:
+            raise ChartModelError("chart_model_invalid", "invalid legend sample ink")
+        if "row_offset" in item:
+            offset = item["row_offset"]
+            if not (
+                isinstance(offset, list)
+                and len(offset) == 2
+                and all(0 <= _finite(v, "legend row offset") <= 1 for v in offset)
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid legend row offset")
+        if "sample_box" in item:
+            box = item["sample_box"]
+            if not (
+                isinstance(box, list)
+                and len(box) == 3
+                and abs(_finite(box[0], "legend sample shift")) <= 1
+                and all(0 < _finite(v, "legend sample size") <= 3 for v in box[1:])
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid legend sample box")
         if (
             "frame_outset" in item
             and not 0 <= _finite(item["frame_outset"], "legend frame outset") <= 10

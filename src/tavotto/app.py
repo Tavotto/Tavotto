@@ -2768,6 +2768,7 @@ def _plan_origin_page(body, project):
             "saved_split_ticks",
             "saved_tick_pad",
             "native_waterfall_planes",
+            "native_depth_plane",
             "native_polar_scale",
             *drawing,
         )
@@ -2797,7 +2798,7 @@ def _plan_origin_page(body, project):
     def reread(candidate):
         candidate_fields = {} if omitted else None
         cold_layout = {}
-        _, cold, _, _, svg, replay = _origin_render(
+        _, cold, replay_edits, _, svg, replay = _origin_render(
             candidate,
             engine,
             page,
@@ -2826,7 +2827,7 @@ def _plan_origin_page(body, project):
             or not replay_options["native_spatial_view"]
             or archived_titles
         ):
-            _, _, _, _, _, replay = _origin_render(
+            _, _, replay_edits, _, _, replay = _origin_render(
                 candidate,
                 engine,
                 page,
@@ -2840,15 +2841,15 @@ def _plan_origin_page(body, project):
                 **archived_reading,
             )
 
-        return dataset, cold, cold_layout, candidate_fields, svg, (first, replay)
+        return dataset, cold, cold_layout, candidate_fields, svg, (first, replay), replay_edits
 
     def reopen(candidate):
-        dataset, cold, _, _, svg, (_, replay) = reread(candidate)
+        dataset, cold, _, _, svg, (_, replay), _ = reread(candidate)
         captions = cold["model"].get("column_metadata", {})
         return dataset, replay["manifest"], svg, captions
 
     def verify(candidate):
-        dataset, cold, cold_layout, candidate_fields, svg, both = reread(candidate)
+        dataset, cold, cold_layout, candidate_fields, svg, both, replay_edits = reread(candidate)
         first, replay = both
         if dataset != new_dataset:
             raise ValueError("Source data differs after replay")
@@ -2939,6 +2940,12 @@ def _plan_origin_page(body, project):
                     fields, scaffold.get("gid_roles", {}), replayed, hot.overrides
                 )
                 if snapped and matches_preview(hot.chart, overrides=snapped):
+                    failure = None
+            if failure and (box := layout.get("legend")) is not None and box.rows_fill:
+                # A row box is stored in whole units and its rows fill it, so a
+                # new font size moves them by less than one unit.
+                rounded = originwrite.rounded_row_box(hot.overrides, replay_edits, box)
+                if rounded and matches_preview(hot.chart, overrides=rounded):
                     failure = None
             if failure:
                 displayed_objects = editable_objects(hot.manifest)

@@ -488,6 +488,21 @@ def font_box(text):
 
 
 @lru_cache(maxsize=128)
+def line_metrics(face_key):
+    """The face's Windows text line in em: ascent, descent and line gap."""
+    from fontTools.ttLib import TTFont, TTLibError
+
+    try:
+        with TTFont(face_key[0], fontNumber=face_key[-1], lazy=True) as font:
+            em = font["head"].unitsPerEm
+            line = font["hhea"]
+            if em > 0 and line.ascent > 0 >= line.descent:
+                return line.ascent / em, -line.descent / em, max(line.lineGap, 0) / em
+    except (OSError, TTLibError, KeyError, IndexError, struct.error):
+        pass
+    return None
+
+
 def typographic_extents(face_key):
     """The legend's exact OS/2 line box, including on FreeType bindings that omit it."""
     from fontTools.ttLib import TTFont, TTLibError
@@ -745,6 +760,10 @@ def _anchor_bottom_ticks(axis, clearance, *, ticks=None, gap=None):
         else:
             rise = ascent if cosine >= 0 else -descent
             inset = 0
+            # 斜向（±22.5°~±67.5°）的锚点离基线 1.055 字高，不随字体上伸部变：真 Origin 2027
+            # 在 ±30/45/60°、18~36 pt、Arial / Times New Roman / Courier New 上量得。
+            if cosine >= 0 and chartlooks.applies("diagonal_ticks"):
+                rise = 1.055 * label.get_fontsize()
         reach = _arm_clearance(tick, tick.tick1line, clearance) if gap is None else gap
         shift = ScaledTranslation(
             rise * sine / 72,
@@ -790,15 +809,30 @@ def _anchor_date_ticks(axis, unit, scale):
         )
 
 
+def _on_axis(axis, loc):
+    """Whether a tick at `loc` is drawn, with matplotlib's own tolerance at the ends.
+
+    A stored log limit of 0.001000000000000001 still shows the 0.001 label. Titles
+    have to make room for it as well.
+    """
+    from matplotlib.transforms import _interval_contains_close
+
+    low, high = sorted(axis.get_view_interval())
+    if low <= loc <= high:
+        return True
+    scale = axis.get_transform()
+    close = _interval_contains_close(scale.transform((low, high)), scale.transform(loc))
+    return close and chartlooks.applies("edge_tick_room")
+
+
 def _place_top_xlabel(ax, axis, title, clearance, renderer):
     # The far-side labels have their own formatter but share the host locator.
-    lo, hi = sorted(ax.xaxis.get_view_interval())
     labels = axis.get_majorticklabels()
     span = max(
         (
             _tick_label_span(label, renderer)
             for label in labels
-            if lo <= label.get_position()[0] <= hi and label.get_text()
+            if _on_axis(ax.xaxis, label.get_position()[0]) and label.get_text()
         ),
         default=0,
     )
@@ -824,21 +858,22 @@ def _ylabel_anchor(ax, policy, renderer):
     axis = ax.yaxis
     title = axis.label
     right = axis.get_label_position() == "right"
-    if title.get_rotation() != (270 if right else 90) or not title.get_text():
+    # 右边标题多是顶朝外（270°），个别页面与左边同向（90°），那时靠轴的是字顶。
+    upright = right and title.get_rotation() == 90 and chartlooks.applies("upright_right_title")
+    if not (upright or title.get_rotation() == (270 if right else 90)) or not title.get_text():
         return None
     major = axis.get_major_ticks(1)[0]
-    lo, hi = sorted(axis.get_view_interval())
     labels = [
         label
         for t in axis._update_ticks()
         for label in [t.label2 if right else t.label1]
-        if lo <= t.get_loc() <= hi and label.get_visible() and label.get_text()
+        if _on_axis(axis, t.get_loc()) and label.get_visible() and label.get_text()
     ]
     # SVG coordinates are in points. Measure with an identity transform so
     # the figure's preview DPI does not change the font box.
     width = max((label.get_window_extent(renderer).width for label in labels), default=0)
     gap = (
-        font_box(title)[1]
+        font_box(title)[0 if upright else 1]
         + width
         + _title_arm_clearance(major, major.tick2line if right else major.tick1line, policy)
     )
@@ -928,7 +963,6 @@ def _place_bottom_xlabel(ax, clearance, renderer, extra_row=0, *, automatic_spac
     if not title.get_text() or (complex_title if explicit_alignment else top_side):
         return
     major = axis.get_major_ticks(1)[0]
-    lo, hi = sorted(axis.get_view_interval())
     # Query the formatter through the axis so the labels have their current
     # text. Visible tick marks with empty labels reserve no text height.
     axis.get_majorticklabels()
@@ -936,7 +970,7 @@ def _place_bottom_xlabel(ax, clearance, renderer, extra_row=0, *, automatic_spac
         label
         for tick in axis.get_major_ticks()
         for label in (tick.label2 if top_side else tick.label1,)
-        if lo <= tick.get_loc() <= hi and label.get_visible() and label.get_text()
+        if _on_axis(axis, tick.get_loc()) and label.get_visible() and label.get_text()
     ]
     rotated_ticks = [label for label in labels if label.get_rotation()]
     # An unresolved inherited face can measure wider than the native text.
