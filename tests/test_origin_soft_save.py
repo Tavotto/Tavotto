@@ -3,6 +3,8 @@
 import random
 from pathlib import Path
 
+import pytest
+
 from support.origin_http import post_origin_binding, read_origin_copy, worksheet_tsv
 from tavotto import app as m
 from tavotto.engine import originsoftsave, originwrite
@@ -286,3 +288,29 @@ def test_a_declared_refusal_drops_only_that_change_and_keeps_its_reason(project,
     assert ("axes_0", "xlim") not in entries
     _, cold = _reopen(client, read_origin_copy(result))
     assert _values(cold["manifest"])["axes_0", "xlim"] == [4, 9]
+
+
+@pytest.mark.parametrize("name", ["waterfallinset", "waterfallcolorfill"])
+def test_a_moved_waterfall_plot_area_reopens_where_it_was_shown(project, name):
+    """The plot is displayed away from its stored frame; the shift must be undone."""
+    client, _ = project
+    page = _page(client, (FIXTURES / "originlab" / f"{name}.opju").read_bytes(), f"{name}.opju")
+    _, hot = _shown(client, page)
+    left, bottom, width, height = _values(hot["manifest"])["axes_0", "position"]
+    moved = [left - 0.01, bottom + 0.03, width * 0.9, height * 0.93]
+    edits = [_patch("axes_0", "position", moved)]
+    body, hot = _shown(client, page, edits)
+    response = client.post("/api/assets/origin-copy", json=body)
+    # Page units are whole numbers: the nearest frame is offered once, then saved.
+    if response.status_code == 409:
+        assert response.get_json()["code"] == "origin_copy_viewport"
+        edits = response.get_json()["params"]["patches"]
+        assert edits[0]["value"] == pytest.approx(moved, abs=5e-4)
+        body, hot = _shown(client, page, edits)
+        response = client.post("/api/assets/origin-copy", json=body)
+    assert response.status_code == 201, response.get_json()
+    assert "not_saved" not in response.get_json()
+    _, cold = _reopen(client, read_origin_copy(response.get_json()))
+    assert _values(cold["manifest"])["axes_0", "position"] == pytest.approx(
+        _values(hot["manifest"])["axes_0", "position"], abs=2e-4
+    )

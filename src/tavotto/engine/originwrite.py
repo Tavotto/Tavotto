@@ -1032,11 +1032,19 @@ def _sector_fontsize(value):
 
 
 def viewport_bounds(page_size, value):
-    """Resolve the shared viewport onto the native page's device grid."""
-    page_width, page_height, *layer_height_ratio = page_size
+    """Resolve the shared viewport onto the native page's device grid.
+
+    ``page_size`` may add the layer's height ratio, then the fractions of its own
+    width and height by which a waterfall displays the plot right of and above the
+    stored frame.
+    """
+    page_width, page_height, *extra = page_size
     left, bottom, width, height = value
-    if layer_height_ratio:
-        height *= layer_height_ratio[0]
+    if extra:
+        ratio, *shift = extra
+        if shift:
+            left, bottom = left - shift[0] * width, bottom - shift[1] * height
+        height *= ratio
     edges = (
         left * page_width,
         (1 - bottom - height) * page_height,
@@ -1084,8 +1092,10 @@ def snapped_to_native(fields, gid_roles, replayed, overrides):
         field = fields.get((gid, patch["prop"])) or fields.get((gid_roles.get(gid), patch["prop"]))
         value = patch["value"]
         # A layer with its own height ratio (ternary) keeps the confirmation.
-        if field and field[2] == "viewport" and len(field[1]) == 2 and gid in replayed:
-            page_width, page_height = field[1]
+        # A waterfall adds its display shift to the page (five items); it rounds
+        # on the same grid as an ordinary layer.
+        if field and field[2] == "viewport" and len(field[1]) in (2, 5) and gid in replayed:
+            page_width, page_height = field[1][:2]
 
             def edges(box):
                 left, bottom, width, tall = box

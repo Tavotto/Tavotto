@@ -2679,6 +2679,8 @@ def _read_layer(
         # The displayed triangle shares the layer's bottom edge, but occupies
         # only part of its height. Keep the same ratio as the scale attachment.
         viewport = (*viewport, frame_rect[3] / triangle[3])
+    elif waterfall:
+        viewport = (*viewport, 1, waterfall.x_fraction, waterfall.y_fraction)
     remember("axes_0", "position", layer_record, viewport, "viewport")
     gridlines, grid_frames = {}, {}
     if component_grid:
