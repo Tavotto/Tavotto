@@ -25,6 +25,7 @@ from tavotto.engine import (
     depplan,
     deprepair,
     depresolve,
+    distmeta,
     envlease,
     managedenv,
     prepsession,
@@ -826,3 +827,35 @@ class TestOriginFactsOnTheDependenciesCheck:
             "count": 1,
             "by_reason": {"module_origin_ambiguous": 1},
         }
+
+
+@needs_worker
+def test_when_the_environment_cannot_be_read_fully_a_run_names_what_is_missing(
+    client, house, offline_managed_env, opened, monkeypatch
+):
+    """环境里有看不懂的启动文件（`uncovered_paths`）：运行前说不准缺不缺，所以不拦；真跑一次点名缺的那个，装上就能继续。
+
+    界面据此在只剩 `unverified` 时照常给「运行」（`importOrigin.originsToRaise`）——这条路断了，那个判断就不成立。"""
+    real = distmeta.build_index
+
+    def partly_read(*args, **kwargs):
+        index = real(*args, **kwargs)
+        index.uncovered_paths += 1
+        return index
+
+    monkeypatch.setattr(distmeta, "build_index", partly_read)
+    opened([ALPHA])
+    report = _create(client, {"script": "figure.py"})
+    assert report["phase"] == "ready_to_run" and "run" in _kinds(report)
+    (check,) = [c for c in report["checks"] if c["id"] == "dependencies"]
+    assert check["detail"]["origins"]["by_reason"] == {"unverified": 1}
+    assert _act(client, report, "run").status_code == 202
+    sid = report["session_id"]
+    report = _wait(client, sid, lambda r: r["phase"] not in ("ready_to_run", "running"))
+    assert report["phase"] == "awaiting_confirmation"
+    assert report["outcome"]["code"] == "missing_dependency"
+    (action,) = [a for a in report["actions"] if a["kind"] == "prepare_dependencies"]
+    assert action["impact"]["installs"] == [ALPHA[0]]
+    assert _act(client, report, "prepare_dependencies").status_code == 202
+    report = _wait(client, sid, lambda r: r["phase"] in ("ready_to_run", "action_required"))
+    assert report["phase"] == "ready_to_run"

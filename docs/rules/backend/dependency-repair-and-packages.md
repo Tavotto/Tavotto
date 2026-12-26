@@ -410,6 +410,7 @@ order: 160
   （`Index.complete=False`，留 `parse_budget` 痕迹），「没查到」落 `environment_not_checked` 而不是 `not_installed`；声明约束与已装版本
   的冲突在**所有** provenance（index / editable / 本地路径 / 本地 wheel / VCS / URL / Conda）下都报 `declared_version_conflict`，
   来源本身的状态不被冲突盖掉。
+  运行前只剩 `unverified` 时界面不提示、照常给「运行」（`importOrigin.originsToRaise`）：真缺的库由那次运行点名并给出安装；静态上说不准时绝不据此安装。
 - **来源状态进联合计划（Import Origin Resolver PR4，`depplan.JointPlan.origins`；`plan_version` 不升）**：`missing` / `requirements`
   只留「确实该装、且有可信安装名」的。这些情形**不进 `missing`、不转成 pip 包名、不进 `requirements`**，改进 `unknown`（名字，
   依赖门 / 检测 / 覆盖度检查对 `unknown` 看 import 得到与否，与以前一致）并在 `origins` 里带来源状态（`reason` ∈
