@@ -11,7 +11,7 @@ import pytest
 from support.origin_http import read_origin_copy
 from tavotto.engine import opju, originchart, originlegend, origintext
 from test_chart_native_api import project as _native_project
-from test_origin_plot_visibility import _open, _view
+from test_origin_plot_visibility import _open, _save, _view
 
 project = _native_project
 
@@ -46,11 +46,35 @@ def test_the_saved_frame_replaces_the_plot_default(name, page, frame):
     )
     legend = {p["prop"]: p["value"] for p in patches if p["gid"] == "axes_0.legend"}
     assert legend["frame_rounded"] is False
-    assert (legend["facecolor"], legend["edgecolor"], legend["frame_linewidth"]) == frame
-    # Preview only: these pages gain no write-back binding for the frame.
-    assert not {("axes_0.legend", p) for p in ("facecolor", "edgecolor", "frame_linewidth")} & set(
+    paints = (legend["facecolor"], legend["edgecolor"], legend["frame_linewidth"])
+    if frame == NONE:
+        # A box with neither brush nor pen is reported as no box. Its dormant
+        # paints are what switching it on would show.
+        assert legend["frameon"] is False
+        assert paints == ("#FFFFFF", "#333333", 1)
+    else:
+        assert legend["frameon"] is True
+        assert paints == frame
+    # The paint is read from the record, so it has a write-back binding.
+    assert {("axes_0.legend", p) for p in ("facecolor", "edgecolor", "frame_linewidth")} <= set(
         fields
     )
+
+
+def test_an_edited_saved_frame_is_written_back(project):
+    client = project[0]
+    panel = _open(client, (FIXTURES / "Delaunay.opju").read_bytes(), "Delaunay", "Graph2")
+    edited = {
+        **panel,
+        "patches": [
+            *panel["patches"],
+            dict(gid="axes_0.legend", prop="edgecolor", value="#116633"),
+            dict(gid="axes_0.legend", prop="facecolor", value="#FCEAD3"),
+        ],
+    }
+    view = _view(client, edited)
+    cold = _view(client, _open(client, _save(client, edited, view), "copy"))
+    assert cold["svg"] == view["svg"]
 
 
 @pytest.mark.parametrize(
@@ -112,7 +136,10 @@ def test_a_legend_spread_out_by_its_author_keeps_its_rows_apart(project):
     # text lines apart in Origin's own export. Its scale cannot explain that height.
     raw = (FIXTURES / "RadialBub.opju").read_bytes()
     assert _opened_legend(project[0], raw, "Graph1")["labelspacing"] == pytest.approx(
-        1.036, abs=0.01
+        # Derived from the text height that the local matplotlib and fonts measure, so it
+        # varies with the environment; the rows are drawn equally far apart.
+        1.05,
+        abs=0.03,
     )
 
 

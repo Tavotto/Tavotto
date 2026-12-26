@@ -628,6 +628,38 @@
     "installing": "종속성을 준비하는 중입니다. 완료되면 편집 내용을 다시 검사합니다…"
   },
   "dataFigureV2": {
+    "reference": {
+      "label": "참고 그림",
+      "add": "클릭하거나 그림을 끌어다 놓기",
+      "hint": "이미지를 선택하거나 스크린샷을 붙여 넣으세요",
+      "replace": "참고 그림 바꾸기",
+      "remove": "참고 그림 제거",
+      "privacy": "참고 그림은 연결된 AI로 전송되며 Tavotto는 저장하지 않습니다.",
+      "reading": "참고 그림을 분석하는 중…",
+      "tag": "참고 그림 기준",
+      "matched": "참고 그림의 그래프 종류와 색상을 적용했습니다.",
+      "matchedChart": "참고 그림의 그래프 종류를 적용했습니다.",
+      "noMatch": "이 데이터로는 참고 그림과 같은 그래프를 그릴 수 없어 추천 방식을 유지했습니다.",
+      "colorsOnly": "이 데이터로는 참고 그림과 같은 그래프를 그릴 수 없어 색상만 적용했습니다.",
+      "unknown": "참고 그림의 그래프 종류를 알 수 없어 추천 방식을 유지했습니다.",
+      "partly": "참고 그림에 맞춰 그렸습니다. 반영하지 못한 항목: {{items}}.",
+      "panels": "참고 그림에 패널이 여러 개 있어 가장 큰 패널을 따랐습니다.",
+      "error": {
+        "no_connection": "참고 그림을 사용하려면 AI를 연결해야 합니다.",
+        "no_vision": "현재 AI는 이미지를 볼 수 없습니다. 이미지를 지원하는 모델을 선택해 주세요.",
+        "unreadable": "이 이미지를 읽을 수 없습니다. PNG, JPEG 또는 WebP를 사용해 주세요.",
+        "failed": "지금은 참고 그림을 읽지 못했습니다. 다시 시도해 주세요."
+      },
+      "unmet": {
+        "raw_points": "개별 데이터 점",
+        "error": "오차 막대",
+        "fit_line": "추세선",
+        "horizontal": "가로 배치",
+        "log_x": "가로축 로그 눈금",
+        "log_y": "세로축 로그 눈금",
+        "sorted": "값 순서 정렬"
+      }
+    },
     "option": {
       "skip_other": "이 {{count}}개 행은 그리지 않음",
       "extract": "안에 있는 숫자만 사용"
@@ -682,6 +714,7 @@
       },
       "bar_error": {
         "title": "막대 + 오차 막대",
+        "why_points": "그룹별 평균을 한눈에 볼 수 있으며, 오차 막대는 {{error}}입니다. 개별 점도 막대 위에 표시합니다.",
         "why": "그룹별 평균을 한눈에 볼 수 있으며, 오차 막대는 {{error}}입니다. 개별 점은 막대에 가려집니다."
       },
       "line_points": {
@@ -937,6 +970,8 @@
     "list": {
       "heading": "데이터",
       "fileMeta": "{{rows}}행 · {{columns}}열",
+      "statRow": "{{name}}({{line}}행)",
+      "statRows_other": "요약 행 {{count}}개 제외됨",
       "sheets_other": "시트 {{count}}개",
       "blocks_other": "표 {{count}}개",
       "unsure": "확인 필요",

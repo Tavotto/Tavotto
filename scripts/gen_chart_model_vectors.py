@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import math
 import sys
@@ -31,6 +32,17 @@ from tavotto.engine import (  # noqa: E402
 )
 
 OUT = ROOT / "tests" / "golden" / "chart_model_vectors.json"
+# Accepted models captured from engine tests and pruned to what they cover. Hand-kept input.
+SEEDS = ROOT / "tests" / "golden" / "chart_model_seeds.json"
+# Bad values derived from every accepted vector; the web test replays Python's verdicts.
+MUTATIONS = ROOT / "tests" / "golden" / "chart_model_mutations.json"
+
+# Differences between the two validators that are known and harmless. Each must be used.
+KNOWN_DIVERGENCES = {
+    "int_as_float": "An integer field written as 1.0: Python rejects it, JavaScript cannot tell "
+    "it from 1. JSON.stringify writes 1 and the engine's own writers are validated by Python, "
+    "so only a hand-edited file carries it.",
+}
 
 CONTRACT = ROOT / "web" / "src" / "types" / "chartContract.generated.ts"
 
@@ -60,7 +72,7 @@ def typescript_contract() -> str:
         "PAGE_TABLE_FORMAT": chartfields.PAGE_TABLE_FORMAT,
     }
     for name, keys in vars(chartfields).items():
-        if not name.endswith("_KEYS"):
+        if not name.endswith(("_KEYS", "_VALUES")):
             continue
         if name in fields or not isinstance(keys, tuple) or len(set(keys)) != len(keys):
             raise ValueError(f"invalid or duplicate chart fields: {name}")
@@ -115,6 +127,180 @@ def _bind_on_success(name, model, expect, binding):
     return case(name, model, expect, binding if expect == "ok" else None)
 
 
+def _captured_cases() -> list[dict]:
+    seeds = json.loads(SEEDS.read_text(encoding="utf-8"))
+    return [case(seed["name"], seed["model"], "ok", seed["binding"]) for seed in seeds]
+
+
+def _nodes(value, path=(), pattern=()):
+    """Preorder walk, naming list items and data-named map keys generically.
+
+    A node's position in this walk is how the mutations file names it, so the web test
+    repeats the same walk: object keys sorted, lists visited at both ends only.
+    """
+    yield path, pattern, value
+    if isinstance(value, dict):
+        named = path and path[-1] in ("columns", "grids", "column_metadata", "column_views")
+        for key in sorted(value):
+            yield from _nodes(value[key], (*path, key), (*pattern, "*" if named else key))
+    elif isinstance(value, list):
+        for index in sorted({0, len(value) - 1}) if value else ():
+            yield from _nodes(value[index], (*path, index), (*pattern, "[]"))
+
+
+# The position of a class here is its code in the mutations file; append only.
+MUTATION_CLASSES = (
+    "null",
+    "string",
+    "number",
+    "object",
+    "int_as_float",
+    "negative",
+    "flipped",
+    "emptied",
+    "shortened",
+    "lengthened",
+    "extra_key",
+    "without",
+)
+_REPLACEMENTS = {"null": None, "string": "zz_unknown", "number": 1, "object": {}}
+
+
+def _classes(value, pattern):
+    """``(class, detail)`` for every bad value this node can be turned into.
+
+    ``without:<key>`` removes a child, so it is recorded at the child's position.
+    """
+    for name, other in _REPLACEMENTS.items():
+        if type(other) is not type(value) or other != value:
+            yield name, None
+    if type(value) is int:
+        yield "int_as_float", None
+    if type(value) in (int, float):
+        yield "negative", None
+    if isinstance(value, bool):
+        yield "flipped", None
+    if isinstance(value, list):
+        yield "emptied", None
+        if value:
+            yield "shortened", None
+            yield "lengthened", None
+    if isinstance(value, dict) and not (pattern and pattern[-1] in ("columns", "grids")):
+        yield "extra_key", None
+        for key in sorted(value):
+            yield "without", key
+
+
+def apply_mutation(document, path, mutation) -> None:
+    node = document
+    for part in path[:-1]:
+        node = node[part]
+    last = path[-1]
+    if mutation in _REPLACEMENTS:
+        node[last] = copy.deepcopy(_REPLACEMENTS[mutation])
+    elif mutation == "int_as_float":
+        node[last] = float(node[last])
+    elif mutation == "negative":
+        node[last] = -1 if node[last] != -1 else -2
+    elif mutation == "flipped":
+        node[last] = not node[last]
+    elif mutation == "emptied":
+        node[last] = []
+    elif mutation == "shortened":
+        del node[last][-1]
+    elif mutation == "lengthened":
+        node[last].append(copy.deepcopy(node[last][-1]))
+    elif mutation == "extra_key":
+        node[last]["zz_unknown"] = 1
+    else:
+        del node[last]
+
+
+def _verdict(model, binding) -> int:
+    """1 accepted, 0 rejected. A crash is a defect, not a verdict."""
+    try:
+        cm.validate_model(model)
+        cm.validate_binding(binding, model)
+    except cm.ChartModelError:
+        return 0
+    return 1
+
+
+def mutation_cases(vectors: list[dict]) -> dict[str, tuple[int, list[tuple]]]:
+    """``{seed: (node count, [(position, path, class, accepted), ...])}``.
+
+    One mutation per (field, class), taken from the vector with the lowest hash, so the
+    choice is fixed across runs and most lines stay put when a vector is added.
+    """
+    chosen: dict[tuple, tuple] = {}
+    accepted = {v["name"]: v for v in vectors if v["expect"] == "ok"}
+    counts = {}
+    for name, vector in accepted.items():
+        walk = list(_nodes({"model": vector["model"], "binding": vector["binding"]}))
+        counts[name] = len(walk)
+        position = {path: index for index, (path, _, _) in enumerate(walk)}
+        for path, pattern, value in walk:
+            if len(path) < 2:
+                continue
+            kind = ""
+            if path[:2] == ("model", "series") and len(path) > 2:
+                kind = vector["model"]["series"][path[2]]["kind"]
+            rank = hashlib.sha256(f"{name}|{path}".encode()).hexdigest()
+            for mutation, child in _classes(value, pattern):
+                key = (".".join(pattern), kind, mutation, child or "")
+                if key not in chosen or rank < chosen[key][0]:
+                    target = path if child is None else (*path, child)
+                    chosen[key] = (rank, name, position[target], target, mutation)
+
+    rows: dict[str, list[tuple]] = {}
+    for _, name, index, path, mutation in sorted(
+        chosen.values(), key=lambda c: (c[1], c[2], c[4], c[3])
+    ):
+        vector = accepted[name]
+        document = copy.deepcopy({"model": vector["model"], "binding": vector["binding"]})
+        apply_mutation(document, path, mutation)
+        model = document["model"]
+        if path[:2] == ("model", "dataset") and isinstance(model.get("dataset"), dict):
+            dataset = model["dataset"]
+            payload = {"columns": dataset.get("columns")}
+            if dataset.get("grids"):
+                payload["grids"] = dataset["grids"]
+            try:
+                model["data_digest"] = cm.digest_of(payload)
+            except cm.ChartModelError:
+                pass
+        verdict = _verdict(model, document["binding"])
+        rows.setdefault(name, []).append((index, path, mutation, verdict))
+    return {name: (counts[name], rows[name]) for name in sorted(rows)}
+
+
+def build_mutations(vectors: list[dict]) -> str:
+    """One line per seed: ``<nodes> <position>.<class>[+] ...``, ``+`` meaning accepted."""
+    cases = mutation_cases(vectors)
+    used = {
+        mutation
+        for _, rows in cases.values()
+        for _, _, mutation, verdict in rows
+        if mutation in KNOWN_DIVERGENCES and not verdict
+    }
+    if unused := set(KNOWN_DIVERGENCES) - used:
+        raise ValueError(f"Known divergences no mutation exercises: {sorted(unused)}")
+    header = json.dumps(
+        {"schema": 1, "classes": MUTATION_CLASSES, "known_divergences": KNOWN_DIVERGENCES}
+    )
+    body = ",\n".join(
+        json.dumps(name, ensure_ascii=False)
+        + ':"'
+        + " ".join(
+            [str(count)]
+            + [f"{i}.{MUTATION_CLASSES.index(m)}{'+' if v else ''}" for i, _, m, v in rows]
+        )
+        + '"'
+        for name, (count, rows) in cases.items()
+    )
+    return header[:-1] + ', "seeds": {\n' + body + "\n}}\n"
+
+
 def build_vectors() -> list[dict]:
     good = base_model()
     binding = {
@@ -142,6 +328,7 @@ def build_vectors() -> list[dict]:
         *_spectra_cases(good, binding),
         *_spatial_cases(binding),
         *_histogram_cases(binding),
+        *_captured_cases(),
     ]
     names = set()
     for vector in vectors:
@@ -1386,6 +1573,11 @@ def _radial_and_xy_cases(binding):
             markerfacecolor="none",
         )
         yield case("mean-markers-" + name, model, verdict, binding)
+        if name == "worksheet":
+            for shape in ("o", "^", "v", "D"):
+                other = copy.deepcopy(model)
+                other["axes"][0]["mean_markers"]["marker"] = shape
+                yield case("mean-markers-shape-" + shape, other, verdict, binding)
 
     for name, fields, code in (
         ("ellipse", {"shape": "ellipse"}, "ok"),
@@ -3036,6 +3228,13 @@ def _tick_cases(binding, upper_ticks):
         ("horizontal-zero-line", dict(zero_lines=["x"]), "ok"),
         ("no-zero-line", dict(zero_lines=[]), "ok"),
         ("invalid-zero-line", dict(zero_lines=["z"]), "chart_model_invalid"),
+        ("hidden-axis-line", dict(hidden_axis_lines=["left", "top"]), "ok"),
+        ("empty-hidden-axis-lines", dict(hidden_axis_lines=[]), "chart_model_invalid"),
+        (
+            "repeated-hidden-axis-line",
+            dict(hidden_axis_lines=["left", "left"]),
+            "chart_model_invalid",
+        ),
         ("secondary-tick-edge", dict(secondary_ticks=upper_ticks), "ok"),
         (
             "secondary-minor-ratio",
@@ -3197,6 +3396,13 @@ def _tick_cases(binding, upper_ticks):
         ),
     ):
         yield mutated(name, lambda m, spec=axes: m["axes"][0].update(spec), expected, binding)
+
+    for name, fields in (
+        ("default-font-family", dict(default_fontfamily="Arial")),
+        ("long-minus", dict(long_minus=True)),
+        ("tick-label-arms", dict(tick_label_arms=dict(outward=1.5, inward=0))),
+    ):
+        yield mutated(name, lambda m, spec=fields: m.update(spec), "ok", binding)
 
     gridline = dict(visible=True, color="#84A0B3", linestyle="--", linewidth=0.5)
     for group, style, expected in (
@@ -3432,6 +3638,8 @@ def _grids_and_styles_cases(binding):
                 ("lower", {"triangle": "lower", "value_label_decimals": 2}, "ok"),
                 ("upper-integer", {"triangle": "upper", "value_label_decimals": 0}, "ok"),
                 ("unknown", {"triangle": "diagonal"}, "chart_model_invalid"),
+                ("label-size", {"value_label_decimals": 2, "value_label_size": 6}, "ok"),
+                ("label-size-alone", {"value_label_size": 6}, "chart_model_invalid"),
                 ("fractional-precision", {"value_label_decimals": 2.5}, "chart_model_invalid"),
             )
         ],
@@ -3966,6 +4174,40 @@ def _annotations_cases(good, binding, upper_ticks):
     ):
         note = dict(annotated["texts"][0], text=fallback, caption_parts=parts)
         yield case(f"worksheet-page-caption-{name}", dict(annotated, texts=[note]), verdict, linked)
+    bold = {"text": "a", "weight": "bold", "scale": 1.5}
+    drawn = {"lines": [[bold], []], "follow": True, "color": "#000000", "pitch": [1.233]}
+    for name, runs, verdict in (
+        ("valid", drawn, "ok"),
+        (
+            "every-style",
+            dict(
+                drawn,
+                lines=[
+                    [dict(bold, style="italic", family="Arial", color="#aa0000", underline=True)]
+                ],
+                pitch=[],
+            ),
+            "ok",
+        ),
+        ("not-an-object", [], "chart_model_invalid"),
+        ("unknown-key", dict(drawn, extra=1), "chart_model_invalid"),
+        ("zero-pitch", dict(drawn, pitch=[0]), "chart_model_invalid"),
+        ("null-pitch", dict(drawn, pitch=None), "chart_model_invalid"),
+        ("number-pitch", dict(drawn, pitch=1.233), "chart_model_invalid"),
+        ("no-follow", {k: v for k, v in drawn.items() if k != "follow"}, "chart_model_invalid"),
+        ("named-ink", dict(drawn, color="red"), "chart_model_invalid"),
+        ("flat-lines", dict(drawn, lines=[bold]), "chart_model_invalid"),
+        ("textless-run", dict(drawn, lines=[[{}]]), "chart_model_invalid"),
+        ("light-run", dict(drawn, lines=[[dict(bold, weight="light")]]), "chart_model_invalid"),
+        ("unknown-run-key", dict(drawn, lines=[[dict(bold, size=2)]]), "chart_model_invalid"),
+        ("empty-font", dict(drawn, lines=[[dict(bold, family="")]]), "chart_model_invalid"),
+        ("negative-scale", dict(drawn, lines=[[dict(bold, scale=-1)]]), "chart_model_invalid"),
+    ):
+        note = dict(annotated["texts"][0], runs=runs)
+        yield case(f"page-text-runs-{name}", dict(annotated, texts=[note]), verdict, linked)
+    for name, step, verdict in (("valid", 1.233, "ok"), ("zero", 0, "chart_model_invalid")):
+        note = dict(annotated["texts"][0], line_step=step)
+        yield case(f"page-text-line-step-{name}", dict(annotated, texts=[note]), verdict, linked)
     top_policy = dict(text="note", fontfamily="Arial", inward=1.6, outward=2.2)
     for name, axis_fields, text_fields, verdict in (
         ("valid", dict(secondary_ticks=upper_ticks, top_xlabel_layout=top_policy), {}, "ok"),
@@ -5088,6 +5330,19 @@ def _projected_axes_cases(binding, bars, projected, camera):
         candidate = copy.deepcopy(curtain)
         candidate["axes"][0]["band_end_labels"] = {**labels, **change}
         yield _bind_on_success("band-end-labels-" + name, candidate, verdict, binding)
+    inked = copy.deepcopy(curtain)
+    inked["axes"][0]["band_end_labels"] = {
+        **labels,
+        "color": "auto",
+        "items": [dict(end, ink_series="ink")],
+    }
+    band = curtain["series"][0]
+    inked["series"].append(
+        dict(
+            id="ink", node="ink", kind="line", axes=band["axes"], x=band["x"], y=band["y"], style={}
+        )
+    )
+    yield _bind_on_success("band-end-labels-inked-by-line", inked, "ok", binding)
     for orphan in ("palette", "group_source"):
         broken = copy.deepcopy(curtain)
         broken["axes"][0]["depth_projection"]["camera"][orphan] = camera[orphan]
@@ -5255,7 +5510,12 @@ def main() -> int:
     rows = (json.dumps(v, ensure_ascii=False, separators=(",", ":")) for v in vectors)
     header = json.dumps(doc, ensure_ascii=False)
     text = header[:-1] + ', "vectors": [\n' + ",\n".join(rows) + "\n]}\n"
-    for path, content in ((OUT, text), (CONTRACT, typescript_contract())):
+    outputs = (
+        (OUT, text),
+        (CONTRACT, typescript_contract()),
+        (MUTATIONS, build_mutations(vectors)),
+    )
+    for path, content in outputs:
         if "--write" in sys.argv:
             path.write_text(content, encoding="utf-8", newline="\n")
         elif not path.exists() or path.read_text(encoding="utf-8") != content:

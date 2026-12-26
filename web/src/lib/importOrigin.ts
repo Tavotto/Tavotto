@@ -103,6 +103,17 @@ export function originFactsOf(report: PreparationReport | null | undefined): Pre
 }
 
 /**
+ * 运行之前要在卡片上说出口的来源事实。只剩「查不清」（`unverified`：环境里有看不懂的启动文件，静态上没读全）时不说：
+ * 用户对它做不了判断，而跑一次就有准确答案——真缺，运行时会点名那个库并给出安装；不缺，直接出图。详情里照旧列出。
+ */
+export function originsToRaise(report: PreparationReport | null | undefined): PreparationOriginFacts | null {
+  const facts = originFactsOf(report)
+  return facts && Object.keys(facts.by_reason).every((r) => r === 'unverified') && facts.by_reason.unverified && !facts.confirmable
+    ? null
+    : facts
+}
+
+/**
  * 联合计划里来源未定的条目，按**后端有没有给预填**分两堆：带 `suggested_distribution` 的才有输入框（后端只收这一类的 `user_specified`，
  * 别的提交会被 `dependency_install_not_allowed` 拒绝），其余只解释。这里只读那个字段，不看 import 名。
  */

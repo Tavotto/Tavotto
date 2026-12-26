@@ -134,6 +134,43 @@ def hidden_legend_paints(fields, defaults, requested):
     return resets
 
 
+def compared_values(gid, values):
+    """Values by property, a legend frame that paints nothing stated as a fresh import does: off."""
+    if not (
+        gid.endswith(".legend")
+        and values.get("frameon") is True
+        and values.get("facecolor") == "none"
+        and (values.get("edgecolor") == "none" or values.get("frame_linewidth") == 0)
+    ):
+        return values
+    off = {"frameon": False}
+    for prop, value in origintext.LEGEND_FRAME_DEFAULTS.items():
+        off[prop] = value.lower() if isinstance(value, str) else value
+    return {prop: off.get(prop, value) for prop, value in values.items()}
+
+
+def legend_pen_preview(fields, defaults, requested):
+    """The nearest storable pen of each scaled legend whose visible frame is edited."""
+    displayed = {(p["gid"], p["prop"]): p["value"] for p in defaults}
+    displayed.update(requested)
+    patches = []
+    for (gid, prop), (_, control, encoding) in fields.items():
+        if prop != "frame_linewidth" or encoding not in ("legend_frame", "legend_pen_width"):
+            continue
+        value = displayed.get((gid, prop))
+        if (
+            legend_scale(control) == 1
+            or value is None
+            or displayed.get((gid, "frameon")) is False
+            or not {(gid, "frameon"), (gid, prop)} & requested.keys()
+        ):
+            continue
+        nearest, _ = legend_sizes(value, "legend_pen_width", control)
+        if value != nearest:
+            patches.append(make_patch(gid, prop, nearest))
+    return patches
+
+
 def legend_scale(control):
     return control[1] if isinstance(control, tuple) else 1
 
@@ -1018,6 +1055,57 @@ def viewport_bounds(page_size, value):
     return bounds
 
 
+def _stored_points(field, value):
+    """``value`` as a fine point field reads it back, through the writer's own encoding.
+
+    Whole-point sizes are left alone: half a point is a visible change to confirm.
+    """
+    _, offset, encoding = field
+    encoding = encoding.removeprefix("shared_")
+    scale = 1
+    if encoding == "scaled_points":
+        _, scale, encoding = offset
+    if encoding not in ("points", "tenth_points"):
+        return value
+    stored = int.from_bytes(_encode(encoding, value / scale, None), "little")
+    return stored / _POINT_UNITS[encoding] * scale
+
+
+def snapped_to_native(fields, gid_roles, replayed, overrides):
+    """``overrides`` moved onto the project's integer grids, or None if nothing moves.
+
+    A plot area takes the reopened position only while every edge stays within one
+    page unit of the request; the reader derives some frames from the layer box.
+    """
+    out, moved = [], False
+    for patch in overrides:
+        gid = patch["gid"]
+        field = fields.get((gid, patch["prop"])) or fields.get((gid_roles.get(gid), patch["prop"]))
+        value = patch["value"]
+        # A layer with its own height ratio (ternary) keeps the confirmation.
+        if field and field[2] == "viewport" and len(field[1]) == 2 and gid in replayed:
+            page_width, page_height = field[1]
+
+            def edges(box):
+                left, bottom, width, tall = box
+                return (
+                    left * page_width,
+                    bottom * page_height,
+                    (left + width) * page_width,
+                    (bottom + tall) * page_height,
+                )
+
+            if all(abs(a - b) <= 1 for a, b in zip(edges(value), edges(replayed[gid]))):
+                value = replayed[gid]
+        elif field and type(value) in (int, float):
+            value = _stored_points(field, value)
+        if value != patch["value"]:
+            moved = True
+            patch = {"gid": gid, "prop": patch["prop"], "value": value}
+        out.append(patch)
+    return out if moved else None
+
+
 def _write_viewport(packet, page_size, value, *, resize):
     """Store both words of each edge in native page units."""
     bounds = viewport_bounds(page_size, value)
@@ -1459,6 +1547,7 @@ def _record_changes(
     legacy_frame=None,
     masked_objects=None,
     source_spine_styles=None,
+    axis_line_edges=None,
     hot_manifest=None,
     original_manifest=None,
     grouped_series_gids=None,
@@ -1993,6 +2082,8 @@ def _record_changes(
     group_slots = {}
     measured_mark_fields = set()
     style_updates = {}
+    marks_only = []
+    mirror_bits, own_axes = {}, []
     if hot_tick_marks:
         for dim, frames in (tick_mark_frames or {}).items():
             near_side, far_side = ("bottom", "top") if dim == "x" else ("left", "right")
@@ -2030,6 +2121,41 @@ def _record_changes(
                     "mirror_axis",
                 ):
                     show_axis = requested.get(edge_key, show_axis)
+                mirror = fields.get(edge_key, (None, None, None))[2] == "mirror_axis"
+                if mirror and axis_line_edges is not None and cartesian is not None:
+                    # A mirrored edge shares the line of the opposite axis. One line
+                    # without the other needs the mirror off, and this edge an axis
+                    # of its own when it is the one that stays.
+                    partner = (
+                        "axes_0",
+                        "spine_" + (near_side if edge == far_side else far_side),
+                    )
+                    source = axis_line_edges.get(partner[1])
+                    own, other = (
+                        bool(requested.get(k, canonical.get(k))) for k in (edge_key, partner)
+                    )
+                    changed = any(
+                        k in requested and requested[k] != canonical.get(k)
+                        for k in (edge_key, partner)
+                    )
+                    if source is not None and changed:
+                        mirror_bits[fields[edge_key][:2]] = own and other
+                        if own and not other:
+                            show_axis = True
+                            own_axes.append((frame, frames[1 if side == "near" else 0]))
+                            style_updates.setdefault((dim, side), {})["line"] = True
+                if not mirror and edge_key[1] in (axis_line_edges or {}) and edge_key in fields:
+                    # Origin keeps the line style apart from the switch for the
+                    # whole axis, so marks without a line need the axis on and
+                    # its line style empty.
+                    key = axis_line_edges[edge_key[1]]
+                    line = bool(requested.get(edge_key, canonical.get(edge_key)))
+                    marked = any(actual[level][side] for level in actual)
+                    show_axis = line or marked
+                    if show_axis and line == cartesian.edges[key].line_hidden:
+                        style_updates.setdefault(key, {})["line"] = line
+                    if marked and not line:
+                        marks_only.append(fields[edge_key][:2])
                 flags = originmarks.native_flags(record, actual, side, axis_visible=show_axis)
                 if cartesian is not None and (dim, side) in cartesian.edges:
                     native_spine = opju.uint16(record, 21) / 500
@@ -2171,6 +2297,8 @@ def _record_changes(
     network_widths = {}
     indexed_headers = {}
     text_changes = {}
+    note_boxes = {}
+    moved_notes = {}
     text_formats = {}
     caption_styles = {}
     viewport = None
@@ -2428,10 +2556,18 @@ def _record_changes(
                 style[at] = _encode(
                     "optional_color", settings[name] if on else "none", source[at : at + 4]
                 )
-            style[40] = _encode("points", settings["frame_linewidth"] if on else 0, None)
+            width = settings["frame_linewidth"] if on else 0
+            if on and legend_scale(offset) != 1:
+                shown, nominal = legend_sizes(width, "legend_pen_width", offset)
+                if shown != width:
+                    raise OriginFormatError("Unrepresentable native legend width")
+                width = nominal
+            style[40] = _encode("points", width, None)
             text_changes.setdefault(((start, end), "text"), {})
             continue
         if encoding in ("legend_paint", "legend_pen_width"):
+            if requested.get(("axes_0.legend", "frameon")) is False:
+                continue  # A hidden frame keeps neither pen nor brush.
             if encoding == "legend_paint":
                 original_ink = originchart._title_style(raw, (start, end))[offset : offset + 4]
                 encoded = _encode("optional_color", value, original_ink)
@@ -2927,8 +3063,15 @@ def _record_changes(
                     value = origintext.native_script_edit(value)
                     if not value:
                         raise OriginFormatError("Unsupported edited note scripts")
-            if "\n" in value:
-                position = fields.get((gid, "pos_frac"))
+            position = _field(gid, "pos_frac", fields, scaffold)
+            note_box = position[1][4] if position and position[2] == "note_anchor" else None
+            if note_box:
+                begin = _text_layout(memoryview(raw)[start:end])[3]
+                rows = value.count("\n") + 1
+                if rows != origintext.line_count(raw[start + begin : end - 1].decode()):
+                    note_boxes[position[0]] = position[1], rows
+                value = value.replace("\n", "\r\n")
+            elif "\n" in value:
                 if (
                     encoding != "text"
                     or not gid.endswith(".xlabel")
@@ -3033,8 +3176,9 @@ def _record_changes(
             if encoding in ("table_anchor", "note_anchor"):
                 # The shared anchor is the table bottom or the text baseline in page
                 # fractions. Origin stores the top left relative to its layer or page.
-                page_w, page_h, (left, top, width, height), baseline_offset = offset
+                page_w, page_h, (left, top, width, height), baseline_offset = offset[:4]
                 x, y = value
+                moved_notes[start, end] = x, y
                 anchor = (
                     (x * page_w - left) / width,
                     (y * page_h - baseline_offset - top) / height,
@@ -3287,6 +3431,21 @@ def _record_changes(
                 continue  # This note already stores page-relative fractions.
             record = edit_record(span)
             _retain_page_anchor(record, *viewport, resize=span in native_frames)
+    for span, (placement, rows) in note_boxes.items():
+        # A note with another number of lines takes another box. Its last
+        # baseline stays where the preview drew it, so its top left moves.
+        page_w, page_h, (left, top, width, height), _, line_box = placement
+        x_fraction, y_fraction, one_line, unit, face = line_box
+        x, y = moved_notes.get(span, (x_fraction, y_fraction))
+        units = max(1, round(origintext.plain_box(rows, one_line, face)[1] / unit))
+        drop = origintext.plain_box(rows, units * unit / rows, face)[0]
+        box_top = round((y * page_h - drop) / unit)
+        record = edit_record(span)
+        resize = span in native_frames
+        _replace_sparse(record, 5, struct.pack("<h", box_top), allow_resize=resize)
+        _replace_sparse(record, 9, struct.pack("<h", box_top + units), allow_resize=resize)
+        anchor = (x * page_w - left) / width, (y * page_h - drop - top) / height
+        _replace_sparse(record, 19, struct.pack("<2d", *anchor), allow_resize=resize)
     for ((start, end), encoding), replacements in text_changes.items():
         if encoding == "text":
             changes[start, end] = _rewrite_text(
@@ -3321,6 +3480,23 @@ def _record_changes(
             object_styles,
             scale_pens,
         )
+    for (begin, end), offset in marks_only:
+        # After the field loop, which switches a whole axis off with its line.
+        record = edit_record((begin, end))
+        if not sparse(record, 0, offset + 1)[offset]:
+            _replace_sparse(record, offset, bytes([64]), allow_resize=True)
+    for (begin, end), offset in mirror_bits:
+        record = edit_record((begin, end))
+        old = sparse(record, 0, offset + 1)[offset]
+        value = old | 64 if mirror_bits[(begin, end), offset] else old & ~64
+        _replace_sparse(record, offset, bytes([value]), allow_resize=True, prefix_size=7)
+    for (_, begin, end), (_, source_begin, source_end) in own_axes:
+        # The edge keeps the pen it was drawn with, which belongs to the axis it copied.
+        pen = sparse(edit_record((source_begin, source_end)), 0, 366)
+        record = edit_record((begin, end))
+        _replace_sparse(record, 38, bytes([64]), allow_resize=True)
+        _replace_sparse(record, 21, pen[21:23], allow_resize=True)
+        _replace_sparse(record, 362, pen[362:366], allow_resize=True)
     for span, frame in native_frames.items():
         if span in changes and len(changes[span]) != span[1] - span[0]:
             packet = changes.pop(span)

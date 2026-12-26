@@ -640,6 +640,38 @@
     "installing": "Abhängigkeiten werden vorbereitet, anschließend wird die Änderung erneut geprüft …"
   },
   "dataFigureV2": {
+    "reference": {
+      "label": "Vorlage",
+      "add": "Abbildung wählen oder ablegen",
+      "hint": "Bild auswählen oder Bildschirmfoto einfügen",
+      "replace": "Vorlage ersetzen",
+      "remove": "Vorlage entfernen",
+      "privacy": "Die Vorlage wird an die verbundene KI gesendet. Tavotto speichert sie nicht.",
+      "reading": "Vorlage wird analysiert…",
+      "tag": "Nach Vorlage",
+      "matched": "Diagrammtyp und Farben der Vorlage übernommen.",
+      "matchedChart": "Diagrammtyp der Vorlage übernommen.",
+      "noMatch": "Mit diesen Daten ist das Diagramm der Vorlage nicht möglich; die Empfehlung bleibt.",
+      "colorsOnly": "Mit diesen Daten ist das Diagramm der Vorlage nicht möglich; nur die Farben wurden übernommen.",
+      "unknown": "Der Diagrammtyp der Vorlage wurde nicht erkannt; die Empfehlung bleibt.",
+      "partly": "Nach der Vorlage gezeichnet, nicht übernommen: {{items}}.",
+      "panels": "Die Vorlage enthält mehrere Teilabbildungen; die größte wurde verwendet.",
+      "error": {
+        "no_connection": "Für eine Vorlage muss eine KI verbunden sein.",
+        "no_vision": "Die aktuelle KI kann keine Bilder ansehen. Bitte wählen Sie ein Modell mit Bildunterstützung.",
+        "unreadable": "Dieses Bild kann nicht gelesen werden. Bitte verwenden Sie PNG, JPEG oder WebP.",
+        "failed": "Die Vorlage konnte gerade nicht gelesen werden. Bitte versuchen Sie es erneut."
+      },
+      "unmet": {
+        "raw_points": "einzelne Datenpunkte",
+        "error": "Fehlerbalken",
+        "fit_line": "Ausgleichsgerade",
+        "horizontal": "horizontale Anordnung",
+        "log_x": "logarithmische x-Achse",
+        "log_y": "logarithmische y-Achse",
+        "sorted": "Sortierung nach Wert"
+      }
+    },
     "option": {
       "skip_one": "{{count}} Zeile nicht darstellen",
       "skip_other": "Diese {{count}} Zeilen nicht darstellen",
@@ -697,6 +729,7 @@
       },
       "bar_error": {
         "title": "Säulen + Fehlerbalken",
+        "why_points": "Die Gruppenmittelwerte auf einen Blick (Fehlerbalken: {{error}}); alle Einzelpunkte sind auf den Säulen eingezeichnet.",
         "why": "Die Gruppenmittelwerte auf einen Blick (Fehlerbalken: {{error}}); einzelne Punkte werden von den Säulen verdeckt."
       },
       "line_points": {
@@ -952,6 +985,9 @@
     "list": {
       "heading": "Daten",
       "fileMeta": "{{rows}} Zeilen · {{columns}} Spalten",
+      "statRow": "{{name}} (Zeile {{line}})",
+      "statRows_one": "{{count}} Zusammenfassungszeile ausgeschlossen",
+      "statRows_other": "{{count}} Zusammenfassungszeilen ausgeschlossen",
       "sheets_one": "{{count}} Tabellenblatt",
       "sheets_other": "{{count}} Tabellenblätter",
       "blocks_one": "{{count}} Tabelle",

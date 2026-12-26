@@ -72,6 +72,7 @@ from .engine import (
     ai_data_figure as engine_ai_data_figure,
     ai_data_gate as engine_ai_data_gate,
     ai_data_layout as engine_ai_data_layout,
+    ai_data_look as engine_ai_data_look,
     ai_data_overview as engine_ai_data_overview,
     ai_data_prepare as engine_ai_data_prepare,
     ai_data_prepare_cli as engine_ai_data_prepare_cli,
@@ -2434,7 +2435,6 @@ def _plan_origin_page(body, project):
     )
     sizes, positions, tick_lengths, tick_widths, sector_sizes = [], [], [], [], []
     size_context = originwrite.legend_size_context(fields)
-    legend_scales = size_context.get("legend_scales", {})
     viewports = {}
     title_offsets = {}
     requested = {(e["gid"], e["prop"]): e["value"] for e in native_edits}
@@ -2519,13 +2519,11 @@ def _plan_origin_page(body, project):
             )
             if nearest is not None:
                 tick_lengths.append(dict(gid=gid, prop="length", value=nearest))
-        if field and (
-            field[2] in originwrite.LEGEND_SIZE_STEPS
-            or (field[2] == "legend_pen_width" and gid in legend_scales)
-        ):
+        if field and field[2] in originwrite.LEGEND_SIZE_STEPS:
             native_size, _ = originwrite.legend_sizes(value, field[2], field[1])
             if value != native_size:
                 sizes.append(dict(gid=gid, prop=prop, value=native_size))
+    sizes.extend(originwrite.legend_pen_preview(fields, defaults, requested))
     if axis_fonts:
         return preview_required("origin_copy_axis_font", {"patches": axis_fonts})
     if sector_sizes:
@@ -2700,6 +2698,7 @@ def _plan_origin_page(body, project):
         tick_mark_frames=layout.get("tick_mark_frames"),
         cartesian=layout.get("cartesian"),
         unshared_tick_styles=layout.get("unshared_tick_styles", ()),
+        axis_line_edges=layout.get("axis_line_edges"),
         auto_minor_ticks=hot.chart["model"]["axes"][0].get("minor_tick_length_ratio", {}),
         hot_tick_marks=hot.facts.get("tick_marks"),
         major_intervals=major_intervals,
@@ -2816,7 +2815,9 @@ def _plan_origin_page(body, project):
                 (
                     el["gid"],
                     el.get("geometry"),
-                    {f["prop"]: f["value"] for f in el["editable"] if "value" in f},
+                    originwrite.compared_values(
+                        el["gid"], {f["prop"]: f["value"] for f in el["editable"] if "value" in f}
+                    ),
                 )
                 for el in manifest["elements"]
             ]
@@ -2849,6 +2850,19 @@ def _plan_origin_page(body, project):
                     preview = render_preview(chart, overrides=overrides)
                     return mismatch(preview, Path(temp)) is None
 
+                # 工程文件按整数单位存绘图区边界和线宽。先拿对齐到这一格的预览做
+                # 同样严格的比对，看不出的舍入不必让人确认，也不必拒绝
+                replayed = {
+                    gid: props["position"]
+                    for gid, _, props in replay_objects
+                    if "position" in props
+                }
+                snapped = originwrite.snapped_to_native(
+                    fields, scaffold.get("gid_roles", {}), replayed, hot.overrides
+                )
+                if snapped and matches_preview(hot.chart, overrides=snapped):
+                    failure = None
+            if failure:
                 displayed_objects = editable_objects(hot.manifest)
                 if viewports:
                     displayed = {
@@ -29178,6 +29192,34 @@ def _propose_error(exc: "engine_ai_data_propose.ProposeError"):
     if exc.params:
         body["params"] = exc.params
     return jsonify(body), _PROPOSE_STATUS.get(exc.code, 400)
+
+
+_LOOK_STATUS = {"no_connection": 409, "no_vision": 409, "failed": 502}
+
+
+@app.post("/api/ai/data-figure/look")
+def api_ai_data_figure_look():
+    """照着论文图来画：读一张参考图是怎么画的（调一次用户连接的 AI）。body：`{data_base64}`（PNG / JPEG / WebP，≤ 10 MB）。
+
+    回 `{look}`：闭集画法（`ai_data_look.Look`），前端原样放进下一次 propose 的 `answers.look`。只发这一张图（去掉元数据、缩小后），不发表名、
+    列名与数据；图只在这次请求的内存里，不落盘、不进日志。失败回稳定码：`no_connection` / `no_vision` / `failed`，或参考图读不了的 `reference_*`（400）。"""
+    if not engine_ai_data_gate.enabled():
+        return jsonify({"error": "实验功能未开启", "code": "taf_disabled"}), 404
+    current_ctx()
+    body = request.get_json(force=True, silent=True)
+    if not isinstance(body, dict):
+        abort(400)
+    try:
+        look = engine_ai_data_look.read(
+            engine_referenceimage.decode_base64(body.get("data_base64"))
+        )
+    except engine_referenceimage.ReferenceImageError as exc:
+        return jsonify({"error": str(exc), "code": exc.code}), 400
+    except engine_ai_data_look.LookError as exc:
+        return jsonify({"error": exc.code, "code": exc.code}), _LOOK_STATUS[exc.code]
+    resp = jsonify({"look": look})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @app.post("/api/ai/data-figure/propose")

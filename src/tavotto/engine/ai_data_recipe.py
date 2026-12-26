@@ -875,6 +875,10 @@ class FigureRecipe:
     peak_fit: str | None = None
     #: 趋势类按领域惯例的画法（`ai_data_conventions.CONVENTIONS`：横轴反向、阻抗谱、0–1 对角线、决策曲线）。只有规则写（`_with_conventions`），不改数据角色；空 = 与从前逐字相同
     convention: str | None = None
+    #: 照参考图来画时的分类配色（`ai_data_look.usable_palette`：`#rrggbb`，已核过彼此分得开）。只有规则写（模型写不出这个键）；空 = 缺省配色、与从前逐字相同
+    palette: tuple[str, ...] = ()
+    #: 参考图里每个类别一种颜色：比较类、没有分组时按类别取 `palette`（有分组时颜色仍表示分组）。只与 `palette` 一起由规则写；False = 与从前逐字相同
+    color_by_x: bool = False
     #: 显著性标注（`ai_data_signif`）：`(类别, 分组, 类别, 分组, P 值)`，P 值只来自用户填的；`signif_as` 是图上写星号还是 P 值。空 = 与从前逐字相同
     signif: tuple[tuple[str, str, str, str, str], ...] = ()
     signif_as: str | None = None
@@ -1012,6 +1016,8 @@ class FigureRecipe:
             ),
             **({"peak_fit": self.peak_fit} if self.peak_fit is not None else {}),
             **({"convention": self.convention} if self.convention is not None else {}),
+            **({"palette": list(self.palette)} if self.palette else {}),
+            **({"color_by_x": True} if self.color_by_x else {}),
             **(
                 {"signif": [list(m) for m in self.signif], "signif_as": self.signif_as}
                 if self.signif
@@ -2170,9 +2176,9 @@ def stack_x_name(xs) -> str:
     return name if name and name not in (STACK_VALUE, STACK_CAT) else "x"
 
 
-def named_groups(s: adf.DataSummary | None) -> tuple[str, ...] | None:
+def named_groups(s: adf.DataSummary | None, *, unnamed: bool = True) -> tuple[str, ...] | None:
     """宽表里「每列是一组」有**名字证据**（ADR 0178 修订 2026-12-23）→ 那几列；否则 None。`groups_reading` 成立、至少三列（两列也可能是同一批样品的两种测法，
-    要更硬的证据：同一个写了单位的量下面的两组、第一列明说是对照、或每行写着 `n = 1`…），而且第一列的名字说的是一个组（对照、基线、参照……，它就不是横轴），或各列名是从 0 开始的剂量 / 时间点（`0 ng/mL Dox`），或每个列名都写成「条件 | 组别」。没有这份证据的照旧只作备选。
+    要更硬的证据：同一个写了单位的量下面的两组、第一列明说是对照、或每行写着 `n = 1`…），而且第一列的名字说的是一个组（对照、基线、参照……，它就不是横轴），或各列名是从 0 开始的剂量 / 时间点（`0 ng/mL Dox`），或每个列名都写成「条件 | 组别」。三列以上、名字看不出横轴的也算（`conventions.unnamed_axis_free`，维护者 2026-12-25；`unnamed=False` = 不算这一条，只问有没有名字证据）；其余照旧只作备选。
     每个列名都在说处理条件（`conventions.all_conditions`）时一列横轴都没有，不再要求各列像同一种量（计数表里没处理的几组可以全是 0，几行的小表也常碰巧有序）。"""
     if s is None or s.large is not None or not s.rows:
         return None
@@ -2182,7 +2188,11 @@ def named_groups(s: adf.DataSummary | None) -> tuple[str, ...] | None:
     # 每行写着 `n = 1`…：没有横轴，数值碰巧有序也不是。另外两种只凭列名，仍要各列像同一种量
     if any(_nth_rows(s, c) for c in s.columns) and conventions.sampled_groups(cols):
         return cols
-    if (conventions.headed_groups(cols) or conventions.compared_pair(cols)) and groups_reading(s):
+    if (
+        conventions.headed_groups(cols)
+        or conventions.compared_pair(cols)
+        or conventions.quantity_pair(cols)
+    ) and groups_reading(s):
         return cols
     if s.layout != "wide" and not any(_blank_column(s, c) for c in s.columns):
         return None
@@ -2197,6 +2207,10 @@ def named_groups(s: adf.DataSummary | None) -> tuple[str, ...] | None:
         return cols  # 每列写明是「哪一组、哪个水平」的测量值，没有哪一列会是横轴；数值碰巧从小到大也不是
     if not groups_reading(s):
         return None
+    if _outer_blocks(s):
+        return None  # 最外层可能是几个不同的量：各画各的（`quantity_blocks`）
+    if unnamed and conventions.unnamed_axis_free(cols):
+        return cols  # 三列以上、像同一种量、第一列没排好序也不叫横轴的名字：连成线没有意义（维护者 2026-12-25）
     named = conventions.group_named(cols[0]) or conventions.zero_level(cols)
     named = named or conventions.one_quantity_groups(cols)
     return cols if named or conventions.two_factors(cols) else None
@@ -2218,11 +2232,22 @@ def _quantity_columns(s: adf.DataSummary | None) -> tuple[tuple[str, ...], ...] 
     return blocks
 
 
+def _outer_blocks(s: adf.DataSummary | None) -> tuple[tuple[str, ...], ...] | None:
+    """三层表头按最外层分开的几块（`conventions.outer_blocks`），每一块自己都像几组观测（`_alike_groups`）→ 那几块；否则 None。"""
+    if s is None or s.large is not None or not s.rows or error_columns(s):
+        return None
+    cols = [c for c in s.columns if not _only_counts(s, c) and not _blank_column(s, c)]
+    blocks = conventions.outer_blocks(cols)
+    if blocks is None or not conventions.unnamed_axis_free(cols):
+        return None
+    return blocks if all(stack_ok(s, b) and _alike_groups(s, b) for b in blocks) else None
+
+
 def quantity_blocks(s: adf.DataSummary | None) -> tuple[tuple[str, ...], ...] | None:
     """`_quantity_columns` 的几个指标不能放在同一根轴上（单位不同，或量级差到 `GROUPS_READING_RATIO` 倍）→ 逐个指标的那几列；否则 None。"""
     blocks = _quantity_columns(s)
     if blocks is None:
-        return None
+        return _outer_blocks(s)
     mags = [statistics.median(abs(n) for c in b for n in _numbers(s, c)) for b in blocks]
     alike = min(mags) > 0 and max(mags) <= GROUPS_READING_RATIO * min(mags)
     units = conventions.told_units(
@@ -2386,7 +2411,12 @@ def groups_reading(s: adf.DataSummary) -> bool:
     （时间、剂量）或带设计线索的，没有一部分列是整数编码而另一部分不是（区组号混在测量里），量级（绝对值的中位数）相差不到 `GROUPS_READING_RATIO` 倍
     （温度与风速不放在一起比）。"""
     cols = wide_groups(s)
-    if cols is None or any(c in s.design or _sorted_column(s, c) for c in cols):
+    return cols is not None and _alike_groups(s, cols)
+
+
+def _alike_groups(s: adf.DataSummary, cols) -> bool:
+    """`groups_reading` 里只看数值的那一半：没有一列排好了序或带设计线索，没有一部分列是整数编码而另一部分不是，量级相近。"""
+    if any(c in s.design or _sorted_column(s, c) for c in cols):
         return False
     if len({_coded(s, c) for c in cols}) > 1:
         return False
@@ -6366,15 +6396,22 @@ def _with_conventions(cands: Candidates, values: adf.DataSummary | None) -> Cand
     return replace(cands, items=tuple(items))
 
 
+def _block_quantity(block) -> str:
+    """一块里各列共同的前几层表头 = 指标名；一层都不共同时取第一列组名之前那一段。"""
+    levels = [c.split(" · ")[:-1] for c in block]
+    same = [names[0] for names in zip(*levels) if len(set(names)) == 1]
+    shared = same if all(lv[: len(same)] == same for lv in levels) else []
+    return " · ".join(shared) or block[0].rpartition(" · ")[0]
+
+
 def _each_quantity(blocks, picks: dict | None, core) -> Candidates | None:
     """几个指标不能共用一根轴时，每个指标各出自己的分组比较，轮流排（第一张是第一个指标）；有一个画不出就 None，照原样画。"""
     each = [core({**(picks or {}), "x": "none", "y": list(b)}) for b in blocks or ()]
     if not each or not all(isinstance(c, Candidates) and c.items for c in each):
         return None
-    # 各指标的标题码、画法都相同：候选上带指标名（表头里组名之前那一段），界面才分得开它们
+    # 各指标的标题码、画法都相同：候选上带指标名（`_block_quantity`），界面才分得开它们
     named = [
-        [replace(c, quantity=b[0].rpartition(" · ")[0]) for c in one.items]
-        for b, one in zip(blocks, each)
+        [replace(c, quantity=_block_quantity(b)) for c in one.items] for b, one in zip(blocks, each)
     ]
     turns = [c for row in zip_longest(*named) for c in row if c is not None]
     return replace(each[0], items=tuple(turns[:MAX_CANDIDATES]))

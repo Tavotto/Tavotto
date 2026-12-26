@@ -20,7 +20,14 @@ from contextlib import ExitStack, contextmanager
 from decimal import Decimal
 from functools import partial
 
-from tavotto.engine import chartbars, chartlooks, chartmodel, chartprofile, chartstacks
+from tavotto.engine import (
+    chartbars,
+    chartlooks,
+    chartmodel,
+    chartprofile,
+    chartstacks,
+    mixedtext,
+)
 from tavotto.engine.chartprofile import LEGACY_PROFILE
 from tavotto.svgcoord import apply, viewbox_to_pt
 
@@ -78,7 +85,7 @@ def _tick_clearances(model, configs, axes, label_tables, row_tables):
                 continue
             if isinstance(pad, dict):
                 # 旋转坐标轴的间距只沿边的法线走，不能换成屏幕竖直方向的摆法。
-                if "rotation" in cfg:
+                if "rotation" in cfg and "anchor" in pad and chartlooks.applies("rotated_layers"):
                     pad = {k: v for k, v in pad.items() if k != "anchor"}
                 result.append((axis, pad))
             # 不按刻度臂长摆的轴（无刻度线的热图、类目行）偏移照样生效。
@@ -1196,6 +1203,18 @@ def _scaffold_fragment(
                 )
             if anchor and anchor.get("space") != "axes":
                 artist._tavotto_data_axes = ax
+            runs, step = item.get("runs"), item.get("line_step")
+            if runs or step:
+                runs = runs or dict(lines=[], color=item["color"], follow=False)
+                mixedtext.set_runs(
+                    artist,
+                    runs["lines"],
+                    plain="\n".join("".join(r["text"] for r in line) for line in runs["lines"]),
+                    color=runs["color"],
+                    follow=runs["follow"],
+                    pitch=runs.get("pitch"),
+                    step=step,
+                )
             artist.set_gid("tv-text-" + item["id"])
             ownership["text:" + item["id"]] = artist
         for item in model.get("tables", []):
@@ -2478,7 +2497,8 @@ def _scaffold_fragment(
                 bar_value_labels.append((note, bar))
         # 边缘直方图那层盖在主图上面，Origin 里主图的对角线仍压在柱子上。
         # 多个旋转图层时挪到最后画的那一层。
-        if rotated := [key for key, cfg in configs.items() if "rotation" in cfg]:
+        rotated = [key for key, cfg in configs.items() if "rotation" in cfg]
+        if rotated and identity_artists and chartlooks.applies("rotated_layers"):
             for line in identity_artists.values():
                 _draw_above(axes[rotated[-1]], line)
         paired = render_scaffold(

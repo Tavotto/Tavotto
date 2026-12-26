@@ -458,6 +458,10 @@ class DataSummary:
     header_layers: tuple | None = None
     #: 组名只写在每组第一行、下面空着（合并单元格也是这样）时要往下补的列下标（`_groups_once`）；读法的一部分，脚本多包一层 `fill_groups(…)`。空 = 读法不变
     fill_down: tuple[int, ...] = ()
+    #: 观测上方或下方附着的汇总行（`Mean` / `SEM` / `n`）写在第几列（`_stat_rows`）：那几行不是观测，读表时去掉；读法的一部分，脚本多包一层
+    #: `drop_stat_rows(…)`。None = 读法不变。`stat_rows` 是去掉的那几行 `((行名, 行号), …)`，行号不知道时为 0；只是事实，不进 `to_dict`
+    stat_column: int | None = None
+    stat_rows: tuple[tuple[str, int], ...] = ()
     #: 读的是工作表里的哪一块（ADR 0247 P1，`"B5:F11"`）：整张表读不成、表里只有这一块是数据时才有；其余（常态）None，脚本逐字不变
     region: str | None = None
     #: 这张表是按哪种读法读出来的：`"xlsx"` = 工作簿（含「后缀不是 .xlsx、内容是工作簿」的文件）；文本表是 None。生成的脚本据它挑读表那一句
@@ -1859,6 +1863,42 @@ def _groups_once(body) -> bool:
         if any(summary(v) for v in inner):
             return False
     return True
+
+
+#: 汇总行的名字：均值 / 中位数一类、离散度一类、样本量一类（GraphPad Prism「列统计」导出的写法也在内）
+_STAT_CENTRE = re.compile(
+    r"(?:geometric\s+)?(?:mean|average|avg|median)|平均值?|均值|均数|平均数|中位数", re.I
+)
+_STAT_OTHER = re.compile(
+    r"n|s\.?d\.?|s\.?e\.?m?\.?|std\.?(?:ev\.?)?|std\.?\s*(?:deviation|dev\.?|error(?:\s+of\s+(?:the\s+)?mean)?)"
+    r"|standard\s+(?:deviation|error(?:\s+of\s+(?:the\s+)?mean)?)|variance|(?:number|no\.?|#)\s+of\s+(?:values|samples|cells|animals)|count"
+    r"|(?:lower|upper)\s+95%\s+ci(?:\s+of\s+(?:the\s+)?mean)?|95%\s+ci|min(?:imum)?|max(?:imum)?|range|(?:25|75)%\s+percentile"
+    r"|coefficient\s+of\s+variation|cv|标准差|标准误差?|样本量|例数|最小值|最大值",
+    re.I,
+)
+#: 汇总行最多几行；去掉之后至少还要剩几行观测
+STAT_ROWS_MAX = 12
+STAT_ROWS_LEFT = 3
+
+
+def _stat_rows(body) -> tuple[int, frozenset[int]] | None:
+    """观测上方或下方附着的汇总行（`Mean | 26.5 | 21.1`、`SEM | …`、`n | …`）→ `(写行名的列, 那几行的下标)`；否则 None。
+    证据缺一样就不是：前两列里有一列，写了字的格子**全是**统计量的名字、互不重名、至少一个是均值或中位数，其余行这一格都空着；这几行连在一起，
+    在最上面或最下面；剩下的观测至少 `STAT_ROWS_LEFT` 行。样品名里夹着一个 `SEM`、按组分段各附一份汇总的表都不算（后者去掉汇总行会把几段混成一组）。"""
+    for j in range(min(2, len(body[0]) - 1) if body else 0):
+        at = [i for i, r in enumerate(body) if r[j].strip()]
+        if not 1 <= len(at) <= STAT_ROWS_MAX or len(body) - len(at) < STAT_ROWS_LEFT:
+            continue
+        names = [body[i][j].strip().rstrip(":：=").strip() for i in at]
+        if len(set(names)) < len(names) or at[-1] - at[0] + 1 != len(at):
+            continue
+        if at[0] != 0 and at[-1] != len(body) - 1:
+            continue
+        if any(map(_STAT_CENTRE.fullmatch, names)) and all(
+            _STAT_CENTRE.fullmatch(n) or _STAT_OTHER.fullmatch(n) for n in names
+        ):
+            return j, frozenset(at)
+    return None
 
 
 def _sheet_lines(recs) -> tuple[tuple[int, str], ...]:
@@ -3704,6 +3744,13 @@ def _summarize_book(
             raise exc from None
 
 
+def drop_stat_rows(table, j):
+    """`(表头, 数据行)` → 同样的一对，去掉第 `j` 列写了字的行（`Mean`、`SEM`、`n`……，观测行这一格是空的）。**运行时函数**：该不该去掉、
+    看哪一列只在父进程判一次（`_stat_rows`），脚本照抄结果。只改读进来的表，不碰用户的文件。"""
+    header, rows = table[:2]
+    return header, [r for r in rows if not r[j].strip()]
+
+
 def _summarize(
     table: list[list[str]],
     *,
@@ -3764,6 +3811,14 @@ def _summarize(
     fill = (0,) if v2 and fill_once and _groups_once(rows) else ()
     if fill:
         header, rows = fill_groups((header, rows), fill)
+    stat_column, stat_rows = None, ()
+    if v2 and fill_once and not fill and (found := _stat_rows(rows)) is not None:
+        stat_column, at = found
+        numbers = row_numbers[1:] if row_numbers and len(row_numbers) == len(rows) + 1 else None
+        stat_rows = tuple((rows[i][stat_column].strip(), numbers[i] if numbers else 0) for i in at)
+        if numbers:
+            row_numbers = [row_numbers[0], *(n for i, n in enumerate(numbers) if i not in at)]
+        header, rows = drop_stat_rows((header, rows), stat_column)
     per = {h: ColumnSummary(h) for h in header}
     # 取值集合只为「分组列」判定：超过 `MAX_GROUP_LEVELS` 个就不再收（长度 > 上限即「太多」）
     levels: dict[str, set[str]] = {h: set() for h in header}
@@ -3821,6 +3876,8 @@ def _summarize(
         col_units=unit_row_map(header, unit_cells),
         no_header=no_header,
         fill_down=fill,
+        stat_column=stat_column,
+        stat_rows=stat_rows,
     )
 
 

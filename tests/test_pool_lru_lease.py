@@ -36,7 +36,9 @@ def main():
 
 
 @pytest.fixture
-def project(tmp_path):
+def project(tmp_path, monkeypatch):
+    # 前面的测试刚收掉、还没确认关闭的会话也占名额：慢机器上 `MAX_ALIVE=1` 会因此拒绝起新会话
+    monkeypatch.setattr(pool, "_pending_retirements", {})
     d = tmp_path / "proj"
     d.mkdir()
     for i in range(4):

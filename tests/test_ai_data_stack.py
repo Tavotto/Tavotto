@@ -176,11 +176,11 @@ def stack_recipe(tmp_path, rows=None, picks=None, **kw):
 
 
 def test_rules_never_stack_and_the_response_is_unchanged_without_picks(tmp_path):
-    """列名没说自己是组的表：没点名就不当分组（列名说了的见 `test_ai_data_more_charts.py`，ADR 0178 修订 2026-12-23）。"""
+    """第一列叫横轴的名字、或只有两列的表：没点名就不当分组（三列以上看不出横轴的见下一条；列名说了是组的见 `test_ai_data_more_charts.py`）。"""
     for rows in (
-        wide_rows(("a", "b", "c")),
-        wide_rows(("a", "b", "c"), label="sample"),
-        wide_rows(("t", "a", "b")),
+        wide_rows(("a", "b")),
+        wide_rows(("time", "a", "b")),
+        wide_rows(("time", "a", "b"), label="sample"),
     ):
         for picks in (None, {"x": "none"}, {"y": "unsure"}):
             res, _p, _v = cands(tmp_path, rows, picks=picks)
@@ -189,6 +189,18 @@ def test_rules_never_stack_and_the_response_is_unchanged_without_picks(tmp_path)
             assert all(c.recipe.stack == () for c in res.items)
             assert all("stack" not in c.recipe.to_dict() for c in res.items)
             assert "stack" not in (res.roles or {})
+
+
+def test_three_columns_without_an_axis_name_are_stacked_unless_the_user_says_otherwise(tmp_path):
+    """三列以上、看不出横轴：首选按组比较（维护者 2026-12-25）；用户点了横轴或纵轴就听用户的。"""
+    for rows in (wide_rows(("a", "b", "c")), wide_rows(("a", "b", "c"), label="sample")):
+        for picks in (None, {"y": "unsure"}):
+            res, _p, _v = cands(tmp_path, rows, picks=picks)
+            assert res.items[0].recipe.stack == ("a", "b", "c")
+        for picks in ({"x": "none"}, {"y": "a"}, {"x": "b"}):
+            res, _p, _v = cands(tmp_path, rows, picks=picks)
+            if isinstance(res, R.Candidates):
+                assert all(c.recipe.stack == () for c in res.items), picks
 
 
 def test_naming_the_columns_without_an_ordered_x_stacks_them(tmp_path):
@@ -503,7 +515,8 @@ def test_without_naming_the_response_has_no_stack(project):
     body = propose(client, render="lazy", answers={"y": "a"}).get_json()
     assert body["kind"] == "candidates", body
     assert "stack" not in body["roles"]
-    assert all("stack" not in i["values"] for i in body["items"])
+    # 用户点了纵轴就听用户的；「每列是一组」只作写明理解的备选
+    assert all("stack" not in i["values"] for i in body["items"] if not i.get("reading"))
     c = commit(client, body["session"], body["items"][0]["id"])
     script = (figs / c.get_json()["script"]).read_text(encoding="utf-8")
     assert "STACK" not in script and "apply_stack" not in script

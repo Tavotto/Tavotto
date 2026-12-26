@@ -804,7 +804,8 @@ export default interface Resources {
         },
         "bar_error": {
           "title": "柱 + 误差棒",
-          "why": "各组均值一目了然，误差棒是{{error}}；个别点会藏在柱里。"
+          "why": "各组均值一目了然，误差棒是{{error}}；个别点会藏在柱里。",
+          "why_points": "各组均值一目了然，误差棒是{{error}}；每个原始点也已标出。"
         },
         "beeswarm": {
           "title": "SHAP 蜂群图",
@@ -1116,6 +1117,8 @@ export default interface Resources {
         "rows": "{{rows}} 行",
         "select": "待框选",
         "sheets_other": "{{count}} 张工作表",
+        "statRow": "{{name}}（第 {{line}} 行）",
+        "statRows_other": "已排除 {{count}} 行汇总",
         "unread": "未读取",
         "unreadable": "无法读取",
         "unsure": "待确认",
@@ -1277,6 +1280,38 @@ export default interface Resources {
       "reduced": {
         "hint": "整张表{{rows}}行，这张图画的是其中有代表性的{{kept}}个点，最大最小值都留着。",
         "text": "{{rows}}行里取{{kept}}个点"
+      },
+      "reference": {
+        "add": "点击或拖入论文图",
+        "colorsOnly": "当前数据不适用参考图的图表类型，仅采用其配色。",
+        "error": {
+          "failed": "参考图分析未完成，请重试。",
+          "no_connection": "连接 AI 后即可使用参考图。",
+          "no_vision": "当前 AI 模型不支持图片，请更换模型后重试。",
+          "unreadable": "图片无法读取，请选择 PNG、JPEG 或 WebP 格式的文件。"
+        },
+        "hint": "选择一张图，或直接粘贴截图",
+        "label": "参考图",
+        "matched": "已采用参考图的图表类型与配色。",
+        "matchedChart": "已采用参考图的图表类型。",
+        "noMatch": "当前数据不适用参考图的图表类型，已保留推荐图形。",
+        "panels": "参考图包含多个子图，已采用其中最大的一个。",
+        "partly": "已采用参考图的样式，以下内容除外：{{items}}。",
+        "privacy": "参考图会发给你连接的 AI，Tavotto 不保存。",
+        "reading": "正在分析参考图…",
+        "remove": "移除参考图",
+        "replace": "更换参考图",
+        "tag": "按参考图",
+        "unknown": "未能识别参考图的图表类型，已保留推荐图形。",
+        "unmet": {
+          "error": "误差棒",
+          "fit_line": "拟合线",
+          "horizontal": "横向排列",
+          "log_x": "横轴对数刻度",
+          "log_y": "纵轴对数刻度",
+          "raw_points": "原始数据点",
+          "sorted": "按数值排序"
+        }
       },
       "region": {
         "draw": "绘图",

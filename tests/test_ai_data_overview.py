@@ -81,6 +81,22 @@ def test_a_clean_csv_is_ok_with_columns_types_rows_and_no_lead_lines(project):
     assert body["lead_lines"] == [] and body["raw_lines"] == []
 
 
+def test_attached_summary_rows_are_named_and_not_counted_as_data(project):
+    """附着的均值 / 标准误 / 样本量不绘制：行数只数测量值，另说清是哪几行；没有的表没有这一项。"""
+    _m, client, figs, _calls = project
+    body = "".join(f",{a},{b}\n" for a, b in ((23, 26), (22, 25), (29, 22), (25, 31)))
+    write(figs, "d/a.csv", "Statistic,Sham,Drug\nMean,24.75,26\nSEM,1.5,1.8\nn,4,4\n" + body)
+    got = get(client).get_json()
+    assert (got["status"], got["rows"]) == ("ok", 4)
+    assert got["stat_rows"] == [
+        {"name": "Mean", "line": 2},
+        {"name": "SEM", "line": 3},
+        {"name": "n", "line": 4},
+    ]
+    write(figs, "d/a.csv", "Statistic,Sham,Drug\n" + body)
+    assert "stat_rows" not in get(client).get_json()
+
+
 def test_description_lines_before_the_header_are_reported_as_lead_lines(project):
     m, client, figs, _ = project
     write(figs, "d/run.dat", INSTRUMENT)
