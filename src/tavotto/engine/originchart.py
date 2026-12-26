@@ -3525,6 +3525,16 @@ def _read_layer(
                     layout.setdefault("unshared_tick_styles", set()).update(
                         (dimension, prop) for prop in conflicts
                     )
+            if cartesian is None or not cartesian.edges:
+                # 没有轴对象的图层（多见于右轴），刻度线与轴线同用边框记录里的笔宽。
+                for level, group in marks.items():
+                    pens = {
+                        opju.uint16(frame, 21) / 500
+                        for side, frame in (("near", near), ("far", far))
+                        if group[side]
+                    }
+                    if len(pens) == 1 and 0 not in pens:
+                        widths[level] = pens.pop()
             if reader.native_tick_marks:
                 mark_lengths[dimension] = arm_length
                 if reader.native_tick_styles:
