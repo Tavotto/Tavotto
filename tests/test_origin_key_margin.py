@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tavotto.engine import originchart
+from tavotto.engine import originchart, originreplay
 
 FIXTURES = Path(__file__).parent / "fixtures/origin/originlab"
 ENGINE = dict(tavotto="test", matplotlib="test", numpy="test")
@@ -61,3 +61,12 @@ def test_the_margin_keeps_the_saved_top_left_corner():
     assert [shifted[0] - saved[0], shifted[1] - saved[1]] == pytest.approx(
         [size / 8 / frame["w_pt"], size / 8 / frame["h_pt"]]
     )
+
+
+@pytest.mark.parametrize("margins", [True, False])
+def test_a_saved_panel_is_reread_with_the_margin_it_was_saved_with(margins):
+    raw = (FIXTURES / "ErrorRectangle.opju").read_bytes()
+    result = originchart.import_page(raw, ENGINE, page="Graph2", native_key_margins=margins)
+    chart = next(part for part in result if isinstance(part, dict) and "model" in part)
+    options = originreplay.archive_options(chart, chart["model"])
+    assert options["native_key_margins"] is margins

@@ -536,6 +536,11 @@ def archive_options(embedded, displayed):
         **_source_options(embedded),
         **_axis_options(displayed["axes"], texts),
         native_cartesian_scale=True,
+        # Text legends always had their margin; other keys gained it later.
+        native_key_margins=any(
+            leg.get("frame_outset") and "label_metrics" not in leg
+            for leg in embedded["binding"].get("legend", ())
+        ),
         # 更早导入的分类极坐标层没有套用层缩放，重读时照旧。
         native_polar_scale=any(
             {"layer_scale", "category_rim"} & a.get("polar", {}).keys() for a in displayed["axes"]
@@ -692,13 +697,6 @@ def _legend_features(leg, previous, displayed, boxes):
         return {}
     if feature in previous:
         updates = {}
-        # Boxed keys used to be painted on the saved rectangle without its margin.
-        if (
-            feature == "frame_outset"
-            and leg[feature]
-            and previous[feature] == displayed.get(feature) == 0
-        ):
-            updates[feature] = 0
         if (
             "column_layout" in leg
             and "column_layout" not in previous
