@@ -731,10 +731,19 @@ describe('等待期间与失败', () => {
     expect(useSelectionStore.getState().ids).toEqual(['p2'])
   })
 
+  it('小绘图区提示给出实测尺寸，仍能直接撤销', async () => {
+    seed(panel('p1'), panel('p2'))
+    const plan = okPlan() as Extract<QuickLayoutResponse, { ok: true }>
+    quickLayoutPlan.mockResolvedValueOnce({ ...plan, small_plot_mm: 5.5 })
+    expect(await runQuickLayout('single', 3)).toBe('applied')
+    expect(formatMessage(useUiStore.getState().statusSubline)).toContain('5.5 mm')
+    expect(formatMessage(useUiStore.getState().statusAction!.label)).toBe('撤销')
+  })
+
   it('排成了但页高超过建议值时仍有撤销，并给出实际高度和建议值', async () => {
     seed(panel('p1'), panel('p2'))
     const plan = okPlan() as Extract<QuickLayoutResponse, { ok: true }>
-    quickLayoutPlan.mockResolvedValueOnce({ ...plan, page: { w: 150, h: 252.671 }, height_advice_mm: 240 })
+    quickLayoutPlan.mockResolvedValueOnce({ ...plan, page: { w: 150, h: 252.671 }, height_advice_mm: 240, small_plot_mm: 6 })
     expect(await runQuickLayout('double', 3)).toBe('applied')
     expect(statusText()).toBe('已完成排版')
     expect(formatMessage(useUiStore.getState().statusSubline)).toContain('252.7 mm')

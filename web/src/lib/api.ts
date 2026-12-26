@@ -5589,6 +5589,8 @@ export type QuickLayoutResponse =
       page: { w: number; h: number }
       /** 自动适应内容后仍超过建议页高时，给出建议值，单位 mm */
       height_advice_mm?: number
+      /** 主绘图区过小时，返回最短边实测值，单位 mm */
+      small_plot_mm?: number
       /** 网格（拖分隔线重排用）；后端说不出 = null（图内排版没有网格） */
       grid: QuickLayoutGrid | null
       replay_required: boolean
@@ -5679,6 +5681,8 @@ function isQuickLayoutResponse(body: Record<string, unknown>): boolean {
     (body.intent === undefined || (isRec(body.intent) && typeof body.intent.applied === 'boolean')) &&
     (body.height_advice_mm === undefined ||
       (typeof body.height_advice_mm === 'number' && Number.isFinite(body.height_advice_mm) && body.height_advice_mm > 0)) &&
+    (body.small_plot_mm === undefined ||
+      (typeof body.small_plot_mm === 'number' && Number.isFinite(body.small_plot_mm) && body.small_plot_mm > 0)) &&
     isQuickLayoutGrid(body.grid) &&
     Array.isArray(body.panels) &&
     body.panels.every(

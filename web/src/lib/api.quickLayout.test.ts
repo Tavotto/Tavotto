@@ -34,6 +34,16 @@ const serve = (body: unknown) => {
 }
 
 describe('quickLayoutPlan 形状核对', () => {
+  it('最小绘图区短边可缺省，只接受正毫米值', async () => {
+    serve(okBody({ small_plot_mm: 5.5 }))
+    const out = await quickLayoutPlan(req)
+    expect(out.ok && out.small_plot_mm).toBe(5.5)
+    for (const small_plot_mm of [0, -2, true, '5mm']) {
+      serve(okBody({ small_plot_mm }))
+      await expect(quickLayoutPlan(req)).rejects.toMatchObject({ code: 'bad_shape' })
+    }
+  })
+
   it('页高建议只能是正的毫米数，旧响应可以不带', async () => {
     serve(okBody({ height_advice_mm: 210 }))
     const out = await quickLayoutPlan(req)

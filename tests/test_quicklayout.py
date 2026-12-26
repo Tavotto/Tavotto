@@ -808,6 +808,32 @@ def test_the_journal_height_cap_and_the_subplot_width_floor_hold_together(
     assert out.get("height_advice_mm") == (210 if cols == 1 else None)
 
 
+def test_small_plot_advice_only_measures_main_data_axes():
+    def figure(width, height, *items):
+        return quicklayout.Panel(
+            "p",
+            "f.py",
+            [],
+            [2, 4, width, height],
+            None,
+            manifest={"elements": [{"role": "axes", **x} for x in items]},
+        )
+
+    normal = figure(
+        80,
+        70,
+        {"bbox": [0.1, 0.1, 0.5, 0.6]},
+        {"bbox": [0.3, 0.2, 0.02, 0.05]},  # inset
+        {"bbox": [0.85, 0.1, 0.03, 0.6], "is_colorbar": True},
+    )
+    other = figure(80, 60, {"bbox": [0.1, 0.2, 0.1, 0.4]})
+    assert quicklayout._small_plot_advice([normal, other]) == {}
+    other.box[2] = 54.9
+    assert quicklayout._small_plot_advice([normal, other]) == {"small_plot_mm": 5.5}
+    flat = figure(100, 30, {"bbox": [0.1, 0.1, 0.6, 0.2], "role": "axes3d"})
+    assert quicklayout._small_plot_advice([flat]) == {"small_plot_mm": 6}
+
+
 def test_tall_page_advice_respects_journal_tolerance_and_the_canvas_choice(licensed):
     def run(**kw):
         return _plan(_four(), columns=1, solver=_stack_solver(75), **kw)
@@ -1022,6 +1048,33 @@ def test_spec_groups_reuse_only_the_latest_warning_free_render(monkeypatch, warn
     assert calls == [[], candidate, []] + ([[]] if warn_on_rollback else []) + [chosen]
     assert p.manifest["observed"] == len(calls)
     assert p.patches == chosen and p.specfix_ok
+
+
+def test_identical_spec_candidate_reuses_last_frame_but_a_mutated_list_redraws(monkeypatch):
+    p = _already_arranged()
+    p.patches = [{"gid": "figure", "prop": "size_mm", "value": [90.0, 60.0]}]
+    widths = []
+
+    def draw(patches):
+        w = patches[0]["value"][0]
+        widths.append(w)
+        return {"manifest": _manifest([w, 60], [0.1, 0.2, 0.8, 0.7])}
+
+    def run(render, base, *_):
+        render(base)
+        candidate = [{"gid": "figure", "prop": "size_mm", "value": [90.0, 60.0]}]
+        render(candidate)
+        candidate[0]["value"][0] = 92.0
+        render(candidate)
+        render(base)
+        render(base)
+        return {"ok": True, "patches": base}
+
+    monkeypatch.setattr(quicklayout.specfix, "transaction", run)
+    p.render = draw
+    quicklayout._spec_fix(p, {})
+    assert widths == [90, 92, 90]
+    assert p.size_mm == [90, 60]
 
 
 def test_spec_render_does_not_cache_a_warning_or_cross_panel_boundary(monkeypatch):

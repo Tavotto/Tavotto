@@ -1572,6 +1572,54 @@ def test_layout_engine_shrinks_but_the_reference_shape_comes_from_the_script(
         assert h / w == pytest.approx((m.plot[3] - m.plot[1]) / (m.plot[2] - m.plot[0]), abs=1e-4)
 
 
+@pytest.mark.parametrize("delta", [0.0, 0.0002])
+def test_first_check_reuses_only_the_exact_frame_just_rendered(monkeypatch, delta):
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    panel = _static_panel({})
+    draws = []
+
+    def render(patches):
+        draws.append(list(patches))
+        default = [0.1, 0.1, 0.8, 0.8]
+        box = next((p["value"] for p in patches if p["prop"] == "position"), default)
+        axis = {"gid": "axes_0", "role": "axes", "bbox": box, "resizable": True}
+        fig = {"gid": "figure", "role": "figure", "bbox": [0, 0, 1, 1]}
+        return {"manifest": {"size_mm": [100, 70], "elements": [fig, axis]}}
+
+    def solver(payload):
+        x = 0.1 + (delta if payload["round"] == 2 else 0)
+        return {
+            "ops": [
+                dict(op="figure.size", ref="f", w=100, h=70),
+                dict(op="axes.position", ref="f", element_ref="e1", x=x, y=0.1, w=0.8, h=0.8),
+            ],
+            "col_class": True,
+        }
+
+    def transaction(draw, base, *_):
+        draw(base)
+        return {"ok": True, "patches": base}
+
+    monkeypatch.setattr(quicklayout.specfix, "transaction", transaction)
+    panel.render = render
+    options = dict(
+        page={"w": 100, "h": 70},
+        target="page",
+        profile={},
+        label_pt=8,
+        solver=solver,
+        pro_caps=frozenset({"layout_solo"}),
+    )
+    result = quicklayout.plan_figure(panel, **options)
+    assert draws[-1] == result["panels"][0]["patches"]
+    assert len(draws) == (3 if delta else 2)
+    if not delta:
+        panel.base = draws[-1]
+        draws.clear()
+        quicklayout.plan_figure(panel, fix_spec=False, **options)
+        assert draws == [panel.base]
+
+
 def test_solo_projection_uses_new_tick_extents_before_shrinking(monkeypatch):
     monkeypatch.setattr(quicklayout, "licensed", lambda: True)
     calls = []

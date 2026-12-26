@@ -16,6 +16,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager, nullcontext
+from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -1282,32 +1283,22 @@ def _spec_fix(p: Panel, profile: dict) -> None:
 
     specfix 一次修整张图，任何一条冲突就整张不改。整张没修成时退一步按规则逐组修——与用户在问题面板里
     逐条点「修复」走的是同一个免费入口（`only`），每组各自是一次完整事务、各自判、各自回滚。"""
-    # 只在这张图的同一次规范修正里，复用热会话当前那一帧作下一组的基线。
-    # 一旦画过别的候选，旧结果马上失效。组内的试画和撤回全部实画，带警告的帧绝不复用。
+    # 只在这张图的同一次规范修正里复用热会话当前那一帧。试修未改动任何覆盖时，
+    # 候选和基线可能相同。画过别的候选必须实画撤回，带警告的帧绝不复用。
     latest: tuple[list, dict] | None = None
 
-    def draw(patches: list) -> dict:
+    def current(patches: list) -> dict:
         nonlocal latest
+        if latest is not None and latest[0] == patches:
+            return latest[1]
         latest = None
         result = p.render(patches)
         if not result.get("warnings") and isinstance(result.get("manifest"), dict):
-            latest = (list(patches), result)
+            latest = (deepcopy(patches), result)
         return result
 
-    def current(patches: list) -> dict:
-        return latest[1] if latest is not None and latest[0] == patches else draw(patches)
-
     def run(only):
-        first = True
-
-        def render(patches: list):
-            nonlocal first
-            if first:
-                first = False
-                return current(patches)
-            return draw(patches)
-
-        return specfix.transaction(render, p.patches, 1.0, profile, only)
+        return specfix.transaction(current, p.patches, 1.0, profile, only)
 
     out = run(None)
     if out.get("ok") and isinstance(out.get("patches"), list):
@@ -1639,6 +1630,20 @@ def _height_advice(page: dict, profile: dict, canvas: str) -> dict:
         return {}
     found = preflight_mod.page_height_cap(profile, page["w"])
     return {"height_advice_mm": min(MAX_PAGE_H_MM, found[1]) if found else MAX_PAGE_H_MM}
+
+
+def _small_plot_advice(panels: list[Panel]) -> dict:
+    """在最终图框里量主绘图区。8 mm 只作可读性提示，不改变栏宽或期刊验收。"""
+    shortest = min(
+        (
+            min(p.box[2] * e["bbox"][2], p.box[3] * e["bbox"][3])
+            for p in panels
+            for e in _main_axes(p.manifest or {})
+        ),
+        default=0.0,
+    )
+    mm = round(shortest, 1)
+    return {"small_plot_mm": mm} if 0 < mm < 8 else {}
 
 
 def plan(
@@ -2265,6 +2270,7 @@ def plan(
         "ok": True,
         "page": page_out,
         **_height_advice(page_out, profile, canvas),
+        **_small_plot_advice(panels),
         "panels": [
             {
                 "key": p.key,
@@ -2504,8 +2510,8 @@ def plan_figure(
 
     排的单位是主坐标轴；twin、色条、共享轴标题按开源侧的确定规则跟着走（`quicklayoutfig.follow`），子图标签：
     脚本里画了就挪（`pos_frac`），没画或认不出就在画布上加（`labels`）；`fixed`：范围里固定不动的盒子（页面 mm），
-    排好的图不许盖住它们（`outer_gap_mm`：放到它们下方时空出的图间距）。第 1 轮只改图幅（随后按规范修：
-    `position` 在 specfix 里算受保护的值），从第 2 轮起才写轴位置。失败抛 `QuickLayoutError`（调用方渲回 B0）。
+    排好的图不许盖住它们（`outer_gap_mm`：放到它们下方时空出的图间距）。按规范修图时先按候选图幅和轴位置试修，
+    再用实测文字外沿重排。失败抛 `QuickLayoutError`（调用方渲回 B0）。
 
     `inside`（`_tidy_insides` 用）= `{"frame": 绘图区整体到图框四边的 mm, "had": 原图就有的重叠}`：在外层定好的框里整理，
     四边停在 `frame`，不在画布上加标签（外层已经给这张图留了一个）。"""
@@ -2830,8 +2836,12 @@ def _arrange_figure(
             continue
         if solo and _same_solo_placement(panel.base, patches, (nw, nh)):
             patches = list(panel.base)
-        panel.patches = patches
-        _render(panel, panel.patches)
+        # 首次验收前，原始帧或规范修正刚画过的帧仍在同一会话里。覆盖完全一致时
+        # 直接量这一帧。后续重试及外层传来的图一律重画，碰撞与边距仍逐项验收。
+        first_check = rnd == (2 if fix_spec else 1)
+        if inside or not first_check or patches != panel.patches:
+            panel.patches = patches
+            _render(panel, panel.patches)
         a = quicklayoutfig.analyze(panel.manifest or {})
         fresh = _fresh(_clashes(panel.manifest), had)
         if fresh and legend_issues(panel.manifest) and _fix_legends(panel):
@@ -3009,6 +3019,7 @@ def _arrange_figure(
         "mode": "figure",
         "page": page_out,
         **_height_advice(page_out, profile, canvas),
+        **(_small_plot_advice([panel]) if not inside else {}),
         "panels": [
             {"key": panel.key, "patches": panel.patches, "box": [round(v, 3) for v in panel.box]}
         ],
