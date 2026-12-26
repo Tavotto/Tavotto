@@ -394,6 +394,13 @@ function originAutomaticBins(params: Record<string, unknown> | undefined): boole
   return Array.isArray(reasons) && reasons.length > 0 && reasons.every((r) => r === 'origin_automatic_bins')
 }
 
+/** 图层弹窗里说另几层为什么打不开；没有专句的原因返回空。 */
+export function originLayerReason(params: Record<string, unknown> | undefined): UiMessage | undefined {
+  if (originAutomaticBins(params)) return msg('originRefusal.automaticBinsLayer', undefined, 'errors')
+  const items = originResettable(params)
+  return items ? msg('originRefusal.remedy', { items }, 'errors') : undefined
+}
+
 /** 打不开的 Origin 工程在提示条第二行放什么：能恢复默认的只放做法（第一行已经说了没放进去），否则放通用句。 */
 export function originRefusalHint(params: Record<string, unknown> | undefined): UiMessage {
   if (originAutomaticBins(params)) return msg('originRefusal.automaticBins', undefined, 'errors')
@@ -3260,6 +3267,8 @@ export interface ImportedChart {
   chart: PanelChartState
   overrides: PanelOverride[]
   omissions: string[]
+  /** 只打开了一个图层时，页面里没打开的层数。 */
+  hidden_layers?: number
 }
 
 export interface ImportedAsset {

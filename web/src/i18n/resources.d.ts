@@ -6701,6 +6701,7 @@ export default interface Resources {
     },
     "originRefusal": {
       "automaticBins": "直方图使用了自动分箱，暂时无法打开。在 Origin 中指定箱宽并保存后，可再次尝试。",
+      "automaticBinsLayer": "直方图使用了自动分箱。在 Origin 中指定箱宽并保存后，可再次尝试。",
       "pair": "{{first}}、{{second}}",
       "remedy": "在 Origin 中将{{items}}恢复为默认后，可再次尝试。",
       "resettable": "这份 Origin 工程暂时无法打开。在 Origin 中将{{items}}恢复为默认后，可再次尝试。"
@@ -9048,6 +9049,7 @@ export default interface Resources {
       "originDensityEstimate": "{{names}} 的点色根据三元数据重新估算。修改数据后会重新计算，颜色可能与 Origin 有差异。",
       "originDrawingOverlays": "{{names}} 中的部分绘图对象保留在 Origin 工程内，当前画布尚未显示这些对象。",
       "originEstimatedBarWidth": "{{names}} 的柱宽由柱子中心间距估算。",
+      "originHiddenLayers_other": "{{names}} 另有 {{count}} 层未显示，请在 Origin 中查看。",
       "originNumericDateAxes": "「{{names}}」含日期轴。当前画布使用工程中的天数绘图，日期标签和日历刻度间距尚未还原。",
       "originPlotOrder": "{{names}} 的图形叠放次序可能与 Origin 不同，请核对。",
       "originRangeControls": "「{{names}}」的选区可拖动和拉宽，细节图和日期说明会随之更新。播放、预设时段和自动切换刻度模式需要在 Origin 中操作。",
@@ -11351,7 +11353,7 @@ export default interface Resources {
       "originEditedPreviewLoading": "正在渲染当前编辑结果…",
       "originIntegration": "Origin 集成",
       "originLayerNumber": "第 {{number}} 层",
-      "originLayerScope": "{{page}} 共 {{total}} 层，请选择要编辑的图层。如需修改共享工作表，请打开整页。",
+      "originLayerScope": "{{page}} 共 {{total}} 层，其中 {{missing}} 层暂时无法打开。请选择图层。",
       "originListDataRow": "{{item}}（未写入）",
       "originListJoin": "、",
       "originNotSavedBoth": "{{data}}的修改未能写入工程文件，{{items}}可能无法准确显示。",

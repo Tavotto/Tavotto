@@ -86,8 +86,8 @@ class PageSelectionRequired(OriginFormatError):
 
 
 class LayerSelectionRequired(OriginFormatError):
-    def __init__(self, page, numbers, total, detail):
-        super().__init__(detail)
+    def __init__(self, page, numbers, total, detail, codes=()):
+        super().__init__(detail, codes=codes)
         self.page, self.numbers, self.total = page, numbers, total
 
 
@@ -1442,6 +1442,14 @@ def import_page(raw: bytes, engine: dict, *, page=None, **options):
     )
 
 
+def layer_count(selected):
+    """How many graph layers the selected page has; a worksheet graph has one."""
+    if isinstance(selected, originembedded.SheetGraph):
+        return 1
+    (_, _, anchors, _), *_ = selected
+    return len(anchors)
+
+
 def import_view(
     raw, selected, engine, *, view=None, suggest_layers=False, check_state=None, **options
 ):
@@ -1483,7 +1491,8 @@ def import_view(
             readable.append(number)
         if not readable:
             raise
-        raise LayerSelectionRequired(name, readable, len(anchors), str(exc)) from exc
+        codes = getattr(exc, "codes", ())
+        raise LayerSelectionRequired(name, readable, len(anchors), str(exc), codes) from exc
 
 
 def import_selected_page(raw: bytes, selected, engine: dict, **options):

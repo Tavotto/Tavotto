@@ -215,7 +215,7 @@ def test_origin_independent_layer_preserves_sibling_and_guards_shared_data(proje
     assert columns["Book1_C"].count("B") == 15 and columns["Book1_C"].count("A") == 17
     group = chart["model"]["series"][0]["row_groups"]
     assert group["column"] == "Book1_C" and group["colors"][:2] == ["#F14040", "#1A6FDF"]
-    assert panel["omissions"] == []
+    assert panel["omissions"] == ["other_layers"] and panel["hidden_layers"] == 1
 
     def save(state, patches, rendered):
         return post_origin_copy(client, file, panel, chart=state, patches=patches, render=rendered)
@@ -287,3 +287,20 @@ def test_origin_independent_layer_preserves_sibling_and_guards_shared_data(proje
         (e["gid"], e["prop"], e["reason"]) for e in noted.get_json()["not_saved"]
     }
     assert len(set(exports.iterdir()) - previous) == 2
+
+
+def test_a_refused_page_says_why_and_counts_the_layers_it_leaves_out(project):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/CornerHist.opju").read_bytes()
+    url = "/api/assets/import?name=CornerHist.opju"
+    refused = client.post(url, data=raw)
+    assert refused.status_code == 422
+    params = refused.get_json()["params"]
+    assert refused.get_json()["code"] == "origin_layer_required"
+    assert params["reasons"] == ["origin_automatic_bins"]
+    assert (params["total"], params["missing"], params["layers"]) == (2, 1, [1])
+    opened = client.post(url + "&page=Graph1&layer=1", data=raw)
+    assert opened.status_code == 201, opened.get_json()
+    imported = opened.get_json()["imported_chart"]
+    assert imported["hidden_layers"] == 1
+    assert "other_layers" in imported["omissions"]
