@@ -5891,7 +5891,7 @@ export default interface Resources {
       "log_nonpositive": "对数坐标轴上不能有 0 或负数。",
       "mark_not_allowed": "这种图不能用这个画法。",
       "math_unrenderable": "「{{object}}」中的公式「{{chars}}」无法排版，已按原文显示。",
-      "matrix_too_large": "矩阵太大了（最多 60 行、40 列）。",
+      "matrix_too_large": "矩阵太大了（最多 200 行、40 列）。",
       "missing_dependency": "缺少依赖包：{{module}}",
       "missing_figure": "按原图导出没有指定用哪张图。",
       "missing_input": "脚本要读取的数据文件找不到：{{error}}",

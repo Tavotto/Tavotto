@@ -60,7 +60,7 @@ MAX_FACETS = 6
 #: 颜色分组最多几组（再多颜色分不清）
 MAX_GROUP_LEVELS = 8
 #: 矩阵行 / 列上限
-MAX_MATRIX_ROWS = 60
+MAX_MATRIX_ROWS = 200
 MAX_MATRIX_COLS = 40
 #: 排名条目上限；构成的部分上限；逐个体轨迹的个体数上限
 MAX_RANKING_ITEMS = 30
@@ -7858,6 +7858,36 @@ def _plain_matrix(s: adf.DataSummary, cols: tuple[str, ...]) -> bool:
     return len(s.rows) >= MATRIX_FIRST_MIN and len(cols) >= MATRIX_FIRST_MIN
 
 
+def _metric_matrices(values, cols):
+    """同一批对象 × 同一批组，各组下列着几种不同量级的指标：各用一条色阶。"""
+    if values.header_layers is None:
+        return None
+    by_metric: dict[str, list[str]] = {}
+    for col in cols:
+        layer = adf.layer_of(col)
+        if layer is None or not layer[1] or layer[1].isdecimal():
+            return None
+        by_metric.setdefault(layer[1], []).append(col)
+    if not 2 <= len(by_metric) <= MAX_CANDIDATES:
+        return None
+    groups = {tuple(adf.layer_of(c)[0] for c in part) for part in by_metric.values()}
+    if len(groups) != 1 or len(next(iter(groups))) < HEATMAP_MIN_COLS:
+        return None
+    mags = []
+    bounded = []
+    for name, part in by_metric.items():
+        ns = [n for c in part for n in _numbers(values, c)]
+        if len(ns) != len(values.rows) * len(part):
+            return None
+        mags.append(statistics.median(map(abs, ns)))
+        if min(ns) >= 0 and max(ns) <= 1:
+            bounded.append(name)
+    if min(mags) <= 0 or max(mags) <= GROUPS_READING_RATIO * min(mags):
+        return None
+    # 唯一的 0–1 指标先展示，其他指标按原表顺序。
+    return sorted(by_metric.items(), key=lambda item: len(bounded) == 1 and item[0] != bounded[0])
+
+
 def _with_heatmap(
     profile: adf.FolderProfile,
     cands: Candidates,
@@ -7893,6 +7923,17 @@ def _with_heatmap(
     if entry is None:
         return cands
     name, cols = found
+    metrics = _metric_matrices(values, cols)
+    if metrics:
+        if adf._mentioned(hint or "", values.columns) or picks.get("y") not in (None, "unsure"):
+            return cands
+        maps = []
+        for quantity, part in metrics:
+            grid = _recipe(entry, "heatmap", "matrix", [("heatmap", "none", "main")], part, x=name)
+            if validate_recipe(profile, grid, confirmed=confirmed, values=values):
+                return cands
+            maps.append(Candidate("heatmap", grid, quantity=quantity))
+        return replace(cands, items=tuple([*maps, *cands.items][:MAX_CANDIDATES]))
     rec = _recipe(entry, "heatmap", "matrix", [("heatmap", "none", "main")], list(cols), x=name)
     if validate_recipe(profile, rec, confirmed=confirmed, values=values):
         return cands
