@@ -129,3 +129,27 @@ test('saving while the page is still being drawn says so', async ({ browser, app
     rmSync(project, { recursive: true, force: true })
   }
 })
+
+// 存回时服务端留下没写的图页，和画布这边画不出的用同一句
+test('a page the server leaves out is named', async ({ browser, app }) => {
+  test.setTimeout(120_000)
+  const project = mkdtempSync(path.join(os.tmpdir(), 'tavotto-unready-'))
+  const instance = await app({ figures: project })
+  const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1360, height: 840 } })
+  const page = await context.newPage()
+  try {
+    await page.goto(instance.baseURL)
+    await waitForDocumentReady(page)
+    await openOrigin(page, path.resolve(import.meta.dirname, '../../tests/fixtures/origin/iris.opju'))
+    await page.route(/\/api\/assets\/origin-copy/, async route => {
+      const response = await route.fetch()
+      await route.fulfill({ response, json: { ...await response.json(), pages_not_updated: ['Graph2'] } })
+    })
+    expect((await saveOriginCopy(page)).status()).toBe(201)
+    await expect(page.locator('[data-toast-layout][data-state="open"]', { hasText: 'Graph2 未能更新，在工程文件中保持原样。' })).toBeVisible()
+  } finally {
+    await context.close()
+    await instance.stop()
+    rmSync(project, { recursive: true, force: true })
+  }
+})

@@ -270,13 +270,15 @@ function SaveOriginCopyItem() {
         list = said.list
         if (result.nothing_written) unwrittenTotal = said.total
       }
-      if (notSaved || skipped.length) {
+      // 画布这边画不出的与存回时核对不了的，都是「保持原样」
+      const missing = [...skipped, ...(result.pages_not_updated ?? [])]
+      if (notSaved || missing.length) {
         // 一句一行：没更新 / 没写进 / 显示不完全的在前，缩略图那一句在后；一项都没写进时缩略图本来就没变
         const lines = [
-          !skipped.length ? undefined
-            : skipped.length > 3
-              ? msg('topbar.originPagesNotUpdatedCount', { count: skipped.length }, 'workspace')
-              : msg('topbar.originPagesNotUpdated', { count: skipped.length, pages: skipped.join(t('topbar.originListJoin')) }, 'workspace'),
+          !missing.length ? undefined
+            : missing.length > 3
+              ? msg('topbar.originPagesNotUpdatedCount', { count: missing.length }, 'workspace')
+              : msg('topbar.originPagesNotUpdated', { count: missing.length, pages: missing.join(t('topbar.originListJoin')) }, 'workspace'),
           result.unwritten_pages?.length
             ? msg('topbar.originPagesUnwritten', { pages: result.unwritten_pages.join(', ') }, 'workspace') : undefined,
           said?.message,
@@ -293,11 +295,11 @@ function SaveOriginCopyItem() {
         : result.widened_columns?.length
         ? msg('topbar.originCopySavedWithDouble', { file: result.file, columns: result.widened_columns.join(', ') }, 'workspace')
         : msg('topbar.originCopySaved', { file: result.file }, 'workspace')
-      useUiStore.getState().setStatus(saved, result.nothing_written || notSaved || skipped.length ? 'info' : 'done', {
+      useUiStore.getState().setStatus(saved, result.nothing_written || notSaved || missing.length ? 'info' : 'done', {
         subline,
         list,
         // 这几项要用户核对：不自己走
-        sticky: !!notSaved || skipped.length > 0,
+        sticky: !!notSaved || missing.length > 0,
         action: { label: msg('topbar.openOriginCopy', undefined, 'workspace'), run: async () => {
           if (currentProjectId() !== pj || await revealExportedFile(result.export_dir, result.file)) return
           const link = document.createElement('a')
