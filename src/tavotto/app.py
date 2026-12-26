@@ -2756,6 +2756,7 @@ def _plan_origin_page(body, project):
             "saved_split_ticks",
             "saved_tick_pad",
             "native_waterfall_planes",
+            "native_depth_plane",
             "native_polar_scale",
             *drawing,
         )

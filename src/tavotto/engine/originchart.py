@@ -5490,6 +5490,8 @@ def _read_layer(
             unit,
             projection_scale,
         )
+        if not reader.native_depth_plane:
+            ax["depth_projection"].pop("labels_in_plane", None)
         if not reader.native_depth_label_shift:
             for edge in ax["depth_projection"].get("edges", {}).values():
                 edge.pop("label_shift_em", None)
@@ -8120,6 +8122,11 @@ def _read_layer(
                 "text",
                 {"id": sid, "x": str(left), "y": str(y), "font-size": str(size), "fill": color},
             ).text = text
+            if depth_title and ax["depth_projection"].get("labels_in_plane"):
+                # Origin centres the turned title on its saved box. Keep that centre
+                # as a page fraction from the anchor, which the reader can move.
+                centre = [width / 2 / w, (height / 2 - drop) / h]
+                ax["depth_projection"].setdefault("plane_titles", {})[sid] = centre
             item = dict(id=sid, node=sid, x=left, y=y, text=text, fontsize=size, color=color)
             if caption_parts is not None:
                 item.update(

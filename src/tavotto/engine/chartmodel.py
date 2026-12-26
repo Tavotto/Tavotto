@@ -2222,6 +2222,14 @@ def _validate_depth_projection(ax, *, has_volume):
             raise ChartModelError("chart_model_invalid", "invalid depth grid planes")
     if "floor_fill" in projection and not _is_rgb(_str(projection["floor_fill"], "floor colour")):
         raise ChartModelError("chart_model_invalid", "invalid depth floor colour")
+    titles = projection.get("plane_titles", {})
+    if projection.get("labels_in_plane", True) is not True or not isinstance(titles, dict):
+        raise ChartModelError("chart_model_invalid", "invalid depth plane labels")
+    for centre in titles.values():
+        if not isinstance(centre, list) or len(centre) != 2:
+            raise ChartModelError("chart_model_invalid", "expected a title centre pair")
+        for v in centre:
+            _finite(v, "title centre")
     if "camera" in projection:
         _validate_camera(projection, has_volume)
     for field in ("limits",) if "camera" in projection else ("limits", "offset"):
