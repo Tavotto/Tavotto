@@ -2133,8 +2133,8 @@
      "scatter_fit"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:K99",
     "header_rows": [

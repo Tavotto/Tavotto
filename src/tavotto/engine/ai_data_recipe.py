@@ -5835,6 +5835,43 @@ def _unordered_scatter(values: adf.DataSummary | None, roles: _Roles) -> str | N
     return method
 
 
+def _logged_measurements(s: adf.DataSummary | None) -> dict | None:
+    """带编号的观测记录：登记日期反复且乱序，同单位的两列连续读数可直接逐行比较。
+    有日期顺序、有分组、单位配对不唯一或读数像设计水平时，不改时间轴的默认选择。
+    """
+    if s is None or not s.rows or s.large or s.groups or not s.id_like or error_columns(s):
+        return None
+    dates = [c for c in s.columns if s.per_column[c].kind == "date"]
+    if len(dates) != 1:
+        return None
+    j = s.columns.index(dates[0])
+    days = [row[j].strip() for row in s.rows]
+    if not all(adf._ISO_DATE.fullmatch(day) for day in days) or len(set(days)) == len(days):
+        return None
+    ordered = sorted(days)
+    if days == ordered or days == ordered[::-1]:
+        return None
+    by_unit: dict[str, list[str]] = {}
+    for c in s.columns[j + 1 :]:
+        if s.per_column[c].kind != "numeric" or c in s.id_like or c in s.row_index:
+            continue
+        # 仅在比较读数时兼容空格分隔的单位；沿用闭集和复合单位判据，不改原列名。
+        unit = _unit_of(c, s)
+        if not unit and len(c.split()[-1]) > 1:
+            unit = adf.unit_key("_".join(c.split()))
+        if unit:
+            by_unit.setdefault(unit, []).append(c)
+    pairs = [cols for cols in by_unit.values() if len(cols) > 1]
+    if len(pairs) != 1 or len(pairs[0]) != 2:
+        return None
+    x, y = pairs[0]
+    if y in s.design or y in s.numcat or single_valued(s, y) or conventions.pair_axis(y):
+        return None
+    if _unordered_scatter(s, _Roles(ys=(y,), cats=(), x_ord=x, x_numeric=True)):
+        return {"x": x, "y": y}
+    return None
+
+
 def _is_sweep(values: adf.DataSummary | None, roles: _Roles, x: str) -> bool:
     """这张表的横轴 `x` 是不是来回扫描的（`sweep_x`，按分组列各看各的）；大表 / 没有行数据 / 日期横轴不判。"""
     if values is None or values.large is not None or not values.rows:
@@ -6622,6 +6659,8 @@ def default_candidates(
         picks = {**(picks or {}), "x": "none", "group": coded}
     elif unasked and (comparison := _category_comparison(values)) is not None:
         picks = {**(picks or {}), **comparison}
+    elif unasked and (observations := _logged_measurements(values)) is not None:
+        picks = {**(picks or {}), **observations}
     elif unasked and (summed := _mean_with_error(values)) is not None:
         picks = {**(picks or {}), "x": summed[0], "y": summed[1]}
 
