@@ -95,7 +95,6 @@ import overrides as overrides_mod
 import pathgeom
 import preview_hybrid
 import previewbudget
-import printpolicy
 import teedraw
 from axestraversal import ordered_axes
 
@@ -795,7 +794,7 @@ def _json_default(o):
 #: 不一致」那一档缺陷（tests/test_scientific_text_matrix.py 抓到的）。
 #: 只在用户脚本没把它改成别的值时接管：用户显式设了 42 是同一个结果，显式设成
 #: 3 的脚本极少见，而那种情况下我们仍以文本层完整为准（决策 T-122）。
-EXPORT_FONTTYPE = printpolicy.EXPORT_FONTTYPE
+EXPORT_FONTTYPE = 42
 
 
 #: SVG 文字的两种写法：`path` = 自包含字形路径（画布预览、#1185 等价证人的基准字节、默认）；
@@ -836,7 +835,14 @@ def export_font_context(fmt: str, svg_fonttype: str = "path"):
     if fmt not in ("pdf", "ps", "eps"):
         return contextlib.nullcontext()
 
-    return matplotlib.rc_context(printpolicy.font_rc())
+    return matplotlib.rc_context(
+        {
+            "pdf.fonttype": EXPORT_FONTTYPE,
+            "ps.fonttype": EXPORT_FONTTYPE,
+            "pdf.use14corefonts": False,
+            "ps.useafm": False,
+        }
+    )
 
 
 #: TIFF 由 matplotlib 经 Pillow 写。Pillow 的缺省是**不压缩**（一张 600 ppi 的整页

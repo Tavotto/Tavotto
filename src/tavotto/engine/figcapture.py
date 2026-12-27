@@ -4818,8 +4818,8 @@ class SavefigObservations:
     def script_targets(self, fig, script_dir, cwd, project_root) -> dict | None:
         """这张图存去了哪些文件、别的图又存去了哪些（ADR 0171）。记不全回 None，不猜。
 
-        项目内的写成相对脚本目录；沙盒 cwd 下的相对存盘原样相对；其余保留绝对路径。同一个目的地
-        两张图都写过的从 `own` 里去掉：独立运行时分不出是哪一张。
+        项目内的写成相对脚本目录；沙盒 cwd 下的相对存盘原样相对；其余保留绝对路径。只要有一个目的地
+        两张图都写过，`own` 就整个留空：独立运行时分不出那个文件该是哪一张，导出时列为未写入。
         """
         if not self._targets_complete:
             return None
@@ -4841,7 +4841,7 @@ class SavefigObservations:
             else:
                 name = path
             (own if ref() is fig else others).add(name.replace(os.sep, "/"))
-        return {"own": sorted(own - others), "others": sorted(others)}
+        return {"own": [] if own & others else sorted(own), "others": sorted(others)}
 
     def record(self, fig, fname, stem, call, *, explicit_format=False, backend=None):
         """返回待完成记录的下标。失败只标不完整，不改变原 savefig 的返回 / 异常。

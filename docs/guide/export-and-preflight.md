@@ -17,7 +17,9 @@ of wrapping a bitmap in PostScript.
 **To rerun an arranged Python figure**, export that individual figure and select
 the edited Python script. Run the new `_edited.py` with the original data and
 dependencies available. If the script saves to `Path(__file__).with_suffix(".pdf")`,
-look for the matching `_edited.pdf`. A script with a fixed output name still
+look for the matching `_edited.pdf`. The script needs to set a font that can display Chinese
+text itself; otherwise Chinese text may appear as empty boxes when run outside
+Tavotto. A script with a fixed output name still
 writes to that name. Run it in a separate folder to keep previous output files.
 
 Tavotto can write the figure size and subplot positions together. Check the

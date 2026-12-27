@@ -22,7 +22,7 @@ import re
 import tokenize
 from dataclasses import dataclass, field
 
-from . import brand, colorscale, printpolicy
+from . import brand, colorscale
 
 BEGIN = f"# >>> {brand.PRODUCT_NAME} adjustments >>>"
 END = f"# <<< {brand.PRODUCT_NAME} adjustments <<<"
@@ -976,7 +976,7 @@ def _layout_statement(patches, manifest: dict, els: dict, pdf_dpi: int | None) -
                 return None
         if not has_size or len(axes) != len(positions):
             return None
-        pdf = None if pdf_dpi is None else (int(pdf_dpi), printpolicy.font_rc())
+        pdf = None if pdf_dpi is None else int(pdf_dpi)
         args = f"fig, {size!r}, {axes!r}, {freeze!r}, {pdf!r}"
         if ends:
             return f"_layout_with_extensions({args}, {ends!r})"
@@ -2540,12 +2540,9 @@ def _install(table, block, frames, sources=(), binds=()):
                     fmt = (kwargs.get("format") or _os.path.splitext(_os.fsdecode(fname))[1][1:]
                            or _mpl.rcParams["savefig.format"])
                     if str(fmt).lower() == "pdf":
-                        # Match embedded fonts and images in the companion PDF.
-                        # Keep an explicit savefig dpi and leave other files alone.
-                        dpi, rc = paper
-                        kwargs.setdefault("dpi", dpi)
-                        with _mpl.rc_context(rc):
-                            return real(self, fname, *args, **kwargs)
+                        # Match the image resolution of the companion PDF. An explicit
+                        # savefig dpi wins. Font embedding stays as the user set it.
+                        kwargs.setdefault("dpi", paper)
             return real(self, fname, *args, **kwargs)
 
         _mfig.Figure._tavotto_adjust_registry = registry

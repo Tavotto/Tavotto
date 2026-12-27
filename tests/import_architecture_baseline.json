@@ -176,12 +176,6 @@
     },
     {
       "from": "tavotto/engine/bridge_runner.py",
-      "to": "tavotto/engine/printpolicy.py",
-      "scope": "function",
-      "via": "bridgeboot.load_engine_modules(_HERE, _PHASE2)"
-    },
-    {
-      "from": "tavotto/engine/bridge_runner.py",
       "to": "tavotto/engine/facemetadata.py",
       "scope": "function",
       "via": "bridgeboot.load_engine_modules(_HERE, _PHASE2)"
@@ -327,12 +321,6 @@
     {
       "from": "tavotto/engine/worker.py",
       "to": "tavotto/engine/preview_hybrid.py",
-      "scope": "module",
-      "via": "bridgeboot.load_engine_modules(str(HERE), _ENGINE_MODULES)"
-    },
-    {
-      "from": "tavotto/engine/worker.py",
-      "to": "tavotto/engine/printpolicy.py",
       "scope": "module",
       "via": "bridgeboot.load_engine_modules(str(HERE), _ENGINE_MODULES)"
     },

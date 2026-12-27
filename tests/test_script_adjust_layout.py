@@ -393,7 +393,8 @@ print(json.dumps([plt.rcParams["pdf.fonttype"], plt.rcParams["savefig.dpi"]]))
         pymupdf.open(tmp_path / "control.pdf") as control,
     ):
         assert {f[2] for f in control[0].get_fonts()} == {"Type3"}
-        assert {f[2] for f in target[0].get_fonts()} == ({"Type0"} if pdf_dpi else {"Type3"})
+        # 字体嵌入方式保持脚本自己的设置：改成 TrueType 会让 CFF 中文字体在部分阅读器里空白。
+        assert {f[2] for f in target[0].get_fonts()} == {"Type3"}
         (image,) = target[0].get_images()
         assert abs(image[2] - 3 * 0.34 * (explicit or pdf_dpi or 80)) <= 2
         assert "Amplitude" in target[0].get_text() and "Control" in control[0].get_text()

@@ -1117,14 +1117,13 @@ def _assert_layout_pdf(tmp_path, monkeypatch, script, edits):
             assert page.rect.height * 25.4 / 72 == pytest.approx(75.1, abs=0.01)
             assert abs(page.rect.width - old[0].rect.width) > 20
             with pymupdf.open(exported / "Fig1.pdf") as expected:
-                # 字体嵌入类型、热图的像素数分别核对。页面一样大也可能丢文字层或降分辨率。
-                def embedding(p):
-                    return sorted((f[1], f[2]) for f in p.get_fonts())
-
+                # 文字层、热图的像素数分别核对。页面一样大也可能丢字或降分辨率。
+                # 字体嵌入方式沿用脚本自己的设置（这里是默认的 Type3），不强制改成 TrueType。
                 def resolution(p):
                     return sorted((im[2], im[3]) for im in p.get_images())
 
-                assert embedding(page) == embedding(expected[0])
+                assert {f[2] for f in page.get_fonts()} <= {"Type3"}  # 纯热图那张没有文字
+                assert sorted(page.get_text().split()) == sorted(expected[0].get_text().split())
                 assert resolution(page) == resolution(expected[0])
         assert _largest_channel_diff(actual, exported / "Fig1.pdf") <= _SNAP_NOISE
     finally:

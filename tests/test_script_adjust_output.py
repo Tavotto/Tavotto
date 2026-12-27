@@ -104,6 +104,12 @@ control.savefig("other/Fig1-b.pdf")""",
         ["Fig1.pdf", "Fig1-b.pdf"],
         ["other/Fig1.pdf", "other/Fig1-b.pdf"],
     ),
+    "script-name-and-fixed": (
+        'fig.savefig(Path(__file__).with_suffix(".pdf"))\nfig.savefig("Fig1.pdf")\n'
+        'control.savefig("other/Fig1.pdf")',
+        ["Fig1_edited.pdf", "Fig1.pdf"],
+        ["other/Fig1.pdf"],
+    ),
     "control-first": (
         'control.savefig("other/first.pdf")\nfig.savefig(here / "Fig1.pdf")\n'
         'control.savefig(here / "other" / "Fig1.pdf")',
@@ -141,7 +147,7 @@ def test_relative_saves_follow_the_folder_the_script_is_run_from(tmp_path, monke
     assert _title(elsewhere / "Fig1.pdf") == "Changed"
 
 
-def test_a_destination_two_figures_wrote_is_nobodys(tmp_path):
+def test_a_shared_destination_leaves_the_figure_unidentified(tmp_path):
     class Figure:
         pass
 
@@ -150,7 +156,7 @@ def test_a_destination_two_figures_wrote_is_nobodys(tmp_path):
     for fig, name in ((mine, "a.pdf"), (mine, "shared.pdf"), (theirs, "shared.pdf")):
         seen.record(fig, str(tmp_path / name), Path(name).stem, {})
     assert seen.script_targets(mine, tmp_path, tmp_path, tmp_path) == {
-        "own": ["a.pdf"],
+        "own": [],
         "others": ["shared.pdf"],
     }
 

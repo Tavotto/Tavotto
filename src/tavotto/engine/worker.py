@@ -484,7 +484,6 @@ _ENGINE_MODULES = (
     "previewbudget",
     "preview_complexity",
     "preview_hybrid",
-    "printpolicy",
     "teedraw",
     "figsession",
     "wireproto",

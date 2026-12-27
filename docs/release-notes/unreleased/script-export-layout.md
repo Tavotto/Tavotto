@@ -8,7 +8,7 @@ Exporting an individual figure can now include the figure size and subplot posit
 
 This includes resizing a shared line legend, preserving colorbar extensions and scaling ticks on 3D axes without changing the view.
 
-Scripts that save to `Path(__file__).with_suffix(".pdf")` now apply the edits under the new filename. When you also export a PDF, the script uses the same font embedding and image resolution for that layout, unless the save call specifies its own resolution.
+Scripts that save to `Path(__file__).with_suffix(".pdf")` now apply the edits under the new filename. When you also export a PDF, the script uses the same image resolution for that layout, unless the save call specifies its own resolution.
 
 ## [zh] 运行导出的 Python 脚本时保留子图排版
 
@@ -16,4 +16,4 @@ Scripts that save to `Path(__file__).with_suffix(".pdf")` now apply the edits un
 
 共用的折线图例可以随排版缩放，色条可以保留原有的延伸端，三维图的刻度样式也能随图幅调整，视角保持不变。
 
-用 `Path(__file__).with_suffix(".pdf")` 保存图片的脚本，换成导出文件名运行时也能应用修改。同时导出 PDF 时，脚本会为这组排版沿用相同的字体嵌入方式和图像分辨率。存图时明确指定的分辨率仍然有效。
+用 `Path(__file__).with_suffix(".pdf")` 保存图片的脚本，换成导出文件名运行时也能应用修改。同时导出 PDF 时，脚本会为这组排版沿用相同的图像分辨率。存图时明确指定的分辨率仍然有效。
