@@ -22,7 +22,7 @@
     {
       "id": "backend-platforms",
       "label": "backend-platforms",
-      "cells": 16,
+      "cells": 20,
       "macos_cells": 0,
       "prefix": "backend-platforms (windows-latest,"
     },

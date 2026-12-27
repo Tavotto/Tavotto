@@ -78,6 +78,9 @@ order: 50
   **2026-12-26 `backend-fast` 改为 18 片，会话上限 50 → 80 分钟**（维护者批准）：近 23 个合并组 940 个成功分片最长 48 分钟；
   run 51915568850 的 `(3.10, 3)` 分到慢 runner，50 分钟只跑完 1743/3089 条、没有失败，#3609 被踢出队列。按同一速度跑完约需
   90 分钟，18 片后约 75，故上限取 80。权重表没动，Origin 测试合入后再重算。
+  **2026-12-27 Windows 16 → 20 片（维护者批准）**：run 52093832365 的 Windows 第 10 片分到慢约四成的 runner，撞上 60 分钟会话
+  上限（已跑完九成、没有失败），无关的 #3682 被踢出队列；同样带它的另外两组 44、51 分钟通过。取 8 个成功合并组的 junit 留一法
+  模拟最慢片 pytest 时间：16 片重算权重后中位约 44 分钟（完全均衡也要 39），20 片约 36；慢四成时约 50，留在上限内。会话上限不变。
   改任一个 job 的片数
   要同步改：`tests/test_merge_queue_workflows.py::test_pytest_shards_agree_between_the_matrix_and_the_command`
   按 job_id 各自的期望片数、`tests/test_ci_baseline.py` 里对 `live_workflow[...]["matrix"]`
