@@ -2265,6 +2265,7 @@
     "gapLabel": "간격",
     "gap": "{{mm}} mm",
     "fixSpec": "텍스트와 선도 규정에 맞게 수정",
+    "matchAxisText": "축 글자 크기 맞추기",
     "columnsLabel": "배열",
     "columns": {
       "auto": "내용과 위치 기준",

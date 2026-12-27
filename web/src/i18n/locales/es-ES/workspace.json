@@ -2453,6 +2453,7 @@
     "gapLabel": "Separación",
     "gap": "{{mm}} mm",
     "fixSpec": "Ajustar también el texto y las líneas al perfil",
+    "matchAxisText": "Igualar el tamaño del texto de los ejes",
     "columnsLabel": "Distribución",
     "columns": {
       "auto": "Por contenido y posición",

@@ -2265,6 +2265,7 @@
     "gapLabel": "間隔",
     "gap": "{{mm}} mm",
     "fixSpec": "テキストと線も規定に合わせて修正",
+    "matchAxisText": "各図の軸の文字サイズを揃える",
     "columnsLabel": "配置",
     "columns": {
       "auto": "内容と位置に応じて",

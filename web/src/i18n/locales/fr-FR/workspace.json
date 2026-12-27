@@ -2453,6 +2453,7 @@
     "gapLabel": "Espacement",
     "gap": "{{mm}} mm",
     "fixSpec": "Corriger aussi le texte et les traits selon les exigences",
+    "matchAxisText": "Harmoniser la taille du texte des axes",
     "columnsLabel": "Disposition",
     "columns": {
       "auto": "Selon le contenu et la position",

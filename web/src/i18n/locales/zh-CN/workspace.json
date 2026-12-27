@@ -2406,6 +2406,7 @@
     "gapLabel": "图间距",
     "gap": "{{mm}} mm",
     "fixSpec": "同时按规范修文字和线条",
+    "matchAxisText": "协调多图坐标字号",
     "columnsLabel": "排列",
     "columns": {
       "auto": "按内容和位置",
