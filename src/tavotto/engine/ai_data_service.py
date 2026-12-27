@@ -324,7 +324,7 @@ def file_facts(root: Path, path: str) -> dict:
     from . import ai_data_overview
 
     try:
-        ov = ai_data_overview.overview(root, path)
+        ov = ai_data_overview.overview(root, path, outbound=True)
     except (ai_data_figure.DataSourceError, ai_data_propose.ProposeError) as exc:
         return {"path": path, "status": "unreadable", "code": exc.code}
     fields = ov.get("fields") or []
@@ -551,6 +551,7 @@ class AgentState:
 
 
 def _clip_text(text: str) -> str:
+    text = ai_data_figure.mask_options(text)  # 先遮后截
     return text if len(text) <= AGENT_TEXT_MAX else text[: AGENT_TEXT_MAX - 1] + "…"
 
 

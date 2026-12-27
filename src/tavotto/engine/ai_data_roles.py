@@ -275,7 +275,8 @@ def _user_text(payload: dict, hint: str) -> str:
     ]
     if hint:
         parts += ["<user_hint>", model_mod._dumps(hint), "</user_hint>"]
-    return "\n".join(parts)
+    # 出门前最后一道：上面漏了哪处遮盖，这里兜住
+    return adf.mask_options("\n".join(parts))
 
 
 def build_header_request(preview: Preview) -> tuple[str, str]:

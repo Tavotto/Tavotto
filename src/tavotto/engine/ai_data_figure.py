@@ -904,7 +904,7 @@ def text_grid(text, delimiter):
 def region_cells(numbers, cells, region):
     """工作表里的一块（ADR 0247 P1）：`region` 是 `"B5:F11"` 这样的范围（含两端）→ `(行号, 格子)`，只留这几行这几列。**运行时函数**：
     父进程认块、脚本照抄范围；两边裁的是同一块。"""
-    m = re.fullmatch(r"([A-Z]+)(\d+):([A-Z]+)(\d+)", region)
+    m = re.fullmatch(r"([A-Z]{1,3})(\d{1,7}):([A-Z]{1,3})(\d{1,7})", region)
     if m is None:
         raise ValueError("region")
 
@@ -2077,7 +2077,7 @@ def _comparison_footer(table, numbers):
 
 def outside_region(numbers, table, region):
     """一块之外有字的格子在哪里（指纹）。只看位置：块外的统计值改了不要紧，多一行、多一张表要紧。"""
-    m = re.fullmatch(r"([A-Z]+)(\d+):([A-Z]+)(\d+)", region)
+    m = re.fullmatch(r"([A-Z]{1,3})(\d{1,7}):([A-Z]{1,3})(\d{1,7})", region)
     assert m is not None
     c0, c1 = _region_column(m[1]), _region_column(m[3])
     r0, r1 = int(m[2]), int(m[4])
@@ -2120,7 +2120,7 @@ def xlsx_region(table, numbers, merges=()) -> str | None:
 
 def clip_merges(merges, region: str):
     """横向合并（`(行号, 首列, 末列)`）裁到 `region` 里、列号改成从这一块的第一列数。"""
-    m = re.fullmatch(r"([A-Z]+)(\d+):([A-Z]+)(\d+)", region)
+    m = re.fullmatch(r"([A-Z]{1,3})(\d{1,7}):([A-Z]{1,3})(\d{1,7})", region)
     assert m is not None
     c0, c1 = _region_column(m[1]), _region_column(m[3])
     r0, r1 = int(m[2]), int(m[4])

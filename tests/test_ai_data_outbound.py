@@ -13,8 +13,10 @@ from types import SimpleNamespace
 import pytest
 
 from tavotto.engine import (
+    ai_data_chat as chat,
     ai_data_figure as adf,
     ai_data_model as model,
+    ai_data_overview,
     ai_data_roles as roles,
     ai_data_service as svc,
 )
@@ -208,3 +210,63 @@ def test_record_labels_stay_within_the_text_sample_cap(tmp_path):
     )
     series = next(c for c in sent["columns"] if c["name"] == "Series")
     assert 0 < len(series["text_samples"]) <= adf.TEXT_SAMPLES == 20
+
+
+# --------------------------------------------------------------------------- 长题目与带列名的提示
+
+#: 拼出的列名超过 200 字、且截断正好落在回答词后面（先截后遮会认不出）
+LONG = "Do you think the policy should apply " + "x" * 144 + " category"
+#: 列名里的回答词（整词或被截掉一半）
+LEAKED = re.compile(r" · (?:Sup|Do n|Yes\b|No\b)")
+
+
+def long_survey():
+    rows = survey()
+    return [[*rows[0][:-1], LONG], *rows[1:]]
+
+
+def test_a_long_question_is_masked_before_it_is_cut(tmp_path):
+    path, summary, entry = table(tmp_path, long_survey)
+    assert len(summary.columns[1]) > 200 and LEAKED.search(summary.columns[1][:199])
+    facts = svc.file_facts(tmp_path, path.name)
+    assert facts["columns"] and not LEAKED.search(json.dumps(facts, ensure_ascii=False))
+    # 本机显示的概览照旧是原名
+    shown = ai_data_overview.overview(tmp_path, path.name)["fields"]
+    assert any(LEAKED.search(f["name"]) for f in shown)
+
+
+def test_a_column_name_in_the_hint_is_masked_on_the_way_out(tmp_path):
+    """Agent 按占位名写的提示在本机换回了原名，发给模型时要重新遮上。"""
+    _path, summary, entry = table(tmp_path, survey)
+    hint = f"compare {summary.columns[1]} with {summary.columns[2]}"
+    profile = adf.FolderProfile((entry,), (), False, None)
+    for text in (
+        roles.build_request(entry, summary, hint)[1],
+        model.build_request(profile, hint=hint).user,
+    ):
+        assert "<user_hint>" in text and "option 2 (%)" in text
+        assert not LEAKED.search(text), text
+    # 用户自己用话说的回答词不是列名，照原样
+    said = "Support 和 Do not support 哪边多"
+    assert said in roles.build_request(entry, summary, said)[1]
+
+
+@pytest.mark.parametrize("name", ["words", "long"])
+def test_no_exit_carries_an_answer_from_a_column_name(tmp_path, name):
+    path, summary, entry = table(tmp_path, survey if name == "words" else long_survey)
+    hint = f"plot {summary.columns[1]}"
+    profile = adf.FolderProfile((entry,), (), False, None)
+    job = chat.ChatJob.__new__(chat.ChatJob)
+    job.items = [{"kind": "ai", "text": hint}, {"kind": "user", "text": hint}]
+    job.folder = None
+    listing = svc.listing_text(tmp_path, None)
+    exits = {
+        **outbound(tmp_path, path, summary, entry),
+        "understanding_with_hint": roles.build_request(entry, summary, hint)[1],
+        "model_with_hint": model.build_request(profile, hint=hint).user,
+        "chat_first_message": chat._first_message(job, listing),
+        "chat_tool_reply": svc._clip_text(hint),
+        "file_facts": json.dumps(svc.file_facts(tmp_path, path.name), ensure_ascii=False),
+    }
+    for where, text in exits.items():
+        assert not LEAKED.search(text), (where, LEAKED.search(text), text[-300:])
