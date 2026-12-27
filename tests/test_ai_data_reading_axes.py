@@ -133,13 +133,12 @@ def test_a_pair_of_measurements_can_still_be_interpreted_both_ways(tmp_path):
     assert readings(items)["first_result"]["values"]["y"] == ["ext (mm)"]
 
 
-def test_category_comparison_does_not_offer_a_trend_of_the_record_number(tmp_path):
-    # 编号不是单调序列。仅凭取值不能排除，需看实际识别出的分级和指标。
+def test_an_unrecognised_numbering_column_is_not_dropped_for_a_category_comparison(tmp_path):
+    # 编号不是单调序列，仅凭取值认不出。认不准时按原来的读法：只画等级旁那一列会把它从首图里丢掉。
     rows = [[(i * 17) % 37 + 1, *r[1:]] for i, r in enumerate(RECORDS)]
     items = _items(tmp_path, ["Numbering", *CODES[1:]], rows)
-    assert items[0]["values"]["x"] == "Severity grade"
-    assert items[0]["values"]["y"] == ["Index"]
-    assert not readings(items)
+    drawn = [i["values"]["y"] for i in items]
+    assert ["Index"] in drawn and ["Numbering"] in drawn
 
 
 def test_each_fixed_coordinate_keeps_its_own_responses(tmp_path):

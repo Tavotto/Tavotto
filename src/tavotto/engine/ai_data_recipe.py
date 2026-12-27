@@ -8276,7 +8276,7 @@ def _cycle_measures(s):
     ys = [c for c in cols if scales[c]]
     if (
         len({scales[y] for y in ys}) < 2
-        or len(cols) > MAX_CANDIDATES
+        or len(ys) > MAX_CANDIDATES
         or len(cols) - len(ys) > 1
         or cols[: len(ys)] != ys
     ):
@@ -8290,8 +8290,8 @@ def _cycle_measures(s):
         or any(_differs_by_cycle(s, c, len(grid)) for c in cols)
     ):
         return ()
-    # 没写单位的那一列也单独出一张：分开画不是把它丢掉
-    return tuple((x, y) for y in cols)
+    # 没写单位的那一列排得下时也单独出一张：分开画不是把它丢掉（排不下时仍可在选列里取到）
+    return tuple((x, y) for y in (cols if len(cols) <= MAX_CANDIDATES else ys))
 
 
 #: 一轮之内的起伏不到整列起伏的这个比例 = 这一列主要在轮与轮之间变：是设定的条件，不是随时间测出来的量
