@@ -80,7 +80,13 @@ from matplotlib.figure import Figure
 from matplotlib.layout_engine import PlaceHolderLayoutEngine
 from matplotlib.lines import Line2D
 from matplotlib.patches import Rectangle
-from matplotlib.scale import FuncTransform, LinearScale
+from matplotlib.scale import (
+    FuncTransform,
+    InvertedLogTransform,
+    LinearScale,
+    LogScale,
+    LogTransform,
+)
 from matplotlib.spines import Spine
 from matplotlib.text import Annotation, Text
 from matplotlib.ticker import ScalarFormatter
@@ -208,7 +214,6 @@ _STATIC_TRANSFORMS = {
         transforms.TransformedPatchPath,
     )
 }
-_STALE_CALLBACKS = (None, martist._stale_axes_callback, mfigure._stale_figure_callback)
 
 
 def _callable_method_names(cls):
@@ -232,6 +237,23 @@ def _snapshot_all_methods(classes):
     }
 
 
+# Disposable layout paint only (`_layout_paint`, `layout_only=True`): keep PNG adoption's
+# stricter linear-scale contract untouched while avoiding redundant Agg rasterization on log plots.
+# Snapshot every callable MRO method (including helpers like `_non_decade_format` and
+# `_num_to_string`) so any instance or class patch falls back to the full Agg draw.
+_LAYOUT_LOG_TICK_SNAPSHOTS = _snapshot_all_methods(
+    (
+        ticker.LogLocator,
+        ticker.LogFormatter,
+        ticker.LogFormatterExponent,
+        ticker.LogFormatterMathtext,
+        ticker.LogFormatterSciNotation,
+    )
+)
+_LAYOUT_LOG_SCALE_SNAPSHOTS = _snapshot_all_methods((LogScale,))
+_LAYOUT_LOG_TRANSFORM_SNAPSHOTS = _snapshot_all_methods((LogTransform, InvertedLogTransform))
+_STANDARD_LOG_UFUNCS = (np.log, np.log2, np.log10)
+_STALE_CALLBACKS = (None, martist._stale_axes_callback, mfigure._stale_figure_callback)
 _COLORBAR_LOCATOR_CLS = getattr(mcolorbar, "_ColorbarAxesLocator", None)
 _STATIC_COLORBAR_LOCATORS = (
     _snapshot_all_methods((_COLORBAR_LOCATOR_CLS,)) if _COLORBAR_LOCATOR_CLS is not None else {}
@@ -283,9 +305,23 @@ def _standard_all_methods(value, snapshots, *, allowed_callable_vars=()):
     )
 
 
-def _standard_tick_item(item):
+def _standard_layout_log_transform(value):
+    if not _standard_all_methods(value, _LAYOUT_LOG_TRANSFORM_SNAPSHOTS):
+        return False
+    log_funcs = getattr(value, "_log_funcs", None)
+    if log_funcs is not None and (
+        type(log_funcs) is not dict
+        or not all(any(fn is std for std in _STANDARD_LOG_UFUNCS) for fn in log_funcs.values())
+    ):
+        return False
+    return True
+
+
+def _standard_tick_item(item, *, layout_only=False):
     if _standard_methods(item, _STATIC_TICKS, _TICK_METHODS):
         return not (isinstance(item, ScalarFormatter) and item.get_useLocale())
+    if layout_only and _standard_all_methods(item, _LAYOUT_LOG_TICK_SNAPSHOTS):
+        return True
     # Matplotlib 3.10+ implements ax.set_xticks(ticks, labels) via
     # FuncFormatter(functools.partial(Axis._format_with_dict, dict)).
     # Admit only that exact unmodified static lookup; keep rejecting user callbacks.
@@ -508,11 +544,11 @@ def _fixed_title_preview(state, manifest):
     return proof
 
 
-def _static_transform(transform):
-    return _static_transforms([transform])
+def _static_transform(transform, *, layout_only=False):
+    return _static_transforms([transform], layout_only=layout_only)
 
 
-def _static_transforms(roots):
+def _static_transforms(roots, *, layout_only=False):
     pending, seen = list(roots), set()
     while pending:
         item = pending.pop()
@@ -528,7 +564,9 @@ def _static_transforms(roots):
             ):
                 return False
             pending.append(child)
-        elif not _standard_methods(item, _STATIC_TRANSFORMS, _TRANSFORM_METHODS):
+        elif not _standard_methods(item, _STATIC_TRANSFORMS, _TRANSFORM_METHODS) and not (
+            layout_only and _standard_layout_log_transform(item)
+        ):
             return False
         # Only standard transform children, never parent weakrefs/arbitrary graphs.
         pending.extend(v for v in vars(item).values() if isinstance(v, transforms.TransformNode))
@@ -576,7 +614,7 @@ def _matplotlib_source_file(function):
     return code is not None and os.path.abspath(code.co_filename).startswith(package + os.sep)
 
 
-def _edit_artist_profile(art) -> bool:
+def _edit_artist_profile(art, *, layout_only=False) -> bool:
     """编辑档（来源驱动策略）：去掉「类型必须在白名单」，判据改为「类型来自 matplotlib 本体，
     实例与类（含被 monkeypatch 的）都没有覆写绘制方法」。其余安全条件由调用方统一保留。"""
     cls = type(art)
@@ -595,7 +633,7 @@ def _edit_artist_profile(art) -> bool:
     # 白名单类型没有、而放开类型后才出现的用户代码入口（集合的偏移变换、标注的坐标回调、
     # 色阶映射的 norm / cmap）：与白名单档对 transform / formatter 的要求同一口径。
     offset = getattr(art, "get_offset_transform", None)
-    if offset is not None and not _static_transform(offset()):
+    if offset is not None and not _static_transform(offset(), layout_only=layout_only):
         raise ArtifactSourceUnavailable("unsupported_render_state")
     if isinstance(art, Annotation):
         pending = [art.xycoords, art.get_anncoords()]
@@ -604,7 +642,7 @@ def _edit_artist_profile(art) -> bool:
             if isinstance(coord, tuple):
                 pending.extend(coord)
             elif isinstance(coord, transforms.Transform):
-                if not _static_transform(coord):
+                if not _static_transform(coord, layout_only=layout_only):
                     raise ArtifactSourceUnavailable("unsupported_render_state")
             elif not isinstance(coord, str):
                 raise ArtifactSourceUnavailable("unsupported_render_state")
@@ -655,8 +693,11 @@ def _require_artifact_figure(fig, artist_profile, *, layout_only=False):
             if type(axis) not in (XAxis, YAxis):
                 raise ArtifactSourceUnavailable("unsupported_render_state")
             converter = axis.get_converter() if hasattr(axis, "get_converter") else axis.converter
-            if converter is not None or not _standard_methods(
-                axis._scale, _STATIC_SCALES, _SCALE_METHODS
+            if converter is not None or (
+                not _standard_methods(axis._scale, _STATIC_SCALES, _SCALE_METHODS)
+                and not (
+                    layout_only and _standard_all_methods(axis._scale, _LAYOUT_LOG_SCALE_SNAPSHOTS)
+                )
             ):
                 raise ArtifactSourceUnavailable("unsupported_render_state")
             for item in (
@@ -665,7 +706,7 @@ def _require_artifact_figure(fig, artist_profile, *, layout_only=False):
                 axis.get_major_locator(),
                 axis.get_minor_locator(),
             ):
-                if not _standard_tick_item(item):
+                if not _standard_tick_item(item, layout_only=layout_only):
                     raise ArtifactSourceUnavailable("unsupported_render_state")
     # Only the preliminary layout paint may batch this walk. Axes, ticks and
     # labels share transform subgraphs. Hold ephemeral roots alive and inspect
@@ -677,7 +718,10 @@ def _require_artifact_figure(fig, artist_profile, *, layout_only=False):
         if id(art) in seen:
             continue
         seen.add(id(art))
-        outside_profile |= artist_profile(art)
+        if layout_only and artist_profile is _edit_artist_profile:
+            outside_profile |= _edit_artist_profile(art, layout_only=True)
+        else:
+            outside_profile |= artist_profile(art)
         if art.get_agg_filter() is not None or art.get_path_effects():
             raise ArtifactSourceUnavailable("unsupported_render_state")
         if not _standard_stale_callback(art.stale_callback) or art._callbacks.callbacks:
@@ -690,7 +734,7 @@ def _require_artifact_figure(fig, artist_profile, *, layout_only=False):
         if isinstance(art, Text) and (art.get_usetex() or art.get_fontproperties().get_file()):
             raise ArtifactSourceUnavailable("unsupported_render_state")
         pending.extend(art.get_children())
-    if layout_only and not _static_transforms(roots):
+    if layout_only and not _static_transforms(roots, layout_only=True):
         raise ArtifactSourceUnavailable("unsupported_render_state")
     if outside_profile:
         raise ArtifactSourceUnavailable("artist_profile")
@@ -2739,9 +2783,10 @@ class LiveFigureSession:
             with self.real_output():
                 # Automatic capture witnesses the script's original output policy;
                 # forcing PDF Type 42 here would change a saved Type 3 source's pixels.
+                # An edited archive has no original to match, and exports deliver it as is.
                 with (
                     _NULL_CTX
-                    if snapshot_only
+                    if snapshot_only and not patches
                     else export_font_context(fmt, svg_fonttype or "path"),
                     manifest_mod.output_layers(state, fmt),
                 ):

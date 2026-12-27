@@ -69,3 +69,10 @@
 3. **各路产物**：画布 / 带标注或留白的原图（RenderCore）用 `text_policy="outlines"`，且不读 live Figure 面板的文字版；原图 matplotlib 单格式 SVG 不要文字版（worker 默认 `svg.fonttype=path`）；PDF + SVG 配对交 path 基准而不是文字版。
 4. **画不出的文字照原样留**：用户自己放上来的 SVG 文件（原生 SVG：`static` / `declarative`）里的 `<text>` 我们没有它的字形——outlines 策略下不再整份拒收，照原样保留并计数（`imported_text_elements`；画布回执 `plan.text_kept_elements`）。matplotlib 伴随件里出现 `<text>` 仍以 `svg_source_text_not_outlined` 拒收。同理，按原图导出的静态 SVG 素材与计算图表 SVG 原样交付，本开关不改它们。
 5. 结果摘要那句「SVG 里的文字已转成路径…」只在**没要**轮廓却得到轮廓时说；用户选了开关就不说，也不因此把结果算成不干净。
+
+## 修订 2026-12-27：带存档引用的导出，图还开着时照样给可编辑文字
+
+编辑过的图保存排版时也会存档，此后导出优先交存档，而存档里只有 path 版：用户改完、保存、再导出，SVG 的文字就全成了轮廓（1.0.3 不会）。
+现在带存档引用且要文字版时，若活 Figure 仍是存档那一次执行（回执相同），由它按存档那份编辑补写一份文字版；PDF 与 path 基准仍是存档原字节，存储格式不变。
+回执相同只说明是同一次执行（带状态的刻度函数每画一遍都会变），所以同批画出的 path 版还要与存档那份是同一幅画：除写出时间与 matplotlib 随机编号外逐字节相同（`artifactinspect.same_worker_svg`），才附上文字版。
+活 Figure 不在、换过执行或画得不一样，照旧交 path 版并如实说明，不为此重跑脚本。

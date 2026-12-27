@@ -429,6 +429,41 @@ def test_ordinary_disk_edit_autosaves_the_exact_pair_for_cold_export(project, mo
     assert svg == archived["svg"]
 
 
+@pytest.mark.parametrize("kind", ["disk", "runtime"])
+def test_edited_figures_exported_from_their_saved_pairs_have_no_type3(project, kind):
+    """自动保存给改过的图存了配对，导出直接交付它：字体要和现画的一样（期刊常拒收 Type 3）。"""
+    from test_export_pdf_fonttype_cjk_math import pdf_font_types
+
+    client, root = project
+    _make_disk_pdf(root)
+    assert "Type3" in pdf_font_types(root / "F.pdf")  # 脚本没设 pdf.fonttype，原件就是 Type 3
+    source = "F.pdf" if kind == "disk" else run_script(client)
+    panels = []
+    for size in (13.5, 15.5):  # 同一页两张，各带各的修改与配对
+        patches = [{"gid": "axes_0.title", "prop": "fontsize", "value": size}]
+        draw = client.post("/api/engine/render", json={"id": source, "patches": patches})
+        assert draw.status_code == 200, draw.get_json()
+        saved = client.put(f"/api/autosave/d_{size}", json=document(source, patches)).get_json()
+        panels.append((patches, saved["figure_snapshots"]["panel"]))
+
+    def font_types(request):
+        body, outputs = output(client, request)
+        return pdf_font_types(Path(body["export_dir"]) / outputs["pdf"]["name"])
+
+    for patches, reference in panels:
+        single = font_types(
+            spec(source, scope="original", formats=("pdf",), patches=patches, reference=reference)
+        )
+        assert single and "Type3" not in single, single
+    page, other = (
+        spec(source, formats=("pdf",), patches=patches, reference=reference)
+        for patches, reference in panels
+    )
+    page["canvas"]["objects"].append({**other["canvas"]["objects"][0], "x_mm": 40, "y_mm": 30})
+    whole = font_types(page)
+    assert whole and "Type3" not in whole, whole
+
+
 def test_ordinary_disk_save_cannot_rebind_a_late_pair_or_advance_current(project, monkeypatch):
     from test_svgstore import _args
 
@@ -1374,13 +1409,15 @@ def test_original_export_pair_serves_text_but_saved_snapshot_baseline_stays_path
     body, outputs = output(client, spec(source, scope="original", formats=("pdf", "svg")))
     assert body["status"] == "done", body
     assert_svg(body, outputs["svg"], text=True)
-    # 存下快照：#1185 等价证人那份基准字节仍是 path，没有被文字版替换
+    # 存下快照：#1185 等价证人那份基准字节仍是 path，没有被文字版替换；图关掉后交的就是它
     saved = client.post("/api/layouts/first?target=project", json=document(source, []))
     assert saved.status_code == 200, saved.get_json()
     reference = saved.get_json()["figure_snapshots"]["panel"]
-    body, outputs = output(
-        client, spec(source, scope="original", formats=("svg", "pdf"), reference=reference)
-    )
+    value = spec(source, scope="original", formats=("svg", "pdf"), reference=reference)
+    body, outputs = output(client, value)
+    assert_svg(body, outputs["svg"], text=True)  # 图还开着：由它补文字版
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    body, outputs = output(client, value)
     assert_svg(body, outputs["svg"], text=False)
 
 
@@ -1865,7 +1902,7 @@ def test_full_project_snapshot_store_reclaims_unreferenced_edits_on_save(project
     # The overwritten edit is referenced by nothing any more.
     assert first_ref["snapshotId"] not in archives
     body, outputs = output(client, spec(source, scope="original", reference=kept_ref))
-    assert_svg(body, outputs["svg"])
+    assert_svg(body, outputs["svg"], text=True)
     # A reference whose variant was reclaimed asks for a rerun in one line, like any
     # missing snapshot; it is never an unexplained failure.
     stale = client.post(
@@ -2201,3 +2238,179 @@ def test_svg_outline_text_option_writes_no_text_elements(project, scope, formats
         assert outputs["svg"]["manifest"]["text_outlined"] is True
     if "pdf" in formats:
         assert outputs["pdf"]["status"] == "done"
+
+
+def _edited_and_saved(client, source):
+    """改一处标题、保存排版：编辑过的图也会存档，之后的导出带着这份存档的引用。"""
+    manifest = client.post("/api/engine/render", json={"id": source, "patches": []}).get_json()[
+        "manifest"
+    ]
+    gid = next(e["gid"] for e in manifest["elements"] if e.get("role") == "line")
+    patches = [{"gid": gid, "prop": "color", "value": "#005585"}]
+    assert (
+        client.post("/api/engine/render", json={"id": source, "patches": patches}).status_code
+        == 200
+    )
+    saved = client.post("/api/layouts/first?target=project", json=document(source, patches))
+    assert saved.status_code == 200, saved.get_json()
+    return patches, saved.get_json()["figure_snapshots"]["panel"]
+
+
+def _source_title_kept(body, item):
+    assert item["status"] == "done", body
+    root = ET.fromstring((Path(body["export_dir"]) / item["name"]).read_bytes())
+    return any(
+        "Source title" in "".join(t.itertext())
+        for t in root.iter("{http://www.w3.org/2000/svg}text")
+    )
+
+
+@pytest.mark.parametrize("formats", [("svg",), ("svg", "pdf")], ids=["svg", "svg-pdf"])
+@pytest.mark.parametrize("scope", ["original", "canvas"])
+def test_an_edited_and_saved_figure_still_exports_editable_svg_text(project, scope, formats):
+    """存档里只有轮廓版 SVG；图还开着时文字版照样要交，线色也是改后的。"""
+    client, _ = project
+    source = run_script(client)
+    patches, reference = _edited_and_saved(client, source)
+    value = spec(source, scope=scope, formats=formats, patches=patches, reference=reference)
+    body, outputs = output(client, value)
+    assert _source_title_kept(body, outputs["svg"])
+    data = (Path(body["export_dir"]) / outputs["svg"]["name"]).read_text(encoding="utf-8")
+    assert "#005585" in data.lower()
+    assert outputs["svg"].get("text_outlined") is not True
+    # 用户选了「转为轮廓」就照旧
+    body, outputs = output(client, {**value, "svg_outline_text": True})
+    assert not _source_title_kept(body, outputs["svg"])
+
+
+@pytest.mark.parametrize("scope", ["original", "canvas"])
+def test_the_text_variant_follows_the_archive_not_later_edits(project, monkeypatch, scope):
+    """存档后又改了颜色、却用旧存档导出：文字版画的是存档那一版。图关掉后交轮廓版，不为此重跑脚本。"""
+    client, root = project
+    source = run_script(client)
+    patches, reference = _edited_and_saved(client, source)
+    later = [{**patches[0], "value": "#AA3377"}]
+    assert (
+        client.post("/api/engine/render", json={"id": source, "patches": later}).status_code == 200
+    )
+    value = spec(source, scope=scope, patches=patches, reference=reference)
+    body, outputs = output(client, value)
+    data = (Path(body["export_dir"]) / outputs["svg"]["name"]).read_text(encoding="utf-8").lower()
+    assert _source_title_kept(body, outputs["svg"])
+    assert "#005585" in data and "#aa3377" not in data
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    monkeypatch.setattr(pool, "get", lambda *a, **k: pytest.fail("SVG export reran the script"))
+    body, outputs = output(client, value)
+    assert not _source_title_kept(body, outputs["svg"])
+
+
+#: 常见画法各来一样：补写那一遍必须与存档判成同一幅画，否则「保存后仍可编辑」等于没修
+BUSY_SCRIPT = """import numpy as np
+import matplotlib.pyplot as plt
+
+def main():
+    fig, axs = plt.subplots(2, 2, figsize=(5, 4), LAYOUT)
+    x = np.linspace(0, 6, 30)
+    axs[0, 0].plot(x, np.sin(x), "o-", label="a"); axs[0, 0].plot(x, np.cos(x), "s--", label="b")
+    axs[0, 0].legend(); axs[0, 0].set_title("Source title")
+    im = axs[0, 1].imshow(np.arange(16).reshape(4, 4)); fig.colorbar(im, ax=axs[0, 1])
+    axs[1, 0].bar(["x", "y"], [1, 2], yerr=.2, hatch="//"); axs[1, 0].set_ylabel(r"$\\alpha^2$")
+    axs[1, 1].scatter(x, x**2, c=x); axs[1, 1].fill_between(x, x**2, alpha=.3)
+    fig.savefig("F.pdf")
+"""
+
+
+@pytest.mark.parametrize("layout", ["layout='constrained'", "layout='tight'", "dpi=100"])
+def test_ordinary_drawings_are_recognised_as_the_archived_picture(project, layout):
+    client, root = project
+    (root / "plot.py").write_text(BUSY_SCRIPT.replace("LAYOUT", layout), encoding="utf-8")
+    source = run_script(client)
+    patches, reference = _edited_and_saved(client, source)
+    value = spec(source, scope="original", patches=patches, reference=reference)
+    for _ in range(2):  # 再导一次也一样
+        body, outputs = output(client, value)
+        assert _source_title_kept(body, outputs["svg"])
+
+
+@pytest.mark.parametrize("scope", ["original", "canvas"])
+def test_a_formatter_that_changes_every_draw_keeps_the_archived_outlines(project, scope):
+    """回执相同不等于画面相同：计数器刻度每画一遍都变，文字版会与存档 PDF 对不上，就只交存档。"""
+    client, root = project
+    (root / "plot.py").write_text(FORMATTER_SCRIPT, encoding="utf-8")
+    source = run_script(client)
+    patches, reference = _edited_and_saved(client, source)
+    value = spec(source, scope=scope, formats=("svg", "pdf"), patches=patches, reference=reference)
+    body, outputs = output(client, value)
+    assert body["status"] == "done", body
+    assert not _source_title_kept(body, outputs["svg"])
+
+
+def test_an_unreadable_text_variant_falls_back_to_the_archive(project, monkeypatch):
+    client, _ = project
+    source = run_script(client)
+    patches, reference = _edited_and_saved(client, source)
+    read, denied = Path.read_bytes, []
+
+    def guarded(path):
+        if path.name.endswith(".text.svg"):
+            denied.append(path)
+            raise PermissionError(13, "in use")
+        return read(path)
+
+    monkeypatch.setattr(Path, "read_bytes", guarded)
+    value = spec(source, scope="original", patches=patches, reference=reference)
+    body, outputs = output(client, value)
+    assert denied and not _source_title_kept(body, outputs["svg"])
+
+
+def test_an_archive_that_already_has_text_is_not_drawn_again(tmp_path, monkeypatch):
+    """R 图存档的 SVG 本来就是 `<text>`：不为补文字版再画一遍。"""
+    from types import SimpleNamespace
+
+    from tavotto import app as tavotto_app
+    from tavotto.rendercore import sources
+
+    drawn = []
+    monkeypatch.setattr(
+        tavotto_app, "_serialize_figure_with_worker", lambda *a, **k: drawn.append(a)
+    )
+    archive = {"data": b"<svg><text>Dose</text></svg>"}
+    monkeypatch.setattr(sources, "read_frozen", lambda _source: archive["data"])
+    saved = SimpleNamespace(svg_representation=lambda: object())
+    call = (saved, "plot.pdf", [], 300, tmp_path, {"receiptId": "r"}, None)
+    assert tavotto_app._archive_with_live_text(*call) is saved and not drawn
+    archive["data"] = b"<svg><path/></svg>"
+    assert tavotto_app._archive_with_live_text(*call) is saved and len(drawn) == 1
+
+
+def test_svg_picture_comparison_ignores_only_the_date_and_random_ids():
+    from tavotto.engine.artifactinspect import same_worker_svg
+
+    one = (
+        b'<svg><dc:date>2026-01-01</dc:date><path id="m0123456789" d="M 0 3"/><path id="pabcdef0123"/>'
+        b'<use xlink:href="#m0123456789" x="1"/><g clip-path="url(#pabcdef0123)"/><!-- 0123456789 --></svg>'
+    )
+    again = one.replace(b"2026-01-01", b"2027-02-02").replace(b"pabcdef0123", b"p9999999999")
+    assert same_worker_svg(one, again)
+    assert not same_worker_svg(one, again.replace(b'x="1"', b'x="2"'))
+    # 正文里长得像编号的数字也算内容；引用指到别的对象也不同
+    assert not same_worker_svg(one, one.replace(b"<!-- 0123456789", b"<!-- 0123456780"))
+    assert not same_worker_svg(one, one.replace(b'href="#m0123456789"', b'href="#mabcdef0123"'))
+
+
+def test_a_live_figure_of_another_run_lends_no_text(project, monkeypatch):
+    """活 Figure 换过一次执行：文字版对不上存档，原样交存档的轮廓版。"""
+    client, _ = project
+    source = run_script(client)
+    patches, reference = _edited_and_saved(client, source)
+    seen = []
+
+    def other_run(*args, expect_receipt_id=None, **kwargs):
+        seen.append(expect_receipt_id)
+        raise m.FigureIdentityChanged(source)
+
+    monkeypatch.setattr(m, "_serialize_figure_with_worker", other_run)
+    value = spec(source, scope="original", patches=patches, reference=reference)
+    body, outputs = output(client, value)
+    assert seen == [reference["receiptId"]]
+    assert not _source_title_kept(body, outputs["svg"])
