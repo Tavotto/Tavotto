@@ -106,6 +106,18 @@ describe('originNotSavedMessage', () => {
     setLocale('zh-CN')
   })
 
+  it('names what looks different when only a setting without a name was changed', () => {
+    setLocale('zh-CN')
+    const setting = entry({ gid: 'axes_0', prop: 'tick_marks', kind: 'setting' })
+    const moved = entry({ gid: 'fig.texts_0', prop: 'geometry', reason: 'follows' })
+    const text = say([setting, moved])
+    expect(text).toContain('n = 150')
+    expect(text).not.toContain('页面外观')
+    // 另有叫得出名字的改动时，跟着变的仍不点名；图上看不出差别时仍要说有一项没写进
+    expect(say([setting, moved, entry({ prop: 'color' })])).not.toContain('n = 150')
+    expect(say([setting])).toContain('页面外观')
+  })
+
   it('names a chart setting as the data dialog does, and one without a name as the page look', () => {
     setLocale('zh-CN')
     const setting = (prop: string) => entry({ gid: 'pie', prop, kind: 'setting' })
