@@ -751,10 +751,10 @@ def _route(monkeypatch, *, start=None, attempt=None, extra=None, seen=None, opti
     monkeypatch.setattr(m, "_engine_attempt", lambda rel, wk, st, _do, **_k: (wk, st, attempt(rel)))
 
     def plan(panels, _fixed, **k):
-        if seen is not None:
-            seen.append(k.get("taken"))
         if options is not None:
             options.update(k)
+        if seen is not None:
+            seen.append(k.get("taken"))
         for p in panels:
             p.render(p.base)
         return {"ok": True, "panels": [], "labels": [], "notes": [], "spec_changes": []}
