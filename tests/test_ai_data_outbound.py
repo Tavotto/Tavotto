@@ -351,39 +351,24 @@ def _qualified() -> str:
     return "\n".join(segments)
 
 
-def test_derived_names_reach_no_model_with_their_values(tmp_path):
+def test_a_measured_condition_never_leaves_in_a_column_name(tmp_path):
     path = tmp_path / "records.csv"
     path.write_text(_qualified(), encoding="utf-8")
     summary = adf.inspect_data_source(path, v2=True)
     assert summary.columns[0] == "reaction (T = 731.5)"  # 本机照用原名
     entry = adf.TableEntry(path.name, None, False, summary)
     request = roles.build_request(entry, summary, None)[1]
-    hidden = ("Kestrel", "Osprey", "Heron", "Swift", "T = 731.5", "reaction (T")
-    seen = [
-        request,
-        *told_the_builtin_ai(tmp_path, path.name),
-        *outbound(tmp_path, path, summary, entry).values(),
-    ]
-    for text in seen:
-        assert not [word for word in hidden if word in str(text)], str(text)[:600]
-    assert '"条件 1"' in request and "通道 1" in request
-    back = adf.local_names([summary])
-    assert back["条件 1"] == summary.columns[0] and back["通道 2"] == "Osprey channel"
-
-
-def test_bin_profile_row_names_stay_local(tmp_path):
-    from tests.test_ai_data_bins import profiles
-    from tests.test_ai_data_xlsx_layers import book
-
-    path = book(tmp_path, profiles(), ["B1:D1", "B9:G9"])
-    summary = adf.inspect_data_source(path, "Raw", v2=True)
-    assert summary.sections == "intervals" and "Readings 1 · A before" in summary.columns
-    entry = adf.TableEntry(path.name, "Raw", False, summary)
-    request = roles.build_request(entry, summary, None)[1]
-    hidden = ("A before", "A after", "B before", "B after", "% reduction", "incremental")
-    for text in [request, *told_the_builtin_ai(tmp_path, path.name)]:
-        assert not [word for word in hidden if word in str(text)], str(text)[:600]
-    assert "Readings 1 · 行 1" in request
+    # 内置 AI 只看列名与类型：数据行的值一个都不出现
+    told = told_the_builtin_ai(tmp_path, path.name)
+    assert "731.5" not in told and "Kestrel" not in told
+    replies = outbound(tmp_path, path, summary, entry)
+    assert "T = 731.5" not in request + told + "".join(replies.values())
+    sent = json.loads(request.split("<data>\n")[1].split("\n</data>")[0])
+    assert sent["columns"][0]["name"] == "条件 1"
+    # 通道名是文字列的样本，在批准的范围内
+    assert "Kestrel channel" in sent["columns"][0]["text_samples"]
+    assert all(len(c.get("text_samples", ())) <= adf.TEXT_SAMPLES for c in sent["columns"])
+    assert adf.local_names([summary])["条件 1"] == summary.columns[0]
 
 
 @pytest.mark.parametrize("kind", ["kinetic", "reported", "treatment_rows"])

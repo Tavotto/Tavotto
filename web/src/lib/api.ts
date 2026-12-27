@@ -1,4 +1,5 @@
 import { PRODUCT_NAME } from './brand'
+import type { OriginNotSaved } from '@/lib/originNotSaved'
 import { unknownMathSymbol } from './mathError'
 import { effectiveOverride } from './effectiveOverride'
 import type { ChartSourceReceipt } from './chartSourceReceipts'
@@ -391,6 +392,13 @@ function originResettable(params: Record<string, unknown> | undefined): UiMessag
 function originAutomaticBins(params: Record<string, unknown> | undefined): boolean {
   const reasons = params?.reasons
   return Array.isArray(reasons) && reasons.length > 0 && reasons.every((r) => r === 'origin_automatic_bins')
+}
+
+/** 图层弹窗里说另几层为什么打不开；没有专句的原因返回空。 */
+export function originLayerReason(params: Record<string, unknown> | undefined): UiMessage | undefined {
+  if (originAutomaticBins(params)) return msg('originRefusal.automaticBinsLayer', undefined, 'errors')
+  const items = originResettable(params)
+  return items ? msg('originRefusal.remedy', { items }, 'errors') : undefined
 }
 
 /** 打不开的 Origin 工程在提示条第二行放什么：能恢复默认的只放做法（第一行已经说了没放进去），否则放通用句。 */
@@ -3261,6 +3269,8 @@ export interface ImportedChart {
   chart: PanelChartState
   overrides: PanelOverride[]
   omissions: string[]
+  /** 只打开了一个图层时，页面里没打开的层数。 */
+  hidden_layers?: number
 }
 
 export interface ImportedAsset {
@@ -4081,6 +4091,14 @@ type OriginCopyReceipt = {
   sibling_previews?: Record<string, OriginPreviewStatus>
   widened_columns?: string[]
   pages?: string[]
+  /** 没有照预览写进副本的项（数据在前）；全部写成时没有这个字段 */
+  not_saved?: OriginNotSaved[]
+  /** 副本与原工程逐字节相同：这次的改动一项都没写进去 */
+  nothing_written?: boolean
+  /** 多页保存时，改动一项都没写进去的图页 */
+  unwritten_pages?: string[]
+  /** 核对用的重画一直出错、保持原样没写的图页 */
+  pages_not_updated?: string[]
 }
 
 function originPageEdits(panel: PanelObject, revision: string) {
@@ -5498,6 +5516,8 @@ export interface QuickLayoutRequest {
   label_pt: number
   /** 同时按规范修文字和线条（工具条小下拉里的开关） */
   fix_spec: boolean
+  /** 仅在多脚本排版并按规范修正时请求协调轴字号，缺省沿用逐图修正。 */
+  match_axis_text?: boolean
   /** 列数；null = 按各图现在大致的摆放位置认行列（互相压住时后端退回自动网格） */
   columns: number | null
   /** keep = 在当前页面 w×h 里排；fit = 页宽 = 目标期刊宽、页高跟着内容 */
@@ -6472,6 +6492,8 @@ export interface VectorEditUnhandled {
   /** `too_many_steps`：没收下的步数与上限；`selection_too_large`：选中但没处理的对象数 */
   count?: number
   max?: number
+  /** `detail_missing`：没画出来的部件名 */
+  names?: string[]
   /** `add` 的错误：需要确认 / 不收的那个条目名（卡上「按我说的加」点名它）与被丢掉的整条补丁（点了之后补进补丁再算） */
   field?: string
   op?: unknown

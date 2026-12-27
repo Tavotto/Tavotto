@@ -1,8 +1,8 @@
-"""整张示意图：模型直接写 SVG，程序照原样落成画布上可编辑的对象（ADR 0223 修订 2026-12-23）。
+"""整张示意图：模型直接写 SVG，程序落成画布上可编辑的对象（ADR 0223 修订 2026-12-23）。
 
-分工：**怎么画、画在哪、谁盖住谁全由模型定**，程序不挪位置、不改大小、不换前后顺序。程序只做三件事：
+分工：**怎么画、画在哪、谁盖住谁全由模型定**，程序不挪位置、不改大小、不换前后顺序。程序负责
 把写法收干净（`tidy`）、换成画布对象（`to_objects`，解析走 `rendercore.svgimport` 的受限解析器）、
-量出确定的毛病给看图修正那一轮参考（`findings`）。
+把整张新图里模型自选的过艳颜色收一收（`drawn_objects`），量出确定的毛病给看图修正那一轮参考（`findings`）。
 
 一个 SVG 单位 = 页面上 1 mm，原点 = 页面左上角。"""
 
@@ -12,7 +12,16 @@ import html
 import re
 
 from ..rendercore import svgimport
-from . import agentobjects, drawclean, drawink, drawlinks, mechcheck, pathquality
+from . import (
+    agentobjects,
+    drawclean,
+    drawdetail,
+    drawink,
+    drawlinks,
+    mechcheck,
+    pathquality,
+)
+from .drawdetail import drop_comments as _drop_comments
 
 PT = svgimport.MM_PER_PT
 #: 组最多几层、一条虚线最多几段（与 `profiles/agent_objects.json` 的预算同一个数，超出的收拢，不为它退回整张图）
@@ -37,9 +46,9 @@ _WRITING = """## 先想清楚
 - 按证据选端点：`A -> B` 单向，`A ⊣ B` 抑制（在 B 端画垂直短横），`A ↔ B` 双向、`A ⇌ B` 可逆（相反的两箭头，分别标清条件），`A — B` 无向关联（无箭头）。清单和实图逐条一致，尾挨着来源，尖或端横线挨着目标。引线和局部放大框不列入关系。
 - 以指令和原文为准。保留可能、预测、间接、对照组及适用条件，写进关系说明，在图上用短标签或图例交代含义。不要把相关升级为因果，不把并列状态串成时间线。核对电荷符号、上下标、单位与各分图里的同一对象。
 - 构图：主体要大，阅读顺序一眼看得出，留白匀称，各块对齐。需要时才配局部放大，放大的内容要和原处对得上，用细线连到取样的位置。
-- 风格由你按题目选，不要每次都一样：可以是干净的平涂、克制的渐变与高光、精密的线稿加剖面线、浓淡分明的灰阶加一个强调色……选定以后全图一致：3–5 个主色，同一种东西处处同色、不同含义不同色；主轮廓、次轮廓、引线三档线宽。用户说了风格或配色就照用户的；页面上已有图的话与它协调。要耐看、克制、精致，像顶级期刊里的插图，不像演示文稿的模板；不要用大面积底色块和装饰性的外框来撑场面。
+- 每张图按科研插画绘制，遵循所在学科的表达习惯。风格由你按题目选，可用线描、剖面线、平涂、柔和明暗或灰阶配强调色；关键差异也用形状、线型或短标签表示。用户指定了风格或配色就照做。已有图稿按原图延续，不改无关部分。
 - 把微观结构真的画出来：由许多小单元组成的东西就画出那一堆，挨着的真的挨着，形状和大小有自然的变化。
-- 科学关系要准：接触的真的接触，包在里面的真的在里面，谁盖住谁要对（后写的盖住先写的）；箭头的方向和指到的地方要对；同一样东西在各个阶段、放大图里长得一样。
+- 科学关系要准：接触的真的接触，包在里面的真的在里面，谁盖住谁要对（后写的盖住先写的）；箭头的方向和指到的地方要对；同一样东西在各个阶段、放大图里长得一样。该有的环节画全：反应写出底物、产物和同时消耗、生成的分子，催化不画成一样东西变成另一样。同一条通路只画一次，一种箭头、一个符号只表示一个意思，和图例一致。
 
 ## 文字
 - 当前页宽 {w} mm。按最终栏宽排字；窄栏优先上下分区、短标注配共用图例，别把宽幅稿连字一起缩小。保留上下标、单位和原文的限定词。
@@ -67,12 +76,37 @@ def _page(page: dict | None) -> tuple[float, float]:
     return (float(w), float(h)) if ok else (180.0, 120.0)
 
 
+_ILLUSTRATION = """## 每张图的画法（所有题材和复杂度）
+- 先沿原文理出主过程、并行分支、回路、对照和证据强弱。复杂题直接交付一张完整的科研插图。不要把各阶段缩成排成一行的方框，也别用成百个相同小点冒充结构。
+- 让读者能从总览追到真正起作用的界面。需要多个尺度时，以共享形态或取样线连接实物、剖面、局部放大。放大处保持接触侧、朝向、空隙和相邻物。并列状态共享视角。空间与对应关系优先于装饰。
+- 复杂度来自拓扑、尺度与材料界面。按人手绘制期刊插图的次序，先用轮廓交代主次、接触、包含与前后，再分色，最后只在需要解释结构的局部加纹理。留出沿主线阅读的空白。
+- 画面目标是严谨、美观、雅致、清楚，大众和审稿人都看得舒服：
+  - 先定主次和阅读顺序。主过程最醒目（主箭头直、够粗、颜色实），介质和分区用很淡的底色托出来。
+  - 3–5 个协调的主色，饱和度适中、清爽不发灰，同一样东西全图同色。
+  - 可以用柔和、同一光向的明暗或渐变表达材质、体积、介质和浓度；高光点到为止，不为装饰反复堆。
+  - 主轮廓、次轮廓、引线三档线宽；部件对齐、成组等距，留白匀称。
+  - 文字清楚，不压图形和线；箭头干净，不穿过标签和图上的粒子。
+  - 题目简单就画简单，不为显得丰富硬加内容；步骤靠形态和位置区分，不套一排一样的框。
+- 用户点名的颜色（色值、颜色名、品牌色）、页面上和参考图里已有的颜色、学科约定俗成的颜色（荧光通道、酸碱指示色、定量色标、上调红下调蓝等）照原色。从零画整图时，过艳的颜色落图时会收低，要照原色的写在根标签上：`<svg data-keep='#RRGGBB:理由; #RRGGBB:理由'>`，理由取 user、reference、canvas、fluorescence、indicator、scale、regulation、standard 之一，最多 {keep} 个，超过只认写在前面的 {keep} 个。漏写的会被收低。指令里写明的色值和页面上已有的颜色不写也会保留。
+- 同类结构用相同的符号与线宽，天然轮廓可有几种相互呼应的形态。不要给几何边、定量数据或重复对照添加随机抖动，避免复制章印般的装饰。文字保持可编辑。
+- 用 `<defs><g id='部件'>…</g></defs>` 保存一套可编辑的轮廓、剖面和内部线条。`<use href='#部件' x='…' y='…'/>` 逐个放置。共享的细节只写一次，条件差异、文字和箭头单独画。必要时把一排再存为一个组复用。总计不要超过 2000 个可编辑对象。
+- 上面的篇幅建议针对起稿时的单次回答。审图时只改局部，不因成稿超过这个长度就删掉细节。
+- 重要的箭头在主稿逐支画明白，关系、图例和条件不要省。为每组留下短而稳定的名字。最后按目标栏宽检查，隐藏颜色也能读出关键差别。"""
+
+
 def writing_rules(page: dict | None) -> str:
     w, h = _page(page)
-    return _WRITING.replace("{w}", f"{w:g}").replace("{h}", f"{h:g}")
+    from .drawtone import MAX_KEEP
+
+    illustration = _ILLUSTRATION.replace("{keep}", str(MAX_KEEP))
+    return _WRITING.replace("{w}", f"{w:g}").replace("{h}", f"{h:g}") + "\n\n" + illustration
 
 
 SURE = "用户点的是「绘制机理图」：这次就是要从零画一整张，一定回 `draw_svg`；指令只有一个题目时，由你决定讲清它需要画哪些东西。"
+
+
+_DETAIL = """优先在一个 SVG 内直接画完。仅在复杂轮廓确实一次写不下时，可以再用一次回答补充细节。
+第一份 SVG 仍须完整闭合，先画出全部分区、叠放、主轮廓、关键关系、图例和文字。把暂未画完的部件写成 `<g id='唯一组名' data-detail='要画什么、局部坐标与尺寸、光源、材质和接触侧'/>`。在它外面写好 transform，或在 defs 里定义并用 use 放好每个实例。只在要续画的空组上写这个属性，最多 12 处。每个 id 不超过 60 个字符，说明写在组内属性中。这一份总图（含这些说明）不超过 28000 个字符，下一问补进去的内容合计不超过 25000 个字符，超了会作废。不要在 data-link 的连线里放待画组。不要留空标签、待定箭头或让程序替你布局。下一问会一次补完所有空组。"""
 
 
 def offer_block(page: dict | None, sure: bool = False) -> str:
@@ -85,14 +119,16 @@ def offer_block(page: dict | None, sure: bool = False) -> str:
             "其余指令照旧，不要写 `draw_svg`。页面上已有的东西不用重画，也不要压在上面。",
             *([SURE] if sure else []),
             writing_rules(page),
+            _DETAIL,
             "</whole_figure>",
         ]
     )
 
 
 SHORTER = (
-    "<repair>\n上一次写得太长，没有写完。请重新画：保留要讲明白的内容，多用 `<use>` 重复，小单元画简单些，"
-    "整段 SVG 控制在 15000 个字符以内。\n</repair>"
+    "<repair>\n上一次写得太长，没有写完。保留主过程、所有分支、证据限定、放大关系和文字。"
+    "用 `<use>` 复用细节，仍写不下的复杂部件按约定用 data-detail 留在准确位置。"
+    "这一问完整闭合的 SVG 控制在 15000 个字符以内。\n</repair>"
 )
 
 
@@ -111,6 +147,14 @@ def built_from_items(proposal: dict, limit: int) -> bool:
         and isinstance(op.get("items"), list)
         and len(op["items"]) > limit
         for op in ops
+    )
+
+
+def revise_parts_system(page: dict | None) -> str:
+    return (
+        "你在完成自己画的整张期刊插图。以下是首稿的规则，继续使用原有的视觉语言。\n"
+        + writing_rules(page)
+        + "\n这次只写指定组的内部，不重画整张 SVG 或另列关系。一个组里只包含能直接绘制的 SVG 内容。"
     )
 
 
@@ -158,6 +202,9 @@ def revise_prompt(
             else "这次没有附图，请对照坐标检查。",
             "依次看：指令提到的有没有漏画、画错；该看见的东西有没有被盖住；接触、包含、相接的地方有没有错位或裂缝；箭头的方向和落点；"
             "文字有没有压住线、图形或别的字，有没有超出框；引线有没有指准、有没有穿过别的字；有没有认不出是什么又没标名字的东西；布局是否偏在一边、留白是否匀称。",
+            "再当它是一张要印出来的图看设计（严谨、美观、雅致、清楚）：主次和阅读顺序是否一眼看得出；主色是否协调、清爽不发灰、同物同色；明暗和渐变是否同一光向、在表达材质、体积、介质或浓度"
+            "（是就保留，只是装饰、反复堆叠的才收敛）；线宽是否分档；部件是否对齐、留白是否匀称；箭头有没有穿过标签或粒子。只改明显的毛病，原图已经好的地方不动。"
+            "自己挑的颜色饱和度适中；点名的、参考的、约定俗成的颜色照原色，并写在根标签的 `data-keep` 上。保留有科学含义的比例、材料、局部和限定词。",
             *_links_block(links or []),
             *(["程序量出来的问题：", *[f"- {line}" for line in found]] if found else []),
             "<svg_now>",
@@ -180,12 +227,14 @@ def apply_edits(svg: str, edits: object) -> str:
 _DROP = "filter|mask|pattern|image|foreignObject|script|style|animate|animateTransform|animateMotion|set|metadata"
 _DROP_OPEN = re.compile(rf"<({_DROP})\b")
 _DROP_CLOSE = {name: re.compile(rf"</{name}\s*>") for name in _DROP.split("|")}
-_DROP_ATTR = re.compile(r"""\s(?:filter|mask|clip-path|class|on\w+)\s*=\s*(?:"[^"]*"|'[^']*')""")
+_DROP_ATTR = re.compile(r"(?:filter|mask|clip-path|class|on\w+)")
 _ROOT = re.compile(r"<svg\b([^>]*)>", re.S)
 # 引号里的值写成「不含本引号」而不是 `.*?`：后者遇到没闭合的写法会平方级回溯
 _VALUE = r"""(?:"([^"]*)"|'([^']*)')"""
-_ID = re.compile(rf"(\sid\s*=\s*){_VALUE}")
-_REF = re.compile(r"""(url\(\s*["']?#)([^)"']+)|(\s(?:xlink:)?href\s*=\s*["']#)([^"']+)""")
+# 在原文中定位起始标签和带引号的属性，不重排图稿。不要把正文、id 或局部绘画说明当成链接。
+_START_TAG = re.compile(r"""<[A-Za-z](?:[^<>"']|"[^"<]*"|'[^'<]*')*>""")
+_ATTRIBUTE = re.compile(rf"\s([\w:.-]+)\s*=\s*{_VALUE}")
+_PAINT_REF = re.compile(r"""(url\(\s*["']?#)([^)"']+)""")
 _AMP = re.compile(r"&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9A-Fa-f]+);)")
 _ENTITY = re.compile(r"&([A-Za-z][A-Za-z0-9]*);")
 
@@ -193,16 +242,6 @@ _ENTITY = re.compile(r"&([A-Za-z][A-Za-z0-9]*);")
 def _attr(attrs: str, name: str) -> str | None:
     m = re.search(rf"(?<![\w-]){name}\s*=\s*{_VALUE}", attrs)
     return m.group(m.lastindex) if m else None
-
-
-def _drop_comments(text: str) -> str:
-    """去掉 `<!-- … -->`。逐段往后找：正则在一串没闭合的 `<!--` 上是平方级。"""
-    out, i = [], 0
-    while (a := text.find("<!--", i)) >= 0 and (b := text.find("-->", a + 4)) >= 0:
-        out.append(text[i:a])
-        i = b + 3
-    out.append(text[i:])
-    return "".join(out)
 
 
 def _drop_elements(text: str) -> str:
@@ -244,26 +283,55 @@ def _entities(text: str) -> str:
     return _AMP.sub("&amp;", _ENTITY.sub(one, text))
 
 
-def _safe_ids(text: str) -> tuple[str, dict[str, str]]:
-    """每个 id 换成 `n1`、`n2`…（名字里有空格、重名都不要紧），引用跟着换。→ `(文本, 新 id → 原来的名字)`。"""
+def _safe_ids(text: str, *, drop: bool = False) -> tuple[str, dict[str, str]]:
+    """只换真正的属性，保持画布文字与科学声明原样。允许先引用、后定义。"""
     names: dict[str, str] = {}
     first: dict[str, str] = {}
+    changes: list[tuple[int, int, str | None]] = []
+    for tag in _START_TAG.finditer(text):
+        for attr in _ATTRIBUTE.finditer(text, tag.start(), tag.end()):
+            name = attr[1]
+            value = attr[2] if attr[2] is not None else attr[3]
+            start, end = attr.span(2 if attr[2] is not None else 3)
+            if name == "id":
+                new = f"n{len(names) + 1}"
+                original = html.unescape(value).strip()
+                names[new] = original
+                first.setdefault(original, new)
+                changes.append((start, end, new))
+            elif drop and _DROP_ATTR.fullmatch(name):
+                changes.append((attr.start(), attr.end(), ""))
+            elif name in ("href", "xlink:href") and value.startswith("#"):
+                changes.append((start + 1, end, None))
+            elif name in (
+                "fill",
+                "stroke",
+                "style",
+                "clip-path",
+                "mask",
+                "filter",
+            ) or name.startswith("marker"):
+                changes.extend(
+                    (p.start(2), p.end(2), None) for p in _PAINT_REF.finditer(text, start, end)
+                )
+    if not changes:
+        return text, names
+    pieces: list[str] = []
+    cursor = 0
+    for start, end, replacement in changes:
+        if replacement is None:
+            # 一个不存在的 #n1 不能碰巧指向整理后刚叫 n1 的第一个对象。
+            original = html.unescape(text[start:end]).strip()
+            replacement = first.get(original, "unknown_ref")
+        pieces.extend((text[cursor:start], replacement))
+        cursor = end
+    pieces.append(text[cursor:])
+    return "".join(pieces), names
 
-    def define(m: re.Match) -> str:
-        new = f"n{len(names) + 1}"
-        old = m.group(m.lastindex)
-        names[new] = html.unescape(old).strip()
-        first.setdefault(old, new)
-        quote = m.group(0)[len(m.group(1))]  # 原来用哪种引号照旧
-        return f"{m.group(1)}{quote}{new}{quote}"
 
-    text = _ID.sub(define, text)
-
-    def point(m: re.Match) -> str:
-        head, old = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
-        return head + first.get(old.strip(), old)
-
-    return _REF.sub(point, text), names
+def detail_source(svg: str) -> tuple[str, dict[str, str]]:
+    # 补完组前按同一规则映射原名，但不宽容地删标签。危险写法和损坏片段应被整份拒绝。
+    return _safe_ids(_entities(svg))
 
 
 def tidy(svg: object, page: dict | None) -> tuple[str, dict[str, str]]:
@@ -273,8 +341,8 @@ def tidy(svg: object, page: dict | None) -> tuple[str, dict[str, str]]:
     a, b = svg.find("<svg"), svg.rfind("</svg>")
     if a < 0 or b < a:
         raise SvgDrawError("没有完整的 <svg>…</svg>")
-    text = _DROP_ATTR.sub("", _drop_elements(_drop_comments(svg[a : b + 6])))
-    text, names = _safe_ids(_entities(text))
+    text = _drop_elements(_drop_comments(svg[a : b + 6]))
+    text, names = _safe_ids(_entities(text), drop=True)
     root = _ROOT.match(text)
     if root is None:
         raise SvgDrawError("<svg> 标签写得不完整")
@@ -293,7 +361,20 @@ def tidy(svg: object, page: dict | None) -> tuple[str, dict[str, str]]:
         f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='{' '.join(f'{v:g}' for v in box)}' "
         f"width='{box[2] * k:g}mm' height='{box[3] * k:g}mm' {attrs.strip().rstrip('/')}>"
     )
-    return head + text[root.end() :], names
+    cleaned = head + text[root.end() :]
+    if "data-detail" in cleaned:
+        # 只有声明了空组的整图才需要额外读结构。普通图及通用 SVG 粘贴保持原有开销。
+        try:
+            missing = drawdetail.unfinished(cleaned, names)
+        except ValueError as exc:
+            raise SvgDrawError("含 data-detail 的 SVG 不完整，请核对标签和本地引用") from exc
+        if missing:
+            keys = "、".join(k[:60] for k in missing[: drawdetail.MAX_PARTS])
+            raise SvgDrawError(
+                f"还有未完成的组（{keys}）。请在原位补完这些组、去掉 data-detail 后再提交，"
+                "用 edits 只替换这几个空组即可。"
+            )
+    return cleaned, names
 
 
 # ------------------------------------------------------------------ 换成画布对象
@@ -421,28 +502,44 @@ def _land_part(page: dict | None):
     return land
 
 
-def drawn_objects(svg: object, page: dict | None) -> list[dict]:
-    """从零画的整张图落地后的对象，预览、审图和应用同一套。续改中还原单个对象仍用保真的 `to_objects`。"""
-    return [drawclean.fresh_stroke(o) for o in to_objects(svg, page)]
+def _measure_region(objects: list[dict]) -> list[dict]:
+    """沿用整图的文字度量、形状识别和箭头配对。只在本组内配对，邻线不能借走本组的头。"""
+    rows = [
+        _fit_text(o) if o["type"] == "text" else _within(mechcheck.as_native(o))
+        for o in objects
+        if not o.get("clipMask")
+    ]
+    return drawclean.tidy_paths(rows, agentobjects.table()["budgets"]["max_objects"])
+
+
+def drawn_objects(svg: object, page: dict | None, kept: frozenset[str] = frozenset()) -> list[dict]:
+    """从零画的整张图落地后的对象，预览、审图和应用同一套：`kept` 与稿子里 `data-keep` 声明的颜色照原样，其余过艳的收低。
+    续改中还原单个对象仍用保真的 `to_objects`，给什么色写什么色。"""
+    from . import drawtone
+
+    objs = [drawclean.fresh_stroke(o) for o in to_objects(svg, page)]
+    return drawtone.tone(objs, kept | drawtone.declared(svg))
 
 
 def links(svg: object, page: dict | None) -> list[dict]:
     """模型写在图里的「谁作用于谁」，逐条对照图上的箭头（`drawlinks.check`）。读不进来的图 = 空。"""
     try:
-        return drawlinks.check(*tidy(svg, page), _land_part(page))
+        return drawlinks.check(*tidy(svg, page), _land_part(page), measure=_measure_region)
     except SvgDrawError:
         return []
 
 
 def link_traces(svg: object, page: dict | None) -> tuple[list, dict[int, list]]:
     """整张图与各编号的线落在哪（`drawlinks.traces`），改稿前后对照用。"""
-    return drawlinks.traces(tidy(svg, page)[0], _land_part(page))
+    return drawlinks.traces(tidy(svg, page)[0], _measure_region)
 
 
 def shown_links(svg: object, page: dict | None) -> list[dict]:
     """同一份清单，给界面逐条核对用（`drawlinks.check`）；没有清单 = 空。"""
     try:
-        return drawlinks.check(*tidy(svg, page), _land_part(page), shown=True)
+        return drawlinks.check(
+            *tidy(svg, page), _land_part(page), shown=True, measure=_measure_region
+        )
     except SvgDrawError:
         return []
 

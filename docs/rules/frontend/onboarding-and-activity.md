@@ -71,7 +71,7 @@ order: 150
   看护：`lib/onboarding/hints.test.ts`、`components/inspector/pageBoundsHint.test.tsx`、`activity.test.ts`。
   已评估**不做**：「选中多张 → 组合成 Figure / 进入排版」——活动信号里「多选」与「导入多个文件」不可区分
   （`selection.changed` 只有 count；导入是 `figure.added_to_layout` / `project.opened`，不带来源），P04 明说导入多文件≠组合意图，
-  没有干净信号就不做；多选对齐 / 分布由既有 `multi_select` 覆盖，问题定位 / 修复入口由既有 `problem_found` + 问题抽屉覆盖。
+  没有干净信号就不做；多选对齐 / 分布由选区旁的浮动栏自己说（`multi_select` 2026-12-28 起不再触发，id 保留），问题定位 / 修复入口由既有 `problem_found` + 问题抽屉覆盖。
 * **动画卡提示（2026-11-10，ADR 0177）**：藏起来的手势用窗口右下角一张会动的小卡教（`components/hints/HintCard` + `scenes.tsx`，
   舞台来自 `vendor/stageshow`，整块按需加载）。规则：① **看到笨办法才出**（画布跑偏停手 2 秒 / 排版里拖边改了图幅 / 30 秒内挪 3 次对象；第二层：手走直线 / 跟吸附较劲 / 一点一点挪 / 旋转差一点，
   全表（三批共 12 条，含评估后不做的两条及理由）在 ADR 0177；一次拖动**先判具体的、都不是才算一次「挪」**），

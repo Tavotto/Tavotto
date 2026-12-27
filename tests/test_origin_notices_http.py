@@ -111,3 +111,27 @@ def test_an_unread_setting_opens_with_a_notice(project, monkeypatch, name, page,
     assert panel["omissions"].count(notice) == 1
     if name != "BoxNWidth":
         assert notice not in plain["omissions"]
+
+
+# 打开工程时界面上三句核对提示背后的三个代码。原样能触发的只有立体球符号，
+# 其余改一个字节（偏移, 原值, 改成），与 web/e2e/origin-open-notices.spec.ts 同一批样本。
+@pytest.mark.parametrize(
+    "name,page,byte,notice",
+    [
+        ("originlab/glStackedLineSymb", None, None, "symbol_appearance"),
+        ("originlab/CorrelationNetwork", None, (89218, 2, 3), "symbol_appearance"),
+        ("iris", None, (38105, 0, 1), "plot_order"),
+        ("originlab/MeanRef", None, (52276, 16, 255), "reference_lines_unread"),
+    ],
+)
+def test_a_part_that_needs_checking_is_named_in_the_receipt(project, name, page, byte, notice):
+    client, _ = project
+    raw = bytearray((FIXTURES.parent / (name + ".opju")).read_bytes())
+    if byte:
+        offset, before, after = byte
+        _, plain = _import(client, bytes(raw), page)
+        assert notice not in plain["omissions"]
+        assert raw[offset] == before
+        raw[offset] = after
+    _, panel = _import(client, bytes(raw), page)
+    assert panel["omissions"].count(notice) == 1

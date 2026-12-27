@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { CanvasHud, HUD_NOTICE_GAP, hudLift, NotificationRail } from '@/components/StatusBar'
 import { TooltipProvider } from '@/components/ui/Tooltip'
-import { literal, msg, setLocale } from '@/i18n'
+import { formatMessage, literal, msg, setLocale } from '@/i18n'
 import { requireOne } from '@/test/requireOne'
 import { useNoticeRailStore } from '@/store/noticeRailStore'
 import { useDocumentStore } from '@/store/documentStore'
@@ -233,5 +233,26 @@ describe('打不开的 Origin 工程（错误提示带第二行）', () => {
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining('原文件没有改动。'))
     act(() => useUiStore.setState({ status: null }))
     vi.unstubAllGlobals()
+  })
+})
+
+describe('带「详情」的提示里的文件名', () => {
+  it('整段包成一块（不从名字中间折行），字符不变；不带详情的提示不包', () => {
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    act(() => root.render(<TooltipProvider><NotificationRail /></TooltipProvider>))
+    const file = 'iris-edited.opju'
+    const said = msg('topbar.originCopySaved', { file }, 'workspace')
+    const body = container.ownerDocument.body
+    act(() => useUiStore.getState().setStatus(said, 'info', { list: ['图例的字号'], sticky: true }))
+    const kept = requireOne(body, '[data-keep]')
+    expect(kept.textContent).toBe(file)
+    expect(kept.className).toContain('inline-block')
+    expect(kept.parentElement!.textContent).toBe(formatMessage(said))
+    act(() => useUiStore.setState({ status: null }))
+    act(() => useUiStore.getState().setStatus(said, 'info', { sticky: true }))
+    expect(body.querySelector('.toast-stack[data-state="open"] [data-keep]')).toBeNull()
+    act(() => useUiStore.setState({ status: null }))
   })
 })

@@ -1243,6 +1243,16 @@
         "unsure": "Not sure yet",
         "independent": "No, different subjects",
         "paired": "Yes, the same subjects"
+      },
+      "sketch": {
+        "design": {
+          "independent": "Different samples",
+          "repeated": "Same sample"
+        },
+        "pairing": {
+          "independent": "Different subjects",
+          "paired": "Same subjects"
+        }
       }
     },
     "aiChoice": {
@@ -1786,6 +1796,8 @@
       "unclearAssistant": "The request wasn't specific enough",
       "log_limit_declined": "Log axis limit left as it was",
       "vector": {
+        "detail_missing_one": "{{count}} detail could not be drawn: {{names}}",
+        "detail_missing_other": "The following {{count}} details could not be drawn: {{names}}",
         "bad_op": "This one wasn’t written correctly",
         "no_reason": "This item cannot be completed at this time; the canvas has not been changed.",
         "unknown_object": "Couldn’t find that object",

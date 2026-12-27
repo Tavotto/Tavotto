@@ -45,6 +45,7 @@ from . import (
     agentobjects,
     anchorfollow,
     doclock,
+    drawtone,
     labelavoid,
     layoutannotate as la,
     mechanism,
@@ -2392,7 +2393,10 @@ def _op_draw_svg(s: _State, i: int, op: dict) -> None:
     if set(op) - {"op", "svg"}:
         raise EditError("bad_op", i)
     try:
-        objs = svgdraw.drawn_objects(op.get("svg"), s.page)
+        # 整张图里模型自己挑的过艳颜色收低；用户指令里写明的色值、页面上已有的颜色照原样
+        kept = drawtone.said((s.context or {}).get("instruction"))
+        kept |= drawtone.colours([o for o in s.out if isinstance(o, dict)])
+        objs = svgdraw.drawn_objects(op.get("svg"), s.page, kept)
     except svgdraw.SvgDrawError as exc:
         raise EditError("bad_item", i, "svg", {"detail": exc.detail}) from None
     taken = {o.get("id") for o in s.out if isinstance(o, dict)} | s.minted

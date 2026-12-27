@@ -252,6 +252,13 @@ describe('DataPanel：需要你确认', () => {
   const mountPanel = () => mount(<DataPanel />)
   /** Radix Select：指针按下开、点选项 */
   const choose = async (role: string, value: string) => {
+    // 待确认时是小图三选一（全句在可达名里），确认后是下拉
+    const radio = qa(`[data-data-role="${role}"] [role=radio]`).find((o) => o.getAttribute('aria-label') === value)
+    if (radio) {
+      await act(async () => { radio.click() })
+      await flush()
+      return
+    }
     const trigger = q(`[data-data-role="${role}"] button`)!
     await act(async () => {
       trigger.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerType: 'mouse' }))
@@ -308,10 +315,8 @@ describe('DataPanel：需要你确认', () => {
     const row = q('[data-data-confirm] [data-data-role="design"]')!
     expect(row.textContent).toContain('重复测量')
     expect(row.textContent).toContain('还不确定')
-    // 标签列统一 60px、放得下「重复测量」；选项放不下时截断并带 title，不撑高行
-    expect(row.querySelector<HTMLElement>('[data-select-trigger]')!.title).toBe('还不确定')
-    expect(q('[data-data-role="design"] span[style]')!.getAttribute('style')).toContain('width: 60px')
-    expect(row.querySelector('[title="重复测量"]')!.className).toContain('truncate')
+    expect(row.querySelector('[role=radio][aria-checked=true]')!.textContent).toBe('还不确定')
+    expect([...row.querySelectorAll('[role=radio]')].map((o) => o.textContent)).toEqual(['还不确定', '不同样本', '同一样本'])
     expect(q('[data-data-role="error"]')).toBeNull()
     await choose('design', '是，同一个样本测了多次')
     expect(propose.mock.calls[0]![0].answers).toEqual({ design: 'repeated' })
@@ -329,6 +334,22 @@ describe('DataPanel：需要你确认', () => {
     await choose('design', '是，同一批对象在两种条件下各测一次')
     expect(propose.mock.calls[0]![0].answers).toEqual({ design: 'paired' })
     expect(q('[data-data-roles] [data-data-role="design"]')!.textContent).toContain('是，同一批对象在两种条件下各测一次')
+  })
+
+  it('方向键只在小图间移动，不替用户作答；点选才写 answers', async () => {
+    seed()
+    propose.mockResolvedValue(resp({ error_confirmed: true }))
+    await mountPanel()
+    const radios = () => qa('[data-data-confirm] [data-data-role="error"] [role=radio]')
+    await act(async () => {
+      radios()[0]!.focus()
+      radios()[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+    })
+    await flush()
+    expect(radios()[1]!.getAttribute('aria-checked')).toBe('true')
+    expect(propose).not.toHaveBeenCalled()
+    await act(async () => { radios()[1]!.click() })
+    expect(propose.mock.calls[0]![0].answers).toEqual({ error: 'sem' })
   })
 
   it('读表 / 出图中禁用', async () => {
