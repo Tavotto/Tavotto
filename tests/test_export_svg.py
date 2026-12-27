@@ -2521,6 +2521,16 @@ def test_a_constrained_grid_stays_editable_in_the_session_and_after_a_restart(pr
     m.open_project(str(root))
     body, outputs = output(client, value)
     assert _text_count(body, outputs["svg"]) >= 20
+    # 重启后进图、再保存、再导出：新一次执行的重画与存档常差末位舍入，新存档带自己的旁存件
+    assert (
+        client.post("/api/engine/render", json={"id": source, "patches": patches}).status_code
+        == 200
+    )
+    saved = client.post("/api/layouts/first?target=project", json=document(source, patches))
+    reference = saved.get_json()["figure_snapshots"]["panel"]
+    value = spec(source, scope=scope, patches=patches, reference=reference)
+    body, outputs = output(client, value)
+    assert _text_count(body, outputs["svg"]) >= 20
 
 
 def test_kept_text_is_dropped_with_its_archived_outlines(tmp_path, monkeypatch):
