@@ -3324,21 +3324,39 @@ def _indexed_pages(pairs):
     return best[len(pairs)][1] if len(pairs) in best else ()
 
 
+#: 编号坐标表里当缺值读的占位（只在认出 `x[i]` / `y[i]` 表头时用，别的表不变）
+_INDEXED_BLANKS = frozenset({"-", "--", "–", "—", "−"})
+
+
+def _indexed_cell(cell: str) -> str:
+    """编号坐标里的一格：`numeric` / `empty`（含占位）/ `text`。"""
+    kind = adf.parse_cell(cell)[0]
+    if kind == "numeric":
+        return kind
+    return "empty" if kind in ("empty", "nan") or cell.strip() in _INDEXED_BLANKS else "text"
+
+
+def _indexed_column(s, i: int) -> bool:
+    """这一列是数值列：有数，其余全是缺值。"""
+    kinds = {_indexed_cell(row[i]) for row in s.rows}
+    return "numeric" in kinds and "text" not in kinds
+
+
 def _indexed_trace(s, xi, yi):
     """横纵轴同时有效才算一个点（缺一个的行不画，记在未画行数里）。留空的尾行是另一对的数据，中间缺口不能跨过去连线。"""
     xs, ys = [], []
     gap = False
     last = -1
     for i, row in enumerate(s.rows):
-        xk, x = adf.parse_cell(row[xi])
-        yk, y = adf.parse_cell(row[yi])
+        x, y = adf.parse_cell(row[xi])[1], adf.parse_cell(row[yi])[1]
+        xk, yk = _indexed_cell(row[xi]), _indexed_cell(row[yi])
         if xk == yk == "numeric":
             if last >= 0 and last + 1 != i:
                 gap = True
             xs.append(x)
             ys.append(y)
             last = i
-        elif not {xk, yk} <= {"empty", "nan", "numeric"}:
+        elif "text" in (xk, yk):
             return None
     if not xs:
         return None
@@ -3379,8 +3397,6 @@ def _indexed_item(entry, s, positions, pairs, overlay, picks):
         return None
     info = []
     for x, y in pairs:
-        if s.per_column[x].kind != "numeric" or s.per_column[y].kind != "numeric":
-            return None
         series = _indexed_trace(s, positions[x], positions[y])
         if series is None:
             return None
@@ -3442,6 +3458,11 @@ def _indexed_pair_recipe(entry, s, positions, pair, picks):
         [y],
         x=x,
         scale=_indexed_scale(xr, yr, picks),
+        cells=tuple(
+            CellRule(c, "skip")
+            for c in pair
+            if any(row[positions[c]].strip() in _INDEXED_BLANKS for row in s.rows)
+        ),
     )
 
 
@@ -3470,8 +3491,8 @@ def indexed_readable(s) -> tuple[tuple[str, str], ...]:
         if len(sides["x"]) != 1 or len(sides["y"]) != 1:
             continue
         (x, xname), (y, yname) = sides["x"][0], sides["y"][0]
-        if _indexed_label(xname) != _indexed_label(yname) or any(
-            s.per_column[c].kind != "numeric" for c in (x, y)
+        if _indexed_label(xname) != _indexed_label(yname) or not all(
+            _indexed_column(s, positions[c]) for c in (x, y)
         ):
             continue
         if _indexed_trace(s, positions[x], positions[y]) is None:
@@ -3479,6 +3500,23 @@ def indexed_readable(s) -> tuple[tuple[str, str], ...]:
         if len(_indexed_xs(s, positions[x], positions[y])) >= 2:
             out.append((x, y))
     return tuple(sorted(out, key=lambda p: positions[p[1]]))
+
+
+def _axis_ok(recipe, s, col: str, values=None) -> bool:
+    """并排摆开的列得是纯数值列；编号坐标里另认缺值占位（`_INDEXED_BLANKS`，画的时候同样跳过那一点）。
+    手里有整列取值（`values`）就逐格判；只有摘要时按摘要里的文字样本判。"""
+    summary = s.per_column[col]
+    if summary.kind == "numeric":
+        return True
+    if not (recipe.stack_xs and indexed_named(s.columns)):
+        return False
+    if values is not None and values.rows and col in values.columns:
+        return _indexed_column(values, values.columns.index(col))
+    return summary.numeric > 0 and all(t in _INDEXED_BLANKS for t in summary.text)
+
+
+def indexed_has_value(cell: str) -> bool:
+    return _indexed_cell(cell) != "empty"
 
 
 def indexed_unread(s) -> tuple[str, ...]:
@@ -3794,7 +3832,9 @@ def stack_view(
     )
 
 
-def _stack_problems(recipe: FigureRecipe, s: adf.DataSummary) -> list[Problem]:
+def _stack_problems(
+    recipe: FigureRecipe, s: adf.DataSummary, values: adf.DataSummary | None = None
+) -> list[Problem]:
     """`recipe.stack` 的结构校验（`s` 是原表摘要）：族、与别的事实互斥、每一列客观合格、`y` / 类别角色与转换后的长表对得上。有问题就不再往下判（长表不存在）。"""
     P: list[Problem] = []
     if (
@@ -3816,7 +3856,7 @@ def _stack_problems(recipe: FigureRecipe, s: adf.DataSummary) -> list[Problem]:
         ):
             P.append(Problem("roles_invalid", "stack_xs"))
         elif any(
-            c not in s.per_column or s.per_column[c].kind != "numeric" for c in recipe.stack_xs
+            c not in s.per_column or not _axis_ok(recipe, s, c, values) for c in recipe.stack_xs
         ):
             P.append(Problem("column_type_mismatch", "stack_xs", "num"))
     if recipe.stack_labels and (
@@ -3886,7 +3926,7 @@ def _stack_problems(recipe: FigureRecipe, s: adf.DataSummary) -> list[Problem]:
         elif (
             c in recipe.stack[:i]
             or c in s.id_like
-            or s.per_column[c].kind != "numeric"
+            or not _axis_ok(recipe, s, c, values)
             or s.per_column[c].numeric < (1 if row_groups else STACK_MIN_N)
         ):
             P.append(Problem("column_type_mismatch", f"stack[{i}]", "num"))
@@ -4802,7 +4842,7 @@ def validate_recipe(
     if not valid_panel_scales(recipe):
         return [Problem("roles_invalid", "panel_scales")]
     if recipe.stack:
-        bad = _stack_problems(recipe, s)
+        bad = _stack_problems(recipe, s, values)
         if bad:
             return bad
         if recipe.panel_scales and _has_rows(values) and values.columns == s.columns:
