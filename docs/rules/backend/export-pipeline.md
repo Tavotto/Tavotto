@@ -199,7 +199,7 @@ order: 210
     formatter / locator：worker 回 `svg_strict_blocker`，matplotlib 自带的不算）一律拒，不靠核对那次画得一样。
     不同或被拒 → `eps_source_unverified`；起不来 →
     原来的 `eps_needs_live_figure`；只影响 EPS。native / R 图绝不替用户执行（runtime 素材与磁盘原件同过 `_eps_replay_may_run`；磁盘原件看同一张图的物化描述符档位）。一次性 worker 不进池、不登记执行账本
-    （不挤掉开着的图，不让别的面板的保存版本失效），同一时刻只起一个，作业取消时硬杀。
+    （不挤掉开着的图，不让别的面板的保存版本失效），同一时刻只起一个，作业取消时硬杀（结束前持续补杀）。
     看护 `tests/test_export_svg.py` 的 `replayed` / `reopened` / `live_limit` / `native_figure` / `native_or_r` / `cancelling` 用例。
   * **来源成为值：`engine/exportroute.py`（#1209 / A2a）**：「这次导出这张图用哪份来源」只在这一个纯标准库模块里回答
     （不执行、不读文件、只收调用方给的事实）。`wants_execution()` 是 `_resolve_panel_source`、原图范围的

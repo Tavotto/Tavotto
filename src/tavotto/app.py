@@ -8927,10 +8927,10 @@ def _eps_replay_session(job, rel_id: str, artifact_source=None):
         done = threading.Event()
 
         def kill_on_cancel():
+            # 不在第一次强杀后收手：控制面正在重开会话时那一次只杀得到旧的，直到重放结束前持续补杀
             while not done.wait(0.2):
                 if job.cancelled:
                     worker.force_kill()
-                    return
 
         watcher = threading.Thread(target=kill_on_cancel, daemon=True)
         try:

@@ -3054,3 +3054,30 @@ def test_eps_replay_from_a_disk_original_never_runs_native_or_r(project, monkeyp
     assert outputs["pdf"]["status"] == "done", body
     assert outputs["eps"]["status"] == "failed", body
     assert started == []
+
+
+def test_cancelling_keeps_killing_the_eps_replay_until_it_is_gone(project, monkeypatch):
+    """一次强杀未必收得掉（workerd 正在重开会话时只杀得到旧的）：直到重放结束前持续补杀。"""
+    client, root = project
+    source, patches, reference = _save_edited(client, root)
+    kills = []
+    gone = threading.Event()
+
+    def ensure_built():
+        assert gone.wait(10), "only one kill attempt was made"
+        raise pool.WorkerError("killed", code="session_dead")
+
+    def force_kill():
+        kills.append(1)
+        if len(kills) >= 2:
+            gone.set()
+        return True
+
+    worker = SimpleNamespace(ensure_built=ensure_built, force_kill=force_kill)
+    monkeypatch.setattr(pool, "one_shot", lambda *a, **k: worker)
+    monkeypatch.setattr(pool, "discard", lambda w: None)
+    job = SimpleNamespace(cancelled=True, warnings=[])
+    job.check_cancelled = lambda: None
+    with m.app.test_request_context(), pytest.raises(pool.WorkerError):
+        with m._eps_replay_session(job, source):
+            pytest.fail("the replay should not have been built")
