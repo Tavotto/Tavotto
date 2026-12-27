@@ -921,7 +921,7 @@ def _multi_y_trend(recipe: recipe_mod.FigureRecipe) -> bool:
 
 def _without_split(values: adf.DataSummary, facts: dict) -> dict:
     """有读表时就没进图的行时不分「缺值 / 不是数」两个原因（两样都不是）：界面只说总共几行未计入。"""
-    if values.unread_rows:
+    if values.unread_rows or recipe_mod.indexed_unread(values):
         facts.pop("skipped_missing", None)
         facts.pop("skipped_other", None)
     return facts
@@ -1192,12 +1192,43 @@ def unplotted_total(rows: list[dict]) -> int:
 
 def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
     """`_unplotted_rows` 加上读表时就没进图的数字行（`outside_sections`，见 `DataSummary.unread_rows`）。"""
-    out = _unplotted_rows(values, recipe)
+    out = _short_pair_rows(values, recipe, _unplotted_rows(values, recipe))
+    seen = {item["row"] for item in out}
+    out = out + [item for item in _unread_pair_rows(values, recipe) if item["row"] not in seen]
     if values.unread_rows:
         out = out + [
             {"row": n, "column": "", "reason": OUTSIDE_SECTIONS} for n in values.unread_rows
         ]
     return out
+
+
+def _unread_pair_rows(values: adf.DataSummary, recipe) -> list[dict]:
+    """编号坐标表里配不成对、没画的纵轴列：有数的行照实报未计入。用户自己点了别的列时不报。"""
+    used = {*recipe.y, *recipe.stack}
+    if not used <= {y for _, y in recipe_mod.indexed_readable(values)}:
+        return []
+    at = [values.columns.index(c) for c in recipe_mod.indexed_unread(values)]
+    return [
+        {"row": values.row_number(n), "column": "", "reason": OUTSIDE_SECTIONS}
+        for n, row in enumerate(values.rows)
+        if any(row[i].strip() for i in at)
+    ]
+
+
+def _short_pair_rows(values: adf.DataSummary, recipe, out: list[dict]) -> list[dict]:
+    """单独一对编号坐标：两格都空是这一对比别的对短，不是没画。"""
+    x, ys = recipe.x, recipe.y
+    if recipe.stack_xs or len(ys) != 1 or not recipe_mod.indexed_named(values.columns):
+        return out
+    if (x, ys[0]) not in recipe_mod.indexed_readable(values):
+        return out
+    at = [values.columns.index(c) for c in (x, ys[0])]
+    empty = {
+        values.row_number(n)
+        for n, row in enumerate(values.rows)
+        if not any(row[i].strip() for i in at)
+    }
+    return [item for item in out if item["row"] not in empty]
 
 
 def _unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
