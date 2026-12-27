@@ -33,6 +33,8 @@ DERIVED_KEYS = ("dataset", "data_digest", "scene_digest")
 # Settings kept inside a series that are edited one field at a time.
 SERIES_GROUPS = ("pie", "event_span")
 _ABSENT = object()
+# A key missing from the panel is a change only where the interface removes it.
+REMOVABLE = ("sweep_angle", "hole_fraction", "ring_gap", "column_metadata")
 
 
 def _by_id(items):
@@ -110,7 +112,13 @@ def setting_changes(body: dict, embedded, native=None) -> list[tuple]:
     the panel was added by replaying an older panel, not chosen by the user.
     """
     shown = _chart_tree(body["chart"])
-    paths = list(_paths(_chart_tree({"model": embedded.model, "binding": embedded.binding}), shown))
+    paths = [
+        path
+        for path in _paths(
+            _chart_tree({"model": embedded.model, "binding": embedded.binding}), shown
+        )
+        if _at(shown, path) is not _ABSENT or path[-1] in REMOVABLE or path[0] in REMOVABLE
+    ]
     if paths and native is not None and (read := native()) is not None:
         today = _chart_tree(read)
         paths = [
