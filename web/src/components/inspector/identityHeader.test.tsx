@@ -221,6 +221,32 @@ describe('标题说得出「我在改的是什么」（T01）', () => {
   })
 })
 
+describe('图上画的是美元号，名字里也是', () => {
+  // 存的是 `\\$`：标题只换一次写法，不能把还原出来的两个 `$` 再当成一段公式删掉
+  it('成对的转义美元号原样出现在标题里', async () => {
+    const written = '\\$5 to \\$10'
+    await seed([panel], ['p1'])
+    seedExactRender(panel, {
+      ...manifest,
+      elements: [
+        ...manifest.elements,
+        {
+          gid: 'axes_0.xlabel',
+          role: 'xlabel',
+          label: `X 轴 “${written}”`,
+          bbox: [0.4, 0.9, 0.2, 0.05],
+          draggable: false,
+          editable: [{ prop: 'text', type: 'text', value: written }],
+        },
+      ],
+    } as never)
+    useUiStore.getState().setElementPanel('p1')
+    useUiStore.getState().setSelectedGids(['axes_0.xlabel'])
+    await mount()
+    expect(title()).toContain('$5 to $10')
+  })
+})
+
 describe('选区恰好是一个组（QA 1207 P2-3）', () => {
   it('标题写「组 · N 个对象」，不写「已选 N 个对象」；起了名就写组名', async () => {
     await seed(

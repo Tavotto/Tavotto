@@ -105,6 +105,8 @@ describe('displayLabel：mathtext → 可读文本（审计 B48）', () => {
     expect(displayLabel('$T_{\\mathrm{c}}$')).toBe('T_{c}')
     expect(displayLabel('$\\frac{a}{b}$')).toBe('\\frac{a}{b}')
     expect(displayLabel('price $5')).toBe('price $5')
+    expect(displayLabel('X 轴 \\$5 to \\$9')).toBe('X 轴 $5 to $9')
+    expect(displayLabel('\\$9$^{2}$')).toBe('$9²')
   })
 
   it('没有 `$` 的原样返回（含引擎给的角色前缀）', () => {

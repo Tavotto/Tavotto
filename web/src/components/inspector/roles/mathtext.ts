@@ -57,10 +57,14 @@ function plainMath(src: string): string {
  * （`min⁻¹`）。**只给对象头 / 面包屑用**——「名称」输入框里仍是原始源码，用户改的
  * 是那一份（2026-09-13 审计 B48：对象头暴露数学源码，读起来像配置面板）。
  * 认不出的命令原样保留、`$` 不成对整段原样返回：宁可露出源码，不许改掉用户的字。
+ * 例外是 `\$`：图上画的就是一个美元号，名字里也只显示 `$`。
  */
 export function displayLabel(label: string): string {
   if (!label.includes('$')) return label
   const parts = label.split(/(?<!\\)\$/)
-  if (parts.length % 2 === 0) return label // `$` 不成对
-  return parts.map((seg, i) => (i % 2 === 1 ? plainMath(seg) : seg)).join('')
+  const shown =
+    parts.length % 2 === 0
+      ? label // `$` 不成对
+      : parts.map((seg, i) => (i % 2 === 1 ? plainMath(seg) : seg)).join('')
+  return shown.replace(/\\\$/g, '$')
 }

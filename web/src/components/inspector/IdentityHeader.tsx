@@ -33,7 +33,7 @@ import { objectLabel, type CanvasObject, type PanelObject } from '@/types/docume
 import { Button } from '../ui/Button'
 import { Menu, MenuItem, MenuSeparator } from '../ui/Menu'
 import { Tip } from '../ui/Tooltip'
-import { displayLabel, identityCrumbs, untruncatedLabel } from './identityCrumbs'
+import { identityCrumbs, untruncatedLabel } from './identityCrumbs'
 import { KIND_SWITCH_ICON } from './kindSwitchIcons'
 import { KindBadge, ObjectKindSwitch } from './ObjectKindSwitch'
 import { ReplaceAssetDialog } from './PanelSection'
@@ -204,9 +204,9 @@ function ElementIdentity({ panel }: { panel: PanelObject }) {
   const crumbs = identityCrumbs(
     panel.name ?? panel.fileId,
     axes && axes.gid !== gid ? axes.label : undefined,
-    // 标题显示可读文本：mathtext 源码只在下面的「名称」框里（审计 B48）
+    // 标题显示可读文本：`identityCrumbs` 过 `engineLabel` 时换，这里不能先换一遍（换两次会删掉真美元号）
     el
-      ? displayLabel(untruncatedLabel(el.label, typeof text === 'string' ? text : undefined))
+      ? untruncatedLabel(el.label, typeof text === 'string' ? text : undefined)
       : selGroup && manifest
         ? groupName(selGroup, manifest)
         : undefined,
