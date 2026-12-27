@@ -2926,3 +2926,91 @@ def test_cancelling_an_export_kills_the_eps_replay(project):
     finally:
         timer.cancel()
     assert time.monotonic() - started < 30
+
+
+FORMAT_DEPENDENT_SCRIPT = """import matplotlib.pyplot as plt
+from matplotlib.ticker import FuncFormatter
+
+def main():
+    fig, ax = plt.subplots(figsize=(3, 2))
+    ax.plot([0, 1, 2], [0, 1, 0])
+    ax.set_title("Source title")
+
+    def label(value, position):
+        if type(fig.canvas).__name__ == "FigureCanvasPS":
+            return "OTHER"
+        return f"{value:g}"
+
+    ax.xaxis.set_major_formatter(FuncFormatter(label))
+    fig.savefig("F.pdf")
+"""
+
+
+@pytest.mark.parametrize("witness", ["snapshot", "disk"])
+def test_reopened_eps_is_refused_for_a_formatter_that_may_draw_differently(project, witness):
+    """核对那次绘制通过，不代表写进 EPS 的那次一样：用户的刻度回调一律不重放出 EPS。"""
+    client, root = project
+    (root / "plot.py").write_text(FORMAT_DEPENDENT_SCRIPT, encoding="utf-8")
+    source, patches, reference = _save_edited(client, root)
+    _run_script_on_disk(root)
+    value = (
+        spec(source, scope="original", formats=("pdf", "eps"), patches=patches, reference=reference)
+        if witness == "snapshot"
+        else spec("F.pdf", scope="original", formats=("pdf", "eps"))
+    )
+    body, outputs = output(client, value)
+    assert outputs["pdf"]["status"] == "done", body
+    assert outputs["eps"]["status"] == "failed", body
+    assert outputs["eps"]["error"]["code"] == "eps_source_unverified", body
+
+
+STOCK_TICKS_SCRIPT = """import datetime
+
+import matplotlib.pyplot as plt
+import numpy as np
+from matplotlib.ticker import MaxNLocator, PercentFormatter
+
+def main():
+    fig, axes = plt.subplots(2, 3, figsize=(8, 5))
+    days = [datetime.date(2024, 1, 1) + datetime.timedelta(days=30 * i) for i in range(6)]
+    axes[0, 0].plot(days, range(6))
+    axes[0, 1].bar(["a", "b", "c"], [1, 2, 3])
+    axes[0, 2].loglog([1, 10, 100], [1, 100, 10000])
+    axes[1, 0].plot([0, 1], [0, 1])
+    axes[1, 0].yaxis.set_major_formatter(PercentFormatter(1.0))
+    axes[1, 0].xaxis.set_major_formatter("{x:.1f}")
+    axes[1, 0].xaxis.set_major_locator(MaxNLocator(3))
+    axes[1, 1].plot([0, 1, 2], [0, 1, 0])
+    axes[1, 1].set_xticks([0, 1, 2], ["x", "y", "z"])
+    axes[1, 1].twinx().plot([0, 1, 2], [3, 2, 1])
+    image = axes[1, 2].pcolormesh(
+        np.arange(16).reshape(4, 4), cmap=plt.get_cmap("viridis", 8)
+    )
+    fig.colorbar(image, ax=axes[1, 2])
+    axes[1, 2].set_title("Source title")
+    fig.savefig("F.pdf")
+"""
+
+
+@pytest.mark.parametrize("witness", ["snapshot", "disk"])
+def test_reopened_eps_still_exports_with_matplotlibs_own_ticks(project, witness):
+    client, root = project
+    (root / "plot.py").write_text(STOCK_TICKS_SCRIPT, encoding="utf-8")
+    source = run_script(client)
+    _run_script_on_disk(root)
+    value = spec("F.pdf", scope="original", formats=("eps",))
+    if witness == "snapshot":
+        saved = client.post("/api/layouts/stock?target=project", json=document(source, []))
+        assert saved.status_code == 200, saved.get_json()
+        value = spec(
+            source,
+            scope="original",
+            formats=("eps",),
+            reference=saved.get_json()["figure_snapshots"]["panel"],
+        )
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    m.reset_projects()
+    m.open_project(str(root))
+    body, outputs = output(client, value)
+    assert body["status"] == "done", body
+    assert _eps_text(body, outputs["eps"]).startswith(b"%!PS-Adobe")

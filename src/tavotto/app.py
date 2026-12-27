@@ -5369,6 +5369,7 @@ def _serialize_figure_with_worker(
     transparent: bool = False,
     saved_background_from: str | None = None,
     session: tuple | None = None,
+    responses: list | None = None,
 ) -> tuple[Path, object, str] | None:
     """`_serialize_figure` 的本体：多回 `(路径, worker-like, 脚本)`——候选后端的执行侧源解析器要拿
     worker 装配回执（`engine/receipt`），旧调用方只取路径。"""
@@ -5532,6 +5533,8 @@ def _serialize_figure_with_worker(
             done.add(rel_id)
     if resp is None:
         resp = dispatch(companion_args)
+    if responses is not None:
+        responses.append(resp)
     assert_expected_execution()
     if (
         "saved_background_from" in companion_args
@@ -8959,8 +8962,10 @@ def _replay_original_eps(
             if session is None:
                 return None
             receipt_id = _execution_receipt(session[0], session[2]).receipt_id
-            if record is not None or svg_witness is not None:
-                rendered = _serialize_figure_with_worker(
+            responses: list = []
+
+            def paired_draw() -> Path:
+                return _serialize_figure_with_worker(
                     src.figure_id,
                     src.overrides,
                     "pdf",
@@ -8973,8 +8978,11 @@ def _replay_original_eps(
                     existing_only=True,
                     expect_receipt_id=receipt_id,
                     session=session,
-                )
-                pdf = Path(rendered[0])
+                    responses=responses,
+                )[0]
+
+            if record is not None or svg_witness is not None:
+                pdf = Path(paired_draw())
                 svg = pdf.with_suffix(".svg")
                 if record is not None:
                     _verify_replayed_figure_pair(
@@ -8988,6 +8996,11 @@ def _replay_original_eps(
                 _verify_disk_figure(
                     disk_figure, dpi, work, artifact_source, receipt_id, session=session
                 )
+                paired_draw()  # 磁盘原件的核对不带存档修改，回调资格另用带修改的一次绘制取
+            # 写进 EPS 的是**另一次**绘制：只算值的用户回调（刻度 formatter / locator）有状态或认输出格式时，
+            # 核对那次对得上也不代表 EPS 里一样。按独立多次绘制的完整阻断（`svg_strict_blocker`）拒掉
+            if responses[-1].get("svg_strict_blocker"):
+                return mismatch
             job.check_cancelled()
             path = _serialize_figure(
                 src.figure_id,
