@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -66,7 +67,7 @@ def test_answer_options_never_leave_in_a_column_name(tmp_path, name):
     path, summary, entry = table(tmp_path, source)
     assert any(word in " ".join(summary.columns) for word in forbidden)  # 本机仍是原名
     for where, text in outbound(tmp_path, path, summary, entry).items():
-        assert "option 1 (%)" in text, where
+        assert re.search(r"option \d \(%\)", text), where
         for word in forbidden:
             assert word not in text, (where, word)
 
@@ -101,6 +102,80 @@ def test_a_placeholder_named_by_the_agent_means_the_local_column(tmp_path, monke
         hint=f"compare {neutral[0]}",
     )
     assert seen["hint"] == f"compare {summary.columns[1]}"
+
+
+@pytest.mark.parametrize("name", CASES)
+def test_masking_does_not_depend_on_reading_the_table_again(tmp_path, monkeypatch, name):
+    """表在出备选之后读不了了（被改动 / 占用 / 删掉）：回包与清单照样不带选项。"""
+    source, forbidden = CASES[name]
+    path, _summary, _entry = table(tmp_path, source)
+    real = svc.ai_data_propose.propose
+
+    def fail(*_a, **_k):
+        raise OSError("gone")
+
+    def then_unreadable(root, **kw):
+        out = real(root, **kw)
+        monkeypatch.setattr(adf, "inspect_data_source", fail)
+        monkeypatch.setattr(adf, "profile_folder", fail)
+        return out
+
+    monkeypatch.setattr(svc.ai_data_propose, "propose", then_unreadable)
+    out = svc.propose(tmp_path, folder=None, table=path.name, render="lazy", understand=False)
+    text = json.dumps(svc.agent_view(out), ensure_ascii=False)
+    assert re.search(r"option \d \(%\)", text)
+    for word in forbidden:
+        assert word not in text, word
+
+
+def test_a_placeholder_shared_by_two_different_columns_is_not_guessed(tmp_path, monkeypatch):
+    """两张问卷表的同一个占位名指不同的列：没点名哪张表就不换；点名了才换成那一张的。"""
+    english = yes_no()
+    chinese = [english[0]] + [
+        [*row[:-1], {"Yes": "是", "No": "否"}[row[-1]]] for row in english[1:]
+    ]
+    one, two = tmp_path / "one", tmp_path / "two"
+    for folder, rows in ((one, english), (two, chinese)):
+        folder.mkdir()
+        book(folder, pad(rows))
+    a, b = (read(next(f.glob("*.xlsx"))) for f in (one, two))
+    neutral = adf.option_aliases(a)[a.columns[1]]
+    assert adf.option_aliases(b)[b.columns[1]] == neutral and a.columns[1] != b.columns[1]
+    assert neutral not in adf.local_names([a, b])
+    for summary in (a, b):
+        assert adf.local_names([summary])[neutral] == summary.columns[1]
+
+
+@pytest.mark.parametrize("name", CASES)
+def test_a_parameterised_error_carries_no_option(tmp_path, monkeypatch, name):
+    source, _forbidden = CASES[name]
+    path, summary, _entry = table(tmp_path, source)
+
+    def refuse(*_a, **_k):
+        raise svc.ai_data_propose.ProposeError(
+            "propose_cells_invalid", params={"key": summary.columns[1]}
+        )
+
+    monkeypatch.setattr(svc.ai_data_propose, "propose", refuse)
+    with pytest.raises(svc.ai_data_propose.ProposeError) as err:
+        svc.propose(tmp_path, folder=None, table=path.name)
+    assert err.value.params["key"].endswith("(%)") and "option " in err.value.params["key"]
+
+
+@pytest.mark.parametrize(
+    "yes,no",
+    [
+        ("Yes", "No"),
+        ("是", "否"),
+        ("Support", "Do not support"),
+        ("Agree", "Disagree"),
+        ("支持", "不支持"),
+    ],
+)
+def test_every_answer_pair_the_table_reader_accepts_is_masked(yes, no):
+    rows = [[g, yes if i % 2 else no] for g in ("甲", "乙") for i in range(4)]
+    header, _body = adf.frequency_table((["group", "answer"], rows), ("cross", "group", "answer"))
+    assert adf.mask_options(header[1:]) == ["answer · option 1 (%)", "answer · option 2 (%)"]
 
 
 def test_the_understanding_reply_is_mapped_back(tmp_path, monkeypatch):

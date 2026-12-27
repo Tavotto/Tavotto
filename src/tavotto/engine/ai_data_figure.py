@@ -3840,17 +3840,38 @@ class SurveyPart(str):
     option: str
 
 
+#: 问卷拼出来的列名里可能出现的回答词（`frequency_table` 认的那几对，肯定 / 否定）与量表编码列名
+_AFFIRMED = re.compile(r" · (?:Yes|Support|Agree|是|支持) \(%\)")
+_DENIED = re.compile(r" · (?:No|Do not support|Disagree|否|不支持) \(%\)")
+_SCALE_CODE = re.compile(r"(?<![A-Za-z])Code (\d) \(%\)")
+
+
+def mask_options(value):
+    """发给 AI 之前过一遍：列名里的回答选项换成 `option N`。只看字样、不读表、不靠任何映射表，
+    所以没有「映射取不到就照发原文」的路径。`value` 是任意 JSON 形状。"""
+    if isinstance(value, str):
+        value = _AFFIRMED.sub(" · option 1 (%)", value)
+        value = _DENIED.sub(" · option 2 (%)", value)
+        return _SCALE_CODE.sub(lambda m: f"option {int(m[1]) + 1} (%)", value)
+    if isinstance(value, dict):
+        return {mask_options(k): mask_options(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [mask_options(v) for v in value]
+    return value
+
+
 def option_aliases(summary) -> dict[str, str]:
-    """问卷交叉表拼出来的列名里带着回答选项（单元格内容）→ 发给 AI 时的中性占位。本机与界面仍用原名；别的表是空映射。"""
-    kind = summary.frequency[:1]
-    if kind == ("cross",):
-        return {
-            name: re.sub(r" · [^·]*\(%\)$", f" · option {i} (%)", name)
-            for i, name in enumerate(summary.columns[1:], 1)
-        }
-    if kind == ("codes",):
-        return {name: f"option {i} (%)" for i, name in enumerate(summary.columns[1:], 1)}
-    return {}
+    """这张表里会被 `mask_options` 改写的列名 → 占位名。"""
+    return {n: m for n in summary.columns if (m := mask_options(n)) != n}
+
+
+def local_names(summaries) -> dict[str, str]:
+    """AI 按占位名点列时换回本机列名：占位名 → 原名。同一个占位名在几张表里指不同的列 = 不换（让它重选）。"""
+    seen: dict[str, set[str]] = {}
+    for summary in summaries:
+        for real, neutral in option_aliases(summary).items():
+            seen.setdefault(neutral, set()).add(real)
+    return {neutral: min(reals) for neutral, reals in seen.items() if len(reals) == 1}
 
 
 def rename_text(value, mapping: dict[str, str]):

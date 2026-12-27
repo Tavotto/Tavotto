@@ -340,32 +340,7 @@ def file_facts(root: Path, path: str) -> dict:
             :INSPECT_PREVIEW_ROWS
         ],
     }
-    if not ov.get("frequency"):
-        return facts
-    where = PurePosixPath(path)  # 问卷交叉表的列名带选项词：给 AI 的换成占位名
-    parent = "" if str(where.parent) == "." else str(where.parent)
-    return ai_data_figure.rename_text(
-        facts, agent_aliases(root, parent, where.name, ov.get("sheet"))
-    )
-
-
-def agent_aliases(root: Path, folder: str | None, table: str | None, sheet: str | None) -> dict:
-    """这一次出备选会碰到的问卷交叉表：原列名 → 发给 AI 的占位名（`adf.option_aliases`）；点名的那张表优先。"""
-    from . import datalink
-
-    adf = ai_data_figure
-    try:
-        base = datalink.resolve(root, ai_data_propose.normalize_rel(folder) if folder else "")
-        if base is None:
-            return {}
-        if table:
-            return adf.option_aliases(adf.inspect_data_source(Path(base) / table, sheet, v2=True))
-        out: dict = {}
-        for entry in adf.profile_folder(Path(base)).tables:
-            out.update(adf.option_aliases(entry.summary))
-        return out
-    except (ValueError, OSError, adf.DataSourceError, ai_data_propose.ProposeError):
-        return {}
+    return ai_data_figure.mask_options(facts)  # 问卷列名里的回答选项是单元格内容
 
 
 def inspect(root: Path, folder: str | None = None) -> dict:
@@ -458,21 +433,45 @@ def layout(
 
 
 def propose(root: Path, **kwargs) -> dict:
-    """出备选：原样交给 `ai_data_propose.propose`（唯一实现）。Agent 入口统一用 `render="eager"`：缩略图在这一次里画完、画不出的备选不进列表，
-    提交时不再有「懒渲染补画」的等待。"""
+    """给 Agent 的出备选：`_propose_local` 的结果（与带参数的报错）过一遍 `mask_options`。"""
+    try:
+        out = _propose_local(root, **kwargs)
+    except ai_data_propose.ProposeError as exc:
+        if exc.params:
+            exc.params = ai_data_figure.mask_options(exc.params)
+        raise
+    return ai_data_figure.mask_options(out)
+
+
+def _propose_local(root: Path, **kwargs) -> dict:
+    """出备选：交给 `ai_data_propose.propose`（唯一实现），回包是本机列名、不许直接给 AI。Agent 入口统一用 `render="eager"`：
+    缩略图在这一次里画完、画不出的备选不进列表，提交时不再有「懒渲染补画」的等待。"""
     kwargs.setdefault("render", "eager")
-
-    def names() -> dict:
-        return agent_aliases(root, kwargs.get("folder"), kwargs.get("table"), kwargs.get("sheet"))
-
-    asked = [kwargs.get("answers"), kwargs.get("hint")]
-    if "option " in str(asked):  # AI 按占位名点列：换回本机的列名
-        local = {neutral: real for real, neutral in names().items()}
+    if "option " in str([kwargs.get("answers"), kwargs.get("hint")]):  # AI 按占位名点列
+        local = _local_names(root, kwargs.get("folder"), kwargs.get("table"), kwargs.get("sheet"))
         for key in ("answers", "hint"):
             if kwargs.get(key) is not None:
                 kwargs[key] = ai_data_figure.rename_text(kwargs[key], local)
-    out = ai_data_propose.propose(root, project=str(Path(root).resolve()), **kwargs)
-    return ai_data_figure.rename_text(out, names()) if "(%)" in str(out) else out
+    return ai_data_propose.propose(root, project=str(Path(root).resolve()), **kwargs)
+
+
+def _local_names(root: Path, folder: str | None, table: str | None, sheet: str | None) -> dict:
+    """占位名 → 本机列名，只取点名范围里唯一对得上的。读不了 = 空（占位名原样进引擎、当没给），不影响外发遮盖。"""
+    from . import datalink
+
+    adf = ai_data_figure
+    try:
+        base = datalink.resolve(root, ai_data_propose.normalize_rel(folder) if folder else "")
+        if base is None:
+            return {}
+        tables = adf.profile_folder(Path(base)).tables
+    except (ValueError, OSError, adf.DataSourceError):
+        return {}
+    return adf.local_names(
+        t.summary
+        for t in tables
+        if (table is None or t.path == table) and (sheet is None or t.sheet == sheet)
+    )
 
 
 #: 给 Agent 看的备选只留这些键（缩略图另取；`thumbnail_url` 是数据页的 HTTP 路径，对 Agent 没用）
@@ -636,7 +635,7 @@ def agent_hooks(root: Path, *, state: AgentState):
                 kwargs["table"] = prefix + table
 
         def run(answers: dict | None) -> dict:
-            return propose(
+            return _propose_local(
                 root, folder=None, render="lazy", understand=False, answers=answers, **kwargs
             )
 
@@ -648,7 +647,9 @@ def agent_hooks(root: Path, *, state: AgentState):
                     # 引擎不收的那几项（不是列名 / 角色不合）只是「当没给」，却仍占着键：`y` 在场时那句话里点名的多列就不再推断（Codex #2844 P1）。
                     # 核对响应里实际用上的列角色，没被采纳的剔掉再出一次；一项都没采纳就只按那句话出
                     kept = (
-                        _honored(asked, out.get("roles")) if out.get("kind") == "candidates" else {}
+                        _honored(asked, ai_data_figure.mask_options(out.get("roles")))
+                        if out.get("kind") == "candidates"
+                        else {}
                     )
                     if kept != asked:
                         out = run(kept) if kept else None
@@ -669,16 +670,11 @@ def agent_hooks(root: Path, *, state: AgentState):
         state.handoff = Handoff(
             path=str(out.get("table") or kwargs.get("table") or ""),
             sheet=out.get("sheet") if isinstance(out.get("sheet"), str) else None,
-            picks=_picks_of(out.get("roles")),  # 占位名：下面交给数据页前换回原名
+            picks=_picks_of(out.get("roles")),
             candidates=len(items),
             recommended=top.get("title_code") if isinstance(top.get("title_code"), str) else None,
         )
-        shown = state.handoff.picks
-        if "option " in str(shown):
-            names = agent_aliases(root, None, state.handoff.path, state.handoff.sheet)
-            state.handoff.picks = ai_data_figure.rename_text(
-                shown, {neutral: real for real, neutral in names.items()}
-            )
+        shown = ai_data_figure.mask_options(state.handoff.picks)  # 交给数据页的仍是本机列名
         if isinstance(session, str):
             try:
                 ai_data_propose.discard(project, session)

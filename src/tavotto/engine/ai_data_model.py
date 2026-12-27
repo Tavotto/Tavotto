@@ -49,7 +49,7 @@ def _clip(text: object, limit: int) -> str:
 
 def _column(name: str, c: adf.ColumnSummary, sample_cap: int) -> dict:
     out: dict = {
-        "name": _clip(name, MAX_NAME_CHARS),
+        "name": _clip(adf.mask_options(name), MAX_NAME_CHARS),
         "kind": c.kind,
         "numeric": c.numeric,
         "empty": c.empty,
@@ -77,7 +77,7 @@ def _table(t: adf.TableEntry, sample_cap: int) -> dict:
             _column(n, s.per_column[n], sample_cap) for n in s.columns if n in s.per_column
         ],
     }
-    return adf.rename_text(out, adf.option_aliases(s))
+    return adf.mask_options(out)
 
 
 def _dumps(obj: object) -> str:
@@ -287,8 +287,12 @@ def propose_recipes(
         }
         if not call.ok or call.value is None:
             return ModelRecipes(call, **base)
+        local = adf.local_names(t.summary for t in profile.tables)
         kept, dropped, moves = parse_recipes(
-            profile, call.value, confirmed=confirmed or r.Confirmed(), values=values
+            profile,
+            adf.rename_text(call.value, local),
+            confirmed=confirmed or r.Confirmed(),
+            values=values,
         )
         proposed = len(call.value["recipes"]) + int(call.value.get("extra", 0))
         return ModelRecipes(call, kept, proposed, dropped, moves=moves, **base)
