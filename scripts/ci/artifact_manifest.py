@@ -73,6 +73,9 @@ ROLES = {
 
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 
+#: PyPI 默认的单文件上限。1.1.0 的 sdist 到了 100.66 MiB，直到正式发布才发现；在造清单时拦，演练就会红。
+PYPI_MAX_BYTES = 100 * 1024 * 1024
+
 
 class ManifestError(Exception):
     """清单不成立。**一律抛。**
@@ -114,6 +117,10 @@ def build(
         p = (base / rel) if not Path(rel).is_absolute() else Path(rel)
         if not p.is_file():
             raise ManifestError(f"{role}: 文件不存在 {rel}")
+        if role in ("wheel", "sdist") and p.stat().st_size > PYPI_MAX_BYTES:
+            raise ManifestError(
+                f"{role}: {rel} 有 {p.stat().st_size:,} 字节，超过 PyPI 单文件上限 {PYPI_MAX_BYTES:,}"
+            )
         arts.append(
             {
                 "role": role,

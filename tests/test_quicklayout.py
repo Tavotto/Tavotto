@@ -458,7 +458,15 @@ def _four():
 
 
 def test_plan_adds_a_column_when_one_column_makes_the_page_too_tall(licensed):
-    out = _plan(_four(), solver=_stack_solver(70))
+    attempts = []
+
+    def solve(payload):
+        how = payload["arrange"]
+        attempts.append((how["columns"], how.get("min_columns")))
+        return _stack_solver(70)(payload)
+
+    out = _plan(_four(), solver=solve)
+    assert set(attempts) == {(None, None), (2, 2)}
     assert out["grid"]["cols"] == 2
     assert out["page"]["h"] <= quicklayout.MAX_PAGE_H_MM
     # 用户自己指定了列数就不替他改
@@ -467,6 +475,23 @@ def test_plan_adds_a_column_when_one_column_makes_the_page_too_tall(licensed):
     # 没超限就不动（两张图一列）
     short = _plan(_four()[:2], solver=_stack_solver(70))
     assert short["grid"]["cols"] == 1
+
+
+def test_rejected_column_counts_do_not_redraw_the_same_starting_point(licensed):
+    """加列尚未落下任何操作就放不下时，下一次试排可以复用上一次的起点。"""
+    a, calls = _shrinking("a", lambda _n, _w: 0.0)
+    tried = {}
+
+    def solve(payload):
+        cols = payload["arrange"]["columns"]
+        if cols is None:
+            return _stack_solver(250)(payload)
+        tried[cols] = calls["n"]
+        return {"ops": [], "error": "page_too_small"}
+
+    out = _plan([a, *_four()[1:]], solver=solve)
+    assert out["grid"]["cols"] == 1 and set(tried) == {2, 3, 4}
+    assert len(set(tried.values())) == 1
 
 
 def test_plan_uses_the_journal_height_cap_when_it_is_lower(licensed):
@@ -732,9 +757,10 @@ def test_plan_asks_the_solver_to_fill_rows_only_when_columns_are_not_user_chosen
     b, _ = _shrinking("b", lambda _n, _w: 0.0)
     _plan([a, b], solver=spy)
     assert seen and all(x.get("fill_rows") is True and x["columns"] is None for x in seen)
+    assert all(x["height_limit_mm"] == quicklayout._page_height_limit({}, 150) for x in seen)
     seen.clear()
     _plan([a, b], columns=2, solver=spy)
-    assert seen and all("fill_rows" not in x for x in seen)
+    assert seen and all("fill_rows" not in x and "height_limit_mm" not in x for x in seen)
 
 
 def _roomy_solver(asked):
@@ -830,6 +856,26 @@ def test_rows_are_not_grown_over_the_users_choice_or_for_crushed_subplots(
     assert asked and all(rows in (None, [50.0, 50.0]) for _c, rows in asked)
 
 
+def test_a_taller_row_never_pushes_the_page_over_the_height_limit(licensed, monkeypatch):
+    """不加高时没超上限的页，加高后超了 = 不要那个结果（照旧如实拒绝）；热态退回不加高的那一份。"""
+    _legend_needs(monkeypatch, 55.0)
+    monkeypatch.setattr(quicklayout, "_page_height_limit", lambda *_a: 108.0)
+    panels = _three()
+    with pytest.raises(quicklayout.QuickLayoutError) as exc:
+        _plan(panels, solver=_roomy_solver([]), columns=2)
+    assert exc.value.why == "legend_overlap"
+    size = next(x["value"] for x in panels[0].patches if x["prop"] == "size_mm")
+    assert size[1] == 50.0
+
+
+def test_a_page_already_over_the_limit_may_still_get_a_taller_row(licensed, monkeypatch):
+    """一列叠很多张本来就超上限（1.0.3 也照排）：不拿上限当理由把它拒绝。"""
+    _legend_needs(monkeypatch, 55.0)
+    monkeypatch.setattr(quicklayout, "_page_height_limit", lambda *_a: 90.0)
+    out = _plan(_three(), solver=_roomy_solver([]), columns=2)
+    assert {p["key"]: p["box"][3] for p in out["panels"]}["a"] == 60.0
+
+
 def test_adding_a_column_never_crushes_the_subplots_inside_a_composed_figure(licensed, monkeypatch):
     """多子图的图被塞进窄列，里面的子图会缩成一条：这种加列方案不要，保留原来那份（宁可高）。"""
     widths = {"n": 0}
@@ -873,3 +919,499 @@ def test_the_journal_height_cap_and_the_subplot_width_floor_hold_together(
     assert (page["h"] <= 210.5) is (cols == 2)
     found = preflight.run({"page": {"w_mm": page["w"], "h_mm": page["h"]}}, profile)
     assert any(x["id"] == "page-height" for x in found) is (cols == 1)
+    assert out.get("height_advice_mm") == (210 if cols == 1 else None)
+
+
+def test_tall_page_advice_respects_journal_tolerance_and_the_canvas_choice(licensed):
+    def run(**kw):
+        return _plan(_four(), columns=1, solver=_stack_solver(75), **kw)
+
+    assert run()["height_advice_mm"] == 240
+    assert "height_advice_mm" not in run(canvas="keep", page={"w": 150, "h": 360})
+    profile = {"max_height_mm": 210}
+    assert not quicklayout._height_advice({"w": 174, "h": 210.4}, profile, "fit")
+    assert quicklayout._height_advice({"w": 174, "h": 210.6}, profile, "fit") == {
+        "height_advice_mm": 210
+    }
+
+
+def test_auto_layout_keeps_original_plot_shape_across_rounds(licensed):
+    seen = []
+
+    def spy(payload):
+        seen.append(payload["panels"][0])
+        return _grid_solver(payload)
+
+    a, _ = _shrinking("a", lambda _n, _w: 0.0)
+    b, _ = _shrinking("b", lambda _n, _w: 0.0)
+    _plan([a, b], solver=spy)
+    assert len(seen) >= 2 and seen[0]["size_mm"] != seen[-1]["size_mm"]
+    assert all(r["source_plot_mm"] == [42.0, 28.0] for r in seen)
+    seen.clear()
+    _plan([a, b], solver=spy, columns=2)
+    assert all("source_plot_mm" not in r for r in seen)
+
+
+def _mark_clash_at_size(monkeypatch, predicate):
+    # 第一张图的一对文字在指定几何下才相挤，原图没有。用合成检测结果隔离排版事务。
+    issue = ("text-overlap", ("axes_0.ylabel", "axes_0.title"))
+    monkeypatch.setattr(
+        quicklayout, "_clashes", lambda m: {issue: 0.75} if m and predicate(*m["size_mm"]) else {}
+    )
+
+
+def test_tidy_restores_a_clean_pass_when_later_round_squeezes_the_title(licensed, monkeypatch):
+    _mark_clash_at_size(monkeypatch, lambda w, h: h > 50)
+    monkeypatch.setattr(quicklayout, "_inner_widths", lambda m: {"a": 25, "b": 25})
+    monkeypatch.setattr(quicklayout, "_tidy_insides", lambda *args, **kw: True)
+    attempts = 0
+
+    def solver(payload):
+        nonlocal attempts
+        attempts += payload["round"] == 1
+        out = _grid_solver(payload)
+        if attempts > 1:
+            for op in out["ops"]:
+                if "h" in op:
+                    op["h"] = 52
+        return out
+
+    ps = [_shrinking(k, lambda *_: 0)[0] for k in "ab"]
+    out = _plan(ps, solver=solver, figure_solver=lambda _: {})
+    assert attempts == 2
+    assert all(p["box"][3] == 50 for p in out["panels"])
+    assert all(p.manifest["size_mm"][1] == 50 for p in ps)
+
+
+def test_two_single_figures_with_new_clashes_retry_one_column(licensed, monkeypatch):
+    _mark_clash_at_size(monkeypatch, lambda w, h: 60 < w < 100)
+    ps = [_shrinking(k, lambda *_: 0)[0] for k in "ab"]
+    out = _plan(ps)
+    assert out["grid"]["cols"] == 1
+    assert {"code": "columns_reduced", "ref": "", "count": 1} in out["notes"]
+    assert all(p.manifest["size_mm"][0] == 147 for p in ps)
+
+
+def test_unavoidable_new_clash_with_user_columns_is_arranged_and_named(licensed, monkeypatch):
+    """列数是用户指定的：照着排，点名说哪张还挤着，不整次失败。"""
+    _mark_clash_at_size(monkeypatch, lambda w, h: w > 60)
+    ps = [_shrinking(k, lambda *_: 0)[0] for k in "ab"]
+    out = _plan(ps, columns=2)
+    assert out["grid"]["cols"] == 2
+    assert [n["ref"] for n in out["notes"] if n["code"] == "crowded"] == ["a", "b"]
+
+
+def test_unavoidable_new_clash_on_fixed_canvas_offers_to_grow_it(licensed, monkeypatch):
+    _mark_clash_at_size(monkeypatch, lambda w, h: w > 60)
+    ps = [_shrinking(k, lambda *_: 0)[0] for k in "ab"]
+    with pytest.raises(quicklayout.QuickLayoutError) as raised:
+        _plan(ps, canvas="keep")
+    assert raised.value.code == "page_too_small"
+
+
+@pytest.mark.parametrize("options", [{}, {"columns": 2}, {"canvas": "keep"}])
+def test_older_component_keeps_the_previous_acceptance(licensed, monkeypatch, options):
+    """旧组件不认新提示：单图里的重叠不据此减列、不加新字段、不整次失败。"""
+    _mark_clash_at_size(monkeypatch, lambda w, h: True if w > 60 else False)
+    ps = [_shrinking(k, lambda *_: 0)[0] for k in "ab"]
+    seen = []
+
+    def solver(payload):
+        seen.append(payload)
+        return _stack_solver(50)(payload)
+
+    out = _plan(ps, solver=solver, pro_caps=frozenset({"layout_placement"}), **options)
+    assert not [n for n in out["notes"] if n["code"] in ("crowded", "columns_reduced")]
+    for payload in seen:
+        assert "height_limit_mm" not in payload["arrange"]
+        assert not any({"source_plot_mm", "tick_min_mm"} & set(x) for x in payload["panels"])
+
+
+@pytest.mark.parametrize(("height", "kept"), [(50, False), (130, True)])
+def test_crowding_alone_never_blows_up_the_page(licensed, monkeypatch, height, kept):
+    """只为单图文字拥挤减列：页高超过建议值、或高出太多，就保留原列数那一版。"""
+    _mark_clash_at_size(monkeypatch, lambda w, h: w < 100 and h != 40)  # 原样（60 × 40）没有重叠
+    ps = [_shrinking(k, lambda *_: 0)[0] for k in "abcd"]
+
+    def solver(payload):
+        cols = payload["arrange"]["columns"] or 3
+        return _stack_solver(height if cols < 3 else 50)(
+            {**payload, "arrange": {**payload["arrange"], "columns": cols}}
+        )
+
+    out = _plan(ps, solver=solver)
+    assert out["grid"]["cols"] == (3 if kept else 1)
+    assert bool([n for n in out["notes"] if n["code"] == "crowded"]) is kept
+
+
+def test_identical_inner_plan_and_feedback_stop_before_ten_rounds(licensed, monkeypatch):
+    seen = []
+
+    def render(patches):
+        man = _manifest([100, 60], [0.16, 0.2, 0.3, 0.5])
+        man["elements"].append(
+            {**man["elements"][1], "gid": "axes_1", "bbox": [0.6, 0.2, 0.3, 0.5]}
+        )
+        return {"manifest": man}
+
+    def solver(payload):
+        seen.append(payload["round"])
+        ops = [{"op": "figure.size", "ref": "f", "w": 100, "h": 60}]
+        for ax in payload["axes"]:
+            x, y, w, h = ax["bbox"]
+            ops.append(
+                {
+                    "op": "axes.position",
+                    "ref": "f",
+                    "element_ref": ax["ref"],
+                    "x": x,
+                    "y": y,
+                    "w": w,
+                    "h": h,
+                }
+            )
+        return {"ops": ops}
+
+    p = quicklayout.Panel(key="k", rel_id="f.py", base=[], box=[0, 0, 100, 60], render=render)
+    monkeypatch.setattr(
+        quicklayout.quicklayoutfig, "check", lambda *args, **kw: [{"metric": "edge"}]
+    )
+    with pytest.raises(quicklayout.QuickLayoutError, match="edge"):
+        quicklayout.plan_figure(
+            p,
+            page={"w": 100, "h": 60},
+            target="page",
+            profile={},
+            label_pt=8,
+            solver=solver,
+            fix_spec=False,
+        )
+    assert 2 <= len(seen) <= 4
+
+
+def _already_arranged():
+    m = _manifest([90, 178], [0.12, 0.1, 0.3, 0.8])
+    fig, first = m["elements"]
+    second = {**first, "gid": "axes_1", "bbox": [0.62, 0.1, 0.3, 0.8]}
+    m["elements"].append(second)
+    fig["editable"] = [{"prop": "size_mm", "value": [90, 178], "value_original": [180, 120]}]
+    for e, x in ((first, 0.1), (second, 0.5)):
+        e["editable"] = [
+            {"prop": "position", "value_original": [x, 0.2, 0.35, 0.6]},
+            {"prop": "aspect", "value": "auto"},
+        ]
+    base = [{"gid": "figure", "prop": "size_mm", "value": [90, 178]}]
+    base.extend({"gid": e["gid"], "prop": "position", "value": e["bbox"]} for e in (first, second))
+    return quicklayout.Panel(
+        key="k",
+        rel_id="plot.py",
+        base=base,
+        box=[0, 0, 90, 178],
+        render=lambda _: {"manifest": m},
+        manifest=m,
+        size_mm=m["size_mm"],
+    )
+
+
+@pytest.mark.parametrize("canvas", ["keep", "fit"])
+def test_repeated_click_uses_the_script_plot_for_the_height_limit(licensed, canvas):
+    p = _already_arranged()
+    seen = []
+
+    def solver(payload):
+        seen.extend(ax["source_plot_mm"] for ax in payload["axes"])
+        return {"error": "page_too_small"}
+
+    with pytest.raises(quicklayout.QuickLayoutError, match="page_too_small"):
+        quicklayout.plan_figure(
+            p,
+            page={"w": 90, "h": 178},
+            target="page",
+            canvas=canvas,
+            profile={},
+            label_pt=8,
+            solver=solver,
+            fix_spec=False,
+        )
+    assert seen == [[63, 72], [63, 72]]
+    assert quicklayout._source_plot(p, 90) == [135, 72]
+
+
+def test_missing_original_position_falls_back_to_the_measured_frame():
+    p = _already_arranged()
+    p.manifest["elements"][1]["editable"][0]["value_original"] = [1, 2, 0, 3]
+    assert quicklayout._source_plot(p, 90) == [72, 142.4]
+    p.equal_aspect = True
+    assert quicklayout._source_plot(p, 90) == [180, 120]
+
+
+@pytest.mark.parametrize("warn_on_rollback", [False, True])
+def test_spec_groups_reuse_only_the_latest_warning_free_render(monkeypatch, warn_on_rollback):
+    calls = []
+    candidate = [{"gid": "axes_0", "prop": "linewidth", "value": 1.0}]
+    chosen = [{"gid": "axes_0", "prop": "linewidth", "value": 1.5}]
+
+    def render(patches):
+        calls.append(list(patches))
+        m = _manifest([90, 60], [0.1, 0.2, 0.8, 0.7])
+        m["observed"] = len(calls)
+        warnings = ["restore"] if warn_on_rollback and len(calls) == 3 else []
+        return {"manifest": m, "warnings": warnings}
+
+    def run(render, base, scale, profile, only):
+        result = render(base)
+        assert not result.get("warnings")
+        if only is None:
+            render(candidate)
+            render(base)  # 必须实际撤回，不能拿第一次量到的原样代替
+            return {"ok": False}
+        assert result["manifest"]["observed"] == (4 if warn_on_rollback else 3)
+        render(chosen)
+        return {"ok": True, "patches": chosen}
+
+    monkeypatch.setattr(quicklayout.specfix, "transaction", run)
+    monkeypatch.setattr(quicklayout.specfix, "all_issues", lambda *args: [])
+    monkeypatch.setattr(quicklayout.specfix, "select", lambda *args: [("line_width", "axes_0")])
+    p = _already_arranged()
+    p.base = []
+    p.render = render
+    quicklayout._spec_fix(p, {})
+    assert calls == [[], candidate, []] + ([[]] if warn_on_rollback else []) + [chosen]
+    assert p.manifest["observed"] == len(calls)
+    assert p.patches == chosen and p.specfix_ok
+
+
+def test_spec_render_does_not_cache_a_warning_or_cross_panel_boundary(monkeypatch):
+    def run(render, base, scale, profile, only):
+        render(base)
+        return {"ok": True, "patches": base}
+
+    monkeypatch.setattr(quicklayout.specfix, "transaction", run)
+    for i in (1, 2):
+        p = _already_arranged()
+        calls = []
+
+        def render(patches, i=i):
+            m = _manifest([90, 60], [0.1, 0.2, 0.8, 0.7])
+            m["tag"] = i
+            calls.append(i)
+            return {"manifest": m, "warnings": ["ignored"] if len(calls) == 1 else []}
+
+        p.render = render
+        quicklayout._spec_fix(p, {})
+        assert calls == [i, i]
+        assert p.manifest["tag"] == i
+
+
+def test_inner_measurement_can_request_more_room_without_changing_the_valid_frame(monkeypatch):
+    """图内验收已过，但刻度变宽让左边缘失去对齐。保留有效版本，下一次外层求解要知道缺口。"""
+    panel = _already_arranged()
+    original = panel.manifest
+    original_box = list(panel.box)
+
+    def wider_ticks(candidate, **kw):
+        changed = [dict(e) for e in candidate.manifest["elements"]]
+        changed[1]["bbox"] = [0.17, 0.1, 0.25, 0.8]
+        candidate.manifest = {**original, "elements": changed}
+        candidate.patches = [{"prop": "position", "gid": "axes_0", "value": [0.17, 0.1, 0.25, 0.8]}]
+
+    monkeypatch.setattr(quicklayout, "plan_figure", wider_ticks)
+    monkeypatch.setattr(
+        quicklayout, "check", lambda *a, **kw: [{"metric": "align_left", "delta_mm": 4.5}]
+    )
+    clearance = {}
+
+    def tidy():
+        return quicklayout._tidy_insides(
+            [panel],
+            [],
+            {"k": {}},
+            tw=100,
+            gap_mm=3,
+            padding=2,
+            profile={},
+            label_pt=8,
+            page_h=None,
+            solver=None,
+            bind=None,
+            clearance=clearance,
+        )
+
+    assert tidy()
+    assert panel.manifest is original and panel.box == original_box and not panel.patches
+    request = quicklayout._panel_input("p1", panel, clearance["k"])
+    assert request["edge_clearance_mm"] == pytest.approx([15.3, 0, 0, 0])
+    assert not tidy()  # 同一个缺口只重试一次
+    assert "edge_clearance_mm" not in quicklayout._panel_input("p1", panel)
+
+
+def test_plain_grid_reports_minimum_width_after_measured_tick_overlap(licensed, monkeypatch):
+    p = _already_arranged()
+    labels = ("axes_0.xticklabels_1", "axes_0.xticklabels_2")
+    for i, gid in enumerate(labels):
+        p.manifest["elements"].append(
+            {"gid": gid, "role": "xticklabel", "bbox": [0.16 + i * 0.04, 0.91, 0.05, 0.02]}
+        )
+    seen = []
+    overlap = {(quicklayout.interference.CHECK_TEXT_OVERLAP, labels): 1.0}
+    monkeypatch.setattr(quicklayout, "_clashes", lambda _: overlap if seen else {})
+
+    def solver(payload):
+        seen.append(payload)
+        if len(seen) > 1:
+            return {"ops": [], "error": "page_too_small"}
+        ops = [{"op": "figure.size", "ref": "f", "w": 90, "h": 178}]
+        for ax in payload["axes"]:
+            x, y, w, h = ax["bbox"]
+            ops.append(dict(op="axes.position", ref="f", element_ref=ax["ref"], x=x, y=y, w=w, h=h))
+        return {"ops": ops, "col_class": True}
+
+    with pytest.raises(quicklayout.QuickLayoutError, match="page_too_small"):
+        quicklayout.plan_figure(
+            p,
+            page={"w": 90, "h": 178},
+            target="page",
+            canvas="keep",
+            profile={},
+            label_pt=8,
+            solver=solver,
+            fix_spec=False,
+        )
+    assert "min_width_mm" not in seen[0]["axes"][0]
+    assert seen[1]["axes"][0]["min_width_mm"] > 27
+    assert "min_width_mm" not in seen[1]["axes"][1]
+
+
+@pytest.mark.parametrize("delta,expected", [(0.0, 2), (0.002, 3)])
+def test_only_an_identical_accepted_panel_can_skip_the_next_render(licensed, delta, expected):
+    a, calls = _shrinking("a", lambda _n, _w: 0.0)
+    b, _ = _shrinking("b", lambda _n, _w: 0.0)
+    asked = []
+
+    def solve(payload):
+        asked.append(payload["round"])
+        return _stack_solver(50 + (delta if payload["round"] > 1 else 0))(payload)
+
+    result = _plan([a, b], columns=2, solver=solve)
+    assert asked == [1, 2]  # 仍然求解、检查第二轮的全部盒子
+    assert calls["n"] == expected
+    assert calls["patches"] == result["panels"][0]["patches"]
+
+
+@pytest.mark.parametrize(("manual", "box_only"), [(False, False), (True, False), (False, True)])
+def test_outer_tick_feedback_is_measured_and_excludes_manual_grids(
+    licensed, monkeypatch, manual, box_only
+):
+    a, _ = _shrinking("a", lambda _n, _w: 0.0)
+    b, _ = _shrinking("b", lambda _n, _w: 0.0)
+    labels = ("axes_0.yticklabels_1", "axes_0.yticklabels_2")
+    draw = a.render
+
+    def render(patches):
+        out = draw(patches)
+        m = out["manifest"]
+        if m["size_mm"][1] == 50:
+            m["tight"] = True
+            for i, gid in enumerate(labels):
+                m["elements"].append(
+                    {"gid": gid, "role": "ticklabel", "bbox": [0.1, 0.21 + i * 0.04, 0.05, 0.05]}
+                )
+        return out
+
+    a.render = render
+    conflict = {(quicklayout.interference.CHECK_TEXT_OVERLAP, labels): 1.0}
+    monkeypatch.setattr(quicklayout, "_clashes", lambda m: conflict if m.get("tight") else {})
+    if box_only:  # 布局框相交、字形没碰到：验收放过，反馈也不许因此加高
+        monkeypatch.setattr(quicklayout.textink, "clear_pairs", lambda *_: {labels})
+    seen = []
+
+    def solve(payload):
+        pa, pb = payload["panels"]
+        assert "tick_min_mm" not in pb
+        seen.append(pa.get("tick_min_mm"))
+        return _stack_solver(60 if seen[-1] else 50)(payload)
+
+    if box_only:
+        out = _plan([a, b], solver=solve)
+        assert all(x is None for x in seen) and out["panels"][0]["box"][3] == 50
+    elif manual:
+        out = _plan([a, b], columns=1, solver=solve)
+        assert [n["ref"] for n in out["notes"] if n["code"] == "crowded"] == ["a"]
+        assert all(x is None for x in seen)
+    else:
+        out = _plan([a, b], solver=solve)
+        assert seen[0] is None and seen[1] == pytest.approx([0.0, 49.0])
+        assert out["panels"][0]["box"][3] == 60
+
+
+@pytest.mark.parametrize(
+    ("caps", "legacy"), [({"layout_placement"}, True), ({"layout_solo"}, False)]
+)
+def test_manifests_are_read_the_old_way_under_an_older_component(licensed, caps, legacy):
+    ps = [_shrinking(k, lambda *_: 0)[0] for k in "ab"]
+    _plan(ps, solver=_stack_solver(50), pro_caps=frozenset(caps))
+    assert [bool(p.manifest.get(quicklayout.quicklayoutfig.LEGACY)) for p in ps] == [legacy] * 2
+
+
+@pytest.mark.parametrize("canvas", ["fit", "keep"])
+def test_older_component_ignores_subplot_crowding_on_single_figures(licensed, monkeypatch, canvas):
+    """与上面同一份重叠：旧组件下不点名、不减列、固定画布也照常交出结果。"""
+    _mark_clash_at_size(monkeypatch, lambda w, h: w > 60)
+    ps = [_shrinking(k, lambda *_: 0)[0] for k in "ab"]
+    out = _plan(ps, canvas=canvas, pro_caps=frozenset())
+    assert not [n for n in out["notes"] if n["code"] == "crowded"]
+
+
+@pytest.mark.parametrize(("caps", "redrawn"), [(set(), True), ({"layout_solo"}, False)])
+def test_older_component_measures_a_fresh_draw_after_the_spec_fix(
+    licensed, monkeypatch, caps, redrawn
+):
+    """旧组件照原做法：规范修正之后一定再画一次才量（少这一步，配旧组件的页高会与从前差一点）。"""
+    ps = [_shrinking(k, lambda *_: 0) for k in "ab"]
+    after: dict[str, int] = {}
+    monkeypatch.setattr(
+        quicklayout, "_spec_fix", lambda p, _profile: after.setdefault(p.key, calls[p.key]["n"])
+    )
+    calls = {p.key: c for p, c in ps}
+    drawn: list[bool] = []
+
+    def solver(payload):
+        if payload["round"] == 2 and not drawn:
+            drawn.extend(calls[k]["n"] > n for k, n in after.items())
+        return _stack_solver(50)(payload)
+
+    quicklayout.plan(
+        [p for p, _ in ps],
+        [],
+        page=PAGE | {"margin": 0},
+        target="double",
+        gap_mm=3,
+        profile={},
+        label_pt=9,
+        solver=solver,
+        pro_caps=frozenset(caps),
+    )
+    assert drawn == [redrawn] * 2
+
+
+def test_box_only_overlaps_never_cost_a_column(licensed, monkeypatch):
+    """多子图（左上角外侧序号）+ 单图：只是布局框擦到、字形没碰到的重叠，不许让任何一处判据减列。"""
+    _mark_clash_at_size(monkeypatch, lambda w, h: 60 < w < 100)
+    monkeypatch.setattr(quicklayout.textink, "clear_pairs", lambda _m, _svg, pairs, _g: set(pairs))
+    compound, _ = _shrinking("a", lambda *_: 0)
+    one_axes = compound.render
+
+    def two_axes(patches):
+        out = one_axes(patches)
+        elements = out["manifest"]["elements"]
+        first = next(e for e in elements if e["role"] == "axes")
+        x, y, w, h = first["bbox"]
+        first["bbox"] = [x, y, w * 0.45, h]
+        elements.append({**first, "gid": "axes_1", "bbox": [x + w * 0.55, y, w * 0.45, h]})
+        return out
+
+    compound.render = two_axes
+    single, _ = _shrinking("b", lambda *_: 0)
+    out = _plan([compound, single])
+    assert out["grid"]["cols"] == 2
+    assert not [n for n in out["notes"] if n["code"] in ("columns_reduced", "crowded")]

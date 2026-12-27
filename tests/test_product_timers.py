@@ -20,3 +20,13 @@ def test_the_undo_retention_timer_is_found_and_cancelled(tmp_path):
         assert own.is_alive() and not own.finished.is_set()
     finally:
         own.cancel()
+
+
+def test_a_timer_still_starting_is_waited_for():
+    """`threading.enumerate()` 会列出 `start()` 走到一半的线程：收它时要等它起来，不能直接 join。"""
+    timer = threading.Timer(60, lambda: None)
+    starter = threading.Timer(0.2, timer.start)
+    starter.start()
+    assert product_timers.cancel({timer}) == []
+    starter.join(10)
+    assert not timer.is_alive()
