@@ -72,6 +72,9 @@ AXES_KEYS = (
     "gridlines",
     "grid_dash_stroke",
     "data_on_top",
+    "clip_data",
+    "grid_on_top",
+    "reference_dash_stroke",
     "polar",
     "inner_angular_axis",
     "tick_marks",
@@ -209,6 +212,9 @@ LEGEND_KEYS = (
     "frame_over_keys",
     "label_metrics",
     "column_layout",
+    "sample_ink",
+    "row_offset",
+    "sample_box",
 )
 LEGEND_ITEM_KEYS = (
     "index",
@@ -284,6 +290,7 @@ GROUP_MARKER_KEYS = (
     "offset_y",
     "offset_x",
     "stroke_width",
+    "min_stroke",
     "interior",
     "stem_bounds",
 )
@@ -362,6 +369,7 @@ CELL_GROUPS_KEYS = (
     "label_columns",
     "triangle",
     "value_label_decimals",
+    "edge_segments",
     "value_label_size",
 )
 
@@ -393,6 +401,8 @@ DEPTH_PROJECTION_KEYS = (
     "edges",
     "grid_planes",
     "floor_fill",
+    "labels_in_plane",
+    "plane_titles",
     "camera",
     "secondary_z",
 )
@@ -410,6 +420,7 @@ ORTHOGRAPHIC_CAMERA_KEYS = (
     "clip_margin",
     "marker_scale",
     "depth_labels",
+    "front_ticks",
     "axis_edges",
     "z_grid_faces",
     "floor_axes",
@@ -422,7 +433,7 @@ ORTHOGRAPHIC_CAMERA_KEYS = (
 )
 CAMERA_BACKPLANES_KEYS = ("xy", "xz", "yz")
 DIRECTIONAL_LIGHT_KEYS = ("direction", "rgb")
-FIXED_FLOOR_AXES_KEYS = ("x", "z", "x_labels", "grid", "headers")
+FIXED_FLOOR_AXES_KEYS = ("x", "z", "x_labels", "grid", "headers", "frame")
 DEPTH_LABEL_KEYS = ("column", "fallback")
 PROJECTED_TICKS_KEYS = (
     "length",
@@ -440,7 +451,15 @@ ORTHOGRAPHIC_VIEW_KEYS = ("elev", "azim", "roll")
 CAMERA_PLANE_KEYS = ("value", "fraction", "color")
 SECONDARY_DEPTH_AXIS_KEYS = ("limits", "step", "sides", "minor_count")
 DEPTH_EDGES_KEYS = ("near", "far")
-DEPTH_EDGE_KEYS = ("visible", "color", "linewidth", "length", "label_size", "label_color")
+DEPTH_EDGE_KEYS = (
+    "visible",
+    "color",
+    "linewidth",
+    "length",
+    "label_size",
+    "label_color",
+    "label_shift_em",
+)
 PLOT_FRAME_KEYS = ("clip_to_frame", "above_axes")
 TITLE_CLEARANCE_KEYS = ("outward", "inward", "offset_pt")
 ALIGNED_TITLE_CLEARANCE_KEYS = (
@@ -448,6 +467,7 @@ ALIGNED_TITLE_CLEARANCE_KEYS = (
     "fontfamily",
     "tick_fontfamily",
     "arm_gap_pt",
+    "lift_em",
     "alignment",
 )
 TICK_LABEL_CLEARANCE_KEYS = ("outward", "inward", "anchor")
@@ -554,7 +574,15 @@ CATEGORICAL_POLAR_KEYS = (
 )
 RADAR_KEYS = ("spoke_column", "radial_step", "label_angle_deg", "rulers")
 POLAR_RULERS_KEYS = ("length_scale", "unit_pt", "inward", "outward", "x_offset_em", "y_offset_em")
-POLAR_INTERVALS_KEYS = ("angular_step_deg", "radial_intervals", "label_angle_deg")
+POLAR_INTERVALS_KEYS = (
+    "angular_step_deg",
+    "radial_intervals",
+    "label_angle_deg",
+    "angular_rim",
+    "label_box",
+)
+POLAR_LABEL_BOX_KEYS = ("angle_gap", "radial_gap")
+INTERVAL_RIM_KEYS = ("color", "linewidth", "length", "minor_count", "major", "minor")
 
 # Page objects and worksheet references
 TEXT_RUN_KEYS = ("text", "weight", "style", "family", "color", "scale", "underline")
@@ -713,7 +741,12 @@ HEIGHT_SURFACE_KEYS = ("walls",)
 COLUMN_TOP_SERIES_KEYS = (*LINKED_SERIES_KEYS, "bar_anchor", "connection")
 COLUMN_TOP_ANCHOR_KEYS = ("series", "color")
 LINE_ALPHA_STYLE_KEYS = ("alpha", "linewidth")
-EVENT_SERIES_KEYS = (*BASE_SERIES_KEYS, "marker_geometry", "event_span")
+EVENT_SERIES_KEYS = (
+    *BASE_SERIES_KEYS,
+    "marker_geometry",
+    "event_span",
+    "style_sources",
+)
 EVENT_SPAN_KEYS = ("axis", "length", "baseline", "end_column", "head_pt", "filled_head")
 BAND_GRADIENT_KEYS = ("vector", "end_color", "blend")
 PIE_SECTORS_KEYS = (
@@ -910,7 +943,7 @@ PROJECTED_GRID_FACE_VALUES = ("floor", "side", "opposite", "sections")
 STROKED_MARKER_SHAPE_VALUES = ("+", "x", "asterisk", "_", "|")
 MARKER_INTERIOR_VALUES = ("open", "cross", "dot")
 SIMPLE_MARKER_SHAPE_VALUES = ("s", "o", "^", "v", "D")
-INTERIOR_MARKER_SHAPE_VALUES = ("s", "o", "^", "v", "D", "<", ">", "h", "p")
+INTERIOR_MARKER_SHAPE_VALUES = ("s", "o", "^", "v", "D", "*", "<", ">", "h", "p")
 FILLED_MARKER_SHAPE_VALUES = ("s", "o", "^", "v", "D", "*", "<", ">", "h", "p")
 SQUARE_CELL_FILL_VALUES = ("none", "scale")
 SQUARE_LABEL_ANCHOR_VALUES = ("center", "right")

@@ -424,8 +424,6 @@ class V1Handler:
                     raise ProtocolError(
                         "bad_request", "payload.svg_text_path 必须是非空字符串，且要带 svg_path"
                     )
-                if snapshot_only:
-                    raise ProtocolError("bad_request", "snapshot_only 不写保留文字的变体")
                 if len({Path(p).resolve() for p in (svg_text_path, svg_path, path)}) != 3:
                     raise ProtocolError("bad_request", "PDF、SVG 与保留文字 SVG 的路径必须互不相同")
         width = int_arg(payload, "width", 800 if cmd == "render_png" else 400)

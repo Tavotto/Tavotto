@@ -64,6 +64,7 @@ type DotBinning = { placement?: 'sample'; start: number; step: number; height: n
 interface TickClearance { outward: number; inward: number }
 interface AxisTitleLayout extends TickClearance {
   arm_gap_pt?: number
+  lift_em?: number
   offset_pt: [number, number]
   fontfamily?: string
   tick_fontfamily?: string
@@ -90,7 +91,10 @@ interface WorksheetCaptionPart {
 export interface ChartAxes {
   series_order?: string[][]
   data_on_top?: true
+  clip_data?: true
+  grid_on_top?: true
   grid_dash_stroke?: ChartDashStroke & { unit_pt?: number }
+  reference_dash_stroke?: ChartDashStroke & { unit_pt?: number }
   spatial_major_grid?: ChartGridPen & {
     projection?: { faces: ('floor' | 'side' | 'opposite' | 'sections')[]; depth: boolean; depth_color?: string; dash_stroke?: ChartDashStroke }
   }
@@ -114,7 +118,7 @@ export interface ChartAxes {
   /** A polar worksheet supplies angles in degrees or ordered categories. Axis limits use radians. */
   polar?:
     | { angle_scale: { period: number; zero_deg: number; clockwise: boolean }; radial_grid?: { step: number; minor_count: number; count?: number }; angular_ticks?: { end: number; step: number; max_intervals: number; count?: number; automatic_step: number; inset_em: number; mark_offset: number; label_background?: string; rim?: { visible: boolean; color: string; linewidth: number; major: 'in' | 'out' | 'inout' | null; minor: 'in' | 'out' | 'inout' | null; minor_count: number; length_scale: number; outside_label_offset: number; minor_ratio: number } } }
-    | { angular_step_deg: number; radial_intervals: number; label_angle_deg: number }
+    | { angular_step_deg: number; radial_intervals: number; label_angle_deg: number; angular_rim?: { color: string; linewidth: number; length: number; minor_count: number; major: 'in' | 'out' | 'inout' | null; minor: 'in' | 'out' | 'inout' | null }; label_box?: { angle_gap: number; radial_gap: number } }
     | { bar_inner_ratio: number }
     | { sector_column: string; rim_color: string }
     | { spoke_column: string; radial_step: number; label_angle_deg: number; rulers?: { length_scale: number; unit_pt: number; inward: number; outward: number; x_offset_em: [number, number]; y_offset_em: [number, number] } }
@@ -134,10 +138,12 @@ export interface ChartAxes {
     offset?: [number, number]
     source?: 'label' | 'unit' | 'comment' | 'parameter'
     secondary_z?: { limits: [number, number]; step: number; minor_count?: number; sides: ['front' | 'back', 'front' | 'back'] }
+    labels_in_plane?: true
+    plane_titles?: Record<string, [number, number]>
     camera?: {
       base_xy_axes?: true
       spatial_ticks?: { edges?: ['both' | 'line', 'none' | 'line'][]; length: number; inward: boolean; outward: boolean; marks_in_plane: boolean; labels_in_plane: boolean; minor?: { length: number; inward: boolean; outward: boolean; depth_count: number }; labels: 'numeric' | 'worksheet' | 'degrees_minutes' | 'auto_numeric' }
-      floor_axes?: { x: [FloorAxisEdge, FloorAxisEdge]; z: [FloorAxisEdge, FloorAxisEdge]; x_labels: 'numeric' | 'worksheet'; grid: ('x' | 'z')[]; headers?: { column: string; fallback: string }[] }
+      floor_axes?: { x: [FloorAxisEdge, FloorAxisEdge]; z: [FloorAxisEdge, FloorAxisEdge]; x_labels: 'numeric' | 'worksheet'; grid: ('x' | 'z')[]; headers?: { column: string; fallback: string }[]; frame?: boolean }
       back_planes?: Partial<Record<'xy' | 'xz' | 'yz', string>>
       floor_plane?: 'xy'
       light?: { direction: [number, number, number]; rgb: [number, number, number] }
@@ -145,6 +151,7 @@ export interface ChartAxes {
       z_grid_faces?: ('xz' | 'yz')[]
       axis_edges?: ['back' | 'front', 'back' | 'front' | 0 | 1][]
       depth_labels?: boolean
+      front_ticks?: { length: number; clearance: number }
       marker_scale?: number
       clip_margin?: number
       clip_volume?: [[number, number], [number, number], [number, number]]
@@ -159,7 +166,7 @@ export interface ChartAxes {
     }
     grid_planes?: ('xy' | 'yz' | 'xz')[]
     floor_fill?: string
-    edges?: Record<'near' | 'far', { visible: boolean; color: string; linewidth: number; length: number; label_size: number; label_color: string }>
+    edges?: Record<'near' | 'far', { visible: boolean; color: string; linewidth: number; length: number; label_size: number; label_color: string; label_shift_em?: [number, number] }>
   }
   y_stack?: { group_starts: number[]; gap_fraction: number }
   calendar_ticks?: Partial<Record<'x' | 'y', { unix_day: number; interval: (typeof contract.DATE_INTERVALS)[number]; label: (typeof contract.DATE_LABELS)[number]; midpoint: boolean; include_end?: true; step_days?: number; week_start?: number }>>
@@ -276,7 +283,7 @@ export interface ChartImageSpec extends ChartColorScale {
   extent: [number, number, number, number]
   cell_gaps?: [number, number]
   contour_axes?: [number[], number[]]
-  cell_groups?: { x: (number | string)[] | string; y: (number | string)[] | string; gap_fraction: number; label_columns?: Partial<Record<'x' | 'y', string>>; triangle?: 'lower' | 'upper'; value_label_decimals?: number; value_label_size?: number }
+  cell_groups?: { x: (number | string)[] | string; y: (number | string)[] | string; gap_fraction: number; label_columns?: Partial<Record<'x' | 'y', string>>; triangle?: 'lower' | 'upper'; value_label_decimals?: number; value_label_size?: number; edge_segments?: true }
 }
 
 /** 闭集取值只有一份：`engine/chartfields.py` 的 `*_VALUES`，经生成合同给到这里。 */
@@ -618,6 +625,9 @@ export interface ChartLegendBinding {
   row_padding?: Record<'clear' | 'painted', [number, number, number, number]>
   /** Distance the frame extends beyond the anchored content box, in font units. */
   frame_outset?: number
+  sample_ink?: number
+  row_offset?: [number, number]
+  sample_box?: [number, number, number]
   follow_visibility?: boolean
   frame_over_keys?: boolean
   anchor?: 'upper left' | 'upper right' | 'lower left' | 'lower right'
@@ -791,7 +801,7 @@ function reject(code: ChartErrorCode): ChartVerdict {
   return { ok: false, code }
 }
 
-type ChartMarker = { shape: string; width: number; height: number; offset_y: number; offset_x?: number; stem_bounds?: [number, number]; stroke_width?: number; interior?: 'open' | 'cross' | 'dot' }
+type ChartMarker = { shape: string; width: number; height: number; offset_y: number; offset_x?: number; stem_bounds?: [number, number]; stroke_width?: number; min_stroke?: number; interior?: 'open' | 'cross' | 'dot' }
 
 function isFiniteNumber(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v)
@@ -838,6 +848,7 @@ function validMarkers(value: unknown, line = false): value is ChartMarker[] {
       : 'stroke_width' in m ? m.shape === '*' || oneOf(contract.STROKED_MARKER_SHAPE_VALUES, m.shape)
         : oneOf(contract.FILLED_MARKER_SHAPE_VALUES, m.shape))
     && (!('stroke_width' in m) || (isFiniteNumber(m.stroke_width) && m.stroke_width > 0 && m.stroke_width <= 1))
+    && (!('min_stroke' in m) || ('stroke_width' in m && isFiniteNumber(m.min_stroke) && m.min_stroke > 0 && m.min_stroke <= 1))
     && [m.width, m.height].every(v => isFiniteNumber(v) && v > 0 && v <= 10)
     && (!('offset_x' in m) || (isFiniteNumber(m.offset_x) && Math.abs(m.offset_x) <= 10))
     && (!('stem_bounds' in m) || (Array.isArray(m.stem_bounds) && m.stem_bounds.length === 2 &&
@@ -957,6 +968,9 @@ export function validateChartModel(model: unknown): ChartVerdict {
         || p.limits[0] >= p.limits[1] || !Number.isFinite(p.limits[1] - p.limits[0])
         || !isFiniteNumber(p.step) || p.step <= 0 || (p.limits[1] - p.limits[0]) / p.step > 1000
         || !p.limits.every(v => Number.isFinite(v / p.step)) || (('source' in p || !p.camera) && !oneOf(contract.WORKSHEET_HEADER_VALUES, p.source as string))
+        || ('labels_in_plane' in p && p.labels_in_plane !== true)
+        || ('plane_titles' in p && !(typeof p.plane_titles === 'object' && p.plane_titles !== null && !Array.isArray(p.plane_titles)
+          && Object.values(p.plane_titles).every(c => Array.isArray(c) && c.length === 2 && c.every(isFiniteNumber))))
         || ((ax.kind ?? 'numeric') !== 'numeric' && !(ax.kind === 'categorical' && p.camera && volumeAxes.has(ax.id))) || 'y_stack' in ax || 'right_y_of' in ax) return invalid()
       if ('secondary_z' in p) {
         const z = p.secondary_z
@@ -984,6 +998,9 @@ export function validateChartModel(model: unknown): ChartVerdict {
             !Array.isArray(pair) || pair.length !== 2 || !oneOf(contract.CAMERA_SIDE_VALUES, pair[0])
             || (!oneOf(contract.CAMERA_SIDE_VALUES, pair[1]) && !(camera.spatial_ticks?.edges && (pair[1] === 0 || pair[1] === 1))))))
           || ('depth_labels' in camera && typeof camera.depth_labels !== 'boolean')
+          || ('front_ticks' in camera && (camera.depth_labels !== false
+            || !keysAllowed(camera.front_ticks, ['length', 'clearance'])
+            || ![camera.front_ticks?.length, camera.front_ticks?.clearance].every(v => isFiniteNumber(v) && v > 0)))
           || ('marker_scale' in camera && (!('clip_volume' in camera) || !isFiniteNumber(camera.marker_scale) || camera.marker_scale <= 0))
           || ('clip_volume' in camera && (!Array.isArray(camera.clip_volume) || camera.clip_volume.length !== 3
             || !camera.clip_volume.every(v => Array.isArray(v) && v.length === 2 && v.every(isFiniteNumber) && v[0] < v[1])))
@@ -1006,6 +1023,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
           if (!keysAllowed(f, contract.FIXED_FLOOR_AXES_KEYS) || camera.axis_edges || !camera.spatial_ticks || camera.floor_plane
             || !oneOf(contract.FLOOR_X_LABELS_VALUES, f.x_labels) || ![f.x, f.z].every(s => Array.isArray(s) && s.length === 2 && s.every(v => oneOf(contract.FLOOR_SIDE_CONTENT_VALUES, v)))
             || !Array.isArray(f.grid) || !f.grid.every(d => oneOf(contract.FLOOR_GRID_VALUES, d)) || new Set(f.grid).size !== f.grid.length
+            || ('frame' in f && typeof f.frame !== 'boolean')
             || ('headers' in f && (!Array.isArray(f.headers) || !f.headers.length || f.headers.length > 1000
               || !f.headers.every(h => keysAllowed(h, contract.DEPTH_LABEL_KEYS) && typeof h.column === 'string' && h.column && typeof h.fallback === 'string' && h.fallback)))) return invalid()
         }
@@ -1046,6 +1064,8 @@ export function validateChartModel(model: unknown): ChartVerdict {
           if (!keysAllowed(edge, contract.DEPTH_EDGE_KEYS)
             || typeof edge.visible !== 'boolean' || ![edge.color, edge.label_color].every(isRgb)
             || ![edge.linewidth, edge.length, edge.label_size].every(v => isFiniteNumber(v) && v >= 0)) return invalid()
+          if ('label_shift_em' in edge && (!Array.isArray(edge.label_shift_em) || edge.label_shift_em.length !== 2
+            || !edge.label_shift_em.every(isFiniteNumber))) return invalid()
         }
       }
     }
@@ -1248,6 +1268,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
       if (!gap || typeof gap !== 'object' || Array.isArray(gap)) return invalid()
       const withAlignment = key !== 'xlabel_tick_clearance' || 'alignment' in gap
       if ('arm_gap_pt' in gap && (!isFiniteNumber(gap.arm_gap_pt) || gap.arm_gap_pt < 0)) return invalid()
+      if ('lift_em' in gap && (!isFiniteNumber(gap.lift_em) || gap.lift_em < 0)) return invalid()
       if ('alignment' in gap) {
         const anchor = gap.alignment
         if (!keysAllowed(anchor, contract.AXIS_TITLE_ALIGNMENT_KEYS)
@@ -1367,8 +1388,12 @@ export function validateChartModel(model: unknown): ChartVerdict {
     }
     if ('spatial_major_grid' in ax && ('gridlines' in ax || !validSpatialGrid(ax.spatial_major_grid as ChartAxes['spatial_major_grid'], (ax.depth_projection as ChartAxes['depth_projection'])?.camera))) return invalid()
     if ('data_on_top' in ax && ax.data_on_top !== true) return invalid()
+    if ('clip_data' in ax && (ax.clip_data !== true || !('data_on_top' in ax))) return invalid()
+  if ('grid_on_top' in ax && (ax.grid_on_top !== true || !('gridlines' in ax))) return invalid()
     if ('grid_dash_stroke' in ax && (!ax.gridlines || !Object.keys(ax.gridlines).length
-      || 'depth_projection' in ax || ('polar' in ax && !(ax.polar && typeof ax.polar === 'object' && 'radial_grid' in ax.polar)) || !validDashStroke(ax.grid_dash_stroke, true))) return invalid()
+      || 'camera' in ((ax.depth_projection as object | undefined) ?? {}) || ('polar' in ax && !(ax.polar && typeof ax.polar === 'object' && ('radial_grid' in ax.polar || 'angular_category' in ax.polar))) || !validDashStroke(ax.grid_dash_stroke, true))) return invalid()
+    if ('reference_dash_stroke' in ax
+      && ((!ax.identity_line && !ax.mean_lines) || !validDashStroke(ax.reference_dash_stroke, true))) return invalid()
     if ('gridlines' in ax) {
       const groups = ax.gridlines
       if (!keysAllowed(groups, baseTicks ? contract.DEPTH_TICK_GROUP_KEYS : 'depth_projection' in ax ? contract.PROJECTED_GRID_KEYS : contract.TICK_GROUP_KEYS)) return invalid()
@@ -1494,6 +1519,18 @@ export function validateChartModel(model: unknown): ChartVerdict {
         || !isFiniteNumber(p.angular_step_deg) || p.angular_step_deg < 1 || p.angular_step_deg > 360
         || !isFiniteNumber(p.radial_intervals) || !Number.isInteger(p.radial_intervals) || p.radial_intervals < 1 || p.radial_intervals > 100
         || lo !== 0 || hi <= 0) return invalid()
+      else if ('angular_rim' in p) {
+        const rim = p.angular_rim as Record<string, unknown> | null
+        if (!keysAllowed(rim, contract.INTERVAL_RIM_KEYS) || !isRgb(rim.color)
+          || [rim.linewidth, rim.length].some(v => !isFiniteNumber(v) || v < 0 || v > 100)
+          || !isFiniteNumber(rim.minor_count) || !Number.isInteger(rim.minor_count) || rim.minor_count < 0 || rim.minor_count > 255
+          || [rim.major, rim.minor].some(v => v !== null && v !== 'in' && v !== 'out' && v !== 'inout')) return invalid()
+      }
+      if ('label_box' in p) {
+        const box = p.label_box as Record<string, unknown> | null
+        if (!keysAllowed(box, contract.POLAR_LABEL_BOX_KEYS)
+          || [box.angle_gap, box.radial_gap].some(v => !isFiniteNumber(v) || v < 0 || v > 200)) return invalid()
+      }
     }
     if ('y_category_column' in ax && (ax.yscale !== 'linear'
       || typeof ax.y_category_column !== 'string')) return invalid()
@@ -2074,6 +2111,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
         const groups = spec.cell_groups
         if (!keysAllowed(groups, contract.CELL_GROUPS_KEYS)
           || !isFiniteNumber(groups.gap_fraction) || groups.gap_fraction < 0 || groups.gap_fraction >= 1) return invalid()
+        if ('edge_segments' in groups && groups.edge_segments !== true) return invalid()
         if ('label_columns' in groups && (!groups.label_columns || typeof groups.label_columns !== 'object' ||
           Array.isArray(groups.label_columns) || !Object.keys(groups.label_columns).length || !keysAllowed(groups.label_columns, contract.XY_KEYS))) return invalid()
         const grid = (ds.grids as ChartDataset['grids'])![sr.grid]
@@ -3258,6 +3296,16 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
     for (const rawItem of legend) {
       const item = rawItem as Record<string, unknown>
       if (!keysAllowed(item, contract.LEGEND_KEYS)) return invalid()
+      if ('sample_ink' in item && (!isFiniteNumber(item.sample_ink) || item.sample_ink <= 0 || item.sample_ink > 1)) return invalid()
+      if ('row_offset' in item) {
+        const offset = item.row_offset
+        if (!Array.isArray(offset) || offset.length !== 2 || !offset.every(v => isFiniteNumber(v) && v >= 0 && v <= 1)) return invalid()
+      }
+      if ('sample_box' in item) {
+        const box = item.sample_box
+        if (!Array.isArray(box) || box.length !== 3 || !isFiniteNumber(box[0]) || Math.abs(box[0]) > 1
+          || !box.slice(1).every(v => isFiniteNumber(v) && v > 0 && v <= 3)) return invalid()
+      }
       if ('frame_outset' in item && (!isFiniteNumber(item.frame_outset) || item.frame_outset < 0 || item.frame_outset > 10)) return invalid()
       if ('column_layout' in item && !oneOf(contract.LEGEND_COLUMN_LAYOUT_VALUES, item.column_layout)) return invalid()
       if ('label_metrics' in item && !oneOf(contract.LEGEND_LABEL_METRICS_VALUES, item.label_metrics)) return invalid()

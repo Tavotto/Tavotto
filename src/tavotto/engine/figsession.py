@@ -2568,8 +2568,6 @@ class LiveFigureSession:
         if svg_text_path is not None:
             if not isinstance(svg_text_path, str) or not svg_text_path or svg_path is None:
                 raise ValueError("svg_text_path needs a nonempty path and an SVG companion")
-            if snapshot_only:
-                raise ValueError("snapshot_only never writes the text variant")
             if (
                 len({Path(svg_text_path).resolve(), Path(svg_path).resolve(), Path(path).resolve()})
                 != 3
