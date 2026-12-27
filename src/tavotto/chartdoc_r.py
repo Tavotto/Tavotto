@@ -341,6 +341,18 @@ def _plain(text):
     return text and text.replace("$", r"\$")
 
 
+def _dashed(svg: str) -> bool:
+    """Whether any drawn line is broken: the model and the picture check know only solid ones."""
+    root = ET.fromstring(svg.encode("utf-8"))
+    hidden, unsaid = _defined(root), _default_stroke(root)
+    return any(
+        (_style(node, "stroke-dasharray") or "none").lower() != "none"
+        and (_style(node, "stroke") or unsaid) not in (None, "NONE")
+        for node in root.iter()
+        if node not in hidden
+    )
+
+
 def landmarks(svg: str, legend_left: float, fills, panel=None) -> dict:
     """Where the texts and legend keys of one drawing sit (top-left origin, pt)."""
     root = ET.fromstring(svg.encode("utf-8"))
@@ -467,6 +479,7 @@ def draft(script: Path) -> tuple[dict, dict]:
 
 def build(facts: dict, source: str) -> dict:
     cells, panel = facts["cells"], facts["cells"]["panel"]
+    _need(not _dashed(source), "r_dashed_line")
     legend = cells.get("legend")
     levels = facts["levels"]
     # The cell edge and a legend's own box share a coordinate up to rounding.

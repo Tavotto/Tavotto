@@ -425,6 +425,19 @@ def test_dollar_signs_show_as_r_writes_them(tmp_path, extra):
 
 
 @pytest.mark.parametrize(
+    "theme",
+    [
+        "axis.line = element_line(linetype = 2)",
+        'panel.border = element_rect(fill = NA, colour = "black", linetype = 2)',
+        "axis.ticks = element_line(linetype = 3, linewidth = 2)",
+    ],
+)
+def test_a_broken_line_is_not_opened_as_a_solid_one(tmp_path, theme):
+    got = chartdoc.open_source(_script(tmp_path, f" + theme({theme})"), tmp_path / "d.json")
+    assert (got["ok"], got["code"]) == (False, "r_dashed_line")
+
+
+@pytest.mark.parametrize(
     "labels",
     [("A", "对照组", "C"), ("浓度 (mg/L) 对照", "B", "C"), ("gyp", "对照 A", "ok 🔬")],
 )
