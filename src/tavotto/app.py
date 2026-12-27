@@ -6791,6 +6791,9 @@ def _capture_svg_snapshot_best_effort(worker, desc) -> None:
             if info.get("path") != str(svg):
                 raise ValueError("SVG companion unavailable")
             _normalize_worker_svg(svg, info)
+            if not desc.get("original_artifact"):
+                # 没有磁盘原件可对照的图，存档就是导出成品：字体与导出过同一道修整（CFF → TrueType）
+                engine_artifactinspect.normalize_worker_pdf(pdf)
             return pdf, svg, response
 
         try:
