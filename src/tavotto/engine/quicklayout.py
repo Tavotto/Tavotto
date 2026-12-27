@@ -1734,14 +1734,25 @@ def plan(
         p.legend_cols.clear()
         _render(p, p.patches)
 
+    def page_height() -> float:
+        """页高 = 最低的文字外沿 + 留白（含原地不动的固定盒子）；热态停在哪一轮就按哪一轮量。"""
+        bottoms = [_page_rect(p, _ink(p.manifest or {}))[3] for p in panels]
+        bottoms += [f["box"][1] + f["box"][3] for f in fixed]
+        return max(bottoms) + padding
+
+    max_h = _page_height_limit(profile, tw)
+
     def settle(cols: int | None, do_spec: bool, auto: bool = False):
         """排一次；只差「图例压着数据、哪儿都放不下」时，把那几行加高一点再排：差一两毫米不该换来更少的列或整页拒绝。
 
-        压没压仍由 `check` 判，加高后还压就原样交回。用户定过行高、画布或列宽比例时不替他改；子图已经挤得太窄时加高没有用。"""
+        压没压仍由 `check` 判，加高后还压就原样交回（热态也退回不加高的那份）。加高不许把本来没超上限的页撑过上限。
+        用户定过行高、画布或列宽比例时不替他改；子图已经挤得太窄时加高没有用。"""
         got = attempt(cols, do_spec, auto)
         if canvas != "fit" or ratios or room is None or not got[0][0]:
             return got
         heights, short = room
+        # 不加高就已经超上限（一列叠很多张）的页本来就超了，不拿它当理由拒绝
+        limit = math.inf if page_height() > max_h else max_h
         for k in LEGEND_ROOM_STEPS:
             _each(panels, rewind, bind)
             taller = [round(h * k, 4) if r in short else h for r, h in enumerate(heights)]
@@ -1751,8 +1762,14 @@ def plan(
                 if exc.code not in ("invalid_plan", "page_too_small"):
                     raise
                 break
+            if page_height() > limit:
+                break
             if not again[1] or _negligible(again[1]):
                 return again
+        for p in panels:  # 加高也没救：热态退回 `got` 那一份，后面的报错按它判
+            patches, box = got[4][p.key]
+            p.patches, p.box = list(patches), list(box)
+        _each(panels, lambda p: _render(p, p.patches), bind)
         return got
 
     first_error: QuickLayoutError | None = None
@@ -1787,15 +1804,8 @@ def plan(
     if best is None:
         raise first_error or QuickLayoutError("invalid_plan", "no plan")
 
-    def page_height() -> float:
-        """页高 = 最低的文字外沿 + 留白（含原地不动的固定盒子）；热态停在哪一轮就按哪一轮量。"""
-        bottoms = [_page_rect(p, _ink(p.manifest or {}))[3] for p in panels]
-        bottoms += [f["box"][1] + f["box"][3] for f in fixed]
-        return max(bottoms) + padding
-
     # 页高越过上限（四张宽图排成 4 行 1 列曾到约 470 mm）：加一列重排，取第一个合格且不超限的；都不行就留原结果（宁可高也不排坏）。
     # 前提与减列相同；减过列的不再加（更多列已经试过、放不下）
-    max_h = _page_height_limit(profile, tw)
     cur_cols = layoutintent.grid_columns(best[3])
     if (
         may_reduce
@@ -1923,7 +1933,7 @@ def plan(
         for cols in range(layoutintent.grid_columns(grid) - 1, 0, -1):
             _each(panels, rewind, bind)
             try:
-                got = attempt(cols, fix_spec and len(spec_done) < len(panels), True)
+                got = settle(cols, fix_spec and len(spec_done) < len(panels), True)
             except QuickLayoutError as exc:
                 if exc.code not in ("invalid_plan", "page_too_small"):
                     raise
