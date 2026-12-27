@@ -75,7 +75,10 @@ def test_a_measurement_with_its_error_comes_before_one_without(tmp_path):
     cols = [_mess(8, 300, 700), _mess(8, 9, 20, 2), _mess(8, 8, 40, 3), _mess(8, 1, 3, 4)]
     rows = [[100 * k or "RT", *v] for k, v in enumerate(zip(*cols, _mess(8, 90, 98, 7)))]
     items = _items(tmp_path, ["Temperature", *YIELDS], rows)
-    assert _top(items) == ("line_err", "Temperature", ["C2 yield"])
+    # 室温没有给定数值，必须保留该行及它的误差。
+    assert _top(items) == ("points_err", "Temperature", ["C2 yield"])
+    assert items[0]["error_column"] == "C2-Error"
+    assert items[0]["unplotted"]["count"] == 0
 
 
 # --------------------------------------------------------------------------- 名字表不连线
