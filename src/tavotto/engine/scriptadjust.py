@@ -22,7 +22,7 @@ import re
 import tokenize
 from dataclasses import dataclass, field
 
-from . import brand, colorscale, printpolicy, scriptoutput
+from . import brand, colorscale, printpolicy
 
 BEGIN = f"# >>> {brand.PRODUCT_NAME} adjustments >>>"
 END = f"# <<< {brand.PRODUCT_NAME} adjustments <<<"
@@ -1311,7 +1311,7 @@ def _page_layout(fig, size, positions, freeze, pdf):
         elif ax.get_axes_locator() is not None:
             ax.set_axes_locator(None)
     if pdf is not None:
-        fig._tavotto_layout_pdf = (fig._tavotto_adjusted, pdf)
+        fig._tavotto_layout_pdf = pdf
 
 
 def _projected_width(ax, which, value):
@@ -2468,21 +2468,55 @@ def _scripts_on_stack():
     return out
 
 
-def _install(table, block, frames, sources=()):
+def _bound(fname, bind):
+    # Is this save one the edited figure made? Match the whole destination, not the file name:
+    # another figure may use the same name in another folder.
+    own, others, source, bases = bind
+
+    def paths(names):
+        return {
+            _os.path.normcase(_os.path.realpath(_os.path.join(base, name)))
+            for base in bases[:2]
+            for name in names
+        }
+
+    names = list(own)
+    renamed = _stem(bases[2])
+    for name in own:
+        folder, leaf = _os.path.split(name)
+        root, ext = _os.path.splitext(leaf)
+        if root == source and renamed:  # Saved under the script's name, which may have changed.
+            names.append(_os.path.join(folder, renamed + ext))
+    path = _os.path.normcase(_os.path.realpath(_os.fsdecode(fname)))
+    return path in paths(names) and path not in paths(others)
+
+
+def _install(table, block, frames, sources=(), binds=()):
     # One hook per process. Each block registers its table under (script, block), so
     # a notebook or a script importing another keeps every script's adjustments, and
     # re-running a script replaces its own entry rather than stacking on it.
     script = _os.path.abspath(globals().get("__file__") or "<no-file>")
     registry = _mfig.Figure.__dict__.get("_tavotto_adjust_registry")
-    if registry is None:
-        registry, frame_of = {}, {}
+    if registry is None or "_tavotto_adjust_binds" not in _mfig.Figure.__dict__:
+        # A block written by an earlier version may have installed its hook already. Wrap
+        # it and keep its entries: it then sees these figures as already adjusted.
+        if registry is None:
+            registry, _mfig.Figure._tavotto_adjust_frames = {}, {}
+        frame_of = _mfig.Figure._tavotto_adjust_frames
+        sources_of, binds_of = {}, {}
         real = _mfig.Figure.savefig
 
         def savefig(self, fname, *args, **kwargs):
             stem = _stem(fname)
             if stem:
                 self._tavotto_saved = True
-            hits = sorted(k for k, t in registry.items() if stem in t)
+            found = {}
+            for key, entries in registry.items():
+                for name in entries:
+                    bind = binds_of.get(key, {}).get(name)
+                    if stem and (_bound(fname, bind) if bind else name.lstrip("\\0") == stem):
+                        found[key] = name
+            hits = sorted(found)
             if len({k[0] for k in hits}) > 1:
                 # Two scripts claim this figure name: use the one that is running.
                 live = _scripts_on_stack()
@@ -2490,35 +2524,42 @@ def _install(table, block, frames, sources=()):
             if len({k[0] for k in hits}) > 1:
                 _warnings.warn("adjustments skipped (%s): claimed by two scripts" % stem, stacklevel=2)
             elif hits:
-                if getattr(self, "_tavotto_adjusted", None) != stem:
-                    self._tavotto_adjusted = stem
-                    for key in hits:
-                        self._tavotto_frame = frame_of[key].get(stem)
-                        _run(self, stem, registry[key][stem])
-                    self._tavotto_frame = None
-                boxes = [b for k in hits if (b := _mfig.Figure._tavotto_adjust_sources.get(k, {}).get(stem))]
-                kwargs = _crop(kwargs, frame_of[hits[-1]].get(stem), boxes)
+                done = self.__dict__.setdefault("_tavotto_applied", set())
+                for key in hits:
+                    if key not in done:
+                        done.add(key)
+                        self._tavotto_frame = frame_of[key].get(found[key])
+                        _run(self, stem, registry[key][found[key]])
+                self._tavotto_frame = None
+                self._tavotto_adjusted = stem
+                last = hits[-1]
+                boxes = [b for k in hits if (b := sources_of.get(k, {}).get(found[k]))]
+                kwargs = _crop(kwargs, frame_of[last].get(found[last]), boxes)
                 paper = getattr(self, "_tavotto_layout_pdf", None)
-                if paper is not None and paper[0] == stem:
+                if paper is not None:
                     fmt = (kwargs.get("format") or _os.path.splitext(_os.fsdecode(fname))[1][1:]
                            or _mpl.rcParams["savefig.format"])
                     if str(fmt).lower() == "pdf":
                         # Match embedded fonts and images in the companion PDF.
                         # Keep an explicit savefig dpi and leave other files alone.
-                        dpi, rc = paper[1]
+                        dpi, rc = paper
                         kwargs.setdefault("dpi", dpi)
                         with _mpl.rc_context(rc):
                             return real(self, fname, *args, **kwargs)
             return real(self, fname, *args, **kwargs)
 
         _mfig.Figure._tavotto_adjust_registry = registry
-        _mfig.Figure._tavotto_adjust_frames = frame_of
+        _mfig.Figure._tavotto_adjust_sources = sources_of
+        _mfig.Figure._tavotto_adjust_binds = binds_of
         _mfig.Figure.savefig = savefig
     registry[(script, block)] = table
     _mfig.Figure._tavotto_adjust_frames[(script, block)] = frames
-    if "_tavotto_adjust_sources" not in _mfig.Figure.__dict__:
-        _mfig.Figure._tavotto_adjust_sources = {}
     _mfig.Figure._tavotto_adjust_sources[(script, block)] = dict(sources)
+    # Relative destinations start from the script's folder or the folder it was run from.
+    bases = (_os.path.dirname(script), _os.getcwd(), script)
+    _mfig.Figure._tavotto_adjust_binds[(script, block)] = {
+        name: (own, others, source, bases) for name, (own, others, source) in dict(binds).items()
+    }
 
 
 def _watch_show(block, shown):
@@ -2883,8 +2924,8 @@ def _block(
     version: str,
     frame: tuple[float, float, float, float] | None,
     shown_index: int | None,
-    other_outputs: tuple[str, ...] | None,
     crop_source: tuple[float, ...] | None,
+    bind: tuple | None,
 ) -> str:
     fns, entries = [], []
     for k, (what, stmt) in enumerate(steps):
@@ -2895,21 +2936,20 @@ def _block(
         if shown_index is not None
         else ""
     )
-    # 按 __file__ 存图时运行名可能已变；只登记一个键，不能把原文件名和新文件名一起占住。
-    key = ascii(stem)
-    binding = ""
-    if other_outputs is not None:
-        binding = f'_name = _stem(globals().get("__file__")) or {key}\n'
-        if other_outputs:
-            binding += f"if _name in {ascii(other_outputs)}:\n    _name = {key}\n"
-        key = "_name"
+    # 有存盘目的地时表键带一个文件名里出不来的前缀：旧版块装的钩子按图名匹配，认不走这一项。
+    key = ascii("\0" + stem if bind else stem)
+    tail = [f"{{{key}: {frame!r}}}" if frame else "{}"]
+    if bind or (frame and crop_source):
+        tail.append(f"{{{key}: {crop_source!r}}}" if frame and crop_source else "{}")
+    if bind:
+        tail.append(f"{{{key}: {ascii(bind)}}}")
     inner = (
         _needed("\n".join(s for _w, s in steps) + watch)
         + "\n\n"
         + "\n\n".join(fns)
-        + f"\n\n{binding}_install({{\n    {key}: [\n{''.join(entries)}    ],\n}}, {ordinal}, "
-        + (f"{{{key}: {frame!r}}}" if frame else "{}")
-        + (f", {{{key}: {crop_source!r}}})\n" if frame and crop_source else ")\n")
+        + f"\n\n_install({{\n    {key}: [\n{''.join(entries)}    ],\n}}, {ordinal}, "
+        + ", ".join(tail)
+        + ")\n"
         + watch
     )
     inner = inner.replace("    ", indent)
@@ -3030,6 +3070,7 @@ def build(
     source_stem: str | None = None,
     pdf_dpi: int | None = None,
     crop_source: tuple[float, ...] | None = None,
+    targets: dict | None = None,
 ) -> Adjusted:
     """`src` 是脚本原字节，`manifest` 是这张图此刻的 manifest（要用元素的 role / label / 图例参数）。
 
@@ -3039,6 +3080,13 @@ def build(
     patches = _effective([p for p in patches if isinstance(p, dict)])
     steps, residual = _translate(patches, manifest, encoding, pdf_dpi=pdf_dpi)
     steps = _first_bar_steps(steps, patches)
+    bind = None
+    if targets is not None and shown_index is None:
+        # 按「这张图存去了哪里」认图。一个目的地都认不准就整份不写，不按图名去碰别的图。
+        if targets.get("own"):
+            bind = (tuple(targets["own"]), tuple(targets.get("others") or ()), source_stem)
+        else:
+            steps, residual = [], list(patches)
     labels = {e["gid"]: e.get("label") or "" for e in manifest.get("elements", [])}
     skipped = [
         {"gid": p["gid"], "prop": p["prop"], "label": labels.get(p["gid"], "")} for p in residual
@@ -3047,9 +3095,6 @@ def build(
         _insert_line(src.decode(encoding))  # 读不懂的脚本一样要报，不静默交一份原样
         return Adjusted(src, 0, residual, skipped)
     text = src.decode(encoding)
-    others = None
-    if source_stem == stem and shown_index is None:
-        others = scriptoutput.other_outputs(text, stem)
     block = _block(
         stem,
         steps,
@@ -3058,8 +3103,8 @@ def build(
         version,
         _frame_inches(manifest),
         shown_index,
-        others,
         crop_source,
+        bind,
     )
     written = len(patches) - len(residual)
     copies = [w.removesuffix("." + COPY_PROP) for w, _s in steps if w.endswith("." + COPY_PROP)]

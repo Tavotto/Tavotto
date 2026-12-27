@@ -992,6 +992,8 @@ def install_agg_unhinted_glyph_fallback(backend_agg) -> None:
 #: 每次执行的观察预算，独立于旧的逐 stem 调用表。超限必须说历史不完整，
 #: 不能把「最后一条留下的记录」当成「磁盘上最后一次保存」。不保留 Figure 强引用。
 MAX_SAVEFIG_OBSERVATIONS = 128
+#: 认图用的路径记录上限；超出就当作记不全（`script_targets` 回 None）。
+MAX_SAVEFIG_TARGETS = 2000
 MAX_SAVEFIG_OBSERVATION_BYTES = 8192
 
 #: 根 Figure 上挂图幅（frame，ADR 0098）四边外伸的属性名。唯一的写入方是
@@ -4808,6 +4810,38 @@ class SavefigObservations:
         #: 记录下标 -> 保存完成那一刻的事实（时刻、字节数、mtime）。**不进 `report()`**：
         #: 观察报告的形状是既有合同，这是 P08a 给「只读原件」做核对用的内部旁证。
         self._saved_facts: dict[int, dict] = {}
+        #: 每次路径保存的 (图的弱引用, 调用方给的路径, 当时解出的绝对路径)。给「导出修改后的脚本」认图用（ADR 0171）。
+        #: 同样不进 `report()`：根外的绝对路径只进用户自己那份脚本。
+        self._targets: list[tuple] = []
+        self._targets_complete = True
+
+    def script_targets(self, fig, script_dir, cwd, project_root) -> dict | None:
+        """这张图存去了哪些文件、别的图又存去了哪些（ADR 0171）。记不全回 None，不猜。
+
+        项目内的写成相对脚本目录；沙盒 cwd 下的相对存盘原样相对；其余保留绝对路径。同一个目的地
+        两张图都写过的从 `own` 里去掉：独立运行时分不出是哪一张。
+        """
+        if not self._targets_complete:
+            return None
+        base, sandbox, project = (os.path.realpath(p) for p in (script_dir, cwd, project_root))
+
+        def inside(path, root) -> bool:
+            try:
+                return os.path.commonpath((path, root)) == root
+            except ValueError:  # Windows 不同盘符
+                return False
+
+        own, others = set(), set()
+        for ref, raw, absolute in self._targets:
+            path = os.path.realpath(absolute)
+            if inside(path, base) or inside(path, project):
+                name = os.path.relpath(path, base)
+            elif not os.path.isabs(raw) or inside(path, sandbox):
+                name = os.path.relpath(path, sandbox)
+            else:
+                name = path
+            (own if ref() is fig else others).add(name.replace(os.sep, "/"))
+        return {"own": sorted(own - others), "others": sorted(others)}
 
     def record(self, fig, fname, stem, call, *, explicit_format=False, backend=None):
         """返回待完成记录的下标。失败只标不完整，不改变原 savefig 的返回 / 异常。
@@ -4819,6 +4853,14 @@ class SavefigObservations:
             return self._record_pdf_page(fig, fname, call)
         if not savefig_targets_path(fname):
             return None
+        try:
+            if len(self._targets) >= MAX_SAVEFIG_TARGETS:
+                self._targets_complete = False
+            else:
+                raw = os.fsdecode(fname)
+                self._targets.append((weakref.ref(fig), raw, os.path.abspath(raw)))
+        except Exception:  # noqa: BLE001 - 认不出的路径：整份记录作废，不影响这次保存
+            self._targets_complete = False
         self._observed_count += 1
         if self._observed_count > MAX_SAVEFIG_OBSERVATIONS:
             self._complete = False

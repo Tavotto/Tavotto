@@ -1,202 +1,235 @@
-"""导出改过的 .py 时，图片名来自脚本名，还是一份固定的约定（ADR 0171）？"""
+"""导出改过的 .py 时，改动只落在这张图自己的那几次存盘上（ADR 0171）。
+
+认图按「存去了哪里」的完整目的地，不按图名：另一张图可以叫同一个名字、经别名或 getattr 保存。
+走真 `/api/export`，再在干净目录里纯 matplotlib 运行交付的脚本。
+"""
 
 from __future__ import annotations
 
-import ast
-import json
 import os
 import subprocess
 from pathlib import Path
 
+import pymupdf
 import pytest
 
 from support.scriptadjust_harness import WORKER_PY, real_worker
-from tavotto.engine import scriptadjust
+from tavotto.engine import figcapture, scriptadjust
 
+TITLE = {"gid": "axes_0.title", "prop": "text", "value": "Changed"}
+SIZE = {"gid": "figure", "prop": "size_mm", "value": [101.6, 76.2]}
+POSITION = {"gid": "axes_0", "prop": "position", "value": [0.2, 0.2, 0.6, 0.6]}
 MANIFEST = {"elements": [{"gid": "axes_0.title", "role": "title", "editable": []}]}
-EDIT = {"gid": "axes_0.title", "prop": "text", "value": "Changed"}
-SOURCE = """\
+
+
+def _script(body: str) -> str:
+    lines = "".join(f"    {line}\n" for line in body.strip("\n").split("\n"))
+    return f"""\
 from pathlib import Path
+import matplotlib
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-fig, ax = plt.subplots()
-ax.set_title("Raw")
+
+
+def main():
+    here = Path(__file__).parent
+    (here / "other").mkdir(exist_ok=True)
+    fig, ax = plt.subplots(figsize=(3, 2))
+    ax.set_title("Raw")
+    control, cx = plt.subplots(figsize=(3, 2))
+    cx.set_title("Control")
+{lines}
+
+if __name__ == "__main__":
+    main()
 """
 
 
-def _build(src, stem="example", *, original="example", manifest=MANIFEST):
-    return scriptadjust.build(
-        src.encode(), stem, [EDIT], manifest, version="test", source_stem=original
-    ).data
-
-
-def _registration(data, run_name):
-    # 只取块最外层传给 _install 的两张表。判的是重命名后实际注册的键，不是某段代码有没有出现。
-    body = next(
-        node.body
-        for node in ast.parse(data).body
-        if isinstance(node, ast.FunctionDef) and node.name == "_tavotto_adjust"
+def _run(folder: Path, name: str, data: bytes, *, cwd: Path | None = None) -> None:
+    (folder / name).write_bytes(data)
+    subprocess.run(
+        [WORKER_PY, str(folder / name)],
+        cwd=cwd or folder,
+        check=True,
+        env={k: v for k, v in os.environ.items() if k != "PYTHONPATH"},
     )
-    captured = []
-    ns = {"__file__": run_name}
-    for stmt in body:
-        if isinstance(stmt, ast.Import | ast.ImportFrom | ast.ClassDef):
-            continue
-        if isinstance(stmt, ast.FunctionDef) and stmt.name in {"_install", "_stem", "_watch_show"}:
-            continue
-        ns["_watch_show"] = lambda *_: None
-        ns["_install"] = lambda table, _ordinal, frames: captured.append((set(table), set(frames)))
-        ns["_stem"] = lambda name: Path(name).stem
-        exec(compile(ast.Module(body=[stmt], type_ignores=[]), "edited.py", "exec"), ns)
-    return captured[0]
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
-        'fig.savefig(Path(__file__).with_suffix(".pdf"))',
-        'fig.savefig(fname=Path(__file__).resolve().with_suffix(".svg"))',
-        'plt.savefig(Path(__file__).stem + ".pdf")',
-        'fig.savefig(f"{Path(__file__).stem}.png")',
-        'import pathlib as p\nfig.savefig(p.Path(__file__).with_suffix(".pdf"))',
-        'from pathlib import Path as P\nfig.savefig(P(__file__).with_suffix(".pdf"))',
-        'out = Path(__file__).with_suffix(".pdf")\nfig.savefig(out)',
-        'source = Path(__file__)\nout: Path = source.resolve().with_suffix(".pdf")\nplt.savefig(out)',
-        'label = Path(__file__).stem\nout = f"{label}.pdf"\nfig.savefig(fname=out)',
-        'target = Path(__file__).with_suffix(".pdf")\nfig.savefig(str(target))',
-        'def main():\n    dest = Path(__file__).with_suffix(".pdf")\n    fig.savefig(dest)',
-        'dest = Path(__file__).with_suffix(".pdf")\ndef save():\n    fig.savefig(dest)',
-        'folder = Path(__file__).parent\nfig.savefig(folder / f"{Path(__file__).stem}.pdf")',
-        'import os\nfig.savefig(os.path.splitext(os.path.basename(__file__))[0] + ".pdf")',
-        'import os as host\nout = host.path.splitext(__file__)[0] + ".pdf"\nfig.savefig(out)',
-        'from os import path as p\nfile = p.abspath(__file__)\nname = p.splitext(file)[0]\nfig.savefig(f"{name}.pdf")',
-        'from os.path import splitext\nname = splitext(__file__)[0]\nfig.savefig(name + ".eps")',
-        'import os.path as p\nfig.savefig(p.splitext(p.basename(__file__))[0] + ".svg")',
-        'fig.savefig(Path(__file__).with_suffix(".pdf"))\nfig.savefig(Path(__file__).with_suffix(".svg"))',
-    ],
-)
-def test_save_and_crop_use_the_same_runtime_stem(source):
-    manifest = {**MANIFEST, "frame": {"active": True, "savefig_in": [0.1, 0.2, 3.1, 2.2]}}
-    data = _build(SOURCE + source + "\n", manifest=manifest)
-    assert _registration(data, "figures/图.1.py") == ({"图.1"}, {"图.1"})
-    assert _registration(data, "example.py") == ({"example"}, {"example"})
+def _title(path: Path) -> str:
+    with pymupdf.open(path) as doc:
+        return next(t for t in ("Changed", "Control", "Raw") if t in doc[0].get_text())
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
-        'print(__file__)\nfig.savefig("example.pdf")',
-        'fig.savefig(Path(__file__).parent / "example.pdf")',
-        'fig.savefig(Path("example.py").with_suffix(".pdf"))',
-        'fig.savefig(Path(__file__).with_name("example.pdf"))',
-        'fig.savefig(f"{Path(__file__).stem}_summary.pdf")',
-        'fig.savefig(Path(__file__).with_suffix(".result.pdf"))',
-        'fig.savefig(Path(__file__).with_suffix(".pdf"))\nfig.savefig("example.svg")',
-        'fig.savefig(Path(__file__).with_suffix(".pdf"))\nfig.savefig(other)',
-        'fig.savefig(Path(__file__).with_suffix(".pdf"))\nfig.savefig(**options)',
-        'Path = other\nfig.savefig(Path(__file__).with_suffix(".pdf"))',
-        '__file__ = "example.py"\nfig.savefig(Path(__file__).with_suffix(".pdf"))',
-        'def export(Path):\n    fig.savefig(Path(__file__).with_suffix(".pdf"))',
-        'out = Path(__file__).with_suffix(".pdf")\nout = "example.pdf"\nfig.savefig(out)',
-        'out = Path(__file__).with_suffix(".pdf")\nfor out in paths:\n    fig.savefig(out)',
-        'out = Path(__file__).with_suffix(".pdf")\ndef plot(out):\n    fig.savefig(out)',
-        'out = Path(__file__).with_suffix(".pdf")\nfig.savefig(out.with_name("example.pdf"))',
-        'out = Path(__file__).with_suffix(".pdf")\nfig.savefig(factory(out))',
-        'out = Path(__file__).with_suffix(".pdf")\nstr = convert\nfig.savefig(str(out))',
-        'def unrelated():\n    out = Path(__file__).with_suffix(".pdf")\nfig.savefig(out)',
-        'class Config:\n    out = Path(__file__).with_suffix(".pdf")\nfig.savefig(out)',
-        'def one():\n    out = Path(__file__).with_suffix(".pdf")\ndef another():\n    fig.savefig(out)',
-        'import os\nfig.savefig(os.path.splitext("example.py")[0] + ".pdf")',
-        'import os\nfig.savefig(os.path.splitext(__file__)[1] + ".pdf")',
-        'import os\nfig.savefig(os.path.splitext(os.path.dirname(__file__))[0] + ".pdf")',
-        'import os\nos = replacement\nfig.savefig(os.path.splitext(__file__)[0] + ".pdf")',
-        'from not_os import path\nfig.savefig(path.splitext(__file__)[0] + ".pdf")',
-        'from os.path import splitext\nsplitext = f\nfig.savefig(splitext(__file__)[0] + ".pdf")',
-        'from os import path as Path\nfig.savefig(Path(__file__).with_suffix(".pdf"))',
-        "a = b\nb = a\nfig.savefig(b)",
-        '# fig.savefig(Path(__file__).with_suffix(".pdf"))\nfig.savefig("example.pdf")',
-    ],
-)
-def test_literal_names_and_uncertain_expressions_do_not_register_an_alias(source):
-    data = _build(SOURCE + source + "\n")
-    assert _registration(data, "new.py") == ({"example"}, set())
+def _delivered(tmp_path: Path, monkeypatch, script: str) -> bytes:
+    from test_script_adjust import _close_project, _export, _open_project, _script_output
+
+    m, figs = _open_project(tmp_path, monkeypatch, script, script_name="Fig1.py")
+    try:
+        body = _export(m.app.test_client(), [TITLE, SIZE, POSITION])
+        assert body["status"] == "done", body
+        return (Path(body["export_dir"]) / _script_output(body)["name"]).read_bytes()
+    finally:
+        _close_project(m, figs)
 
 
-def test_dynamic_name_only_applies_to_the_source_stem_and_never_to_show():
-    src = SOURCE + 'fig.savefig(Path(__file__).with_suffix(".pdf"))\nplt.show()\n'
-    data = _build(src, "other")
-    assert _registration(data, "renamed.py") == ({"other"}, set())
-    shown = scriptadjust.build(
-        src.encode(),
-        "example",
-        [EDIT],
-        MANIFEST,
-        version="test",
-        source_stem="example",
-        shown_index=0,
-    )
-    assert _registration(shown.data, "renamed.py") == ({"example"}, set())
-
-
-def test_renaming_to_a_fixed_control_output_cannot_give_it_the_other_figures_edits():
-    source = (
-        SOURCE
-        + """
-dest = Path(__file__).with_suffix(".pdf")
-control = "comparison.pdf"
-fig.savefig(dest)
-different.savefig(control)
-"""
-    )
-    data = _build(source)
-    assert _registration(data, "later.py") == ({"later"}, set())
-    assert "comparison" not in _registration(data, "comparison.py")[0]
-
-
-def test_unrecognized_name_expressions_are_never_run_by_the_exporter(tmp_path):
-    trace = tmp_path / "side-effect.txt"
-    source = (
-        SOURCE
-        + f"""
-dest = Path(__file__).with_suffix(".pdf")
-fig.savefig(dest)
-fig.savefig(Path({str(trace)!r}).write_text("ran"))
-"""
-    )
-    data = _build(source)
-    assert _registration(data, "renamed.py") == ({"example"}, set())
-    assert not trace.exists()
+#: (脚本里两张图的存盘语句, 改过的文件, 必须保持原样的文件)
+CASES = {
+    "plain": (
+        'fig.savefig("Fig1.pdf")\ncontrol.savefig("Fig2.pdf")',
+        ["Fig1.pdf"],
+        ["Fig2.pdf"],
+    ),
+    "aliases": (
+        """\
+fig.savefig(Path(__file__).with_suffix(".pdf"))
+save = control.savefig
+save(here / "other" / "Fig1_edited.pdf")
+getattr(control, "savefig")(here / "other" / "Fig1.pdf")
+for write in [control.savefig]:
+    write("other/again.pdf")""",
+        ["Fig1_edited.pdf"],
+        ["other/Fig1_edited.pdf", "other/Fig1.pdf", "other/again.pdf"],
+    ),
+    "same-name-other-folder": (
+        'fig.savefig("Fig1.pdf")\ncontrol.savefig("other/Fig1.pdf")',
+        ["Fig1.pdf"],
+        ["other/Fig1.pdf"],
+    ),
+    "taking-turns": (
+        """\
+fig.savefig("Fig1.pdf")
+control.savefig("other/Fig1.pdf")
+fig.savefig("Fig1-b.pdf")
+control.savefig("other/Fig1-b.pdf")""",
+        ["Fig1.pdf", "Fig1-b.pdf"],
+        ["other/Fig1.pdf", "other/Fig1-b.pdf"],
+    ),
+    "control-first": (
+        'control.savefig("other/first.pdf")\nfig.savefig(here / "Fig1.pdf")\n'
+        'control.savefig(here / "other" / "Fig1.pdf")',
+        ["Fig1.pdf"],
+        ["other/first.pdf", "other/Fig1.pdf"],
+    ),
+}
 
 
 @real_worker
-def test_two_exports_still_target_the_right_figure_in_plain_python(tmp_path):
-    src = (
-        SOURCE
-        + """
-import json
-other, bx = plt.subplots()
-bx.set_title("Control")
-other.savefig("control.pdf")
-fig.savefig(Path(__file__).with_suffix(".pdf"))
-print(json.dumps([ax.get_title(), ax.title.get_color(), bx.get_title(), bx.title.get_color()]))
-"""
-    )
-    first = _build(src)
-    second = scriptadjust.build(
-        first,
-        "example_edited",
-        [{**EDIT, "prop": "color", "value": "#123456"}],
+@pytest.mark.parametrize("case", list(CASES))
+def test_edits_stay_with_the_saves_of_the_edited_figure(tmp_path, monkeypatch, case):
+    saves, edited, untouched = CASES[case]
+    data = _delivered(tmp_path, monkeypatch, _script(saves))
+    run = tmp_path / "run"
+    run.mkdir()
+    _run(run, "Fig1_edited.py", data)
+    for name in edited:
+        assert _title(run / name) == "Changed", name
+        with pymupdf.open(run / name) as doc:
+            assert [round(v) for v in doc[0].rect[2:]] == [288, 216], name
+    for name in untouched:
+        assert _title(run / name) == "Control", name
+        with pymupdf.open(run / name) as doc:
+            assert [round(v) for v in doc[0].rect[2:]] == [216, 144], name
+
+
+@real_worker
+def test_relative_saves_follow_the_folder_the_script_is_run_from(tmp_path, monkeypatch):
+    data = _delivered(tmp_path, monkeypatch, _script('fig.savefig("Fig1.pdf")'))
+    run, elsewhere = tmp_path / "run", tmp_path / "elsewhere"
+    run.mkdir()
+    elsewhere.mkdir()
+    _run(run, "renamed.py", data, cwd=elsewhere)
+    assert _title(elsewhere / "Fig1.pdf") == "Changed"
+
+
+def test_a_destination_two_figures_wrote_is_nobodys(tmp_path):
+    class Figure:
+        pass
+
+    seen = figcapture.SavefigObservations()
+    mine, theirs = Figure(), Figure()
+    for fig, name in ((mine, "a.pdf"), (mine, "shared.pdf"), (theirs, "shared.pdf")):
+        seen.record(fig, str(tmp_path / name), Path(name).stem, {})
+    assert seen.script_targets(mine, tmp_path, tmp_path, tmp_path) == {
+        "own": ["a.pdf"],
+        "others": ["shared.pdf"],
+    }
+
+
+def test_nothing_is_written_when_no_destination_is_certain():
+    source = b"import os\n"
+    result = scriptadjust.build(
+        source,
+        "Fig1",
+        [TITLE],
         MANIFEST,
         version="test",
-        source_stem="example_edited",
+        targets={"own": [], "others": ["Fig1.pdf"]},
     )
-    (tmp_path / "latest.py").write_bytes(second.data)
-    out = subprocess.run(
-        [WORKER_PY, "latest.py"],
-        cwd=tmp_path,
-        env={k: v for k, v in os.environ.items() if k != "PYTHONPATH"},
-        capture_output=True,
-        encoding="utf-8",
-        check=True,
+    assert result.data == source
+    assert result.written == 0 and result.residual == [TITLE]
+
+
+#: 旧版块装的钩子的缩影：按图名匹配、用 `_tavotto_adjusted` 防重复。新块排在它后面装。
+OLD_BLOCK = """\
+import os as _os
+import matplotlib.figure as _mfig
+
+def _old_install(table, block, frames):
+    script = _os.path.abspath(__file__)
+    registry = _mfig.Figure._tavotto_adjust_registry = {(script, block): table}
+    _mfig.Figure._tavotto_adjust_frames = {(script, block): frames}
+    real = _mfig.Figure.savefig
+
+    def savefig(self, fname, *args, **kwargs):
+        stem = _os.path.splitext(_os.path.basename(_os.fsdecode(fname)))[0]
+        if getattr(self, "_tavotto_adjusted", None) != stem:
+            for key, t in registry.items():
+                for _what, step in t.get(stem, ()):
+                    self._tavotto_adjusted = stem
+                    step(self)
+        return real(self, fname, *args, **kwargs)
+
+    _mfig.Figure.savefig = savefig
+
+_old_install({"Fig1": [("old", lambda fig: fig.axes[0].set_xlabel("Older"))]}, 0, {})
+OLD_END
+"""
+
+
+@real_worker
+def test_a_block_from_an_earlier_export_still_applies_and_new_edits_stay_bound(tmp_path):
+    body = """
+import matplotlib.pyplot as plt
+fig, ax = plt.subplots()
+control, cx = plt.subplots()
+cx.set_title("Control")
+fig.savefig("Fig1.pdf")
+import os
+os.mkdir("other")
+control.savefig("other/Fig1.pdf")
+"""
+    # 结束标记让新块拿到下一个序号，和真的二次导出一样。
+    source = (OLD_BLOCK.replace("OLD_END", scriptadjust.END) + body).encode()
+    result = scriptadjust.build(
+        source,
+        "Fig1",
+        [TITLE],
+        MANIFEST,
+        version="test",
+        targets={"own": ["Fig1.pdf"], "others": ["other/Fig1.pdf"]},
     )
-    assert json.loads(out.stdout) == ["Changed", "#123456", "Control", "black"]
-    assert {p.name for p in tmp_path.glob("*.pdf")} == {"latest.pdf", "control.pdf"}
+    # 新块插在 import 段之后、旧钩子之前；挪到后面，复现「旧钩子先装」。
+    text = result.data.decode()
+    start = text.index(scriptadjust.BEGIN)
+    end = text.index(scriptadjust.END, start) + len(scriptadjust.END)
+    block = text[start:end]
+    rest = text[:start] + text[end:]
+    data = rest.replace(
+        "import matplotlib.pyplot as plt\n", f"import matplotlib.pyplot as plt\n{block}\n"
+    )
+    _run(tmp_path, "Fig1.py", data.encode())
+    with pymupdf.open(tmp_path / "Fig1.pdf") as doc:
+        assert "Changed" in doc[0].get_text() and "Older" in doc[0].get_text()
+    # 旧项按图名匹配是它原来的行为；新改动不许落到同名的另一张图上
+    with pymupdf.open(tmp_path / "other" / "Fig1.pdf") as doc:
+        assert "Control" in doc[0].get_text() and "Changed" not in doc[0].get_text()

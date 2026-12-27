@@ -3456,6 +3456,8 @@ def _store_build_metadata(
     if detached:
         response = copy.deepcopy(response)
     worker.last_build_descriptors = list(response.get("descriptors") or [])
+    targets = response.get("script_targets")
+    worker.last_build_script_targets = targets if isinstance(targets, dict) else {}
     worker.last_build_pdf_pages = list(response.get("pdf_pages") or [])
     worker.last_build_runtime = _runtime_of(response)
     diagnostics = response if diagnostics is None else diagnostics

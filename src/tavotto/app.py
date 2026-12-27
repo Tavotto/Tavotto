@@ -9573,6 +9573,8 @@ def _produce_edited_script(job, tmp_dir: Path):
                 version=engine_updater.current_version(),
                 shown_index=shown_index,
                 source_stem=script_path.stem,
+                targets=(getattr(worker, "last_build_script_targets", None) or {}).get(stem)
+                or {"own": [], "others": []},
                 crop_source=_crop_source(worker, stem),
                 pdf_dpi=(
                     job.request.ppi or engine_exportreq.PPI_DEFAULT
