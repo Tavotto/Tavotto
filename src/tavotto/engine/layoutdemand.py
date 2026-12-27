@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass, field
 
 from . import interference
@@ -17,7 +16,15 @@ def _count(n, thresholds):
 
 
 def _value(el, prop):
-    return next((p.get("value") for p in el.get("editable") or () if p.get("prop") == prop), None)
+    # 逐点样式不同时，色盘值只代表第一项，不能据此判定整组透明。
+    return next(
+        (
+            p.get("value")
+            for p in el.get("editable") or ()
+            if p.get("prop") == prop and not p.get("mixed")
+        ),
+        None,
+    )
 
 
 def _hidden(el):
@@ -25,9 +32,20 @@ def _hidden(el):
         return True
     if el["role"] == "line":
         marker = _value(el, "marker")
-        if marker in (None, "", "None", " ") or _value(el, "markersize") == 0:
-            if _value(el, "linewidth") == 0 or _value(el, "linestyle") in ("", "None", " "):
+        if (
+            marker in (None, "", "None", " ")
+            or _value(el, "markersize") == 0
+            or (_value(el, "markerfacecolor") == "none" and _value(el, "markeredgecolor") == "none")
+        ):
+            if (
+                _value(el, "linewidth") == 0
+                or _value(el, "linestyle") in ("", "None", " ")
+                or _value(el, "color") == "none"
+            ):
                 return True
+    if el["role"] == "scatter" and _value(el, "facecolor") == "none":
+        if _value(el, "linewidth") == 0 or _value(el, "edgecolor") == "none":
+            return True
     box, clip = el.get("bbox"), el.get("clip_bbox")
     # 水平线、竖线也可以有意义。只有整个范围在裁剪框外才算看不到。
     if box and clip:
@@ -49,7 +67,19 @@ def _segment(a, b, c, d):
     return max(0.0, end - start) * (abs(c - a) + abs(d - b))
 
 
-def _curve(paths, box):
+def _sample(points, budget):
+    # 在整条曲线上均匀取相邻点对，保留两端。等步长跳过偶数个点会把
+    # 峰谷交替的谱线恰好采成一条直线。清单通常已在预算内，直接复用。
+    if len(points) <= budget:
+        return points
+    if budget < 4:
+        return points[:budget]
+    pairs = budget // 2
+    starts = (i * (len(points) - 2) // (pairs - 1) for i in range(pairs))
+    return (points[j] for start in starts for j in (start, start + 1))
+
+
+def _curve(paths, box, *, outline=False):
     """轴内相对路程。重采样的直线不增加路程，窄峰和反复振荡会增加。
 
     路径由清单提供，已化简。先裁到轴内，再累计两个方向的移动，断线不连起来。
@@ -62,15 +92,17 @@ def _curve(paths, box):
         prev = None
         if not points:
             continue
-        step = max(1, math.ceil(len(points) / budget))
-        for point in points[::step]:
+        for point in _sample(points, budget):
             a, b = (point[0] - x) / w, (point[1] - y) / h
             if prev is not None:
                 distance += _segment(*prev, a, b)
             prev = a, b
             budget -= 1
-        if budget <= 0 or distance >= 25:
+        if budget <= 0 or distance >= (50 if outline else 25):
             break
+    # 填色区的边界绕回来，平滑带的上下沿不能当作两条独立曲线。
+    if outline:
+        distance *= 0.5
     return _count(distance, (2.25, 5, 12, 25))
 
 
@@ -91,6 +123,54 @@ def _identity(el):
     return el["role"], keys or el["gid"]
 
 
+def _visible_count(role, parts, paths, n, box):
+    """按重画后落到读数区的柱和区间计数。几何不全就沿用原估计。
+
+    系列几何按成员顺序合并。茎和误差线在最后，前面可能还有连线、标记和端帽。
+    横竖两个方向的不确定区间只要有一个可见，这个点就算一份。
+    """
+    if not paths or n < 5 or n > 500:
+        return n
+    if role in ("bar_series", "stem_series"):
+        key = "bars" if role == "bar_series" else "xy"
+        shape = (parts.get(key) or {}).get("shape") or ()
+        if tuple(shape) != (n, 2):
+            return n
+    count = n
+    if role == "errorbar":
+        shape = (parts.get("bars") or {}).get("shape") or ()
+        if (
+            len(shape) != 2
+            or shape[1] != 2
+            or type(shape[0]) is not int
+            or shape[0] not in (2 * n, 4 * n)
+        ):
+            return n
+        count = shape[0] // 2
+    if len(paths) < count or (role == "bar_series" and len(paths) != count):
+        return n
+    x, y, w, h = box
+    seen = set()
+    for i, path in enumerate(paths[-count:]):
+        pts = path.get("points") or ()
+        if role == "bar_series":
+            if len(pts) != 4 or not path.get("closed"):
+                return n
+            a, b = pts[0]
+            c, d = pts[2]
+        else:
+            if len(pts) != 2 or path.get("closed"):
+                return n
+            (a, b), (c, d) = pts
+            if a != c and b != d:
+                return n
+        if max(a, c) >= x and min(a, c) <= x + w and max(b, d) >= y and min(b, d) <= y + h:
+            seen.add(i % n)
+            if len(seen) >= 18:
+                return n
+    return len(seen)
+
+
 def _level(el, box):
     level = el.get("layout_detail")
     if type(level) is int and 1 <= level <= 5:
@@ -108,11 +188,14 @@ def _level(el, box):
             if shape and type(shape[0]) is int:
                 n = shape[0] // (2 if key == "bars" and role == "errorbar" else 1)
                 break
-        return _count(n, (5, 8, 12, 18))
+        return _count(_visible_count(role, parts, paths, n, box), (5, 8, 12, 18))
     if role in ("image", "scatter"):
         # 旧清单只有数据大小，分不出纯色和纹理、重叠和分散；不要贸然缩成单栏。
         return 3
-    return _count(len(paths), (3, 7, 14, 30))
+    count = _count(len(paths), (3, 7, 14, 30))
+    if role == "fill" and paths and count < 5:
+        return max(count, _curve(paths, box, outline=True))
+    return count
 
 
 @dataclass

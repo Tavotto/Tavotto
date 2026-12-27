@@ -9,7 +9,7 @@
  * 真做不了就「发送问题反馈」。本模块不出现纯文字报错，也没有「请去某处做某事」。
  */
 import { formatMessage, literal, msg, type UiMessage } from '@/i18n'
-import { ApiError, backendCodeMsg, backendErrorMsg, importAsset, originRefusalHint, type ImportedAsset } from '@/lib/api'
+import { ApiError, backendCodeMsg, backendErrorMsg, importAsset, originLayerReason, originRefusalHint, type ImportedAsset } from '@/lib/api'
 import { ellipsizeName } from '@/lib/middleEllipsis'
 import { originEnabled } from '@/lib/originSwitch'
 import type { CanvasDropPlace } from '@/lib/canvasScriptDrop'
@@ -218,6 +218,7 @@ const originNotices = [
   [null, 'storedHistogramCounts', 'originStoredHistogramCounts'],
   ['native_range_controls', 'nativeRangeControls', 'originRangeControls'],
   ['reference_lines', 'missingReferenceLines', 'originReferenceLines'],
+  ['reference_lines_unread', 'unreadReferenceLines', 'originReferenceLinesUnread'],
   ['centroid_symbol', 'centroidSymbols', 'originCentroidSymbol'],
   ['stack_labels', 'stackLabels', 'originStackLabels'],
   ['unresolved_caption', 'unresolvedCaptions', 'originUnresolvedCaptions'],
@@ -232,6 +233,8 @@ const originNotices = [
   ['raster_display', 'rasterDisplays', 'originRasterDisplays'],
   ['surface_appearance', 'surfaceAppearances', 'originSurfaceAppearances'],
   ['drawing_overlay', 'drawingOverlays', 'originDrawingOverlays'],
+  ['symbol_appearance', 'simplifiedSymbols', 'originSymbolAppearance'],
+  ['plot_order', 'plotOrders', 'originPlotOrder'],
   ['density_estimate', 'densityEstimates', 'originDensityEstimate'],
   ['colorbar_style', 'colorbarStyleDefaults', 'originColorbarStyleDefaults'],
 ] as const
@@ -242,6 +245,8 @@ export interface PlaceResult extends OriginNotices {
   /** 放上画布（或排进恢复门队列）的素材名 */
   placed: string[]
   problems: IntakeProblem[]
+  /** 只打开了一层的图页，按没打开的层数归组。 */
+  hiddenLayers?: Record<number, string[]>
   /** 中途换了项目：这一批作废，什么都不说（A 项目的响应绝不落进 B） */
   aborted: boolean
 }
@@ -289,7 +294,11 @@ async function importWithOriginSelection(file: File, name: string, project: stri
       if (typeof page !== 'string' || (pageName && page !== pageName) ||
         typeof total !== 'number' || !Number.isSafeInteger(total) || total < 2 ||
         !Array.isArray(layers) || !layers.length || !layers.every(n => Number.isSafeInteger(n) && n >= 1 && n <= total)) throw error
-      const [layer] = await chooseOriginPage(page, layers.map(String), file, undefined, total)
+      const [layer] = await chooseOriginPage(page, layers.map(String), file, undefined, {
+        total,
+        missing: total - layers.length,
+        reason: originLayerReason(error.body.params as Record<string, unknown>),
+      })
       if (moved() || !layer) return null
       return open(page, Number(layer))
     }
@@ -394,6 +403,7 @@ export async function importAndPlace(
   const at = sameCanvas ? opts.place?.at : undefined
   const placed: string[] = []
   const notices: OriginNotices = {}
+  const hiddenLayers: Record<number, string[]> = {}
   // 上传 / 重扫是异步的，回来时用户可能正在别的手势里：放置是离散动作，先收手势再放（`runDiscreteAction`，
   // 不看焦点的 `app` 档），否则 `commit` 会并进那次事务——取消拖动连图一起回滚、一次撤销撤掉两件事
   let late = false
@@ -426,6 +436,7 @@ export async function importAndPlace(
       placed.push(asset.name)
       const chart = asset.imported_chart
       if (chart) {
+        if (chart.hidden_layers) (hiddenLayers[chart.hidden_layers] ??= []).push(name)
         for (const [omission, field] of originNotices) {
           const applies = omission ? chart.omissions.includes(omission)
             : chart.origin_source && chart.chart.model.series.some(
@@ -447,6 +458,7 @@ export async function importAndPlace(
   if (late) return { placed: [], problems: [], aborted: true }
   return {
     placed, problems, aborted: false,
+    ...(Object.keys(hiddenLayers).length ? { hiddenLayers } : {}),
     ...notices,
   }
 }
@@ -461,6 +473,11 @@ export function reportPlaced(placed: readonly string[]): void {
 export function reportImageResult(res: PlaceResult, extra: readonly IntakeProblem[] = []): void {
   if (res.aborted) return
   let notice: UiMessage | undefined
+  // 少画了图层排在最前：其余提示说的是画出来的那部分。
+  for (const [count, files] of Object.entries(res.hiddenLayers ?? {})) {
+    const next = msg('canvasDrop.originHiddenLayers', { names: files.join(', '), count: Number(count) }, 'workspace')
+    notice = notice ? combined(notice, next) : next
+  }
   for (const [, field, key] of originNotices) {
     const files = res[field]
     if (!files?.length) continue
@@ -469,7 +486,8 @@ export function reportImageResult(res: PlaceResult, extra: readonly IntakeProble
   }
   if (reportProblems([...res.problems, ...extra], notice)) return
   if (notice) {
-    useUiStore.getState().setStatus(notice, 'done')
+    // 要用户核对的提示不配 ✓
+    useUiStore.getState().setStatus(notice, 'info')
     return
   }
   reportPlaced(res.placed)

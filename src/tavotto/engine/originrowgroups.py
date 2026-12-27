@@ -188,8 +188,6 @@ def scatter(raw, start, stop, ids, record):
     if (
         center[44:48] != (bytes.fromhex("41000200") if prediction else bytes.fromhex("11000200"))
         or center[20:44] != opju.AUTO_COLOR * 6
-        or center[10:12] != center[12:14]
-        or center[12:14] != center[14:16]
         or center[1:3] != bytes(2)
         or center[6:9] != bytes(3)
     ):
@@ -198,6 +196,11 @@ def scatter(raw, start, stop, ids, record):
         column=result.columns[62], colors=[opju.color(body, slot + 4 * i) for i in range(count)]
     )
     ellipse = None
+    # The centroid settings keep one pen per line kind: spokes, then prediction
+    # ellipses. Origin 2027 draws each from its own word.
+    pen = 12 if prediction else 10
+    width = opju.uint16(center, pen) / 500
+    pen_offset = at + 12 + pen  # ``at`` is reused below
     if prediction:
         levels = struct.unpack_from("<3d", center, 56)
         if (
@@ -215,11 +218,11 @@ def scatter(raw, start, stop, ids, record):
         ):
             raise opju.OriginFormatError("Unknown scatter symbol sequence")
         group["symbols"] = dict(markers=column_markers()[:10], sequence_length=n)
-        ellipse = dict(level=levels[0] / 100, linewidth=opju.uint16(center, 14) / 500)
+        ellipse = dict(level=levels[0] / 100, linewidth=width)
     else:
-        group["spokes"] = dict(center="mean", linewidth=opju.uint16(center, 12) / 500)
+        group["spokes"] = dict(center="mean", linewidth=width)
         group["symbols"] = dict(fixed_shape=opju.MARKERS[record[23]], markers=filled_markers())
-    return group, frame, slot, ellipse
+    return group, frame, slot, ellipse, pen_offset
 
 
 def archived_scatter_series(current, archived):

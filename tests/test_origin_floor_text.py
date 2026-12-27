@@ -120,8 +120,6 @@ def test_a_background_on_the_floor_title_survives_a_saved_copy(project):
     edits = imported["overrides"] + [
         dict(gid=GID, prop="bbox_visible", value=True),
         dict(gid=GID, prop="bbox_facecolor", value="#ffcc00"),
-        # 底框无边线：默认的黑色 0 宽边线重开后读作无边线，回读核对会整份拒绝（与底面无关）。
-        dict(gid=GID, prop="bbox_edgecolor", value="none"),
     ]
     hot = _render(client, chart, edits, file=asset)
     assert "fill: #ffcc00" in _group(hot["svg"], GID)
@@ -130,4 +128,22 @@ def test_a_background_on_the_floor_title_survives_a_saved_copy(project):
     again, reopened = _open(client, read_origin_copy(saved.get_json()), "again")
     cold = _render(client, reopened["chart"], reopened["overrides"], file=again)
     assert "fill: #ffcc00" in _group(cold["svg"], GID)
+    assert _box(cold, cold["svg"]) == pytest.approx(_box(hot, hot["svg"]), abs=0.5)
+
+
+@pytest.mark.parametrize("text", ["Depth title\nsecond line", "Depth\na much longer line\nthree"])
+def test_a_floor_title_of_several_lines_is_written(project, text):
+    client, _ = project
+    asset, imported = _open(client)
+    chart = imported["chart"]
+    edits = imported["overrides"] + [dict(gid=GID, prop="text", value=text)]
+    hot = _render(client, chart, edits, file=asset)
+    saved = post_origin_copy(client, asset, imported, chart=chart, patches=edits, render=hot)
+    assert saved.status_code == 201, saved.get_json()
+    assert "not_saved" not in saved.get_json(), saved.get_json()["not_saved"]
+    assert not saved.get_json().get("nothing_written")
+    again, reopened = _open(client, read_origin_copy(saved.get_json()), "again")
+    cold = _render(client, reopened["chart"], reopened["overrides"], file=again)
+    element = next(e for e in cold["manifest"]["elements"] if e["gid"] == GID)
+    assert {f["prop"]: f.get("value") for f in element["editable"]}["text"] == text
     assert _box(cold, cold["svg"]) == pytest.approx(_box(hot, hot["svg"]), abs=0.5)

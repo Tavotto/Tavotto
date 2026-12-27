@@ -669,7 +669,8 @@
     "r_no_plot_drawn": "Das Skript wurde ausgeführt, hat aber kein ggplot-Diagramm gezeichnet. Speichern Sie den Plot in einer Variablen, z. B. p <- ggplot(...), und versuchen Sie es erneut.",
     "reserved_name": "Dieser Name ist für {{product}} reserviert. Wählen Sie bitte einen anderen.",
     "figure_snapshot_invalid": "Die Bearbeitungsquelle dieser Abbildung ist ungültig, daher wurde sie nicht gespeichert.",
-    "schema_too_new": "Dieses Layout verwendet Funktionen einer neueren Version von {{product}}. Aktualisieren Sie die App bitte und öffnen Sie das Layout dann erneut."
+    "schema_too_new": "Dieses Layout verwendet Funktionen einer neueren Version von {{product}}. Aktualisieren Sie die App bitte und öffnen Sie das Layout dann erneut.",
+    "origin_copy_page_failed_render": "Die Diagrammseite {{page}} konnte nicht gerendert werden. Versuchen Sie es erneut und speichern Sie dann noch einmal."
   },
   "engine": {
     "apply": "Anwenden",

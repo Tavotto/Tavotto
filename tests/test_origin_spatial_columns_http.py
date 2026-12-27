@@ -12,6 +12,7 @@ import pytest
 
 from support.origin_http import (
     import_origin_page,
+    noted_origin_copy,
     post_origin_binding,
     post_origin_copy,
     read_origin_copy,
@@ -243,7 +244,7 @@ def test_archived_spatial_grid_preview_and_shared_native_switch(project, monkeyp
         el["editable"] for el in hot["manifest"]["elements"] if el["gid"] == "axes_0"
     )
     assert next(f["value"] for f in axis_fields if f["prop"] == "grid_alpha") == 0
-    assert response.status_code == 409
+    noted_origin_copy(response, ("axes_0", "grid_alpha", "unsupported"))
     assert original_path.read_bytes() == original_asset
     assert m._origin_archive(original_sha).read_bytes() == source
 
@@ -411,8 +412,7 @@ def test_floating_xyz_bars_match_viewer_after_shared_edits_and_native_copy(proje
     shown = panel["overrides"]
     hot = _render(client, chart, shown, file=file)
     response = post_origin_copy(client, file, panel, chart=chart, patches=shown, render=hot)
-    assert response.status_code == 409
-    assert "spacing" in response.get_json()["params"]["detail"]
+    noted_origin_copy(response, ("Book1_A", "cells", "unsupported"))
 
 
 @pytest.mark.parametrize("old_panel", [False, True])

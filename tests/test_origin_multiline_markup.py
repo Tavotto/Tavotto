@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from support.origin_http import post_origin_copy, read_origin_copy
+from support.origin_http import assert_saved_or_listed, post_origin_copy, read_origin_copy
 from tavotto.engine import chartprofile, originchart, origintext, originwrite, svgchart
 from tavotto.engine.opju import OriginFormatError
 from test_chart_native_api import _render, project as _native_project
@@ -259,8 +259,8 @@ def test_the_editable_text_of_a_mixed_note_is_drawn_run_by_run(project):
     [
         (MARKUP, "Size", "alpha\nbeta)", 201),
         # Lines around a script follow the saved size, which the kept box cannot
-        # confirm after replay: refused rather than saved somewhere else.
-        (RICH, "Lines", "A\nα$_{1}$\nnote", 409),
+        # confirm after replay: the size is saved and the changed picture is listed.
+        (RICH, "Lines", "A\nα$_{1}$\nnote", None),
     ],
 )
 def test_a_new_size_on_a_mixed_note_reopens_or_is_refused(project, sample, page, text, status):
@@ -272,9 +272,7 @@ def test_a_new_size_on_a_mixed_note_reopens_or_is_refused(project, sample, page,
     saved = post_origin_copy(
         client, file, opened, chart=opened["chart"], patches=patches, render=hot
     )
-    assert saved.status_code == status, saved.get_json()
-    if status != 201:
-        return
+    assert saved.status_code == 201, saved.get_json()
     again = client.post(
         f"/api/assets/import?name=again.opju&page={page}", data=read_origin_copy(saved.get_json())
     ).get_json()
@@ -284,6 +282,15 @@ def test_a_new_size_on_a_mixed_note_reopens_or_is_refused(project, sample, page,
         again["imported_chart"]["overrides"],
         file=again["id"],
     )
+    if status is None:
+        # The list names the note that is drawn differently, and only that.
+        base = _render(client, opened["chart"], opened["overrides"], file=file)
+        listed = assert_saved_or_listed(hot, base, cold, saved.get_json()["not_saved"])
+        assert listed == [(gid, "geometry", "mismatch")]
+        element = next(e for e in cold["manifest"]["elements"] if e["gid"] == gid)
+        size = {e["prop"]: e.get("value") for e in element["editable"]}
+        assert size["fontsize"] == 40
+        return
     # The source identifiers name the file, which the copy changed.
     assert re.sub(r"tvsrc_\w+", "", hot["svg"]) == re.sub(r"tvsrc_\w+", "", cold["svg"])
 

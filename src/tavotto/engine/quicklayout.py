@@ -25,6 +25,7 @@ from typing import Callable
 from . import (
     interference,
     layoutdemand,
+    layoutfonts,
     layoutintent,
     license as engine_license,
     preflight as preflight_mod,
@@ -153,6 +154,8 @@ class Panel:
     projection_failed: set = field(default_factory=set)
     #: 等比组图在外层改图幅之前，各主轴绘图区的实际宽高（mm）。
     initial_plots: dict[str, tuple[float, float]] = field(default_factory=dict)
+    # 只差轴文字边距的小图，等整版排好后按实测复查。
+    pending_margin: tuple[dict, list[tuple[str, str]]] | None = None
     #: 装着的是旧版组件（`_modern` 为假）：这一次按旧判据走
     legacy: bool = False
 
@@ -416,10 +419,10 @@ def _adopt_render(p: Panel, resp: dict) -> None:
 # 大图幅先等比缩小（ADR 0199，2026-12-25 修订）
 # ---------------------------------------------------------------------------
 #: 缩小后正文字号（各文字字号的中位数）停在这里，不再往下缩
-DOWNSCALE_FONT_PT = 7.0
+DOWNSCALE_FONT_PT = layoutfonts.BODY_PT
 #: 单个文字缩小后的下限（原来就更小的不放大）：再小读不清，也躲开 matplotlib 3.11 用 macOS 自带 Helvetica
 #: 画极小字时的「failed to load glyph」
-DOWNSCALE_MIN_FONT_PT = 6.0
+DOWNSCALE_MIN_FONT_PT = layoutfonts.MIN_PT
 #: 只差这么一点就不动（正常图幅的图照旧，不碰用户的字号线宽）
 DOWNSCALE_MIN = 0.85
 #: 以 pt 计、要跟着图幅一起缩的属性：角色 → 属性。图例内部的间距是字号的倍数，跟着字号走，不列
@@ -1296,7 +1299,7 @@ def _script_boxes(p: Panel, target: float) -> dict[str, list[float]]:
     """反复点击时只把脚本原样用作形变的参考，行列与相对位置仍按眼前的图认。
 
     已有图幅覆盖时，当前图可能刚被上一次排版拉高了一倍。旧清单缺原值就按首次渲染量。
-    position 是图幅分数，原宽高也要来自同一份原样。这里只用宽高与并集尺寸，无须翻转 Y。
+    position 是图幅分数，原宽高也要来自同一份原样。保留 Y 向上的毫米框，认列组时才翻转。
     """
     if not any(x.get("gid") == "figure" and x.get("prop") == "size_mm" for x in p.base):
         return {}
@@ -1340,8 +1343,7 @@ def _source_plot(p: Panel, target: float) -> list[float]:
     return [round((x1 - x0) * p.size_mm[0], 4), round((y1 - y0) * p.size_mm[1], 4)]
 
 
-def _source_axes(p: Panel, a: quicklayoutfig.Analysis, target: float) -> dict[str, list[float]]:
-    boxes = _script_boxes(p, target)
+def _source_axes(p: Panel, a: quicklayoutfig.Analysis, boxes: dict) -> dict[str, list[float]]:
     sizes = {}
     for m in a.mains:
         if m.gid in boxes:
@@ -1450,7 +1452,86 @@ def _looks_same(p: Panel, before: dict | None) -> bool:
     )
 
 
-def _spec_fix(p: Panel, profile: dict) -> None:
+def _match_axis_fonts(panels: list[Panel], profile: dict) -> dict[str, dict[str, float]]:
+    protected = {
+        p.key
+        for p in panels
+        if any(
+            x.get("prop") in ("fontsize", "tick_fontsize", "title_fontsize")
+            for x in (*p.base, *p.patches)
+        )
+    }
+    inputs = {p.key: (p.manifest or {}, _main_axes(p.manifest or {})) for p in panels}
+    return layoutfonts.match(inputs, profile, protected)
+
+
+def _spec_with_fonts(p: Panel, profile: dict, targets: dict, had: dict) -> None:
+    """和第一轮规范修正共用一次重画。热态没有落实、引入新冲突时恢复原来的修正。"""
+    if not targets:
+        _spec_fix(p, profile)
+        return
+    previous = p.patches
+    for gid, size in targets.items():
+        p.patches = _upsert(p.patches, gid, "fontsize", size)
+    _spec_fix(p, profile)
+    if (
+        p.specfix_ok
+        and layoutfonts.applied(p.manifest or {}, targets)
+        and not _fresh(_clashes(p.manifest), had)
+    ):
+        return
+    p.patches = previous
+    _spec_fix(p, profile)
+
+
+def _margin_targets(manifest: dict, profile: dict) -> list[tuple[str, str]]:
+    """第一轮只改图幅。简单图的轴文字暂时放不下，可等第二轮一起摆轴。"""
+    axes = _main_axes(manifest)
+    if len(axes) != 1 or axes[0].get("position_locked"):
+        return []
+    axis = axes[0]["gid"]
+    labels = set()
+    for el in manifest.get("elements") or ():
+        role = el.get("role")
+        if role in ("legend", "colorbar", "axes3d", "text", "title"):
+            return []
+        if role == "axes" and el["gid"] != axis:
+            return []
+        if role in ("axis_label", "ticklabel") and interference.owner_axes(el["gid"]) == axis:
+            labels.add(el["gid"])
+    targets = specfix.select(specfix.all_issues(manifest, profile, 1.0), None)
+    if all(rule == "element-outside-figure" and gid in labels for rule, gid in targets):
+        return targets
+    return []
+
+
+def _check_margin(p: Panel, profile: dict) -> bool:
+    if not p.pending_margin:
+        return False
+    # 复用规范修正本来的判据，核查最后一次重画。旧组件没挪、仍出界或有新冲突
+    # 都不算修成。这里不再落任何覆盖，整页对齐、碰撞与边距也已经逐轮检查过。
+    contract, targets = p.pending_margin
+    result = specfix.verdict(
+        contract, p.manifest or {}, profile, scale=1.0, targets=targets, patches=p.patches
+    )
+    # 第一轮分行后，相邻图的刻度可能让求解器重新指定这一行的尺寸。
+    # 图幅是唯一计划中的属性变化。最终覆盖、外框和渲染回读三者须一致。
+    requested = [
+        x.get("value") for x in p.patches if x.get("gid") == "figure" and x.get("prop") == "size_mm"
+    ]
+    measured = (p.manifest or {}).get("size_mm")
+    sizes = [*requested, p.box[2:], measured]
+    p.specfix_ok = (
+        bool(result.get("ok"))
+        and len(requested) == 1
+        and all(isinstance(s, list) and len(s) == 2 and _finite(*s) and min(s) > 0 for s in sizes)
+        and all(max(d) - min(d) <= BOX_STABLE_MM for d in zip(*sizes, strict=True))
+    )
+    p.pending_margin = None
+    return p.specfix_ok
+
+
+def _spec_fix(p: Panel, profile: dict, *, wait_for_axis=False) -> None:
     """改过图幅之后按规范修（scale = 1：图框与图幅等大），复用 specfix，不另写判据（ADR 0199 §二）。
 
     specfix 一次修整张图，任何一条冲突就整张不改。整张没修成时退一步按规则逐组修——与用户在问题面板里
@@ -1472,6 +1553,25 @@ def _spec_fix(p: Panel, profile: dict) -> None:
     def run(only):
         return specfix.transaction(current, p.patches, 1.0, profile, only)
 
+    p.pending_margin = None
+    if (
+        wait_for_axis
+        and not p.equal_aspect
+        and len(p.patches) == 1
+        and p.patches[0].get("gid") == "figure"
+        and p.patches[0].get("prop") == "size_mm"
+    ):
+        # 只量一次。若还有字号、线宽等待修项，常规事务也从同一个干净的热态开始。
+        response = current(p.patches)
+        _adopt_render(p, response)
+        measured = response["manifest"]
+        if targets := _margin_targets(measured, profile):
+            contract = specfix.build_contract(
+                measured, profile, scale=1.0, base_patches=p.patches, planned=p.patches
+            )
+            p.pending_margin = (contract, targets)
+            p.specfix_ok = None
+            return
     out = run(None)
     if out.get("ok") and isinstance(out.get("patches"), list):
         p.patches = list(out["patches"])
@@ -2139,6 +2239,7 @@ def plan(
     profile: dict,
     label_pt: float,
     fix_spec: bool = True,
+    match_axis_text: bool = False,
     columns: int | None = None,
     canvas: str = "fit",
     ratios: dict | None = None,
@@ -2264,6 +2365,7 @@ def plan(
     def first_render(p: Panel) -> set[str]:
         phase_of[id(p)] = "b0"
         p.patches = list(p.base)
+        p.pending_margin = None
         _render(p, p.patches)
         had[p.key] = _clashes(p.manifest)
         original[p.key] = p.manifest
@@ -2283,7 +2385,9 @@ def plan(
     start: dict[str, list] = {}  # 各图的起点：原来的覆盖，大图幅的另加等比缩小
     _each(panels, first_render, bind)
     base_box = {p.key: list(p.box) for p in panels}
-    base_inner = {p.key: _inner_widths(p.manifest) for p in panels}
+    base_inner = {
+        p.key: _inner_widths(p.manifest) if p.legacy else _initial_widths(p, tw) for p in panels
+    }
     source_plots = (
         {p.key: _source_plot(p, tw) for p in panels}
         if modern and columns is None and not ratios and not intent
@@ -2291,6 +2395,7 @@ def plan(
     )
     own_labels = {p.key for p in panels if _has_own_labels(p.manifest)}
     needs = _space_needs(original) if source_plots else {}
+    font_targets = _match_axis_fonts(panels, profile) if fix_spec and match_axis_text else {}
 
     # 一张含等比例轴的组图占了整行时，外层只会按原始宽高比缩放，可能挤掉
     # 多排坐标轴之间的刻度和序号。只在自动适应内容时允许它按需回报高度。
@@ -2418,10 +2523,14 @@ def plan(
             def advance(p: Panel, rnd: int = rnd) -> set[str]:
                 changed: set[str] = set()
 
-                def spec_fix() -> None:
+                def spec_fix(*, initial=False) -> None:
                     phase_of[id(p)] = "spec"
                     before = {(x.get("gid"), x.get("prop")): x.get("value") for x in p.patches}
-                    _spec_fix(p, profile)
+                    targets = font_targets.get(p.key) if initial else None
+                    if initial and not targets and needs.get(p.key, 5) <= 2:
+                        _spec_fix(p, profile, wait_for_axis=True)
+                    else:
+                        _spec_with_fonts(p, profile, targets or {}, had[p.key])
                     for x in p.patches:
                         k = (x.get("gid"), x.get("prop"))
                         if k not in before or before[k] != x.get("value"):
@@ -2432,13 +2541,13 @@ def plan(
                 if verified.get(p.key) == p.patches:
                     return changed
 
-                def respec() -> None:
-                    spec_fix()
+                def respec(*, initial=False) -> None:
+                    spec_fix(initial=initial)
                     if p.legacy:  # 旧组件：照原来的做法，修完一律重画一次再量
                         _render(p, p.patches)
 
                 if rnd == 1 and do_spec:
-                    respec()
+                    respec(initial=True)
                 else:
                     phase_of[id(p)] = f"round{rnd}"
                     _render(p, p.patches)
@@ -2852,6 +2961,9 @@ def plan(
         for p in panels:
             p.box = [p.box[0], round(p.box[1] + down, 4), *p.box[2:]]
         labels = [{**x, "y": round(x["y"] + down, 3)} for x in labels]
+    for p in panels:
+        if _check_margin(p, profile):
+            spec_changed.add("other")
     notes = [{"code": "columns_reduced", "ref": "", "count": reduced}] if reduced else []
     notes += [{"code": "equal_aspect", "ref": p.key} for p in panels if p.equal_aspect]
     # 单图里的文字仍挤着：照排，点名说一声
@@ -2915,6 +3027,17 @@ def _inner_widths(manifest: dict | None) -> dict[str, float]:
         return {m.gid: m.plot[2] - m.plot[0] for m in quicklayoutfig.analyze(manifest or {}).mains}
     except ValueError:
         return {}
+
+
+def _initial_widths(p: Panel, target: float) -> dict[str, float]:
+    """加列的半宽下限以脚本为准。上次已经缩窄的图不能再按现宽减半。"""
+    measured = _inner_widths(p.manifest)
+    if len(measured) < 2 or not p.base:
+        return measured
+    boxes = _script_boxes(p, target)
+    if not all(gid in boxes for gid in measured):
+        return measured
+    return {gid: boxes[gid][2] for gid in measured}
 
 
 def _numbered_labels(manifest: dict | None) -> list[quicklayoutfig.Label]:
@@ -3307,7 +3430,8 @@ def _arrange_figure(
     # tight_layout / constrained_layout 会随字号重新布置主轴，参考比例应来自缩放前。
     # 已定框的组图也要给原始宽高。外框、顺序和分组照当前图走，
     # 否则等比例图旁的普通轴每点一次就以上次变形后的尺寸为基准。
-    source_plots = _source_axes(panel, a, tw) if modern else {}
+    script_boxes = _script_boxes(panel, tw) if modern else {}
+    source_plots = _source_axes(panel, a, script_boxes) if modern else {}
     needs = layoutdemand.measure(original, _main_axes(original)).axes if modern and not solo else {}
     fitted = {}
     if (
@@ -3323,8 +3447,10 @@ def _arrange_figure(
     if downscaled:
         a = quicklayoutfig.analyze(panel.manifest or {})
     main_set = {m.gid for m in a.mains}
-    # 列组按原图认一次、各轮不变；旧组件不认 `col_class`（没有回执）= 照旧列数相同就逐列对齐，验收也照旧
-    classes = quicklayoutfig.column_classes(a)
+    # 原来的列组只认一次。旧组件不认 `col_class` 时，列数相同就逐列对齐，验收也照旧。
+    original_classes = quicklayoutfig.column_classes(a, script_boxes)
+    opposed = quicklayoutfig.opposing_columns(a, source_plots, needs)
+    classes = opposed or original_classes
     subrows = quicklayoutfig.find_subrows(a.mains) if modern else []
     min_width: dict[str, float] = {}
     min_height: dict[str, float] = {}
@@ -3370,6 +3496,10 @@ def _arrange_figure(
     if sent_mode != "canvas":
         lh = 0.0
     for rnd in range(1, MAX_ROUNDS + 1):
+        if opposed and (min_width or min_height):
+            # 实测刻度拥挤后不再按疏密拆列。退回原列组，让同一列的其他行
+            # 一起为刻度留量；验收也不再要求参照图比相邻的重点图窄。
+            classes, opposed = original_classes, None
         refs = {m.gid: f"e{i + 1}" for i, m in enumerate(a.mains)}
         lab_refs = {lab.gid: f"l{i + 1}" for i, lab in enumerate(a.labels)}
         groups = {g: i for i, g in enumerate(dict.fromkeys(a.group_of[m.gid] for m in a.mains))}
@@ -3558,6 +3688,7 @@ def _arrange_figure(
             canvas_labels=canvas_rects,
             uniform_labels=not varied,
             classes=classes if result.get("col_class") is True else None,
+            opposed=bool(opposed),
             label_grid=result.get("label_grid") is True,
             subrows=subrows if result.get("subrows") is True else None,
         )

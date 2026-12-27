@@ -62,6 +62,7 @@ METRIC_FOLD = {
     "scale": "scale",
     "align_left": "align",
     "align_top": "align",
+    "align_right": "align",
     "align_bottom": "align",
     "subrows": "align",  # 小行的左右关系未保留，仍归入同一个对齐标记
 }
@@ -74,6 +75,7 @@ METRIC_OTHER = (
     "label_offset",
     "legend_overlap",
     "clash",
+    "row_focus",
 )
 UNMET_PROPS = tuple(f"unmet_{c}" for c in (*METRIC_CLASSES, "other"))
 
