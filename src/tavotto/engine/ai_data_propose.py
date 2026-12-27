@@ -1205,7 +1205,8 @@ def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
 
 def _unread_pair_rows(values: adf.DataSummary, recipe) -> list[dict]:
     """编号坐标表里配不成对、没画的纵轴列：有数的行照实报未计入。用户自己点了别的列时不报。"""
-    used = {*recipe.y, *recipe.stack}
+    # 转成长表后 `y` 是合成的值列：点的是哪几列看 `stack`
+    used = set(recipe.stack or recipe.y)
     if not used <= {y for _, y in recipe_mod.indexed_readable(values)}:
         return []
     at = [values.columns.index(c) for c in recipe_mod.indexed_unread(values)]

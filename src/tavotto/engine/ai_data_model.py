@@ -64,7 +64,7 @@ def _column(name: str, c: adf.ColumnSummary, sample_cap: int) -> dict:
 
 
 def _table(t: adf.TableEntry, sample_cap: int) -> dict:
-    s = t.summary
+    s = adf.outbound_summary(t.summary)
     out: dict = {
         "table": _clip(t.path, MAX_NAME_CHARS),
         "sheet": None if t.sheet is None else _clip(t.sheet, MAX_NAME_CHARS),

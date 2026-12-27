@@ -5267,7 +5267,8 @@ def _value_label(recipe, summary) -> str:
         stem = recipe_mod.stack_x_name(recipe.stack, summary)
         if stem == "x":
             return _shared_label(recipe.stack, summary)
-        unit = adf.shared_row_unit(recipe.stack, summary) if adf.unit_key(stem) is None else None
+        named = adf.unit_key(stem) is not None or adf._NAME_BRACKET.search(stem)
+        unit = None if named else adf.shared_row_unit(recipe.stack, summary)
         return f"{stem} ({unit})" if unit else adf.axis_label(stem)
     if recipe.stack_err:  # 几个系列各带误差列：共同的量名写成轴标题；没有就留空，不写合成的 `value`
         return _shared_label(recipe.stack, summary)
