@@ -47,9 +47,12 @@ test('多图排版可以单独关掉字号协调，重新打开规范修正仍�
 
   // 关着的选择跟着本机走：新建（换到另一张）画布、整页重新打开之后仍是关的。
   await page.keyboard.press('Escape')
+  const tabs = page.locator('[data-canvas-tab]')
+  await expect(tabs).toHaveCount(1)
+  const original = await tabs.getAttribute('data-canvas-tab')
   await page.locator('[data-new-canvas-tab]').click()
-  await expect(page.locator('[data-canvas-tab]')).toHaveCount(2)
-  await page.locator('[data-canvas-tab]').first().click()
+  await expect(tabs).toHaveCount(2)
+  await page.locator(`[data-canvas-tab="${original}"]`).click()
   // 切画布的那一下工具条在重画，刚点开的菜单可能又被收起；点到菜单真的开着为止。
   await expect(async () => {
     if (!(await axis.isVisible())) await menu.click()
