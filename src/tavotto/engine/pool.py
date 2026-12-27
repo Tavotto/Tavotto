@@ -3483,6 +3483,9 @@ def _store_build_metadata(
     worker.last_build_descriptors = list(response.get("descriptors") or [])
     worker.last_build_pdf_pages = list(response.get("pdf_pages") or [])
     worker.last_build_runtime = _runtime_of(response)
+    seen = response.get("replay_inputs")
+    #: 导出重放判依赖看全了没有（`figcapture.InputObserver.replay_inputs`）；没带 = 当作看不全
+    worker.last_build_replay_inputs = seen if isinstance(seen, dict) else None
     diagnostics = response if diagnostics is None else diagnostics
     attempts = diagnostics.get("redirected_write_attempts")
     worker.last_build_redirected_write_attempts = attempts if isinstance(attempts, list) else None

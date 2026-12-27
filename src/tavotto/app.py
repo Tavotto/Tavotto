@@ -6031,6 +6031,20 @@ def _replay_may_run(root: str, script: str, asset_ids: list[str]) -> bool:
     )
 
 
+def _replay_digest(path: Path, state) -> str | None:
+    """项目外的依赖再带一份内容摘要（大文件只靠状态）：Windows 上 `ctime` 是创建时间，只比状态会漏掉
+    保留了大小与时间戳的改写。"""
+    if state is None or state[0] > engine_figcapture.INPUT_OBSERVER_HASH_LIMIT:
+        return None
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _replay_unchanged(path: Path, recorded) -> bool:
+    state, digest = recorded
+    now = _replay_file_state(path)
+    return now == state and (digest is None or _replay_digest(path, now) == digest)
+
+
 def _replay_file_state(path: Path):
     try:
         stat = path.stat()
@@ -6078,7 +6092,7 @@ class _ReplayHolder:
             and self.key == key
             and self.stamp is not None
             and self.worker.alive()
-            and all(_replay_file_state(base / rel) == v for rel, v in self.stamp.items())
+            and all(_replay_unchanged(base / rel, v) for rel, v in self.stamp.items())
         ):
             return self.worker
         self.close()
@@ -6086,7 +6100,7 @@ class _ReplayHolder:
             job.check_cancelled()
         try:
             job.check_cancelled()
-            before = _replay_file_state(base / script_rel)
+            before, started = _replay_file_state(base / script_rel), time.time_ns()
             worker = spawn()
         except BaseException:
             _REPLAY_LOCK.release()
@@ -6108,18 +6122,20 @@ class _ReplayHolder:
             if isinstance(exc, engine_pool.WorkerError) and not job.cancelled:
                 self.failed[key] = (before, exc)
             raise
-        self.stamp = self._dependencies(worker, base, script, script_rel, before)
+        self.stamp = self._dependencies(worker, base, script, script_rel, before, started)
         return worker
 
     @staticmethod
-    def _dependencies(worker, base: Path, script: str, script_rel: str, before):
-        """这次运行依赖的文件此刻的状态：脚本、import 到的项目内模块、读到的数据、写死的相对路径
-        （当时不在的也记，后来出现就算变了）。观察清单被截断、或运行途中就变过（对不上 worker 自报的
-        摘要）回 None。"""
+    def _dependencies(worker, base: Path, script: str, script_rel: str, before, started_ns):
+        """这次运行依赖的东西此刻的状态：脚本、import 到的模块、读过与列过的路径（项目内外）、写死的
+        相对路径（当时不在的也记，后来出现就算变了）。**看不全就回 None，不给下一张图复用**：起了子进程、
+        连过网络、载入了在 C 层读文件的库、清单被截断、worker 没报，或运行途中就变过。"""
         try:
             receipt = _execution_receipt(worker, script)
             inputs = receipt.inputs or {}
-            if inputs.get("truncated"):
+            seen = getattr(worker, "last_build_replay_inputs", None)
+            if seen is None or seen.get("blind") or inputs.get("truncated"):
+                LOG.info("replay worker not reusable: %s: %s", script, seen and seen.get("blind"))
                 return None
             observed = dict(receipt.observed_files())
             observed.update((m["path"], m.get("sha256")) for m in inputs.get("local_modules") or [])
@@ -6133,16 +6149,35 @@ class _ReplayHolder:
                 script_rel,
                 *observed,
                 *(binding.get("expected") or {}),
-                *(str(literal_base / lit) for lit in binding.get("missing") or []),
+                *(
+                    str(literal_base / lit)
+                    for key in ("missing", "outside")
+                    for lit in binding.get(key) or []
+                ),
             }
-            stamp = {rel: _replay_file_state(base / rel) for rel in paths}
+            stamp = {rel: (_replay_file_state(base / rel), None) for rel in paths}
             for rel, digest in observed.items():
                 if digest and hashlib.sha256((base / rel).read_bytes()).hexdigest() != digest:
                     return None
+            project = base.resolve()
+            own = Path(worker.base).resolve()
+            for name in seen.get("paths") or []:
+                path = Path(name)
+                if path.is_relative_to(own):
+                    continue  # 这个一次性 worker 自己的沙盒与产物目录
+                state = _replay_file_state(path)
+                digest = None
+                if not path.is_relative_to(project):
+                    # 项目外的没有 worker 自报的摘要可对：这次运行开始之后动过就不算数
+                    if path.is_file():
+                        if state[1] >= started_ns:
+                            return None
+                        digest = _replay_digest(path, state)
+                stamp[name] = (state, digest)
         except (OSError, ValueError) as exc:
             LOG.info("replay dependencies unreadable: %s: %s", script, exc)
             return None
-        return stamp if stamp[script_rel] == before else None
+        return stamp if stamp[script_rel][0] == before else None
 
 
 _JOB_REPLAY: contextvars.ContextVar[_ReplayHolder | None] = contextvars.ContextVar(

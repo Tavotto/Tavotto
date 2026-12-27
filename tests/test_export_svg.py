@@ -9,6 +9,7 @@ import os
 import shutil
 import sys
 import threading
+import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from types import SimpleNamespace
@@ -3617,3 +3618,71 @@ def test_a_pending_style_change_never_runs_a_disk_figures_script(project, monkey
     ).get_json()
     assert body["status"] == "failed" and "awaiting recovery" in json.dumps(body), body
     assert not started
+
+
+def _unseen_project(client, root, body):
+    (root / "plot.py").write_text(
+        "import matplotlib.pyplot as plt\n\ndef main():\n"
+        "    fig, ax = plt.subplots(figsize=(3, 2))\n"
+        + "".join(f"    {line}\n" for line in body.split("\n"))
+        + '    ax.plot([0, 1], [0, 1])\n    fig.savefig("F.pdf")\n',
+        encoding="utf-8",
+    )
+    source = run_script(client)
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    return source
+
+
+@pytest.mark.parametrize("how", ["absolute", "relative", "os_open", "listing", "module"])
+def test_replay_worker_is_not_reused_after_an_input_outside_the_project_changes(
+    project, tmp_path, how
+):
+    client, root = project
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    data = shared / "data.csv"
+    data.write_text("1\n", encoding="utf-8")
+    (shared / "outside_helper.py").write_text("SHIFT = 1\n", encoding="utf-8")
+    body = {
+        "absolute": f"open({str(data)!r}).read()",
+        "relative": 'open("../shared/data.csv").read()',
+        "os_open": f"import os\nos.close(os.open({str(data)!r}, os.O_RDONLY))",
+        "listing": f"import os\nos.listdir({str(shared)!r})",
+        "module": f"import sys\nsys.path.append({str(shared)!r})\nimport outside_helper",
+    }[how]
+    if how == "relative":
+        # 沙盒的只读回退不出项目：相对路径读到项目外只在「脚本目录里运行」时成立
+        workdir.set_mode(root, workdir.MODE_PROJECT)
+    source = _unseen_project(client, root, body)
+    old = time.time() - 60
+    for path in shared.iterdir():
+        os.utime(path, (old, old))
+    with m._replay_scope():
+        worker = _replay_take(source)
+        assert _replay_take(source) is worker
+        if how == "listing":
+            (shared / "new.csv").write_text("2\n", encoding="utf-8")
+        else:
+            target = shared / "outside_helper.py" if how == "module" else data
+            target.write_text("SHIFT = 222\n", encoding="utf-8")
+        assert _replay_take(source) is not worker
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        'import subprocess, sys\nsubprocess.run([sys.executable, "-c", ""])',
+        'import socket\ntry:\n    socket.getaddrinfo("localhost", 80)\nexcept OSError:\n    pass',
+        "import h5py",
+    ],
+    ids=["subprocess", "network", "native_io"],
+)
+def test_replay_worker_is_not_reused_when_an_input_cannot_be_checked(project, body):
+    client, root = project
+    # 不装 h5py 也要能测「载入了 C 层读文件的库」这条
+    (root / "h5py.py").write_text("", encoding="utf-8")
+    source = _unseen_project(client, root, body)
+    with m._replay_scope():
+        worker = _replay_take(source)
+        assert _replay_take(source) is not worker
+        assert not worker.alive()
