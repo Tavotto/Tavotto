@@ -1288,6 +1288,16 @@
         "unsure": "Пока неизвестно",
         "independent": "Нет, это разные объекты",
         "paired": "Да, это одни и те же объекты"
+      },
+      "sketch": {
+        "design": {
+          "independent": "Разные образцы",
+          "repeated": "Один образец"
+        },
+        "pairing": {
+          "independent": "Разные объекты",
+          "paired": "Те же объекты"
+        }
       }
     },
     "aiChoice": {

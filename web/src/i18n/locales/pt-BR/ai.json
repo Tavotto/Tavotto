@@ -1263,6 +1263,16 @@
         "unsure": "Ainda não sei",
         "independent": "Não, indivíduos diferentes",
         "paired": "Sim, os mesmos indivíduos"
+      },
+      "sketch": {
+        "design": {
+          "independent": "Amostras diferentes",
+          "repeated": "Mesma amostra"
+        },
+        "pairing": {
+          "independent": "Sujeitos diferentes",
+          "paired": "Mesmos sujeitos"
+        }
       }
     },
     "aiChoice": {

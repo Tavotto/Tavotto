@@ -11,6 +11,7 @@ import { journalCatalogUi } from '@/lib/journalUi'
 import { currentProjectId } from '@/lib/session'
 import { previewOf } from '@/lib/dataFigureAdapter'
 import { confirmStateOf, ERROR_KINDS } from '@/lib/dataConfirm'
+import { ConfirmPicker } from './ConfirmPicker'
 import { dataFigureEpoch, overviewKeyOf, useDataFigureStore, type ConfirmKey, type RoleKey } from '@/store/dataFigureStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useJournalCatalogStore } from '@/store/journalCatalogStore'
@@ -366,12 +367,39 @@ export function DataPanel() {
         </div>
       )}
       {(pendingError || pendingDesign) && (
-        <div data-data-confirm className="mt-3 flex flex-col gap-1">
+        <div data-data-confirm className="mt-3 flex flex-col gap-2">
           <p data-data-confirm-title className="flex h-6 items-center type-caption">
             {t('dataFigureV2.confirm.title')}
           </p>
-          {pendingError && confirmRow('error', ERROR_KINDS, errorNow!, false)}
-          {pendingDesign && confirmRow('design', designOptions, 'unsure', false)}
+          {pendingError && (
+            <div data-data-role="error">
+              <ConfirmPicker
+                topic="error"
+                label={t('dataFigureV2.confirm.error')}
+                now={errorNow}
+                nowLabel={errorNow && !(ERROR_KINDS as readonly string[]).includes(errorNow) ? optLabel(errorNow) : undefined}
+                disabled={busy}
+                options={ERROR_KINDS.map((k) => ({ value: k, label: optLabel(k), short: optLabel(k) }))}
+                onConfirm={confirm('error')}
+              />
+            </div>
+          )}
+          {pendingDesign && (
+            <div data-data-role="design">
+              <ConfirmPicker
+                topic={designTopic}
+                label={t(`dataFigureV2.confirm.${designTopic}`)}
+                now="unsure"
+                disabled={busy}
+                options={designOptions.map((v) => ({
+                  value: v,
+                  label: optLabel(v, 'design'),
+                  short: v === 'unsure' ? optLabel(v, 'design') : t(`dataFigureV2.confirm.sketch.${designTopic}.${v}`),
+                }))}
+                onConfirm={confirm('design')}
+              />
+            </div>
+          )}
         </div>
       )}
       {mixed && count > 0 && (

@@ -1238,6 +1238,16 @@
         "unsure": "Not sure yet",
         "independent": "No, different subjects",
         "paired": "Yes, the same subjects"
+      },
+      "sketch": {
+        "design": {
+          "independent": "Different samples",
+          "repeated": "Same sample"
+        },
+        "pairing": {
+          "independent": "Different subjects",
+          "paired": "Same subjects"
+        }
       }
     },
     "aiChoice": {
