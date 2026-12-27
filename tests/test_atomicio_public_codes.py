@@ -108,6 +108,8 @@ def test_windows_sharing_violation_is_still_retried_through_the_real_replace(tmp
     calls = {"n": 0}
 
     def flaky(src, dst):
+        if str(dst) != str(target):  # 后台线程换别的文件，不算这次写入的
+            return real_replace(src, dst)
         calls["n"] += 1
         if calls["n"] < 3:
             raise _WinError(32, str(dst))

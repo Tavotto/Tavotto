@@ -210,6 +210,10 @@ def _no_project_copy(request, monkeypatch):
         monkeypatch.setenv("TAVOTTO_PROJECT_COPY", "0")
 
 
+#: 测试里的项目只有几个小文件，正常几十毫秒就备完；到这个数还没完就是卡住了
+PROJECT_COPY_WAIT_S = 30
+
+
 @pytest.fixture(autouse=True)
 def _project_copy_is_ready_when_open_returns(request, monkeypatch):
     """打开项目时后台先备一份副本（`projectreplica.prepare`）：测试里等它备完再往下走。
@@ -217,18 +221,27 @@ def _project_copy_is_ready_when_open_returns(request, monkeypatch):
     否则它和用例抢跑：用例换掉 `shutil` / `os` 的函数来数次数、注入故障，会被后台那几次复制用掉，偶发变红。
     照样真的备，只是不并行；考并行本身的用例标 `@pytest.mark.background_project_copy`，独立进程不受影响。"""
     if request.node.get_closest_marker("background_project_copy"):
+        yield
         return
     from tavotto.engine import projectreplica
 
-    start = projectreplica.prepare
+    start, late = projectreplica.prepare, []
 
     def prepare(*args, **kwargs):
         thread = start(*args, **kwargs)
         if thread is not None:
-            thread.join(30)
+            thread.join(PROJECT_COPY_WAIT_S)
+            if thread.is_alive():
+                late.append(
+                    f"打开项目 {args[0]} 后等了 {PROJECT_COPY_WAIT_S} 秒，后台的项目副本还没备完"
+                )
+                pytest.fail(late[-1])
         return thread
 
     monkeypatch.setattr(projectreplica, "prepare", prepare)
+    yield
+    # 项目是在别的线程里打开的：那边的失败传不到用例，这里补报
+    assert not late, late[0]
 
 
 @pytest.fixture(autouse=True)
