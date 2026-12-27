@@ -1,5 +1,5 @@
 import type { TaskStep } from '../ui/TaskChecklist'
-import { formatMessage, t as translate } from '@/i18n'
+import { currentLocale, formatMessage, t as translate } from '@/i18n'
 import { listJoin } from '@/i18n/format'
 import { backendCodeMsg, type ChangePlanBox, type ChangePlanChange, type ChangePlanGroup, type ChangePlanUnhandledReason, type Manifest } from '@/lib/api'
 import { useChangePlanStore, DATA_DECLINED, POLL_TIMEOUT, allOutOfScope, declinedGroups, isCanvasPlan, pendingConfirm, scriptPassable, todoChecked, todoQueued, todosOf, versionsOf, type PlanEntry, type PlanNote } from '@/store/changePlanStore'
@@ -139,6 +139,8 @@ export interface UnhandledView {
   elsewhere?: boolean
   /** 已经照做、提醒用户核对的一句：整句显示，不截断 */
   note?: boolean
+  /** 这一行要看得到名字（补画没回来的部件）：换行，最多三行，完整内容在悬停里 */
+  wrap?: boolean
 }
 
 /** 一条意见在界面上的编号：审阅页签给的（与页签一致）优先，没有就按这批意见里的位置 */
@@ -397,7 +399,10 @@ export function noteResults(e: PlanEntry): { notes: PlanNote[]; rows: NoteResult
 }
 
 /** 后端 `vectoredit.ERROR_CODES` 的闭集：每个码一句人话（后端那句是写给模型 / Agent 看的，不上界面） */
-const VECTOR_CODES = ['bad_op', 'unknown_object', 'not_vector', 'bad_field', 'bad_value', 'out_of_range', 'duplicate_target', 'kernel_unavailable', 'too_many_steps', 'selection_too_large', 'needs_measurement', 'label_no_room', 'needs_confirmation', 'provenance_data', 'bad_item', 'duplicate_name', 'unknown_ref', 'ambiguous_ref', 'anchor_unresolvable', 'panel_transformed', 'bad_point', 'not_editable'] as const
+const VECTOR_CODES = ['bad_op', 'unknown_object', 'not_vector', 'bad_field', 'bad_value', 'out_of_range', 'duplicate_target', 'kernel_unavailable', 'too_many_steps', 'selection_too_large', 'needs_measurement', 'label_no_room', 'needs_confirmation', 'provenance_data', 'bad_item', 'duplicate_name', 'unknown_ref', 'ambiguous_ref', 'anchor_unresolvable', 'panel_transformed', 'bad_point', 'not_editable', 'detail_missing'] as const
+
+/** 部件名本身常带「和」这类字眼（「电极界面放大」挨着别的名字读成一个词组），中文这一行用顿号分开 */
+const partNames = (names: string[]) => (currentLocale().startsWith('zh') ? names.join('、') : listJoin(names))
 
 /** 矢量编辑方案里没能照做的几条：带码的按码翻成人话，没码的是模型自己写的一句原因，照显示 */
 function vectorUnhandledViews(e: PlanEntry): UnhandledView[] {
@@ -418,7 +423,7 @@ function vectorUnhandledViews(e: PlanEntry): UnhandledView[] {
         ...(u.code === 'needs_confirmation' && u.field && u.op ? { action: { kind: 'confirm' as const, item: u.field, op: u.op } } : {}),
       }
     }
-    const said1 = (VECTOR_CODES as readonly string[]).includes(u.code ?? '') ? cp(`unhandled.vector.${u.code}`, { count: u.count ?? 0, max: u.max ?? 0 }) : clip(u.reason, 80) || cp('unhandled.vector.no_reason')
+    const said1 = (VECTOR_CODES as readonly string[]).includes(u.code ?? '') ? cp(`unhandled.vector.${u.code}`, { count: u.count ?? 0, max: u.max ?? 0, names: partNames(u.names ?? []) }) : clip(u.reason, 80) || cp('unhandled.vector.no_reason')
     // 点名了对象的写上是谁（与改动清单同一个叫法、同一句式「对象：说明」）
     const who = subjects[i]
     return {
@@ -426,6 +431,7 @@ function vectorUnhandledViews(e: PlanEntry): UnhandledView[] {
       text: who ? cp('vector.lineOf', { subject: who, label: said1 }) : said1,
       reviewer: '',
       reason: '',
+      ...(u.code === 'detail_missing' ? { wrap: true } : {}),
     }
   })
 }

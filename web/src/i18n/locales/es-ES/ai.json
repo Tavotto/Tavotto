@@ -1976,6 +1976,9 @@
       "unclearAssistant": "Las instrucciones no eran lo bastante específicas",
       "log_limit_declined": "Se mantuvo el límite del eje logarítmico",
       "vector": {
+        "detail_missing_one": "No se pudo dibujar {{count}} detalle: {{names}}",
+        "detail_missing_many": "No se pudieron dibujar los siguientes {{count}} detalles: {{names}}",
+        "detail_missing_other": "No se pudieron dibujar los siguientes {{count}} detalles: {{names}}",
         "bad_op": "Esta instrucción no tenía el formato correcto",
         "no_reason": "Este elemento no se puede completar por ahora; no se modificó el lienzo.",
         "unknown_object": "No se encontró ese objeto",
