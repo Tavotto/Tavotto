@@ -211,7 +211,8 @@ order: 210
     清单截断一律算看不全。仍看不到：清单外的自写 C 扩展直接 `fopen`、只探存在性而不打开的动态路径、时间与随机数。
     作业结束后闲置留在池里（`pool.park_one_shot`，最多一个、不持锁、`ONESHOT_LINGER` 30 秒），下一个同键的作业接手
     （界面「单独导出」一张图一个作业）；取用前照样核依赖与环境代。换键、到期、内存紧、项目关闭 / 会话作废 /
-    进程退出（`pool.close_parked`）即关；取消或失败的作业不留。
+    进程退出（`pool.close_parked`）即关；Windows 上工作目录在项目内的会话不留（`pool._pins_project_folder`：留着会让项目
+    文件夹改不了名；判不出按在项目内）；取消或失败的作业不留。
     **途中换掉的活 Figure 不重放**：作业开头锁定了那一次执行（磁盘原件带 `expect_receipt_id`；SVG 素材在核绑定前
     活的就是绑定那次），之后被重跑顶掉或脚本登记消失 → 直接 `eps_source_unverified`，不另跑脚本。
     看护 `tests/test_export_svg.py` 的 `replayed` / `reopened` / `live_limit` / `native_figure` / `native_or_r` / `cancelling` 用例。

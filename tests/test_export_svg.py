@@ -3535,8 +3535,9 @@ def test_a_script_that_fails_is_not_run_again_for_the_next_figure(project, monke
 
 @pytest.fixture
 def roomy(monkeypatch):
-    """闲置保留要看可用内存；跨作业的用例不让跑测试的机器替它决定。"""
+    """闲置保留要看可用内存与平台；跨作业的用例不让跑测试的机器替它决定。"""
     monkeypatch.setattr(pool, "_linger_memory_tight", lambda: False)
+    monkeypatch.setattr(pool, "LINGER_OS", "posix")
 
 
 def test_separate_jobs_for_figures_of_one_script_run_it_once(project, monkeypatch, roomy):
@@ -3807,6 +3808,56 @@ def test_the_next_job_reruns_after_outside_data_changes_between_jobs(
     body, _manifest = output(client, value)
     assert body["status"] == "done", body
     assert len(started) == 2 and not started[0].alive()
+
+
+@pytest.mark.parametrize(
+    "platform, where, pins",
+    [
+        ("nt", "project", True),
+        ("nt", "script_dir", True),
+        ("nt", "unknown", True),
+        ("nt", "sandbox", False),
+        ("nt", "replica", False),
+        ("posix", "project", False),
+        ("posix", "unknown", False),
+    ],
+)
+def test_only_a_windows_worker_inside_the_project_pins_its_folder(tmp_path, platform, where, pins):
+    root = tmp_path / "project"
+    cwd = {
+        "project": root,
+        "script_dir": root / "sub",
+        "sandbox": tmp_path / "cache" / "sandbox",
+        "replica": root,
+    }.get(where)
+    worker = SimpleNamespace(replica=object() if where == "replica" else None)
+    if cwd is not None:
+        cwd.mkdir(parents=True, exist_ok=True)
+        worker.spec = SimpleNamespace(cwd=str(cwd))
+    root.mkdir(exist_ok=True)
+    assert pool._pins_project_folder(worker, str(root), platform) is pins
+
+
+@pytest.mark.parametrize("mode, runs", [(workdir.MODE_PROJECT, 2), (workdir.MODE_SANDBOX, 1)])
+def test_on_windows_a_worker_running_in_the_project_is_not_parked(
+    project, monkeypatch, roomy, mode, runs
+):
+    client, root = project
+    workdir.set_mode(root, mode)
+    first, second = _two_stem_project(client, root)
+    monkeypatch.setattr(pool, "LINGER_OS", "nt")
+    started = _one_shot_spy(monkeypatch)
+    for source in (first, second):
+        value = spec(
+            source,
+            scope="original",
+            formats=("pdf", "svg"),
+            patches=[{"gid": "axes_0.title", "prop": "text", "value": "T"}],
+        )
+        body, _manifest = output(client, value)
+        assert body["status"] == "done", body
+    assert len(started) == runs
+    assert (pool._parked is None) is (runs == 2)
 
 
 def test_an_expiry_thread_that_cannot_start_leaves_no_parked_worker(project, roomy, monkeypatch):

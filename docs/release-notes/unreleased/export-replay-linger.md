@@ -6,8 +6,9 @@ area: export
 
 When an export has to run a script again (for example right after reopening a project), figures from
 the same script that are exported one after another now share that run instead of running the script
-once per figure.
+once per figure. On Windows, projects set to run scripts in their own folder still run the script for
+each figure, so that the folder can be renamed right after an export.
 
 ## [zh] 逐张导出同一脚本的多张图时只运行一次脚本
 
-导出需要重新运行脚本时（例如刚重新打开项目），接连单独导出的同一脚本的图现在共用这一次运行，不再每张各运行一遍。
+导出需要重新运行脚本时（例如刚重新打开项目），接连单独导出的同一脚本的图现在共用这一次运行，不再每张各运行一遍。Windows 上设为在脚本目录中运行的项目仍逐张运行，以便导出后可以立即改文件夹名。

@@ -6551,6 +6551,22 @@ def _remove_oneshot_tree(path: Path, *, script_name: str = "") -> bool:
 ONESHOT_LINGER = 30.0
 #: 闲置期间多久看一次到期、内存与进程。
 ONESHOT_LINGER_POLL = 1.0
+#: 闲置会话占不占住项目文件夹按平台分（`_pins_project_folder`）；用例换它。
+LINGER_OS = os.name
+
+
+def _pins_project_folder(worker, figures_dir: str, platform: str | None = None) -> bool:
+    """留着这个会话会不会挡住用户改项目文件夹的名字：Windows 上进程的工作目录及其上级改不了名、挪不走。
+    工作目录在项目内（「在脚本目录里运行」那几档）才算；项目副本与会话沙盒在项目外。判不出按会挡。"""
+    if (platform or LINGER_OS) != "nt":
+        return False
+    if getattr(worker, "replica", None) is not None:
+        return False
+    try:
+        cwd = worker.spec.cwd
+        return not cwd or Path(_norm_dir(cwd)).is_relative_to(_norm_dir(figures_dir))
+    except (AttributeError, TypeError, OSError, ValueError):
+        return True
 
 
 @dataclass
@@ -6590,9 +6606,16 @@ def _unpark(entry=None) -> _ParkedOneShot | None:
 
 
 def park_one_shot(figures_dir: str, key: tuple, worker, stamp: dict | None, epoch: int) -> None:
-    """作业用完的一次性会话先留着；留不得（依赖核不了、进程没了、环境变了、内存紧、期间有人要求关）就当场关。"""
+    """作业用完的一次性会话先留着；留不得（依赖核不了、进程没了、环境变了、内存紧、占住项目文件夹、
+    期间有人要求关）就当场关。"""
     global _parked
-    if stamp is None or not worker.alive() or generation_stale(worker) or _linger_memory_tight():
+    if (
+        stamp is None
+        or not worker.alive()
+        or generation_stale(worker)
+        or _linger_memory_tight()
+        or _pins_project_folder(worker, figures_dir)
+    ):
         discard(worker)
         return
     entry = _ParkedOneShot(_norm_dir(figures_dir), key, worker, stamp, threading.Event())
