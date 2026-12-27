@@ -319,3 +319,56 @@ def test_y_tick_labels_sit_where_r_centres_them(tmp_path, family):
     for want in found["targets"]["tick_y"]:
         gap = min(abs(t["y"] - want["y"]) for t in drawn if t["text"] == want["text"])
         assert gap < 0.1, (want["text"], gap)
+
+
+_AXIS = 'element_line(linewidth = 3, colour = "#FF0000"{})'
+_TICKS = 'axis.ticks = element_line(linewidth = 2, colour = "#0000FF"), axis.ticks.length = unit(8, "pt")'
+_BORDER = 'element_rect(linewidth = 4, colour = "#00AA00", fill = NA)'
+# Bars reaching the bottom of the panel: they would cover a frame painted under the data.
+_DOWN = " + scale_y_continuous(expand = expansion(mult = c(0, 0.1)))"
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        f" + theme(axis.line = {_AXIS.format('')}, {_TICKS})",
+        f"{_DOWN} + theme(axis.line = {_AXIS.format('')}, {_TICKS})",
+        " + theme(axis.line = " + _AXIS.format(', lineend = "round"') + f", {_TICKS})",
+        " + theme(axis.line = " + _AXIS.format(', lineend = "square"') + f", {_TICKS})",
+        f"{_DOWN} + theme(axis.line.x = {_AXIS.format('')}, {_TICKS})",
+        f"{_DOWN} + theme(axis.line.y = {_AXIS.format('')}, {_TICKS})",
+        f"{_DOWN} + theme_classic()",
+        f"{_DOWN} + theme_bw() + theme(panel.border = {_BORDER}, {_TICKS})",
+        f'{_DOWN} + coord_cartesian(clip = "off") + theme_bw() + theme(panel.border = {_BORDER})',
+        ' + theme(panel.grid.major.x = element_line(linewidth = 2, colour = "#FFCC00"),'
+        ' panel.grid.major.y = element_line(linewidth = 2, colour = "#00CCFF"))',
+    ],
+)
+def test_line_ends_and_what_lies_over_what_are_as_r_draws_them(tmp_path, extra):
+    # Opening compares what shows at every place of the frame, ticks and grid with R's.
+    _ok(chartdoc.open_source(_script(tmp_path, extra), tmp_path / "d.json"))
+
+
+@pytest.mark.parametrize("field", ["axis_paint", "grid_x_over_y"])
+def test_wrong_line_ends_or_stacking_are_refused(tmp_path, monkeypatch, field):
+    real = chartdoc_r._parts
+
+    def plain(found, engine):
+        for axes in found["axes"]:
+            axes.pop(field, None)
+        return real(found, engine)
+
+    monkeypatch.setattr(chartdoc_r, "_parts", plain)
+    extra = (
+        f" + theme(axis.line = {_AXIS.format('')}, {_TICKS},"
+        ' panel.grid.major.x = element_line(linewidth = 2, colour = "#FFCC00"),'
+        ' panel.grid.major.y = element_line(linewidth = 2, colour = "#00CCFF"))'
+    )
+    result = chartdoc.open_source(_script(tmp_path, extra), tmp_path / "d.json")
+    assert not result["ok"] and '"paint"' in _said(result), result
+
+
+def test_square_tick_ends_are_refused(tmp_path):
+    ticks = 'axis.ticks = element_line(linewidth = 2, lineend = "square")'
+    result = chartdoc.open_source(_script(tmp_path, f" + theme({ticks})"), tmp_path / "d.json")
+    assert not result["ok"] and '"paint"' in _said(result), result

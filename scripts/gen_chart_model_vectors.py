@@ -1534,6 +1534,31 @@ def _radial_and_xy_cases(binding):
         model = base_model()
         model["axes"][0]["clipped_spines"] = sides
         yield case("clipped-spines-" + name, model, verdict, binding)
+    for name, changes in (
+        ("polar", {"kind": "polar"}),
+        ("frame-stroke", {"frame_stroke": {"color": "#000000", "linewidth": 1.0}}),
+    ):
+        model = base_model()
+        model["axes"][0].update(clipped_spines=["left"], **changes)
+        yield case("clipped-spines-" + name, model, "chart_model_invalid", binding)
+
+    for name, value, verdict in (("ok", True, "ok"), ("false", False, "chart_model_invalid")):
+        model = base_model()
+        model["axes"][0]["grid_x_over_y"] = value
+        yield case("grid-x-over-y-" + name, model, verdict, binding)
+
+    for name, painted, verdict in (
+        ("ok", [{"side": "left", "cap": "butt"}, {"side": "bottom", "cap": "round"}], "ok"),
+        ("long-ends", [{"side": "top", "cap": "projecting"}], "ok"),
+        ("repeated", [{"side": "left", "cap": "butt"}] * 2, "chart_model_invalid"),
+        ("unknown-side", [{"side": "middle", "cap": "butt"}], "chart_model_invalid"),
+        ("unknown-cap", [{"side": "left", "cap": "square"}], "chart_model_invalid"),
+        ("missing-cap", [{"side": "left"}], "chart_model_invalid"),
+        ("not-a-list", "left", "chart_model_invalid"),
+    ):
+        model = base_model()
+        model["axes"][0]["axis_paint"] = painted
+        yield case("axis-paint-" + name, model, verdict, binding)
 
     for name, kind, axis, length, verdict in (
         ("vertical", "line", "y", 0.4, "ok"),

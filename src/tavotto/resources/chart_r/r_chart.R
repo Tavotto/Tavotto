@@ -161,7 +161,15 @@ text <- function(name) {
 edge <- function(name) {
   e <- el(name)
   if (blank(e)) return(NULL)
-  list(color = hex(prop(e, "colour")), width = stroke(prop(e, "linewidth")))
+  # 线端（线）与转角（框）：主题不写时，线是平头，框是 R 默认的圆角。
+  end <- function(key, otherwise) {
+    value <- tryCatch(prop(e, key), error = function(err) NULL)
+    if (is.null(value) || is.na(value)) otherwise else value
+  }
+  list(
+    color = hex(prop(e, "colour")), width = stroke(prop(e, "linewidth")),
+    cap = end("lineend", "butt"), join = end("linejoin", "round")
+  )
 }
 background <- el("panel.background")
 page <- el("plot.background")

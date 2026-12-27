@@ -185,6 +185,45 @@ def _svg_renderer(archive_order, *, metric_compatible_fonts=False):
         yield orders
 
 
+def _paint_axes(ax, painted):
+    """数据之上按给定次序画坐标轴线，每条线画完接着画它自己的刻度线。
+
+    只画一遍：刻度线在原来的层次上暂时隐去，轮到这一层时再画。
+    """
+    from matplotlib.artist import Artist
+
+    def ticks(axis, line):
+        return [getattr(tick, line) for tick in axis._update_ticks()]
+
+    for order, entry in enumerate(painted):
+        side = entry["side"]
+        axis = ax.yaxis if side in ("left", "right") else ax.xaxis
+        line = "tick1line" if side in ("left", "bottom") else "tick2line"
+        spine = ax.spines[side]
+        spine.set_capstyle(entry["cap"])
+        spine.set_zorder(2.5 + order / 50)
+
+        def at_home(renderer, axis=axis, line=line, draw=axis.draw):
+            shown = [mark for mark in ticks(axis, line) if mark.get_visible()]
+            for mark in shown:
+                mark.set_visible(False)
+            draw(renderer)
+            for mark in shown:
+                mark.set_visible(True)
+
+        axis.draw = at_home
+
+        class Ticks(Artist):
+            def draw(self, renderer, axis=axis, line=line):
+                if ax.axison and axis.get_visible():
+                    for mark in ticks(axis, line):
+                        mark.draw(renderer)
+
+        above = Ticks()
+        above.set_zorder(2.51 + order / 50)
+        ax.add_artist(above)
+
+
 def _draw_data_on_top(ax):
     """坐标轴垫到数据下面，中心在框内的符号整枚画出（Origin 的“数据画在坐标轴之上”）。"""
     import numpy as np
@@ -2498,6 +2537,10 @@ def _scaffold_fragment(
     for key, cfg in configs.items():
         if cfg.get("data_on_top"):
             _draw_data_on_top(axes[key])
+        if cfg.get("grid_x_over_y"):
+            axes[key].yaxis.set_zorder(axes[key].xaxis.get_zorder() - 0.01)
+        if "axis_paint" in cfg:
+            _paint_axes(axes[key], cfg["axis_paint"])
     grid_strokes = [
         (axes[key], stroke, stroke.get("unit_pt", 0) / render_scale)
         for key, cfg in configs.items()

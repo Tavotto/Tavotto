@@ -2565,6 +2565,27 @@ def _validate_axis_frame(ax):
             or any(side not in chartfields.SPINE_SIDE_VALUES for side in sides)
         ):
             raise ChartModelError("chart_model_invalid", "invalid clipped spines")
+        if ax.get("kind") in ("polar", "ternary") or "frame_stroke" in ax:
+            raise ChartModelError("chart_model_invalid", "clipped spines need a plain frame")
+    if "grid_x_over_y" in ax and ax["grid_x_over_y"] is not True:
+        raise ChartModelError("chart_model_invalid", "grid_x_over_y")
+    if "axis_paint" in ax:
+        painted = ax["axis_paint"]
+        if (
+            not isinstance(painted, list)
+            or ax.get("kind") in ("polar", "ternary")
+            or "frame_stroke" in ax
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid axis paint")
+        for entry in painted:
+            _keys(entry, chartfields.AXIS_PAINT_KEYS, "axis paint")
+            if (
+                entry.get("side") not in chartfields.SPINE_SIDE_VALUES
+                or entry.get("cap") not in chartfields.LINE_CAP_VALUES
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid axis paint")
+        if len({entry["side"] for entry in painted}) != len(painted):
+            raise ChartModelError("chart_model_invalid", "repeated axis paint side")
     if "tick_label_shift" in ax:
         shifts = ax["tick_label_shift"]
         _keys(shifts, chartfields.XY_KEYS, "tick label shift")

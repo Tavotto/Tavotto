@@ -194,6 +194,10 @@ export interface ChartAxes {
   y_axis_side?: 'right'
   /** Frame sides drawn clipped to the plot area, so only their inner half shows. */
   clipped_spines?: ('left' | 'right' | 'top' | 'bottom')[]
+  /** Spines painted over the data in this order, each followed by its own tick marks. */
+  /** The lines from the x ticks lie over those from the y ticks where they cross. */
+  grid_x_over_y?: true
+  axis_paint?: { side: 'left' | 'right' | 'top' | 'bottom'; cap: 'butt' | 'round' | 'projecting' }[]
   right_y_of?: string
   component_layout?: 'cyclic'
   direction_arrows?: { start: [number, number]; end: [number, number]; head_pt: [number, number]; pen: ChartGridPen; tick_axis?: 'x' | 'y' | 'z'; space?: 'data' | 'figure' | 'axes'; dash_stroke?: ChartDashStroke & { unit_pt?: number } }[]
@@ -1067,7 +1071,16 @@ export function validateChartModel(model: unknown): ChartVerdict {
     if ('clipped_spines' in ax) {
       const sides = ax.clipped_spines
       if (!Array.isArray(sides) || new Set(sides).size !== sides.length
-        || !sides.every(side => oneOf(contract.SPINE_SIDE_VALUES, side))) return invalid()
+        || !sides.every(side => oneOf(contract.SPINE_SIDE_VALUES, side))
+        || oneOf(['polar', 'ternary'], ax.kind) || 'frame_stroke' in ax) return invalid()
+    }
+    if ('grid_x_over_y' in ax && ax.grid_x_over_y !== true) return invalid()
+    if ('axis_paint' in ax) {
+      const painted = ax.axis_paint
+      if (!Array.isArray(painted) || oneOf(['polar', 'ternary'], ax.kind) || 'frame_stroke' in ax
+        || !painted.every(entry => keysAllowed(entry, contract.AXIS_PAINT_KEYS)
+          && oneOf(contract.SPINE_SIDE_VALUES, entry.side) && oneOf(contract.LINE_CAP_VALUES, entry.cap))
+        || new Set(painted.map(entry => entry.side)).size !== painted.length) return invalid()
     }
     if ('tick_label_shift' in ax) {
       const shifts = ax.tick_label_shift

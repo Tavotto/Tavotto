@@ -85,6 +85,8 @@ AXES_KEYS = (
     "bar_frame",
     "line_frame",
     "clipped_spines",
+    "axis_paint",
+    "grid_x_over_y",
     "x_axis_at_y_min",
     "y_axis_at_x_min",
     "tick_label_pad",
@@ -951,6 +953,9 @@ TICK_LEVEL_VALUES = ("major", "minor")
 TICK_DIMENSION_VALUES = ("x", "y")
 TICK_MARK_DIRECTION_VALUES = ("in", "out", "inout")
 SPINE_SIDE_VALUES = ("left", "right", "top", "bottom")
+#: 一条坐标轴线怎么画：哪一边、线端形状。
+AXIS_PAINT_KEYS = ("side", "cap")
+LINE_CAP_VALUES = ("butt", "round", "projecting")
 POLAR_RING_UNITS_VALUES = ("percent", "radius")
 FONT_CELL_EDGE_VALUES = ("top", "bottom")
 TEXT_ANCHOR_SPACE_VALUES = ("axes",)
