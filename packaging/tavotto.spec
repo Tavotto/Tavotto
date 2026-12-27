@@ -143,7 +143,7 @@ for name in ("worker.py", "executionfact.py", "longpath.py", "inputdeclaration.p
              "chartvolumesymbol.py",
              # 带上下标的图注由 chartmanifest 延后调用原生文字解析器。
              "origintext.py", "opju.py", "origincolumns.py", "origincategories.py",
-             "originstrings.py", "originpack.py", "originrowgroups.py", "originbarcolors.py",
+             "originstrings.py", "originpack.py",
              "bridge_runner.py", "bridgeboot.py", "mathtext_child.py"):
     datas.append((str(PKG / "engine" / name), "tavotto/engine"))
 
