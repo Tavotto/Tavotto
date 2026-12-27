@@ -5563,6 +5563,43 @@ INPUT_OBSERVER_UNOBSERVED = ("native_io", "network", "subprocess", "os_open")
 #: 观察到的文件里剔掉的源码后缀（它们归 `source_revision` / `local_modules`）。
 CODE_SUFFIXES = frozenset({"py", "pyc", "pyi", "pyw"})
 OBSERVATION_PARTIAL = "partial"
+#: 导出重放判「这次运行的输入看全了没有」用（`InputObserver.replay_inputs`）：记的路径上限
+REPLAY_MAX_PATHS = 512
+#: 审计事件 → 看不全的原因。出现任何一个，这次运行的会话就不给下一张图复用
+_REPLAY_BLIND_EVENTS = {
+    **dict.fromkeys(
+        (
+            "subprocess.Popen",
+            "os.system",
+            "os.posix_spawn",
+            "os.spawn",
+            "os.exec",
+            "os.fork",
+            "os.forkpty",
+            "os.startfile",
+            "_winapi.CreateProcess",
+        ),
+        "subprocess",
+    ),
+    **dict.fromkeys(("socket.connect", "socket.getaddrinfo", "socket.sendto"), "network"),
+}
+#: 在 C 层自己开文件的库（审计看不到它读了什么）：载入过就算看不全
+_REPLAY_NATIVE_READERS = (
+    "h5py",
+    "netCDF4",
+    "tables",
+    "cv2",
+    "osgeo",
+    "rasterio",
+    "fiona",
+    "duckdb",
+    "polars",
+    "pyarrow.csv",
+    "pyarrow.dataset",
+    "pyarrow.feather",
+    "pyarrow.orc",
+    "pyarrow.parquet",
+)
 
 
 def _within(real: str, root: str, *, pathmod=os.path) -> bool:
@@ -5739,6 +5776,12 @@ class InputObserver:
         self._seen: dict[str, str] = {}  # realpath → 项目相对 POSIX 路径
         self.truncated = False
         self._uninstall = None
+        #: 重放审计（`audit()` 打开，只有 safe worker 用）：读过 / 列过的路径与看不全的原因
+        self._audit_on = False
+        self._audit_hooked = False
+        self._audit_paths: set[str] = set()
+        self._audit_blind: set[str] = set()
+        self._audit_skip: tuple[str, ...] = ()
         #: 实际装上了的观察通道（`report()` 的 `channels`）：numpy 没载入时就没有 `numpy_datasource`
         self._channels: list[str] = []
         #: numpy 通道的还原（装上了才有）：`install()` 时已载入就当场装，否则由调用方在 numpy 载入那一刻补
@@ -5759,6 +5802,84 @@ class InputObserver:
         self.truncated = False
         if self._copied is not None:
             self._copied.reset()
+
+    # ---- 重放审计 ----
+    def audit(self) -> None:
+        """从这里到 `replay_inputs()` 之间经审计钩子记下读过的**任何**路径（项目外、`os.open` 的也算）与
+        看不到内容的通道。钩子装上就撤不掉，所以只给一次性进程归 Tavotto 的 safe worker 用。"""
+        self._audit_paths, self._audit_blind = set(), set()
+        # 字体缓存在 import 时建（扫系统字体、起 `system_profiler` / `fc-list`）：是库的事，先做完再开审计
+        with contextlib.suppress(Exception):
+            import matplotlib.font_manager  # noqa: F401
+        root = os.path.realpath(self.project_root)
+        skip = [*_stdlib_and_site_dirs(), os.path.dirname(os.path.realpath(__file__))]
+        matplotlib = sys.modules.get("matplotlib")
+        if matplotlib is not None:
+            skip.append(os.path.realpath(matplotlib.get_cachedir()))
+        # 解释器目录把项目包在里面时不能排除：项目里的数据会跟着消失
+        self._audit_skip = (
+            "/dev",
+            "/proc",
+            "/sys",
+            *(d for d in skip if not _within(root, d)),
+        )
+        self._audit_on = True
+        if not self._audit_hooked:
+            self._audit_hooked = True
+            sys.addaudithook(self._on_audit)
+
+    def _on_audit(self, event: str, args: tuple) -> None:
+        if not self._audit_on or getattr(self._pause, "depth", 0):
+            return
+        try:
+            if event == "open":
+                path, mode, flags = args
+                if isinstance(mode, str):
+                    reads = "w" not in mode and ("r" in mode or "+" in mode)
+                else:
+                    reads = not flags & (os.O_WRONLY | os.O_TRUNC)
+                if reads:
+                    self._audit_note(path)
+            elif event in ("os.listdir", "os.scandir"):
+                self._audit_note("." if args[0] is None else args[0])
+            elif event == "sqlite3.connect":
+                if args[0] != ":memory:":
+                    self._audit_note(args[0])
+            elif event in _REPLAY_BLIND_EVENTS:
+                self._audit_blind.add(_REPLAY_BLIND_EVENTS[event])
+        except Exception:  # noqa: BLE001 —— 观察器绝不影响脚本；记不下来就算看不全
+            self._audit_blind.add("observer_error")
+
+    def _audit_note(self, path) -> None:
+        if isinstance(path, int):
+            return
+        name = os.fsdecode(os.fspath(path))
+        if name.lower().endswith(
+            (".pyc", ".pyd", ".so", ".dylib", ".dll", ".ttf", ".otf", ".ttc", ".afm", ".dfont")
+        ):
+            return
+        # `realpath` 会 lstat / readlink，不触发被记的事件
+        real = os.path.realpath(name)
+        if any(_within(real, d) for d in self._audit_skip):
+            return
+        if self._copied is not None and _within(real, os.path.realpath(self.project_root)):
+            rel = os.path.relpath(real, os.path.realpath(self.project_root))
+            real = os.path.normpath(os.path.join(self._copied.original, rel))
+        if len(self._audit_paths) >= REPLAY_MAX_PATHS and real not in self._audit_paths:
+            self._audit_blind.add("truncated")
+            return
+        self._audit_paths.add(real)
+
+    def replay_inputs(self) -> dict:
+        """结束审计：`paths` = 读过 / 列过的绝对路径与 import 到的非解释器源文件；`blind` = 看不全的原因。"""
+        self._audit_on = False
+        for module in list(sys.modules.values()):
+            source = getattr(module, "__file__", None)
+            if isinstance(source, str) and source.endswith((".py", ".pyw")):
+                self._audit_note(source)
+        if any(name in sys.modules for name in _REPLAY_NATIVE_READERS):
+            self._audit_blind.add("native_io")
+        return {"paths": sorted(self._audit_paths), "blind": sorted(self._audit_blind)}
 
     # ---- 记账 ----
     def _note(self, file) -> None:
