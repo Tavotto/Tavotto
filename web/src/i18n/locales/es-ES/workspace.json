@@ -2587,7 +2587,7 @@
     "fixSpec": "Ajustar también el texto y las líneas al perfil",
     "columnsLabel": "Distribución",
     "columns": {
-      "auto": "Por contenido y posición",
+      "auto": "Según la posición actual",
       "1": "1 columna",
       "2": "2 columnas",
       "3": "3 columnas"
@@ -2599,7 +2599,7 @@
       "fit": "Ajustar al contenido"
     },
     "previewTitle": "Disposición automática",
-    "previewBody": "Da más espacio a los gráficos con más detalles, alinea los ejes y unifica los tamaños de fuente.",
+    "previewBody": "Coloca las figuras, alinea sus ejes y unifica los tamaños de fuente.",
     "learnPro": "Más información sobre {{pro}}",
     "widthLockedTip": "Al mantener el tamaño del lienzo, el ancho es el del lienzo",
     "gutterTip": "Arrastrar para ajustar las proporciones"

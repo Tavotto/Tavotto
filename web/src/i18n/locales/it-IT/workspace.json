@@ -2587,7 +2587,7 @@
     "fixSpec": "Correggi anche testo e linee secondo il profilo",
     "columnsLabel": "Disposizione",
     "columns": {
-      "auto": "Per contenuto e posizione",
+      "auto": "Secondo la posizione attuale",
       "1": "1 colonna",
       "2": "2 colonne",
       "3": "3 colonne"
@@ -2599,7 +2599,7 @@
       "fit": "Adatta al contenuto"
     },
     "previewTitle": "Layout automatico",
-    "previewBody": "Dà più spazio ai grafici ricchi di dettagli, allinea gli assi e uniforma le dimensioni dei caratteri.",
+    "previewBody": "Dispone le figure, ne allinea gli assi e uniforma le dimensioni dei font.",
     "learnPro": "Scopri {{pro}}",
     "widthLockedTip": "Se mantieni le dimensioni della tela, la larghezza segue quella della tela",
     "gutterTip": "Trascina per regolare le proporzioni"

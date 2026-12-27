@@ -240,7 +240,7 @@ describe('一键排版按钮', () => {
     expect(readQuickLayoutPrefs().fixSpec).toBe(true)
   })
 
-  it('下拉里的「排列」「画布」：默认按内容和位置 / 自动，选了记在本机；保持画布大小时「宽度」三档置灰并带说明', async () => {
+  it('下拉里的「排列」「画布」：默认按摆放位置 / 自动，选了记在本机；保持画布大小时「宽度」三档置灰并带说明', async () => {
     useLicenseStore.setState({ status: licensed(['quick-layout']) })
     await mount()
     const open = () =>
@@ -260,7 +260,7 @@ describe('一键排版按钮', () => {
     const checked = (sel: string) => document.querySelector(sel)!.getAttribute('aria-checked')
     expect(checked('[data-quick-layout-columns="auto"]')).toBe('true')
     expect(checked('[data-quick-layout-canvas="auto"]')).toBe('true')
-    expect(document.querySelector('[data-quick-layout-columns="auto"]')!.textContent).toBe('按内容和位置')
+    expect(document.querySelector('[data-quick-layout-columns="auto"]')!.textContent).toBe('按摆放位置')
     expect(document.querySelector('[data-quick-layout-width-group]')!.getAttribute('title')).toBeNull()
     await pick('[data-quick-layout-columns="2"]')
     expect(readQuickLayoutPrefs().columns).toBe(2)

@@ -2587,7 +2587,7 @@
     "fixSpec": "Corriger aussi le texte et les traits selon les exigences",
     "columnsLabel": "Disposition",
     "columns": {
-      "auto": "Selon le contenu et la position",
+      "auto": "Selon la position actuelle",
       "1": "1 colonne",
       "2": "2 colonnes",
       "3": "3 colonnes"
@@ -2599,7 +2599,7 @@
       "fit": "Ajuster au contenu"
     },
     "previewTitle": "Mise en page auto",
-    "previewBody": "Accorde plus de place aux graphiques détaillés, aligne les axes et harmonise les tailles de police.",
+    "previewBody": "Dispose les figures, aligne leurs axes et harmonise les tailles de police.",
     "learnPro": "Découvrir {{pro}}",
     "widthLockedTip": "La largeur suit celle du canevas lorsque sa taille est conservée",
     "gutterTip": "Faites glisser pour ajuster les proportions"

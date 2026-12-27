@@ -2513,7 +2513,7 @@
     "fixSpec": "Also fix text and lines to the spec",
     "columnsLabel": "Arrangement",
     "columns": {
-      "auto": "By content and position",
+      "auto": "By current position",
       "1": "1 column",
       "2": "2 columns",
       "3": "3 columns"
@@ -2525,7 +2525,7 @@
       "fit": "Fit to content"
     },
     "previewTitle": "Auto layout",
-    "previewBody": "Gives detailed plots more space, aligns axes and matches font sizes.",
+    "previewBody": "Arranges the figures, aligns their axes and unifies font sizes.",
     "learnPro": "Learn about {{pro}}",
     "widthLockedTip": "Width follows the canvas when keeping its size",
     "gutterTip": "Drag to adjust proportions"

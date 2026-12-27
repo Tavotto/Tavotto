@@ -2486,7 +2486,7 @@
     "fixSpec": "Auch Text und Linien an die Vorgaben anpassen",
     "columnsLabel": "Anordnung",
     "columns": {
-      "auto": "Nach Inhalt und Position",
+      "auto": "Nach aktueller Position",
       "1": "1 Spalte",
       "2": "2 Spalten",
       "3": "3 Spalten"
@@ -2498,7 +2498,7 @@
       "fit": "An Inhalt anpassen"
     },
     "previewTitle": "Automatisches Layout",
-    "previewBody": "Gibt detailreichen Diagrammen mehr Platz, richtet die Achsen aus und vereinheitlicht die Schriftgrößen.",
+    "previewBody": "Ordnet die Abbildungen an, richtet ihre Achsen aus und vereinheitlicht die Schriftgrößen.",
     "learnPro": "Mehr über {{pro}}",
     "widthLockedTip": "Beim Beibehalten der Größe richtet sich die Breite nach der Zeichenfläche",
     "gutterTip": "Ziehen, um die Proportionen anzupassen"
