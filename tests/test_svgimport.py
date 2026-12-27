@@ -656,6 +656,29 @@ def test_scripts_written_with_dy_are_recognised(body, want):
     assert _script_text(body) == want
 
 
+@pytest.mark.parametrize("word", ["1−x", "1-x", "n−1"])
+def test_an_index_expression_barely_smaller_than_the_text_is_still_a_subscript(word):
+    # 模型常把下标字号只缩一点（12 → 11.3）：带变量的下标式不能因此被排成正文。
+    t = one_text(
+        f'<text x="5" y="20" font-size="12">Li<tspan dy="2.7" font-size="11.3">{word}</tspan>'
+        '<tspan dy="-2.7">MO</tspan></text>'
+    )
+    assert [r[:2] for r in runs_of(t)] == [("Li", ""), (word, "sub"), ("MO", "")]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        'Li<tspan dy="2.7">1−x</tspan><tspan dy="-2.7">MO</tspan>',  # 字号没缩
+        'Li<tspan dy="2.7" font-size="11.3">1−x</tspan>',  # 不回基线
+        'at<tspan dy="2.7" font-size="11.3">max</tspan><tspan dy="-2.7">B</tspan>',
+    ],
+)
+def test_other_shifted_words_are_still_not_guessed(body):
+    got = imp(f'<text x="5" y="20" font-size="12">{body}</text>')
+    assert got["unsupported"] == {"text_layout": 1}
+
+
 @pytest.mark.parametrize("word", ["total", "crit", "cell", "环境温度"])
 def test_small_font_subscripts_of_any_length_are_kept(word):
     t = one_text(
