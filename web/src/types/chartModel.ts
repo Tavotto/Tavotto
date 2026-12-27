@@ -1085,7 +1085,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
         || new Set(painted.map(entry => entry.side)).size !== painted.length) return invalid()
     }
     if ('tick_label_baseline' in ax) {
-      const below = ax.tick_label_baseline
+      const below = ax.tick_label_baseline as Partial<NonNullable<ChartAxes['tick_label_baseline']>> | null
       if (!keysAllowed(below, ['x']) || oneOf(['polar', 'ternary'], ax.kind)
         || !isFiniteNumber(below.x) || below.x < 0) return invalid()
     }
