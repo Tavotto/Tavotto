@@ -681,6 +681,26 @@ def test_a_note_left_behind_is_the_only_object_listed(project, monkeypatch):
     assert gid.startswith("fig.texts_") and prop == "geometry"
 
 
+@pytest.mark.parametrize(
+    ("name", "page", "box", "listed"),
+    [
+        # A coarse page: the right edge lands 0.67 pt from where it was asked for.
+        ("PStackedBarMap", "Graph2", [0.1854, 0.1561, 0.5499, 0.7569], True),
+        ("gradSunburst", "Graph1", [0.0911, 0.0692, 0.7886, 0.845], False),
+    ],
+)
+def test_a_plot_area_rounded_by_more_than_a_quarter_point_is_named(
+    project, name, page, box, listed
+):
+    client, _ = project
+    raw = (FIXTURES / f"originlab/{name}.opju").read_bytes()
+    shown = _page(client, raw, f"{name}.opju", page=page)
+    body, _ = _shown(client, shown, [_patch("axes_0", "position", box)])
+    result = _save(client, body)
+    assert "nothing_written" not in result
+    assert _missed(result) == ({("axes_0", "position")} if listed else set())
+
+
 @pytest.mark.parametrize("moved", [False, True])
 def test_clip_names_alone_do_not_make_an_object_look_redrawn(moved):
     def svg(name, width):

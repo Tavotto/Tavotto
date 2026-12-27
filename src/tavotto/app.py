@@ -1606,6 +1606,8 @@ class _OriginPagePlan:
     #: ``reopen(candidate)`` -> (worksheet, manifest, SVG, captions) as a fresh import reads them.
     reopen: Callable[[bytes], tuple[dict, dict, str, dict]]
     dataset: dict
+    #: Values ``verify`` accepted as storage rounding but large enough to name.
+    rounded: list[dict]
 
 
 def _plan_origin_page(body, project):
@@ -2725,7 +2727,6 @@ def _plan_origin_page(body, project):
         title_offsets=title_offsets,
         worksheet_plan=worksheet_plan,
         isolated_layer_span=layout.get("isolated_layer_span"),
-        fixed_page_edit=layout.get("fixed_page_edit"),
         plot_order=layout.get("plot_order"),
         plot_header_changes=plot_header_changes,
         ring_setting_edits=ring_edits,
@@ -2850,7 +2851,10 @@ def _plan_origin_page(body, project):
         captions = cold["model"].get("column_metadata", {})
         return dataset, replay["manifest"], svg, captions
 
+    rounded_places = []
+
     def verify(candidate):
+        rounded_places.clear()
         dataset, cold, cold_layout, candidate_fields, svg, both, replay_edits = reread(candidate)
         first, replay = both
         if dataset != new_dataset:
@@ -2943,6 +2947,15 @@ def _plan_origin_page(body, project):
                 )
                 if snapped and matches_preview(hot.chart, overrides=snapped):
                     failure = None
+                    from .engine import originsoftsave
+
+                    rounded_places.extend(
+                        originsoftsave.shifted(
+                            hot.manifest,
+                            replay["manifest"],
+                            (hot.scene["w_pt"], hot.scene["h_pt"]),
+                        )
+                    )
             if failure and (box := layout.get("legend")) is not None and box.rows_fill:
                 # A row box is stored in whole units and its rows fill it, so a
                 # new font size moves them by less than one unit.
@@ -3223,6 +3236,7 @@ def _plan_origin_page(body, project):
         verify=verify,
         reopen=reopen,
         dataset=new_dataset,
+        rounded=rounded_places,
     )
 
 
@@ -3841,6 +3855,9 @@ def api_origin_copy():
         for plan in plans:
             name = plan.name
             _assert_chart_source(plan.hot.path, plan.hot.source_sha256)
+        moved = [{"page": plan.name, **entry} for plan in plans for entry in plan.rounded]
+        if moved:
+            notes = {"not_saved": moved}
     # An unforeseen state inside the writer must not refuse the whole save either.
     except (*failures, KeyError, IndexError, TypeError, MemoryError) as exc:
         if isinstance(exc, originwrite.SharedRecordConflict):

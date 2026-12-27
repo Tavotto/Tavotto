@@ -1653,38 +1653,6 @@ def _worksheet_records(b, first):
     return records
 
 
-def fixed_page_edit(raw, header, extent):
-    """Keep the selected page's saved coordinates when reopening an edited copy.
-
-    A page can carry both a custom resolution and a previous paper size.
-    With bit 7 set, Viewer reflows the margins on open, moving even untouched
-    axes. Only bind the bit on a page with its own alternate size record.
-    """
-    if len(header) < 143 or not header[138] & 0x80:
-        return None
-    paper_x, paper_y = struct.unpack_from("<HH", header, 139)
-    if not paper_x or paper_x != paper_y or paper_x == uint16(header, 87):
-        return None
-    end, layer = extent
-    tag = b"\x1d_OSTG_PGSIZEETC\x04\x01"
-    offset = raw.find(tag, end, layer)
-    if offset < 0:
-        return None
-    start = offset + len(tag)
-    if start + 2 > layer:
-        return None
-    size = uint16(raw, start)
-    if size < 24 or start + 2 + size > layer:
-        return None
-    width, height, dpi = struct.unpack_from("<III", raw, start + 14)
-    if not width or not height or dpi != paper_x:
-        return None
-    for _, at, _ in _windows(raw):
-        if at < end and record_end(raw, at) == end:
-            return record_frame(raw, at), (138, bytes(header[138:139]), bytes([header[138] & 0x7F]))
-    raise OriginFormatError("Unresolved native page header")
-
-
 def project_windows(b: bytes):
     if not b.startswith(b"CPYUA "):
         raise OriginFormatError("Expected an Origin OPJU project")

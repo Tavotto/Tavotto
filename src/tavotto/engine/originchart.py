@@ -1757,9 +1757,6 @@ def _read_layer(
     dpi_x, dpi_y = struct.unpack_from("<HH", header, 87)
     if not w or not h or not dpi_x or dpi_x != dpi_y:
         raise OriginFormatError("Unresolved physical page size")
-    if layout is not None and fields is not None and name in page_properties:
-        if edit := opju.fixed_page_edit(raw, header, page_properties[name]):
-            layout["fixed_page_edit"] = edit
     unit = 72 / dpi_x
     w *= unit
     h *= unit

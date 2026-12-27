@@ -1539,7 +1539,6 @@ def plan_records(
     column_metadata=None,
     worksheet_plan=None,
     isolated_layer_span=None,
-    fixed_page_edit=None,
     plot_header_changes=None,
     plot_order=None,
     ring_setting_edits=(),
@@ -1610,9 +1609,6 @@ def plan_records(
             raise LayerScopeError(
                 "Saving this edit requires changing shared project data outside the open layer"
             )
-    if fixed_page_edit and not isolated_layer_span and (changes or slots):
-        frame, edit = fixed_page_edit
-        replace_header_fields(raw, changes, frame, [edit])
     return ProjectEdits(changes, slots)
 
 
