@@ -1039,6 +1039,42 @@ def test_missing_original_position_falls_back_to_the_measured_frame():
     assert quicklayout._source_plot(p, 90) == [180, 120]
 
 
+def test_narrow_page_checks_inner_widths_against_the_same_source_on_every_click():
+    p = _already_arranged()
+    assert quicklayout._inner_widths(p.manifest) == pytest.approx({"axes_0": 27, "axes_1": 27})
+    assert quicklayout._initial_widths(p, 90) == pytest.approx({"axes_0": 63, "axes_1": 63})
+    p.manifest["elements"][2]["bbox"][2] = 0.19
+    assert quicklayout._initial_widths(p, 90) == pytest.approx({"axes_0": 63, "axes_1": 63})
+    p.manifest["elements"][1]["editable"][0].pop("value_original")
+    assert quicklayout._initial_widths(p, 90) == pytest.approx({"axes_0": 27, "axes_1": 17.1})
+
+
+def test_a_previously_compacted_group_does_not_grant_permission_to_halve_it_again(licensed):
+    def panel(key):
+        p = _already_arranged()
+        p.key = key
+
+        def render(patches):
+            w, h = next(x["value"] for x in patches if x["prop"] == "size_mm")
+            # 脚本里两轴各宽 63 mm，上次被排成 27 mm。再排成两列会降到 20 mm。
+            width = 27 if w == 90 or w > 100 else 20
+            first = [0.12, 0.15, width / w, 0.7]
+            m = _already_arranged().manifest
+            m["size_mm"] = [w, h]
+            m["elements"][0]["ink_bbox"] = [0.5 / w, 5 / h, 1 - 0.5 / w, 1 - 0.5 / h]
+            m["elements"][0]["editable"][0]["value"] = [w, h]
+            m["elements"][1]["bbox"] = first
+            m["elements"][2]["bbox"] = [0.60, *first[1:]]
+            return {"manifest": m, "warnings": []}
+
+        p.render = render
+        return p
+
+    out = _plan([panel(k) for k in "abcd"], solver=_stack_solver(70))
+    assert out["grid"]["cols"] == 1
+    assert out["height_advice_mm"] == quicklayout.MAX_PAGE_H_MM
+
+
 def test_equal_panel_keeps_the_first_render_when_outer_layout_only_resizes_it(licensed):
     # 初次点击等比组图时，外层只改图幅。没有 position 覆盖，清单里也就没有 value_original。
     # 第一次与复点都应按原图 60 × 40 上的曲线尺寸算，避免抢走上一排热图的高度。

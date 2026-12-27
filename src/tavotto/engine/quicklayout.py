@@ -1207,7 +1207,7 @@ def _script_boxes(p: Panel, target: float) -> dict[str, list[float]]:
     """反复点击时只把脚本原样用作形变的参考，行列与相对位置仍按眼前的图认。
 
     已有图幅覆盖时，当前图可能刚被上一次排版拉高了一倍。旧清单缺原值就按首次渲染量。
-    position 是图幅分数，原宽高也要来自同一份原样。这里只用宽高与并集尺寸，无须翻转 Y。
+    position 是图幅分数，原宽高也要来自同一份原样。保留 Y 向上的毫米框，认列组时才翻转。
     """
     if not any(x.get("gid") == "figure" and x.get("prop") == "size_mm" for x in p.base):
         return {}
@@ -1251,8 +1251,7 @@ def _source_plot(p: Panel, target: float) -> list[float]:
     return [round((x1 - x0) * p.size_mm[0], 4), round((y1 - y0) * p.size_mm[1], 4)]
 
 
-def _source_axes(p: Panel, a: quicklayoutfig.Analysis, target: float) -> dict[str, list[float]]:
-    boxes = _script_boxes(p, target)
+def _source_axes(p: Panel, a: quicklayoutfig.Analysis, boxes: dict) -> dict[str, list[float]]:
     sizes = {}
     for m in a.mains:
         if m.gid in boxes:
@@ -2159,7 +2158,7 @@ def plan(
     start: dict[str, list] = {}  # 各图的起点：原来的覆盖，大图幅的另加等比缩小
     _each(panels, first_render, bind)
     base_box = {p.key: list(p.box) for p in panels}
-    base_inner = {p.key: _inner_widths(p.manifest) for p in panels}
+    base_inner = {p.key: _initial_widths(p, tw) for p in panels}
     source_plots = (
         {p.key: _source_plot(p, tw) for p in panels}
         if columns is None and not ratios and not intent
@@ -2702,6 +2701,17 @@ def _inner_widths(manifest: dict | None) -> dict[str, float]:
         return {}
 
 
+def _initial_widths(p: Panel, target: float) -> dict[str, float]:
+    """加列的半宽下限以脚本为准。上次已经缩窄的图不能再按现宽减半。"""
+    measured = _inner_widths(p.manifest)
+    if len(measured) < 2 or not p.base:
+        return measured
+    boxes = _script_boxes(p, target)
+    if not all(gid in boxes for gid in measured):
+        return measured
+    return {gid: boxes[gid][2] for gid in measured}
+
+
 def _numbered_labels(manifest: dict | None) -> list[quicklayoutfig.Label]:
     """整页编号、跳过固定图和排版验收使用同一份识别结果。"""
     try:
@@ -3055,7 +3065,8 @@ def _arrange_figure(
     # tight_layout / constrained_layout 会随字号重新布置主轴，参考比例应来自缩放前。
     # 已定框的组图也要给原始宽高。外框、顺序和分组照当前图走，
     # 否则等比例图旁的普通轴每点一次就以上次变形后的尺寸为基准。
-    source_plots = _source_axes(panel, a, tw)
+    script_boxes = _script_boxes(panel, tw)
+    source_plots = _source_axes(panel, a, script_boxes)
     needs = layoutdemand.measure(original, _main_axes(original)).axes if not solo else {}
     fitted = {}
     if (
@@ -3072,7 +3083,8 @@ def _arrange_figure(
         a = quicklayoutfig.analyze(panel.manifest or {})
     main_set = {m.gid for m in a.mains}
     # 列组按原图认一次、各轮不变；旧组件不认 `col_class`（没有回执）= 照旧列数相同就逐列对齐，验收也照旧
-    classes = quicklayoutfig.column_classes(a)
+    opposed = quicklayoutfig.opposing_columns(a, source_plots, needs)
+    classes = opposed or quicklayoutfig.column_classes(a, script_boxes)
     subrows = quicklayoutfig.find_subrows(a.mains)
     min_width: dict[str, float] = {}
     min_height: dict[str, float] = {}
@@ -3287,6 +3299,7 @@ def _arrange_figure(
             canvas_labels=canvas_rects,
             uniform_labels=not varied,
             classes=classes if result.get("col_class") is True else None,
+            opposed=bool(opposed),
             label_grid=result.get("label_grid") is True,
             subrows=subrows if result.get("subrows") is True else None,
         )

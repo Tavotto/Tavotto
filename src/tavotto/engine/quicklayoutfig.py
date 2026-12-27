@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 PT_MM = 25.4 / 72.0
 #: 认作「脚本画的子图标签」的文字：`(a)`、`a`、`A)`、`a.`——一个字母，可带括号 / 右括号 / 句点
@@ -826,17 +826,17 @@ def drop_labels_on(xy: list[list[float]], a: Analysis, skip: set[str]) -> list[l
     ]
 
 
-def column_classes(a: Analysis) -> dict[str, int]:
+def _split_classes(rows, width: float) -> dict[str, int]:
     """每个主轴所在那一行的列组号（按**原图**几何认）：列数相同、各列分界也大致对得上的行归一组，排版时逐列对齐；
     分界明显错开的（上一行左宽右窄、下一行左窄右宽，`subplot_mosaic` 常见）各成一组，保持原来的宽窄。"""
     seen: list[tuple[list[float], int]] = []
     out: dict[str, int] = {}
-    for row in layout_of(a.mains):
+    for row in rows:
         edges = [
             (max(m.plot[2] for m in p) + min(m.plot[0] for m in q)) / 2
             for p, q in zip(row, row[1:])
         ]
-        tol = COL_CLASS_TOL * a.size[0]
+        tol = COL_CLASS_TOL * width
         cls = next(
             (
                 c
@@ -850,6 +850,87 @@ def column_classes(a: Analysis) -> dict[str, int]:
             seen.append((edges, cls))
         out.update({m.gid: cls for col in row for m in col})
     return out
+
+
+def column_classes(a: Analysis, source_boxes: dict[str, Rect] | None = None) -> dict[str, int]:
+    """等比例轴排版后恰巧贴近邻行的列线，不能据此让本来独立的两排共用宽度。
+
+    原值都是 matplotlib 方向的毫米框。只在完整、顺序与分组都能一一对应时参考。
+    当前画布已经分开的列也不合并。只传给组件合并后的组号，不传原始坐标。
+    """
+    rows = layout_of(a.mains)
+    current = _split_classes(rows, a.size[0])
+    if (
+        not source_boxes
+        or "figure" not in source_boxes
+        or len(rows) < 2
+        or not any(m.equal for m in a.mains)
+        or not all(m.gid in source_boxes for m in a.mains)
+    ):
+        return current
+    _, _, width, height = source_boxes["figure"]
+    initial = []
+    for m in a.mains:
+        left, bottom, w, h = source_boxes[m.gid]
+        plot = [left, height - bottom - h, left + w, height - bottom]
+        initial.append(replace(m, plot=plot))
+    old_rows = layout_of(initial)
+
+    def members(layout):
+        return [[[m.gid for m in cell] for cell in row] for row in layout]
+
+    if members(rows) != members(old_rows):
+        return current
+    original = _split_classes(old_rows, width)
+    classes = {}
+    return {
+        gid: classes.setdefault((cls, original[gid]), len(classes)) for gid, cls in current.items()
+    }
+
+
+def opposing_columns(
+    a: Analysis, sizes: dict[str, list[float]], levels: dict[str, int]
+) -> dict[str, int] | None:
+    """两列独立读数的重点恰好相反时，同向的行共用一条分隔线。
+
+    共享坐标、图例、组合标签、复杂网格和原图指定的宽窄关系优先。
+    等大看原稿，左右看当前几何。只用已有的列组号，组件不接收原始读数。
+    """
+    n = len(a.mains)
+    if (
+        n < 4
+        or n % 2
+        or len(levels) != n
+        or a.locked
+        or a.shared
+        or a.colorbars
+        or a.obstacles
+        or a.insets
+        or len(set(a.group_of.values())) != n
+        or any(
+            m.equal
+            or m.twins
+            or m.projected
+            or m.row_peers
+            or m.gid not in levels
+            or m.gid not in sizes
+            for m in a.mains
+        )
+    ):
+        return None
+    for lengths in zip(*(sizes[m.gid] for m in a.mains), strict=True):
+        if min(lengths) <= 0 or max(lengths) > 1.02 * min(lengths):
+            return None
+    groups = {}
+    for row in layout_of(a.mains):
+        if len(row) != 2 or any(len(c) != 1 for c in row):
+            return None
+        left, right = (c[0].gid for c in row)
+        first, second = levels[left], levels[right]
+        if min(first, second) > 2 or max(first, second) < 4:
+            return None
+        groups[left] = groups[right] = int(second > first)
+    return groups if len(set(groups.values())) == 2 else None
 
 
 def has_spare_clearance(a: Analysis, clearance: dict[str, Rect], band: float) -> bool:
@@ -887,8 +968,12 @@ def ink_shifted(
 
     # 单侧的变化很小时也要看整页。两行各多占 0.15 mm，复点时页高就会变
     # 0.3 mm。同一行的多个轴只算最高的，以免并列多图触发无用的重画。
+    # 等比轴还会在四位小数的 position 框里再次居中。离阈值只差一个
+    # 坐标步长时复核一次，以免上下两条边舍入后重新排版的实际位移超过 0.2 mm。
+    equal = any(m.equal for m in a.mains)
     for dim, upper in enumerate(total):
-        if upper <= 0.2:
+        tolerance = 0.2 - min(EDGE_TOL_MM, a.size[dim] * 1e-4) if equal else 0.2
+        if upper <= tolerance:
             continue
         delta = 0.0
         for group in _cluster(a.mains, dim, dim + 2):
@@ -898,7 +983,7 @@ def ink_shifted(
                 )
                 edge = max(sign * (m.ink[i] - m.plot[i]) for m in group)
                 delta += edge - old_edge
-                if abs(delta) > 0.2:
+                if abs(delta) > tolerance:
                     return True
     return False
 
@@ -1206,6 +1291,7 @@ def check(
     canvas_labels: list[Rect] | None = None,
     uniform_labels: bool = True,
     classes: dict[str, int] | None = None,
+    opposed: bool = False,
     label_grid: bool = False,
     subrows: list[list[str]] | None = None,
 ) -> list[dict]:
@@ -1254,6 +1340,24 @@ def check(
         spread([c[0].plot[1] for c in r if not c[0].equal], "align_top")
         spread([c[-1].plot[3] for c in r if not c[-1].equal], "align_bottom")
     spread([m.plot[0] for r in rows for m in r[0] if not m.equal], "align_left")
+    if opposed and classes:
+        # 只允许中间的分隔线移动。按最终绘图区验收，不接受参照图反而更宽。
+        spread([r[-1][0].plot[2] for r in rows], "align_right")
+        for r in rows:
+            if len(r) != 2 or any(len(c) != 1 for c in r):
+                bad.append({"metric": "row_focus"})
+                break
+            side = classes[r[0][0].gid]
+            widths = [m.plot[2] - m.plot[0] for (m,) in r]
+            if side != classes[r[1][0].gid] or widths[side] + ALIGN_TOL_MM < widths[1 - side]:
+                bad.append({"metric": "row_focus"})
+        else:
+            # 只核对同排的图距还不够。左上和右下若同时加宽过头，
+            # 两列之间就再也画不出一条竖直分隔线，原来的左右关系也丢了。
+            end = max(r[0][0].plot[2] for r in rows)
+            start = min(r[1][0].plot[0] for r in rows)
+            if end > start + ALIGN_TOL_MM:
+                bad.append({"metric": "row_focus", "delta_mm": round(end - start, 4)})
     by_k: dict[tuple[int, int], list[list[list[MainAxes]]]] = {}
     for r in rows:
         by_k.setdefault((len(r), (classes or {}).get(r[0][0].gid, 0)), []).append(r)
