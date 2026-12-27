@@ -8691,6 +8691,8 @@ export interface AiDataRoles {
   /** 纵轴刻度（`answers.y_scale`；模型在 `finish(plot.y_scale)` 里建议对数、或用户在依据行上改过）：趋势图此刻用的刻度；画出来的纵轴含 0 / 负数时回 `linear` 并带 `y_scale_note: 'nonpositive'` */
   y_scale?: 'log' | 'linear'
   y_scale_note?: 'nonpositive'
+  /** 备选一张画一列、排不下时：已画几列、共几个数值列 */
+  columns_left?: { shown: number; total: number }
   /** 平面分布图（`values.color`）：每个位置的数值量所在的列；`x` / `y[0]` 是两个位置坐标。不是场图 = 没有 */
   color?: string | null
   /** 真 = 此刻这套角色是平面分布图的：右栏多一行「颜色」 */

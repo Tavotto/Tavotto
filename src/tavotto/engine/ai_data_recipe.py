@@ -7676,6 +7676,8 @@ def _measurement_views(profile, entry, confirmed, s, pairs, *, cycles):
         "unit": None,
         "options": {"x": [kept[0].x] if cycles else opts, "y": opts, "group": []},
     }
+    if cycles and len(kept) < len(opts):  # 备选排不下的读数：依据行上照实说还有列没画
+        roles["columns_left"] = {"shown": len(kept), "total": len(opts)}
     items = tuple(Candidate(code, r, quantity=r.y[0]) for r in kept)
     return Candidates(entry.path, entry.sheet, items, confirmed=confirmed, roles=roles)
 

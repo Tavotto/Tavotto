@@ -95,7 +95,7 @@ export function rolesFromResponse(res: AiDataProposeResponse): ColumnRoles | nul
     xScale: r.x_scale === 'log' || r.x_scale === 'linear' ? r.x_scale : null,
     yScale: r.y_scale === 'log' || r.y_scale === 'linear' ? r.y_scale : null,
     yScaleNote: r.y_scale_note === 'nonpositive' ? r.y_scale_note : null,
-    yDefault: defaulted && r.stack !== true && shown > 1 && total > shown ? { shown, total } : null,
+    yDefault: r.columns_left ?? (defaulted && r.stack !== true && shown > 1 && total > shown ? { shown, total } : null),
     wideOptions: (r.wide_options ?? []).filter((w): w is AiDataWide => w === 'groups' || w === 'xy_pairs'),
     wide: r.wide === 'groups' || r.wide === 'xy_pairs' ? r.wide : null,
     options: { x: r.options?.x ?? [], y: r.options?.y ?? [], group: r.options?.group ?? [], ...(r.field === true ? { color: r.options?.color ?? [] } : {}) },
