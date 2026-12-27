@@ -59,9 +59,13 @@
 
 Seleccione un archivo CSV, TSV o Excel mediante **Figura a partir de datos** y Tavotto mostrará varias propuestas de gráfico en una vista previa amplia. Bajo la vista previa se indica exactamente con qué se construyó la figura (grupos, valores, filas excluidas y el motivo), junto con una lista breve que solo pregunta lo que requiere su confirmación, como si las barras de error representan DE, EEM o IC del 95 %. No se crea ninguna figura hasta que usted pulsa **Crear figura editable**. Con una IA conectada (con Pro, Tavotto Agent de forma predeterminada), al abrir un archivo de datos se ejecuta **Comprender datos**, que envía el nombre de la tabla, los nombres de las columnas y estadísticas resumidas a esa IA; si el encabezado no es claro, puede enviar unas pocas líneas sin procesar que contengan valores de los datos. **Preparar los datos con IA** envía el contenido del archivo para ordenarlo en una tabla y se inicia automáticamente para archivos de trayectorias de simulación, estructuras y registros. Qué envía cada función y cómo desactivarlo: [docs/privacy.md](docs/privacy.md).
 
+La **galería** muestra cada tipo de gráfico con datos de ejemplo; elija uno y sustituya los datos por los suyos. Además de barras, líneas, dispersión y cajas, incluye gráficos especializados como los de bosque, de volcán, de Bland-Altman, de ajuste de picos, de Sankey, de radar, de enjambre SHAP y de crestas. También puede añadir una figura de un artículo y representar sus datos con el mismo tipo de gráfico y los mismos colores. Esa imagen solo se envía a la IA que haya conectado, y no se copian sus valores ni sus marcas de significación.
+
 ### Editar dentro de la figura
 
 Haga doble clic en un panel y Tavotto ejecutará su script una sola vez manteniendo el objeto `Figure` de matplotlib en memoria. Seleccione el título, una marca, una curva, la leyenda o una flecha desde el árbol de elementos o directamente sobre el lienzo, y modifique su tamaño, color, patrón de trazo o posición; al arrastrar, el elemento sigue al cursor del mouse y matplotlib vuelve a renderizar una sola vez al soltarlo. [Qué se puede editar](docs/guide/editing-reference.md).
+
+Las comparaciones entre grupos pueden llevar marcas de significación: elija dos grupos, introduzca un valor P y se dibujarán la llave y los asteriscos. El valor P lo aporta usted; Tavotto no realiza ninguna prueba estadística.
 
 ![Edición dentro de la figura (a): el árbol de elementos a la izquierda, la página visible con el título seleccionado y su contenido, fuente, tamaño y color a la derecha.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/canvas-edit.png)
 
@@ -83,6 +87,8 @@ Coloque paneles sobre una página medida en milímetros con el tamaño exacto en
 
 Indique al asistente qué desea modificar («mueva la leyenda a la esquina superior izquierda, 7 pt»). Primero le devolverá un **plan de cambios**: la figura revisada y las modificaciones exactas, que podrá comparar antes y después, desmarcar elemento por elemento y aplicar como un único paso reversible. Cuando una solicitud requiere tocar su script, el asistente trabaja sobre una copia privada y su script solo se escribe al pulsar **Aplicar**, después de guardar dos copias de respaldo. Puede conectar una suscripción de ChatGPT (**Continue with ChatGPT**) o de Claude, una clave API de DeepSeek, Kimi, Zhipu GLM, MiniMax, Alibaba Bailian, OpenAI, Anthropic y otros proveedores, o cualquier punto de conexión compatible personalizado; con [Pro](#pro), el Tavotto Agent integrado funciona sin necesidad de una clave propia. Salvo el volcado explícito, esta es la única vía que modifica su script y siempre debe iniciarla usted.
 
+Las respuestas del asistente se pueden seleccionar y ajustar, y el resultado aparece al momento en la figura.
+
 ![Configuración, Asistentes de figuras: Tavotto Agent para miembros Pro en la parte superior, seguido de OpenAI, Claude, MiniMax, Z.AI y otros proveedores, cada uno con un botón Conectar.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/connect-ai.png)
 
 ### Permitir que Codex o Claude Code trabajen en su composición
@@ -99,7 +105,13 @@ Tavotto busca el entorno conda, venv o el Python del sistema para el que fue esc
 
 Su composición se guarda en la carpeta del proyecto a medida que trabaja, de modo que al mover o copiar la carpeta, la composición viaja con ella. La **Línea de tiempo** guarda un punto automáticamente cuando hace una pausa al editar (como máximo uno cada dos minutos), así como al exportar, volcar cambios, abrir o cerrar el proyecto; con ⌘S (Ctrl+S) puede asignar un nombre a la versión actual. Compare cualquier punto con el lienzo actual y restáurelo; el estado previo a la restauración también se conserva.
 
+La vista **Cambios** de la línea de tiempo muestra cada cambio de la figura actual con sus valores anterior y posterior. Puede deshacer cualquiera por separado y conservar los demás.
+
 ![La pestaña Línea de tiempo en la columna derecha mostrando dos versiones con nombre, «Three panels» y «Bottom row 52 mm», por encima de una versión automática.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/timeline.png)
+
+### Interfaz en once idiomas
+
+English, 简体中文, 繁體中文, 日本語, 한국어, Deutsch, Español, Français, Italiano, Português (Brasil), Русский. Al principio la interfaz sigue el idioma del sistema; puede cambiarlo en **Configuración → General → Idioma**.
 
 ## Por qué usarlo
 
@@ -115,7 +127,19 @@ Un editor vectorial dedicado sigue ofreciendo un conjunto más amplio de herrami
 
 ## Pro
 
-Todo lo que hoy es gratuito seguirá siendo gratuito. Pro añade capacidades adicionales: **Tavotto Agent**, una IA integrada con cuota incluida para que no necesite una clave API propia; **Revisión previa al envío**, que verifica cada figura según las instrucciones para autores de una revista, ajusta lo que esas directrices establecen explícitamente y guarda los archivos listos para enviar junto con un informe; **Disposición automática**, que organiza las figuras en una página o los subgráficos dentro de una figura en un solo paso; anotaciones sobre la figura revisada de un plan de cambios para solicitar una nueva versión; y 20 enlaces de revisión nuevos al día en lugar de uno. Las licencias, incluida una opción vitalicia, se detallan en [tavotto.com/premium](https://www.tavotto.com/premium/). Tavotto no realiza ninguna solicitud de licencia hasta que usted activa un código.
+Todo lo que hoy es gratuito seguirá siendo gratuito. Pro añade nuevas funciones:
+
+| Función | Descripción |
+| --- | --- |
+| **Tavotto Agent** | IA integrada con cuota incluida, sin necesidad de clave API propia |
+| **Disposición automática** | Organiza las figuras de una página, o los subgráficos de una figura, en un solo paso |
+| **Pincel de estilo** (nuevo en 1.1) | Guarda los colores, las líneas y las fuentes de una figura y los aplica con un clic a otras figuras o a toda la composición |
+| **Dibujo de esquemas** (nuevo en 1.1, acceso anticipado) | Dibuja un esquema vectorial completo y editable a partir del tema que escriba, con su propia suscripción de IA |
+| **Revisión previa al envío** | Comprueba cada figura según las instrucciones para autores, ajusta lo que establecen explícitamente y guarda los archivos con un informe, en CMYK si la revista no acepta otra cosa |
+| **Revisar con notas** | Deje notas en la figura revisada de un plan de cambios para obtener una nueva versión |
+| **Revisión externa** | 20 enlaces de revisión nuevos al día en lugar de uno |
+
+Las licencias, incluida una opción vitalicia, se detallan en [tavotto.com/premium](https://www.tavotto.com/premium/). Tavotto no realiza ninguna solicitud de licencia hasta que usted activa un código.
 
 ## Primeros pasos
 

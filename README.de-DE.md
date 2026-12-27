@@ -59,9 +59,13 @@
 
 Wählen Sie über **Abbildung aus Daten** eine CSV-, TSV- oder Excel-Datei aus – Tavotto zeigt Ihnen mehrere Darstellungsformen in einer großen Vorschau. Eine Zeile unter der Vorschau dokumentiert transparent, woraus die Abbildung erstellt wurde (Gruppen, Werte, ausgeschlossene Zeilen samt Begründung), und eine kompakte Liste fragt nur das ab, was Ihre Bestätigung erfordert – etwa ob Fehlerbalken SD, SEM oder 95-%-KI darstellen. Erst wenn Sie auf **Bearbeitbare Abbildung erstellen** klicken, wird tatsächlich eine Abbildung erzeugt. Ist eine KI verbunden (mit Pro standardmäßig Tavotto Agent), läuft beim Öffnen einer Datendatei **Daten verstehen** und übermittelt Tabellenname, Spaltennamen und statistische Kennzahlen an diese KI; bei unklarer Kopfzeile können zusätzlich einige Rohzeilen mit Datenwerten gesendet werden. **Daten mit KI aufbereiten** übermittelt den Dateiinhalt, um ihn in eine saubere Tabelle zu überführen, und startet bei Simulationstrajektorien, Struktur- und Protokolldateien automatisch. Was genau übermittelt wird und wie Sie dies abschalten: [docs/privacy.md](docs/privacy.md).
 
+Die **Galerie** zeigt jede Diagrammart mit Beispieldaten; wählen Sie eine aus und setzen Sie Ihre eigenen Daten ein. Neben Balken-, Linien-, Streu- und Boxdiagrammen stehen Fachdiagramme bereit, darunter Forest-, Volcano- und Bland-Altman-Plots, Peak-Anpassungen, Sankey- und Netzdiagramme, SHAP-Beeswarm- und Ridgeline-Plots. Sie können auch eine Abbildung aus einem Artikel hinzufügen und Ihre Daten mit derselben Diagrammart und denselben Farben zeichnen lassen. Diese Vorlage geht nur an die von Ihnen verbundene KI; ihre Werte und Signifikanzmarken werden nicht übernommen.
+
 ### Direkt in der Abbildung bearbeiten
 
 Doppelklicken Sie auf eine Teilabbildung: Tavotto führt Ihr Skript einmal aus und hält das matplotlib-`Figure`-Objekt im Speicher. Wählen Sie Titel, Teilstriche, Kurve, Legende oder Pfeil im Elementbaum oder direkt auf der Zeichenfläche aus und ändern Sie Größe, Farbe, Strichmuster oder Position; beim Ziehen folgt das Element dem Mauszeiger, und matplotlib rendert erst beim Loslassen einmal neu. [Was bearbeitet werden kann](docs/guide/editing-reference.md).
+
+Gruppenvergleiche lassen sich mit Signifikanzmarken versehen: Wählen Sie zwei Gruppen und geben Sie einen P-Wert ein, dann werden Klammer und Sterne gezeichnet. Den P-Wert liefern Sie; Tavotto führt keinen statistischen Test durch.
 
 ![Bearbeitung innerhalb von Abbildung (a): links der Elementbaum, in der Mitte die Seite mit ausgewähltem Titel und rechts dessen Text, Schriftart, Schriftgröße und Farbe.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/canvas-edit.png)
 
@@ -83,6 +87,8 @@ Platzieren Sie Teilabbildungen auf einer in Millimetern bemaßten Seite exakt in
 
 Beschreiben Sie dem Assistenten, was geändert werden soll („Legende nach oben links verschieben, 7 pt“). Zunächst erhalten Sie einen **Änderungsplan**: die überarbeitete Abbildung samt genauer Liste aller Eingriffe, die Sie im Vorher-Nachher-Vergleich prüfen, Punkt für Punkt abwählen und als einen einzigen rückgängig machbaren Schritt anwenden können. Erfordert ein Wunsch Änderungen an Ihrem Skript, arbeitet der Assistent auf einer isolierten Kopie; Ihre Originaldatei wird erst beschrieben, wenn Sie auf **Anwenden** klicken – und erst, nachdem zuvor zwei Sicherungskopien angelegt wurden. Sie können ein ChatGPT-Abonnement (**Continue with ChatGPT**) oder ein Claude-Abonnement verbinden, einen API-Schlüssel von DeepSeek, Kimi, Zhipu GLM, MiniMax, Alibaba Bailian, OpenAI, Anthropic und weiteren Anbietern hinterlegen oder jeden kompatiblen benutzerdefinierten Endpunkt nutzen; mit [Pro](#pro) steht der integrierte Tavotto Agent ohne eigenen Schlüssel bereit. Abgesehen vom ausdrücklichen Zurückschreiben ist dies der einzige Weg, über den Ihr Skript verändert wird – und stets nur auf Ihre Veranlassung hin.
 
+Die Antworten des Assistenten lassen sich anklicken und anpassen, das Ergebnis erscheint sofort in der Abbildung.
+
 ![Einstellungen, Abbildungsassistenten: ganz oben Tavotto Agent für Pro-Mitglieder, darunter OpenAI, Claude, MiniMax, Z.AI und weitere Anbieter jeweils mit einer Schaltfläche „Verknüpfen“.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/connect-ai.png)
 
 ### Codex oder Claude Code direkt am Layout arbeiten lassen
@@ -99,7 +105,13 @@ Tavotto sucht automatisch nach der Conda-, venv- oder System-Python-Umgebung, f�
 
 Ihr Layout wird laufend direkt im Projektordner gespeichert – verschieben oder kopieren Sie den Ordner, reist das Layout automatisch mit. Die **Zeitleiste** legt nach einer Bearbeitungspause (höchstens alle zwei Minuten) sowie beim Exportieren, Zurückschreiben, Öffnen und Schließen eines Projekts automatisch einen Stand an; mit ⌘S (Strg+S) vergeben Sie einen Namen für den aktuellen Stand. Jeden früheren Stand können Sie mit der aktuellen Zeichenfläche vergleichen und wiederherstellen; auch der Zustand unmittelbar vor der Wiederherstellung wird gesichert.
 
+Die Ansicht **Änderungen** der Zeitleiste listet jede Änderung an der aktuellen Abbildung mit den Werten davor und danach auf. Jede lässt sich einzeln zurücknehmen, die übrigen bleiben erhalten.
+
 ![Der Tab „Zeitleiste“ in der rechten Spalte mit den beiden benannten Ständen „Drei Teilabbildungen“ und „Untere Reihe 52 mm“ über einem automatisch gespeicherten Stand.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/timeline.png)
+
+### Oberfläche in elf Sprachen
+
+English, 简体中文, 繁體中文, 日本語, 한국어, Deutsch, Español, Français, Italiano, Português (Brasil), Русский. Beim ersten Start folgt die Oberfläche der Systemsprache; ändern können Sie sie unter **Einstellungen → Allgemein → Sprache**.
 
 ## Warum Tavotto?
 
@@ -115,7 +127,19 @@ Ein spezialisierter Vektoreditor bietet weiterhin das größere Repertoire an Ze
 
 ## Pro
 
-Alles, was heute kostenlos ist, bleibt dauerhaft kostenlos. Pro ergänzt darauf aufbauend neue Funktionen: **Tavotto Agent**, eine integrierte KI mit Nutzungskontingent ohne eigenen API-Schlüssel; **Einreichungsprüfung**, die jede Abbildung gegen die Autorenrichtlinien einer Zeitschrift prüft, ausdrücklich vorgeschriebene Werte anpasst und die einreichungsfertigen Dateien samt Prüfbericht speichert; **Automatisches Layout**, das mehrere Abbildungen auf einer Seite oder Teilplots innerhalb einer Abbildung in einem Schritt anordnet; Anmerkungen direkt auf der überarbeiteten Abbildung eines Änderungsplans für gezielte Nachbesserungen; sowie 20 neue Durchsichtslinks pro Tag statt einem. Lizenzmodelle einschließlich einer Einmalkauf-Option finden Sie auf [tavotto.com/premium](https://www.tavotto.com/premium/). Tavotto sendet keinerlei Lizenzanfragen, bevor Sie einen Lizenzschlüssel aktivieren.
+Alles, was heute kostenlos ist, bleibt dauerhaft kostenlos. Pro ergänzt neue Funktionen:
+
+| Funktion | Beschreibung |
+| --- | --- |
+| **Tavotto Agent** | Integrierte KI mit Nutzungskontingent, ohne eigenen API-Schlüssel |
+| **Automatisches Layout** | Ordnet die Abbildungen einer Seite oder die Teilplots einer Abbildung in einem Schritt an |
+| **Stilpinsel** (neu in 1.1) | Speichert Farben, Linien und Schriften einer Abbildung und überträgt sie per Klick auf andere Abbildungen oder das ganze Layout |
+| **Schemazeichnung** (neu in 1.1, Vorabzugang) | Zeichnet zu einem Thema ein ganzes, bearbeitbares Schema als Vektorgrafik; dafür wird Ihr eigenes KI-Abo genutzt |
+| **Einreichungsprüfung** | Prüft jede Abbildung gegen die Autorenrichtlinien, passt ausdrücklich vorgeschriebene Werte an und speichert die Dateien samt Bericht, in CMYK, wenn die Zeitschrift nichts anderes annimmt |
+| **Per Kommentar überarbeiten** | Anmerkungen auf der überarbeiteten Abbildung eines Änderungsplans führen zu einer neuen Fassung |
+| **Externe Durchsicht** | 20 neue Durchsichtslinks pro Tag statt einem |
+
+Lizenzmodelle einschließlich einer Einmalkauf-Option finden Sie auf [tavotto.com/premium](https://www.tavotto.com/premium/). Tavotto sendet keinerlei Lizenzanfragen, bevor Sie einen Lizenzschlüssel aktivieren.
 
 ## Erste Schritte
 

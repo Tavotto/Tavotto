@@ -89,6 +89,8 @@ Export writes PDF with real vector text, plus PNG, TIFF and SVG (PNG and TIFF at
 
 Tell the assistant what to change ("move the legend to the top left, 7 pt"). It first returns a **change plan**: the revised figure and the exact changes, which you can compare before and after, uncheck item by item, and apply as one undoable step. When a request needs your script, the assistant works on a private copy, and your script is written only when you press **Apply**, once two backups are saved. Connect a ChatGPT subscription (**Continue with ChatGPT**) or a Claude subscription, an API key from DeepSeek, Kimi, Zhipu GLM, MiniMax, Alibaba Bailian, OpenAI, Anthropic and others, or any compatible custom endpoint; with [Pro](#pro), the built-in Tavotto Agent works without a key of your own. Apart from an explicit write-back, this is the only path that changes your script, and you have to start it.
 
+The assistant's answers can be clicked and adjusted, with the result on your figure right away.
+
 ![Settings, Figure assistants: Tavotto Agent for Pro members at the top, then OpenAI, Claude, MiniMax, Z.AI and other providers, each with a Connect button.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/connect-ai.png)
 
 ### Let Codex or Claude Code work on your layout

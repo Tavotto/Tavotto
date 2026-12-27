@@ -59,9 +59,13 @@
 
 Sélectionnez un fichier CSV, TSV ou Excel via **Figure à partir de données** et Tavotto propose plusieurs façons de le représenter dans un grand aperçu. Sous l’aperçu, une ligne précise exactement ce qui a servi à tracer la figure (groupes, valeurs, lignes écartées et raison), tandis qu’une courte liste ne pose que les questions exigeant votre confirmation, par exemple si les barres d’erreur représentent l’écart type (SD), l’erreur standard (SEM) ou un intervalle de confiance à 95 %. Aucune figure n’est créée tant que vous ne cliquez pas sur **Créer une figure modifiable**. Lorsqu’une IA est connectée (avec Pro, Tavotto Agent par défaut), **Comprendre les données** s’exécute à l’ouverture d’un fichier de données et transmet à cette IA le nom du tableau, les noms de colonnes et des statistiques résumées ; lorsque l’en-tête est ambigu, quelques lignes brutes contenant des valeurs peuvent également être transmises. **Préparer les données avec l’IA** transmet le contenu du fichier afin de le mettre en forme en tableau et se lance automatiquement pour les fichiers de trajectoires de simulation, de structures et de journaux. Pour savoir exactement ce que chaque fonction envoie et comment la désactiver : [docs/privacy.md](docs/privacy.md).
 
+La **galerie** présente chaque type de graphique avec des données d’exemple ; choisissez-en un, puis remplacez les données par les vôtres. Outre les barres, courbes, nuages de points et boîtes à moustaches, elle propose des graphiques spécialisés : en forêt, volcan, Bland-Altman, ajustement de pics, Sankey, radar, essaim SHAP, crêtes, etc. Vous pouvez aussi ajouter une figure d’article pour tracer vos données avec le même type de graphique et les mêmes couleurs. Cette image n’est envoyée qu’à l’IA que vous avez connectée ; ses valeurs et ses marques de significativité ne sont pas recopiées.
+
 ### Éditer à l’intérieur de la figure
 
 Double-cliquez sur un panneau : Tavotto exécute votre script une seule fois et conserve l’objet matplotlib `Figure` en mémoire. Sélectionnez le titre, une graduation, une courbe, la légende ou une flèche depuis l’arborescence ou directement sur le canevas, puis modifiez sa taille, sa couleur, son style de tirets ou sa position ; le déplacement suit le curseur en temps réel et matplotlib ne se relance qu’une seule fois lorsque vous relâchez. [Éléments modifiables](docs/guide/editing-reference.md).
+
+Les comparaisons de groupes peuvent porter des marques de significativité : choisissez deux groupes, saisissez une valeur P, et l’accolade et les étoiles sont tracées. C’est vous qui fournissez la valeur P ; Tavotto n’effectue aucun test statistique.
 
 ![Édition à l’intérieur de la figure (a) : l’arborescence des éléments à gauche, la page affichée avec le titre sélectionné et son contenu, sa police, sa taille et sa couleur à droite.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/canvas-edit.png)
 
@@ -83,6 +87,8 @@ Disposez vos panneaux sur une page mesurée en millimètres aux dimensions exact
 
 Indiquez à l’assistant ce que vous souhaitez ajuster (« déplacez la légende en haut à gauche, 7 pt »). Il renvoie d’abord un **plan de modifications** : la figure révisée et la liste exacte des changements, que vous pouvez comparer avant/après, décocher un par un et appliquer en une seule opération annulable. Lorsqu’une demande nécessite de modifier votre script, l’assistant travaille sur une copie privée, et votre script n’est modifié que lorsque vous cliquez sur **Appliquer**, après enregistrement de deux sauvegardes. Connectez un abonnement ChatGPT (**Continue with ChatGPT**) ou Claude, une clé API DeepSeek, Kimi, Zhipu GLM, MiniMax, Alibaba Bailian, OpenAI, Anthropic et d’autres fournisseurs, ou tout point de terminaison personnalisé compatible ; avec [Pro](#pro), Tavotto Agent est intégré et fonctionne sans clé personnelle. En dehors d’un report explicite dans le fichier d’origine, c’est l’unique voie susceptible de modifier votre script, et elle requiert votre initiative.
 
+Les réponses de l’assistant se sélectionnent et s’ajustent, et le résultat s’affiche aussitôt sur la figure.
+
 ![Réglages, Assistants de figure : Tavotto Agent pour les membres Pro en haut, suivi d’OpenAI, Claude, MiniMax, Z.AI et d’autres fournisseurs, chacun doté d’un bouton Connecter.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/connect-ai.png)
 
 ### Laisser Codex ou Claude Code intervenir sur votre mise en page
@@ -99,7 +105,13 @@ Tavotto détecte l’environnement conda, venv ou le Python système pour lequel
 
 Votre mise en page est enregistrée dans le dossier du projet au fil de votre travail : déplacer ou copier ce dossier emporte la mise en page avec lui. La **Chronologie** crée automatiquement un jalon lorsque vous marquez une pause (au plus un toutes les deux minutes) ainsi qu’à chaque exportation, report dans le fichier d’origine, ouverture ou fermeture du projet ; ⌘S (Ctrl+S) permet de nommer la version courante. Comparez un jalon avec le canevas actuel puis restaurez-le ; l’état antérieur à la restauration est lui aussi sauvegardé.
 
+La vue **Modifications** de la chronologie liste chaque modification de la figure en cours, avec ses valeurs avant et après. Chacune peut être annulée séparément ; les autres sont conservées.
+
 ![L’onglet Chronologie dans la colonne de droite présentant deux versions nommées, « Three panels » et « Bottom row 52 mm », au-dessus d’une sauvegarde automatique.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/timeline.png)
+
+### Une interface en onze langues
+
+English, 简体中文, 繁體中文, 日本語, 한국어, Deutsch, Español, Français, Italiano, Português (Brasil), Русский. L’interface suit d’abord la langue du système ; vous pouvez la changer dans **Réglages → Général → Langue**.
 
 ## Pourquoi l’utiliser
 
@@ -115,7 +127,19 @@ Un éditeur vectoriel dédié conserve un jeu d’outils de dessin plus étendu.
 
 ## Pro
 
-Tout ce qui est gratuit aujourd’hui le restera. Pro ajoute de nouvelles capacités : **Tavotto Agent**, une IA intégrée dotée d’un quota afin de vous dispenser d’une clé API personnelle ; **Contrôle avant soumission**, qui vérifie chaque figure selon les recommandations aux auteurs d’une revue, ajuste ce que ces consignes stipulent explicitement et enregistre les fichiers prêts à soumettre accompagnés d’un rapport ; **Mise en page auto**, qui agence les figures d’une page ou les sous-graphes d’une même figure en une seule étape ; des annotations sur la figure révisée d’un plan de modifications pour demander une reprise ; et 20 nouveaux liens de relecture par jour au lieu d’un seul. Les licences, y compris une formule à vie, sont détaillées sur [tavotto.com/premium](https://www.tavotto.com/premium/). Tavotto n’effectue aucune requête de licence tant que vous n’activez pas un code.
+Tout ce qui est gratuit aujourd’hui le restera. Pro ajoute de nouvelles fonctionnalités :
+
+| Fonctionnalité | Description |
+| --- | --- |
+| **Tavotto Agent** | IA intégrée avec quota inclus, sans clé API personnelle |
+| **Mise en page auto** | Agence les figures d’une page, ou les sous-graphes d’une figure, en une seule étape |
+| **Pinceau de style** (nouveau dans la 1.1) | Enregistre les couleurs, les lignes et les polices d’une figure et les applique en un clic à d’autres figures ou à toute la mise en page |
+| **Dessin de schémas** (nouveau dans la 1.1, accès anticipé) | Dessine un schéma vectoriel complet et modifiable à partir du sujet que vous décrivez, avec votre propre abonnement IA |
+| **Contrôle avant soumission** | Vérifie chaque figure selon les recommandations aux auteurs, ajuste ce qu’elles stipulent explicitement et enregistre les fichiers avec un rapport, en CMJN si la revue n’accepte rien d’autre |
+| **Annoter pour réviser** | Annotez la figure révisée d’un plan de modifications pour obtenir une nouvelle version |
+| **Relecture externe** | 20 nouveaux liens de relecture par jour au lieu d’un seul |
+
+Les licences, y compris une formule à vie, sont détaillées sur [tavotto.com/premium](https://www.tavotto.com/premium/). Tavotto n’effectue aucune requête de licence tant que vous n’activez pas un code.
 
 ## Premiers pas
 
