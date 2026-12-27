@@ -157,10 +157,10 @@ def test_a_change_the_writer_refuses_is_left_out_and_listed(project, monkeypatch
 def _ask_first(monkeypatch, code, params):
     plan = m._plan_origin_page
 
-    def asking(body, pages):
+    def asking(body, pages, **drawn):
         if _asks_for(body.get("patches", [])) or _asks_for(body.get("patches", []), "#123456"):
             return m._import_error(code, 409, params)
-        return plan(body, pages)
+        return plan(body, pages, **drawn)
 
     monkeypatch.setattr(m, "_plan_origin_page", asking)
     monkeypatch.setattr(m, "_ORIGIN_PROMPTS", {})

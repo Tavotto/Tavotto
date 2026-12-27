@@ -1608,7 +1608,7 @@ class _OriginPagePlan:
     dataset: dict
 
 
-def _plan_origin_page(body, project):
+def _plan_origin_page(body, project, hot=None):
     """Resolve one displayed snapshot on the archived bytes and retain its final-file checks."""
     from . import chartbundle
     from .engine import (
@@ -1654,7 +1654,8 @@ def _plan_origin_page(body, project):
             "origin_copy_unavailable", 409, {"detail": "Missing displayed chart revision"}
         )
     source_ref = {"chart_source": body["chart_source"]} if "chart_source" in body else {}
-    hot = _render_chart_snapshot(
+    # ``hot`` is this body's redraw when the caller has just made it.
+    hot = hot or _render_chart_snapshot(
         file_id,
         body.get("chart"),
         render_profile=body.get("render_profile", chartprofile.NATIVE_PROFILE),
@@ -3388,6 +3389,18 @@ def _origin_prompt_repeats(digest, body, response) -> bool:
     return False
 
 
+# The plan a suggestion was tried with, for the save that accepts it: the same
+# panel of the same project plans the same records, so they are not drawn twice.
+# That save still checks its own final bytes.
+_ORIGIN_TRIED: dict = {}
+
+
+def _origin_tried_key(body):
+    from .engine import chartmodel
+
+    return str(project_layout_dir()), chartmodel.digest_of(body)
+
+
 def _origin_offer_is_written(body, project, response) -> bool:
     """Whether accepting a preview suggestion really gets its values into the file.
 
@@ -3408,11 +3421,15 @@ def _origin_offer_is_written(body, project, response) -> bool:
             patches = (response.get_json().get("params") or {}).get("patches")
             if not patches:
                 break
-            keys = {(p["gid"], p["prop"]) for p in patches}
-            offered |= keys
-            kept = [p for p in body.get("patches", []) if (p["gid"], p["prop"]) not in keys]
+            new = {(p["gid"], p["prop"]): p for p in patches}
+            offered |= new.keys()
+            # The panel replaces in place and appends the rest, so its next save
+            # sends this very body.
+            merged = [new.get((p["gid"], p["prop"]), p) for p in body.get("patches", [])]
+            seen = {(p["gid"], p["prop"]) for p in merged}
+            merged += [p for key, p in new.items() if key not in seen]
             source = {"chart_source": body["chart_source"]} if "chart_source" in body else {}
-            body = {**body, "patches": [*kept, *patches]}
+            body = {**body, "patches": merged}
             hot = _render_chart_snapshot(
                 body["id"],
                 body.get("chart"),
@@ -3423,12 +3440,16 @@ def _origin_offer_is_written(body, project, response) -> bool:
             if chartbundle.extract_chart(hot.input_svg) is None:
                 return True
             body["chart_revision"] = hot.render_revision
-            response = _plan_origin_page(body, project)
+            response = _plan_origin_page(body, project, hot=hot)
             if isinstance(response, _OriginPagePlan):
+                plan = response
                 combined = originwrite.ProjectEdits()
-                combined.include(response.edits)
-                response = response.verify(combined.apply(project.raw))
+                combined.include(plan.edits)
+                response = plan.verify(combined.apply(project.raw))
                 if response is None:
+                    _ORIGIN_TRIED[_origin_tried_key(body)] = plan
+                    while len(_ORIGIN_TRIED) > 4:
+                        del _ORIGIN_TRIED[next(iter(_ORIGIN_TRIED))]
                     return True
         if not offered:
             return True
@@ -3878,9 +3899,10 @@ def api_origin_copy():
         project = originchart.ProjectPages(original)
         combined = originwrite.ProjectEdits()
         plans = []
+        tried = None if batch else _ORIGIN_TRIED.pop(_origin_tried_key(pages[0]), None)
         for item in pages:
             name = item["origin_source"].get("page")
-            plan = _plan_origin_page(item, project)
+            plan = tried or _plan_origin_page(item, project)
             if not isinstance(plan, _OriginPagePlan):
                 if _origin_prompt_repeats(digest, item, plan):
                     raise ValueError("The preview suggestion was accepted and is asked again")

@@ -332,14 +332,14 @@ def test_an_accepted_suggestion_that_is_asked_again_falls_to_the_noted_save(proj
     page = _page(client, IRIS, "iris.opju")
     plan = m._plan_origin_page
 
-    def insisting(body, pages):
+    def insisting(body, pages, **drawn):
         values = {(p["gid"], p["prop"]): p["value"] for p in body.get("patches", [])}
         if "xlim" in {prop for _, prop in values}:
             value = [values["axes_0", "xlim"][0], values["axes_0", "xlim"][1] + 1]
             return m._import_error(
                 "origin_copy_viewport", 409, {"patches": [_patch("axes_0", "xlim", value)]}
             )
-        return plan(body, pages)
+        return plan(body, pages, **drawn)
 
     monkeypatch.setattr(m, "_plan_origin_page", insisting)
     monkeypatch.setattr(m, "_ORIGIN_PROMPTS", {})
@@ -805,8 +805,8 @@ def test_a_suggestion_from_the_last_check_is_tried_too(project, monkeypatch):
     plan_page = m._plan_origin_page
     asked = []
 
-    def planned(sent, project_):
-        plan = plan_page(sent, project_)
+    def planned(sent, project_, **drawn):
+        plan = plan_page(sent, project_, **drawn)
         offer = [_patch("axes_0.ylabel", "text", "two\nlines")]
 
         def verify(candidate):
@@ -836,3 +836,39 @@ def test_a_legend_in_a_box_of_an_unapplied_scale_takes_a_new_size(project, size)
 
     assert _values(cold)["axes_0.legend", "fontsize"] == size
     assert box(cold) == pytest.approx(box(hot["manifest"]), abs=1e-6)
+
+
+def test_accepting_a_suggestion_does_not_plan_the_page_again(project, monkeypatch):
+    client, _ = project
+    panel = _page(
+        client, (FIXTURES / "refused/key-names.opju").read_bytes(), "key-names.opju", page="N00"
+    )
+
+    def upsert(patches, edits):
+        """As the panel applies them: in place, the rest appended."""
+        merged = {(p["gid"], p["prop"]): p for p in patches}
+        merged.update({(p["gid"], p["prop"]): p for p in edits})
+        return list(merged.values())
+
+    edit = [_patch("axes_0.legend", "fontsize", 30.52)]
+    body, _ = _shown(client, {**panel, "patches": upsert(panel["patches"], edit)})
+    first = client.post("/api/assets/origin-copy", json=body)
+    assert first.status_code == 409, first.get_json()
+    body, _ = _shown(
+        client, {**body, "patches": upsert(body["patches"], first.get_json()["params"]["patches"])}
+    )
+    plan_page = m._plan_origin_page
+    planned = []
+
+    def counted(*args, **drawn):
+        planned.append(1)
+        return plan_page(*args, **drawn)
+
+    monkeypatch.setattr(m, "_plan_origin_page", counted)
+    result = _save(client, body)
+    assert not planned and "not_saved" not in result
+    values = _values(_reopen(client, read_origin_copy(result), page="N00")[1]["manifest"])
+    assert values["axes_0.legend", "fontsize"] == 31
+    # The same body asked again is planned afresh.
+    _save(client, body)
+    assert planned
