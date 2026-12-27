@@ -342,6 +342,8 @@ class ColumnSummary:
 
 #: 分组列：不同取值个数的上限（>12 个取值的类别列不当分组，多半是标签 / 名字）
 MAX_GROUP_LEVELS = 12
+#: 出图时一列最多分几组（`ai_data_recipe.MAX_GROUP_LEVELS` 就是它）
+RECIPE_GROUP_LIMIT = 8
 
 #: 「水平很多的分组列」（`many_levels`，ADR 0178 修订 2026-12-03）：不同取值个数的硬上限。再多的文字列（样品编号、文件名一类）不当分组，也不给子集选择。
 MAX_MANY_LEVELS = 200
@@ -465,6 +467,8 @@ class DataSummary:
     #: 观测上方或下方附着的汇总行（`Mean` / `SEM` / `n`）写在第几列（`_stat_rows`）：那几行不是观测，读表时去掉；读法的一部分，脚本多包一层
     #: `drop_stat_rows(…)`。None = 读法不变。`stat_rows` 是去掉的那几行 `((行名, 行号), …)`，行号不知道时为 0；只是事实，不进 `to_dict`
     stat_column: int | None = None
+    #: 有日期的小时网格合成时间戳，只有钟点的完整轮次用原行序编号。脚本照同一条规则重读。
+    clock_mode: str | None = None
     stat_rows: tuple[tuple[str, int], ...] = ()
     #: 读的是工作表里的哪一块（ADR 0247 P1，`"B5:F11"`）：整张表读不成、表里只有这一块是数据时才有；其余（常态）None，脚本逐字不变
     region: str | None = None
@@ -3800,11 +3804,119 @@ def _summarize_book(
             raise exc from None
 
 
+def clock_columns(rows, cycles):
+    """只有钟点的轮次表里，哪几列是条件、哪几列像测量值（都按列号）。条件列：每一轮里取值不变、轮与轮之间有别。
+    测量值：多数行取值互不相同，且不是等步长递增的序号 / 累计时间。别的（标记、重复使用的设定值）两样都不算。
+    """
+    steady, results = [], []
+    for j in range(1, len(rows[0])):
+        values = [parse_cell(r[j])[1] for r in rows]
+        within = {}
+        for cycle, value in zip(cycles, values):
+            within.setdefault(cycle, set()).add(value)
+        distinct = len(set(values))
+        if distinct > 1 and all(len(found) == 1 for found in within.values()):
+            steady.append(j)
+        elif distinct * 2 > len(values):
+            step = values[1] - values[0]
+            if step <= 0 or any(
+                not math.isclose(b - a, step, rel_tol=1e-8) for a, b in zip(values, values[1:])
+            ):
+                results.append(j)
+    return steady, results
+
+
+def clock_table(table, mode):
+    """只按原行序读完整的等间隔日内网格。缺一行、日期倒退、钟点错位都不补。
+    calendar：工作簿的日期与一天的小数部分。cycles：没有日期的 H:00 列，不虚构日期或实验分组。
+    运行时重读必须仍符合原结构，不能在源文件变化后继续按旧行号分组。
+    """
+    header, rows = table[:2]
+    if mode == "calendar":
+        out = []
+        day = None
+        for i, r in enumerate(rows):
+            stamp = parse_date(r[0])
+            h = i % 24
+            if stamp is None or not math.isclose(float(r[1]) * 24, h, rel_tol=0, abs_tol=1e-8):
+                raise ValueError("date and hour")
+            if day is not None and (stamp != day if h else stamp <= day):
+                raise ValueError("day order")
+            day = stamp
+            out.append([f"{day.isoformat()}T{h:02}:00:00", *r[1:]])
+        if len(out) < 48 or len(out) % 24:
+            raise ValueError("incomplete day")
+        return header, out
+    if mode != "cycles" or len(rows) < 8:
+        raise ValueError("clock series")
+    out = []
+    step = 0
+    for i, r in enumerate(rows):
+        match = re.fullmatch(r"([01]?\d|2[0-3]):00(?::00)?", r[0].strip())
+        if not match or any(parse_cell(v)[0] != "numeric" for v in r[1:]):
+            raise ValueError("clock and measurements")
+        hour = int(match[1])
+        if i == 1:
+            step = hour
+            if not 1 <= step <= 6 or 24 % step:
+                raise ValueError("hour increment")
+        if hour != i * step % 24:
+            raise ValueError("clock order")
+        out.append([str(hour), *r[1:], f"#{i * step // 24 + 1}"])
+    if len(rows) * step % 24 or not 2 <= len(rows) * step // 24 <= 8:
+        raise ValueError("incomplete cycles")
+    steady, results = clock_columns([r[:-1] for r in out], [r[-1] for r in out])
+    if not results:
+        raise ValueError("no measurement")
+    if not steady:
+        return [*header, header[0] + " · #"], out
+    # 有条件列：轮次就是这个条件，不另编号。多于一个、或不是整数编码时分不清按哪个分组，照原样读。
+    if len(steady) > 1 or any(not parse_cell(r[steady[0]])[1].is_integer() for r in out):
+        raise ValueError("cycle steady")
+    return header, [r[:-1] for r in out]
+
+
+def _clock_mode(header, *, workbook):
+    if len(header) < 2:
+        return None
+    if (
+        workbook
+        and len(header) >= 3
+        and header[0].casefold() in ("date", "日期")
+        and header[1].casefold() in ("time", "时间", "时刻")
+    ):
+        return "calendar"
+    if (
+        not workbook
+        and len(header) < MAX_COLUMNS
+        and header[0].casefold() in ("time", "时刻", "时间")
+        and header[0] + " · #" not in header
+    ):
+        return "cycles"
+    return None
+
+
 def drop_stat_rows(table, j):
     """`(表头, 数据行)` → 同样的一对，去掉第 `j` 列写了字的行（`Mean`、`SEM`、`n`……，观测行这一格是空的）。**运行时函数**：该不该去掉、
     看哪一列只在父进程判一次（`_stat_rows`），脚本照抄结果。只改读进来的表，不碰用户的文件。"""
     header, rows = table[:2]
     return header, [r for r in rows if not r[j].strip()]
+
+
+def _cycles_keep_apart(header, rows, parse) -> bool:
+    """省掉轮次号的读法只在条件列与钟点都接得住分组时用；否则不同条件或时刻会被悄悄并成均值。补了轮次号的读法不受此限。"""
+    if header[-1] == header[0] + " · #":
+        return True
+    hours = [int(r[0]) for r in rows]
+    cycles, n = [], 0
+    for i, hour in enumerate(hours):
+        n += bool(i and hour <= hours[i - 1])
+        cycles.append(n)
+    steady, _results = clock_columns(rows, cycles)
+    probe = _summarize(
+        [header, *rows], path_name="", sha256="", size=0, parse=parse, fill_once=False
+    )
+    return header[steady[0]] in probe.numcat and len(set(hours)) <= RECIPE_GROUP_LIMIT
 
 
 def _summarize(
@@ -3878,6 +3990,19 @@ def _summarize(
         if numbers:
             row_numbers = [row_numbers[0], *(n for i, n in enumerate(numbers) if i not in at)]
         header, rows = drop_stat_rows((header, rows), stat_column)
+    clock = None
+    if v2 and fill_once and not fill and stat_column is None and not unit_cells:
+        clock = _clock_mode(header, workbook=sheet is not None)
+        if clock is not None:
+            try:
+                read = clock_table((header, rows), clock)
+            except ValueError:
+                clock = None
+            else:
+                if clock == "cycles" and not _cycles_keep_apart(*read, parse):
+                    clock = None
+                else:
+                    header, rows = read
     per = {h: ColumnSummary(h) for h in header}
     # 取值集合只为「分组列」判定：超过 `MAX_GROUP_LEVELS` 个就不再收（长度 > 上限即「太多」）
     levels: dict[str, set[str]] = {h: set() for h in header}
@@ -3905,6 +4030,10 @@ def _summarize(
                     s.percent_numeric += 1
     layout, groups, id_like, repeats = _structure(header, rows, per, levels, parse)
     row_index = row_index_columns(header, rows, parse, id_like)
+    numcat = numcat_levels(header, rows, per, id_like) if parse is parse_cell else {}
+    # 轮次表的钟点改写成整数后，仍要像原来的文字时间一样能作分组（用户另选横轴时按时间分开）
+    if clock == "cycles" and (hours := len({r[0] for r in rows})) <= RECIPE_GROUP_LIMIT:
+        numcat = {**numcat, header[0]: hours}
     return DataSummary(
         path_name=path_name,
         sha256=sha256,
@@ -3915,7 +4044,7 @@ def _summarize(
         sheet=sheet,
         layout=layout,
         groups=groups,
-        numcat=numcat_levels(header, rows, per, id_like) if parse is parse_cell else {},
+        numcat=numcat,
         many=many_levels(header, rows, per, levels) if parse is parse_cell else {},
         labels=label_levels(header, rows, per) if parse is parse_cell else {},
         id_like=id_like,
@@ -3937,6 +4066,7 @@ def _summarize(
         fill_down=fill,
         fill_blank=blank,
         stat_column=stat_column,
+        clock_mode=clock,
         stat_rows=stat_rows,
     )
 

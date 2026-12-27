@@ -708,7 +708,7 @@ def test_only_identical_exhausted_fixed_page_failures_stop_before_stalling(monke
         return [{"metric": "edge", "ref": "a", "mm": -2 - delta}]
 
     monkeypatch.setattr(q, "check", failed)
-    with pytest.raises(q.QuickLayoutError, match="not_converged") as exc:
+    with pytest.raises(q.QuickLayoutError, match="page_too_small: edge") as exc:
         q.plan(
             [picture("a"), picture("b")],
             [],
@@ -723,7 +723,7 @@ def test_only_identical_exhausted_fixed_page_failures_stop_before_stalling(monke
             solver=solver,
             figure_solver=solver,
         )
-    assert exc.value.refs == ("a",)
+    assert exc.value.code == "page_too_small"  # 固定画布排不下：界面建议加宽画布
     if change == "none":
         assert attempts == [1, 2, 3]
     else:
