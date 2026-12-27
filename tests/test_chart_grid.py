@@ -207,3 +207,11 @@ def test_grid_on_top_draws_over_the_data_without_tick_label_arms():
     grid = {"y_major": {"color": "#ff00ff", "linewidth": 1.0, "linestyle": "-", "visible": True}}
     svg = _native_svg(_planar_model(gridlines=grid, grid_on_top=True))
     assert svg.index('id="tv-grid-y') > svg.index('id="axes_0.lines_0"')
+
+
+def test_reference_dashes_without_a_page_unit_stay_pen_relative():
+    model = _planar_model(
+        identity_line={"color": "#404040", "linewidth": 2.0, "linestyle": "--"},
+        reference_dash_stroke={"patterns": {"--": [5.5, 5]}, "capstyle": "butt"},
+    )
+    assert "stroke-dasharray: 11,10" in _native_svg(model)

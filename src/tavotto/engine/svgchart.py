@@ -545,7 +545,7 @@ def _reference_dashes(line, ax_cfg, render_scale):
     from .chartconnections import apply_dash_stroke
 
     if stroke := ax_cfg.get("reference_dash_stroke"):
-        apply_dash_stroke(line, stroke, unit=stroke["unit_pt"] / render_scale)
+        apply_dash_stroke(line, stroke, unit=stroke.get("unit_pt", 0) / render_scale)
 
 
 def _reference_line(ax, style, render_scale, *, power=None):
