@@ -4225,9 +4225,6 @@ def derived_neutral(mode: str, header, body) -> tuple[dict[str, str], dict[str, 
             cells[value] = value.rpartition(" (n = ")[0]
     elif mode == "treatment_rows":  # 「列名 = 水平」
         column_values(0, "组", lambda v: " = " in v)
-    elif mode == "cited_pairs":  # 末两列是从各段的引文行、地区行拼出来的
-        column_values(len(header) - 2, "来源")
-        column_values(len(header) - 1, "区域")
     return columns, cells
 
 

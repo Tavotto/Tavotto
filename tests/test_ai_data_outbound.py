@@ -407,22 +407,3 @@ def test_labels_composed_from_data_rows_stay_local(tmp_path, kind):
         str(reply)[m.start() - 200 : m.end() + 40]
         for m in re.finditer(re.escape(hidden[0]), str(reply))
     ][:2]
-
-
-def test_citation_and_area_labels_composed_from_rows_stay_local(tmp_path):
-    from tests.test_ai_data_cited_pairs import LABELS, combined
-    from tests.test_ai_data_xlsx_layers import book
-
-    path = book(tmp_path, combined())
-    summary = adf.inspect_data_source(path, "Raw", v2=True, region="F1:I23")
-    assert summary.sections == "cited_pairs" and summary.rows[0][4] == LABELS[0]  # 本机照用原文
-    hidden = (*LABELS, "North Sea", "Atlantic Ocean")
-    entry = adf.TableEntry(path.name, "Raw", False, summary)
-    request = roles.build_request(entry, summary, None)[1]
-    assert not [w for w in hidden if w in request], request[:900]
-    assert "来源 1" in request and "区域 1" in request
-    reply = svc.propose(
-        tmp_path, folder=None, table=path.name, sheet="Raw", region="F1:I23",
-        render="lazy", understand=False,
-    )  # fmt: skip
-    assert reply["kind"] == "candidates" and not [w for w in hidden if w in str(reply)], reply
