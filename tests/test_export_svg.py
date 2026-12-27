@@ -2705,3 +2705,54 @@ def test_a_live_figure_of_another_run_lends_no_text(project, monkeypatch):
     body, outputs = output(client, value)
     assert seen == [reference["receiptId"]]
     assert not _source_title_kept(body, outputs["svg"])
+
+
+@pytest.mark.parametrize("scope", ["original", "canvas"])
+def test_evicted_edited_figure_keeps_pdf_png_and_gets_svg_again(project, scope):
+    """带编辑的图没有活会话、也没有归档时（超过常驻上限被淘汰），勾 SVG 不许连累 PDF / PNG。
+
+    PDF / PNG 照「不要 SVG」的路惰性重建，SVG 向同一个刚建好的会话取配对。
+    """
+    client, root = project
+    source = run_script(client)
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    patches = [{"gid": "figure", "prop": "text_box_centering", "value": "glyph"}]
+    value = spec(source, scope=scope, formats=("pdf", "png", "svg"), patches=patches)
+    for _ in range(2):
+        body, outputs = output(client, value)
+        assert body["status"] == "done", body
+        assert {o["status"] for o in outputs.values()} == {"done"}, body
+        assert_svg(body, outputs["svg"], scope=scope, text=True)
+        pool.shutdown_all(figures_dir=str(root), wait=True)
+
+
+@pytest.mark.parametrize("scope", ["original", "canvas"])
+def test_svg_pair_failure_after_rebuild_only_fails_svg(project, monkeypatch, scope):
+    client, root = project
+    source = run_script(client)
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    real = m._serialize_figure_with_worker
+
+    def no_pair(*args, **kwargs):
+        return None if kwargs.get("include_svg") else real(*args, **kwargs)
+
+    monkeypatch.setattr(m, "_serialize_figure_with_worker", no_pair)
+    patches = [{"gid": "axes_0.lines_0", "prop": "color", "value": "red"}]
+    body, outputs = output(
+        client, spec(source, scope=scope, formats=("pdf", "png", "svg"), patches=patches)
+    )
+    assert body["status"] == "partial", body
+    assert outputs["pdf"]["status"] == outputs["png"]["status"] == "done", body
+    assert outputs["svg"]["error"]["code"] == "svg_snapshot_missing", body
+
+
+def test_evicted_edited_figure_svg_alone_still_does_not_run_the_script(project, monkeypatch):
+    client, root = project
+    source = run_script(client)
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    monkeypatch.setattr(pool, "get", lambda *a, **k: pytest.fail("SVG alone reran script"))
+    patches = [{"gid": "axes_0.lines_0", "prop": "color", "value": "red"}]
+    response = client.post(
+        "/api/export", json=spec(source, scope="original", formats=("svg",), patches=patches)
+    )
+    assert response.get_json()["code"] == "svg_snapshot_missing", response.get_json()

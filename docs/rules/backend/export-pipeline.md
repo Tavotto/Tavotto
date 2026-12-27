@@ -21,6 +21,9 @@ order: 210
   `test_static_svg_original.py`、`test_raster_svg_original.py`、`test_export_svg.py`。
   SVG 配对与仅为 EPS 查找现成 Figure 时才限制已有执行；既有 PDF/位图的编辑与 runtime 来源仍走原惰性重建及来源确认链。
   看护 `test_rendercore_app.py`、`test_foundation_script_first_run.py`、`test_selected_artifact_api.py`。
+  SVG 取不到现成会话与归档、而同一作业还要 PDF / PNG / TIFF 时（`_execution_source_for_formats`，原图与画布共用）：
+  这几个格式照「不要 SVG」的路出，会话建好后整份换用向它取到的配对；仍取不到只让 SVG 一项报
+  `svg_snapshot_missing`。指定了保存快照 / 历史出处的照旧整份失败，只要 SVG 时不启动脚本。看护 `test_export_svg.py`。
 - **计算原图 EPS**：`rendercore/originaleps.py` 复用 SVGIR 与既有字形/路径 PS 写入器准备完整场景，
   既有 chart worker 的固定 `pack_eps` 动作封装 EPS；不扩展 pdfbackend 公共合同，不新增 PDF→SVG 转换。
   透明度、图片或超过展开预算等不可表达情况只让 EPS 失败；其余格式保留成功结果。

@@ -5995,6 +5995,63 @@ def _execution_source(
     return frozen
 
 
+def _execution_source_for_formats(
+    obj: dict,
+    dpi: int,
+    sink: list | None,
+    out_dir: Path,
+    *,
+    formats: tuple,
+    with_text_svg: bool,
+    existing_only: bool,
+    unpaired: set | None = None,
+    **kwargs,
+):
+    """导出作业取执行侧源的入口：SVG 那一份拿不到，不连累本来能出的 PDF / PNG / TIFF。
+
+    要 SVG 时只用现成会话（`_execution_source(include_svg=True)`）。没有会话也没有可用归档、而同一作业还要
+    PDF / PNG / TIFF 时，这几个格式照「不要 SVG」的同一条路出（`existing_only` 就是那条路的值，多半会惰性重建
+    会话）；会话建好后再向它取配对的 PDF/SVG，成了就**整份**换用配对那一版，作业里各格式仍出自同一次执行。
+    仍取不到就只少 SVG（`unpaired` 记下这张图，由调用方按 `svg_snapshot_missing` 报）。
+    保存快照 / 历史出处指定了具体版本，拿不到照旧整份失败；只要 SVG 时也不为它启动脚本。
+    """
+
+    def draw(svg: bool):
+        return _execution_source(
+            obj,
+            dpi,
+            sink,
+            out_dir,
+            include_svg=svg,
+            with_text_svg=svg and with_text_svg,
+            existing_only=svg or existing_only,
+            **kwargs,
+        )
+
+    include_svg = engine_exportreq.FORMAT_SVG in formats
+    try:
+        return draw(include_svg)
+    except engine_exportreq.ExportRequestError as exc:
+        if (
+            exc.code != "svg_snapshot_missing"
+            or obj.get("figure_snapshot") is not None
+            or obj.get("figure_origin") is not None
+            or not any(
+                f == engine_exportreq.FORMAT_PDF or f in engine_exportreq.RASTER_FORMATS
+                for f in formats
+            )
+        ):
+            raise
+    plain = draw(False)
+    try:
+        return draw(True)
+    except engine_exportreq.ExportRequestError as exc:
+        LOG.info("No SVG companion for %s after building its Figure: %s", obj.get("id"), exc)
+        if unpaired is not None:
+            unpaired.add(str(obj.get("id", "")))
+        return plain
+
+
 def _svg_storage_root(project_root) -> Path:
     return engine_projectpackage.storage_root(project_root)
 
@@ -8298,7 +8355,7 @@ def _export_produce_original(
         from .rendercore import sources as rc_sources
 
         try:
-            frozen = _execution_source(
+            frozen = _execution_source_for_formats(
                 {
                     "id": src.figure_id,
                     "overrides": src.overrides,
@@ -8308,11 +8365,11 @@ def _export_produce_original(
                 dpi,
                 job.warnings,
                 tmp_dir,
-                include_svg=wants_svg,
-                with_text_svg=wants_svg and not req.svg_outline_text,
+                formats=req.formats,
+                with_text_svg=not req.svg_outline_text,
                 # 既有编辑/runtime 导出保留惰性重建与来源准入；SVG 配对和
                 # 仅为 EPS 寻找现成 Figure 的路径仍不启动冷会话。
-                existing_only=wants_svg or (not execution_source and not _TRANSPARENT_FIGURE.get()),
+                existing_only=not execution_source and not _TRANSPARENT_FIGURE.get(),
                 **_artifact_kwargs((artifact_sources or {}).get(src.figure_id)),
             )
         except engine_exportreq.ExportRequestError as exc:
@@ -9205,23 +9262,22 @@ def _export_produce_rendercore(
                 return self.execute(obj)
             return super().resolve(obj)
 
+    unpaired: set[str] = set()
+
     def execute(obj):
-        frozen = _execution_source(
+        frozen = _execution_source_for_formats(
             obj,
             dpi,
             job.warnings,
             tmp_dir,
-            include_svg=engine_exportreq.FORMAT_SVG in job.request.formats,
+            formats=job.request.formats,
+            unpaired=unpaired,
             # 画布里的 live Figure 面板也要 matplotlib 自己的 <text>（ADR 0144）；旧 worker / 已存快照回退 path 版
-            with_text_svg=engine_exportreq.FORMAT_SVG in job.request.formats
-            and not job.request.svg_outline_text,
-            existing_only=engine_exportreq.FORMAT_SVG in job.request.formats
-            or (
-                not _TRANSPARENT_FIGURE.get()
-                and not engine_exportroute.wants_execution(
-                    runtime=engine_runtimeasset.is_runtime_id(str(obj["id"])),
-                    overrides=obj.get("overrides"),
-                )
+            with_text_svg=not job.request.svg_outline_text,
+            existing_only=not _TRANSPARENT_FIGURE.get()
+            and not engine_exportroute.wants_execution(
+                runtime=engine_runtimeasset.is_runtime_id(str(obj["id"])),
+                overrides=obj.get("overrides"),
             ),
             **(
                 {"artifact_source": artifact_sources[obj["id"]]}
@@ -9256,6 +9312,11 @@ def _export_produce_rendercore(
     except engine_exportreq.ExportRequestError as exc:
         # RenderCore 不认注册表：图名在这里补（`figure` / `id` 是画布面板的文件 id）
         raise _name_export_failure(exc)
+    for item in produced:
+        # 缺的只是现成会话（不是图里的自定义代码）：SVG 那一项说「先运行脚本」
+        if item.error_code == "svg_figure_unavailable" and unpaired:
+            item.error_code = "svg_snapshot_missing"
+            item.error_params = {**item.error_params, "id": item.error_params["figure"]}
     # 请求透明的页面没有额外铺底。原图的矢量文件默认沿用来源底色，见 _export_produce_plain。
     transparent = job.request.background == engine_exportreq.BACKGROUND_TRANSPARENT
     for item in produced:
