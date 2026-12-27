@@ -166,7 +166,9 @@ def test_archived_tick_controls_upgrade_only_on_preview_and_retain_user_edits(
     client, root = project
     raw = (FIXTURES / (name + ".opju")).read_bytes()
     with monkeypatch.context() as old:
+        # 旧版存下的图里没有刻度线宽：轴对象与边框记录两种读法都要关掉。
         old.setattr(originaxisstyle, "_compact_edge", lambda *_: None)
+        old.setattr(originchart, "_frame_tick_widths", lambda *_: {})
         body = _upload(client, raw, name, "Graph1")
     original = (root / body["id"]).read_bytes()
     assert "width" not in body["chart"]["model"]["axes"][0]["tick_marks"]["y_major"]

@@ -3298,12 +3298,15 @@ export function originSolidTextEdits(err: unknown): PanelOverride[] | null {
   for (let i = 0; i < patches.length; i += 2) {
     const color = patches[i]
     const reset = patches[i + 1]
+    // 文字本身（color + alpha）或带边框的文字底框（bbox_facecolor + bbox_alpha）
+    const box = color?.prop === 'bbox_facecolor'
     if (!color || !reset || typeof color.gid !== 'string' ||
-      !/^(?:axes_\d+\.[xy]label|fig\.texts_\d+)$/.test(color.gid) || seen.has(color.gid) ||
-      color.prop !== 'color' || typeof color.value !== 'string' || !/^#[a-f0-9]{6}$/i.test(color.value) ||
-      reset.gid !== color.gid || reset.prop !== 'alpha' || reset.value !== 1) return null
-    seen.add(color.gid)
-    out.push({ gid: color.gid, prop: 'color', value: color.value }, { gid: color.gid, prop: 'alpha', value: 1 })
+      !/^(?:axes_\d+\.[xy]label|fig\.texts_\d+)$/.test(color.gid) || seen.has(`${color.gid} ${color.prop}`) ||
+      (!box && color.prop !== 'color') || typeof color.value !== 'string' ||
+      !(/^#[a-f0-9]{6}$/i.test(color.value) || (box && color.value === 'none')) ||
+      reset.gid !== color.gid || reset.prop !== (box ? 'bbox_alpha' : 'alpha') || reset.value !== 1) return null
+    seen.add(`${color.gid} ${color.prop}`)
+    out.push({ gid: color.gid, prop: color.prop, value: color.value }, { gid: color.gid, prop: reset.prop, value: 1 })
   }
   return out
 }
@@ -4457,6 +4460,10 @@ export interface ElementGeometry {
   stroke: boolean
   /** 描边宽度（pt）。命中容差要把可见墨迹的半宽算进去，宽度只有引擎知道 */
   stroke_pt?: number
+  /** 曲线标记的直径（pt）；与 `marker_xy` 同有同无。点在标记上算点中曲线 */
+  marker_pt?: number
+  /** 实际画出的标记中心（figure 分数、y 向下，已按 markevery 挑过）；标记太多时不给 */
+  marker_xy?: [number, number][]
   /** 裁剪框（figure 分数、y 向下）；只有矩形裁剪才给，非矩形裁剪不给 */
   clip?: [number, number, number, number]
   /**
@@ -5565,7 +5572,7 @@ export interface QuickLayoutIntentResult {
  * `in_figure`：这次排的是一张图里面的子图（ADR 0199 §十二）；`label_offset_varied`：为绕开图里原地不动的元素，
  * 个别标签的偏移与别的不同（暂不出文案）；`columns_reduced`：原来的列数放不下文字，自动减到 `count` 列
  */
-export type QuickLayoutNoteCode = 'equal_aspect' | 'spec_not_fixed' | 'in_figure' | 'label_offset_varied' | 'columns_reduced'
+export type QuickLayoutNoteCode = 'equal_aspect' | 'spec_not_fixed' | 'in_figure' | 'label_offset_varied' | 'columns_reduced' | 'crowded'
 
 /** 按规范改过哪几类（封闭集合；关着开关或没改动 = 空） */
 export type QuickLayoutSpecChange =
@@ -5602,7 +5609,7 @@ export type QuickLayoutResponse =
       intent?: QuickLayoutIntentResult
     }
   /** `refs`：是哪几张图造成的（画布对象 id），说不出就是空 / 缺席；`why`：同一个码下的具体原因（目前只有图例压住数据 / 刻度、自动避让后仍重叠） */
-  | { ok: false; code: QuickLayoutFailureCode; refs?: string[]; why?: 'legend_overlap'; replay_required?: boolean }
+  | { ok: false; code: QuickLayoutFailureCode; refs?: string[]; why?: 'legend_overlap' | 'no_axes'; replay_required?: boolean }
 
 const isBox = (v: unknown): v is [number, number, number, number] =>
   Array.isArray(v) && v.length === 4 && v.every((n) => typeof n === 'number' && Number.isFinite(n))
@@ -5618,7 +5625,7 @@ const QUICK_LAYOUT_FAILURES: ReadonlySet<string> = new Set([
   'pro_outdated',
   'figure_obstacle',
 ])
-const QUICK_LAYOUT_NOTES: ReadonlySet<string> = new Set(['equal_aspect', 'spec_not_fixed', 'in_figure', 'label_offset_varied', 'columns_reduced'])
+const QUICK_LAYOUT_NOTES: ReadonlySet<string> = new Set(['equal_aspect', 'spec_not_fixed', 'in_figure', 'label_offset_varied', 'columns_reduced', 'crowded'])
 const QUICK_LAYOUT_SPEC_CHANGES: ReadonlySet<string> = new Set([
   'font_family',
   'font_size',
@@ -5672,7 +5679,7 @@ function isQuickLayoutResponse(body: Record<string, unknown>): boolean {
       isStr(body.code) &&
       QUICK_LAYOUT_FAILURES.has(body.code) &&
       (body.refs === undefined || (Array.isArray(body.refs) && body.refs.every(isStr))) &&
-      (body.why === undefined || body.why === 'legend_overlap')
+      (body.why === undefined || body.why === 'legend_overlap' || body.why === 'no_axes')
     )
   return (
     body.ok === true &&
@@ -6502,7 +6509,9 @@ export interface DrawingLink {
   from: string
   to: string
   what: string
-  issue: 'missing' | 'headless' | 'reversed' | 'far' | null
+  /** 清单中明示的关系符号，省略时为单向箭头（兼容旧方案） */
+  symbol?: '↔' | '⇌' | '⊣' | '—'
+  issue: 'missing' | 'headless' | 'reversed' | 'far' | 'terminal' | null
   boxes: [number, number, number, number][]
 }
 

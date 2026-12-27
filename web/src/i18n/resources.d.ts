@@ -1397,13 +1397,21 @@ export default interface Resources {
       "hint": "写下主题与要点，推荐选用智能程度较高的模型。",
       "links": {
         "issue": {
-          "far": "箭头可能未指到位",
+          "far": "连线可能未接到对应对象",
           "headless": "箭头方向不明确",
-          "missing": "图上未找到对应的箭头",
-          "reversed": "箭头方向可能相反"
+          "missing": "图中未找到对应的连线或对象",
+          "reversed": "连线方向可能相反",
+          "terminal": "连线端点与所列关系可能不符"
         },
         "open": "查看关系",
         "outside": "图外",
+        "symbol": {
+          "association": "无向关联",
+          "bidirectional": "双向",
+          "directed": "单向",
+          "inhibition": "抑制",
+          "reversible": "可逆"
+        },
         "title": "请逐条核对图中的关系"
       },
       "ownAi": "{{agent}} 暂不支持绘制机理图，请使用你的 AI 订阅。",
@@ -6335,7 +6343,7 @@ export default interface Resources {
       "managedInstallDone": "已为本次运行安装 {{names}}。",
       "managedInstallUndo": "撤销",
       "managedInstallUndoBusy": "有脚本正在运行，请在运行结束后再撤销。",
-      "managedInstallUndoFailed": "未能撤销本次安装，请在设置的包管理中处理。",
+      "managedInstallUndoFailed": "未能撤销本次安装，请在设置的「Python 库」中处理。",
       "managedInstallUndone": "已撤销 {{names}} 的安装。",
       "missingBody": "图内编辑需 matplotlib，不影响排版与导出。",
       "missingInputDetails": "详情",
@@ -6447,7 +6455,7 @@ export default interface Resources {
         "managed_env_create_failed": "无法创建 {{product}} 环境。",
         "managed_env_unavailable": "没有可用于创建环境的 Python。请安装 Python 3.10 以上，或选择已有环境。",
         "managed_env_write_failed": "没能保存环境信息（磁盘可能已满或只读），这次没有切换环境。腾出空间后重试。",
-        "managed_install_undo_unavailable": "未能撤销本次安装，请在设置的包管理中处理。",
+        "managed_install_undo_unavailable": "未能撤销本次安装，请在设置的「Python 库」中处理。",
         "package_disk_low": "磁盘剩余空间不足 200 MB，清理后再安装。",
         "package_env_missing": "项目还没有 {{product}} 环境。先安装包，环境会随之创建。",
         "package_lookup_failed": "无法解析软件源的响应。可直接输入包名安装。",
@@ -6502,7 +6510,7 @@ export default interface Resources {
         "managed_env_create_failed": "运行环境创建失败，原因见详情。",
         "managed_env_unavailable": "这台电脑缺少能用的 Python，请先从 python.org 安装。",
         "managed_env_write_failed": "磁盘写不进去（可能满了），腾出空间后点重试。",
-        "managed_install_undo_unavailable": "未能撤销本次安装，请在设置的包管理中处理。",
+        "managed_install_undo_unavailable": "未能撤销本次安装，请在设置的「Python 库」中处理。",
         "package_disk_low": "磁盘空间不足，清理后再装。",
         "package_env_missing": "项目还没有运行环境，先装一个包就会建好。",
         "package_lookup_failed": "软件源的回应看不懂，直接输入包名安装。",
@@ -11090,6 +11098,7 @@ export default interface Resources {
       "quickLayoutIntentShape": "没能按所说的顺序排版，已按图的位置排好",
       "quickLayoutIntentSpan": "主图放不下跨格，已按普通网格排好",
       "quickLayoutLegendOverlap": "「{{name}}」的图例压住了图中的数据或刻度，自动避让后仍有重叠，本次未作改动。",
+      "quickLayoutNoAxes": "请添加至少一张含有坐标轴的可编辑脚本图。",
       "quickLayoutNoteColumns_other": "为避免内容重叠，已改为 {{count}} 列排版",
       "quickLayoutNoteEqualAspect": "图 {{label}} 是等比例坐标，没参与轴线对齐",
       "quickLayoutNoteHeight": "图高 {{height}} mm，建议不超过 {{limit}} mm。可调整栏宽后重排。",
@@ -11115,7 +11124,7 @@ export default interface Resources {
       "quickLayoutSpecFallback": "当前规范",
       "quickLayoutSpecSep": "、",
       "quickLayoutStale": "图形已发生变化，请重新执行一键排版。",
-      "quickLayoutTooFew": "请添加至少一张含有坐标轴的可编辑脚本图。",
+      "quickLayoutTooFew": "至少要两张图",
       "quickLayoutTryWidth": "按 {{width}} mm 重排",
       "quickLayoutUnavailable": "{{pro}} 组件暂时没有响应，请稍后重试。",
       "quickLayoutUnchanged": "版面已经整齐，未作改动",
