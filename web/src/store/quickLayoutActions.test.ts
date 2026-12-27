@@ -772,19 +772,25 @@ describe('等待期间与失败', () => {
     expect(useSelectionStore.getState().ids).toEqual(['p2'])
   })
 
-  it('小绘图区提示给出实测尺寸，仍能直接撤销', async () => {
+  it.each([
+    [80, '「f_p2」画得偏小，建议换用更宽的画布后重排。'],
+    [180, '「f_p2」画得偏小，建议减少每行图数后重排。'],
+  ])('某张图画得偏小（页宽 %s mm）：点名说一句，撤销之外还能查看该图', async (w, line) => {
     seed(panel('p1'), panel('p2'))
     const plan = okPlan() as Extract<QuickLayoutResponse, { ok: true }>
-    quickLayoutPlan.mockResolvedValueOnce({ ...plan, small_plot_mm: 5.5 })
+    quickLayoutPlan.mockResolvedValueOnce({ ...plan, page: { w, h: 100 }, small_plot_mm: 5.5, small_plot_ref: 'p2' })
     expect(await runQuickLayout('single', 3)).toBe('applied')
-    expect(formatMessage(useUiStore.getState().statusSubline)).toContain('5.5 mm')
+    expect(formatMessage(useUiStore.getState().statusSubline)).toContain(line)
     expect(formatMessage(useUiStore.getState().statusAction!.label)).toBe('撤销')
+    expect(formatMessage(useUiStore.getState().statusSecondaryAction!.label)).toBe('查看该图')
+    useUiStore.getState().statusSecondaryAction!.run()
+    expect(useSelectionStore.getState().ids).toEqual(['p2'])
   })
 
   it('排成了但页高超过建议值时仍有撤销，并给出实际高度和建议值', async () => {
     seed(panel('p1'), panel('p2'))
     const plan = okPlan() as Extract<QuickLayoutResponse, { ok: true }>
-    quickLayoutPlan.mockResolvedValueOnce({ ...plan, page: { w: 150, h: 252.671 }, height_advice_mm: 240, small_plot_mm: 6 })
+    quickLayoutPlan.mockResolvedValueOnce({ ...plan, page: { w: 150, h: 252.671 }, height_advice_mm: 240, small_plot_mm: 6, small_plot_ref: 'p2' })
     expect(await runQuickLayout('double', 3)).toBe('applied')
     expect(statusText()).toBe('已完成排版')
     expect(formatMessage(useUiStore.getState().statusSubline)).toContain('252.7 mm')
@@ -967,6 +973,8 @@ describe('排列 / 画布 / 网格记忆（ADR 0199 修订）', () => {
     expect(s().past.length).toBe(depth)
     const retry = useUiStore.getState().statusAction!
     expect(formatMessage(retry.label)).toBe('按 121 mm 重排')
+    // 画布已经随内容调整：不再建议「让画布随内容调整」
+    expect(statusText()).toBe(lastRequest().canvas === 'fit' ? '当前版面放不下这几张图，请尝试更宽的版面。' : '当前画布空间不足，请尝试更宽的版面或让画布随内容调整。')
     const first = lastRequest()
     const plan = okPlan() as Extract<QuickLayoutResponse, { ok: true }>
     quickLayoutPlan.mockResolvedValueOnce({ ...plan, page: { w: 121, h: 90 } })
@@ -1087,7 +1095,7 @@ describe('排列 / 画布 / 网格记忆（ADR 0199 修订）', () => {
     const depth = s().past.length
     quickLayoutPlan.mockResolvedValue({ ok: false, code: 'page_too_small' })
     expect(await run()).toBe('failed')
-    expect(statusText()).toBe('当前画布空间不足，请尝试更宽的版面或让画布随内容调整。')
+    expect(statusText()).toBe('当前版面放不下这几张图，请尝试更宽的版面。')
     expect(useUiStore.getState().statusTone).toBe('info')
     expect(s().past.length).toBe(depth)
     expect(s().doc.quickLayout).toBeUndefined()
@@ -1226,7 +1234,7 @@ describe('拖分隔线重排（runQuickLayoutRatios）', () => {
     await laidOut()
     quickLayoutPlan.mockResolvedValue({ ok: false, code: 'page_too_small' })
     await runQuickLayoutRatios({ cols: [1, 2], rows: [1] })
-    expect(statusText()).toBe('当前画布空间不足，请尝试更宽的版面或让画布随内容调整。')
+    expect(statusText()).toBe('当前版面放不下这几张图，请尝试更宽的版面。')
   })
 
   it('等待期间文档变了：丢弃、不 commit', async () => {
