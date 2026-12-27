@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
 
 import pytest
@@ -745,9 +746,8 @@ def _route(monkeypatch, *, start=None, attempt=None, extra=None, seen=None, opti
     monkeypatch.setattr(m, "_specfix_profile", lambda _id: "safe")
     monkeypatch.setattr(m, "_require_route_unchanged", lambda _id: None)
     monkeypatch.setattr(m, "_retire_hot_worker", lambda _w: True)
-    monkeypatch.setattr(
-        m, "_engine_worker", start or (lambda rel, **_k: (SimpleNamespace(rel=rel), "s"))
-    )
+    worker = lambda rel: SimpleNamespace(rel=rel, svg_path=lambda stem: f"{rel}/{stem}.svg")  # noqa: E731
+    monkeypatch.setattr(m, "_engine_worker", start or (lambda rel, **_k: (worker(rel), "s")))
     monkeypatch.setattr(m, "_engine_attempt", lambda rel, wk, st, _do, **_k: (wk, st, attempt(rel)))
 
     def plan(panels, _fixed, **k):
@@ -755,8 +755,8 @@ def _route(monkeypatch, *, start=None, attempt=None, extra=None, seen=None, opti
             options.update(k)
         if seen is not None:
             seen.append(k.get("taken"))
-        for p in panels:
-            p.render(p.base)
+        for p in panels:  # 重叠要按字形复核：每次渲染都带上同一次的画布 SVG
+            assert p.render(p.base)["svg_path"] == f"{p.rel_id}/s.svg"
         return {"ok": True, "panels": [], "labels": [], "notes": [], "spec_changes": []}
 
     monkeypatch.setattr(quicklayout, "plan", plan)
@@ -860,13 +860,126 @@ def test_plan_asks_the_solver_to_fill_rows_only_when_columns_are_not_user_chosen
     assert seen and all("fill_rows" not in x and "height_limit_mm" not in x for x in seen)
 
 
+def _roomy_solver(asked):
+    """三张图：上面一行两张、下面一张（或一列）；认 `rows_mm`（真组件同），记下每次收到的行高。"""
+
+    def solve(payload):
+        want = payload["arrange"]["ratios"].get("rows_mm")
+        asked.append((payload["arrange"]["columns"], want))
+        cols = payload["arrange"]["columns"] or 2
+        cells = {p["ref"]: list(divmod(i, cols)) for i, p in enumerate(payload["panels"])}
+        rows = 1 + max(r for r, _c in cells.values())
+        hs = want or [50.0] * rows
+        w = (147.0 - 2 * (cols - 1)) / cols
+        ops = []
+        for ref, (r, c) in cells.items():
+            x, y = 1.5 + (w + 2) * c, 1.5 + sum(hs[:r]) + 2 * r
+            ops += [
+                {"op": "panel.place", "ref": ref, "x": x, "y": y, "w": w, "h": hs[r]},
+                {"op": "figure.size", "ref": ref, "w": w, "h": hs[r]},
+                {"op": "label.place", "ref": ref, "x": x + 0.5, "y": y + 0.5},
+            ]
+        grid = {
+            "rows": rows,
+            "cols": cols,
+            "cells": cells,
+            "col_ratios": [1 / cols] * cols,
+            "row_ratios": [1 / rows] * rows,
+        }
+        return {"ops": ops, "grid": grid}
+
+    return solve
+
+
+def _legend_needs(monkeypatch, height):
+    """图 a 的图例要图高到 `height` mm 才不压数据（别的图没有图例）。"""
+
+    def issues(manifest):
+        w, h = manifest["size_mm"]
+        crowded = manifest.get("tag") == "a" and h < height
+        return [{"legend": "axes_0.legend", "kind": "data"}] if crowded else []
+
+    monkeypatch.setattr(quicklayout, "legend_issues", issues)
+
+
+def _three():
+    panels = [_shrinking(k, lambda _n, _w: 0.0)[0] for k in "abc"]
+    raw = panels[0].render
+
+    def tagged(patches):
+        out = raw(patches)
+        out["manifest"]["tag"] = "a"
+        return out
+
+    panels[0].render = tagged
+    return panels
+
+
+def test_a_legend_that_almost_fits_gets_a_taller_row_not_a_refusal(licensed, monkeypatch):
+    """带图例的组图 + 单图：图例差一两毫米就压到曲线、哪儿都放不下，1.0.3 能排的整页被拒绝。只加高它那一行，列数不变。"""
+    _legend_needs(monkeypatch, 55.0)
+    asked = []
+    out = _plan(_three(), solver=_roomy_solver(asked))
+    heights = {p["key"]: p["box"][3] for p in out["panels"]}
+    assert out["grid"]["cols"] == 2 and not [n for n in out["notes"] if "columns" in n["code"]]
+    assert heights["a"] == heights["b"] == 60.0  # 先试 1.08 倍（54，还压着），再 1.2 倍
+    assert heights["c"] == 50.0  # 别的行不动
+    assert [rows for _c, rows in asked if rows][0] == [54.0, 50.0]
+
+
+@pytest.mark.parametrize("kw", [{"columns": 2}, {}], ids=["user-columns", "auto"])
+def test_a_legend_that_never_fits_is_still_refused_by_name(licensed, monkeypatch, kw):
+    _legend_needs(monkeypatch, 900.0)
+    with pytest.raises(quicklayout.QuickLayoutError) as exc:
+        _plan(_three(), solver=_roomy_solver([]), **kw)
+    assert exc.value.why == "legend_overlap" and exc.value.refs == ("a",)
+
+
+@pytest.mark.parametrize("why", ["ratios", "crushed"])
+def test_rows_are_not_grown_over_the_users_choice_or_for_crushed_subplots(
+    licensed, monkeypatch, why
+):
+    _legend_needs(monkeypatch, 55.0)
+    kw = {"ratios": {"rows_mm": [50.0, 50.0]}} if why == "ratios" else {}
+    if why == "crushed":  # 子图已经挤成一条：加高救不了，照旧减列
+        monkeypatch.setattr(
+            quicklayout,
+            "_inner_widths",
+            lambda m: dict.fromkeys(("axes_0", "axes_1"), 2.0 if m["size_mm"][0] == 72.5 else 60.0),
+        )
+    asked = []
+    with contextlib.suppress(quicklayout.QuickLayoutError):
+        _plan(_three(), solver=_roomy_solver(asked), columns=2, **kw)
+    assert asked and all(rows in (None, [50.0, 50.0]) for _c, rows in asked)
+
+
+def test_a_taller_row_never_pushes_the_page_over_the_height_limit(licensed, monkeypatch):
+    """不加高时没超上限的页，加高后超了 = 不要那个结果（照旧如实拒绝）；热态退回不加高的那一份。"""
+    _legend_needs(monkeypatch, 55.0)
+    monkeypatch.setattr(quicklayout, "_page_height_limit", lambda *_a: 108.0)
+    panels = _three()
+    with pytest.raises(quicklayout.QuickLayoutError) as exc:
+        _plan(panels, solver=_roomy_solver([]), columns=2)
+    assert exc.value.why == "legend_overlap"
+    size = next(x["value"] for x in panels[0].patches if x["prop"] == "size_mm")
+    assert size[1] == 50.0
+
+
+def test_a_page_already_over_the_limit_may_still_get_a_taller_row(licensed, monkeypatch):
+    """一列叠很多张本来就超上限（1.0.3 也照排）：不拿上限当理由把它拒绝。"""
+    _legend_needs(monkeypatch, 55.0)
+    monkeypatch.setattr(quicklayout, "_page_height_limit", lambda *_a: 90.0)
+    out = _plan(_three(), solver=_roomy_solver([]), columns=2)
+    assert {p["key"]: p["box"][3] for p in out["panels"]}["a"] == 60.0
+
+
 def test_adding_a_column_never_crushes_the_subplots_inside_a_composed_figure(licensed, monkeypatch):
     """多子图的图被塞进窄列，里面的子图会缩成一条：这种加列方案不要，保留原来那份（宁可高）。"""
     widths = {"n": 0}
 
     def inner(manifest):
-        # 两个子图；图被排窄（多列）时各自缩到原来的三分之一
-        w = 20.0 if manifest.get("size_mm", [0])[0] < 100 and widths["n"] else 60.0
+        # 两个子图；图被排窄（多列）时各自缩到原来的四分之一
+        w = 15.0 if manifest.get("size_mm", [0])[0] < 100 and widths["n"] else 60.0
         widths["n"] += 1
         return {"axes_0": w, "axes_1": w}
 
@@ -878,11 +991,12 @@ def test_adding_a_column_never_crushes_the_subplots_inside_a_composed_figure(lic
 @pytest.mark.parametrize(
     ("shrink", "h", "cols"),
     [
-        (0.6, 70, 2),  # 两列既不超期刊图高、也没把子图挤到不足一半：加列
-        (0.4, 70, 1),  # 两列会把子图挤窄：保留原来那份
+        (0.6, 70, 2),  # 两列既不超期刊图高、也没把子图挤窄：加列
+        (0.4, 70, 2),  # 不到原来一半，但还有 24 mm 宽、看得清：照样加列
+        (0.3, 70, 1),  # 只剩 18 mm：挤成一条，保留原来那份
         (0.6, 215, 1),  # 加到几列都超期刊图高：保留原来那份
     ],
-    ids=["both-hold", "would-crush", "still-too-tall"],
+    ids=["both-hold", "still-readable", "would-crush", "still-too-tall"],
 )
 def test_the_journal_height_cap_and_the_subplot_width_floor_hold_together(
     licensed, monkeypatch, shrink, h, cols
@@ -925,10 +1039,13 @@ def test_small_plot_advice_only_measures_main_data_axes():
     )
     other = figure(80, 60, {"bbox": [0.1, 0.2, 0.1, 0.4]})
     assert quicklayout._small_plot_advice([normal, other]) == {}
-    other.box[2] = 54.9
-    assert quicklayout._small_plot_advice([normal, other]) == {"small_plot_mm": 5.5}
+    other.box[2], other.key = 54.9, "q"
+    assert quicklayout._small_plot_advice([normal, other]) == {
+        "small_plot_mm": 5.5,
+        "small_plot_ref": "q",
+    }
     flat = figure(100, 30, {"bbox": [0.1, 0.1, 0.6, 0.2], "role": "axes3d"})
-    assert quicklayout._small_plot_advice([flat]) == {"small_plot_mm": 6}
+    assert quicklayout._small_plot_advice([flat]) == {"small_plot_mm": 6, "small_plot_ref": "p"}
 
 
 def test_tall_page_advice_respects_journal_tolerance_and_the_canvas_choice(licensed):
@@ -1026,13 +1143,56 @@ def test_two_single_figures_with_new_clashes_retry_one_column(licensed, monkeypa
     assert all(p.manifest["size_mm"][0] == 147 for p in ps)
 
 
-@pytest.mark.parametrize("options", [{"columns": 2}, {"canvas": "keep"}])
-def test_unavoidable_new_clash_not_reported_as_success(licensed, monkeypatch, options):
+def test_unavoidable_new_clash_with_user_columns_is_arranged_and_named(licensed, monkeypatch):
+    """列数是用户指定的：照着排，点名说哪张还挤着，不整次失败。"""
     _mark_clash_at_size(monkeypatch, lambda w, h: w > 60)
     ps = [_shrinking(k, lambda *_: 0)[0] for k in "ab"]
-    with pytest.raises(quicklayout.QuickLayoutError, match="clash") as raised:
-        _plan(ps, **options)
-    assert raised.value.refs == ("a", "b")
+    out = _plan(ps, columns=2)
+    assert out["grid"]["cols"] == 2
+    assert [n["ref"] for n in out["notes"] if n["code"] == "crowded"] == ["a", "b"]
+
+
+def test_unavoidable_new_clash_on_fixed_canvas_offers_to_grow_it(licensed, monkeypatch):
+    _mark_clash_at_size(monkeypatch, lambda w, h: w > 60)
+    ps = [_shrinking(k, lambda *_: 0)[0] for k in "ab"]
+    with pytest.raises(quicklayout.QuickLayoutError) as raised:
+        _plan(ps, canvas="keep")
+    assert raised.value.code == "page_too_small"
+
+
+@pytest.mark.parametrize("options", [{}, {"columns": 2}, {"canvas": "keep"}])
+def test_older_component_keeps_the_previous_acceptance(licensed, monkeypatch, options):
+    """旧组件不认新提示：单图里的重叠不据此减列、不加新字段、不整次失败。"""
+    _mark_clash_at_size(monkeypatch, lambda w, h: True if w > 60 else False)
+    ps = [_shrinking(k, lambda *_: 0)[0] for k in "ab"]
+    seen = []
+
+    def solver(payload):
+        seen.append(payload)
+        return _stack_solver(50)(payload)
+
+    out = _plan(ps, solver=solver, pro_caps=frozenset({"layout_placement"}), **options)
+    assert not [n for n in out["notes"] if n["code"] in ("crowded", "columns_reduced")]
+    for payload in seen:
+        assert "height_limit_mm" not in payload["arrange"]
+        assert not any({"source_plot_mm", "tick_min_mm"} & set(x) for x in payload["panels"])
+
+
+@pytest.mark.parametrize(("height", "kept"), [(50, False), (130, True)])
+def test_crowding_alone_never_blows_up_the_page(licensed, monkeypatch, height, kept):
+    """只为单图文字拥挤减列：页高超过建议值、或高出太多，就保留原列数那一版。"""
+    _mark_clash_at_size(monkeypatch, lambda w, h: w < 100 and h != 40)  # 原样（60 × 40）没有重叠
+    ps = [_shrinking(k, lambda *_: 0)[0] for k in "abcd"]
+
+    def solver(payload):
+        cols = payload["arrange"]["columns"] or 3
+        return _stack_solver(height if cols < 3 else 50)(
+            {**payload, "arrange": {**payload["arrange"], "columns": cols}}
+        )
+
+    out = _plan(ps, solver=solver)
+    assert out["grid"]["cols"] == (3 if kept else 1)
+    assert bool([n for n in out["notes"] if n["code"] == "crowded"]) is kept
 
 
 def test_identical_inner_plan_and_feedback_stop_before_ten_rounds(licensed, monkeypatch):
@@ -1539,8 +1699,10 @@ def test_only_an_identical_accepted_panel_can_skip_the_next_render(licensed, del
     assert calls["patches"] == result["panels"][0]["patches"]
 
 
-@pytest.mark.parametrize("manual", [False, True])
-def test_outer_tick_feedback_is_measured_and_excludes_manual_grids(licensed, monkeypatch, manual):
+@pytest.mark.parametrize(("manual", "box_only"), [(False, False), (True, False), (False, True)])
+def test_outer_tick_feedback_is_measured_and_excludes_manual_grids(
+    licensed, monkeypatch, manual, box_only
+):
     a, _ = _shrinking("a", lambda _n, _w: 0.0)
     b, _ = _shrinking("b", lambda _n, _w: 0.0)
     labels = ("axes_0.yticklabels_1", "axes_0.yticklabels_2")
@@ -1560,6 +1722,8 @@ def test_outer_tick_feedback_is_measured_and_excludes_manual_grids(licensed, mon
     a.render = render
     conflict = {(quicklayout.interference.CHECK_TEXT_OVERLAP, labels): 1.0}
     monkeypatch.setattr(quicklayout, "_clashes", lambda m: conflict if m.get("tight") else {})
+    if box_only:  # 布局框相交、字形没碰到：验收放过，反馈也不许因此加高
+        monkeypatch.setattr(quicklayout.textink, "clear_pairs", lambda *_: {labels})
     seen = []
 
     def solve(payload):
@@ -1568,9 +1732,12 @@ def test_outer_tick_feedback_is_measured_and_excludes_manual_grids(licensed, mon
         seen.append(pa.get("tick_min_mm"))
         return _stack_solver(60 if seen[-1] else 50)(payload)
 
-    if manual:
-        with pytest.raises(quicklayout.QuickLayoutError, match="clash"):
-            _plan([a, b], columns=1, solver=solve)
+    if box_only:
+        out = _plan([a, b], solver=solve)
+        assert all(x is None for x in seen) and out["panels"][0]["box"][3] == 50
+    elif manual:
+        out = _plan([a, b], columns=1, solver=solve)
+        assert [n["ref"] for n in out["notes"] if n["code"] == "crowded"] == ["a"]
         assert all(x is None for x in seen)
     else:
         out = _plan([a, b], solver=solve)
@@ -1645,3 +1812,76 @@ def test_alternating_edge_measurement_never_crosses_plot_or_column_changes(mode)
         other = query(0, 4)
         other["size_mm"][0] += 1
         assert tracker.observe(other) == other
+
+
+@pytest.mark.parametrize(
+    ("caps", "legacy"), [({"layout_placement"}, True), ({"layout_solo"}, False)]
+)
+def test_manifests_are_read_the_old_way_under_an_older_component(licensed, caps, legacy):
+    ps = [_shrinking(k, lambda *_: 0)[0] for k in "ab"]
+    _plan(ps, solver=_stack_solver(50), pro_caps=frozenset(caps))
+    assert [bool(p.manifest.get(quicklayout.quicklayoutfig.LEGACY)) for p in ps] == [legacy] * 2
+
+
+@pytest.mark.parametrize("canvas", ["fit", "keep"])
+def test_older_component_ignores_subplot_crowding_on_single_figures(licensed, monkeypatch, canvas):
+    """与上面同一份重叠：旧组件下不点名、不减列、固定画布也照常交出结果。"""
+    _mark_clash_at_size(monkeypatch, lambda w, h: w > 60)
+    ps = [_shrinking(k, lambda *_: 0)[0] for k in "ab"]
+    out = _plan(ps, canvas=canvas, pro_caps=frozenset())
+    assert not [n for n in out["notes"] if n["code"] == "crowded"]
+
+
+@pytest.mark.parametrize(("caps", "redrawn"), [(set(), True), ({"layout_solo"}, False)])
+def test_older_component_measures_a_fresh_draw_after_the_spec_fix(
+    licensed, monkeypatch, caps, redrawn
+):
+    """旧组件照原做法：规范修正之后一定再画一次才量（少这一步，配旧组件的页高会与从前差一点）。"""
+    ps = [_shrinking(k, lambda *_: 0) for k in "ab"]
+    after: dict[str, int] = {}
+    monkeypatch.setattr(
+        quicklayout, "_spec_fix", lambda p, _profile: after.setdefault(p.key, calls[p.key]["n"])
+    )
+    calls = {p.key: c for p, c in ps}
+    drawn: list[bool] = []
+
+    def solver(payload):
+        if payload["round"] == 2 and not drawn:
+            drawn.extend(calls[k]["n"] > n for k, n in after.items())
+        return _stack_solver(50)(payload)
+
+    quicklayout.plan(
+        [p for p, _ in ps],
+        [],
+        page=PAGE | {"margin": 0},
+        target="double",
+        gap_mm=3,
+        profile={},
+        label_pt=9,
+        solver=solver,
+        pro_caps=frozenset(caps),
+    )
+    assert drawn == [redrawn] * 2
+
+
+def test_box_only_overlaps_never_cost_a_column(licensed, monkeypatch):
+    """多子图（左上角外侧序号）+ 单图：只是布局框擦到、字形没碰到的重叠，不许让任何一处判据减列。"""
+    _mark_clash_at_size(monkeypatch, lambda w, h: 60 < w < 100)
+    monkeypatch.setattr(quicklayout.textink, "clear_pairs", lambda _m, _svg, pairs, _g: set(pairs))
+    compound, _ = _shrinking("a", lambda *_: 0)
+    one_axes = compound.render
+
+    def two_axes(patches):
+        out = one_axes(patches)
+        elements = out["manifest"]["elements"]
+        first = next(e for e in elements if e["role"] == "axes")
+        x, y, w, h = first["bbox"]
+        first["bbox"] = [x, y, w * 0.45, h]
+        elements.append({**first, "gid": "axes_1", "bbox": [x + w * 0.55, y, w * 0.45, h]})
+        return out
+
+    compound.render = two_axes
+    single, _ = _shrinking("b", lambda *_: 0)
+    out = _plan([compound, single])
+    assert out["grid"]["cols"] == 2
+    assert not [n for n in out["notes"] if n["code"] in ("columns_reduced", "crowded")]

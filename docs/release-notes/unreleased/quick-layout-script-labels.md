@@ -8,7 +8,7 @@ Auto layout recognizes complete sequences of left-aligned subplot titles such as
 
 When exporting the edited Python script, Tavotto can write the new letters back to subplot titles and figure text. It can also move labels made with Matplotlib’s `annotate`. Check the export summary for any changes that still need the project, including adjustments to the figure size or subplot positions.
 
-If a figure cannot fit a single column or the current page width, you can try the next wider column in the publication profile. The button shows its width in millimeters. The change applies once and can be undone in one step.
+If a figure cannot fit a single column or the current page width, you can try the next wider column in the publication profile. The button shows its width in millimeters. The change applies once and can be undone in one step. If a plot area ends up rather small, the message names the figure.
 
 ## [zh] 组图时保留脚本标题里的序号
 
@@ -16,4 +16,4 @@ If a figure cannot fit a single column or the current page width, you can try th
 
 导出改过的 Python 脚本时，子图标题和整图文字里的新序号也能写回去。用 Matplotlib 的 `annotate` 写的序号也能移动。图幅、子图位置等仍需在项目里保留的调整，请查看导出摘要。
 
-单栏或当前页宽放不下时，可以在提示中选择规范里更宽的一档。按钮会写明宽度，点击后只对这次排版生效，一次撤销即可恢复。
+单栏或当前页宽放不下时，可以在提示中选择规范里更宽的一档。按钮会写明宽度，点击后只对这次排版生效，一次撤销即可恢复。绘图区偏小时，提示会点名是哪张图。

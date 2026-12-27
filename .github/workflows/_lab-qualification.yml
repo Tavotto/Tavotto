@@ -13,11 +13,12 @@ name: Lab Qualification (reusable)
 # mode 的四档：
 #   main     push 到 main 后的基本资格（不跑 mutation / 前端 / Rust）
 #   nightly  加前端与 Rust、mutation testing
-#   weekly   nightly 的超集（更长的 soak）
+#   weekly   nightly 的超集（更长的 soak，另加连续 8 小时浏览器长测）
 #   release  发行档：**验的是调用方传进来的那一份产物**，不自己造包；
 #            CompatBench 走 `--gate release`（连基线里已知的 product_bug
 #            都不放过）；性能回归**不写基线**（候选版不该改基线）
 #            不跑「前端与 Rust」：同一批命令在合并组的 ci.yml 里已逐条跑过
+#            不跑 8 小时浏览器长测：只在平时的测试里跑（维护者 2026-12-27）
 #
 # 这个 workflow 跑在 self-hosted 的实验室 runner 上，且**不需要任何写权限**：
 # 长期 runner 拿不到 id-token / contents:write，也就拿不到 PyPI 与 Release
@@ -96,7 +97,7 @@ jobs:
     # JIT runner、跑完一个 job 即注销；见 docs/ci/self-hosted-runner.md「release 档的按需竞价机」）；
     # 发行只匹配本次运行和尝试号。日常档不占用发行机器。
     runs-on: ${{ fromJSON(inputs.mode == 'release' && format('["self-hosted","linux","x64","tavotto-lab-spot","tavotto-lab-spot-{0}-{1}"]', github.run_id, github.run_attempt) || '["self-hosted","linux","x64","tavotto-lab"]') }}
-    timeout-minutes: ${{ (inputs.mode == 'weekly' || inputs.mode == 'release') && 750 || 180 }}
+    timeout-minutes: ${{ inputs.mode == 'weekly' && 750 || 180 }}
     concurrency:
       # **每条调用链一个槽，两条链绝不共用。**
       # `github.workflow` 在可复用 workflow 里取的是**调用方**的名字，
@@ -676,7 +677,7 @@ jobs:
       # 源码、浏览器、环境和报告独立，沿用本轮已验证的字体。任一阶段失败都不授予资格。
       - name: 核查受测版本并分配独立目录
         id: scratch
-        if: inputs.mode == 'weekly' || inputs.mode == 'release'
+        if: inputs.mode == 'weekly'
         env:
           STARTED: ${{ steps.begin.outputs.monotonic }}
           GITHUB_TOKEN: ""
@@ -700,7 +701,7 @@ jobs:
 
       - name: 构建专用测试页面和常规渲染进程
         id: browser-build
-        if: inputs.mode == 'weekly' || inputs.mode == 'release'
+        if: inputs.mode == 'weekly'
         working-directory: ${{ steps.scratch.outputs.dir }}/source
         env:
           GITHUB_TOKEN: ""
@@ -725,7 +726,7 @@ jobs:
       # 一个 step 最长 360 分钟。跨 step 延续同一进程，后半段必须读到
       # 真实退出码和本 SHA 的完整报告，任何中断都不能凭前半段判通过。
       - name: 启动并观察前四小时
-        if: inputs.mode == 'weekly' || inputs.mode == 'release'
+        if: inputs.mode == 'weekly'
         working-directory: ${{ steps.scratch.outputs.dir }}/source
         timeout-minutes: 265
         env:
@@ -735,7 +736,7 @@ jobs:
         run: bash scripts/ci/browser_soak_job.sh "$SOAK_ROOT" first "$BROWSER_BIN"
 
       - name: 继续同一会话直至完成八小时并核对报告
-        if: inputs.mode == 'weekly' || inputs.mode == 'release'
+        if: inputs.mode == 'weekly'
         working-directory: ${{ steps.scratch.outputs.dir }}/source
         timeout-minutes: 300
         env:

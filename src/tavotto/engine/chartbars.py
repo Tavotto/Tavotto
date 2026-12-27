@@ -223,6 +223,16 @@ def grouped_rows(groups, gap):
     return positions, headers, between
 
 
+def blank_row_tick_ink(ax):
+    """A table of category rows rules its own rows, so no tick arm is inked.
+
+    The tick switch and the saved tick settings stay as they are. A switch
+    turned on again must draw what a reopened copy draws, or saving fails.
+    """
+    for tick in (*ax.yaxis.get_major_ticks(), *ax.yaxis.get_minor_ticks()):
+        tick.tick1line.set_alpha(0)
+
+
 def place_row_headers(ax, table):
     """Label the middle of each run. Its major grid and table rule stay on the boundary."""
     from matplotlib.textpath import TextToPath

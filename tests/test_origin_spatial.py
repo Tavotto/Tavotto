@@ -1,5 +1,6 @@
 """Test worksheet-linked 3D curves against independent Origin Viewer graphics calls."""
 
+import copy
 import json
 import re
 import struct
@@ -10,6 +11,7 @@ import numpy as np
 import pytest
 from originspheres import base_layer
 
+from support.origin_http import post_origin_copy
 from tavotto.engine import (
     chartmodel,
     chartprofile,
@@ -22,9 +24,12 @@ from tavotto.engine import (
     originwrite,
     svgchart,
 )
+from test_chart_native_api import _render, project as _native_project
 
 FIXTURES = Path(__file__).parent / "fixtures" / "origin" / "originlab"
 ENGINE = dict(tavotto="test", matplotlib="test", numpy="test")
+
+project = _native_project
 
 
 @pytest.mark.parametrize("mode", ["original", "edited", "rotated", "pole"])
@@ -1009,6 +1014,7 @@ def test_fixed_floor_axes_and_worksheet_headers_match_viewer():
         "x_labels": "worksheet",
         "grid": ["x"],
         "headers": [dict(column=f"Book34_{name}", fallback=name) for name in "BCD"],
+        "frame": True,
     }
     assert [e["worksheet_label"]["column"] for e in chart["binding"]["legend"][0]["entries"]] == [
         entry["column"] for entry in floor["headers"]
@@ -1037,6 +1043,20 @@ def test_fixed_floor_axes_and_worksheet_headers_match_viewer():
             / box[2:]
         )
         assert [*xy.min(0), *xy.max(0)] == pytest.approx([1435, y, 1503, y + 33], abs=3)
+    # The floor plane is enabled with no fill: Origin still closes it with a border.
+    assert _floor_borders(guides) == 1
+    bare = copy.deepcopy(chart["model"])
+    bare["axes"][0]["depth_projection"]["camera"]["floor_axes"]["frame"] = False
+    bare_root = ET.fromstring(
+        svgchart.scaffold_fragment(
+            bare,
+            dict(view_box=box, w_pt=box[2], h_pt=box[3]),
+            patches=patches,
+            legend=chart["binding"]["legend"],
+            render_profile=chartprofile.NATIVE_PROFILE,
+        )["fragment"]
+    )
+    assert _floor_borders(bare_root.find(".//*[@id='axes_0.artists_0']")) == 0
     labels = [g for g in guides if "-label-" in g.get("id", "")]
     assert len(guides.find(".//*[@id='axes_0.artists_0-major-grid']").findall("./{*}path")) == 9
     assert [(t["axis"], t["sides"]) for t in axis["spatial_titles"] if t["visible"]] == [
@@ -1056,6 +1076,15 @@ def test_fixed_floor_axes_and_worksheet_headers_match_viewer():
         np.testing.assert_allclose([*coords.min(0), *coords.max(0)], bounds, rtol=0, atol=4)
     _, previous, _, _ = originchart.import_page(raw, ENGINE, native_spatial_ticks=False)
     assert "floor_axes" not in previous["model"]["axes"][0]["depth_projection"]["camera"]
+
+
+def _floor_borders(guides):
+    """Unfilled quadrilaterals stroked in the frame pen."""
+    styles = (path.get("style", "").replace(" ", "") for path in guides.iter() if path.get("d"))
+    return sum(
+        "fill:none" in s and "stroke-width:0.5;stroke-linejoin" in s and "#000000" in s
+        for s in styles
+    )
 
 
 def test_cleared_depth_name_restores_native_short_name():
@@ -2451,3 +2480,87 @@ def test_saved_floor_band_names_with_one_literal_colour_replay_unchanged():
         if field["prop"] == "color" and element["gid"].startswith("axes_0.texts_")
     ]
     assert colours.count("#ff0000") == len(group["items"])
+
+
+@pytest.mark.parametrize("name, page", [("3DConLine", "Graph2"), ("3DBar2Plane", "Graph1")])
+def test_every_unfilled_floor_edge_is_drawn_in_frame_ink(name, page):
+    source, chart, patches, _ = originchart.import_page(
+        (FIXTURES / f"{name}.opju").read_bytes(), ENGINE, page=page
+    )
+    box = list(map(float, ET.fromstring(source).get("viewBox").split()))
+
+    def strokes(former_looks=()):
+        fragment = svgchart.scaffold_fragment(
+            chart["model"],
+            dict(view_box=box, w_pt=box[2], h_pt=box[3]),
+            patches=patches,
+            legend=chart["binding"]["legend"],
+            render_profile=chartprofile.NATIVE_PROFILE,
+            former_looks=former_looks,
+        )["fragment"]
+        guides = ET.fromstring(fragment).find(".//*[@id='axes_0.artists_0']")
+        for path in guides.iter():
+            style = path.get("style", "").replace(" ", "")
+            if path.get("d") and "stroke:#" in style:
+                xy = np.array(re.findall(r"[-.0-9]+", path.get("d")), float).reshape(-1, 2)
+                yield re.search(r"stroke:(#\w+)", style)[1], "fill:none" in style, xy
+
+    # The earlier drawing closed the floor with one grey quadrilateral.
+    ((_, _, floor),) = [s for s in strokes(["bare_floor"]) if s[0] == "#666666" and s[1]]
+    frame = [xy for ink, _, xy in strokes() if ink == "#000000"]
+    for edge in zip(floor[:4], np.roll(floor[:4], -1, axis=0), strict=True):
+        assert any(
+            all(np.linalg.norm(xy - end, axis=1).min() < 0.5 for end in edge) for xy in frame
+        ), edge
+
+
+def _stored_size(element):
+    fields = element["editable"]
+    field = next(f for f in fields if f["prop"] == "fontsize")
+    return field["value"]
+
+
+def _title_sizes(svg):
+    pattern = r"font-size: ([0-9.]+)px[^>]*>(2θ[^<]*|Intensity \(a\.u\.\)|Z)</text>"
+    return {text[:2]: float(size) for size, text in re.findall(pattern, svg)}
+
+
+def test_screen_facing_3d_titles_print_at_the_size_the_camera_gives_them(project):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/3DXRDBW.opju").read_bytes()
+    response = client.post("/api/assets/import?name=xrd.opju&page=Graph1", data=raw)
+    assert response.status_code == 201, response.get_json()
+    asset, imported = response.get_json()["id"], response.get_json()["imported_chart"]
+    chart = imported["chart"]
+    hot = _render(client, chart, imported["overrides"], file=asset)
+    # Origin prints these 22 pt titles at about 0.85 of that; so does the camera.
+    sizes = _title_sizes(hot["svg"])
+    assert sizes == pytest.approx({"2θ": 22 * 0.909, "In": 22 * 0.833, "Z": 22 * 0.889}, rel=0.002)
+    titles = [e for e in hot["manifest"]["elements"] if e["gid"].startswith("axes_0.texts_")]
+    assert [_stored_size(e) for e in titles] == [22] * 3
+    saved = post_origin_copy(
+        client, asset, imported, chart=chart, patches=imported["overrides"], render=hot
+    )
+    assert saved.status_code == 201, saved.get_json()
+
+
+def test_floor_band_names_paint_from_far_to_near():
+    """Each name whites out what is behind it, so the nearest one must print last."""
+    source, chart, patches, _ = originchart.import_page(
+        (FIXTURES / "3DXRD.opju").read_bytes(), ENGINE
+    )
+    view = list(map(float, ET.fromstring(source).get("viewBox").split()))
+
+    def printed(former_looks=()):
+        fragment = svgchart.scaffold_fragment(
+            chart["model"],
+            dict(view_box=view, w_pt=view[2], h_pt=view[3]),
+            patches=patches,
+            render_profile=chartprofile.NATIVE_PROFILE,
+            former_looks=former_looks,
+        )["fragment"]
+        names = [t.text for t in ET.fromstring(fragment).findall(".//{*}text")]
+        return [name for name in names if name in ("B", "O", "P", "U")]
+
+    assert printed() == ["U", "P", "O", "B"]
+    assert printed(("band_whiteout",)) == ["B", "O", "P", "U"]

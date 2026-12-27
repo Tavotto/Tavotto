@@ -229,6 +229,27 @@ def test_free_legend_can_be_framed_recoloured_and_cleared(project, name):
     assert source.read_bytes() == raw
 
 
+@pytest.mark.parametrize("name", ["ColumnLine", "gStackedCol"])
+def test_named_legend_corner_is_saved_where_it_is_drawn(project, name):
+    client, _ = project
+    panel = _open(client, (IRIS.parent / "originlab" / f"{name}.opju").read_bytes(), name)
+    before = _view(client, panel)
+    # The inspector drops the dragged point when a named corner is chosen.
+    panel = {
+        **panel,
+        "patches": [p for p in panel["patches"] if (p["gid"], p["prop"]) != (LEGEND, "loc_frac")],
+    }
+    patched = {
+        **panel,
+        "patches": [*panel["patches"], dict(gid=LEGEND, prop="loc", value="lower left")],
+    }
+    view = _view(client, patched)
+    moved = _element(view, LEGEND)["bbox"]
+    assert moved != pytest.approx(_element(before, LEGEND)["bbox"], abs=1e-3)
+    restored = _open(client, _save(client, patched, view), "copy")
+    assert _element(_view(client, restored), LEGEND)["bbox"] == pytest.approx(moved, abs=1e-9)
+
+
 def _sample(name):
     if name == "CornerHist":  # Its automatic bins are refused; these are set by hand.
         return manual_bins(name)
@@ -311,3 +332,59 @@ def test_one_paint_of_a_visible_frame_can_be_changed_alone(project, name):
                 assert after[other].lower() == wanted.lower(), (prop, other)
             else:
                 assert after[other] == pytest.approx(wanted, abs=2e-3), (prop, other)
+
+
+def _save_everything(client, panel, view):
+    """存回且没有一项被列入未写入清单。只查 201 会放过“什么都没写进去”。"""
+    response = client.post(
+        "/api/assets/origin-copy", json={**panel, "chart_revision": view["chart_revision"]}
+    )
+    assert response.status_code == 201, response.get_json()
+    result = response.get_json()
+    assert not result.get("not_saved") and not result.get("nothing_written"), result
+    return read_origin_copy(result)
+
+
+@pytest.mark.parametrize(
+    ("name", "page"),
+    [
+        ("BarStyle", "Graph1"),
+        ("PStackedBarMap", "Graph1"),
+        ("StackedBarMap", "Graph1"),
+        ("Tripartite", "Graph1"),
+        ("RadialBub", "Graph1"),
+        ("ColumnLine", "Graph1"),
+    ],
+)
+def test_a_row_box_legend_still_saves_after_its_font_size_changes(project, name, page):
+    client, _ = project
+    raw = (IRIS.parent / "originlab" / f"{name}.opju").read_bytes()
+    panel = _open(client, raw, name, page)
+    size = _values(_element(_view(client, panel), LEGEND))["fontsize"]
+    patched = {
+        **panel,
+        "patches": [*panel["patches"], dict(gid=LEGEND, prop="fontsize", value=size + 3)],
+    }
+    view = _view(client, patched)
+    restored = _open(client, _save_everything(client, patched, view), "copy", page)
+    reopened = _element(_view(client, restored), LEGEND)
+    assert _values(reopened)["fontsize"] == pytest.approx(size + 3, abs=0.06)
+    assert reopened["bbox"] == pytest.approx(_element(view, LEGEND)["bbox"], abs=2e-3)
+
+
+def test_a_moved_bubble_colour_key_is_written(project):
+    client, _ = project
+    raw = (IRIS.parent / "originlab" / "RadialBub.opju").read_bytes()
+    panel = _open(client, raw, "RadialBub", "Graph1")
+    values = _values(_element(_view(client, panel), LEGEND))
+    x, y = values["loc_anchor"]
+    moved = [
+        dict(gid=LEGEND, prop="loc_anchor", value=[x - 0.05, y + 0.04]),
+        dict(gid=LEGEND, prop="fontsize", value=values["fontsize"] + 3),
+    ]
+    patched = {**panel, "patches": [*panel["patches"], *moved]}
+    view = _view(client, patched)
+    restored = _open(client, _save_everything(client, patched, view), "copy", "Graph1")
+    reopened = _element(_view(client, restored), LEGEND)
+    assert reopened["bbox"] == pytest.approx(_element(view, LEGEND)["bbox"], abs=2e-3)
+    assert _values(reopened)["fontsize"] == pytest.approx(values["fontsize"] + 3, abs=0.06)

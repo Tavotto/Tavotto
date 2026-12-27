@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from support.origin_http import read_origin_copy
+from support.origin_http import read_origin_copy, read_without_sample_drawing
 from tavotto.engine import opju, origintext
 from test_chart_native_api import _render, project as _native_project
 from test_origin_plot_visibility import _open, _view
@@ -119,6 +119,7 @@ def test_a_chart_imported_before_the_10_4_metrics_can_still_be_saved(
     raw = (FIXTURES / f"{sample}.opju").read_bytes()
     with monkeypatch.context() as former:
         former.setattr(opju, "saved_with_104_styles", lambda *_: False)
+        read_without_sample_drawing(former)
         panel = _open(client, raw, "former", page)
     edit = dict(gid="axes_0.xlabel", prop="fontsize", value=17)
     panel["patches"].append(edit)
