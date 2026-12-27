@@ -58,7 +58,7 @@ OWN_AXIS_ROWS = 5
 #: 分面最多几格
 MAX_FACETS = 6
 #: 颜色分组最多几组（再多颜色分不清）
-MAX_GROUP_LEVELS = 8
+MAX_GROUP_LEVELS = adf.RECIPE_GROUP_LIMIT
 #: 矩阵行 / 列上限
 MAX_MATRIX_ROWS = 200
 MAX_MATRIX_COLS = 40
@@ -1605,6 +1605,68 @@ def _curves_only(values: adf.DataSummary | None, hint: str | None, picks: dict) 
     return {**picks, "y": [c for c in rest if c not in side][:MULTI_Y_MAX]}
 
 
+def _clock_roles(s: adf.DataSummary) -> tuple[str, str, list[str]] | None:
+    """只有钟点的轮次表 → `(时间列, 分组列, 像测量值的几列)`。分组列是补出来的轮次号，或表里写明的那一列条件。"""
+    if s.clock_mode != "cycles" or not s.rows:
+        return None
+    x = s.columns[0]
+    numbered = s.columns[-1] == x + " · #"
+    rows = [r[:-1] if numbered else list(r) for r in s.rows]
+    hours = [int(float(r[0])) for r in rows]
+    cycles, n = [], 0
+    for i, hour in enumerate(hours):
+        n += bool(i and hour <= hours[i - 1])
+        cycles.append(n)
+    conditions, results = adf.clock_columns(rows, cycles)
+    group = s.columns[-1] if numbered else s.columns[conditions[0]]
+    return x, group, [s.columns[j] for j in results]
+
+
+def _clock_picks(s: adf.DataSummary, picks: dict, unasked: bool, hint: str | None = None) -> dict:
+    """轮次表的默认角色。用户另选了横轴时不套轮次号，按时间分组（与不认轮次时一样）；横轴仍是时间、没说分组时按轮次分开，连线才不跨轮。
+    自动补的分组列被用户（右栏或话里写明的横 / 纵轴）选走时，让用户的选择算数。"""
+    if (found := _clock_roles(s)) is None:
+        return picks
+    x, number, results = found
+    if unasked:
+        return {**picks, "x": x, "group": number, **({"y": results[0]} if results else {})}
+    if (group := picks.get("group")) not in (None, "unsure"):
+        # 条件列是设定值不是读数：用户只定了分组时，纵轴仍取测量值
+        keep = number.endswith(" · #") or picks.get("y") not in (None, "unsure") or not results
+        if keep or results[0] in (group, picks.get("x")):
+            return picks
+        return {**picks, "y": results[0]}
+
+    def written(axis: str) -> list[str]:
+        """话里写明放在某个轴上的列（`y=dose`、`纵轴用 dose`）；只是提到列名不算。"""
+        return [
+            c
+            for c in adf._mentioned(hint or "", s.columns)
+            if re.search(rf"(?:{axis})[是为用:：=＝ ]*{re.escape(c)}", hint or "", re.I)
+        ]
+
+    px = picks.get("x")
+    if px in (None, "unsure"):
+        px = adf._x_from_phrase(hint, s.columns) if hint else None
+        if px is None and (found_x := written(r"(?<![a-z])x\s*[=:：＝]|横(?:轴|坐标)")):
+            px = found_x[0]
+            picks = {**picks, "x": px}
+    ys = picks.get("y")
+    if ys in (None, "unsure"):
+        ys = written(r"(?<![a-z])y\s*[=:：＝]|纵(?:轴|坐标)")
+    ys = ys if isinstance(ys, list) else [ys]
+    taken = {px, *ys}
+    by_time = x if x not in taken and numcat_pick_ok(s, x) else "none"
+    if px not in (None, x):
+        return {**picks, "group": by_time}
+    if number not in taken:
+        return {**picks, "group": number}
+    if px is None and ys == [number] and results and not number.endswith(" · #"):
+        # 只要条件列当纵轴：横轴换成测量值、时间仍分组，不把各条件的设定值并成均值
+        return {**picks, "x": results[0], "y": number, "group": by_time}
+    return picks
+
+
 def _wind_panels(s: adf.DataSummary):
     """在逐小时观测里，风速与风向用相同的时间轴，角度不连线、不取算术均值。"""
     if s.clock_mode != "calendar" or not s.rows:
@@ -1786,6 +1848,15 @@ def interval_columns(
     for e, lo, hi in zip(*(v.nums(c) for c in found)):
         if any(a is None or not math.isfinite(a) for a in (e, lo, hi)) or not lo <= e <= hi:
             return None
+    named = conventions.interval_owner(found[1], set())
+    if conventions.standardized_only(found[0]) and not named:
+        # 另有一列也逐行落在区间里：分不清区间是谁的，不猜
+        lows, highs = v.nums(found[1]), v.nums(found[2])
+        for c in s.columns:
+            if c in found or s.per_column[c].kind != "numeric":
+                continue
+            if all(a is not None and lo <= a <= hi for a, lo, hi in zip(v.nums(c), lows, highs)):
+                return None
     return text[0], found
 
 
@@ -2599,9 +2670,16 @@ def _category_comparison(s: adf.DataSummary | None) -> dict | None:
         positions = [c for c in nums if conventions.plot_position(c)]
         if len(factors) != 1 or len(nums) != 2 or len(positions) != 1:
             return None
-        pos = _numbers(s, positions[0])
-        if not pos or len(set(pos)) * 2 > len(pos):
-            return None  # 大多不重复的位置可能是实际测量
+        if any(n > MAX_GROUP_LEVELS for c, n in s.groups.items() if c != factors[0]):
+            return None  # 另一列分不了组，换掉位置列后它的区分就丢了
+        v = _Values(s)
+        placed: dict[tuple, set] = {}
+        for key, at in zip(v.keys(list(s.groups)), v.nums(positions[0])):
+            placed.setdefault(key, set()).add(at)
+        if any(len(at) != 1 or None in at for at in placed.values()) or len(placed) * 2 > len(
+            s.rows
+        ):
+            return None  # 位置要能由分组推出；同一组里还在变的是实际坐标
         y = next(c for c in nums if c not in positions)
         pick = {"x": factors[0]}
     elif not s.groups:
@@ -2616,6 +2694,15 @@ def _category_comparison(s: adf.DataSummary | None) -> dict | None:
         if j >= len(s.columns) or s.columns[j] not in nums:
             return None
         y = s.columns[j]
+        # 还有别的测量列：只画紧邻的那一列会把它们从首图里丢掉，照原推荐
+        if any(
+            c not in (grade, y)
+            and c not in s.numcat
+            and not conventions.count_or_p(c)
+            and not single_valued(s, c)
+            for c in nums
+        ):
+            return None
         pick = {"x": "none", "group": grade}
     else:
         return None
@@ -3054,7 +3141,7 @@ def pairs_default(
 def wide_options(s: adf.DataSummary) -> list[str]:
     """右栏「数据排布」此刻能选哪几种（`WIDE_ANSWERS` 的子集，顺序固定）。"""
     paired = xy_pairs(s) is not None
-    if _has_rows(s) and _looks_indexed(s.columns):
+    if _has_rows(s) and _looks_indexed(s.columns) and indexed_axes(s.columns):
         paired = bool(_indexed_pages(indexed_axes(s.columns))) and all(
             s.per_column[c].kind == "numeric" for c in s.columns
         )
@@ -3230,7 +3317,7 @@ def _indexed_pages(pairs):
 
 
 def _indexed_trace(s, xi, yi):
-    """横纵轴同时有效才算一个点。留空的尾行是另一对的数据，中间缺口不能跨过去连线。"""
+    """横纵轴同时有效才算一个点（缺一个的行不画，记在未画行数里）。留空的尾行是另一对的数据，中间缺口不能跨过去连线。"""
     xs, ys = [], []
     gap = False
     last = -1
@@ -3243,9 +3330,9 @@ def _indexed_trace(s, xi, yi):
             xs.append(x)
             ys.append(y)
             last = i
-        elif xk not in ("empty", "nan") or yk not in ("empty", "nan"):
+        elif not {xk, yk} <= {"empty", "nan", "numeric"}:
             return None
-    if len(xs) < MIN_POINTS or len(set(xs)) < MIN_X_TREND:
+    if not xs:
         return None
     ordered = (
         not gap
@@ -3330,6 +3417,7 @@ def _indexed_item(entry, s, positions, pairs, overlay, picks):
 
 def _indexed_views(profile, entry, s, confirmed, picks):
     """显式编号是坐标关系，不代表所有序列可以共用纵轴，也不意味着可以做拟合。"""
+    """读不成（表头配不成对、排不下、有一组校验不过）一律返回 None，接着走通用读法：不能让原来画得出的表整张画不出。"""
     if not isinstance(entry, adf.TableEntry) or getattr(entry, "merge", None) is not None:
         return None
     pairs = indexed_axes(s.columns)
@@ -3359,9 +3447,7 @@ def _indexed_views(profile, entry, s, confirmed, picks):
             return Candidates(
                 entry.path, entry.sheet, tuple(items), confirmed=confirmed, roles=roles
             )
-    return Candidates(
-        entry.path, entry.sheet, (), reasons=("all_candidates_rejected",), confirmed=confirmed
-    )
+    return None
 
 
 def _channel_candidates(profile, entry, values, confirmed, pairs):
@@ -5855,7 +5941,7 @@ def _owners(s: adf.DataSummary, skip: set[str]) -> dict[str, str | None]:
             out[e] = stated[e]
             continue
         _kind, partners = adf.error_match(e, [o for o in s.columns if o != e])
-        if adf.mean_error_unit(e) and len(partners) != 1:
+        if adf.stated_mean_error(e, [o for o in s.columns if o != e]) and len(partners) != 1:
             out[e] = None  # 没有同层同单位的唯一均值，不借别组的量，也不退回任一数值列
             continue
         if len(partners) > 1 and adf.layer_of(e) is not None:
@@ -6726,6 +6812,27 @@ def _observed_curves(s: adf.DataSummary | None) -> dict | None:
     return {"x": x, "y": ys if len(ys) > 1 else y}
 
 
+def _followed_objects(s: adf.DataSummary, days: list[str], date: str) -> bool:
+    """这张表像不像对同一批对象的随访：编号列有重复值；或按某一列分开后，每个对象内部日期都是顺着记的。"""
+    v = _Values(s)
+    for c in s.columns:
+        if c == date:
+            continue
+        cells = [t.strip() for t in v.cells(c)]
+        groups: dict[str, list[str]] = {}
+        for cell, day in zip(cells, days):
+            groups.setdefault(cell, []).append(day)
+        if c in s.id_like and len(groups) < len(cells):
+            return True
+        if (
+            len(groups) >= 2
+            and len(groups) * 2 <= len(cells)
+            and all(d == sorted(d) or d == sorted(d, reverse=True) for d in groups.values())
+        ):
+            return True
+    return False
+
+
 def _logged_measurements(s: adf.DataSummary | None) -> dict | None:
     """带编号的观测记录：登记日期反复且乱序，同单位的两列连续读数可直接逐行比较。
     有日期顺序、有分组、单位配对不唯一或读数像设计水平时，不改时间轴的默认选择。
@@ -6741,6 +6848,8 @@ def _logged_measurements(s: adf.DataSummary | None) -> dict | None:
         return None
     ordered = sorted(days)
     if days == ordered or days == ordered[::-1]:
+        return None
+    if _followed_objects(s, days, dates[0]):
         return None
     by_unit: dict[str, list[str]] = {}
     for c in s.columns[j + 1 :]:
@@ -8164,7 +8273,7 @@ def _cycle_measures(s):
     ys = [c for c in cols if scales[c]]
     if (
         len({scales[y] for y in ys}) < 2
-        or len(ys) > MAX_CANDIDATES
+        or len(cols) > MAX_CANDIDATES
         or len(cols) - len(ys) > 1
         or cols[: len(ys)] != ys
     ):
@@ -8175,9 +8284,28 @@ def _cycle_measures(s):
         len(xs) != len(s.rows)
         or len(grid) < adf.DESIGN_BLOCK_MIN_DISTINCT
         or xs != grid * (len(xs) // len(grid))
+        or any(_differs_by_cycle(s, c, len(grid)) for c in cols)
     ):
         return ()
-    return tuple((x, y) for y in ys)
+    # 没写单位的那一列也单独出一张：分开画不是把它丢掉
+    return tuple((x, y) for y in cols)
+
+
+#: 一轮之内的起伏不到整列起伏的这个比例 = 这一列主要在轮与轮之间变：是设定的条件，不是随时间测出来的量
+_CYCLE_STEADY = 0.2
+
+
+def _differs_by_cycle(s, col, size):
+    """这一列是不是记着各轮的条件（温度、剂量……）。是的话各轮不能按时间合起来取均值。"""
+    values = _Values(s).nums(col)
+    found = [v for v in values if v is not None]
+    spread = max(found, default=0) - min(found, default=0)
+    within = [
+        max(part) - min(part)
+        for i in range(0, len(values), size)
+        if (part := [v for v in values[i : i + size] if v is not None])
+    ]
+    return spread > 0 and max(within) <= _CYCLE_STEADY * spread
 
 
 def _measurement_views(profile, entry, confirmed, s, pairs, *, cycles):
@@ -8609,14 +8737,8 @@ def default_candidates(
             if values.sections == "curves" and len(values.columns) == 3
             else values.columns[-1],
         }
-    elif unasked and values is not None and values.clock_mode == "cycles":
-        picks = {**(picks or {}), "x": values.columns[0], "group": values.columns[-1]}
-        excluded = set(values.id_like) | set(error_columns(values))
-        results = [
-            c for c in values.columns[1:-1] if c not in excluded and not single_valued(values, c)
-        ]
-        if results:
-            picks["y"] = results[0]
+    elif values is not None and values.clock_mode == "cycles":
+        picks = _clock_picks(values, dict(picks or {}), unasked, hint)
     elif unasked and values and (curves := _distribution_profiles(values)):
         picks = {**original_picks, "x": curves[0], "y": list(curves[1])}
     elif unasked and named_xy_pairs(values):  # 表头写明每两列是一组 x / y
@@ -8859,19 +8981,19 @@ def _settled_axes(s: adf.DataSummary, top: FigureRecipe) -> bool:
     """只有已经通过校验、实际排在第一张的坐标组合，才不再接受逐列改派。
     「不设横轴，按等级分组」在比较图里会把等级写进 x，不能直接比 picks。
     """
-    if found := _category_comparison(s):
-        x = found.get("group", found["x"])
-        if top.family == "comparison" and top.x == x and top.y == (found["y"],):
+    # 只锁逐行或逐名核得出的几类。按相邻列、成对读数、几个指数里挑第一个得到的默认图，留给「读懂数据」改。
+    if (found := _category_comparison(s)) and "group" not in found:
+        if top.family == "comparison" and top.x == found["x"] and top.y == (found["y"],):
             return True
-    for pick in (_logged_measurements(s), _reported_quantity(s)):
-        if pick and top.x == (None if pick["x"] == "none" else pick["x"]) and top.y == (pick["y"],):
+    if (pick := _reported_quantity(s)) and pick["x"] != "none":
+        if top.x == pick["x"] and top.y == (pick["y"],):
             return True
     if top.family == "trend" and len(top.y) >= 3 and (top.x, top.y) == _distribution_profiles(s):
         return True
     if top.x == s.columns[0]:
         if s.indexed_traces and top.y == tuple(s.columns[1:]):
             return True
-        if s.clock_mode == "cycles" and top.group == s.columns[-1]:
+        if (clock := _clock_roles(s)) and top.group == clock[1] and top.y == tuple(clock[2]):
             return True
         if top.y == _wind_panels(s) or ((ratio := _normalized_signal(s)) and top.y == (ratio,)):
             return True
@@ -10537,6 +10659,7 @@ def _default_candidates_core(
     if roles.x_ord is not None:
         x = roles.x_ord
         before_lines = len(groups)
+        sweep = False
         if "trend" in ok_families and not x_independent:
             alts = []
             if unit:
@@ -10666,8 +10789,10 @@ def _default_candidates_core(
                 ),
             )
             method = None
-            if lines and unit is None and not sweep and not log_x and not log_y_on:
+            if unit is None and not sweep and not log_x and not log_y_on:
                 method = _unordered_scatter(values, roles)
+                if not lines and method != "scatter":
+                    method = None  # 横轴已说明是测量值：只有分组或重复取值的散点仍不加拟合线
             if unit and _measured_again(view_values, unit, x, [y]):
                 # 同一个体在同一位置测了几次，按行拟合会给测得更多的个体加权。
                 grp(points)

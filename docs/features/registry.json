@@ -607,6 +607,34 @@
         {
           "spec": "label-follows-text.spec.ts",
           "title": "用户拉宽的文字框照旧折行；贴字的标注长到页边为止再折行"
+        },
+        {
+          "spec": "label-follows-text.spec.ts",
+          "title": "框比字宽、放大后才贴字的标注：撤销与重做逐值回原，之后改字号照常判定"
+        },
+        {
+          "spec": "label-follows-text.spec.ts",
+          "title": "旧版框高与文字不一致的带底色标注：打开后的框与底色位置同 1.0.3"
+        },
+        {
+          "spec": "label-follows-text.spec.ts",
+          "title": "打开旧版标注后改字号：从打开后的位置起对齐点不动，撤销回到打开后的样子"
+        },
+        {
+          "spec": "label-follows-text.spec.ts",
+          "title": "机理图的单行标签保留毫米框高，缩放后不把整数像素写进原稿"
+        },
+        {
+          "spec": "label-follows-text.spec.ts",
+          "title": "斜排与直角机理标签同时变宽变高时仍锚在引线处，撤销一次复原"
+        },
+        {
+          "spec": "label-follows-text.spec.ts",
+          "title": "带描边的竖排标签加大字号，首列落点不动，撤销重做保留原行长"
+        },
+        {
+          "spec": "label-follows-text.spec.ts",
+          "title": "密集图中单改图例，保留其他 48 个标签的框、引线、位点及两层组名"
         }
       ]
     },

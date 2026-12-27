@@ -13,6 +13,14 @@ PYTHONPATH=src python scripts/eval/scientific_charts/audit.py /tmp/charts-new --
 - 表里没有提供问题文本。预设问题只代表一种分析目的，例如 cars 关心同一速度下制动距离的离散程度。这里的成功率不能外推为用户满意度或期刊合规率。多任务共用原表，样本也不相互独立。原始点重叠、拟合的科学合理性、图例遮挡仍需看图。
 - 另用 `python scripts/dev/data_figure_bench.py --suite public --arm rules` 评测真实论文附件。保留原题答案，分开报告两套结果。
 
+## 数据许可
+
+仓库只放数据集名和列名（`cases.txt`），不含任何第三方数据；CSV 由脚本下载到本地缓存。
+
+- [Rdatasets](https://github.com/vincentarelbundock/Rdatasets/blob/1dcc2bf5f955cc1224a3e1307256e1fe86b68dae/README.md)：该提交的 `DESCRIPTION` 写 GPL-3，README 说明 GPL-3 针对仓库代码，并称无法确定数据本身（行列数字）的许可。
+- `cases.txt` 里的数据集按名字来自 R 的 `datasets` 包，其 [DESCRIPTION](https://github.com/wch/r-source/blob/trunk/src/library/datasets/DESCRIPTION.in) 写 `License: Part of R`。
+- 各数据集原始出处的使用条款：未核实。
+
 ## 方法来源
 
 | GitHub 项目与查阅版本 | 在评测中的用途 |

@@ -294,9 +294,14 @@ def test_the_common_module_did_not_change_so_its_hash_and_name_stay_put():
 #: 按处理区段重读原始值，统一条件轴名称与分组读法标记。
 #: 通道原值与合计逐行核对后重建观测序号，tavotto_plot_0ba2eb70.py → 下列。
 #: 横轴标题越界时按实际字框换行，tavotto_plot_32b7690e.py → 下列。
+#: clock_table 遇到条件列不再另编轮次号，判据 clock_columns 随脚本走。
+#: 生成脚本重读时再核一遍表头、区域外占位与按记录计数的字段；认不准就停下。
+#: 两边合起来（通道记录重读与上面两条同在公共模块里）→ 下列。
 #: 分箱、独立刻度及带限定项的测量共用读取校验，tavotto_plot_a5661e14.py → 下列。
 #: 斜排的单图组名缩字前复查样本量分行，tavotto_plot_354bab64.py → 下列。
-PINNED_RUNTIME_NAME = "tavotto_plot_df45089c.py"
+#: 与下层定稿合起来 → 下列。
+#: 加上工作表观测几层的运行时函数 → 下列。
+PINNED_RUNTIME_NAME = "tavotto_plot_b2a0756e.py"
 
 
 # =========================================================================== 接口

@@ -1225,3 +1225,38 @@ def test_multilayer_notes_save_to_their_own_layer_and_replay_at_viewer_positions
         assert [float(text.get(k)) for k in ("x", "y")] == pytest.approx(
             [v * 72 / 600 for v in native], abs=0.35
         )
+
+
+def test_named_legend_corner_on_a_later_layer_and_outside_anchor(project):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/XXXYPlanels.opju").read_bytes()
+    file, panel = import_origin_page(client, "panels.opju", raw)
+    gid = "axes_1.legend"
+    edits = [
+        *(p for p in panel["overrides"] if (p["gid"], p["prop"]) != (gid, "loc_frac")),
+        dict(gid=gid, prop="loc", value="lower left"),
+    ]
+
+    def save(patches):
+        rendered = _render(client, panel["chart"], patches, file=file)
+        return rendered, client.post(
+            "/api/assets/origin-copy",
+            json=dict(
+                id=file,
+                chart=panel["chart"],
+                patches=patches,
+                chart_revision=rendered["chart_revision"],
+                origin_source=panel["origin_source"],
+            ),
+        )
+
+    rendered, saved = save(edits)
+    assert saved.status_code == 201, saved.get_json()
+    copy_id, cold = import_origin_page(client, "copy.opju", read_origin_copy(saved.get_json()))
+    moved = _element(rendered, gid)["bbox"]
+    reopened = _render(client, cold["chart"], cold["overrides"], file=copy_id)
+    assert _element(reopened, gid)["bbox"] == pytest.approx(moved, abs=1e-9)
+
+    # An outside anchor is not a page point: it stays on the ordinary path.
+    _, refused = save([*edits, dict(gid=gid, prop="loc_anchor", value=[1.02, 1.0])])
+    assert refused.status_code == 409, refused.get_json()

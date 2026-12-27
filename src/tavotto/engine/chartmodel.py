@@ -1359,6 +1359,10 @@ def _validate_markers(markers, *, line=False):
             stroked and not 0 < _finite(marker["stroke_width"], "symbol pen") <= 1
         ):
             raise ChartModelError("chart_model_invalid", "invalid plot marker pen")
+        if "min_stroke" in marker and not (
+            stroked and 0 < _finite(marker["min_stroke"], "symbol pen floor") <= 1
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid plot marker pen")
         if (
             (not stroked and marker.get("shape") not in chartfields.FILLED_MARKER_SHAPE_VALUES)
             or any(not 0 < _finite(marker.get(k), k) <= 10 for k in ("width", "height"))
@@ -1847,6 +1851,8 @@ def _validate_cell_groups(spec, grid, columns, width):
     height = len(grid["values"])
     groups = spec["cell_groups"]
     _keys(groups, chartfields.CELL_GROUPS_KEYS, "cell_groups")
+    if groups.get("edge_segments", True) is not True:
+        raise ChartModelError("chart_model_invalid", "invalid cell edge drawing")
     if "triangle" in groups and (
         groups["triangle"] not in chartfields.CELL_TRIANGLE_VALUES or height != width
     ):
@@ -2216,6 +2222,14 @@ def _validate_depth_projection(ax, *, has_volume):
             raise ChartModelError("chart_model_invalid", "invalid depth grid planes")
     if "floor_fill" in projection and not _is_rgb(_str(projection["floor_fill"], "floor colour")):
         raise ChartModelError("chart_model_invalid", "invalid depth floor colour")
+    titles = projection.get("plane_titles", {})
+    if projection.get("labels_in_plane", True) is not True or not isinstance(titles, dict):
+        raise ChartModelError("chart_model_invalid", "invalid depth plane labels")
+    for centre in titles.values():
+        if not isinstance(centre, list) or len(centre) != 2:
+            raise ChartModelError("chart_model_invalid", "expected a title centre pair")
+        for v in centre:
+            _finite(v, "title centre")
     if "camera" in projection:
         _validate_camera(projection, has_volume)
     for field in ("limits",) if "camera" in projection else ("limits", "offset"):
@@ -2285,6 +2299,12 @@ def _validate_depth_projection(ax, *, has_volume):
                 or any(_finite(edge.get(k), k) < 0 for k in ("linewidth", "length", "label_size"))
             ):
                 raise ChartModelError("chart_model_invalid", "invalid depth edge style")
+            if "label_shift_em" in edge:
+                shift = edge["label_shift_em"]
+                if not isinstance(shift, list) or len(shift) != 2:
+                    raise ChartModelError("chart_model_invalid", "invalid depth label shift")
+                for value in shift:
+                    _finite(value, "depth label shift")
 
 
 def _validate_camera(projection, has_volume):
@@ -2348,6 +2368,7 @@ def _validate_camera(projection, has_volume):
             or not isinstance(floor.get("grid"), list)
             or any(d not in chartfields.FLOOR_GRID_VALUES for d in floor["grid"])
             or len(set(floor["grid"])) != len(floor["grid"])
+            or type(floor.get("frame", False)) is not bool
         ):
             raise ChartModelError("chart_model_invalid", "invalid fixed floor axes")
         if "headers" in floor:
@@ -2390,6 +2411,13 @@ def _validate_camera(projection, has_volume):
         _validate_spatial_ticks(cam, projection)
     if "depth_labels" in cam and type(cam["depth_labels"]) is not bool:
         raise ChartModelError("chart_model_invalid", "invalid depth label visibility")
+    if "front_ticks" in cam:
+        front = cam["front_ticks"]
+        _keys(front, ("length", "clearance"), "front ticks")
+        if cam.get("depth_labels") is not False or any(
+            _finite(front.get(key), "front tick size") <= 0 for key in ("length", "clearance")
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid front ticks")
     if "clip_margin" in cam and (
         "clip_volume" not in cam or _finite(cam["clip_margin"], "clip margin") < 0
     ):
@@ -2838,6 +2866,8 @@ def _validate_tick_appearance(ax):
         )
         if "arm_gap_pt" in clearance and _finite(clearance["arm_gap_pt"], "title arm gap") < 0:
             raise ChartModelError("chart_model_invalid", "invalid title arm gap")
+        if "lift_em" in clearance and _finite(clearance["lift_em"], "title lift") < 0:
+            raise ChartModelError("chart_model_invalid", "invalid title lift")
         if has_alignment:
             anchor = clearance["alignment"]
             _keys(anchor, chartfields.AXIS_TITLE_ALIGNMENT_KEYS, "axis title alignment")
@@ -3031,17 +3061,28 @@ def _validate_axis_kind(ax, i):
         )
     if "data_on_top" in ax and ax["data_on_top"] is not True:
         raise ChartModelError("chart_model_invalid", "data_on_top")
+    if "clip_data" in ax and (ax["clip_data"] is not True or "data_on_top" not in ax):
+        raise ChartModelError("chart_model_invalid", "clip_data")
+    if "grid_on_top" in ax and (ax["grid_on_top"] is not True or "gridlines" not in ax):
+        raise ChartModelError("chart_model_invalid", "grid_on_top")
     if "grid_dash_stroke" in ax:
         if (
             not ax.get("gridlines")
-            or "depth_projection" in ax
+            or "camera" in ax.get("depth_projection", {})
             or (
                 "polar" in ax
-                and (not isinstance(ax["polar"], dict) or "radial_grid" not in ax["polar"])
+                and (
+                    not isinstance(ax["polar"], dict)
+                    or not ("radial_grid" in ax["polar"] or "angular_category" in ax["polar"])
+                )
             )
         ):
             raise ChartModelError("chart_model_invalid", "expected planar grid pens")
         _validate_dash_stroke(ax["grid_dash_stroke"], page_units=True)
+    if "reference_dash_stroke" in ax:
+        if not ax.get("identity_line") and not ax.get("mean_lines"):
+            raise ChartModelError("chart_model_invalid", "expected reference lines")
+        _validate_dash_stroke(ax["reference_dash_stroke"], page_units=True)
     if "background" in ax:
         background = ax["background"]
         _keys(background, chartfields.AXES_BACKGROUND_KEYS, "axes.background")
@@ -3350,6 +3391,29 @@ def _validate_polar_axis(ax):
         intervals = spec.get("radial_intervals")
         if not 1 <= step <= 360 or type(intervals) is not int or not 1 <= intervals <= 100:
             raise ChartModelError("chart_model_invalid", "invalid polar intervals")
+        if "angular_rim" in spec:
+            rim = spec["angular_rim"]
+            _keys(rim, chartfields.INTERVAL_RIM_KEYS, "angular rim")
+            if (
+                not _is_rgb(rim.get("color"))
+                or not 0 <= _finite(rim.get("linewidth"), "angular rim width") <= 100
+                or not 0 <= _finite(rim.get("length"), "angular mark length") <= 100
+                or type(rim.get("minor_count")) is not int
+                or not 0 <= rim["minor_count"] <= 255
+                or any(
+                    level not in rim or rim[level] not in (None, "in", "out", "inout")
+                    for level in ("major", "minor")
+                )
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid angular rim")
+        if "label_box" in spec:
+            box = spec["label_box"]
+            _keys(box, chartfields.POLAR_LABEL_BOX_KEYS, "polar label box")
+            if any(
+                not 0 <= _finite(box.get(key), "polar label gap") <= 200
+                for key in chartfields.POLAR_LABEL_BOX_KEYS
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid polar label box")
     angle = (
         0
         if categories or matrix or bars or "angle_scale" in spec
@@ -6739,6 +6803,25 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
             and not 0 < _finite(item["handle_height"], "legend handle height") <= 10
         ):
             raise ChartModelError("chart_model_invalid", "invalid legend handle height")
+        if "sample_ink" in item and not 0 < _finite(item["sample_ink"], "legend sample ink") <= 1:
+            raise ChartModelError("chart_model_invalid", "invalid legend sample ink")
+        if "row_offset" in item:
+            offset = item["row_offset"]
+            if not (
+                isinstance(offset, list)
+                and len(offset) == 2
+                and all(0 <= _finite(v, "legend row offset") <= 1 for v in offset)
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid legend row offset")
+        if "sample_box" in item:
+            box = item["sample_box"]
+            if not (
+                isinstance(box, list)
+                and len(box) == 3
+                and abs(_finite(box[0], "legend sample shift")) <= 1
+                and all(0 < _finite(v, "legend sample size") <= 3 for v in box[1:])
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid legend sample box")
         if (
             "frame_outset" in item
             and not 0 <= _finite(item["frame_outset"], "legend frame outset") <= 10

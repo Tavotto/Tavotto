@@ -1,4 +1,13 @@
 {
+  "exported": {
+    "listSep": "、",
+    "files": "已匯出 {{files}}",
+    "location": "儲存位置：",
+    "failed": "{{formats}} 未能匯出",
+    "issues": "匯出前檢查發現 {{count}} 類問題",
+    "unsaved": "匯出的是已儲存的版本，不包含尚未儲存的變更",
+    "revealFailed": "無法在檔案管理員中顯示。檔案位於：{{path}}"
+  },
   "chip": {
     "adjustFontSize": "調整字型大小",
     "adjustMarkerSize": "調整標記大小",
@@ -91,6 +100,9 @@
       "runSettingsChangedExported": "修改了執行參數，匯出了檔案",
       "changed": "已變更",
       "unchanged": "未變更",
+      "layoutChanged": "修改了排版",
+      "runSettingsChanged": "修改了執行參數",
+      "exported": "匯出了檔案",
       "reviewShared": "產生了審閱連結",
       "reviewUpdated": "更新了審閱連結",
       "replySent": "傳送了回覆",
@@ -257,6 +269,9 @@
     "doneRunSettingsExported": "已完成，修改了執行參數，匯出了檔案",
     "doneChanged": "修改已寫入指令碼。",
     "doneNoChange": "已完成；指令碼未變更",
+    "doneLayout": "已完成，修改了排版",
+    "doneRunSettings": "已完成，修改了執行參數",
+    "doneExported": "已完成，匯出了檔案",
     "restoredNote": "已重新連接至仍在執行的任務。先前的輸出不會顯示；任務完成後會顯示結果。",
     "reverted": "已還原。指令碼已回到修改前的狀態。",
     "revertedStatus": "已還原助理的修改。正在重新建立圖…",
@@ -303,6 +318,9 @@
     "aiChangedRefreshFailed": "助理已修改指令碼，但無法重新整理專案：{{reason}}。修改已儲存，Tavotto 會自動重試。",
     "aiFailed": "助理無法完成任務",
     "aiNoChange": "助理已完成；指令碼未變更",
+    "aiLayoutChanged": "助理已完成，排版已修改",
+    "aiRunSettingsChanged": "已完成，修改了執行參數",
+    "aiExported": "助理已匯出至 {{dir}}",
     "aiSuperseded": "這則指示已由改寫後的指示取代，因此不會執行。",
     "aiTaskFailedChanged": "助理已修改指令碼，但未通過檢查。您可以還原此修改。",
     "aiTaskPartial": "助理已修改指令碼；部分檢查無法完成",
@@ -336,11 +354,19 @@
       "open": "檢視關係",
       "title": "請逐條核對圖中的關係",
       "outside": "圖外",
+      "symbol": {
+        "directed": "單向",
+        "bidirectional": "雙向",
+        "reversible": "可逆",
+        "inhibition": "抑制",
+        "association": "無向關聯"
+      },
       "issue": {
-        "missing": "圖上未找到對應的箭頭",
+        "missing": "圖中找不到對應的連線或物件",
         "headless": "箭頭方向不明確",
-        "reversed": "箭頭方向可能相反",
-        "far": "箭頭可能未指到位"
+        "reversed": "連線方向可能相反",
+        "far": "連線可能未連到對應物件",
+        "terminal": "連線端點與所列關係可能不符"
       }
     }
   },
@@ -769,7 +795,7 @@
       },
       "trend_facets": {
         "why_pairs": "每格依編號配對橫、縱座標。各格的刻度可能不同。",
-        "title": "上下分格趨勢圖",
+        "title": "上下分格折線圖",
         "why": "各組或各項指標分格顯示，橫軸刻度相同，方便比較趨勢。"
       },
       "stacked_bar": {
@@ -992,6 +1018,7 @@
         "label": "資料檔案動作",
         "open": "開啟",
         "add": "加入選取範圍",
+        "addAll": "全部加入選取",
         "remove": "從選取範圍中移除"
       }
     },
@@ -1392,7 +1419,17 @@
       "tuneSample": "字",
       "tuneDown": "減小",
       "tuneUp": "增大",
-      "sketch": { "linear": "線性", "log": "對數", "data": "原始資料", "errBar": "誤差棒", "errBand": "誤差帶", "errPoints": "原始資料點", "sigBracket": "括號加星號", "sigStars": "只標星號", "sigP": "精確 p 值" },
+      "sketch": {
+        "linear": "線性",
+        "log": "對數",
+        "data": "原始資料",
+        "errBar": "誤差棒",
+        "errBand": "誤差帶",
+        "errPoints": "原始資料點",
+        "sigBracket": "括號加星號",
+        "sigStars": "只標星號",
+        "sigP": "精確 p 值"
+      },
       "vision": {
         "normal": "一般視覺",
         "deutan": "綠色弱",

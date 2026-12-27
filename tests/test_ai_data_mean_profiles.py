@@ -149,3 +149,18 @@ def test_ambiguous_partner_and_incompatible_layer_cannot_steal_an_error(tmp_path
         v = it["values"]
         assert not set(s.columns[2::3]).intersection([v["x"], *v["y"]])
         assert it.get("error_column") != s.columns[2]
+
+
+@pytest.mark.parametrize(
+    "x,values,error",
+    [
+        ("Time (h)", [0, 1, 2, 3, 4], "Standard error of the mean (%)"),
+        ("Group", ["ctrl", "a", "b", "c", "d"], "Std. Error of Mean (%)"),
+    ],
+)
+def test_sem_keeps_its_bars_when_no_column_is_called_a_mean(tmp_path, x, values, error):
+    rows = [[x, "Viability (%)", error]]
+    rows += [[v, 90 - 5 * i, 2 + i / 10] for i, v in enumerate(values)]
+    book(tmp_path, rows)
+    top = _proposed_items(tmp_path)[0]
+    assert top["error_column"] == error and top["values"]["y"] == ["Viability (%)"], top

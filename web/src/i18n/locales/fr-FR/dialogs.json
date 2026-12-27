@@ -27,8 +27,8 @@
     "preview": {
       "title": "Demandez, ajustez, voyez le résultat sur la figure",
       "body": "Connectez une IA : les réponses de l’assistant de figure se sélectionnent et s’ajustent, et le résultat s’affiche aussitôt sur la figure.",
-      "sample": "Prête à soumettre ?",
-      "minFont": "Taille minimale"
+      "minFont": "Taille minimale",
+      "sample": "Prête à soumettre ?"
     },
     "styleBrush": {
       "title": "Réutilisez un style de figure en un clic",
@@ -1398,6 +1398,7 @@
       },
       "privacySend": "Une archive de diagnostic n’est transmise au service des responsables de Tavotto que lorsque vous confirmez chaque envoi dans « Signaler un problème » ; exporter une archive se contente de l’enregistrer sur cette machine.",
       "privacyContact": "Un message rédigé dans « Contacter l’auteur » n’est envoyé au service des responsables de Tavotto que lorsque vous cliquez sur « Envoyer » ; rien n’est envoyé automatiquement et votre logiciel de messagerie n’est jamais ouvert.",
+      "privacyAgentRead": "Lorsque l’assistant traite des tâches liées à la mise en page, à la relecture ou aux revues, le contenu de la mise en page, les commentaires de relecture et les images de référence qu’il lit sont envoyés à l’IA que vous avez connectée.",
       "creditsTitle": "Remerciements",
       "paletteCredits": "Les palettes recommandées s’appuient sur les cartes de couleurs scientifiques d’Okabe–Ito, de Paul Tol, de ColorBrewer et de Fabio Crameri, ainsi que sur les jeux de couleurs de style revue de ggsci ; nous en remercions les auteurs. La licence de chaque palette figure dans le fichier THIRD_PARTY_NOTICES.txt du dossier d’installation. Pour citer les cartes de couleurs de Crameri, utilisez la référence suivante :"
     },
@@ -1725,7 +1726,8 @@
         "clearBody_other": "Supprimer les {{count}} correctifs mémorisés ? Cette action est irréversible.",
         "cancel": "Annuler"
       },
-      "changePlan": "Proposer un plan de modifications avant de modifier la figure"
+      "changePlan": "Proposer un plan de modifications avant de modifier la figure",
+      "answerBlocks": "Présenter les réponses sous forme de listes à cocher et d’options"
     },
     "canvas": {
       "companionsExplain": "Comprend les titres, titres d’axe et légendes positionnés manuellement, ainsi que les axes de barre de couleurs et les axes twinx.",
@@ -2411,6 +2413,7 @@
       "label": "{{pro}}",
       "none": "Non activé",
       "until": "Valable jusqu’au {{date}}",
+      "autoRenew": "Renouvellement automatique le {{date}}",
       "untilOnline": "Services en ligne jusqu’au {{date}}",
       "buyoutLocal": "Les fonctionnalités locales vous restent acquises",
       "codeLabel": "Code d’activation",
@@ -2429,6 +2432,7 @@
         "release": "Dissocier cet ordinateur",
         "refresh": "Vérifier maintenant",
         "renew": "Renouveler",
+        "manageRenewal": "Gérer",
         "retry": "Réessayer",
         "cancel": "Annuler",
         "renewed": "J’ai renouvelé"
@@ -3296,6 +3300,10 @@
         "name": "Annoter pour réviser",
         "line": "Annotez la figure : elle est révisée en conséquence"
       },
+      "brush": {
+        "name": "Pinceau de style",
+        "line": "Le style d’une figure appliqué aux autres en un clic"
+      },
       "diagram": {
         "name": "Dessin de schémas",
         "line": "Un schéma complet à partir de zéro, accès anticipé"
@@ -3552,5 +3560,33 @@
       "conflictTitle": "Des fichiers portant ces noms existent déjà",
       "namesMore": "{{names}} et {{rest}} autres fichiers"
     }
+  },
+  "paletteLibrary": {
+    "titleNew": "Nouvelle palette",
+    "titleEdit": "Modifier la palette",
+    "titleBrowse": "Bibliothèque de palettes",
+    "mine": "Mes palettes",
+    "name": "Nom",
+    "colors": "Couleurs",
+    "color": "Couleur {{index}}",
+    "addColor": "Ajouter une couleur",
+    "removeColor": "Retirer la couleur {{index}}",
+    "paste": "Coller des codes couleur",
+    "fromFile": "Importer d’un fichier",
+    "transition": "Transition",
+    "smooth": "Progressive",
+    "stepped": "Par paliers",
+    "reverse": "Inverser",
+    "count_one": "{{count}} couleur",
+    "count_many": "{{count}} couleurs",
+    "count_other": "{{count}} couleurs",
+    "unreadable": "Aucune couleur n’a été reconnue. Vérifiez le texte, puis réessayez.",
+    "fileUnreadable": "Aucune couleur n’a été reconnue dans « {{name}} ». Collez plutôt les codes couleur.",
+    "save": "Enregistrer",
+    "saveUse": "Enregistrer et utiliser",
+    "edit": "Modifier",
+    "delete": "Supprimer",
+    "deleted": "« {{name}} » supprimée",
+    "undo": "Annuler"
   }
 }
