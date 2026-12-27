@@ -102,6 +102,8 @@ def _fill(out: dict, summ: adf.DataSummary, *, xlsx: bool = False, outbound: boo
     def clip(text: str, limit: int) -> str:  # 给 AI 的那份先遮回答选项、再截断；本机显示照原样
         return _clip(adf.mask_options(text) if outbound else text, limit)
 
+    if outbound:
+        summ = adf.outbound_summary(summ)
     out["rows"] = summ.row_count if summ.row_count is not None else len(summ.rows)
     out["columns"] = len(summ.columns)
     out["layout"] = summ.layout

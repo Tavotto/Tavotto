@@ -339,3 +339,78 @@ def test_the_builtin_ai_is_told_no_data_cell(tmp_path):
     assert "response" in sent
     for cell in ("Cohort-Alpha", "Cohort-Bravo", "28.125"):
         assert cell not in sent, cell
+
+
+def _qualified() -> str:
+    """限定记录：注释行给条件名与通道名，条件值在数据行里。"""
+    segments = []
+    for k, label in enumerate(
+        ("Kestrel channel", "Osprey channel", "Heron channel", "Swift channel")
+    ):
+        segments.append(f"#: reaction,{label}\nT,yield,stat +,stat -\n731.5,{2.5 + k},0.1,-0.1\n")
+    return "\n".join(segments)
+
+
+def test_derived_names_reach_no_model_with_their_values(tmp_path):
+    path = tmp_path / "records.csv"
+    path.write_text(_qualified(), encoding="utf-8")
+    summary = adf.inspect_data_source(path, v2=True)
+    assert summary.columns[0] == "reaction (T = 731.5)"  # 本机照用原名
+    entry = adf.TableEntry(path.name, None, False, summary)
+    request = roles.build_request(entry, summary, None)[1]
+    hidden = ("Kestrel", "Osprey", "Heron", "Swift", "T = 731.5", "reaction (T")
+    seen = [
+        request,
+        *told_the_builtin_ai(tmp_path, path.name),
+        *outbound(tmp_path, path, summary, entry).values(),
+    ]
+    for text in seen:
+        assert not [word for word in hidden if word in str(text)], str(text)[:600]
+    assert '"条件 1"' in request and "通道 1" in request
+    back = adf.local_names([summary])
+    assert back["条件 1"] == summary.columns[0] and back["通道 2"] == "Osprey channel"
+
+
+def test_bin_profile_row_names_stay_local(tmp_path):
+    from tests.test_ai_data_bins import profiles
+    from tests.test_ai_data_xlsx_layers import book
+
+    path = book(tmp_path, profiles(), ["B1:D1", "B9:G9"])
+    summary = adf.inspect_data_source(path, "Raw", v2=True)
+    assert summary.sections == "intervals" and "Readings 1 · A before" in summary.columns
+    entry = adf.TableEntry(path.name, "Raw", False, summary)
+    request = roles.build_request(entry, summary, None)[1]
+    hidden = ("A before", "A after", "B before", "B after", "% reduction", "incremental")
+    for text in [request, *told_the_builtin_ai(tmp_path, path.name)]:
+        assert not [word for word in hidden if word in str(text)], str(text)[:600]
+    assert "Readings 1 · 行 1" in request
+
+
+@pytest.mark.parametrize("kind", ["kinetic", "reported", "treatment_rows"])
+def test_labels_composed_from_data_rows_stay_local(tmp_path, kind):
+    from tests.test_ai_data_kinetic_sections import measurements
+    from tests.test_ai_data_measured_sections import treatments
+    from tests.test_ai_data_reports import reported
+    from tests.test_ai_data_xlsx_layers import book
+
+    rows, region, hidden = {
+        "kinetic": ([*measurements(23), [], *measurements(37)], "A1:G17", ("= 23", "= 37")),
+        "reported": (reported(), "A1:B5", ("(n = 31)", "(n = 42)")),
+        "treatment_rows": (treatments(), None, ("Drug (mg) = 2", "Drug (mg) = 4")),
+    }[kind]
+    path = book(tmp_path, rows) if kind != "treatment_rows" else book(tmp_path, rows, ())
+    summary = adf.inspect_data_source(path, "Raw", v2=True, region=region)
+    assert summary.sections == kind
+    assert [w for w in hidden if w in str(summary.rows)] == list(hidden)  # 本机照用原文
+    entry = adf.TableEntry(path.name, "Raw", False, summary)
+    request = roles.build_request(entry, summary, None)[1]
+    assert not [w for w in hidden if w in request], request[:900]
+    assert not [w for w in hidden if w in str(adf.outbound_summary(summary).rows)]
+    reply = svc.propose(
+        tmp_path, folder=None, table=path.name, sheet="Raw", region=region,
+        render="lazy", understand=False,
+    )  # fmt: skip
+    assert not [w for w in hidden if w in str(reply)], [
+        str(reply)[m.start() - 200 : m.end() + 40]
+        for m in re.finditer(re.escape(hidden[0]), str(reply))
+    ][:2]

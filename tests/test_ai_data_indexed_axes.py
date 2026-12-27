@@ -528,3 +528,41 @@ def test_readings_that_are_not_one_per_x_in_order_stay_points(project, case):
     reply = propose(client, table="points.csv", render="lazy", understand=False).get_json()
     for item in reply["items"]:
         assert [layer["mark"] for layer in item["values"]["layers"]] == ["points"]
+
+
+@pytest.mark.parametrize(
+    "header,expected",
+    [
+        (["x[1] (s)", "y[1] (mV)", "x[2] (s)", "y[2] (mV)"], ["x (s)", "y (mV)"]),
+        (["x[1] (s) A", "y[1] (mV) A", "x[2] (s) B", "y[2] (mV) B"], None),
+        (["x[1] (s)", "y[1] (mV)", "x[2]", "y[2]"], ["x", "y"]),
+        (["x[1] (s)", "y[1] (mV)", "x[2] (min)", "y[2] (mV)"], None),
+    ],
+    ids=["one-unit", "labelled", "partly-written", "two-units"],
+)
+def test_a_shared_unit_stays_on_the_shared_axes(tmp_path, header, expected):
+    from tavotto.engine import ai_data_template as T
+
+    rows = [header, *_grid()]
+    out, values, prof = infer(tmp_path, rows)
+    if expected is None:
+        # 写法不在本读法里，或横轴单位不一致：不合成一根没写单位的轴
+        for item in getattr(out, "items", ()):
+            assert not item.recipe.stack or item.recipe.x != "x", item.recipe
+        return
+    r = out.items[0].recipe
+    assert r.stack and not R.validate_recipe(prof, r, values=values, confirmed=R.Confirmed())
+    script = T.render_recipe_script(prof.tables[0], r, data_rel="points.csv", stem="fig")
+    got = probe(tmp_path, script, "result = [[a.get_xlabel(), a.get_ylabel()] for a in fig.axes]")
+    assert got[0] == expected
+
+
+def test_stacked_pairs_still_count_an_orphan_reading_column(project):
+    _, client, figs, _ = project
+    rows = [[*FOUR, "y[4]"], *([*r, r[1]] for r in _grid())]
+    put(figs, "data/orphan.csv", rows)
+    reply = propose(client, table="orphan.csv", render="lazy", understand=False).get_json()
+    assert reply["kind"] == "candidates", reply
+    assert any(item["values"].get("pairs") for item in reply["items"]), reply["items"][0]["values"]
+    for item in reply["items"]:
+        assert item["unplotted"]["count"] == 12, item["values"]

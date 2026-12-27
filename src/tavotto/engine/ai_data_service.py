@@ -433,45 +433,73 @@ def layout(
 
 
 def propose(root: Path, **kwargs) -> dict:
-    """给 Agent 的出备选：`_propose_local` 的结果（与带参数的报错）过一遍 `mask_options`。"""
+    """给 Agent 的出备选：`_propose_local` 的结果（与带参数的报错）过一遍 `_outbound`。"""
     try:
         out = _propose_local(root, **kwargs)
     except ai_data_propose.ProposeError as exc:
         if exc.params:
-            exc.params = ai_data_figure.mask_options(exc.params)
+            exc.params = _outbound(root, kwargs, exc.params)
         raise
-    return ai_data_figure.mask_options(out)
+    return _outbound(root, kwargs, out)
+
+
+def _outbound(root: Path, kwargs: dict, value, table=None, sheet=None):
+    """回给 AI 之前的唯一一道：拼出来的字样换中性名（`neutralize`），再遮回答选项（`mask_options`）。"""
+    if isinstance(value, dict):
+        table, sheet = table or value.get("table"), sheet or value.get("sheet")
+    summaries = _summaries(
+        root,
+        kwargs.get("folder"),
+        table if isinstance(table, str) else kwargs.get("table"),
+        sheet if isinstance(sheet, str) else kwargs.get("sheet"),
+        kwargs.get("region"),
+    )
+    columns = {k: v for s in summaries for k, v in s.neutral_columns.items()}
+    cells = {k: v for s in summaries for k, v in s.neutral_cells.items()}
+    return ai_data_figure.mask_options(ai_data_figure.neutralize(value, columns, cells))
 
 
 def _propose_local(root: Path, **kwargs) -> dict:
     """出备选：交给 `ai_data_propose.propose`（唯一实现），回包是本机列名、不许直接给 AI。Agent 入口统一用 `render="eager"`：
     缩略图在这一次里画完、画不出的备选不进列表，提交时不再有「懒渲染补画」的等待。"""
     kwargs.setdefault("render", "eager")
-    if "option " in str([kwargs.get("answers"), kwargs.get("hint")]):  # AI 按占位名点列
-        local = _local_names(root, kwargs.get("folder"), kwargs.get("table"), kwargs.get("sheet"))
+    if kwargs.get("answers") or kwargs.get("hint"):  # AI 按占位名点列
+        local = ai_data_figure.local_names(
+            _summaries(
+                root,
+                kwargs.get("folder"),
+                kwargs.get("table"),
+                kwargs.get("sheet"),
+                kwargs.get("region"),
+            )
+        )
         for key in ("answers", "hint"):
             if kwargs.get(key) is not None:
                 kwargs[key] = ai_data_figure.rename_text(kwargs[key], local)
     return ai_data_propose.propose(root, project=str(Path(root).resolve()), **kwargs)
 
 
-def _local_names(root: Path, folder: str | None, table: str | None, sheet: str | None) -> dict:
-    """占位名 → 本机列名，只取点名范围里唯一对得上的。读不了 = 空（占位名原样进引擎、当没给），不影响外发遮盖。"""
+def _summaries(
+    root: Path, folder: str | None, table: str | None, sheet: str | None, region: str | None
+) -> list:
+    """点名范围里各张表的摘要（占位名 ↔ 本机原文都从这里取）。点了表就照同一张 / 同一块重读（整页读不成、
+    只能按区域读的表不在扫描清单里）。读不了 = 空。"""
     from . import datalink
 
     adf = ai_data_figure
     try:
         base = datalink.resolve(root, ai_data_propose.normalize_rel(folder) if folder else "")
         if base is None:
-            return {}
+            return []
+        if table:
+            target = (Path(base) / table).resolve()
+            if not target.is_relative_to(Path(base).resolve()) or not target.is_file():
+                return []  # 名字来自模型：不出这个文件夹
+            return [adf.inspect_data_source(target, sheet=sheet, v2=True, region=region)]
         tables = adf.profile_folder(Path(base)).tables
     except (ValueError, OSError, adf.DataSourceError):
-        return {}
-    return adf.local_names(
-        t.summary
-        for t in tables
-        if (table is None or t.path == table) and (sheet is None or t.sheet == sheet)
-    )
+        return []
+    return [t.summary for t in tables if sheet is None or t.sheet == sheet]
 
 
 #: 给 Agent 看的备选只留这些键（缩略图另取；`thumbnail_url` 是数据页的 HTTP 路径，对 Agent 没用）
@@ -648,7 +676,7 @@ def agent_hooks(root: Path, *, state: AgentState):
                     # 引擎不收的那几项（不是列名 / 角色不合）只是「当没给」，却仍占着键：`y` 在场时那句话里点名的多列就不再推断（Codex #2844 P1）。
                     # 核对响应里实际用上的列角色，没被采纳的剔掉再出一次；一项都没采纳就只按那句话出
                     kept = (
-                        _honored(asked, ai_data_figure.mask_options(out.get("roles")))
+                        _honored(asked, _outbound(root, kwargs, out.get("roles"), out.get("table")))
                         if out.get("kind") == "candidates"
                         else {}
                     )
@@ -675,7 +703,7 @@ def agent_hooks(root: Path, *, state: AgentState):
             candidates=len(items),
             recommended=top.get("title_code") if isinstance(top.get("title_code"), str) else None,
         )
-        shown = ai_data_figure.mask_options(state.handoff.picks)  # 交给数据页的仍是本机列名
+        shown = _outbound(root, kwargs, state.handoff.picks, state.handoff.path)  # 本机交接不动
         if isinstance(session, str):
             try:
                 ai_data_propose.discard(project, session)
