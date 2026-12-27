@@ -147,7 +147,8 @@ def test_our_own_replace_waits_for_the_copy_to_let_go(tmp_path, monkeypatch, how
         order.append("copied")
 
     def replace(a, b):
-        order.append("replaced")
+        if str(b) == str(src):
+            order.append("replaced")
         real_replace(a, b)
 
     monkeypatch.setattr(pr, "_copy_shared", slow)

@@ -4860,6 +4860,8 @@ def test_native_r_build_registration_retry_is_bounded_and_only_for_sharing_viola
     real_replace = os.replace
 
     def missing(src, dst):
+        if Path(dst).parent != tmp_path:
+            return real_replace(src, dst)
         calls["n"] += 1
         raise _SharingViolation(3)
 
@@ -4906,6 +4908,8 @@ def test_conversion_state_write_survives_a_status_poll_holding_the_file(tmp_path
     real_replace, calls = os.replace, []
 
     def flaky(src, dst):
+        if Path(dst).parent != tmp_path:
+            return real_replace(src, dst)
         calls.append(dst)
         if len(calls) <= 2:
             raise _SharingViolation(5)
