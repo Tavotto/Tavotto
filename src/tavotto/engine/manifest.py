@@ -5416,8 +5416,21 @@ def _field_detail(artist):
     return 1 + sum(1 for limit in (0.5, 3, 8, 16) if edges >= limit)
 
 
+def _occupied_cells(axis, points):
+    """两种画点方式共用实际显示坐标。重叠散点、裁到图外的点不按条数抢版面。"""
+    import numpy as np  # noqa: PLC0415
+
+    x0, y0, w, h = axis.bbox.bounds
+    if w <= 0 or h <= 0:
+        return None
+    positions = (points - (x0, y0)) / (w, h)
+    inside = ((positions >= 0) & (positions <= 1)).all(axis=1)
+    bins = np.minimum((positions[inside] * 24).astype(int), 23)
+    cells = len(np.unique(bins[:, 0] * 24 + bins[:, 1]))
+    return 1 + sum(1 for limit in (6, 18, 48, 125) if cells >= limit)
+
+
 def _scatter_detail(artist):
-    """只数坐标轴内不同位置的小格。重叠散点、裁到图外的点不按条数抢版面。"""
     import numpy as np  # noqa: PLC0415
 
     axis = artist.axes
@@ -5429,31 +5442,39 @@ def _scatter_detail(artist):
     indices = _detail_sample(len(offsets), 768)
     offsets = offsets[indices]
     points = np.ma.asarray(offsets, dtype=float).filled(np.nan)
-    x0, y0, w, h = axis.bbox.bounds
-    if w <= 0 or h <= 0:
-        return None
-    positions = (axis.transData.transform(points) - (x0, y0)) / (w, h)
-    inside = ((positions >= 0) & (positions <= 1)).all(axis=1)
+    colored = np.zeros(len(points), dtype=bool)
+    face = artist.get_facecolors()
+    if len(face):
+        colored |= face[indices % len(face), 3] > 0
+    edges = artist.get_edgecolors()
+    widths = artist.get_linewidths()
+    if len(edges) and len(widths):
+        lw = np.asarray(widths)[indices % len(widths)]
+        colored |= (edges[indices % len(edges), 3] > 0) & (lw > 0)
     sizes = artist.get_sizes()
     if len(sizes):
-        inside &= sizes[indices % len(sizes)] > 0
-    colored = np.zeros(len(inside), dtype=bool)
-    for rgba in (artist.get_facecolors(), artist.get_edgecolors()):
-        if len(rgba):
-            colored |= rgba[indices % len(rgba), 3] > 0
-    inside &= colored
-    bins = np.minimum((positions[inside] * 24).astype(int), 23)
-    cells = len(np.unique(bins[:, 0] * 24 + bins[:, 1]))
-    return 1 + sum(1 for limit in (6, 18, 48, 125) if cells >= limit)
+        colored &= sizes[indices % len(sizes)] > 0
+    return _occupied_cells(axis, axis.transData.transform(points[colored]))
 
 
-def _layout_detail(artist, role):
+def _layout_detail(artist, role, centers=None):
     """只读的排版依据。几何退回外框的大点云、没有路径的位图不以文件大小判断。"""
     try:
         if not artist.get_visible():
             return None
         if role == "scatter" and isinstance(artist, PathCollection):
             return _scatter_detail(artist)
+        if centers is not None and artist.axes is not None:
+            if not (
+                _stroke_paints(artist, artist.get_markerfacecolor())
+                or _stroke_paints(artist, artist.get_markerfacecoloralt())
+                or (
+                    artist.get_markeredgewidth() > 0
+                    and _stroke_paints(artist, artist.get_markeredgecolor())
+                )
+            ):
+                return 1
+            return _occupied_cells(artist.axes, centers[_detail_sample(len(centers), 768)])
         if isinstance(artist, (AxesImage, QuadMesh)):
             return _field_detail(artist)
     except Exception:
@@ -8099,7 +8120,14 @@ def _measure_manifest(
         # `collection` / `linecoll`（等值线、hlines / vlines 的线组）也描真实
         # 路径：它们的 bbox 常常就是整个子图，会把底下热力图 / 位图的点击偷走。
         if el["role"] in ("line", "fill", "patch", "scatter", "collection", "linecoll"):
-            geom = pathgeom.element_geometry(artist, W, H, budget)
+            # 无连线的点图即使超出可点击轮廓上限，仍有可供排版估计的中心点。
+            # 复用同一轮变换结果，不再采集一遍长序列。只把档位写进清单。
+            centers = [] if detail_budget and el["role"] == "line" else None
+            geom = pathgeom.element_geometry(artist, W, H, budget, marker_centers=centers)
+            if centers:
+                detail_budget -= 1
+                if (detail := _layout_detail(artist, "line", centers.pop())) is not None:
+                    entry["layout_detail"] = int(detail)
             if geom is not None:
                 entry["geometry"] = geom
             # 线 / 散点序列的首个 / 末个数据点（Agent 锚点 first / last 用；不从抽稀后的 geometry 反推）
