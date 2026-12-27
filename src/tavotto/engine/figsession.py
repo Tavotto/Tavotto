@@ -399,7 +399,23 @@ def _standard_colorbar_for_axes(ax):
         cmap, _STATIC_COLORMAPS
     ):
         return False
+    if not _colorbar_limits_current(cbar, norm):
+        return False
     return cbar
+
+
+def _colorbar_limits_current(cbar, norm) -> bool:
+    """Whether the drawn bar still spans the norm's limits.
+
+    A disconnected listener leaves the same norm object with new limits while the bar keeps
+    the old scale; the first colorbar edit would then redraw a different one.
+    """
+    limits = (norm.vmin, norm.vmax)
+    span = (getattr(cbar, "vmin", None), getattr(cbar, "vmax", None))
+    if None in limits or None in span:
+        return False
+    # Bar endpoints are ``vmin + 1.0 * (vmax - vmin)``, so allow rounding in the last place.
+    return bool(np.allclose(span, limits, rtol=0, atol=1e-9 * abs(limits[1] - limits[0])))
 
 
 def _standard_axes_callbacks(ax, cbar) -> bool:

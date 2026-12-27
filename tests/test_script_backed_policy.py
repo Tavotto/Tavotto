@@ -316,6 +316,15 @@ def test_standard_colorbar_strict_refuses_artist_profile_script_backed_admits(sb
             "sm.set_norm(FuncNorm((lambda x: x, lambda x: x), vmin=10, vmax=20))"
         ),
         (
+            "from matplotlib.cm import ScalarMappable\n"
+            "from matplotlib.colors import Normalize\n"
+            "cb.remove()\n"
+            "sm = ScalarMappable(norm=Normalize(0, 1), cmap='viridis')\n"
+            "cb = fig.colorbar(sm, ax=ax)\n"
+            "sm.callbacks.disconnect(sm.colorbar_cid)\n"
+            "sm.norm.vmin, sm.norm.vmax = 10, 20"
+        ),
+        (
             "import functools\n"
             "from matplotlib.colors import Normalize\n"
             "orig = Normalize.inverse\n"
@@ -336,6 +345,7 @@ def test_standard_colorbar_strict_refuses_artist_profile_script_backed_admits(sb
         "custom-axes-locator",
         "func-norm",
         "detached-mappable-func-norm",
+        "detached-mappable-stale-limits",
         "wrapped-norm-inverse",
         "wrapped-cmap-call",
     ],
