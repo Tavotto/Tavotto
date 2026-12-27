@@ -1152,6 +1152,22 @@ def _unit_of(col: str, s: adf.DataSummary | None = None) -> str | None:
     return adf.column_unit(col, s)
 
 
+def _agreement_unit(col: str, s: adf.DataSummary) -> str | None:
+    """`_unit_of`，另认写在算法说明前面的单位（`LoA (mV) (-1.96 SD)`）；单位行仍按原列名查。"""
+    name = conventions.agreement_without_level(col)
+    return adf.unit_key(name) or adf._bracket_unit(name, s) or _unit_of(col, s)
+
+
+def _without_unit(col: str, s: adf.DataSummary) -> str:
+    """列名去掉算法说明和它自己写着的单位（`Bias A (mV)`、`Bias_A_mV` → `Bias A`、`Bias_A`）。"""
+    col = conventions.agreement_without_level(col)
+    key = adf.unit_key(col)
+    if key:
+        m = adf.unit_suffix(col)
+        return m["name"] if m else col.removesuffix(key).rstrip("_") or col
+    return adf._NAME_BRACKET.sub("", col) if adf._bracket_unit(col, s) else col
+
+
 def multi_y_ok(s: adf.DataSummary, cols: list[str]) -> bool:
     """用户 / 模型点名的**多列纵轴**能不能用（`_resolve_roles` 与 `ai_data_roles.suggest` 共用这一处）：2 到 `MULTI_Y_MAX` 列、互不相同、
     都在表里、都是数值列（`numeric_like`）、没有 `id_like` 列、列名后缀里认得出的单位至多一种（不同单位 = 双轴，`dual_axis_unsupported`）。"""
@@ -1896,25 +1912,70 @@ def _interval_conflict(s: adf.DataSummary) -> bool:
     return False
 
 
-def agreement_columns(
-    values: adf.DataSummary | None,
-) -> tuple[str, str, tuple[str, str, str]] | None:
-    """Bland-Altman 的表 → `(均值列, 差值列, (偏倚, 下界限, 上界限))`；认不准 = None。名字判据见 `conventions.agreement_names`；
-    后三列要各自整列同一个数（只写在头一行、其余留空也算），且 下界限 ≤ 偏倚 ≤ 上界限。"""
-    s = values
+def _limits_recomputed(diffs: list[float], bias: float, lower: float, upper: float) -> bool:
+    """表里写的偏倚与界限，是不是正好由这列差值算出来的（均值、均值 ± 1.96 或 2 倍 SD，容许写数时的舍入）。只用来核对，不拿来画。"""
+    if len(diffs) < 3 or not all(math.isfinite(d) for d in diffs):
+        return False
+    m = statistics.fmean(diffs)
+    return any(
+        sd > 0
+        and all(
+            abs(a - b) <= 0.05 * sd
+            for a, b in ((bias, m), (lower, m - k * sd), (upper, m + k * sd))
+        )
+        for sd in (statistics.stdev(diffs), statistics.pstdev(diffs))
+        for k in (1.96, 2.0)
+    )
+
+
+def _agreement_names(s: adf.DataSummary | None) -> tuple[str, str, str, str, str] | None:
     if s is None or s.large is not None or not s.rows:
         return None
-    found = conventions.agreement_names([c for c in s.columns if s.per_column[c].kind == "numeric"])
-    if found is None:
+    return conventions.agreement_names([c for c in s.columns if s.per_column[c].kind == "numeric"])
+
+
+def agreement_unpaired(values: adf.DataSummary | None) -> str | None:
+    """像 Bland-Altman 的表，可均值列与差值列写着不同的对象（`Mean B` 对 `Difference A`）→ 差值列；否则 None。没点列时只画差值本身，不配横轴。"""
+    found = _agreement_names(values)
+    if values is None or found is None:
         return None
+    mean, diff = (_without_unit(c, values) for c in found[:2])
+    return None if conventions.agreement_axes_match(mean, diff) else found[1]
+
+
+def agreement_columns(
+    values: adf.DataSummary | None,
+) -> tuple[str, str, tuple[str, ...]] | None:
+    """Bland-Altman 的表 → `(均值列, 差值列, (偏倚, 下界限, 上界限))`；认不准 = None。名字判据见 `conventions.agreement_names`；
+    后三列要各自整列同一个数（只写在头一行、其余留空也算），且 下界限 ≤ 偏倚 ≤ 上界限。
+
+    后三列的归属与单位还要和差值列一致，否则第三项为空——只画差值对均值的散点，不挂线、不换算：写明的单位或对象不同 = 不挂；
+    只有一边写了单位 / 对象时，三个数都能由这列差值算出来才挂。"""
+    s = values
+    found = _agreement_names(s)
+    if s is None or found is None or agreement_unpaired(s) is not None:
+        return None
+    mean, diff, *refs = found
     v = _Values(s)
-    levels = [{a for a in v.nums(c) if a is not None} for c in found[2:]]
+    levels = [{a for a in v.nums(c) if a is not None} for c in refs]
     if any(len(got) != 1 for got in levels):
         return None
     bias, lower, upper = (next(iter(got)) for got in levels)
-    if not all(math.isfinite(a) for a in (bias, lower, upper)) or not lower <= bias <= upper:
+    if not all(math.isfinite(a) for a in (bias, lower, upper)):
         return None
-    return found[0], found[1], (found[2], found[3], found[4])
+    units = {_agreement_unit(c, s) for c in (diff, *refs)}
+    owned = conventions.agreement_owners_match(
+        _without_unit(diff, s), [_without_unit(c, s) for c in refs]
+    )
+    if len(units - {None}) > 1 or owned is False:
+        return mean, diff, ()
+    if not lower <= bias <= upper:
+        return None
+    if (len(units) > 1 or owned is None) and not _limits_recomputed(
+        [a for a in v.nums(diff) if a is not None], bias, lower, upper
+    ):
+        return mean, diff, ()
+    return mean, diff, tuple(refs)
 
 
 #: `FigureRecipe.peak_fit` 的闭集
@@ -9041,6 +9102,8 @@ def default_candidates(
         if compared := _each_quantity([(c,) for c in ys], original_picks, core, by=by):
             return compared
     blocks = quantity_blocks(values) if unasked and not (picks or {}).get("wide") else None
+    if unasked and not (picks or {}).get("wide") and (lone := agreement_unpaired(values)):
+        picks = {**(picks or {}), "x": "none", "y": lone}
     out = _each_quantity(blocks, picks, core) or core(picks)
     if (
         isinstance(out, NeedsChoice)
@@ -9433,7 +9496,7 @@ def _with_agreement(
     values: adf.DataSummary | None,
     picks: dict,
 ) -> Candidates:
-    """Bland-Altman 的表（`agreement_columns`）：只给「差值对均值的散点 + 三条水平线」。右栏选了别的列 / 不要横轴 / 别的数据排布、
+    """Bland-Altman 的表（`agreement_columns`）：只给「差值对均值的散点 + 三条水平线」（线的归属或单位对不上时只有散点）。右栏选了别的列 / 不要横轴 / 别的数据排布、
     或过不了校验 = 原样返回。"""
     found = agreement_columns(values)
     if found is None or confirmed.design in ("paired", "repeated"):

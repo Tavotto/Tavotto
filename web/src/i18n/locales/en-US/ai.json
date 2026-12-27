@@ -768,7 +768,7 @@
       },
       "points_err": {
         "title": "Points + error bars",
-        "why": "Each point and its error bars use the corresponding columns in the table."
+        "why": "Data points show the values in the table. Error bars come from the corresponding columns."
       },
       "line_err": {
         "title": "Points + line + error bars",
@@ -811,7 +811,7 @@
       "trend_facets": {
         "why_pairs": "Each panel pairs x and y columns by index. Scales may differ across panels.",
         "title": "Stacked line panels",
-        "why": "Each group or measure has its own panel. All panels use the same horizontal scale to make trends easier to compare."
+        "why": "Panels are split by group or measure and share the same horizontal scale, making trends easier to compare."
       },
       "stacked_bar": {
         "title": "Stacked bars",
@@ -967,7 +967,7 @@
     },
     "reason": {
       "no_usable_table": "There is no table in this folder that can be plotted.",
-      "interval_source_conflict": "Check each effect estimate, interval format and bounds. Plot different effect measures separately. P values cannot replace effect estimates.",
+      "interval_source_conflict": "Check the effect estimate and confidence interval in each row. Plot different types of effect measures separately.",
       "value_column_mixed": "A value column mixes in text (like “<0.1”). Tidy it up first, then try again.",
       "table_not_found": "The table you chose can’t be found.",
       "no_numeric_column": "This table has no numeric column.",
@@ -1012,7 +1012,7 @@
     },
     "list": {
       "heading": "Data",
-      "rawRecords": "View source table",
+      "rawRecords": "Use source table",
       "countRecords": "Count records",
       "frequency": "Source {{rows}} rows · {{columns}} columns · Unweighted summary of records",
       "fileMeta": "{{rows}} rows · {{columns}} columns",

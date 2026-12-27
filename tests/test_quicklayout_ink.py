@@ -87,8 +87,10 @@ else:
         w, h = payload["figure"]["size_mm"]
         tw = payload["target"]["width_mm"]
         ops = [{"op": "figure.size", "ref": "f", "w": tw, "h": h * tw / w}]
-        ops += [{"op": "axes.position", "ref": "f", "element_ref": a["ref"],
-                 **dict(zip("xywh", a["bbox"]))} for a in payload["axes"]]
+        for a in payload["axes"]:  # 固定轴框，留出行列间距：标题不压进邻图
+            x, y = a["bbox"][0] > 0.4, a["bbox"][1] > 0.4
+            ops.append({"op": "axes.position", "ref": "f", "element_ref": a["ref"], "x": 0.63 if x else 0.071,
+                        "y": 0.539 if y else 0.039, "w": 0.361 if x else 0.42, "h": 0.356 if y else 0.316})
         return {"ops": ops}
     got = []
     for with_svg in (True, False):

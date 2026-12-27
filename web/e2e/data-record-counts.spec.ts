@@ -5,7 +5,7 @@ import { expect, test } from './fixtures'
 import { horizontalOffenders } from './overflow'
 
 test(
-  '数据页名录：按记录汇总 → 查看原表 → 键盘返回汇总，源文件不变',
+  '数据页名录：按记录汇总 → 使用原表 → 键盘返回汇总，源文件不变',
   { tag: '@feature:data.record-counts' },
   async ({ app, page }) => {
     // PX-58 公开附件。县会重复出现，统计的是工作表里的记录数。
@@ -33,7 +33,7 @@ test(
     const expectSummary = async () => {
       await expect(meta).toContainText('按记录汇总，未加权', { timeout: 60_000 })
       await expect(meta).toContainText('3281')
-      await expect(toggle).toHaveText('查看原表')
+      await expect(toggle).toHaveText('使用原表')
       await expect(toggle).toBeEnabled({ timeout: 60_000 })
       await expect(toggle).toBeInViewport({ ratio: 1 })
       await expect(table.locator('th')).toHaveCount(2)

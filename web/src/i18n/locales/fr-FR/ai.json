@@ -783,7 +783,7 @@
       },
       "points_err": {
         "title": "Points + barres d’erreur",
-        "why": "Les valeurs et les barres d’erreur proviennent des colonnes correspondantes du tableau."
+        "why": "Les points représentent les valeurs du tableau. Les barres d’erreur proviennent des colonnes correspondantes."
       },
       "line_err": {
         "title": "Points + courbe + barres d’erreur",
@@ -826,7 +826,7 @@
       "trend_facets": {
         "why_pairs": "Chaque panneau associe les colonnes x et y de même indice. Les échelles peuvent varier selon le panneau.",
         "title": "Courbes en panneaux superposés",
-        "why": "Chaque groupe ou mesure a son propre panneau. Les axes horizontaux ont la même échelle pour faciliter la comparaison des tendances."
+        "why": "Les panneaux sont répartis par groupe ou par mesure et leurs axes horizontaux ont la même échelle pour faciliter la comparaison des tendances."
       },
       "stacked_bar": {
         "title": "Barres empilées",
@@ -982,7 +982,7 @@
     },
     "reason": {
       "no_usable_table": "Ce dossier ne contient aucun tableau pouvant être tracé.",
-      "interval_source_conflict": "Vérifiez les estimations, le format des intervalles et leurs bornes. Tracez les différentes mesures d’effet séparément. Les valeurs p ne remplacent pas les estimations.",
+      "interval_source_conflict": "Vérifiez l’estimation de l’effet et l’intervalle de confiance de chaque ligne. Tracez séparément les différents types de mesures d’effet.",
       "value_column_mixed": "Une colonne de valeurs contient du texte (comme « <0.1 »). Corrigez-la, puis réessayez.",
       "table_not_found": "Le tableau choisi est introuvable.",
       "no_numeric_column": "Ce tableau ne contient aucune colonne numérique.",
@@ -1027,7 +1027,7 @@
     },
     "list": {
       "heading": "Données",
-      "rawRecords": "Voir la table source",
+      "rawRecords": "Utiliser la table source",
       "countRecords": "Compter les enregistrements",
       "frequency": "Source de {{rows}} lignes et {{columns}} colonnes · Décompte non pondéré",
       "fileMeta": "{{rows}} lignes · {{columns}} colonnes",

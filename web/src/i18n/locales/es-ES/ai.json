@@ -783,7 +783,7 @@
       },
       "points_err": {
         "title": "Puntos + barras de error",
-        "why": "Cada punto y sus barras de error usan las columnas correspondientes de la tabla."
+        "why": "Los puntos representan los valores de la tabla. Las barras de error se obtienen de las columnas correspondientes."
       },
       "line_err": {
         "title": "Puntos + línea + barras de error",
@@ -826,7 +826,7 @@
       "trend_facets": {
         "why_pairs": "Cada panel empareja las columnas x e y por índice. Las escalas pueden variar entre paneles.",
         "title": "Paneles de líneas apilados",
-        "why": "Cada grupo o variable tiene su propio panel. Todos los paneles usan la misma escala horizontal para facilitar la comparación de tendencias."
+        "why": "Los paneles se separan por grupo o variable y usan la misma escala horizontal para facilitar la comparación de tendencias."
       },
       "stacked_bar": {
         "title": "Barras apiladas",
@@ -982,7 +982,7 @@
     },
     "reason": {
       "no_usable_table": "No hay ninguna tabla en esta carpeta que se pueda representar.",
-      "interval_source_conflict": "Revisa las estimaciones, el formato de los intervalos y sus límites. Representa por separado las distintas medidas de efecto. Los valores p no sustituyen a las estimaciones.",
+      "interval_source_conflict": "Revisa la estimación del efecto y el intervalo de confianza de cada fila. Representa por separado los distintos tipos de medidas de efecto.",
       "value_column_mixed": "Una columna de valores contiene texto (como “<0.1”). Límpiela primero y vuelva a intentarlo.",
       "table_not_found": "No se encuentra la tabla que eligió.",
       "no_numeric_column": "Esta tabla no tiene ninguna columna numérica.",
@@ -1027,7 +1027,7 @@
     },
     "list": {
       "heading": "Datos",
-      "rawRecords": "Ver tabla original",
+      "rawRecords": "Usar tabla original",
       "countRecords": "Contar registros",
       "frequency": "Origen de {{rows}} filas y {{columns}} columnas · Recuento sin ponderar",
       "fileMeta": "{{rows}} filas · {{columns}} columnas",

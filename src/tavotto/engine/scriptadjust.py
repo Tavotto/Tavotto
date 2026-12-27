@@ -281,6 +281,7 @@ WRITES: dict[tuple[str, str], str | None] = {
     ("ticks", "color"): "{o}.params(labelcolor={v})",
     ("ticks", "rotation"): "{o}.params(labelrotation={v})",
     ("ticks", "direction"): "{o}.params(direction={v})",
+    ("ticks", "tick_label_pad"): "{o}.params(which='major', pad={v})",
     ("ticks", "length"): "{o}.params(which='major', length={v})",
     ("ticks", "width"): "{o}.params(which='major', width={v})",
     ("ticks", "minor_length"): "{o}.params(which='minor', length={v})",
@@ -449,6 +450,9 @@ def _script_label(el: dict | None) -> str | None:
 def _selector(gid: str, el: dict | None) -> str:
     if gid == "figure":
         return "fig"
+    if (el or {}).get("role") == "text" and (match := re.fullmatch(r"fig\.texts_(\d+)", gid)):
+        # 与清单用同一套下标。图文字的副本在 fig.artists，不占用这里的序号。
+        return f"_at(fig.texts, {int(match.group(1))})"
     if _COPY_GID.match(gid):  # 副本：创建语句（`_copy_of`）把它存在图上，后续修改按 gid 取回
         return f"_copy_ref(fig, {gid!r})"
     m = _AX.match(gid)
@@ -461,6 +465,9 @@ def _selector(gid: str, el: dict | None) -> str:
         return f"_AxisLabel({ax}, {rest[0]!r})"
     if rest == "title":
         return f"{ax}.title"
+    if rest in ("title_left", "title_right") and (el or {}).get("role") == "title":
+        # ax.set_title 默认会重新设置样式。直接修改现有对象，保留脚本的字号和颜色。
+        return f"_side_title({ax}, {rest.removeprefix('title_')!r})"
     if rest in ("xticks", "yticks"):
         return f"_TickSet({ax}, {rest[0]!r})"
     if mm := re.fullmatch(r"([xy])ticklabels_(\d+)", rest):
@@ -1562,8 +1569,18 @@ def _disp(fig, fx, fy):
 
 
 def _text_to(t, fig, fx, fy):
+    from matplotlib.text import Annotation
+
     if getattr(t, "axes", None) is not None:
         t.axes.get_xlim()  # the view limits are only brought up to date on demand
+    if isinstance(t, Annotation):
+        # get_transform() describes the previous draw, or is still the identity before savefig.
+        coords = t.anncoords if isinstance(t.anncoords, tuple) else (t.anncoords,)
+        offset = any(isinstance(c, str) and c.startswith("offset") for c in coords)
+        origin = _ann_xy(t, t.xy, t.xycoords) if offset else None
+        tr = _ann_tr(t, t.anncoords, origin)
+        t.xyann = tuple(tr.inverted().transform(_disp(fig, fx, fy)))
+        return
     t.set_position(tuple(t.get_transform().inverted().transform(_disp(fig, fx, fy))))
 
 
@@ -1591,6 +1608,32 @@ def _legend_to(leg, fig, fx, fy):
     parent = leg.axes.transAxes if leg.axes is not None else fig.transFigure
     leg.set_bbox_to_anchor(None)
     leg.set_loc(tuple(parent.inverted().transform(_disp(fig, fx, fy))))
+
+
+def _side_title(ax, loc):
+    # Axes.get_title returns a string. Only the side titles are direct Text
+    # children outside ax.texts and ax.title. Never depend on child order.
+    from matplotlib.text import Text
+
+    value = ax.get_title(loc=loc)
+    other = {id(t) for t in ax.texts}
+    other.add(id(ax.title))
+    matches = [
+        t for t in ax.get_children()
+        if isinstance(t, Text) and id(t) not in other and t.get_text() == value
+    ]
+    if len(matches) == 1:
+        return matches[0]
+    # Both titles can have the same text. Ask the public getter which one
+    # changed, then put it back before returning the artist.
+    for t in matches:
+        try:
+            t.set_text("" if value else " ")
+            if ax.get_title(loc=loc) != value:
+                return t
+        finally:
+            t.set_text(value)
+    raise _Skip("cannot identify %s title" % loc)
 
 
 def _title_to(ax, fig, fx, fy):
@@ -2150,7 +2193,10 @@ def _arrow_to(a, fig, f):
 
 def _ann_tr(ann, coords, origin):
     # An annotation coordinate system -> display, for the systems the editor can invert.
-    from matplotlib.transforms import Affine2D, blended_transform_factory
+    from matplotlib.transforms import Affine2D, Transform, blended_transform_factory
+
+    if isinstance(coords, Transform):
+        return coords
 
     if isinstance(coords, tuple):
         return blended_transform_factory(
@@ -2163,7 +2209,10 @@ def _ann_tr(ann, coords, origin):
         host = ann.get_figure(root=False)
     except TypeError:
         host = ann.get_figure()
-    box = {"figure": host.figbbox, "subfigure": host.bbox, "axes": ann.axes.bbox}.get(base)
+    # An annotation registered on the figure has no owning axes.
+    box = {"figure": host.figbbox, "subfigure": host.bbox}.get(base)
+    if base == "axes":
+        box = ann.axes.bbox
     x0, y0 = (box.p0 if box is not None else origin)
     if unit == "points":
         tr = Affine2D().scale(host.dpi / 72)
@@ -2206,6 +2255,22 @@ def _run(fig, stem, steps):
             step(fig)
         except Exception as exc:  # An adjustment must never stop the script itself.
             _warnings.warn("adjustment skipped (%s, %s): %s" % (stem, what, exc), stacklevel=3)
+    if any("linestyle" in what or "width" in what for what, _ in steps):
+        _solid_zero_width(fig)
+
+
+def _solid_zero_width(fig):
+    # Before matplotlib 3.11 a dashed line or patch edge of width 0 raises when drawn.
+    # Draw it solid (it is invisible anyway); the dash style stays for a later width.
+    for artist in fig.findobj():
+        for a in (
+            artist,
+            getattr(artist, "get_bbox_patch", lambda: None)(),
+            getattr(artist, "arrow_patch", None),
+        ):
+            seq = getattr(a, "_dash_pattern", (0, None))[1]
+            if seq is not None and len(seq) and not any(x > 0 for x in seq):
+                a._dash_pattern = (0, None)
 
 
 def _crop(kwargs, frame):
