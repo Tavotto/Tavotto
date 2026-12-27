@@ -152,7 +152,13 @@ def rounded_row_box(overrides, replayed, box):
         if prop in ("loc_frac", "loc_anchor") and was:
             steps = (abs(a - b) * side for a, b, side in zip(was, now, box.page, strict=True))
         elif prop in ("labelspacing", "handletextpad", "borderpad"):
-            steps = (abs(now - was) * wanted.get((gid, "fontsize"), 0) / box.unit_pt,)
+            moved = now - was
+            if prop == "handletextpad":
+                # The file stores the whole gap, inset included. The reader splits
+                # it, and the inset follows the height, so compare what is stored.
+                pad = (gid, "borderpad")
+                moved += 2 * (wanted.get(pad, 0) - shown.get(pad, 0))
+            steps = (abs(moved) * wanted.get((gid, "fontsize"), 0) / box.unit_pt,)
         else:
             continue
         if any(step > 1 for step in steps):

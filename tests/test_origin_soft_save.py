@@ -693,3 +693,18 @@ def test_clip_names_alone_do_not_make_an_object_look_redrawn(moved):
     manifest = {"elements": [{"gid": "bar"}]}
     found = originsoftsave.redrawn(manifest, svg("p01", 5), svg("p02", 6 if moved else 5))
     assert [entry["gid"] for entry in found] == (["bar"] if moved else [])
+
+
+# The stored box gives the gap and the inset in whole units. A new font size
+# splits them a little differently, which is not a change that was lost.
+@pytest.mark.parametrize("size", [21, 23, 48])
+def test_a_new_legend_font_size_is_written_into_a_row_box(project, size):
+    client, _ = project
+    raw = (FIXTURES / "originlab/ErrorRectangle.opju").read_bytes()
+    panel = _page(client, raw, "ErrorRectangle.opju", page="Graph2")
+    body, _ = _shown(client, panel, [_patch("axes_0.legend", "fontsize", size)])
+    result = _save(client, body)
+    assert not result.get("nothing_written")
+    assert ("axes_0.legend", "fontsize") not in _missed(result)
+    _, cold = _reopen(client, read_origin_copy(result), page="Graph2")
+    assert _values(cold["manifest"])["axes_0.legend", "fontsize"] == size
