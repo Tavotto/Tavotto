@@ -58,7 +58,7 @@ def _paths(before, after, at=()):
     # settings and the column headers are containers; anything else is one value.
     nested = (
         len(at) == 0
-        or (len(at) == 2 and at[0] in ("axes", "series", "texts"))
+        or (len(at) == 2 and at[0] in ("axes", "series", "texts", "column_metadata"))
         or (len(at) == 3 and at[0] == "series" and at[2] in SERIES_GROUPS)
         or (len(at) == 1 and at[0] in ("binding", "column_metadata"))
         or (len(at) == 3 and at[:2] == ("binding", "legend"))

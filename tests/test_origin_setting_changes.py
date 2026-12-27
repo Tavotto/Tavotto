@@ -176,3 +176,36 @@ def test_the_time_limit_is_read_when_isolation_starts(monkeypatch):
     monkeypatch.setattr(originsoftsave, "TIME_LIMIT_S", -1.0)
     isolation = originsoftsave.Isolation(["a"], lambda dropped: None)
     assert isolation.deadline < time.monotonic()
+
+
+@pytest.mark.parametrize(
+    "path,value,gid,prop,kind",
+    [
+        (("column_metadata", "Book1_B", "unit"), "mm", "Book1_B", "label", "data"),
+        (("series", "s", "event_span", "filled_head"), False, "s", "filled_head", "setting"),
+    ],
+)
+def test_headers_and_arrowheads_are_detected_restored_and_listed(path, value, gid, prop, kind):
+    class Embedded:
+        model = {
+            "dataset": {"columns": {}},
+            "data_digest": "a",
+            "column_metadata": {"Book1_B": {"unit": "cm"}},
+            "series": [{"id": "s", "event_span": {"head_pt": 3, "filled_head": True}}],
+        }
+        binding = {}
+        overrides = ()
+
+    model = originsoftsave._set(Embedded.model, path, value)
+    body = {"chart": {"model": model, "binding": {}}, "patches": []}
+    (item,) = originsoftsave.changes(body, Embedded)
+    assert item == ("setting", path)
+    assert originsoftsave.without(body, Embedded, [item])["chart"]["model"] == Embedded.model
+    (entry,) = originsoftsave.report(None, [item], [])
+    assert (entry["gid"], entry["prop"], entry["kind"]) == (gid, prop, kind)
+    assert (
+        originsoftsave.changes(
+            {**body, "chart": {"model": Embedded.model, "binding": {}}}, Embedded
+        )
+        == []
+    )
