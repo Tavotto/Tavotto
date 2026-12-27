@@ -34,5 +34,7 @@ def cancel(timers: set[threading.Timer]) -> list[str]:
     for t in timers:
         t.cancel()
     for t in timers:
+        # `enumerate()` 也列出正在 `start()` 途中的线程；还没起来就 join 会抛 RuntimeError
+        t._started.wait(10)
         t.join(10)
     return [t.name for t in timers if t.is_alive()]

@@ -2013,7 +2013,7 @@ def build(
     object_name: str,
     patches: list[dict],
     end_line: int,
-    end_byte: int,
+    followed: bool,
     *,
     themes: dict[str, str],
     hot: dict | None = None,
@@ -2032,11 +2032,7 @@ def build(
             "script_export_unreadable", "The R source is not UTF-8."
         ) from exc
     lines = data.splitlines(keepends=True)
-    if 1 <= end_line <= len(lines) and 1 <= end_byte <= len(lines[end_line - 1]):
-        tail = lines[end_line - 1][end_byte:].lstrip()
-    else:
-        tail = b"!"
-    if tail and not tail.startswith(b"#"):
+    if followed is not False or not 1 <= end_line <= len(lines):
         raise scriptadjust.ScriptAdjustError(
             "script_export_unreadable", "The ggplot assignment must end on its own line."
         )
@@ -2610,7 +2606,7 @@ def _replay(
             target.object_name,
             patches,
             anchor["line"],
-            anchor["byte"],
+            anchor["followed"],
             themes=anchor["themes"],
             hot=hot,
             tick_themes=anchor["tick_themes"],
