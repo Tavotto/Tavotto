@@ -1109,22 +1109,30 @@ def _assert_layout_pdf(tmp_path, monkeypatch, script, edits):
         data = (exported / name).read_bytes()
         (folder / name).write_bytes(data)
         env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
-        subprocess.run([WORKER_PY, name], cwd=folder, check=True, env=env)
         actual = (folder / name).with_suffix(".pdf")
+
+        def resolution(p):
+            return sorted((im[2], im[3]) for im in p.get_images())
+
+        def run():
+            subprocess.run([WORKER_PY, name], cwd=folder, check=True, env=env)
+
+        # 第一遍按脚本自己的设置：页面尺寸、位图分辨率对得上，字体嵌入方式不被改成 TrueType
+        run()
         with pymupdf.open(actual) as pdf, pymupdf.open(figs / "Fig1.pdf") as old:
             page = pdf[0]
             assert page.rect.width * 25.4 / 72 == pytest.approx(146.3, abs=0.01)
             assert page.rect.height * 25.4 / 72 == pytest.approx(75.1, abs=0.01)
             assert abs(page.rect.width - old[0].rect.width) > 20
+            assert {f[2] for f in page.get_fonts()} <= {"Type3"}  # 纯热图那张没有文字
             with pymupdf.open(exported / "Fig1.pdf") as expected:
-                # 文字层、热图的像素数分别核对。页面一样大也可能丢字或降分辨率。
-                # 字体嵌入方式沿用脚本自己的设置（这里是默认的 Type3），不强制改成 TrueType。
-                def resolution(p):
-                    return sorted((im[2], im[3]) for im in p.get_images())
-
-                assert {f[2] for f in page.get_fonts()} <= {"Type3"}  # 纯热图那张没有文字
-                assert sorted(page.get_text().split()) == sorted(expected[0].get_text().split())
                 assert resolution(page) == resolution(expected[0])
+        # 第二遍让它也用 TrueType，与图片导出同一种嵌入，文字和像素才能逐项比：matplotlib 3.10
+        # 的 Type3 不把负号写进文字层，画出来的那一横也差一两个像素
+        (folder / "matplotlibrc").write_text("pdf.fonttype: 42\n", encoding="ascii")
+        run()
+        with pymupdf.open(actual) as pdf, pymupdf.open(exported / "Fig1.pdf") as expected:
+            assert sorted(pdf[0].get_text().split()) == sorted(expected[0].get_text().split())
         assert _largest_channel_diff(actual, exported / "Fig1.pdf") <= _SNAP_NOISE
     finally:
         _close_project(m, figs)

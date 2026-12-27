@@ -55,6 +55,7 @@ def _run(folder: Path, name: str, data: bytes, *, cwd: Path | None = None):
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         env={k: v for k, v in os.environ.items() if k != "PYTHONPATH"},
     )
 
@@ -347,6 +348,7 @@ def test_a_stamped_file_name_is_followed_only_for_a_single_figure(tmp_path, figu
                 check=True,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
             )
             assert f"adjustments skipped ({stem})" in done.stderr, done.stderr
             for path in stage.glob("Fig*.pdf"):
@@ -378,6 +380,7 @@ fig.savefig("renamed.pdf")
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
     )
     assert "adjustments skipped (Fig1)" in done.stderr, done.stderr
     for name in ("elsewhere.pdf", "renamed.pdf"):
@@ -523,3 +526,34 @@ def test_an_imported_script_with_no_certain_figure_stays_quiet_until_it_draws(tm
     assert "adjustments skipped" not in quiet, quiet
     called = _run(tmp_path, "driver.py", b"import Fig1\nFig1.main()\n").stderr
     assert "adjustments skipped (Fig1)" in called, called
+
+
+def test_a_path_object_that_can_be_read_once_still_saves(tmp_path):
+    body = """
+import os
+import matplotlib.pyplot as plt
+
+
+class Once(os.PathLike):
+    used = False
+
+    def __fspath__(self):
+        if Once.used:
+            raise RuntimeError("read twice")
+        Once.used = True
+        return "Fig1.pdf"
+
+
+fig, ax = plt.subplots()
+fig.savefig(Once())
+"""
+    result = scriptadjust.build(
+        body.encode(),
+        "Fig1",
+        [TITLE],
+        MANIFEST,
+        version="test",
+        targets={"own": ["Fig1.pdf"], "others": []},
+    )
+    _run(tmp_path, "Fig1.py", result.data)
+    assert _title(tmp_path / "Fig1.pdf") == "Changed"

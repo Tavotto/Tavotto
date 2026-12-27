@@ -2534,6 +2534,8 @@ def _install(table, block, frames, sources=(), binds=()):
         real = _mfig.Figure.savefig
 
         def savefig(self, fname, *args, **kwargs):
+            if isinstance(fname, _os.PathLike):
+                fname = _os.fspath(fname)  # Read a custom path object once, as matplotlib does.
             stem = _stem(fname)
             if stem:
                 self._tavotto_saved = True

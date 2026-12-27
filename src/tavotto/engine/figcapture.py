@@ -2535,6 +2535,10 @@ def source_artifact_from_file(
     )
 
 
+#: 取路径名没有副作用的几种类型
+_PLAIN_PATHS = (str, bytes, pathlib.PosixPath, pathlib.WindowsPath)
+
+
 def savefig_targets_path(fname) -> bool:
     """`savefig(fname)` 写的是不是一个**路径**（而不是 BytesIO / 脚本自己打开的文件对象）。
 
@@ -4854,7 +4858,9 @@ class SavefigObservations:
         if not savefig_targets_path(fname):
             return None
         try:
-            if len(self._targets) >= MAX_SAVEFIG_TARGETS:
+            # 与 `_destination` 同一条：自定义 PathLike 的 __fspath__ 可能有副作用，观察器不调用它。
+            # 不知道这次存去了哪里，就当整份记不全。
+            if len(self._targets) >= MAX_SAVEFIG_TARGETS or type(fname) not in _PLAIN_PATHS:
                 self._targets_complete = False
             else:
                 raw = os.fsdecode(fname)
@@ -5020,7 +5026,7 @@ class SavefigObservations:
     def _destination(self, fname, call, explicit_format):
         unknown = {"scope": "unresolved", "path": None}
         # 自定义 PathLike 的 __fspath__ 可能有副作用；观察器不多调用它一次。
-        if type(fname) not in (str, bytes, pathlib.PosixPath, pathlib.WindowsPath):
+        if type(fname) not in _PLAIN_PATHS:
             if not explicit_format:
                 call["format"] = None
             return unknown
