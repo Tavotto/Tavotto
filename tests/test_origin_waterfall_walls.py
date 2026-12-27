@@ -132,7 +132,8 @@ def test_floor_lettering_keeps_its_width_and_stands_along_the_depth_axis():
     sine = rise / np.hypot(run, rise)
     glyphs = TextToPath().get_text_path(laid.get_fontproperties(), "600")[0]
     flat = np.asarray(glyphs) * 40 / TextToPath.FONT_SCALE * figure.dpi / 72
-    ink = laid._outline(figure.canvas.get_renderer()).vertices
+    _, ((_, drawn),), _ = laid._through_floor(figure.canvas.get_renderer())
+    ink = drawn.vertices
     # Heights shrink by the sine of the depth axis; uprights lean along it.
     assert np.ptp(ink[:, 1]) == pytest.approx(np.ptp(flat[:, 1]) * sine, rel=1e-3)
     upright = ink[:, 0] - ink[:, 1] * run / rise
