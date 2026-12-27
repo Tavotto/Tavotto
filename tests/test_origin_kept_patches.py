@@ -74,58 +74,93 @@ def test_a_recoloured_curve_keeps_its_colour_after_the_order_is_restored(project
     ], result["not_saved"]
 
 
-def _drop_row(client, file, chart):
-    columns = {k: v[1:] for k, v in chart["model"]["dataset"]["columns"].items()}
-    bound = post_origin_binding(client, file, chart, dataset_text=worksheet_tsv(columns, pad=True))
-    assert bound.status_code == 200, bound.get_json()
-    return bound.get_json()
-
-
-def _add_row(client, file, chart):
+def _rows(client, file, chart, names, edit):
     columns = {k: list(v) for k, v in chart["model"]["dataset"]["columns"].items()}
-    for name, values in columns.items():
-        values.insert(0, "Extra" if name == "Book1_A" else 5)
+    for name in names or columns:
+        edit(columns[name])
     bound = post_origin_binding(client, file, chart, dataset_text=worksheet_tsv(columns, pad=True))
     assert bound.status_code == 200, bound.get_json()
     return bound.get_json()
 
 
-@pytest.mark.parametrize(
-    "change,shown_bar,row",
-    [(_drop_row, 1, 2), (_add_row, 2, 1)],
-    ids=["row-removed", "row-added"],
-)
-def test_a_recoloured_bar_keeps_its_row_after_the_data_is_restored(project, change, shown_bar, row):
-    client, _ = project
-    before, _, after, result = _saved(
-        client,
-        "bars.opju",
-        "originlab/BarStyle.opju",
-        change,
-        dict(gid=f"axes_0.barseries_0.bar_{shown_bar}", prop="facecolor", value=INK),
-    )
-    listed = {(e["gid"], e["prop"]) for e in result["not_saved"] if e["reason"] != "follows"}
-    coloured = [
-        n for n in range(4) if _field(after, f"axes_0.barseries_0.bar_{n}", "facecolor") == INK
-    ]
-    assert coloured == [row] or (
-        not coloured and (f"axes_0.barseries_0.bar_{shown_bar}", "facecolor") in listed
-    ), (coloured, result["not_saved"])
+def _drop_row(client, file, chart, names=None):
+    return _rows(client, file, chart, names, lambda values: values.pop(0))
 
 
-def _new_group(client, file, chart):
-    columns = {k: list(v) for k, v in chart["model"]["dataset"]["columns"].items()}
-    for values in columns.values():
-        values.insert(0, "G0" if isinstance(values[0], str) else 2.0)
-    bound = post_origin_binding(client, file, chart, dataset_text=worksheet_tsv(columns, pad=True))
-    assert bound.status_code == 200, bound.get_json()
-    return bound.get_json()
+def _add_row_first(client, file, chart, names=None):
+    def add(values):
+        values.insert(0, "Extra" if isinstance(values[0], str) else 99.0)
+
+    return _rows(client, file, chart, names, add)
 
 
 def _ink(manifest, gid):
     element = next(e for e in manifest["elements"] if e["gid"] == gid)
     values = {f["prop"]: f["value"] for f in element["editable"]}
     return values.get("color", values.get("facecolor"))
+
+
+def _by_row(manifest, rows):
+    return {row: _ink(manifest, f"axes_0.barseries_0.bar_{n}") for n, row in enumerate(rows)}
+
+
+@pytest.mark.parametrize("change", [_drop_row, _add_row_first], ids=["row-removed", "row-added"])
+def test_recoloured_bars_keep_their_rows_after_the_data_is_restored(project, change):
+    client, _ = project
+    # A positive or negative bar shares its colour with every bar of that sign,
+    # and the signs alternate, so the neighbouring number is the other colour.
+    file, page = import_origin_page(
+        client, "signs.opju", (FIXTURES / "originlab/PosNegBar.opju").read_bytes()
+    )
+    rows = page["chart"]["model"]["dataset"]["columns"]["Book1_A"]
+    chart = change(client, file, copy.deepcopy(page["chart"]))
+    edits = [
+        *page["overrides"],
+        dict(gid="axes_0.barseries_0.bar_2", prop="facecolor", value=INK),
+    ]
+    hot = _render(client, chart, edits, file=file)
+    response = post_origin_copy(client, file, page, chart=chart, patches=edits, render=hot)
+    assert response.status_code == 201, response.get_json()
+    result = response.get_json()
+    copied, cold = import_origin_page(client, "copy.opju", read_origin_copy(result))
+    after = _by_row(
+        _render(client, cold["chart"], cold["overrides"], file=copied)["manifest"], rows
+    )
+    shown = _by_row(hot["manifest"], chart["model"]["dataset"]["columns"]["Book1_A"])
+    common = [row for row in rows if row in shown]
+    assert [after[row] for row in common] == [shown[row] for row in common], result["not_saved"]
+
+
+@pytest.mark.parametrize(
+    "change,shown_slice,row",
+    [(_drop_row, 1, 2), (_add_row_first, 2, 1)],
+    ids=["row-removed", "row-added"],
+)
+def test_a_labelled_slice_with_its_identity_keeps_its_row(project, change, shown_slice, row):
+    client, _ = project
+    file, page = import_origin_page(
+        client, "dial.opju", (FIXTURES / "originlab/Speedometer.opju").read_bytes()
+    )
+    chart = change(client, file, copy.deepcopy(page["chart"]), ("Book1_A@2", "Book1_B@2"))
+    gid = f"axes_0.patches_{shown_slice}"
+    preview = _render(client, chart, page["overrides"], file=file)["manifest"]
+    identity = next(e["identity"] for e in preview["elements"] if e["gid"] == gid)
+    edits = [*page["overrides"], dict(gid=gid, prop="facecolor", value=INK, identity=identity)]
+    hot = _render(client, chart, edits, file=file)
+    response = post_origin_copy(client, file, page, chart=chart, patches=edits, render=hot)
+    assert response.status_code == 201, response.get_json()
+    result = response.get_json()
+    copied, cold = import_origin_page(client, "copy.opju", read_origin_copy(result))
+    after = _render(client, cold["chart"], cold["overrides"], file=copied)["manifest"]
+    inked = [n for n in range(4) if _ink(after, f"axes_0.patches_{n}") == INK]
+    assert inked == [row], (inked, result["not_saved"])
+
+
+def _new_group(client, file, chart):
+    def add(values):
+        values.insert(0, "G0" if isinstance(values[0], str) else 2.0)
+
+    return _rows(client, file, chart, None, add)
 
 
 def test_a_recoloured_slice_keeps_its_group_after_the_data_is_restored(project):
@@ -140,8 +175,7 @@ def test_a_recoloured_slice_keeps_its_group_after_the_data_is_restored(project):
         dict(gid=f"axes_0.{prefix}_1", prop=prop, value=INK),
     )
     inked = [n for n in range(6) if _ink(after, f"axes_0.{prefix}_{n}") == INK]
-    listed = {(e["gid"], e["prop"]) for e in result["not_saved"] if e["reason"] != "follows"}
-    assert inked == [0] or (not inked and (f"axes_0.{prefix}_1", prop) in listed), (
+    assert inked == [0], (
         inked,
         result["not_saved"],
     )
@@ -158,8 +192,7 @@ def test_a_recoloured_slice_label_follows_its_group_to_another_number(project):
         dict(gid="axes_0.sector_label_6", prop="color", value=INK),
     )
     inked = [n for n in (0, 7, 12, 15) if _ink(after, f"axes_0.sector_label_{n}") == INK]
-    listed = {(e["gid"], e["prop"]) for e in result["not_saved"] if e["reason"] != "follows"}
-    assert inked == [7] or (not inked and ("axes_0.sector_label_6", "color") in listed), (
+    assert inked == [7], (
         inked,
         result["not_saved"],
     )
@@ -199,10 +232,7 @@ def test_a_renamed_legend_entry_stays_with_its_curve(project):
     texts = [_field(after, f"axes_0.legend.texts_{n}", "text") for n in range(2)]
     original = [_field(before, f"axes_0.legend.texts_{n}", "text") for n in range(2)]
     # The first entry shown was the second curve's.
-    listed = {(e["gid"], e["prop"]) for e in result["not_saved"] if e["reason"] != "follows"}
-    assert texts == [original[0], "Renamed"] or (
-        texts == original and ("axes_0.legend.texts_0", "text") in listed
-    ), (texts, result["not_saved"])
+    assert texts == [original[0], "Renamed"], (texts, result["not_saved"])
 
 
 def test_a_stale_identity_is_listed_rather_than_moved():
@@ -230,3 +260,14 @@ def test_a_value_on_another_object_is_seen_in_the_written_copy():
     right, wrong = manifest(a="old", b="new"), manifest(a="new", b="old")
     assert originowners.misplaced(seen, shown, right, source, restored, asked) == []
     assert originowners.misplaced(seen, shown, wrong, source, restored, asked) == [("a", "color")]
+    # A restored object the preview never held takes a new value only when the
+    # preview itself gave that value to several objects.
+    seen, source = manifest(a="new", c="new"), manifest(a="old", c="old")
+    shown = {"a": ("series", "B"), "c": ("series", "C")}
+    more = manifest(b="new", d="new")
+    here = {"b": ("series", "B"), "d": ("series", "D")}
+    assert originowners.misplaced(seen, shown, more, manifest(b="old", d="old"), here, asked) == []
+    one = manifest(a="new")
+    assert originowners.misplaced(
+        one, {"a": ("series", "B")}, manifest(d="new"), manifest(d="old"), here, asked
+    ) == [("d", "color")]

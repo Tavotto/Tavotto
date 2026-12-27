@@ -171,19 +171,8 @@ def moved_patches(patches, asked, mapping, imported, identities):
     return kept + moved, lost
 
 
-def _related(gid: str, other: str, elements: dict) -> bool:
-    if gid == other or gid.startswith(other + ".") or other.startswith(gid + "."):
-        return True
-    covers = (elements.get(other) or {}).get("alias_covers") or {}
-    return any(
-        gid in names
-        for groups in (covers.values() if isinstance(covers, dict) else ())
-        for names in groups.values()
-    )
-
-
 def misplaced(shown_manifest, shown, candidate, original, reduced, asked) -> list[tuple]:
-    """Values the copy gives an object nobody asked to change.
+    """Edited values the copy gives an object the user never saw them on.
 
     ``shown`` and ``reduced`` describe the objects of the preview the user saw
     and of the restored panel the copy was written from; ``candidate`` and
@@ -199,18 +188,22 @@ def misplaced(shown_manifest, shown, candidate, original, reduced, asked) -> lis
         }
 
     seen, after, before = values(shown_manifest), values(candidate), values(original)
-    wanted = [(gid, prop, seen[gid, prop]) for gid, prop in asked if (gid, prop) in seen]
-    elements = {e["gid"]: e for e in candidate["elements"]}
+    edited = [(prop, seen[gid, prop]) for gid, prop in asked if (gid, prop) in seen]
+    there = collections.defaultdict(list)
+    for gid, key in shown.items():
+        there[key].append(gid)
     wrong = []
     for (gid, prop), value in after.items():
-        if (gid, prop) not in before or before[gid, prop] == value:
+        if (gid, prop) not in before or before[gid, prop] == value or (prop, value) not in edited:
             continue
-        claims = [g for g, p, v in wanted if p == prop and v == value]
-        if claims and not any(
-            _related(gid, other, elements)
-            for claim in claims
-            for other, key in reduced.items()
-            if key == shown.get(claim)
+        counterparts = there.get(reduced.get(gid), [])
+        if counterparts:
+            if not any(seen.get((other, prop)) == value for other in counterparts):
+                wrong.append((gid, prop))
+        # A restored object the preview had no room for may only take a value
+        # that the preview itself spread over several objects.
+        elif sum(p == prop and v == value for (_, p), v in seen.items()) <= edited.count(
+            (prop, value)
         ):
             wrong.append((gid, prop))
     return wrong
