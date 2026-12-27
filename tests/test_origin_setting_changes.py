@@ -1,19 +1,28 @@
 """Chart settings (the model itself) are changes too: written, or listed."""
 
 import copy
+import struct
 import time
 
 import pytest
 
-from support.origin_http import read_origin_copy
-from tavotto import chartbundle
-from tavotto.engine import originchart, originsoftsave
+import test_origin_chart
+from support.origin_http import (
+    import_origin_page,
+    post_origin_binding,
+    post_origin_copy,
+    read_origin_copy,
+)
+from tavotto import app as m, chartbundle
+from tavotto.engine import originchart, origingroupstyle, originsoftsave, originwrite
 from test_chart_native_api import project as _native_project
+from test_origin_pie import FIXTURES as LAB, _import, _plot_edits
 from test_origin_soft_save import (
     FIXTURES,
     _missed,
     _page,
     _patch,
+    _render,
     _reopen,
     _save,
     _shown,
@@ -21,6 +30,7 @@ from test_origin_soft_save import (
 )
 
 project = _native_project
+grouped_worksheet_scatter = test_origin_chart.grouped_worksheet_scatter
 
 SUNBURST = ("originlab/gradSunburst.opju", "Graph1")
 IRIS = ("iris.opju", None)
@@ -130,8 +140,6 @@ def test_an_untouched_panel_has_no_setting_changes(project, name, page):
         pytest.skip("not an Origin page")
     panel = _panel(client, (name, page))
     body, hot = _shown(client, panel)
-    from tavotto import app as m
-
     drawn = m._render_chart_snapshot(
         body["id"], body["chart"], overrides=body["patches"], render_profile="native-manifest/2"
     )
@@ -209,3 +217,134 @@ def test_headers_and_arrowheads_are_detected_restored_and_listed(path, value, gi
         )
         == []
     )
+
+
+def _saved_beside(client, file, panel, chart, patches, unwritable, *, other_changes=True):
+    """Save ``chart`` with one edit that cannot be written: only that edit is listed."""
+    edits = [*patches, unwritable]
+    hot = _render(client, chart, edits, file=file)
+    response = post_origin_copy(client, file, panel, chart=chart, patches=edits, render=hot)
+    assert response.status_code == 201, response.get_json()
+    result = response.get_json()
+    assert (unwritable["gid"], unwritable["prop"]) in _missed(result), result
+    if other_changes:
+        assert not result.get("nothing_written"), result
+    assert not [e for e in result["not_saved"] if e["kind"] in ("setting", "data")], result
+    return read_origin_copy(result)
+
+
+def test_a_written_column_header_is_not_listed(project):
+    client, _ = project
+    raw = (FIXTURES / "originlab/BarStyle.opju").read_bytes()
+    file, page = import_origin_page(client, "Columns.opju", raw)
+    bound = post_origin_binding(
+        client,
+        file,
+        page["chart"],
+        chart_source=page["chart_source"],
+        depth_headers={"Book1_B": {"label": "Renamed group", "unit": "N"}},
+    )
+    assert bound.status_code == 200, bound.get_json()
+    hatch = _patch("axes_0.barseries_0", "hatch", "//")
+    saved = _saved_beside(client, file, page, bound.get_json(), page["overrides"], hatch)
+    fresh, cold = import_origin_page(client, "saved.opju", saved)
+    assert cold["chart"]["model"]["column_metadata"]["Book1_B"]["unit"] == "N"
+
+
+def test_a_written_arrowhead_is_not_listed(project):
+    client, _ = project
+    raw = (LAB / "Speedometer.opju").read_bytes()
+    raw = _plot_edits(
+        raw,
+        [(105, b"\x41"), (104, b"\x50"), (106, struct.pack("<H", 1250))],
+        page="Graph1",
+        layer_index=1,
+    )
+    file, page = _import(client, raw, "Wide.opju", page="Graph1")
+    chart = page["chart"]
+    chart["model"]["series"][1]["event_span"]["filled_head"] = True
+    dashed = _patch("axes_1.lines_0", "linestyle", "-.")
+    saved = _saved_beside(client, file, page, chart, page["overrides"], dashed)
+    _, cold = _import(client, saved, "saved.opju", page="Graph1")
+    assert cold["chart"]["model"]["series"][1]["event_span"]["filled_head"] is True
+
+
+@pytest.mark.parametrize("target", ["axes", "legend"])
+def test_a_written_axes_or_legend_setting_is_not_listed(project, monkeypatch, target):
+    """An older panel takes the setting today's reader holds; the copy keeps it."""
+    client, _ = project
+    if target == "axes":
+        name, reader = "originlab/BarStyle.opju", "import_view"
+        unwritable = _patch("axes_0.barseries_0", "hatch", "//")
+
+        def held(chart):
+            return chart["model"]["axes"][0], "tick_label_pad"
+
+    else:
+        name, reader = "iris.opju", "import_selected_page"
+        unwritable = _patch("axes_0.fill_0", "hatch", "//")
+
+        def held(chart):
+            return chart["binding"]["legend"][0], "label_metrics"
+
+    raw = (FIXTURES / name).read_bytes()
+    current = import_origin_page(client, "current.opju", raw)[1]
+    real = getattr(originchart, reader)
+
+    def older(*args, **kwargs):
+        result = real(*args, **kwargs)
+        where, key = held(result[1])
+        where.pop(key)
+        return result
+
+    with monkeypatch.context() as old:
+        old.setattr(originchart, reader, older)
+        response = client.post("/api/assets/import", query_string={"name": "old.opju"}, data=raw)
+        assert response.status_code in (200, 201), response.get_json()
+    asset = response.get_json()
+    page = {**asset["imported_chart"]}
+    chart = copy.deepcopy(page["chart"])
+    where, key = held(chart)
+    assert key not in where
+    wanted_in, _ = held(current["chart"])
+    where[key] = wanted_in[key]
+    # The project already holds it: nothing but the unwritable edit is asked for.
+    saved = _saved_beside(
+        client, asset["id"], page, chart, page["overrides"], unwritable, other_changes=False
+    )
+    cold = import_origin_page(client, "saved.opju", saved)[1]
+    where, key = held(cold["chart"])
+    assert where[key] == wanted_in[key]
+
+
+def test_a_written_series_setting_is_not_listed(project, monkeypatch, grouped_worksheet_scatter):
+    client, _ = project
+    fields = {}
+    originchart.import_page(grouped_worksheet_scatter, m._chart_engine_identity(), fields=fields)
+    _, (_, slot), _ = fields["series:plot2", "marker"]
+    raw = originwrite.ProjectEdits(slots={slot: struct.pack("<I", 6)}).apply(
+        grouped_worksheet_scatter
+    )
+    with monkeypatch.context() as old:
+        old.setitem(origingroupstyle.GROUP_SYMBOLS, 6, "+")
+        read = m._origin_render
+        old.setattr(
+            m, "_origin_render", lambda *a, **kw: read(*a, **kw, archived_scatter_defaults=True)
+        )
+        file, page = import_origin_page(client, "old.opju", raw)
+    edits = [*page["overrides"], _patch("axes_0.lines_1", "color", "#903DC7")]
+    hot = _render(client, page["chart"], edits, file=file)
+    reply = post_origin_copy(client, file, page, chart=page["chart"], patches=edits, render=hot)
+    upgrade = reply.get_json()["params"]
+    body = {**page, "chart_source": upgrade["source"]}
+    chart = upgrade["chart"]
+    saved = _saved_beside(
+        client,
+        file,
+        body,
+        chart,
+        [*edits, *upgrade["patches"]],
+        _patch("axes_0.lines_0", "linestyle", "-."),
+    )
+    cold = import_origin_page(client, "saved.opju", saved)[1]
+    assert cold["chart"]["model"]["series"][1]["style"]["marker"] == "<"
