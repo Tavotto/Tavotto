@@ -42,6 +42,8 @@ export function originNotSavedMessage(
   manifestOf: (page: string | null) => Manifest | undefined,
   pageCount: number,
   nothingWritten = false,
+  /** 整页一项都没写进的图页：主句已另说，这里的句子不再提它们，具体项目只进清单 */
+  unwrittenPages: string[] = [],
 ) {
   const name = (entry: OriginNotSaved) => {
     let item: string
@@ -70,7 +72,9 @@ export function originNotSavedMessage(
   // 一项没写进去，图上别的值（刻度、位置、内部绑定）往往跟着不同：只点用户改过的项。
   // 后端保证至少有一项不是跟着变的。
   const said = entries.filter(e => e.reason !== 'follows')
-  const names = (data: boolean) => [...new Set(said.filter(e => (e.kind === 'data') === data).map(name))]
+  const whole = (e: OriginNotSaved) => !nothingWritten && e.page !== null && unwrittenPages.includes(e.page)
+  const names = (data: boolean) => [...new Set(said.filter(e => (e.kind === 'data') === data && !whole(e)).map(name))]
+  const lost = [...new Set(said.filter(whole).map(name))]
   const data = names(true)
   const style = names(false)
   const all = [...data, ...style]
@@ -83,14 +87,15 @@ export function originNotSavedMessage(
   const counted = (nothingWritten ? all.length > NAMED : manyData || manyStyle) ? all.length : undefined
   const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
   // 清单：数据项排最前并标明没有写入
-  const list = counted
-    ? [...data.map(item => upper(t('topbar.originListDataRow', { ns: 'workspace', item }))), ...style.map(upper)]
+  const list = counted || lost.length
+    ? [...[...lost, ...data].map(item => upper(t('topbar.originListDataRow', { ns: 'workspace', item }))), ...style.map(upper)]
     : undefined
   // 一项都没写进时不能说「可能无法准确显示」：它们根本不在副本里。超过上限的总数由主句说
   if (nothingWritten) {
     const message = counted ? undefined : msg('topbar.originNotSavedNone', { items: join(all, false) }, 'workspace')
     return { message, list, total: counted }
   }
+  if (!all.length) return { message: undefined, list, total: undefined }
   const message = data.length && style.length
     ? manyStyle
       ? msg('topbar.originNotSavedBothCount', { data: spaceAfter(dataSaid), total: style.length }, 'workspace')

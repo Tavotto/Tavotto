@@ -1394,7 +1394,7 @@
     "originNotSavedBothCount": "Changes to {{data}} were not written to the project file, and {{total}} other changes may not display exactly.",
     "originDataColumns": "{{total}} data columns",
     "originListDataRow": "{{item}} (not written)",
-    "originNothingWrittenCount": "None of the {{total}} changes could be written to the project file. {{file}} matches the original project.",
+    "originNothingWrittenCount": "None of the {{total}} changes could be written. {{file}} matches the original project.",
     "originTwoNotes": "{{first}}\n{{second}}",
     "originPagesNotUpdated_one": "{{pages}} could not be updated and is unchanged in the project file.",
     "originPagesNotUpdated_other": "{{pages}} could not be updated and are unchanged in the project file.",
