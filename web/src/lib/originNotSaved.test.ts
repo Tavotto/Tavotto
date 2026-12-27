@@ -39,7 +39,7 @@ describe('originNotSavedMessage', () => {
     const text = say([...data, ...styles])
     expect(text.startsWith('数据列 Book2_D 的修改未能写入工程文件')).toBe(true)
     expect(text.match(/Book2_D/g)).toHaveLength(1)
-    expect(text).toContain('另有 4\u00a0项')
+    expect(text).toContain('其他 4\u00a0项')
   })
 
   it('does not name values that only followed from a named change', () => {
@@ -86,7 +86,7 @@ describe('originNotSavedMessage', () => {
     const styles = ['color', 'ha', 'va', 'linewidth'].map(prop => entry({ prop }))
     const column = entry({ gid: 'Book1_A', prop: 'cells', kind: 'data' })
     const both = originNotSavedMessage([column, ...styles], () => manifest, 1)
-    expect(formatMessage(both.message)).toBe('数据列 Book1_A 的修改未能写入工程文件，另有 4\u00a0项可能无法准确显示。')
+    expect(formatMessage(both.message)).toBe('数据列 Book1_A 的修改未能写入工程文件，其他 4\u00a0项可能无法准确显示。')
     expect(both.list?.[0]).toBe('数据列 Book1_A（未写入）')
     const columns = ['A', 'B', 'C', 'D'].map(key => entry({ gid: `Book1_${key}`, prop: 'cells', kind: 'data' }))
     expect(formatMessage(originNotSavedMessage(columns, () => manifest, 1).message)).toContain('4\u00a0个数据列')
