@@ -3226,6 +3226,7 @@ def _runtime_source() -> str:
         "import re",
         "",
         f"_LABEL_HEIGHT_INCHES = {_LABEL_HEIGHT_INCHES!r}",
+        f"ANSWER_PAIRS = {adf.ANSWER_PAIRS!r}",
         _ISO_DATE_PREAMBLE.rstrip("\n"),
         "",
         "",

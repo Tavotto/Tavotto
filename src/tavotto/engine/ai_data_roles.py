@@ -249,7 +249,7 @@ def _table_payload(
         "repeats": s.repeats,
         "columns": cols,
     }
-    return adf.rename_text(out, adf.option_aliases(values))
+    return adf.mask_options(out)
 
 
 def build_request(
@@ -275,7 +275,8 @@ def _user_text(payload: dict, hint: str) -> str:
     ]
     if hint:
         parts += ["<user_hint>", model_mod._dumps(hint), "</user_hint>"]
-    return "\n".join(parts)
+    # 出门前最后一道：上面漏了哪处遮盖，这里兜住
+    return adf.mask_options("\n".join(parts))
 
 
 def build_header_request(preview: Preview) -> tuple[str, str]:
@@ -1647,7 +1648,7 @@ def _judge(
     _add_usage(job, res)
     if not res.ok or res.value is None:
         return ("failed", res.reason or "transport")
-    local = {neutral: real for real, neutral in adf.option_aliases(values).items()}
+    local = adf.local_names([values])
     return Judgement(adf.rename_text(res.value, local), header_row, dropped), entry, values
 
 

@@ -753,7 +753,7 @@
       },
       "points_err": {
         "title": "資料點 + 誤差線",
-        "why": "各點的數值與誤差範圍都取自表格中對應的欄位。"
+        "why": "資料點表示表格中的數值，誤差線取自對應的欄位。"
       },
       "line_err": {
         "title": "資料點 + 折線 + 誤差線",
@@ -795,7 +795,7 @@
       },
       "trend_facets": {
         "title": "上下分格折線圖",
-        "why": "各組或各項指標分格顯示，橫軸刻度相同，方便比較趨勢。"
+        "why": "依組別或指標分格顯示，橫軸刻度相同，方便比較趨勢。"
       },
       "stacked_bar": {
         "title": "堆疊長條圖",
@@ -951,7 +951,7 @@
     },
     "reason": {
       "no_usable_table": "此資料夾中沒有可繪製的表格。",
-      "interval_source_conflict": "請核對每列的效應量、區間格式與上下限。不同效應量請分開繪製，P 值不能取代效應量。",
+      "interval_source_conflict": "請核對每列的效應量與信賴區間；不同類型的效應量請分開繪製。",
       "value_column_mixed": "數值欄中混有文字（例如「<0.1」）。請先整理後再試一次。",
       "table_not_found": "找不到您選擇的表格。",
       "no_numeric_column": "此表格沒有數值欄。",
@@ -996,7 +996,7 @@
     },
     "list": {
       "heading": "資料",
-      "rawRecords": "查看原表",
+      "rawRecords": "使用原表",
       "countRecords": "按記錄彙總",
       "frequency": "原表 {{rows}} 列 · {{columns}} 欄 · 按記錄彙總，未加權",
       "fileMeta": "{{rows}} 列 · {{columns}} 欄",

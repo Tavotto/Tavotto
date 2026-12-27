@@ -297,7 +297,10 @@ def test_the_common_module_did_not_change_so_its_hash_and_name_stay_put():
 #: clock_table 遇到条件列不再另编轮次号，判据 clock_columns 随脚本走。
 #: 生成脚本重读时再核一遍表头、区域外占位与按记录计数的字段；认不准就停下。
 #: 两边合起来（通道记录重读与上面两条同在公共模块里）→ 下列。
-PINNED_RUNTIME_NAME = "tavotto_plot_a4d62a85.py"
+#: 问卷回答对改成公共模块里的 `ANSWER_PAIRS`，读表与外发遮盖共用。
+#: 区域记号的正则给长度上限（与 `_REGION_RE` 同一上限）。
+#: 两边合起来 → 下列。
+PINNED_RUNTIME_NAME = "tavotto_plot_ea86484a.py"
 
 
 # =========================================================================== 接口

@@ -1869,3 +1869,15 @@ LC-09（三对应力／应变列）6 次 + 3 次一次没套上：模型把 stra
 - 标题布局按渲染后的字框测量，单位和数学片段不截断。均值线下的重复观测过密时只缩小原始点并降低不透明度，不平移或抽样，数据核对仍覆盖所有点。
 
 看护见 `tests/test_ai_data_reading_axes.py`、`test_ai_data_sample_matrix.py`、`test_ai_data_stat_appendix.py`、`test_ai_data_indexed_traces.py`、`test_ai_data_scan_footer.py`、`test_ai_data_adjacent_measurements.py`、`test_ai_data_reference_categories.py`、`test_ai_data_cycle_measures.py`、`test_ai_data_horizontal_titles.py` 和 `test_ai_data_dense_line.py`。论文编号、数据文件名、论文描述和评测答案不参与选图。
+
+## 修订（2026-12-27）：偏倚与一致性界限要和差值列同一归属、同一单位才画线
+
+2026-12-23 的 Bland-Altman 规则只看列名的角色词，不看是谁的、什么单位：差值写 mV、界限写 V 时 0.1 V 被画在 0.1 mV；差值写 A、界限写 B 时照样挂上。数据核对只证明画的数等于表里的数，两种错图都会通过。
+
+1. **写明冲突就不挂**：差值、偏倚、上下界限四列写着不同的单位（列名或单位行），或写着不同的对象（`conventions.agreement_owner`，A−B 与 B−A 也算不同），只画差值对均值的散点。数值碰巧相同也不挂；不替用户换算。
+2. **只有一边写明时要能算出来**（差值列写了、任一界限列没写也算；界限名里只有紧挨 LoA 的下 / 上算角色词，`low-dose` 是对象；单位写在 `(-1.96 SD)` 这类算法说明前面照样认）：三个数都等于这列差值的 均值、均值 ± 1.96（或 2）倍 SD（容许舍入）才挂，否则只画散点。这里的计算只用来核对，画的仍是表里的数。
+3. **都写明且一致，或都没写**：照旧。不要求数值能由这几行重算，重复测量、只给部分数据时界限本来就不同。
+4. **均值与差值写着不同的对象**（`Mean B` 对 `Difference A`）时不当 Bland-Altman，没点列时只画差值本身；用户自己选了横轴照他的。
+5. 判据在 `agreement_columns` 一处，备选与 `validate_recipe` 共用，配方自己带上 `ref_lines` 也过不去。
+
+没有做：不挂线时界面不另作说明。看护 `tests/test_ai_data_agreement.py`。

@@ -54,6 +54,7 @@ def produce(
     math: dict | None = None,
     raster_target: raster.OriginalGrid | None = None,
     original_page: bool = False,
+    svg_unpaired: set[str] | frozenset[str] = frozenset(),
 ) -> list[exportjob.Produced]:
     req = job.request
     job.check_cancelled()
@@ -192,7 +193,7 @@ def produce(
 
     def failed_svg_gaps(gaps: list[dict]) -> None:
         """SVG 给不出的缺口：面板缺同 Figure 的 SVG 表示时说人话（带图名），技术原文留在 `detail`。"""
-        friendly = _svg_panel_gap(rp, gaps, job.warnings)
+        friendly = _svg_panel_gap(rp, gaps, job.warnings, svg_unpaired)
         if friendly is None:
             failed(exportreq.FORMAT_SVG, _gap_text(gaps), unsupported=gaps)
             return
@@ -626,13 +627,15 @@ def _warning_item(problem: dict, message: str) -> dict:
 
 
 def _svg_panel_gap(
-    rp: plan.RenderPlan, gaps: list[dict], warnings: list[str]
+    rp: plan.RenderPlan, gaps: list[dict], warnings: list[str], unpaired=()
 ) -> tuple[str, dict] | None:
     """SVG 缺口全是「面板没有同 Figure 的 SVG 表示」时的用户话：`(错误码, 参数)`，否则 None（走通用 `format_failed`）。
 
     * **全是**脚本现画的图（`origin=execution`）：`svg_figure_unavailable`，`reason` 是 worker 给的原因（若有）；
     * 静态 PDF / 位图，或两种来源混在一起：`svg_source_unsupported`（一句话对两种来源都说得准：当前来源无法安全转 SVG，请改用 PDF），
       不把静态来源错标成「脚本里的自定义函数」。
+    * `unpaired` 里的图只是这次没取到配对（会话已淘汰），不是图本身画不了：有别的图缺口时只按别的图报原因；
+      缺口全是它们才报 `svg_snapshot_missing`（先运行脚本）。
     都带图名，不让 `imported_page: A static PDF requires …` 这种内部串到界面上。
     """
     if not gaps or any(g.get("operation") != "imported_page" for g in gaps):
@@ -640,14 +643,21 @@ def _svg_panel_gap(
     by_id = {getattr(n, "object_id", ""): n for n, _ in ir.walk(rp.page)}
     figures: list[str] = []
     origins: set[str] = set()
+    waiting: list[str] = []
     for g in gaps:
         node = by_id.get(g.get("object_id", ""))
         res = rp.page.resources.get(getattr(node, "resource", ""))
         if not isinstance(res, ir.FileResource):
             return None
+        if res.source_id in unpaired:
+            if res.source_id not in waiting:
+                waiting.append(res.source_id)
+            continue
         if res.source_id not in figures:
             figures.append(res.source_id)
         origins.add(res.origin)
+    if not figures:
+        return "svg_snapshot_missing", {"id": "、".join(waiting)}
     if origins != {"execution"}:
         return "svg_source_unsupported", {"id": "、".join(figures)}
     reason = ""
