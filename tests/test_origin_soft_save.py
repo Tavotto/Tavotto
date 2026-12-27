@@ -343,8 +343,12 @@ def test_an_accepted_suggestion_that_is_asked_again_falls_to_the_noted_save(proj
 
     monkeypatch.setattr(m, "_plan_origin_page", insisting)
     monkeypatch.setattr(m, "_ORIGIN_PROMPTS", {})
+    # A suggestion that never ends in a save is not offered at all.
+    # The repeat rule below is for one that was tried and passed.
     color = _patch("axes_0.lines_1", "color", "#985691")
     body, _ = _shown(client, page, [color, _patch("axes_0", "xlim", [4, 9])])
+    assert ("axes_0", "xlim") in _missed(_save(client, body))
+    monkeypatch.setattr(m, "_origin_offer_is_written", lambda *args: True)
     first = client.post("/api/assets/origin-copy", json=body)
     assert first.status_code == 409
     body, _ = _shown(client, page, [color, *first.get_json()["params"]["patches"]])
@@ -774,3 +778,43 @@ def test_the_offered_legend_size_is_one_that_is_written(project, name, gid, want
     values = _values(_reopen(client, read_origin_copy(result), **query)[1]["manifest"])
     size = next(p["value"] for p in edits if (p["gid"], p["prop"]) == (gid, "fontsize"))
     assert values[gid, "fontsize"] == pytest.approx(size)
+
+
+@pytest.mark.parametrize("page, offered", [("N00", True), ("N01", False)])
+def test_a_size_is_offered_only_when_it_can_be_written(project, page, offered):
+    # At the offered size the second page's key name may or may not wrap, so the
+    # copy could not be opened again: it is saved and listed without asking.
+    client, _ = project
+    raw = (FIXTURES / "refused/key-names.opju").read_bytes()
+    panel = _page(client, raw, "key-names.opju", page=page)
+    body, _hot = _shown(client, panel, [_patch("axes_0.legend", "fontsize", 30.52)])
+    response = client.post("/api/assets/origin-copy", json=body)
+    if offered:
+        assert response.status_code == 409, response.get_json()
+        assert response.get_json()["params"]["patches"][0]["value"] == 31
+        return
+    assert response.status_code == 201, response.get_json()
+    assert ("axes_0.legend", "fontsize") in _missed(response.get_json())
+
+
+def test_a_suggestion_from_the_last_check_is_tried_too(project, monkeypatch):
+    """A plan can also ask for a preview after writing; that one is tried as well."""
+    client, _ = project
+    panel = _page(client, (FIXTURES / "iris.opju").read_bytes(), "iris.opju")
+    body, _hot = _shown(client, panel, [_patch("axes_0.xlabel", "text", "Sepal")])
+    plan_page = m._plan_origin_page
+    asked = []
+
+    def planned(sent, project_):
+        plan = plan_page(sent, project_)
+        offer = [_patch("axes_0.ylabel", "text", "two\nlines")]
+
+        def verify(candidate):
+            return m._import_error("origin_copy_viewport", 409, {"patches": offer})
+
+        asked.append(1)
+        return dataclasses.replace(plan, verify=verify) if len(asked) == 1 else plan
+
+    monkeypatch.setattr(m, "_plan_origin_page", planned)
+    response = client.post("/api/assets/origin-copy", json=body)
+    assert response.status_code == 201, response.get_json()
