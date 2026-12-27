@@ -150,6 +150,7 @@ function Toast({
   note,
   subline,
   details,
+  file,
   ...rest
 }: {
   tone: 'info' | 'error' | 'hint'
@@ -177,6 +178,8 @@ function Toast({
   subline?: string | { sentence: (slot: string) => string; path: string }
   /** 「详情」：第二行点不下的整张清单，点开后在同一张卡里一项一行 */
   details?: { label: string; items: string[]; open: boolean; onToggle: () => void }
+  /** 主句里的文件名：带清单的卡片里不从名字中间折行 */
+  file?: string
 } & Record<`data-${string}`, string | undefined>) {
   const held = useRef(new Set<string>())
   const grip = (reason: string) => {
@@ -231,7 +234,7 @@ function Toast({
         /* 同一条 toast 换文字时原位换（旧字退、新字进），不硬切 */
         subline || details ? (
           <div className="flex min-w-0 flex-1 flex-col py-0.5">
-            <SwapText className="min-w-0" text={text} />
+            <SwapText className="min-w-0" text={text} keep={details ? file : undefined} />
             {subline && (
               <span data-toast-subline="" className={cn('min-w-0 whitespace-pre-line text-xs leading-4 text-ink-2', (details || stacked) && 'text-pretty')}>
                 {typeof subline === 'string' ? subline : <PathSentence sentence={subline.sentence} path={subline.path} />}
@@ -734,6 +737,7 @@ export function NotificationRail({
       data-status-slot={slot}
       icon={<StatusIcon tone={entry.tone} />}
       text={fmt(entry.status)}
+      file={typeof entry.status?.values?.file === 'string' ? entry.status.values.file : undefined}
       copyDetail={entry.detail ?? undefined}
       subline={
         entry.subline
