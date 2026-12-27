@@ -9,6 +9,7 @@ import os
 import shutil
 import sys
 import threading
+import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from types import SimpleNamespace
@@ -22,9 +23,13 @@ from tavotto.engine import (
     patchspec,
     pool,
     project_watch,
+    runconfig,
+    runenv,
     runtimeasset,
+    scriptstyle,
     svgstore,
     svgtextstore,
+    workdir,
 )
 
 SCRIPT = """import matplotlib.pyplot as plt
@@ -2259,6 +2264,76 @@ def test_svg_outline_text_option_writes_no_text_elements(project, scope, formats
         assert outputs["pdf"]["status"] == "done"
 
 
+@pytest.mark.parametrize("edited", [False, True])
+@pytest.mark.parametrize("respawn_via", ["preview_png", "pdf_export"])
+def test_runtime_panel_persists_archive_snapshot_after_lru_respawn(
+    project, monkeypatch, edited, respawn_via
+):
+    """Issue #3621 #2：runtime 图在 worker 被 LRU 淘汰并经预览/导出冷重拉后，
+    磁盘 sources/ 仍停在旧回执；此时自动保存应走 archive_only 持久化 figureSnapshot
+    （不篡改 sources 活跃标记、不抛 ValueError），重启后凭该快照可直接导 SVG 而无需重跑脚本。
+    """
+    client, root = project
+    source = run_script(client)
+    store = m._svg_storage_root(root)
+    marker = next((store / "sources").glob("*.json"))
+    before_marker = marker.read_bytes()
+
+    patches = []
+    if edited:
+        gid = _title_gid(client, source)
+        patches = [{"gid": gid, "prop": "text", "value": "After LRU respawn"}]
+
+    # 模拟多脚本触发 LRU 淘汰：旧 worker 关闭，但磁盘 sources/ 标记仍停在旧回执
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+
+    # 随后的预览 / PDF 导出冷启动新 safe worker（新回执），但不会调 _materialize_runtime 推进 sources/
+    if respawn_via == "preview_png":
+        preview = client.post(
+            "/api/engine/preview_png", json={"id": source, "patches": patches, "max_px": 256}
+        )
+        assert preview.status_code == 200, preview.data
+    else:
+        pdf_body, _ = output(
+            client, spec(source, scope="original", patches=patches, formats=("pdf",))
+        )
+        assert pdf_body["status"] == "done", pdf_body
+
+    # 确认磁盘 sources/ 确实仍停在旧回执
+    assert marker.read_bytes() == before_marker
+
+    # 自动保存必须归档并落盘 figureSnapshot，而不是因回执不匹配 sources/ 而抛 ValueError
+    saved = client.put("/api/autosave/d_lru", json=document(source, patches))
+    assert saved.status_code == 200, saved.get_json()
+    body = saved.get_json()
+    assert not body.get("svg_snapshot_warnings"), body
+    ref = body["figure_snapshots"]["panel"]
+    assert ref["sourceId"] == source and ref["snapshotId"]
+    disk_panel = client.get("/api/autosave/d_lru").get_json()["canvases"][0]["objects"][0]
+    assert disk_panel["figureSnapshot"] == ref
+    # archive_only 不改写显式运行落下的 sources/ 当前标记
+    assert marker.read_bytes() == before_marker
+
+    # 重启进程后凭落盘的 figureSnapshot 直接导出 SVG，不得再起 worker 重跑脚本
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    m.reset_projects()
+    m.open_project(str(root))
+    monkeypatch.setattr(
+        pool, "get", lambda *a, **k: pytest.fail("archived runtime snapshot reran script")
+    )
+    export_body, outputs = output(
+        client,
+        spec(source, scope="original", patches=patches, formats=("pdf", "svg"), reference=ref),
+    )
+    assert export_body["status"] == "done", export_body
+    # 重启后仍交可编辑文字（#3674 的旁存文字版随归档一起写下）
+    # assert_svg 只认原标题，改过标题的那组直接查新标题仍是 <text>
+    title = "After LRU respawn" if edited else "Source title"
+    data = (Path(export_body["export_dir"]) / outputs["svg"]["name"]).read_bytes()
+    texts = ET.fromstring(data).iter("{http://www.w3.org/2000/svg}text")
+    assert any(title in "".join(t.itertext()) for t in texts)
+
+
 def _drop_kept_text(root):
     """旁存的文字版没了（换过电脑的项目包、旧版本存下的排版）。"""
     kept = m._svg_storage_root(root).parent / svgtextstore.DIRNAME
@@ -2708,6 +2783,43 @@ def test_a_live_figure_of_another_run_lends_no_text(project, monkeypatch):
     assert not _source_title_kept(body, outputs["svg"])
 
 
+@pytest.fixture
+def show_only_project(monkeypatch, request):
+    """只 `plt.show()`、没有任何 savefig 原件的脚本。"""
+    show = SCRIPT.replace('fig.savefig("F.pdf")', "plt.show()")
+    monkeypatch.setitem(globals(), "SCRIPT", show)
+    return request.getfixturevalue("project")
+
+
+@pytest.mark.parametrize("respawn_via", [None, "preview_png", "pdf_export"])
+def test_runtime_panel_archive_exports_without_type3_fonts(show_only_project, respawn_via):
+    """没有 savefig 原件的运行图：存档就是导出成品，字体须按导出口径嵌入（Type 42），回收重拉前后一致。"""
+    from test_export_pdf_fonttype_cjk_math import pdf_font_types
+
+    client, root = show_only_project
+    probe = client.post("/api/registry/probe", json={"script": "plot.py"}).get_json()
+    assert probe["descriptors"][0]["capture_source"] == "pyplot", probe
+    source = probe["descriptors"][0]["asset_id"]
+    if respawn_via is not None:
+        pool.shutdown_all(figures_dir=str(root), wait=True)
+    if respawn_via == "preview_png":
+        preview = client.post(
+            "/api/engine/preview_png", json={"id": source, "patches": [], "max_px": 256}
+        )
+        assert preview.status_code == 200, preview.data
+    elif respawn_via == "pdf_export":
+        body, _ = output(client, spec(source, scope="original", formats=("pdf",)))
+        assert body["status"] == "done", body
+    saved = client.put("/api/autosave/d_fonts", json=document(source, []))
+    assert saved.status_code == 200, saved.get_json()
+    ref = saved.get_json()["figure_snapshots"]["panel"]
+    for scope in ("original", "canvas"):
+        body, outputs = output(client, spec(source, scope=scope, formats=("pdf",), reference=ref))
+        assert outputs["pdf"]["status"] == "done", body
+        subtypes = pdf_font_types(Path(body["export_dir"]) / outputs["pdf"]["name"])
+        assert subtypes and "Type3" not in subtypes, (scope, subtypes)
+
+
 def _save_edited(client, root, title="Edited title"):
     """改标题并保存排版，再做「重启软件」的等价动作：清掉活 worker、重开项目。"""
     source = run_script(client)
@@ -3090,7 +3202,7 @@ def test_cancelling_keeps_killing_the_eps_replay_until_it_is_gone(project, monke
     job = SimpleNamespace(cancelled=True, warnings=[])
     job.check_cancelled = lambda: None
     with m.app.test_request_context(), pytest.raises(pool.WorkerError):
-        with m._eps_replay_session(job, source):
+        with m._replay_session(job, source):
             pytest.fail("the replay should not have been built")
 
 
@@ -3173,3 +3285,552 @@ def test_disk_original_eps_needs_a_confirmed_pairing(project, monkeypatch, reply
     assert outputs["pdf"]["status"] == "done", body
     assert outputs["eps"]["status"] == "failed", body
     assert outputs["eps"]["error"]["code"] == "eps_needs_live_figure", body
+
+
+@pytest.mark.parametrize("scope", ["original", "canvas"])
+def test_evicted_edited_figure_keeps_pdf_png_and_gets_svg_again(project, scope):
+    """带编辑的图没有活会话、也没有归档时（超过常驻上限被淘汰），勾 SVG 不许连累 PDF / PNG。
+
+    PDF / PNG 照「不要 SVG」的路惰性重建，SVG 向同一个刚建好的会话取配对。
+    """
+    client, root = project
+    source = run_script(client)
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    patches = [{"gid": "figure", "prop": "text_box_centering", "value": "glyph"}]
+    value = spec(source, scope=scope, formats=("pdf", "png", "svg"), patches=patches)
+    for _ in range(2):
+        body, outputs = output(client, value)
+        assert body["status"] == "done", body
+        assert {o["status"] for o in outputs.values()} == {"done"}, body
+        assert_svg(body, outputs["svg"], scope=scope, text=True)
+        pool.shutdown_all(figures_dir=str(root), wait=True)
+
+
+@pytest.mark.parametrize("scope", ["original", "canvas"])
+def test_svg_pair_from_another_execution_only_fails_svg(project, monkeypatch, scope):
+    """取配对之前这个会话又跑过一次（回执对不上）：只让 SVG 那一项失败。"""
+    client, root = project
+    source = run_script(client)
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    real = m._serialize_figure_with_worker
+
+    def rerun_before_pairing(*args, **kwargs):
+        if kwargs.get("session") is not None:
+            worker = kwargs["session"][0]
+            worker.last_build_execution_id = worker.last_build_execution_id[::-1]
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(m, "_serialize_figure_with_worker", rerun_before_pairing)
+    patches = [{"gid": "axes_0.lines_0", "prop": "color", "value": "red"}]
+    body, outputs = output(
+        client, spec(source, scope=scope, formats=("pdf", "png", "svg"), patches=patches)
+    )
+    assert body["status"] == "partial", body
+    assert outputs["pdf"]["status"] == outputs["png"]["status"] == "done", body
+    assert outputs["svg"]["error"]["code"] == "svg_snapshot_missing", body
+
+
+@pytest.mark.parametrize("formats", [("pdf", "png"), ("pdf", "png", "svg")])
+def test_evicted_sibling_export_and_saved_version_of_the_same_script(project, formats):
+    """同一脚本两张图：B 没有归档、会话已淘汰，A 改过并保存。一起导出时先 B 后 A。
+
+    勾了 SVG：B 走一次性重放，A 的保存版本仍然有效。只勾 PDF+PNG：B 在池里重建、登记新执行，A 的保存
+    版本随之失效——这是原有行为，这里钉住现状。
+    """
+    client, root = project
+    (root / "plot.py").write_text(
+        SCRIPT + "    fig2, ax2 = plt.subplots(figsize=(3, 2))\n    ax2.plot([1, 0])\n"
+        '    fig2.savefig("G.pdf")\n',
+        encoding="utf-8",
+    )
+    registry = root / "tavotto_registry.json"
+    registry.write_text(
+        registry.read_text(encoding="utf-8").replace('["F"]', '["F", "G"]'), encoding="utf-8"
+    )
+    saved_figure = run_script(client)
+    other = figcapture.runtime_asset_id("plot.py", "G")
+    patches = [{"gid": "axes_0.lines_0", "prop": "color", "value": "red"}]
+    saved = client.post("/api/layouts/x?target=project", json=document(saved_figure, patches))
+    assert saved.status_code == 200, saved.get_json()
+    reference = saved.get_json()["figure_snapshots"]["panel"]
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    glyph = [{"gid": "figure", "prop": "text_box_centering", "value": "glyph"}]
+    body, _ = output(client, spec(other, scope="original", formats=formats, patches=glyph))
+    assert body["status"] == "done", body
+    response = client.post(
+        "/api/export",
+        json=spec(
+            saved_figure,
+            scope="original",
+            formats=formats,
+            patches=patches,
+            reference=reference,
+        ),
+    )
+    body = response.get_json()
+    if "svg" in formats:
+        assert response.status_code == 200 and body["status"] == "done", body
+    else:
+        assert body["code"] == "svg_snapshot_missing", body
+
+
+@pytest.mark.parametrize("scope", ["original", "canvas"])
+def test_svg_never_starts_a_native_figure(project, monkeypatch, scope):
+    client, root = project
+    source = run_script(client)
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    monkeypatch.setattr(
+        m.engine_enginesession,
+        "profile_of",
+        lambda *a, **k: m.engine_enginesession.PROFILE_NATIVE,
+    )
+    monkeypatch.setattr(pool, "get", lambda *a, **k: pytest.fail("native figure was run"))
+    monkeypatch.setattr(pool, "one_shot", lambda *a, **k: pytest.fail("native figure was run"))
+    patches = [{"gid": "axes_0.lines_0", "prop": "color", "value": "red"}]
+    results = []
+    for formats in (("pdf", "png"), ("pdf", "png", "svg")):
+        body = client.post(
+            "/api/export", json=spec(source, scope=scope, formats=formats, patches=patches)
+        ).get_json()
+        results.append((body["status"], body.get("code")))
+    assert results[0] == results[1] and results[0][0] == "failed", results
+
+
+def test_canvas_svg_gap_names_the_figure_that_really_has_it(project, monkeypatch):
+    """同页两张图：A 只是没有现成会话、取不到配对，B 是脚本里的自定义代码。SVG 那一项说 B 的原因。"""
+    client, root = project
+    (root / "custom.py").write_text(
+        CUSTOM_CANVAS_SCRIPT.replace("F.pdf", "H.pdf"), encoding="utf-8"
+    )
+    registry = root / "tavotto_registry.json"
+    value = json.loads(registry.read_text(encoding="utf-8"))
+    value["scripts"]["custom.py"] = {**value["scripts"]["plot.py"], "stems": ["H"]}
+    registry.write_text(json.dumps(value), encoding="utf-8")
+    evicted = run_script(client)
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    probed = client.post("/api/registry/probe", json={"script": "custom.py"})
+    assert probed.status_code == 200, probed.get_json()
+    custom = figcapture.runtime_asset_id("custom.py", "H")
+    monkeypatch.setattr(m, "_replay_may_run", lambda *a: False)
+    request = spec(
+        evicted,
+        scope="canvas",
+        formats=("pdf", "svg"),
+        patches=[{"gid": "axes_0.lines_0", "prop": "color", "value": "red"}],
+    )
+    first = request["canvas"]["objects"][0]
+    request["canvas"]["objects"].insert(0, {**first, "id": custom, "x_mm": 40, "overrides": []})
+    body, outputs = output(client, request)
+    assert outputs["pdf"]["status"] == "done", body
+    error = outputs["svg"]["error"]
+    assert error["code"] == "svg_figure_unavailable", error
+    assert error["params"]["figure"] == custom, error
+
+
+def test_svg_replay_is_only_for_safe_python(project):
+    client, root = project
+    source = run_script(client)
+    assert m._replay_may_run(str(root), "plot.py", [source])
+    assert not m._replay_may_run(str(root), "plot.r", [source])
+
+
+def test_evicted_edited_figure_svg_alone_still_does_not_run_the_script(project, monkeypatch):
+    client, root = project
+    source = run_script(client)
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    monkeypatch.setattr(pool, "get", lambda *a, **k: pytest.fail("SVG alone reran script"))
+    patches = [{"gid": "axes_0.lines_0", "prop": "color", "value": "red"}]
+    response = client.post(
+        "/api/export", json=spec(source, scope="original", formats=("svg",), patches=patches)
+    )
+    assert response.get_json()["code"] == "svg_snapshot_missing", response.get_json()
+
+
+def test_svg_never_starts_an_r_native_figure_again(project, monkeypatch):
+    """R 的图来自用户的脚本进程（native）。进程结束后勾不勾 SVG，都不许再启动脚本，结果也一样。"""
+    from tavotto import security
+    from tavotto.engine import nativesession
+    from test_native_ggplot_capture import _rscript_with_capture_packages
+
+    rscript = _rscript_with_capture_packages()
+    client, root = project
+    (root / "Fig.R").write_text(
+        'cat("run\\n", file = "runs.log", append = TRUE)\n'
+        "p <- ggplot2::ggplot(data.frame(x = 1:3, y = c(1, 3, 2)), ggplot2::aes(x, y)) +\n"
+        '  ggplot2::geom_point() + ggplot2::labs(title = "Signal")\n',
+        encoding="utf-8",
+    )
+    auth = security.SessionState("native-r-svg-test")
+    monkeypatch.setitem(m.app.config, "TAVOTTO_DESKTOP_MODE", True)
+    monkeypatch.setitem(m.app.config, security.STATE_KEY, auth)
+    client = m.app.test_client()
+    client.set_cookie(security.COOKIE_NAME, auth.redeem("native-r-svg-test"))
+    session = None
+    nativesession.REGISTRY.reopen()
+    try:
+        launched = client.post(
+            "/api/native/ggplot2",
+            json={"script": "Fig.R", "object": "p", "frame_pt": [288, 216], "rscript": rscript},
+        )
+        assert launched.status_code == 202, launched.get_json()
+        sid = launched.get_json()["session"]["session_id"]
+        session = nativesession.REGISTRY.get(sid)
+        assert session.wait_for_state({nativesession.BARRIER}, timeout=120)
+        built = client.post(f"/api/native/sessions/{sid}/build")
+        assert built.status_code == 200, built.get_json()
+        (descriptor,) = built.get_json()["descriptors"]
+        figure = descriptor["asset_id"]
+        rendered = client.post("/api/engine/render", json={"id": figure, "patches": []})
+        assert rendered.status_code == 200, rendered.get_json()
+        title = next(
+            e for e in rendered.get_json()["manifest"]["elements"] if e["gid"] == "plot.title"
+        )
+        patches = [
+            {
+                "gid": "plot.title",
+                "identity": title["identity"],
+                "prop": "color",
+                "value": "#ff0000",
+            }
+        ]
+        continued = client.post(f"/api/native/sessions/{sid}/continue")
+        assert continued.status_code == 200, continued.get_json()
+        assert session.wait_for_state(nativesession.TERMINAL_STATES, timeout=60)
+        runs = (root / "runs.log").read_text(encoding="utf-8")
+        assert runs == "run\n"
+        for scope in ("original", "canvas"):
+            results = []
+            for formats in (("pdf",), ("pdf", "svg")):
+                body = client.post(
+                    "/api/export",
+                    json=spec(figure, scope=scope, formats=formats, patches=patches),
+                ).get_json()
+                results.append((body["status"], body.get("code")))
+                assert (root / "runs.log").read_text(encoding="utf-8") == runs, (
+                    scope,
+                    formats,
+                    body,
+                )
+            assert results[0] == results[1], results
+    finally:
+        nativesession.REGISTRY.shutdown_all()
+        nativesession.REGISTRY.reopen()
+
+
+MULTI_STEM_SCRIPT = """import json
+import matplotlib.pyplot as plt
+
+def main():
+    offset = json.load(open("data.json"))["offset"]
+    for stem in ("F", "G"):
+        fig, ax = plt.subplots(figsize=(3, 2))
+        ax.plot([0, 1], [offset, offset + 1])
+        ax.set_title("Source title " + stem)
+        fig.savefig(stem + ".pdf")
+"""
+
+
+def _two_stem_project(client, root):
+    (root / "data.json").write_text('{"offset": 0}', encoding="utf-8")
+    (root / "plot.py").write_text(MULTI_STEM_SCRIPT, encoding="utf-8")
+    registry = root / "tavotto_registry.json"
+    value = json.loads(registry.read_text(encoding="utf-8"))
+    value["scripts"]["plot.py"]["stems"] = ["F", "G"]
+    registry.write_text(json.dumps(value), encoding="utf-8")
+    source = run_script(client)
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    return source, figcapture.runtime_asset_id("plot.py", "G")
+
+
+def test_one_script_runs_once_for_all_its_evicted_figures_in_a_job(project, monkeypatch):
+    """同一作业里两张被淘汰的图出自同一脚本：只跑一遍；前一张的修改不漏到后一张；作业结束就关掉。"""
+    client, root = project
+    first, second = _two_stem_project(client, root)
+    started = _one_shot_spy(monkeypatch)
+    edit = [{"gid": "axes_0.title", "prop": "text", "value": "Only on F"}]
+    request = spec(first, formats=("pdf", "svg"), patches=edit)
+    panel = request["canvas"]["objects"][0]
+    request["canvas"]["objects"].append(
+        {
+            **panel,
+            "id": second,
+            "y_mm": 60,
+            "h_mm": 25,
+            "w_mm": 38,
+            "overrides": [{"gid": "axes_0.lines_0", "prop": "color", "value": "red"}],
+        }
+    )
+    body, outputs = output(client, request)
+    assert {o["status"] for o in outputs.values()} == {"done"}, body
+    svg = assert_svg(body, outputs["svg"], scope="canvas", text=True)
+    text = "".join(ET.fromstring(svg).itertext())
+    assert text.count("Only on F") == 1 and "Source title G" in text, text
+    assert "Source title F" not in text
+    assert len(started) == 1
+    assert not started[0].alive()
+    assert not m._REPLAY_LOCK.locked()
+
+
+def _take(source):
+    with m._replay_session(
+        SimpleNamespace(cancelled=False, check_cancelled=lambda: None), source
+    ) as s:
+        return s[0]
+
+
+@pytest.mark.parametrize("changed", ["plot.py", "data.json"])
+def test_replay_worker_is_not_reused_after_a_dependency_changes(project, changed):
+    client, root = project
+    first, second = _two_stem_project(client, root)
+    with m._replay_scope():
+        worker = _take(first)
+        assert _take(second) is worker
+        path = root / changed
+        text = path.read_text(encoding="utf-8")
+        path.write_text(
+            text.replace('"offset": 0', '"offset": 5')
+            if changed == "data.json"
+            else text + "\n# new\n",
+            encoding="utf-8",
+        )
+        fresh = _take(first)
+        assert fresh is not worker
+        assert not worker.alive() and fresh.alive()
+    assert not fresh.alive() and not m._REPLAY_LOCK.locked()
+
+
+def test_replay_worker_of_another_script_replaces_the_current_one(project):
+    client, root = project
+    first, _ = _two_stem_project(client, root)
+    (root / "other.py").write_text(SCRIPT.replace("F.pdf", "H.pdf"), encoding="utf-8")
+    registry = root / "tavotto_registry.json"
+    value = json.loads(registry.read_text(encoding="utf-8"))
+    value["scripts"]["other.py"] = {**value["scripts"]["plot.py"], "stems": ["H"]}
+    registry.write_text(json.dumps(value), encoding="utf-8")
+    assert client.post("/api/registry/probe", json={"script": "other.py"}).status_code == 200
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    with m._replay_scope():
+        worker = _take(first)
+        other = _take(figcapture.runtime_asset_id("other.py", "H"))
+        assert other is not worker and not worker.alive() and other.alive()
+    assert not other.alive() and not m._REPLAY_LOCK.locked()
+
+
+def test_a_script_that_fails_is_not_run_again_for_the_next_figure(project, monkeypatch):
+    client, root = project
+    first, second = _two_stem_project(client, root)
+    (root / "plot.py").write_text("def main():\n    raise RuntimeError('boom')\n", encoding="utf-8")
+    started = _one_shot_spy(monkeypatch)
+    with m._replay_scope():
+        for source in (first, second):
+            with pytest.raises(pool.WorkerError):
+                _take(source)
+    assert len(started) == 1 and not m._REPLAY_LOCK.locked()
+
+
+HELPER_SCRIPT = """import json
+import matplotlib.pyplot as plt
+import helper
+
+def main():
+    offset = json.load(open("data.json"))["offset"] + helper.SHIFT
+    fig, ax = plt.subplots(figsize=(3, 2))
+    ax.plot([0, 1], [offset, offset + 1])
+    fig.savefig("F.pdf")
+
+def other():
+    main()
+"""
+
+
+def _replay_take(source):
+    job = SimpleNamespace(cancelled=False, check_cancelled=lambda: None)
+    with m._replay_session(job, source) as session:
+        return session[0]
+
+
+def _change_helper(root, monkeypatch):
+    (root / "helper.py").write_text("SHIFT = 20\n", encoding="utf-8")
+
+
+def _change_environment(root, monkeypatch):
+    runenv.write(root, runenv.clean(set_vars={"DATASET": "b"}))
+
+
+def _change_entry(root, monkeypatch):
+    path = root / "tavotto_registry.json"
+    value = json.loads(path.read_text(encoding="utf-8"))
+    value["scripts"]["plot.py"]["entry"] = "other"
+    path.write_text(json.dumps(value), encoding="utf-8")
+    m.reset_projects()
+    m.open_project(str(root))
+
+
+def _change_arguments(root, monkeypatch):
+    config = runconfig.put(root, "plot.py", ["--dataset", "b"])
+    runconfig.set_default(root, "plot.py", config.id)
+
+
+def _change_data(root, monkeypatch):
+    (root / "data.json").write_text('{"offset": 5}', encoding="utf-8")
+
+
+def _change_interpreter(root, monkeypatch):
+    python, _ = pool.resolve_worker_python(str(root), script="plot.py")
+    monkeypatch.setattr(pool, "resolve_worker_python", lambda *a, **k: (python, "system"))
+
+
+def _change_sandbox(root, monkeypatch):
+    workdir.set_mode(root, workdir.MODE_PROJECT)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        _change_helper,
+        _change_environment,
+        _change_entry,
+        _change_arguments,
+        _change_data,
+        _change_interpreter,
+        _change_sandbox,
+    ],
+    ids=lambda f: f.__name__.removeprefix("_change_"),
+)
+def test_replay_worker_is_not_reused_once_the_figure_is_stale(project, monkeypatch, change):
+    client, root = project
+    (root / "helper.py").write_text("SHIFT = 1\n", encoding="utf-8")
+    (root / "data.json").write_text('{"offset": 0}', encoding="utf-8")
+    (root / "plot.py").write_text(HELPER_SCRIPT, encoding="utf-8")
+    run_script(client)
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    # 磁盘原件：运行配置是项目此刻的默认（runtime 素材的配置冻结在 id 里）
+    (root / "F.pdf").write_bytes(b"%PDF-1.4\n")
+    with m._replay_scope():
+        worker = _replay_take("F.pdf")
+        assert _replay_take("F.pdf") is worker
+        change(root, monkeypatch)
+        assert _replay_take("F.pdf") is not worker
+        assert not worker.alive()
+
+
+@pytest.mark.parametrize("formats", [("pdf",), ("pdf", "png", "svg")])
+def test_a_pending_style_change_never_runs_a_disk_figures_script(project, monkeypatch, formats):
+    client, root = project
+    run_script(client)
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    (root / "F.pdf").write_bytes(b"%PDF-1.4\n")
+    journal = scriptstyle._journal_for(root.resolve(), "plot.py")
+    journal.parent.mkdir(parents=True, exist_ok=True)
+    journal.write_text("{}", encoding="utf-8")
+    started = _one_shot_spy(monkeypatch)
+    monkeypatch.setattr(pool, "get", lambda *a, **k: pytest.fail("ran a refused script"))
+    patches = [{"gid": "axes_0.lines_0", "prop": "color", "value": "red"}]
+    body = client.post(
+        "/api/export", json=spec("F.pdf", scope="original", formats=formats, patches=patches)
+    ).get_json()
+    assert body["status"] == "failed" and "awaiting recovery" in json.dumps(body), body
+    assert not started
+
+
+def _unseen_project(client, root, body):
+    (root / "plot.py").write_text(
+        "import matplotlib.pyplot as plt\n\ndef main():\n"
+        "    fig, ax = plt.subplots(figsize=(3, 2))\n"
+        + "".join(f"    {line}\n" for line in body.split("\n"))
+        + '    ax.plot([0, 1], [0, 1])\n    fig.savefig("F.pdf")\n',
+        encoding="utf-8",
+    )
+    source = run_script(client)
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    return source
+
+
+@pytest.mark.parametrize("how", ["absolute", "relative", "os_open", "listing", "module"])
+def test_replay_worker_is_not_reused_after_an_input_outside_the_project_changes(
+    project, tmp_path, how
+):
+    client, root = project
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    data = shared / "data.csv"
+    data.write_text("1\n", encoding="utf-8")
+    (shared / "outside_helper.py").write_text("SHIFT = 1\n", encoding="utf-8")
+    body = {
+        "absolute": f"open({str(data)!r}).read()",
+        "relative": 'open("../shared/data.csv").read()',
+        "os_open": f"import os\nos.close(os.open({str(data)!r}, os.O_RDONLY))",
+        "listing": f"import os\nos.listdir({str(shared)!r})",
+        "module": f"import sys\nsys.path.append({str(shared)!r})\nimport outside_helper",
+    }[how]
+    if how == "relative":
+        # 沙盒的只读回退不出项目：相对路径读到项目外只在「脚本目录里运行」时成立
+        workdir.set_mode(root, workdir.MODE_PROJECT)
+    source = _unseen_project(client, root, body)
+    old = time.time() - 60
+    for path in shared.iterdir():
+        os.utime(path, (old, old))
+    with m._replay_scope():
+        worker = _replay_take(source)
+        assert _replay_take(source) is worker
+        if how == "listing":
+            (shared / "new.csv").write_text("2\n", encoding="utf-8")
+        else:
+            target = shared / "outside_helper.py" if how == "module" else data
+            target.write_text("SHIFT = 222\n", encoding="utf-8")
+        assert _replay_take(source) is not worker
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        'import subprocess, sys\nsubprocess.run([sys.executable, "-c", ""])',
+        'import socket\ntry:\n    socket.getaddrinfo("localhost", 80)\nexcept OSError:\n    pass',
+        "import h5py",
+    ],
+    ids=["subprocess", "network", "native_io"],
+)
+def test_replay_worker_is_not_reused_when_an_input_cannot_be_checked(project, body):
+    client, root = project
+    # 不装 h5py 也要能测「载入了 C 层读文件的库」这条
+    (root / "h5py.py").write_text("", encoding="utf-8")
+    source = _unseen_project(client, root, body)
+    with m._replay_scope():
+        worker = _replay_take(source)
+        assert _replay_take(source) is not worker
+        assert not worker.alive()
+
+
+@pytest.mark.parametrize("copy", [False, True], ids=["in_place", "project_copy"])
+def test_build_replies_carry_no_paths_and_project_data_is_still_checked(
+    project, tmp_path, monkeypatch, copy
+):
+    """脚本读过的绝对路径只留在引擎里；在项目副本里运行时依赖照样认得出项目里的改动。"""
+    client, root = project
+    if copy:
+        monkeypatch.setenv("TAVOTTO_PROJECT_COPY", "1")
+    outside = tmp_path / "shared.csv"
+    outside.write_text("1\n", encoding="utf-8")
+    (root / "data.json").write_text('{"offset": 0}', encoding="utf-8")
+    source = _unseen_project(
+        client, root, f'open("data.json").read()\nopen({str(outside)!r}).read()'
+    )
+    replies = []
+    real = pool._remember_build_response
+
+    def remember(worker, response):
+        real(worker, response)
+        replies.append(json.dumps(response, ensure_ascii=False))
+
+    monkeypatch.setattr(pool, "_remember_build_response", remember)
+    old = time.time() - 60
+    for path in (outside, root / "data.json"):
+        os.utime(path, (old, old))
+    with m._replay_scope():
+        worker = _replay_take(source)
+        assert (worker.replica is not None) is copy
+        assert _replay_take(source) is worker
+        (root / "data.json").write_text('{"offset": 5}', encoding="utf-8")
+        assert _replay_take(source) is not worker
+    assert replies
+    assert all("replay_inputs" not in reply and "shared.csv" not in reply for reply in replies)

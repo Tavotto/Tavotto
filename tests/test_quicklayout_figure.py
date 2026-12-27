@@ -247,6 +247,61 @@ elif mode == "offset":  # 逐份补丁应用，回某个文字的锚点与外框
         e = next(e for e in r(patches)["manifest"]["elements"] if e["gid"] == "axes_0.texts_0")
         out.append({k: e[k] for k in ("anchor", "bbox", "offset_pt")})
     print(json.dumps(jsonable(out)))
+elif mode == "compact":
+    from tavotto.engine import quicklayout as ql, quicklayoutfig as geom
+
+    def figure():
+        fig = plt.figure(figsize=(100/25.4, 60/25.4))
+        for i, left in enumerate((.14, .61)):
+            ax = fig.add_axes([left, .20, .30, .50])
+            ax.plot([0, .5, 1], [1, 0, 1])
+            ax.set(xticks=[0, .5, 1], yticks=[0, .5, 1], aspect="equal")
+            ax.tick_params(labelsize=7)
+            fig.text(.001 + i*.47, .84, "ab"[i], fontsize=8, weight="bold")
+        return fig
+
+    def boxes(m):
+        return {e["gid"]:e.get("bbox") for e in m["elements"]}
+
+    def info(fig):
+        return [(ax.get_xlim(), ax.get_ylim(), ax.get_aspect(),
+                ax.get_xticks().tolist(), ax.get_yticks().tolist(),
+                ax.lines[0].get_xydata().tolist()) for ax in fig.axes]
+
+    fig = figure()
+    r = render_of(fig)
+    p = ql.Panel(key="k", rel_id="grid.pdf", base=[], box=[0, 0, 100, 60], render=r)
+    ql._render(p, [])
+    source, state = p.manifest, info(fig)
+    had = ql._clashes(source)
+    ql._translate_compound(p, had)
+    moved = list(p.patches)
+    ql._translate_compound(p, had)
+    after = geom.analyze(p.manifest)
+    cold = render_of(figure())(moved)
+    out = {"before":ql._ink(source), "after":ql._ink(p.manifest),
+           "same":info(fig)==state, "stable":moved==p.patches,
+           "warnings":cold["warnings"], "replay":boxes(p.manifest)==boxes(cold["manifest"]),
+           "fresh":len(ql._fresh(ql._clashes(p.manifest), had)),
+           "letters":[lab.letter for lab in after.numbering], "patches":moved}
+    undo = r([])
+    redo = r(moved)
+    out.update(undo=boxes(source)==boxes(undo["manifest"]),
+               redo=boxes(cold["manifest"])==boxes(redo["manifest"]))
+    print(json.dumps(jsonable(out)))
+elif mode == "pads":
+    from matplotlib.transforms import ScaledTranslation
+    fig, axes = plt.subplots(2, 3)
+    for ax in axes.flat:
+        ax.set_yticks([0, 1, 2])
+    axes[0, 1].yaxis.tick_right()
+    axes[0, 2].tick_params(axis="y", pad=6)
+    axes[1, 0].yaxis.get_major_ticks()[1].set_pad(5)
+    digit = axes[1, 1].get_yticklabels()[1]
+    digit.set_transform(digit.get_transform()+ScaledTranslation(.035, 0, fig.dpi_scale_trans))
+    axes[1, 2].get_yticklabels()[1].set_x(-.05)
+    m = render_of(fig)([])["manifest"]
+    print(json.dumps({e["gid"]:e.get("tick_pad_pt") for e in m["elements"] if e["role"]=="ticks"}))
 elif mode == "projection":
     from tavotto.engine import quicklayout as ql
     def figure():
@@ -1423,6 +1478,30 @@ def solver(payload):
     else:
         assert len(changes) == 1 and 2 < changes[0]["value"] < 8
         assert not remaining
+
+
+@needs_worker
+def test_a_real_pair_can_move_inside_the_edge_without_rearranging_its_axes():
+    result = _run("compact")
+    assert result["before"][0] * 100 < quicklayout.EDGE_MIN_MM
+    assert result["after"][0] * 100 == pytest.approx(quicklayout.FRAME_PAD_MM, abs=0.02)
+    assert result["letters"] == [0, 1]
+    assert result["same"] and result["replay"] and result["stable"]
+    assert result["undo"] and result["redo"]
+    assert not result["warnings"] and not result["fresh"]
+    assert {(p["gid"], p["prop"]) for p in result["patches"]} == {
+        ("axes_0", "position"),
+        ("axes_1", "position"),
+        ("fig.texts_0", "pos_frac"),
+        ("fig.texts_1", "pos_frac"),
+    }
+
+
+@needs_worker
+def test_only_plain_y_ticks_advertise_their_distance():
+    pads = _run("pads")
+    assert [pads[f"axes_{i}.yticks"] for i in range(6)] == [3.5, 3.5, 6, None, None, None]
+    assert [pads[f"axes_{i}.xticks"] for i in range(6)] == [3.5] * 6
 
 
 @needs_worker
