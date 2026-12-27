@@ -44,7 +44,9 @@ def prune(store: Path) -> None:
 
 
 def put(store: Path, outline: bytes, text: bytes) -> None:
-    """轮廓版已经入档之后调用。同一份轮廓版只留最新的一份文字版。"""
+    """轮廓版已经入档之后调用，外面要持有存档的锁（`svgstore.keep_text`）。
+
+    同一份轮廓版只留最新的一份文字版；先发布新件再删旧件，写不下时旧件仍可用。"""
     if not 0 < len(text) <= MAX_BYTES:
         return
     directory = Path(store).parent / DIRNAME
@@ -52,14 +54,16 @@ def put(store: Path, outline: bytes, text: bytes) -> None:
         raise ValueError("unsafe Figure text directory")
     directory.mkdir(exist_ok=True)
     prune(store)
-    key, total = _sha(outline), len(text)
-    for path, owner, _text in _entries(store):
-        if owner == key:
+    key = _sha(outline)
+    target = directory / f"{key}.{_sha(text)}.svg"
+    entries = _entries(store)
+    others = sum(path.lstat().st_size for path, owner, _text in entries if owner != key)
+    if others + len(text) > MAX_TOTAL_BYTES:
+        return
+    atomicio.write_bytes(target, text, mode=0o600)
+    for path, owner, _text in entries:
+        if owner == key and path != target:
             path.unlink(missing_ok=True)
-        else:
-            total += path.lstat().st_size
-    if total <= MAX_TOTAL_BYTES:
-        atomicio.write_bytes(directory / f"{key}.{_sha(text)}.svg", text, mode=0o600)
 
 
 def get(store: Callable[[], Path], outline: bytes) -> bytes | None:

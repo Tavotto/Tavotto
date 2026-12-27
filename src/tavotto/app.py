@@ -6002,13 +6002,13 @@ def _save_svg_snapshot(
 
 def _keep_svg_text(frozen, root, outline: bytes) -> None:
     """同一次绘制的文字版旁存一份（`engine/svgtextstore`）；存不下不影响存档。"""
-    from .engine import svgtextstore
+    from .engine import svgstore
     from .rendercore.sources import read_frozen
 
     try:
         text = frozen.svg_text_representation()
         if text is not None:
-            svgtextstore.put(_svg_storage_root(root), outline, read_frozen(text))
+            svgstore.keep_text(_svg_storage_root(root), outline, read_frozen(text))
     except Exception:  # noqa: BLE001 — 文字版是附带品
         LOG.info("Cannot keep the editable-text SVG of a Figure snapshot", exc_info=True)
 

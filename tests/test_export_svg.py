@@ -2554,6 +2554,61 @@ def test_kept_text_is_dropped_with_its_archived_outlines(tmp_path, monkeypatch):
     assert not list(directory.iterdir())
 
 
+def _text_store(tmp_path, *outlines):
+    store = tmp_path / "figure_snapshots"
+    (store / "blobs").mkdir(parents=True)
+    for data in outlines:
+        (store / "blobs" / (hashlib.sha256(data).hexdigest() + ".svg")).write_bytes(data)
+    return store
+
+
+@pytest.mark.parametrize("reason", ["disk-full", "over-budget"])
+def test_a_failed_rewrite_keeps_the_previous_kept_text(tmp_path, monkeypatch, reason):
+    store = _text_store(tmp_path, b"one")
+    svgtextstore.put(store, b"one", b"<svg>1</svg>")
+    if reason == "disk-full":
+
+        def refuse(*args, **kwargs):
+            raise OSError(errno.ENOSPC, "full")
+
+        monkeypatch.setattr(svgtextstore.atomicio, "write_bytes", refuse)
+        with pytest.raises(OSError):
+            svgtextstore.put(store, b"one", b"<svg>new</svg>")
+    else:
+        monkeypatch.setattr(svgtextstore, "MAX_TOTAL_BYTES", 4)
+        svgtextstore.put(store, b"one", b"<svg>new</svg>")
+    assert svgtextstore.get(lambda: store, b"one") == b"<svg>1</svg>"
+
+
+def test_two_writers_share_one_budget(tmp_path, monkeypatch):
+    """清点与写入在同一把锁里：第二个写入方等第一个写完才清点，总量不会一起超。"""
+    import threading
+
+    store = _text_store(tmp_path, b"one", b"two")
+    monkeypatch.setattr(svgtextstore, "MAX_TOTAL_BYTES", 20)
+    write, inside, release = svgtextstore.atomicio.write_bytes, threading.Event(), threading.Event()
+
+    def slow(path, *args, **kwargs):
+        inside.set()
+        release.wait(5)
+        return write(path, *args, **kwargs)
+
+    monkeypatch.setattr(svgtextstore.atomicio, "write_bytes", slow)
+    writers = [
+        threading.Thread(target=svgstore.keep_text, args=(store, name, b"<svg>text</svg>"))
+        for name in (b"one", b"two")
+    ]
+    writers[0].start()
+    assert inside.wait(5)
+    writers[1].start()
+    writers[1].join(0.2)
+    assert writers[1].is_alive()
+    release.set()
+    for writer in writers:
+        writer.join(10)
+    assert len(list((tmp_path / svgtextstore.DIRNAME).glob("*.svg"))) == 1
+
+
 @pytest.mark.parametrize("code", [errno.ENOSPC, errno.EACCES], ids=["disk-full", "read-only"])
 def test_a_text_variant_that_cannot_be_written_leaves_save_and_export_working(
     project, monkeypatch, code

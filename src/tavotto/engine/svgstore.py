@@ -276,6 +276,13 @@ def _guard(root: Path):
         _LOCK.release()
 
 
+def keep_text(storage_root: Path, outline: bytes, text: bytes) -> None:
+    """旁存一份可编辑文字版（`svgtextstore`）；与存档的写入、回收同一把跨进程锁。"""
+    root = _root(create=True, storage_root=storage_root)
+    with _guard(root):
+        svgtextstore.put(root, outline, text)
+
+
 def _artifact(payload, identity: dict, kind: str) -> dict:
     if not isinstance(payload, dict):
         raise ValueError("missing Figure source artifact")
