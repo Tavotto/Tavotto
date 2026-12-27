@@ -10,11 +10,22 @@ export type OriginNotSaved = {
   page: string | null
   gid: string | null
   prop: string
-  kind: 'data' | 'style'
+  /** `setting`：图表自身的设置（不是某个图元的属性），`prop` 是它在图表模型里的键 */
+  kind: 'data' | 'style' | 'setting'
   wanted: unknown
   actual: unknown
   reason: string
 }
+
+/** 「连接数据」里叫得出名字的图表设置；其余按「页面外观」说 */
+const SETTING_NAMES = {
+  radius: 'chartBind.sectorRadius',
+  hole_fraction: 'chartBind.ringHole',
+  ring_gap: 'chartBind.ringGap',
+  sweep_angle: 'chartBind.sectorSweep',
+  min_label_percent: 'chartBind.minSectorLabelPercent',
+  colors: 'chartBind.rootPalette',
+} as const
 
 /** 一句话里最多点名几项；超过就只说总数，名字在「详情」里逐行给 */
 const NAMED = 3
@@ -34,7 +45,10 @@ export function originNotSavedMessage(
 ) {
   const name = (entry: OriginNotSaved) => {
     let item: string
-    if (entry.kind === 'data') {
+    if (entry.kind === 'setting') {
+      const known = SETTING_NAMES[entry.prop as keyof typeof SETTING_NAMES]
+      item = known ? t(known, { ns: 'workspace' }) : t('topbar.originPageAppearance', { ns: 'workspace' })
+    } else if (entry.kind === 'data') {
       // `Book2_D[0:8]` 是同一列的行段：界面只说列名
       const column = entry.gid?.replace(/\[.*\]$/, '')
       item = column ? t('topbar.originDataColumn', { ns: 'workspace', column }) : t('topbar.originWorksheet', { ns: 'workspace' })
@@ -56,9 +70,9 @@ export function originNotSavedMessage(
   // 一项没写进去，图上别的值（刻度、位置、内部绑定）往往跟着不同：只点用户改过的项。
   // 后端保证至少有一项不是跟着变的。
   const said = entries.filter(e => e.reason !== 'follows')
-  const names = (kind: OriginNotSaved['kind']) => [...new Set(said.filter(e => e.kind === kind).map(name))]
-  const data = names('data')
-  const style = names('style')
+  const names = (data: boolean) => [...new Set(said.filter(e => (e.kind === 'data') === data).map(name))]
+  const data = names(true)
+  const style = names(false)
   const all = [...data, ...style]
   const join = (items: string[], opens: boolean) =>
     items.map((item, i) => (opens && i === 0 ? item : midSentence(item))).join(t('topbar.originListJoin', { ns: 'workspace' }))

@@ -92,4 +92,12 @@ describe('originNotSavedMessage', () => {
     expect(en).toContain(', horizontal')
     setLocale('zh-CN')
   })
+
+  it('names a chart setting as the data dialog does, and one without a name as the page look', () => {
+    setLocale('zh-CN')
+    const setting = (prop: string) => entry({ gid: 'pie', prop, kind: 'setting' })
+    expect(say([setting('min_label_percent')])).toBe('标签下限可能无法在工程文件中准确显示。')
+    expect(say([setting('tick_marks')])).toContain('页面外观')
+    expect(formatMessage(originNotSavedMessage([setting('ring_gap')], () => manifest, 1, true).message)).toBe('未写入：环间距。')
+  })
 })

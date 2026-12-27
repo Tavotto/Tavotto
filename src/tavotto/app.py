@@ -3532,10 +3532,33 @@ def _save_origin_pages(pages, original, left_out):
         _assert_origin_of_panel(project, body, embedded)
         displayed.append((index, body, hot, embedded))
 
+    def read_today(body, hot, embedded):
+        """The page as today's reader sees the source, or ``None``."""
+        ref = body["origin_source"]
+        view = ref.get("page")
+        if "layer" in ref:
+            from .engine import originlayers
+
+            view = originlayers.LayerView(view, ref["layer"])
+        try:
+            _, state, *_ = _origin_render(
+                original,
+                hot.chart["model"]["engine"],
+                view,
+                **originreplay.annotation_options(embedded.model),
+            )
+        except probing:
+            LOG.warning("Origin copy page cannot be read again", exc_info=True)
+            return None
+        return {"model": state["model"], "binding": state["binding"]}
+
     combined = originwrite.ProjectEdits()
     plans, outcomes = [], []
     for index, body, hot, embedded in displayed:
         name = body["origin_source"].get("page")
+        items = originsoftsave.changes(
+            body, embedded, functools.partial(read_today, body, hot, embedded)
+        )
         hints, declared = [], {}
 
         accepted = {}
@@ -3549,6 +3572,7 @@ def _save_origin_pages(pages, original, left_out):
             declared=declared,
             accepted=accepted,
             name=name,
+            items=items,
         ):
             try:
                 reduced = originsoftsave.without(body, embedded, dropped)
@@ -3601,7 +3625,7 @@ def _save_origin_pages(pages, original, left_out):
                         ],
                     ):
                         return None, "unsupported"
-                kept = [i for i in originsoftsave.changes(body, embedded) if i not in dropped]
+                kept = [i for i in items if i not in dropped]
                 if originsoftsave.vanished(hot.manifest, manifest, kept):
                     return None, "unsupported"
             except originwrite.SharedRecordConflict:
@@ -3621,7 +3645,6 @@ def _save_origin_pages(pages, original, left_out):
         def probe(dropped, index=index, body=body, attempt=attempt):
             return twice(index, body, functools.partial(attempt, dropped))
 
-        items = originsoftsave.changes(body, embedded)
         result, _ = probe([])
         dropped, reasons = [], {}
         if result is None and items:
@@ -3638,7 +3661,7 @@ def _save_origin_pages(pages, original, left_out):
             plans.append(plan)
             reading, clamped = next(v for k, v in accepted.items() if set(k) == set(dropped))
             dropped = [*dropped, *clamped]
-        outcomes.append((index, name, body, hot, embedded, plan, dropped, reasons, reading))
+        outcomes.append((index, name, body, hot, embedded, plan, dropped, reasons, reading, items))
 
     candidate = combined.apply(original)
     previews, sibling_previews = dict.fromkeys((p.name for p in plans), "unchanged"), {}
@@ -3655,7 +3678,7 @@ def _save_origin_pages(pages, original, left_out):
             candidate = combined.apply(original)
             previews = dict.fromkeys((p.name for p in plans), "retained")
 
-    def damaged(index, name, body, hot, embedded, plan, dropped, reasons, reading):
+    def damaged(index, name, body, hot, embedded, plan, dropped, reasons, reading, items):
         """Whether the final bytes hold something no accepted page or original does."""
         try:
             dataset, manifest, _, captions = twice(
@@ -3717,14 +3740,14 @@ def _save_origin_pages(pages, original, left_out):
         candidate, plans, sibling_previews = original, [], {}
         previews = {}
         outcomes = [
-            (i, name, body, hot, emb, None, originsoftsave.changes(body, emb), {}, None)
-            for i, name, body, hot, emb, *_ in outcomes
+            (i, name, body, hot, emb, None, items, {}, None, items)
+            for i, name, body, hot, emb, *_, items in outcomes
         ]
     for body in pages:
         previews.setdefault(body["origin_source"].get("page"), "unchanged")
 
     not_saved, unwritten = [], []
-    for index, name, body, hot, embedded, plan, dropped, reasons, _ in outcomes:
+    for index, name, body, hot, embedded, plan, dropped, reasons, _, asked in outcomes:
         differences = []
         try:
             dataset, manifest, svg, captions = twice(
@@ -3737,9 +3760,8 @@ def _save_origin_pages(pages, original, left_out):
             _raise_origin_redraw_failure(exc, name)
             # The page itself cannot be reread: every change of it is unsaved.
             LOG.warning("Origin copy page cannot be compared", exc_info=True)
-            dropped = originsoftsave.changes(body, embedded)
+            dropped = asked
             differences = [originsoftsave.appearance()]
-        asked = originsoftsave.changes(body, embedded)
         if asked and set(asked) <= set(dropped):
             unwritten.append(name)
         entries = originsoftsave.report(
@@ -3750,9 +3772,7 @@ def _save_origin_pages(pages, original, left_out):
             reasons=reasons,
             changed={(item[1], item[2]) for item in asked if item[0] == "style"},
         )
-        # A setting of the chart itself (ring hole, bin width) is a change too.
-        model = (body.get("chart") or {}).get("model", embedded.model)
-        changed = bool(asked) or model != embedded.model
+        changed = bool(asked)
         # Nothing to report on a page without changes that writes nothing: an older
         # panel, or a view of data another page changed, only looks different.
         if not changed and (plan is None or not (plan.edits.records or plan.edits.slots)):
