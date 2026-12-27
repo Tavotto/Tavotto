@@ -1,4 +1,6 @@
 // T-005：画布角标「用脚本重画」——用户点了才重画；与进图内编辑同一套准入与对照确认，成功后画布 == 导出
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
 import { EngineError } from '@/lib/api'
@@ -12,6 +14,8 @@ import { usePngAdmissionMemory } from './pngAdmissionMemory'
 import { useSourceBackedReview } from './sourceBackedReview'
 import { registerDialogOpen, useDialogLayerStore } from './dialogLayerStore'
 import { useRenderStore } from './renderStore'
+import { useScriptInputStore } from './scriptInputStore'
+import { ScriptInputDialog } from '@/components/ScriptInputDialog'
 import { enterElementEdit, redrawWithScript, reviewSourceBackedPanel } from './actions'
 import { renderTargets } from '@/hooks/useEngineSync'
 import { setCurrentProjectId } from '@/lib/session'
@@ -84,7 +88,8 @@ beforeEach(async () => {
   useSelectionStore.getState().clear(); useAssetStore.setState({ byId: {} }); setCurrentProjectId('A')
   await seed()
   useEnvStore.getState().resetProject(); usePngAdmissionMemory.getState().clear(); review().clear()
-  useDialogLayerStore.setState({ open: 0, epoch: 0 })
+  useDialogLayerStore.setState({ open: 0, epoch: 0, tag: null })
+  useScriptInputStore.getState().clear()
 })
 
 describe('redrawOffered：画布上挂的是有脚本的位图原件', () => {
@@ -328,5 +333,109 @@ describe('redrawWithScript', () => {
     } finally {
       closeExisting()
     }
+  })
+
+  /** 真挂上 `ScriptInputDialog`：它经 `ui/Dialog` 自己登记模态，与产品里的路径同一条 */
+  async function withScriptInputDialog(run: () => Promise<void>) {
+    ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+    const host = document.body.appendChild(document.createElement('div'))
+    const root = createRoot(host)
+    act(() => root.render(createElement(ScriptInputDialog)))
+    try {
+      await run()
+    } finally {
+      act(() => root.unmount())
+      host.remove()
+    }
+  }
+  const ask = (id: string, script: string) =>
+    act(() => useScriptInputStore.getState().onRequested({
+      id, script, index: 0, input_kind: 'input', prompt: '?', stdout_tail: '',
+    }))
+  const answered = (id: string) => act(() => useScriptInputStore.getState().onClosed(id))
+
+  /** 第二次渲染（来源驱动档）停住，等用例放行 */
+  function holdRender() {
+    const held = { release: undefined as undefined | (() => void) }
+    render.mockImplementationOnce(async () => { throw refused('source_mismatch') })
+    render.mockImplementationOnce(() => new Promise((resolve) => {
+      held.release = () => resolve({
+        ...base(),
+        artifact_source: sourceEcho(SCRIPT_BACKED_SOURCE_POLICY),
+        source_backed: verdictBody(),
+      })
+    }))
+    return held
+  }
+
+  it('本次重画的脚本自己要输入：输入框不算让位，答完后照常弹出对照确认', async () => {
+    await withScriptInputDialog(async () => {
+      const held = holdRender()
+      const pending = redrawWithScript('p')
+      await vi.waitFor(() => expect(held.release).toBeTypeOf('function'))
+      ask('q1', 'figure.py')
+      expect(useDialogLayerStore.getState().open).toBe(1)
+      expect(artifactEntryPending('p')).toBe(true)
+      answered('q1')
+      // 同一脚本再问一次（输入框关了又开）同样算自己的
+      ask('q2', 'figure.py')
+      expect(artifactEntryPending('p')).toBe(true)
+      answered('q2')
+      held.release!()
+      await vi.waitFor(() => expect(review().request?.mode).toBe('adopt'))
+      review().answer(true)
+      expect(await pending).toBe(true)
+      expect(P().showsRedraw).toBe(true)
+    })
+  })
+
+  it.each([
+    ['另一个脚本的输入框弹出来', false],
+    ['自己的问答完后，同一个框直接换成另一个脚本的问', true],
+  ])('%s：照样让位', async (_name, ownFirst) => {
+    await withScriptInputDialog(async () => {
+      const held = holdRender()
+      const before = structuredClone(P())
+      const pending = redrawWithScript('p')
+      await vi.waitFor(() => expect(held.release).toBeTypeOf('function'))
+      if (ownFirst) ask('mine', 'figure.py')
+      ask('other', 'other.py')
+      if (ownFirst) {
+        expect(artifactEntryPending('p')).toBe(true)
+        answered('mine')
+        expect(useDialogLayerStore.getState().open).toBe(1)
+      }
+      expect(artifactEntryPending('p')).toBe(false)
+      held.release!()
+      expect(await pending).toBe(false)
+      expect(review().request).toBeNull()
+      expect(P()).toEqual(before)
+    })
+  })
+
+  it('重新对照途中脚本要输入：同样不让位', async () => {
+    const adopt = redrawWithScript('p')
+    await vi.waitFor(() => expect(review().request?.mode).toBe('adopt'))
+    review().answer(true)
+    expect(await adopt).toBe(true)
+    world.sha = '2'.repeat(64)
+    await withScriptInputDialog(async () => {
+      let release!: () => void
+      render.mockImplementationOnce(() => new Promise((resolve) => {
+        release = () => resolve({
+          ...base(),
+          artifact_source: sourceEcho(SCRIPT_BACKED_SOURCE_POLICY),
+          source_backed: verdictBody(),
+        })
+      }))
+      const pending = reviewSourceBackedPanel('p')
+      await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+      ask('q1', 'figure.py')
+      answered('q1')
+      release()
+      await vi.waitFor(() => expect(review().request?.mode).toBe('changed'))
+      review().answer(true)
+      expect(await pending).toBe(true)
+    })
   })
 })

@@ -15,6 +15,7 @@ import { msg, t, type UiMessage } from '@/i18n'
 import { classifyArtifactFailure, classifyArtifactReason, isDefiniteRefusal, sourceBackedEligible, type ArtifactFailure } from '@/lib/artifactReason'
 import { registerReconstructionNotifier, registerSourceBackedReviewRunner, runSourceBackedReview, sourceReviewOwner, useSourceBackedReview } from '@/store/sourceBackedReview'
 import { useDialogLayerStore } from '@/store/dialogLayerStore'
+import { useScriptInputStore } from '@/store/scriptInputStore'
 import { pngAdmitOwner, pngIdentityOf, pngRefusalOf, runPngRebuild, usePngAdmissionMemory } from '@/store/pngAdmissionMemory'
 import { ENSURE_TIMEOUT_MS, pdfFontFactsOf, pdfRedrawHeld, pdfRedrawSettled, pdfFactsKey, usePdfFontFacts } from '@/store/pdfFontFacts'
 import { watchUnqueuedTrial } from '@/store/previewQueue'
@@ -2805,32 +2806,48 @@ function admitPngEntrySingleFlight(panel: PanelObject, leftTab: 'elements' | 'ke
   return promise
 }
 
+/** 这块面板重画时跑的脚本（与 `script.input_requested` 的 `script` 同一口径） */
+const renderedScript = (panel: PanelObject) => panel.script ?? useAssetStore.getState().byId[panel.fileId]?.script
+
 /**
  * 后台 PNG 准入 / 重画核对等待期间监听新打开的模态对话框（如导出、设置、样式）。
  * 一旦用户在异步渲染完成前打开了新模态，本次尝试按上下文失效静默让位：
  * 不把对照确认框压到当前对话框之上，也不因为让位而弹出误导性的拒绝提示。
  * 自身即将打开对照框或环境确认框前调用 `enterOwnDialog()` 豁免。
+ * 本次渲染的脚本 `input()` / `getpass()` 弹出的输入框（ADR 0099，经 SSE 打开）也是自己的框；
+ * 别的脚本（或 native 会话）的问照样让位，包括同一个框里队首换成了它。
  */
-function watchDialogInterruption(onInterrupt?: () => void) {
+function watchDialogInterruption(script: string | null | undefined, onInterrupt?: () => void) {
   let prevOpen = useDialogLayerStore.getState().open
   let ownDialog = false
   let interrupted = false
+  const askedBefore = new Set(useScriptInputStore.getState().queue.map((q) => q.id))
+  const ownQuestion = () => {
+    const head = useScriptInputStore.getState().queue[0]
+    return !!head && !head.native && head.script === script
+  }
+  const interrupt = () => {
+    if (ownDialog || interrupted) return
+    interrupted = true
+    onInterrupt?.()
+  }
   const check = () => {
-    const open = useDialogLayerStore.getState().open
-    if (!ownDialog && !interrupted && open > prevOpen) {
-      interrupted = true
-      onInterrupt?.()
-    }
+    const { open, tag } = useDialogLayerStore.getState()
+    if (open > prevOpen && !(tag === 'script-input' && ownQuestion())) interrupt()
     prevOpen = open
   }
-  const unsubscribe = useDialogLayerStore.subscribe(check)
+  const unsubscribeDialogs = useDialogLayerStore.subscribe(check)
+  // 输入框开着时队首换人不会重新登记模态，另看队列
+  const unsubscribeQuestions = useScriptInputStore.subscribe(({ queue, presenters }) => {
+    if (queue[0] && !presenters.length && !askedBefore.has(queue[0].id) && !ownQuestion()) interrupt()
+  })
   return {
     ok: () => {
       check()
       return !interrupted
     },
     enterOwnDialog: () => { ownDialog = true },
-    dispose: () => { unsubscribe() },
+    dispose: () => { unsubscribeDialogs(); unsubscribeQuestions() },
   }
 }
 
@@ -2843,7 +2860,7 @@ async function admitPngEntry(panel: PanelObject, leftTab: 'elements' | 'keep', r
   const selection = useSelectionStore.getState().ids
   const attempt = beginArtifactEntry(panel)
   let awaitingEnvironment = false
-  const dialogGuard = watchDialogInterruption(() => {
+  const dialogGuard = watchDialogInterruption(renderedScript(panel), () => {
     if (artifactEntryCurrent(attempt)) cancelArtifactEntry()
   })
   const ownsRenderContext = () => renderEpoch() === epoch && currentProjectId() === pj
@@ -3120,7 +3137,7 @@ export async function reviewSourceBackedPanel(panelId: string): Promise<boolean>
   const epoch = renderEpoch()
   const pj = currentProjectId()
   const snapshot = JSON.stringify(panel)
-  const dialogGuard = watchDialogInterruption()
+  const dialogGuard = watchDialogInterruption(renderedScript(panel))
   const still = () => {
     const now = useDocumentStore.getState()
     return dialogGuard.ok() && renderEpoch() === epoch && currentProjectId() === pj && now.documentId === initial.documentId &&
