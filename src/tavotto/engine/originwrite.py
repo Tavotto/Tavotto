@@ -48,7 +48,7 @@ from .originpack import (
     replace_header_fields,
     replace_sparse as _replace_sparse,
 )
-from .patchspec import make_patch
+from .patchspec import make_patch, with_patch_value
 
 
 class SharedRecordConflict(OriginFormatError):
@@ -304,7 +304,10 @@ def redrawn_legend_spacing(overrides, replayed, defaults):
             derived[key] = now
     if not derived:
         return []
-    return [{**p, "value": derived.get((p["gid"], p["prop"]), p["value"])} for p in overrides]
+    return [
+        with_patch_value(p, derived[key]) if (key := (p["gid"], p["prop"])) in derived else p
+        for p in overrides
+    ]
 
 
 def compared_values(gid, values):
