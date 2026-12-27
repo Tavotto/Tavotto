@@ -2383,6 +2383,7 @@
     "gapLabel": "間距",
     "gap": "{{mm}} mm",
     "fixSpec": "同時依規範修正文字與線條",
+    "matchAxisText": "協調多圖座標軸字級",
     "columnsLabel": "排列方式",
     "columns": {
       "auto": "依目前位置",

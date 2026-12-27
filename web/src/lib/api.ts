@@ -5498,6 +5498,8 @@ export interface QuickLayoutRequest {
   label_pt: number
   /** 同时按规范修文字和线条（工具条小下拉里的开关） */
   fix_spec: boolean
+  /** 仅在多脚本排版并按规范修正时请求协调轴字号，缺省沿用逐图修正。 */
+  match_axis_text?: boolean
   /** 列数；null = 按各图现在大致的摆放位置认行列（互相压住时后端退回自动网格） */
   columns: number | null
   /** keep = 在当前页面 w×h 里排；fit = 页宽 = 目标期刊宽、页高跟着内容 */

@@ -2484,6 +2484,7 @@
     "gapLabel": "Abstand",
     "gap": "{{mm}} mm",
     "fixSpec": "Auch Text und Linien an die Vorgaben anpassen",
+    "matchAxisText": "Achsenbeschriftung angleichen",
     "columnsLabel": "Anordnung",
     "columns": {
       "auto": "Nach aktueller Position",

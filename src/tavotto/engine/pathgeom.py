@@ -27,7 +27,7 @@ manifest 的 bbox 回答的是「这个元素占了多大一块」——排版�
 
 点数控制（确定性，不随机抽点）：先按 `_TOL_PX` 显示像素做 Ramer–Douglas–
 Peucker 抽稀，超过 `_MAX_POINTS` 就按 `_TOL_GROWTH` 逐档放大容差重来，
-仍超上限才等距抽（保端点）。整份 manifest 另有一个总点数预算，用完之后的
+仍超上限或几乎不能简化时分段保留极值和端点。整份 manifest 另有一个总点数预算，用完之后的
 元素不再出 geometry——前端对没有 geometry 的元素本来就退回 bbox，这是
 **有意的降级**，并会在 stderr 上说明是哪一个元素被降级了。
 
@@ -481,7 +481,7 @@ def _thin(points: np.ndarray) -> np.ndarray:
     超长路径先按段取极值压到千级（`_block_extremes`），再做 RDP：容差逐档
     放大，而且**在上一轮的结果上继续抽**——RDP 的输出是输入的子集，对子集
     再抽一次与从头用更大容差抽的形状同一量级，却不必反复重头跑八遍。
-    最后仍超上限才等距抽（保端点）。全程确定性，不随机。
+    密集交错的峰谷和超长路径一样分段留极值，保留两端。全程确定性，不随机。
     """
     if len(points) <= 2:
         return points
@@ -494,6 +494,11 @@ def _thin(points: np.ndarray) -> np.ndarray:
         if len(points) <= _MAX_POINTS:
             return points
     out = _rdp(points, _TOL_PX)
+    # 几乎每一点都是拐点时，增大容差后通常仍需逐点分割。不要再跑八遍，
+    # 也不要等距取点（恰好隔点取样会使峰谷交错的谱线变成直线）。
+    # 每段至多四个极值，另给两端留位。结果只影响选中轮廓和排版测量。
+    if len(out) > _MAX_POINTS and len(out) >= 0.9 * len(points):
+        return _block_extremes(out, (_MAX_POINTS - 2) // 4)
     tol = _TOL_PX
     rounds = 0
     while len(out) > _MAX_POINTS and rounds < _TOL_ROUNDS:
@@ -501,11 +506,7 @@ def _thin(points: np.ndarray) -> np.ndarray:
         out = _rdp(out, tol)
         rounds += 1
     if len(out) > _MAX_POINTS:
-        step = int(np.ceil(len(out) / _MAX_POINTS))
-        idx = np.arange(0, len(out), step)
-        if idx[-1] != len(out) - 1:
-            idx = np.append(idx, len(out) - 1)
-        out = out[idx]
+        out = _block_extremes(out, (_MAX_POINTS - 2) // 4)
     return out
 
 
@@ -1381,6 +1382,20 @@ def _draws_markers(line: Line2D) -> bool:
     return bool(_line_marker_style(line)) and line.get_markersize() > 0
 
 
+def _markers_only(line: Line2D) -> bool:
+    if str(line.get_linestyle()).lower() in ("none", "", " "):
+        return True
+    if not _draws_markers(line):
+        return False
+    # lw=0 或透明连线也常用于画点图。这种画法照样要应用 markevery，
+    # 不能给实际不存在的连线描边。虚线的空段可能另有颜色。
+    if line.get_linewidth() <= 0:
+        return True
+    if line.is_dashed() and line.get_gapcolor() is not None:
+        return False
+    return to_rgba(line.get_color(), line.get_alpha())[3] == 0
+
+
 def _line_marker_points(line: Line2D) -> np.ndarray:
     """matplotlib 实际画出标记的那些中心（display 像素）：`get_xydata()` 经 `get_transform()`
     （非仿射段照旧先作用在路径上），按 `markevery` 挑过，去掉画不出来的 NaN 点。"""
@@ -1422,7 +1437,9 @@ def _with_markers(
     return geom
 
 
-def _line_marker_subpaths(line: Line2D, budget: Budget) -> list[tuple] | None:
+def _line_marker_subpaths(
+    line: Line2D, budget: Budget, marker_centers: list | None = None
+) -> list[tuple] | None:
     """只有 marker、没有连线的 Line2D 每一颗 marker 的 display 空间轮廓。
 
     返回值约定与 `_marker_subpaths` 相同（None = 超过 `MAX_MARKERS`，退回 bbox）。
@@ -1448,6 +1465,10 @@ def _line_marker_subpaths(line: Line2D, budget: Budget) -> list[tuple] | None:
     pts = _line_marker_points(line)
     if len(pts) == 0:
         return []
+    if marker_centers is not None:
+        # 此处已完成 markevery、非线性坐标变换和 NaN 过滤。只借给同一轮清单
+        # 采样，不复制，也不把半填充的两半当作两个点。轮廓点数预算不变。
+        marker_centers.append(pts)
 
     fig = line.get_figure()
     w = float(line.get_markersize()) * (float(fig.dpi) if fig is not None else 72.0) / 72.0
@@ -1599,7 +1620,13 @@ def series_endpoints(artist, W: float, H: float) -> list | None:
 
 
 def element_geometry(
-    artist, W: float, H: float, budget: Budget, *, arrow_path: bool = False
+    artist,
+    W: float,
+    H: float,
+    budget: Budget,
+    *,
+    arrow_path: bool = False,
+    marker_centers: list | None = None,
 ) -> dict | None:
     """一个 artist 的路径几何；不支持的类型返回 None（前端退回 bbox）。
 
@@ -1640,13 +1667,13 @@ def element_geometry(
                 thinned=True,
             )
         if isinstance(artist, Line2D):
-            if str(artist.get_linestyle()).lower() in ("none", "", " "):
+            if _markers_only(artist):
                 # 只有 marker、没有连线的 Line2D（`plot(..., ls="None", marker="o")`）
                 # 画出来的墨迹是一颗颗点，那条穿过它们的折线图上根本不存在——
                 # 描它等于画一条假线。所以出的是**每一颗 marker 的轮廓**（2026-09-06，
                 # 用户反馈：这样画的「散点图」选中时也该逐颗描，不是一个大矩形），
                 # 与散点同一取舍、同一上限。既没线也没 marker 的什么都没画，退回 bbox。
-                subs = _line_marker_subpaths(artist, budget)
+                subs = _line_marker_subpaths(artist, budget, marker_centers)
                 if subs is None:
                     print(
                         f"[geometry] 曲线 {len(artist.get_xydata())} 个标记超过 MAX_MARKERS="
