@@ -12,7 +12,6 @@ from support.origin_http import (
     noted_origin_copy,
     post_origin_binding,
     read_origin_copy,
-    untouched_origin_copy,
 )
 from tavotto.engine import opju, originaxisstyle, originchart, originpack, originspatialtitles
 from test_chart_native_api import _element, _render, _values, project as _native_project
@@ -474,7 +473,8 @@ def test_projected_title_uses_second_ordinate_then_detaches_without_breaking_leg
     for title in tampered["chart"]["model"]["axes"][0]["spatial_titles"]:
         del title["worksheet_label"]
     rejected = client.post("/api/assets/origin-copy", json=_display(client, tampered))
-    untouched_origin_copy(rejected, raw)
+    assert read_origin_copy(rejected.get_json()) == raw
+    noted_origin_copy(rejected, ("axis", "spatial_titles", "unsupported"))
     assert not list((root / "tavottofile/export").glob("*.opju"))
     for name, manual, expected in (
         ("Load", None, "Load (N)"),
@@ -1136,7 +1136,12 @@ def test_archived_cyclic_directions_keep_their_geometry_and_labels(project, monk
     assert not any(p["prop"] == "color" and p["gid"].endswith("ticks") for p in saved["patches"])
     page["chart"]["model"]["axes"][0]["direction_arrows"][0]["end"][0] = 0.75
     refused = client.post("/api/assets/origin-copy", json=_display(client, page))
-    noted_origin_copy(refused, ("axes_0.lines_4", "color", "unsupported"))
+    # Only the moved arrow is left out: the line colour set beside it is still written.
+    written = _page(client, read_origin_copy(refused.json), "Beside.opju", "Graph1")
+    shown = _render(client, written["chart"], written["patches"], file=written["id"])
+    assert _values(_element(shown, "axes_0.lines_4"))["color"] == "#175b87"
+    receipt = noted_origin_copy(refused, ("axis", "direction_arrows", "unsupported"))
+    assert not any(e["gid"] == "axes_0.lines_4" for e in receipt["not_saved"])
 
 
 def test_archived_pair_restores_both_depth_counts_before_native_save(project, monkeypatch):

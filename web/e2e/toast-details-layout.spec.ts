@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { Locator } from '@playwright/test'
-import { expect, test, waitForDocumentReady } from './fixtures'
+import { COMPLETED_ONBOARDING, expect, test, waitForDocumentReady } from './fixtures'
 import { openOrigin, saveOriginCopy } from './origin'
 
 // 带「详情」的提示：收起和展开是同一张卡。只有浏览器量得到版面，所以走一次真实保存，
@@ -50,7 +50,7 @@ test('a notice with details keeps its layout when opened', async ({ browser, app
   const page = await context.newPage()
   try {
     // 操作提示会叠在前面、把这张卡缩小后压在后面：关掉它再量
-    await page.addInitScript(() => window.localStorage.setItem('tavotto.onboarding', JSON.stringify({ hintsOff: true })))
+    await page.addInitScript((blob) => localStorage.setItem('tavotto.onboarding', blob), COMPLETED_ONBOARDING)
     await page.goto(instance.baseURL)
     await waitForDocumentReady(page)
     await openOrigin(page, iris)

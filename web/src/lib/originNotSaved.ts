@@ -71,7 +71,15 @@ export function originNotSavedMessage(
   }
   // 一项没写进去，图上别的值（刻度、位置、内部绑定）往往跟着不同：只点用户改过的项。
   // 后端保证至少有一项不是跟着变的。
-  const said = entries.filter(e => e.reason !== 'follows')
+  // 例外：一页只改了界面上叫不出名字的设置，而图上看得出差别时，改为点出跟着变的那些对象，比「页面外观」具体。
+  const nameless = (e: OriginNotSaved) => e.kind === 'setting' && !(e.prop in SETTING_NAMES)
+  const shows = (e: OriginNotSaved) => e.reason === 'follows' && e.kind === 'style'
+    && !!manifestOf(e.page)?.elements.some(el => el.gid === e.gid)
+  const byLook = new Set(entries.map(e => e.page).filter(page => {
+    const own = entries.filter(e => e.page === page)
+    return own.some(shows) && own.every(e => e.reason === 'follows' || nameless(e))
+  }))
+  const said = entries.filter(e => (byLook.has(e.page) ? shows(e) : e.reason !== 'follows'))
   const whole = (e: OriginNotSaved) => !nothingWritten && e.page !== null && unwrittenPages.includes(e.page)
   const names = (data: boolean) => [...new Set(said.filter(e => (e.kind === 'data') === data && !whole(e)).map(name))]
   const lost = [...new Set(said.filter(whole).map(name))]
