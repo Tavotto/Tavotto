@@ -4193,6 +4193,18 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
     styles = LINESTYLES if extended_styles else LINESTYLES[:3]
     binned = entry.summary.sections == "intervals" and recipe.x == entry.summary.columns[0]
     xlabel = _trend_xlabel(recipe, entry.summary)
+    mean_title = ""
+    if (
+        recipe.err_kind == "sem"
+        and isinstance(recipe.err, str)
+        and adf.mean_error_unit(recipe.err)
+        and len(recipe.y) == 1
+        and not (recipe.group or recipe.facet or recipe.stack or recipe.panels)
+        and recipe.x.rpartition(adf.LAYER_SEP)[0] == recipe.y[0].rpartition(adf.LAYER_SEP)[0]
+        and adf.error_match(recipe.err, [recipe.y[0]])[1] == [recipe.y[0]]
+    ):
+        mean_title, _, xlabel = xlabel.rpartition(adf.LAYER_SEP)
+        ylabel = ylabel.rpartition(adf.LAYER_SEP)[2] + " ± SEM"
     if recipe.indexed_pairs and entry.summary.coordinate_labels:
         xlabel, ylabel = entry.summary.coordinate_labels
     if binned:
@@ -4477,6 +4489,13 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         ]
     if sparse:
         L.append(f"        ax.set_title({title!r})")
+    if mean_title:
+        import textwrap
+
+        heading = textwrap.fill(
+            mean_title, width=42, break_long_words=False, break_on_hyphens=False
+        )
+        L.append(f"        ax.set_title({heading!r})")
     if binned:
         # 标出实际区间而非伪造中点、等宽直方柱或折算密度。
         L += [

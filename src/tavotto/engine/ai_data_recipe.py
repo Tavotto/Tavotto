@@ -5855,6 +5855,9 @@ def _owners(s: adf.DataSummary, skip: set[str]) -> dict[str, str | None]:
             out[e] = stated[e]
             continue
         _kind, partners = adf.error_match(e, [o for o in s.columns if o != e])
+        if adf.mean_error_unit(e) and len(partners) != 1:
+            out[e] = None  # 没有同层同单位的唯一均值，不借别组的量，也不退回任一数值列
+            continue
         if len(partners) > 1 and adf.layer_of(e) is not None:
             # 同一组里还有计数列（「Class B、n、Plants、SE」）：去掉整数编码的列（`numcat`）后恰好剩一列，它就是测量值；否则照旧不猜
             partners = [p for p in partners if not adf.bin_center(p)] or partners
@@ -8031,6 +8034,61 @@ def _layered_summary_pairs(s):
     return tuple(pairs)
 
 
+def _mean_profiles(s: adf.DataSummary):
+    """选区内若干套「时间、均值、均值标准误」。各自的时钟、量和误差都属于同一表头。"""
+    if not s.region or len(s.columns) not in (3, 6, 9, 12) or s.sections or s.large:
+        return ()
+    if len(s.columns) > 3 and not s.header_layers:
+        return ()
+    if not all(adf.mean_error_unit(e) for e in s.columns[2::3]):
+        return ()
+    if len(s.rows) < MIN_X_TREND or any(s.per_column[c].numeric != len(s.rows) for c in s.columns):
+        return ()
+    owners = error_owners(s)
+    seen = set()
+    blocks = []
+    for x, y, e in zip(s.columns[::3], s.columns[1::3], s.columns[2::3]):
+        title, _, leaf = x.rpartition(adf.LAYER_SEP)
+        if (
+            title in seen
+            or y.rpartition(adf.LAYER_SEP)[0] != title
+            or owners.get(e) != y
+            or not conventions.time_axis(leaf)
+            or not _sorted_column(s, x)
+            or len(set(_numbers(s, x))) != len(s.rows)
+            or min(_numbers(s, e)) < 0
+        ):
+            return ()
+        seen.add(title)
+        blocks.append((title, x, y, e))
+    return tuple(blocks)
+
+
+def _mean_profile_views(profile, entry, confirmed, s, blocks):
+    if not isinstance(entry, adf.TableEntry) or getattr(entry, "merge", None) is not None:
+        return None
+    layers = [("points", "none", "main"), ("line", "none", "overlay")]
+    recs = [
+        _recipe(entry, "line_err", "trend", layers, [y], x=x, err=e, err_kind=error_kind_of(s, e))
+        for _, x, y, e in blocks
+    ]
+    kept = enforce_order(profile, recs, confirmed=confirmed, values=s).kept
+    if len(kept) != len(blocks):
+        return None
+    items = tuple(
+        Candidate("line_err", r, quantity=title or None) for (title, *_), r in zip(blocks, kept)
+    )
+    roles = {
+        "x": kept[0].x,
+        "y": list(kept[0].y),
+        "group": None,
+        "facet": None,
+        "unit": None,
+        "options": {"x": s.columns[::3], "y": s.columns[1::3], "group": []},
+    }
+    return Candidates(entry.path, entry.sheet, items, confirmed=confirmed, roles=roles)
+
+
 def _adjacent_measurements(s):
     """编号后有两套同名、同单位的测量和指数，中间有整列间隔。每个指数只配本栏测量。
     单位相同的多个量之间难以取舍，保留在角色选择器里。整列未报的量不借用另一栏的值。
@@ -8482,6 +8540,10 @@ def default_candidates(
                 for k in ("x_scale", "color", "replicates", "design")
             )
         ):
+            if blocks := _mean_profiles(values):
+                entry = pick_table(profile, table, sheet, hint)
+                if means := _mean_profile_views(profile, entry, confirmed, values, blocks):
+                    return _with_identified_axes(means)
             if groups := _subject_profiles(values):
                 entry = pick_table(profile, table, sheet, hint)
                 if profiles := _profile_candidates(profile, entry, values, confirmed, groups):

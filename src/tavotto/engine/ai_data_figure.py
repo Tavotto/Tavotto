@@ -6956,7 +6956,7 @@ _ERROR_PM = re.compile(r"(?<![A-Za-z])err?(?:or)?\s*(?:±|\+\s*/?\s*[-−])", re
 #: 写全了的英文：`Standard deviation`、`Std. Deviation`、`Std_Dev`；`Standard error`、`Std. Error of Mean`（GraphPad Prism 导出的就是这两种）
 _SPELLED_SD = re.compile(r"(?<![A-Za-z])st(?:andar)?d[\s._\-]*dev(?:iation)?s?(?![A-Za-z])", re.I)
 _SPELLED_SEM = re.compile(
-    r"(?<![A-Za-z])st(?:andar)?d[\s._\-]*err(?:or)?s?(?![A-Za-z])(?:[\s._\-]*of[\s._\-]*(?:the[\s._\-]*)?mean(?![A-Za-z]))?",
+    r"(?<![A-Za-z])st(?:andar)?d[\s._\-]*err(?:or)?s?(?![A-Za-z])(?:[\s._\-]*(?:of|to)[\s._\-]*(?:the[\s._\-]*)?mean(?![A-Za-z]))?",
     re.I,
 )
 
@@ -6968,11 +6968,41 @@ def _name_tokens(name: str) -> list[str]:
     return [t for t in re.split(r"[^a-z0-9]+", _CAMEL.sub(" ", name).lower()) if t]
 
 
+def _measurement_unit(leaf: str) -> str | None:
+    if m := _BRACKET_TAIL.search(leaf):
+        unit = m["annotation"].strip().replace("μ", "µ")
+        return re.sub(r"\s*/\s*", "/", unit) or None
+    return None
+
+
+def mean_error_unit(name: str) -> str | None:
+    """列名明确说是均值的标准误，且给出了单位。保留单位的大小写与前缀。"""
+    leaf = name.rpartition(LAYER_SEP)[2]
+    if leaf[:2].lower() != "st":
+        return None
+    core = _drop_unit_suffix(leaf).strip()
+    if core.lower().endswith("mean") and _SPELLED_SEM.fullmatch(core):
+        return _measurement_unit(leaf)
+    return None
+
+
 def error_match(name: str, others: list[str]) -> tuple[str | None, list[str]]:
     """`error_kind` 的判法本体，另外带回「它修饰的是哪几列」：`(种类 | None, 搭档列)`。搭档列 = `others` 里让名字里的误差词成立的那些列
     （去掉误差词后剩下的词与某一列去掉 `mean` / `avg` / `average` 之后的词相同；去掉后什么都不剩时是名字里带 `mean` / `avg` / `average` 的列），
     可能为空（整个名字就是 `sd` / 中文词、而表里没有 `mean` 列）或多个（歧义）。**判「是不是误差列」的口径只有这一处**——误差列配对
     （`ai_data_recipe.paired_error`）读同一个结果，不另写一份名字规则。"""
+    if unit := mean_error_unit(name):
+        # 明写了标准误和单位，只能配同一层级下量纲一致的均值。上层即使含统计词也不参与判定。
+        head = name.rpartition(LAYER_SEP)[0]
+        reported = []
+        for c in others:
+            h, _, leaf = c.rpartition(LAYER_SEP)
+            if h != head or _measurement_unit(leaf) != unit:
+                continue
+            words = set(_name_tokens(_drop_unit_suffix(leaf)))
+            if words & _MEAN_WORDS and not words.intersection(_ERROR_WORDS):
+                reported.append(c)
+        return "sem", reported
     kind: str | None = None
     for word, k in _ERROR_CJK:
         if word in name:
