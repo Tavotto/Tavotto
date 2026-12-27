@@ -209,8 +209,14 @@ def _radial_spacing(height, fontsize, rows):
     return (height / fontsize - 2 * _SECTOR_BORDER_PAD - rows * _SECTOR_KEY_HEIGHT) / (rows - 1)
 
 
+def radial_height_units(font, spacing, rows, unit_pt):
+    """The saved box of a radial legend: the swatches and gaps alone, in whole units."""
+    height = 2 * _SECTOR_BORDER_PAD + rows * _SECTOR_KEY_HEIGHT + (rows - 1) * spacing
+    return round(height * font / unit_pt)
+
+
 def radial_legend_preview(boxes, fields, manifest, defaults, displayed):
-    """Round the measured height exactly as the native legend writer will."""
+    """The row spacing the box written for this size and spacing reads back as."""
     updates = []
     for gid, box in boxes.values():
         field = fields.get((gid, "labelspacing"))
@@ -222,8 +228,8 @@ def radial_legend_preview(boxes, fields, manifest, defaults, displayed):
             continue
         element = next(e for e in manifest["elements"] if e["gid"] == gid)
         font = next(f["value"] for f in element["editable"] if f["prop"] == "fontsize")
-        height = box.height_units(element) * box.unit_pt
-        spacing = _radial_spacing(height, font, field[1])
+        units = radial_height_units(font, current["labelspacing"], field[1], box.unit_pt)
+        spacing = _radial_spacing(units * box.unit_pt, font, field[1])
         if not 0 <= spacing <= 10:
             raise OriginFormatError("Invalid radial legend row spacing")
         if not math.isclose(spacing, current.get("labelspacing", -1), abs_tol=1e-12, rel_tol=0):
@@ -7936,6 +7942,9 @@ def _read_layer(
             spacing["handletextpad"] = originlegend.SPACE_EM
             if layout is not None:
                 layout["legend"] = replace(layout["legend"], stale_scale=native_scale)
+            # Drawn unscaled, the text is the record's own size.
+            if fields is not None and ("axes_0.legend", "fontsize") not in fields:
+                remember("axes_0.legend", "fontsize", legend_payload, 4, "legend_size")
         if bubble_keys:
             spacing.update(originrowgroups.BUBBLE_KEY_STYLE)
             spacing["labelspacing"] = originrowgroups.bubble_key_spacing(
@@ -8027,6 +8036,9 @@ def _read_layer(
             caption_parts = None
             vertex_title = ternary and key in ("XB", "XT", "YL", "YR", "ZF", "ZB")
             depth_title = waterfall and key in ("ZB", "ZF")
+            if depth_title:
+                # Its box has no saved position, so it can take more lines as it is.
+                remember(owner, "floor_title", text_locations[key][0], True, "floor_title")
             if depth_title and projection_scale != 1:
                 remember(owner, "fontsize", text_locations[key][0], projection_scale, "text_format")
                 size *= projection_scale

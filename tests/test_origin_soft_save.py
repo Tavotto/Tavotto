@@ -332,19 +332,23 @@ def test_an_accepted_suggestion_that_is_asked_again_falls_to_the_noted_save(proj
     page = _page(client, IRIS, "iris.opju")
     plan = m._plan_origin_page
 
-    def insisting(body, pages):
+    def insisting(body, pages, **drawn):
         values = {(p["gid"], p["prop"]): p["value"] for p in body.get("patches", [])}
         if "xlim" in {prop for _, prop in values}:
             value = [values["axes_0", "xlim"][0], values["axes_0", "xlim"][1] + 1]
             return m._import_error(
                 "origin_copy_viewport", 409, {"patches": [_patch("axes_0", "xlim", value)]}
             )
-        return plan(body, pages)
+        return plan(body, pages, **drawn)
 
     monkeypatch.setattr(m, "_plan_origin_page", insisting)
     monkeypatch.setattr(m, "_ORIGIN_PROMPTS", {})
+    # A suggestion that never ends in a save is not offered at all.
+    # The repeat rule below is for one that was tried and passed.
     color = _patch("axes_0.lines_1", "color", "#985691")
     body, _ = _shown(client, page, [color, _patch("axes_0", "xlim", [4, 9])])
+    assert ("axes_0", "xlim") in _missed(_save(client, body))
+    monkeypatch.setattr(m, "_origin_offer_is_written", lambda *args: True)
     first = client.post("/api/assets/origin-copy", json=body)
     assert first.status_code == 409
     body, _ = _shown(client, page, [color, *first.get_json()["params"]["patches"]])
@@ -713,3 +717,178 @@ def test_clip_names_alone_do_not_make_an_object_look_redrawn(moved):
     manifest = {"elements": [{"gid": "bar"}]}
     found = originsoftsave.redrawn(manifest, svg("p01", 5), svg("p02", 6 if moved else 5))
     assert [entry["gid"] for entry in found] == (["bar"] if moved else [])
+
+
+# The stored box gives the gap and the inset in whole units. A new font size
+# splits them a little differently, which is not a change that was lost.
+@pytest.mark.parametrize("size", [21, 23, 48])
+def test_a_new_legend_font_size_is_written_into_a_row_box(project, size):
+    client, _ = project
+    raw = (FIXTURES / "originlab/ErrorRectangle.opju").read_bytes()
+    panel = _page(client, raw, "ErrorRectangle.opju", page="Graph2")
+    body, _ = _shown(client, panel, [_patch("axes_0.legend", "fontsize", size)])
+    result = _save(client, body)
+    assert not result.get("nothing_written")
+    assert ("axes_0.legend", "fontsize") not in _missed(result)
+    _, cold = _reopen(client, read_origin_copy(result), page="Graph2")
+    assert _values(cold["manifest"])["axes_0.legend", "fontsize"] == size
+
+
+@pytest.mark.parametrize(
+    "name, page, gid",
+    [
+        ("iris.opju", "", "axes_0.xlabel"),
+        ("originlab/waterfallcolorfill.opju", "Graph1", "fig.texts_1"),
+    ],
+)
+def test_a_title_box_with_the_default_edge_is_written(project, name, page, gid):
+    # A black edge of no width paints nothing, and reads back as no edge.
+    client, _ = project
+    query = {"page": page} if page else {}
+    panel = _page(client, (FIXTURES / name).read_bytes(), name.split("/")[-1], **query)
+    edits = [_patch(gid, "bbox_visible", True), _patch(gid, "bbox_facecolor", "#ffcc00")]
+    body, hot = _shown(client, panel, edits)
+    assert _values(hot["manifest"])[gid, "bbox_edgecolor"] == "#000000"
+    result = _save(client, body)
+    assert "not_saved" not in result and not result.get("nothing_written")
+    values = _values(_reopen(client, read_origin_copy(result), **query)[1]["manifest"])
+    assert values[gid, "bbox_visible"] is True
+    assert values[gid, "bbox_facecolor"] == "#ffcc00"
+    assert values[gid, "bbox_linewidth"] == 0
+
+
+def test_an_edge_that_is_painted_is_still_compared():
+    from tavotto.engine import originwrite
+
+    box = {"bbox_visible": True, "bbox_edgecolor": "#000000", "bbox_linewidth": 1.0}
+    other = {**box, "bbox_edgecolor": "#ff0000"}
+    assert originwrite.compared_values("a", box) != originwrite.compared_values("a", other)
+    thin = [{**value, "bbox_linewidth": 0.0} for value in (box, other)]
+    assert originwrite.compared_values("a", thin[0]) == originwrite.compared_values("a", thin[1])
+
+
+@pytest.mark.parametrize(
+    "name, gid, want",
+    [
+        # The file keeps the spacing as lengths, so it reads back as another share.
+        ("originlab/DistBoxData.opju", "axes_1.legend", 19),
+        # A ring of swatches: the spacing is read from the box, and the text size
+        # is a whole size the layer scales. Both are offered before saving.
+        ("originlab/gcirbar.opju", "axes_0.legend", 17),
+        ("originlab/gcirbar.opju", "axes_0.legend", 34.88),
+        ("originlab/gradSunburst.opju", "axes_0.legend", 18.6),
+    ],
+)
+def test_the_offered_legend_size_is_one_that_is_written(project, name, gid, want):
+    client, _ = project
+    query = {"page": "Graph1"}
+    panel = _page(client, (FIXTURES / name).read_bytes(), name.split("/")[-1], **query)
+    edits = [_patch(gid, "fontsize", want)]
+    for _ in range(3):
+        body, _hot = _shown(client, panel, edits)
+        response = client.post("/api/assets/origin-copy", json=body)
+        if response.status_code != 409:
+            break
+        offer = response.get_json()["params"]["patches"]
+        offered = {(p["gid"], p["prop"]) for p in offer}
+        edits = [p for p in edits if (p["gid"], p["prop"]) not in offered] + offer
+    assert response.status_code == 201, response.get_json()
+    result = response.get_json()
+    assert "not_saved" not in result and not result.get("nothing_written")
+    values = _values(_reopen(client, read_origin_copy(result), **query)[1]["manifest"])
+    size = next(p["value"] for p in edits if (p["gid"], p["prop"]) == (gid, "fontsize"))
+    assert values[gid, "fontsize"] == pytest.approx(size)
+
+
+@pytest.mark.parametrize("page, offered", [("N00", True), ("N01", False)])
+def test_a_size_is_offered_only_when_it_can_be_written(project, page, offered):
+    # At the offered size the second page's key name may or may not wrap, so the
+    # copy could not be opened again: it is saved and listed without asking.
+    client, _ = project
+    raw = (FIXTURES / "refused/key-names.opju").read_bytes()
+    panel = _page(client, raw, "key-names.opju", page=page)
+    body, _hot = _shown(client, panel, [_patch("axes_0.legend", "fontsize", 30.52)])
+    response = client.post("/api/assets/origin-copy", json=body)
+    if offered:
+        assert response.status_code == 409, response.get_json()
+        assert response.get_json()["params"]["patches"][0]["value"] == 31
+        return
+    assert response.status_code == 201, response.get_json()
+    assert ("axes_0.legend", "fontsize") in _missed(response.get_json())
+
+
+def test_a_suggestion_from_the_last_check_is_tried_too(project, monkeypatch):
+    """A plan can also ask for a preview after writing; that one is tried as well."""
+    client, _ = project
+    panel = _page(client, (FIXTURES / "iris.opju").read_bytes(), "iris.opju")
+    body, _hot = _shown(client, panel, [_patch("axes_0.xlabel", "text", "Sepal")])
+    plan_page = m._plan_origin_page
+    asked = []
+
+    def planned(sent, project_, **drawn):
+        plan = plan_page(sent, project_, **drawn)
+        offer = [_patch("axes_0.ylabel", "text", "two\nlines")]
+
+        def verify(candidate):
+            return m._import_error("origin_copy_viewport", 409, {"patches": offer})
+
+        asked.append(1)
+        return dataclasses.replace(plan, verify=verify) if len(asked) == 1 else plan
+
+    monkeypatch.setattr(m, "_plan_origin_page", planned)
+    response = client.post("/api/assets/origin-copy", json=body)
+    assert response.status_code == 201, response.get_json()
+
+
+@pytest.mark.parametrize("size", [12, 28])
+def test_a_legend_in_a_box_of_an_unapplied_scale_takes_a_new_size(project, size):
+    # Only the box's top left corner is read, so it moves to keep the drawn key.
+    client, _ = project
+    raw = (FIXTURES / "originlab/Delaunay.opju").read_bytes()
+    panel = _page(client, raw, "Delaunay.opju", page="Graph2")
+    body, hot = _shown(client, panel, [_patch("axes_0.legend", "fontsize", size)])
+    result = _save(client, body)
+    assert "not_saved" not in result and not result.get("nothing_written")
+    cold = _reopen(client, read_origin_copy(result), page="Graph2")[1]["manifest"]
+
+    def box(manifest):
+        return next(e["bbox"] for e in manifest["elements"] if e["gid"] == "axes_0.legend")
+
+    assert _values(cold)["axes_0.legend", "fontsize"] == size
+    assert box(cold) == pytest.approx(box(hot["manifest"]), abs=1e-6)
+
+
+def test_accepting_a_suggestion_does_not_plan_the_page_again(project, monkeypatch):
+    client, _ = project
+    panel = _page(
+        client, (FIXTURES / "refused/key-names.opju").read_bytes(), "key-names.opju", page="N00"
+    )
+
+    def upsert(patches, edits):
+        """As the panel applies them: in place, the rest appended."""
+        merged = {(p["gid"], p["prop"]): p for p in patches}
+        merged.update({(p["gid"], p["prop"]): p for p in edits})
+        return list(merged.values())
+
+    edit = [_patch("axes_0.legend", "fontsize", 30.52)]
+    body, _ = _shown(client, {**panel, "patches": upsert(panel["patches"], edit)})
+    first = client.post("/api/assets/origin-copy", json=body)
+    assert first.status_code == 409, first.get_json()
+    body, _ = _shown(
+        client, {**body, "patches": upsert(body["patches"], first.get_json()["params"]["patches"])}
+    )
+    plan_page = m._plan_origin_page
+    planned = []
+
+    def counted(*args, **drawn):
+        planned.append(1)
+        return plan_page(*args, **drawn)
+
+    monkeypatch.setattr(m, "_plan_origin_page", counted)
+    result = _save(client, body)
+    assert not planned and "not_saved" not in result
+    values = _values(_reopen(client, read_origin_copy(result), page="N00")[1]["manifest"])
+    assert values["axes_0.legend", "fontsize"] == 31
+    # The same body asked again is planned afresh.
+    _save(client, body)
+    assert planned

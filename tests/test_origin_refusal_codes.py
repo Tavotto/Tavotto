@@ -157,10 +157,10 @@ def test_a_change_the_writer_refuses_is_left_out_and_listed(project, monkeypatch
 def _ask_first(monkeypatch, code, params):
     plan = m._plan_origin_page
 
-    def asking(body, pages):
+    def asking(body, pages, **drawn):
         if _asks_for(body.get("patches", [])) or _asks_for(body.get("patches", []), "#123456"):
             return m._import_error(code, 409, params)
-        return plan(body, pages)
+        return plan(body, pages, **drawn)
 
     monkeypatch.setattr(m, "_plan_origin_page", asking)
     monkeypatch.setattr(m, "_ORIGIN_PROMPTS", {})
@@ -172,6 +172,9 @@ def test_a_suggestion_that_is_asked_again_ends_in_a_noted_copy(project, monkeypa
     page = _page(client, IRIS, "iris.opju")
     body, _ = _shown(client, page, EDITS)
     _ask_first(monkeypatch, code, {"patches": [_patch(*REFUSED, "#123456")]})
+    # A suggestion that never resolves is no longer offered once tried; this is
+    # about the rule for one that was offered and asked again.
+    monkeypatch.setattr(m, "_origin_offer_is_written", lambda *args: True)
     first = client.post("/api/assets/origin-copy", json=body)
     assert (first.status_code, first.get_json()["code"]) == (409, code)
     body, _ = _shown(client, page, [*EDITS, *first.get_json()["params"]["patches"]])

@@ -1610,7 +1610,7 @@ class _OriginPagePlan:
     rounded: list[dict]
 
 
-def _plan_origin_page(body, project):
+def _plan_origin_page(body, project, hot=None):
     """Resolve one displayed snapshot on the archived bytes and retain its final-file checks."""
     from . import chartbundle
     from .engine import (
@@ -1656,7 +1656,8 @@ def _plan_origin_page(body, project):
             "origin_copy_unavailable", 409, {"detail": "Missing displayed chart revision"}
         )
     source_ref = {"chart_source": body["chart_source"]} if "chart_source" in body else {}
-    hot = _render_chart_snapshot(
+    # ``hot`` is this body's redraw when the caller has just made it.
+    hot = hot or _render_chart_snapshot(
         file_id,
         body.get("chart"),
         render_profile=body.get("render_profile", chartprofile.NATIVE_PROFILE),
@@ -2569,6 +2570,10 @@ def _plan_origin_page(body, project):
             native_size, _ = originwrite.legend_sizes(value, field[2], field[1])
             if value != native_size:
                 sizes.append(dict(gid=gid, prop=prop, value=native_size))
+        if field and field[2] == "scaled_text_size":
+            nearest = originwrite.scaled_text_size_preview(value, field[1])
+            if nearest is not None:
+                sizes.append(dict(gid=gid, prop=prop, value=nearest))
     sizes.extend(originwrite.legend_pen_preview(fields, defaults, requested))
     if axis_fonts:
         return preview_required("origin_copy_axis_font", {"patches": axis_fonts})
@@ -2970,6 +2975,10 @@ def _plan_origin_page(body, project):
                     hot.overrides, [*replay_edits, *attached], box
                 )
                 if rounded and matches_preview(hot.chart, overrides=rounded):
+                    failure = None
+            if failure:
+                spaced = originwrite.redrawn_legend_spacing(hot.overrides, replay_edits, defaults)
+                if spaced and matches_preview(hot.chart, overrides=spaced):
                     failure = None
             if failure:
                 displayed_objects = editable_objects(hot.manifest)
@@ -3392,6 +3401,83 @@ def _origin_prompt_repeats(digest, body, response) -> bool:
     while len(_ORIGIN_PROMPTS) > 64:
         del _ORIGIN_PROMPTS[next(iter(_ORIGIN_PROMPTS))]
     return False
+
+
+# The plan a suggestion was tried with, for the save that accepts it: the same
+# panel of the same project plans the same records, so they are not drawn twice.
+# That save still checks its own final bytes.
+_ORIGIN_TRIED: dict = {}
+
+
+def _origin_tried_key(body):
+    from .engine import chartmodel
+
+    return str(project_layout_dir()), chartmodel.digest_of(body)
+
+
+def _origin_offer_is_written(body, project, response) -> bool:
+    """Whether accepting a preview suggestion really gets its values into the file.
+
+    The accepted panel is tried first, following any further suggestion. Where
+    that does not end in a full save, the save with notes decides: the suggestion
+    is kept only if none of its values would be listed. A suggestion without
+    patches cannot be tried here and is kept.
+    """
+    from . import chartbundle
+    from .engine import chartprofile, originwrite
+    from .rendercore.renderhost import RenderChildError
+
+    failures = (ValueError, OverflowError, OSError, RuntimeError, RenderChildError)
+    probing = (*failures, KeyError, IndexError, TypeError)
+    offered = set()
+    try:
+        for _ in range(4):
+            params = response.get_json().get("params") or {}
+            # A suggestion that brings a new drawing is applied by the panel's own
+            # rules; only a change of values can be tried here.
+            if set(params) - {"patches"}:
+                return True
+            patches = params.get("patches")
+            if not patches:
+                break
+            new = {(p["gid"], p["prop"]): p for p in patches}
+            offered |= new.keys()
+            # The panel replaces in place and appends the rest, so its next save
+            # sends this very body.
+            merged = [new.get((p["gid"], p["prop"]), p) for p in body.get("patches", [])]
+            seen = {(p["gid"], p["prop"]) for p in merged}
+            merged += [p for key, p in new.items() if key not in seen]
+            source = {"chart_source": body["chart_source"]} if "chart_source" in body else {}
+            body = {**body, "patches": merged}
+            hot = _render_chart_snapshot(
+                body["id"],
+                body.get("chart"),
+                render_profile=body.get("render_profile", chartprofile.NATIVE_PROFILE),
+                overrides=body["patches"],
+                **source,
+            )
+            if chartbundle.extract_chart(hot.input_svg) is None:
+                return True
+            body["chart_revision"] = hot.render_revision
+            response = _plan_origin_page(body, project, hot=hot)
+            if isinstance(response, _OriginPagePlan):
+                plan = response
+                combined = originwrite.ProjectEdits()
+                combined.include(plan.edits)
+                response = plan.verify(combined.apply(project.raw))
+                if response is None:
+                    _ORIGIN_TRIED[_origin_tried_key(body)] = plan
+                    while len(_ORIGIN_TRIED) > 4:
+                        del _ORIGIN_TRIED[next(iter(_ORIGIN_TRIED))]
+                    return True
+        if not offered:
+            return True
+    except probing as exc:
+        if _origin_redraw_failed(exc):
+            raise
+        LOG.info("Origin preview suggestion cannot be written: %s", type(exc).__name__)
+    notes = _save_origin_with_notes([body], project.raw)[4]
+    return not offered & {(e["gid"], e["prop"]) for e in notes.get("not_saved", ())}
 
 
 def _origin_redraw_failed(exc) -> bool:
@@ -3832,12 +3918,15 @@ def api_origin_copy():
         project = originchart.ProjectPages(original)
         combined = originwrite.ProjectEdits()
         plans = []
+        tried = None if batch else _ORIGIN_TRIED.pop(_origin_tried_key(pages[0]), None)
         for item in pages:
             name = item["origin_source"].get("page")
-            plan = _plan_origin_page(item, project)
+            plan = tried or _plan_origin_page(item, project)
             if not isinstance(plan, _OriginPagePlan):
                 if _origin_prompt_repeats(digest, item, plan):
                     raise ValueError("The preview suggestion was accepted and is asked again")
+                if not _origin_offer_is_written(item, project, plan):
+                    raise ValueError("The suggested value cannot be written")
                 return page_error(plan)
             combined.include(plan.edits)
             plans.append(plan)
@@ -3851,6 +3940,9 @@ def api_origin_copy():
             name = plan.name
             failure = plan.verify(candidate)
             if failure is not None:
+                item = next(i for i in pages if i["origin_source"].get("page") == plan.name)
+                if not _origin_offer_is_written(item, project, failure):
+                    raise ValueError("The suggested value cannot be written")
                 return page_error(failure)
         for plan in plans:
             name = plan.name
@@ -23151,6 +23243,11 @@ def _compare_manifests(hot: dict, fresh: dict) -> tuple[list[dict], int]:
     for gid in common:
         for field, n in (("bbox", 4), ("anchor", 2)):
             a, b = hot_els[gid].get(field), fresh_els[gid].get(field)
+            # 底面标题按中点摆放，锚点只是随行数算出的参照点；画在哪由 bbox 与像素门核对。
+            if field == "anchor" and all(
+                el.get("anchor_follows_lines") for el in (hot_els[gid], fresh_els[gid])
+            ):
+                continue
             if a is None and b is None:
                 continue
             va, vb = _vec(a, n), _vec(b, n)
