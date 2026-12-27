@@ -1,6 +1,16 @@
+<h1 align="center">Tavotto: deixe figuras científicas geradas por IA prontas para publicação</h1>
+
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/hero-window.png" width="100%"
-       alt="Janela do aplicativo desktop do Tavotto no macOS com o layout salvo no projeto, o painel (a) selecionado e sua posição, tamanho e escala na coluna de propriedades.">
+  <a href="https://github.com/Tavotto/Tavotto/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Tavotto/Tavotto?label=release&color=111111"></a>
+  <a href="https://github.com/Tavotto/Tavotto/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/Tavotto/Tavotto?style=flat&label=stars&color=111111"></a>
+  <a href="https://pypi.org/project/tavotto/"><img alt="PyPI" src="https://img.shields.io/pypi/v/tavotto?label=PyPI&color=3775A9&logo=pypi&logoColor=white"></a>
+  <a href="https://github.com/Tavotto/Tavotto/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-111111"></a>
+  <br>
+  <img alt="macOS" src="https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white">
+  <img alt="Windows" src="https://img.shields.io/badge/Windows-0078D4?logo=windows&logoColor=white">
+  <img alt="Linux (beta)" src="https://img.shields.io/badge/Linux%20(beta)-FCC624?logo=linux&logoColor=black">
+  <img alt="Codex" src="https://img.shields.io/badge/Codex-412991?logo=openai&logoColor=white">
+  <img alt="Claude Code (beta)" src="https://img.shields.io/badge/Claude%20Code%20(beta)-D97757?logo=claude&logoColor=white">
 </p>
 
 <p align="center">
@@ -18,27 +28,15 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Tavotto/Tavotto/releases/latest"><img alt="Versão" src="https://img.shields.io/github/v/release/Tavotto/Tavotto?style=flat-square&color=2868b7&labelColor=1b1b18"></a>
-  <a href="https://pypi.org/project/tavotto/"><img alt="PyPI" src="https://img.shields.io/pypi/v/tavotto?style=flat-square&color=2868b7&labelColor=1b1b18"></a>
-  <a href="https://github.com/Tavotto/Tavotto/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Tavotto/Tavotto/ci.yml?branch=main&style=flat-square&labelColor=1b1b18"></a>
-  <a href="https://github.com/Tavotto/Tavotto/blob/main/LICENSE"><img alt="Licença" src="https://img.shields.io/badge/license-AGPL--3.0--only-1b1b18?style=flat-square&labelColor=1b1b18"></a>
-  <img alt="Python" src="https://img.shields.io/badge/python-3.10%20–%203.14-1b1b18?style=flat-square&labelColor=1b1b18">
-  <a href="https://ko-fi.com/tavotto"><img alt="Apoiar no Ko-fi" src="https://img.shields.io/badge/Ko--fi-support-FF5E5B?style=flat-square&logo=kofi&logoColor=white&labelColor=1b1b18"></a>
-  <a href="https://afdian.com/a/Tavotto"><img alt="Apoiar no Afdian" src="https://img.shields.io/badge/%E7%88%B1%E5%8F%91%E7%94%B5-%E6%94%AF%E6%8C%81-946CE6?style=flat-square&labelColor=1b1b18"></a>
+  <img src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/hero-window.png" width="100%"
+       alt="Janela do aplicativo desktop do Tavotto no macOS com o layout salvo no projeto, o painel (a) selecionado e sua posição, tamanho e escala na coluna de propriedades.">
 </p>
-
-# Tavotto: deixe figuras científicas geradas por IA prontas para publicação
 
 **A IA gerou a sua figura científica. O Tavotto™ a deixa pronta para publicação.** O Tavotto é uma ferramenta gratuita e de código aberto para o acabamento de figuras científicas. Ele abre a figura que um assistente de IA ou o seu próprio script já gerou (matplotlib e, em caráter experimental, ggplot2) — ou cria uma diretamente a partir do seu arquivo de dados — para que você ajuste títulos, legendas, curvas e o layout da página em uma prancheta. O script permanece intacto, as alterações são salvas na pasta do projeto e, antes de exportar, a figura passa por verificação segundo um perfil editorial (tamanho mínimo de fonte, largura de coluna, dpi).
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/demo.gif" width="100%"
        alt="Demonstração de edição dentro de uma figura: clique duplo na figura (a) para abri-la, seleção da legenda, arraste para uma nova posição e aumento do tamanho da fonte de 8 para 10 pt enquanto a figura é redesenhada.">
-</p>
-
-<p align="center">
-  <a href="https://www.tavotto.com/#video"><img src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/launch-film-cover-en.webp" width="60%"
-       alt="Capa do vídeo de lançamento do Tavotto: a marca Tavotto sobre fundo escuro com a frase From Matplotlib to publication-ready figures. Abre o vídeo de 33 segundos em tavotto.com."></a>
 </p>
 
 ## Baixar
@@ -54,6 +52,94 @@
 </p>
 
 <p align="center"><sub>Requer <b>macOS 14+</b> em Apple Silicon, <b>macOS 15+</b> em Intel ou Windows x64 (Windows on ARM não é compilado nem verificado). No Linux, execute via PyPI (beta). O suporte oficial é definido em um único arquivo: <a href="docs/support-matrix.json"><code>docs/support-matrix.json</code></a>.</sub></p>
+
+## O que o Tavotto faz
+
+### Comece a partir de um arquivo de dados
+
+Selecione um arquivo CSV, TSV ou Excel em **Figura a partir de dados** e o Tavotto apresenta diversas opções de gráfico em uma pré-visualização ampla. Uma linha abaixo da pré-visualização informa exatamente com base em que a figura foi construída (grupos, valores, linhas descartadas e o motivo), e uma lista enxuta pergunta apenas o que exige sua confirmação — por exemplo, se as barras de erro representam DP, EPM ou IC de 95%. Nenhuma figura é gerada até você clicar em **Criar figura editável**. Com uma IA vinculada (no Pro, o Tavotto Agent por padrão), **Entender dados** é executado ao abrir um arquivo de dados e envia o nome da tabela, os nomes das colunas e estatísticas descritivas para essa IA; quando o cabeçalho não está claro, pode enviar também algumas linhas brutas contendo valores de dados. **Preparar dados com IA** envia o conteúdo do arquivo para organizá-lo em uma tabela e inicia automaticamente para trajetórias de simulação, arquivos de estrutura e registros (logs). O que cada recurso envia e como desativá-lo: [docs/privacy.md](docs/privacy.md).
+
+A **galeria** mostra cada tipo de gráfico com dados de exemplo; escolha um e troque os dados pelos seus. Além de barras, linhas, dispersão e caixas, há gráficos especializados como forest plot, volcano plot, Bland-Altman, ajuste de picos, Sankey, radar, beeswarm SHAP e ridgeline. Você também pode adicionar uma figura de um artigo e desenhar seus dados com o mesmo tipo de gráfico e as mesmas cores. Essa imagem é enviada somente à IA que você conectou, e seus valores e marcas de significância não são copiados.
+
+### Edite diretamente dentro da figura
+
+Dê um clique duplo em um painel e o Tavotto executa seu script uma vez, mantendo o objeto `Figure` do matplotlib em memória. Selecione o título, as marcas de escala, uma curva, a legenda ou uma seta na árvore de elementos ou diretamente na prancheta e ajuste tamanho, cor, tracejado ou posição; ao arrastar, o elemento acompanha o ponteiro do mouse e o matplotlib só redesenha uma vez quando você solta o botão. [O que pode ser editado](docs/guide/editing-reference.md).
+
+Comparações entre grupos podem receber marcas de significância: escolha dois grupos, informe um valor P, e a chave e os asteriscos são desenhados. O valor P é fornecido por você; o Tavotto não faz testes estatísticos.
+
+![Edição dentro da figura (a): árvore de elementos à esquerda, página em exibição com o título selecionado e, à direita, conteúdo, fonte, tamanho e cor.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/canvas-edit.png)
+
+### Componha várias figuras em uma mesma página
+
+Posicione os painéis em uma página medida em milímetros, nas dimensões exatas geradas pelo script, alinhe com encaixe magnético, organize em linhas e grades, adicione rótulos (a)(b)(c) e desenhe setas, barras de escala e caixas de ampliação por cima. Para esquemas e acabamentos, a prancheta também oferece caneta e lápis, edição de pontos de ancoragem, operações de pathfinder, gradientes e máscaras de recorte — tudo o que você desenha é exportado para PDF, SVG, EPS e PNG exatamente como aparece na prancheta.
+
+![A prancheta: figuras (a), (b) e (c) dispostas em uma página de 150 × 125 mm, com (a) selecionada e seus valores de X, Y, L e A em milímetros à direita.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/layout.png)
+
+### Verifique e exporte para submissão
+
+**Exportar** gera PDFs com texto vetorial real, além de PNG, TIFF e SVG (PNG e TIFF de 300 a 1200 dpi; também EPS ao exportar individualmente uma figura baseada em script). Em paralelo, a figura é verificada no tamanho físico final de impressão contra um perfil de periódico: texto abaixo do limite mínimo de fonte, largura de coluna inadequada e imagens raster em baixa resolução. Os apontamentos são classificados em: a corrigir, a revisar, não verificável e sugestões. Eles nunca bloqueiam o botão **Exportar**; qualquer item pendente fica registrado no relatório de verificação pré-submissão gravado junto aos arquivos. O PDF da prancheta inteira inclui um marcador e uma camada para cada painel. [Formatos, níveis e perfis](docs/guide/export-and-preflight.md).
+
+**Compartilhar para revisão** transforma uma figura ou um layout em um link que coautores podem abrir no navegador, sem instalar nada, para comentar elementos específicos. Os comentários retornam à aba **Revisão**, onde o assistente pode convertê-los em um plano de alterações.
+
+![Diálogo de exportação: página inteira ou cada figura separadamente, PDF e PNG a 600 dpi e verificação contra Legibilidade geral exibindo 1 sugestão.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/preflight.png)
+
+### Peça alterações à IA e revise o plano antes de aplicar
+
+Diga ao assistente o que deseja mudar ("mova a legenda para o canto superior esquerdo, 7 pt"). Primeiro, ele devolve um **plano de alterações**: a figura revisada e a lista exata de modificações, que você pode comparar lado a lado (antes e depois), desmarcar item por item e aplicar em uma única etapa reversível. Quando uma solicitação exige alterar o script, o assistente trabalha em uma cópia isolada, e o seu script só é gravado quando você clica em **Aplicar** — após dois backups serem salvos automaticamente. Vincule uma assinatura ChatGPT (**Continue with ChatGPT**) ou Claude, uma chave de API de DeepSeek, Kimi, Zhipu GLM, MiniMax, Alibaba Bailian, OpenAI, Anthropic e outros provedores, ou qualquer endpoint personalizado compatível; com o [Pro](#pro), o Tavotto Agent integrado funciona sem chave própria. Além da gravação explícita no arquivo original, este é o único caminho capaz de alterar o seu script, e somente quando você o aciona.
+
+As respostas do assistente podem ser selecionadas e ajustadas, com o resultado exibido na hora na figura.
+
+![Configurações, Assistentes de figuras: Tavotto Agent para assinantes Pro no topo, seguido por OpenAI, Claude, MiniMax, Z.AI e outros provedores, cada um com o botão Vincular.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/connect-ai.png)
+
+### Deixe o Codex ou o Claude Code trabalharem no seu layout
+
+Conectado pelo plugin ou em **Configurações → Assistentes de figuras → Editores de IA**, o agente pode organizar figuras, padronizar e alinhar setas, textos e formas no seu layout, além de inserir setas, rótulos e colchetes de significância ancorados aos seus dados. Cada lote de alterações é verificado antes de ser salvo (dentro dos limites da página, sem cobrir dados ou texto, respeitando tamanho de fonte e espessura de linha do periódico) e aparece no layout aberto como uma única etapa reversível. [Configuração para cada assistente](docs/guide/ai-hosts.md).
+
+### Execute o script no ambiente em que ele já funciona
+
+O Tavotto identifica o ambiente conda, venv ou Python do sistema para o qual o script foi escrito e o executa ali. Se algum pacote estiver ausente, ele informa o nome exato, sem jamais modificar seus ambientes. No terminal, `tavotto run -- python figure.py` conecta-se às figuras geradas pelo comando que você já utiliza ([Beta](docs/compatibility/tavotto-run.md)).
+
+![Após executar um script vinculado: a biblioteca de recursos exibe fig1_kinetics.py com 1 figura gerada, e a figura produzida abre em uma prancheta própria, com tamanho atual e tamanho original à direita.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/run-script.png)
+
+### Mantenha o layout no projeto e volte a qualquer versão anterior
+
+O layout é salvo continuamente na pasta do projeto enquanto você trabalha; assim, mover ou copiar a pasta leva o layout junto. A **Linha do tempo** registra automaticamente um ponto quando você faz uma pausa na edição (no máximo um a cada dois minutos), bem como ao exportar, gravar de volta, abrir ou fechar o projeto; ⌘S (Ctrl+S) atribui um nome à versão atual. Compare qualquer versão com a prancheta atual e restaure-a quando precisar; o estado anterior à restauração também é salvo.
+
+A visualização **Alterações** da linha do tempo lista cada alteração da figura atual com os valores antes e depois. Qualquer uma pode ser desfeita separadamente, e as demais permanecem.
+
+![Aba Linha do tempo na coluna direita listando duas versões nomeadas, "Três painéis" e "Linha inferior 52 mm", acima de uma versão automática.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/timeline.png)
+
+### Interface em onze idiomas
+
+English, 简体中文, 繁體中文, 日本語, 한국어, Deutsch, Español, Français, Italiano, Português (Brasil), Русский. No início, a interface segue o idioma do sistema; você pode mudá-lo em **Configurações → Geral → Idioma**.
+
+## Por que usar
+
+|  | Editar o script e reexecutar | Finalizar em um editor vetorial | Tavotto |
+|---|---|---|---|
+| Mover a legenda em 3 mm | Alterar um número, executar, conferir, repetir | Arrastar | Arrastar |
+| Sabe que é uma legenda, não vetores soltos | No código | Não | Sim: título, legenda, marcas de escala, séries, barra de cores |
+| As edições resistem à próxima atualização de dados | Sim | Não, o layout manual se perde | Sim, são reaplicadas em uma nova reexecução |
+| Vários painéis em uma página em mm | Manualmente no código | Sim | Sim |
+| Regras do periódico verificadas antes de exportar | Não | Não | Sim |
+
+Um editor vetorial dedicado continua oferecendo um conjunto mais amplo de ferramentas de desenho. Porém, ele não sabe que o objeto clicado é uma legenda — e rompe o vínculo entre a figura e o código que a produziu.
+
+## Pro
+
+Tudo o que é gratuito hoje continuará gratuito. O Pro acrescenta novos recursos:
+
+| Recurso | Descrição |
+| --- | --- |
+| **Tavotto Agent** | IA integrada com franquia de uso, sem necessidade de chave de API própria |
+| **Layout automático** | Organiza as figuras de uma página, ou os subgráficos de uma figura, em uma única etapa |
+| **Pincel de estilo** (novo na 1.1) | Salva as cores, as linhas e as fontes de uma figura e as aplica com um clique a outras figuras ou ao layout inteiro |
+| **Desenho de esquemas** (novo na 1.1, acesso antecipado) | Desenha um esquema vetorial completo e editável a partir do tema que você escrever, com sua própria assinatura de IA |
+| **Verificação pré-submissão** | Confere cada figura conforme as diretrizes para autores, ajusta o que elas determinam explicitamente e salva os arquivos com um relatório, em CMYK quando o periódico não aceita outro formato |
+| **Revisão por comentários** | Deixe notas na figura revisada de um plano de alterações para obter uma nova versão |
+| **Revisão externa** | 20 novos links de revisão por dia, em vez de um |
+
+As modalidades de licença, incluindo a opção vitalícia, estão detalhadas em [tavotto.com/premium](https://www.tavotto.com/premium/). O Tavotto não faz nenhuma requisição de licença até que você ative um código.
 
 ## Primeiros passos
 
@@ -90,86 +176,6 @@ Na China continental, downloads do PyPI podem travar; nesse caso, instale usando
 ```sh
 pipx install "tavotto[worker]" --index-url https://mirrors.aliyun.com/pypi/simple/
 ```
-
-## O que o Tavotto faz
-
-### Comece a partir de um arquivo de dados
-
-Selecione um arquivo CSV, TSV ou Excel em **Figura a partir de dados** e o Tavotto apresenta diversas opções de gráfico em uma pré-visualização ampla. Uma linha abaixo da pré-visualização informa exatamente com base em que a figura foi construída (grupos, valores, linhas descartadas e o motivo), e uma lista enxuta pergunta apenas o que exige sua confirmação — por exemplo, se as barras de erro representam DP, EPM ou IC de 95%. Nenhuma figura é gerada até você clicar em **Criar figura editável**. Com uma IA vinculada (no Pro, o Tavotto Agent por padrão), **Entender dados** é executado ao abrir um arquivo de dados e envia o nome da tabela, os nomes das colunas e estatísticas descritivas para essa IA; quando o cabeçalho não está claro, pode enviar também algumas linhas brutas contendo valores de dados. **Preparar dados com IA** envia o conteúdo do arquivo para organizá-lo em uma tabela e inicia automaticamente para trajetórias de simulação, arquivos de estrutura e registros (logs). O que cada recurso envia e como desativá-lo: [docs/privacy.md](docs/privacy.md).
-
-### Edite diretamente dentro da figura
-
-Dê um clique duplo em um painel e o Tavotto executa seu script uma vez, mantendo o objeto `Figure` do matplotlib em memória. Selecione o título, as marcas de escala, uma curva, a legenda ou uma seta na árvore de elementos ou diretamente na prancheta e ajuste tamanho, cor, tracejado ou posição; ao arrastar, o elemento acompanha o ponteiro do mouse e o matplotlib só redesenha uma vez quando você solta o botão. [O que pode ser editado](docs/guide/editing-reference.md).
-
-![Edição dentro da figura (a): árvore de elementos à esquerda, página em exibição com o título selecionado e, à direita, conteúdo, fonte, tamanho e cor.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/canvas-edit.png)
-
-### Componha várias figuras em uma mesma página
-
-Posicione os painéis em uma página medida em milímetros, nas dimensões exatas geradas pelo script, alinhe com encaixe magnético, organize em linhas e grades, adicione rótulos (a)(b)(c) e desenhe setas, barras de escala e caixas de ampliação por cima. Para esquemas e acabamentos, a prancheta também oferece caneta e lápis, edição de pontos de ancoragem, operações de pathfinder, gradientes e máscaras de recorte — tudo o que você desenha é exportado para PDF, SVG, EPS e PNG exatamente como aparece na prancheta.
-
-![A prancheta: figuras (a), (b) e (c) dispostas em uma página de 150 × 125 mm, com (a) selecionada e seus valores de X, Y, L e A em milímetros à direita.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/layout.png)
-
-### Verifique e exporte para submissão
-
-**Exportar** gera PDFs com texto vetorial real, além de PNG, TIFF e SVG (PNG e TIFF de 300 a 1200 dpi; também EPS ao exportar individualmente uma figura baseada em script). Em paralelo, a figura é verificada no tamanho físico final de impressão contra um perfil de periódico: texto abaixo do limite mínimo de fonte, largura de coluna inadequada e imagens raster em baixa resolução. Os apontamentos são classificados em: a corrigir, a revisar, não verificável e sugestões. Eles nunca bloqueiam o botão **Exportar**; qualquer item pendente fica registrado no relatório de verificação pré-submissão gravado junto aos arquivos. O PDF da prancheta inteira inclui um marcador e uma camada para cada painel. [Formatos, níveis e perfis](docs/guide/export-and-preflight.md).
-
-**Compartilhar para revisão** transforma uma figura ou um layout em um link que coautores podem abrir no navegador, sem instalar nada, para comentar elementos específicos. Os comentários retornam à aba **Revisão**, onde o assistente pode convertê-los em um plano de alterações.
-
-![Diálogo de exportação: página inteira ou cada figura separadamente, PDF e PNG a 600 dpi e verificação contra Legibilidade geral exibindo 1 sugestão.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/preflight.png)
-
-### Peça alterações à IA e revise o plano antes de aplicar
-
-Diga ao assistente o que deseja mudar ("mova a legenda para o canto superior esquerdo, 7 pt"). Primeiro, ele devolve um **plano de alterações**: a figura revisada e a lista exata de modificações, que você pode comparar lado a lado (antes e depois), desmarcar item por item e aplicar em uma única etapa reversível. Quando uma solicitação exige alterar o script, o assistente trabalha em uma cópia isolada, e o seu script só é gravado quando você clica em **Aplicar** — após dois backups serem salvos automaticamente. Vincule uma assinatura ChatGPT (**Continue with ChatGPT**) ou Claude, uma chave de API de DeepSeek, Kimi, Zhipu GLM, MiniMax, Alibaba Bailian, OpenAI, Anthropic e outros provedores, ou qualquer endpoint personalizado compatível; com o [Pro](#pro), o Tavotto Agent integrado funciona sem chave própria. Além da gravação explícita no arquivo original, este é o único caminho capaz de alterar o seu script, e somente quando você o aciona.
-
-![Configurações, Assistentes de figuras: Tavotto Agent para assinantes Pro no topo, seguido por OpenAI, Claude, MiniMax, Z.AI e outros provedores, cada um com o botão Vincular.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/connect-ai.png)
-
-### Deixe o Codex ou o Claude Code trabalharem no seu layout
-
-Conectado pelo plugin ou em **Configurações → Assistentes de figuras → Editores de IA**, o agente pode organizar figuras, padronizar e alinhar setas, textos e formas no seu layout, além de inserir setas, rótulos e colchetes de significância ancorados aos seus dados. Cada lote de alterações é verificado antes de ser salvo (dentro dos limites da página, sem cobrir dados ou texto, respeitando tamanho de fonte e espessura de linha do periódico) e aparece no layout aberto como uma única etapa reversível. [Configuração para cada assistente](docs/guide/ai-hosts.md).
-
-### Execute o script no ambiente em que ele já funciona
-
-O Tavotto identifica o ambiente conda, venv ou Python do sistema para o qual o script foi escrito e o executa ali. Se algum pacote estiver ausente, ele informa o nome exato, sem jamais modificar seus ambientes. No terminal, `tavotto run -- python figure.py` conecta-se às figuras geradas pelo comando que você já utiliza ([Beta](docs/compatibility/tavotto-run.md)).
-
-![Após executar um script vinculado: a biblioteca de recursos exibe fig1_kinetics.py com 1 figura gerada, e a figura produzida abre em uma prancheta própria, com tamanho atual e tamanho original à direita.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/run-script.png)
-
-### Mantenha o layout no projeto e volte a qualquer versão anterior
-
-O layout é salvo continuamente na pasta do projeto enquanto você trabalha; assim, mover ou copiar a pasta leva o layout junto. A **Linha do tempo** registra automaticamente um ponto quando você faz uma pausa na edição (no máximo um a cada dois minutos), bem como ao exportar, gravar de volta, abrir ou fechar o projeto; ⌘S (Ctrl+S) atribui um nome à versão atual. Compare qualquer versão com a prancheta atual e restaure-a quando precisar; o estado anterior à restauração também é salvo.
-
-![Aba Linha do tempo na coluna direita listando duas versões nomeadas, "Três painéis" e "Linha inferior 52 mm", acima de uma versão automática.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/timeline.png)
-
-## Por que usar
-
-|  | Editar o script e reexecutar | Finalizar em um editor vetorial | Tavotto |
-|---|---|---|---|
-| Mover a legenda em 3 mm | Alterar um número, executar, conferir, repetir | Arrastar | Arrastar |
-| Sabe que é uma legenda, não vetores soltos | No código | Não | Sim: título, legenda, marcas de escala, séries, barra de cores |
-| As edições resistem à próxima atualização de dados | Sim | Não, o layout manual se perde | Sim, são reaplicadas em uma nova reexecução |
-| Vários painéis em uma página em mm | Manualmente no código | Sim | Sim |
-| Regras do periódico verificadas antes de exportar | Não | Não | Sim |
-
-Um editor vetorial dedicado continua oferecendo um conjunto mais amplo de ferramentas de desenho. Porém, ele não sabe que o objeto clicado é uma legenda — e rompe o vínculo entre a figura e o código que a produziu.
-
-## Pro
-
-Tudo o que é gratuito hoje continuará gratuito. O Pro acrescenta recursos adicionais: **Tavotto Agent**, uma IA integrada com franquia de uso que dispensa chave de API própria; **Verificação pré-submissão**, que confere cada figura conforme as diretrizes para autores de um periódico, ajusta automaticamente o que as diretrizes determinam de forma explícita e salva os arquivos prontos para envio com relatório; **Layout automático**, que organiza as figuras na página ou os subgráficos dentro de uma figura em uma única etapa; anotações diretamente sobre a figura revisada de um plano de alterações para solicitar refazimento; e 20 novos links de revisão por dia, em vez de um. As modalidades de licença, incluindo a opção vitalícia, estão detalhadas em [tavotto.com/premium](https://www.tavotto.com/premium/). O Tavotto não faz nenhuma requisição de licença até que você ative um código.
-
-## Perguntas frequentes
-
-**Posso editar um PDF gerado pelo matplotlib?** Sim, desde que o script que o gerou esteja ao lado dele: `tavotto open figures/Fig1.pdf` associa o arquivo ao script no mesmo projeto, faz a reexecução e permite editar a própria figura, não uma imagem achatada. Um PDF sem script na pasta do projeto ainda pode ser colocado na página, organizado, anotado e exportado, mas não editado internamente.
-
-**O Tavotto altera o meu script?** Não. As edições são salvas como sobreposições no layout e reaplicadas a cada reexecução. **Gravar no arquivo original** é uma ação explícita e pode ser bloqueada por projeto. O assistente de IA opcional é o único outro meio de modificar o script — e somente quando você solicita: ele exibe primeiro um plano de alterações e só grava no script quando você clica em **Aplicar**.
-
-**Meus dados são enviados para a nuvem?** Não. Renderização, composição e exportação ocorrem localmente no seu computador. O Tavotto não envia suas figuras, scripts, projetos ou dados, a menos que você acione um recurso que exija envio, como um link de revisão ou o Tavotto Agent. Quando você vincula uma IA, a requisição vai diretamente para essa IA, pela ferramenta de linha de comando dela ou direto à API, e para nenhum outro lugar. Consulte [Privacidade](#privacidade).
-
-**Funciona com figuras escritas por Claude, Codex ou ChatGPT?** Sim. Qualquer script matplotlib funciona, incluindo gráficos feitos com seaborn e pandas. Ao trabalhar com agentes, mantenha o script e o arquivo de saída na mesma pasta e salve a saída em PDF vetorial; o plugin ensina essa convenção ao agente.
-
-**Preciso instalar o Python?** Não para o aplicativo desktop, que já traz seu próprio Python. A instalação via PyPI requer Python 3.10 a 3.14.
-
-**Funciona com R e ggplot2?** De forma experimental. Figuras ggplot2 de painel único podem coexistir com figuras matplotlib no mesmo layout, permitindo editar títulos, intervalos e escalas dos eixos, cores, barras, pontos, linhas e barras de erro. O Tavotto utiliza sua própria instalação do R, localizada por **Executar com R**. O escopo suportado consta em [`docs/support-matrix.json`](docs/support-matrix.json).
-
-**E figuras feitas com plotly ou Pillow?** Como não são objetos matplotlib, não podem ser editadas internamente. O Tavotto avisa sobre isso e pode pedir à IA vinculada uma versão matplotlib editável em um novo script, preservando o original intacto.
 
 ## Instalar em um assistente de programação com IA
 
@@ -247,6 +253,22 @@ Não peça ao Codex para executar um `tavotto open` direto nesse fluxo: os insta
 Envie esta mensagem integralmente ao Codex:
 
 > Siga exatamente a seção "Como usar o Tavotto no Codex (plugin)" do README como uma instalação de usuário comum. Não clone nem compile o código-fonte; não execute pnpm, npm, cargo, Tauri, testes nem uma instalação editável. Instale apenas o plugin do Codex e o motor do Tavotto de que ele precisa e, em seguida, execute a verificação de integridade; se for necessária uma nova sessão, avise-me explicitamente e pare.
+
+## Perguntas frequentes
+
+**Posso editar um PDF gerado pelo matplotlib?** Sim, desde que o script que o gerou esteja ao lado dele: `tavotto open figures/Fig1.pdf` associa o arquivo ao script no mesmo projeto, faz a reexecução e permite editar a própria figura, não uma imagem achatada. Um PDF sem script na pasta do projeto ainda pode ser colocado na página, organizado, anotado e exportado, mas não editado internamente.
+
+**O Tavotto altera o meu script?** Não. As edições são salvas como sobreposições no layout e reaplicadas a cada reexecução. **Gravar no arquivo original** é uma ação explícita e pode ser bloqueada por projeto. O assistente de IA opcional é o único outro meio de modificar o script — e somente quando você solicita: ele exibe primeiro um plano de alterações e só grava no script quando você clica em **Aplicar**.
+
+**Meus dados são enviados para a nuvem?** Não. Renderização, composição e exportação ocorrem localmente no seu computador. O Tavotto não envia suas figuras, scripts, projetos ou dados, a menos que você acione um recurso que exija envio, como um link de revisão ou o Tavotto Agent. Quando você vincula uma IA, a requisição vai diretamente para essa IA, pela ferramenta de linha de comando dela ou direto à API, e para nenhum outro lugar. Consulte [Privacidade](#privacidade).
+
+**Funciona com figuras escritas por Claude, Codex ou ChatGPT?** Sim. Qualquer script matplotlib funciona, incluindo gráficos feitos com seaborn e pandas. Ao trabalhar com agentes, mantenha o script e o arquivo de saída na mesma pasta e salve a saída em PDF vetorial; o plugin ensina essa convenção ao agente.
+
+**Preciso instalar o Python?** Não para o aplicativo desktop, que já traz seu próprio Python. A instalação via PyPI requer Python 3.10 a 3.14.
+
+**Funciona com R e ggplot2?** De forma experimental. Figuras ggplot2 de painel único podem coexistir com figuras matplotlib no mesmo layout, permitindo editar títulos, intervalos e escalas dos eixos, cores, barras, pontos, linhas e barras de erro. O Tavotto utiliza sua própria instalação do R, localizada por **Executar com R**. O escopo suportado consta em [`docs/support-matrix.json`](docs/support-matrix.json).
+
+**E figuras feitas com plotly ou Pillow?** Como não são objetos matplotlib, não podem ser editadas internamente. O Tavotto avisa sobre isso e pode pedir à IA vinculada uma versão matplotlib editável em um novo script, preservando o original intacto.
 
 ## Privacidade
 
