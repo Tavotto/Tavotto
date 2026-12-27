@@ -195,11 +195,10 @@ def test_axes_only_sibling_keeps_native_titles_and_unattached_key(project, capti
     assert receipt["preview"] == "retained"
     saved = read_origin_copy(receipt)
     (_, saved_header, saved_layers, saved_end), *_ = originchart.select_page(saved, "Graph2")
-    # With the alternate paper size active, Viewer moves the right and
-    # bottom edges from (288, 476) to (836, 955) on open. Only pin that bit.
+    # The alternate paper size stays as Origin stored it: clearing its bit
+    # broke the legend lettering in Origin 2027.
     assert header[138] == 0x98
-    assert saved_header == header[:138] + b"\x18" + header[139:]
-    assert opju.fixed_page_edit(saved, saved_header, (0, saved_layers[0])) is None
+    assert saved_header == header
     [saved_preview] = opju.graph_preview_spans(
         sorted(opju.preview_directory(saved)[2]), saved_layers, saved_end
     )
@@ -222,22 +221,6 @@ def test_axes_only_sibling_keeps_native_titles_and_unattached_key(project, capti
         return originchart.import_view(raw, originchart.select_page(raw, "Graph1"), model["engine"])
 
     assert sibling(source) == sibling(saved)
-
-
-def test_custom_page_pin_needs_a_matching_size_record_and_real_edits():
-    from tavotto.engine import originwrite
-
-    raw = (FIXTURES / "PStackedBarMap.opju").read_bytes()
-    (_, header, _, _), _, _, props = originchart.select_page(raw, "Graph2")
-    span = props["Graph2"]
-    edit = opju.fixed_page_edit(raw, header, span)
-    assert edit is not None
-    assert opju.fixed_page_edit(raw, header, props["Graph1"]) is None
-    assert opju.fixed_page_edit(raw, header[:139], span) is None
-    assert opju.fixed_page_edit(raw, header[:139] + header[87:91], span) is None
-    assert opju.fixed_page_edit(raw, header, (span[0], span[1] - 80)) is None
-    plan = originwrite.plan_records(raw, {}, {}, [], [], fixed_page_edit=edit)
-    assert plan.apply(raw) == raw
 
 
 def test_empty_plot_list_requires_its_own_native_terminator():

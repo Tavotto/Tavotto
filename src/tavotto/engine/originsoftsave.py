@@ -338,6 +338,43 @@ def _name_clips_by_shape(root) -> None:
                 node.set(name, shapes[value])
 
 
+def shifted(shown, saved, size_pt, limit=0.25) -> list[dict]:
+    """Plot areas the copy places more than ``limit`` pt from where the preview has them.
+
+    The project stores layer edges as whole page units; a coarse page can move
+    an edge far enough to be worth telling the user, though not to refuse.
+    """
+    positions = [
+        {
+            element["gid"]: field["value"]
+            for element in manifest["elements"]
+            for field in element["editable"]
+            if field["prop"] == "position" and field.get("value") is not None
+        }
+        for manifest in (shown, saved)
+    ]
+    wanted, actual = positions
+
+    def edges(box):
+        left, bottom, width, height = box
+        return left, bottom, left + width, bottom + height
+
+    pages = (*size_pt, *size_pt)
+    return [
+        {
+            "gid": gid,
+            "prop": "position",
+            "wanted": box,
+            "actual": actual[gid],
+            "kind": "style",
+            "reason": "mismatch",
+        }
+        for gid, box in wanted.items()
+        if gid in actual
+        and max(abs(a - b) * p for a, b, p in zip(edges(box), edges(actual[gid]), pages)) > limit
+    ]
+
+
 def appearance() -> dict:
     """The page looks different although no single value does."""
     return {"gid": None, "prop": "appearance", "wanted": None, "actual": None, "kind": "style"}
