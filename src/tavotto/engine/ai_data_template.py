@@ -5123,11 +5123,19 @@ def series_label(column, name, summary):
     if not signal or signal[2] != name:
         return typeset_units(name, summary)
     offset = len(column) - len(name)
-    spans = [
-        (i - offset, j - offset, style)
-        for i, j, style in summary.label_scripts.get(column, ())
-        if i >= offset
-    ]
+    spans = []
+    for i, j, style in summary.label_scripts.get(column, ()):
+        if i < offset:
+            continue
+        # 物料名里下标末尾带到了连接下一段的连字符（如 SiO2-Polymer）。
+        # 保留连字符在基线；上标的正负电荷和末尾的符号不改。
+        if (
+            style == "subscript"
+            and re.fullmatch(r"[0-9]+-", column[i:j])
+            and column[j : j + 1].isalpha()
+        ):
+            j -= 1
+        spans.append((i - offset, j - offset, style))
     return _script_spans(name, spans)
 
 

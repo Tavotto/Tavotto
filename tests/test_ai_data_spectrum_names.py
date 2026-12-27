@@ -8,12 +8,15 @@ import pytest
 from tavotto.engine import (
     ai_data_conventions as C,
     ai_data_figure as adf,
+    ai_data_propose as prop,
     ai_data_recipe as recipes,
+    ai_data_template as tpl,
 )
 from tests.test_ai_data_first_choice import _proposed_items
 from tests.test_ai_data_header_scripts import DOWN, marked
 from tests.test_ai_data_propose import commit, project, propose  # noqa: F401
 from tests.test_ai_data_special import spectra
+from tests.test_ai_data_template import needs_worker, probe
 from tests.test_ai_data_xlsx_layers import book, read
 
 SIGNAL = "Intensity(a.u.)"
@@ -106,3 +109,66 @@ def test_signal_unit_is_not_duplicated_from_the_row(tmp_path):
     assert s.units_row
     assert adf.axis_label(YS[0], s) == YS[0]
     assert adf.shared_row_unit(YS, s) is None
+
+
+@needs_worker
+@pytest.mark.parametrize("cap", [None, 116.0, 80.0])
+def test_long_labels_leave_room_for_the_scan_and_keep_the_scale_clear(tmp_path, cap):
+    tail = "Hollow Fe3O4-SiO2-Chitosan"
+    sample = SIGNAL + " OF " + tail
+    path = marked(
+        book(tmp_path, [[X, *YS[:4], sample], *spectra(5)]),
+        {
+            sample: [
+                (SIGNAL + " OF Hollow Fe", ""),
+                ("3", DOWN),
+                ("O", ""),
+                ("4", DOWN),
+                ("-SiO", ""),
+                ("2-", DOWN),
+                ("Chitosan", ""),
+            ]
+        },
+    )
+    (entry,) = adf.profile_folder(tmp_path).tables
+    project = str(tmp_path)
+    out = prop.propose(tmp_path, project=project, folder=None, render="lazy", understand=False)
+    try:
+        last = out["items"][-1]
+        assert last["title_code"] == "offset_lines"
+        _, item = prop.get_item(project, out["session"], last["id"])
+        style = dict(tpl._STYLE_DEFAULTS)
+        if cap:
+            style["max_width_mm"] = cap
+        rendered = tpl.render_recipe_script(
+            entry, item.recipe, data_rel=path.name, stem="fig", style=style
+        )
+        got = probe(
+            tmp_path,
+            rendered,
+            """
+fig.draw_without_rendering()
+ax,=fig.axes
+scale,=[l for l in ax.lines if l.get_label() == "_scale"]
+label,=[t for t in ax.texts if t.get_text().endswith("a.u.")]
+ticks=[t for t in ax.get_yticklabels() if t.get_text()]
+texts=[t.get_window_extent() for t in ticks+[label]]
+result=dict(
+    width=fig.get_figwidth()*25.4,
+    ratio=ax.bbox.width/fig.bbox.width,
+    clear=bool(label.get_window_extent().x0 > scale.get_window_extent().x1+1),
+    inside=all(b.x0>=0 and b.x1<=fig.bbox.width for b in texts),
+    separate=all(not a.overlaps(b) for a,b in zip(texts,texts[1:])),
+    name=ticks[-1].get_text(),
+)
+""",
+        )
+        assert got["width"] == pytest.approx(cap or 150.0)
+        assert got["ratio"] >= (0.42 if cap == 80.0 else 0.5)
+        assert got["inside"] and got["separate"] and got["clear"]
+        assert (
+            got["name"].replace("-\n", "-").replace("\n", " ")
+            == "Hollow Fe$_{3}$O$_{4}$-SiO$_{2}$-Chitosan"
+        )
+    finally:
+        prop.discard(project, out["session"])
