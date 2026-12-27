@@ -1062,6 +1062,59 @@ def agreement_names(nums: Sequence[str]) -> tuple[str, str, str, str, str] | Non
     return mean, diff, bias, lower, upper
 
 
+#: 角色词、界限的算法说明（95%、±1.96 SD）与连接词：去掉之后剩下的才是「这是谁的」
+_AGREE_LEVEL = re.compile(
+    r"\d+(?:\.\d+)?\s*%|[+\-−–±]*\s*(?:1\.96|2)?\s*[x×*·]?\s*(?:(?<![a-z])s\.?d\.?(?![a-z])|标准差)",
+    re.I,
+)
+_AGREE_ROLE = re.compile(
+    r"(?<![a-z])(?:mean|average|avg|diff(?:erence)?s?|bias|loa|limits?|agreement)(?![a-z])"
+    r"|一致性界限|平均差|均值|平均|差值|偏倚|^差",
+    re.I,
+)
+_AGREE_FILLER = re.compile(
+    r"(?<![a-z])(?:of|the|for|in|between|and|vs|versus|minus|values?|methods?|groups?)(?![a-z])|方法|[与和及减的组值]",
+    re.I,
+)
+_AGREE_PAIR = re.compile(
+    r"\w\s*(?:[-−–]|(?<![a-z])(?:vs|versus|minus|and)(?![a-z])|[与和减])\W*\w", re.I
+)
+
+
+def _agreement_rest(name: str) -> str:
+    text = unicodedata.normalize("NFKC", name).replace("_", " ")
+    for pattern in (_AGREE_LEVEL, _AGREE_ROLE, _LOW, _HIGH):
+        text = pattern.sub(" ", text)
+    return text
+
+
+def agreement_owner(name: str) -> tuple[str, ...]:
+    """列名里写明的「这是谁的均值 / 差值 / 偏倚 / 界限」（传进来的名字要先去掉单位）；没写 = 空。次序保留：A−B 与 B−A 的偏倚符号相反。"""
+    return tuple(re.findall(r"\w+", _AGREE_FILLER.sub(" ", _agreement_rest(name)).casefold()))
+
+
+def agreement_owners_match(diff: str, refs: Sequence[str]) -> bool | None:
+    """偏倚与界限是不是这一列差值的：True = 写明一致、或都没写是谁的（表里只有一列差值）；False = 写着不同的对象；
+    None = 只有一边写明、或一边写得更细，光看名字定不了。"""
+    owner, stated = agreement_owner(diff), {o for r in refs if (o := agreement_owner(r))}
+    every = [o for o in (owner, *stated) if o]
+    for i, a in enumerate(every):
+        for b in every[i + 1 :]:
+            if a != b and not (set(a) < set(b) or set(b) < set(a)):
+                return False
+    return True if stated <= {owner} else None
+
+
+def agreement_axes_match(mean: str, diff: str) -> bool:
+    """均值与差值能不能配成一对：写着不同的对象（`Mean B` 对 `Difference A`）= 不能。差值写的是两种方法之差（`A - B`）而均值写的是
+    测量的量（`Mean glucose`）时不算冲突。"""
+    a, b = set(agreement_owner(mean)), set(agreement_owner(diff))
+    if a <= b or b <= a:
+        return True
+    pair = _AGREE_PAIR.search
+    return bool(pair(_agreement_rest(diff))) and not pair(_agreement_rest(mean))
+
+
 # --------------------------------------------------------------------------- 几条曲线之间的关系（只看列名）
 _BRACKET_TAIL = re.compile(r"\s*[(（\[【]([^()（）\[\]【】]*)[)）\]】]\s*$")
 _FIT_TAIL = re.compile(r"[\s_\-]*[(（\[]?(?:fit|fitted|fitting|拟合|拟合曲线)[)）\]]?\s*$", re.I)
