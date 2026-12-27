@@ -14,6 +14,30 @@ from tavotto.engine import pool, scriptadjust
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def test_reopened_export_reports_math_face(tmp_path):
+    try:
+        pool.find_worker_python()
+    except pool.WorkerError:
+        pytest.skip("no matplotlib worker")
+    src = b'import matplotlib.pyplot as plt\nplt.title("$x$")\nplt.savefig("Formula.pdf")\n'
+    gid = "axes_0.title"
+    patches = [{"gid": gid, "prop": "fontfamily", "value": "DejaVu Serif"}]
+    adjusted = scriptadjust.build(
+        src, "Formula", patches, {"elements": [{"gid": gid, "role": "title"}]}, version="9.9"
+    )
+    assert adjusted.written == 1
+    (tmp_path / "edited.py").write_bytes(adjusted.data)
+    # 新进程只执行导出的脚本，不先在编辑器里登记字体集。
+    worker = pool.one_shot("edited.py", str(tmp_path), "__main__")
+    try:
+        elements = worker.override("Formula", [])["manifest"]["elements"]
+        title = next(el for el in elements if el["gid"] == gid)
+        assert title["face"] == "DejaVu Serif"
+        assert title.get("math_face") == "DejaVu Serif"
+    finally:
+        pool.discard(worker)
+
+
 @pytest.fixture(scope="module")
 def font_probe(tmp_path_factory):
     try:
@@ -40,6 +64,21 @@ shutil.copyfile(font, canary)
 canary_name = str(canary).replace("\\", "/").replace(":", "\\:")
 payload = "DejaVu Sans:file=" + canary_name
 families = ["DejaVu Sans", "sans-serif", "Name, With: Punctuation-\\tail"]
+# 先跑导出代码，避免编辑器的登记掩盖重开时的查找路径。
+runtime = {}
+exec(Path(sys.argv[3]).read_text(encoding="utf-8"), runtime)
+assert overrides.mathtext_roman_pattern("tavotto-custom:DejaVu Serif") is None
+assert overrides.mathtext_roman_pattern("dejavusans") is None
+raw = "tavotto-custom:" + payload
+assert runtime["_math_set"](raw, {"rm": "DejaVu Sans"})
+assert overrides.mathtext_roman_pattern(raw) is None
+for family in [families[-1], "Literal:file=" + canary_name]:
+    key = runtime["_math_custom"](family)
+    assert key not in overrides._MATH_SETS
+    pattern = overrides.mathtext_roman_pattern(key)
+    assert pattern == overrides._mathtext_font_name(family)
+    assert font_manager.FontProperties(pattern).get_file() is None
+
 for family in families:
     for style, weight in [(None, None), ("italic", None), (None, "bold")]:
         pattern = overrides._mathtext_font_name(family, style=style, weight=weight)
@@ -124,8 +163,6 @@ for family in families:
 manifest._resolved_font_paths = original_resolved
 
 # the exported .py's runtime writes the same patterns as the editor
-runtime = {}
-exec(Path(sys.argv[3]).read_text(encoding="utf-8"), runtime)
 out["export_patterns"] = []
 for family in families + [payload]:
     math_set = overrides._mathtext_font_set(family)

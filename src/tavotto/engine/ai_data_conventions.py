@@ -1116,17 +1116,66 @@ _INTERVAL_LEVEL = re.compile(r"(\d+(?:\.\d+)?)\s*[%％]")
 _CREDIBLE = re.compile(r"credible", re.I)
 
 
+def standardized_only(name: str) -> bool:
+    """这个列名只凭标准化效应量的名字才算估计值（没有写估计 / 效应 / 差值之类的词）。"""
+    return bool(_STANDARDIZED_DIFFERENCE.search(name)) and not _ESTIMATE.search(name)
+
+
+_INTERVAL_FILLER = re.compile(
+    r"(?<![a-z])(?:limits?|bounds?|intervals?|level|of|the|for)(?![a-z])|区间|限|界|的",
+    re.I,
+)
+
+
+def _plain_name(name: str) -> str:
+    return re.sub(r"[\W_]+", "", name.replace("’", "'").replace("'", "")).casefold()
+
+
+#: 「估计值」这个词本身不区分是谁的区间（拆格生成的 `X estimate` 与 `X 95% CI low` 同属 X）
+_ESTIMATE_WORD = re.compile(r"(?<![a-z])(?:estimate|est)(?![a-z])|估计值|估计", re.I)
+
+
+def interval_owner(bound: str, units: set[str]) -> str:
+    """上下限列名里写明的「这是谁的区间」（去掉置信、上下限、水平、单位这些词之后剩下的名字）；没写 = 空串。"""
+    text = re.sub(
+        r"[（(]([^（）()]*)[）)]",
+        lambda m: " " if _plain_name(m[1]) in units else f" {m[1]} ",
+        bound,
+    )
+    for pattern in (_INTERVAL_LEVEL, _CI, _LOW, _HIGH, _INTERVAL_FILLER, _ESTIMATE_WORD):
+        text = pattern.sub(" ", text)
+    text = re.sub(r"(?<![a-z\d])\d+(?:\.\d+)?(?![a-z\d])", " ", text, flags=re.I)
+    owner = _plain_name(text)
+    return "" if owner == "值" else owner
+
+
 def interval_names(nums: Sequence[str]) -> tuple[str, str, str] | None:
     """`(估计值, 下限, 上限)` 三列的名字；认不准 = None。上下限要各恰好一列、名字里写明是置信区间（`CI Low`、`LCL`、`95% 置信下限`）：
     只写 `Lower` / `Upper` 不认（可能是范围、一致性界限）。估计值要恰好一列写着估计 / 效应 / 比值 / 差值。"""
     lo = [c for c in nums if _CI.search(c) and _LOW.search(c) and not _HIGH.search(c)]
     hi = [c for c in nums if _CI.search(c) and _HIGH.search(c) and not _LOW.search(c)]
-    est = [
-        c
-        for c in nums
-        if (_ESTIMATE.search(c) or _STANDARDIZED_DIFFERENCE.search(c)) and not _CI.search(c)
-    ]
-    if len(lo) != 1 or len(hi) != 1 or len(est) != 1:
+    est = [c for c in nums if _ESTIMATE.search(c) and not _CI.search(c)]
+    if not est:  # 标准化效应只在没有别的估计量时认，不和普通估计列抢同一组区间
+        est = [c for c in nums if _STANDARDIZED_DIFFERENCE.search(c) and not _CI.search(c)]
+    if len(lo) != 1 or len(hi) != 1:
+        return None
+    others = [c for c in nums if not _CI.search(c)]
+    units = {_plain_name(u) for c in others for u in re.findall(r"[（(]([^（）()]*)[）)]", c)}
+    owners = {interval_owner(c, units) for c in (lo[0], hi[0])}
+    if owners != {""}:
+        # 写明了归属就只配它：两端不一致、或找不到那一列估计量 = 不拼
+        est = [
+            c
+            for c in others
+            if (_ESTIMATE.search(c) or _STANDARDIZED_DIFFERENCE.search(c))
+            and len(owners) == 1
+            and owners
+            & {
+                _plain_name(_ESTIMATE_WORD.sub(" ", c)),
+                _plain_name(_ESTIMATE_WORD.sub(" ", re.sub(r"[（(][^（）()]*[）)]", " ", c))),
+            }
+        ]
+    if len(est) != 1:
         return None
     # 不能把不同置信水平，或后验可信区间与置信区间的两端拼在一起。
     if bool(_CREDIBLE.search(lo[0])) != bool(_CREDIBLE.search(hi[0])):

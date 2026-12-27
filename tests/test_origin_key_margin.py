@@ -1,0 +1,195 @@
+"""Origin paints an eighth of the text size around a legend box whose record asks for it."""
+
+import re
+from pathlib import Path
+from xml.etree import ElementTree
+
+import pytest
+from matplotlib import font_manager
+
+from tavotto import app, svgscene
+from tavotto.engine import chartmanifest, chartprofile, originchart, originreplay, svgchart
+
+FIXTURES = Path(__file__).parent / "fixtures/origin/originlab"
+ENGINE = dict(tavotto="test", matplotlib="test", numpy="test")
+
+
+def _legend(name, page, **options):
+    result = originchart.import_page((FIXTURES / name).read_bytes(), ENGINE, page=page, **options)
+    model = next(part for part in result if isinstance(part, dict) and "model" in part)
+    return model["binding"]["legend"][0], result[2]
+
+
+@pytest.mark.parametrize(
+    ("name", "page", "margin"),
+    [
+        ("ErrorRectangle.opju", "Graph2", 0.125),
+        ("StackedBarMap.opju", "Graph1", 0.125),
+        # This key stores no space around its box.
+        ("ellipse.opju", "Graph1", None),
+    ],
+)
+def test_a_saved_row_box_takes_the_margin_its_record_states(name, page, margin):
+    assert _legend(name, page)[0].get("frame_outset") == margin
+
+
+def test_the_margin_keeps_the_saved_top_left_corner():
+    legend, edits = _legend("ErrorRectangle.opju", "Graph2")
+    before, plain = _legend("ErrorRectangle.opju", "Graph2", native_key_margins=False)
+    assert "frame_outset" not in before
+    size = next(
+        e["value"] for e in edits if e["gid"].endswith("legend") and e["prop"] == "fontsize"
+    )
+    frame = dict(w_pt=771.84, h_pt=590.76)
+
+    def fitted(row, patches):
+        element = {"axes_0.legend": {"bbox": [0, 0, 0.05, 0.03]}}
+        box = originchart.LegendBox(
+            record=(0, 0),
+            left=0,
+            right=0,
+            top=0,
+            bottom=0,
+            unit_pt=0.12,
+            page_width=6432,
+            page_height=4923,
+            top_fraction=0,
+            anchor_corner=None,
+            font_scaled=False,
+        )
+        out = originchart.fit_legend(row, patches, lambda: element, frame, box, "axes_0.legend")
+        return next(e["value"] for e in out if e["prop"] == "loc_frac")
+
+    shifted = fitted(legend, edits)
+    saved = fitted(before, plain)
+    assert [shifted[0] - saved[0], shifted[1] - saved[1]] == pytest.approx(
+        [size / 8 / frame["w_pt"], size / 8 / frame["h_pt"]]
+    )
+
+
+@pytest.mark.parametrize("margins", [True, False])
+def test_a_saved_panel_is_reread_with_the_margin_it_was_saved_with(margins):
+    raw = (FIXTURES / "ErrorRectangle.opju").read_bytes()
+    result = originchart.import_page(raw, ENGINE, page="Graph2", native_key_margins=margins)
+    chart = next(part for part in result if isinstance(part, dict) and "model" in part)
+    options = originreplay.archive_options(chart, chart["model"])
+    assert options["native_key_margins"] is margins
+
+
+@pytest.mark.parametrize("margins", [True, False])
+def test_a_saved_marker_only_group_key_is_reread_with_the_margin_it_was_saved_with(margins):
+    raw = (FIXTURES / "Schoeller.opju").read_bytes()
+    result = originchart.import_page(raw, ENGINE, page="Graph3", native_key_margins=margins)
+    chart = next(part for part in result if isinstance(part, dict) and "model" in part)
+    [legend] = chart["binding"]["legend"]
+    assert legend.get("frame_outset") == (0.125 if margins else None)
+    options = originreplay.archive_options(chart, chart["model"])
+    assert options["native_key_margins"] is margins
+
+
+def test_an_attached_key_keeps_its_margin_inside_the_attached_corner():
+    # Origin's painted frame, not the text box, meets the corner the key hangs from.
+    source, chart, edits, _ = originchart.import_page(
+        (FIXTURES / "Tripartite.opju").read_bytes(), ENGINE, page="Graph1"
+    )
+    legend = chart["binding"]["legend"]
+    assert legend[0]["anchor"] == "upper right"
+    drawn = svgchart.scaffold_fragment(
+        chart["model"],
+        app._chart_source_frame(source, svgscene.scene_inventory(source)),
+        patches=edits,
+        render_profile=chartprofile.NATIVE_PROFILE,
+        legend=legend,
+    )
+    group = ElementTree.fromstring(drawn["fragment"]).find(".//*[@id='axes_0.legend']")
+    frame = group.find(".//{*}path").get("d")
+    xs, ys = zip(*((float(x), float(y)) for x, y in re.findall(r"([-\d.]+) ([-\d.]+)", frame)))
+    left, top, width, _ = legend[0]["rect"]
+    assert (max(xs), min(ys)) == pytest.approx((left + width, top), abs=0.1)
+
+
+@pytest.mark.parametrize(
+    ("name", "page", "drop", "ink"),
+    [
+        # A line or symbol row sits on the font's whole line.
+        ("ErrorRectangle.opju", "Graph2", True, None),
+        ("Tripartite.opju", "Graph1", True, None),
+        # Rectangles already fill their rows.
+        ("ColumnLine.opju", "Graph1", False, None),
+        ("StackedBarMap.opju", "Graph1", True, None),
+        # A sample beside a name is as high as the font's line, not the row.
+        ("StackedColMultiP.opju", "Graph1", False, originchart._SAMPLE_INK),
+    ],
+)
+def test_row_keys_sit_and_fill_as_origin_draws_them(name, page, drop, ink):
+    legend = _legend(name, page)[0]
+    assert legend.get("row_offset") == (list(originchart._ROW_BOX_OFFSET) if drop else None)
+    assert legend.get("sample_ink") == ink
+
+
+def test_a_shorter_sample_keeps_its_centre():
+    source, chart, edits, _ = originchart.import_page(
+        (FIXTURES / "StackedColMultiP.opju").read_bytes(), ENGINE, page="Graph1"
+    )
+
+    def sample(legend):
+        drawn = svgchart.scaffold_fragment(
+            chart["model"],
+            app._chart_source_frame(source, svgscene.scene_inventory(source)),
+            patches=edits,
+            render_profile=chartprofile.NATIVE_PROFILE,
+            legend=legend,
+        )
+        group = ElementTree.fromstring(drawn["fragment"]).find(".//*[@id='axes_0.legend']")
+        path = group.findall(".//{*}path")[1].get("d")
+        ys = [float(y) for _, y in re.findall(r"([-\d.]+) ([-\d.]+)", path)]
+        return max(ys) - min(ys), (max(ys) + min(ys)) / 2
+
+    [legend] = chart["binding"]["legend"]
+    drawn = sample([legend])
+    full = sample([{k: v for k, v in legend.items() if k != "sample_ink"}])
+    assert drawn == pytest.approx((full[0] * originchart._SAMPLE_INK, full[1]), abs=0.01)
+
+
+@pytest.mark.parametrize(
+    ("name", "page", "boxed"),
+    [
+        ("Tripartite.opju", "Graph1", True),
+        ("StackedBarMap.opju", "Graph1", True),
+        # A region key keeps its symbol size; columns beside a line are not measured.
+        ("ErrorRectangle.opju", "Graph2", False),
+        ("ColumnLine.opju", "Graph1", False),
+    ],
+)
+def test_row_box_samples_are_drawn_at_the_native_size(name, page, boxed):
+    box = _legend(name, page)[0].get("sample_box")
+    assert box == (list(originchart._ROW_BOX_SAMPLE_BOX) if boxed else None)
+
+
+def test_a_sample_follows_the_line_of_the_face_its_name_is_set_in():
+    source, chart, edits, _ = originchart.import_page(
+        (FIXTURES / "StackedColMultiP.opju").read_bytes(), ENGINE, page="Graph1"
+    )
+
+    def height(family):
+        patches = [e for e in edits if e["prop"] != "fontfamily"] + [
+            dict(gid=f"axes_0.legend.texts_{i}", prop="fontfamily", value=family) for i in range(3)
+        ]
+        drawn = svgchart.scaffold_fragment(
+            chart["model"],
+            app._chart_source_frame(source, svgscene.scene_inventory(source)),
+            patches=patches,
+            render_profile=chartprofile.NATIVE_PROFILE,
+            legend=chart["binding"]["legend"],
+        )
+        group = ElementTree.fromstring(drawn["fragment"]).find(".//*[@id='axes_0.legend']")
+        path = group.findall(".//{*}path")[1].get("d")
+        ys = [float(y) for _, y in re.findall(r"([-\d.]+) ([-\d.]+)", path)]
+        return max(ys) - min(ys)
+
+    # DejaVu Sans ships with the plot library: its line is 1.164 em.
+    face = Path(font_manager.findfont("DejaVu Sans", fallback_to_default=False))
+    line = sum(chartmanifest.line_metrics((str(face), 0)))
+    assert line == pytest.approx(1.164, abs=0.001)
+    em = 22
+    assert height("DejaVu Sans") == pytest.approx(1.09 * line / 1.33 * em, abs=0.2)

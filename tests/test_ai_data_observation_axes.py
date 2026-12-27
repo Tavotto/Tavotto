@@ -48,3 +48,44 @@ def test_paired_physical_readings_are_scattered_even_with_a_log_date(tmp_path):
 )
 def test_chronological_records_or_unmatched_readings_have_no_override(tmp_path, kwargs):
     assert r._logged_measurements(_log(tmp_path, **kwargs)) is None
+
+
+def _followup(tmp_path, head, ids, order=(0, 1, 2, 3), lead=False):
+    rows = [
+        [s, f"2026-03-{d:02}", 18 + d * 0.4 + (i * 7 + d) % 5 / 3, 1 + d * 0.03 + (i + d) % 4 / 9]
+        for i, s in enumerate(ids)
+        for d in (1, 8, 15, 22)
+    ]
+    head = [head[i] for i in order]
+    rows = [[r[i] for i in order] for r in rows]
+    if lead:
+        head, rows = ["sample id", *head], [[i + 1, *r] for i, r in enumerate(rows)]
+    path = tmp_path / "f.csv"
+    path.write_text("\n".join(",".join(map(str, r)) for r in [head, *rows]), encoding="utf-8")
+    return adf.inspect_data_source(path, v2=True)
+
+
+@pytest.mark.parametrize(
+    "head,ids,order,lead",
+    [
+        (["mouse id", "date", "body (g)", "liver (g)"], range(1, 7), (0, 1, 2, 3), False),
+        (["Mouse ID", "Date", "Body (g)", "Liver (g)"], range(1, 7), (2, 1, 0, 3), False),
+        (["编号", "日期", "体重 (g)", "肝重 (g)"], range(1, 7), (0, 1, 2, 3), False),
+        (
+            ["mouse", "date", "body (g)", "liver (g)"],
+            [f"M{i}" for i in range(14)],
+            (0, 1, 2, 3),
+            False,
+        ),
+        (
+            ["animal", "date", "body (g)", "liver (g)"],
+            [f"M{i}" for i in range(14)],
+            (0, 1, 2, 3),
+            True,
+        ),
+    ],
+)
+def test_followed_objects_stay_a_time_course(tmp_path, head, ids, order, lead):
+    values = _followup(tmp_path, head, ids, order, lead)
+    assert r._logged_measurements(values) is None
+    assert _top(tmp_path)["values"]["family"] == "trend"

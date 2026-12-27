@@ -27,8 +27,8 @@
     "preview": {
       "title": "質問しながら、図の上で調整",
       "body": "AI と連携すると、作図アシスタントの回答をそのまま選択・調整でき、結果がすぐ図に表示されます。",
-      "sample": "投稿できますか？",
-      "minFont": "最小文字サイズ"
+      "minFont": "最小文字サイズ",
+      "sample": "投稿できますか？"
     },
     "styleBrush": {
       "title": "気に入ったスタイルをワンクリックで適用",
@@ -1352,6 +1352,7 @@
       },
       "privacySend": "診断データは、「問題レポートを送信」で送信をその都度確認した場合にのみ、Tavotto の開発者が運営するサービスにアップロードされます。診断データをエクスポートした場合は、このマシンに保存されるだけです。",
       "privacyContact": "「開発者に連絡」で作成したメッセージは、「送信」を押した場合にのみ Tavotto の開発者が運営するサービスに送信されます。自動で送信されることはなく、メールアプリが開くこともありません。",
+      "privacyAgentRead": "アシスタントがレイアウト、レビュー、ジャーナルに関するタスクを行うとき、読み取ったレイアウトの内容、レビューコメント、参考画像は、接続した AI に送信されます。",
       "creditsTitle": "謝辞",
       "paletteCredits": "推奨配色は、Okabe–Ito、Paul Tol、ColorBrewer、Fabio Crameri による科学用カラーマップと、ggsci のジャーナル風配色セットに基づいています。各作者に深く感謝いたします。各配色のライセンスは、インストールフォルダー内の THIRD_PARTY_NOTICES.txt に記載されています。Crameri のカラーマップを引用する場合は、次の文献を使用してください："
     },
@@ -1673,7 +1674,8 @@
         "clearBody_other": "記憶した {{count}} 件の解決方法をすべて削除しますか？この操作は取り消せません。",
         "cancel": "キャンセル"
       },
-      "changePlan": "編集前に変更案を表示"
+      "changePlan": "編集前に変更案を表示",
+      "answerBlocks": "返答をチェックリストと選択肢で表示"
     },
     "canvas": {
       "companionsExplain": "手動で配置したタイトル、軸ラベル、凡例と、カラーバーの軸、twinx の軸が含まれます。",
@@ -2349,6 +2351,7 @@
       "label": "{{pro}}",
       "none": "未アクティベート",
       "until": "{{date}} まで有効",
+      "autoRenew": "{{date}} に自動更新されます",
       "untilOnline": "オンラインサービスは {{date}} まで",
       "buyoutLocal": "ローカル機能は期限なく利用できます",
       "codeLabel": "アクティベーションコード",
@@ -2367,6 +2370,7 @@
         "release": "このコンピューターの登録を解除",
         "refresh": "今すぐ確認",
         "renew": "更新",
+        "manageRenewal": "管理",
         "retry": "もう一度試す",
         "cancel": "キャンセル",
         "renewed": "更新しました"
@@ -3222,6 +3226,10 @@
         "name": "メモで再修正",
         "line": "図にメモを付けると、それに沿って修正"
       },
+      "brush": {
+        "name": "スタイルブラシ",
+        "line": "1 つの図のスタイルを、クリックでほかの図に適用"
+      },
       "diagram": {
         "name": "模式図の作成",
         "line": "図全体をゼロから作成、先行体験"
@@ -3460,5 +3468,31 @@
       "conflictTitle": "同じ名前のファイルがすでに存在します",
       "namesMore": "{{names}} ほか {{rest}} 個のファイル"
     }
+  },
+  "paletteLibrary": {
+    "titleNew": "新しいパレット",
+    "titleEdit": "パレットを編集",
+    "titleBrowse": "パレットライブラリ",
+    "mine": "マイパレット",
+    "name": "名前",
+    "colors": "色",
+    "color": "色 {{index}}",
+    "addColor": "色を追加",
+    "removeColor": "色 {{index}} を削除",
+    "paste": "カラーコードを貼り付け",
+    "fromFile": "ファイルから読み込む",
+    "transition": "色の変化",
+    "smooth": "なめらか",
+    "stepped": "段階的",
+    "reverse": "反転",
+    "count_other": "{{count}} 色",
+    "unreadable": "色を認識できませんでした。内容を確認してから、もう一度お試しください。",
+    "fileUnreadable": "“{{name}}”から色を認識できませんでした。代わりにカラーコードを貼り付けてください。",
+    "save": "保存",
+    "saveUse": "保存して使用",
+    "edit": "編集",
+    "delete": "削除",
+    "deleted": "“{{name}}”を削除しました",
+    "undo": "取り消す"
   }
 }
