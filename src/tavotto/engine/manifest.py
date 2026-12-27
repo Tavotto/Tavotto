@@ -6232,6 +6232,9 @@ def _text_ink_extent(t: Text, bb, renderer, *, pdf_text=False):
     """
     from matplotlib.transforms import Bbox
 
+    # 躺在底面上的字自己量的就是投影后的全部墨迹（含底框）；下面两步按平面排版算，套上去就偏了。
+    if getattr(t, "tavotto_projected", False):
+        return bb
     if isinstance(t, Annotation):
         if t.arrow_patch is None or not t.get_visible() or not t._check_xy(renderer):  # noqa: SLF001
             base = bb

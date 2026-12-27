@@ -3,7 +3,7 @@
  * 工具条的小下拉与命令面板共用这一处：两个入口跑出来的是同一份选择。读写都包 try/catch（隐私窗口 / 存储被禁时
  * 退回默认值，功能照常）。
  */
-/** auto = 由引擎按规范、原图和读图所需空间选宽。独立的简单图优先试单栏。 */
+/** auto = 没选过宽度：按规范的双栏；规范没写栏宽时，单张多子图保持原宽（后端判） */
 export const QUICK_LAYOUT_TARGETS = ['auto', 'single', 'double', 'page'] as const
 export type QuickLayoutTarget = (typeof QUICK_LAYOUT_TARGETS)[number]
 
@@ -12,7 +12,7 @@ export const QUICK_LAYOUT_GAPS = [2, 3, 4] as const
 export const DEFAULT_QUICK_LAYOUT_TARGET: QuickLayoutTarget = 'auto'
 export const DEFAULT_QUICK_LAYOUT_GAP = 3
 
-/** 排列：按图的位置认阅读顺序，再按可见细节分配空间（null），或固定列数 */
+/** 排列：按图现在大致的摆放位置认行列（null），或固定列数 */
 export const QUICK_LAYOUT_COLUMNS = [null, 1, 2, 3] as const
 export type QuickLayoutColumns = (typeof QUICK_LAYOUT_COLUMNS)[number]
 
@@ -41,7 +41,7 @@ export interface QuickLayoutPrefs {
   fixSpec: boolean
   /** 多图按规范修正时，缩小明显偏大的坐标字号。关闭规范修正不清除偏好。 */
   matchAxisText: boolean
-  /** 排列：null = 按内容和位置 */
+  /** 排列：null = 按摆放位置 */
   columns: QuickLayoutColumns
   canvas: QuickLayoutCanvasChoice
 }

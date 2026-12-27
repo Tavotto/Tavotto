@@ -199,6 +199,15 @@ def archived_marker_updates(current, archived):
         if not sr or sr == old:
             continue
         anchor = sr.get("bar_anchor", {})
+        if "markers" in anchor and "markers" not in old.get("bar_anchor", {}):
+            # 改判为实心符号的旧面板记的是 stem_profiles，两者在同一面板里只有其一
+            previous = {k: v for k, v in anchor.items() if k != "markers"}
+            stems = old.get("bar_anchor", {}).get("stem_profiles")
+            if stems:
+                previous["stem_profiles"] = stems
+            if {**sr, "bar_anchor": previous} == old:
+                updates[sr["id"]] = {"bar_anchor": anchor}
+                continue
         if "stem_profiles" in anchor and "stem_profiles" not in old.get("bar_anchor", {}):
             previous = {k: v for k, v in anchor.items() if k != "stem_profiles"}
             if {**sr, "bar_anchor": previous} == old:
@@ -206,8 +215,9 @@ def archived_marker_updates(current, archived):
             continue
         if "marker_geometry" in sr and "marker_geometry" not in old:
             previous = {k: v for k, v in sr.items() if k != "marker_geometry"}
-            previous["style"] = {k: v for k, v in sr["style"].items() if k != "markeredgewidth"}
-            if previous == old:
+            stripped = {k: v for k, v in sr["style"].items() if k != "markeredgewidth"}
+            # 有的读取路径早已写入 markeredgewidth，只缺墨迹尺寸
+            if old in (previous, {**previous, "style": stripped}):
                 updates[sr["id"]] = {"marker_geometry": sr["marker_geometry"], "style": sr["style"]}
             continue
         symbols = sr.get("row_groups", {}).get("symbols", {})
@@ -312,7 +322,8 @@ def add_labeled_pairs(
         )
         remember("series:" + name, "color", locations[index], (306, slot), "group_color")
         remember("series:" + name, "markersize", locations[0], 25, "shared_points")
-        remember("series:" + name, "marker", locations[0], 23, "shared_marker")
+        # 这组符号里的 "*" 画的是八线星号，写回同一个形状
+        remember("series:" + name, "marker", locations[0], 23, "shared_ray_marker")
     captions = []
     for index in (2, 3):
         end = locations[index][1]

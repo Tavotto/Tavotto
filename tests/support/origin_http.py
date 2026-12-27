@@ -4,6 +4,50 @@ from itertools import zip_longest
 from pathlib import Path
 
 
+def as_drawn_sample(top, bottom, *, family="Arial"):
+    """A Viewer key height restated for the face the legend is drawn in.
+
+    For keys with no Origin 2027 page to measure. The official Viewer draws
+    them taller than we do in Arial; the ratio fits a 1.33 em line, so we
+    infer it exported in its default Segoe UI (no file states the font). A key
+    follows that line, about the same centre.
+    """
+    from matplotlib import font_manager
+
+    from tavotto.engine import chartmanifest
+
+    face = font_manager.findfont(font_manager.FontProperties(family=family))
+    scale = sum(chartmanifest.line_metrics((str(face), 0))) / 1.33
+    centre, half = (top + bottom) / 2, (bottom - top) / 2 * scale
+    return centre - half, centre + half
+
+
+def on_reference_page(root, *ys):
+    """SVG ordinates in pixels of Origin 2027's Arial export of the page, 1600 wide."""
+    width = float(root.get("viewBox").split()[2])
+    return [y * 1600 / width for y in ys]
+
+
+def read_without_sample_drawing(monkeypatch):
+    """Make the importer read like releases before it stated how keys are painted.
+
+    A test that stores a panel "as an older release did" runs today's reader, so
+    the panel would otherwise carry fields that no older panel has.
+    """
+    from tavotto.engine import originchart
+
+    read = originchart.import_selected_page
+
+    def former(*args, **kwargs):
+        result = read(*args, **kwargs)
+        for legend in result[1]["binding"].get("legend", ()):
+            for field in ("sample_ink", "row_offset", "sample_box"):
+                legend.pop(field, None)
+        return result
+
+    monkeypatch.setattr(originchart, "import_selected_page", former)
+
+
 def import_origin_page(client, name, data, *, statuses=(201,)):
     response = client.post(f"/api/assets/import?name={name}", data=data)
     assert response.status_code in statuses, response.get_json()

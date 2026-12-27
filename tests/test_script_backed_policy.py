@@ -1030,7 +1030,23 @@ def test_redraw_snapshot_is_saved_only_for_the_displayed_reconstruction(
     for pid in list(m.PROJECTS):
         m.close_project(pid, wait=True)
     client = opened(root)
-    monkeypatch.setattr(m, "_serialize_figure_with_worker", lambda *a, **k: pytest.fail("rerun"))
+    # 补可编辑文字只借用还开着的图（两层都带 `existing_only`），照常放行；重开后没有图开着，必须空手而回
+    real_worker, real_draw = m._engine_worker, m._serialize_figure_with_worker
+
+    def only_existing(real, empty):
+        def call(*a, **k):
+            if not k.get("existing_only"):
+                pytest.fail("rerun")
+            got = real(*a, **k)
+            assert empty(got)
+            return got
+
+        return call
+
+    monkeypatch.setattr(m, "_engine_worker", only_existing(real_worker, lambda got: got[0] is None))
+    monkeypatch.setattr(
+        m, "_serialize_figure_with_worker", only_existing(real_draw, lambda got: got is None)
+    )
     # A missing source during a later autosave must not destroy the valid
     # explicit reference. Actual export still has to recheck the disk bytes.
     moved = (root / "same.png").rename(root / "away.png")

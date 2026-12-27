@@ -215,9 +215,9 @@ function Check-Hosts([string]$side, [string]$loc, $channel) {
     $env:USERPROFILE = $fake
     & $cli hosts connect cursor --json *> (Join-Path $Evidence 'hosts-connect.log')
     if ($beta) {
+      # Not ConvertFrom-Json: a zh-CN console decodes the UTF-8 detail text as cp936 and can swallow its closing quote
       $said = Get-Content (Join-Path $Evidence 'hosts-connect.log') -EA SilentlyContinue | Where-Object { $_ -like '{*' } | Select-Object -Last 1
-      $code = ''
-      try { $code = "$(($said | ConvertFrom-Json).error_code)" } catch { $code = 'unreadable' }
+      $code = if ("$said" -match '"error_code": "([a-z_]+)"\}\s*$') { $Matches[1] } else { 'unreadable' }
       Emit 'hosts-connected' (($code -eq 'beta_channel') -and (& $untouched)) "beta: error_code=$code config_untouched=$(& $untouched)"
     } else {
       Emit 'hosts-connected' ((& $servers) -eq 'other,tavotto') "servers=$(& $servers)"

@@ -1624,6 +1624,7 @@ def _plan_origin_page(body, project):
         originscaleaxis,
         originspatialtitles,
         originternary,
+        origintextbox,
         originworksheet,
         originwrite,
     )
@@ -1661,6 +1662,27 @@ def _plan_origin_page(body, project):
     embedded = chartbundle.extract_chart(hot.input_svg)
     if embedded is None:
         raise ValueError("Missing original worksheet binding")
+    # A project stores a legend as a page position and minor ticks as a count.
+    # Say a named corner or an automatic interval that way before saving,
+    # provided the page stays pixel for pixel what is on screen.
+    for spell_out in (originwrite.pinned_legend_overrides, originwrite.explicit_minor_overrides):
+        if not (spelled := spell_out(hot.overrides, hot.manifest)):
+            continue
+        placed = _render_chart_snapshot(
+            file_id,
+            hot.chart,
+            render_profile=hot.render_profile,
+            overrides=spelled,
+            **source_ref,
+        )
+        if _compare_manifests(hot.manifest, placed.manifest)[0]:
+            continue
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="origin-spelled-", dir=CACHE_DIR) as temp:
+            if pdfbackend.compare_svg_preview_pixels(
+                hot.svg, placed.svg, REPLAY_PIXEL_WIDTH, Path(temp)
+            ):
+                hot = placed
     # Same-source previews must use the displayed profile and source reference.
     # A replacement source has its own explicit render in preview_source below.
     render_preview = functools.partial(
@@ -1849,8 +1871,15 @@ def _plan_origin_page(body, project):
             )
         )
     ):
-        prior_svg, prior, *_ = render_original(archived_scatter_defaults=True)
-        if prior_svg == source and prior == embedded.chart:
+        prior_fields, prior_layout = {}, {}
+        prior_svg, prior, *_ = render_original(
+            fields=prior_fields, layout=prior_layout, archived_scatter_defaults=True
+        )
+        # That reader may also have named a group's shapes differently.
+        model = originreplay.archived_curve_styles(
+            prior_fields, prior_layout, prior["model"], embedded.model["series"]
+        )
+        if prior_svg == source and {**prior, "model": model} == embedded.chart:
             archived_scatter = matched = True
 
     def retry(**options):
@@ -2262,7 +2291,7 @@ def _plan_origin_page(body, project):
                         original_axis = native[axis["id"]]
                         added = {
                             k: {**original_axis[k], **axis.get(k, {})}
-                            for k in ("linear_ticks", "gridlines", "tick_marks")
+                            for k in ("linear_ticks", "gridlines", "grid_dash_stroke", "tick_marks")
                             if k in original_axis
                         }
                         if "y_axis_side" in original_axis and "y_axis_side" not in axis:
@@ -2479,7 +2508,8 @@ def _plan_origin_page(body, project):
                 field,
                 hot.facts.get("title_anchors", {}).get(gid),
                 value,
-                fixed_y=gid in hot.facts.get("fixed_title_y", ()),
+                fixed_y=gid in hot.facts.get("fixed_title_y", ())
+                or (gid, "title_fraction") in fields,
             )
             if field[2] == "scale_title_position":
                 # Do not offer a rounded preview outside the native title's range.
@@ -2575,7 +2605,9 @@ def _plan_origin_page(body, project):
                 **({"sample_layouts": sample_layouts} if sample_layouts else {}),
             },
         )
-    if solid := originwrite.opaque_text_preview(fields, scaffold, requested, hot.manifest):
+    solid = originwrite.opaque_text_preview(fields, scaffold, requested, hot.manifest)
+    imported = {(p["gid"], p["prop"]): p["value"] for p in defaults}
+    if solid := solid + origintextbox.faded_border_preview(requested, imported):
         return preview_required("origin_copy_text_opacity", {"patches": solid})
     if resets := originwrite.removed_heading_sizes(fields, defaults, requested):
         return preview_required("origin_copy_legend_title", {"patches": resets})
@@ -2726,6 +2758,7 @@ def _plan_origin_page(body, project):
             "saved_split_ticks",
             "saved_tick_pad",
             "native_waterfall_planes",
+            "native_depth_plane",
             "native_polar_scale",
             *drawing,
         )
@@ -2755,7 +2788,7 @@ def _plan_origin_page(body, project):
     def verify(candidate):
         candidate_fields = {} if omitted else None
         cold_layout = {}
-        _, cold, _, _, svg, replay = _origin_render(
+        _, cold, replay_edits, _, svg, replay = _origin_render(
             candidate,
             engine,
             page,
@@ -2812,7 +2845,7 @@ def _plan_origin_page(body, project):
             or not replay_options["native_spatial_view"]
             or archived_titles
         ):
-            _, _, _, _, _, replay = _origin_render(
+            _, _, replay_edits, _, _, replay = _origin_render(
                 candidate,
                 engine,
                 page,
@@ -2860,6 +2893,14 @@ def _plan_origin_page(body, project):
             if hot.former_looks:
                 shown = render_preview(hot.chart, overrides=hot.overrides, current_look=True)
             failure = mismatch(shown, Path(temp))
+            if failure and (awake := originwrite.dormant_minor_overrides(hot.overrides, defaults)):
+                reduced = render_preview(
+                    hot.chart,
+                    overrides=awake,
+                    **({"current_look": True} if hot.former_looks else {}),
+                )
+                if mismatch(reduced, Path(temp)) is None:
+                    failure = None
             if failure:
 
                 def matches_preview(chart, *, overrides):
@@ -2877,6 +2918,21 @@ def _plan_origin_page(body, project):
                     fields, scaffold.get("gid_roles", {}), replayed, hot.overrides
                 )
                 if snapped and matches_preview(hot.chart, overrides=snapped):
+                    failure = None
+            if failure and (box := layout.get("legend")) is not None and box.rows_fill:
+                # A row box is stored in whole units and its rows fill it, so a
+                # new font size moves them by less than one unit.
+                # An attached legend's place is derived, not an edit: read it
+                # from the reopened inspector.
+                attached = [
+                    dict(gid=gid, prop="loc_anchor", value=props["loc_anchor"])
+                    for gid, _, props in replay_objects
+                    if gid.endswith(".legend") and props.get("loc_anchor")
+                ]
+                rounded = originwrite.rounded_row_box(
+                    hot.overrides, [*replay_edits, *attached], box
+                )
+                if rounded and matches_preview(hot.chart, overrides=rounded):
                     failure = None
             if failure:
                 displayed_objects = editable_objects(hot.manifest)
@@ -2987,6 +3043,8 @@ def _plan_origin_page(body, project):
                             "secondary_minor_tick_length_ratio",
                             "mean_lines",
                             "identity_line",
+                            "grid_dash_stroke",
+                            "reference_dash_stroke",
                             "power_guides",
                             "bound_guides",
                             "mean_markers",
@@ -5529,8 +5587,9 @@ def _serialize_figure_with_worker(
         try:
             if "svg_text_path" not in companion_args or info.get("path") != str(text_svg):
                 raise ValueError("no text variant acknowledged")
-            _normalize_worker_svg(text_svg, info)
-            _extend_text_svg_families(text_svg)
+            # 只为存档的那一次（保存排版）不在这里过闸：大图解析要几百毫秒，旁存件取用时才处理
+            if not snapshot_only:
+                _finish_text_svg(text_svg, info)
         except (ValueError, OSError, engine_exportreq.ExportRequestError):
             # 成品的文字版是可选的：缺了就用 path 版如实交（text_policy=outlines）
             text_svg.unlink(missing_ok=True)
@@ -5559,6 +5618,12 @@ def _supported_export_kwargs(worker, **wanted) -> dict:
     if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
         return dict(wanted)
     return {k: v for k, v in wanted.items() if k in params}
+
+
+def _finish_text_svg(path: Path, expected: dict | None = None) -> None:
+    """文字版进成品前的处理：与别的 worker SVG 同一道闸（svgcheck），再补字体回退链。"""
+    _normalize_worker_svg(path, expected)
+    _extend_text_svg_families(path)
 
 
 def _extend_text_svg_families(path: Path) -> None:
@@ -5611,6 +5676,71 @@ def _execution_receipt(worker, script: str):
         grant=engine_workdir.grant_for(spec.project_root),
         binding=binding,
     )
+
+
+def _archive_with_live_text(saved, rel_id, overrides, dpi, out_dir, reference, artifact_source):
+    """存档只有轮廓版 SVG：给它补一份可编辑文字的成品（ADR 0144）。
+
+    先取存档时旁存的那一份（按轮廓版字节认，不需要活 Figure）；没有，才看活 Figure 是不是存档那一次
+    执行。PDF 与轮廓版仍用存档。回执相同只说明是同一次执行：带状态的刻度函数每画一遍都会变，所以补画时
+    还要求同批画出的轮廓版与存档那份是同一幅画，才附上文字版。补不成就原样退回存档，绝不为此重跑脚本或
+    让导出失败。"""
+    from .engine import svgtextstore
+    from .rendercore import sources as rc_sources
+
+    def with_text(data: bytes, path: Path):
+        text = rc_sources.FrozenSource(
+            dataclasses.replace(
+                saved.artifact,
+                kind="svg",
+                bytes_sha256=hashlib.sha256(data).hexdigest(),
+                size_bytes=len(data),
+            ),
+            path,
+            saved.receipt,
+        )
+        return dataclasses.replace(saved, svg_text=text)
+
+    try:
+        outline = saved.svg_representation()
+        archived = rc_sources.read_frozen(outline) if outline is not None else None
+        if archived is None or b"<text" in archived:
+            return saved  # R 图的存档本来就是可编辑文字，不用再画一遍
+        kept = svgtextstore.get(lambda: _svg_storage_root(require_project()), archived)
+        if kept is not None and out_dir is not None:
+            path = Path(out_dir) / f"kept-{uuid.uuid4().hex[:8]}.text.svg"
+            try:
+                path.write_bytes(kept)
+                _finish_text_svg(path)
+                return with_text(path.read_bytes(), path)
+            except (ValueError, OSError):  # 过不了成品那道闸 = 当没有
+                LOG.info("Kept text SVG of a Figure snapshot is unusable", exc_info=True)
+        rendered = _serialize_figure_with_worker(
+            rel_id,
+            overrides,
+            "pdf",
+            dpi,
+            None,
+            out_dir,
+            **_artifact_kwargs(artifact_source),
+            include_svg=True,
+            svg_text=True,
+            existing_only=True,
+            expect_receipt_id=reference["receiptId"],
+        )
+        if rendered is None:
+            return saved
+        redrawn = Path(rendered[0]).with_suffix(".svg")
+        text_path = Path(rendered[0]).with_suffix(".text.svg")
+        if not redrawn.is_file() or not text_path.is_file():
+            return saved
+        if not engine_artifactinspect.same_worker_svg(redrawn.read_bytes(), archived):
+            LOG.info("The live Figure no longer draws its saved snapshot; keeping outlines")
+            return saved
+        return with_text(text_path.read_bytes(), text_path)
+    except Exception:  # noqa: BLE001 — 存档本身已能交付；补文字版不成（含登记已不在、文件读不到）绝不连累这次导出
+        LOG.info("No live text SVG for the saved Figure snapshot", exc_info=True)
+        return saved
 
 
 def _transparent_from_archive(saved, rel_id: str, sink: list | None, out_dir: Path):
@@ -5717,6 +5847,10 @@ def _execution_source(
                     {"id": rel_id},
                 )
         if not snapshot_live:
+            if include_svg and with_text_svg and origin is None:
+                return _archive_with_live_text(
+                    saved, rel_id, overrides, dpi, out_dir, reference, artifact_source
+                )
             return saved
     if snapshot_live:
         existing_only = True
@@ -5913,13 +6047,28 @@ def _save_svg_snapshot(
         )
 
     try:
-        return save()
+        saved = save()
     except svgstore.SnapshotBudgetExceeded:
         # 项目里的导出快照满了：回收没有任何文档 / 版本引用的旧变体再试一次；
         # 引用扫不全就一个都不删，照旧报满（细则「项目配对存储与不可变 archive」）。
         if not _reclaim_svg_snapshots(root, incoming_bytes=len(pdf) + len(svg)):
             raise
-        return save()
+        saved = save()
+    _keep_svg_text(frozen, root, svg)
+    return saved
+
+
+def _keep_svg_text(frozen, root, outline: bytes) -> None:
+    """同一次绘制的文字版旁存一份（`engine/svgtextstore`）；存不下不影响存档。"""
+    from .engine import svgstore
+    from .rendercore.sources import read_frozen
+
+    try:
+        text = frozen.svg_text_representation()
+        if text is not None:
+            svgstore.keep_text(_svg_storage_root(root), outline, read_frozen(text))
+    except Exception:  # noqa: BLE001 — 文字版是附带品
+        LOG.info("Cannot keep the editable-text SVG of a Figure snapshot", exc_info=True)
 
 
 #: 正在冻结、尚未落盘的文档正文：同一次保存里前一个面板刚写下的引用还不在磁盘上，
@@ -6985,6 +7134,7 @@ def _freeze_document_svg_sources_best_effort(document: dict) -> list[str]:
                         [],
                         Path(temporary),
                         include_svg=True,
+                        with_text_svg=True,
                         snapshot_only=True,
                     )
                     saved = svgstore.load(
@@ -7069,6 +7219,7 @@ def _freeze_document_svg_sources_best_effort(document: dict) -> list[str]:
                         [],
                         Path(temporary),
                         include_svg=True,
+                        with_text_svg=True,
                         snapshot_only=True,
                         document_ref=document_ref,
                         **_artifact_kwargs(context),
@@ -18006,7 +18157,7 @@ def api_pro_quick_layout_plan():
             state["worker"], state["stem"] = wk, st
             if resp.get("warnings"):
                 state["clean"] = False
-            return resp
+            return {**resp, "svg_path": str(wk.svg_path(st))}
 
         states.append(state)
         panels.append(
@@ -21077,7 +21228,8 @@ class _AgentLayoutHost:
             return None
 
         def render(patches: list) -> dict:
-            return worker.override(stem, patches, None)
+            resp = worker.override(stem, patches, None)
+            return {**resp, "svg_path": str(worker.svg_path(stem))}
 
         return fid, render
 

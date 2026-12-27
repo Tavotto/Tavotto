@@ -1,0 +1,1221 @@
+{
+  "schema": 1,
+  "version": "1.1.0",
+  "date": "2026-12-27",
+  "intro": {
+    "en": "Tavotto 1.1.0 plots many more kinds of charts straight from your data. You can also copy one figure’s style to others. Auto layout respects your existing design, and more journal requirements are checked. Please read the notes on upgrading first: what is sent to AI and in usage statistics has changed, as have some means and error bars and a few defaults. If you have changed a figure’s color range, check its colorbar too.",
+    "zh-CN": "Tavotto 1.1.0 可以从数据直接画出更多种类的图。你还可以把一张图的样式套用到其他图，「一键排版」更尊重原有布局，期刊检查项也更全。升级前请先阅读「升级前须知」：发给 AI 的内容、匿名统计的范围、部分数据图的均值与误差算法，以及几项默认行为有变化；改过色阶范围的图，也请核对色条。"
+  },
+  "highlights": [
+    "data-figure-new-charts",
+    "style-brush",
+    "quick-layout-better",
+    "journal-checks"
+  ],
+  "items": [
+    {
+      "id": "usage-stats-consent-again",
+      "level": "breaking",
+      "area": "other",
+      "title": {
+        "en": "We ask again before collecting anonymous usage statistics",
+        "zh-CN": "匿名统计会再次征求同意"
+      },
+      "body": {
+        "en": "Usage statistics now cover three Pro features: annotation-based revisions, diagram drawing and external review links. If you agreed before, you are asked once more after updating, on the last page of the feature introduction when one is shown. Only which feature was used, whether it finished and a duration band are recorded, never annotations, links, file names, figure text or data. Nothing is sent until you agree again.",
+        "zh-CN": "匿名统计新增三项 Pro 功能：批注重改、绘制机理图与外部审阅链接。此前同意过的用户更新后会再被询问一次（出现新功能介绍时放在最后一页）。只记录用了哪一项、是否完成与耗时分档，不含批注、链接、文件名、图中文字和数据；重新同意之前不发送任何记录。"
+      }
+    },
+    {
+      "id": "ai-repair-read-scope",
+      "level": "breaking",
+      "area": "other",
+      "title": {
+        "en": "AI repair can now look outside your home folder",
+        "zh-CN": "AI 修复现在可以查看主目录以外的位置"
+      },
+      "body": {
+        "en": "While diagnosing a problem in the Tavotto window, AI repair can read files anywhere on your computer, such as Python or R installations under /usr, /opt or Program Files, not only your home folder and the project. Credentials, private keys, `.env` files and browser profiles are still never read, and what is read is redacted before it reaches the AI you connected.",
+        "zh-CN": "在 Tavotto 窗口里用 AI 修复排查问题时，可以读取电脑上任意位置的文件，例如 /usr、/opt 或 Program Files 下的 Python、R 安装，不再只限主目录和项目。凭据、私钥、`.env` 文件和浏览器资料仍然一律不读，读到的内容照旧先脱敏，再交给你连接的 AI。"
+      }
+    },
+    {
+      "id": "ai-table-look",
+      "level": "breaking",
+      "area": "other",
+      "title": {
+        "en": "Prepare data with AI now sends your table layout and some cells to the AI",
+        "zh-CN": "「让 AI 整理数据」会把表格版式和部分单元格发给 AI"
+      },
+      "body": {
+        "en": "Before, the assistant had no direct way to view the layout of an Excel sheet before writing a tidy-up script. Now **Prepare data with AI** can view the structure and some cells first, including merged headers, side-by-side blocks and notes, and what it views is sent to the AI. Complex tables are less likely to be misread.",
+        "zh-CN": "以前，助手在编写整理脚本前无法直接查看 Excel 表的版式。现在「让 AI 整理数据」可以先查看表格结构和一部分单元格（合并表头、并排数据块、备注），查看到的内容会发送给 AI，复杂表格更不易读错。"
+      }
+    },
+    {
+      "id": "deepseek-flash-vision",
+      "level": "breaking",
+      "area": "other",
+      "title": {
+        "en": "DeepSeek Flash now receives your reference images",
+        "zh-CN": "DeepSeek Flash 现在会收到参考图"
+      },
+      "body": {
+        "en": "Before, with your own DeepSeek account and `deepseek-flash`, Tavotto said this model cannot see images and did not send them. Now reference images and chart previews are sent to it, as with other vision models.",
+        "zh-CN": "以前，使用自己的 DeepSeek 账号并选 `deepseek-flash` 时，Tavotto 提示该模型看不了图，不发送图片。现在参考图与图表预览会像发给其他看图模型一样发给它。"
+      }
+    },
+    {
+      "id": "data-figure-repeated-means",
+      "level": "breaking",
+      "area": "other",
+      "title": {
+        "en": "Data to figure can give different means and error bars than before",
+        "zh-CN": "数据出图的均值与误差棒可能与以前不同"
+      },
+      "body": {
+        "en": "Before, once you confirmed repeated measurements, means and error bars still counted every reading separately. Error bars differ wherever an individual was measured more than once, and means differ too when some individuals had more readings than others. Now each individual counts once. If you made such figures with an earlier version, check them again.",
+        "zh-CN": "以前确认重复测量后，均值与误差仍把每次测量分开计算。同一个体测了不止一次时，误差棒会与现在不同；各个体测量次数不等时，均值也不同。现在每个个体只算一次。用旧版本画过这类图时，请重新核对。"
+      }
+    },
+    {
+      "id": "colorbar-check-after-upgrade",
+      "level": "breaking",
+      "area": "other",
+      "title": {
+        "en": "Check the colorbar on figures whose color range you changed",
+        "zh-CN": "改过色阶范围的图，请核对色条"
+      },
+      "body": {
+        "en": "In 1.0.3, if a script kept changing a figure after saving it, changing that figure’s color range in Tavotto could update the image but leave the colorbar at its old scale. The two now change together. If you changed the color range of such a figure and saved it, check its colorbar after upgrading.",
+        "zh-CN": "在 1.0.3 中，如果脚本保存图片后又继续修改了这张图，你在 Tavotto 中调整它的色阶范围时，可能只有图像变化，色条仍停留在旧的刻度。现在两者会一同更新。改过这类图的色阶范围并保存过的话，升级后请核对色条。"
+      }
+    },
+    {
+      "id": "script-folder-no-prompt",
+      "level": "breaking",
+      "area": "other",
+      "title": {
+        "en": "Scripts now run from their own folder without asking",
+        "zh-CN": "脚本按通配符找数据时，默认在脚本目录运行"
+      },
+      "body": {
+        "en": "Before, when a script searched for data with a wildcard such as `*.csv` and the project folder and the script’s folder matched different files, you were asked where to run. Now the script runs in its own folder, as Python would, and the run record says so, which may change which data is used. To use the project root instead, change the run folder in the render environment settings. Other unclear cases still ask.",
+        "zh-CN": "以前，脚本用通配符（例如 `*.csv`）查找数据，而项目文件夹与脚本文件夹匹配到不同的文件时，会询问在哪里运行。现在直接在脚本文件夹运行（与 Python 一致）并记入运行记录，使用的数据可能因此不同。想换成项目根目录，可在渲染环境里改运行目录。其他不明确的情况仍会询问。"
+      }
+    },
+    {
+      "id": "journal-preferred-resolution",
+      "level": "breaking",
+      "area": "other",
+      "title": {
+        "en": "Export now defaults to the journal’s preferred resolution",
+        "zh-CN": "导出分辨率默认采用期刊更希望的值"
+      },
+      "body": {
+        "en": "Before, export settings followed the journal’s minimum resolution. Now, if a journal accepts 300 dpi but prefers 600, export selects 600 and lists it as **Recommended resolution**, so exported files change. To keep the old value, choose it in the export dialog. Checks still use the minimum, and a higher default of your own is kept.",
+        "zh-CN": "以前，导出分辨率按期刊的最低要求设定。现在，期刊最低接受 300 dpi 但更希望 600 dpi 时，导出窗口默认选 600，并列出「建议分辨率」，导出的文件会随之不同。想用原来的值，在导出窗口改选即可。检查仍以最低要求为准，你设的默认值更高时不变。"
+      }
+    },
+    {
+      "id": "tick-size-includes-multiplier",
+      "level": "breaking",
+      "area": "other",
+      "title": {
+        "en": "Tick font size now applies to the axis multiplier",
+        "zh-CN": "刻度字号同时作用于轴端的倍数"
+      },
+      "body": {
+        "en": "Changing the tick font size of an axis or colorbar now also resizes the multiplier at its end, such as ×10⁴. Layouts where you changed tick sizes earlier show the multiplier at the tick size when reopened.",
+        "zh-CN": "修改坐标轴或色条的刻度字号时，轴端的倍数（例如 ×10⁴）现在一起改变。以前改过刻度字号的排版重新打开后，这段文字会与刻度同号。"
+      }
+    },
+    {
+      "id": "quick-layout-auto-width",
+      "level": "breaking",
+      "area": "other",
+      "title": {
+        "en": "Auto layout keeps your figure’s width by default",
+        "zh-CN": "「一键排版」默认保持原图宽度"
+      },
+      "body": {
+        "en": "**Width** has a new **Auto** choice, now the default. With no journal selected, a single multi-panel figure between 80 and 190 mm wide keeps its width instead of being squeezed to 150 mm; with a journal, its column widths still apply. A saved **Double column** setting becomes **Auto** after upgrading, so choose it again if you need it. **Single column** and **Full page** are unchanged.",
+        "zh-CN": "「宽度」新增「自动」并设为默认：未选期刊时，宽度在 80–190 mm 之间的单张多子图保持原宽，不再压到 150 mm；选了期刊仍按栏宽排版。以前保存的「双栏」升级后变为「自动」，如需使用请重新选择；「单栏」与「整页」不变。"
+      }
+    },
+    {
+      "id": "answer-lists-on-by-default",
+      "level": "breaking",
+      "area": "other",
+      "title": {
+        "en": "Assistant answers now use checklists and options by default",
+        "zh-CN": "改图助手的回答默认以清单和选项呈现"
+      },
+      "body": {
+        "en": "When you ask the figure assistant a question, the answer now arrives as a checklist, clickable options, color swatches or a short form. For plain paragraphs, turn off **Present replies as checklists and options** under Settings › Figure assistant › Advanced.",
+        "zh-CN": "向改图助手提问时，回答现在默认排成清单、可点击的选项、色板或简短表单。如需纯文字段落，请在「设置 › 改图助手 › 高级」中关闭「回答用清单和选项呈现」。"
+      }
+    },
+    {
+      "id": "no-prebuilt-shapes",
+      "level": "breaking",
+      "area": "other",
+      "title": {
+        "en": "Prebuilt biology shapes are gone",
+        "zh-CN": "不再提供预制的生物图形"
+      },
+      "body": {
+        "en": "The assistant and agents no longer draw the ready-made biology shapes introduced in 1.0.0, such as membranes, receptors and organelles. Schematics are now built from frames, shapes, arrows and text, all free, with every object editable on its own. Prebuilt shapes already in your layouts stay as they are and can still be edited and exported.",
+        "zh-CN": "助手和 Agent 不再绘制 1.0.0 引入的预制生物图形（膜、受体、细胞器等）。示意图改由外框、形状、箭头和文字组成，全部免费，每个对象都可以单独编辑。排版中已有的预制图形原样保留，仍可编辑和导出。"
+      }
+    },
+    {
+      "id": "custom-palettes",
+      "level": "feature",
+      "area": "canvas",
+      "title": {
+        "en": "Value colormaps for heatmaps, and your own palettes",
+        "zh-CN": "热图数值配色与自建配色"
+      },
+      "body": {
+        "en": "Heatmaps, contours and value-colored scatter plots can use the Crameri, Paul Tol and ColorBrewer colormaps, reversed if you like. You can also build your own by pasting hex codes or an R or Python color list, or by importing .json, .cpt, .gpl or .pal files. Your palettes are available in every project.",
+        "zh-CN": "热图、等高线和按数值着色的散点图可选用 Crameri、Paul Tol 与 ColorBrewer 配色，并可反转方向。你也可以粘贴色号或 R、Python 颜色列表，或导入 .json、.cpt、.gpl、.pal 等文件，自建配色在所有项目中可用。"
+      }
+    },
+    {
+      "id": "palette-copy-colors",
+      "level": "feature",
+      "area": "canvas",
+      "title": {
+        "en": "Copy colors from your figure or a palette",
+        "zh-CN": "复制原图或配色方案中的颜色"
+      },
+      "body": {
+        "en": "In the **Colors** section, click a group’s swatch to copy its HEX value. The copy button next to the palette picker copies single colors or **Copy all**.",
+        "zh-CN": "在「配色」一节点击组的色点即可复制 HEX 值；配色选择器旁的复制按钮可逐个或「复制全部」。"
+      }
+    },
+    {
+      "id": "axes3d-limits",
+      "level": "feature",
+      "area": "canvas",
+      "title": {
+        "en": "Set X, Y and Z limits on 3D plots",
+        "zh-CN": "三维图可设置 X、Y、Z 坐标轴范围"
+      },
+      "body": {
+        "en": "Select a 3D axes to enter its limits. Undo restores automatic limits, and writing back to the script uses `set_xlim`, `set_ylim` and `set_zlim`. Log scales and reversed axes are not supported in 3D yet.",
+        "zh-CN": "选中三维坐标区后即可输入范围，撤销恢复自动范围，写回脚本时写为 `set_xlim`、`set_ylim`、`set_zlim`。三维坐标轴暂不支持对数刻度和反转。"
+      }
+    },
+    {
+      "id": "errorbar-color",
+      "level": "feature",
+      "area": "canvas",
+      "title": {
+        "en": "Error bars can have their own color",
+        "zh-CN": "误差棒颜色可以单独修改"
+      },
+      "body": {
+        "en": "Error bars with a connecting line now have **Error bar color**, which leaves the line as it is. **Color** still changes both.",
+        "zh-CN": "带连线的误差棒新增「误差棒颜色」，修改它时连线颜色不变；修改「颜色」仍两者一起改。"
+      }
+    },
+    {
+      "id": "tick-colors-gradient-export",
+      "level": "feature",
+      "area": "canvas",
+      "title": {
+        "en": "Separate tick line colors, and gradient figures export to PDF",
+        "zh-CN": "刻度线颜色可单独设置，渐变图可导出 PDF"
+      },
+      "body": {
+        "en": "New **Major tick color** and **Minor tick color** settings; major and minor ticks pointing different ways can be changed and undone separately. SVG figures with linear gradients or pattern fills now export to PDF.",
+        "zh-CN": "新增「主刻度线颜色」「次刻度线颜色」，主次刻度朝向不同时可分别修改和撤销。含线性渐变或图案填充的 SVG 图现在可以导出为 PDF。"
+      }
+    },
+    {
+      "id": "editable-chart-reimport",
+      "level": "feature",
+      "area": "canvas",
+      "title": {
+        "en": "Editable charts stay editable when brought back, plus filled bands",
+        "zh-CN": "可编辑图表拖回后仍可编辑，新增「区间带」系列"
+      },
+      "body": {
+        "en": "Drag an editable SVG chart exported from Tavotto back into a project and it returns as an editable chart with its crop, rotation and padding, after a restore point is saved. **Recompute from data** adds a **Filled band** series that fills between two Y columns.",
+        "zh-CN": "把 Tavotto 导出的可编辑 SVG 图表拖回项目，会还原为可编辑图表并保留裁剪、旋转与留白，放入前先存一个恢复点。「用数据重算这张图」新增「区间带」系列，在两列 Y 数据之间填充。"
+      }
+    },
+    {
+      "id": "data-figure-new-charts",
+      "level": "feature",
+      "area": "data-figure",
+      "title": {
+        "en": "Many more specialist charts from your data",
+        "zh-CN": "数据出图支持更多专业图"
+      },
+      "body": {
+        "en": "Depending on the table, Tavotto can draw forest, volcano, Bland-Altman, peak-fitting and grouped series-with-error charts. When column names say what they hold, thirteen more are available, including Sankey, radar, SHAP beeswarm, ridge and Tauc plots, and 2 to 8 spectra can be offset. XPS, NMR and IR axes run from high to low, impedance plots use equal scales, and ROC and calibration curves get a diagonal reference. Forest plots also recognize Cohen’s d, Hedges’ g and Glass’s delta.",
+        "zh-CN": "按表中内容可直接绘制森林图、火山图、Bland-Altman 图、分峰拟合图与多系列误差对照图；列名写明含义时还可绘制桑基图、雷达图、SHAP 蜂群图、山脊图、Tauc 图等十三种专业图，2–8 条谱线可错开显示。XPS、核磁与红外谱图横轴由大到小，阻抗谱两轴等比例，ROC 与校准曲线带对角参考线。森林图还可识别 Cohen’s d、Hedges’ g 和 Glass’s Δ。"
+      }
+    },
+    {
+      "id": "data-figure-gallery",
+      "level": "feature",
+      "area": "data-figure",
+      "title": {
+        "en": "Browse the gallery first, then pick your data",
+        "zh-CN": "图库：先看图再选数据"
+      },
+      "body": {
+        "en": "Open the gallery in the **Data** panel to see chart types with sample data, then swap in your own; a fitting table gets that chart selected. Right-click a data folder and choose **Add all to selection** to combine its plottable files into one figure.",
+        "zh-CN": "在「数据」面板打开图库，查看各种图及示例数据，再换成你自己的数据，表格适合时自动选中该画法。右键数据文件夹可「全部加入选择」，把其中可绘图的文件合成一张图。"
+      }
+    },
+    {
+      "id": "data-figure-reference-look",
+      "level": "feature",
+      "area": "data-figure",
+      "title": {
+        "en": "Plot your data in the style of a published figure",
+        "zh-CN": "照着论文图的画法画自己的数据"
+      },
+      "body": {
+        "en": "Add or paste a figure from a paper on the data page to draw your data with the same chart type and colors. Its values, P values and significance marks are not copied. The image goes only to the AI you connected, and Tavotto does not keep it.",
+        "zh-CN": "在数据页添加或粘贴一张论文图，即可按相同图形与配色绘制你的数据；原图的数值、P 值与显著性标记不会照抄。参考图只发给你连接的 AI，Tavotto 不保存。"
+      }
+    },
+    {
+      "id": "data-figure-pick-block",
+      "level": "feature",
+      "area": "data-figure",
+      "title": {
+        "en": "Choose which block of data to plot",
+        "zh-CN": "一张表里有几块数据时可以挑着画"
+      },
+      "body": {
+        "en": "When an Excel, CSV or tab-separated file holds several blocks of data, they are listed so you can pick one, and tables with blank rows are read in full. If Tavotto finds no table in a worksheet, drag to select the cells to plot, including column names; the selection is read on your computer.",
+        "zh-CN": "Excel、CSV 与制表符文件中的多块数据会逐一列出，选一块即可绘图，带空行的表格完整读取。Tavotto 在工作表中找不到表格时，可拖动框选要绘图的单元格（含列名），内容在本机读取。"
+      }
+    },
+    {
+      "id": "data-figure-significance",
+      "level": "feature",
+      "area": "data-figure",
+      "title": {
+        "en": "Add significance brackets to group comparisons",
+        "zh-CN": "比较各组的图可以标注显著性"
+      },
+      "body": {
+        "en": "Pick two groups and enter a P value to draw a bracket with stars or the value. You supply the P value; Tavotto runs no statistical test.",
+        "zh-CN": "选择两组并填写 P 值，图上画出括号并标注星号或 P 值。P 值由你填写，Tavotto 不做统计检验。"
+      }
+    },
+    {
+      "id": "answer-previews",
+      "level": "feature",
+      "area": "assistant",
+      "title": {
+        "en": "See the result before you choose",
+        "zh-CN": "先看效果，再决定怎么改"
+      },
+      "body": {
+        "en": "When you ask how to improve a figure or which colors to use, each option shows a thumbnail of your figure with that change; click it to get the change card. Rest on a palette, or adjust a suggested font size or line width, to preview it on the canvas, marked **Preview, not applied** until you choose **Stop preview**. Options that need a script change are listed as text.",
+        "zh-CN": "询问改法或配色时，各方案旁显示你这张图改后的缩略图，点击即得对应的修改卡片。停在配色上，或调整建议的字号、线宽，画布上可直接预览；预览标明「预览，尚未应用」，点「取消预览」恢复。需要改脚本的方案只以文字列出。"
+      }
+    },
+    {
+      "id": "answer-cards",
+      "level": "feature",
+      "area": "assistant",
+      "title": {
+        "en": "Answers that compare, check and point",
+        "zh-CN": "回答中可以对照、核对与定位"
+      },
+      "body": {
+        "en": "Answers can include color-vision and black-and-white views, printed size, side-by-side journal requirements and numbered steps; color, size and journal data are computed on your computer. Checklists tick themselves off as you make changes, and can list places where legends or error bars disagree with the data. Resting on a row outlines that element on the canvas, and ideas such as SD versus SEM can come with a small sketch.",
+        "zh-CN": "回答可以附带色觉与黑白打印对照、印刷尺寸、多本期刊要求对照和操作步骤；色觉、尺寸与期刊数据在你的电脑上计算。检查清单会随修改自动打勾，还可列出图例、误差棒等与数据不一致之处。指向某一行会在画布上框出对应元素，解释 SD 与 SEM 等概念时可附小示意图。"
+      }
+    },
+    {
+      "id": "diagram-pro-preview",
+      "level": "feature",
+      "area": "assistant",
+      "title": {
+        "en": "Draw a whole mechanism diagram from scratch (Pro early access)",
+        "zh-CN": "从零绘制完整的机理图（Pro 超前体验）"
+      },
+      "body": {
+        "en": "Click the **Draw a diagram** icon in the assistant’s input box and describe the topic. It uses your own AI subscription, so a more capable model is recommended; Tavotto Agent does not support it yet, and connected AI editors can use it too. Shapes, lines and text are editable objects grouped by name, and you can keep refining with a sentence. A review list tells one-way, two-way, reversible, inhibition and undirected connections apart and shows each in the preview; if an automatic revision drops a listed connection without saying why, the first draft is kept for you to check. Editing by hand and exporting do not need Pro. Through an agent, you can set the page size of a new diagram once; later drafts and edits keep it. Exported SVG keeps named groups and repeated parts so you can select them separately in Illustrator, with fewer anchors on smooth curves where the outline can be preserved. Review also flags hidden or hard-to-read labels, and arrows that are faint or covered; if an automatic revision would hide a clear arrow, the earlier draft is kept.",
+        "zh-CN": "点击助手输入框中的「绘制机理图」图标并写下主题，即可画出整张机理图。此功能使用你的 AI 订阅，推荐智能程度较高的模型，Tavotto Agent 暂不支持；接入的 AI 编辑器也可使用。图形、线条与文字都是按名称分组的可编辑对象，可用一句话继续修改。核对清单区分单向、双向、可逆、抑制和无向关联，指向某一条即可在预览中看到对应连线；自动修正删去已列出的关系却未说明原因时，保留初稿供你核对。手动修改与导出不需要 Pro。用智能体新建机理图时，页面尺寸指定一次即可，后续出图和局部修改会沿用。导出的 SVG 保留命名组和重复使用的部件，便于在 Illustrator 中分别选中；能保持轮廓时，平滑曲线的锚点更少。审图时还会提示被遮住或难以辨认的文字，以及太淡或被遮住的箭头；自动修正让原本清晰的箭头消失时，保留之前的图稿。"
+      }
+    },
+    {
+      "id": "assistant-shapes",
+      "level": "feature",
+      "area": "assistant",
+      "title": {
+        "en": "Freeform curves, repeats and layer order in the assistant",
+        "zh-CN": "改图助手可以画自由曲线、成批排布和调整层级"
+      },
+      "body": {
+        "en": "The built-in assistant and the plugin can add smooth curves, irregular outlines and curved arrows, repeat a shape in rows or along a line (each copy editable), move one object within a group up or down the stack, and resize shapes, arrows and paths around their center.",
+        "zh-CN": "内置助手与插件可以新增平滑曲线、不规则轮廓与弯曲箭头，把图形按行列或沿线成批排布（每个都可单独编辑），单独调整组内对象层级，并以中心为准缩放形状、箭头与路径。"
+      }
+    },
+    {
+      "id": "assistant-layouts",
+      "level": "feature",
+      "area": "assistant",
+      "title": {
+        "en": "The assistant works on multi-figure layouts",
+        "zh-CN": "改图助手可以处理多图排版"
+      },
+      "body": {
+        "en": "The assistant can now read the whole page, add annotations, edit shapes and text and check the page, with every change undoable. It can also export the layout to the project’s export folder, or draw with a picture you attach as reference.",
+        "zh-CN": "助手现在可以读取整页内容、添加标注、修改图形与文字并检查整页，改动可撤销；也可以导出当前排版到项目的导出文件夹，或参照你附上的图片绘制。"
+      }
+    },
+    {
+      "id": "assistant-actions",
+      "level": "feature",
+      "area": "assistant",
+      "title": {
+        "en": "The assistant can share reviews and set run settings",
+        "zh-CN": "改图助手可以分享审阅、设置运行参数"
+      },
+      "body": {
+        "en": "Ask it to create or update a review link, reply to reviewers, or set a script’s environment variables, arguments and inputs, which can be undone. Sharing, replying and environment variables wait for your confirmation. After a change it may offer optional suggestions that apply only if you tick them.",
+        "zh-CN": "你可以请助手生成或更新审阅链接、回复审阅者、设置脚本的环境变量、运行参数和输入内容（设置后可撤销）。分享、回复与环境变量会先请你确认。改完图后，有时附上可选建议，勾选后才会改。"
+      }
+    },
+    {
+      "id": "plugin-convert",
+      "level": "feature",
+      "area": "agents",
+      "title": {
+        "en": "AI editors can convert figures made with other tools",
+        "zh-CN": "AI 编辑器可以把其他工具画的图转成 Matplotlib 脚本"
+      },
+      "body": {
+        "en": "In Codex, Claude Code and other editors, the assistant can rewrite figures made with Pillow, OpenCV, plotly, ROOT, hand-written SVG, R or MATLAB as Matplotlib scripts and show them beside your original. `<name>_matplotlib.py` is created only after you agree, and your script is not changed. The script and previews it reads are given to the AI you use in the editor.",
+        "zh-CN": "Codex、Claude Code 等编辑器中的助手可以把 Pillow、OpenCV、plotly、ROOT、手写 SVG、R 或 MATLAB 画的图改写为 Matplotlib 脚本，与原图并排展示；你同意后才新建 `<原名>_matplotlib.py`，原脚本不改动。转换期间读到的脚本和预览图会交给你在编辑器中使用的 AI。"
+      }
+    },
+    {
+      "id": "plugin-data",
+      "level": "feature",
+      "area": "agents",
+      "title": {
+        "en": "AI editors can inspect and tidy your data tables",
+        "zh-CN": "AI 编辑器可以查看表格版式并整理数据"
+      },
+      "body": {
+        "en": "The editor’s assistant can look at a table’s layout and some cells to choose which block to read. When a file cannot be plotted as it is, it can write a tidy-up script that Tavotto runs and checks on your computer; files are created only after you agree, and your data is unchanged. The cells, column names, first rows and run results it sees are sent to the AI you use in the editor.",
+        "zh-CN": "编辑器中的助手可以先查看表格结构和部分单元格，指定读取哪一块；无法直接绘图时，可编写整理脚本，由 Tavotto 在本机运行检查，你同意后才新建脚本与表，原数据不变。它看到的单元格、列名、开头几行和运行结果会发送给你在编辑器中使用的 AI。"
+      }
+    },
+    {
+      "id": "plugin-layout-style",
+      "level": "feature",
+      "area": "agents",
+      "title": {
+        "en": "Set journals, adjust pages and recolor from an AI editor",
+        "zh-CN": "在 AI 编辑器中设置目标期刊、调整排版与配色"
+      },
+      "body": {
+        "en": "The assistant can view or change a layout’s target journal, which adjusts page width but not fonts or lines inside figures. Adjusting a whole page to a journal shows you the font size, line width and font changes first. It can also apply a recommended palette while keeping colors you set yourself. Each change undoes in one step.",
+        "zh-CN": "助手可以查看或更换排版的目标期刊（页宽随之调整，图内字体与线宽不变）；按期刊调整整页时，你先看到字号、线宽和字体的修改清单，同意后才写入；也可换用推荐配色，手动设置的颜色保留。这些修改都能一步撤销。"
+      }
+    },
+    {
+      "id": "plugin-project",
+      "level": "feature",
+      "area": "agents",
+      "title": {
+        "en": "Project overview, packages and versions from an AI editor",
+        "zh-CN": "AI 编辑器可以总览项目、导出项目包、管理版本"
+      },
+      "body": {
+        "en": "The assistant can see a project’s figures, layouts and journals at a glance without running scripts, export a project package (you can review its contents, and nothing is uploaded), and save, list and restore layout versions with `tavotto_versions`, on the same timeline as the desktop app. It asks before restoring and saves a version of the current state first.",
+        "zh-CN": "助手可以一次看到项目中的图、排版和目标期刊（不运行脚本），导出项目包（生成前可查看内容，不上传），以及通过 `tavotto_versions` 保存、列出、恢复排版版本，与桌面应用同一条时间线。恢复前先请你确认并保存「恢复前」版本。"
+      }
+    },
+    {
+      "id": "plugin-support",
+      "level": "feature",
+      "area": "agents",
+      "title": {
+        "en": "Diagnostics, feedback and R checks from an AI editor",
+        "zh-CN": "在 AI 编辑器中诊断、反馈与检查 R 环境"
+      },
+      "body": {
+        "en": "The assistant can create redacted diagnostics on your computer without sending them, send feedback and a diagnostic package after you confirm each time, and check R and its packages when an R script will not run, changing the Rscript or library only with your approval. It does not run or edit your script or install R packages.",
+        "zh-CN": "助手可以在本机生成脱敏诊断信息（不发送）；经你每次确认后发送反馈和诊断包；R 脚本运行不起来时检查 R 与 R 包，并在确认后更换所用的 Rscript 或包库。插件不运行或修改脚本，也不安装 R 包。"
+      }
+    },
+    {
+      "id": "journal-cmyk-save",
+      "level": "feature",
+      "area": "journals",
+      "title": {
+        "en": "Save in CMYK straight from the submission check",
+        "zh-CN": "投稿核对可以直接存成 CMYK"
+      },
+      "body": {
+        "en": "For journals that accept only CMYK, PDF and TIFF files saved from the **Submission check** are converted to CMYK (FOGRA39). PDFs stay vector with selectable text, colors shift slightly, and you can switch back to RGB before checking. PNG files and a few PDF assets that cannot be converted stay RGB and are labeled. The canvas and normal export are unchanged.",
+        "zh-CN": "期刊只接受 CMYK 时，从投稿核对保存的 PDF 与 TIFF 会自动转为 CMYK（FOGRA39），PDF 仍为矢量、文字可选，颜色略有变化，核对前可改回 RGB。PNG 与个别无法转换的 PDF 素材仍为 RGB 并注明。画布与普通导出不变。"
+      }
+    },
+    {
+      "id": "style-brush",
+      "level": "feature",
+      "area": "interface",
+      "title": {
+        "en": "Style Brush: copy one figure’s look to others (Pro)",
+        "zh-CN": "样式刷：保存一张图的样式并套用到其他图（Pro）"
+      },
+      "body": {
+        "en": "Pick up a figure’s style, name and save it, then click other figures to apply it, or apply it to every visible figure on **The whole canvas** or the **Whole layout**. You can edit, remove or add settings. One undo per canvas restores it, and your scripts are not changed. If you already have Pro, you can use it.",
+        "zh-CN": "吸取一张图的样式命名保存，点击其他图即可套用，或一次套到「整张画布」「整份排版」的全部可见图。各项设置可手动增删修改；每张画布撤销一次即可还原，脚本不会改动。已开通 Pro 的用户可以直接使用。"
+      }
+    },
+    {
+      "id": "figure-edit-list",
+      "level": "feature",
+      "area": "interface",
+      "title": {
+        "en": "Review and revert edits one at a time",
+        "zh-CN": "逐项查看并撤回对图的修改"
+      },
+      "body": {
+        "en": "**Timeline** has a new **Edits** view listing every change to the current figure with its before and after values, each revertible on its own.",
+        "zh-CN": "「时间线」新增「修改」视图，列出当前图每处修改的前后值，可单独撤回任意一处。"
+      }
+    },
+    {
+      "id": "feature-introduction",
+      "level": "feature",
+      "area": "interface",
+      "title": {
+        "en": "A short introduction to new features after updating",
+        "zh-CN": "更新后简要介绍新功能"
+      },
+      "body": {
+        "en": "The first time you open a project after an update, short animations introduce what is new, free features first and Pro features after. The first page, “Ask, adjust, and see it on your figure”, shows how to click and adjust the figure assistant’s answers and watch the figure change, followed by the chart gallery. It appears once and does not interrupt what you are doing.",
+        "zh-CN": "更新后首次打开项目时，会用简短的动画介绍新功能，先介绍人人可用的，再介绍 Pro 功能。首页「边问边改，图随之变化」演示在改图助手的回答上点选、调整，图随之变化，之后是图库。只出现一次，不打断你正在进行的操作。"
+      }
+    },
+    {
+      "id": "release-notes-by-language",
+      "level": "feature",
+      "area": "account",
+      "title": {
+        "en": "Release notes in your language, grouped by kind",
+        "zh-CN": "更新内容按界面语言、按类别显示"
+      },
+      "body": {
+        "en": "The update window and Settings › Updates show notes in one language (English unless your interface is Chinese), grouped into things to know before upgrading, new features, improvements and fixes, merging up to five skipped versions. This applies to updates after this one.",
+        "zh-CN": "更新窗口与「设置 › 更新」只显示界面语言的一份（中文以外的语言显示英文），分为「升级前须知」「新功能」「改进」「修复」，跳过多版时最多合并五版。从本版之后的更新起生效。"
+      }
+    },
+    {
+      "id": "canvas-faster",
+      "level": "improvement",
+      "area": "canvas",
+      "title": {
+        "en": "Faster with many figures and elements",
+        "zh-CN": "图多、元素多时更流畅"
+      },
+      "body": {
+        "en": "Layouts with many figures, plots with thousands of points or lines, many-panel figures and some large images now update faster, and one figure starting up no longer blocks the others. Figures with several scatter panels, each with thousands of markers of different sizes, are now drawn once instead of twice before the preview appears; some of their panels may be shown as images in the preview, stay editable, and export as vectors as before.",
+        "zh-CN": "多图排版、含数千个点或线条的图、刻度标签很多的子图和部分大尺寸图像刷新更快；某张图冷启动时，不再阻塞其他图的渲染与切换。含多个散点子图、且每个子图有数千个大小不一标记的图，预览前由绘制两遍改为一遍；部分子图在预览中可能以位图显示，仍可照常编辑，导出的矢量文件不受影响。"
+      }
+    },
+    {
+      "id": "attached-shapes-follow",
+      "level": "improvement",
+      "area": "canvas",
+      "title": {
+        "en": "Annotations follow their objects",
+        "zh-CN": "标注跟随对象，单行文字不意外折行"
+      },
+      "body": {
+        "en": "Arrows, connectors and labels the AI attached to an object follow when it is moved, resized or rotated, centered shapes inside stay centered, and one undo reverses it all. Single-line labels widen instead of wrapping when you lengthen or enlarge them.",
+        "zh-CN": "AI 标注在对象上的箭头、连接线和标签会随对象移动、缩放与旋转，画在内部的居中形状保持居中，一步撤销。单行标注改长或放大时文字框随之变宽。"
+      }
+    },
+    {
+      "id": "single-figure-page-view",
+      "level": "improvement",
+      "area": "canvas",
+      "title": {
+        "en": "The page stays visible with a single figure",
+        "zh-CN": "画布上只有一张图时保留页面"
+      },
+      "body": {
+        "en": "Adding the first figure, or deleting down to one, keeps the page on screen. Switch between **Figure** and **Page** on the **Canvas** tab.",
+        "zh-CN": "拖入第一张图或删到只剩一张时，页面继续显示；可在「画布」页切换「单图」与「页面」。"
+      }
+    },
+    {
+      "id": "canvas-controls",
+      "level": "improvement",
+      "area": "canvas",
+      "title": {
+        "en": "Clearer properties and canvas styles",
+        "zh-CN": "属性与画布样式更清楚"
+      },
+      "body": {
+        "en": "Marker-only series no longer show line settings that do nothing. The **Canvas** tab shows only the palette in use with each group’s real colors. **Style variables** colors are now named Color 1 to Color 5, with existing layouts unchanged, and right-panel controls line up.",
+        "zh-CN": "只有标记的曲线不再显示无效的线条属性；「画布」页只显示正在使用的配色和图上真实颜色；「样式变量」颜色改称「颜色 1」至「颜色 5」，已有排版颜色不变；右侧栏控件对齐。"
+      }
+    },
+    {
+      "id": "recompute-dialog",
+      "level": "improvement",
+      "area": "canvas",
+      "title": {
+        "en": "A simpler Recompute from data",
+        "zh-CN": "「用数据重算这张图」更简洁"
+      },
+      "body": {
+        "en": "Changing only the data table updates the chart without recalibrating axes, and trailing blanks are no longer treated as missing when series have equal length. The dialog is tidier, with titles on matrices.",
+        "zh-CN": "只改数据表时直接更新，不再重做坐标校准；多组系列点数相同时，列末空白不再判为缺失；对话框减少空白和说明，矩阵加了标题。"
+      }
+    },
+    {
+      "id": "data-figure-first-choice",
+      "level": "improvement",
+      "area": "data-figure",
+      "title": {
+        "en": "Better first-choice charts",
+        "zh-CN": "首选图更贴合数据"
+      },
+      "body": {
+        "en": "Wide group tables, one-name-per-row tables, long ranked lists, repeated-measure and survival data now get a more suitable first chart, and when a column’s meaning is unclear an alternative reading is offered. All curves are drawn (up to 8 when AI identifies columns), long category names move to the side and legends stay off the data. Raw measurements from single and combined treatments, or from different visits or loads, can be compared by group with every observation kept. Time series keep the hours within each day when the time is in one column, or in separate date and time columns in Excel. In Excel sheets with multi-row name and unit headers, when observations and fitted curves have different x values, the measurements are plotted at their own x values, with error bars.",
+        "zh-CN": "按组比较的宽表、每行一个名称的表、长排序图、随访与生存数据等，首选图更合适；拿不准列含义时备选里给出另一种理解。多条曲线全部画出（AI 识别时最多 8 条），长类别名排在左侧，图例不压曲线。单独处理与组合处理、不同访视或负荷下的原始测量可分组比较，同一位置的多条观测都会保留。时间写在一列里，或在 Excel 中分成日期、时间两列时，时间序列保留每天内的逐时变化。带名称、单位多行表头的 Excel 表里，观测与拟合曲线的横轴不同时，按观测自己的坐标画出原值和误差线。"
+      }
+    },
+    {
+      "id": "data-figure-reading",
+      "level": "improvement",
+      "area": "data-figure",
+      "title": {
+        "en": "More tables read correctly",
+        "zh-CN": "更多表格可以直接读取"
+      },
+      "body": {
+        "en": "Tavotto now handles headers below experiment-condition rows, merged group names, a row of time points or doses under group names, error columns under group headers, estimate-with-interval cells, unlabeled row headers and unit rows. Column names from text files exported by R no longer carry quotation marks, error columns written in pairs such as \"C2 yield\" and \"C2-Error\" are drawn as error bars, and rows that are names, such as strains or materials, are compared side by side instead of joined by a line. Large Excel files are limited by your computer’s memory rather than fixed caps; beyond that you are asked to save as CSV, up to 500 MB.",
+        "zh-CN": "现可识别实验条件行下的表头、合并组名、组名下的时间点或剂量行、分组表头下的误差列、置信区间写法、无列名的行首标签及单位行。R 导出的文本表列名不再带引号；成对书写的误差列（如「C2 yield」与「C2-Error」）画成误差棒；每行是一个名称（如菌株、材料）的表改为并排比较，不再连成折线。大型 Excel 按电脑内存读取，超出时提示另存为 CSV（最大 500 MB）。"
+      }
+    },
+    {
+      "id": "prepare-data",
+      "level": "improvement",
+      "area": "data-figure",
+      "title": {
+        "en": "Smoother AI data preparation",
+        "zh-CN": "AI 整理数据更省事"
+      },
+      "body": {
+        "en": "A block that is already usable is taken as is. Scripts can use Tavotto’s table reader (kept scripts save the module they need in `tavotto_figures/`), several questions arrive as one form, and **What is sent to AI** is collapsed by default.",
+        "zh-CN": "某块数据本身可用时直接取出；整理脚本可用 Tavotto 的读表功能（保留脚本时依赖模块一并存入 `tavotto_figures/`）；需要确认多项时给一张表单；「发送给 AI 的内容」默认收起。"
+      }
+    },
+    {
+      "id": "assistant-replies",
+      "level": "improvement",
+      "area": "assistant",
+      "title": {
+        "en": "Clearer and more reliable assistant replies",
+        "zh-CN": "改图助手更好读、更可靠"
+      },
+      "body": {
+        "en": "After a change you get one conclusion, the change card and a status line. **Slider** comparison is now a draggable glass pane and **Toggle** softens what did not change. The assistant can look up journal figure requirements with sources, shrinks very large attachments on your computer before sending, and fails less with an OpenAI key.",
+        "zh-CN": "改完图只留一句结论、改动卡和一行状态；前后对比的「滑动」改为可拖动的玻璃板，「切换」突出改动处；助手能查阅期刊图件要求与出处；超大附图先在本机缩小再发送；使用 OpenAI 密钥时失败更少。"
+      }
+    },
+    {
+      "id": "first-figures",
+      "level": "improvement",
+      "area": "getting-started",
+      "title": {
+        "en": "Clearer progress when adding figures",
+        "zh-CN": "添加图、补装包的过程更清楚"
+      },
+      "body": {
+        "en": "**Add all to canvas** shows progress everywhere and says what needs attention. A project with only data opens on **Data**, a missing library is named when its package cannot be determined, and black and white swatches are visible in both themes.",
+        "zh-CN": "「全部添加到画布」时各处同步显示进度和需处理的原因；只有数据文件的项目直接打开「数据」；缺包但无法确定安装名时写明库名；黑白色块在两种外观下都看得清。"
+      }
+    },
+    {
+      "id": "plugin-merged-tools",
+      "level": "improvement",
+      "area": "agents",
+      "title": {
+        "en": "Fewer, simpler plugin tools",
+        "zh-CN": "编辑器插件的工具更精简"
+      },
+      "body": {
+        "en": "Preview, apply and undo are merged, taking the plugin from 55 tools to 40, with the same confirmations. Old tool names in your prompts or scripts work in this release and are removed in the next minor version.",
+        "zh-CN": "预览、写入和撤销合并为一个工具，总数由 55 个减到 40 个，需要确认的仍会先问。提示词或脚本中的旧工具名本版仍可用，下一个次版本移除。"
+      }
+    },
+    {
+      "id": "r-workflow",
+      "level": "improvement",
+      "area": "r",
+      "title": {
+        "en": "R figures: run right away, legends follow canvas fonts",
+        "zh-CN": "R 图：导入后直接运行，图例跟随画布样式字体"
+      },
+      "body": {
+        "en": "After importing an `.R` script, **Run in R** is offered first. Canvas style fonts and sizes now reach ggplot2 legend titles and entries, though not colorbar tick labels yet.",
+        "zh-CN": "导入 `.R` 脚本后优先提供「用 R 运行」。画布样式的字体与字号现在也作用于 ggplot2 图例标题与条目（色条刻度暂不覆盖）。"
+      }
+    },
+    {
+      "id": "journal-checks",
+      "level": "improvement",
+      "area": "journals",
+      "title": {
+        "en": "More journal requirements are checked",
+        "zh-CN": "期刊检查项更全"
+      },
+      "body": {
+        "en": "Where the journal states them, Tavotto checks color mode, file format, file size, font embedding, maximum height and minimum width (pixel minimums are not checked yet). None of these block export, and what cannot be verified is left for you to confirm. Journal data for font embedding arrives in a later update.",
+        "zh-CN": "按期刊写明的要求检查色彩模式、文件格式、单个文件大小、字体嵌入、最大图高和最小图宽（以像素给出的下限暂不检查）。均不阻止导出；无法核实时列为「需要你确认」。字体嵌入的期刊数据随后续更新提供。"
+      }
+    },
+    {
+      "id": "journal-catalog-sources",
+      "level": "improvement",
+      "area": "journals",
+      "title": {
+        "en": "Faster journal requirements, centimetre widths and more sources",
+        "zh-CN": "期刊要求读取更快，图宽支持厘米，来源支持 http 与 Word"
+      },
+      "body": {
+        "en": "Widths given in centimetres are now listed and checked, and guidelines published only on http pages or as Word files can be included. Reading the journal catalog stored on your computer takes about a quarter of the processing time it did, so choosing a journal and running the submission check respond sooner, especially on a busy computer; this does not change the requirements.",
+        "zh-CN": "以厘米规定图宽的要求现在会列出并检查；只提供 http 网页或 Word 投稿须知的期刊也可收录。读取本机期刊目录所需的处理时间约为原来的四分之一，选择期刊、投稿核对响应更快，电脑繁忙时更明显；提速不改变要求内容。"
+      }
+    },
+    {
+      "id": "journal-adjust-only-violations",
+      "level": "improvement",
+      "area": "journals",
+      "title": {
+        "en": "Adjusting to a journal changes only what needs it",
+        "zh-CN": "按期刊调整时只改不合要求的内容"
+      },
+      "body": {
+        "en": "Font sizes and line widths that already comply are left alone; others move to the nearest limit, in the app and in AI editors.",
+        "zh-CN": "已符合要求的字号和线宽保持原样，超出范围的才改到最近限值；桌面应用与 AI 编辑器一致。"
+      }
+    },
+    {
+      "id": "journal-panel-label",
+      "level": "improvement",
+      "area": "journals",
+      "title": {
+        "en": "New panel labels follow the journal’s style",
+        "zh-CN": "新增子图编号按期刊写法"
+      },
+      "body": {
+        "en": "Where the journal specifies it, new labels use its case and weight. Existing ones are not changed automatically; you are told and can fix them in one click.",
+        "zh-CN": "期刊写明编号写法时，新添加的编号直接采用相应大小写与粗细；已有编号不自动改，会提示并可一键改齐。"
+      }
+    },
+    {
+      "id": "export-large",
+      "level": "improvement",
+      "area": "export",
+      "title": {
+        "en": "Export very large images and pages",
+        "zh-CN": "内存足够时可导出超大图片和页面"
+      },
+      "body": {
+        "en": "Export and write-back limits now follow your computer’s memory. Pages are written in strips, so even A0 at 1200 ppi works, and placed images have a memory-based limit no lower than before. Tavotto still stops what your computer cannot hold, and WebP and JPEG keep their format size limits.",
+        "zh-CN": "导出与写回的像素上限不再固定，页面分段写入，1200 ppi 的 A0 页面也能导出；放入图片的上限按内存计算且不低于原值。超出电脑能力时仍会停止，WebP、JPEG 仍受格式边长限制。"
+      }
+    },
+    {
+      "id": "export-options",
+      "level": "improvement",
+      "area": "export",
+      "title": {
+        "en": "See where exports went, and outline SVG text",
+        "zh-CN": "导出后显示保存位置，SVG 文字可转轮廓"
+      },
+      "body": {
+        "en": "Export and package confirmations name the folder, with **Show in folder** on desktop. A new **Convert SVG text to outlines** switch, off by default, keeps Word and similar programs from re-spacing your text.",
+        "zh-CN": "导出和项目包完成后写明保存文件夹，桌面版可「在文件夹中显示」。导出 SVG 时新增「SVG 文字转为轮廓」（默认关闭），避免 Word 等重排字距。"
+      }
+    },
+    {
+      "id": "interface-tidier",
+      "level": "improvement",
+      "area": "interface",
+      "title": {
+        "en": "A cleaner, tidier interface",
+        "zh-CN": "界面更干净、更整齐"
+      },
+      "body": {
+        "en": "Repeated explanations are gone from the home page, assistant, settings, export and dialogs; cards make one point, panels and tables line up, and buttons have a matte paper finish. Switches, notices and image tools look more consistent, and the home page, **Problems** panel and **Contact the author** window are easier to scan. Every privacy and usage-statistics disclosure is still there.",
+        "zh-CN": "主页、助手、设置、导出和各对话框删减重复说明，卡片突出一个重点，侧栏与表格对齐，按钮换为哑光纸面质感；开关、说明条与图片工具样式更统一，首页、「问题」栏与「联系作者」窗口更简洁。隐私与匿名统计的披露内容一项不少。"
+      }
+    },
+    {
+      "id": "interface-less-obstruction",
+      "level": "improvement",
+      "area": "interface",
+      "title": {
+        "en": "Notices and toolbars stay out of the way",
+        "zh-CN": "提示与浮动工具条少遮挡"
+      },
+      "body": {
+        "en": "Multiple notices stack, so errors and **Undo** are not pushed out. Notices and toolbars no longer cover titles, buttons or the zoom level, each problem is reported once, and a diagnostic package that fails to send can be saved locally.",
+        "zh-CN": "多条提示叠放，错误提示和「撤销」不再被顶掉；提示和工具条不再盖住标题、按钮与缩放比例；同一问题只提示一次，诊断包发送失败可存到本地。"
+      }
+    },
+    {
+      "id": "interface-handier",
+      "level": "improvement",
+      "area": "interface",
+      "title": {
+        "en": "Everyday actions are quicker",
+        "zh-CN": "常用操作更顺手"
+      },
+      "body": {
+        "en": "Font sizes apply when you stop typing, **Timeline** stays open when you switch figures and menus open at once. Deleting a task record asks first, empty projects let you pick a file straight onto the canvas, export lets you choose a journal, and in the assistant Enter sends while Shift+Enter adds a line.",
+        "zh-CN": "字号停止输入即生效；切换图时时间线保持打开；菜单即点即开；删除任务记录先确认；空项目可直接选文件放上画布；导出窗口可直接选期刊；助手中回车发送、Shift 加回车换行。"
+      }
+    },
+    {
+      "id": "interface-clearer-words",
+      "level": "improvement",
+      "area": "interface",
+      "title": {
+        "en": "Messages and errors are easier to read",
+        "zh-CN": "提示与报错更易读"
+      },
+      "body": {
+        "en": "Status and import messages are shorter, a bad formula names what could not be read, and suggestions are tagged **Scientific expression** or **Figure spec**. A failed figure shows the error and script line, with the rest under **Technical details**, and terms are used consistently.",
+        "zh-CN": "状态和导入提示更短；公式写错时指出无法识别的写法；「建议」标明「科学表达」或「图片规范」；图未能生成时只显示错误与出错行，其余收进「技术信息」；术语统一为「排版」「画布」「版本」。"
+      }
+    },
+    {
+      "id": "project-panel",
+      "level": "improvement",
+      "area": "interface",
+      "title": {
+        "en": "Open layouts from the Projects panel",
+        "zh-CN": "「项目」面板可直接打开排版"
+      },
+      "body": {
+        "en": "The current project and its layouts share one card, opened with a click. Other projects take one row each, with their folder.",
+        "zh-CN": "当前项目与其排版放在同一张卡片里，点击即开；其他项目各占一行并标出所在文件夹。"
+      }
+    },
+    {
+      "id": "unknown-env-runs",
+      "level": "improvement",
+      "area": "platform",
+      "title": {
+        "en": "Scripts run when libraries cannot be checked first",
+        "zh-CN": "无法预判是否缺库时直接运行"
+      },
+      "body": {
+        "en": "In environments where Tavotto cannot check libraries in advance, it now just runs, and names and offers to install one if it really is missing.",
+        "zh-CN": "部分 Python 环境无法在运行前确认依赖，现在照常运行，确实缺库时点名并提供安装。"
+      }
+    },
+    {
+      "id": "render-reliability",
+      "level": "improvement",
+      "area": "platform",
+      "title": {
+        "en": "Steadier previews during quick edits",
+        "zh-CN": "快速编辑时预览更稳定"
+      },
+      "body": {
+        "en": "Repeated edits keep only the newest preview, a damaged SVG no longer replaces the last good picture, and a temporary worker start failure is retried once without ever re-running your script. A restored local copy can be restored again if the app exits before you save.",
+        "zh-CN": "连续修改只保留最新预览，损坏的 SVG 不再替换上一张有效画面；渲染进程启动暂时失败会重试一次，且不会重复执行你的脚本。恢复本地副本后未保存就退出，仍可再次恢复。"
+      }
+    },
+    {
+      "id": "quick-layout-better",
+      "level": "improvement",
+      "area": "pro",
+      "title": {
+        "en": "Auto layout respects your existing design",
+        "zh-CN": "「一键排版」更尊重原有布局"
+      },
+      "body": {
+        "en": "Multi-panel figures keep their relative row widths, with panel labels aligned, and tidy ones are left alone. Numbers above bars move clear of error bars, and several figures can use more columns to stay within a journal’s maximum height. It no longer reports that figures changed when they had not. When a legend covers the data and there is no room above the axes, it moves the legend up and makes the figure taller to keep the columns, and plots are no longer stretched when the column count is adjusted. Figures whose scripts already draw (a), (b) letters now combine too: the letters stay with their panels, the whole page is numbered in order without repeats, cramped layouts use fewer columns, and your scripts are not changed.",
+        "zh-CN": "多子图保留原有宽窄比例并对齐序号与轴标题，整齐时不改动；柱顶数字避开误差棒；多图时可按期刊最大图高增加列数。同时修复了没改过却提示「图形已发生变化」的问题。图例压住数据且上方没有空余时，把图例移到坐标轴上方并加高图片，保留多列排版；自动调整列数时图不再被拉变形。脚本里已写好 (a)(b) 序号的多子图现在也能一起排版：序号跟着各自的子图移动，整页按顺序连续编号、不再重复，子图过挤时自动减少列数，脚本不会被改动。"
+      }
+    },
+    {
+      "id": "pro-usage-period",
+      "level": "improvement",
+      "area": "pro",
+      "title": {
+        "en": "The Pro page says when AI allowance renews",
+        "zh-CN": "Pro 页说明 AI 额度的时间范围"
+      },
+      "body": {
+        "en": "It shows when your Tavotto Agent allowance refills or how long it lasts, and when a daily limit resets.",
+        "zh-CN": "写明 Tavotto Agent 额度何时补充或可用到何时，达到今日上限时告知几点恢复。"
+      }
+    },
+    {
+      "id": "diagnostic-external-project-folder",
+      "level": "improvement",
+      "area": "other",
+      "title": {
+        "en": "Diagnostic bundles you send no longer include project folder paths outside your home folder",
+        "zh-CN": "发送的诊断包不再包含主目录以外的项目文件夹路径"
+      },
+      "body": {
+        "en": "Before, a diagnostic bundle could contain the path of a project folder outside your home folder, for example on an external drive. The bundle you send no longer includes it.",
+        "zh-CN": "以前，项目位于外置盘等主目录以外的位置时，诊断包可能带有该项目文件夹的路径。现在发送的诊断包不再包含它。"
+      }
+    },
+    {
+      "id": "security-mask-credentials",
+      "level": "security",
+      "area": "agents",
+      "title": {
+        "en": "Secrets are masked when the plugin reads run settings",
+        "zh-CN": "插件查看运行参数时遮住口令"
+      },
+      "body": {
+        "en": "Recognized passwords, keys and tokens show as *** and are no longer sent to the AI. Stored values are unchanged, and anything not recognizable by name or content is still shown.",
+        "zh-CN": "能识别出的口令、密钥和令牌显示为 ***，不再发给 AI；原值不受影响，名称和内容都看不出是口令的仍会显示。"
+      }
+    },
+    {
+      "id": "security-fix-card",
+      "level": "security",
+      "area": "fix-ai",
+      "title": {
+        "en": "AI repair confirmations work only in the browser that started them",
+        "zh-CN": "AI 修复的确认只在发起它的浏览器里生效"
+      },
+      "body": {
+        "en": "In the web version, if you switch browsers or clear cookies midway, stop and start again. The desktop app is unaffected.",
+        "zh-CN": "网页版中途换浏览器或清除 Cookie 后，请停止并重新发起。桌面版不受影响。"
+      }
+    },
+    {
+      "id": "security-update-version",
+      "level": "security",
+      "area": "platform",
+      "title": {
+        "en": "Updates verify the package’s real version",
+        "zh-CN": "应用内更新核对安装包真实版本"
+      },
+      "body": {
+        "en": "Besides the signature, the app now checks that the package really is the announced version, so an old one cannot pose as new. On a mismatch it does not install and tries the next source.",
+        "zh-CN": "除签名外还核对版本是否与提示一致，避免旧版本冒充新版本；不一致时不安装并尝试下一个下载来源。"
+      }
+    },
+    {
+      "id": "fix-undo",
+      "level": "fix",
+      "area": "canvas",
+      "title": {
+        "en": "Undo restores the script’s original styling",
+        "zh-CN": "撤销可完整恢复脚本原样"
+      },
+      "body": {
+        "en": "Undo now restores hidden legend entry styles, custom dash patterns, and individually styled tick lines and tick labels.",
+        "zh-CN": "撤销后，隐藏图例项的样式、自定义虚线，以及单独设过样式的刻度线和刻度文字都恢复为脚本原样。"
+      }
+    },
+    {
+      "id": "fix-inspector-values",
+      "level": "fix",
+      "area": "canvas",
+      "title": {
+        "en": "Properties and legend swatches match the figure",
+        "zh-CN": "属性栏与图例小图示和图中一致"
+      },
+      "body": {
+        "en": "Hollow and half-filled markers and error bar colors now show correctly, missing or differing values read as none or **Mixed**, and they update at once. Hollow markers accept a fill, step histogram legend colors apply, raising **Cap length** from 0 adds caps, and hatching is offered only where it can appear.",
+        "zh-CN": "空心、半填充标记和误差线颜色现在如实显示，没有颜色或取值不一时显示「无」或「多个值」，修改后立即更新。空心标记可以填色，阶梯直方图图例改色生效，「端帽长度」从 0 调大会出现端帽；无法显示花纹的标记不再提供花纹。"
+      }
+    },
+    {
+      "id": "fix-legend-axes-text",
+      "level": "fix",
+      "area": "canvas",
+      "title": {
+        "en": "Fixes for legends, colorbars, ticks and math fonts",
+        "zh-CN": "图例、色条、刻度与公式字体的修复"
+      },
+      "body": {
+        "en": "Editing one bar no longer changes the legend, emptied legend entries can be renamed, narrow colorbars no longer widen when dragged, equal-aspect axes keep their ticks on reopening, and changing one text’s font no longer changes math elsewhere.",
+        "zh-CN": "单独改一根柱不再影响图例；清空文字的图例项可重新命名；窄色条拖动不再变宽；等比例子图重开后刻度不变密；改一处字体不再影响别处公式。"
+      }
+    },
+    {
+      "id": "fix-wrong-figure",
+      "level": "fix",
+      "area": "canvas",
+      "title": {
+        "en": "No more showing another script’s or project’s figure",
+        "zh-CN": "不再显示成另一个脚本或项目的图"
+      },
+      "body": {
+        "en": "Scripts with near-identical names no longer share a cache, and same-named figures from different projects stay apart after the render service restarts.",
+        "zh-CN": "名称只差标点或开头相同的脚本不再共用缓存；渲染服务重启后，不同项目的同名图不再混淆。"
+      }
+    },
+    {
+      "id": "fix-canvas-actions",
+      "level": "fix",
+      "area": "canvas",
+      "title": {
+        "en": "Canvas editing fixes",
+        "zh-CN": "画布操作的几处修复"
+      },
+      "body": {
+        "en": "Dragging an edge while an image loads no longer crops it, double-clicking text works in narrow windows, recovery drafts keep updating during continuous editing, imported SVGs keep corners, line caps and line breaks, and recompute errors appear in your language. PNG figures whose script sets tick labels with `ax.set_xticks(ticks, labels)`, common in bar and box plots, can now be edited. Large or hollow data points select their line when clicked, and points that follow the line color change with it. Changing the font size of a rotated label now keeps its aligned edge in place, so it stays with its leader line; projects saved by an earlier version open with labels where that version showed them.",
+        "zh-CN": "图片载入中拖边不再变成裁剪；窄窗口双击图内文字可打开快捷编辑；持续编辑时恢复稿及时更新；导入 SVG 保持圆角、线端与换行；重算失败用界面语言说明原因；脚本用 `ax.set_xticks(ticks, labels)` 写刻度文字的 PNG 图（柱形图、箱线图常见）可以进入图内编辑；点击较大或空心的数据点可选中所在曲线，改曲线颜色时跟随该颜色的数据点同步变化。放大或缩小旋转标注的字号时，文字框的对齐点留在原位，标注仍对准引线；打开旧版本保存的项目时，标注仍在原版本显示的位置。"
+      }
+    },
+    {
+      "id": "fix-data-columns",
+      "level": "fix",
+      "area": "data-figure",
+      "title": {
+        "en": "Data figures no longer misread rows and columns",
+        "zh-CN": "数据出图不再误读列和行"
+      },
+      "body": {
+        "en": "Error columns pair with their values. Summary rows such as Mean, SEM and n and repeated x columns are no longer plotted as data, groups named once stay separate and different units get separate axes. Cyclic curves follow measurement order, long legends move right, and a column like Sample can be the x axis when it has few, well-repeated values. An AI-suggested stacked bar chart, which could treat a missing value as 0, is now offered only when every part has a value.",
+        "zh-CN": "误差列正确配对成误差棒；Mean、SEM、n 等汇总行、重复的横轴列不再当作数据；只写一次的组名按组分开；不同单位不再同轴；循环曲线按测量顺序连线，长图例移到右侧。「Sample」这类列在取值少且重复足够时可作横轴。AI 推荐的堆叠柱形图此前可能把缺失值按 0 绘制，现在各部分数值齐全时才给出。"
+      }
+    },
+    {
+      "id": "fix-prepare",
+      "level": "fix",
+      "area": "data-figure",
+      "title": {
+        "en": "Fixes for AI data preparation",
+        "zh-CN": "AI 整理数据的修复"
+      },
+      "body": {
+        "en": "Grouped tables are read by column name and checked for missing values, the assistant’s questions no longer appear as failures, and Excel sheets up to 256 columns can be read (results still hold up to 64).",
+        "zh-CN": "按列名读取分组表并核对是否漏数；助手的提问不再显示为失败；可读取最多 256 列的 Excel 表（整理结果仍最多 64 列）。"
+      }
+    },
+    {
+      "id": "fix-assistant",
+      "level": "fix",
+      "area": "assistant",
+      "title": {
+        "en": "Assistant and agent fixes",
+        "zh-CN": "改图助手与 Agent 的几处修复"
+      },
+      "body": {
+        "en": "Restored drafts are always announced, drawing a diagram from scratch gets more room and time, so it is less likely to stop halfway, long figure edits can take up to five minutes instead of being restarted after two, a change to only the tick spacing or positions now takes effect, more than 150 selected or layout objects can all be handled, and change plans no longer expire when nothing changed.",
+        "zh-CN": "恢复草稿时总会说明；从零画示意图时放宽了篇幅与时限，减少中途截断；改图需要较长回答时最多等待五分钟，不再两分钟就放弃重来；只请 AI 调整刻度间隔或位置时现在会生效；超过 150 个选中或排版对象可全部处理；图未改动时方案不再误报失效。"
+      }
+    },
+    {
+      "id": "fix-running-scripts",
+      "level": "fix",
+      "area": "getting-started",
+      "title": {
+        "en": "Fixes for running scripts and onboarding",
+        "zh-CN": "运行脚本与新手引导的修复"
+      },
+      "body": {
+        "en": "Most scripts that reopen the image they saved can now be edited, more conda environments warn about missing packages before running, and the onboarding preview no longer jumps on slow computers.",
+        "zh-CN": "保存后又读取图片的脚本多数可继续编辑；更多 conda 环境可在运行前提示缺包；慢电脑上引导预览不再跳动。"
+      }
+    },
+    {
+      "id": "fix-r-plugin",
+      "level": "fix",
+      "area": "agents",
+      "title": {
+        "en": "The plugin explains what it cannot do with R figures",
+        "zh-CN": "编辑器插件如实说明 R 图做不到的操作"
+      },
+      "body": {
+        "en": "Resizing no longer ends in a cryptic error: font sizes are applied, the size is listed as not met with what to do instead, and Python repair is no longer started for R scripts.",
+        "zh-CN": "修改尺寸不再以难懂的报错结束：字号照常修改，尺寸部分列为未达标并说明怎么做；不再为 R 脚本开启 Python 修复。"
+      }
+    },
+    {
+      "id": "fix-journal-checks",
+      "level": "fix",
+      "area": "journals",
+      "title": {
+        "en": "Fixes for journals and the submission check",
+        "zh-CN": "期刊选择与投稿核对的几处修复"
+      },
+      "body": {
+        "en": "Recently added journals can be searched and selected again, and hidden titles and tick labels are no longer checked. Choosing a journal keeps the page width when narrowing it would cut off figures already laid out, and the submission check now checks and saves a single opened figure at its own size instead of placing it on the default page.",
+        "zh-CN": "较新收录的期刊重新可以搜索和选择；已隐藏的标题和刻度标签不再参与检查。选择期刊时，如果收窄页面会裁掉已排好的图，现在保持原页宽；投稿核对对单张打开的图按自身尺寸核对和保存，不再放进默认页面。"
+      }
+    },
+    {
+      "id": "fix-export",
+      "level": "fix",
+      "area": "export",
+      "title": {
+        "en": "Exports match the canvas",
+        "zh-CN": "导出结果与画布一致"
+      },
+      "body": {
+        "en": "With `pdf.use14corefonts` on, exported PDFs now embed fonts (an unedited figure is redrawn from its script first). Layouts with gradients export to PDF, scripts can be exported after you move text in a figure, and tight-layout margins and hexbin cells now match. Exporting a layout built from several scripts no longer reports edits you did not make, and a reopened exported script lists the formula font actually used. Figures whose script you ran in Tavotto, once edited and saved, no longer export to PDF with Type 3 fonts, which some journals reject, and their SVG text stays editable too. For figures saved by an earlier version, the PDF font fix applies after one more edit and save.",
+        "zh-CN": "开启 `pdf.use14corefonts` 的图，导出的 PDF 现在也嵌入字体（未做修改的图会先用脚本重画）；含渐变的排版可正常导出 PDF；移动过图中文字后可以导出修改后的脚本；紧凑排版边距与六边形分箱图不再出现偏差或缺格；导出由多个脚本组成的排版时不再误报「已修改」；重新打开导出的脚本后，属性栏显示实际使用的公式字体。在 Tavotto 中运行过脚本的图，改过并保存后，导出的 PDF 不再嵌入部分期刊不接收的 Type 3 字体，导出的 SVG 文字也仍可编辑。旧版本保存过的图，再改一次并保存后即可获得 PDF 字体这项修复。"
+      }
+    },
+    {
+      "id": "fix-writeback",
+      "level": "fix",
+      "area": "export",
+      "title": {
+        "en": "Write-back fixes",
+        "zh-CN": "写回原始文件的修复"
+      },
+      "body": {
+        "en": "An interrupted write-back no longer overwrites a newer file or claims another program’s changes as its own, styles can be written again after you add lines to an R script, and saving R figures on macOS no longer fails at the last step.",
+        "zh-CN": "中断的写回不再覆盖较新版本，也不把别的程序的改动认作自己的；R 脚本追加语句后可再次写入样式；macOS 上 R 图保存不再在最后一步失败。"
+      }
+    },
+    {
+      "id": "fix-interface-platform",
+      "level": "fix",
+      "area": "interface",
+      "title": {
+        "en": "Interface display fixes",
+        "zh-CN": "界面显示的几处修复"
+      },
+      "body": {
+        "en": "Formatted replies in **My messages** no longer show blank on macOS, and shortcuts on Windows and Linux read Ctrl+C. In dark mode the selected figure in Data to figure has a clearer outline, an empty journal field is gray, and **Preparing figure** no longer stays on after a connection drop. The **About this badge** button on a canvas panel now opens its explanation when clicked.",
+        "zh-CN": "macOS 上「我的来信」带排版的回信不再空白；Windows 与 Linux 的快捷键显示为「Ctrl+C」；深色模式下「从数据到图」选中的候选图描边更明显，未选期刊时「选择期刊」以灰色显示；连接中断后「正在准备图」不再一直停留。点击画布面板上的「角标说明」按钮，现在会弹出说明。"
+      }
+    },
+    {
+      "id": "fix-startup-update",
+      "level": "fix",
+      "area": "platform",
+      "title": {
+        "en": "More dependable startup, updates and activation",
+        "zh-CN": "启动、更新与激活更稳"
+      },
+      "body": {
+        "en": "A dropped connection at startup is retried, a page that fails to load offers a reload, an incomplete install offers **Reinstall**, the Windows installer asks you to close AI editors using Tavotto, two copies activating at once use one device slot, and after a silent install on Windows, uninstalling or reinstalling no longer opens the \"Installer Language\" window.",
+        "zh-CN": "启动时连接中断会自动重试；界面未加载时可重新加载；安装不完整时提供「重新安装」；Windows 更新前提示关闭正在使用 Tavotto 的 AI 编辑器；两个进程同时首次激活只占一个设备名额；Windows 上静默安装后，卸载或重新安装不再弹出英文的语言选择窗口。"
+      }
+    },
+    {
+      "id": "fix-windows-paths",
+      "level": "fix",
+      "area": "platform",
+      "title": {
+        "en": "Windows long paths and leftovers",
+        "zh-CN": "Windows 长路径与临时文件的修复"
+      },
+      "body": {
+        "en": "Saving, archiving confirmed inputs and running with your own Python now work in deeply nested folders, and temporary profiles left by an interrupted R check are cleaned up.",
+        "zh-CN": "深层文件夹中保存、存档输入文件和用自己的 Python 运行不再失败；中断的 R 核对留下的临时配置会清除。"
+      }
+    }
+  ],
+  "labels": {
+    "levels": {
+      "breaking": {
+        "en": "Before you upgrade",
+        "zh-CN": "升级前须知"
+      },
+      "feature": {
+        "en": "New",
+        "zh-CN": "新功能"
+      },
+      "improvement": {
+        "en": "Improved",
+        "zh-CN": "改进"
+      },
+      "fix": {
+        "en": "Fixed",
+        "zh-CN": "修复"
+      },
+      "security": {
+        "en": "Security",
+        "zh-CN": "安全"
+      }
+    },
+    "areas": {
+      "getting-started": {
+        "en": "Getting started",
+        "zh-CN": "入门"
+      },
+      "assistant": {
+        "en": "The assistant",
+        "zh-CN": "改图助手"
+      },
+      "agents": {
+        "en": "AI editors",
+        "zh-CN": "AI 编辑器"
+      },
+      "canvas": {
+        "en": "Canvas and drawing",
+        "zh-CN": "画布与绘图"
+      },
+      "r": {
+        "en": "R and ggplot2",
+        "zh-CN": "R 与 ggplot2"
+      },
+      "data-figure": {
+        "en": "Data to figure",
+        "zh-CN": "数据出图"
+      },
+      "fix-ai": {
+        "en": "Fix it with your AI",
+        "zh-CN": "使用你的 AI 来修复"
+      },
+      "journals": {
+        "en": "Checks and journals",
+        "zh-CN": "检查与期刊"
+      },
+      "export": {
+        "en": "Export, sharing and projects",
+        "zh-CN": "导出、分享审阅与项目"
+      },
+      "interface": {
+        "en": "Interface and languages",
+        "zh-CN": "界面与语言"
+      },
+      "account": {
+        "en": "Account and updates",
+        "zh-CN": "账户与更新"
+      },
+      "platform": {
+        "en": "Platform",
+        "zh-CN": "平台"
+      },
+      "pro": {
+        "en": "Pro",
+        "zh-CN": "Pro"
+      },
+      "other": {
+        "en": "Other",
+        "zh-CN": "其他"
+      }
+    }
+  },
+  "links": {
+    "en": "https://github.com/Tavotto/Tavotto/blob/v1.1.0/docs/release-notes/v1.1.0.md",
+    "zh-CN": "https://github.com/Tavotto/Tavotto/blob/v1.1.0/docs/release-notes/v1.1.0.zh-CN.md"
+  }
+}

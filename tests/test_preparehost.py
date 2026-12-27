@@ -192,7 +192,9 @@ def test_status_reports_no_submissions_left_once_the_time_budget_is_spent(proj):
 
 
 @pytest.mark.parametrize(
-    "content", ["", "   \n", "#" * (preparehost.SCRIPT_MAX_BYTES + 1), "\ud800"]
+    "content",
+    ["", "   \n", "#" * (preparehost.SCRIPT_MAX_BYTES + 1), "\ud800"],
+    ids=["empty", "blank", "oversized", "surrogate"],
 )
 def test_oversized_or_empty_scripts_are_refused_without_running(proj, content):
     sid = _start(proj)["prepare_id"]

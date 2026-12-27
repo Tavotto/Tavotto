@@ -257,20 +257,23 @@ describe('收集', () => {
     })
   })
 
-  it('一张可排的图都没有：不发请求，胶囊说「请添加至少一张含有坐标轴的可编辑脚本图。」', async () => {
+  it('一张可排的图都没有：不发请求，胶囊说「请添加至少一张带坐标轴的可编辑脚本图。」', async () => {
     seed(panel('p1', { fileKind: 'raster' }), panel('p2', { fileKind: 'raster' }))
     expect(await runQuickLayout('double', 3)).toBe('too_few')
     expect(quickLayoutPlan).not.toHaveBeenCalled()
-    expect(statusText()).toBe('请添加至少一张含有坐标轴的可编辑脚本图。')
+    expect(statusText()).toBe('请添加至少一张带坐标轴的可编辑脚本图。')
     expect(useUiStore.getState().statusTone).toBe('info')
   })
 
-  it('只有一张可排的图也发给后端，找不到主轴时提示「请添加至少一张含有坐标轴的可编辑脚本图。」', async () => {
+  it.each([
+    [undefined, '至少要两张图'], // 旧版组件：单张图照原来的提示
+    ['no_axes', '请添加至少一张带坐标轴的可编辑脚本图。'],
+  ] as const)('只有一张可排的图也发给后端，too_few 按原因说话（%s）', async (why, text) => {
     seed(panel('p1'), panel('p2', { fileKind: 'raster' }))
-    quickLayoutPlan.mockResolvedValue({ ok: false, code: 'too_few' })
+    quickLayoutPlan.mockResolvedValue({ ok: false, code: 'too_few', why })
     expect(await runQuickLayout('double', 3)).toBe('too_few')
     expect(lastRequest().panels.map((p: { key: string }) => p.key)).toEqual(['p1'])
-    expect(statusText()).toBe('请添加至少一张含有坐标轴的可编辑脚本图。')
+    expect(statusText()).toBe(text)
   })
 
   it('图内排版的两种失败各有一句话：组件太旧 / 图里有放不开的元素', async () => {
@@ -723,7 +726,7 @@ describe('等待期间与失败', () => {
     const depth = s().past.length
     expect(await runQuickLayout('double', 3)).toBe('failed')
     expect(s().past.length).toBe(depth)
-    expect(statusText()).toBe('「response.pdf」排不开。请尝试增大画布或调整标注位置。')
+    expect(statusText()).toBe('当前画布无法容纳「response.pdf」，请尝试增大画布或调整标注位置。')
     const show = useUiStore.getState().statusAction!
     show.run()
     expect(useSelectionStore.getState().ids).toEqual(['p1'])
@@ -776,24 +779,48 @@ describe('等待期间与失败', () => {
     expect(useSelectionStore.getState().ids).toEqual(['p2'])
   })
 
-  it('小绘图区提示给出实测尺寸，仍能直接撤销', async () => {
+  it.each([
+    [80, '「f_p2」的绘图区偏小，建议加宽画布后重排。'],
+    [180, '「f_p2」的绘图区偏小，建议减少列数后重排。'],
+  ])('某张图画得偏小（页宽 %s mm）：点名说一句，撤销之外还能查看该图', async (w, line) => {
     seed(panel('p1'), panel('p2'))
     const plan = okPlan() as Extract<QuickLayoutResponse, { ok: true }>
-    quickLayoutPlan.mockResolvedValueOnce({ ...plan, small_plot_mm: 5.5 })
+    quickLayoutPlan.mockResolvedValueOnce({ ...plan, page: { w, h: 100 }, small_plot_mm: 5.5, small_plot_ref: 'p2' })
     expect(await runQuickLayout('single', 3)).toBe('applied')
-    expect(formatMessage(useUiStore.getState().statusSubline)).toContain('5.5 mm')
+    expect(formatMessage(useUiStore.getState().statusSubline)).toContain(line)
     expect(formatMessage(useUiStore.getState().statusAction!.label)).toBe('撤销')
+    expect(formatMessage(useUiStore.getState().statusSecondaryAction!.label)).toBe('查看该图')
+    useUiStore.getState().statusSecondaryAction!.run()
+    expect(useSelectionStore.getState().ids).toEqual(['p2'])
+  })
+
+  it('没有更宽一档、每行本来就一张：两条建议都做不到，不提偏小', async () => {
+    seed(panel('p1'), panel('p2'))
+    const plan = okPlan() as Extract<QuickLayoutResponse, { ok: true }>
+    const grid = { ...plan.grid!, rows: 2, cols: 1, per_row: [1, 1] }
+    quickLayoutPlan.mockResolvedValueOnce({ ...plan, grid, page: { w: 180, h: 100 }, small_plot_mm: 5.5, small_plot_ref: 'p2' })
+    expect(await runQuickLayout('single', 3)).toBe('applied')
+    expect(formatMessage(useUiStore.getState().statusSubline)).not.toContain('偏小')
+    expect(useUiStore.getState().statusSecondaryAction).toBeFalsy()
   })
 
   it('排成了但页高超过建议值时仍有撤销，并给出实际高度和建议值', async () => {
     seed(panel('p1'), panel('p2'))
     const plan = okPlan() as Extract<QuickLayoutResponse, { ok: true }>
-    quickLayoutPlan.mockResolvedValueOnce({ ...plan, page: { w: 150, h: 252.671 }, height_advice_mm: 240, small_plot_mm: 6 })
+    quickLayoutPlan.mockResolvedValueOnce({ ...plan, page: { w: 150, h: 252.671 }, height_advice_mm: 240, small_plot_mm: 6, small_plot_ref: 'p2' })
     expect(await runQuickLayout('double', 3)).toBe('applied')
     expect(statusText()).toBe('已完成排版')
     expect(formatMessage(useUiStore.getState().statusSubline)).toContain('252.7 mm')
     expect(formatMessage(useUiStore.getState().statusSubline)).toContain('240 mm')
     expect(formatMessage(useUiStore.getState().statusAction!.label)).toBe('撤销')
+  })
+
+  it('排成了但某张图里的字还挤着：点名说一句', async () => {
+    seed(panel('p1'), panel('p2'))
+    const plan = okPlan() as Extract<QuickLayoutResponse, { ok: true }>
+    quickLayoutPlan.mockResolvedValueOnce({ ...plan, notes: [{ code: 'crowded', ref: 'p2' }] })
+    expect(await runQuickLayout('double', 3)).toBe('applied')
+    expect(formatMessage(useUiStore.getState().statusSubline)).toContain('「f_p2」的文字略显拥挤')
   })
 
   it('画布放不下：「自动调整画布」按内容重排一次；自动减了列数会说一句', async () => {
@@ -963,6 +990,8 @@ describe('排列 / 画布 / 网格记忆（ADR 0199 修订）', () => {
     expect(s().past.length).toBe(depth)
     const retry = useUiStore.getState().statusAction!
     expect(formatMessage(retry.label)).toBe('按 121 mm 重排')
+    // 画布已经随内容调整：不再建议「让画布随内容调整」
+    expect(statusText()).toBe(lastRequest().canvas === 'fit' ? '当前画布空间不足，请尝试更宽的版面。' : '当前画布空间不足，请尝试更宽的版面或让画布随内容调整。')
     const first = lastRequest()
     const plan = okPlan() as Extract<QuickLayoutResponse, { ok: true }>
     quickLayoutPlan.mockResolvedValueOnce({ ...plan, page: { w: 121, h: 90 } })
@@ -1083,7 +1112,7 @@ describe('排列 / 画布 / 网格记忆（ADR 0199 修订）', () => {
     const depth = s().past.length
     quickLayoutPlan.mockResolvedValue({ ok: false, code: 'page_too_small' })
     expect(await run()).toBe('failed')
-    expect(statusText()).toBe('当前画布空间不足，请尝试更宽的版面或让画布随内容调整。')
+    expect(statusText()).toBe('当前画布空间不足，请尝试更宽的版面。')
     expect(useUiStore.getState().statusTone).toBe('info')
     expect(s().past.length).toBe(depth)
     expect(s().doc.quickLayout).toBeUndefined()
@@ -1223,7 +1252,7 @@ describe('拖分隔线重排（runQuickLayoutRatios）', () => {
     await laidOut()
     quickLayoutPlan.mockResolvedValue({ ok: false, code: 'page_too_small' })
     await runQuickLayoutRatios({ cols: [1, 2], rows: [1] })
-    expect(statusText()).toBe('当前画布空间不足，请尝试更宽的版面或让画布随内容调整。')
+    expect(statusText()).toBe('当前画布空间不足，请尝试更宽的版面。')
   })
 
   it('等待期间文档变了：丢弃、不 commit', async () => {
