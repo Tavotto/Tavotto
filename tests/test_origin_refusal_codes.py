@@ -172,9 +172,6 @@ def test_a_suggestion_that_is_asked_again_ends_in_a_noted_copy(project, monkeypa
     page = _page(client, IRIS, "iris.opju")
     body, _ = _shown(client, page, EDITS)
     _ask_first(monkeypatch, code, {"patches": [_patch(*REFUSED, "#123456")]})
-    # A suggestion that never resolves is no longer offered once tried; this is
-    # about the rule for one that was offered and asked again.
-    monkeypatch.setattr(m, "_origin_offer_is_written", lambda *args: True)
     first = client.post("/api/assets/origin-copy", json=body)
     assert (first.status_code, first.get_json()["code"]) == (409, code)
     body, _ = _shown(client, page, [*EDITS, *first.get_json()["params"]["patches"]])

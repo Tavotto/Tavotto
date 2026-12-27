@@ -3432,12 +3432,7 @@ def _origin_offer_is_written(body, project, response) -> bool:
     offered = set()
     try:
         for _ in range(4):
-            params = response.get_json().get("params") or {}
-            # A suggestion that brings a new drawing is applied by the panel's own
-            # rules; only a change of values can be tried here.
-            if set(params) - {"patches"}:
-                return True
-            patches = params.get("patches")
+            patches = (response.get_json().get("params") or {}).get("patches")
             if not patches:
                 break
             new = {(p["gid"], p["prop"]): p for p in patches}
