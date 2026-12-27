@@ -1193,8 +1193,9 @@ def unplotted_total(rows: list[dict]) -> int:
 def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
     """`_unplotted_rows` 加上读表时就没进图的数字行（`outside_sections`，见 `DataSummary.unread_rows`）。"""
     out = _short_pair_rows(values, recipe, _unplotted_rows(values, recipe))
-    seen = {item["row"] for item in out}
-    out = out + [item for item in _unread_pair_rows(values, recipe) if item["row"] not in seen]
+    if extra := _unread_pair_rows(values, recipe):  # 大表的 `out` 带着总数，没有要加的就原样交回
+        seen = {item["row"] for item in out}
+        out = out + [item for item in extra if item["row"] not in seen]
     if values.unread_rows:
         out = out + [
             {"row": n, "column": "", "reason": OUTSIDE_SECTIONS} for n in values.unread_rows
@@ -1211,24 +1212,29 @@ def _unread_pair_rows(values: adf.DataSummary, recipe) -> list[dict]:
     return [
         {"row": values.row_number(n), "column": "", "reason": OUTSIDE_SECTIONS}
         for n, row in enumerate(values.rows)
-        if any(row[i].strip() for i in at)
+        if any(recipe_mod.indexed_has_value(row[i]) for i in at)
     ]
 
 
 def _short_pair_rows(values: adf.DataSummary, recipe, out: list[dict]) -> list[dict]:
-    """单独一对编号坐标：两格都空是这一对比别的对短，不是没画。"""
+    """单独一对编号坐标：两格都空是这一对比别的对短，不是没画；只缺一格（空着或占位）的点照实计入。"""
     x, ys = recipe.x, recipe.y
     if recipe.stack_xs or len(ys) != 1 or not recipe_mod.indexed_named(values.columns):
         return out
     if (x, ys[0]) not in recipe_mod.indexed_readable(values):
         return out
     at = [values.columns.index(c) for c in (x, ys[0])]
-    empty = {
-        values.row_number(n)
+    have = {
+        values.row_number(n): sum(recipe_mod.indexed_has_value(row[i]) for i in at)
         for n, row in enumerate(values.rows)
-        if not any(row[i].strip() for i in at)
     }
-    return [item for item in out if item["row"] not in empty]
+    out = [item for item in out if have.get(item["row"]) != 0]
+    seen = {item["row"] for item in out}
+    return out + [
+        _unplotted(values, n, ys[0], "y_missing")
+        for n in range(len(values.rows))
+        if have[values.row_number(n)] == 1 and values.row_number(n) not in seen
+    ]
 
 
 def _unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
