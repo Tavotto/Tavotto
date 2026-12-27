@@ -5620,6 +5620,11 @@ class WorkerdWorker:
                             declared = self.replica.input_declaration(declared)
                         payload = {**payload, "input_declaration": declared}
                     self._open()
+                    if getattr(self, "_force_closing", False):
+                        # 重开进行中被取消：`force_kill()` 当时只看得见旧的 session_id。刚开好的这条
+                        # 当场关掉，请求不再发（发了 = 把刚取消的脚本又跑一遍）
+                        self.force_kill()
+                        raise self._to_worker_error(exc, is_build=op == "build") from exc
                     continue
                 raise self._to_worker_error(exc, is_build=op == "build") from exc
             watch.acknowledge(resp)
