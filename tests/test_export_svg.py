@@ -2805,11 +2805,44 @@ def test_svg_never_starts_a_native_figure(project, monkeypatch, scope):
     monkeypatch.setattr(pool, "get", lambda *a, **k: pytest.fail("native figure was run"))
     monkeypatch.setattr(pool, "one_shot", lambda *a, **k: pytest.fail("native figure was run"))
     patches = [{"gid": "axes_0.lines_0", "prop": "color", "value": "red"}]
+    results = []
     for formats in (("pdf", "png"), ("pdf", "png", "svg")):
-        response = client.post(
+        body = client.post(
             "/api/export", json=spec(source, scope=scope, formats=formats, patches=patches)
-        )
-        assert response.get_json()["status"] == "failed", response.get_json()
+        ).get_json()
+        results.append((body["status"], body.get("code")))
+    assert results[0] == results[1] and results[0][0] == "failed", results
+
+
+def test_canvas_svg_gap_names_the_figure_that_really_has_it(project, monkeypatch):
+    """同页两张图：A 只是没有现成会话、取不到配对，B 是脚本里的自定义代码。SVG 那一项说 B 的原因。"""
+    client, root = project
+    (root / "custom.py").write_text(
+        CUSTOM_CANVAS_SCRIPT.replace("F.pdf", "H.pdf"), encoding="utf-8"
+    )
+    registry = root / "tavotto_registry.json"
+    value = json.loads(registry.read_text())
+    value["scripts"]["custom.py"] = {**value["scripts"]["plot.py"], "stems": ["H"]}
+    registry.write_text(json.dumps(value))
+    evicted = run_script(client)
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    probed = client.post("/api/registry/probe", json={"script": "custom.py"})
+    assert probed.status_code == 200, probed.get_json()
+    custom = figcapture.runtime_asset_id("custom.py", "H")
+    monkeypatch.setattr(m, "_svg_replay_may_run", lambda *a: False)
+    request = spec(
+        evicted,
+        scope="canvas",
+        formats=("pdf", "svg"),
+        patches=[{"gid": "axes_0.lines_0", "prop": "color", "value": "red"}],
+    )
+    first = request["canvas"]["objects"][0]
+    request["canvas"]["objects"].insert(0, {**first, "id": custom, "x_mm": 40, "overrides": []})
+    body, outputs = output(client, request)
+    assert outputs["pdf"]["status"] == "done", body
+    error = outputs["svg"]["error"]
+    assert error["code"] == "svg_figure_unavailable", error
+    assert error["params"]["figure"] == custom, error
 
 
 def test_svg_replay_is_only_for_safe_python(project):
@@ -2829,3 +2862,70 @@ def test_evicted_edited_figure_svg_alone_still_does_not_run_the_script(project, 
         "/api/export", json=spec(source, scope="original", formats=("svg",), patches=patches)
     )
     assert response.get_json()["code"] == "svg_snapshot_missing", response.get_json()
+
+
+def test_svg_never_starts_an_r_native_figure_again(project, monkeypatch):
+    """R 的图来自用户的脚本进程（native）。进程结束后勾不勾 SVG，都不许再启动脚本，结果也一样。"""
+    from tavotto import security
+    from tavotto.engine import nativesession
+    from test_native_ggplot_capture import _rscript_with_capture_packages
+
+    rscript = _rscript_with_capture_packages()
+    client, root = project
+    (root / "Fig.R").write_text(
+        'cat("run\\n", file = "runs.log", append = TRUE)\n'
+        "p <- ggplot2::ggplot(data.frame(x = 1:3, y = c(1, 3, 2)), ggplot2::aes(x, y)) +\n"
+        '  ggplot2::geom_point() + ggplot2::labs(title = "Signal")\n',
+        encoding="utf-8",
+    )
+    auth = security.SessionState("native-r-svg-test")
+    monkeypatch.setitem(m.app.config, "TAVOTTO_DESKTOP_MODE", True)
+    monkeypatch.setitem(m.app.config, security.STATE_KEY, auth)
+    client = m.app.test_client()
+    client.set_cookie(security.COOKIE_NAME, auth.redeem("native-r-svg-test"))
+    session = None
+    nativesession.REGISTRY.reopen()
+    try:
+        launched = client.post(
+            "/api/native/ggplot2",
+            json={"script": "Fig.R", "object": "p", "frame_pt": [288, 216], "rscript": rscript},
+        )
+        assert launched.status_code == 202, launched.get_json()
+        sid = launched.get_json()["session"]["session_id"]
+        session = nativesession.REGISTRY.get(sid)
+        assert session.wait_for_state({nativesession.BARRIER}, timeout=120)
+        built = client.post(f"/api/native/sessions/{sid}/build")
+        assert built.status_code == 200, built.get_json()
+        (descriptor,) = built.get_json()["descriptors"]
+        figure = descriptor["asset_id"]
+        rendered = client.post("/api/engine/render", json={"id": figure, "patches": []})
+        assert rendered.status_code == 200, rendered.get_json()
+        title = next(
+            e for e in rendered.get_json()["manifest"]["elements"] if e["gid"] == "plot.title"
+        )
+        patches = [
+            {
+                "gid": "plot.title",
+                "identity": title["identity"],
+                "prop": "color",
+                "value": "#ff0000",
+            }
+        ]
+        continued = client.post(f"/api/native/sessions/{sid}/continue")
+        assert continued.status_code == 200, continued.get_json()
+        assert session.wait_for_state(nativesession.TERMINAL_STATES, timeout=60)
+        runs = (root / "runs.log").read_text()
+        assert runs == "run\n"
+        for scope in ("original", "canvas"):
+            results = []
+            for formats in (("pdf",), ("pdf", "svg")):
+                body = client.post(
+                    "/api/export",
+                    json=spec(figure, scope=scope, formats=formats, patches=patches),
+                ).get_json()
+                results.append((body["status"], body.get("code")))
+                assert (root / "runs.log").read_text() == runs, (scope, formats, body)
+            assert results[0] == results[1], results
+    finally:
+        nativesession.REGISTRY.shutdown_all()
+        nativesession.REGISTRY.reopen()

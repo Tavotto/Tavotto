@@ -9403,16 +9403,12 @@ def _export_produce_rendercore(
             host=rc_facade.host(),
             math=math,
             original_page=original_page,
+            svg_unpaired=unpaired,
             **({"raster_target": raster_target} if raster_target else {}),
         )
     except engine_exportreq.ExportRequestError as exc:
         # RenderCore 不认注册表：图名在这里补（`figure` / `id` 是画布面板的文件 id）
         raise _name_export_failure(exc)
-    for item in produced:
-        # 缺的只是现成会话（不是图里的自定义代码）：SVG 那一项说「先运行脚本」
-        if item.error_code == "svg_figure_unavailable" and unpaired:
-            item.error_code = "svg_snapshot_missing"
-            item.error_params = {**item.error_params, "id": item.error_params["figure"]}
     # 请求透明的页面没有额外铺底。原图的矢量文件默认沿用来源底色，见 _export_produce_plain。
     transparent = job.request.background == engine_exportreq.BACKGROUND_TRANSPARENT
     for item in produced:
