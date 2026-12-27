@@ -1398,7 +1398,19 @@ def _check_margin(p: Panel, profile: dict) -> bool:
     result = specfix.verdict(
         contract, p.manifest or {}, profile, scale=1.0, targets=targets, patches=p.patches
     )
-    p.specfix_ok = bool(result.get("ok"))
+    # 第一轮分行后，相邻图的刻度可能让求解器重新指定这一行的尺寸。
+    # 图幅是唯一计划中的属性变化。最终覆盖、外框和渲染回读三者须一致。
+    requested = [
+        x.get("value") for x in p.patches if x.get("gid") == "figure" and x.get("prop") == "size_mm"
+    ]
+    measured = (p.manifest or {}).get("size_mm")
+    sizes = [*requested, p.box[2:], measured]
+    p.specfix_ok = (
+        bool(result.get("ok"))
+        and len(requested) == 1
+        and all(isinstance(s, list) and len(s) == 2 and _finite(*s) and min(s) > 0 for s in sizes)
+        and all(max(d) - min(d) <= BOX_STABLE_MM for d in zip(*sizes, strict=True))
+    )
     p.pending_margin = None
     return p.specfix_ok
 
@@ -1429,7 +1441,9 @@ def _spec_fix(p: Panel, profile: dict, *, wait_for_axis=False) -> None:
     if (
         wait_for_axis
         and not p.equal_aspect
-        and all(x.get("gid") == "figure" and x.get("prop") == "size_mm" for x in p.patches)
+        and len(p.patches) == 1
+        and p.patches[0].get("gid") == "figure"
+        and p.patches[0].get("prop") == "size_mm"
     ):
         # 只量一次。若还有字号、线宽等待修项，常规事务也从同一个干净的热态开始。
         response = current(p.patches)
@@ -1437,7 +1451,7 @@ def _spec_fix(p: Panel, profile: dict, *, wait_for_axis=False) -> None:
         measured = response["manifest"]
         if targets := _margin_targets(measured, profile):
             contract = specfix.build_contract(
-                measured, profile, scale=1.0, base_patches=p.patches, planned=[]
+                measured, profile, scale=1.0, base_patches=p.patches, planned=p.patches
             )
             p.pending_margin = (contract, targets)
             p.specfix_ok = None

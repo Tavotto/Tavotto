@@ -1153,8 +1153,9 @@ def test_a_previously_compacted_group_does_not_grant_permission_to_halve_it_agai
 
         def render(patches):
             w, h = next(x["value"] for x in patches if x["prop"] == "size_mm")
-            # 脚本里两轴各宽 63 mm，上次被排成 27 mm。再排成两列会降到 20 mm。
-            width = 27 if w == 90 or w > 100 else 20
+            # 脚本里两轴各宽 63 mm，上次被排成 27 mm。19.5 mm 比原稿的一半更窄，
+            # 也达不到 20 mm 的可读宽度，却大于上次排版的一半。
+            width = 27 if w == 90 or w > 100 else 19.5
             first = [0.12, 0.15, width / w, 0.7]
             m = _already_arranged().manifest
             m["size_mm"] = [w, h]

@@ -230,6 +230,34 @@ def test_wait_for_axis_does_not_defer_figure_content_or_composed_axes(role):
     assert not quicklayout._margin_targets(p.manifest, {"severity": {}})
 
 
+@pytest.mark.parametrize("problem", ["", "size", "box", "missing", "protected", "clipped"])
+def test_margin_verdict_checks_the_final_requested_size_and_all_other_protections(problem):
+    p, calls = _thin_guide()
+    profile = {"severity": {}}
+    quicklayout._spec_fix(p, profile, wait_for_axis=True)
+    assert p.pending_margin
+    # 第一轮图幅 140 × 90。相邻组图收紧以后，求解器只给本行 86 mm 高。
+    # 采用真实回读的图幅，用户可编辑属性和外框各自按本身的精度舍入。
+    p.manifest = deepcopy(p.manifest)
+    elements = {e["gid"]: e for e in p.manifest["elements"]}
+    if problem != "clipped":
+        elements["axes_0.ylabel"]["bbox"][0] = 0.03
+    p.box[2:] = [140.04, 85.0 if problem == "box" else 86.01]
+    p.patches = (
+        []
+        if problem == "missing"
+        else [{"gid": "figure", "prop": "size_mm", "value": [140.041, 86.008]}]
+    )
+    h = 87.01 if problem == "size" else 86.01
+    p.manifest["size_mm"] = [140.04, h]
+    elements["figure"]["editable"][0]["value"] = [140, round(h, 1)]
+    if problem == "protected":
+        elements["axes_0.xlabel"]["editable"][0]["value"] = "changed by worker"
+    assert quicklayout._check_margin(p, profile) is (not problem)
+    assert p.specfix_ok is (not problem)
+    assert not p.pending_margin and len(calls) == 1
+
+
 def test_wait_for_axis_only_handles_its_own_labels(monkeypatch):
     too_small, _ = _thin_guide(font=7)
     assert not quicklayout._margin_targets(too_small.manifest, {"severity": {}})
@@ -264,9 +292,11 @@ def test_nonlayout_targets_still_use_the_original_clean_frame(monkeypatch):
     assert not p.pending_margin and p.specfix_ok and len(calls) == 1
 
 
-@pytest.mark.parametrize("reason", ["manual", "equal", "disabled"])
+@pytest.mark.parametrize("reason", ["manual", "equal", "disabled", "empty"])
 def test_wait_for_axis_respects_explicit_positions_and_layout_mode(reason, monkeypatch):
     p, calls = _thin_guide()
+    if reason == "empty":
+        p.patches = []
     if reason == "manual":
         p.patches.append({"gid": "axes_0.xticks", "prop": "fontsize", "value": 10})
     if reason == "equal":
