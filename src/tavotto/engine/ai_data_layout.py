@@ -348,6 +348,78 @@ def _read_panels(book, sheet, path, blocks, module, pick, split):
     _block_readings(book, sheet, path, blocks, module, pick)
 
 
+def _captioned_ranges(rows, numbers, blocks, *, pick):
+    """同一行起、同一行落款的平行参照组。扩展短块时保留原来的精确范围。"""
+    if not 4 <= len(rows) <= 2000 or not 2 <= len(blocks) <= PICK_BLOCKS:
+        return
+    by_line = {}
+    cells = dict(zip(numbers, rows))
+    for block in blocks:
+        left, top, right, end = adf.region_bounds(block["range"])
+        if right - left not in (1, 2) or not 2 <= end - top <= 101:
+            continue
+        for last in (end, end + 2, end + 3):
+            if last not in cells:
+                continue
+            area = _span(top, left, last, right)
+            cut, ns, _ = adf.picked_cells(numbers, rows, (), area)
+            if len(ns) < 4 or ns[-1] != last or ns[0] != top or (last != end and ns[-2] != end):
+                continue
+            found = adf.captioned_groups(cut, ns, selected=True)
+            if not found:
+                continue
+            names, _, source, (caption,) = found
+            header = source[0] - 1
+            panel = cells[header][left].strip() if right - left == 2 else ""
+            by_line.setdefault((header, last, *names), []).append(
+                (left, right, area, block, panel, caption)
+            )
+            break
+
+    for (header, last, *_), matches in by_line.items():
+        anchors = {caption for _, _, area, b, _, caption in matches if area == b["range"]}
+        if len(matches) < 2 or not anchors:
+            continue
+        # 图号只写在每排第一块时，必须至少两排的指标名和顺序完全一致，且列间没有第三组内容。
+        order = sorted(matches, key=lambda m: m[0])
+        groups = []
+        for *_, panel, caption in order:
+            if panel:
+                groups.append([])
+            if groups:
+                groups[-1].append((panel, caption))
+        labels = [g[0][0] for g in groups]
+        repeated = (
+            bool(order[0][4])
+            and len(set(labels)) == len(labels) >= 2
+            and len(groups[0]) >= 2
+            and len({tuple(v for _, v in g) for g in groups}) == 1
+            and len({v for _, v in groups[0]}) == len(groups[0])
+            and all(
+                left > right + 1
+                and all(
+                    not any(c.strip() for c in row[right + 1 : left])
+                    for n, row in cells.items()
+                    if header <= n <= last
+                )
+                for (_, right, *_), (left, *_) in zip(order, order[1:])
+            )
+        )
+        current = ""
+        for _, _, area, block, panel, caption in order:
+            if panel:
+                current = panel
+            if area != block["range"]:
+                # 不能仅凭两个短块靠得近就认尾注。另一块须有同一指标紧跟在数据后面。
+                if caption not in anchors or sum(bool(b["data"]) for b in blocks) >= PICK_BLOCKS:
+                    continue
+                index = blocks.index(block) if pick else len(blocks)
+                block = {"range": area, "data": True, "first_row": block["first_row"]}
+                blocks.insert(index, block)
+            prefix = current if repeated else panel
+            block["title"] = f"{prefix} · {caption}" if prefix else caption
+
+
 def _cited_ranges(rows, numbers, blocks):
     """沿完全空白的列找并排的引用表。只用本段的量名、单位和两处以上的来源，不借邻表列名。"""
     if not 12 <= len(rows) <= 5000:
@@ -615,6 +687,8 @@ def table_layout(
                         and (joined := _treatment_range(rows, numbers, out["blocks"]))
                     ):
                         out["blocks"].append(joined)
+                    if not merges and not cited:
+                        _captioned_ranges(rows, numbers, out["blocks"], pick=pick)
                     split = _titled_panels(rows, numbers, merges, out["blocks"])
                     _read_panels(one, info.name, p, out["blocks"], module, pick, split)
                     if pick and cited:

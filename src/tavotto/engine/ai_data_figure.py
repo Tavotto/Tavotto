@@ -5468,11 +5468,11 @@ def sample_columns(table, numbers, merges):
     return cols, body, numbers[2:end], (title, "summary" if reported else "raw", *cols)
 
 
-def captioned_groups(table, numbers):
+def captioned_groups(table, numbers, *, selected=False):
     """两列平行样本，下方仅有一个指标代号。左列为逐项归一到 1 的参照；不能把常数列当自变量，或用尾注凑一项观测。"""
     if not 4 <= len(table) <= 102 or len(table[0]) not in (2, 3):
         return None
-    if any(len(row) != len(table[0]) for row in table):
+    if len(table) != len(numbers) or any(len(row) != len(table[0]) for row in table):
         return None
     start = 0
     heading = [v.strip() for v in table[0] if v.strip()]
@@ -5495,9 +5495,24 @@ def captioned_groups(table, numbers):
         or not all(re.fullmatch(r"[A-Za-z][\w+-]{0,24}", v) for v in names)
     ):
         return None
-    if any(a + 1 != b for a, b in zip(numbers, numbers[1:])):
+    if any(a + 1 != b for a, b in zip(numbers, numbers[1:-1])):
         return None
     body = [r[-2:] for r in table[start + 1 : -1]]
+    # 并排面板的尾注常在同一行。短的那块允许只在指标前空一两行，且只对明确框进来的完整两组生效。
+    gap = numbers[-1] - numbers[-2]
+    if gap != 1 and (
+        not selected
+        or gap not in (2, 3)
+        or any(not left.strip() for left, _ in body)
+        or not re.fullmatch(r"[A-Za-z][A-Za-z_-]{1,20}\d{1,4}[A-Za-z]?", caption)
+        or re.fullmatch(
+            r"(?:note|fig|figure|table|page|group|panel|sample|test|set|row|col|run|rep|data|block)[_-]?\d+[a-z]?",
+            caption,
+            re.I,
+        )
+        or any(re.fullmatch(r"time|date|year|id|index|dose|x|y", v, re.I) for v in names)
+    ):
+        return None
     n = sum(bool(left.strip()) for left, _ in body)
     if n < 2 or any(parse_cell(left) != ("numeric", 1) for left, _ in body[:n]):
         return None
@@ -5955,7 +5970,7 @@ def panel_reading(table, numbers, merges, *, selected=False):
             return ("bin_counts", *found)
         if found := interval_profiles(table, numbers, merges):
             return ("intervals", *found)
-    elif found := captioned_groups(table, numbers):
+    elif found := captioned_groups(table, numbers, selected=selected):
         return ("captioned", *found)
     elif found := kinetic_sections(table, numbers):
         return ("kinetic", *found)
