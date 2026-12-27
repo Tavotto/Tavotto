@@ -27,7 +27,6 @@ from tavotto.engine import (
     chartprofile,
     chartstacks,
     mixedtext,
-    originrowgroups,
 )
 from tavotto.engine.chartprofile import LEGACY_PROFILE
 from tavotto.svgcoord import apply, viewbox_to_pt
@@ -4057,8 +4056,8 @@ def _scaffold_legends(
             leg._tavotto_row_padding = padding
             # The colour key of a radial bubble plot reads its row spacing from
             # the saved box. Text heights differ between matplotlib versions.
-            if padding["clear"] == originrowgroups.BUBBLE_KEY_PADDING:
-                leg._tavotto_row_line = originrowgroups.BUBBLE_TEXT_LINE
+            if padding["clear"] == chartlooks.BUBBLE_KEY_PADDING:
+                leg._tavotto_row_line = chartlooks.BUBBLE_TEXT_LINE
         leg._tavotto_measure = measure
         leg._tavotto_line = measure_line
         leg._tavotto_label_metrics = item.get("label_metrics")

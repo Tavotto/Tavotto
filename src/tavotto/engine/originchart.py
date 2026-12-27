@@ -12,6 +12,7 @@ from itertools import chain
 
 from . import (
     chartfields,
+    chartlooks,
     chartmodel,
     chartsectors,
     chartstacks,
@@ -7623,7 +7624,7 @@ def _read_layer(
             and 0 <= originrowgroups.bubble_key_spacing(legrect[3], size, len(items)) <= 10
         )
         if bubble_keys:
-            padding = originrowgroups.BUBBLE_KEY_PADDING
+            padding = chartlooks.BUBBLE_KEY_PADDING
             placement = dict(
                 anchor="upper left",
                 handle_height=(originrowgroups.BUBBLE_KEY_HEIGHT - 0.35 * 0.7) / 0.65,
