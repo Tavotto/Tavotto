@@ -4347,7 +4347,7 @@ def _first_draft(request, canvas: dict, validate: Callable[[dict], dict]) -> dic
     if all(o["type"] == "text" for o in svgdraw.to_objects(svg, canvas.get("page"))):
         return None
     final["unhandled"].append(drawdetail.missing_note(pending))
-    return {**final, "drawing": {"svg": svg}}
+    return {**final, "drawing": {"svg": svg, "missing": pending}}
 
 
 def _draw_op(proposal: dict) -> dict | None:
@@ -4646,15 +4646,18 @@ def revise_drawing(
     after = svgdraw.assess(svgdraw.drawn_objects(svg, page), page, behind=behind)
     if after.worse(geometry) or _links_worse(drawing["svg"], svg, page, votes):
         return first
-    unhandled = []
+    unhandled, drawing = [], {**drawing, "svg": svg}
     for u in first["unhandled"]:
         if u.get("code") != "detail_missing":
             unhandled.append(u)
-        # 复核时模型可能把缺的部件补上了：只留下仍然没画出来的
-        elif still := drawdetail.unpainted(svg, u["names"], svgdraw.detail_source):
-            unhandled.append(drawdetail.missing_note(still))
+            continue
+        # 复核时模型可能把缺的部件补上了：只留下仍然没画出来的。认原始 id（`drawing["missing"]`），
+        # 给界面看的 `names` 换过下划线，不拿它认组
+        drawing["missing"] = drawdetail.unpainted(svg, drawing["missing"], svgdraw.detail_source)
+        if drawing["missing"]:
+            unhandled.append(drawdetail.missing_note(drawing["missing"]))
     # 首次审图修正后仍需保留每个部件的最低可见实例数，供后续复核使用。
-    return {**new, "unhandled": unhandled, "drawing": {**drawing, "svg": svg}}
+    return {**new, "unhandled": unhandled, "drawing": drawing}
 
 
 def ask_layout_arrange(

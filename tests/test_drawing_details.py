@@ -380,3 +380,43 @@ def test_the_review_drops_the_missing_note_only_for_parts_it_drew(monkeypatch, f
     revised = cp.revise_drawing(out["drawing"], out, "分区", CANVAS)
     assert len(calls) == 3 and revised is not out
     assert [u["names"] for u in revised["unhandled"]] == ([] if filled else [["剖面"]])
+
+
+@pytest.mark.parametrize(("painted", "pending"), [("A", "a"), ("Li_ion", "Li ion")])
+@pytest.mark.parametrize("change", ["elsewhere", "filled", "renamed"])
+def test_a_missing_part_is_matched_by_its_own_id_not_a_lookalike(
+    monkeypatch, painted, pending, change
+):
+    """画好的组和待补的组只差大小写或下划线：复核改了别处，缺件提示不能跟着消失。"""
+    sheet = PLAIN_SHEET.replace('id="剖面"', f'id="{pending}"').replace(
+        "</svg>", f"<g id='{painted}'><circle cx='5' cy='5' r='2'/></g></svg>"
+    )
+    empty = f'<g id="{pending}"></g>'
+    edit = {
+        "elsewhere": {"old": ">Proposed mechanism<", "new": ">Mechanism<"},
+        "filled": {"old": empty, "new": f'<g id="{pending}">{INSET}</g>'},
+        # 换了个 id 重画的：对不上原来那个，继续提示，不猜
+        "renamed": {"old": empty, "new": f'<g id="{painted}2">{INSET}</g>'},
+    }[change]
+    run(
+        monkeypatch,
+        answer(sheet),
+        cp.PlanFailure("change_plan_model_timeout", "t"),
+        {"links": [{"n": 1, "ok": True, "why": "ok"}], "edits": [edit]},
+    )
+    out = cp.ask_vector_edits("分区", CANVAS, draw=True)
+    revised = cp.revise_drawing(out["drawing"], out, "分区", CANVAS)
+    assert revised is not out
+    shown = [pending.replace("_", " ")]
+    assert [u["names"] for u in revised["unhandled"]] == ([] if change == "filled" else [shown])
+    # 原始 id 只留在服务端那份图稿记录里，给界面的那一行不多带字段
+    assert all(set(u) == {"code", "reason", "count", "names"} for u in revised["unhandled"])
+
+
+@pytest.mark.parametrize(("painted", "empty"), [("A", "a"), ("Li_ion", "Li ion")])
+def test_an_end_is_hollow_when_one_of_two_lookalike_groups_is_empty(painted, empty):
+    svg = (
+        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 120'>"
+        f"<g id='{painted}'><circle r='3'/></g><g id='{empty}'></g></svg>"
+    )
+    assert drawdetail.hollow(svg, {drawdetail.same_name(empty)}, svgdraw.detail_source)

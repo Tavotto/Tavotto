@@ -122,20 +122,23 @@ def missing_note(names: list[str]) -> dict:
     }
 
 
-def unpainted(svg: str, names_asked: list[str], prepare: Prepare) -> list[str]:
-    """这些部件里图上仍然没画出来的（组不在了，或在但什么都没画）。"""
+def unpainted(svg: str, ids_asked: list[str], prepare: Prepare) -> list[str]:
+    """这些部件里图上仍然没画出来的（组不在了，或在但什么都没画）。
+
+    按原稿里的 id 一字不差地认：`A` 与 `a`、`Li_ion` 与 `Li ion` 是两个组，归一着比会拿画好的那个顶替空的。
+    复核换了 id 重画的也算没画出来，不猜。
+    """
     text, names = prepare(svg)
     try:
         got = svgimport.import_svg(text, names=True)
     except svgimport.SvgImportError:
-        return list(names_asked)
+        return list(ids_asked)
     painted = set(got.get("group_instances", {}))
-    drawn = {
-        same_name(names.get(e.get("id"), ""))
-        for e in _tree(text).iter()
-        if _tag(e) == "g" and e.get("id") in painted
-    }
-    return [n for n in names_asked if same_name(n) not in drawn]
+    groups: dict[str, list[bool]] = {}
+    for e in _tree(text).iter():
+        if _tag(e) == "g" and e.get("id") in names:
+            groups.setdefault(names[e.get("id")], []).append(e.get("id") in painted)
+    return [n for n in ids_asked if not groups.get(n) or not all(groups[n])]
 
 
 def hollow(svg: str, names_asked: set[str], prepare: Prepare) -> bool:
