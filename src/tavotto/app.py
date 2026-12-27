@@ -3454,6 +3454,7 @@ def _save_origin_pages(pages, original, left_out):
     from .engine import (
         chartprofile,
         originchart,
+        originowners,
         originreplay,
         originsoftsave,
         originworksheet,
@@ -3489,6 +3490,52 @@ def _save_origin_pages(pages, original, left_out):
                 exc.origin_index = index
                 exc.origin_page = body["origin_source"].get("page")
             raise
+
+    def described(snap):
+        return originowners.owners(snap.manifest, snap.gid_roles, snap.chart)
+
+    def follow_objects(body, hot, embedded, dropped, items):
+        """The reduced request with every kept edit on the object it was made on.
+
+        Returns ``(request, its snapshot, edits that lost their object, mapping)``,
+        the mapping from shown numbers to the request's.
+        """
+        reduced = originsoftsave.without(body, embedded, dropped)
+        asked = {(i[1], i[2]) for i in items if i[0] == "style" and i not in dropped}
+        imported = {(p["gid"], p["prop"]): p["value"] for p in embedded.overrides}
+        try:
+            drawn = snapshot(reduced)
+        except probing:
+            # An edit left on a number that is now another object may not apply to it.
+            drawn = snapshot(
+                {
+                    **reduced,
+                    "patches": [
+                        p
+                        for p in reduced["patches"]
+                        if (p["gid"], p["prop"]) not in asked or p["prop"] == "entry_order"
+                    ],
+                }
+            )
+        mapping = originowners.rehome(described(hot), described(drawn))
+        identities = {e["gid"]: e.get("identity") for e in drawn.manifest["elements"]}
+        patches, lost = originowners.moved_patches(
+            reduced["patches"], asked, mapping, imported, identities
+        )
+        if patches != drawn.overrides:
+            reduced = {**reduced, "patches": patches}
+            drawn = snapshot(reduced)
+        return reduced, drawn, lost, mapping
+
+    def renumbered(hot, mapping):
+        """The preview the user saw, numbered as the restored panel numbers its objects."""
+        if all(new == old for old, new in mapping.items()):
+            return hot
+        elements = [
+            {**e, "gid": mapping.get(e["gid"], e["gid"]) or f"shown:{e['gid']}"}
+            for e in hot.manifest["elements"]
+        ]
+        return dataclasses.replace(hot, manifest={**hot.manifest, "elements": elements})
 
     def read_page(data, body, hot, embedded, plan):
         """``(dataset, manifest, svg, captions)`` of one page of ``data``."""
@@ -3576,10 +3623,16 @@ def _save_origin_pages(pages, original, left_out):
             items=items,
         ):
             try:
-                reduced = originsoftsave.without(body, embedded, dropped)
+                clamped, mapping, viewed = [], {}, hot
+                reduced = body
                 if dropped:
-                    reduced = {**reduced, "chart_revision": snapshot(reduced).render_revision}
-                clamped = []
+                    reduced, drawn, lost, mapping = follow_objects(
+                        body, hot, embedded, dropped, items
+                    )
+                    reduced = {**reduced, "chart_revision": drawn.render_revision}
+                    clamped = [("style", gid, prop) for gid, prop in lost]
+                    viewed = renumbered(hot, mapping)
+                back = {new: old for old, new in mapping.items() if new}
                 try:
                     plan = _plan_origin_page(reduced, project)
                 except originsoftsave.FixedHeight as exc:
@@ -3588,7 +3641,7 @@ def _save_origin_pages(pages, original, left_out):
                     reduced = {**reduced, "patches": patches}
                     reduced["chart_revision"] = snapshot(reduced).render_revision
                     plan = _plan_origin_page(reduced, project)
-                    clamped = [("style", gid, prop) for gid, prop in moved]
+                    clamped += [("style", back.get(gid, gid), prop) for gid, prop in moved]
                 if not isinstance(plan, _OriginPagePlan):
                     return None, "preview_required"
                 trial = originwrite.ProjectEdits(dict(combined.records), dict(combined.slots))
@@ -3620,14 +3673,31 @@ def _save_origin_pages(pages, original, left_out):
                         (manifest, dataset, captions),
                         [
                             preview(plan.hot, dataset),
-                            preview(hot, dataset),
+                            preview(viewed, dataset),
                             (base_manifest, base_data, base_captions),
                             *shared_data((base_manifest, base_data, base_captions), dataset),
                         ],
                     ):
                         return None, "unsupported"
-                kept = [i for i in items if i not in dropped]
-                if originsoftsave.vanished(hot.manifest, manifest, kept):
+                kept = [
+                    (i[0], mapping.get(i[1], i[1]), i[2]) if i[0] == "style" else i
+                    for i in items
+                    if i not in dropped and i not in clamped
+                ]
+                if originsoftsave.vanished(viewed.manifest, manifest, kept):
+                    return None, "unsupported"
+                if any(item[0] != "style" for item in dropped) and originowners.misplaced(
+                    hot.manifest,
+                    described(hot),
+                    manifest,
+                    plan.reopen(original)[1],
+                    originowners.owners(plan.hot.manifest, plan.hot.gid_roles, plan.hot.chart),
+                    [
+                        (i[1], i[2])
+                        for i in items
+                        if i[0] == "style" and i not in dropped and i not in clamped
+                    ],
+                ):
                     return None, "unsupported"
             except originwrite.SharedRecordConflict:
                 return None, "shared_conflict"
@@ -3636,18 +3706,20 @@ def _save_origin_pages(pages, original, left_out):
             except probing as exc:
                 _raise_origin_redraw_failure(exc, name)
                 LOG.info("Origin copy attempt refused: %s", type(exc).__name__, exc_info=True)
-                named = [("style", gid, prop) for gid, prop in getattr(exc, "items", ())]
+                named = [
+                    ("style", back.get(gid, gid), prop) for gid, prop in getattr(exc, "items", ())
+                ]
                 hints.extend(named)
                 declared.update(dict.fromkeys(named, getattr(exc, "reason", "unsupported")))
                 return None, "unsupported"
-            accepted[tuple(dropped)] = (manifest, dataset, captions), clamped
+            accepted[tuple(dropped)] = (manifest, dataset, captions), clamped, mapping
             return (plan, trial), None
 
         def probe(dropped, index=index, body=body, attempt=attempt):
             return twice(index, body, functools.partial(attempt, dropped))
 
         result, _ = probe([])
-        dropped, reasons = [], {}
+        dropped, reasons, mapping = [], {}, {}
         if result is None and items:
             isolation = originsoftsave.Isolation(items, probe)
             result, dropped = isolation.run(hints)
@@ -3660,9 +3732,14 @@ def _save_origin_pages(pages, original, left_out):
         else:
             plan, combined = result
             plans.append(plan)
-            reading, clamped = next(v for k, v in accepted.items() if set(k) == set(dropped))
+            reading, clamped, mapping = next(
+                v for k, v in accepted.items() if set(k) == set(dropped)
+            )
             dropped = [*dropped, *clamped]
-        outcomes.append((index, name, body, hot, embedded, plan, dropped, reasons, reading, items))
+        hot = renumbered(hot, mapping)
+        outcomes.append(
+            (index, name, body, hot, embedded, plan, dropped, reasons, reading, items, mapping)
+        )
 
     candidate = combined.apply(original)
     previews, sibling_previews = dict.fromkeys((p.name for p in plans), "unchanged"), {}
@@ -3679,7 +3756,7 @@ def _save_origin_pages(pages, original, left_out):
             candidate = combined.apply(original)
             previews = dict.fromkeys((p.name for p in plans), "retained")
 
-    def damaged(index, name, body, hot, embedded, plan, dropped, reasons, reading, items):
+    def damaged(index, name, body, hot, embedded, plan, dropped, reasons, reading, *_):
         """Whether the final bytes hold something no accepted page or original does."""
         try:
             dataset, manifest, _, captions = twice(
@@ -3741,14 +3818,14 @@ def _save_origin_pages(pages, original, left_out):
         candidate, plans, sibling_previews = original, [], {}
         previews = {}
         outcomes = [
-            (i, name, body, hot, emb, None, items, {}, None, items)
-            for i, name, body, hot, emb, *_, items in outcomes
+            (i, name, body, hot, emb, None, items, {}, None, items, mapping)
+            for i, name, body, hot, emb, *_, items, mapping in outcomes
         ]
     for body in pages:
         previews.setdefault(body["origin_source"].get("page"), "unchanged")
 
     not_saved, unwritten = [], []
-    for index, name, body, hot, embedded, plan, dropped, reasons, _, asked in outcomes:
+    for index, name, body, hot, embedded, plan, dropped, reasons, _, asked, mapping in outcomes:
         differences = []
         try:
             dataset, manifest, svg, captions = twice(
@@ -3765,14 +3842,24 @@ def _save_origin_pages(pages, original, left_out):
             differences = [originsoftsave.appearance()]
         if asked and set(asked) <= set(dropped):
             unwritten.append(name)
+
+        def numbered(gid, mapping=mapping):
+            return mapping.get(gid, gid) or f"shown:{gid}"
+
+        def now(item, numbered=numbered):
+            return ("style", numbered(item[1]), item[2]) if item[0] == "style" else item
+
         entries = originsoftsave.report(
             name,
-            dropped,
+            [now(item) for item in dropped],
             differences,
-            patches=body.get("patches", []),
-            reasons=reasons,
-            changed={(item[1], item[2]) for item in asked if item[0] == "style"},
+            patches=[{**p, "gid": numbered(p["gid"])} for p in body.get("patches", [])],
+            reasons={now(item): why for item, why in reasons.items()},
+            changed={(numbered(item[1]), item[2]) for item in asked if item[0] == "style"},
         )
+        # The panel on screen names objects by the numbers it was shown with.
+        back = {numbered(old): old for old in mapping}
+        entries = [{**e, "gid": back.get(e["gid"], e["gid"])} for e in entries]
         changed = bool(asked)
         # Nothing to report on a page without changes that writes nothing: an older
         # panel, or a view of data another page changed, only looks different.
@@ -4929,6 +5016,8 @@ class _ChartSnapshot:
     render_frame: dict | None = None
     #: Refinements missing from this archived drawing (chartlooks).
     former_looks: list = dataclasses.field(default_factory=list)
+    #: Which series, axes, legend or text each manifest element belongs to.
+    gid_roles: dict = dataclasses.field(default_factory=dict)
 
 
 def _read_chart_source(path: Path) -> bytes:
@@ -5192,6 +5281,7 @@ def _render_chart_snapshot(
         scaffold.get("composition"),
         (scaffold.get("manifest") or {}).get("render_frame"),
         list(scaffold.get("former_looks", ())),
+        dict(scaffold.get("gid_roles") or {}),
     )
 
 
