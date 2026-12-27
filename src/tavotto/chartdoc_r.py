@@ -501,7 +501,12 @@ def build(facts: dict, source: str) -> dict:
         gridlines={k: v for k, v in facts["grid"].items() if v},
         tick_marks={
             f"{d}_major": dict(
-                direction="out", near=True, far=False, width=t["width"], color=t["color"]
+                direction="out",
+                near=True,
+                far=False,
+                width=t["width"],
+                color=t["color"],
+                cap={"square": "projecting"}.get(t["cap"], t["cap"]),
             )
             for d, t in facts["ticks"].items()
             if t

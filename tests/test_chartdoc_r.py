@@ -368,9 +368,21 @@ def test_wrong_line_ends_or_stacking_are_refused(tmp_path, monkeypatch, field):
     assert not result["ok"] and '"paint"' in _said(result), result
 
 
-def test_square_tick_ends_are_refused(tmp_path):
-    ticks = 'axis.ticks = element_line(linewidth = 2, lineend = "square")'
-    result = chartdoc.open_source(_script(tmp_path, f" + theme({ticks})"), tmp_path / "d.json")
+@pytest.mark.parametrize("end", ["square", "round"])
+def test_tick_ends_are_drawn_as_the_theme_says(tmp_path, monkeypatch, end):
+    ticks = f'axis.ticks = element_line(linewidth = 3, lineend = "{end}")'
+    script = _script(tmp_path, f" + theme({ticks})")
+    _ok(chartdoc.open_source(script, tmp_path / "d.json"))
+    real = chartdoc_r._parts
+
+    def flat(found, engine):
+        for axes in found["axes"]:
+            for mark in axes["tick_marks"].values():
+                mark.pop("cap", None)
+        return real(found, engine)
+
+    monkeypatch.setattr(chartdoc_r, "_parts", flat)
+    result = chartdoc.open_source(script, tmp_path / "plain.json")
     assert not result["ok"] and '"paint"' in _said(result), result
 
 

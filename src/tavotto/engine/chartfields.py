@@ -490,7 +490,7 @@ AXIS_TITLE_ALIGNMENT_KEYS = ("ha", "va")
 TICK_GEOMETRY_KEYS = ("length_scale", "minor_arm_step")
 MIRRORED_PEN_KEYS = ("source", "tick_widths")
 SECONDARY_TICK_MARKS_KEYS = ("major", "minor")
-TICK_MARKS_KEYS = ("near", "far", "direction", "width", "length", "color")
+TICK_MARKS_KEYS = ("near", "far", "direction", "width", "length", "color", "cap")
 AXES_BACKGROUND_KEYS = ("color", "alpha")
 AXES_X_SPANS_KEYS = (
     "left",

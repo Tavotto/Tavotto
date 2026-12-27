@@ -189,6 +189,20 @@ def _svg_renderer(archive_order, *, metric_compatible_fonts=False):
         yield orders
 
 
+def _cap_ticks(axis, level, cap):
+    """刻度线的线端形状。改长度、粗细或朝向会换掉记号对象，所以每次画的时候再设。"""
+    from matplotlib.markers import MarkerStyle
+
+    def draw(renderer, draw=axis.draw):
+        ticks = axis.get_major_ticks() if level == "major" else axis.get_minor_ticks()
+        for tick in ticks:
+            for line in (tick.tick1line, tick.tick2line):
+                line.set_marker(MarkerStyle(line.get_marker(), capstyle=cap))
+        draw(renderer)
+
+    axis.draw = draw
+
+
 def _paint_axes(ax, painted):
     """数据之上按给定次序画坐标轴线，每条线画完接着画它自己的刻度线。
 
@@ -2424,6 +2438,8 @@ def _scaffold_fragment(
             dimension, level = group.split("_")
             near, far = ("bottom", "top") if dimension in ("x", "z") else ("left", "right")
             style = {prop: marks[prop] for prop in ("width", "length", "color") if prop in marks}
+            if "cap" in marks:
+                _cap_ticks(getattr(ax, dimension + "axis"), level, marks["cap"])
             if style.get("color") == "spine":
                 host = axes[ax_cfg.get("right_y_of", key)]
                 right_ordinate = dimension == "y" and (

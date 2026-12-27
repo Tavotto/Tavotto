@@ -150,8 +150,10 @@ grid_line <- function(name) {
 ticks <- function(dim, side) {
   line <- el(sprintf("axis.ticks.%s.%s", dim, side))
   if (blank(line)) return(NULL)
+  cap <- tryCatch(prop(line, "lineend"), error = function(err) NULL)
   list(color = hex(prop(line, "colour")), width = stroke(prop(line, "linewidth")),
-       length = bp(el(sprintf("axis.ticks.length.%s.%s", dim, side))))
+       length = bp(el(sprintf("axis.ticks.length.%s.%s", dim, side))),
+       cap = if (is.null(cap) || is.na(cap)) "butt" else cap)
 }
 text <- function(name) {
   e <- el(name)

@@ -212,6 +212,7 @@ export interface ChartAxes {
     width?: number
     length?: number
     color?: string
+    cap?: 'butt' | 'round' | 'projecting'
   }>>
   tick_label_spines?: { x?: 'bottom' | 'top'; y?: 'left' | 'right' }
   curve_inks?: Partial<Record<(typeof contract.CURVE_INK_KEYS)[number], string>>
@@ -1367,6 +1368,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
               || 'depth_projection' in ax || group.startsWith('z_') || (marks.near && marks.far))
             : !isRgb(marks.color)))
           || ('width' in marks && (!isFiniteNumber(marks.width) || marks.width < 0))
+          || ('cap' in marks && !oneOf(contract.LINE_CAP_VALUES, marks.cap))
           || (depthTicks && group.startsWith('z_') && marks.far)
           || typeof marks.near !== 'boolean' || typeof marks.far !== 'boolean'
           || !oneOf(contract.TICK_MARK_DIRECTION_VALUES, marks.direction)) return invalid()

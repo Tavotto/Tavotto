@@ -3038,6 +3038,8 @@ def _validate_tick_appearance(ax):
                         )
                 elif not _is_rgb(ink):
                     raise ChartModelError("chart_model_invalid", "invalid tick mark color")
+            if "cap" in marks and marks["cap"] not in chartfields.LINE_CAP_VALUES:
+                raise ChartModelError("chart_model_invalid", "invalid tick mark cap")
             for prop in ("width", "length"):
                 if prop in marks and _finite(marks[prop], "tick mark " + prop) < 0:
                     raise ChartModelError("chart_model_invalid", "invalid tick mark " + prop)
