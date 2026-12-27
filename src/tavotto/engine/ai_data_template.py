@@ -122,7 +122,9 @@ from .ai_data_figure import (
     reported_means,
     resolve_header,
     same_spans,
+    sample_columns,
     sample_profiles,
+    sample_totals,
     settle_percent_scale,
     signed_error_sources,
     sparse_series,
@@ -2525,6 +2527,8 @@ RUNTIME_FUNCTIONS = (
     interval_profiles,
     timed_samples,
     captioned_groups,
+    sample_columns,
+    sample_totals,
     kinetic_sections,
     sample_profiles,
     depth_profile,
@@ -5111,7 +5115,7 @@ def _value_label(recipe, summary) -> str:
     # 每两列是一组 x / y：值列是合成的。几个纵轴列去掉重复序号后同名（`stress_MPa_1..3` → `stress_MPa`）就按它写，否则按多条纵轴那一套；
     # 列名里没写单位、单位写在单位行里（几列共同的那一个）→ 补上，不丢（Codex #2843）
     if recipe.stack and getattr(summary, "section_details", ()):
-        if summary.sections in ("panels", "normalized", "captioned", "visits"):
+        if summary.sections in ("panels", "normalized", "captioned", "sample_columns", "visits"):
             return summary.section_details[0]
         if summary.sections in ("rows", "factors", "biological"):
             quantities = {c.rpartition(adf.LAYER_SEP)[0] for c in recipe.stack}

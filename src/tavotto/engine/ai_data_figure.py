@@ -5402,6 +5402,72 @@ def timed_samples(table, numbers, merges, source_merges, region):
     return "visits", header, body, numbers[2:], (name, *header)
 
 
+def sample_totals(rows):
+    """只有均值、样本标准差和标准误的三行，各列没有表头。均值那一行不是列名。"""
+    if len(rows) != 3 or not 3 <= len(rows[0]) <= 13:
+        return False
+    names = [re.sub(r"[.\s]", "", row[0]).casefold() for row in rows if row]
+    return (
+        len(names) == 3
+        and names[0] in ("mean", "average")
+        and names[1] in ("sd", "stddeviation", "standarddeviation")
+        and names[2] in ("sem", "stderrorofmean", "standarderrorofthemean")
+        and all(
+            len(row) == len(rows[0]) and all(parse_cell(v)[0] == "numeric" for v in row[1:])
+            for row in rows
+        )
+    )
+
+
+def sample_columns(table, numbers, merges):
+    """跨栏量名、空出的行名栏和各组原值。范围若包含后面的三行统计量，就按列复算。"""
+    if not 5 <= len(table) <= 1000 or not 3 <= len(table[0]) <= 14:
+        return None
+    width = len(table[0])
+    if (
+        any(len(r) != width for r in table)
+        or list(merges) != [(numbers[0], 0, width - 1)]
+        or any(v.strip() for v in table[0][1:])
+    ):
+        return None
+    title = table[0][0].strip()
+    if len(title) > 128 or not re.fullmatch(r".+\s+[（(][^()（）]{1,40}[)）]", title):
+        return None
+    j = next((i for i, v in enumerate(table[1]) if v.strip()), 0)
+    if j not in (1, 2) or not 2 <= width - j <= 12:
+        return None
+    cols = [v.strip() for v in table[1][j:]]
+    if len(set(cols)) != len(cols) or any(
+        not v or len(v) > 60 or parse_cell(v)[0] != "text" for v in cols
+    ):
+        return None
+    footer = [row[j - 1 :] for row in table[-3:]]
+    reported = sample_totals(footer)
+    end = len(table) - 3 if reported else len(table)
+    if (
+        end < 5
+        or numbers[end - 1] - numbers[0] != end - 1
+        or any(v.strip() for row in table[2:end] for v in row[:j])
+        or reported
+        and (
+            numbers[end] - numbers[end - 1] not in (1, 2)
+            or numbers[-1] - numbers[end] != 2
+            or any(v.strip() for row in table[end:] for v in row[: j - 1])
+        )
+    ):
+        return None
+    body = [row[j:] for row in table[2:end]]
+    for i in range(len(cols)):
+        cells = [row[i] for row in body]
+        n = sum(bool(c.strip()) for c in cells)
+        if n < 2 or any(parse_cell(c)[0] != "numeric" for c in cells[:n]):
+            return None
+        if reported and not checked_stats(cells, [r[i + 1] for r in footer], ("mean", "sd", "sem")):
+            return None
+    # 列名也写进读法，重读时再核对；不能用一列新变量替代原先的一组样本。
+    return cols, body, numbers[2:end], (title, "summary" if reported else "raw", *cols)
+
+
 def captioned_groups(table, numbers):
     """两列平行样本，下方仅有一个指标代号。左列为逐项归一到 1 的参照；不能把常数列当自变量，或用尾注凑一项观测。"""
     if not 4 <= len(table) <= 102 or len(table[0]) not in (2, 3):
@@ -5769,6 +5835,8 @@ def panel_reading(table, numbers, merges, *, selected=False):
     if not table or len(numbers) != len(table):
         return None
     if merges:
+        if selected and (found := sample_columns(table, numbers, merges)):
+            return ("sample_columns", *found)
         if (
             selected
             and len(table) >= 5
@@ -6352,6 +6420,15 @@ def _summarize_book(
         if not rows:
             raise DataSourceError("data_header_invalid")
         sections = panel_reading(rows, nums, mg, selected=True) if kind == "xlsx" else None
+        if (
+            sections
+            and sections[0] == "sample_columns"
+            and not (
+                conventions.compared_pair(sections[1]) or conventions.all_conditions(sections[1])
+            )
+        ):
+            # 同一标题下也可能是两列仪器读数。只有明确的组名才作独立样本。
+            sections = None
         if (
             kind == "xlsx"
             and not sections

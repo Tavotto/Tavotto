@@ -219,7 +219,13 @@ def _labels_above(book, sheet: str, region: str, header_row: int) -> list[str]:
             break
         cells = [c.strip() for c in row[c0 : c1 + 1] if c.strip()]
         if n >= r0 and len(cells) == 1:
-            out.append(_cell(cells[0]))
+            # 多组同一个量，条件常写在单位前面。保留末尾的条件，完整量名仍供坐标轴使用。
+            label = cells[0]
+            if len(label) > LAYOUT_CELL_CHARS and label.endswith((")", "）")):
+                if unit := re.search(r"\s+[（(][^()（）]{1,24}[)）]$", label):
+                    end = min(12 + len(unit[0]), LAYOUT_CELL_CHARS - 11)
+                    label = label[: LAYOUT_CELL_CHARS - end - 1] + "…" + label[-end:]
+            out.append(_cell(label))
     return out
 
 
@@ -478,6 +484,9 @@ def _grid(
             for a0, a1, a2, a3, _d in found
         ):
             continue  # 整块落在另一块里面：是那张表里被空格子隔开的一段，不是另一张表
+        if is_data and sheet_info and b2 - b0 == 2 and 2 <= b3 - b1 <= 12:
+            if adf.sample_totals([by_row.get(n, [])[b1 : b3 + 1] for n in range(b0, b2 + 1)]):
+                is_data = False
         first = by_row.get(b0, [])
         names = [
             _cell(first[j]) for j in range(b1, min(b3, len(first) - 1) + 1) if first[j].strip()
