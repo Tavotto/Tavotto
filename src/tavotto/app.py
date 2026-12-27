@@ -1624,6 +1624,7 @@ def _plan_origin_page(body, project):
         originscaleaxis,
         originspatialtitles,
         originternary,
+        origintextbox,
         originworksheet,
         originwrite,
     )
@@ -1661,6 +1662,27 @@ def _plan_origin_page(body, project):
     embedded = chartbundle.extract_chart(hot.input_svg)
     if embedded is None:
         raise ValueError("Missing original worksheet binding")
+    # A project stores a legend as a page position and minor ticks as a count.
+    # Say a named corner or an automatic interval that way before saving,
+    # provided the page stays pixel for pixel what is on screen.
+    for spell_out in (originwrite.pinned_legend_overrides, originwrite.explicit_minor_overrides):
+        if not (spelled := spell_out(hot.overrides, hot.manifest)):
+            continue
+        placed = _render_chart_snapshot(
+            file_id,
+            hot.chart,
+            render_profile=hot.render_profile,
+            overrides=spelled,
+            **source_ref,
+        )
+        if _compare_manifests(hot.manifest, placed.manifest)[0]:
+            continue
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="origin-spelled-", dir=CACHE_DIR) as temp:
+            if pdfbackend.compare_svg_preview_pixels(
+                hot.svg, placed.svg, REPLAY_PIXEL_WIDTH, Path(temp)
+            ):
+                hot = placed
     # Same-source previews must use the displayed profile and source reference.
     # A replacement source has its own explicit render in preview_source below.
     render_preview = functools.partial(
@@ -1849,8 +1871,15 @@ def _plan_origin_page(body, project):
             )
         )
     ):
-        prior_svg, prior, *_ = render_original(archived_scatter_defaults=True)
-        if prior_svg == source and prior == embedded.chart:
+        prior_fields, prior_layout = {}, {}
+        prior_svg, prior, *_ = render_original(
+            fields=prior_fields, layout=prior_layout, archived_scatter_defaults=True
+        )
+        # That reader may also have named a group's shapes differently.
+        model = originreplay.archived_curve_styles(
+            prior_fields, prior_layout, prior["model"], embedded.model["series"]
+        )
+        if prior_svg == source and {**prior, "model": model} == embedded.chart:
             archived_scatter = matched = True
 
     def retry(**options):
@@ -2262,7 +2291,7 @@ def _plan_origin_page(body, project):
                         original_axis = native[axis["id"]]
                         added = {
                             k: {**original_axis[k], **axis.get(k, {})}
-                            for k in ("linear_ticks", "gridlines", "tick_marks")
+                            for k in ("linear_ticks", "gridlines", "grid_dash_stroke", "tick_marks")
                             if k in original_axis
                         }
                         if "y_axis_side" in original_axis and "y_axis_side" not in axis:
@@ -2479,7 +2508,8 @@ def _plan_origin_page(body, project):
                 field,
                 hot.facts.get("title_anchors", {}).get(gid),
                 value,
-                fixed_y=gid in hot.facts.get("fixed_title_y", ()),
+                fixed_y=gid in hot.facts.get("fixed_title_y", ())
+                or (gid, "title_fraction") in fields,
             )
             if field[2] == "scale_title_position":
                 # Do not offer a rounded preview outside the native title's range.
@@ -2575,7 +2605,9 @@ def _plan_origin_page(body, project):
                 **({"sample_layouts": sample_layouts} if sample_layouts else {}),
             },
         )
-    if solid := originwrite.opaque_text_preview(fields, scaffold, requested, hot.manifest):
+    solid = originwrite.opaque_text_preview(fields, scaffold, requested, hot.manifest)
+    imported = {(p["gid"], p["prop"]): p["value"] for p in defaults}
+    if solid := solid + origintextbox.faded_border_preview(requested, imported):
         return preview_required("origin_copy_text_opacity", {"patches": solid})
     if resets := originwrite.removed_heading_sizes(fields, defaults, requested):
         return preview_required("origin_copy_legend_title", {"patches": resets})
@@ -2726,6 +2758,7 @@ def _plan_origin_page(body, project):
             "saved_split_ticks",
             "saved_tick_pad",
             "native_waterfall_planes",
+            "native_depth_plane",
             "native_polar_scale",
             *drawing,
         )
@@ -2755,7 +2788,7 @@ def _plan_origin_page(body, project):
     def verify(candidate):
         candidate_fields = {} if omitted else None
         cold_layout = {}
-        _, cold, _, _, svg, replay = _origin_render(
+        _, cold, replay_edits, _, svg, replay = _origin_render(
             candidate,
             engine,
             page,
@@ -2812,7 +2845,7 @@ def _plan_origin_page(body, project):
             or not replay_options["native_spatial_view"]
             or archived_titles
         ):
-            _, _, _, _, _, replay = _origin_render(
+            _, _, replay_edits, _, _, replay = _origin_render(
                 candidate,
                 engine,
                 page,
@@ -2860,6 +2893,14 @@ def _plan_origin_page(body, project):
             if hot.former_looks:
                 shown = render_preview(hot.chart, overrides=hot.overrides, current_look=True)
             failure = mismatch(shown, Path(temp))
+            if failure and (awake := originwrite.dormant_minor_overrides(hot.overrides, defaults)):
+                reduced = render_preview(
+                    hot.chart,
+                    overrides=awake,
+                    **({"current_look": True} if hot.former_looks else {}),
+                )
+                if mismatch(reduced, Path(temp)) is None:
+                    failure = None
             if failure:
 
                 def matches_preview(chart, *, overrides):
@@ -2877,6 +2918,21 @@ def _plan_origin_page(body, project):
                     fields, scaffold.get("gid_roles", {}), replayed, hot.overrides
                 )
                 if snapped and matches_preview(hot.chart, overrides=snapped):
+                    failure = None
+            if failure and (box := layout.get("legend")) is not None and box.rows_fill:
+                # A row box is stored in whole units and its rows fill it, so a
+                # new font size moves them by less than one unit.
+                # An attached legend's place is derived, not an edit: read it
+                # from the reopened inspector.
+                attached = [
+                    dict(gid=gid, prop="loc_anchor", value=props["loc_anchor"])
+                    for gid, _, props in replay_objects
+                    if gid.endswith(".legend") and props.get("loc_anchor")
+                ]
+                rounded = originwrite.rounded_row_box(
+                    hot.overrides, [*replay_edits, *attached], box
+                )
+                if rounded and matches_preview(hot.chart, overrides=rounded):
                     failure = None
             if failure:
                 displayed_objects = editable_objects(hot.manifest)
@@ -2987,6 +3043,8 @@ def _plan_origin_page(body, project):
                             "secondary_minor_tick_length_ratio",
                             "mean_lines",
                             "identity_line",
+                            "grid_dash_stroke",
+                            "reference_dash_stroke",
                             "power_guides",
                             "bound_guides",
                             "mean_markers",
