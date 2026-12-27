@@ -124,7 +124,7 @@ def drops_to_next(header):
     return header[76] == 201 and header[28] == 1 and header[422] >> 4 == 3
 
 
-def add_series(raw, curves, spans, row_column, use, add, remember):
+def add_series(raw, curves, spans, row_column, use, add, remember, *, stroked_heads=True):
     if len(curves) != 2:
         raise opju.OriginFormatError("Unresolved next-plot arrows")
     (head, first_x, first_y, first, last), (end, next_x, next_y, start2, last2) = curves
@@ -160,7 +160,12 @@ def add_series(raw, curves, spans, row_column, use, add, remember):
         raise opju.OriginFormatError("Unsupported next-plot arrowhead")
     span = dict(axis="x", end_column=use(next_y, first, last))
     if shape:
+        # Origin 把箭头三角形填充后再用线身那支笔描一圈：只填不描的头小一圈，
+        # 线身的圆头端帽还会从箭尖冒出来
         span["head_pt"] = head_size(width, length)
+        # 旧面板只填不描，重读时保持原样
+        if stroked_heads:
+            span["filled_head"] = True
     automatic = head[166:170] == opju.AUTO_COLOR
     ink = opju.color(head, 306)
     style = dict(

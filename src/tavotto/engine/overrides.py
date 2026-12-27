@@ -1717,6 +1717,26 @@ def mathtext_roman_pattern(math_family: str) -> str | None:
         return _MATH_SETS[math_family]["rm"]
     if math_family == "custom":
         return str(mpl.rcParams.get("mathtext.rm") or "")
+    # 导出的脚本只向 Matplotlib 登记。_math_custom 把已转义的正体模式用作键的后缀。
+    prefix = "tavotto-custom:"
+    if math_family.startswith(prefix):
+        try:
+            from matplotlib._mathtext import UnicodeFonts
+            from matplotlib.font_manager import FontProperties
+            from matplotlib.mathtext import MathTextParser
+            from matplotlib.rcsetup import _validators
+
+            fonts = MathTextParser._font_type_mapping.get(math_family)
+            if (
+                _validators["mathtext.fontset"].valid.get(math_family) == math_family
+                and isinstance(fonts, type)
+                and issubclass(fonts, UnicodeFonts)
+            ):
+                pattern = math_family[len(prefix) :]
+                if pattern and FontProperties(pattern).get_file() is None:
+                    return pattern
+        except (ImportError, AttributeError, KeyError, TypeError, ValueError):
+            return None
     return None
 
 

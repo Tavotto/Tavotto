@@ -554,3 +554,23 @@ def test_the_common_module_carries_the_layout_functions():
     for fn in ("ticks_touch", "fit_category_ticks", "fit_ylabels"):
         assert f"def {fn}(" in text
     assert "import tavotto" not in text and "from tavotto" not in text
+
+
+@pytest.mark.parametrize("cap", [None, 4.8, 2.45])
+def test_vertical_tick_boxes_at_the_font_floor_get_room_without_exceeding_the_cap(cap):
+    names = [f"Station {i:02d}" for i in range(28)]
+    fig, ax = _fig(names, width=2.4, height=2.8, size=8.0)
+    import matplotlib.pyplot as plt
+
+    try:
+        tpl.fit_fonts(fig, floor=6.5, max_width=cap)
+        fig.draw_without_rendering()
+        labels = ax.get_xticklabels()
+        assert [t.get_text() for t in labels] == names
+        assert all(t.get_rotation() == 90 and t.get_fontsize() >= 6.5 for t in labels)
+        assert 2.4 < fig.get_figwidth() <= (cap or 4.8)
+        if cap != 2.45:
+            boxes = [t.get_window_extent() for t in labels]
+            assert not any(a.overlaps(b) for a, b in zip(boxes, boxes[1:]))
+    finally:
+        plt.close(fig)
