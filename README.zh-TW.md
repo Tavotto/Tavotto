@@ -1,6 +1,16 @@
+<h1 align="center">Tavotto：將 AI 繪製的研究圖表精修至投稿水準</h1>
+
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/hero-window.png" width="100%"
-       alt="macOS 上的 Tavotto 桌面版視窗：版面已儲存至專案，已選取子圖 (a)，右側屬性欄顯示其位置、尺寸與縮放比例。">
+  <a href="https://github.com/Tavotto/Tavotto/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Tavotto/Tavotto?label=release&color=111111"></a>
+  <a href="https://github.com/Tavotto/Tavotto/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/Tavotto/Tavotto?style=flat&label=stars&color=111111"></a>
+  <a href="https://pypi.org/project/tavotto/"><img alt="PyPI" src="https://img.shields.io/pypi/v/tavotto?label=PyPI&color=3775A9&logo=pypi&logoColor=white"></a>
+  <a href="https://github.com/Tavotto/Tavotto/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-111111"></a>
+  <br>
+  <img alt="macOS" src="https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white">
+  <img alt="Windows" src="https://img.shields.io/badge/Windows-0078D4?logo=windows&logoColor=white">
+  <img alt="Linux (beta)" src="https://img.shields.io/badge/Linux%20(beta)-FCC624?logo=linux&logoColor=black">
+  <img alt="Codex" src="https://img.shields.io/badge/Codex-412991?logo=openai&logoColor=white">
+  <img alt="Claude Code (beta)" src="https://img.shields.io/badge/Claude%20Code%20(beta)-D97757?logo=claude&logoColor=white">
 </p>
 
 <p align="center">
@@ -18,27 +28,15 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Tavotto/Tavotto/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/Tavotto/Tavotto?style=flat-square&color=2868b7&labelColor=1b1b18"></a>
-  <a href="https://pypi.org/project/tavotto/"><img alt="PyPI" src="https://img.shields.io/pypi/v/tavotto?style=flat-square&color=2868b7&labelColor=1b1b18"></a>
-  <a href="https://github.com/Tavotto/Tavotto/actions/workflows/ci.yml"><img alt="CI 建置狀態" src="https://img.shields.io/github/actions/workflow/status/Tavotto/Tavotto/ci.yml?branch=main&style=flat-square&labelColor=1b1b18"></a>
-  <a href="https://github.com/Tavotto/Tavotto/blob/main/LICENSE"><img alt="授權條款" src="https://img.shields.io/badge/license-AGPL--3.0--only-1b1b18?style=flat-square&labelColor=1b1b18"></a>
-  <img alt="Python" src="https://img.shields.io/badge/python-3.10%20–%203.14-1b1b18?style=flat-square&labelColor=1b1b18">
-  <a href="https://ko-fi.com/tavotto"><img alt="在 Ko-fi 贊助" src="https://img.shields.io/badge/Ko--fi-support-FF5E5B?style=flat-square&logo=kofi&logoColor=white&labelColor=1b1b18"></a>
-  <a href="https://afdian.com/a/Tavotto"><img alt="在愛發電贊助" src="https://img.shields.io/badge/%E7%88%B1%E5%8F%91%E7%94%B5-%E6%94%AF%E6%8C%81-946CE6?style=flat-square&labelColor=1b1b18"></a>
+  <img src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/hero-window.png" width="100%"
+       alt="macOS 上的 Tavotto 桌面版視窗：版面已儲存至專案，已選取子圖 (a)，右側屬性欄顯示其位置、尺寸與縮放比例。">
 </p>
-
-# Tavotto：將 AI 繪製的研究圖表精修至投稿水準
 
 **AI 繪製了您的研究圖表，Tavotto™ 將其精修至可直接投稿。** Tavotto 是一款免費、開源的學術圖表精修與排版工具。您可以開啟由 AI 助理或個人指令碼繪製的圖表（支援 matplotlib，並實驗性支援 ggplot2），或是直接由資料檔案製圖，並在畫布上調整標題、圖例、曲線與整頁版面。原始指令碼維持原狀，所有修改皆儲存於專案資料夾中；匯出之前，系統會依據出版規範（字級下限、欄寬、dpi）進行檢查。
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/demo.gif" width="100%"
        alt="圖內編輯操作示範：連按兩下圖 (a) 進入圖內，選取圖例並拖曳至新位置，再將字體大小從 8 pt 調高至 10 pt，圖表隨即重繪。">
-</p>
-
-<p align="center">
-  <a href="https://www.tavotto.com/#video"><img src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/launch-film-cover-en.webp" width="60%"
-       alt="Tavotto 發表短片封面：深色背景上的 Tavotto 標誌與標語 From Matplotlib to publication-ready figures。點選即可於 tavotto.com 觀看 33 秒短片。"></a>
 </p>
 
 ## 下載
@@ -54,42 +52,6 @@
 </p>
 
 <p align="center"><sub>系統需求：Apple Silicon 需 <b>macOS 14+</b>，Intel 需 <b>macOS 15+</b>，或 Windows x64（Windows on ARM 未建置且未經驗證）。Linux 可透過 PyPI 安裝執行（Beta）。支援範圍以唯一權威清單 <a href="docs/support-matrix.json"><code>docs/support-matrix.json</code></a> 為準。</sub></p>
-
-## 快速開始
-
-### 桌面版三步驟上手
-
-1. **安裝應用程式。** 點選上方按鈕下載並開啟 `.dmg` 或執行 `.exe`。安裝程式已內建 Python 以及 numpy、matplotlib、pandas、scipy、seaborn 與 Pillow，無須自行安裝 Python。下載容量約為 macOS 230 MB（Intel 版為 240 MB）、Windows 200 MB。
-2. **開啟圖表或資料。** 將 matplotlib 指令碼（`.py`）拖曳至視窗中、開啟存放繪圖指令碼的資料夾，或透過**從資料製圖**選擇資料檔案。內建的簡短導覽會直接在實際工作區中以範例副本帶您走完從資料到匯出的完整流程。
-3. **編輯並匯出。** 連按兩下子圖即可進入圖內編輯，於頁面上排列各子圖後按**匯出**。在寫出任何檔案前，系統會先執行投稿前檢查。
-
-Windows 安裝程式及其安裝的所有程式檔案皆已加上數位簽章。在簽章信譽累積期間，首次執行時 SmartScreen 仍可能顯示提示：請選擇「其他資訊 → 仍要執行」，或先比對發行頁面的 `SHA256SUMS.txt` 驗證下載檔案。詳情請見[安裝進階說明](docs/guide/install-advanced.md)。
-
-### 搭配 AI 程式設計助理使用
-
-安裝桌面版後，開啟**設定 → 改圖助理 → AI 編輯器**，在您使用的編輯器那一列按下**連結**。
-
-| 助理 | 已安裝桌面版 | 未安裝桌面版 |
-| --- | --- | --- |
-| Codex | 連結 | [Codex 外掛](#在-codex-中使用-tavotto外掛) |
-| Claude Code、WorkBuddy | 連結 | [外掛（Beta）](docs/guide/ai-hosts.md#using-tavotto-with-claude-code-beta) |
-| Cursor、VS Code、Trae、ZCode、Claude Desktop | 連結 | [設定檔產生器（實驗性）](docs/guide/ai-hosts.md#using-tavotto-from-other-ai-editors-and-clients-experimental) |
-| DeepSeek Harness、MiniMax Code | 尚未支援 | [Bundle（Beta）或設定檔產生器](docs/guide/ai-hosts.md#using-tavotto-with-deepseek-harness-beta) |
-
-### 使用 pip 安裝（Linux 與伺服器）
-
-```sh
-pipx install "tavotto[worker]"
-tavotto
-```
-
-瀏覽器會自動開啟 `http://127.0.0.1:5089`。此方式需要 Python 3.10 以上版本；若本機 Python 版本較舊，可使用 `uv tool install --python 3.12 "tavotto[worker]"` 自動取得合適版本。執行 `tavotto --figures <dir>` 可直接開啟指定圖表資料夾。更多用法（uv、透過 SSH 連線至遠端伺服器、沿用您既有的 Python 環境）請見[安裝進階說明](docs/guide/install-advanced.md)。
-
-若於中國大陸連線至 PyPI 下載停滯，請改用鏡像站安裝：
-
-```sh
-pipx install "tavotto[worker]" --index-url https://mirrors.aliyun.com/pypi/simple/
-```
 
 ## 核心功能
 
@@ -155,21 +117,41 @@ Tavotto 會自動偵測撰寫指令碼時所用的 conda、venv 或系統 Python
 
 目前所有免費功能將永久維持免費。Pro 在此基礎上提供進階功能：**Tavotto Agent**（內建 AI 並附帶額度，無須自備 API 金鑰）；**投稿檢查**（依期刊作者須知逐一檢核每張圖表、自動調整規範中明文規定的項目，並產出待投稿檔案與檢查報告）；**自動排版**（單一步驟完成整頁多圖或單圖內多子圖的版面配置）；支援在變更計畫的預覽圖上加註意見以要求重做；以及每日可建立 20 個審閱連結（免費版為 1 個）。授權方案（含買斷制）詳見 [tavotto.com/premium](https://www.tavotto.com/premium/)。在您啟用授權碼之前，Tavotto 不會發出任何授權連線請求。
 
-## 常見問題
+## 快速開始
 
-**可以直接編輯 matplotlib 產生的 PDF 嗎？** 可以，只要繪製該圖的指令碼位於同一專案中：執行 `tavotto open figures/Fig1.pdf` 會自動對應同專案內的指令碼並重新執行，讓您直接編輯圖表本身，而非扁平化的靜態影像。若專案資料夾中找不到對應指令碼，該 PDF 仍可置入版面進行排列、標註與匯出，但無法進入圖內編輯。
+### 桌面版三步驟上手
 
-**Tavotto 會改動我的原始指令碼嗎？** 不會。所有修改均以覆寫規則的形式儲存在版面中，並於重新執行時自動重新套用。**寫回原始檔案**屬於明確的手動操作，且可依專案鎖定停用。選用的 AI 助理是另一條可能改動指令碼的路徑，且僅在您主動要求時才會觸發：系統會先呈現變更計畫，待您按下**套用**後才會寫入指令碼。
+1. **安裝應用程式。** 點選上方按鈕下載並開啟 `.dmg` 或執行 `.exe`。安裝程式已內建 Python 以及 numpy、matplotlib、pandas、scipy、seaborn 與 Pillow，無須自行安裝 Python。下載容量約為 macOS 230 MB（Intel 版為 240 MB）、Windows 200 MB。
+2. **開啟圖表或資料。** 將 matplotlib 指令碼（`.py`）拖曳至視窗中、開啟存放繪圖指令碼的資料夾，或透過**從資料製圖**選擇資料檔案。內建的簡短導覽會直接在實際工作區中以範例副本帶您走完從資料到匯出的完整流程。
+3. **編輯並匯出。** 連按兩下子圖即可進入圖內編輯，於頁面上排列各子圖後按**匯出**。在寫出任何檔案前，系統會先執行投稿前檢查。
 
-**我的資料會被上傳嗎？** 不會。算繪、排版與匯出均於這部電腦上完成。除非您主動使用需要連線的功能（例如審閱連結或 Tavotto Agent），否則 Tavotto 絕不會上傳您的圖表、指令碼、專案或資料。若您連結外部 AI 服務，請求只會透過其命令列工具或直接傳送至該服務的 API，不會流向其他地方。詳情請參閱[隱私權](#隱私權)。
+Windows 安裝程式及其安裝的所有程式檔案皆已加上數位簽章。在簽章信譽累積期間，首次執行時 SmartScreen 仍可能顯示提示：請選擇「其他資訊 → 仍要執行」，或先比對發行頁面的 `SHA256SUMS.txt` 驗證下載檔案。詳情請見[安裝進階說明](docs/guide/install-advanced.md)。
 
-**支援 Claude、Codex 或 ChatGPT 撰寫的繪圖指令碼嗎？** 支援。任何 matplotlib 指令碼皆適用，包含以 seaborn 與 pandas 繪製的圖表。交由 AI 代理程式製圖時，請將指令碼與輸出檔案放在同一個資料夾，並將輸出儲存為向量 PDF；外掛會引導代理程式遵循這項慣例。
+### 搭配 AI 程式設計助理使用
 
-**需要自行安裝 Python 嗎？** 桌面版不需要，安裝程式已內建完整環境。若從 PyPI 安裝，則需 Python 3.10 至 3.14。
+安裝桌面版後，開啟**設定 → 改圖助理 → AI 編輯器**，在您使用的編輯器那一列按下**連結**。
 
-**支援 R 與 ggplot2 嗎？** 目前提供實驗性支援。單一面板的 ggplot2 圖表可與 matplotlib 圖表共同編排於同一版面，並可編輯標題、座標軸範圍與刻度尺度、顏色、長條、資料點、線條與誤差線。此功能會呼叫您本機既有的 R 安裝環境，由**以 R 執行**自動偵測。詳細支援範圍請見 [`docs/support-matrix.json`](docs/support-matrix.json)。
+| 助理 | 已安裝桌面版 | 未安裝桌面版 |
+| --- | --- | --- |
+| Codex | 連結 | [Codex 外掛](#在-codex-中使用-tavotto外掛) |
+| Claude Code、WorkBuddy | 連結 | [外掛（Beta）](docs/guide/ai-hosts.md#using-tavotto-with-claude-code-beta) |
+| Cursor、VS Code、Trae、ZCode、Claude Desktop | 連結 | [設定檔產生器（實驗性）](docs/guide/ai-hosts.md#using-tavotto-from-other-ai-editors-and-clients-experimental) |
+| DeepSeek Harness、MiniMax Code | 尚未支援 | [Bundle（Beta）或設定檔產生器](docs/guide/ai-hosts.md#using-tavotto-with-deepseek-harness-beta) |
 
-**plotly 或 Pillow 繪製的圖表呢？** 它們並非 matplotlib 物件，因此無法進入圖內編輯。Tavotto 會明確提示此情況，並可請您連結的 AI 另行撰寫一份可編輯的 matplotlib 版本新指令碼，同時保持原檔案不動。
+### 使用 pip 安裝（Linux 與伺服器）
+
+```sh
+pipx install "tavotto[worker]"
+tavotto
+```
+
+瀏覽器會自動開啟 `http://127.0.0.1:5089`。此方式需要 Python 3.10 以上版本；若本機 Python 版本較舊，可使用 `uv tool install --python 3.12 "tavotto[worker]"` 自動取得合適版本。執行 `tavotto --figures <dir>` 可直接開啟指定圖表資料夾。更多用法（uv、透過 SSH 連線至遠端伺服器、沿用您既有的 Python 環境）請見[安裝進階說明](docs/guide/install-advanced.md)。
+
+若於中國大陸連線至 PyPI 下載停滯，請改用鏡像站安裝：
+
+```sh
+pipx install "tavotto[worker]" --index-url https://mirrors.aliyun.com/pypi/simple/
+```
 
 ## 在 AI 程式設計助理中安裝
 
@@ -247,6 +229,22 @@ python3 <plugin-dir>/skills/tavotto-figure/scripts/handoff.py path/to/figure.py
 將以下完整訊息傳送給 Codex：
 
 > 請嚴格依照 README 的「在 Codex 中使用 Tavotto（外掛）」（Using Tavotto in Codex (plugin)）一節執行一般使用者安裝。請勿複製（clone）或建置原始碼，也不要執行 pnpm、npm、cargo、Tauri、測試或 editable install。僅安裝 Codex 外掛與所需的 Tavotto 引擎，接著執行健康檢查；當需要開啟新工作階段時請明確告知並停止。
+
+## 常見問題
+
+**可以直接編輯 matplotlib 產生的 PDF 嗎？** 可以，只要繪製該圖的指令碼位於同一專案中：執行 `tavotto open figures/Fig1.pdf` 會自動對應同專案內的指令碼並重新執行，讓您直接編輯圖表本身，而非扁平化的靜態影像。若專案資料夾中找不到對應指令碼，該 PDF 仍可置入版面進行排列、標註與匯出，但無法進入圖內編輯。
+
+**Tavotto 會改動我的原始指令碼嗎？** 不會。所有修改均以覆寫規則的形式儲存在版面中，並於重新執行時自動重新套用。**寫回原始檔案**屬於明確的手動操作，且可依專案鎖定停用。選用的 AI 助理是另一條可能改動指令碼的路徑，且僅在您主動要求時才會觸發：系統會先呈現變更計畫，待您按下**套用**後才會寫入指令碼。
+
+**我的資料會被上傳嗎？** 不會。算繪、排版與匯出均於這部電腦上完成。除非您主動使用需要連線的功能（例如審閱連結或 Tavotto Agent），否則 Tavotto 絕不會上傳您的圖表、指令碼、專案或資料。若您連結外部 AI 服務，請求只會透過其命令列工具或直接傳送至該服務的 API，不會流向其他地方。詳情請參閱[隱私權](#隱私權)。
+
+**支援 Claude、Codex 或 ChatGPT 撰寫的繪圖指令碼嗎？** 支援。任何 matplotlib 指令碼皆適用，包含以 seaborn 與 pandas 繪製的圖表。交由 AI 代理程式製圖時，請將指令碼與輸出檔案放在同一個資料夾，並將輸出儲存為向量 PDF；外掛會引導代理程式遵循這項慣例。
+
+**需要自行安裝 Python 嗎？** 桌面版不需要，安裝程式已內建完整環境。若從 PyPI 安裝，則需 Python 3.10 至 3.14。
+
+**支援 R 與 ggplot2 嗎？** 目前提供實驗性支援。單一面板的 ggplot2 圖表可與 matplotlib 圖表共同編排於同一版面，並可編輯標題、座標軸範圍與刻度尺度、顏色、長條、資料點、線條與誤差線。此功能會呼叫您本機既有的 R 安裝環境，由**以 R 執行**自動偵測。詳細支援範圍請見 [`docs/support-matrix.json`](docs/support-matrix.json)。
+
+**plotly 或 Pillow 繪製的圖表呢？** 它們並非 matplotlib 物件，因此無法進入圖內編輯。Tavotto 會明確提示此情況，並可請您連結的 AI 另行撰寫一份可編輯的 matplotlib 版本新指令碼，同時保持原檔案不動。
 
 ## 隱私權
 

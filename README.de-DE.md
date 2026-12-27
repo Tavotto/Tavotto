@@ -1,6 +1,16 @@
+<h1 align="center">Tavotto: KI-erstellte Forschungsabbildungen publikationsreif ausarbeiten</h1>
+
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/hero-window.png" width="100%"
-       alt="Das Tavotto-Desktopfenster unter macOS mit dem im Projekt gespeicherten Layout, ausgewählter Teilabbildung (a) sowie Position, Größe und Skalierung in der Eigenschaftenspalte.">
+  <a href="https://github.com/Tavotto/Tavotto/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Tavotto/Tavotto?label=release&color=111111"></a>
+  <a href="https://github.com/Tavotto/Tavotto/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/Tavotto/Tavotto?style=flat&label=stars&color=111111"></a>
+  <a href="https://pypi.org/project/tavotto/"><img alt="PyPI" src="https://img.shields.io/pypi/v/tavotto?label=PyPI&color=3775A9&logo=pypi&logoColor=white"></a>
+  <a href="https://github.com/Tavotto/Tavotto/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-111111"></a>
+  <br>
+  <img alt="macOS" src="https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white">
+  <img alt="Windows" src="https://img.shields.io/badge/Windows-0078D4?logo=windows&logoColor=white">
+  <img alt="Linux (beta)" src="https://img.shields.io/badge/Linux%20(beta)-FCC624?logo=linux&logoColor=black">
+  <img alt="Codex" src="https://img.shields.io/badge/Codex-412991?logo=openai&logoColor=white">
+  <img alt="Claude Code (beta)" src="https://img.shields.io/badge/Claude%20Code%20(beta)-D97757?logo=claude&logoColor=white">
 </p>
 
 <p align="center">
@@ -18,27 +28,15 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Tavotto/Tavotto/releases/latest"><img alt="Aktuelle Version" src="https://img.shields.io/github/v/release/Tavotto/Tavotto?style=flat-square&color=2868b7&labelColor=1b1b18"></a>
-  <a href="https://pypi.org/project/tavotto/"><img alt="PyPI" src="https://img.shields.io/pypi/v/tavotto?style=flat-square&color=2868b7&labelColor=1b1b18"></a>
-  <a href="https://github.com/Tavotto/Tavotto/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Tavotto/Tavotto/ci.yml?branch=main&style=flat-square&labelColor=1b1b18"></a>
-  <a href="https://github.com/Tavotto/Tavotto/blob/main/LICENSE"><img alt="Lizenz" src="https://img.shields.io/badge/license-AGPL--3.0--only-1b1b18?style=flat-square&labelColor=1b1b18"></a>
-  <img alt="Python" src="https://img.shields.io/badge/python-3.10%20–%203.14-1b1b18?style=flat-square&labelColor=1b1b18">
-  <a href="https://ko-fi.com/tavotto"><img alt="Auf Ko-fi unterstützen" src="https://img.shields.io/badge/Ko--fi-support-FF5E5B?style=flat-square&logo=kofi&logoColor=white&labelColor=1b1b18"></a>
-  <a href="https://afdian.com/a/Tavotto"><img alt="Auf Afdian unterstützen" src="https://img.shields.io/badge/%E7%88%B1%E5%8F%91%E7%94%B5-%E6%94%AF%E6%8C%81-946CE6?style=flat-square&labelColor=1b1b18"></a>
+  <img src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/hero-window.png" width="100%"
+       alt="Das Tavotto-Desktopfenster unter macOS mit dem im Projekt gespeicherten Layout, ausgewählter Teilabbildung (a) sowie Position, Größe und Skalierung in der Eigenschaftenspalte.">
 </p>
-
-# Tavotto: KI-erstellte Forschungsabbildungen publikationsreif ausarbeiten
 
 **KI hat Ihre Forschungsabbildung erstellt. Tavotto™ macht sie publikationsreif.** Tavotto ist ein kostenloses Open-Source-Werkzeug für den Feinschliff wissenschaftlicher Abbildungen. Es öffnet die Abbildung, die ein KI-Assistent oder Ihr eigenes Skript bereits gezeichnet hat (matplotlib sowie experimentell ggplot2), oder erstellt eine direkt aus Ihrer Datendatei – und Sie passen Titel, Legenden, Kurven und das Seitenlayout unmittelbar auf einer Zeichenfläche an. Ihr Skript bleibt unberührt, sämtliche Änderungen werden im Projektordner gespeichert, und vor dem Export wird die Abbildung gegen ein Publikationsprofil (Mindestschriftgröße, Spaltenbreite, dpi) geprüft.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/demo.gif" width="100%"
        alt="Ablauf der Bearbeitung innerhalb einer Abbildung: Doppelklick auf Abbildung (a) zum Öffnen, Auswahl der Legende, Verschieben an eine neue Position und anschließendes Vergrößern der Schriftgröße von 8 auf 10 pt, während die Abbildung neu gerendert wird.">
-</p>
-
-<p align="center">
-  <a href="https://www.tavotto.com/#video"><img src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/launch-film-cover-en.webp" width="60%"
-       alt="Titelbild des Tavotto-Startfilms: das Tavotto-Logo auf dunklem Hintergrund mit dem Slogan From Matplotlib to publication-ready figures. Öffnet den 33-sekündigen Film auf tavotto.com."></a>
 </p>
 
 ## Herunterladen
@@ -54,42 +52,6 @@
 </p>
 
 <p align="center"><sub>Erfordert <b>macOS 14+</b> auf Apple Silicon, <b>macOS 15+</b> auf Intel oder Windows x64 (Windows on ARM wird weder gebaut noch verifiziert). Linux läuft über PyPI (Beta). Maßgeblich für die Plattformunterstützung ist ausschließlich <a href="docs/support-matrix.json"><code>docs/support-matrix.json</code></a>.</sub></p>
-
-## Erste Schritte
-
-### Die Desktop-App in drei Schritten
-
-1. **Installieren.** Öffnen Sie die `.dmg`-Datei oder führen Sie die `.exe`-Datei über die Schaltflächen oben aus. Das Installationsprogramm bringt eine eigene Python-Umgebung mit numpy, matplotlib, pandas, scipy, seaborn und Pillow mit – Sie müssen Python also nicht selbst installieren. Der Download umfasst rund 230 MB unter macOS (240 MB für Intel) und 200 MB unter Windows.
-2. **Abbildungen oder Daten öffnen.** Ziehen Sie ein matplotlib-Skript (`.py`) in das Fenster, öffnen Sie den Ordner mit Ihren Abbildungsskripten oder wählen Sie über **Abbildung aus Daten** eine Datendatei aus. Eine kurze geführte Tour läuft direkt im echten Arbeitsbereich auf einer Beispielkopie und begleitet eine Abbildung von den Daten bis zum Export.
-3. **Bearbeiten und exportieren.** Doppelklicken Sie auf eine Teilabbildung, um sie von innen zu bearbeiten, ordnen Sie mehrere Teilabbildungen auf der Seite an und klicken Sie anschließend auf **Exportieren**. Vor dem Schreiben der Dateien läuft automatisch die Einreichungsprüfung.
-
-Das Windows-Installationsprogramm sowie jede darin enthaltene Programmdatei sind digital signiert. Solange die Signatur noch Reputation aufbaut, zeigt SmartScreen beim ersten Start unter Umständen eine Warnung an: Wählen Sie *Weitere Informationen → Trotzdem ausführen* oder prüfen Sie die Datei vorab gegen `SHA256SUMS.txt` auf der Release-Seite. Weitere Hinweise: [Installationsdetails](docs/guide/install-advanced.md).
-
-### Aus einem KI-Programmierassistenten heraus nutzen
-
-Wenn die Desktop-App installiert ist, öffnen Sie **Einstellungen → Abbildungsassistenten → KI-Editoren** und klicken Sie in der Zeile Ihres Editors auf **Verknüpfen**.
-
-| Assistent | Mit Desktop-App | Ohne Desktop-App |
-| --- | --- | --- |
-| Codex | Verknüpfen | [Codex-Plugin](#tavotto-in-codex-verwenden-plugin) |
-| Claude Code, WorkBuddy | Verknüpfen | [Plugin (Beta)](docs/guide/ai-hosts.md#using-tavotto-with-claude-code-beta) |
-| Cursor, VS Code, Trae, ZCode, Claude Desktop | Verknüpfen | [Konfigurationsgenerator (experimentell)](docs/guide/ai-hosts.md#using-tavotto-from-other-ai-editors-and-clients-experimental) |
-| DeepSeek Harness, MiniMax Code | Noch nicht unterstützt | [Bundle (Beta) oder Konfigurationsgenerator](docs/guide/ai-hosts.md#using-tavotto-with-deepseek-harness-beta) |
-
-### pip, Linux und Server
-
-```sh
-pipx install "tavotto[worker]"
-tavotto
-```
-
-Ihr Browser öffnet `http://127.0.0.1:5089`. Voraussetzung ist Python 3.10 oder neuer; bei einer älteren Python-Version lädt `uv tool install --python 3.12 "tavotto[worker]"` automatisch eine passende Version herunter. Mit `tavotto --figures <dir>` öffnen Sie direkt einen Abbildungsordner. Weitere Optionen (uv, SSH auf einen Remote-Server, eigene Python-Umgebung): [Installationsdetails](docs/guide/install-advanced.md).
-
-Auf dem chinesischen Festland können Downloads von PyPI ins Stocken geraten; installieren Sie dort stattdessen über einen lokalen Mirror:
-
-```sh
-pipx install "tavotto[worker]" --index-url https://mirrors.aliyun.com/pypi/simple/
-```
 
 ## Funktionsumfang
 
@@ -155,21 +117,41 @@ Ein spezialisierter Vektoreditor bietet weiterhin das größere Repertoire an Ze
 
 Alles, was heute kostenlos ist, bleibt dauerhaft kostenlos. Pro ergänzt darauf aufbauend neue Funktionen: **Tavotto Agent**, eine integrierte KI mit Nutzungskontingent ohne eigenen API-Schlüssel; **Einreichungsprüfung**, die jede Abbildung gegen die Autorenrichtlinien einer Zeitschrift prüft, ausdrücklich vorgeschriebene Werte anpasst und die einreichungsfertigen Dateien samt Prüfbericht speichert; **Automatisches Layout**, das mehrere Abbildungen auf einer Seite oder Teilplots innerhalb einer Abbildung in einem Schritt anordnet; Anmerkungen direkt auf der überarbeiteten Abbildung eines Änderungsplans für gezielte Nachbesserungen; sowie 20 neue Durchsichtslinks pro Tag statt einem. Lizenzmodelle einschließlich einer Einmalkauf-Option finden Sie auf [tavotto.com/premium](https://www.tavotto.com/premium/). Tavotto sendet keinerlei Lizenzanfragen, bevor Sie einen Lizenzschlüssel aktivieren.
 
-## Häufige Fragen
+## Erste Schritte
 
-**Kann ich eine von matplotlib erzeugte PDF-Datei bearbeiten?** Ja, sofern das erzeugende Skript daneben liegt: `tavotto open figures/Fig1.pdf` ordnet die PDF dem Skript im selben Projekt zu, führt es erneut aus und lässt Sie die eigentliche Abbildung bearbeiten statt einer flachgerechneten Grafik. Eine PDF ohne Skript im Projektordner lässt sich weiterhin auf einer Seite platzieren, anordnen, beschriften und exportieren, jedoch nicht von innen bearbeiten.
+### Die Desktop-App in drei Schritten
 
-**Verändert Tavotto mein Skript?** Nein. Änderungen werden als Überschreibungen im Layout gespeichert und bei jeder Neuausführung erneut angewendet. **In die Originaldatei zurückschreiben** ist eine bewusste Aktion und lässt sich pro Projekt sperren. Der optionale KI-Assistent ist der einzige weitere Weg, über den Ihr Skript verändert werden kann – und nur auf Ihre Anforderung hin: Er legt zuerst einen Änderungsplan vor und schreibt erst nach einem Klick auf **Anwenden** in das Skript.
+1. **Installieren.** Öffnen Sie die `.dmg`-Datei oder führen Sie die `.exe`-Datei über die Schaltflächen oben aus. Das Installationsprogramm bringt eine eigene Python-Umgebung mit numpy, matplotlib, pandas, scipy, seaborn und Pillow mit – Sie müssen Python also nicht selbst installieren. Der Download umfasst rund 230 MB unter macOS (240 MB für Intel) und 200 MB unter Windows.
+2. **Abbildungen oder Daten öffnen.** Ziehen Sie ein matplotlib-Skript (`.py`) in das Fenster, öffnen Sie den Ordner mit Ihren Abbildungsskripten oder wählen Sie über **Abbildung aus Daten** eine Datendatei aus. Eine kurze geführte Tour läuft direkt im echten Arbeitsbereich auf einer Beispielkopie und begleitet eine Abbildung von den Daten bis zum Export.
+3. **Bearbeiten und exportieren.** Doppelklicken Sie auf eine Teilabbildung, um sie von innen zu bearbeiten, ordnen Sie mehrere Teilabbildungen auf der Seite an und klicken Sie anschließend auf **Exportieren**. Vor dem Schreiben der Dateien läuft automatisch die Einreichungsprüfung.
 
-**Werden meine Daten hochgeladen?** Nein. Rendering, Layout und Export laufen lokal auf Ihrem Rechner. Tavotto lädt weder Ihre Abbildungen noch Skripte, Projekte oder Daten hoch, sofern Sie nicht ausdrücklich eine Funktion nutzen, die dies erfordert – etwa einen Durchsichtslink oder Tavotto Agent. Wenn Sie eine KI verbinden, geht Ihre Anfrage direkt über deren Kommandozeilenwerkzeug oder deren API an diese KI und an niemanden sonst. Siehe [Datenschutz](#datenschutz).
+Das Windows-Installationsprogramm sowie jede darin enthaltene Programmdatei sind digital signiert. Solange die Signatur noch Reputation aufbaut, zeigt SmartScreen beim ersten Start unter Umständen eine Warnung an: Wählen Sie *Weitere Informationen → Trotzdem ausführen* oder prüfen Sie die Datei vorab gegen `SHA256SUMS.txt` auf der Release-Seite. Weitere Hinweise: [Installationsdetails](docs/guide/install-advanced.md).
 
-**Funktioniert es mit Abbildungen, die Claude, Codex oder ChatGPT geschrieben haben?** Ja. Jedes matplotlib-Skript funktioniert, einschließlich seaborn- und pandas-Plots. Bei Agenten sollten Skript und Ausgabe im selben Ordner liegen und die Ausgabe als Vektor-PDF gespeichert werden; das Plugin vermittelt dem Agenten genau diese Struktur.
+### Aus einem KI-Programmierassistenten heraus nutzen
 
-**Muss ich Python installieren?** Nicht für die Desktop-App – sie bringt ihr eigenes Python mit. Die Installation über PyPI erfordert Python 3.10 bis 3.14.
+Wenn die Desktop-App installiert ist, öffnen Sie **Einstellungen → Abbildungsassistenten → KI-Editoren** und klicken Sie in der Zeile Ihres Editors auf **Verknüpfen**.
 
-**Funktioniert es mit R und ggplot2?** Experimentell. Einpanelige ggplot2-Abbildungen lassen sich neben matplotlib-Abbildungen auf demselben Layout platzieren; Titel, Achsenbereiche und -skalierungen, Farben, Balken, Punkte, Linien und Fehlerbalken können bearbeitet werden. Verwendet wird Ihre eigene R-Installation, die über **Mit R ausführen** gefunden wird. Den genauen Umfang dokumentiert [`docs/support-matrix.json`](docs/support-matrix.json).
+| Assistent | Mit Desktop-App | Ohne Desktop-App |
+| --- | --- | --- |
+| Codex | Verknüpfen | [Codex-Plugin](#tavotto-in-codex-verwenden-plugin) |
+| Claude Code, WorkBuddy | Verknüpfen | [Plugin (Beta)](docs/guide/ai-hosts.md#using-tavotto-with-claude-code-beta) |
+| Cursor, VS Code, Trae, ZCode, Claude Desktop | Verknüpfen | [Konfigurationsgenerator (experimentell)](docs/guide/ai-hosts.md#using-tavotto-from-other-ai-editors-and-clients-experimental) |
+| DeepSeek Harness, MiniMax Code | Noch nicht unterstützt | [Bundle (Beta) oder Konfigurationsgenerator](docs/guide/ai-hosts.md#using-tavotto-with-deepseek-harness-beta) |
 
-**Was ist mit Abbildungen aus plotly oder Pillow?** Dabei handelt es sich nicht um matplotlib-Objekte; sie können daher nicht von innen bearbeitet werden. Tavotto weist darauf hin und kann Ihre verbundene KI bitten, eine bearbeitbare matplotlib-Variante als neues Skript anzulegen, während die Originaldatei unverändert bleibt.
+### pip, Linux und Server
+
+```sh
+pipx install "tavotto[worker]"
+tavotto
+```
+
+Ihr Browser öffnet `http://127.0.0.1:5089`. Voraussetzung ist Python 3.10 oder neuer; bei einer älteren Python-Version lädt `uv tool install --python 3.12 "tavotto[worker]"` automatisch eine passende Version herunter. Mit `tavotto --figures <dir>` öffnen Sie direkt einen Abbildungsordner. Weitere Optionen (uv, SSH auf einen Remote-Server, eigene Python-Umgebung): [Installationsdetails](docs/guide/install-advanced.md).
+
+Auf dem chinesischen Festland können Downloads von PyPI ins Stocken geraten; installieren Sie dort stattdessen über einen lokalen Mirror:
+
+```sh
+pipx install "tavotto[worker]" --index-url https://mirrors.aliyun.com/pypi/simple/
+```
 
 ## Installation in einem KI-Programmierassistenten
 
@@ -247,6 +229,22 @@ Weisen Sie Codex auf diesem Weg nicht an, ein bloßes `tavotto open` auszuführe
 Senden Sie Codex die folgende Anweisung vollständig:
 
 > Befolge den Abschnitt „Tavotto in Codex verwenden (Plugin)“ der README exakt als reguläre Benutzerinstallation. Klone und baue den Quellcode nicht; führe weder pnpm, npm, cargo, Tauri, Tests noch eine Editable-Installation aus. Installiere ausschließlich das Codex-Plugin und die benötigte Tavotto-Engine und führe anschließend die Funktionsprüfung aus; falls eine neue Sitzung erforderlich ist, teile mir dies ausdrücklich mit und halte an.
+
+## Häufige Fragen
+
+**Kann ich eine von matplotlib erzeugte PDF-Datei bearbeiten?** Ja, sofern das erzeugende Skript daneben liegt: `tavotto open figures/Fig1.pdf` ordnet die PDF dem Skript im selben Projekt zu, führt es erneut aus und lässt Sie die eigentliche Abbildung bearbeiten statt einer flachgerechneten Grafik. Eine PDF ohne Skript im Projektordner lässt sich weiterhin auf einer Seite platzieren, anordnen, beschriften und exportieren, jedoch nicht von innen bearbeiten.
+
+**Verändert Tavotto mein Skript?** Nein. Änderungen werden als Überschreibungen im Layout gespeichert und bei jeder Neuausführung erneut angewendet. **In die Originaldatei zurückschreiben** ist eine bewusste Aktion und lässt sich pro Projekt sperren. Der optionale KI-Assistent ist der einzige weitere Weg, über den Ihr Skript verändert werden kann – und nur auf Ihre Anforderung hin: Er legt zuerst einen Änderungsplan vor und schreibt erst nach einem Klick auf **Anwenden** in das Skript.
+
+**Werden meine Daten hochgeladen?** Nein. Rendering, Layout und Export laufen lokal auf Ihrem Rechner. Tavotto lädt weder Ihre Abbildungen noch Skripte, Projekte oder Daten hoch, sofern Sie nicht ausdrücklich eine Funktion nutzen, die dies erfordert – etwa einen Durchsichtslink oder Tavotto Agent. Wenn Sie eine KI verbinden, geht Ihre Anfrage direkt über deren Kommandozeilenwerkzeug oder deren API an diese KI und an niemanden sonst. Siehe [Datenschutz](#datenschutz).
+
+**Funktioniert es mit Abbildungen, die Claude, Codex oder ChatGPT geschrieben haben?** Ja. Jedes matplotlib-Skript funktioniert, einschließlich seaborn- und pandas-Plots. Bei Agenten sollten Skript und Ausgabe im selben Ordner liegen und die Ausgabe als Vektor-PDF gespeichert werden; das Plugin vermittelt dem Agenten genau diese Struktur.
+
+**Muss ich Python installieren?** Nicht für die Desktop-App – sie bringt ihr eigenes Python mit. Die Installation über PyPI erfordert Python 3.10 bis 3.14.
+
+**Funktioniert es mit R und ggplot2?** Experimentell. Einpanelige ggplot2-Abbildungen lassen sich neben matplotlib-Abbildungen auf demselben Layout platzieren; Titel, Achsenbereiche und -skalierungen, Farben, Balken, Punkte, Linien und Fehlerbalken können bearbeitet werden. Verwendet wird Ihre eigene R-Installation, die über **Mit R ausführen** gefunden wird. Den genauen Umfang dokumentiert [`docs/support-matrix.json`](docs/support-matrix.json).
+
+**Was ist mit Abbildungen aus plotly oder Pillow?** Dabei handelt es sich nicht um matplotlib-Objekte; sie können daher nicht von innen bearbeitet werden. Tavotto weist darauf hin und kann Ihre verbundene KI bitten, eine bearbeitbare matplotlib-Variante als neues Skript anzulegen, während die Originaldatei unverändert bleibt.
 
 ## Datenschutz
 

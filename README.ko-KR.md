@@ -1,6 +1,16 @@
+<h1 align="center">Tavotto: AI가 그린 연구 그림을 논문 투고 수준으로</h1>
+
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/hero-window.png" width="100%"
-       alt="macOS의 Tavotto 데스크톱 창: 레이아웃이 프로젝트에 저장되고 패널 (a)가 선택되어 있으며, 오른쪽 속성 열에 위치, 크기, 배율이 표시되어 있습니다.">
+  <a href="https://github.com/Tavotto/Tavotto/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Tavotto/Tavotto?label=release&color=111111"></a>
+  <a href="https://github.com/Tavotto/Tavotto/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/Tavotto/Tavotto?style=flat&label=stars&color=111111"></a>
+  <a href="https://pypi.org/project/tavotto/"><img alt="PyPI" src="https://img.shields.io/pypi/v/tavotto?label=PyPI&color=3775A9&logo=pypi&logoColor=white"></a>
+  <a href="https://github.com/Tavotto/Tavotto/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-111111"></a>
+  <br>
+  <img alt="macOS" src="https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white">
+  <img alt="Windows" src="https://img.shields.io/badge/Windows-0078D4?logo=windows&logoColor=white">
+  <img alt="Linux (beta)" src="https://img.shields.io/badge/Linux%20(beta)-FCC624?logo=linux&logoColor=black">
+  <img alt="Codex" src="https://img.shields.io/badge/Codex-412991?logo=openai&logoColor=white">
+  <img alt="Claude Code (beta)" src="https://img.shields.io/badge/Claude%20Code%20(beta)-D97757?logo=claude&logoColor=white">
 </p>
 
 <p align="center">
@@ -18,27 +28,15 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Tavotto/Tavotto/releases/latest"><img alt="최신 릴리스" src="https://img.shields.io/github/v/release/Tavotto/Tavotto?style=flat-square&color=2868b7&labelColor=1b1b18"></a>
-  <a href="https://pypi.org/project/tavotto/"><img alt="PyPI" src="https://img.shields.io/pypi/v/tavotto?style=flat-square&color=2868b7&labelColor=1b1b18"></a>
-  <a href="https://github.com/Tavotto/Tavotto/actions/workflows/ci.yml"><img alt="CI 상태" src="https://img.shields.io/github/actions/workflow/status/Tavotto/Tavotto/ci.yml?branch=main&style=flat-square&labelColor=1b1b18"></a>
-  <a href="https://github.com/Tavotto/Tavotto/blob/main/LICENSE"><img alt="라이선스" src="https://img.shields.io/badge/license-AGPL--3.0--only-1b1b18?style=flat-square&labelColor=1b1b18"></a>
-  <img alt="Python" src="https://img.shields.io/badge/python-3.10%20–%203.14-1b1b18?style=flat-square&labelColor=1b1b18">
-  <a href="https://ko-fi.com/tavotto"><img alt="Ko-fi로 후원하기" src="https://img.shields.io/badge/Ko--fi-support-FF5E5B?style=flat-square&logo=kofi&logoColor=white&labelColor=1b1b18"></a>
-  <a href="https://afdian.com/a/Tavotto"><img alt="아이파뎬(afdian)으로 후원하기" src="https://img.shields.io/badge/%E7%88%B1%E5%8F%91%E7%94%B5-%E6%94%AF%E6%8C%81-946CE6?style=flat-square&labelColor=1b1b18"></a>
+  <img src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/hero-window.png" width="100%"
+       alt="macOS의 Tavotto 데스크톱 창: 레이아웃이 프로젝트에 저장되고 패널 (a)가 선택되어 있으며, 오른쪽 속성 열에 위치, 크기, 배율이 표시되어 있습니다.">
 </p>
-
-# Tavotto: AI가 그린 연구 그림을 논문 투고 수준으로
 
 **AI가 연구 그림을 그렸다면, Tavotto™가 이를 논문 투고 수준으로 다듬어 드립니다.** Tavotto는 과학 논문의 그림을 마무리하는 무료 오픈소스 도구입니다. AI 어시스턴트나 직접 작성한 스크립트로 생성한 그림(matplotlib 지원, ggplot2 실험적 지원)을 열거나 데이터 파일에서 바로 그림을 그린 뒤, 캔버스 위에서 제목, 범례, 곡선 및 페이지 레이아웃을 조정할 수 있습니다. 원본 스크립트는 전혀 건드리지 않으며 모든 편집 내역은 프로젝트 폴더에 저장됩니다. 내보내기 전에는 출판 프로필(최소 글꼴 크기, 단 너비, dpi)에 맞춰 그림을 점검합니다.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/demo.gif" width="100%"
        alt="그림 내부 편집 시연: 패널 (a)를 두 번 클릭해 안으로 들어가 범례를 선택한 뒤 새 위치로 끌어다 놓고, 글꼴 크기를 8 pt에서 10 pt로 키우면 그림이 다시 그려집니다.">
-</p>
-
-<p align="center">
-  <a href="https://www.tavotto.com/#video"><img src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/launch-film-cover-en.webp" width="60%"
-       alt="Tavotto 출시 영상 표지: 어두운 배경 위에 Tavotto 마크와 'From Matplotlib to publication-ready figures' 문구가 표시되어 있습니다. 클릭하면 tavotto.com에서 33초 영상이 열립니다."></a>
 </p>
 
 ## 다운로드
@@ -54,42 +52,6 @@
 </p>
 
 <p align="center"><sub>시스템 요구 사항: Apple Silicon은 <b>macOS 14</b> 이상, Intel은 <b>macOS 15</b> 이상 또는 Windows x64(Windows on ARM은 빌드되지 않았으며 검증되지 않았습니다)가 필요합니다. Linux는 PyPI를 통해 실행합니다(Beta). 지원 범위는 단일 기준 문서인 <a href="docs/support-matrix.json"><code>docs/support-matrix.json</code></a>에서 관리합니다.</sub></p>
-
-## 시작하기
-
-### 3단계로 시작하는 데스크톱 앱
-
-1. **설치합니다.** 위 버튼에서 `.dmg` 파일을 열거나 `.exe` 설치 프로그램을 실행합니다. 설치 프로그램에는 numpy, matplotlib, pandas, scipy, seaborn, Pillow가 포함된 자체 Python 환경이 들어 있으므로 Python을 별도로 설치할 필요가 없습니다. 다운로드 용량은 macOS 약 230 MB(Intel 버전 240 MB), Windows 약 200 MB입니다.
-2. **그림이나 데이터를 엽니다.** matplotlib 스크립트(`.py`)를 창으로 끌어다 놓거나 그림 스크립트가 담긴 폴더를 열고, 또는 **데이터로 그림 만들기**로 데이터 파일을 선택합니다. 실제 작업 공간에서 예제 사본을 활용해 데이터 불러오기부터 내보내기까지 한 번에 익히는 짧은 안내 투어도 제공합니다.
-3. **편집하고 내보냅니다.** 패널을 두 번 클릭해 그림 내부를 편집하고 페이지 위에 패널을 배치한 뒤 **내보내기**를 누릅니다. 파일이 기록되기 전에 투고 전 검사가 먼저 실행됩니다.
-
-Windows 설치 프로그램과 설치되는 모든 프로그램 파일에는 코드 서명이 적용되어 있습니다. 서명 평판이 쌓이는 동안 첫 실행 시 SmartScreen 경고가 표시될 수 있습니다. 이 경우 *추가 정보 → 실행*을 선택하거나, 먼저 릴리스 페이지의 `SHA256SUMS.txt`로 파일 무결성을 확인하시기 바랍니다. 자세한 내용은 [고급 설치 안내](docs/guide/install-advanced.md)를 참고하십시오.
-
-### AI 코딩 어시스턴트에서 사용하기
-
-데스크톱 앱이 설치되어 있다면 **설정 → 그림 도우미 → AI 편집기**를 열고 사용 중인 편집기 행에서 **연결**을 누릅니다.
-
-| 어시스턴트 | 데스크톱 앱 사용 시 | 데스크톱 앱 미사용 시 |
-| --- | --- | --- |
-| Codex | 연결 | [Codex 플러그인](#codex-플러그인으로-tavotto-사용하기) |
-| Claude Code, WorkBuddy | 연결 | [플러그인 (Beta)](docs/guide/ai-hosts.md#using-tavotto-with-claude-code-beta) |
-| Cursor, VS Code, Trae, ZCode, Claude Desktop | 연결 | [설정 생성기 (실험적)](docs/guide/ai-hosts.md#using-tavotto-from-other-ai-editors-and-clients-experimental) |
-| DeepSeek Harness, MiniMax Code | 미지원 | [번들 (Beta) 또는 설정 생성기](docs/guide/ai-hosts.md#using-tavotto-with-deepseek-harness-beta) |
-
-### pip 설치 및 Linux 서버 환경
-
-```sh
-pipx install "tavotto[worker]"
-tavotto
-```
-
-브라우저에서 `http://127.0.0.1:5089` 주소가 자동으로 열립니다. Python 3.10 이상이 필요하며, 구버전 Python 환경에서는 `uv tool install --python 3.12 "tavotto[worker]"` 명령으로 필요한 버전을 함께 내려받을 수 있습니다. `tavotto --figures <dir>` 명령을 실행하면 지정한 그림 폴더를 바로 엽니다. uv 활용, 원격 서버 SSH 접속, 기존 Python 환경 사용법 등은 [고급 설치 안내](docs/guide/install-advanced.md)를 확인하십시오.
-
-중국 본토에서 PyPI 다운로드가 지연되는 경우 아래 미러를 통해 설치할 수 있습니다.
-
-```sh
-pipx install "tavotto[worker]" --index-url https://mirrors.aliyun.com/pypi/simple/
-```
 
 ## 주요 기능
 
@@ -155,21 +117,41 @@ Tavotto는 해당 스크립트가 작성된 conda, venv 또는 시스템 Python 
 
 현재 무료로 제공되는 모든 기능은 앞으로도 계속 무료로 유지됩니다. Pro는 여기에 다음 기능을 추가합니다. 별도 API 키 없이 사용량이 제공되는 내장 AI **Tavotto Agent**, 학술지 투고 규정에 맞춰 모든 그림을 점검하고 명시된 기준을 자동 조정한 뒤 제출용 파일과 보고서를 함께 저장하는 **투고 전 검사**, 페이지의 여러 그림이나 단일 그림 안의 하위 플롯을 한 번에 정리하는 **자동 레이아웃**, 변경 계획의 수정된 그림에 메모를 남겨 다시 생성하는 기능, 그리고 하루 20개의 신규 검토 링크 생성(무료 버전은 하루 1개). 평생 라이선스를 포함한 요금제 안내는 [tavotto.com/premium](https://www.tavotto.com/premium/)에서 확인할 수 있습니다. 라이선스 코드를 활성화하기 전까지 Tavotto는 어떠한 라이선스 인증 요청도 보내지 않습니다.
 
-## 자주 묻는 질문
+## 시작하기
 
-**matplotlib이 생성한 PDF를 편집할 수 있습니까?** 예, 해당 PDF를 만든 스크립트가 같은 프로젝트에 함께 있다면 가능합니다. `tavotto open figures/Fig1.pdf`를 실행하면 동일 프로젝트의 스크립트와 연결해 다시 실행하므로, 평면화된 이미지가 아니라 그림 자체를 편집할 수 있습니다. 프로젝트 폴더에 스크립트가 없는 PDF도 페이지에 배치해 정렬, 주석 추가, 내보내기를 할 수 있지만 그림 내부 편집은 지원되지 않습니다.
+### 3단계로 시작하는 데스크톱 앱
 
-**Tavotto가 내 스크립트를 변경합니까?** 아니요. 편집 내용은 레이아웃에 오버라이드 형태로 저장되며, 스크립트를 다시 실행할 때 자동으로 재적용됩니다. **원본 파일에 반영**은 사용자가 명시적으로 실행해야 하는 동작이며 프로젝트별로 잠가 둘 수도 있습니다. 선택 사항인 AI 도우미가 스크립트를 수정할 수 있는 또 다른 경로이지만, 이 역시 사용자가 요청한 경우에만 동작하며 변경 계획을 먼저 보여 준 뒤 **적용**을 눌러야만 스크립트에 기록합니다.
+1. **설치합니다.** 위 버튼에서 `.dmg` 파일을 열거나 `.exe` 설치 프로그램을 실행합니다. 설치 프로그램에는 numpy, matplotlib, pandas, scipy, seaborn, Pillow가 포함된 자체 Python 환경이 들어 있으므로 Python을 별도로 설치할 필요가 없습니다. 다운로드 용량은 macOS 약 230 MB(Intel 버전 240 MB), Windows 약 200 MB입니다.
+2. **그림이나 데이터를 엽니다.** matplotlib 스크립트(`.py`)를 창으로 끌어다 놓거나 그림 스크립트가 담긴 폴더를 열고, 또는 **데이터로 그림 만들기**로 데이터 파일을 선택합니다. 실제 작업 공간에서 예제 사본을 활용해 데이터 불러오기부터 내보내기까지 한 번에 익히는 짧은 안내 투어도 제공합니다.
+3. **편집하고 내보냅니다.** 패널을 두 번 클릭해 그림 내부를 편집하고 페이지 위에 패널을 배치한 뒤 **내보내기**를 누릅니다. 파일이 기록되기 전에 투고 전 검사가 먼저 실행됩니다.
 
-**내 데이터가 외부로 업로드됩니까?** 아니요. 렌더링, 레이아웃 구성, 내보내기는 모두 사용자 컴퓨터에서 로컬로 실행됩니다. 검토 링크나 Tavotto Agent처럼 업로드가 필수인 기능을 직접 선택하지 않는 한, Tavotto는 그림, 스크립트, 프로젝트, 데이터를 업로드하지 않습니다. 외부 AI를 연결한 경우에도 요청은 해당 AI의 명령줄 도구 또는 API로 직접 전달될 뿐 다른 곳으로 전송되지 않습니다. 자세한 내용은 [개인정보 보호](#개인정보-보호)를 참고하십시오.
+Windows 설치 프로그램과 설치되는 모든 프로그램 파일에는 코드 서명이 적용되어 있습니다. 서명 평판이 쌓이는 동안 첫 실행 시 SmartScreen 경고가 표시될 수 있습니다. 이 경우 *추가 정보 → 실행*을 선택하거나, 먼저 릴리스 페이지의 `SHA256SUMS.txt`로 파일 무결성을 확인하시기 바랍니다. 자세한 내용은 [고급 설치 안내](docs/guide/install-advanced.md)를 참고하십시오.
 
-**Claude, Codex 또는 ChatGPT가 작성한 그림 스크립트도 사용할 수 있습니까?** 예. seaborn과 pandas 그래프를 포함한 모든 matplotlib 스크립트가 동작합니다. 에이전트로 그림을 그릴 때는 스크립트와 출력 파일을 같은 폴더에 두고 출력 형식을 벡터 PDF로 저장하는 것이 좋으며, 플러그인이 에이전트에게 이 구성을 안내합니다.
+### AI 코딩 어시스턴트에서 사용하기
 
-**Python을 별도로 설치해야 합니까?** 데스크톱 앱에는 자체 Python이 포함되어 있어 설치할 필요가 없습니다. PyPI로 설치하는 경우에는 Python 3.10~3.14가 필요합니다.
+데스크톱 앱이 설치되어 있다면 **설정 → 그림 도우미 → AI 편집기**를 열고 사용 중인 편집기 행에서 **연결**을 누릅니다.
 
-**R과 ggplot2도 지원합니까?** 실험적으로 지원합니다. 단일 패널 ggplot2 그림을 matplotlib 그림과 같은 레이아웃에 배치할 수 있으며, 제목, 축 범위 및 스케일, 색상, 막대, 점, 선, 오차 막대를 편집할 수 있습니다. 사용자 컴퓨터에 설치된 R을 **R로 실행** 기능이 자동으로 찾아 사용합니다. 세부 지원 범위는 [`docs/support-matrix.json`](docs/support-matrix.json)에 정리되어 있습니다.
+| 어시스턴트 | 데스크톱 앱 사용 시 | 데스크톱 앱 미사용 시 |
+| --- | --- | --- |
+| Codex | 연결 | [Codex 플러그인](#codex-플러그인으로-tavotto-사용하기) |
+| Claude Code, WorkBuddy | 연결 | [플러그인 (Beta)](docs/guide/ai-hosts.md#using-tavotto-with-claude-code-beta) |
+| Cursor, VS Code, Trae, ZCode, Claude Desktop | 연결 | [설정 생성기 (실험적)](docs/guide/ai-hosts.md#using-tavotto-from-other-ai-editors-and-clients-experimental) |
+| DeepSeek Harness, MiniMax Code | 미지원 | [번들 (Beta) 또는 설정 생성기](docs/guide/ai-hosts.md#using-tavotto-with-deepseek-harness-beta) |
 
-**plotly나 Pillow로 만든 그림은 어떻게 됩니까?** matplotlib 객체가 아니므로 그림 내부 편집은 불가능합니다. Tavotto가 이를 명확히 안내하며, 원본 스크립트는 그대로 둔 채 연결된 AI에게 편집 가능한 matplotlib 버전의 새 스크립트를 작성하도록 요청할 수 있습니다.
+### pip 설치 및 Linux 서버 환경
+
+```sh
+pipx install "tavotto[worker]"
+tavotto
+```
+
+브라우저에서 `http://127.0.0.1:5089` 주소가 자동으로 열립니다. Python 3.10 이상이 필요하며, 구버전 Python 환경에서는 `uv tool install --python 3.12 "tavotto[worker]"` 명령으로 필요한 버전을 함께 내려받을 수 있습니다. `tavotto --figures <dir>` 명령을 실행하면 지정한 그림 폴더를 바로 엽니다. uv 활용, 원격 서버 SSH 접속, 기존 Python 환경 사용법 등은 [고급 설치 안내](docs/guide/install-advanced.md)를 확인하십시오.
+
+중국 본토에서 PyPI 다운로드가 지연되는 경우 아래 미러를 통해 설치할 수 있습니다.
+
+```sh
+pipx install "tavotto[worker]" --index-url https://mirrors.aliyun.com/pypi/simple/
+```
 
 ## AI 코딩 어시스턴트에 설치하기
 
@@ -247,6 +229,22 @@ python3 <plugin-dir>/skills/tavotto-figure/scripts/handoff.py path/to/figure.py
 아래 메시지 전체를 그대로 Codex에 보내십시오.
 
 > README의 "Codex 플러그인으로 Tavotto 사용하기"(Using Tavotto in Codex (plugin)) 섹션을 일반 사용자 설치 절차 그대로 정확히 따라 진행해 주세요. 소스 코드를 클론하거나 빌드하지 말고, pnpm, npm, cargo, Tauri, 테스트 또는 editable install도 실행하지 마세요. Codex 플러그인과 필요한 Tavotto 엔진만 설치한 뒤 상태 점검을 실행하고, 새 세션이 필요하면 명확히 안내하고 멈춰 주세요.
+
+## 자주 묻는 질문
+
+**matplotlib이 생성한 PDF를 편집할 수 있습니까?** 예, 해당 PDF를 만든 스크립트가 같은 프로젝트에 함께 있다면 가능합니다. `tavotto open figures/Fig1.pdf`를 실행하면 동일 프로젝트의 스크립트와 연결해 다시 실행하므로, 평면화된 이미지가 아니라 그림 자체를 편집할 수 있습니다. 프로젝트 폴더에 스크립트가 없는 PDF도 페이지에 배치해 정렬, 주석 추가, 내보내기를 할 수 있지만 그림 내부 편집은 지원되지 않습니다.
+
+**Tavotto가 내 스크립트를 변경합니까?** 아니요. 편집 내용은 레이아웃에 오버라이드 형태로 저장되며, 스크립트를 다시 실행할 때 자동으로 재적용됩니다. **원본 파일에 반영**은 사용자가 명시적으로 실행해야 하는 동작이며 프로젝트별로 잠가 둘 수도 있습니다. 선택 사항인 AI 도우미가 스크립트를 수정할 수 있는 또 다른 경로이지만, 이 역시 사용자가 요청한 경우에만 동작하며 변경 계획을 먼저 보여 준 뒤 **적용**을 눌러야만 스크립트에 기록합니다.
+
+**내 데이터가 외부로 업로드됩니까?** 아니요. 렌더링, 레이아웃 구성, 내보내기는 모두 사용자 컴퓨터에서 로컬로 실행됩니다. 검토 링크나 Tavotto Agent처럼 업로드가 필수인 기능을 직접 선택하지 않는 한, Tavotto는 그림, 스크립트, 프로젝트, 데이터를 업로드하지 않습니다. 외부 AI를 연결한 경우에도 요청은 해당 AI의 명령줄 도구 또는 API로 직접 전달될 뿐 다른 곳으로 전송되지 않습니다. 자세한 내용은 [개인정보 보호](#개인정보-보호)를 참고하십시오.
+
+**Claude, Codex 또는 ChatGPT가 작성한 그림 스크립트도 사용할 수 있습니까?** 예. seaborn과 pandas 그래프를 포함한 모든 matplotlib 스크립트가 동작합니다. 에이전트로 그림을 그릴 때는 스크립트와 출력 파일을 같은 폴더에 두고 출력 형식을 벡터 PDF로 저장하는 것이 좋으며, 플러그인이 에이전트에게 이 구성을 안내합니다.
+
+**Python을 별도로 설치해야 합니까?** 데스크톱 앱에는 자체 Python이 포함되어 있어 설치할 필요가 없습니다. PyPI로 설치하는 경우에는 Python 3.10~3.14가 필요합니다.
+
+**R과 ggplot2도 지원합니까?** 실험적으로 지원합니다. 단일 패널 ggplot2 그림을 matplotlib 그림과 같은 레이아웃에 배치할 수 있으며, 제목, 축 범위 및 스케일, 색상, 막대, 점, 선, 오차 막대를 편집할 수 있습니다. 사용자 컴퓨터에 설치된 R을 **R로 실행** 기능이 자동으로 찾아 사용합니다. 세부 지원 범위는 [`docs/support-matrix.json`](docs/support-matrix.json)에 정리되어 있습니다.
+
+**plotly나 Pillow로 만든 그림은 어떻게 됩니까?** matplotlib 객체가 아니므로 그림 내부 편집은 불가능합니다. Tavotto가 이를 명확히 안내하며, 원본 스크립트는 그대로 둔 채 연결된 AI에게 편집 가능한 matplotlib 버전의 새 스크립트를 작성하도록 요청할 수 있습니다.
 
 ## 개인정보 보호
 
