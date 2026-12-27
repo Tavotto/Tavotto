@@ -200,45 +200,12 @@ function Toast({
   // 带第二行的错误提示（「怎么做」必须读得全）：两行都折行不截断，四个操作同一条中线，窄窗口整组落到下一行
   const tall = error && !plain && typeof subline === 'string'
   const listed = !!details?.open
-  // 一句一行的几句提示，或展开了清单：排成多行卡片，不做成大胶囊
+  // 一句一行的几句提示，或带清单：排成多行卡片，不做成大胶囊
   const stacked = !error && (text.includes('\n') || (typeof subline === 'string' && subline.includes('\n')))
-  const card = listed || stacked
-  return (
-    <div
-      {...rest}
-      data-state={state}
-      // 退场保活期间不可点 / 不可聚焦（旧 toast 的动作还会触发回调）
-      inert={state === 'closed'}
-      data-toast-layout="pill"
-      data-toast-tone={tone}
-      title={note}
-      onPointerEnter={() => grip('pointer')}
-      onPointerLeave={() => drop('pointer')}
-      onFocus={() => grip('focus')}
-      onBlur={(e: FocusEvent<HTMLDivElement>) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) drop('focus')
-      }}
-      style={{ order: stackOrder(order, { passing, urgent: error && plain, error }) }}
-      // 胶囊里的动作钮跟着取全圆（buttonClass 的 in-data-capsule），内外同心
-      data-capsule
-      className={cn(
-        // 浮层不画实色 border（宪法第一节）：环在 shadow-pop 里。字 12 / ink（2026-09-15 打磨 N2）。
-        // 一种高度 36：带动作的那条由 28 的按钮 + py 4 撑到 36，不带动作的靠 min-h 补齐（N3）
-        'pointer-events-auto relative flex min-h-9 min-w-0 max-w-[min(560px,100%)] items-center gap-2 rounded-full py-1 pl-3.5 text-sm text-ink shadow-pop',
-        // 右侧留白按最后一件算，看上去与左边的 14 相等：文字 14；× 的图形在 20 的钮里已缩进 4；动作钮自带内边距
-        onClose ? 'pr-2.5' : action ? 'pr-1' : 'pr-3.5',
-        tall && 'max-w-[min(640px,100%)] flex-wrap justify-end gap-y-0.5 rounded-panel py-2',
-        // 多行卡片：圆角按卡片走，图标与按钮钉在第一行的中线上（展开清单时它们不挪位）
-        stacked && 'max-w-[min(640px,100%)]',
-        listed && 'flex-wrap gap-y-0',
-        card &&
-          'items-start rounded-panel py-2 [&>[aria-label]]:mt-0.5 [&>[data-toast-action]]:-mt-0.5 [&>[data-toast-details]]:-mt-0.5 [&>span:first-child]:mt-1',
-        'toast-stack',
-        // 画布浮层玻璃（宪法第二十二节）；错误 toast 常驻到用户关掉、要完整读完，保持实底
-        error ? 'bg-surface' : 'glass-chrome',
-        'data-[state=open]:animate-rise-in data-[state=closed]:animate-rise-out',
-      )}
-    >
+  // 带清单的提示收起和展开是同一张卡：首行钉住，展开只往下长
+  const card = !!details || stacked
+  const row = (
+    <>
       {tall ? (
         <div className="flex min-w-0 flex-1 basis-72 items-center gap-2">
           <span className="flex shrink-0">{icon}</span>
@@ -321,15 +288,69 @@ function Toast({
           <X size={ICON_SIZE.sm} />
         </Button>
       )}
+    </>
+  )
+  return (
+    <div
+      {...rest}
+      data-state={state}
+      // 退场保活期间不可点 / 不可聚焦（旧 toast 的动作还会触发回调）
+      inert={state === 'closed'}
+      data-toast-layout="pill"
+      data-toast-tone={tone}
+      title={note}
+      onPointerEnter={() => grip('pointer')}
+      onPointerLeave={() => drop('pointer')}
+      onFocus={() => grip('focus')}
+      onBlur={(e: FocusEvent<HTMLDivElement>) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) drop('focus')
+      }}
+      style={{ order: stackOrder(order, { passing, urgent: error && plain, error }) }}
+      // 胶囊里的动作钮跟着取全圆（buttonClass 的 in-data-capsule），内外同心
+      data-capsule
+      className={cn(
+        // 浮层不画实色 border（宪法第一节）：环在 shadow-pop 里。字 12 / ink（2026-09-15 打磨 N2）。
+        // 一种高度 36：带动作的那条由 28 的按钮 + py 4 撑到 36，不带动作的靠 min-h 补齐（N3）
+        'pointer-events-auto relative flex min-h-9 min-w-0 max-w-[min(560px,100%)] items-center gap-2 rounded-full py-1 pl-3.5 text-sm text-ink shadow-pop',
+        // 右侧留白按最后一件算，看上去与左边的 14 相等：文字 14；× 的图形在 20 的钮里已缩进 4；动作钮自带内边距
+        onClose ? 'pr-2.5' : action ? 'pr-1' : 'pr-3.5',
+        tall && 'max-w-[min(640px,100%)] flex-wrap justify-end gap-y-0.5 rounded-panel py-2',
+        // 多行卡片：圆角按卡片走，图标与按钮钉在第一行的中线上（展开清单时它们不挪位）
+        stacked && 'max-w-[min(640px,100%)]',
+        card && 'rounded-panel py-2',
+        stacked &&
+          !details &&
+          'items-start [&>[aria-label]]:mt-0.5 [&>[data-toast-action]]:-mt-0.5 [&>[data-toast-details]]:-mt-0.5 [&>span:first-child]:mt-1',
+        details && 'flex-col items-stretch gap-0',
+        'toast-stack',
+        // 画布浮层玻璃（宪法第二十二节）；错误 toast 常驻到用户关掉、要完整读完，保持实底
+        error ? 'bg-surface' : 'glass-chrome',
+        'data-[state=open]:animate-rise-in data-[state=closed]:animate-rise-out',
+      )}
+    >
+      {details ? (
+        // 首行自成一行：清单出现与否都不参与它的排版。图标、按钮与首行文字同一条中线
+        // （文字中线 = py 2 + 行高 16 / 2；28 的钮上下各收 4（不撑高单行的卡）、20 的 × 不偏移、图标装进同样高的盒子）
+        <div
+          data-toast-row=""
+          className="flex items-start gap-2 [&>[aria-label]]:mt-0 [&>[data-toast-action]]:-my-1 [&>[data-toast-details]]:-my-1 [&>span:first-child]:mt-0.5 [&>span:first-child]:h-4 [&>span:first-child]:items-center"
+        >
+          {row}
+        </div>
+      ) : (
+        row
+      )}
       {listed && (
-        // 清单另起一行占满卡片内容宽度（左缘与正文对齐）；contain 让长名字不撑宽卡片
-        <ul data-toast-list="" className="order-last mt-2 mr-1 ml-6 max-h-40 basis-full overflow-y-auto border-t border-line pt-1.5 text-xs leading-5 text-ink-2 [contain:inline-size]">
-          {details!.items.map((item) => (
-            <li key={item} className="flex min-w-0">
-              <MiddleEllipsis text={item} className="flex-1" />
-            </li>
-          ))}
-        </ul>
+        // 清单占满卡片内容宽度（左缘与正文对齐）。contain 只管内容不管外边距：边距放在里层，长名字和清单都不撑宽卡片
+        <div className="[contain:inline-size]">
+          <ul data-toast-list="" className="mt-2 mr-1 ml-6 max-h-40 overflow-y-auto border-t border-line pt-1.5 text-xs leading-5 text-ink-2">
+            {details!.items.map((item) => (
+              <li key={item} className="flex min-w-0">
+                <MiddleEllipsis text={item} className="flex-1" />
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </div>
   )
