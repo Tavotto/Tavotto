@@ -205,6 +205,8 @@ def _block_readings(
             }
             if pick:
                 b["labels"] = _labels_above(book, sheet, b["range"], got["header_row"])
+                if not titled and b.get("title"):
+                    b["labels"].append(b["title"])
                 b["conditions"] = _conditions_above(book, sheet, b["range"], got["header_row"])
 
 
@@ -327,6 +329,35 @@ def _read_panels(book, sheet, path, blocks, module, pick, split):
             blocks[i : i + 1] = parts
             return
     _block_readings(book, sheet, path, blocks, module, pick)
+
+
+def _treatment_range(rows, numbers, blocks):
+    """同列的多个条件表另给合读入口。保留原来的逐段选择，不包括上方的仪器参数。"""
+    spans = [adf.region_bounds(b["range"]) for b in blocks if b["data"]]
+    if not 2 <= len(spans) <= BLOCK_READINGS - 1:
+        return None
+    left, top, right, _ = spans[0]
+    end = spans[-1][3]
+    if (
+        not 6 <= right - left + 1 <= READING_COLUMNS
+        or end - top > 5000
+        or any(j != left or k != right for j, _, k, _ in spans)
+        or any(not 2 <= y[1] - x[3] <= 3 for x, y in zip(spans, spans[1:]))
+    ):
+        return None
+    ns = [n for n in numbers if top <= n <= end]
+    if len(ns) != sum(b - a + 1 for _, a, _, b in spans):
+        return None
+    table = [r[left : right + 1] for n, r in zip(numbers, rows) if top <= n <= end]
+    result = adf.treatment_rows(table, ns, selected=True)
+    if not result or len(result[2]) != len(ns) - len(spans):
+        return None
+    return {
+        "range": _span(top, left, end, right),
+        "first_row": [_cell(c) for c in table[0][:BLOCK_NAMES]],
+        "data": True,
+        "title": _cell(result[-1][0]),
+    }
 
 
 def _summary_ranges(rows, numbers):
@@ -495,6 +526,8 @@ def table_layout(
                     # 每列不到 `BLOCK_MIN_NUMBERS` 个数的小表：整张都读得成，就不能同时说这一块不是数据
                     out["blocks"][0]["data"] = True
                 if out["reading"].get("code") == "data_header_invalid":
+                    if not merges and (joined := _treatment_range(rows, numbers, out["blocks"])):
+                        out["blocks"].append(joined)
                     split = _titled_panels(rows, numbers, merges, out["blocks"])
                     _read_panels(one, info.name, p, out["blocks"], module, pick, split)
         except xlsxread.XlsxError as exc:

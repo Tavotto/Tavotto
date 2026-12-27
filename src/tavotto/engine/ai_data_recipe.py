@@ -8383,12 +8383,12 @@ def default_candidates(
         entry = pick_table(profile, table, sheet, hint)
         if compared := _summary_points(profile, entry, confirmed, values, pairs=pairs):
             return _with_identified_axes(compared)
-    if unasked and values is not None and values.sections == "treatment_rows":
+    if unasked and values is not None and values.sections in ("treatment_rows", "one_treatment"):
         picks = {
             **original_picks,
             "x": "none",
             "y": values.section_details[0],
-            "group": values.columns[0],
+            "group": "none" if values.sections == "one_treatment" else values.columns[0],
         }
     elif unasked and values is not None and values.sections in ("runs", "model", "curves"):
         picks = {
@@ -8562,6 +8562,11 @@ def default_candidates(
         if not cells:
             out = _with_map_points(profile, out, values)
         out = _with_conventions(out, values)
+        if unasked and values and values.sections == "one_treatment":
+            # 单个实验条件也保留原始点。沿用普通角色选项，用户仍能点其它列。
+            samples = tuple(item for item in out.items if item.code == "box_points_single")
+            if samples:
+                return _with_identified_axes(replace(out, items=samples))
         if unasked and values and values.sections in ("treatment_rows", "normalized"):
             checked_items = tuple(
                 _checked_error(item, profile, out, values, "mean_sd") for item in out.items
@@ -10455,6 +10460,15 @@ def _default_candidates_core(
                 method = _unordered_scatter(values, roles)
             if unit and _measured_again(view_values, unit, x, [y]):
                 # 同一个体在同一位置测了几次，按行拟合会给测得更多的个体加权。
+                grp(points)
+            elif (
+                values
+                and values.sections == "treatment_rows"
+                and values.region
+                and x == values.columns[0]
+                and values.groups.get(x) == 2
+            ):
+                # 只给了两档浓度。用户点作定量轴时保留原点，不能由两档剂量推出线性关系。
                 grp(points)
             elif method == "scatter":
                 groups[before_lines:before_lines] = [[points], [fit]]

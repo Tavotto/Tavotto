@@ -4478,13 +4478,41 @@ def repeated_panels(table, numbers, merges):
     return ["Panel", *groups], body, origins, (f"{stem} ({unit})",)
 
 
-def treatment_rows(table, numbers):
+def treatment_headings(names):
+    """原量、均值和标准差。单位逐字相同；希腊字母可以写全名，不能拿相近的字母或单位凑。"""
+    import unicodedata
+
+    raw, avg, sd = (c.strip() for c in names)
+    if max(len(raw), len(avg), len(sd)) > 120:
+        return False
+    m = re.fullmatch(r"(.+?)\s+(\([^()]+\))", raw)
+    a = re.fullmatch(r"(.+?)\s+avg(?:\s+(\([^()]+\)))?", avg)
+    b = re.fullmatch(r"(.+?)\s+std(?:\s+(\([^()]+\)))?", sd)
+    if not m or not a or not b or a.groups() != b.groups() or (a[2] and a[2] != m[2]):
+        return False
+    if m[1] == a[1]:
+        return True
+    if len(a[1]) != 1 or not a[2]:
+        return False
+    name = unicodedata.name(a[1], "")
+    return name.startswith(("GREEK SMALL LETTER ", "GREEK CAPITAL LETTER ")) and (
+        name.partition(" LETTER ")[2].casefold() == m[1].casefold()
+    )
+
+
+def treatment_rows(table, numbers, *, selected=False):
     """只有条件列换名的多段原值，末尾有对应量的均值、标准差和 n。每段内先核对，再补全该段条件。"""
     if len(table) < 6 or len(table) > 5000 or len(table[0]) < 6:
         return None
     j = next((i for i, c in enumerate(table[0]) if c.strip()), 0)
     head = table[0][j:]
     axis_name = "Condition"
+    if selected and (
+        len(head) > 40
+        or len(table) != len(numbers)
+        or any(len(row) != len(table[0]) for row in table)
+    ):
+        return None
     if (
         any(any(r[:j]) for r in table)
         or len(head) < 6
@@ -4495,7 +4523,10 @@ def treatment_rows(table, numbers):
     ):
         return None
     stem = head[-2].strip().removesuffix(" std")
-    if (
+    if selected:
+        if not treatment_headings(head[-4:-1]):
+            return None
+    elif (
         head[-2] != f"{stem} std"
         or head[-3] != f"{stem} avg"
         or not head[-4].startswith(stem + " (")
@@ -4503,13 +4534,29 @@ def treatment_rows(table, numbers):
         return None
     sections = [i for i, r in enumerate(table) if r[j + 1 :] == head[1:]]
     headings = [table[i][j].strip() for i in sections]
-    if not 2 <= len(sections) <= 8 or not all(headings) or len(set(headings)) != len(headings):
+    if (
+        not (1 if selected else 2) <= len(sections) <= 8
+        or not all(headings)
+        or len(set(headings)) != len(headings)
+    ):
         return None
     body = []
     origins = []
     labels = set()
     generic = (axis_name.lower(), "treatment")
+    if selected and any(
+        len(h) > 100 or (h.lower() not in generic and not re.fullmatch(r".+\s+\([^()]+\)", h))
+        for h in headings
+    ):
+        return None
+    single = len(sections) == 1
+    numeric_levels = set()
+    if single:
+        # 同一列的剂量保留原列名与数值。不同单位的多段合读时，才把剂量和单位一起移到类别上。
+        axis_name = headings[0]
     for i, stop in zip(sections, [*sections[1:], len(table)]):
+        if selected and numbers[stop - 1] - numbers[i] != stop - 1 - i:
+            return None
         starts = [n for n in range(i + 1, stop) if table[n][j].strip()]
         if not starts or starts[0] != i + 1:
             return None
@@ -4525,11 +4572,33 @@ def treatment_rows(table, numbers):
             label = level if key.lower() in generic else f"{key} = {level}"
             if label in labels:
                 return None
+            if selected:
+                kind, value = parse_cell(level)
+                if len(label) > 150 or kind in ("empty", "nan") or len(labels) >= 8:
+                    return None
+                if kind == "numeric":
+                    if (key, value) in numeric_levels:
+                        return None
+                    numeric_levels.add((key, value))
             labels.add(label)
             for k in range(a, b):
-                body.append([label, *table[k][j + 1 : -4], measured[k - a], *table[k][-3:]])
+                body.append(
+                    [
+                        level if single else label,
+                        *table[k][j + 1 : -4],
+                        measured[k - a],
+                        *table[k][-3:],
+                    ]
+                )
                 origins.append(numbers[k])
-    return [axis_name, *head[1:]], body, origins, (head[-4],)
+    details = (head[-4].strip() if selected else head[-4],)
+    if selected:
+        # 单一条件没有分组轴，导出时需再次核对图下的标签。
+        details += (next(iter(labels)),) if len(labels) == 1 else tuple(headings)
+        head = [h.strip() for h in head]
+        if single and numeric_levels and len(numeric_levels) != len(labels):
+            return None
+    return [axis_name, *head[1:]], body, origins, details
 
 
 def same_spans(table):
@@ -5522,6 +5591,9 @@ def panel_reading(table, numbers, merges, *, selected=False):
         return ("treatments", *found)
     elif found := reported_means(table, numbers):
         return ("reported", *found)
+    elif selected and (found := treatment_rows(table, numbers, selected=True)):
+        mode = "one_treatment" if len({r[0] for r in found[1]}) == 1 else "treatment_rows"
+        return (mode, *found)
     return None
 
 
@@ -6039,6 +6111,10 @@ def _summarize_book(
             got = replace(
                 got, stated_errors=tuple((header[header.index(y) + 1], y) for y in details)
             )
+        if mode == "treatment_rows" and region and got.per_column[header[0]].kind == "numeric":
+            # 原表逐档列出统计量，只有逐项验算通过的浓度才同时具有组别含义。保留原数字供用户点作定量轴。
+            groups = len({row[0] for row in body})
+            got = replace(got, groups={**got.groups, header[0]: groups})
         if mode == "profiles":
             got = replace(
                 got,
@@ -6082,6 +6158,15 @@ def _summarize_book(
             if sections and (sections[0] != "runs" or conventions.time_axis(sections[1][0])):
                 return section_summary(sections, None, numbers)
         if header_row is None and len(table) > 1 and not merges:
+            # 孤立的标定行不属于分段表头。各段的原值和汇总都吻合时，让用户选范围，不静默跳过参数。
+            if (
+                7 <= len(table) <= 5001
+                and 2 <= numbers[1] - numbers[0] <= 3
+                and any(parse_cell(c)[0] == "numeric" for c in table[0])
+                and (parts := treatment_rows(table[1:], numbers[1:], selected=True))
+                and len(parts[2]) <= len(table) - 3
+            ):
+                raise DataSourceError("data_header_invalid")
             header = [h.strip() for h in table[0]]
             if category := _register_column(header, table[1:]):
                 area = f"A{numbers[0]}:{col_letter(len(header) - 1)}{numbers[-1]}"

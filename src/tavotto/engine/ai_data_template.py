@@ -129,6 +129,7 @@ from .ai_data_figure import (
     tag_columns,
     text_grid,
     timed_samples,
+    treatment_headings,
     treatment_means,
     treatment_rows,
     validation_runs,
@@ -2513,6 +2514,7 @@ RUNTIME_FUNCTIONS = (
     repeated_panels,
     treatment_rows,
     validation_runs,
+    treatment_headings,
     treatment_means,
     reported_means,
     measured_sections,
@@ -3581,6 +3583,8 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         if recipe.x
         else ""
     )
+    if entry.summary.sections == "one_treatment" and recipe.x is None and not recipe.group:
+        xlabel = entry.summary.section_details[1]
     if (
         entry.summary.blank_first_header
         and recipe_mod._is_ranked(recipe)
