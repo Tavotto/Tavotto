@@ -173,6 +173,7 @@ def test_a_copy_that_never_ends_does_not_block_our_writes_forever(tmp_path, monk
     assert not atomicio._GATE._readers and not atomicio._GATE._writers
 
 
+@pytest.mark.background_project_copy
 def test_closing_a_project_stops_the_copy_being_made_ahead(project, monkeypatch):
     """关项目时还在提前备：立刻停手，`wait` 等到它真的停下——调用方接着要给项目文件夹改名（重置教程）。"""
     monkeypatch.setenv(pr.ENV_SWITCH, "1")
@@ -374,6 +375,7 @@ def test_change_times_are_read_from_a_directory_listing():
     assert winchangetime.parse(raw + b"\0" * 50) == {"数据.csv": 7700, "b": 8800}
 
 
+@pytest.mark.background_project_copy
 def test_a_run_waits_for_the_copy_being_prepared_instead_of_starting_another(project, monkeypatch):
     monkeypatch.setenv(pr.ENV_SWITCH, "1")
     go, made, real = threading.Event(), [], pr._create_full
@@ -420,6 +422,7 @@ def test_closing_a_project_drops_only_its_idle_copy(project, tmp_path):
     assert not mine.root.exists() and theirs.root.exists()
 
 
+@pytest.mark.background_project_copy
 @pytest.mark.parametrize("reopened", [False, True])
 def test_closing_while_the_copy_is_still_being_made_leaves_nothing(project, monkeypatch, reopened):
     """副本还没备好、或运行还在收尾时就关了项目：之后交还的也要删，不白占一份项目大小的磁盘；又打开了就照常留。"""

@@ -211,6 +211,27 @@ def _no_project_copy(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _project_copy_is_ready_when_open_returns(request, monkeypatch):
+    """打开项目时后台先备一份副本（`projectreplica.prepare`）：测试里等它备完再往下走。
+
+    否则它和用例抢跑：用例换掉 `shutil` / `os` 的函数来数次数、注入故障，会被后台那几次复制用掉，偶发变红。
+    照样真的备，只是不并行；考并行本身的用例标 `@pytest.mark.background_project_copy`，独立进程不受影响。"""
+    if request.node.get_closest_marker("background_project_copy"):
+        return
+    from tavotto.engine import projectreplica
+
+    start = projectreplica.prepare
+
+    def prepare(*args, **kwargs):
+        thread = start(*args, **kwargs)
+        if thread is not None:
+            thread.join(30)
+        return thread
+
+    monkeypatch.setattr(projectreplica, "prepare", prepare)
+
+
+@pytest.fixture(autouse=True)
 def _no_after_license_hooks(monkeypatch):
     """授权后回调（`proinstall.register` 在 `app.py` 导入时登记）清空：否则同一进程里先导入过 app 的用例之后，
     每次激活 / 刷新都会起后台线程去要 `/v1/pro/manifest`，打乱假服务器的请求记录与排队响应。要测回调的用例自己登记。"""
