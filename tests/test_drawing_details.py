@@ -343,6 +343,8 @@ def test_comments_in_the_sheet_and_the_parts_are_just_dropped(monkeypatch):
             "</svg>", "".join(f"<g id='x{i}' data-detail='d'/>" for i in range(12)) + "</svg>"
         ),
     ],
+    # 参数是整段 SVG，不给短名的话用例 id 撑爆 Windows 环境变量上限
+    ids=["too_many_chars", "too_many_parts"],
 )
 def test_a_sheet_over_the_limits_goes_to_the_existing_repair_round(monkeypatch, bad):
     repaired = [
