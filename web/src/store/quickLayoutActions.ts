@@ -264,12 +264,24 @@ export function arrangedLayoutOf(res: Extract<QuickLayoutResponse, { ok: true }>
   }
 }
 
+/** 要点名的那张偏小的图；两条建议（加宽画布、减少列数）都做不到时不提 */
+function smallPlot(res: Extract<QuickLayoutResponse, { ok: true }>): { figure: PanelObject; wider: boolean } | undefined {
+  const o = useDocumentStore.getState().doc.objects.find((x) => x.id === res.small_plot_ref)
+  if (o?.type !== 'panel') return undefined
+  // 规范里还有比这一页更宽的栏位，才建议加宽画布
+  const wider = pageColumnsOf(currentSpec()).some((c) => c.w > res.page.w + 0.1)
+  const g = res.grid
+  const perRow = g ? (g.per_row?.length ? Math.max(...g.per_row) : g.cols) : 1
+  return wider || perRow > 1 ? { figure: o, wider } : undefined
+}
+
 function sizeAdvice(res: Extract<QuickLayoutResponse, { ok: true }>): string | undefined {
   const limit = res.height_advice_mm
   if (!limit || res.page.h <= limit) {
-    return res.small_plot_mm
-      ? translate('status.quickLayoutNoteSmallPlot', { ns: 'workspace', size: res.small_plot_mm })
-      : undefined
+    const small = smallPlot(res)
+    if (!small) return undefined
+    const name = figureName(small.figure.id)
+    return translate(small.wider ? 'status.quickLayoutNoteSmallPlot' : 'status.quickLayoutNoteSmallPlotFull', { ns: 'workspace', name })
   }
   const rounded = Math.round(res.page.h * 10) / 10
   return translate('status.quickLayoutNoteHeight', {
@@ -277,6 +289,32 @@ function sizeAdvice(res: Extract<QuickLayoutResponse, { ok: true }>): string | u
     height: rounded > limit ? rounded : res.page.h,
     limit,
   })
+}
+
+function figureName(panelId: string): string {
+  const o = useDocumentStore.getState().doc.objects.find((x) => x.id === panelId)
+  return o?.type === 'panel' ? ellipsizeName(o.fileId.split('/').pop() ?? o.fileId, (t) => t.length, NAME_CHARS) : ''
+}
+
+/** 胶囊上的「查看该图」：选中那张图；换了文档 / 画布、图换过文件就什么都不做 */
+function showFigureAction(culprit: PanelObject): StatusAction {
+  const at = contextNow()
+  return {
+    label: note('quickLayoutShowFigure'),
+    run: () => {
+      if (!sameContext(at)) return
+      const current = useDocumentStore.getState().doc.objects.find((o) => o.id === culprit.id)
+      if (current?.type === 'panel' && current.fileId === culprit.fileId) useSelectionStore.getState().set([culprit.id])
+    },
+  }
+}
+
+/** 排成了、但提示里点了名的那张画得偏小 */
+function smallFigureAction(res: Extract<QuickLayoutResponse, { ok: true }>): StatusAction | undefined {
+  const limit = res.height_advice_mm
+  if (limit && res.page.h > limit) return
+  const small = smallPlot(res)
+  return small && showFigureAction(small.figure)
 }
 
 function noteLine(res: Extract<QuickLayoutResponse, { ok: true }>, specName: string): UiMessage | undefined {
@@ -302,6 +340,12 @@ function noteLine(res: Extract<QuickLayoutResponse, { ok: true }>, specName: str
       lines.unshift(translate('status.quickLayoutNoteInFigure', { ns: 'workspace' }))
       continue
     }
+    if (n.code === 'crowded') {
+      // 排成了但这张图里的字还挤着：照实点名
+      const fileId = figureName(n.ref)
+      if (fileId) lines.push(translate('status.quickLayoutNoteCrowded', { ns: 'workspace', name: fileId }))
+      continue
+    }
     // 图内排版只有一张图：不按「图 a」点名
     const key =
       n.code === 'equal_aspect'
@@ -317,7 +361,7 @@ function noteLine(res: Extract<QuickLayoutResponse, { ok: true }>, specName: str
   return lines.length ? literal(lines.join('；')) : undefined
 }
 
-function say(message: UiMessage, tone: 'info' | 'done', opts?: { subline?: UiMessage; dismissMs?: number; action?: StatusAction }) {
+function say(message: UiMessage, tone: 'info' | 'done', opts?: { subline?: UiMessage; dismissMs?: number; action?: StatusAction; secondaryAction?: StatusAction }) {
   useUiStore.getState().setStatus(message, tone, opts)
 }
 
@@ -596,7 +640,7 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
   const solvable = involved.filter((p) => free.has(p.id) && resizable(p))
   // 只有一张可排的图也发：后端渲出 B0 后区分单主轴与组图（ADR 0199 §十二）
   if (solvable.length < 1) {
-    say(note('quickLayoutTooFew'), 'info')
+    say(note('quickLayoutNoAxes'), 'info')
     return 'too_few'
   }
   if (engineTransport()) {
@@ -737,7 +781,7 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
         // 已经整齐：不写文档、不留历史与检查点；worker 停在候选上，重放回原来那份
         replay(sentKeys)
         const advice = sizeAdvice(okRes)
-        say(note('quickLayoutUnchanged'), 'info', { subline: advice ? literal(advice) : undefined })
+        say(note('quickLayoutUnchanged'), 'info', { subline: advice ? literal(advice) : undefined, action: smallFigureAction(okRes) })
         return 'unchanged'
       }
       // 排版时间线的自动检查点（ADR 0101 / 0199 §七）：快照同步取，落地之前；没排成、没改动就不留。失败不打扰
@@ -796,17 +840,12 @@ function sayFailure(
     .find((o): o is PanelObject => o?.type === 'panel' && solvable.some((p) => p.id === o.id && p.fileId === o.fileId))
   const name = culprit ? ellipsizeName(culprit.fileId.split('/').pop() ?? culprit.fileId, (t) => t.length, NAME_CHARS) : ''
   const at = contextNow()
-  const show: StatusAction | undefined = culprit && {
-    label: note('quickLayoutShowFigure'),
-    run: () => {
-      if (!sameContext(at)) return
-      const current = useDocumentStore.getState().doc.objects.find((o) => o.id === culprit.id)
-      if (current?.type === 'panel' && current.fileId === culprit.fileId) useSelectionStore.getState().set([culprit.id])
-    },
-  }
+  const show = culprit && showFigureAction(culprit)
+  // 画布已经随内容调整时，不再建议「让画布随内容调整」
+  const tooSmall = run.canvas === 'fit' ? 'quickLayoutPageTooSmallFit' : 'quickLayoutPageTooSmall'
   if (res.code === 'page_too_small' && run.announce && !isMoved()) {
     const width = run.canvas === 'fit' ? nextLayoutWidth(run, doc.page.w) : undefined
-    if (run.canvas === 'fit' && width == null) return say(note('quickLayoutPageTooSmall'), 'info', { action: show })
+    if (run.canvas === 'fit' && width == null) return say(note(tooSmall), 'info', { action: show })
     const refit: StatusAction = {
       label: width == null ? note('quickLayoutRefit') : note('quickLayoutTryWidth', { width }),
       run: () => {
@@ -821,7 +860,7 @@ function sayFailure(
         void runPlan(next)
       },
     }
-    return say(note('quickLayoutPageTooSmall'), 'info', { action: refit })
+    return say(note(tooSmall), 'info', { action: refit })
   }
   if (culprit && res.code === 'render_failed') return say(note('quickLayoutRenderFailed', { name }), 'info', { action: show })
   if (culprit && res.code === 'not_converged' && res.why === 'legend_overlap')
@@ -830,10 +869,12 @@ function sayFailure(
   if (culprit && res.code === 'not_converged') return say(note('quickLayoutCrowded', { name }), 'info', { action: show })
   if (res.code === 'figure_obstacle') return say(note('quickLayoutFigureObstacle'), 'info', { action: show })
   const key =
-    res.code === 'too_few'
+    res.code === 'too_few' && res.why === 'no_axes'
+      ? 'quickLayoutNoAxes'
+      : res.code === 'too_few'
       ? 'quickLayoutTooFew'
       : res.code === 'page_too_small'
-        ? 'quickLayoutPageTooSmall'
+        ? tooSmall
         : res.code === 'pro_outdated'
           ? 'quickLayoutProOutdated'
           : res.code === 'unavailable'
@@ -862,7 +903,7 @@ function finishApplied(
       else if (useUiStore.getState().statusAction === undo) useUiStore.getState().dismissStatus('main')
     },
   }
-  say(note('quickLayoutDone'), 'done', { subline: noteLine(res, specName), dismissMs: DONE_DISMISS_MS, action: undo })
+  say(note('quickLayoutDone'), 'done', { subline: noteLine(res, specName), dismissMs: DONE_DISMISS_MS, action: undo, secondaryAction: smallFigureAction(res) })
   return 'applied'
 }
 

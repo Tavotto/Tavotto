@@ -175,6 +175,8 @@ order: 210
     保存布局先冻结精确编辑变体再一次原子写正文，失败清除待保存正文的旧引用并返回来源 warning，布局仍可保存。
     持久化与旧项目恢复边界见 `layout-versions-and-documents.md`。
     看护：`tests/test_export_svg.py`、`tests/test_svg_execution_lifecycle.py`、`tests/test_worker_svg_pair.py`、`tests/test_svgstore.py`。
+    画面存档只收轮廓版；保存 / 导出的同一次绘制另把文字版旁存到兄弟目录 `figure_snapshot_text/`（`engine/svgtextstore`，按轮廓版 sha256 认，不进存档记录与项目包），
+    没有活 Figure 的带引用导出取它，不为此跑脚本（ADR 0144 修订 2026-12-27；看护 `tests/test_export_svg.py` 的 reopened / kept_text 用例）。
   * **一次作业里，同一张图的所有格式出自同一个基准（#1185 / #1209，A3）**：做不到的格式逐项失败并给出
     真实原因，**不得悄悄换来源、不得为某个格式重新执行脚本换来源**。SVG 素材（`scope=original`、无编辑）的
     基准是**文件字节**（sha256 取磁盘原始字节）：svg = 这份字节；eps 只有「活 Figure 被证明出自这份字节」（`_svg_asset_binding`，

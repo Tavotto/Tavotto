@@ -712,6 +712,11 @@ interface DocumentState {
    */
   loadSeq: number
   /**
+   * 「历史把对象放回原样」的代次：撤销、重做、取消手势各 +1（与那次 doc 变化同一次 set）。
+   * 放回来的框是历史定的，渲染不得再按版面收放它（`TextView` 的贴字跟随）。
+   */
+  restoreSeq: number
+  /**
    * 「外部派生元数据同步」的代次，每次 `applyDerivedUpdate()` +1。
    *
    * 与 `loadSeq` 是同一类东西——都是给自动保存的订阅回答「刚才那次 doc 变化
@@ -985,6 +990,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
   projectWriteFailedDoc: null,
   projectFolderMissingFor: null,
   loadSeq: 0,
+  restoreSeq: 0,
   derivedSeq: 0,
   snapshotSeq: 0,
   lastPersisted: null,
@@ -1189,7 +1195,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       // 丢弃：把反向补丁打回去，恢复到事务开始前
       const rolledBack = history.rollback(doc, txn)
       const [clean] = produceWithPatches(rolledBack, (d) => clearChangedDocumentSources(d, doc))
-      set({ doc: clean, txn: null })
+      set({ doc: clean, txn: null, ...(txn.patches.length ? { restoreSeq: state.restoreSeq + 1 } : {}) })
       recordDiagnosticEvent({
         type: 'transaction.cancel',
         label_key: txn.label.key,
@@ -1246,7 +1252,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     const candidate = step.ok ? rebaseToCurrentNative(step.doc, step.entry?.sizeBasis, 'before') : step.doc
     const [doc] = produceWithPatches(candidate, (d) =>
       clearChangedDocumentSources(d, get().doc, step.ok && step.entry?.pairedFigureSnapshots))
-    if (step.ok || step.entry) set({ doc, past: step.past, future: step.future })
+    if (step.ok || step.entry) set({ doc, past: step.past, future: step.future, restoreSeq: get().restoreSeq + 1 })
     noteUndoRedo('undo.complete', step.ok, step.entry?.label ?? null, before, get())
     return step.ok && step.entry ? step.entry.label : null
   },
@@ -1266,7 +1272,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     const candidate = step.ok ? rebaseToCurrentNative(step.doc, step.entry?.sizeBasis, 'after') : step.doc
     const [doc] = produceWithPatches(candidate, (d) =>
       clearChangedDocumentSources(d, state.doc, step.ok && step.entry?.pairedFigureSnapshots))
-    if (step.ok || step.entry) set({ doc, past: step.past, future: step.future })
+    if (step.ok || step.entry) set({ doc, past: step.past, future: step.future, restoreSeq: get().restoreSeq + 1 })
     noteUndoRedo('redo.complete', step.ok, step.entry?.label ?? null, before, get())
     return step.ok && step.entry ? step.entry.label : null
   },

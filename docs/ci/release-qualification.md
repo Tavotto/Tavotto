@@ -73,8 +73,9 @@
 ## 四个档位
 
 **当前耐久资格**由 [`_lab-qualification.yml`](../../.github/workflows/_lab-qualification.yml) 按输入档位执行。
-`main` 跑 100 轮，`nightly` 跑 500 轮。`weekly` 和 `release` 都跑 **1,000 轮**，
-另加至少 **8 小时**连续浏览器混合测试。同一作业内的两段都要成功，单独后端通过不能取得完整资格。
+`main` 跑 100 轮，`nightly` 跑 500 轮。`weekly` 和 `release` 都跑 **1,000 轮**。
+`weekly` 另加至少 **8 小时**连续浏览器混合测试，同一作业内的两段都要成功。
+**发版不跑这项长测**，只在平时的测试里跑（维护者 2026-12-27）。
 具体派发方式看 [实验室入口](../../.github/workflows/lab-ci.yml) 与 [发行入口](../../.github/workflows/release.yml)。
 有资格定义也要有可用的受信执行机和实际成功的报告。手动派发、托管机短测和等待分配执行机均不能替代长测。
 
@@ -328,7 +329,7 @@ CI 绝不自动更新、`CI=true` 时 `--update-baseline` 被硬拒、任何更�
 
 ### 浏览器混合耐久测试 `browser_soak.py`
 
-`weekly` 和 `release` 档的 `qualify` 在常规检查通过后，从同一 SHA 的干净副本构建带测试入口的前端。
+`weekly` 档的 `qualify` 在常规检查通过后，从同一 SHA 的干净副本构建带测试入口的前端。
 只在独立测试进程中挂本地路由，沿用应用认证和常规渲染路径。Chromium 不接调试器。
 这个作业测 Linux 源码版在浏览器中的表现。安装包、原生窗口、拖拽和显示器的实测仍需单独验收。
 
@@ -350,7 +351,7 @@ CI 绝不自动更新、`CI=true` 时 `--update-baseline` 被硬拒、任何更�
 - 每轮末尾取 60 秒的稳定窗口，按轮取中位数。前后各 10 轮再取中位数，比较总 RSS、总 PSS、
   宿主、应用子进程和浏览器各自的 PSS，以及文件描述符、线程和进程数，增长上限 10%。
   PSS 每连续 10 轮取一组中位数，12 组始终递增同样失败。
-- 第一阶段 180 分钟内完成，整个作业上限 750 分钟。连续测试分两步等待，测试进程和时钟贯穿两步。第一步单独结束不能取得资格。
+- 第一阶段 180 分钟内完成，`weekly` 整个作业上限 750 分钟（其他档 180 分钟）。连续测试分两步等待，测试进程和时钟贯穿两步。第一步单独结束不能取得资格。
   收尾时检查进程退出码、受测 SHA、运行编号、重试次数和档位，并重读事件和资源记录。
   父进程退出检查记录中保留本次运行标识、清理结果和资源记录摘要。两份文件的哈希和重算结果
   都必须与报告相符。它们用于发现缺失或串用，无法防范有权改写全部证据的进程。
@@ -441,8 +442,7 @@ ci-infra lab-qualification.yml
       ├── slow 用例 / 升级 N-1 → 候选 / 完整 golden + 视觉回归
       ├── **CompatBench 全量（--gate release：任何 product_bug 都红）**
       ├── 1,000 轮 soak + 稳定性与泄漏检测
-      ├── 性能回归（不写基线）
-      └── 浏览器耐久验证（同一受信作业、同一提交、独立目录，连续 8 小时）
+      └── 性能回归（不写基线）
     report（GitHub 托管）——给 SHA 打 commit status `lab/release`；
       **release 且绿** → gh workflow run release-publish.yml -R Tavotto/Tavotto -r main
                           -f sha -f source_run_id -f lab_run_id=<本 run> -f publish -f ack_open_blockers -f pypi_target
@@ -555,7 +555,7 @@ macOS 的同等验证（`.app.tar.gz` 通道）尚未自动化——后做，见
 | `reports/upgrade.json` | N-1 tag、逐条升级核对 |
 | `reports/visual.json` + `visual/*.png` | 每张的三个指标 + baseline/candidate/diff |
 | `reports/soak.json` / `soak-metrics.json` | 逐轮资源时间序列、孤儿清单 |
-| `browser-soak-*` 产物 | `report.json`、`events.jsonl`、`resources.jsonl`，`weekly` 与 `release` 档 |
+| `browser-soak-*` 产物 | `report.json`、`events.jsonl`、`resources.jsonl`，`weekly` 档 |
 | `reports/benchmark.json` | 逐指标对比、基线元数据、环境状态 |
 | `reports/mutation.json` | 各类计数与 survived 清单 |
 

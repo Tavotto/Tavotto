@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from support.origin_http import read_origin_copy
+from support.origin_http import import_origin_page, read_origin_copy
 from tavotto.engine import opju, originchart, originlegend, origintext
-from test_chart_native_api import project as _native_project
+from test_chart_native_api import _render, project as _native_project
 from test_origin_plot_visibility import _open, _save, _view
 
 project = _native_project
@@ -134,13 +134,25 @@ def _opened_legend(client, raw, page="Graph2"):
 def test_a_legend_spread_out_by_its_author_keeps_its_rows_apart(project):
     # The layer is drawn at 0.77, yet the eight rows of this box stand about two
     # text lines apart in Origin's own export. Its scale cannot explain that height.
+    client, _ = project
     raw = (FIXTURES / "RadialBub.opju").read_bytes()
-    assert _opened_legend(project[0], raw, "Graph1")["labelspacing"] == pytest.approx(
-        # Derived from the text height that the local matplotlib and fonts measure, so it
-        # varies with the environment; the rows are drawn equally far apart.
-        1.05,
-        abs=0.03,
+    asset, page = import_origin_page(client, "rows.opju", raw)
+    manifest = _render(client, page["chart"], page["overrides"], file=asset)["manifest"]
+    elements = {e["gid"]: e for e in manifest["elements"]}
+    rows = [e for gid, e in sorted(elements.items()) if gid.startswith("axes_0.legend.texts_")]
+    size = next(f["value"] for f in rows[0]["editable"] if f["prop"] == "fontsize")
+    height_pt = 4923 * 72 / 600
+    tops = sorted(e["bbox"][1] * height_pt for e in rows)
+    assert len(tops) == 8
+    # Origin 2027 sets the rows 1.945 of their text size apart: measured on its
+    # exports of this legend at 12, 18, 24 and 32 pt with 4, 8 and 12 rows.
+    assert [(b - a) / size for a, b in zip(tops, tops[1:], strict=False)] == pytest.approx(
+        [1.945] * 7, abs=0.01
     )
+    # The same exports put the text 0.235 (margin) + 1.79 (swatch) + 0.51 (gap)
+    # of the text size from the left edge of the box.
+    left = (rows[0]["bbox"][0] - elements["axes_0.legend"]["bbox"][0]) * 6432 * 72 / 600
+    assert left / size == pytest.approx(2.535, abs=0.03)
 
 
 def test_a_box_outgrown_by_a_resaved_layer_scale_does_not_stretch_the_legend(project, monkeypatch):

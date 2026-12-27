@@ -265,5 +265,6 @@ def add_binned_points(
         ),
     )
     remember("series:" + owner, "color", record, (306, slot), "group_color")
-    remember("series:" + owner, "marker", leader, 23, "shared_marker")
+    # 雨点的 "*" 画的是八线星号，写回同一个形状
+    remember("series:" + owner, "marker", leader, 23, "shared_ray_marker")
     remember("series:" + owner, "markersize", leader, 25, "shared_points")

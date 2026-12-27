@@ -726,7 +726,7 @@ def test_3d_and_flat_axes_can_be_arranged_without_changing_the_view():
 @needs_worker
 def test_single_axes_figure_needs_a_component_that_accepts_it():
     got = _run("plan", "def solver(_): raise AssertionError()", "twin_only")
-    assert got == {"ok": False, "code": "pro_outdated"}
+    assert got == {"ok": False, "code": "too_few"}
 
 
 @needs_worker
@@ -765,7 +765,7 @@ def test_solo_checks_real_capabilities_only_for_licensed_figures(manifests, monk
     monkeypatch.setattr(
         prohost, "call", lambda *a, **k: pytest.fail("no request to an older component")
     )
-    for entitled, expected in [(False, "not_licensed"), (True, "pro_outdated")]:
+    for entitled, expected in [(False, "not_licensed"), (True, "too_few")]:
         monkeypatch.setattr(quicklayout, "licensed", lambda: entitled)
         with pytest.raises(quicklayout.QuickLayoutError) as exc:
             quicklayout.plan_figure(
@@ -2040,13 +2040,27 @@ def test_spec_safety_checks_measure_the_proposed_axes_in_the_target_frame(manife
     assert seen == [final]
 
 
-def test_shared_titles_stay_inside_when_the_whole_figure_shrinks(monkeypatch):
+@pytest.mark.parametrize("legacy", [False, True])
+def test_shared_titles_stay_inside_when_the_whole_figure_shrinks(monkeypatch, legacy):
+    """旧组件照原做法：共享标题只跟着子图走，写出的位置与从前一致（可能出框，由验收拦）。"""
     a = _grid_with_shared_titles()
     monkeypatch.setattr(quicklayoutfig, "analyze", lambda _: a)
     p = _static_panel({})
+    p.legacy = legacy
     quicklayout._carry_texts(p, [60, 54], {})
     moved = {x["gid"]: x["value"] for x in p.patches}
     assert set(moved) == {"fig.texts_0", "fig.texts_1"}
+    if legacy:
+        (w0, h0), (w, h) = a.size, (60, 54)
+        old = {m.gid: m.plot for m in a.mains}
+        new = {
+            g: [r[0] / w0 * w, r[1] / h0 * h, r[2] / w0 * w, r[3] / h0 * h] for g, r in old.items()
+        }
+        follows = dict(quicklayoutfig.follow(a, new)[1])
+        for t in a.shared:
+            raw = quicklayoutfig.anchor_for(t.rect, t.anchor, a.size, follows[t.gid], (w, h))
+            assert moved[t.gid] == raw
+        return
     for text in a.shared:
         for i, size in enumerate((60, 54)):
             start = text.rect[i]
@@ -2084,11 +2098,17 @@ def test_auto_tries_a_larger_default_for_a_cramped_subrow_only(monkeypatch, mani
 
 
 @needs_worker
-def test_initial_tick_overlap_only_suggests_a_width_to_the_solver(monkeypatch, manifests):
+@pytest.mark.parametrize("glyphs_touch", [True, False])
+def test_initial_tick_overlap_only_suggests_a_width_to_the_solver(
+    monkeypatch, manifests, glyphs_touch
+):
     monkeypatch.setattr(quicklayout, "licensed", lambda: True)
     crossing = ("axes_0.xticklabels_0", "axes_0.xticklabels_1")
     issue = quicklayout.interference.CHECK_TEXT_OVERLAP
     monkeypatch.setattr(quicklayout, "_clashes", lambda _: {(issue, crossing): 2.0})
+    monkeypatch.setattr(
+        quicklayout.textink, "clear_pairs", lambda *_: set() if glyphs_touch else {crossing}
+    )
     seen = []
 
     def measured(a, manifest, conflicts):
@@ -2111,8 +2131,11 @@ def test_initial_tick_overlap_only_suggests_a_width_to_the_solver(monkeypatch, m
             fix_spec=False,
             solver=solver,
         )
-    assert seen[0]["min_width_mm"] == 34.75
-    assert all("min_width_mm" not in ax for ax in seen[1:])
+    if glyphs_touch:
+        assert seen[0]["min_width_mm"] == 34.75
+        assert all("min_width_mm" not in ax for ax in seen[1:])
+    else:
+        assert all("min_width_mm" not in ax for ax in seen)
 
 
 @pytest.fixture
@@ -2263,3 +2286,75 @@ def inner(payload):
     assert r["out"]["panels"][0]["box"] == [1.5, 1.5, 77, 58]
     assert r["out"]["panels"][1]["box"] == [1.5, 62.5, 77, 50]
     assert [x["key"] for x in r["out"]["labels"]] == ["k1"]
+
+
+def _axes_element(gid, bbox, **more):
+    return {"gid": gid, "role": "axes", "bbox": bbox, "editable": [], **more}
+
+
+def test_older_component_keeps_previous_axis_recognition():
+    elements = [
+        _axes_element("axes_0", [0.1, 0.1, 0.35, 0.8]),
+        {"gid": "axes_1", "role": "axes3d", "bbox": [0.55, 0.1, 0.35, 0.8], "editable": []},
+        {
+            "gid": "fig.legend",
+            "role": "legend",
+            "bbox": [0.0, 0.45, 0.08, 0.1],
+            "editable": [
+                {"prop": "loc", "value": "center left"},
+                {"prop": "loc_anchor", "value": None},
+            ],
+        },
+    ]
+    manifest = {"size_mm": [180.0, 100.0], "elements": elements}
+    new = quicklayoutfig.analyze(manifest)
+    old = quicklayoutfig.analyze({**manifest, quicklayoutfig.LEGACY: True})
+    assert [m.gid for m in new.mains] == ["axes_0", "axes_1"]
+    assert [m.gid for m in old.mains] == ["axes_0"]
+    assert new.edge_legends and not old.edge_legends
+
+
+def test_older_component_keeps_previous_colorbar_room():
+    elements = [
+        _axes_element("axes_0", [0.05, 0.1, 0.35, 0.8]),
+        _axes_element("axes_1", [0.45, 0.1, 0.35, 0.8]),
+        _axes_element("axes_2", [0.85, 0.1, 0.03, 0.8], is_colorbar=True),
+        {"gid": "axes_2.colorbar", "role": "colorbar", "owner_gids": ["axes_0", "axes_1"]},
+    ]
+    a = quicklayoutfig.analyze({"size_mm": [180.0, 100.0], "elements": elements})
+    bar = a.colorbars[0]
+    left = a.mains[0]
+    assert quicklayoutfig.deco_ink(a, left)[2] < bar.ink[0]  # 只给靠色条的那一列让位
+    a.legacy = True
+    assert quicklayoutfig.deco_ink(a, left)[2] == bar.ink[2]
+
+
+@pytest.mark.parametrize(("side", "rejected"), [(14.0, True), (30.0, False)])
+def test_fixed_canvas_rejects_subplots_shrunk_beyond_reading(side, rejected):
+    def manifest(mm):
+        boxes = [
+            _axes_element(f"axes_{i}", [x, 0.2, mm / 180, mm / 150])
+            for i, x in enumerate((0.1, 0.55))
+        ]
+        return {"size_mm": [180.0, 150.0], "elements": boxes}
+
+    after = quicklayoutfig.analyze(manifest(side))
+    page = {"w": 180, "h": 150}
+    assert quicklayout._shrunk_away(manifest(44.0), after, page) is rejected
+
+
+@pytest.mark.parametrize(("caps", "why"), [({"layout_solo"}, "no_axes"), (set(), "")])
+def test_figure_without_axes_says_so_only_under_a_newer_component(monkeypatch, caps, why):
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    with pytest.raises(quicklayout.QuickLayoutError) as exc:
+        quicklayout.plan_figure(
+            _static_panel(
+                {"size_mm": [80.0, 60.0], "elements": [{"gid": "figure", "role": "figure"}]}
+            ),
+            page={"w": 210, "h": 297},
+            target="auto",
+            profile={},
+            label_pt=8,
+            pro_caps=frozenset(caps),
+        )
+    assert (exc.value.code, exc.value.why) == ("too_few", why)
