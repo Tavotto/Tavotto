@@ -116,6 +116,8 @@ previous = session.snapshot("F")
 patches = [{"gid": title.get_gid(), "prop": "text", "value": "Export title"}]
 if mode == "snapshot_original":
     patches = []
+    # 有脚本原件可比对的只有 savefig 捕获；pyplot 兜底捕获的图没有原件
+    session.capture_source["F"] = pkg.figcapture.SOURCE_SAVEFIG
 matplotlib.rcParams["svg.fonttype"] = "none"
 matplotlib.rcParams["svg.image_inline"] = False
 matplotlib.rcParams["pdf.fonttype"] = 3
