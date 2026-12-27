@@ -1382,7 +1382,7 @@ def _scaffold_fragment(
         )
         if (
             native
-            and "tick_label_arms" in model
+            and (cfg.get("grid_on_top") or "tick_label_arms" in model)
             and cfg.get("kind") not in ("ternary", "polar")
             and "depth_projection" not in cfg
             and "spatial_major_grid" not in cfg
