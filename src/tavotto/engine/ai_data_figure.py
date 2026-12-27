@@ -4150,6 +4150,34 @@ class SurveyPart(str):
     option: str
 
 
+def option_aliases(summary) -> dict[str, str]:
+    """问卷交叉表拼出来的列名里带着回答选项（单元格内容）→ 发给 AI 时的中性占位。本机与界面仍用原名；别的表是空映射。"""
+    kind = summary.frequency[:1]
+    if kind == ("cross",):
+        return {
+            name: re.sub(r" · [^·]*\(%\)$", f" · option {i} (%)", name)
+            for i, name in enumerate(summary.columns[1:], 1)
+        }
+    if kind == ("codes",):
+        return {name: f"option {i} (%)" for i, name in enumerate(summary.columns[1:], 1)}
+    return {}
+
+
+def rename_text(value, mapping: dict[str, str]):
+    """把 `mapping` 里的列名在任意 JSON 形状（含句子里）换掉。"""
+    if not mapping:
+        return value
+    if isinstance(value, str):
+        for old in sorted(mapping, key=len, reverse=True):
+            value = value.replace(old, mapping[old])
+        return value
+    if isinstance(value, dict):
+        return {rename_text(k, mapping): rename_text(v, mapping) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [rename_text(v, mapping) for v in value]
+    return value
+
+
 def frequency_table(table, spec, verify=False):
     """分类名录 → 记录数；问卷 → 各列 / 各组内的记录百分比。不去重、不补缺、不加权。父进程与脚本共用。"""
     header, rows = table[:2]

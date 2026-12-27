@@ -239,7 +239,7 @@ def _table_payload(
         col = model_mod._column(n, s.per_column[n], sample_cap)
         col.update(column_stats(values, n))
         cols.append(col)
-    return {
+    out = {
         "table": model_mod._clip(entry.path, model_mod.MAX_NAME_CHARS),
         "sheet": None if entry.sheet is None else model_mod._clip(entry.sheet, 200),
         "rows": s.row_count if s.row_count is not None else len(s.rows),
@@ -249,6 +249,7 @@ def _table_payload(
         "repeats": s.repeats,
         "columns": cols,
     }
+    return adf.rename_text(out, adf.option_aliases(values))
 
 
 def build_request(
@@ -1646,7 +1647,8 @@ def _judge(
     _add_usage(job, res)
     if not res.ok or res.value is None:
         return ("failed", res.reason or "transport")
-    return Judgement(res.value, header_row, dropped), entry, values
+    local = {neutral: real for real, neutral in adf.option_aliases(values).items()}
+    return Judgement(adf.rename_text(res.value, local), header_row, dropped), entry, values
 
 
 def _no_rows(s: adf.DataSummary) -> adf.DataSummary:
