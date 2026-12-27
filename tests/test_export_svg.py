@@ -3745,3 +3745,31 @@ def test_a_pending_style_change_never_runs_a_disk_figures_script(project, monkey
     ).get_json()
     assert body["status"] == "failed" and "awaiting recovery" in json.dumps(body), body
     assert not started
+
+
+@pytest.mark.parametrize(
+    "change", [_change_helper, _change_environment], ids=["helper", "environment"]
+)
+def test_the_next_job_reruns_after_a_change_between_jobs(project, monkeypatch, roomy, change):
+    """两个导出作业之间改了本地模块或项目环境变量：第二个作业不许接手上一个留下的会话。"""
+    client, root = project
+    (root / "helper.py").write_text("SHIFT = 1\n", encoding="utf-8")
+    (root / "data.json").write_text('{"offset": 0}', encoding="utf-8")
+    (root / "plot.py").write_text(HELPER_SCRIPT, encoding="utf-8")
+    source = run_script(client)
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    started = _one_shot_spy(monkeypatch)
+    value = spec(
+        source,
+        scope="original",
+        formats=("pdf", "svg"),
+        patches=[{"gid": "axes_0.lines_0", "prop": "color", "value": "red"}],
+    )
+    for expected in (1, 1):
+        body, _ = output(client, value)
+        assert body["status"] == "done", body
+        assert len(started) == expected
+    change(root, monkeypatch)
+    body, _ = output(client, value)
+    assert body["status"] == "done", body
+    assert len(started) == 2 and not started[0].alive()
