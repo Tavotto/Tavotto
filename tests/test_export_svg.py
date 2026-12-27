@@ -3945,13 +3945,19 @@ def test_only_a_windows_worker_inside_the_project_pins_its_folder(tmp_path, plat
     assert pool._pins_project_folder(worker, str(root), platform) is pins
 
 
-@pytest.mark.parametrize("mode, runs", [(workdir.MODE_PROJECT, 2), (workdir.MODE_SANDBOX, 1)])
+@pytest.mark.parametrize(
+    "mode, copy, runs",
+    [
+        (workdir.MODE_PROJECT, "0", 2),
+        (workdir.MODE_SANDBOX, "0", 1),
+        (workdir.MODE_PROJECT, "1", 1),
+    ],
+    ids=["project", "sandbox", "project_copy"],
+)
 def test_on_windows_a_worker_running_in_the_project_is_not_parked(
-    project, monkeypatch, roomy, mode, runs
+    project, monkeypatch, roomy, mode, copy, runs
 ):
-    monkeypatch.setenv(
-        "TAVOTTO_PROJECT_COPY", "0"
-    )  # 在副本里运行就不占着项目文件夹，不是这里要考的
+    monkeypatch.setenv("TAVOTTO_PROJECT_COPY", copy)
     client, root = project
     workdir.set_mode(root, mode)
     first, second = _two_stem_project(client, root)
