@@ -2392,7 +2392,7 @@ def _op_draw_svg(s: _State, i: int, op: dict) -> None:
     if set(op) - {"op", "svg"}:
         raise EditError("bad_op", i)
     try:
-        objs = svgdraw.to_objects(op.get("svg"), s.page)
+        objs = svgdraw.drawn_objects(op.get("svg"), s.page)
     except svgdraw.SvgDrawError as exc:
         raise EditError("bad_item", i, "svg", {"detail": exc.detail}) from None
     taken = {o.get("id") for o in s.out if isinstance(o, dict)} | s.minted
@@ -2409,7 +2409,8 @@ def _op_draw_svg(s: _State, i: int, op: dict) -> None:
         new = {**obj, "id": nid}
         if obj.get("groupId"):
             new["groupId"] = gids[obj["groupId"]]
-            new["groupNames"] = {gids[g]: n for g, n in obj["groupNames"].items()}
+            if names := obj.get("groupNames"):
+                new["groupNames"] = {gids[g]: n for g, n in names.items()}
             if obj.get("groupPath"):
                 new["groupPath"] = [gids[g] for g in obj["groupPath"]]
         s.out.append(new)
@@ -2496,7 +2497,8 @@ def _land_revision(s: _State, i: int, k: int, live: list[dict], got: dict) -> No
             real[g["id"]] = (
                 known if known in taken else _mint(s, i, f"revise_group{k}", g["path"], 0, "g")
             )
-            names.setdefault(real[g["id"]], leaf)
+            if not leaf.startswith(agentobjects.UNNAMED_GROUP):
+                names.setdefault(real[g["id"]], leaf)
         for local, obj in zip((o["id"] for o in fresh), checked["objects"]):
             nid = _mint(s, i, f"revise{k}", [local], 0, _TYPE_PREFIX.get(obj["type"], "o"))
             path = [real[g] for g in _gid_path(obj)]

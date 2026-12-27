@@ -103,6 +103,8 @@ LEGEND_INSIDE = (
 )
 #: 轴内放不下时放到坐标轴外上方：图例左下角对着坐标轴左上角往上 0.02 个轴高（轴分数坐标）
 LEGEND_OUTSIDE_ANCHOR = [0.0, 1.02]
+#: 图例哪儿都放不下时，那几行图框依次加高到几倍再排
+LEGEND_ROOM_STEPS = (1.08, 1.2, 1.35)
 
 
 class QuickLayoutError(Exception):
@@ -1289,6 +1291,32 @@ def _source_axes(p: Panel, a: quicklayoutfig.Analysis, target: float) -> dict[st
     return sizes
 
 
+def _legend_rows(
+    bad: list[dict], grid: dict | None, refs: dict[str, Panel]
+) -> tuple[list[float], set[int]] | None:
+    """这一轮没过的只有「图例压着数据」时：各行图框的高度（mm）与压着的图在哪几行；别的问题、认不出行高都给 `None`。"""
+    over = [b for b in bad if b["metric"] == "legend_overlap"]
+    if not over or not grid or not _negligible([b for b in bad if b not in over]):
+        return None
+    try:
+        cells = {ref: int(rc[0]) for ref, rc in grid["cells"].items()}
+        spans = {ref: int(rc[0]) for ref, rc in (grid.get("spans") or {}).items()}
+        heights = [0.0] * int(grid["rows"])
+        for ref, row in cells.items():
+            if spans.get(ref, 1) == 1:
+                heights[row] = max(heights[row], float(refs[ref].box[3]))
+        keys = {b["ref"] for b in over}
+        short = {
+            r
+            for ref, row in cells.items()
+            if refs[ref].key in keys
+            for r in range(row, row + spans.get(ref, 1))
+        }
+    except (KeyError, TypeError, ValueError, IndexError, AttributeError):
+        return None
+    return (heights, short) if short and all(h > 0 for h in heights) else None
+
+
 def _box_rect(p: Panel) -> list[float]:
     axes = _main_axes(p.manifest or {})
     return (
@@ -1913,14 +1941,23 @@ def plan(
         return False
 
     spec_done: dict[str, list] = {}
+    room: tuple[list[float], set[int]] | None = None  # 只差图例没处放时，哪几行该加高
     max_h = _page_height_limit(profile, tw)
 
     clearance: dict[str, list[float]] = {}
     rewound = False
 
-    def attempt(cols: int | None, do_spec: bool, auto: bool = False, *, increasing=False):
+    def attempt(
+        cols: int | None,
+        do_spec: bool,
+        auto: bool = False,
+        rows_mm: list[float] | None = None,
+        *,
+        increasing=False,
+    ):
         """按给定列数跑到收敛 / 停滞，返回最好的一轮 `((不合格?, 差多少), 没过的条目, 标签, 网格, {key: (覆盖, 摆放)})`。"""
-        nonlocal intent_info, spec_changed, rewound
+        nonlocal intent_info, spec_changed, rewound, room
+        room = None
         labels: list[dict] = []
         best = None
         stalled = 0
@@ -1939,7 +1976,7 @@ def plan(
                     # 加列时只试尚未量过的列数，防止把同一个超高的版面反复交给宿主。
                     **({"min_columns": cols} if increasing and modern else {}),
                     "canvas": canvas,
-                    "ratios": _clean_ratios(ratios),
+                    "ratios": {"rows_mm": rows_mm} if rows_mm else _clean_ratios(ratios),
                     **({"height_limit_mm": max_h} if source_plots and canvas == "fit" else {}),
                     # 张数填不满网格时每行各自撑满栏宽（ADR 0199 2026-12-14 修订）：用户没指定列数、或自动减 / 加列数重排
                     # （此时列数只是「每行至多几张」）才带；用户自己指定的列数不带，组件照旧。旧组件不认这个字段 = 照旧排
@@ -2083,6 +2120,8 @@ def plan(
             # 先看合不合格、再看稳不稳、再看差多少：合格线按指标各有容差（间距差 0.2 mm 合格、对齐差 0.04 mm 不合格），只比总分会把合格的一轮扔掉；
             # 合格但还在漂的一轮比不上合格且稳的（再点一次一键排版会再变）；都在漂时「漂得少」算有进展，不被当成停滞
             failed = bool(bad) and not _negligible(bad)
+            # 看最近一轮：第 1 轮还没对齐轴线，图例没压着不算数，排名却可能把它当最好的
+            room = _legend_rows(bad, grid, refs) if failed and not squeezed() else None
             rank = (failed, not failed and not stable, _badness(bad), move)
             if best is None or _better(rank, best[0]):
                 best = (
@@ -2147,11 +2186,53 @@ def plan(
                 bad.append({"metric": CROWDED, "ref": p.key})
         return result
 
+    def page_height() -> float:
+        """页高 = 最低的文字外沿 + 留白（含原地不动的固定盒子）；热态停在哪一轮就按哪一轮量。"""
+        bottoms = [_page_rect(p, _ink(p.manifest or {}))[3] for p in panels]
+        bottoms += [f["box"][1] + f["box"][3] for f in fixed]
+        return max(bottoms) + padding
+
+    def settle(cols: int | None, do_spec: bool, auto: bool = False, *, increasing=False):
+        """排一次；只差「图例压着数据、哪儿都放不下」时，把那几行加高一点再排：差一两毫米不该换来更少的列或整页拒绝。
+
+        压没压仍由 `check` 判，加高后还压就原样交回（热态也退回不加高的那份）。加高不许把本来没超上限的页撑过上限。
+        用户定过行高、画布或列宽比例时不替他改；子图已经挤得太窄时加高没有用。"""
+        got = attempt(cols, do_spec, auto, increasing=increasing)
+        if canvas != "fit" or ratios or room is None or not got[0][0]:
+            return got
+        heights, short = room
+        # 不加高就已经超上限（一列叠很多张）的页本来就超了，不拿它当理由拒绝
+        limit = math.inf if page_height() > max_h else max_h
+        for k in LEGEND_ROOM_STEPS:
+            _each(panels, rewind, bind)
+            taller = [round(h * k, 4) if r in short else h for r, h in enumerate(heights)]
+            try:
+                again = attempt(
+                    cols,
+                    fix_spec and len(spec_done) < len(panels),
+                    auto,
+                    taller,
+                    increasing=increasing,
+                )
+            except QuickLayoutError as exc:
+                if exc.code not in ("invalid_plan", "page_too_small"):
+                    raise
+                break
+            if page_height() > limit:
+                break
+            if not again[1] or _negligible(again[1]):
+                return again
+        for p in panels:  # 加高也没救：热态退回 `got` 那一份，后面的报错按它判
+            patches, box = got[4][p.key]
+            p.patches, p.box = list(patches), list(box)
+        _each(panels, lambda p: _render(p, p.patches), bind)
+        return got
+
     first_error: QuickLayoutError | None = None
     best = None
     tried = columns
     try:
-        best = check_singles(attempt(columns, fix_spec))
+        best = check_singles(settle(columns, fix_spec))
     except QuickLayoutError as exc:
         if exc.code not in ("invalid_plan", "page_too_small"):
             raise
@@ -2160,12 +2241,6 @@ def plan(
     may_reduce = columns is None and canvas == "fit" and not ratios and not intent
     reduced: int | None = None
     used: tuple[int | None, bool] = (columns, False)  # 最后采用的那一版是按几列排的
-
-    def page_height() -> float:
-        """页高 = 最低的文字外沿 + 留白（含原地不动的固定盒子）；热态停在哪一轮就按哪一轮量。"""
-        bottoms = [_page_rect(p, _ink(p.manifest or {}))[3] for p in panels]
-        bottoms += [f["box"][1] + f["box"][3] for f in fixed]
-        return max(bottoms) + padding
 
     def restore(kept) -> None:
         for p in panels:
@@ -2183,7 +2258,7 @@ def plan(
         for cols in range(tried - 1, 0, -1):
             rewind_all()
             try:
-                got = check_singles(attempt(cols, fix_spec and len(spec_done) < len(panels), True))
+                got = check_singles(settle(cols, fix_spec and len(spec_done) < len(panels), True))
             except QuickLayoutError as exc:
                 if exc.code not in ("invalid_plan", "page_too_small"):
                     raise
@@ -2220,7 +2295,7 @@ def plan(
             rewind_all()
             try:
                 got = check_singles(
-                    attempt(cols, fix_spec and len(spec_done) < len(panels), True, increasing=True)
+                    settle(cols, fix_spec and len(spec_done) < len(panels), True, increasing=True)
                 )
             except QuickLayoutError as exc:
                 if exc.code not in ("invalid_plan", "page_too_small"):
@@ -2348,7 +2423,7 @@ def plan(
         for cols in range(layoutintent.grid_columns(grid) - 1, 0, -1):
             rewind_all()
             try:
-                got = attempt(cols, fix_spec and len(spec_done) < len(panels), True)
+                got = settle(cols, fix_spec and len(spec_done) < len(panels), True)
             except QuickLayoutError as exc:
                 if exc.code not in ("invalid_plan", "page_too_small"):
                     raise

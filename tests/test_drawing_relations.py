@@ -71,6 +71,11 @@ def inspect(text):
         ("→", arrow(both=True), "terminal"),
         ("↔", TWO, None),
         ("⇌", TWO, None),
+        ("→", TWO, "reversed"),
+        ("→", arrow(97, 23, 28) + arrow(y=32), "reversed"),
+        ("→", arrow(y=28) + arrow(y=32), None),
+        ("→", arrow() + arrow(57, 42, 24), None),
+        ("→", arrow() + arrow(97, 54, 24), None),
         ("↔", arrow(both=True), None),
         ("⇌", arrow(), "terminal"),
         ("↔", arrow(97, 23), "terminal"),
@@ -366,7 +371,13 @@ def test_reference_qualifications_are_present_in_both_passes():
 
 @pytest.mark.parametrize(
     ("token", "body", "issue"),
-    [("⊣", STOP, None), ("—", PLAIN, None), ("↔", TWO, None), ("—", arrow(), "terminal")],
+    [
+        ("⊣", STOP, None),
+        ("—", PLAIN, None),
+        ("↔", TWO, None),
+        ("→", TWO, "reversed"),
+        ("—", arrow(), "terminal"),
+    ],
 )
 def test_edit_drawing_uses_the_same_relations_as_first_draw(token, body, issue):
     # 实际原生稿的箭头头是 data-head-end，不是合并前的三角形。
@@ -382,7 +393,7 @@ def test_edit_drawing_uses_the_same_relations_as_first_draw(token, body, issue):
     draft = svgrevise.write(objects, PAGE, None, tag)
     listed = [f"1 | Reduced {token} Oxidized | {LABEL}"]
     (row,) = svgrevise.shown_links(draft, listed, PAGE)
-    assert (row["symbol"], row["issue"]) == (token, issue)
+    assert (row.get("symbol", "→"), row["issue"]) == (token, issue)
     assert row["boxes"]
 
 
@@ -682,3 +693,73 @@ def test_a_routed_or_forked_arrow_is_not_called_backward(body):
 def test_an_arrowhead_under_a_blunt_or_undirected_relation_is_reported(symbol, extra):
     body = (STOP if symbol == "⊣" else PLAIN) + arrow(97, 23, 40) + extra
     assert inspect(sample(symbol, body))[1]["issue"] == "terminal"
+
+
+def test_a_second_return_path_on_a_one_way_step_needs_review_even_if_the_caption_stays():
+    _, initial = inspect(sample("→", arrow()))
+    changed, shown = inspect(sample("→", TWO))
+    assert shown["issue"] == "reversed" and "画反" in changed["problem"]
+    assert drawlinks.worse([initial], [shown])
+    assert drawlinks.worse([initial], [shown], {1: True})
+    _, fixed = inspect(sample("⇌", TWO))
+    assert not drawlinks.worse([shown], [fixed])
+
+
+@pytest.mark.parametrize("token", ["→", "⇌", "↔"])
+def test_complete_opposing_paths_may_share_the_label_but_not_a_one_way_claim(token):
+    # 上下两支箭头各有自己的 data-link，第二支放在带变换的组里。
+    text = svg(
+        mark(arrow(y=28)),
+        "<g transform='translate(120 0) scale(-1 1)'>" + mark(arrow(y=32)) + "</g>",
+        desc=f"1 | Reduced {token} Oxidized | {LABEL}",
+    )
+    _, shown = inspect(text)
+    assert len(shown["boxes"]) == 2
+    assert shown["issue"] == ("reversed" if token == "→" else None)
+
+
+@pytest.mark.parametrize(
+    "nodes,desc,extra,issue",
+    [
+        (NODES, "Reduced → Reduced", "", None),
+        (NODES, "Reduced → -", "", "reversed"),
+        (NODES, "- → Oxidized", "", "reversed"),
+        (NODES, "Reduced → Oxidized", "<circle cx='60' cy='30' r='1.5'/>", "reversed"),
+        (
+            "<g id='Reduced'><rect x='0' y='10' width='120' height='40'/></g>"
+            "<g id='Oxidized'><circle cx='105' cy='30' r='6'/></g>",
+            "Reduced → Oxidized",
+            "",
+            None,
+        ),
+    ],
+)
+def test_loops_overlaps_and_a_single_known_end_around_two_opposite_arrows(
+    nodes, desc, extra, issue
+):
+    _, shown = inspect(svg(mark(TWO + extra), nodes=nodes, desc="1 | " + desc + " | note"))
+    assert shown["issue"] == issue
+
+
+# 借线用例取自 #3652（合并提交 b4b67f3ebd）。
+#: 原线原样留在一个普通组里（不在 `defs`），再用 `<use>` 把它引回原地、挂到判为正确的编号上。
+ASIDE = f"<g id='Kept' transform='translate(0 40)'>{BACK}</g>"
+BORROWED = ASIDE + mark("<use href='#Kept' y='-40'/>", n=1)
+
+
+def test_a_line_borrowed_from_outside_defs_is_still_recognised():
+    before = paired()
+    hidden = before.replace(mark(BACK, n=2), BORROWED).replace(
+        "\n2 | Oxidized → Reduced | dark", ""
+    )
+    _, by_number = svgdraw.link_traces(hidden, PAGE)
+    assert len(by_number[1]) >= 2, "借来的那根线量不出来，就认不出它是被否掉的那根"
+    assert cp._links_worse(before, hidden, PAGE, {1: True, 2: False})
+
+
+def test_a_defs_inside_the_linked_group_does_not_silence_the_check():
+    """单拎一段落图时，组里自带的 `<defs>` 抄两份会因 id 重复整段读不进来，反着画也查不出。"""
+    dot = "<defs><circle id='Dot' r='1'/></defs>"
+    text = svg(mark(dot + arrow(97, 23)))
+    reported, shown = inspect(text)
+    assert shown["issue"] == "reversed" and reported["problem"] and shown["boxes"]
