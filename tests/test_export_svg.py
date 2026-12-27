@@ -23,6 +23,7 @@ from tavotto.engine import (
     patchspec,
     pool,
     project_watch,
+    runtimeasset,
     svgstore,
     svgtextstore,
 )
@@ -3014,3 +3015,42 @@ def test_reopened_eps_still_exports_with_matplotlibs_own_ticks(project, witness)
     body, outputs = output(client, value)
     assert body["status"] == "done", body
     assert _eps_text(body, outputs["eps"]).startswith(b"%!PS-Adobe")
+
+
+def _mark_descriptor_native(root, source):
+    """把物化描述符改记成 native（`tavotto run` 在用户自己终端里画出的那一档）。"""
+    path = runtimeasset.cache_dir(root, source) / "metadata.json"
+    meta = json.loads(path.read_text(encoding="utf-8"))
+    meta["descriptor"]["execution_profile"] = "native"
+    path.write_text(json.dumps(meta), encoding="utf-8")
+    assert m.engine_enginesession.profile_of(str(root), source) == "native"
+
+
+@pytest.mark.parametrize("language", ["native", "r"])
+def test_eps_replay_from_a_disk_original_never_runs_native_or_r(project, monkeypatch, language):
+    """磁盘原件那条分支同一道资格检查：native 图与 R 脚本不替用户执行，也不拿 Python worker 去跑 `.r`。"""
+    client, root = project
+    source = run_script(client)
+    _run_script_on_disk(root)
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    if language == "native":
+        _mark_descriptor_native(root, source)
+    else:
+        (root / "plot.r").write_text('pdf("F.pdf")\nplot(1)\ndev.off()\n', encoding="utf-8")
+        registry = json.loads((root / "tavotto_registry.json").read_text(encoding="utf-8"))
+        registry["scripts"] = {"plot.r": registry["scripts"]["plot.py"]}
+        (root / "tavotto_registry.json").write_text(json.dumps(registry), encoding="utf-8")
+    m.reset_projects()
+    m.open_project(str(root))
+    started = []
+
+    def record(script, *args, **kwargs):
+        started.append(script)
+        raise AssertionError("ran without permission")
+
+    monkeypatch.setattr(pool, "one_shot", record)
+    monkeypatch.setattr(pool, "get", record)
+    body, outputs = output(client, spec("F.pdf", scope="original", formats=("pdf", "eps")))
+    assert outputs["pdf"]["status"] == "done", body
+    assert outputs["eps"]["status"] == "failed", body
+    assert started == []

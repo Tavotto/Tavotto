@@ -8864,6 +8864,22 @@ def _original_eps_result(path: Path, disk_figure=None):
 _EPS_REPLAY_LOCK = threading.Lock()
 
 
+def _eps_replay_may_run(root: str, script: str, asset_ids: list[str]) -> bool:
+    """EPS 重放能不能替用户跑这个脚本——两条分支（runtime 素材 / 磁盘原件）同一道检查。
+
+    只跑 safe 档的 Python：`.r` 不交给 Python worker；描述符记着 native 的图（用户自己终端里画的，
+    ADR 0021；与渲染路由同一个出处 `enginesession.profile_of`）绝不替用户执行；源码样式事务待恢复时不跑。
+    """
+    return (
+        Path(script).suffix.lower() != ".r"
+        and all(
+            engine_enginesession.profile_of(root, asset_id) == engine_enginesession.PROFILE_SAFE
+            for asset_id in asset_ids
+        )
+        and not engine_scriptstyle.pending(Path(root), script)
+    )
+
+
 @contextlib.contextmanager
 def _eps_replay_session(job, rel_id: str, artifact_source=None):
     """给 EPS 起一个**一次性** worker 跑一遍脚本，回 `(worker, stem, script)`；不该跑的回 `None`。
@@ -8873,23 +8889,30 @@ def _eps_replay_session(job, rel_id: str, artifact_source=None):
     不挤掉用户开着的图，也不让别的面板保存的版本失效。作业取消时当场硬杀。
     """
     root = str(require_project())
-    if engine_runtimeasset.is_runtime_id(rel_id):
+    runtime = engine_runtimeasset.is_runtime_id(rel_id)
+    if runtime:
         info = _resolve_runtime_asset(rel_id)
-        if (
-            info is None
-            or Path(info["script"]).suffix.lower() == ".r"
-            or engine_enginesession.profile_of(root, rel_id) != engine_enginesession.PROFILE_SAFE
-            or engine_scriptstyle.pending(Path(root), info["script"])
-        ):
-            yield None
-            return
-        stem, run = info["stem"], engine_runtimeasset.run_selection(root, info)
+        stem = info["stem"] if info is not None else ""
     else:
         stem, info = _disk_panel(safe_resolve(rel_id))
-        if info is None:
-            yield None
-            return
-        run = _disk_panel_run(info["script"])
+    if info is None:
+        yield None
+        return
+    run = None if runtime else _disk_panel_run(info["script"])
+    # 磁盘原件自己没有档位记录：看同一张图（脚本 + stem，含当前运行配置那份）的物化描述符
+    asset_ids = (
+        [rel_id]
+        if runtime
+        else [
+            engine_figcapture.runtime_asset_id(info["script"], stem, config)
+            for config in ("", run.config_id if run is not None else "")
+        ]
+    )
+    if not _eps_replay_may_run(root, info["script"], asset_ids):
+        yield None
+        return
+    if runtime:
+        run = engine_runtimeasset.run_selection(root, info)
     while not _EPS_REPLAY_LOCK.acquire(timeout=0.2):
         job.check_cancelled()
     try:
