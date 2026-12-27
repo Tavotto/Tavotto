@@ -37,6 +37,48 @@ def drawn_like(chart, like):
         {k: v for k, v in a.items() if k != "tick_label_shift" or k in stored_axes.get(a["id"], a)}
         for a in model["axes"]
     ]
+    for axis in model["axes"]:
+        projection = axis.get("depth_projection", {})
+        stored = stored_axes.get(axis["id"], {}).get("depth_projection", {})
+        if "front_ticks" in projection.get("camera", {}) and "front_ticks" not in stored.get(
+            "camera", {}
+        ):
+            camera = {k: v for k, v in projection["camera"].items() if k != "front_ticks"}
+            axis["depth_projection"] = {**projection, "camera": camera}
+        if "edges" in projection and any(
+            "label_shift_em" in edge for edge in projection["edges"].values()
+        ):
+            old = stored.get("edges", {})
+            edges = {
+                side: {
+                    k: v for k, v in edge.items() if k != "label_shift_em" or k in old.get(side, {})
+                }
+                for side, edge in projection["edges"].items()
+            }
+            axis["depth_projection"] = {**axis["depth_projection"], "edges": edges}
+        title = "xlabel_tick_clearance"
+        if "lift_em" in axis.get(title, {}) and "lift_em" not in stored_axes.get(
+            axis["id"], {}
+        ).get(title, {}):
+            axis[title] = {k: v for k, v in axis[title].items() if k != "lift_em"}
+    for axis in model["axes"]:
+        stored = stored_axes.get(axis["id"], {}).get("tick_marks", {})
+        marks = axis.get("tick_marks", {})
+        # 有轴对象的层，至少一组刻度线带颜色；只看单组会错认没记颜色的那一组。
+        thin = {
+            k
+            for k, v in marks.items()
+            if "width" in v
+            and "width" not in stored.get(k, v)
+            and not any("color" in m for m in marks.values())
+        }
+        if thin:
+            # 早先没给无轴对象的刻度线读线宽的归档，仍按默认线宽重读；来自轴对象
+            # 的线宽要照实读回（可能是刚写进副本的新值）。
+            axis["tick_marks"] = {
+                k: {n: x for n, x in v.items() if n != "width" or k not in thin}
+                for k, v in marks.items()
+            }
     if "long_minus" not in like:
         # 那时曲面、环形色标的负号不跟页面开关走：按归档自己存的写法。
         model["series"] = copy.deepcopy(model["series"])
@@ -69,6 +111,8 @@ class _Standalone:
     native_band_opacity: bool = True
     native_plot_order: bool = True
     native_symbols: bool = True
+    native_pen_floor: bool = True
+    native_key_margins: bool = True
     native_frame: bool = True
     native_vertex_titles: bool = True
 
@@ -93,14 +137,21 @@ class ReadOptions(_Standalone):
     native_worksheet_titles: bool = True
     native_ternary_grid: bool = True
     native_base_ticks: bool = True
+    native_front_ticks: bool = True
+    native_depth_label_shift: bool = True
     native_title_alignment: bool = True
     native_edge_lengths: bool = True
     native_mean_lines: bool = True
+    native_dash_strokes: bool = True
     native_identity_line: bool = True
     native_power_guides: bool = True
     native_panel_layout: bool = True
     native_group_pens: bool = True
     archived_scatter_defaults: bool = False
+    # 旧导入把实心星按八线星号的几何画；新导入的实心星几何宽高不等
+    archived_star_rays: bool = False
+    # 旧导入的星号序列没有实测几何，重放时不补
+    archived_bare_star: bool = False
     native_column_bodies: bool = True
     native_far_axes: bool = True
     # Each of these changed what an archived page looks like; see drawing_options.
@@ -125,6 +176,7 @@ class ReadOptions(_Standalone):
     native_spatial_grid: bool = True
     native_spatial_ticks: bool = True
     native_floor_axes: bool = True
+    native_floor_frames: bool = True
     native_worksheet_legends: bool = True
     native_ylabel_layout: bool = True
     native_colorbar_style: bool = True
@@ -142,9 +194,18 @@ class ReadOptions(_Standalone):
     native_angular_ticks: bool = True
     native_angular_rim: bool = True
     native_data_on_top: bool = True
+    native_clip_data: bool = True
+    native_grid_on_top: bool = True
     native_radial_grid: bool = True
+    native_outer_ticks: bool = True
+    native_label_box: bool = True
+    native_stroked_heads: bool = True
+    native_cell_strokes: bool = True
+    native_interval_pens: bool = True
+    native_flat_ramps: bool = True
     native_profile_means: bool = True
     native_waterfall_planes: bool = True
+    native_depth_plane: bool = True
     legacy_caption_mode: str | None = None
 
     def for_composite(self):
@@ -199,6 +260,7 @@ def drawing_options(displayed, today):
 
 def annotation_options(model):
     """The fresh verification render keeps only the archived annotation bindings."""
+    series = model.get("series", ())
     polar = [ax["polar"] for ax in model["axes"] if "polar" in ax]
     # A caption filled from the worksheet never records its line advance.
     notes = [
@@ -214,8 +276,23 @@ def annotation_options(model):
         native_angular_ticks=any("angular_ticks" in p for p in polar),
         native_angular_rim=any("rim" in p.get("angular_ticks", {}) or "rulers" in p for p in polar),
         native_radial_grid=any("radial_grid" in p for p in polar),
-        native_profile_means=any(s["id"] == "profile_means" for s in model.get("series", ())),
+        native_outer_ticks=any("angular_rim" in p for p in polar),
+        native_label_box=any("label_box" in p for p in polar),
+        native_stroked_heads=any("filled_head" in s.get("event_span", {}) for s in series),
+        native_interval_pens=not any(
+            {"baseline_column", "bar_volume"} <= s.keys()
+            and s.get("style", {}).get("edgecolor") == "none"
+            for s in series
+        ),
+        # An earlier reader kept the ramp of every direction.
+        native_flat_ramps=not any("bar_gradient" in s for s in series),
+        native_cell_strokes=any(
+            "edge_segments" in s.get("image_spec", {}).get("cell_groups", {}) for s in series
+        ),
+        native_profile_means=any(s["id"] == "profile_means" for s in series),
         native_data_on_top=any("data_on_top" in ax for ax in model["axes"]),
+        native_clip_data=any("clip_data" in ax for ax in model["axes"]),
+        native_grid_on_top=any("grid_on_top" in ax for ax in model["axes"]),
     )
 
 
@@ -335,12 +412,24 @@ def _source_options(embedded):
     # A hatch on one layer proves nothing about another layer's brushes.
     # Only restore the width record on a leader if a member used its pen.
     width_owners = {s.get("style_sources", {}).get("linewidth") for s in bars}
+    stars = [
+        m
+        for s in series
+        for m in s.get("marker_geometry", ())
+        if m["shape"] == "*" and "stem_bounds" not in m
+    ]
     return dict(
         **annotation_options(model),
         # Old panels could expose a sample box as a note. Match it when
         # locating source fields, never when verifying a freshly opened copy.
         saved_sample_notes=frozenset(
             t["text"].replace("\r\n", "\n") for t in texts if r"\l(" in t.get("text", "")
+        ),
+        archived_star_rays=bool(stars) and all(m["width"] == m["height"] for m in stars),
+        archived_bare_star=any(
+            s.get("style", {}).get("marker") == "*"
+            and not any(m["shape"] == "*" for m in s.get("marker_geometry", ()))
+            for s in series
         ),
         saved_table_columns={tuple(t["columns"]) for t in model.get("tables", ())},
         archived_report_labels=any("number_format" not in t for t in model.get("tables", ())),
@@ -378,6 +467,14 @@ def _axis_options(axes, texts):
         if ax.get("depth_projection", {}).get("camera")
     ]
     return dict(
+        native_depth_label_shift=any(
+            "label_shift_em" in edge
+            for ax in axes
+            for edge in ax.get("depth_projection", {}).get("edges", {}).values()
+        ),
+        # 只有开着该项的页面才写这个键；没有它的存档按正放的字重读。
+        native_depth_plane=any("labels_in_plane" in ax.get("depth_projection", {}) for ax in axes),
+        native_front_ticks=any("front_ticks" in camera for camera in cameras),
         # Earlier layouts omitted dormant grids; visible native lines still have to agree.
         hidden_grids="gridlines" in first,
         decimal_axes=first.get("decimal_exponents", {}),
@@ -394,6 +491,8 @@ def _axis_options(axes, texts):
             for name, group in first.get("tick_marks", {}).items()
         ),
         native_mean_lines="mean_lines" in keys,
+        # Earlier layouts scaled every dash by the pen width.
+        native_dash_strokes=bool(keys & {"grid_dash_stroke", "reference_dash_stroke"}),
         native_identity_line="identity_line" in keys,
         native_power_guides="power_guides" in keys,
         native_panel_layout="bound_guides" in keys
@@ -402,6 +501,7 @@ def _axis_options(axes, texts):
         native_spatial_grid="spatial_major_grid" in keys
         or any("z_major" in ax.get("gridlines", {}) for ax in axes),
         native_floor_axes=any("floor_axes" in camera for camera in cameras),
+        native_floor_frames=any("frame" in camera.get("floor_axes", {}) for camera in cameras),
         native_spatial_ticks=any("spatial_ticks" in camera for camera in cameras),
         native_spatial_titles="spatial_titles" in keys,
         native_band_end_labels="band_end_labels" in keys,
@@ -438,9 +538,11 @@ def _axis_options(axes, texts):
         native_top_title_spacing="top_xlabel_layout" in keys,
         native_title_spacing="xlabel_tick_clearance" in keys,
         native_plot_order="series_order" in keys,
-        # 没存底面填色的瀑布图面板按原样重读
+        # 底面填色和页面虚线笔一起加入瀑布图；两样都没有的面板按原样重读
         native_waterfall_planes=not any(
-            "camera" not in ax["depth_projection"] and "floor_fill" not in ax["depth_projection"]
+            "camera" not in ax["depth_projection"]
+            and "floor_fill" not in ax["depth_projection"]
+            and "grid_dash_stroke" not in ax
             for ax in axes
             if "depth_projection" in ax
         ),
@@ -461,6 +563,11 @@ def archive_options(embedded, displayed):
         **_source_options(embedded),
         **_axis_options(displayed["axes"], texts),
         native_cartesian_scale=True,
+        # Text legends always had their margin; other keys gained it later.
+        native_key_margins=any(
+            leg.get("frame_outset") and "label_metrics" not in leg
+            for leg in embedded["binding"].get("legend", ())
+        ),
         # 更早导入的分类极坐标层没有套用层缩放，重读时照旧。
         native_polar_scale=any(
             {"layer_scale", "category_rim"} & a.get("polar", {}).keys() for a in displayed["axes"]
@@ -477,6 +584,9 @@ def archive_options(embedded, displayed):
             if (spec := s.get("image_spec"))
         ),
         native_row_positions=any("row_x_start" in s for s in series),
+        native_pen_floor=any(
+            "min_stroke" in mark for s in series for mark in s.get("marker_geometry", ())
+        ),
         native_column_widths=any("bar_width_fraction" in s.get("style", {}) for s in series),
         native_column_bodies=any(
             s["kind"] == "bar" and "visible" in s.get("style", {}) for s in series
@@ -526,7 +636,7 @@ def archived_curve_styles(fields, layout, model, archived):
         style = dict(current.get("style", {}))
         prior = old.get("style", {})
         field = fields.get((owner, "marker"))
-        if field and field[2] == "group_marker" and not field[1][1].activate:
+        if field and field[2] in ("group_marker", "ray_group_marker") and not field[1][1].activate:
             for code in (6, 7, 8):
                 if (
                     style.get("marker") == origingroupstyle.GROUP_SYMBOLS[code]
@@ -604,6 +714,12 @@ def _legend_layout(leg, previous, displayed, boxes):
         and previous.get("handle_height") == displayed.get("handle_height") == _TEXT_LINE_KEY
     ):
         updates["handle_height"] = height
+    # How a key is painted follows the panel: offer it where the saved one predates it.
+    updates.update(
+        (k, leg[k])
+        for k in ("sample_ink", "row_offset", "sample_box")
+        if k in leg and k not in previous and k not in displayed
+    )
     return updates
 
 
@@ -695,6 +811,9 @@ class ArchivedPage:
                 restored[field] = old[field]
             else:
                 restored.pop(field, None)
+        for added in ("sample_ink", "row_offset", "sample_box"):
+            if added not in old and added not in self.displayed.get(key, {}):
+                restored.pop(added, None)
         if key in self.metric_ids:
             restored.pop("label_metrics", None)
         return restored

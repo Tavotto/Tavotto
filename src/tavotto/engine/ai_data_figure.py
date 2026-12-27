@@ -344,6 +344,8 @@ class ColumnSummary:
 
 #: 分组列：不同取值个数的上限（>12 个取值的类别列不当分组，多半是标签 / 名字）
 MAX_GROUP_LEVELS = 12
+#: 出图时一列最多分几组（`ai_data_recipe.MAX_GROUP_LEVELS` 就是它）
+RECIPE_GROUP_LIMIT = 8
 
 #: 「水平很多的分组列」（`many_levels`，ADR 0178 修订 2026-12-03）：不同取值个数的硬上限。再多的文字列（样品编号、文件名一类）不当分组，也不给子集选择。
 MAX_MANY_LEVELS = 200
@@ -5804,6 +5806,28 @@ def _summarize_book(
             raise exc from None
 
 
+def clock_columns(rows, cycles):
+    """只有钟点的轮次表里，哪几列是条件、哪几列像测量值（都按列号）。条件列：每一轮里取值不变、轮与轮之间有别。
+    测量值：多数行取值互不相同，且不是等步长递增的序号 / 累计时间。别的（标记、重复使用的设定值）两样都不算。
+    """
+    steady, results = [], []
+    for j in range(1, len(rows[0])):
+        values = [parse_cell(r[j])[1] for r in rows]
+        within = {}
+        for cycle, value in zip(cycles, values):
+            within.setdefault(cycle, set()).add(value)
+        distinct = len(set(values))
+        if distinct > 1 and all(len(found) == 1 for found in within.values()):
+            steady.append(j)
+        elif distinct * 2 > len(values):
+            step = values[1] - values[0]
+            if step <= 0 or any(
+                not math.isclose(b - a, step, rel_tol=1e-8) for a, b in zip(values, values[1:])
+            ):
+                results.append(j)
+    return steady, results
+
+
 def clock_table(table, mode):
     """只按原行序读完整的等间隔日内网格。缺一行、日期倒退、钟点错位都不补。
     calendar：工作簿的日期与一天的小数部分。cycles：没有日期的 H:00 列，不虚构日期或实验分组。
@@ -5843,7 +5867,15 @@ def clock_table(table, mode):
         out.append([str(hour), *r[1:], f"#{i * step // 24 + 1}"])
     if len(rows) * step % 24 or not 2 <= len(rows) * step // 24 <= 8:
         raise ValueError("incomplete cycles")
-    return [*header, header[0] + " · #"], out
+    steady, results = clock_columns([r[:-1] for r in out], [r[-1] for r in out])
+    if not results:
+        raise ValueError("no measurement")
+    if not steady:
+        return [*header, header[0] + " · #"], out
+    # 有条件列：轮次就是这个条件，不另编号。多于一个、或不是整数编码时分不清按哪个分组，照原样读。
+    if len(steady) > 1 or any(not parse_cell(r[steady[0]])[1].is_integer() for r in out):
+        raise ValueError("cycle steady")
+    return header, [r[:-1] for r in out]
 
 
 def _clock_mode(header, *, workbook):
@@ -5914,6 +5946,22 @@ def _binned_uncertainty(header, rows, per):
             return ()
         last = x
     return ((error, value),)
+
+
+def _cycles_keep_apart(header, rows, parse) -> bool:
+    """省掉轮次号的读法只在条件列与钟点都接得住分组时用；否则不同条件或时刻会被悄悄并成均值。补了轮次号的读法不受此限。"""
+    if header[-1] == header[0] + " · #":
+        return True
+    hours = [int(r[0]) for r in rows]
+    cycles, n = [], 0
+    for i, hour in enumerate(hours):
+        n += bool(i and hour <= hours[i - 1])
+        cycles.append(n)
+    steady, _results = clock_columns(rows, cycles)
+    probe = _summarize(
+        [header, *rows], path_name="", sha256="", size=0, parse=parse, fill_once=False
+    )
+    return header[steady[0]] in probe.numcat and len(set(hours)) <= RECIPE_GROUP_LIMIT
 
 
 def _summarize(
@@ -5992,9 +6040,14 @@ def _summarize(
         clock = _clock_mode(header, workbook=sheet is not None)
         if clock is not None:
             try:
-                header, rows = clock_table((header, rows), clock)
+                read = clock_table((header, rows), clock)
             except ValueError:
                 clock = None
+            else:
+                if clock == "cycles" and not _cycles_keep_apart(*read, parse):
+                    clock = None
+                else:
+                    header, rows = read
     per = {h: ColumnSummary(h) for h in header}
     # 取值集合只为「分组列」判定：超过 `MAX_GROUP_LEVELS` 个就不再收（长度 > 上限即「太多」）
     levels: dict[str, set[str]] = {h: set() for h in header}
@@ -6022,6 +6075,10 @@ def _summarize(
                     s.percent_numeric += 1
     layout, groups, id_like, repeats = _structure(header, rows, per, levels, parse)
     row_index = row_index_columns(header, rows, parse, id_like)
+    numcat = numcat_levels(header, rows, per, id_like) if parse is parse_cell else {}
+    # 轮次表的钟点改写成整数后，仍要像原来的文字时间一样能作分组（用户另选横轴时按时间分开）
+    if clock == "cycles" and (hours := len({r[0] for r in rows})) <= RECIPE_GROUP_LIMIT:
+        numcat = {**numcat, header[0]: hours}
     return DataSummary(
         path_name=path_name,
         sha256=sha256,
@@ -6033,7 +6090,7 @@ def _summarize(
         sheet=sheet,
         layout=layout,
         groups=groups,
-        numcat=numcat_levels(header, rows, per, id_like) if parse is parse_cell else {},
+        numcat=numcat,
         many=many_levels(header, rows, per, levels) if parse is parse_cell else {},
         labels=label_levels(header, rows, per) if parse is parse_cell else {},
         id_like=id_like,

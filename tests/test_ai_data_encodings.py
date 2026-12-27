@@ -292,6 +292,7 @@ def test_the_common_module_did_not_change_so_its_hash_and_name_stay_put():
 #: 旋转后的类别标签和横轴标题按实际边界留位，达到字号下限后按需加高单图。
 #: 按实际行高和行距摆放斜排多行类别名与样本量，tavotto_plot_d4207286.py → 下列。
 #: 按处理区段重读原始值，统一条件轴名称与分组读法标记。
+#: clock_table 遇到条件列不再另编轮次号，判据 clock_columns 随脚本走。
 PINNED_RUNTIME_NAME = "tavotto_plot_0ba2eb70.py"
 
 
