@@ -410,7 +410,6 @@ BOTH = [["x[1]", "y[1]"], ["x[2]", "y[2]"]]
         ([["x[1] A", "y[1] A", "x[2] B", "y[2] C"], *_grid()], [["x[1] A", "y[1] A"]], 12),
         ([[*FOUR, "time"], *([*r, r[0]] for r in _grid())], BOTH, 0),
         ([["x[1] (s)", "y[1] (mV)", "x[2] (s)", "y[2] (mA)"], *_grid()], None, 0),
-        ([FOUR, *([*r[:3], "-" if i == 7 else r[3]] for i, r in enumerate(_grid()))], FIRST, 12),
         ([FOUR, *([*r[:3], "bad"] for r in _grid())], FIRST, 12),
         (
             [FOUR, *([*r[:2], *(r[2:] if i == 0 else ["", ""])] for i, r in enumerate(_grid()))],
@@ -418,7 +417,7 @@ BOTH = [["x[1]", "y[1]"], ["x[2]", "y[2]"]]
             1,
         ),
     ],
-    ids=["shared-x", "labels", "extra-column", "two-units", "one-dash", "text", "one-point"],
+    ids=["shared-x", "labels", "extra-column", "two-units", "text", "one-point"],
 )
 def test_numbered_coordinates_are_only_ever_paired_by_their_number(project, rows, pairs, uncounted):
     _, client, figs, _ = project
@@ -456,3 +455,44 @@ def test_no_readable_pair_draws_nothing_rather_than_crossing_columns(project):
     put(figs, "data/none.csv", [["x[1]", "y[2]", "x[3]", "y[4]"], *_grid()])
     reply = propose(client, table="none.csv", render="lazy", understand=False).get_json()
     assert reply["kind"] == "nothing" and reply["reasons"] == ["all_candidates_rejected"]
+
+
+@pytest.mark.parametrize("mark", ["-", "--", "–", "—"])
+@pytest.mark.parametrize("column", [2, 3])
+def test_a_placeholder_is_a_missing_value_in_numbered_coordinates(project, mark, column):
+    _, client, figs, _ = project
+    rows = [FOUR, *_grid()]
+    rows[8][column] = mark
+    put(figs, "data/dash.csv", rows)
+    reply = propose(client, table="dash.csv", render="lazy", understand=False).get_json()
+    (item,) = reply["items"]
+    assert item["values"]["pairs"] == BOTH
+    assert item["facts"]["drawn"] == 23 and item["unplotted"]["count"] == 1
+    assert commit(client, reply["session"], item["id"]).get_json()["data_check"] == "verified"
+
+
+def test_a_placeholder_is_a_missing_value_for_a_pair_drawn_alone(project):
+    _, client, figs, _ = project
+    rows = [["x[1]", "y[1]", "x[2]", "y[2]"], *_grid()]
+    rows[8][1] = "-"
+    for row in rows[1:]:
+        row[3] = ""
+    put(figs, "data/alone.csv", rows)
+    reply = propose(client, table="alone.csv", render="lazy", understand=False).get_json()
+    (item,) = reply["items"]
+    assert (item["values"]["x"], item["values"]["y"]) == ("x[1]", ["y[1]"])
+    assert item["facts"]["drawn"] == 11 and item["unplotted"]["count"] == 1
+    assert commit(client, reply["session"], item["id"]).get_json()["data_check"] == "verified"
+
+
+@pytest.mark.parametrize("fill", ["whole-column", "with-text"])
+def test_a_column_without_readings_is_never_crossed(project, fill):
+    _, client, figs, _ = project
+    rows = [FOUR, *_grid()]
+    for i, row in enumerate(rows[1:]):
+        row[3] = "-" if fill == "whole-column" or i % 2 else "lost"
+    put(figs, "data/blank.csv", rows)
+    reply = propose(client, table="blank.csv", render="lazy", understand=False).get_json()
+    for item in reply["items"]:
+        assert (item["values"]["x"], item["values"]["y"]) == ("x[1]", ["y[1]"])
+    assert reply["items"][0]["unplotted"]["count"] == (0 if fill == "whole-column" else 6)
