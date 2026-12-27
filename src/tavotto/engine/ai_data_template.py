@@ -5064,6 +5064,9 @@ def typeset_units(label: str) -> str:
 def _shared_label(ys, summary) -> str:
     """几个数值列共用一根值轴时的轴标题：共同的量名（带共同单位）；没有共同量名 = 空——轴标题不能只写一个单位（#2944），
     单位仍用来判几列能否同轴（`shared_row_unit`，#2766），没有标题的数值轴由 `axis-label-missing` 预检提醒补。"""
+    if summary.region and summary.header_layers and (shared := conventions.same_leaf(ys)):
+        if conventions.subjects(shared[1]):
+            return _with_units(ys, *shared, summary)[0]
     return adf.shared_axis_label(ys) or ""
 
 

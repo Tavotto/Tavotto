@@ -964,6 +964,37 @@ def subjects(cols: Sequence[str]) -> bool:
     )
 
 
+_PROFILE_AXIS = re.compile(
+    r"^(?:(?:relative\s+)?(?:position|distance|time|depth)(?![a-z])|(?:相对)?(?:位置|距离|时间|深度))",
+    re.I,
+)
+
+
+def subject_measures(cols: Sequence[str]) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """共享位置列。表头的上层按个体排列，每个个体下面都以相同顺序列出同一套带单位的量。"""
+    if len(cols) < 9 or not _PROFILE_AXIS.match(cols[0]) or not _NAME_UNIT.search(cols[0]):
+        return ()
+    parts = [c.partition(" · ") for c in cols[1:]]
+    names = list(dict.fromkeys(h for h, _, _ in parts))
+    if not subjects(names):
+        return ()
+    labels = [leaf for h, _, leaf in parts if h == names[0]]
+    if not 2 <= len(labels) <= 3 or len(set(labels)) != len(labels):
+        return ()
+    if any(
+        not _NAME_UNIT.search(c)
+        or _STAT_LEAF.search(c)
+        or _PROFILE_AXIS.match(c)
+        or " · " in c
+        or re.search(r"\b(?:standard|error|sd|sem|ci)\b|标准差|标准误|误差", c, re.I)
+        for c in labels
+    ):
+        return ()
+    if list(cols[1:]) != [f"{h} · {y}" for h in names for y in labels]:
+        return ()
+    return tuple((y, tuple(cols[i :: len(labels)])) for i, y in enumerate(labels, 1))
+
+
 _TOTAL_ERROR = re.compile(
     r"^(?:total|sum|overall)[\s_]*(?:sd|sem|se|std|error)$|^(?:合计|总计|总和|总量)[\s_]*(?:标准差|标准误|误差|sd|sem)$",
     re.I,

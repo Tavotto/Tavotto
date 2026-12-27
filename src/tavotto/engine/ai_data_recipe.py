@@ -2105,6 +2105,63 @@ def replicate_default(
     return (x, kept) if {c for c, _l in kept} == named else None
 
 
+def _subject_profiles(s: adf.DataSummary):
+    """按量拆开逐个体的曲线。保留缺口和孤立点，整列都缺值才略过。"""
+    if not s.region or not s.header_layers or not s.rows or s.large or s.sections:
+        return ()
+    groups = conventions.subject_measures(s.columns)
+    if not groups or s.id_like or error_columns(s) or not _sorted_column(s, s.columns[0]):
+        return ()
+    xs = _numbers(s, s.columns[0])
+    out = []
+    v = _Values(s)
+    for title, cols in groups:
+        if any(s.per_column[c].text_count for c in cols):
+            return ()
+        ys = [c for c in cols if s.per_column[c].numeric]
+        shared = conventions.same_leaf(ys)
+        if not shared or not conventions.subjects(shared[1]) or len(ys) > MAX_TRAJECTORIES:
+            return ()
+        # 趋势图按第一条曲线校验横轴。让能单独成线的第一条排在前面。
+        for i, c in enumerate(ys):
+            if len({x for x, y in zip(xs, v.nums(c)) if y is not None}) >= MIN_X_TREND:
+                out.append((title, (c, *ys[:i], *ys[i + 1 :])))
+                break
+        else:
+            return ()
+    return tuple(out)
+
+
+def _profile_candidates(profile, entry, s, confirmed, groups):
+    if not isinstance(entry, adf.TableEntry) or getattr(entry, "merge", None) is not None:
+        return None
+    x = s.columns[0]
+    if len(set(_numbers(s, x))) != len(s.rows):
+        # 相同位置的观测保留原点，即使有两行完全相同，也不跨重复位置连线。
+        code = "scatter"
+        layers = [("points", "none", "main")]
+    else:
+        code = "line_units"
+        layers = [("line", "none", "main"), ("points", "none", "overlay")]
+    recs = [
+        _recipe(entry, code, "trend", layers, ys, x=x, convention="subjects") for _, ys in groups
+    ]
+    kept = enforce_order(profile, recs, confirmed=confirmed, values=s).kept
+    if len(kept) != len(groups):
+        return None
+    items = tuple(Candidate(code, r, quantity=q) for (q, _), r in zip(groups, kept))
+    opts = [c for c in s.columns if s.per_column[c].numeric]
+    roles = {
+        "x": x,
+        "y": list(kept[0].y),
+        "group": None,
+        "facet": None,
+        "unit": None,
+        "options": {"x": opts, "y": opts[1:], "group": []},
+    }
+    return Candidates(entry.path, entry.sheet, items, confirmed=confirmed, roles=roles)
+
+
 def _subject_candidates(profile, entry, s, confirmed, picks):
     """同一批个体多种量，按指标各取一份重复测量候选；连线和汇总都限定在该指标的横轴内。"""
     if s.large or not s.rows or not s.header_layers or error_columns(s):
@@ -7542,8 +7599,17 @@ def convention_of(recipe: FigureRecipe, values: adf.DataSummary | None) -> str |
             return "unit_diagonal"
     if conventions.decision_curve(ys):
         return "decision_curve"
-    if recipe.err is None and conventions.subjects(ys):
-        return "subjects"
+    if recipe.err is None:
+        if conventions.subjects(ys):
+            return "subjects"
+        if (
+            values.region
+            and values.header_layers
+            and x == values.columns[0]
+            and not (recipe.group or recipe.facet or recipe.unit)
+        ):
+            if any(ys == cols for _, cols in _subject_profiles(values)):
+                return "subjects"
     return None
 
 
@@ -8416,6 +8482,10 @@ def default_candidates(
                 for k in ("x_scale", "color", "replicates", "design")
             )
         ):
+            if groups := _subject_profiles(values):
+                entry = pick_table(profile, table, sheet, hint)
+                if profiles := _profile_candidates(profile, entry, values, confirmed, groups):
+                    return _with_identified_axes(profiles)
             qualified = adf.qualified_sources(values.columns)
             sources = qualified or adf.bin_error_columns(values.columns)
             if sources:
