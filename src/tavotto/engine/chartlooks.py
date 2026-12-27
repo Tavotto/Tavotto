@@ -74,3 +74,11 @@ def former(applied) -> list[list[str]]:
     """What to leave out for each earlier version, most recent version first."""
     used = [name for name in ORDER if name in applied]
     return [used[i:] for i in reversed(range(len(used)))]
+
+
+# Row metrics of the colour key of a radial bubble plot, in font sizes, measured on
+# Origin 2027 (Arial). They live here because the packaged chart process draws with
+# them and ships without the project readers.
+BUBBLE_KEY_PADDING = [0.235, 0.174, 0, 0]
+# The line the text itself takes in one row.
+BUBBLE_TEXT_LINE = 0.957
