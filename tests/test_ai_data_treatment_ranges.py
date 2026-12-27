@@ -216,3 +216,40 @@ def test_full_quantity_name_with_or_without_summary_units(stem):
     assert adf.treatment_headings([stem + " (Ω)", stem + " avg", stem + " std"])
     assert adf.treatment_headings([stem + " (Ω)", stem + " avg (Ω)", stem + " std (Ω)"])
     assert not adf.treatment_headings([stem + " (Ω)", stem + " avg (kΩ)", stem + " std (kΩ)"])
+
+
+def test_spread_label_matches_the_marks_and_long_treatment_labels_wrap(tmp_path):
+    p = book(tmp_path, observations())
+    out = proposal.propose(
+        tmp_path,
+        project="p",
+        folder=None,
+        table=p.name,
+        sheet="Raw",
+        region=ALL,
+        render="lazy",
+        understand=False,
+    )
+    try:
+        codes = set()
+        for item in out["items"]:
+            if item["title_code"] not in {"points_mean", "bar_error", "box_points"}:
+                continue
+            codes.add(item["title_code"])
+            session, got = proposal.get_item("p", out["session"], item["id"])
+            path = session.dir / "tavotto_figures" / (got.stem + ".py")
+            code = ast.parse(path.read_text(encoding="utf8"))
+            (ylabel,) = (
+                ast.literal_eval(line.value)
+                for line in code.body
+                if isinstance(line, ast.Assign)
+                and isinstance(line.targets[0], ast.Name)
+                and line.targets[0].id == "YLABEL"
+            )
+            assert ylabel == (VALUE + " (mean ± SD)" if item.get("error") == "sd" else VALUE)
+            assert any(
+                isinstance(node, ast.keyword) and node.arg == "wrap" for node in ast.walk(code)
+            )
+        assert codes == {"points_mean", "bar_error", "box_points"}
+    finally:
+        proposal.discard("p", out["session"])

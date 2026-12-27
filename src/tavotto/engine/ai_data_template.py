@@ -3596,6 +3596,15 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         # 没有共同量名时轴标题留空：每个系列叫什么在图例里，不再把列名罗列在竖着的标题上（2026-12-08）
         _shared_label(recipe.y, entry.summary) if multi else _value_label(recipe, entry.summary)
     )
+    dose_groups = (
+        entry.summary.sections == "treatment_rows"
+        and bool(entry.summary.region)
+        and recipe.x == entry.summary.columns[0]
+    )
+    if dose_groups and any(
+        layer.mark == "errorbar" and layer.summary == "mean_sd" for layer in recipe.layers
+    ):
+        ylabel += " (mean ± SD)"
     if (
         entry.summary.sections in ("treatments", "reported")
         and recipe.err
@@ -3668,7 +3677,11 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
     )
     # 同一条件中各次实验并排。半透明小点保留全部观测，深色短线逐次标均值。
     repeated = entry.summary.sections == "replicates" and bool(recipe.group and recipe.stack_x)
-    size = _figsize(style, "2" if panels_as_categories or repeated else "len(panels)")
+    # 跨处理合读时刻度还要说明各自的实验条件、浓度和单位。与单一浓度轴区分。
+    mixed_doses = dose_groups and len(entry.summary.section_details) > 2
+    size = _figsize(
+        style, "2" if panels_as_categories or repeated or mixed_doses else "len(panels)"
+    )
     L += [
         f"    fig, axes = plt.subplots(1, len(panels), sharey=True, figsize={size}, squeeze=False)",
         "    uneven = len(cell_counts(d)) > 1",
@@ -3737,6 +3750,8 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         L.append("        ax.set_xticks([])  # 没有类别轴：只有一个位置，组在其中并排")
     else:
         wrap = ", wrap=max(9, 90 // len(cats))" if panels_as_categories else ""
+        if mixed_doses:
+            wrap = ", wrap=max(9, min(16, 72 // len(cats)))"
         labels = f"category_labels(d, p, uneven and {with_n!r}{wrap})"
         if (
             recipe_mod._is_ranked(recipe)
