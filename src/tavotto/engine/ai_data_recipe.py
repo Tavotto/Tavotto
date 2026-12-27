@@ -8417,6 +8417,12 @@ def _section_trends(profile, entry, confirmed, s):
                 x=x,
             )
         )
+    elif s.sections == "interleaved":
+        options = list(s.columns[1:])
+        for name in s.section_details[:2]:
+            ys = tuple(c for c in options if c.startswith(name + adf.LAYER_SEP))
+            quantities[ys] = name
+            recs.append(_recipe(entry, "scatter", "trend", [("points", "none", "main")], ys, x=x))
     elif s.sections == "sparse_series":
         options = list(s.columns[1:])
         quantities[tuple(options)] = s.section_details[0]
@@ -8501,7 +8507,14 @@ def _section_views(profile, entry, confirmed, s, picks, hint, named) -> Candidat
         return _elapsed_distributions(profile, entry, confirmed, s)
     if s.sections in ("treatments", "reported"):
         return _summary_points(profile, entry, confirmed, s)
-    if s.sections in ("followup", "bin_counts", "intervals", "sparse_series", "depth_profile"):
+    if s.sections in (
+        "followup",
+        "bin_counts",
+        "intervals",
+        "sparse_series",
+        "interleaved",
+        "depth_profile",
+    ):
         return _section_trends(profile, entry, confirmed, s)
     if s.sections in adf.GROUP_SECTIONS:
         return _section_comparisons(profile, entry, confirmed, s, picks)

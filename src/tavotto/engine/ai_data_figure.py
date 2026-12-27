@@ -5881,6 +5881,78 @@ def depth_profile(table, numbers):
     return [x, y], body, ns, (x, y, site, reference, "ND" if missing else "")
 
 
+def interleaved_series(table, numbers, col0):
+    """同一时间列，两个量各占连续两三列，观测时刻严格交错。空标题只标原列号，不解释为重复或误差。"""
+    if (
+        not 9 <= len(table) <= 5001
+        or len(table) != len(numbers)
+        or not 5 <= len(table[0]) <= 7
+        or col0 < 0
+        or any(b != a + 1 for a, b in zip(numbers, numbers[1:]))
+        or any(len(row) != len(table[0]) for row in table)
+    ):
+        return None
+    names = [v.strip() for v in table[0]]
+    time = names[0]
+    if not re.fullmatch(
+        r"time(?:\s+(?:ms|s|sec|min|h|hr|hours?|days?)|\s*\((?:ms|s|sec|min|h|hr|hours?|days?)\))",
+        time,
+        re.I,
+    ):
+        return None
+    starts = [j for j in range(1, len(names)) if names[j]]
+    if len(starts) != 2 or starts[0] != 1:
+        return None
+    mid = starts[1]
+    if mid - 1 not in (2, 3) or len(names) - mid not in (2, 3):
+        return None
+    first, second = labels = [names[j] for j in starts]
+    if first.casefold() == second.casefold() or any(
+        len(c) > 60
+        or not c.isprintable()
+        or " · " in c
+        or parse_cell(c)[0] != "text"
+        or not re.search(r"[A-Za-z\u4e00-\u9fff]", c)
+        or re.search(
+            r"(?i)(?:^|[\W_])(?:time|date|id|index|n|p|mean|median|avg|std|stdev|sd|se|sem|ci|cv|error|err|fit|fitted|model|lower|upper|min|max)(?:$|[\W_])|[±%]|均值|误差|拟合|置信",
+            c,
+        )
+        for c in labels
+    ):
+        return None
+    values = [set() for _ in names]
+    counts = [0, 0]
+    switches = 0
+    previous = last = None
+    for row in table[1:]:
+        cells = [c.strip() for c in row]
+        if any(isinstance(c, NumberCell) or "%" in c for c in cells):
+            return None
+        kind, t = parse_cell(cells[0])
+        if kind != "numeric" or (last is not None and t <= last):
+            return None
+        last = t
+        group = 0 if cells[1] else 1
+        counts[group] += 1
+        if previous is not None and previous != group:
+            switches += 1
+        previous = group
+        for j, c in enumerate(cells[1:], 1):
+            if (j < mid) == (group == 0):
+                mode, v = parse_cell(c)
+                if mode != "numeric":
+                    return None
+                values[j].add(v)
+            elif c:
+                return None
+    if min(counts) < 4 or switches < 4 or any(len(v) < 2 for v in values[1:]):
+        return None
+    columns = [time] + [
+        f"{first if j < mid else second} · {col_letter(col0 + j)}" for j in range(1, len(names))
+    ]
+    return columns, table[1:], numbers[1:], (first, second, *columns)
+
+
 def sparse_series(table, numbers):
     """一项测量的两列各有采样点，共用位置和单位。只在这样的选区把双短横线视为空位。"""
     if (
@@ -5945,7 +6017,7 @@ def sparse_series(table, numbers):
     return header, body, numbers[4 : 4 + len(body)], (title[0], xname, yname, *keys[1:])
 
 
-def panel_reading(table, numbers, merges, *, selected=False):
+def panel_reading(table, numbers, merges, *, selected=False, region=None):
     """已由用户确定的一个面板或一整页，共用同一套结构与数值检查。"""
     if not table or len(numbers) != len(table):
         return None
@@ -5986,6 +6058,16 @@ def panel_reading(table, numbers, merges, *, selected=False):
         return ("station_profiles", *found)
     elif selected and (found := depth_profile(table, numbers)):
         return ("depth_profile", *found)
+    elif (
+        selected
+        and region
+        and (
+            found := interleaved_series(
+                table, numbers, _region_column(re.match("[A-Z]+", region)[0])
+            )
+        )
+    ):
+        return ("interleaved", *found)
     elif selected and (found := sparse_series(table, numbers)):
         return ("sparse_series", *found)
     elif selected and (found := treatment_rows(table, numbers, selected=True)):
@@ -6540,7 +6622,9 @@ def _summarize_book(
         rows, nums, mg = picked_cells(numbers, table, merges, region)
         if not rows:
             raise DataSourceError("data_header_invalid")
-        sections = panel_reading(rows, nums, mg, selected=True) if kind == "xlsx" else None
+        sections = (
+            panel_reading(rows, nums, mg, selected=True, region=region) if kind == "xlsx" else None
+        )
         if (
             sections
             and sections[0] == "sample_columns"

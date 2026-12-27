@@ -78,6 +78,7 @@ from .ai_data_figure import (
     cited_pairs,
     clip_merges,
     clock_table,
+    col_letter,
     cut_tail,
     date_number,
     delimited_records,
@@ -87,6 +88,7 @@ from .ai_data_figure import (
     fill_header,
     followup_intervals,
     frequency_table,
+    interleaved_series,
     interval_cell_patterns,
     interval_profiles,
     invalid_log_axis,
@@ -209,7 +211,7 @@ def read_sections_xlsx(path, sheet, mode, details=None, region=None):
             result = (
                 timed_samples(*picked, book.merges, region)
                 if mode == "visits"
-                else panel_reading(*picked, selected=True)
+                else panel_reading(*picked, selected=True, region=region)
             )
         else:
             result = measured_sections(table, book.row_numbers, book.merges)
@@ -2509,6 +2511,7 @@ RUNTIME_FUNCTIONS = (
     invalid_log_axis,
     channel_table,
     clock_table,
+    col_letter,
     drop_stat_rows,
     SurveyPart,
     frequency_table,
@@ -2549,6 +2552,7 @@ RUNTIME_FUNCTIONS = (
     parallel_sections,
     text_grid,
     region_cells,
+    interleaved_series,
     interval_cell_patterns,
     split_interval_cells,
     NamelessTailData,
@@ -4111,6 +4115,10 @@ def _series_palette(recipe) -> list[str]:
 
 def _trend_xlabel(recipe, summary):
     x = recipe.x
+    if summary.sections == "interleaved" and x == summary.columns[0]:
+        # 仅整理已经写明的时间单位。仍用原列名查数。
+        if m := re.fullmatch(r"(?i)(time)\s+([a-z]+)", x):
+            return f"{m[1]} ({m[2]})"
     if summary.clock_mode and x == summary.columns[0]:
         if summary.clock_mode == "calendar":
             return adf.LAYER_SEP.join(summary.columns[:2])
@@ -4187,8 +4195,20 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         and not recipe.facet
         and [layer.mark for layer in recipe.layers] == ["points"]
     )
+    split = (
+        entry.summary.sections == "interleaved"
+        and recipe.x == entry.summary.columns[0]
+        and not (recipe.group or recipe.panels or recipe.facet)
+        and [layer.mark for layer in recipe.layers] == ["points"]
+        and len(recipe.y) in (2, 3)
+        and len({c.partition(adf.LAYER_SEP)[0] for c in recipe.y}) == 1
+    )
     if sparse:
         title, _xname, ylabel, *legend_names = entry.summary.section_details
+    if split:
+        ylabel = recipe.y[0].partition(adf.LAYER_SEP)[0]
+        legend_names = [c.partition(adf.LAYER_SEP)[2] for c in recipe.y]
+    if sparse or split:
         L.append(f"SERIES_MARKERS = {_nested_markers(lw, len(recipe.y))!r}")
     legend_units = (
         replace(entry.summary, col_units={})
@@ -4381,7 +4401,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
             recipe.convention == "survival",
             channels=channels,
             pooled=pooled,
-            nested=sparse,
+            nested=sparse or split,
         ):
             if recipe.unit and layer.summary != "none":  # 汇总按个体等权
                 line = re.sub(r"\bpool\b", "means", line)
@@ -4578,7 +4598,12 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         ),
         *([] if draw else _dots_line(with_line, with_points)),
         *_trend_legend_handle_lines(
-            with_line, with_points, mid_lw, draw, "--" if validation else "-", nested=sparse
+            with_line,
+            with_points,
+            mid_lw,
+            draw,
+            "--" if validation else "-",
+            nested=sparse or split,
         ),
         *(
             [

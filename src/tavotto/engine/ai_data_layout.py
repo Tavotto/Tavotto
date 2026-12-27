@@ -348,6 +348,72 @@ def _read_panels(book, sheet, path, blocks, module, pick, split):
     _block_readings(book, sheet, path, blocks, module, pick)
 
 
+def _interleaved_ranges(rows, numbers, merges, blocks):
+    """只有上方合并标题的宽度与交错的两组原值完全一致时，才把零散的短行合读为一个可选区。"""
+    if not 10 <= len(rows) <= 5004 or not 1 <= len(merges) <= PICK_BLOCKS:
+        return
+    cells = dict(zip(numbers, rows))
+    if len(cells) != len(rows) or len(set(merges)) != len(merges):
+        return
+    labels = {}
+    added = []
+    for n, left, right in merges:
+        if (
+            n not in cells
+            or not 0 <= left < right < len(cells[n])
+            or right - left >= READING_COLUMNS
+        ):
+            continue
+        heading = cells[n][left].strip()
+        if (
+            not heading
+            or len(heading) > 500
+            or adf.parse_cell(heading)[0] != "text"
+            or any(c.strip() for c in cells[n][left + 1 : right + 1])
+        ):
+            continue
+        data = [
+            (i, row[left : right + 1])
+            for i, row in cells.items()
+            if i > n and any(c.strip() for c in row[left : right + 1])
+        ]
+        if not data or data[0][0] - n not in (1, 2):
+            continue
+        start, end = data[0][0], data[-1][0]
+        if any(
+            n <= m <= end and j <= right and k >= left and (m, j, k) != (n, left, right)
+            for m, j, k in merges
+        ):
+            continue
+        area = _span(start, left, end, right)
+        short = re.match(r"(?i)(?:Source data of )?(Figure\s+\d+[A-Za-z]?)(?:[. :]|$)", heading)
+        title = _cell(short[1] if short else heading)
+        if any(b["range"] == area for b in blocks):
+            labels[area] = title
+            continue
+        if not adf.interleaved_series([row for _, row in data], [i for i, _ in data], left):
+            continue
+        if any(
+            (left and row[left - 1].strip()) or any(c.strip() for c in row[right + 1 : right + 2])
+            for i, row in cells.items()
+            if start <= i <= end
+        ):
+            continue
+        added.append(
+            {
+                "range": area,
+                "title": title,
+                "first_row": [_cell(c) for c in data[0][1][:BLOCK_NAMES]],
+                "data": True,
+            }
+        )
+    if added and len(added) + sum(b["data"] for b in blocks) <= PICK_BLOCKS:
+        for b in blocks:
+            if b["range"] in labels:
+                b["title"] = labels[b["range"]]
+        blocks.extend(added)
+
+
 def _captioned_ranges(rows, numbers, blocks, *, pick):
     """同一行起、同一行落款的平行参照组。扩展短块时保留原来的精确范围。"""
     if not 4 <= len(rows) <= 2000 or not 2 <= len(blocks) <= PICK_BLOCKS:
@@ -687,6 +753,8 @@ def table_layout(
                         and (joined := _treatment_range(rows, numbers, out["blocks"]))
                     ):
                         out["blocks"].append(joined)
+                    if merges:
+                        _interleaved_ranges(rows, numbers, merges, out["blocks"])
                     if not merges and not cited:
                         _captioned_ranges(rows, numbers, out["blocks"], pick=pick)
                     split = _titled_panels(rows, numbers, merges, out["blocks"])
