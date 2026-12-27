@@ -374,7 +374,6 @@
       "issue": {
         "missing": "No matching line or object found in the figure",
         "headless": "The arrow’s direction is unclear",
-        "overlap": "Both ends lie inside the same bounds. Check the direction where the objects overlap.",
         "reversed": "The line may point the wrong way",
         "far": "The line may not reach the intended object",
         "terminal": "The ends of the line may not match the stated relationship"
@@ -1783,7 +1782,7 @@
       "log_limit_declined": "Log axis limit left as it was",
       "vector": {
         "detail_missing_one": "{{count}} detail could not be drawn: {{names}}",
-        "detail_missing_other": "{{count}} details could not be drawn: {{names}}",
+        "detail_missing_other": "The following {{count}} details could not be drawn: {{names}}",
         "bad_op": "This one wasn’t written correctly",
         "no_reason": "This item cannot be completed at this time; the canvas has not been changed.",
         "unknown_object": "Couldn’t find that object",

@@ -384,7 +384,6 @@
       "issue": {
         "missing": "Linea o oggetto corrispondente non trovato",
         "headless": "La direzione della freccia non è chiara",
-        "overlap": "Entrambe le estremità sono nello stesso riquadro. Verifica il verso nella zona di sovrapposizione.",
         "reversed": "La direzione della linea potrebbe essere invertita",
         "far": "La linea potrebbe non raggiungere l’oggetto",
         "terminal": "Le estremità della linea potrebbero non corrispondere alla relazione indicata"
@@ -1978,8 +1977,8 @@
       "log_limit_declined": "Limite inferiore dell’asse logaritmico invariato",
       "vector": {
         "detail_missing_one": "Non è stato possibile disegnare {{count}} dettaglio: {{names}}",
-        "detail_missing_many": "Non è stato possibile disegnare {{count}} dettagli: {{names}}",
-        "detail_missing_other": "Non è stato possibile disegnare {{count}} dettagli: {{names}}",
+        "detail_missing_many": "Non è stato possibile disegnare i seguenti {{count}} dettagli: {{names}}",
+        "detail_missing_other": "Non è stato possibile disegnare i seguenti {{count}} dettagli: {{names}}",
         "bad_op": "Questa voce non è formulata correttamente",
         "no_reason": "Al momento non è possibile completare questa voce; la tela non è stata modificata.",
         "unknown_object": "Oggetto non trovato",

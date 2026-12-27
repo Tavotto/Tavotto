@@ -364,7 +364,6 @@
       "issue": {
         "missing": "圖中找不到對應的連線或物件",
         "headless": "箭頭方向不明確",
-        "overlap": "兩端都在同一外框內，請核對重疊處的方向",
         "reversed": "連線方向可能相反",
         "far": "連線可能未連到對應物件",
         "terminal": "連線端點與所列關係可能不符"
@@ -1857,7 +1856,7 @@
       "unclearAssistant": "指示不夠具體",
       "log_limit_declined": "對數軸的下限維持原樣",
       "vector": {
-        "detail_missing_other": "有 {{count}} 處細節未能畫出：{{names}}",
+        "detail_missing_other": "以下 {{count}} 處細節未能畫出：{{names}}",
         "bad_op": "此項的寫法有誤",
         "no_reason": "目前無法完成此項；畫布未作任何變更。",
         "unknown_object": "找不到該物件",

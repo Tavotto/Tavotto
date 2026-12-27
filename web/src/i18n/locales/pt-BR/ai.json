@@ -384,7 +384,6 @@
       "issue": {
         "missing": "A linha ou o objeto correspondente não foi encontrado",
         "headless": "A direção da seta não está clara",
-        "overlap": "As duas extremidades estão dentro do mesmo contorno. Confira a direção na área de sobreposição.",
         "reversed": "O sentido da linha pode estar invertido",
         "far": "A linha pode não chegar até o objeto",
         "terminal": "As extremidades da linha podem não corresponder à relação indicada"
@@ -1978,8 +1977,8 @@
       "log_limit_declined": "O limite inferior do eixo logarítmico foi mantido",
       "vector": {
         "detail_missing_one": "Não foi possível desenhar {{count}} detalhe: {{names}}",
-        "detail_missing_many": "Não foi possível desenhar {{count}} detalhes: {{names}}",
-        "detail_missing_other": "Não foi possível desenhar {{count}} detalhes: {{names}}",
+        "detail_missing_many": "Não foi possível desenhar os seguintes {{count}} detalhes: {{names}}",
+        "detail_missing_other": "Não foi possível desenhar os seguintes {{count}} detalhes: {{names}}",
         "bad_op": "Este item não está em um formato válido",
         "no_reason": "Não é possível concluir este item no momento; a prancheta não foi alterada.",
         "unknown_object": "Não foi possível encontrar o objeto",

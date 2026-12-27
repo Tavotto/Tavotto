@@ -435,7 +435,7 @@ export default interface Resources {
           "bad_op": "这条改动的写法有误",
           "bad_point": "标注的方位写法有误",
           "bad_value": "给出的值不可用",
-          "detail_missing_other": "有 {{count}} 处细节未能画出：{{names}}",
+          "detail_missing_other": "以下 {{count}} 处细节未能画出：{{names}}",
           "duplicate_name": "同一批标注里有两个同名的",
           "duplicate_target": "同一个对象被改了两次",
           "kernel_unavailable": "本机缺少所需组件，无法进行这类改动",
@@ -1401,7 +1401,6 @@ export default interface Resources {
           "far": "连线可能未接到对应对象",
           "headless": "箭头方向不明确",
           "missing": "图中未找到对应的连线或对象",
-          "overlap": "两端都在同一外框内，请核对重叠处的方向",
           "reversed": "连线方向可能相反",
           "terminal": "连线端点与所列关系可能不符"
         },

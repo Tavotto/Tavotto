@@ -364,7 +364,6 @@
       "issue": {
         "missing": "图中未找到对应的连线或对象",
         "headless": "箭头方向不明确",
-        "overlap": "两端都在同一外框内，请核对重叠处的方向",
         "reversed": "连线方向可能相反",
         "far": "连线可能未接到对应对象",
         "terminal": "连线端点与所列关系可能不符"
@@ -1725,7 +1724,7 @@
       "unclearAssistant": "指令不够具体",
       "log_limit_declined": "按你的选择，保留原来的对数轴下限",
       "vector": {
-        "detail_missing_other": "有 {{count}} 处细节未能画出：{{names}}",
+        "detail_missing_other": "以下 {{count}} 处细节未能画出：{{names}}",
         "bad_op": "这条改动的写法有误",
         "no_reason": "此项暂无法完成，画布未作改动。",
         "unknown_object": "找不到对应的对象",

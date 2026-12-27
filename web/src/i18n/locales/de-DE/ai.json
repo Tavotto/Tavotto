@@ -374,7 +374,6 @@
       "issue": {
         "missing": "Keine passende Linie oder kein passendes Objekt gefunden",
         "headless": "Die Pfeilrichtung ist unklar",
-        "overlap": "Beide Enden liegen im selben Rahmen. Prüfe die Richtung im Überlappungsbereich.",
         "reversed": "Die Richtung der Linie ist möglicherweise vertauscht",
         "far": "Die Linie erreicht das Objekt möglicherweise nicht",
         "terminal": "Die Linienenden passen möglicherweise nicht zur angegebenen Beziehung"
@@ -1918,7 +1917,7 @@
       "log_limit_declined": "Untergrenze der logarithmischen Achse beibehalten",
       "vector": {
         "detail_missing_one": "{{count}} Detail konnte nicht gezeichnet werden: {{names}}",
-        "detail_missing_other": "{{count}} Details konnten nicht gezeichnet werden: {{names}}",
+        "detail_missing_other": "Folgende {{count}} Details konnten nicht gezeichnet werden: {{names}}",
         "bad_op": "Dieser Punkt war nicht korrekt formuliert",
         "no_reason": "Dieser Punkt kann derzeit nicht umgesetzt werden. Die Zeichenfläche wurde nicht verändert.",
         "unknown_object": "Das Objekt wurde nicht gefunden",

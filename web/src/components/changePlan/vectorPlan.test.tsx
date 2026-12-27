@@ -1246,7 +1246,7 @@ it('补画没回来：清单里一行说缺几处和名字，悬停能看到整�
   )
   act(() => useChangePlanStore.getState().openDialog(key))
   const [row] = qa('[data-change-plan-unhandled]')
-  expect(row.textContent).toContain('有 2 处细节未能画出：')
+  expect(row.textContent).toContain('以下 2 处细节未能画出：孔道剖面、电极界面放大')
   for (const name of names) expect(row.getAttribute('title')).toContain(name)
 })
 
