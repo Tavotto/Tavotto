@@ -6042,7 +6042,10 @@ def _replay_digest(path: Path, state) -> str | None:
 def _replay_unchanged(path: Path, recorded) -> bool:
     state, digest = recorded
     now = _replay_file_state(path)
-    return now == state and (digest is None or _replay_digest(path, now) == digest)
+    try:
+        return now == state and (digest is None or _replay_digest(path, now) == digest)
+    except OSError:  # 读不了就当变了；异常文字里带绝对路径，不往外抛
+        return False
 
 
 def _replay_file_state(path: Path):
@@ -6167,15 +6170,17 @@ class _ReplayHolder:
                     continue  # 这个一次性 worker 自己的沙盒与产物目录
                 state = _replay_file_state(path)
                 digest = None
-                if not path.is_relative_to(project):
-                    # 项目外的没有 worker 自报的摘要可对：这次运行开始之后动过就不算数
-                    if path.is_file():
-                        if state[1] >= started_ns:
-                            return None
+                if path.is_file():
+                    # 这次运行开始之后动过就不算数：审计清单没有读那一刻的摘要可对（项目副本运行时读的是
+                    # 起会话那一刻的副本，原件之后的改动只有这里认得出）
+                    if state[1] >= started_ns:
+                        return None
+                    if not path.is_relative_to(project):
                         digest = _replay_digest(path, state)
                 stamp[name] = (state, digest)
         except (OSError, ValueError) as exc:
-            LOG.info("replay dependencies unreadable: %s: %s", script, exc)
+            # 只记异常类型：`OSError` 的文字里带绝对路径
+            LOG.info("replay dependencies unreadable: %s: %s", script, type(exc).__name__)
             return None
         return stamp if stamp[script_rel][0] == before else None
 
