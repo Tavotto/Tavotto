@@ -1298,8 +1298,10 @@ def test_only_an_identical_accepted_panel_can_skip_the_next_render(licensed, del
     assert calls["patches"] == result["panels"][0]["patches"]
 
 
-@pytest.mark.parametrize("manual", [False, True])
-def test_outer_tick_feedback_is_measured_and_excludes_manual_grids(licensed, monkeypatch, manual):
+@pytest.mark.parametrize(("manual", "box_only"), [(False, False), (True, False), (False, True)])
+def test_outer_tick_feedback_is_measured_and_excludes_manual_grids(
+    licensed, monkeypatch, manual, box_only
+):
     a, _ = _shrinking("a", lambda _n, _w: 0.0)
     b, _ = _shrinking("b", lambda _n, _w: 0.0)
     labels = ("axes_0.yticklabels_1", "axes_0.yticklabels_2")
@@ -1319,6 +1321,8 @@ def test_outer_tick_feedback_is_measured_and_excludes_manual_grids(licensed, mon
     a.render = render
     conflict = {(quicklayout.interference.CHECK_TEXT_OVERLAP, labels): 1.0}
     monkeypatch.setattr(quicklayout, "_clashes", lambda m: conflict if m.get("tight") else {})
+    if box_only:  # 布局框相交、字形没碰到：验收放过，反馈也不许因此加高
+        monkeypatch.setattr(quicklayout.textink, "clear_pairs", lambda *_: {labels})
     seen = []
 
     def solve(payload):
@@ -1327,7 +1331,10 @@ def test_outer_tick_feedback_is_measured_and_excludes_manual_grids(licensed, mon
         seen.append(pa.get("tick_min_mm"))
         return _stack_solver(60 if seen[-1] else 50)(payload)
 
-    if manual:
+    if box_only:
+        out = _plan([a, b], solver=solve)
+        assert all(x is None for x in seen) and out["panels"][0]["box"][3] == 50
+    elif manual:
         out = _plan([a, b], columns=1, solver=solve)
         assert [n["ref"] for n in out["notes"] if n["code"] == "crowded"] == ["a"]
         assert all(x is None for x in seen)

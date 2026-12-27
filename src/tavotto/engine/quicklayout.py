@@ -301,6 +301,9 @@ def _carry_texts(p: Panel, size: list[float], pos: dict[str, list[float]]) -> No
     if a.shared:
         targets = dict(quicklayoutfig.follow(a, new)[1])
         for t in a.shared:
+            if p.legacy:  # 旧组件：照原来的做法，只跟着子图走
+                moved.append((t.gid, t.rect, t.anchor, targets[t.gid]))
+                continue
             # 首轮只缩图幅时，保留原始毫米间距有时会把共享标题移出图外。
             # 先把它推回图框内。和刻度的间距仍按实际重绘结果验收。
             to = targets[t.gid]
@@ -1725,13 +1728,11 @@ def _tidy_insides(
 
 
 def _tick_floor(p: Panel, had: dict) -> list[float]:
-    """只反馈原来没有或排后明显加重的数字相撞。不给求解端传刻度文字。"""
+    """只反馈原来没有或排后明显加重的数字相撞，判据同验收（布局框擦到、字没碰到的不算）。不给求解端传刻度文字。"""
     now = p.manifest or {}
-    pairs = [
-        g
-        for k, g in _fresh(_clashes(now), had)
-        if k == interference.CHECK_TEXT_OVERLAP and len(g) == 2
-    ]
+    pairs = sorted(
+        g for k, g in _new_overlaps(p, had) if k == interference.CHECK_TEXT_OVERLAP and len(g) == 2
+    )
     if not pairs:
         return [0.0, 0.0]
     a = quicklayoutfig.analyze(now)
@@ -2881,6 +2882,8 @@ def _arrange_figure(
     modern = not panel.legacy  # 旧组件：下面新增的提示、复核与调整一律不做
     had = inside["had"] if inside else _clashes(panel.manifest)
     original = panel.manifest
+    # 原图里字形真的相压的那些（布局框擦到不算）。趁还没缩图时量，SVG 与清单对得上。
+    real = _new_overlaps(panel, {}) if modern and had and not inside else set()
     # tight_layout / constrained_layout 会随字号重新布置主轴，参考比例应来自缩放前。
     source_plots = _source_axes(panel, a, tw) if modern and (not inside or canvas == "fit") else {}
     fitted = {}
@@ -2904,7 +2907,11 @@ def _arrange_figure(
     min_height: dict[str, float] = {}
     if modern and had and not inside and not solo:
         # 原图已撞上的横刻度不触发 fresh。仍可用实测宽度帮助首轮分列。
-        conflicts = [g for k, g in had if k == interference.CHECK_TEXT_OVERLAP and len(g) == 2]
+        conflicts = [
+            g
+            for k, g in had
+            if k == interference.CHECK_TEXT_OVERLAP and len(g) == 2 and (k, g) in real
+        ]
         if conflicts:
             min_width.update(quicklayoutfig.tick_minimums(a, panel.manifest or {}, conflicts))
     projections: dict[str, float] = {}
