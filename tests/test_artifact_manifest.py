@@ -58,6 +58,19 @@ def test_a_missing_file_fails_instead_of_being_recorded(dist):
         _m(dist, ("wheel", "dist/nope.whl", "python"))
 
 
+@pytest.mark.parametrize("role", ["wheel", "sdist"])
+def test_a_python_package_over_the_pypi_limit_is_refused(dist, monkeypatch, role):
+    """1.1.0 的 sdist 超过 PyPI 上限，直到正式发布才发现；要在演练造清单时就红。"""
+    monkeypatch.setattr(AM, "PYPI_MAX_BYTES", len(b"wheel-bytes"))
+    path = dist / "dist" / "package.bin"
+    path.write_bytes(b"wheel-bytes")
+    assert _m(dist, (role, "dist/package.bin", "python"))
+    path.write_bytes(b"wheel-bytes!")
+    with pytest.raises(AM.ManifestError, match="超过 PyPI 单文件上限"):
+        _m(dist, (role, "dist/package.bin", "python"))
+    assert _m(dist, ("windows-installer", "dist/package.bin", "windows"))  # 不上 PyPI 的不受限
+
+
 def test_a_glob_can_never_enter_the_manifest(dist):
     """**#63 的根因，直接钉死。**
 
