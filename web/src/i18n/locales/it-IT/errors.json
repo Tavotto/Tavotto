@@ -669,7 +669,8 @@
     "r_no_plot_drawn": "Lo script è terminato senza disegnare un grafico ggplot. Salva il grafico in una variabile, ad esempio p <- ggplot(...), e riprova.",
     "reserved_name": "Questo nome è riservato a {{product}}. Scegline un altro.",
     "figure_snapshot_invalid": "L’origine delle modifiche di questa figura non è valida, perciò la figura non è stata salvata.",
-    "schema_too_new": "Questo layout usa funzionalità di una versione più recente di {{product}}. Aggiorna l’app, poi riaprilo."
+    "schema_too_new": "Questo layout usa funzionalità di una versione più recente di {{product}}. Aggiorna l’app, poi riaprilo.",
+    "origin_copy_page_failed_render": "Impossibile eseguire il rendering della pagina del grafico {{page}}. Riprova, quindi salva di nuovo."
   },
   "engine": {
     "apply": "Applica",

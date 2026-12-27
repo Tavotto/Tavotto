@@ -669,7 +669,8 @@
     "r_no_plot_drawn": "指令碼已執行完畢，但未繪製任何 ggplot 圖形。請將圖形存入變數（例如 p <- ggplot(...)），然後再試一次。",
     "reserved_name": "此名稱已由 {{product}} 保留，請改用其他名稱。",
     "figure_snapshot_invalid": "這張圖的編輯來源無效，因此未儲存。",
-    "schema_too_new": "此版面使用了較新版 {{product}} 的功能。請升級後再重新開啟。"
+    "schema_too_new": "此版面使用了較新版 {{product}} 的功能。請升級後再重新開啟。",
+    "origin_copy_page_failed_render": "圖頁 {{page}} 無法渲染，請重試後再儲存。"
   },
   "engine": {
     "apply": "套用",

@@ -1604,6 +1604,11 @@ class _OriginPagePlan:
     worksheet_changed: bool
     refresh_preview: Callable[[ProjectPages], tuple[bytes, str]]
     verify: Callable[[bytes], Response | None]
+    #: ``reopen(candidate)`` -> (worksheet, manifest, SVG, captions) as a fresh import reads them.
+    reopen: Callable[[bytes], tuple[dict, dict, str, dict]]
+    dataset: dict
+    #: Values ``verify`` accepted as storage rounding but large enough to name.
+    rounded: list[dict]
 
 
 def _plan_origin_page(body, project):
@@ -1623,6 +1628,7 @@ def _plan_origin_page(body, project):
         originprofiles,
         originreplay,
         originscaleaxis,
+        originsoftsave,
         originspatialtitles,
         originternary,
         origintextbox,
@@ -2468,6 +2474,7 @@ def _plan_origin_page(body, project):
         originscaleaxis.missing_label_edits(fields, defaults, embedded.overrides, native_edits)
     )
     sizes, positions, tick_lengths, tick_widths, sector_sizes = [], [], [], [], []
+    fixed_heights = []
     size_context = originwrite.legend_size_context(fields)
     viewports = {}
     title_offsets = {}
@@ -2517,7 +2524,12 @@ def _plan_origin_page(body, project):
                 size = requested.get((gid, "fontsize"), field[1].style["fontsize"])
                 counts = field[1].counts(counts, size)
             title_offsets[field[0]] = counts
-            if any(
+            # 这类标题纵向存不进：不让用户确认，只写横向、纵向列为未写入
+            if (gid, "title_fraction") in fields and not math.isclose(
+                point[1], value[1], abs_tol=1e-12, rel_tol=0
+            ):
+                fixed_heights.append(dict(gid=gid, prop=prop, value=point))
+            elif any(
                 not math.isclose(a, b, abs_tol=1e-12, rel_tol=0)
                 for a, b in zip(point, value, strict=True)
             ):
@@ -2558,6 +2570,10 @@ def _plan_origin_page(body, project):
             native_size, _ = originwrite.legend_sizes(value, field[2], field[1])
             if value != native_size:
                 sizes.append(dict(gid=gid, prop=prop, value=native_size))
+        if field and field[2] == "scaled_text_size":
+            nearest = originwrite.scaled_text_size_preview(value, field[1])
+            if nearest is not None:
+                sizes.append(dict(gid=gid, prop=prop, value=nearest))
     sizes.extend(originwrite.legend_pen_preview(fields, defaults, requested))
     if axis_fonts:
         return preview_required("origin_copy_axis_font", {"patches": axis_fonts})
@@ -2575,6 +2591,8 @@ def _plan_origin_page(body, project):
         return preview_required("origin_copy_scale_tick_length", {"patches": tick_lengths})
     if positions:
         return preview_required("origin_copy_title_position", {"patches": positions})
+    if fixed_heights:
+        raise originsoftsave.FixedHeight(fixed_heights)
     legend_updates = originchart.legend_layout_upgrade(
         embedded.overrides,
         hot.overrides,
@@ -2714,7 +2732,6 @@ def _plan_origin_page(body, project):
         title_offsets=title_offsets,
         worksheet_plan=worksheet_plan,
         isolated_layer_span=layout.get("isolated_layer_span"),
-        fixed_page_edit=layout.get("fixed_page_edit"),
         plot_order=layout.get("plot_order"),
         plot_header_changes=plot_header_changes,
         ring_setting_edits=ring_edits,
@@ -2786,7 +2803,7 @@ def _plan_origin_page(body, project):
             ),
         )
 
-    def verify(candidate):
+    def reread(candidate):
         candidate_fields = {} if omitted else None
         cold_layout = {}
         _, cold, replay_edits, _, svg, replay = _origin_render(
@@ -2799,36 +2816,8 @@ def _plan_origin_page(body, project):
             **originreplay.annotation_options(embedded.model),
             **archived_reading,
         )
-        if (
-            originibox.archived_positions(cold["model"], hot.chart["model"])["dataset"]
-            != new_dataset
-        ):
-            raise ValueError("Source data differs after replay")
-        if opens_today and (
-            archived_reading["saved_split_ticks"] is not None or not all(drawing.values())
-        ):
-            # An older reading tolerates settings that today's refuses. A copy
-            # must not be harder to open than the project it was made from.
-            _origin_render(
-                candidate, engine, page, **originreplay.annotation_options(embedded.model)
-            )
-        # A shifted break or a recoloured bin need not affect a single pixel
-        # until a later worksheet edit brings a sample into that interval.
-        if any(
-            p["prop"] in ("vmin", "vmax")
-            or fields.get((p["gid"], p["prop"]), (None, None, None))[2] == "scale_ticks"
-            for p in hot.overrides
-        ) and hot.facts.get("image_palettes") != replay["facts"].get("image_palettes"):
-            raise ValueError("Colour intervals differ after replay")
-        if depth_cells and cold["model"].get("column_metadata", {}) != new_metadata:
-            raise ValueError("Worksheet depth headers differ after replay")
-        if omitted:
-            if kept != dormant_records(
-                cold_layout.get("record_source", candidate), candidate_fields
-            ):
-                raise ValueError("Dormant native title changed after replay")
-            # Compare the complete inspector in the panel's original schema.
-            # The pixel gate below still uses the ordinary new import, including the titles.
+        dataset = originibox.archived_positions(cold["model"], hot.chart["model"])["dataset"]
+        first = replay
         # A hidden axis title still has a measurable anchor in the inspector.
         # Compare it in the archived schema while checking pixels against the
         # current import above, including the native layer visibility switches.
@@ -2859,6 +2848,49 @@ def _plan_origin_page(body, project):
                 native_plot_order=not archived_plot_order,
                 **archived_reading,
             )
+
+        return dataset, cold, cold_layout, candidate_fields, svg, (first, replay), replay_edits
+
+    def reopen(candidate):
+        dataset, cold, _, _, svg, (_, replay), _ = reread(candidate)
+        captions = cold["model"].get("column_metadata", {})
+        return dataset, replay["manifest"], svg, captions
+
+    rounded_places = []
+
+    def verify(candidate):
+        rounded_places.clear()
+        dataset, cold, cold_layout, candidate_fields, svg, both, replay_edits = reread(candidate)
+        first, replay = both
+        if dataset != new_dataset:
+            raise ValueError("Source data differs after replay")
+        if opens_today and (
+            archived_reading["saved_split_ticks"] is not None or not all(drawing.values())
+        ):
+            # An older reading tolerates settings that today's refuses. A copy
+            # must not be harder to open than the project it was made from.
+            _origin_render(
+                candidate, engine, page, **originreplay.annotation_options(embedded.model)
+            )
+        # A shifted break or a recoloured bin need not affect a single pixel
+        # until a later worksheet edit brings a sample into that interval.
+        if any(
+            p["prop"] in ("vmin", "vmax")
+            or fields.get((p["gid"], p["prop"]), (None, None, None))[2] == "scale_ticks"
+            for p in hot.overrides
+        ) and hot.facts.get("image_palettes") != first["facts"].get("image_palettes"):
+            from .engine import originsoftsave
+
+            raise originsoftsave.UnseenMismatch("Colour intervals differ after replay")
+        if depth_cells and cold["model"].get("column_metadata", {}) != new_metadata:
+            raise ValueError("Worksheet depth headers differ after replay")
+        if omitted:
+            if kept != dormant_records(
+                cold_layout.get("record_source", candidate), candidate_fields
+            ):
+                raise ValueError("Dormant native title changed after replay")
+            # Compare the complete inspector in the panel's original schema.
+            # The pixel gate below still uses the ordinary new import, including the titles.
 
         def editable_objects(manifest):
             return [
@@ -2920,6 +2952,15 @@ def _plan_origin_page(body, project):
                 )
                 if snapped and matches_preview(hot.chart, overrides=snapped):
                     failure = None
+                    from .engine import originsoftsave
+
+                    rounded_places.extend(
+                        originsoftsave.shifted(
+                            hot.manifest,
+                            replay["manifest"],
+                            (hot.scene["w_pt"], hot.scene["h_pt"]),
+                        )
+                    )
             if failure and (box := layout.get("legend")) is not None and box.rows_fill:
                 # A row box is stored in whole units and its rows fill it, so a
                 # new font size moves them by less than one unit.
@@ -2934,6 +2975,10 @@ def _plan_origin_page(body, project):
                     hot.overrides, [*replay_edits, *attached], box
                 )
                 if rounded and matches_preview(hot.chart, overrides=rounded):
+                    failure = None
+            if failure:
+                spaced = originwrite.redrawn_legend_spacing(hot.overrides, replay_edits, defaults)
+                if spaced and matches_preview(hot.chart, overrides=spaced):
                     failure = None
             if failure:
                 displayed_objects = editable_objects(hot.manifest)
@@ -3198,6 +3243,9 @@ def _plan_origin_page(body, project):
         worksheet_changed=new_dataset != embedded.model["dataset"] or bool(depth_cells),
         refresh_preview=refresh_preview,
         verify=verify,
+        reopen=reopen,
+        dataset=new_dataset,
+        rounded=rounded_places,
     )
 
 
@@ -3225,6 +3273,620 @@ def api_origin_page_preview(digest):
     return response
 
 
+def _origin_pixels_match(shown: str, saved: str) -> bool:
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="origin-verify-", dir=CACHE_DIR) as temp:
+        return pdfbackend.compare_svg_preview_pixels(shown, saved, REPLAY_PIXEL_WIDTH, Path(temp))
+
+
+def _assert_origin_of_panel(project, body, embedded) -> None:
+    """A panel must never be saved into a project its worksheet did not come from."""
+    from .engine import originchart, originlayers, originsoftsave, originworksheet
+
+    ref = body["origin_source"]
+    view = originlayers.LayerView(ref.get("page"), ref["layer"]) if "layer" in ref else None
+    try:
+        _, chart, _, _ = originchart.import_view(
+            project.raw,
+            project.select(ref.get("page")),
+            body["chart"]["model"]["engine"],
+            view=view,
+        )
+    except (ValueError, OverflowError):
+        return  # A page today's reader cannot open offers nothing to compare.
+    imported = originworksheet.native_dataset(chart["model"]["dataset"], embedded.model["dataset"])
+    if originsoftsave.foreign(chart["model"]["dataset"], imported):
+        raise ValueError("Source data differs from the imported Origin page")
+
+
+def _refresh_origin_previews(project, candidate, plans):
+    """Redraw the thumbnails of every page the edited bytes changed."""
+    from .engine import originchart, originwrite
+
+    original = project.raw
+    previews = dict.fromkeys((p.name for p in plans), "unchanged")
+    sibling_previews = {}
+    if candidate == original:
+        return candidate, previews, sibling_previews
+    prepared = current = originchart.ProjectPages(candidate)
+    owners = {}
+    for plan in plans:
+        if plan.whole or plan.name not in owners:
+            owners[plan.name] = plan
+    changed = {p.name for p in plans if p.edits.records or p.edits.slots}
+    data_owner = next((p for p in plans if p.worksheet_changed), None)
+    if data_owner:
+        engine = data_owner.hot.chart["model"]["engine"]
+        for name, omissions in originchart.changed_sibling_pages(
+            project, prepared, data_owner.name, engine
+        ):
+            if name in owners:
+                changed.add(name)
+            else:
+                current = current.for_bytes(candidate)
+                candidate, sibling_previews[name] = originwrite.refresh_page_preview(
+                    current,
+                    name,
+                    omissions,
+                    functools.partial(_origin_page_thumbnail, prepared, engine, name),
+                    render_local=functools.partial(
+                        _origin_sibling_cell_thumbnail, project, prepared, engine, name
+                    ),
+                )
+    for name, plan in owners.items():
+        if name in changed:
+            current = current.for_bytes(candidate)
+            candidate, previews[name] = plan.refresh_preview(current)
+    return candidate, previews, sibling_previews
+
+
+def _origin_copy_differences(hot, embedded, dataset, manifest, svg, captions) -> list[dict]:
+    """What a reopened copy shows differently from the displayed panel."""
+    from .engine import originsoftsave, originworksheet
+
+    wanted = originworksheet.native_dataset(dataset, hot.chart["model"]["dataset"])
+    differences = (
+        originsoftsave.data_differences(wanted, dataset)
+        + originsoftsave.caption_differences(
+            hot.chart["model"].get("column_metadata", {}),
+            embedded.model.get("column_metadata", {}),
+            captions,
+        )
+        + originsoftsave.object_differences(hot.manifest, manifest)
+    )
+    if not differences and not _origin_pixels_match(hot.svg, svg):
+        differences = originsoftsave.redrawn(hot.manifest, hot.svg, svg) or [
+            originsoftsave.appearance()
+        ]
+    return differences
+
+
+# (project digest, page, code) -> what was last suggested for it, and for which chart. Bounded: it
+# only has to outlive the preview the user is looking at.
+_ORIGIN_PROMPTS: dict = {}
+
+
+def _origin_prompt_repeats(digest, body, response) -> bool:
+    """Whether asking a preview suggestion again cannot help, so the copy is saved.
+
+    That is so when the suggestion holds nothing to accept, or when it was already
+    accepted: the panel shows its patches, holds its chart, or holds another chart
+    than when the same question was last asked.
+    """
+    from .engine import chartmodel
+
+    reason = response.get_json()
+    params = reason.get("params") or {}
+    if not params:
+        return False
+    if not any(params.values()):
+        return True
+    ref = body["origin_source"]
+    # Scoped to the project: the same file opened elsewhere starts over.
+    key = str(project_layout_dir()), body.get("id"), digest, ref.get("page"), reason["code"]
+    previous = _ORIGIN_PROMPTS.pop(key, None)
+    chart = chartmodel.digest_of(body.get("chart"))
+    if previous:
+        asked, before = previous
+        suggested, patches = asked.get("chart"), asked.get("patches") or []
+        shown = [(p["gid"], p["prop"], p["value"]) for p in body.get("patches", [])]
+        applied = all((p["gid"], p["prop"], p["value"]) in shown for p in patches)
+        if suggested:
+            accepted = chartmodel.digest_of(suggested) == chart and applied
+        else:
+            accepted = bool(patches) and applied
+        if accepted or (asked == params and before != chart):
+            return True
+    _ORIGIN_PROMPTS[key] = params, chart
+    while len(_ORIGIN_PROMPTS) > 64:
+        del _ORIGIN_PROMPTS[next(iter(_ORIGIN_PROMPTS))]
+    return False
+
+
+def _origin_redraw_failed(exc) -> bool:
+    """The redraw used for checking broke down: retrying may work, the change is not at fault."""
+    from .rendercore.fonts import FontsUnavailable
+    from .rendercore.renderhost import RenderChildError
+
+    if isinstance(exc, RenderChildError):
+        return exc.code in {
+            "render_child_died",
+            "render_child_timeout",
+            "render_child_unavailable",
+            "render_child_protocol",
+        }
+    return isinstance(exc, (FontsUnavailable, OSError, MemoryError))
+
+
+def _raise_origin_redraw_failure(exc, page) -> None:
+    if _origin_redraw_failed(exc):
+        exc.origin_page = page
+        raise exc
+
+
+def _save_origin_with_notes(pages, original):
+    """Save every page that can be checked; leave out one whose redraw keeps breaking down.
+
+    A page left out keeps the original bytes and is named in ``pages_not_updated``.
+    Only when no page at all can be checked does the failure reach the caller.
+    """
+    left_out: set[int] = set()
+    while True:
+        try:
+            return _save_origin_pages(pages, original, frozenset(left_out))
+        except Exception as exc:
+            index = getattr(exc, "origin_index", None)
+            if index is None or index in left_out or len(left_out) + 1 == len(pages):
+                raise
+            LOG.warning("Origin copy leaves out a page it cannot redraw", exc_info=True)
+            left_out.add(index)
+
+
+def _save_origin_pages(pages, original, left_out):
+    """Write every change that has a native form and report every other one.
+
+    Each page keeps the largest set of its changes that plans, merges with the
+    pages before it and reopens. A page that cannot be planned at all is left as
+    it is in the original. The report compares the previewed panels with a fresh
+    import of the final bytes, so it does not depend on knowing what was dropped.
+    """
+    from . import chartbundle
+    from .engine import (
+        chartprofile,
+        originchart,
+        originowners,
+        originreplay,
+        originsoftsave,
+        originworksheet,
+        originwrite,
+    )
+    from .rendercore.renderhost import RenderChildError
+
+    failures = (ValueError, OverflowError, OSError, RuntimeError, RenderChildError)
+    # An unforeseen state while probing a reduced page must not refuse the save.
+    probing = (*failures, KeyError, IndexError, TypeError)
+
+    def snapshot(body):
+        source = {"chart_source": body["chart_source"]} if "chart_source" in body else {}
+        return _render_chart_snapshot(
+            body["id"],
+            body.get("chart"),
+            render_profile=body.get("render_profile", chartprofile.NATIVE_PROFILE),
+            overrides=body.get("patches", []),
+            **source,
+        )
+
+    def twice(index, body, run):
+        """Run a step that redraws; try once more, then say which page broke down."""
+        try:
+            return run()
+        except (*failures, MemoryError) as exc:
+            if not _origin_redraw_failed(exc):
+                raise
+        try:
+            return run()
+        except (*failures, MemoryError) as exc:
+            if _origin_redraw_failed(exc):
+                exc.origin_index = index
+                exc.origin_page = body["origin_source"].get("page")
+            raise
+
+    def described(snap):
+        return originowners.owners(snap.manifest, snap.gid_roles, snap.chart)
+
+    def follow_objects(body, hot, embedded, dropped, items):
+        """The reduced request with every kept edit on the object it was made on.
+
+        Returns ``(request, its snapshot, edits that lost their object, mapping)``,
+        the mapping from shown numbers to the request's.
+        """
+        reduced = originsoftsave.without(body, embedded, dropped)
+        asked = {(i[1], i[2]) for i in items if i[0] == "style" and i not in dropped}
+        imported = {(p["gid"], p["prop"]): p["value"] for p in embedded.overrides}
+        try:
+            drawn = snapshot(reduced)
+        except probing:
+            # An edit left on a number that is now another object may not apply to it.
+            drawn = snapshot(
+                {
+                    **reduced,
+                    "patches": [
+                        p
+                        for p in reduced["patches"]
+                        if (p["gid"], p["prop"]) not in asked or p["prop"] == "entry_order"
+                    ],
+                }
+            )
+        mapping = originowners.rehome(described(hot), described(drawn))
+        identities = {e["gid"]: e.get("identity") for e in drawn.manifest["elements"]}
+        patches, lost = originowners.moved_patches(
+            reduced["patches"], asked, mapping, imported, identities
+        )
+        if patches != drawn.overrides:
+            reduced = {**reduced, "patches": patches}
+            drawn = snapshot(reduced)
+        return reduced, drawn, lost, mapping
+
+    def renumbered(hot, mapping):
+        """The preview the user saw, numbered as the restored panel numbers its objects."""
+        if all(new == old for old, new in mapping.items()):
+            return hot
+        elements = [
+            {**e, "gid": mapping.get(e["gid"], e["gid"]) or f"shown:{e['gid']}"}
+            for e in hot.manifest["elements"]
+        ]
+        return dataclasses.replace(hot, manifest={**hot.manifest, "elements": elements})
+
+    def read_page(data, body, hot, embedded, plan):
+        """``(dataset, manifest, svg, captions)`` of one page of ``data``."""
+        if plan is not None:
+            return plan.reopen(data)
+        ref = body["origin_source"]
+        view = ref.get("page")
+        if "layer" in ref:
+            from .engine import originlayers
+
+            view = originlayers.LayerView(view, ref["layer"])
+        _, state, _, _, svg, replay = _origin_render(
+            data,
+            hot.chart["model"]["engine"],
+            view,
+            **originreplay.annotation_options(embedded.model),
+        )
+        dataset = state["model"]["dataset"]
+        return dataset, replay["manifest"], svg, state["model"].get("column_metadata", {})
+
+    def preview(hot, like):
+        dataset = originworksheet.native_dataset(like, hot.chart["model"]["dataset"])
+        return hot.manifest, dataset, hot.chart["model"].get("column_metadata", {})
+
+    def shared_data(base, like):
+        """A worksheet is shared: a cell may hold what any displayed page asked for."""
+        manifest, _, captions = base
+        return [(manifest, preview(hot, like)[1], captions) for _, _, hot, _ in displayed]
+
+    project = originchart.ProjectPages(original)
+    # The displayed panels must be exactly what the user saw; a bad request still fails.
+    displayed = []
+    for index, body in enumerate(pages):
+        if index in left_out:
+            continue
+        hot = twice(index, body, functools.partial(snapshot, body))
+        if hot.render_revision != body.get("chart_revision"):
+            raise ValueError("The displayed chart revision has changed")
+        embedded = chartbundle.extract_chart(hot.input_svg)
+        if embedded is None:
+            raise ValueError("Missing original worksheet binding")
+        _assert_origin_of_panel(project, body, embedded)
+        displayed.append((index, body, hot, embedded))
+
+    def read_today(body, hot, embedded):
+        """The page as today's reader sees the source, or ``None``."""
+        ref = body["origin_source"]
+        view = ref.get("page")
+        if "layer" in ref:
+            from .engine import originlayers
+
+            view = originlayers.LayerView(view, ref["layer"])
+        try:
+            _, state, *_ = _origin_render(
+                original,
+                hot.chart["model"]["engine"],
+                view,
+                **originreplay.annotation_options(embedded.model),
+            )
+        except probing:
+            LOG.warning("Origin copy page cannot be read again", exc_info=True)
+            return None
+        return {"model": state["model"], "binding": state["binding"]}
+
+    combined = originwrite.ProjectEdits()
+    plans, outcomes = [], []
+    for index, body, hot, embedded in displayed:
+        name = body["origin_source"].get("page")
+        items = originsoftsave.changes(
+            body, embedded, functools.partial(read_today, body, hot, embedded)
+        )
+        hints, declared = [], {}
+
+        accepted = {}
+
+        def attempt(
+            dropped,
+            body=body,
+            hot=hot,
+            embedded=embedded,
+            hints=hints,
+            declared=declared,
+            accepted=accepted,
+            name=name,
+            items=items,
+        ):
+            try:
+                clamped, mapping, viewed = [], {}, hot
+                reduced = body
+                if dropped:
+                    reduced, drawn, lost, mapping = follow_objects(
+                        body, hot, embedded, dropped, items
+                    )
+                    reduced = {**reduced, "chart_revision": drawn.render_revision}
+                    clamped = [("style", gid, prop) for gid, prop in lost]
+                    viewed = renumbered(hot, mapping)
+                back = {new: old for old, new in mapping.items() if new}
+                try:
+                    plan = _plan_origin_page(reduced, project)
+                except originsoftsave.FixedHeight as exc:
+                    moved = {(p["gid"], p["prop"]): p for p in exc.positions}
+                    patches = [moved.get((p["gid"], p["prop"]), p) for p in reduced["patches"]]
+                    reduced = {**reduced, "patches": patches}
+                    reduced["chart_revision"] = snapshot(reduced).render_revision
+                    plan = _plan_origin_page(reduced, project)
+                    clamped += [("style", back.get(gid, gid), prop) for gid, prop in moved]
+                if not isinstance(plan, _OriginPagePlan):
+                    return None, "preview_required"
+                trial = originwrite.ProjectEdits(dict(combined.records), dict(combined.slots))
+                trial.include(plan.edits)
+                candidate = trial.apply(original)
+                if len(candidate) > engine_assetimport.MAX_BYTES:
+                    return None, "too_large"
+                dataset, manifest, svg, captions = plan.reopen(candidate)
+                if dataset != plan.dataset:
+                    return None, "data_differs"
+                # A check the pictures cannot explain (colour intervals, a setting
+                # that draws nothing) is not a mismatch that could be listed.
+                try:
+                    refused = plan.verify(candidate) is not None
+                except originsoftsave.UnseenMismatch:
+                    return None, "unsupported"
+                except probing as exc:
+                    _raise_origin_redraw_failure(exc, name)
+                    refused = True
+                if refused:
+                    if not _origin_copy_differences(
+                        plan.hot, embedded, dataset, manifest, svg, captions
+                    ):
+                        return None, "unsupported"
+                    # Differences can be listed only when each value is either the
+                    # one asked for or the original's. Anything else is damage.
+                    base_data, base_manifest, _, base_captions = plan.reopen(original)
+                    if originsoftsave.written_wrongly(
+                        (manifest, dataset, captions),
+                        [
+                            preview(plan.hot, dataset),
+                            preview(viewed, dataset),
+                            (base_manifest, base_data, base_captions),
+                            *shared_data((base_manifest, base_data, base_captions), dataset),
+                        ],
+                    ):
+                        return None, "unsupported"
+                kept = [
+                    (i[0], mapping.get(i[1], i[1]), i[2]) if i[0] == "style" else i
+                    for i in items
+                    if i not in dropped and i not in clamped
+                ]
+                if originsoftsave.vanished(viewed.manifest, manifest, kept):
+                    return None, "unsupported"
+                asked = [
+                    (i[1], i[2])
+                    for i in items
+                    if i[0] == "style" and i not in dropped and i not in clamped
+                ]
+                if any(item[0] != "style" for item in dropped) and (
+                    originowners.wrong_rows(
+                        hot.chart, plan.hot.chart, hot.gid_roles, mapping, asked
+                    )
+                    or originowners.misplaced(
+                        hot.manifest,
+                        described(hot),
+                        manifest,
+                        plan.reopen(original)[1],
+                        described(plan.hot),
+                        asked,
+                    )
+                ):
+                    return None, "unsupported"
+            except originwrite.SharedRecordConflict:
+                return None, "shared_conflict"
+            except originwrite.LayerScopeError:
+                return None, "layer_scope"
+            except probing as exc:
+                _raise_origin_redraw_failure(exc, name)
+                LOG.info("Origin copy attempt refused: %s", type(exc).__name__, exc_info=True)
+                named = [
+                    ("style", back.get(gid, gid), prop) for gid, prop in getattr(exc, "items", ())
+                ]
+                hints.extend(named)
+                declared.update(dict.fromkeys(named, getattr(exc, "reason", "unsupported")))
+                return None, "unsupported"
+            accepted[tuple(dropped)] = (manifest, dataset, captions), clamped, mapping
+            return (plan, trial), None
+
+        def probe(dropped, index=index, body=body, attempt=attempt):
+            return twice(index, body, functools.partial(attempt, dropped))
+
+        result, _ = probe([])
+        dropped, reasons, mapping = [], {}, {}
+        if result is None and items:
+            isolation = originsoftsave.Isolation(items, probe)
+            result, dropped = isolation.run(hints)
+            reasons = {**isolation.reasons, **{k: v for k, v in declared.items() if k in dropped}}
+        elif result is None:
+            dropped = items
+        if result is None:
+            reasons = {item: reasons.get(item, "page") for item in dropped}
+            plan, reading = None, None
+        else:
+            plan, combined = result
+            plans.append(plan)
+            reading, clamped, mapping = next(
+                v for k, v in accepted.items() if set(k) == set(dropped)
+            )
+            dropped = [*dropped, *clamped]
+        hot = renumbered(hot, mapping)
+        outcomes.append(
+            (index, name, body, hot, embedded, plan, dropped, reasons, reading, items, mapping)
+        )
+
+    candidate = combined.apply(original)
+    previews, sibling_previews = dict.fromkeys((p.name for p in plans), "unchanged"), {}
+    if candidate != original:
+        try:
+            candidate, previews, sibling_previews = _refresh_origin_previews(
+                project, candidate, plans
+            )
+            if len(candidate) > engine_assetimport.MAX_BYTES:
+                raise ValueError("Edited project exceeds the Origin import size limit")
+        except probing:
+            # A thumbnail is a convenience; the edited records are the file.
+            LOG.warning("Origin copy keeps its stored thumbnails", exc_info=True)
+            candidate = combined.apply(original)
+            previews = dict.fromkeys((p.name for p in plans), "retained")
+
+    def damaged(index, name, body, hot, embedded, plan, dropped, reasons, reading, *_):
+        """Whether the final bytes hold something no accepted page or original does."""
+        try:
+            dataset, manifest, _, captions = twice(
+                index,
+                body,
+                functools.partial(read_page, candidate, body, hot, embedded, plan),
+            )
+            base_data, base_manifest, _, base_captions = twice(
+                index,
+                body,
+                functools.partial(read_page, original, body, hot, embedded, plan),
+            )
+            base = base_manifest, base_data, base_captions
+            allowed = [base, preview(hot, dataset), *shared_data(base, dataset)]
+            return bool(
+                originsoftsave.written_wrongly(
+                    (manifest, dataset, captions), [*allowed, *([reading] if reading else [])]
+                )
+            )
+        except probing as exc:
+            _raise_origin_redraw_failure(exc, name)
+            LOG.warning("Origin copy page cannot be compared", exc_info=True)
+            return True
+
+    def reached(index):
+        """Whether a page left out now holds anything but worksheet values another page asked for.
+
+        It cannot be redrawn, so it is only read back: nothing else of it may differ.
+        """
+        body = pages[index]
+        ref = body["origin_source"]
+        view = ref.get("page")
+        if "layer" in ref:
+            from .engine import originlayers
+
+            view = originlayers.LayerView(view, ref["layer"])
+        try:
+            (_, before, *rest), (_, after, *now) = (
+                originchart.import_page(data, body["chart"]["model"]["engine"], page=view)
+                for data in (original, candidate)
+            )
+            was, held = before["model"].pop("dataset"), after["model"].pop("dataset")
+            del before["model"]["data_digest"], after["model"]["data_digest"]  # follows the data
+            if (before, rest) != (after, now):
+                return True
+            empty = {"elements": []}
+            allowed = [(empty, was, {})]
+            allowed += [(empty, preview(hot, held)[1], {}) for _, _, hot, _ in displayed]
+            return bool(originsoftsave.written_wrongly((empty, held, {}), allowed))
+        except probing:
+            LOG.warning("Origin copy page cannot be compared", exc_info=True)
+            return True
+
+    # One page's records can reach another. Then nothing is written at all.
+    if candidate != original and (
+        any(damaged(*outcome) for outcome in outcomes) or any(map(reached, left_out))
+    ):
+        LOG.warning("Origin copy keeps the original bytes: a page would be damaged")
+        candidate, plans, sibling_previews = original, [], {}
+        previews = {}
+        outcomes = [
+            (i, name, body, hot, emb, None, items, {}, None, items, mapping)
+            for i, name, body, hot, emb, *_, items, mapping in outcomes
+        ]
+    for body in pages:
+        previews.setdefault(body["origin_source"].get("page"), "unchanged")
+
+    not_saved, unwritten = [], []
+    for index, name, body, hot, embedded, plan, dropped, reasons, _, asked, mapping in outcomes:
+        differences = []
+        try:
+            dataset, manifest, svg, captions = twice(
+                index,
+                body,
+                functools.partial(read_page, candidate, body, hot, embedded, plan),
+            )
+            differences = _origin_copy_differences(hot, embedded, dataset, manifest, svg, captions)
+        except probing as exc:
+            _raise_origin_redraw_failure(exc, name)
+            # The page itself cannot be reread: every change of it is unsaved.
+            LOG.warning("Origin copy page cannot be compared", exc_info=True)
+            dropped = asked
+            differences = [originsoftsave.appearance()]
+        if asked and set(asked) <= set(dropped):
+            unwritten.append(name)
+
+        def numbered(gid, mapping=mapping):
+            return mapping.get(gid, gid) or f"shown:{gid}"
+
+        def now(item, numbered=numbered):
+            return ("style", numbered(item[1]), item[2]) if item[0] == "style" else item
+
+        entries = originsoftsave.report(
+            name,
+            [now(item) for item in dropped],
+            differences,
+            patches=[{**p, "gid": numbered(p["gid"])} for p in body.get("patches", [])],
+            reasons={now(item): why for item, why in reasons.items()},
+            changed={(numbered(item[1]), item[2]) for item in asked if item[0] == "style"},
+        )
+        # The panel on screen names objects by the numbers it was shown with.
+        back = {numbered(old): old for old in mapping}
+        entries = [{**e, "gid": back.get(e["gid"], e["gid"])} for e in entries]
+        changed = bool(asked)
+        # Nothing to report on a page without changes that writes nothing: an older
+        # panel, or a view of data another page changed, only looks different.
+        if not changed and (plan is None or not (plan.edits.records or plan.edits.slots)):
+            continue
+        not_saved += originsoftsave.attributed(entries, changed)
+    for _, _, hot, _ in displayed:
+        _assert_chart_source(hot.path, hot.source_sha256)
+    notes = {"not_saved": not_saved} if not_saved else {}
+    if left_out:
+        notes["pages_not_updated"] = [
+            pages[i]["origin_source"].get("page") or Path(pages[i]["id"]).stem
+            for i in sorted(left_out)
+        ]
+    if (not_saved or left_out) and candidate == original:
+        notes["nothing_written"] = True
+    elif unwritten and len(pages) > 1:
+        notes["unwritten_pages"] = unwritten
+    return candidate, plans, previews, sibling_previews, notes
+
+
 @app.post("/api/assets/origin-copy")
 def api_origin_copy():
     """Verify every submitted panel against the same final native file, then publish one copy."""
@@ -3239,6 +3901,7 @@ def api_origin_copy():
     pages = body["pages"] if batch else [body]
     if not isinstance(pages, list) or not pages or (batch and len(body) != 1):
         return _import_error("origin_copy_unavailable", 409, {"detail": "Invalid graph page list"})
+    failures = (ValueError, OverflowError, OSError, RuntimeError, RenderChildError)
     digest = None
     for item in pages:
         ref = item.get("origin_source") if isinstance(item, dict) else None
@@ -3269,6 +3932,7 @@ def api_origin_copy():
                 )
 
     name = None
+    notes = None
 
     def page_error(response):
         # Suggestions from one panel must never be applied to another panel by the UI.
@@ -3294,43 +3958,14 @@ def api_origin_copy():
             name = item["origin_source"].get("page")
             plan = _plan_origin_page(item, project)
             if not isinstance(plan, _OriginPagePlan):
+                if _origin_prompt_repeats(digest, item, plan):
+                    raise ValueError("The preview suggestion was accepted and is asked again")
                 return page_error(plan)
             combined.include(plan.edits)
             plans.append(plan)
         name = None
         candidate = combined.apply(original)
-        previews = dict.fromkeys((p.name for p in plans), "unchanged")
-        sibling_previews = {}
-        if candidate != original:
-            prepared = current = originchart.ProjectPages(candidate)
-            owners = {}
-            for plan in plans:
-                if plan.whole or plan.name not in owners:
-                    owners[plan.name] = plan
-            changed = {p.name for p in plans if p.edits.records or p.edits.slots}
-            data_owner = next((p for p in plans if p.worksheet_changed), None)
-            if data_owner:
-                engine = data_owner.hot.chart["model"]["engine"]
-                for name, omissions in originchart.changed_sibling_pages(
-                    project, prepared, data_owner.name, engine
-                ):
-                    if name in owners:
-                        changed.add(name)
-                    else:
-                        current = current.for_bytes(candidate)
-                        candidate, sibling_previews[name] = originwrite.refresh_page_preview(
-                            current,
-                            name,
-                            omissions,
-                            functools.partial(_origin_page_thumbnail, prepared, engine, name),
-                            render_local=functools.partial(
-                                _origin_sibling_cell_thumbnail, project, prepared, engine, name
-                            ),
-                        )
-            for name, plan in owners.items():
-                if name in changed:
-                    current = current.for_bytes(candidate)
-                    candidate, previews[name] = plan.refresh_preview(current)
+        candidate, previews, sibling_previews = _refresh_origin_previews(project, candidate, plans)
         name = None
         if len(candidate) > engine_assetimport.MAX_BYTES:
             raise ValueError("Edited project exceeds the Origin import size limit")
@@ -3342,16 +3977,39 @@ def api_origin_copy():
         for plan in plans:
             name = plan.name
             _assert_chart_source(plan.hot.path, plan.hot.source_sha256)
-    except originwrite.SharedRecordConflict:
-        return page_error(_import_error("origin_copy_shared_conflict", 409))
-    except originwrite.LayerScopeError:
-        return page_error(_import_error("origin_copy_layer_scope", 409))
-    except originwrite.AxisReverseError as exc:
-        return page_error(_import_error("origin_copy_axis_reverse", 409, {"axis": exc.axis}))
-    except (ValueError, OverflowError, OSError, RuntimeError, RenderChildError) as exc:
-        return page_error(_import_error("origin_copy_unavailable", 409, _origin_refusal(exc)))
-    preview_status = previews[plans[0].name]
-    sibling_previews.update({k: v for k, v in previews.items() if k != plans[0].name})
+        moved = [{"page": plan.name, **entry} for plan in plans for entry in plan.rounded]
+        if moved:
+            notes = {"not_saved": moved}
+    # An unforeseen state inside the writer must not refuse the whole save either.
+    except (*failures, KeyError, IndexError, TypeError, MemoryError) as exc:
+        if isinstance(exc, originwrite.SharedRecordConflict):
+            refusal = _import_error("origin_copy_shared_conflict", 409)
+        elif isinstance(exc, originwrite.LayerScopeError):
+            refusal = _import_error("origin_copy_layer_scope", 409)
+        elif isinstance(exc, originwrite.AxisReverseError):
+            refusal = _import_error("origin_copy_axis_reverse", 409, {"axis": exc.axis})
+        else:
+            refusal = _import_error("origin_copy_unavailable", 409, _origin_refusal(exc))
+        # Not everything could be written. Save what can be, and say what cannot.
+        try:
+            soft = _save_origin_with_notes(
+                pages, _read_origin_archive(_origin_archive(digest), digest)
+            )
+        except (*failures, KeyError, IndexError, TypeError, MemoryError) as broke:
+            LOG.warning("Origin copy could not be saved with notes", exc_info=True)
+            if _origin_redraw_failed(broke):
+                ref = pages[0]["origin_source"]
+                page = getattr(broke, "origin_page", None) or ref.get("page")
+                return _import_error(
+                    "origin_copy_page_failed_render",
+                    409,
+                    {"page": page or Path(pages[0]["id"]).stem},
+                )
+            return page_error(refusal)
+        candidate, plans, previews, sibling_previews, notes = soft
+    first = pages[0]["origin_source"].get("page") if notes is not None else plans[0].name
+    preview_status = previews[first]
+    sibling_previews.update({k: v for k, v in previews.items() if k != first})
     widened = list(dict.fromkeys(column for plan in plans for column in plan.widened))
     # The export directory is the user's configured destination. Never overwrite an existing project.
     out = project_export_dir()
@@ -3376,6 +4034,7 @@ def api_origin_copy():
                         "sibling_previews": sibling_previews,
                         "widened_columns": widened,
                         **({"pages": list(previews)} if batch else {}),
+                        **(notes or {}),
                     }
                 ), 201
             except FileExistsError:
@@ -3458,6 +4117,10 @@ def api_assets_import():
                 render_profile=chartprofile.NATIVE_PROFILE,
                 overrides=edits,
             )
+            # One layer of a page leaves the others out; say how many.
+            hidden = 0 if number is None else originchart.layer_count(selected) - 1
+            if hidden:
+                omissions = [*omissions, "other_layers"]
             source_sha = archived_source or hashlib.sha256(original).hexdigest()
             if archived_source is None:
                 try:
@@ -3473,6 +4136,7 @@ def api_assets_import():
                 "chart": chart,
                 "overrides": edits,
                 "omissions": omissions,
+                **({"hidden_layers": hidden} if hidden else {}),
             }
             from_origin = True
             # Without this reference the page offers no write-back: copies of
@@ -3500,7 +4164,8 @@ def api_assets_import():
                     "page": exc.page,
                     "layers": exc.numbers,
                     "total": exc.total,
-                    "detail": str(exc),
+                    "missing": exc.total - len(exc.numbers),
+                    **_origin_refusal(exc),
                 },
             )
         except engine_pool.WorkerError as exc:
@@ -4357,6 +5022,8 @@ class _ChartSnapshot:
     render_frame: dict | None = None
     #: Refinements missing from this archived drawing (chartlooks).
     former_looks: list = dataclasses.field(default_factory=list)
+    #: Which series, axes, legend or text each manifest element belongs to.
+    gid_roles: dict = dataclasses.field(default_factory=dict)
 
 
 def _read_chart_source(path: Path) -> bytes:
@@ -4620,6 +5287,7 @@ def _render_chart_snapshot(
         scaffold.get("composition"),
         (scaffold.get("manifest") or {}).get("render_frame"),
         list(scaffold.get("former_looks", ())),
+        dict(scaffold.get("gid_roles") or {}),
     )
 
 
@@ -23202,6 +23870,11 @@ def _compare_manifests(hot: dict, fresh: dict) -> tuple[list[dict], int]:
     for gid in common:
         for field, n in (("bbox", 4), ("anchor", 2)):
             a, b = hot_els[gid].get(field), fresh_els[gid].get(field)
+            # 底面标题按中点摆放，锚点只是随行数算出的参照点；画在哪由 bbox 与像素门核对。
+            if field == "anchor" and all(
+                el.get("anchor_follows_lines") for el in (hot_els[gid], fresh_els[gid])
+            ):
+                continue
             if a is None and b is None:
                 continue
             va, vb = _vec(a, n), _vec(b, n)

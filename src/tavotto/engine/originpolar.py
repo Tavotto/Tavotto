@@ -229,7 +229,8 @@ def radial_ticks(raw, start, stop, layer, axis, fields, layout, *, native_rim, g
     try:
         ink = "#000000" if label[362:366] == opju.AUTO_COLOR else opju.color(label, 362)
     except opju.OriginFormatError:
-        return []
+        ink = "#000000"
+        opju.note_unread("text_appearance")
     # The far angular axis switches to a decimal interval outside its manual range.
     # Native range boundaries in dial-tick-intervals.tsv select 2, 5, or 10
     # on successive decades. The renderer only consumes the two candidate steps.
@@ -253,6 +254,8 @@ def radial_ticks(raw, start, stop, layer, axis, fields, layout, *, native_rim, g
         try:
             rim_color = opju.color(marks, 362)
         except opju.OriginFormatError:
+            if marks[38]:
+                opju.note_unread("axis_format")
             rim_color = None
         if rim_color is not None:
             schedule["rim"] = dict(
@@ -863,7 +866,10 @@ def _circular_axis(raw, frames, axis, fields, layout, scale, obj, offset, positi
     try:
         ink = opju.color(near, 362)
     except opju.OriginFormatError:
-        return False
+        if not near[38]:
+            return False
+        ink = "#000000"
+        opju.note_unread("axis_format")
     axis["inner_angular_axis"] = dict(
         units="radius" if data[0] == 2 else "percent",
         position=value if data[0] else 0,

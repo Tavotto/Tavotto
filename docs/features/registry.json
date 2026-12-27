@@ -1835,6 +1835,10 @@
         {
           "spec": "origin-layer.spec.ts",
           "title": "choose a scatter layer, resize its points and reopen its native copy"
+        },
+        {
+          "spec": "origin-layer.spec.ts",
+          "title": "a page that cannot open whole says why, and how many layers are not shown"
         }
       ]
     },
