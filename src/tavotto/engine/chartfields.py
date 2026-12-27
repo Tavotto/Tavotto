@@ -98,7 +98,7 @@ AXES_KEYS = (
     # secondary_ticks：上/右边缘在同一批刻度位置上另设样式与标签（仅线性数值轴，不与同向
     # mirrored_tick_labels 并用）。
     # right_y_of：本轴与更早的某轴共用 X，自己的 Y 放右侧（rect、xlim、xscale、invert_x、kind、
-    # categories 须一致，框线由宿主画，每个宿主至多一个）。
+    # categories、category_column 须一致，框线由宿主画，每个宿主至多一个）。
     "curve_inks",
     "mirrored_tick_labels",
     "mirrored_axis_pens",
@@ -819,8 +819,8 @@ MATRIX_POLAR_AXES_KEYS = ("sector_column", "rim_color")
 CATEGORY_RIM_KEYS = ("visible", "color", "linewidth", "length", "major", "minor")
 # angular_category（系列 x）自正上顺时针占 angular_period（2-360）个槽；radial_category（系列 y）
 # 按首现顺序取半径 1..n。inner_ratio：中心孔/半径量程。radial_step：主环间隔（整数>=1），次环居中。
-# category_rim：来源外圈，有它时左半圆文字转正、按基线居中且不留刻度间距。layer_scale 不参与绘制，
-# 只看键在不在（originreplay 决定重放方式）。
+# category_rim：文件自带的外圈，有它时左半圆文字转正、按基线居中且不留刻度间距。layer_scale 不参与绘制，
+# 只看键在不在（决定重放方式）。
 CATEGORICAL_POLAR_KEYS = (
     "angular_category",
     "radial_category",
