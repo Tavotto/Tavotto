@@ -478,6 +478,26 @@ want = [PIN[0], 1.0 - PIN[1] - PIN[3], PIN[2], PIN[3]]
 assert all(abs(x - y) < 1e-9 for x, y in zip(b, want)), ("记忆表作用域里钉住的位置不对", b, want)
 plt.close(fig)
 
+# 一键排版会同时改图幅与轴位置。外置图例、双轴和自动刻度使 tight 对前一轮的
+# subplotpars 敏感。整批撤销后应看到脚本的第一帧，不能继承试排时的边距。
+fig, axs = plt.subplots(2, 2, layout="tight", figsize=(7, 4))
+axs[0, 0].plot([0, 1])
+axs[0, 0].twinx().plot([2, 100])
+axs[1, 0].plot([0, 0.5, 1], label="Trace")
+axs[1, 0].legend(loc="lower left", bbox_to_anchor=(0, 1))
+st = overrides.FigState(fig)
+manifest.instrument(st)
+def draw_layout(patches):
+    assert not overrides.apply(st, patches)
+    manifest.build_manifest(st, "T")
+    return [box(ax) for ax in fig.axes]
+first = draw_layout([])
+for size in ([100, 100], [130, 85]):
+    draw_layout([{"gid": "figure", "prop": "size_mm", "value": size},
+                 {"gid": "axes_0", "prop": "position", "value": PIN}])
+assert draw_layout([]) == first, ("整图撤销后仍有试排时的偏移", first, [box(ax) for ax in fig.axes])
+plt.close(fig)
+
 print("OK")
 """
 

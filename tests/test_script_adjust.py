@@ -1908,6 +1908,87 @@ if __name__ == "__main__":
         _close_project(m, figs)
 
 
+def test_exported_title_edits_use_public_matplotlib_objects():
+    elements = [{"gid": "axes_0.title_" + side, "role": "title"} for side in ("left", "right")]
+    edits = [{"gid": e["gid"], "prop": "text", "value": "New"} for e in elements]
+    out = scriptadjust.build(b"import os\n", "Fig1", edits, {"elements": elements}, version="9.9")
+    assert out.written == 2
+    attrs = {n.attr for n in ast.walk(ast.parse(out.data)) if isinstance(n, ast.Attribute)}
+    assert "get_title" in attrs
+    assert not {"_left_title", "_right_title"} & attrs
+
+
+@real_worker
+def test_page_numbering_can_write_back_titles_and_figure_letters(tmp_path, monkeypatch):
+    """组图后序号能回到脚本。左侧标题不应覆盖居中标题，图级文字也保留原有的下标。"""
+    script = """\
+import matplotlib.pyplot as plt
+
+def main():
+    fig, (a, b) = plt.subplots(1, 2, figsize=(6, 2))
+    a.set_title("Day 1")
+    a.set_title("(a) Signal", loc="left", color="#187652", fontsize=9)
+    a.set_title("(a) Signal", loc="right", color="orange", fontsize=7)
+    a.text(.5, .2, "(a) Signal")
+    b.set_title("(b) Phase", loc="left", color="#187652", fontsize=9)
+    fig.text(.01, .01, "Untouched")
+    fig.text(.5, .1, "(c)")
+    fig.savefig("Fig1.pdf")
+
+if __name__ == "__main__":
+    main()
+"""
+    patches = [
+        {"gid": "axes_0.title_left", "prop": "text", "value": "(e) Signal"},
+        {"gid": "axes_0.title_right", "prop": "text", "value": "n = 12"},
+        {"gid": "axes_1.title_left", "prop": "text", "value": "(f) Phase"},
+        {"gid": "fig.texts_1", "prop": "text", "value": "(g)"},
+        {"gid": "fig.texts_1", "prop": "pos_frac", "value": [0.49, 0.22]},
+    ]
+    m, figs = _open_project(tmp_path, monkeypatch, script)
+    try:
+        body = _export(m.app.test_client(), patches, formats=[])
+        assert body["status"] == "done", body
+        report = _script_output(body)["script_report"]
+        assert report["written"] == len(patches), report
+    finally:
+        _close_project(m, figs)
+
+
+@real_worker
+def test_panel_annotations_written_before_first_draw(tmp_path, monkeypatch):
+    """脚本直接用轴/画布变换标号，第一次保存前注释还没有上次 draw 留下的坐标系。"""
+    script = """\
+import matplotlib.pyplot as plt
+from matplotlib.text import Annotation
+
+def main():
+    fig, (a, b) = plt.subplots(1, 2, figsize=(5, 2))
+    a.annotate("(a)", xy=(0, 1), xycoords=a.transAxes,
+               xytext=(-6, 5), textcoords="offset points")
+    b.annotate("(b)", xy=(.55, .95), xycoords=fig.transFigure)
+    note = Annotation("Run 1", xy=(.47, .05), xycoords="figure fraction")
+    note.set_figure(fig)
+    fig.texts.append(note)
+    fig.savefig("Fig1.pdf")
+
+if __name__ == "__main__":
+    main()
+"""
+    patches = [
+        {"gid": "axes_0.texts_0", "prop": "pos_frac", "value": [0.13, 0.22]},
+        {"gid": "axes_1.texts_0", "prop": "pos_frac", "value": [0.57, 0.22]},
+        {"gid": "fig.texts_0", "prop": "pos_frac", "value": [0.5, 0.95]},
+    ]
+    m, figs = _open_project(tmp_path, monkeypatch, script)
+    try:
+        body = _export(m.app.test_client(), patches, formats=[])
+        assert body["status"] == "done", body
+        assert _script_output(body)["script_report"]["written"] == len(patches)
+    finally:
+        _close_project(m, figs)
+
+
 @real_worker
 @pytest.mark.parametrize(
     "props",
@@ -2385,6 +2466,11 @@ _XT = "axes_0.xticks"
             {"gid": _XT, "prop": "minor_visible", "value": True},
             {"gid": _XT, "prop": "minor_format", "value": "%.2f"},
         ],
+        # 主刻度文字避开另一根轴的数字，导出的脚本仍有同样的距离。
+        [
+            {"gid": _XT, "prop": "tick_label_pad", "value": 6.75},
+            {"gid": _XT, "prop": "length", "value": 3.0},
+        ],
         # 次刻度：长度、线宽与步长一起
         [
             {"gid": _XT, "prop": "minor_visible", "value": True},
@@ -2405,6 +2491,7 @@ _XT = "axes_0.xticks"
         "format-on-log",
         "fixed-then-text",
         "sci-and-minor-labels",
+        "tick-label-pad",
         "minor-ticks",
     ],
 )

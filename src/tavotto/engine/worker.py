@@ -2192,6 +2192,7 @@ class Worker(wireproto.V1Handler):
         #: 跑的还是旧代码（watcher 会作废会话，这里不追新）。
         self._descriptor_cache: list[dict] = []
         #: 回执的 `inputs`（U09）：build 那一刻定格的输入观察（`figcapture.InputObserver.report()`）。
+        self._replay_inputs: dict | None = None
         self._input_observer: figcapture.InputObserver | None = None
         self._inputs_report: dict | None = None
         #: 脚本这次运行里从项目外加载过的本地模块（绝对路径；诊断包「脚本源码」用）
@@ -2994,6 +2995,8 @@ class Worker(wireproto.V1Handler):
                         extra={"script": self.script.name, "missing_source": True},
                     )
                 t_script = time.perf_counter()
+                # 重放判依赖看全了没有：从脚本开始执行起审计（引擎装守卫时自己的探测不算）
+                self._input_observer.audit()
                 # paper_style 是某些图库的私有方言，不是引擎的依赖：没有就跳过，
                 # 靠 _patched_savefig 这条通用兜底捕获。曾经这里是无保护的 import，
                 # 任何不带 paper_style.py 的图库都会以 ModuleNotFoundError 开局。
@@ -3247,6 +3250,7 @@ class Worker(wireproto.V1Handler):
         t_record = time.perf_counter()
         self._descriptor_cache = self._build_descriptors()
         # 回执的 `inputs` 在**这一刻**定格：脚本已经跑完，之后进程里再读什么（导出时的字体缓存）都不是它的输入
+        self._replay_inputs = self._input_observer.replay_inputs()
         self._inputs_report = self._input_observer.report(
             local_modules=figcapture.observed_local_modules(
                 str(self.figures_dir), sys.modules, exclude_dir=str(Path(__file__).resolve().parent)
@@ -3863,6 +3867,7 @@ class Worker(wireproto.V1Handler):
         return {
             **self._stems_summary(),
             "descriptors": self._descriptor_cache,
+            "replay_inputs": self._replay_inputs,
             "savefig_observations": self.session.savefig_observations.report(),
             "script_targets": self._script_targets(),
             **(
