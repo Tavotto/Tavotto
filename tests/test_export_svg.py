@@ -3081,3 +3081,84 @@ def test_cancelling_keeps_killing_the_eps_replay_until_it_is_gone(project, monke
     with m.app.test_request_context(), pytest.raises(pool.WorkerError):
         with m._eps_replay_session(job, source):
             pytest.fail("the replay should not have been built")
+
+
+def _disk_original_after_restart(client, root, script):
+    (root / "plot.py").write_text(script, encoding="utf-8")
+    run_script(client)
+    _run_script_on_disk(root)
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    m.reset_projects()
+    m.open_project(str(root))
+    return spec("F.pdf", scope="original", formats=("pdf", "eps"))
+
+
+CUSTOM_ARTIST_SCRIPT = """import matplotlib.pyplot as plt
+from matplotlib.artist import Artist
+from matplotlib.lines import Line2D
+
+
+class Mark(Artist):
+    def draw(self, renderer):
+        if type(self.figure.canvas).__name__ == "FigureCanvasPS":
+            line = Line2D([0, 1], [0, 1], transform=self.figure.transFigure)
+            line.draw(renderer)
+
+
+def main():
+    fig, ax = plt.subplots(figsize=(3, 2))
+    ax.plot([0, 1, 2], [0, 1, 0])
+    fig.add_artist(Mark())
+    fig.savefig("F.pdf")
+"""
+
+DRAW_EVENT_SCRIPT = SCRIPT.replace(
+    '    fig.savefig("F.pdf")',
+    '    fig.canvas.mpl_connect("draw_event", lambda event: None)\n    fig.savefig("F.pdf")',
+)
+
+
+@pytest.mark.parametrize(
+    "script", [CUSTOM_ARTIST_SCRIPT, DRAW_EVENT_SCRIPT], ids=["artist", "event"]
+)
+def test_disk_original_eps_is_not_replayed_past_the_single_draw_blockers(project, script):
+    """单次绘制那道就挡下的图（打开图后照样能导）：不重放，仍报要先打开。"""
+    client, root = project
+    body, outputs = output(client, _disk_original_after_restart(client, root, script))
+    assert outputs["pdf"]["status"] == "done", body
+    assert outputs["eps"]["status"] == "failed", body
+    assert outputs["eps"]["error"]["code"] == "eps_needs_live_figure", body
+
+
+@pytest.mark.parametrize("reply", ["no_svg_fields", "svg_error", "unnamed_pairing"])
+def test_disk_original_eps_needs_a_confirmed_pairing(project, monkeypatch, reply):
+    """没查成不等于查过没问题：回应里没有明确确认配对（旧 worker、SVG 那一路失败）就不写 EPS。"""
+    client, root = project
+    value = _disk_original_after_restart(client, root, SCRIPT)
+    real = pool.one_shot
+
+    def one_shot(*args, **kwargs):
+        worker = real(*args, **kwargs)
+        export = worker.export
+
+        def answer(*a, **k):
+            resp = dict(export(*a, **k))
+            if k.get("svg_path") is None:
+                return resp
+            if reply == "unnamed_pairing":
+                del resp["svg_pairing"]
+                return resp
+            for key in ("svg", "svg_pairing", "svg_error", "svg_strict_blocker"):
+                resp.pop(key, None)
+            if reply == "svg_error":
+                resp["svg_error"] = {"message": "single-draw SVG failed: boom"}
+            return resp
+
+        worker.export = answer
+        return worker
+
+    monkeypatch.setattr(pool, "one_shot", one_shot)
+    body, outputs = output(client, value)
+    assert outputs["pdf"]["status"] == "done", body
+    assert outputs["eps"]["status"] == "failed", body
+    assert outputs["eps"]["error"]["code"] == "eps_needs_live_figure", body

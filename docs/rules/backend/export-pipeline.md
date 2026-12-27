@@ -196,7 +196,8 @@ order: 210
     常驻会话被挤掉、之后又重跑过）时，只要手里有能对照的依据，就用一次性 worker（`pool.one_shot`，safe 档）跑一遍脚本、
     套上请求里的修改，核对是同一幅画才出 EPS：保存版本（`figure_snapshot`）走 `_verify_replayed_figure_pair`，磁盘原件走
     `_verify_disk_figure`，SVG 素材比归档 SVG 抹平日期 / id 后的摘要。写进 EPS 的是另一次绘制，所以图里有任何用户回调（含只算值的刻度
-    formatter / locator：worker 回 `svg_strict_blocker`，matplotlib 自带的不算）一律拒，不靠核对那次画得一样。
+    formatter / locator：worker 回 `svg_strict_blocker`，matplotlib 自带的不算）一律拒，不靠核对那次画得一样。配对回应没有明确确认（`svg` 路径、无 `svg_error`、有
+    `svg_pairing`、SVG 文件在）同样不出，按起不来处理。
     不同或被拒 → `eps_source_unverified`；起不来 →
     原来的 `eps_needs_live_figure`；只影响 EPS。native / R 图绝不替用户执行（runtime 素材与磁盘原件同过 `_eps_replay_may_run`；磁盘原件看同一张图的物化描述符档位）。一次性 worker 不进池、不登记执行账本
     （不挤掉开着的图，不让别的面板的保存版本失效），同一时刻只起一个，作业取消时硬杀（结束前持续补杀）。

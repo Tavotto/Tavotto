@@ -9019,11 +9019,22 @@ def _replay_original_eps(
                 _verify_disk_figure(
                     disk_figure, dpi, work, artifact_source, receipt_id, session=session
                 )
-                paired_draw()  # 磁盘原件的核对不带存档修改，回调资格另用带修改的一次绘制取
+                # 磁盘原件的核对不带存档修改，回调资格另用带修改的一次绘制取
+                svg = Path(paired_draw()).with_suffix(".svg")
             # 写进 EPS 的是**另一次**绘制：只算值的用户回调（刻度 formatter / locator）有状态或认输出格式时，
             # 核对那次对得上也不代表 EPS 里一样。按独立多次绘制的完整阻断（`svg_strict_blocker`）拒掉
-            if responses[-1].get("svg_strict_blocker"):
+            reply = responses[-1]
+            if reply.get("svg_strict_blocker"):
                 return mismatch
+            # 只有明确通过才放行：SVG 那一路失败或回应里没有配对字段时 `svg_strict_blocker` 也不在，
+            # 那是「没查成」，不是「查过没问题」
+            if not (
+                (reply.get("svg") or {}).get("path") == str(svg)
+                and not reply.get("svg_error")
+                and reply.get("svg_pairing")
+                and svg.is_file()
+            ):
+                return None
             job.check_cancelled()
             path = _serialize_figure(
                 src.figure_id,
