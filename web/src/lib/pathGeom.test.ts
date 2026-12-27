@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { ElementGeometry } from './api'
 import {
+  STROKE_DIST_BUCKET_MM,
   geomAreaFrac,
   geomContains,
   geomDistMm,
@@ -289,5 +290,86 @@ describe('geomHitTolMm：容差要盖住画出来的墨迹', () => {
     const noWidth = { ...thin }
     delete (noWidth as { stroke_pt?: number }).stroke_pt
     expect(geomHitTolMm(noWidth, 1.5)).toBeCloseTo(1.5, 6)
+  })
+})
+
+describe('曲线的标记也算这条曲线', () => {
+  const size: [number, number] = [100, 100]
+  const line: ElementGeometry = {
+    kind: 'polyline',
+    paths: [{ points: [[0.2, 0.5], [0.8, 0.5]], closed: false }],
+    fill: false,
+    stroke: true,
+  }
+  // 直径 14.17pt = 5mm，半径 2.5mm
+  const marked: ElementGeometry = { ...line, marker_pt: 14.17, marker_xy: [[0.2, 0.5], [0.8, 0.5]] }
+
+  it('标记中心周围一个半径内记成离墨迹一档，半径外与没有标记时一样', () => {
+    expect(geomDistMm(line, size, 0.2, 0.52)).toBeCloseTo(2)
+    expect(geomDistMm(marked, size, 0.2, 0.52)).toBe(STROKE_DIST_BUCKET_MM)
+    expect(geomDistMm(marked, size, 0.2, 0.5)).toBe(0)
+    expect(geomDistMm(marked, size, 0.5, 0.52)).toBeCloseTo(2)
+    expect(geomDistMm(marked, size, 0.2, 0.53)).toBeCloseTo(3)
+  })
+
+  it('清单里没有中心（旧清单、标记太多）时按原来的判法，不从顶点猜', () => {
+    expect(geomDistMm({ ...line, marker_pt: 14.17 }, size, 0.2, 0.52)).toBeCloseTo(2)
+  })
+
+  it('markevery：没画标记的顶点点不中，画了的点得中', () => {
+    const every2: ElementGeometry = {
+      ...marked,
+      paths: [{ points: [[0.2, 0.5], [0.4, 0.4], [0.6, 0.5]], closed: false }],
+      marker_xy: [[0.2, 0.5], [0.6, 0.5]],
+    }
+    expect(geomDistMm(every2, size, 0.4, 0.38)).toBeGreaterThan(1.5)
+    expect(geomDistMm(every2, size, 0.6, 0.52)).toBe(STROKE_DIST_BUCKET_MM)
+  })
+
+  it('阶梯线的拐角不是数据点', () => {
+    const steps: ElementGeometry = {
+      ...marked,
+      paths: [{ points: [[0.2, 0.5], [0.6, 0.5], [0.6, 0.3]], closed: false }],
+      marker_xy: [[0.2, 0.5], [0.6, 0.3]],
+    }
+    expect(geomDistMm(steps, size, 0.62, 0.52)).toBeGreaterThan(1.5)
+    expect(geomDistMm(steps, size, 0.62, 0.3)).toBe(STROKE_DIST_BUCKET_MM)
+  })
+
+  it('NaN 断开的曲线：两段上的标记都点得中，缺口里点不中', () => {
+    const gap: ElementGeometry = {
+      ...marked,
+      kind: 'multi_path',
+      paths: [
+        { points: [[0.1, 0.5], [0.3, 0.5]], closed: false },
+        { points: [[0.7, 0.5], [0.9, 0.5]], closed: false },
+      ],
+      marker_xy: [[0.1, 0.5], [0.3, 0.5], [0.7, 0.5], [0.9, 0.5]],
+    }
+    expect(geomDistMm(gap, size, 0.7, 0.52)).toBe(STROKE_DIST_BUCKET_MM)
+    expect(geomDistMm(gap, size, 0.5, 0.52)).toBeGreaterThan(1.5)
+  })
+
+  it('裁剪框外的标记点不中', () => {
+    const clipped: ElementGeometry = { ...marked, clip: [0, 0, 0.5, 1] }
+    expect(geomDistMm(clipped, size, 0.8, 0.52)).toBe(Infinity)
+    expect(geomDistMm(clipped, size, 0.2, 0.52)).toBe(STROKE_DIST_BUCKET_MM)
+  })
+
+  it('只有标记的曲线：空心标记的中心也算', () => {
+    const ring: ElementGeometry = {
+      kind: 'path',
+      paths: [{ points: [[0.47, 0.47], [0.53, 0.47], [0.53, 0.53], [0.47, 0.53]], closed: true }],
+      fill: false,
+      stroke: true,
+    }
+    expect(geomDistMm(ring, size, 0.5, 0.5)).toBeCloseTo(3)
+    expect(geomDistMm({ ...ring, marker_pt: 17, marker_xy: [[0.5, 0.5]] }, size, 0.5, 0.5)).toBe(
+      STROKE_DIST_BUCKET_MM,
+    )
+  })
+
+  it('拖动时的乐观位移带着标记中心一起走', () => {
+    expect(translateGeom(marked, 0.1, 0.1).marker_xy?.[0]).toEqual([expect.closeTo(0.3), 0.6])
   })
 })

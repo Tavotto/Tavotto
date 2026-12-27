@@ -61,6 +61,12 @@ def read(raw, plot, stop, ids, records, unit, layout):
     if not math.isfinite(step) or step <= 0:
         raise OriginFormatError("Unresolved chord tick spacing")
     scale, _ = originmatrix.palette(bound.packet)
+    # Origin 2027 draws the tick numbers at the size held here, also after it
+    # saves the page again; the value at tag + 38 does not move them.
+    if settings[tag + 265 : tag + 267] == b"\x70\x81":
+        tick_size = opju.uint16(settings, tag + 267)
+    else:
+        tick_size = opju.uint16(settings, tag + 38) / 100
     spec = dict(
         weight=roles[84],
         color_column=roles[44],
@@ -72,7 +78,7 @@ def read(raw, plot, stop, ids, records, unit, layout):
         gap_angle=360 * gap / 1000,
         tick_step=step,
         label_fontsize=opju.uint16(record, 122),
-        tick_fontsize=opju.uint16(settings, tag + 38) / 100,
+        tick_fontsize=tick_size,
         fontfamily=origintext.INHERITED_FAMILY,
         edgewidth=math.floor(opju.uint16(record, 236) / (500 * unit) + 0.5) * unit,
         link_alpha=(255 - record[229]) / 255,

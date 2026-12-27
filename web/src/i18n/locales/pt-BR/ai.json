@@ -1,4 +1,13 @@
 {
+  "exported": {
+    "listSep": ", ",
+    "files": "Exportado: {{files}}",
+    "location": "Salvo em",
+    "failed": "Não foi possível exportar: {{formats}}",
+    "issues": "Tipos de problemas encontrados na verificação antes da exportação: {{count}}",
+    "unsaved": "Foi exportada a versão salva; as alterações não salvas não estão incluídas",
+    "revealFailed": "Não foi possível mostrar no gerenciador de arquivos; o arquivo está em: {{path}}"
+  },
   "chip": {
     "adjustFontSize": "Ajustar tamanho da fonte",
     "adjustMarkerSize": "Ajustar tamanho dos marcadores",
@@ -95,6 +104,9 @@
       "runSettingsChangedExported": "Argumentos alterados, arquivos exportados",
       "changed": "Alterado",
       "unchanged": "Sem alterações",
+      "layoutChanged": "Layout alterado",
+      "runSettingsChanged": "Argumentos de execução alterados",
+      "exported": "Arquivos exportados",
       "reviewShared": "Link de revisão criado",
       "reviewUpdated": "Link de revisão atualizado",
       "replySent": "Resposta enviada",
@@ -275,6 +287,9 @@
     "doneRunSettingsExported": "Concluído; argumentos de execução alterados e arquivos exportados",
     "doneChanged": "Alterações gravadas no script.",
     "doneNoChange": "Concluído; o script não foi alterado",
+    "doneLayout": "Concluído; layout alterado",
+    "doneRunSettings": "Concluído; argumentos de execução alterados",
+    "doneExported": "Concluído; arquivos exportados",
     "restoredNote": "Reconectado a uma tarefa ainda em execução. A saída anterior não é exibida; o resultado aparecerá quando ela terminar.",
     "reverted": "Alteração revertida. O script voltou ao estado anterior.",
     "revertedStatus": "Alteração do assistente revertida. Recriando a figura…",
@@ -323,6 +338,9 @@
     "aiChangedRefreshFailed": "O assistente editou o script, mas não foi possível atualizar o projeto: {{reason}}. A edição foi salva, e o Tavotto tentará novamente de forma automática.",
     "aiFailed": "Falha na tarefa do assistente",
     "aiNoChange": "O assistente terminou; o script não foi alterado",
+    "aiLayoutChanged": "O assistente terminou; o layout foi alterado",
+    "aiRunSettingsChanged": "Concluído; argumentos de execução alterados",
+    "aiExported": "O assistente exportou para {{dir}}",
     "aiSuperseded": "Esta instrução foi substituída pela versão reescrita e não será executada.",
     "aiTaskFailedChanged": "O assistente editou o script, mas as verificações falharam. Você pode reverter a alteração.",
     "aiTaskPartial": "O assistente editou o script; algumas verificações não puderam ser concluídas",
@@ -356,11 +374,19 @@
       "open": "conferir relações",
       "title": "Confira cada relação da figura",
       "outside": "Exterior",
+      "symbol": {
+        "directed": "Um sentido",
+        "bidirectional": "Ambos os sentidos",
+        "reversible": "Reversível",
+        "inhibition": "Inibe",
+        "association": "Associação sem direção"
+      },
       "issue": {
-        "missing": "Nenhuma seta correspondente encontrada na figura",
+        "missing": "A linha ou o objeto correspondente não foi encontrado",
         "headless": "A direção da seta não está clara",
-        "reversed": "A seta pode estar apontando no sentido errado",
-        "far": "A seta pode não alcançar o destino"
+        "reversed": "O sentido da linha pode estar invertido",
+        "far": "A linha pode não chegar até o objeto",
+        "terminal": "As extremidades da linha podem não corresponder à relação indicada"
       }
     }
   },
@@ -799,7 +825,7 @@
       },
       "trend_facets": {
         "why_pairs": "Cada painel combina as colunas x e y com o mesmo índice. As escalas podem variar entre os painéis.",
-        "title": "Painéis de tendências empilhados",
+        "title": "Linhas em subgráficos empilhados",
         "why": "Cada grupo ou variável tem seu próprio painel. Todos os painéis usam a mesma escala horizontal para facilitar a comparação das tendências."
       },
       "stacked_bar": {
@@ -1028,6 +1054,7 @@
         "label": "Ações do arquivo de dados",
         "open": "Abrir",
         "add": "Adicionar à seleção",
+        "addAll": "Adicionar tudo à seleção",
         "remove": "Remover da seleção"
       }
     },
@@ -1444,7 +1471,17 @@
       "tuneSample": "Aa",
       "tuneDown": "Diminuir",
       "tuneUp": "Aumentar",
-      "sketch": { "linear": "Linear", "log": "Logarítmica", "data": "Dados brutos", "errBar": "Barras de erro", "errBand": "Faixa de erro", "errPoints": "Pontos dos dados brutos", "sigBracket": "Colchete com asteriscos", "sigStars": "Só asteriscos", "sigP": "Valor p exato" },
+      "sketch": {
+        "linear": "Linear",
+        "log": "Logarítmica",
+        "data": "Dados brutos",
+        "errBar": "Barras de erro",
+        "errBand": "Faixa de erro",
+        "errPoints": "Pontos dos dados brutos",
+        "sigBracket": "Colchete com asteriscos",
+        "sigStars": "Só asteriscos",
+        "sigP": "Valor p exato"
+      },
       "vision": {
         "normal": "Visão típica",
         "deutan": "Deuteranomalia",

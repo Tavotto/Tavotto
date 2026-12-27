@@ -6,6 +6,7 @@ import pytest
 
 from tavotto.engine import ai_data_figure as adf, ai_data_recipe as recipe
 from tests.test_ai_data_first_choice import _proposed_items
+from tests.test_ai_data_reread import rerun
 from tests.test_ai_data_xlsx_layers import book, read, same_table_three_ways
 
 
@@ -110,3 +111,28 @@ def test_a_pair_of_ordinary_measurements_is_not_a_diffraction_trace(tmp_path):
     rows[2] = ["Voltage", "Current", None, "Voltage", "Current"]
     book(tmp_path, rows)
     assert "scatter_fit" in [i["title_code"] for i in _proposed_items(tmp_path)]
+
+
+def two_named_scans():
+    return [
+        ["A", "A", "B", "B"],
+        ["2θ", "Intensity", "2θ", "Intensity"],
+        *[[10 + i / 2, 100 + i, 20 + i / 2, 200 + i * 2] for i in range(20)],
+        ["*RAS_INT_END", "--", "*RAS_INT_END", "--"],
+        ["*RAS_DATA_END", "--", "*RAS_DATA_END", "--"],
+    ]
+
+
+@pytest.mark.parametrize("change", ["append", "swap"])
+def test_the_saved_reader_stops_when_the_scan_changed(tmp_path, monkeypatch, change):
+    rows = two_named_scans()
+    s = read(book(tmp_path, rows))
+    assert rerun(tmp_path, monkeypatch, s, rows)[1] == [list(r) for r in s.rows]
+    if change == "append":
+        more = [[20 + i / 2, 500 + i, 30 + i / 2, 600 + i] for i in range(5)]
+        changed = [*rows[:-2], *more, *rows[-2:]]
+    else:  # 两组连组名一起对调
+        changed = [["B", "B", "A", "A"], rows[1]]
+        changed += [[r[2], r[3], r[0], r[1]] for r in rows[2:-2]] + rows[-2:]
+    with pytest.raises(ValueError):
+        rerun(tmp_path, monkeypatch, s, changed)

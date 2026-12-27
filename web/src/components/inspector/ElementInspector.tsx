@@ -180,6 +180,7 @@ import {
   type TickAxis,
 } from './tickAdapter'
 import { useElementWriter } from './elementWrite'
+import { markerFollows } from '@/lib/markerFollows'
 import { TypographyControls } from './controls/TypographyControls'
 import { freshMarkerShape } from './pendingGlyph'
 import { fieldMixed, fieldOverride, isTextLikeSelection } from './textStyleModel'
@@ -1940,7 +1941,7 @@ function BatchFieldRow({
     if (previewables.length && !gesture.isOpen()) gesture.start()
     let previewed = previewables.length === elements.length
     for (const el of previewables) {
-      if (!previewStyle(el.gid, el.role, field.prop, storedValue(fieldOf(el), v))) previewed = false
+      if (!previewStyle(el.gid, el.role, field.prop, storedValue(fieldOf(el), v), markerFollows(el, panel.overrides))) previewed = false
     }
     // 只要有一个成员没预览成功就照旧走后端：宁可多渲染一次，
     // 也不能让画布上一部分元素显示新值、另一部分停在旧值
@@ -2440,7 +2441,7 @@ function FieldRow({
   const write = (pageValue: unknown, immediate = false) => {
     const v = storedValue(field, lens.toScript(field.prop, pageValue))
     if (previewable && !gesture.isOpen()) gesture.start()
-    const previewed = previewable && previewStyle(element.gid, element.role, field.prop, v)
+    const previewed = previewable && previewStyle(element.gid, element.role, field.prop, v, markerFollows(element, panel.overrides))
     if (field.prop === 'cmap') {
       // 色阶组任一成员改 cmap = 整组改：同一次 commit 清掉同组其它成员的 cmap override（文档里只留一条）
       setColormapOverride(
