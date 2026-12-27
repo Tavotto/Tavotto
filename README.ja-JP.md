@@ -1,16 +1,16 @@
 <h1 align="center">Tavotto：AI が描いた研究図を、そのまま論文投稿できる品質へ</h1>
 
 <p align="center">
-  <a href="https://github.com/Tavotto/Tavotto/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Tavotto/Tavotto?label=release&color=111111"></a>
-  <a href="https://github.com/Tavotto/Tavotto/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/Tavotto/Tavotto?style=flat&label=stars&color=111111"></a>
-  <a href="https://pypi.org/project/tavotto/"><img alt="PyPI" src="https://img.shields.io/pypi/v/tavotto?label=PyPI&color=3775A9&logo=pypi&logoColor=white"></a>
-  <a href="https://github.com/Tavotto/Tavotto/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-111111"></a>
+  <a href="https://github.com/Tavotto/Tavotto/releases/latest"><img alt="Release" src="https://badgen.net/github/release/Tavotto/Tavotto/stable?label=release&color=111111"></a>
+  <a href="https://github.com/Tavotto/Tavotto/stargazers"><img alt="Stars" src="https://badgen.net/github/stars/Tavotto/Tavotto?label=stars&color=111111"></a>
+  <a href="https://pypi.org/project/tavotto/"><img alt="PyPI" src="https://badgen.net/pypi/v/tavotto?label=PyPI&color=3775A9&icon=pypi"></a>
+  <a href="https://github.com/Tavotto/Tavotto/blob/main/LICENSE"><img alt="License" src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/badges/license.svg"></a>
   <br>
-  <img alt="macOS" src="https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white">
-  <img alt="Windows" src="https://img.shields.io/badge/Windows-0078D4?logo=windows&logoColor=white">
-  <img alt="Linux (beta)" src="https://img.shields.io/badge/Linux%20(beta)-FCC624?logo=linux&logoColor=black">
-  <img alt="Codex" src="https://img.shields.io/badge/Codex-412991?logo=openai&logoColor=white">
-  <img alt="Claude Code (beta)" src="https://img.shields.io/badge/Claude%20Code%20(beta)-D97757?logo=claude&logoColor=white">
+  <img alt="macOS" src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/badges/macos.svg">
+  <img alt="Windows" src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/badges/windows.svg">
+  <img alt="Linux (beta)" src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/badges/linux.svg">
+  <img alt="Codex" src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/badges/codex.svg">
+  <img alt="Claude Code (beta)" src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/badges/claude-code.svg">
 </p>
 
 <p align="center">
@@ -42,13 +42,13 @@
 ## ダウンロード
 
 <p align="center">
-  <a href="https://github.com/Tavotto/Tavotto/releases/latest/download/Tavotto-macOS.dmg"><img alt="macOS（Apple Silicon）版をダウンロード" src="https://img.shields.io/badge/macOS-Apple%20Silicon-2868b7?style=for-the-badge&logo=apple&logoColor=white&labelColor=1b1b18"></a>
-  <a href="https://github.com/Tavotto/Tavotto/releases/latest/download/Tavotto-macOS-Intel.dmg"><img alt="macOS（Intel）版をダウンロード" src="https://img.shields.io/badge/macOS-Intel-2868b7?style=for-the-badge&logo=apple&logoColor=white&labelColor=1b1b18"></a>
-  <a href="https://github.com/Tavotto/Tavotto/releases/latest/download/Tavotto-Windows-Setup.exe"><img alt="Windows（x64）版をダウンロード" src="https://img.shields.io/badge/Windows-x64-2868b7?style=for-the-badge&logo=windows&logoColor=white&labelColor=1b1b18"></a>
+  <a href="https://github.com/Tavotto/Tavotto/releases/latest/download/Tavotto-macOS.dmg"><img alt="macOS（Apple Silicon）版をダウンロード" src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/badges/install-macos-apple-silicon.svg"></a>
+  <a href="https://github.com/Tavotto/Tavotto/releases/latest/download/Tavotto-macOS-Intel.dmg"><img alt="macOS（Intel）版をダウンロード" src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/badges/install-macos-intel.svg"></a>
+  <a href="https://github.com/Tavotto/Tavotto/releases/latest/download/Tavotto-Windows-Setup.exe"><img alt="Windows（x64）版をダウンロード" src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/badges/install-windows-x64.svg"></a>
   <br>
-  <a href="#pip-および-linux-サーバーでのインストール"><img alt="PyPI からインストール" src="https://img.shields.io/badge/PyPI-pipx%20install-2868b7?style=for-the-badge&logo=pypi&logoColor=white&labelColor=1b1b18"></a>
-  <a href="#codex-プラグインとして-tavotto-を使う"><img alt="Codex プラグインをインストール" src="https://img.shields.io/badge/Codex-plugin-2868b7?style=for-the-badge&logo=openai&logoColor=white&labelColor=1b1b18"></a>
-  <a href="docs/guide/ai-hosts.md#using-tavotto-with-claude-code-beta"><img alt="Claude Code プラグインをインストール" src="https://img.shields.io/badge/Claude%20Code-plugin%20(Beta)-2868b7?style=for-the-badge&logo=claude&logoColor=white&labelColor=1b1b18"></a>
+  <a href="#pip-および-linux-サーバーでのインストール"><img alt="PyPI からインストール" src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/badges/install-pypi.svg"></a>
+  <a href="#codex-プラグインとして-tavotto-を使う"><img alt="Codex プラグインをインストール" src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/badges/install-codex-plugin.svg"></a>
+  <a href="docs/guide/ai-hosts.md#using-tavotto-with-claude-code-beta"><img alt="Claude Code プラグインをインストール" src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/badges/install-claude-code-plugin.svg"></a>
 </p>
 
 <p align="center"><sub>動作要件：Apple Silicon では <b>macOS 14</b> 以降、Intel では <b>macOS 15</b> 以降、または Windows x64（Windows on ARM はビルドも検証も行っていません）。Linux は PyPI 経由で動作します（Beta）。サポート対象は <a href="docs/support-matrix.json"><code>docs/support-matrix.json</code></a> にて一元管理しています。</sub></p>
@@ -319,8 +319,8 @@ python scripts/build_frontend.py
 Tavotto は無料・オープンソースで、1 人のメンテナーによって開発・保守されています。作業時間の短縮に役立ちましたら、**Ko-fi**（単発・月額）または**愛発電**（afdian、Alipay / WeChat Pay 対応）より継続開発をご支援いただけます。支援は任意であり、特定の機能が解放されるものではありません。資金の使途とサポーター一覧は [tavotto.com/support](https://www.tavotto.com/support/) にて公開しています。
 
 <p>
-  <a href="https://ko-fi.com/tavotto"><img alt="Ko-fi で Tavotto を支援" src="https://img.shields.io/badge/Support%20on%20Ko--fi-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white"></a>
-  <a href="https://afdian.com/a/Tavotto"><img alt="愛発電で Tavotto を支援" src="https://img.shields.io/badge/%E5%9C%A8%E7%88%B1%E5%8F%91%E7%94%B5%E6%94%AF%E6%8C%81-946CE6?style=for-the-badge"></a>
+  <a href="https://ko-fi.com/tavotto"><img alt="Ko-fi で Tavotto を支援" src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/badges/support-ko-fi.svg"></a>
+  <a href="https://afdian.com/a/Tavotto"><img alt="愛発電で Tavotto を支援" src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/badges/support-afdian.svg"></a>
 </p>
 
 ### スポンサー

@@ -2162,11 +2162,11 @@ def test_cluster_scatter_rebinds_numeric_groups_and_saves_palette_and_shared_siz
             read = originrowgroups.scatter
 
             def single_marker(*args):
-                group, frame, slot, ellipse = read(*args)
+                group, *rest = read(*args)
                 group["symbols"] = {
                     "markers": [dict(shape="o", width=1.16, height=1.16, offset_y=0)]
                 }
-                return group, frame, slot, ellipse
+                return group, *rest
 
             mp.setattr(originrowgroups, "scatter", single_marker)
         source, page = upload(original)
@@ -2236,6 +2236,103 @@ def test_cluster_scatter_rebinds_numeric_groups_and_saves_palette_and_shared_siz
     assert model["dataset"]["columns"] == cols
     assert dots(_render(client, cold["chart"], cold["overrides"], file=dest)) == points
     assert fixture.read_bytes() == original
+
+
+_ENGINE = dict(tavotto="t", matplotlib="m", numpy="n")
+
+
+def _centroid_pens(raw):
+    """The centroid settings block of the only graph, and the three pen words in it."""
+    seen = []
+    read = originrowgroups.scatter
+    with pytest.MonkeyPatch.context() as mp:
+
+        def spy(data, start, stop, ids, record):
+            packet = opju.plot_column_bindings(data, start, stop, ids, (0x74, 0x72)).packet
+            _, body, _ = originrowgroups.point_lists(packet, (0x74, 0x72))
+            seen.append(bytes(body))
+            return read(data, start, stop, ids, record)
+
+        mp.setattr(originrowgroups, "scatter", spy)
+        originchart.import_page(raw, _ENGINE, page="Graph1")
+    body = seen[0]
+    at = body.find(bytes.fromhex("9511111103000100")) + 12
+    return body, at
+
+
+@pytest.mark.parametrize("width", [0.1, 1.1, 4.0])
+@pytest.mark.parametrize(
+    "name, gid, gids, word",
+    [
+        (
+            "clusterscatters",
+            "axes_0.lines_0",
+            ["axes_0.lines_0", "axes_0.lines_1", "axes_0.lines_2"],
+            10,
+        ),
+        ("clusterellipse", "axes_0.fill_0", ["axes_0.fill_0"], 12),
+    ],
+    ids=["spokes", "prediction-ellipses"],
+)
+def test_centroid_line_width_is_written_into_its_own_pen_word(
+    project, name, gid, gids, word, width
+):
+    client, _ = project
+    original = (Path(__file__).parent / f"fixtures/origin/originlab/{name}.opju").read_bytes()
+    upload = partial(import_origin_page, client, f"{name}.opju", statuses=(200, 201))
+    source, page = upload(original)
+    patches = page["overrides"] + [dict(gid=gid, prop="linewidth", value=width)]
+    hot = _render(client, page["chart"], patches, file=source)
+    response = post_origin_copy(
+        client, source, page, chart=page["chart"], patches=patches, render=hot
+    )
+    assert response.status_code == 201, response.get_json()
+    saved = response.get_json()
+    assert not saved.get("not_saved")
+    copied = read_origin_copy(saved)
+
+    before, at = _centroid_pens(original)
+    after, _ = _centroid_pens(copied)
+    changed = {i for i, (a, b) in enumerate(zip(before, after, strict=True)) if a != b}
+    assert changed and changed <= {at + word, at + word + 1}
+    assert struct.unpack_from("<H", after, at + word)[0] == round(width * 500)
+
+    dest, cold = upload(copied)
+    reopened = _render(client, cold["chart"], cold["overrides"], file=dest)
+    for target in gids:
+        assert _values(_element(reopened, target))["linewidth"] == width
+
+
+@pytest.mark.parametrize(
+    "name, kind, word",
+    [("clusterscatters", "spokes", 10), ("clusterellipse", "ellipse", 12)],
+)
+def test_centroid_pen_words_are_read_independently(name, kind, word):
+    """Origin draws each line kind from its own word; the three need not agree."""
+    raw = (Path(__file__).parent / f"fixtures/origin/originlab/{name}.opju").read_bytes()
+    seen = []
+    read = originrowgroups.scatter
+
+    def spy(data, start, stop, ids, record):
+        result = read(data, start, stop, ids, record)
+        seen.append(result)
+        return result
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(originrowgroups, "scatter", spy)
+        originchart.import_page(raw, _ENGINE, page="Graph1")
+        span, offset = seen[-1][1], seen[-1][4]
+        size, start = opju.varint(raw, span[0])
+        packet = bytearray(raw[start : start + size])
+        for other, value in ((10, 1500), (12, 2000), (14, 2500)):
+            originwrite._replace_sparse(
+                packet, offset - word + other, struct.pack("<H", value), allow_resize=True
+            )
+        edited = originwrite.ProjectEdits({span: originwrite._varbytes(len(packet)) + packet})
+        originchart.import_page(edited.apply(raw), _ENGINE, page="Graph1")
+    group, *_, ellipse, _ = seen[-1]
+    width = group["spokes"]["linewidth"] if kind == "spokes" else ellipse["linewidth"]
+    assert width == {10: 3.0, 12: 4.0}[word]
 
 
 def test_delaunay_topology_follows_observations_through_native_copy(project):

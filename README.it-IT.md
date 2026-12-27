@@ -1,16 +1,16 @@
 <h1 align="center">Tavotto: rendi pronte per la pubblicazione le figure scientifiche disegnate dall’IA</h1>
 
 <p align="center">
-  <a href="https://github.com/Tavotto/Tavotto/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Tavotto/Tavotto?label=release&color=111111"></a>
-  <a href="https://github.com/Tavotto/Tavotto/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/Tavotto/Tavotto?style=flat&label=stars&color=111111"></a>
-  <a href="https://pypi.org/project/tavotto/"><img alt="PyPI" src="https://img.shields.io/pypi/v/tavotto?label=PyPI&color=3775A9&logo=pypi&logoColor=white"></a>
-  <a href="https://github.com/Tavotto/Tavotto/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-111111"></a>
+  <a href="https://github.com/Tavotto/Tavotto/releases/latest"><img alt="Release" src="https://badgen.net/github/release/Tavotto/Tavotto/stable?label=release&color=111111"></a>
+  <a href="https://github.com/Tavotto/Tavotto/stargazers"><img alt="Stars" src="https://badgen.net/github/stars/Tavotto/Tavotto?label=stars&color=111111"></a>
+  <a href="https://pypi.org/project/tavotto/"><img alt="PyPI" src="https://badgen.net/pypi/v/tavotto?label=PyPI&color=3775A9&icon=pypi"></a>
+  <a href="https://github.com/Tavotto/Tavotto/blob/main/LICENSE"><img alt="License" src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/badges/license.svg"></a>
   <br>
-  <img alt="macOS" src="https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white">
-  <img alt="Windows" src="https://img.shields.io/badge/Windows-0078D4?logo=windows&logoColor=white">
-  <img alt="Linux (beta)" src="https://img.shields.io/badge/Linux%20(beta)-FCC624?logo=linux&logoColor=black">
-  <img alt="Codex" src="https://img.shields.io/badge/Codex-412991?logo=openai&logoColor=white">
-  <img alt="Claude Code (beta)" src="https://img.shields.io/badge/Claude%20Code%20(beta)-D97757?logo=claude&logoColor=white">
+  <img alt="macOS" src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/badges/macos.svg">
+  <img alt="Windows" src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/badges/windows.svg">
+  <img alt="Linux (beta)" src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/badges/linux.svg">
+  <img alt="Codex" src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/badges/codex.svg">
+  <img alt="Claude Code (beta)" src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/badges/claude-code.svg">
 </p>
 
 <p align="center">
@@ -42,13 +42,13 @@
 ## Download
 
 <p align="center">
-  <a href="https://github.com/Tavotto/Tavotto/releases/latest/download/Tavotto-macOS.dmg"><img alt="Scarica per macOS, Apple Silicon" src="https://img.shields.io/badge/macOS-Apple%20Silicon-2868b7?style=for-the-badge&logo=apple&logoColor=white&labelColor=1b1b18"></a>
-  <a href="https://github.com/Tavotto/Tavotto/releases/latest/download/Tavotto-macOS-Intel.dmg"><img alt="Scarica per macOS, Intel" src="https://img.shields.io/badge/macOS-Intel-2868b7?style=for-the-badge&logo=apple&logoColor=white&labelColor=1b1b18"></a>
-  <a href="https://github.com/Tavotto/Tavotto/releases/latest/download/Tavotto-Windows-Setup.exe"><img alt="Scarica per Windows, x64" src="https://img.shields.io/badge/Windows-x64-2868b7?style=for-the-badge&logo=windows&logoColor=white&labelColor=1b1b18"></a>
+  <a href="https://github.com/Tavotto/Tavotto/releases/latest/download/Tavotto-macOS.dmg"><img alt="Scarica per macOS, Apple Silicon" src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/badges/install-macos-apple-silicon.svg"></a>
+  <a href="https://github.com/Tavotto/Tavotto/releases/latest/download/Tavotto-macOS-Intel.dmg"><img alt="Scarica per macOS, Intel" src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/badges/install-macos-intel.svg"></a>
+  <a href="https://github.com/Tavotto/Tavotto/releases/latest/download/Tavotto-Windows-Setup.exe"><img alt="Scarica per Windows, x64" src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/badges/install-windows-x64.svg"></a>
   <br>
-  <a href="#pip-linux-e-server"><img alt="Installa da PyPI" src="https://img.shields.io/badge/PyPI-pipx%20install-2868b7?style=for-the-badge&logo=pypi&logoColor=white&labelColor=1b1b18"></a>
-  <a href="#usare-tavotto-in-codex-plugin"><img alt="Installa il plugin di Codex" src="https://img.shields.io/badge/Codex-plugin-2868b7?style=for-the-badge&logo=openai&logoColor=white&labelColor=1b1b18"></a>
-  <a href="docs/guide/ai-hosts.md#using-tavotto-with-claude-code-beta"><img alt="Installa il plugin di Claude Code" src="https://img.shields.io/badge/Claude%20Code-plugin%20(Beta)-2868b7?style=for-the-badge&logo=claude&logoColor=white&labelColor=1b1b18"></a>
+  <a href="#pip-linux-e-server"><img alt="Installa da PyPI" src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/badges/install-pypi.svg"></a>
+  <a href="#usare-tavotto-in-codex-plugin"><img alt="Installa il plugin di Codex" src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/badges/install-codex-plugin.svg"></a>
+  <a href="docs/guide/ai-hosts.md#using-tavotto-with-claude-code-beta"><img alt="Installa il plugin di Claude Code" src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/badges/install-claude-code-plugin.svg"></a>
 </p>
 
 <p align="center"><sub>Richiede <b>macOS 14+</b> su Apple Silicon, <b>macOS 15+</b> su Intel oppure Windows x64 (Windows on ARM non è compilato né verificato). Linux viene eseguito da PyPI (beta). L’elenco ufficiale delle piattaforme supportate è definito in un unico file: <a href="docs/support-matrix.json"><code>docs/support-matrix.json</code></a>.</sub></p>
@@ -319,8 +319,8 @@ Grazie anche a chi ha contribuito con il codice — in particolare a [kingside33
 Tavotto è gratuito, open source e mantenuto da una sola persona. Se ti fa risparmiare tempo, puoi sostenerne lo sviluppo con un contributo una tantum o mensile su **Ko-fi**, oppure con Alipay / WeChat Pay su **爱发电** (afdian). Il sostegno è volontario e non sblocca funzioni aggiuntive; a cosa serve e l’elenco dei sostenitori sono su [tavotto.com/support](https://www.tavotto.com/support/).
 
 <p>
-  <a href="https://ko-fi.com/tavotto"><img alt="Sostieni Tavotto su Ko-fi" src="https://img.shields.io/badge/Support%20on%20Ko--fi-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white"></a>
-  <a href="https://afdian.com/a/Tavotto"><img alt="Sostieni Tavotto su Afdian" src="https://img.shields.io/badge/%E5%9C%A8%E7%88%B1%E5%8F%91%E7%94%B5%E6%94%AF%E6%8C%81-946CE6?style=for-the-badge"></a>
+  <a href="https://ko-fi.com/tavotto"><img alt="Sostieni Tavotto su Ko-fi" src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/badges/support-ko-fi.svg"></a>
+  <a href="https://afdian.com/a/Tavotto"><img alt="Sostieni Tavotto su Afdian" src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/badges/support-afdian.svg"></a>
 </p>
 
 ### Sponsor
