@@ -1155,6 +1155,9 @@ def render(entry, recipe, data_rel, stem, style, *, tpl) -> str:
         from . import ai_data_conventions as conventions  # noqa: PLC0415
 
         title, short = conventions.shared_quantity(cols[1:])
+        short = [
+            tpl.series_label(c, n, entry.summary) for c, n in zip(cols[1:], short, strict=True)
+        ]
         written = re.search(r"\(([^()]+)\)\s*$", title)  # 比例尺旁边写幅值的单位
         unit = (
             written[1] if written else adf.column_unit(cols[1], entry.summary) or ""
@@ -1178,7 +1181,7 @@ def render(entry, recipe, data_rel, stem, style, *, tpl) -> str:
             "    ax.set_yticks([s['at'] for s in d['shapes']])",
             f"    ax.set_yticklabels({short!r})",
             "    ax.tick_params(axis='y', length=0)",
-            f"    ax.set_xlabel({axis(cols[0])!r})",
+            f"    ax.set_xlabel({tpl.typeset_units(axis(cols[0]), entry.summary)!r})",
             f"    ax.set_ylabel({re.sub(r' *[(][^()]*[)]$', '', title)!r})",
             "    end = ax.get_yaxis_transform()",
             f"    ax.plot([1.03, 1.03], [0, d['bar']], transform=end, color='black', linewidth={lw[-1]!r}, clip_on=False, label='_scale')",

@@ -4244,6 +4244,8 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         ylabel = entry.summary.section_details[1]
     # 只延长扩展线型的图例示意，保证短图例也能展示虚线节奏。
     handle_length = ", handlelength=3.5" if extended_styles else ""
+    names = legend_names or [adf.axis_label(y, legend_units) for y in recipe.y]
+    series_names = [series_label(y, n, entry.summary) for y, n in zip(recipe.y, names, strict=True)]
     L += [
         f"X = {recipe.x!r}",
         f"YS = {list(recipe.y)!r}",
@@ -4254,7 +4256,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         f"X_IS_DATE = {x_is_date!r}",
         f"XLABEL = {typeset_units(xlabel, entry.summary)!r}",
         f"YLABEL = {typeset_units(ylabel, entry.summary)!r}",
-        f"YLABELS = {[typeset_units(n, entry.summary) for n in legend_names or [adf.axis_label(y, legend_units) for y in recipe.y]]!r}",
+        f"YLABELS = {series_names!r}",
         f"PALETTE = {palette!r}",
         *([f"DRAW = {draw!r}"] if draw else []),
         f"LINESTYLES = {list(styles)!r}",
@@ -5112,7 +5114,25 @@ def _typeset_header(label, summary):
             if label.startswith(name + " (") and label.endswith(")")
         ]
         spans = matches[0] if len(matches) == 1 else None
-    if not spans:
+    return _script_spans(label, spans)
+
+
+def series_label(column, name, summary):
+    """短名只借本列明确标过的上、下标。查列和验证仍按完整名字。"""
+    signal = conventions.signal_of(column)
+    if not signal or signal[2] != name:
+        return typeset_units(name, summary)
+    offset = len(column) - len(name)
+    spans = [
+        (i - offset, j - offset, style)
+        for i, j, style in summary.label_scripts.get(column, ())
+        if i >= offset
+    ]
+    return _script_spans(name, spans)
+
+
+def _script_spans(label, spans):
+    if not spans or "$" in label or "\\" in label:
         return label
 
     def formula(parts):

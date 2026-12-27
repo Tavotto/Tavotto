@@ -1360,6 +1360,20 @@ def _parameter_series(ys: Sequence[str]) -> tuple[str, list[str]] | None:
     return title, [first[0], *ys[1:]]
 
 
+_SIGNAL_OF = re.compile(
+    r"((?i:intensity|absorbance|transmittance|reflectance|counts?)\s*"
+    r"\(((?i:a\.?u\.?|counts?|cps)|[mµμu]?V|%)\))\s+(?i:of)\s+(\S(?:.*\S)?)"
+)
+
+
+def signal_of(column: str) -> tuple[str, str, str] | None:
+    """量名和单位在样品名前，如 Intensity (a.u.) of sample A。保留原列名供查列。"""
+    m = _SIGNAL_OF.fullmatch(column)
+    if not m or _BRACKET_TAIL.search(m[3]) or _FIT_TAIL.search(m[3]):
+        return None
+    return m[1], m[2], m[3]
+
+
 def shared_quantity(ys: Sequence[str]) -> tuple[str, list[str]] | None:
     """几条曲线的共同量名 → `(纵轴标题, 每条在图例里的短名)`；没有 = None。
 
@@ -1370,6 +1384,13 @@ def shared_quantity(ys: Sequence[str]) -> tuple[str, list[str]] | None:
         return None
     if series := _parameter_series(ys):
         return series
+    if signals := [sig for y in ys if (sig := signal_of(y))]:
+        if len(signals) != len(ys) or len({title for title, _, _ in signals}) != 1:
+            return None
+        names = [name for _, _, name in signals]
+        if len({name.casefold() for name in names}) != len(ys):
+            return None
+        return signals[0][0], names
     tails = [_BRACKET_TAIL.search(y) for y in ys]
     units = {m[1].strip() if m else None for m in tails}
     if len(units) != 1:

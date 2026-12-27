@@ -1481,6 +1481,9 @@ def panel_columns(s: adf.DataSummary, ys: list[str] | tuple[str, ...]) -> tuple[
         return (0,) * (len(ys) - 1) + (1,)  # 通道一格，另列的总量一格。各自的读数都按原表展示。
     if DEFAULT_MULTI_Y < len(ys) <= MULTI_Y_MAX:
         same = {_unit_of(c, s) for c in ys}
+        # 单位相同不代表几列写在样品名前的量名相同。不要据此把所有列塞进同一格。
+        if len(same) == 1 and any(conventions.signal_of(c) for c in ys):
+            return (0,) * len(ys) if conventions.shared_quantity(ys) else None
         if len(same) == 1 and (
             None not in same or _same_bracket(ys) or conventions.shared_quantity(ys)
         ):

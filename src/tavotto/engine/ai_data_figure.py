@@ -8646,7 +8646,12 @@ def row_unit(column: str, summary: DataSummary | None) -> str | None:
         r"[Δ∆]?\[[^\[\]]+\]", column
     ):
         return summary.col_units.get(column)
-    if summary is None or unit_key(column) or _NAME_BRACKET.search(column):
+    if (
+        summary is None
+        or unit_key(column)
+        or _NAME_BRACKET.search(column)
+        or conventions.signal_of(column)
+    ):
         return None
     return summary.col_units.get(column)
 
@@ -8757,6 +8762,8 @@ def column_unit(column: str, summary: DataSummary | None = None) -> str | None:
     key = unit_key(column)
     if key:
         return key
+    if signal := conventions.signal_of(column):
+        return _unit_id(signal[1])
     named = _bracket_unit(column, summary)
     if named or summary is None or not summary.col_units:
         return named
@@ -8772,6 +8779,8 @@ def unit_shown(columns, summary: DataSummary | None) -> str:
     ((unit, col),) = found.items()
     if unit_key(col):
         return unit
+    if signal := conventions.signal_of(col):
+        return signal[1]
     m = _NAME_BRACKET.search(col)
     if m and _bracket_unit(col, summary):
         inner = m.group(1).strip()
