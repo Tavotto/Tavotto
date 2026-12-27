@@ -310,7 +310,7 @@ function noteLine(res: Extract<QuickLayoutResponse, { ok: true }>, specName: str
     if (n.code === 'crowded') {
       // 排成了但这张图里的字还挤着：照实点名
       const fileId = figureName(n.ref)
-      if (fileId) lines.push(translate('status.quickLayoutCrowded', { ns: 'workspace', name: fileId }))
+      if (fileId) lines.push(translate('status.quickLayoutNoteCrowded', { ns: 'workspace', name: fileId }))
       continue
     }
     // 图内排版只有一张图：不按「图 a」点名
