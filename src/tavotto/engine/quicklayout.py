@@ -3603,13 +3603,20 @@ def _arrange_figure(
             payload["subrows"] = [[refs[g] for g in group] for group in subrows]
         titles = (
             layouttitles.measure(
-                a, panel.manifest or {}, gap_mm, padding, flow.rows if flow else None
+                a,
+                panel.manifest or {},
+                gap_mm,
+                padding,
+                flow.rows if flow else None,
+                paired=bool(flow and flow.tiers(a)),
             )
             if title_view
             else None
         )
         if flow and not (opposed or subrows) and (sent_mode == "canvas" or titles):
             payload["flow_rows"] = flow.request(refs)
+            if flow.permits_pairs(a):
+                payload["paired_flow"] = True
         for ax, m in zip(payload["axes"], a.mains, strict=True):
             if titles:
                 ax["left_title_mm"] = titles.bounds[m.gid]
@@ -3625,6 +3632,9 @@ def _arrange_figure(
                 ax["projection_max_mm"] = projections[m.gid]
         result = _ask_figure(solver, payload)
         flowing = result.get("flow_layout") is True
+        paired = result.get("paired_flow") is True
+        if paired and not (flowing and payload.get("paired_flow")):
+            raise QuickLayoutError("invalid_plan", "unexpected paired flow")
         if flowing:
             if not flow_trial or not flow or "flow_rows" not in payload:
                 raise QuickLayoutError("invalid_plan", "unexpected flow")
@@ -3766,11 +3776,14 @@ def _arrange_figure(
         canvas_rects = [[x, y, x + lw, y + lh] for x, y in canvas_xy]
         checked_classes = classes if result.get("col_class") is True else None
         if flowing:
-            checked_classes = flow.measure(a, panel.manifest or {})
+            checked_classes = flow.measure(a, panel.manifest or {}, paired=paired)
             if checked_classes is None or (
                 height_limit and a.size[1] > height_limit + WIDTH_TOL_MM
             ):
                 raise QuickLayoutError("not_converged", "flow_geometry")
+        tiers = flow.tiers(a) if paired else None
+        if tiers and sent_mode == "canvas" and not layoutflow.labels_match(tiers, canvas_xy):
+            raise QuickLayoutError("not_converged", "flow_numbering")
         bad = quicklayoutfig.check(
             a,
             gap=float(gap_mm),
@@ -3781,6 +3794,7 @@ def _arrange_figure(
             opposed=bool(opposed),
             label_grid=result.get("label_grid") is True,
             subrows=subrows if result.get("subrows") is True else None,
+            tiers=tiers,
         )
         # 图铺满页宽：图幅宽 = 目标宽度（保持画布时 = 画布宽），不信求解器自己的
         if abs(a.size[0] - tw) > WIDTH_TOL_MM:

@@ -21,6 +21,8 @@ def measure(
     gap: float,
     pad: float,
     source_rows: list[list[str]] | None = None,
+    *,
+    paired: bool = False,
 ) -> Titles | None:
     if (
         a.label_mode != "attached"
@@ -43,7 +45,12 @@ def measure(
     if source_rows:
         # 只按原稿算整齐网格的最低占宽。刻度和字宽仍量这一帧。
         # 换过行或在一列里叠放后，当前坐标已不再是等格。
-        if [m.gid for row in rows for col in row for m in col] != [
+        if paired and (
+            [t.group for t in sorted(a.attached, key=lambda t: t.letter)]
+            != [g for line in source_rows for g in line]
+        ):
+            return None
+        if not paired and [m.gid for row in rows for col in row for m in col] != [
             g for line in source_rows for g in line
         ]:
             return None
