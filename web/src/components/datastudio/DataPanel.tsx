@@ -105,7 +105,10 @@ export function DataPanel() {
   if (!selected) return null
   const ov = overviews[overviewKeyOf(selected, headerRows)]?.data ?? null
   // 挑过一块：几块的清单在整张工作表那份概览里
-  const blocks = !group && selected.region ? overviews[overviewKeyOf(sheetRefOf(selected), headerRows)]?.data?.blocks : undefined
+  const sheet = !group && selected.region ? overviews[overviewKeyOf(sheetRefOf(selected), headerRows)]?.data : undefined
+  const blocks = sheet?.blocks
+  const original = ov?.frequency?.region
+  const fromSummary = selected.region && sheet?.frequency?.region === selected.region
   // 合画：概览只有第一份的，行列数不代表整组，不显示
   const rows = !group && ov?.status === 'ok' ? ov.rows : null
   const cols = !group && ov?.status === 'ok' ? ov.columns : null
@@ -201,7 +204,20 @@ export function DataPanel() {
         </h2>
         {rows != null && cols != null && (
           <p data-data-panel-meta className="text-sm text-ink-2 tabular-nums">
-            {t('dataFigureV2.list.fileMeta', { rows, columns: cols })}
+            {ov?.frequency
+              ? t('dataFigureV2.list.frequency', ov.frequency)
+              : t('dataFigureV2.list.fileMeta', { rows, columns: cols })}
+            {(original || fromSummary) && (
+              <button
+                data-data-toggle-frequency
+                type="button"
+                className={`${CAPSULE} ml-2`}
+                disabled={busy}
+                onClick={() => useDataFigureStore.getState().select(original ? { ...selected, region: original } : sheetRefOf(selected))}
+              >
+                {t(original ? 'dataFigureV2.list.rawRecords' : 'dataFigureV2.list.countRecords')}
+              </button>
+            )}
             {statRows.length > 0 && (
               <span
                 data-data-stat-rows

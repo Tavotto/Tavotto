@@ -8481,6 +8481,8 @@ export interface AiDataOverview {
   preview_rows: { line: number; cells: string[] }[]
   /** 附着在测量值上下、读表时去掉的汇总行（均值 / 标准误 / 样本量……）；行号不知道时为 0；没有就没有这一项 */
   stat_rows?: { name: string; line: number }[]
+  /** 预览是分类汇总时的原始表格尺寸 */
+  frequency?: { rows: number; columns: number; region?: string }
   /** 大表（流式读 + 缩减）；小表没有这一项 */
   large?: boolean
   truncated: boolean

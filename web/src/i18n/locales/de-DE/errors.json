@@ -617,7 +617,7 @@
     "understanding_connection_unavailable": "Dieses Modell ist nicht erreichbar. Versuchen Sie bitte ein anderes.",
     "trend_too_few_x": "Weniger als 3 verschiedene x-Werte, daher kann kein Trend gezeichnet werden.",
     "paired_incomplete": "Gepaarte Daten benötigen zwei Bedingungen mit je einem Wert pro Individuum.",
-    "matrix_too_large": "Die Matrix ist zu groß (höchstens 60 Zeilen und 40 Spalten).",
+    "matrix_too_large": "Die Matrix ist zu groß (höchstens 200 Zeilen und 40 Spalten).",
     "composition_negative": "Es gibt negative Werte, die nicht als Anteile eines Ganzen dargestellt werden können.",
     "composition_total_not_positive": "An einer Position ergeben die Anteile zusammen keine positive Summe.",
     "composition_too_many_parts": "Zu viele Anteile (höchstens 8).",

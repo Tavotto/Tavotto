@@ -783,15 +783,15 @@
       },
       "points_err": {
         "title": "Punti + barre di errore",
-        "why": "La tabella contiene già la media di ciascun gruppo, quindi viene tracciata così com’è."
+        "why": "I punti rappresentano i valori della tabella. Le barre di errore derivano dalle colonne corrispondenti."
       },
       "line_err": {
         "title": "Punti + linea + barre di errore",
-        "why": "La tabella contiene già la media in ogni posizione, quindi i punti sono uniti in ordine."
+        "why": "La linea unisce i valori della tabella. Le barre di errore derivano dalle colonne corrispondenti."
       },
       "bar_err": {
         "title": "Barre + barre di errore",
-        "why": "La tabella contiene già la media di ciascun gruppo, rappresentata dall’altezza delle barre."
+        "why": "L’altezza delle barre rappresenta i valori della tabella. Le barre di errore derivano dalle colonne corrispondenti."
       },
       "ranking_dots": {
         "title": "Punti ordinati orizzontali",
@@ -825,7 +825,7 @@
       },
       "trend_facets": {
         "title": "Linee in riquadri sovrapposti",
-        "why": "Le colonne hanno unità o scale diverse, quindi ognuna ha il proprio riquadro e il proprio asse y, con un unico asse x condiviso."
+        "why": "I riquadri sono suddivisi per gruppo o misura e usano la stessa scala orizzontale per facilitare il confronto degli andamenti."
       },
       "stacked_bar": {
         "title": "Barre in pila",
@@ -981,6 +981,7 @@
     },
     "reason": {
       "no_usable_table": "In questa cartella non ci sono tabelle che si possano tracciare.",
+      "interval_source_conflict": "Verifica la stima dell’effetto e l’intervallo di confidenza di ogni riga. Rappresenta separatamente i diversi tipi di misure di effetto.",
       "value_column_mixed": "Una colonna di valori contiene anche testo (come “<0.1”). Sistemala, poi riprova.",
       "table_not_found": "Impossibile trovare la tabella scelta.",
       "no_numeric_column": "Questa tabella non contiene colonne numeriche.",
@@ -1025,6 +1026,9 @@
     },
     "list": {
       "heading": "Dati",
+      "rawRecords": "Usa tabella originale",
+      "countRecords": "Conta record",
+      "frequency": "Origine di {{rows}} righe e {{columns}} colonne · Conteggio non ponderato",
       "fileMeta": "{{rows}} righe · {{columns}} colonne",
       "statRow": "{{name}} (riga {{line}})",
       "statRows_one": "{{count}} riga di riepilogo esclusa",

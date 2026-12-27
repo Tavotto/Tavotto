@@ -783,15 +783,15 @@
       },
       "points_err": {
         "title": "Pontos + barras de erro",
-        "why": "A tabela já contém a média de cada grupo, por isso os valores são desenhados diretamente."
+        "why": "Os pontos representam os valores da tabela. As barras de erro vêm das colunas correspondentes."
       },
       "line_err": {
         "title": "Pontos + linha + barras de erro",
-        "why": "A tabela já contém a média em cada posição, por isso os pontos são ligados em ordem."
+        "why": "A linha conecta os valores da tabela. As barras de erro vêm das colunas correspondentes."
       },
       "bar_err": {
         "title": "Barras + barras de erro",
-        "why": "A tabela já contém a média de cada grupo, representada pela altura das barras."
+        "why": "A altura das barras representa os valores da tabela. As barras de erro vêm das colunas correspondentes."
       },
       "ranking_dots": {
         "title": "Pontos ordenados na horizontal",
@@ -825,7 +825,7 @@
       },
       "trend_facets": {
         "title": "Linhas em subgráficos empilhados",
-        "why": "As colunas têm unidades ou escalas diferentes, por isso cada uma tem o próprio subgráfico e eixo y, com um eixo x compartilhado."
+        "why": "Os painéis são separados por grupo ou variável e usam a mesma escala horizontal para facilitar a comparação das tendências."
       },
       "stacked_bar": {
         "title": "Barras empilhadas",
@@ -981,6 +981,7 @@
     },
     "reason": {
       "no_usable_table": "Nenhuma tabela desta pasta pode ser usada para gerar uma figura.",
+      "interval_source_conflict": "Confira a estimativa do efeito e o intervalo de confiança de cada linha. Represente separadamente os diferentes tipos de medidas de efeito.",
       "value_column_mixed": "Uma coluna de valores contém texto misturado (como “<0.1”). Organize-a primeiro e tente novamente.",
       "table_not_found": "A tabela escolhida não foi encontrada.",
       "no_numeric_column": "Esta tabela não tem nenhuma coluna numérica.",
@@ -1025,6 +1026,9 @@
     },
     "list": {
       "heading": "Dados",
+      "rawRecords": "Usar tabela original",
+      "countRecords": "Contar registros",
+      "frequency": "Fonte com {{rows}} linhas e {{columns}} colunas · Contagem sem ponderação",
       "fileMeta": "{{rows}} linhas · {{columns}} colunas",
       "statRow": "{{name}} (linha {{line}})",
       "statRows_one": "{{count}} linha de resumo excluída",

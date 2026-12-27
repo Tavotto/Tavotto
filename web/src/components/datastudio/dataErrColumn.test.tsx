@@ -62,15 +62,22 @@ describe('主图：两种新画法', () => {
   it('points_err：标题「点 + 误差棒」，说明不重复列名（列名在依据句里，只当文本）', async () => {
     await show('points_err')
     expect(q('[data-candidate-title]')!.textContent).toBe('点 + 误差棒')
-    expect(q('[data-candidate-why]')!.textContent).toBe('表里已经是各组的均值，直接画出来。')
+    expect(q('[data-candidate-why]')!.textContent).toBe('数据点表示表中的数值，误差棒取自对应的列。')
+    expect(q('[data-candidate-why]')!.textContent).not.toMatch(/均值|SD|<b>/)
     expect(q('[data-candidate-why] b')).toBeNull()
   })
 
   it('line_err：标题「点 + 折线 + 误差棒」；说明不写误差种类', async () => {
     await show('line_err')
     expect(q('[data-candidate-title]')!.textContent).toBe('点 + 折线 + 误差棒')
-    expect(q('[data-candidate-why]')!.textContent).toBe('表里已经是每个位置的均值，按顺序连起来。')
+    expect(q('[data-candidate-why]')!.textContent).toBe('折线连接表中的数值，误差棒取自对应的列。')
     expect(q('[data-candidate-why]')!.textContent).not.toMatch(/标准差|标准误|置信/)
+  })
+
+  it('随访表中的组间差值不是各组均值，区间来源可以在依据里核对', async () => {
+    await show('line_err', { values: { x: 'Month', y: ['Difference'] }, error: 'ci95', error_column: 'Difference 95% CI' })
+    expect(q('[data-candidate-why]')!.textContent).not.toMatch(/均值|平均|标准差|标准误/)
+    expect(q('[data-candidate-basis]')!.textContent).toContain('误差棒取自「Difference 95% CI」列')
   })
 
   it('依据句：按 N 行绘制，每行一个点；误差棒取自「列」列；没画的行接在后面', async () => {
