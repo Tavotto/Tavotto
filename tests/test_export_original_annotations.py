@@ -193,6 +193,9 @@ def _inner_eps(tmp_path: Path) -> Path:
     return out
 
 
+_REAL_EPS = m._produce_original_eps
+
+
 @pytest.fixture
 def inner_eps(env, tmp_path, monkeypatch):
     """原图 EPS 照旧由 worker 出（ADR 0046）：这里用 matplotlib 现写一份顶替 worker。"""
@@ -511,6 +514,7 @@ def test_all_formats_follow_the_canvas_choice_when_eps_is_requested(
     # 这次没有重画帧。即使脚本清单报有脚本、解析 worker 时已找不到它，
     # 也只让 EPS 报无法取得 Figure，仍按磁盘原件合成带标注的 PDF。
     calls.clear()
+    monkeypatch.setattr(m, "_produce_original_eps", _REAL_EPS)
     status, plain = _post(client, _vector(["pdf", "eps"], [_label()], filename="disk"))
     assert status == 200 and plain["status"] == "partial", plain
     assert _out(plain, "eps")["error"]["code"] == "eps_needs_live_figure"
