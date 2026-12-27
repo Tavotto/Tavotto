@@ -158,7 +158,8 @@ export function fileRows(entries: AiDataFileEntry[]): DataFileRow[] {
 export function withOverview(row: DataRow, ov: AiDataOverview | undefined): RowStatus {
   if (!ov || ov.path !== row.ref.path || (ov.sheet ?? null) !== row.ref.sheet) return row.status
   if (ov.blocks?.length) return { kind: 'blocks', count: ov.blocks.length, ...(row.ref.sheet === null ? { file: true } : {}) }
-  if (ov.status === 'ok' && ov.rows != null && ov.columns != null) return { kind: 'table', rows: ov.rows, columns: ov.columns }
+  // 按记录汇总的表：清单里说的是原表的行列数，不是汇总出来的类别数
+  if (ov.status === 'ok' && ov.rows != null && ov.columns != null) return { kind: 'table', rows: ov.frequency?.rows ?? ov.rows, columns: ov.frequency?.columns ?? ov.columns }
   if (ov.grid?.length) return { kind: 'select' }
   // 重读后仍读不了但还有原文行：还是「没认准」（可以接着点别的行）；没有原文行才是真读不了
   if (ov.status === 'unreadable') return (ov.raw_lines?.length ?? 0) > 0 ? { kind: 'unsure' } : { kind: 'unreadable', code: ov.code }

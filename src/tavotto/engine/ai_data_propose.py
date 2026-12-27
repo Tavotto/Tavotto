@@ -113,6 +113,8 @@ MAX_REQUESTS = 64
 UNPLOTTED_CODE = "rows_not_plotted"
 #: 没画的行的原因之一：分组列（水平很多、只画了几个）里没被选中的水平的行（`FigureRecipe.keep_levels`）
 GROUP_NOT_SELECTED = "group_not_selected"
+#: 分段读数时就没进图的数字行（旁表、结果汇总）
+OUTSIDE_SECTIONS = "outside_sections"
 #: 表里重复写的表头行（与表头逐格相同）：不是数据
 HEADER_REPEATED = "header_repeated"
 
@@ -843,7 +845,7 @@ def candidate_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) ->
             skipped = unplotted_rows(values, recipe)
             idx = {c: i for i, c in enumerate(values.columns)}
             out["skipped_missing"], out["skipped_other"] = _skipped_split(values, skipped, idx)
-        return out
+        return _without_split(values, out)
     if values.large is not None or recipe.stack or _multi_y_trend(recipe):
         # 多个 y 的趋势图每条线各有各的有效值：不输出一个「第一条线的数」冒充整张图的依据，改走 `series_facts`
         return None
@@ -897,7 +899,7 @@ def candidate_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) ->
         out["x_values"] = len(
             {r[idx[recipe.x]].strip() for r in usable if r[idx[recipe.x]].strip()}
         )
-    return out
+    return _without_split(values, out)
 
 
 def _unit_facts(recipe: recipe_mod.FigureRecipe, cells) -> dict:
@@ -915,6 +917,14 @@ def _multi_y_trend(recipe: recipe_mod.FigureRecipe) -> bool:
         and len(recipe.y) > 1
         and recipe.convention != "kaplan_meier"
     )
+
+
+def _without_split(values: adf.DataSummary, facts: dict) -> dict:
+    """有读表时就没进图的行时不分「缺值 / 不是数」两个原因（两样都不是）：界面只说总共几行未计入。"""
+    if values.unread_rows:
+        facts.pop("skipped_missing", None)
+        facts.pop("skipped_other", None)
+    return facts
 
 
 def _skipped_split(values: adf.DataSummary, skipped: list[dict], idx: dict) -> tuple[int, int]:
@@ -995,7 +1005,7 @@ def series_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) -> di
     skipped_all = unplotted_rows(values, recipe)
     skipped = [r for r in skipped_all if r["reason"] != GROUP_NOT_SELECTED]
     missing_n, other_n = _skipped_split(values, skipped, idx)
-    return {
+    facts = {
         "rows": len(values.rows),
         "eligible_rows": eligible,
         "rows_any": any_,
@@ -1006,6 +1016,7 @@ def series_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) -> di
         "series": series,
         **_unit_facts(recipe, units),
     }
+    return _without_split(values, facts)
 
 
 def figure_style(style: dict) -> dict:
@@ -1180,6 +1191,16 @@ def unplotted_total(rows: list[dict]) -> int:
 
 
 def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
+    """`_unplotted_rows` 加上读表时就没进图的数字行（`outside_sections`，见 `DataSummary.unread_rows`）。"""
+    out = _unplotted_rows(values, recipe)
+    if values.unread_rows:
+        out = out + [
+            {"row": n, "column": "", "reason": OUTSIDE_SECTIONS} for n in values.unread_rows
+        ]
+    return out
+
+
+def _unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
     """配方画不出来的行（`row` 是文件里的行号，表头算第 1 行，XLSX 是表内行号）。**脚本里每一处跳过一行的地方，这里都有对应的一条**
     （sciviz G-055「没画的观测要有计数和规则」；每行只记一个原因）：
 
@@ -1221,7 +1242,7 @@ def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
         return out
     if recipe.stack_x is not None and recipe.family in ("trend", "relationship"):
         # 重复测量：原表里横轴不是值的那一行，几次重复一起没画（按原表的行报，不按长表报几遍）
-        return unplotted_rows(
+        return _unplotted_rows(
             values,
             replace(
                 recipe,

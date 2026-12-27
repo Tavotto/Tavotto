@@ -7573,7 +7573,7 @@ def default_candidates(
             if values.sections == "curves" and len(values.columns) == 3
             else values.columns[-1],
         }
-    if values is not None and values.clock_mode == "cycles":
+    elif values is not None and values.clock_mode == "cycles":
         picks = _clock_picks(values, dict(picks or {}), unasked, hint)
     elif unasked and named_xy_pairs(values):  # 表头写明每两列是一组 x / y
         picks = {**(picks or {}), "wide": "xy_pairs"}

@@ -460,6 +460,12 @@ class DataSummary:
     #: 读法的一部分（XLSX，ADR 0246）：表头有两三层、或夹着整列为空的分隔列时 `(层数, 列名, 删掉的列下标)`——从 `header_row` 起的
     #: `层数` 行是表头，列名是父进程拼好的（`<组> · <下层>`）。脚本照抄（`read_xlsx(…, layers=…)`）；None = 读法不变。不进 `to_dict`
     header_layers: tuple | None = None
+    #: 上面那几层表头的原文；生成的脚本重读时逐格核对。
+    header_cells: tuple | None = None
+    #: 工作表里自动认出的那一块之外有哪些格子（指纹）；脚本重读时核对。
+    region_guard: str | None = None
+    #: 分段读数时有数字却没进图的行号。
+    unread_rows: tuple[int, ...] = ()
     #: 表头上方的标题 / 说明行（原文，只看文字；点名了一块时只取这一块那几列上方的）：判断这张表在记什么时与列名、工作表名一起看。不进 `to_dict`、不外发
     titles: tuple[str, ...] = ()
     #: 组名只写在每组第一行、下面空着（合并单元格也是这样）时要往下补的列下标（`_groups_once`）；读法的一部分，脚本多包一层 `fill_groups(…)`。空 = 读法不变
@@ -791,11 +797,24 @@ def fill_header(header):
     return out
 
 
-def layered_table(rows, depth, names, drop):
+def header_cells(rows, depth):
+    """表头各层的原文（去首尾空白与行尾空格子）：脚本重读时逐格核对用。"""
+    out = []
+    for r in rows[:depth]:
+        cells = [c.strip() for c in r]
+        while cells and not cells[-1]:
+            cells.pop()
+        out.append(tuple(cells))
+    return tuple(out)
+
+
+def layered_table(rows, depth, names, drop, heads=None):
     """XLSX 表头有两三层（上一层是组名、下一层是各列）时的读法（ADR 0246）：`rows` 的前 `depth` 条是表头，不读；列名用父进程定下的 `names`；
     `drop` 里的列（0 起的下标）是整列为空的分隔列，删掉。→ `(表头, 数据行)`。**运行时函数**：父进程与生成的脚本读的是同一张表——
     怎么拼名字只在父进程判一次（`xlsx_layers`），脚本照抄结果、不再判。百分数格也在这里定：单位可能写在表头的任何一层
     （`name` 行下面的 `unit` 行），列名里不一定有，所以证据取列名加上这一列在各层表头里原来写的字。"""
+    if heads is not None and header_cells(rows, depth) != tuple(map(tuple, heads)):
+        raise ValueError("data_header_invalid")  # 列名、单位或通道换了位置，旧名字不能接着用
     width = max((len(r) for r in rows), default=0)
     keep = [j for j in range(width) if j not in drop]
     body = [[r[j] if j < len(r) else "" for j in keep] for r in rows[depth:]]
@@ -1478,8 +1497,8 @@ def _numbered_axes(table, col0):
     return tuple(axes)
 
 
-def _timed_channels(table, numbers, col0):
-    """同一量的多套时间序列，三行表头依次写量名、单位和通道名。三列一套的第三列必须逐格等于本通道归一化的读数。"""
+def _channel_names(table, col0):
+    """三行表头的多通道布局与数值关系（不看单位写法）→ 各列的合成名字；认不出 = None。脚本重读时也走它。"""
     if len(table) < 11 or not 6 <= len(table[0]) <= 18 or len(table[0]) % 3:
         return None
     labels, units, channels = ([v.strip() for v in row] for row in table[:3])
@@ -1489,7 +1508,7 @@ def _timed_channels(table, numbers, col0):
         "时刻",
     ):
         return None
-    if not labels[1] or labels[0] == labels[1] or not all(map(_unit_cell, units[:2])):
+    if not labels[1] or labels[0] == labels[1]:
         return None
     if not all(channels) or len(set(channels[::3])) != len(labels) // 3:
         return None
@@ -1538,13 +1557,32 @@ def _timed_channels(table, numbers, col0):
         names.extend(f"{channels[j]} · {h}" for h in labels[j : j + 3])
         if labels[j + 2] == labels[1]:
             names[-1] += f" ({col_letter(col0 + j + 2)})"
-    if len(names) != len(set(names)):
+    return tuple(names) if len(names) == len(set(names)) else None
+
+
+def _timed_channels(table, numbers, col0):
+    """同一量的多套时间序列，三行表头依次写量名、单位和通道名。三列一套的第三列必须逐格等于本通道归一化的读数。"""
+    names = _channel_names(table, col0)
+    if names is None:
+        return None
+    units = [v.strip() for v in table[1]]
+    if not all(map(_unit_cell, units[:2])):
         return None
     return (
-        (numbers[0], 3, tuple(names), ()),
+        (numbers[0], 3, names, ()),
         unit_row_map(names, units),
         tuple(zip(names[0::3], names[1::3])),
     )
+
+
+def checked_described(table, names, kind, col0):
+    """多通道 / 编号横轴的表在脚本里按同一识别再认一遍。认不出、或认出的名字与生成时不同就停下。"""
+    if kind == "channels":
+        again = _channel_names(table, col0) or ()
+    else:
+        again = tuple(c for block in _numbered_axes(table, col0) for c in block)
+    if tuple(again) != tuple(names):
+        raise ValueError("data_header_invalid")
 
 
 def xlsx_name_unit_header(table: list[list[str]], numbers: list[int], col0: int = 0):
@@ -2035,6 +2073,21 @@ def _comparison_footer(table, numbers):
     ):
         return None
     return f"A{numbers[0]}:{col_letter(width - 1)}{numbers[count - 1]}"
+
+
+def outside_region(numbers, table, region):
+    """一块之外有字的格子在哪里（指纹）。只看位置：块外的统计值改了不要紧，多一行、多一张表要紧。"""
+    m = re.fullmatch(r"([A-Z]+)(\d+):([A-Z]+)(\d+)", region)
+    assert m is not None
+    c0, c1 = _region_column(m[1]), _region_column(m[3])
+    r0, r1 = int(m[2]), int(m[4])
+    cells = ";".join(
+        f"{n},{j}"
+        for n, row in zip(numbers, table)
+        for j, c in enumerate(row)
+        if c.strip() and not (r0 <= n <= r1 and c0 <= j <= c1)
+    )
+    return hashlib.sha256(cells.encode("ascii")).hexdigest()[:16]
 
 
 def xlsx_region(table, numbers, merges=()) -> str | None:
@@ -3754,8 +3807,9 @@ def _as_sheet(p: Path, *, header_row: int | None, keep_rows: bool) -> TextTable 
 def _survey_columns(header, rows):
     """只从超过列上限、按常规读不进来的问卷提取一项明确的分类统计。不要截断，也不要把数值题项自动当量表分值。"""
     clean = [re.sub(r"[ _-]", "", h).casefold() for h in header]
+    # 认不出是哪一种权重列就不读：宁可读不出来，也不把加权问卷按条数算。
     if not all(clean) or any(
-        h in {"weight", "sampleweight", "surveyweight", "权重"} for h in clean
+        re.search(r"weight|wgt|^wt|wt\d*$|权重|加权|^[pfi]w$", h) for h in clean
     ):
         return ()
     severity = [h for h, key in zip(header, clean) if key.endswith(("severity", "严重程度"))]
@@ -3786,10 +3840,16 @@ class SurveyPart(str):
     option: str
 
 
-def frequency_table(table, spec):
+def frequency_table(table, spec, verify=False):
     """分类名录 → 记录数；问卷 → 各列 / 各组内的记录百分比。不去重、不补缺、不加权。父进程与脚本共用。"""
     header, rows = table[:2]
     mode, *fields = spec
+    if verify:  # 脚本重读：列的认法要和生成时一样（后来加了权重列就不能照旧按条数算）
+        again = (
+            _register_column(header, rows) if mode == "counts" else _survey_columns(header, rows)
+        )
+        if again != (fields[0] if mode == "counts" else tuple(spec)):
+            raise ValueError("fields changed")
     if any(header.count(c) != 1 for c in fields) or len(set(fields)) != len(fields):
         raise ValueError("ambiguous fields")
     cols = [[r[j].strip() for r in rows] for j in map(header.index, fields)]
@@ -3808,6 +3868,7 @@ def frequency_table(table, spec):
             or len(names) * 2 > len(values)
             or any(
                 parse_cell(name)[0] != "text"
+                or summary_label(name)
                 or name.casefold() in {"na", "n/a", "missing", "未填", "缺失"}
                 for name in names
             )
@@ -3934,6 +3995,18 @@ def normalized_readings(header, rows):
     return True
 
 
+def summary_label(name):
+    """汇总行常用的名字（Mean / Total / 平均值 / 合计……）。这种行不是又一个组、又一条记录。"""
+    key = re.sub(r"[\s.:：]+", "", name).casefold()
+    return bool(
+        re.fullmatch(
+            r"(?:grand|sub)?total|totals|mean|average|avg|sum|sd|stdev|std|stddev|se|sem|median"
+            r"|平均|平均值|均值|合计|总计|总和|小计|中位数|标准差|标准误",
+            key,
+        )
+    )
+
+
 def recorded_runs(table, numbers):
     """同表反复给出同样的四列和各自的条件行。按段核对，保留原行号、四列原值及每段独立的标签。"""
     if not 10 <= len(table) <= 10000 or len(table) != len(numbers) or len(table[0]) < 4:
@@ -3951,6 +4024,9 @@ def recorded_runs(table, numbers):
         return None
     cols = table[starts[0]][:4]
     if not all(cols) or len(set(cols)) != 4 or "Series" in cols:
+        return None
+    # 第一段条件行之前只能是标题、日期一类文字。那里有数 = 另有一张表，不能只画后面的几段。
+    if any(parse_cell(c)[0] == "numeric" for r in table[: starts[0] - 1] for c in r):
         return None
     segments = []
     labels = []
@@ -4014,6 +4090,18 @@ def recorded_runs(table, numbers):
     return [*cols, "Series"], body, origins
 
 
+def unread_rows(table, numbers, origins):
+    """分段读数之后仍有数字、又没有进图的行（旁表、拟合结果汇总）。按行号如实报为未画。条件行里的设定值不算。"""
+    used = set(origins)
+    return tuple(
+        n
+        for n, r in zip(numbers, table)
+        if n not in used
+        and sum("=" in c for c in r) < 2
+        and any(parse_cell(c)[0] == "numeric" for c in r)
+    )
+
+
 def checked_stats(cells, stated, fields):
     """均值、样本 SD、SEM、n 均需与这一组非缺失原值一致。只接受四位有效数字舍入的量级，不改原始值。"""
     parsed = [parse_cell(c) for c in cells]
@@ -4058,7 +4146,10 @@ def repeated_rows(table, numbers):
     width = len(repeats) * len(headers)
     at = 0
     for i in headers:
-        if any(any(r[1:]) for r in table[at:i]) or table[i][1:] != header[1:]:
+        if (
+            any(any(r[1:]) or parse_cell(r[0])[0] == "numeric" for r in table[at:i])
+            or table[i][1:] != header[1:]
+        ):
             return None
         title = table[i][0].strip()
         if not title or " · " in title or title in labels or not title.isprintable():
@@ -4070,7 +4161,7 @@ def repeated_rows(table, numbers):
         while at < len(table) and at not in headers and any(table[at][1:]):
             r = table[at]
             group = r[0].strip()
-            if not group or group in keys or parse_cell(group)[0] != "text":
+            if not group or group in keys or summary_label(group) or parse_cell(group)[0] != "text":
                 return None
             if not checked_stats(r[1:-2], r[-2:], ("mean", "sem")):
                 return None
@@ -4616,7 +4707,9 @@ def nested_replicates(table, numbers):
         return None
     rows = table[i + 2 : end]
     names = [row[left].strip() for row in rows]
-    if len(set(names)) != len(names) or any(parse_cell(s)[0] != "text" for s in names):
+    if len(set(names)) != len(names) or any(
+        parse_cell(s)[0] != "text" or summary_label(s) for s in names
+    ):
         return None
     if any(any(c.strip() for c in r[:left]) for r in rows):
         return None
@@ -4851,6 +4944,7 @@ def treatment_means(table, numbers):
             parsed = [parse_cell(c) for c in table[j][1:]]
             if (
                 name in local
+                or summary_label(name)
                 or parse_cell(name)[0] != "text"
                 or any(kind != "numeric" for kind, _ in parsed)
             ):
@@ -5473,6 +5567,7 @@ def _summarize_book(
             ),
             kind=kind,
             header_layers=(depth, tuple(names), tuple(drop)),
+            header_cells=header_cells(rows, depth),
             region=region,
         )
 
@@ -5639,6 +5734,9 @@ def _summarize_book(
 
     merges = getattr(book, "merges", ())
 
+    def guarded(summary, area):
+        return replace(summary, region_guard=outside_region(numbers, table, area))
+
     def cut(region):
         kept = [
             (n, r)
@@ -5733,12 +5831,22 @@ def _summarize_book(
             panel = section_summary(sections, region, nums)
             if header_row is None or header_row == panel.header_line:
                 return panel
-        return read(rows, nums, mg, region, bounds[0], header_row)
+        got = read(rows, nums, mg, region, bounds[0], header_row)
+        # 点名的就是自动认出的那一块时（出图、提交按它重读），同样带上核对
+        auto = (
+            xlsx_region(table, numbers, merges),
+            _comparison_footer(table, numbers),
+            (_mirrored_tables(table, numbers, merges) or (None,))[0],
+        )
+        return guarded(got, region) if region in auto else got
     if v2 and kind == "xlsx" and len(numbers) == len(table):
         if header_row is None and len(table) > 1:
             sections = measured_sections(table, numbers, merges)
             if sections and (sections[0] != "runs" or conventions.time_axis(sections[1][0])):
-                return section_summary(sections, None, numbers)
+                got = section_summary(sections, None, numbers)
+                if sections[0] == "runs":
+                    got = replace(got, unread_rows=unread_rows(table, numbers, sections[3]))
+                return got
         if header_row is None and len(table) > 1 and not merges:
             header = [h.strip() for h in table[0]]
             if category := _register_column(header, table[1:]):
@@ -5751,7 +5859,7 @@ def _summarize_book(
         same = _mirrored_tables(table, numbers, merges)
         if same and header_row in (None, same[1]):
             area = same[0]
-            return read(*cut(area), area, region_bounds(area)[0])
+            return guarded(read(*cut(area), area, region_bounds(area)[0]), area)
     if (
         v2
         and kind == "xlsx"
@@ -5761,7 +5869,7 @@ def _summarize_book(
     ):
         raw = _comparison_footer(table, numbers)
         if raw:
-            return read(*cut(raw), raw)
+            return guarded(read(*cut(raw), raw), raw)
     if v2 and header_row is not None:
         region = region_of_failing_sheet()
         if region is not None:
@@ -5773,12 +5881,15 @@ def _summarize_book(
                     if any(c.strip() for c in r)
                 ]
                 c0 = _region_column(re.match(r"[A-Z]+", region)[0])
-                return read(
-                    [r for _, r in kept],
-                    [n for n, _ in kept],
-                    clip_merges(merges, region),
+                return guarded(
+                    read(
+                        [r for _, r in kept],
+                        [n for n, _ in kept],
+                        clip_merges(merges, region),
+                        region,
+                        c0,
+                    ),
                     region,
-                    c0,
                 )
     try:
         return read(table, numbers, merges)
@@ -5799,7 +5910,7 @@ def _summarize_book(
         nums_r, cells_r = [n for n, _ in kept], [r for _, r in kept]
         c0 = _region_column(re.match(r"[A-Z]+", region)[0])
         try:
-            return read(cells_r, nums_r, clip_merges(merges, region), region, c0)
+            return guarded(read(cells_r, nums_r, clip_merges(merges, region), region, c0), region)
         except LevelRowUnsure:
             raise
         except DataSourceError:
@@ -6706,7 +6817,11 @@ def xlsx_sheets(
                 if counts and n < limit:
                     try:
                         summ = _summarize_book(book, info.index, keep_rows=False, parse=parse_cell)
-                        item.update(rows=summ.row_count, columns=len(summ.columns), status="ok")
+                        shape = (
+                            summ.source_shape if summ.frequency else None
+                        )  # 汇总过的表说原表的行列
+                        rows, cols = shape or (summ.row_count, len(summ.columns))
+                        item.update(rows=rows, columns=cols, status="ok")
                     except LevelRowUnsure:
                         item.update(
                             status="ok"
