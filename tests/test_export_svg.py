@@ -8,6 +8,8 @@ import json
 import os
 import shutil
 import sys
+import threading
+import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from types import SimpleNamespace
@@ -807,19 +809,18 @@ def test_svg_with_eps_does_not_start_a_cold_worker(project, monkeypatch):
     assert outputs["eps"]["status"] == "failed"
 
 
-def test_pdf_rasters_with_eps_keep_disk_outputs_without_running_a_cold_script(project, monkeypatch):
+def test_cold_eps_is_replayed_outside_the_pool_and_shares_the_disk_basis(project, monkeypatch):
     client, root = project
     _run_script_on_disk(root)
     run_script(client)
     source = "F.pdf"
     pool.shutdown_all(figures_dir=str(root), wait=True)
+    # EPS 走一次性 worker（不进池）：核对与磁盘原件是同一幅画才交付，其他格式照旧出自原件
     monkeypatch.setattr(pool, "get", lambda *a, **k: pytest.fail("PDF+EPS reran script"))
     body, outputs = output(
         client, spec(source, scope="original", formats=("pdf", "png", "tiff", "eps"))
     )
-    assert body["status"] == "partial", body
-    assert all(outputs[fmt]["status"] == "done" for fmt in ("pdf", "png", "tiff"))
-    assert outputs["eps"]["error"]["code"] == "eps_needs_live_figure"
+    assert body["status"] == "done", body
 
 
 @pytest.mark.parametrize("scope", ["original", "canvas"])
@@ -977,7 +978,7 @@ def test_svg_asset_saved_by_the_live_figure_gets_svg_and_eps_from_one_basis(proj
     assert body["status"] == "done", body
     assert outputs["eps"]["status"] == "done"
     assert hashlib.sha256(disk).hexdigest()
-    sha, receipt_id = m._svg_asset_binding(type("S", (), {"figure_id": "F.svg"})(), root)
+    sha, receipt_id, _archived = m._svg_asset_binding(type("S", (), {"figure_id": "F.svg"})(), root)
     assert sha == hashlib.sha256(disk).hexdigest()
     assert receipt_id
 
@@ -1013,8 +1014,8 @@ def test_svg_asset_with_user_callbacks_is_never_bound(project, monkeypatch):
 def test_a_rerun_between_the_binding_check_and_the_worker_never_keeps_the_old_basis(
     project, monkeypatch
 ):
-    """Codex P1（#1230）：绑定校验通过后、拿到 worker 之前跑完一次显式重跑——EPS 会从**新的**活 Figure 画出，
-    不能再挂旧绑定的基准。"""
+    """Codex P1（#1230）：绑定校验通过后、拿到 worker 之前脚本改了并跑完一次显式重跑——新的活 Figure
+    不能挂旧绑定的基准；重放出来的也不是归档那幅画。"""
     client, root = project
     _disk_svg_from_script(root, (3, 2))
     run_script(client)
@@ -1023,7 +1024,9 @@ def test_a_rerun_between_the_binding_check_and_the_worker_never_keeps_the_old_ba
     def binding_then_rerun(src, tmp_dir):
         bound = real(src, tmp_dir)
         assert bound is not None
-        run_script(client)  # 显式重跑：同一个脚本，新的一次 build
+        changed = _script_saving_svg((3, 2)).replace("[0, 1, 0]", "[1, 0, 1]")
+        (root / "plot.py").write_text(changed, encoding="utf-8")
+        run_script(client)  # 显式重跑：新的一次 build
         return bound
 
     monkeypatch.setattr(m, "_svg_asset_binding", binding_then_rerun)
@@ -2176,13 +2179,8 @@ def test_cold_static_fallback_cannot_acquire_a_later_figure(project, monkeypatch
     run_script(client)
     pool.shutdown_all(figures_dir=str(root), wait=True)
     monkeypatch.setattr(pool, "get", lambda *a, **k: pytest.fail("export ran a cold script"))
-    # Once the PDF source falls back to disk, even a newly available worker
-    # must not be queried for EPS: it has no receipt matching that frozen PDF.
-    monkeypatch.setattr(
-        m,
-        "_produce_original_eps",
-        lambda *a, **k: pytest.fail("EPS acquired a different execution after PDF freeze"),
-    )
+    # PDF 冻结自磁盘原件之后，EPS 只认「重放出来与这份字节是同一幅画」：脚本改过就拒绝，PDF 照常
+    (root / "plot.py").write_text(SCRIPT.replace("[0, 1, 0]", "[1, 0, 1]"), encoding="utf-8")
     value = spec("F.pdf", scope="original", formats=("pdf", "eps"))
     if annotated:
         value["original"].update(w_mm=76.2, h_mm=50.8)
@@ -2202,7 +2200,7 @@ def test_cold_static_fallback_cannot_acquire_a_later_figure(project, monkeypatch
     body, outputs = output(client, value)
     assert body["status"] == "partial", body
     assert outputs["pdf"]["status"] == "done"
-    assert outputs["eps"]["error"]["code"] == "eps_needs_live_figure"
+    assert outputs["eps"]["error"]["code"] == "eps_source_unverified"
 
 
 def test_unrun_scripted_pdf_original_svg_says_run_the_script_not_use_pdf(project):
@@ -2705,3 +2703,226 @@ def test_a_live_figure_of_another_run_lends_no_text(project, monkeypatch):
     body, outputs = output(client, value)
     assert seen == [reference["receiptId"]]
     assert not _source_title_kept(body, outputs["svg"])
+
+
+def _save_edited(client, root, title="Edited title"):
+    """改标题并保存排版，再做「重启软件」的等价动作：清掉活 worker、重开项目。"""
+    source = run_script(client)
+    patches = [{"gid": "axes_0.title", "prop": "text", "value": title}]
+    saved = client.post("/api/layouts/eps?target=project", json=document(source, patches))
+    assert saved.status_code == 200, saved.get_json()
+    reference = saved.get_json()["figure_snapshots"]["panel"]
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    m.reset_projects()
+    m.open_project(str(root))
+    return source, patches, reference
+
+
+def _eps_text(body, item):
+    assert item["status"] == "done", body
+    return (Path(body["export_dir"]) / item["name"]).read_bytes()
+
+
+def _one_shot_spy(monkeypatch):
+    started = []
+    real = pool.one_shot
+
+    def spy(*args, **kwargs):
+        worker = real(*args, **kwargs)
+        started.append(worker)
+        return worker
+
+    monkeypatch.setattr(pool, "one_shot", spy)
+    return started
+
+
+@pytest.mark.parametrize("annotated", [False, True])
+@pytest.mark.parametrize("formats", [("eps",), ("pdf", "svg", "eps")])
+def test_reopened_saved_figure_exports_eps_with_its_edits(project, monkeypatch, annotated, formats):
+    """重启后不进图直接导 EPS：一次性 worker 重放、核对、导出；存档的修改在里面，会话池与执行账本不动。"""
+    client, root = project
+    source, patches, reference = _save_edited(client, root)
+    value = spec(source, scope="original", formats=formats, patches=patches, reference=reference)
+    if annotated:
+        value["original"].update(
+            w_mm=76.2,
+            h_mm=50.8,
+            objects=[
+                {
+                    "type": "text",
+                    "id": "note",
+                    "text": "note",
+                    "x_mm": 2,
+                    "y_mm": 2,
+                    "w_mm": 20,
+                    "h_mm": 8,
+                    "font_size_pt": 8,
+                    "color": "#000000",
+                }
+            ],
+        )
+    started = _one_shot_spy(monkeypatch)
+    monkeypatch.setattr(pool, "get", lambda *a, **k: pytest.fail("EPS opened a pooled session"))
+    body, outputs = output(client, value)
+    assert body["status"] == "done", body
+    eps = _eps_text(body, outputs["eps"])
+    assert eps.startswith(b"%!PS-Adobe")
+    assert len(started) == 1 and not Path(started[0].base).exists()
+    # 同一次打开里再导一次照样成（没有留下半截状态）
+    body, outputs = output(client, value)
+    assert body["status"] == "done", body
+
+
+def test_replayed_eps_contains_the_title_edit(project, monkeypatch):
+    client, root = project
+    source, patches, reference = _save_edited(client, root, title="Tavotto EPS title")
+    body, outputs = output(
+        client,
+        spec(source, scope="original", formats=("eps",), patches=patches, reference=reference),
+    )
+    replayed = _eps_text(body, outputs["eps"])
+    # matplotlib 的 ps 后端把每段文字的原文写在注释 / 字形调用前：以「进图后导出」那一份为准逐行比
+    run_script(client)
+    live, live_outputs = output(
+        client, spec(source, scope="original", formats=("eps",), patches=patches)
+    )
+    hot = _eps_text(live, live_outputs["eps"])
+
+    def body_lines(data):
+        return [line for line in data.splitlines() if not line.startswith(b"%%")]
+
+    assert body_lines(replayed) == body_lines(hot)
+
+
+@pytest.mark.parametrize("change", ["script", "data"])
+def test_reopened_eps_is_refused_when_the_replay_differs_from_the_saved_figure(project, change):
+    client, root = project
+    (root / "values.txt").write_text("0 1 0", encoding="utf-8")
+    script = SCRIPT.replace(
+        "ax.plot([0, 1, 2], [0, 1, 0])",
+        'ax.plot([0, 1, 2], [float(v) for v in open("values.txt").read().split()])',
+    )
+    (root / "plot.py").write_text(script, encoding="utf-8")
+    source, patches, reference = _save_edited(client, root)
+    if change == "data":
+        (root / "values.txt").write_text("1 0 1", encoding="utf-8")
+    else:
+        (root / "plot.py").write_text(
+            script.replace("figsize=(3, 2))\n", "figsize=(3, 2))\n    ax.grid(True)\n"),
+            encoding="utf-8",
+        )
+    body, outputs = output(
+        client,
+        spec(
+            source,
+            scope="original",
+            formats=("pdf", "png", "eps"),
+            patches=patches,
+            reference=reference,
+        ),
+    )
+    assert body["status"] == "partial", body
+    assert outputs["pdf"]["status"] == outputs["png"]["status"] == "done", body
+    assert outputs["eps"]["error"]["code"] == "eps_source_unverified"
+
+
+@pytest.mark.parametrize("restart", [True, False])
+def test_more_figures_than_the_live_limit_all_export_eps(project, monkeypatch, restart):
+    """常驻上限 2、5 张图：重启后或同一次打开里被挤掉的，都逐张起逐张导，一张不少。"""
+    client, root = project
+    monkeypatch.setenv("TAVOTTO_MAX_ALIVE", "2")
+    names = [f"p{i}" for i in range(5)]
+    for i, name in enumerate(names):
+        (root / f"{name}.py").write_text(
+            SCRIPT.replace('savefig("F.pdf")', f'savefig("{name}.pdf")').replace(
+                "[0, 1, 0]", f"[0, {i + 1}, 0]"
+            ),
+            encoding="utf-8",
+        )
+    (root / "tavotto_registry.json").write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "scripts": {
+                    f"{name}.py": {"entry": "main", "cost": "light", "notes": "", "stems": [name]}
+                    for name in names
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    m.reset_projects()
+    m.open_project(str(root))
+    references = {}
+    for name in names:
+        response = client.post("/api/registry/probe", json={"script": f"{name}.py"})
+        assert response.status_code == 200, response.get_json()
+        source = figcapture.runtime_asset_id(f"{name}.py", name)
+        saved = client.post(f"/api/layouts/{name}?target=project", json=document(source, []))
+        assert saved.status_code == 200, saved.get_json()
+        references[source] = saved.get_json()["figure_snapshots"]["panel"]
+    if restart:
+        pool.shutdown_all(figures_dir=str(root), wait=True)
+        m.reset_projects()
+        m.open_project(str(root))
+    for source, reference in references.items():
+        body, outputs = output(
+            client,
+            spec(source, scope="original", formats=("pdf", "eps"), reference=reference),
+        )
+        assert body["status"] == "done", body
+
+
+def test_eps_replay_never_runs_a_native_figure(project, monkeypatch):
+    """native 图是用户自己终端里的进程（ADR 0021）：没有活会话就不出 EPS，绝不替用户执行脚本。"""
+    client, root = project
+    source, patches, reference = _save_edited(client, root)
+    monkeypatch.setattr(m.engine_enginesession, "profile_of", lambda *a, **k: "native")
+    monkeypatch.setattr(pool, "one_shot", lambda *a, **k: pytest.fail("ran without permission"))
+    monkeypatch.setattr(pool, "get", lambda *a, **k: pytest.fail("ran without permission"))
+    body, outputs = output(
+        client,
+        spec(
+            source,
+            scope="original",
+            formats=("pdf", "eps"),
+            patches=patches,
+            reference=reference,
+        ),
+    )
+    assert outputs["pdf"]["status"] == "done", body
+    assert outputs["eps"]["status"] == "failed", body
+
+
+def test_cancelling_an_export_kills_the_eps_replay(project):
+    client, root = project
+    source, patches, reference = _save_edited(client, root)
+    (root / "plot.py").write_text(
+        SCRIPT.replace("def main():\n", "def main():\n    import time\n\n    time.sleep(60)\n"),
+        encoding="utf-8",
+    )
+    job = SimpleNamespace(cancelled=False, warnings=[])
+
+    def check_cancelled():
+        if job.cancelled:
+            raise exportjob.Cancelled()
+
+    job.check_cancelled = check_cancelled
+    timer = threading.Timer(2.0, lambda: setattr(job, "cancelled", True))
+    timer.start()
+    started = time.monotonic()
+    try:
+        src = SimpleNamespace(figure_id=source, overrides=patches, figure_snapshot=reference)
+        with m.app.test_request_context(), pytest.raises(exportjob.Cancelled):
+            m._replay_original_eps(
+                job,
+                src,
+                300,
+                root.parent,
+                artifact_source=None,
+                disk_figure=None,
+                svg_witness=None,
+            )
+    finally:
+        timer.cancel()
+    assert time.monotonic() - started < 30
