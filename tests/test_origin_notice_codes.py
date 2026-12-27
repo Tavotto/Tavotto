@@ -30,7 +30,9 @@ def _emitted():
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Call):
                 f = node.func
-                if (
+                if isinstance(f, ast.Attribute) and f.attr == "note_unread":
+                    codes |= _strings(node.args[0])
+                elif (
                     isinstance(f, ast.Attribute)
                     and f.attr in {"append", "add", "extend", "insert", "update"}
                     and isinstance(f.value, ast.Name)
@@ -50,5 +52,6 @@ def test_every_origin_notice_code_has_a_message():
     listed = set(re.findall(r"\['(\w+)',", table))
     emitted = _emitted()
     # 扫描本身失灵时不能放过
-    assert {"symbol_appearance", "drawing_overlay", "native_range_controls"} <= emitted
+    assert {"symbol_appearance", "plot_order", "reference_lines_unread"} <= emitted
+    assert {"drawing_overlay", "native_range_controls"} <= emitted
     assert not emitted - listed
