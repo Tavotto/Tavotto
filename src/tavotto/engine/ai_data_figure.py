@@ -5624,6 +5624,106 @@ def sample_profiles(table, numbers):
     return head, body, numbers[2:], tuple(units)
 
 
+def cited_pairs(table, numbers):
+    """同一标题和单位行下、多篇文献各给一批站点观测。换文献清空地区，纯说明行和缺测行分开。"""
+    if not 12 <= len(table) <= 5000 or len(table[0]) not in (3, 4) or len(numbers) != len(table):
+        return None
+    width = len(table[0])
+    if (
+        any(len(r) != width for r in table)
+        or numbers[1] - numbers[0] > 2
+        or numbers[3] - numbers[1] != 2
+        or any(not 1 <= b - a <= 4 for a, b in zip(numbers, numbers[1:]))
+    ):
+        return None
+    title = table[0][0].strip()
+    header = [c.strip() for c in table[2]]
+    units = [v.strip() for v in table[3][-2:]]
+    if (
+        not title
+        or len(title) > 100
+        or parse_cell(title)[0] != "text"
+        or any(table[0][1:])
+        or not re.fullmatch(r"(?:core|site|station|sample)(?:[ _](?:id|name))?", header[-3], re.I)
+        or width == 4
+        and header[0].casefold() not in ("species", "taxon", "type", "material")
+        or len({v.casefold() for v in [*header, "Source", "Area"]}) != width + 2
+        or any(not v or len(v) > 80 or parse_cell(v)[0] != "text" for v in header)
+        or any(
+            re.search(
+                r"(?i)(?:^|[\W_])(?:se|sd|sem|std|error|id|ci|p|n|time|date|uncertainty)(?:[\W_]|$)|[()（）]|\s\[",
+                v,
+            )
+            for v in header[-2:]
+        )
+        or any("[" in v and not re.fullmatch(r"[Δ∆]?\[[^\[\]]+\]", v) for v in header[-2:])
+        or any(not re.fullmatch(r"[a-zA-Zµμ]{1,9}/[a-zA-Zµμ]{1,9}", v) for v in units)
+        or any(table[3][:-3])
+    ):
+        return None
+
+    def citation(row):
+        text = row[0].strip()
+        if len(text) > 250 or any(row[1:]):
+            return None
+        m = re.fullmatch(
+            r"([^()]{2,64}\s+(?:19|20)\d\d[a-z]?)\s*\((?:https?://(?:dx\.)?doi\.org/|doi:\s*)10\.\d{4,9}/[^\s]+\)",
+            text,
+            re.I,
+        )
+        return m[1] if m else None
+
+    def area(text):
+        return len(text) <= 65 and re.fullmatch(
+            r"[^\d]+ (?:Ocean|Sea|Gulf|Bay|Lake|Basin)", text, re.I
+        )
+
+    label = citation(table[1])
+    location = table[3][-3].strip()
+    if not label or location and not area(location):
+        return None
+    sources = [table[1][0].strip()]
+    counts = {label: 0}
+    observed_codes = set()
+    empty_codes = set()
+    origin = []
+    body = []
+    for n, row in zip(numbers[4:], table[4:]):
+        if source := citation(row):
+            if not body or not counts[label] or source in counts or len(counts) >= 8:
+                return None
+            sources.append(row[0].strip())
+            counts[source] = 0
+            label, location = source, ""
+            continue
+        station, x, y = [v.strip() for v in row[-3:]]
+        if not station or len(station) > 100 or station.startswith("#"):
+            return None
+        if not x and not y and not any(row[:-3]) and area(station):
+            location = station
+            continue
+        if width == 4 and (
+            not row[0].strip() or len(row[0]) > 120 or parse_cell(row[0])[0] != "text"
+        ):
+            return None
+        if any(value and parse_cell(value)[0] != "numeric" for value in (x, y)):
+            return None
+        # 只有站点号的行可能也是下一张表的标题。只有同一篇来源确有同类站号时才留作缺测行。
+        code = re.fullmatch(r"([A-Za-z]+)[-_ ]?\d[\w.-]*", station)
+        if not x and not y:
+            if not code:
+                return None
+            empty_codes.add((label, code[1]))
+        elif code:
+            observed_codes.add((label, code[1]))
+        body.append([*row, label, location])
+        origin.append(n)
+        counts[label] += int(bool(x and y))
+    if len(counts) < 2 or min(counts.values()) < 3 or not empty_codes <= observed_codes:
+        return None
+    return [*header, "Source", "Area"], body, origin, (title, *units, *header, *sources)
+
+
 def station_profiles(table, numbers):
     """同一站位有固定经纬度和水深，另一列才是各次测量的深度。只处理各列角色和观测次序都能确证的选区。"""
     if not 13 <= len(table) <= 10000 or any(len(row) != 6 for row in table):
@@ -5865,6 +5965,8 @@ def panel_reading(table, numbers, merges, *, selected=False):
         return ("treatments", *found)
     elif found := reported_means(table, numbers):
         return ("reported", *found)
+    elif selected and (found := cited_pairs(table, numbers)):
+        return ("cited_pairs", *found)
     elif selected and (found := station_profiles(table, numbers)):
         return ("station_profiles", *found)
     elif selected and (found := depth_profile(table, numbers)):
@@ -6369,6 +6471,8 @@ def _summarize_book(
             if mode == "depth_profile"
             else origins[0]
             if mode == "intervals"
+            else nums[2]
+            if mode == "cited_pairs"
             else nums[1]
             if mode in ("bin_counts", "sparse_series")
             else nums[0]
@@ -6397,6 +6501,8 @@ def _summarize_book(
             # 原表逐档列出统计量，只有逐项验算通过的浓度才同时具有组别含义。保留原数字供用户点作定量轴。
             groups = len({row[0] for row in body})
             got = replace(got, groups={**got.groups, header[0]: groups})
+        if mode == "cited_pairs":
+            got = replace(got, col_units=dict(zip(header[-4:-2], details[1:3])))
         if mode == "profiles":
             got = replace(
                 got,
@@ -8396,6 +8502,11 @@ _NAME_BRACKET = re.compile(r"[(（\[【]([^()（）\[\]【】]+)[)）\]】]\s*$"
 def row_unit(column: str, summary: DataSummary | None) -> str | None:
     """**给轴标题补**的单位：这一列在单位行里的单位；列名自己已经写了单位（`voltage_mV`、`Time (min)`、`Load [N]`）时以列名为准、不再补 = None。
     「是不是同一个单位」别用它判（列名写了单位的列会变成「没有单位」），用 `column_unit`。"""
+    # Δ[离子] 中的方括号属于量名。分段站点表另有逐列核验过的单位行。
+    if getattr(summary, "sections", None) == "cited_pairs" and re.fullmatch(
+        r"[Δ∆]?\[[^\[\]]+\]", column
+    ):
+        return summary.col_units.get(column)
     if summary is None or unit_key(column) or _NAME_BRACKET.search(column):
         return None
     return summary.col_units.get(column)

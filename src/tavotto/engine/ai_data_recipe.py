@@ -8310,6 +8310,34 @@ def _summary_points(profile, entry, confirmed, s, named=(), *, pairs=()):
     return None
 
 
+def _cited_scatter(profile, entry, confirmed, s):
+    """两列实测值按文献分色。站点编号、文献年份和地区都不是连续坐标。"""
+    if not isinstance(entry, adf.TableEntry) or getattr(entry, "merge", None) is not None:
+        return None
+    x, y, source, _ = s.columns[-4:]
+    r = _recipe(
+        entry, "scatter", "relationship", [("points", "none", "main")], [y], x=x, group=source
+    )
+    order = enforce_order(profile, [r], confirmed=confirmed, values=s)
+    if not order.kept:
+        return None
+    groups = [c for c in s.columns if c in s.groups and s.groups[c] <= MAX_GROUP_LEVELS]
+    roles = {
+        "x": x,
+        "y": [y],
+        "group": source,
+        "facet": None,
+        "options": {"x": [x, y], "y": [x, y], "group": groups},
+    }
+    return Candidates(
+        entry.path,
+        entry.sheet,
+        (Candidate("scatter", order.kept[0]),),
+        confirmed=confirmed,
+        roles=roles,
+    )
+
+
 def _station_views(profile, entry, confirmed, s):
     """按取样深度展示原值。不同站位不连线，水深、取样深度不能唯一定位观测时不提供颜色图。"""
     if not isinstance(entry, adf.TableEntry) or getattr(entry, "merge", None) is not None:
@@ -8461,6 +8489,8 @@ def _section_views(profile, entry, confirmed, s, picks, hint, named) -> Candidat
         return None
     if named:
         return None
+    if s.sections == "cited_pairs":
+        return _cited_scatter(profile, entry, confirmed, s)
     if s.sections == "station_profiles":
         return _station_views(profile, entry, confirmed, s)
     if s.sections == "kinetic":

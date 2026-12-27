@@ -348,6 +348,68 @@ def _read_panels(book, sheet, path, blocks, module, pick, split):
     _block_readings(book, sheet, path, blocks, module, pick)
 
 
+def _cited_ranges(rows, numbers, blocks):
+    """沿完全空白的列找并排的引用表。只用本段的量名、单位和两处以上的来源，不借邻表列名。"""
+    if not 12 <= len(rows) <= 5000:
+        return {}
+    width = max(map(len, rows))
+    if width > 64:
+        return {}
+    parts = []
+    start = None
+    used = {j for row in rows for j, v in enumerate(row) if v.strip()}
+    for j in range(width + 1):
+        if j in used:
+            if start is None:
+                start = j
+        elif start is not None:
+            if 3 <= j - start <= 4:
+                parts.append((start, j - 1))
+            start = None
+    spans = []
+    for left, right in parts:
+        cut = [
+            (n, row[left : right + 1])
+            for n, row in zip(numbers, rows)
+            if any(c.strip() for c in row[left : right + 1])
+        ]
+        for i in range(min(len(cut) - 11, 3)):
+            ids = [n for n, _ in cut[i:]]
+            found = adf.cited_pairs([r for _, r in cut[i:]], ids)
+            if found:
+                spans.append((left, ids[0], right, ids[-1], ids[2], found[-1][0]))
+                break
+    if not spans:
+        return {}
+    additions = {}
+    for b in blocks:
+        if not b["data"]:
+            continue
+        left, first, right, last = adf.region_bounds(b["range"])
+        hits = [
+            (j, k, h)
+            for j, x, k, y, h, _ in spans
+            if x <= first <= last <= y and j <= right and left <= k
+        ]
+        # 保留自带列名的一段。横跨几个面板时，不能遮住中间没有认出来的另一张表。
+        if not hits or hits[0][0] != left or hits[-1][1] != right:
+            continue
+        covered = {c for j, k, _ in hits for c in range(j, k + 1)}
+        if any(c in used and c not in covered for c in range(left, right + 1)):
+            continue
+        if len(hits) > 1 or first > hits[0][2]:
+            b["data"] = False
+    panels = []
+    for j, a, k, z, _, title in spans:
+        name = _span(a, j, z, k)
+        if any(b["range"] == name for b in blocks):
+            continue
+        panels.append({"range": name, "first_row": [_cell(title)], "data": True})
+        additions[name] = _cell(title)
+    blocks[:0] = panels
+    return additions
+
+
 def _treatment_range(rows, numbers, blocks):
     """同列的多个条件表另给合读入口。保留原来的逐段选择，不包括上方的仪器参数。"""
     spans = [adf.region_bounds(b["range"]) for b in blocks if b["data"]]
@@ -546,10 +608,19 @@ def table_layout(
                     # 每列不到 `BLOCK_MIN_NUMBERS` 个数的小表：整张都读得成，就不能同时说这一块不是数据
                     out["blocks"][0]["data"] = True
                 if out["reading"].get("code") == "data_header_invalid":
-                    if not merges and (joined := _treatment_range(rows, numbers, out["blocks"])):
+                    cited = _cited_ranges(rows, numbers, out["blocks"]) if not merges else {}
+                    if (
+                        not merges
+                        and not cited
+                        and (joined := _treatment_range(rows, numbers, out["blocks"]))
+                    ):
                         out["blocks"].append(joined)
                     split = _titled_panels(rows, numbers, merges, out["blocks"])
                     _read_panels(one, info.name, p, out["blocks"], module, pick, split)
+                    if pick and cited:
+                        for block in out["blocks"]:
+                            if block["range"] in cited and "reading" in block:
+                                block["labels"] = [cited[block["range"]]]
         except xlsxread.XlsxError as exc:
             return {"ok": False, "code": exc.code}
         return out
