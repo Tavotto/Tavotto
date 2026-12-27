@@ -6,7 +6,8 @@ import time
 import pytest
 
 from support.origin_http import read_origin_copy
-from tavotto.engine import chartbundle, originchart, originsoftsave
+from tavotto import chartbundle
+from tavotto.engine import originchart, originsoftsave
 from test_chart_native_api import project as _native_project
 from test_origin_soft_save import (
     FIXTURES,
