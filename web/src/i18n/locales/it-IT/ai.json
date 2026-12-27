@@ -1,4 +1,13 @@
 {
+  "exported": {
+    "listSep": ", ",
+    "files": "Esportati: {{files}}",
+    "location": "Salvato in",
+    "failed": "Esportazione non riuscita: {{formats}}",
+    "issues": "Tipi di problemi rilevati dal controllo prima dell’esportazione: {{count}}",
+    "unsaved": "È stata esportata la versione salvata; le modifiche non salvate non sono incluse",
+    "revealFailed": "Impossibile mostrare il file nel gestore file; si trova in: {{path}}"
+  },
   "chip": {
     "adjustFontSize": "Regola dimensione font",
     "adjustMarkerSize": "Regola dimensione marcatori",
@@ -95,6 +104,9 @@
       "runSettingsChangedExported": "Argomenti modificati, file esportati",
       "changed": "Modificato",
       "unchanged": "Nessuna modifica",
+      "layoutChanged": "Impaginazione modificata",
+      "runSettingsChanged": "Argomenti di esecuzione modificati",
+      "exported": "File esportati",
       "reviewShared": "Link di revisione creato",
       "reviewUpdated": "Link di revisione aggiornato",
       "replySent": "Risposta inviata",
@@ -275,6 +287,9 @@
     "doneRunSettingsExported": "Completato; argomenti di esecuzione modificati e file esportati",
     "doneChanged": "Modifiche scritte nello script.",
     "doneNoChange": "Completato; lo script non è cambiato",
+    "doneLayout": "Completato; impaginazione modificata",
+    "doneRunSettings": "Completato; argomenti di esecuzione modificati",
+    "doneExported": "Completato; file esportati",
     "restoredNote": "Ricollegato a un’attività ancora in esecuzione. L’output precedente non viene mostrato; il risultato apparirà al termine.",
     "reverted": "Modifica annullata. Lo script è tornato allo stato precedente.",
     "revertedStatus": "Modifica dell’assistente annullata. Ricostruzione della figura…",
@@ -323,6 +338,9 @@
     "aiChangedRefreshFailed": "L’assistente ha modificato lo script, ma non è stato possibile aggiornare il progetto: {{reason}}. La modifica è salvata e Tavotto riproverà automaticamente.",
     "aiFailed": "Attività dell’assistente non riuscita",
     "aiNoChange": "L’assistente ha terminato; lo script non è cambiato",
+    "aiLayoutChanged": "L’assistente ha terminato; l’impaginazione è stata modificata",
+    "aiRunSettingsChanged": "Completato; argomenti di esecuzione modificati",
+    "aiExported": "L’assistente ha esportato in {{dir}}",
     "aiSuperseded": "Questa richiesta è stata sostituita da quella riscritta e non verrà eseguita.",
     "aiTaskFailedChanged": "L’assistente ha modificato lo script, ma le verifiche non sono state superate. Puoi annullare la modifica.",
     "aiTaskPartial": "L’assistente ha modificato lo script; alcune verifiche non sono state completate",
@@ -356,11 +374,19 @@
       "open": "verifica le relazioni",
       "title": "Verifica ogni relazione nella figura",
       "outside": "Esterno",
+      "symbol": {
+        "directed": "Una direzione",
+        "bidirectional": "Entrambe le direzioni",
+        "reversible": "Reversibile",
+        "inhibition": "Inibisce",
+        "association": "Associazione non orientata"
+      },
       "issue": {
-        "missing": "Nessuna freccia corrispondente nella figura",
+        "missing": "Linea o oggetto corrispondente non trovato",
         "headless": "La direzione della freccia non è chiara",
-        "reversed": "La freccia potrebbe puntare nel verso sbagliato",
-        "far": "La freccia potrebbe non raggiungere la destinazione"
+        "reversed": "La direzione della linea potrebbe essere invertita",
+        "far": "La linea potrebbe non raggiungere l’oggetto",
+        "terminal": "Le estremità della linea potrebbero non corrispondere alla relazione indicata"
       }
     }
   },
@@ -1023,6 +1049,7 @@
         "label": "Azioni sul file di dati",
         "open": "Apri",
         "add": "Aggiungi alla selezione",
+        "addAll": "Aggiungi tutto alla selezione",
         "remove": "Rimuovi dalla selezione"
       }
     },
@@ -1149,6 +1176,7 @@
       "errColumn": "barre di errore dalla colonna “{{column}}”",
       "errMissing": "in {{count}} punti c’è un solo valore, quindi non è possibile calcolare la barra di errore",
       "errMissingOne": "“{{label}}” ha un solo valore, quindi non è possibile calcolare la barra di errore",
+      "unitMeans": "medie ed errori sono calcolati sui soggetti di «{{column}}» (n = {{n}}), tutti con lo stesso peso",
       "bandMissing": "in {{count}} punti c’è un solo valore, quindi non è possibile calcolare la banda di errore",
       "bandMissingOne": "“{{label}}” ha un solo valore, quindi non è possibile calcolare la banda di errore",
       "listJoin": ", ",
@@ -1438,7 +1466,17 @@
       "tuneSample": "Aa",
       "tuneDown": "Diminuisci",
       "tuneUp": "Aumenta",
-      "sketch": { "linear": "Lineare", "log": "Logaritmica", "data": "Dati grezzi", "errBar": "Barre di errore", "errBand": "Banda di errore", "errPoints": "Punti dei dati grezzi", "sigBracket": "Parentesi con asterischi", "sigStars": "Solo asterischi", "sigP": "Valore p esatto" },
+      "sketch": {
+        "linear": "Lineare",
+        "log": "Logaritmica",
+        "data": "Dati grezzi",
+        "errBar": "Barre di errore",
+        "errBand": "Banda di errore",
+        "errPoints": "Punti dei dati grezzi",
+        "sigBracket": "Parentesi con asterischi",
+        "sigStars": "Solo asterischi",
+        "sigP": "Valore p esatto"
+      },
       "vision": {
         "normal": "Visione tipica",
         "deutan": "Deuteranomalia",

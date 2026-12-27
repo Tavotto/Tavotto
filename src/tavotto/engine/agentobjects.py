@@ -273,6 +273,11 @@ def validate_new_objects(
     return _mint(objs, set(taken_ids), t["id_prefix"])
 
 
+#: 组链里以它开头的一层是「成组但没有名字」：照样铸组 id，不写进 `groupNames`，界面按无名组显示。
+#: 控制字符进不了任何名字字段，不会与用户或模型起的名字撞上。
+UNNAMED_GROUP = "\x1f"
+
+
 def _mint(objs: list, taken: set[str], prefix: dict) -> dict:
     """局部 id / 组名 → 正式 id。组名按整条路径认（不同父组下同名的组是两个组）；路径按元组认，不拼字符串——
     组名里可以有 `/`，`['a/b']` 与 `['a', 'b']` 是两个组（Codex #2196）。`group_map` 回成
@@ -298,7 +303,10 @@ def _mint(objs: list, taken: set[str], prefix: dict) -> dict:
                 n["groupPath"] = chain
             # 组名不丢（ADR 0191 修订 / 0208 前置 6.0）：Agent 写的是组名链，铸出 id 之后名字存在对象的 `groupNames`
             # （键 = 这个对象自己组链上的组 id）；同一个组的每个成员都带同一份，读时「z 序第一个非空」
-            n["groupNames"] = {gid: path[d] for d, gid in enumerate(chain)}
+            if names := {
+                gid: path[d] for d, gid in enumerate(chain) if not path[d].startswith(UNNAMED_GROUP)
+            }:
+                n["groupNames"] = names
         out.append(n)
     group_map = [{"path": list(k), "id": v} for k, v in groups.items()]
     return {"ok": True, "objects": out, "id_map": id_map, "group_map": group_map, "errors": []}

@@ -1,4 +1,13 @@
 {
+  "exported": {
+    "listSep": "、",
+    "files": "{{files}} をエクスポートしました",
+    "location": "保存先",
+    "failed": "{{formats}} をエクスポートできませんでした",
+    "issues": "エクスポート前のチェックで {{count}} 種類の問題が見つかりました",
+    "unsaved": "エクスポートしたのは保存済みの内容です。未保存の変更は含まれていません",
+    "revealFailed": "ファイルマネージャーで表示できませんでした。ファイルの場所：{{path}}"
+  },
   "chip": {
     "adjustFontSize": "フォントサイズを調整",
     "adjustMarkerSize": "マーカーサイズを調整",
@@ -91,6 +100,9 @@
       "runSettingsChangedExported": "実行引数を変更、ファイルを書き出し",
       "changed": "変更あり",
       "unchanged": "変更なし",
+      "layoutChanged": "レイアウトを変更",
+      "runSettingsChanged": "実行引数を変更",
+      "exported": "ファイルをエクスポート",
       "reviewShared": "レビューリンクを作成",
       "reviewUpdated": "レビューリンクを更新",
       "replySent": "返信を送信",
@@ -257,6 +269,9 @@
     "doneRunSettingsExported": "完了しました。実行引数を変更し、ファイルを書き出しました",
     "doneChanged": "変更をスクリプトに書き込みました。",
     "doneNoChange": "完了しました。スクリプトは変更されていません",
+    "doneLayout": "完了しました。レイアウトを変更しました",
+    "doneRunSettings": "完了しました。実行引数を変更しました",
+    "doneExported": "完了しました。ファイルをエクスポートしました",
     "restoredNote": "実行中のタスクに再接続しました。これまでの出力は表示されませんが、完了すると結果が表示されます。",
     "reverted": "元に戻しました。スクリプトは変更前の状態です。",
     "revertedStatus": "アシスタントによる変更を元に戻しました。図を再構築しています…",
@@ -303,6 +318,9 @@
     "aiChangedRefreshFailed": "アシスタントがスクリプトを編集しましたが、プロジェクトを更新できませんでした：{{reason}}。編集内容は保存されており、Tavotto が自動的に再試行します。",
     "aiFailed": "アシスタントのタスクが失敗しました",
     "aiNoChange": "アシスタントの処理が完了しました。スクリプトは変更されていません",
+    "aiLayoutChanged": "アシスタントの処理が完了しました。レイアウトを変更しました",
+    "aiRunSettingsChanged": "完了しました。実行引数を変更しました",
+    "aiExported": "アシスタントが {{dir}} にエクスポートしました",
     "aiSuperseded": "この指示は書き直した指示に置き換えられたため、実行されません。",
     "aiTaskFailedChanged": "アシスタントがスクリプトを編集しましたが、確認に合格しませんでした。元に戻すことができます。",
     "aiTaskPartial": "アシスタントがスクリプトを編集しました。一部の確認を完了できませんでした",
@@ -336,11 +354,19 @@
       "open": "関係を確認",
       "title": "図中の関係を一つずつご確認ください",
       "outside": "図の外",
+      "symbol": {
+        "directed": "一方向",
+        "bidirectional": "双方向",
+        "reversible": "可逆",
+        "inhibition": "抑制",
+        "association": "方向のない関連"
+      },
       "issue": {
-        "missing": "対応する矢印が図に見つかりません",
+        "missing": "対応する線またはオブジェクトが見つかりません",
         "headless": "矢印の向きがはっきりしません",
-        "reversed": "矢印の向きが逆の可能性があります",
-        "far": "矢印が対象に届いていない可能性があります"
+        "reversed": "線の向きが逆かもしれません",
+        "far": "線が対象に届いていない可能性があります",
+        "terminal": "線の両端の形が記載された関係と一致しない可能性があります"
       }
     }
   },
@@ -987,6 +1013,7 @@
         "label": "データファイルの操作",
         "open": "開く",
         "add": "選択に追加",
+        "addAll": "すべてを選択に追加",
         "remove": "選択から外す"
       }
     },
@@ -1107,6 +1134,7 @@
       "errColumn": "エラーバーは“{{column}}”列から取得",
       "errMissing": "{{count}} か所は値が 1 つのみのため、エラーバーを算出できません",
       "errMissingOne": "“{{label}}”は値が 1 つのみのため、エラーバーを算出できません",
+      "unitMeans": "平均値と誤差は「{{column}}」の {{n}} 個の対象から、各対象を同じ重みで算出",
       "bandMissing": "{{count}} か所は値が 1 つのみのため、誤差帯を算出できません",
       "bandMissingOne": "“{{label}}”は値が 1 つのみのため、誤差帯を算出できません",
       "listJoin": "、",
@@ -1386,7 +1414,17 @@
       "tuneSample": "字",
       "tuneDown": "小さく",
       "tuneUp": "大きく",
-      "sketch": { "linear": "線形", "log": "対数", "data": "生データ", "errBar": "エラーバー", "errBand": "エラーバンド", "errPoints": "生データの点", "sigBracket": "ブラケットとアスタリスク", "sigStars": "アスタリスクのみ", "sigP": "正確な p 値" },
+      "sketch": {
+        "linear": "線形",
+        "log": "対数",
+        "data": "生データ",
+        "errBar": "エラーバー",
+        "errBand": "エラーバンド",
+        "errPoints": "生データの点",
+        "sigBracket": "ブラケットとアスタリスク",
+        "sigStars": "アスタリスクのみ",
+        "sigP": "正確な p 値"
+      },
       "vision": {
         "normal": "一般色覚",
         "deutan": "2 型色覚",

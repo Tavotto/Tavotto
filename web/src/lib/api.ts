@@ -562,6 +562,8 @@ export interface PanelFontFacts {
   type3: boolean
   /** 有字形落到了占位字（LastResort / `.notdef`）：原件里那几个字是方框 */
   missing_glyphs: boolean
+  /** 用到的字体没嵌进文件（脚本开着 `pdf.use14corefonts` 等）：α、负号可能已存成「?」 */
+  not_embedded: boolean
 }
 
 export const fetchPanelFontFacts = (id: string, pj?: string | null) =>
@@ -3296,12 +3298,15 @@ export function originSolidTextEdits(err: unknown): PanelOverride[] | null {
   for (let i = 0; i < patches.length; i += 2) {
     const color = patches[i]
     const reset = patches[i + 1]
+    // 文字本身（color + alpha）或带边框的文字底框（bbox_facecolor + bbox_alpha）
+    const box = color?.prop === 'bbox_facecolor'
     if (!color || !reset || typeof color.gid !== 'string' ||
-      !/^(?:axes_\d+\.[xy]label|fig\.texts_\d+)$/.test(color.gid) || seen.has(color.gid) ||
-      color.prop !== 'color' || typeof color.value !== 'string' || !/^#[a-f0-9]{6}$/i.test(color.value) ||
-      reset.gid !== color.gid || reset.prop !== 'alpha' || reset.value !== 1) return null
-    seen.add(color.gid)
-    out.push({ gid: color.gid, prop: 'color', value: color.value }, { gid: color.gid, prop: 'alpha', value: 1 })
+      !/^(?:axes_\d+\.[xy]label|fig\.texts_\d+)$/.test(color.gid) || seen.has(`${color.gid} ${color.prop}`) ||
+      (!box && color.prop !== 'color') || typeof color.value !== 'string' ||
+      !(/^#[a-f0-9]{6}$/i.test(color.value) || (box && color.value === 'none')) ||
+      reset.gid !== color.gid || reset.prop !== (box ? 'bbox_alpha' : 'alpha') || reset.value !== 1) return null
+    seen.add(`${color.gid} ${color.prop}`)
+    out.push({ gid: color.gid, prop: color.prop, value: color.value }, { gid: color.gid, prop: reset.prop, value: 1 })
   }
   return out
 }
@@ -4455,6 +4460,10 @@ export interface ElementGeometry {
   stroke: boolean
   /** 描边宽度（pt）。命中容差要把可见墨迹的半宽算进去，宽度只有引擎知道 */
   stroke_pt?: number
+  /** 曲线标记的直径（pt）；与 `marker_xy` 同有同无。点在标记上算点中曲线 */
+  marker_pt?: number
+  /** 实际画出的标记中心（figure 分数、y 向下，已按 markevery 挑过）；标记太多时不给 */
+  marker_xy?: [number, number][]
   /** 裁剪框（figure 分数、y 向下）；只有矩形裁剪才给，非矩形裁剪不给 */
   clip?: [number, number, number, number]
   /**
@@ -5477,7 +5486,10 @@ export interface QuickLayoutRequest {
   /** `key` = 画布上的面板对象 id；`id` = `panel.fileId`（与 engineSpecfix 同一个 id）；`patches` = 此刻的全量覆盖列表（B0） */
   panels: { key: string; id: string; patches: unknown[]; box: [number, number, number, number] }[]
   /** 不能改图幅的面板（非图、旋转 / 翻转、位图）：只当障碍物 / 固定盒子 */
-  fixed: { key: string; box: [number, number, number, number] }[]
+  /** `id` / `patches`：那张图可能自带 (a)(b)，后端渲一次读出占用的字母（不改它） */
+  fixed: { key: string; box: [number, number, number, number]; id?: string; patches?: unknown[] }[]
+  /** 画布上的「(a)」形文字：后端据此知道哪些字母已被不参与排版的图占用 */
+  page_labels?: { text: string; x: number; y: number }[]
   page: { w: number; h: number; margin: number }
   /** auto = 用户没选过宽度：按规范的双栏；规范没写栏宽时单张多子图保持原宽 */
   target: 'single' | 'double' | 'page' | 'auto'
@@ -5575,8 +5587,9 @@ export type QuickLayoutSpecChange =
 export type QuickLayoutResponse =
   | {
       ok: true
-      panels: { key: string; patches: { gid: string; prop: string; value: unknown }[]; box: [number, number, number, number] }[]
-      labels: { key: string; x: number; y: number }[]
+      panels: { key: string; patches: { gid: string; prop: string; value: unknown }[]; box: [number, number, number, number]; index?: number }[]
+      /** `index`：整页连续编号时这个标签是第几个字母（0 = a）；缺席 = 按数组顺序。`panels[].index` = 这张图的第一个字母 */
+      labels: { key: string; x: number; y: number; index?: number }[]
       notes: { code: QuickLayoutNoteCode; ref: string; count?: number }[]
       spec_changes: QuickLayoutSpecChange[]
       /** 页面收紧到「内容外框 + 页边距」：一键排版的结果就是最终那张图（ADR 0199 §五） */
@@ -5652,6 +5665,8 @@ function isQuickLayoutGrid(g: unknown): boolean {
   )
 }
 
+const isLetterIndex = (v: unknown): boolean => v === undefined || (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < 26)
+
 /** 成功体 / 失败体的形状核对：形状不对 = 没拿到，不是「排好了」 */
 function isQuickLayoutResponse(body: Record<string, unknown>): boolean {
   if (body.replay_required !== undefined && typeof body.replay_required !== 'boolean') return false
@@ -5674,12 +5689,13 @@ function isQuickLayoutResponse(body: Record<string, unknown>): boolean {
         isRec(p) &&
         isStr(p.key) &&
         isBox(p.box) &&
+        isLetterIndex(p.index) &&
         Array.isArray(p.patches) &&
         p.patches.every((x) => isRec(x) && isStr(x.gid) && isStr(x.prop) && 'value' in x),
     ) &&
     Array.isArray(body.labels) &&
     body.labels.every(
-      (l) => isRec(l) && isStr(l.key) && typeof l.x === 'number' && Number.isFinite(l.x) && typeof l.y === 'number' && Number.isFinite(l.y),
+      (l) => isRec(l) && isStr(l.key) && isLetterIndex(l.index) && typeof l.x === 'number' && Number.isFinite(l.x) && typeof l.y === 'number' && Number.isFinite(l.y),
     ) &&
     isRec(body.page) &&
     typeof body.page.w === 'number' && Number.isFinite(body.page.w) && body.page.w > 0 &&
@@ -6485,7 +6501,9 @@ export interface DrawingLink {
   from: string
   to: string
   what: string
-  issue: 'missing' | 'headless' | 'reversed' | 'far' | null
+  /** 清单中明示的关系符号，省略时为单向箭头（兼容旧方案） */
+  symbol?: '↔' | '⇌' | '⊣' | '—'
+  issue: 'missing' | 'headless' | 'reversed' | 'far' | 'terminal' | null
   boxes: [number, number, number, number][]
 }
 
@@ -8589,6 +8607,9 @@ export interface AiDataFacts {
   /** 没画的行里因缺值没画的行数 / 因那一格不是数没画的行数（两者之和 = `unplotted.count`）；旧响应没有 */
   skipped_missing?: number
   skipped_other?: number
+  /** 重复测量的汇总图：均值与误差按哪一列的几个个体算；别的图没有 */
+  units?: number
+  unit_column?: string
 }
 
 /** 多个 y 的趋势图每条线各自按什么数画的（`series_facts`）：`rows_any` = 至少一条线有值的行数，`rows_all` = 每条线都有值的行数；`series` 与配方的 y 同序，
@@ -8601,6 +8622,8 @@ export interface AiDataSeriesFacts {
   skipped_missing?: number
   skipped_other?: number
   series: { y: string; n: number; x_values: number; err_drawn?: number; err_missing?: number }[]
+  units?: number
+  unit_column?: string
 }
 
 /** 分组列的水平很多时的说明（`group_levels`，ADR 0178 修订 2026-12-03）：`subset` = 按子集画（默认峰值最高的前 8 个，用户可改选）；`rejected` = 点名的分组列没法按分组也没法按子集画。
@@ -9594,6 +9617,16 @@ export async function fetchAnswerBlocksEnabled(): Promise<boolean> {
     return v.answer_blocks === true
   } catch {
     return false
+  }
+}
+
+/** 能不能打开 Origin 工程；没问到 = null */
+export async function fetchOriginProjectsEnabled(): Promise<boolean | null> {
+  try {
+    const v = await jsonFetch<{ origin_projects?: unknown }>('/api/experiments')
+    return v.origin_projects === true
+  } catch {
+    return null
   }
 }
 

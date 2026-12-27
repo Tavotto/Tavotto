@@ -234,6 +234,16 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !define MUI_LANGDLL_REGISTRY_KEY "${MANUPRODUCTKEY}"
 !define MUI_LANGDLL_REGISTRY_VALUENAME "Installer Language"
 
+; TAVOTTO PATCH: MUI 只在进度页记安装语言，`/S` 没有页面；值为空时卸载器会弹语言框（`/P` 重装停在那里）。空时才补写。
+Var SavedLanguage
+!macro SaveInstallerLanguageIfUnset
+  ReadRegStr $SavedLanguage "${MUI_LANGDLL_REGISTRY_ROOT}" "${MUI_LANGDLL_REGISTRY_KEY}" "${MUI_LANGDLL_REGISTRY_VALUENAME}"
+  ${If} $SavedLanguage == ""
+    WriteRegStr "${MUI_LANGDLL_REGISTRY_ROOT}" "${MUI_LANGDLL_REGISTRY_KEY}" "${MUI_LANGDLL_REGISTRY_VALUENAME}" $LANGUAGE
+  ${EndIf}
+!macroend
+; TAVOTTO PATCH END
+
 ; TAVOTTO PATCH: 品牌极简界面 ------------------------------------------
 ; 纸色底 + ink 文字（web/src/index.css 的 --color-bg / --color-ink），
 ; 安装过程只留一根进度条，不出日志列表与 Nullsoft 角标。
@@ -434,6 +444,8 @@ Function PageLeaveReinstall
   reinst_uninstall:
     ; TAVOTTO PATCH: 已装的旧卸载器不会查，所以在调用它之前查；取消 = 留在本页，旧版原样
     !insertmacro CloseEditorConnections 1
+    ; TAVOTTO PATCH: 静默装的旧版本没记语言，它的卸载器改不了，调用前替它补上
+    !insertmacro SaveInstallerLanguageIfUnset
     HideWindow
     ClearErrors
 
@@ -904,6 +916,9 @@ Section Install
 
   ; Save $INSTDIR in registry for future installations
   WriteRegStr SHCTX "${MANUPRODUCTKEY}" "" $INSTDIR
+
+  ; TAVOTTO PATCH: 静默安装没有进度页，在这里记安装语言
+  !insertmacro SaveInstallerLanguageIfUnset
 
   !if "${INSTALLMODE}" == "both"
     ; Save install mode to be selected by default for the next installation such as updating

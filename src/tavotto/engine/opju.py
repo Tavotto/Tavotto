@@ -174,8 +174,11 @@ CLASSIC_COLORS = (
     "FF80FF",
     "404040",
 )
+# Plot-record symbol shapes, numbered as LabTalk ``set -k``. 8 is Origin's eight-ray
+# asterisk and 18 its filled star; both read as "*".
 MARKERS = {1: "s", 2: "o", 3: "^", 4: "v", 5: "D", 6: "+", 7: "x", 8: "*"}
-SCATTER_MARKERS = {**MARKERS, 9: "_", 10: "|", 17: "h"}
+MARKERS |= {15: "<", 16: ">", 17: "h", 18: "*", 19: "p"}
+SCATTER_MARKERS = {**MARKERS, 9: "_", 10: "|"}
 
 
 def color(r, offset):
@@ -195,6 +198,11 @@ def symbol_thickness(header):
     if not 0 < code <= 200:
         raise OriginFormatError("Unsupported Origin scatter symbol thickness")
     return code / 200
+
+
+# Origin draws no symbol outline thinner than one unit of its page pen, 1/300 inch
+# (measured on vector exports of symbols from 2 to 25 pt).
+MIN_SYMBOL_PEN = 72 / 300
 
 
 def independent_symbol(r):

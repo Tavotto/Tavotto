@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
 
 import pytest
@@ -311,6 +312,55 @@ def test_plan_accepts_an_invisible_leftover_but_not_clipped_text(licensed):
     assert exc.value.code == "not_converged" and "a" in exc.value.refs
 
 
+def test_new_overlaps_inside_narrow_figures_also_cost_a_column(licensed, monkeypatch):
+    """外层对齐都合格、但子图被压矮后轴标题顶到了序号：自动列数时减一列再排，用户指定了列数就照实说排不成。"""
+    monkeypatch.setattr(quicklayout, "_inner_widths", lambda _m: {"axes_0": 1.0, "axes_1": 1.0})
+    squashed = lambda m: {("text-overlap", "x"): 1.0} if 65 < m["size_mm"][0] < 100 else {}  # noqa: E731
+    monkeypatch.setattr(quicklayout, "_clashes", squashed)
+    two = lambda: [_shrinking(k, lambda _n, _w: 0.0)[0] for k in "ab"]  # noqa: E731
+    out = _plan(two())
+    assert out["grid"]["cols"] == 1
+    assert {"code": "columns_reduced", "ref": "", "count": 1} in out["notes"]
+    with pytest.raises(quicklayout.QuickLayoutError) as exc:
+        _plan(two(), columns=2)
+    assert exc.value.code == "not_converged" and exc.value.refs == ("a", "b")
+
+
+def test_plan_skips_letters_taken_by_figures_left_alone(licensed):
+    """走完整的 `plan()`：占用的字母真的传到了编号那一步（曾被同名局部变量盖掉）。"""
+    two = [_shrinking(k, lambda _n, _w: 0.0)[0] for k in "ab"]
+    assert [x["index"] for x in _plan(two, taken={0, 2})["labels"]] == [1, 3]
+    two = [_shrinking(k, lambda _n, _w: 0.0)[0] for k in "ab"]
+    assert not any("index" in x for x in _plan(two)["labels"])
+
+
+@pytest.mark.parametrize("how", ["clash", "outside"])
+def test_wider_letters_from_page_numbering_are_checked_before_success(licensed, monkeypatch, how):
+    """(a) 换成更宽的 (m) 之后才撞上别的文字、或伸出图外：编号在最终验收之前做，照样减一列；指定了列数的说明排不成。"""
+    monkeypatch.setattr(quicklayout, "_inner_widths", lambda _m: {"axes_0": 1.0, "axes_1": 1.0})
+
+    def number(panels, _labels, _grid, _used=None):
+        for p in panels:
+            p.manifest["renumbered"] = True
+        return {p.key: 12 + i for i, p in enumerate(panels)}
+
+    bad = lambda m: bool(m.get("renumbered")) and 65 < m["size_mm"][0] < 100  # noqa: E731
+    monkeypatch.setattr(quicklayout, "_number_page", number)
+    monkeypatch.setattr(
+        quicklayout, "_clashes", lambda m: {("text-overlap", "x"): 1.0} if how == "clash" and bad(m) else {}
+    )  # fmt: skip
+    monkeypatch.setattr(
+        quicklayout, "_letters_inside", lambda m: not (how == "outside" and bad(m)), raising=False
+    )
+    two = lambda: [_shrinking(k, lambda _n, _w: 0.0)[0] for k in "ab"]  # noqa: E731
+    out = _plan(two())
+    assert out["grid"]["cols"] == 1
+    assert [x["index"] for x in out["labels"]] == [12, 13]
+    with pytest.raises(quicklayout.QuickLayoutError) as exc:
+        _plan(two(), columns=2)
+    assert exc.value.code == "not_converged"
+
+
 def test_plan_falls_back_to_fewer_columns_and_says_so(licensed):
     wide_only = lambda _n, w: 0.0 if w > 100 else 6.0  # noqa: E731 — 两列怎么都放不下
     a, calls = _shrinking("a", wide_only)
@@ -576,7 +626,7 @@ def test_journal_columns_win_over_the_default_spec():
 # ---------------------------------------------------------------------------
 # 路由：失败要点得出是哪张图；渲染被同图的新请求顶掉不算失败（2026-12-11 用户实例）
 # ---------------------------------------------------------------------------
-def _route(monkeypatch, *, start=None, attempt=None):
+def _route(monkeypatch, *, start=None, attempt=None, extra=None, seen=None):
     from types import SimpleNamespace
 
     from tavotto import app as m
@@ -585,14 +635,15 @@ def _route(monkeypatch, *, start=None, attempt=None):
     monkeypatch.setattr(m, "_specfix_profile", lambda _id: "safe")
     monkeypatch.setattr(m, "_require_route_unchanged", lambda _id: None)
     monkeypatch.setattr(m, "_retire_hot_worker", lambda _w: True)
-    monkeypatch.setattr(
-        m, "_engine_worker", start or (lambda rel, **_k: (SimpleNamespace(rel=rel), "s"))
-    )
+    worker = lambda rel: SimpleNamespace(rel=rel, svg_path=lambda stem: f"{rel}/{stem}.svg")  # noqa: E731
+    monkeypatch.setattr(m, "_engine_worker", start or (lambda rel, **_k: (worker(rel), "s")))
     monkeypatch.setattr(m, "_engine_attempt", lambda rel, wk, st, _do, **_k: (wk, st, attempt(rel)))
 
-    def plan(panels, _fixed, **_k):
-        for p in panels:
-            p.render(p.base)
+    def plan(panels, _fixed, **k):
+        if seen is not None:
+            seen.append(k.get("taken"))
+        for p in panels:  # 重叠要按字形复核：每次渲染都带上同一次的画布 SVG
+            assert p.render(p.base)["svg_path"] == f"{p.rel_id}/s.svg"
         return {"ok": True, "panels": [], "labels": [], "notes": [], "spec_changes": []}
 
     monkeypatch.setattr(quicklayout, "plan", plan)
@@ -602,6 +653,7 @@ def _route(monkeypatch, *, start=None, attempt=None):
         ],
         "page": PAGE,
         "profile": {"severity": {}},
+        **(extra or {}),
     }
     return m.app.test_client().post("/api/pro/quick-layout/plan", json=body)
 
@@ -617,6 +669,34 @@ def test_route_retries_a_superseded_render(monkeypatch):
 
     assert _route(monkeypatch, attempt=attempt).get_json()["ok"] is True
     assert left["a.pdf"] == 0
+
+
+def test_route_collects_the_letters_figures_left_alone_already_use(monkeypatch):
+    """锁定 / 没选中的图：画布上的 (c)、脚本自带的 (a)(b) 都算已占用；读不了的那张当它没有，不拦排版。"""
+    monkeypatch.setattr(
+        quicklayout, "own_letters", lambda m: [0, 1] if (m or {}).get("own") else []
+    )
+
+    def attempt(rel):
+        if rel == "broken.pdf":
+            raise pool.WorkerError("boom", code="script_error")
+        return {"manifest": {"own": rel == "own.pdf"}}
+
+    seen: list = []
+    extra = {
+        "fixed": [
+            {"key": "x", "box": [0, 50, 10, 10], "id": "own.pdf", "patches": []},
+            {"key": "y", "box": [0, 70, 10, 10], "id": "broken.pdf", "patches": []},
+            {"key": "z", "box": [0, 90, 10, 10]},
+        ],
+        "page_labels": [
+            {"text": "(c)", "x": 1, "y": 91},  # 固定图里的：占用
+            {"text": "(d)", "x": 1, "y": 1},  # 参与排版的图的旧序号：会换掉，不算
+            {"text": "(e)", "x": 300, "y": 300},  # 谁也不挨着
+        ],
+    }
+    assert _route(monkeypatch, attempt=attempt, extra=extra, seen=seen).get_json()["ok"] is True
+    assert seen == [{0, 1, 2}]
 
 
 def test_route_names_the_figure_that_cannot_render(monkeypatch):
@@ -657,13 +737,126 @@ def test_plan_asks_the_solver_to_fill_rows_only_when_columns_are_not_user_chosen
     assert seen and all("fill_rows" not in x for x in seen)
 
 
+def _roomy_solver(asked):
+    """三张图：上面一行两张、下面一张（或一列）；认 `rows_mm`（真组件同），记下每次收到的行高。"""
+
+    def solve(payload):
+        want = payload["arrange"]["ratios"].get("rows_mm")
+        asked.append((payload["arrange"]["columns"], want))
+        cols = payload["arrange"]["columns"] or 2
+        cells = {p["ref"]: list(divmod(i, cols)) for i, p in enumerate(payload["panels"])}
+        rows = 1 + max(r for r, _c in cells.values())
+        hs = want or [50.0] * rows
+        w = (147.0 - 2 * (cols - 1)) / cols
+        ops = []
+        for ref, (r, c) in cells.items():
+            x, y = 1.5 + (w + 2) * c, 1.5 + sum(hs[:r]) + 2 * r
+            ops += [
+                {"op": "panel.place", "ref": ref, "x": x, "y": y, "w": w, "h": hs[r]},
+                {"op": "figure.size", "ref": ref, "w": w, "h": hs[r]},
+                {"op": "label.place", "ref": ref, "x": x + 0.5, "y": y + 0.5},
+            ]
+        grid = {
+            "rows": rows,
+            "cols": cols,
+            "cells": cells,
+            "col_ratios": [1 / cols] * cols,
+            "row_ratios": [1 / rows] * rows,
+        }
+        return {"ops": ops, "grid": grid}
+
+    return solve
+
+
+def _legend_needs(monkeypatch, height):
+    """图 a 的图例要图高到 `height` mm 才不压数据（别的图没有图例）。"""
+
+    def issues(manifest):
+        w, h = manifest["size_mm"]
+        crowded = manifest.get("tag") == "a" and h < height
+        return [{"legend": "axes_0.legend", "kind": "data"}] if crowded else []
+
+    monkeypatch.setattr(quicklayout, "legend_issues", issues)
+
+
+def _three():
+    panels = [_shrinking(k, lambda _n, _w: 0.0)[0] for k in "abc"]
+    raw = panels[0].render
+
+    def tagged(patches):
+        out = raw(patches)
+        out["manifest"]["tag"] = "a"
+        return out
+
+    panels[0].render = tagged
+    return panels
+
+
+def test_a_legend_that_almost_fits_gets_a_taller_row_not_a_refusal(licensed, monkeypatch):
+    """带图例的组图 + 单图：图例差一两毫米就压到曲线、哪儿都放不下，1.0.3 能排的整页被拒绝。只加高它那一行，列数不变。"""
+    _legend_needs(monkeypatch, 55.0)
+    asked = []
+    out = _plan(_three(), solver=_roomy_solver(asked))
+    heights = {p["key"]: p["box"][3] for p in out["panels"]}
+    assert out["grid"]["cols"] == 2 and not [n for n in out["notes"] if "columns" in n["code"]]
+    assert heights["a"] == heights["b"] == 60.0  # 先试 1.08 倍（54，还压着），再 1.2 倍
+    assert heights["c"] == 50.0  # 别的行不动
+    assert [rows for _c, rows in asked if rows][0] == [54.0, 50.0]
+
+
+@pytest.mark.parametrize("kw", [{"columns": 2}, {}], ids=["user-columns", "auto"])
+def test_a_legend_that_never_fits_is_still_refused_by_name(licensed, monkeypatch, kw):
+    _legend_needs(monkeypatch, 900.0)
+    with pytest.raises(quicklayout.QuickLayoutError) as exc:
+        _plan(_three(), solver=_roomy_solver([]), **kw)
+    assert exc.value.why == "legend_overlap" and exc.value.refs == ("a",)
+
+
+@pytest.mark.parametrize("why", ["ratios", "crushed"])
+def test_rows_are_not_grown_over_the_users_choice_or_for_crushed_subplots(
+    licensed, monkeypatch, why
+):
+    _legend_needs(monkeypatch, 55.0)
+    kw = {"ratios": {"rows_mm": [50.0, 50.0]}} if why == "ratios" else {}
+    if why == "crushed":  # 子图已经挤成一条：加高救不了，照旧减列
+        monkeypatch.setattr(
+            quicklayout,
+            "_inner_widths",
+            lambda m: dict.fromkeys(("axes_0", "axes_1"), 2.0 if m["size_mm"][0] == 72.5 else 60.0),
+        )
+    asked = []
+    with contextlib.suppress(quicklayout.QuickLayoutError):
+        _plan(_three(), solver=_roomy_solver(asked), columns=2, **kw)
+    assert asked and all(rows in (None, [50.0, 50.0]) for _c, rows in asked)
+
+
+def test_a_taller_row_never_pushes_the_page_over_the_height_limit(licensed, monkeypatch):
+    """不加高时没超上限的页，加高后超了 = 不要那个结果（照旧如实拒绝）；热态退回不加高的那一份。"""
+    _legend_needs(monkeypatch, 55.0)
+    monkeypatch.setattr(quicklayout, "_page_height_limit", lambda *_a: 108.0)
+    panels = _three()
+    with pytest.raises(quicklayout.QuickLayoutError) as exc:
+        _plan(panels, solver=_roomy_solver([]), columns=2)
+    assert exc.value.why == "legend_overlap"
+    size = next(x["value"] for x in panels[0].patches if x["prop"] == "size_mm")
+    assert size[1] == 50.0
+
+
+def test_a_page_already_over_the_limit_may_still_get_a_taller_row(licensed, monkeypatch):
+    """一列叠很多张本来就超上限（1.0.3 也照排）：不拿上限当理由把它拒绝。"""
+    _legend_needs(monkeypatch, 55.0)
+    monkeypatch.setattr(quicklayout, "_page_height_limit", lambda *_a: 90.0)
+    out = _plan(_three(), solver=_roomy_solver([]), columns=2)
+    assert {p["key"]: p["box"][3] for p in out["panels"]}["a"] == 60.0
+
+
 def test_adding_a_column_never_crushes_the_subplots_inside_a_composed_figure(licensed, monkeypatch):
     """多子图的图被塞进窄列，里面的子图会缩成一条：这种加列方案不要，保留原来那份（宁可高）。"""
     widths = {"n": 0}
 
     def inner(manifest):
-        # 两个子图；图被排窄（多列）时各自缩到原来的三分之一
-        w = 20.0 if manifest.get("size_mm", [0])[0] < 100 and widths["n"] else 60.0
+        # 两个子图；图被排窄（多列）时各自缩到原来的四分之一
+        w = 15.0 if manifest.get("size_mm", [0])[0] < 100 and widths["n"] else 60.0
         widths["n"] += 1
         return {"axes_0": w, "axes_1": w}
 
@@ -675,11 +868,12 @@ def test_adding_a_column_never_crushes_the_subplots_inside_a_composed_figure(lic
 @pytest.mark.parametrize(
     ("shrink", "h", "cols"),
     [
-        (0.6, 70, 2),  # 两列既不超期刊图高、也没把子图挤到不足一半：加列
-        (0.4, 70, 1),  # 两列会把子图挤窄：保留原来那份
+        (0.6, 70, 2),  # 两列既不超期刊图高、也没把子图挤窄：加列
+        (0.4, 70, 2),  # 不到原来一半，但还有 24 mm 宽、看得清：照样加列
+        (0.3, 70, 1),  # 只剩 18 mm：挤成一条，保留原来那份
         (0.6, 215, 1),  # 加到几列都超期刊图高：保留原来那份
     ],
-    ids=["both-hold", "would-crush", "still-too-tall"],
+    ids=["both-hold", "still-readable", "would-crush", "still-too-tall"],
 )
 def test_the_journal_height_cap_and_the_subplot_width_floor_hold_together(
     licensed, monkeypatch, shrink, h, cols

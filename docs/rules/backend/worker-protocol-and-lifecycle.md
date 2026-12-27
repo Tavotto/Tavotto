@@ -61,7 +61,7 @@ order: 60
   `web/AGENTS.md`——引擎侧只需知道：render 请求带 `inline_svg` 时 SVG 与
   manifest 必须同一次响应返回；SSE 的 render.started/done 只带 fileId。
 - **export 的两个可选「保留文字」字段（ADR 0144，加字段协议）**：`svg_fonttype`（`"none"`，仅 `format=svg`）与 `svg_text_path`
-  （要带 `svg_path`、不与 `snapshot_only` 同用；应答多 `svg_text` / `svg_text_error`）。只给成品用，path 基准字节与 #1185 等价证人不动；
+  （要带 `svg_path`，可与 `snapshot_only` 同用；应答多 `svg_text` / `svg_text_error`）。只给成品用，path 基准字节与 #1185 等价证人不动；
   旧 worker 静默忽略，父进程只对签名里有这两个参数的 worker 带上，回退为 path 版。看护 `tests/test_worker_svg_pair.py`、`tests/test_export_svg.py`。
 - **export 的 `transparent`（QA 1207 P1-5，加字段协议，2026-12-08）**：严格布尔、只给 `format=pdf`、不与 `svg_path` 同用（否则 `bad_request`）；
   `do_export` 里 `savefig(transparent=True, facecolor="none", edgecolor="none")`——figure / axes 底色画这一次时去掉、画完还原；应答多 `transparent: true`，

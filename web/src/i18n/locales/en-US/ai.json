@@ -364,11 +364,19 @@
       "open": "review relationships",
       "title": "Please check each relationship in the figure",
       "outside": "Outside",
+      "symbol": {
+        "directed": "One way",
+        "bidirectional": "Both directions",
+        "reversible": "Reversible",
+        "inhibition": "Inhibits",
+        "association": "Undirected association"
+      },
       "issue": {
-        "missing": "No matching arrow found in the figure",
+        "missing": "No matching line or object found in the figure",
         "headless": "The arrow’s direction is unclear",
-        "reversed": "The arrow may point the wrong way",
-        "far": "The arrow may stop short of its target"
+        "reversed": "The line may point the wrong way",
+        "far": "The line may not reach the intended object",
+        "terminal": "The ends of the line may not match the stated relationship"
       }
     }
   },
@@ -1147,6 +1155,7 @@
       "errColumn": "error bars from the “{{column}}” column",
       "errMissing": "{{count}} places have only one value, so no error bar can be computed",
       "errMissingOne": "“{{label}}” has only one value, so no error bar can be computed",
+      "unitMeans": "means and errors are calculated from the individuals in “{{column}}” (n = {{n}}), each weighted equally",
       "bandMissing": "{{count}} places have only one value, so no error band can be computed",
       "bandMissingOne": "“{{label}}” has only one value, so no error band can be computed",
       "listJoin": ", ",

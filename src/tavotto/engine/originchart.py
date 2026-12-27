@@ -12,6 +12,7 @@ from itertools import chain
 
 from . import (
     chartfields,
+    chartlooks,
     chartmodel,
     chartsectors,
     chartstacks,
@@ -60,6 +61,7 @@ from . import (
     originstrings,
     originternary,
     origintext,
+    origintextbox,
     originviolin,
     originwaterfall,
 )
@@ -100,10 +102,15 @@ _COLUMN_REF = re.compile(
 # Origin measures default horizontal-title clearance in 70/in tick arms.
 _TICK_LABEL_ARMS = {"outward": 1.75, "inward": 1.125}
 _XTITLE_ARMS = {"outward": 2.2 * originmarks.LENGTH_SCALE, "inward": 1.6 * originmarks.LENGTH_SCALE}
+# 瀑布图的 X 标题比平面图更贴近刻度数字，按标题字号收回；两页样例校准。
+_WATERFALL_TITLE_LIFT_EM = 0.49
 
 
 #: The plot library's own sample length, stated where the saved box sizes the rows.
 ROW_BOX_SAMPLE = 2.0
+#: Four thousandths of the font size at 86 in the paint record hold the space
+#: Origin paints around the saved box; 124 is one eighth of the text size.
+_KEY_MARGINS = bytes.fromhex("7c007c007c007c00")
 #: Origin saves a legend box one text line high per row and as wide as its text:
 #: up to 1.21 times the font size and the text width in every verified project.
 #: Saving an old project again can reset the layer scale to 1 yet leave the box
@@ -149,6 +156,20 @@ class LegendBox:
     layer_rect: tuple[float, ...] | None = None
     #: The layer scale the saved box was measured at though Origin does not apply it.
     stale_scale: float | None = None
+    #: The margin painted outside a row box, in em. ``fit_legend`` draws that far
+    #: inside the saved top left corner, so the writer takes it off again.
+    margin_em: float = 0.0
+    #: A row box: its rows fill the saved rectangle, so the writer resizes it
+    #: with the font. Reading it back is unaffected.
+    rows_fill: bool = False
+    #: The row pitch is read back from the box height, so the writer keeps what
+    #: the saved box had beyond the drawn one. Text heights differ between
+    #: plotting library versions.
+    pitch_from_height: bool = False
+
+    @property
+    def page(self):
+        return self.page_width, self.page_height
 
     def height_units(self, element):
         # The rectangle stores all authored rows, even while some collapse
@@ -162,6 +183,23 @@ def _title_style(raw, record):
     return opju.sparse(memoryview(raw)[start : start + size], 0, 103, minimum=6)
 
 
+def _key_margins(raw, record):
+    return _title_style(raw, record)[86:94] == _KEY_MARGINS
+
+
+# Rectangular samples follow the legend font's line. The row heights were measured
+# on Viewer exports, which fit a 1.33 em line (Segoe UI, inferred from the ratio);
+# the sample itself is drawn for Arial (1.149 em).
+_SAMPLE_INK = 1.149 / 1.33
+# Origin centres a row on the font's whole line (Arial .905 up, .212 down). The plot
+# library centres it on the extent of "lp" (.716, .207): this far higher, in em.
+# Names also start a little further from their keys than the fitted gap puts them.
+# Values: names to the right, rows downwards, both in em.
+_ROW_BOX_OFFSET = (0.08, ((0.905 - 0.212) - (0.716 - 0.207)) / 2)
+# A row box pads its keys less across than down: Origin's samples are a tenth longer
+# than the editable length, centred a little right, and rectangles as high as beside
+# any other name. Values: shift in em, length factor, rectangle height in em.
+_ROW_BOX_SAMPLE_BOX = (0.045, 1.1, 1.09 * _SAMPLE_INK)
 _SECTOR_KEY_HEIGHT = 1.09
 _SECTOR_BORDER_PAD = 0.025
 
@@ -261,6 +299,7 @@ def _sector_legend(raw, notes, series, columns, *, unit, page, frame_rect, scale
         anchor=placement,
         handle_height=(_SECTOR_KEY_HEIGHT - 0.35 * 0.7) / 0.65,
         label_metrics="typographic",
+        sample_ink=_SAMPLE_INK,
     )
     style = dict(
         fontsize=size * scale,
@@ -439,8 +478,12 @@ def _texts(
             known = True
         # The marker belongs to the expanded style. An equivalent literal
         # run after a text or rotation edit can place it far from the packet end.
-        if not known and opju.sparse(packet, 0, 93, minimum=0)[86:93] != b"|\0|\0|\0|":
-            continue
+        if not known:
+            # The default margins mark a text object; a boxed one may have others.
+            head = opju.sparse(packet, 0, 103, minimum=0)
+            boxed = origintextbox.read(head, 0)[0].get("bbox_visible")
+            if head[86:93] != b"|\0|\0|\0|" and not boxed:
+                continue
         size, pos = opju.varint(b, style_end)
         if not size or size >= end - pos or b[pos + size - 1 : pos + size + 1] != b"\0\n":
             if known:
@@ -1150,6 +1193,20 @@ def _axis_format(
     return result
 
 
+def _frame_tick_widths(marks, near, far):
+    """Tick pens (pt) of a layer without axis objects, per level whose sides agree."""
+    widths = {}
+    for level, group in marks.items():
+        pens = {
+            opju.uint16(frame, 21) / 500
+            for side, frame in (("near", near), ("far", far))
+            if group[side]
+        }
+        if len(pens) == 1 and 0 not in pens:
+            widths[level] = pens.pop()
+    return widths
+
+
 def _edges_disagree(cartesian, dimension, marks, near, far):
     """Whether both edges draw a tick level with different pens or minor lengths."""
     if cartesian is None or not cartesian.edges:
@@ -1616,6 +1673,14 @@ def _listing_refusals(read):
     return listed
 
 
+def _star_code(reader, native):
+    """Which shape "*" stands for in a series whose symbol is stored as ``native``."""
+    # 看本序列自己的原始码：只有 8 号是八线星号，其余（含界面新选的星）都是实心星
+    if reader.archived_star_rays:
+        return None
+    return 8 if native == 8 else 18
+
+
 @_listing_refusals
 def _read_layer(
     raw: bytes,
@@ -2003,6 +2068,7 @@ def _read_layer(
             native_view=reader.native_spatial_view,
             native_spatial_ticks=reader.native_spatial_ticks,
             native_floor_axes=reader.native_floor_axes,
+            native_floor_frames=reader.native_floor_frames,
             undrawn=undrawn,
             titles=spatial_titles if reader.native_spatial_titles else None,
             tick_styles=spatial_tick_styles,
@@ -2154,7 +2220,16 @@ def _read_layer(
         if polar_scale != 1:
             ax["polar"]["layer_scale"] = polar_scale
     elif polar:
-        ax.update(originpolar.projection(raw, start, stop, layer))
+        ax.update(
+            originpolar.projection(
+                raw,
+                start,
+                stop,
+                layer,
+                outer_ticks=reader.native_outer_ticks,
+                label_box=reader.native_label_box,
+            )
+        )
     if ternary:
         if cyclic:
             ax["component_layout"] = "cyclic"
@@ -2423,9 +2498,40 @@ def _read_layer(
             name = slot + "_" + prop if series_id is None else prop
             remember(owner, name, (cartesian.length_at, cartesian.end), slot, "sample_guide_pen")
 
-    def text_fields(owner, name, style):
+    def title_fraction(gid, payload, style, box, counts):
+        """Origin redraws these titles from two stored fractions, not the counts.
+
+        A waterfall layer's titles (and any title that already stores one) stay
+        put unless the horizontal fraction moves too; both zero means automatic.
+        The vertical fraction has an unknown unit, so only x can be saved.
+        """
+        stored = struct.unpack_from("<2d", style, 62) if len(style) >= 78 else None
+        if stored is None or not (waterfall or any(stored)):
+            return
+        per_count = (box[2] - box[0]) / 20 / (layer_box[2] - layer_box[0])
+        remember(
+            gid,
+            "title_fraction",
+            payload,
+            (stored[0], per_count, counts[0]),
+            "axis_title_fraction",
+        )
+
+    def text_fields(owner, name, style, gid=None):
         payload, header_span = text_locations[name]
-        if "color" in style:
+        head = opju.sparse(memoryview(raw)[slice(*header_span)], 0, 114, minimum=105)
+        box, approximate = origintextbox.read(
+            _title_style(raw, payload),
+            head[origintextbox.TRANSPARENCY] if len(head) > origintextbox.TRANSPARENCY else 0,
+        )
+        for prop, value in box.items():
+            patch(gid or owner, prop, value)
+        if approximate:
+            diagnostics.append("text_appearance")
+        for prop in origintextbox.DEFAULTS:
+            remember(owner, prop, payload, header_span, "text_box")
+        # An ink written inside the text wins over the header, so it is edited there.
+        if "color" in style or re.search(rb"\\c[1-9][0-9]*\(", raw[slice(*payload)]):
             remember(owner, "color", payload, None, "text_format")
         else:
             remember(owner, "color", header_span, color_fields[name], "text_color")
@@ -2780,6 +2886,14 @@ def _read_layer(
         cell_axes["tick_sources"] = matrix_coordinates["tick_sources"]
         cell_axes["plain_frame"] = matrix_coordinates.get("plain_frame", False)
         cell_axes["layer_scale"] = matrix_coordinates.get("layer_scale", 1)
+    # Origin scales a grouped matrix's pens by the layer factor; cell pens and
+    # the enclosing frame come from the same layer.
+    pen_scale = 1
+    if grouped and reader.native_cell_strokes and not matrix_coordinates.get("plain_frame"):
+        pen_scale = native_scale
+        if not math.isfinite(pen_scale) or not 0 < pen_scale <= 100:
+            raise OriginFormatError("Invalid matrix layer scale")
+        cell_axes["pen_scale"] = pen_scale
     axis_frames = []
     axis_breaks = {}
     bridge_axis = None
@@ -3019,7 +3133,19 @@ def _read_layer(
             ax["frame_stroke"] = cell_axes["outline"]
     if gridlines and (reader.hidden_grids or any(g["visible"] for g in gridlines.values())):
         ax["gridlines"] = gridlines
-        if horizontal_distributions:
+        # Origin measures grid dashes on the page grid, not in pen widths.
+        planar = not waterfall and (radial_bubbles or not (polar or spatial))
+        # 图层开关“网格线画在数据之上”（Grid on Top of Data）：置位 0x04。
+        on_top = planar and not radial_bubbles and not coordinate_system and layer[104] & 4
+        if on_top and reader.native_grid_on_top:
+            ax["grid_on_top"] = True
+        # A waterfall floor takes the page pen only where a dashed grid is actually drawn.
+        floor_dashes = (
+            waterfall
+            and reader.native_waterfall_planes
+            and any(g["visible"] and g["linestyle"] != "-" for g in gridlines.values())
+        )
+        if floor_dashes or planar and any(g["linestyle"] != "-" for g in gridlines.values()):
             ax["grid_dash_stroke"] = originaxisstyle.grid_dash_pen(unit)
     if layout is not None:
         layout["grid_frames"] = grid_frames
@@ -3429,6 +3555,9 @@ def _read_layer(
                     layout.setdefault("unshared_tick_styles", set()).update(
                         (dimension, prop) for prop in conflicts
                     )
+            if cartesian is None or not cartesian.edges:
+                # 没有轴对象的图层（多见于右轴），刻度线与轴线同用边框记录里的笔宽。
+                widths.update(_frame_tick_widths(marks, near, far))
             if reader.native_tick_marks:
                 mark_lengths[dimension] = arm_length
                 if reader.native_tick_styles:
@@ -3657,9 +3786,10 @@ def _read_layer(
                 and (label == "YL" or swapped or (right_y and label == "YR"))
                 and not (grouped or exchange_axes)
             ):
+                style = _title_style(raw, payload)
                 position = _title_offsets(
                     raw,
-                    _title_style(raw, payload),
+                    style,
                     span,
                     box,
                     unit,
@@ -3673,6 +3803,7 @@ def _read_layer(
                         **_XTITLE_ARMS,
                     )
                     remember(gid, "pos_frac", span, (steps, counts, (w, h)), "axis_title_offset")
+                    title_fraction(gid, payload, style, box, counts)
             # After exchanging X and Y, the physical bottom title is named YL
             # and the physical left title XB. Both have independent text anchors.
             exchanged_title = exchange_axes and (axis, label) in (("x", "YL"), ("y", "XB"))
@@ -3695,8 +3826,11 @@ def _read_layer(
                     )
                     if font_families.get(label) == "":
                         policy["fontfamily"] = origintext.INHERITED_FAMILY
+                    if waterfall and axis == "x":
+                        policy["lift_em"] = _WATERFALL_TITLE_LIFT_EM
                     ax["xlabel_tick_clearance" if axis == "x" else "left_ylabel_layout"] = policy
                     remember(gid, "pos_frac", span, (steps, counts, (w, h)), "axis_title_offset")
+                    title_fraction(gid, payload, style, box, counts)
                     for attr in ("ha", "va"):
                         remember(gid, attr, payload, None, "text_format")
                 elif not hidden and (reader.native_title_alignment or marginal_histogram):
@@ -4006,7 +4140,12 @@ def _read_layer(
                             values, width=thick * scale
                         )
                     for i, side in enumerate((near, far)):
-                        patch("axes_0", "ticks_" + side, marks[0]["major"][("near", "far")[i]])
+                        # The side switch raises major and minor marks together,
+                        # and tick_marks already places each level. State it only
+                        # where both levels agree.
+                        end = ("near", "far")[i]
+                        if marks[0]["major"][end] == marks[0]["minor"][end]:
+                            patch("axes_0", "ticks_" + side, marks[0]["major"][end])
                         # Origin can mirror a drawn axis onto its opposite
                         # edge without drawing the opposite ticks.
                         stroke = "spine_" + side
@@ -4420,10 +4559,18 @@ def _read_layer(
         if matrix_cells and cell_edges or grouped and not matrix_coordinates.get("plain_frame"):
             native, at, end = plot
             style.update(
-                edgecolor=opju.color(native, 210), linewidth=opju.uint16(native, 208) / 500
+                edgecolor=opju.color(native, 210),
+                linewidth=origintext.page_points(opju.uint16(native, 208) / 500, pen_scale),
             )
             remember("series:plot1", "edgecolor", (at, end), 210, "color")
-            remember("series:plot1", "linewidth", (at, end), 208, "points")
+            remember(
+                "series:plot1",
+                "linewidth",
+                (at, end),
+                *originaxisstyle.point_field(208, pen_scale, "points"),
+            )
+            if grouped and reader.native_cell_strokes:
+                spec["cell_groups"]["edge_segments"] = True
         add("plot1", "image", "-", "-", style, grid="grid1", image_spec=spec)
     for index, ((r, xcol, ycol, first, last), span) in enumerate(
         zip(matrix_overlays, curve_locations if matrix_cells else (), strict=True), 2
@@ -4506,6 +4653,7 @@ def _read_layer(
     bars = {}
     banded = any(origingroupstyle.error_band(curve[0]) for curve in curves)
     xy_parents = {}
+    star_codes = {}
     column_style_owners = {}
     if (
         not spatial
@@ -5098,7 +5246,16 @@ def _read_layer(
             if spatial_ordinate or ax["xscale"] != "linear" or ax["yscale"] != "linear":
                 raise OriginFormatError("Unsupported spatial interval axes")
             originspatial.add_intervals(
-                curves, curve_locations, ids, records, data, ax, use_bound_column, add, remember
+                curves,
+                curve_locations,
+                ids,
+                records,
+                data,
+                ax,
+                use_bound_column,
+                add,
+                remember,
+                pens=reader.native_interval_pens,
             )
         elif spatial_bars:
             if (
@@ -5147,6 +5304,11 @@ def _read_layer(
         if spatial_ordinate:
             if spatial_ordinate.get("depth_labels") is False:
                 camera["camera"]["depth_labels"] = False
+                if reader.native_front_ticks and (arm := spatial_ordinate.get("tick_length")):
+                    camera["camera"]["front_ticks"] = {
+                        "length": arm,
+                        "clearance": arm * _TICK_LABEL_ARMS["outward"],
+                    }
             for tick_gid in ("axes_0.xticks", "axes_0.yticks", "axes_1.yticks"):
                 patch(tick_gid, "fontsize", spatial_ordinate["tick_size"])
             span = spatial_ordinate["span"]
@@ -5361,6 +5523,11 @@ def _read_layer(
             unit,
             projection_scale,
         )
+        if not reader.native_depth_plane:
+            ax["depth_projection"].pop("labels_in_plane", None)
+        if not reader.native_depth_label_shift:
+            for edge in ax["depth_projection"].get("edges", {}).values():
+                edge.pop("label_shift_em", None)
         diagnostics.append("axis_format")
         individual_plots = ()
     elif arrow_rows:
@@ -5368,7 +5535,16 @@ def _read_layer(
         ax["line_frame"] = _data_frame(layer)
         # Row labels clear the live tick arm, including on the opposite edge.
         ax.setdefault("tick_label_pad", {})["y"] = dict(_TICK_LABEL_ARMS)
-        originarrows.add_series(raw, curves, curve_locations, row_label_key, use, add, remember)
+        originarrows.add_series(
+            raw,
+            curves,
+            curve_locations,
+            row_label_key,
+            use,
+            add,
+            remember,
+            stroked_heads=reader.native_stroked_heads,
+        )
         individual_plots = ()
     elif labeled_pairs:
         individual_plots = enumerate(curves[2:], 3)
@@ -5561,6 +5737,7 @@ def _read_layer(
                 y,
                 style,
                 event_span=dict(axis="y", baseline=0),
+                marker_geometry=originrowgroups.paired_markers(),
                 **({"style_sources": links} if links else {}),
             )
             continue
@@ -5658,9 +5835,21 @@ def _read_layer(
 
                 if r[FILL_TRANSPARENCY]:
                     raise OriginFormatError("Unsupported translucent gradient brush")
+                # r[200] is the direction of a flat bar's ramp; 3D bars use the same
+                # brush and are read elsewhere. Only 2 matches a checked page: the
+                # ramp runs along the value axis from its first colour. Origin 2027
+                # draws 0 and 3 reversed and gives 0 and 1 an upright legend sample.
                 colors, palette, first_stop = originbarcolors.gradient(raw, record[1], stop, r)
-                options = {"bar_gradient": colors}
-                remember(owner, "facecolor", palette, first_stop, "gradient_start")
+                if r[200] == 2 or not reader.native_flat_ramps:
+                    options = {"bar_gradient": colors}
+                    remember(owner, "facecolor", palette, first_stop, "gradient_start")
+                else:
+                    # Keep the page: a flat first colour and a notice, never a
+                    # ramp that may run the other way.
+                    options = {}
+                    style["facecolor"] = colors[0]
+                    if "drawing_overlay" not in diagnostics:
+                        diagnostics.append("drawing_overlay")
             if not r[372] & 16:
                 bind_plot_display(sid, r, record, style)
             add(sid, "bar", y, x, style, orientation="horizontal", **options)
@@ -6398,6 +6587,8 @@ def _read_layer(
         plot_fields = [("color", color_offset)]
         line_options = {}
         measured_symbol = symbol_header if open_symbol else None
+        filled_shapes_only = False
+        star_native = r[23]
         if sid in hidden_plots and not has_band:
             style["visible"] = False
         if has_line:
@@ -6449,7 +6640,9 @@ def _read_layer(
         if has_symbols:
             if labeled_pairs and typ == 201 and r[24] == 0:
                 # The independent name-bearing scatter uses solid glyphs without a separate border.
-                line_options["marker_geometry"] = originrowgroups.paired_markers()
+                line_options["marker_geometry"] = originrowgroups.paired_markers(
+                    _star_code(reader, r[23])
+                )
                 style["markeredgewidth"] = 0
             symbol = native_style if outlined_group or shared_pen else r
             style["markersize"] = origintext.page_points(
@@ -6501,22 +6694,39 @@ def _read_layer(
             elif line_symbols and r[24] == 0 and (r[306:310] != opju.AUTO_COLOR or not (r[6] & 48)):
                 # A solid symbol uses its own ink for both fill and outline.
                 # Its connecting stroke has a separate pen even when both are black.
-                if typ == 202 and not reader.archived_scatter_defaults and not r[6] & 48:
-                    measured_symbol = r
                 for prop, offset in (("markerfacecolor", 302), ("markeredgecolor", 306)):
                     if r[306:310] != opju.AUTO_COLOR:
                         style[prop] = opju.color(r, 306)
                     remember(owner, prop, record, offset, "solid_symbol_color")
+                if typ == 202 and not reader.archived_scatter_defaults and not r[6] & 48:
+                    measured_symbol = r
+            # 实心符号的墨迹大小按形状放大（方 1.02、圆 1.16、三角 1.36 × 标称值），
+            # 与墨色取自分组还是单独设置无关
+            if (
+                measured_symbol is None
+                and typ == 202
+                and not r[24]
+                and line_symbols
+                and not reader.archived_scatter_defaults
+            ):
+                measured_symbol = r
+                filled_shapes_only = True
             plot_fields.append(("marker", 23))
         head_links = {}
         for prop, offset in plot_fields:
             if (i, prop) in group_styles:
                 style[prop], slot = group_styles[i, prop]
+                if prop == "marker":
+                    # 分组列表里 9 号是实心星、14 号是星号
+                    star_native = 8 if style[prop] == "asterisk" else 18
                 if prop == "marker" and style[prop] == "asterisk":
                     style[prop] = "*"
                     line_options["marker_geometry"] = originrowgroups.stroke_markers(("*",))
                 if slot is not None:
-                    remember(owner, prop, record, (offset, slot), "group_" + prop)
+                    kind = "group_" + prop
+                    if prop == "marker" and measured_symbol and reader.archived_star_rays:
+                        kind = "ray_" + kind
+                    remember(owner, prop, record, (offset, slot), kind)
                 elif i == 1:
                     remember(owner, prop, record, offset, prop)
                 else:
@@ -6531,9 +6741,12 @@ def _read_layer(
                     if typ == 201 and not (linked or r[24] or labeled_pairs or spatial or ternary):
                         markers = opju.SCATTER_MARKERS
                         encoding = "scatter_marker"
+                    if reader.archived_star_rays and not linked:
+                        encoding = "ray_" + encoding
                     if source[offset] not in markers:
                         raise OriginFormatError("Unsupported Origin marker")
                     style[prop] = markers[source[offset]]
+                    star_native = source[offset]
                     if style[prop] in ("_", "|"):
                         # In a scatter the short bar is filled with the symbol ink.
                         line_options["marker_geometry"] = originrowgroups.stroke_markers(
@@ -6597,8 +6810,45 @@ def _read_layer(
                 and not reader.archived_scatter_defaults
             ):
                 measured_symbol = r
-            if measured_symbol is not None and "marker_geometry" not in line_options:
-                line_options["marker_geometry"] = originrowgroups.marker_profile(measured_symbol)
+            # 分组墨色的符号只有量过墨迹的形状才换尺寸；其它形状按原样画，改过形状
+            # 再读回才与画面一致
+            if filled_shapes_only and style.get("marker") not in {
+                m["shape"] for m in originrowgroups.solid_markers()
+            }:
+                measured_symbol = None
+            grouped_solid = (
+                r[6] & 48
+                and not r[24]
+                and (typ == 201 or typ == 202 and line_symbols)
+                and not reader.archived_scatter_defaults
+            )
+            if grouped_solid and typ == 201 and "marker_geometry" in line_options:
+                # 星号散点换成别的形状后，冷读取按该形状给墨迹尺寸，这里要给全同一组
+                profile = originrowgroups.solid_markers()
+                line_options["marker_geometry"] += [m for m in profile if m["shape"] != "*"]
+                style["markeredgewidth"] = 0
+            elif grouped_solid and typ == 202:
+                profile = originrowgroups.grouped_marker_profile(
+                    r, pen_floor=reader.native_pen_floor
+                )
+                if asterisk := line_options.get("marker_geometry"):
+                    profile = asterisk + [m for m in profile if m["shape"] != "*"]
+                line_options["marker_geometry"] = profile
+            elif measured_symbol is not None and "marker_geometry" not in line_options:
+                line_options["marker_geometry"] = originrowgroups.marker_profile(
+                    measured_symbol,
+                    _star_code(reader, star_native),
+                    pen_floor=reader.native_pen_floor,
+                )
+            if (
+                style.get("marker") == "*"
+                and "marker_geometry" not in line_options
+                and star_native == 8
+                and not reader.archived_bare_star
+            ):
+                # 没有实测尺寸时 "*" 会按实心星画；8 号要给出星号几何
+                line_options["marker_geometry"] = originrowgroups.stroke_markers(("*",))
+            star_codes[sid] = star_native
             add(sid, "scatter" if typ == 201 else "line", x, y, style, **line_options)
             if (
                 (typ == 201 or (banded and typ == 200 and r[17] == 1))
@@ -6613,15 +6863,25 @@ def _read_layer(
     # bar parent and a row-linked glyph have a fixed, single-ink geometry.
     for parents in xy_parents.values():
         for scatter, record, plot_header in parents:
-            if (
-                scatter["kind"] != "scatter"
-                or plot_header[24]
-                or plot_header[6] & 48
-                or "marker_geometry" in scatter
-            ):
+            if scatter["kind"] != "scatter" or plot_header[24] or "marker_geometry" in scatter:
+                continue
+            if plot_header[6] & 48:
+                # 成组的实心散点只有一种墨色：按形状取墨迹尺寸，不另加描边
+                geometry = originrowgroups.solid_markers()
+                own = scatter["style"].get("marker")
+                # 没量过墨迹的形状（如三角朝左、五边形）按原样画
+                if not reader.archived_scatter_defaults and (
+                    own is None or own in {mark["shape"] for mark in geometry}
+                ):
+                    scatter["marker_geometry"] = geometry
+                    scatter["style"]["markeredgewidth"] = 0
                 continue
             if not reader.archived_scatter_defaults:
-                scatter["marker_geometry"] = originrowgroups.marker_profile(plot_header)
+                scatter["marker_geometry"] = originrowgroups.marker_profile(
+                    plot_header,
+                    _star_code(reader, star_codes[scatter["id"]]),
+                    pen_floor=reader.native_pen_floor,
+                )
             owner = "series:" + scatter["id"]
             for key, at in (("color", 306), ("markerfacecolor", 302), ("markeredgecolor", 306)):
                 remember(owner, key, record, at, "scatter_ink")
@@ -6731,6 +6991,13 @@ def _read_layer(
                     ax["power_guides"].append(item)
                     guide_captions[key] = item
                     remember_guide(f"power_{i}", line)
+    references = [*ax.get("mean_lines", {}).values(), ax.get("identity_line", {})]
+    if any(line.get("linestyle", "-") != "-" for line in references):
+        pen = originaxisstyle.mean_line_dash_pen if ax.get("mean_lines") else None
+        ax["reference_dash_stroke"] = (pen or originaxisstyle.grid_dash_pen)(unit)
+    if not reader.native_dash_strokes:
+        ax.pop("grid_dash_stroke", None)
+        ax.pop("reference_dash_stroke", None)
     end_labels = []
     stack_traces = [s for s in series if s["kind"] == "line"] if stacked_bands else series
     if curves and _stack_lines(
@@ -7327,10 +7594,14 @@ def _read_layer(
             # Arial samples saved by 10.4 show a key 1.01 em high.
             line = 0.95 if style_104 and column_keys else 1.09
             placement["handle_height"] = (line - 0.35 * 0.7) / 0.65
+            if line != 0.95:
+                placement["sample_ink"] = _SAMPLE_INK
             if boxed_keys:
+                # Flat column keys pad their own box up to the saved margin.
                 placement["frame_outset"] = 0.125 if plane_rows else 0.0
         elif paired_sample:
             placement["handle_height"] = (0.87 - 0.35 * 0.7) / 0.65
+            placement["sample_ink"] = _SAMPLE_INK
             # The frame on connected columns expands outside the anchor.
             # Adding ink does not shift the keys or their captions.
             painted = [0.25, 0.125, 0, 0]
@@ -7344,6 +7615,33 @@ def _read_layer(
             # frame can differ from the box in the author's saved page preview.
             diagnostics.append("text_appearance")
             placement["axes"] = ax["id"]
+        bubble_keys = bool(
+            radial_bubbles
+            and anchor is None
+            and not placement
+            and len(items) > 1
+            and all("member" in item for item in items)
+            and 0 <= originrowgroups.bubble_key_spacing(legrect[3], size, len(items)) <= 10
+        )
+        if bubble_keys:
+            padding = chartlooks.BUBBLE_KEY_PADDING
+            placement = dict(
+                anchor="upper left",
+                handle_height=(originrowgroups.BUBBLE_KEY_HEIGHT - 0.35 * 0.7) / 0.65,
+                row_padding=dict(clear=padding, painted=padding),
+            )
+        # Line samples of a grouped legend have their own box metrics.
+        line_keys = bool(
+            placement
+            and all("member" in item for item in items)
+            and {s["kind"] for s in series if s["id"] in {i.get("series") for i in items}}
+            == {"line"}
+            and not (row_profiles or bar_sample or paired_sample or arrow_sample or text_sample)
+            and not (image_key or inline or component_keys or font_scaled)
+        )
+        if line_keys:
+            headroom = [0, originrowgroups.LINE_KEY_HEADROOM, 0, 0]
+            placement["row_padding"] = dict(clear=headroom, painted=headroom)
         legends.append(dict(id="main", node="legend", rect=legrect, entries=items, **placement))
         if inline:
             patch("axes_0.legend", "ncol", len(items))
@@ -7459,6 +7757,10 @@ def _read_layer(
             # predate changes to both the font and the worksheet categories.
             remember("axes_0.legend", "fontsize", legend_payload, 4, "legend_size")
             spacing.update(originrowgroups.legend_style(border, marker_only=row_profiles))
+            if line_keys:
+                spacing.update(originrowgroups.LINE_KEY_STYLE)
+            if row_profiles and reader.native_key_margins and _key_margins(raw, legend_payload):
+                legends[-1]["frame_outset"] = 0.125
         native_frame_paints = (
             scale_owners
             or paired_sample
@@ -7562,6 +7864,22 @@ def _read_layer(
             and spacing.get("handletextpad") == spacing.get("borderpad") == 0
         ):
             spacing["handlelength"] = ROW_BOX_SAMPLE
+            if fields is not None and ("axes_0.legend", "fontsize") not in fields:
+                remember("axes_0.legend", "fontsize", legend_payload, 4, "legend_size")
+            kinds = {s["id"]: s["kind"] for s in series}
+            keys = {kinds.get(item.get("series")) for item in items}
+            # Columns sharing a layer with another plot type draw a smaller key,
+            # by a rule not read from the record: leave their rows as they were.
+            if "bar" not in keys or len(plot_types) == 1:
+                legends[-1]["row_offset"] = list(_ROW_BOX_OFFSET)
+                if keys <= {"line", "scatter"} or keys == {"bar"}:
+                    legends[-1]["sample_box"] = list(_ROW_BOX_SAMPLE_BOX)
+            if frame_on and reader.native_key_margins and _key_margins(raw, legend_payload):
+                legends[-1]["frame_outset"] = 0.125
+            if layout is not None:
+                margin = legends[-1].get("frame_outset", 0)
+                # The box sizes the rows, so a new font size needs a new box.
+                layout["legend"] = replace(layout["legend"], margin_em=margin, rows_fill=True)
         # Such a layer's saved box keeps the scaled size even though Origin draws
         # the legend unscaled, so a visible frame must not be stretched to it: the
         # saved text's one space is all that separates sample and label.
@@ -7575,6 +7893,21 @@ def _read_layer(
             spacing["handletextpad"] = originlegend.SPACE_EM
             if layout is not None:
                 layout["legend"] = replace(layout["legend"], stale_scale=native_scale)
+        if bubble_keys:
+            spacing.update(originrowgroups.BUBBLE_KEY_STYLE)
+            spacing["labelspacing"] = originrowgroups.bubble_key_spacing(
+                legrect[3], size, len(items)
+            )
+            if layout is not None:
+                # The row pitch is read from the box height, as in a row box, and
+                # the rows hang from the saved top left corner.
+                layout["legend"] = replace(
+                    layout["legend"],
+                    rows_fill=True,
+                    anchor_corner="upper left",
+                    pitch_from_height=True,
+                )
+            remember("axes_0.legend", "loc_anchor", legend_header, None, "legend_box_anchor")
         # A box with neither brush nor a visible pen is no box.
         if not image_key:
             if (
@@ -7646,7 +7979,7 @@ def _read_layer(
                         guide_captions[key]["caption_x"] = fx
             elif rotations[key]:
                 patch(gid, "rotation", rotations[key])
-            text_fields("text:" + sid, key, style)
+            text_fields("text:" + sid, key, style, gid)
             owner = "text:" + sid
             caption_parts = None
             vertex_title = ternary and key in ("XB", "XT", "YL", "YR", "ZF", "ZB")
@@ -7838,6 +8171,11 @@ def _read_layer(
                 "text",
                 {"id": sid, "x": str(left), "y": str(y), "font-size": str(size), "fill": color},
             ).text = text
+            if depth_title and ax["depth_projection"].get("labels_in_plane"):
+                # Origin centres the turned title on its saved box. Keep that centre
+                # as a page fraction from the anchor, which the reader can move.
+                centre = [width / 2 / w, (height / 2 - drop) / h]
+                ax["depth_projection"].setdefault("plane_titles", {})[sid] = centre
             item = dict(id=sid, node=sid, x=left, y=y, text=text, fontsize=size, color=color)
             if caption_parts is not None:
                 item.update(
@@ -8198,6 +8536,10 @@ def _read_layer(
     if not coordinate_system and not layer[104] & 8 and reader.native_data_on_top:
         for axis in axes:
             axis["data_on_top"] = True
+            # “数据裁剪到图框”开着（置位 0x20）：贴边符号照 Origin 在框线处裁掉。
+            # 只置 0x01 的图层仍整枚画出。
+            if layer[138] & 0x20 and not radial_bubbles and reader.native_clip_data:
+                axis["clip_data"] = True
     return originlayers.bound_page(
         root,
         engine,
@@ -8398,10 +8740,34 @@ def _data_frame(layer):
 
 
 def fit_legend(legend, edits, measure_legends, frame, legend_box, gid):
+    """Fit the shared legend, keeping a painted margin inside the saved top left corner."""
+    fitted = _fit_legend_box(legend, edits, measure_legends, frame, legend_box, gid)
+    own = {e["prop"]: e["value"] for e in edits if e["gid"] == gid}
+    margin = legend.get("frame_outset", 0) * own.get("fontsize", 0)
+    if not margin or not _row_box(own):
+        return fitted
+    return [
+        with_patch_value(
+            e, [e["value"][0] + margin / frame["w_pt"], e["value"][1] + margin / frame["h_pt"]]
+        )
+        if e["gid"] == gid and e["prop"] == "loc_frac"
+        else e
+        for e in fitted
+    ]
+
+
+def _row_box(own):
+    return own.get("handlelength") == ROW_BOX_SAMPLE and own.get("borderpad") == 0
+
+
+def _fit_legend_box(legend, edits, measure_legends, frame, legend_box, gid):
     """Place the shared legend using its native anchor, spacing and rendered text metrics."""
+    own = {e["prop"]: e["value"] for e in edits if e["gid"] == gid}
+    row_box = _row_box(own)
     if legend.get("anchor") and (
         "handle_height" in legend
-        or "frame_outset" in legend
+        # A row box keeps its saved rectangle; its margin only moves the paint.
+        or ("frame_outset" in legend and not row_box)
         or all("member" in entry for entry in legend["entries"])
     ):
         return edits
@@ -8409,9 +8775,7 @@ def fit_legend(legend, edits, measure_legends, frame, legend_box, gid):
     measured = element["bbox"]
     w, h = frame["w_pt"], frame["h_pt"]
     left, top, width, height = legend["rect"]
-    own = {e["prop"]: e["value"] for e in edits if e["gid"] == gid}
     font = own["fontsize"]
-    row_box = own.get("handlelength") == ROW_BOX_SAMPLE and own.get("borderpad") == 0
     outgrown = (
         row_box
         and height > OUTGROWN_BOX * font * len(legend["entries"])

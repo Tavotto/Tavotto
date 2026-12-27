@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 from typing import Callable
 
@@ -65,6 +66,29 @@ def normalize_worker_svg(path: Path, expected: dict | None = None) -> None:
         normalized = repaired
     if normalized != data:
         Path(path).write_bytes(normalized)
+
+
+_SVG_DATE = re.compile(rb"<dc:date>[^<]*</dc:date>")
+#: matplotlib `_make_id`：类型前缀 + 10 位十六进制；没设 `svg.hashsalt` 时每写一次都换
+_SVG_RANDOM_ID = re.compile(rb'(\bid="|url\(#|href="#)([^"()#\s]*?)([0-9a-f]{10})(?=["\)])')
+
+
+def same_worker_svg(first: bytes, second: bytes) -> bool:
+    """两份 matplotlib path 版 SVG 是不是同一幅画：除写出时间与随机编号外逐字节相同。
+
+    编号按首次出现的次序对应，只认 `id` / `url(#…)` / `href="#…"` 三处，正文、坐标、颜色一概不动。
+    宁可把同一幅画判成不同，也不把两幅不同的画判成相同。"""
+
+    def canonical(data: bytes) -> bytes:
+        seen: dict[bytes, bytes] = {}
+
+        def rename(match):
+            token = seen.setdefault(match[3], b"~%d" % len(seen))
+            return match[1] + match[2] + token
+
+        return _SVG_RANDOM_ID.sub(rename, _SVG_DATE.sub(b"<dc:date/>", data, count=1))
+
+    return canonical(first) == canonical(second)
 
 
 def normalize_worker_pdf(path: Path) -> int:
@@ -349,6 +373,13 @@ __all__ = [
 #: 上限只防一个长会话里换过很多版的大项目把它撑大。
 _FONT_FACTS: dict[tuple[str, int, int], dict] = {}
 _FONT_FACTS_MAX = 512
+#: 读不出时的回答：哪一项都不说「有问题」
+_NO_FONT_FACTS = {
+    "readable": False,
+    "type3": False,
+    "missing_glyphs": False,
+    "not_embedded": False,
+}
 
 
 def original_font_facts(path: Path) -> dict:
@@ -356,10 +387,13 @@ def original_font_facts(path: Path) -> dict:
 
     * `type3`：首页真正用到 Type 3 字体（matplotlib 默认 `pdf.fonttype=3`；不少期刊与 PDF eXpress 拒收）；
     * `missing_glyphs`：首页真正用到的字里有缺字方块——退到 LastResort（matplotlib ≥ 3.11），或画成 `.notdef`
-      （检查器认得出时）。
+      （检查器认得出时）；
+    * `not_embedded`：首页真正落了笔的字体没有（正确）嵌进文件。脚本开着 `pdf.use14corefonts` 就是这样：只写
+      Helvetica 的名字，α 与负号存盘时已经变成「?」，照原件导出就与画布不是同一张图。只认 matplotlib 自己存的
+      PDF：R 的 `pdf()` 默认也不嵌入，而旁边同名的 Python 脚本画的未必是同一张图，不能拿它顶替原件。
 
     只读文件、不执行脚本（ADR 0013 §6：这是画布选中一张图时的事实，不是打开项目时的工作）。读不出 / 不是 PDF：
-    两项都 False、`readable` False——不凭空给出「有问题」的结论。按文件身份记住，同一份文件只走一遍内容流。
+    各项都 False、`readable` False——不凭空给出「有问题」的结论。按文件身份记住，同一份文件只走一遍内容流。
     """
     from ..rendercore import inspector
 
@@ -367,7 +401,7 @@ def original_font_facts(path: Path) -> dict:
     try:
         st = p.stat()
     except OSError:
-        return {"readable": False, "type3": False, "missing_glyphs": False}
+        return dict(_NO_FONT_FACTS)
     key = (str(p.resolve()), st.st_size, st.st_mtime_ns)
     hit = _FONT_FACTS.get(key)
     if hit is not None:
@@ -379,7 +413,7 @@ def original_font_facts(path: Path) -> dict:
         observed = {}
     used = observed.get("fonts_used") if observed.get("integrity") == inspector.VERIFIED else None
     if used is None:
-        facts = {"readable": False, "type3": False, "missing_glyphs": False}
+        facts = dict(_NO_FONT_FACTS)
     else:
         facts = {
             "readable": True,
@@ -393,6 +427,10 @@ def original_font_facts(path: Path) -> dict:
                 )
                 for f in used
             ),
+            "not_embedded": any(
+                f.get("embedded") == inspector.FAILED and f.get("painted", True) for f in used
+            )
+            and str(observed.get("producer") or "").startswith("Matplotlib"),
         }
     if len(_FONT_FACTS) >= _FONT_FACTS_MAX:
         _FONT_FACTS.clear()

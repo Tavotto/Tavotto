@@ -54,6 +54,8 @@ Defender 实时防护开、`LongPathsEnabled=0` 的默认系统，以及真实 A
 - `coexist`（`--package` 测试版、`--from` 正式版，都必填）与每晚的 `nightly.yml::beta-coexist` 跑**同一份** `coexist-check.ps1`；
   执行器只加身份核对（同 `installer` 的账本）与完整性判定（必需步骤 `COEXIST_STEPS`，与脚本逐项对拍）。脚本刻意用真实的默认目录：
   把数据目录改指到临时处，两版就落到同一处，检查恒绿。看护 `tests/test_winlab_coexist.py`。
+- `installer` 按装出来的那一份的通道取名字（卸载项 DisplayName；发行包名 `Tavotto-Beta-…` / `Tavotto-<版本>-…` 必须与它一致）：状态键、
+  重装记号、用户数据目录各用各的；测试版的编辑器一步断言回 `beta_channel` 且配置一字节没动。
 - `render-bench` 是只读测量任务：解释器与项目位置只能由 `--mode` 在登记值里选（WindowsApps 别名入口的 Python、P: 盘都是写死的常量），
   不收自由路径；驱动只起 Tavotto 后端打 `/api/engine/render`，不起模型、不联网、不装包，测量用的项目目录与一次性数据目录任务结束即删。
   它依赖的两个夹具由 **`winlab admin perf-fixtures`（用户在场时执行的一次性管理员动作，`--remove` 可撤销）** 建：`C:\TavottoLab\perf\` 下的 4 GB VHDX

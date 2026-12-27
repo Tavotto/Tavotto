@@ -1,4 +1,42 @@
 {
+  "announcement": {
+    "badge": {
+      "pro": "{{pro}}",
+      "early": "Acceso anticipado {{pro}}",
+      "experimental": "Experimental"
+    },
+    "diagram": {
+      "title": "Dibuje un esquema completo desde cero",
+      "body": "Describa el tema y su propia suscripción de IA dibujará toda la figura en formato vectorial, que podrá seguir editando.",
+      "action": "Dibujar un esquema",
+      "sample": "Principio del tubo de calor"
+    },
+    "dismiss": "Ahora no",
+    "done": "Listo",
+    "gallery": {
+      "title": "Una galería de gráficos profesionales",
+      "body": "Elija un gráfico de la galería y sustituya los datos por los suyos. Hay trece tipos especializados nuevos."
+    },
+    "learnPro": "Más información sobre {{pro}}",
+    "next": "Siguiente",
+    "origin": {
+      "title": "Abra y edite gráficos de Origin",
+      "body": "Abra directamente un proyecto .opju y edite sus curvas y datos. El archivo original no se modifica."
+    },
+    "page": "{{index}} de {{count}}",
+    "preview": {
+      "title": "Pregunte, ajuste y véalo en la figura",
+      "body": "Conecte una IA y podrá seleccionar y ajustar las respuestas del asistente de figuras; el resultado aparece al momento en la figura.",
+      "minFont": "Tamaño mínimo",
+      "sample": "¿Lista para enviar?"
+    },
+    "styleBrush": {
+      "title": "Reutilice el estilo de una figura con un clic",
+      "body": "El pincel de estilo guarda los colores, las líneas y las fuentes de una figura y los aplica a cualquier otra en la que haga clic.",
+      "action": "Abrir el pincel de estilo",
+      "sample": "Estilo de artículo"
+    }
+  },
   "closeGuard": {
     "body": "¿Desea guardar antes de cerrar? Si no lo hace, se conservará el borrador local y podrá restaurarlo la próxima vez.",
     "discard": "No guardar",
@@ -1360,6 +1398,7 @@
       },
       "privacySend": "Un paquete de diagnóstico solo se sube al servicio de los responsables de Tavotto cuando usted confirma cada envío en “Enviar informe de problemas”; al exportar un paquete, solo se guarda en este equipo.",
       "privacyContact": "Un mensaje escrito en “Escribir al autor” solo se envía al servicio de los responsables de Tavotto cuando hace clic en Enviar; no se envía nada automáticamente y nunca se abre su programa de correo.",
+      "privacyAgentRead": "Cuando el asistente trabaja en tareas de composición, revisión o revistas, el contenido de la composición, los comentarios de revisión y las imágenes de referencia que lee se envían a la IA que haya conectado.",
       "creditsTitle": "Agradecimientos",
       "paletteCredits": "Las combinaciones de colores recomendadas se basan en los mapas de colores científicos de Okabe–Ito, Paul Tol, ColorBrewer y Fabio Crameri, y en los conjuntos de estilo de revista de ggsci; agradecemos su trabajo a sus autores. La licencia de cada combinación figura en THIRD_PARTY_NOTICES.txt, en la carpeta de instalación. Para citar los mapas de colores de Crameri, utilice la siguiente referencia:"
     },
@@ -1687,7 +1726,8 @@
         "clearBody_other": "¿Desea eliminar las {{count}} soluciones recordadas? Esta acción no se puede deshacer.",
         "cancel": "Cancelar"
       },
-      "changePlan": "Mostrar un plan de cambios antes de editar"
+      "changePlan": "Mostrar un plan de cambios antes de editar",
+      "answerBlocks": "Presentar respuestas como listas de comprobación y opciones"
     },
     "canvas": {
       "companionsExplain": "Incluye los títulos, etiquetas de los ejes y leyendas colocados a mano, además de los ejes de barras de colores y los ejes twinx.",
@@ -2373,6 +2413,7 @@
       "label": "{{pro}}",
       "none": "Sin activar",
       "until": "Válida hasta el {{date}}",
+      "autoRenew": "Se renueva automáticamente el {{date}}",
       "untilOnline": "Servicios en línea hasta el {{date}}",
       "buyoutLocal": "Funciones locales disponibles para siempre",
       "codeLabel": "Código de activación",
@@ -2391,6 +2432,7 @@
         "release": "Desvincular este equipo",
         "refresh": "Comprobar ahora",
         "renew": "Renovar",
+        "manageRenewal": "Gestionar",
         "retry": "Volver a intentarlo",
         "cancel": "Cancelar",
         "renewed": "Ya he renovado"
@@ -3258,7 +3300,14 @@
         "name": "Revisar con notas",
         "line": "Añada notas a la figura y se revisará"
       },
-      "diagram": { "name": "Dibujo de esquemas", "line": "Un esquema completo desde cero, acceso anticipado" },
+      "brush": {
+        "name": "Pincel de estilo",
+        "line": "El estilo de una figura, en otras con un clic"
+      },
+      "diagram": {
+        "name": "Dibujo de esquemas",
+        "line": "Un esquema completo desde cero, acceso anticipado"
+      },
       "submission": {
         "name": "Revisión previa al envío",
         "line": "Comprobación según las normas de la revista"
@@ -3511,5 +3560,33 @@
       "conflictTitle": "Ya existen archivos con estos nombres",
       "namesMore": "{{names}} y {{rest}} archivos más"
     }
+  },
+  "paletteLibrary": {
+    "titleNew": "Nueva paleta",
+    "titleEdit": "Editar paleta",
+    "titleBrowse": "Biblioteca de paletas",
+    "mine": "Mis paletas",
+    "name": "Nombre",
+    "colors": "Colores",
+    "color": "Color {{index}}",
+    "addColor": "Añadir color",
+    "removeColor": "Quitar el color {{index}}",
+    "paste": "Pegar códigos de color",
+    "fromFile": "Importar de un archivo",
+    "transition": "Transición",
+    "smooth": "Suave",
+    "stepped": "Escalonada",
+    "reverse": "Invertir",
+    "count_one": "{{count}} color",
+    "count_many": "{{count}} colores",
+    "count_other": "{{count}} colores",
+    "unreadable": "No se reconoció ningún color. Revise el texto y vuelva a intentarlo.",
+    "fileUnreadable": "No se reconoció ningún color en “{{name}}”. Pegue los códigos de color.",
+    "save": "Guardar",
+    "saveUse": "Guardar y usar",
+    "edit": "Editar",
+    "delete": "Eliminar",
+    "deleted": "Se eliminó “{{name}}”",
+    "undo": "Deshacer"
   }
 }

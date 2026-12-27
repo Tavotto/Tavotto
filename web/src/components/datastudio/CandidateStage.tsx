@@ -311,7 +311,7 @@ export function CandidateStage({
                         basis?.errColumn && basis.errGap
                           ? t('dataFigureV2.basis.errGapTail', { text: sentenceText(basis.errColumn), count: Number(basis.errGap.values.count) })
                           : basis && (basis.errColumn ?? basis.errGap) && sentenceText((basis.errColumn ?? basis.errGap)!),
-                        ...(basis ? [basis.skipped, basis.errMissing].map((b) => b && sentenceText(b)) : []),
+                        ...(basis ? [basis.unitMeans, basis.skipped, basis.errMissing].map((b) => b && sentenceText(b)) : []),
                       ].filter((x) => x != null).join(t('dataFigureV2.basis.join')),
                     })
                   : null,
