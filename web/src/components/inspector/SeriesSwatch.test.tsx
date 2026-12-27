@@ -89,7 +89,7 @@ describe('小样说的必须是图上真有的', () => {
     expect(dots).toBeUndefined()
   })
 
-  it('柱形系列从第一根真画得出来的柱子取样', () => {
+  it('柱形系列跳过看不见的柱子', () => {
     const series = el('bar_series', { facecolor: '#aaaaaa', edgecolor: '#000000', linewidth: 0, visible: false }, { gid: 's' })
     ;(series.editable.find((f) => f.prop === 'visible') as { mixed?: boolean }).mixed = true
     const bar = (i: number, values: Record<string, unknown>) => el('bar', values, { gid: `s.bar_${i}` })
@@ -97,5 +97,33 @@ describe('小样说的必须是图上真有的', () => {
       elements: [series, bar(0, { facecolor: '#aaaaaa', visible: false }), bar(1, { facecolor: '#bbbbbb', edgecolor: '#000000', linewidth: 0, visible: true })],
     } as unknown as Manifest)!
     expect(JSON.parse(k)[1].patch).toEqual({ face: '#bbbbbb', edge: 'none' })
+  })
+
+  it('各点颜色不同的散点退回角色图标；整组改成一种颜色立刻恢复', () => {
+    const paints = [['#111111', '#111111'], ['#222222', '#222222']]
+    const dots = () => {
+      const e = el('scatter', { facecolor: '#111111', edgecolor: '#111111' }, { glyph: { marker: marker('named', paints) } })
+      Object.assign(e.editable[0], { mixed: true })
+      Object.assign(e.editable[1], { mixed: true, follows: 'facecolor' })
+      return e
+    }
+    none(dots())
+    for (const value of ['#333333', '#111111']) expect(key(dots(), [{ gid: 'g', prop: 'facecolor', value }])).toContain(value)
+    expect(key(el('scatter', {}, { glyph: { marker: marker('named', [paints[0], paints[0]]) } }))).toContain('#111111')
+  })
+
+  it('各柱颜色不同的系列退回角色图标，单根柱照旧；同色与整组改色有小样', () => {
+    const series = el('bar_series', { facecolor: '#aaaaaa' }, { gid: 's' })
+    const bar = (i: number, facecolor: string) => el('bar', { facecolor }, { gid: `s.bar_${i}` })
+    const of = (e: ManifestElement, bars: ManifestElement[], overrides: object[] = []) =>
+      seriesSwatchKey({ id: 'p', type: 'panel', overrides } as unknown as PanelObject, e, { elements: [series, ...bars] } as unknown as Manifest)
+    const two = [bar(0, '#aaaaaa'), bar(1, '#bbbbbb')]
+    expect(of(series, two)).toBeUndefined()
+    expect(of(two[1], two)).toContain('#bbbbbb')
+    expect(of(series, [bar(0, '#aaaaaa'), bar(1, '#aaaaaa')])).toContain('#aaaaaa')
+    expect(of(series, two, [{ gid: 's', prop: 'facecolor', value: '#cccccc' }])).toContain('#cccccc')
+    const mixed = el('fill', { facecolor: '#aaaaaa' })
+    Object.assign(mixed.editable[0], { mixed: true })
+    none(mixed)
   })
 })

@@ -34,6 +34,17 @@ function patchOf(read: Read): GlyphFact['patch'] {
   return face || edge ? { face: face ?? 'none', edge: edge ?? 'none' } : undefined
 }
 
+/** 各点 / 各柱 / 各条颜色不一，且没有还没画回来的整组新值 */
+function mixedColor(panel: PanelObject, el: ManifestElement, prop: string): boolean {
+  const field = el.editable.find((f) => f.prop === prop)
+  return !!field?.mixed && !effectiveOverride(panel.overrides, el.gid, prop)
+}
+
+/** 全组一样才返回那一个；不一样返回 undefined，拿第一种会让人以为整组都是它 */
+function same<T>(all: T[]): T | undefined {
+  return new Set(all.map((x) => JSON.stringify(x))).size === 1 ? all[0] : undefined
+}
+
 /** 从引擎给的样子里去掉图上其实没画的那几笔 */
 function drawn(role: string, g: GlyphFact, read: Read): GlyphFact {
   const flat = read('linewidth') === 0
@@ -44,7 +55,8 @@ function drawn(role: string, g: GlyphFact, read: Read): GlyphFact {
     if (role === 'scatter' && flat) m.paints = m.paints.map(([face]) => [face, 'none'])
     // 多种 / 太复杂的形状画不出来，不拿圆点顶替
     const known = m.shape.kind === 'named' || m.shape.kind === 'path'
-    if (!known || read('markersize') === 0 || read('size') === 0 || !m.paints.some((p) => p.some(isPaint))) delete g.marker
+    const paint = same(m.paints)
+    if (!known || read('markersize') === 0 || read('size') === 0 || !paint?.some(isPaint)) delete g.marker
   }
   return g
 }
@@ -59,6 +71,11 @@ export function seriesSwatchKey(panel: PanelObject, el: ManifestElement, manifes
   // 柱形系列的字段说的是第一根柱子，逐根看
   if (el.role !== 'bar_series' && !shown(panel, el, v)) return undefined
   const pending = pendingElementGlyph(panel, el)
+  // 描边跟着填充走时，整组改了填充色、图还没回来，描边也一起是新色
+  const face = el.role === 'scatter' && el.editable.find((f) => f.prop === 'edgecolor')?.follows === 'facecolor' && !effectiveOverride(panel.overrides, el.gid, 'edgecolor')
+    ? effectiveOverride(panel.overrides, el.gid, 'facecolor')?.value
+    : undefined
+  if (pending?.marker && isPaint(face)) pending.marker.paints = pending.marker.paints.map(() => [face, face])
   let g: GlyphFact | undefined = pending && drawn(el.role, pending, v)
   if (!g) {
     const alpha = typeof v('alpha') === 'number' ? { alpha: v('alpha') as number } : {}
@@ -82,8 +99,8 @@ export function seriesSwatchKey(panel: PanelObject, el: ManifestElement, manifes
             }
             return (prop) => (shown(panel, bar, read) ? read(prop) : undefined)
           })
-        : shown(panel, el, v) ? [v] : []
-      const patch = reads.map(patchOf).find(Boolean)
+        : shown(panel, el, v) && !mixedColor(panel, el, 'facecolor') && !(v('linewidth') !== 0 && mixedColor(panel, el, 'edgecolor')) ? [v] : []
+      const patch = same(reads.map(patchOf).filter(Boolean))
       g = patch ? { patch, ...alpha } : undefined
     }
   }
