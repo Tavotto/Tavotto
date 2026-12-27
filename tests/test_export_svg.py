@@ -9,7 +9,6 @@ import os
 import shutil
 import sys
 import threading
-import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from types import SimpleNamespace
@@ -1012,11 +1011,12 @@ def test_svg_asset_with_user_callbacks_is_never_bound(project, monkeypatch):
     assert outputs["eps"]["error"]["code"] == "eps_source_unverified"
 
 
+@pytest.mark.parametrize("edit", ["same_script", "changed_script"])
 def test_a_rerun_between_the_binding_check_and_the_worker_never_keeps_the_old_basis(
-    project, monkeypatch
+    project, monkeypatch, edit
 ):
-    """Codex P1（#1230）：绑定校验通过后、拿到 worker 之前脚本改了并跑完一次显式重跑——新的活 Figure
-    不能挂旧绑定的基准；重放出来的也不是归档那幅画。"""
+    """Codex P1（#1230）：绑定校验通过后、拿到 worker 之前跑完一次显式重跑——新的活 Figure 不能挂旧绑定
+    的基准；作业开头锁定的那一次被换掉了，也不另跑一遍脚本顶上（脚本改没改都一样）。"""
     client, root = project
     _disk_svg_from_script(root, (3, 2))
     run_script(client)
@@ -1025,9 +1025,11 @@ def test_a_rerun_between_the_binding_check_and_the_worker_never_keeps_the_old_ba
     def binding_then_rerun(src, tmp_dir):
         bound = real(src, tmp_dir)
         assert bound is not None
-        changed = _script_saving_svg((3, 2)).replace("[0, 1, 0]", "[1, 0, 1]")
-        (root / "plot.py").write_text(changed, encoding="utf-8")
+        if edit == "changed_script":
+            changed = _script_saving_svg((3, 2)).replace("[0, 1, 0]", "[1, 0, 1]")
+            (root / "plot.py").write_text(changed, encoding="utf-8")
         run_script(client)  # 显式重跑：新的一次 build
+        monkeypatch.setattr(pool, "one_shot", lambda *a, **k: pytest.fail("replayed mid-job"))
         return bound
 
     monkeypatch.setattr(m, "_svg_asset_binding", binding_then_rerun)
@@ -2895,7 +2897,7 @@ def test_eps_replay_never_runs_a_native_figure(project, monkeypatch):
     assert outputs["eps"]["status"] == "failed", body
 
 
-def test_cancelling_an_export_kills_the_eps_replay(project):
+def test_cancelling_an_export_kills_the_eps_replay(project, monkeypatch):
     client, root = project
     source, patches, reference = _save_edited(client, root)
     (root / "plot.py").write_text(
@@ -2909,24 +2911,33 @@ def test_cancelling_an_export_kills_the_eps_replay(project):
             raise exportjob.Cancelled()
 
     job.check_cancelled = check_cancelled
-    timer = threading.Timer(2.0, lambda: setattr(job, "cancelled", True))
-    timer.start()
-    started = time.monotonic()
-    try:
-        src = SimpleNamespace(figure_id=source, overrides=patches, figure_snapshot=reference)
-        with m.app.test_request_context(), pytest.raises(exportjob.Cancelled):
-            m._replay_original_eps(
-                job,
-                src,
-                300,
-                root.parent,
-                artifact_source=None,
-                disk_figure=None,
-                svg_witness=None,
-            )
-    finally:
-        timer.cancel()
-    assert time.monotonic() - started < 30
+    real, built = pool.one_shot, []
+
+    def one_shot(*args, **kwargs):
+        worker = real(*args, **kwargs)
+        build = worker.ensure_built
+
+        def cancel_during_build():
+            job.cancelled = True
+            built.append(build())  # 没被杀掉的话脚本跑完，这里会记下一条
+            return built[-1]
+
+        worker.ensure_built = cancel_during_build
+        return worker
+
+    monkeypatch.setattr(pool, "one_shot", one_shot)
+    src = SimpleNamespace(figure_id=source, overrides=patches, figure_snapshot=reference)
+    with m.app.test_request_context(), pytest.raises(exportjob.Cancelled):
+        m._replay_original_eps(
+            job,
+            src,
+            300,
+            root.parent,
+            artifact_source=None,
+            disk_figure=None,
+            svg_witness=None,
+        )
+    assert built == []
 
 
 FORMAT_DEPENDENT_SCRIPT = """import matplotlib.pyplot as plt

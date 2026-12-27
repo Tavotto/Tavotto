@@ -8759,6 +8759,7 @@ def _produce_original_eps(
     figure_origin=None,
     disk_figure=None,
     svg_witness: bytes | None = None,
+    live_pinned: bool = False,
 ):
     """`scope=original` 的 EPS：由 worker 的 matplotlib 直接序列化（ADR 0046）。
 
@@ -8770,10 +8771,15 @@ def _produce_original_eps(
     活 Figure 不在（或已不是要的那一次执行）时，只要手里有能对照的依据——保存版本
     （`figure_snapshot`）、磁盘原件（`disk_figure`）或字节绑定的存档 SVG（`svg_witness`）——
     就另起一次性 worker 重放并核对，同一幅画才出 EPS（`_replay_original_eps`）。
+
+    例外：作业开头已经锁定了那一次执行的活 Figure（`live_pinned`；磁盘原件凡带 `expect_receipt_id`
+    的都是），途中它被换掉（重跑、脚本登记消失）就如实失败，不另跑一遍顶上。
     """
     if src.figure_snapshot is not None:
         existing_only = True
         expect_receipt_id = src.figure_snapshot["receiptId"]
+    elif disk_figure is not None and expect_receipt_id is not None:
+        live_pinned = True
     failure = {"figure": src.figure_id}
     try:
         path = None
@@ -8815,6 +8821,8 @@ def _produce_original_eps(
             error_code="eps_source_unverified",
             error_params=failure,
         )
+        if live_pinned:
+            return result
     else:
         if path is not None and path.is_file():
             return _original_eps_result(path, disk_figure)
@@ -9295,6 +9303,10 @@ def _produce_svg_asset_eps(job, src, dpi: int, tmp_dir: Path, *, artifact_source
         return engine_exportjob.Produced(
             format=engine_exportreq.FORMAT_EPS, error_code="eps_needs_script", error_params=failure
         )
+    # 绑定核对之前先记下此刻的活执行：它就是绑定的那一次时，途中被换掉不许另跑一遍顶上
+    live_at_start = _disk_eps_execution_id(
+        src.figure_id, {src.figure_id: artifact_source} if artifact_source is not None else {}
+    )
     bound = _svg_asset_binding(src, tmp_dir)
     if bound is None:
         return engine_exportjob.Produced(
@@ -9313,6 +9325,7 @@ def _produce_svg_asset_eps(job, src, dpi: int, tmp_dir: Path, *, artifact_source
             existing_only=True,
             expect_receipt_id=bound_receipt_id,
             svg_witness=archived_svg,
+            live_pinned=live_at_start == bound_receipt_id,
         )
     except FigureIdentityChanged:
         # 绑定核过之后又重跑了：现在的活 Figure 没被证明出自这份文件，不挂旧基准
