@@ -420,3 +420,106 @@ def test_dated_file_names_on_another_day(tmp_path, monkeypatch, figures):
         assert f"adjustments skipped ({stem})" in done.stderr, done.stderr
         assert _title(run / "Fig1_19990101.pdf") == "Raw"
         assert _title(run / "Fig2_19990101.pdf") == "Control"
+
+
+#: 导出的脚本被别的代码导入：`Fig1` 是交付的脚本
+IMPORTED = """
+import os
+import time
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+
+def make():
+    fig, ax = plt.subplots()
+    ax.set_title("Raw")
+    return fig
+
+
+def main():
+    if os.environ.get("FAIL"):
+        raise RuntimeError("before saving")
+    fig = make()
+    fig.savefig(NAME)
+    plt.close(fig)
+
+
+if __name__ == "__main__":
+    main()
+"""
+
+
+def _imported(tmp_path: Path, name: str, own: str, driver: str) -> str:
+    """生成 Fig1.py，再跑一段导入它的代码（空 = 直接运行它），回 stderr。"""
+    source = IMPORTED.replace("NAME", name).encode()
+    result = scriptadjust.build(
+        source, "Fig1", [TITLE], MANIFEST, version="test", targets={"own": [own], "others": []}
+    )
+    assert result.written == 1
+    (tmp_path / "Fig1.py").write_bytes(result.data)
+    if not driver:
+        return _run(tmp_path, "Fig1.py", result.data).stderr
+    return _run(tmp_path, "driver.py", ("import os\nimport Fig1\n" + driver).encode()).stderr
+
+
+TWICE = 'Fig1.main()\nos.replace("Fig1.pdf", "first.pdf")\nFig1.main()\n'
+FOREIGN = 'Fig1.make().savefig("Fig1.pdf")\n'
+FAILING = """\
+os.environ["FAIL"] = "1"
+try:
+    Fig1.main()
+except RuntimeError:
+    pass
+"""
+
+
+@real_worker
+@pytest.mark.parametrize("before", ["", FAILING], ids=["not-called", "raised-before-saving"])
+def test_an_imported_script_that_is_not_running_changes_nothing(tmp_path, before):
+    err = _imported(tmp_path, '"Fig1.pdf"', "Fig1.pdf", before + FOREIGN)
+    assert _title(tmp_path / "Fig1.pdf") == "Raw"
+    assert err.count("adjustments skipped (Fig1)") == 1, err
+
+
+@real_worker
+def test_an_import_that_draws_nothing_says_nothing(tmp_path):
+    err = _imported(tmp_path, '"Fig1.pdf"', "Fig1.pdf", "pass\n")
+    assert "adjustments skipped" not in err, err
+
+
+@real_worker
+@pytest.mark.parametrize("driver", ["", TWICE], ids=["direct", "twice"])
+def test_a_fixed_name_applies_every_time_and_says_nothing(tmp_path, driver):
+    err = _imported(tmp_path, '"Fig1.pdf"', "Fig1.pdf", driver)
+    for path in tmp_path.glob("*.pdf"):
+        assert _title(path) == "Changed", path
+    assert len(list(tmp_path.glob("*.pdf"))) == (2 if driver else 1)
+    assert "adjustments skipped" not in err, err
+
+
+@real_worker
+def test_a_second_call_with_a_new_name_is_not_applied_but_said(tmp_path):
+    name = 'f"Fig1_{time.time_ns()}.pdf"'
+    err = _imported(tmp_path, name, "Fig1_1.pdf", "Fig1.main()\nFig1.main()\n")
+    first, second = sorted(tmp_path.glob("Fig1_*.pdf"))
+    assert (_title(first), _title(second)) == ("Changed", "Raw")
+    assert f"adjustments skipped ({second.stem}): " in err, err
+    assert err.count("adjustments skipped") == 1, err
+
+
+@real_worker
+def test_an_imported_script_with_no_certain_figure_stays_quiet_until_it_draws(tmp_path):
+    result = scriptadjust.build(
+        IMPORTED.replace("NAME", '"Fig1.pdf"').encode(),
+        "Fig1",
+        [TITLE],
+        MANIFEST,
+        version="test",
+        targets={"own": [], "others": []},
+    )
+    (tmp_path / "Fig1.py").write_bytes(result.data)
+    quiet = _run(tmp_path, "driver.py", b"import Fig1\n").stderr
+    assert "adjustments skipped" not in quiet, quiet
+    called = _run(tmp_path, "driver.py", b"import Fig1\nFig1.main()\n").stderr
+    assert "adjustments skipped (Fig1)" in called, called

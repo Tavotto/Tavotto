@@ -2493,16 +2493,12 @@ def _bound(fname, bind):
     return path in paths(names) and path not in paths(others)
 
 
-def _only(fig, key, bind, fname, live):
-    # A destination that changes between runs (a date or a counter in it). It is still this
-    # figure's if no other figure was saved, or if the file name is one no other figure used.
-    # One figure only: never a second.
+def _moved(fname, bind):
+    # A destination that changes between runs (a date or a counter in it). It can still be
+    # this figure's if no other figure was saved, or if no other figure used the file name.
     own, others, source, bases = bind
-    owner = _mfig.Figure._tavotto_adjust_owner.get(key)
-    if key[0] not in live or not (owner is None or owner() is fig):
-        return False
-    if not others:
-        return True
+    if not own or not others:
+        return bool(own)
     renamed = _stem(bases[2])
 
     def leaves(names):
@@ -2515,8 +2511,10 @@ def _only(fig, key, bind, fname, live):
     return leaf in leaves(own) - leaves(others)
 
 
-def _missed(key, name):
-    if key not in _mfig.Figure._tavotto_adjust_owner:
+def _missed(key, name, main):
+    # An imported script that never saved anything was not asked to draw: stay quiet.
+    ran = main or key in _mfig.Figure._tavotto_adjust_ran
+    if ran and key not in _mfig.Figure._tavotto_adjust_owner:
         _warnings.warn("adjustments skipped (%s): no save could be matched to the figure" % name)
 
 
@@ -2539,17 +2537,35 @@ def _install(table, block, frames, sources=(), binds=()):
             stem = _stem(fname)
             if stem:
                 self._tavotto_saved = True
-            found = {}
+            found, refused = {}, False
             live = _scripts_on_stack()
+            owners = _mfig.Figure._tavotto_adjust_owner
             for key, entries in registry.items():
+                # A block pasted into a notebook has no file to look for on the stack.
+                running = key[0] in live or key[0].endswith("<no-file>")
+                if running:
+                    _mfig.Figure._tavotto_adjust_ran.add(key)
                 for name in entries if stem else ():
                     bind = binds_of.get(key, {}).get(name)
                     if not bind:
                         if name.lstrip("\\0") == stem:
                             found[key] = name
-                    elif _bound(fname, bind) or _only(self, key, bind, fname, live):
+                        continue
+                    exact = _bound(fname, bind)
+                    if not (exact or (running and _moved(fname, bind))):
+                        continue
+                    # A new destination goes to one figure only, and nothing is applied
+                    # while the script itself is not running.
+                    owner = owners.get(key)
+                    if running and (exact or owner is None or owner() is self):
                         found[key] = name
-                        _mfig.Figure._tavotto_adjust_owner.setdefault(key, _weakref.ref(self))
+                        owners.setdefault(key, _weakref.ref(self))
+                    else:
+                        refused = True
+            said = _mfig.Figure._tavotto_adjust_said
+            if refused and not found and stem not in said:
+                said.add(stem)
+                _warnings.warn("adjustments skipped (%s): not applied to this save" % stem, stacklevel=2)
             hits = sorted(found)
             if len({k[0] for k in hits}) > 1:
                 # Two scripts claim this figure name: use the one that is running.
@@ -2582,6 +2598,8 @@ def _install(table, block, frames, sources=(), binds=()):
         _mfig.Figure._tavotto_adjust_sources = sources_of
         _mfig.Figure._tavotto_adjust_binds = binds_of
         _mfig.Figure._tavotto_adjust_owner = {}
+        _mfig.Figure._tavotto_adjust_ran = set()
+        _mfig.Figure._tavotto_adjust_said = set()
         _mfig.Figure.savefig = savefig
     registry[(script, block)] = table
     _mfig.Figure._tavotto_adjust_frames[(script, block)] = frames
@@ -2592,9 +2610,11 @@ def _install(table, block, frames, sources=(), binds=()):
         name: (own, others, source, bases) for name, (own, others, source) in dict(binds).items()
     }
     _mfig.Figure._tavotto_adjust_owner.pop((script, block), None)
+    _mfig.Figure._tavotto_adjust_ran.discard((script, block))
+    main = globals().get("__name__") == "__main__"
     for name in dict(binds):
         # Say so when the script ends without the edits having reached any save.
-        _atexit.register(_missed, (script, block), name.lstrip("\\0"))
+        _atexit.register(_missed, (script, block), name.lstrip("\\0"), main)
 
 
 def _watch_show(block, shown):
@@ -2663,7 +2683,7 @@ def _needed(steps_text: str) -> str:
 # -------------------------------- 组装与插入 --------------------------------
 @dataclass
 class Adjusted:
-    """一次生成的结果。`data` 没写进任何调整时就是原字节（认不出图时多一段只做说明的块）。"""
+    """一次生成的结果。`data` 没写进任何调整时就是原字节（认不出图时多一段什么都不改、只做说明的块）。"""
 
     data: bytes
     #: 写进脚本的条数
@@ -3077,19 +3097,6 @@ def _insert(src: bytes, block: str, encoding: str, newline: str) -> bytes:
     return data
 
 
-def _notice(stem: str, indent: str) -> str:
-    """认不出这张图时写进脚本的那一段：什么都不改，只在运行结束时说明改动没有应用。"""
-    text = ascii(f"adjustments skipped ({stem}): no save could be matched to the figure")
-    return (
-        f"{BEGIN}\n"
-        f"# Edits made in {brand.PRODUCT_NAME} were not written into this script.\n"
-        "def _tavotto_adjust():\n"
-        f"{indent}import atexit, warnings\n\n"
-        f"{indent}atexit.register(warnings.warn, {text})\n\n\n"
-        f"_tavotto_adjust()\ndel _tavotto_adjust\n{END}\n"
-    )
-
-
 def _first_bar_steps(steps: list, patches: list[dict]) -> list:
     """图例跟不跟第一根柱，与引擎的 `LegendEntries._bar_source` 同一条规则。
 
@@ -3134,16 +3141,18 @@ def build(
         if targets.get("own"):
             bind = (tuple(targets["own"]), tuple(targets.get("others") or ()), source_stem)
         else:
+            # 认不出也带上钩子（什么都不应用），运行结束时说明改动没有应用
             unmatched = bool(steps)
+            if unmatched:
+                bind = ((), (), source_stem)
             steps, residual = [], list(patches)
     labels = {e["gid"]: e.get("label") or "" for e in manifest.get("elements", [])}
     skipped = [
         {"gid": p["gid"], "prop": p["prop"], "label": labels.get(p["gid"], "")} for p in residual
     ]
-    if not steps:
+    if not steps and not unmatched:
         _insert_line(src.decode(encoding))  # 读不懂的脚本一样要报，不静默交一份原样
-        data = _insert(src, _notice(stem, indent), encoding, newline) if unmatched else src
-        return Adjusted(data, 0, residual, skipped)
+        return Adjusted(src, 0, residual, skipped)
     text = src.decode(encoding)
     block = _block(
         stem,
