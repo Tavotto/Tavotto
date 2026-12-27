@@ -3949,6 +3949,9 @@ def test_only_a_windows_worker_inside_the_project_pins_its_folder(tmp_path, plat
 def test_on_windows_a_worker_running_in_the_project_is_not_parked(
     project, monkeypatch, roomy, mode, runs
 ):
+    monkeypatch.setenv(
+        "TAVOTTO_PROJECT_COPY", "0"
+    )  # 在副本里运行就不占着项目文件夹，不是这里要考的
     client, root = project
     workdir.set_mode(root, mode)
     first, second = _two_stem_project(client, root)
