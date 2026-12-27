@@ -295,6 +295,92 @@ def licensed(monkeypatch):
     monkeypatch.setattr(quicklayout, "target_width", lambda *_a: 150.0)
 
 
+@pytest.mark.parametrize("fixed_columns", [True, False])
+def test_plan_can_defer_a_guide_margin_only_in_automatic_layout(
+    licensed, monkeypatch, fixed_columns
+):
+    held = []
+    original = quicklayout._spec_fix
+
+    def watch(p, profile, *, wait_for_axis=False):
+        original(p, profile, wait_for_axis=wait_for_axis)
+        if wait_for_axis:
+            assert p.pending_margin
+            held.append(p.key)
+
+    monkeypatch.setattr(quicklayout, "_spec_fix", watch)
+
+    def chart(key, series):
+        p, _ = _shrinking(key, lambda *_: 0)
+        draw = p.render
+
+        def render(patches):
+            response = draw(patches)
+            elements = response["manifest"]["elements"]
+            for i in range(series):
+                elements.append(
+                    {
+                        "gid": f"axes_0.lines_{i}",
+                        "role": "line",
+                        "bbox": [0.25, 0.2 + i * 0.04, 0.52, 0.05],
+                    }
+                )
+            aligned = any(x["prop"] == "position" for x in patches)
+            # 首轮改完图幅会出界，下一轮挪轴后回到框内。
+            left = (
+                -0.06 if key == "simple" and patches and not aligned and not fixed_columns else 0.03
+            )
+            elements.append(
+                {
+                    "gid": "axes_0.ylabel",
+                    "role": "axis_label",
+                    "bbox": [left, 0.42, 0.03, 0.12],
+                    "editable": [{"prop": "fontsize", "value": 12}, {"prop": "text", "value": "A"}],
+                }
+            )
+            return response
+
+        p.render = render
+        return p
+
+    def solve(payload):
+        out = _grid_solver(payload)
+        if payload["round"] > 1:
+            for chart in payload["panels"]:
+                out["ops"].append(
+                    {
+                        "op": "axes.position",
+                        "ref": chart["ref"],
+                        "element_ref": chart["elements"][0]["ref"],
+                        "x": 0.2,
+                        "y": 0.15,
+                        "w": 0.7,
+                        "h": 0.7,
+                    }
+                )
+        return out
+
+    panels = [chart("simple", 1), chart("complex", 9)]
+    out = quicklayout.plan(
+        panels,
+        [],
+        page=PAGE | {"margin": 0},
+        target="double",
+        gap_mm=3,
+        profile={"severity": {}},
+        label_pt=9,
+        solver=solve,
+        pro_api=2,
+        fix_spec=True,
+        columns=2 if fixed_columns else None,
+    )
+    assert out["ok"] and not out["notes"]
+    assert held == ([] if fixed_columns else ["simple"])
+    assert all(not p.pending_margin for p in panels)
+    if not fixed_columns:
+        assert panels[0].specfix_ok is True and "other" in out["spec_changes"]
+
+
 def test_plan_keeps_going_while_it_is_still_getting_closer(licensed):
     a, calls = _shrinking("a", lambda n, _w: 4.0 * 0.4**n)
     b, _ = _shrinking("b", lambda _n, _w: 0.0)
@@ -651,7 +737,7 @@ def test_journal_columns_win_over_the_default_spec():
 # ---------------------------------------------------------------------------
 # 路由：失败要点得出是哪张图；渲染被同图的新请求顶掉不算失败（2026-12-11 用户实例）
 # ---------------------------------------------------------------------------
-def _route(monkeypatch, *, start=None, attempt=None, extra=None, seen=None):
+def _route(monkeypatch, *, start=None, attempt=None, extra=None, seen=None, options=None):
     from types import SimpleNamespace
 
     from tavotto import app as m
@@ -665,6 +751,8 @@ def _route(monkeypatch, *, start=None, attempt=None, extra=None, seen=None):
     monkeypatch.setattr(m, "_engine_attempt", lambda rel, wk, st, _do, **_k: (wk, st, attempt(rel)))
 
     def plan(panels, _fixed, **k):
+        if options is not None:
+            options.update(k)
         if seen is not None:
             seen.append(k.get("taken"))
         for p in panels:  # 重叠要按字形复核：每次渲染都带上同一次的画布 SVG
@@ -681,6 +769,15 @@ def _route(monkeypatch, *, start=None, attempt=None, extra=None, seen=None):
         **(extra or {}),
     }
     return m.app.test_client().post("/api/pro/quick-layout/plan", json=body)
+
+
+@pytest.mark.parametrize("flag", [None, 0, 1, False, "true", "false", {}, True])
+def test_route_requires_an_explicit_boolean_for_axis_matching(monkeypatch, flag):
+    extra = {} if flag is None else {"match_axis_text": flag}
+    options = {}
+    res = _route(monkeypatch, attempt=lambda _: {}, extra=extra, options=options)
+    assert res.get_json()["ok"]
+    assert options["match_axis_text"] is (flag is True)
 
 
 def test_route_retries_a_superseded_render(monkeypatch):
@@ -1199,6 +1296,43 @@ def test_missing_original_position_falls_back_to_the_measured_frame():
     assert quicklayout._source_plot(p, 90) == [180, 120]
 
 
+def test_narrow_page_checks_inner_widths_against_the_same_source_on_every_click():
+    p = _already_arranged()
+    assert quicklayout._inner_widths(p.manifest) == pytest.approx({"axes_0": 27, "axes_1": 27})
+    assert quicklayout._initial_widths(p, 90) == pytest.approx({"axes_0": 63, "axes_1": 63})
+    p.manifest["elements"][2]["bbox"][2] = 0.19
+    assert quicklayout._initial_widths(p, 90) == pytest.approx({"axes_0": 63, "axes_1": 63})
+    p.manifest["elements"][1]["editable"][0].pop("value_original")
+    assert quicklayout._initial_widths(p, 90) == pytest.approx({"axes_0": 27, "axes_1": 17.1})
+
+
+def test_a_previously_compacted_group_does_not_grant_permission_to_halve_it_again(licensed):
+    def panel(key):
+        p = _already_arranged()
+        p.key = key
+
+        def render(patches):
+            w, h = next(x["value"] for x in patches if x["prop"] == "size_mm")
+            # 脚本里两轴各宽 63 mm，上次被排成 27 mm。19.5 mm 比原稿的一半更窄，
+            # 也达不到 20 mm 的可读宽度，却大于上次排版的一半。
+            width = 27 if w == 90 or w > 100 else 19.5
+            first = [0.12, 0.15, width / w, 0.7]
+            m = _already_arranged().manifest
+            m["size_mm"] = [w, h]
+            m["elements"][0]["ink_bbox"] = [0.5 / w, 5 / h, 1 - 0.5 / w, 1 - 0.5 / h]
+            m["elements"][0]["editable"][0]["value"] = [w, h]
+            m["elements"][1]["bbox"] = first
+            m["elements"][2]["bbox"] = [0.60, *first[1:]]
+            return {"manifest": m, "warnings": []}
+
+        p.render = render
+        return p
+
+    out = _plan([panel(k) for k in "abcd"], solver=_stack_solver(70))
+    assert out["grid"]["cols"] == 1
+    assert out["height_advice_mm"] == quicklayout.MAX_PAGE_H_MM
+
+
 def test_equal_panel_keeps_the_first_render_when_outer_layout_only_resizes_it(licensed):
     # 初次点击等比组图时，外层只改图幅。没有 position 覆盖，清单里也就没有 value_original。
     # 第一次与复点都应按原图 60 × 40 上的曲线尺寸算，避免抢走上一排热图的高度。
@@ -1492,8 +1626,23 @@ def test_inner_measurement_can_request_more_room_without_changing_the_valid_fram
     assert "edge_clearance_mm" not in quicklayout._panel_input("p1", panel)
 
 
-def test_plain_grid_reports_minimum_width_after_measured_tick_overlap(licensed, monkeypatch):
+@pytest.mark.parametrize(("opposed", "existing"), [(False, False), (True, False), (True, True)])
+def test_plain_grid_reports_minimum_width_after_measured_tick_overlap(
+    licensed, monkeypatch, opposed, existing
+):
     p = _already_arranged()
+    if opposed:
+        # 下排重点在左，上排重点在右。上排的参照图需要更宽才能读清刻度。
+        levels = dict(axes_0=1, axes_1=5, axes_2=5, axes_3=1)
+        elements = p.manifest["elements"]
+        for i, e in enumerate(elements[1:]):
+            e["bbox"][3] = 0.3
+            elements.append({**e, "gid": f"axes_{i + 2}", "bbox": [0.12 + i * 0.5, 0.6, 0.3, 0.3]})
+        monkeypatch.setattr(
+            quicklayout.layoutdemand,
+            "measure",
+            lambda *_: quicklayout.layoutdemand.Demand(axes=levels),
+        )
     labels = ("axes_0.xticklabels_1", "axes_0.xticklabels_2")
     for i, gid in enumerate(labels):
         p.manifest["elements"].append(
@@ -1501,11 +1650,11 @@ def test_plain_grid_reports_minimum_width_after_measured_tick_overlap(licensed, 
         )
     seen = []
     overlap = {(quicklayout.interference.CHECK_TEXT_OVERLAP, labels): 1.0}
-    monkeypatch.setattr(quicklayout, "_clashes", lambda _: overlap if seen else {})
+    monkeypatch.setattr(quicklayout, "_clashes", lambda _: overlap if existing or seen else {})
 
     def solver(payload):
         seen.append(payload)
-        if len(seen) > 1:
+        if existing or len(seen) > 1:
             return {"ops": [], "error": "page_too_small"}
         ops = [{"op": "figure.size", "ref": "f", "w": 90, "h": 178}]
         for ax in payload["axes"]:
@@ -1524,9 +1673,14 @@ def test_plain_grid_reports_minimum_width_after_measured_tick_overlap(licensed, 
             solver=solver,
             fix_spec=False,
         )
-    assert "min_width_mm" not in seen[0]["axes"][0]
-    assert seen[1]["axes"][0]["min_width_mm"] > 27
-    assert "min_width_mm" not in seen[1]["axes"][1]
+    assert len(seen) == (1 if existing else 2)
+    if not existing:
+        assert "min_width_mm" not in seen[0]["axes"][0]
+        if opposed:
+            assert [ax["col_class"] for ax in seen[0]["axes"]] == [1, 1, 0, 0]
+    assert seen[-1]["axes"][0]["min_width_mm"] > 27
+    assert all("min_width_mm" not in ax for ax in seen[-1]["axes"][1:])
+    assert len({ax["col_class"] for ax in seen[-1]["axes"]}) == 1
 
 
 @pytest.mark.parametrize("delta,expected", [(0.0, 2), (0.002, 3)])

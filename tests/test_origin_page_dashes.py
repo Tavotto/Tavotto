@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import collections
+import re
 from pathlib import Path
 
 import pytest
@@ -77,6 +79,22 @@ def test_a_saved_copy_reopens_with_the_dashes_that_were_drawn(project, name, pag
         file=again["id"],
     )
     assert hot["svg"] == cold["svg"]
+
+
+def test_all_three_ternary_grids_share_the_page_dashes(project):
+    # 原生 Origin 600 dpi 导出里三个方向的次网格同为划 17、空 15 个页面单位。
+    client, _ = project
+    response = client.post(
+        "/api/assets/import?name=Ternary0at1node.opju&page=Graph1",
+        data=_bytes("Ternary0at1node"),
+    )
+    assert response.status_code == 201, response.get_json()
+    imported = response.get_json()["imported_chart"]
+    svg = _render(client, imported["chart"], imported["overrides"], file=response.get_json()["id"])[
+        "svg"
+    ]
+    dashes = re.findall(r"stroke-dasharray: ([0-9][^;\"]*)", svg)
+    assert collections.Counter(dashes) == {"2.04,1.8": 12}
 
 
 def test_projected_pages_keep_opening_without_a_planar_grid_pen():

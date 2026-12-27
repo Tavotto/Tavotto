@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from support.origin_http import post_origin_copy, read_origin_copy
+from support.origin_http import noted_origin_copy, post_origin_copy, read_origin_copy
 from tavotto.engine import opju, originchart, originpack, originwrite
 from test_chart_native_api import _render, project as _native_project
 
@@ -70,8 +70,7 @@ def test_names_that_origin_would_wrap_are_refused(project, name):
     client, _ = project
     file, opened = _open(client, SAMPLE.read_bytes(), "key")
     response = _save(client, file, opened, [dict(gid=TEXT, prop="text", value=name)])
-    assert response.status_code == 409, response.get_json()
-    assert response.get_json()["params"]["reasons"] == ["origin_key_wrapped_name"]
+    noted_origin_copy(response, (TEXT, "text", "unsupported"))
 
 
 @pytest.mark.parametrize("tenths", [900, -300, 0])
