@@ -6032,6 +6032,23 @@ def _replay_may_run(root: str, script: str, asset_ids: list[str]) -> bool:
     )
 
 
+def _replay_digest(path: Path, state) -> str | None:
+    """项目外的依赖再带一份内容摘要（大文件只靠状态）：Windows 上 `ctime` 是创建时间，只比状态会漏掉
+    保留了大小与时间戳的改写。"""
+    if state is None or state[0] > engine_figcapture.INPUT_OBSERVER_HASH_LIMIT:
+        return None
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _replay_unchanged(path: Path, recorded) -> bool:
+    state, digest = recorded
+    now = _replay_file_state(path)
+    try:
+        return now == state and (digest is None or _replay_digest(path, now) == digest)
+    except OSError:  # 读不了就当变了；异常文字里带绝对路径，不往外抛
+        return False
+
+
 def _replay_file_state(path: Path):
     try:
         stat = path.stat()
@@ -6052,7 +6069,7 @@ class _ReplayHolder:
     def __init__(self) -> None:
         self.key = None
         self.worker = None
-        self.stamp = None  # {相对路径: 文件状态}；None = 核不了依赖，不复用
+        self.stamp = None  # {路径: (文件状态, 摘要)}；None = 看不全依赖，不复用
         self.failed: dict = {}
         self._job = None
         self._root = ""
@@ -6095,7 +6112,7 @@ class _ReplayHolder:
         return (
             self.stamp is not None
             and self.worker.alive()
-            and all(_replay_file_state(base / rel) == v for rel, v in self.stamp.items())
+            and all(_replay_unchanged(base / rel, v) for rel, v in self.stamp.items())
         )
 
     def take(self, job, key, root: str, script: str, spawn):
@@ -6117,7 +6134,7 @@ class _ReplayHolder:
             self._epoch = engine_pool.parked_epoch()
             parked = engine_pool.take_parked(key)
             if parked is None:
-                before = _replay_file_state(base / script_rel)
+                before, started = _replay_file_state(base / script_rel), time.time_ns()
                 worker = spawn()
             else:
                 worker, self.stamp = parked
@@ -6137,18 +6154,20 @@ class _ReplayHolder:
             if isinstance(exc, engine_pool.WorkerError) and not job.cancelled:
                 self.failed[key] = (before, exc)
             raise
-        self.stamp = self._dependencies(worker, base, script, script_rel, before)
+        self.stamp = self._dependencies(worker, base, script, script_rel, before, started)
         return worker
 
     @staticmethod
-    def _dependencies(worker, base: Path, script: str, script_rel: str, before):
-        """这次运行依赖的文件此刻的状态：脚本、import 到的项目内模块、读到的数据、写死的相对路径
-        （当时不在的也记，后来出现就算变了）。观察清单被截断、或运行途中就变过（对不上 worker 自报的
-        摘要）回 None。"""
+    def _dependencies(worker, base: Path, script: str, script_rel: str, before, started_ns):
+        """这次运行依赖的东西此刻的状态：脚本、import 到的模块、读过与列过的路径（项目内外）、写死的
+        相对路径（当时不在的也记，后来出现就算变了）。**看不全就回 None，不给下一张图复用**：起了子进程、
+        连过网络、载入了在 C 层读文件的库、清单被截断、worker 没报，或运行途中就变过。"""
         try:
             receipt = _execution_receipt(worker, script)
             inputs = receipt.inputs or {}
-            if inputs.get("truncated"):
+            seen = getattr(worker, "last_build_replay_inputs", None)
+            if seen is None or seen.get("blind") or inputs.get("truncated"):
+                LOG.info("replay worker not reusable: %s: %s", script, seen and seen.get("blind"))
                 return None
             observed = dict(receipt.observed_files())
             observed.update((m["path"], m.get("sha256")) for m in inputs.get("local_modules") or [])
@@ -6162,16 +6181,37 @@ class _ReplayHolder:
                 script_rel,
                 *observed,
                 *(binding.get("expected") or {}),
-                *(str(literal_base / lit) for lit in binding.get("missing") or []),
+                *(
+                    str(literal_base / lit)
+                    for key in ("missing", "outside")
+                    for lit in binding.get(key) or []
+                ),
             }
-            stamp = {rel: _replay_file_state(base / rel) for rel in paths}
+            stamp = {rel: (_replay_file_state(base / rel), None) for rel in paths}
             for rel, digest in observed.items():
                 if digest and hashlib.sha256((base / rel).read_bytes()).hexdigest() != digest:
                     return None
+            project = base.resolve()
+            own = Path(worker.base).resolve()
+            for name in seen.get("paths") or []:
+                path = Path(name)
+                if path.is_relative_to(own):
+                    continue  # 这个一次性 worker 自己的沙盒与产物目录
+                state = _replay_file_state(path)
+                digest = None
+                if path.is_file():
+                    # 这次运行开始之后动过就不算数：审计清单没有读那一刻的摘要可对（项目副本运行时读的是
+                    # 起会话那一刻的副本，原件之后的改动只有这里认得出）
+                    if state[1] >= started_ns:
+                        return None
+                    if not path.is_relative_to(project):
+                        digest = _replay_digest(path, state)
+                stamp[name] = (state, digest)
         except (OSError, ValueError) as exc:
-            LOG.info("replay dependencies unreadable: %s: %s", script, exc)
+            # 只记异常类型：`OSError` 的文字里带绝对路径
+            LOG.info("replay dependencies unreadable: %s: %s", script, type(exc).__name__)
             return None
-        return stamp if stamp[script_rel] == before else None
+        return stamp if stamp[script_rel][0] == before else None
 
 
 _JOB_REPLAY: contextvars.ContextVar[_ReplayHolder | None] = contextvars.ContextVar(
@@ -18726,7 +18766,7 @@ def api_pro_quick_layout_plan():
     try:
         if len(panels) == 1:
             # 作用范围里只有一张可排的图：同一个按钮做「图内排版」（ADR 0199 §十二）。
-            # 它有没有 ≥ 2 个主坐标轴要先渲出 B0 才知道（前端此刻不一定有精确 manifest），不够就回 too_few
+            # 先渲出 B0 再区分单主轴与组图，没有可排的主轴才回 too_few。
             out = engine_quicklayout.plan_figure(
                 panels[0],
                 fixed=fixed,

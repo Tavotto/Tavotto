@@ -206,7 +206,9 @@ order: 210
     原来的 `eps_needs_live_figure`；只影响 EPS。native / R 图绝不替用户执行（runtime 素材与磁盘原件同过 `_replay_may_run`；磁盘原件看同一张图的物化描述符档位）。一次性 worker 不进池、不登记执行账本
     （不挤掉开着的图，不让别的面板的保存版本失效），全局同一时刻最多一个（与 SVG 配对共用 `_replay_session`），作业取消时硬杀（结束前持续补杀）。
     同一作业里 `pool.execution_identity` 相同就复用那一个（脚本、import 到的项目内模块、数据变了另起，跑不成的不重跑；
-    起会话新增维度要同步进 `execution_identity`），
+    起会话新增维度要同步进 `execution_identity`）。**看不全就不复用**（`_dependencies` 回 None）：worker 经审计钩子报
+    读过 / 列过的全部路径（`InputObserver.replay_inputs`，项目外的记状态 + 摘要），起子进程、连网络、载入 C 层读文件的库、
+    清单截断一律算看不全。仍看不到：清单外的自写 C 扩展直接 `fopen`、只探存在性而不打开的动态路径、时间与随机数。
     作业结束后闲置留在池里（`pool.park_one_shot`，最多一个、不持锁、`ONESHOT_LINGER` 30 秒），下一个同键的作业接手
     （界面「单独导出」一张图一个作业）；取用前照样核依赖与环境代。换键、到期、内存紧、项目关闭 / 会话作废 /
     进程退出（`pool.close_parked`）即关；取消或失败的作业不留。

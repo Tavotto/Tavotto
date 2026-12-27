@@ -692,7 +692,12 @@ def test_diff_collected_runtime_checks_flattened_link_contents(tmp_path):
     assert brt.diff_collected_runtime(src, dst) == []
 
     (dst / "bin" / "python3").write_bytes(b"\xcf\xfa\xed\xfe tampered!!")
-    (dst / "lib" / "dir-link" / "data.txt").write_text("v2", encoding="utf-8")
+    data = dst / "lib" / "dir-link" / "data.txt"
+    before = data.stat()
+    data.write_text("v2", encoding="utf-8")
+    # 同长度、同修改时间的改写也要认出来（快机器上两次写入会落在同一个时间戳刻度里）
+    assert data.stat().st_size == before.st_size
+    os.utime(data, ns=(before.st_atime_ns, before.st_mtime_ns))
     (dst / "lib" / "dir-link" / "extra.dylib").write_bytes(b"x")
     assert brt.diff_collected_runtime(src, dst) == [
         os.path.join("bin", "python3") + "（字节不同）",

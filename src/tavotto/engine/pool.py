@@ -3505,6 +3505,10 @@ def _store_build_metadata(
 
 
 def _remember_build_response(worker, response: dict) -> None:
+    # `replay_inputs` 是脚本读过的绝对路径（含项目外、用户目录）：只给导出重放判依赖用，从回包里**取走**，
+    # 不进回包的任何读者（与 `external_modules` 同一纪律）。没带 = 当作看不全
+    seen = response.pop("replay_inputs", None)
+    worker.last_build_replay_inputs = seen if isinstance(seen, dict) else None
     if "captured_inputs" not in response:
         _store_build_metadata(worker, response)
         return

@@ -421,7 +421,7 @@ def test_nightly_runs_the_short_browser_recovery_on_the_bundled_runtime():
     }
 
 
-def test_release_and_weekly_qualify_on_one_runner_in_one_continuous_session():
+def test_only_weekly_runs_the_long_session_on_one_runner():
     import shlex
 
     import yaml
@@ -431,8 +431,9 @@ def test_release_and_weekly_qualify_on_one_runner_in_one_continuous_session():
     # 竞价机只接一个 job。拆出第二个 job 会等到已退役的常驻机。
     assert set(jobs) == {"qualify"}
     job = jobs["qualify"]
-    gate = "inputs.mode == 'weekly' || inputs.mode == 'release'"
-    assert job["timeout-minutes"] == "${{ (" + gate + ") && 750 || 180 }}"
+    # 发版不等长测（维护者 2026-12-27）：release 再混进这个条件就红。
+    gate = "inputs.mode == 'weekly'"
+    assert job["timeout-minutes"] == "${{ " + gate + " && 750 || 180 }}"
     assert not job.get("continue-on-error")
     assert job["env"]["TARGET_SHA"] == "${{ inputs.sha }}"
     steps = job["steps"]

@@ -9,6 +9,7 @@ import os
 import shutil
 import sys
 import threading
+import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from types import SimpleNamespace
@@ -3241,7 +3242,9 @@ def test_evicted_sibling_export_and_saved_version_of_the_same_script(project, fo
         encoding="utf-8",
     )
     registry = root / "tavotto_registry.json"
-    registry.write_text(registry.read_text().replace('["F"]', '["F", "G"]'))
+    registry.write_text(
+        registry.read_text(encoding="utf-8").replace('["F"]', '["F", "G"]'), encoding="utf-8"
+    )
     saved_figure = run_script(client)
     other = figcapture.runtime_asset_id("plot.py", "G")
     patches = [{"gid": "axes_0.lines_0", "prop": "color", "value": "red"}]
@@ -3298,9 +3301,9 @@ def test_canvas_svg_gap_names_the_figure_that_really_has_it(project, monkeypatch
         CUSTOM_CANVAS_SCRIPT.replace("F.pdf", "H.pdf"), encoding="utf-8"
     )
     registry = root / "tavotto_registry.json"
-    value = json.loads(registry.read_text())
+    value = json.loads(registry.read_text(encoding="utf-8"))
     value["scripts"]["custom.py"] = {**value["scripts"]["plot.py"], "stems": ["H"]}
-    registry.write_text(json.dumps(value))
+    registry.write_text(json.dumps(value), encoding="utf-8")
     evicted = run_script(client)
     pool.shutdown_all(figures_dir=str(root), wait=True)
     probed = client.post("/api/registry/probe", json={"script": "custom.py"})
@@ -3391,7 +3394,7 @@ def test_svg_never_starts_an_r_native_figure_again(project, monkeypatch):
         continued = client.post(f"/api/native/sessions/{sid}/continue")
         assert continued.status_code == 200, continued.get_json()
         assert session.wait_for_state(nativesession.TERMINAL_STATES, timeout=60)
-        runs = (root / "runs.log").read_text()
+        runs = (root / "runs.log").read_text(encoding="utf-8")
         assert runs == "run\n"
         for scope in ("original", "canvas"):
             results = []
@@ -3401,7 +3404,11 @@ def test_svg_never_starts_an_r_native_figure_again(project, monkeypatch):
                     json=spec(figure, scope=scope, formats=formats, patches=patches),
                 ).get_json()
                 results.append((body["status"], body.get("code")))
-                assert (root / "runs.log").read_text() == runs, (scope, formats, body)
+                assert (root / "runs.log").read_text(encoding="utf-8") == runs, (
+                    scope,
+                    formats,
+                    body,
+                )
             assert results[0] == results[1], results
     finally:
         nativesession.REGISTRY.shutdown_all()
@@ -3425,9 +3432,9 @@ def _two_stem_project(client, root):
     (root / "data.json").write_text('{"offset": 0}', encoding="utf-8")
     (root / "plot.py").write_text(MULTI_STEM_SCRIPT, encoding="utf-8")
     registry = root / "tavotto_registry.json"
-    value = json.loads(registry.read_text())
+    value = json.loads(registry.read_text(encoding="utf-8"))
     value["scripts"]["plot.py"]["stems"] = ["F", "G"]
-    registry.write_text(json.dumps(value))
+    registry.write_text(json.dumps(value), encoding="utf-8")
     source = run_script(client)
     pool.shutdown_all(figures_dir=str(root), wait=True)
     return source, figcapture.runtime_asset_id("plot.py", "G")
@@ -3501,9 +3508,9 @@ def test_replay_worker_of_another_script_replaces_the_current_one(project):
     first, _ = _two_stem_project(client, root)
     (root / "other.py").write_text(SCRIPT.replace("F.pdf", "H.pdf"), encoding="utf-8")
     registry = root / "tavotto_registry.json"
-    value = json.loads(registry.read_text())
+    value = json.loads(registry.read_text(encoding="utf-8"))
     value["scripts"]["other.py"] = {**value["scripts"]["plot.py"], "stems": ["H"]}
-    registry.write_text(json.dumps(value))
+    registry.write_text(json.dumps(value), encoding="utf-8")
     assert client.post("/api/registry/probe", json={"script": "other.py"}).status_code == 200
     pool.shutdown_all(figures_dir=str(root), wait=True)
     with m._replay_scope():
@@ -3673,9 +3680,9 @@ def _change_environment(root, monkeypatch):
 
 def _change_entry(root, monkeypatch):
     path = root / "tavotto_registry.json"
-    value = json.loads(path.read_text())
+    value = json.loads(path.read_text(encoding="utf-8"))
     value["scripts"]["plot.py"]["entry"] = "other"
-    path.write_text(json.dumps(value))
+    path.write_text(json.dumps(value), encoding="utf-8")
     m.reset_projects()
     m.open_project(str(root))
 
@@ -3736,7 +3743,7 @@ def test_a_pending_style_change_never_runs_a_disk_figures_script(project, monkey
     (root / "F.pdf").write_bytes(b"%PDF-1.4\n")
     journal = scriptstyle._journal_for(root.resolve(), "plot.py")
     journal.parent.mkdir(parents=True, exist_ok=True)
-    journal.write_text("{}")
+    journal.write_text("{}", encoding="utf-8")
     started = _one_shot_spy(monkeypatch)
     monkeypatch.setattr(pool, "get", lambda *a, **k: pytest.fail("ran a refused script"))
     patches = [{"gid": "axes_0.lines_0", "prop": "color", "value": "red"}]
@@ -3799,3 +3806,106 @@ def test_an_expiry_thread_that_cannot_start_leaves_no_parked_worker(project, roo
     assert body["status"] == "done", body
     assert len(started) == 1 and not started[0].alive()
     assert pool._parked is None and not m._REPLAY_LOCK.locked()
+
+
+def _unseen_project(client, root, body):
+    (root / "plot.py").write_text(
+        "import matplotlib.pyplot as plt\n\ndef main():\n"
+        "    fig, ax = plt.subplots(figsize=(3, 2))\n"
+        + "".join(f"    {line}\n" for line in body.split("\n"))
+        + '    ax.plot([0, 1], [0, 1])\n    fig.savefig("F.pdf")\n',
+        encoding="utf-8",
+    )
+    source = run_script(client)
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    return source
+
+
+@pytest.mark.parametrize("how", ["absolute", "relative", "os_open", "listing", "module"])
+def test_replay_worker_is_not_reused_after_an_input_outside_the_project_changes(
+    project, tmp_path, how
+):
+    client, root = project
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    data = shared / "data.csv"
+    data.write_text("1\n", encoding="utf-8")
+    (shared / "outside_helper.py").write_text("SHIFT = 1\n", encoding="utf-8")
+    body = {
+        "absolute": f"open({str(data)!r}).read()",
+        "relative": 'open("../shared/data.csv").read()',
+        "os_open": f"import os\nos.close(os.open({str(data)!r}, os.O_RDONLY))",
+        "listing": f"import os\nos.listdir({str(shared)!r})",
+        "module": f"import sys\nsys.path.append({str(shared)!r})\nimport outside_helper",
+    }[how]
+    if how == "relative":
+        # 沙盒的只读回退不出项目：相对路径读到项目外只在「脚本目录里运行」时成立
+        workdir.set_mode(root, workdir.MODE_PROJECT)
+    source = _unseen_project(client, root, body)
+    old = time.time() - 60
+    for path in shared.iterdir():
+        os.utime(path, (old, old))
+    with m._replay_scope():
+        worker = _replay_take(source)
+        assert _replay_take(source) is worker
+        if how == "listing":
+            (shared / "new.csv").write_text("2\n", encoding="utf-8")
+        else:
+            target = shared / "outside_helper.py" if how == "module" else data
+            target.write_text("SHIFT = 222\n", encoding="utf-8")
+        assert _replay_take(source) is not worker
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        'import subprocess, sys\nsubprocess.run([sys.executable, "-c", ""])',
+        'import socket\ntry:\n    socket.getaddrinfo("localhost", 80)\nexcept OSError:\n    pass',
+        "import h5py",
+    ],
+    ids=["subprocess", "network", "native_io"],
+)
+def test_replay_worker_is_not_reused_when_an_input_cannot_be_checked(project, body):
+    client, root = project
+    # 不装 h5py 也要能测「载入了 C 层读文件的库」这条
+    (root / "h5py.py").write_text("", encoding="utf-8")
+    source = _unseen_project(client, root, body)
+    with m._replay_scope():
+        worker = _replay_take(source)
+        assert _replay_take(source) is not worker
+        assert not worker.alive()
+
+
+@pytest.mark.parametrize("copy", [False, True], ids=["in_place", "project_copy"])
+def test_build_replies_carry_no_paths_and_project_data_is_still_checked(
+    project, tmp_path, monkeypatch, copy
+):
+    """脚本读过的绝对路径只留在引擎里；在项目副本里运行时依赖照样认得出项目里的改动。"""
+    client, root = project
+    if copy:
+        monkeypatch.setenv("TAVOTTO_PROJECT_COPY", "1")
+    outside = tmp_path / "shared.csv"
+    outside.write_text("1\n", encoding="utf-8")
+    (root / "data.json").write_text('{"offset": 0}', encoding="utf-8")
+    source = _unseen_project(
+        client, root, f'open("data.json").read()\nopen({str(outside)!r}).read()'
+    )
+    replies = []
+    real = pool._remember_build_response
+
+    def remember(worker, response):
+        real(worker, response)
+        replies.append(json.dumps(response, ensure_ascii=False))
+
+    monkeypatch.setattr(pool, "_remember_build_response", remember)
+    old = time.time() - 60
+    for path in (outside, root / "data.json"):
+        os.utime(path, (old, old))
+    with m._replay_scope():
+        worker = _replay_take(source)
+        assert (worker.replica is not None) is copy
+        assert _replay_take(source) is worker
+        (root / "data.json").write_text('{"offset": 5}', encoding="utf-8")
+        assert _replay_take(source) is not worker
+    assert replies
+    assert all("replay_inputs" not in reply and "shared.csv" not in reply for reply in replies)
