@@ -2502,7 +2502,10 @@ def stack_x_name(xs, summary=None) -> str:
     """每两列是一组 x / y 转成长表后横轴列的名字：几个横轴列去掉重复序号后同名（`strain_1`、`strain_2` → `strain`）就用它，结尾的几个词相同
     （`WT · Time (s)`、`KO · Time (s)` → `Time (s)`）就用那几个词，否则 `x`。"""
     if xs and all(_INDEXED_AXIS.fullmatch(c) for c in xs):
-        return xs[0][0].lower()
+        # 各列单位都认得出且一致才写在轴名上；有一列没写就不写（`x[1] (s)`、`x[2] (s)` → `x (s)`）
+        units = {adf.column_unit(c, summary) for c in xs}
+        shown = adf.unit_shown(xs, summary) if len(units) == 1 and None not in units else ""
+        return f"{xs[0][0].lower()} ({shown})" if shown else xs[0][0].lower()
     if (layered := conventions.common_leaf(xs)) is not None:
         return layered
     if (repeated := conventions.repeated_axis(xs)) is not None:
