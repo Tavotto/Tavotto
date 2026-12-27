@@ -22,9 +22,13 @@ from tavotto.engine import (
     patchspec,
     pool,
     project_watch,
+    runconfig,
+    runenv,
     runtimeasset,
+    scriptstyle,
     svgstore,
     svgtextstore,
+    workdir,
 )
 
 SCRIPT = """import matplotlib.pyplot as plt
@@ -3508,3 +3512,108 @@ def test_a_script_that_fails_is_not_run_again_for_the_next_figure(project, monke
             with pytest.raises(pool.WorkerError):
                 _take(source)
     assert len(started) == 1 and not m._REPLAY_LOCK.locked()
+
+
+HELPER_SCRIPT = """import json
+import matplotlib.pyplot as plt
+import helper
+
+def main():
+    offset = json.load(open("data.json"))["offset"] + helper.SHIFT
+    fig, ax = plt.subplots(figsize=(3, 2))
+    ax.plot([0, 1], [offset, offset + 1])
+    fig.savefig("F.pdf")
+
+def other():
+    main()
+"""
+
+
+def _replay_take(source):
+    job = SimpleNamespace(cancelled=False, check_cancelled=lambda: None)
+    with m._replay_session(job, source) as session:
+        return session[0]
+
+
+def _change_helper(root, monkeypatch):
+    (root / "helper.py").write_text("SHIFT = 20\n", encoding="utf-8")
+
+
+def _change_environment(root, monkeypatch):
+    runenv.write(root, runenv.clean(set_vars={"DATASET": "b"}))
+
+
+def _change_entry(root, monkeypatch):
+    path = root / "tavotto_registry.json"
+    value = json.loads(path.read_text())
+    value["scripts"]["plot.py"]["entry"] = "other"
+    path.write_text(json.dumps(value))
+    m.reset_projects()
+    m.open_project(str(root))
+
+
+def _change_arguments(root, monkeypatch):
+    config = runconfig.put(root, "plot.py", ["--dataset", "b"])
+    runconfig.set_default(root, "plot.py", config.id)
+
+
+def _change_data(root, monkeypatch):
+    (root / "data.json").write_text('{"offset": 5}', encoding="utf-8")
+
+
+def _change_interpreter(root, monkeypatch):
+    python, _ = pool.resolve_worker_python(str(root), script="plot.py")
+    monkeypatch.setattr(pool, "resolve_worker_python", lambda *a, **k: (python, "system"))
+
+
+def _change_sandbox(root, monkeypatch):
+    workdir.set_mode(root, workdir.MODE_PROJECT)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        _change_helper,
+        _change_environment,
+        _change_entry,
+        _change_arguments,
+        _change_data,
+        _change_interpreter,
+        _change_sandbox,
+    ],
+    ids=lambda f: f.__name__.removeprefix("_change_"),
+)
+def test_replay_worker_is_not_reused_once_the_figure_is_stale(project, monkeypatch, change):
+    client, root = project
+    (root / "helper.py").write_text("SHIFT = 1\n", encoding="utf-8")
+    (root / "data.json").write_text('{"offset": 0}', encoding="utf-8")
+    (root / "plot.py").write_text(HELPER_SCRIPT, encoding="utf-8")
+    run_script(client)
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    # 磁盘原件：运行配置是项目此刻的默认（runtime 素材的配置冻结在 id 里）
+    (root / "F.pdf").write_bytes(b"%PDF-1.4\n")
+    with m._replay_scope():
+        worker = _replay_take("F.pdf")
+        assert _replay_take("F.pdf") is worker
+        change(root, monkeypatch)
+        assert _replay_take("F.pdf") is not worker
+        assert not worker.alive()
+
+
+@pytest.mark.parametrize("formats", [("pdf",), ("pdf", "png", "svg")])
+def test_a_pending_style_change_never_runs_a_disk_figures_script(project, monkeypatch, formats):
+    client, root = project
+    run_script(client)
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    (root / "F.pdf").write_bytes(b"%PDF-1.4\n")
+    journal = scriptstyle._journal_for(root.resolve(), "plot.py")
+    journal.parent.mkdir(parents=True, exist_ok=True)
+    journal.write_text("{}")
+    started = _one_shot_spy(monkeypatch)
+    monkeypatch.setattr(pool, "get", lambda *a, **k: pytest.fail("ran a refused script"))
+    patches = [{"gid": "axes_0.lines_0", "prop": "color", "value": "red"}]
+    body = client.post(
+        "/api/export", json=spec("F.pdf", scope="original", formats=formats, patches=patches)
+    ).get_json()
+    assert body["status"] == "failed" and "awaiting recovery" in json.dumps(body), body
+    assert not started
