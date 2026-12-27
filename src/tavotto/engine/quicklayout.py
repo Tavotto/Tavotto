@@ -25,6 +25,7 @@ from typing import Callable
 from . import (
     interference,
     layoutdemand,
+    layoutfonts,
     layoutintent,
     license as engine_license,
     preflight as preflight_mod,
@@ -147,6 +148,8 @@ class Panel:
     projection_failed: set = field(default_factory=set)
     #: 等比组图在外层改图幅之前，各主轴绘图区的实际宽高（mm）。
     initial_plots: dict[str, tuple[float, float]] = field(default_factory=dict)
+    # 只差轴文字边距的小图，等整版排好后按实测复查。
+    pending_margin: tuple[dict, list[tuple[str, str]]] | None = None
 
 
 def licensed() -> bool:
@@ -389,10 +392,10 @@ def _adopt_render(p: Panel, resp: dict) -> None:
 # 大图幅先等比缩小（ADR 0199，2026-12-25 修订）
 # ---------------------------------------------------------------------------
 #: 缩小后正文字号（各文字字号的中位数）停在这里，不再往下缩
-DOWNSCALE_FONT_PT = 7.0
+DOWNSCALE_FONT_PT = layoutfonts.BODY_PT
 #: 单个文字缩小后的下限（原来就更小的不放大）：再小读不清，也躲开 matplotlib 3.11 用 macOS 自带 Helvetica
 #: 画极小字时的「failed to load glyph」
-DOWNSCALE_MIN_FONT_PT = 6.0
+DOWNSCALE_MIN_FONT_PT = layoutfonts.MIN_PT
 #: 只差这么一点就不动（正常图幅的图照旧，不碰用户的字号线宽）
 DOWNSCALE_MIN = 0.85
 #: 以 pt 计、要跟着图幅一起缩的属性：角色 → 属性。图例内部的间距是字号的倍数，跟着字号走，不列
@@ -1334,7 +1337,73 @@ def _looks_same(p: Panel, before: dict | None) -> bool:
     )
 
 
-def _spec_fix(p: Panel, profile: dict) -> None:
+def _match_axis_fonts(panels: list[Panel], profile: dict) -> dict[str, dict[str, float]]:
+    protected = {
+        p.key
+        for p in panels
+        if any(
+            x.get("prop") in ("fontsize", "tick_fontsize", "title_fontsize")
+            for x in (*p.base, *p.patches)
+        )
+    }
+    inputs = {p.key: (p.manifest or {}, _main_axes(p.manifest or {})) for p in panels}
+    return layoutfonts.match(inputs, profile, protected)
+
+
+def _spec_with_fonts(p: Panel, profile: dict, targets: dict, had: dict) -> None:
+    """和第一轮规范修正共用一次重画。热态没有落实、引入新冲突时恢复原来的修正。"""
+    if not targets:
+        _spec_fix(p, profile)
+        return
+    previous = p.patches
+    p.patches = previous + [{"gid": k, "prop": "fontsize", "value": v} for k, v in targets.items()]
+    _spec_fix(p, profile)
+    if (
+        p.specfix_ok
+        and layoutfonts.applied(p.manifest or {}, targets)
+        and not _fresh(_clashes(p.manifest), had)
+    ):
+        return
+    p.patches = previous
+    _spec_fix(p, profile)
+
+
+def _margin_targets(manifest: dict, profile: dict) -> list[tuple[str, str]]:
+    """第一轮只改图幅。简单图的轴文字暂时放不下，可等第二轮一起摆轴。"""
+    axes = _main_axes(manifest)
+    if len(axes) != 1 or axes[0].get("position_locked"):
+        return []
+    axis = axes[0]["gid"]
+    labels = set()
+    for el in manifest.get("elements") or ():
+        role = el.get("role")
+        if role in ("legend", "colorbar", "axes3d", "text", "title"):
+            return []
+        if role == "axes" and el["gid"] != axis:
+            return []
+        if role in ("axis_label", "ticklabel") and interference.owner_axes(el["gid"]) == axis:
+            labels.add(el["gid"])
+    targets = specfix.select(specfix.all_issues(manifest, profile, 1.0), None)
+    if all(rule == "element-outside-figure" and gid in labels for rule, gid in targets):
+        return targets
+    return []
+
+
+def _check_margin(p: Panel, profile: dict) -> bool:
+    if not p.pending_margin:
+        return False
+    # 复用规范修正本来的判据，核查最后一次重画。旧组件没挪、仍出界或有新冲突
+    # 都不算修成。这里不再落任何覆盖，整页对齐、碰撞与边距也已经逐轮检查过。
+    contract, targets = p.pending_margin
+    result = specfix.verdict(
+        contract, p.manifest or {}, profile, scale=1.0, targets=targets, patches=p.patches
+    )
+    p.specfix_ok = bool(result.get("ok"))
+    p.pending_margin = None
+    return p.specfix_ok
+
+
+def _spec_fix(p: Panel, profile: dict, *, wait_for_axis=False) -> None:
     """改过图幅之后按规范修（scale = 1：图框与图幅等大），复用 specfix，不另写判据（ADR 0199 §二）。
 
     specfix 一次修整张图，任何一条冲突就整张不改。整张没修成时退一步按规则逐组修——与用户在问题面板里
@@ -1356,6 +1425,23 @@ def _spec_fix(p: Panel, profile: dict) -> None:
     def run(only):
         return specfix.transaction(current, p.patches, 1.0, profile, only)
 
+    p.pending_margin = None
+    if (
+        wait_for_axis
+        and not p.equal_aspect
+        and all(x.get("gid") == "figure" and x.get("prop") == "size_mm" for x in p.patches)
+    ):
+        # 只量一次。若还有字号、线宽等待修项，常规事务也从同一个干净的热态开始。
+        response = current(p.patches)
+        _adopt_render(p, response)
+        measured = response["manifest"]
+        if targets := _margin_targets(measured, profile):
+            contract = specfix.build_contract(
+                measured, profile, scale=1.0, base_patches=p.patches, planned=[]
+            )
+            p.pending_margin = (contract, targets)
+            p.specfix_ok = None
+            return
     out = run(None)
     if out.get("ok") and isinstance(out.get("patches"), list):
         p.patches = list(out["patches"])
@@ -2017,6 +2103,7 @@ def plan(
     profile: dict,
     label_pt: float,
     fix_spec: bool = True,
+    match_axis_text: bool = False,
     columns: int | None = None,
     canvas: str = "fit",
     ratios: dict | None = None,
@@ -2139,6 +2226,7 @@ def plan(
     def first_render(p: Panel) -> set[str]:
         phase_of[id(p)] = "b0"
         p.patches = list(p.base)
+        p.pending_margin = None
         _render(p, p.patches)
         had[p.key] = _clashes(p.manifest)
         original[p.key] = p.manifest
@@ -2166,6 +2254,7 @@ def plan(
     )
     own_labels = {p.key for p in panels if _has_own_labels(p.manifest)}
     needs = _space_needs(original) if source_plots else {}
+    font_targets = _match_axis_fonts(panels, profile) if fix_spec and match_axis_text else {}
 
     # 一张含等比例轴的组图占了整行时，外层只会按原始宽高比缩放，可能挤掉
     # 多排坐标轴之间的刻度和序号。只在自动适应内容时允许它按需回报高度。
@@ -2282,10 +2371,14 @@ def plan(
             def advance(p: Panel, rnd: int = rnd) -> set[str]:
                 changed: set[str] = set()
 
-                def spec_fix() -> None:
+                def spec_fix(*, initial=False) -> None:
                     phase_of[id(p)] = "spec"
                     before = {(x.get("gid"), x.get("prop")): x.get("value") for x in p.patches}
-                    _spec_fix(p, profile)
+                    targets = font_targets.get(p.key) if initial else None
+                    if initial and not targets and needs.get(p.key, 5) <= 2:
+                        _spec_fix(p, profile, wait_for_axis=True)
+                    else:
+                        _spec_with_fonts(p, profile, targets or {}, had[p.key])
                     for x in p.patches:
                         k = (x.get("gid"), x.get("prop"))
                         if k not in before or before[k] != x.get("value"):
@@ -2296,7 +2389,7 @@ def plan(
                 if verified.get(p.key) == p.patches:
                     return changed
                 if rnd == 1 and do_spec:
-                    spec_fix()
+                    spec_fix(initial=True)
                 else:
                     phase_of[id(p)] = f"round{rnd}"
                     _render(p, p.patches)
@@ -2642,6 +2735,9 @@ def plan(
         for p in panels:
             p.box = [p.box[0], round(p.box[1] + down, 4), *p.box[2:]]
         labels = [{**x, "y": round(x["y"] + down, 3)} for x in labels]
+    for p in panels:
+        if _check_margin(p, profile):
+            spec_changed.add("other")
     notes = [{"code": "columns_reduced", "ref": "", "count": reduced}] if reduced else []
     notes += [{"code": "equal_aspect", "ref": p.key} for p in panels if p.equal_aspect]
     # 免费的「按期刊修正」自己判了不改（比如字号提上去图例会压住数据）：照实说，不绕过它的判断

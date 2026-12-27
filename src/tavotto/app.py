@@ -17911,6 +17911,7 @@ def api_pro_quick_layout_plan():
     """一键排版（ADR 0199，高级功能 `quick-layout`）。**只算不写**，照 `/api/engine/specfix`：
 
     请求：`{panels: [{key, id, patches, box}], fixed: [{key, box}], page: {w, h, margin}, target, gap_mm, profile, label_pt, fix_spec, columns?, canvas: keep|fit, ratios?: {cols, rows}, intent?: {order?, compare?, emphasis?}}`（`intent` = 多图排版助手的意图，面板用 key，ADR 0235；回包多一个 `intent: {applied, tier, reason?, dropped?}`）。成功时另回 `grid`（行列、每张图的格子、比例），前端画分隔线用。
+    `match_axis_text: true` 配合规范修正，允许多图排版协调不同脚本的坐标字号。未开启时不做跨图调整。
     只有一张可排的图时做图内排版（`engine_quicklayout.plan_figure`，ADR 0199 §十二）：回的形状相同，另带 `mode: "figure"`、`grid: null`。
     `fixed[]` 可带 `id` / `patches`（那张图可能自带序号，渲一次读出来，不改它），`page_labels: [{text, x, y}]` = 画布上的「(a)」形文字：
     两样只用来知道哪些字母已被占用，新编的序号跳过它们。
@@ -18071,6 +18072,7 @@ def api_pro_quick_layout_plan():
                 profile=profile,
                 label_pt=label_pt,
                 fix_spec=body.get("fix_spec") is not False,
+                match_axis_text=body.get("match_axis_text") is True,
                 columns=int(body["columns"])
                 if isinstance(body.get("columns"), int)
                 and not isinstance(body.get("columns"), bool)

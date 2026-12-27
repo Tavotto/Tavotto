@@ -294,6 +294,92 @@ def licensed(monkeypatch):
     monkeypatch.setattr(quicklayout, "target_width", lambda *_a: 150.0)
 
 
+@pytest.mark.parametrize("fixed_columns", [True, False])
+def test_plan_can_defer_a_guide_margin_only_in_automatic_layout(
+    licensed, monkeypatch, fixed_columns
+):
+    held = []
+    original = quicklayout._spec_fix
+
+    def watch(p, profile, *, wait_for_axis=False):
+        original(p, profile, wait_for_axis=wait_for_axis)
+        if wait_for_axis:
+            assert p.pending_margin
+            held.append(p.key)
+
+    monkeypatch.setattr(quicklayout, "_spec_fix", watch)
+
+    def chart(key, series):
+        p, _ = _shrinking(key, lambda *_: 0)
+        draw = p.render
+
+        def render(patches):
+            response = draw(patches)
+            elements = response["manifest"]["elements"]
+            for i in range(series):
+                elements.append(
+                    {
+                        "gid": f"axes_0.lines_{i}",
+                        "role": "line",
+                        "bbox": [0.25, 0.2 + i * 0.04, 0.52, 0.05],
+                    }
+                )
+            aligned = any(x["prop"] == "position" for x in patches)
+            # 首轮改完图幅会出界，下一轮挪轴后回到框内。
+            left = (
+                -0.06 if key == "simple" and patches and not aligned and not fixed_columns else 0.03
+            )
+            elements.append(
+                {
+                    "gid": "axes_0.ylabel",
+                    "role": "axis_label",
+                    "bbox": [left, 0.42, 0.03, 0.12],
+                    "editable": [{"prop": "fontsize", "value": 12}, {"prop": "text", "value": "A"}],
+                }
+            )
+            return response
+
+        p.render = render
+        return p
+
+    def solve(payload):
+        out = _grid_solver(payload)
+        if payload["round"] > 1:
+            for chart in payload["panels"]:
+                out["ops"].append(
+                    {
+                        "op": "axes.position",
+                        "ref": chart["ref"],
+                        "element_ref": chart["elements"][0]["ref"],
+                        "x": 0.2,
+                        "y": 0.15,
+                        "w": 0.7,
+                        "h": 0.7,
+                    }
+                )
+        return out
+
+    panels = [chart("simple", 1), chart("complex", 9)]
+    out = quicklayout.plan(
+        panels,
+        [],
+        page=PAGE | {"margin": 0},
+        target="double",
+        gap_mm=3,
+        profile={"severity": {}},
+        label_pt=9,
+        solver=solve,
+        pro_api=2,
+        fix_spec=True,
+        columns=2 if fixed_columns else None,
+    )
+    assert out["ok"] and not out["notes"]
+    assert held == ([] if fixed_columns else ["simple"])
+    assert all(not p.pending_margin for p in panels)
+    if not fixed_columns:
+        assert panels[0].specfix_ok is True and "other" in out["spec_changes"]
+
+
 def test_plan_keeps_going_while_it_is_still_getting_closer(licensed):
     a, calls = _shrinking("a", lambda n, _w: 4.0 * 0.4**n)
     b, _ = _shrinking("b", lambda _n, _w: 0.0)
@@ -650,7 +736,7 @@ def test_journal_columns_win_over_the_default_spec():
 # ---------------------------------------------------------------------------
 # 路由：失败要点得出是哪张图；渲染被同图的新请求顶掉不算失败（2026-12-11 用户实例）
 # ---------------------------------------------------------------------------
-def _route(monkeypatch, *, start=None, attempt=None, extra=None, seen=None):
+def _route(monkeypatch, *, start=None, attempt=None, extra=None, seen=None, options=None):
     from types import SimpleNamespace
 
     from tavotto import app as m
@@ -667,6 +753,8 @@ def _route(monkeypatch, *, start=None, attempt=None, extra=None, seen=None):
     def plan(panels, _fixed, **k):
         if seen is not None:
             seen.append(k.get("taken"))
+        if options is not None:
+            options.update(k)
         for p in panels:
             p.render(p.base)
         return {"ok": True, "panels": [], "labels": [], "notes": [], "spec_changes": []}
@@ -681,6 +769,15 @@ def _route(monkeypatch, *, start=None, attempt=None, extra=None, seen=None):
         **(extra or {}),
     }
     return m.app.test_client().post("/api/pro/quick-layout/plan", json=body)
+
+
+@pytest.mark.parametrize("flag", [None, 0, 1, False, "true", "false", {}, True])
+def test_route_requires_an_explicit_boolean_for_axis_matching(monkeypatch, flag):
+    extra = {} if flag is None else {"match_axis_text": flag}
+    options = {}
+    res = _route(monkeypatch, attempt=lambda _: {}, extra=extra, options=options)
+    assert res.get_json()["ok"]
+    assert options["match_axis_text"] is (flag is True)
 
 
 def test_route_retries_a_superseded_render(monkeypatch):
