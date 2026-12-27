@@ -52,7 +52,7 @@ def test_finite_points_stay_with_their_own_axis_and_duplicate_titles_survive(tmp
     r = item.recipe
     assert r.channel_panels and r.group is None
     assert r.stack_labels == ("[0] Reading", "[1] Reading", "[2] Residual")
-    assert [layer.mark for layer in r.layers] == ["points"]
+    assert [layer.mark for layer in r.layers] == ["points", "line"]
     long = R.stack_view(s, r.stack, None, r.stack_labels, r.stack_xs)
     assert len(long.rows) == 19
     assert [float(t[0]) for t in long.rows[7:12]] == [11, 12, 13, 14, 15]
@@ -90,7 +90,7 @@ def test_parameter_values_are_series_labels_and_can_share_a_plot(tmp_path):
     rows = vectors([f"k={k}" for k in range(7)])
     result, _, _ = infer(tmp_path, rows)
     (c,) = result.items
-    assert c.code == "scatter" and c.recipe.group == R.STACK_CAT
+    assert c.code == "line_points" and c.recipe.group == R.STACK_CAT
     assert axes(result) == actual(rows[0])
     assert len(c.recipe.stack_labels) == 7
 
@@ -173,7 +173,7 @@ def test_no_new_fit_in_the_real_recommendation_or_commit(project):
     put(figs, "data/raw.csv", rows)
     reply = propose(client, table="raw.csv", render="lazy", understand=False).get_json()
     (item,) = reply["items"]
-    assert item["title_code"] == "scatter"
+    assert item["title_code"] == "line_points"
     assert reply["roles"]["pairs"] == [list(p) for p in actual(rows[0])]
     assert item["values"]["y"] == rows[0][1::2]
     assert not item["values"].get("replicates")
@@ -182,7 +182,7 @@ def test_no_new_fit_in_the_real_recommendation_or_commit(project):
     assert commit(client, reply["session"], item["id"]).get_json()["data_check"] == "verified"
 
 
-def test_ordered_dense_series_use_lines_but_an_internal_gap_prevents_interpolation(tmp_path):
+def test_ordered_series_use_lines_but_an_internal_gap_prevents_interpolation(tmp_path):
     rows = vectors(["first", "second"], n=80)
     out, _, _ = infer(tmp_path, rows)
     assert [layer.mark for layer in out.items[0].recipe.layers] == ["points", "line"]
@@ -496,3 +496,35 @@ def test_a_column_without_readings_is_never_crossed(project, fill):
     for item in reply["items"]:
         assert (item["values"]["x"], item["values"]["y"]) == ("x[1]", ["y[1]"])
     assert reply["items"][0]["unplotted"]["count"] == (0 if fill == "whole-column" else 6)
+
+
+@pytest.mark.parametrize("step", ["even", "uneven"])
+def test_a_short_monotone_series_is_connected_like_an_ordinary_table(project, step):
+    _, client, figs, _ = project
+    xs = (
+        [i + 1 for i in range(12)]
+        if step == "even"
+        else [1, 1.7, 2.1, 3.4, 4, 4.2, 5.9, 6, 7.8, 8, 9.1, 10.5]
+    )
+    rows = [["x[1]", "y[1]", "x[2]", "y[2]"], *([x, x * x, x + 0.5, 3 * x] for x in xs)]
+    put(figs, "data/short.csv", rows)
+    reply = propose(client, table="short.csv", render="lazy", understand=False).get_json()
+    (item,) = reply["items"]
+    assert item["values"]["pairs"] == BOTH
+    assert [layer["mark"] for layer in item["values"]["layers"]] == ["points", "line"]
+    assert commit(client, reply["session"], item["id"]).get_json()["data_check"] == "verified"
+
+
+@pytest.mark.parametrize("case", ["unsorted", "repeated"])
+def test_readings_that_are_not_one_per_x_in_order_stay_points(project, case):
+    _, client, figs, _ = project
+    xs = (
+        [3, 1, 2, 5, 4, 6, 8, 7, 9, 10, 12, 11]
+        if case == "unsorted"
+        else [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6]
+    )
+    rows = [["x[1]", "y[1]", "x[2]", "y[2]"], *([x, i, x, 2 * i] for i, x in enumerate(xs))]
+    put(figs, "data/points.csv", rows)
+    reply = propose(client, table="points.csv", render="lazy", understand=False).get_json()
+    for item in reply["items"]:
+        assert [layer["mark"] for layer in item["values"]["layers"]] == ["points"]
