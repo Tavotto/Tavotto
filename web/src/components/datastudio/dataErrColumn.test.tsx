@@ -149,15 +149,10 @@ describe('右栏「误差棒」一行', () => {
     expect(q('[data-data-confirm-title]')!.textContent).toBe('需要你确认')
     const row = q('[data-data-confirm] [data-data-role="error"]')!
     expect(row.textContent).toContain('还不确定')
-    await act(async () => {
-      row.querySelector('button')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerType: 'mouse' }))
-    })
-    expect(qa('[role=option]').map((o) => o.textContent)).toEqual(['标准差 (SD)', '标准误 (SEM)', '95% 置信区间'])
-    await act(async () => {
-      const o = qa('[role=option]')[1]!
-      o.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, pointerType: 'mouse' }))
-      o.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    })
+    const radios = [...row.querySelectorAll<HTMLElement>('[role=radio]')]
+    expect(radios.map((o) => o.textContent)).toEqual(['标准差 (SD)', '标准误 (SEM)', '95% 置信区间'])
+    expect(radios.filter((o) => o.getAttribute('aria-checked') === 'true')).toHaveLength(0)
+    await act(async () => { radios[1]!.click() })
     await flush()
     expect(propose.mock.calls[0]![0].answers).toEqual({ error: 'sem' })
     expect(q('[data-data-confirm-title]')).toBeNull()
@@ -178,7 +173,7 @@ describe('右栏「误差棒」一行', () => {
     seed('bar_error', { error: 'sd', error_source: 'computed', error_column: undefined })
     await mount(<DataPanel />)
     const row = q('[data-data-confirm] [data-data-role="error"]')!
-    expect(row.textContent).toContain('标准差 (SD)')
+    expect(row.querySelector('[role=radio][aria-checked=true]')!.textContent).toBe('标准差 (SD)')
     expect(row.textContent).not.toContain('还不确定')
   })
 

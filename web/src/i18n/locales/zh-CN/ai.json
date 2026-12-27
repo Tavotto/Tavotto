@@ -1217,6 +1217,16 @@
         "unsure": "还不确定",
         "independent": "不是，两组为不同的对象",
         "paired": "是，同一批对象在两种条件下各测一次"
+      },
+      "sketch": {
+        "design": {
+          "independent": "不同样本",
+          "repeated": "同一样本"
+        },
+        "pairing": {
+          "independent": "不同对象",
+          "paired": "同一批对象"
+        }
       }
     },
     "aiChoice": {
@@ -1728,6 +1738,7 @@
       "unclearAssistant": "指令不够具体",
       "log_limit_declined": "按你的选择，保留原来的对数轴下限",
       "vector": {
+        "detail_missing_other": "以下 {{count}} 处细节未能画出：{{names}}",
         "bad_op": "这条改动的写法有误",
         "no_reason": "此项暂无法完成，画布未作改动。",
         "unknown_object": "找不到对应的对象",

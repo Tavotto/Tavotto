@@ -1267,6 +1267,16 @@
         "unsure": "Ainda não sei",
         "independent": "Não, indivíduos diferentes",
         "paired": "Sim, os mesmos indivíduos"
+      },
+      "sketch": {
+        "design": {
+          "independent": "Amostras diferentes",
+          "repeated": "Mesma amostra"
+        },
+        "pairing": {
+          "independent": "Sujeitos diferentes",
+          "paired": "Mesmos sujeitos"
+        }
       }
     },
     "aiChoice": {
@@ -1980,6 +1990,9 @@
       "unclearAssistant": "O pedido não é específico o suficiente",
       "log_limit_declined": "O limite inferior do eixo logarítmico foi mantido",
       "vector": {
+        "detail_missing_one": "Não foi possível desenhar {{count}} detalhe: {{names}}",
+        "detail_missing_many": "Não foi possível desenhar os seguintes {{count}} detalhes: {{names}}",
+        "detail_missing_other": "Não foi possível desenhar os seguintes {{count}} detalhes: {{names}}",
         "bad_op": "Este item não está em um formato válido",
         "no_reason": "Não é possível concluir este item no momento; a prancheta não foi alterada.",
         "unknown_object": "Não foi possível encontrar o objeto",

@@ -1217,6 +1217,16 @@
         "unsure": "尚不確定",
         "independent": "否，為不同的個體",
         "paired": "是，為相同的個體"
+      },
+      "sketch": {
+        "design": {
+          "independent": "不同樣本",
+          "repeated": "同一樣本"
+        },
+        "pairing": {
+          "independent": "不同對象",
+          "paired": "同一批對象"
+        }
       }
     },
     "aiChoice": {
@@ -1860,6 +1870,7 @@
       "unclearAssistant": "指示不夠具體",
       "log_limit_declined": "對數軸的下限維持原樣",
       "vector": {
+        "detail_missing_other": "以下 {{count}} 處細節未能畫出：{{names}}",
         "bad_op": "此項的寫法有誤",
         "no_reason": "目前無法完成此項；畫布未作任何變更。",
         "unknown_object": "找不到該物件",

@@ -6011,7 +6011,8 @@ def _execution_source(
     return frozen
 
 
-#: 一次性重放（SVG 配对与 EPS 共用）全局同一时刻最多一个：从起 worker 到关掉它都持着这把锁。
+#: 一次性重放（SVG 配对与 EPS 共用）全局同一时刻最多一个：作业从拿到 worker 到交出它都持着这把锁；
+#: 交出后闲置在池里（`engine_pool.park_one_shot`，不持锁），下一个拿锁的作业接手或换掉它。
 _REPLAY_LOCK = threading.Lock()
 
 
@@ -6061,25 +6062,58 @@ class _ReplayHolder:
 
     复用键 = `pool.execution_identity`（项目、脚本、入口、运行配置、运行环境、解释器与环境代、工作目录
     模式、素材来源身份等）；键变了、脚本 / 本地模块 / 数据变了、进程没了，
-    就关掉旧的另起。脚本跑不成的那次也记着：依赖没变就不为下一张图再跑一遍。
+    就关掉旧的另起。脚本跑不成的那次也记着：依赖没变就不为下一张图再跑一遍。作业正常结束时
+    worker 交给池里短暂闲置，下一个同键的作业接着用；取消、失败的作业不留。
     """
 
     def __init__(self) -> None:
         self.key = None
         self.worker = None
-        self.stamp = None  # {相对路径: 文件状态}；None = 核不了依赖，不复用
+        self.stamp = None  # {路径: (文件状态, 摘要)}；None = 看不全依赖，不复用
         self.failed: dict = {}
+        self._job = None
+        self._root = ""
+        self._epoch = 0
         self._done = None
+        self._watcher = None
 
-    def close(self) -> None:
-        worker, self.worker, self.key, self.stamp = self.worker, None, None, None
+    def close(self, *, keep: bool = False) -> None:
+        worker, key, stamp = self.worker, self.key, self.stamp
         if worker is None:
             return
+        self.worker = self.key = self.stamp = None
         try:
+            # 先停掉本作业的补杀并等它退出：交出去之后，这个作业的取消碰不到下一个作业
             self._done.set()
-            engine_pool.discard(worker)
+            if self._watcher.ident is not None:
+                self._watcher.join()
+            if keep and not self._job.cancelled:
+                engine_pool.park_one_shot(self._root, key, worker, stamp, self._epoch)
+            else:
+                engine_pool.discard(worker)
         finally:
             _REPLAY_LOCK.release()
+
+    def _hold(self, job, key, root: str, worker) -> None:
+        """接手一个 worker：作业取消时补杀到交出为止（进程正在拉起时一次 `force_kill` 是空操作）。"""
+        done = threading.Event()
+
+        def kill_on_cancel():
+            while not done.wait(0.2):
+                if job.cancelled:
+                    worker.force_kill()
+
+        self.worker, self.key, self._done = worker, key, done
+        self._job, self._root = job, root
+        self._watcher = threading.Thread(target=kill_on_cancel, daemon=True)
+        self._watcher.start()
+
+    def _fresh(self, base: Path) -> bool:
+        return (
+            self.stamp is not None
+            and self.worker.alive()
+            and all(_replay_unchanged(base / rel, v) for rel, v in self.stamp.items())
+        )
 
     def take(self, job, key, root: str, script: str, spawn):
         """回一个已经跑完脚本的 worker。"""
@@ -6090,35 +6124,30 @@ class _ReplayHolder:
             if state == _replay_file_state(base / script_rel):
                 raise error
             del self.failed[key]
-        if (
-            self.worker is not None
-            and self.key == key
-            and self.stamp is not None
-            and self.worker.alive()
-            and all(_replay_unchanged(base / rel, v) for rel, v in self.stamp.items())
-        ):
+        if self.worker is not None and self.key == key and self._fresh(base):
             return self.worker
         self.close()
         while not _REPLAY_LOCK.acquire(timeout=0.2):
             job.check_cancelled()
         try:
             job.check_cancelled()
-            before, started = _replay_file_state(base / script_rel), time.time_ns()
-            worker = spawn()
+            self._epoch = engine_pool.parked_epoch()
+            parked = engine_pool.take_parked(key)
+            if parked is None:
+                before, started = _replay_file_state(base / script_rel), time.time_ns()
+                worker = spawn()
+            else:
+                worker, self.stamp = parked
         except BaseException:
             _REPLAY_LOCK.release()
             raise
-        done = threading.Event()
-
-        def kill_on_cancel():
-            # 进程可能正在拉起：`force_kill` 打在还没起来的进程上是空操作，所以一直补杀到关掉为止
-            while not done.wait(0.2):
-                if job.cancelled:
-                    worker.force_kill()
-
-        self.worker, self.key, self._done = worker, key, done
         try:
-            threading.Thread(target=kill_on_cancel, daemon=True).start()
+            self._hold(job, key, root, worker)
+            if parked is not None:
+                if self._fresh(base):
+                    return worker
+                self.close()
+                return self.take(job, key, root, script, spawn)
             worker.ensure_built()
         except BaseException as exc:
             self.close()
@@ -6192,18 +6221,21 @@ _JOB_REPLAY: contextvars.ContextVar[_ReplayHolder | None] = contextvars.ContextV
 
 @contextlib.contextmanager
 def _replay_scope():
-    """导出作业的一次性 worker 活到这里为止：作业结束、失败、取消都关掉。嵌套时沿用外层那个。"""
+    """导出作业持有一次性 worker 到这里为止：正常结束交给池里短暂闲置，失败、取消当场关掉。
+    嵌套时沿用外层那个。"""
     holder = _JOB_REPLAY.get()
     if holder is not None:
         yield holder
         return
     holder = _ReplayHolder()
     token = _JOB_REPLAY.set(holder)
+    keep = False
     try:
         yield holder
+        keep = True
     finally:
         _JOB_REPLAY.reset(token)
-        holder.close()
+        holder.close(keep=keep)
 
 
 @contextlib.contextmanager

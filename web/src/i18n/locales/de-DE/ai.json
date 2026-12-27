@@ -1242,6 +1242,16 @@
         "unsure": "Noch nicht sicher",
         "independent": "Nein, verschiedene Messobjekte",
         "paired": "Ja, dieselben Messobjekte"
+      },
+      "sketch": {
+        "design": {
+          "independent": "Verschiedene Proben",
+          "repeated": "Dieselbe Probe"
+        },
+        "pairing": {
+          "independent": "Verschiedene Objekte",
+          "paired": "Dieselben Objekte"
+        }
       }
     },
     "aiChoice": {
@@ -1920,6 +1930,8 @@
       "unclearAssistant": "Die Anweisung war nicht konkret genug",
       "log_limit_declined": "Untergrenze der logarithmischen Achse beibehalten",
       "vector": {
+        "detail_missing_one": "{{count}} Detail konnte nicht gezeichnet werden: {{names}}",
+        "detail_missing_other": "Folgende {{count}} Details konnten nicht gezeichnet werden: {{names}}",
         "bad_op": "Dieser Punkt war nicht korrekt formuliert",
         "no_reason": "Dieser Punkt kann derzeit nicht umgesetzt werden. Die Zeichenfläche wurde nicht verändert.",
         "unknown_object": "Das Objekt wurde nicht gefunden",

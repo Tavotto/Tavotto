@@ -435,6 +435,7 @@ export default interface Resources {
           "bad_op": "这条改动的写法有误",
           "bad_point": "标注的方位写法有误",
           "bad_value": "给出的值不可用",
+          "detail_missing_other": "以下 {{count}} 处细节未能画出：{{names}}",
           "duplicate_name": "同一批标注里有两个同名的",
           "duplicate_target": "同一个对象被改了两次",
           "kernel_unavailable": "本机缺少所需组件，无法进行这类改动",
@@ -1027,6 +1028,16 @@ export default interface Resources {
           "ci95": "95% CI",
           "sd": "SD",
           "sem": "SEM"
+        },
+        "sketch": {
+          "design": {
+            "independent": "不同样本",
+            "repeated": "同一样本"
+          },
+          "pairing": {
+            "independent": "不同对象",
+            "paired": "同一批对象"
+          }
         },
         "title": "需要你确认"
       },
