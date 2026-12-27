@@ -21,6 +21,11 @@ if (identical(request$operation, "anchor")) {
   # written by hand and still counts.
   markers <- unlist(request$markers, use.names = FALSE)
   lines <- trimws(readLines(request$script, encoding = "UTF-8", warn = FALSE))
+  # Only line numbers are taken from R's source references: its byte numbers
+  # count the extra bytes of a multibyte character twice inside quotes and
+  # backticks in a UTF-8 locale. Elements 7 and 8 are the physical lines;
+  # 1 and 3 follow `#line` directives.
+  lines_of <- function(index) as.integer(attr(expressions, "srcref")[[index]])[7:8]
   marked <- which(lines %in% markers)
   own <- vapply(seq_along(expressions), function(index) {
     expression <- expressions[[index]]
@@ -29,9 +34,9 @@ if (identical(request$operation, "anchor")) {
           identical(expression[[2L]], request$object))) {
       return(FALSE)
     }
-    position <- as.integer(attr(expressions, "srcref")[[index]])
+    position <- lines_of(index)
     before <- marked[marked < position[[1L]]]
-    after <- marked[marked > position[[3L]]]
+    after <- marked[marked > position[[2L]]]
     length(before) && length(after) &&
       lines[[max(before)]] == markers[[1L]] && lines[[min(after)]] == markers[[2L]]
   }, logical(1L))
@@ -44,9 +49,12 @@ if (identical(request$operation, "anchor")) {
   # Place the edit after the last assignment without crossing unrelated
   # top-level expressions, such as a separate plot export.
   final <- definitions[[length(definitions)]]
-  end <- as.integer(attr(expressions, "srcref")[[final]])
+  end <- lines_of(final)[[2L]]
+  # Anything else that R runs on that line is a later top-level expression
+  # starting there; a comment or a bare semicolon is not one.
+  followed <- final < length(expressions) && lines_of(final + 1L)[[1L]] == end
   jsonlite::write_json(
-    list(line = end[[3L]], byte = end[[4L]], themes = as.list(adapter$ggplot_title_theme_names),
+    list(line = end, followed = followed, themes = as.list(adapter$ggplot_title_theme_names),
          tick_themes = as.list(adapter$ggplot_axis_tick_theme_names)),
     request$result, auto_unbox = TRUE
   )
