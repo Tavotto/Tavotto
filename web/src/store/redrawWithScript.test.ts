@@ -10,11 +10,13 @@ import { useSelectionStore } from './selectionStore'
 import { useEnvStore } from './envStore'
 import { usePngAdmissionMemory } from './pngAdmissionMemory'
 import { useSourceBackedReview } from './sourceBackedReview'
+import { registerDialogOpen, useDialogLayerStore } from './dialogLayerStore'
 import { useRenderStore } from './renderStore'
-import { enterElementEdit, redrawWithScript } from './actions'
+import { enterElementEdit, redrawWithScript, reviewSourceBackedPanel } from './actions'
 import { renderTargets } from '@/hooks/useEngineSync'
 import { setCurrentProjectId } from '@/lib/session'
 import {
+  artifactEntryPending,
   clearAdoption,
   FIGSIZE_SOURCE_POLICY,
   isSourceBackedZeroEdit,
@@ -82,6 +84,7 @@ beforeEach(async () => {
   useSelectionStore.getState().clear(); useAssetStore.setState({ byId: {} }); setCurrentProjectId('A')
   await seed()
   useEnvStore.getState().resetProject(); usePngAdmissionMemory.getState().clear(); review().clear()
+  useDialogLayerStore.setState({ open: 0, epoch: 0 })
 })
 
 describe('redrawOffered：画布上挂的是有脚本的位图原件', () => {
@@ -211,5 +214,119 @@ describe('redrawWithScript', () => {
     const p: Partial<PanelObject> = { sourceBackedFigure: undefined, showsRedraw: true }
     clearAdoption(p)
     expect(Object.hasOwn(p, 'showsRedraw')).toBe(false)
+  })
+
+  it('重画渲染在飞期间用户打开了其他模态（如导出），静默让位、不压出对照确认框也不报误导错误', async () => {
+    let releaseRender!: () => void
+    render.mockImplementationOnce(async () => { throw refused('source_mismatch') })
+    render.mockImplementationOnce(() => new Promise((resolve) => {
+      releaseRender = () => resolve({
+        ...base(),
+        artifact_source: sourceEcho(SCRIPT_BACKED_SOURCE_POLICY),
+        source_backed: verdictBody(),
+      })
+    }))
+    const before = structuredClone(P())
+    const pending = redrawWithScript('p')
+    await vi.waitFor(() => expect(releaseRender).toBeTypeOf('function'))
+    expect(artifactEntryPending('p')).toBe(true)
+
+    const closeExport = registerDialogOpen()
+    try {
+      expect(artifactEntryPending('p')).toBe(false)
+      releaseRender()
+      expect(await pending).toBe(false)
+      expect(review().request).toBeNull()
+      expect(useUiStore.getState().status).toBeNull()
+      expect(P()).toEqual(before)
+      expect(S().past).toHaveLength(0)
+    } finally {
+      closeExport()
+    }
+  })
+
+  it('对照预览图在飞期间打开其他模态，同样不压出对照确认框', async () => {
+    let releasePreview!: () => void
+    preview.mockImplementationOnce(() => new Promise((resolve) => {
+      releasePreview = () => resolve({
+        url: 'data:image/png;base64,RECON',
+        manifest: base().manifest,
+        sourceBacked: verdictBody(),
+      })
+    }))
+    const before = structuredClone(P())
+    const pending = redrawWithScript('p')
+    await vi.waitFor(() => expect(releasePreview).toBeTypeOf('function'))
+
+    const closeModal = registerDialogOpen()
+    try {
+      releasePreview()
+      expect(await pending).toBe(false)
+      expect(review().request).toBeNull()
+      expect(useUiStore.getState().status).toBeNull()
+      expect(P()).toEqual(before)
+    } finally {
+      closeModal()
+    }
+  })
+
+  it('对照确认框自身挂载（推进 dialogLayerStore.open）不会误取消用户确认', async () => {
+    const pending = redrawWithScript('p')
+    await vi.waitFor(() => expect(review().request?.mode).toBe('adopt'))
+    const closeOwnReview = registerDialogOpen()
+    try {
+      // 模拟 React 在 answer(true) 之后才异步卸载 Dialog 清理 effect
+      review().answer(true)
+      expect(await pending).toBe(true)
+      expect(P().showsRedraw).toBe(true)
+    } finally {
+      closeOwnReview()
+    }
+  })
+
+  it('重新对照确认在飞期间打开新模态时让位；从已有模态发起且未新开模态时仍正常打开', async () => {
+    // 先完成一次采用
+    const adopt = redrawWithScript('p')
+    await vi.waitFor(() => expect(review().request?.mode).toBe('adopt'))
+    review().answer(true)
+    expect(await adopt).toBe(true)
+
+    // 后端摘要变化，触发 reviewSourceBackedPanel
+    world.sha = '2'.repeat(64)
+    let releaseFirst!: () => void
+    render.mockImplementationOnce(() => new Promise((resolve) => {
+      releaseFirst = () => resolve({
+        ...base(),
+        artifact_source: sourceEcho(SCRIPT_BACKED_SOURCE_POLICY),
+        source_backed: verdictBody(),
+      })
+    }))
+    const first = reviewSourceBackedPanel('p')
+    await vi.waitFor(() => expect(releaseFirst).toBeTypeOf('function'))
+    const closeOther = registerDialogOpen()
+    try {
+      releaseFirst()
+      expect(await first).toBe(false)
+      expect(review().request).toBeNull()
+    } finally {
+      closeOther()
+    }
+
+    // 在已有模态（如导出弹窗）打开状态下发起重新对照，期间未新开模态：仍正常弹出对照
+    const closeExisting = registerDialogOpen()
+    try {
+      const second = reviewSourceBackedPanel('p')
+      await vi.waitFor(() => expect(review().request?.mode).toBe('changed'))
+      const closeOwn = registerDialogOpen()
+      try {
+        review().answer(true)
+        expect(await second).toBe(true)
+        expect(P().sourceBackedFigure?.reconstructionSha256).toBe('2'.repeat(64))
+      } finally {
+        closeOwn()
+      }
+    } finally {
+      closeExisting()
+    }
   })
 })
