@@ -1775,13 +1775,22 @@ def build_legend(ax, loc=None, outside=False, fontsize=None, ncol=None):
             fontsize=size,
             frameon=frame,
         )
+    # 分格图的格名（子图标题）也在坐标区正上方：图例从标题的上沿起摆。偏移按磅给，之后 `tight_layout` 改坐标区高度也不走样
+    anchor = {"bbox_to_anchor": (0.0, 1.02)}
+    if ax.get_title():
+        ax.figure.draw_without_rendering()
+        rise = (ax.title.get_window_extent().y1 - ax.bbox.y1) / ax.figure.dpi + 2 / 72
+        from matplotlib.transforms import offset_copy
+
+        above = offset_copy(ax.transAxes, fig=ax.figure, y=rise, units="inches")
+        anchor = {"bbox_to_anchor": (0.0, 1.0), "bbox_transform": above}
     leg = None
     for cols in range(len(labels), 0, -1):
         leg = ax.legend(
             handles,
             labels,
             loc="lower left",
-            bbox_to_anchor=(0.0, 1.02),
+            **anchor,
             borderaxespad=0.0,
             ncol=cols,
             fontsize=size,
