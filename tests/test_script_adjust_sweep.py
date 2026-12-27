@@ -39,6 +39,7 @@ _DEDICATED: dict[tuple[str, str], str] = {
     ("text", "copy_of"): "test_edited_script_with_a_copy_passes_the_replay_gate",
     # 只有一键排版写、manifest 不发可编辑字段
     ("text", "offset_pt"): "test_a_moved_bar_number_is_written_to_the_script",
+    ("ticks", "tick_label_pad"): "test_tick_edits_combine_like_the_editor",
     ("text", "fontfamily"): "test_font_edits_replay_identically",
     ("legend_text", "fontfamily"): "test_font_edits_replay_identically",
     ("ticks", "fontfamily"): "test_font_edits_replay_identically",

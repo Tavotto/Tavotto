@@ -77,7 +77,7 @@ def main():
     ax.tick_params(axis="x", which="both", top=True)
     fig.canvas.draw()
     tick = ax.xaxis.get_major_ticks()[1]
-    tick._apply_params(tickdir="inout")
+    tick._apply_params(tickdir="inout", pad=5.25)
     tick.tick1line.set_markersize(15)
     tick.tick1line.set_markeredgewidth(4)
     # 只改次刻度线再撤销，主刻度文字也得保留脚本给的偏移。
@@ -231,6 +231,7 @@ SEQUENCES = {
         for prop, v in {
             "length": 8,
             "width": 2,
+            "tick_label_pad": 8,
             "minor_length": 6,
             "minor_width": 2,
             "direction": "in",
@@ -241,6 +242,7 @@ SEQUENCES = {
         [
             [_set("axes_0.xticks", "length", 9)],
             [_set("axes_0.xticks", "length", 9), _set("axes_0.xticks", "direction", "in")],
+            [_set("axes_0.xticks", "direction", "in"), _set("axes_0.xticks", "tick_label_pad", 7)],
             [_set("axes_0.xticks", "direction", "in")],
             [],
         ],
