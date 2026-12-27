@@ -1,6 +1,8 @@
 """Chart settings (the model itself) are changes too: written, or listed."""
 
 import copy
+import os
+import sys
 import time
 
 import pytest
@@ -115,6 +117,12 @@ def _pages():
             yield str(path.relative_to(FIXTURES)), name
 
 
+# Every sample page is drawn twice (about 11 minutes) to compare two dicts, which no
+# operating system changes. CI does it on Linux; the Windows shards have no room for it.
+@pytest.mark.skipif(
+    bool(os.environ.get("CI")) and sys.platform != "linux",
+    reason="the sweep over all samples runs on Linux in CI",
+)
 @pytest.mark.parametrize("name,page", list(_pages()), ids=lambda v: str(v))
 def test_an_untouched_panel_has_no_setting_changes(project, name, page):
     client, _ = project

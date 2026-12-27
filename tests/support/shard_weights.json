@@ -1,5 +1,5 @@
 {
- "source": "8 个 main 合并组（CI run 51798394310 51798396873 51798399502 51798402115 51798468017 51804850002 51805444773 51805483575）的 backend-platforms Windows 16 片 junit（8 次）与 backend-fast Ubuntu 15 片 junit（3.10/3.13/3.14 各 8 次，共 24 次）。两边各按文件累加 setup+call+teardown 后逐文件取中位，再逐文件取两张中位表的最大值（口径同 2026-11-24）。 2026-12-26 补：Origin 第 3–5 批新增的测试文件，以及估低的 test_origin_legend_text、test_project_replica_run。前者有托管实测的取合并组 run 51875272262 的 Ubuntu 耗时（test_origin_mirrored_edge 按后加的用例放大），其余由本机耗时乘 1.2 换算（同批两边都有的 test_origin_mirrored_edge 为 1.2 倍），是估计值。 2026-12-27 补：Origin 第一批（#3673）新增、以及加用例后估低超过 20 秒的测试文件，取该 PR 的 CI run 52035964976 实测（Ubuntu 三个版本取中位，再与 Windows 取最大值；Windows 第 5 片超时没有产物，那一片的文件只有 Ubuntu 值）。 2026-12-27 补：Origin 第二批新增的四个测试文件，以及加用例后明显变慢的几个，取 Linux 实测（两个 Python 版本取大）乘 0.86 换算；0.86 是同一轮里 32 个已有权重的 Origin 文件的比值中位数，属估计值。",
+ "source": "8 个 main 合并组（CI run 51798394310 51798396873 51798399502 51798402115 51798468017 51804850002 51805444773 51805483575）的 backend-platforms Windows 16 片 junit（8 次）与 backend-fast Ubuntu 15 片 junit（3.10/3.13/3.14 各 8 次，共 24 次）。两边各按文件累加 setup+call+teardown 后逐文件取中位，再逐文件取两张中位表的最大值（口径同 2026-11-24）。 2026-12-26 补：Origin 第 3–5 批新增的测试文件，以及估低的 test_origin_legend_text、test_project_replica_run。前者有托管实测的取合并组 run 51875272262 的 Ubuntu 耗时（test_origin_mirrored_edge 按后加的用例放大），其余由本机耗时乘 1.2 换算（同批两边都有的 test_origin_mirrored_edge 为 1.2 倍），是估计值。 2026-12-27 补：Origin 第一批（#3673）新增、以及加用例后估低超过 20 秒的测试文件，取该 PR 的 CI run 52035964976 实测（Ubuntu 三个版本取中位，再与 Windows 取最大值；Windows 第 5 片超时没有产物，那一片的文件只有 Ubuntu 值）。 2026-12-27 补：Origin 第二批新增的四个测试文件，以及加用例后明显变慢的几个，取 Linux 实测（两个 Python 版本取大）乘 0.86 换算；0.86 是同一轮里 32 个已有权重的 Origin 文件的比值中位数，属估计值。 2026-12-27 再补：test_origin_setting_changes.py，同法按 0.82 换算，属估计值；不含约 684 秒的全样张核对（CI 里只在 Linux 跑，Linux 余量足够）。",
  "measured": "2026-12-25 14:17 – 16:08 UTC，GitHub 托管 runner（windows-latest、ubuntu-24.04），merge_group 的 ci.yml",
  "unit": "seconds (setup+call+teardown per testcase, summed per file; per-file max across lane tables)",
  "default_rule": "文件不在表里时取表中各值的第 75 百分位（nearest-rank）",
@@ -1073,6 +1073,7 @@
   "tests/test_origin_resaved_layouts.py": 24.48,
   "tests/test_origin_scale_switch.py": 114.79,
   "tests/test_origin_schedules_http.py": 90.27,
+  "tests/test_origin_setting_changes.py": 239.33,
   "tests/test_origin_silent_catches.py": 79.98,
   "tests/test_origin_soft_save.py": 903.86,
   "tests/test_origin_source_text.py": 5.77,
