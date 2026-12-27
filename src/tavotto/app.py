@@ -3402,58 +3402,6 @@ def _origin_prompt_repeats(digest, body, response) -> bool:
     return False
 
 
-def _origin_offer_is_written(body, project, response) -> bool:
-    """Whether accepting a preview suggestion really gets its values into the file.
-
-    The accepted panel is tried first, following any further suggestion. Where
-    that does not end in a full save, the save with notes decides: the suggestion
-    is kept only if none of its values would be listed. A suggestion without
-    patches cannot be tried here and is kept.
-    """
-    from . import chartbundle
-    from .engine import chartprofile, originwrite
-    from .rendercore.renderhost import RenderChildError
-
-    failures = (ValueError, OverflowError, OSError, RuntimeError, RenderChildError)
-    probing = (*failures, KeyError, IndexError, TypeError)
-    offered = set()
-    try:
-        for _ in range(4):
-            patches = (response.get_json().get("params") or {}).get("patches")
-            if not patches:
-                break
-            keys = {(p["gid"], p["prop"]) for p in patches}
-            offered |= keys
-            kept = [p for p in body.get("patches", []) if (p["gid"], p["prop"]) not in keys]
-            source = {"chart_source": body["chart_source"]} if "chart_source" in body else {}
-            body = {**body, "patches": [*kept, *patches]}
-            hot = _render_chart_snapshot(
-                body["id"],
-                body.get("chart"),
-                render_profile=body.get("render_profile", chartprofile.NATIVE_PROFILE),
-                overrides=body["patches"],
-                **source,
-            )
-            if chartbundle.extract_chart(hot.input_svg) is None:
-                return True
-            body["chart_revision"] = hot.render_revision
-            response = _plan_origin_page(body, project)
-            if isinstance(response, _OriginPagePlan):
-                combined = originwrite.ProjectEdits()
-                combined.include(response.edits)
-                response = response.verify(combined.apply(project.raw))
-                if response is None:
-                    return True
-        if not offered:
-            return True
-    except probing as exc:
-        if _origin_redraw_failed(exc):
-            raise
-        LOG.info("Origin preview suggestion cannot be written: %s", type(exc).__name__)
-    notes = _save_origin_with_notes([body], project.raw)[4]
-    return not offered & {(e["gid"], e["prop"]) for e in notes.get("not_saved", ())}
-
-
 def _origin_redraw_failed(exc) -> bool:
     """The redraw used for checking broke down: retrying may work, the change is not at fault."""
     from .rendercore.fonts import FontsUnavailable
@@ -3898,8 +3846,6 @@ def api_origin_copy():
             if not isinstance(plan, _OriginPagePlan):
                 if _origin_prompt_repeats(digest, item, plan):
                     raise ValueError("The preview suggestion was accepted and is asked again")
-                if not _origin_offer_is_written(item, project, plan):
-                    raise ValueError("The suggested value cannot be written")
                 return page_error(plan)
             combined.include(plan.edits)
             plans.append(plan)
@@ -3913,9 +3859,6 @@ def api_origin_copy():
             name = plan.name
             failure = plan.verify(candidate)
             if failure is not None:
-                item = next(i for i in pages if i["origin_source"].get("page") == plan.name)
-                if not _origin_offer_is_written(item, project, failure):
-                    raise ValueError("The suggested value cannot be written")
                 return page_error(failure)
         for plan in plans:
             name = plan.name
