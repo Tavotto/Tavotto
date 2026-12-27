@@ -338,7 +338,7 @@
         "zh-CN": "多图一键排版时可以单独关闭坐标字号协调，保留其他规范修正。选择记在本机。",
         "en-US": "Turn off axis text matching across figures without disabling other style fixes. The preference is saved locally."
       },
-      "entry": "多图排版 → 一键排版下拉菜单 → 同时按规范修文字和线条 → 协调多图坐标字号（Pro）",
+      "entry": "多图排版 → 一键排版下拉菜单 → 同时按规范修文字和线条 → 协调多图坐标轴字号（Pro）",
       "e2e": [
         {
           "spec": "quick-layout-options.spec.ts",

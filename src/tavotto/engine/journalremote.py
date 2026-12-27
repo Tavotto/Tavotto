@@ -165,8 +165,9 @@ def _b64decode(text: object) -> bytes:
 _ed25519_verify = ed25519util.verify
 
 
-def verify_envelope(raw: bytes) -> dict:
-    """验签并返回索引（已按结构校验）。失败抛 `RemoteCatalogError`（签名缺失 / 无效 / 钥未知 / 索引畸形）。"""
+def open_envelope(raw: bytes) -> object:
+    """验签并返回载荷解析出的 JSON，**不看内容**：调用方必须自己核 `kind`（同一把钥也签 `onlinecontent` 的内容）。
+    失败抛 `RemoteCatalogError`（签名缺失 / 无效 / 钥未知 / 不是 JSON）。"""
     try:
         env = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError) as exc:
@@ -187,10 +188,14 @@ def verify_envelope(raw: bytes) -> dict:
     if not _ed25519_verify(key, payload, sig):
         raise RemoteCatalogError("signature_invalid", "签名不匹配")
     try:
-        index = json.loads(payload.decode("utf-8"))
+        return json.loads(payload.decode("utf-8"))
     except (UnicodeDecodeError, ValueError) as exc:
         raise RemoteCatalogError("index_invalid", "索引载荷不是 JSON") from exc
-    return _check_index(index)
+
+
+def verify_envelope(raw: bytes) -> dict:
+    """验签并返回索引（已按结构校验）。失败抛 `RemoteCatalogError`（签名缺失 / 无效 / 钥未知 / 索引畸形）。"""
+    return _check_index(open_envelope(raw))
 
 
 def _is_int(v: object) -> bool:
