@@ -19,7 +19,7 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from . import (
@@ -264,6 +264,8 @@ def _run(
         out["data_check"] = verdict
         out["can_delete_script"] = verdict == "mismatch"
         # 候选会话留到 TTL：用户可以接着把同一批里的另一个备选也出成图
+        # Agent 入口按这次提交实际读到的那份换名（数据页的回包照用原名）
+        ai_data_figure.record_names(prepared.values.neutral_columns, prepared.values.neutral_cells)
         out["cells"] = prepared.cell_stats  # 处理规则实际作用的计数（与图下方说明同一份）
         if prepared.values.large is not None:  # 大表：画出的是缩减后的点（小表的响应没有这一项）
             out["reduced"] = ai_data_propose.reduced_of(prepared.values, prepared.selection.recipe)
@@ -433,30 +435,22 @@ def layout(
 
 
 def propose(root: Path, **kwargs) -> dict:
-    """给 Agent 的出备选：`_propose_local` 的结果（与带参数的报错）过一遍 `_outbound`。"""
+    """给 Agent 的出备选：`_propose_local` 的结果（与带参数的报错）过一遍 `outbound`。"""
+    names: set = set()
     try:
-        out = _propose_local(root, **kwargs)
+        with ai_data_figure.recording_names(names):
+            out = _propose_local(root, **kwargs)
     except ai_data_propose.ProposeError as exc:
         if exc.params:
-            exc.params = _outbound(root, kwargs, exc.params)
+            exc.params = outbound(exc.params, names)
         raise
-    return _outbound(root, kwargs, out)
+    return outbound(out, names)
 
 
-def _outbound(root: Path, kwargs: dict, value, table=None, sheet=None):
-    """回给 AI 之前的唯一一道：拼出来的字样换中性名（`neutralize`），再遮回答选项（`mask_options`）。"""
-    if isinstance(value, dict):
-        table, sheet = table or value.get("table"), sheet or value.get("sheet")
-    summaries = _summaries(
-        root,
-        kwargs.get("folder"),
-        table if isinstance(table, str) else kwargs.get("table"),
-        sheet if isinstance(sheet, str) else kwargs.get("sheet"),
-        kwargs.get("region"),
-    )
-    columns = {k: v for s in summaries for k, v in s.neutral_columns.items()}
-    cells = {k: v for s in summaries for k, v in s.neutral_cells.items()}
-    return ai_data_figure.mask_options(ai_data_figure.neutralize(value, columns, cells))
+def outbound(value, names: set):
+    """回给 AI 之前的唯一一道：这次读表时记下的拼出来的字样换中性名，再遮回答选项（`mask_options`）。"""
+    adf = ai_data_figure
+    return adf.mask_options(adf.neutralize(value, *adf.neutral_maps(names)))
 
 
 def _propose_local(root: Path, **kwargs) -> dict:
@@ -576,6 +570,8 @@ class AgentState:
 
     folder: str | None = None
     handoff: Handoff | None = None
+    #: 本会话读表时记下的拼名（`recording_names`）：界面显示时换回原名，用户带回来的原名再换成中性名
+    names: set = field(default_factory=set)
 
 
 def _clip_text(text: str) -> str:
@@ -598,11 +594,12 @@ def _picks_of(roles: object) -> dict:
     return picks
 
 
-def listing_text(root: Path, folder: str | None) -> str:
+def listing_text(root: Path, folder: str | None, names: set | None = None) -> str:
     """数据清单（给模型的第一条消息用）：表、工作表、行数、列名与类型。**没有单元格的值**（`inspect` 的预览行不给模型）。"""
     import json
 
-    out = inspect(root, folder)
+    with ai_data_figure.recording_names(set() if names is None else names):
+        out = inspect(root, folder)
     files = [
         {
             k: f.get(k)
@@ -644,13 +641,16 @@ def agent_hooks(root: Path, *, state: AgentState):
 
     def inspect_cb(folder):
         try:
-            return dft.HookReply(
-                True, listing_text(root, folder if folder is not None else state.folder)
-            )
+            where = folder if folder is not None else state.folder
+            return dft.HookReply(True, listing_text(root, where, state.names))
         except errors() as exc:
             return dft.HookReply(False, "The data could not be listed.", exc.code)
 
     def propose_cb(args: dict):
+        with ai_data_figure.recording_names(state.names):
+            return propose_recorded(args)
+
+    def propose_recorded(args: dict):
         kwargs = {k: args[k] for k in ("table", "sheet", "hint") if k in args}
         # 模型给的列角色（P1 改法 6）：与右栏下拉选列同一种 `answers`，引擎按列角色规则核、不合格当没给；
         # 不带 `axes: user`（那是用户亲手选的标记，模型给的与自动套用的都不带）。确认题的答案这里永远没有（ADR 0236 §四）
@@ -676,7 +676,7 @@ def agent_hooks(root: Path, *, state: AgentState):
                     # 引擎不收的那几项（不是列名 / 角色不合）只是「当没给」，却仍占着键：`y` 在场时那句话里点名的多列就不再推断（Codex #2844 P1）。
                     # 核对响应里实际用上的列角色，没被采纳的剔掉再出一次；一项都没采纳就只按那句话出
                     kept = (
-                        _honored(asked, _outbound(root, kwargs, out.get("roles"), out.get("table")))
+                        _honored(asked, outbound(out.get("roles"), state.names))
                         if out.get("kind") == "candidates"
                         else {}
                     )
@@ -703,7 +703,7 @@ def agent_hooks(root: Path, *, state: AgentState):
             candidates=len(items),
             recommended=top.get("title_code") if isinstance(top.get("title_code"), str) else None,
         )
-        shown = _outbound(root, kwargs, state.handoff.picks, state.handoff.path)  # 本机交接不动
+        shown = outbound(state.handoff.picks, state.names)  # 交给数据页的仍是本机列名
         if isinstance(session, str):
             try:
                 ai_data_propose.discard(project, session)

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import ast
 import base64
+import contextlib
 import copy
 import difflib
 import functools
@@ -12167,16 +12168,22 @@ def data_commit(
     hooks = svc.CommitHooks(
         refresh=_data_refresh_hook(project), render=_data_render_hook(project, svc)
     )
+    #: 旧引擎没有读表记名：只有回答选项要遮
+    record = getattr(getattr(svc, "ai_data_figure", None), "recording_names", None)
+    names: set = set()
     try:
-        out = svc.commit(
-            Path(project),
-            session,
-            item,
-            client_request_id,
-            project_id=project_id(project),
-            hooks=hooks,
-        )
+        with record(names) if record else contextlib.nullcontext():
+            out = svc.commit(
+                Path(project),
+                session,
+                item,
+                client_request_id,
+                project_id=project_id(project),
+                hooks=hooks,
+            )
     except _data_engine_errors(svc) as exc:
+        if record and getattr(exc, "params", None):
+            exc.params = svc.outbound(exc.params, names)
         raise _data_error(exc) from exc
     task = out.get("task") or {}
     result = {
@@ -12194,5 +12201,7 @@ def data_commit(
     for key in ("fits", "reduced", "prepared", "cells"):
         if key in out:
             result[key] = out[key]
+    if record:
+        return svc.outbound(result, names)
     mask = getattr(getattr(svc, "ai_data_figure", None), "mask_options", None)
     return mask(result) if mask else result

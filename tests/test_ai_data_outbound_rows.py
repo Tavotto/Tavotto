@@ -102,9 +102,9 @@ def test_the_builtin_ai_never_receives_a_body_row_name(binned):
     # 出备选是交接动作、回执不在当轮回传给模型：另直接取回执
     hooks = svc.agent_hooks(root, state=svc.AgentState())
     receipt = hooks.propose({"table": path.name}).text
-    assert "shows these options" in receipt and "处理 1" in receipt
+    assert "shows these options" in receipt and "row 1" in receipt
     said = "".join(sent)
-    assert "处理 1" in said and "Earlier in this conversation" in said
+    assert "row 1" in said and "Earlier in this conversation" in said
     assert "could not read" in said  # 出错回执也在里面
     for text in (said, receipt, hooks.inspect(None).text):
         assert not _leaked(text), text[:900]
@@ -114,13 +114,13 @@ def test_the_understanding_request_and_other_agent_replies_use_neutral_names(bin
     root, path, summary = binned
     entry = adf.TableEntry(path.name, "Raw", False, summary)
     request = roles.build_request(entry, summary, None)[1]
-    assert not _leaked(request) and "Readings 1 · 处理 1" in request
+    assert not _leaked(request) and "Readings 1 · row 1" in request
     for reply in (
         svc.inspect(root),
         svc.propose(root, folder=None, table=path.name, render="lazy", understand=False),
     ):
         text = json.dumps(reply, ensure_ascii=False)
-        assert not _leaked(text) and "处理 1" in text, text[:900]
+        assert not _leaked(text) and "row 1" in text, text[:900]
 
 
 def test_neutral_names_map_back_to_the_same_figure(binned, monkeypatch):
@@ -128,7 +128,7 @@ def test_neutral_names_map_back_to_the_same_figure(binned, monkeypatch):
     entry = adf.TableEntry(path.name, "Raw", False, summary)
     real = [summary.columns[1], summary.columns[2], summary.columns[3]]
     neutral = [adf.option_aliases(summary).get(c, c) for c in real]
-    assert neutral[1:] == ["Readings 1 · 处理 1", "Readings 1 · 处理 2"]
+    assert neutral[1:] == ["Readings 1 · row 1", "Readings 1 · row 2"]
 
     answered = {"columns": [{"name": neutral[1], "role": "measure"}], "picks": {"y": neutral[1:]}}
     monkeypatch.setattr(roles, "_add_usage", lambda *_a: None)
@@ -150,8 +150,61 @@ def test_neutral_names_map_back_to_the_same_figure(binned, monkeypatch):
             answers={"x": names[0], "y": names[1:]},
         )
         assert out["kind"] == "candidates", out
-        assert not re.search("处理", json.dumps(out, ensure_ascii=False))  # 本机全是原名
+        assert not re.search("· row ", json.dumps(out, ensure_ascii=False))  # 本机全是原名
         return [item["values"] for item in out["items"]]
 
     assert drawn(neutral) == drawn(real)
     assert drawn(real)[0]["y"] == real[1:]
+
+
+def test_a_read_that_fails_after_proposing_still_sends_no_row_name(binned, monkeypatch):
+    """换名只认出备选时读到的那份：之后再读全都失败，发出去的仍是中性名。"""
+    root, path, _summary = binned
+    real = svc.ai_data_propose.propose
+
+    def fail(*_a, **_kw):
+        raise OSError("gone")
+
+    def once(*args, **kwargs):
+        out = real(*args, **kwargs)
+        monkeypatch.setattr(adf, "profile_folder", fail)
+        monkeypatch.setattr(adf, "inspect_data_source", fail)
+        return out
+
+    monkeypatch.setattr(svc.ai_data_propose, "propose", once)
+    reply = svc.propose(root, folder=None, table=path.name, render="lazy", understand=False)
+    text = json.dumps(reply, ensure_ascii=False)
+    assert not _leaked(text) and "row 1" in text, text[:900]
+    monkeypatch.undo()
+    monkeypatch.setattr(svc.ai_data_propose, "propose", once)
+    receipt = svc.agent_hooks(root, state=svc.AgentState()).propose({"table": path.name}).text
+    assert not _leaked(receipt) and "row 1" in receipt, receipt
+
+
+def test_the_panel_shows_real_names_while_the_history_keeps_neutral_ones(binned):
+    root, _path, _summary = binned
+    real = ["Readings 1 · A before", "Readings 1 · A after"]
+    neutral = ["Readings 1 · row 1", "Readings 1 · row 2"]
+    sent: list[str] = []
+    ask = _call("ask_user", question=f"用 {neutral[0]} 吗？", options=neutral)
+    job = chat.SESSIONS.start(
+        scope="s",
+        project_root=root,
+        text="画第 row 1 行",  # 用户自己的话：不改
+        folder=None,
+        model=_Recorder([_call("inspect_data"), ask], sent),
+    )
+    items = chat.SESSIONS.public(job)["items"]
+    assert items[0]["text"] == "画第 row 1 行"
+    assert items[-1]["text"] == f"用 {real[0]} 吗？" and items[-1]["options"] == real
+    later: list[str] = []
+    chat.SESSIONS.reply(job.sid, "s", real[1], model=_Recorder([ask], later))
+    shown = chat.SESSIONS.public(job)["items"]
+    assert shown[2] == {"kind": "user", "text": real[1]}
+    said = "".join(later)
+    assert neutral[1] in said and not _leaked(said), said[:900]
+
+
+def test_a_neutral_name_that_is_part_of_the_original_is_not_mapped_back():
+    names = {("cell", "A (n = 31)", "A"), ("column", "Readings 1 · x", "Readings 1 · row 1")}
+    assert adf.shown_names(names) == {"Readings 1 · row 1": "Readings 1 · x"}

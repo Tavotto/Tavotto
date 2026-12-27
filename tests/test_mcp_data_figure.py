@@ -381,3 +381,31 @@ def test_oversized_result_keeps_its_handles():
     assert out["structuredContent"]["session"] == "s" * 24
     assert out["structuredContent"]["items"] == [{"id": "c1"}]
     assert "thumbnails" in out["structuredContent"]["elided"]
+
+
+def test_commit_reply_carries_no_body_row_name(tmp_path, monkeypatch):
+    """提交回包里的系列名（拟合、缩减、格子计数）与出备选同一套换名。"""
+    from tavotto.engine import ai_data_service as svc
+    from tests.test_ai_data_bins import profiles
+    from tests.test_ai_data_xlsx_layers import book
+
+    project = tmp_path / "work" / "proj"
+    project.mkdir(parents=True)
+    book(project, profiles(), ["B1:D1", "B9:G9"])
+    monkeypatch.setattr(
+        svc.ai_data_propose.tpl,
+        "fit_report",
+        lambda *_a: [{"series": "Readings 1 · A before"}],
+    )
+    srv = _srv()
+    args = {"project_path": str(project), "table": "t.xlsx", "include_thumbnails": False}
+    proposed = _call(srv, "tavotto_data_propose", args)["structuredContent"]
+    assert "session" in proposed, proposed
+    args = {
+        "project_path": str(project),
+        "session": proposed["session"],
+        "id": proposed["items"][0]["id"],
+    }
+    out = _call(srv, "tavotto_data_commit", args)["structuredContent"]
+    assert out["ok"], out
+    assert out["fits"] == [{"series": "Readings 1 · row 1"}]
