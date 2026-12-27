@@ -174,6 +174,17 @@ outside mainland China Tavotto tries `tavotto.com` first, which only forwards th
 the limits above apply to you rather than to the forwarder). Either way the request is handled by
 one service and recorded once: the same records, kept for 1 year.
 
+## Pro feature list
+
+Opening the Pro page downloads the current list of Pro features (names, one-line
+descriptions and their order) from the Tavotto website, at most once a day after a
+successful download. It is the same file for everyone. The request carries no
+account, license, device or project information; the server sees only what any HTTPS
+request reveals (IP address, time, `Tavotto/<version>` as user agent). Tavotto tries
+`tavotto.cn` first in mainland China and `www.tavotto.com` first elsewhere, and the
+other one if that fails. The file is verified with a signature; without it Tavotto
+shows the list built into the app. `TAVOTTO_NO_ONLINE_CONTENT=1` turns this off.
+
 ## Package lookup and environment preparation
 
 When the user requests a package lookup, Tavotto runs `pip index versions` against

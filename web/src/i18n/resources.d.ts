@@ -922,7 +922,7 @@ export default interface Resources {
         },
         "points_err": {
           "title": "点 + 误差棒",
-          "why": "各点的数值和误差范围均取自表中对应的列。"
+          "why": "数据点表示表中的数值，误差棒取自对应的列。"
         },
         "points_mean": {
           "title": "原始点 + 均值",
@@ -992,7 +992,7 @@ export default interface Resources {
         },
         "trend_facets": {
           "title": "上下分格折线",
-          "why": "各组或各指标分格显示，横轴刻度相同，便于比较趋势。",
+          "why": "按组或指标分格显示，横轴刻度相同，便于比较趋势。",
           "why_pairs": "每格按编号配对横、纵坐标。各格的刻度可能不同。"
         },
         "violin_points": {
@@ -1118,7 +1118,7 @@ export default interface Resources {
           "open": "打开",
           "remove": "移出选择"
         },
-        "rawRecords": "查看原表",
+        "rawRecords": "使用原表",
         "rows": "{{rows}} 行",
         "select": "待框选",
         "sheets_other": "{{count}} 张工作表",
@@ -1263,7 +1263,7 @@ export default interface Resources {
         "figures_dir_unusable": "tavotto_figures 不是普通文件夹，没有生成。",
         "group_limit_exceeded": "分组列「{{column}}」有 {{levels}} 个取值，超过一张图能分清的 {{max}} 个，未按它分组。",
         "group_units_differ": "各取值的单位不一致，不宜画在同一张图里，请先在右侧选择要显示的取值。",
-        "interval_source_conflict": "请核对每行的效应量、区间格式和上下限。不同效应量请分开绘制，P 值不能代替效应量。",
+        "interval_source_conflict": "请核对每行的效应量与置信区间；不同类型的效应量请分开绘制。",
         "matrix_unsupported": "暂不支持这种方阵形式的表。",
         "no_numeric_column": "这张表里没有数值列。",
         "no_renderable_family": "这张表暂时没有能画的画法。",
@@ -11095,6 +11095,7 @@ export default interface Resources {
       "quickLayoutCrowded": "「{{name}}」的文字较多，当前宽度放不下，建议选用更宽的版面或减少列数。",
       "quickLayoutDone": "已完成排版",
       "quickLayoutFailed": "本次排版未能完成，图形未作改动，请稍后重试。",
+      "quickLayoutFigureCrowded": "当前画布无法容纳「{{name}}」，请尝试增大画布或调整标注位置。",
       "quickLayoutFigureObstacle": "有元素放不下，未排版",
       "quickLayoutIntentEmphasis": "主图跨格需要更新{{pro}}组件，已按顺序排好",
       "quickLayoutIntentGroup": "要比较的几张图排不到同一行或同一列，已按位置顺序排好",
@@ -11102,12 +11103,18 @@ export default interface Resources {
       "quickLayoutIntentShape": "没能按所说的顺序排版，已按图的位置排好",
       "quickLayoutIntentSpan": "主图放不下跨格，已按普通网格排好",
       "quickLayoutLegendOverlap": "「{{name}}」的图例压住了图中的数据或刻度，自动避让后仍有重叠，本次未作改动。",
+      "quickLayoutNoAxes": "请添加至少一张带坐标轴的可编辑脚本图。",
       "quickLayoutNoteColumns_other": "为避免内容重叠，已改为 {{count}} 列排版",
+      "quickLayoutNoteCrowded": "「{{name}}」的文字略显拥挤，建议选用更宽的版面或减少列数。",
       "quickLayoutNoteEqualAspect": "图 {{label}} 是等比例坐标，没参与轴线对齐",
+      "quickLayoutNoteHeight": "图高 {{height}} mm，建议不超过 {{limit}} mm。可调整栏宽后重排。",
       "quickLayoutNoteInFigure": "这次排的是图内子图",
+      "quickLayoutNoteSmallPlot": "「{{name}}」的绘图区偏小，建议加宽画布后重排。",
+      "quickLayoutNoteSmallPlotFull": "「{{name}}」的绘图区偏小，建议减少列数后重排。",
       "quickLayoutNoteSpecNotFixed": "图 {{label}} 还有几处字号没修到规范，可在「问题」里看",
       "quickLayoutNoteSpecNotFixedFigure": "有几处字号还不合规范，去「问题」看看",
-      "quickLayoutPageTooSmall": "当前画布放不下这几张图，可让画布随内容调整。",
+      "quickLayoutPageTooSmall": "当前画布空间不足，请尝试更宽的版面或让画布随内容调整。",
+      "quickLayoutPageTooSmallFit": "当前画布空间不足，请尝试更宽的版面。",
       "quickLayoutProOutdated": "请先更新 {{pro}}",
       "quickLayoutRefit": "自动调整画布",
       "quickLayoutRenderFailed": "「{{name}}」暂时无法生成，修复后即可排版。",
@@ -11126,6 +11133,7 @@ export default interface Resources {
       "quickLayoutSpecSep": "、",
       "quickLayoutStale": "图形已发生变化，请重新执行一键排版。",
       "quickLayoutTooFew": "至少要两张图",
+      "quickLayoutTryWidth": "按 {{width}} mm 重排",
       "quickLayoutUnavailable": "{{pro}} 组件暂时没有响应，请稍后重试。",
       "quickLayoutUnchanged": "版面已经整齐，未作改动",
       "quickLayoutUndo": "撤销",
@@ -11381,7 +11389,7 @@ export default interface Resources {
       "projectFileUnsaved": "项目里的 {{file}} 有未保存的改动",
       "quickLayout": "一键排版",
       "quickLayoutOptions": "一键排版选项",
-      "quickLayoutTip": "一次排好这几张图的位置、大小和标签",
+      "quickLayoutTip": "自动调整图幅和留白，多张图时对齐绘图区",
       "readiness": "项目接入状态",
       "recentDocuments": "本机最近的排版",
       "recentEntryMulti_other": "{{name}} · {{canvases}} 张画布 · {{count}} 个对象",

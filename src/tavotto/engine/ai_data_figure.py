@@ -1111,7 +1111,7 @@ def text_grid(text, delimiter):
 def region_cells(numbers, cells, region):
     """工作表里的一块（ADR 0247 P1）：`region` 是 `"B5:F11"` 这样的范围（含两端）→ `(行号, 格子)`，只留这几行这几列。**运行时函数**：
     父进程认块、脚本照抄范围；两边裁的是同一块。"""
-    m = re.fullmatch(r"([A-Z]+)(\d+):([A-Z]+)(\d+)", region)
+    m = re.fullmatch(r"([A-Z]{1,3})(\d{1,7}):([A-Z]{1,3})(\d{1,7})", region)
     if m is None:
         raise ValueError("region")
 
@@ -2324,7 +2324,7 @@ def _comparison_footer(table, numbers):
 
 def outside_region(numbers, table, region):
     """一块之外有字的格子在哪里（指纹）。只看位置：块外的统计值改了不要紧，多一行、多一张表要紧。"""
-    m = re.fullmatch(r"([A-Z]+)(\d+):([A-Z]+)(\d+)", region)
+    m = re.fullmatch(r"([A-Z]{1,3})(\d{1,7}):([A-Z]{1,3})(\d{1,7})", region)
     assert m is not None
     c0, c1 = _region_column(m[1]), _region_column(m[3])
     r0, r1 = int(m[2]), int(m[4])
@@ -2373,7 +2373,7 @@ def _data_region(table, numbers, merges) -> tuple[str, bool] | None:
 
 def clip_merges(merges, region: str):
     """横向合并（`(行号, 首列, 末列)`）裁到 `region` 里、列号改成从这一块的第一列数。"""
-    m = re.fullmatch(r"([A-Z]+)(\d+):([A-Z]+)(\d+)", region)
+    m = re.fullmatch(r"([A-Z]{1,3})(\d{1,7}):([A-Z]{1,3})(\d{1,7})", region)
     assert m is not None
     c0, c1 = _region_column(m[1]), _region_column(m[3])
     r0, r1 = int(m[2]), int(m[4])
@@ -4146,17 +4146,53 @@ class SurveyPart(str):
     option: str
 
 
+#: 问卷里认的回答对 `(肯定, 否定, 列名里写的肯定, 否定)`。读表（`frequency_table`）与外发遮盖（`mask_options`）同用这一份
+ANSWER_PAIRS = (
+    ("yes", "no", "Yes", "No"),
+    ("是", "否", "是", "否"),
+    ("support", "do not support", "Support", "Do not support"),
+    ("agree", "disagree", "Agree", "Disagree"),
+    ("支持", "不支持", "支持", "不支持"),
+)
+_AFFIRMED, _DENIED = (
+    re.compile(
+        r" · (?:%s) \(%%\)"
+        % "|".join(
+            re.escape(w) for w in sorted({p[i] for p in ANSWER_PAIRS}, key=len, reverse=True)
+        )
+    )
+    for i in (2, 3)
+)
+#: 量表编码列名；`frequency_table` 只收 0 / 1 起、至多 8 档的编码，都是一位数
+_SCALE_CODE = re.compile(r"(?<![A-Za-z])Code (\d) \(%\)")
+
+
+def mask_options(value):
+    """发给 AI 之前过一遍：列名里的回答选项换成 `option N`。只看字样、不读表、不靠任何映射表，
+    所以没有「映射取不到就照发原文」的路径。`value` 是任意 JSON 形状。"""
+    if isinstance(value, str):
+        value = _AFFIRMED.sub(" · option 1 (%)", value)
+        value = _DENIED.sub(" · option 2 (%)", value)
+        return _SCALE_CODE.sub(lambda m: f"option {int(m[1]) + 1} (%)", value)
+    if isinstance(value, dict):
+        return {mask_options(k): mask_options(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [mask_options(v) for v in value]
+    return value
+
+
 def option_aliases(summary) -> dict[str, str]:
-    """问卷交叉表拼出来的列名里带着回答选项（单元格内容）→ 发给 AI 时的中性占位。本机与界面仍用原名；别的表是空映射。"""
-    kind = summary.frequency[:1]
-    if kind == ("cross",):
-        return {
-            name: re.sub(r" · [^·]*\(%\)$", f" · option {i} (%)", name)
-            for i, name in enumerate(summary.columns[1:], 1)
-        }
-    if kind == ("codes",):
-        return {name: f"option {i} (%)" for i, name in enumerate(summary.columns[1:], 1)}
-    return {}
+    """这张表里会被 `mask_options` 改写的列名 → 占位名。"""
+    return {n: m for n in summary.columns if (m := mask_options(n)) != n}
+
+
+def local_names(summaries) -> dict[str, str]:
+    """AI 按占位名点列时换回本机列名：占位名 → 原名。同一个占位名在几张表里指不同的列 = 不换（让它重选）。"""
+    seen: dict[str, set[str]] = {}
+    for summary in summaries:
+        for real, neutral in option_aliases(summary).items():
+            seen.setdefault(neutral, set()).add(real)
+    return {neutral: min(reals) for neutral, reals in seen.items() if len(reals) == 1}
 
 
 def rename_text(value, mapping: dict[str, str]):
@@ -4241,13 +4277,7 @@ def frequency_table(table, spec, verify=False):
         raise ValueError("not a binary response by group")
     # 只有明确的肯定 / 否定搭档才认，绝不从自由文本推断态度。
     responses = {v.casefold(): v for v in levels}
-    for yes, no, positive, negative in (
-        ("yes", "no", "Yes", "No"),
-        ("是", "否", "是", "否"),
-        ("support", "do not support", "Support", "Do not support"),
-        ("agree", "disagree", "Agree", "Disagree"),
-        ("支持", "不支持", "支持", "不支持"),
-    ):
+    for yes, no, positive, negative in ANSWER_PAIRS:
         key = next((k for k in responses if k == yes or k.startswith(yes + " ")), None)
         if key and (other := no + key[len(yes) :]) in responses:
             levels = [responses[key], responses[other]]

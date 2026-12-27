@@ -753,7 +753,7 @@
       },
       "points_err": {
         "title": "点 + 误差棒",
-        "why": "各点的数值和误差范围均取自表中对应的列。"
+        "why": "数据点表示表中的数值，误差棒取自对应的列。"
       },
       "line_err": {
         "title": "点 + 折线 + 误差棒",
@@ -796,7 +796,7 @@
       "trend_facets": {
         "why_pairs": "每格按编号配对横、纵坐标。各格的刻度可能不同。",
         "title": "上下分格折线",
-        "why": "各组或各指标分格显示，横轴刻度相同，便于比较趋势。"
+        "why": "按组或指标分格显示，横轴刻度相同，便于比较趋势。"
       },
       "stacked_bar": {
         "title": "堆叠柱",
@@ -952,7 +952,7 @@
     },
     "reason": {
       "no_usable_table": "这个文件夹里没有能画的数据表。",
-      "interval_source_conflict": "请核对每行的效应量、区间格式和上下限。不同效应量请分开绘制，P 值不能代替效应量。",
+      "interval_source_conflict": "请核对每行的效应量与置信区间；不同类型的效应量请分开绘制。",
       "value_column_mixed": "数值列中混有文字（如「<0.1」），请整理后再出图。",
       "table_not_found": "找不到你选的那张表。",
       "no_numeric_column": "这张表里没有数值列。",
@@ -997,7 +997,7 @@
     },
     "list": {
       "heading": "数据",
-      "rawRecords": "查看原表",
+      "rawRecords": "使用原表",
       "countRecords": "按记录汇总",
       "frequency": "原表 {{rows}} 行 · {{columns}} 列 · 按记录汇总，未加权",
       "fileMeta": "{{rows}} 行 · {{columns}} 列",

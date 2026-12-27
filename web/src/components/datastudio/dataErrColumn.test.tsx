@@ -109,7 +109,7 @@ describe('主图：两种新画法', () => {
   it('points_err：标题「点 + 误差棒」，说明不重复列名（列名在依据句里，只当文本）', async () => {
     await show('points_err')
     expect(q('[data-candidate-title]')!.textContent).toBe('点 + 误差棒')
-    expect(q('[data-candidate-why]')!.textContent).toBe('各点的数值和误差范围均取自表中对应的列。')
+    expect(q('[data-candidate-why]')!.textContent).toBe('数据点表示表中的数值，误差棒取自对应的列。')
     expect(q('[data-candidate-why]')!.textContent).not.toMatch(/均值|SD|<b>/)
     expect(q('[data-candidate-why] b')).toBeNull()
   })
