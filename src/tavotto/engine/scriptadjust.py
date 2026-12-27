@@ -1253,8 +1253,10 @@ def _kind(cls: str, prop: str) -> str | None:
 #: 全部只用公开 API。`build()` 只保留这次用得到的定义（`_needed`），一条改色不带图例重建那 40 行。
 #: 文本一律 ASCII：任何 PEP 263 编码的文件都放得下这一段，不用第二套模板。
 _RUNTIME = """\
+import atexit as _atexit
 import os as _os
 import warnings as _warnings
+import weakref as _weakref
 
 import matplotlib as _mpl
 import matplotlib.figure as _mfig
@@ -2491,6 +2493,33 @@ def _bound(fname, bind):
     return path in paths(names) and path not in paths(others)
 
 
+def _only(fig, key, bind, fname, live):
+    # A destination that changes between runs (a date or a counter in it). It is still this
+    # figure's if no other figure was saved, or if the file name is one no other figure used.
+    # One figure only: never a second.
+    own, others, source, bases = bind
+    owner = _mfig.Figure._tavotto_adjust_owner.get(key)
+    if key[0] not in live or not (owner is None or owner() is fig):
+        return False
+    if not others:
+        return True
+    renamed = _stem(bases[2])
+
+    def leaves(names):
+        found = {_os.path.basename(name) for name in names}
+        if renamed:
+            found |= {renamed + e for r, e in map(_os.path.splitext, found) if r == source}
+        return {_os.path.normcase(name) for name in found}
+
+    leaf = _os.path.normcase(_os.path.basename(_os.fsdecode(fname)))
+    return leaf in leaves(own) - leaves(others)
+
+
+def _missed(key, name):
+    if key not in _mfig.Figure._tavotto_adjust_owner:
+        _warnings.warn("adjustments skipped (%s): no save could be matched to the figure" % name)
+
+
 def _install(table, block, frames, sources=(), binds=()):
     # One hook per process. Each block registers its table under (script, block), so
     # a notebook or a script importing another keeps every script's adjustments, and
@@ -2511,15 +2540,19 @@ def _install(table, block, frames, sources=(), binds=()):
             if stem:
                 self._tavotto_saved = True
             found = {}
+            live = _scripts_on_stack()
             for key, entries in registry.items():
-                for name in entries:
+                for name in entries if stem else ():
                     bind = binds_of.get(key, {}).get(name)
-                    if stem and (_bound(fname, bind) if bind else name.lstrip("\\0") == stem):
+                    if not bind:
+                        if name.lstrip("\\0") == stem:
+                            found[key] = name
+                    elif _bound(fname, bind) or _only(self, key, bind, fname, live):
                         found[key] = name
+                        _mfig.Figure._tavotto_adjust_owner.setdefault(key, _weakref.ref(self))
             hits = sorted(found)
             if len({k[0] for k in hits}) > 1:
                 # Two scripts claim this figure name: use the one that is running.
-                live = _scripts_on_stack()
                 hits = [k for k in hits if k[0] in live]
             if len({k[0] for k in hits}) > 1:
                 _warnings.warn("adjustments skipped (%s): claimed by two scripts" % stem, stacklevel=2)
@@ -2548,6 +2581,7 @@ def _install(table, block, frames, sources=(), binds=()):
         _mfig.Figure._tavotto_adjust_registry = registry
         _mfig.Figure._tavotto_adjust_sources = sources_of
         _mfig.Figure._tavotto_adjust_binds = binds_of
+        _mfig.Figure._tavotto_adjust_owner = {}
         _mfig.Figure.savefig = savefig
     registry[(script, block)] = table
     _mfig.Figure._tavotto_adjust_frames[(script, block)] = frames
@@ -2557,6 +2591,10 @@ def _install(table, block, frames, sources=(), binds=()):
     _mfig.Figure._tavotto_adjust_binds[(script, block)] = {
         name: (own, others, source, bases) for name, (own, others, source) in dict(binds).items()
     }
+    _mfig.Figure._tavotto_adjust_owner.pop((script, block), None)
+    for name in dict(binds):
+        # Say so when the script ends without the edits having reached any save.
+        _atexit.register(_missed, (script, block), name.lstrip("\\0"))
 
 
 def _watch_show(block, shown):

@@ -9468,6 +9468,28 @@ def _crop_source(worker, stem: str) -> tuple | None:
     return None
 
 
+class _DestinationsMoved(Exception):
+    """再跑一次，这张图存去了别处、文件名又分不出是哪一张：独立运行时认不出它（ADR 0171）。"""
+
+
+def _replayed_stem(worker, fresh, stem: str) -> str:
+    """干净重放里哪个 stem 是这张图。目的地带日期 / 时刻 / 编号时，两次运行的文件名不一样。"""
+    mine = (getattr(worker, "last_build_script_targets", None) or {}).get(stem) or {}
+    if not mine.get("own"):
+        return stem
+    seen = getattr(fresh, "last_build_script_targets", None) or {}
+    if not mine.get("others"):
+        # 只有这一张图存盘：名字变了也还是它
+        saved = [s for s, t in seen.items() if t.get("own")]  # 只显示、不存盘的图也有 stem
+        return saved[0] if stem not in seen and len(saved) == 1 else stem
+    again = set((seen.get(stem) or {}).get("own") or ())
+    # 目的地变了时还能认的只有别的图没用过的文件名（与写进脚本的那一块同一条）
+    unique = {Path(n).name for n in mine["own"]} - {Path(n).name for n in mine["others"]}
+    if not set(mine["own"]) & again and not unique & {Path(n).name for n in again}:
+        raise _DestinationsMoved
+    return stem
+
+
 def _verify_edited_script(
     worker, stem: str, target: Path, adjusted, hot: dict, tmp_dir: Path, attempt: str = "isolate"
 ):
@@ -9491,21 +9513,23 @@ def _verify_edited_script(
             write_roots=roots,
         )
         try:
-            resp = fresh.override(stem, adjusted.residual)
+            fresh.ensure_built()
+            fresh_stem = _replayed_stem(worker, fresh, stem)
+            resp = fresh.override(fresh_stem, adjusted.residual)
             warnings = [
                 {"gid": "", "field": "warning", "hot": "", "fresh": str(w)}
                 for w in resp.get("warnings") or []
             ]
             man_fresh = json.loads(
-                Path(engine_figcapture.usable_preview_path(fresh.out_dir, stem, ".json")).read_text(
-                    encoding="utf-8"
-                )
+                Path(
+                    engine_figcapture.usable_preview_path(fresh.out_dir, fresh_stem, ".json")
+                ).read_text(encoding="utf-8")
             )
             diffs = _compare_manifests(
                 _alias_baked_copies(hot, man_fresh, getattr(adjusted, "copies", ())), man_fresh
             )[0]
             if not diffs:
-                pixel_diff, state = _replay_pixel_diff(worker, fresh, stem)
+                pixel_diff, state = _replay_pixel_diff(worker, fresh, stem, fresh_stem)
                 if pixel_diff is not None:
                     diffs.append(pixel_diff)
                 elif state != "ok":
@@ -9564,6 +9588,11 @@ def _produce_edited_script(job, tmp_dir: Path):
         if hot is None:
             return fail("script_export_run_failed")
 
+        targets = (getattr(worker, "last_build_script_targets", None) or {}).get(stem) or {
+            "own": [],
+            "others": [],
+        }
+
         def build(manifest: dict):
             return engine_scriptadjust.build(
                 data,
@@ -9573,8 +9602,7 @@ def _produce_edited_script(job, tmp_dir: Path):
                 version=engine_updater.current_version(),
                 shown_index=shown_index,
                 source_stem=script_path.stem,
-                targets=(getattr(worker, "last_build_script_targets", None) or {}).get(stem)
-                or {"own": [], "others": []},
+                targets=targets,
                 crop_source=_crop_source(worker, stem),
                 pdf_dpi=(
                     job.request.ppi or engine_exportreq.PPI_DEFAULT
@@ -9593,8 +9621,14 @@ def _produce_edited_script(job, tmp_dir: Path):
             return _verify_edited_script(worker, stem, target, candidate, hot, tmp_dir, attempt)
 
         adjusted = build(hot)
-        diffs = verify(adjusted, "isolate")
-        if diffs and "script_layout" in hot:
+        try:
+            diffs = verify(adjusted, "isolate")
+        except _DestinationsMoved:
+            # 整份列为未写入（导出摘要里照常列出），脚本交原样：不猜哪张图是它
+            targets = {"own": [], "others": targets["others"]}
+            adjusted = build(hot)
+            diffs = verify(adjusted, "isolate-unbound")
+        if diffs and "script_layout" in hot and adjusted.written:
             # 整套排版是先于第一次绘制落下的，有些图（`axis("equal")` 这类改数据范围的）结果随绘制历史走。
             # 写出排版过不了验证时退回「排版留在项目里」那一版，不能因此连脚本都不交（ADR 0171）
             LOG.warning(
@@ -22726,7 +22760,7 @@ def _alias_baked_copies(hot: dict, fresh: dict, copies) -> dict:
     }
 
 
-def _replay_pixel_diff(worker, fresh, stem: str) -> dict | None:
+def _replay_pixel_diff(worker, fresh, stem: str, fresh_stem: str | None = None) -> dict | None:
     """写回像素门：热态当前的样子 vs 干净重放，逐像素比对（issue #81）。
 
     `_compare_manifests` 只量几何——颜色 / 线型 / 字体样式 / 透明度 / hatch /
@@ -22759,7 +22793,7 @@ def _replay_pixel_diff(worker, fresh, stem: str) -> dict | None:
         # 透明重开把 built 置回了 False（且不重放 patches）：探针画的是原样
         LOG.warning("写回像素门：热会话在探针中途被重开，本次像素比对作废: %s", stem)
         return None, "hot_rebuilt"
-    fresh_png = Path(fresh.render_png(stem, REPLAY_PIXEL_WIDTH))
+    fresh_png = Path(fresh.render_png(fresh_stem or stem, REPLAY_PIXEL_WIDTH))
     if hot_png.read_bytes() == fresh_png.read_bytes():
         return None, "ok"
     metrics = pdfbackend.compare_png(hot_png, fresh_png)

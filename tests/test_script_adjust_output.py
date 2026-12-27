@@ -14,7 +14,7 @@ import pymupdf
 import pytest
 
 from support.scriptadjust_harness import WORKER_PY, real_worker
-from tavotto.engine import figcapture, scriptadjust
+from tavotto.engine import figcapture, pool, scriptadjust
 
 TITLE = {"gid": "axes_0.title", "prop": "text", "value": "Changed"}
 SIZE = {"gid": "figure", "prop": "size_mm", "value": [101.6, 76.2]}
@@ -65,6 +65,8 @@ def _delivered(tmp_path: Path, monkeypatch, script: str) -> bytes:
 
     m, figs = _open_project(tmp_path, monkeypatch, script, script_name="Fig1.py")
     try:
+        if not (figs / "Fig1.pdf").exists():  # 目的地在子文件夹里：面板认的是这一份
+            (figs / "Fig1.pdf").write_bytes(next(figs.rglob("Fig1.pdf")).read_bytes())
         body = _export(m.app.test_client(), [TITLE, SIZE, POSITION])
         assert body["status"] == "done", body
         return (Path(body["export_dir"]) / _script_output(body)["name"]).read_bytes()
@@ -239,3 +241,136 @@ control.savefig("other/Fig1.pdf")
     # 旧项按图名匹配是它原来的行为；新改动不许落到同名的另一张图上
     with pymupdf.open(tmp_path / "other" / "Fig1.pdf") as doc:
         assert "Control" in doc[0].get_text() and "Changed" not in doc[0].get_text()
+
+
+#: 目的地每次运行都不同的写法：时刻在文件夹名里 / 在文件名里
+def _stamped(fig: str, name: str, where: str) -> str:
+    if where == "folder-name":
+        return (
+            f'out = here / f"{name}_{{time.time_ns()}}"\nout.mkdir()\n'
+            f'{fig}.savefig(out / "{name}.pdf")'
+        )
+    return f'{fig}.savefig(f"{name}_{{time.time_ns()}}.pdf")'
+
+
+@real_worker
+def test_the_only_saved_figure_keeps_its_edits_in_a_new_folder(tmp_path, monkeypatch):
+    saves = _stamped("fig", "Fig1", "folder-name")
+    data = _delivered(tmp_path, monkeypatch, "import time\n" + _script(saves))
+    run = tmp_path / "run"
+    run.mkdir()
+    for _ in range(2):
+        _run(run, "Fig1_edited.py", data)
+    saved = list(run.rglob("*.pdf"))
+    assert [_title(p) for p in saved] == ["Changed", "Changed"]
+
+
+@real_worker
+def test_a_file_name_only_the_edited_figure_uses_still_identifies_it(tmp_path, monkeypatch):
+    saves = _stamped("control", "Fig2", "folder-name") + "\n"
+    saves += _stamped("fig", "Fig1", "folder-name")
+    data = _delivered(tmp_path, monkeypatch, "import time\n" + _script(saves))
+    run = tmp_path / "run"
+    run.mkdir()
+    _run(run, "Fig1_edited.py", data)
+    (edited,), (control,) = run.rglob("Fig1.pdf"), run.rglob("Fig2.pdf")
+    assert (_title(edited), _title(control)) == ("Changed", "Control")
+
+
+@real_worker
+def test_two_figures_saving_the_same_name_to_new_folders_are_listed_as_unwritten(
+    tmp_path, monkeypatch
+):
+    from test_script_adjust import _close_project, _export, _open_project, _script_output
+
+    saves = _stamped("fig", "Fig1", "folder-name") + "\n"
+    saves += _stamped("control", "Fig1", "folder-name")
+    script = "import time\n" + _script(saves)
+    m, figs = _open_project(tmp_path, monkeypatch, script, script_name="Fig1.py")
+    try:
+        (figs / "Fig1.pdf").write_bytes(next(figs.rglob("Fig1.pdf")).read_bytes())
+        body = _export(m.app.test_client(), [TITLE])
+        assert body["status"] == "done", body
+        output = _script_output(body)
+        assert output["script_report"]["written"] == 0, output
+        assert [s["prop"] for s in output["script_report"]["skipped"]] == ["text"]
+    finally:
+        _close_project(m, figs)
+
+
+@real_worker
+@pytest.mark.parametrize("figures", [1, 2])
+def test_a_stamped_file_name_is_followed_only_for_a_single_figure(tmp_path, figures):
+    from tavotto import app
+
+    saves = _stamped("fig", "Fig1", "file-name")
+    if figures == 2:
+        saves += "\n" + _stamped("control", "Fig2", "file-name")
+    source = ("import time\n" + _script(saves)).encode()
+    (tmp_path / "Fig1.py").write_bytes(source)
+    worker = pool.one_shot("Fig1.py", str(tmp_path), "main")
+    try:
+        worker.ensure_built()
+        targets = worker.last_build_script_targets
+        stem = next(s for s in targets if s.startswith("Fig1_"))
+        worker.override(stem, [TITLE])
+        hot = app._hot_manifest(worker, stem, [TITLE])
+        adjusted = scriptadjust.build(
+            source, stem, [TITLE], hot, version="test", targets=targets[stem]
+        )
+        stage = tmp_path / "stage"
+        stage.mkdir()
+        (stage / "edited.py").write_bytes(adjusted.data)
+
+        def verify():
+            return app._verify_edited_script(
+                worker, stem, stage / "edited.py", adjusted, hot, stage
+            )
+
+        if figures == 1:
+            assert verify() == []
+        else:
+            with pytest.raises(app._DestinationsMoved):
+                verify()
+            done = subprocess.run(
+                [WORKER_PY, str(stage / "edited.py")],
+                cwd=stage,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            assert f"adjustments skipped ({stem})" in done.stderr, done.stderr
+            for path in stage.glob("Fig*.pdf"):
+                assert _title(path) != "Changed"
+    finally:
+        pool.discard(worker)
+
+
+def test_a_bound_block_warns_when_no_save_reaches_the_figure(tmp_path):
+    body = """
+import matplotlib.pyplot as plt
+fig, ax = plt.subplots()
+control, cx = plt.subplots()
+control.savefig("elsewhere.pdf")
+fig.savefig("renamed.pdf")
+"""
+    result = scriptadjust.build(
+        body.encode(),
+        "Fig1",
+        [TITLE],
+        MANIFEST,
+        version="test",
+        targets={"own": ["Fig1.pdf"], "others": ["elsewhere.pdf"]},
+    )
+    (tmp_path / "Fig1.py").write_bytes(result.data)
+    done = subprocess.run(
+        [WORKER_PY, str(tmp_path / "Fig1.py")],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert "adjustments skipped (Fig1)" in done.stderr, done.stderr
+    for name in ("elsewhere.pdf", "renamed.pdf"):
+        with pymupdf.open(tmp_path / name) as doc:
+            assert "Changed" not in doc[0].get_text()
