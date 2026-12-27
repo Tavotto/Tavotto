@@ -1885,3 +1885,28 @@ def test_box_only_overlaps_never_cost_a_column(licensed, monkeypatch):
     out = _plan([compound, single])
     assert out["grid"]["cols"] == 2
     assert not [n for n in out["notes"] if n["code"] in ("columns_reduced", "crowded")]
+
+
+@pytest.mark.parametrize(
+    ("after", "columns", "caps", "cols"),
+    [
+        (3.4, None, "new", 1),  # 原本 2.7 就相压，两列排完压到 3.4：换一列
+        (2.8, None, "new", 2),  # 量测余量之内：照两列
+        (3.4, 2, "new", 2),  # 指定了两列、没有别的摆法：照排，不拒绝
+        (3.4, None, "old", 2),  # 旧组件：原样
+    ],
+)
+def test_text_already_touching_but_pressed_much_deeper_prefers_another_arrangement(
+    licensed, monkeypatch, after, columns, caps, cols
+):
+    pair = ("text-overlap", ("axes_0.xticklabels_1", "axes_0.xticklabels_2"))
+    monkeypatch.setattr(
+        quicklayout,
+        "_clashes",
+        lambda m: {pair: after if 65 < m["size_mm"][0] < 100 else 2.7},
+    )
+    two = [_shrinking(k, lambda _n, _w: 0.0)[0] for k in "ab"]
+    solo = frozenset({quicklayout.CAP_SOLO}) if caps == "new" else frozenset()
+    out = _plan(two, columns=columns, pro_caps=solo)
+    assert out["ok"]
+    assert out["grid"]["cols"] == cols
