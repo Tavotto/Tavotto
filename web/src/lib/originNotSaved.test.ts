@@ -49,6 +49,19 @@ describe('originNotSavedMessage', () => {
     expect(say([entry({ gid: 'fig.texts_0', prop: 'geometry' })])).toContain('n = 150')
   })
 
+  it('leaves a page that kept nothing out of the sentence and lists its items as not written', () => {
+    setLocale('zh-CN')
+    const lost = entry({ page: 'Graph2', prop: 'ha' })
+    const only = originNotSavedMessage([lost], () => manifest, 2, false, ['Graph2'])
+    expect(only.message).toBeUndefined()
+    expect(only.list).toHaveLength(1)
+    expect(only.list![0]).toMatch(/Graph2 .*（未写入）$/)
+    const both = originNotSavedMessage([lost, entry({ page: 'Graph4' })], () => manifest, 2, false, ['Graph2'])
+    expect(formatMessage(both.message)).toContain('Graph4')
+    expect(formatMessage(both.message)).not.toContain('Graph2')
+    expect(both.list).toHaveLength(2)
+  })
+
   it('says which page when several were saved', () => {
     setLocale('en-US')
     expect(say([entry({ page: 'Graph2' })], 2)).toContain('on Graph2')
