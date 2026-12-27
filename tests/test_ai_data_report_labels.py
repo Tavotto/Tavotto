@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+import ast
+
 import pytest
 
-from tavotto.engine import ai_data_conventions as conventions, ai_data_recipe as recipe
+from tavotto.engine import (
+    ai_data_conventions as conventions,
+    ai_data_propose as propose,
+    ai_data_recipe as recipe,
+)
 from tests.test_ai_data_first_choice import _proposed_items
 from tests.test_ai_data_xlsx_layers import book, read
 
@@ -148,3 +154,57 @@ def test_group_names_alone_are_not_a_statistical_report(tmp_path):
         ["Lake", 1, "b"],
     ]
     assert views(tmp_path, rows)[0]["values"]["x"] == "groups"
+
+
+@pytest.mark.parametrize("column", [None, "col1", "Treatment"])
+def test_only_a_missing_source_name_is_omitted_from_the_axis_title(tmp_path, column):
+    rows = letters()
+    rows[0][0] = column
+    path = book(tmp_path, rows)
+    result = propose.propose(
+        tmp_path,
+        project="p",
+        folder=None,
+        table=path.name,
+        sheet="Raw",
+        region="A1:C5",
+        render="lazy",
+        understand=False,
+    )
+    try:
+        first = result["items"][0]
+        session, item = propose.get_item("p", result["session"], first["id"])
+        script = session.dir / "tavotto_figures" / (item.stem + ".py")
+        names = {
+            node.targets[0].id: ast.literal_eval(node.value)
+            for node in ast.parse(script.read_text(encoding="utf8")).body
+            if isinstance(node, ast.Assign)
+            and isinstance(node.targets[0], ast.Name)
+            and node.targets[0].id in ("X", "XLABEL")
+        }
+        assert names == {"X": column or "col1", "XLABEL": column or ""}
+    finally:
+        propose.discard("p", result["session"])
+
+
+def test_report_with_long_claims_uses_the_existing_horizontal_layout(tmp_path):
+    rows = claims()
+    for row in rows[1:]:
+        row[0] = "Coastal ecosystem, " + row[0]
+    path = book(tmp_path, rows)
+    result = propose.propose(
+        tmp_path,
+        project="p",
+        folder=None,
+        table=path.name,
+        sheet="Raw",
+        region="A1:F5",
+        render="lazy",
+        understand=False,
+    )
+    try:
+        session, item = propose.get_item("p", result["session"], result["items"][0]["id"])
+        assert item.recipe.orient == "h"
+        assert item.recipe.x == "Independ.Claim" and item.recipe.y == ("P.Value",)
+    finally:
+        propose.discard("p", result["session"])

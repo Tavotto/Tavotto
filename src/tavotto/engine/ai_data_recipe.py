@@ -8475,7 +8475,8 @@ def default_candidates(
                 if c.code == "ranking_points" and c.recipe.x == x and c.recipe.y == tuple(ys)
             )
             if points:
-                return _with_identified_axes(replace(raw, items=points))
+                compared = _with_long_names_sideways(replace(raw, items=points), profile, values)
+                return _with_identified_axes(compared)
     if automatic and _measured_pair(values):
         x, y = values.columns
         pair = core({"x": x, "y": y, "x_measure": x})

@@ -3576,6 +3576,12 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         if recipe.x
         else ""
     )
+    if (
+        entry.summary.blank_first_header
+        and recipe_mod._is_ranked(recipe)
+        and recipe.x == entry.summary.columns[0]
+    ):
+        xlabel = ""
     multi = len(recipe.y) > 1
     ylabel = (
         # 没有共同量名时轴标题留空：每个系列叫什么在图例里，不再把列名罗列在竖着的标题上（2026-12-08）
@@ -3620,6 +3626,12 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         f"YLABEL = {typeset_units(ylabel)!r}",
         f"PALETTE = {palette_of(recipe)!r}",
     ]
+    if multi:
+        # 同一类别上数值相等时不挪动点。后两层为空心圆、空心方框，内缘给前一层留白。
+        stroke = min(lw, key=lambda w: abs(w - 0.75))
+        step = 2 * stroke + 0.5
+        symbols = [("o", 3, 0), ("o", 3 + step, stroke), ("s", 3 + 2 * step, stroke)]
+        L.append(f"RANK_MARKERS = {symbols[: len(recipe.y)]!r}")
     if recipe.signif:
         L.append("# 显著性标注（P 值由你填写，不是算出来的）：类别, 分组, 类别, 分组, 图上的文字")
         L.append(
@@ -3672,9 +3684,10 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
             "            for k, cells_k in enumerate(more, 1):",
             "                pos, vals = comparison_points(cells_k, 0, 1, False)",
             "                if vals:",
+            "                    marker, diameter, stroke = RANK_MARKERS[k]",
             "                    ax.scatter("
             + ("vals, pos" if horizontal else "pos, vals")
-            + ", s=9, color=PALETTE[k % len(PALETTE)], linewidths=0, label=make_label('points', YS[k]))",
+            + ", marker=marker, s=diameter**2, facecolors='none', edgecolors=PALETTE[k % len(PALETTE)], linewidths=stroke, label=make_label('points', YS[k]))",
         ]
     if (
         recipe.err is not None
@@ -3759,7 +3772,12 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         names = "YS_NAMES" if ys_names != list(recipe.y) else "YS"
         L += [
             "    axes[0][0].legend(",
-            f"        handles=[plt.Line2D([], [], marker='o', linestyle='none', markersize=4, color=PALETTE[i % len(PALETTE)], label=name) for i, name in enumerate({names})],",
+            "        handles=[",
+            "            plt.Line2D([], [], marker=shape, linestyle='none', markersize=diameter,",
+            "                       color=PALETTE[i % len(PALETTE)], markeredgewidth=stroke,",
+            "                       markerfacecolor='none' if i else PALETTE[0], label=name)",
+            f"            for i, (name, (shape, diameter, stroke)) in enumerate(zip({names}, RANK_MARKERS))",
+            "        ],",
             f"        frameon={bool(style['legend_frame'])!r},",
             "    )",
         ]

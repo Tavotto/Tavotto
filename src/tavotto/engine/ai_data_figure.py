@@ -462,6 +462,8 @@ class DataSummary:
     titles: tuple[str, ...] = ()
     #: 文本原表给编号坐标对声明的两个量名。只用于轴标题，不改变列名或数值。
     coordinate_labels: tuple[str, ...] = ()
+    #: 工作表首列表头原本空白。内部仍用补出的列名读取，排序图不把占位符画成量名。
+    blank_first_header: bool = False
     #: 组名只写在每组第一行、下面空着（合并单元格也是这样）时要往下补的列下标（`_groups_once`）；读法的一部分，脚本多包一层 `fill_groups(…)`。空 = 读法不变
     fill_down: tuple[int, ...] = ()
     #: 组名那一列有合并单元格时，落在合并范围之外的空行（数据行下标，0 起）：归哪一组不知道，不补（ADR 0247 修订 2026-12-26）
@@ -5816,6 +5818,7 @@ def _summarize_book(
             ),
             kind=kind,
             region=region,
+            blank_first_header=bool(v2 and rows and rows[0] and not rows[0][0].strip()),
         )
 
     def skip(tbl, nums_all, first: int):
