@@ -3807,8 +3807,7 @@ def test_build_replies_carry_no_paths_and_project_data_is_still_checked(
 ):
     """脚本读过的绝对路径只留在引擎里；在项目副本里运行时依赖照样认得出项目里的改动。"""
     client, root = project
-    if copy:
-        monkeypatch.setenv("TAVOTTO_PROJECT_COPY", "1")
+    monkeypatch.setenv("TAVOTTO_PROJECT_COPY", "1" if copy else "0")
     outside = tmp_path / "shared.csv"
     outside.write_text("1\n", encoding="utf-8")
     (root / "data.json").write_text('{"offset": 0}', encoding="utf-8")
