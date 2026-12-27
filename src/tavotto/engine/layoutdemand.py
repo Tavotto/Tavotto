@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from itertools import pairwise
 
 from . import interference
 
@@ -198,10 +199,102 @@ def _level(el, box):
     return count
 
 
+def _points(el, box):
+    paths = (el.get("geometry") or {}).get("paths") or ()
+    if len(paths) != 1:
+        return []
+    data = paths[0].get("points") or ()
+    if not 2 <= len(data) <= 384:
+        return []
+    x, y, w, h = box
+    return [((u - x) / w, (v - y) / h) for u, v in data]
+
+
+def _close_turns(points):
+    """折线的总路程可能很短，但两个挨着的窄峰需要横向空间。"""
+    low = high = None
+    direction = 0
+    turns = []
+    for x, y in points:
+        if not (0 <= x <= 1 and 0 <= y <= 1):
+            turns.clear()
+            low = high = None
+            direction = 0
+            continue
+        if low is None:
+            low = high = (y, x)
+            continue
+        # 用轴高的 18% 作回差，避免把锯齿、平顶或重采样点当成新峰。
+        if direction >= 0 and y > high[0]:
+            high = y, x
+        if direction <= 0 and y < low[0]:
+            low = y, x
+        if direction == 0:
+            if high[0] - low[0] >= 0.18:
+                direction = 1 if y == high[0] else -1
+            continue
+        if direction > 0 and high[0] - y >= 0.18:
+            turns.append(high[1])
+            low = y, x
+            direction = -1
+        elif direction < 0 and y - low[0] >= 0.18:
+            turns.append(low[1])
+            high = y, x
+            direction = 1
+        if len(turns) >= 3 and 0.01 <= turns[-1] - turns[-3] <= 0.20:
+            return True
+    return False
+
+
+def _ribbon(points, band):
+    """在弯曲信号上取五道剖面，找出随它延伸、确实要分辨上下沿的带。"""
+
+    def cut(path, u):
+        return [
+            b + (u - a) * (d - b) / (c - a)
+            for (a, b), (c, d) in pairwise(path)
+            if min(a, c) <= u < max(a, c)
+        ]
+
+    a, b = points[0]
+    c, d = points[-1]
+    if not band or c - a < 0.4 or a < 0 or c > 1:
+        return False
+    if max(abs(y - b - (x - a) * (d - b) / (c - a)) for x, y in points) < 0.1:
+        return False
+    contour = band + [band[0]]
+    count = 0
+    for i in range(1, 6):
+        x = a + (c - a) * i / 6
+        line, edges = cut(points, x), cut(contour, x)
+        if len(line) == 1 and len(edges) == 2:
+            low, high = sorted(edges)
+            # 排除大块底色和从折线直接涂到基准线的面积图。
+            if 0 <= low < high <= 1 and high - low <= 0.32:
+                count += low + 0.006 < line[0] < high - 0.006
+    return count >= 4
+
+
+def _fine_structure(series, box):
+    lines = [el for el in series if el["role"] == "line"]
+    if len(lines) != 1:
+        return False
+    points = _points(lines[0], box)
+    if len(points) < 5:
+        return False
+    if points[0][0] > points[-1][0]:
+        points.reverse()
+    if any(c < a for (a, _), (c, _) in pairwise(points)):
+        return False
+    return _close_turns(points) or any(
+        el["role"] == "fill" and _ribbon(points, _points(el, box)) for el in series
+    )
+
+
 @dataclass
 class _Axis:
     box: list[float]
-    series: set = field(default_factory=set)
+    series: dict = field(default_factory=dict)
     content: int = 0
     notes: int = 0
     key: int = 0
@@ -226,7 +319,7 @@ class _Axis:
         identity = _identity(el)
         if identity in self.series:
             return
-        self.series.add(identity)
+        self.series[identity] = el
         self.content = max(self.content, _level(el, self.box))
 
     def level(self):
@@ -244,9 +337,10 @@ class _Axis:
 class Demand:
     panel: int | None = None
     axes: dict[str, int] = field(default_factory=dict)
+    readouts: dict[str, list[int]] = field(default_factory=dict)
 
 
-def measure(manifest, mains):
+def measure(manifest, mains, *, readouts=False):
     """同框的双轴和插图不重复计面积。共享坐标轴通常是比较组，保留图内的分栏。"""
     if not mains:
         return Demand()
@@ -267,6 +361,10 @@ def measure(manifest, mains):
         if parent in axes:
             axes[parent].add(el, hidden)
     levels = {gid: ax.level() for gid, ax in axes.items()}
+    if readouts and not shared:
+        for gid, ax in axes.items():
+            if levels[gid] and levels[gid] < 4 and _fine_structure(ax.series.values(), ax.box):
+                levels[gid] = 4
     if not any(levels.values()):
         return Demand()
     # 多子图的每一格都要容下独立坐标和标注。比较图只影响整张图，不在组内抢占版面。
@@ -275,6 +373,18 @@ def measure(manifest, mains):
     if any(m.get("role") == "axes3d" for m in mains):
         panel = max(panel, 3)
         shared = True
+    counts = {}
+    if readouts and not shared and all(levels.values()):
+        # 仍使用上面已去重、排除不可见元素且截到十组的集合。只传系列种类的数量。
+        known = ("line", "bar_series", "scatter", "image")
+        for g, ax in axes.items():
+            kinds = [el["role"] for el in ax.series.values()]
+            # 一条线和不确定度带不能被误认为只画了一条线。全零表示组合不明。
+            counts[g] = (
+                [kinds.count(role) for role in known]
+                if all(k in known for k in kinds)
+                else [0, 0, 0, 0]
+            )
     if shared or not all(levels.values()) or max(levels.values()) - min(levels.values()) < 2:
-        return Demand(panel)
-    return Demand(panel, levels)
+        return Demand(panel, readouts=counts)
+    return Demand(panel, levels, counts)

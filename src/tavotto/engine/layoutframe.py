@@ -36,7 +36,7 @@ def bar_margins(a: fig.Analysis) -> tuple[float, ...]:
     return tuple(v - edge for v, edge in zip(fig.deco_ink(a, m), m.plot, strict=True))
 
 
-def _independent_axes(manifest: dict) -> fig.Analysis | None:
+def independent_axes(manifest: dict) -> fig.Analysis | None:
     """只认能一一核对的二维主轴及至多一条明确配对的色条。"""
     elements = manifest.get("elements") or []
     axes = [e for e in elements if e.get("role") in fig.AXES_ROLES]
@@ -88,7 +88,7 @@ def _independent_axes(manifest: dict) -> fig.Analysis | None:
 
 def movable_grid(manifest: dict, *, for_label: bool = False) -> fig.Analysis | None:
     """单轴和与其明确配对的色条只参与让序号。"""
-    a = _independent_axes(manifest)
+    a = independent_axes(manifest)
     if a is None:
         return None
     if for_label:
@@ -203,7 +203,7 @@ def label_padding(
     manifest: dict, patches: list, *, horizontal: bool, vertical: bool
 ) -> LabelPadding | None:
     """横向缺空间时只动纵轴标题。脚本手摆、定制间距、已有位置覆盖均保留。"""
-    a = _independent_axes(manifest)
+    a = independent_axes(manifest)
     if a is None or a.shared or a.colorbars:
         return None
     view = data_view(manifest)

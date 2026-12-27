@@ -172,26 +172,49 @@ class Source:
                     return None
                 for m in col:
                     classes[m.gid] = index
+        return classes if self.readable(a) else None
+
+    def readable(self, a, *, locked_pair=False):
+        """用当前净轴框和原稿核对形变、短边及重点图的面积。"""
         main, guide = [], []
         for m in a.mains:
             x, y, right, bottom = m.plot
             w, h = right - x, bottom - y
             sw, sh = self.sizes[m.gid]
             if min(w, h) < 8.0 or min(sw, sh) <= 0:
-                return None
+                return False
             ratio = w * sh / (h * sw)
             if max(ratio, 1 / ratio) > (1.002 if m.equal else 1.755):
-                return None
+                return False
             if self.needs[m.gid] >= 4:
                 main.append(w * h)
             elif self.needs[m.gid] <= 2:
                 guide.append(w * h)
-        if min(main) < 1.045 * max(guide):
-            return None
-        return classes
+        if min(main) >= 1.045 * max(guide):
+            return True
+        # 整页中同尺寸的定比标尺和像场可共边。其余主轴仍须比简图大，
+        # 不能把整个原网格等分然后当作做过主次优化。
+        if not locked_pair or sum(main) < 1.15 * max(guide) * len(main):
+            return False
+        matched = []
+        small = []
+        for m in a.mains:
+            w, h = m.plot[2] - m.plot[0], m.plot[3] - m.plot[1]
+            level = self.needs[m.gid]
+            if level <= 2 and w * h * 1.045 > min(main):
+                if not m.equal:
+                    return False
+                matched.append((w, h))
+            if level >= 4 and w * h < 1.045 * max(guide):
+                if not m.equal or w * h < max(guide) * 0.999:
+                    return False
+                small.append((w, h))
+        return all(
+            any(abs(w - u) < 0.01 and abs(h - v) < 0.01 for u, v in matched) for w, h in small
+        )
 
 
-def source(a, manifest, boxes, sizes, needs):
+def original(a, manifest, boxes, sizes, needs):
     """原脚本必须是等格的、彼此独立的组图。自定宽窄列、共享轴和手排顺序均保留。"""
     if not _simple(a) or not any(m.equal for m in a.mains):
         return None
@@ -229,8 +252,14 @@ def source(a, manifest, boxes, sizes, needs):
     view = layoutframe.data_view(manifest)
     if not view:
         return None
-    result = Source([[c[0].gid for c in row] for row in rows], view, sizes, needs, a.label_mode)
-    if _order(rows) != _order(fig.layout_of(a.mains)):
+    return Source([[c[0].gid for c in row] for row in rows], view, sizes, needs, a.label_mode)
+
+
+def source(a, manifest, boxes, sizes, needs):
+    result = original(a, manifest, boxes, sizes, needs)
+    if not result:
+        return None
+    if [g for row in result.rows for g in row] != _order(fig.layout_of(a.mains)):
         # 已有的手工顺序不能当成新原稿。只有可复核的两层分栏才可以继续。
         if not boxes or not result.measure(a, manifest, paired=True):
             return None
