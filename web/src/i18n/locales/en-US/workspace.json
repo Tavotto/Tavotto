@@ -1307,11 +1307,11 @@
       "other": "other styles"
     },
     "quickLayoutPageTooSmall": "Not enough canvas space. Try a wider layout or fit the canvas to the content.",
-    "quickLayoutPageTooSmallFit": "These figures do not fit the current canvas. Widen the canvas and lay out again.",
+    "quickLayoutPageTooSmallFit": "The current canvas is too small. Try a wider layout.",
     "quickLayoutProOutdated": "Update {{pro}} first",
     "quickLayoutFigureObstacle": "Something didn't fit, so nothing was changed",
     "quickLayoutNoteSmallPlot": "The plot area of “{{name}}” is rather small. Widen the canvas and lay out again.",
-    "quickLayoutNoteSmallPlotFull": "The plot area of “{{name}}” is rather small. Reduce the number of figures per row and lay out again.",
+    "quickLayoutNoteSmallPlotFull": "The plot area of “{{name}}” is rather small. Reduce the number of columns and lay out again.",
     "quickLayoutNoteHeight": "Figure height is {{height}} mm. The recommended maximum is {{limit}} mm. Try a different column width.",
     "quickLayoutNoteInFigure": "Arranged the panels inside this figure",
     "quickLayoutIntentGroup": "The figures to compare could not share a row or column, so they were arranged by position",

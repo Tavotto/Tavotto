@@ -264,7 +264,7 @@ export function arrangedLayoutOf(res: Extract<QuickLayoutResponse, { ok: true }>
   }
 }
 
-/** 要点名的那张偏小的图；两条建议（加宽画布、减少每行图数）都做不到时不提 */
+/** 要点名的那张偏小的图；两条建议（加宽画布、减少列数）都做不到时不提 */
 function smallPlot(res: Extract<QuickLayoutResponse, { ok: true }>): { figure: PanelObject; wider: boolean } | undefined {
   const o = useDocumentStore.getState().doc.objects.find((x) => x.id === res.small_plot_ref)
   if (o?.type !== 'panel') return undefined

@@ -1297,11 +1297,11 @@
       "other": "Sonstiges"
     },
     "quickLayoutPageTooSmall": "Zu wenig Platz. Wählen Sie ein breiteres Layout oder passen Sie die Zeichenfläche an den Inhalt an.",
-    "quickLayoutPageTooSmallFit": "Diese Abbildungen passen nicht auf die aktuelle Zeichenfläche. Verbreitern Sie sie und ordnen Sie neu an.",
+    "quickLayoutPageTooSmallFit": "Auf der aktuellen Zeichenfläche ist nicht genug Platz. Wählen Sie ein breiteres Layout.",
     "quickLayoutProOutdated": "Aktualisieren Sie zuerst {{pro}}",
     "quickLayoutFigureObstacle": "Nicht alle Elemente fanden Platz, daher wurde nichts geändert",
     "quickLayoutNoteSmallPlot": "Der Zeichenbereich von „{{name}}“ ist recht klein. Verbreitern Sie die Zeichenfläche und ordnen Sie neu an.",
-    "quickLayoutNoteSmallPlotFull": "Der Zeichenbereich von „{{name}}“ ist recht klein. Verringern Sie die Zahl der Abbildungen pro Zeile und ordnen Sie neu an.",
+    "quickLayoutNoteSmallPlotFull": "Der Zeichenbereich von „{{name}}“ ist recht klein. Verringern Sie die Spaltenzahl und ordnen Sie neu an.",
     "quickLayoutNoteHeight": "Die Abbildung ist {{height}} mm hoch. Empfohlen sind höchstens {{limit}} mm. Versuchen Sie eine andere Spaltenbreite.",
     "quickLayoutNoteInFigure": "Die Teildiagramme innerhalb dieser Abbildung wurden angeordnet",
     "quickLayoutIntentGroup": "Die zu vergleichenden Abbildungen ließen sich nicht in dieselbe Zeile oder Spalte setzen; sie wurden daher nach Position angeordnet",

@@ -1373,11 +1373,11 @@
       "other": "autres styles"
     },
     "quickLayoutPageTooSmall": "Espace insuffisant. Essayez une mise en page plus large ou adaptez le canevas au contenu.",
-    "quickLayoutPageTooSmallFit": "Ces figures ne tiennent pas sur le canevas actuel. Élargissez-le, puis refaites la mise en page.",
+    "quickLayoutPageTooSmallFit": "L’espace du canevas actuel est insuffisant. Essayez une mise en page plus large.",
     "quickLayoutProOutdated": "Mettez d’abord {{pro}} à jour",
     "quickLayoutFigureObstacle": "Un élément ne tenait pas ; aucune modification n’a été apportée",
     "quickLayoutNoteSmallPlot": "La zone de tracé de « {{name}} » est assez petite. Élargissez le canevas, puis refaites la mise en page.",
-    "quickLayoutNoteSmallPlotFull": "La zone de tracé de « {{name}} » est assez petite. Réduisez le nombre de figures par ligne, puis refaites la mise en page.",
+    "quickLayoutNoteSmallPlotFull": "La zone de tracé de « {{name}} » est assez petite. Réduisez le nombre de colonnes, puis refaites la mise en page.",
     "quickLayoutNoteHeight": "La figure mesure {{height}} mm de haut. Le maximum conseillé est de {{limit}} mm. Essayez une autre largeur de colonne.",
     "quickLayoutNoteInFigure": "Disposition des panneaux à l’intérieur de cette figure",
     "quickLayoutIntentGroup": "Les figures à comparer n’ont pas pu partager une ligne ou une colonne ; elles ont été disposées selon leur position",
