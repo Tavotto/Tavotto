@@ -279,6 +279,34 @@ def hidden_legend_paints(fields, defaults, requested):
     return resets
 
 
+def redrawn_legend_spacing(overrides, replayed, defaults):
+    """``overrides`` with the spacing a reopened legend derives at its new font size.
+
+    The file keeps these lengths itself, so a spacing nobody edited reads back as
+    another share of the new size. The caller still requires the same picture.
+    """
+
+    def values(patches):
+        return {(p["gid"], p["prop"]): p["value"] for p in patches}
+
+    wanted, shown, before = values(overrides), values(replayed), values(defaults)
+    derived = {}
+    for (gid, prop), now in shown.items():
+        key = gid, prop
+        size = gid, "fontsize"
+        if (
+            gid.endswith(".legend")
+            and prop in ("labelspacing", "borderpad", "handletextpad")
+            and wanted.get(size) != before.get(size)
+            and wanted.get(key) == before.get(key)
+            and wanted.get(key) not in (None, now)
+        ):
+            derived[key] = now
+    if not derived:
+        return []
+    return [{**p, "value": derived.get((p["gid"], p["prop"]), p["value"])} for p in overrides]
+
+
 def compared_values(gid, values):
     """Values by property, what paints nothing stated as a fresh import does.
 
@@ -1163,6 +1191,12 @@ def _sector_sizes(value, scale):
     if displayed > 1000:
         raise OriginFormatError("Invalid scaled sector label size")
     return displayed, size
+
+
+def scaled_text_size_preview(value, scale):
+    """The nearest size the file stores for a text it scales, or None if ``value`` is one."""
+    displayed, _ = _sector_sizes(value, scale)
+    return displayed if not math.isclose(displayed, value, abs_tol=1e-9, rel_tol=0) else None
 
 
 def sector_size_preview(fields, gid, value):
@@ -3620,6 +3654,22 @@ def _record_changes(
                 width = target_width
             edge = legend_box.right - width if right_anchored else legend_box.left + width
             write_edge(3 if right_anchored else 7, edge)
+        radial = fields.get(("axes_0.legend", "labelspacing"))
+        if radial and radial[2] == "radial_legend_height":
+            # The reader takes the spacing from the box itself, so the box is
+            # computed from the spacing and not from the drawn height.
+            size, spacing = (
+                requested.get(key, canonical.get(key))
+                for key in (("axes_0.legend", "fontsize"), ("axes_0.legend", "labelspacing"))
+            )
+            if (size, spacing) != (
+                canonical.get(("axes_0.legend", "fontsize")),
+                canonical.get(("axes_0.legend", "labelspacing")),
+            ):
+                initial_height = legend_box.bottom - legend_box.top
+                target_height = originchart.radial_height_units(
+                    size, spacing, radial[1], legend_box.unit_pt
+                )
         dy = target_height - initial_height
         if dy:
             height = legend_box.bottom - legend_box.top

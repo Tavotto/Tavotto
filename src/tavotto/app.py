@@ -2567,6 +2567,10 @@ def _plan_origin_page(body, project):
             native_size, _ = originwrite.legend_sizes(value, field[2], field[1])
             if value != native_size:
                 sizes.append(dict(gid=gid, prop=prop, value=native_size))
+        if field and field[2] == "scaled_text_size":
+            nearest = originwrite.scaled_text_size_preview(value, field[1])
+            if nearest is not None:
+                sizes.append(dict(gid=gid, prop=prop, value=nearest))
     sizes.extend(originwrite.legend_pen_preview(fields, defaults, requested))
     if axis_fonts:
         return preview_required("origin_copy_axis_font", {"patches": axis_fonts})
@@ -2957,6 +2961,10 @@ def _plan_origin_page(body, project):
                     hot.overrides, [*replay_edits, *attached], box
                 )
                 if rounded and matches_preview(hot.chart, overrides=rounded):
+                    failure = None
+            if failure:
+                spaced = originwrite.redrawn_legend_spacing(hot.overrides, replay_edits, defaults)
+                if spaced and matches_preview(hot.chart, overrides=spaced):
                     failure = None
             if failure:
                 displayed_objects = editable_objects(hot.manifest)

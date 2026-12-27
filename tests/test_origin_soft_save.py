@@ -741,3 +741,36 @@ def test_an_edge_that_is_painted_is_still_compared():
     assert originwrite.compared_values("a", box) != originwrite.compared_values("a", other)
     thin = [{**value, "bbox_linewidth": 0.0} for value in (box, other)]
     assert originwrite.compared_values("a", thin[0]) == originwrite.compared_values("a", thin[1])
+
+
+@pytest.mark.parametrize(
+    "name, gid, want",
+    [
+        # The file keeps the spacing as lengths, so it reads back as another share.
+        ("originlab/DistBoxData.opju", "axes_1.legend", 19),
+        # A ring of swatches: the spacing is read from the box, and the text size
+        # is a whole size the layer scales. Both are offered before saving.
+        ("originlab/gcirbar.opju", "axes_0.legend", 17),
+        ("originlab/gcirbar.opju", "axes_0.legend", 34.88),
+        ("originlab/gradSunburst.opju", "axes_0.legend", 18.6),
+    ],
+)
+def test_the_offered_legend_size_is_one_that_is_written(project, name, gid, want):
+    client, _ = project
+    query = {"page": "Graph1"}
+    panel = _page(client, (FIXTURES / name).read_bytes(), name.split("/")[-1], **query)
+    edits = [_patch(gid, "fontsize", want)]
+    for _ in range(3):
+        body, _hot = _shown(client, panel, edits)
+        response = client.post("/api/assets/origin-copy", json=body)
+        if response.status_code != 409:
+            break
+        offer = response.get_json()["params"]["patches"]
+        offered = {(p["gid"], p["prop"]) for p in offer}
+        edits = [p for p in edits if (p["gid"], p["prop"]) not in offered] + offer
+    assert response.status_code == 201, response.get_json()
+    result = response.get_json()
+    assert "not_saved" not in result and not result.get("nothing_written")
+    values = _values(_reopen(client, read_origin_copy(result), **query)[1]["manifest"])
+    size = next(p["value"] for p in edits if (p["gid"], p["prop"]) == (gid, "fontsize"))
+    assert values[gid, "fontsize"] == pytest.approx(size)
