@@ -155,6 +155,7 @@ def test_preview_png_encode_cache_invalidation_bounds_and_gates():
     out = _run_worker(
         f"""
 import io, json, sys, tempfile, types
+from pathlib import Path
 sys.path.insert(0, {ENGINE_DIR!r})
 import numpy as np
 from matplotlib.backends import backend_svg
@@ -249,10 +250,11 @@ with ph.preview_png_encode_cache():
     backend_svg.Image.fromarray(base_rgba).save(non_empty, format="png")
 non_empty_ok = non_empty.getvalue().startswith(b"HDR") and len(ph._png_encode_cache) == 0
 
-with tempfile.NamedTemporaryFile(suffix=".png") as tf:
+with tempfile.TemporaryDirectory() as tmp:
+    target = Path(tmp) / "bypass.png"
     with ph.preview_png_encode_cache():
-        backend_svg.Image.fromarray(base_rgba).save(tf.name)
-    file_bypass_ok = len(ph._png_encode_cache) == 0
+        backend_svg.Image.fromarray(base_rgba).save(str(target), format="png")
+    file_bypass_ok = target.stat().st_size > 0 and len(ph._png_encode_cache) == 0
 
 kw_buf = io.BytesIO()
 with ph.preview_png_encode_cache():
