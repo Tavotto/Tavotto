@@ -3782,6 +3782,33 @@ def test_the_next_job_reruns_after_a_change_between_jobs(project, monkeypatch, r
     assert len(started) == 2 and not started[0].alive()
 
 
+def test_the_next_job_reruns_after_outside_data_changes_between_jobs(
+    project, tmp_path, monkeypatch, roomy
+):
+    """两个导出作业之间改了项目外的数据：第二个作业不许接手上一个留下的会话。"""
+    client, root = project
+    outside = tmp_path / "shared.csv"
+    outside.write_text("1\n", encoding="utf-8")
+    old = time.time() - 60
+    os.utime(outside, (old, old))
+    source = _unseen_project(client, root, f"open({str(outside)!r}).read()")
+    started = _one_shot_spy(monkeypatch)
+    value = spec(
+        source,
+        scope="original",
+        formats=("pdf", "svg"),
+        patches=[{"gid": "axes_0.lines_0", "prop": "color", "value": "red"}],
+    )
+    for _ in range(2):
+        body, _manifest = output(client, value)
+        assert body["status"] == "done", body
+        assert len(started) == 1
+    outside.write_text("222\n", encoding="utf-8")
+    body, _manifest = output(client, value)
+    assert body["status"] == "done", body
+    assert len(started) == 2 and not started[0].alive()
+
+
 def test_an_expiry_thread_that_cannot_start_leaves_no_parked_worker(project, roomy, monkeypatch):
     client, root = project
     first, _ = _two_stem_project(client, root)
