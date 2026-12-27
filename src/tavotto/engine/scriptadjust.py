@@ -2255,6 +2255,22 @@ def _run(fig, stem, steps):
             step(fig)
         except Exception as exc:  # An adjustment must never stop the script itself.
             _warnings.warn("adjustment skipped (%s, %s): %s" % (stem, what, exc), stacklevel=3)
+    if any("linestyle" in what or "width" in what for what, _ in steps):
+        _solid_zero_width(fig)
+
+
+def _solid_zero_width(fig):
+    # Before matplotlib 3.11 a dashed line or patch edge of width 0 raises when drawn.
+    # Draw it solid (it is invisible anyway); the dash style stays for a later width.
+    for artist in fig.findobj():
+        for a in (
+            artist,
+            getattr(artist, "get_bbox_patch", lambda: None)(),
+            getattr(artist, "arrow_patch", None),
+        ):
+            seq = getattr(a, "_dash_pattern", (0, None))[1]
+            if seq is not None and len(seq) and not any(x > 0 for x in seq):
+                a._dash_pattern = (0, None)
 
 
 def _crop(kwargs, frame):
