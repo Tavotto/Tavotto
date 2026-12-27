@@ -4908,7 +4908,7 @@ def test_conversion_state_write_survives_a_status_poll_holding_the_file(tmp_path
     real_replace, calls = os.replace, []
 
     def flaky(src, dst):
-        if Path(dst).parent != tmp_path:
+        if Path(dst).name != ai_convert.META_NAME:  # 不比整条路径：Windows 上带长路径前缀
             return real_replace(src, dst)
         calls.append(dst)
         if len(calls) <= 2:
