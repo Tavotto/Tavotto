@@ -163,6 +163,10 @@ RANK_MAX = 50
 ROUNDS_MAX = 20
 
 
+#: 只在本机界面上区分的原因码 → 上报时用的、代理契约里已有的码（加新码要先发版线上代理）
+WIRE_ALIASES = {"interval_source_conflict": "all_candidates_rejected"}
+
+
 def _pick(value, allowed: tuple[str, ...], fallback: str) -> str:
     return value if isinstance(value, str) and value in allowed else fallback
 
@@ -208,7 +212,9 @@ def properties(
     return {
         "outcome": _pick(outcome, OUTCOMES, "not_drawn"),
         "data_check": _pick(data_check, DATA_CHECKS, "none"),
-        "reason": _pick(reason, REASONS, "other") if reason else "none",
+        "reason": _pick(WIRE_ALIASES.get(str(reason), reason), REASONS, "other")
+        if reason
+        else "none",
         "source": _pick(source, SOURCES, "direct"),
         "file_kind": _pick(shape.get("file_kind"), FILE_KINDS, "none"),
         "size_bucket": _pick(shape.get("size_bucket"), SIZE_BUCKETS, "none"),
