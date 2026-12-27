@@ -77,7 +77,7 @@ def _table(t: adf.TableEntry, sample_cap: int) -> dict:
             _column(n, s.per_column[n], sample_cap) for n in s.columns if n in s.per_column
         ],
     }
-    return out
+    return adf.rename_text(out, adf.option_aliases(s))
 
 
 def _dumps(obj: object) -> str:

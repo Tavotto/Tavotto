@@ -328,7 +328,7 @@ def file_facts(root: Path, path: str) -> dict:
     except (ai_data_figure.DataSourceError, ai_data_propose.ProposeError) as exc:
         return {"path": path, "status": "unreadable", "code": exc.code}
     fields = ov.get("fields") or []
-    return {
+    facts = {
         "path": ov["path"],
         "sheet": ov.get("sheet"),
         "status": ov["status"],
@@ -340,6 +340,32 @@ def file_facts(root: Path, path: str) -> dict:
             :INSPECT_PREVIEW_ROWS
         ],
     }
+    if not ov.get("frequency"):
+        return facts
+    where = PurePosixPath(path)  # 问卷交叉表的列名带选项词：给 AI 的换成占位名
+    parent = "" if str(where.parent) == "." else str(where.parent)
+    return ai_data_figure.rename_text(
+        facts, agent_aliases(root, parent, where.name, ov.get("sheet"))
+    )
+
+
+def agent_aliases(root: Path, folder: str | None, table: str | None, sheet: str | None) -> dict:
+    """这一次出备选会碰到的问卷交叉表：原列名 → 发给 AI 的占位名（`adf.option_aliases`）；点名的那张表优先。"""
+    from . import datalink
+
+    adf = ai_data_figure
+    try:
+        base = datalink.resolve(root, ai_data_propose.normalize_rel(folder) if folder else "")
+        if base is None:
+            return {}
+        if table:
+            return adf.option_aliases(adf.inspect_data_source(Path(base) / table, sheet, v2=True))
+        out: dict = {}
+        for entry in adf.profile_folder(Path(base)).tables:
+            out.update(adf.option_aliases(entry.summary))
+        return out
+    except (ValueError, OSError, adf.DataSourceError, ai_data_propose.ProposeError):
+        return {}
 
 
 def inspect(root: Path, folder: str | None = None) -> dict:
@@ -435,7 +461,18 @@ def propose(root: Path, **kwargs) -> dict:
     """出备选：原样交给 `ai_data_propose.propose`（唯一实现）。Agent 入口统一用 `render="eager"`：缩略图在这一次里画完、画不出的备选不进列表，
     提交时不再有「懒渲染补画」的等待。"""
     kwargs.setdefault("render", "eager")
-    return ai_data_propose.propose(root, project=str(Path(root).resolve()), **kwargs)
+
+    def names() -> dict:
+        return agent_aliases(root, kwargs.get("folder"), kwargs.get("table"), kwargs.get("sheet"))
+
+    asked = [kwargs.get("answers"), kwargs.get("hint")]
+    if "option " in str(asked):  # AI 按占位名点列：换回本机的列名
+        local = {neutral: real for real, neutral in names().items()}
+        for key in ("answers", "hint"):
+            if kwargs.get(key) is not None:
+                kwargs[key] = ai_data_figure.rename_text(kwargs[key], local)
+    out = ai_data_propose.propose(root, project=str(Path(root).resolve()), **kwargs)
+    return ai_data_figure.rename_text(out, names()) if "(%)" in str(out) else out
 
 
 #: 给 Agent 看的备选只留这些键（缩略图另取；`thumbnail_url` 是数据页的 HTTP 路径，对 Agent 没用）
@@ -632,10 +669,16 @@ def agent_hooks(root: Path, *, state: AgentState):
         state.handoff = Handoff(
             path=str(out.get("table") or kwargs.get("table") or ""),
             sheet=out.get("sheet") if isinstance(out.get("sheet"), str) else None,
-            picks=_picks_of(out.get("roles")),
+            picks=_picks_of(out.get("roles")),  # 占位名：下面交给数据页前换回原名
             candidates=len(items),
             recommended=top.get("title_code") if isinstance(top.get("title_code"), str) else None,
         )
+        shown = state.handoff.picks
+        if "option " in str(shown):
+            names = agent_aliases(root, None, state.handoff.path, state.handoff.sheet)
+            state.handoff.picks = ai_data_figure.rename_text(
+                shown, {neutral: real for real, neutral in names.items()}
+            )
         if isinstance(session, str):
             try:
                 ai_data_propose.discard(project, session)
@@ -643,7 +686,7 @@ def agent_hooks(root: Path, *, state: AgentState):
                 pass
         summary = {
             "table": state.handoff.path,
-            "columns": state.handoff.picks,
+            "columns": shown,
             "options": [i.get("title_code") for i in items],
         }
         return dft.ProposeReply(
