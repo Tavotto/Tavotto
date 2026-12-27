@@ -186,6 +186,7 @@ from .engine import (
     nativesession as engine_nativesession,
     notebookscript as engine_notebookscript,
     onboardingstage as engine_onboardingstage,
+    onlinecontent as engine_onlinecontent,
     originalspec as engine_originalspec,
     originrecord as engine_originrecord,
     patchspec as engine_patchspec,
@@ -12944,6 +12945,16 @@ def api_license_account():
 def api_license_usage():
     """Pro 页的内置 AI 用量比例：包一层 infra `/v1/ai/usage`，失败静默 `{agent_used: null}`。入口没开 404。"""
     return _license_result(engine_license.ai_usage)
+
+
+@app.post("/api/online-content/pro-list")
+def api_online_content_pro_list():
+    """Pro 页的功能列表（线上内容，`engine/onlinecontent.py`）：`{items}`，null = 用内置的。`refresh` 才联网，永不报错。"""
+    body = _review_body()
+    locale = body.get("locale") if isinstance(body.get("locale"), str) else None
+    if body.get("refresh") is True:
+        engine_onlinecontent.refresh(locale)
+    return jsonify({"items": engine_onlinecontent.pro_list(locale)})
 
 
 @app.post("/api/license/plate-name")
