@@ -1151,6 +1151,8 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
         await field.locator('[data-rich-source]').fill(wrappedTitle)
         expect((await rendered).status()).toBe(200)
         await field.locator('[data-rich-action="mode"]').click()
+        // 切回富文本后编辑器下一帧才拿焦点；不等它，后面的 blur 可能抢在前面，方向键就落进文字框。
+        await expect(field.locator('[contenteditable="true"]')).toBeFocused()
       }
       if (sample.file === 'originlab/Ternary0at1node') {
         const size = page.locator('[data-prop="fontsize"] input')

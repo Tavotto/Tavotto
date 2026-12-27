@@ -73,6 +73,9 @@ export function mathBoxOf(src: string, family: string): MathBox | undefined {
   return undefined
 }
 
+/** 结果批次号：`subscribeMath` 的快照 */
+export const mathVersion = (): number => version
+
 export function subscribeMath(l: () => void): () => void {
   listeners.add(l)
   return () => listeners.delete(l)

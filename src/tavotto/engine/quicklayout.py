@@ -28,6 +28,7 @@ from . import (
     prohost,
     quicklayoutfig,
     specfix,
+    textink,
 )
 
 LOG = logging.getLogger("tavotto.quicklayout")
@@ -80,6 +81,8 @@ BOX_STABLE_MM = 0.05
 MAX_PAGE_H_MM = 240.0
 #: 为压低页高而加列时，本身含多个子图的图：里面任何一个子图的绘图区宽度不许缩到原来的这个比例以下（宁可高，也不把子图挤成一条）
 MIN_INNER_SHRINK = 0.5
+#: 绘图区还有这么宽（mm）就不算挤成一条，哪怕不到原来的一半：原图越宽，「一半」越容易误伤仍然清楚的两列
+READABLE_INNER_MM = 20.0
 #: 画布上的「(a)」离图框多近算这张图的（mm；前端 `SUB_LABEL_CLEAR_MM`）
 LABEL_NEAR_MM = 5.0
 OPS = frozenset({"panel.place", "figure.size", "axes.position", "label.place"})
@@ -100,6 +103,8 @@ LEGEND_INSIDE = (
 )
 #: 轴内放不下时放到坐标轴外上方：图例左下角对着坐标轴左上角往上 0.02 个轴高（轴分数坐标）
 LEGEND_OUTSIDE_ANCHOR = [0.0, 1.02]
+#: 图例哪儿都放不下时，那几行图框依次加高到几倍再排
+LEGEND_ROOM_STEPS = (1.08, 1.2, 1.35)
 
 
 class QuickLayoutError(Exception):
@@ -130,6 +135,7 @@ class Panel:
     render: Render
     patches: list = field(default_factory=list)
     manifest: dict | None = None
+    svg_path: str | None = None  # 与 `manifest` 同一次渲染的画布 SVG；没有就只按布局框判重叠
     size_mm: list[float] = field(default_factory=list)
     gid_of: dict[str, str] = field(default_factory=dict)  # 元素短号 → gid
     equal_aspect: bool = False
@@ -352,6 +358,7 @@ def _render(p: Panel, patches: list) -> None:
     if not isinstance(m, dict) or resp.get("warnings"):
         raise QuickLayoutError("render_failed", p.rel_id)
     p.manifest = m
+    p.svg_path = resp.get("svg_path")
     size = m.get("size_mm")
     if not (isinstance(size, list) and len(size) == 2 and _finite(*size)):
         raise QuickLayoutError("render_failed", "no size")
@@ -688,6 +695,14 @@ def _fresh(now: dict[tuple, float], had: dict[tuple, float]) -> set[tuple]:
     }  # fmt: skip
 
 
+def _new_overlaps(p: Panel, had: dict[tuple, float], graze: float = textink.GRAZE_MM) -> set[tuple]:
+    """这张图排完多出来的重叠。原图没有的文字重叠再按字形核一次，布局框擦边、字没碰到的不算；认不准的照布局框算。"""
+    fresh = _fresh(_clashes(p.manifest), had)
+    pairs = [k[1] for k in fresh if k[0] == interference.CHECK_TEXT_OVERLAP and k not in had]
+    clear = textink.clear_pairs(p.manifest or {}, p.svg_path, pairs, graze) if pairs else set()
+    return {k for k in fresh if k in had or k[1] not in clear}
+
+
 #: 柱顶数字与下面的误差棒 / 柱顶至少留这么多（mm，按文字外框量；数字的字形离外框底边还有约 0.5 mm）
 BAR_LABEL_GAP_MM = 0.3
 
@@ -753,6 +768,43 @@ def _lift_bar_labels(p: Panel, had: dict[tuple, float]) -> bool:
         _render(p, before)
         return False
     return True
+
+
+#: 自带序号压住刻度时整组挪开的试法（mm，x 向右、y 向下）：先小后大，先往上再往左；再远就不像原来的写法了
+LETTER_STEPS_MM = ((0, -0.6), (-0.6, 0), (0, -1.2), (-1.2, 0), (0, -1.8), (-1.8, 0), (-1.2, -1.2))
+
+
+def _clear_letters(p: Panel, had: dict[tuple, float]) -> None:
+    """子图缩小后，写在左上角外侧的序号会真的压到刻度数字（字没跟着缩）：整组挪开一点点，不为它减列。
+
+    各子图的序号挪同样多，彼此仍对齐。先找一处完全不碰的，没有再要「最多擦到一丝」的；出了图幅的不算。都不行放回原处。"""
+    fresh = _new_overlaps(p, had)
+    if not fresh:
+        return
+    try:
+        a = quicklayoutfig.analyze(p.manifest or {})
+    except ValueError:
+        return
+    letters = {lab.gid for lab in a.labels}
+    if a.label_mode != "move" or not all(letters & set(k[1]) for k in fresh):
+        return
+    before, grazing = p.patches, None
+    for dx, dy in LETTER_STEPS_MM:
+        patches = before
+        for lab in a.labels:
+            x0, y0, x1, y1 = lab.rect
+            to = [x0 + dx, y0 + dy, x1 + dx, y1 + dy]
+            frac = quicklayoutfig.anchor_for(lab.rect, lab.anchor, a.size, to, a.size)
+            patches = _upsert(patches, lab.gid, "pos_frac", frac)
+        p.patches = patches
+        _render(p, patches)
+        if _new_overlaps(p, had) or not _letters_inside(p.manifest):
+            continue
+        if not _new_overlaps(p, had, 0.0):
+            return
+        grazing = grazing or patches
+    p.patches = grazing or before
+    _render(p, p.patches)
 
 
 def _legend_inside_figure(manifest: dict | None, gid: str, *, above_ok: bool = False) -> bool:
@@ -1019,6 +1071,32 @@ def _better(a: tuple, b: tuple) -> bool:
     if a[2] < b[2] - 1e-3:
         return True
     return abs(a[2] - b[2]) <= 1e-3 and a[3] < b[3] - 1e-3
+
+
+def _legend_rows(
+    bad: list[dict], grid: dict | None, refs: dict[str, Panel]
+) -> tuple[list[float], set[int]] | None:
+    """这一轮没过的只有「图例压着数据」时：各行图框的高度（mm）与压着的图在哪几行；别的问题、认不出行高都给 `None`。"""
+    over = [b for b in bad if b["metric"] == "legend_overlap"]
+    if not over or not grid or not _negligible([b for b in bad if b not in over]):
+        return None
+    try:
+        cells = {ref: int(rc[0]) for ref, rc in grid["cells"].items()}
+        spans = {ref: int(rc[0]) for ref, rc in (grid.get("spans") or {}).items()}
+        heights = [0.0] * int(grid["rows"])
+        for ref, row in cells.items():
+            if spans.get(ref, 1) == 1:
+                heights[row] = max(heights[row], float(refs[ref].box[3]))
+        keys = {b["ref"] for b in over}
+        short = {
+            r
+            for ref, row in cells.items()
+            if refs[ref].key in keys
+            for r in range(row, row + spans.get(ref, 1))
+        }
+    except (KeyError, TypeError, ValueError, IndexError, AttributeError):
+        return None
+    return (heights, short) if short and all(h > 0 for h in heights) else None
 
 
 def _box_rect(p: Panel) -> list[float]:
@@ -1488,15 +1566,21 @@ def plan(
         """有没有哪张多子图的图，里面的子图被挤得太窄。"""
         for p in panels:
             now, was = _inner_widths(p.manifest), base_inner[p.key]
-            if len(was) >= 2 and any(now.get(g, w) < MIN_INNER_SHRINK * w for g, w in was.items()):
+            if len(was) >= 2 and any(
+                now.get(g, w) < min(MIN_INNER_SHRINK * w, READABLE_INNER_MM) for g, w in was.items()
+            ):
                 return True
         return False
 
     spec_done: dict[str, list] = {}
+    room: tuple[list[float], set[int]] | None = None  # 只差图例没处放时，哪几行该加高
 
-    def attempt(cols: int | None, do_spec: bool, auto: bool = False):
+    def attempt(
+        cols: int | None, do_spec: bool, auto: bool = False, rows_mm: list[float] | None = None
+    ):
         """按给定列数跑到收敛 / 停滞，返回最好的一轮 `((不合格?, 差多少), 没过的条目, 标签, 网格, {key: (覆盖, 摆放)})`。"""
-        nonlocal intent_info, spec_changed
+        nonlocal intent_info, spec_changed, room
+        room = None
         labels: list[dict] = []
         best = None
         stalled = 0
@@ -1510,7 +1594,7 @@ def plan(
                 "arrange": {
                     "columns": cols,
                     "canvas": canvas,
-                    "ratios": _clean_ratios(ratios),
+                    "ratios": {"rows_mm": rows_mm} if rows_mm else _clean_ratios(ratios),
                     # 张数填不满网格时每行各自撑满栏宽（ADR 0199 2026-12-14 修订）：用户没指定列数、或自动减 / 加列数重排
                     # （此时列数只是「每行至多几张」）才带；用户自己指定的列数不带，组件照旧。旧组件不认这个字段 = 照旧排
                     **({"fill_rows": True} if auto or cols is None else {}),
@@ -1608,6 +1692,8 @@ def plan(
             # 先看合不合格、再看稳不稳、再看差多少：合格线按指标各有容差（间距差 0.2 mm 合格、对齐差 0.04 mm 不合格），只比总分会把合格的一轮扔掉；
             # 合格但还在漂的一轮比不上合格且稳的（再点一次一键排版会再变）；都在漂时「漂得少」算有进展，不被当成停滞
             failed = bool(bad) and not _negligible(bad)
+            # 看最近一轮：第 1 轮还没对齐轴线，图例没压着不算数，排名却可能把它当最好的
+            room = _legend_rows(bad, grid, refs) if failed and not squeezed() else None
             rank = (failed, not failed and not stable, _badness(bad), move)
             if best is None or _better(rank, best[0]):
                 best = (
@@ -1648,11 +1734,32 @@ def plan(
         p.legend_cols.clear()
         _render(p, p.patches)
 
+    def settle(cols: int | None, do_spec: bool, auto: bool = False):
+        """排一次；只差「图例压着数据、哪儿都放不下」时，把那几行加高一点再排：差一两毫米不该换来更少的列或整页拒绝。
+
+        压没压仍由 `check` 判，加高后还压就原样交回。用户定过行高、画布或列宽比例时不替他改；子图已经挤得太窄时加高没有用。"""
+        got = attempt(cols, do_spec, auto)
+        if canvas != "fit" or ratios or room is None or not got[0][0]:
+            return got
+        heights, short = room
+        for k in LEGEND_ROOM_STEPS:
+            _each(panels, rewind, bind)
+            taller = [round(h * k, 4) if r in short else h for r, h in enumerate(heights)]
+            try:
+                again = attempt(cols, fix_spec and len(spec_done) < len(panels), auto, taller)
+            except QuickLayoutError as exc:
+                if exc.code not in ("invalid_plan", "page_too_small"):
+                    raise
+                break
+            if not again[1] or _negligible(again[1]):
+                return again
+        return got
+
     first_error: QuickLayoutError | None = None
     best = None
     tried = columns
     try:
-        best = attempt(columns, fix_spec)
+        best = settle(columns, fix_spec)
     except QuickLayoutError as exc:
         if exc.code not in ("invalid_plan", "page_too_small"):
             raise
@@ -1666,7 +1773,7 @@ def plan(
         for cols in range(tried - 1, 0, -1):
             _each(panels, rewind, bind)
             try:
-                got = attempt(cols, fix_spec and len(spec_done) < len(panels), True)
+                got = settle(cols, fix_spec and len(spec_done) < len(panels), True)
             except QuickLayoutError as exc:
                 if exc.code not in ("invalid_plan", "page_too_small"):
                     raise
@@ -1701,7 +1808,7 @@ def plan(
         for cols in range(cur_cols + 1, min(MAX_COLUMNS, len(panels)) + 1):
             _each(panels, rewind, bind)
             try:
-                got = attempt(cols, fix_spec and len(spec_done) < len(panels), True)
+                got = settle(cols, fix_spec and len(spec_done) < len(panels), True)
             except QuickLayoutError as exc:
                 if exc.code not in ("invalid_plan", "page_too_small"):
                     raise
@@ -1801,11 +1908,13 @@ def plan(
         numbers = _number_page(
             panels, [{"key": by_short[x["ref"]]} for x in labels], _grid_out(grid, by_short), taken
         )
+        # 换过字母再挪：挪多少按最后那个字的宽窄算
+        _each(panels, lambda p: _clear_letters(p, had[p.key]), bind)
         return [
             p
             for p in panels
             if len(base_inner[p.key]) >= 2
-            and (_fresh(_clashes(p.manifest), had[p.key]) or (numbers and not _letters_inside(p.manifest)))
+            and (_new_overlaps(p, had[p.key]) or (numbers and not _letters_inside(p.manifest)))
         ]  # fmt: skip
 
     worse = finish()
@@ -2275,14 +2384,14 @@ def plan_figure(
         panel.patches = patches
         _render(panel, panel.patches)
         a = quicklayoutfig.analyze(panel.manifest or {})
-        fresh = _fresh(_clashes(panel.manifest), had)
+        fresh = _new_overlaps(panel, had)
         if fresh and legend_issues(panel.manifest) and _fix_legends(panel):
             # 图例换了位置，占位变了：按新的占位再量（不合格就再排一轮）
             a = quicklayoutfig.analyze(panel.manifest or {})
-            fresh = _fresh(_clashes(panel.manifest), had)
+            fresh = _new_overlaps(panel, had)
         if _lift_bar_labels(panel, had):
             a = quicklayoutfig.analyze(panel.manifest or {})
-            fresh = _fresh(_clashes(panel.manifest), had)
+            fresh = _new_overlaps(panel, had)
         if {m.gid for m in a.mains} != main_set or a.label_mode != label_mode:
             raise QuickLayoutError("not_converged", "axes changed")
         canvas_xy = plan_ops["canvas"] if label_mode == "canvas" else []

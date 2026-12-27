@@ -1,0 +1,251 @@
+[
+  {
+    "key": "vacancy-cycle",
+    "journal": "ACS Energy Letters",
+    "doi": "10.1021/acsenergylett.4c02722",
+    "figure": "Fig. 2a",
+    "figure_page": 3,
+    "paragraph_page": 4,
+    "brief": "画出同一硫空位的 2+、+、0 三个电荷态。电子俘获沿电荷降低方向，空穴俘获沿反方向。2+ 与 + 之间的复合循环比 + 与 0 之间快。",
+    "visual": "把电荷态排成一行，每段用两支反向箭头分开标 e⁻ 和 h⁺。快慢除颜色外再用实虚线区别。",
+    "check": "反向过程不是放出电子。快慢来自该文的俘获计算，不能换成平衡常数。",
+    "groups": [
+      "V2plus",
+      "Vplus",
+      "Vzero"
+    ],
+    "links": [
+      "1 | V2plus ↔ Vplus | 较快的电子和空穴俘获",
+      "2 | Vplus ↔ Vzero | 较慢的电子和空穴俘获"
+    ],
+    "review": "三处上标、两组方向及载流子标签分别可选，同一电荷态只出现一次。"
+  },
+  {
+    "key": "capacitance",
+    "journal": "Advanced Functional Materials",
+    "doi": "10.1002/adfm.202308497",
+    "figure": "Fig. 2a–d",
+    "figure_page": 3,
+    "paragraph_page": 3,
+    "brief": "在电极与电解质界面比较电双层储能与赝电容。前者呈现分离的电荷，后者给出电极表面快速可逆的法拉第反应。",
+    "visual": "对齐两组界面，保持正负电荷、溶液和电极的符号不变。放大框与放大区一一对应。",
+    "check": "不要用一个反应箭头把两种机制连成连续阶段，也不能把电荷分离等同于氧化还原。",
+    "groups": [
+      "EDLC",
+      "Reduced",
+      "Oxidized"
+    ],
+    "links": [
+      "1 | Reduced ⇌ Oxidized | 赝电容的表面氧化还原"
+    ],
+    "review": "可以单独选中双电层、两个表面状态和反应标记。"
+  },
+  {
+    "key": "selective-transport",
+    "journal": "Journal of Materials Chemistry A",
+    "doi": "10.1039/d2ta00267a",
+    "figure": "Fig. 1a,b",
+    "figure_page": 2,
+    "paragraph_page": 6,
+    "brief": "对照图 1 的配位聚合物链模型与能级排列。表现空穴传入、电子注入受阻，并标出文中将链间跃迁视为可能限速步骤的解释。",
+    "visual": "在两条通道旁直接标 h⁺ 和 e⁻。通行、受阻分别用箭头和横挡表示，能级示意不补数值。",
+    "check": "横挡是本练习对原图叉号的改画，只表示受阻。链间限速是假设，不能画成已测定速率。",
+    "groups": [
+      "Absorber",
+      "Hole_path",
+      "Electron_path"
+    ],
+    "links": [
+      "1 | Absorber -> Hole_path | 空穴传输",
+      "2 | Absorber ⊣ Electron_path | 电子注入受阻"
+    ],
+    "review": "阻挡端应在电子路径一侧，两类载流子的上标能独立编辑。"
+  },
+  {
+    "key": "structure-tree",
+    "journal": "Chemical Science",
+    "doi": "10.1039/d0sc02995e",
+    "figure": "Fig. 5",
+    "figure_page": 4,
+    "paragraph_page": 4,
+    "brief": "用树形示意同一初始结构通过连续原子位移到达不同的结构极小值。保留共同的中间结构，分支向较低相对能量延伸。",
+    "visual": "从共同节点分叉，等价位置保持对齐，在能量轴上给出方向而不编造数值。",
+    "check": "路径来自声子模式映射，纵向坐标是相对能量，不能解释成时间或实验速率。",
+    "groups": [
+      "Parent",
+      "Intermediate",
+      "Minimum_A",
+      "Minimum_B"
+    ],
+    "links": [
+      "1 | Parent -> Intermediate | 初始位移",
+      "2 | Intermediate -> Minimum_A | 分支甲",
+      "3 | Intermediate -> Minimum_B | 分支乙"
+    ],
+    "review": "三个连接共用同一中间节点；移动分支不应连带能量轴。"
+  },
+  {
+    "key": "selenium-relaxation",
+    "journal": "Joule",
+    "doi": "10.1016/j.joule.2024.05.004",
+    "figure": "Fig. 4A,B",
+    "figure_page": 7,
+    "paragraph_page": 6,
+    "brief": "比较硒空位 2+ 与 + 两态的局部构型。突出相邻 Sb–Se 键随构型发生的长短变化，并保留对应势能面是计算模型这一限定。",
+    "visual": "两幅晶格用同一观察方向、比例和元素图例，虚圈表示缺位。只强调发生变化的键，不补虚构拟合点。",
+    "check": "坐标表示构型变化而非时间。空位不是额外原子，模型预测也不等于显微照片。",
+    "groups": [
+      "State2plus",
+      "StatePlus"
+    ],
+    "links": [
+      "1 | State2plus ↔ StatePlus | 预测的载流子俘获通道"
+    ],
+    "review": "对应晶格的相同原子、空位、变化键和状态标注分别可选。"
+  },
+  {
+    "key": "protein-corona",
+    "journal": "Nature Communications",
+    "doi": "10.1038/s41467-024-45254-7",
+    "figure": "Fig. 1",
+    "figure_page": 3,
+    "paragraph_page": 2,
+    "brief": "按论文提出的假说，比较同一种囊泡在两种环境中的蛋白吸附倾向及可能的摄取差异。明确标为预期，不引入给药参数。",
+    "visual": "主体尺寸一致，轮廓和表面粒子可复用。用局部视图和相对疏密区分环境，避免把粒子数当测量值。",
+    "check": "保留作者假说、组织环境和预期三个限定。吸附与摄取不能直接标成临床效果。",
+    "groups": [
+      "Vesicle",
+      "Plasma",
+      "Tumor"
+    ],
+    "links": [
+      "1 | Vesicle -> Plasma | 假说：血浆环境吸附较少",
+      "2 | Vesicle -> Tumor | 假说：肿瘤环境吸附较多"
+    ],
+    "review": "每个情境单独成组，壳层、粒子与标注可分别选择。"
+  },
+  {
+    "key": "porous-carbon",
+    "journal": "Scientific Reports",
+    "doi": "10.1038/srep02693",
+    "figure": "Fig. 1",
+    "figure_page": 2,
+    "paragraph_page": 2,
+    "brief": "只画图 1 下部的工作示意。MnO 颗粒位于多孔碳基体，碳基体承担电荷传输，孔道为电解质及相关物种提供传质通路。",
+    "visual": "用切面区分基底、连续碳相、孔与颗粒。在实体相内画电荷通路，在空隙内画传质通路。",
+    "check": "不要混淆电子与离子的通道。箭头标明所示方向，不能外推单一永久方向。",
+    "groups": [
+      "Particle",
+      "Carbon",
+      "Electrolyte",
+      "Pore"
+    ],
+    "links": [
+      "1 | Particle -> Carbon | 所示方向的电荷传输",
+      "2 | Electrolyte -> Pore | 孔道传质示意"
+    ],
+    "review": "从颗粒到碳相与从溶液到孔隙应为两条可单独修改的连接。"
+  },
+  {
+    "key": "channel-topology",
+    "journal": "Molecules",
+    "doi": "10.3390/molecules23092094",
+    "figure": "Fig. 1B,D",
+    "figure_page": 3,
+    "paragraph_page": 2,
+    "brief": "画 HCN 通道的单个亚基。沿膜法向排出 S1 到 S6 六段，N 端与 C 端位于胞内，C 端接胞内结构域。",
+    "visual": "按膜内外分区，六段与连接环连续。让标签避开主链，膜的两层保持间距。",
+    "check": "此处是拓扑示意。不要把 cAMP 结合画成无需超极化就足以开通道的单向因果。",
+    "groups": [
+      "Membrane",
+      "S1",
+      "S2",
+      "S3",
+      "S4",
+      "S5",
+      "S6",
+      "Termini"
+    ],
+    "links": [],
+    "review": "应有六段且两端在同侧。连接环不属于作用箭头，不应制造关系清单。"
+  },
+  {
+    "key": "association-network",
+    "journal": "Neurobiology of Disease",
+    "doi": "10.1016/j.nbd.2025.106871",
+    "figure": "Fig. 13",
+    "figure_page": 14,
+    "paragraph_page": 10,
+    "brief": "从图 13 取局部示意，分别画上调与下调的 miRNA 以及相关基因。说明基因着色来自数据库关联评分，局部不代表全网的节点数。",
+    "visual": "菱形表示 miRNA，圆形表示基因。用显式的升降符号和图例配合颜色，边保持无向。",
+    "check": "节点上调或下调不等于调控边的方向。保留数据筛选语境，不能据此断定直接抑制或激活。",
+    "groups": [
+      "Up",
+      "Down",
+      "Gene_A",
+      "Gene_B"
+    ],
+    "links": [
+      "1 | Up — Gene_A | 网络关联示例",
+      "2 | Down — Gene_B | 网络关联示例"
+    ],
+    "review": "可独立改节点、基因标注、边和图例；没有暗示因果的箭头。"
+  },
+  {
+    "key": "pore-profile",
+    "journal": "Communications Biology",
+    "doi": "10.1038/s42003-025-07943-x",
+    "figure": "Fig. 2B,E,F",
+    "figure_page": 4,
+    "paragraph_page": 5,
+    "brief": "按建模结果展示 TMC1 孔道侧视简图，胞外侧开口较宽、跨膜中段狭窄、胞内侧再变宽。用少量符号表示模拟中观察到的水合状态。",
+    "visual": "同一纵轴上标胞外与胞内。轮廓在截面极值处留可拖动锚点，水分子不与膜脂头部混淆。",
+    "check": "模型与模拟不等于直接解析结构，窄处的位置不能改成单向输运结论。",
+    "groups": [
+      "Top",
+      "Middle",
+      "Bottom",
+      "Water"
+    ],
+    "links": [],
+    "review": "两壁在颈部各留明确控制点。空间上下关系不应自动生成流向箭头。"
+  },
+  {
+    "key": "orientation-defect",
+    "journal": "Journal of Materials Chemistry C",
+    "doi": "10.1039/d3tc01835k",
+    "figure": "Fig. 6a–d",
+    "figure_page": 5,
+    "paragraph_page": 5,
+    "brief": "并列画两个取向无序模型。左图只改变一个单元的取向，右图显示沿整片区域延伸的不同取向，其他单元保留一致的参考方向。",
+    "visual": "等比例、同周期、同视角对照，用局部方向标记区分单点与整片。图例不占晶格内的位置。",
+    "check": "取向标记不是传输方向，局部示意不表示发生时间或缺陷密度。",
+    "groups": [
+      "Isolated",
+      "Intergrowth"
+    ],
+    "links": [],
+    "review": "重复单元能逐个选中，方向标记留在所属单元组内。"
+  },
+  {
+    "key": "indirect-targets",
+    "journal": "Pharmaceuticals",
+    "doi": "10.3390/ph17050648",
+    "figure": "Fig. 2",
+    "figure_page": 4,
+    "paragraph_page": 4,
+    "brief": "简化图 2 的网络，保留药物、直接相连的邻居蛋白、代谢开关三类实体。论文数据没有给出药物直接靶向代谢开关的关系。",
+    "visual": "药物用菱形，两种蛋白用不同填色的圆。两类边分别说明含义，关联评分和相互作用强度不共用色标。",
+    "check": "间接联系不能缩成一条直接靶向箭头。只展示作者分析范围内的关系，不外推临床结论。",
+    "groups": [
+      "Compound",
+      "Neighbor",
+      "Switch"
+    ],
+    "links": [
+      "1 | Compound — Neighbor | 数据库记录的相互作用",
+      "2 | Neighbor — Switch | 功能关联，可能间接作用"
+    ],
+    "review": "调整邻居节点时仍需能分别选择两条边，药物和开关之间没有直连。"
+  }
+]
