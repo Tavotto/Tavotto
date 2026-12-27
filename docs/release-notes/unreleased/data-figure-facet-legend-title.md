@@ -7,6 +7,6 @@ area: data-figure
 In figures split into panels, a legend placed above the plot could overlap the panel title. It now
 sits above the title.
 
-## [zh] 分格图的图例不再压住格名
+## [zh] 分格图的图例不再压住子图标题
 
-分成多格的图，图例放到图上方时可能与格名重叠。现在图例排在格名之上。
+一张图分成多格时，放在上方的图例可能压住子图标题。现在图例会排在标题上方。
