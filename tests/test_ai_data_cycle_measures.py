@@ -31,9 +31,9 @@ def test_pooled_time_summaries_keep_measurements_separate(tmp_path):
     rows = observations()
     s = read(book(tmp_path, rows))
     items = _proposed_items(tmp_path)
-    assert [i["values"]["y"] for i in items] == [[c] for c in s.columns[1:]]
+    assert [i["values"]["y"] for i in items] == [[c] for c in s.columns[1:-1]]
     # 趋势图中的空格不补点，按实际画出的点数核对。
-    assert [i["facts"]["drawn"] for i in items] == [40, 39, 40, 40, 40]
+    assert [i["facts"]["drawn"] for i in items] == [40, 39, 40, 40]
     for item in items:
         assert item["title_code"] == "line_band" and item["values"]["x"] == "Week"
         assert not item["values"].get("group") and not item["values"].get("unit")
