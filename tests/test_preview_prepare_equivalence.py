@@ -418,6 +418,15 @@ try:
 finally:
     ann.xycoords = orig_xycoords
 
+# 5. Custom collection offset transform is still rejected when batched into roots.
+dots = ax.scatter([1, 2, 3], [1, 2, 3])
+with fs._layout_paint(fig):
+    assert 'draw_text' in vars(fig.canvas.get_renderer())
+dots.set_offset_transform(CustomTransform() + ax.transData)
+with fs._layout_paint(fig):
+    assert 'draw_text' not in vars(fig.canvas.get_renderer())
+dots.set_offset_transform(ax.transData)
+
 with fs._layout_paint(fig):
     assert 'draw_text' in vars(fig.canvas.get_renderer())
 """
