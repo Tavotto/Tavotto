@@ -255,3 +255,19 @@ def test_same_track_opposite_margins_can_accumulate_but_roundoff_does_not():
         m.ink[1] -= 0.11
         m.ink[3] += 0.11
     assert q.ink_shifted(a, original)
+
+
+def test_mixed_aspect_near_threshold_leaves_room_for_position_rounding():
+    before = _analysis()
+    current = _analysis()
+    previous = {m.gid: m for m in before.mains}
+    current.mains[1].ink[1] -= 0.1967
+    assert not q.ink_shifted(current, previous)
+    current.mains[1].equal = True
+    assert q.ink_shifted(current, previous)
+    # 重试用的文字预留仍按实测差值，不能把舍入误差积存进净边距。
+    reserve = {}
+    assert not q.ink_shifted(current, previous, reserve)
+    assert not reserve
+    current.mains[1].ink[1] += 0.08
+    assert not q.ink_shifted(current, previous)

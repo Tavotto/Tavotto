@@ -137,10 +137,10 @@ describe('触发', () => {
     expect(current()).toBeNull()
   })
 
-  it('第一次多选 → multi_select；进快速编辑不再出 fast_edit_entered（保存位置由顶部状态说）', () => {
+  it('多选不再出 multi_select（浮动栏已在旁边）；进快速编辑不再出 fast_edit_entered（保存位置由顶部状态说）', () => {
     useSelectionStore.getState().set(['a', 'b'])
-    expect(current()).toBe('multi_select')
-    useHintStore.getState().dismiss()
+    expect(current()).toBeNull()
+    expect(hintSeen('multi_select')).toBe(false)
     emitActivity({ kind: 'workspace.mode_changed', mode: 'fast_edit' })
     expect(current()).toBeNull()
     expect(hintSeen('fast_edit_entered')).toBe(false)

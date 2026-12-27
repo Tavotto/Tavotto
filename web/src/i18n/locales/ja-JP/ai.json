@@ -1218,6 +1218,16 @@
         "unsure": "まだわからない",
         "independent": "いいえ、別々の対象",
         "paired": "はい、同じ対象"
+      },
+      "sketch": {
+        "design": {
+          "independent": "別々の試料",
+          "repeated": "同じ試料"
+        },
+        "pairing": {
+          "independent": "別々の対象",
+          "paired": "同じ対象"
+        }
       }
     },
     "aiChoice": {
@@ -1861,6 +1871,7 @@
       "unclearAssistant": "指示が具体的でないため",
       "log_limit_declined": "対数軸の下限は元のままです",
       "vector": {
+        "detail_missing_other": "以下の {{count}} 個の細部を描画できませんでした：{{names}}",
         "bad_op": "この項目の記述が正しくないため",
         "no_reason": "この項目は現在実行できません。キャンバスは変更されていません。",
         "unknown_object": "該当するオブジェクトが見つからないため",

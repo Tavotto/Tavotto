@@ -4201,16 +4201,19 @@ def derived_neutral(mode: str, header, body) -> tuple[dict[str, str], dict[str, 
     cells: dict[str, str] = {}
 
     def column_values(j: int, name: str, keep=None) -> None:
+        k = 0
         for value in dict.fromkeys(row[j] for row in body):
             if value and value not in cells and (keep is None or keep(value)):
-                cells[value] = f"{name} {len(cells) + 1}"
+                k += 1
+                cells[value] = f"{name} {k}"
 
-    if mode == "qualified":  # `qualified_records`：首列名带实测条件值，首列是注释里的通道名
+    if (
+        mode == "qualified"
+    ):  # `qualified_records`：首列名里带着实测条件值；列里的通道名是文字值，照普通文字列处理
         columns[header[0]] = "条件 1"
-        column_values(0, "通道")
     elif mode == "intervals":  # `interval_profiles`：「段标题 · 数据行名」
         for k, name in enumerate(header[2:], 1):
-            columns[name] = f"{name.partition(' · ')[0]} · 行 {k}"
+            columns[name] = f"{name.partition(' · ')[0]} · 处理 {k}"
     elif mode == "kinetic" and header[-1] == "Series":  # 「列名 = 条件值」
         column_values(len(header) - 1, "组")
     elif mode == "reported":  # 「组名 (n = 次数)」：次数是读出来的

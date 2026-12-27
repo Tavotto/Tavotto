@@ -124,6 +124,13 @@ describe('右栏「误差棒」：多个 y', () => {
       errorConfirmed: false, designAsked: false, answers: {}, bindingCaptured: true, ...over,
     })
   const choose = async (value: string) => {
+    // 待确认时是小图三选一，确认后是下拉
+    const radio = qa('[data-data-role="error"] [role=radio]').find((o) => o.textContent === value)
+    if (radio) {
+      await act(async () => { radio.click() })
+      await flush()
+      return
+    }
     await act(async () => {
       q('[data-data-role="error"] button')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerType: 'mouse' }))
     })

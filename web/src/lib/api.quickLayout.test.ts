@@ -34,6 +34,18 @@ const serve = (body: unknown) => {
 }
 
 describe('quickLayoutPlan 形状核对', () => {
+  it('协调字号由本次请求选择，旧调用不带字段', async () => {
+    const calls: QuickLayoutRequest[] = []
+    globalThis.fetch = async (_url, init) => {
+      calls.push(JSON.parse(String(init?.body)) as QuickLayoutRequest)
+      return new Response(JSON.stringify(okBody()), { status: 200 })
+    }
+    await quickLayoutPlan(req)
+    await quickLayoutPlan({ ...req, match_axis_text: true })
+    expect(calls[0]).not.toHaveProperty('match_axis_text')
+    expect(calls[1]).toEqual({ ...calls[0], match_axis_text: true })
+  })
+
   it('最小绘图区短边可缺省，只接受正毫米值', async () => {
     serve(okBody({ small_plot_mm: 5.5 }))
     const out = await quickLayoutPlan(req)

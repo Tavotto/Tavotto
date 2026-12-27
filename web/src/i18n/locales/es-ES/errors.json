@@ -669,7 +669,8 @@
     "r_no_plot_drawn": "El script terminó sin dibujar ningún gráfico de ggplot. Guarde el gráfico en una variable, por ejemplo p <- ggplot(...), y vuelva a intentarlo.",
     "reserved_name": "{{product}} reserva este nombre. Elija otro.",
     "figure_snapshot_invalid": "El origen de los cambios de esta figura no es válido, por lo que no se guardó.",
-    "schema_too_new": "Esta composición usa funciones de una versión más reciente de {{product}}. Actualice la aplicación y vuelva a abrirla."
+    "schema_too_new": "Esta composición usa funciones de una versión más reciente de {{product}}. Actualice la aplicación y vuelva a abrirla.",
+    "origin_copy_page_failed_render": "No se pudo renderizar la página de gráfico {{page}}. Reinténtelo y vuelva a guardar."
   },
   "engine": {
     "apply": "Aplicar",

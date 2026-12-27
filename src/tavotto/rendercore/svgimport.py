@@ -25,6 +25,7 @@ import math
 import re
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from .. import richtext
@@ -757,6 +758,12 @@ class _Ctx:
     seq: int = 0
     gseq: int = 0
     count: int = 0
+    # names=True 才计。只读本次转换结果，不改变组的保留、裁剪或命名规则。
+    group_instances: dict[str, int] | None = None
+    painted: int = 0
+    # 仅局部测量时填写。键就是这次受限解析树上的元素，区间指向本次 objects。
+    spans: dict | None = None
+    needed: set | None = None
     use_depth: int = 0
     anchors: int = 0
     deadline: float = math.inf
@@ -1177,10 +1184,12 @@ _SCRIPT_MAX_SHIFT = 1.0
 #: 小字号的上下标不看内容。字号没缩到「小字号」的另看内容，免得把错开排的普通词改成下标：
 #: * 只认数字 / 正负号短记号（模型常写 `CO<tspan dy="0.45">2</tspan><tspan dy="-0.45">…`），要紧跟在西文字母、数字
 #:   或右括号后面，偏移更小也算、上限更紧，而且后面回到基线（或字号略缩、或是带正负号的电荷）；
-#: * 带字母或汉字的一律不认。
+#: * 单个变量或带一个变量的下标式（`Li<tspan dy="0.55">x</tspan>`、`…>1−x</tspan>`）：字号略缩、后面回到基线才认；
+#: * 其余带字母或汉字的一律不认。
 _SCRIPT_TOKEN_SHIFT = 0.08
 _SCRIPT_TOKEN_MAX_SHIFT = 0.6
 _SCRIPT_NUMBER_RE = re.compile(r"[0-9+\-−–*·.,′″]{1,4}")
+_SCRIPT_INDEX_RE = re.compile(r"[nxyzδ]|[0-9]{1,2}[+\-−–][a-zδ]|[a-zδ][+\-−–][0-9]{1,2}")
 #: `dx` 在这个范围内（正文字号的倍数）只是字距微调：照顺排
 _DX_NUDGE = 0.5
 _DY_RE = re.compile(r"\s*(" + _NUM + r")(px|em)?\s*")
@@ -1246,9 +1255,11 @@ def _classify_script(
     word = text.strip()
     shift = abs(off_up) / base_fs if base_fs else 0.0
     # 数字记号紧跟在西文字母 / 数字 / 右括号后面（化学式、指数）；「第12章」这类错开排的编号不算
-    number = bool(_SCRIPT_NUMBER_RE.fullmatch(word)) and (
-        before in (")", "]", "）") or (before.isalnum() and ord(before) < 0x2E80)
+    after_symbol = before in (")", "]", "）") or (before.isalnum() and ord(before) < 0x2E80)
+    index = (
+        bool(_SCRIPT_INDEX_RE.fullmatch(word)) and after_symbol and returns and fs < 0.99 * base_fs
     )
+    number = index or (bool(_SCRIPT_NUMBER_RE.fullmatch(word)) and after_symbol)
     if not word or shift < (_SCRIPT_TOKEN_SHIFT if number else _SCRIPT_MIN_SHIFT):
         return ""
     small = keyword or fs <= _SCRIPT_MAX_SIZE * base_fs
@@ -1608,7 +1619,25 @@ def _clip_mask(cid: str, ctm: Matrix, ctx: _Ctx, bbox_ctm: Matrix) -> list[dict]
     return subs or None
 
 
+def _painted_leaf(obj: dict) -> bool:
+    """细节组要有着色的叶子。透明填色与透明描边分开判断，保留开放线稿。"""
+    if obj["type"] == "text":
+        return bool(obj.get("text", "").strip())
+
+    def ink(part: str) -> bool:
+        if obj.get(part + "Opacity", 1) <= 0:
+            return False
+        stops = (obj.get(part + "Gradient") or {}).get("stops")
+        return not stops or any(stop.get("opacity", 1) > 0 for stop in stops)
+
+    if obj.get("fill") and ink("fill"):
+        return True
+    return obj.get("stroke", True) and ink("stroke")
+
+
 def _walk(el, st_parent: dict, ctm: Matrix, path: list[str], ctx: _Ctx, opacity: float) -> None:
+    if ctx.needed is not None and not ctx.use_depth and el not in ctx.needed:
+        return
     ctx.count += 1
     if ctx.count > IMPORT_BUDGET.max_expanded_elements:
         raise SvgImportError("too_many_elements", "展开后的元素超出上限")
@@ -1666,8 +1695,21 @@ def _walk(el, st_parent: dict, ctm: Matrix, path: list[str], ctx: _Ctx, opacity:
                     if len(inner) >= 2:
                         mask["groupPath"] = list(inner)
                     ctx.objects.append(mask)
+            if ctx.spans is not None and not ctx.use_depth and el in ctx.spans:
+                ctx.spans[el] = (start, len(ctx.objects)) if op > 0 else (0, 0)
             return
+    before, count = ctx.painted, len(ctx.objects)
     _walk_inner(el, tag, st, m, path, ctx, op)
+    if ctx.spans is not None and not ctx.use_depth and el in ctx.spans:
+        ctx.spans[el] = (count, len(ctx.objects)) if op > 0 else (0, 0)
+    if ctx.group_instances is None or op <= 0:
+        return
+    if tag == "g" and (name := el.get("id")) and ctx.painted > before:
+        # 每次 use 独立计一次，组中有数百个对象也只加一。无需在每个对象里记一串祖先。
+        ctx.group_instances[name] = ctx.group_instances.get(name, 0) + 1
+    elif len(ctx.objects) > count and (tag == "text" or tag in _GEOMETRY_TAGS):
+        if any(_painted_leaf(obj) for obj in ctx.objects[count:]):
+            ctx.painted += 1
 
 
 # --------------------------------------------------------------------- 线端标记 → 路径的端型（ADR 0208 第 5 期）
@@ -2246,9 +2288,27 @@ class _Rejected(Exception):
         self.code = code
 
 
-def import_svg(svg_text: str, *, names: bool = False) -> dict:
+def _select(ctx: _Ctx, root, select: Callable) -> None:
+    """只走选中子树、祖先和实际引用。保留父级变换和层叠顺序，嵌套选区也只展开一次。
+
+    选择器从本次已校验的根节点选元素。不要按名字匹配，多个 use 可以有相同的来源。
+    跳过的元素仍可被 use、渐变和剪切引用。隐藏、缺失或空的子树保留空区间。
+    """
+    ctx.spans = dict.fromkeys(select(root), (0, 0))
+    inside = set(ctx.spans)
+    for el in root.iter():
+        if el in inside:
+            inside.update(el)
+    ctx.needed = inside
+    for el in ctx.spans:
+        while (el := ctx.parents.get(el)) is not None and el not in inside:
+            inside.add(el)
+
+
+def import_svg(svg_text: str, *, names: bool = False, select: Callable | None = None) -> dict:
     """SVG 文本 → `{objects, size_mm: [w, h], unsupported: {code: count}}`。
 
+    `select` 仅供内部局部测量，返回 `spans`（所选源元素 → 对象起止下标，左闭右开），不传时导入整张。
     `unsupported` 非空 = 有做不准的东西，调用方应把整个 SVG 当图片放进来（`objects` 仍给出，只供诊断）。
     `names`：保留显式命名的组，另回 `group_names` 和 `item_names`（内部 id → 源里的 id）。"""
     # 墙钟从入口起算：XML 解析、受限校验、CSS 清理与解析、换算共用这一份预算（Codex 线程 4656678188）
@@ -2300,6 +2360,10 @@ def import_svg(svg_text: str, *, names: bool = False) -> dict:
         tx = (w - vbw * k) / 2 - vb[0] * k
         ty = (h - vbh * k) / 2 - vb[1] * k
         m = (k, 0, 0, k, tx, ty)
+    if names:
+        ctx.group_instances = {}
+    if select is not None:
+        _select(ctx, root, select)
     st_root = _computed(root, {}, ctx)
     for c in root:
         if isinstance(c.tag, str):
@@ -2311,7 +2375,10 @@ def import_svg(svg_text: str, *, names: bool = False) -> dict:
         "size_mm": [_r(w * MM_PER_PX), _r(h * MM_PER_PX)],
         "unsupported": dict(sorted(ctx.notes.items())),
     }
+    if select is not None:
+        out["spans"] = ctx.spans
     if names:
+        out["group_instances"] = ctx.group_instances
         out["group_names"] = dict(ctx.group_names)
         out["item_names"] = dict(ctx.item_names)
     if ctx.hints:

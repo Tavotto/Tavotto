@@ -1268,6 +1268,16 @@
         "unsure": "Je ne sais pas encore",
         "independent": "Non, il s’agit de sujets différents",
         "paired": "Oui, il s’agit des mêmes sujets"
+      },
+      "sketch": {
+        "design": {
+          "independent": "Échantillons différents",
+          "repeated": "Même échantillon"
+        },
+        "pairing": {
+          "independent": "Sujets différents",
+          "paired": "Mêmes sujets"
+        }
       }
     },
     "aiChoice": {
@@ -1981,6 +1991,9 @@
       "unclearAssistant": "La demande était trop imprécise",
       "log_limit_declined": "La limite de l’axe logarithmique a été conservée",
       "vector": {
+        "detail_missing_one": "{{count}} détail n’a pas pu être dessiné : {{names}}",
+        "detail_missing_many": "Les {{count}} détails suivants n’ont pas pu être dessinés : {{names}}",
+        "detail_missing_other": "Les {{count}} détails suivants n’ont pas pu être dessinés : {{names}}",
         "bad_op": "Cet élément est mal formulé",
         "no_reason": "Cet élément ne peut pas être traité pour le moment ; le canevas n’a pas été modifié.",
         "unknown_object": "Objet introuvable",

@@ -510,8 +510,12 @@ def marker_legend_handler(gap, *, center_in_box=False):
 
 
 def apply_grid_strokes(grids):
+    from .chartternary import TernaryAxes
+
     for ax, stroke, unit in grids:
-        for axis in (ax.xaxis, ax.yaxis):
+        # 三元图的第三分量在 zaxis 上；三维图的 zaxis 不按页面单位画，不取。
+        third = (ax.zaxis,) if isinstance(ax, TernaryAxes) and hasattr(ax, "zaxis") else ()
+        for axis in (ax.xaxis, ax.yaxis, *third):
             for tick in (*axis.get_major_ticks(), *axis.get_minor_ticks()):
                 line = tick.gridline
                 # A vertical native grid starts at the top of the page.

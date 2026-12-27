@@ -443,6 +443,7 @@ export async function runQuickLayout(target: QuickLayoutTarget, gapMm: number): 
     columns: prefs.columns,
     canvas: resolveCanvasMode(prefs.canvas, docAtStart.page.userSized),
     fixSpec: prefs.fixSpec,
+    matchAxisText: prefs.matchAxisText,
     memoFixSpec: prefs.fixSpec,
     label: 'quickLayout',
     checkpoint: true,
@@ -485,6 +486,7 @@ export async function runQuickLayoutArrange(
     columns: null,
     canvas: resolveCanvasMode(prefs.canvas, doc.page.userSized),
     fixSpec: prefs.fixSpec,
+    matchAxisText: prefs.matchAxisText,
     memoFixSpec: prefs.fixSpec,
     label: 'quickLayout',
     checkpoint: true,
@@ -585,6 +587,7 @@ interface PlanRun {
   columns: number | null
   canvas: QuickLayoutCanvasMode
   fixSpec: boolean
+  matchAxisText?: boolean
   /** 写进网格记忆的 `fixSpec`（拖分隔线重排请求里是 false，记忆里仍是那一次排版的选择） */
   memoFixSpec: boolean
   ratios?: { cols: number[]; rows: number[]; rows_mm?: number[] }
@@ -688,6 +691,7 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
     profile,
     label_pt: canvasTextDefaults().sizePt,
     fix_spec: fixSpec,
+    ...(fixSpec && run.matchAxisText && solvable.length > 1 ? { match_axis_text: true } : {}),
     columns,
     canvas: canvasMode,
     ...(run.ratios ? { ratios: run.ratios } : {}),
