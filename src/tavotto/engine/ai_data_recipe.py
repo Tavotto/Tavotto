@@ -3256,6 +3256,11 @@ def _looks_indexed(columns) -> bool:
     return len(axes) >= len(columns) - 1 and set(axes) == {"x", "y"}
 
 
+def _indexed_label(text: str | None) -> str:
+    """编号后面的组名；末尾的单位括号不算（`x[1] (s)` 与 `y[1] (mV)` 是同一组）。"""
+    return adf._drop_unit_suffix(text or "").strip()
+
+
 def indexed_axes(columns) -> tuple[tuple[str, str], ...]:
     """成套的 x[i] / y[i]。组名来自同一编号后的说明，说明相同也不能合并坐标。"""
     if len(columns) < 4 or len(columns) % 2:
@@ -3267,7 +3272,7 @@ def indexed_axes(columns) -> tuple[tuple[str, str], ...]:
         if not a or not b or a[1].lower() != "x" or b[1].lower() != "y":
             return ()
         i = int(a[2])
-        if i in ids or a.groups()[1:] != b.groups()[1:]:
+        if i in ids or int(b[2]) != i or _indexed_label(a[3]) != _indexed_label(b[3]):
             return ()
         ids.add(i)
         pairs.append((x, y))
@@ -3415,39 +3420,153 @@ def _indexed_item(entry, s, positions, pairs, overlay, picks):
     )
 
 
+def indexed_named(columns) -> bool:
+    """认得出是 `x[i]` / `y[i]` 的表（哪怕有几对配不上）：这些列之间只能按编号配对，通用读法会把别组的横轴当成数值画。"""
+    axes = [m[1].lower() for c in columns if (m := _INDEXED_AXIS.fullmatch(c))]
+    return len(axes) >= 3 and {"x", "y"} <= set(axes)
+
+
+def _indexed_pair_recipe(entry, s, positions, pair, picks):
+    """只有一对能读时的普通图：自己的横轴、自己的纵轴。"""
+    x, y = pair
+    ordered, xr, yr = _indexed_trace(s, positions[x], positions[y])
+    marks = [("points", "none", "main")] + ([("line", "none", "overlay")] if ordered else [])
+    return _recipe(
+        entry,
+        "line_points" if ordered else "scatter",
+        "trend" if ordered else "relationship",
+        marks,
+        [y],
+        x=x,
+        scale=_indexed_scale(xr, yr, picks),
+    )
+
+
+def _indexed_xs(s, xi, yi) -> list[float]:
+    """这一对画得出的点的横坐标。"""
+    return [
+        x
+        for row in s.rows
+        if (parsed := adf.parse_cell(row[xi]))[0] == "numeric"
+        and adf.parse_cell(row[yi])[0] == "numeric"
+        for x in (parsed[1],)
+    ]
+
+
+def indexed_readable(s) -> tuple[tuple[str, str], ...]:
+    """编号坐标里单独读得成的那些对：同一编号恰好一个 `x`、一个 `y`，说明一致，两列都是数值。顺序按纵轴列在表里的位置。"""
+    if not _has_rows(s) or not indexed_named(s.columns):
+        return ()
+    found: dict[int, dict[str, list]] = {}
+    for c in s.columns:
+        if m := _INDEXED_AXIS.fullmatch(c):
+            found.setdefault(int(m[2]), {"x": [], "y": []})[m[1].lower()].append((c, m[3]))
+    positions = {c: i for i, c in enumerate(s.columns)}
+    out = []
+    for sides in found.values():
+        if len(sides["x"]) != 1 or len(sides["y"]) != 1:
+            continue
+        (x, xname), (y, yname) = sides["x"][0], sides["y"][0]
+        if _indexed_label(xname) != _indexed_label(yname) or any(
+            s.per_column[c].kind != "numeric" for c in (x, y)
+        ):
+            continue
+        if _indexed_trace(s, positions[x], positions[y]) is None:
+            continue
+        if len(_indexed_xs(s, positions[x], positions[y])) >= 2:
+            out.append((x, y))
+    return tuple(sorted(out, key=lambda p: positions[p[1]]))
+
+
+def indexed_unread(s) -> tuple[str, ...]:
+    """认得出是编号坐标、却配不成能读的一对的纵轴列。"""
+    if not _has_rows(s) or not indexed_named(s.columns):
+        return ()
+    read = {y for _, y in indexed_readable(s)}
+    return tuple(
+        c
+        for c in s.columns
+        if (m := _INDEXED_AXIS.fullmatch(c)) and m[1].lower() == "y" and c not in read
+    )
+
+
 def _indexed_views(profile, entry, s, confirmed, picks):
-    """显式编号是坐标关系，不代表所有序列可以共用纵轴，也不意味着可以做拟合。"""
-    """读不成（表头配不成对、排不下、有一组校验不过）一律返回 None，接着走通用读法：不能让原来画得出的表整张画不出。"""
+    """显式编号是坐标关系，不代表所有序列可以共用纵轴，也不意味着可以做拟合。
+    读得成的对照常画，读不成的不画（`indexed_unread` 计入未画行数）；一对都读不成 = 备选为空，绝不交给通用读法去错配。"""
     if not isinstance(entry, adf.TableEntry) or getattr(entry, "merge", None) is not None:
         return None
-    pairs = indexed_axes(s.columns)
-    pages = _indexed_pages(pairs)
+    nothing = Candidates(
+        entry.path,
+        entry.sheet,
+        (),
+        reasons=("all_candidates_rejected",),
+        confirmed=confirmed,
+    )
     positions = {c: i for i, c in enumerate(s.columns)}
-    recipes = [_indexed_item(entry, s, positions, part, overlay, picks) for part, overlay in pages]
-    if recipes and all(recipes):
-        checked = enforce_order(profile, recipes, confirmed=confirmed, values=s)
-        if len(checked.kept) == len(recipes):
-            items = []
-            for r in checked.kept:
-                first, last = (
-                    name.partition("]")[0] + "]" for name in (r.stack_labels[0], r.stack_labels[-1])
-                )
-                items.append(
-                    Candidate(r.why, r, quantity=f"{first} … {last}" if len(pages) > 1 else None)
-                )
-            roles = {
-                "x": None,
-                "y": [y for _, y in pairs],
-                "group": None,
-                "facet": None,
-                "wide": "xy_pairs",
-                "pairs": [list(pair) for pair in pairs],
-                "options": {"x": list(s.columns), "y": list(s.columns), "group": []},
-            }
-            return Candidates(
-                entry.path, entry.sheet, tuple(items), confirmed=confirmed, roles=roles
-            )
-    return None
+
+    def passes(recipe):
+        return bool(enforce_order(profile, [recipe], confirmed=confirmed, values=s).kept)
+
+    single = {}
+    units: list[list[tuple[str, str]]] = []  # 单位相同的对才能合在一张里
+    for pair in indexed_readable(s):
+        recipe = _indexed_pair_recipe(entry, s, positions, pair, picks)
+        if not passes(recipe):
+            continue
+        single[pair] = recipe
+        bucket = next((b for b in units if _one_unit_each(s, [*b, pair])), None)
+        if bucket is None:
+            units.append([pair])
+        else:
+            bucket.append(pair)
+    if len(single) > max(MAX_FACETS, MAX_GROUP_LEVELS) * MAX_CANDIDATES:
+        return nothing
+    built = []  # (配方, 这张画了哪几对)
+    for bucket in units:
+        # 点太少的那几对单独出图，不连累别的对合画
+        long = tuple(
+            (x, y)
+            for x, y in bucket
+            if len(set(_indexed_xs(s, positions[x], positions[y]))) >= MIN_X_TREND
+        )
+        pages = _indexed_pages(long)
+        if len(long) > 1 and not pages:
+            return nothing  # 排不下：不给出只画了头几组的解读
+        recipes = [_indexed_item(entry, s, positions, p, o, picks) for p, o in pages]
+        together = bool(recipes) and all(r is not None and passes(r) for r in recipes)
+        if together:
+            built += [(r, part) for r, (part, _) in zip(recipes, pages)]
+        built += [(single[p], (p,)) for p in bucket if not (together and p in long)]
+    built = built[:MAX_CANDIDATES]
+    if not built:
+        return nothing
+    drawn = [p for _, part in built for p in part]
+    items = []
+    for r, part in built:
+        first, last = (y.partition("]")[0] + "]" for y in (part[0][1], part[-1][1]))
+        quantity = None
+        if len(built) > 1:
+            quantity = f"{first} … {last}" if len(part) > 1 else part[0][1]
+        items.append(Candidate(r.why, r, quantity=quantity))
+    roles = {
+        "x": None,
+        "y": [y for _, y in drawn],
+        "group": None,
+        "facet": None,
+        "pairs": [list(pair) for pair in drawn],
+        "options": {"x": list(s.columns), "y": list(s.columns), "group": []},
+    }
+    if len(built) == 1 and len(drawn) == 1:
+        roles.update(x=drawn[0][0])
+    if not indexed_unread(s) and len(drawn) * 2 == len(s.columns):
+        roles["wide"] = "xy_pairs"
+    # 读得成、这几张却排不下的对，和编号之外的数值列：都能在纵轴里选到，依据行照实说
+    left = [y for _, y in single if y not in roles["y"]] + [
+        c for c in s.columns if not _INDEXED_AXIS.fullmatch(c) and s.per_column[c].kind == "numeric"
+    ]
+    if left and max(positions[y] for y in roles["y"]) < min(positions[c] for c in left):
+        roles["columns_left"] = {"shown": len(drawn), "total": len(drawn) + len(left)}
+    return Candidates(entry.path, entry.sheet, tuple(items), confirmed=confirmed, roles=roles)
 
 
 def _channel_candidates(profile, entry, values, confirmed, pairs):
@@ -8335,6 +8454,8 @@ def _measurement_views(profile, entry, confirmed, s, pairs, *, cycles):
         "unit": None,
         "options": {"x": [kept[0].x] if cycles else opts, "y": opts, "group": []},
     }
+    if cycles and len(kept) < len(opts):  # 备选排不下的读数：依据行上照实说还有列没画
+        roles["columns_left"] = {"shown": len(kept), "total": len(opts)}
     items = tuple(Candidate(code, r, quantity=r.y[0]) for r in kept)
     return Candidates(entry.path, entry.sheet, items, confirmed=confirmed, roles=roles)
 
@@ -8631,7 +8752,7 @@ def default_candidates(
     named = adf._mentioned(hint or "", values.columns if values is not None else [])
     unasked = free_roles and not named
     if (
-        _has_rows(values)
+        values is not None
         and not cells
         and not named
         and not values.sections
@@ -8643,7 +8764,7 @@ def default_candidates(
             original_picks.get(k) in (None, "unsure")
             for k in ("x", "y", "group", "unit", "facet", "color", "merge", "design", "replicates")
         )
-        and _looks_indexed(values.columns)
+        and indexed_named(values.columns)
         and not _hint_picks(values, hint, {})
     ):
         entry = pick_table(profile, table, sheet, hint)

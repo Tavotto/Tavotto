@@ -114,6 +114,11 @@ describe('rolesFromResponse：宽表默认只画前几列', () => {
     expect(rolesFromResponse(resp(defaults as unknown[]))?.yDefault).toBeNull()
   })
 
+  it('备选一张画一列、排不下：照样给 {shown, total}', () => {
+    const r = rolesFromResponse(resp([], { y: ['s1'], columns_left: { shown: 4, total: 5 } }))
+    expect(r?.yDefault).toEqual({ shown: 4, total: 5 })
+  })
+
   it('列已经全画了：没有这一句', () => {
     const r = rolesFromResponse(resp([{ question_code: 'pick_value', answer: { y: 'unsure' } }], { y: ['s1', 's2', 's3', 's4', 's5'] }))
     expect(r?.yDefault).toBeNull()

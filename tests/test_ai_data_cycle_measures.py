@@ -1,3 +1,4 @@
+# ruff: noqa: F811 - project 是测试夹具
 """按相同顺序多次记录的时间表。每一项有独立的量纲与缺测位置，没有给出的组名不能推断。"""
 
 from __future__ import annotations
@@ -6,6 +7,7 @@ import pytest
 
 from tavotto.engine import ai_data_figure as adf, ai_data_recipe as recipe
 from tests.test_ai_data_first_choice import _proposed_items
+from tests.test_ai_data_propose import project, propose, put  # noqa: F401
 from tests.test_ai_data_xlsx_layers import book, read
 
 
@@ -110,3 +112,31 @@ def test_a_reading_without_a_unit_gets_its_own_band(tmp_path):
         ]
     book(tmp_path, rows)
     assert [i["values"]["y"] for i in _proposed_items(tmp_path)] == [[c] for c in rows[0][1:]]
+
+
+@pytest.mark.parametrize("extra", [True, False])
+def test_a_reading_that_does_not_fit_is_reported_and_can_be_chosen(project, extra):
+    _, client, figs, _ = project
+    rows = [["Time (h)", "pH", "Salt (mg/l)", "Heat (°C)", "Iron (µm)", "OD600"]]
+    for c in (0, 1):
+        rows += [
+            [t, 7 - t / 10 - c / 9, t + 1 + c, t * 2 + 3 + c, t + 4 + c, (t + 1 + c) / 10]
+            for t in range(6)
+        ]
+    if not extra:
+        rows = [r[:-1] for r in rows]
+    put(figs, "data/seq.csv", rows)
+    reply = propose(client, table="seq.csv", render="lazy", understand=False).get_json()
+    assert [i["values"]["y"] for i in reply["items"]] == [[c] for c in rows[0][1:5]]
+    left = reply["roles"].get("columns_left")
+    assert left == ({"shown": 4, "total": 5} if extra else None)
+    if extra:
+        assert "OD600" in reply["roles"]["options"]["y"]
+        chosen = propose(
+            client,
+            table="seq.csv",
+            answers={"x": "Time (h)", "y": "OD600"},
+            render="lazy",
+            understand=False,
+        ).get_json()
+        assert chosen["items"][0]["values"]["y"] == ["OD600"]
