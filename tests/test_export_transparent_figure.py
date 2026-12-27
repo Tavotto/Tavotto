@@ -277,8 +277,11 @@ def test_transparent_canvas_reuses_the_same_cropped_photo_across_both_passes(pro
         assert rgb.getpixel((30, 30)) == (255, 255, 255), fmt
 
 
+@pytest.mark.parametrize("changed", [False, True])
 @pytest.mark.parametrize("flip", [False, True])
-def test_transparent_job_does_not_adopt_a_new_execution_for_eps(project, monkeypatch, flip):
+def test_transparent_job_takes_eps_only_from_a_replay_of_the_frozen_original(
+    project, monkeypatch, flip, changed
+):
     from concurrent.futures import ThreadPoolExecutor
 
     client, root = project
@@ -291,6 +294,11 @@ def test_transparent_job_does_not_adopt_a_new_execution_for_eps(project, monkeyp
     def rebuild_after_freeze(*args, **kwargs):
         frozen = freeze(*args, **kwargs)
         if not calls:
+            if changed:
+                script = (root / "plot.py").read_text(encoding="utf-8")
+                (root / "plot.py").write_text(
+                    script.replace("Source title", "Other title"), encoding="utf-8"
+                )
             with ThreadPoolExecutor(max_workers=1) as executor:
                 calls.append(executor.submit(_run_script, m.app.test_client()).result(timeout=60))
         return frozen
@@ -302,10 +310,12 @@ def test_transparent_job_does_not_adopt_a_new_execution_for_eps(project, monkeyp
     body = response.get_json()
     assert response.status_code == 200 and calls, body
     outputs = {o["format"]: o for o in body["outputs"]}
-    assert outputs["eps"]["status"] == "failed", body
-    assert outputs["eps"]["error"]["code"] == "eps_needs_live_figure"
     assert outputs["png"]["status"] == "done"
-    assert outputs["png"]["background"] == "figure_transparent"
+    if changed:
+        assert outputs["eps"]["error"]["code"] == "eps_source_unverified", body
+    else:
+        assert outputs["eps"]["status"] == "done", body
+        assert outputs["png"]["background"] == "figure_transparent"
 
 
 def test_transparency_respects_two_different_choices_for_the_same_pdf(project):
