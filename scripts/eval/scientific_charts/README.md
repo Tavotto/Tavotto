@@ -46,3 +46,30 @@ PYTHONPATH=src python scripts/eval/scientific_charts/physical_tables.py /tmp/axe
 逐张调用 `propose(understand=False)` 和 `ensure_thumbnail`，保存 CSV、每张 PNG 和 `report.json`。另用标准库从源文件计数。坐标对必须覆盖完整、不重复、保留非正值、不得附加拟合。不同量可以分格，不能叠在同一坐标轴。分箱须分别保留中心、左右边界、纵轴测量和各来源的正负偏差。固定条件的测量须保留类别轴和同一测量水平。单点待确认、没有候选和字段绑定错误分别列出。只要任一原通过项丢失，比较命令就失败。
 
 这是规则开发用的样例集。单项通过表示列、数量和候选结构符合这些检查。程序不能判定研究目的、复现论文模型、自动识别模拟与拟合的区别，也不保证排版与原图一致。检查误差端点和分格的实际坐标时，另看 `tests/test_ai_data_bin_bounds.py`、`tests/test_ai_data_qualified_measurements.py`、`tests/test_ai_data_indexed_axes.py` 的真实渲染断言。
+
+## 论文工作簿的指定选区
+
+`selected_ranges.tsv` 记录了 6 份现有公开附件、17 个未计分页签中的 237 次选择。文件来自 `tests/fixtures/data_figure_cases/public/`。脚本检查六份来源的 SHA-256，只把文件副本、页签和选区交给产品，期望结果不传给推荐器。它不需要联网。
+
+```sh
+# 两次都用此版本的脚本、附件和清单。输出目录必须尚不存在。
+PYTHONPATH=/path/to/base/src python scripts/eval/scientific_charts/selected_ranges.py /tmp/ranges-old
+PYTHONPATH=src python scripts/eval/scientific_charts/selected_ranges.py /tmp/ranges-new --baseline /tmp/ranges-old/report.json
+# 给一组有代表性的选区绘制全部候选
+PYTHONPATH=src python scripts/eval/scientific_charts/selected_ranges.py /tmp/range-examples --only R001 R002 R004 R036 R042 R047 R048 R054 R081 R082 R237 --render
+```
+
+| 编号 | 复核目标 | 清单中的计数 |
+| --- | --- | --- |
+| R001–035 | 已有统计量和处理名一一对应，分组字母不作为样本 | 报告行数 |
+| R036–043 | 以标题分开的两时间点观测，或自带时钟的三条轨迹 | 各列观测数 |
+| R044–047 | 处理条件、剂量、表面张力，区分原始观测和汇总值 | 各组样本量 |
+| R048–053 | 同一横坐标上各有缺项的两个系列 | 各系列观测数 |
+| R054–080 | 深度剖面，水样参照和未定量位置单独核对 | 有效坐标数、未绘行数 |
+| R081 | 取样深度和水深分工，第三个量只用作着色 | 有效坐标数、未绘行数 |
+| R082–213 | 按量分图，单个读数不丢、缺测不补零 | 按个体排列，每个个体依次列出两个量的读数个数 |
+| R214–237 | 各组时间、均值、原表标准误一一对应 | 每组时间点个数 |
+
+`report.json` 保存每次推荐的列、图层、有效数及误差信息。比较时只接受同一份清单和同一组编号，逐一列出新增通过和丢失项。丢失原有通过项时退出码为 1。普通检查对照首选，涉及多个量、独立时钟或颜色图时同时对照相应候选。两列原始点按分组作图时，接口不返回各组计数，R036–041 只对照列、层叠顺序和漏画行。加 `--render` 还会通过工作进程保存每张 PNG。支持从输出核对图形，脚本本身不评价可读性和论文结论。
+
+这是开发中的复测清单。R047 与前三个分段重叠，R048–053 有跨页重复。132 个个体选区去重后是 83 组数据，24 个标准误选区有 15 组不同数据。所有计数按选区报告，不能和 114 个整表任务相加，也不衡量从整页自动找到目标区域的成功率。
