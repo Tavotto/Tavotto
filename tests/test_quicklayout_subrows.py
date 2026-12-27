@@ -215,3 +215,43 @@ def test_tick_reserve_uses_maximum_mm_of_both_rounds_and_only_changed_sides():
     assert b["ink"][0] == pytest.approx(53 / 180, abs=1e-6)
     assert not q.ink_shifted(a, {m.gid: m for m in a.mains}, reserve)
     assert reserve == {"b": [12, 0, 0, 4]}
+
+
+@pytest.mark.parametrize("side", [0, 1, 2, 3])
+def test_subthreshold_text_movement_counts_once_per_track_and_accumulates(side):
+    boxes = {
+        "a": [10, 10, 50, 50],
+        "b": [60, 10, 100, 50],
+        "c": [10, 60, 50, 100],
+        "d": [60, 60, 100, 100],
+    }
+    previous = {m.gid: m for m in _analysis(**boxes).mains}
+    current = _analysis(**boxes)
+    by = {m.gid: m for m in current.mains}
+    # 两个并列的 y 刻度各多占 0.15 mm，同一行只让出一份高度。
+    change = -0.15 if side < 2 else 0.15
+    peer, other = ("b", "c") if side % 2 else ("c", "b")
+    for gid in ("a", peer):
+        by[gid].ink[side] += change
+    assert not q.ink_shifted(current, previous)
+    by[other].ink[side] += change
+    assert q.ink_shifted(current, previous)
+    assert q.ink_shifted(_analysis(**boxes), by)
+    # 另一幅图原本就留了更大的空间，行的边界没有变化。
+    for axes in (previous, by):
+        axes["d"].ink[side] += 2 * change
+    assert not q.ink_shifted(current, previous)
+
+
+def test_same_track_opposite_margins_can_accumulate_but_roundoff_does_not():
+    prev = _analysis()
+    a = _analysis()
+    original = {m.gid: m for m in prev.mains}
+    for m in a.mains:
+        m.ink[1] -= 0.015
+        m.ink[3] += 0.015
+    assert not q.ink_shifted(a, original)
+    for m in a.mains:
+        m.ink[1] -= 0.11
+        m.ink[3] += 0.11
+    assert q.ink_shifted(a, original)

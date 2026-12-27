@@ -186,6 +186,7 @@ from .engine import (
     nativesession as engine_nativesession,
     notebookscript as engine_notebookscript,
     onboardingstage as engine_onboardingstage,
+    onlinecontent as engine_onlinecontent,
     originalspec as engine_originalspec,
     originrecord as engine_originrecord,
     patchspec as engine_patchspec,
@@ -5975,8 +5976,7 @@ def _execution_source(
             and snapshot_only
             and origin is None
             and artifact_source is None
-            and _real_edits(overrides)
-            and not engine_runtimeasset.is_runtime_id(rel_id)
+            and (_real_edits(overrides) or engine_runtimeasset.is_runtime_id(rel_id))
             and not engine_enginesession.is_native(worker)
             and getattr(rendered, "receipt", None) is not None
         ):
@@ -7159,6 +7159,9 @@ def _capture_svg_snapshot_best_effort(worker, desc) -> None:
             if info.get("path") != str(svg):
                 raise ValueError("SVG companion unavailable")
             _normalize_worker_svg(svg, info)
+            if not desc.get("original_artifact"):
+                # 没有磁盘原件可对照的图，存档就是导出成品：字体与导出过同一道修整（CFF → TrueType）
+                engine_artifactinspect.normalize_worker_pdf(pdf)
             return pdf, svg, response
 
         try:
@@ -7610,6 +7613,19 @@ def _freeze_document_svg_sources_best_effort(document: dict) -> list[str]:
                     obj["figureSnapshot"] = saved["snapshot_ref"]
                 elif execution or reference is not None:
                     warnings.add(source_id)
+            except engine_exportreq.ExportRequestError as exc:
+                if execution or reference is not None:
+                    warnings.add(source_id)
+                if exc.code == "svg_snapshot_missing":
+                    LOG.info(
+                        "Saved layout has no export-grade SVG snapshot for %s (%s)",
+                        source_id,
+                        exc.code,
+                    )
+                else:
+                    LOG.info(
+                        "Saved layout has no export-grade SVG snapshot for a source", exc_info=True
+                    )
             except Exception:
                 if execution or reference is not None:
                     warnings.add(source_id)
@@ -13503,6 +13519,16 @@ def api_license_account():
 def api_license_usage():
     """Pro 页的内置 AI 用量比例：包一层 infra `/v1/ai/usage`，失败静默 `{agent_used: null}`。入口没开 404。"""
     return _license_result(engine_license.ai_usage)
+
+
+@app.post("/api/online-content/pro-list")
+def api_online_content_pro_list():
+    """Pro 页的功能列表（线上内容，`engine/onlinecontent.py`）：`{items}`，null = 用内置的。`refresh` 才联网，永不报错。"""
+    body = _review_body()
+    locale = body.get("locale") if isinstance(body.get("locale"), str) else None
+    if body.get("refresh") is True:
+        engine_onlinecontent.refresh(locale)
+    return jsonify({"items": engine_onlinecontent.pro_list(locale)})
 
 
 @app.post("/api/license/plate-name")
