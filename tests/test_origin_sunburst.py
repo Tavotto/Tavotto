@@ -267,7 +267,7 @@ def test_native_copy_requires_exact_radius_units(project):
     response = post_origin_copy(
         client, fid, page, chart=chart, patches=page["overrides"], render=hot
     )
-    noted_origin_copy(response, ("axes_0.patches_0", "geometry", "mismatch"))
+    noted_origin_copy(response, ("pie", "hole_fraction", "unsupported"))
 
 
 def test_literal_captions_keep_their_own_font_weight(project):
