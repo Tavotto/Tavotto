@@ -1,4 +1,13 @@
 {
+  "exported": {
+    "listSep": ", ",
+    "files": "Exporté : {{files}}",
+    "location": "Enregistré dans",
+    "failed": "Impossible d’exporter : {{formats}}",
+    "issues": "Types de problèmes détectés avant l’exportation : {{count}}",
+    "unsaved": "La version enregistrée a été exportée ; les modifications non enregistrées n’y figurent pas",
+    "revealFailed": "Impossible d’afficher le fichier dans le gestionnaire de fichiers ; il se trouve ici : {{path}}"
+  },
   "chip": {
     "adjustFontSize": "Ajuster la taille de police",
     "adjustMarkerSize": "Ajuster la taille des marqueurs",
@@ -95,6 +104,9 @@
       "runSettingsChangedExported": "Arguments modifiés, fichiers exportés",
       "changed": "Modifié",
       "unchanged": "Aucune modification",
+      "layoutChanged": "Mise en page modifiée",
+      "runSettingsChanged": "Arguments d’exécution modifiés",
+      "exported": "Fichiers exportés",
       "reviewShared": "Lien de relecture créé",
       "reviewUpdated": "Lien de relecture mis à jour",
       "replySent": "Réponse envoyée",
@@ -275,6 +287,9 @@
     "doneRunSettingsExported": "Terminé ; arguments d’exécution modifiés et fichiers exportés",
     "doneChanged": "Modifications écrites dans le script.",
     "doneNoChange": "Terminé ; le script est inchangé",
+    "doneLayout": "Terminé ; la mise en page a été modifiée",
+    "doneRunSettings": "Terminé ; arguments d’exécution modifiés",
+    "doneExported": "Terminé ; fichiers exportés",
     "restoredNote": "Reconnecté à une tâche toujours en cours. La sortie précédente n’est pas affichée ; le résultat apparaîtra une fois la tâche terminée.",
     "reverted": "Modification annulée. Le script a retrouvé son état précédent.",
     "revertedStatus": "Modification de l’assistant annulée. Reconstruction de la figure…",
@@ -323,6 +338,9 @@
     "aiChangedRefreshFailed": "L’assistant a modifié le script, mais le projet n’a pas pu être actualisé : {{reason}}. Votre modification est enregistrée et Tavotto réessaiera automatiquement.",
     "aiFailed": "Échec de l’assistant",
     "aiNoChange": "L’assistant a terminé ; le script est inchangé",
+    "aiLayoutChanged": "L’assistant a terminé ; la mise en page a été modifiée",
+    "aiRunSettingsChanged": "Terminé ; arguments d’exécution modifiés",
+    "aiExported": "L’assistant a exporté vers {{dir}}",
     "aiSuperseded": "Cette demande a été remplacée par sa version modifiée et ne sera pas exécutée.",
     "aiTaskFailedChanged": "L’assistant a modifié le script, mais les vérifications ont échoué. Vous pouvez annuler la modification.",
     "aiTaskPartial": "L’assistant a modifié le script ; certaines vérifications n’ont pas pu être effectuées",
@@ -1031,6 +1049,7 @@
         "label": "Actions sur le fichier de données",
         "open": "Ouvrir",
         "add": "Ajouter à la sélection",
+        "addAll": "Tout ajouter à la sélection",
         "remove": "Retirer de la sélection"
       }
     },
@@ -1447,7 +1466,17 @@
       "tuneSample": "Aa",
       "tuneDown": "Diminuer",
       "tuneUp": "Augmenter",
-      "sketch": { "linear": "Linéaire", "log": "Logarithmique", "data": "Données brutes", "errBar": "Barres d’erreur", "errBand": "Bande d’erreur", "errPoints": "Points de données brutes", "sigBracket": "Crochet avec étoiles", "sigStars": "Étoiles seules", "sigP": "Valeur p exacte" },
+      "sketch": {
+        "linear": "Linéaire",
+        "log": "Logarithmique",
+        "data": "Données brutes",
+        "errBar": "Barres d’erreur",
+        "errBand": "Bande d’erreur",
+        "errPoints": "Points de données brutes",
+        "sigBracket": "Crochet avec étoiles",
+        "sigStars": "Étoiles seules",
+        "sigP": "Valeur p exacte"
+      },
       "vision": {
         "normal": "Vision typique",
         "deutan": "Deutéranomalie",
