@@ -1213,6 +1213,16 @@
         "unsure": "尚不確定",
         "independent": "否，為不同的個體",
         "paired": "是，為相同的個體"
+      },
+      "sketch": {
+        "design": {
+          "independent": "不同樣本",
+          "repeated": "同一樣本"
+        },
+        "pairing": {
+          "independent": "不同對象",
+          "paired": "同一批對象"
+        }
       }
     },
     "aiChoice": {

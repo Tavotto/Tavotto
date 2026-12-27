@@ -1213,6 +1213,16 @@
         "unsure": "还不确定",
         "independent": "不是，两组为不同的对象",
         "paired": "是，同一批对象在两种条件下各测一次"
+      },
+      "sketch": {
+        "design": {
+          "independent": "不同样本",
+          "repeated": "同一样本"
+        },
+        "pairing": {
+          "independent": "不同对象",
+          "paired": "同一批对象"
+        }
       }
     },
     "aiChoice": {

@@ -1028,6 +1028,16 @@ export default interface Resources {
           "sd": "SD",
           "sem": "SEM"
         },
+        "sketch": {
+          "design": {
+            "independent": "不同样本",
+            "repeated": "同一样本"
+          },
+          "pairing": {
+            "independent": "不同对象",
+            "paired": "同一批对象"
+          }
+        },
         "title": "需要你确认"
       },
       "connect": {

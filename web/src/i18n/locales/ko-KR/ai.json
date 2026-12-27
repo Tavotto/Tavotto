@@ -1213,6 +1213,16 @@
         "unsure": "아직 잘 모름",
         "independent": "아니요, 서로 다른 대상입니다",
         "paired": "예, 같은 대상입니다"
+      },
+      "sketch": {
+        "design": {
+          "independent": "서로 다른 시료",
+          "repeated": "같은 시료"
+        },
+        "pairing": {
+          "independent": "서로 다른 대상",
+          "paired": "같은 대상"
+        }
       }
     },
     "aiChoice": {

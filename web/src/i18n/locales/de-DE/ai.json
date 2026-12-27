@@ -1238,6 +1238,16 @@
         "unsure": "Noch nicht sicher",
         "independent": "Nein, verschiedene Messobjekte",
         "paired": "Ja, dieselben Messobjekte"
+      },
+      "sketch": {
+        "design": {
+          "independent": "Verschiedene Proben",
+          "repeated": "Dieselbe Probe"
+        },
+        "pairing": {
+          "independent": "Verschiedene Objekte",
+          "paired": "Dieselben Objekte"
+        }
       }
     },
     "aiChoice": {

@@ -137,6 +137,8 @@ EmptyState、TaskChecklist（多步任务的进度：灰底块 + 列全的步骤
 树的键位只有 `ui/treeKeys` 一份、列表行焦点环内凹 `focus-ring-inset`；抽屉 / 栏的宽度把手只有 `ui/ResizeHandle`（双击复位、拖动中 Esc 回滚、键盘步进 + Home/End）。子树展开 / 折叠只有 `ui/TreeBranch`（grid rows 过渡，收起保活期间 inert；可见行查找 `findVisibleRow`）；抽屉的**整区空**（整个抽屉或一个区一条都没有：素材的图 / 脚本、数据、大纲、图内元素、问题）一律 `ui/EmptyState`（线稿 + 标题，至多一个按钮；2026-12-17 用户：一行小灰字像草稿、各页字号不一，取代 UI 2.0 第二轮 09 的「抽屉空态只有一行」）；`ui/EmptyLine` 只留给列表顶部的**状态**（筛不到 / 需要渲染 / 被拒）。
 跨区域的语义图标在 `ui/semanticIcons.ts`（「可编辑的图」= `EditableFigureIcon`，左轨 / 图层
 角标 / 素材卡 / 元素树空态从同一处取）；角色图标在 `inspector/roles/roleIcons.ts`。
+数据页「需要你确认」的三选一是示意小图 + 短名（`datastudio/ConfirmPicker`，维护者 2026-12-28）：点选或回车才算确认，方向键只移动；
+示意图固定，不画用户数据算出的误差长短（免得引导挑最短的一种）。
 图内元素的**归属**（谁挂在谁下面、面包屑里子图与元素之间那一级）只有
 `inspector/roles/hierarchy.ts` 一份判据，元素树建树与身份头共用；对象头显示的名字过
 `identityCrumbs.displayLabel`（mathtext → 可读文本），源码只在输入框里。首屏字段的分组小

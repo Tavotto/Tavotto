@@ -1213,6 +1213,16 @@
         "unsure": "まだわからない",
         "independent": "いいえ、別々の対象",
         "paired": "はい、同じ対象"
+      },
+      "sketch": {
+        "design": {
+          "independent": "別々の試料",
+          "repeated": "同じ試料"
+        },
+        "pairing": {
+          "independent": "別々の対象",
+          "paired": "同じ対象"
+        }
       }
     },
     "aiChoice": {
