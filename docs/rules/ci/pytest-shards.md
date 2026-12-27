@@ -112,6 +112,8 @@ order: 50
   变成 `backend-fast (3.10, 1)`，required contexts 仍只有三个 Gate，仓库设置不用重登记。
   权重表 `tests/support/shard_weights.json` 只影响片间平不平衡、不影响覆盖（表坏了是 rc 4 不是
   错分），从 CI 上传的 junit artifact 重算：`python tests/support/shard.py --from-junit …`。
+  **2026-12-28 起表里是相对值**：Windows、macOS 各自的逐文件中位耗时先按本系统平均片长折算再合并。只按 Windows / Linux
+  的秒数取最大值时，macOS 最慢片达 72 分钟、有一组撞上 75 分钟上限；合并后模拟最慢片 Windows 45→39、macOS 63→59 分钟。
   不许为了并行放宽任何产品断言、不加 `-n auto`。设计、本机实测、负例与已知边界：
   `docs/implementation/ci-foundation/CI03A_PYTEST_SHARDS.md`。
 - **用例级挂死看门狗（#1226，2026-10-21）**：`backend-fast` / `backend-platforms` 的 pytest 步骤设
