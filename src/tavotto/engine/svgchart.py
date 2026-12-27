@@ -1517,14 +1517,6 @@ def _scaffold_fragment(
                 )
             if anchor and anchor.get("space") != "axes":
                 artist._tavotto_data_axes = ax
-            # Before the text runs: their wrapper keeps whatever draws the line now.
-            for axis_id, ax in axes.items():
-                projection = configs[axis_id].get("depth_projection", {})
-                if centre := projection.get("plane_titles", {}).get(item["id"]):
-                    from . import chartdepth
-
-                    artist.__class__ = chartdepth.FloorText
-                    artist.lay_on(ax, projection, centre=centre)
             runs, step = item.get("runs"), item.get("line_step")
             if runs or step:
                 runs = runs or dict(lines=[], color=item["color"], follow=False)
@@ -1537,6 +1529,14 @@ def _scaffold_fragment(
                     pitch=runs.get("pitch"),
                     step=step,
                 )
+            # 放在逐段样式之后：投影包住此刻的画法，单行、多行、逐段都经过它。
+            for axis_id, ax in axes.items():
+                projection = configs[axis_id].get("depth_projection", {})
+                if centre := projection.get("plane_titles", {}).get(item["id"]):
+                    from . import chartdepth
+
+                    artist.__class__ = chartdepth.FloorText
+                    artist.lay_on(ax, projection, centre=centre)
             artist.set_gid("tv-text-" + item["id"])
             ownership["text:" + item["id"]] = artist
         for item in model.get("tables", []):
