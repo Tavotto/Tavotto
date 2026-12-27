@@ -34,6 +34,7 @@ def test_summary_needs_a_refusal_and_no_menu_entry():
     assert audit.matches(q, nothing)
     assert not audit.matches(q, dict(nothing, kind="data_header_invalid"))
     assert not audit.matches(q, dict(nothing, menu="Mean"))
+    assert not audit.matches(q, dict(nothing, menu=None, listed=True))
     assert not audit.matches(q, dict(nothing, items=[{}]))
 
 
@@ -56,6 +57,7 @@ def test_two_rows_require_confirmation_and_the_right_neighbour():
     assert audit.matches(q, data)
     assert not audit.matches(q, dict(data, confirmed=False))
     assert not audit.matches(q, dict(data, menu="C · Sirt1"))
+    assert not audit.matches(q, dict(data, menu=None))
     assert not audit.matches(q, dict(data, numeric=dict(UI=3, STM=1)))
     chart["labels"]["YLABEL"] = "Sirt3"
     assert not audit.matches(q, data)

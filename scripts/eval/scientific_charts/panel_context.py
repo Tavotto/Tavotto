@@ -49,12 +49,13 @@ def matches(case, answer):
         return (
             answer["kind"] == "nothing"
             and not items
+            and not answer.get("listed")
             and not answer.get("menu")
             and answer.get("reasons") == ["too_few_points"]
         )
     if not items or answer["kind"] != "candidates" or (action == "confirm") != answer["confirmed"]:
         return False
-    if case.get("menu") and case["menu"] not in answer["menu"]:
+    if case.get("menu") and case["menu"] not in (answer.get("menu") or ""):
         return False
     top = items[0]
     values = top["values"]
@@ -236,6 +237,7 @@ def run(books, rows, tmp, render_to=None):
                     }
                 menu = choices.get(sheet, {}).get(q["region"], "")
                 result = inspect(q, root, menu, render_to)
+                result["listed"] = q["region"] in choices.get(sheet, {})
                 result["matched"] = matches(q, result)
             except (reader.DataSourceError, proposal.ProposeError) as exc:
                 result = {"kind": exc.code, "matched": False}
