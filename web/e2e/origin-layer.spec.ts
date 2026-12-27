@@ -72,6 +72,30 @@ test('choose a scatter layer, resize its points and reopen its native copy', {
   }
 })
 
+test('a page that cannot open whole says why, and how many layers are not shown', {
+  tag: '@feature:assets.origin-opju',
+}, async ({ page, app }) => {
+  const project = mkdtempSync(path.join(os.tmpdir(), 'tavotto-origin-missing-'))
+  const instance = await app({ figures: project })
+  try {
+    await page.goto(instance.baseURL)
+    await waitForDocumentReady(page)
+    const source = path.resolve(import.meta.dirname, '../../tests/fixtures/origin/originlab/CornerHist.opju')
+    const waitForPanel = await chooseOriginFile(page, source)
+    const picker = page.getByRole('dialog')
+    await expect(picker).toContainText('Graph1 共 2 层，其中 1 层暂时无法打开。请选择图层。')
+    await expect(picker).toContainText('直方图使用了自动分箱。在 Origin 中指定箱宽并保存后，可再次尝试。')
+    await expect(picker).not.toContainText('打开整页')
+    await picker.getByRole('button', { name: '第 1 层' }).click()
+    await waitForPanel()
+    await expect(page.locator('[data-status-key="canvasDrop.originHiddenLayers"]'))
+      .toHaveText('CornerHist.opju 另有 1 层未显示，请在 Origin 中查看。')
+  } finally {
+    await instance.stop()
+    rmSync(project, { recursive: true, force: true })
+  }
+})
+
 for (const example of [
   {
     title: 'edit a diagonal reference in a three-page Origin project and reopen its copy',

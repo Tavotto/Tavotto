@@ -16,6 +16,7 @@ import pytest
 
 from support.origin_http import (
     import_origin_page,
+    noted_origin_copy,
     post_origin_binding,
     post_origin_copy,
     read_origin_copy,
@@ -188,9 +189,8 @@ def test_shared_origin_cell_refreshes_dependent_graph_pages_atomically(project, 
 
     monkeypatch.setattr(m, "_origin_page_thumbnail", unavailable)
     refused = client.post("/api/assets/origin-copy", json=body)
-    assert (
-        refused.status_code == 409 and "sibling thumbnail" in refused.get_json()["params"]["detail"]
-    )
+    # A thumbnail is a convenience: the edited records are saved without it.
+    assert "not_saved" not in noted_origin_copy(refused)
     assert list(directory.iterdir()) == [dest] and dest.read_bytes() == candidate
 
 
@@ -238,10 +238,7 @@ def test_edit_native_heatmap_grid_keeps_other_cells_and_rejects_resize(project):
     # different worksheet dimensions. A declined native copy publishes nothing.
     existing = set(folder.iterdir())
     refused = save_grid(values[1:])
-    assert (
-        refused.status_code == 409
-        and "original cell grid" in refused.get_json()["params"]["detail"]
-    )
+    noted_origin_copy(refused, ("grid1", "cells", "unsupported"))
     assert set(folder.iterdir()) == existing and dest.read_bytes() == native
 
 
@@ -534,7 +531,7 @@ def test_origin_colour_scale_edges_survive_palette_and_native_copy(
         response = post_origin_copy(
             client, file, panel, chart=panel["chart"], patches=edits, render=hot
         )
-        assert response.status_code == 409 and "hairline" in response.get_json()["params"]["detail"]
+        noted_origin_copy(response, ("axes_1.colorbar", "outline_width", "unsupported"))
         assert list(m.project_export_dir().glob("*.opju")) == exports
 
 

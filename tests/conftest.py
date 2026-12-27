@@ -204,6 +204,15 @@ def _journal_facts_index_always_stale(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _origin_isolation_never_times_out(monkeypatch):
+    """Origin 软保存的逐项排查有 90 秒上限；慢机器上用满后原因会变成 time_limit。
+    测试一律放宽，测时限的用例自己给短值。"""
+    from tavotto.engine import originsoftsave
+
+    monkeypatch.setattr(originsoftsave, "TIME_LIMIT_S", 3600.0)
+
+
+@pytest.fixture(autouse=True)
 def _no_after_license_hooks(monkeypatch):
     """授权后回调（`proinstall.register` 在 `app.py` 导入时登记）清空：否则同一进程里先导入过 app 的用例之后，
     每次激活 / 刷新都会起后台线程去要 `/v1/pro/manifest`，打乱假服务器的请求记录与排队响应。要测回调的用例自己登记。"""

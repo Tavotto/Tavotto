@@ -92,3 +92,55 @@ def post_origin_binding(client, asset_id, chart, **changes):
             **changes,
         ),
     )
+
+
+def noted_origin_copy(response, *expected):
+    """A copy saved with some changes listed instead of refused.
+
+    ``expected`` are (gid, prop, reason) entries that must be among them. The file
+    is removed, so a later "nothing else was published" check still holds.
+    """
+    assert response.status_code == 201, response.get_json()
+    receipt = response.get_json()
+    listed = {(e["gid"], e["prop"], e["reason"]) for e in receipt.get("not_saved", [])}
+    assert set(expected) <= listed, receipt.get("not_saved")
+    Path(receipt["export_dir"], receipt["file"]).unlink()
+    return receipt
+
+
+def untouched_origin_copy(response, source):
+    """Nothing the user changed, so the copy published is the original, byte for byte."""
+    assert response.status_code == 201, response.get_json()
+    receipt = response.get_json()
+    assert "not_saved" not in receipt, receipt["not_saved"]
+    path = Path(receipt["export_dir"], receipt["file"])
+    assert path.read_bytes() == source
+    path.unlink()
+
+
+def assert_saved_or_listed(hot, base, cold, not_saved, spelled=()):
+    """Every value a reopened copy reports is the previewed one, or the project's and listed.
+
+    ``base`` is the untouched project, ``hot`` the preview that was saved and ``cold``
+    the reopened copy. A redrawn object is listed by name, so its picture may differ.
+    ``spelled`` names settings a project stores in another form, which the caller checks.
+    Returns what is listed, as (gid, prop, reason).
+    """
+
+    def values(view):
+        return {
+            (element["gid"], field["prop"]): field["value"]
+            for element in view["manifest"]["elements"]
+            for field in element["editable"]
+            if "value" in field
+        }
+
+    listed = {(entry["gid"], entry["prop"]) for entry in not_saved}
+    wanted, original, saved = values(hot), values(base), values(cold)
+    assert saved.keys() == wanted.keys()
+    for key, value in saved.items():
+        if value == wanted[key] or key in spelled:
+            continue
+        assert key in listed, (key, "differs but is not listed", wanted[key], value)
+        assert value == original[key], (key, "is neither wanted nor original", value)
+    return sorted((entry["gid"], entry["prop"], entry["reason"]) for entry in not_saved)
