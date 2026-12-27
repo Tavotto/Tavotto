@@ -335,3 +335,96 @@ for kind in (*admitted, *refused):
         check=True,
         timeout=60,
     )
+
+
+def test_artist_profile_per_call_dedup_preserves_monkeypatch_and_instance_guards(tmp_path):
+    """Per-call class verification checks each artist class once per call, never across calls."""
+    script = r"""
+import sys
+from unittest.mock import patch
+
+sys.path.insert(0, sys.argv[1])
+import worker
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.figure import Figure
+from matplotlib.patches import Rectangle
+from matplotlib.transforms import Transform
+
+fs = worker.figsession
+fig = Figure(figsize=(4, 3))
+FigureCanvasAgg(fig)
+ax = fig.subplots()
+bars = ax.bar(range(12), range(1, 13))
+ann = ax.annotate('pt', xy=(2, 3), xytext=(4, 5))
+
+orig_src = fs._matplotlib_source_file
+checked = []
+def spy_src(fn):
+    checked.append(fn)
+    return orig_src(fn)
+
+# 1. Multiple Rectangle bars share one class check per _layout_paint call.
+with patch.object(fs, '_matplotlib_source_file', spy_src):
+    with fs._layout_paint(fig):
+        assert 'draw_text' in vars(fig.canvas.get_renderer())
+rect_draws = [fn for fn in checked if fn is Rectangle.draw]
+assert len(rect_draws) == 1, len(rect_draws)
+
+# 2. Instance override on a later bar of an already-verified class is still rejected.
+second_bar = bars[5]
+orig_bar_draw = second_bar.draw
+second_bar.draw = lambda renderer: orig_bar_draw(renderer)
+try:
+    with fs._layout_paint(fig):
+        assert 'draw_text' not in vars(fig.canvas.get_renderer())
+    try:
+        fs._require_editable_artifact_figure(fig)
+    except fs.ArtifactSourceUnavailable as exc:
+        assert exc.reason == 'unsupported_render_state'
+    else:
+        raise AssertionError('accepted patched bar instance')
+finally:
+    del second_bar.draw
+
+# 3. Class monkeypatch between calls is never skipped by stale cache.
+orig_cls_draw = Rectangle.draw
+with patch.object(Rectangle, 'draw', lambda self, renderer: orig_cls_draw(self, renderer)):
+    with fs._layout_paint(fig):
+        assert 'draw_text' not in vars(fig.canvas.get_renderer())
+    try:
+        fs._require_editable_artifact_figure(fig)
+    except fs.ArtifactSourceUnavailable as exc:
+        assert exc.reason == 'unsupported_render_state'
+    else:
+        raise AssertionError('accepted monkeypatched Rectangle.draw')
+
+# 4. Custom Annotation transform coordinate is still rejected when batched into roots.
+class CustomTransform(Transform):
+    input_dims = output_dims = 2
+    def transform_non_affine(self, values):
+        return values
+
+orig_xycoords = ann.xycoords
+ann.xycoords = CustomTransform()
+try:
+    with fs._layout_paint(fig):
+        assert 'draw_text' not in vars(fig.canvas.get_renderer())
+    try:
+        fs._require_editable_artifact_figure(fig)
+    except fs.ArtifactSourceUnavailable as exc:
+        assert exc.reason == 'unsupported_render_state'
+    else:
+        raise AssertionError('accepted custom annotation transform')
+finally:
+    ann.xycoords = orig_xycoords
+
+with fs._layout_paint(fig):
+    assert 'draw_text' in vars(fig.canvas.get_renderer())
+"""
+    engine = Path(__file__).resolve().parents[1] / "src" / "tavotto" / "engine"
+    subprocess.run(
+        [WORKER_PY, "-c", script, str(engine)],
+        cwd=tmp_path,
+        check=True,
+        timeout=60,
+    )
