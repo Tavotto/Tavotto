@@ -544,6 +544,29 @@ def count_or_p(col: str) -> bool:
     return _COUNT_OR_P.match(col.strip()) is not None
 
 
+def report_header(columns: Sequence[str]) -> str | None:
+    """检验报告的完整列序。单有 groups、P 值或方法名，不足以区分原始实验和统计输出。"""
+    if not 3 <= len(columns) <= 5:
+        return None
+    names = [re.sub(r"[ ._-]+", "", c.casefold()) for c in columns]
+    if (
+        len(names) == 3
+        and names[0] in ("col1", "treatment", "treatments")
+        and names[2] == "groups"
+        and not count_or_p(columns[1])
+    ):
+        return "letters"
+    if names == ["response", "method", "marginal", "conditional"]:
+        return "model"
+    if (
+        len(names) == 5
+        and names[0] in ("independclaim", "independenceclaim")
+        and names[1:] == ["testtype", "df", "critvalue", "pvalue"]
+    ):
+        return "claims"
+    return None
+
+
 def common_leaf(cols: Sequence[str]) -> str | None:
     """各列两层表头的下层全都相同 → 那个下层（上层重名也行）；否则 None。"""
     parts = [c.rpartition(" · ") for c in unmarked(cols)]

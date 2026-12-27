@@ -6758,6 +6758,69 @@ def _geometric_x(
     return math.sqrt(sum((g - mean) ** 2 for g in gaps) / len(gaps)) / mean < LOG_X_MAX_CV
 
 
+def _compact_letters(codes: list[str]) -> bool:
+    """均值从高到低，字母从 a 开始，相邻行可以共享字母。只识别排版，不反推检验结论。"""
+    if not codes or codes[0] != "a":
+        return False
+    last = "a"
+    for code in codes:
+        if (
+            not code
+            or len(code) > len(codes)
+            or not re.fullmatch("[a-z]+", code)
+            or code < last
+            or ord(code[0]) > ord(last[-1]) + 1
+            or any(ord(b) != ord(a) + 1 for a, b in zip(code, code[1:]))
+        ):
+            return False
+        last = code
+    return True
+
+
+def _report_axes(s: adf.DataSummary) -> tuple[str, list[str]] | None:
+    """每行一个名字的统计报告。首选只展示报告中已有的量，不拿分组字母做第二次均值、也不将统计量互相拟合。"""
+    if (
+        not _has_rows(s)
+        or s.sections
+        or not MIN_POINTS <= len(s.rows) <= MAX_RANKING_ITEMS
+        or not (layout := conventions.report_header(s.columns))
+    ):
+        return None
+    x, second, *rest = s.columns
+    names = _one_row_names(s, x)
+    if not names or len(names) != len(s.rows):
+        return None
+    if layout == "letters":
+        nums = _numbers(s, second)
+        if (
+            adf.summary_name(second)
+            or adf.error_kind(second, s.columns)
+            or second in s.row_index
+            or second in s.id_like
+            or len(nums) != len(names)
+            or nums != sorted(nums, reverse=True)
+            or not _compact_letters([row[2].strip().lower() for row in s.rows])
+        ):
+            return None
+        return x, [second]
+    # 不同方法或混杂的检验不能据此合画。缺一个数也不能悄悄略去该行。
+    if (
+        s.per_column[second].kind != "text"
+        or len({row[1].strip() for row in s.rows}) != 1
+        or not s.rows[0][1].strip()
+    ):
+        return None
+    values = [_numbers(s, name) for name in rest]
+    if any(len(col) != len(names) for col in values):
+        return None
+    if layout == "model":
+        return (x, rest) if all(0 <= a <= b <= 1 for a, b in zip(*values)) else None
+    df, _, p = values
+    if min(df) > 0 and min(p) >= 0 and max(p) <= 1:
+        return x, [rest[-1]]
+    return None
+
+
 def _ranking_shape(
     entry: adf.TableEntry,
     values: adf.DataSummary | None,
@@ -6767,7 +6830,7 @@ def _ranking_shape(
 ) -> dict | None:
     """表是不是「一个类别一个值」的排序形状（`ranking_points` / `ranking_bar`）：调用方保证这张表**没有**配上对的现成误差列（`_summarised_shape` 为 None）。
     **全部满足才是**：①要有行数据的小表、不是大表、不是「把列当分组」、没有个体编号；②恰好一个画的数值列、没有有序横轴；③类别列恰好一个——`cats` 只有一列就是它，
-    没有分组列时是表里恰好一个「每行一个名字」的文字列（`_label_columns`）；④每个类别恰好一行（`_one_row_per_cell`，与已汇总的表同一份判据）、画出来的行是
+    没有分组列时是点名或唯一的「每行一个名字」的文字列（`_label_columns`）；④每个类别恰好一行（`_one_row_per_cell`，与已汇总的表同一份判据）、画出来的行是
     2–`MAX_RANKING_ITEMS` 个。返回 `{"x": 类别列, "bar": 能不能给柱, "log": 点图用不用对数纵轴}`（柱只在画的每个值 ≥ 0、且不跨 `RANKING_LOG_RATIO` 或为明示精确计数的频数表时给：线性轴、从 0 起），不是 = None。"""
     s = entry.summary
     if (
@@ -6788,6 +6851,9 @@ def _ranking_shape(
         x = roles.cats[0]
     else:
         labels = _label_columns(s, values)
+        # 两列都是逐行唯一的文字时，点名的那列才是横轴。未点名时仍需唯一。
+        if roles.x_text_unplaced is not None:
+            labels = [c for c in labels if c == roles.x_text_unplaced]
         if len(labels) != 1:
             return None
         x = labels[0]
@@ -8399,6 +8465,17 @@ def default_candidates(
         and (curves := _curves_with_other_quantity(values, core))
     ):
         return _with_identified_axes(curves)
+    if automatic and (report := _report_axes(values)):
+        x, ys = report
+        raw = core({"x": x, "y": ys, "group": "none"})
+        if isinstance(raw, Candidates):
+            points = tuple(
+                c
+                for c in raw.items
+                if c.code == "ranking_points" and c.recipe.x == x and c.recipe.y == tuple(ys)
+            )
+            if points:
+                return _with_identified_axes(replace(raw, items=points))
     if automatic and _measured_pair(values):
         x, y = values.columns
         pair = core({"x": x, "y": y, "x_measure": x})
