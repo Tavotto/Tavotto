@@ -206,7 +206,9 @@ order: 210
     原来的 `eps_needs_live_figure`；只影响 EPS。native / R 图绝不替用户执行（runtime 素材与磁盘原件同过 `_replay_may_run`；磁盘原件看同一张图的物化描述符档位）。一次性 worker 不进池、不登记执行账本
     （不挤掉开着的图，不让别的面板的保存版本失效），全局同一时刻最多一个（与 SVG 配对共用 `_replay_session`），作业取消时硬杀（结束前持续补杀）。
     同一作业里脚本 + 入口 + 运行配置 + 素材来源身份相同就复用那一个（脚本 / 数据变了另起，跑不成的不重跑），
-    作业结束即关（`_replay_scope`）。复用只在作业内：界面「单独导出」一张图一个作业，仍是每个作业跑一遍。
+    作业结束后闲置留在池里（`pool.park_one_shot`，最多一个、不持锁、`ONESHOT_LINGER` 30 秒），下一个同键的作业接手
+    （界面「单独导出」一张图一个作业）；取用前照样核依赖与环境代。换键、到期、内存紧、项目关闭 / 会话作废 /
+    进程退出（`pool.close_parked`）即关；取消或失败的作业不留。
     **途中换掉的活 Figure 不重放**：作业开头锁定了那一次执行（磁盘原件带 `expect_receipt_id`；SVG 素材在核绑定前
     活的就是绑定那次），之后被重跑顶掉或脚本登记消失 → 直接 `eps_source_unverified`，不另跑脚本。
     看护 `tests/test_export_svg.py` 的 `replayed` / `reopened` / `live_limit` / `native_figure` / `native_or_r` / `cancelling` 用例。

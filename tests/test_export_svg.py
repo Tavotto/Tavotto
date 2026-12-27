@@ -2741,7 +2741,9 @@ def _one_shot_spy(monkeypatch):
 
 @pytest.mark.parametrize("annotated", [False, True])
 @pytest.mark.parametrize("formats", [("eps",), ("pdf", "svg", "eps")])
-def test_reopened_saved_figure_exports_eps_with_its_edits(project, monkeypatch, annotated, formats):
+def test_reopened_saved_figure_exports_eps_with_its_edits(
+    project, monkeypatch, roomy, annotated, formats
+):
     """重启后不进图直接导 EPS：一次性 worker 重放、核对、导出；存档的修改在里面，会话池与执行账本不动。"""
     client, root = project
     source, patches, reference = _save_edited(client, root)
@@ -2770,10 +2772,13 @@ def test_reopened_saved_figure_exports_eps_with_its_edits(project, monkeypatch, 
     assert body["status"] == "done", body
     eps = _eps_text(body, outputs["eps"])
     assert eps.startswith(b"%!PS-Adobe")
-    assert len(started) == 1 and not Path(started[0].base).exists()
-    # 同一次打开里再导一次照样成（没有留下半截状态）
+    assert len(started) == 1
+    # 同一次打开里再导一次照样成（没有留下半截状态），接着用留下的那一个
     body, outputs = output(client, value)
     assert body["status"] == "done", body
+    assert len(started) == 1
+    pool.close_parked()
+    assert not Path(started[0].base).exists()
 
 
 def test_replayed_eps_contains_the_title_edit(project, monkeypatch):
@@ -3449,15 +3454,20 @@ def test_one_script_runs_once_for_all_its_evicted_figures_in_a_job(project, monk
     assert text.count("Only on F") == 1 and "Source title G" in text, text
     assert "Source title F" not in text
     assert len(started) == 1
-    assert not started[0].alive()
     assert not m._REPLAY_LOCK.locked()
+    pool.close_parked()
+    assert not started[0].alive()
 
 
-def _take(source):
-    with m._replay_session(
-        SimpleNamespace(cancelled=False, check_cancelled=lambda: None), source
-    ) as s:
-        return s[0]
+def _job(cancelled=False):
+    job = SimpleNamespace(cancelled=cancelled)
+    job.check_cancelled = lambda: None
+    return job
+
+
+def _take(source, job=None):
+    with m._replay_session(job or _job(), source) as session:
+        return session[0]
 
 
 @pytest.mark.parametrize("changed", ["plot.py", "data.json"])
@@ -3478,6 +3488,7 @@ def test_replay_worker_is_not_reused_after_a_dependency_changes(project, changed
         fresh = _take(first)
         assert fresh is not worker
         assert not worker.alive() and fresh.alive()
+    pool.close_parked()
     assert not fresh.alive() and not m._REPLAY_LOCK.locked()
 
 
@@ -3495,6 +3506,7 @@ def test_replay_worker_of_another_script_replaces_the_current_one(project):
         worker = _take(first)
         other = _take(figcapture.runtime_asset_id("other.py", "H"))
         assert other is not worker and not worker.alive() and other.alive()
+    pool.close_parked()
     assert not other.alive() and not m._REPLAY_LOCK.locked()
 
 
@@ -3508,3 +3520,119 @@ def test_a_script_that_fails_is_not_run_again_for_the_next_figure(project, monke
             with pytest.raises(pool.WorkerError):
                 _take(source)
     assert len(started) == 1 and not m._REPLAY_LOCK.locked()
+
+
+@pytest.fixture
+def roomy(monkeypatch):
+    """闲置保留要看可用内存；跨作业的用例不让跑测试的机器替它决定。"""
+    monkeypatch.setattr(pool, "_linger_memory_tight", lambda: False)
+
+
+def test_separate_jobs_for_figures_of_one_script_run_it_once(project, monkeypatch, roomy):
+    """界面「单独导出」一张图一个作业：同一脚本的下一张接着用上一个作业留下的会话。"""
+    client, root = project
+    first, second = _two_stem_project(client, root)
+    started = _one_shot_spy(monkeypatch)
+    for source, title in ((first, "Only on F"), (second, "Only on G")):
+        value = spec(
+            source,
+            scope="original",
+            formats=("pdf", "svg"),
+            patches=[{"gid": "axes_0.title", "prop": "text", "value": title}],
+        )
+        body, outputs = output(client, value)
+        assert body["status"] == "done", body
+        path = Path(body["export_dir"]) / outputs["svg"]["name"]
+        text = "".join(ET.fromstring(path.read_bytes()).itertext())
+        assert title in text and ("Only on F" in text) is (source == first), text
+        assert not m._REPLAY_LOCK.locked()
+    assert len(started) == 1 and started[0].alive()
+
+
+@pytest.mark.parametrize("changed", ["plot.py", "data.json"])
+def test_a_parked_replay_worker_is_dropped_when_a_dependency_changes(project, roomy, changed):
+    client, root = project
+    first, _ = _two_stem_project(client, root)
+    worker = _take(first)
+    assert worker.alive()
+    path = root / changed
+    text = path.read_text(encoding="utf-8")
+    path.write_text(
+        text.replace('"offset": 0', '"offset": 5')
+        if changed == "data.json"
+        else text + "\n# new\n",
+        encoding="utf-8",
+    )
+    fresh = _take(first)
+    assert fresh is not worker and not worker.alive() and fresh.alive()
+
+
+@pytest.mark.parametrize(
+    "close",
+    [
+        lambda root: pool.shutdown_all(figures_dir=str(root)),
+        lambda root: pool.shutdown_all(),
+        lambda root: pool.invalidate_project(root),
+        lambda root: m.reset_projects(),
+    ],
+    ids=["project", "exit", "invalidate", "reset"],
+)
+def test_a_parked_replay_worker_is_closed_with_its_project(project, roomy, close):
+    client, root = project
+    first, _ = _two_stem_project(client, root)
+    worker = _take(first)
+    assert worker.alive()
+    close(root)
+    assert not worker.alive()
+
+
+def test_a_job_holding_the_worker_does_not_park_it_after_a_close(project, roomy):
+    client, root = project
+    first, _ = _two_stem_project(client, root)
+    with m._replay_scope():
+        worker = _take(first)
+        pool.close_parked()
+        assert worker.alive()
+    assert not worker.alive()
+
+
+def test_an_idle_replay_worker_expires(project, roomy, monkeypatch):
+    client, root = project
+    first, _ = _two_stem_project(client, root)
+    monkeypatch.setattr(pool, "ONESHOT_LINGER", 0.0)
+    monkeypatch.setattr(pool, "ONESHOT_LINGER_POLL", 0.05)
+    gone = threading.Event()
+    real = pool.discard
+
+    def discard(worker):
+        real(worker)
+        gone.set()
+
+    monkeypatch.setattr(pool, "discard", discard)
+    worker = _take(first)
+    assert gone.wait(120) and not worker.alive()
+
+
+def test_no_replay_worker_is_kept_when_memory_is_tight(project, monkeypatch):
+    client, root = project
+    first, _ = _two_stem_project(client, root)
+    monkeypatch.setattr(pool, "_linger_memory_tight", lambda: True)
+    assert not _take(first).alive()
+
+
+def test_cancelling_a_job_does_not_touch_the_next_jobs_worker(project, roomy):
+    client, root = project
+    first, second = _two_stem_project(client, root)
+    earlier = _job()
+    worker = _take(first, earlier)
+    later = _job()
+    with m._replay_session(later, second) as session:
+        assert session[0] is worker
+        earlier.cancelled = True
+        assert not threading.Event().wait(0.6) and worker.alive()
+    assert worker.alive()
+    cancelled = _job()
+    with m._replay_scope():
+        _take(first, cancelled)
+        cancelled.cancelled = True
+    assert not worker.alive()
