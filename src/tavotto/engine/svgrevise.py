@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import copy
 import math
 import re
 from xml.etree import ElementTree as ET
@@ -17,7 +18,7 @@ from xml.sax.saxutils import escape, quoteattr
 
 from .. import richtext
 from ..rendercore import svgimport
-from . import drawlinks, svgdraw, vectorgeom
+from . import agentobjects, drawlinks, svgdraw, vectorgeom
 from .svgdraw import PT
 
 #: 能写进稿子让模型改的；其余（子图、图片……）只留一个占位框，告诉模型那里有东西
@@ -159,6 +160,20 @@ def _run(r, size: float) -> str:
     return f"<tspan{attrs}>{escape(r.text)}</tspan>" if attrs else escape(r.text)
 
 
+#: 文字底色在稿子里画成一个只读的矩形：模型看到的要与画布一致，才不会把浅色字改深
+_GROUND = "data-bg"
+
+
+def _ground(o: dict) -> str:
+    if o.get("type") != "text" or not o.get("bg"):
+        return ""
+    return (
+        f"<rect {_GROUND}='下一段文字的底色，改这一行不生效' x='{_n(o['x'])}' y='{_n(o['y'])}' "
+        f"width='{_n(o['w'])}' height='{_n(o['h'])}' fill={quoteattr(str(o['bg']))}"
+        f"{_alpha(o, 'opacity')}{_turn(o)}/>\n"
+    )
+
+
 def _tag(o: dict, defs: _Defs) -> str:
     """一个对象 → 一个标签；`{}` 留给编号。"""
     if o.get("type") not in EDITABLE:
@@ -223,7 +238,7 @@ def write(
         )
         if links and o.get("id") in links:
             mark += f" data-link='{links[o['id']]}'"
-        rows.append(_tag(o, defs).replace("{}", mark, 1))
+        rows.append(_ground(o) + _tag(o, defs).replace("{}", mark, 1))
     rows += ["</g>"] * len(opened)
     return (
         f"<svg viewBox='0 0 {w:g} {h:g}' font-family='Arial, Helvetica, sans-serif'>\n"
@@ -237,23 +252,31 @@ def write(
 class _Leaf:
     """稿子里的一个标签，连同它外面各层 `<g>` 的写法。"""
 
-    def __init__(self, el: ET.Element, outer: list[ET.Element]):
-        self.el, self.outer = el, outer
+    def __init__(self, el: ET.Element, outer: list[ET.Element], styles: tuple[str, ...]):
+        self.el, self.outer, self.styles = el, outer, styles
         self.n = el.get("data-o")
         self.link = next((v for e in (el, *reversed(outer)) if (v := e.get("data-link"))), None)
         self.heads = {k: el.get(a) for k, a in _SIDES}
+        self.attrs = {k: v for k, v in el.attrib.items() if not k.startswith("data-")}
 
     def bare(self) -> str:
-        el = ET.fromstring(ET.tostring(self.el, encoding="unicode"))
-        for k in [k for k in el.attrib if k.startswith("data-")]:
-            del el.attrib[k]
-        el.tail = None
+        # 只为真正要导入的标签写 XML。标签后面的空白或解释文字不属于它。
+        el = ET.Element(self.el.tag, self.attrs)
+        el.text = self.el.text
+        el.extend(self.el)
         return ET.tostring(el, encoding="unicode")
 
-    def key(self, defs: dict[str, str]) -> str:
-        """标签自己、外面各层的样式与变换、用到的渐变：都没变才算没改过。"""
-        text = "|".join([self.bare(), *(_g_attrs(g) for g in self.outer), str(self.heads)])
-        return text + "".join(defs.get(r, "") for r in re.findall(r"#([\w-]+)", text))
+    def key(self, defs: dict[str, str]) -> tuple:
+        """用已解析的值逐项比，不给每个未改的部件做一次 XML 往返。"""
+        # tspan 的 tail 属于文字。这里保留子树原貌，不让标签和文字之间的分隔符混淆。
+        children = tuple(ET.tostring(c, encoding="unicode") for c in self.el)
+        paint = ()
+        if defs:
+            refs = [*self.attrs.values(), *self.styles, *children]
+            paint = tuple(
+                defs.get(ref, "") for field in refs for ref in re.findall(r"#([\w-]+)", field)
+            )
+        return self.el.tag, self.attrs, self.el.text, children, self.styles, self.heads, paint
 
 
 def _g_attrs(g: ET.Element) -> str:
@@ -278,25 +301,20 @@ def _parse(svg: str) -> tuple[ET.Element, list[_Leaf], dict[str, str]]:
         el.tag = str(el.tag).rsplit("}", 1)[-1]
     leaves: list[_Leaf] = []
 
-    def walk(el: ET.Element, outer: list[ET.Element]) -> None:
+    def walk(el: ET.Element, outer: list[ET.Element], styles: tuple[str, ...]) -> None:
         for c in el:
             if c.tag == "g":
-                walk(c, [*outer, c])
-            elif c.tag not in ("defs", "desc", "title", "metadata"):
-                leaves.append(_Leaf(c, outer))
+                walk(c, [*outer, c], (*styles, _g_attrs(c)))
+            elif c.tag not in ("defs", "desc", "title", "metadata") and c.get(_GROUND) is None:
+                leaves.append(_Leaf(c, outer, styles))
 
-    walk(root, [])
+    walk(root, [], ())
     defs = {
         c.get("id") or "": ET.tostring(c, encoding="unicode").strip()
         for d in root.iter("defs")
         for c in d
     }
     return root, leaves, defs
-
-
-#: 垫在每个组里的占位块：导入器会去掉只有一个成员的组、包住全部内容的组，而这里一次只落几个标签，那些组不能丢。落完就去掉
-_PROP_FILL = "#010203"
-_PROP = f"<rect width='1' height='1' fill='{_PROP_FILL}'/>"
 
 
 def _import(leaves: list[_Leaf], root: ET.Element, defs: dict[str, str], page) -> list[dict]:
@@ -309,17 +327,18 @@ def _import(leaves: list[_Leaf], root: ET.Element, defs: dict[str, str], page) -
         rows += ["</g>"] * (len(opened) - same)
         for g in leaf.outer[same:]:
             name = f"={g.get('data-g')}" if g.get("data-g") else g.get("id")
-            rows.append(f"<g{f' id={quoteattr(name)}' if name else ''}{_g_attrs(g)}>{_PROP * 2}")
+            rows.append(f"<g{f' id={quoteattr(name)}' if name else ''}{_g_attrs(g)}>")
         opened = leaf.outer
         rows.append(leaf.bare())
     rows += ["</g>"] * len(opened)
     box, fam = root.get("viewBox") or "", root.get("font-family") or "Arial, sans-serif"
-    got = svgdraw.to_objects(
+    # 导入器直接保留单成员具名组。片段可能位于任意层级，不能把里面的白色遮挡当整页纸。
+    return svgdraw.to_objects(
         f"<svg viewBox={quoteattr(box)} font-family={quoteattr(fam)}><defs>{''.join(defs.values())}</defs>"
-        f"{_PROP}{''.join(rows)}</svg>",
+        f"{''.join(rows)}</svg>",
         page,
+        fragment=True,
     )
-    return [o for o in got if o.get("fill") != _PROP_FILL]
 
 
 def _lines(leaf: _Leaf) -> list[_Leaf]:
@@ -338,13 +357,14 @@ def _lines(leaf: _Leaf) -> list[_Leaf]:
             row.extend(list(c))
             if c.tail and c.tail.strip():
                 if len(row):
+                    row[-1] = copy.copy(row[-1])
                     row[-1].tail = (row[-1].tail or "") + c.tail
                 else:
                     row.text = (row.text or "") + c.tail
             rows.append(row)
         else:
             rows[-1].append(c)
-    return [_Leaf(row, leaf.outer) for row in rows] if len(rows) > 1 else [leaf]
+    return [_Leaf(row, leaf.outer, leaf.styles) for row in rows] if len(rows) > 1 else [leaf]
 
 
 def _block(rows: list[dict | None]) -> dict | None:
@@ -429,16 +449,70 @@ def _close(a: object, b: object, tol: float = _SAME) -> bool:
     return a == b
 
 
+def _path_delta(o: dict, was: dict, now: dict) -> list | None:
+    """给锚点及两侧手柄的两个分量各自换算成毫米。仅平移或等比例改框时不替换路径。
+
+    只在三份路径的拓扑一致时保留原路径上未动过的高精度坐标。点数或子路径有变化时
+    应用新的完整轮廓，不能把旧点按编号错套到新位置上。
+    """
+    old, new, author = was["subpaths"], now["subpaths"], o.get("subpaths") or []
+    if old == new:
+        return None
+    if len(old) != len(new):
+        return new
+    spans = [max(float(obj[k]) for obj in (o, was, now)) for k in ("w", "h")]
+
+    def same(p, q, axis):
+        return abs(p - q) * spans[axis] <= _SAME_MM
+
+    changed = False
+    keep = len(author) == len(old)
+    for i, (a, b) in enumerate(zip(old, new)):
+        if a.get("closed") != b.get("closed") or len(a["nodes"]) != len(b["nodes"]):
+            return new
+        if keep and (
+            len(author[i]["nodes"]) != len(a["nodes"]) or author[i].get("closed") != a.get("closed")
+        ):
+            keep = False
+        for left, right in zip(a["nodes"], b["nodes"]):
+            if left.keys() != right.keys() or left.get("smooth") != right.get("smooth"):
+                return new
+            for key in ("p", "in", "out"):
+                if key in left:
+                    changed |= any(
+                        not same(x, y, j) for j, (x, y) in enumerate(zip(left[key], right[key]))
+                    )
+    if not changed:
+        return None
+    if not keep:
+        return new
+    result = copy.deepcopy(new)
+    for source, a, b in zip(author, old, result):
+        for original, left, right in zip(source["nodes"], a["nodes"], b["nodes"]):
+            for key in ("p", "in", "out"):
+                if key in original and key in left:
+                    for j, (x, y) in enumerate(zip(left[key], right[key])):
+                        if x == y and same(original[key][j], x, j):
+                            right[key][j] = original[key][j]
+    return result
+
+
 def _merge(o: dict, was: dict, now: dict) -> dict | None:
     """`was` → `now` 的差别套到原对象上。换了种类、或原对象不是按这种几何存的 = None（整个换掉）。"""
     if was["type"] != now["type"]:
         return None
     out = dict(o)
     skip = {"id", "type", "name", "groupId", "groupPath", "groupNames", *_BOX}
-    # 路径的锚点存成框里的比例：按绝对毫米差判断有没有变形
-    tol = _SAME_MM / max(min(now["w"], now["h"]), 0.5)
     for k in (was.keys() | now.keys()) - skip:
-        if _close(was.get(k), now.get(k), max(_SAME, tol) if k == "subpaths" else _SAME):
+        if k == "subpaths" and k in was and k in now:
+            delta = _path_delta(o, was, now)
+            if delta is None:
+                continue
+            if o["type"] != now["type"]:
+                return None
+            out[k] = delta
+            continue
+        if _close(was.get(k), now.get(k)):
             continue
         if k in ("subpaths", "shape", "start", "end") and o["type"] != now["type"]:
             return None
@@ -487,18 +561,25 @@ def read(
     }
     rows: list[dict] = []
     links: list[str | None] = []
+    batch = 0
     seen: set[str] = set()
     changed, kept_out, added = [], [], 0
     run: list[_Leaf] = []
 
     def flush() -> None:
-        nonlocal added
+        nonlocal added, batch
         if run:
+            batch += 1
             alone = run[0] if len(run) == 1 and any(run[0].heads.values()) else None
             one = _one(alone, root, defs, page) if alone else None
             for o in [one] if one else _import(run, root, defs, page):
+                # 无名组的占位按各次导入的序号编，分开导入的两组不能认成一个
                 path = [
-                    f"={gids[g[1:]]}" if g.startswith("=") and g[1:] in gids else g
+                    f"={gids[g[1:]]}"
+                    if g.startswith("=") and g[1:] in gids
+                    else f"{g}.{batch}"
+                    if g.startswith(agentobjects.UNNAMED_GROUP)
+                    else g
                     for g in o.pop("groupPath", None) or []
                 ]
                 rows.append({**{k: v for k, v in o.items() if k != "id"}, "groupPath": path})
@@ -545,27 +626,33 @@ def read(
         links.append(leaf.link)
     flush()
     removed = []
-    for k, o in enumerate(objects):
-        if str(k + 1) in seen:
+    # 一次找齐原来的邻居，再按修改后的前后顺序放回隐藏、锁定和选区外的对象。
+    # 整个换掉的对象还没有 id，不是旧对象的邻居。连续的隐藏对象保留原有的次序。
+    present = {o["id"] for o in rows if o.get("id")}
+    restore: dict[str | None, list] = {}
+    previous = None
+    for k, o in enumerate(objects, 1):
+        if str(k) in seen:
+            if o["id"] in present:
+                previous = o["id"]
             continue
-        hidden = str(k + 1) not in before
+        hidden = str(k) not in before
         if hidden or _fixed(o, only):
             if not hidden:
                 kept_out.append(o["id"])
-            # 放回原来的邻居后面
-            prev = next(
-                (
-                    p["id"]
-                    for p in reversed(objects[:k])
-                    if any(r.get("id") == p["id"] for r in rows)
-                ),
-                None,
-            )
-            at = next((i + 1 for i, r in enumerate(rows) if prev and r.get("id") == prev), 0)
-            rows.insert(at, o)
-            links.insert(at, None)
+            restore.setdefault(previous, []).append(o)
         else:
             removed.append(o["id"])
+    if restore:
+        ordered = restore.pop(None, [])
+        marked: list[str | None] = [None] * len(ordered)
+        for item, link in zip(rows, links):
+            ordered.append(item)
+            marked.append(link)
+            if extra := restore.get(item.get("id")):
+                ordered.extend(extra)
+                marked.extend([None] * len(extra))
+        rows, links = ordered, marked
     return {
         "rows": rows,
         "links": links,

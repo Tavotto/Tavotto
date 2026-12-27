@@ -213,3 +213,57 @@ def test_filled_once_in_every_reading(tmp_path, kind, rows, region, columns):
     assert layout._call(s, p, "rt").count("fill_groups(") == 1
     assert script_rows(p, s) == (s.columns, [[str(c) for c in r] for r in s.rows])
     assert not adf._groups_once(s.rows), "补好的表再判一次不会再补"
+
+
+def _partly_merged(folder, spans, first_row=1, first_col=1):
+    """两组各三行，组名只写一次；`spans` 是组名那一列的合并范围（相对表头行的行号）。"""
+    folder.mkdir(exist_ok=True)
+    wb = openpyxl.Workbook()
+    rows = [["Condition", "Time", "Ra"]]
+    for g, vals in (("Plasma", (0.2, 0.3, 2.5)), ("CMP", (0.21, 0.29, 1.9))):
+        rows += [[g if i == 0 else None, i, v] for i, v in enumerate(vals)]
+    for i, r in enumerate(rows):
+        for j, c in enumerate(r):
+            wb.active.cell(first_row + i, first_col + j, c)
+    for a, b in spans:
+        wb.active.merge_cells(
+            start_row=first_row + a,
+            end_row=first_row + b,
+            start_column=first_col,
+            end_column=first_col,
+        )
+    wb.save(folder / "t.xlsx")
+    return folder / "t.xlsx"
+
+
+@pytest.mark.parametrize("at", [(1, 1), (3, 1), (1, 3)], ids=["top-left", "lower", "right"])
+def test_a_name_is_not_carried_past_its_merged_cells(tmp_path, at):
+    """范围外的空格不知道归哪一组：留空，不并进上面那一组。"""
+    s = read(_partly_merged(tmp_path, [(1, 2), (4, 5)], *at))
+    names = [r[s.columns.index("Condition")] for r in s.rows]
+    assert names == ["Plasma", "Plasma", "", "CMP", "CMP", ""]
+    assert (s.fill_down, s.fill_blank) == ((0,), (2, 5))
+
+
+@pytest.mark.parametrize("spans", [[(1, 3), (4, 6)], []], ids=["whole-groups", "no-merges"])
+def test_whole_groups_are_still_filled(tmp_path, spans):
+    s = read(_partly_merged(tmp_path, spans))
+    assert [r[0] for r in s.rows] == ["Plasma"] * 3 + ["CMP"] * 3
+    assert s.fill_blank == ()
+
+
+def test_rows_outside_the_merges_are_left_out_and_counted(project):
+    _m, client, figs, _s = project
+    _partly_merged(figs / "data", [(1, 2), (4, 5)])
+    out = propose(client, table="t.xlsx", sheet="Sheet").get_json()
+    item = next(i for i in out["items"] if i["title_code"] == "points_mean")
+    assert (item["facts"]["drawn"], item["facts"]["skipped_missing"]) == (4, 2)
+    done = commit(client, out["session"], item["id"]).get_json()  # 真跑脚本并核对画出的数
+    assert (done["task"]["outcome"], done["data_check"]) == ("partial", "verified"), done
+    assert {r["reason"] for r in done["unplotted"]["rows"]} == {"category_empty"}
+    text = "".join(
+        p.read_text(encoding="utf-8")
+        for p in (figs / "data").rglob("*.py")
+        if "tavotto_plot" not in p.name
+    )
+    assert "[0], [2, 5])" in text

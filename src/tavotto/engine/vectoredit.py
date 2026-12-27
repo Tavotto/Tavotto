@@ -2413,7 +2413,8 @@ def _op_draw_svg(s: _State, i: int, op: dict) -> None:
         new = {**obj, "id": nid}
         if obj.get("groupId"):
             new["groupId"] = gids[obj["groupId"]]
-            new["groupNames"] = {gids[g]: n for g, n in obj["groupNames"].items()}
+            if names := obj.get("groupNames"):
+                new["groupNames"] = {gids[g]: n for g, n in names.items()}
             if obj.get("groupPath"):
                 new["groupPath"] = [gids[g] for g in obj["groupPath"]]
         s.out.append(new)
@@ -2500,7 +2501,8 @@ def _land_revision(s: _State, i: int, k: int, live: list[dict], got: dict) -> No
             real[g["id"]] = (
                 known if known in taken else _mint(s, i, f"revise_group{k}", g["path"], 0, "g")
             )
-            names.setdefault(real[g["id"]], leaf)
+            if not leaf.startswith(agentobjects.UNNAMED_GROUP):
+                names.setdefault(real[g["id"]], leaf)
         for local, obj in zip((o["id"] for o in fresh), checked["objects"]):
             nid = _mint(s, i, f"revise{k}", [local], 0, _TYPE_PREFIX.get(obj["type"], "o"))
             path = [real[g] for g in _gid_path(obj)]
@@ -3485,6 +3487,12 @@ def _plan(
         ungrouped=res["ungrouped"],
     )
     echo = list(res["echo"])
+    if whole:
+        # 整页 SVG 会按纸张缩放。对象数量一样也可能是两幅大小不同的图。
+        # 提案和写入都经过这里，保留尺寸的完整精度以便 edit_digest 逐版核对。
+        page = la._page(canvas)  # noqa: SLF001
+        dims = " × ".join(str(page[k]).removesuffix(".0") for k in ("w", "h"))
+        echo.append(f"页面 {dims} mm")
     if dropped:
         echo.append(
             f"布局组 {'、'.join(dropped)} 剩下的成员不足 2 个，排列约束一并去掉（对象原地不动）"

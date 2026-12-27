@@ -12,6 +12,7 @@ import pytest
 from tavotto.engine import (
     changeplan as cp,
     drawhost,
+    drawink,
     drawtone,
     svgdraw,
     svgrevise,
@@ -258,11 +259,11 @@ def test_actual_review_checks_colours_on_the_painted_preview(monkeypatch):
     expected = [list(swatches(o)) for o in plan()["objects"]]
     seen = []
 
-    def inspect(objects, _page):
+    def inspect(objects, _page, **_kw):
         seen.append([list(swatches(o)) for o in objects])
-        return []
+        return drawink.Report([], [])
 
-    monkeypatch.setattr(svgdraw, "findings", inspect)
+    monkeypatch.setattr(svgdraw, "assess", inspect)
     monkeypatch.setattr(drawhost, "licensed", lambda: True)
     monkeypatch.setattr(cp, "_structured", lambda *a, **kw: {"edits": []})
     first = {"ops": [{"op": "draw_svg", "svg": SAMPLE}], "drawing": {"svg": SAMPLE}}

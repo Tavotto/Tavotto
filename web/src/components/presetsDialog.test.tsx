@@ -10,7 +10,7 @@
  * 什么**：把预览喂进一份改过的定义（比如整组转 33°），节点数一样、插入那侧
  * 也没动，两条照样绿（实测变异存活）。所以再钉一条：把预览渲染出来的每个对象
  * 节点，与「拿 `buildPreset` 同一份定义直接喂 `ObjectView`」渲出来的节点做
- * 标记级比对（去掉随机 id）。两侧的渲染器同一个，**喂进去的定义不同就会分叉**。
+ * 标记级比对（随机 id 和单独核对的测量身份除外）。两侧的渲染器同一个，**喂进去的定义不同就会分叉**。
  */
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -50,15 +50,16 @@ let root: Root
 let refContainer: HTMLDivElement
 let refRoot: Root
 
-/** 去掉每次 `buildPreset` 都换的随机 id / key，只留结构与样式 */
+/** 随机 id 和文字是否参与测量不影响画面。下面先核对测量身份，再比较全部结构与样式。 */
 const normalize = (el: Element) =>
-  el.outerHTML.replace(/data-object-id="[^"]*"/g, '').replace(/\bid="[^"]*"/g, '')
+  el.outerHTML.replace(/data-object-id="[^"]*"/g, '').replace(/\bid="[^"]*"/g, '').replaceAll(' data-text-preview=""', '')
 
 beforeEach(async () => {
   vi.stubGlobal(
     'ResizeObserver',
     class {
       observe() {}
+      unobserve() {}
       disconnect() {}
     },
   )
@@ -130,11 +131,11 @@ describe('PresetsDialog', () => {
           </TooltipProvider>,
         ),
       )
-      const shown = [
-        ...document
-          .querySelector(`[data-preset-preview="${id}"]`)!
-          .querySelectorAll('[data-object-id]'),
-      ].map(normalize)
+      const preview = document.querySelector(`[data-preset-preview="${id}"]`)!
+      const labels = objs.filter((o) => o.type === 'text').length
+      expect(preview.querySelectorAll('[data-text-body][data-text-preview]'), id).toHaveLength(labels)
+      expect(refContainer.querySelectorAll('[data-text-body]:not([data-text-preview])'), id).toHaveLength(labels)
+      const shown = [...preview.querySelectorAll('[data-object-id]')].map(normalize)
       const expected = [...refContainer.querySelectorAll('[data-object-id]')].map(normalize)
       expect(expected.length, id).toBe(objs.length)
       expect(shown, id).toEqual(expected)
@@ -144,6 +145,9 @@ describe('PresetsDialog', () => {
   it('缩略图文字只显示，不向真实文档发起无效高度回写', () => {
     // jsdom 默认 offsetHeight=0，旧代码在测试里会跳过写回；必须显式给非零高度
     // 才能证明这道门禁真的拦住了工作，而不是因为测量没有发生才绿。
+    const text = buildPreset('scalebar', { x: 0, y: 0 }).find((o) => o.type === 'text')!
+    const store = useDocumentStore.getState
+    store().silent((d) => { d.objects.push(text) })
     const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(120)
     const silent = vi.spyOn(useDocumentStore.getState(), 'silent')
     try {
@@ -151,19 +155,22 @@ describe('PresetsDialog', () => {
       expect(document.querySelectorAll('[data-preset-preview] [data-object-id]').length).toBeGreaterThan(0)
       expect(silent, '九种预设的临时文字对象不得调用 documentStore.silent').not.toHaveBeenCalled()
 
-      // 反向对照：真正的 TextView 仍然具有高度测量/写回能力。
-      // 同一个临时文档对象走普通 ObjectView，应当触发 silent（即使 ID 不匹配）；
-      // 去掉上面的 preview 保护后，此用例第一条断言必须变红。
-      const text = buildPreset('scalebar', { x: 0, y: 0 }).find((o) => o.type === 'text')
-      expect(text).toBeTruthy()
-      act(() =>
+      // 不能靠随机 ID 不在文档里来证明预览没写回。同一 ID 分别当预览和活动文字，
+      // 两次读数都模拟为 120 px。只允许真实对象所在的画布接收尺寸修正。
+      const mount = (preview: boolean) => act(() =>
         refRoot.render(
           <TooltipProvider>
-            <ObjectView obj={text!} />
+            <ObjectView obj={text} preview={preview} />
           </TooltipProvider>,
         ),
       )
-      expect(silent).toHaveBeenCalled()
+      const before = store().doc
+      mount(true)
+      expect(silent).not.toHaveBeenCalled()
+      expect(store().doc).toBe(before)
+      mount(false)
+      expect(silent).toHaveBeenCalledTimes(1)
+      expect(store().doc.objects.find((o) => o.id === text.id)?.h).toBeCloseTo(120 * 25.4 / 96, 7)
     } finally {
       silent.mockRestore()
       height.mockRestore()

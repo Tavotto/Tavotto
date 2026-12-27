@@ -1681,7 +1681,7 @@ def validate_proposal(
         out["reply"] = reply
     if todos:
         out["todos"] = todos
-    return out
+    return complete_tick_modes(out, manifest)
 
 
 def preset_proposal(
@@ -2077,6 +2077,42 @@ def require_log_lower_limits(proposal: dict, manifest: object) -> dict:
     return {**proposal, "groups": groups, "unhandled": unhandled}
 
 
+def complete_tick_modes(proposal: dict, manifest: object) -> dict:
+    """模型只给了刻度间隔 / 位置时，把对应的模式补进同一组（`patchspec.complete_tick_modes`）。
+
+    补上的那一条带 `switch`：脚本自己用定间隔刻度器时元素表读到的模式已经是 `step`，改前改后一样，
+    但没有这条 override 引擎仍按没开处理，不能当「没生效」丢掉。模型同时给了矛盾的模式时，那个值记
+    `no_effect`，不冒充改好了。"""
+    by_gid = _by_gid(manifest)
+    given = [c for g in proposal["groups"] for c in g["changes"]]
+    _, added, conflicts = patchspec.complete_tick_modes(
+        given, lambda gid: _fields(by_gid.get(gid) or {}).keys()
+    )
+    if not added and not conflicts:
+        return proposal
+    dead = {(c["gid"], c["prop"]) for c in conflicts}
+    unhandled = list(proposal["unhandled"])
+    groups = []
+    for g in proposal["groups"]:
+        changes = []
+        for c in g["changes"]:
+            key = c["gid"], c["prop"]
+            if key in dead:
+                item = {"comment_id": g["comment_id"], "reason": "no_effect"}
+                if item not in unhandled:
+                    unhandled.append(item)
+                continue
+            changes.append(c)
+            changes += [
+                {"gid": a["gid"], "prop": a["prop"], "value": a["value"], "switch": True}
+                for a in added
+                if a["gid"] == c["gid"] and patchspec.tick_switch(c["prop"]) == a["prop"]
+            ]
+        if changes:
+            groups.append({**g, "changes": changes})
+    return {**proposal, "groups": groups, "unhandled": unhandled}
+
+
 # --------------------------------------------------------------------------- 改图联动（ADR 0219 §五）
 #: 改了这几个属性的系列，按关系把联动项列进同一组：系列属性 → (图例示意的属性, 误差线的属性)
 _LINK_PROPS = {
@@ -2401,10 +2437,12 @@ def effective_changes(
                 after = ch["value"]  # 元素没了（隐藏 / 清空文字）：这是唯一的事实
             else:
                 has_a, after = _value_of(a_el, prop)
-                if not has_a or same_value(before, after):
+                if not has_a or (same_value(before, after) and not ch.get("switch")):
                     dead = dead or link is None
                     continue
             row = {"target_gid": gid, "prop": prop, "before": before, "after": after}
+            if ch.get("switch"):
+                row["switch"] = True
             if link is not None:
                 row["link"] = dict(link)
                 linked.append((row, ch))
@@ -3328,6 +3366,7 @@ def carried_groups(plan: dict, proposal: dict) -> list[dict]:
                 "prop": c["prop"],
                 "value": c["patch"]["value"],
                 **({"auto": c["auto"]} if c.get("auto") else {}),
+                **({"switch": True} if c.get("switch") else {}),
                 # 联动行（ADR 0219 §五）带着 link 过去：新一版里仍是可取消的子行，默认勾选照旧
                 **({"link": dict(c["link"])} if isinstance(c.get("link"), dict) else {}),
             }
@@ -4506,7 +4545,7 @@ def look_again(
     op = first["ops"][0]
     done = _revised(canvas, first["ops"])
     now, listed = done["objects"], first["revision"]["links"]
-    found = svgdraw.findings(now, page)
+    report = svgdraw.assess(now, page)
     only = set(op["ids"]) if op.get("ids") else None
     old = {o["id"] for o in canvas["objects"]}
     free = {o["id"] for o in now if o["id"] not in old or o["id"] in only} if only else None
@@ -4517,7 +4556,7 @@ def look_again(
         picked=bool(only),
         look=True,
         with_image=bool(images),
-        found=found + drawstyle.changed_feedback(canvas["objects"], now),
+        found=report.notes + drawstyle.changed_feedback(canvas["objects"], now),
         listed=listed,
     )
     got = _ask_edits(svgrevise.system(page), user, selection, images, images_sent)
@@ -4527,7 +4566,7 @@ def look_again(
     if not out["ops"]:
         return first
     revised = _revised(canvas, out["ops"])
-    if len(svgdraw.findings(revised["objects"], page)) > len(found):
+    if svgdraw.assess(revised["objects"], page).worse(report):
         return first
     links = got["links"] or listed
     if listed:
@@ -4589,8 +4628,9 @@ def revise_drawing(
     `first` 是第一版回包；没有要改的、改坏了、或量得出的毛病反而更多，原样还回 `first`。失败抛 `PlanFailure`（调用方用第一版）。"""
     page = canvas.get("page")
     objects = svgdraw.drawn_objects(drawing["svg"], page)
-    geometry = svgdraw.findings(objects, page)
-    before = geometry + drawstyle.feedback(objects) + drawtone.notes(drawing["svg"])
+    behind = canvas.get("objects")
+    geometry = svgdraw.assess(objects, page, behind=behind)
+    before = geometry.notes + drawstyle.feedback(objects) + drawtone.notes(drawing["svg"])
     listed = svgdraw.links(drawing["svg"], page)
     svg, votes = _edited_svg(
         drawing["svg"], instruction, canvas, before, selection, images, images_sent, review=listed
@@ -4603,8 +4643,8 @@ def revise_drawing(
     new = _validate_vector_ops({"ops": ops}, canvas, instruction, None, locale)
     if len(new["ops"]) < len(ops):
         return first
-    after = svgdraw.findings(svgdraw.drawn_objects(svg, page), page)
-    if len(after) > len(geometry) or _links_worse(drawing["svg"], svg, page, votes):
+    after = svgdraw.assess(svgdraw.drawn_objects(svg, page), page, behind=behind)
+    if after.worse(geometry) or _links_worse(drawing["svg"], svg, page, votes):
         return first
     unhandled = []
     for u in first["unhandled"]:

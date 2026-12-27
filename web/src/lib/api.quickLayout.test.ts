@@ -34,6 +34,16 @@ const serve = (body: unknown) => {
 }
 
 describe('quickLayoutPlan 形状核对', () => {
+  it('页高建议只能是正的毫米数，旧响应可以不带', async () => {
+    serve(okBody({ height_advice_mm: 210 }))
+    const out = await quickLayoutPlan(req)
+    expect(out.ok && out.height_advice_mm).toBe(210)
+    for (const height_advice_mm of [0, -2, true, '210mm']) {
+      serve(okBody({ height_advice_mm }))
+      await expect(quickLayoutPlan(req)).rejects.toMatchObject({ code: 'bad_shape' })
+    }
+  })
+
   it('合法的规范改动码通过', async () => {
     serve(okBody({ spec_changes: ['font_family', 'font_size', 'line_width', 'tick_direction', 'legend_frame', 'text_weight', 'other'] }))
     const res = await quickLayoutPlan(req)
@@ -43,6 +53,22 @@ describe('quickLayoutPlan 形状核对', () => {
   it('没见过的规范改动码：整份当形状不对', async () => {
     serve(okBody({ spec_changes: ['font_size', 'colour'] }))
     await expect(quickLayoutPlan(req)).rejects.toMatchObject({ code: 'bad_shape' })
+  })
+
+  it('整页编号 index：缺席或 0–25 的整数通过，其余整份当形状不对', async () => {
+    const body = (index?: unknown) =>
+      okBody({
+        panels: [{ key: 'p', patches: [], box: [0, 0, 10, 10], index }],
+        labels: [{ key: 'p', x: 1, y: 1, index }],
+      })
+    for (const good of [undefined, 0, 25]) {
+      serve(body(good))
+      expect((await quickLayoutPlan(req)).ok).toBe(true)
+    }
+    for (const bad of [-1, 26, 1.5, 'a']) {
+      serve(body(bad))
+      await expect(quickLayoutPlan(req)).rejects.toMatchObject({ code: 'bad_shape' })
+    }
   })
 
   it('缺 spec_changes / 不是数组：形状不对', async () => {

@@ -1,4 +1,13 @@
 {
+  "exported": {
+    "listSep": ", ",
+    "files": "{{files}} exportiert",
+    "location": "Gespeichert in",
+    "failed": "{{formats}}: Export fehlgeschlagen",
+    "issues": "Problemarten aus der Prüfung vor dem Export: {{count}}",
+    "unsaved": "Exportiert wurde die gespeicherte Fassung; nicht gespeicherte Änderungen sind nicht enthalten",
+    "revealFailed": "Anzeige im Dateimanager nicht möglich; die Datei liegt unter {{path}}"
+  },
   "chip": {
     "adjustFontSize": "Schriftgröße anpassen",
     "adjustMarkerSize": "Markergröße anpassen",
@@ -93,6 +102,9 @@
       "runSettingsChangedExported": "Laufzeitargumente geändert, Dateien exportiert",
       "changed": "Geändert",
       "unchanged": "Keine Änderung",
+      "layoutChanged": "Layout geändert",
+      "runSettingsChanged": "Laufzeitargumente geändert",
+      "exported": "Dateien exportiert",
       "reviewShared": "Prüflink erstellt",
       "reviewUpdated": "Prüflink aktualisiert",
       "replySent": "Antwort gesendet",
@@ -266,6 +278,9 @@
     "doneRunSettingsExported": "Fertig; Laufzeitargumente geändert und Dateien exportiert",
     "doneChanged": "Änderungen in das Skript geschrieben.",
     "doneNoChange": "Fertig; das Skript ist unverändert",
+    "doneLayout": "Fertig; das Layout wurde geändert",
+    "doneRunSettings": "Fertig; Laufzeitargumente geändert",
+    "doneExported": "Fertig; Dateien exportiert",
     "restoredNote": "Verbindung zu einer noch laufenden Aufgabe wiederhergestellt. Frühere Ausgaben werden nicht angezeigt; das Ergebnis erscheint, sobald die Aufgabe abgeschlossen ist.",
     "reverted": "Rückgängig gemacht. Das Skript ist wieder im vorherigen Zustand.",
     "revertedStatus": "Änderung des Assistenten rückgängig gemacht. Abbildung wird neu erstellt …",
@@ -313,6 +328,9 @@
     "aiChangedRefreshFailed": "Der Assistent hat das Skript bearbeitet, das Projekt konnte jedoch nicht aktualisiert werden: {{reason}}. Ihre Änderung ist gespeichert, und Tavotto versucht es automatisch erneut.",
     "aiFailed": "Der Assistent ist fehlgeschlagen",
     "aiNoChange": "Der Assistent ist fertig; das Skript ist unverändert",
+    "aiLayoutChanged": "Der Assistent ist fertig; das Layout wurde geändert",
+    "aiRunSettingsChanged": "Fertig; Laufzeitargumente geändert",
+    "aiExported": "Der Assistent hat nach {{dir}} exportiert",
     "aiSuperseded": "Diese Anweisung wurde durch die überarbeitete ersetzt und wird nicht ausgeführt.",
     "aiTaskFailedChanged": "Der Assistent hat das Skript bearbeitet, aber die Prüfungen sind fehlgeschlagen. Sie können die Änderung rückgängig machen.",
     "aiTaskPartial": "Der Assistent hat das Skript bearbeitet; einige Prüfungen konnten nicht abgeschlossen werden",
@@ -1014,6 +1032,7 @@
         "label": "Aktionen für Datendatei",
         "open": "Öffnen",
         "add": "Zur Auswahl hinzufügen",
+        "addAll": "Alle zur Auswahl hinzufügen",
         "remove": "Aus Auswahl entfernen"
       }
     },
@@ -1137,6 +1156,7 @@
       "errColumn": "Fehlerbalken aus der Spalte „{{column}}“",
       "errMissing": "an {{count}} Stellen liegt nur ein Wert vor, daher lässt sich dort kein Fehlerbalken berechnen",
       "errMissingOne": "„{{label}}“ hat nur einen Wert, daher lässt sich kein Fehlerbalken berechnen",
+      "unitMeans": "Mittelwerte und Fehler werden aus den Messobjekten in „{{column}}“ berechnet (n = {{n}}), jeweils gleich gewichtet",
       "bandMissing": "an {{count}} Stellen liegt nur ein Wert vor, daher lässt sich dort kein Fehlerband berechnen",
       "bandMissingOne": "„{{label}}“ hat nur einen Wert, daher lässt sich kein Fehlerband berechnen",
       "listJoin": ", ",
@@ -1421,7 +1441,17 @@
       "tuneSample": "Aa",
       "tuneDown": "Verringern",
       "tuneUp": "Erhöhen",
-      "sketch": { "linear": "Linear", "log": "Logarithmisch", "data": "Rohdaten", "errBar": "Fehlerbalken", "errBand": "Fehlerband", "errPoints": "Rohdatenpunkte", "sigBracket": "Klammer mit Sternen", "sigStars": "Nur Sterne", "sigP": "Exakter p-Wert" },
+      "sketch": {
+        "linear": "Linear",
+        "log": "Logarithmisch",
+        "data": "Rohdaten",
+        "errBar": "Fehlerbalken",
+        "errBand": "Fehlerband",
+        "errPoints": "Rohdatenpunkte",
+        "sigBracket": "Klammer mit Sternen",
+        "sigStars": "Nur Sterne",
+        "sigP": "Exakter p-Wert"
+      },
       "vision": {
         "normal": "Normalsichtigkeit",
         "deutan": "Grünschwäche",

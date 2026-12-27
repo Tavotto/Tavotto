@@ -1,0 +1,102 @@
+# 发版人手写的部分（ADR 0232 §二）。其余内容全部来自 items/ 里的片段；改措辞改片段，不改生成物。
+date: 2026-12-27
+intro:
+  en: >-
+    Tavotto 1.1.0 plots many more kinds of charts straight from your data. You can also copy one figure’s style to others. Auto layout respects your
+    existing design, and more journal requirements are checked. Please read the notes on upgrading
+    first: what is sent to AI and in usage statistics has changed, as have some means and error bars and a
+    few defaults. If you have changed a figure’s color range, check its colorbar too.
+  zh-CN: >-
+    Tavotto 1.1.0 可以从数据直接画出更多种类的图。你还可以把一张图的样式套用到其他图，「一键排版」更尊重原有布局，期刊检查项也更全。升级前请先阅读「升级前须知」：发给 AI 的内容、匿名统计的范围、部分数据图的均值与误差算法，以及几项默认行为有变化；改过色阶范围的图，也请核对色条。
+highlights:
+  - data-figure-new-charts
+  - style-brush
+  - quick-layout-better
+  - journal-checks
+area_order: [canvas, data-figure, assistant]
+item_order:
+  - usage-stats-consent-again
+  - ai-repair-read-scope
+  - ai-table-look
+  - deepseek-flash-vision
+  - data-figure-repeated-means
+  - colorbar-check-after-upgrade
+  - script-folder-no-prompt
+  - journal-preferred-resolution
+  - tick-size-includes-multiplier
+  - quick-layout-auto-width
+  - answer-lists-on-by-default
+  - no-prebuilt-shapes
+  - custom-palettes
+  - palette-copy-colors
+  - axes3d-limits
+  - errorbar-color
+  - tick-colors-gradient-export
+  - editable-chart-reimport
+  - answer-previews
+  - answer-cards
+  - diagram-pro-preview
+  - assistant-shapes
+  - assistant-layouts
+  - assistant-actions
+  - data-figure-new-charts
+  - data-figure-gallery
+  - data-figure-reference-look
+  - data-figure-pick-block
+  - data-figure-significance
+  - style-brush
+  - figure-edit-list
+  - feature-introduction
+  - release-notes-by-language
+  - journal-cmyk-save
+  - plugin-convert
+  - plugin-data
+  - plugin-layout-style
+  - plugin-project
+  - plugin-support
+  - canvas-faster
+  - attached-shapes-follow
+  - single-figure-page-view
+  - canvas-controls
+  - recompute-dialog
+  - assistant-replies
+  - data-figure-first-choice
+  - data-figure-reading
+  - prepare-data
+  - export-large
+  - export-options
+  - journal-checks
+  - journal-catalog-sources
+  - journal-adjust-only-violations
+  - journal-panel-label
+  - quick-layout-better
+  - interface-tidier
+  - interface-less-obstruction
+  - interface-handier
+  - interface-clearer-words
+  - project-panel
+  - first-figures
+  - r-workflow
+  - pro-usage-period
+  - plugin-merged-tools
+  - unknown-env-runs
+  - render-reliability
+  - fix-undo
+  - fix-inspector-values
+  - fix-legend-axes-text
+  - fix-wrong-figure
+  - fix-canvas-actions
+  - fix-assistant
+  - fix-data-columns
+  - fix-prepare
+  - fix-export
+  - fix-writeback
+  - fix-journal-checks
+  - fix-running-scripts
+  - fix-startup-update
+  - fix-windows-paths
+  - fix-interface-platform
+  - fix-r-plugin
+  - security-fix-card
+  - security-mask-credentials
+  - security-update-version

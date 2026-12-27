@@ -258,6 +258,113 @@ def test_legend_figure_strict_refuses_artist_profile_script_backed_admits_exact(
 
 
 @needs_worker
+@pytest.mark.parametrize(
+    "body",
+    [
+        "im = ax.imshow([[1, 2], [3, 4]])\nfig.colorbar(im, ax=ax)\n",
+        "sc = ax.scatter([0, 1, 2], [1, 2, 1], c=[0.1, 0.5, 0.9])\nfig.colorbar(sc, ax=ax, extend='both')\n",
+        "fig, (ax, cax) = plt.subplots(1, 2, figsize=(4, 3), dpi=100, gridspec_kw={'width_ratios': [10, 1]})\nim = ax.imshow([[1, 2], [3, 4]])\nfig.colorbar(im, cax=cax)\n",
+        "from matplotlib.cm import ScalarMappable\nfrom matplotlib.colors import Normalize\nax.plot([0, 1], [0, 1])\nsm = ScalarMappable(norm=Normalize(0, 1), cmap='viridis')\nfig.colorbar(sm, ax=ax)\n",
+    ],
+    ids=["imshow-ax", "scatter-extend", "imshow-cax", "standalone-mappable"],
+)
+def test_standard_colorbar_strict_refuses_artist_profile_script_backed_admits(sb_env, body):
+    """Issue #3621 #1：标准 fig.colorbar() 按 ADR 0139 应走 artist_profile → 来源驱动准入，而非 409 unsupported_render_state。"""
+    source = (
+        "import matplotlib\nmatplotlib.use('Agg')\nimport matplotlib.pyplot as plt\n"
+        + ("" if "plt.subplots" in body else "fig, ax = plt.subplots(figsize=(4, 3), dpi=100)\n")
+        + body
+        + "ax.set_title('Colorbar figure')\n"
+        + "fig.savefig('same.png', dpi=100)\nplt.close('all')\n"
+    )
+    root = project(sb_env, source)
+    original = (root / "same.png").read_bytes()
+    assert reason_of(root, context(root, STRICT)) == "artist_profile"
+    ctx = context(root, SB)
+    worker, probe = build(root, ctx)
+    try:
+        verdict = ac.admit_reconstruction(root / "same.png", Path(probe["initialized"]), ctx)
+        assert verdict["status"] == ac.STATUS_EXACT and verdict["pixels_equal"]
+        result = worker.override(
+            "same",
+            [FRAME, {"gid": "axes_0.title", "prop": "text", "value": "Updated colorbar"}],
+            inline_svg=True,
+        )
+        assert not result["warnings"]
+    finally:
+        pool.discard(worker)
+    assert (root / "same.png").read_bytes() == original
+
+
+@needs_worker
+@pytest.mark.parametrize(
+    "tamper",
+    [
+        "cb.ax.callbacks.connect('xlim_changed', lambda a: None)",
+        "cb._do_extends = lambda *a, **k: None",
+        "orig = cb._get_extension_lengths\ncb._get_extension_lengths = lambda *a, **k: orig(*a, **k)",
+        "from matplotlib.colorbar import Colorbar\norig = Colorbar._get_extension_lengths\nColorbar._get_extension_lengths = lambda self, *a, **k: orig(self, *a, **k)",
+        "ax.set_axes_locator(lambda a, r: a.get_position(original=True))",
+        "from matplotlib.colors import FuncNorm\nim.set_norm(FuncNorm((lambda x: x, lambda x: x)))",
+        (
+            "from matplotlib.cm import ScalarMappable\n"
+            "from matplotlib.colors import FuncNorm, Normalize\n"
+            "cb.remove()\n"
+            "sm = ScalarMappable(norm=Normalize(0, 1), cmap='viridis')\n"
+            "cb = fig.colorbar(sm, ax=ax)\n"
+            "sm.callbacks.disconnect(sm.colorbar_cid)\n"
+            "sm.set_norm(FuncNorm((lambda x: x, lambda x: x), vmin=10, vmax=20))"
+        ),
+        (
+            "from matplotlib.cm import ScalarMappable\n"
+            "from matplotlib.colors import Normalize\n"
+            "cb.remove()\n"
+            "sm = ScalarMappable(norm=Normalize(0, 1), cmap='viridis')\n"
+            "cb = fig.colorbar(sm, ax=ax)\n"
+            "sm.callbacks.disconnect(sm.colorbar_cid)\n"
+            "sm.norm.vmin, sm.norm.vmax = 10, 20"
+        ),
+        (
+            "import functools\n"
+            "from matplotlib.colors import Normalize\n"
+            "orig = Normalize.inverse\n"
+            "Normalize.inverse = functools.wraps(orig)(lambda self, val: orig(self, val))"
+        ),
+        (
+            "import functools\n"
+            "from matplotlib.colors import ListedColormap\n"
+            "orig = ListedColormap.__call__\n"
+            "ListedColormap.__call__ = functools.wraps(orig)(lambda self, *a, **k: orig(self, *a, **k))"
+        ),
+    ],
+    ids=[
+        "extra-cb-callback",
+        "patched-do-extends",
+        "patched-extension-lengths-instance",
+        "patched-extension-lengths-class",
+        "custom-axes-locator",
+        "func-norm",
+        "detached-mappable-func-norm",
+        "detached-mappable-stale-limits",
+        "wrapped-norm-inverse",
+        "wrapped-cmap-call",
+    ],
+)
+def test_tampered_colorbar_or_custom_locator_still_refuses_unsupported_render_state(sb_env, tamper):
+    source = (
+        "import matplotlib\nmatplotlib.use('Agg')\nimport matplotlib.pyplot as plt\n"
+        "fig, ax = plt.subplots(figsize=(4, 3), dpi=100)\n"
+        "im = ax.imshow([[1, 2], [3, 4]])\n"
+        "cb = fig.colorbar(im, ax=ax, extend='both')\n"
+        f"{tamper}\n"
+        "fig.savefig('same.png', dpi=100)\nplt.close('all')\n"
+    )
+    root = project(sb_env, source)
+    assert reason_of(root, context(root, STRICT)) == "unsupported_render_state"
+    assert reason_of(root, context(root, SB)) == "unsupported_render_state"
+
+
+@needs_worker
 def test_plain_figure_still_admitted_by_strict_policy_unchanged(sb_env):
     root = project(sb_env, PLAIN)
     ctx = context(root, STRICT)
@@ -617,22 +724,26 @@ def test_experiments_endpoint_exposes_only_the_boolean_projection(sb_env):
     assert client.get("/api/experiments").get_json() == {
         ac.EXPERIMENT: True,
         "answer_blocks": True,
+        "origin_projects": True,  # conftest 打开
     }
     config.save({**config._defaults()})  # 没写：默认开
     assert client.get("/api/experiments").get_json() == {
         ac.EXPERIMENT: True,
         "answer_blocks": True,
+        "origin_projects": True,  # conftest 打开
     }
     for value in ("false", 0):
         config.save({**config._defaults(), "experiments": {ac.EXPERIMENT: value}})
         assert client.get("/api/experiments").get_json() == {
             ac.EXPERIMENT: True,
             "answer_blocks": True,
+            "origin_projects": True,  # conftest 打开
         }
     config.save({**config._defaults(), "experiments": {ac.EXPERIMENT: False}})
     assert client.get("/api/experiments").get_json() == {
         ac.EXPERIMENT: False,
         "answer_blocks": True,
+        "origin_projects": True,  # conftest 打开
     }
 
 
@@ -1026,7 +1137,23 @@ def test_redraw_snapshot_is_saved_only_for_the_displayed_reconstruction(
     for pid in list(m.PROJECTS):
         m.close_project(pid, wait=True)
     client = opened(root)
-    monkeypatch.setattr(m, "_serialize_figure_with_worker", lambda *a, **k: pytest.fail("rerun"))
+    # 补可编辑文字只借用还开着的图（两层都带 `existing_only`），照常放行；重开后没有图开着，必须空手而回
+    real_worker, real_draw = m._engine_worker, m._serialize_figure_with_worker
+
+    def only_existing(real, empty):
+        def call(*a, **k):
+            if not k.get("existing_only"):
+                pytest.fail("rerun")
+            got = real(*a, **k)
+            assert empty(got)
+            return got
+
+        return call
+
+    monkeypatch.setattr(m, "_engine_worker", only_existing(real_worker, lambda got: got[0] is None))
+    monkeypatch.setattr(
+        m, "_serialize_figure_with_worker", only_existing(real_draw, lambda got: got is None)
+    )
     # A missing source during a later autosave must not destroy the valid
     # explicit reference. Actual export still has to recheck the disk bytes.
     moved = (root / "same.png").rename(root / "away.png")

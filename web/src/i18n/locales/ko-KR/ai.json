@@ -1,4 +1,13 @@
 {
+  "exported": {
+    "listSep": ", ",
+    "files": "{{files}} 내보냄",
+    "location": "저장 위치",
+    "failed": "{{formats}} 형식을 내보내지 못했습니다",
+    "issues": "내보내기 전 검사에서 {{count}}가지 유형의 문제를 발견했습니다",
+    "unsaved": "저장된 버전을 내보냈습니다. 저장하지 않은 변경 사항은 포함되지 않습니다",
+    "revealFailed": "파일 관리자에서 표시할 수 없습니다. 파일 위치: {{path}}"
+  },
   "chip": {
     "adjustFontSize": "글꼴 크기 조정",
     "adjustMarkerSize": "마커 크기 조정",
@@ -91,6 +100,9 @@
       "runSettingsChangedExported": "실행 인수 변경, 파일 내보냄",
       "changed": "변경됨",
       "unchanged": "변경 없음",
+      "layoutChanged": "레이아웃 변경됨",
+      "runSettingsChanged": "실행 인수 변경됨",
+      "exported": "파일 내보냄",
       "reviewShared": "검토 링크 생성",
       "reviewUpdated": "검토 링크 업데이트",
       "replySent": "답글 전송",
@@ -257,6 +269,9 @@
     "doneRunSettingsExported": "완료: 실행 인수를 변경하고 파일을 내보냈습니다",
     "doneChanged": "변경 사항을 스크립트에 저장했습니다.",
     "doneNoChange": "완료됨. 스크립트는 변경되지 않음",
+    "doneLayout": "완료되었으며 레이아웃이 변경되었습니다",
+    "doneRunSettings": "완료되었으며 실행 인수가 변경되었습니다",
+    "doneExported": "완료되었으며 파일을 내보냈습니다",
     "restoredNote": "아직 실행 중인 작업에 다시 연결했습니다. 이전 출력은 표시되지 않으며, 작업이 끝나면 결과가 나타납니다.",
     "reverted": "되돌렸습니다. 스크립트가 이전 상태로 돌아갔습니다.",
     "revertedStatus": "도우미의 변경 사항을 되돌렸습니다. 그림을 다시 만드는 중…",
@@ -303,6 +318,9 @@
     "aiChangedRefreshFailed": "도우미가 스크립트를 수정했지만 프로젝트를 새로 고칠 수 없습니다: {{reason}}. 편집 내용은 저장되었으며 Tavotto가 자동으로 다시 시도합니다.",
     "aiFailed": "도우미 작업 실패",
     "aiNoChange": "도우미 작업이 완료되었으며 스크립트는 변경되지 않았습니다",
+    "aiLayoutChanged": "도우미 작업이 완료되어 레이아웃이 변경되었습니다",
+    "aiRunSettingsChanged": "완료되었으며 실행 인수가 변경되었습니다",
+    "aiExported": "도우미가 {{dir}}(으)로 내보냈습니다",
     "aiSuperseded": "이 요청은 수정된 새 요청으로 대체되어 실행되지 않습니다.",
     "aiTaskFailedChanged": "도우미가 스크립트를 수정했지만 검사를 통과하지 못했습니다. 되돌릴 수 있습니다.",
     "aiTaskPartial": "도우미가 스크립트를 수정했으나 일부 검사를 완료하지 못했습니다",
@@ -996,6 +1014,7 @@
         "label": "데이터 파일 작업",
         "open": "열기",
         "add": "선택 항목에 추가",
+        "addAll": "선택 항목에 모두 추가",
         "remove": "선택 항목에서 제거"
       }
     },
@@ -1116,6 +1135,7 @@
       "errColumn": "오차 막대는 “{{column}}” 열의 값 사용",
       "errMissing": "값이 하나뿐인 위치 {{count}}곳은 오차 막대를 계산할 수 없음",
       "errMissingOne": "“{{label}}” 항목은 값이 하나뿐이라 오차 막대를 계산할 수 없음",
+      "unitMeans": "평균과 오차는 ‘{{column}}’의 대상 {{n}}개로 계산하며 각 대상의 가중치는 같음",
       "bandMissing": "값이 하나뿐인 위치 {{count}}곳은 오차 범위 띠를 계산할 수 없음",
       "bandMissingOne": "“{{label}}” 항목은 값이 하나뿐이라 오차 범위 띠를 계산할 수 없음",
       "listJoin": ", ",
@@ -1395,7 +1415,17 @@
       "tuneSample": "가",
       "tuneDown": "줄이기",
       "tuneUp": "늘리기",
-      "sketch": { "linear": "선형", "log": "로그", "data": "원자료", "errBar": "오차 막대", "errBand": "오차 띠", "errPoints": "원자료 점", "sigBracket": "괄호와 별표", "sigStars": "별표만", "sigP": "정확한 p 값" },
+      "sketch": {
+        "linear": "선형",
+        "log": "로그",
+        "data": "원자료",
+        "errBar": "오차 막대",
+        "errBand": "오차 띠",
+        "errPoints": "원자료 점",
+        "sigBracket": "괄호와 별표",
+        "sigStars": "별표만",
+        "sigP": "정확한 p 값"
+      },
       "vision": {
         "normal": "일반 색각",
         "deutan": "녹색약",

@@ -40,7 +40,7 @@ export function scriptedBitmapPanels(
  * 画布上给不给「用脚本重画」角标（T-005）：画布此刻显示的是磁盘上的**位图原件**，而它有脚本能重画。
  *
  * 两种：还没采用、没动过的 PNG 源图；来源驱动采用过、零编辑、仍显示原像素的（`showsRedraw` 没开）。
- * 另有 PDF 原件：零编辑、且原件的字体事实（`facts`，后端只读文件得出）说它用了 Type 3 或有缺字。
+ * 另有 PDF 原件：零编辑、且原件的字体事实（`facts`，后端只读文件得出）说它用了 Type 3、有缺字或字体没嵌入。
  * 精确采用 / 换成矢量主文件 / 带编辑的面板显示的已是引擎图，不给。只读文档，不读文件、不执行任何东西
  * （打开项目零执行，ADR 0013 §6）。历史版本（`figureOrigin`）按它自己的执行重画，不给。
  */
@@ -79,10 +79,11 @@ export function pdfRedrawPanels(objects: readonly CanvasObject[]): PanelObject[]
   return objects.filter((o): o is PanelObject => o.type === 'panel' && pdfRedrawCandidate(o))
 }
 
-/** 原件的字体问题（角标文案键，workspace:panelBadge.*）：缺字压过 Type 3（缺字是看得见的错，Type 3 只是不好改） */
-export function pdfFontProblem(facts?: PanelFontFacts): 'pdfMissingGlyphs' | 'pdfType3' | null {
+/** 原件的字体问题：缺字、没嵌入压过 Type 3（前两样是看得见的错，Type 3 只是不好改） */
+export function pdfFontProblem(facts?: PanelFontFacts): 'pdfMissingGlyphs' | 'pdfNotEmbedded' | 'pdfType3' | null {
   if (!facts?.readable) return null
   if (facts.missing_glyphs) return 'pdfMissingGlyphs'
+  if (facts.not_embedded) return 'pdfNotEmbedded'
   if (facts.type3) return 'pdfType3'
   return null
 }

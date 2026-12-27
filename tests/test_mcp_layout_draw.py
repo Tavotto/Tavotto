@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import base64
 import io
+import json
+import logging
 import sys
 from pathlib import Path
 
@@ -14,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "codex-plugin" / "mcp"))
 
 from tavotto.engine import (  # noqa: E402
+    agentobjects,
     changeplan,
     documents,
     drawhost,
@@ -186,6 +189,30 @@ def test_the_preview_has_no_black_edge(pro, project):  # noqa: F811
     assert min(img.crop((0, img.height - 1, img.width, img.height)).tobytes()) > 200
 
 
+def test_the_unnamed_group_placeholder_never_reaches_the_host(pro, project, caplog):  # noqa: F811
+    """无名组在组链里的占位是控制字符（XML 里非法）：回包、写盘的排版、稿子、日志里都不许出现。"""
+    caplog.set_level(logging.DEBUG)
+    loose = (
+        '<svg viewBox="0 0 180 120"><g><circle cx="20" cy="20" r="4"/>'
+        '<circle cx="34" cy="20" r="4"/></g></svg>'
+    )
+    # 坐标越界走错误说明那条路，也要干净
+    bad = loose.replace('cx="34"', 'cx="1e9"')
+    replies = [_plan(project, page_mm=[180, 120], svg=bad)]
+    replies.append(_plan(project, page_mm=[180, 120], svg=loose))
+    replies.append(_apply(project, replies[-1]["structuredContent"]))
+    written = _file(project).read_text(encoding="utf-8")
+    assert not replies[0]["structuredContent"]["ok"]
+    objs = la.open_layout(project, "机理图").doc["canvases"][0]["objects"]
+    assert len(objs) == 2 and objs[0]["groupId"] == objs[1]["groupId"]
+    assert all("groupNames" not in o for o in objs)
+    draft = changeplan.svgrevise.write(objs, {"w": 180, "h": 120})
+    said = json.dumps(replies, ensure_ascii=False) + written + draft + caplog.text
+    mark = agentobjects.UNNAMED_GROUP
+    for form in (mark, json.dumps(mark)[1:-1], repr(mark)[1:-1]):
+        assert form not in said
+
+
 def test_mechanism_relation_preview_distinguishes_association_from_causation(pro, project):  # noqa: F811
     """宿主拿到的结构化与纯文字提示、修正后的结果，以及重新打开的原生对象。"""
     guide = _plan(project)["structuredContent"]["guide"]
@@ -216,3 +243,24 @@ def test_mechanism_relation_preview_distinguishes_association_from_causation(pro
     assert len(objects) == 3
     assert all("data-link" not in item and "symbol" not in item for item in objects)
     assert objects[-1]["headEnd"] == "none"
+
+
+def test_plot_new_arrows_on_the_backdrop_the_preview_will_actually_use(pro, project):  # noqa: F811
+    backdrop = (
+        "<svg viewBox='0 0 180 120'><rect x='10' y='10' width='160' height='92' "
+        "fill='#344e57'/></svg>"
+    )
+    plan = _plan(project, svg=backdrop)["structuredContent"]
+    assert plan["ok"] and _apply(project, plan)["structuredContent"]["written"]
+    before = la.open_layout(project, "机理图").doc
+    body = (
+        "<svg viewBox='0 0 180 120'><g id='Counterion'>"
+        "<path d='M20 40H91' fill='none' stroke='#365e5b' stroke-width='.5'/>"
+        "<path d='M91 39.15L93 40L91 40.85Z' fill='#365e5b'/></g></svg>"
+    )
+    first = _plan(project, svg=body)["structuredContent"]
+    assert first["ok"] and first["objects_added"] == 1
+    assert any("Counterion" in s and "对比" in s for s in first["findings"])
+    fixed = _plan(project, svg=body.replace("#365e5b", "#dbebe4"))["structuredContent"]
+    assert fixed["ok"] and not fixed["findings"]
+    assert before == la.open_layout(project, "机理图").doc

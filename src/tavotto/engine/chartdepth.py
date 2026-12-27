@@ -3,23 +3,26 @@
 import math
 
 import numpy as np
+from matplotlib import cbook
 from matplotlib.artist import Artist
 from matplotlib.axes import Axes
 from matplotlib.collections import LineCollection, PolyCollection
 from matplotlib.lines import Line2D
-from matplotlib.patches import Polygon
+from matplotlib.patches import PathPatch, Polygon
 from matplotlib.path import Path
 from matplotlib.text import Text
+from matplotlib.textpath import TextToPath
 from matplotlib.transforms import (
     Affine2D,
     Bbox,
+    IdentityTransform,
     ScaledTranslation,
     Transform,
     TransformedBbox,
     offset_copy,
 )
 
-from . import chartlooks, chartmodel
+from . import chartlooks, chartmodel, chartplanetext, mixedtext, pathgeom
 
 
 def place(artist, ax, projection, level, *, ordinate=None):
@@ -258,6 +261,161 @@ class DepthWalls(Artist):
             renderer.close_group("depth_walls")
 
 
+class _ProjectedRenderer:
+    """收下一段文字按平面画法发出的全部落笔，过同一个仿射变换后记着。
+
+    字（含逐段文字、上下标、公式、多行）取成轮廓，下划线走 `draw_path`，落点都经 `floor`；
+    其余调用原样交给真渲染器。成组与出图由 `FloorText` 做。
+    """
+
+    def __init__(self, real, floor):
+        self.real, self.floor = real, floor
+        self.ink, self.lines = [], []
+
+    def __getattr__(self, name):
+        return getattr(self.real, name)
+
+    def open_group(self, name, gid=None):
+        pass
+
+    def close_group(self, name):
+        pass
+
+    def _glyphs(self, gc, x, y, s, prop, angle, ismath=False, mtext=None):
+        if ismath:
+            layout = TextToPath()
+            vertices, codes = layout.get_text_path(prop.copy(), s, ismath=ismath)
+            glyphs = Affine2D().scale(prop.get_size_in_points() / layout.FONT_SCALE)
+            glyphs = glyphs.transform_path(Path(np.asarray(vertices).reshape(-1, 2), codes))
+        else:
+            glyphs, _ = chartplanetext._line(s, prop.copy())
+        if not len(glyphs.vertices):
+            return
+        if self.real.flipy():
+            y = self.real.get_canvas_width_height()[1] - y
+        flat = (
+            Affine2D().scale(self.real.points_to_pixels(1)).rotate_deg(angle or 0).translate(x, y)
+        )
+        path = (flat + self.floor).transform_path(glyphs)
+        key = gc.get_rgb(), gc.get_alpha() if gc.get_forced_alpha() else None
+        if not self.ink or self.ink[-1][0] != key:
+            self.ink.append((key, []))
+        self.ink[-1][1].append(path)
+
+    # 汉字与公式混排的行照常分段（`mixedtext` 只包了 matplotlib 自己的渲染器类）。
+    draw_text = mixedtext._draw_with(_glyphs)  # noqa: SLF001
+
+    def draw_path(self, gc, path, transform, rgbFace=None):
+        pen = self.real.new_gc()
+        pen.copy_properties(gc)
+        self.lines.append((pen, (transform + self.floor).transform_path(path), rgbFace))
+
+
+class FloorText(Text):
+    """A label lying in the waterfall floor, spanned by the horizontal and the depth axis.
+
+    Tick labels read horizontally with their upright strokes along the depth axis.
+    The title reads along the depth axis with its upright strokes horizontal. It stays
+    one editable Text; its glyphs and underlines are sheared by one transform, the
+    background stays an upright box around them, and that ink is also what gets measured.
+    """
+
+    #: 读方（manifest）据此知道 `get_window_extent` 已是画出来的墨迹范围，不再按平面排版修框。
+    tavotto_projected = True
+
+    def lay_on(self, ax, projection, *, centre=None):
+        """``centre`` marks a title and places its middle from the anchor, in page fractions.
+
+        在装好别的画法（逐段样式）之后调用：投影包在它外面，哪种画法都经过。
+        """
+        self._floor = ax, projection["offset"], centre
+        if centre:
+            self.set_ha("center")
+            self.set_va("center")
+        self._flat_draw = self.draw
+        self.draw = self._draw_projected
+
+    def _floor_map(self):
+        ax, (dx, dy), centre = self._floor
+        here, there = ax.transAxes.transform(((0, 0), (-dx, -dy)))
+        run, rise = (there - here) / np.hypot(*(there - here))
+        turn = math.radians(self.get_rotation())
+        # Columns are the images of the glyph's own right and up unit vectors.
+        if centre:
+            theta = math.atan2(rise, run)
+            floor = Affine2D.from_values(run, rise, -1, 0, 0, 0).rotate(turn - theta)
+        else:
+            floor = Affine2D.from_values(1, 0, run, rise, 0, 0)
+        anchor = self.get_transform().transform(self.get_unitless_position())
+        to = anchor
+        if centre:
+            to = anchor + np.multiply(centre, self.figure.bbox.size) * (1, -1)
+        return Affine2D().translate(*-anchor).rotate(-turn) + floor + Affine2D().translate(*to)
+
+    def _through_floor(self, renderer):
+        """按平面画法画一遍、逐笔投到底面。回 ``(背景框, 字形, 线)``，尚未出图。
+
+        背景框不跟着字斜：原生 Origin 2027 画的是套住投影后字形的正矩形。
+        """
+        projected = _ProjectedRenderer(renderer, self._floor_map())
+        patch = self.get_bbox_patch()
+        # 描边只加在投影后的字形上，底框另画：平面画法里两样都摘掉。
+        with cbook._setattr_cm(self, _path_effects=[], _bbox_patch=None):
+            self._flat_draw(projected)
+        self._renderer = renderer
+        inks = [(key, Path.make_compound_path(*paths)) for key, paths in projected.ink]
+        if patch is None or not patch.get_visible() or not inks:
+            patch = None
+        else:
+            around = Bbox.union([path.get_extents() for _, path in inks])
+            patch.set_bounds(*around.bounds)
+            patch.set_transform(IdentityTransform())
+            patch.set_mutation_scale(renderer.points_to_pixels(self.get_size()))
+        return patch, inks, projected.lines
+
+    def _draw_projected(self, renderer):
+        if not self.get_visible() or not self.get_text():
+            return
+        patch, inks, lines = self._through_floor(renderer)
+        renderer.open_group("text", gid=self.get_gid())
+        if patch is not None:
+            patch.draw(renderer)
+        for (color, alpha), path in inks:
+            ink = PathPatch(
+                path,
+                transform=IdentityTransform(),
+                linewidth=0,
+                facecolor=color,
+                alpha=alpha,
+                path_effects=self.get_path_effects(),
+            )
+            ink.set_figure(self.figure)
+            ink.set_clip_on(False)
+            ink.draw(renderer)
+        for pen, path, face in lines:
+            renderer.draw_path(pen, path, IdentityTransform(), face)
+        renderer.close_group("text")
+        self.stale = False
+
+    def get_window_extent(self, renderer=None, dpi=None):
+        if not self.get_visible():
+            return Bbox.unit()
+        fig = pathgeom.root_figure(self.figure)
+        with cbook._setattr_cm(fig, dpi=fig.dpi if dpi is None else dpi):
+            renderer = renderer or self._renderer or fig._get_renderer()
+            stale = self.stale
+            patch, inks, lines = self._through_floor(renderer)
+            extents = [path.get_extents() for _, path in inks]
+            extents += [path.get_extents() for _, path, _ in lines]
+            if patch is not None:
+                extents.append(patch.get_path().get_extents(patch.get_transform()))
+            self.stale = stale
+            if extents:
+                return Bbox.union(extents)
+            x, y = self.get_transform().transform(self.get_unitless_position())
+            return Bbox.from_bounds(x, y, 0, 0)
+
+
 class DepthEdges(Artist):
     """Projected axis edges and tick labels, attached to the same live XY frame."""
 
@@ -295,7 +453,7 @@ class DepthEdges(Artist):
                     )
                     self.parts.append(line)
                 if size := edge["label_size"]:
-                    label = Text(
+                    label = (FloorText if spec.get("labels_in_plane") else Text)(
                         tx,
                         ty,
                         format(value, ".12g"),
@@ -304,11 +462,17 @@ class DepthEdges(Artist):
                         ha="left" if sign > 0 else "right",
                         va="center",
                     )
+                    right, up = arm + sign * 3 / scale, 0
+                    if shift := edge.get("label_shift_em"):
+                        # 有来源偏移时按平面纵轴数字的规则摆，再叠加偏移。
+                        right = sign * 1.75 * edge["length"] / scale + shift[0] * size / scale
+                        up = (shift[1] - 0.30) * size / scale
+                        label.set_va("baseline")
                     label.set_transform(
-                        offset_copy(
-                            ax.transAxes, fig=ax.figure, x=arm + sign * 3 / scale, units="points"
-                        )
+                        offset_copy(ax.transAxes, fig=ax.figure, x=right, y=up, units="points")
                     )
+                    if spec.get("labels_in_plane"):
+                        label.lay_on(ax, spec)
                     self.parts.append(label)
         for part in self.parts:
             part.set_figure(ax.figure)

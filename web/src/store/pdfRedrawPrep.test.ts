@@ -23,7 +23,7 @@ vi.mock('@/lib/api', async (original) => ({
 vi.mock('./styleWork', () => ({ hasPendingStyleWork: () => false }))
 
 const facts = (extra: Partial<PanelFontFacts> = {}): PanelFontFacts =>
-  ({ id: 'plot.pdf', readable: true, type3: false, missing_glyphs: false, ...extra })
+  ({ id: 'plot.pdf', readable: true, type3: false, missing_glyphs: false, not_embedded: false, ...extra })
 const pdf = (extra: Partial<PanelObject> = {}): PanelObject => ({
   id: 'p', type: 'panel', fileId: 'plot.pdf', fileKind: 'pdf', script: 'figure.py', figureFrame: 1,
   nativeW: 120, nativeH: 80, x: 10, y: 10, w: 60, h: 40, overrides: [], ...extra,
@@ -94,6 +94,11 @@ describe('prepareScriptedPdfOriginalsForRedraw', () => {
 
   it('缺字同样重画', async () => {
     fetchFacts.mockResolvedValue(facts({ missing_glyphs: true }))
+    expect(await prepareScriptedPdfOriginalsForRedraw(['p'])).toEqual({ p: 'redrawn' })
+  })
+
+  it('字体没嵌入（脚本开着 use14corefonts）同样重画', async () => {
+    fetchFacts.mockResolvedValue(facts({ not_embedded: true }))
     expect(await prepareScriptedPdfOriginalsForRedraw(['p'])).toEqual({ p: 'redrawn' })
   })
 

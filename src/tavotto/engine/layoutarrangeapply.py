@@ -16,6 +16,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import logging
 import random
 import re
 import string
@@ -33,8 +34,10 @@ from . import (
     quicklayout,
 )
 
+LOG = logging.getLogger(__name__)
+
 #: 外扩多少 mm 内的旧序号标签算「这张图的」（与前端 `applyPlanToDoc` 同一个数）
-LABEL_NEAR_MM = 5.0
+LABEL_NEAR_MM = quicklayout.LABEL_NEAR_MM
 #: 方案复述里最多列多少行（体积）
 MAX_ECHO_LINES = 12
 _SUB_LABEL = re.compile(r"^\([a-z]\)$", re.IGNORECASE)
@@ -277,12 +280,20 @@ def apply_plan_to_canvas(
         if isinstance(o, dict) and o.get("type") == "panel" and o.get("id") in labelled
     ]
 
-    def near(x: float, y: float) -> bool:
+    placed = {p["key"] for p in res.get("panels") or []}
+    others = [_box_of(o) for o in layoutdigest.figure_panels(canvas) if o.get("id") not in placed]
+
+    def within(x: float, y: float, boxes: list, pad: float) -> bool:
         return any(
-            bx - LABEL_NEAR_MM <= x <= bx + bw + LABEL_NEAR_MM
-            and by - LABEL_NEAR_MM <= y <= by + bh + LABEL_NEAR_MM
-            for bx, by, bw, bh in before
+            bx - pad <= x <= bx + bw + pad and by - pad <= y <= by + bh + pad
+            for bx, by, bw, bh in boxes
         )
+
+    def near(x: float, y: float) -> bool:
+        # 落在没参与排版的图里的序号是那张图的，不因为挨得近就换掉
+        if within(x, y, others, 0) and not within(x, y, before, 0):
+            return False
+        return within(x, y, before, LABEL_NEAR_MM)
 
     objects[:] = [
         o
@@ -321,7 +332,9 @@ def apply_plan_to_canvas(
     family = sub_label_family(canvas) if res.get("labels") else None
     spec = _spec_of_binding(canvas.get("profile")) if res.get("labels") else None
     for i, lab in enumerate(res.get("labels") or []):
-        objects.append(make_sub_label(i, lab["x"], lab["y"], make_id(taken), family, spec))
+        objects.append(
+            make_sub_label(lab.get("index", i), lab["x"], lab["y"], make_id(taken), family, spec)
+        )
     page = canvas.setdefault("page", {})
     margin = page.get("margin") or 0
     need_w, need_h = float(res["page"]["w"]), float(res["page"]["h"])
@@ -366,6 +379,19 @@ def intent_by_id(intent: dict | None, refs: dict[str, str]) -> dict | None:
     return out
 
 
+def _letters_in(panel: dict, render_for: Callable) -> list[int]:
+    """不参与排版的图里脚本自带的序号；渲不了 = 当它没有，不为此拦下整次排版。"""
+    try:
+        got = render_for(panel)
+        if got is None:
+            return []
+        resp = got[1](list(panel.get("overrides") or []))
+        return quicklayout.own_letters(resp.get("manifest"))
+    except Exception:  # noqa: BLE001 — 见上
+        LOG.info("读不到固定图自带的序号", exc_info=True)
+        return []
+
+
 def solve(
     canvas: dict,
     scope: list[str],
@@ -383,13 +409,15 @@ def solve(
     if not quicklayout.licensed():  # 没有授权先拒：不为一个注定不写的方案起 worker
         raise ArrangeApplyError("not_licensed")
     in_scope = set(scope)
-    panels, fixed = [], []
+    panels, fixed, others = [], [], []
     for o in layoutdigest.figure_panels(canvas):
         if o.get("id") not in in_scope:
+            others.append(o)
             continue
         got = render_for(o) if solvable(o, True) else None
         if got is None:
             fixed.append({"key": o["id"], "box": _box_of(o)})
+            others.append(o)
             continue
         rel_id, render = got
         panels.append(
@@ -403,6 +431,14 @@ def solve(
         )
     if len(panels) < 2:
         raise ArrangeApplyError("too_few")
+    # 不参与排版的图（锁定、不在范围里）已经用掉的字母：只读它们，不改
+    letters = [{"box": _box_of(o), "letters": _letters_in(o, render_for)} for o in others]
+    texts = [
+        {"text": o["text"], "x": float(o.get("x", 0)), "y": float(o.get("y", 0))}
+        for o in canvas.get("objects") or []
+        if is_sub_label(o) and not o.get("hidden")
+    ]
+    used = quicklayout.used_letters([list(p.box) for p in panels], letters, texts)
     pg = canvas.get("page") or {}
     try:
         return quicklayout.plan(
@@ -423,6 +459,7 @@ def solve(
             intent=intent,
             pro_api=pro_api,
             pro_caps=pro_caps,
+            taken=used,
         )
     except quicklayout.QuickLayoutError as exc:
         raise ArrangeApplyError(exc.code, str(exc), exc.why) from exc
