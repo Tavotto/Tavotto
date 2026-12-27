@@ -2590,6 +2590,15 @@ def test_a_failed_rewrite_keeps_the_previous_kept_text(tmp_path, monkeypatch, re
     assert svgtextstore.get(lambda: store, b"one") == b"<svg>1</svg>"
 
 
+def test_a_kept_text_path_is_never_longer_than_its_archived_outline(tmp_path):
+    """Windows 默认路径上限 260：存档的轮廓版写得下的项目文件夹，旁存件也必须写得下。"""
+    store = _text_store(tmp_path, b"one")
+    svgtextstore.put(store, b"one", b"<svg>1</svg>")
+    (kept,) = (tmp_path / svgtextstore.DIRNAME).iterdir()
+    (blob,) = (store / "blobs").iterdir()
+    assert len(str(kept)) <= len(str(blob))
+
+
 def test_two_writers_share_one_budget(tmp_path, monkeypatch):
     """清点与写入在同一把锁里：第二个写入方等第一个写完才清点，总量不会一起超。"""
     import threading
@@ -2655,7 +2664,7 @@ def test_an_unsafe_kept_text_is_ignored_even_when_its_name_matches(project):
     hostile = (
         b'<svg xmlns="http://www.w3.org/2000/svg"><script>x</script><text>Source title</text></svg>'
     )
-    name = kept.name.split(".")[0] + "." + hashlib.sha256(hostile).hexdigest() + ".svg"
+    name = kept.name.split(".")[0] + "." + hashlib.sha256(hostile).hexdigest()[:16] + ".svg"
     kept.unlink()
     (kept.parent / name).write_bytes(hostile)
     pool.shutdown_all(figures_dir=str(root), wait=True)
