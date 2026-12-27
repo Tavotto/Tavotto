@@ -784,6 +784,10 @@ def test_archived_scatter_group_keeps_live_cells_and_pens(
     )
     upgrade = reply.get_json()["params"]
     assert upgrade.get("reset_legend_anchors", []) == ([] if dragged else ["axes_0.legend"])
+    # A released inherited anchor follows the file; the user's drag and pens do not.
+    listed = {(p["gid"], p["prop"]) for p in upgrade["original"]}
+    assert (("axes_0.legend", "loc_frac") in listed) is not dragged
+    assert not listed & {("axes_0.lines_1", "color"), ("axes_0.lines_1", "markersize")}
     assert upgrade["patches"] and all(
         p["gid"].startswith("axes_0.legend") for p in upgrade["patches"]
     )

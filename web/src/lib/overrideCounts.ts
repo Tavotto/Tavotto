@@ -128,8 +128,9 @@ export function isFontPartEdited(
 
 /**
  * 存工程副本前的预览改了哪些地址，来源样式跟着改哪些：只有「原图现在长这样」的那几条。
- * 按 (gid, prop) 逐条判断——预览前与来源相同（用户没改过），并且新值就是原图读出来的值
- * （`original`，后端给）或这条被撤掉。用户改过的值取了近似、由用户修改推算出的值都仍算用户修改。
+ * 按 (gid, prop) 逐条判断——预览前与来源相同（用户没改过），并且后端在 `original` 里点名这一条
+ * （新值读自原图，或撤掉的是继承下来、用户没动过的值）。没点名的一律不跟：用户改过的值取了近似、
+ * 由用户修改推算出的值都仍算修改，宁可多算一处，也不能丢掉「恢复」。
  */
 export function followedSource(
   source: readonly PanelOverride[],
@@ -142,7 +143,7 @@ export function followedSource(
   const from = effectiveByKey(source)
   const native = new Set(original.map(keyOf))
   const changed = [...new Map([...was, ...is])].filter(([key]) =>
-    !sameValue(was.get(key), is.get(key)) && sameValue(was.get(key), from.get(key)) && (!is.has(key) || native.has(key)),
+    !sameValue(was.get(key), is.get(key)) && sameValue(was.get(key), from.get(key)) && native.has(key),
   )
   const hit = new Set(changed.map(([key]) => key))
   return [

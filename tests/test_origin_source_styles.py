@@ -127,3 +127,84 @@ def test_values_an_older_panel_lacks_are_listed_as_the_projects_own(project, mon
     listed = {(p["gid"], p["prop"]) for p in params["original"]}
     assert ("axes_0.legend", "handletextpad") in listed
     assert (color["gid"], color["prop"]) not in listed
+
+
+def test_older_literal_captions_are_listed_but_the_edit_is_not(project, monkeypatch):  # noqa: F811
+    from tavotto.engine import originchart, origintext, originwrite
+
+    client, _root = project
+    data = (ORIGIN / "originlab" / "XXXYPlots.opju").read_bytes()
+    fields: dict = {}
+    _, _, original, _ = originchart.import_page(
+        data, dict(tavotto="t", numpy="n", matplotlib="m"), fields=fields
+    )
+    caption = dict(gid="axes_0.xlabel", prop="text", value=r"\g(\i(n)) / cm\+(-1)")
+    data = originwrite.prepare(data, fields, {}, original, [*original, caption])
+    with monkeypatch.context() as old:
+        old.setattr(origintext, "inline_caption", lambda *_: None)
+        asset = _import(client, "old.opju", data)
+    color = dict(gid="axes_0.lines_0", prop="color", value="#7744AB")
+    refused = _refused_save(client, asset, [*asset["imported_chart"]["overrides"], color])
+    assert refused["code"] == "origin_copy_layer_captions"
+    listed = {(p["gid"], p["prop"]) for p in refused["params"]["original"]}
+    assert (caption["gid"], "text") in listed
+    assert (color["gid"], color["prop"]) not in listed
+
+
+def test_missing_axis_label_attributes_are_listed_as_the_projects_own(project, monkeypatch):  # noqa: F811
+    from tavotto.engine import originscaleaxis
+
+    client, _root = project
+    raw = (ORIGIN / "originlab" / "csunburst.opju").read_bytes()
+    with monkeypatch.context() as old:
+        old.setattr(originscaleaxis, "label_style", lambda _: {})
+        asset = _import(client, "old.opju", raw)
+    refused = _refused_save(client, asset, asset["imported_chart"]["overrides"])
+    assert refused["code"] == "origin_copy_axis_font"
+    assert refused["params"]["original"] == [dict(gid="axes_1.yticks", prop="weight")]
+
+
+def test_an_edit_snapping_back_to_the_native_value_is_not_listed(project):  # noqa: F811
+    client, _root = project
+    data = (ORIGIN / "originlab" / "CircularRadar.opju").read_bytes()
+    asset = _import(client, "radar.opju", data)
+    overrides = asset["imported_chart"]["overrides"]
+    size = next(p for p in overrides if (p["gid"], p["prop"]) == ("axes_0.xticks", "fontsize"))
+    edit = {**size, "value": size["value"] + 0.3}
+    refused = _refused_save(client, asset, [edit if p is size else p for p in overrides])
+    assert refused["code"] == "origin_copy_axis_font"
+    assert refused["params"]["patches"] == [size]
+    assert "original" not in refused["params"]
+
+
+def test_only_the_untouched_nominal_font_size_is_marked_as_the_sources():
+    from tavotto.engine import originaxisstyle
+    from tavotto.engine.patchspec import SourcePatch
+
+    size = dict(gid="axes_0.xticks", prop="fontsize", value=5)
+    fields = {(size["gid"], "fontsize"): ((0, 0), 0.5, "text_format")}
+    nominal = [{**size, "value": 10}]
+    [restored] = originaxisstyle.scaled_font_preview(fields, [size], nominal, nominal)
+    assert restored == size and isinstance(restored, SourcePatch)
+    edited = [{**size, "value": 5.001}]
+    [snapped] = originaxisstyle.scaled_font_preview(fields, [size], nominal, edited)
+    assert snapped == size and not isinstance(snapped, SourcePatch)
+
+
+def test_a_linked_frame_pen_taken_from_the_user_is_not_marked_as_the_sources():
+    from tavotto.engine import originmatrix
+    from tavotto.engine.patchspec import SourcePatch
+
+    def pens(width, top):
+        return [
+            dict(gid="axes_0", prop="spine_top", value=top),
+            dict(gid="axes_0", prop="spine_bottom_linewidth", value=width),
+            dict(gid="axes_0", prop="spine_top_linewidth", value=width),
+        ]
+
+    native = {"mirrored_axis_pens": {"x": {"source": "near"}}}
+    edits = pens(2, False)
+    edits[1]["value"] = 5
+    patches = originmatrix.restore_matrix_frame({}, native, pens(2, False), edits, pens(1, True))
+    marked = {p["prop"]: isinstance(p, SourcePatch) for p in patches}
+    assert marked == {"spine_top": True, "spine_top_linewidth": False}

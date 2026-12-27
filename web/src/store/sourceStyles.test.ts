@@ -41,8 +41,26 @@ describe('来源样式与用户修改', () => {
   it('预览给的原图值来源跟着走；用户自己改的别处不动，撤掉的没改项也跟着撤', () => {
     const before = [...SOURCE.slice(0, 2), o('b', 'fontsize', 20)]
     const after = [o('a', 'color', '#222222'), before[2]]
-    const next = followedSource(SOURCE, before, after, keys(after[0]))
+    const next = followedSource(SOURCE, before, after, keys(after[0], SOURCE[1]))
     expect(userEdits(after, next)).toEqual([before[2]])
+  })
+
+  it('没给名单就一条也不跟：撤掉的项仍算一处修改，恢复找得回', () => {
+    const after = [o('a', 'color', '#222222'), SOURCE[2]]
+    const next = followedSource(SOURCE, SOURCE, after, [])
+    expect(next).toEqual(SOURCE)
+    expect(userEdits(after, next)).toEqual([after[0], SOURCE[1]])
+    expect(restoredOverrides(after, next, userEdits(after, next))).toEqual(SOURCE)
+  })
+
+  it('带图表更新的预览混入按用户修改算出来的值：撤项与补值照名单跟，算出来的仍是修改', () => {
+    // 图表更新那条路：先撤掉继承的旧值，再写进补丁，一次算出来源
+    const before = [SOURCE[0], SOURCE[1], o('b', 'fontsize', 13.7)]
+    const after = [o('a', 'color', '#222222'), o('b', 'fontsize', 14), o('c', 'linewidth', 20)]
+    const next = followedSource(SOURCE, before, after, keys(after[0], SOURCE[1]))
+    expect(next).toEqual([SOURCE[2], after[0]])
+    expect(userEdits(after, next)).toEqual([after[1], after[2]])
+    expect(restoredOverrides(after, next, userEdits(after, next))).toEqual([SOURCE[2], after[0]])
   })
 
   it('同一次预览里改过的项与没改过的项分开算', () => {
