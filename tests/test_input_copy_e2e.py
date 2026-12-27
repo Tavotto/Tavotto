@@ -13,7 +13,8 @@ import pytest
 from support import nativekit
 from test_execution_fallback_e2e import ENV, SESSIONS, _create, _run, _settled, sidecar_app
 
-pytestmark = nativekit.needs_user_python
+# 用副本时这个脚本安全运行就跑完了，走不到「原生运行缺文件」；这里考不用副本的那条路（ADR 0255）
+pytestmark = [nativekit.needs_user_python, pytest.mark.no_project_copy]
 
 SCRIPT = (
     "import os\nfrom pathlib import Path\nimport matplotlib.pyplot as plt\n"

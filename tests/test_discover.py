@@ -342,7 +342,8 @@ def test_concurrent_registry_writes_do_not_share_a_temp_file(figs, monkeypatch):
     real_replace = os.replace
 
     def spy(src, target):
-        seen.append(str(src))
+        if os.path.basename(target) == registry.registry_path(figs).name:  # 别的线程也在替换文件
+            seen.append(str(src))
         return real_replace(src, target)
 
     monkeypatch.setattr(os, "replace", spy)

@@ -126,6 +126,7 @@ def test_a_package_script_with_relative_imports_runs_and_keeps_its_identity(tmp_
     )
 
 
+@pytest.mark.no_project_copy
 def test_a_blocked_safe_run_falls_back_to_native_and_also_runs_as_a_module(tmp_path):
     proj, log = _package_project(tmp_path, BLOCKED_FIG)
     before = _snapshot(proj)
@@ -186,6 +187,7 @@ def test_the_relative_import_failure_is_still_reported_when_the_package_is_not_p
 
 
 @pytest.mark.parametrize("blocked", [False, True], ids=["safe", "fallback-native"])
+@pytest.mark.no_project_copy
 def test_a_project_folder_that_is_itself_a_package(tmp_path, blocked):
     """项目文件夹本身也是包（项目根有 `__init__.py`，维护者 2026-11-19 裁决：也支持）：按 `proj.plots.fig` 运行，
     `sys.path[0]` 是项目的上一级；safe 出图、safe 被拦回退 native 也出图，身份仍是 `plots/fig.py`，原文件不变。"""
