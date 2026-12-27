@@ -3192,9 +3192,10 @@ def _arrange_figure(
     if downscaled:
         a = quicklayoutfig.analyze(panel.manifest or {})
     main_set = {m.gid for m in a.mains}
-    # 列组按原图认一次、各轮不变；旧组件不认 `col_class`（没有回执）= 照旧列数相同就逐列对齐，验收也照旧
+    # 原来的列组只认一次。旧组件不认 `col_class` 时，列数相同就逐列对齐，验收也照旧。
+    original_classes = quicklayoutfig.column_classes(a, script_boxes)
     opposed = quicklayoutfig.opposing_columns(a, source_plots, needs)
-    classes = opposed or quicklayoutfig.column_classes(a, script_boxes)
+    classes = opposed or original_classes
     subrows = quicklayoutfig.find_subrows(a.mains)
     min_width: dict[str, float] = {}
     min_height: dict[str, float] = {}
@@ -3235,6 +3236,10 @@ def _arrange_figure(
     if sent_mode != "canvas":
         lh = 0.0
     for rnd in range(1, MAX_ROUNDS + 1):
+        if opposed and (min_width or min_height):
+            # 实测刻度拥挤后不再按疏密拆列。退回原列组，让同一列的其他行
+            # 一起为刻度留量；验收也不再要求参照图比相邻的重点图窄。
+            classes, opposed = original_classes, None
         refs = {m.gid: f"e{i + 1}" for i, m in enumerate(a.mains)}
         lab_refs = {lab.gid: f"l{i + 1}" for i, lab in enumerate(a.labels)}
         groups = {g: i for i, g in enumerate(dict.fromkeys(a.group_of[m.gid] for m in a.mains))}

@@ -1466,8 +1466,23 @@ def test_inner_measurement_can_request_more_room_without_changing_the_valid_fram
     assert "edge_clearance_mm" not in quicklayout._panel_input("p1", panel)
 
 
-def test_plain_grid_reports_minimum_width_after_measured_tick_overlap(licensed, monkeypatch):
+@pytest.mark.parametrize(("opposed", "existing"), [(False, False), (True, False), (True, True)])
+def test_plain_grid_reports_minimum_width_after_measured_tick_overlap(
+    licensed, monkeypatch, opposed, existing
+):
     p = _already_arranged()
+    if opposed:
+        # 下排重点在左，上排重点在右。上排的参照图需要更宽才能读清刻度。
+        levels = dict(axes_0=1, axes_1=5, axes_2=5, axes_3=1)
+        elements = p.manifest["elements"]
+        for i, e in enumerate(elements[1:]):
+            e["bbox"][3] = 0.3
+            elements.append({**e, "gid": f"axes_{i + 2}", "bbox": [0.12 + i * 0.5, 0.6, 0.3, 0.3]})
+        monkeypatch.setattr(
+            quicklayout.layoutdemand,
+            "measure",
+            lambda *_: quicklayout.layoutdemand.Demand(axes=levels),
+        )
     labels = ("axes_0.xticklabels_1", "axes_0.xticklabels_2")
     for i, gid in enumerate(labels):
         p.manifest["elements"].append(
@@ -1475,11 +1490,11 @@ def test_plain_grid_reports_minimum_width_after_measured_tick_overlap(licensed, 
         )
     seen = []
     overlap = {(quicklayout.interference.CHECK_TEXT_OVERLAP, labels): 1.0}
-    monkeypatch.setattr(quicklayout, "_clashes", lambda _: overlap if seen else {})
+    monkeypatch.setattr(quicklayout, "_clashes", lambda _: overlap if existing or seen else {})
 
     def solver(payload):
         seen.append(payload)
-        if len(seen) > 1:
+        if existing or len(seen) > 1:
             return {"ops": [], "error": "page_too_small"}
         ops = [{"op": "figure.size", "ref": "f", "w": 90, "h": 178}]
         for ax in payload["axes"]:
@@ -1498,9 +1513,14 @@ def test_plain_grid_reports_minimum_width_after_measured_tick_overlap(licensed, 
             solver=solver,
             fix_spec=False,
         )
-    assert "min_width_mm" not in seen[0]["axes"][0]
-    assert seen[1]["axes"][0]["min_width_mm"] > 27
-    assert "min_width_mm" not in seen[1]["axes"][1]
+    assert len(seen) == (1 if existing else 2)
+    if not existing:
+        assert "min_width_mm" not in seen[0]["axes"][0]
+        if opposed:
+            assert [ax["col_class"] for ax in seen[0]["axes"]] == [1, 1, 0, 0]
+    assert seen[-1]["axes"][0]["min_width_mm"] > 27
+    assert all("min_width_mm" not in ax for ax in seen[-1]["axes"][1:])
+    assert len({ax["col_class"] for ax in seen[-1]["axes"]}) == 1
 
 
 @pytest.mark.parametrize("delta,expected", [(0.0, 2), (0.002, 3)])
