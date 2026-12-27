@@ -3773,3 +3773,29 @@ def test_the_next_job_reruns_after_a_change_between_jobs(project, monkeypatch, r
     body, _ = output(client, value)
     assert body["status"] == "done", body
     assert len(started) == 2 and not started[0].alive()
+
+
+def test_an_expiry_thread_that_cannot_start_leaves_no_parked_worker(project, roomy, monkeypatch):
+    client, root = project
+    first, _ = _two_stem_project(client, root)
+    real = threading.Thread.start
+
+    def start(thread):
+        if thread.name == "tavotto-oneshot-linger":
+            raise RuntimeError("can't start new thread")
+        real(thread)
+
+    monkeypatch.setattr(threading.Thread, "start", start)
+    started = _one_shot_spy(monkeypatch)
+    body, _ = output(
+        client,
+        spec(
+            first,
+            scope="original",
+            formats=("pdf", "svg"),
+            patches=[{"gid": "axes_0.lines_0", "prop": "color", "value": "red"}],
+        ),
+    )
+    assert body["status"] == "done", body
+    assert len(started) == 1 and not started[0].alive()
+    assert pool._parked is None and not m._REPLAY_LOCK.locked()

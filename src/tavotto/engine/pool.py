@@ -6611,7 +6611,12 @@ def park_one_shot(figures_dir: str, key: tuple, worker, stamp: dict | None, epoc
                     discard(worker)
                 return
 
-    threading.Thread(target=expire, name="tavotto-oneshot-linger", daemon=True).start()
+    try:
+        threading.Thread(target=expire, name="tavotto-oneshot-linger", daemon=True).start()
+    except RuntimeError as exc:  # 进程起不了新线程：没人看到期就不许留；导出本身已经成了
+        LOG.warning("闲置一次性会话的到期线程起不来，当场关掉: %s", exc)
+        if _unpark(entry) is not None:
+            discard(worker)
 
 
 def take_parked(key: tuple) -> tuple | None:
