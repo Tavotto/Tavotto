@@ -264,14 +264,24 @@ export function arrangedLayoutOf(res: Extract<QuickLayoutResponse, { ok: true }>
   }
 }
 
+/** 要点名的那张偏小的图；两条建议（加宽画布、减少每行图数）都做不到时不提 */
+function smallPlot(res: Extract<QuickLayoutResponse, { ok: true }>): { figure: PanelObject; wider: boolean } | undefined {
+  const o = useDocumentStore.getState().doc.objects.find((x) => x.id === res.small_plot_ref)
+  if (o?.type !== 'panel') return undefined
+  // 规范里还有比这一页更宽的栏位，才建议加宽画布
+  const wider = pageColumnsOf(currentSpec()).some((c) => c.w > res.page.w + 0.1)
+  const g = res.grid
+  const perRow = g ? (g.per_row?.length ? Math.max(...g.per_row) : g.cols) : 1
+  return wider || perRow > 1 ? { figure: o, wider } : undefined
+}
+
 function sizeAdvice(res: Extract<QuickLayoutResponse, { ok: true }>): string | undefined {
   const limit = res.height_advice_mm
   if (!limit || res.page.h <= limit) {
-    const name = res.small_plot_ref ? figureName(res.small_plot_ref) : ''
-    if (!name) return undefined
-    // 规范里还有比这一页更宽的栏位，才建议换宽画布
-    const wider = pageColumnsOf(currentSpec()).some((c) => c.w > res.page.w + 0.1)
-    return translate(wider ? 'status.quickLayoutNoteSmallPlot' : 'status.quickLayoutNoteSmallPlotFull', { ns: 'workspace', name })
+    const small = smallPlot(res)
+    if (!small) return undefined
+    const name = figureName(small.figure.id)
+    return translate(small.wider ? 'status.quickLayoutNoteSmallPlot' : 'status.quickLayoutNoteSmallPlotFull', { ns: 'workspace', name })
   }
   const rounded = Math.round(res.page.h * 10) / 10
   return translate('status.quickLayoutNoteHeight', {
@@ -303,8 +313,8 @@ function showFigureAction(culprit: PanelObject): StatusAction {
 function smallFigureAction(res: Extract<QuickLayoutResponse, { ok: true }>): StatusAction | undefined {
   const limit = res.height_advice_mm
   if (limit && res.page.h > limit) return
-  const o = useDocumentStore.getState().doc.objects.find((x) => x.id === res.small_plot_ref)
-  return o?.type === 'panel' ? showFigureAction(o) : undefined
+  const small = smallPlot(res)
+  return small && showFigureAction(small.figure)
 }
 
 function noteLine(res: Extract<QuickLayoutResponse, { ok: true }>, specName: string): UiMessage | undefined {
