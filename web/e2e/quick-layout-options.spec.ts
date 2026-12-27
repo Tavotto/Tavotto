@@ -44,6 +44,22 @@ test('多图排版可以单独关掉字号协调，重新打开规范修正仍�
   await expect(axis).toHaveAttribute('aria-checked', 'false')
   const choice = () => page.evaluate(() => JSON.parse(localStorage.getItem('tavotto.quickLayout') ?? 'null'))
   expect(await choice()).toMatchObject({ fixSpec: true, matchAxisText: false })
+
+  // 关着的选择跟着本机走：新建（换到另一张）画布、整页重新打开之后仍是关的。
+  await page.keyboard.press('Escape')
+  await page.locator('[data-new-canvas-tab]').click()
+  await expect(page.locator('[data-canvas-tab]')).toHaveCount(2)
+  await page.locator('[data-canvas-tab]').first().click()
+  // 切画布的那一下工具条在重画，刚点开的菜单可能又被收起；点到菜单真的开着为止。
+  await expect(async () => {
+    if (!(await axis.isVisible())) await menu.click()
+    await expect(axis).toHaveAttribute('aria-checked', 'false', { timeout: 1_000 })
+  }).toPass()
+  await page.keyboard.press('Escape')
+  await page.reload()
+  await expect(menu).toBeEnabled({ timeout: 30_000 })
+  await menu.click()
+  await expect(axis).toHaveAttribute('aria-checked', 'false')
   await axis.click()
   await expect(axis).toHaveAttribute('aria-checked', 'true')
   expect(await choice()).toMatchObject({ fixSpec: true, matchAxisText: true })
