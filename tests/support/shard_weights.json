@@ -1074,6 +1074,7 @@
   "tests/test_origin_histogram_bins.py": 0.24,
   "tests/test_origin_image_window.py": 6.33,
   "tests/test_origin_interval_rows.py": 30.36,
+  "tests/test_origin_kept_patches.py": 170.0,
   "tests/test_origin_key_margin.py": 1.45,
   "tests/test_origin_layer_refs.py": 0.07,
   "tests/test_origin_layer_view.py": 21.33,

@@ -3686,17 +3686,23 @@ def _save_origin_pages(pages, original, left_out):
                 ]
                 if originsoftsave.vanished(viewed.manifest, manifest, kept):
                     return None, "unsupported"
-                if any(item[0] != "style" for item in dropped) and originowners.misplaced(
-                    hot.manifest,
-                    described(hot),
-                    manifest,
-                    plan.reopen(original)[1],
-                    originowners.owners(plan.hot.manifest, plan.hot.gid_roles, plan.hot.chart),
-                    [
-                        (i[1], i[2])
-                        for i in items
-                        if i[0] == "style" and i not in dropped and i not in clamped
-                    ],
+                asked = [
+                    (i[1], i[2])
+                    for i in items
+                    if i[0] == "style" and i not in dropped and i not in clamped
+                ]
+                if any(item[0] != "style" for item in dropped) and (
+                    originowners.wrong_rows(
+                        hot.chart, plan.hot.chart, hot.gid_roles, mapping, asked
+                    )
+                    or originowners.misplaced(
+                        hot.manifest,
+                        described(hot),
+                        manifest,
+                        plan.reopen(original)[1],
+                        described(plan.hot),
+                        asked,
+                    )
                 ):
                     return None, "unsupported"
             except originwrite.SharedRecordConflict:

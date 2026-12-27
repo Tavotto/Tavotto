@@ -131,6 +131,24 @@ def test_recoloured_bars_keep_their_rows_after_the_data_is_restored(project, cha
     assert [after[row] for row in common] == [shown[row] for row in common], result["not_saved"]
 
 
+def test_a_recoloured_bar_whose_name_is_not_unique_is_listed_rather_than_guessed(project):
+    client, _ = project
+    # The years 85 to 15 run three times; removing the first 85 makes the next one first.
+    before, shown, after, result = _saved(
+        client,
+        "bridge.opju",
+        "originlab/multiBridge.opju",
+        _drop_row,
+        dict(gid="axes_0.barseries_0.bar_6", prop="facecolor", value=INK),
+    )
+    assert _ink(shown, "axes_0.barseries_0.bar_6") == INK
+    bars = [e["gid"] for e in after["elements"] if ".bar_" in e["gid"]]
+    assert bars and {_ink(after, gid) for gid in bars} == {_ink(before, gid) for gid in bars}
+    assert ("axes_0.barseries_0.bar_6", "facecolor") in {
+        (e["gid"], e["prop"]) for e in result["not_saved"]
+    }, result["not_saved"]
+
+
 @pytest.mark.parametrize(
     "change,shown_slice,row",
     [(_drop_row, 1, 2), (_add_row_first, 2, 1)],
@@ -211,6 +229,53 @@ def test_a_bar_is_known_by_its_worksheet_row_not_by_its_number():
         "axes_0.barseries_0.bar_0": "axes_0.barseries_0.bar_1",
         "axes_0.barseries_0.bar_1": "axes_0.barseries_0.bar_2",
     }
+
+
+def _bars(names, values, *, ids=("p",)):
+    series = [{"id": i, "kind": "bar", "node": "p", "x": "X", "y": "Y"} for i in ids]
+    columns = {"Y": values} if names is None else {"X": names, "Y": values}
+    chart = {"model": {"series": series, "dataset": {"columns": columns}}}
+    roles = {
+        f"axes_0.barseries_{s}.bar_{n}": f"series:{i}"
+        for s, i in enumerate(ids)
+        for n in range(len(values))
+    }
+    return (
+        originowners.owners({"elements": [{"gid": g} for g in roles]}, roles, chart),
+        chart,
+        roles,
+    )
+
+
+def test_bars_of_one_name_are_matched_only_while_all_of_them_remain():
+    source, restored, _ = _bars(["A", "A", "B"], [1, 2, 3])
+    first, second, third = source
+    shown, chart, roles = _bars(["A", "B"], [2, 3])  # the first A was removed
+    assert originowners.rehome(shown, source) == {first: None, second: third}
+    # Removed and added again at the end: as many of them, in another order.
+    moved, *_ = _bars(["A", "B", "A"], [2, 3, 1])
+    assert originowners.rehome(moved, source) == {first: None, second: third, third: None}
+    # Nothing happened to them: only the other row changed.
+    longer, *_ = _bars(["C", "A", "A", "B"], [9, 1, 2, 3])
+    assert list(originowners.rehome(longer, source).values()) == [None, first, second, third]
+    # The plotted numbers alone show that the first A is not the bar that was edited.
+    asked = [(first, "facecolor")]
+    assert originowners.wrong_rows(chart, restored, roles, {first: first}, asked) == asked
+    assert originowners.wrong_rows(chart, restored, roles, {first: second}, asked) == []
+
+
+def test_bars_without_a_name_column_are_not_matched_across_a_removed_row():
+    shown, *_ = _bars(None, [2, 3])
+    source, *_ = _bars(None, [1, 2, 3])
+    assert set(originowners.rehome(shown, source).values()) == {None}
+    assert originowners.rehome(source, source) == {gid: gid for gid in source}
+
+
+def test_two_series_of_the_same_columns_are_told_apart_by_id():
+    shown, *_ = _bars(["A"], [1], ids=("q", "p"))
+    source, *_ = _bars(["A"], [1], ids=("p", "q"))
+    first, second = source
+    assert originowners.rehome(shown, source) == {first: second, second: first}
 
 
 def _swap_entries(client, file, chart):

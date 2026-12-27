@@ -13,6 +13,7 @@ import collections
 import re
 
 _INDEXED = re.compile(r"(.*?)_(\d+)$")
+_BAR = re.compile(r"\.bar_(\d+)$")
 
 
 def _series_key(series: dict) -> tuple:
@@ -22,24 +23,44 @@ def _series_key(series: dict) -> tuple:
     )
 
 
-def _row_key(series: dict | None, dataset: dict, index: int) -> tuple:
-    """The worksheet row behind the ``index``-th drawn mark of ``series``."""
+def _drawn_rows(series: dict | None, dataset: dict) -> list[tuple] | None:
+    """``(x, y)`` of each drawn mark of ``series`` in order, or ``None`` without both columns."""
     columns = dataset.get("columns", {})
     xs, ys = columns.get((series or {}).get("x")), columns.get((series or {}).get("y"))
     if xs is None or ys is None or len(xs) != len(ys):
-        return ("position", index, len(xs or ()))
-    drawn = [i for i, value in enumerate(ys) if value not in ("", None)]
-    if index >= len(drawn):
-        return ("position", index, len(xs))
-    value = xs[drawn[index]]
-    return ("row", str(value), sum(str(xs[i]) == str(value) for i in drawn[:index]))
+        return None
+    return [(str(x), str(y)) for x, y in zip(xs, ys) if y not in ("", None)]
+
+
+def _row_key(series: dict | None, dataset: dict, index: int) -> tuple:
+    """The worksheet row behind the ``index``-th drawn mark of ``series``."""
+    rows = _drawn_rows(series, dataset)
+    if rows is None or index >= len(rows):
+        columns = dataset.get("columns", {})
+        named = [columns.get((series or {}).get(k)) for k in ("x", "y")]
+        return ("position", index, *(len(values or ()) for values in named))
+    name = rows[index][0]
+    # Rows of one name are told apart by their order, which holds only while all
+    # of them are the same: with one removed, the first is another row.
+    namesakes = tuple(y for x, y in rows if x == name)
+    if len(namesakes) == 1:
+        return ("row", name)
+    return ("row", name, sum(x == name for x, _ in rows[:index]), namesakes)
 
 
 def _value_at(values: list | None, row: int) -> tuple:
     if values is None or row >= len(values):
         return ("position", row, len(values or ()))
     value = str(values[row])
-    return ("row", value, sum(str(v) == value for v in values[:row]))
+    same = [str(v) == value for v in values]
+    return ("row", value, sum(same[:row]), sum(same))
+
+
+def _label_key(values: list | None, used: list[int], index: int) -> tuple:
+    """A sector label by its group when each group has one, or else by its row."""
+    if len({str(v) for v in values or ()}) == len(used) and index < len(values or ()):
+        return ("category", str(values[index]))
+    return _value_at(values, index)
 
 
 def _member(values: list | None, used: list[int], index: int) -> tuple:
@@ -59,6 +80,13 @@ def owners(manifest: dict, gid_roles: dict, chart: dict) -> dict:
     """``{gid: description}`` of every element; equal descriptions are one object."""
     model, binding = chart.get("model", {}), chart.get("binding", {})
     series = {sr["id"]: sr for sr in model.get("series", ())}
+    # Two series of the same columns are told apart by their ids.
+    plotted = collections.Counter(map(_series_key, series.values()))
+
+    def series_key(sr):
+        key = _series_key(sr)
+        return key if plotted[key] == 1 else (*key, sr["id"])
+
     legends = {leg["id"]: leg for leg in binding.get("legend", ())}
     dataset = model.get("dataset", {})
     elements = {e["gid"]: e for e in manifest.get("elements", ())}
@@ -76,7 +104,7 @@ def owners(manifest: dict, gid_roles: dict, chart: dict) -> dict:
             return ("gid", gid), None
         kind, _, name = role.partition(":")
         if kind == "series" and name in series:
-            return _series_key(series[name]), series[name]
+            return series_key(series[name]), series[name]
         return (kind, name), None
 
     def describe(gid, seen=()):
@@ -103,7 +131,7 @@ def owners(manifest: dict, gid_roles: dict, chart: dict) -> dict:
                 if source in elements and source not in seen:
                     path.append((word, describe(source, (*seen, gid))))
                 elif entry and entry.get("series") in series:
-                    path.append((word, _series_key(series[entry["series"]])))
+                    path.append((word, series_key(series[entry["series"]])))
                 else:
                     path.append((word, entry.get("label") if entry else index))
             elif word.endswith("ticklabels"):
@@ -113,7 +141,8 @@ def owners(manifest: dict, gid_roles: dict, chart: dict) -> dict:
                 path.append((word, index) if many else word)
             elif word.endswith("label"):
                 # Sector labels are numbered by the worksheet row they start at.
-                path.append((word, _value_at(columns.get(sr.get("x")), index)))
+                used = siblings[gid_roles.get(gid), ".".join(parts[:depth]), word]
+                path.append((word, _label_key(columns.get(sr.get("x")), used, index)))
             else:
                 used = sorted(siblings[gid_roles.get(gid), ".".join(parts[:depth]), word])
                 path.append((word, *_member(columns.get(sr.get("x")), used, index)))
@@ -165,7 +194,7 @@ def moved_patches(patches, asked, mapping, imported, identities):
     taken |= {(p["gid"], p["prop"]) for p in kept}
     kept += [
         {"gid": gid, "prop": prop, "value": imported[gid, prop]}
-        for gid, prop in left - taken
+        for gid, prop in sorted(left - taken)
         if (gid, prop) in imported
     ]
     return kept + moved, lost
@@ -205,5 +234,29 @@ def misplaced(shown_manifest, shown, candidate, original, reduced, asked) -> lis
         elif sum(p == prop and v == value for (_, p), v in seen.items()) <= edited.count(
             (prop, value)
         ):
+            wrong.append((gid, prop))
+    return wrong
+
+
+def wrong_rows(shown, restored, gid_roles, mapping, asked) -> list[tuple]:
+    """Edited bars whose exact datum is another bar of the restored panel.
+
+    This compares the plotted numbers themselves, not the descriptions the
+    mapping came from: a mistake there cannot also hide itself here.
+    """
+    before = {sr["id"]: sr for sr in shown["model"].get("series", ())}
+    after = {sr["id"]: sr for sr in restored["model"].get("series", ())}
+    wrong = []
+    for gid, prop in asked:
+        kind, _, name = (gid_roles.get(gid) or "").partition(":")
+        old, new = (_BAR.search(g or "") for g in (gid, mapping.get(gid, gid)))
+        if kind != "series" or name not in before or name not in after or not (old and new):
+            continue
+        here = _drawn_rows(before[name], shown["model"]["dataset"])
+        there = _drawn_rows(after[name], restored["model"]["dataset"])
+        if not here or not there or int(old[1]) >= len(here):
+            continue
+        datum, index = here[int(old[1])], int(new[1])
+        if datum in there and (index >= len(there) or there[index] != datum):
             wrong.append((gid, prop))
     return wrong
