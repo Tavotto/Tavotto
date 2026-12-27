@@ -46,6 +46,9 @@ def sign(doc: dict, seed: bytes, key_id: str) -> bytes:
 
 
 def main(argv: list[str] | None = None) -> int:
+    for _stream in (sys.stdout, sys.stderr):
+        if hasattr(_stream, "reconfigure"):
+            _stream.reconfigure(encoding="utf-8", errors="replace")
     from tavotto.engine import onlinecontent as oc
     from tavotto.engine.journalremote import RemoteCatalogError
 

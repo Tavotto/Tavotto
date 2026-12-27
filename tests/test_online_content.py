@@ -172,7 +172,7 @@ def test_tampered_cache_is_ignored(server, tmp_path):
     f = tmp_path / "online-content" / oc.FILE_NAME
     env = json.loads(f.read_bytes())
     env["payload"] = b64(json.dumps(_doc(99)).encode())
-    f.write_text(json.dumps(env))
+    f.write_text(json.dumps(env), encoding="utf-8")
     assert oc.pro_list("zh-CN") is None
 
 
@@ -209,7 +209,7 @@ def test_the_published_source_is_valid():
 
 def test_signing_tool_output_is_what_the_app_accepts(server, tmp_path):
     key, out = tmp_path / "key", tmp_path / "out.json"
-    key.write_text(TEST_SEED.hex())
+    key.write_text(TEST_SEED.hex(), encoding="utf-8")
     args = ["sign", "--key", str(key), "--key-id", "test-1", "--out", str(out)]
     assert online_content.main(args) == 0
     server.replies = [out.read_bytes()]
@@ -219,6 +219,6 @@ def test_signing_tool_output_is_what_the_app_accepts(server, tmp_path):
 
 def test_signing_tool_writes_nothing_with_the_wrong_key(server, tmp_path):
     key, out = tmp_path / "key", tmp_path / "out.json"
-    key.write_text(OTHER_SEED.hex())
+    key.write_text(OTHER_SEED.hex(), encoding="utf-8")
     assert online_content.main(["sign", "--key", str(key), "--key-id", "test-1", "--out", str(out)])
     assert not out.exists()
